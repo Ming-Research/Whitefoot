@@ -8,7 +8,7 @@ import Whitefoot.SyntaxProof.ReferentOperand
 A state knows some paths of a reference parameter's referent from the entry on
 (`State.known`), and only the entry records them. So each root `State.formal?`
 finds is the referent of the parameter it was captured at (`states_referents`), and
-a root of another name is none (`ReferentsKnown.own`).
+a root of another name is none (`FormalsNamed.own`).
 -/
 
 namespace Kernel
@@ -20,10 +20,10 @@ open DescribeProof.Formed DescribeProof.RootTypes StateProof StateProof.Extend S
 variable {σ : StateSetting}
 
 /-- What a state knows, it knows of the referents of parameters. -/
-def ReferentsKnown (st : State σ) : Prop := ∀ e ∈ st.known, e.1 = referentName e.2.parameter
+def FormalsNamed (st : State σ) : Prop := ∀ e ∈ st.known, e.1 = referentName e.2.parameter
 
 /-- A reference parameter's root is the referent of the parameter. -/
-theorem ReferentsKnown.named {st : State σ} (h : ReferentsKnown st) {r : String} {d : FormalReads}
+theorem FormalsNamed.named {st : State σ} (h : FormalsNamed st) {r : String} {d : FormalReads}
     (formal : st.formal? r = some d) : r = referentName d.parameter := by
   rw [formal?_eq] at formal
   split at formal
@@ -31,7 +31,7 @@ theorem ReferentsKnown.named {st : State σ} (h : ReferentsKnown st) {r : String
   · exact h (r, d) (StateProof.mem_of_lookup _ formal)
 
 /-- A root of no referent's name is no reference parameter's. -/
-theorem ReferentsKnown.own {st : State σ} (h : ReferentsKnown st) {r : String} (plain : referentBinding r = none) :
+theorem FormalsNamed.own {st : State σ} (h : FormalsNamed st) {r : String} (plain : referentBinding r = none) :
     st.formal? r = none := by
   cases formal : st.formal? r with
   | none => rfl
@@ -39,10 +39,10 @@ theorem ReferentsKnown.own {st : State σ} (h : ReferentsKnown st) {r : String} 
     rw [h.named formal, referentBinding_referentName] at plain
     cases plain
 
-theorem ReferentsKnown.fewer {st T : State σ} (h : ReferentsKnown st) (less : ∀ e ∈ T.known, e ∈ st.known) :
-    ReferentsKnown T := fun e mem => h e (less e mem)
+theorem FormalsNamed.fewer {st T : State σ} (h : FormalsNamed st) (less : ∀ e ∈ T.known, e ∈ st.known) :
+    FormalsNamed T := fun e mem => h e (less e mem)
 
-theorem ReferentsKnown.same {st T : State σ} (h : ReferentsKnown st) (eq : T.known = st.known) : ReferentsKnown T :=
+theorem FormalsNamed.same {st T : State σ} (h : FormalsNamed st) (eq : T.known = st.known) : FormalsNamed T :=
   h.fewer fun e mem => by rw [← eq]; exact mem
 
 theorem write_known (st : State σ) (root : String) (place : SPath) (wk : WriteKind) (ver : String) :
@@ -135,45 +135,45 @@ theorem perform_known (laws : StateLaws σ) {st : State σ} (w : WF st) {act : A
   | leave root => exact (List.mem_filter.1 (show e ∈ st.known.filter (·.1 != root) from mem)).1
   | _ => exact absurd rfl only
 
-theorem ReferentsKnown.acts (laws : StateLaws σ) : ∀ {acts : List (Act σ)} {st : State σ}, WF st →
-    st.actsFormed acts = true → ReferentsKnown st → ReferentsKnown (st.applyAll acts)
+theorem FormalsNamed.acts (laws : StateLaws σ) : ∀ {acts : List (Act σ)} {st : State σ}, WF st →
+    st.actsFormed acts = true → FormalsNamed st → FormalsNamed (st.applyAll acts)
   | [], _, _, _, h => h
   | act :: acts, st, w, formed, h => by
     have formed : (act.formedIn st && (st.perform act).actsFormed acts) = true := formed
     obtain ⟨one, rest⟩ := Bool.and_eq_true_iff.1 formed
-    exact ReferentsKnown.acts laws (acts := acts) (DescribeProof.RootTypes.perform_wf laws w one) rest
+    exact FormalsNamed.acts laws (acts := acts) (DescribeProof.RootTypes.perform_wf laws w one) rest
       (h.fewer (perform_known laws w one))
 
 /-- Each state of a formed code knows paths of referents alone. -/
 theorem states_referents (laws : StateLaws σ) {c : SrcCode σ} {derives : State σ → Obligation → Bool}
     (formed : CodeFormed σ c derives) (wf : ∀ p st, stateAt c derives p = some st → st.WellFormed = true) :
-    ∀ p st, stateAt c derives p = some st → ReferentsKnown st := by
+    ∀ p st, stateAt c derives p = some st → FormalsNamed st := by
   have there : ∀ {p st}, stateAt c derives p = some st → WF st := fun h => wellFormed_iff.1 (wf _ _ h)
-  refine states_induction formed (fun _ st => ReferentsKnown st)
-    (fun _ st h => ReferentsKnown.same h (readMeasures_kept st).known) ?_ ?_ ?_ ?_ ?_ ?_
+  refine states_induction formed (fun _ st => FormalsNamed st)
+    (fun _ st h => FormalsNamed.same h (readMeasures_kept st).known) ?_ ?_ ?_ ?_ ?_ ?_
   · intro _ _ sig _ good e mem
     rw [(entry_quiet laws good).known, (entryRoots_shape good).known] at mem
     obtain ⟨x, _, rfl⟩ := List.mem_map.1 mem
     rfl
   · intro _ _ _ _ _ _ at_ h good
-    exact ReferentsKnown.acts laws (there at_) good h
+    exact FormalsNamed.acts laws (there at_) good h
   · intro _ _ j _ _ fs sts _ _ h good _
-    exact ReferentsKnown.same h
+    exact FormalsNamed.same h
       ((JoinStages.join_whole_grows j fs sts).known.trans (join_known (JoinStages.joinFormed_parts good)))
   · intro _ _ _ _ _ _ _ _ at_ known good made
     have w := DescribeProof.RootTypes.applyAll_wf laws (there at_) good
     have headed := header_made laws derives w.wellFormed made
-    exact (ReferentsKnown.acts laws (there at_) good known).same
+    exact (FormalsNamed.acts laws (there at_) good known).same
       ((readMeasures_kept _).known.symm.trans headed.known)
   · intro _ _ _ _ info _ _ _ at_ known good called rest
     have w := DescribeProof.RootTypes.applyAll_wf laws (there at_) good
     have quiet := callContinuation_quiet laws w called
-    refine ReferentsKnown.acts laws quiet.2 rest ?_
-    exact (ReferentsKnown.acts laws (there at_) good known).same (quiet.1.known.trans
+    refine FormalsNamed.acts laws quiet.2 rest ?_
+    exact (FormalsNamed.acts laws (there at_) good known).same (quiet.1.known.trans
       (CallReads.callValued_versions w.wellFormed info (callFormed_of called).formed.nodes).known)
   · intro _ _ _ _ inv site _ _ at_ known good
     have w := DescribeProof.RootTypes.applyAll_wf laws (there at_) good
-    exact (ReferentsKnown.acts laws (there at_) good known).same
+    exact (FormalsNamed.acts laws (there at_) good known).same
       (DescribeProof.RootTypes.invariant_quiet laws derives w inv site).1.known
 
 end FormsProof
