@@ -1,6 +1,8 @@
 import Fixtures.FirstCaseExecution
 import Fixtures.TypedWalks
 import Whitefoot.FirstCaseSchedules
+import Whitefoot.DescribeProof.Expressions.Guards
+import Whitefoot.SecondCaseState
 
 /-!
 # A guard reads its binding at entry and on a retry (#2182)
@@ -52,5 +54,15 @@ private def branches (phase : Nat) : Option (Bool × Bool) := do
 #guard branches 0 == some (true, true)
 #guard branches 7 == some (true, false)
 #guard branches 8 == some (true, false)
+
+open Kernel.DescribeProof
+
+theorem first_positions : GuardPositions firstCaseSource :=
+  guardPositions_of_check (by decide +kernel)
+
+theorem second_positions : GuardPositions secondCaseSource :=
+  guardPositions_of_check (by decide +kernel)
+
+#print axioms Kernel.DescribeProof.guards_taken
 
 end GuardEntry

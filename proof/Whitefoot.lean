@@ -1642,6 +1642,8 @@ import Whitefoot.DescribeProof.Expressions.Constructions
 import Whitefoot.DescribeProof.Expressions.Values
 import Whitefoot.DescribeProof.Expressions.BorrowStores
 import Whitefoot.DescribeProof.Expressions.Taken
+import Whitefoot.DescribeProof.Expressions.GuardSite
+import Whitefoot.DescribeProof.Expressions.Guards
 import Whitefoot.StateProof.JudgedViews
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations

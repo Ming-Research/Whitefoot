@@ -757,6 +757,33 @@ theorem sourceRowWith_fromSource (mk : SourcePt → List Passed → P) (prm : Ro
     RowFinishes (Control.FromSource mk prm src info pt act) (sourceRowWith mk prm src info pt act) :=
   (sourceRowWith_origin_and_joins mk prm src info pt act).mono fun _ h => h.1
 
+/-- At a point whose statement is atomic, the row begins it only if the
+source selected a target. This rules out the default header of
+`atomicHeaderBy` at a waiting frame. -/
+theorem atomicRow_choice {prm : RowParams} {src : Source} {pt : SourcePt} {f : SourceFn} {pi : PosInfo}
+    (fn : src.fn? pt.fn = some f) (info : posInfo f pt.pos = some pi) (kind : pi.stmt.prod = "atomic_stmt")
+    (act : ActId) :
+    RowFinishes (fun c => ∀ o header next, c = .atomicBegin o header next →
+      ∃ k ro, atomicChoice prm src pt (atomicTargets pi.stmt).length = .ok (k, ro))
+      (sourceRowOf prm src posInfo pt act) := by
+  cases caller : pt.caller with
+  | some _ =>
+    simp only [sourceRowOf, sourceRowWith, caller]
+    exact .outside _
+  | none =>
+    have stage : listStage? prm src pt.fn pi.stmt pt.phase = none := by rw [listStage?, kind] <;> rfl
+    have noMoves : partMove? pi.scope pi.stmt = none := by
+      have ended : endedOwners pi.scope pi.stmt = [] := by simp [endedOwners, rowExprs, kind] <;> rfl
+      rw [partMove?, ended]
+    have same : sourceRowOf prm src posInfo pt act =
+        stmtRow (fun q _ => q) prm src posInfo pt act f pi := by
+      simp only [sourceRowOf, sourceRowWith, caller, fn, info, stage, noMoves]
+    rw [same]
+    apply (stmtRow_origin_and_joins (fun q _ => q) prm src posInfo pt act f pi).mono
+    rintro _ ⟨origin, _⟩ o header next rfl
+    obtain ⟨k, ro, _, choice, _⟩ := origin
+    exact ⟨k, ro, choice⟩
+
 /-- The construct rows can start a call only through the check in
 `startTo`. They produce no overlap control. This holds for any choice of
 point representation and position lookup. -/
