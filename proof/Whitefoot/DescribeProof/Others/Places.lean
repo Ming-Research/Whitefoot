@@ -271,7 +271,7 @@ theorem PlacedAt.readable (at_ : PlacedAt R src Q m prior s holding f rest q)
 /-- No root of a strand's state lies in the state of an object the strand does not
 hold, and no reference parameter's referent was captured there. -/
 theorem PlacedAt.apart (at_ : PlacedAt R src Q m prior s holding f rest q)
-    (state_ : R.stateAt src (SPt.of f.point) = some state) (known : FormsProof.ReferentsKnown state)
+    (state_ : R.stateAt src (SPt.of f.point) = some state) (known : FormsProof.FormalsNamed state)
     (plain : ∀ x ∈ state.roots, ∀ y, referentBinding x.1 = some y → referentBinding y = none) {o : ObjId}
     (none_ : o ∉ holding) : storeRootApart state (R.reading src m prior s f) (.state o) = true := by
   unfold storeRootApart
