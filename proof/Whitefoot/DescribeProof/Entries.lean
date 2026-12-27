@@ -93,6 +93,8 @@ theorem return_arguments {m : Machine SourcePt} {prior : List (Machine SourcePt)
       result atEnd)
     (givenResult : ResultGiven R src info a1 a2 params result) :
     R.Traced src s act (m :: prior) (SPt.of g.point) (R.reading src made earlier s g) inputs ∧
+    R.CallLeaves src (c.goesOnFrom made atEnd) atEnd (SPt.of g.point) start a1 args a2 ∧
+    R.CallEnded src s act (m :: prior) (SPt.of g.point) start (R.reading src made earlier s g) a1 args a2 ∧
     ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result ∧
       ReturnArgs (R.setting src) (st.applyAll before) info v params := by
@@ -101,7 +103,18 @@ theorem return_arguments {m : Machine SourcePt} {prior : List (Machine SourcePt)
     have h := traced_later at_.traced (m :: more)
     rw [row.own, List.cons_append, eq] at h
     exact h
-  refine ⟨traced, ?_⟩
+  have leaves : R.CallLeaves src (c.goesOnFrom made atEnd) atEnd (SPt.of g.point) start a1 args a2 := by
+    refine ⟨kept.history, fun before' info' after' st' into state => ?_⟩
+    rw [at_.into] at into
+    rw [at_.state] at state
+    cases into
+    cases state
+    exact kept.written
+  have ended : R.CallEnded src s act (m :: prior) (SPt.of g.point) start (R.reading src made earlier s g) a1 args
+      a2 :=
+    ⟨prior, made, earlier, g, strand, store, events, c, atEnd, List.suffix_cons _ _, row, rfl, rfl,
+      callEnds_bare kept.ended, leaves⟩
+  refine ⟨traced, leaves, ended, ?_⟩
   intro v hv covers
   have given := kept.given v hv covers
   refine ⟨kept.call v hv covers ?_, given⟩
@@ -131,22 +144,11 @@ theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (
     (took : (R.reading src made earlier s g).took = R.tookBefore src prior s f.readAct) :
     R.ReachedFrom src m prior s f start := by
   obtain ⟨b, out, last, to_, acts, keeps, way, entry, place, untouched, follow, slots⟩ := goes.goes
-  obtain ⟨traced, returned⟩ := return_arguments reads row at_ argued kept goes.toResultGiven
+  obtain ⟨traced, leaves, ended, returned⟩ := return_arguments reads row at_ argued kept goes.toResultGiven
   have back : SymReturn (R.symbolic src) (R.derives src) (SPt.of g.point) (R.reading src made earlier s g) inputs
       a1 args a2 start b out := by
     exact .mk start (SPt.of g.point) before after info st (R.reading src made earlier s g) a1 a2 b inputs args out
       params result at_.into at_.state at_.taken returned goes.typed goes.posts goes.invariants acts
-  have leaves : R.CallLeaves src (c.goesOnFrom made atEnd) atEnd (SPt.of g.point) start a1 args a2 := by
-    refine ⟨kept.history, fun before' info' after' st' into state => ?_⟩
-    rw [at_.into] at into
-    rw [at_.state] at state
-    cases into
-    cases state
-    exact kept.written
-  have ended : R.CallEnded src s f.readAct (m :: prior) (SPt.of g.point) start (R.reading src made earlier s g) a1 args
-      a2 :=
-    ⟨prior, made, earlier, g, strand, store, events, c, atEnd, List.suffix_cons _ _, row, rfl, rfl,
-      callEnds_bare kept.ended, leaves⟩
   have begins : R.Begins src m prior s f start b out :=
     .returned made earlier g strand store events c atEnd start a1 a2 b inputs args out row (callEnds_bare kept.ended)
       traced back leaves

@@ -60,7 +60,7 @@ theorem write_back_apart {env : Env} {entry : EntryStart}
     (cover : CoversUnder (R.setting src) (callContinuation (R.setting src) (st.applyAll before) info) a2 u) :
     WriteBackApart (callContinuation (R.setting src) (st.applyAll before) info) u a2 act := by
   obtain ⟨v, hv, cov, _⟩ := from_.1
-  have returned := (return_arguments reads row at_ (fun _ => argued) kept given).2 v hv cov
+  have returned := (return_arguments reads row at_ (fun _ => argued) kept given).2.2.2 v hv cov
   have taken := taken_after kept hv cov returned.1
   have checks := (apart s f ready arrives made earlier g strand store events c row start before info after st
     inputs a1 args at_ v hv cov).2 a2 params atEnd taken
