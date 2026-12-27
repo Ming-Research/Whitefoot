@@ -255,7 +255,7 @@ theorem keptWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
       split at ok
       · cases ok
       · cases ok
-        exact (h.keep ((h.rel.emit _ _).drop act ⟨x, hs, .inl ⟨_, hp⟩⟩)
+        exact (h.keep ((h.rel.emit _ _).drop act)
           (Machine.emit_strands _ _ _)).set r hs hid (.of_frames hsteps hfr)
   row := fun h ok src => h.keep ((frameWalk c env s).row h.rel ok src)
     (by rw [Machine.noteClaims_strands, Machine.emit_strands])
