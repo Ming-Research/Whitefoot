@@ -195,6 +195,14 @@ theorem above_snoc {d : Nat} (path : ReachesAbove c env s d m n) {n' : Machine P
   | refl => exact .step _ _ _ src step deep (.refl _)
   | step m m' n t first above _ ih => exact .step _ _ _ t first above (ih step)
 
+/-- The first step and the stack depths belong to this particular list
+of machines. A path between the same endpoints alone would not suffice
+to bound writes by the steps of this execution. -/
+structure AboveIn (s : StrandId) (d : Nat) (first made : Machine P)
+    (earlier whole : List (Machine P)) : Prop where
+  starts : (first :: made :: earlier) <:+ whole
+  deep : ∀ k l, (k :: l) <:+ whole → earlier.length + 1 < l.length → FrameReach.Deep k s d
+
 /-- From the last machine at which an activation executed a row next to a later
 one at which its frame waits under another: the strand has more frames than
 the activation's at every machine between. -/
@@ -203,7 +211,8 @@ theorem waiting_path : ∀ (later : List (Machine P)) (n : Machine P), Execution
     FrameReach.At made s j a →
     (∀ k l, (k :: l) <:+ (n :: later) → earlier.length < l.length → ∀ g : Frame P, g.act = a → ¬ Ready k s g) →
     Waits n s a →
-    (∃ n₁ from_, stepAt c env made from_ = some n₁ ∧ Waits n₁ s a ∧ ReachesAbove c env s (j + 1) n₁ n) ∧
+    (∃ n₁ from_, stepAt c env made from_ = some n₁ ∧ Waits n₁ s a ∧ ReachesAbove c env s (j + 1) n₁ n ∧
+      AboveIn s (j + 1) n₁ made earlier (n :: later)) ∧
       FrameReach.At n s j a := by
   intro later
   induction later with
@@ -215,16 +224,25 @@ theorem waiting_path : ∀ (later : List (Machine P)) (n : Machine P), Execution
     obtain ⟨⟨from_, step⟩, older⟩ := execution_tail ex
     have reach := newest_reached older
     rcases List.suffix_cons_iff.mp sub with eq | shorter
-    · obtain ⟨rfl, _⟩ := List.cons.inj eq
-      exact ⟨⟨n, from_, step, waits, .refl _⟩, at_step reach step here waits⟩
+    · obtain ⟨rfl, rfl⟩ := List.cons.inj eq
+      refine ⟨⟨n, from_, step, waits, .refl _, List.suffix_refl _, ?_⟩, at_step reach step here waits⟩
+      intro k l sub' gt
+      have le := sub'.length_le
+      simp only [List.length_cons] at le
+      omega
     · have old := there_from before m0 older sub first
       have size : earlier.length < before.length := shorter.length_le
       have waits0 := waits_before step reach old.1 old.2 (idle m0 before (List.suffix_cons _ _) size) waits
-      obtain ⟨⟨n₁, from₁, step₁, waits₁, path⟩, now⟩ := ih m0 older shorter first here
+      obtain ⟨⟨n₁, from₁, step₁, waits₁, path, prior⟩, now⟩ := ih m0 older shorter first here
         (fun k l sub' => idle k l (sub'.trans (List.suffix_cons _ _))) waits0
       have next := at_step reach step now waits
-      exact ⟨⟨n₁, from₁, step₁, waits₁, above_snoc path step
-        (waits_deep (FrameReach.struct_reaches (reach.tail step)) next waits)⟩, next⟩
+      have deep := waits_deep (FrameReach.struct_reaches (reach.tail step)) next waits
+      refine ⟨⟨n₁, from₁, step₁, waits₁, above_snoc path step deep,
+        prior.starts.trans (List.suffix_cons _ _), ?_⟩, next⟩
+      intro k l sub' gt
+      rcases List.suffix_cons_iff.mp sub' with eq | low
+      · exact (List.cons.inj eq).1.symm ▸ deep
+      · exact prior.deep k l low gt
 
 /-- The step after which the frame a ready strand ran waits under another is
 the strand's own. -/
@@ -271,7 +289,8 @@ theorem call_path {before : List (Machine P)} {g : Frame P} {st : Strand P} (ex 
     (idle : ∀ k l, (k :: l) <:+ (n :: before) → earlier.length < l.length → ∀ g' : Frame P, g'.act = g.act →
       ¬ Ready k s g')
     (live : n.ended = none) (waits : Waits n s g.act) :
-    ∃ n₁, stepBy c env made s = some n₁ ∧ ReachesAbove c env s st.frames.length n₁ n := by
+    ∃ n₁, stepBy c env made s = some n₁ ∧ ReachesAbove c env s st.frames.length n₁ n ∧
+      AboveIn s st.frames.length n₁ made earlier (n :: before) := by
   have reach := newest_reached (execution_suffix _ made earlier ex (sub.trans (List.suffix_cons _ _)))
   have w := FrameReach.struct_reaches reach
   obtain ⟨_, st', running', _, pending, _, callers, hf⟩ := id ready
@@ -287,7 +306,7 @@ theorem call_path {before : List (Machine P)} {g : Frame P} {st : Strand P} (ex 
   have here : FrameReach.At made s callers.length g.act :=
     ⟨st', g.children, callers.map FrameReach.key, running, by rw [shape]; exact List.suffix_refl _,
       List.length_map _, fun _ => by rw [pending]; rfl⟩
-  obtain ⟨⟨n₁, from_, step, waits₁, path⟩, _⟩ :=
+  obtain ⟨⟨n₁, from_, step, waits₁, path, segment⟩, _⟩ :=
     waiting_path before n ex sub ⟨⟨st', running⟩, old⟩ here idle waits
   have live₁ : n₁.ended = none := by
     cases path with
@@ -295,7 +314,7 @@ theorem call_path {before : List (Machine P)} {g : Frame P} {st : Strand P} (ex 
     | step _ _ _ _ next _ _ => exact running_of_stepAt next
   refine ⟨n₁, waiting_step reach ready step live₁ waits₁, ?_⟩
   rw [hf, List.length_cons]
-  exact path
+  exact ⟨path, segment⟩
 
 end Path
 
@@ -306,7 +325,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 /-- The machines from a call that ran a body to its callee's end. The caller's
 frame is read in one activation at each of them (`kept`), a member's frame in
 that of its statement and any other frame in its own. -/
-theorem callee_path {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+theorem callee_segment {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {act : ActId}
     {made n atEnd : Machine SourcePt} {earlier later : List (Machine SourcePt)} {g h below : Frame SourcePt}
     {strand under : Strand SourcePt} {store : Store} {events : List RowEvent} {ctl : Control SourcePt}
@@ -317,7 +336,8 @@ theorem callee_path {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (kept : ∀ k l, (k :: l) <:+ prior → ∀ g' : Frame SourcePt, Ready k s g' → g'.act = g.act →
       g'.readAct = g.readAct) :
     ∃ n₁, stepBy (R.started src start received) env made s = some n₁ ∧
-      ReachesAbove (R.started src start received) env s strand.frames.length n₁ n := by
+      ReachesAbove (R.started src start received) env s strand.frames.length n₁ n ∧
+      AboveIn s strand.frames.length n₁ made earlier (n :: later) := by
   have older := execution_suffix _ n later ex (returns.before.trans (List.suffix_cons _ _))
   have sub : (made :: earlier) <:+ later := by
     refine List.suffix_of_suffix_length_le row.before ((List.suffix_cons _ _).trans returns.before) ?_
@@ -330,6 +350,22 @@ theorem callee_path {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     · rw [FrameReach.keys, frames, List.map_cons, List.map_cons]
     · rw [List.map_cons, ← caller]
       exact List.mem_cons_self
+
+/-- The endpoint path used by the ownership proof. -/
+theorem callee_path {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {act : ActId}
+    {made n atEnd : Machine SourcePt} {earlier later : List (Machine SourcePt)} {g h below : Frame SourcePt}
+    {strand under : Strand SourcePt} {store : Store} {events : List RowEvent} {ctl : Control SourcePt}
+    {rs : List Owned} {callers : List (Frame SourcePt)}
+    (row : CallRow R src prior s act made earlier g strand store events ctl)
+    (returns : FrameReturns R src prior s under n later h rs atEnd) (after : earlier.length < later.length)
+    (frames : under.frames = h :: below :: callers) (caller : below.act = g.act)
+    (kept : ∀ k l, (k :: l) <:+ prior → ∀ g' : Frame SourcePt, Ready k s g' → g'.act = g.act →
+      g'.readAct = g.readAct) :
+    ∃ n₁, stepBy (R.started src start received) env made s = some n₁ ∧
+      ReachesAbove (R.started src start received) env s strand.frames.length n₁ n := by
+  obtain ⟨n₁, step, path, _⟩ := callee_segment ex row returns after frames caller kept
+  exact ⟨n₁, step, path⟩
 
 end DescribeProof
 end Kernel
