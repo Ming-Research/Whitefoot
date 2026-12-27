@@ -1,5 +1,5 @@
 import Whitefoot.DescribeProof.HeldReferences.Edges
-import Whitefoot.DescribeProof.EntryWay
+import Whitefoot.DescribeProof.EntryArrivals
 import Whitefoot.StateProof.Entry
 
 /-!
@@ -362,6 +362,37 @@ theorem lasts_entry (laws : StateLaws σ) (ha : EntryArrival σ sig a)
   have initial := entry_cover laws ha.1 like cover
   exact lasts_quiet (entryRoots_wellFormed laws ha.1) like.2.wellFormed like.1
     (fun _ _ => rfl) initial cover (entry_lasts laws ha initial args own separate)
+
+/-- The entry obligation of `RunKeeps`. Take the machine at which this
+activation arrived, even if it now stands in a much later machine. -/
+theorem entry_holds {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits}
+    {env : Env} {start : EntryStart} {received : start.Formed}
+    (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (know : FormalsApart.RunsKnown R src) (ways : KeepsWays R src env start m prior)
+    {s : StrandId} {act : ActId} {p : SPt} {sig : EntrySig (R.setting src)} {a : ArrivalAt (R.setting src)}
+    (into : SymCode.into (R.symbolic src) p = .entry sig) (arrival : EntryArrival (R.setting src) sig a)
+    (begins : R.BeginsAt src s act (m :: prior) p a) :
+    HoldsInState R src (fun st v a => Lasts (R.setting src) st v a []) p a (fun _ => True) := by
+  intro st state v _ cover
+  obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.1 (FormsProof.state_made know.formed.1 state)
+  rw [into] at made
+  simp only [transferRule, Option.some.injEq] at made
+  subst made
+  subst eq
+  obtain ⟨g, hg, found⟩ := HeaderCounters.entry_own know.reads into
+  obtain ⟨_, found', _, names, _⟩ := know.reads.entry g hg
+  rw [found] at found'
+  cases found'
+  have own : ∀ x ∈ sig.params, referentBinding x.1 = none := fun x mem =>
+    (FormsProof.params_own know.reads hg x.1 (by rw [← names]; exact List.mem_map_of_mem mem)).1
+  refine lasts_entry know.laws arrival cover (ways.enters s act p sig a into arrival begins) own ?_
+  obtain ⟨n, earlier, f, _, _, suffix, ready, arrives, first, rfl, rfl, _⟩ := begins
+  have there := execution_suffix (m :: prior) n earlier ex suffix
+  obtain ⟨entry, place⟩ := EntryRows.first_places there arrives first
+  exact FormalsApart.entry_separate (act := f.readAct) arrival (by rw [entry]; exact place)
+    (EntryRecords.reading_outside h free there ready) own
 
 end HeldReferences
 end DescribeProof
