@@ -347,18 +347,24 @@ theorem begins_call {mk : SourcePt → List Passed → P} {prm : RowParams} {src
 /-- The row of a member's entry begins at no hidden binding of the activation
 that reached the site. -/
 theorem member_begins {c : SiteCode} (names : ∀ f ∈ c.base.source.fns, FnNamesOf Unhashed f) {pt : SourcePt}
-    {caller : ActId} (member : pt.caller = some caller) (entry : pt.phase = 0) (act : ActId) (x : String)
+    {caller : ActId} (member : pt.caller = some (.call caller)) (entry : pt.phase = 0) (act : ActId) (x : String)
     (pos : SPos) : Begins (fun r => r ≠ .binding caller (hiddenName x pos)) (Code.rowAt c pt act : Row SourcePt) := by
   have plain : pt.returnsMember = false := by
     simp [SourcePt.returnsMember, entry, memberReturnPhase, discardPhase]
+  have site : c.siteAt pt = none := by
+    obtain ⟨fn, pos, phase, who⟩ := pt
+    have role : who = some (.call caller) := member
+    subst role
+    exact c.no_launch fn pos phase caller
   show Begins _ (c.rowAt pt act)
-  unfold SiteCode.rowAt
+  simp only [SiteCode.rowAt, site, member]
   split
+  rotate_left
   · unfold sourceRowOf sourceRowWith
     rw [member]
     exact begins_outside _
-  · rw [member]
-    simp only [plain, Bool.false_eq_true, ↓reduceIte]
+  · have zero : (pt.phase == 0) = true := beq_iff_eq.mpr entry
+    rw [ite_eq_right (show ¬ pt.returnsMember = true by rw [plain]; exact Bool.false_ne_true), ite_eq_left zero]
     unfold memberCallRow
     split
     · exact begins_outside _
@@ -376,6 +382,50 @@ theorem member_begins {c : SiteCode} (names : ∀ f ∈ c.base.source.fns, FnNam
         · split
           · exact begins_call scope
           · exact begins_outside _
+      · exact begins_outside _
+
+/-! ## The row of a site's launch -/
+
+theorem usedRefs_unhashed {f : SourceFn} (own : FnNamesOf Unhashed f) {ps : List SPos} :
+    ∀ n ∈ usedRefs f ps, Unhashed n := by
+  intro n mem
+  cases ps with
+  | nil => cases mem
+  | cons p ps =>
+    have mem := List.mem_eraseDups.1 (List.mem_filter.1 mem).1
+    obtain ⟨t, _, found⟩ := List.mem_filterMap.1 mem
+    split at found
+    · exact (SourceNames.scopeAt own p).lookup found
+    · cases found
+
+/-- The row that launches a site begins at a reference variable its members are
+given, or makes no access. -/
+theorem launch_begins {prm : RowParams} {source : Source} (names : ∀ f ∈ source.fns, FnNamesOf Unhashed f)
+    {s : SourceSite} {pt : SourcePt} (act : ActId) (x : String) (pos : SPos) :
+    Begins (fun r => r ≠ .binding act (hiddenName x pos)) (siteRow prm source s pt act) := by
+  unfold siteRow
+  split
+  · exact begins_outside _
+  · rename_i f fn
+    split
+    · split
+      · split
+        · exact begins_outside _
+        · split
+          · exact begins_outside _
+          · exact True.intro
+      · cases listed : usedRefs f s.positions with
+        | nil => exact True.intro
+        | cons n ns =>
+          show Root.binding ((pt.inside.map fun w => w.home act n).getD act) n ≠ .binding act (hiddenName x pos)
+          intro same
+          injection same with _ same
+          have clean : Unhashed n :=
+            usedRefs_unhashed (names f (List.mem_of_find?_eq_some fn)) n (by rw [listed]; exact List.mem_cons_self)
+          rw [same] at clean
+          exact hidden_hashed x pos clean
+    · split
+      · exact True.intro
       · exact begins_outside _
 
 /-! ## The row at a point control comes to -/
