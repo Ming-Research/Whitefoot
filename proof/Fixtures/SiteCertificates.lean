@@ -53,6 +53,10 @@ def outer : List String := ["  let c = array_filled::<u64, 64>(value: 0_u64);", 
 /-- `r` leads to the run of all its elements. -/
 def run : List String := ["  let c = array_filled::<u64, 64>(value: 0_u64);", "  let r = &c[0_u64..64_u64];"]
 
+/-- The inner range repeats both endpoints of the outer range. -/
+def nestedRun (index : String) : Source :=
+  fill [] [s!"set s^[{index}] = i;"] (first := run ++ ["  let s = &r^[0_u64..64_u64];"]) (range := "2_u64")
+
 /-- An access as the source writes it: whether it writes, the binding it goes
 to and what it indexes that by. -/
 def accessText (a : FootAccess SitePlace) : String :=
@@ -211,6 +215,9 @@ def expected : List (String × Source × List (String × Bool)) := [
     fill [] (guarded "i" "r") (first := run), [("holds", true)]),
   ("one element of a run", fill [] ["set r^[0_u64] = i;"] (first := run),
     [("PAR-3: write c[0][64][0], write c[0][64][0]", false)]),
+  ("repeated range endpoints, the binder's element", nestedRun "i", [("holds", true)]),
+  ("repeated range endpoints, one element", nestedRun "0_u64",
+    [("PAR-3: write c[0][64][0][64][0], write c[0][64][0][64][0]", false)]),
   ("the binder's element of a run each iteration forms alike",
     fill [] ["let m = 1_u64 + 1_u64;", "let q = &c[m..64_u64];", "if i < 62_u64 {", "  set q^[i] = i;", "}"]
       (first := outer), [("holds", true)]),

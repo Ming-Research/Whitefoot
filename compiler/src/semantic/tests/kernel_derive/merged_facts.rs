@@ -1,7 +1,6 @@
-//! [STATE-4, DER-1, DER-2] a fact that reaches a point on several paths is
-//! one entry under a condition the paths share. The reference is the draft's
-//! rule read path by path: the same facts, one entry for each path, under the
-//! arms that path took alone.
+//! [STATE-4, DER-1, DER-2] a fact that reaches a point on several paths is one entry under a
+//! condition the paths share. The reference is the specification's rule read path by path: the same
+//! facts, one entry for each path, under the arms that path took alone.
 
 use std::collections::HashSet;
 

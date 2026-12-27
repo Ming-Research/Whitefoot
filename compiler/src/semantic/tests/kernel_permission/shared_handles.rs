@@ -1,15 +1,12 @@
-//! [PAR-1, PAR-2, SHARE-1] a member that writes or consumes an outside place
-//! whose type holds a shared handle, judged by both checkers: the last handle
+//! [PAR-1, PAR-2, SHARE-1, CAP-1] a member that writes or consumes an outside place
+//! whose type holds a shared handle: the last handle
 //! to end decides which context's close receives the object's state, so no
 //! such member overlaps another.
 //!
 //! Each fixture puts one statement beside a call that touches nothing else,
 //! or puts it in a loop, so the statement alone decides the verdict.
 
-use crate::SemanticOutcome;
-use crate::semantic::tests::with_semantics;
-
-use super::{MAIN, concrete, function, kind, report};
+use super::{concrete, function, kind, report};
 
 /// What the fixtures call. `beside` reads and writes nothing a member could.
 const ITEMS: &str = "struct Holder {
@@ -60,39 +57,13 @@ fn through<fn act(slot: &Shared<u8>) -> result: unit writes(slot)>(slot: &Shared
 }
 ";
 
-/// The two checkers' verdicts, the active one's first.
-type Verdicts = [String; 2];
+/// The verdict where the statement may end a shared handle.
+const ENDS: &str = "SharedHandle";
+const GRANTED: &str = "granted";
 
-/// Either checker's verdict where the statement may end a shared handle.
-const ENDS: [&str; 2] = ["SharedHandle", "SharedHandle"];
-const GRANTED: [&str; 2] = ["granted", "granted"];
-
-/// The active checker's verdict: `granted`, or its denial's name.
-fn active(granted: bool, verdict: &impl std::fmt::Debug) -> String {
-    if granted {
-        return "granted".to_owned();
-    }
-    let shown = format!("{verdict:?}");
-    let named = shown.trim_start_matches("Denied(");
-    named.split([' ', '(', '{']).next().unwrap_or_default().to_owned()
-}
-
-/// The verdicts on the pair of `probe`'s call of `beside` and the statement
+/// The verdict on the pair of `probe`'s call of `beside` and the statement
 /// before it, in a program of `items`.
-fn pair_in(items: &str, probe: &str) -> Verdicts {
-    let source = format!("{ITEMS}\n{items}{MAIN}");
-    let old = with_semantics(source.as_bytes(), |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("the fixture is accepted: {outcome:?}\n{source}");
-        };
-        let table = program.data.permission.named(probe).expect("the probe is judged");
-        let pair = table
-            .pairs
-            .iter()
-            .find(|pair| pair.second.callee_name == "beside")
-            .unwrap_or_else(|| panic!("a statement stands before the call: {:?}", table.pairs));
-        active(pair.verdict.is_eligible(), &pair.verdict)
-    });
+fn pair_in(items: &str, probe: &str) -> String {
     let functions = concrete(&format!("{ITEMS}\n{items}"));
     let (record, permissions) = function(&functions, probe);
     let pair = permissions
@@ -100,7 +71,7 @@ fn pair_in(items: &str, probe: &str) -> Verdicts {
         .iter()
         .find(|pair| record.spell(&pair.second).contains("= beside("))
         .unwrap_or_else(|| panic!("a statement stands before the call: {}", report(&functions, probe)));
-    [old, kind(&pair.verdict)]
+    kind(&pair.verdict)
 }
 
 /// A function `probe` of `parameters` and `row` that runs `body` and then
@@ -111,25 +82,14 @@ fn probe(parameters: &str, row: &str, body: &str) -> String {
     )
 }
 
-fn pair(parameters: &str, row: &str, body: &str) -> Verdicts {
+fn pair(parameters: &str, row: &str, body: &str) -> String {
     pair_in(&probe(parameters, row, body), "probe")
 }
 
-/// The verdicts on `probe`'s one counted loop.
-fn counted(items: &str) -> Verdicts {
-    let source = format!("{ITEMS}\n{items}{MAIN}");
-    let old = with_semantics(source.as_bytes(), |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("the fixture is accepted: {outcome:?}\n{source}");
-        };
-        let table = program.data.permission.named("probe").expect("the probe is judged");
-        let [counted] = table.loops.as_slice() else {
-            panic!("the probe has one loop: {:?}", table.loops);
-        };
-        active(counted.verdict.is_permitted(), &counted.verdict)
-    });
+/// The verdict on `probe`'s one counted loop.
+fn counted(items: &str) -> String {
     let functions = concrete(&format!("{ITEMS}\n{items}"));
-    [old, kind(&super::only_loop(&functions, "probe").verdict)]
+    kind(&super::only_loop(&functions, "probe").verdict)
 }
 
 #[test]
@@ -255,16 +215,6 @@ fn statements_that_only_make_shared_handles_overlap() {
 #[test]
 fn a_statement_that_reads_the_handle_the_last_one_made_does_not_overlap_it() {
     let items = "fn probe(handle: &Shared<u8>) -> result: u64 reads(handle) {\n  let made = shared_share::<u8>(shared: handle);\n  let seen = peek(handle: &made);\n  let other = beside(n: seen);\n  return other;\n}\n";
-    let source = format!("{ITEMS}\n{items}{MAIN}");
-    let old = with_semantics(source.as_bytes(), |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("the fixture is accepted: {outcome:?}");
-        };
-        let table = program.data.permission.named("probe").expect("the probe is judged");
-        let pair = table.pairs.iter().find(|pair| pair.second.callee_name == "peek").expect("the pair is judged");
-        active(pair.verdict.is_eligible(), &pair.verdict)
-    });
-    assert_eq!(old, "Footprint");
     let functions = concrete(&format!("{ITEMS}\n{items}"));
     let (record, permissions) = function(&functions, "probe");
     let pair = permissions
@@ -336,12 +286,12 @@ fn a_loop_whose_iterations_end_only_their_own_shared_handles_overlaps() {
     assert_eq!(counted(items), GRANTED);
 }
 
-/// The verdicts of every probe that differs from `expected`, by its name.
-fn differing(cases: &[(&str, &str, &str, &str)], expected: [&str; 2]) -> Vec<(String, Verdicts)> {
+/// The verdict of every probe that differs from `expected`, by its name.
+fn differing(cases: &[(&str, &str, &str, &str)], expected: &str) -> Vec<(String, String)> {
     cases
         .iter()
         .map(|(name, parameters, row, body)| ((*name).to_owned(), pair(parameters, row, body)))
-        .filter(|(_, verdicts)| *verdicts != expected)
+        .filter(|(_, verdict)| verdict != expected)
         .collect()
 }
 
@@ -497,15 +447,6 @@ fn a_statement_that_moves_a_decision_cell_overlaps() {
 #[test]
 fn a_second_statement_that_ends_a_shared_handle_does_not_overlap_the_first() {
     let items = "fn probe(handle: Shared<u8>) -> result: u64 pure {\n  let other = beside(n: 1_u64);\n  let ended = end::<Shared<u8>>(value: move handle);\n  return other;\n}\n";
-    let source = format!("{ITEMS}\n{items}{MAIN}");
-    let old = with_semantics(source.as_bytes(), |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("the fixture is accepted: {outcome:?}");
-        };
-        let table = program.data.permission.named("probe").expect("the probe is judged");
-        let pair = table.pairs.iter().find(|pair| pair.first.callee_name == "beside").expect("the pair is judged");
-        active(pair.verdict.is_eligible(), &pair.verdict)
-    });
     let functions = concrete(&format!("{ITEMS}\n{items}"));
     let (record, permissions) = function(&functions, "probe");
     let pair = permissions
@@ -513,11 +454,11 @@ fn a_second_statement_that_ends_a_shared_handle_does_not_overlap_the_first() {
         .iter()
         .find(|pair| record.spell(&pair.first).contains("= beside("))
         .expect("the pair is judged");
-    assert_eq!([old, kind(&pair.verdict)], ENDS);
+    assert_eq!(kind(&pair.verdict), ENDS);
 }
 
 /// A `probe` of one loop over eight iterations, `body` in each.
-fn looped(parameters: &str, row: &str, body: &str) -> Verdicts {
+fn looped(parameters: &str, row: &str, body: &str) -> String {
     counted(&format!(
         "fn probe({parameters}) -> result: unit {row} {{\n  for (k in 0_u64..8_u64) {{\n{body}  }}\n  return unit;\n}}\n"
     ))

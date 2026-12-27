@@ -260,6 +260,8 @@ def programs : List Program := arrayRuns ++ [
     watch := [("a", [0], cells [0, 1, 2]), ("k", [1], u64V 2)] },
   { name := "a loop over a part of a run", source := six (partOfRun ++ times 2 ["    set q^[i] = 7_u64;"]),
     watch := [("a", [0], cells [0, 0, 0, 7, 7, 0])] },
+  { name := "a loop over two ranges starting at zero", source := nestedAtZero "i",
+    watch := [("a", [0], cells [0, 1, 0, 0])], among := [([3], 1, .loop)] },
   { name := "two elements of one run formed twice",
     source := six ["  let k = 1_u64;", "  let r = &a[k..4_u64];", "  let q = &a[k..4_u64];", "  set r^[0_u64] = 1_u64;",
       "  set q^[1_u64] = 2_u64;"],

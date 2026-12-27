@@ -28,7 +28,7 @@ fn judged(source: &str) -> Vec<Repair<super::Span>> {
     let inputs = [SourceInput::new("calls.wf", source.as_bytes())];
     let states = Recording::keeping_all();
     if let Err(failure) = program(&inputs) {
-        panic!("the active checker rejects the source: {failure}");
+        panic!("the checker rejects the source: {failure}");
     }
     let (_, kept) = states.finish();
     let unit = checker_unit(&inputs);
@@ -271,7 +271,7 @@ fn the_repair_of_a_test_decided_for_several_reasons_makes_up_for_each() {
         assert_eq!(found, changes, "{written}");
         let rewritten = unit(&rewritten);
         if let Err(failure) = program(&[SourceInput::new("calls.wf", rewritten.as_bytes())]) {
-            panic!("the active checker rejects the rewritten source: {failure}\n{rewritten}");
+            panic!("the checker rejects the rewritten source: {failure}\n{rewritten}");
         }
         assert_eq!(run(&rewritten, condition).0, does, "{written}\n{rewritten}");
         assert_ne!(run(&unit(&wrong), condition).0, does, "a step left out shows: {written}\n{wrong}");

@@ -195,10 +195,6 @@ impl Builder<'_> {
                     },
                 )
             }
-            CheckedExpression::ArrayMeasure { measure, root, .. } => {
-                let parts = self.array_parts(root)?.with(IrStep::Measure(*measure));
-                self.read(parts, ty, node, false)
-            }
             CheckedExpression::ArrayIndex { .. }
             | CheckedExpression::BufferIndex { .. }
             | CheckedExpression::RangeIndex { .. } => {
@@ -219,10 +215,6 @@ impl Builder<'_> {
                     path.iter().map(CheckedPlaceStep::place_step),
                 );
                 self.take(parts, ty, node, true, Vec::new(), cleanup.clone(), emptied)
-            }
-            CheckedExpression::BufferMeasure { measure, root } => {
-                let parts = self.buffer_parts(root, node)?.with(IrStep::Measure(*measure));
-                self.read(parts, ty, node, true)
             }
             CheckedExpression::RangeOf {
                 source,

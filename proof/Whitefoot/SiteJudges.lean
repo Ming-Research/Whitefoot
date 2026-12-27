@@ -28,8 +28,8 @@ under its own condition may be told apart by the conditions alone [PAR-1].
 
 Steps below two ranges are compared only where the ranges are one [OWN-7], that
 is where their ends are values that [STATE-3] makes one with no proof. Each
-value gets a number for that (`valueNumber`), and two offsets of one number have
-one symbol (`sameOffsets`).
+value gets a number for that (`valueNumber`), and corresponding offsets with the
+same number share a symbol (`sameOffsets`).
 
 `separate` is OWN-7's `judgeLoc` with these answers, or that the two accesses are
 never both made, so that the premise of part L12's race statement that says so
@@ -495,16 +495,19 @@ def SitePlace.numbers {src : Source} (R : SoloReader src) (p : SitePlace) :
 /-- Whether a place goes through a range. -/
 def SitePlace.ranged (p : SitePlace) : Bool := p.place.steps.any selectsRun
 
-/-- For each offset of the second of two places, the first offset of the first
-one that is the same value, if one is. It is read only of two places through
-ranges: at any other step OWN-7's judgment separates nothing by it. -/
+/-- Match each numbered offset of the second place to the same value in the
+first. Prefer the corresponding position. A transparent prefix consumes the
+same number of offsets on both sides, so even when nested ranges repeat an
+endpoint, their corresponding steps then have identical symbols [OWN-7].
+Other matches can still share a term in the separation queries. -/
 def sameOffsets {src : Source} (R : SoloReader src) (p q : SitePlace) : List (Option Nat) :=
   if p.ranged && q.ranged then
     let both : StateM Numbering (List (Option Nat) × List (Option Nat)) := do
       let ps ← p.numbers R
       return (ps, ← q.numbers R)
     let (ps, qs) := Id.run (StateT.run' both {})
-    qs.map fun k => k.bind fun n => ps.findIdx? (· == some n)
+    qs.zipIdx.map fun (k, i) => k.bind fun n =>
+      if ps[i]? == some (some n) then some i else ps.findIdx? (· == some n)
   else []
 
 /-- A state with each offset of a place named (`SitePair.offsetName`), or none

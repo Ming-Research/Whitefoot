@@ -1,10 +1,9 @@
-//! The redundancy judgments of the new checker [OP-5, PRF-1, EFF-1, EFF-2]:
-//! a branch condition is rejected when its basis [DER-3] decides it, as
-//! redundant where deleting its test alone does what the program did and as
-//! decided where it does not. A certificate's redundancy is the certificate check's judgment
-//! ([`super::certificate`]), made in PRF-1's order, and an effect-row
-//! entry's, covered by another entry or exhibited by no access, the
-//! structural checker's; this module only turns each into the same deletion.
+//! The redundancy judgments of the checker [OP-5, PRF-1, EFF-1, EFF-2]: a branch condition is
+//! rejected when its basis [DER-3] decides it, as redundant where deleting its test alone does what
+//! the program did and as decided where it does not. A certificate's redundancy is the certificate
+//! check's judgment ([`super::certificate`]), made in PRF-1's order, and an effect-row entry's,
+//! covered by another entry or exhibited by no access, the structural checker's; this module only
+//! turns each into the same deletion.
 //!
 //! Each such form is one [`Redundant`] with a [`Repair`]: the one structured
 //! deletion the request that deletes redundant source carries out [DIAG-3],
@@ -20,8 +19,9 @@
 
 use std::collections::BTreeSet;
 
+#[cfg(test)]
 use super::certificate::Outcome as Certificate;
-use super::certificate::recording::NotPosed as CertificateNotPosed;
+#[cfg(test)]
 use super::certificate::rejection::{Condition as CertificateCondition, Prf1, Rejection};
 use super::state::{Point, State, StateFailure, successors};
 use crate::NodePath;
@@ -33,6 +33,7 @@ use crate::semantic::model::CheckedFunction;
 use crate::semantic::obligations::ObligationSubject;
 use crate::syntax::kept_branch::Left;
 
+#[cfg(test)]
 /// Which instance of its declaration a body is [FN-2, OP-5].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Instance {
@@ -45,6 +46,7 @@ pub(crate) enum Instance {
     Concrete,
 }
 
+#[cfg(test)]
 /// Why a redundancy judgment was not posed.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) enum NotPosed {
@@ -53,19 +55,16 @@ pub(crate) enum NotPosed {
     /// No certificate target over values: relation formation formed no
     /// plain relation, or the state names no value for one of its reads.
     NoTarget,
-    /// A certificate with a step in a spelling the draft's grammar does not
-    /// admit [PRF-1].
-    RetiredStep,
     /// A certificate the certificate check rejects at a condition PRF-1
     /// names before its redundancy: a step's formation or multiplicity, or
     /// a named step's lookups [PRF-2].
     EarlierRejection,
-    /// A condition the walk left unanswered, or a certificate whose check
-    /// stopped, at a capability gap of the new checker, before it judged the
-    /// redundancy.
+    /// A condition the walk left unanswered, or a certificate whose check stopped, at a capability
+    /// gap of the checker, before it judged the redundancy.
     Unsupported,
 }
 
+#[cfg(test)]
 /// A judgment, or why it was not posed.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Posed<T> {
@@ -98,9 +97,11 @@ pub(crate) struct Condition {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Decided {
     /// A condition decided to this truth.
+    #[cfg(test)]
     Truth(bool),
     /// A certificate's target, which its basis decides in the entering
     /// state.
+    #[cfg(test)]
     Target,
     /// An effect-row entry, covered by the named entry or exhibited by no
     /// access.
@@ -170,9 +171,9 @@ pub(crate) enum Deletion<S> {
     /// branch: the kept branch's statements before its delivery go before
     /// the binding, which takes the delivered datum [GIVE-1].
     ResolveValueIf { link: S, keep: bool },
-    /// Deletes a local invariant's certificate, its steps and braces
-    /// [PRF-1].
-    RemoveUseBlock { invariant: S },
+    /// Deletes the steps of a certificate [PRF-1]: of a local invariant, with
+    /// their braces, or of an `apart` clause, which keeps its own.
+    RemoveUseBlock { target: S },
     /// Deletes an entry of a definition's effect row, and the same entry of
     /// the row of the declaration that corresponds to it [EFF-1, EFF-2,
     /// MOD-7].
@@ -193,9 +194,7 @@ impl<S> Repair<S> {
             deletion: match self.deletion {
                 Deletion::RemoveTest { link, keep } => Deletion::RemoveTest { link: site(link), keep },
                 Deletion::ResolveValueIf { link, keep } => Deletion::ResolveValueIf { link: site(link), keep },
-                Deletion::RemoveUseBlock { invariant } => Deletion::RemoveUseBlock {
-                    invariant: site(invariant),
-                },
+                Deletion::RemoveUseBlock { target } => Deletion::RemoveUseBlock { target: site(target) },
                 Deletion::RemoveRowEntry { entry } => Deletion::RemoveRowEntry { entry: site(entry) },
             },
             then_unreachable: self.then_unreachable.into_iter().map(site).collect(),
@@ -283,22 +282,17 @@ pub(crate) fn repair(
     })
 }
 
-/// [PRF-1] the redundancy of the certificate of the local invariant at
-/// `invariant`, read from the certificate check's `verdict`, which judges it
-/// in PRF-1's order: a redundant rejection deletes the certificate; a
-/// rejection at a condition the order names first, a step spelling the
-/// draft retires or a stop as unsupported before it leaves it unjudged; and
-/// any other verdict comes after it and admits the certificate. Not a second
-/// judgment.
+#[cfg(test)]
+/// [PRF-1] the redundancy of the certificate of the local invariant at `invariant`, read from the
+/// certificate check's `verdict`, which judges it in PRF-1's order: a redundant rejection deletes
+/// the certificate; a rejection at a condition the order names first
+/// or a stop as unsupported before it leaves it unjudged; and any other
+/// verdict comes after it and admits the certificate. Not a second judgment.
 pub(crate) fn certificate(
     invariant: &NodePath,
-    verdict: &Result<Certificate, CertificateNotPosed>,
+    verdict: &Certificate,
 ) -> Posed<Option<Redundant<NodePath>>> {
-    let certificate = match verdict {
-        Err(CertificateNotPosed::Retired(_)) => return Posed::NotPosed(NotPosed::RetiredStep),
-        Ok(certificate) => certificate,
-    };
-    match certificate {
+    match verdict {
         Certificate::Rejected(Rejection::Prf1(Prf1 {
             condition: CertificateCondition::Redundant,
             ..
@@ -307,14 +301,7 @@ pub(crate) fn certificate(
             site: invariant.clone(),
             decided: Decided::Target,
             deciding_facts: Vec::new(),
-            repair: Repair {
-                deletion: Deletion::RemoveUseBlock {
-                    invariant: invariant.clone(),
-                },
-                then_unreachable: Vec::new(),
-                changes: Vec::new(),
-                one_a_round: false,
-            },
+            repair: steps_deletion(invariant.clone()),
         })),
         Certificate::Rejected(Rejection::Prf1(Prf1 {
             condition: CertificateCondition::Formation | CertificateCondition::Multiplicity { .. },
@@ -325,6 +312,16 @@ pub(crate) fn certificate(
         Certificate::Unsupported { .. } | Certificate::Holds | Certificate::TargetNotDerived(_) | Certificate::Rejected(Rejection::Prf1(_)) => {
             Posed::Judged(None)
         }
+    }
+}
+
+/// [PRF-1] the repair of a redundant certificate: the deletion of its steps.
+pub(crate) fn steps_deletion<S>(target: S) -> Repair<S> {
+    Repair {
+        deletion: Deletion::RemoveUseBlock { target },
+        then_unreachable: Vec::new(),
+        changes: Vec::new(),
+        one_a_round: false,
     }
 }
 
