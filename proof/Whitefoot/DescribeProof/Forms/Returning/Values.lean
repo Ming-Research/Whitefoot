@@ -7,8 +7,9 @@ import Whitefoot.DescribeProof.Forms.Returning.Releasing
 # The row that gives back the returned values (part L8, #2124)
 
 A return that releases a binding, joins a call or leaves an atomic block keeps
-its values in hidden slots, one for each result, and its last row, phase 4,
-takes them and returns them [GRAM-13, STOR-3]. That row goes on by no edge: its
+its values in hidden slots, one for each result. Its last row takes them
+and returns them at phase 4 after a release, or at phase 9 if nothing is
+owed [GRAM-13, STOR-3]. That row goes on by no edge: its
 one edge ends the activation and has no act (`back_edges`). The slots held the
 parts of the value the edge names (`Reader.SlotsHold`), so the row returns that
 value (`packed_of`), and the run stands at the end (`gives_back`).
@@ -218,25 +219,45 @@ theorem zip_own {α β γ : Type} (h : α → β) (g : β × α → γ) :
   | [] => rfl
   | a :: l => congrArg (g (h a, a) :: ·) (zip_own h g l)
 
-theorem back_row {Q : Type} {mk : SourcePt → List Passed → Q} {prm : RowParams} {source : Source} {info : PosLookup}
-    {pt : SourcePt} {act : ActId} {fn : SourceFn} {pi : PosInfo} (four : pt.phase = 4) :
-    stmtRow mk prm source info pt act fn pi =
+/-- At phase 9 the activation can finish only if no releases remain.
+Use the same activation as the symbolic check of `leavesVia`. -/
+def GivesBack (prm : RowParams) (source : Source) (fn : SourceFn) (pt : SourcePt) (stmt : Tree) : Prop :=
+  pt.phase = 4 ∨ pt.phase = 9 ∧
+    (prm.release pt ([], 0) (returnScope posInfo fn stmt pt.pos pt.phase
+      (takenAt prm source fn.name fn.body stmt pt.pos pt.phase))).isEmpty = true
+
+theorem GivesBack.phase {prm : RowParams} {source : Source} {fn : SourceFn} {pt : SourcePt} {stmt : Tree}
+    (last : GivesBack prm source fn pt stmt) : pt.phase = 4 ∨ pt.phase = 9 :=
+  last.imp_right And.left
+
+theorem back_row {Q : Type} {mk : SourcePt → List Passed → Q} {prm : RowParams} {source : Source}
+    {pt : SourcePt} {act : ActId} {fn : SourceFn} {pi : PosInfo} (each : ReleasesEach prm)
+    (named : pt.fn = fn.name) (last : GivesBack prm source fn pt pi.stmt) :
+    stmtRow mk prm source posInfo pt act fn pi =
       takeHeld ((((List.range fn.results.length).map (returnedSlot act pt.pos)).zip
           (List.range fn.results.length)).map fun (p, i) => (p, prm.copyResult fn i)) fun hs =>
         match ownedAll hs with
         | some vs => .finish (.ret vs)
         | none => .outside whyReturnRef := by
-  first
-    | (simp only [stmtRow, four, early4, ↓reduceIte]; done)
-    | (simp only [stmtRow, four, early4, ↓reduceIte]; rfl)
+  rcases last with four | ⟨nine, none_⟩
+  · simp only [stmtRow, four, early4, ↓reduceIte] <;> rfl
+  · rw [← named, owes_same each pt ([], 0) act, nine] at none_
+    simp only [stmtRow, nine, early9, none_, ↓reduceIte] <;> rfl
 
 theorem back_edges {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source} {fn : SourceFn}
-    {pt : SourcePt} {s : Tree} {rd : ActReads σ} {fuel : Nat} (four : pt.phase = 4) {e : SymEdge σ}
+    {pt : SourcePt} {s : Tree} {rd : ActReads σ} {fuel : Nat} (last : GivesBack prm source fn pt s)
+    {e : SymEdge σ}
     (mem : e ∈ stmtEdges prm sp source fn pt s rd fuel) :
     ∃ x, e.exit = some x ∧ e.call = none ∧ e.acts = [] := by
-  simp only [stmtEdges, four, early4, ↓reduceIte] at mem
-  obtain ⟨x, _, rfl⟩ := List.mem_map.1 mem
-  exact ⟨x, rfl, rfl, rfl⟩
+  rcases last with four | ⟨nine, none_⟩
+  · simp only [stmtEdges, four, early4, ↓reduceIte] at mem
+    obtain ⟨x, _, rfl⟩ := List.mem_map.1 mem
+    exact ⟨x, rfl, rfl, rfl⟩
+  · rw [nine] at none_
+    simp only [stmtEdges, nine, early9, leavesVia, none_, Option.toList_none, List.map_nil,
+      List.isEmpty_nil, ↓reduceIte] at mem
+    obtain ⟨x, _, rfl⟩ := List.mem_map.1 mem
+    exact ⟨x, rfl, rfl, rfl⟩
 
 /-- At a point where a return holds its values, each slot is one of the hidden
 slots, with the name an end there gives the value. -/
@@ -272,35 +293,26 @@ theorem gives_back (h : Here R src m prior s f strand fn s0 st0 inputs) (laws : 
     {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree}
     (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written)
     (some_ : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point ≠ [])
-    (four : f.point.phase = 4) (results : fn.results ≠ [])
+    (last : GivesBack (R.params src) (R.source src) fn f.point pi.stmt) (results : fn.results ≠ [])
     (unread : ∀ i, Unreferred m.trace (returnedSlot f.act f.point.pos i).root)
     (outer : ∀ start sig, SymCode.into (R.symbolic src) start = .entry sig → start.fn = f.point.fn →
       ∀ x ∈ sig.params.map (·.1), ∀ p held, (R.reading src m prior s f).place x = some p →
         (R.reading src m prior s f).entry.get? p = some held → (∀ w, held ≠ .owned w) →
           ∀ q ∈ heldPlaces held, ∀ i, q.root ≠ (returnedSlot f.act f.point.pos i).root)
-    {store : Store} {events : List RowEvent} {rs : List Owned}
-    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs)) :
-    R.EndsAt src m prior s f rs (m.afterRow s store events) := by
-  -- The row.
-  have row : execRow strand.reach (stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo f.point f.act fn pi)
-      m.store [] = .ok store events (.ret rs) := by
-    have jumps : PlainJump R src m f strand := by
-      intro _ _ _ jump
-      rw [ran] at jump
-      cases jump
-    rcases h.row (by rw [four]; decide) jumps with row | blocked
-    · rw [row, read.row] at ran
-      exact ran
-    · exact False.elim ((blocked (fun _ _ _ => False) False).1 _ _ _ ran)
-  rw [back_row four, zip_own] at row
+    (source : Code.rowAt (R.code src) f.point f.act = sourceRowOf (R.params src) (R.source src) posInfo f.point f.act)
+    {store : Store} {events : List RowEvent} {c : Control SourcePt}
+    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c) :
+    ∃ rs, c = .ret rs ∧ R.EndsAt src m prior s f rs (m.afterRow s store events) := by
+  rw [source, read.row, back_row reads.places.releases h.named last, zip_own] at ran
   obtain ⟨hs, t1, more, gave, len, got, away, accesses⟩ := takes_held h.reach_plain _ (fun p mem => by
     obtain ⟨i, _, rfl⟩ := List.mem_map.1 mem
-    rfl) row
+    rfl) ran
   cases values : ownedAll hs with
   | none => simp [values, execRow] at gave
   | some l =>
-    simp only [values, execRow, RowResult.ok.injEq, Control.ret.injEq, List.nil_append] at gave
+    simp only [values, execRow, RowResult.ok.injEq, List.nil_append] at gave
     obtain ⟨rfl, rfl, rfl⟩ := gave
+    refine ⟨l, rfl, ?_⟩
     have all_ : hs = l.map Held.owned := ownedAll_eq values
     have count : l.length = fn.results.length := by
       rw [all_, List.length_map, List.length_map, List.length_range] at len
@@ -317,7 +329,8 @@ theorem gives_back (h : Here R src m prior s f strand fn s0 st0 inputs) (laws : 
         rfl
     -- The end its edge gives the code.
     obtain ⟨e, mem⟩ := List.exists_mem_of_ne_nil _ some_
-    obtain ⟨x, exit, call, acts⟩ := back_edges four (by rw [← read.edges]; exact mem)
+    obtain ⟨x, exit, call, acts⟩ := back_edges (rd := rd) (fuel := fuel) (sp := R.stateParams src) last (by
+      rw [← read.edges]; exact mem)
     obtain ⟨y, there, at_, _, into⟩ := exit_end h accepts reads mem exit call
     rw [acts] at into
     have name : y.point.fn = f.point.fn := congrArg SPt.fn at_
@@ -347,8 +360,9 @@ theorem gives_back (h : Here R src m prior s f strand fn s0 st0 inputs) (laws : 
           rw [h.own]
           exact held i w at_
         rw [count]
-        exact h.slot_content (slot_listed h.fn_ (by rw [four]; rfl) there name pos (within i w at_))
-          stored v hold covers
+        have late : [4, 9, 12, 13, 14].contains f.point.phase = true := by
+          rcases last.phase with eq | eq <;> rw [eq] <;> rfl
+        exact h.slot_content (slot_listed h.fn_ late there name pos (within i w at_)) stored v hold covers
 
 end Back
 
