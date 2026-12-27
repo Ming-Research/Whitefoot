@@ -1004,3 +1004,7 @@ The Lean model's formation of a loop header judges that each further iteration k
 The Lean model's ownership check judges what an invariant or a separation certificate's step reads by the rule for any other access: each node lists the places read and where among its events.
 - rejected: an agent proposed a separate judgment in the definition of acceptance, the ownership check unchanged; the architect rejected it for the owner, because whether a reference is valid would be judged in two places, which could come to disagree.
 - rejected: an agent proposed no judgment and a premise that what invariants read is live and valid; the architect rejected it for the owner, because the model would accept programs the draft refuses, and the safety proof would say nothing of them.
+
+### decision lean-two-members-are-compared-by-their-whole-states
+The Lean model compares two accesses of two members in one state that holds every value and fact each has where it makes its access, each member's own under names of its own.
+- replaced: a copy of the parts of each member's state that the offsets rest on, extended one kind at a time, was on main; the architect changed it for the owner, because each kind the copy leaves out is again a case with no verdict.
