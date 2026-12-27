@@ -160,7 +160,7 @@ theorem OpenAt.first (o : OpenAt prm sp src fn pt s0 pi rd fuel written gone) (f
 /-- The call of the statement that is read is that of the source's, and it moves
 each binding that leaves scope, or borrows with what one holds. -/
 theorem OpenAt.restated (o : OpenAt prm sp src fn pt s0 pi rd fuel written gone) {e e' : Tree}
-    (kids : RowKids e s0.stmt) (W : Written e) (mem : e' ∈ rowExprs pi.stmt) {ck' : List Tree}
+    (kids : RowKids e s0.stmt) (W : RootTypes.Written e) (mem : e' ∈ rowExprs pi.stmt) {ck' : List Tree}
     (call : e'.kids = [.node "call" ck']) :
     ∃ ck, Restated prm src written s0.stmt pi.stmt e e' ck ck' ∧
       ∀ y ∈ gone, ∃ x, y = binderName x pt.pos ∧ rd.names.lookup x = some y ∧
@@ -421,7 +421,7 @@ theorem start_restated {w : Witness R} {permits : HostPermits}
     h.reads.arguments fn H.mem _ statement e inside ck own name g (same.resolved.symm.trans resolved) found
   have count : (callArgs ck').length = (callArgs ck).length := by
     have := congrArg List.length same.args
-    simpa using this
+    simpa [argumentsOf] using this
   have args : (((callArgs ck').zip g.params).map fun ((n, a), p) => (n.getD p, a)).map (·.2) = argumentsOf ck' := by
     rw [List.map_map]
     have first : ((fun x : String × Tree => x.2) ∘

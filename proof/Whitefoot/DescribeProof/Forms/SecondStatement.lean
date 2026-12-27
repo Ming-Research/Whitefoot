@@ -80,11 +80,11 @@ theorem RowKids.prod {e s : Tree} (kids : RowKids e s) : e.prod = "expr" := by
   | bare c b is => rw [is]; rfl
   | sets _ _ _ _ is => exact is
   | gives _ _ is => exact is
-  | lets _ _ _ _ _ _ found _ => exact eq_of_beq (List.find?_some found)
+  | lets _ _ _ _ _ _ found _ => exact eq_of_beq (by have is := List.find?_some found; exact is)
   | returns ks one =>
     have mem : e ∈ ks.filter (·.prod == "expr") := by rw [one]; exact List.mem_singleton.2 rfl
     exact eq_of_beq (List.mem_filter.1 mem).2
-  | tests _ _ _ found => exact eq_of_beq (List.find?_some found)
+  | tests _ _ _ found => exact eq_of_beq (by have is := List.find?_some found; exact is)
 
 /-- That expression is the row's only one. -/
 theorem RowKids.rows {e s : Tree} (kids : RowKids e s) : rowExprs s = [e] := by
@@ -95,11 +95,11 @@ theorem RowKids.rows {e s : Tree} (kids : RowKids e s) : rowExprs s = [e] := by
   | gives => simp [rowExprs, Tree.prod, Tree.kids]
   | lets x y z v cs right found _ =>
     simp only [letRights, List.mem_cons, List.not_mem_nil, or_false] at right
-    rcases right with rfl | rfl | rfl | rfl <;> simp [rowExprs, letRights, Tree.prod, Tree.kids, found]
+    rcases right with rfl | rfl | rfl | rfl <;> simpa [rowExprs, letRights, Tree.prod, Tree.kids] using found
   | returns ks one => simpa [rowExprs, Tree.prod, Tree.kids] using one
   | tests p ks is found =>
     simp only [List.mem_cons, List.not_mem_nil, or_false] at is
-    rcases is with rfl | rfl | rfl <;> simp [rowExprs, Tree.prod, Tree.kids, found]
+    rcases is with rfl | rfl | rfl <;> simpa [rowExprs, Tree.prod, Tree.kids] using found
 
 /-- With another expression the statement keeps its shape. -/
 theorem RowKids.moved {e s n : Tree} (kids : RowKids e s) (is : n.prod = "expr")
@@ -255,19 +255,16 @@ theorem withOperands_call {e : Tree} (prod : e.prod = "expr") {ops ck' : List Tr
   obtain ⟨ks, rfl⟩ := node_of prod (by decide)
   unfold withOperands at kids
   simp only [Tree.kids] at kids ⊢
-  split at kids
-  · cases kids
-  · cases kids
-    exact absurd (show "call" = "atom" from atoms _ List.mem_cons_self) (by decide)
-  · cases kids
-  · next ck _ =>
-    refine ⟨ck, rfl, ?_⟩
-    injection kids with one _
-    injection one with _ same
-    exact same.symm
-  · next no =>
-    subst kids
-    exact (no _ rfl).elim
+  have original : ∃ ck, ks = [.node "call" ck] := by
+    split at kids
+    · cases kids
+    · cases kids
+      exact absurd (show "call" = "atom" from atoms _ List.mem_cons_self) (by decide)
+    · exact absurd (Tree.node.inj (List.cons.inj kids).1).1 (by decide)
+    · exact ⟨_, rfl⟩
+    · exact ⟨_, kids⟩
+  obtain ⟨ck, rfl⟩ := original
+  exact ⟨ck, rfl, (Tree.node.inj (List.cons.inj kids).1).2.symm⟩
 
 /-- An expression of one tree is still one with other operands. -/
 theorem withOperands_one (c : Tree) (ops : List Tree) :
@@ -307,7 +304,7 @@ theorem call_resolved (prm : RowParams) (src : Source) (ops ck : List Tree) :
     cases found : ck.find? (·.prod == "callee") with
     | none => rfl
     | some k =>
-      have is : k.prod = "callee" := eq_of_beq (List.find?_some found)
+      have is : k.prod = "callee" := eq_of_beq (by have h := List.find?_some found; exact h)
       simp [withArguments, is]
   unfold resolveCall
   simp only [Tree.kids]
@@ -343,7 +340,7 @@ theorem inits_operands : ∀ (is ops : List Tree), (∀ i ∈ is, ∃ n c a, i =
     exact congrArg (o :: ·) rest
 
 /-- The arguments of a call with other operands are these. -/
-theorem call_operands_moved {ck ops : List Tree} (derived : Each Derived (.node "call" ck))
+theorem call_operands_moved {ck ops : List Tree} (derived : Each RootTypes.Derived (.node "call" ck))
     (atoms : ∀ o ∈ ops, o.prod = "atom") (len : ops.length = (callArgs ck).length) :
     (callArgs (ck.map (withArguments ops))).map (·.2) = ops := by
   unfold callArgs at len ⊢
@@ -370,7 +367,7 @@ theorem call_operands_moved {ck ops : List Tree} (derived : Each Derived (.node 
       rw [refill_filter as ops len fun o mem => beq_iff_eq.2 (atoms o mem), List.map_map]
       exact List.map_id _
     · obtain ⟨fs, rfl⟩ := node_of kind (by decide)
-      have list : Each Derived (.node "fieldinit_list" fs) := derived.kid mem
+      have list : Each RootTypes.Derived (.node "fieldinit_list" fs) := derived.kid mem
       have shaped : ∀ i ∈ fs.filter (·.prod == "fieldinit"), ∃ n c a, i = .node "fieldinit" [.leaf n, c, a] := by
         intro i there
         obtain ⟨inside, is⟩ := List.mem_filter.1 there
@@ -387,8 +384,7 @@ theorem call_operands_moved {ck ops : List Tree} (derived : Each Derived (.node 
         | cons i l ih =>
           intro shaped
           obtain ⟨n, c, a, rfl⟩ := shaped i List.mem_cons_self
-          simp only [List.filterMap_cons, Tree.kids, List.length_cons,
-            ih fun x mem => shaped x (List.mem_cons_of_mem _ mem)]
+          exact congrArg Nat.succ (ih fun x mem => shaped x (List.mem_cons_of_mem _ mem))
       have len : ops.length = (fs.filter (·.prod == "fieldinit")).length := by
         rw [← all _ shaped]
         exact len
@@ -402,7 +398,8 @@ theorem call_operands_moved {ck ops : List Tree} (derived : Each Derived (.node 
         intro x there
         obtain ⟨⟨i, a⟩, paired, rfl⟩ := List.mem_map.1 there
         exact (List.mem_filter.1 (List.of_mem_zip paired).1).2
-      show ((((refill (·.prod == "fieldinit") fs _).filter (·.prod == "fieldinit")).filterMap _).map (·.2)) = ops
+      show ((((refill (·.prod == "fieldinit") fs _).filter (·.prod == "fieldinit")).filterMap _).map
+        (fun x : Option String × Tree => x.2)) = ops
       rw [refill_filter fs _ (by rw [List.length_map, List.length_zip, len, Nat.min_self]) inits]
       exact inits_operands _ ops shaped len
 
@@ -413,7 +410,7 @@ section Call
 variable {scope : List (String × String)} {s e : Tree} {m : PartMove}
 
 /-- The second row's operands stand for those the source wrote. -/
-theorem moved_written (moves : partMove? scope s = some m) (one : rowExprs s = [e]) (W : Written e) :
+theorem moved_written (moves : partMove? scope s = some m) (one : rowExprs s = [e]) (W : RootTypes.Written e) :
     ∃ ops, m.stmt = .node s.prod (withRowExprs s [withOperands e ops]).kids ∧ ops.map m.written = operandsOf e ∧
       m.written (withOperands e ops) = e ∧ Numbered m.held ∧ (∀ o ∈ ops, o.prod = "atom") ∧
       ∀ z ∈ m.held, moveOf z.1 ∈ ops ∨ (∃ b ∈ ops, Borrowing b) ∧ ∃ a ∈ operandsOf e, Borrowing a := by
@@ -500,7 +497,7 @@ structure Restated (prm : RowParams) (src : Source) (written : Tree → Tree) (s
   binding : ∀ a y b k, s = SourceStarts.letCall a y b ck k → t = SourceStarts.letCall a y b ck' k
 
 /-- The source's own statement states its call as it is. -/
-theorem restated_own (prm : RowParams) (src : Source) (kids : RowKids e s) (W : Written e) {e' : Tree}
+theorem restated_own (prm : RowParams) (src : Source) (kids : RowKids e s) (W : RootTypes.Written e) {e' : Tree}
     (mem : e' ∈ rowExprs s) {ck' : List Tree} (call : e'.kids = [.node "call" ck']) :
     Restated prm src id s s e e' ck' ck' := by
   rw [kids.rows] at mem
@@ -522,7 +519,8 @@ theorem restated_own (prm : RowParams) (src : Source) (kids : RowKids e s) (W : 
 /-- The second row of a statement that moves a part states the source's call with
 the operands it reads, which move each held value or have a borrow among them. -/
 theorem restated_moved (prm : RowParams) (src : Source) (moves : partMove? scope s = some m) (kids : RowKids e s)
-    (W : Written e) {e' : Tree} (mem : e' ∈ rowExprs m.stmt) {ck' : List Tree} (call : e'.kids = [.node "call" ck']) :
+    (W : RootTypes.Written e) {e' : Tree} (mem : e' ∈ rowExprs m.stmt) {ck' : List Tree}
+    (call : e'.kids = [.node "call" ck']) :
     ∃ ck, Restated prm src m.written s m.stmt e e' ck ck' ∧ (∃ a ∈ argumentsOf ck, (movedPart? a).isSome = true) ∧
       ∀ z ∈ m.held, moveOf z.1 ∈ argumentsOf ck' ∨
         (∃ b ∈ argumentsOf ck', Borrowing b) ∧ ∃ a ∈ argumentsOf ck, Borrowing a := by
@@ -542,7 +540,7 @@ theorem restated_moved (prm : RowParams) (src : Source) (moves : partMove? scope
     rfl
   rw [operands] at back held
   have args : argumentsOf (ck.map (withArguments ops)) = ops :=
-    call_operands_moved (W.call ck before) atoms (by simpa using congrArg List.length back)
+    call_operands_moved (W.call ck before) atoms (by simpa [argumentsOf] using congrArg List.length back)
   have source : e = .node "expr" [.node "call" ck] := by
     obtain ⟨ks, rfl⟩ := node_of W.prod (by decide)
     rw [show ks = [.node "call" ck] from before]
