@@ -251,7 +251,7 @@ private theorem header_continues {fn : SourceFn} {p : SourcePt} (phase : p.phase
         exact .inl (.inl pref)
       · exact (eq.elim seven eight).elim
     · intro atomic
-      change prodAt fn.body q.pos = some "atomic_stmt" at atomic
+      change Formed.prodAt fn.body q.pos = some "atomic_stmt" at atomic
       rw [pos] at atomic
       have phases := fit atomic
       dsimp only at phases
