@@ -33,13 +33,16 @@ theorem match_step {idx : String → Option Int} {eval : Term → Option Int} {s
       (wide = true → r ≠ .missing ∧ ∀ a b, StepsLe a b → StepsLe (observedStep eval m :: a) (r :: b)) := by
   cases m with
   | field f =>
-    cases step <;> simp only [NamedStep.meets, beq_iff_eq] at matches_
-    obtain rfl := matches_
-    exact ⟨.field f, rfl, fun _ => rfl, fun _ => ⟨nofun, fun _ _ h => .field f h⟩⟩
+    cases step with
+    | payload _ _ | index _ => cases matches_
+    | field g =>
+      exact ⟨.field f, beq_iff_eq.1 matches_, fun _ => rfl, fun _ => ⟨nofun, fun _ _ h => .field f h⟩⟩
   | payload v f =>
-    cases step <;> simp only [NamedStep.meets, Bool.and_eq_true, beq_iff_eq] at matches_
-    obtain ⟨rfl, rfl⟩ := matches_
-    exact ⟨.payload v f, ⟨rfl, rfl⟩, fun _ => rfl, fun _ => ⟨nofun, fun _ _ h => .payload v f h⟩⟩
+    cases step with
+    | field _ | index _ => cases matches_
+    | payload w g =>
+      simp only [NamedStep.meets, Bool.and_eq_true, beq_iff_eq] at matches_
+      exact ⟨.payload v f, matches_, fun _ => rfl, fun _ => ⟨nofun, fun _ _ h => .payload v f h⟩⟩
   | «at» t =>
     obtain ⟨i, rfl⟩ : ∃ i, step = .index i := by
       cases step with
@@ -133,7 +136,7 @@ theorem matched_region (laws : StateLaws σ) {idx i : String → Option Int} {ev
     {region : ObservationPath} {ty : σ.Ty} {x y : Option Owned} {projected : Bool}
     (observes : ObservesPart eval n region) (names : n.names same front s = true)
     (positions : ∀ u ∈ front, Positions idx eval same u) (last : Positions idx eval same s)
-    (listed : Listed σ i region [] ty x y projected) :
+    (listed : Frozen.Listed σ i region [] ty x y projected) :
     ∃ o t j, Spans idx t o front ∧ NamesNext idx s t ∧
       ((.missing ∉ o ∧ t.head? ≠ some .missing) ∨
         ∀ p ∈ observePath σ j (o ++ t) [] ty x projected, p.typed = true) ∧
@@ -194,8 +197,8 @@ theorem walk_canonical (st : State σ) (v : SValuation) :
     have same : Writes.stepAt (contentIndex (evalAll σ v st)) s = Writes.stepAt (offsetAt st v) step := by
       unfold s
       cases step <;> rfl
-    have empty : (rest.canonical st.canon).isEmpty = rest.isEmpty := by cases rest <;> rfl
-    change walkPath σ _ x ty (s :: rest.canonical st.canon) = _
+    have empty : (SPath.canonical rest st.canon).isEmpty = rest.isEmpty := by cases rest <;> rfl
+    change walkPath σ _ x ty (s :: SPath.canonical rest st.canon) = _
     rw [DescribeProof.ReferencesSelect.walk_cons, DescribeProof.ReferencesSelect.walk_cons, same]
     simp only [empty, walk_canonical st v rest]
 
