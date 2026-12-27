@@ -76,6 +76,56 @@ private theorem emptied_acts : ∀ (ps : List Place) (a : Store), (a.emptied ps)
     | none => rfl
     | some b => exact FrameStep.put_acts put
 
+/-- On entry to the body the machine has already taken the old values
+of the destinations in `ps`. Comparing shapes includes their strict
+ancestors. Every descendant of an empty destination is absent. -/
+theorem emptied_same {Z : Root → Prop}
+    (empty : ∀ d ∈ ps, t.get? d = none)
+    (shapes : ∀ q : Place, Z q.root → (∀ d ∈ ps, d.covers q = false) →
+      (a.get? q).map Held.shape = (t.get? q).map Held.shape)
+    (acts : ∀ x n, Z (.binding x n) → (x ∈ a.acts ↔ x ∈ t.acts)) :
+    StrandLocal.SameOn Z t (a.emptied ps) := by
+  constructor
+  · intro r hr
+    change (a.emptied ps).get? ⟨r, []⟩ = t.get? ⟨r, []⟩
+    apply PlaceFrame.lookup_of_shapes
+    intro q below
+    rw [shape_emptied]
+    split
+    · rename_i hit
+      obtain ⟨d, hd, covers⟩ := List.any_eq_true.mp hit
+      obtain ⟨root, path, eq⟩ := ov_covers_iff.mp covers
+      have at_ : q = ⟨d.root, d.path ++ path⟩ := by rw [eq, ← root]
+      rw [at_, StorePut.get?_append, empty d hd]
+      cases path <;> rfl
+    · rename_i miss
+      have root : q.root = r := (ov_covers_iff.mp below).1
+      exact shapes q (root.symm ▸ hr) fun d hd =>
+        Bool.eq_false_iff.mpr fun hit => miss (List.any_eq_true.mpr ⟨d, hd, hit⟩)
+  · intro x n hn
+    rw [emptied_acts]
+    exact acts x n hn
+
+/-- Beginning the activation adds precisely the bindings excluded by
+`KeptRoot`. The comparison starts from the caller's argument arrival. -/
+theorem after_arguments {s : StrandId} {held : List ObjId} {act : ActId}
+    {P : Type} {entry resume : P} {args : List (String × Held)} {dests : List Place}
+    (shapes : ∀ q : Place, (∀ d ∈ dests, t.get? d = none → d.covers q = false) →
+      (a.get? q).map Held.shape = (t.get? q).map Held.shape)
+    (acts : ∀ x, x ∈ a.acts ↔ x ∈ t.acts) :
+    StrandLocal.SameOn (KeptRoot s held act) (bindArgs t act args)
+      (a.emptied ((Control.call entry args dests resume).vacated t)) := by
+  have same := emptied_same (a := a) (t := t) (Z := KeptRoot s held act)
+    (ps := (Control.call entry args dests resume).vacated t)
+    (fun d hd => Option.isNone_iff_eq_none.mp (List.mem_filter.mp hd).2)
+    (fun q _ free => shapes q fun d hd gone => free d (List.mem_filter.mpr ⟨hd, by rw [gone]; rfl⟩))
+    (fun x _ _ => acts x)
+  obtain ⟨active, roots⟩ := FrameStep.bindArgs_roots t act args
+  refine ⟨fun r hr => (same.root r hr).trans (roots r hr.2).symm, ?_⟩
+  intro x n hn
+  have ne : x ≠ act := fun eq => hn.2 n (congrArg (fun y => Root.binding y n) eq)
+  rw [active, List.mem_cons, same.act x n hn, or_iff_right ne]
+
 private theorem beside (q : Place) : ∀ (ps : List Place) (a : Store), (∀ p ∈ ps, p.overlaps q = false) →
     StorePut.Agrees a (a.emptied ps) q
   | [], a, _ => StorePut.Agrees.refl a q

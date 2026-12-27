@@ -233,6 +233,16 @@ private def movedChecks (s : Store) : Bool × Bool × Bool :=
   ([afterMove 0 pair.acts, afterMove 1 pair.acts, afterMove 0 []].map movedChecks)
   [(true, true, true), (true, true, false), (true, true, false)]
 
+example (args : List (String × Held)) :
+    StrandLocal.SameOn (KeptRoot [] [] ([], 1)) (bindArgs (afterMove 0 pair.acts) ([], 1) args)
+      (pair.emptied ((Control.call 0 args [token] (1 : Nat)).vacated (afterMove 0 pair.acts))) := by
+  have put : pair.put token none = some (afterMove 0 pair.acts) := by rfl
+  refine DescribeProof.Returns.after_arguments ?_ (fun _ => Iff.rfl)
+  intro q off
+  exact (PlaceFrame.put_held put (q := q) (by
+    rw [off token List.mem_cons_self (StateProof.get?_put_self put)]
+    decide)).symm
+
 example : (pair.root? count.root).map Held.shape ≠
     ((afterMove 1 pair.acts).root? count.root).map Held.shape := by
   change some (HeldShape.agg false 0 2) ≠ some (HeldShape.agg false 1 2)
