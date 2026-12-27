@@ -48,7 +48,7 @@ private theorem map_groups {α β γ : Type} (xs : List α) (f g : α → β) (l
 particular, the declaration may list invariants of the result. -/
 theorem comparison_signature (formed : sig.formed = true) (same : other.params = sig.params)
     (name : other.fn = sig.fn) (contract : other.contract = sig.contract)
-    (carried : ∀ p ∈ sig.params, p.2.2 = true → ∀ k,
+    (carried : ∀ p ∈ sig.params, p.2.2 = true → ∀ k, k = PlaceKind.requirement ∨ k = PlaceKind.postcondition →
       (invariantPositions σ.toRelSetting other.ctx).filterMap (carriedAt σ p.1 k) =
         (invariantPositions σ.toRelSetting sig.ctx).filterMap (carriedAt σ p.1 k))
     (s : Store) (params : List (RootEntry σ.toRelSetting)) :
@@ -72,11 +72,11 @@ theorem comparison_signature (formed : sig.formed = true) (same : other.params =
     have req : (formalReads σ other p.1).requirements = (formalReads σ sig p.1).requirements := by
       rw [formalReads_requirements, formalReads_requirements, contract]
       unfold clauseReads
-      rw [clauses]
+      rw [clauses .requirement (.inl rfl)]
     have post : (formalReads σ other p.1).postconditions = (formalReads σ sig p.1).postconditions := by
       rw [formalReads_postconditions, formalReads_postconditions, contract]
       unfold clauseReads
-      rw [clauses]
+      rw [clauses .postcondition (.inr rfl)]
     generalize h : formalReads σ other p.1 = a at req post ⊢
     have base : a = { formalReads σ sig p.1 with
         mode := other.ranges.lookup p.1
@@ -90,5 +90,37 @@ theorem comparison_signature (formed : sig.formed = true) (same : other.params =
   rw [d]
   simp only [frozenIndex, types]
   rfl
+
+/-- The comparison of a source function at entry also holds with
+the signature the calling row made from the declaration. -/
+theorem compared_from_entry {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed}
+    (h : DescribePremises w permits src env start received)
+    {g : SourceFn} (hg : g ∈ (R.source src).fns) {sig : EntrySig (R.setting src)}
+    (entry : (R.stateParams src).entry g = some sig)
+    {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    (given : CallEdges.Given (R.stateParams src) before info) (callee : info.callee = g.name)
+    {st : State (R.setting src)} {v : SValuation} {params : List (RootEntry (R.setting src).toRelSetting)}
+    {a : ArrivalAt (R.setting src)} (args : ReturnArgs (R.setting src) st info v params)
+    (arrived : EntryFrame.Arrived params sig a)
+    (compared : comparedApart (R.setting src) sig a.entry (entryFrame (R.setting src) sig a).roots = true) :
+    comparedApart (R.setting src) info.sig a.store params = true := by
+  have entered := EntryRows.entered_signature h.accepts h.reads hg entry given callee
+  have result := compared_at_entry entered args arrived compared
+  obtain ⟨_, found, name, _⟩ := h.reads.entry g hg
+  rw [entry] at found
+  cases found
+  obtain ⟨d, declared, _, ctx, _⟩ := given.contract
+  rw [callee] at declared
+  have clauses := h.parameterClauses g hg sig entry d declared
+  unfold comparedApart at result ⊢
+  rw [comparison_signature entered.formed entered.same (callee.trans name.symm) entered.contract]
+  · exact result
+  · rintro ⟨x, ty, ref⟩ mem flag k kind
+    change ref = true at flag
+    subst ref
+    change (invariantPositions _ info.ctx).filterMap (carriedAt _ x k) = _
+    rw [ctx]
+    exact clauses x ty mem k kind
 
 end Kernel.DescribeProof.Returns

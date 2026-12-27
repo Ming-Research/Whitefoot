@@ -100,7 +100,9 @@ chapter 9 compares (`RegionsListed`; #2170), and `ends` that none goes on after 
 selection of many elements, below which a path selects nothing
 (`AllSelectionsEnd`; #2090 takes the condition away). `entries` says what `regions`
 does of the regions a caller compares at a function's entry (`EntryRegionsListed`;
-#2170), and `entered` what an activation finds of them there (`EntriesRead`; #814).
+#2170). `parameterClauses` compares the carried clauses at each reference
+parameter of a body with the declaration callers read (#2170), and
+`entered` says what an activation finds of its regions there (`EntriesRead`; #814).
 `runs` says that a point is one node in the views of chapters 7 and 9, which read one
 value for a symbol there (`RunsAgree`; #762 for the nodes and #2088 for the values).
 
@@ -175,6 +177,8 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
     RegionReads.EntryRegionsListed (R.setting src) (R.cells src)
       ((R.source src).fns.filterMap fun g => ((R.stateParams src).entry g).map fun sig => (entryOf g, sig))
       w.nodeOf.node (R.bodies src) (R.functions src) (R.nodeStates src) w.views
+  parameterClauses : ∀ g ∈ (R.source src).fns, ∀ sig, (R.stateParams src).entry g = some sig →
+    ∀ d, (R.stateParams src).declared g.name = some d → ParameterClausesAgree sig d
   entered : RaceFreeRuns (R.started src start received) env → EntriesRead w src env start received
   runs : RunsAgree w.views w.nodeOf.node (w.realization src) w.ownVal
 
