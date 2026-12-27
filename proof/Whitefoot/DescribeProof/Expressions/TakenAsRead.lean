@@ -315,8 +315,8 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 theorem row_takes_owned (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
-    (ready : Ready m s f) (found : m.strand? s = some strand) {p : Place} {k : Held → Row SourcePt} {u : Store} {acc : List RowEvent}
-    (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store (.consume p k true) u acc) {x : Held}
+    (ready : Ready m s f) (found : m.strand? s = some strand) {p : Place} {k : Held → Row SourcePt} {u : Store}
+    {acc : List RowEvent} (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store (.consume p k true) u acc) {x : Held}
     (there : u.get? (p.redirectBy strand.reach.redirect) = some x) : x.targets = none := by
   obtain ⟨good, run⟩ := row_runs h free reach ready found
   obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of good run
