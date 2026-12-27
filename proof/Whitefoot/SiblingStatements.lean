@@ -53,7 +53,7 @@ of a run of statements, one for each member launched, that accumulate no cell,
 and the state the views are judged in is the node's, with the answers of the
 function's row. -/
 def RunsViewedAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
-    (r : Realization T P) (J : Judges Q) (R : LaunchReading P Q T) (m : Machine P) : Prop :=
+    (r : Realization T P) (J : Judges Q) (R : RunReading P Q T) (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (g : Frame P) (members : List (P × List (String × Held))) (cells : List Cell)
     (next : P) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T),
     RunningFrame c env m s st g → AtSite c m st g members cells next →
@@ -64,13 +64,13 @@ def RunsViewedAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C
 
 /-- Where a running frame launches a run whose permission is taken, each pair
 of locations that the judges separate, and OWN-7's judgment with them
-(`SeparatesAt`), is separated by answers of the state's and the row's that are
+(`RunReading.SeparatesAt`), is separated by answers of the state's and the row's that are
 true at the machine (`SeparatedByTrue`). It is `CallsJudgedTrulyAt` for the
 judgment of a site: #1967 owes it of a machine at which no permission was
 taken (`NoneTaken`), and #2118 of every machine of an execution that took
 one. -/
 def LaunchesJudgedTrulyAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
-    (r : Realization T P) (J : Judges Q) (R : LaunchReading P Q T) (m : Machine P) : Prop :=
+    (r : Realization T P) (J : Judges Q) (R : RunReading P Q T) (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (g : Frame P) (members : List (P × List (String × Held))) (cells : List Cell)
     (next : P) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T) (l l' : Loc T),
     RunningFrame c env m s st g → AtSite c m st g members cells next →
@@ -85,7 +85,7 @@ of the run lists for the member, outside the storage the member creates, a
 write as a write, at a place whose location at the launch reads as the
 access's path does at the node (`Loc.ReadsAs`). -/
 def MembersListedAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
-    (r : Realization T P) (R : LaunchReading P Q T) (ms : Nat → Machine P) (n : Nat) : Prop :=
+    (r : Realization T P) (R : RunReading P Q T) (ms : Nat → Machine P) (n : Nat) : Prop :=
   ∀ (j t : Nat) (s₀ s : StrandId) (st₀ st : Strand P) (g fr : Frame P) (y : StrandId) (key : MemberKey)
     (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T) (x : PathAccess) (z : String) (l : Loc T),
     MemberBegins c env ms n j s₀ st₀ g y key → j < t → t ≤ n → RunningFrame c env (ms t) s st fr →
@@ -118,7 +118,7 @@ def OpensOnlyWhereWaiting (prog : Prog T K) (r : Realization T P) : Prop :=
 own frame calls a function that waits, the view of the run says of the member
 that it may wait, and lists another member beside it. -/
 def MembersWaitAsViewedAt [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
-    (R : LaunchReading P Q T) (ms : Nat → Machine P) (n : Nat) : Prop :=
+    (R : RunReading P Q T) (ms : Nat → Machine P) (n : Nat) : Prop :=
   ∀ (j t : Nat) (s₀ s : StrandId) (st₀ st : Strand P) (g fr : Frame P) (y : StrandId) (key : MemberKey)
     (act : ActId) (fn : String) (i : Nat) (f callee : Fn T K) (b : BodyView T) (site : CallSite),
     MemberBegins c env ms n j s₀ st₀ g y key → t < n → BeginsAt c env (ms t) s st fr (ms (t + 1)) act →
@@ -156,11 +156,11 @@ turn `n`, for judges `J`: each launch of a run whose permission is taken was
 judged on grounds that hold there, and the view of the run lists what its
 members do. -/
 structure RunsRead [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
-    (r : Realization T P) (J : Judges Q) (R : LaunchReading P Q T) (ms : Nat → Machine P) (n : Nat) : Prop where
+    (r : Realization T P) (J : Judges Q) (R : RunReading P Q T) (ms : Nat → Machine P) (n : Nat) : Prop where
   viewed : ∀ j, j < n → RunsViewedAt c env prog r J R (ms j)
   separates : ∀ j s st g members cells next, j < n → RunningFrame c env (ms j) s st g →
     AtSite c (ms j) st g members cells next → env.overlap g.origin ((ms j).counts g.origin).sites = true →
-    SeparatesAt J R g.point
+    R.SeparatesAt J g.point
   judged : ∀ j, j < n → LaunchesJudgedTrulyAt c env prog r J R (ms j)
   listed : MembersListedAt c env prog r R ms n
   calls : MembersCallAt c env prog r ms n

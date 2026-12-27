@@ -232,7 +232,7 @@ of. -/
 def ArgumentsStillSelect : Prop :=
   ∀ (T K C P Q : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
     (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (e : EntryCall T) (J : Judges Q)
-    (R : LaunchReading P Q T) (ms : Nat → Machine P) (p : Nat),
+    (R : RunReading P Q T) (ms : Nat → Machine P) (p : Nat),
     Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
     MembersRealized c prog r → SuppliedCodeConfined c prog r → ConstArgsUnwritten prog →
     PathsResolveByStep prog r → (∀ fn i, LawfulCells (r.states fn i).tc) →

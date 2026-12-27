@@ -268,6 +268,8 @@ theorem guard_checked (h : DescribePremises w permits src env start received) (f
     rw [frames] at stack
     cases stack
     rw [own]
+    rw [(R.code src).headerAt_source
+      (never_member h free reach found (by rw [frames]; exact List.mem_cons_self))] at same
     exact same
   obtain ⟨good, run⟩ := owned_reached h free reach
   have words : header.words[seen.length]? = none := by
