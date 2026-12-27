@@ -69,7 +69,7 @@ def atLaunch (src : Source) (f : SourceFn) (code : SrcCode (siteStateSetting src
 alone cannot show that this state's frame has the values of a fact. -/
 def present {σ : StateSetting} (st : State σ) (h : LaunchRange) : Bool :=
   h.fact.plain && st.facts.any (·.same h.fact) && h.fact.stated.names.all fun x =>
-    st.isVal x && valueNamed st (.name (heldName x)) == some x
+    st.isVal x && (((st.names.lookup (heldName x)).bind st.rootVer).bind st.valueOf == some x)
 
 /-- The path of a written selection, carrying its subscript terms in
 source order. One fresh index suffices since a type range already has
@@ -97,18 +97,31 @@ def indices {σ : StateSetting} (st : State σ) (h : LaunchRange) (v : Term) : O
   let (_, _, args) ← selection index v
   return args
 
+/-- Read exactly the bindings installed by the certificate in both
+the entering state and the states for the pairs of accesses. -/
+def saved : ReadMap := { name := fun x => some (heldName x) }
+
+def savedRange (σ : StateSetting) (h : LaunchRange) : Option RangeClause :=
+  match h.fact.stated.checkedValues σ saved with
+  | some (.range actual) => some actual
+  | _ => none
+
+/-- The guard is about the written declaration. Its rank in the
+unfiltered declaration was fixed when the candidate was captured. -/
+def matchesDeclaration (h : LaunchRange) (owner : MT) (binder : String) (c : RangeClause) : Bool :=
+  let i := h.origin.lifted.inv
+  owner.same h.origin.lifted.owner && binder == i.binder && i.stated.same (.range c)
+
 /-- Instantiate the actual fact, with its path binders before the
 written range values. The argument denoting the receiver was consumed
 by the identity check. -/
 def instanceOf {σ : StateSetting} (st : State σ) (h : LaunchRange) (owner : MT)
-    (binder : String) (c : RangeClause) (v : Term) (args : List Term) : Option Stated := do
-  let i := h.origin.lifted.inv
-  guard (owner.same h.origin.lifted.owner && binder == i.binder && i.stated.same (.range c))
-  guard (h.present st)
-  let subs ← h.indices st v
-  let saved := h.fact.stated.names.map fun x => (x, Term.name (heldName x))
-  let .range actual := h.fact.stated.substMany saved | none
-  (NamedFact.range actual).instanceAt? (subs ++ args)
+    (binder : String) (c : RangeClause) (v : Term) (args : List Term) : Option Stated :=
+  if h.matchesDeclaration owner binder c && h.present st then do
+    let subs ← h.indices st v
+    let actual ← h.savedRange σ
+    (NamedFact.range actual).instanceAt? (subs ++ args)
+  else none
 
 end LaunchRange
 

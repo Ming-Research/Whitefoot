@@ -318,8 +318,8 @@ def selectSteps (p : SPos) : ResolvedPlace → List Tree → Option ResolvedPlac
   | q, s :: rest =>
     match s.kids with
     | [.leaf _, .leaf x] =>
-      let field := match q.ty with
-        | some t => ((siteRelSetting c.src).field t x.text).map fun (i, u) => (i, some u)
+      let field : Option (Nat × Option MT) := match q.ty with
+        | some t => ((siteRelSetting c.src).field t x.text).map fun e => (e.1, some e.2)
         | none => (fieldIndex c.src x.text).map (·, none)
       field.bind fun (i, ty) =>
         selectSteps p { place := ⟨q.place.root, q.place.steps ++ [.field i]⟩, offsets := q.offsets, ty } rest

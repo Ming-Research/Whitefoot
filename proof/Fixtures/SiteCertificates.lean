@@ -160,6 +160,64 @@ def callLimit (proved : Bool) : Source :=
       "  return Limited(limit: k);", "}"])
     (header := if proved then [] else ["ten: i <= 9_u64"])
 
+/-- Two reads of the same offset straddle a write of the receiver. The
+pairs are inspected individually since the write itself also conflicts. -/
+def acrossWrite : Source :=
+  typedLimit [byType] (inside := ["    if mark < 8_u64 {", "      let prior = a^[mark];", "    }",
+    "    set b.limit = 0_u64;"])
+
+def retainsLaunch (src : Source) : Option Bool := do
+  let l ← (certifiedOf src).head?
+  let l := l.alone secondCaseParams src
+  let v ← l.view secondCaseParams src
+  let places := fun name => v.iteration.accesses.filterMap fun a =>
+    if accessText a == name then a.place else none
+  let p ← (places "write a[i]").head?
+  let qs := places "read a[mark]"
+  let key := l.pair.key false
+  let table := readTable secondCaseParams src (key :: viewKeys [v.iteration])
+  let R := table.look secondCaseParams src
+  let r ← R key
+  let st ← l.stateWith src r
+  let [h] ← r.captured.get | none
+  return h.present st && qs.length == 2 &&
+    qs.all fun q => (pairMerged R true p q).any fun m => h.present m.state
+
+#eval show IO Unit from do
+  unless retainsLaunch acrossWrite == some true do
+    throw <| IO.userError "both access pairs must retain the range captured at launch"
+
+/-- A refused call still writes through the reference it received. Its
+explicit postcondition and the referent's type postcondition both go. -/
+def writeThrough : Source :=
+  typedLimit [byType] [
+    "fn reset(x: &Bounds, k: u64) -> result: unit writes(x) contract {",
+    "  requires k == 0_u64;", "  ensures x^.limit == 4_u64;", "} {",
+    "  set x^.limit = 4_u64;", "  return unit;", "}"]
+    (inside := ["    let tmp = b;", "    reset(x: &tmp, k: i);"])
+
+def withheldWrite (src : Source) : Option Bool := do
+  let l ← (certifiedOf src).head?
+  let c := soloCode secondCaseParams src l.f l.path
+  let w := (l.alone secondCaseParams src).withheld
+  let (pt, _, original) ← c.continuations.find? (·.2.2.callee == "reset")
+  let code := c.withholding w
+  let (_, before, info) ← code.continuations.find? (·.1 == pt)
+  let atCall ← (statesOf code (siteDerives src)).lookup pt
+  let st := atCall.applyAll before
+  let ref ← info.refs.lookup "x"
+  let target ← st.singleTarget (st.canon ref)
+  let old ← st.rootVer target.root
+  let after := callContinuation (siteStateSetting src) st info
+  let ver ← after.rootVer target.root
+  return w.calls.contains pt && original.contract.ensures.length == 1 && original.carriedPosts.length == 1 &&
+    info.returnClauses.isEmpty && ver != old && after.isVer ver &&
+    after.isVer (State.writtenVersion (info.writeName 0) 0) && after.isVal info.result
+
+#eval show IO Unit from do
+  let got := withheldWrite writeThrough
+  unless got == some true do throw <| IO.userError s!"expected a write without posts, got {reprStr got}"
+
 def ambiguous : Source :=
   typedLimit [byType] (clause := ["  requires forall small(j in 0_u64..4_u64): j < mark;"])
 
