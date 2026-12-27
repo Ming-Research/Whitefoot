@@ -1,5 +1,8 @@
 import Fixtures.ArgumentRuns
 import Fixtures.ConcurrencyPremises
+import Whitefoot.PremiseFormsProof
+import Whitefoot.ConcurrencyProof.Separation
+import Whitefoot.ConcurrencyProof.RaceFree
 
 /-! # Reads of roots outside the caller's storage [EXEC-2, EFF-2, PAR-1]
 
@@ -87,5 +90,15 @@ def listsRoot (r : Root) : Sites := { named with place := fun _ _ _ _ => some âŸ
 #guard [broad, listsRoot (.binding ([], 0) "h")].all fun s =>
   accessCoveredB s frozenMachine [0] (key 0) (part (.binding ([], 0) "h") .consume)
 #guard !accessCoveredB broad frozenMachine [0] (key 0) (part (.frozen ([1], 0)) .read)
+
+#print axioms Root.immutableB_iff
+#print axioms AccessCovered.notImmutable
+#print axioms AccessCovered.listed
+#print axioms AccessCovered.ofWrite
+#print axioms accessCovered_of_accessCoveredB
+#print axioms Ordinary.protect
+#print axioms JoinSiblingsApart.viewsApart
+#print axioms permissionSeparates
+#print axioms chapterTwelveRaceFree_of
 
 end Probe.MemberReads

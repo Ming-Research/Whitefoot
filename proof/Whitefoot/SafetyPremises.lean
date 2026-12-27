@@ -388,12 +388,12 @@ structure StatePremises : Prop where
   view is, a `head`, `cap` or boundary, which no program writes [TYPE-2]
   (`WritesSpareWords`, #762). `launchWordsApart` proves from it and the three
   above that no member writes what another reads to find a place.
-- `covered`: the views cover what their members access: an access lies under a
-  listed place, or reads a word that says where one is (`FootAccess.Covers`),
-  both read by `launchDenotes`, as in `launchesSeparate`. `rowCoveredFromStart`
-  proves what a call accesses to lie under its callee's row, in the store in which
-  the callee first runs. The rest, up to the places of the launch, is #2184's;
-  `S5-PREMISES/2158.md` has the premises.
+- `covered`: outside the member's own storage, only reads of external constants
+  and frozen values need no entry. Other program accesses require a listed
+  cover, including position words (`FootAccess.Covers`), read by `launchDenotes`.
+  `rowCoveredFromStart` uses the store in which the callee first runs. For call
+  members #2204 owes exclusion of outside writes and coverage at launch
+  (`S5-PREMISES/2184.md`).
 - `places`: rows name places of their frames (#1921).
 - `waits`: a member waits, or reads a one-word cell of others, only where its
   view says so (#1922).

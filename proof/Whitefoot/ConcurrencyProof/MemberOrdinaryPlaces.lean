@@ -251,8 +251,10 @@ private theorem differentRuns {start m n : Machine P} {y z w : StrandId}
   rw [root] at notLeft
   rcases source with ⟨p, reached⟩ | own
   case inr => exact (notLeft (ownAncestor above own)).elim
-  obtain ⟨_, u, hu, un, _, uc⟩ := prospect.resolve_left notLeft
   rw [← root] at notRight
+  have writable := actual.notImmutable notRight writing
+  rw [root] at writable
+  obtain ⟨u, hu, un, _, uc⟩ := prospect.listed notLeft writable
   obtain ⟨_, v, hv, vn, vw, vc⟩ := (actual.ofWrite writing).resolve_left notRight
   obtain ⟨path, present, mode, pending, ⟨fs, frames⟩, ⟨evs, row⟩, taken, step, rest⟩ := site
   obtain ⟨fits, accSome, cellsDen⟩ := facts.faithful.sites.1 b.before b.starter b.frame fs b.store evs b.entries

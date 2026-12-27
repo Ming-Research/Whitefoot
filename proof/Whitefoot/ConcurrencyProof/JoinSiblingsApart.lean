@@ -16,8 +16,8 @@ A sibling `z'` run alone from the actual launch makes events whose places
 `z`'s inputs must avoid. An event is either an access of the run (not an
 object's cleanup), which `ChildSources` places, or an object's cleanup,
 which releases only state the starter does not hold, or a change of
-activation, which is below `z'`. Two accesses that both lie outside their
-own storage are covered by the views of the two members, whose places
+activation, which is below `z'`. Two external accesses with a common root
+and at least one write are covered by the views of the two members, whose places
 `SeparationSound` keeps apart where the pair judgment permits the site; a
 word one member reads to find a place is apart from what the other writes
 (`PositionReadsApart`).
@@ -159,9 +159,14 @@ theorem viewsApart {b : MemberSite P} {z w : StrandId} {k l : MemberKey} {n n' :
   have notRight := Ordinary.notOtherRoot left right ne covA memberR
   have notLeft := Ordinary.notOtherRoot right left ne.symm covD memberL
   rw [root] at notLeft
-  obtain ⟨_, u1, hu1, un, uw, uc⟩ := covA.resolve_left notLeft
   rw [← root] at notRight
-  obtain ⟨_, v1, hv1, vn, vw, vc⟩ := covD.resolve_left notRight
+  have writable : a.place.root.immutableB = false := by
+    rcases writing with wa | wd
+    · exact covA.notImmutable notLeft wa
+    · rw [← root]
+      exact covD.notImmutable notRight wd
+  obtain ⟨u1, hu1, un, uw, uc⟩ := covA.listed notLeft writable
+  obtain ⟨v1, hv1, vn, vw, vc⟩ := covD.listed notRight (by rw [root]; exact writable)
   obtain ⟨fits, ok, accSome, cellsDen⟩ := siteFacts sites permitted launch left
   obtain ⟨sep, valid, pairs, backs⟩ := Ordinary.permittedPairs _ fits ok left.2.2.2.1 right.2.2.2.1 ne
   obtain ⟨origin, index⟩ := Ordinary.sameView left right
