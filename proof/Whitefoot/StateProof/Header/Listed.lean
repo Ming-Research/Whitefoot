@@ -305,7 +305,11 @@ theorem tracks_window_key {a b : RangeSource} {before due result}
     (h : Tracks v memo N R o (.window a before due) result) :
     Tracks v memo N R o (.window b before due) result := by
   simp only [RangeSource.windowKey, Prod.mk.injEq] at same
-  simp only [Tracks, withWindow, RangeSource.versionPath, same.1, same.2.1, same.2.2.1, same.2.2.2] at h
+  have windows : ∀ q, withWindow a N o q = withWindow b N o q := by
+    intro q
+    funext s
+    simp only [withWindow, same.2.2.2]
+  simp only [Tracks, windows, RangeSource.versionPath, same.1, same.2.1, same.2.2.1] at h
   exact h
 
 theorem tracks_listed {result : Option Held} (h : AtPlaces N R o result) (d : Differing) :

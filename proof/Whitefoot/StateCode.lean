@@ -898,7 +898,10 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
   | .readThrough name ref path =>
     let next := st.readThrough name ref path
     a' = a ∧ NewNodesTaken σ st v (.readThrough name ref path) ∧ referenceValid st a v ref = true ∧
-      ∃ t p h, st.selectedReadTargets ref v (evalAll σ v st) = [t] ∧
+      -- The read combines routes to one origin. Check placement with the
+      -- full conditions of the target that actually reached it.
+      ∃ t p h, ((st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
+        ∃ c, v.holds c = true ∧ st.selectedReadTargets ref v (evalAll σ v st) = [{ t with cond := c }]) ∧
         throughPlace σ st v a.store ref t path = some p ∧ a.store.get? p = some h ∧
         contentIn (evalAll σ v next) (next.canon name) = some h
   | .measureAt name root path m =>

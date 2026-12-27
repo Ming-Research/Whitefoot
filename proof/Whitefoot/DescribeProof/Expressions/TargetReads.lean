@@ -361,7 +361,7 @@ theorem target_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
     (refers : (st.tyOf (st.canon ref)).bind σ.referent = some rty) (resolves : targetAt σ st v a.store t h rty = true)
     (place : throughPlace σ st v a.store ref t path = some q) (got : a.store.get? q = some (.owned u))
     (measured : ∀ k, m = some k → VersionsTyped st v ∧ ∃ z, σ.measure ty k u = some z)
-    {origin : String} {r : RefRead} (read : st.refReadAt ty ref (path.canonical st.canon) origin t m = some r) :
+    {origin : String} {r : RefRead} {c : Cond} (read : st.refReadAt ty ref (path.canonical st.canon) origin { t with cond := c } m = some r) :
     ∃ x, r.content σ v (evalAll σ v st) st.tyOf = some (.owned x) ∧
       (x = u ∨ σ.typed x ty = true ∧ ∃ k, m = some k ∧ σ.measure ty k x = σ.measure ty k u) := by
   have owned : ownedAt a.store q = some u := by
@@ -381,7 +381,7 @@ theorem target_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
   have holds := versionOf_of_agreement laws agrees
   have fixed : ∀ y ∈ t.path.subscripts, st.canon y = y ∧ st.node? y = st.node? y := fun y inside =>
     ⟨canon_of_has well (operands y (List.mem_append_left _ inside)), rfl⟩
-  unfold State.refReadAt at read
+  dsimp only [State.refReadAt] at read
   obtain ⟨ver', is_, read⟩ := Option.bind_eq_some_iff.1 read
   rw [at_] at is_
   cases is_
@@ -523,7 +523,7 @@ theorem target_content (laws : StateLaws σ) {st : State σ} (well : st.WellForm
     (held : contentIn (evalAll σ v st) (st.canon ref) = some h)
     (refers : (st.tyOf (st.canon ref)).bind σ.referent = some rty) (resolves : targetAt σ st v a.store t h rty = true)
     (place : throughPlace σ st v a.store ref t path = some q) (got : a.store.get? q = some (.owned u))
-    {origin : String} {r : RefRead} (read : st.refReadAt ty ref (path.canonical st.canon) origin t = some r) :
+    {origin : String} {r : RefRead} {c : Cond} (read : st.refReadAt ty ref (path.canonical st.canon) origin { t with cond := c } = some r) :
     r.content σ v (evalAll σ v st) st.tyOf = some (.owned u) := by
   obtain ⟨x, content, same | ⟨_, _, none_, _⟩⟩ := target_held laws well runs covers operands held refers resolves place got
     (fun _ is_ => by cases is_) read

@@ -193,15 +193,17 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
         ((st.perform (.read name root path)).canon name)).isSome
     then some a else none
   | .readThrough name ref path =>
-    match st.selectedReadTargets ref v (evalAll σ v st) with
-    | [t] =>
+    match (st.targetsVia v.holds st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)),
+        st.selectedReadTargets ref v (evalAll σ v st) with
+    | [t], [read] =>
       (throughPlace σ st v a.store ref t path).bind fun p =>
         (a.store.get? p).bind fun h =>
-          if newNodesB st v (.readThrough name ref path) && referenceValid st a v ref &&
+          if v.holds read.cond && decide (read = { t with cond := read.cond }) &&
+            newNodesB st v (.readThrough name ref path) && referenceValid st a v ref &&
             sameHeld (contentIn (evalAll σ v (st.readThrough name ref path))
               ((st.readThrough name ref path).canon name)) (some h)
           then some a else none
-    | _ => none
+    | _, _ => none
   | .form name root path ty extent =>
     if newNodesB st v (.form name root path ty extent) && formalValid st a root &&
       extentAt σ st v a root path ty extent &&
