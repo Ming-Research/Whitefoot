@@ -1606,6 +1606,7 @@ import Whitefoot.DescribeProof.Forms.PlainGroup
 import Whitefoot.DescribeProof.Forms.HeldSlots
 import Whitefoot.DescribeProof.Forms.SecondStatement
 import Whitefoot.DescribeProof.Forms.SecondRow
+import Whitefoot.DescribeProof.Forms.SharingHead
 import Whitefoot.DescribeProof.Forms.SharingJumps
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.CallPath
