@@ -58,11 +58,13 @@ edge's other acts, each root that leaves scope on it leaves the state [STATE-3].
 
 namespace Kernel
 
-/-- A call an edge makes: what the call is given, and the acts that take its
-result. -/
+/-- A call an edge makes: what the call is given, the acts that take its
+result, and the operation that gives the result where the rows carry the call
+out where it stands (`DeclaredCall.applies`). -/
 structure SymCall (σ : StateSetting) where
   info : CallInfo σ
   after : List (Act σ)
+  applies : Option String := none
 
 /-- What an edge that ends its activation returns: the name of the returned
 value, which the acts of the statement's edges made, and the variants it may
@@ -154,7 +156,7 @@ def startCall {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
     Option (List (Act σ) × CallInfo σ) := do
   let (g, args) ← spawnOf prm src e
   let decl ← sp.declared g.name
-  let dc : DeclaredCall σ := { callee := g.name, decl, args, enters := true }
+  let dc : DeclaredCall σ := { callee := g.name, decl, args }
   let (acts, info) ← callInfoOf rd fuel dc launch result site
   guard info.refs.isEmpty
   return (acts, info)
@@ -255,15 +257,11 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
   let again : Option Arrival := some ((pt.pos, 1), [])
   let expr? := fun (n : Tree) => n.kids.find? (·.prod == "expr")
   -- A declared call to `q`, its result named at phase 0, with the acts
-  -- that take its result. Where the rows carry the call out where it
-  -- stands, no return gives the result, and the root that takes it holds
-  -- it once the edge is taken.
+  -- that take its result.
   let callEdgeWith := fun (established : List String) (k : Nat) (q : Option Arrival) (dc : DeclaredCall σ)
-      (after : List (Act σ)) (holder : Option String) =>
+      (after : List (Act σ)) =>
     match callInfoOf rd fuel dc nm (nm0 "result") (nm0 "call") with
-    | some (acts, info) =>
-      mkEdge f pt established k q acts (some { info, after })
-        (if dc.enters then [] else holder.toList.map fun r => (info.result, r))
+    | some (acts, info) => mkEdge f pt established k q acts (some { info, after, applies := dc.applies }) []
     | none => []
   let callEdge := callEdgeWith []
   -- Edge `k` of a test goes on where the row that makes the test does
@@ -369,14 +367,13 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
   let returning := fun (k : Nat) (acts : List (Act σ)) =>
     if returned.isEmpty then ending k acts none
     else returned.flatMap fun (q, rest) => edge k (some q) (acts ++ rest) none []
-  -- A call the rows carry out where it stands, before the activation ends:
-  -- `holder` is the root that holds its result on a way that goes on.
-  let returningCall := fun (k : Nat) (dc : DeclaredCall σ) (after : List (Act σ)) (holder : Option String) =>
+  -- A call the rows carry out where it stands, before the activation ends.
+  let returningCall := fun (k : Nat) (dc : DeclaredCall σ) (after : List (Act σ)) =>
     if returned.isEmpty then
       match callInfoOf rd fuel dc nm (nm0 "result") (nm0 "call") with
-      | some (acts, info) => ending k acts (some { info, after })
+      | some (acts, info) => ending k acts (some { info, after, applies := dc.applies })
       | none => []
-    else returned.flatMap fun (q, rest) => callEdge k (some q) dc (after ++ rest) holder
+    else returned.flatMap fun (q, rest) => callEdge k (some q) dc (after ++ rest)
   -- An object's creation or a further handle, a value of its own named
   -- `name`, which the root `holder` holds once the edge is taken.
   let objectEdge := fun (q : Option Arrival) (e : Tree) (name holder : String) (after : List (Act σ)) =>
@@ -490,15 +487,15 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
     else if (formOf s).any (·.2 == "tuple") then
       match (s.kids.find? (·.prod == "call")).bind fun c => declaredCall? prm sp src (.node "expr" [c]) with
       | some dc => match dc.enters, listed with
-        | true, some acts => callEdge 0 resume dc acts none
+        | true, some acts => callEdge 0 resume dc acts
         | _, _ => []
       | none => []
     else if let some e := propagated? s then
       match declaredCall? prm sp src e with
       | some dc =>
-        if dc.enters then callEdge 0 again dc [] none
+        if dc.enters then callEdge 0 again dc []
         else
-          callEdge 0 next dc (succeeded (nm0 "result")) none ++ returningCall 1 dc (failed (nm0 "result")) none
+          callEdge 0 next dc (succeeded (nm0 "result")) ++ returningCall 1 dc (failed (nm0 "result"))
       | none =>
         match exprActs prm sp src rd σ.truth fuel (nm "value") e with
         | some (acts, v) => edge 0 next (acts ++ succeeded v) none [] ++ returning 1 (acts ++ failed v)
@@ -509,8 +506,7 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
       let root := binderName x.text pt.pos
       let bind := fun (v : String) => [Act.declare x.text root v (nm "version")]
       match declaredCall? prm sp src e, spawnOf prm src e, objectOf prm src e with
-      | some dc, _, _ => callEdge 0 (if dc.enters then resume else next) dc
-          (bind (nm0 "result")) (some root)
+      | some dc, _, _ => callEdge 0 (if dc.enters then resume else next) dc (bind (nm0 "result"))
       -- A starting call's join binds its result.
       | none, some _, _ => startEdge next e
       | none, none, some _ => objectEdge resume e (nm "object") root (bind (nm "object"))
@@ -533,7 +529,7 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
       let bind := fun (v : String) => [Act.declare (σ := σ) x root v (nm "version")]
       let resumed := target.map (stmtContinuation posInfo f pt.pos)
       match declaredCall? prm sp src e, objectOf prm src e with
-      | some dc, _ => callEdge 0 (if dc.enters then resumed else target) dc (bind (nm0 "result")) (some root)
+      | some dc, _ => callEdge 0 (if dc.enters then resumed else target) dc (bind (nm0 "result"))
       | none, some _ => objectEdge resumed e (nm "object") root (bind (nm "object"))
       | none, none =>
         match exprActs prm sp src rd σ.truth fuel (nm "value") e with
@@ -551,13 +547,11 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
           edge 0 resume acts (some { info, after := [write] }) []
         | none => []
       | some dc, none =>
-        if dc.enters then callEdge 0 again dc [] none
+        if dc.enters then callEdge 0 again dc []
         else
-          match targetActs rd fuel (nm "written") (nm0 "result") p,
-              (placeActs (σ := σ) rd (nm "written") fuel p).bind fun (_, q) =>
-                if q.path.isEmpty then q.root else none with
-          | some ws, holder => callEdge 0 next dc ws holder
-          | none, _ => []
+          match targetActs rd fuel (nm "written") (nm0 "result") p with
+          | some ws => callEdge 0 next dc ws
+          | none => []
       | none, _ =>
         if (objectOf prm src e).isSome then objectEdge again e (nm0 "result") (hiddenName "result" pt.pos) []
         else
@@ -581,7 +575,7 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
     match s.kids with
     | c :: _ =>
       match declaredCall? prm sp src (.node "expr" [c]), spawnOf prm src (.node "expr" [c]) with
-      | some dc, _ => callEdge 0 (if dc.enters then (discarding c).orElse fun _ => resume else next) dc [] none
+      | some dc, _ => callEdge 0 (if dc.enters then (discarding c).orElse fun _ => resume else next) dc []
       | none, some _ => startEdge resume (.node "expr" [c])
       | none, none =>
         if (objectOf prm src (.node "expr" [c])).isSome then
@@ -599,8 +593,8 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
     | [e] =>
       match declaredCall? prm sp src e, objectOf prm src e with
       | some dc, _ =>
-        if dc.enters then callEdge 0 again dc [] none
-        else returningCall 0 dc [] (some (hiddenName "ret0" pt.pos))
+        if dc.enters then callEdge 0 again dc []
+        else returningCall 0 dc []
       | none, some _ => objectEdge again e (nm0 "result") (hiddenName "result" pt.pos) []
       | none, none =>
         match exprActs prm sp src rd σ.truth fuel (nm "value") e with
@@ -627,11 +621,10 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
     | some c =>
       match declaredCall? prm sp src c with
       | some dc =>
-        if dc.enters then callEdge 0 again dc [] none
+        if dc.enters then callEdge 0 again dc []
         else
-          callEdge 0 (onEdge [] 0) dc [.branch (nm0 "result") true (nm "true")] none ++
-            callEdge 1 (onEdge [] 1) dc
-              [.branch (nm0 "result") false (nm "false")] none
+          callEdge 0 (onEdge [] 0) dc [.branch (nm0 "result") true (nm "true")] ++
+            callEdge 1 (onEdge [] 1) dc [.branch (nm0 "result") false (nm "false")]
       | none =>
         match exprActs prm sp src rd σ.truth fuel (nm "condition") c with
         | some (acts, v) => branches acts v
@@ -643,11 +636,11 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
     | some c =>
       match declaredCall? prm sp src c with
       | some dc =>
-        if dc.enters then callEdge 0 again dc [] none
+        if dc.enters then callEdge 0 again dc []
         else
           (armSteps [] (nm0 "result") (some (.value held (nm0 "result")))).zipIdx.flatMap
             fun ((steps, established), k) =>
-              callEdgeWith established k (onEdge established k) dc steps none
+              callEdgeWith established k (onEdge established k) dc steps
       | none =>
         match exprActs prm sp src rd σ.truth fuel (nm "scrutinee") (dispatchedExpr c) with
         | some (acts, v) =>

@@ -241,15 +241,15 @@ theorem stmtEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : So
   have hAgain : Aims f pt again := aims_own rfl
   have hEdge : ∀ (k : Nat) q acts call owns, Aims f pt q → (∀ c, call = some c → Opening.Closed c.after) →
       Inner f pt (edge k q acts call owns) := fun _ _ _ _ _ h h' => mkEdge_inner flat h h'
-  have hWith : ∀ est (k : Nat) q dc after holder, Aims f pt q → Opening.Closed after →
-      Inner f pt (callEdgeWith est k q dc after holder) := by
-    intro est k q dc after holder h h'
+  have hWith : ∀ est (k : Nat) q dc after, Aims f pt q → Opening.Closed after →
+      Inner f pt (callEdgeWith est k q dc after) := by
+    intro est k q dc after h h'
     simp only [callEdgeWith]
     split
     · exact mkEdge_inner flat h fun _ e => by cases e; exact h'
     · exact inner_nil
-  have hCall : ∀ (k : Nat) q dc after holder, Aims f pt q → Opening.Closed after →
-      Inner f pt (callEdge k q dc after holder) := fun k q dc after holder h h' => hWith [] k q dc after holder h h'
+  have hCall : ∀ (k : Nat) q dc after, Aims f pt q → Opening.Closed after →
+      Inner f pt (callEdge k q dc after) := fun k q dc after h h' => hWith [] k q dc after h h'
   have hOnEdge : ∀ est (k : Nat), Aims f pt (onEdge est k) := by
     intro est k
     simp only [onEdge]
@@ -311,14 +311,14 @@ theorem stmtEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : So
     split
     · exact hEnding _ _ _ fun _ => no_call
     · exact inner_flat fun x hx => hEdge _ _ _ _ _ (hReturned x hx).1 fun _ => no_call
-  have hReturningCall : ∀ (k : Nat) dc after holder, Opening.Closed after → Inner f pt (returningCall k dc after holder) := by
-    intro k dc after holder h
+  have hReturningCall : ∀ (k : Nat) dc after, Opening.Closed after → Inner f pt (returningCall k dc after) := by
+    intro k dc after h
     simp only [returningCall]
     split
     · split
       · exact hEnding _ _ _ fun _ e => by cases e; exact h
       · exact inner_nil
-    · exact inner_flat fun x hx => hCall _ _ _ _ _ (hReturned x hx).1 (closed_append h (hReturned x hx).2)
+    · exact inner_flat fun x hx => hCall _ _ _ _ (hReturned x hx).1 (closed_append h (hReturned x hx).2)
   have hObject : ∀ q e name holder after, Aims f pt q → Inner f pt (objectEdge q e name holder after) := by
     intro q e name holder after h
     simp only [objectEdge]
@@ -424,13 +424,13 @@ theorem stmtEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : So
       | (intro a l r e
          obtain ⟨⟨_, _⟩, _, e⟩ := Option.bind_eq_some_iff.1 e
          exact aims_follow _ a l r e)
-      | exact inner_zip fun ⟨_, _⟩ there _ => hWith _ _ _ _ _ _ (hOnEdge _ _)
+      | exact inner_zip fun ⟨_, _⟩ there _ => hWith _ _ _ _ _ (hOnEdge _ _)
           (hSteps _ _ _ closed_nil (value_holds _ _ _) _ there)
       | with_reducible refine hEnding _ _ _ ?_
-      | with_reducible refine hReturningCall _ _ _ _ ?_
+      | with_reducible refine hReturningCall _ _ _ ?_
       | with_reducible refine hObject _ _ _ _ _ ?_
       | with_reducible refine hStart _ _ ?_
-      | with_reducible refine hCall _ _ _ _ _ ?_ ?_
+      | with_reducible refine hCall _ _ _ _ ?_ ?_
       | with_reducible refine hEdge _ _ _ _ _ ?_ ?_
       | with_reducible refine inner_append ?_ ?_
       | exact closed_cons (opening_binder _ _ _ _ _) closed_nil
