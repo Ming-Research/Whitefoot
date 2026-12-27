@@ -50,6 +50,12 @@ def runOf? : MT → Option Ty
   | .owned (.run _ e) => some e
   | _ => none
 
+/-- The element type of a type a subscript or a range selects elements of. -/
+def elementOf? (t : MT) : Option Ty :=
+  match runOf? t with
+  | some e => some e
+  | none => (arrayOf? t).map Prod.fst
+
 /-- How many elements a value of a type with elements has: an array its
 type's length, a plain sequence its parts. -/
 def lengthOf? (t : MT) (w : Owned) : Option Nat :=
@@ -79,7 +85,8 @@ def secondCaseTyped (v : Owned) (t : MT) : Bool :=
 
 /-- What the relation language reads of the program's types: the first
 case's, with an array's element type, slot map and `len` measure
-[TYPE-12], and those of the plain sequence a range's projection is. -/
+[TYPE-12], and those of the plain sequence a range's projection is, which is
+also what a reference to a run refers to [REF-4]. -/
 def secondCaseRelSetting : RelSetting where
   Ty := MT
   sameTy := MT.same
@@ -109,6 +116,7 @@ def secondCaseRelSetting : RelSetting where
   referent t :=
     match t with
     | .ref (.one t) => some (MT.owned t)
+    | .ref (.run _ e) => some (MT.owned (.run false e))
     | _ => none
   element t :=
     match runOf? t with
@@ -204,6 +212,16 @@ def secondCaseTypeAmong (src : Source) (kids : List Tree) : Option Ty :=
 def secondCaseDecl (src : Source) (name : String) : Option Tree :=
   src.decls.find? fun d => d.prod == "fn_decl" && (readFn d).name == name
 
+/-- The type of a reference parameter from what is written after its name: to a
+run of elements in brackets, or to the prelude's `Run`, whose elements may lie
+in several pages, or to one value of the type written [TYPE-8, REF-4]. -/
+def secondCaseRefTy (src : Source) (kids : List Tree) : Option MT :=
+  if hasLeaf kids "[" then (secondCaseTypeAmong src kids).map fun e => MT.ref (.run false e)
+  else
+    match (kids.find? (·.prod == "type")).map fun k => k.tokens.map (·.text) with
+    | some ("Run" :: "<" :: e) => (secondCaseTyOf src e.dropLast).map fun e => MT.ref (.run true e)
+    | _ => (secondCaseTypeAmong src kids).map fun t => MT.ref (.one t)
+
 /-- A function's parameters with their modes and types, and whether each is
 a reference parameter. -/
 def secondCaseParamTys (src : Source) (name : String) : List (String × MT × Bool) :=
@@ -212,8 +230,8 @@ def secondCaseParamTys (src : Source) (name : String) : List (String × MT × Bo
     (pl.kids.filter (·.prod == "param")).filterMap fun p =>
       match p.kids with
       | .leaf x :: rest =>
-        (secondCaseTypeAmong src rest).map fun t =>
-          if hasLeaf rest "&" then (x.text, MT.ref (.one t), true) else (x.text, MT.owned t, false)
+        if hasLeaf rest "&" then (secondCaseRefTy src rest).map fun t => (x.text, t, true)
+        else (secondCaseTypeAmong src rest).map fun t => (x.text, MT.owned t, false)
       | _ => none
   | none => []
 
@@ -249,8 +267,8 @@ def secondCaseDeclared (src : Source) (name : String) : Option (DeclaredFn secon
              ctx := { params, results := [(r, MT.owned t)] } }
 
 /-- The type of a place, given the bindings in scope by source name: its
-base binding's, each referent step selecting the referent and each
-subscript of an array its element. -/
+base binding's, each referent step selecting the referent, each subscript of
+an array or of a run its element, and each range a run of them [REF-4]. -/
 def secondCasePlaceTy (env : List (String × MT)) (p : Tree) : Option MT :=
   match p.kids with
   | .node "pbase" [.leaf x] :: steps =>
@@ -259,15 +277,20 @@ def secondCasePlaceTy (env : List (String × MT)) (p : Tree) : Option MT :=
         if isReferentStep s then
           match t with
           | .ref (.one u) => some (MT.owned u)
+          | .ref (.run paged e) => some (MT.owned (.run paged e))
           | _ => none
         else
-          match s.kids, arrayOf? t with
-          | .leaf _ :: a :: _, some (e, _) => if a.prod == "atom" then some (MT.owned e) else none
+          match s.kids, elementOf? t with
+          | .leaf _ :: a :: more, some e =>
+            if a.prod != "atom" then none
+            else if hasNode more "range_tail" then some (MT.owned (.run false e))
+            else some (MT.owned e)
           | _, _ => none) (List.lookup x.text env)
   | _ => none
 
 /-- The type of an atom, given the bindings in scope by source name: a
-literal's, a borrow's reference to its place's type, a place's. -/
+literal's, a borrow's reference to its place's type or to the run it names, a
+place's. -/
 def secondCaseAtomTy (env : List (String × MT)) (a : Tree) : Option MT :=
   match a.kids with
   | [.leaf t] =>
@@ -277,7 +300,7 @@ def secondCaseAtomTy (env : List (String × MT)) (a : Tree) : Option MT :=
   | [.node "borrow_expr" [_, p]] =>
     (secondCasePlaceTy env p).bind fun t =>
       match t with
-      | .owned t => some (MT.ref (.one t))
+      | .owned t => some (MT.ref (RefKind.ofReferent t))
       | .ref _ | .unread _ => none
   | [.leaf _, p] => secondCasePlaceTy env p
   | [p] => secondCasePlaceTy env p
@@ -312,8 +335,9 @@ def secondCaseExprTyIn (src : Source) (env : List (String × MT)) (e : Tree) : O
   | _ => none
 
 /-- The type of each binding of a function, by its root: its parameters,
-then, statement by statement, each `let`'s initializer's type, and a counted
-loop's binder and captures the lower endpoint's. -/
+then, statement by statement, each `let`'s initializer's type, or that of the
+first expression delivered to it, and a counted loop's binder and captures the
+lower endpoint's. -/
 def secondCaseBindings (src : Source) (f : SourceFn) : List (String × MT) :=
   let params := (secondCaseParamTys src f.name).map fun (x, t, _) => (x, t)
   let depth := (f.body.map (·.tokens.length)).sum + 1
@@ -328,6 +352,10 @@ def secondCaseBindings (src : Source) (f : SourceFn) : List (String × MT) :=
           match secondCaseExprTyIn src env e with
           | some t => (binderName x.text pos, t) :: acc
           | none => acc
+        | _, _ => acc
+      else if s.prod == "give_stmt" then
+        match enclosingInit f.body pos, (s.kids.find? (·.prod == "expr")).bind (secondCaseExprTyIn src env) with
+        | some (q, x), some t => if (List.lookup (binderName x q) acc).isSome then acc else (binderName x q, t) :: acc
         | _, _ => acc
       else if s.prod == "for_stmt" then
         match (s.kids.find? (·.prod == "for_binding")).map fun (b : Tree) => b.kids.filter (·.prod == "atom") with

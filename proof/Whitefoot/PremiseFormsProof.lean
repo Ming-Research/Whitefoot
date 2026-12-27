@@ -131,7 +131,7 @@ theorem coveredIn_of_coveredInB {S : SitesOf Q} {m : Machine P} (h : coveredInB 
 /-- The forms' places have no position words, so what the views write
 touches none. -/
 theorem SitesOf.positionsApart (S : SitesOf Q) (J : Judges Q) : PositionReadsApart J S.view S.denotes :=
-  ⟨fun _ _ _ _ _ _ _ _ _ word => word.elim, fun _ _ _ _ _ _ _ word => word.elim⟩
+  ⟨fun _ _ _ _ _ _ _ _ _ word => word.elim, fun _ _ _ _ _ _ word => word.elim⟩
 
 /-! ## The sites -/
 

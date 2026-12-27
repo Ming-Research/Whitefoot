@@ -74,6 +74,14 @@ import Fixtures.WaitRestoration
 import Fixtures.FirstCaseDivision
 import Fixtures.OverlapCase
 import Fixtures.OverlapArguments
+import Fixtures.MemberProbe
+import Fixtures.SiteStates
+import Fixtures.DerivedSites
+import Fixtures.SiteCertificates
+import Fixtures.SiteCornersTesting
+import Fixtures.SiteLaunches
+import Fixtures.FormedReferences
+import Fixtures.SharedOffsets
 import Fixtures.OverlapStall
 import Fixtures.WaitingChild
 import Fixtures.RaceByEvents
@@ -418,3 +426,5 @@ import Fixtures.StoreWays
 import Fixtures.EndedTemporaries
 import Fixtures.EndedTemporariesTesting
 import Fixtures.KeptWays
+import Fixtures.OuterReferencesTesting
+import Fixtures.OuterReferencesRunTesting

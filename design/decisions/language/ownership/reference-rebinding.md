@@ -6,6 +6,7 @@ Reference variables that change target: joins, references carried around loops, 
 A reference variable may be rebound, and a join keeps every incoming target, with every check applying to each target.
 - rejected: an agent proposed one fixed resolved root for each reference variable; the owner rejected it, because a local name can stand for alternatives without becoming storage or needing a new type.
 - rejected: an agent proposed comparing two joined references arm by arm at a call; the overseer rejected it for the owner, because the check covers combinations of arms and needs a limit of its own, while a call in each arm is accepted.
+- rejected: an agent proposed taking one rebound reference used by two parallel members as one target; the architect rejected it for the owner, because the parallel judgment and the call check should use one standard, and a stricter rule can be loosened later without refusing programs.
 
 ### decision loop-carried-location-summaries
 Under the draft's rules, a loop-carried reference has one static shape per root or else a containing prefix with an unknown tail; the active rules keep all entering shapes while no other joins.
