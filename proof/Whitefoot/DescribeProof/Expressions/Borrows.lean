@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.Expressions.AtomForms
+import Whitefoot.DescribeProof.Expressions.BindingKeys
 import Whitefoot.DescribeProof.Expressions.AtomShapes
 import Whitefoot.DescribeProof.Expressions.LaterUses
 import Whitefoot.DescribeProof.Expressions.Operands
@@ -135,18 +135,29 @@ end Forming
 
 /-! ## What a reference is formed of -/
 
-/-- What forming a reference to a place takes of the state beside the place
-(`FormsAt`), where the acts that find the place are followed by the one that
-forms the reference, and the place is there with the key sets of what it is reached
-through. It has three parts.
+/-- The facts about the root and the selected target that are independent of
+the binding read. For a formal root, #2199 supplies validity before the walk
+and at formation, #2191 supplies the path agreement and #2193 the capture.
+For an indirect target the place step needs its projection and the parent
+of a selected element. -/
+structure FormationFacts {σ : StateSetting} (start : State σ) (b : ArrivalAt σ)
+    (st : State σ) (a : ArrivalAt σ) (v : SValuation) (q : PlaceAt) (keys : List Place) : Prop where
+  root : ∀ r, q.root = some r → formalValid start b r = true ∧ formalValid st a r = true ∧
+    leadsAlike σ st v a r q.path = true ∧
+    (q.path = [] → st.projectionOf r = none → ∃ V, (st.rootVer r).bind (contentValue (evalAll σ v st)) = some V) ∧
+    ∀ ref, st.projectionOf r = some ref →
+      ((contentIn (evalAll σ v st) ref).map Held.selectors).getD [] = rootKeys st a r
+  through : q.root = none → ∀ ref, q.through = some ref →
+    ∀ t ∈ st.targetsOf st.nodes.length ref, t.selected v (evalAll σ v st) = true →
+      (t.capture.isRun = false → t.capture.isSaved = false → t.projection = st.projectionOf t.root) ∧
+      (t.path ++ q.path = [] → st.projectionOf t.root = none →
+        ∃ V, (st.rootVer t.root).bind (contentValue (evalAll σ v st)) = some V) ∧
+      (∀ own : Option Held, (own.map Held.selectors).getD [] = keys →
+        partKeys st (evalAll σ v st) (st.canon ref) own t = keys)
 
-- A parameter below whose referent the reference is formed is valid still (#2199), and
-  its path leads to one place in its version and in the store (`led_forms`,
-  #2191), what it captured being what was passed (#2193).
-- The key sets of a root the source knows are those of the reference the row goes
-  through (#2201).
-- A target of the reference it is formed through has the projection its root has in
-  the state, and carries that reference's key sets (#2200). -/
+/-- What remains to be supplied for formation after the acts that find a
+place. The equality between the root's keys and the keys of the binding
+read on the way is proved separately by `BindingKeys.at_formation`. -/
 def ReferencesForm : Prop :=
   ∀ (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt)
@@ -160,7 +171,7 @@ def ReferencesForm : Prop :=
     ∀ c out, ActsTaken (R.setting src) st acts b c held out →
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll acts) c v →
     ∀ place keys, c.store.placeExists place = true → at_.Is (st.applyAll acts) c v place →
-      at_.Keys (st.applyAll acts) v keys → FormsAt (st.applyAll acts) c v at_ keys
+      at_.Keys (st.applyAll acts) v keys → FormationFacts st b (st.applyAll acts) c v at_ keys
 
 /-! ## The walks and the acts of a borrow -/
 
@@ -380,8 +391,19 @@ theorem borrow_taken (forms : ReferencesForm) (given : OperandPremises env start
           (keys := y.keys) fun v holds covers =>
             have says := value v holds covers
             have is := says.1 there (forming_inUse forming formed)
-            ⟨is, forms _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ given p isPlace (.inl typedPlace) fuel' name as at_ found ty form
-              later forming st b held edge_ placed c out taken v holds covers y.place y.keys there is says.2⟩
+            have facts := forms _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ given p isPlace (.inl typedPlace) fuel' name as at_
+              found ty form later forming st b held edge_ placed c out taken v holds covers y.place y.keys there is says.2
+            ⟨is, {
+              root := fun r known => by
+                obtain ⟨before, valid, leads, whole, capture⟩ := facts.root r known
+                have keys := BindingKeys.at_formation given found (given.edge edge_).next placed taken holds covers
+                  is says.2 known before valid
+                exact ⟨valid, leads, whole, keys, fun ref proj => (capture ref proj).trans keys⟩
+              through := fun unknown ref through => by
+                have keys := says.2
+                unfold PlaceAt.Keys at keys
+                rw [through] at keys
+                exact ⟨(is.2 ref through).2.1, keys, facts.through unknown ref through⟩ }⟩
         have roots := forming_roots (st := st.applyAll as) forming
         have after : st.applyAll (as ++ [form]) = (st.applyAll as).perform form := by
           rw [State.applyAll_append] <;> rfl
