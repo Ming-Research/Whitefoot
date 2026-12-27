@@ -154,7 +154,7 @@ constructs are tracked at the premises and in `StopOwner.unmodeled`.""",
 }
 CALL_PREMISES = "/-- Chapter 7's callees are the functions the symbolic code names."
 ENTRY_READS = "/-- What an activation that a row entered finds at its first arrival"
-START_SCOPE = "open ReadyArrivalsProof"
+SAFETY_FIRST = "/-- The composition, for every start of the entry"
 STATE_ASSIGNMENTS = re.compile(
     r"  value \(`WriteGives`, [^;\n]*\n"
     r"  about a call\); and that each value whose measure a relation of the state reads has",
@@ -198,7 +198,7 @@ def imports(names):
 
 
 def check_insertions(module, lines, base, adjustments):
-    """Require a placement for a new declaration at a shared old boundary."""
+    """Require a placement for new source at a shared old boundary."""
     cut_offsets = {}
     for _, anchor in BOUNDARIES[module][1:]:
         if anchor in adjustments:
@@ -209,15 +209,15 @@ def check_insertions(module, lines, base, adjustments):
             at -= 1
         cut_offsets.update(dict.fromkeys(range(at, boundary + 1), anchor))
     changes = difflib.SequenceMatcher(a=base, b=lines, autojunk=False)
-    for kind, lo, _, new_lo, new_hi in changes.get_opcodes():
-        if kind != "insert" or lo not in cut_offsets:
+    for kind, lo, hi, new_lo, new_hi in changes.get_opcodes():
+        if kind not in ("insert", "replace") or any(line.strip() for line in base[lo:hi]):
             continue
-        inserted = "".join(lines[new_lo:new_hi])
-        if not re.search(r"^(def|abbrev|theorem|structure|inductive|instance|mutual)\b", inserted, re.M):
+        anchor = cut_offsets.get(lo)
+        if anchor is None or not any(line.strip() for line in lines[new_lo:new_hi]):
             continue
-        anchor = cut_offsets[lo]
+        inserted = "".join(lines[new_lo:new_hi]).lstrip()
         if module == D and anchor == BOUNDARIES[D][1][1]:
-            if inserted.lstrip().startswith((CALL_PREMISES, ENTRY_READS)):
+            if inserted.startswith((CALL_PREMISES, ENTRY_READS)):
                 continue
         raise ValueError(f"ambiguous insertion before {anchor!r}; specify a work boundary")
 
@@ -256,21 +256,28 @@ def split(module, source, adjustments, base=None):
         raise ValueError("boundaries must be ordered and cover the whole namespace")
 
     scope = ""
-    if module == D:
-        scope = lines[find(lines, "variable {R : Reader}")].strip()
-    if module == P:
+    if module in (D, P, S):
         at = find(lines, "variable {R : Reader}")
-        scope = "".join(lines[at:at + 2]).strip()
+        after = at + 1
+        while after < end and lines[after].strip() and lines[after][0].isspace():
+            after += 1
+        scope = "".join(lines[at:after]).strip()
+    opening = ""
+    initial = start + 1
     if module == S:
-        scope = lines[find(lines, "variable {R : Reader}")].strip()
+        initial = find(lines, SAFETY_FIRST)
+        for i in range(start + 1, initial):
+            line = lines[i]
+            if line.strip() and not line.startswith("open "):
+                raise ValueError(f"unsupported scope command before the safety composition on line {i + 1}")
+        opening = "".join(lines[start + 1:initial]).strip()
 
     parts = {}
     for (part, _), lo, hi in zip(cuts, offsets, offsets[1:]):
-        section = "".join(lines[max(lo, start + 1):hi]).strip()
-        if module == S:
-            section = section.removeprefix(START_SCOPE).lstrip()
-        if section.startswith(scope) and scope:
-            section = section[len(scope):].lstrip()
+        lo = max(lo, initial)
+        if scope and lo == at:
+            lo = after
+        section = "".join(lines[lo:hi]).strip()
         parts.setdefault(part, []).append(section)
     for part, sections in parts.items():
         use_scope = (module in (D, P) and part != "Common") or module == S
@@ -278,8 +285,11 @@ def split(module, source, adjustments, base=None):
         intro += imports(f"Whitefoot.{module}.{p}" for p in DEPENDENCIES[module].get(part, "").split())
         doc = DOCS.get((module, part))
         content = [intro.rstrip(), f"/-!\n{doc}\n-/" if doc else "", "namespace Kernel"]
-        if module == S:
-            content.append(START_SCOPE)
+        if opening:
+            content.append(opening)
+        if module == S and part == "Composition":
+            content.append(sections[0])
+            sections = sections[1:]
         if use_scope:
             content.append(scope)
         content.extend(sections)
@@ -342,6 +352,19 @@ def write(output, path, data):
     dest.write_bytes(data)
 
 
+def migration_paths(paths, base, *sides):
+    renames = []
+    for side in sides:
+        changes = git("diff", "--find-renames", "--diff-filter=R", "--name-status",
+                      "-z", base, side).stdout
+        fields = iter(changes.rstrip(b"\0").split(b"\0")) if changes else iter(())
+        renames.extend((os.fsdecode(old), os.fsdecode(new)) for _, old, new in zip(fields, fields, fields))
+    for old, new in renames:
+        if old in paths or new in paths:
+            paths.update((old, new))
+    return sorted(paths)
+
+
 def migrate(branch, main, output, adjustments):
     base = git("merge-base", "--all", branch, main).stdout.decode().splitlines()
     if len(base) != 1:
@@ -380,7 +403,7 @@ def migrate(branch, main, output, adjustments):
         if message["kind"].startswith("CONFLICT"):
             unresolved.update(message["paths"])
 
-    paths = sorted(set(work_files) | set(base_files))
+    paths = migration_paths(set(work_files) | set(base_files), base_tree, work_tree, main, merged)
     added_or_modified = []
     removed = []
     changed = git("diff", "--no-renames", "--name-status", "-z", main, merged, "--", *paths).stdout

@@ -3,6 +3,7 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import runpy
@@ -23,6 +24,7 @@ FORMS_CUT = "/-- `FormsTake.arrives` alone:"
 TOOL_FUNCTIONS = runpy.run_path(str(TOOL))
 git = TOOL_FUNCTIONS["git"]
 blob = TOOL_FUNCTIONS["blob"]
+object_id = TOOL_FUNCTIONS["object_id"]
 project = TOOL_FUNCTIONS["project"]
 tree = TOOL_FUNCTIONS["tree"]
 
@@ -164,6 +166,51 @@ def test_declarations():
     print(f"Declaration source matches the original: {counts}")
 
 
+def test_attributed_insertion():
+    source = blob(BASE, f"{DESCRIBE}.lean").decode()
+    anchor = "/-- What each piece takes of a program"
+    changed = source.replace(anchor, "@[simp] def migrationProbe : Nat := 0\n\n" + anchor)
+    split = TOOL_FUNCTIONS["split"]
+    try:
+        split("DescribeStatements", changed, {}, source)
+    except ValueError as error:
+        assert "ambiguous insertion" in str(error), error
+    else:
+        raise AssertionError("accepted an ambiguous attributed declaration")
+    parts, _ = split("DescribeStatements", changed, {anchor: anchor}, source)
+    assert "@[simp] def migrationProbe" in parts["Common"]
+
+
+def test_open_scope():
+    source = blob(BASE, f"{ROOT}/SafetyProof.lean").decode()
+    changed = source.replace("open ReadyArrivalsProof", "open ReadyArrivalsProof Kernel")
+    parts, _ = TOOL_FUNCTIONS["split"]("SafetyProof", changed, {})
+    for part in parts.values():
+        assert part.splitlines().count("open ReadyArrivalsProof Kernel") == 1
+        assert "Kernel" not in part.splitlines()
+
+
+def test_renamed_destination(scratch):
+    # Make two test commits without moving refs or changing the checkout.
+    row = f"{ROOT}/RowActsStatements"
+    old, new = f"{row}/Forms.lean", f"{row}/EdgeForms.lean"
+    source = blob(BASE, row + ".lean")
+    edited = source.replace(b"def FormsReachEdges : Prop :=", "def FormsReachEdges : Prop :=\n  True →".encode())
+    work_tree = tree(BASE, {row + ".lean": edited}, scratch)
+    work = object_id("commit-tree", work_tree, "-p", BASE, "-m", "Edit the old form statement")
+    target_tree = tree("HEAD", {new: blob("HEAD", old)}, scratch)
+    env = dict(os.environ, GIT_INDEX_FILE=str(scratch / "index"))
+    git("read-tree", target_tree, env=env)
+    git("update-index", "--force-remove", "--", old, env=env)
+    target = object_id("commit-tree", object_id("write-tree", env=env),
+                       "-p", "HEAD", "-m", "Rename the split form statement")
+    result = scratch / "renamed"
+    command(0, "migrate", work, target, result)
+    assert new in (result / "apply.txt").read_text().splitlines()
+    assert "def FormsReachEdges : Prop :=\n  True →" in (result / "apply" / new).read_text()
+    assert not (result / "apply" / old).exists()
+
+
 def main():
     status = git("status", "--porcelain").stdout
     index = index_hash()
@@ -173,6 +220,9 @@ def main():
         test_sources(scratch)
         test_state_assignments()
         test_declarations()
+        test_attributed_insertion()
+        test_open_scope()
+        test_renamed_destination(scratch)
     assert git("status", "--porcelain").stdout == status
     assert index_hash() == index
     print("Original index and worktree status are preserved")

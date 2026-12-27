@@ -13,8 +13,10 @@ owner's note and any later correction. This record and its notes are
 deleted when item 516 merges.
 
 `chaptersGiveSafety` (`proof/Whitefoot/SafetyProof.lean`) proves SAFE-1 to
-SAFE-3 of one accepted program from `ChapterPremises`
-(`proof/Whitefoot/SafetyPremises.lean`). [1879](S5-PREMISES/1879.md) records
+SAFE-3 of one accepted program from `ChapterPremises` and seven statements
+of the proof blocks. Those statements give ownership and call progress,
+state coverage, race freedom, typed event reads, and well-typed and formed
+row ends. [1879](S5-PREMISES/1879.md) records
 the premises of the composition, and [2066](S5-PREMISES/2066.md) records
 the proof of `CallStepsProgress`. The current statement inventory comes
 from `lake exe theorems`. This record says of each premise what gives it: a
