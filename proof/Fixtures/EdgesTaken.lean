@@ -39,7 +39,8 @@ structure MainStep where
   deriving BEq, Repr
 
 /-- Check the frame and step conditions of `GroupTakesEdges.goes` directly.
-There is no later arrival to read a valuation from when the program ends. -/
+This checks the machine and the outgoing edges only. It does not instantiate
+all the premises on the reading of a source. -/
 def mainStep (text : String) (skip : Nat) (group : RowGroup) : Option MainStep := do
   let tree ← treeOf text
   let src := readSource tree
@@ -61,7 +62,8 @@ def mainStep (text : String) (skip : Nat) (group : RowGroup) : Option MainStep :
   guard (m1.members.isEmpty && g.act == f.act)
   let fn ← src.fn? f.point.fn
   let edges := symEdgesOf prm sp src fn f.point
-  return { calls
+  return {
+    calls := calls
     returns := (ctl matches .ret _)
     ended := m1.ended.isSome
     samePoint := g.point == f.point
