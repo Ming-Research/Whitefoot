@@ -191,6 +191,7 @@ import Whitefoot.StateProof.Header.Written
 import Whitefoot.StateProof.Header.RowWindow
 import Whitefoot.StateProof.Header.Listed
 import Whitefoot.StateProof.Header.Stored
+import Whitefoot.StateProof.Header.Backedge
 import Whitefoot.StateProof.Header.Summaries
 import Whitefoot.StateProof.Header.Windows
 import Whitefoot.StateProof.Call
