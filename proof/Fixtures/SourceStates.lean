@@ -285,11 +285,13 @@ def listGaps {σ : StateSetting} (c : SrcCode σ) (states : SPt → Option (Stat
   (headerInputs c states).flatMap fun (q, p, h, entering, input) => (h.unlisted entering input).map fun r =>
     s!"{q.fn} at {q.pos}: the header does not list every place of {r} that the input from {p.pos} writes"
 
-/-- The headers with each place left out of the list that no other place of the
-root takes in, of the roots whose list says what the loop leaves. -/
+/-- Omit each place no other entry covers. Test the shortened header:
+when the original lists a root whole, removing that entry makes the root
+one whose version must now be accounted for. -/
 def withoutPlace (h : HeaderInfo) : List HeaderInfo :=
-  (h.writes.filter fun w => h.takesPart w.1 && !h.writes.any fun d => d.1 == w.1 && d.2 != w.2 && d.2.takesIn w.2).map
-    fun w => { h with writes := h.writes.filter (· != w) }
+  h.writes.filterMap fun (r, c) =>
+    let less := { h with writes := h.writes.filter (· != (r, c)) }
+    if less.takesPart r && !(less.placesOf r).any (·.takesIn c) then some less else none
 
 /-- Whether a header lists what an input writes, and would not with any one of
 the places left out. -/

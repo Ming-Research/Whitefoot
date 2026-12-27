@@ -90,6 +90,18 @@ def cell : Place := pl "cell"
 def made : List Root := ["cell", "w", "p"].map rootOf
 def reference (p : Place) : Held := .ref p
 
+-- A direct write to an ordinary local. The check must also work when
+-- the root is absent from the shortened list and has no formal's row.
+#guard
+  let st := ({} : State nodes).applyAll
+    [.lit "n" (node 1 []) T.pair, .declare "x" "x" "n" "x0", .lit "nine" (u 9) u64]
+  let h : HeaderInfo := { name := "H", writes := [("x", { path := [.field "f"] })] }
+  let head := header nodes (fun _ _ => false) st h
+  let put : Act nodes := .write "x" [.field "f"] (.value "nine") "x1"
+  let next := head.perform put
+  st.WellFormed && put.formedIn head && next.WellFormed && h.formedIn st [next] &&
+    h.keptByNexts st [next] && Fixture.listsExactly h st next
+
 /-! ## Below a run -/
 
 /-- The nodes of the cell's array, the second with an array of its own. -/

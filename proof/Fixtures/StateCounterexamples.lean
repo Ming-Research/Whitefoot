@@ -7747,6 +7747,20 @@ def storeNine : Act cx := .through "H r summary" [.index "i0"] (.value "nine") "
   sameHeld (read "xs") (some (.owned (storage (if r == "xs" then 9 else 7)))) &&
     sameHeld (read "ys") (some (.owned (storage (if r == "ys" then 9 else 8))))
 
+-- Each root can also have several shapes with a shared prefix. Rebinding
+-- from xs to ys must then still select just the latter root on the next visit.
+#guard
+  let ls := ["xs", "ys"].map fun r => { runOf r with cover := true }
+  let head := { h with summaries := [("r", ls)] }
+  let st := header cx never seed head
+  let next := st.perform rebind
+  let start := head.withSummaries seed (visit (cap "xs")) v
+  let finish := head.withSummaries next (visit (cap "ys")) v
+  head.formedIn seed [next] && rebind.formedIn st &&
+    covers st (visit (cap "xs")) start && covers next (visit (cap "ys")) start &&
+    summaryHolds seed head finish (visit (cap "ys")) && covers st (visit (cap "ys")) finish &&
+    SameAddress.chosen st "H r" finish == ["ys"]
+
 -- The choice of `xs` holds the holder's own run, and that run lies in `xs`
 -- and names a slot once.
 def saves (choice held : Held) : Bool :=
