@@ -129,7 +129,7 @@ not complete the statement holding this object during the step. -/
 theorem UsesAt.before (events : List Event) (t : History) {i : Nat} {ts : List Place} {b : RefSupport}
     (valid : refValid (t ++ events.toArray) r = true)
     (last : lastBind (t ++ events.toArray) r = some (i, ts, b)) (used : UsesState ts b o) :
-    (t.size ≤ i ∧ ∃ e ∈ events, e.kind = .refBind r ts b) ∨
+    t.size ≤ i ∨
     (UsesAt t r o ∧ lastBind t r = some (i, ts, b) ∧
       ∀ e ∈ events, e.kind = .atomicEnd o → r.strand? ≠ some e.strand) := by
   induction events generalizing t with
@@ -138,8 +138,8 @@ theorem UsesAt.before (events : List Event) (t : History) {i : Nat} {ts : List P
     exact .inr ⟨⟨valid, _, _, _, last, used⟩, last, fun _ mem => by cases mem⟩
   | cons e events ih =>
     rw [ConsumeKeeps.append_cons_toArray] at valid last
-    rcases ih _ valid last with ⟨le, x, hx, bind⟩ | ⟨⟨before, _⟩, bound, rest⟩
-    · exact .inl ⟨Nat.le_trans (by simp) le, x, List.mem_cons_of_mem _ hx, bind⟩
+    rcases ih _ valid last with le | ⟨⟨before, _⟩, bound, rest⟩
+    · exact .inl (Nat.le_trans (by simp) le)
     by_cases same : lastBind (t.push e) r = lastBind t r
     · have previous := same.symm.trans bound
       refine .inr ⟨⟨valid_before same before, i, ts, b, previous, used⟩, previous, ?_⟩
@@ -169,7 +169,7 @@ theorem UsesAt.before (events : List Event) (t : History) {i : Nat} {ts : List P
       · subst q
         simp only [beq_self_eq_true, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at bound
         obtain ⟨rfl, rfl, rfl⟩ := bound
-        exact ⟨Nat.le_refl _, e, List.mem_cons_self, kind⟩
+        exact Nat.le_refl _
       · exact (same (by rw [Creation.last_push, kind]; simp [eq])).elim
 
 variable {R : Realized C P Ty} {m : Machine P} {act : ActId} {name : String}
@@ -179,7 +179,6 @@ begun. While the strand waits at the guard it has yet to take effect. -/
 def BoundHere (R : Realized C P Ty) (act : ActId) (name : String) : Prop :=
   ∀ m n src, R.Reached m → R.Reached n → stepAt R.code R.env m src = some n → n.ended = none →
     ∀ i ts b, lastBind n.trace (.binding act name) = some (i, ts, b) → m.trace.size ≤ i →
-      (∃ e ∈ stepEvents m n, e.kind = .refBind (.binding act name) ts b) →
       ∀ o, UsesState ts b o → n.heldAt o (.statement act.1) = true
 
 /-- From formation up to the next row, the only way to give up a
@@ -200,9 +199,8 @@ theorem held_through (reach : R.Reached m) (bound : BoundHere R act name) :
       exact ext.symm.trans (FrameStep.trace_toList_append _ _).symm
     have record := last
     rw [trace] at valid record
-    rcases UsesAt.before events u.trace valid record used with ⟨le, binding⟩ | ⟨old, _, kept⟩
-    · rw [← StepCounts.stepEvents_append ext.symm] at binding
-      exact bound u n src here there step live i ts b last le binding o used
+    rcases UsesAt.before events u.trace valid record used with le | ⟨old, _, kept⟩
+    · exact bound u n src here there step live i ts b last le o used
     rcases HandleSteps.statements_lose path step (ih (LateSteps.goingBefore step) old) with
       still | ⟨who, e, mem, kind⟩
     · exact still
