@@ -369,8 +369,8 @@ theorem calm_life {y : StrandId} {i : ObjId} {r : Option Place} {ps : List Pendi
       | (cases ok; done)
       | (cases ok; rfl)
 
-theorem calm_reduceCell {y : StrandId} {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
-    (ok : reduceCell m y r acts i cl = .ok n) : Calm m n := by
+theorem calm_reduceCell {y : StrandId} {r : StrandReach} {acts : List ActId} {cl : CellPart}
+    (ok : reduceCell m y r acts cl = .ok n) : Calm m n := by
   simp only [reduceCell] at ok
   repeat' split at ok
   all_goals first
@@ -378,18 +378,10 @@ theorem calm_reduceCell {y : StrandId} {r : StrandReach} {acts : List ActId} {i 
     | exact (calm_emit _ _ _).trans (calm_write ok)
     | (cases ok; exact calm_emit _ _ _)
 
-theorem calm_reduceCells {y : StrandId} {r : StrandReach} {acts : List ActId} :
-    ∀ {cells : List Cell} {m n : Machine P} {i : Nat}, reduceCells m y r acts i cells = .ok n → Calm m n
-  | [], m, n, i, ok => by
-    simp only [reduceCells, Except.ok.injEq] at ok
-    rw [ok]
-    exact .refl _
-  | cl :: cs, m, n, i, ok => by
-    cases h1 : reduceCell m y r acts i cl with
-    | error e => simp [reduceCells, h1] at ok
-    | ok m1 =>
-      simp only [reduceCells, h1] at ok
-      exact (calm_reduceCell h1).trans (calm_reduceCells ok)
+theorem calm_reduceCells {y : StrandId} {r : StrandReach} {acts : List ActId} {cells : List Cell}
+    {m n : Machine P} {i : Nat} (ok : reduceCells m y r acts i cells = .ok n) : Calm m n :=
+  reduceCells_keeps (R := Calm m) ok (fun _ _ => calm_emit _ _ _)
+    (fun _ _ _ _ g first => g.trans (calm_reduceCell first))
 
 theorem calm_results {y : StrandId} {r : StrandReach} :
     ∀ {ids : List StrandId} {m n : Machine P}, joinResults m y r ids = .ok n → Calm m n
@@ -478,7 +470,7 @@ theorem startNext_begun (m : Machine P) (y o : StrandId) (site : Nat) (cells : L
                          origin := o ++ [(m.counts o).started] }],
             member := true, starter := y,
             redirect := (((List.range cells.length).zip cells).map fun (i, cl) =>
-              (cl.cell, copyPlace (o ++ [(m.counts o).started], 0) i)) ++ r.redirect,
+              (cl.places, copyPlace (o ++ [(m.counts o).started], 0) i)) ++ r.redirect,
             within := r.holding, withinReadOnly := r.readOnly }, ?_, ?_, ?_⟩
   · unfold startNext
     rw [Machine.emit_strands]
@@ -1681,6 +1673,7 @@ theorem homes {C : Type} [Code C P] {c : C} {env : Env}
   · intro t y hy f hf
     obtain rfl := List.mem_singleton.mp (List.mem_of_find?_eq_some hy)
     rw [List.mem_singleton.mp hf]
+    exact EntryStart.act_fst _
   · intro m n src _ h step
     refine ⟨⟨(stepAt_rel h.1.1 step).now, everyone_step h.1.1 h.1.2 step⟩, ?_⟩
     rcases moved h.1.1 h.1.2 step with rfl | ⟨x, y, hs, mv⟩

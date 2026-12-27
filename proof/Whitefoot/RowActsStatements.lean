@@ -226,7 +226,8 @@ def InRow (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : Lis
 
 mutual
 /-- Whether a value has every part, no part of it consumed. A map's entry that
-was consumed has a cell with no payload (`Sparse`). -/
+was consumed has a cell with no payload (`Sparse`), and a mark's copy has
+entries that hold no value from the start. -/
 def Owned.complete : Owned → Bool
   | .agg _ _ ps => Parts.complete ps
   | .keyed s => Sparse.complete s
@@ -238,7 +239,7 @@ def Parts.complete : Parts → Bool
   | .full v r => Owned.complete v && Parts.complete r
 
 def Sparse.complete : Sparse → Bool
-  | .nil _ => true
+  | .nil numbers => decide (numbers ≠ .filled .hole)
   | .cell _ ps r => (ps.length != 0 && Parts.complete ps) && Sparse.complete r
 end
 
@@ -303,7 +304,7 @@ site.
   (`InRow`). The edge into the block finds it before it binds the statement's
   reference, at the machine that tests the guard, where the row that found it
   is over. What it says is what `places` does.
-- `calls`: a call's arguments (`CallsTake`). -/
+- `calls`: the arguments of a call the row makes or starts (`CallsTake`). -/
 structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
   values : ∀ s f strand, Ready m s f → m.strand? s = some strand →

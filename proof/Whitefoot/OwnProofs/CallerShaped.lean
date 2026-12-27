@@ -564,7 +564,7 @@ theorem step_kept (reach : R.Reached m) (run : R.AgreedRun m) (old : CallerFit R
       | nil => simp [hfr] at hss
       | cons f callers =>
         have running : R.Running m s st f :=
-          ⟨reach.2.2.1.still step hs hp hmode hfr, hend, hs, hp, hmode, callers, hfr⟩
+          ⟨⟨reach.2.2.1, reach.2.2.1.still step hs hp hmode hfr⟩, hend, hs, hp, hmode, callers, hfr⟩
         cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, hex] at hss
         | ok store evs ctl =>
@@ -689,25 +689,31 @@ theorem caller_live (reach : R.Reached m) (run : R.AgreedRun m) {a : ActId} (len
         exact (framed z mem (named.trans none_)
           (((reached_inv1 was.1 here).1.2.2 z mem).done done)).elim
 
-/-- A shift keeps the caller's storage: the activation it may begin or end is a
-member's. -/
-theorem shift_kept (here : R.At m) (old : CallerFit R m) {m' : Machine P} {s : StrandId} (sh : R.Shift m s m') :
-    CallerFit R m' := by
-  have same : ∀ x, RootKept.Same (callerRoot x) m.store m'.store := fun x => sh.root fun t changes y eq => by
-    have none_ : t.1 = [] := congrArg Prod.fst (Root.binding.inj eq).1.symm
+omit [DecidableEq Ty] in
+/-- A shift changes no binding of the entry's caller: the activation it may
+begin or end is a member's. -/
+theorem shift_caller (here : R.At m) {m' : Machine P} {s : StrandId} (sh : R.Shift m s m') (x : String) :
+    RootKept.Same (callerRoot x) m.store m'.store := by
+  refine sh.root fun t changes y eq => ?_
+  · have none_ : t.1 = [] := congrArg Prod.fst (Root.binding.inj eq).1.symm
     rcases changes.2.2 with rfl | ⟨rfl, gone⟩
     · exact List.append_ne_nil_of_right_ne_nil _ (List.cons_ne_nil _ _) none_
     · have none_ : sh.f.origin = [] := none_
       have home := gone.home
       rw [none_, here.root] at home
       exact gone.member (none_.trans home)
+
+/-- A shift keeps the caller's storage. -/
+theorem shift_kept (here : R.At m) (old : CallerFit R m) {m' : Machine P} {s : StrandId} (sh : R.Shift m s m') :
+    CallerFit R m' := by
+  have same := shift_caller here sh
   intro y hy
   rcases sh.mem hy with rfl | ⟨mem, _⟩
   · have kept := old sh.st (List.mem_of_find?_eq_some sh.found)
     rw [Strand.awaited_run sh.mode, sh.frames] at kept
     show CallerKept R m'.store (sh.st.id = []) ({ sh.f with point := sh.pt, origin := sh.origin } :: sh.rest)
       (SeqRun.shiftedTo sh.st sh.f sh.rest sh.pt sh.origin).awaited
-    rw [Strand.awaited_run sh.mode]
+    rw [Strand.awaited_run (show (SeqRun.shiftedTo sh.st sh.f sh.rest sh.pt sh.origin).mode = .run from sh.mode)]
     exact callerKept_same (fun _ _ x _ _ => same x)
       (callerKept_head (f := sh.f) (f' := { sh.f with point := sh.pt, origin := sh.origin }) rfl kept)
   · exact callerKept_same (fun _ _ x _ _ => same x) (old y mem)

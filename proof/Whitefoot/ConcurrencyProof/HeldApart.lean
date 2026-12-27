@@ -193,13 +193,13 @@ variable {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
 theorem SeqRun.At.heldApart (h : R.At m) : HeldApart.Apart m := by
   refine h.invariant HeldApart.Apart ?_ fun a b src here old goes => ?_
   · intro x _ y hy _ o _ held
-    simp only [Machine.start, List.mem_singleton] at hy
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
     subst hy
     cases held
   · refine (StepWalk.goes (HeldApart.movesWalk R.code R.env src.concerns) (HeldApart.movesHost src.concerns)
       (HeldApart.Moves.refl _ _) rfl rfl (here.steps goes) (fun _ _ k => k.same rfl)
       fun x _ _ _ _ turn => ?_).apart old
-    exact (HeldApart.Moves.refl _ _).set turn.found 
+    exact (HeldApart.Moves.refl _ _).set turn.found
       (show x.id = _ from StepWalk.found_id (m := _) turn.found) (HeldApart.takes_same rfl)
 
 end

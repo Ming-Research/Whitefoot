@@ -358,7 +358,7 @@ theorem dest_foot (reach : R.Reached m) (run : R.Running m s st f)
     have next := suf.subset (List.mem_cons_of_mem above (List.mem_cons_self (a := g) (l := rest)))
     have near := (StackOrder.destsBelow reach mem above here d hd).1
     rw [root] at near ⊢
-    exact ⟨g, List.mem_cons_self, near.1.trans ((ids above here).trans (ids g next).symm), Nat.zero_le _⟩
+    exact ⟨g, List.mem_cons_self, near.1.trans ((ids above here).trans (ids g next).symm), R.order.first _⟩
 
 end WaitingWrites
 end Kernel

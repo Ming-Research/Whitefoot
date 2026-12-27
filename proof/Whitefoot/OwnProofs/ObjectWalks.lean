@@ -205,8 +205,8 @@ theorem Keyed.inOrder (o : StrandId) (site : Nat) :
     rw [inOrderMembers_cons]
     exact Keyed.inOrder o site rest _ (k + 1) (h.keep rfl rfl)
 
-theorem Keyed.reduce (h : Keyed m) {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
-    (ok : reduceCell m y r acts i cl = .ok n) : Keyed n := by
+theorem Keyed.reduce (h : Keyed m) {r : StrandReach} {acts : List ActId} {cl : CellPart}
+    (ok : reduceCell m y r acts cl = .ok n) : Keyed n := by
   simp only [reduceCell] at ok
   repeat' split at ok
   all_goals first
@@ -214,18 +214,9 @@ theorem Keyed.reduce (h : Keyed m) {r : StrandReach} {acts : List ActId} {i : Na
     | exact (h.emit _ _).write ok
     | (cases ok; exact h.emit _ _)
 
-theorem Keyed.reductions {r : StrandReach} {acts : List ActId} :
-    ∀ {cells : List Cell} {m n : Machine P} {i : Nat}, Keyed m →
-      reduceCells m y r acts i cells = .ok n → Keyed n
-  | [], _, _, _, h, ok => by
-    cases ok
-    exact h
-  | cl :: cs, m, n, i, h, ok => by
-    rw [reduceCells] at ok
-    split at ok
-    · rename_i _ first
-      exact Keyed.reductions (h.reduce first) ok
-    · cases ok
+theorem Keyed.reductions {r : StrandReach} {acts : List ActId} {cells : List Cell} {m n : Machine P} {i : Nat}
+    (h : Keyed m) (ok : reduceCells m y r acts i cells = .ok n) : Keyed n :=
+  reduceCells_keeps (R := Keyed) ok (fun _ _ => h.emit _ _) (fun _ _ _ _ g first => g.reduce first)
 
 theorem Keyed.results {r : StrandReach} :
     ∀ {ids : List StrandId} {m n : Machine P}, Keyed m → joinResults m y r ids = .ok n → Keyed n
@@ -286,10 +277,11 @@ theorem host (s : StrandId) : HostWalk s (fun _ m : Machine P => Keyed m) where
   produced := fun _ h _ _ _ => h.keep rfl rfl
   hostEnded := fun h => h.keep rfl rfl
 
+theorem start [Code C P] (c : C) : Keyed (Machine.start c : Machine P) := by
+  simp only [Keyed, Machine.start, Machine.startAt, List.map_map, Function.comp_def]
+
 theorem reached [Code C P] {c : C} {env : Env} (path : Reaches c env (Machine.start c) m) : Keyed m := by
-  have entry : Keyed (Machine.start c : Machine P) := by
-    simp only [Keyed, Machine.start, Machine.startAt, List.map_map, Function.comp_def]
-  refine reaches_invariant Keyed entry ?_ path
+  refine reaches_invariant Keyed (start c) ?_ path
   intro u v src _ h step
   exact (stepWalk c env src.concerns).source (host src.concerns) h step
 
@@ -312,13 +304,14 @@ theorem Keyed.walk? (h : Keyed m) {o : ObjId} {v : Obj} (found : m.obj? o = some
     simp at none
 
 end ObjectWalks
+
 /-! ## At a machine of a run -/
 
 section
 variable {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
 
 theorem SeqRun.At.keyed (h : R.At m) : ObjectWalks.Keyed m := by
-  refine h.invariant ObjectWalks.Keyed rfl fun u v src here old goes => ?_
+  refine h.invariant ObjectWalks.Keyed (ObjectWalks.start R.code) fun u v src here old goes => ?_
   exact StepWalk.goes (ObjectWalks.stepWalk R.code R.env src.concerns) (ObjectWalks.host src.concerns)
     old rfl rfl (here.steps goes) (fun _ _ k => k.keep rfl rfl) fun _ _ _ _ _ _ => old
 

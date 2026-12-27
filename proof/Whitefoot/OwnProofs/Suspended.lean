@@ -301,7 +301,7 @@ theorem transfer (reach : R.Reached m) (run : R.Running m s st f)
           have ids := ExitHistory.frame_ids reach run.2.1 mem
           rw [root] at near ⊢
           exact ⟨near.1.trans ((ids above habove).trans (ids f top).symm),
-            Nat.lt_of_le_of_lt (Nat.zero_le _) (older g hg n).2⟩
+            Nat.lt_of_le_of_lt (R.order.first _) (older g hg n).2⟩
       have root : (R.valuedAt m).rootTy (g :: rest) (m.afterRow s store evs).store =
           (R.valuedAt m).rootTy (g :: rest) m.store := types (g :: rest) fun k hk => sub k (low k hk)
       rw [root, ExitOthers.pendingPosition_same same named]

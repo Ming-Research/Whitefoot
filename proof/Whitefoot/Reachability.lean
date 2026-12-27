@@ -743,9 +743,9 @@ theorem Safe.inOrder {z : StrandId} (ho : a.originOf s = z) (hx : ∃ x, a.stran
       g.counts z { m.counts z with started := (m.counts z).started + 1 } (Nat.le_refl _)
     exact Safe.inOrder ho hx site rest _ (i + 1) (rel.inOrderStep ho hx site i args) next
 
-theorem Safe.reduce (h : Safe m) {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
-    (ok : reduceCell m y r acts i cl = .ok n) : Safe n := by
-  let reads := acts.map fun a => EvKind.access { kind := .read, place := copyPlace a i }
+theorem Safe.reduce (h : Safe m) {r : StrandReach} {acts : List ActId} {cl : CellPart}
+    (ok : reduceCell m y r acts cl = .ok n) : Safe n := by
+  let reads := acts.map fun a => EvKind.access { kind := .read, place := cl.copy a }
   have quiet : ∀ k ∈ reads, k.endsLife = false := by
     intro k mem
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem
@@ -767,15 +767,10 @@ theorem Safe.reduce (h : Safe m) {r : StrandReach} {acts : List ActId} {i : Nat}
     · cases ok; exact h.emit y reads quiet
 
 theorem Safe.reduceAll (h : Safe m) {r : StrandReach} {acts : List ActId} {i : Nat} {cs : List Cell}
-    (ok : reduceCells m y r acts i cs = .ok n) : Safe n := by
-  induction cs generalizing i m with
-  | nil => cases ok; exact h
-  | cons c cs ih =>
-    rw [reduceCells] at ok
-    split at ok
-    · rename_i _ first
-      exact ih (h.reduce first) ok
-    · cases ok
+    (ok : reduceCells m y r acts i cs = .ok n) : Safe n :=
+  reduceCells_keeps (R := Safe) ok
+    (fun ks reads => h.emit y ks fun k mem => by obtain ⟨_, _, _, rfl⟩ := reads k mem; rfl)
+    (fun _ _ _ _ g first => g.reduce first)
 
 theorem Safe.results (h : Safe m) {r : StrandReach} {ids : List StrandId}
     (ok : joinResults m y r ids = .ok n) : Safe n := by

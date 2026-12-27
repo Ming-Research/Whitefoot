@@ -756,6 +756,14 @@ theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant
         exact vacant_head (f := g) (f' := { g with point := next }) rfl own
     · exact resume_vacant reach run old hend hs hcomp hexh hp hfr hmode hss
 
+omit [DecidableEq Ty] in
+/-- A shift changes no root outside every frame. -/
+theorem outer_shift (here : R.At m) {m' : Machine P} {s : StrandId} (sh : R.Shift m s m') {r : Root}
+    (out : Outer R r) : RootKept.Same r m.store m'.store := by
+  rcases out with ⟨o, rfl⟩ | ⟨a, x, rfl, rfl, _⟩
+  · exact sh.root fun _ _ _ e => nomatch e
+  · exact shift_caller here sh x
+
 /-- At every machine of an agreed run the places outside every frame that frames
 write on their return are quiet and apart from those of the frames above. -/
 theorem returnPlaces (reach : R.Reached m) (run : R.AgreedRun m) : AllVacant R m := by
@@ -779,8 +787,8 @@ theorem returnPlaces (reach : R.Reached m) (run : R.AgreedRun m) : AllVacant R m
     cases here.2.2.1.steps goes with
     | shift sh =>
       intro y hy
-      have kept : ∀ {frames : List (Frame P)}, Vacant m.store frames → Vacant m'.store frames := fun h =>
-        vacant_same (fun _ _ _ _ _ _ => sh.root fun _ _ _ e => nomatch e) h
+      have kept : ∀ {frames : List (Frame P)}, Vacant R m.store frames → Vacant R m'.store frames := fun h =>
+        vacant_same (fun _ _ _ _ out => outer_shift here.2.2.1 sh out) h
       rcases sh.mem hy with rfl | ⟨before, _⟩
       · have own := old here sh.st (List.mem_of_find?_eq_some sh.found)
         rw [sh.frames] at own

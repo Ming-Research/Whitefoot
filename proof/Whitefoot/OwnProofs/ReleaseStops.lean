@@ -523,8 +523,7 @@ theorem control_excluded (S : Setting R m st) (running : R.Running m st.id st f)
               Bool.and_self] at step
             cases step
         · refine last_return_stops (by rw [id]; exact root) idle there
-            ((congrArg Prod.fst (((reached_kept S.reach.1 S.reach.2.2.1).2 st mem).2 f (by rw [stack]; rfl))).trans
-              id.symm) (fun to work => ?_) step
+            ((((reached_kept S.reach.1 S.reach.2.2.1).2 st mem).2 f (by rw [stack]; rfl)).trans id.symm) (fun to work => ?_) step
           obtain ⟨fn, j, b, point, body, declared, _⟩ := declares S.reach running S.received res fun none_ => by
             rw [none_] at work
             cases work
@@ -677,7 +676,7 @@ theorem SeqRun.releaseStopsExcluded : SeqRun.ReleaseStopsExcluded := by
             ⟨reach, run, StrandJoins.reached_joins starts reach, found, open_, headers, readOnly, received, graph,
               copies⟩
             running frames ran step owned hsite group
-    · simp only [stepStrand, live, found, open_, more, due, mode, reduceCells, Bool.false_eq_true,
+    · simp only [stepStrand, live, found, open_, more, due, mode, reduceCells_nil, Bool.false_eq_true,
         ↓reduceIte] at step
       split at step
       · cases step

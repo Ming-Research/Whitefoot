@@ -257,7 +257,7 @@ theorem others_lent {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : 
       R.nodeOf.callerTy (callerRoot x) = some t → RootKept.Same (callerRoot x) m.store m'.store := by
   intro y hy ne busy root x _ _
   rw [ExitOthers.strand_id from_.2.2.1] at ne
-  exact (OtherStrands.same_of_quiet (src := .strand s) from_.1.2.2.1 from_.2.2.2.1
+  exact (from_.1.2.2.1.same_of_quiet (src := .strand s) from_.2.2.2.1
     (OtherStrands.step_quiet from_ owes ne (OtherRoots.strand_of from_.1 hy) busy)).root (callerRoot x)
     (from_.1.2.2.1.root.trans root.symm)
 

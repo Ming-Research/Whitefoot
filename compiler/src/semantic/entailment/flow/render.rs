@@ -279,7 +279,6 @@ impl Input<'_, '_> {
     /// and no package-level, invariant or range-fact declaration spells, so
     /// the suggestion cannot collide [TYPE-6].
     pub(super) fn fresh_name(&self, stem: &str) -> String {
-        use crate::DeclarationRole as Role;
         let taken = |name: &str| {
             self.context
                 .binding_names
@@ -287,20 +286,7 @@ impl Input<'_, '_> {
                 .any(|binding| binding == name)
                 || self.context.declarations.iter().any(|record| {
                     record.spelling() == name
-                        && matches!(
-                            record.role(),
-                            Role::Function
-                                | Role::Struct
-                                | Role::Enum
-                                | Role::Variant
-                                | Role::Interface
-                                | Role::NamedConst
-                                | Role::GenericType
-                                | Role::ConstGeneric
-                                | Role::Invariant
-                                | Role::RangeFact
-                                | Role::Alias
-                        )
+                        && crate::semantic::check::repairs::keeps_its_name(record.role())
                 })
         };
         crate::semantic::check::repairs::fresh_repair_name(stem, taken)

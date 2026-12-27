@@ -406,7 +406,7 @@ theorem row_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m)
           store, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
           atNode := rf.hn, ordinary := kind, state
           out := SeqRun.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
-          agrees := agree, shared := Realized.shares_of_running run.share running rf.point rf.body state
+          agrees := agree, shared := SeqRun.shares_of_running run.share running rf.point rf.body state
           history := run }
       rw [stack] at split
       obtain ⟨rfl, _⟩ := List.cons.inj split

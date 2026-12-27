@@ -532,7 +532,7 @@ theorem guard_read {R : Realized C P T} {m : Machine P} {at_ : Nat × Nat} {s : 
   obtain ⟨⟨point, plain⟩, ok⟩ := ok
   have point : R.nodeOf f.point = some at_ := of_decide_eq_true point
   obtain ⟨fn, j, b, node', a, G, x, p, guard, t, _, point', body, atNode, state, only, agree, shared, saved, decl,
-    stateTy, fit⟩ := GuardReads.waiting_at reached live look none_ mode words others frames
+    stateTy, fit⟩ := GuardReads.waiting_at reached live Realized.run_calm look none_ mode words others frames
   change R.nodeOf f.point = some (fn, j) at point'
   change R.prog[fn]? = some b at body
   change R.stateAt fn j = some a at state

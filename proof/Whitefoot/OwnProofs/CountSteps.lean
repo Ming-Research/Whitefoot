@@ -390,7 +390,7 @@ theorem joining (reach : R.Reached m) (joins : Joins R m.strands) (count : Count
     have no := List.find?_eq_none.mp done i hi
     simpa [at_] using no
   have step := hss
-  simp only [stepStrand, live, found, open_, more, idle, mode, done, reduceCells, Bool.false_eq_true,
+  simp only [stepStrand, live, found, open_, more, idle, mode, done, reduceCells_nil, Bool.false_eq_true,
     ↓reduceIte] at step
   split at step
   · rename_i M joined
@@ -468,8 +468,7 @@ theorem joining (reach : R.Reached m) (joins : Joins R m.strands) (count : Count
         have root := mv.others (i, 0) n v (fun same => below i hi ((homes i hi).symm.trans same)) List.not_mem_nil root
         have named : i ≠ [] := by
           obtain ⟨n, child⟩ := joins.child st mem i (by rw [waited]; exact List.mem_append_left _ hi)
-          rw [child]
-          simp
+          exact child.2 ▸ fun none_ => child.1 (List.append_eq_nil_iff.mp none_).2
         obtain ⟨y, hy, eq, c⟩ := ((count.cover _ (count.active _ _ _ root)).resolve_left
           fun h => named (Prod.mk.inj h.1).1).resolve_left fun aside => aside.2 (homes i hi)
         have complete := finished i hi y hy (eq.symm.trans (homes i hi))
@@ -976,9 +975,13 @@ theorem shift_moves (here : R.At m) (active : Active m.store) {m' : Machine P} {
       refine ((FrameStep.bindArgs_roots m.store sh.next args).2 r ?_).symm.trans now
       intro n eq
       subst eq
-      obtain ⟨y, hy, c, hc, act, _⟩ := root
-      obtain ⟨z, hz, g, hg, same⟩ := kept y hy c hc
-      exact sh.fresh (here.allocated hz hg) (same.trans act)
+      rcases root with ⟨y, hy, c, hc, act, _⟩ | typed
+      · obtain ⟨z, hz, g, hg, same⟩ := kept y hy c hc
+        exact sh.fresh (here.allocated hz hg) (same.trans act)
+      · have named : sh.next ≠ ([], 0) := fun eq =>
+          List.append_ne_nil_of_right_ne_nil _ (List.cons_ne_nil _ _) (congrArg Prod.fst eq)
+        simp only [NodeMap.callerTy, named, ↓reduceIte] at typed
+        cases typed
     have moved : Moves R.order.home s sh.st.holding [] [sh.next] []
         (fun o => (args.flatMap fun x => x.2.handleList).count o) (fun _ => 0) m
         { m with store := bindArgs m.store sh.next args } (says R hist' m'.strands) :=

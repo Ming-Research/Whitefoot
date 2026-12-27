@@ -51,11 +51,12 @@ theorem mem_setL {xs : List (Strand P)} {st x : Strand P} (h : x ∈ setL xs st)
     subst hx'
     exact .inr ⟨hy, he⟩
 
-/-- The last of a strand's frames runs the activation the strand began with. -/
-def Rooted (i : StrandId) (fs : List (Frame P)) : Prop := ∀ g, fs.getLast? = some g → g.act = (i, 0)
+/-- The last of a strand's frames runs an activation of the strand's own
+identity: the one a start began, or the entry's. -/
+def Rooted (i : StrandId) (fs : List (Frame P)) : Prop := ∀ g, fs.getLast? = some g → g.act.1 = i
 
 /-- What a step keeps of the frames of strand `i`: each belongs to it, and the
-last runs the activation it began with. -/
+last runs an activation of its own identity. -/
 def Own (ord : ActOrder) (i : StrandId) (fs : List (Frame P)) : Prop := (∀ g ∈ fs, OwnFrame ord i g) ∧ Rooted i fs
 
 /-- `Own` of every strand. -/
@@ -397,7 +398,7 @@ theorem SeqRun.Shift.home {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m m' :
 
 open Strands in
 /-- Every machine a realized run reaches has the shape of its strands, and
-each strand's frames are its own, from the activation it began with. -/
+each strand's frames are its own, the last in an activation of its identity. -/
 theorem reached_kept {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {R : SeqRun C P Ty}
     (hreal : R.realizes) {m : Machine P}
     (hr : R.At m) :

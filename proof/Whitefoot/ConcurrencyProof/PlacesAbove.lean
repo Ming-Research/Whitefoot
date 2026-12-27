@@ -921,7 +921,7 @@ theorem joining (here : Present m st.id) (old : Places m) (active : st.completed
   have fits := ok.mode
   rw [mode] at fits
   obtain ⟨_, edges, targets⟩ := fits
-  have made := Lineage.join (N := N) old.roots ok.safe (fun cl hc => (targets cl hc).redirect ok.safe)
+  have made := Lineage.join (N := N) old.roots ok.safe targets
     (fun j _ t ht => by rw [← foundId ht]; exact (old.strands j t ht).result) reduced results
   refine resumes here old.roots active ok frames pending (hs := st.holding) (ro := st.readOnly) eq
     ⟨made.2.2.1, made.2.1, fun _ => made.1⟩ (fun i hi => ⟨by rw [mode]; exact hi, pending, edges i hi, by

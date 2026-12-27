@@ -33,7 +33,7 @@ variable {C P Q : Type} {b : MemberSite P} {z : StrandId} {k : MemberKey}
 
 /-- A root the member owns, or a place under none of the launch's cells. -/
 def Far (b : MemberSite P) (z : StrandId) (p : Place) : Prop :=
-  OwnRoot z p.root ∨ ∀ cl ∈ b.cells, cl.cell.covers p ≠ true
+  OwnRoot z p.root ∨ ∀ cl ∈ b.cells, cl.places.covers p ≠ true
 
 /-- No place is admitted for being an object's root: the walk keeps the
 release after an end of life apart. -/
@@ -48,10 +48,10 @@ structure Record (b : MemberSite P) (z : StrandId) (u : Machine P) (t : Strand P
     ∃ p walk o, q = .release p walk ∧ u.cleanupObject? p = some o ∧
       ChildEvents.lastOf u t.id =
         some { strand := t.id, kind := .endOfLife o false, origin := t.origin }
-  maps : ∀ cl ∈ b.cells, ∃ copy, (cl.cell, copy) ∈ t.redirect
+  maps : ∀ cl ∈ b.cells, ∃ copy, (cl.places, copy) ∈ t.redirect
 
 theorem Record.ofGood {u : Machine P} {t : Strand P} (good : JoinWrites.Good Never z t)
-    (maps : ∀ cl ∈ b.cells, ∃ copy, (cl.cell, copy) ∈ t.redirect) : Record b z u t :=
+    (maps : ∀ cl ∈ b.cells, ∃ copy, (cl.places, copy) ∈ t.redirect) : Record b z u t :=
   ⟨⟨good.dests, good.mode, fun q hq => good.queue q (List.mem_of_mem_tail hq), good.result,
     good.member, good.holding⟩, fun q hq => .inl (good.queue q (List.mem_of_mem_head? hq)), maps⟩
 
@@ -81,7 +81,7 @@ theorem Record.keep {u v : Machine P} {t : Strand P} {es : List Event} (h : Reco
 /-- A place the strand reaches through its redirects is under no cell, since
 the redirects map every cell to a copy. -/
 theorem far {t : Strand P} {p : Place} (plain : ∀ cl ∈ b.cells, cl.cell.outsideCopies = true)
-    (maps : ∀ cl ∈ b.cells, ∃ copy, (cl.cell, copy) ∈ t.redirect)
+    (maps : ∀ cl ∈ b.cells, ∃ copy, (cl.places, copy) ∈ t.redirect)
     (copies : Ordinary.CopyNames t.reach) (h : JoinWrites.Fits Never z t.reach p) : Far b z p := by
   rcases h with ⟨q, _, rfl⟩ | own | no
   · refine .inr fun cl hc => ?_
@@ -104,7 +104,7 @@ theorem copied {u : Machine P} (reach : Reaches c env (Machine.start c) u) :
     (fun u : Machine P => ∀ t ∈ u.strands, ∀ e ∈ t.redirect, e.2.outsideCopies = false) ?_ ?_ reach
   · intro t ht e he
     cases List.mem_singleton.mp ht
-    exact absurd (show e ∈ ([] : List (Place × Place)) from he) List.not_mem_nil
+    exact absurd (show e ∈ ([] : List (CellPlaces × Place)) from he) List.not_mem_nil
   · intro a n src _ ih step t ht e he
     rcases HeldLive.stepRecords step with ⟨x, X, look, _, _, fol, all⟩ | same
     · have old : ∀ e ∈ X.redirect, e.2.outsideCopies = false := by

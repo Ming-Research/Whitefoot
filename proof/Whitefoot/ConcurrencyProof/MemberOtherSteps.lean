@@ -293,8 +293,8 @@ private theorem calm_begin (h : beginStatement m s o = .ok n) : Calm m n := by
   cases h
   exact (calm_set hb { b with handles := b.handles + 1 } rfl (by simp_all) rfl).trans (calm_emit _ _ _)
 
-private theorem calm_reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
-    (h : reduceCell m s r acts i cl = .ok n) : Calm m n := by
+private theorem calm_reduce {r : StrandReach} {acts : List ActId} {cl : CellPart}
+    (h : reduceCell m s r acts cl = .ok n) : Calm m n := by
   simp only [reduceCell] at h
   split at h
   · split at h
@@ -308,15 +308,9 @@ private theorem calm_reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cl 
       exact calm_emit _ _ _
 
 private theorem calm_reduces {r : StrandReach} {acts : List ActId} {i : Nat} {cs : List Cell}
-    (h : reduceCells m s r acts i cs = .ok n) : Calm m n := by
-  induction cs generalizing m i with
-  | nil => cases h; exact .refl _
-  | cons cl cs ih =>
-    rw [reduceCells] at h
-    split at h
-    · rename_i u hu
-      exact (calm_reduce hu).trans (ih h)
-    · cases h
+    (h : reduceCells m s r acts i cs = .ok n) : Calm m n :=
+  reduceCells_keeps (R := Calm m) h (fun _ _ => calm_emit _ _ _)
+    (fun _ _ _ _ g first => g.trans (calm_reduce first))
 
 private theorem calm_results {r : StrandReach} {ids : List StrandId}
     (h : joinResults m s r ids = .ok n) : Calm m n := by
@@ -737,7 +731,7 @@ private theorem Traced.launch (h : Traced a m) (s y : StrandId) (site : Nat)
                              origin := y ++ [(m.counts y).started] }],
                 member := true, starter := s,
                 redirect := (((List.range cells.length).zip cells).map fun (i, cl) =>
-                  (cl.cell, copyPlace (y ++ [(m.counts y).started], 0) i)) ++ reach.redirect,
+                  (cl.places, copyPlace (y ++ [(m.counts y).started], 0) i)) ++ reach.redirect,
                 within := reach.holding, withinReadOnly := reach.readOnly }, ?_, rfl⟩
       unfold startNext
       rw [Machine.emit_strands]

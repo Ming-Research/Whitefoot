@@ -840,7 +840,7 @@ pub(crate) fn type_interval(state: &State<'_>, value: ValueId) -> Option<(i128, 
         return None;
     };
     if let Some(IrOperation::Constant(IrConstant::Integer { bits, .. })) = state.row(value) {
-        let constant = crate::semantic::entailment::integer_value(ty, *bits);
+        let constant = crate::semantic::constant_conversion::integer_value(ty, *bits);
         return Some((constant, constant));
     }
     Some(super::super::state::integer_range(ty))

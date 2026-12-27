@@ -120,7 +120,7 @@ theorem of_created (path : R.At m) {o : ObjId} {t : Ty} (h : R.CreatedAs m o t) 
     ∃ H, Trail R m H ∧ (o, t) ∈ H := by
   rcases h with started | ⟨before, next, s, st, f, store, es, k, w, v, d, n, fn, j, b, node, x, src, run, result,
     point, body, at_, last, key, step, tail⟩
-  · obtain ⟨H, trail, sub⟩ := along path.1 path.2 (.start path.1)
+  · obtain ⟨H, trail, sub⟩ := along path.2 (.start path.1)
     exact ⟨H, trail, sub _ (mem_startCreations.mpr started)⟩
   obtain ⟨H, trail⟩ := of_reaches run.1.1
   have made : Creates R before s o t :=

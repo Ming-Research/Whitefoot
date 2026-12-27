@@ -3044,7 +3044,7 @@ private theorem joining_keeps {ids : List StrandId} (old : ∀ z ∈ m.strands, 
   rename_i waits
   split at h
   · rename_i m₃ h₃
-    simp only [reduceCells] at h₃
+    simp only [reduceCells_nil] at h₃
     cases h₃
     split at h
     · rename_i m₄ h₄

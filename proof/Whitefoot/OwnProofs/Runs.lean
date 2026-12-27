@@ -256,7 +256,7 @@ theorem At.calm {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) (room : m.exhau
 /-- The run starts at a machine of the execution. -/
 theorem At.calm_start {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) : R.Calm (Machine.start R.code) := by
   intro x mem f rest frames
-  simp only [Machine.start, List.mem_singleton] at mem
+  simp only [Machine.start, Machine.startAt, List.mem_singleton] at mem
   subst mem
   cases frames
   cases moves : R.moving (Code.entry R.code) with
@@ -391,6 +391,7 @@ def Stays (R : SeqRun C P Ty) (m m' : Machine P) (src : StepSource) (t : StrandI
     (src ≠ .strand t ∨
       (st.pending = [] ∧ st.mode = .run ∧ ∃ f rest, st.frames = f :: rest ∧ R.idle f.point = true))
 
+omit [DecidableEq Ty] in
 /-- The machine's own step of a strand moves its frame on. -/
 theorem At.goes_on {R : SeqRun C P Ty} {m m' : Machine P} (h : R.At m) {s : StrandId} {st : Strand P}
     (step : stepBy R.code R.env m s = some m') (found : m.strand? s = some st) :

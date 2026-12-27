@@ -188,7 +188,7 @@ theorem pack_of_fits {k i : Nat} (entry : tc.entryType u = true) (absent : fitsF
     | 0, body =>
       have body : partsFitF (fitsF tc k) [] 0 [] ps = true := body
       cases ps with
-      | nil => exact ⟨none, by simp [Sparse.pack, Sparse.absent]⟩
+      | nil => exact ⟨none, by simp [Sparse.pack, Sparse.packOther, Sparse.absent]⟩
       | vacant r => simp [partsFitF] at body
       | full x r => simp [partsFitF] at body
     | 1, body =>

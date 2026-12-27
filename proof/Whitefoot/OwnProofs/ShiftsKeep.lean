@@ -213,7 +213,7 @@ theorem shiftsShare : ShiftsShare := by
   have wf : rangesWellFormed m'.store = true := by
     obtain ⟨o, g', before, inside⟩ : ∃ (o : Strand P) (g' : Frame P), m.strand? s = some o ∧ g' ∈ o.frames :=
       ⟨sh.st, sh.f, sh.found, by rw [sh.frames]; exact List.mem_cons_self⟩
-    have ranges := ranges_at sh.live run.agree before inside
+    have ranges := SharesKept.ranges_at sh.live run.agree before inside
     exact (near_quiet (t := s) reach.2.2.1 sh o.holding).ranges ranges
   by_cases same : t = s
   · subst same
@@ -228,20 +228,21 @@ theorem shiftsShare : ShiftsShare := by
     rcases List.mem_cons.mp mem with rfl | hg
     · obtain ⟨⟨fn, j, b, a, G, point, held⟩, prepared⟩ :=
         (shares reach run sh sh.found (there _ List.mem_cons_self)).types types
-      have keeps : Keeps R (R.val m sh.f) m'.store ({ sh.f with point := sh.pt, origin := sh.origin } :: sh.rest)
-          { sh.f with point := sh.pt, origin := sh.origin } :=
+      have keeps : SharesKept.Keeps R (R.val m sh.f) m'.store
+          ({ sh.f with point := sh.pt, origin := sh.origin } :: sh.rest) { sh.f with point := sh.pt, origin := sh.origin } :=
         ⟨⟨fn, j, b, a, G, sh.node.trans point, held⟩, fun fn j b point body =>
           prepared fn j b (sh.node.symm.trans point) body⟩
-      exact keeps.land reach wf (carried (g := sh.f) reach goes sh.found sh.now sh.frames rfl rfl (.inl ⟨rfl, rfl⟩))
+      exact keeps.land reach wf
+        (SharesKept.carried (g := sh.f) reach goes sh.found sh.now sh.frames rfl rfl (.inl ⟨rfl, rfl⟩))
     · exact ((shares reach run sh sh.found (there _ (List.mem_cons_of_mem _ hg))).types types).land reach wf
-        (carried reach goes sh.found sh.now sh.frames rfl rfl (.inr ⟨hg, hg⟩))
+        (SharesKept.carried reach goes sh.found sh.now sh.frames rfl rfl (.inr ⟨hg, hg⟩))
   · have before : m.strand? t = some y := (sh.others same).symm.trans found
     refine (shares reach run sh before mem).land reach wf ?_
     cases frames : y.frames with
     | nil => rw [frames] at mem; cases mem
     | cons f rest =>
       rw [← frames]
-      refine carried reach goes before found frames frames rfl ?_
+      refine SharesKept.carried reach goes before found frames frames rfl ?_
       rw [frames] at mem
       rcases List.mem_cons.mp mem with rfl | hg
       · exact .inl ⟨rfl, rfl⟩

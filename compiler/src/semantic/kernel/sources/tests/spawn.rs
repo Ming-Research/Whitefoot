@@ -347,8 +347,8 @@ fn the_join_delivers_range_roots_and_routed_facts() {
             }
         }
         if name == "start" {
-            let needed = sources.draft_only.iter().find(|item|
-                item.kind == super::super::obligations::DraftKind::RangeRequirement).expect("range goal");
+            let needed = sources.drafted().find(|item|
+                item.kind == super::super::obligations::OwnKind::RangeRequirement).expect("range goal");
             let Claim::Clause { roots, .. } = &needed.answer.goal.claim else { panic!("a range requirement") };
             let (_, _, expected) = roots.iter().find(|(root, _, _)|
                 matches!(root, crate::semantic::kernel::relation::Root::Parameter(1))).unwrap();

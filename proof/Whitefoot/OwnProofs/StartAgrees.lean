@@ -122,7 +122,7 @@ theorem startShares : StartShares := by
   obtain ⟨fn, j, b, a, here, body, state, held⟩ := agrees.1
   have same : (0, 0) = (fn, j) := Option.some.inj (point.symm.trans here)
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
-  have node := StepShares.entry_node reach (running reach.2.2.1) point body
+  have node := StepShares.entry_node reach live found rfl rfl rfl point body
   have args := (realized real).args b body
   have bound := bindings real body
   have ranges : rangesWellFormed (Machine.start R.code : Machine P).store = true := by
