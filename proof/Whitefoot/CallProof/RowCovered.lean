@@ -8,7 +8,8 @@ import Whitefoot.ConcurrencyProof.StepWalk
 of the node that made it, and so an entry of the row of the activation's
 function. What made it is one of a few steps (`cause`): the step of a running
 frame (`RowPremises.node_here`), the effect of a guarded statement, whose reads
-lie under a path of the statement's node, or the write of a call's result, of a
+lie under a path of the statement's node, what a join combines, which the row covers
+(`JoinCoveredByRowAt`), or the write of a call's result, of a
 host's outcome or of a joined context's result where an earlier control of the
 activation named (`Reading.named_node`). `Reading.rise` follows it to each
 activation it was made for: `rowCoveredFromStart` and `nodesCoverAccesses`.
@@ -43,7 +44,7 @@ theorem Reading.at_node (F : Reading prog c r env ms p t n s x a) {j : Nat} {s�
   have tp := F.lt
   obtain ⟨bound, X, mem, ⟨y, root⟩, write, cov⟩ := h
   refine ⟨F.from_contributed begins lt from_ passed le upto run at_ bound mem write root (covers_same (fun R' => ?_) cov),
-    .inr ⟨q, s₁, st, fr, fn, i, f, b, run, .self, at_, executing, X, mem, ⟨y, root⟩, write, e, when, cov⟩⟩
+    .inr (.inr ⟨q, s₁, st, fr, fn, i, f, b, run, .self, at_, executing, X, mem, ⟨y, root⟩, write, e, when, cov⟩)⟩
   exact (root_store_same root (R.same_entry (by omega) (by omega) (running_has run) has y) R').symm
 
 /-- As `at_node`, for a place that an earlier control of the activation named. -/
@@ -123,19 +124,31 @@ theorem Reading.base (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀ :
     cases made with
     | release owes =>
       rcases held.owed _ (by rw [owes]; exact List.mem_cons_self) with whole | ⟨b, act', named | rfl⟩
-      · exact (F.named (.inr ⟨rfl, whole, y, look, by rw [owes]; exact List.cons_ne_nil _ _⟩)).elim
+      · exact (F.named ⟨rfl, whole, y, look, by rw [owes]; exact List.cons_ne_nil _ _⟩).elim
       · obtain rfl : x = b := Option.some.inj (act.symm.trans act')
         exact (R.own_earlier tp no named passed).elim
       · obtain rfl : x = b := Option.some.inj (act.symm.trans act')
         exact (passed.not_own rfl .self).elim
     | emptied owes found =>
-      exact (F.named (.inr ⟨rfl, ⟨_, _, rfl, ended_soon reach hy owes⟩, y, look, by rw [owes]; exact List.cons_ne_nil _ _⟩)).elim
+      exact (F.named ⟨rfl, ⟨_, _, rfl, ended_soon reach hy owes⟩, y, look, by rw [owes]; exact List.cons_ne_nil _ _⟩).elim
     | given owes =>
       obtain ⟨b, act', named⟩ := held.owed _ (by rw [owes]; exact List.mem_cons_self)
       obtain rfl : x = b := Option.some.inj (act.symm.trans act')
       exact (R.own_earlier tp no named passed).elim
     | copied b i _ owes mode => exact (passed.1 ⟨b, i, rfl⟩).elim
-    | reduced owes mode mem here _ => exact (F.named (.inl ⟨y, _, _, _, look, owes, mode, _, mem, here⟩)).elim
+    | reduced owes mode mem here _ =>
+      -- The row covers what the join combines at this turn, and so where the activation first ran.
+      obtain ⟨f, rest, frames, is⟩ := actor_frame owes act
+      have red : JoinReduces (ms t) s a.place := ⟨y, _, _, _, look, owes, mode, _, mem, here⟩
+      refine ⟨?_, .inr (.inl ⟨red, .self⟩)⟩
+      obtain ⟨q, s₁, st, fr, fn, i, _, b, leq, run, rfl, at_, e, he, wr, cov⟩ :=
+        R.joins t tp s y x a.place look act red no passed
+      have now : (ms t).hasFrame fr.act := ⟨y, hy, f, by rw [frames]; exact List.mem_cons_self, is⟩
+      have cov := covers_less (w := a.writes) (fun _ => rfl) (ov_covers_refl _) cov
+      have cov := covers_same (E := rootStore (ms q).store (ms t).store fr.act ⟨.refParam e.root, e.steps⟩) (fun R' => (root_store_same rfl
+        (R.same_entry (by omega) (by omega) (running_has run) now e.root) R').symm) cov
+      exact F.settled begins lt .self passed (t₁ := t) (n₁ := 0) (.inr ⟨rfl, Nat.zero_le _⟩) leq (.inl ⟨rfl, rfl⟩) run at_
+        he (fun _ => wr rfl) true cov
     | joined owes mode mem there to _ =>
       obtain ⟨f, rest, frames, each⟩ := held.joins _ _ _ mode
       have named := each _ mem _ (List.mem_of_find?_eq_some there) (StepCongr.found_id there) _ to
@@ -228,7 +241,7 @@ theorem Reading.at_call (F : Reading prog c r env ms p t n s x a) {j : Nat} {s�
   have executing : Executing c env ms p g.act q s₁ st₁ g t s x := .inr ⟨less, .inl ⟨next, begins, below⟩⟩
   have claim : NodePath prog r (ms q) g (ms q).store gn k gb a.writes a.place →
       NodeClaim prog c r env ms p t s x j g.act a.writes a.place := fun ⟨_, X, mem, root, write, cov⟩ =>
-    .inr ⟨q, s₁, st₁, g, gn, k, gf, gb, run, .self, at_, executing, X, mem, root, write, q, .inl rfl, cov⟩
+    .inr (.inr ⟨q, s₁, st₁, g, gn, k, gf, gb, run, .self, at_, executing, X, mem, root, write, q, .inl rfl, cov⟩)
   by_cases touched : Touched ms q (q + 1) 0 a.place
   · obtain ⟨t', n', s', x', a', since, pre, made, writes, over⟩ := touched
     have same : t' = q := by
@@ -328,7 +341,7 @@ theorem Reading.climb (F : Reading prog c r env ms p t n s x a) {A y : ActId} (a
 /-- The two claims hold of an access where the first does of those before it. -/
 theorem RowPremises.both (R : RowPremises prog c r env ms p) (lt : t < p)
     (before : ∀ t' n', Precedes t' n' t n → Done prog c r env ms p t' n') (made : MadeAt ms t n s x a)
-    (named : ¬ UnnamedAccess (ms t) s a) {j : Nat} {s₀ : StrandId} {st₀ : Strand P} {g : Frame P} {A : ActId}
+    (named : ¬ OwnRelease (ms t) s a) {j : Nat} {s₀ : StrandId} {st₀ : Strand P} {g : Frame P} {A : ActId}
     (begins : BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A) (ltj : j < p) (no : ¬ SuppliedRun r ms p A)
     (from_ : BegunFrom c env ms p A x) (passed : PassedTo c env r ms p A t a.place) :
     Claim prog c r env ms t j A a.writes a.place ∧ NodeClaim prog c r env ms p t s x j A a.writes a.place := by
@@ -360,19 +373,20 @@ variable (run : RunTo c env ms p) (accepted : Accepted prog r.states)
   (stored : ∀ q, q < p → CoverTargetsStoredAt c env prog r (ms q))
   (arguments : ∀ q, q < p → WrittenArgumentsStoredAt c env prog r (ms q) (ms (q + 1)))
   (rows : ∀ q, q < p → RowReachedByNodeAt c env prog r (ms q))
-  (guards : ∀ q, q < p → GuardReadsReachedAt c env prog r ms q) (supplied : SuppliedKeepsRow c env prog r ms p)
+  (guards : ∀ q, q < p → GuardReadsReachedAt c env prog r ms q)
+  (joins : ∀ q, q < p → JoinCoveredByRowAt c env prog r ms p q) (supplied : SuppliedKeepsRow c env prog r ms p)
   (controls : ∀ q, q < p → ControlsNameOwnAt c env prog r (ms q)) (crossing : CrossingSlotsTouched c env prog r ms p)
   (outside : ∀ j s st g A, BeginsAt c env (ms j) s st g (ms (j + 1)) A → j < p → ¬ SuppliedRun r ms p A →
     RowUntouchedFromOutside c env r ms p j A)
 include run accepted realized structural members confined paths unnamed parts written refs passed positions stored
-  arguments rows guards supplied controls crossing outside
+  arguments rows guards joins supplied controls crossing outside
 
 /-- Each access for an activation, or for one begun from it, at a place the
 activation was passed, is in a destination of its results or lies under an entry
 of its function's row read in the store it first runs in [EFF-2, EFF-5]. -/
 theorem rowCoveredFromStart : RowCoveredFromStart c env prog r ms p := by
   have R : RowPremises prog c r env ms p := ⟨run, ⟨accepted, realized, structural, members, confined⟩, paths, unnamed,
-    refs, passed, positions, written, stored, arguments, rows, guards, supplied, controls, parts, crossing, outside⟩
+    refs, passed, positions, written, stored, arguments, rows, guards, joins, supplied, controls, parts, crossing, outside⟩
   intro j s₀ st₀ g A t n s x a begins ltj no lt made from_ told named
   exact R.done t lt n s x a made named j s₀ st₀ g A begins ltj no from_ told
 
@@ -380,9 +394,13 @@ theorem rowCoveredFromStart : RowCoveredFromStart c env prog r ms p := by
 activation, or one that runs its function for it, executes [EFF-2]. -/
 theorem nodesCoverAccesses : NodesCoverAccesses c env prog r ms p := by
   have R : RowPremises prog c r env ms p := ⟨run, ⟨accepted, realized, structural, members, confined⟩, paths, unnamed,
-    refs, passed, positions, written, stored, arguments, rows, guards, supplied, controls, parts, crossing, outside⟩
-  intro j s₀ st₀ g A t n s x a begins ltj no lt made from_ told named
-  exact (R.both lt (fun t' n' pre => R.done t' (by unfold Precedes at pre; omega) n') made named begins ltj no from_ told).2
+    refs, passed, positions, written, stored, arguments, rows, guards, joins, supplied, controls, parts, crossing, outside⟩
+  intro j s₀ st₀ g A t n s x a begins ltj no lt made from_ told named other
+  rcases (R.both lt (fun t' n' pre => R.done t' (by unfold Precedes at pre; omega) n') made named begins ltj no from_
+    told).2 with res | red | node
+  · exact .inl res
+  · exact absurd red other
+  · exact .inr node
 
 end
 

@@ -153,6 +153,7 @@ structure RowPremises (prog : Prog T K) (c : C) (r : Realization T P) (env : Env
   arguments : ∀ q, q < p → WrittenArgumentsStoredAt c env prog r (ms q) (ms (q + 1))
   rows : ∀ q, q < p → RowReachedByNodeAt c env prog r (ms q)
   guards : ∀ q, q < p → GuardReadsReachedAt c env prog r ms q
+  joins : ∀ q, q < p → JoinCoveredByRowAt c env prog r ms p q
   supplied : SuppliedKeepsRow c env prog r ms p
   controls : ∀ q, q < p → ControlsNameOwnAt c env prog r (ms q)
   parts : PartsEndPaths prog r
@@ -176,7 +177,7 @@ theorem Claim.less {t' t j : Nat} {A : ActId} {v w : Bool} {q d : Place} (h : Cl
 
 /-- The statement for access `n` of the step after turn `t`. -/
 def Done (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p t n : Nat) : Prop :=
-  ∀ (s : StrandId) (x : ActId) (a : Access), MadeAt ms t n s x a → ¬ UnnamedAccess (ms t) s a →
+  ∀ (s : StrandId) (x : ActId) (a : Access), MadeAt ms t n s x a → ¬ OwnRelease (ms t) s a →
     ∀ (j : Nat) (s₀ : StrandId) (st₀ : Strand P) (g : Frame P) (A : ActId), BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A →
       j < p → ¬ SuppliedRun r ms p A → BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
       Claim prog c r env ms t j A a.writes a.place
@@ -187,7 +188,7 @@ structure Reading (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (m
   all : RowPremises prog c r env ms p
   lt : t < p
   made : MadeAt ms t n s x a
-  named : ¬ UnnamedAccess (ms t) s a
+  named : ¬ OwnRelease (ms t) s a
   before : ∀ t' n', Precedes t' n' t n → Done prog c r env ms p t' n'
 
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in

@@ -126,24 +126,26 @@ def endedWhole (m : Machine Pt) (q : Place) : Bool :=
 def ownRelease (m : Machine Pt) (s : StrandId) (a : Access) : Bool :=
   a.kind == .consume && endedWhole m a.place && (m.strand? s).any fun st => !st.pending.isEmpty
 
-/-- `UnnamedAccess`. -/
-def unnamed (m : Machine Pt) (s : StrandId) (a : Access) : Bool :=
-  ownRelease m s a || (m.strand? s).any fun st => match st.pending, st.mode with
-    | [], .joining ids cs _ => (joinedParts m.store (ids.map (·, 0)) 0 cs).any fun c => a.place == st.reached c.cell
-    | _, _ => false
+def Run.released (h : Run) (y : Made) : Bool :=
+  (h.machines[y.turn]?).any fun m => ownRelease m y.strand y.access
 
-def Run.unnamed (h : Run) (y : Made) : Bool :=
-  (h.machines[y.turn]?).any fun m => ArgumentRuns.unnamed m y.strand y.access
+/-- `JoinReduces`: the places of the cells that a strand's join combines. -/
+def reducedPlaces (m : Machine Pt) (st : Strand Pt) : List Place := match st.pending, st.mode with
+  | [], .joining ids cs _ => (joinedParts m.store (ids.map (·, 0)) 0 cs).map fun c => st.reached c.cell
+  | _, _ => []
+
+def Run.reduces (h : Run) (y : Made) : Bool :=
+  (h.machines[y.turn]?).any fun m => (m.strand? y.strand).any fun st => (reducedPlaces m st).contains y.access.place
 
 def Case.supplies (x : Case) (h : Run) (A : ActId) : Bool :=
   h.machines.any fun m => m.strands.any fun y => y.frames.any fun f => f.act == A && (x.real.supplied f.point).isSome
 
-/-- The accesses `RowCoveredFromStart` and `NodesCoverAccesses` speak of: those
+/-- The accesses `RowCoveredFromStart` speaks of: those
 an activation of a function with a body, or one begun from it, makes at a place
 the activation was passed. -/
 def Case.passedAccesses (x : Case) (h : Run) : List (Beginning × Made) :=
   h.begun.flatMap fun b => if x.supplies h b.act then [] else
-    (h.made.filter fun y => (h.under b.act).contains y.actor && !h.unnamed y &&
+    (h.made.filter fun y => (h.under b.act).contains y.actor && !h.released y &&
       h.passed x b.act y.turn y.access.place).map (b, ·)
 
 /-! ## The statements -/
@@ -176,13 +178,14 @@ def Case.runsFor (x : Case) (h : Run) (A : ActId) : List ActId :=
       | .call .. => false
       | _ => true) then b.act :: xs else xs) [A]
 
-/-- `NodesCoverAccesses` of one access. -/
+/-- `NodesCoverAccesses` of one access. It says nothing of what a join combines
+where the joining activation runs the function's own nodes. -/
 def Case.nodeCovers (x : Case) (h : Run) (b : Beginning) (y : Made) : Bool :=
   let d := y.access.place
   let write := y.access.writes
   let runs := (h.machines[y.turn]?).any fun m => (running m).any (·.1.id == y.strand)
-  inResult b d || (h.atNodes x).any fun (q, m, _, fr, fn, i, _, body) =>
-    (x.runsFor h b.act).contains fr.act && decide (q ≤ y.turn) &&
+  inResult b d || h.reduces y && (x.runsFor h b.act).contains y.actor ||
+  (h.atNodes x).any fun (q, m, _, fr, fn, i, _, body) => (x.runsFor h b.act).contains fr.act && decide (q ≤ y.turn) &&
       (q == y.turn || (y.actor == fr.act && !runs) ||
         h.begun.any fun b' => b'.index == q + 1 && b'.frame.act == fr.act && (h.under b'.act).contains y.actor) &&
       (nodeContributes x.prog body i).any fun a => (match a.path.root with
@@ -262,12 +265,17 @@ def Case.guardsReached (x : Case) (h : Run) : Bool :=
 /-- `SuppliedKeepsRow`. -/
 def Case.suppliedKeeps (x : Case) (h : Run) : Bool :=
   h.begun.all fun b => !x.supplies h b.act || (x.nodeAt b.frame.point).all fun (gn, k, _, gb) =>
-    h.made.all fun y => y.actor != b.act || !h.passed x b.act y.turn y.access.place || h.unnamed y ||
+    h.made.all fun y => y.actor != b.act || !h.passed x b.act y.turn y.access.place || h.released y ||
       inResult b y.access.place || (nodeContributes x.prog gb k).any fun a =>
         (!y.access.writes || a.write) &&
           (!h.passed x b.frame.act y.turn y.access.place || paramRoot a.path.root) &&
           coversDuring (x.states gn k) (rootStore b.before.store b.after.store b.frame.act a.path) b.frame.act
             y.access.writes a.path y.access.place
+
+/-- `JoinCoveredByRowAt` at each turn. -/
+def Case.joinsCovered (x : Case) (h : Run) : Bool :=
+  h.machines.zipIdx.all fun (m, t) => m.strands.all fun st => st.actor.all fun act => x.supplies h act ||
+    (reducedPlaces m st).all fun d => !h.passed x act t d || x.rowCovers h t act m.store true d
 
 /-- `ControlsNameOwnAt` at each turn. -/
 def Case.controlsOwn (x : Case) (h : Run) : Bool :=
@@ -347,10 +355,10 @@ def Case.untouched (x : Case) (h : Run) : Bool :=
     let under := h.under b.act
     (h.first b).all fun e => (h.machines[e]?).all fun m =>
       ((running m).filter (·.2.act == b.act)).all fun (_, fr) =>
-        (h.made.filter fun y => under.contains y.actor && h.passed x b.act y.turn y.access.place && !h.unnamed y &&
+        (h.made.filter fun y => under.contains y.actor && h.passed x b.act y.turn y.access.place && !h.released y &&
           x.refersTo m fr y.access.place.root).all
           fun y => h.made.all fun z => !(decide (e ≤ z.turn) && precedes z y && z.access.writes &&
-            z.access.place.covers y.access.place) || under.contains z.actor && !h.unnamed z
+            z.access.place.covers y.access.place) || under.contains z.actor && !h.released z
 
 /-- What an execution does not meet of the statements, and of the premises. -/
 def Case.fails (x : Case) (steps : List Taken) : List String :=
@@ -362,6 +370,7 @@ def Case.fails (x : Case) (steps : List Taken) : List String :=
     ("OtherAccesses", (x.others h).all (·.isSome)),
     ("RowReachedByNodeAt", x.rowsReached h),
     ("GuardReadsReachedAt", x.guardsReached h),
+    ("JoinCoveredByRowAt", x.joinsCovered h),
     ("SuppliedKeepsRow", x.suppliedKeeps h),
     ("ControlsNameOwnAt", x.controlsOwn h),
     ("PartsEndPaths", x.partsEnd),
@@ -531,9 +540,10 @@ def covering : List (String × Case) :=
 
 /- Where a row names a position, `CoverPositionsKeptAt` is listed: its check
 (`Case.coversPlain`) asks for no position. `values` gives each position one
-value throughout, so the premise holds of these. -/
+value throughout, so the premise holds of these. `RunsViewedAt`, which only
+`siblingsKeepArguments` takes, asks for a run that accumulates no cell. -/
 #eval expectNone "accesses under the rows" (covering.flatMap fun x => x.2.unmet.flatMap fun f =>
-  (f.filter (· != "CoverPositionsKeptAt")).map fun f => s!"{x.1}: {f}")
+  (f.filter fun p => p != "CoverPositionsKeptAt" && !(p == "RunsViewedAt" && x.2.sum.isSome)).map fun f => s!"{x.1}: {f}")
 
 /- Every program reaches what it was passed. -/
 #eval expectEq "programs with no access at a passed place"
@@ -618,6 +628,9 @@ def writesFirst (row : EffRow) (shown : PathAccess) : Case :=
 def omitsWrite : Case := writesFirst [readsAt "zero"] (wr (elem "zero"))
 def hidesWrite : Case := writesFirst [readsAt "zero"] (rd (elem "zero"))
 
+/-- A row that states what the members of a run add to a cell as a read. -/
+def omitsSum : Case := sumsInto [ent .reads "w" []]
+
 /-- A row that leaves out what the guard reads, and a body that does so too. -/
 def omitsGuard : Case := guardReads [] [rd (par "w")]
 def hidesGuard : Case := guardReads [] []
@@ -673,6 +686,8 @@ def crossedMembers : Case where
 #eval expectEq "a write the row leaves out" omitsWrite.reasons [["RowCoveredFromStart", "Accepted"]]
 #eval expectEq "a write the body leaves out" hidesWrite.reasons
   [["RowCoveredFromStart", "NodesCoverAccesses", "RowReachedByNodeAt"]]
+#eval expectEq "a sum the row leaves out" omitsSum.reasons
+  [["RowCoveredFromStart", "JoinCoveredByRowAt", "Accepted", "RunsViewedAt"]]
 #eval expectEq "a guard's read the row leaves out" omitsGuard.reasons [["RowCoveredFromStart", "Accepted"]]
 #eval expectEq "a guard's read the body leaves out" hidesGuard.reasons
   [["RowCoveredFromStart", "NodesCoverAccesses", "GuardReadsReachedAt"]]

@@ -359,7 +359,7 @@ theorem RowPremises.node_here (R : RowPremises prog c r env ms p) {t : Nat} (tp 
 makes for `x` in the step after turn `t`. -/
 def NodeClaim (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p t : Nat)
     (s' : StrandId) (x : ActId) (j : Nat) (A : ActId) (w : Bool) (d : Place) : Prop :=
-  InResult (ms (j + 1)) A d ∨
+  InResult (ms (j + 1)) A d ∨ (JoinReduces (ms t) s' d ∧ RunsFor c env prog r ms p A x) ∨
     ∃ q s₁ st fr fn i f b, RunningFrame c env (ms q) s₁ st fr ∧ RunsFor c env prog r ms p A fr.act ∧
       AtNode prog r fr.point fn i f b ∧ Executing c env ms p fr.act q s₁ st fr t s' x ∧
       ∃ y ∈ nodeContributes prog b i, (∃ z, y.path.root = .refParam z) ∧ (w = true → y.write = true) ∧
@@ -380,9 +380,10 @@ omit [TypeSys T] [ContractReads K] in
 theorem NodeClaim.up {t j j' : Nat} {s' : StrandId} {x A B : ActId} {w : Bool} {d : Place}
     (h : NodeClaim prog c r env ms p t s' x j B w d) (runs : RunsFor c env prog r ms p A B) :
     InResult (ms (j + 1)) B d ∨ NodeClaim prog c r env ms p t s' x j' A w d := by
-  rcases h with res | ⟨q, s₁, st, fr, fn, i, f, b, run, below, rest⟩
+  rcases h with res | ⟨red, below⟩ | ⟨q, s₁, st, fr, fn, i, f, b, run, below, rest⟩
   · exact .inl res
-  · exact .inr (.inr ⟨q, s₁, st, fr, fn, i, f, b, run, runs.trans below, rest⟩)
+  · exact .inr (.inr (.inl ⟨red, runs.trans below⟩))
+  · exact .inr (.inr (.inr ⟨q, s₁, st, fr, fn, i, f, b, run, runs.trans below, rest⟩))
 
 end CallProof
 end Kernel

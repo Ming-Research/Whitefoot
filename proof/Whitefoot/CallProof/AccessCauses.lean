@@ -319,7 +319,8 @@ inductive Late (m : Machine P) (x : Strand P) : Access → Prop
       (owes : x.pending = [])
       (mode : x.mode = .joining ids cells next) : Late m x { kind := .read, place := ⟨(copyPlace act i).root, l⟩ }
   | reduced {ids : List StrandId} {cells : List Cell} {next : P} {cl : CellPart} {a : Access} (owes : x.pending = [])
-      (mode : x.mode = .joining ids cells next) (mem : cl.In cells) (here : a.place = x.reached cl.cell)
+      (mode : x.mode = .joining ids cells next) 
+      (mem : cl ∈ joinedParts m.store (ids.map fun i => (i, 0)) 0 cells) (here : a.place = x.reached cl.cell)
       (allowed : Allowed a) : Late m x a
   | joined {ids : List StrandId} {cells : List Cell} {next : P} {i : StrandId} {y : Strand P} {d : Place}
       (owes : x.pending = []) (mode : x.mode = .joining ids cells next) (mem : i ∈ ids) (look : m.strand? i = some y)
@@ -396,11 +397,11 @@ theorem parts_reduced {r : StrandReach} {acts : List ActId} {S : Access → Prop
 
 theorem all_reduced {r : StrandReach} {acts : List ActId} {S : Access → Prop}
     (copies : ∀ act i l, S { kind := .read, place := ⟨(copyPlace act i).root, l⟩ }) {cells : List Cell} {n u : Machine P}
-    (own : ∀ cl : CellPart, cl.In cells → ∀ a : Access, a.place = cl.cell.redirectBy r.redirect → Allowed a → S a)
+    (same : n.store = m.store) (own : ∀ cl ∈ joinedParts m.store acts 0 cells, ∀ a : Access, a.place = cl.cell.redirectBy r.redirect → Allowed a → S a)
     (h : Adds (Among S) m n) (ok : reduceCells n s r acts 0 cells = .ok u) :
     Adds (Among S) m u ∧ ∀ i, u.strand? i = n.strand? i := by
   unfold reduceCells at ok
-  have done := parts_reduced copies (fun cl mem => own cl (joinedParts_in mem)) (h.emit fun k hk => by
+  have done := parts_reduced copies (fun cl mem => own cl (by rw [← same]; exact mem)) (h.emit fun k hk => by
     obtain ⟨z, _, j, rfl⟩ := familyReads_mem hk
     exact .one (copies z j [])) ok
   exact ⟨done.1, fun i => (done.2 i).trans (emit_strand _ _ _ _)⟩
@@ -709,6 +710,7 @@ theorem strand_cause {es : List Effect} (recs : m.record = true) (look : m.stran
         obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hk
         exact fun _ e => nomatch e
       have cellsDone := all_reduced (S := Late m x) (fun act i l => .copied act i l hp hm)
+        (by unfold Machine.emit; split <;> rfl)
         (fun cl mem a here allowed => .reduced hp hm mem here allowed) ((Adds.refl m).emit joins) first
       have after := result_accesses (S := Late m x) (ids₀ := ids) (fun i mem y d look to allowed =>
         .joined hp hm mem look to allowed)

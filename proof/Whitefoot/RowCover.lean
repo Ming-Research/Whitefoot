@@ -19,10 +19,12 @@ Each premise here speaks of the machines of one execution (`RunTo`). None names
 a kind of member or asks that every machine the code may reach realize the
 program: `RealizesProgram` is false of a program that reaches an overlap site.
 
-Two accesses that no row names are left out. A join writes the cells its
-members accumulated (`JoinReduces`) and reads the copies they kept, bindings the
-machine alone names (`CopyRoot`) [WAIT-2, PAR-4]. An object's own release
-consumes its state as a step the strand owes (`OwnRelease`) [EXEC-2, EXEC-6].
+What the members of a run accumulate the join combines into the cell for the
+activation that launched it (`JoinReduces`), so the row covers that too [WAIT-2,
+PAR-4]. It reads the copies the members kept, bindings the machine alone names
+(`CopyRoot`), which no activation was passed. One kind of access is left out: an
+object's own release consumes its state as a step the strand owes (`OwnRelease`),
+and no row names it [EXEC-2, EXEC-6].
 -/
 
 namespace Kernel
@@ -107,11 +109,11 @@ def PassedTo [Code C P] (c : C) (env : Env) (r : Realization T P) (ms : Nat → 
     ((∃ d x, q.root = .binding d x ∧ ¬ BegunFrom c env ms p A d) ∨
       ∃ o, q.root = .state o ∧ ¬ OpenedUnder c env r ms p A t o ∧ ¬ CreatedUnder c env ms p A t o)
 
-/-- Strand `s` joins at machine `m` and accesses a cell its members accumulate,
-as it reaches a place of the cell itself [WAIT-2, PAR-4]. -/
+/-- Strand `s` joins at machine `m`, and combines its members' copies into place
+`q`, a part of a cell they accumulated as the strand reaches it [WAIT-2, PAR-4]. -/
 def JoinReduces (m : Machine P) (s : StrandId) (q : Place) : Prop :=
   ∃ st ids cells next, m.strand? s = some st ∧ st.pending = [] ∧ st.mode = .joining ids cells next ∧
-    ∃ x : CellPart, x.In cells ∧ q = st.reached x.cell
+    ∃ x ∈ joinedParts m.store (ids.map fun i => (i, 0)) 0 cells, q = st.reached x.cell
 
 /-- The whole of what an object of machine `m` with no handle left holds. -/
 def EndedWhole (m : Machine P) (q : Place) : Prop :=
@@ -122,10 +124,6 @@ handle left holds: the object's own release, or its state's move to the close
 that ended it. -/
 def OwnRelease (m : Machine P) (s : StrandId) (a : Access) : Prop :=
   a.kind = .consume ∧ EndedWhole m a.place ∧ ∃ st, m.strand? s = some st ∧ st.pending ≠ []
-
-/-- The access is one of the two that no row names. -/
-def UnnamedAccess (m : Machine P) (s : StrandId) (a : Access) : Prop :=
-  JoinReduces m s a.place ∨ OwnRelease m s a
 
 /-! ## What a path covers while a call runs -/
 
@@ -225,6 +223,20 @@ def GuardReadsReachedAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (en
     ∃ q st₀ fn i f b, q ≤ t ∧ RunningFrame c env (ms q) s st₀ fr ∧ AtNode prog r fr.point fn i f b ∧
       NodeReaches prog r (ms q) fr (ms t).store fn i b false a.place
 
+/-- Owed by #2118 [EFF-2, PAR-4]: what the join in the step after turn `t` reads
+and writes of the cells its members accumulated (`JoinReduces`), at a place its
+activation was passed, lies under a `writes` entry of the row of the activation's
+function, read in the store of that turn. A statement of a member contributes a
+write of the cell, and the member runs a node of the same function. The premise
+names the row and no node: the path of such a statement may go through a name of
+the member's own, as a loop's binder, and a cell is combined also where no member
+came to write it. -/
+def JoinCoveredByRowAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+    (r : Realization T P) (ms : Nat → Machine P) (p t : Nat) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (act : ActId) (d : Place), (ms t).strand? s = some st → st.actor = some act →
+    JoinReduces (ms t) s d → ¬ SuppliedRun r ms p act → PassedTo c env r ms p act t d →
+    RowCovers c env prog r ms t act (ms t).store true d
+
 /-- Each access made for a supplied definition's activation at a place it was
 passed is at a destination of its results or lies under a path that its
 declared row puts in the node of the call, read in the store the call left
@@ -239,7 +251,7 @@ def SuppliedKeepsRow [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env :
     (gb : BodyView T) (t n : Nat) (s' : StrandId) (a : Access),
     BeginsAt c env (ms j) s st g (ms (j + 1)) act → j < p → AtNode prog r g.point gn k gf gb →
     SuppliedRun r ms p act → t < p → MadeAt ms t n s' act a → PassedTo c env r ms p act t a.place →
-    ¬ UnnamedAccess (ms t) s' a →
+    ¬ OwnRelease (ms t) s' a →
     InResult (ms (j + 1)) act a.place ∨
       ∃ x ∈ nodeContributes prog gb k, (a.writes = true → x.write = true) ∧
         (PassedTo c env r ms p g.act t a.place → ∃ y, x.path.root = .refParam y) ∧
@@ -341,8 +353,8 @@ def TakesNoPermission [Code C P] (c : C) (env : Env) (ms : Nat → Machine P) (p
 
 /-- After activation `A`, begun in the step from turn `j`, first runs a row, each
 write that covers a place, before an access for `A` or for one begun from it at
-that place, is made for one begun from it, and is not one that no row names
-(`UnnamedAccess`), where the place is one `A` was passed and in storage a
+that place, is made for one begun from it, and is no object's own release
+(`OwnRelease`), where the place is one `A` was passed and in storage a
 parameter of `A` refers to. `CallProof.untouched` proves it of an execution that
 took no permission (`TakesNoPermission`), one that started contexts included.
 Where one was taken the judgment of the run keeps the members' writes apart, and
@@ -350,17 +362,18 @@ Where one was taken the judgment of the run keeps the members' writes apart, and
 def RowUntouchedFromOutside [Code C P] (c : C) (env : Env) (r : Realization T P) (ms : Nat → Machine P) (p j : Nat)
     (A : ActId) : Prop :=
   ∀ e t n s x a t' n' s' x' a', FirstRuns c env ms j A e → t < p → MadeAt ms t n s x a → BegunFrom c env ms p A x →
-    PassedTo c env r ms p A t a.place → RefersTo (ms e).store A a.place.root → ¬ UnnamedAccess (ms t) s a → e ≤ t' →
+    PassedTo c env r ms p A t a.place → RefersTo (ms e).store A a.place.root → ¬ OwnRelease (ms t) s a → e ≤ t' →
     Precedes t' n' t n →
     MadeAt ms t' n' s' x' a' → a'.writes = true → a'.place.covers a.place = true →
-    BegunFrom c env ms p A x' ∧ ¬ UnnamedAccess (ms t') s' a'
+    BegunFrom c env ms p A x' ∧ ¬ OwnRelease (ms t') s' a'
 
 /-! ## The statements -/
 
 /-- Each access made for activation `A`, which begins in the step from turn `j`
 and is of a function with a body, or made for one begun from it, at a place `A`
-was passed, a guard's reads and a host's production included, is in a destination
-of `A`'s own results, or lies under an entry of its function's row read in the
+was passed, a guard's reads, a host's production and what a join combines
+included, but an object's own release, is in a destination of `A`'s own results,
+or lies under an entry of its function's row read in the
 store in which it first runs (`FirstRuns`, `RowCovers`), the one its beginning
 leaves where a call began it [EFF-2, EFF-5]. -/
 def RowCoveredFromStart [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
@@ -368,7 +381,7 @@ def RowCoveredFromStart [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
   ∀ (j : Nat) (s₀ : StrandId) (st₀ : Strand P) (g : Frame P) (A : ActId) (t n : Nat) (s : StrandId) (x : ActId)
     (a : Access), BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A → j < p → ¬ SuppliedRun r ms p A →
     t < p → MadeAt ms t n s x a → BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
-    ¬ UnnamedAccess (ms t) s a →
+    ¬ OwnRelease (ms t) s a →
     InResult (ms (j + 1)) A a.place ∨
       ∃ e ≤ t, FirstRuns c env ms j A e ∧ RowCovers c env prog r ms t A (ms e).store a.writes a.place
 
@@ -423,13 +436,15 @@ runs its function for it (`RunsFor`), executes contributes a path that covers it
 read in the machine before the step that ran the node, up to an unknown
 descendant of a loop-header summary [EFF-2]. The path that covers a guard's read is read in the machine
 before the step at which its statement takes effect, since other statements may
-have changed the state until then. -/
+have changed the state until then. What a join combines is left out where the
+joining activation is itself one that runs `A`'s function: it executes no node
+that names the cell. In a function called from there the call's node covers it. -/
 def NodesCoverAccesses [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (ms : Nat → Machine P) (p : Nat) : Prop :=
   ∀ (j : Nat) (s₀ : StrandId) (st₀ : Strand P) (g : Frame P) (A : ActId) (t n : Nat) (s : StrandId) (x : ActId)
     (a : Access), BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A → j < p → ¬ SuppliedRun r ms p A →
     t < p → MadeAt ms t n s x a → BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
-    ¬ UnnamedAccess (ms t) s a →
+    ¬ OwnRelease (ms t) s a → ¬ (JoinReduces (ms t) s a.place ∧ RunsFor c env prog r ms p A x) →
     InResult (ms (j + 1)) A a.place ∨
       ∃ q s₁ st fr fn i f b, RunningFrame c env (ms q) s₁ st fr ∧ RunsFor c env prog r ms p A fr.act ∧
         AtNode prog r fr.point fn i f b ∧ Executing c env ms p fr.act q s₁ st fr t s x ∧

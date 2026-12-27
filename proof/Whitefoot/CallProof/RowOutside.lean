@@ -228,39 +228,6 @@ theorem spent (run : RunTo c env ms p) : ∀ t, t ≤ p → ∀ y ∈ (ms t).str
     · rw [none_] at ho
       cases ho
 
-/-- In an execution that took no permission, no strand waits for a run whose
-members accumulate. -/
-theorem no_cells (run : RunTo c env ms p) (none_ : TakesNoPermission c env ms p) : ∀ t, t ≤ p →
-    ∀ y ∈ (ms t).strands, ∀ ids cells k, y.mode = .joining ids cells k → cells = [] := by
-  intro t
-  induction t with
-  | zero =>
-    intro _ y hy ids cells k mode
-    rw [run.1] at hy
-    obtain rfl := List.mem_singleton.mp hy
-    cases mode
-  | succ t ih =>
-    intro upto y hy ids cells k mode
-    have less : t < p := upto
-    have old := ih (Nat.le_of_lt less)
-    obtain ⟨src, step⟩ := run.2 t less
-    rcases step_turn (run.started (Nat.le_of_lt less)) step with keep | ⟨x, look, keep | ⟨X, _, _, _, turn, all⟩⟩
-    · exact old y (keep y hy) ids cells k mode
-    · exact old y (keep y hy) ids cells k mode
-    have hx := List.mem_of_find?_eq_some look
-    rcases all y hy with eq | ⟨was, _⟩ | ⟨_, mode', _⟩
-    · subst eq
-      rcases turn with ⟨f, fs, store, evs, ctl, ran, turn⟩ | turn
-      · rcases turn.cells ids cells k mode with e | ⟨took, members, next, rfl⟩
-        · exact e
-        · have no := none_ t x f members cells next less
-            ⟨by rw [foundId look]; exact look, ran.owes, ran.mode, ⟨fs, ran.frames⟩, store, evs, ran.row⟩
-          exact absurd (no.symm.trans took) Bool.false_ne_true
-      · exact old x hx ids cells k (turn.joins ids cells k mode).1
-    · exact old y was ids cells k mode
-    · rw [mode'] at mode
-      cases mode
-
 /-! ## The frames begun from an activation that has run -/
 
 /-- Of a strand's frames and what it owes the end of, each above one with `T`
@@ -544,7 +511,7 @@ variable {T C P : Type} [Code C P] {c : C} {env : Env} {r : Realization T P} {ms
 from it, at a place it was passed. -/
 theorem used_here (run : RunTo c env ms p) {t n : Nat} (lt : t < p) {s : StrandId} {x : ActId} {a : Access}
     (made : MadeAt ms t n s x a) (from_ : BegunFrom c env ms p A x) (passed : PassedTo c env r ms p A t a.place)
-    (no : ¬ UnnamedAccess (ms t) s a) : InUse c env ms t A := by
+    (no : ¬ OwnRelease (ms t) s a) : InUse c env ms t A := by
   have le := Nat.le_of_lt lt
   have reach := run.started le
   obtain ⟨src, step⟩ := run.2 t lt
@@ -568,7 +535,7 @@ theorem used_here (run : RunTo c env ms p) {t n : Nat} (lt : t < p) {s : StrandI
       cases made with
       | release owes =>
         rcases S owes with ended | ⟨b, is, rfl⟩
-        · exact no (.inr ⟨rfl, ended, y, look, by rw [owes]; exact List.cons_ne_nil _ _⟩)
+        · exact no ⟨rfl, ended, y, look, by rw [owes]; exact List.cons_ne_nil _ _⟩
         · obtain rfl := Option.some.inj (act.symm.trans is)
           exact passed.not_own rfl from_
       | emptied owes _ => exact nomatch (S owes : some _ = none)
@@ -696,22 +663,20 @@ theorem untouched (run : RunTo c env ms p) (values : StartArgsAreValues (P := P)
         obtain ⟨_, _, _, look₂, over⟩ := owes
         exact MemberObjects.not_zero count (over.zero reach' (List.mem_of_find?_eq_some look₂))
   refine ⟨mine, ?_⟩
-  rintro (⟨st, ids, cells, next, look₂, _, mode, cl, mem, _⟩ | ⟨_, ⟨k, o, eq, zero⟩, _⟩)
-  · rw [no_cells run none_ t' le' st (List.mem_of_find?_eq_some look₂) ids cells next mode] at mem
-    exact (CellPart.in_nil cl).mp mem
-  · have is : a.place.root = k.root o := by rw [root, eq]
-    have is' : a.place.root = .state o := by
-      rcases passed.kind with ⟨b, i, h⟩ | ⟨o', h⟩
-      · rw [is] at h
-        cases k <;> cases h
-      · rw [is] at h ⊢
-        cases k <;> cases h
-        rfl
-    obtain ⟨z, hz, h, hh, below⟩ := used
-    have hb : h.act ∈ framed z := mem_framed.mpr ⟨h, hh, rfl⟩
-    obtain ⟨z', hz', ran, b, hb', below'⟩ := home run' below z hz ((placed run' t' (Nat.le_refl _) z hz).ran _ hb)
-      ⟨_, hb, below⟩
-    exact MemberObjects.not_zero (keeps is' hz' ran hb' below').2 zero
+  rintro ⟨_, ⟨k, o, eq, zero⟩, _⟩
+  have is : a.place.root = k.root o := by rw [root, eq]
+  have is' : a.place.root = .state o := by
+    rcases passed.kind with ⟨b, i, h⟩ | ⟨o', h⟩
+    · rw [is] at h
+      cases k <;> cases h
+    · rw [is] at h ⊢
+      cases k <;> cases h
+      rfl
+  obtain ⟨z, hz, h, hh, below⟩ := used
+  have hb : h.act ∈ framed z := mem_framed.mpr ⟨h, hh, rfl⟩
+  obtain ⟨z', hz', ran, b, hb', below'⟩ := home run' below z hz ((placed run' t' (Nat.le_refl _) z hz).ran _ hb)
+    ⟨_, hb, below⟩
+  exact MemberObjects.not_zero (keeps is' hz' ran hb' below').2 zero
 
 end
 end CallProof
