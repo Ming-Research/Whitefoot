@@ -749,8 +749,9 @@ def WaitsOn (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt) (o : ObjI
 /-- At each machine of `ms` where a strand waits at an atomic statement on an
 object of the start, the state's type there is one that chapter 7's type for
 the object, `objectTy`, is given for. -/
-def WaitedAs (src : SourceProgram) (ms : List (Machine SourcePt)) (objectTy : Nat → R.BodyTy) : Prop :=
-  ∀ m ∈ ms, ∀ s f i, WaitsOn m s f ([], i) →
+def WaitedAs (src : SourceProgram) (start : EntryStart) (ms : List (Machine SourcePt)) (objectTy : Nat → R.BodyTy) :
+    Prop :=
+  ∀ m ∈ ms, ∀ s f i, (start.objects[i]?).isSome = true → WaitsOn m s f ([], i) →
     ∀ st0 acts root ver ty site, (SPt.of f.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) →
       Act.atomic root ver ty site ∈ acts → R.ownType src ty = some (objectTy i)
 
@@ -778,7 +779,7 @@ structure ObjectStatesHold (src : SourceProgram) (env : Env) (start : EntryStart
     R.stateAt src (SPt.of p) = some st → (st.applyAll acts).tyOf ((st.applyAll acts).canon x) = some ty →
     ∀ (own : R.BodyTy) (u : (R.setting src).Ty), R.ownType src ty = some own → R.ownType src u = some own →
       R.StateMeets src m o u
-  brought : ∀ m ∈ ms.head?, ∀ (objectTy : Nat → R.BodyTy), R.WaitedAs src ms objectTy →
+  brought : ∀ m ∈ ms.head?, ∀ (objectTy : Nat → R.BodyTy), R.WaitedAs src start ms objectTy →
     StatesMeet (σ := R.setting src) (R.ownType src) (R.history src (R.startOf src start).trace)
       (R.startOf src start).store start objectTy →
     ∀ (i : Nat) (x : StartObject) (ty : (R.setting src).Ty), start.objects[i]? = some x → x.kind = .shared →

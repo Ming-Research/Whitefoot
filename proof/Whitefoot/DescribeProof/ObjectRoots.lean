@@ -330,12 +330,13 @@ theorem act_typed (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateL
     (hf : f ∈ (R.source src).fns) {b : SPos} {t target : Tree} {x : String} (here : b ∈ fnPositions f)
     (stands : stmtAt f.body b = some t) (kind : t.stmt.prod = "atomic_stmt")
     (targets : atomicTargets t.stmt = [(x, target)]) {p : SPt} (named : p.fn = f.name) {st : State (R.setting src)}
-    (state : R.stateAt src p = some st) {pre post : List (Act (R.setting src))} {v site : String}
+    {pre post : List (Act (R.setting src))} {v site : String}
     {ty : (R.setting src).Ty}
     (transfer : (p, some st, pre ++ .atomic (rootOf b x) v ty site :: post) ∈
       (R.symbolic src).transfers (R.derives src)) : StateTy R src f b x ty := by
   have formed := transfers_formed R src accepts reads _ _ _ transfer
-  have wf : Extend.WF st := Extend.wellFormed_iff.1 (Formed.accepted_wellFormed R src accepts reads laws _ _ state)
+  have wf : Extend.WF st :=
+    ((RootTypes.coded R src accepts reads laws hf).along p st _ [] _ transfer named rfl).1
   have split : pre ++ .atomic (rootOf b x) v ty site :: post = (pre ++ [.atomic (rootOf b x) v ty site]) ++ post := by
     simp only [List.append_assoc, List.cons_append, List.nil_append]
   obtain ⟨before, after⟩ := RootTypes.formed_append (xs := pre) formed

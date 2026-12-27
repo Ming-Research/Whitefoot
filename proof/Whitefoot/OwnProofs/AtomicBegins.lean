@@ -1,5 +1,7 @@
+import Whitefoot.OwnProofs.RowSelection
 import Whitefoot.OwnProofs.SharesKept
 import Whitefoot.OwnProofs.StatementBindingsTyped
+import Whitefoot.OwnProofs.StepSharesWaits
 
 /-!
 # The binding a statement's row begins it by, and its declared type (#2011)
@@ -17,13 +19,6 @@ namespace AtomicBegins
 
 open ExitFacts
 
-/-- The row `start`, run from `initial` to the end given, writes or consumes at
-the place `p` on its way. -/
-def WritesTo {P : Type} (r : StrandReach) (start : Row P) (initial store : Store) (evs : List RowEvent)
-    (ctl : Control P) (p : Place) : Prop :=
-  ∃ row s acc a added next t, RowPrefix r start initial row s acc ∧ RowAdvance r row s a added next t ∧
-    execRow r next t (acc ++ added) = .ok store evs ctl ∧ a.kind ≠ .read ∧ a.place = p
-
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {s : StrandId}
   {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
 
@@ -32,25 +27,19 @@ declares a reference to the type of each creation that made the object. -/
 theorem declared (reach : R.Reached m) (agreed : R.AgreedRun m) (run : RunningFrame R.code R.env m s st f)
     (stack : st.frames = f :: callers) {o : ObjId} {hd : Atomic} {n : P}
     (res : R.result m st f = .ok store evs (.atomicBegin o hd n)) {p : Place}
-    (writes : WritesTo st.reach (Code.rowAt R.code f.point f.act) m.store store evs (.atomicBegin o hd n) p) :
+    (written : ∃ a ∈ RowEvent.accesses evs, a.kind ≠ .read ∧ a.place = p) :
     ∃ fn j b x, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ p = Place.binding f.act x ∧
-      (∃ t, CreatedAs R.code R.env R.prog R.nodeOf m o t) ∧
+      (∃ w, (o, w) ∈ m.walks) ∧ (∃ t, CreatedAs R.code R.env R.prog R.nodeOf m o t) ∧
       ∀ t, CreatedAs R.code R.env R.prog R.nodeOf m o t → b.decl? x = some (t, .ref) := by
   obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of reach run res
-  have ordinary : node.transfers = false := by
-    cases tr : node.transfers with
-    | false => rfl
-    | true =>
-      obtain ⟨_, ⟨_, eq⟩, _⟩ := Suspended.transfer_row reach run res at'.point at'.body at'.atNode tr
-      cases eq
   obtain ⟨x, h, gd, last, _⟩ := Hold.begin_ctl at'.control
+  have ordinary := SharesKept.ordinary_of reach at' fun callee i eq => by rw [last] at eq; cases eq
+  have only : node.evs = [.atomicBegin x h gd] := StepShares.single_of at'.formed last rfl
   let d : RowDone C P Ty := SharesKept.contextOf reach agreed run stack res at' ordinary
-  have only : node.evs = [.atomicBegin x h gd] :=
-    d.toRowRun.atomic_only (show Ev.atomicBegin x h gd ∈ d.node.evs from Ev.mem_of_getLast? last)
   have only' : d.node.evs = [.atomicBegin x h gd] := only
-  obtain ⟨row, s0, acc, ac, added, next, t0, pre, move, rest, kind, place⟩ := writes
-  have written := (RowShares.begin_write d.toRowContext only'
-    { row, before := s0, prior := acc, access := ac, added, next, after := t0, path := pre, advance := move, rest } kind).1
+  obtain ⟨ac, mem, nonread, place⟩ := written
+  obtain ⟨y, rfl⟩ := SelectionKept.access_of d.toRowRun (show ac ∈ RowEvent.accesses d.toRowRun.events from mem)
+  have written := (RowShares.begin_write d.toRowContext only' y nonread).1
   have capture : beginCapture R.code m st = some (f, store, o) := by
     have ran : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs (.atomicBegin o hd n) := res
     unfold beginCapture
@@ -62,7 +51,7 @@ theorem declared (reach : R.Reached m) (agreed : R.AgreedRun m) (run : RunningFr
   obtain ⟨t, created, _⟩ := WalkOrder.objects reach.1 reach.2.2.1 o walk (same ▸ mem)
   have stmt : statementAt R.prog R.nodeOf f = some (b, x, h) := by
     simp [statementAt, at'.point, at'.body, at'.atNode, only]
-  refine ⟨fn, j, b, x, at'.point, at'.body, place.symm.trans written, ⟨t, created⟩, fun t' created' => ?_⟩
+  refine ⟨fn, j, b, x, at'.point, at'.body, place.symm.trans written, ⟨walk, same ▸ mem⟩, ⟨t, created⟩, fun t' created' => ?_⟩
   have check := typed t' created'
   unfold beginAtType at check
   rw [stmt] at check

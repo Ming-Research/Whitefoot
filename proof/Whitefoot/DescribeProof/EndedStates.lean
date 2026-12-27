@@ -67,7 +67,7 @@ theorem began_type {w : Witness R} {permits : HostPermits} (h : DescribePremises
     simp only [List.append_assoc, List.cons_append, List.nil_append]
   subst eq
   exact ⟨st0, _, v, ty, site, transfer, List.mem_append_right _ List.mem_cons_self,
-    act_typed h.accepts h.reads h.laws hf here stands kind targets named H.state transfer⟩
+    act_typed h.accepts h.reads h.laws hf here stands kind targets named transfer⟩
 
 /-- Acceptance refused no value for an invariant of its type. -/
 theorem types_judged (accepts : R.Accepts src) : typeInvariantRejections (R.symbolic src) (R.derives src) = [] := by
@@ -187,7 +187,7 @@ theorem ended_state {w : Witness R} {permits : HostPermits} (h : DescribePremise
     (described : R.Described src env start (m :: prior)) {from_ : StepSource}
     (step : stepAt (R.started src start received) env m from_ = some m') {o : ObjId} {y : Strand SourcePt}
     (mem : y ∈ m.strands) (held : o ∈ y.holding) (unheld : ∀ y ∈ m'.strands, o ∉ y.holding) :
-    ∃ f fn b t x target ty, Ended R src prior m' o f fn b t x target ty := by
+    ∃ s f fn b t x target ty, Ready m s f ∧ Ended R src prior m' o f fn b t x target ty := by
   have reach := newest_reached so.execution
   obtain ⟨reached, _⟩ := owned_reached h free reach
   obtain ⟨s, st, f, store, evs, next, rfl, holds, running, row, stores⟩ :=
@@ -277,7 +277,7 @@ theorem ended_state {w : Witness R} {permits : HostPermits} (h : DescribePremise
   have typed : StateTy R src fn b x ty :=
     root_typed h.accepts h.reads h.laws H.mem here stands kind targets (p := SPt.of f.point) H.named (pre := [])
       transfer at_ type
-  refine ⟨f, fn, b, t, x, target, ty, H.mem, H.named, here, stands, kind, targets, began, typed, fun _ => ?_⟩
+  refine ⟨s, f, fn, b, t, x, target, ty, ready, H.mem, H.named, here, stands, kind, targets, began, typed, fun _ => ?_⟩
   -- What acceptance judged of the root there.
   have own := own_state h.accepts h.reads h.laws H.state b x
   have judged : ((R.setting src).carries ty ≠ [] →
