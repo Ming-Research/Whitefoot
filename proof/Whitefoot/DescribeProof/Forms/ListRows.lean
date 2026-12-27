@@ -99,9 +99,9 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {ak : Lis
     dsimp only [base]
     cases form with
     | direct none_ =>
-      simp only [item, none_, call, instance_, object, fuels]
+      simp only [item, none_, call, instance_, object, fuels, here.caller]
     | held move moves later =>
-      simp only [item, moves, later, ↓reduceIte, call, instance_, object, fuels]
+      simp only [item, moves, later, ↓reduceIte, call, instance_, object, fuels, here.caller]
   have stages : symEdgesOf (R.params program) (R.stateParams program) (R.source program) fn f.point =
       listEdges (R.params program) (R.stateParams program) (R.source program) fn f.point base fuel es i second := by
     unfold symEdgesOf
@@ -123,9 +123,6 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {ak : Lis
       edge.dst = { f.point with phase := afterListed es.length i } ∧ edge.call = none ∧ edge.exit = none := by
     unfold listEdges at mem
     dsimp only [base] at mem
-    unfold listRow
-    rw [show pi.scope = base.names from scope]
-    dsimp only [base]
     cases form with
     | direct none_ =>
       simp only [item, none_, object] at mem
