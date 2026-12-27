@@ -1,11 +1,8 @@
-//! The words of the repairs the new checker's goals carry [DIAG-5]: a
-//! refuted goal's changes what reaches the construct; an unproved goal's
-//! offers the routes what it reads admits (decision
-//! `repair-routes-follow-the-goal`); a goal over a ceiling of the derivation
-//! moves the computation that reaches it out (decision
-//! `over-ceiling-goal-moves-its-computation-out`). The construct and the
-//! goal are spelled by the caller, each value as written or described in
-//! words.
+//! The words of the repairs the checker's goals carry [DIAG-5]: a refuted goal's changes what
+//! reaches the construct; an unproved goal's offers the routes what it reads admits (decision
+//! `repair-routes-follow-the-goal`); a goal over a ceiling of the derivation moves the computation
+//! that reaches it out (decision `over-ceiling-goal-moves-its-computation-out`). The construct and
+//! the goal are spelled by the caller, each value as written or described in words.
 
 /// A refuted goal's repair: what reaches the construct changes.
 pub(crate) fn change_what_reaches(construct: &str, goal: &str) -> String {

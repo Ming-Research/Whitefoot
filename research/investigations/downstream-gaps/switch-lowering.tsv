@@ -1,0 +1,35 @@
+case	function or pair	site	result	new permission at former line(s)
+call3-pos-range-write-beside-element-keeps-its-measure.wf	pair(refill, a for loop)	32-33	unknown storage at for (c in 0_u64..rows[1_u64].len) {	-
+continue-pos-counted-update.wf	main	0.0.5.0	no split	5
+eff5-pos-one-argument-bystander-values.wf	inspect_loop	9.0.6.0	no split	77
+ent5-neg-grow-rebound-reference-origin.wf	pair(grow, a match statement)	8-9	unknown storage at if fits {	-
+ent5-pos-grow-filled-conditional-evidence.wf	pair(grow, a match statement)	6-7	unknown storage at match outcome {	-
+ent5-pos-range-element-measure-survives-append.wf	pair(place_back, a for loop)	18-19	unknown storage at for (c in 0_u64..run^[0_u64].len) {	-
+inv1-pos-a-subscript-inside-an-invariant-s-measure-place.wf	main	2.0.8.0	no split	11
+par2-neg-indexed-contribution-read.wf	reduce	0.0.4.0	no split	4
+par2-neg-indexed-copied-cell-root-read.wf	reduce	0.0.4.0	no split	4
+par2-neg-indexed-copied-cell-twice.wf	reduce	0.0.4.0	no split	4
+par2-neg-indexed-field-sibling-read.wf	reduce	1.0.6.0	no split	12
+par2-neg-indexed-field-whole-write.wf	reduce	1.0.6.0	no split	12
+par2-neg-indexed-helper-argument-read.wf	reduce	2.0.5.0	no split	22
+par2-neg-indexed-mark-constants.wf	reduce	0.0.4.0	no split	4
+par2-neg-indexed-mark-operation.wf	reduce	0.0.4.0	no split	4
+par2-neg-indexed-prefix-read.wf	reduce	0.0.4.0	no split	4
+par2-neg-indexed-range-formation.wf	reduce	0.0.4.0	no split	4
+par2-neg-indexed-temporary-borrow.wf	reduce	0.0.4.0	no split	4
+par2-neg-indexed-temporary-chain.wf	reduce	0.0.4.0	no split	4
+par2-neg-indexed-temporary-rebound.wf	reduce	0.0.4.0	no split	4
+par2-neg-indexed-temporary-twice.wf	reduce	0.0.4.0	no split	4
+par2-run-sum-counts-natural.wf	sum_scalars	1.0.8.0	no split	-
+par2-run-sum-counts-natural.wf	sum_fields	2.0.6.0	no split	-
+range5-neg-order-changed-old-inverse.wf	scatter	3.0.7.0	no split	-
+ref2-pos-before-uses-in-a-control.wf	for_endpoint_through_a_reference_its_owner_replaced	3.0.6.0	no split	27
+ref2-pos-before-uses-in-a-proof.wf	for_invariant_through_a_reference_its_owner_replaced	5.0.6.0	no split	44
+ref2-pos-bystander-preservation.wf	inspect_loop	10.0.6.0	no split	90
+ref2-pos-range-endpoint-after-a-call-with-a-length-postcondition.wf	pair(replace_last, a loop)	17-18	unknown storage at loop (	-
+share-pos-map-scan-order-across-maps-one-object.wf	main	3.0.16.0	no split	86
+share-pos-map-scan-order-across-maps-one-object.wf	pair(key_set_read_key, a match statement)	91-92	unknown storage at if i < fast.len {	-
+share-pos-map-scan-within-long-keys-one-object.wf	main	2.0.11.0.1.0	no split	16
+share-pos-map-scan-within-long-keys-one-object.wf	main	2.0.11.0.5.0	no split	95
+state5-pos-a-call-in-a-loop-keeps-a-place-its-reference-named-before.wf	probe	1.0.8.0	no split	-
+state5-pos-a-write-in-a-loop-keeps-a-place-its-reference-named-before.wf	probe	1.0.8.0	no split	-

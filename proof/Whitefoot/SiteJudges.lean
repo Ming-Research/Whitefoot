@@ -25,8 +25,8 @@ each order is asked, and the answer is yes when both give it [PAR-2].
 
 Steps below two ranges are compared only where the ranges are one [OWN-7], that
 is where their ends are values that [STATE-3] makes one with no proof. Each
-value gets a number for that (`valueKind`), and two offsets of one number have
-one symbol (`sameOffsets`).
+value gets a number for that (`valueKind`), and corresponding offsets with the
+same number share a symbol (`sameOffsets`).
 
 `separate` is OWN-7's `judgeLoc` with these answers, so that the premise of
 part L12's race statement that says so (`SeparatesAsOwn7`) holds of it by its
@@ -398,16 +398,19 @@ def SitePlace.suffix (p : SitePlace) : List (StepR String) := (p.current.map (·
 /-- Whether a place goes through a range. -/
 def SitePlace.ranged (p : SitePlace) : Bool := (p.place.steps ++ p.suffix).any selectsRun
 
-/-- For each offset of the second of two places, the first offset of the first
-one that is the same value, if one is. It is read only of two places through
-ranges: at any other step OWN-7's judgment separates nothing by it. -/
+/-- Match each numbered offset of the second place to the same value in the
+first. Prefer the corresponding position. A transparent prefix consumes the
+same number of offsets on both sides, so even when nested ranges repeat an
+endpoint, their corresponding steps then have identical symbols [OWN-7].
+Other matches can still share a term in the separation queries. -/
 def sameOffsets (prm : RowParams) (src : Source) (p q : SitePlace) : List (Option Nat) :=
   if p.ranged && q.ranged then
     let both : StateM Numbering (List ValueKind × List ValueKind) := do
       let ps ← p.kinds prm src
       return (ps, ← q.kinds prm src)
     let (ps, qs) := Id.run (StateT.run' both {})
-    qs.map fun k => k.number?.bind fun n => ps.findIdx? (· == .one n)
+    qs.zipIdx.map fun (k, i) => k.number?.bind fun n =>
+      if ps[i]? == some (.one n) then some i else ps.findIdx? (· == .one n)
   else []
 
 /-- Whether an end of a range of a place may be one value with another though it

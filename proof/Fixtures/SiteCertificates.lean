@@ -87,6 +87,10 @@ def unlike (body : String) : Source :=
     "  return unit;",
     "}"]))))
 
+/-- The inner range repeats both endpoints of the outer range. -/
+def nestedRun (index : String) : Source :=
+  fill [] [s!"set s^[{index}] = i;"] (first := run ++ ["  let s = &r^[0_u64..64_u64];"]) (range := "2_u64")
+
 /-- An access as the source writes it: whether it writes, the binding it goes
 to and what it indexes that by. -/
 def accessText (a : FootAccess SitePlace) : String :=
@@ -174,6 +178,9 @@ def expected : List (String × Source × List (String × Bool)) := [
   ("one element of such a parameter",
     fill [] ["set a^[0_u64] = i;"] (clause := ["  requires 64_u64 <= a^.len;"]) (of := "&[u64]"),
     [("PAR-3: write a[0], write a[0]", false)]),
+  ("repeated range endpoints, the binder's element", nestedRun "i", [("holds", true)]),
+  ("repeated range endpoints, one element", nestedRun "0_u64",
+    [("PAR-3: write c[0][64][0][64][0], write c[0][64][0][64][0]", false)]),
   ("the binder's element of a run each iteration forms alike",
     fill [] ["let m = 1_u64 + 1_u64;", "let q = &c[m..64_u64];", "if i < 62_u64 {", "  set q^[i] = i;", "}"]
       (first := outer), [("holds", true)]),

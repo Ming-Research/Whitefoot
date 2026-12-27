@@ -3,7 +3,7 @@ import Fixtures.StateJudgments
 /-!
 # Which invariants are formed, in places the first programs leave out (#2029)
 
-What each program expects is read from the draft specification alone:
+What each program expects is read from the specification alone:
 
 - the roots of a loop header's invariant are the bindings live before the loop
   and the loop's counter, and those of an invariant statement the bindings live

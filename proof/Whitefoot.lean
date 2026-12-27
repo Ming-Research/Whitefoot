@@ -1707,7 +1707,7 @@ import Whitefoot.ReadRecords.ProgramProof
 import Whitefoot.ReadRecords.InstanceNamesProof
 
 /-!
-The model of the redesigned specification in `spec/next/`
+The model of the specification
 (`research/investigations/spec-redesign/SKELETON.md`, "The Lean model"). This
 file only imports its modules; each module's header says what it holds.
 `Whitefoot/coverage.txt` lists what each part covers, and `lake exe theorems`
