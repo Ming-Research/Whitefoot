@@ -38,11 +38,11 @@ mod programs {
         );
         let directory = support::fixture_directory();
         let path = directory.write_nested("pick.wf", program(edit).as_bytes());
-        let output = std::process::Command::new(crate::compiler_under_test())
-            .current_dir(directory.path())
-            .args(["--delete-redundant", "pick.wf"])
-            .output()
-            .expect("run the deletion request");
+        let output = crate::support::run_command(
+            std::process::Command::new(crate::compiler_under_test())
+                .current_dir(directory.path())
+                .args(["--delete-redundant", "pick.wf"]),
+        );
         assert!(output.status.success(), "{output:?}");
         assert_eq!(std::fs::read_to_string(path).expect("edited source"), program(""));
         let listed = String::from_utf8(output.stdout).expect("the report");
