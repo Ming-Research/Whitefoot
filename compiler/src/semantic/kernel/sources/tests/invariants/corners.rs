@@ -22,12 +22,12 @@ fn keys_of(kept: &KeptForm, sources: &Sources, kinds: &[RecordKind]) -> Vec<Obli
         .iter()
         .flat_map(|kind| records_of(kept, *kind))
         .map(|record| sources.keys[record as usize].clone());
-    let drafted = sources
-        .drafted()
+    let carried = sources
+        .own_goals()
         .filter_map(|goal| goal.carried.as_ref())
         .map(|carried| carried.key.clone());
     let mut keys: Vec<ObligationKey> = Vec::new();
-    for key in records.chain(drafted) {
+    for key in records.chain(carried) {
         if !keys.contains(&key) {
             keys.push(key);
         }

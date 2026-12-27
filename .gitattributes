@@ -26,13 +26,10 @@ spec/kernel-spec-v*.md linguist-generated=true
 # between them.
 spec/log.md merge=union
 
-# Files to which concurrent works each add their own lines: the roots of the
-# Lean library and the draft's verdict ledger. The union driver keeps both
-# sides' lines. A missing import fails `lake exe coverage`, and a ledger id
-# listed twice fails `.github/check-spec-next.py`.
+# The union driver keeps both sides' additions to the Lean library roots.
+# A missing import fails `lake exe coverage`.
 proof/Whitefoot.lean merge=union
 proof/Fixtures.lean merge=union
-tests/conformance/next/ledger/*.jsonl merge=union
 
 # The conformance manifest: each work adds its own case lines, and the union
 # driver keeps both sides' lines. validate_manifest in tests/conformance/runner.py

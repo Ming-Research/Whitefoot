@@ -6,7 +6,7 @@ import Fixtures.CallPremisesTesting
 
 `KeptFactsTesting.lean` lengthens a window that is a root, once. Here a step is
 made twice or in one arm of an `if`, the window is a field or an element of its
-root, and an index stands between the two windows of a row. The draft's
+root, and an index stands between the two windows of a row. The specification's
 WIN-1 and WIN-2 say which slot each part of a window is, OP-17's records which
 parts a row writes, and STATE-3 and STATE-4 that every other place stays.
 `limit` marks an obligation that follows and is not derived.

@@ -207,7 +207,7 @@ def paged : Owned := storage 5 8 0 []
 /-! ## What a state derives of two measures of one value
 
 A cell's bound by a constant capacity is a fact of each state. Its relation to
-another measure of the value is not yet: `limit` marks an obligation the draft
+another measure of the value is not yet: `limit` marks an obligation the specification
 derives [TYPE-12, STATE-2] and this setting does not
 (`research/investigations/spec-redesign/LEAN-L8/1880.md`). -/
 
