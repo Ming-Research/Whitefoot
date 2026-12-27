@@ -158,7 +158,25 @@ def mixedCall : Source :=
     "  let t = p^ +wrap q^;", "  set p^ = p^ +wrap v;", "  set q^ = q^ +wrap v;", "  return unit;", "}"]
     (["  let s = 1_u64;", "  let u = 2_u64;"] ++ times 2 ["    both(p: &s, q: &u, v: i);"])
 
-def refused : List Refused := [
+/-- A copy of the reference still reads the very cell being updated. -/
+def twiceThroughCopy (body : List String) (forward : Bool := false) : Source :=
+  let twice := ["fn twice(p: &u64) -> result: unit writes(p) {", "  let q = p;"] ++
+    body ++ ["  return unit;", "}"]
+  let relay := ["fn relay(p: &u64) -> result: unit writes(p) {", "  let r = p;",
+    "  twice(p: r);", "  return unit;", "}"]
+  let fn := if forward then "relay" else "twice"
+  mainWith (twice ++ if forward then relay else [])
+    (["  let s = 1_u64;"] ++ times 2 [s!"    {fn}(p: &s);"])
+
+def copiedRefCases : List Refused := [
+  { name := "the same cell through a copied reference",
+    source := twiceThroughCopy ["  set p^ = p^ +wrap q^;"] },
+  { name := "a kept sum through a copied reference",
+    source := twiceThroughCopy ["  let t = p^ +wrap q^;", "  set p^ = t;"] },
+  { name := "a copied reference forwarded to a doubling callee",
+    source := twiceThroughCopy ["  set p^ = p^ +wrap q^;"] true }]
+
+def refused : List Refused := copiedRefCases ++ [
   { name := "a kept sum of two cells", source := mixed [] "    let t = s +wrap u;", first := [2] },
   { name := "a kept sum of two copied cells",
     source := mixed ["    let a = s;", "    let b = u;"] "    let t = a +wrap b;", first := [2] },
