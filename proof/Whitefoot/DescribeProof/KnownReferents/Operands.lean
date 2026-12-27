@@ -168,7 +168,7 @@ theorem source_inputs (w : RowNames sp f q m rd) : Inputs (sourceFixes sp f) rd 
     cases h with
     | part is _ =>
       cases hk
-      exact absurd is (by decide)
+      exact absurd is (show ("borrow_expr" : String) ≠ "place" by decide)
     | atom is seen =>
       obtain ⟨ks, rfl⟩ := node_of is (by decide)
       have hk : ks = [.node "borrow_expr" [amp, p]] := hk

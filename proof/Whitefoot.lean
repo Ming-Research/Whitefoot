@@ -1594,6 +1594,7 @@ import Whitefoot.DescribeProof.KnownReferents.Evaluation
 import Whitefoot.DescribeProof.KnownReferents.Expressions
 import Whitefoot.DescribeProof.KnownReferents.Atomic
 import Whitefoot.DescribeProof.KnownReferents.Operands
+import Whitefoot.DescribeProof.KnownReferents.Syntax
 import Whitefoot.TypeProof.PreludeSignatures
 import Whitefoot.ValidityDigest
 import Whitefoot.ValidityDigestProof
