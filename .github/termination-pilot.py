@@ -19,10 +19,22 @@ if mode=='controls':
     assert any('control/recursive/visit_client' in comp for comp in r['cycles'])
     assert not any('control/callback/visit_client' in comp for comp in r['cycles'])
     assert any(d=='control/service/pump' and w=={(2,2)} for (d,s),w in r['waits'].items())
+    reach=api['closure']
+    parent='control/service/main'
+    pump='control/service/pump'
+    assert pump in r['arcs'][parent]
+    assert parent not in reach(r['roots'],dict(r['users'],**{pump:set()}))
+    actual='control/unmeasured/accept_callback@0'
+    assert r['arcs'][actual] & marks and actual in marks
+    assert reach(set(),{'a':{'b'},'b':{'a'}})==set()
     print('controls passed')
     sys.exit()
 if mode=='compare':
     a,b=[json.loads(Path(p).read_text()) for p in sys.argv[2:]]
+    gaps=a.pop('!gaps')
+    for k in sorted(a.keys()|b.keys()):
+        result='new-only' if k not in a else 'old-only' if k not in b else 'agree' if a[k]==b[k] else 'differ'
+        print('MATCH',k,result,gaps.get(k,'?'),json.dumps(a.get(k),separators=(',',':')),json.dumps(b.get(k),separators=(',',':')),sep='\t')
     common=a.keys() & b.keys()
     different=sorted(k for k in common if a[k]!=b[k])
     print('CROSS',len(a),len(b),len(common),len(different),different[:6])
@@ -39,8 +51,16 @@ if mode=='old':
     views=[largest]
 else:
     analyse('partial',{'partial/firn':views})
+premises={}
+for line in lines:
+    if line.startswith('PREMISE '):
+        _,key,n=line.split()
+        premises[key]=max(premises.get(key,0),int(n))
+gaps={}
 rows=c.defaultdict(set)
 for g in views:
+    graph={i:set(v[4]) & g.keys() for i,v in g.items()}
+    cyclic={i:comp for comp in api['components'](graph) for i in comp}
     for i,(key,fn,waiting,actuals,calls,tr) in g.items():
         if not tr: continue
         for p in tr[4]:
@@ -48,12 +68,18 @@ for g in views:
                 site,h,loc,edges,answer=p.split(':',4)
                 if answer=='counted': continue
                 k=fn+'/'+site
-                rows[k].add((len(edges.split(',')) if edges else 0,answer))
+                gaps[k]=max(gaps.get(k,0),premises.get(key,99999))
+                rows[k].add((h,edges,answer))
             elif p.startswith('B'):
                 for e in p.split('=')[1].split('/')[0].split(','):
-                    if e and e[0] in 'rcs' and int(e.split(':')[0][1:])==i:
-                        rows[fn+'/call'+e.split(':')[4]].add((1,e.split(':')[5]))
+                    if e and e[0] in 'rcs' and int(e.split(':')[0][1:]) in cyclic.get(i,()):
+                        k=fn+'/call'+e.split(':')[4]
+                        gaps[k]=max(gaps.get(k,0),premises.get(key,99999))
+                        j=int(e.split(':')[0][1:])
+                        rows[k].add((p.split('=')[0],g[j][1],e.split(':')[2],e.split(':')[5]))
 print('ROWS',len(rows), 'mixed',sum(len(v)>1 for v in rows.values()))
 for k,v in sorted(rows.items()):
     if k.startswith(('scripting.','package.halo.vm.drive')): print('SAMPLE',k,sorted(v))
-(tmp/(mode+'.json')).write_text(json.dumps({k:sorted(v) for k,v in rows.items()},sort_keys=True))
+data={k:sorted(v) for k,v in rows.items()}
+if mode=='old': data['!gaps']=gaps
+(tmp/(mode+'.json')).write_text(json.dumps(data,sort_keys=True))

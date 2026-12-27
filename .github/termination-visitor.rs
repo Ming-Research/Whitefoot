@@ -27,6 +27,7 @@ fn observe_original() {
         }).count();
         let gaps = shared + own + s.unanswered.len() + s.unmatched.len() + s.unformed.len()
             + s.unjudged.len() + s.unselected.len() + s.unselected_clauses.len() + usize::from(s.uninhabited);
+        eprintln!("PREMISE {} {gaps}", sources::study::key(f));
         let loops = form.analysis.loops.values().filter(|p| p.binder.is_none());
         let edges: usize = loops.clone().map(|p| p.next.len()).sum();
         eprintln!("VIEW {} {} {} {} {edges} {gaps} {shared} {own} {:?}", f.id.0, names.module,

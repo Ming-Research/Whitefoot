@@ -221,6 +221,9 @@ def analyse(group, entries):
     formals, decls, statements, cycles, transfers = set(),set(),set(),set(),set()
     at_calls, callsites, bindings = c.defaultdict(set), c.defaultdict(set), c.defaultdict(set)
     ambiguous, gaps, structural = set(),set(),set()
+    live=set()
+    direct=set()
+    counted=set()
     decoder=set()
     if group=='program':
         for file in ['raw_deflate','raw_deflate_dynamic','raw_deflate_dynamic_decode']:
@@ -235,6 +238,10 @@ def analyse(group, entries):
         for g in views:
             keys={i:source(v[1]) for i,v in g.items()}
             graph={i:set(v[4]) & g.keys() for i,v in g.items()}
+            mains={i for i in keys if g[i][1].split('.')[-1]=='main'}
+            if mains:
+                direct.add(name)
+                live.update(keys[i] for i in closure(mains,graph))
             cyclic={}
             for component in components(graph):
                 cycle=tuple(sorted({keys[i] for i in component}))
@@ -263,7 +270,9 @@ def analyse(group, entries):
                 for part in parts:
                     if part[0]=='L':
                         site,h,loc,edges,answer=part.split(':',4)
-                        if answer=='counted': continue
+                        if answer=='counted':
+                            counted.add((d,site))
+                            continue
                         k=(d,site)
                         candidates=measures(answer)
                         loops.setdefault(k,candidates).intersection_update(candidates)
@@ -295,9 +304,9 @@ def analyse(group, entries):
                         if region(loc): at_calls[(d,loc[1:],loc[0],site)].update(boundaries)
                         if j in cyclic.get(i,()):
                             transfers.add((d,site,dest))
-                            offered=set(proof.split('.')) if proof and i==j and formal=='0' else set()
+                            offered=set(proof.split('.')) if proof and formal=='0' else set()
                             rec.setdefault(d,offered).intersection_update(offered)
-                            if i!=j: rec.setdefault(dest,set()).clear()
+
                 if sorted(resolved)!=sorted(calls):
                     gaps.add(d)
                     arcs[d].update(keys[j] for j in graph[i])
@@ -305,6 +314,17 @@ def analyse(group, entries):
             for i,k,h,ends in headers:
                 if not ends: continue
                 waits[k].add(tuple(flow(cfg[i],h,ends,normal,m) for m in (True,False)))
+    # Same coordinate in every occurrence of a declaration, including
+    # overlapping projections of different concrete components.
+    while True:
+        changed=False
+        for comp in cycles:
+            common=set.intersection(*(rec.get(d,set()) for d in comp))
+            for d in comp:
+                if rec.get(d,set())!=common:
+                    rec[d]=common.copy()
+                    changed=True
+        if not changed: break
     for d,targets in arcs.items():
         for t in targets: users[t].add(d)
     required=closure(set().union(*at_calls.values()),arcs)
@@ -336,7 +356,14 @@ def analyse(group, entries):
               'assigned',counts(d for d,s in assigned),counts(ranked),'mandatory assigned',len(assigned&needed),len(ranked&needed_rec),
               'affected',programs(changed),'atomics',len(failures),dict(bad),programs({d for d,s in failures}),
               'read-free incoming',sum(len(callsites[d]) for d in ranked),sum(len(bindings[d]) for d in ranked))
-        if mode=='bare': continue
+        print('REACH',group,mode,len(direct),len(live),len(live&marked),sum(d in live for d,s in loops),
+              len(live&set(rec)),len(counted),'ranked transfers',sum(d in ranked for d,s,t in transfers),
+              'ranked cycles',sum(set(comp)<=ranked for comp in cycles))
+        if group in ('firn','case','program','partial'):
+            assert not gaps
+        if mode=='bare':
+            bare=marked
+            continue
         for version in (0,1):
             def mask(k):
                 bits=0
@@ -351,6 +378,27 @@ def analyse(group, entries):
         print('ATOMIC-SITES',group,sorted(failures)[:12])
         print('RECURSIVE',group,sorted(ranked)[:6],sorted(set(rec)-ranked)[:8])
         if group=='control': print('CONTROL',sorted(marked),sorted(assigned),sorted(ranked),sorted(failures),dict(waits))
+    if group in ('case','program','firn','partial'):
+        def emit(*args):
+            print('LEDGER',group,*args,sep='\t')
+        for d,site in sorted(loops):
+            k=d,site
+            bits=[]
+            for ix in [0,1]:
+                bit=0
+                for w in waits[k]: bit |= w[ix]
+                bits.append(bit)
+            emit(d,site,int(k in needed),min(loops[k],default='-'),*bits,'-','-')
+        for d in sorted(rec):
+            incoming=','.join(a+'#'+s for a,s in sorted(callsites[d])) or '-'
+            emit(d,'R',int(d in needed_rec),'p'+min(rec[d]) if rec[d] else '-', '-', '-',
+                 incoming,','.join(sorted(bindings[d])) or '-')
+        for d,site,t in sorted(transfers):
+            print('TRANSFER',group,d,site,t,sep='\t')
+        for d in sorted(bare):
+            print('MARK',group,d,int(d in marked),sep='\t')
+        for d,s in sorted(failures):
+            print('BLOCKED',group,d,s,sep='\t')
     return locals()
 
 def main():

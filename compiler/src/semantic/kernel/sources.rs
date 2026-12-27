@@ -610,13 +610,13 @@ pub(crate) fn judged<'f>(
         if std::env::var_os("WF_CENSUS").is_some() {
             let mut replay = if form.analysis.loops.values().any(|p| p.binder.is_none())
                 || form.blocks.iter().flat_map(|b| &b.instructions).any(|i| matches!(i,
-                    IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) if call.callee == function.id)) {
+                    IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) if !names.supplied.contains(&call.callee))) {
                 State::new(form, function.id, inputs.callees, types).and_then(|mut fresh| {
                     judge_state(&mut fresh, &context, shortcuts)?;
                     Ok(fresh)
                 }).ok()
             } else { None };
-            study::record(function, form, &names, replay.as_mut());
+            study::record(function, form, &names, inputs, replay.as_mut());
         }
         for row in std::env::var("WF_MEASURES").unwrap_or_default().split(';') {
             let Some((name, assignment)) = row.split_once(':') else { continue };

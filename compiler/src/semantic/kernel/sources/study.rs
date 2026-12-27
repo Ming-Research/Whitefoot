@@ -216,7 +216,7 @@ pub(crate) fn key(f: &CheckedFunction) -> String {
     format!("{}:{:?}:{:?}:{}", f.id.0, f.module, f.declaration, f.symbol)
 }
 
-pub(super) fn record(f: &CheckedFunction, form: &IrFunction, names: &Names, mut replay: Option<&mut State<'_>>) {
+pub(super) fn record(f: &CheckedFunction, form: &IrFunction, names: &Names, inputs: &AnalysisInputs<'_>, mut replay: Option<&mut State<'_>>) {
     if std::env::var_os("WF_ROWS").is_some() {
         eprintln!("EFFECT {} {:?} {:?}",f.name, f.declared_state_reads, f.declared_state_writes);
     }
@@ -267,11 +267,13 @@ pub(super) fn record(f: &CheckedFunction, form: &IrFunction, names: &Names, mut 
                     let class = if matches!(instruction, IrAnalysisInstruction::ContextStart { .. }) { "s" }
                         else if call.tail_transfer { "r" } else { "c" };
                     let mut proof = vec![];
-                    if call.callee == f.id && let Some(state) = replay.as_deref_mut() {
+                    if !names.supplied.contains(&call.callee) && let Some(state) = replay.as_deref_mut() {
                         let at = Point { block: IrBlockId(b as u32), index };
                         if One::new(Shortcuts::On).contradictory(state, at).ok() == Some(false) {
                             for (pos, (arg, param)) in call.arguments.iter().zip(&f.parameters).enumerate() {
                                 if param.mode != CheckedMode::Own || !matches!(param.ty, CheckedType::Integer(_)) { continue }
+                                if arg.reference.is_some() || inputs.callees.get(call.callee.0 as usize)
+                                    .and_then(|c| c.parameter_types.get(pos)) != Some(&param.ty) { continue }
                                 let Ok(old) = value(state, Root::Parameter(pos as u32), at, Version::Entry) else { continue };
                                 let Ok(new) = state.class(arg.value) else { continue };
                                 if directions(state, at, &[], old, new).as_deref() == Ok("-") {
