@@ -58,11 +58,13 @@ the values of the symbols each of the two judgments captured, at each frame;
 what the target of each loop-header summary is at each frame, in both views
 (`Loc.cover`); how a value of a type shows its variant; the types typing gives
 what the rows form of their own, a literal, an operation's result and a
-construction (`SourceTypes`); and, at each point a site is launched from, the
-state of OWN-7's judgment there and the location each place of the site's view
-names there, if it resolves to one. What a view's place stands for is not
-chosen: `launchDenotes` reads it from these (`launchReading`). The reading of a
-program gives the last two (#762). -/
+construction (`SourceTypes`); and, at each point a site is launched from, what
+OWN-7's judgment of two of its members reads: the location each place of the
+site's view names, the answers to the judgment's questions and the values its
+symbols have for each member, from the member's own run or from what an outer
+reference holds at the launch (`atLaunch`). What a view's place stands for is
+not chosen: `launchDenotes` reads it from these (`launchReading`). The reading
+of a program gives the last two (#762). -/
 structure Witness (R : Reader) where
   nodeOf : NodeMap SourcePt R.BodyTy
   views : ViewMap
@@ -75,8 +77,7 @@ structure Witness (R : Reader) where
   okTag : Nat
   errTag : Nat
   types : SourceTypes R.BodyTy
-  launchStates : SourcePt → OverlapAt R.BodyTy
-  overlapLoc : SourcePt → R.OverlapPlace → Option (Loc R.BodyTy)
+  atLaunch : LaunchReading SourcePt R.OverlapPlace R.BodyTy
 
 /-- Chapter 9's realization of the reader's layout under a witness. The
 operand a node dispatches on is the one the source's own rows evaluate. -/
@@ -99,15 +100,11 @@ start are the program's from `start` (`startWith_started`). -/
 def Reader.started (R : Reader) (src : SourceProgram) (start : EntryStart) (received : start.Formed) :
     Started SiteCode := ⟨R.code src, start, received⟩
 
-/-- How a witness reads the views of the program's sites at their launches,
-with chapter 9's values and targets. -/
+/-- How a witness reads the views of the program's sites at their launches, with
+chapter 9's targets. The views are the reader's own. -/
 def Witness.launchReading {R : Reader} (w : Witness R) (src : SourceProgram) :
-    LaunchReading SourcePt R.OverlapPlace R.BodyTy where
-  views := R.views src
-  states := w.launchStates
-  loc := w.overlapLoc
-  val := w.callVal
-  targets := w.targets
+    LaunchReading SourcePt R.OverlapPlace R.BodyTy :=
+  { w.atLaunch with views := R.views src, targets := w.targets }
 
 /-- Chapter 7's view of the program and its execution under a witness, as
 part L4's statements take it. -/
@@ -208,7 +205,8 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   (`InvariantReadsListed`; #2169).
 - `certifiedSteps`: the steps of the certified loops acceptance judges are
   steps the source writes, whose reads `invariantReads` lists
-  (`CertifiedStepsWritten`; #762, and #2108 for which loop each is).
+  (`CertifiedStepsWritten`; #762, for whose loops `certifiedOf_written` says
+  also which loop of the source each is).
 - `copies`: what a return leaves in a binding of a copied type owns nothing
   (`ReturnedCopiesOwnNothing`; part L2, #1225). `owners` lets such a binding be
   live at a return, since a returned copy is read and not moved.
@@ -375,12 +373,12 @@ structure StatePremises : Prop where
 (`ContextParts.lean`, part L12).
 
 - `own7`, `facts` and `apart`: what the judges separate, OWN-7's judgment
-  separates at the launch (#762); there the cells are lawful, the state's
-  answers true and the references well formed (`LaunchFactsHold`: #762 for the
-  state, #2088 and #1881 for its answers, #2118 for them at a launch in an
-  execution that has already overlapped members, whose states need not cover it,
-  #814 for the references, #1967 for the induction that gives them of each
-  launching machine); and two places of
+  separates at the launch (#762); there the cells are lawful, the answers true
+  of the values the two members compute, and the references well formed
+  (`LaunchFactsHold`: #762 for the state, #2088 and #1881 for its answers,
+  #2118 for them at a launch in an execution that has already overlapped
+  members, whose states need not cover it, #814 for the references, #1967 for
+  the induction that gives them of each launching machine); and two places of
   different roots the state answers apart are apart as the calls reach them
   (`WidenedApartHolds`, #2018). `launchesSeparate` proves from the three that
   what the judges separate is apart.
@@ -403,11 +401,12 @@ structure StatePremises : Prop where
   #762), no literal of the bodies holds a handle (#762) and the states'
   contents fit (`StateContentsFit`, #1953); #827 proves the liveness of held
   objects from that count.
-- `sites` and `views`: the reader's sites are of call statements, and the view
-  it gives of each has their members (#762). With them the launches fit their
-  views (`siteCode_launchesFit`), and no member's first frame makes a
-  self-tail transfer (`firstFramesMakeNoTail`); and no join stands between two
-  members of a site (`sitesFollow_of_formed`).
+- `sites` and `views`: the reader's sites are of statements and counted loops
+  of the source, none of which starts a context, and the view it gives of each
+  has their members (#762). With them the launches fit their views
+  (`siteCode_launchesFit`), and no member's first frame makes a self-tail
+  transfer (`firstFramesMakeNoTail`); and no join stands between two members of
+  a run (`sitesFollow_of_formed`).
 - `names`: no name of the source, and none of a parameter of an instance the
   reader gives of a function with no source body, is one the machine keeps for
   a member's copy of a cell, and the reader releases no such place (#762).

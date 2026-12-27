@@ -3197,16 +3197,19 @@ the same type, and a map that gives an object's state none.
 
 **Members.** The machine gives each member of an overlap site an activation of
 its own, run in order or overlapped. The language has no such layer: a member
-is a statement of the activation that reached the site. So a member's entry is
-read as that activation's arrival at the statement, and its return as the point
-after the statement's call, or as the release of the call's results where the
-statement has one (`discardPhase`); the symbolic code has both already
+is a statement of the activation that reached the site. So the entry of a member
+that is a call launched outside any other member is read as that activation's
+arrival at the statement, and its return as the point after the statement's
+call, or as the release of the call's results where the statement has one
+(`discardPhase`); the symbolic code has both already
 (`PointReading`, `SPt.of`); the record of its arrivals is that activation's
-(`recordKey`). The second member goes on from what the first left. A member's
+(`recordKey`). The next such member goes on from what this one left. Its
 entry runs the statement's own row (`SiteCode.member_row`). The steps that only
 a site makes are `SiteStepsTaken`, proved in `DescribeProof/SiteReturns.lean`
 (#2024). Of a loop whose back edge follows a site's last member, the proof
 takes `HeaderPartsFollow` (#2128, open), which is of the symbolic code alone.
+Any other member runs its own rows in its own activation, and how this part
+reads it is #2117's.
 
 Members run in order add one fact to what other sources leave alone: whose
 activations a strand's frames read. A strand runs its own origin and that of
@@ -3261,11 +3264,12 @@ with statements that release their results and without, against the acts of the
 symbolic code, and at every machine the row condition of `CallsTake` and
 `SiteFrames`.
 
-No iterations of a loop run as members in the model's code. `siteRow`
-(`SourceSites.lean`) alone makes the control `.overlap`, over a `SourceSite`,
-whose members are the adjacent call statements of one block; no row of the
-construct table (`sourceRowWith`, `Rows.lean`), a loop's among them, makes one. So a loop [PAR-2] runs as any other loop, whose
-states the symbolic code has, and needs no form of its own here.
+`siteRow` (`SourceSites.lean`) alone makes the control `.overlap`, over a
+`SourceSite`, whose members are adjacent statements of one block or the
+iterations of a counted loop ([LEAN-L12/2108.md](LEAN-L12/2108.md)); no row of
+the construct table (`sourceRowWith`, `Rows.lean`) makes one. The symbolic code
+has the states of a loop run in order. What it says of an iteration that runs as
+a member, or of any member that is no call, is #2117's.
 
 SAFE-2 does not speak of an execution that overlaps members, and nothing
 covers an overlapped member's arrival: it may come before an earlier member has

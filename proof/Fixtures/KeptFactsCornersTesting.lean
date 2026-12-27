@@ -978,18 +978,19 @@ def loopHi : St := iff 1 (acts [set_ "w" "secret" "one" "w9"]) id (loop "L" [("w
 #guard derived loopHi (is (lo (n "w")) 6) && derived loopHi (is (hi (n "z")) 8)
 #guard !derived loopHi (is (hi (n "w")) 7)
 
-/-! A change of the field itself, before or after steps beside it. After two branches
-beside it the bound of the field is lost (`limit`, #2093). -/
+/-! A change of the field itself, before or after steps beside it: what both ways of
+a join give of it is kept at the next join [DER-1]. -/
 def early : St := chain 3 (iff 5 (acts [set_ "w" "hi" "one" "v5"]) id start)
 #guard derived early (atMost (hi (n "w")) 7) && derived early (atMost (hi (deref "r")) 8)
 #guard !derived early (is (hi (n "w")) 7) && !derived early (is (hi (n "w")) 1)
 def late : St := iff 5 (acts [set_ "w" "hi" "one" "v5"]) id (chain 2 start)
 #guard derived late (atMost (hi (n "w")) 7)
-#guard limit late (atMost (hi (deref "r")) 8)
+#guard derived late (atMost (hi (deref "r")) 8)
 #guard derived (iff 5 (acts [set_ "w" "hi" "one" "v5"]) id (chain 1 start)) (atMost (hi (deref "r")) 8)
 #guard derived (iff 6 (acts [set_ "w" "secret" "one" "v6"]) id (iff 5 (acts [set_ "w" "hi" "one" "v5"]) id (chain 2 start))) (atMost (hi (n "w")) 7)
 #guard derived (iff 6 (acts [set_ "w" "hi" "one" "v6"]) id (iff 5 (acts [set_ "w" "hi" "one" "v5"]) id start)) (atMost (hi (n "w")) 7)
-#guard limit (iff 6 (acts [set_ "w" "hi" "one" "v6"]) id (iff 5 (acts [set_ "w" "hi" "one" "v5"]) id (chain 2 start))) (atMost (hi (n "w")) 7)
+#guard derived (iff 6 (acts [set_ "w" "hi" "one" "v6"]) id (iff 5 (acts [set_ "w" "hi" "one" "v5"]) id (chain 2 start))) (atMost (hi (n "w")) 7)
+#guard !derived (iff 6 (acts [set_ "w" "hi" "one" "v6"]) id (iff 5 (acts [set_ "w" "hi" "one" "v5"]) id (chain 2 start))) (atMost (hi (n "w")) 6)
 #guard !derived late (is (hi (n "w")) 7) && !derived late (atMost (hi (deref "r")) 7)
 /-- Each arm of one `if` writes `w.hi`, both the same number. -/
 def equal : St := chain 2 (iff 5 (acts [set_ "w" "hi" "one" "v5"]) (acts [set_ "w" "hi" "one" "v6"]) start)
@@ -1050,13 +1051,13 @@ def calls : St := (List.range 2).foldl (fun st i => iff i (fun st => callContinu
 #guard derived (ranged 2) (.rel (le (hi (at_ "ws" "i")) (lit 5)))
 
 /-- `if .. { set xs[0] = 1; }` `m` times: `xs[1]` is one value, the subscripts being literals
-[STATE-3]. It is lost after two (`limit`, #2093). -/
+[STATE-3], and keeps what is known of it. -/
 def literals (m : Nat) : St := (List.range m).foldl (fun st i => iff i (acts [.write "xs" [.index "zero"] (.value "one") s!"xs{i}"]) id st)
   ((stateAtEntry stSetting (sig ([("xs", .arr u64, false), ("m", u64, false)] ++ flags.map (fun x => (x, u64, false)))
     [is (len (n "xs")) 4, is (.index (n "xs") (lit 1)) 5, is (.index (n "xs") (lit 0)) 5])).applyAll (small ++ [.lit "zero" (u 0) u64, .lit "one" (u 1) u64]))
 #guard derived (literals 1) (is (.index (n "xs") (lit 1)) 5)
 #guard derived (literals 2) (is (len (n "xs")) 4)
-#guard limit (literals 2) (is (.index (n "xs") (lit 1)) 5)
+#guard derived (literals 2) (is (.index (n "xs") (lit 1)) 5)
 #guard !derived (literals 2) (is (.index (n "xs") (lit 0)) 5)
 
 /-! A variant's field, and a parameter's referent. -/
