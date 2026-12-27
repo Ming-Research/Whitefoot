@@ -219,7 +219,7 @@ theorem open_walk (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
     have at_ := (Formed.live_at _ _ _ _ he).1
     by_cases first : prodAt f.body e.src.pos = some "atomic_stmt" ∧ e.src.phase = 0
     · obtain ⟨s0, stands, kind⟩ := Option.map_eq_some_iff.1 first.1
-      obtain ⟨_, _, x, target, targets, all⟩ := symEdges_first stands first.2 kind e at_
+      obtain ⟨_, _, x, target, targets, all, _⟩ := symEdges_first stands first.2 kind e at_
       rcases all act mem with h | ⟨v, ty', ver, rfl⟩
       · exact own_nowhere (gives_own h g)
       · exact fun _ => .inr ⟨e.src.pos, ⟨s0, x, target, stands, kind, targets, g.1⟩, .inr ⟨rfl, first.2⟩⟩

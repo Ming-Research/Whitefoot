@@ -188,13 +188,15 @@ structure Turns (src : Source) (p : SourcePt) (ctl : Control SourcePt) : Prop wh
   waits : ∀ n, (ctl = .join n ∨ (∃ d, ctl = .joinOne d n) ∨ ∃ ms cs, ctl = .overlap ms cs n) →
     ∀ b, OpenAt src b p → OpenAt src b n
   begins : ∀ e ∈ entries ctl, Shut src e
+  first : ∀ o hd n, ctl = .atomicBegin o hd n → p.phase = 0 ∧ ∀ f, src.fn? p.fn = some f → AtomicAt f.body p.pos
 
 theorem Leads.turns {fn : SourceFn} {ctl : Control SourcePt} (h : Leads src fn p ctl) (found : src.fn? p.fn = some fn) :
     Turns src p ctl := by
   have name : ∀ n ∈ ctl.continuations, src.fn? n.fn = some fn := fun n mem => by
     rw [(h.goes n mem).1]
     exact found
-  refine ⟨fun n mem => (h.goes n mem).1, fun n mem => ⟨fun f there => ?_, ?_⟩, fun n eq => ?_, fun n eq => ?_, h.begins⟩
+  refine ⟨fun n mem => (h.goes n mem).1, fun n mem => ⟨fun f there => ?_, ?_⟩, fun n eq => ?_, fun n eq => ?_, h.begins,
+    fun o hd n eq => ⟨(h.first o hd n eq).1, fun f there => ?_⟩⟩
   · obtain rfl := Option.some.inj ((name n mem).symm.trans there)
     exact (h.goes n mem).2.2.1
   · rintro b ⟨f, there, o⟩
@@ -209,6 +211,8 @@ theorem Leads.turns {fn : SourceFn} {ctl : Control SourcePt} (h : Leads src fn p
     have mem : n ∈ ctl.continuations := by
       rcases eq with rfl | ⟨d, rfl⟩ | ⟨ms, cs, rfl⟩ <;> exact List.mem_cons_self
     exact ⟨fn, name n mem, h.waits n eq b o⟩
+  · obtain rfl := Option.some.inj (found.symm.trans there)
+    exact (h.first o hd n eq).2
 
 section Step
 

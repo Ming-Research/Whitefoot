@@ -1461,6 +1461,7 @@ import Whitefoot.DescribeProof.ArrivalReads
 import Whitefoot.DescribeProof.GuardPassed
 import Whitefoot.DescribeProof.EdgeArrivals
 import Whitefoot.DescribeProof.Forms.Simple
+import Whitefoot.DescribeProof.Forms.Waiting
 import Whitefoot.DescribeProof.Forms.EdgeEnd
 import Whitefoot.DescribeProof.Forms.EdgeRoots
 import Whitefoot.DescribeProof.Forms.Closing
@@ -1480,6 +1481,8 @@ import Whitefoot.DescribeProof.PassedArguments
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.BodyKept
 import Whitefoot.DescribeProof.Others
+import Whitefoot.DescribeProof.Others.Begun
+import Whitefoot.DescribeProof.Others.Proved
 import Whitefoot.DescribeProof.SiteFrames
 import Whitefoot.DescribeProof.FirstReads
 import Whitefoot.DescribeProof.SiteEdges

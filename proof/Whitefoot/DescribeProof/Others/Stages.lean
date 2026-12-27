@@ -125,11 +125,13 @@ theorem Aim.through {a : Arrival} {ph : Nat} (h : Aim body pos a) (live : closed
 
 /-! ## Where a row leads -/
 
-/-- The control neither waits for joins or members nor completes an atomic statement. -/
+/-- The control neither waits for joins or members nor begins or completes an atomic
+statement. -/
 def Passes {P : Type} : Control P → Prop
   | .join _ => False
   | .joinOne _ _ => False
   | .overlap _ _ _ => False
+  | .atomicBegin _ _ _ => False
   | .atomicEnd _ => False
   | _ => True
 
@@ -154,6 +156,7 @@ structure Leads (src : Source) (f : SourceFn) (p : SourcePt) (ctl : Control Sour
   waits : ∀ n, (ctl = .join n ∨ (∃ d, ctl = .joinOne d n) ∨ ∃ ms cs, ctl = .overlap ms cs n) → ∀ b, Open f.body b p.pos p.phase →
     Open f.body b n.pos n.phase
   begins : ∀ e ∈ entries ctl, Shut src e
+  first : ∀ o hd n, ctl = .atomicBegin o hd n → p.phase = 0 ∧ AtomicAt f.body p.pos
 
 variable {prm : RowParams} {src : Source} {info : PosLookup} {act : ActId} {scope : List (String × String)}
   {fuel : Nat} {p n : SourcePt} {f g : SourceFn} {s t : Tree} {pi : PosInfo}
@@ -161,12 +164,15 @@ variable {prm : RowParams} {src : Source} {info : PosLookup} {act : ActId} {scop
 theorem leads_passing {ctl : Control SourcePt} (on : ∀ n ∈ ctl.continuations, To f p n) (passes : Passes ctl)
     (begins : ∀ e ∈ entries ctl, Shut src e) : Leads src f p ctl := by
   refine ⟨fun n mem => ⟨(on n mem).fn, (on n mem).caller, (on n mem).stage,
-    fun b o => .inl ⟨(on n mem).back b o, fun q eq => ?_⟩⟩, fun n eq => ?_, fun n eq => ?_, begins⟩
+    fun b o => .inl ⟨(on n mem).back b o, fun q eq => ?_⟩⟩, fun n eq => ?_, fun n eq => ?_, begins,
+    fun o hd n eq => ?_⟩
   · rw [eq] at passes
     exact passes.elim
   · rw [eq] at passes
     exact passes.elim
   · rcases eq with eq | ⟨d, eq⟩ | ⟨ms, cs, eq⟩ <;> rw [eq] at passes <;> exact passes.elim
+  · rw [eq] at passes
+    exact passes.elim
 
 theorem leads_one {ctl : Control SourcePt} (on : ctl.continuations = [n]) (passes : Passes ctl)
     (none_ : entries ctl = []) (h : To f p n) : Leads src f p ctl := by
@@ -192,9 +198,10 @@ theorem leads_none {ctl : Control SourcePt} (on : ctl.continuations = []) (passe
   leads_passing (fun _ mem => absurd (on ▸ mem) List.not_mem_nil) passes begins
 
 theorem leads_wait {ctl : Control SourcePt} (on : ctl.continuations = [n]) (none_ : entries ctl = [])
-    (other : ∀ q, ctl ≠ .atomicEnd q) (h : To f p n)
+    (other : ∀ q, ctl ≠ .atomicEnd q) (none_first : ∀ o hd q, ctl ≠ .atomicBegin o hd q) (h : To f p n)
     (stays : ∀ b, Open f.body b p.pos p.phase → Open f.body b n.pos n.phase) : Leads src f p ctl := by
-  refine ⟨fun n' mem => ?_, fun n' eq => absurd eq (other n'), fun n' eq b o => ?_, fun e mem => ?_⟩
+  refine ⟨fun n' mem => ?_, fun n' eq => absurd eq (other n'), fun n' eq b o => ?_, fun e mem => ?_,
+    fun o hd q eq => absurd eq (none_first o hd q)⟩
   · rw [on, List.mem_singleton] at mem
     rw [mem]
     exact ⟨h.fn, h.caller, h.stage, fun b o => .inl ⟨h.back b o, other⟩⟩
@@ -463,10 +470,11 @@ theorem stmtRow_leads (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some f)
     exact none_ (by rw [found]; rfl)
   have joinAll : ¬ (atomicAround f.body p.pos).isSome = true → ¬ AtomicAt f.body p.pos → ∀ {ph : Nat},
       (ph ≠ 7 ∧ ph ≠ 12 ∧ ph ≠ 13) → Leads src f p (.join { p with phase := ph }) := fun none_ no _ ne =>
-    leads_wait rfl rfl (fun _ eq => by cases eq) (own no ne) fun b o =>
+    leads_wait rfl rfl (fun _ eq => by cases eq) (fun _ _ _ eq => by cases eq) (own no ne) fun b o =>
       absurd (open_other o seven) (alone none_ b)
   have joinSix : p.phase = 5 → ∀ {d}, Leads src f p (.joinOne d { p with phase := 6 }) := fun five _ =>
-    leads_wait rfl rfl (fun _ eq => by cases eq) (own (late 5 five (by decide)) (by decide)) fun b o =>
+    leads_wait rfl rfl (fun _ eq => by cases eq) (fun _ _ _ eq => by cases eq)
+      (own (late 5 five (by decide)) (by decide)) fun b o =>
       ⟨rfl, .inl (open_other o seven)⟩
   have joined : ∀ {ss : List Tree} {d : String × List Tree}, spawnBinding? pi.stmt = some d →
       blockAt f.body p.pos.dropLast = some ss → ∀ {key a j more dest},
@@ -478,7 +486,7 @@ theorem stmtRow_leads (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some f)
       rw [chain]
       exact List.mem_cons_of_mem _ List.mem_cons_self
     have odd := stmtAt_length _ _ _ at'
-    refine leads_wait rfl rfl (fun _ eq => by cases eq) ⟨rfl, plain, Plain.stage (.inr (.inl
+    refine leads_wait rfl rfl (fun _ eq => by cases eq) (fun _ _ _ eq => by cases eq) ⟨rfl, plain, Plain.stage (.inr (.inl
       ⟨.inr (.inr (.inr rfl)), join_not_atomic block mem⟩)), fun b o => ⟨live, .inl ?_⟩⟩ fun b o => ⟨rfl, .inl ?_⟩
     · have around : Around f.body b (p.pos.dropLast ++ [j]) := open_other o (by show (5 : Nat) ≠ 7; decide)
       exact ⟨around.1, dropLast_strict (ne_nil_of_odd odd) (prefix_snoc around.2.1 around.2.2)⟩
@@ -507,7 +515,8 @@ theorem stmtRow_leads (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some f)
     have zero : p.phase = 0 := by
       have := stage.own atomic
       omega
-    refine ⟨fun n' mem => ?_, fun n' eq => by (cases eq), fun n' eq => ?_, fun e mem => absurd mem List.not_mem_nil⟩
+    refine ⟨fun n' mem => ?_, fun n' eq => by (cases eq), fun n' eq => ?_, fun e mem => absurd mem List.not_mem_nil,
+      fun _ _ _ _ => ⟨zero, atomic⟩⟩
     · obtain rfl := List.mem_singleton.1 mem
       refine ⟨rfl, rfl, (enter_lands h).1.stage, fun b o' => ?_⟩
       rcases enter_open (stmtAt_length _ _ _ at') h o' with around | ⟨same, atomic⟩
@@ -637,7 +646,8 @@ theorem lateRow_leads (flat : Flat f.body) (fn : src.fn? p.fn = some f) (plain :
   have completes : ∀ {n : SourcePt}, n.fn = p.fn → n.caller = none → Stage f.body n.pos n.phase →
       (∀ b, ¬ Open f.body b n.pos n.phase) → (∃ b, Open f.body b p.pos p.phase) → Leads src f p (.atomicEnd n) := by
     intro n fn_ caller there none_ some_
-    refine ⟨fun n' mem => ?_, fun _ _ => some_, fun n' eq => ?_, fun e mem => absurd mem List.not_mem_nil⟩
+    refine ⟨fun n' mem => ?_, fun _ _ => some_, fun n' eq => ?_, fun e mem => absurd mem List.not_mem_nil,
+      fun _ _ _ eq => by cases eq⟩
     · obtain rfl := List.mem_singleton.1 mem
       exact ⟨fn_, caller, there, fun b o => absurd o (none_ b)⟩
     · rcases eq with eq | ⟨d, eq⟩ | ⟨ms, cs, eq⟩ <;> cases eq
@@ -750,7 +760,8 @@ theorem lateRow_leads (flat : Flat f.body) (fn : src.fn? p.fn = some f) (plain :
   · have early : (leavePhase 0 ≤ 14) = False := eq_false (by decide)
     simp only [stmtRow, h, early, ↓reduceIte]
     split
-    · refine .finish _ (leads_wait rfl rfl (fun _ eq => by cases eq) (closed (by omega) rfl (by decide)) fun b o => ?_)
+    · refine .finish _ (leads_wait rfl rfl (fun _ eq => by cases eq) (fun _ _ _ eq => by cases eq)
+        (closed (by omega) rfl (by decide)) fun b o => ?_)
       exact absurd o (ended (.inr (.inr (.inl h))) b)
     · exact .outside _
   · -- The end of the block.
@@ -878,7 +889,7 @@ theorem sourceRow_leads (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some 
               have forth : ∀ b, Open f.body b p.pos p.phase → Open f.body b p.pos 0 := fun b o =>
                 ⟨rfl, .inl (open_other o (by rw [second]; decide))⟩
               refine ⟨fun n mem => ?_, fun n eq => (h.ends n eq).imp back, fun n eq b o => h.waits n eq b (forth b o),
-                h.begins⟩
+                h.begins, fun o hd n eq => absurd (h.first o hd n eq).2 no⟩
               obtain ⟨name, called, there, opens⟩ := h.goes n mem
               refine ⟨name, called, there, fun b o => ?_⟩
               rcases opens b o with ⟨o, other⟩ | ⟨same, _, atomic, _⟩
