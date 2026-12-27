@@ -30,4 +30,10 @@ example : ¬ (Held.ref slot).Plain := by
 #guard passed (.ref slot) == []
 #guard passed (.ref localPlace [slot]) == []
 
+#guard passed (.range localPlace.run [localPlace] [localPlace]) ==
+  [("r", Held.range localPlace.run [localPlace] [localPlace])]
+#guard passed (.range slot.run [localPlace]) == []
+#guard passed (.range localPlace.run [slot]) == []
+#guard passed (.range localPlace.run [localPlace] [slot]) == []
+
 end Probe.LaunchReferences
