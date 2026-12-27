@@ -136,4 +136,95 @@ theorem tracked_joined {J : State σ} (wf : J.WellFormed = true) {v : SValuation
   rw [active, one]
   rfl
 
+/-- When the roots of the input are common to the live inputs, each
+gets a version in the join. A root need not keep its old version. -/
+theorem join_retains {j : String} {fork : State σ} {inputs : List (State σ)} {i k : Nat} {S first J : State σ}
+    {v : SValuation} (take : Take j fork inputs i k S first J v)
+    (common : ∀ r ver, (r, ver) ∈ S.roots → ∀ q ∈ liveInputs σ inputs, (q.2.rootVer r).isSome = true)
+    (r ver : String) (mem : (r, ver) ∈ S.roots) : ∃ x, J.rootVer r = some x := by
+  obtain ⟨x, found⟩ := Option.isSome_iff_exists.1 (common r ver mem (k, first) take.live)
+  have base : (r, x) ∈ commonRoots (liveInputs σ inputs) first :=
+    List.mem_filter.2 ⟨mem_of_lookup _ found, List.all_eq_true.2 (common r ver mem)⟩
+  have has : (baseOf j fork inputs first).rootVer r ≠ none := lookup_ne_none (x := r) (b := x) _ base
+  have kept := joinVersions_keeps j inputs r (joinedRoots (liveInputs σ inputs) first) _ has
+  unfold State.rootVer
+  rw [take.grows.roots]
+  change ∃ x, (versionsOf j fork inputs first).rootVer r = some x
+  cases result : (versionsOf j fork inputs first).rootVer r with
+  | none => exact absurd result kept
+  | some y => exact ⟨y, rfl⟩
+
+/-- The join changes only the input number on the arrival. Keep the
+same set of places, transporting each reference first to the joined
+state at its old name, then to the version the join gave its root. -/
+theorem alive_join {j : String} {fork : State σ} {inputs : List (State σ)} {i k : Nat} {S first J : State σ}
+    {v : SValuation} {a : ArrivalAt σ} (take : Take j fork inputs i k S first J (v.atJoin S a j i))
+    (fresh : S.namesJoin j = false)
+    (common : ∀ r ver, (r, ver) ∈ S.roots → ∀ q ∈ liveInputs σ inputs, (q.2.rootVer r).isSome = true)
+    (cover : CoversUnder σ S a v) {A : Place → σ.Ty → Prop} (al : Alive σ S v a A) :
+    Alive σ J (v.atJoin S a j i) { a with took := fun z => if z == j then some i else a.took z } A := by
+  let b := { a with took := fun z => if z == j then some i else a.took z }
+  let w := v.atJoin S a j i
+  have wf := take.wf S take.mem
+  have formal := JoinCovered.formal_same wf take.jwf take.known
+  have keeps := Identities.keeps_atJoin fresh v a i
+  have retained := join_retains take common
+  have carried : Carried σ S v a A J w b A (fun _ => True) := by
+    refine ⟨take.jwf, take.sub, keeps, rfl, fun x has _ tracked => ?_, fun _ _ _ _ _ _ spot => ⟨spot, id⟩⟩
+    refine tracked_atJoin wf take.jwf take.sub formal fresh i a has (fun tg _ _ _ _ old ty root typed => ?_) tracked
+    obtain ⟨new, at_⟩ := retained tg.root old (mem_of_lookup _ root)
+    obtain ⟨y, here, types, _⟩ := join_input take (rv := (tg.root, new)) (mem_of_lookup _ at_)
+    have eq : y = old := Option.some.inj (here.symm.trans root)
+    subst y
+    have oldHas := has_of_isVer (wf_rootVer wf (tg.root, old) (mem_of_lookup _ root))
+    exact ⟨new, at_, types.trans ((tyOf_cases wf take.jwf take.sub (.inl oldHas)).trans typed)⟩
+  refine alive_next wf cover al carried al.aligned ?_ (fun r _ h => (formal r).symm.trans h) ?_
+    (fun _ _ _ _ _ _ _ _ _ _ still => ⟨still, trivial⟩) ?_
+  · intro x tx spot
+    obtain ⟨y, mem, over⟩ := al.inside x tx spot
+    refine ⟨y, cover_kept wf take.jwf take.sub keeps (fun r ver root => ?_) mem, over⟩
+    obtain ⟨z, at_⟩ := retained r ver root
+    exact .inr ⟨⟨z, mem_of_lookup _ at_⟩, formal r, rfl⟩
+  · intro _ _ d _ _ entered
+    obtain ⟨y, here, _, from_⟩ := join_input take (rv := (d.parameter, entryVerName d.parameter))
+      (mem_of_lookup _ entered)
+    rcases from_ with same | ⟨eq, _⟩
+    · exact ⟨here.trans (congrArg some same.symm), rfl⟩
+    · exact absurd eq.symm (CallReads.prefixed_ne_entry take.formed.made (joinedVer_prefixed j d.parameter) d.parameter)
+  · intro r x mem
+    obtain ⟨y, here, types, from_⟩ := join_input take (rv := (r, x)) mem
+    change S.rootVer r = some y at here
+    have old : (r, y) ∈ S.roots := mem_of_lookup _ here
+    rcases from_ with same | ⟨_, ins, ty, input, node⟩
+    · change x = y at same
+      subst x
+      exact .inl ⟨old, rfl, formal r, fun _ _ _ _ _ h => h⟩
+    have has := has_of_isVer (wf_rootVer wf (r, y) old)
+    have sameTy : J.tyOf x = S.tyOf y := types.trans (tyOf_cases wf take.jwf take.sub (.inl has))
+    have before : J.placesKnown x = true → S.placesKnown y = true := by
+      intro known
+      rw [← known_in wf take.jwf take.sub has]
+      exact (joined_selected take.jwf node input take.took (evalAll σ w J) known).1
+    refine .inr ⟨?_, ?_, ?_, ?_, ?_, .inl ⟨y, old, sameTy.symm, rfl, formal r⟩⟩
+    · intro plain p t place typed
+      exact al.root r y p t old ((formal r).symm.trans plain) place (sameTy.symm.trans typed)
+    · intro _ p place valid
+      exact tracked_joined take.jwf take.took input node types
+        (carried.tracked y has (fun _ _ => trivial) (al.held r y p old place valid))
+    · intro t typed ref known u
+      have same : contentIn (evalAll σ w J) x = contentIn (evalAll σ w J) y :=
+        (node_content take.jwf w node).trans (joined_content J w (evalAll σ w J) x ty take.took input)
+      rw [same, content_kept wf take.jwf take.sub keeps has]
+      exact al.refers r y t old (sameTy.symm.trans typed) ref (before known) u
+    · intro t other typed ref
+      rw [formal] at other
+      exact Bool.eq_false_iff.2 fun known =>
+        absurd (before known) (by rw [al.clean r y t old other (sameTy.symm.trans typed) ref]; decide)
+    · intro n old' z found
+      have at_ : J.node? x = some ⟨x, .ver (.joined j ins), ty⟩ := node?_of_mem (wf_parts take.jwf).1 node
+      rw [at_] at found
+      cases found
+      intro eq
+      cases eq
+
 end Kernel.DescribeProof.HeldReferences
