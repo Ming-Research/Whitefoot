@@ -1,4 +1,4 @@
-import Fixtures.DerivedSites
+import Fixtures.MemberProbe
 
 /-! # Sites inside sites
 
@@ -19,19 +19,28 @@ def returning (name test : String) (states : List String) : List String :=
   [s!"fn {name}(value: u64) -> result: u64 pure contract \{"] ++ states.map ("  ensures " ++ · ++ ";") ++
     ["} {", "  loop {", s!"    if {test} \{", "      return value;", "    }", "  }", "}"]
 
+inductive Bound where
+  | header
+  | call
+  | branch
+
 /-- Each iteration writes the first of its own four elements, and reads, in a
 loop inside it, the element `at` after that of its own four. The inner loop's
 invariant says that `at` is below four, as each inner iteration goes on only where
-the next has that too, and so does a call before the read, where `asked`. The
-lines `clause` open the outer loop. -/
-def spread (clause : List String) (asked : Bool) : Source :=
-  programOf (["fn four(k: u64) -> result: unit pure contract {", "  ensures k < 4_u64;", "} {", "  if k < 4_u64 {",
+the next has that too. With the inner loop overlapped, only a call or a
+branch before the read can still give the bound. -/
+def spreadLines (clause : List String) (bound : Bound) : List String :=
+  let read := ["      let p = base + at;", "      let v = out^[p];"]
+  let access := match bound with
+    | .header => read
+    | .call => "      four(k: at);" :: read
+    | .branch => ["      if at < 4_u64 {"] ++ read.map ("  " ++ ·) ++ ["      }"]
+  ["fn four(k: u64) -> result: unit pure contract {", "  ensures k < 4_u64;", "} {", "  if k < 4_u64 {",
       "    return unit;", "  }", "  loop {", "  }", "}",
     "fn spread(count: u64, steps: u64, out: &Array<u64, 68>) -> result: unit writes(out) contract {",
     "  requires count <= 16_u64;", "  requires steps <= 8_u64;", "} {"] ++ clause ++ ["    let base = k * 4_u64;",
     "    set out^[base] = k;", "    for (", "      j in 1_u64..steps,", "      invariant low: j <= 4_u64", "    ) {",
-    "      let at = j - 1_u64;"] ++ (if asked then ["      four(k: at);"] else []) ++
-    ["      let p = base + at;", "      let v = out^[p];", "      four(k: j);", "    }", "  }", "  return unit;", "}"])
+    "      let at = j - 1_u64;"] ++ access ++ ["      four(k: j);", "    }", "  }", "  return unit;", "}"]
 
 def counted : List String := ["  for (k in 0_u64..count) {"]
 def certified : List String := ["  for (", "    k in 0_u64..count,", "    apart(a, b) {", "    }", "  ) {"]
@@ -66,16 +75,24 @@ def bound : List String := ["  requires 8_u64 <= x;"]
 from either. -/
 def inside (at_ : Nat) : Listed := ([0, 0, 2, 0, at_], 2, .run)
 
-def expected : List (String × Source × List Listed) := [
-  ("an outer loop that rests on its inner loop's invariant", spread counted false, [([0], 1, .loop), inside 2]),
+/-- The same functions run with a caller in `MemberProbe`. -/
+def spreads : List (String × List String × List Listed) := [
+  ("an outer loop that rests on its inner loop's invariant", spreadLines counted .header, [([0], 1, .loop), inside 2]),
   -- Computing p needs no fact from four(at). The read at p follows both
   -- statements, so it still has the bound the call establishes.
-  ("one that a call in the inner loop separates", spread counted true,
+  ("one that a call in the inner loop separates", spreadLines counted .call,
     [([0], 1, .loop), ([0, 0, 2], 1, .loop), inside 1, inside 3]),
-  ("a certified loop that rests on its inner loop's invariant", spread certified false,
+  ("a counted loop separated by the branch at the inner read", spreadLines counted .branch,
+    [([0], 1, .loop), ([0, 0, 2], 1, .loop), inside 1]),
+  ("a certified loop that rests on its inner loop's invariant", spreadLines certified .header,
     [([0], 1, .certified), inside 2]),
-  ("one that a call in the inner loop separates", spread certified true,
+  ("a certified loop separated by a call in the inner loop", spreadLines certified .call,
     [([0], 1, .certified), ([0, 0, 2], 1, .loop), inside 1, inside 3]),
+  ("a certified loop separated by the branch at the inner read", spreadLines certified .branch,
+    [([0], 1, .certified), ([0, 0, 2], 1, .loop), inside 1])]
+
+def expected : List (String × Source × List Listed) :=
+  (spreads.map fun (what, lines, sites) => (what, programOf lines, sites)) ++ [
   ("two runs that together take the separation of the run around them", belowAbove [],
     [([0], 2, .run), ([0, 0, 0], 2, .run)]),
   ("the same where a requirement separates it", belowAbove ["  requires x < y;"],
@@ -87,10 +104,20 @@ def expected : List (String × Source × List Listed) := [
     [([0], 1, .loop), ([0, 0, 0], 2, .run)]),
   ("the same where a requirement says so", past bound callFirst, [([0], 1, .loop), ([0, 0, 0], 3, .run)])]
 
+/-- Two outer iterations run two inner iterations each. The call at the
+end of the inner body returns for both values of `j`. -/
+def spreadRuns : List MemberProbe.Program :=
+  spreads.map fun (name, lines, sites) =>
+    { name, source := programOf (["alias exit_status = std::process::exit_status;"] ++ lines ++
+        ["fn main() -> status: std::process::ExitStatus pure {", array "a" 68,
+          "  spread(count: 2_u64, steps: 3_u64, out: &a);", "  return exit_status(code: 0_u8);", "}"]),
+      watch := [("a", [0], MemberProbe.cells ((List.range 68).map fun i => if i == 4 then 1 else 0))], among := sites }
+
 #eval show IO Unit from do
   let problems := expected.filterMap fun (what, src, sites) =>
     let got := derived src
     if got == sites then none else some s!"{what}: {reprStr got}"
+  let problems := problems ++ spreadRuns.flatMap MemberProbe.wrong
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
 /-- Whether the granted sites are each still permitted with those inside them,

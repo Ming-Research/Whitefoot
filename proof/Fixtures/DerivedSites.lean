@@ -116,6 +116,22 @@ def taking (callee : String) : Source :=
 /-- The run of the first two statements. -/
 def lets : Listed := ([0], 2, .run)
 
+/-- Programs whose sites and executions are both checked (see `MemberProbe`). -/
+def afterWrap : Source :=
+  mainOf (array "a" 2 :: times 2 ["    if i == 0_u64 {", "      let t = i +wrap 1_u64;",
+    "      let u = t;", "    }", "    set a[0_u64] = i;"])
+
+def oneWrite : Source :=
+  mainOf (array "a" 3 :: times 3 ["    if i == 1_u64 {", "      set a[0_u64] = i;", "    }"])
+
+def wholeWrite : Source :=
+  mainOf (array "a" 3 :: times 3 ["    if i == 1_u64 {", "      let x = a[0_u64];",
+    "      set a = array_filled::<u64, 3>(value: x);", "    }"])
+
+def laterRead : Source :=
+  mainOf (array "a" 3 :: times 3 ["    if i == 1_u64 {", "      set a = array_filled::<u64, 3>(value: i);", "    }",
+    "    if i == 2_u64 {", "      let x = a[0_u64];", "    }"])
+
 def expected : List (String × Source × List Listed) := [
   ("each iteration writes its own element", mainOf (array "a" 3 :: times 3 ["    set a[i] = i;"]), [([1], 1, .loop)]),
   ("each iteration writes one element", mainOf (array "a" 3 :: times 3 ["    set a[0_u64] = i;"]), []),
@@ -132,8 +148,7 @@ def expected : List (String × Source × List Listed) := [
   -- The branch and the write can run together within one iteration.
   -- The writes of different iterations still conflict.
   ("a wrapping sum in one arm cannot make the writes after it mutually exclusive",
-    mainOf (array "a" 2 :: times 2 ["    if i == 0_u64 {", "      let t = i +wrap 1_u64;",
-      "      let u = t;", "    }", "    set a[0_u64] = i;"]), [([1, 0, 0], 2, .run)]),
+    afterWrap, [([1, 0, 0], 2, .run)]),
   ("a bound only an earlier member establishes", bounded [], []),
   ("the same bound before the run", bounded unlessBelow, [([1], 2, .run)]),
   ("a member whose obligation needs its inner loop's invariant", held (noted "j <= q") "j",
@@ -176,15 +191,13 @@ def expected : List (String × Source × List Listed) := [
     [([1], 1, .loop)]),
   ("a fixed element of the range", mainOf (array "a" 3 :: times 3 ["    let x = a[0_u64];", "    set a[i] = x;"]), []),
   ("one element written where one iteration goes",
-    mainOf (array "a" 3 :: times 3 ["    if i == 1_u64 {", "      set a[0_u64] = i;", "    }"]), [([1], 1, .loop)]),
+    oneWrite, [([1], 1, .loop)]),
   ("the same where two do",
     mainOf (array "a" 3 :: times 3 ["    if i < 2_u64 {", "      set a[0_u64] = i;", "    }"]), []),
   ("a whole array written where one iteration goes, beside a read of one element there",
-    mainOf (array "a" 3 :: times 3 ["    if i == 1_u64 {", "      let x = a[0_u64];",
-      "      set a = array_filled::<u64, 3>(value: x);", "    }"]), [([1], 1, .loop)]),
+    wholeWrite, [([1], 1, .loop)]),
   ("the read where another iteration goes",
-    mainOf (array "a" 3 :: times 3 ["    if i == 1_u64 {", "      set a = array_filled::<u64, 3>(value: i);", "    }",
-      "    if i == 2_u64 {", "      let x = a[0_u64];", "    }"]), [([1, 0, 0], 2, .run)]),
+    laterRead, [([1, 0, 0], 2, .run)]),
   ("two statements apart by the conditions of their branches", split "x < 4_u64", [([0], 2, .run)]),
   ("two whose conditions one value meets", split "x < 5_u64", []),
   ("two elements", two 0 1, [([1], 2, .run)]),
