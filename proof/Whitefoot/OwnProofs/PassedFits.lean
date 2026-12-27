@@ -549,7 +549,7 @@ theorem call_checked {callers : List (Frame P)} {fn' j' : Nat} {store₀ : Store
   obtain ⟨u, one, two, _⟩ := entry_pair bind.names bind.copies member
   obtain rfl : v = u := Option.some.inj ((bind.lookup passed).symm.trans (bind.lookup two))
   have filled := occupied_of (values.reference x t member v one).1 ht
-  refine ⟨?_, fun _ param read =>
+  refine ⟨?_, fun param read =>
     passed_apart d rfl last called body fresh outside param passed ht (read a at'.state)⟩
   obtain ⟨k, atIndex⟩ := List.getElem?_of_mem member
   obtain ⟨_, _, j, _, eq, _⟩ := (d.checkedCall rfl last called body).2.atParam bind atIndex

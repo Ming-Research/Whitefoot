@@ -27,8 +27,11 @@ theorem actual_ref {canon : String → String} {w u : String × RowRegion}
   dsimp only at eq
   obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp eq
   obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp eq
-  obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp eq
-  exact ⟨r, mem_of_lookup _ found, congrArg Prod.fst (Option.some.inj eq).symm⟩
+  refine ⟨r, mem_of_lookup _ found, ?_⟩
+  split at eq
+  all_goals
+    simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at eq
+    grind
 
 theorem argument_named (formed : CallReads.Formed info st) (args : ReturnArgs σ st info v params)
     {x r : String} (mem : (x, r) ∈ info.refs) :
