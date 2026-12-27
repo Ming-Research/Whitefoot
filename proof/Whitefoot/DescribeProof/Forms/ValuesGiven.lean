@@ -29,7 +29,7 @@ include reads mem here stands
 /-- What a statement gives a binding it introduces is of a type. -/
 theorem introduced_given {b : String} {ty : Option σ.Ty} (gives : (b, ty) ∈ introduced prm sp src fn pos s0) :
     ty.isSome = true := by
-  obtain ⟨rootTy, pageTy, map⟩ := map_read reads mem
+  obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read reads mem
   obtain ⟨t, is, _⟩ := map.toMapGiven.given (ty, rootTy b) (by
     unfold typeEquations
     refine List.mem_append_left _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨(pos, s0), ?_, ?_⟩))
@@ -67,7 +67,7 @@ theorem set_given (kind : s0.stmt.prod = "set_stmt") (whole : beforeGuard s0 = s
     (target : s0.stmt.kids.find? (·.prod == "place") = some p) (expr : s0.stmt.kids.find? (·.prod == "expr") = some e)
     {rd : ActReads σ} (names : rd.names = scopeAt fn pos) {tag v : String} {fuel : Nat} {ws : List (Act σ)}
     (writes : targetActs rd fuel tag v p = some ws) : (sp.exprTy fn pos e).isSome = true := by
-  obtain ⟨rootTy, pageTy, map⟩ := map_read reads mem
+  obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read reads mem
   have place : p.prod = "place" := by simpa using List.find?_some target
   have among := List.mem_of_find?_eq_some target
   unfold targetActs at writes

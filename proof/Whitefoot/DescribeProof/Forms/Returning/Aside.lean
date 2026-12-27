@@ -355,7 +355,7 @@ theorem outcome_held (row : AtReads R src env entryStart m prior s f st0 strand 
 
 /-- **The payload of a value's variant, read in a binding only the acts have.**
 After the acts of `outcome_held` the payload is read from the binding `o`. The
-arrival stays, and the read's name has the payload. -/
+arrival stays, and the read's name has the payload, a value of its type. -/
 theorem outcome_read (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     (history : ReadsTrace (R.setting src) (R.history src)) {v o site ver pay variant field : String}
     {pats : List ArmPattern} {k tag i : Nat} {heap : Bool} {parts : Parts} {names : List String} {y : Owned}
@@ -384,7 +384,9 @@ theorem outcome_read (row : AtReads R src env entryStart m prior s f st0 strand 
         contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ [.arm v pats k site] ++ [.declare o o v ver] ++
             [.read pay o [.payload variant field]])))
           ((st0.applyAll (done ++ [.arm v pats k site] ++ [.declare o o v ver] ++
-            [.read pay o [.payload variant field]])).canon pay) = some (.owned y) := by
+            [.read pay o [.payload variant field]])).canon pay) = some (.owned y) ∧
+          ValueTyped (st0.applyAll (done ++ [.arm v pats k site] ++ [.declare o o v ver] ++
+            [.read pay o [.payload variant field]])) w pay := by
   obtain ⟨b, out, along2, placed, store, past, spares2, plain, now, typed2⟩ :=
     outcome_held row history edge.before along pattern typed variants index value fits own at_ spares valid
   -- From here the acts before the read are any.
