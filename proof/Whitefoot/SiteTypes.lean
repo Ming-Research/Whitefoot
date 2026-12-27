@@ -166,13 +166,13 @@ def filledTy (src : Source) (ck : List Tree) : Option Ty :=
   | _ => none
 
 /-- The name a call's callee is written by, without its type arguments. -/
-def calleeOf (ck : List Tree) : List String :=
+def writtenCallee (ck : List Tree) : List String :=
   ((ck.find? (·.prod == "callee")).map fun c => calleePath (c.tokens.length * 4 + 8) c).getD []
 
 /-- The type of a call's result by the operation table's row of the callee's
 name, or as the second whole program's calls are typed. -/
 def siteRowTy (src : Source) (env : List (String × MT)) (ck : List Tree) : Option MT :=
-  let row := match calleeOf ck, (callArgs ck).mapM (fun (_, a) => (siteAtomTy src env a).bind MT.ownedTy?),
+  let row := match writtenCallee ck, (callArgs ck).mapM (fun (_, a) => (siteAtomTy src env a).bind MT.ownedTy?),
       (callTargs ck).mapM (fun t => firstCaseTyOf [t]) with
     | [n], some tys, some targs => (opRowType (Inventory.of []) [] n targs tys).map MT.owned
     | _, _, _ => none
@@ -188,7 +188,7 @@ def siteExprTyIn (src : Source) (env : List (String × MT)) (e : Tree) : Option 
     if op.prod == "compare_op" then some (MT.owned Ty.bool) else siteAtomTy src env a
   | [.node "atom" ak] => siteAtomTy src env (.node "atom" ak)
   | [.node "call" ck] =>
-    match calleeOf ck with
+    match writtenCallee ck with
     | [n] =>
       if (structFields src n).isSome then (siteTyOf src [n]).map .owned
       else if (src.fn? n).isSome then (siteResult src n).map fun x => .owned x.2

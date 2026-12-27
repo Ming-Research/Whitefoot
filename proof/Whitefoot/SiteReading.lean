@@ -83,7 +83,7 @@ structure ResolvedPlace where
 
 /-- The shape of a place with these offsets: a step this file does not resolve
 may select any part. -/
-def shapeOf (place : RPlace String) (offsets : List SiteOffset) (ty : Option CellTy := none) : CellShape where
+def cellShapeOf (place : RPlace String) (offsets : List SiteOffset) (ty : Option CellTy := none) : CellShape where
   root := place.root
   steps := place.steps.map fun
     | .field i => .field i
@@ -94,9 +94,9 @@ def shapeOf (place : RPlace String) (offsets : List SiteOffset) (ty : Option Cel
     | _ => .any
   ty
 
-def ResolvedPlace.shape (q : ResolvedPlace) : CellShape := shapeOf q.place q.offsets (q.ty.bind cellTy?)
+def ResolvedPlace.shape (q : ResolvedPlace) : CellShape := cellShapeOf q.place q.offsets (q.ty.bind cellTy?)
 
-def SitePlace.shape (p : SitePlace) : CellShape := shapeOf p.place p.offsets
+def SitePlace.shape (p : SitePlace) : CellShape := cellShapeOf p.place p.offsets
 
 /-- What holds every place of a cell: its root, whole. -/
 def CellShape.whole (s : CellShape) : ResolvedPlace :=
