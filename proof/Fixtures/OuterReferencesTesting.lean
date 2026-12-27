@@ -3,7 +3,7 @@ import Fixtures.DerivedSites
 
 /-! # Corner cases of accesses through outer references
 
-The reference is `spec/next/kernel-spec.md`: [REF-1] and [REF-4] say which place
+The reference is `spec/kernel-spec.md`: [REF-1] and [REF-4] say which place
 a reference names, [STATE-3] which values are one without a proof, [OWN-7] when
 two places overlap, [PAR-1], [PAR-2] and [PAR-3] what that permits.
 
@@ -100,6 +100,22 @@ def onEdge (edge : String) : Source :=
     "      set r = &a[1_u64];", s!"      {edge};", "    }", "  }",
     "  set r^ = 3_u64;", "  set a[1_u64] = 4_u64;"]
 
+/-- A single variant makes one arm exhaustive [ERR-2]. An integer match
+would need at least one value arm in addition to its else arm [GRAM-14]. -/
+def oneVariant (body : List String) : Source :=
+  programOf (["enum Choice {", "  Only();", "}", "fn paint(tag: Choice) -> result: unit pure {",
+    array "a" 2, "  let r = &a[0_u64];"] ++ body ++ ["  return unit;", "}"])
+
+def singleArm (edge : String) : Source :=
+  oneVariant ["  for (j in 0_u64..2_u64) {", "    set r^ = 1_u64;", "    set a[1_u64] = 2_u64;",
+    "    set r = &a[1_u64];", "    match tag {", "      Only() => {", s!"        {edge};", "      }",
+    "    }", "  }"]
+
+/-- The delivery is the only way past the initializer. -/
+def singleDelivery (index : Nat) : Source :=
+  oneVariant ["  let x = match tag {", "    Only() => {", "      set r = &a[1_u64];", "      give 0_u64;",
+    "    }", "  }", "  set r^ = 1_u64;", s!"  set a[{index}_u64] = 2_u64;"]
+
 /-- Each arm on its own writes distinct elements. With a swap, only comparing
 one arm's target of x with the other arm's target of y finds an overlap. -/
 def twoChoices (i j : Nat) : Source :=
@@ -108,6 +124,10 @@ def twoChoices (i j : Nat) : Source :=
     "  set x^ = 1_u64;", "  set y^ = 2_u64;"]
 
 def questions : List (String × Source × Asked × Bool) := [
+  ("the only match arm breaks", singleArm "break", .pair [2, 0, 0], true),
+  ("the only match arm continues", singleArm "continue", .pair [2, 0, 0], false),
+  ("the only delivery replaces the old target", singleDelivery 0, .pair [3], true),
+  ("the only delivery reaches the new target", singleDelivery 1, .pair [3], false),
   ("a rebinding on break never reaches the header", onEdge "break", .pair [2, 0, 0], true),
   ("a rebinding on continue reaches the next iteration", onEdge "continue", .pair [2, 0, 0], false),
   ("a rebinding on break reaches the loop exit", onEdge "break", .pair [3], false),
