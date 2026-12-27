@@ -26,7 +26,7 @@ namespace Kernel
 namespace DescribeProof
 namespace WaysKept
 
-open Formed
+open _root_.Kernel.DescribeProof.Formed
 
 /-! ## The types of the roots -/
 
@@ -317,7 +317,6 @@ theorem step_function (reads : R.Reads src) {p q : SPt} {a b : ArrivalAt (R.sett
     obtain ⟨_, _, _, _, _, _, at', _⟩ := headerPart_whole found
     rw [eq] at at'
     rw [show q = headerPt g header from at', from_]
-    rfl
 
 theorem way_function (reads : R.Reads src) {passes : SPt → ArrivalAt (R.setting src) → Prop} {p r : SPt}
     {a b : ArrivalAt (R.setting src)} {before after : SValuation → Prop}
@@ -518,8 +517,10 @@ theorem row_gave (h : DescribePremises w permits src env start received)
       obtain rfl := Option.some.inj (callee.symm.trans body)
       refine ⟨store, st.frames, untyped (fun lent => new (FrameReach.lends_reaches reach0 lent).2.1) (fun f hf eq => ?_),
         away stored, fun x t held param there => ?_⟩
-      · exact new (eq ▸ frameActivationsExist (Started SiteCode) SourcePt (R.started src start received) env made s st
-          reach0 row.found f hf)
+      · have live := frameActivationsExist (Started SiteCode) SourcePt (R.started src start received) env made s st
+          reach0 row.found f hf
+        rw [show f.act = (g.origin, (made.counts g.origin).acts) from eq] at live
+        exact new live
       · obtain ⟨v, z, mem, _, sel, placed⟩ := refs x t param
         have root : m.store.get? (Place.binding (g.origin, (made.counts g.origin).acts) x) = some v := by
           rw [bound.stored]
@@ -588,7 +589,7 @@ theorem enters (h : DescribePremises w permits src env start received)
   have store : a.store = m'.store := by
     rw [eq]
     rfl
-  refine arguments_hold (act := f.act) (s0 := s0) (b := b) types h.types.elements
+  refine arguments_hold (rt := stackRootTy (R.bodies src) w.nodeOf frames s0) (act := f.act) (s0 := s0) (b := b) types h.types.elements
     (fun r t typed => root_typed types typed) fresh (fun q out => by rw [store]; exact same q out) names ?_ arrived ?_
   · intro x ty isRef q mem at_
     have plain := (h.reads.parameters g hg x (by rw [← params]; exact List.mem_map.2 ⟨_, mem, rfl⟩)).1
