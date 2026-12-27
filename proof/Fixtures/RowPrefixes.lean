@@ -266,7 +266,19 @@ def moved : Option Store := (holding 5).put { place "x" with path := [0] } none
 
 /-- A row that consumed first has a store that meets the condition. -/
 theorem moved_keeps {s : Store} (h : moved = some s) : KeepsComplete s (holding 5) :=
-  DescribeProof.KeepsComplete.of_consume h
+  KeepsComplete.of_consume h fun x there => by
+    have value : (holding 5).get? { place "x" with path := [0] } = some (.owned (u64V 1)) := by decide +kernel
+    rw [value] at there
+    cases there
+    rfl
+
+/-- A row's store that lacks a reference of the arrival's is refused: the acts
+could not tell whether what ends it has been made. -/
+theorem missing_reference_refused : ¬ KeepsComplete {}
+    (({} : Store).setRoot (place "x").root (some (.ref (place "i") []))) := by
+  intro keeps
+  have there := keeps.references _ _ (Store.root?_setRoot_self _ _ _) rfl
+  cases there
 
 #guard moved.isSome
 -- What is left of `x` is not complete, and is not what `x` was; its other part is.
@@ -276,12 +288,30 @@ theorem moved_keeps {s : Store} (h : moved = some s) : KeepsComplete s (holding 
 /-- An arrival at which the index has another value is refused. -/
 theorem other_index_refused : ¬ KeepsComplete (holding 5) (holding 0) := by
   intro h
-  exact absurd (h (place "i") (.owned (u64V 5)) (by decide +kernel) (by decide +kernel)) (by decide +kernel)
+  exact absurd (h.kept (place "i") (.owned (u64V 5)) (by decide +kernel) (by decide +kernel)) (by decide +kernel)
 
 /-- So is the other direction, in which the arrival lacks what the row has. -/
 theorem lacking_refused : ¬ KeepsComplete (holding 5) {} := by
   intro h
-  exact absurd (h (place "i") (.owned (u64V 5)) (by decide +kernel) (by decide +kernel)) (by decide +kernel)
+  exact absurd (h.kept (place "i") (.owned (u64V 5)) (by decide +kernel) (by decide +kernel)) (by decide +kernel)
+
+/-- So is an arrival with a reference at the root where the row has an owned
+value, here one whose part was consumed. -/
+theorem reference_refused : ¬ KeepsComplete
+    ((holding 5).setRoot (place "x").root (some (.owned (.agg false 0 (.vacant .nil)))))
+    ((holding 5).setRoot (place "x").root (some (.ref (place "i") []))) := by
+  intro keeps
+  have none_ := keeps.kinds _ _ _ (Store.root?_setRoot_self _ _ _) (Store.root?_setRoot_self _ _ _) rfl
+  cases none_
+
+/-- So is an arrival with an index where the row has a value whose part was
+consumed: the arrival's walk would go on to an element, and the row stops. -/
+theorem index_refused : ¬ KeepsComplete
+    ((holding 5).setRoot (place "x").root (some (.owned (.agg false 0 (.vacant .nil)))))
+    ((holding 5).setRoot (place "x").root (some (.owned (u64V 0)))) := by
+  intro keeps
+  have same := keeps.leaves (place "x") _ _ (Store.root?_setRoot_self _ _ _) (Store.root?_setRoot_self _ _ _) rfl
+  simp [u64V] at same
 
 /-! ## A release the row leaves to its strand -/
 

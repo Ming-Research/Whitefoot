@@ -200,7 +200,7 @@ def edgeSharing (tc : TypeCells T) (L : Lowered) (vals vals' : Vals) (G G' : Tgt
               | some o, some a =>
                 let val := valOf vals g.act
                 let val' := valOf vals' g.act
-                let rt := stackRootTy L.prog (fun p => some p) st'.frames m'.store
+                let rt := stackRootTy L.prog { node := fun p => some p } st'.frames m'.store
                 if frameAgrees tc val m'.store m'.trace rt b g.act holes releasing o &&
                     targetsShared tc val m'.store rt b g.act (mapOf G g.act) o &&
                     !targetsShared tc val' m'.store rt b g.act (mapOf G' g.act) a then
@@ -247,8 +247,8 @@ def rowSharing (tc : TypeCells T) (L : Lowered) (vals : Vals) (G : Tgts) (m : Ma
     let gm := mapOf G f.act
     let here := s!"function {fn} node {j}"
     let res := execRow st.reach (L.rowAt (fn, j) f.act) m.store []
-    let realized := stepRealizes tc val L.prog (fun p => some p) L.pr fn j m.store f.act (rowStoreBefore L m st f) st.frames res
-    let rt := stackRootTy L.prog (fun p => some p) st.frames m.store
+    let realized := stepRealizes tc val L.prog { node := fun p => some p } L.pr fn j m.store f.act (rowStoreBefore L m st f) st.frames res
+    let rt := stackRootTy L.prog { node := fun p => some p } st.frames m.store
     if !(realized && frameAgrees tc val m.store m.trace rt b f.act [] [] a && targetsShared tc val m.store rt b f.act gm a)
     then [] else
     let kept : List Finding :=
@@ -504,7 +504,7 @@ def ringCall : Lowered :=
         nd [.formRef "y" (B "spare")] [6],
         nd [.branch (B "again")] [7, 13],
         nd [.formRef "y" (via "x" [.index "Ring<Outer>" 0, .field 0])] [8],
-        nd [.call 1 [.ref (B "flag")] [B "flag"] none false] [9],
+        nd [.call 1 [.ref (B "flag")] [B "flag"] [] false] [9],
         nd [.assign (via "x" [.index "Ring<Outer>" 1]) (.leaf (lit (outerOf 9))), .scopeExit []] [10],
         nd [.read (via "y")] [11],
         nd [.formRef "x" (at_ "top" [.field 1])] [12],
@@ -534,7 +534,7 @@ def ringArgument : Lowered :=
         nd [.formRef "y" (B "spare")] [6],
         nd [.branch (B "again")] [7, 13],
         nd [.formRef "y" (via "x" [.index "Ring<Outer>" 0, .field 0])] [8],
-        nd [.call 1 [.ref (via "x" [.index "Ring<Outer>" 1])] [via "x" [.index "Ring<Outer>" 1]] none false] [9],
+        nd [.call 1 [.ref (via "x" [.index "Ring<Outer>" 1])] [via "x" [.index "Ring<Outer>" 1]] [] false] [9],
         nd [.assign (via "x" [.index "Ring<Outer>" 1]) (.leaf (lit (outerOf 9))), .scopeExit []] [10],
         nd [.read (via "y")] [11],
         nd [.formRef "x" (at_ "top" [.field 1])] [12],
@@ -751,7 +751,7 @@ private def prefixProbe (L : Lowered) (pt : Pt) (name : String) (p : RPlace T)
   let (c, a, _) ← nodeAt? cells L.prog L.pr pt.1 pt.2
   let val := ownAt L pt
   let (s, holes) ← edit m.store f.act
-  let rt := stackRootTy L.prog (fun q => some q) st.frames s
+  let rt := stackRootTy L.prog { node := fun q => some q } st.frames s
   guard (frameAgrees cells val s m.trace rt c.body f.act holes [] a)
   guard (targetsShared cells val s rt c.body f.act (G f.act) a)
   guard (L.facts.all fun (fn, q) => fn != pt.1 || q.holds cells val s f.act)
@@ -1252,7 +1252,7 @@ private def pageTemporaryRecords : Option (List Bool × List Bool) := do
   let prepare := fun es => store.setRoot root (some (.range w.run es))
   let check := fun p es =>
     preparedRefsMatch c Sym.own act [.ref p] store (prepare es)
-  let call : Ev T := .call 0 [.ref direct] [] none true
+  let call : Ev T := .call 0 [.ref direct] [] [] true
   let evs := [call, call]
   let first := (evAccesses (keyWidths Sym.own) c a 0 call).length
   let second := (nodeAccesses (keyWidths Sym.own) c a evs).length
@@ -1585,7 +1585,7 @@ private def emptyAtTake (same answer : Bool) (compareBoth : Bool := false) : Low
       nodes := [
         nd [.init "x" (.leaf (lit (full [u 1])))] [1],
         nd [.init "y" (.leaf (lit (full [u 2])))] [2],
-        nd [.call 1 [.ref (B "x"), .ref (B (if same then "x" else "y"))] [B "x"] none false] [3],
+        nd [.call 1 [.ref (B "x"), .ref (B (if same then "x" else "y"))] [B "x"] [] false] [3],
         nd [.scopeExit [["x", "y"]]] [4],
         nd [retStatus 0] []] },
     { params := [("p", "Slots<u64>", .ref), ("q", "Slots<u64>", .ref)],
@@ -1660,7 +1660,7 @@ private def adjacentRanges : Lowered :=
       locals := [("a", "Array<u64>", .own)],
       nodes := [
         nd [.init "a" (.leaf (lit (full [u 1, u 2])))] [1],
-        nd [.call 1 [.ref left, .ref right] [left] none false] [2],
+        nd [.call 1 [.ref left, .ref right] [left] [] false] [2],
         nd [.scopeExit [["a"]]] [3],
         nd [retStatus 0] []] },
     { params := [("p", "Range<u64>", .ref), ("q", "Range<u64>", .ref)],
@@ -1757,13 +1757,13 @@ private def changeFirstArgument (sibling : Bool) : Row Pt → Row Pt
   | row => row
 
 private def twicePrepared (change : Bool) (rebind : Bool := false) : Lowered :=
-  let prepare : Ev T := .call 1 [.own (lit (bool false)), .ref (via "cur"), .ref (via "p")] [] none true
+  let prepare : Ev T := .call 1 [.own (lit (bool false)), .ref (via "cur"), .ref (via "p")] [] [] true
   let between : List (Ev T) := if rebind then [.formRef "cur" (via "p" [.field 1])] else []
   { prog := [{
       locals := [("x", "Pair", .own)],
       nodes := [
         nd [.init "x" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
-        nd [.call 1 [.own (lit (bool true)), .ref (at_ "x" [.field 0]), .ref (B "x")] [] none false] [2],
+        nd [.call 1 [.own (lit (bool true)), .ref (at_ "x" [.field 0]), .ref (B "x")] [] [] false] [2],
         nd [.scopeExit [["x"]]] [3], nd [retStatus 0] []] },
     { params := [("more", "bool", .own), ("r", "u64", .ref), ("p", "Pair", .ref)],
       locals := [("cur", "u64", .ref)], row := [rowReads "p"],
@@ -1845,7 +1845,7 @@ private def rangePreparations (moveBase reverseSlots repeatSlot : Bool) : IO Uni
   let l := sliceArgument .tail 2
   let b := l.prog.getD 1 {}
   let prepare (lo hi : Nat) : Ev T :=
-    .call 1 [.own (lit (bool false)), .ref (via "cur" [.range "Range<u64>" lo hi])] [] none true
+    .call 1 [.own (lit (bool false)), .ref (via "cur" [.range "Range<u64>" lo hi])] [] [] true
   let node := nd [prepare 0 1, prepare 2 2, prepare 0 2, prepare 0 1,
     .scopeExit [["x", "cur"], ["more", "p"]]] [5]
   let change (_ : Place) (h : Held) : Held := match h with
@@ -2118,7 +2118,7 @@ private def exchangeAddresses (L : Lowered) : Option (Bool × Bool) := do
   let (m, f, .ok store events ctl) ← stepAt L (0, 1) | none
   let (st, _) ← rootFrame m
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 1
-  return (stepActs c 0 L.prog (fun p => some p) st.frames Sym.own m.store f.act (stepStoreBefore L m) a node
+  return (stepActs c 0 L.prog { node := fun p => some p } st.frames Sym.own m.store f.act (stepStoreBefore L m) a node
       store events ctl,
     eventSelectionsMatch c Sym.own f.act (stepStoreBefore L m) (RowEvent.accesses events) a 0 0 node.evs)
 
@@ -2546,7 +2546,7 @@ Check the absence of creations separately from stepRealizes. -/
 private def rowWalk (tc : TypeCells T) (L : Lowered) : List Bool :=
   let ins := fun fn b => (analyzeBody tc (L.pr fn) b).pass.ins
   let nodes := fun m =>
-    envFree L m && m.record && realizedAt L tc L.prog L.pr (fun p => some p) Sym.own ins m &&
+    envFree L m && m.record && realizedAt L tc L.prog L.pr { node := fun p => some p } Sym.own ins m &&
     m.strands.all fun st => st.frames.all fun f =>
       match execRow st.reach (L.rowAt f.point f.act) m.store [] with
       | .ok _ _ (.create ..) => false

@@ -352,19 +352,6 @@ theorem Base.tag_val (B : Base E v entry now hist) {J : Interp} (hJ : Below E (f
   rw [leaf_end k (by simp only [partStep, hl])]
   simp only [endLeaf, hl]
 
-theorem tr_mapM_of {α β : Type} {g : α → Tr σ β} : ∀ {xs : List α} {ws : List β}, xs.mapM g = .ok ws →
-    ∀ {x : α}, x ∈ xs → ∃ w ∈ ws, g x = .ok w
-  | [], _, _, _, hx => by cases hx
-  | y :: xs, ws, h, x, hx => by
-    rw [List.mapM_cons] at h
-    obtain ⟨w0, hw, h⟩ := bind_ok h
-    obtain ⟨ws', hws, h⟩ := bind_ok h
-    cases pure_ok h
-    rcases List.mem_cons.1 hx with rfl | hx
-    · exact ⟨w0, List.mem_cons_self, hw⟩
-    · obtain ⟨w, h1, h2⟩ := tr_mapM_of hws hx
-      exact ⟨w, List.mem_cons_of_mem _ h1, h2⟩
-
 /-- Nodes that count the same hold the same. -/
 theorem Base.sameCount_content (B : Base E v entry now hist) {a b : SNode σ} (ha : a ∈ E.st.nodes)
     (hb : b ∈ E.st.nodes) (h : E.sameCount a b = true) :

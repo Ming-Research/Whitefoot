@@ -42,13 +42,13 @@ its statement: at its entry the statement's point, and at its return the point
 after the statement's call, which is the call of its one edge
 (`SymEdge.callPoint`). -/
 def SPt.of (pt : SourcePt) : SPt :=
-  { fn := pt.fn, pos := pt.pos, phase := if pt.returnsMember then 0 else pt.phase,
-    tag := if pt.returnsMember then "call 0" else "" }
+  { fn := pt.fn, pos := pt.pos, phase := if pt.callAct?.isSome && pt.phase == memberReturnPhase then 0 else pt.phase,
+    tag := if pt.callAct?.isSome && pt.phase == memberReturnPhase then "call 0" else "" }
 
 /-- A point that is no member's is its own. -/
 theorem SPt.of_plain {pt : SourcePt} (h : pt.caller = none) :
     SPt.of pt = { fn := pt.fn, pos := pt.pos, phase := pt.phase } := by
-  simp [SPt.of, SourcePt.returnsMember, SourcePt.callAct?, h]
+  simp [SPt.of, SourcePt.callAct?, h]
 
 /-- The point after an edge's call, from which the edge's walk goes on. -/
 def SymEdge.callPoint {σ : StateSetting} (e : SymEdge σ) : SPt := { SPt.of e.src with tag := s!"call {e.k}" }
@@ -153,6 +153,11 @@ structure Arrive (σ : StateSetting) where
   /-- The point after the edge's call, before anything else the edge passes.
   Its state has each reference value `writes` names. -/
   called : Option SPt := none
+  /-- The call the edge's row makes in place, whose result is what the row's
+  operation gives of its operands [OP-1]: the result's name, the operation's
+  (`rowKeyOf`) and the operands' in the order of the parameters, with the point
+  and the acts that evaluate them. -/
+  applied : Option (String × String × List String × (SPt × List (Act σ))) := none
   reads : List (ReadSite σ) := []
   afterHeader : List (ReadSite σ) := []
 
@@ -185,7 +190,9 @@ def SymEdge.arrive {σ : StateSetting} (e : SymEdge σ) (join : Option (String �
     owns := e.owns, formed := runsFormed (SPt.of e.src) e.acts
     writes := e.call.toList.flatMap fun c =>
       (callWrites σ c.info).zipIdx.map fun ((ref, _), i) => (c.info.writeName i, ref)
-    called := e.call.map fun _ => e.callPoint }
+    called := e.call.map fun _ => e.callPoint
+    applied := e.call.bind fun c => c.applies.map fun row =>
+      (c.info.result, row, c.info.contract.params.filterMap (c.info.values.lookup ·), (SPt.of e.src, e.acts)) }
 
 /-- The states an edge's atomic entries open: the root of each with the
 binding that holds the reference to it. -/
@@ -655,7 +662,6 @@ instance {σ : StateSetting} : SymCode (SrcCode σ) SPt σ where
   into c q := ((c.table.find? (·.1 == q)).map (·.2)).getD (.step q [])
   order c := c.order
   nextInputs c q := (c.nexts.lookup q).getD []
-  formed _ _ := none
 
 namespace FnCode
 

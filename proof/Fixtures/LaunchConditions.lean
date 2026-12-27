@@ -89,14 +89,8 @@ theorem separatesAt_own7 {views : P → SiteView Q} {states : P → OverlapAt Na
     | some rels =>
       obtain ⟨_, _, _, _, _, says⟩ := asked
       exact says
-  have same : ∀ x : Q, (Loc.path x).mapSyms id = .path x := by
-    rintro ⟨root, steps⟩
-    have each : (StepR.mapSyms id : StepR Nat → StepR Nat) = id := by
-      funext s
-      cases s <;> rfl
-    simp only [Loc.mapSyms, RPlace.mapSyms, each, List.map_id]
   show judgeLoc (states pt).tc (states pt).pr ((Loc.path p).mapSyms id) ((Loc.path q).mapSyms id) = .disjoint
-  rw [same, same]
+  rw [Loc.mapSyms_id, Loc.mapSyms_id]
   unfold byOwn7 at says
   split at says
   · rename_i apart
@@ -305,6 +299,15 @@ theorem wrongJudges_unsound : ¬SeparationSound wrongJudges (fun _ _ => removalR
 def aNext : Q := ⟨.refParam "a", [.part 0 .next]⟩
 def b : Q := ⟨.refParam "b", []⟩
 def bAt : Q := ⟨.refParam "b", [.index 0 0]⟩
+
+/-- What the row's answer reads of the parameters' types: they carry no
+invariant [EFF-5]. -/
+local instance : TypeSys Nat where
+  intRange _ := none
+  variants _ := none
+  resultParts _ := none
+  step _ _ := none
+  invariantReads _ _ _ := []
 
 /-- `f(a, b, i)` with the row `writes(a.next), reads(b[i])`. -/
 def twoParams : Boundary Nat Calls.Clause where

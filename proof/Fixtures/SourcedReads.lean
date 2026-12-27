@@ -45,7 +45,7 @@ theorem under_sound {τ : RelSetting} {P : RelFrame τ → Bool} {Q : RelFrame �
 def heldRead (σ : StateSetting) (s : Store) (w : Owned) (ty : σ.Ty) : Held → Bool
   | .ref _ _ => typedHeld σ (.owned w) ty
   | .range b es _ => decide es.Nodup && es.all (fun p => b.covers p) &&
-      es.all (fun p => (s.get? p).isSome == (ownedAt s p).isSome) && (σ.element ty).isSome &&
+      (σ.element ty).any (fun el => es.all fun p => (ownedAt s p).any fun w => typedHeld σ (.owned w) el) &&
       inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false)
   | _ => false
 
@@ -102,9 +102,9 @@ theorem available_sound {f : RelFrame σ.toRelSetting} {u : ReadUse} (h : availa
           cases hh : e.held with
           | ref q k => simpa [hh, heldRead] using h2
           | range b es k =>
-            simp only [hh, heldRead, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, beq_iff_eq] at h2
-            obtain ⟨⟨⟨⟨a1, a2⟩, a3⟩, a4⟩, a5⟩ := h2
-            exact ⟨a1, a2, a3, a4, a5⟩
+            simp only [hh, heldRead, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, Option.any_eq_true] at h2
+            obtain ⟨⟨⟨a1, a2⟩, el, a3, a4⟩, a5⟩ := h2
+            exact ⟨a1, a2, ⟨el, a3, a4⟩, a5⟩
           | _ => simp [hh, heldRead] at h2
 
 /-- The version a read's reference has in a state, where the state records what

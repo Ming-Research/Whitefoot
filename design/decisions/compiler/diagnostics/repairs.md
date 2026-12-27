@@ -16,7 +16,7 @@ A refuted goal's repair changes what reaches the construct; an unproved goal's r
 - replaced: Treating the `len` of a range formed at the call as a value only its occurrence identifies was on main; the owner changed it, because [REF-4] gives that length the difference of its endpoints, so the repair named a missing name where a bound on that difference was missing.
 
 ### decision over-ceiling-goal-moves-its-computation-out
-A goal over a ceiling of the new derivation is repaired by moving the computation before its construct into a function whose `ensures` gives only the relation the goal reads.
+A goal over a ceiling is repaired by moving the computation before it into a function that ensures only what the goal reads; one that is itself too long an equality, by stating only the parts used.
 - rejected: an agent proposed printing the rule, the place and the ceiling exceeded with no repair; the owner rejected it, because the writer would learn only that a limit was passed, a rejection that leads to no accepted form.
 
 ### decision out-of-order-requirement-is-moved
@@ -37,11 +37,11 @@ The compiler lists each rejection kind it can print, and a gate test fails for a
 - replaced: A note in the pairs' header asking each new repair to add a pair was on main; the owner changed it, because nothing failed when a kind came with no pair or a pair pinned other fields and left the repair line unchecked.
 
 ### decision callee-failed-proof-named-by-replay
-A caller's failed proof names the callee, its withheld summary and its own failed obligation when a private replay of the caller after the rejection discharges the goal with that summary.
+Under the active rules a caller's failed proof names the callee, its withheld summary and its own failed obligation when a private replay of the caller with that summary discharges the goal.
 - rejected: an agent proposed naming the callee only where no replay is needed, when its result is returned or bound by a `let`; the owner rejected it, because Firn's two real cases fail elsewhere, and a discarded replay that adds one hypothesis is not the re-run [DIAG-2] forbids.
 
 ### decision lost-subscript-facts-name-the-writing-call
-When putting back the cells that calls removed discharges a subscript bound, the repair names each call and offers the callee's `ensures`, and its row unless one entry stands for many joined paths.
+When a subscript bound holds once the measures that calls wrote are what they were before, the repair names each call and offers the callee's `ensures`, or its row where narrowing keeps the measure.
 - replaced: Offering only the ordinary routes, with no call named, was on main; the owner changed it, because writers then guarded such accesses; in Snowghost's layout nine guards were needed only because a call's row removed the fact (data: `research/investigations/layout-friction/DESIGN.md`).
 - rejected: an agent proposed naming every earlier call whose row covers the measure, found from the source; the owner rejected it, because the bound may never have held before the call, as when the index is read from storage, so narrowing that row would change nothing.
 - rejected: an agent proposed walking the function again with the calls' kills of the measure suppressed; the owner rejected it, because putting the removed cells back on a copy of the failing state asks the same question at the one failing site without a second walk.
@@ -53,7 +53,7 @@ An unproved subscript bound formed by a counted loop's header invariant at the l
 - rejected: an agent proposed offering the range forms only at the final header; the owner rejected it, because a failure at the base or at a backedge would not reach them.
 
 ### decision lost-header-relation-named-at-the-join
-A header relation withheld at a join leaves an explanation-only record, and a later unproved goal names that loss when restoring the relation on a private copy discharges it without contradiction.
+An unproved goal's repair names a header relation one arm of an earlier join did not keep when supposing that relation discharges the goal without contradiction; no verdict reads the supposition.
 - replaced: Offering the ordinary routes, such as a guard, for a goal whose header relation was lost was on main; the owner changed it, because a guard leaves the loop's induction obligation unproved, while the repair must direct the failing path to keep the header relation.
 
 ### decision rewritten-value-parameter-named

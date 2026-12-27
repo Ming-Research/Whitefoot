@@ -34,14 +34,23 @@ theorem Local.copy (o : StrandId) (i : Nat) : Local o (copyPlace (o, 0) i) := by
   cases eq
   exact ⟨[], by simp⟩
 
-def Redirects (o : StrandId) (r : List (Place × Place)) : Prop :=
+theorem Local.copyOf (o : StrandId) (x : CellPart) : Local o (x.copy (o, 0)) :=
+  Local.copy o x.index
+
+/-- The places a cell stands for have the root of the place it names. -/
+theorem Local.part {c : CellPlaces} {q : Place} {sub : Path} (h : Local o c.toPlace) (part : c.Part q sub) :
+    Local o q := by
+  intro a name eq
+  exact h a name (part.root.symm.trans eq)
+
+def Redirects (o : StrandId) (r : List (CellPlaces × Place)) : Prop :=
   ∀ d ∈ r, Local o d.2
 
-theorem Redirects.extend {r : List (Place × Place)} (h : Redirects x r)
+theorem Redirects.extend {r : List (CellPlaces × Place)} (h : Redirects x r)
     (sub : x <+: y) : Redirects y r :=
   fun d mem => (h d mem).extend sub
 
-theorem Local.redirect {r : List (Place × Place)} (h : Local o p)
+theorem Local.redirect {r : List (CellPlaces × Place)} (h : Local o p)
     (safe : Redirects o r) : Local o (p.redirectBy r) := by
   unfold Place.redirectBy
   split
@@ -81,7 +90,7 @@ theorem Roots.lookup {r : Root} {v : Held} (h : Roots s) (eq : s.root? r = some 
     rw [← same, ← eq]
     exact h d (List.mem_of_find?_eq_some e)
 
-theorem Roots.localTo {r : List (Place × Place)} (h : Roots s) (safe : Redirects a.1 r)
+theorem Roots.localTo {r : List (CellPlaces × Place)} (h : Roots s) (safe : Redirects a.1 r)
     (loc : LocalTo [s] a r p) : Local a.1 p := by
   intro b name ep
   rcases loc b name ep with rfl | ⟨d, mem, cov⟩ | ⟨u, hu, k, v, hv, q, hq, cov⟩
@@ -147,13 +156,13 @@ def Allowed (o : StrandId) (ids : List StrandId) (p : Place) : Prop :=
 
 /-- What an event of a step names, where the step runs in origin `o` and joins
 the strands `ids`: an access names a place it may read or write; a reference,
-a binding of an activation of `o` or of a child of it of which `N` holds; the
-end of a scope, bindings of activations of `o` or of the strands joined; a
+a binding of an activation of `o` or of a child of it of which `N` holds, and
+places that activation may name (`Local`); the end of a scope, bindings of activations of `o` or of the strands joined; a
 start, a child of `o` of which `N` holds; and a join, a strand of `ids`. -/
 def Kind (N : StrandId → Prop) (o : StrandId) (ids : List StrandId) : EvKind → Prop
   | .access acc => Allowed o ids acc.place
-  | .refBind r _ _ => ∀ (a : ActId) (name : String), r = .binding a name →
-      a.1 = o ∨ (∃ i, a.1 = o ++ [i]) ∧ N a.1
+  | .refBind r ts b => ∀ (a : ActId) (name : String), r = .binding a name →
+      (a.1 = o ∨ (∃ i, a.1 = o ++ [i]) ∧ N a.1) ∧ ∀ p ∈ ts ++ b.places, Local a.1 p
   | .scopeEnd rs => ∀ r ∈ rs, ∃ (a : ActId) (name : String), r = .binding a name ∧ (a.1 = o ∨ a.1 ∈ ids)
   | .start x => (∃ i, x = o ++ [i]) ∧ N x
   | .join x => x ∈ ids
@@ -164,16 +173,17 @@ def Any : StrandId → Prop := fun _ => True
 
 /-- Event `e` puts a reference in a binding of an activation of an origin above
 `o`, which an access among the events `es` writes: a member hands a reference
-to a variable of the statement around it. -/
+to a variable of the statement around it. Its targets and support are local
+to the receiving origin, as for the other bindings in `Kind`. -/
 def Handed (o : StrandId) (es : List Event) (e : Event) : Prop :=
   ∃ (a : ActId) (name : String) (ts : List Place) (b : RefSupport),
     e.kind = .refBind (.binding a name) ts b ∧ a.1 <+: o ∧
-      ∃ d ∈ es, ∃ acc, d.kind = .access acc ∧ acc.place.root = .binding a name
+      (∀ p ∈ ts ++ b.places, Local a.1 p) ∧ ∃ d ∈ es, ∃ acc, d.kind = .access acc ∧ acc.place.root = .binding a name
 
 theorem Handed.mono {es fs : List Event} {e : Event} (h : Handed o es e) (sub : ∀ d ∈ es, d ∈ fs) :
     Handed o fs e := by
-  obtain ⟨a, name, ts, b, kind, pre, d, mem, acc⟩ := h
-  exact ⟨a, name, ts, b, kind, pre, d, sub d mem, acc⟩
+  obtain ⟨a, name, ts, b, kind, pre, targets, d, mem, acc⟩ := h
+  exact ⟨a, name, ts, b, kind, pre, targets, d, sub d mem, acc⟩
 
 def Trace (N : StrandId → Prop) (o : StrandId) (ids : List StrandId) (m n : Machine P) : Prop :=
   ∃ es, n.trace.toList = m.trace.toList ++ es ∧ ∀ e ∈ es, Kind N o ids e.kind ∨ Handed o es e
@@ -241,7 +251,8 @@ theorem Quiet.emit (m : Machine P) (s : StrandId) (ks : List EvKind)
 origin above that takes a reference. -/
 theorem Quiet.emitRow (m : Machine P) (s : StrandId) (ks : List EvKind)
     (ok : ∀ k ∈ ks, Kind N o ids k ∨ ∃ (a : ActId) (name : String) (ts : List Place) (b : RefSupport),
-      k = .refBind (.binding a name) ts b ∧ a.1 <+: o ∧ ∃ acc, EvKind.access acc ∈ ks ∧ acc.place.root = .binding a name) :
+      k = .refBind (.binding a name) ts b ∧ a.1 <+: o ∧ (∀ p ∈ ts ++ b.places, Local a.1 p) ∧
+        ∃ acc, EvKind.access acc ∈ ks ∧ acc.place.root = .binding a name) :
     Quiet N o ids m (m.emit s ks) := by
   unfold Machine.emit
   split
@@ -251,8 +262,8 @@ theorem Quiet.emitRow (m : Machine P) (s : StrandId) (ks : List EvKind)
     · intro e mem
       obtain ⟨k, hk, rfl⟩ := List.mem_map.mp mem
       refine (ok k hk).imp id ?_
-      rintro ⟨a, name, ts, b, eq, pre, acc, there, root⟩
-      exact ⟨a, name, ts, b, eq, pre, _, List.mem_map.mpr ⟨_, there, rfl⟩, acc, rfl, root⟩
+      rintro ⟨a, name, ts, b, eq, pre, targets, acc, there, root⟩
+      exact ⟨a, name, ts, b, eq, pre, targets, _, List.mem_map.mpr ⟨_, there, rfl⟩, acc, rfl, root⟩
   · exact ⟨rfl, rfl, rfl, fun h => ⟨h, rfl⟩, .same rfl⟩
 
 theorem Quiet.mark (h : Quiet N o ids m n) : Quiet N o ids m (n.markHost m.trace.size) := by
@@ -261,8 +272,8 @@ theorem Quiet.mark (h : Quiet N o ids m n) : Quiet N o ids m (n.markHost m.trace
   intro e he
   obtain ⟨v, hv, rfl⟩ := List.mem_map.mp he
   refine (localEvents v hv).imp id ?_
-  rintro ⟨a, name, ts, b, kind, pre, d, mem, acc, access, root⟩
-  exact ⟨a, name, ts, b, kind, pre, _, List.mem_map.mpr ⟨d, mem, rfl⟩, acc, access, root⟩
+  rintro ⟨a, name, ts, b, kind, pre, targets, d, mem, acc, access, root⟩
+  exact ⟨a, name, ts, b, kind, pre, targets, _, List.mem_map.mpr ⟨d, mem, rfl⟩, acc, access, root⟩
 
 theorem Quiet.claims (m : Machine P) (as : List Access) :
     Quiet N o ids m (m.noteClaims as) := by
@@ -437,7 +448,7 @@ structure Operands (env : Env) (m : Machine P) (o : StrandId) (ctl : Control P) 
 
 /-- The pre-row invariant applies once to the source binding and again
 to its exact value, even when the binding and target have different owners. -/
-theorem Roots.passed {r : List (Place × Place)} {reads : List Access} {v : Held}
+theorem Roots.passed {r : List (CellPlaces × Place)} {reads : List Access} {v : Held}
     (roots : Roots s) (safe : Redirects a.1 r)
     (sources : ∀ q ∈ v.sources s reads, LocalTo [s] a r q)
     (hp : p ∈ v.places) : Local a.1 p := by
@@ -490,9 +501,13 @@ theorem rowQuiet {env : Env} {st : Strand P} {f : Frame P} {evs : List RowEvent}
         cases r <;> first | exact ⟨_, _, rfl⟩ | simp [RowEvent.validOrigin] at origin
       right
       obtain ⟨d, v, there, root⟩ := rowBinds run (fun _ _ _ h => nomatch h) _ _ _ he
-      refine ⟨a, name, ts, b, rfl, ?_, d, List.mem_map.mpr ⟨_, there, rfl⟩, root⟩
-      rw [← frame]
-      exact atEvents _ (List.mem_flatMap.mpr ⟨_, there, List.mem_cons_self⟩) a name root
+      refine ⟨a, name, ts, b, rfl, ?_, ?_, d, List.mem_map.mpr ⟨_, there, rfl⟩, root⟩
+      · rw [← frame]
+        exact atEvents _ (List.mem_flatMap.mpr ⟨_, there, List.mem_cons_self⟩) a name root
+      · intro p hp
+        rcases RowEvent.validOrigin_bind origin with rfl | all
+        · exact atEvents p (List.mem_flatMap.mpr ⟨_, he, hp⟩)
+        · exact roots.localTo (r := []) (fun _ hx => nomatch hx) (all p hp)
     | access a v =>
       left
       left

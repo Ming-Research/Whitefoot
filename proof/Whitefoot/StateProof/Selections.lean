@@ -375,10 +375,7 @@ selector's slots. -/
 def positionsOf (σ : StateSetting) (idx : String → Option Int) (projected : Bool) (ty : σ.Ty) (w : Option Owned)
     (sel : SRowSelection) : Option (List Nat) :=
   w.bind fun a => match sel with
-    | .interval lo hi => do
-      let l ← idx lo
-      let h ← idx hi
-      if 0 ≤ l ∧ l ≤ h then some (List.range' l.toNat (h - l).toNat) else none
+    | .interval lo hi => intervalOffsets idx lo hi
     | _ => σ.rowSlots (if projected then σ.projectionTy ty else ty) a sel idx
 
 /-- Two contents that answer a selector's query alike have the same slots of
@@ -910,11 +907,31 @@ theorem sameStep_position {st : State σ} {eval : Term → Option Int} {idx : St
   | none => exact True.intro
   | some z => exact hi y e h z he
 
+theorem sameStep_kept {st : State σ} {eval : Term → Option Int} {idx : String → Option Int}
+    (hi : IndexAgrees st eval idx) {y : String} {e : Term} (h : st.positionMatches y e = true) :
+    SameStep idx (keptStep eval e) (.index y) := by
+  have plain : e.direct = true ∧ e.norm = e := by
+    unfold State.positionMatches at h
+    split at h
+    · exact ⟨rfl, by first | rfl | simp [Term.norm, Term.normAt]⟩
+    · exact ⟨rfl, by first | rfl | simp [Term.norm, Term.normAt]⟩
+    · cases h
+  have same := sameStep_position hi h
+  unfold keptStep
+  rw [plain.2]
+  cases he : eval e with
+  | none =>
+    simp only [plain.1, ↓reduceIte]
+    exact True.intro
+  | some z =>
+    rw [he] at same
+    exact same
+
 theorem matches_along {st : State σ} {kept : Term → Bool} {eval : Term → Option Int}
     {idx : String → Option Int} (hi : IndexAgrees st eval idx) :
     ∀ (steps : List SStep) (t : Term), State.pathNames.matchesSteps st kept t steps = true →
       Along idx (t.observation fun i =>
-        if kept i then ((eval i).map ObservationStep.index).getD .missing else .every) steps.reverse := by
+        if kept i then keptStep eval i else .every) steps.reverse := by
   intro steps
   induction steps with
   | nil =>
@@ -952,7 +969,7 @@ theorem matches_along {st : State σ} {kept : Term → Bool} {eval : Term → Op
         refine (ih t h).snoc ?_
         dsimp only
         rw [ite_eq_left hk]
-        exact sameStep_position hi hp
+        exact sameStep_kept hi hp
       | field _ => simp [State.pathNames.matchesSteps] at h
       | payload _ _ => simp [State.pathNames.matchesSteps] at h
     | _ => simp [State.pathNames.matchesSteps] at h
@@ -4600,7 +4617,14 @@ theorem available_selection {f : RelFrame σ.toRelSetting} {u : ReadUse} {a : Bo
             (fun p => p.support || p.typed) = true) f u.scope := by
   unfold ReadUse.available at h
   rw [hs] at h
-  exact h
+  obtain ⟨e, ty, w, he, hv, hty, hw, hsh, hub⟩ := h
+  refine ⟨e, ty, w, he, hv, hty, hw, ?_, hub⟩
+  cases hh : e.held with
+  | range b es ks =>
+    simp only [hh] at hsh ⊢
+    exact ⟨hsh.1, hsh.2.1, hsh.2.2.1.owned, hsh.2.2.1.element, hsh.2.2.2⟩
+  | ref p ks => simpa only [hh] using hsh
+  | _ => simp only [hh] at hsh
 
 /-- The capture a range formal's root is read through has a reference type to
 the root's own type. -/

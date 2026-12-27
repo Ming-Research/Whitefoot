@@ -1,7 +1,7 @@
 use crate::semantic::check::CheckContext;
 use crate::semantic::check::FunctionContext;
 use crate::semantic::check::{DeclarationInventory, TypeContext};
-use crate::semantic::entailment::{computed_integer_image, integer_value};
+use crate::semantic::constant_conversion::integer_value;
 use std::collections::{HashMap, HashSet};
 
 use crate::FixedTerminal;
@@ -1597,6 +1597,7 @@ impl<'unit> Checker<'_, 'unit> {
             location: SemanticLocation::SourceNode(origin.node().clone(), origin.coordinate()),
             kind,
             request: None,
+            unformed: None,
         }))
     }
 }
@@ -1633,7 +1634,7 @@ fn evaluated_return_datum(
     let CheckedType::Integer(ty) = value.ty() else {
         return None;
     };
-    computed_integer_image(value).then_some(PostconditionReturnDatum::Evaluated { ordinal, ty })
+    value.computes_an_integer().then_some(PostconditionReturnDatum::Evaluated { ordinal, ty })
 }
 
 /// [FN-9, CALL-4] whether one selected return's value, projected by a
@@ -2084,11 +2085,12 @@ impl<'unit> DeclarationInventory<'unit> {
         &self,
         expression: NodeId,
     ) -> Result<T, CheckStop> {
-        self.issue_node(
+        let refused = self.issue_node(
             SemanticRule::Fn9,
             expression,
             SemanticIssueKind::InvalidPostconditionRelation,
-        )
+        );
+        self.formed(refused, 1)
     }
     fn postcondition_return_constant_origin(
         &self,
@@ -2275,7 +2277,7 @@ impl<'unit> DeclarationInventory<'unit> {
                         .chain(earlier.iter().map(|bound| &bound.candidate))
                         .find(|bound| bound.spelling == field.candidate.spelling)
                     {
-                        return Checker::issue_origin(
+                        let refused = Checker::issue_origin(
                             SemanticRule::Fn9,
                             &field.candidate.origin,
                             SemanticIssueKind::PostconditionCandidateNotFresh {
@@ -2283,10 +2285,11 @@ impl<'unit> DeclarationInventory<'unit> {
                                 conflicts: vec![bound.origin.clone()],
                             },
                         );
+                        return self.formed(refused, 3);
                     }
                 }
                 return record.fields.iter().try_for_each(|field| {
-                    Checker::check_postcondition_candidate(&field.candidate, SemanticRule::Fn9)
+                    self.formed(Checker::check_postcondition_candidate(&field.candidate, SemanticRule::Fn9), 3)
                 });
             }
         };
@@ -2327,8 +2330,14 @@ impl<'unit> DeclarationInventory<'unit> {
             .tree
             .node_with_path(&record.selector)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        self.issue_node(rule, node, kind)
+        // A selector without a route names a result as the clause's root.
+        let condition = match record.class {
+            PostconditionSelectorClass::Plain => 1,
+            PostconditionSelectorClass::Variant => 3,
+        };
+        self.formed(self.issue_node(rule, node, kind), condition)
     }
+    /// Refuses a route's field, written at `origin`.
     fn issue_origin_node<T>(
         &self,
         origin: &SourceOrigin,
@@ -2338,7 +2347,7 @@ impl<'unit> DeclarationInventory<'unit> {
             .tree
             .node_with_path(origin.node())
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        self.issue_node(SemanticRule::Fn9, node, kind)
+        self.formed(self.issue_node(SemanticRule::Fn9, node, kind), 3)
     }
 }
 
@@ -2468,11 +2477,12 @@ impl<'unit> TypeContext<'unit> {
                     one: false,
                 },
                 _ => {
-                    return Checker::issue_origin(
+                    let refused = Checker::issue_origin(
                         SemanticRule::Fn9,
                         &origin,
                         SemanticIssueKind::invalid_postcondition_selector(),
                     );
+                    return self.declarations.formed(refused, 1);
                 }
             },
         }))
@@ -3372,20 +3382,6 @@ impl<'unit> TypeContext<'unit> {
                 .components()
                 .cmp(right.statement.components())
         });
-        // Under the draft's rules the returns the active rules reject for
-        // want of a datum are kept, in source order, for the new checker.
-        let unadmitted = selected_returns
-            .iter()
-            .filter(|selected| {
-                named.iter().any(|ordinal| {
-                    selected
-                        .values
-                        .get(*ordinal as usize)
-                        .is_some_and(Option::is_none)
-                })
-            })
-            .map(|selected| selected.statement.clone())
-            .collect();
         Ok(CheckedPostcondition {
             selector,
             type_substitutions,
@@ -3393,7 +3389,6 @@ impl<'unit> TypeContext<'unit> {
             relation,
             selected_returns,
             places: Vec::new(),
-            unadmitted,
         })
     }
     #[allow(clippy::too_many_arguments)]
@@ -3473,7 +3468,7 @@ impl<'unit> TypeContext<'unit> {
                             .or_else(|| evaluated_return_datum(produced, ordinal))
                         };
                         // Under the draft's rules the new checker judges the
-                        // value returned [REL-6], `unadmitted` keeping it.
+                        // value returned [REL-6].
                         if datum.is_none()
                             && named.contains(&ordinal)
                             && self.declarations.rule_set() == crate::RuleSet::Active

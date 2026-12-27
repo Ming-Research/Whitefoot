@@ -85,6 +85,9 @@ def TypeCells.overModes (tc : TypeCells Ty) : TypeCells MT where
   primitive
     | .owned t => tc.primitive t
     | _ => false
+  scalar
+    | .owned t, v => tc.scalar t v
+    | _, _ => false
   releaseAction
     | .owned t => tc.releaseAction t
     | _ => false
@@ -179,7 +182,10 @@ structure ChapterInput where
   /-- The order in which a release takes a map's entries (L4). -/
   order : EntryOrder
   /-- The type of each named const and const generic, and the integer it folds
-  to where it is one (`evalConsts`, L3). -/
+  to where it is one (`evalConsts`, L3). One table serves the whole program, so
+  each constant has a name of its own in it, which the source trees use: not
+  that of another function's const generic or another module's constant, nor
+  that of a binding it does not compete with [TYPE-6]. -/
   consts : String → Option (MT × Option Int)
   /-- What a function's effect row names below a parameter (L6). -/
   rowPaths : String → String → List RowRegion
@@ -189,6 +195,9 @@ structure ChapterInput where
   rowOp : String → Option String
   /-- What such a row gives its windows and its result (L5). -/
   rowStored : String → List (MT × Owned) → Option (List Owned × Owned)
+  /-- The reference parameters of a row's record in order, each with its place
+  among the operands (L6). -/
+  rowRefs : String → List (String × Nat)
   /-- The functions of a function's component of the call graph (L6). -/
   component : String → List String
   /-- The invariants the program's types carry, each a clause (L11). -/
@@ -402,9 +411,11 @@ def describes (t : Ty) (w : Owned) : Bool :=
     (measuresOf I.inv t).all (MeasureCell.admits (measuresOf I.inv t) (constCapacityOf t) w) &&
     (!I.cells.segmented t || w.boundaried)
 
-/-- What a value of a type is beyond its shape (`fitsTy`), at every level: an
-integer has its type's width and sign and lies in its range, and a float is an
-encoding of its format; a storage's words are the ones its type admits; a node
+/-- What the setting asks of a value of a type beside its fit (`fitsTy`), at
+every level. An integer has its type's width and sign and lies in its range,
+and a float is an encoding of its format: the fit asks these too
+(`TypeCells.scalar`), and they stand here so that a law reads a value's form
+from this one definition. A storage's words are the ones its type admits; a node
 is an allocation exactly for a `Box`, a map and a key set; a struct has tag 0;
 and an enum holds one of its variants, so one with none has no value. The fuel
 is the value's size, which every step down consumes. -/
@@ -531,6 +542,7 @@ def chapterSetting : StateSetting where
   rowWrites := I.rowWrites
   rowOp := I.rowOp
   rowStored := I.rowStored
+  rowRefs := I.rowRefs
   component := I.component
   carriedClause := I.carriedClause
   theoryContra := ObligationProblem.contra I.relSetting

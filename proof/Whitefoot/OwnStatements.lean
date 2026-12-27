@@ -25,7 +25,7 @@ structure Realized (C P Ty : Type) where
   tc : TypeCells Ty
   pr : Nat → Nat → Query Ty → Bool
   prog : OwnProgram Ty
-  nodeOf : P → Option (Nat × Nat)
+  nodeOf : NodeMap P Ty
   val : Machine P → Frame P → Valuation
 
 section
@@ -97,6 +97,9 @@ def stepsDuringCall : List (StepR Ty) → List (StepR Ty)
   | [s] => [s.duringCall]
   | s :: t :: ss => s :: stepsDuringCall (t :: ss)
 
+/-- `b` is `a`, or `a` as a call reaches it. -/
+def StepsReached (a b : List (StepR Ty)) : Prop := b = a ∨ b = stepsDuringCall a
+
 /-- What a path a call names reaches during the whole call, read in the store
 the call begins in: a last `next` as `free` and a last `last` as `filled`,
 since each names the slot of the moment and a call's appends or removals move
@@ -136,13 +139,6 @@ def PassedIn (binders : List String) (s : Store) (act : ActId) (q : Place) : Pro
 /-- Whether a binding's name is that of the binding holding the target a
 reference parameter was passed on entry (`entryName`). -/
 def isEntryName (n : String) : Bool := n.toList.take "$in".toList.length == "$in".toList
-
-/-- Whether a place lies outside activation `act`: its root is no binding of
-`act`. -/
-def outsideAct (act : ActId) (q : Place) : Bool :=
-  match q.root with
-  | .binding a _ => a != act
-  | _ => true
 
 /-- Whether a root's entry is no binding of activation `act` that holds a
 reference passed to an activation, the target a reference parameter was
@@ -419,6 +415,21 @@ def stateHandles (s : Store) : List ObjId :=
     | .state _ => x.2.handleList
     | _ => []
 
+/-- The handles the bindings of the entry's caller hold, among those a store
+holds, where the entry's call brings such bindings (`EntryStart.act`). -/
+def EntryStart.callerHandles (start : EntryStart) (s : Store) : List ObjId :=
+  s.roots.flatMap fun x =>
+    match x.1 with
+    | .binding a _ => if start.caller.isEmpty = false ∧ a = ([], 0) then x.2.handleList else []
+    | _ => []
+
+/-- Without storage of a caller no handle is held there. -/
+theorem EntryStart.callerHandles_nil {start : EntryStart} (none_ : start.caller = []) (s : Store) :
+    start.callerHandles s = [] := by
+  refine List.flatMap_eq_nil_iff.mpr fun x _ => ?_
+  rw [none_]
+  split <;> simp
+
 /-- The handles of objects the values a step's control carries out of its
 row are or hold: a call's and a starting call's arguments, a return's values,
 a creation's value, and the arguments of a host call and of a host call that
@@ -447,42 +458,7 @@ def Control.hostHandles {P : Type} (env : Env) (o : StrandId) (cs : Counts) (sto
   | .endExecution _ args status _ => args.flatMap Owned.handles ++ status.handleList
   | _ => []
 
-/-! ## The types of the objects handles name -/
-
-mutual
-/-- The paths of the handles a value is or holds, in the order `Owned.handles`
-gives them. -/
-def Owned.handlePaths : Owned → List Path
-  | .handle _ => [[]]
-  | .agg _ _ ps => Parts.handlePaths 0 ps
-  | .keyed s => Sparse.handlePaths 0 s
-  | _ => []
-
-/-- The paths of the handles parts hold, the first part being part `i`. -/
-def Parts.handlePaths : Nat → Parts → List Path
-  | _, .nil => []
-  | i, .vacant r => Parts.handlePaths (i + 1) r
-  | i, .full v r => (Owned.handlePaths v).map (i :: ·) ++ Parts.handlePaths (i + 1) r
-
-/-- The paths of the handles a map's entries hold, counted from index `i`. -/
-def Sparse.handlePaths : Nat → Sparse → List Path
-  | _, .nil _ => []
-  | i, .cell gap ps r => (Parts.handlePaths 0 ps).map ((i + gap) :: ·) ++ Sparse.handlePaths (i + gap + 1) r
-end
-
-/-- The object of each handle a value of type `t` is or holds at a part of a
-handle type, with the type of the state that type names. Where the handle
-names an object of another type, its own creation says so and not this list. -/
-def typedHandles {Ty : Type} (tc : TypeCells Ty) (t : Ty) (v : Owned) : List (ObjId × Ty) :=
-  v.handlePaths.filterMap fun l =>
-    match v.at? l, typeAtPath tc t v l with
-    | some (.handle o), some e => if tc.handle e then (tc.state e).map (o, ·) else none
-    | _, _ => none
-
-/-- `typedHandles` of a value a place holds. A reference holds none. -/
-def Held.typedHandles {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Held → List (ObjId × Ty)
-  | .owned v => Kernel.typedHandles tc t v
-  | _ => []
+/-! ## The types of the handles a row hands on -/
 
 section
 variable {Ty : Type} [DecidableEq Ty]
@@ -499,17 +475,12 @@ def handlesFound (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (before : Nat �
     | _, some t, some h => h.typedHandles c.tc t
     | _, _, _ => []
 
-/-- The typed handles of a call's arguments, each at its parameter's type. -/
-def handlesPassed (tc : TypeCells Ty) (prog : OwnProgram Ty) (f : Nat) (args : List (String × Held)) :
-    List (ObjId × Ty) :=
-  ((paramTys prog f).zip args).flatMap fun (t, _, h) => h.typedHandles tc t
-
 /-- The typed handles an event hands on that its written accesses do not say
 the origin of: those of the value an operation gives, which its last access
 leaves or the creation's control carries; those of the arguments of a call, an
 update and a start, a self-tail call's as its last accesses leave them in their
-temporaries; those of a returned value; and the object of a further
-handle or of a begun statement, at the state type of the handle it is written
+temporaries; those of each returned value, at the type of its result; and the
+object of a further handle or of a begun statement, at the state type of the handle it is written
 to read. -/
 def handlesHandedOn {P : Type} (kw : ReadWidths) (c : Ctx Ty) (prog : OwnProgram Ty) (st : AState Ty)
     (before : Nat → Option Store) (accs : List Access) (ctl : Control P) (k n : Nat) (e : Ev Ty) :
@@ -525,7 +496,7 @@ def handlesHandedOn {P : Type} (kw : ReadWidths) (c : Ctx Ty) (prog : OwnProgram
       match (paramTys prog f)[i]?, leftAt before accs (n + (evAccesses kw c st k e).length - args.length + i) with
       | some t, some h => h.typedHandles c.tc t
       | _, _ => []
-  | .ret _ _, .ret [v] => (c.body.result.map (typedHandles c.tc · v)).getD []
+  | .ret _ _, .ret vs => (c.body.results.zip vs).flatMap fun (t, v) => typedHandles c.tc t v
   | .handle _ h, .share o _ _ | .atomicBegin _ h _, .atomicBegin o _ _ =>
     (((c.body.placeTy c.tc h).bind c.tc.state).map (o, ·)).toList
   | _, _ => []
@@ -544,7 +515,7 @@ def handleTypesKeptFrom {P : Type} (kw : ReadWidths) (c : Ctx Ty) (prog : OwnPro
 /-- Whether no operand of a program is a literal that is or holds a handle. No
 source literal does; #762 owes this of the bodies part L2 lowers, since a
 literal's shape (`fitsTy`) says nothing of the object it names. A named
-constant holds none by `storeHandles_start`. -/
+constant holds none (`Code.consts_static`). -/
 def literalsWithoutHandles (prog : OwnProgram Ty) : Bool :=
   prog.all fun b => b.nodes.all fun node => node.evs.all fun e => e.operands.all fun l =>
     l.lit?.all (·.handles.isEmpty)
@@ -724,18 +695,25 @@ def EndsByHost (t : History) : Prop :=
       d.strand = e.strand ∧ d.kind = .hostCall name args k ∧ e.kind = .ended
 
 /-- Clause 2 of `ReleasedExactlyOnce`, at the root's return with a handle-free
-status: the handles a trace gives are those it ends and those the states of
-shared objects still hold, each as often as they hold it, and an object whose
-state is still there to hold one has itself a handle that has not ended.
+status: the handles a trace gives, those of the objects that exist before the
+entry starts among them, are those it ends, those the states of shared objects
+still hold and those the bindings of the entry's caller hold, each as often as
+they hold it, and an object whose state is still there to hold one has itself
+a handle that has not ended.
+
+The entry's caller keeps what it lent: a handle in its storage is its own to
+end after the entry returns [PROG-3]. An entry that receives no reference to
+such storage leaves none there (`EntryStart.callerHandles_nil`).
 
 A state may hold a handle of its own object, or of an object whose state
 leads back to it [SHARE-1]. Such an object's life never ends [EXEC-2], and
 the execution returns with these handles, and no others, left. An end by the
 host (`EndsByHost`) leaves the outstanding handles in place. -/
-def HandlesEndedOrKept {P : Type} (m : Machine P) : Prop :=
+def HandlesEndedOrKept {P : Type} (start : EntryStart) (m : Machine P) : Prop :=
   m.ended.isSome = true → (∀ v, m.ended = some (.owned v) → v.handles = []) →
     ¬ EndsByHost m.trace →
-    (∀ o, handlesGiven m.trace o = handlesEnded m.trace o + (stateHandles m.store).count o) ∧
+    (∀ o, handlesGiven m.trace o = handlesEnded m.trace o + (stateHandles m.store).count o +
+      (start.callerHandles m.store).count o) ∧
     ∀ o v, (Root.state o, v) ∈ m.store.roots → v.handleList ≠ [] →
       handlesEnded m.trace o < handlesGiven m.trace o
 
@@ -756,8 +734,10 @@ allocation an owned value holds is ended or freed once.
 
 - No handle is ended twice, and when the execution has ended by the root
   context's return, its status holding no handle, every handle has been ended
-  exactly once but those the states of shared objects hold, whose objects
-  have a handle left (`HandlesEndedOrKept`): a cycle of handles through states
+  exactly once but those the entry's caller holds in the storage it lent and
+  those the states of shared objects hold, whose objects
+  have a handle left (`HandlesEndedOrKept`): beside the caller's storage, a
+  cycle of handles through states
   is the one way a handle is left. An execution the host terminates or a host
   call ends ends with its handles as they are [HOST-2, EXEC-5], so the clause
   speaks of neither (`EndsByHost`); `Report.releasedOnce`
@@ -790,7 +770,7 @@ def ReleasedExactlyOnce : Prop :=
     R.premises m → RowsKeepHandles R → HostValuesHoldNoHandle R → ExitsWalkTheirType R → StartsWalkTheirType R →
     programReleasesOwners R.tc R.pr R.prog = true → ReturnedCopiesOwnNothing R →
     (∀ o, handlesEnded m.trace o ≤ handlesGiven m.trace o) ∧
-    HandlesEndedOrKept m ∧
+    HandlesEndedOrKept (Code.entryStart (P := P) R.code) m ∧
     (∀ (i n : Nat) (e : Event), m.trace[i]? = some e → e.kind = .free n →
       ∃ (d : Event) (a : Access), 0 < i ∧ m.trace[i - 1]? = some d ∧ d.strand = e.strand ∧
         d.kind = .access a ∧ a.kind = .consume) ∧

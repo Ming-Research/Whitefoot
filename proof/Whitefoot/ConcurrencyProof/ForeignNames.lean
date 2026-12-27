@@ -155,7 +155,8 @@ theorem kind_mono {N N' : StrandId → Prop} (more : ∀ z, N z → N' z) {k : E
     Kind N' o ids k := by
   cases k with
   | access => exact h
-  | refBind => exact fun a name eq => (h a name eq).imp id fun h => ⟨h.1, more _ h.2⟩
+  | refBind => exact fun a name eq =>
+      ⟨(h a name eq).1.imp id fun h => ⟨h.1, more _ h.2⟩, (h a name eq).2⟩
   | scopeEnd => exact h
   | start => exact ⟨h.1, more _ h.2⟩
   | join => exact h
@@ -245,7 +246,7 @@ theorem foreign (T : Two c env m s t x y) (values : StartArgsAreValues c) (he : 
   -- A binding above that takes a reference is one an access of the step names.
   suffices ∀ e ∈ stepEvents u v, e.names (.binding act name) → (∀ r ts b, e.kind ≠ .refBind r ts b) ∨
       Kind (fun z => ¬ Present m z) (m.originOf t) ids e.kind → False by
-    rcases made e he with fine | ⟨a', n', _, _, kind, _, d, there, acc, access, root⟩
+    rcases made e he with fine | ⟨a', n', _, _, kind, _, _, d, there, acc, access, root⟩
     · exact this e he names (.inr fine)
     · unfold Event.names at names
       rw [kind] at names
@@ -288,7 +289,7 @@ theorem foreign (T : Two c env m s t x y) (values : StartArgsAreValues c) (he : 
       · exact child (by rw [eq]; exact hi)
   · rename_i kind
     rw [kind] at fine
-    rcases fine act name names with eq | ⟨⟨i, eq⟩, absent⟩
+    rcases (fine act name names).1 with eq | ⟨⟨i, eq⟩, absent⟩
     · exact T.apart a (by rw [eq]; exact .inl (.of_owner own))
     · rw [eq] at a absent
       exact T.apart a (.inl (.fresh own absent))

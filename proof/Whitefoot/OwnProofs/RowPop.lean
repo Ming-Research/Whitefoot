@@ -112,11 +112,22 @@ theorem window_noProper (k : d.toRowRun.TakeAccesses pre p dest s prior)
     · rw [RowEditAccess.word_apart storage (Nat.ne_of_lt hi) addr] at covers
       contradiction
     · obtain ⟨c, ws, u, rfl, path, base'⟩ := wordPos_iff.mp isWord
-      obtain ⟨at', step⟩ := RowEdit.storage_word storage hi
-      rcases RowEdit.word_over path base' (.inr (wordPos_iff.mpr ⟨_, _, _, rfl, step, at'⟩)) covers with above | same
-      · rw [RowEditAccess.word_apart storage (Nat.ne_of_lt hi) base'] at above
-        contradiction
-      · exact word ⟨i, hi, by rw [same]⟩
+      have apart := RowEditAccess.word_apart storage (Nat.ne_of_lt hi) base'
+      obtain ⟨_, ⟨_, rfl, _⟩ | ⟨n, _, rfl, _⟩⟩ := wordPath_shape path
+      · rcases cover_one covers with above | same
+        · rw [apart] at above
+          contradiction
+        · exact word ⟨i, hi, by rw [same]⟩
+      · have deeper : c.below [Layout.lengths, n] = (c.below [Layout.lengths]).below [n] := by simp [Place.below]
+        rw [deeper] at covers
+        rcases cover_one covers with table | same
+        · rcases cover_one table with above | same
+          · rw [apart] at above
+            contradiction
+          · have paths' : k.window.path ++ [i] = c.path ++ [Layout.lengths] := congrArg Place.path same
+            have eq : i = Layout.lengths := (List.cons.inj (List.append_inj' paths' rfl).2).1
+            exact absurd hi (by rw [eq]; decide)
+        · exact word ⟨i, hi, by rw [deeper, same]⟩
   | elems b es =>
     have mem : b ∈ w.held.base := by rw [← base]; rfl
     obtain ⟨bt, bs⟩ := typed.2 b mem

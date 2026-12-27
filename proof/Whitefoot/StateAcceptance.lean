@@ -145,13 +145,21 @@ private def writesRecorded (c : SrcCode σ) (p : SPt) (st : State σ) (info : Ca
 
 /-- A continuation supplies a usable caller state only if its argument
 acts are formed, the evaluated arguments match the declaration and
-the arrival records each substituted write [CALL-6]. The same is asked of
-a start, which writes nothing: WAIT-3 passes every argument by value. -/
+the arrival records each substituted write [CALL-6]. No binding in scope has the
+name of a constant of the setting: the callee's clauses are asked in the
+caller's state, where a binding of that name would be read for the constant.
+TYPE-6 refuses such a binding only beside a constant live where it is declared.
+It accepts one beside another function's const generic or another module's
+constant of its spelling, so the reader has to give those constants names no
+binding has (`ChapterInput.consts`), or this refuses a program the draft
+accepts. The same is asked of a start, which writes nothing: WAIT-3 passes every
+argument by value. -/
 def unformedCalls (c : SrcCode σ) (states : List (SPt × State σ)) : List (SPt × String) :=
   (c.continuations ++ c.starts).filterMap fun (p, before, info) =>
     let formed := (states.lookup p).any fun st =>
       let here := st.applyAll before
-      st.actsFormed before && info.argumentsFormed here && writesRecorded c p here info
+      st.actsFormed before && info.argumentsFormed here && writesRecorded c p here info &&
+        here.bindingsApart (here.names.map (·.1))
     if formed then none else some (p, info.callee)
 
 /-- The points whose state a step does not give: the transfer into the point

@@ -10,7 +10,8 @@ import Whitefoot.Interface.Relations
 Each program is run from its whole source, with the sites the judgments derive
 for it (`siteCodeOf`), under the choice that takes no site and the one that
 takes every site. Each execution ends as the source without sites does, with
-the same store, end and external history, and its bindings held the values
+the same store apart from ended member-local references, the same end and
+external history, and its bindings held the values
 listed before their scope ended, each reference among them as valid as the
 source's (`refValid`). The short programs run on every schedule, the
 others on three: the first strand that can step, the last one, and the two in
@@ -145,11 +146,18 @@ def shown (vs : Seen) : String :=
 def standing (m : Machine SourcePt) : String :=
   s!", ended {m.ended.isSome}, stopped at {reprStr (m.strands.map fun st => (st.id, st.frames.map (·.point)))}"
 
-/-- A machine without what its reference variables hold. No edge releases one
-(`codeOf`), so the source's store keeps that of a scope that ended, and a
-member's own goes with its activation. What a watched one held is compared. -/
-def withoutRefs (m : Machine SourcePt) : Machine SourcePt :=
-  { m with store := { m.store with roots := m.store.roots.filter (·.2.targets.isNone) } }
+/-- No edge releases a reference variable (`codeOf`). The source store can
+therefore retain a reference declared inside a member's block after that
+block ends. In the site execution it goes with the member's activation. -/
+def innerRoots (c : SiteCode) : List Root :=
+  match c.base.source.fn? "main" with
+  | none => []
+  | some f => (c.sites.filter (·.fn == "main")).flatMap fun s =>
+      s.solo.flatMap fun m => (declaredInside m f).map (Root.binding ([], 0))
+
+def withoutRefs (roots : List Root) (m : Machine SourcePt) : Machine SourcePt :=
+  { m with store := { m.store with roots := m.store.roots.filter fun (r, h) =>
+      h.targets.isNone || !roots.contains r } }
 
 /-- What is wrong with a program's executions. -/
 def wrong (p : Program) : List String :=
@@ -161,8 +169,9 @@ def wrong (p : Program) : List String :=
   | some (vs, ref) =>
     let start := Machine.start c
     let first := last ps ps.none start
+    let expectedEnd := withoutRefs (innerRoots c) ref
     let alike := fun (seen : Seen) (m : Machine SourcePt) =>
-      endsAlike (some (withoutRefs ref)) (withoutRefs m) && seen == vs && !racesE m.trace.toList
+      endsAlike (some expectedEnd) m && seen == vs && !racesE m.trace.toList
     (if c.sites.isEmpty then [s!"{p.name}: no site"] else []) ++
       (if ref.ended.isSome && vs.values == expected then []
         else [s!"{p.name}: the source ends otherwise, with {shown vs}{standing ref}"]) ++
@@ -252,7 +261,7 @@ def programs : List Program := [
   { name := "a reference to a part of what an outer reference leads to",
     source := mainOf [array "a" 3, "  let x = 4_u64;", "  let r = &a;", "  let q = &x;", "  set q = &r^[1_u64];",
       "  let z = 3_u64;", "  let v = q^;"],
-    watch := [("z", [5], u64V 3), ("v", [6], u64V 0)], every := true,
+    watch := [("q", [3], refToElement [0] 1), ("z", [5], u64V 3), ("v", [6], u64V 0)], every := true,
     sites := some [{ fn := "main", first := [4], count := 2 }] },
   { name := "two declarations", source := mainOf ["  let x = 1_u64;", "  let y = 2_u64;"],
     watch := [("x", [0], u64V 1), ("y", [1], u64V 2)], every := true },
@@ -356,14 +365,40 @@ def beside (name : String) (first : List String) (n : Nat) (body : List String) 
   ({ name, source := mainOf (["  let x = 0_u64;", array "a" 3] ++ first ++ [s!"  if x == {n}_u64 \{"] ++ body ++
       ["  }", "  let z = 1_u64;"]), watch }, { fn := "main", first := [first.length + 2], count := 2 })
 
+def localTarget : Program × SourceSite :=
+  beside "a branch that rebinds a reference to its own binding" ["  let r = &x;"] 0
+    ["    let t = 1_u64;", "    set r = &t;"] [("r", [2], refTo "t" [3, 0, 0])]
+
+/-- Force the refused site on every schedule. The source leaves an invalid
+reference to `t`, while the starter keeps its old reference to `x` throughout.
+Compare that binding separately and require the rest of the result to agree. -/
+def localStaysInside : Bool :=
+  let (p, site) := localTarget
+  let c : SiteCode := ⟨codeOf p.source, [site]⟩
+  let r := Place.binding ([], 0) (binderName "r" [2])
+  let old := refTo "x" [0]
+  let ps := p.watching
+  let start := Machine.start c
+  match reference p with
+  | none => false
+  | some (vs, ref) =>
+    ref.ended.isSome && vs.valid == [some false] &&
+      [({} : Env), taking].all fun env =>
+        walk c env.unordered
+          (fun m => staysLocal c env.unordered m && (m.store.get? r).all (· == old))
+          (last ps) (fun seen m => seen == [some (old, true)] && !racesE m.trace.toList &&
+            endsAlike (some (withoutRefs [r.root] ref)) (withoutRefs [r.root] m))
+          100 (last ps ps.none start) start
+
+#guard localStaysInside
+
 /-- The hand-backs that lose whether a reference is valid, each with whether
 only the overlap does. -/
 def invalid : List ((Program × SourceSite) × Bool) := [
   (beside "a branch that rebinds a reference and then ends it" ["  let r = &x;"] 0
     ["    set r = &a[0_u64];", "  " ++ DerivedSites.refill]
     [("r", [2], refToElement [1] 0)], false),
-  (beside "a branch that rebinds a reference to its own binding" ["  let r = &x;"] 0
-    ["    let t = 1_u64;", "    set r = &t;"] [("r", [2], refTo "t" [3, 0, 0])], false),
+  (localTarget, false),
   (beside "a branch not taken, over a reference that ended" ["  let r = &a[0_u64];", DerivedSites.refill] 1
     ["    set r = &x;"] [("r", [2], refToElement [1] 0)], false),
   (({ name := "a reference to an element beside a write of the whole array",

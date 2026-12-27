@@ -21,13 +21,13 @@ verdict, whatever the callees' definitions; so strengthening a requirement
 or a postcondition, a change of the boundary, is a change every caller
 sees. -/
 def CallReadsBoundaryOnly : Prop :=
-  ∀ (T K : Type) [DecidableEq T] [ContractReads K] (p q : Prog T K) (self : Boundary T K)
+  ∀ (T K : Type) [DecidableEq T] [TypeSys T] [ContractReads K] (p q : Prog T K) (self : Boundary T K)
     (st : OverlapAt T) (i : Nat) (site : CallSite),
     boundaryOf p site.callee = boundaryOf q site.callee →
     callCheck p self st i site = callCheck q self st i site
 
 theorem callReadsBoundaryOnly : CallReadsBoundaryOnly := by
-  intro T K _ _ p q self st i site h
+  intro T K _ _ _ p q self st i site h
   unfold callCheck
   rw [h]
 
@@ -37,11 +37,11 @@ strand is stuck for a reason chapter 9's judgments exclude (`L6Stuck`). This
 is the form the first safety theorem (part L14) takes it in. -/
 def CallStepsProgress : Prop :=
   ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
-    (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
+    (tc : TypeCells T) (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
     (m : Machine P) (s : StrandId) (why : String),
     Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
     MembersRealized c prog r → SuppliedCodeConfined c prog r →
-    ValuesWellTyped c prog r env → TypeValuesExact r →
+    ValuesWellTyped tc c prog r env → TypeValuesExact tc r →
     ReturnsLeaveNoReleaseWork c env → DestinationsExist c env → ChildrenJoinedBeforeLeave c env →
     Reaches c env (Machine.start c) m → stepStrand c env m s = .stop (.stuck why) → ¬ L6Stuck why
 
@@ -56,59 +56,93 @@ def CompletesByReturn : Prop :=
     Reaches c env (Machine.start c) m → st ∈ m.strands → fr ∈ st.frames →
     prog.fn? fn = some f → f.body = some b → r.site fr.point ≠ some (fn, b.normalExit)
 
-/-- EFF-2, EFF-5 and HOST-3: rows compose. Given part L4's effect-cover
-lemma (`RowCoverHyp`), every access the row of a running frame of an
-accepted program's function makes at a place its activation was passed
-(`PassedIn`), one of another activation or of the state of an object its
-caller opened, a callee's reference parameter included, lies under a machine place an entry of the function's declared row reaches in the
-store the access is made in (`Realization.reachedAt`): a write under a place
-of a write entry's path, a read under a place of an entry's path, at the number
-of the map's entries the path selects or at a word that says which place a
-position of the path selects. A return writes its results into the destinations its
-call named, which may be places the caller was passed itself: an update's
-target [OP-12] under a reference parameter of the caller. Such a place lies under a write
-entry of the caller's row where the call names it, since the caller's node
-contributes the target's path, which its body exhibits, and the destination
-is a place of that path (`DestinationsRealized`). The frame a call begins
-keeps the places the call named, whatever a position of the path holds when
-it returns. A host's writes are `HostCallWithinRow`'s.
+/-- EFF-2, EFF-5 and HOST-3: rows compose. What a step of an accepted
+program's function does at the places its activation was passed (`PassedIn`),
+one of another activation or of the state of an object its caller opened,
+lies under the function's declared row:
 
-An entry states a path its body exhibits below it by their written steps, so
-the place it reaches is above the exhibited one only where paths resolve step
-by step (`PathsResolveByStep`), which speaks of the nodes a body's entry
-reaches: hence the premises on where control goes. -/
+- every access of the step's row, under a machine place an entry reaches in the
+  store the access is made in (`Realization.reachedAt`): a write under a write
+  entry's, a read under an entry's, at the number of the map's entries the path
+  selects or at a word that says which place a position of the path selects;
+- every place the step's call writes after its row (`Control.callWrites`), the
+  destination of each result and what a host writes through the arguments,
+  under a place a write entry names at the calling step. An update's target
+  [OP-12] and an argument's referent may be under the caller's own reference
+  parameters.
+
+The two covers of what the body exhibits are premises, each proved of every
+program that meets its own (`rowCover_of_views`, `writtenBackCovered`). They
+speak of each cut of an exhibited path, and an entry that states the path is one
+of these.
+
+The cells an overlap site's join writes are not spoken of [PAR-4] (#1890). The
+reads of a waiting guard are not a step of a running frame:
+`GuardReadsDeclared` speaks of them. -/
 def CallRowComposes : Prop :=
   ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
     (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
     (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat)
     (f : Fn T K) (b : BodyView T) (store : Store) (evs : List RowEvent) (ctl : Control P),
-    Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
-    MembersRealized c prog r → SuppliedCodeConfined c prog r → PathsResolveByStep prog r →
-    RowCoverHyp c env prog r → RunningFrame c env m s st fr → r.site fr.point = some (fn, i) →
-    prog.fn? fn = some f → f.body = some b →
+    Accepted prog r.states → RowCoverHyp c env prog r → WrittenBackCoveredAt c env prog r m →
+    RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f → f.body = some b →
     execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
     (∀ (n : Nat) (a : Access) (now : Store), (RowEvent.accesses evs)[n]? = some a →
       rowStoreBefore c m st fr n = some now → PassedIn (r.states fn i).opened now fr.act a.place →
       ∃ e ∈ f.boundary.row, (a.writes = true → e.cat = .writes) ∧
         ∃ q ∈ r.reachedAt m now fr fn i a.writes ⟨.refParam e.root, e.steps⟩, q.covers a.place = true) ∧
-    ∀ (entry : P) (args : List (String × Held)) (dests : List Place) (resume : P),
-      ctl = .call entry args dests resume →
-      ∀ d ∈ dests, PassedIn (r.states fn i).opened m.store fr.act d →
-        ∃ e ∈ f.boundary.row, e.cat = .writes ∧
-          ∃ q ∈ r.placesAt m fr fn i ⟨.refParam e.root, e.steps⟩, q.covers d = true
+    ∀ d ∈ ctl.callWrites, PassedIn (r.states fn i).opened m.store fr.act d →
+      ∃ e ∈ f.boundary.row, e.cat = .writes ∧
+        ∃ q ∈ r.placesAt m fr fn i ⟨.refParam e.root, e.steps⟩, q.covers d = true
 
 /-- What a function's row and contract say of two places at a node holds at
 machine `m`: at every running frame there, two resolved places `rowApart`
-holds apart at the node are apart in the machine's store (`RowApartOn`). -/
-def RowApartHoldsAt {T K C P : Type} [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env)
+holds apart at the node are apart in the machine's store, as a call reaches them
+too (`RowApartOn`). -/
+def RowApartHoldsAt {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env)
     (prog : Prog T K) (r : Realization T P) (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
-    RowApartOn f.boundary (r.states fn i) (r.val m fr) m.store fr.act
+    RowApartOn (fun _ => True) f.boundary (r.states fn i) (r.val m fr) m.store fr.act
+
+/-- `RowApartHoldsAt` of the parameters whose arguments are kept up to machine
+`m` (`ParamKept`): of two reference parameters, both. Beside a named constant
+or the state an atomic statement opens it speaks of every one. -/
+def KeptRowApartAt {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env)
+    (prog : Prog T K) (r : Realization T P) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K),
+    RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
+    RowApartOn (ParamKept m f.boundary) f.boundary (r.states fn i) (r.val m fr) m.store fr.act
+
+/-- Where no permission was taken, that is all of `RowApartHoldsAt`. -/
+theorem KeptRowApartAt.all {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {c : C} {env : Env}
+    {prog : Prog T K} {r : Realization T P} {m : Machine P} (h : KeptRowApartAt c env prog r m) (inOrder : NoneTaken m) :
+    RowApartHoldsAt c env prog r m :=
+  fun s st fr fn i f run site hf p q ps qs y _ => h s st fr fn i f run site hf p q ps qs y fun _ _ _ _ => ⟨.inr inOrder, .inr inOrder⟩
+
+/-- The same of a range whose upper end the length of its window may have
+passed (`RowRangesApartOn`), at every running frame of machine `m`. -/
+def RowRangesApartHoldsAt {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env)
+    (prog : Prog T K) (r : Realization T P) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K),
+    RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
+    RowRangesApartOn f.boundary (r.states fn i) (r.val m fr) m.store fr.act
+
+/-- The entries of a function's row at one parameter that EFF-5 compares are
+apart at every running frame of machine `m` (`OwnEntriesApart`).
+`CallProof.ownEntriesApart` proves it from the premises of `RowApartSound`. -/
+def OwnEntriesApartHoldsAt {T K C P : Type} [DecidableEq T] [Code C P] (c : C) (env : Env)
+    (prog : Prog T K) (r : Realization T P) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K),
+    RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
+    OwnEntriesApart f.boundary (r.states fn i) (r.val m fr) m.store fr.act
 
 /-- EFF-5, clause 1, and STATE-6: two places of different roots that a
 function's row and contract hold apart (`rowApart`) are apart at any running
-frame of it, in an execution of code that realizes an accepted program. The
+frame of it, in an execution of code that realizes an accepted program
+(`KeptRowApartAt`). It says so of every parameter where no parallel group's
+permission was taken in the execution (`KeptRowApartAt.all`), and of those the
+function's row names otherwise. The
 premises speak of the program's reading, of the machine `m` at turn `p` of an
 execution (`RunTo`) and of those passed on the way to it, so an induction over
 the execution can take it for the answers at `m`.
@@ -128,7 +162,10 @@ its starter's covers [WAIT-2], and the entry's first activation those the call
 beside a named constant is apart since no call passes a constant to a
 parameter its callee writes (`ConstArgsUnwritten`, CONST-2), and one beside
 the state an atomic statement of the function opens by
-`ParametersMissOpenedStatesAt`. -/
+`ParametersMissOpenedStatesAt`. A callee's parameter its row names is passed
+storage of the caller's own, or of a parameter the caller's row names in turn
+(`CallProof.caller_names`), so what the two kinds of execution keep goes from
+caller to callee. -/
 def RowApartSound : Prop :=
   ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
     (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (e : EntryCall T) (ms : Nat → Machine P) (p : Nat),
@@ -137,9 +174,9 @@ def RowApartSound : Prop :=
     PathsResolveByStep prog r → (∀ fn i, LawfulCells (r.states fn i).tc) → RunTo c env ms p →
     (∀ n, Reaches c env n (ms p) →
       CoverPositionsKeptAt c env prog r n ∧ ParametersMissOpenedStatesAt c env prog r n) →
-    (∀ n src n', stepAt c env n src = some n' → Reaches c env n' (ms p) → AnswersHoldAt c env r n) →
+    (∀ n src n', stepAt c env n src = some n' → Reaches c env n' (ms p) → CallsJudgedTrulyAt c env prog r n) →
     EntryCallMade c prog r e → ArgumentsStillSelectAt c env prog r e ms p →
-    RowApartHoldsAt c env prog r (ms p)
+    KeptRowApartAt c env prog r (ms p)
 
 /-- EFF-5: the arguments of a call of an accepted program do not interfere, at
 one machine. Where the state's own answers and the row's are true there
@@ -241,9 +278,9 @@ its scrutinee's type by exactly one arm, given that the types' values are
 what part L3 says they are and that the labels are of the type's kind
 (`LabelsOfType`). -/
 def MatchSelectsExactlyOne : Prop :=
-  ∀ (T P : Type) [TypeSys T] (r : Realization T P) (t : T) (arms : List (List Label))
-    (hasElse : Bool) (v : Owned),
-    TypeValuesExact r → LabelsOfType t arms → err2Check t arms hasElse = none → TypeSys.values t v →
+  ∀ (T P : Type) [DecidableEq T] [TypeSys T] (tc : TypeCells T) (r : Realization T P) (t : T)
+    (arms : List (List Label)) (hasElse : Bool) (v : Owned),
+    TypeValuesExact tc r → LabelsOfType t arms → err2Check t arms hasElse = none → fitsTy tc t v = true →
     armsSelecting (r.variantOf t v) v.intValue arms hasElse = 1
 
 /-- ERR-3: the forwarding construct dispatches its operand's variant. Read by
@@ -436,11 +473,12 @@ def callEnd {P : Type} : Control P → Option (CallEnd P)
 /-- Code `c'` is code `c` with the call at node `j` of function `fn`
 deduplicated with the call at node `i` of the same activation: it copies the
 results that call's destinations `src` hold to its own destinations `dst` and
-goes on where the call would resume. Every other row, the entry and the named
-constants are `c`'s. -/
+goes on where the call would resume. Every other row, the entry, what it
+receives and the named constants are `c`'s. -/
 def DedupedAt {T C P : Type} [Code C P] (c c' : C) (r : Realization T P) (fn : String) (i j : Nat) :
     Prop :=
   Code.entry c' = Code.entry c ∧ Code.consts (P := P) c' = Code.consts (P := P) c ∧
+  Code.entryStart (P := P) c' = Code.entryStart (P := P) c ∧
   (∀ pt act, r.site pt ≠ some (fn, j) → Code.rowAt c' pt act = Code.rowAt c pt act) ∧
   ∀ pt act, r.site pt = some (fn, j) →
     ∃ (src dst : List Place) (resume : P), src.length = dst.length ∧

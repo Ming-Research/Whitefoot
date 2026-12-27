@@ -47,7 +47,7 @@ pub(super) fn contradictory_successes_under(
         None,
         CompilerLimits::default(),
         FrontEnd::under(rule_set),
-        crate::VerdictScope::BUNDLE,
+        crate::VerdictScope::Bundle,
         |program, _| Ok(program.contradictory_successes(&functions)),
     )
     .map_err(|failure| failure.to_string())
@@ -385,17 +385,21 @@ pub(super) fn run() -> &'static Run {
 
 /// Every pair only the draft's rules carry out: those of its shared-state
 /// rules, of its relation formation, of the new checker's answers, of its
-/// judgment of a contract, of its limits on carried invariants and on generic
-/// expansion, of the carried invariants themselves, of separation
-/// certificates, of a type that contains itself and of the references a loop
-/// header describes.
+/// judgment of a contract and of a binding, of equalities over a ceiling, of
+/// its limits on carried invariants and on generic expansion, of the carried
+/// invariants themselves, of separation certificates, of a type that contains
+/// itself, of the references a loop header describes and of the facts a goal
+/// lost on the way to it.
 fn draft_pairs() -> impl Iterator<Item = &'static RepairPair> {
     super::draft_shared_state::DRAFT_SHARED_STATE
         .iter()
         .chain(super::draft_relations::DRAFT_RELATIONS)
+        .chain(super::draft_oversized::DRAFT_OVERSIZED)
         .chain(super::draft_sources::DRAFT_SOURCES)
         .chain(super::place_separations::DRAFT_SEPARATIONS)
         .chain(super::draft_carried_limit::DRAFT_CARRIED_LIMIT)
+        .chain(super::draft_bindings::DRAFT_BINDINGS)
+        .chain(super::draft_equalities::DRAFT_EQUALITIES)
         .chain(super::draft_contradictory_contracts::DRAFT_CONTRADICTORY_CONTRACTS)
         .chain(super::draft_certificates::DRAFT_CERTIFICATES)
         .chain(super::draft_types::DRAFT_TYPES)
@@ -406,7 +410,7 @@ fn draft_pairs() -> impl Iterator<Item = &'static RepairPair> {
 }
 
 /// Checks the draft's pairs [`draft_pairs`], one pair of the grammar both rule
-/// sets share and those of two places that both give, under the draft's rules
+/// sets share, and those of two places and of a lost fact that both give, under the draft's rules
 /// once for the whole test binary.
 pub(super) fn draft_run() -> &'static Run {
     static RUN: OnceLock<Run> = OnceLock::new();
@@ -416,7 +420,8 @@ pub(super) fn draft_run() -> &'static Run {
             .chain(std::iter::once(
                 &super::common_syntax::SUFFIXED_CONST_ARGUMENT,
             ))
-            .chain(super::place_separations::SEPARATIONS);
+            .chain(super::place_separations::SEPARATIONS)
+            .chain(super::draft_lost_facts::draft_lost_facts());
         let results = checked(pairs, RuleSet::Draft, &mut printed);
         Run {
             printed,
@@ -540,6 +545,7 @@ const fn reason_label(reason: RelationRefusal) -> &'static str {
         RelationRefusal::NoTwoVersions => "NoTwoVersions",
         RelationRefusal::NotAVariant => "NotAVariant",
         RelationRefusal::NotAnEqualityType => "NotAnEqualityType",
+        RelationRefusal::BinderOperand => "BinderOperand",
         RelationRefusal::BinderUnread => "BinderUnread",
         RelationRefusal::ManyBinders => "ManyBinders",
         RelationRefusal::ConflictingVariants => "ConflictingVariants",

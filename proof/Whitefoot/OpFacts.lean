@@ -83,6 +83,10 @@ structure FactCtx where
   targs : List Ty := []
   itvs : List (Option Itv) := []
   floats : List (Option Nat) := []
+  /-- Which operands' values are a const generic, or a const expression that
+  names one [CONST-1], whose integer the instance does not fix, a symbolic
+  instance's alone [REL-2]. -/
+  generics : List Bool := []
   deriving Repr
 
 namespace FactCtx
@@ -105,6 +109,10 @@ def isConst (c : FactCtx) (i : Nat) : Bool :=
     (match c.floats[i]? with
      | some (some _) => true
      | _ => false)
+
+/-- Whether the value of operand 0 or operand 1 is, at a symbolic instance, a
+const generic or a const expression that names one. -/
+def byGeneric (c : FactCtx) : Bool := c.generics.getD 0 false || c.generics.getD 1 false
 
 end FactCtx
 

@@ -17,7 +17,8 @@ A formal member's row and contract are the callable boundary; an actual may refi
 - replaced: Requiring an owned result of a function formal to be fresh was on main; the owner changed it, because it rested on the removed history of owned values and kept ordinary functions that return ownership out of the common callable boundary.
 
 ### decision frame-discharges-unwritten-places
-A binding discharges an interface `ensures` that one integer place or measure ends equal to its entry value when the actual's declared row writes nothing overlapping that place.
+The draft judges a binding as one call of the actual, so any place it does not write keeps its value; the active rules discharge only an `ensures` that one integer place or measure is unchanged.
+- replaced: comparing the two contracts clause by clause under the draft, with a special case for one integer's equality, was on main; the owner changed it, because it refused correct bindings such as a pure actual for `slot^ >= entry(slot)^`.
 - replaced: Requiring the actual to state each such equality in its own `ensures` was on main; the owner changed it, because Halo's host call writes the stack while keeping its length, and a pure Stop implementation keeps that length with no entry clause it may write.
 - rejected: an agent proposed letting implementations declare wider rows than their bodies show; the owner rejected it, because it weakens exact effects for every function only to express a guarantee the absence of writes already gives.
 - rejected: an agent proposed making stubs perform a dummy write; the owner rejected it, because a conforming program would then change runtime state only to justify an erased frame guarantee.

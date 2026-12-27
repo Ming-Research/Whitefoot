@@ -84,6 +84,10 @@ def expected : List (String × Source × List Listed) := [
   ("each iteration writes one element", mainOf (array "a" 3 :: times 3 ["    set a[0_u64] = i;"]), []),
   ("an element beside the binder's", mainOf (array "a" 4 :: times 3 ["    let k = i + 1_u64;", "    set a[k] = i;"]),
     [([1], 1, .loop)]),
+  ("the same by a wrapping sum that does not wrap [OP-17]", mainOf (array "a" 4 ::
+    times 3 ["    let k = i +wrap 1_u64;", "    if k < 4_u64 {", "      set a[k] = i;", "    }"]), [([1], 1, .loop)]),
+  ("the same bounded by the sum's own facts alone (#2138)",
+    mainOf (array "a" 4 :: times 3 ["    let k = i +wrap 1_u64;", "    set a[k] = i;"]), []),
   ("a multiple of the binder's",
     mainOf (array "a" 6 :: times 3 ["    let k = i * 2_u64;", "    set a[k] = i;"]), [([1], 1, .loop)]),
   ("an offset each iteration computes alike",
@@ -169,6 +173,13 @@ def expected : List (String × Source × List Listed) := [
   ("the same element by its own name", through "a", [([1], 2, .run), ([2], 1, .loop)]),
   ("a call of a function with no source body (#2138)", taking "host_one", [lets]),
   ("a call of a function with one", taking "one", [lets, ([2], 2, .run)]),
+  ("the binder's element, written by a call (#2138)",
+    programOf (["fn put(s: &u64, v: u64) -> result: unit writes(s) {", "  set s^ = v;", "  return unit;", "}",
+      "fn main() -> result: u64 pure {", array "a" 3] ++ times 3 ["    put(s: &a[i], v: i);"] ++
+      ["  let x = a[0_u64];", "  return x;", "}"]), []),
+  ("a declaration by a conditional (#2138)",
+    mainOf (words ++ ["  let z = if x == 1_u64 {", "    give 3_u64;", "  } else {", "    give 4_u64;", "  }",
+      "  set y = 1_u64;"]), [lets]),
   ("the same without the reference", mainOf (words ++ ["  let z = 1_u64;", "  set y = 1_u64;"]),
     [([0], 3, .run)])]
 

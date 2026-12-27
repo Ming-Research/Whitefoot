@@ -179,7 +179,8 @@ def formedFrom (f : SourceFn) (r : String) : Option (SPos × Tree) :=
 
 /-- Whether a call in the statement at a position may change a binding before
 the statement's offsets are evaluated: any call but one of an operation or a
-construction. -/
+construction. The offsets of such a statement are then not read, though nothing
+a call is given may change most of them (#2138). -/
 def callsOut (prm : RowParams) (src : Source) (f : SourceFn) (p : SPos) : Bool :=
   match stmtAt f.body p with
   | some s => s.stmt.own.any fun n => n.prod == "call" &&

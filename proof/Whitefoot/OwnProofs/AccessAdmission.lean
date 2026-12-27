@@ -80,7 +80,7 @@ theorem not_constant (d : RowPart C P Ty) {z : Place} (write : z ∈ writeEntryP
   obtain ⟨callers, stack⟩ := d.running.2.2.2.2.2
   have below := d.reached.stack d.running.2.1 d.running.2.2.1
   rw [stack] at below
-  exact writesNotConstant d.reached callers [] d.f _ (OpenStates.running_agrees d.history d.running stack).2 below
+  exact writesNotConstant callers [] d.f _ (OpenStates.running_agrees d.history d.running stack).2 below
     d.fn d.j d.b d.point d.body z write c
 
 section Cut
@@ -242,7 +242,13 @@ theorem write_admitted (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = t
       cases h : d.st.holding with
       | nil => rw [h] at held; cases held
       | cons => rfl
-    simp only [Strand.writes, Strand.reach, some_, StrandReach.writeHolding, free, Bool.false_eq_true, ↓reduceIte]
+    have first : d.st.holding.take 1 = d.st.holding := by
+      rcases ((reached_strands d.reached.1 d.reached.2.2.1).2.2 d.st strand).holding with none_ | ⟨_, one⟩
+      · rw [none_]
+        rfl
+      · rw [one]
+        rfl
+    simp only [Strand.writes, Strand.reach, some_, StrandReach.writeHolding, free, Bool.false_eq_true, ↓reduceIte, first]
     exact List.contains_iff_mem.mpr held
 
 end Cut

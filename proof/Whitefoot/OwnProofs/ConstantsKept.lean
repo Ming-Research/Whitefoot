@@ -191,8 +191,15 @@ theorem spares_cons {k : EvKind} {ks : List EvKind} (h : k.spares) (hs : ∀ x �
   · exact h
   · exact hs x hx
 
-theorem spares_reads (acts : List ActId) (i : Nat) :
-    ∀ k ∈ acts.map (fun a => EvKind.access { kind := .read, place := copyPlace a i }), k.spares := by
+theorem spares_accesses {acts : List ActId} {ks : List EvKind}
+    (reads : ∀ k ∈ ks, ∃ a ∈ acts, ∃ j, k = .access { kind := .read, place := copyPlace a j }) :
+    ∀ k ∈ ks, k.spares := by
+  intro k hk
+  obtain ⟨_, _, _, rfl⟩ := reads k hk
+  exact spares_read _
+
+theorem spares_reads (acts : List ActId) (x : CellPart) :
+    ∀ k ∈ acts.map (fun a => EvKind.access { kind := .read, place := x.copy a }), k.spares := by
   intro k hk
   obtain ⟨a, _, rfl⟩ := List.mem_map.mp hk
   exact spares_read _
@@ -614,8 +621,7 @@ theorem Kept.inOrder {a : Machine P} {o : StrandId} {site : Nat} :
     rw [inOrderMembers_cons]
     exact Kept.inOrder rest _ (i + 1) (h.keeps ⟨bindArgs_consts _ _ _, rfl, fun c => c⟩)
 
-theorem reduceCell_keeps {m n : Machine P} {y : StrandId} {r : StrandReach} {acts : List ActId} {i : Nat}
-    {cl : Cell} (ok : reduceCell m y r acts i cl = .ok n) : Keeps m n := by
+theorem reduceCell_keeps {m n : Machine P} {y : StrandId} {r : StrandReach} {acts : List ActId} {cl : CellPart} (ok : reduceCell m y r acts cl = .ok n) : Keeps m n := by
   simp only [reduceCell] at ok
   split at ok
   · split at ok
@@ -628,15 +634,11 @@ theorem reduceCell_keeps {m n : Machine P} {y : StrandId} {r : StrandReach} {act
     · cases ok
       exact Keeps.emit _ _ _ (spares_reads _ _)
 
-theorem reduceCells_keeps {y : StrandId} {r : StrandReach} {acts : List ActId} :
-    ∀ {cells : List Cell} {m n : Machine P} {i : Nat}, reduceCells m y r acts i cells = .ok n → Keeps m n
-  | [], _, _, _, ok => by cases ok; exact Keeps.refl _
-  | cl :: cs, m, n, i, ok => by
-    rw [reduceCells] at ok
-    split at ok
-    · rename_i _ first
-      exact (reduceCell_keeps first).trans (reduceCells_keeps ok)
-    · cases ok
+theorem reduceCells_keeps {y : StrandId} {r : StrandReach} {acts : List ActId} {cells : List Cell}
+    {m n : Machine P} {i : Nat} (ok : reduceCells m y r acts i cells = .ok n) : Keeps m n :=
+  Kernel.reduceCells_keeps (R := Keeps m) ok
+    (fun _ reads => Keeps.emit _ _ _ (spares_accesses reads))
+    (fun _ _ _ _ g first => g.trans (reduceCell_keeps first))
 
 theorem joinResults_keeps {y : StrandId} {r : StrandReach} :
     ∀ {ids : List StrandId} {m n : Machine P}, joinResults m y r ids = .ok n → Keeps m n
@@ -766,10 +768,17 @@ theorem constantsHost (s : StrandId) : HostWalk s (Kept (P := P)) where
 /-- The start owes no step. -/
 theorem pendingApart_start [Code C P] (c : C) : PendingApart (Machine.start c : Machine P) := by
   intro t ht
-  simp only [Machine.start, List.mem_singleton] at ht
+  simp only [Machine.start, Machine.startAt, List.mem_singleton] at ht
   subst ht
   intro _ he
   cases he
+
+/-- The start accesses no place. -/
+theorem spares_begin [Code C P] (c : C) : Spares (Machine.start c : Machine P) := by
+  intro e he
+  cases kind : e.kind with
+  | access a => exact absurd kind (Machine.start_event_access he a)
+  | _ => trivial
 
 end ConstantsKept
 
@@ -801,7 +810,7 @@ theorem reaches_spares_constants [Code C P] {c : C} {env : Env} {m : Machine P}
     (hr : Reaches c env (Machine.start c) m) {e : Event} (he : e ∈ m.trace.toList) {a : Access}
     (kind : e.kind = .access a) (writes : a.writes = true) (x : String) : a.place.root ≠ .constant x := by
   intro root
-  have h := (reaches_kept hr (pendingApart_start c)).clean (fun _ none => absurd none List.not_mem_nil) e he
+  have h := (reaches_kept hr (pendingApart_start c)).clean (spares_begin c) e he
   rw [kind] at h
   have no : a.place.root.isConstant = false := h writes
   rw [root] at no
@@ -829,7 +838,7 @@ theorem constantsHeld_same {Ty : Type} {tc : TypeCells Ty} {prog : OwnProgram Ty
 /-- In a store that holds the program's named constants, a constant has the
 shape of its declared type. -/
 theorem constantsHeld_fit {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {frames : List (Frame P)} {s u : Store} {c : String} {t : Ty}
+    {nodeOf : NodeMap P Ty} {frames : List (Frame P)} {s u : Store} {c : String} {t : Ty}
     (held : constantsHeld tc prog s = true) (type : stackRootTy prog nodeOf frames u (.constant c) = some t) :
     holdsFitExcept tc s t ⟨.constant c, []⟩ [] = true := by
   simp only [stackRootTy] at type

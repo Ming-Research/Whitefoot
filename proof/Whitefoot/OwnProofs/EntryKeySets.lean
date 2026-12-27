@@ -1187,16 +1187,16 @@ theorem joining_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
     rw [hfr']
     exact held.head rfl fun _ key => key.moved (f' := { g with point := next }) rfl hn1 hb hn2
 
-omit [DecidableEq Ty] in
 /-- A guard and the effect of an atomic statement write nothing. -/
-theorem atomic_keys (old : KeysHeld R m) {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P}
-    {g : Frame P} {rest : List (Frame P)} (hend : m.ended = none) (hs : m.strand? s = some st)
+theorem atomic_keys (reach : R.Reached m) (old : KeysHeld R m) {o : ObjId} {hd : Atomic}
+    {seen : List (Held × Nat)} {next : P} {g : Frame P} {rest : List (Frame P)} (hend : m.ended = none) (hs : m.strand? s = some st)
     (hc : st.completed = false) (hx : m.exhausted R.env = false) (hp : st.pending = [])
     (hm : st.mode = .atomic o hd seen next) (hfr : st.frames = g :: rest)
     (hwait : AtomicWait R.prog R.nodeOf g next) (h : stepStrand R.code R.env m s = .next m₂ e) : KeysHeld R m₂ := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have store : m₂.store = m.store := StackOrder.atomic_store hend hs hc hx hp hm h
-  obtain ⟨st', hstr, hid, _, hcase⟩ := atomic_out hend hs hc hx hp hm hfr h
+  obtain ⟨st', hstr, hid, _, hcase⟩ :=
+    atomic_out hend hs hc hx hp hm hfr ((reached_strands reach.1 reach.2.2.1).held_alone hs hm) h
   refine still_keys (st := st) old mem hstr hid (by rw [store]; exact .refl)
     (fun _ _ _ _ _ _ => .of_eq store) fun held => ?_
   rcases hcase with ⟨_, hfr', _⟩ | ⟨_, _, hfr', _⟩
@@ -1283,7 +1283,7 @@ theorem step_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R 
           exact control_keys reach run old running hfr res S
             (HostCalls.supplied_counts (funext hM1c) (HostCalls.supplied_at reach.1 running hcomp hex)) hss
     · exact joining_keys reach run old hend hs hcomp hexh hp hmode hfr hjoin hss
-    · exact atomic_keys old hend hs hcomp hexh hp hmode hfr hwait hss
+    · exact atomic_keys reach old hend hs hcomp hexh hp hmode hfr hwait hss
     · exact resume_keys reach run old hend hs hcomp hexh hp hfr hmode hss
 
 /-- At every machine of an agreed run the key sets each frame's arguments
@@ -1294,12 +1294,28 @@ theorem keysHeld (reach : R.Reached m) (run : R.AgreedRun m) :
   induction run with
   | start _ _ =>
     intro y hy
-    simp only [Machine.start, List.mem_singleton] at hy
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
     subst hy
     refine StackKeys.none.push ?_ fun _ h => (by cases h)
-    rintro q ⟨_, _, _, _, _, p, _, v, saved, _⟩
-    obtain ⟨_, _, _, root, _⟩ := Machine.start_root?_some saved
-    cases root
+    rintro q ⟨fn, j, b, pt, body, p, _, v, saved, selects⟩
+    have he : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.1
+    change R.nodeOf (Code.entry R.code) = some (fn, j) at pt
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (he.symm.trans pt))
+    obtain ⟨ts, targets⟩ := selectors_targets selects
+    obtain ⟨_, arg, _⟩ := StartState.reference saved targets
+    have args := (StartState.realized reach.1).args b body
+    obtain ⟨y, t, par, named⟩ := StartState.reference_names reach.1 body arg (by rw [targets]; rfl)
+    obtain ⟨w, one, two, _⟩ := entry_pair args.names args.copies par
+    have nd := (Code.entryStart_formed (P := P) R.code).args
+    have same : v = w := by
+      have found := EntryStart.lookup_of_mem nd arg
+      rcases named with eq | eq
+      · rw [eq, EntryStart.lookup_of_mem nd one] at found
+        exact (Option.some.inj found).symm
+      · rw [eq, EntryStart.lookup_of_mem nd two] at found
+        exact (Option.some.inj found).symm
+    subst same
+    exact List.all_eq_true.mp (args.values.selectors y t par v one) q selects
   | @step m m' src run step _ _ _ old =>
     have here : R.Reached m := reach.before (reaches_of_agreed run) step
     have carry : ∀ {x y : Machine P}, y.strands = x.strands → y.store = x.store → KeysHeld R x → KeysHeld R y := by

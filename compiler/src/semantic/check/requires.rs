@@ -33,9 +33,6 @@ pub(super) struct CheckedRequires {
     pub(super) range: Vec<super::super::range_facts::CheckedRangeClause>,
     /// Expanded erased definitions used by range-clause contract positions.
     pub(super) definitions: Vec<(BindingId, GoalExpression)>,
-    /// The first definition the active formation stops at and the new one
-    /// forms [`super::super::model::CheckedFunction::stopped_definition`].
-    pub(super) stopped_definition: Option<SemanticUnsupported>,
     /// The [ENT-2] clause (b) places each requirement forms, index-aligned
     /// with `requirements` [`super::super::model::CheckedFunction::requirement_places`].
     pub(super) places: Vec<Vec<CheckedExpression>>,
@@ -763,10 +760,9 @@ impl<'unit> Checker<'_, 'unit> {
                 Ok((binding, expression))
             })
             .collect::<Result<Vec<_>, CheckStop>>()?;
-        let stopped_definition = self.judge_stopped_definitions(context, bindings, stopped)?;
+        self.judge_stopped_definitions(context, bindings, stopped)?;
         Ok(CheckedRequires {
             definitions,
-            stopped_definition,
             requirements,
             range,
             places: requirement_places,
@@ -777,9 +773,9 @@ impl<'unit> Checker<'_, 'unit> {
     /// active formation gave `formed`. Under the draft's rules one the new
     /// formation has a value of, in a requirement or in a postcondition, joins
     /// `stopped` where the active one refuses or stops at it, and so does one
-    /// it stops at as a compiler limit or that a concrete instance's types do
-    /// not admit. Any other refusal both give stands, and a stop is kept for
-    /// the end of the contract, whose clauses may be refused.
+    /// that a concrete instance's types do not admit. Any other refusal both
+    /// give stands, and a stop is kept for the end of the contract, whose
+    /// clauses may be refused.
     pub(super) fn settle_definition(
         &mut self,
         context: FunctionContext<'_, '_>,
@@ -825,18 +821,17 @@ impl<'unit> Checker<'_, 'unit> {
         Ok(())
     }
 
-    /// The stop of the first definition of `stopped`, none of which the
-    /// active formation formed; it stands as an error where the new formation
-    /// does not form the definition either, whose clauses, if any, might not
-    /// say so. A definition whose operands no row takes is rejected, and one
+    /// Judges the definitions of `stopped`, none of which the active formation
+    /// formed: its stop stands where the new formation does not form the
+    /// definition either, whose clauses, if any, might not say so. A
+    /// definition whose operands no row takes is rejected, and one
     /// inactive at this instance states nothing, as its clauses do [REL-3].
     fn judge_stopped_definitions(
         &self,
         context: FunctionContext<'_, '_>,
         bindings: &HashMap<DeclarationId, LocalBinding>,
         stopped: StoppedDefinitions,
-    ) -> Result<Option<SemanticUnsupported>, CheckStop> {
-        let mut first = None;
+    ) -> Result<(), CheckStop> {
         for (_, expression, stop) in stopped.definitions {
             if self.definition_inactive(context, expression, bindings) {
                 continue;
@@ -850,9 +845,8 @@ impl<'unit> Checker<'_, 'unit> {
                 });
                 return Err(untyped.unwrap_or(CheckStop::Unsupported(stop)));
             }
-            first = first.or(Some(stop));
         }
-        Ok(first)
+        Ok(())
     }
 
     /// [FN-8] forms the contract definition at `definition`, and binds it.
@@ -1405,7 +1399,7 @@ impl<'unit> DeclarationInventory<'unit> {
         clause: ClauseKind<'_>,
         node: NodeId,
     ) -> Result<T, CheckStop> {
-        match clause {
+        let refused = match clause {
             ClauseKind::Requires => {
                 self.issue_node(SemanticRule::Fn8, node, SemanticIssueKind::InvalidRequires)
             }
@@ -1414,7 +1408,8 @@ impl<'unit> DeclarationInventory<'unit> {
                 node,
                 SemanticIssueKind::InvalidPostconditionClause,
             ),
-        }
+        };
+        self.formed(refused, 1)
     }
 }
 

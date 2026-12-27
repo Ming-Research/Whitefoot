@@ -34,7 +34,8 @@ where:
   write of a taken member's view may reach a shared handle
   (`takenWritesNoHandle`).
 
-`siteCode_handleViews` gives both facts at one pair of views and places.
+`siteCode_handleViews` gives both facts at one pair of views and places. All
+three hold whatever the entry receives (`Started`).
 -/
 
 namespace Kernel
@@ -113,7 +114,7 @@ variable (c : C) (env : Env)
 
 /-- `WritesTyped` at the views and places read at each launch, of every
 execution before its race. -/
-def MemberWritesTyped (views : P → SiteView Q) (den : Machine P → Frame P → Nat → Q → Place → Prop)
+def MemberWritesTyped (views : P → SiteView Q) (den : Machine P → Frame P → PlaceReading Q)
     (tc : TypeCells Ty) (typeOf : Q → Option Ty) (outside : Ty → Prop)
     (rootTy : Machine P → Root → Option Ty) : Prop :=
   AfterRaceFree c env fun m =>
@@ -374,7 +375,7 @@ theorem viewsTellHandles_of_types {V : Views Q} {den : Denotes Q} {tc : TypeCell
 /-- Where the judgment permits each taken launch and each launch fits its
 view, a taken member's view has no write that may reach a shared handle: the
 judgment bars such a member (`Member.barred`) [PAR-1]. -/
-theorem takenWritesNoHandle {views : P → SiteView Q} {den : Machine P → Frame P → Nat → Q → Place → Prop}
+theorem takenWritesNoHandle {views : P → SiteView Q} {den : Machine P → Frame P → PlaceReading Q}
     (permitted : PermittedLaunches c env J views (Machine.start c))
     (fits : LaunchesFitTheirViews c env J views den) {w m m₀ : Machine P} {src : StepSource}
     (reach : Reaches c env (Machine.start c) w) (free : ¬ Race w.trace) (step : stepAt c env w src = some m)
@@ -398,7 +399,7 @@ theorem takenWritesNoHandle {views : P → SiteView Q} {den : Machine P → Fram
 
 /-- `ViewsTellHandles` at the views and places read at each launch, from the
 named parts and the fit of the launches. -/
-theorem viewsTellHandles {views : P → SiteView Q} {den : Machine P → Frame P → Nat → Q → Place → Prop}
+theorem viewsTellHandles {views : P → SiteView Q} {den : Machine P → Frame P → PlaceReading Q}
     {tc : TypeCells Ty} {typeOf : Q → Option Ty} {outside : Ty → Prop} {rootTy : Machine P → Root → Option Ty}
     (answers : AnswersFollowTypes J tc typeOf outside)
     (writes : MemberWritesTyped c env views den tc typeOf outside rootTy)
@@ -454,10 +455,10 @@ theorem siteMember_refs {prm : RowParams} {src : Source} {s : SourceSite} {f : S
 /-- A launch of a source's code hands its members no handle, whatever the
 views: it gives them references and, in a counted loop, a value of the binder,
 and each member's own rows read what they name. -/
-theorem siteCode_launchValuesCovered {Q : Type} (c : SiteCode) (env : Env) (J : Judges Q) (V : Views Q)
+theorem siteCode_launchValuesCovered {Q : Type} (c : Started SiteCode) (env : Env) (J : Judges Q) (V : Views Q)
     (den : Denotes Q) (m : Machine SourcePt) : LaunchValuesCovered c env J V den m := by
   intro _ _ _ _ _ _ _ _ _ _ entry arg _ _ _ _ _ row _ at_ given shared
-  obtain ⟨s, _, ⟨_, _, made⟩, _⟩ := SiteCode.launch_row row
+  obtain ⟨s, _, ⟨_, _, made⟩, _⟩ := SiteCode.launch_row (c := c.code) row
   have mem := List.mem_of_getElem? at_
   have loop : (∃ pi, ∃ inputs : List (String × Held), (∀ a ∈ inputs, a.2.targets.isSome = true) ∧
       ∃ v : Int, entry.2 = (loopBinder pi s.first, Held.owned (.int 64 false v)) :: inputs) → False := by
@@ -482,8 +483,8 @@ theorem siteCode_launchValuesCovered {Q : Type} (c : SiteCode) (env : Env) (J : 
     · exact SourcePt.refs_isRef _ a ha
 
 section Source
-variable {Q Ty : Type} {c : SiteCode} {env : Env} {J : Judges Q} {views : SourcePt → SiteView Q}
-  {den : Machine SourcePt → Frame SourcePt → Nat → Q → Place → Prop} {tc : TypeCells Ty} {typeOf : Q → Option Ty}
+variable {Q Ty : Type} {c : Started SiteCode} {env : Env} {J : Judges Q} {views : SourcePt → SiteView Q}
+  {den : Machine SourcePt → Frame SourcePt → PlaceReading Q} {tc : TypeCells Ty} {typeOf : Q → Option Ty}
   {outside : Ty → Prop} {rootTy : Machine SourcePt → Root → Option Ty}
 
 /-- The views of a source's sites tell the handles of shared objects, one step
@@ -491,8 +492,8 @@ from every machine of an execution whose trace has no race. -/
 theorem siteCode_viewsTellHandles (answers : AnswersFollowTypes J tc typeOf outside)
     (writes : MemberWritesTyped c env views den tc typeOf outside rootTy)
     (handles : HandlesLieAtHandleTypes c env tc rootTy)
-    (permitted : PermittedLaunches c env J views (Machine.start c)) (formed : SitesFormed c)
-    (read : ViewsHaveTheirMembers c J views) :
+    (permitted : PermittedLaunches c env J views (Machine.start c)) (formed : SitesFormed c.code)
+    (read : ViewsHaveTheirMembers c.code J views) :
     AfterRaceFree c env fun m => ViewsTellHandles c env J (viewsAt c views m) (denotesAt c env den m) m :=
   viewsTellHandles answers writes handles permitted (siteCode_launchesFit formed read den)
 
@@ -502,8 +503,8 @@ reaches. -/
 theorem siteCode_handleViews (answers : AnswersFollowTypes J tc typeOf outside)
     (writes : MemberWritesTyped c env views den tc typeOf outside rootTy)
     (handles : HandlesLieAtHandleTypes c env tc rootTy)
-    (permitted : PermittedLaunches c env J views (Machine.start c)) (formed : SitesFormed c)
-    (read : ViewsHaveTheirMembers c J views) {m : Machine SourcePt}
+    (permitted : PermittedLaunches c env J views (Machine.start c)) (formed : SitesFormed c.code)
+    (read : ViewsHaveTheirMembers c.code J views) {m : Machine SourcePt}
     (reach : Reaches c env (Machine.start c) m) (free : ¬ Race m.trace) :
     ViewsTellHandles c env J (viewsAt c views m) (denotesAt c env den m) m ∧
       LaunchValuesCovered c env J (viewsAt c views m) (denotesAt c env den m) m := by

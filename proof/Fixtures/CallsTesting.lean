@@ -299,11 +299,11 @@ inductive SignedTy where
   deriving DecidableEq
 
 instance : TypeSys SignedTy where
-  values _ _ := True
   intRange _ := some (-128, 127)
   variants _ := none
   resultParts _ := none
   step _ _ := none
+  invariantReads _ _ _ := []
 
 /-- One arm for each value of `i8`. -/
 def allI8 : List (List Label) := (List.range 256).map fun (k : Nat) => [Label.int ((k : Int) - 128)]

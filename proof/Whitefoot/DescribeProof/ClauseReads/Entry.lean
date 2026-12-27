@@ -170,13 +170,53 @@ theorem holds_root {f : RelFrame σ.toRelSetting} {x : String} (bound : f.bound 
 
 /-! ## The reads of an entry's clauses -/
 
-private theorem count_held (counts : ∀ z : Int, inRange 64 false z = true →
+/-- A length below 2^64 is a value of its type. -/
+theorem count_held (counts : ∀ z : Int, inRange 64 false z = true →
       σ.typed (.int 64 false z) (σ.int 64 false) = true) (laws : StateLaws σ) {n : Nat} (h : n < 2 ^ 64) :
     inTypeRange σ (.owned (.int 64 false (Int.ofNat n))) (σ.int 64 false) = true := by
   refine inTypeRange_of_typed laws (counts _ ?_)
   have hn : (0 : Int) ≤ (n : Int) ∧ (n : Int) < (2 : Int) ^ 64 := by omega
   simp only [inRange, Bool.false_eq_true, ite_false, decide_eq_true_eq]
   exact hn
+
+/-- A read through a valid reference that holds what a capture of its
+referent's type gives is available. -/
+theorem available_captured (laws : StateLaws σ)
+    (counts : ∀ z : Int, inRange 64 false z = true → σ.typed (.int 64 false z) (σ.int 64 false) = true)
+    {f : RelFrame σ.toRelSetting} {u : ReadUse} {atEntry : Bool} (sel : u.selection = some atEntry)
+    {e : RootEntry σ.toRelSetting} (root : f.lookup u.root = some e) (valid : σ.refValid f.history e.root = true)
+    {rty : σ.Ty} (referent : σ.referent e.ty = some rty) {mode : Option RangeMode} {q : Place}
+    (cap : captureTyped σ rty mode (if atEntry then f.entry else f.now) q e.held = true)
+    (counted : e.held.counted) : u.available σ f := by
+  cases held : e.held with
+  | owned _ =>
+    rw [held] at cap
+    cases cap
+  | ref p' ks =>
+    rw [held] at cap
+    simp only [captureTyped, Bool.and_eq_true, Option.any_eq_true] at cap
+    obtain ⟨⟨-, at_⟩, w, hw, ht⟩ := cap
+    rw [beq_iff_eq.1 at_] at hw
+    exact available_place laws sel root valid referent held hw (typed_of_typedHeld ht)
+  | range b es ks =>
+    rw [held] at cap counted
+    simp only [captureTyped, Bool.and_eq_true, Option.any_eq_true, List.all_eq_true] at cap
+    obtain ⟨⟨-, apart⟩, el, hel, each⟩ := cap
+    refine available_range laws sel root valid referent held (placesApart_nodup apart) (fun p hp => (each p hp).1) hel
+      (fun p hp => ?_) (count_held counts laws counted)
+    obtain ⟨w, hw, ht⟩ := (each p hp).2
+    exact ⟨w, hw, typed_of_typedHeld ht⟩
+
+/-- What a caller gives of each parameter, the first part of `EntryMeets`: a
+value of its type, and of a reference parameter a valid reference to what its
+referent's type says. -/
+def ParametersGiven (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Prop :=
+  ∀ x ty isRef, (x, ty, isRef) ∈ sig.params → ∃ p h, a.place x = some p ∧ a.store.get? p = some h ∧
+    typedHeld σ h ty = true ∧
+    (isRef = false → ∃ w, h = .owned w) ∧
+    (isRef = true → σ.refValid a.history p.root = true ∧
+      ∃ q rty, a.place (referentName x) = some q ∧ σ.referent ty = some rty ∧
+        captureTyped σ rty (sig.ranges.lookup x) a.entry q h = true)
 
 /-- What an entry's clauses read is available in the entry frame. -/
 theorem entry_available (laws : StateLaws σ)
@@ -185,7 +225,7 @@ theorem entry_available (laws : StateLaws σ)
     {sig : EntrySig σ} {a : ArrivalAt σ}
     (stand : ∀ x, (σ.constant x).isSome = true → (a.store.get? ⟨.constant x, []⟩).isSome = true)
     (counted : ∀ p h, a.store.get? p = some h → h.counted) (formed : sig.formed = true)
-    (same : a.entry = a.store) (meets : EntryMeets σ sig a) :
+    (same : a.entry = a.store) (given : ParametersGiven σ sig a) :
     ∀ u ∈ entryUses σ sig, u.available σ (entryFrame σ sig a) := by
   intro u hu
   obtain ⟨s, hs, hu⟩ := List.mem_flatMap.1 hu
@@ -205,43 +245,25 @@ theorem entry_available (laws : StateLaws σ)
       have hr : (σ.referent ty).isSome = r := ((params_apart formed).2.2 _ hq).2
       rw [hty] at plain
       have own : r = false := by rw [← hr, plain]; rfl
-      obtain ⟨p', h, hp', hh', -, owned, -⟩ := meets.1 _ _ _ hq
+      obtain ⟨p', h, hp', hh', -, owned, -⟩ := given _ _ _ hq
       cases hp.symm.trans hp'
       cases hh.symm.trans hh'
       exact owned own
     rcases named with ⟨ty, r, hp⟩ | hc
-    · obtain ⟨p, h, hpl, hh, -⟩ := meets.1 _ _ _ hp
+    · obtain ⟨p, h, hpl, hh, -⟩ := given _ _ _ hp
       exact Or.inl ⟨_, entryFrame_lookup formed hp hpl hh⟩
     · obtain ⟨⟨ty, k⟩, hk⟩ := Option.isSome_iff_exists.1 hc
       exact Or.inr ⟨ty, k, hk, stand _ hc⟩
   | some atEntry =>
     obtain ⟨ty, hp⟩ := through (by rw [sel]; rfl)
-    obtain ⟨p, h, hpl, hh, -, -, ref⟩ := meets.1 _ _ _ hp
+    obtain ⟨p, h, hpl, hh, -, -, ref⟩ := given _ _ _ hp
     obtain ⟨valid, q, rty, -, hrty, cap⟩ := ref rfl
     have root := entryFrame_lookup formed hp hpl hh
     have stores : (if atEntry then (entryFrame σ sig a).entry else (entryFrame σ sig a).now) = a.entry := by
       cases atEntry
       · exact same.symm
       · rfl
-    cases h with
-    | owned _ => cases cap
-    | ref p' ks =>
-      simp only [captureTyped, Bool.and_eq_true, Option.any_eq_true] at cap
-      obtain ⟨⟨-, at_⟩, w, hw, ht⟩ := cap
-      rw [beq_iff_eq.1 at_] at hw
-      exact available_place laws sel root valid hrty rfl (by rw [stores]; exact hw) (typed_of_typedHeld ht)
-    | range b es ks =>
-      simp only [captureTyped, Bool.and_eq_true, Option.any_eq_true, List.all_eq_true] at cap
-      obtain ⟨⟨-, apart⟩, el, hel, each⟩ := cap
-      refine available_range laws sel root valid hrty rfl (placesApart_nodup apart) (fun p hp => (each p hp).1) hel
-        (fun p hp => ?_) (fun p hp w hw => ?_) (count_held counts laws (counted _ _ hh))
-      · obtain ⟨w, hw, -⟩ := (each p hp).2
-        rw [stores, hw, ownedAt_get hw]
-        rfl
-      · obtain ⟨w', hw', ht⟩ := (each p hp).2
-        rw [stores, hw'] at hw
-        cases hw
-        exact typed_of_typedHeld ht
+    exact available_captured laws counts sel root valid hrty (by rw [stores]; exact cap) (counted _ _ hh)
 
 /-! ## Named constants -/
 
@@ -259,9 +281,10 @@ theorem reaches_of_mem {C P : Type} [Code C P] {c : C} {env : Env} {ms : List (M
   exact ReadyArrivalsProof.execution_reaches ex i m hi
 
 /-- The field `ReadsThere.entry` of an execution whose ranges are counted. -/
-theorem reads_at_entry {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (reads : R.Reads src) (laws : StateLaws (R.setting src))
-    (ex : Execution (R.code src) env (m :: prior)) (counted : RangesCounted (P := SourcePt) (R.code src) env)
+theorem reads_at_entry {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (counted : RangesCounted (P := SourcePt) (R.started src start received) env)
     {act : ActId} {sig : EntrySig (R.setting src)} {a : ArrivalAt (R.setting src)}
     (here : R.AtMachine src (m :: prior) act a) (formed : sig.formed = true) (same : a.entry = a.store)
     (meets : EntryMeets (R.setting src) sig a) :
@@ -269,7 +292,7 @@ theorem reads_at_entry {R : Reader} {src : SourceProgram} {env : Env} {m : Machi
   obtain ⟨n, hn, store, -, -⟩ := here
   have reach := reaches_of_mem ex hn
   refine entry_available laws (fun x ty k h => (reads.constants x ty k h).1) reads.counts (fun x hx => ?_)
-    (fun p h hp => counted n reach p h (by rw [← store]; exact hp)) formed same meets
+    (fun p h hp => counted n reach p h (by rw [← store]; exact hp)) formed same meets.1
   obtain ⟨⟨ty, k⟩, hk⟩ := Option.isSome_iff_exists.1 hx
   obtain ⟨w, hw, -⟩ := (reads.constants x ty k hk).2
   rw [store, constants_stand reach hw]

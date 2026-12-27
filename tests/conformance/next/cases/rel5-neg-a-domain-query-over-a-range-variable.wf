@@ -1,0 +1,9 @@
+fn needs(row: &[u64], high: u64) -> made: unit pure contract {
+  requires forall each(k in 0_u64..row^.len): k +defined high;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -233,7 +233,7 @@ theorem Names.near {s : StrandId} (h : Names u v s) {e : Event} (mem : e ∈ ste
       exact ⟨i, eq ▸ below _ _ names⟩
   · rename_i kind
     rw [kind] at fine
-    rcases fine act name names with own | ⟨⟨i, eq⟩, _⟩
+    rcases (fine act name names).1 with own | ⟨⟨i, eq⟩, _⟩
     · exact ⟨0, own ▸ ⟨[0], rfl⟩⟩
     · exact ⟨i, eq ▸ self _⟩
   · rename_i kind
@@ -253,7 +253,7 @@ theorem Names.own {s : StrandId} (h : Names u v s) {e : Event} (mem : e ∈ step
     (∃ d ∈ stepEvents u v, ∃ acc, d.kind = .access acc ∧ acc.place.root = .binding act name) ∨
       u.originOf s <+: act.1 := by
   obtain ⟨ids, made, kids⟩ := h.trace
-  rcases made.events mem with fine | ⟨act', name', _, _, kind, _, d, there, acc, access, root⟩
+  rcases made.events mem with fine | ⟨act', name', _, _, kind, _, _, d, there, acc, access, root⟩
   case inr =>
     unfold Event.names at names
     rw [kind] at names
@@ -265,7 +265,7 @@ theorem Names.own {s : StrandId} (h : Names u v s) {e : Event} (mem : e ∈ step
     exact .inl ⟨e, mem, acc, kind, names⟩
   · rename_i kind
     rw [kind] at fine
-    rcases fine act name names with own | ⟨⟨i, eq⟩, _⟩
+    rcases (fine act name names).1 with own | ⟨⟨i, eq⟩, _⟩
     · exact .inr (own ▸ self _)
     · exact .inr ⟨[i], eq.symm⟩
   · rename_i kind

@@ -79,6 +79,11 @@ theorem Place.renamed_overlaps {g : Root → Root} (inverse : ∀ r, g (g r) = r
   simp only [Place.overlaps, Bool.or_eq_true] at h ⊢
   exact h.imp same same
 
+theorem Place.renamed_covers {g : Root → Root} {x y : Place} (h : x.covers y = true) :
+    (x.renamed g).covers (y.renamed g) = true := by
+  simp only [Place.covers, Place.renamed, Bool.and_eq_true, beq_iff_eq] at h ⊢
+  exact ⟨by rw [h.1], h.2⟩
+
 /-- The activation that holds the binding `n`, as a frame of activation `act`
 names it: that of the member it stands in, for one declared outside, or for the
 reference a parameter declared outside was given (`entryName`), but its own for
@@ -185,7 +190,9 @@ theorem joinSides_second (v v' : Valuation) : joinSides v v' ∘ siteSide true =
   funext s
   cases s <;> simp [Function.comp, siteSide, joinSides, odd, half]
 
-/-- How the views of a source's sites are read at their launches. -/
+/-- How the views of a source's sites are read at their launches. The values are
+those a member's own steps give, which do not depend on what the entry
+receives. -/
 def siteReading (c : SiteCode) (env : Env) : LaunchReading SourcePt SitePlace String where
   views := c.launchView
   cells _ := siteCells
@@ -198,11 +205,12 @@ def siteReading (c : SiteCode) (env : Env) : LaunchReading SourcePt SitePlace St
   store m f := m.store.renamed (swapOwner f.act (ownerOf f.point.inside f.act))
   place pt act p := p.renamed (swapOwner act (ownerOf pt.inside act))
   keeps pt act _ _ h := Place.renamed_overlaps (swapOwner_twice act (ownerOf pt.inside act)) h
+  covers _ _ _ _ h := Place.renamed_covers h
 
 theorem siteCells_lawful : LawfulCells siteCells := by
   refine ⟨fun _ _ _ _ _ _ _ _ _ _ h => h, fun _ _ _ _ => ⟨fun _ h => h, fun _ _ _ _ h => h⟩, fun _ _ => rfl,
     fun _ _ => rfl, fun _ h => False.elim (Bool.false_ne_true h), fun _ _ => ⟨rfl, rfl⟩, by decide,
-    fun _ _ => ⟨rfl, rfl⟩⟩
+    fun _ _ => ⟨rfl, rfl⟩, fun _ => rfl⟩
 
 /-! ## The conditions -/
 
@@ -253,15 +261,15 @@ theorem plain_duringCall : ∀ ss : List (StepR String), ss.all isPlain = true �
 theorem SitePlace.loc_duringCall {p : SitePlace} (h : p.place.steps.all isPlain = true) : p.loc.duringCall = p.loc :=
   congrArg (fun ss => Loc.path { p.place with steps := ss }) (plain_duringCall _ h)
 
-theorem siteCode_widenedApart (c : SiteCode) (env : Env) :
-    WidenedApartHolds c env c.judges (siteReading c env) := by
+theorem siteCode_widenedApart (c : Started SiteCode) (env : Env) :
+    WidenedApartHolds c env c.code.judges (siteReading c.code env) := by
   intro m₀ f _ p q ask l l' v v' compared
   obtain ⟨_, _, pair, _, _⟩ := compared
   have el : p.loc = l := Option.some.inj pair.firstLoc
   have el' : q.loc = l' := Option.some.inj pair.secondLoc
   subst el el'
   intro _ _ answered changed
-  have says : rowSeparates c.base.source p q = true := answered.answer
+  have says : rowSeparates c.code.base.source p q = true := answered.answer
   obtain ⟨hp, hq⟩ := rowSeparates_plain says
   refine absurd ?_ changed
   show comparedPaths (p.loc.mapSyms (siteSide false)).duringCall (q.loc.mapSyms (siteSide true)).duringCall =
@@ -272,11 +280,11 @@ theorem siteCode_widenedApart (c : SiteCode) (env : Env) :
 launched site is true of the values the two members read. It is the soundness
 of the derivation (#2088) at the states a member's own run passes, which the
 runs of the symbolic code describe (#1881). -/
-def SiteAnswersHold (c : SiteCode) (env : Env) : Prop :=
+def SiteAnswersHold (c : Started SiteCode) (env : Env) : Prop :=
   ∀ m₀ f, LaunchingAt c env m₀ f → ∀ p q ask l l' v v',
-    (siteReading c env).Compared c.judges m₀ f p q ask l l' v v' → ∀ x : Query String, x.isApart = false →
-      siteAnswers c.base.params c.base.source ask p q x = true →
-      (siteReading c env).Holds m₀ f (joinSides v v') x
+    (siteReading c.code env).Compared c.code.judges m₀ f p q ask l l' v v' → ∀ x : Query String, x.isApart = false →
+      siteAnswers c.code.base.params c.code.base.source ask p q x = true →
+      (siteReading c.code env).Holds m₀ f (joinSides v v') x
 
 /-- Two places of a launched site below two reference parameters whose paths the
 function's row names, one by a write (`rowSeparates`), are apart where they
@@ -284,20 +292,20 @@ stand. Every caller proved it of the paths [EFF-5, OWN-7]. `RowApartHoldsAt`
 says it at every running frame of every machine, the launching one among them,
 for the values of one frame; here the two members have values of their own.
 #1967 proves it from there. -/
-def SiteParametersApart (c : SiteCode) (env : Env) : Prop :=
+def SiteParametersApart (c : Started SiteCode) (env : Env) : Prop :=
   ∀ m₀ f, LaunchingAt c env m₀ f → ∀ p q ask l l' v v',
-    (siteReading c env).Compared c.judges m₀ f p q ask l l' v v' → rowSeparates c.base.source p q = true →
-      (siteReading c env).Stands m₀ f v l.duringCall → (siteReading c env).Stands m₀ f v' l'.duringCall →
+    (siteReading c.code env).Compared c.code.judges m₀ f p q ask l l' v v' → rowSeparates c.code.base.source p q = true →
+      (siteReading c.code env).Stands m₀ f v l.duringCall → (siteReading c.code env).Stands m₀ f v' l'.duringCall →
       let ps := comparedPaths (l.mapSyms (siteSide false)) (l'.mapSyms (siteSide true))
-      (siteReading c env).Holds m₀ f (joinSides v v') (.apart ps.1 ps.2)
+      (siteReading c.code env).Holds m₀ f (joinSides v v') (.apart ps.1 ps.2)
 
 /-- The references a launching frame names are well formed (#814). -/
-def SiteReferencesHold (c : SiteCode) (env : Env) : Prop :=
-  ∀ m₀ f, LaunchingAt c env m₀ f → heldWellFormed ((siteReading c env).store m₀ f) f.act = true
+def SiteReferencesHold (c : Started SiteCode) (env : Env) : Prop :=
+  ∀ m₀ f, LaunchingAt c env m₀ f → heldWellFormed ((siteReading c.code env).store m₀ f) f.act = true
 
-theorem siteCode_launchFacts {c : SiteCode} {env : Env} (answers : SiteAnswersHold c env)
+theorem siteCode_launchFacts {c : Started SiteCode} {env : Env} (answers : SiteAnswersHold c env)
     (parameters : SiteParametersApart c env) (references : SiteReferencesHold c env) :
-    LaunchFactsHold c env c.judges (siteReading c env) := by
+    LaunchFactsHold c env c.code.judges (siteReading c.code env) := by
   intro m₀ f launching
   refine ⟨siteCells_lawful, fun _ _ _ _ _ v v' _ => ⟨joinSides_first v v', joinSides_second v v'⟩,
     answers m₀ f launching, ?_, references m₀ f launching⟩
@@ -308,11 +316,21 @@ theorem siteCode_launchFacts {c : SiteCode} {env : Env} (answers : SiteAnswersHo
 run, a counted loop and one with a certificate, where the derivation's answers
 are true, what the row keeps apart is apart and the references are well
 formed. -/
-theorem siteCode_launchesSeparate {c : SiteCode} {env : Env} (answers : SiteAnswersHold c env)
+theorem siteCode_launchesSeparate {c : Started SiteCode} {env : Env} (answers : SiteAnswersHold c env)
     (parameters : SiteParametersApart c env) (references : SiteReferencesHold c env) :
-    LaunchesSeparate c env c.judges c.launchView (launchDenotes (siteReading c env)) :=
-  launchesSeparate (r := siteReading c env) (siteCode_separatesAsOwn7 c env)
+    LaunchesSeparate c env c.code.judges c.code.launchView (launchDenotes (siteReading c.code env)) :=
+  launchesSeparate (r := siteReading c.code env) (siteCode_separatesAsOwn7 c.code env)
     (siteCode_launchFacts answers parameters references) (siteCode_widenedApart c env)
+
+/-- No place a member of a source's site writes overlaps a word another's place
+is found through, for a site of any form, where also no view writes such a word
+(`WritesSpareWords`). -/
+theorem siteCode_launchWordsApart {c : Started SiteCode} {env : Env} (answers : SiteAnswersHold c env)
+    (parameters : SiteParametersApart c env) (references : SiteReferencesHold c env)
+    (spared : WritesSpareWords c env (siteReading c.code env)) :
+    LaunchWordsApart c env c.code.judges c.code.launchView (launchDenotes (siteReading c.code env)) :=
+  launchWordsApart (r := siteReading c.code env) (siteCode_separatesAsOwn7 c.code env)
+    (siteCode_launchFacts answers parameters references) (siteCode_widenedApart c env) spared
 
 /-! ## The element a place names -/
 
@@ -394,6 +412,7 @@ theorem withSteps_element {Q : Type} {prm : RowParams} {src : Source} {act : Act
 
 -- The axioms the theorems depend on, printed where they are built.
 #print axioms siteCode_launchesSeparate
+#print axioms siteCode_launchWordsApart
 #print axioms concretize_kept
 
 end Kernel

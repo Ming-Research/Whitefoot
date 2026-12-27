@@ -36,15 +36,21 @@ def AfterRaceFree (K : Machine P → Prop) : Prop :=
   ∀ (m m' : Machine P) (src : StepSource), Reaches c env (Machine.start c) m → ¬ Race m.trace →
     stepAt c env m src = some m' → K m'
 
-variable (J : Judges Q) (views : P → SiteView Q) (den : Machine P → Frame P → Nat → Q → Place → Prop)
+variable (J : Judges Q) (views : P → SiteView Q) (den : Machine P → Frame P → PlaceReading Q)
 
 /-- What the judges separate at a site is apart in the places its view stands
 for at the site's launch. -/
 def LaunchesSeparate : Prop :=
   AfterRaceFree c env fun m => SeparationSound J (viewsAt c views m) (denotesAt c env den m)
 
-/-- Each access a taken member makes is one its view lists, or of storage the
-member owns. -/
+/-- No place a view writes overlaps a word another member's reads of the site
+find their places through, both read at the site's launch. -/
+def LaunchWordsApart : Prop :=
+  AfterRaceFree c env fun m => PositionReadsApart J (viewsAt c views m) (denotesAt c env den m)
+
+/-- Each program access of a taken member is to its own storage, reads an
+external immutable root, or has a listed cover (`FootAccess.Covers`), including
+reads of words that select the view's places. -/
 def MemberAccessesCovered : Prop :=
   AfterRaceFree c env fun m => CoveredIn (viewsAt c views m) (denotesAt c env den m) m
 
@@ -80,14 +86,16 @@ def CopiesAreUnnamed : Prop :=
 /-- The parts give what chapter 12's race statement takes of an execution's
 steps. -/
 theorem StepsFaithful.of_parts {c : C} {env : Env} {J : Judges Q} {views : P → SiteView Q}
-    {den : Machine P → Frame P → Nat → Q → Place → Prop}
-    (covered : MemberAccessesCovered c env views den) (launches : LaunchesFitTheirViews c env J views den)
+    {den : Machine P → Frame P → PlaceReading Q}
+    (covered : MemberAccessesCovered c env views den) (positions : LaunchWordsApart c env J views den)
+    (launches : LaunchesFitTheirViews c env J views den)
     (waits : WaitsAreInTheView c env J views) (places : RowsNameTheirPlaces (P := P) c env)
     (counted : HandlesAreCounted (P := P) c env) (tails : FirstFramesMakeNoTail c env views)
     (names : CopiesAreUnnamed (P := P) c env) :
     AfterRaceFree c env fun m => StepsFaithful c env J (viewsAt c views m) (denotesAt c env den m) m :=
   fun m m' src reach free step =>
     { covered := covered m m' src reach free step
+      positions := positions m m' src reach free step
       sites := ⟨launches m m' src reach free step, waits m m' src reach free step⟩
       stayLocal := places m m' src reach free step
       counted := counted m m' src reach free step
@@ -98,14 +106,18 @@ end Parts
 
 /-! ## The reader's sites and their views -/
 
-/-- Each site of a code is of statements of a function of the source: a run
-has two statements or more, the launch makes an entry of each, and the last has
-a normal successor, where the starter goes on; a counted loop is one, with a
-body to enter. -/
+/-- Each site of a code is of statements of a function of the source, none of
+which starts a context: a run has two statements or more, the first at a
+position in a block, the launch makes an entry of each, and the last has a
+normal successor, where the starter goes on; a counted loop is one, with a body
+to enter. A context is joined at the end of the activation that starts it, or
+at a read [WAIT-3], and a member's own activation would owe the join. -/
 def SitesFormed (c : SiteCode) : Prop :=
   ∀ s ∈ c.sites, ∃ f, c.base.source.fn? s.fn = some f ∧
+    (∀ m ∈ s.solo, ∀ p t, m.region <+: p → stmtAt f.body p = some t →
+      spawnBinding? t = none ∧ spawnStatement? t = none) ∧
     match s.form with
-    | .run => 2 ≤ s.count ∧
+    | .run => 2 ≤ s.count ∧ s.first ≠ [] ∧
         (∀ (inside : Option MemberAt) (act : ActId) (refs : List (String × Held)), ∀ p ∈ s.positions,
           ∃ e, siteMember c.base.params c.base.source s f inside act refs p = .ok e) ∧
         (s.positions.getLast?.bind (followingWith f.body)).isSome = true

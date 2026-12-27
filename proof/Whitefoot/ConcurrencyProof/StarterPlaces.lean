@@ -58,8 +58,10 @@ theorem Premised.restrict (g : Premised c env J V den T m) (path : PassesThrough
         g.made.produced m₀ m₁ st k dest writes next reach step (Lineage.append rest path.2)
       joined := fun m₀ st ids cells next taken =>
         g.made.joined m₀ st ids cells next (taken_longer path.2 taken) }
-  lists := fun m₀ st f callers s' evs kind walk v dest next taken =>
-    g.lists m₀ st f callers s' evs kind walk v dest next (taken_longer path.2 taken)
+  lists :=
+    { rows := fun m₀ st f callers s' evs kind walk v dest next taken =>
+        g.lists.rows m₀ st f callers s' evs kind walk v dest next (taken_longer path.2 taken)
+      start := g.lists.start }
 
 theorem Premised.steps (g : Premised c env J V den T m) (openEnd : m.ended = none) : Lineage.Preserves c env m := by
   apply Lineage.preservesOfRows g.facts.faithful.stayLocal openEnd
@@ -89,7 +91,7 @@ theorem member_root (s o : StrandId) (site : Nat) (cells : List Cell) (r : Stran
       (startMembers m s o site cells r k entries).1.store.root? q = some h →
       m.store.root? q = some h ∨ ∃ i entry, entries[i]? = some entry ∧
         (∃ name, q = .binding (o ++ [(m.counts o).started + i], 0) name) ∧
-        ((∃ a ∈ entry.2, a.2 = h) ∨ ∃ cl ∈ cells, cl.family.initialCopy = some h)
+        ((∃ a ∈ entry.2, a.2 = h) ∨ ∃ cl ∈ cells, cl.initialCopy = some h)
   | [], _, _, _, _, found => .inl found
   | (entry, args) :: rest, m, k, q, h, found => by
     rw [startMembers_cons] at found
@@ -105,7 +107,7 @@ theorem member_root (s o : StrandId) (site : Nat) (cells : List Cell) (r : Stran
         · exact .inl ⟨a, arg, eqh⟩
         · obtain ⟨⟨j, cl⟩, hj, eqj⟩ := List.mem_filterMap.mp init
           refine .inr ⟨cl, (List.of_mem_zip hj).2, ?_⟩
-          have eqj : cl.family.initialCopy.map (fun h => (copyName j, h)) = some a := eqj
+          have eqj : cl.initialCopy.map (fun h => (copyName j, h)) = some a := eqj
           obtain ⟨w, copy, pair⟩ := Option.map_eq_some_iff.mp eqj
           rw [copy, ← eqh, ← pair]
     · refine .inr ⟨i + 1, e, at_, ⟨name, ?_⟩, why⟩
@@ -117,7 +119,7 @@ theorem launch_binding {b : MemberSite P} (occurs : b.Occurs c env last) {act : 
     (found : b.start.store.root? (.binding act name) = some h) :
     Lineage.Reserved b.before act.1 ∨ ∃ i entry, b.entries[i]? = some entry ∧
       act = (b.frame.origin ++ [(b.before.counts b.frame.origin).started + i], 0) ∧
-      ((∃ a ∈ entry.2, a.2 = h) ∨ ∃ cl ∈ b.cells, cl.family.initialCopy = some h) := by
+      ((∃ a ∈ entry.2, a.2 = h) ∨ ∃ cl ∈ b.cells, cl.initialCopy = some h) := by
   obtain ⟨base, store, _, count, _, _, data⟩ := JoinProtection.launchStep occurs
   obtain ⟨reach, _, _, _, _, ⟨evs, row⟩, _⟩ := occurs
   rw [data.1] at found
@@ -186,6 +188,10 @@ theorem Premised.launched (g : Premised c env J V den T last) {b : MemberSite P}
       rw [barred_of hw own writes defines holds] at free
       cases free
     · have none_ := plain cl hcl
+      rcases Cell.initial_cases copy with copy | ⟨w, rfl⟩
+      case inr =>
+        have has : o ∈ (Owned.keyed (.nil (.filled w))).handles := has
+        simp [Owned.handles, Sparse.handles] at has
       cases family : cl.family with
       | op identity combine =>
         rw [family] at copy none_
@@ -222,7 +228,7 @@ theorem under (state : Lineage.State c env last u) {t : Strand P} (present : Lin
   rw [ChildWrites.found_origin look] at pre
   exact (state.get look).owner.longest y present pre
 
-theorem redirect_append (cs rs : List (Place × Place)) (p : Place) :
+theorem redirect_append (cs rs : List (CellPlaces × Place)) (p : Place) :
     p.redirectBy (cs ++ rs) = p.redirectBy rs ∨ ∃ d ∈ cs, (p.redirectBy (cs ++ rs)).root = d.2.root := by
   unfold Place.redirectBy
   rw [List.find?_append]
@@ -256,12 +262,12 @@ theorem climbed (state : Lineage.State c env last u) (tk : Lineage.Taken u y k) 
     · obtain ⟨_, s, hs, active, holds, reaches⟩ := ih above
       refine ⟨s, hs, active, wait.holding.trans holds, fun p => ?_⟩
       have at_ : v.reached p = p.redirectBy (((List.range b.cells.length).zip b.cells).map (fun (i, cl) =>
-          (cl.cell, copyPlace (v.id, 0) i)) ++ parent.reach.redirect) := by
+          (cl.places, copyPlace (v.id, 0) i)) ++ parent.reach.redirect) := by
         unfold Strand.reached
         rw [Lineage.reachRedirect v, wait.exact]
       rw [at_]
       rcases redirect_append (((List.range b.cells.length).zip b.cells).map (fun (i, cl) =>
-          (cl.cell, copyPlace (v.id, 0) i))) parent.reach.redirect p with same | ⟨d, hd, root⟩
+          (cl.places, copyPlace (v.id, 0) i))) parent.reach.redirect p with same | ⟨d, hd, root⟩
       · rw [same]
         exact reaches p
       · right

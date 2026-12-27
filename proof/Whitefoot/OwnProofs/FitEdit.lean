@@ -333,12 +333,12 @@ theorem window_take (law : LawfulCells tc) {S e : Ty} (he : tc.elem S = some e) 
   | succ m =>
     simp only [fitsF, show ([] : List Path).contains [] = false from rfl, Bool.false_eq_true, ↓reduceIte,
       Bool.and_eq_true, he, hk, pathsUnder, List.filterMap_nil] at fit ⊢
-    obtain ⟨np, shape, slots⟩ := fit
+    obtain ⟨np, shape, slots, words⟩ := fit
     obtain ⟨⟨size, bound, after⟩, each⟩ := window_iff.mp shape
     have filledLen : ∀ n c, filledEnd tc S n c = n := fun n c => by simp [filledEnd, seg]
     have less : (len - 1).toNat = len.toNat - 1 := by omega
     rw [filledLen] at bound
-    refine ⟨np, window_iff.mpr ⟨⟨?_, ?_, ?_⟩, ?_⟩, slots_vacate 0 _ xs ys set slots⟩
+    refine ⟨np, window_iff.mpr ⟨⟨?_, ?_, ?_⟩, ?_⟩, slots_vacate 0 _ xs ys set slots, ?_⟩
     · rw [RowKept.length_set set]
       exact size
     · rw [filledLen]
@@ -378,6 +378,8 @@ theorem window_take (law : LawfulCells tc) {S e : Ty} (he : tc.elem S = some e) 
             · omega
         rw [eq]
         exact old
+    · simp only [wordsFit, law.word_scalar, Bool.and_eq_true] at words ⊢
+      exact ⟨⟨Owned.isInt_pred pos words.1.1, words.1.2⟩, words.2⟩
 
 /-- The values at a place around a write strictly under it. -/
 theorem put_below {q : Place} {l : Path} {w : Option Held} (hl : l ≠ [])
@@ -645,7 +647,7 @@ theorem storage_fit {b : Body Ty} {t e : Ty} {parts : List (Leaf Ty)} {os : List
       obtain rfl := lits 1 _ _ rfl rfl
       obtain rfl := lits 2 _ _ rfl rfl
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at typed
-      obtain ⟨⟨⟨all, after⟩, bound⟩, slots⟩ := typed
+      obtain ⟨⟨⟨⟨all, words⟩, after⟩, bound⟩, slots⟩ := typed
       obtain rfl := literals rest os (by simpa using len) all fun i v o hl ho => lits (i + 4) v o hl ho
       cases sl with
       | lit v =>
@@ -681,7 +683,7 @@ theorem storage_fit {b : Body Ty} {t e : Ty} {parts : List (Leaf Ty)} {os : List
             simp only [fitsF, show ([] : List Path).contains [] = false from rfl, Bool.false_eq_true, ↓reduceIte,
               np, nh, nv, nk, he, Bool.not_false, Bool.true_and, List.map_cons, Parts.ofList, pathsUnder,
               List.filterMap_nil, Bool.and_eq_true]
-            refine ⟨window_iff.mpr ⟨⟨size, bound, after⟩, ?_⟩, each⟩
+            refine ⟨window_iff.mpr ⟨⟨size, bound, after⟩, ?_⟩, each, words⟩
             intro j hj
             obtain ⟨w, hw⟩ := there j hj
             rw [hw]

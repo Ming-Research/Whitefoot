@@ -465,11 +465,11 @@ theorem test_alike {hs : List ObjId} (t : Test) : ∀ {s u : Store} {acc out : L
 theorem tested {m m' : Machine P} {s : StrandId} {st : Strand P} {o : ObjId} {hd : Atomic}
     {seen : List (Held × Nat)} {next : P} (h : stepAt c env m (.strand s) = some m') (hs : m.strand? s = some st)
     (hp : st.pending = []) (hm : st.mode = .atomic o hd seen next) (full : hd.words.length ≤ seen.length) :
-    ∃ v reads, evalTest [o] (hd.test (seen.map (·.1))) m.store [] = .ok (v, reads) := by
+    ∃ v reads, evalTest (hd.held o) (hd.test (seen.map (·.1))) m.store [] = .ok (v, reads) := by
   obtain ⟨n, es, step⟩ := stepBy_next (h : stepBy c env m s = some m')
   obtain ⟨hend, ⟨x, hx, hc⟩, hex⟩ := stepStrand_next_shape step
   obtain rfl : x = st := Option.some.inj (hx.symm.trans hs)
-  cases hv : evalTest [o] (hd.test (seen.map (·.1))) m.store [] with
+  cases hv : evalTest (hd.held o) (hd.test (seen.map (·.1))) m.store [] with
   | ok r => exact ⟨r.1, r.2, rfl⟩
   | error why =>
     simp only [stepStrand, hend, hs, hc, hex, hp, hm, Bool.false_eq_true, ↓reduceIte, atomicStep,

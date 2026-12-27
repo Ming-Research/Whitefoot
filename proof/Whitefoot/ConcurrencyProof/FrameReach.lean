@@ -23,8 +23,9 @@ Three layers, each resting on the one before:
   (`stays`), and the frame that started a strand, or whose site did, stays
   while that strand has a frame (`Kid.path`).
 - `Refs`: what a reference selects outlasts the frame that holds the
-  reference. It needs that each step names only its frame's places
-  (`RowsStayLocalIn`).
+  reference. The storage of the entry's caller, which no frame runs, is there
+  throughout (`lends_reaches`). This layer needs that each step names only its
+  frame's places (`RowsStayLocalIn`).
 
 That a frame outlasts another is said of the machines to come (`Safe`): in
 each machine reached while the one frame stays, the other is still there. So
@@ -182,6 +183,9 @@ theorem ofBegin {o : ObjId} (ok : beginStatement m y o = .ok n) : Still m.store 
     · cases ok
   · cases ok
 
+theorem ofBegins {os : List ObjId} (ok : beginStatements m y os = .ok n) : Still m.store n.store :=
+  beginStatements_keeps (R := fun u => Still m.store u.store) (fun _ kept one => kept.trans (ofBegin one)) .refl ok
+
 theorem ofEnd {o : ObjId} {r : Option Place} (ok : endHandle m y o r = .ok (n, ps)) :
     Still m.store n.store := by
   simp only [endHandle] at ok
@@ -287,8 +291,8 @@ theorem ofLife {o : ObjId} {r : Option Place} (ok : endOfLife m y o r = .ok (n, 
               cases e
               exact ⟨ob.kind, get⟩
 
-theorem ofReduce {r : StrandReach} {acts : List ActId} {i : Nat} {c : Cell}
-    (ok : reduceCell m y r acts i c = .ok n) : Still m.store n.store := by
+theorem ofReduce {r : StrandReach} {acts : List ActId} {c : CellPart}
+    (ok : reduceCell m y r acts c = .ok n) : Still m.store n.store := by
   simp only [reduceCell] at ok
   split at ok
   · split at ok
@@ -306,16 +310,11 @@ theorem ofReduce {r : StrandReach} {acts : List ActId} {i : Nat} {c : Cell}
       rw [Machine.emit_store]
       exact .refl
 
-theorem ofReduces {r : StrandReach} {acts : List ActId} :
-    ∀ {cells : List Cell} {m : Machine P} {i : Nat}, reduceCells m y r acts i cells = .ok n →
-      Still m.store n.store
-  | [], _, _, ok => by cases ok; exact .refl
-  | _ :: cs, m, i, ok => by
-    rw [reduceCells] at ok
-    split at ok
-    · rename_i b first
-      exact (ofReduce first).trans (ofReduces ok)
-    · cases ok
+theorem ofReduces {r : StrandReach} {acts : List ActId} {cells : List Cell} {m : Machine P} {i : Nat}
+    (ok : reduceCells m y r acts i cells = .ok n) : Still m.store n.store :=
+  reduceCells_keeps (R := fun n => Still m.store n.store) ok
+    (fun _ _ => by rw [Machine.emit_store]; exact .refl)
+    (fun _ _ _ _ g first => g.trans (ofReduce first))
 
 theorem ofResults {r : StrandReach} : ∀ {ids : List StrandId} {m : Machine P},
     joinResults m y r ids = .ok n →
@@ -524,7 +523,7 @@ def Fresh (m : Machine P) (a b : ActId) : Prop :=
   ¬ Allocated m b ∧ (b.1 = a.1 ∨ ¬ Reserved m b.1)
 
 /-- A strand the step of a strand with redirects `r` starts. -/
-structure Born (m : Machine P) (r : List (Place × Place)) (z : Strand P) : Prop where
+structure Born (m : Machine P) (r : List (CellPlaces × Place)) (z : Strand P) : Prop where
   fresh : ¬ Reserved m z.id
   keys : keys z = [((z.id, 0), [])]
   pending : z.pending = []
@@ -685,12 +684,9 @@ theorem startMembers_strands (s o : StrandId) (site : Nat) (cells : List Cell) (
         · exact .inl old
       · intro d hd
         obtain ⟨⟨j, cl⟩, _, e⟩ := List.mem_filterMap.mp hd
-        cases hf : cl.family with
-        | op identity _ =>
-          simp only [hf, Family.initialCopy, Option.map_some, Option.some.injEq] at e
-          subst e
-          exact owned_places _
-        | mark _ => simp [hf, Family.initialCopy] at e
+        obtain ⟨h₀, first, rfl⟩ := Option.map_eq_some_iff.mp e
+        obtain ⟨v, rfl⟩ := Cell.initial_owned first
+        exact owned_places _
     refine ⟨z :: B, ?_, ?_, ?_, ?_, ?_⟩
     · rw [startMembers_cons, hs, str, List.append_assoc]
       rfl
@@ -1435,8 +1431,8 @@ theorem control (w : Ready m m1 x f fs)
       · rename_i b hb
         cases h
         exact w.quiet (X := { x with steps := x.steps + 1, mode := .atomic target header [] next })
-          (by rw [Strands.setStrand_strands, OwnStep.begin_strands hb]) rfl rfl w.live ⟨fun _ => rfl, fun _ _ _ _ _ h => by cases h⟩ rfl rfl dropsNil
-          (fun org => org) (show Still m1.store b.store from Quiet.ofBegin hb)
+          (by rw [Strands.setStrand_strands, OwnStep.begins_strands hb]) rfl rfl w.live ⟨fun _ => rfl, fun _ _ _ _ _ h => by cases h⟩ rfl rfl dropsNil
+          (fun org => org) (show Still m1.store b.store from Quiet.ofBegins hb)
       · cases h
   | atomicEnd next =>
     simp only [applyControl] at h
@@ -1748,9 +1744,9 @@ theorem atomic_steps (inv : FrameStep.Inv m) (mem : x ∈ m.strands) (hend : m.e
       · cases h
       · cases h
         have fields := goto_fields ({ x with
-          steps := x.steps + 1, mode := .run, holding := [o], readOnly := header.readOnly } : Strand P) next
+          steps := x.steps + 1, mode := .run, holding := header.held o, readOnly := header.readOnly } : Strand P) next
         exact Steps.keep inv mem live (X := ({ x with
-            steps := x.steps + 1, mode := .run, holding := [o], readOnly := header.readOnly } : Strand P).goto next)
+            steps := x.steps + 1, mode := .run, holding := header.held o, readOnly := header.readOnly } : Strand P).goto next)
           (by (simp only [Strands.setStrand_strands, Machine.emit_strands, hp, live]) <;> rfl) (StepWalk.goto_id _ _) fields.1
           (fields.2.1.trans live) fields.2.2.1 (keys_goto _ _) (by rw [StepWalk.goto_pending])
           (by rw [fields.2.2.2, hm]; exact fun _ => rfl) (fun org => org_goto next org)
@@ -1862,9 +1858,9 @@ structure Struct (m : Machine P) : Prop where
 
 theorem struct_start [Code C P] (c : C) : Struct (Machine.start c : Machine P) := by
   have one : ∀ y ∈ (Machine.start c : Machine P).strands,
-      y = { id := [], frames := [{ point := Code.entry c, act := ([], 0), origin := [] }] } :=
+      y = { id := [], frames := [{ point := Code.entry c, act := (Code.entryStart c).act, origin := [] }] } :=
     fun y hy => List.mem_singleton.mp hy
-  refine ⟨FrameStep.inv_start c, by simp [Machine.start], ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨FrameStep.inv_start c, by simp [Machine.start, Machine.startAt], ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro y hy g hg
     rw [one y hy] at hg
     cases List.mem_singleton.mp hg
@@ -1877,7 +1873,9 @@ theorem struct_start [Code C P] (c : C) : Struct (Machine.start c : Machine P) :
     simp [owned, keys, key, drops]
   · intro p hp a ha
     rw [one p hp] at ha
-    simpa [owned, keys, key, drops, Machine.start] using ha
+    have e : a = (Code.entryStart c).act := by simpa [owned, keys, key, drops] using ha
+    rw [e]
+    exact EntryStart.act_mem _
   · intro p hp done
     rw [one p hp] at done
     cases done
@@ -2087,7 +2085,7 @@ theorem moved_born (h : Moved m L t x X new gone B) : ∀ z ∈ B, Born m x.redi
   | link _ _ _ _ _ _ _ _ born => exact born z hz
   | _ => cases hz
 
-theorem born_owned {r : List (Place × Place)} {z : Strand P} (b : Born m r z) :
+theorem born_owned {r : List (CellPlaces × Place)} {z : Strand P} (b : Born m r z) :
     owned z = [(z.id, 0)] := by
   simp [owned, b.keys, b.pending, drops]
 
@@ -2329,6 +2327,99 @@ theorem struct_reaches (reach : Reaches c env (Machine.start c) m) : Struct m :=
 
 end
 
+/-! ## The storage of the entry's caller
+
+What the entry's caller lends lies in an activation that no frame runs, so it
+is there at every machine. -/
+
+/-- The entry's caller lends storage, and `d` is its activation. -/
+def Lends [Code C P] (c : C) (d : ActId) : Prop :=
+  d = ([], 0) ∧ (Code.entryStart c).caller ≠ []
+
+theorem Lends.act_ne [Code C P] {c : C} {d : ActId} (h : Lends c d) : (Code.entryStart c).act ≠ d := by
+  obtain ⟨rfl, some'⟩ := h
+  unfold EntryStart.act
+  cases e : (Code.entryStart c).caller with
+  | nil => exact absurd e some'
+  | cons => simp
+
+section
+variable [Code C P] {c : C} {env : Env} {m : Machine P}
+
+/-- No strand starts or joins the root context. -/
+theorem kids_named (reach : Reaches c env (Machine.start c) m) : ∀ p ∈ m.strands, ∀ i,
+    (p.mode.joins i = true ∨ ∃ e ∈ keys p, i ∈ e.2) → i ≠ [] := by
+  refine reaches_invariant (fun x => ∀ p ∈ x.strands, ∀ i,
+    (p.mode.joins i = true ∨ ∃ e ∈ keys p, i ∈ e.2) → i ≠ []) ?_ ?_ reach
+  · intro p hp i h
+    have hp : p ∈ [({ id := [], frames := [{ point := Code.entry c, act := (Code.entryStart c).act, origin := [] }] } :
+      Strand P)] := hp
+    rw [List.mem_singleton.mp hp] at h
+    simp [Mode.joins, keys, key] at h
+  · intro a b src before ih step p hp i h
+    have w := struct_reaches before
+    rcases taken w.inv w.nd w.org step with ⟨hs, _⟩ | ⟨x, X, new, gone, B, look, moved, _⟩
+    · rw [hs] at hp
+      exact ih p hp i h
+    · have born := Struct.moved_born moved
+      rcases moved.strands p hp with rfl | ⟨old, _⟩ | hB
+      · rcases moved.turn.kids h with was | new'
+        · exact ih x (List.mem_of_find?_eq_some look) i was
+        · obtain ⟨z, hz, rfl⟩ := List.mem_map.mp new'
+          intro none'
+          refine (born z hz).fresh ?_
+          rw [none']
+          exact FrameStep.reservedNil a
+      · exact ih p old i h
+      · rcases h with j | ⟨e, he, hi⟩
+        · rw [(born p hB).mode] at j
+          cases j
+        · rw [(born p hB).keys] at he
+          cases List.mem_singleton.mp he
+          cases hi
+
+/-- The activation of the entry's caller exists at every machine, and no
+strand's steps end it. -/
+theorem lends_reaches (reach : Reaches c env (Machine.start c) m) {d : ActId} (lent : Lends c d) :
+    Allocated m d ∧ d ∈ m.store.acts ∧ ∀ y ∈ m.strands, d ∉ owned y := by
+  refine reaches_invariant (fun x => Allocated x d ∧ d ∈ x.store.acts ∧ ∀ y ∈ x.strands, d ∉ owned y)
+    ?_ ?_ reach
+  · have alive : d ∈ (Machine.start c : Machine P).store.acts := by
+      obtain ⟨rfl, _⟩ := lent
+      show (([], 0) : ActId) ∈ (Code.entryStart c).acts
+      unfold EntryStart.acts
+      cases (Code.entryStart c).caller.isEmpty <;> simp
+    refine ⟨(FrameStep.inv_start c).acts d alive, alive, fun y hy own => ?_⟩
+    have hy : y ∈ [({ id := [], frames := [{ point := Code.entry c, act := (Code.entryStart c).act, origin := [] }] } :
+      Strand P)] := hy
+    rw [List.mem_singleton.mp hy] at own
+    have e : d = (Code.entryStart c).act := by simpa [owned, keys, key, drops] using own
+    exact lent.act_ne e.symm
+  · rintro a b src before ⟨al, alive, none'⟩ step
+    have w := struct_reaches before
+    have rel := FrameStep.stepAt_rel w.inv step
+    have al' : Allocated b d :=
+      ⟨Nat.lt_of_lt_of_le al.1 (rel.grow d.1).1, FrameStep.reservedGrow al.2 fun y => (rel.grow y).2⟩
+    rcases taken w.inv w.nd w.org step with ⟨hs, ht⟩ | ⟨x, X, new, gone, B, look, moved, _⟩
+    · exact ⟨al', by rw [ht]; exact alive, by rw [hs]; exact none'⟩
+    · have mem : x ∈ a.strands := List.mem_of_find?_eq_some look
+      refine ⟨al', (moved.acts d).mpr (.inr (.inr ⟨alive, fun ends => ?_⟩)), fun y hy own => ?_⟩
+      · rcases moved.turn.gone_owned (w.once x mem) d ends with ⟨own, _⟩ | ⟨i, e, joins, _⟩
+        · exact none' x mem own
+        · refine kids_named before x mem i (.inl joins) ?_
+          exact (congrArg Prod.fst e).symm.trans (congrArg Prod.fst lent.1)
+      · rcases moved.strands y hy with rfl | ⟨old, _⟩ | hB
+        · rcases moved.turn.owned_new d own with was | ⟨_, _, _, _, fresh⟩
+          · exact none' x mem was
+          · exact fresh.1 al
+        · exact none' y old own
+        · rw [Struct.born_owned (Struct.moved_born moved y hB)] at own
+          have e := List.mem_singleton.mp own
+          rw [e] at al
+          exact (Struct.moved_born moved y hB).fresh al.2
+
+end
+
 /-! ## Frames that stay -/
 
 /-- Strand `u` has a frame of activation `a` above `k` others, and where that
@@ -2566,12 +2657,17 @@ theorem Safe.higher {u : StrandId} {k j : Nat} {d : ActId} (h : Safe c env m u j
   obtain ⟨v, i, always⟩ := h
   exact ⟨v, i, fun b path => always b (lowerDepth le path)⟩
 
+/-- No later step ends `d`: it is the activation of the entry's caller, or it
+has ended. -/
+def Settled (c : C) (m : Machine P) (d : ActId) : Prop :=
+  Lends c d ∨ (Allocated m d ∧ d ∉ m.store.acts)
+
 /-- What the frame of activation `b` above `k` others of strand `u` may name
-of activation `d`: `d` has ended, is the frame's own, outlasts the frame, or
-is the one a self-tail transfer replaced by the frame, whose end the strand
-owes before the frame runs. -/
+of activation `d`: `d` is the entry's caller's or has ended, is the frame's
+own, outlasts the frame, or is the one a self-tail transfer replaced by the
+frame, whose end the strand owes before the frame runs. -/
 def Vis (c : C) (env : Env) (m : Machine P) (u : StrandId) (k : Nat) (b d : ActId) : Prop :=
-  (Allocated m d ∧ d ∉ m.store.acts) ∨ d = b ∨ Safe c env m u k d ∨
+  Settled c m d ∨ d = b ∨ Safe c env m u k d ∨
     ∃ x, m.strand? u = some x ∧ (keys x).length = k + 1 ∧ d ∈ drops x.pending
 
 theorem allocated_grows (inv : FrameStep.Inv m) (step : stepAt c env m src = some n) {d : ActId}
@@ -2580,8 +2676,10 @@ theorem allocated_grows (inv : FrameStep.Inv m) (step : stepAt c env m src = som
   exact ⟨Nat.lt_of_lt_of_le h.1 (rel.grow d.1).1, FrameStep.reservedGrow h.2 fun y => (rel.grow y).2⟩
 
 theorem gone_stays (inv : FrameStep.Inv m) (step : stepAt c env m src = some n) {d : ActId}
-    (h : Allocated m d ∧ d ∉ m.store.acts) : Allocated n d ∧ d ∉ n.store.acts := by
-  refine ⟨allocated_grows inv step h.1, fun mem => ?_⟩
+    (h : Settled c m d) : Settled c n d := by
+  rcases h with lent | h
+  · exact .inl lent
+  refine .inr ⟨allocated_grows inv step h.1, fun mem => ?_⟩
   rcases (FrameStep.stepAt_rel inv step).numbered d mem with old | no
   · exact h.2 old
   · exact no h.1
@@ -2604,7 +2702,7 @@ theorem Vis.step (reach : Reaches c env (Machine.start c) m) (step : stepAt c en
       | drop hk hd _ =>
         rw [hd] at owes
         rcases List.mem_cons.mp owes with rfl | later
-        · exact .inl ⟨allocated_grows w.inv step al, by rw [acts]; simp⟩
+        · exact .inl (.inr ⟨allocated_grows w.inv step al, by rw [acts]; simp⟩)
         · exact .inr (.inr (.inr ⟨X, found, by rw [hk]; exact len, later⟩))
       | push _ hp | pop _ hp | discard _ hp | tail _ hp | link _ hp | joined hp =>
         rw [hp] at owes
@@ -2627,6 +2725,8 @@ structure Refs (c : C) (env : Env) (m : Machine P) : Prop where
   plain : ∀ r h, m.store.root? r = some h → h.places ≠ [] → ∃ a i, r = .binding a i
   result : ∀ y ∈ m.strands, ∀ v, y.result = some v → v.targets = none
   host : ∀ y ∈ m.strands, HostValue y
+  /-- The storage of the entry's caller holds no reference. -/
+  lent : ∀ d i h, Lends c d → m.store.root? (.binding d i) = some h → h.places = []
 
 theorem deep_of {u : StrandId} {x : Strand P} {b : ActId} {ks : List StrandId} {A : List Key}
     (look : m.strand? u = some x) (suf : (b, ks) :: A <:+ keys x) : Deep m u A.length := by
@@ -2719,7 +2819,10 @@ theorem Refs.named (refs : Refs c env m) (reach : Reaches c env (Machine.start c
     intro d j hd
     have w := struct_reaches reach
     rcases refs.local reach look clear top loc b i root with gone | own | ⟨v, l, always⟩ | ⟨y, hy, _, owes⟩
-    · exact absurd (w.inv.bound b i (by rw [found]; rfl)) gone.2
+    · rcases gone with lent | gone
+      · rw [refs.lent b i h lent found] at hp
+        cases hp
+      · exact absurd (w.inv.bound b i (by rw [found]; rfl)) gone.2
     · subst own
       exact refs.bind u x b ks A i h look (by rw [top]; exact List.suffix_refl _) found p hp d j hd
     · obtain ⟨y, ks', A', hy, suf, len, calm⟩ := always m (.refl _)
@@ -2766,27 +2869,42 @@ theorem nodup_same {l A A' : List Key} {a : ActId} {ks ks' : List StrandId} (nd 
   · exact (key h' h le).symm
 
 theorem Refs.start : Refs c env (Machine.start c : Machine P) := by
-  have none' : ∀ a n, (Machine.start c : Machine P).store.root? (.binding a n) = none :=
-    fun a n => Machine.start_root?_none fun _ e => by cases e
+  -- A reference is an argument's, and selects a binding of the caller only.
+  have argument : ∀ r h, (Machine.start c : Machine P).store.root? r = some h → ∀ p ∈ h.places,
+      ∃ x, r = .binding (Code.entryStart c).act x ∧ ∀ d i, p.root = .binding d i → Lends c d := by
+    intro r h found p hp
+    obtain ⟨x, e, _, admits⟩ := Machine.start_selects (EntryStart.mem_of_lookup found) hp
+    refine ⟨x, e, fun d i hd => ?_⟩
+    rw [hd] at admits
+    obtain ⟨rfl, mem⟩ : d = ([], 0) ∧ i ∈ (Code.entryStart c).caller.map (fun z : String × Owned => z.1) := admits
+    refine ⟨rfl, fun none' => ?_⟩
+    rw [none'] at mem
+    simp at mem
   have one : ∀ y ∈ (Machine.start c : Machine P).strands,
-      y = { id := [], frames := [{ point := Code.entry c, act := ([], 0), origin := [] }] } :=
+      y = { id := [], frames := [{ point := Code.entry c, act := (Code.entryStart c).act, origin := [] }] } :=
     fun y hy => List.mem_singleton.mp hy
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩
-  · intro u x b ks A i h _ _ found
-    rw [none'] at found
-    cases found
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro u x b ks A i h _ _ found p hp d j hd
+    obtain ⟨_, _, lends⟩ := argument _ h found p hp
+    exact .inl (.inl (lends d j hd))
   · intro u x b ks look _ e he
     rw [one x (List.mem_of_find?_eq_some look)] at he
     cases he
   · intro r h found ne
-    obtain ⟨_, v, _, _, rfl⟩ := Machine.start_root?_some found
-    exact absurd (owned_places v) ne
+    obtain ⟨p, hp⟩ := List.exists_mem_of_ne_nil _ ne
+    obtain ⟨x, e, _⟩ := argument r h found p hp
+    exact ⟨_, x, e⟩
   · intro y hy v h
     rw [one y hy] at h
     cases h
   · intro y hy k d w nx v h
     rw [one y hy] at h
     cases h
+  · intro d i h lent found
+    refine Classical.byContradiction fun ne => ?_
+    obtain ⟨p, hp⟩ := List.exists_mem_of_ne_nil _ ne
+    obtain ⟨x, e, _⟩ := argument _ h found p hp
+    exact lent.act_ne (Root.binding.inj e).1.symm
 
 /-- A step keeps the references in their frames' reach. -/
 theorem Refs.step (refs : Refs c env m) (reach : Reaches c env (Machine.start c) m)
@@ -2797,7 +2915,8 @@ theorem Refs.step (refs : Refs c env m) (reach : Reaches c env (Machine.start c)
   have w' := struct_reaches reach'
   rcases taken w.inv w.nd w.org step with ⟨hs, ht⟩ | ⟨x, X, new, gone, B, look, moved, more⟩
   · have same : ∀ u, n.strand? u = m.strand? u := fun u => by unfold Machine.strand?; rw [hs]
-    refine ⟨?_, ?_, by rw [ht]; exact refs.plain, by rw [hs]; exact refs.result, by rw [hs]; exact refs.host⟩
+    refine ⟨?_, ?_, by rw [ht]; exact refs.plain, by rw [hs]; exact refs.result, by rw [hs]; exact refs.host,
+      by rw [ht]; exact refs.lent⟩
     · intro u y b ks A i h found suf held p hp d j hd
       rw [ht] at held
       exact (refs.bind u y b ks A i h (same u ▸ found) suf held p hp d j hd).step reach step (deep_of found suf)
@@ -2875,7 +2994,7 @@ theorem Refs.step (refs : Refs c env m) (reach : Reaches c env (Machine.start c)
       · exact ⟨X, _, _, lookX, by rw [hK]; exact List.suffix_refl _, rfl, fun _ => by rw [clear]; rfl,
           (all z hz).imp_right fun j => ⟨hK, j⟩⟩
     | _ => cases hz
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro u y b ks A i h found suf held
     have deep := deep_of found suf
     rcases moved.found w.nd found with rfl | old | ⟨hB, id⟩
@@ -3017,6 +3136,15 @@ theorem Refs.step (refs : Refs c env m) (reach : Reaches c env (Machine.start c)
     · intro k d w nx v h
       rw [(born y hB).mode] at h
       cases h
+  · intro b i h lent held
+    refine Classical.byContradiction fun ne => ?_
+    obtain ⟨al, _, none'⟩ := lends_reaches reach lent
+    rcases feeds _ _ held ne with was | ⟨a, ks, A, b', i', top, _, er, own, _⟩
+    · exact ne (refs.lent b i h lent was)
+    · cases er
+      rcases own with rfl | fresh
+      · exact none' x mem (List.mem_append_left _ (by rw [top]; exact List.mem_cons_self))
+      · exact fresh al
 
 /-- Where each step names only its frame's places, every machine on the way
 has its references in their frames' reach. -/
@@ -3063,7 +3191,9 @@ theorem kept (stay : RowsStayLocalIn c env m) (reach : Reaches c env (Machine.st
     w'.alive _ (List.mem_of_find?_eq_some hy) _ (List.mem_append_left _ (List.mem_map.mpr ⟨_, hk, rfl⟩))
   rcases (refs_reaches stay reach).local reach look (by rw [clear]; rfl) top loc d i root with
     gone | rfl | ⟨v, j, always⟩ | ⟨y, hy, _, owes⟩
-  · exact absurd alive gone.2
+  · rcases gone with lent | gone
+    · exact (lends_reaches (reach.tail step) lent).2.1
+    · exact absurd alive gone.2
   · exact owns same (k := (f.act, f.children)) (by rw [top]; exact List.mem_cons_self)
   · obtain ⟨y, ks, A, hy, suf, _⟩ := always n (.step _ _ _ src step
       (deep_of same (by rw [top]; exact List.suffix_refl _)) (.refl _))

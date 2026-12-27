@@ -3,12 +3,16 @@ import Fixtures.Provisional
 import Fixtures.FragmentRelations
 import Fixtures.SourceStates
 import Fixtures.SourcedReads
+import Whitefoot.StateJudgments
 import Whitefoot.ObligationProblem.Derives
 import SpecText
 import Overlay
 import Fixtures.Types
 import Fixtures.OwnershipCases
+import Fixtures.EntryArguments
 import Fixtures.Probes
+import Fixtures.RecordSites
+import Whitefoot.ReadRecords.Program
 import Fixtures.CallFragment
 import Fixtures.CallForms
 import WhitefootProof.Parser
@@ -109,7 +113,7 @@ Then it checks the module model (part L13) in two sections, and last the
 transcribed cases of chapters 12 and 7 (parts L12 and L4).
 
 - Section A judges graph formation on every case root with a `modules.wfg`
-  and on the standard library, each graph read by the provisional reader
+  and on the standard library, each graph record read from its bytes
   (`Fixtures/GraphReader.lean`). Each case of `graphProbes` must fail with
   its rule; every other root must form, its bound unit's records being
   exactly the case's `module.wfm` and `.wf` files. A case whose expectation
@@ -123,8 +127,11 @@ transcribed cases of chapters 12 and 7 (parts L12 and L4).
   be its case's, and a rejecting probe's rule the rule its case's rule maps
   to, or one of that rule's destinations while the case owes a ledger entry. Each transcribed
   directory must have the graph records, files and records the reader reads
-  from the case, and each transcribed bundle the case's file. The fixture
-  choice's rule order must follow the draft's.
+  from the case, and each transcribed bundle the case's file. Each
+  transcribed record must be what the reader gives for the case's bytes, sites
+  included (`Fixtures/RecordSites.lean`), and the records read in place of the
+  transcribed ones must give the probe's verdict. The fixture choice's rule
+  order must follow the draft's.
 - The records of `Fixtures/ConcurrencyCases.lean` are checked against the
   same overlay, which also holds the cases a ledger entry adds. Each record's
   case must be in the table, which a case the ledger removes is not, with the
@@ -257,6 +264,39 @@ def transcriptionProblems (id : String) (p : Program) : IO (List String) := do
       ps := ps ++ [s!"{id}: the transcribed records {records} are not the case's {treeRecords q.host false}"]
     return ps
 
+/-- The problems of a transcribed record against the record read from its
+case's bytes. A record that keeps a `frontier` transcribes a text that has no
+derivation: it is not read, and the text must indeed have none. -/
+def recordProblems (id : String) (f : FileId) (written : RecordView) (text : Bytes) :
+    List String × Option RecordView :=
+  let named := s!"{id}: {fileKey f}"
+  match ReadRecords.treeOf .source text with
+  | none =>
+    (if written.frontiers.isEmpty then [s!"{named}: the case's record has no derivation"] else [], none)
+  | some t =>
+    let read : RecordView := L3.SourceRecord.assemble (t.kids.map (ReadRecords.readItem f))
+    let unread := t.kids.flatMap (ReadRecords.unreadIn f)
+    let ps := (if written.frontiers.isEmpty then [] else ["the case's record has a derivation"]) ++
+      (unread.map fun u => s!"the reader leaves {reprStr u} unread") ++
+      Records.differences written read ++ Records.textFaults text read
+    (ps.map (s!"{named}: " ++ ·), some read)
+
+/-- The problems of a probe's transcribed records, and of the verdict on the
+records read in their place. -/
+def readProblems (pr : Fixtures.Probe) (p : Program) (pathOf : FileId → System.FilePath) : IO (List String) := do
+  let mut ps : List String := []
+  let mut records : List (FileId × RecordView) := []
+  for (f, r) in p.records do
+    if underStd f.1 then
+      records := records ++ [(f, r)]
+      continue
+    let (found, read) := recordProblems pr.id f r (← Reader.readBytes (pathOf f))
+    ps := ps ++ found
+    records := records ++ [(f, read.getD r)]
+  unless { pr with program := some { p with records } }.agrees do
+    ps := ps ++ [s!"{pr.id}: the records read from the case do not give the probe's verdict"]
+  return ps
+
 /-- The problems of one probe against its case's overlay line. -/
 def probeProblems (cases : List Overlay.Case) (pr : Fixtures.Probe) : IO (List String) := do
   match cases.find? (·.id == pr.id) with
@@ -286,10 +326,15 @@ def probeProblems (cases : List Overlay.Case) (pr : Fixtures.Probe) : IO (List S
         unless f.1 == [] && f.2 == s!"{pr.id}.wf" &&
             (o.source == s!"tests/conformance/cases/{f.2}" || o.source == s!"tests/conformance/next/cases/{f.2}") do
           ps := ps ++ [s!"{pr.id}: the transcribed bundle {fileKey f} is not the case's {o.source}"]
+        if ps.isEmpty then ps := ← readProblems pr p fun _ => "../" ++ o.source
       | .bundle _ => ps := ps ++ [s!"{pr.id}: a transcribed bundle of several records"]
       | .graph _ =>
         if o.source == s!"tests/conformance/cases/{pr.id}" then
           ps := ps ++ (← transcriptionProblems pr.id p)
+          if ps.isEmpty then
+            ps := ← readProblems pr p fun f =>
+              (f.1 ++ [f.2] : List String).foldl (fun (d : System.FilePath) (n : String) => d / n)
+                (casesDir / pr.id)
         else ps := ps ++ [s!"{pr.id}: the case {o.source} is not a directory"]
     return ps
 
@@ -518,6 +563,9 @@ structure Case (σ : StateSetting) where
   (`edgesTogether`), each input a header's summary does not describe,
   and the number of points decided. -/
   premises : Unit → List String × Nat
+  /-- Each invariant's relation that acceptance refuses as not formed in the
+  state it is read in (`formationRejections`), and how many it judged. -/
+  formation : Unit → List String × Nat
 
 /-- Each pair of points between which a symbolic code does not have exactly
 one edge. A join knows its input by the point an arrival comes from
@@ -553,7 +601,17 @@ def Case.ofSym {σ : StateSetting} (code : SourceCode) (sym : SrcCode σ)
   { code, fns, rels, count, referent, past, keepsTrace, history := past #[], targets, hops, entryReads,
     premises := fun _ =>
       let (ps, points) := sym.premiseProblems derives fun q => states[q]?
-      (edgesTogether sym ++ ps ++ Fixture.summaryGaps sym (fun q => states[q]?), points) }
+      (edgesTogether sym ++ ps ++ Fixture.summaryGaps sym (fun q => states[q]?), points)
+    formation := fun _ =>
+      let sites := sym.invariantSites derives fun q => states[q]?
+      ((unformedAt sites code.source.namesAt).map fun r =>
+        let why := match r.fault with
+          | .unformed f => s!"condition {f.condition}, {f.form}"
+          | .shadowing x => s!"the bound variable {x} shadows a name in scope"
+          | .repeated x => s!"the bound variable {x} is declared twice in its clause"
+          | _ => "it has no state"
+        s!"{r.point.fn} at {r.point.pos}: {why}",
+        sites.foldl (fun n (_, _, _, ss) => n + ss.length) 0) }
 
 /-- The case with the history of machine `m`'s trace. -/
 def Case.seenAt {P : Type} {σ : StateSetting} (c : Case σ) (m : Machine P) : Case σ :=
@@ -1303,6 +1361,7 @@ def monitoredRunProblems (what text : String) : List String :=
     let (outcome, w) := watchRun c
     (c.premises ()).1.map (s!"the {what} probe: a premise does not hold: " ++ ·) ++
       w.cover.failures.toList.map (s!"the {what} probe: " ++ ·) ++
+      w.cover.drifted.toList.map (s!"the {what} probe: a version does not follow the store: " ++ ·) ++
       w.failures.toList.map (s!"the {what} probe: " ++ ·) ++
       (match outcome with
        | .ended .. => []
@@ -1477,6 +1536,46 @@ def fieldReturnProbe : String :=
   declaredProbeMain ["  let p = make_pair(first: 1_u64);", "  loop {", "    set p.left = 4_u64;",
     "    return std::process::exit_status(code: 0_u8);", "  }"]
 
+/-- A loop over reference parameters whose body sets one field of a pair,
+runs `extra` and ends in two calls that each write through another parameter:
+the back edge follows the second call's return, and the field the loop leaves
+alone holds what it held on entering. -/
+def partLoopProbe (extra : List String) : String :=
+  "struct Pair {\n  left: u64;\n  right: u64;\n}\n\n" ++
+  "fn store(slot: &u64, value: u64) -> result: unit writes(slot) {\n  set slot^ = value;\n  return unit;\n}\n\n" ++
+  "fn turn(p: &Pair, a: &u64, b: &u64) -> result: unit writes(p), writes(a), writes(b) {\n" ++
+    "  for (i in 0_u64..3_u64) {\n" ++ "".intercalate (extra.map (· ++ "\n")) ++
+    "    store(slot: a, value: i);\n    store(slot: b, value: 5_u64);\n  }\n  return unit;\n}\n\n" ++
+  "fn main() -> status: std::process::ExitStatus pure {\n  let p = Pair(left: 1_u64, right: 7_u64);\n" ++
+    "  let a = 0_u64;\n  let b = 0_u64;\n  turn(p: &p, a: &a, b: &b);\n  let kept = p.right;\n" ++
+    "  return std::process::exit_status(code: 0_u8);\n}\n"
+
+/-- The versions the monitor reports not to follow the store in the loop over
+one field of a parameter where the loop's header lists the other field: the
+header's version then takes the field the loop leaves alone from the store and
+keeps the written one as it was on entering. Of the code as it is it reports
+none. -/
+def partHeaderProblems : List String :=
+  let text := partLoopProbe ["    set p^.left = i;"]
+  match judgeRecord .source (text.toUTF8.toList.map (·.toNat)) with
+  | .derived tree _ =>
+    let src := readSource tree
+    let d := Fixture.typeDeclsOf tree
+    let sym := Fixture.srcCode src (Fixture.fnInfos tree src d) d
+    let other := fun (h : HeaderInfo) =>
+      { h with writes := h.writes.map fun (r, c) =>
+          (r, if c.path == [.field "left"] then { c with path := [.field "right"] } else c) }
+    let changed := { sym with table := sym.table.map fun (q, i) =>
+      (q, match i with | .header e acts h => .header e acts (other h) | i => i) }
+    let judge := fun (s : SrcCode _) =>
+      let case_ := Case.ofSym (Fixture.codeOf src) s Fixture.srcDerives referentBinding (fun _ => ()) false [] [] 0
+      (watchRun case_).2.cover.drifted.size
+    let (clean, wrong) := (judge sym, judge changed)
+    (if clean == 0 then [] else [s!"the part header probe: {clean} versions of the code as it is do not follow the store"]) ++
+      (if wrong > 0 then []
+        else ["the part header probe: a header that lists the other field has every version follow the store"])
+  | _ => ["the part header probe: part L2's syntactic stages reject its source"]
+
 /-- A `match` on the scrutinee `scrutinee` over the binding `m`, an own
 value, whose arm binds both payload fields, then one that binds one of them in
 an arm that holds only an invariant on it, which reads the binder before it
@@ -1509,6 +1608,9 @@ def declaredTypeProbeProblems : List String :=
   monitoredRunProblems "field" fieldProbe ++
   monitoredRunProblems "field in a loop" fieldLoopProbe ++
   monitoredRunProblems "field before a return" fieldReturnProbe ++
+  monitoredRunProblems "one field of a parameter in a loop" (partLoopProbe ["    set p^.left = i;"]) ++
+  monitoredRunProblems "one field of a parameter by a call in a loop" (partLoopProbe ["    store(slot: &p^.left, value: i);"]) ++
+  partHeaderProblems ++
   (["0_u64", "6_u64"].flatMap fun first =>
     (["m", "o.choice", s!"choose(count: {first})"].flatMap fun scrutinee =>
       monitoredRunProblems s!"payload of {scrutinee} from {first}" (payloadProbe scrutinee first)) ++
@@ -1930,6 +2032,7 @@ def main : IO UInt32 := do
     |>.map (fun l => ofChars (l.toList.filter (!·.isWhitespace)))
     |>.filter fun l => !l.isEmpty && !l.startsWith "#"
   let breakFree ← IO.FS.readFile "../tests/conformance/cases/ent5-pos-break-free-inner-return-kill.wf"
+  let labelRepeated ← IO.FS.readFile "../tests/conformance/cases/reject-sysentry-label-repeated.wf"
   -- One entry a line, in name order: a new entry goes at its name's place.
   let mut problems : Array String := List.toArray <| []
     ++ armScopeEndProbeProblems
@@ -1937,6 +2040,7 @@ def main : IO UInt32 := do
     ++ declaredTypeProbeProblems
     ++ headerWritesProbeProblems breakFree
     ++ joinProbeProblems
+    ++ OwnFixture.EntryArguments.labelRepeatedProblems labelRepeated
     ++ matchCornerProbeProblems
     ++ matchProbeProblems
     ++ monitorProbeProblems
@@ -1971,6 +2075,8 @@ def main : IO UInt32 := do
   -- and how long deciding them took.
   let mut premisePoints := 0
   let mut premiseMs := 0
+  let mut formationJudged := 0
+  let mut formationMs := 0
   for line in manifest.splitOn "\n" do
     if line.toList.all Char.isWhitespace || line.startsWith "#" then continue
     let json ← match Lean.Json.parse line with
@@ -1992,6 +2098,12 @@ def main : IO UInt32 := do
       for f in premiseFails do
         problems := problems.push s!"{id} ({kind}): a premise of StepStaysCovered does not hold: {f}"
       premiseMs := premiseMs + ((← IO.monoMsNow) - premisesStarted)
+      let formationStarted ← IO.monoMsNow
+      let (unformed, judged) := c.formation ()
+      formationJudged := formationJudged + judged
+      for f in unformed do
+        problems := problems.push s!"{id} ({kind}): acceptance refuses an invariant as not formed [REL-5]: {f}"
+      formationMs := formationMs + ((← IO.monoMsNow) - formationStarted)
       for (_, os) in c.rels do
         for o in os do
           written := written.push (id, o.written)
@@ -2097,6 +2209,10 @@ def main : IO UInt32 := do
   IO.println (s!"states: the premises of StepStaysCovered decided at {premisePoints} points of the " ++
     s!"{runCases + acceptCases} cases' symbolic codes in {premiseMs} ms: each code's order, each point's " ++
     "transfer formed in the states before it, and each point's state well formed")
+  IO.println (s!"states: the formation of {formationJudged} invariants' relations judged in the states they " ++
+    s!"are read in, in {formationMs} ms")
+  if formationJudged == 0 then
+    problems := problems.push "no invariant's formation was judged in a state"
   if monitored != runCases + acceptCases then
     problems := problems.push
       s!"the state monitor ran {monitored} cases, not the {runCases + acceptCases} run and accept cases run"
@@ -2177,11 +2293,11 @@ def main : IO UInt32 := do
   -- Programs that call supplied and host functions, transfer to themselves or
   -- return a call in a result list (`Fixtures/CallForms.lean`).
   for name in CallForms.caseNames do
-    match (Kernel.Modules.Runs.expectations manifest).lookup name with
-    | none => problems := problems.push s!"calls: {name}: the manifest has no such case"
-    | some expect =>
-      let status := ((expect.getObjValAs? Int "exit").toOption).getD 0
-      let text ← IO.FS.readFile (Kernel.Modules.Runs.casesDir / s!"{name}.wf")
+    match (overlay.toOption.getD []).find? (·.id == name) with
+    | none => problems := problems.push s!"calls: {name}: the overlay has no such case"
+    | some listing =>
+      let status := listing.exit.getD 0
+      let text ← IO.FS.readFile s!"../{listing.source}"
       let found := CallForms.caseProblems name text status
       if found.isEmpty then IO.println s!"runs: {name}, with its supplied and host calls, ends with status {status}"
       problems := problems ++ found.toArray

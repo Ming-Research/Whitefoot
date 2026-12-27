@@ -15,7 +15,8 @@ site without the condition the point fails would make the statement false:
   no frame the state describes has a root that holds the value, so a sound
   derivation may answer anything of a name bound to it;
 - the reference is to a run by what the state records (`PlainTarget`): the
-  judgment asks the length of the place it is recorded to refer to;
+  judgment asks the length of the place it is recorded to refer to. A run that
+  the state records as a place has no content there, so no such point is a site;
 - a row of the operation table is outside its Domain (`RowWithoutResult`):
   the judgment asks for the Domain, not for a result;
 - the last act before the site gives the base or the offset
@@ -248,7 +249,7 @@ def pre : List (Act fours) := [.lit "i" (u 3) u64]
 def act : Act fours := .readThrough "z" "ref" [.index "i"]
 
 #guard StatementInstances.coversB (st.applyAll pre) a v
-#guard offsetOf (st.applyAll pre) v act == some { run := false, typed := true, past := true }
+#guard (contentIn (evalAll fours v (st.applyAll pre)) "ref").isNone && offsetOf (st.applyAll pre) v act == none
 #guard lastGives pre act
 #guard subscriptsPass literals st pre act
 

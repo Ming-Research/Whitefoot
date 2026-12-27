@@ -107,6 +107,9 @@ pub(crate) struct Problem {
     pub(crate) conditions: Vec<Condition>,
     /// Each named combination's truth value, with the choices that define it.
     pub(crate) named: Vec<(AtomId, Vec<usize>)>,
+    /// Whether a literal stands for a value equality of more parts than a
+    /// problem holds atoms, which counts as that many [DER-2].
+    pub(crate) unlisted: bool,
 }
 
 /// What the decision found of a problem.
@@ -214,7 +217,7 @@ impl<'p> Branch<'p> {
         let mut new = Vec::new();
         for (literals, tags) in sets {
             for literal in *literals {
-                self.reached.extend(literal.atoms());
+                self.reached.extend(literal.names());
                 if self.known.get(literal).is_none() {
                     Rc::make_mut(&mut self.known).own.insert(literal.clone(), tags.clone());
                     new.push((literal, tags));
@@ -486,16 +489,16 @@ impl<'p> Run<'p> {
             .iter()
             .filter(|given| given.reaches || matches!(given.literal.rel, Rel::Ne | Rel::Excluded(_) | Rel::Included(_)))
         {
-            reached.extend(given.literal.atoms());
+            reached.extend(given.literal.names());
         }
         for rule in problem.rules.iter().filter(|rule| rule.unconditional()) {
             for literal in rule.guards.iter().chain(&rule.conclusions) {
-                reached.extend(literal.atoms());
+                reached.extend(literal.names());
             }
         }
         for choice in problem.choices.iter().filter(|choice| choice.join.is_none()) {
             for literal in choice.alternatives.iter().flatten() {
-                reached.extend(literal.atoms());
+                reached.extend(literal.names());
             }
         }
         let none = Tags::default();
@@ -748,7 +751,7 @@ impl<'p> Run<'p> {
                 branch.live[index] = Some(because);
                 // It is an open item from here on.
                 for literal in rule.guards.iter().chain(&rule.conclusions) {
-                    branch.reached.extend(literal.atoms());
+                    branch.reached.extend(literal.names());
                 }
             }
             let mut because = branch.live[index].clone().unwrap_or_default();

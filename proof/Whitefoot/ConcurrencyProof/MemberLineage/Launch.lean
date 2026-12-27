@@ -96,8 +96,8 @@ theorem Allocation.cons
     · subst x; simp; omega
     · simp [eq]
 
-def copies (id : StrandId) (cells : List Cell) : List (Place × Place) :=
-  ((List.range cells.length).zip cells).map fun (i, cl) => (cl.cell, copyPlace (id, 0) i)
+def copies (id : StrandId) (cells : List Cell) : List (CellPlaces × Place) :=
+  ((List.range cells.length).zip cells).map fun (i, cl) => (cl.places, copyPlace (id, 0) i)
 
 theorem copies_local (id : StrandId) (cells : List Cell) : Redirects id (copies id cells) := by
   intro d hd
@@ -106,7 +106,7 @@ theorem copies_local (id : StrandId) (cells : List Cell) : Redirects id (copies 
 
 theorem copy_mem {cells : List Cell} {i : Nat} {cl : Cell}
     (id : StrandId) (h : cells[i]? = some cl) :
-    (cl.cell, copyPlace (id, 0) i) ∈ copies id cells := by
+    (cl.places, copyPlace (id, 0) i) ∈ copies id cells := by
   obtain ⟨hi, rfl⟩ := List.getElem?_eq_some_iff.mp h
   have bound : i < ((List.range cells.length).zip cells).length := by simpa
   have mem := List.getElem_mem bound
@@ -122,15 +122,19 @@ def New (s : StrandId) (cells : List Cell) (r : StrandReach) (st : Strand P) : P
 def Inputs (o : StrandId) (entries : List (P × List (String × Held))) : Prop :=
   ∀ e ∈ entries, Args o e.2
 
-theorem bindKinds (a : ActId) (args : List (String × Held)) (near : a.1 = o ∨ (∃ i, a.1 = o ++ [i]) ∧ N a.1) :
+theorem bindKinds (a : ActId) (args : List (String × Held)) (ok : Args a.1 args)
+    (near : a.1 = o ∨ (∃ i, a.1 = o ++ [i]) ∧ N a.1) :
     ∀ k ∈ bindEvents a args, Kind N o [] k := by
   intro k hk
-  obtain ⟨⟨name, v⟩, _, eq⟩ := List.mem_filterMap.mp hk
+  obtain ⟨⟨name, v⟩, passed, eq⟩ := List.mem_filterMap.mp hk
   simp only [Option.map_eq_some_iff] at eq
-  obtain ⟨_, _, rfl⟩ := eq
+  obtain ⟨ts, targets, rfl⟩ := eq
   intro b other eq
   cases eq
-  exact near
+  refine ⟨near, fun p hp => ok _ passed p ?_⟩
+  show p ∈ v.targets.getD [] ++ v.support.places
+  rw [targets]
+  exact hp
 
 def Children (o : StrandId) (base len : Nat) (s : StrandId) (cells : List Cell)
     (r : StrandReach) (m n : Machine P) (ids : List StrandId) : Prop :=
@@ -141,13 +145,12 @@ def Children (o : StrandId) (base len : Nat) (s : StrandId) (cells : List Cell)
 
 private theorem copyArgs (o : StrandId) (cells : List Cell) :
     Args o (((List.range cells.length).zip cells).filterMap fun (i, cl) =>
-      cl.family.initialCopy.map fun h => (copyName i, h)) := by
+      cl.initialCopy.map fun h => (copyName i, h)) := by
   intro d hd
   obtain ⟨⟨i, cl⟩, _, eq⟩ := List.mem_filterMap.mp hd
   simp only [Option.map_eq_some_iff] at eq
   obtain ⟨h, hh, rfl⟩ := eq
-  cases kind : cl.family <;> simp [kind, Family.initialCopy] at hh
-  subst h
+  obtain ⟨v, rfl⟩ := Cell.initial_owned hh
   simp [Held.places, Held.targets, Held.support, RefSupport.places, Held.base, Held.selectors]
 
 theorem startBatch {s : StrandId} {cells : List Cell} {r : StrandReach}
@@ -166,7 +169,7 @@ theorem startBatch {s : StrandId} {cells : List Cell} {r : StrandReach}
     obtain ⟨pt, vs⟩ := e
     let x := o ++ [(m.counts o).started]
     let init := ((List.range cells.length).zip cells).filterMap fun (i, cl) =>
-      cl.family.initialCopy.map fun h => (copyName i, h)
+      cl.initialCopy.map fun h => (copyName i, h)
     let t : Strand P := {
       id := x, frames := [{point := pt, act := (x, 0), origin := x}],
       member := true, starter := s, redirect := copies x cells ++ r.redirect,
@@ -193,7 +196,7 @@ theorem startBatch {s : StrandId} {cells : List Cell} {r : StrandReach}
         intro k hk
         rcases List.mem_cons.mp hk with rfl | tail
         · exact ⟨⟨_, rfl⟩, anew x .first⟩
-        · exact bindKinds _ _ (.inr ⟨⟨_, rfl⟩, anew x .first⟩) k tail
+        · exact bindKinds _ _ (fun d hd => ok d (List.mem_append_left _ hd)) (.inr ⟨⟨_, rfl⟩, anew x .first⟩) k tail
       have ns : (u.counts o).started = (m.counts o).started + 1 := by
         rw [q.count]
         simp [counted, countsSet]
