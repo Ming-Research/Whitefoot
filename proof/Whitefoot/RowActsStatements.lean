@@ -133,8 +133,8 @@ def PlaceAt.InUse (q : PlaceAt) (st : State σ) (later : List (Act σ)) : Prop :
 the edges: the statement's own trees and the reads of the point; the trees
 over held values, where the statement or the expression its stage evaluates
 moves a part (`heldMoves`), at the phase the symbolic code has the point at;
-and the guard of an atomic statement, which reads the binding of its block,
-where it takes one object, since `stmtEdges` has edges of no other. With each
+and the guard at the entry of an atomic statement taking one object, which
+reads the binding of its block before the block can reassign it. With each
 are the position its types are read at and the tree the source wrote for one of
 its trees, by which the reading types it. -/
 def rowReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pt : SourcePt) :
@@ -151,7 +151,7 @@ def rowReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : S
       ((heldMoves prm src f pt.pos (SPt.of pt).phase).map fun m =>
         (m.stmt, { rd with names := m.names pt.pos ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) },
           fuel, pt.pos, m.written)) ++
-      (match s.prod == "atomic_stmt", atomicTargets s with
+      (match pt.phase == 0 && s.prod == "atomic_stmt", atomicTargets s with
       | true, [(x, _)] =>
         let binder := binderName x (pt.pos ++ [0])
         let state := referentName binder
