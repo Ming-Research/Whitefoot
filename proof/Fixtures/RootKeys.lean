@@ -241,14 +241,14 @@ def atomic : String := waiting "" ["  let a = 1_u64;", "  let p = &a;", "  let c
 
 /-- A guard reads the state through its binding on entry. A later assignment
 in the block can point that binding at a parameter with a key set. -/
-def reassigned : String := waiting ("fn f(cell: Shared<u64>, slot: &u64) -> made: u64 reads(slot) waits {\n" ++
-    "  atomic value = &cell when value^ == 3_u64 {\n    set value = slot;\n    let y = value^;\n  }\n" ++
+def reassigned (condition body : String) : String := waiting ("fn f(cell: Shared<u64>, slot: &u64) -> made: u64 reads(slot) waits {\n" ++
+    "  atomic value = &cell" ++ condition ++ " {\n" ++ body ++ "  }\n" ++
     "  return 3_u64;\n}\n\n")
   ["  let a = 1_u64;", "  let cell = shared_new::<u64>(value: 3_u64);",
    "  let handle = shared_share::<u64>(shared: &cell);", "  let x = f(cell: move handle, slot: &a);", "  let y = x;"]
 
 def bindingAtEnd (prm : RowParams) (text : String) : Except String
-    (Bool × Bool × List SPt × List (SPt × Bool × Bool × List (String × Bool × Bool))) := do
+    (Bool × List (SPt × String) × List Bool × List (SPt × Bool × Bool × List (String × Bool × Bool))) := do
   let r ← followRun prm text (entering ["f"])
   let derives : State (tracedOf r.d) → Obligation → Bool := ObligationProblem.derives
   let edges := r.sym.transfers derives
@@ -266,10 +266,26 @@ def bindingAtEnd (prm : RowParams) (text : String) : Except String
       let root ← rd.referent b
       return (root, formalValid st a root, h.selectors == rootKeys st a root)
     return [(pt, edges.any (·.1 == pt), h.selectors == [chosen], roots)]
-  return (r.src.fns.all referencesCopied, (stateRejections r.params r.src r.sym derives).isEmpty,
-    (SymCode.order r.sym).filter fun p => !SymCode.formedAt r.sym derives (stateAt r.sym derives) p, ends.flatten)
+  let faults := (stateRejections r.params r.src r.sym derives).map fun x =>
+    (x.point, match x.fault with
+      | .unread why => why
+      | .operation _ => "operation"
+      | .noState => "no state"
+      | .obligation _ => "obligation"
+      | _ => "formation")
+  let states := statesOf r.sym derives
+  return (r.src.fns.all referencesCopied, faults,
+    [(incompleteFlow prm r.src r.sym states).isEmpty, (missingCalls prm r.params r.src r.sym).isEmpty,
+     (unformedCalls r.sym states).isEmpty, (unformedSteps r.sym derives states).isEmpty,
+     (callRejections r.sym derives).isEmpty], ends.flatten)
 
 #eval bindingAtEnd atomicParams atomic
-#eval bindingAtEnd (LeavingAtomic.withVariants [("f", "cell"), ("main", binderName "cell" [1])]) reassigned
+def checkEnd (condition body : String) :=
+  bindingAtEnd (LeavingAtomic.withVariants [("f", "cell"), ("main", binderName "cell" [1])]) (reassigned condition body)
+
+#eval checkEnd " when value^ == 3_u64" "    set value = slot;\n    let y = value^;\n"
+#eval checkEnd "" "    set value = slot;\n    let y = value^;\n"
+#eval checkEnd "" "    set value^ = 1_u64;\n    set value = slot;\n"
+#eval checkEnd " when value^ == 3_u64" "    set value = slot;\n"
 
 end RootKeys
