@@ -94,10 +94,13 @@ theorem declares_after {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
     (places : ∀ r, a.place r = (R.reading src m prior s f).place r) {x root v ver : String}
     (own : referentBinding root = none) {h : Held}
     (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
-      contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon v) = some h) :
+      contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon v) = some h ∧
+        ValueTyped (st0.applyAll done) w v) :
     ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
-      WrittenAt (st0.applyAll done) w a (Place.binding f.readAct root) (some h) (.declare x root v ver) :=
-  fun w holds covers => ⟨(places root).trans (reading_place own), (value w holds covers).symm⟩
+      WrittenAt (st0.applyAll done) w a (Place.binding f.readAct root) (some h) (.declare x root v ver) ∧
+        WriteStands (st0.applyAll done) w a (.declare x root v ver) :=
+  fun w holds covers => ⟨⟨own, (places root).trans (reading_place own), (value w holds covers).1.symm, rfl⟩,
+    (value w holds covers).2⟩
 
 /-! ## The way to the header -/
 
@@ -181,6 +184,7 @@ theorem for_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
     {b lo hi : Tree} {x : String} (binding : pi.stmt.kids.find? (·.prod == "for_binding") = some b)
     (atoms : b.kids.filter (·.prod == "atom") = [lo, hi]) (binds : bindsIn pi.stmt 0 = [x])
     (inside : ∀ e ∈ [lo, hi], (f.point.pos, written (atomExpr e)) ∈ typedExprs fn)
+    (given : ∀ e ∈ [lo, hi], (rd.exprTy (atomExpr e)).isSome = true)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, none⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, none⟩ pi rd fuel a.store acc := by
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
@@ -256,7 +260,10 @@ theorem for_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
       refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads
         (inside hi (List.mem_cons_of_mem _ List.mem_cons_self)) upper along1 edgeHi stood ?_
       intro h2 a2 out2 acc2 along2 walked stood value2
-      have value1 := rootless_kept row.laws walked (along_ edgeHi).1 (along_ edgeHi).2 rootlessHi value1
+      have value1 := valued_kept row.laws walked (along_ edgeHi).1 (along_ edgeHi).2 rootlessHi
+        fun v holds covers => ⟨(value1 v holds covers).1, (value1 v holds covers).2 (given lo List.mem_cons_self)⟩
+      have value2 := fun v holds covers => And.intro (value2 v holds covers).1
+        ((value2 v holds covers).2 (given hi (List.mem_cons_of_mem _ List.mem_cons_self)))
       rw [← State.applyAll_append] at value1
       have places2 := row.places along2 edgeHi rootless
       revert stood
@@ -270,9 +277,9 @@ theorem for_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
         fun a3 out3 acc3 along3 taken3 stood put3 kept3 => ?_
       have places3 : ∀ r, a3.place r = (R.reading src m prior s f).place r := fun r =>
         (congrFun kept3 r).trans (places2 r)
-      have value2 := value_kept row.laws taken3 (along_ edge1).1 (along_ edge1).2
+      have value2 := named_valued_kept row.laws taken3 (along_ edge1).1 (along_ edge1).2
         (by rw [← hd1]; exact names_declare) value2
-      have value1 := value_kept row.laws taken3 (along_ edge1).1 (along_ edge1).2
+      have value1 := named_valued_kept row.laws taken3 (along_ edge1).1 (along_ edge1).2
         (by rw [← hd1]; exact names_declare) value1
       rw [← State.applyAll_append] at value1 value2
       -- The upper endpoint's.
@@ -281,7 +288,7 @@ theorem for_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
         fun a4 out4 acc4 along4 taken4 stood put4 kept4 => ?_
       have places4 : ∀ r, a4.place r = (R.reading src m prior s f).place r := fun r =>
         (congrFun kept4 r).trans (places3 r)
-      have value1 := value_kept row.laws taken4 (along_ edge2).1 (along_ edge2).2
+      have value1 := named_valued_kept row.laws taken4 (along_ edge2).1 (along_ edge2).2
         (by rw [← hd2]; exact names_declare) value1
       rw [← State.applyAll_append] at value1
       -- The binder takes what the lower endpoint's capture holds.

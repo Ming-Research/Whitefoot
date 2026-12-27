@@ -45,14 +45,15 @@ theorem past_target (row : AtRow R src env entryStart m prior s f st0 strand fn 
     {ws done : List (Act (R.setting src))} (gives : targetActs rd fuel tag v p = some ws)
     (along : Along R src m prior s f st0 inputs done a held) (edge : OnEdge R src f st0 (done ++ ws)) {h : Held}
     (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
-      contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon v) = some h)
+      contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon v) = some h ∧
+        ValueTyped (st0.applyAll done) w v)
     {Post : Store → List RowEvent → Control SourcePt → Prop} {k : Place → Row SourcePt}
     (past : Past R src m s f st0 strand x (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k) acc
       done a s0)
     (rest : ∀ q act before b out acc s1, Along R src m prior s f st0 inputs before b out →
       Past R src m s f st0 strand x (k q) acc before b s1 → before ++ [act] = done ++ ws →
       (b.store.placeExists q = true → ∀ w, out w → CoversUnder (R.setting src) (st0.applyAll before) b w →
-        WrittenAt (st0.applyAll before) w b q (some h) act) →
+        WrittenAt (st0.applyAll before) w b q (some h) act ∧ WriteStands (st0.applyAll before) w b act) →
       Does strand.reach Post (R.SiteReached src) (k q) s1 acc) :
     Does strand.reach Post (R.SiteReached src)
       (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k) s0 acc := by
@@ -88,10 +89,12 @@ theorem set_after_takes (row : AtRow R src env entryStart m prior s f st0 strand
     (updated : targetUpdateOf? (R.params src) (R.source src) name pi.stmt = none) (spare : Spare R src m f strand)
     (unnamed : ∀ r ∈ st0.roots, r.1 ≠ displacedName) (fits : WritesFit R src f st0)
     (free : SlotFree R src m f strand (hiddenName "result" pos))
+    (owned : ∀ h, a.store.get? (Place.binding f.readAct (hiddenName "result" pos)) = some h → h.targets = none)
     (unslotted : ∀ r ∈ st0.roots, r.1 ≠ hiddenName "result" pos)
     (slot : ∀ h, a.store.get? (Place.binding f.readAct (hiddenName "result" pos)) = some h → ∀ w, held w →
       CoversUnder (R.setting src) st0 a w →
-        contentIn (evalAll (R.setting src) w st0) (st0.canon s!"{pos}.0 {"result"}") = some h)
+        contentIn (evalAll (R.setting src) w st0) (st0.canon s!"{pos}.0 {"result"}") = some h ∧
+          ValueTyped st0 w s!"{pos}.0 {"result"}")
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 1, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 1, caller⟩ pi rd fuel a.store acc := by
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
@@ -149,7 +152,7 @@ theorem set_after_takes (row : AtRow R src env entryStart m prior s f st0 strand
     simp only [stmtRow, early1, kind, target, update, updated, next, row.scope, row.fuels, BEq.rfl, Nat.reduceBEq,
       Bool.false_eq_true, ↓reduceIte]
     intro stood
-    refine does_take row.plain free stood fun h s0 acc got past => ?_
+    refine does_take row.plain free owned stood fun h s0 acc got past => ?_
     refine past_target row within place writes begun.along edge_ (slot h got) past
       fun q act before c last acc s1 along past eq written => ?_
     have eq : before ++ [act] = ws := eq

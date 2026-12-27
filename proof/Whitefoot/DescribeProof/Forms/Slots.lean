@@ -40,6 +40,7 @@ structure SlotFree (strand : Strand SourcePt) (x : String) : Prop where
 /-- The taking of a value out of its slot. -/
 theorem does_take (plain : strand.reach.redirect = []) {copy : Option Bool} {k : Held → Row SourcePt} {Site : Prop}
     {Post : Store → List RowEvent → Control SourcePt → Prop} (free : SlotFree R src m f strand x)
+    (owned : ∀ h, a.store.get? (Place.binding f.readAct x) = some h → h.targets = none)
     (stood : Stood R src m s f st0 strand (takeOne (Place.binding f.readAct x) copy k) acc done a)
     (rest : ∀ h s0 acc, a.store.get? (Place.binding f.readAct x) = some h →
       Past R src m s f st0 strand x (k h) acc done a s0 → Does strand.reach Post Site (k h) s0 acc) :
@@ -86,7 +87,7 @@ theorem does_take (plain : strand.reach.redirect = []) {copy : Option Bool} {k :
             emptied := by
               rw [is]
               exact ⟨⟨fun r ne => Store.root?_setRoot_other _ _ ne, fun _ _ _ => Iff.rfl⟩,
-                .inl (Store.root?_setRoot_self _ _ _), rfl⟩ }
+                .inl ⟨Store.root?_setRoot_self _ _ _, owned⟩, rfl⟩ }
           refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;>
             simp only [execRow, same, hd, hg, hp, Bool.false_eq_true, ↓reduceIte] at eq
           · exact rest.1 t' events c eq
@@ -200,6 +201,7 @@ theorem taken_test {P : SourcePt} (row : AtRow R src env entryStart m prior s f 
         (branchRow P (testTarget posInfo fn P.pos P.phase established pi.stmt 0 first)
           (testTarget posInfo fn P.pos P.phase established pi.stmt 1 other)))
     (typed : st0.tyOf (st0.canon v) = some (R.setting src).truth) (free : SlotFree R src m f strand x)
+    (owned : ∀ h, a.store.get? (Place.binding f.readAct x) = some h → h.targets = none)
     (unnamed : ∀ r ∈ st0.roots, r.1 ≠ x)
     (slot : ∀ h, a.store.get? (Place.binding f.readAct x) = some h → ∀ w, held w →
       CoversUnder (R.setting src) st0 a w → contentIn (evalAll (R.setting src) w st0) (st0.canon v) = some h)
@@ -209,7 +211,7 @@ theorem taken_test {P : SourcePt} (row : AtRow R src env entryStart m prior s f 
   have stood := begun.stood
   rw [steps] at stood
   rw [edges, steps]
-  refine does_take row.plain free stood fun h s0 acc got past => ?_
+  refine does_take row.plain free owned stood fun h s0 acc got past => ?_
   have value := slot h got
   have places : ∀ r, a.place r = (R.reading src m prior s f).place r := fun r => by rw [begun.along.begins]
   have on : ∀ (es : List (SymEdge (R.setting src))) k truth site target, h = .owned (Owned.bool truth) →
@@ -226,7 +228,7 @@ theorem taken_test {P : SourcePt} (row : AtRow R src env entryStart m prior s f 
     have along : Along R src m prior s f st0 inputs [.branch v truth site] a _ :=
       begun.along.step (taken_branch (truth := truth) (site := site) typed fun w holds covers => by
         rw [← is]
-        exact value w holds covers)
+        exact value w holds covers) fun _ => rfl
     refine past_goOn (row := branchRow P (testTarget posInfo fn P.pos P.phase established pi.stmt 0 first)
       (testTarget posInfo fn P.pos P.phase established pi.stmt 1 other) h) (done := [.branch v truth site])
       ⟨past.path, fun r mem => past.valid r ?_, past.emptied⟩ free.reserved ?_ (stays k) (quiet k) (within_one rfl) places along made
@@ -245,6 +247,7 @@ theorem if_after_takes (row : AtRow R src env entryStart m prior s f st0 strand 
     (kind : pi.stmt.prod = "if_stmt") {s0 : Tree} (stands : stmtAt fn.body pos = some s0) (is : s0.stmt = pi.stmt)
     (typed : st0.tyOf (st0.canon s!"{pos}.0 {"result"}") = some (R.setting src).truth)
     (free : SlotFree R src m f strand (hiddenName "result" pos))
+    (owned : ∀ h, a.store.get? (Place.binding f.readAct (hiddenName "result" pos)) = some h → h.targets = none)
     (unnamed : ∀ r ∈ st0.roots, r.1 ≠ hiddenName "result" pos)
     (slot : ∀ h, a.store.get? (Place.binding f.readAct (hiddenName "result" pos)) = some h → ∀ w, held w →
       CoversUnder (R.setting src) st0 a w →
@@ -268,7 +271,7 @@ theorem if_after_takes (row : AtRow R src env entryStart m prior s f st0 strand 
       rfl
   refine taken_test (P := ⟨name, pos, 1, caller⟩) row (fun k => own_stays stands (leavePhase k))
     (resumed_quiet stands (.inl (by rw [is]; exact kind))) (yes := s!"{pos}.{1} {"true"}")
-    (no := s!"{pos}.{1} {"false"}") ?_ steps typed free unnamed slot begun
+    (no := s!"{pos}.{1} {"false"}") ?_ steps typed free owned unnamed slot begun
   simp only [stmtEdges, early1, test, named, Option.getD_some, BEq.rfl, List.nil_append, ↓reduceIte]
 
 /-- A binding whose initializer is such a conditional. -/
@@ -279,6 +282,7 @@ theorem value_if_after_takes
     (stands : stmtAt fn.body pos = some s0) (is : s0.stmt = pi.stmt)
     (typed : st0.tyOf (st0.canon s!"{pos}.0 {"result"}") = some (R.setting src).truth)
     (free : SlotFree R src m f strand (hiddenName "result" pos))
+    (owned : ∀ h, a.store.get? (Place.binding f.readAct (hiddenName "result" pos)) = some h → h.targets = none)
     (unnamed : ∀ r ∈ st0.roots, r.1 ≠ hiddenName "result" pos)
     (slot : ∀ h, a.store.get? (Place.binding f.readAct (hiddenName "result" pos)) = some h → ∀ w, held w →
       CoversUnder (R.setting src) st0 a w →
@@ -302,7 +306,7 @@ theorem value_if_after_takes
       rfl
   refine taken_test (P := ⟨name, pos, 1, caller⟩) row (fun k => own_stays stands (leavePhase k))
     (resumed_quiet stands (.inr (by rw [is, form]; rfl))) (yes := s!"{pos}.{1} {"true"}")
-    (no := s!"{pos}.{1} {"false"}") ?_ steps typed free unnamed slot begun
+    (no := s!"{pos}.{1} {"false"}") ?_ steps typed free owned unnamed slot begun
   simp only [stmtEdges, early1, test, named, Option.getD_some, BEq.rfl, List.nil_append, ↓reduceIte]
 
 end Test

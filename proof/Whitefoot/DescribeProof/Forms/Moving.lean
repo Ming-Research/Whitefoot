@@ -201,7 +201,8 @@ theorem does_ahead_atom (row : AtReads R src env entryStart m prior s f st0 stra
       Ahead R src m s f st0 strand (k h) acc (done ++ acts) b taken s1 → (∀ r, b.place r = a.place r) →
       (∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b v →
         contentIn (evalAll (R.setting src) v (st0.applyAll (done ++ acts))) ((st0.applyAll (done ++ acts)).canon x) =
-          some h) →
+          some h ∧ ((rd.exprTy (atomExpr (.node "atom" ak))).isSome = true →
+            ValueTyped (st0.applyAll (done ++ acts)) v x)) →
       Does strand.reach Post (R.SiteReached src) (k h) s1 acc) :
     Does strand.reach Post (R.SiteReached src)
       (withAtom (R.params src) (R.source src) f.readAct rd.names fuel (.node "atom" ak) k) s0 acc := by
@@ -216,10 +217,10 @@ theorem does_ahead_atom (row : AtReads R src env entryStart m prior s f st0 stra
     exact gives
   obtain ⟨fin, walk, _⟩ := ends_atom (P := SourcePt) (r := strand.reach) (R.params src) (R.source src)
     f.readAct rd.names fuel (.node "atom" ak) a.store
-  obtain ⟨value, stop⟩ := walked along edge (fun ne => absurd rfl ne)
-    ((row.expressions.values s f strand row.ready row.at_ fn row.fn_ stmt rd fuel f.point.pos written row.reads
-      _ inside name acts x gives' _ a held acc (along.inRow ahead.valid edge)).2
-        ⟨k, s0, by rw [same]; exact ahead.path, ahead.holed.complete⟩ fin (by rw [same]; exact walk))
+  obtain ⟨node, walks⟩ := row.expressions.values s f strand row.ready row.at_ fn row.fn_ stmt rd fuel f.point.pos written
+    row.reads _ inside name acts x gives' _ a held acc (along.inRow ahead.valid edge)
+  obtain ⟨value, stop⟩ := walked along (DescribeProof.Formed.expr_rootless gives') edge (fun ne => absurd rfl ne)
+    (walks ⟨k, s0, by rw [same]; exact ahead.path, ahead.holed.complete⟩ fin (by rw [same]; exact walk))
   rcases beside_atom (R.params src) (R.source src) f.readAct rd.names fuel (.node "atom" ak) ahead.holed
       (ahead.clear apart) walk acc with ⟨why, run, owner⟩ | ⟨s1, t', events, h, eq, to, run, holed, eats⟩
   · refine ⟨fun _ _ _ eq => ?_, fun why' eq own => ?_⟩
@@ -236,7 +237,11 @@ theorem does_ahead_atom (row : AtReads R src env entryStart m prior s f st0 stra
       (row.kept along edge (atom_eats gives) more)
       (by
         simp only [State.applyAll_append] at says ⊢
-        exact fun v holds covers => (says v holds covers).1)
+        intro v holds covers
+        obtain ⟨here, typed⟩ := says v holds covers
+        refine ⟨here, fun given => ?_⟩
+        obtain ⟨t, given⟩ := Option.isSome_iff_exists.1 given
+        exact (valued_at here (node t given) (typed t given)).2)
     unfold Does
     rw [run]
     exact goes
@@ -285,7 +290,7 @@ theorem does_ahead_place (row : AtReads R src env entryStart m prior s f st0 str
       (withPlace (R.params src) (R.source src) f.readAct rd.names n p k) s0 acc := by
   obtain ⟨fin, walk, _⟩ := ends_place (P := SourcePt) (r := strand.reach) (R.params src) (R.source src)
     f.readAct rd.names n p a.store
-  obtain ⟨value, stop⟩ := walked along edge.before uses
+  obtain ⟨value, stop⟩ := walked along (DescribeProof.Formed.place_rootless gives) edge.before uses
     (places p place inside name acts q gives later _ a held acc
       (along.inRow (acts := acts ++ later) ahead.valid (by rw [← List.append_assoc]; exact edge))
       ⟨k, s0, ahead.path, ahead.holed.complete⟩ fin walk)
@@ -315,7 +320,8 @@ theorem does_ahead_declare (row : AtReads R src env entryStart m prior s f st0 s
     (along : Along R src m prior s f st0 inputs done a held)
     (edge : OnEdge R src f st0 (done ++ [.declare y root x ver]))
     (written : ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) a v →
-      WrittenAt (st0.applyAll done) v a (Place.binding f.readAct root) (some h) (.declare y root x ver))
+      WrittenAt (st0.applyAll done) v a (Place.binding f.readAct root) (some h) (.declare y root x ver) ∧
+        WriteStands (st0.applyAll done) v a (.declare y root x ver))
     (ahead : Ahead R src m s f st0 strand (.write (Place.binding f.readAct root) h next) acc done a taken s0)
     (rest : ∀ b out s1 acc, Along R src m prior s f st0 inputs (done ++ [.declare y root x ver]) b out →
       Ahead R src m s f st0 strand next acc (done ++ [.declare y root x ver]) b taken s1 → b.place = a.place →
@@ -340,12 +346,12 @@ theorem does_ahead_declare (row : AtReads R src env entryStart m prior s f st0 s
         (s0.setRoot (.binding f.readAct root) (some h)) := .write (by rw [same]) hd (put s0)
     obtain ⟨b, out, more, store, placed, left⟩ := row.writes.takes s f strand row.ready row.at_ _ (st0.applyAll done) a
       held acc (along.inRow ahead.valid edge) trivial (Place.binding f.readAct root) (some h) _ written
-      (fun _ => .inl ⟨_, _, _, _, _, _, ahead.path, move, by simp, rfl⟩) (put a.store)
+      (fun no => nomatch no) (put a.store)
     obtain ⟨after, listed⟩ := edge
     have formed := row.formed _ after listed
     rw [actsFormed_append, Bool.and_eq_true] at formed
     obtain ⟨_, v, holds, covers⟩ := acts_covered row.laws along.taken row.wellFormed formed.1 along.admits
-    have at_ : a.place root = some (Place.binding f.readAct root) := (written v holds covers).1
+    have at_ : a.place root = some (Place.binding f.readAct root) := (written v holds covers).1.2.1
     have fresh : FreshPlacement (st0.applyAll done) a (Place.binding f.readAct root) ∧
         historyAfter (st0.applyAll done) a b (Place.binding f.readAct root) (some h)
           (.write (Place.binding f.readAct root)) = true := by
@@ -385,10 +391,10 @@ theorem does_ahead_declare (row : AtReads R src env entryStart m prior s f st0 s
           (Place.binding f.readAct root) h) = Creation.appendEvents (tracedBy m s acc) s (m.originOf s)
         ((RowEvent.ofWrite { kind := .write, place := Place.binding f.readAct root } (Place.binding f.readAct root) h).map
           RowEvent.toEvKind) := rowTrace_append recording _ _
-    have valid := left _ _ (Or.inl ⟨_, _, _, _, ahead.path, move, by simp, rfl⟩)
+    have valid := left _ (Or.inl ⟨_, _, _, _, ahead.path, move⟩)
       (by rw [← store]; exact holed.references _ _)
     have goes := rest b out _ (acc ++ RowEvent.ofWrite { kind := .write, place := Place.binding f.readAct root }
-        (Place.binding f.readAct root) h) (along.step more)
+        (Place.binding f.readAct root) h) (along.step more fun _ => placed)
       { path := .step ahead.path move
         holed := holed
         eaten := fun q mem => by
@@ -507,7 +513,8 @@ theorem does_ahead_moved (row : AtReads R src env entryStart m prior s f st0 str
       (∃ p, b.place root = some p ∧ p.root = h.root) → (∀ r, b.place r = a.place r) →
       (∀ w, out w → CoversUnder (R.setting src) (st0.applyAll (done ++ acts ++ [.read name' root q.path])) b w →
         contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ acts ++ [.read name' root q.path])))
-          ((st0.applyAll (done ++ acts ++ [.read name' root q.path])).canon name') = some (.owned v)) →
+            ((st0.applyAll (done ++ acts ++ [.read name' root q.path])).canon name') = some (.owned v) ∧
+          ValueTyped (st0.applyAll (done ++ acts ++ [.read name' root q.path])) w name') →
       Does strand.reach Post (R.SiteReached src) (k (.owned v)) s1 acc) :
     Does strand.reach Post (R.SiteReached src)
       (withPlace (R.params src) (R.source src) f.readAct rd.names n p fun q => .consume q k) s0 acc := by
@@ -575,7 +582,7 @@ theorem does_ahead_moved (row : AtReads R src env entryStart m prior s f st0 str
           exact there.1.1
         have placedAt : ∀ w, out w → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b w →
             placeUnder (R.setting src) (st0.applyAll (done ++ acts)) w root q.path = some h :=
-          fun w holds covers => (is w holds covers there used).1 root atRoot
+          fun w holds covers => ((is w holds covers there used).1 root atRoot).1
         obtain ⟨⟨u, rfl⟩, r, mem, named, at_⟩ := part_owned covers plain steps (placedAt v holds covers) got
         have taken_ := taken_one (σ := R.setting src) (st := st0.applyAll (done ++ acts))
           (act := .read name' root q.path) (a := b) (b := b) (prior := out) fun w holds covers =>
@@ -586,7 +593,7 @@ theorem does_ahead_moved (row : AtReads R src env entryStart m prior s f st0 str
         have still := ahead'.still (more := [.read name' root q.path]) (by
           rw [State.applyAll_append]
           exact (Extend.perform_quiet row.laws (Extend.wellFormed_iff.1 well) _ one rfl).1.roots)
-        have goes := rest u b _ s2 _ _ (along.step taken_) still (by rw [same, ← named]; exact at_) same_ fun w from_ _ => by
+        have goes := rest u b _ s2 _ _ (along.step taken_ fun _ => rfl) still (by rw [same, ← named]; exact at_) same_ fun w from_ _ => by
           rw [State.applyAll_append]
           exact read_value row.laws well one plain placedAt got from_
         rw [same] at goes

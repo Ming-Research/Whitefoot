@@ -332,15 +332,15 @@ theorem rootless_kept (laws : StateLaws σ) {st : State σ} {acts : List (Act σ
   cases act <;> simp [DescribeProof.Formed.rooting, naming]
 
 /-- A name's type is kept too: the node it stands for stays. -/
-theorem type_kept (laws : StateLaws σ) : ∀ {acts : List (Act σ)} {st : State σ}, st.WellFormed = true →
-    st.actsFormed acts = true → DescribeProof.Formed.Rootless acts → ∀ {x : String} {t : σ.Ty},
+theorem named_type_kept (laws : StateLaws σ) : ∀ {acts : List (Act σ)} {st : State σ}, st.WellFormed = true →
+    st.actsFormed acts = true → (∀ act ∈ acts, naming act = true) → ∀ {x : String} {t : σ.Ty},
       st.tyOf (st.canon x) = some t → (st.applyAll acts).tyOf ((st.applyAll acts).canon x) = some t
   | [], _, _, _, _, _, _, typed => typed
-  | act :: acts, st, wf, formed, rootless, x, t, typed => by
+  | act :: acts, st, wf, formed, named, x, t, typed => by
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     obtain ⟨extends_, wf'⟩ := (transfersExtend σ (fun _ _ => false) laws).2.1 st act wf formed.1
-    refine type_kept laws (acts := acts) (st := st.perform act) wf' formed.2
-      (fun act' mem => rootless act' (List.mem_cons_of_mem _ mem)) ?_
+    refine named_type_kept laws (acts := acts) (st := st.perform act) wf' formed.2
+      (fun act' mem => named act' (List.mem_cons_of_mem _ mem)) ?_
     obtain ⟨n, found, rfl⟩ := Extend.node?_of_tyOf typed
     obtain ⟨mem, name⟩ := node?_mem found
     have known : Known st x := by
@@ -349,15 +349,55 @@ theorem type_kept (laws : StateLaws σ) : ∀ {acts : List (Act σ)} {st : State
       | none =>
         have : st.canon x = x := canon_unaliased alias_
         exact .inl (by rw [← this, ← name]; exact has_of_mem mem)
-    have names : naming act = true := by
-      have rootless := rootless act List.mem_cons_self
-      revert rootless
-      cases act <;> simp [DescribeProof.Formed.rooting, naming]
+    have names := named act List.mem_cons_self
     have canon : (st.perform act).canon x = st.canon x := by
       unfold State.canon
       rw [act_names laws wf formed.1 names known]
     rw [canon, ← name]
     exact tyOf_of_mem (wf_parts wf').1 (extends_.1.1 n mem)
+
+theorem rootless_naming {acts : List (Act σ)} (rootless : DescribeProof.Formed.Rootless acts) :
+    ∀ act ∈ acts, naming act = true := fun act mem => by
+  have rootless := rootless act mem
+  revert rootless
+  cases act <;> simp [DescribeProof.Formed.rooting, naming]
+
+theorem type_kept (laws : StateLaws σ) {acts : List (Act σ)} {st : State σ} (wf : st.WellFormed = true)
+    (formed : st.actsFormed acts = true) (rootless : DescribeProof.Formed.Rootless acts) {x : String} {t : σ.Ty}
+    (typed : st.tyOf (st.canon x) = some t) : (st.applyAll acts).tyOf ((st.applyAll acts).canon x) = some t :=
+  named_type_kept laws wf formed (rootless_naming rootless) typed
+
+/-- So a name of a value of its type is one still. -/
+theorem named_valued_kept (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ}
+    {prior out : SValuation → Prop} (taken : ActsTaken σ st acts a b prior out) (wf : st.WellFormed = true)
+    (formed : st.actsFormed acts = true) (named : ∀ act ∈ acts, naming act = true) {x : String} {h : Held}
+    (value : ∀ v, prior v → CoversUnder σ st a v →
+      contentIn (evalAll σ v st) (st.canon x) = some h ∧ ValueTyped st v x) :
+    ∀ w, out w → CoversUnder σ (st.applyAll acts) b w →
+      contentIn (evalAll σ w (st.applyAll acts)) ((st.applyAll acts).canon x) = some h ∧
+        ValueTyped (st.applyAll acts) w x := by
+  intro w holds covers
+  have after := value_kept laws taken wf formed named (fun v o c => (value v o c).1) w holds covers
+  refine ⟨after, fun h' t content type => ?_⟩
+  rw [after] at content
+  cases content
+  obtain ⟨⟨v, before, covers'⟩, _⟩ := acts_back taken ⟨w, holds, covers⟩
+  obtain ⟨here, typed⟩ := value v before covers'
+  obtain ⟨t', type'⟩ := tyOf_of_node (node_of_content here)
+  have kept := named_type_kept laws wf formed named type'
+  rw [type] at kept
+  cases kept
+  exact typed h t here type'
+
+theorem valued_kept (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ}
+    {prior out : SValuation → Prop} (taken : ActsTaken σ st acts a b prior out) (wf : st.WellFormed = true)
+    (formed : st.actsFormed acts = true) (rootless : DescribeProof.Formed.Rootless acts) {x : String} {h : Held}
+    (value : ∀ v, prior v → CoversUnder σ st a v →
+      contentIn (evalAll σ v st) (st.canon x) = some h ∧ ValueTyped st v x) :
+    ∀ w, out w → CoversUnder σ (st.applyAll acts) b w →
+      contentIn (evalAll σ w (st.applyAll acts)) ((st.applyAll acts).canon x) = some h ∧
+        ValueTyped (st.applyAll acts) w x :=
+  named_valued_kept laws taken wf formed (rootless_naming rootless) value
 
 end FormsProof
 

@@ -105,7 +105,7 @@ variable (R src m prior s f st0 inputs strand fn rd fuel written) in
 /-- The forming of a reference to a part of the value at a found place is taken,
 after other acts that place no root, give none a new version and change no store.
 The value has the part, and the name stands for a reference to it, with no key
-set it depends on. -/
+set it depends on and of the name's type. -/
 structure PlaceForms : Prop where
   part : ∀ {p tag acts q place done b held acc},
     Found R src m prior s f st0 inputs strand fn rd fuel written p tag acts q place done b held acc →
@@ -117,10 +117,12 @@ structure PlaceForms : Prop where
       ∃ last, ActsTaken (R.setting src) (st0.applyAll (done ++ mid)) [act] b b out last ∧
         ∀ w, last w → CoversUnder (R.setting src) (st0.applyAll (done ++ mid ++ [act])) b w →
           contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ mid ++ [act])))
-            ((st0.applyAll (done ++ mid ++ [act])).canon name) = some (.ref { place with path := place.path ++ [i] })
+              ((st0.applyAll (done ++ mid ++ [act])).canon name) =
+                some (.ref { place with path := place.path ++ [i] }) ∧
+            ValueTyped (st0.applyAll (done ++ mid ++ [act])) w name
 
 /-- Acts that each name a value are taken one after the other, and at the end
-each name has its value. -/
+each name has its value, one of the name's type. -/
 theorem named_taken {stmt : Tree} (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     {b : ArrivalAt (R.setting src)} (given : PartTaken (R.setting src) → Held) :
     ∀ (xs : List (PartTaken (R.setting src))) (mid : List (Act (R.setting src))) {out : SValuation → Prop},
@@ -132,12 +134,14 @@ theorem named_taken {stmt : Tree} (row : AtReads R src env entryStart m prior s 
         ∃ last, ActsTaken (R.setting src) (st0.applyAll (done ++ mid)) [y.act] b b out last ∧
           ∀ w, last w → CoversUnder (R.setting src) (st0.applyAll (done ++ mid ++ [y.act])) b w →
             contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ mid ++ [y.act])))
-              ((st0.applyAll (done ++ mid ++ [y.act])).canon y.name) = some (given y)) →
+                ((st0.applyAll (done ++ mid ++ [y.act])).canon y.name) = some (given y) ∧
+              ValueTyped (st0.applyAll (done ++ mid ++ [y.act])) w y.name) →
       OnEdge R src f st0 (done ++ mid ++ xs.map PartTaken.act) →
       ∃ last, ActsTaken (R.setting src) (st0.applyAll (done ++ mid)) (xs.map PartTaken.act) b b out last ∧
         ∀ y ∈ xs, ∀ w, last w → CoversUnder (R.setting src) (st0.applyAll (done ++ mid ++ xs.map PartTaken.act)) b w →
           contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ mid ++ xs.map PartTaken.act)))
-            ((st0.applyAll (done ++ mid ++ xs.map PartTaken.act)).canon y.name) = some (given y)
+              ((st0.applyAll (done ++ mid ++ xs.map PartTaken.act)).canon y.name) = some (given y) ∧
+            ValueTyped (st0.applyAll (done ++ mid ++ xs.map PartTaken.act)) w y.name
   | [], _, out, _, _, _, _, _ => ⟨out, .nil _ _ _, fun _ mem => nomatch mem⟩
   | y :: xs, mid, out, steady, taken, shapes, each, edge => by
     have one_ : done ++ mid ++ [y.act] = done ++ (mid ++ [y.act]) := List.append_assoc _ _ _
@@ -167,7 +171,7 @@ theorem named_taken {stmt : Tree} (row : AtReads R src env entryStart m prior s 
         rw [one_] at value
         intro w holds covers
         rw [State.applyAll_append] at covers ⊢
-        exact rootless_kept row.laws rest (acts_wellFormed row.laws row.wellFormed formed.1) formed.2
+        exact valued_kept row.laws rest (acts_wellFormed row.laws row.wellFormed formed.1) formed.2
           (fun act mem => by
             obtain ⟨z, inside, eq⟩ := List.mem_map.1 mem
             rw [← eq]
@@ -443,7 +447,8 @@ theorem reference_match_takes
   obtain ⟨first, taken0, value0⟩ := reads.whole found steady_nil (.nil _ _ _) got whole
     (by rw [List.append_nil]; exact edgeV)
   rw [List.append_nil] at taken0 value0
-  have takenS := taken_selected (site := s!"{pos}.{0} {s!"arm {k}"}") wellV atPat isVal typedV value0 says before
+  have takenS := taken_selected (site := s!"{pos}.{0} {s!"arm {k}"}") wellV atPat isVal typedV
+    (fun w holds covers => (value0 w holds covers).1) says before
   rw [← isSaid] at takenS
   obtain ⟨middle, isMiddle⟩ : ∃ middle : SValuation → Prop,
       ActsTaken (R.setting src) (st0.applyAll as) [value, said] b b out middle := by
@@ -507,7 +512,7 @@ theorem reference_match_takes
     refine isMiddle.append ?_
     rw [State.applyAll_append] at takenF
     exact takenF
-  have along1 := along.step takenAll
+  have along1 := along.step takenAll fun _ => rfl
   rw [← List.append_assoc] at along1
   have rootlessF : Rootless ((zs.map part).map PartTaken.act) := fun act mem => by
     obtain ⟨y, inside, eq⟩ := List.mem_map.1 mem

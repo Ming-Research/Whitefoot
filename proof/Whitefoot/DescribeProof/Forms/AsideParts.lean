@@ -30,71 +30,6 @@ theorem partsList_get : ∀ (ps : Parts) (i : Nat), (partsOf.partsList ps)[i]? =
     rw [List.getElem?_cons_succ]
     exact partsList_get r i
 
-section Written
-
-variable {P : Type} {r : StrandReach} {Post : Store → List RowEvent → Control P → Prop} {Site : Prop} {z : Root}
-  {next : Row P}
-
-/-- Writes of other roots, and a row after them that changes no store, leave what
-a root holds. -/
-theorem writes_kept (quiet : ∀ t acc t' events c, execRow r next t acc = .ok t' events c → t' = t) :
-    ∀ (ws : List (Place × Held)) {t t' : Store} {acc events : List RowEvent} {c : Control P},
-      (∀ x ∈ ws, (x.1.redirectBy r.redirect).root ≠ z) → execRow r (writeAll ws next) t acc = .ok t' events c →
-        t'.root? z = t.root? z
-  | [], _, _, _, _, _, _, runs => by rw [quiet _ _ _ _ _ runs]
-  | (p, v) :: ws, t, t', acc, events, c, apart, runs => by
-    have runs : execRow r (.write p v (writeAll ws next)) t acc = .ok t' events c := runs
-    cases hd : ({ kind := .write, place := p.redirectBy r.redirect } : Access).defined t r.writeHolding with
-    | false =>
-      simp only [execRow, hd] at runs
-      cases runs
-    | true =>
-      cases hp : t.put (p.redirectBy r.redirect) (some v) with
-      | none =>
-        simp only [execRow, hd, hp] at runs
-        cases runs
-      | some t1 =>
-        simp only [execRow, hd, hp] at runs
-        refine (writes_kept quiet ws (fun x mem => apart x (List.mem_cons_of_mem _ mem)) runs).trans ?_
-        exact get?_put_apart (q := ⟨z, []⟩) hp (overlaps_root (apart _ List.mem_cons_self))
-
-/-- Such a row stops at none of the undefined operations a site has. -/
-theorem writes_stop (stop : ∀ t acc why, execRow r next t acc = .stuck why → stuckOwner why ≠ some .operations) :
-    ∀ (ws : List (Place × Held)) {t : Store} {acc : List RowEvent} {why : String},
-      execRow r (writeAll ws next) t acc = .stuck why → stuckOwner why ≠ some .operations
-  | [], _, _, _, runs => stop _ _ _ runs
-  | (p, v) :: ws, t, acc, why, runs => by
-    have runs : execRow r (.write p v (writeAll ws next)) t acc = .stuck why := runs
-    have unowned : whyWriteUndefined = why → stuckOwner why ≠ some .operations := by
-      intro eq owner
-      rw [← eq, ownership_owns.2.2.2] at owner
-      cases owner
-    cases hd : ({ kind := .write, place := p.redirectBy r.redirect } : Access).defined t r.writeHolding with
-    | false =>
-      simp only [execRow, hd] at runs
-      exact unowned (RowResult.stuck.inj runs)
-    | true =>
-      cases hp : t.put (p.redirectBy r.redirect) (some v) with
-      | none =>
-        simp only [execRow, hd, hp] at runs
-        exact unowned (RowResult.stuck.inj runs)
-      | some t1 =>
-        simp only [execRow, hd, hp] at runs
-        exact writes_stop stop ws runs
-
-/-- What such a row does may be shown where it ends, with what the root `z` then
-holds. -/
-theorem does_writes_ended {ws : List (Place × Held)} {t : Store} {acc : List RowEvent}
-    (apart : ∀ x ∈ ws, (x.1.redirectBy r.redirect).root ≠ z)
-    (quiet : ∀ t acc t' events c, execRow r next t acc = .ok t' events c → t' = t)
-    (stop : ∀ t acc why, execRow r next t acc = .stuck why → stuckOwner why ≠ some .operations)
-    (rest : ∀ t' events c, execRow r (writeAll ws next) t acc = .ok t' events c → t'.root? z = t.root? z →
-      Does r Post Site (writeAll ws next) t acc) : Does r Post Site (writeAll ws next) t acc :=
-  ⟨fun t' events c runs => (rest _ _ _ runs (writes_kept quiet ws apart runs)).1 _ _ _ runs,
-    fun _ runs owner => absurd owner (writes_stop stop ws runs)⟩
-
-end Written
-
 section Aside
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
@@ -146,7 +81,8 @@ theorem aside_part (row : AtReads R src env entryStart m prior s f st0 strand fn
       Aside R src m s f st0 acc (done ++ [y.act]) a o ver v ty ∧
       ∀ w, out w → CoversUnder (R.setting src) (st0.applyAll (done ++ [y.act])) a w →
         contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ [y.act])))
-          ((st0.applyAll (done ++ [y.act])).canon y.name) = some (.owned u) := by
+            ((st0.applyAll (done ++ [y.act])).canon y.name) = some (.owned u) ∧
+          ValueTyped (st0.applyAll (done ++ [y.act])) w y.name := by
   obtain ⟨step', index, name, act⟩ := y
   dsimp only at *
   subst step
@@ -219,7 +155,8 @@ theorem aside_parts (row : AtReads R src env entryStart m prior s f st0 strand f
         ∀ y ∈ xs, ∃ u, (partsOf v)[y.index]? = some (some u) ∧ ∀ w, last w →
           CoversUnder (R.setting src) (st0.applyAll (done ++ xs.map PartTaken.act)) a w →
             contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ xs.map PartTaken.act)))
-              ((st0.applyAll (done ++ xs.map PartTaken.act)).canon y.name) = some (.owned u)
+                ((st0.applyAll (done ++ xs.map PartTaken.act)).canon y.name) = some (.owned u) ∧
+              ValueTyped (st0.applyAll (done ++ xs.map PartTaken.act)) w y.name
   | [], done, held, _, _, aside, _ =>
     ⟨held, .nil _ _ _, by rw [List.map_nil, List.append_nil]; exact aside, fun _ mem => nomatch mem⟩
   | y :: xs, done, held, along, edge, aside, each => by
@@ -228,7 +165,7 @@ theorem aside_parts (row : AtReads R src env entryStart m prior s f st0 strand f
     obtain ⟨⟨variant, field, step⟩, reads, steps⟩ := each y List.mem_cons_self
     obtain ⟨u, part⟩ := full _ _ steps
     obtain ⟨out, one, aside1, value⟩ := aside_part row edge.before aside step reads steps part
-    obtain ⟨last, rest, aside2, values⟩ := aside_parts row full xs (along.step one) edge aside1
+    obtain ⟨last, rest, aside2, values⟩ := aside_parts row full xs (along.step one fun _ => rfl) edge aside1
       fun z mem => each z (List.mem_cons_of_mem _ mem)
     refine ⟨last, ?_, aside2, fun z mem => ?_⟩
     · refine one.append ?_
@@ -240,7 +177,7 @@ theorem aside_parts (row : AtReads R src env entryStart m prior s f st0 strand f
         rw [actsFormed_append, Bool.and_eq_true] at formed
         refine ⟨u, part, fun w holds covers => ?_⟩
         rw [State.applyAll_append] at covers ⊢
-        refine rootless_kept row.laws rest (acts_wellFormed row.laws row.wellFormed formed.1) formed.2
+        refine valued_kept row.laws rest (acts_wellFormed row.laws row.wellFormed formed.1) formed.2
           (fun act mem => ?_) value w holds covers
         obtain ⟨x, inside, eq⟩ := List.mem_map.1 mem
         rw [← eq, (each x (List.mem_cons_of_mem _ inside)).2.1]
@@ -248,8 +185,8 @@ theorem aside_parts (row : AtReads R src env entryStart m prior s f st0 strand f
       · exact values z mem
 
 /-- The binders' writes, each by the act that declares its binding, where the
-row's store `t` differs from the arrival's at the bindings `aside`, none of
-which holds a reference in it. -/
+row's store `t` differs from the arrival's at the bindings `aside`, each of
+which is no root of the state or holds no reference in the arrival. -/
 theorem does_binds_beside (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     {aside : List String} {next : Row SourcePt} {Post : Store → List RowEvent → Control SourcePt → Prop} :
     ∀ (ys : List Binds) {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {held : SValuation → Prop}
@@ -258,11 +195,12 @@ theorem does_binds_beside (row : AtReads R src env entryStart m prior s f st0 st
       (∀ y ∈ ys, referentBinding y.root = none ∧ y.root ∉ aside) →
       (∀ y ∈ ys, ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
         contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon y.name) =
-          some y.value) →
+          some y.value ∧ ValueTyped (st0.applyAll done) w y.name) →
       RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
         (writeAll (ys.map (Binds.write f.readAct)) next) t acc →
       Beside f.readAct aside a.store t →
-      (∀ z ∈ aside, ∀ h, t.root? (.binding f.readAct z) = some h → h.targets.isNone = true) →
+      (∀ z ∈ aside, (∀ r ∈ (st0.applyAll done).roots, r.1 ≠ z) ∨
+        ∀ h, a.store.root? (.binding f.readAct z) = some h → h.targets.isNone = true) →
       ValidAs m s f.readAct acc (st0.applyAll done) a →
       (∀ b out t acc, Along R src m prior s f st0 inputs (done ++ ys.map Binds.act) b out →
         (∀ r, b.place r = (R.reading src m prior s f).place r) →
@@ -315,37 +253,46 @@ theorem does_binds_beside (row : AtReads R src env entryStart m prior s f st0 st
         y.act (st0.applyAll done) a held acc (along.inRow valid.validWith one) trivial
         (Place.binding f.readAct y.root) (some y.value)
         (a.store.setRoot (.binding f.readAct y.root) (some y.value))
-        (fun u holds covers => ⟨at_, (value u holds covers).symm⟩) (fun no => (quiet no).elim) rfl
+        (fun u holds covers => ⟨⟨(own y List.mem_cons_self).1, at_, (value u holds covers).1.symm, rfl⟩,
+          (value u holds covers).2⟩) (fun no => (quiet no).elim) rfl
       have beside' := sameOn_setRoot beside (.binding f.readAct y.root) (some y.value)
-      have vacant' : ∀ z ∈ aside, ∀ h, (t.setRoot (.binding f.readAct y.root) (some y.value)).root?
-          (.binding f.readAct z) = some h → h.targets.isNone = true := by
-        intro z mem h got
-        have ne : Root.binding f.readAct z ≠ .binding f.readAct y.root := fun is =>
-          (own y List.mem_cons_self).2 ((Root.binding.inj is).2 ▸ mem)
-        rw [Store.root?_setRoot_other _ _ ne] at got
-        exact vacant z mem h got
+      have vacant' : ∀ z ∈ aside, (∀ r ∈ ((st0.applyAll done).perform y.act).roots, r.1 ≠ z) ∨
+          ∀ h, (a.store.setRoot (.binding f.readAct y.root) (some y.value)).root? (.binding f.readAct z) = some h →
+            h.targets.isNone = true := by
+        intro z mem
+        have ne : y.root ≠ z := fun is => (own y List.mem_cons_self).2 (is ▸ mem)
+        refine (vacant z mem).imp (fun off r there => ?_) fun whole h got => ?_
+        · rcases declare_roots _ _ _ _ _ r there with new | old
+          · rw [new]
+            exact ne
+          · exact off r old
+        · rw [Store.root?_setRoot_other _ _ fun is => ne (Root.binding.inj is).2.symm] at got
+          exact whole h got
       have keeps : KeepsReferences ((st0.applyAll done).perform y.act) f.readAct
           (t.setRoot (.binding f.readAct y.root) (some y.value))
           (a.store.setRoot (.binding f.readAct y.root) (some y.value)) := by
-        intro r _ h got refers
+        intro r there h got refers
         by_cases inside : r.1 ∈ aside
-        · rw [vacant' r.1 inside h got] at refers
-          cases refers
-        · refine (beside'.root (.binding f.readAct r.1) fun z mem is => ?_).symm.trans got
+        · rcases vacant' r.1 inside with off | whole
+          · exact absurd rfl (off r there)
+          · rw [whole h got] at refers
+            cases refers
+        · refine (beside'.root (.binding f.readAct r.1) fun z mem is => ?_).trans got
           rw [(Root.binding.inj is).2] at inside
           exact inside mem
-      have valid' := left _ _ (Or.inl ⟨_, _, _, _, path, move, by simp, rfl⟩) keeps
+      have valid' := left _ (Or.inl ⟨_, _, _, _, path, move⟩) keeps
       obtain ⟨more, listed⟩ := one
       have formed := row.formed _ more listed
       rw [actsFormed_append, Bool.and_eq_true] at formed
-      have done_ := does_binds_beside row ys (along.step taken) edge
+      have done_ := does_binds_beside row ys (along.step taken fun _ => placed) edge
         (fun r => (congrFun placed r).trans (places r)) (fun z mem => own z (List.mem_cons_of_mem _ mem))
         (fun z mem w holds covers => by
           rw [State.applyAll_append] at covers ⊢
-          exact value_kept row.laws taken (acts_wellFormed row.laws row.wellFormed formed.1) formed.2
+          exact named_valued_kept row.laws taken (acts_wellFormed row.laws row.wellFormed formed.1) formed.2
             (fun act mem => by rw [List.mem_singleton.1 mem]; rfl) (values z (List.mem_cons_of_mem _ mem)) w holds
               covers)
-        (.step path move) (by rw [store]; exact beside') vacant'
+        (.step path move) (by rw [store]; exact beside')
+        (by rw [store, State.applyAll_append]; exact vacant')
         (by rw [State.applyAll_append]; exact valid'.2 valid)
         fun c out t acc along places path beside valid kept => rest c out t acc along places path beside valid
           fun z mem => by

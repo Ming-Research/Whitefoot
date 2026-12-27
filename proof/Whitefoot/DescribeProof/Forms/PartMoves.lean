@@ -287,13 +287,14 @@ theorem update_rows {t : Tree} (grown : Grown t) : updateOperands t = 0 ∨ (row
 /-! ## What a part move's operands are read as -/
 
 /-- What the source gives of the operands a part move holds at a position. Each
-is an atom the reading types there. One that moves a part moves it from a
+is an atom the reading types there, and gives a type where it moves no part. One that moves a part moves it from a
 binding the statement ends, by a place no range step is in. -/
-structure HeldRead (fn : SourceFn) (pos : SPos) (scope : List (String × String)) (move : PartMove) : Prop where
+structure HeldRead {σ : StateSetting} (fn : SourceFn) (pos : SPos) (rd : ActReads σ) (move : PartMove) : Prop where
   typed : ∀ x ∈ move.held, (∃ ks, x.2 = .node "atom" ks) ∧ (pos, atomExpr (heldAtom x.2)) ∈ typedExprs fn
+  given : ∀ x ∈ move.held, movedPart? x.2 = none → (rd.exprTy (atomExpr x.2)).isSome = true
   parts : ∀ x ∈ move.held, ∀ w q y steps, x.2.kids = [.leaf w, .node q (.node "pbase" [.leaf y] :: steps)] →
     (movedPart? x.2).isSome = true → q = "place" ∧ (∀ s ∈ steps, hasNode s.kids "range_tail" = false) ∧
-      ∃ c ∈ move.ended, scope.lookup y.text = some c
+      ∃ c ∈ move.ended, rd.names.lookup y.text = some c
 
 section Points
 
@@ -302,7 +303,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
   {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree}
   {st0 : State (R.setting src)} {inputs : SValuation → Prop} {move : PartMove}
 
-theorem HeldRead.atom {pos : SPos} {rd : ActReads (R.setting src)} (h : HeldRead fn pos rd.names move) :
+theorem HeldRead.atom {pos : SPos} {rd : ActReads (R.setting src)} (h : HeldRead fn pos rd move) :
     ∀ x ∈ move.held, HeldAtom fn pos rd id move.ended x.2 := by
   rintro ⟨z, a⟩ mem
   obtain ⟨⟨ks, eq⟩, typed⟩ := h.typed _ mem
@@ -314,7 +315,7 @@ theorem HeldRead.atom {pos : SPos} {rd : ActReads (R.setting src)} (h : HeldRead
       unfold heldAtom
       rw [moved] <;> rfl
     rw [same] at typed
-    exact .value ks moved typed
+    exact .value ks moved typed (h.given _ mem moved)
   | some y =>
     obtain ⟨w, q, t, steps, kids, _, some_, owned⟩ := moved_kids moved
     obtain ⟨rfl, bare, c, inside, look⟩ := h.parts _ mem w q t steps kids (by rw [moved]; rfl)
@@ -374,7 +375,7 @@ theorem hold_point (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
       (s0.stmt.tokens.length * 4 + 8) f.point.pos move nm = some acts)
     (edges : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point =
       [{ src := f.point, k := 0, dst := { f.point with phase := second }, passed := [], acts }])
-    (held : HeldRead fn f.point.pos (scopeAt fn f.point.pos) move)
+    (held : HeldRead fn f.point.pos (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) move)
     (plain : ∀ c ∈ move.ended, st0.formal? c = none)
     (placed : ∀ r ∈ st0.roots, ∀ q, (R.reading src m prior s f).place r.1 = some q → ∀ held,
       m.store.get? q = some held → held.targets.isNone = false → q.root = .binding f.readAct r.1) :
@@ -430,7 +431,7 @@ theorem part_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
     (first : f.point.phase = 0)
     (listed : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none)
     (moves : partMove? (scopeAt fn f.point.pos) s0.stmt = some move)
-    (held : HeldRead fn f.point.pos (scopeAt fn f.point.pos) move)
+    (held : HeldRead fn f.point.pos (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) move)
     (plain : ∀ c ∈ move.ended, st0.formal? c = none)
     (placed : ∀ r ∈ st0.roots, ∀ q, (R.reading src m prior s f).place r.1 = some q → ∀ held,
       m.store.get? q = some held → held.targets.isNone = false → q.root = .binding f.readAct r.1) :
@@ -566,7 +567,7 @@ theorem stage_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
     {es : List Tree} {i : Nat} {e : Tree}
     (stage : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = some (es, i, false))
     (at_ : es[i]? = some e) (moves : partMove? (scopeAt fn f.point.pos) (.node "return_stmt" [e]) = some move)
-    (held : HeldRead fn f.point.pos (scopeAt fn f.point.pos) move)
+    (held : HeldRead fn f.point.pos (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) move)
     (plain : ∀ c ∈ move.ended, st0.formal? c = none)
     (placed : ∀ r ∈ st0.roots, ∀ q, (R.reading src m prior s f).place r.1 = some q → ∀ held,
       m.store.get? q = some held → held.targets.isNone = false → q.root = .binding f.readAct r.1) :

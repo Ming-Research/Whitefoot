@@ -125,8 +125,8 @@ structure Found (p : Tree) (tag : String) (acts : List (Act (R.setting src))) (q
 variable (R src m prior s f st0 inputs strand fn rd fuel written) in
 /-- A read at a found place is taken, after other acts that place no root, give
 none a new version and change no store, and names what the store has there: the whole value, or the
-part a step leads to, which the value has. The value is one of the type the
-reading gives the place. -/
+part a step leads to, which the value has, as a value of the name's type. The
+value is one of the type the reading gives the place. -/
 structure PlaceReads : Prop where
   typed : ∀ {p tag acts q place done b held acc},
     Found R src m prior s f st0 inputs strand fn rd fuel written p tag acts q place done b held acc →
@@ -140,7 +140,8 @@ structure PlaceReads : Prop where
     ∃ last, ActsTaken (R.setting src) (st0.applyAll (done ++ mid)) [act] b b out last ∧
       ∀ w, last w → CoversUnder (R.setting src) (st0.applyAll (done ++ mid ++ [act])) b w →
         contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ mid ++ [act])))
-          ((st0.applyAll (done ++ mid ++ [act])).canon name) = some (.owned v)
+            ((st0.applyAll (done ++ mid ++ [act])).canon name) = some (.owned v) ∧
+          ValueTyped (st0.applyAll (done ++ mid ++ [act])) w name
   part : ∀ {p tag acts q place done b held acc},
     Found R src m prior s f st0 inputs strand fn rd fuel written p tag acts q place done b held acc →
     ∀ {mid out}, Steady mid → ActsTaken (R.setting src) (st0.applyAll done) mid b b held out →
@@ -151,7 +152,8 @@ structure PlaceReads : Prop where
       ∃ last, ActsTaken (R.setting src) (st0.applyAll (done ++ mid)) [act] b b out last ∧
         ∀ w, last w → CoversUnder (R.setting src) (st0.applyAll (done ++ mid ++ [act])) b w →
           contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ mid ++ [act])))
-            ((st0.applyAll (done ++ mid ++ [act])).canon name) = some (.owned u)
+              ((st0.applyAll (done ++ mid ++ [act])).canon name) = some (.owned u) ∧
+            ValueTyped (st0.applyAll (done ++ mid ++ [act])) w name
 
 /-- A part a statement takes: the step to it, its index, the name its read
 gives it, and the read. -/
@@ -162,7 +164,7 @@ structure PartTaken (σ : StateSetting) where
   act : Act σ
 
 /-- The reads of the parts are taken one after the other, and at the end each
-names its part. -/
+names its part, as a value of the name's type. -/
 theorem parts_taken (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     {near : Nat} (reads : PlaceReads R src m prior s f st0 inputs strand fn rd near written) {p : Tree} {tag : String}
     {acts : List (Act (R.setting src))} {q : PlaceAt} {place : Place}
@@ -178,7 +180,8 @@ theorem parts_taken (row : AtReads R src env entryStart m prior s f st0 strand f
         ∀ y ∈ xs, ∃ u, (partsOf v)[y.index]? = some (some u) ∧
           ∀ w, last w → CoversUnder (R.setting src) (st0.applyAll (done ++ mid ++ xs.map PartTaken.act)) b w →
             contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ mid ++ xs.map PartTaken.act)))
-              ((st0.applyAll (done ++ mid ++ xs.map PartTaken.act)).canon y.name) = some (.owned u)
+                ((st0.applyAll (done ++ mid ++ xs.map PartTaken.act)).canon y.name) = some (.owned u) ∧
+              ValueTyped (st0.applyAll (done ++ mid ++ xs.map PartTaken.act)) w y.name
   | [], _, out, _, _, _, _ => ⟨out, .nil _ _ _, fun _ mem => nomatch mem⟩
   | y :: xs, mid, out, steady, taken, each, edge => by
     obtain ⟨steps, reading⟩ := each y List.mem_cons_self
@@ -209,7 +212,7 @@ theorem parts_taken (row : AtReads R src env entryStart m prior s f st0 strand f
         rw [one_] at value
         refine ⟨u, at_, fun w holds covers => ?_⟩
         rw [State.applyAll_append] at covers ⊢
-        exact rootless_kept row.laws rest (acts_wellFormed row.laws row.wellFormed formed.1) formed.2
+        exact valued_kept row.laws rest (acts_wellFormed row.laws row.wellFormed formed.1) formed.2
           (fun act mem => by
             obtain ⟨z, inside, eq⟩ := List.mem_map.1 mem
             rw [← eq]
@@ -220,7 +223,7 @@ theorem parts_taken (row : AtReads R src env entryStart m prior s f st0 strand f
 theorem does_consumed (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written) {root ver : String}
     {p : Place} {k : Held → Row SourcePt} {Post : Store → List RowEvent → Control SourcePt → Prop}
     (along : Along R src m prior s f st0 inputs done a held)
-    (edge : OnEdge R src f st0 (done ++ [.write root [] .consumed ver]))
+    (edge : OnEdge R src f st0 (done ++ [.write root [] .consumed ver])) (own : referentBinding root = none)
     (placed : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
       placeUnder (R.setting src) (st0.applyAll done) w root [] = some p)
     (stood : Stood R src m s f st0 strand (.consume p k) acc done a)
@@ -258,10 +261,10 @@ theorem does_consumed (row : AtReads R src env entryStart m prior s f st0 strand
             [.access { kind := .consume, place := p } none] (k value) store := .consume (by rw [same]) hd hg hp
         obtain ⟨b, out, taken, eqs, places, left⟩ := row.writes.takes s f strand row.ready row.at_
           (.write root [] .consumed ver) (st0.applyAll done) a held acc (along.inRow stood.valid.validWith edge) trivial
-          p none store (fun w holds covers => ⟨placed w holds covers, rfl⟩)
-          (fun _ => .inl ⟨_, _, _, _, _, _, stood.path, move, by simp, rfl⟩) hp
-        have valid := left _ store (Or.inl ⟨_, _, _, _, stood.path, move, by simp, rfl⟩) (keepsReferences_refl _ _ _)
-        have rest := rest value b out (acc ++ [.access { kind := .consume, place := p } none]) hg (along.step taken)
+          p none store (fun w holds covers => ⟨⟨placed w holds covers, rfl⟩, own, fun _ => rfl, fun _ no => nomatch no⟩)
+          (fun _ => ⟨_, .inl ⟨_, _, _, _, stood.path, move⟩⟩) hp
+        have valid := left _ (Or.inl ⟨_, _, _, _, stood.path, move⟩) (keepsReferences_refl _ _ _)
+        have rest := rest value b out (acc ++ [.access { kind := .consume, place := p } none]) hg (along.step taken fun _ => places)
           taken
           ⟨by rw [eqs]; exact .step stood.path move, by rw [State.applyAll_append]; exact valid.2 stood.valid⟩ places
         rw [eqs] at rest
@@ -293,7 +296,7 @@ theorem does_binds (row : AtReads R src env entryStart m prior s f st0 strand fn
       (∀ y ∈ ys, referentBinding y.root = none) →
       (∀ y ∈ ys, ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
         contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon y.name) =
-          some y.value) →
+          some y.value ∧ ValueTyped (st0.applyAll done) w y.name) →
       Stood R src m s f st0 strand (writeAll (ys.map (Binds.write f.readAct)) next) acc done a →
       (∀ b out acc, Along R src m prior s f st0 inputs (done ++ ys.map Binds.act) b out →
         (∀ r, b.place r = (R.reading src m prior s f).place r) →
@@ -317,7 +320,7 @@ theorem does_binds (row : AtReads R src env entryStart m prior s f st0 strand fn
     have formed := row.formed _ more listed
     rw [actsFormed_append, Bool.and_eq_true] at formed
     rw [State.applyAll_append] at covers ⊢
-    exact value_kept row.laws taken (acts_wellFormed row.laws row.wellFormed formed.1) formed.2
+    exact named_valued_kept row.laws taken (acts_wellFormed row.laws row.wellFormed formed.1) formed.2
       (fun act mem => by rw [List.mem_singleton.1 mem]; rfl) (values z (List.mem_cons_of_mem _ mem)) w holds covers
 
 end Parts

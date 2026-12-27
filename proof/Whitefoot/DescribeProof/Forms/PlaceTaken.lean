@@ -215,7 +215,8 @@ theorem does_parts_between (row : AtReads R src env entryStart m prior s f st0 s
       (∀ y ∈ xs, ∃ u, (partsOf v)[y.index]? = some (some u) ∧ ∀ w, out w →
         CoversUnder (R.setting src) (st0.applyAll (done ++ value :: (mid ++ xs.map PartTaken.act) ++ ends)) c w →
         contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ value :: (mid ++ xs.map PartTaken.act) ++ ends)))
-          ((st0.applyAll (done ++ value :: (mid ++ xs.map PartTaken.act) ++ ends)).canon y.name) = some (.owned u)) →
+            ((st0.applyAll (done ++ value :: (mid ++ xs.map PartTaken.act) ++ ends)).canon y.name) = some (.owned u) ∧
+          ValueTyped (st0.applyAll (done ++ value :: (mid ++ xs.map PartTaken.act) ++ ends)) w y.name) →
       Does strand.reach Post (R.SiteReached src) (k (.owned v)) c.store acc) :
     Does strand.reach Post (R.SiteReached src) (taking moved place k) b.store acc := by
   have along_ : ∀ {xs ys : List (Act (R.setting src))}, OnEdge R src f st0 (xs ++ ys) →
@@ -250,7 +251,8 @@ theorem does_parts_between (row : AtReads R src env entryStart m prior s f st0 s
   obtain ⟨first, taken0, value0⟩ := reads.whole found steady_nil (.nil _ _ _) got whole
     (by rw [List.append_nil]; exact edgeV.before)
   rw [List.append_nil] at taken0 value0
-  obtain ⟨middle, takenM⟩ := between first (found.along.step taken0) value0
+  have value0 := fun w holds covers => (value0 w holds covers).1
+  obtain ⟨middle, takenM⟩ := between first (found.along.step taken0 fun _ => rfl) value0
   have takenV : ActsTaken (R.setting src) (st0.applyAll done) (value :: mid) b b held middle := by
     refine ActsTaken.append (xs := [value]) taken0 ?_
     rw [State.applyAll_append] at takenM
@@ -261,7 +263,8 @@ theorem does_parts_between (row : AtReads R src env entryStart m prior s f st0 s
       ∀ y ∈ xs, ∃ u, (partsOf v)[y.index]? = some (some u) ∧ ∀ w, last w →
         CoversUnder (R.setting src) (st0.applyAll (done ++ (value :: mid) ++ xs.map PartTaken.act)) b w →
           contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ (value :: mid) ++ xs.map PartTaken.act)))
-            ((st0.applyAll (done ++ (value :: mid) ++ xs.map PartTaken.act)).canon y.name) = some (.owned u) := by
+              ((st0.applyAll (done ++ (value :: mid) ++ xs.map PartTaken.act)).canon y.name) = some (.owned u) ∧
+            ValueTyped (st0.applyAll (done ++ (value :: mid) ++ xs.map PartTaken.act)) w y.name := by
     by_cases none_ : xs = []
     · subst none_
       exact ⟨middle, .nil _ _ _, fun _ mem => nomatch mem⟩
@@ -281,7 +284,7 @@ theorem does_parts_between (row : AtReads R src env entryStart m prior s f st0 s
     refine ActsTaken.append (xs := [value]) taken0 ?_
     rw [State.applyAll_append] at after0
     exact after0
-  have along1 := found.along.step all_
+  have along1 := found.along.step all_ fun _ => rfl
   -- The reads leave the roots.
   obtain ⟨well, formedR⟩ := along_ edgeR
   have quiet := quiet_acts row.laws well formedR fun act mem => by
@@ -310,10 +313,11 @@ theorem does_parts_between (row : AtReads R src env entryStart m prior s f st0 s
         obtain ⟨after, mem⟩ := edgeR.before
         exact row.formed _ after mem) found.along.admits
     have at_ : b.place root = some place := by
-      have is := (found.is w0 holds0 covers0).1 root atRoot
+      have is := ((found.is w0 holds0 covers0).1 root atRoot).1
       rw [empty] at is
       exact whole_at covers0 plain0 is
-    refine does_consumed row along1 edge (fun w _ covers => whole_place covers ?_ ?_ at_) stood1
+    have own := ((found.is w0 holds0 covers0).1 root atRoot).2 direct
+    refine does_consumed row along1 edge own (fun w _ covers => whole_place covers ?_ ?_ at_) stood1
       fun h c out acc' got' along2 taken2 stood2 same => ?_
     · rw [quiet.formal?]
       exact plain0
@@ -329,7 +333,7 @@ theorem does_parts_between (row : AtReads R src env entryStart m prior s f st0 s
         rw [← State.applyAll_append] at kept
         exact kept
       · obtain ⟨u, part, says⟩ := values1 y mem
-        have kept := value_kept row.laws taken2 (along_ edge).1 (along_ edge).2 names says
+        have kept := named_valued_kept row.laws taken2 (along_ edge).1 (along_ edge).2 names says
         rw [← State.applyAll_append] at kept
         exact ⟨u, part, kept⟩
 
@@ -359,7 +363,8 @@ theorem does_parts (row : AtReads R src env entryStart m prior s f st0 strand fn
       (∀ y ∈ xs, ∃ u, (partsOf v)[y.index]? = some (some u) ∧ ∀ w, out w →
         CoversUnder (R.setting src) (st0.applyAll (done ++ value :: xs.map PartTaken.act ++ ends)) c w →
         contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ value :: xs.map PartTaken.act ++ ends)))
-          ((st0.applyAll (done ++ value :: xs.map PartTaken.act ++ ends)).canon y.name) = some (.owned u)) →
+            ((st0.applyAll (done ++ value :: xs.map PartTaken.act ++ ends)).canon y.name) = some (.owned u) ∧
+          ValueTyped (st0.applyAll (done ++ value :: xs.map PartTaken.act ++ ends)) w y.name) →
       Does strand.reach Post (R.SiteReached src) (k (.owned v)) c.store acc) :
     Does strand.reach Post (R.SiteReached src) (taking moved place k) b.store acc :=
   does_parts_between row reads found got whole (mid := []) rootless_nil (fun _ mem => nomatch mem)

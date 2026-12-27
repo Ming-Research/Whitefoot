@@ -273,7 +273,7 @@ theorem outcome_armed (row : AtReads R src env entryStart m prior s f st0 strand
     exact arming.1.1
   have taken := taken_arm (site := site) wf pattern isVal typed variants index (a := a) (prior := held)
     fun w holds covers => ⟨heap, parts, value w holds covers⟩
-  refine ⟨_, along1 _ taken, ?_, type_kept row.laws wf arming (rootless_one rfl) typed,
+  refine ⟨_, along1 _ taken fun _ => rfl, ?_, type_kept row.laws wf arming (rootless_one rfl) typed,
     rootless_kept row.laws taken wf arming (rootless_one rfl) value⟩
   obtain ⟨facts, shape⟩ := (arm_addsFacts st v pats k site).shape
   show (st.arm v pats k site).roots = _
@@ -287,6 +287,7 @@ theorem aside_declared (row : AtReads R src env entryStart m prior s f st0 stran
     (typed : (st0.applyAll done).tyOf ((st0.applyAll done).canon v) = some ty)
     (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
       contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon v) = some (.owned x))
+    (fits : typedHeld (R.setting src) (.owned x) ty = true) (own : referentBinding o = none)
     (at_ : a.place o = some (Place.binding f.readAct o)) (spares : Spares (st0.applyAll done) f.readAct a o)
     (valid : ValidAs m s f.readAct acc (st0.applyAll done) a) :
     ∃ b out, Along R src m prior s f st0 inputs (done ++ [.declare o o v ver]) b out ∧
@@ -305,7 +306,8 @@ theorem aside_declared (row : AtReads R src env entryStart m prior s f st0 stran
   obtain ⟨c, out, taken, store, placed, _⟩ := row.writes.takes s f strand row.ready row.at_ (.declare o o v ver)
     (st0.applyAll done) a _ acc (along.inRow valid.validWith edge) trivial
     (Place.binding f.readAct o) (some (.owned x)) (a.store.setRoot (.binding f.readAct o) (some (.owned x)))
-    (fun w holds covers => ⟨at_, (value w holds covers).symm⟩) (fun no => by cases no) rfl
+    (fun w holds covers => ⟨⟨own, at_, (value w holds covers).symm, rfl⟩, (valued_at (value w holds covers) typed fits).2⟩)
+    (fun no => by cases no) rfl
   rw [State.applyAll_append]
   have along1 := fun b out => along.step (acts := [.declare o o v ver]) (b := b) (out := out)
   generalize st0.applyAll done = st at *
@@ -317,7 +319,7 @@ theorem aside_declared (row : AtReads R src env entryStart m prior s f st0 stran
   have fresh : st.has ver = false := by
     simp only [State.actsFormed, Act.formedIn, Bool.and_eq_true] at declares
     exact (fresh_parts declares.1.1.1).1
-  exact ⟨_, _, along1 _ _ taken', placed, store, rfl, spares_declared at_ spares store placed, declared_root typed fresh⟩
+  exact ⟨_, _, along1 _ _ taken' fun _ => placed, placed, store, rfl, spares_declared at_ spares store placed, declared_root typed fresh⟩
 
 /-- The acts enter the arm of a value's variant and put the value into the
 binding `o`. The arrival's store then holds the value at `o`, where the row's
@@ -335,6 +337,7 @@ theorem outcome_held (row : AtReads R src env entryStart m prior s f st0 strand 
     (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
       contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon v) =
         some (.owned (.agg heap tag parts)))
+    (fits : typedHeld (R.setting src) (.owned (.agg heap tag parts)) ty = true) (own : referentBinding o = none)
     (at_ : a.place o = some (Place.binding f.readAct o)) (spares : Spares (st0.applyAll done) f.readAct a o)
     (valid : ValidAs m s f.readAct acc (st0.applyAll done) a) :
     ∃ b out, Along R src m prior s f st0 inputs (done ++ [.arm v pats k site] ++ [.declare o o v ver]) b out ∧
@@ -347,7 +350,7 @@ theorem outcome_held (row : AtReads R src env entryStart m prior s f st0 strand 
       (st0.applyAll (done ++ [.arm v pats k site] ++ [.declare o o v ver])).tyOf ver = some ty := by
   obtain ⟨out, along1, roots, typed1, value1⟩ :=
     outcome_armed row edge.before along pattern typed variants index value
-  exact aside_declared row history edge along1 typed1 value1 at_
+  exact aside_declared row history edge along1 typed1 value1 fits own at_
     (fun r mem => spares r (by rw [roots] at mem; exact mem)) fun r mem => valid r (by rw [roots] at mem; exact mem)
 
 /-- **The payload of a value's variant, read in a binding only the acts have.**
@@ -366,6 +369,7 @@ theorem outcome_read (row : AtReads R src env entryStart m prior s f st0 strand 
     (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
       contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon v) =
         some (.owned (.agg heap tag parts)))
+    (fits : typedHeld (R.setting src) (.owned (.agg heap tag parts)) ty = true) (own : referentBinding o = none)
     (at_ : a.place o = some (Place.binding f.readAct o)) (spares : Spares (st0.applyAll done) f.readAct a o)
     (valid : ValidAs m s f.readAct acc (st0.applyAll done) a) :
     ∃ b out, Along R src m prior s f st0 inputs (done ++ [.arm v pats k site] ++ [.declare o o v ver] ++
@@ -382,7 +386,7 @@ theorem outcome_read (row : AtReads R src env entryStart m prior s f st0 strand 
           ((st0.applyAll (done ++ [.arm v pats k site] ++ [.declare o o v ver] ++
             [.read pay o [.payload variant field]])).canon pay) = some (.owned y) := by
   obtain ⟨b, out, along2, placed, store, past, spares2, plain, now, typed2⟩ :=
-    outcome_held row history edge.before along pattern typed variants index value at_ spares valid
+    outcome_held row history edge.before along pattern typed variants index value fits own at_ spares valid
   -- From here the acts before the read are any.
   generalize done ++ [.arm v pats k site] ++ [.declare o o v ver] = before at *
   have formed : st0.actsFormed (before ++ [.read pay o [.payload variant field]]) = true := by
@@ -412,7 +416,7 @@ theorem outcome_read (row : AtReads R src env entryStart m prior s f st0 strand 
   have taken3 := taken_one (σ := R.setting src) (st := st0.applyAll before)
     (act := .read pay o [.payload variant field]) (a := b) (b := b) (prior := out) fun w holds covers =>
       ⟨[], fun _ _ => rfl, (read_taken row.laws wf reads covers plain (place w holds covers) got).1⟩
-  refine ⟨b, _, along2.step taken3, placed, store, past, ?_, fun w from_ _ => ?_⟩
+  refine ⟨b, _, along2.step taken3 fun _ => rfl, placed, store, past, ?_, fun w from_ _ => ?_⟩
   · intro r mem
     rw [same, (Extend.perform_quiet row.laws (Extend.wellFormed_iff.1 wf) _ reads rfl).1.roots] at mem
     exact spares2 r mem

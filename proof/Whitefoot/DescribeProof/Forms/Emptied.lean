@@ -17,10 +17,10 @@ namespace FormsProof
 open DescribeProof StrandLocal
 
 /-- The store `s` holds what `t` does but at the root `x`, where it holds the
-same or nothing. -/
+same, or nothing where `t` holds no reference. -/
 structure Emptied (x : Root) (t s : Store) : Prop where
   same : SameOn (fun r => r ≠ x) t s
-  slot : s.root? x = none ∨ s.root? x = t.root? x
+  slot : (s.root? x = none ∧ ∀ w, t.root? x = some w → w.targets = none) ∨ s.root? x = t.root? x
   acts : s.acts = t.acts
 
 /-- A place that holds something is under a root that does. -/
@@ -45,17 +45,29 @@ theorem refl (x : Root) (t : Store) : Emptied x t t := ⟨.refl _, .inr rfl, rfl
 theorem agrees (h : Emptied x t s) {r : Root} (there : (s.root? r).isSome = true) : s.root? r = t.root? r := by
   by_cases at_ : r = x
   · subst at_
-    rcases h.slot with none_ | same
+    rcases h.slot with ⟨none_, _⟩ | same
     · rw [none_] at there
       cases there
     · exact same
   · exact h.same.root r at_
+
+/-- Each reference `t` holds at a root, `s` holds there. -/
+theorem held (h : Emptied x t s) {r : Root} {w : Held} (there : t.root? r = some w) (is : w.targets.isNone = false) :
+    s.root? r = some w := by
+  by_cases at_ : r = x
+  · subst at_
+    rcases h.slot with ⟨_, owned⟩ | same
+    · rw [owned w there] at is
+      cases is
+    · exact same.trans there
+  · exact (h.same.root r at_).trans there
 
 theorem on (h : Emptied x t s) {r : Root} (there : (s.root? r).isSome = true) : SameOn (fun q => q = r) t s :=
   ⟨fun q e => by rw [e]; exact h.agrees there, fun _ _ _ => by rw [h.acts]⟩
 
 theorem keeps (h : Emptied x t s) : KeepsComplete s t where
   kept p _ got _ := ((h.on (root_some got)).get? p.path rfl).symm.trans got
+  references _ _ there is := h.held there is
   leaves p _ _ got there _ :=
     Option.some.inj ((got.symm.trans ((h.on (root_some got)).get? p.path rfl)).trans there)
 
@@ -131,7 +143,7 @@ theorem defined (h : Emptied x t s) {c : Access} {holding : List ObjId} {v : Hel
   exact hd
 
 theorem references (h : Emptied x t s) {σ : StateSetting} (st : State σ) (act : ActId) : KeepsReferences st act s t :=
-  fun _ _ _ got _ => (h.agrees (by rw [got]; rfl)).symm.trans got
+  fun _ _ _ there is => h.held there is
 
 end Emptied
 
@@ -296,7 +308,7 @@ theorem past_place (row : AtRow R src env entryStart m prior s f st0 strand fn p
       s0 acc := by
   obtain ⟨fin, walk, _⟩ := ends_place (P := SourcePt) (r := strand.reach) (R.params src) (R.source src)
     f.readAct rd.names fuel p a.store
-  obtain ⟨value, stop⟩ := walked along edge.before uses
+  obtain ⟨value, stop⟩ := walked along (DescribeProof.Formed.place_rootless gives) edge.before uses
     (row.expressions.places s f strand row.ready row.at_ fn row.fn_ pi.stmt rd fuel f.point.pos written row.reads fuel
       (Nat.le_refl _) p place inside tag acts q gives later _ a held acc
       (along.inRow (acts := acts ++ later) past.valid.validWith (by rw [← List.append_assoc]; exact edge))
@@ -324,7 +336,7 @@ theorem past_write (row : AtRow R src env entryStart m prior s f st0 strand fn p
     {Post : Store → List RowEvent → Control SourcePt → Prop} (along : Along R src m prior s f st0 inputs done a held)
     (edge : OnEdge R src f st0 (done ++ [act])) (typed : act.WritesTyped (st0.applyAll done))
     (written : a.store.placeExists p = true → ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) a v →
-      WrittenAt (st0.applyAll done) v a p (some h) act)
+      WrittenAt (st0.applyAll done) v a p (some h) act ∧ WriteStands (st0.applyAll done) v a act)
     (past : Past R src m s f st0 strand x (.write p h next) acc done a s0)
     (rest : ∀ b out acc s1, Along R src m prior s f st0 inputs (done ++ [act]) b out →
       Past R src m s f st0 strand x next acc (done ++ [act]) b s1 →
@@ -354,11 +366,12 @@ theorem past_write (row : AtRow R src env entryStart m prior s f st0 strand fn p
       have move : RowAdvance strand.reach (.write p h next) s0 { kind := .write, place := p }
           (RowEvent.ofWrite { kind := .write, place := p } p h) next s1 :=
         .write (by rw [same]) hd hp
-      obtain ⟨b, out, taken, eqs, _, left⟩ := row.writes.takes s f strand row.ready row.at_ act (st0.applyAll done) a
+      obtain ⟨b, out, taken, eqs, places, left⟩ := row.writes.takes s f strand row.ready row.at_ act (st0.applyAll done) a
         held acc (along.inRow past.valid.validWith edge) typed p (some h) t1 (written exists_)
-        (fun _ => .inl ⟨_, _, _, _, _, _, past.path, move, by simp, rfl⟩) put
-      have valid := left _ s1 (Or.inl ⟨_, _, _, _, past.path, move, by simp, rfl⟩) (em.references _ _)
-      have rest := rest b out (acc ++ RowEvent.ofWrite { kind := .write, place := p } p h) s1 (along.step taken)
+        (fun _ => ⟨_, .inl ⟨_, _, _, _, past.path, move⟩⟩) put
+      have valid := left s1 (Or.inl ⟨_, _, _, _, past.path, move⟩) (em.references _ _)
+      have rest := rest b out (acc ++ RowEvent.ofWrite { kind := .write, place := p } p h) s1
+        (along.step taken fun _ => places)
         ⟨.step past.path move, by rw [State.applyAll_append]; exact valid.2 past.valid, by rw [eqs]; exact em⟩
       refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;> simp only [execRow, same, hd, hp] at eq
       · exact rest.1 t' events c eq
@@ -389,7 +402,7 @@ theorem past_displaced (row : AtRow R src env entryStart m prior s f st0 strand 
     {Post : Store → List RowEvent → Control SourcePt → Prop} (along : Along R src m prior s f st0 inputs done a held)
     (edge : OnEdge R src f st0 (done ++ [act])) (typed : act.WritesTyped (st0.applyAll done))
     (written : a.store.placeExists p = true → ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) a v →
-      WrittenAt (st0.applyAll done) v a p (some h) act)
+      WrittenAt (st0.applyAll done) v a p (some h) act ∧ WriteStands (st0.applyAll done) v a act)
     (spare : Spare R src m f strand) (unnamed : ∀ r ∈ (st0.applyAll done).roots, r.1 ≠ displacedName)
     (unnamed' : ∀ r ∈ (st0.applyAll (done ++ [act])).roots, r.1 ≠ displacedName)
     (reserved : ¬ OpenName x) (free : ∀ r ∈ (st0.applyAll (done ++ [act])).roots, r.1 ≠ x)
@@ -473,9 +486,9 @@ theorem past_displaced (row : AtRow R src env entryStart m prior s f st0 strand 
               · rcases ofWrite_mem mem' with rfl | ⟨ts, rfl⟩
                 · exact .inr rfl
                 · exact fun same => unnamed r mem (Root.binding.inj same).2.symm
-            obtain ⟨b, out, taken, eqs, _, left⟩ := row.writes.takes s f strand row.ready row.at_ act
+            obtain ⟨b, out, taken, eqs, places, left⟩ := row.writes.takes s f strand row.ready row.at_ act
               (st0.applyAll done) a held _ (along.inRow kept.validWith edge) typed p (some h) v1 (written exists_)
-              (fun _ => .inl ⟨_, _, _, _, _, _, path, move, by simp, rfl⟩) one'
+              (fun _ => ⟨_, .inl ⟨_, _, _, _, path, move⟩⟩) one'
             have two : some (u1.setRoot (.binding f.readAct displacedName) (some o)) = some u2 := two
             cases two
             have root : ∀ r, r ≠ .binding f.readAct displacedName → t2.root? r = u1.root? r := fun r ne =>
@@ -491,13 +504,13 @@ theorem past_displaced (row : AtRow R src env entryStart m prior s f st0 strand 
               rw [State.applyAll_append]
               rfl
             rw [after] at left
-            have valid := left _ t2 (Or.inl ⟨_, _, _, _, path, move, by simp, rfl⟩) (by
-              intro r mem h' there _
+            have valid := left t2 (Or.inl ⟨_, _, _, _, path, move⟩) (by
+              intro r mem h' there refers
               have e := root (.binding f.readAct r.1) fun same => unnamed' r mem (Root.binding.inj same).2
-              exact (emptied.agrees (by rw [← e, there]; rfl)).symm.trans (e.symm.trans there))
+              exact e.trans (emptied.held there refers))
             have valid := valid.2 kept
             have far := unreferred_emit (s := s) spare.trace (spare.records _ _ _ (path.step move))
-            have rest := rest b out t2 _ (along.step taken) fun walk => by
+            have rest := rest b out t2 _ (along.step taken fun _ => places) fun walk => by
               rw [owed_one row.plain]
               exact {
               valid := fun r mem => (valid r mem).trans (valid_records_apart _ (fun ev mem' => (by
