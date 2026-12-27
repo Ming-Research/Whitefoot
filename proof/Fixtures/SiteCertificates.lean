@@ -127,6 +127,23 @@ def typedLimit (steps : List String) : Source :=
     "  return unit;",
     "}"]))))
 
+/-- Check the lookup behind a rejection too: an unknown name and a missing
+argument both cite PRF-2. -/
+def namedFailures (src : Source) : List (String × List String × Option Nat) :=
+  (certifiedOf src).flatMap fun l =>
+    (l.steps.getD []).filterMap fun step =>
+      match formStep (l.setting secondCaseParams src) (l.scope src) 0 step with
+      | .error e =>
+        match e.condition with
+        | .named n => some (n.name, n.found.map Lookup.tag, n.takes)
+        | _ => none
+      | .ok _ => none
+
+#eval show IO Unit from do
+  let got := namedFailures (typedLimit ["use small(b);"])
+  unless got == [("small", ["type"], some 2)] do
+    throw <| IO.userError s!"expected small by type with two arguments, got {reprStr got}"
+
 /-- What is listed of a verdict, and whether the loop is a site. -/
 def outcome (src : Source) : List (String × Bool) :=
   (certifiedOf src).map fun l =>
