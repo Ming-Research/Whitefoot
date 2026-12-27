@@ -1,9 +1,9 @@
 # A test the compiler can decide is an error
 
-Most languages let you check something twice. A guard that can never fail
-costs a line, and nobody has to think about whether it can. Whitefoot does
-not accept it: when the facts it has already proved tell the compiler which
-way an `if` will go, the program does not compile.
+An agent adds a bounds check before reading a byte. That check belongs in
+the function when the index could be out of range. Give the function a
+contract that already guarantees the bound, and Whitefoot rejects the same
+`if`.
 
 ## 1. The same test, necessary and then redundant
 
@@ -23,11 +23,11 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ```
 
-It is accepted. Nothing is known about `i`, so the test can go either way,
-and it is what proves the subscript in range.
+The function accepts any `u64` index. Both outcomes of the test are possible,
+and taking the `then` branch establishes the bound needed for the subscript.
 
-Now the function is changed to make its callers establish the bound, and the
-body is left as it was:
+Add a requirement that makes callers establish the bound, keeping the same
+body.
 
 ```whitefoot reject OP-5
 fn get(b: &[u8], i: u64) -> value: Option<u8> reads(b) contract {
@@ -44,7 +44,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ```
 
-```text
+```whitefoot-output
 example.wf:4:6: error[OP-5]: RedundantCondition
   source:   if i < b^.len {
   marker:      ^^^^^^^^^^
@@ -54,12 +54,10 @@ example.wf:4:6: error[OP-5]: RedundantCondition
   mechanical_fix: the condition always holds here: delete the test and its else branch, keep the then branch's statements and delivery in place, and delete any statement that leaves unreachable; it is decided by Positive: i < b^.len; i - b^.len <= -1_i64
 ```
 
-The `requires` clause is a fact from the first line of the body, so the
-condition is true every time it is evaluated, and `return None<u8>();` can
-never run. The `facts` are what decides it: the condition itself, as the
-requirement supplies it, and the same bound written as a difference. The
-rejection also says what to do: delete the test, keep the branch that is
-taken, and delete what that leaves unreachable.
+The `requires` clause supplies `i < b^.len` as a fact at function entry.
+The compiler already has that fact at the `if`, so it reports `decided: True`.
+The repair keeps the `Some` return and removes the test and the unreachable
+`None` return.
 
 ```whitefoot
 fn get(b: &[u8], i: u64) -> value: Option<u8> reads(b) contract {
@@ -73,48 +71,43 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ```
 
-The return type still says `Option<u8>`, although the function now always
-returns `Some`. Whether to narrow it is a change to the interface, which is
-the author's to make.
+The repaired program passes. Its interface still returns `Option<u8>`.
 
-A condition that is always false is rejected in the same way. There the then
-branch is the one to delete, or the whole statement if it has no `else`, as
-in [this conformance case](../../tests/conformance/cases/op5-neg-redundant-refuted.wf).
+A condition the compiler decides is false gets the corresponding repair:
+delete the test and its `then` branch, or the whole `if` when it has no
+`else`. [Conformance case for a false condition](../../tests/conformance/cases/op5-neg-redundant-refuted.wf)
 
 ## 2. Why an error and not a warning
 
-A Whitefoot source file is meant to hold only the tests its proofs still
-need. A warning would let the others stay, and each one that stays reads like
-a real possibility: whoever reads the first version of `get` under the new
-contract would suppose that some call can still receive `None`.
+Whitefoot makes removing a decided test a requirement for acceptance. A
+warning would let `get` keep a `None` path that reads like a possibility even
+after the contract has ruled it out. The rule also leaves each proof with the
+same facts after the test goes away, since the selected edge only establishes
+what the compiler can already derive there.
 
-The same holds for proofs. A written proof of something the compiler
-[proves by itself](proofs-by-hand.md) is rejected too.
+The same rule of economy applies to written proofs. Whitefoot rejects
+certificate steps when their target already follows from the facts used to
+decide redundancy.
 
-An error is only reasonable if the writer can tell what will be rejected.
-The compiler's derivation is a fixed procedure: no solver, no time limit and
-no work budget, so the same program gets the same verdict on every machine.
-Deleting a test it decides also removes no fact that a later proof could
-have used, so the repair does not break the rest of the function.
+The specification fixes the reasoning the compiler uses to decide
+redundancy. It calls this the *basis*. The basis uses facts in scope and
+the ranges of their types. The verdict follows from those rules on every
+machine, regardless of elapsed time. The specification also keeps this
+judgment independent of improvements to the reasoning used for other proofs.
 
 ## 3. What this is for when an agent writes the code
 
-The following is the intent of the rule. We have not run a trial that
-measures it.
-
-A redundant guard is often a sign that the writer does not know what already
-holds at that point: an agent adds a bounds test out of caution, or keeps one
-after a contract has made it pointless. The rejection tells it which
-condition is already settled, and the deciding fact, at the point where the
-belief was wrong. And whoever reviews the result does not have to work out
-which branches are real: none of them is one the compiler has already ruled
-out.
+The rule is designed to give an agent feedback at the point where its
+assumptions diverge from the program's contracts. In `get`, the rejection
+tells the agent which fact it can rely on for the subscript. Removing the
+guard also lets a reviewer read the body without tracing an apparent `None`
+path that the contract has already ruled out.
 
 ## 4. Conditions that are admitted
 
-The rule is not "this condition is always true". It is "the compiler, from
-the facts it has at this point, derives which way it goes". A test stays
-whenever it does not.
+OP-5 allows a condition whose outcome the basis leaves open. That includes
+tests with two possible outcomes and tests whose outcome follows from facts
+or reasoning outside that judgment.
 
 A call tells the caller only what the callee's contract states. `echo`
 returns its argument, but it promises nothing about it, so testing the result
@@ -167,20 +160,21 @@ Three more cases, each in the conformance suite:
 - A [generic body](../../tests/conformance/cases/op5-pos-redundant-generic-instance.wf)
   is judged once, for its parameters in general. A test that one instance
   would decide stays, because other instances need it.
-- A condition that is true but [beyond what the compiler derives on its
-  own](../../tests/conformance/cases/op5-pos-redundant-explicit-use-needed.wf)
-  is admitted when no written proof before it establishes what it tests.
+- The basis leaves some always-true conditions open. For example, a write
+  to index `2` leaves index `1` alone, but the basis leaves the test open
+  when the written index comes from a named constant whose definition it
+  does not open. [Conformance case for the named constant](../../tests/conformance/cases/op5-pos-an-element-beside-one-written-at-a-named-const.wf)
 
 ## The rules behind this
 
 | Step | Rule in the [specification](../../spec/kernel-spec.md) |
 |---|---|
 | Which conditions are rejected | OP-5 |
-| Requirements and branch conditions as facts | ENT-3 |
-| What is derivable from the facts | ENT-4, ENT-6 |
-| A rejection and its repair | DIAG-1 |
+| Requirements and branch conditions as facts | STATE-2 |
+| How the basis decides a condition | DER-3 |
+| A rejection and its repair | DIAG-1, DIAG-5 |
 | An unneeded written proof | PRF-1 |
 
 The programs in this article are accepted, or rejected as shown, by the
-compiler at commit `5f13021c4`. `whitefootc --check file.wf` checks a file
-without building it.
+compiler at commit `b0a4aab5f7bdc8985904922fd464d21f8e765ee1` using
+`whitefootc --check example.wf`.
