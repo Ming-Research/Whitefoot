@@ -380,6 +380,8 @@ theorem SourceSite.cells_family {prm : RowParams} {src : Source} {s : SourceSite
   unfold SourceSite.cells at h
   split at h
   · unfold cellsOf at h
+    have h := (List.mem_filter.mp h).1
+    unfold eligibleCells at h
     dsimp only at h
     obtain ⟨_, _, h⟩ := List.mem_filterMap.mp h
     obtain ⟨how, _, h⟩ := Option.bind_eq_some_iff.mp h

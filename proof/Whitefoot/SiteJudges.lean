@@ -492,8 +492,10 @@ def siteJudges (prm : RowParams) (src : Source) (unproved : List (Member SitePla
   obligations := fun m => if unproved.contains m then .unproved else .proved
   separateWith := fun rels => siteSeparate prm src (some rels)
   steps := fun l => ((loops.find? (·.location == l.location)).bind (·.judge prm src)).getD noSteps
-  basis := fun p q => separatedBy
-    (answered src p q fun r => (pairState prm src true p q false).any fun st => basisDecides st (.rel r)) p q
+  basis := fun p q =>
+    let apart := fun p q => separatedBy
+      (answered src p q fun r => (pairState prm src true p q false).any fun st => basisDecides st (.rel r)) p q
+    apart p q && ((p.argument.isNone && q.argument.isNone) || apart p.declared q.declared)
   identity := fun _ => rowHasIdentity
   body := bodyUses prm src
   callees := src.fns.flatMap fun f => f.refParams.map (f.name, ·)
@@ -540,13 +542,13 @@ def contended (prm : RowParams) (src : Source) (serves : Serves) (ms : List Memb
     (w || w') && siteSeparate prm src none p q != .proved
   reach.zipIdx.any fun (as, i) => reach.zipIdx.any fun (bs, j) => (serves != .statements || i != j) && clash as bs
 
-/-- The cells the members `ms` accumulate [PAR-4]: of the places outside them
+/-- Candidate cells the members `ms` accumulate [PAR-4]: of the places outside them
 that they assign or pass to a function, those they accumulate in one way
 (`cellHow`), shapes that meet taken as one. Each is judged by itself, so what
 bars one leaves the others. A shape that is no whole binding is a cell only where
 two members may reach one place of it (`contended`): elsewhere the accesses are
 separate and need no copies. -/
-def cellsOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (serves : Serves)
+def eligibleCells (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (serves : Serves)
     (ms : List SoloMember) : List SiteCell :=
   let members := ms.map fun m => MemberCtx.of prm src f outer m
   (CellShape.joined (members.flatMap (·.candidates))).filterMap fun s =>
@@ -554,6 +556,24 @@ def cellsOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMe
       if s.isBinding || contended prm src serves members s then
         how.family?.map fun family => { shape := s, how, family }
       else none
+
+/-- On distinct reference roots, use the enclosing row's separation
+[EFF-5]. Only the fields before the first subscript can occur in a
+covering row entry, so the actual index values are immaterial. On one
+root the shapes have already been separated by `CellShape.joined`. -/
+def cellRootsApart (src : Source) (fn : String) (s t : CellShape) : Bool :=
+  match s.root, t.root with
+  | .refParam x, .refParam y =>
+    let place := fun (a : CellShape) => MemberCtx.projectArgument { place := ⟨a.root, []⟩, fn } a.steps
+    x == y || rowSeparates src (place s) (place t)
+  | _, _ => true
+
+/-- Drop both cells of a pair whose two parameters might alias. Ordinary
+accesses to their places still have to pass the overlap judgment. -/
+def cellsOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (serves : Serves)
+    (ms : List SoloMember) : List SiteCell :=
+  let cells := eligibleCells prm src f outer serves ms
+  cells.filter fun a => cells.all fun b => cellRootsApart src f.name a.shape b.shape
 
 /-- The views of the members `ms` of one site, each with whether its obligations
 are proved, the cells they accumulate told as such; none when one of them has no

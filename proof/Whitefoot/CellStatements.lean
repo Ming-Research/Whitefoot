@@ -245,6 +245,8 @@ theorem cellsOf_distinct (prm : RowParams) (src : Source) (f : SourceFn) (outer 
         rw [List.map_cons, named _ _ made]
         exact ih.cons_cons r
   unfold cellsOf
+  refine List.Pairwise.sublist (List.Sublist.map _ List.filter_sublist) ?_
+  unfold eligibleCells
   refine List.Pairwise.sublist (kept _ ?_ _) (CellShape.apart_each _)
   intro r c made
   obtain ⟨how, _, made⟩ := Option.bind_eq_some_iff.mp made
@@ -252,6 +254,14 @@ theorem cellsOf_distinct (prm : RowParams) (src : Source) (f : SourceFn) (outer 
   · obtain ⟨family, _, rfl⟩ := Option.map_eq_some_iff.mp made
     rfl
   · cases made
+
+/-- Distinct reference roots of two listed cells have a separating row. -/
+theorem cellsOf_roots {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember}
+    {serves : Serves} {ms : List SoloMember} {a b : SiteCell}
+    (ha : a ∈ cellsOf prm src f outer serves ms) (hb : b ∈ cellsOf prm src f outer serves ms) :
+    cellRootsApart src f.name a.shape b.shape = true := by
+  unfold cellsOf at ha hb
+  exact List.all_eq_true.mp (List.mem_filter.mp ha).2 b (List.mem_filter.mp hb).1
 
 theorem SourceSite.cells_distinct (prm : RowParams) (src : Source) (s : SourceSite) :
     ((s.cells prm src).map (·.shape)).Pairwise fun s t => s.meets t = false := by
