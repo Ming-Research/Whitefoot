@@ -52,6 +52,25 @@ def GuardsTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
           (withExpr (R.params src) (R.source src) f.readAct rd.names fuel g) fin →
         WalkTaken st acts a held (fun _ _ => True) (fun _ v h => StandsFor rd (st.applyAll acts) g x v h) [] fin)
 
+/-- Resolution of a handle while the strand waits. The object can still
+be held by another strand. -/
+def HandlesTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  m.ended = none →
+    ∀ s f strand callers o header seen next, m.strand? s = some strand → strand.pending = [] →
+    strand.mode = .atomic o header seen next → strand.frames = f :: callers →
+    ∀ fn, (R.source src).fn? f.point.fn = some fn →
+    ∀ tree rd fuel q w,
+      (tree, rd, fuel, q, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point →
+    ∀ x p, (x, p) ∈ atomicTargets tree → Walked fn q w p →
+    ∀ name acts at_, placeActs rd name fuel p = some (acts, at_) →
+    ∀ later st a held, InRow R src m prior s f [] (acts ++ later) st a held →
+    ∀ fin : WalkEnd KeyedPlace, Walks (Q := SourcePt) strand.reach a.store
+        (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p) fin →
+      WalkTaken st acts a held (fun events a1 => ValidOn m s f.readAct [] events st a (st.applyAll acts) a1)
+        (fun a1 v place => a1.store.placeExists place.place = true → at_.InUse (st.applyAll acts) later →
+          at_.Is (st.applyAll acts) a1 v place.place) at_.paths fin
+
 /-- Each walk takes its acts. A walk of a strand's row is one the row came to
 stand before, with the records `acc` (`RowPrefix`), and the complete values the
 row can read there are in the arrival's store (`KeepsComplete`). Otherwise the
@@ -106,20 +125,7 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (start 
         (fun a1 v place => a1.store.placeExists place.place = true → at_.InUse (st.applyAll acts) later →
           at_.Is (st.applyAll acts) a1 v place.place) at_.paths fin
   guards : GuardsTake R src env start m prior
-  handles : m.ended = none →
-    ∀ s f strand callers o header seen next, m.strand? s = some strand → strand.pending = [] →
-    strand.mode = .atomic o header seen next → strand.frames = f :: callers →
-    ∀ fn, (R.source src).fn? f.point.fn = some fn →
-    ∀ tree rd fuel q w,
-      (tree, rd, fuel, q, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point →
-    ∀ x p, (x, p) ∈ atomicTargets tree → Walked fn q w p →
-    ∀ name acts at_, placeActs rd name fuel p = some (acts, at_) →
-    ∀ later st a held, InRow R src m prior s f [] (acts ++ later) st a held →
-    ∀ fin : WalkEnd KeyedPlace, Walks (Q := SourcePt) strand.reach a.store
-        (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p) fin →
-      WalkTaken st acts a held (fun events a1 => ValidOn m s f.readAct [] events st a (st.applyAll acts) a1)
-        (fun a1 v place => a1.store.placeExists place.place = true → at_.InUse (st.applyAll acts) later →
-          at_.Is (st.applyAll acts) a1 v place.place) at_.paths fin
+  handles : HandlesTake R src env start m prior
   calls : CallsTake R src env start m prior
 
 /-! ## Where a parameter's referent is led to -/

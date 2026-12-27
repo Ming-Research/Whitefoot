@@ -2,6 +2,7 @@ import Fixtures.RowActsInstances
 import Whitefoot.DescribeProof.Expressions.Listed
 import Whitefoot.DescribeProof.Expressions.BorrowStores
 import Whitefoot.SecondCaseBodies
+import Whitefoot.DescribeProof.Expressions.Handles
 
 /-!
 # The types the walks of a row are said to give (#1998)
@@ -412,5 +413,26 @@ theorem held_atom {R : Reader} {src : SourceProgram} {env : Env} {start : EntryS
   exact taken ⟨k, s0, path, kept⟩ _ walk (bound_at_end remain bound)
 
 end Ahead
+
+namespace Handles
+
+open DescribeProof
+
+/-- Resolving either h^ or h^.field reads the binding of h. Even if
+the object is occupied, exactly the validity of h is needed here. -/
+theorem via_reference (m : Machine SourcePt) (act : ActId) (t : Store) (name : String)
+    (prm : RowParams) (src : Source) (caret dot field : Tok) (idx : Nat)
+    (step : prm.step src (.node "step" [.leaf dot, .leaf field]) = some idx)
+    (p : Place) (ks : List Place) (get : t.get? (Place.binding act name) = some (.ref p ks))
+    (project : Bool) :
+    HandleReads m act t (withSteps prm src act [] 4 { place := Place.binding act name }
+      (.node "step" [.leaf caret] :: if project then [.node "step" [.leaf dot, .leaf field]] else [])
+      fun _ => .outside "end of handle resolution") ↔
+      Kernel.refValid m.trace (.binding act name) = true := by
+  unfold Place.binding at get
+  cases project <;>
+    simp [withSteps, Tree.kids, HandleReads, get, derefStep, step, Place.binding, Held.targets]
+
+end Handles
 
 end TypedWalks
