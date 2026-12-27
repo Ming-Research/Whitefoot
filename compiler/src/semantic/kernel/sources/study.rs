@@ -161,7 +161,7 @@ fn scalar_loop(state: &mut State<'_>, f: &CheckedFunction, head: Point,
     }
     for (index, r) in form.analysis.roots.iter().enumerate() {
         let IrRootKey::Storage(CheckedPlaceRoot::Binding(id)) = r.key else { continue };
-        if !matches!(form.analysis.types[r.ty.index()], CheckedType::Integer(_)) { continue }
+        let scalar = matches!(form.analysis.types[r.ty.index()], CheckedType::Integer(_));
         let root = IrRootId(index as u32);
         let Some(content) = state.content_at(root, head) else { continue };
         if inputs.iter().all(|(at, _)| state.content_at(root, *at) == Some(content)) { continue }
@@ -170,6 +170,23 @@ fn scalar_loop(state: &mut State<'_>, f: &CheckedFunction, head: Point,
             Some(_) => continue,
             None => Root::Local(id),
         };
+        if !scalar {
+            use crate::semantic::model::CheckedMeasure::Length;
+            let mut path = vec![Step::Measure(Length)];
+            let suffix = if state.root_measures(root, &[Length])?.is_empty() {
+                path.insert(0, Step::Deref);
+                if !matches!(state.path_type(root, &[Step::Deref]), Ok(Some(CheckedType::Window { .. }))) { continue }
+                ".inner.len"
+            } else { ".len" };
+            let Some(old) = state.value_at(head, root, &path)? else { continue };
+            let mut signs = String::new();
+            for (at, facts) in &inputs {
+                let Some(new) = state.value_at(*at, root, &path)? else { return Err(missing()) };
+                signs.push_str(&directions(state, *at, facts, old, new)?);
+            }
+            if signs.contains(['+','-']) { answers.push(format!("{}{suffix}:{signs}", id.0)); }
+            continue
+        }
         let Some(old) = state.value_of(head, &Read { root: key.clone(), steps: vec![],
             version: Version::AtPoint, domain: DomainSide::ProvedBefore })? else { continue };
         let mut signs = String::new();
@@ -216,6 +233,19 @@ pub(super) fn record(f: &CheckedFunction, form: &IrFunction, names: &Names, mut 
         "_".to_string()
     };
     let mut out = String::new();
+    let mut first = HashMap::new();
+    if let Some(s) = replay.as_deref_mut() {
+        use super::super::state::loops::Iterations;
+        for (i, r) in form.analysis.regions.iter().enumerate() {
+            if !matches!(r.kind, IrRegionKind::CountedLoop(_)) { continue }
+            let Ok(Iterations::Counted(c)) = s.counted_loop(IrRegionId(i as u32)) else { continue };
+            if directions(s,c.entry,&[],c.upper,c.lower).as_deref() != Ok("-") { continue }
+            if let IrTerminator::Match { targets, .. } = &form.blocks[c.header.index()].terminator
+                && let Some(body) = targets.iter().find(|t| t.tag == 1) {
+                first.insert((c.entry.block,c.header),body.block);
+            }
+        }
+    }
     for (&header, plan) in &form.analysis.loops {
         let start = Point { block: IrBlockId(header), index: 0 };
         let node = form.analysis.regions.iter().find(|r| matches!(r.kind,
@@ -263,7 +293,7 @@ pub(super) fn record(f: &CheckedFunction, form: &IrFunction, names: &Names, mut 
             }
         }
         let successors = match &block.terminator {
-            IrTerminator::Jump { target, .. } => vec![target.0.to_string()],
+            IrTerminator::Jump { target, .. } => vec![first.get(&(IrBlockId(b as u32),*target)).unwrap_or(target).0.to_string()],
             IrTerminator::Match { targets, .. } => targets.iter().map(|t| t.block.0.to_string()).collect(),
             IrTerminator::IntegerMatch { targets, default, .. } => targets.iter().map(|t| t.block.0)
                 .chain(default.iter().map(|b| b.0)).map(|n| n.to_string()).collect(),

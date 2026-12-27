@@ -145,6 +145,10 @@ for name,body,extra,rule in trials:
     if not rule:
         effects=lambda log: sorted(line for line in log if line.startswith('EFFECT '))
         require(name+' effects',effects(base) and effects(base)==effects(replay))
+    reason={'alias':'OverlappingCallEffects','wider-alias':'OverlappingCallEffects',
+            'unnamed':'UnpassedContractRead','uncovered':'UnnamedSuppliedRead'}.get(name)
+    if reason:
+        require(name+' reason',any('error[' in line and reason in line for line in replay))
     observed[name]=any(line.startswith('READ step ') for line in replay)
 require('read observed',all(observed.values()))
 
@@ -240,7 +244,7 @@ guard="""fn spin(value: &u64) -> result: Bool reads(value) {
       break @spin;
     }
   }
-  return true;
+  return True();
 }
 
 fn guarded(cell: Shared<u64>) -> result: unit pure waits {
@@ -251,6 +255,7 @@ fn guarded(cell: Shared<u64>) -> result: unit pure waits {
 }
 """
 rows=check('guard',guard)
+require('guard graph',any(s.startswith('BEGIN_GRAPH') for s in rows))
 if any(s.startswith('BEGIN_GRAPH') for s in rows):
     r=api['analyse']('probe',{'probe/g':list(api['graphs'](rows))})
     require('guard and block',r['bad']=={'g':1,'b':1} and len(r['failures'])==1)
