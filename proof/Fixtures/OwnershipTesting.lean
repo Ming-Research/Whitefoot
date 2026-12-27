@@ -792,6 +792,7 @@ def table (moving : Bool) : TypeCells T :=
       | "Runs" => ["Box<Segments<u64>>", "Box<Segments<u64>>"]
       | "Box<Segments<u64>>" => ["Segments<u64>"]
       | _ => cells.fields t
+    cell := fun t => t == "Box<Segments<u64>>"
     releaseAction := fun t => t == "Box<Segments<u64>>"
     elem := fun t => if t == "Segments<u64>" then some "u64" else cells.elem t
     subscript := fun _ => { reads := false, injective := true, slot := fun _ _ i => i }

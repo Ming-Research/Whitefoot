@@ -1539,11 +1539,11 @@ def headerFits (tc : TypeCells Ty) (t : Ty) : Parts → Bool
   | _ => false
 
 /-- Whether the allocation flag and the tag of an aggregate node are of type
-`t`: the type has a value; the node is an allocation exactly where the type's
-own release frees one, a `Box`, a map or a key set [STOR-3], a window or an
+`t`: the type has a value; the node is an allocation
+exactly for a `Box`, a map or a key set [STOR-3], a window or an
 array being a node of what holds it; and its tag is 0 but in an enum. -/
 def flagsFit (tc : TypeCells Ty) (t : Ty) (heap : Bool) (tag : Nat) : Bool :=
-  !tc.noValue t && heap == (tc.releaseAction t && ((tc.elem t).isNone || tc.keyed t)) &&
+  !tc.noValue t && heap == (if (tc.elem t).isNone then tc.cell t || tc.keySet t else tc.keyed t) &&
     (tag == 0 || !(tc.variants t).isEmpty)
 
 /-- Whether an aggregate node is one of type `t`: its flag and tag are

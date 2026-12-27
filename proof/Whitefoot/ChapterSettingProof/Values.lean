@@ -345,16 +345,10 @@ theorem keySet_row {t : Ty} (h : I.cells.keySet t = true) : (rowOf I.inv t).part
   simpa using all
 
 theorem keyed_row {t : Ty} (h : I.cells.keyed t = true) :
-    (rowOf I.inv t).parts.hasFields = false ∧ I.cells.releaseAction t = true := by
+    (rowOf I.inv t).parts.hasFields = false := by
   have h : ((rowOf I.inv t).parts == .entriesOwned) = true := h
-  have all := rowOf_all (P := fun r => !(r.parts == .entriesOwned) || r.release == .partsThenStorage)
-    (by decide +kernel) I.inv t
-  rw [h] at all
-  have release : (rowOf I.inv t).release = .partsThenStorage := by simpa using all
-  refine ⟨by rw [eq_of_beq h]; rfl, ?_⟩
-  show releaseAction I.inv [] t = true
-  unfold releaseAction
-  rw [release]
+  rw [eq_of_beq h]
+  rfl
 
 /-- A type of slots that has a value and is neither a map nor a view of one
 holds its elements. -/
@@ -465,10 +459,10 @@ theorem proper_of_fits : ∀ (n : Nat) (t : Ty) (v : Owned), fitsF I.cells n t v
         dsimp only at inner
         cases keyed : I.cells.keyed t with
         | true =>
-          obtain ⟨noFields, release⟩ := keyed_row keyed
+          have noFields := keyed_row keyed
           rw [no_variants noFields] at tagged
           have tag0 : tag = 0 := tagged.elim id fun h => by cases h
-          rw [release, keyed] at flag
+          rw [keyed] at flag
           have flag : heap = true := flag
           subst tag0 flag
           rw [keyed] at inner
@@ -482,7 +476,7 @@ theorem proper_of_fits : ∀ (n : Nat) (t : Ty) (v : Owned), fitsF I.cells n t v
           rw [no_variants (by rw [row]; rfl)] at tagged
           have tag0 : tag = 0 := tagged.elim id fun h => by cases h
           rw [keyed] at flag
-          have flag : heap = false := flag.trans (Bool.and_false _)
+          have flag : heap = false := flag
           subst tag0 flag
           rw [keyed] at inner header
           simp only [Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at inner
@@ -559,16 +553,16 @@ theorem proper_of_fits : ∀ (n : Nat) (t : Ty) (v : Owned), fitsF I.cells n t v
       | none =>
         rw [el] at inner flag
         dsimp only at inner
-        have flag : heap = I.cells.releaseAction t := flag.trans (Bool.and_true _)
+        have flag : heap = (isCell I.inv t || I.cells.keySet t) := flag
         cases vs : I.cells.variants t with
         | nil =>
           rw [vs] at inner tagged
           have tag0 : tag = 0 := tagged.elim id fun h => by cases h
           subst tag0 flag
           dsimp only at inner
-          have node : (!I.cells.noValue t && (0 : Nat) == 0 && I.cells.releaseAction t == I.cells.releaseAction t) =
-              true := by
-            rw [value, beq_self_eq_true (I.cells.releaseAction t)]
+          have node : (!I.cells.noValue t && (0 : Nat) == 0 &&
+              (isCell I.inv t || I.cells.keySet t) == (isCell I.inv t || I.cells.keySet t)) = true := by
+            rw [value, beq_self_eq_true (isCell I.inv t || I.cells.keySet t)]
             rfl
           refine Bool.and_eq_true_iff.2 ⟨node, ?_⟩
           cases keySet : I.cells.keySet t with
@@ -576,7 +570,7 @@ theorem proper_of_fits : ∀ (n : Nat) (t : Ty) (v : Owned), fitsF I.cells n t v
             rw [keySet, no_fields (keySet_row keySet)] at inner
             simp only [List.isEmpty_nil, and_self, ↓reduceIte, Bool.and_eq_true] at inner
             obtain ⟨l, c, d, lenAt, capAt, headAt, _⟩ :=
-              words_there (heap := I.cells.releaseAction t) (tag := 0) inner.2.2
+              words_there (heap := (isCell I.inv t || true)) (tag := 0) inner.2.2
             exact List.all_eq_true.2 fun m _ => word_admits lenAt capAt headAt m
           | false =>
             rw [keySet] at inner

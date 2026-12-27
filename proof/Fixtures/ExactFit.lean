@@ -109,11 +109,11 @@ private def two : List (Option Owned) := [some (b8 1), some (b8 2)]
 -- A map's capacity is a `u64` [MAP-1].
 #guard fitsTy program mapT (.emptyMap (2 ^ 64 - 1))
 #guard !fitsTy program mapT (.emptyMap (2 ^ 64))
--- An enum without variants has no value, and neither has the run a reference
--- to elements names.
 -- A release obligation on a type parameter does not make it a Box.
 #guard !fitsTy program (.param 0) (.agg true 0 .nil)
 #guard fitsTy program (.param 0) (.agg false 0 .nil)
+-- An enum without variants has no value, and neither has the run a reference
+-- to elements names.
 #guard !fitsTy program neverT (node false 0 [])
 #guard !fitsTy program (.run false Ty.u8) (win false 0 3 3 0 bytes3)
 

@@ -66,31 +66,9 @@ theorem payload_not_handle (inv : Inventory) (t : Ty) (h : (rowOf inv t).parts =
     rowHandle inv t = false :=
   (rowOf_payload inv t h).1
 
-/-- An enum's row frees nothing of its own. -/
-private abbrev PayloadParts (r : TypeRow) : Prop := r.parts = .payloadFieldsOwned → r.release = .parts
-
-private theorem named_payload_parts {d : DeclId} {cs : List CArg} {r : TypeRow}
-    (h : namedRow d cs = some r) : PayloadParts r := by
-  unfold namedRow at h
-  split at h <;> try split at h
-  all_goals cases h <;> decide
-
-private theorem rowOf_payload_parts (inv : Inventory) (t : Ty) : PayloadParts (rowOf inv t) := by
-  unfold rowOf
-  split <;> try decide
-  split
-  · rename_i r hr
-    exact named_payload_parts hr
-  · split
-    · unfold classRow
-      repeat' split
-      all_goals decide
-    · decide
-
-theorem payload_no_release (inv : Inventory) (t : Ty) (h : (rowOf inv t).parts = .payloadFieldsOwned) :
-    releaseAction inv [] t = false := by
-  unfold releaseAction
-  rw [rowOf_payload_parts inv t h]
+theorem payload_not_keySet (inv : Inventory) (t : Ty) (h : (rowOf inv t).parts = .payloadFieldsOwned) :
+    (rowOf inv t).measures.contains .bytesBounded = false :=
+  (rowOf_payload inv t h).2
 
 theorem primitive_not_handle (inv : Inventory) (t : Ty) (hp : rowPrimitive inv t = true) :
     rowHandle inv t = false := by

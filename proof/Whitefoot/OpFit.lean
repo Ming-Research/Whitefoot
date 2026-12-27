@@ -111,8 +111,13 @@ theorem fits_enum_iff {d : DeclId} {ts : List Ty} {cs : List CArg} {fs : List Fn
       have no : ([] : List Path).contains [] = false := rfl
       have node : nodeFits (actualCells inv lengths) (.named d ts cs fs) false tag ps = true := by
         have noValue : (actualCells inv lengths).noValue (.named d ts cs fs) = false := np
-        have release : (actualCells inv lengths).releaseAction (.named d ts cs fs) = false :=
-          payload_no_release inv _ parts
+        have cell : (actualCells inv lengths).cell (.named d ts cs fs) = false := by
+          show isCell inv (.named d ts cs fs) = false
+          unfold isCell
+          rw [parts]
+          rfl
+        have ks : (actualCells inv lengths).keySet (.named d ts cs fs) = false :=
+          payload_not_keySet inv _ parts
         have some_ : ((actualCells inv lengths).variants (.named d ts cs fs)).isEmpty = false := by
           rw [vs]
           cases all : payloadTypes inv (.named d ts cs fs) with
@@ -120,7 +125,7 @@ theorem fits_enum_iff {d : DeclId} {ts : List Ty} {cs : List CArg} {fs : List Fn
             rw [all] at at_
             cases at_
           | cons _ _ => rfl
-        simp [nodeFits, flagsFit, noValue, release, some_, ne]
+        simp [nodeFits, flagsFit, noValue, cell, ks, some_, ne]
       unfold fitsTy
       simp only [fitsF, no, Bool.false_eq_true, ↓reduceIte, np, nh, nv, ne, vs, node, Bool.not_false,
         Option.isNone_none, Bool.true_and]

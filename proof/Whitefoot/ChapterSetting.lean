@@ -88,6 +88,9 @@ def TypeCells.overModes (tc : TypeCells Ty) : TypeCells MT where
   scalar
     | .owned t, v => tc.scalar t v
     | _, _ => false
+  cell
+    | .owned t => tc.cell t
+    | _ => false
   releaseAction
     | .owned t => tc.releaseAction t
     | _ => false
@@ -421,9 +424,8 @@ def describes (t : Ty) (w : Owned) : Bool :=
 the terms a law reads: a value that fits is `proper` (`proper_of_fits`), and
 nothing is asked of a value here. An integer has its type's width and sign and
 lies in its range, and a float is an encoding of its format. A storage's words
-are the ones its type admits; a node is an allocation exactly where its type's
-own release frees one; a struct has tag 0; and an enum holds one of its
-variants. The fuel is the value's size, which every step down consumes. -/
+are the ones its type admits; only a Box, map or key set is an allocation.
+A struct has tag 0 and an enum holds one of its variants. The fuel is the value's size, which every step down consumes. -/
 def proper : Nat → Ty → Owned → Bool
   | 0, _, _ => false
   | n + 1, t, v =>
@@ -445,7 +447,7 @@ def proper : Nat → Ty → Owned → Bool
            | _ => false)
       | none =>
         if (I.cells.variants t).isEmpty then
-          !I.cells.noValue t && tag == 0 && heap == I.cells.releaseAction t &&
+          !I.cells.noValue t && tag == 0 && heap == (isCell I.inv t || I.cells.keySet t) &&
             if I.cells.keySet t then
               (measuresOf I.inv t).all (MeasureCell.admits (measuresOf I.inv t) none v)
             else partsFitF (fun u w _ => proper n u w) [] 0 (I.cells.fields t) parts

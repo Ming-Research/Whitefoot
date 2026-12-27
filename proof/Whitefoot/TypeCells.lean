@@ -57,7 +57,7 @@ row gives both `len` and `cap` [WIN-1]. `handle` says whether a value of
 the type names an object whose state is a root of its own [OWN-15].
 `primitive` says whether a place of the type has no place under it [TYPE-1].
 `releaseAction` says whether the type's own release ends a handle or frees
-an allocation [STOR-3]. `word` is the type of a descriptor
+an allocation [STOR-3], or a parameter may owe a release [TYPE-12]. `word` is the type of a descriptor
 word. `segmentExtent` gives, from a run of segments' value, the logical offsets
 from boundary `i` to boundary `i + 1` [OP-4], and `segmented` says whether the
 type is such a run, whose Subscript value is `segment offset`, so that a segment
@@ -102,6 +102,9 @@ structure TypeCells (Ty : Type) where
   /-- A map owns its keyed slots. An Entries reference reaches the slots of
   the map it was formed from without owning them. -/
   keyed : Ty → Bool := fun _ => false
+  /-- A Box owns its content in a cell [TYPE-12]. An abstract type can owe
+  a release without being known to own a cell. -/
+  cell : Ty → Bool := fun _ => false
   keySet : Ty → Bool := fun _ => false
   entryView : Ty → Option Ty := fun _ => none
   content : Ty → Option (ObjKind × Ty) := fun _ => none

@@ -144,7 +144,7 @@ record list's node does. -/
 
 def hrows : List TRow := [
   { name := "Rec", fields := ["u64", "Slots<u64>", "Box<Rec>"] },
-  { name := "Box<Rec>", fields := ["Rec"], releaseAction := true }]
+  { name := "Box<Rec>", fields := ["Rec"], cell := true, releaseAction := true }]
 
 /-- The row of a type, from `hrows` and the fixtures'. -/
 def hrow (t : T) : TRow := ((hrows ++ rows).find? (·.name == t)).getD { name := t }
@@ -165,6 +165,7 @@ def hcells : TypeCells T where
   handle t := (hrow t).handle
   primitive t := (hrow t).primitive
   scalar := scalarOf
+  cell t := (hrow t).cell
   releaseAction t := (hrow t).releaseAction
   word := "u64"
   size t := (hrow t).size

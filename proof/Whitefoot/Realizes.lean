@@ -1170,7 +1170,7 @@ def storagePartsTyped (tc : TypeCells Ty) (b : Body Ty) (t e : Ty) : List (Leaf 
       | .use p _ =>
         match b.placeTy tc p with
         | some u =>
-          (tc.variants u).isEmpty && (tc.elem u).isNone && !tc.primitive u && (!tc.handle u && !tc.releaseAction u) &&
+          (tc.variants u).isEmpty && (tc.elem u).isNone && !tc.primitive u && (!tc.handle u && (!tc.releaseAction u && !tc.cell u)) &&
             !tc.keySet u && tc.fields u == List.replicate cap.toNat e && (List.range cap.toNat).all filled.contains
         | none => false
   | _ => false

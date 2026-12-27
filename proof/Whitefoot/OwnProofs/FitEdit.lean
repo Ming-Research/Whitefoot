@@ -640,16 +640,16 @@ theorem node_inline {t e : Ty} {hp : Bool} {tag : Nat} {ps : Parts} (flags : fla
     unfold flagsFit at flags ⊢
     rw [he, nk] at flags ⊢
     rw [(Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp flags).1).1]
-    cases tc.releaseAction t <;> rfl
+    rfl
   simp only [nodeFits, flags, plain]
 
 omit [DecidableEq Ty] in
-/-- The node of a struct whose release frees nothing of its own has no flag and
-no tag. -/
+/-- An inline struct used as a storage's slots has no flag and no tag. -/
 theorem struct_flags {u : Ty} {sh : Bool} {st : Nat} (flags : flagsFit tc u sh st = true)
-    (release : tc.releaseAction u = false) (vars : tc.variants u = []) : sh = false ∧ st = 0 := by
+    (el : tc.elem u = none) (cell : tc.cell u = false) (ks : tc.keySet u = false)
+    (vars : tc.variants u = []) : sh = false ∧ st = 0 := by
   unfold flagsFit at flags
-  rw [release, vars] at flags
+  rw [el, cell, ks, vars] at flags
   have both := Bool.and_eq_true_iff.mp flags
   exact ⟨by simpa using (Bool.and_eq_true_iff.mp both.1).2, by simpa using both.2⟩
 
@@ -696,7 +696,7 @@ theorem storage_fit {b : Body Ty} {t e : Ty} {parts : List (Leaf Ty)} {os : List
         | some u =>
           simp only [hu, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, Option.isNone_iff_eq_none,
             Bool.not_eq_true', List.all_eq_true, List.mem_range] at slots
-          obtain ⟨⟨⟨⟨⟨⟨vu, eu⟩, pu⟩, hu', ru⟩, su⟩, fu⟩, full⟩ := slots
+          obtain ⟨⟨⟨⟨⟨⟨vu, eu⟩, pu⟩, hu', _, cu⟩, su⟩, fu⟩, full⟩ := slots
           obtain ⟨k, fit⟩ := uses 3 (.use p m) o4 u rfl rfl (by simp [leafTyped, hu])
           obtain ⟨sh, st, xs, rfl⟩ := agg_of_fit pu hu' fit
           have eu' := no_view fit
@@ -706,7 +706,7 @@ theorem storage_fit {b : Body Ty} {t e : Ty} {parts : List (Leaf Ty)} {os : List
             simp only [fitsF, show ([] : List Path).contains [] = false from rfl, Bool.false_eq_true, ↓reduceIte,
               pu, hu', eu', eu, vu, su, fu, Bool.not_false, Bool.true_and, Bool.false_and] at fit
             obtain ⟨node, made⟩ := Bool.and_eq_true_iff.mp fit
-            obtain ⟨rfl, rfl⟩ := struct_flags (Bool.and_eq_true_iff.mp node).1 ru vu
+            obtain ⟨rfl, rfl⟩ := struct_flags (Bool.and_eq_true_iff.mp node).1 eu cu su vu
             obtain ⟨size, each, there⟩ := parts_to_slots _ _ _ made
             refine ⟨k + 1, ?_⟩
             simp only [fitsF, show ([] : List Path).contains [] = false from rfl, Bool.false_eq_true, ↓reduceIte,

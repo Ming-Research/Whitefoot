@@ -117,36 +117,43 @@ theorem rebox_node {t x : Ty} (h : boxContent t = some x) (c : Owned) :
     have row := box_row (inv := inv) y fs
     have el : slotType inv (.named (.prelude "Box") [y] [] fs) = none := by
       simp [slotType, elementType, row, Rows.box]
-    have r : releaseAction inv [] (.named (.prelude "Box") [y] [] fs) = true := by
-      simp [releaseAction, row, Rows.box]
     have n : rowNoValue inv (.named (.prelude "Box") [y] [] fs) = false := by
       simp [rowNoValue, row, Rows.box]
-    simp [nodeOf, rebox, nodeFits, flagsFit, actualCells, el, r, n]
+    simp [nodeOf, rebox, nodeFits, flagsFit, actualCells, el, n, isCell, row, Rows.box]
   · contradiction
 
-/-- A map is an allocation of its own, empty or not: no word of it is judged
-beside its shape. -/
+/-- The map's allocation and tag are independent of its entries. The
+capacity check in `fitsF` follows separately from the operand below. -/
 theorem map_node (v : Ty) (parts : Parts) :
     nodeOf (actualCells inv lengths) (Ty.prelude "ConcurrentHashMap" [v]) (.agg true 0 parts) = true := by
   have row : rowOf inv (Ty.prelude "ConcurrentHashMap" [v]) = Rows.concurrentHashMap := by
     first | rfl | simp [rowOf, namedRow, Ty.prelude]
-  have r : releaseAction inv [] (Ty.prelude "ConcurrentHashMap" [v]) = true := by
-    simp [releaseAction, row, Rows.concurrentHashMap]
+  have el : slotType inv (Ty.prelude "ConcurrentHashMap" [v]) = some (Ty.option v) := by
+    unfold slotType
+    rw [row]
+    rfl
   have n : rowNoValue inv (Ty.prelude "ConcurrentHashMap" [v]) = false := has_value row (by decide)
-  simp [nodeOf, nodeFits, flagsFit, actualCells, row, r, n, Rows.concurrentHashMap]
+  simp [nodeOf, nodeFits, flagsFit, actualCells, el, row, n, Rows.concurrentHashMap]
 
-theorem emptyMap_node (v : Ty) (capacity : Nat) :
-    nodeOf (actualCells inv lengths) (Ty.prelude "ConcurrentHashMap" [v]) (.emptyMap capacity) = true :=
-  map_node v _
+/-- `map_new` stores the u64 supplied by its operand unchanged. Its node and
+the capacity test in the keyed branch of `fitsF` both hold [MAP-1]. -/
+theorem emptyMap_node (v : Ty) (capacity : Nat)
+    (operand : fitsTy (actualCells inv lengths) Ty.u64 (u64V capacity) = true) :
+    nodeOf (actualCells inv lengths) (Ty.prelude "ConcurrentHashMap" [v]) (.emptyMap capacity) = true ∧
+    (decide (0 ≤ (capacity : Int)) &&
+      (actualCells inv lengths).scalar (actualCells inv lengths).word (.int 64 false capacity)) = true := by
+  refine ⟨map_node v _, Bool.and_eq_true_iff.mpr ⟨decide_eq_true (Int.ofNat_nonneg capacity), ?_⟩⟩
+  change ((actualCells inv lengths).primitive Ty.u64 &&
+    (actualCells inv lengths).scalar Ty.u64 (u64V capacity)) = true at operand
+  exact (Bool.and_eq_true_iff.mp operand).2
 
 theorem keySet_node (ks : Prelude.KeySet) :
     nodeOf (actualCells inv lengths) (Ty.prelude "KeySet") ks.owned = true := by
   have row : rowOf inv (Ty.prelude "KeySet") = Rows.keySet := by
     first | rfl | simp [rowOf, namedRow, Ty.prelude]
-  have r : releaseAction inv [] (Ty.prelude "KeySet") = true := by simp [releaseAction, row, Rows.keySet]
   have n : rowNoValue inv (Ty.prelude "KeySet") = false := has_value row (by decide)
   have el : slotType inv (Ty.prelude "KeySet") = none := by simp [slotType, elementType, Ty.prelude]
-  simp [nodeOf, Prelude.KeySet.owned, nodeFits, flagsFit, actualCells, r, n, el]
+  simp [nodeOf, Prelude.KeySet.owned, nodeFits, flagsFit, actualCells, n, el, row, Rows.keySet]
 
 /-! ## Runs of segments [OP-13] -/
 
@@ -437,7 +444,7 @@ private theorem slots_array_node (e : Ty) (n : Nat) (w : Owned) :
       have es : (actualCells inv lengths).elem (Ty.prelude "Slots" [e] [.lit n]) = some e := cs.1
       have ka : (actualCells inv lengths).keyed (Ty.prelude "Array" [e] [.lit n]) = false := ca.2.1
       have ks : (actualCells inv lengths).keyed (Ty.prelude "Slots" [e] [.lit n]) = false := cs.2.1
-      simp only [flagsFit, na, ns, va, vs, ea, es, ka, ks, Option.isNone_some, Bool.or_false, Bool.and_false]
+      simp only [flagsFit, na, ns, va, vs, ea, es, ka, ks, Option.isNone_some, Bool.false_eq_true, ↓reduceIte]
     have ea : (actualCells inv lengths).elem (Ty.prelude "Array" [e] [.lit n]) = some e := ca.1
     have es : (actualCells inv lengths).elem (Ty.prelude "Slots" [e] [.lit n]) = some e := cs.1
     have ka : (actualCells inv lengths).keyed (Ty.prelude "Array" [e] [.lit n]) = false := ca.2.1
