@@ -383,11 +383,7 @@ def stmt? (p : SPos) : Option Tree := (stmtAt c.f.body p).map (·.stmt)
 
 /-- The nodes of each of the member's statements of its own, each with the
 statement's position. -/
-def nodes : List (SPos × Tree) :=
-  (c.member.positions c.f).flatMap fun p =>
-    match c.stmt? p with
-    | some s => s.own.map (p, ·)
-    | none => []
+def nodes : List (SPos × Tree) := c.member.statementNodes c.f
 
 /-- Every access of the statement at a position. -/
 def accessesAt (p : SPos) : List (FootAccess SitePlace) :=
@@ -417,20 +413,7 @@ def waits : Bool :=
           (ownBases s.stmt true).contains x && (scopeAt c.f p).lookup x == some (binderName x q)
       | none => false
 
-/-- Whether an edge of the member leaves it other than by its normal
-continuation [GRAM-13]: a return, a propagation, whose failure returns
-[ERR-3], a tail transfer, or a break, a continue or a delivery whose target is
-no statement of the member. The end of an iteration by a `continue` of its own
-loop is refused with them. -/
-def leaves : Bool :=
-  let within := fun (q : Option SPos) => q.any fun q => c.member.region.isPrefixOf q
-  c.nodes.any fun (p, n) =>
-    if n.prod == "return_stmt" || n.prod == "propagate_let_rhs" then true
-    else if n.prod == "call" then hasLeaf n.kids "musttail"
-    else if n.prod == "break_stmt" || n.prod == "continue_stmt" then
-      !within (enclosingLoop c.f.body p (labelOf n.kids))
-    else if n.prod == "give_stmt" then !within ((enclosingInit c.f.body p).map (·.1))
-    else false
+def leaves : Bool := c.member.leaves c.f
 
 end MemberCtx
 

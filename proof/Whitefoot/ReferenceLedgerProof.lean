@@ -74,7 +74,8 @@ def SourceSite.KeepsReferences (prm : RowParams) (src : Source) (s : SourceSite)
     | _ => ∃ t, stmtAt f.body s.first = some t ∧ t.stmt.prod = "for_stmt"
 
 private theorem member_keeps {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember} {first p : SPos}
-    {v : Member SitePlace × Bool} (h : memberOf prm src f outer (.statement first p) = some v) :
+    {v : Member SitePlace × Bool} (h : memberOf prm src f outer (.statement first p) = some v)
+    (normal : v.1.leaves = false) :
     (FnReads.of prm src f).keepsReferences p = true ∧
       ∃ t, stmtAt f.body p = some t ∧ t.stmt.prod ≠ "invariant_stmt" := by
   unfold memberOf at h
@@ -99,7 +100,11 @@ private theorem member_keeps {prm : RowParams} {src : Source} {f : SourceFn} {ou
       refine ⟨?_, t, rfl, fun eq => by rw [stmt, eq] at runs; simp at runs⟩
       unfold MemberCtx.bindsReference at binds
       have binds := (Bool.or_eq_false_iff.mp binds).2
+      cases h
       unfold FnReads.keepsReferences
+      refine Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩
+      · rw [Bool.not_eq_true']
+        exact normal
       refine List.all_eq_true.mpr fun q hq => ?_
       have one := List.any_eq_false.mp binds q hq
       cases forms : (FnReads.of prm src f).formsAt q with
@@ -129,11 +134,13 @@ theorem sitesKeepReferences (base : SourceCodeK) :
       rw [views] at ok
       cases ok
     | some ms =>
-      obtain ⟨v, _, view⟩ := (mapM_some_each views).2 (.statement s.first p) (by
+      rw [views] at ok
+      obtain ⟨v, hv, view⟩ := (mapM_some_each views).2 (.statement s.first p) (by
         unfold SourceSite.solo
         rw [form]
         exact List.mem_map.mpr ⟨p, hp, rfl⟩)
-      exact member_keeps view
+      have quiet := List.all_eq_true.mp (Bool.and_eq_true_iff.mp ok).1 v hv
+      exact member_keeps view (by simpa using (Bool.and_eq_true_iff.mp quiet).2)
   · rw [name] at fn
     have same : f' = f := by
       rw [found] at fn
@@ -326,7 +333,8 @@ variable {c : FnReads} {w : RefFlow} {p : SPos} {t : Tree} {r : String}
 theorem keeps_forms (at' : stmtAt c.f.body p = some t) (keeps : c.keepsReferences p = true) : c.formsAt p = none := by
   have mem : p ∈ (SoloMember.statement p p).positions c.f :=
     List.mem_filter.mpr ⟨mem_bodyPositions at', List.isPrefixOf_iff_prefix.mpr (List.prefix_refl _)⟩
-  have one := List.all_eq_true.mp keeps p mem
+  unfold FnReads.keepsReferences at keeps
+  have one := List.all_eq_true.mp (Bool.and_eq_true_iff.mp keeps).2 p mem
   cases forms : c.formsAt p with
   | none => rfl
   | some e =>

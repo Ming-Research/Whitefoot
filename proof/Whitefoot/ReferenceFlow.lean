@@ -15,8 +15,8 @@ points of a function (`RefFlow`): the places each binding may give
 An element's offset is a symbol whose meaning the place keeps beside it
 (`SiteOffset`). One the formation of a reference evaluated keeps the value it
 had there, whatever the binding holds later, and the reference that copies it
-keeps it too. Entry to the body of a loop that rebinds a variable declared
-outside it gives the variable one description for all the iterations
+keeps it too. Entry to a loop whose continuing paths may rebind an outer
+variable gives the variable one description for all the iterations
 (`crossed`): where its targets below one root have one shape, that shape with
 offsets that belong to the loop's header, and otherwise the steps they share
 and a current target of which nothing else is known. A target of that second form
@@ -254,18 +254,36 @@ def FnReads.formsAt (c : FnReads) (p : SPos) : Option (String × Option Tree) :=
       else none
     given.filter fun (r, _) => !(c.tys.lookup r matches some (.owned _))
 
-/-- Whether the statement at a position binds no reference variable that was
-there before it or outlives it, itself or by a statement inside it. -/
-def FnReads.keepsReferences (c : FnReads) (p : SPos) : Bool :=
-  let inner := declaredInside (.statement p p) c.f
-  ((SoloMember.statement p p).positions c.f).all fun q =>
-    (c.formsAt q).all fun (r, _) => q != p && inner.contains r
+/-- The nodes of each of the member's statements of its own, each with the
+statement's position. -/
+def SoloMember.statementNodes (m : SoloMember) (f : SourceFn) : List (SPos × Tree) :=
+  (m.positions f).flatMap fun p =>
+    match (stmtAt f.body p).map (·.stmt) with
+    | some s => s.own.map (p, ·)
+    | none => []
 
-/-- Whether the body of the loop at a position rebinds a variable declared
-outside it. -/
-def FnReads.rebinds (c : FnReads) (loop : SPos) (r : String) : Bool :=
-  ((SoloMember.iteration loop).positions c.f).any (fun p => (c.formsAt p).any (·.1 == r)) &&
-    !(declaredInside (.iteration loop) c.f).contains r
+/-- Whether an edge of the member leaves it other than by its normal
+continuation [GRAM-13]: a return, a propagation, whose failure returns
+[ERR-3], a tail transfer, or a break, a continue or a delivery whose target is
+no statement of the member. The end of an iteration by a `continue` of its own
+loop is refused with them. -/
+def SoloMember.leaves (m : SoloMember) (f : SourceFn) : Bool :=
+  let within := fun (q : Option SPos) => q.any fun q => m.region.isPrefixOf q
+  (m.statementNodes f).any fun (p, n) =>
+    if n.prod == "return_stmt" || n.prod == "propagate_let_rhs" then true
+    else if n.prod == "call" then hasLeaf n.kids "musttail"
+    else if n.prod == "break_stmt" || n.prod == "continue_stmt" then
+      !within (enclosingLoop f.body p (labelOf n.kids))
+    else if n.prod == "give_stmt" then !within ((enclosingInit f.body p).map (·.1))
+    else false
+
+/-- The launching frame can pass a statement only when the statement
+continues normally and leaves no new reference binding for a later one. -/
+def FnReads.keepsReferences (c : FnReads) (p : SPos) : Bool :=
+  let m := SoloMember.statement p p
+  let inner := declaredInside m c.f
+  !m.leaves c.f && (m.positions c.f).all fun q =>
+    (c.formsAt q).all fun (r, _) => q != p && inner.contains r
 
 /-! ## The points of a function and the edges between them -/
 
@@ -323,6 +341,30 @@ def joinsOf (f : SourceFn) (p : SPos) (s : Tree) : List (Option Arrival) :=
     let key := siteKey ss (joinSiteOf f.body b ss (p.getLast?.getD 0) x)
     joinTarget f.body b ss key :: (joinsAt f.body b ss key).map fun j => some ((b ++ [j], 5), [])
   | _, _ => []
+
+/-- Work backwards from the next iteration within the body [REF-1].
+An ordinary loop returns to its first statement, a counted one to its
+increment. A join resumes at its join target and an atomic completion
+continues past the atomic statement. Each round adds at least one position
+until the set is closed. -/
+def FnReads.carried (c : FnReads) (loop : SPos) : List String :=
+  let m := SoloMember.iteration loop
+  let ps := m.positions c.f
+  let inner := declaredInside m c.f
+  let bindings := ps.filterMap fun p => (c.formsAt p).bind fun (r, _) =>
+    if inner.contains r then none else some (p, r)
+  if bindings.isEmpty then [] else
+    let head := if (stmtAt c.f.body loop).any (·.stmt.prod == "for_stmt") then loop
+      else ((enterWith c.f.body loop 0).map (·.1.1)).getD loop
+    let edges := ps.map fun p =>
+      let tos := (stmtAt c.f.body p).toList.flatMap fun t =>
+        onwardOf c.f p t.stmt ++ joinsOf c.f p t.stmt ++
+          (if t.stmt.prod == "atomic_stmt" then [followingWith c.f.body p] else [])
+      (p, tos.filterMap fun a => a.map (·.1.1))
+    let reaches := ps.foldl (init := [head]) fun acc _ =>
+      edges.foldr (fun (p, tos) seen =>
+        if !seen.contains p && tos.any seen.contains then p :: seen else seen) acc
+    bindings.filterMap fun (p, r) => if reaches.contains p then some r else none
 
 /-- The nodes control may go to from one of a function, each edge the rows take
 among them, and more. A statement that binds no reference a later one can name
@@ -428,7 +470,9 @@ def FnReads.stepAt (c : FnReads) (names : List String) (n : FlowNode) : FlowStep
   let forms := if n.2 = 0 then c.formsAt n.1 else none
   { forms
     through := forms.bind fun (_, t) => t.bind (through? c.f n.1)
-    header := (c.headerAt n).map fun q => (q, names.filter (c.rebinds q)) }
+    header := (c.headerAt n).map fun q =>
+      let carried := c.carried q
+      (q, names.filter carried.contains) }
 
 /-- A target of `r` where control goes on from a node, before the statement
 there binds a variable, `all` being its targets there. -/
