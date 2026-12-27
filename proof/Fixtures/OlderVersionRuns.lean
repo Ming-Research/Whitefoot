@@ -6,9 +6,8 @@ import Fixtures.StoreWays
 
 `f(x: &Array, r: &Array)` is entered with both at one array of two elements, and
 `set x^ = z;` replaces it by one of four, as in `StoreWays.lean`. The store has the
-elements 2 and 3 then, and the version of `r^` does not. A run of them, of the path of
-`r^` or of a reference to it, is formed where the store has them, so a loop's header that
-saves one names no place of the version for it.
+elements 2 and 3 then, and the version of `r^` does not. Do the acts alone
+admit a run of those slots, directly or through a reference to `r^`?
 
 A program cannot be so, for what bounds the run reads the length of `r^`.
 -/
@@ -37,17 +36,24 @@ def bound (ofReference : Bool) (lo hi : Nat) : List (Act σ) :=
 
 /-- The header of a loop that binds `s` again. -/
 def loop : HeaderInfo :=
-  { name := "H", writes := [], summaries := [("s", [{ root := "r^", steps := [.run .range], mode := some .contiguous }])] }
+  { name := "H", writes := [("s", { path := [] })], summaries := [("s", [runOf "r^"])] }
+
+def history : HistoryOf σ
+  | .declare _ r .., _, _, old => rootOf r :: old
+  | _, _, _, old => old
 
 /-- Whether the acts are formed; where they are taken, whether the state covers what they leave, its locations are
 those the header has, and the header's version names each element. -/
 def judged (ofReference : Bool) (lo hi : Nat) : Bool × Option (Bool × Bool × List Bool) :=
   let acts := bound ofReference lo hi
   let st := start.applyAll acts
-  (start.actsFormed acts, (takeActs (given lo hi) start acts entered (given lo hi)).map fun (b, w) =>
+  (start.actsFormed acts, (takeActsWith history (given lo hi) start acts entered (given lo hi)).map fun (b, w) =>
     (coversB st b w, loop.describesInput st, (SavedPlaces.placesAt st st loop w b).map (·.placed)))
 
-#eval show IO Unit from do
-  throw (IO.userError s!"path, new {judged false 2 4}; path, old {judged false 0 2}; ref, new {judged true 2 4}; ref, old {judged true 0 2}")
+#eval SavedPlaces.expect ([false, true].flatMap fun parent =>
+  [(0, 2), (2, 4)].filterMap fun (lo, hi) =>
+    let result := judged parent lo hi
+    if result == (true, some (true, true, [true, true])) then none
+    else some s!"through reference {parent}, slots {lo}..{hi}: {repr result}")
 
 end OlderVersionRuns
