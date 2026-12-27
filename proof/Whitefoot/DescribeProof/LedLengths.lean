@@ -84,7 +84,8 @@ theorem known_at_walk (laws : StateLaws σ) {st check : State σ} {v : SValuatio
     | plain mode cap actual =>
       cases held.symm.trans cap
       rw [captureContents, actual, mode] at equal each
-      obtain ⟨_, rfl, _, found⟩ := follows_walk follows [] _ _ _ _ _ _ equal each walkX atX
+      obtain ⟨_, present, _, found⟩ := follows_walk follows [] _ _ _ _ _ _ equal each walkX atX
+      cases present
       exact Option.some.inj (atW.symm.trans found)
     | @run b es ks name z place el W X mode cap offset low picked element child actual =>
       cases held.symm.trans cap
@@ -94,8 +95,9 @@ theorem known_at_walk (laws : StateLaws σ) {st check : State σ} {v : SValuatio
         exact (List.getElem?_eq_some_iff.1 picked).1
       have first_ : (projectRange a.store es).at? [z.toNat] = some X := by
         rw [projectRange_get, picked, Option.bind_some, actual]
-      obtain ⟨_, _, rfl, found, _, part⟩ := follows_slot follows
+      obtain ⟨_, _, present, found, _, part⟩ := follows_slot follows
         ((same name List.mem_cons_self).trans offset) low element inside first_ equal each walkX atX
+      cases present
       cases child.symm.trans found
       exact Option.some.inj (atW.symm.trans part)
   · intro known measured
@@ -106,7 +108,8 @@ theorem known_at_walk (laws : StateLaws σ) {st check : State σ} {v : SValuatio
     | plain mode cap actual =>
       cases held.symm.trans cap
       rw [captureContents, actual, mode] at equal each
-      obtain ⟨_, _, rfl, _, found, result⟩ := measure_walk along equal each walkX atX measured
+      obtain ⟨_, _, present, _, found, result⟩ := measure_walk along equal each walkX atX measured
+      cases present
       cases atW.symm.trans found
       exact result
     | @run b es ks name z place el W X mode cap offset low picked element child actual =>
@@ -129,8 +132,9 @@ theorem known_at_walk (laws : StateLaws σ) {st check : State σ} {v : SValuatio
             dsimp only at equal each
             rw [first_] at equal each
             rw [child] at equal
-            obtain ⟨_, _, rfl, _, found, result⟩ := measure_walk down (List.cons.inj equal).2
+            obtain ⟨_, _, present, _, found, result⟩ := measure_walk down (List.cons.inj equal).2
               (fun p h => each p (List.mem_cons_of_mem _ h)) walkX atX measured
+            cases present
             cases atW.symm.trans found
             exact result
           · rw [ite_eq_right room] at equal
