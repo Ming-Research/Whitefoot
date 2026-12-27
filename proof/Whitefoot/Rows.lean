@@ -210,16 +210,48 @@ the body is the block at `[]`, and block `k` of the statement at `q` is at
 `q ++ [k]`. -/
 abbrev SPos := List Nat
 
+/-- Where a member of an overlap site stands that runs its own rows: the
+function, the statement it is or the loop body it is one iteration of, and the
+activation each binding declared outside it belongs to, and those of them that
+are reference variables whose value the launch gave the member, which it reads
+in its own activation. -/
+structure MemberAt where
+  fn : String
+  region : SPos
+  outer : List (String × ActId)
+  given : List String
+  deriving DecidableEq, Repr, Inhabited
+
+/-- For messages: the places a held reference names, or that it is a value. -/
+instance : Repr Held where
+  reprPrec h _ := match h.targets with
+    | some places => repr places
+    | none => "a value"
+
+/-- What ties a point to the activation that reached an overlap site. A call
+that is a member evaluates its operands in that activation (`call`). Any other
+member runs the rows of its region in an activation of its own (`member`). The
+point that launches members (`launch`) holds what the launch gives them: for a
+counted loop the range its header read, none for a run, and the values read of
+the reference variables declared outside the site that its members name.
+`inside` is the member the site itself stands in, if any. -/
+inductive SiteCaller where
+  | call (act : ActId)
+  | member (w : MemberAt)
+  | launch (range : Option (Int × Int)) (refs : List (String × Held)) (inside : Option MemberAt)
+  deriving DecidableEq, Repr, Inhabited
+
 /-- A point of a source's code: a function, a statement's position and a
 phase. -/
 structure SourcePt where
   fn : String
   pos : SPos
   phase : Nat := 0
-  /-- At a member's entry and return, the activation that reached the site,
-  whose statement the member is: its operands resolve there. Ordinary source
-  points have no saved caller. -/
-  caller : Option ActId := none
+  /-- At the entry and return of a member that is a call, the activation that
+  reached the site, whose statement the member is: its operands resolve there.
+  At any other member's points, the member. Ordinary source points have no
+  saved caller. -/
+  caller : Option SiteCaller := none
   deriving DecidableEq, Repr, Inhabited
 
 /-- Phase after the call of an overlap member, which is no phase of the
@@ -228,28 +260,41 @@ member returns to the machine, which resumes the site only after all the members
 returned. -/
 def memberReturnPhase : Nat := 10
 
+/-- The activation that reached the site a point's member is of, where the
+member is a call, evaluated in that activation. -/
+def SourcePt.callAct? (pt : SourcePt) : Option ActId :=
+  match pt.caller with
+  | some (.call a) => some a
+  | _ => none
+
 /-- The phase at which a call statement that received its results ends their
-bindings (`RowParams.discarded`). An overlap member receives none, and returns
-at the statement's point of that phase. -/
+bindings (`RowParams.discarded`). An overlap member that is a call receives
+none, and returns at the statement's point of that phase. -/
 def discardPhase : Nat := 3
 
-/-- Whether a point is where an overlap member returns, its call made: past its
-statement's call, or, where the statement releases its results, at the release. -/
+/-- Whether a point is where an overlap member that is a call returns, its call
+made: past its statement's call, or, where the statement releases its results,
+at the release. -/
 def SourcePt.returnsMember (pt : SourcePt) : Bool :=
-  pt.caller.isSome && (pt.phase == memberReturnPhase || pt.phase == discardPhase)
+  pt.callAct?.isSome && (pt.phase == memberReturnPhase || pt.phase == discardPhase)
 
-/-- A member's points are the caller's statement, read in the caller. -/
+/-- The points of a member that is a call are the caller's statement, read in
+the caller. Any other member runs the points of its statements in an activation
+of its own; what chapter 11 says of an arrival there, whose names of outer
+bindings are of other activations, is #2117's. -/
 instance : PointReading SourcePt where
-  act pt own := pt.caller.getD own
-  statement pt := if pt.caller.isSome then
+  act pt own := pt.callAct?.getD own
+  statement pt := if pt.callAct?.isSome then
       { pt with phase := if pt.phase == discardPhase then discardPhase else 0, caller := none }
-    else pt
+    else { pt with caller := none }
 
 /-- A point that is no member's is read in its frame's own activation, as
 itself. -/
 theorem SourcePt.reading_plain {pt : SourcePt} (h : pt.caller = none) :
     (∀ own, PointReading.act pt own = own) ∧ PointReading.statement pt = pt ∧ pt.returnsMember = false := by
-  simp [PointReading.act, PointReading.statement, SourcePt.returnsMember, h]
+  obtain ⟨fn, pos, phase, caller⟩ := pt
+  cases h
+  simp [PointReading.act, PointReading.statement, SourcePt.returnsMember, SourcePt.callAct?]
 
 /-- What a call of a function with no source body does on the machine: it
 enters the supplied definition at a point, which the code that links the
@@ -370,6 +415,11 @@ structure RowParams where
   names a read-only handle, a `SharedRead` [SHARE-1, SHARE-2]; none, which
   the row reports, until that part gives it. -/
   readOnlyTarget : Source → SourcePt → Nat → Option Bool := fun _ _ _ => none
+  /-- Part L3, properties: whether the state of the object that target `k` of
+  the atomic statement at a point names settles once [TYPE-12, SHARE-2]; none,
+  which the row reports, until that part gives it. A statement that names one
+  handle does not ask. `NamedHandle.settles` is the judgment's own field. -/
+  settles : Source → SourcePt → Nat → Option Bool := fun _ _ _ => none
   /-- Part L3, consts: the value of the const item a source names so
   [CONST-2], which a match's arm labelled by that name selects [GRAM-12];
   none, which the row reports, until that part gives it. -/
@@ -2077,14 +2127,46 @@ def rowTest : Row Bool → Test
   | .outside why => .outside why
   | _ => .outside "a guard that writes, consumes or claims"
 
-/-- The header depends on the statement and activation. Reading the handle
-determines its target independently of this test. -/
+-- spec SHARE-2 4244dd3f29279e37
+/-- Which of the `n` handles the atomic statement at a point names is its
+target, the one whose object it may write, and whether that handle is
+read-only. At most one handle names an object whose state may change more than
+once [SHARE-2]; it is the target. Where every state settles once, the target is
+the first handle that may write, or else the first.
+
+The machine writes no object beside the target (`StrandReach.writeHolding`),
+so each handle beside it has to be read-only. The draft admits another one,
+in the module that declares the state's type; the row has no step for it. -/
+def atomicChoice (prm : RowParams) (src : Source) (pt : SourcePt) : Nat → Except String (Nat × Bool)
+  | 0 => .error "an atomic statement that names no handle"
+  | 1 =>
+    match prm.readOnlyTarget src pt 0 with
+    | some readOnly => .ok (0, readOnly)
+    | none => .error "whether an atomic statement's handle is read-only waits for part L3"
+  | n + 2 =>
+    let named := List.range (n + 2)
+    match named.mapM (prm.settles src pt), named.mapM (prm.readOnlyTarget src pt) with
+    | none, _ => .error "whether the state an atomic statement's handle names settles once waits for part L3"
+    | _, none => .error "whether an atomic statement's handle is read-only waits for part L3"
+    | some settles, some readOnly =>
+      match named.filter fun k => settles[k]? == some false with
+      | _ :: _ :: _ => .error "an atomic statement naming two objects that may change more than once"
+      | changing =>
+        let target := (changing ++ named.filter fun k => readOnly[k]? == some false).headD 0
+        if named.all fun k => k == target || readOnly[k]? == some true then
+          .ok (target, readOnly[target]? == some true)
+        else .error "an atomic statement that may write a settled state beside its target"
+
+/-- The header depends on the statement and activation. Reading the handles
+determines the target and the objects beside it independently of this test.
+The guard is read in the scope of the statement's block, so it may name each
+of the statement's bindings [SHARE-2]. -/
 def atomicHeader (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId)
-    (pi : PosInfo) (x : String) (readOnly : Bool) : Atomic :=
-  let binder := binderName x (pt.pos ++ [0])
+    (pi : PosInfo) (readOnly : Bool) : Atomic :=
+  let bound := boundIn pi.stmt 0 (pt.pos ++ [0])
   let test : Test := match atomicGuard? pi.stmt with
     | some g =>
-      rowTest (withExpr prm src act ((x, binder) :: pi.scope) pi.fuel g fun h =>
+      rowTest (withExpr prm src act (bound ++ pi.scope) pi.fuel g fun h =>
         match h with
         | .owned (.agg false 1 .nil) => .finish (.goto true)
         | .owned (.agg false 0 .nil) => .finish (.goto false)
@@ -2092,25 +2174,46 @@ def atomicHeader (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId)
     | none => .result true
   { readOnly, test := fun _ => test }
 
-/-- Recover the header at a point. A point without a header cannot begin
+/-- Recover the header at a point, but for the objects beside its target,
+which the row reads from the handles. A point without a header cannot begin
 an atomic statement, so its value here is immaterial to a run. -/
 def atomicHeaderBy (info : PosLookup) (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId) : Atomic :=
   match src.fn? pt.fn with
   | some f =>
     match info f pt.pos with
     | some pi =>
-      match atomicTargets pi.stmt, prm.readOnlyTarget src pt 0 with
-      | [(x, _)], some ro => atomicHeader prm src pt act pi x ro
-      | _, _ => {}
+      match atomicChoice prm src pt (atomicTargets pi.stmt).length with
+      | .ok (_, readOnly) => atomicHeader prm src pt act pi readOnly
+      | .error _ => {}
     | none => {}
   | none => {}
 
+-- spec SHARE-2 68d11f1e3039559a
+/-- Read the handles at places, in the order written, and go on with their
+objects [SHARE-2]. -/
+def withHandles {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String))
+    (fuel : Nat) : List Tree → (List ObjId → Row Q) → Row Q
+  | [], k => k []
+  | p :: ps, k =>
+    withPlace prm src act scope fuel p fun q =>
+      .read q fun h =>
+        match h with
+        | .owned (.handle o) => withHandles prm src act scope fuel ps fun os => k (o :: os)
+        | _ => .outside "an atomic statement's handle place that holds no handle"
+
 -- spec SHARE-2 7154f885d295a0a3
 /-- [SHARE-2]: the header of a source's atomic statement names no one-word
-cell, so its guard is tested on its object's state alone and no claim of a
-word wakes it. -/
+cell, so its guard is tested on the states of its objects alone and no claim of
+a word wakes it. -/
 theorem atomicHeaderBy_words (info : PosLookup) (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId) :
     (atomicHeaderBy info prm src pt act).words = [] := by
+  unfold atomicHeaderBy
+  repeat' split
+  all_goals rfl
+
+/-- Nor does it name an object beside the target: the row adds those. -/
+theorem atomicHeaderBy_beside (info : PosLookup) (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId) :
+    { atomicHeaderBy info prm src pt act with beside := [] } = atomicHeaderBy info prm src pt act := by
   unfold atomicHeaderBy
   repeat' split
   all_goals rfl
@@ -2222,8 +2325,8 @@ context it started before each return (phase 9) [WAIT-3]. A call of
 object or a further handle, written to the binding or to a delivery's
 receiver, or kept for phase 1 by an assignment or a return [EXEC-2]. As an
 expression statement it leaves the handle in a hidden slot, which the
-statement releases at phase 15 [STOR-3]. An atomic statement reads its handle,
-binds the reference to the object's state and begins; its block's end
+statement releases at phase 15 [STOR-3]. An atomic statement reads its handles,
+binds the reference to each object's state and begins; its block's end
 completes it (phase 7) and its edge follows (phase 8) [SHARE-2, SHARE-3]. A
 break, a continue, a delivery, a return or a propagated failure that leaves
 the block evaluates its value and ends the block's bindings, then completes
@@ -2656,22 +2759,23 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
     | none => .outside "a continue outside its loop"
   | "invariant_stmt", _ => jump next
   | "atomic_stmt", _ =>
-    -- The statement reads its handle, binds a reference to the whole
-    -- state of the object it names, and begins; its guard is the test
-    -- at its point, read through that binding [SHARE-2, SHARE-3].
-    match atomicTargets s, prm.readOnlyTarget src pt 0, enterWith f.body pt.pos 0 with
-    | [(x, target)], some readOnly, some entry =>
-      let binder := binderName x (pt.pos ++ [0])
-      withPlace prm src act scope fuel target fun q =>
-        .read q fun h =>
-          match h with
-          | .owned (.handle o) =>
-            .write (Place.binding act binder) (.ref ⟨.state o, []⟩)
-              (.finish (.atomicBegin o (atomicHeader prm src pt act pi x readOnly) (point entry)))
-          | _ => .outside "an atomic statement's handle place that holds no handle"
-    | [_], none, _ => .outside "whether an atomic statement's handle is read-only waits for part L3"
-    | [_], _, none => .outside "an atomic statement whose block goes nowhere"
-    | _, _, _ => .outside "an atomic statement naming other than one handle"
+    -- The statement reads its handles in the order written, binds for each a
+    -- reference to the whole state of the object it names, and begins on its
+    -- target with the others beside it; its guard is the test at its point,
+    -- read through those bindings [SHARE-2, SHARE-3].
+    let targets := atomicTargets s
+    match atomicChoice prm src pt targets.length, enterWith f.body pt.pos 0 with
+    | .error why, _ => .outside why
+    | .ok _, none => .outside "an atomic statement whose block goes nowhere"
+    | .ok (k, readOnly), some entry =>
+      withHandles prm src act scope fuel (targets.map (·.2)) fun os =>
+        match os[k]? with
+        | some o =>
+          writeAll ((targets.zip os).map fun t =>
+              (Place.binding act (binderName t.1.1 (pt.pos ++ [0])), .ref ⟨.state t.2, []⟩))
+            (.finish (.atomicBegin o { atomicHeader prm src pt act pi readOnly with beside := os.eraseIdx k }
+              (point entry)))
+        | none => .outside "an atomic statement that names no handle"
   | _, _ => .outside "no row at this point"
 
 /-- Evaluate each held atom and write its value to the binding that holds

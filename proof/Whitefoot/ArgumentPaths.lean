@@ -37,9 +37,9 @@ def FootStep.isBelow : FootStep → Bool
 /-- Whether no path of a boundary's row or contract names an unknown
 descendant, which no source writes [EFF-1]. The reading of a program (#762)
 proves it of the boundaries it reads. -/
-def Boundary.NamesNoSummary [ContractReads K] (b : Boundary T K) : Prop :=
+def Boundary.NamesNoSummary [TypeSys T] [ContractReads K] (b : Boundary T K) : Prop :=
   (∀ e ∈ b.row, e.steps.any RStep.isBelow = false) ∧
-    ∀ k ∈ b.requires ++ b.ensures, ∀ x ∈ ContractReads.reads k, x.steps.any FootStep.isBelow = false
+    ∀ x ∈ b.contractReads, x.read.steps.any FootStep.isBelow = false
 
 /-! ## Two lists of steps read alike -/
 
@@ -148,17 +148,6 @@ def Store.recall (before now : Store) (act : ActId) : Store :=
 
 /-! ## A cover and the paths a call substitutes for it -/
 
-/-- The reference parameters that the kept positions of a contract read name
-beside the one it reads through (`footprintAt`). -/
-def FootRead.others (rd : FootRead) : List String :=
-  (((keptValues rd.steps).flatMap Term.names).filter (· != rd.param)).eraseDups
-
-/-- The steps of a contract read, its kept positions standing for the values
-the arguments give them (`footprintAt`). -/
-def FootRead.stepsAt (rd : FootRead) (entry : Bool) (callee : Boundary T K) (args : List CallArg)
-    (chosen : List (String × CodePath)) : List RStep :=
-  keepOrWiden (rd.steps.map (FootStep.rename (positionAtCall entry callee args chosen)))
-
 /-- The path `ch` gives each parameter of `xs` a reference argument supplies. -/
 def Boundary.chosenPaths (callee : Boundary T K) (args : List CallArg) (ch : String → CodePath) (xs : List String) :
     List (String × CodePath) :=
@@ -171,20 +160,19 @@ def Boundary.chosenPaths (callee : Boundary T K) (args : List CallArg) (ch : Str
 callee's cover `c`, a write where `w` says so (`comparedCovers`), where `ch`
 gives the path of each reference argument: an entry of the row substituted
 (`Boundary.substRow`), or a read of the contract (`footprint`). -/
-inductive ComparedAs [ContractReads K] (callee : Boundary T K) (args : List CallArg) (ch : String → CodePath) :
+inductive ComparedAs [TypeSys T] [ContractReads K] (callee : Boundary T K) (args : List CallArg) (ch : String → CodePath) :
     Bool → CodePath → CodePath → Prop
   | row (e : Entry) : e ∈ callee.row →
       ComparedAs callee args ch (e.cat == .writes) { root := .refParam e.root, steps := e.steps }
         { ch e.root with steps := (ch e.root).steps ++ e.steps.map (substStep callee args) }
-  | read (k : K) (rd : FootRead) (own : List (String × CodePath)) : k ∈ callee.requires ++ callee.ensures →
-      rd ∈ ContractReads.reads k → rd.isCapturedLength callee.params = false →
-      own ∈ pathChoices callee (selfArgs callee) rd.others →
+  | read (rd : ContractRead) (own : List (String × CodePath)) : rd ∈ callee.contractReads →
+      rd.read.isCapturedLength callee.params = false → own ∈ pathChoices callee (selfArgs callee) rd.others →
       ComparedAs callee args ch false
-        { root := .refParam rd.param,
-          steps := rd.stepsAt true callee (selfArgs callee) ((rd.param, ⟨.refParam rd.param, []⟩) :: own) }
-        { ch rd.param with
-          steps := (ch rd.param).steps ++
-            rd.stepsAt false callee args ((rd.param, ch rd.param) :: callee.chosenPaths args ch rd.others) }
+        { root := .refParam rd.read.param,
+          steps := rd.stepsAt true callee (selfArgs callee) ((rd.read.param, ⟨.refParam rd.read.param, []⟩) :: own) }
+        { ch rd.read.param with
+          steps := (ch rd.read.param).steps ++
+            rd.stepsAt false callee args ((rd.read.param, ch rd.read.param) :: callee.chosenPaths args ch rd.others) }
 
 /-! ## The parameters whose arguments are kept -/
 
@@ -207,7 +195,7 @@ def RootsKept (ok : String → Prop) (a b : SRoot) : Prop := ∀ x y, a = .refPa
 
 /-- A cover of the function's own paths at parameter `x`, with the steps it
 resolves to at the point. -/
-def OverlapAt.CoverAt [ContractReads K] (o : OverlapAt T) (self : Boundary T K) (w : Bool) (x : String)
+def OverlapAt.CoverAt [TypeSys T] [ContractReads K] (o : OverlapAt T) (self : Boundary T K) (w : Bool) (x : String)
     (ts : List (StepR T)) : Prop :=
   ∃ c, (w, c) ∈ comparedCovers self ∧ c.root = .refParam x ∧ o.resolve c = some (.path ⟨.refParam x, ts⟩)
 
@@ -226,8 +214,8 @@ parameters `ok` holds of.
   elements, an empty one included (`Sel.Outside`), and the whole of it is apart
   from the window.
 - `constant`: a parameter the row writes refers to no named constant. -/
-structure CoversApart [DecidableEq T] [ContractReads K] (ok : String → Prop) (bnd : Boundary T K) (o : OverlapAt T) (val : Valuation)
-    (now : Store) (act : ActId) : Prop where
+structure CoversApart [DecidableEq T] [TypeSys T] [ContractReads K] (ok : String → Prop) (bnd : Boundary T K)
+    (o : OverlapAt T) (val : Valuation) (now : Store) (act : ActId) : Prop where
   apart : ∀ v w x y xs ys, o.CoverAt bnd v x xs → o.CoverAt bnd w y ys → x ≠ y → ok x → ok y → (v || w) = true → ∀ X Y,
     (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val now act X →
     (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val now act Y → X.Apart Y
@@ -247,12 +235,72 @@ structure CoversApart [DecidableEq T] [ContractReads K] (ok : String → Prop) (
 apart from the other where that one does too (`Sel.Apart`), and clears the
 storage of every part of the other's path that does. Of two places at reference
 parameters it speaks where `ok` holds of both. -/
-def RowApartOn [DecidableEq T] [ContractReads K] (ok : String → Prop) (self : Boundary T K) (o : OverlapAt T)
+def RowApartOn [DecidableEq T] [TypeSys T] [ContractReads K] (ok : String → Prop) (self : Boundary T K) (o : OverlapAt T)
     (val : Valuation) (now : Store) (act : ActId) : Prop :=
   ∀ (p q : RPlace T) (y : Sel), RootsKept ok p.root q.root →
     (rowApart self o p q = true ∨ rowApart self o q p = true) →
     q.Stands o.tc val now act y →
     (∀ x, p.Stands o.tc val now act x → x.Apart y) ∧ ∀ k z, (p.take k).Stands o.tc val now act z → y.clears z
+
+/-- What a range from `lo` up to `hi` of a selection holds below the
+selection's present length, whether `hi` is at or below that length or past it.
+Where a window lost elements since the range was accepted, the range no longer
+meets its bound (`Sel.stepBound`), and these are the elements of it that are
+still there. -/
+def Sel.rangeBelow (tc : TypeCells T) (st : Store) (t : T) (lo hi : Nat) : Sel → Option Sel
+  | .one q => (descriptor st q).bind fun (n, h, c) =>
+      if !tc.segmented t && decide (n ≤ c) then
+        some (.elems q.run (slotPlaces (tc.subscript t) q h c (offsets lo (min hi n))))
+      else none
+  | .elems b es => if b.keyed then none else some (.elems b ((es.drop lo).take (hi - lo)))
+
+/-- A place that ends in a range selects `x` below the present length: the
+steps before the range meet their bounds and shapes (`RPlace.Stands`), and `x`
+is what the range holds there (`Sel.rangeBelow`). -/
+def RPlace.StandsBelow [DecidableEq T] (tc : TypeCells T) (val : Valuation) (st : Store) (act : ActId)
+    (p : RPlace T) (x : Sel) : Prop :=
+  ∃ front t lo hi z, p.steps = front ++ [.range t lo hi] ∧ (⟨p.root, front⟩ : RPlace T).Stands tc val st act z ∧
+    z.rangeBelow tc st t (val lo) (val hi) = some x
+
+/-- What a node's answer that two places of different roots are apart
+(`rowApart`) says of a range whose upper end the window's length may have
+passed, of which `RowApartOn` says nothing: what the range holds below the
+present length is apart from what the other place selects, and clears the
+storage of every part of the other's path that meets its bounds, also where the
+whole path does not. The other may be such a range too. -/
+def RowRangesApartOn [DecidableEq T] [TypeSys T] [ContractReads K] (self : Boundary T K) (o : OverlapAt T)
+    (val : Valuation) (now : Store) (act : ActId) : Prop :=
+  ∀ (p q : RPlace T) (x : Sel), (rowApart self o p q = true ∨ rowApart self o q p = true) →
+    p.StandsBelow o.tc val now act x →
+    (∀ y, (q.Stands o.tc val now act y ∨ q.StandsBelow o.tc val now act y) → x.Apart y) ∧
+      ∀ k z, (q.take k).Stands o.tc val now act z → x.clears z
+
+/-- Steps `xs` and `ys` are those of two entries of the function's row at its
+parameter `x` whose declared paths do not overlap at every position, which
+EFF-5 compares although one argument supplies both. `v` and `w` say which of
+the two writes. -/
+def OverlapAt.OwnEntries (o : OverlapAt T) (self : Boundary T K) (x : String) (v w : Bool)
+    (xs ys : List (StepR T)) : Prop :=
+  ∃ e ∈ self.row, ∃ e' ∈ self.row, e.root = x ∧ e'.root = x ∧ (e.cat == .writes) = v ∧ (e'.cat == .writes) = w ∧
+    overlapEverywhere e.steps e'.steps = false ∧ overlapEverywhere e'.steps e.steps = false ∧
+    o.resolve ⟨.refParam x, e.steps⟩ = some (.path ⟨.refParam x, xs⟩) ∧
+    o.resolve ⟨.refParam x, e'.steps⟩ = some (.path ⟨.refParam x, ys⟩)
+
+/-- What EFF-5's judgment of the call that began an activation says of two
+entries of its row at one parameter (`OverlapAt.OwnEntries`), one of them a
+write: a place the first selects, or holds below the present length where it
+ends in a range past it, overlaps none of the other's and covers no storage a
+standing part of the other's path ends at. The function's own body is judged
+against each entry alone [EFF-2], so nothing a node of it answers says this
+(`rowApart` speaks of two parameters). -/
+def OwnEntriesApart [DecidableEq T] (self : Boundary T K) (o : OverlapAt T) (val : Valuation) (now : Store)
+    (act : ActId) : Prop :=
+  ∀ x v w xs ys, o.OwnEntries self x v w xs ys → (v || w) = true → ∀ X,
+    ((⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val now act X ∨
+      (⟨.refParam x, xs⟩ : RPlace T).StandsBelow o.tc val now act X) → ∀ p ∈ X.places,
+    (∀ Y, ((⟨.refParam x, ys⟩ : RPlace T).Stands o.tc val now act Y ∨
+        (⟨.refParam x, ys⟩ : RPlace T).StandsBelow o.tc val now act Y) → ∀ q ∈ Y.places, p.overlaps q = false) ∧
+      ∀ k z, (⟨.refParam x, ys.take k⟩ : RPlace T).Stands o.tc val now act z → p.covers z.storage = false
 
 /-- Answers that `pr` gives and that are true of store `st`, those whether two
 places are apart left aside, from which OWN-7's judgment separates two
@@ -282,7 +330,7 @@ one of them may end an answer another's state still gives [PAR-1], and only
 the answers that separate the arguments are asked for. #1967 owes it of a
 machine at which no permission was taken (`NoneTaken`), and #2118 of every
 machine of an execution that took one, after the members' join too. -/
-def CallsJudgedTrulyAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+def CallsJudgedTrulyAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T)
     (site : CallSite) (callee : Boundary T K) (x y : CallEffect) (l l' : Loc T),
@@ -309,7 +357,7 @@ def startFrame [Code C P] (c : C) : Frame P :=
   (((Machine.start c : Machine P).strands.head?).bind (·.frames.head?)).getD
     { point := Code.entry c, act := ([], 0), origin := [] }
 
-/-- Owed by the reading of a program (#2081): what place resolution [REF-1] and
+/-- Owed by the reading of a program (#2170): what place resolution [REF-1] and
 the reading's names give of the paths chapter 9 compares, at the points of a
 function's body its entry reaches.
 
@@ -335,7 +383,7 @@ function's body its entry reaches.
   atomic statement around the call opens, since its name ends with the
   statement [SHARE-2].
 - `selfTail`: a self-tail transfer names its own function. -/
-structure PathsResolveByStep [DecidableEq T] [ContractReads K] (prog : Prog T K) (r : Realization T P) : Prop where
+structure PathsResolveByStep [DecidableEq T] [TypeSys T] [ContractReads K] (prog : Prog T K) (r : Realization T P) : Prop where
   cells : ∀ fn i gn k, (r.states fn i).tc = (r.states gn k).tc
   rooted : ∀ fn i (a : CodePath) l, (r.states fn i).resolve a = some l → l.known.root = a.root
   resolved : ∀ fn i (a : CodePath) l, (r.states fn i).resolve a = some l → l.known.hasDeref = false
@@ -430,7 +478,7 @@ an overlapped run's start of its members [WAIT-2], the value for the starter;
 and in the entry's first activation, the value at the body's entry node.
 Where the body assigns a value parameter that a position names, the reading
 names the assigned value apart. -/
-def CoverPositionsKeptAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+def CoverPositionsKeptAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (n : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T),
     RunningFrame c env n s st fr → AtNode prog r fr.point fn i f b →
@@ -454,7 +502,7 @@ def CoverPositionsKeptAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (e
 /-- Whether the covers' parameters refer, in activation `act` of store
 `later`, to what they did in activation `first` of store `before`, and what
 they refer to holds no reference of either activation. -/
-def SameReferents [ContractReads K] (self : Boundary T K) (now later : Store) (act : ActId) (before : Store)
+def SameReferents [TypeSys T] [ContractReads K] (self : Boundary T K) (now later : Store) (act : ActId) (before : Store)
     (first : ActId) : Prop :=
   ∀ w cv x u, (w, cv) ∈ comparedCovers self → cv.root = .refParam x → rootSel later act (.refParam x) = some u →
     rootSel before first (.refParam x) = some u ∧
@@ -500,7 +548,7 @@ whose argument is kept (`ParamKept`). The
 references of that store are well formed for the caller. An overlapped run's
 member has its starter's referents [WAIT-2], and the entry's first activation
 those it began with. -/
-def ActivationKeepsArguments [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+def ActivationKeepsArguments [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (ms : Nat → Machine P) (p : Nat) (act : ActId) : Prop :=
   ∀ (q : Nat) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
     (b : BodyView T), q ≤ p → RunningFrame c env (ms q) s st fr → fr.act = act →
@@ -526,7 +574,7 @@ def ActivationKeepsArguments [DecidableEq T] [ContractReads K] [Code C P] (c : C
 (`Realization.StillSelects`), where the parameter's argument is kept
 (`ParamKept`). It speaks of an activation a call node began,
 whether or not one of its frames has run. -/
-def ActivationPathsKept [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+def ActivationPathsKept [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (ms : Nat → Machine P) (p : Nat) (act : ActId) : Prop :=
   ∀ j s st g gn k gf gb site f b, BeginsAt c env (ms j) s st g (ms (j + 1)) act → j < p →
     AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = some site → prog.fn? site.callee = some f →
@@ -559,8 +607,8 @@ still selects in store `now`, read as `ActivationKeepsArguments` reads a call
 of the program: the path of each argument a cover names selects, within its
 bounds and shapes, what the parameter's referent begins, for the parameters
 `ok` holds of, and the caller's references are well formed. -/
-def EntryCall.Selects [DecidableEq T] [ContractReads K] (e : EntryCall T) (ok : String → Prop) (callee : Boundary T K)
-    (start : Store) (act : ActId) (now : Store) : Prop :=
+def EntryCall.Selects [DecidableEq T] [TypeSys T] [ContractReads K] (e : EntryCall T) (ok : String → Prop)
+    (callee : Boundary T K) (start : Store) (act : ActId) (now : Store) : Prop :=
   heldWellFormed (start.recall now e.act) e.act = true ∧
   ∀ w cv x u, (w, cv) ∈ comparedCovers callee → cv.root = .refParam x → rootSel start act (.refParam x) = some u →
     (∃ paths, callee.argument e.site.args x = some (.ref paths)) ∧
@@ -588,7 +636,7 @@ establish what any caller must; each clause names the rule it is of.
   and resolve paths step by step, as `PathsResolveByStep` says of a call of the
   program, and a position the call substituted has the callee's value
   [EFF-1, EFF-5]. -/
-structure EntryCall.Made [DecidableEq T] [ContractReads K] (e : EntryCall T) (callee : Boundary T K)
+structure EntryCall.Made [DecidableEq T] [TypeSys T] [ContractReads K] (e : EntryCall T) (callee : Boundary T K)
     (o : OverlapAt T) (v : Valuation) (start : Store) (act : ActId) : Prop where
   judged : eff5Check (e.state.withRow (Boundary.outside : Boundary T K)) callee e.site = none
   answers : ∀ q, e.state.pr q = true → q.holds e.state.tc e.val start e.act = true
@@ -607,7 +655,7 @@ structure EntryCall.Made [DecidableEq T] [ContractReads K] (e : EntryCall T) (ca
 /-- A condition on the trusted base that starts the entry [PROG-3]: the start
 is the ordinary call `e` of the entry (`EntryCall.Made`). It speaks of the
 start alone. -/
-def EntryCallMade [DecidableEq T] [ContractReads K] [Code C P] (c : C) (prog : Prog T K) (r : Realization T P)
+def EntryCallMade [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (prog : Prog T K) (r : Realization T P)
     (e : EntryCall T) : Prop :=
   ∀ (fn : String) (f : Fn T K) (b : BodyView T), AtNode prog r (Code.entry c : P) fn b.entry f b →
     e.Made f.boundary (r.states fn b.entry) (r.val (Machine.start c) (startFrame c)) (Machine.start c : Machine P).store
@@ -619,7 +667,7 @@ there: what `ActivationKeepsArguments` says of a call of the program, of the
 same parameters (`ParamKept`). No step
 takes that storage away, for the reason it takes none of another call's
 arguments: the call judged the entry's row against them. -/
-def EntryCallKeptAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+def EntryCallKeptAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (e : EntryCall T) (ms : Nat → Machine P) (p : Nat) : Prop :=
   InUse c env ms p (startFrame (P := P) c).act →
     ∀ (fn : String) (f : Fn T K) (b : BodyView T), AtNode prog r (Code.entry c : P) fn b.entry f b →
@@ -630,7 +678,7 @@ def EntryCallKeptAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : 
 execution that call `e` starts: each activation in use there (`InUse`) keeps
 its arguments (`ActivationKeepsArguments`), and the entry those of `e`
 (`EntryCallKeptAt`). -/
-structure ArgumentsStillSelectAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+structure ArgumentsStillSelectAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (e : EntryCall T) (ms : Nat → Machine P) (p : Nat) : Prop where
   called : ∀ act, InUse c env ms p act → ActivationKeepsArguments c env prog r ms p act
   entry : EntryCallKeptAt c env prog r e ms p

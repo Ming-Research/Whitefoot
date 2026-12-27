@@ -193,52 +193,38 @@ theorem turns {env : Env} (free : Effect.host ∉ e) : stepInTurn env.unordered 
 
 /-! ## The reductions and results of a join -/
 
-/-- Each copy that is filled at `u` is filled at `v`. -/
-def Filled (acts : List ActId) (u v : Machine P) : Prop :=
-  ∀ a ∈ acts, ∀ i, (u.store.get? (copyPlace a i)).isSome = true → (v.store.get? (copyPlace a i)).isSome = true
+/-- The copies hold the same at `u` and at `v`. -/
+def SameCopies (acts : List ActId) (u v : Machine P) : Prop :=
+  ∀ a ∈ acts, ∀ i sub,
+    u.store.get? ⟨(copyPlace a i).root, sub⟩ = v.store.get? ⟨(copyPlace a i).root, sub⟩
 
-/-- From `u` to `u'` and from `v` to `v'` the machine fills copies alike, and
-the second makes every access the first makes. -/
-def Again (acts : List ActId) (u u' v v' : Machine P) : Prop :=
-  Filled acts u' v' ∧ ∃ ws ws', Makes u u' ws ∧ Makes v v' ws' ∧ ∀ a ∈ ws, a ∈ ws'
+/-- From `u` to `u'` and from `v` to `v'` the second makes every access the
+first makes. -/
+def Again (u u' v v' : Machine P) : Prop :=
+  ∃ ws ws', Makes u u' ws ∧ Makes v v' ws' ∧ ∀ a ∈ ws, a ∈ ws'
 
 variable {acts : List ActId}
 
-theorem Again.refl (fill : Filled acts u v) : Again acts u u v v :=
-  ⟨fill, [], [], .none rfl rfl, .none rfl rfl, fun _ h => h⟩
+theorem Again.refl : Again u u v v :=
+  ⟨[], [], .none rfl rfl, .none rfl rfl, fun _ h => h⟩
 
-theorem Again.trans (f : Again acts u u₁ v v₁) (g : Again acts u₁ u' v₁ v') : Again acts u u' v v' := by
-  obtain ⟨_, ws, ws', a, b, sub⟩ := f
-  obtain ⟨fill, xs, xs', a', b', sub'⟩ := g
-  exact ⟨fill, ws ++ xs, ws' ++ xs', a.trans a', b.trans b', fun d hd =>
+theorem Again.trans (f : Again u u₁ v v₁) (g : Again u₁ u' v₁ v') : Again u u' v v' := by
+  obtain ⟨ws, ws', a, b, sub⟩ := f
+  obtain ⟨xs, xs', a', b', sub'⟩ := g
+  exact ⟨ws ++ xs, ws' ++ xs', a.trans a', b.trans b', fun d hd =>
     List.mem_append.mpr ((List.mem_append.mp hd).imp (sub d) (sub' d))⟩
 
-theorem putFills {s s' : Store} {h : Held} (put : s.put p (some h) = some s') (r : Root) :
-    (s'.root? r).isSome = true ↔ r = p.root ∨ (s.root? r).isSome = true := by
-  obtain ⟨w, rfl, whole, part⟩ := Occupancy.put_root put
-  have there : w.isSome = true := by
-    by_cases e : p.path = []
-    · rw [whole e]
-      rfl
-    · exact part e
-  by_cases eq : r = p.root
-  · subst eq
-    rw [Store.root?_setRoot_self]
-    exact ⟨fun _ => .inl rfl, fun _ => there⟩
-  · rw [Store.root?_setRoot_other s w eq]
-    exact ⟨.inr, fun h => h.resolve_left eq⟩
-
-theorem writeFills {h : Held} (ok : lifecycleWrite m y hs p h = .ok n) (a : ActId) (i : Nat) :
-    (n.store.get? (copyPlace a i)).isSome = true ↔
-      (copyPlace a i).root = p.root ∨ (m.store.get? (copyPlace a i)).isSome = true := by
+/-- A write leaves what another root holds. -/
+theorem writeOther {h : Held} (ok : lifecycleWrite m y hs p h = .ok n) {r : Root} (ne : r ≠ p.root) (sub : Path) :
+    n.store.get? ⟨r, sub⟩ = m.store.get? ⟨r, sub⟩ := by
   obtain ⟨_, store, put, rfl⟩ := MemberRowControl.writeParts ok
   rw [Machine.emit_store]
-  exact putFills put (copyPlace a i).root
+  obtain ⟨w, rfl, _, _⟩ := Occupancy.put_root put
+  exact FrameStep.get?_of_root (q := ⟨r, sub⟩) (Store.root?_setRoot_other m.store w ne)
 
-theorem writeAgain {h h' : Held} (fill : Filled acts u v) (ok : lifecycleWrite u y hs p h = .ok u')
-    (ok' : lifecycleWrite v y hs' p h' = .ok v') : Again acts u u' v v' :=
-  ⟨fun a ha i there => (writeFills ok' a i).mpr (((writeFills ok a i).mp there).imp_right (fill a ha i)),
-    _, _, makesWrite ok, makesWrite ok', fun _ h => h⟩
+theorem writeAgain {h h' : Held} (ok : lifecycleWrite u y hs p h = .ok u')
+    (ok' : lifecycleWrite v y hs' p h' = .ok v') : Again u u' v v' :=
+  ⟨_, _, makesWrite ok, makesWrite ok', fun _ h => h⟩
 
 /-- The accesses among events. -/
 def accessesOf (ks : List EvKind) : List Access :=
@@ -259,73 +245,88 @@ theorem mem_accesses {ks : List EvKind} (a : Access) : EvKind.access a ∈ ks �
       exact hk
     | _ => cases eq
 
-theorem emitAgain (fill : Filled acts u v) (y : StrandId) (ks : List EvKind) :
-    Again acts u (u.emit y ks) v (v.emit y ks) := by
-  refine ⟨fun a ha i h => ?_, _, _, Makes.emit u y mem_accesses, Makes.emit v y mem_accesses, fun _ h => h⟩
-  rw [Machine.emit_store] at h ⊢
-  exact fill a ha i h
+theorem emitAgain (u v : Machine P) (y : StrandId) (ks : List EvKind) :
+    Again u (u.emit y ks) v (v.emit y ks) :=
+  ⟨_, _, Makes.emit u y mem_accesses, Makes.emit v y mem_accesses, fun _ h => h⟩
 
-theorem cellAgain {r : StrandReach} {i : Nat} {cl : Cell} (fill : Filled acts u v)
-    (ok : reduceCell u y r acts i cl = .ok u') (ok' : reduceCell v y r acts i cl = .ok v') :
-    Again acts u u' v v' := by
+/-- The place a part's cell reaches is none of the copies'. -/
+def Away (acts : List ActId) (r : StrandReach) (x : CellPart) : Prop :=
+  ∀ a ∈ acts, ∀ i, (copyPlace a i).root ≠ (x.cell.redirectBy r.redirect).root
+
+theorem cellAgain {r : StrandReach} {cl : CellPart} (same : SameCopies acts u v) (away : Away acts r cl)
+    (ok : reduceCell u y r acts cl = .ok u') (ok' : reduceCell v y r acts cl = .ok v') :
+    SameCopies acts u' v' ∧ Again u u' v v' := by
   cases fam : cl.family with
   | op identity combine =>
     obtain ⟨_, _, _, w⟩ := FrameSites.op_shape fam ok
     obtain ⟨_, _, _, w'⟩ := FrameSites.op_shape fam ok'
-    have first := emitAgain fill y
-      (.access { kind := .read, place := cl.cell.redirectBy r.redirect } :: FrameSites.copyReads acts i)
-    exact first.trans (writeAgain first.1 w w')
+    refine ⟨fun a ha i sub => ?_, (emitAgain u v y _).trans (writeAgain w w')⟩
+    rw [writeOther w (away a ha i), writeOther w' (away a ha i), Machine.emit_store, Machine.emit_store]
+    exact same a ha i sub
   | mark constant =>
     rw [FrameSites.mark_shape fam] at ok ok'
-    have first := emitAgain fill y (FrameSites.copyReads acts i)
-    by_cases some_ : FrameSites.marked u acts i = true
-    · have there : FrameSites.marked v acts i = true := by
-        unfold FrameSites.marked at some_ ⊢
-        obtain ⟨a, ha, filled⟩ := List.any_eq_true.mp some_
-        exact List.any_eq_true.mpr ⟨a, ha, fill a ha i filled⟩
-      rw [ite_eq_left some_] at ok
-      rw [ite_eq_left there] at ok'
-      exact first.trans (writeAgain first.1 ok ok')
-    · rw [ite_eq_right some_] at ok
+    have marks : FrameSites.marked v acts cl = FrameSites.marked u acts cl := by
+      unfold FrameSites.marked
+      have each : ∀ a ∈ acts, v.store.get? (cl.copy a) = u.store.get? (cl.copy a) := fun a ha =>
+        (same a ha cl.index cl.sub).symm
+      clear ok ok' same away
+      induction acts with
+      | nil => rfl
+      | cons a acts ih =>
+        rw [List.any_cons, List.any_cons, each a List.mem_cons_self,
+          ih fun b mem => each b (List.mem_cons_of_mem _ mem)]
+    rw [marks] at ok'
+    by_cases some_ : FrameSites.marked u acts cl = true
+    · rw [ite_eq_left some_] at ok ok'
+      refine ⟨fun a ha i sub => ?_, (emitAgain u v y _).trans (writeAgain ok ok')⟩
+      rw [writeOther ok (away a ha i), writeOther ok' (away a ha i), Machine.emit_store, Machine.emit_store]
+      exact same a ha i sub
+    · rw [ite_eq_right some_] at ok ok'
       cases ok
-      by_cases there : FrameSites.marked v acts i = true
-      · rw [ite_eq_left there] at ok'
-        obtain ⟨fill', ws, ws', f, f', sub⟩ := first
-        exact ⟨fun a ha j h => (writeFills ok' a j).mpr (.inr (fill' a ha j h)), ws, _, f,
-          f'.trans (makesWrite ok'), fun a h => List.mem_append_left _ (sub a h)⟩
-      · rw [ite_eq_right there] at ok'
-        cases ok'
-        exact first
+      cases ok'
+      refine ⟨fun a ha i sub => ?_, emitAgain u v y _⟩
+      rw [Machine.emit_store, Machine.emit_store]
+      exact same a ha i sub
 
-theorem cellsAgain {r : StrandReach} : ∀ (cells : List Cell) {i : Nat} {u v : Machine P}, Filled acts u v →
-    reduceCells u y r acts i cells = .ok u' → reduceCells v y r acts i cells = .ok v' → Again acts u u' v v'
-  | [], i, u, v, fill, ok, ok' => by
-    simp only [reduceCells, Except.ok.injEq] at ok ok'
+theorem partsAgain {r : StrandReach} : ∀ (parts : List CellPart) {u v : Machine P}, SameCopies acts u v →
+    (∀ x ∈ parts, Away acts r x) → reduceParts u y r acts parts = .ok u' →
+    reduceParts v y r acts parts = .ok v' → Again u u' v v'
+  | [], u, v, _, _, ok, ok' => by
+    simp only [reduceParts, Except.ok.injEq] at ok ok'
     subst ok ok'
-    exact .refl fill
-  | cl :: cells, i, u, v, fill, ok, ok' => by
-    simp only [reduceCells] at ok ok'
+    exact .refl
+  | cl :: parts, u, v, same, away, ok, ok' => by
+    simp only [reduceParts] at ok ok'
     split at ok
     · rename_i first
       split at ok'
       · rename_i first'
-        have one := cellAgain fill first first'
-        exact one.trans (cellsAgain cells one.1 ok ok')
+        have one := cellAgain same (away cl List.mem_cons_self) first first'
+        exact one.2.trans (partsAgain parts one.1 (fun x h => away x (List.mem_cons_of_mem _ h)) ok ok')
       · cases ok'
     · cases ok
+
+theorem cellsAgain {r : StrandReach} {cells : List Cell} (same : SameCopies acts u v)
+    (away : ∀ x : CellPart, x.In cells → Away acts r x) (ok : reduceCells u y r acts 0 cells = .ok u')
+    (ok' : reduceCells v y r acts 0 cells = .ok v') : Again u u' v v' := by
+  unfold reduceCells at ok ok'
+  rw [← joinedParts_congr (fun a ha i => same a ha i []) cells 0] at ok'
+  refine (emitAgain u v y _).trans (partsAgain _ (fun a ha i sub => ?_) (fun x h => away x (joinedParts_in h)) ok ok')
+  rw [Machine.emit_store, Machine.emit_store]
+  exact same a ha i sub
 
 theorem strand_of (h : n.strands = m.strands) (t : StrandId) : n.strand? t = m.strand? t := by
   unfold Machine.strand?
   rw [h]
 
-theorem resultsAgain {r : StrandReach} : ∀ (ids : List StrandId) {u v : Machine P}, Filled acts u v →
+theorem resultsAgain {r : StrandReach} : ∀ (ids : List StrandId) {u v : Machine P},
     (∀ t ∈ ids, u.strand? t = v.strand? t) → joinResults u y r ids = .ok u' →
-    joinResults v y r ids = .ok v' → Again acts u u' v v'
-  | [], u, v, fill, _, ok, ok' => by
+    joinResults v y r ids = .ok v' → Again u u' v v'
+  | [], u, v, _, ok, ok' => by
     simp only [joinResults, Except.ok.injEq] at ok ok'
     subst ok ok'
-    exact .refl fill
-  | i :: is, u, v, fill, same, ok, ok' => by
+    exact .refl
+  | i :: is, u, v, same, ok, ok' => by
     have rest : ∀ t ∈ is, u.strand? t = v.strand? t := fun t h => same t (List.mem_cons_of_mem _ h)
     have here := same i List.mem_cons_self
     simp only [joinResults] at ok ok'
@@ -333,13 +334,13 @@ theorem resultsAgain {r : StrandReach} : ∀ (ids : List StrandId) {u v : Machin
     cases look : u.strand? i with
     | none =>
       simp only [look] at ok ok'
-      exact resultsAgain is fill rest ok ok'
+      exact resultsAgain is rest ok ok'
     | some x =>
       simp only [look] at ok ok'
       cases to : x.resultTo with
       | none =>
         simp only [to] at ok ok'
-        exact resultsAgain is fill rest ok ok'
+        exact resultsAgain is rest ok ok'
       | some d =>
         cases res : x.result with
         | none => exact absurd ok (by simp [to, res])
@@ -349,8 +350,8 @@ theorem resultsAgain {r : StrandReach} : ∀ (ids : List StrandId) {u v : Machin
           · rename_i first
             split at ok'
             · rename_i first'
-              have one := writeAgain fill first first'
-              refine one.trans (resultsAgain is one.1 (fun t h => ?_) ok ok')
+              have one := writeAgain first first'
+              refine one.trans (resultsAgain is (fun t h => ?_) ok ok')
               rw [strand_of (lifecycleWrite_strands first), strand_of (lifecycleWrite_strands first')]
               exact rest t h
             · cases ok'
@@ -361,24 +362,27 @@ theorem dropMakes {ws : List Access} (f : Makes m n ws) (as : List ActId) : Make
 variable {C : Type} [Code C P] {c : C} {env : Env} {ids : List StrandId} {cells : List Cell} {next : P}
 
 /-- Where two machines hold the same records of the strands it joins and the
-second has every copy that the first has, a join makes at the second every
+same copies of their members, a join makes at the second every
 access it makes at the first. -/
 theorem joinAgain (going : u.ended = none) (going' : v.ended = none) (look : u.strand? st.id = some st)
     (look' : v.strand? st.id = some st) (active : st.completed = false) (owes : st.pending = [])
-    (mode : st.mode = .joining ids cells next) (fill : Filled (ids.map fun i => (i, 0)) u v)
+    (mode : st.mode = .joining ids cells next) (copies : SameCopies (ids.map fun i => (i, 0)) u v)
+    (away : ∀ x : CellPart, x.In cells → Away (ids.map fun i => (i, 0)) st.reach x)
     (same : ∀ t ∈ ids, u.strand? t = v.strand? t) (run : stepStrand c env.unordered u st.id = .next u' e)
     (run' : stepStrand c env.unordered v st.id = .next v' e') :
     ∃ ws ws', Makes u u' ws ∧ Makes v v' ws' ∧ ∀ a ∈ ws, a ∈ ws' := by
   obtain ⟨u₂, u₃, _, red, res, rfl, _⟩ := (FrameSites.joining_shape going look active owes mode).mp run
   obtain ⟨v₂, v₃, _, red', res', rfl, _⟩ := (FrameSites.joining_shape going' look' active owes mode).mp run'
-  have one := emitAgain fill st.id (ids.map EvKind.join)
-  have two := cellsAgain cells one.1 red red'
+  have one := emitAgain u v st.id (ids.map EvKind.join)
+  have two := cellsAgain (fun a ha i sub => by
+    rw [Machine.emit_store, Machine.emit_store]
+    exact copies a ha i sub) away red red'
   have same₂ : ∀ t ∈ ids, u₂.strand? t = v₂.strand? t := by
     intro t ht
     rw [strand_of (OwnStep.reduceCells_strands cells red), strand_of (OwnStep.reduceCells_strands cells red'),
       strand_of (Machine.emit_strands _ _ _), strand_of (Machine.emit_strands _ _ _)]
     exact same t ht
-  obtain ⟨_, ws, ws', f, f', sub⟩ := (one.trans two).trans (resultsAgain ids two.1 same₂ res res')
+  obtain ⟨ws, ws', f, f', sub⟩ := (one.trans two).trans (resultsAgain ids same₂ res res')
   have quiet (w : Machine P) : Makes w
       (w.emit st.id ((ids.map fun i => (i, 0)).flatMap (activationEnd w))) [] :=
     Makes.emit _ _ (silent (JoinWrites.flatQuiet fun x => JoinWrites.endQuiet _ x))
@@ -586,9 +590,9 @@ theorem protects : Protected m m₂ s := by
   exact A.disjoint (Lineage.chain A.pre pre) A.pre'
 
 /-- The copies of the strands that `s` joins stay as they were. -/
-theorem filled {ids : List StrandId} {cells : List Cell} {next : P} (mode : x.mode = .joining ids cells next) :
-    Filled (ids.map fun i => (i, 0)) m m₂ := by
-  intro act ha i there
+theorem copies {ids : List StrandId} {cells : List Cell} {next : P} (mode : x.mode = .joining ids cells next) :
+    SameCopies (ids.map fun i => (i, 0)) m m₂ := by
+  intro act ha i sub
   obtain ⟨j, hj, rfl⟩ := List.mem_map.mp ha
   have sound := A.state.get A.look
   obtain ⟨_, i', edge⟩ := (sound.joining _ _ _ mode).1 j hj
@@ -598,18 +602,41 @@ theorem filled {ids : List StrandId} {cells : List Cell} {next : P} (mode : x.mo
     rw [edge]
     exact Lineage.chain pre ⟨[i'], rfl⟩
   have guard := A.protects (j, 0) under
-  have same : m₂.store.get? (copyPlace (j, 0) i) = m.store.get? (copyPlace (j, 0) i) := by
+  have same : m₂.store.get? ⟨(copyPlace (j, 0) i).root, sub⟩ = m.store.get? ⟨(copyPlace (j, 0) i).root, sub⟩ := by
     refine Classical.byContradiction fun ne => ?_
     rcases frameWrites C P c env.unordered m m₂ (.strand t) _ A.reach A.second ne with
       ⟨e, he, b, kind, _, over⟩ | ⟨act, name, root, changed⟩
     · have clear : b.place.overlaps (copyPlace (j, 0) i) = false := guard.2 e he b kind (copyName i)
-      rw [clear] at over
-      cases over
+      have root : b.place.root = (copyPlace (j, 0) i).root := by
+        simp only [Place.overlaps, Place.covers, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at over
+        rcases over with ⟨h, _⟩ | ⟨h, _⟩
+        · exact h.symm
+        · exact h
+      have whole : b.place.overlaps (copyPlace (j, 0) i) = true := by
+        unfold Place.overlaps Place.covers
+        rw [root]
+        simp [copyPlace, Place.binding]
+      rw [clear] at whole
+      cases whole
     · have root : Root.binding (j, 0) (copyName i) = .binding act name := root
       cases root
       exact changed guard.1
-  rw [same]
-  exact there
+  exact same.symm
+
+/-- The places the cells of a join of `s` reach are none of the copies'. -/
+theorem away {ids : List StrandId} {cells : List Cell} {next : P} (mode : x.mode = .joining ids cells next) :
+    ∀ d : CellPart, d.In cells → Away (ids.map fun i => (i, 0)) x.reach d := by
+  rintro d ⟨cl, at_, of_⟩ act ha i eq
+  obtain ⟨j, hj, rfl⟩ := List.mem_map.mp ha
+  have sound := A.state.get A.look
+  obtain ⟨children, places⟩ := sound.joining _ _ _ mode
+  obtain ⟨_, i', edge⟩ := children j hj
+  have near : Lineage.Local x.origin cl.places.toPlace := places cl (List.mem_of_getElem? at_)
+  have pre := (near.part of_.2.2).redirect sound.safe (j, 0) (copyName i) eq.symm
+  rw [edge] at pre
+  have le : (x.origin ++ [i']).length ≤ x.origin.length := pre.length_le
+  rw [List.length_append, List.length_singleton] at le
+  omega
 
 /-- The strands `s` joins have the records they had. -/
 theorem children {ids : List StrandId} {cells : List Cell} {next : P} (owes : x.pending = [])
@@ -668,7 +695,8 @@ theorem repeats (defined : TakenMemberStepsDefined) (late : Late x) :
       rw [FrameSites.waiting_alike same] at free
       obtain ⟨n', raw'⟩ := joinRuns running (lookupSelf look) active owes mode free go
       refine ⟨n', [], by rw [← id]; exact raw', List.not_mem_nil, ?_⟩
-      exact joinAgain A.running running (lookupSelf A.look) (lookupSelf look) active owes mode (A.filled mode) same
+      exact joinAgain A.running running (lookupSelf A.look) (lookupSelf look) active owes mode (A.copies mode) (A.away mode)
+        same
         raw raw'
   obtain ⟨n', e', raw', free, ws, ws', f, f', sub⟩ := core
   have turn : stepInTurn env.unordered m₂ s e' = true := turns free

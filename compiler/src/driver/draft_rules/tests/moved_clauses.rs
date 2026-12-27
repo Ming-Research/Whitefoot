@@ -4,9 +4,10 @@
 //! formation refuses each, and the new checker alone judges it.
 
 use super::expansion::Modules;
-use super::{KEPT, LOOSE, MAIN, assert_accepted, judge, rejected};
+use super::{MAIN, assert_accepted, judge, rejected};
 use crate::semantic::draft_decisions::{Decision, decisions};
 use crate::semantic::take_reads_met;
+use crate::semantic::withheld::unjudging;
 use crate::{CompilationFailure, CompilationFailureKind, CompilerLimits, RuleSet};
 
 const TABLE: &str = "const table: Array<u64, 4> =[9_u64, 5_u64, 2_u64, 7_u64];\n\n";
@@ -288,19 +289,19 @@ fn a_moved_clause_reads_no_private_field() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// The active checker judged neither the clause nor the call that owes it, so
-/// a function that keeps its verdict stops at a moved clause, its own or its
-/// callee's, neither accepted nor rejected.
+/// Decision `unimplemented-source-stops-as-unsupported`: a function stops at
+/// a moved clause it owes, its own or its callee's, that the new checker does
+/// not judge. No source has such a clause, so the answers are taken away.
 #[test]
-fn a_moved_clause_of_a_function_that_keeps_the_active_verdict_stops() {
+fn a_moved_clause_that_is_not_judged_stops() {
     let bounded = "  requires n <= table[1_u64];\n";
-    let kept = |parameters: &str, clauses: &str, body: &str| {
-        unit_fn("probe", &format!("{parameters}loose: Loose, out: &[u64]"), clauses, &format!("{KEPT}{body}"))
-            .replacen(" pure", " writes(out)", 1)
-    };
-    stops("own clause", &format!("{LOOSE}{TABLE}{}", kept("n: u64, ", bounded, "")));
+    let own = format!("{TABLE}{}", unit_fn("probe", "n: u64", bounded, ""));
     let need = unit_fn("need", "n: u64", bounded, "");
-    stops("callee's clause", &format!("{LOOSE}{TABLE}{need}{}", kept("", "", "  need(n: 5_u64);\n")));
+    let calls = format!("{TABLE}{need}{}", unit_fn("probe", "", "", "  need(n: 5_u64);\n"));
+    for (name, items) in [("own clause", own), ("callee's clause", calls)] {
+        assert_accepted(&program(&items), RuleSet::Draft);
+        unjudging("n <= table", || stops(name, &items));
+    }
 }
 
 /// [REL-3, REL-4, REL-6] a type's invariant over a product with a const generic,
@@ -489,6 +490,16 @@ fn a_relation_a_concrete_instance_does_not_admit_states_nothing_there() {
         cases.push((name, format!("{kept}{}", words(0, 0)), None));
         cases.push((name, format!("{kept}{}", words(3, 1)), Some(("REL-6", "keep::<u64>(a: 3_u64, b: 1_u64)"))));
     }
+    // The active formation refuses the element read as a form, not as an
+    // operand's type.
+    let read = |clauses: &str| {
+        format!(
+            "fn keep<T: copy>(xs: &Array<T, 4>, a: T) -> r: unit pure contract {{\n{clauses}}} {{\n  return unit;\n}}\n\n{}",
+            unit_fn("probe", "xs: &Array<Bool, 4>, a: Bool", "", "  keep::<Bool>(xs: xs, a: a);\n")
+        )
+    };
+    cases.push(("definition of an element's sum", read("  define sum = xs^[0_u64] + a;\n  requires sum <= a;\n"), None));
+    cases.push(("an element's sum", read("  requires xs^[0_u64] + a <= a;\n"), None));
     // The two steps bound `n` by `count` through the element, which the target
     // does not read.
     let bounded = |instance: &str, element: &str, given: &str| {

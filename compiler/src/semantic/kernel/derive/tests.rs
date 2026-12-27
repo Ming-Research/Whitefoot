@@ -8,10 +8,10 @@
 use std::collections::BTreeMap;
 
 use super::super::number::Num;
-use super::super::relation::Shared;
+use super::super::relation::{Relation, Shared};
 use super::super::state::StateFailure;
 use super::instances::{
-    ATOMS, Ceiling, Clause, Conclusion, INSTANCES, Key, Reads, Template, TemplateLiteral,
+    ATOMS, AtInstance, Ceiling, Clause, Conclusion, INSTANCES, Key, Reads, Stated, Template, TemplateLiteral,
 };
 use super::held::Held;
 use super::literal::{AtomId, Lin, Literal, Rel};
@@ -902,12 +902,12 @@ impl Reads for Versions<'_> {
         Ok(x(AtomId::try_from(atom).expect("an atom")))
     }
 
-    fn product(&mut self, _: &Lin, _: &Lin) -> Result<Lin, StateFailure> {
-        Err(StateFailure("these clauses write no product".to_owned()))
+    fn applied(&mut self, _: u32, _: &[Lin], _: &mut AtInstance) -> Result<Lin, StateFailure> {
+        Err(StateFailure("these clauses apply no row".to_owned()))
     }
 
-    fn any(&mut self, _: Vec<Literal>) -> Result<AtomId, StateFailure> {
-        Err(StateFailure("these clauses write no disjunction".to_owned()))
+    fn relation(&mut self, _: &Relation<usize>, _: &[Lin]) -> Result<Vec<Literal>, StateFailure> {
+        Err(StateFailure("these clauses state comparisons alone".to_owned()))
     }
 
     fn selected(&mut self, read: u32, position: usize) -> Result<Vec<Lin>, StateFailure> {
@@ -957,14 +957,14 @@ fn clause(conclusions: Vec<Conclusion>) -> Clause {
 /// `-a[j + offset] <= 0`, defined where `defined` holds.
 fn nonnegative(offset: i128, defined: Vec<TemplateLiteral>) -> Conclusion {
     Conclusion {
-        literal: TemplateLiteral {
+        stated: Stated::Literal(TemplateLiteral {
             lin: Template {
                 terms: vec![(read_at_bound(offset), n(-1))],
                 constant: n(0),
             },
             rel: Rel::Le,
             whole: None,
-        },
+        }),
         defined,
         unchanged: false,
     }
@@ -1023,14 +1023,14 @@ fn a_fact_with_257_instances_is_over_the_instances_ceiling() {
 #[test]
 fn instances_are_formed_in_two_rounds_and_no_third() {
     let ascending = clause(vec![Conclusion {
-        literal: TemplateLiteral {
+        stated: Stated::Literal(TemplateLiteral {
             lin: Template {
                 terms: vec![(read_at_bound(0), n(1)), (read_at_bound(1), n(-1))],
                 constant: n(0),
             },
             rel: Rel::Le,
             whole: None,
-        },
+        }),
         defined: Vec::new(),
         unchanged: false,
     }]);
@@ -1136,14 +1136,14 @@ fn a_disequality_proves_the_disjunction_of_its_two_sides() {
 fn a_range_fact_is_instanced_at_the_read_it_selects() {
     for value in [2, 1] {
         let fact = clause(vec![Conclusion {
-            literal: TemplateLiteral {
+            stated: Stated::Literal(TemplateLiteral {
                 lin: Template {
                     terms: vec![(read_at_bound(0), n(1))],
                     constant: n(-value),
                 },
                 rel: Rel::Eq,
                 whole: None,
-            },
+            }),
             defined: Vec::new(),
             unchanged: false,
         }]);
@@ -1162,14 +1162,14 @@ fn a_range_fact_is_instanced_at_the_read_it_selects() {
 fn a_range_fact_under_a_condition_makes_a_join_near_once_it_takes_part() {
     let (v, t, s_) = (1, 2, 3);
     let mut fact = clause(vec![Conclusion {
-        literal: TemplateLiteral {
+        stated: Stated::Literal(TemplateLiteral {
             lin: Template {
                 terms: vec![(read_at_bound(0), n(1)), (Key::Atom(v), n(-1))],
                 constant: n(0),
             },
             rel: Rel::Le,
             whole: None,
-        },
+        }),
         defined: Vec::new(),
         unchanged: false,
     }]);
@@ -1207,7 +1207,7 @@ fn the_fill_fact_pair_is_within_the_atoms_ceiling_at_300_and_over_it_at_4097() {
     for (length, over) in [(300_i128, false), (4097, true)] {
         let conclusions = (0..length)
             .map(|element| Conclusion {
-                literal: TemplateLiteral {
+                stated: Stated::Literal(TemplateLiteral {
                     lin: Template {
                         terms: vec![
                             (
@@ -1232,7 +1232,7 @@ fn the_fill_fact_pair_is_within_the_atoms_ceiling_at_300_and_over_it_at_4097() {
                     },
                     rel: Rel::Eq,
                     whole: None,
-                },
+                }),
                 defined: Vec::new(),
                 unchanged: false,
             })
@@ -1285,14 +1285,14 @@ fn the_fill_fact_pair_is_within_the_atoms_ceiling_at_300_and_over_it_at_4097() {
 #[test]
 fn instances_of_two_rounds_count_together_against_the_ceiling() {
     let reaching = clause(vec![Conclusion {
-        literal: TemplateLiteral {
+        stated: Stated::Literal(TemplateLiteral {
             lin: Template {
                 terms: vec![(read_at_bound(0), n(1)), (read_at_bound(1000), n(-1))],
                 constant: n(0),
             },
             rel: Rel::Le,
             whole: None,
-        },
+        }),
         defined: Vec::new(),
         unchanged: false,
     }]);
@@ -1312,7 +1312,7 @@ fn instances_of_two_rounds_count_together_against_the_ceiling() {
 fn atoms_past_the_instances_ceiling_are_counted_before_it_is_named() {
     let mut conclusions = vec![nonnegative(0, Vec::new())];
     conclusions.extend((1..=15).map(|base| Conclusion {
-        literal: TemplateLiteral {
+        stated: Stated::Literal(TemplateLiteral {
             lin: Template {
                 terms: vec![(
                     Key::Read {
@@ -1325,7 +1325,7 @@ fn atoms_past_the_instances_ceiling_are_counted_before_it_is_named() {
             },
             rel: Rel::Le,
             whole: None,
-        },
+        }),
         defined: Vec::new(),
         unchanged: false,
     }));

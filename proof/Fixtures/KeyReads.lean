@@ -63,7 +63,7 @@ def passed (readsKey : Bool) : Lowered :=
       nodes := [
         nd [.init "table" (.leaf (lit (.emptyMap 0)))] [1],
         nd [.init "bytes" (.leaf (lit source))] [2],
-        nd [.call 1 [.ref (B "table"), .ref (at_ "bytes" [.range "Array<u8>" 1 3])] [B "table"] none false] [3],
+        nd [.call 1 [.ref (B "table"), .ref (at_ "bytes" [.range "Array<u8>" 1 3])] [B "table"] [] false] [3],
         nd [.scopeExit [["table", "bytes"]]] [4],
         nd [retStatus 0] []] },
     { params := [("m", "Map<u8>", .ref), ("k", "Range<u8>", .ref)],
@@ -153,7 +153,7 @@ private def realizedAs (use : Use) (key : List (Fin 256)) (patch : Row Pt → Ro
   let (m, f, res) ← stepAt L (0, 4)
   let (st, _) ← rootFrame m
   let val : Valuation := fun s => if s == 5 then Sparse.index key else s.own
-  return stepRealizes cells val L.prog some L.pr 0 4 m.store f.act (stepStoreBefore L m) st.frames res
+  return stepRealizes cells val L.prog { node := some } L.pr 0 4 m.store f.act (stepStoreBefore L m) st.frames res
 
 private def both (key : List (Fin 256)) (patch : Row Pt → Row Pt) : List (Option Bool) :=
   [realizedAs .form key patch, realizedAs .assign key patch]
@@ -269,7 +269,8 @@ private def byteHeld (place : Place) (n : Nat) (key : List (Fin 256) := [97, 255
     | none => some m.store
     | some p => m.store.put p none
   return accessHeld c (fun s => if s == 5 then Sparse.index key else s.own) m.store now
-    (stackRootTy L.prog some st.frames now) f.act [] { kind := .read, place } ⟨.read, [], false, none, some ⟨"k", 5, some n⟩⟩
+    (stackRootTy L.prog { node := some } st.frames now) f.act [] { kind := .read, place }
+    ⟨.read, [], false, none, some ⟨"k", 5, some n⟩⟩
 
 #eval expectEq "a byte read at its place" [byteHeld (element 1) 0, byteHeld (element 2) 1] [some true, some true]
 -- The comparison is of the place alone where it holds no value.

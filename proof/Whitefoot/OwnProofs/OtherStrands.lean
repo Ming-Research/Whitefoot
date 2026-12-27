@@ -340,6 +340,9 @@ theorem begun (h : Quiet Z a m) {o : ObjId} (ok : beginStatement m y o = .ok n) 
     | (cases ok; done)
     | (cases ok; exact (h.replaced _ _).emit _ _ (plain_one (plain_kind (by simp) (by simp) (by simp))))
 
+theorem allBegun (h : Quiet Z a m) {os : List ObjId} (ok : beginStatements m y os = .ok n) : Quiet Z a n :=
+  beginStatements_keeps (R := Quiet Z a) (fun _ kept one => kept.begun one) h ok
+
 private theorem handleEnded (h : Quiet Z a m) {o : ObjId} {recv : Option Place} {ps : List Pending}
     (ok : endHandle m y o recv = .ok (n, ps)) : Quiet Z a n := by
   simp only [endHandle] at ok
@@ -595,7 +598,7 @@ theorem control (h : Quiet Z a m) {ctl : Control P} (kind : (ctl.realizable || c
     repeat' split at ok
     all_goals first
       | (cases ok; done)
-      | (rename_i begins; cases ok; exact (h.begun begins).installed _)
+      | (rename_i begins; cases ok; exact (h.allBegun begins).installed _)
   case atomicEnd =>
     simp only [applyControl] at ok
     split at ok
@@ -678,8 +681,9 @@ theorem guarded (h : Quiet Z a m) {o : ObjId} {hd : Atomic} {seen : List (Held �
       · rename_i reads tested
         cases ok
         refine (h.emit _ _ fun k hk => ?_).installed _
-        rcases List.mem_cons.mp hk with rfl | hk
-        · exact plain_kind (by simp) (by simp) (by simp)
+        rcases List.mem_append.mp hk with hk | hk
+        · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of hk
+          exact plain_kind (by simp) (by simp) (by simp)
         · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hk
           have reading := StepWalk.evalTest_reads tested (fun _ h => by cases h) x hx
           exact access_kind (fun ne => (ne reading).elim) (by rw [reading]; simp)
@@ -778,7 +782,7 @@ private theorem row_keeps (hfrom : R.StepFrom m s st m') (run : RunningFrame R.c
         simp [Place.below] at path
 
 /-- A share writes the further handle to a binding of its frame. -/
-private theorem share_own {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+private theorem share_own {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {val : Valuation} {st0 : AState Ty} {es : List (Ev Ty)} {u : Store} {act : ActId} {o : ObjId} {d : Place}
     {n : P} (h : controlMatches c fn prog nodeOf val st0 es u act (.share o d n) = true) :
     ∃ x, d = Place.binding act x := by
@@ -861,16 +865,19 @@ private theorem unread (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code
     | cons g rest =>
       have stack := agree.2 live s st found
       rw [Strand.awaited_run run.2.2.2.2.1, frames] at stack
-      obtain ⟨_, _, _, ⟨_, ready⟩, _⟩ := stack
-      obtain ⟨_, _, _, _, _, _, _, position⟩ := ready d hd
+      obtain ⟨_, _, _, waiting, _⟩ := stack
+      obtain ⟨_, _, _, _, _, _, _, position⟩ := waiting.ready d hd
       rcases typedAt_stack_root (pending_unfrozen position) (Bool.and_eq_true_iff.mp position).1 with
-        ⟨k, hk, x, root⟩ | ⟨c, root⟩ | ⟨o, root⟩
+        ⟨k, hk, x, root⟩ | ⟨c, root⟩ | ⟨o, root⟩ | ⟨x, root⟩
       · rw [root]
         exact own k (by rw [frames]; exact List.mem_cons_of_mem _ hk) x
       · exact (plain c root).elim
       · have held := (stateRootsHeld C P Ty R m s st reach live found f head).1 d hd
         rw [root] at held ⊢
         exact (atomicStackHolds C P Ty R m s st reach live found).2.2 t other ne hother o held
+      · have near := (StackOrder.destsBelow reach mem f head d hd).1
+        rw [root] at near ⊢
+        exact OwedRetire.own_unread (near.1.trans (ids f head)) ne
   · exact passed
   · exact given
   · rintro d n rfl
@@ -976,7 +983,7 @@ private theorem joining_quiet (reach : R.Reached m) (found : m.strand? s = some 
     split at step
     · rename_i m₄ joined
       cases step
-      simp only [reduceCells] at reduced
+      simp only [reduceCells_nil] at reduced
       cases reduced
       have start : Quiet (Readable t other.holding) m (m.emit s (ids.map EvKind.join)) := by
         refine (Quiet.refl (ExitHistory.recording reach)).emit s _ fun k hk => ?_

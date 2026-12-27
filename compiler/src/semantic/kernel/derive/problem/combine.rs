@@ -92,7 +92,8 @@ impl Former<'_, '_> {
 
     /// Adds the literal of each member of a conjunction, or of a disjunction
     /// where not `all`, the members of a nested one of the same row in its
-    /// place. `false` where a constant member decides the whole.
+    /// place. `false` where a constant member, a domain atom over literals'
+    /// values among them, decides the whole.
     pub(super) fn members(
         &mut self,
         relation: &Relation<ValueId>,
@@ -111,6 +112,11 @@ impl Former<'_, '_> {
                 }
             }
             _ => {
+                if let Relation::Atom(Atom::Domain(atom)) = relation
+                    && let Some(holds) = self.domain_value(atom)?
+                {
+                    return Ok((holds == positive) == all);
+                }
                 let member = self.member(relation, positive)?;
                 if !members.contains(&member) {
                     members.push(member);
@@ -128,7 +134,10 @@ impl Former<'_, '_> {
             Relation::True | Relation::False => constant(matches!(relation, Relation::True) == positive),
             // `signed` leaves no negation.
             Relation::Not(inner) => self.member(inner, !positive)?,
-            Relation::Atom(Atom::Domain(atom)) => self.domain(atom, positive)?,
+            Relation::Atom(Atom::Domain(atom)) => match self.domain_value(atom)? {
+                Some(holds) => constant(holds == positive),
+                None => self.domain(atom, positive)?,
+            },
             Relation::Atom(Atom::Whole(atom)) => self.whole(atom, positive)?,
             Relation::Atom(Atom::Compare(atom)) => {
                 let lin = self.sum(atom.terms(), atom.constant())?;

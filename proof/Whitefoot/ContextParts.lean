@@ -15,9 +15,9 @@ launch (`viewsAt`, `denotesAt`). `StepsFaithful.of_parts` puts the parts
 together.
 
 Two conditions here are on the reader of a program and not on its executions: its
-sites are of the source's call statements (`SitesFormed`), and the view it
-gives of a site's place has a member for each statement and accumulates no
-cell (`ViewsHaveTheirMembers`). `SourceLaunches.lean` proves from them that
+sites are of the source's statements, each a run or a counted loop
+(`SitesFormed`), and the view it gives of a site's place is one of the site's
+form and accumulates no cell (`ViewsHaveTheirMembers`). `SourceLaunches.lean` proves from them that
 each launch fits its view. `SourceCopies.lean` has a third, on the names the
 source and the reader's instances use and on the releases it gives
 (`ReaderNames`), and proves from it and `RowsNameTheirPlaces` that no step
@@ -36,15 +36,21 @@ def AfterRaceFree (K : Machine P → Prop) : Prop :=
   ∀ (m m' : Machine P) (src : StepSource), Reaches c env (Machine.start c) m → ¬ Race m.trace →
     stepAt c env m src = some m' → K m'
 
-variable (J : Judges Q) (views : P → SiteView Q) (den : Machine P → Frame P → Nat → Q → Place → Prop)
+variable (J : Judges Q) (views : P → SiteView Q) (den : Machine P → Frame P → PlaceReading Q)
 
 /-- What the judges separate at a site is apart in the places its view stands
 for at the site's launch. -/
 def LaunchesSeparate : Prop :=
   AfterRaceFree c env fun m => SeparationSound J (viewsAt c views m) (denotesAt c env den m)
 
-/-- Each access a taken member makes is one its view lists, or of storage the
-member owns. -/
+/-- No place a view writes overlaps a word another member's reads of the site
+find their places through, both read at the site's launch. -/
+def LaunchWordsApart : Prop :=
+  AfterRaceFree c env fun m => PositionReadsApart J (viewsAt c views m) (denotesAt c env den m)
+
+/-- Each access a taken member makes is one its view covers
+(`FootAccess.Covers`), a read of a word that says where a place of the view is
+among them, or of storage the member owns. -/
 def MemberAccessesCovered : Prop :=
   AfterRaceFree c env fun m => CoveredIn (viewsAt c views m) (denotesAt c env den m) m
 
@@ -80,14 +86,16 @@ def CopiesAreUnnamed : Prop :=
 /-- The parts give what chapter 12's race statement takes of an execution's
 steps. -/
 theorem StepsFaithful.of_parts {c : C} {env : Env} {J : Judges Q} {views : P → SiteView Q}
-    {den : Machine P → Frame P → Nat → Q → Place → Prop}
-    (covered : MemberAccessesCovered c env views den) (launches : LaunchesFitTheirViews c env J views den)
+    {den : Machine P → Frame P → PlaceReading Q}
+    (covered : MemberAccessesCovered c env views den) (positions : LaunchWordsApart c env J views den)
+    (launches : LaunchesFitTheirViews c env J views den)
     (waits : WaitsAreInTheView c env J views) (places : RowsNameTheirPlaces (P := P) c env)
     (counted : HandlesAreCounted (P := P) c env) (tails : FirstFramesMakeNoTail c env views)
     (names : CopiesAreUnnamed (P := P) c env) :
     AfterRaceFree c env fun m => StepsFaithful c env J (viewsAt c views m) (denotesAt c env den m) m :=
   fun m m' src reach free step =>
     { covered := covered m m' src reach free step
+      positions := positions m m' src reach free step
       sites := ⟨launches m m' src reach free step, waits m m' src reach free step⟩
       stayLocal := places m m' src reach free step
       counted := counted m m' src reach free step
@@ -98,18 +106,38 @@ end Parts
 
 /-! ## The reader's sites and their views -/
 
-/-- Each site of a code is of call statements of a function of the source:
-the source has the function, the site has two statements or more, the first
-at a position in a block, and the launch makes an entry of each. -/
+/-- Each site of a code is of statements of a function of the source, none of
+which starts a context: a run has two statements or more, the first at a
+position in a block, the launch makes an entry of each, and the last has a
+normal successor, where the starter goes on; a counted loop is one, with a body
+to enter. A context is joined at the end of the activation that starts it, or
+at a read [WAIT-3], and a member's own activation would owe the join. -/
 def SitesFormed (c : SiteCode) : Prop :=
-  ∀ s ∈ c.sites, 2 ≤ s.count ∧ s.first ≠ [] ∧ ∃ f, c.base.source.fn? s.fn = some f ∧
-    ∀ (act : ActId), ∀ p ∈ s.positions, ∃ e, siteMember c.base.params c.base.source s f act p = .ok e
+  ∀ s ∈ c.sites, ∃ f, c.base.source.fn? s.fn = some f ∧
+    (∀ m ∈ s.solo, ∀ p t, m.region <+: p → stmtAt f.body p = some t →
+      spawnBinding? t = none ∧ spawnStatement? t = none) ∧
+    match s.form with
+    | .run => 2 ≤ s.count ∧ s.first ≠ [] ∧
+        (∀ (inside : Option MemberAt) (act : ActId) (refs : List (String × Held)), ∀ p ∈ s.positions,
+          ∃ e, siteMember c.base.params c.base.source s f inside act refs p = .ok e) ∧
+        (s.positions.getLast?.bind (followingWith f.body)).isSome = true
+    | _ => ∃ pi, posInfo f s.first = some pi ∧ pi.stmt.prod = "for_stmt" ∧
+        (enterWith f.body s.first 0).isSome = true
 
-/-- The view a reader gives of the place where a site is launched has one
-member for each statement of the site, and the judges accumulate no cell in
-it: the row of a site of call statements lists none (`siteRow`). -/
+/-- Whether a view is one of the site's form: a run's has one member for each
+statement of the site, and a counted loop's is of its iteration, with the
+certificate where the loop has one. -/
+def SourceSite.HasView {Q : Type} (s : SourceSite) (v : SiteView Q) : Prop :=
+  match s.form with
+  | .run => ∃ ms, v = .run ms ∧ ms.length = s.count
+  | .loop => ∃ it, v = .loop it
+  | .certified => ∃ l, v = .certified l
+
+/-- The view a reader gives of the place where a site is launched is one of
+the site's form, and the judges accumulate no cell in it: the row of a site
+lists none (`siteRow`); members that accumulate one are #2115's. -/
 def ViewsHaveTheirMembers {Q : Type} (c : SiteCode) (J : Judges Q) (views : SourcePt → SiteView Q) : Prop :=
-  ∀ (pt : SourcePt) (s : SourceSite), c.siteAt pt = some s → pt.caller = none →
-    (∃ ms, views pt = .run ms ∧ ms.length = s.count) ∧ ∀ i, (views pt).acc J i = none
+  ∀ (pt : SourcePt) (s : SourceSite), c.siteAt pt = some s →
+    s.HasView (views pt) ∧ ∀ i, (views pt).acc J i = none
 
 end Kernel

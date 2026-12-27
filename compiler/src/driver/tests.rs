@@ -912,6 +912,29 @@ fn an_impact_report_lists_every_failing_definition_and_body() {
     }
 }
 
+/// [MOD-7; draft MOD-15] a definition that no longer repeats its interface
+/// declaration is a definition task under either rule set.
+#[test]
+fn an_impact_task_of_a_correspondence_is_a_definition_under_both_rule_sets() {
+    let graph = crate::form_module_graph(SourceInput::new("modules.wfg", b"pkg::base: [];\n"), CompilerLimits::default())
+        .expect("the graph forms");
+    let records: Vec<(&str, &[u8])> = vec![
+        (
+            "base/module.wfm",
+            b"public fn one(value: u8, extra: u8) -> result: u8 pure doc \"Now takes two values.\";\n",
+        ),
+        ("base/one.wf", b"fn one(value: u8) -> result: u8 pure {\n  return value;\n}\n"),
+    ];
+    let inputs = module_inputs(&graph, &records);
+    let definition = (1, 0..records[1].1.len(), Some("one".to_owned()));
+    for (rules, rule) in [(crate::RuleSet::Active, "MOD-7"), (crate::RuleSet::Draft, "MOD-15")] {
+        let failure = super::check_module_program_under(&graph, &inputs, CompilerLimits::default(), rules)
+            .expect_err("the definition takes one value");
+        let task = super::impact_task(&failure, &inputs, Some(&definition));
+        assert_eq!((task.kind(), task.rule()), (super::TaskKind::Definition, Some(rule)), "{failure}");
+    }
+}
+
 /// [MOD-6, MOD-8] the interface rendering prints every resolved name as
 /// its qualified identity whatever alias wrote it, leaves `doc` entries
 /// out, and includes the complete definitions the public declarations
@@ -3204,7 +3227,7 @@ fn main() -> status: std::process::ExitStatus pure {
         &[SourceInput::new("frame.wf", source)],
         None,
         CompilerLimits::default(),
-        crate::VerdictScope::BUNDLE,
+        crate::VerdictScope::Bundle,
         |checked, _| {
             crate::lower_checked_with_layout(checked, crate::OverlapLowering::On, target)
                 .map(|_| ())
@@ -3531,7 +3554,7 @@ fn a_library_module_verdict_key_ignores_the_programs_modules() {
         let io = graph
             .module_named("std::io")
             .expect("std::io is selectable");
-        super::ModuleCheck::new(&graph, &inputs, io, false).material
+        super::ModuleCheck::new(crate::RuleSet::Active, &graph, &inputs, io, false).material
     };
     let alone = material(b"pkg: [std::io];\n");
     let beside = material(b"pkg::io: [];\npkg::io::x: [];\npkg: [pkg::io, pkg::io::x, std::io];\n");

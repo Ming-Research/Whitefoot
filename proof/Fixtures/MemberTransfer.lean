@@ -263,7 +263,7 @@ theorem graph_modes (i : Phase) (st : S) (mem : st ∈ (snapshot i).strands) :
     st.mode = .run ∨ st = waiting := by
   cases i
   all_goals
-    simp only [snapshot, initial, Machine.start, made, shared, launched, queuedA, queuedH,
+    simp only [snapshot, initial, Machine.start, Machine.startAt, made, shared, launched, queuedA, queuedH,
       queuedBoth, releasedA, remainingH, lastEnd, dead, consumed, List.mem_cons,
       List.not_mem_nil, or_false] at mem
     first | subst st | rcases mem with rfl | rfl | rfl
@@ -580,7 +580,8 @@ theorem mismatch {start n : M} {st t : S}
 
 def view : Views Path' := fun _ _ => .run
   [{ accesses := [{ use := .write, place := none }] }, { accesses := [] }]
-def den : Denotes Path' := fun _ _ _ _ _ => False
+def den : Denotes Path' := fun _ _ =>
+  { place := fun _ _ _ => False, words := fun _ _ _ => False, found := fun _ _ _ _ => False }
 def types : Place → Owned → Prop := fun _ _ => True
 
 /-- The only non-private program access by a member is X consuming A.
@@ -685,7 +686,7 @@ theorem resources (i : Phase) (st : S) (mem : st ∈ (snapshot i).strands)
   refine ⟨live i, ?_⟩
   cases i
   all_goals
-    simp only [snapshot, initial, Machine.start, made, shared, launched, queuedA, queuedH,
+    simp only [snapshot, initial, Machine.start, Machine.startAt, made, shared, launched, queuedA, queuedH,
       queuedBoth, releasedA, remainingH, lastEnd, dead, consumed, List.mem_cons,
       List.not_mem_nil, or_false] at mem
     first | subst st; cases member | rcases mem with rfl | rfl | rfl
@@ -730,7 +731,7 @@ theorem actual_rows (i : Phase) (st : S) (mem : st ∈ (snapshot i).strands) :
     (st.mode = .run ∨ st = waiting) ∧ ReadyAt (snapshot i) st := by
   cases i
   all_goals
-    simp only [snapshot, initial, Machine.start, made, shared, launched, queuedA, queuedH,
+    simp only [snapshot, initial, Machine.start, Machine.startAt, made, shared, launched, queuedA, queuedH,
       queuedBoth, releasedA, remainingH, lastEnd, dead, consumed, List.mem_cons,
       List.not_mem_nil, or_false] at mem
     first | subst st | rcases mem with rfl | rfl | rfl
@@ -1095,10 +1096,10 @@ theorem copy_start {b : MemberSite Point} {s : StrandId} {store : Store}
     exact eq
 
 theorem site_facts {m : M} (b : MemberSite Point) (launch : b.Occurs code env m) :
-    b.Targets view den types ∧ b.Contributions code env types := by
+    b.Targets code env view den types ∧ b.Contributions code env types := by
   obtain ⟨cells, start⟩ := site_shape launch
   constructor
-  · simp [MemberSite.Targets, cells]
+  · exact MemberSite.targets_none cells
   · intro s k mem _
     rw [start] at mem
     refine ⟨?_, ⟨.inl rfl, ?_⟩, ?_⟩
@@ -1132,7 +1133,8 @@ theorem facts {m : M} (path : Reaches code env launched m) (cover : CoveredIn vi
     inexhaustible := fun _ _ => rfl
     reached := .step _ made _ (.strand []) rfl (.step _ shared _ (.strand []) share_step
       (.step _ launched _ (.strand []) launch_step path))
-    faithful := ⟨cover, sitesFaithful m, locality m, ?_, FirstFrameTailsIn.of_noTail rows_noTail, ?_⟩
+    faithful := ⟨cover, ⟨fun _ _ _ _ _ _ _ _ _ word => word.elim, fun _ _ _ _ _ _ word => word.elim⟩,
+      sitesFaithful m, locality m, ?_, FirstFrameTailsIn.of_noTail rows_noTail, ?_⟩
     lawful := cellsLawful m
     sites := site_facts
     resources := ?_

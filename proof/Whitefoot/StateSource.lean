@@ -126,10 +126,12 @@ def truthOfRow : String → Option TruthRow
   | _ => none
 
 /-- A row's result facts: the exact `+` and `-` give that the result is the
-sum or the difference of the operands [OP-17]. -/
+sum or the difference of the operands, and the exact `*` with a constant
+operand that it is that multiple of the other [OP-17]. -/
 def exactRowFacts : String → List Term → Term → List Rel
   | "+", [a, b], r => [.cmp .eq r (.add a b)]
   | "-", [a, b], r => [.cmp .eq r (.sub a b)]
+  | "*", [.lit b s c, x], r | "*", [x, .lit b s c], r => [.cmp .eq r (.mul (.lit b s c) x)]
   | _, _, _ => []
 
 /-- The row whose two operands may stand in either order for its results to be
@@ -540,13 +542,17 @@ def targetActs {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (name v : Str
 /-! ## Calls -/
 
 /-- A call of a declared function: the name its callee resolves to, what the
-function declares, its named arguments, and whether the rows enter its body,
-a function of the source, or carry it out where the call stands. -/
+function declares, its named arguments, and, where the rows carry it out where
+the call stands, the row's name with the type arguments the call writes
+(`rowKeyOf`). -/
 structure DeclaredCall (σ : StateSetting) where
   callee : String
   decl : DeclaredFn σ
   args : List (String × Tree)
-  enters : Bool
+  applies : Option String := none
+
+/-- Whether the rows enter the callee's body, a function of the source. -/
+def DeclaredCall.enters {σ : StateSetting} (dc : DeclaredCall σ) : Bool := dc.applies.isNone
 
 /-- The declared function an expression calls without a marker, with its
 named arguments: a function of the source, or a function a declaration names
@@ -555,14 +561,14 @@ def declaredCall? {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams 
     (e : Tree) : Option (DeclaredCall σ) :=
   match callOf prm src e with
   | some (g, as) =>
-    (sp.declared g.name).map fun d => ({ callee := g.name, decl := d, args := as, enters := true } : DeclaredCall σ)
+    (sp.declared g.name).map fun d => ({ callee := g.name, decl := d, args := as } : DeclaredCall σ)
   | none =>
     match e.kids with
     | [.node "call" ck] =>
       if hasLeaf ck "musttail" || hasLeaf ck "spawn" then none
       else
         let inPlace := fun (name : String) (d : DeclaredFn σ) =>
-          ({ callee := name, decl := d, enters := false,
+          ({ callee := name, decl := d, applies := some (rowKeyOf name (callTargs ck)),
              args := ((callArgs ck).zip d.params).map fun ((n, a), p) => (n.getD p, a) } : DeclaredCall σ)
         match resolveCall prm src (.node "call" ck) with
         | .operation row => (sp.declared row).map (inPlace row)

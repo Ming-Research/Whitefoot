@@ -323,8 +323,8 @@ theorem Births.inOrder (o : StrandId) (site : Nat) :
     rw [inOrderMembers_cons]
     exact Births.inOrder o site rest _ (k + 1) (h.keep rfl rfl rfl rfl)
 
-theorem Births.reduce (h : Births a m) {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
-    (ok : reduceCell m y r acts i cl = .ok n) : Births a n := by
+theorem Births.reduce (h : Births a m) {r : StrandReach} {acts : List ActId} {cl : CellPart}
+    (ok : reduceCell m y r acts cl = .ok n) : Births a n := by
   simp only [reduceCell] at ok
   repeat' split at ok
   all_goals first
@@ -332,18 +332,9 @@ theorem Births.reduce (h : Births a m) {r : StrandReach} {acts : List ActId} {i 
     | exact (h.emit _ _).write ok
     | (cases ok; exact h.emit _ _)
 
-theorem Births.reductions {r : StrandReach} {acts : List ActId} :
-    ∀ {cells : List Cell} {m n : Machine P} {i : Nat}, Births a m →
-      reduceCells m y r acts i cells = .ok n → Births a n
-  | [], _, _, _, h, ok => by
-    cases ok
-    exact h
-  | cl :: cs, m, n, i, h, ok => by
-    rw [reduceCells] at ok
-    split at ok
-    · rename_i _ first
-      exact Births.reductions (h.reduce first) ok
-    · cases ok
+theorem Births.reductions {r : StrandReach} {acts : List ActId} {cells : List Cell} {m n : Machine P} {i : Nat}
+    (h : Births a m) (ok : reduceCells m y r acts i cells = .ok n) : Births a n :=
+  reduceCells_keeps (R := Births a) ok (fun _ _ => h.emit _ _) (fun _ _ _ _ g first => g.reduce first)
 
 theorem Births.results {r : StrandReach} :
     ∀ {ids : List StrandId} {m n : Machine P}, Births a m → joinResults m y r ids = .ok n → Births a n

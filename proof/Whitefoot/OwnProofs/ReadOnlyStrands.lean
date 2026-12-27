@@ -265,8 +265,8 @@ theorem atomic_closed (headers : HeadersMatchTheirStatements R) (reach : R.Reach
     have only := StepShares.single_of (StepShares.out_of reach hb hnode state).2 last rfl
     have lookup : nodeAt? R.tc R.prog R.pr fn j = some (ctxAt R.tc (R.pr fn) b' j, a, node) := by
       simp [nodeAt?, hb, Realized.ins_of_stateAt hb state, hnode, ctxAt]
-    have same := (headers m s st g rest o hd seen next fn j _ a node reach.2.2.1 hend hs hp hm words free hfr hn1
-      lookup).1
+    have same := (headers m s st g rest o hd seen next fn j _ a node reach.2.2.1 hend hs hp hm words
+      (by rw [(reached_strands reach.1 reach.2.2.1).held_alone hs hm]; simpa using free) hfr hn1 lookup).1
     rw [read] at same
     simp only [readOnlyStatement, only] at same
     have reads : b'.readsOnly R.tc x' = true := by
@@ -328,7 +328,8 @@ theorem strand_closed (headers : HeadersMatchTheirStatements R) (reach : R.Reach
       obtain ⟨fn, j, b, node, hn1, hb, _, ⟨k, hn2, _⟩, _⟩ := hjoin
       exact closed_set hstr old (closed_head own hfr frames only (writable_back hn1 hn2 hb
         ((hinv.wl st mem).1 ids next g rest hmode hfr fn j k b hn1 hn2 hb)))
-    · obtain ⟨st', hstr, _, _, hcase⟩ := atomic_out hend hs hcomp hexh hp hmode hfr hss
+    · obtain ⟨st', hstr, _, _, hcase⟩ := atomic_out hend hs hcomp hexh hp hmode hfr
+        ((reached_strands reach.1 reach.2.2.1).held_alone hs hmode) hss
       rcases hcase with ⟨_, frames, _, _, only⟩ | ⟨_, _, frames, words, free, only⟩
       · exact closed_set hstr old (closed_sub own (fun g hg => by rw [← frames]; exact hg) only)
       · refine closed_set hstr old fun read => ?_
@@ -343,7 +344,7 @@ a writable handle. -/
 theorem readOnly_closed (headers : HeadersMatchTheirStatements R) (reach : R.Reached m) : AllClosed R m := by
   refine reach.invariant (fun m => AllClosed R m) ?_ ?_
   · intro y hy read
-    simp only [Machine.start, List.mem_singleton] at hy
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
     subst hy
     cases read
   · intro m₁ m₂ src here _ old step

@@ -195,6 +195,34 @@ def OverlapAt.places {T : Type} [DecidableEq T] (o : OverlapAt T) (val : Valuati
     (targets : Nat × String → Option Sel) (a : CodePath) : List Place :=
   ((o.selected val st act targets a).map Sel.places).getD []
 
+/-- What EFF-5 reads of one position on a contract footprint path: the
+values it stands for, terms over the callee's names, one for an index or a
+page and two for a range, into which a call puts its arguments
+(`footprint`); whether it depends on a clause-bound variable or the result;
+whether it lies in a requirement; and whether it is formed by arithmetic from
+literals, named constants, const generics and whole by-value parameters
+alone. -/
+structure PosFacts where
+  values : List Term
+  boundOrResult : Bool
+  inRequirement : Bool
+  closedArithmetic : Bool
+  deriving BEq
+
+/-- One step of a contract footprint path: a step with no position, or a
+position step with what EFF-5 reads of it. -/
+inductive FootStep where
+  | plain (s : RStep)
+  | position (s : RStep) (facts : PosFacts)
+  deriving BEq
+
+/-- One place a clause reads through reference parameter `param`, after
+definitions expand [REL-1]. -/
+structure FootRead where
+  param : String
+  steps : List FootStep
+  deriving BEq
+
 /-- The locations a path reaches at the point: what it resolves to, and, for a
 read, the descriptor words that say which places those are
 (`Loc.positionReads`), which an access through the path reads first and no row
@@ -214,12 +242,20 @@ Which values a type has is no part of it: chapter 9 takes chapter 7's judgment
 of them (`fitsTy`), so the two chapters read one judgment. `L3.typeSys`
 (`CellTypes.lean`) gives these over part L3's types from a program's own
 declarations, its inventory read from part L13's record view by the reading of
-a program (#762). -/
+a program (#762).
+
+`invariantReads t x requirement` is every place the invariants type `t`
+carries [INV-2] read of the referent of reference parameter `x`, where `x`'s
+referent has type `t`: their reads as requirements, or as postconditions
+[REL-3, EFF-5]. Part L11 defines the invariants a type carries, and
+`carriedReads` (`RelLink.lean`) their reads; the reading of a program (#762)
+gives it over the program's types. -/
 class TypeSys (T : Type) where
   intRange : T → Option (Int × Int)
   variants : T → Option (List String)
   resultParts : T → Option (T × T)
   step : T → RStep → Option T
+  invariantReads : T → String → Bool → List FootRead
 
 /-- The type a step selects from a place of part L3's type `t`, the
 declarations being those of `inv`, read from L3's cells only; none where `t`

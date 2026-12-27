@@ -97,12 +97,13 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {callers : List (Fram
     · split at ok
       · rename_i began
         cases ok
-        simp only [beginStatement] at began
-        repeat' split at began
+        refine Adds.set (beginStatements_keeps (R := fun u => Adds (Dry w run) _ u) (fun _ kept one => ?_) h began) _
+        simp only [beginStatement] at one
+        repeat' split at one
         all_goals first
           | contradiction
-          | (cases began
-             refine Adds.set (Adds.emit (h.obj _ _) fun k hk => ?_) _
+          | (cases one
+             refine Adds.emit (kept.obj _ _) fun k hk => ?_
              rw [List.mem_singleton.mp hk]
              exact fun _ e => nomatch e)
       · cases ok
@@ -203,8 +204,9 @@ theorem statement {st : Strand P} {k : ObjId} {hd : Atomic} {seen : List (Held �
       · rename_i reads tested
         cases ok
         refine Adds.set (h.emit fun k hk => ?_) _
-        rcases List.mem_cons.mp hk with rfl | hk
-        · exact fun _ e => nomatch e
+        rcases List.mem_append.mp hk with hk | hk
+        · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of hk
+          exact fun _ e => nomatch e
         · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hk
           exact .apart (test_plain _ tested (fun _ h => by cases h) x hx)
       · split at ok
@@ -236,9 +238,9 @@ theorem Bare.write {hs : List ObjId} {p : Place} {v : Held} (h : Bare w run u m)
     exact (StorePut.putOther (q := ⟨.word w, []⟩) put ne).trans h.2
   · cases ok
 
-theorem Bare.reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell} (h : Bare w run u m)
-    (ok : reduceCell m s r acts i cl = .ok n) : Bare w run u n := by
-  have reads : ∀ k ∈ acts.map fun a => EvKind.access { kind := .read, place := copyPlace a i }, Dry w run k := by
+theorem Bare.reduce {r : StrandReach} {acts : List ActId} {cl : CellPart} (h : Bare w run u m)
+    (ok : reduceCell m s r acts cl = .ok n) : Bare w run u n := by
+  have reads : ∀ k ∈ acts.map fun a => EvKind.access { kind := .read, place := cl.copy a }, Dry w run k := by
     intro k hk
     obtain ⟨a, _, rfl⟩ := List.mem_map.mp hk
     exact .apart fun root => nomatch root
@@ -263,17 +265,13 @@ theorem Bare.reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell} 
     · cases ok
       exact h.emit s reads
 
-theorem Bare.reduceAll {r : StrandReach} {acts : List ActId} : ∀ {cells : List Cell} {m n : Machine P} {i : Nat},
-    Bare w run u m → reduceCells m s r acts i cells = .ok n → Bare w run u n
-  | [], _, _, _, h, ok => by
-    cases ok
-    exact h
-  | cl :: cs, m, n, i, h, ok => by
-    rw [reduceCells] at ok
-    split at ok
-    · rename_i _ first
-      exact Bare.reduceAll (h.reduce first) ok
-    · cases ok
+theorem Bare.reduceAll {r : StrandReach} {acts : List ActId} {cells : List Cell} {m n : Machine P} {i : Nat}
+    (h : Bare w run u m) (ok : reduceCells m s r acts i cells = .ok n) : Bare w run u n :=
+  reduceCells_keeps (R := Bare w run u) ok
+    (fun ks reads => h.emit s fun k hk => by
+      obtain ⟨_, _, _, rfl⟩ := reads k hk
+      exact .apart fun root => nomatch root)
+    (fun _ _ _ _ g first => g.reduce first)
 
 theorem Bare.results {r : StrandReach} : ∀ {ids : List StrandId} {m n : Machine P},
     Bare w run u m → joinResults m s r ids = .ok n → Bare w run u n

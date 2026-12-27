@@ -8,6 +8,8 @@ Each form of `PremiseForms.lean` that is true at a machine gives its
 proposition there, for any code and any views:
 
 - `coveredIn_of_coveredInB`: `CoveredIn`, through `accessCovered_of_accessCoveredB`;
+- `SitesOf.positionsApart`: `PositionReadsApart`, of any views, with no form:
+  the forms' places have no position words;
 - `siteChecks_site` and `siteChecks_waits`: the two clauses of
   `SitesFaithfulIn` at one machine; a view accumulates no cell its uses do
   not name (`SiteView.acc_none`);
@@ -110,7 +112,7 @@ theorem accessCovered_of_accessCoveredB {S : SitesOf Q} {m : Machine P} {y : Str
         | none => simp [hx] at hcov
         | some x =>
           simp only [hx, Option.any_some] at hcov
-          exact Or.inr ⟨q, x, rfl, hx, by simpa using hcov⟩
+          exact Or.inr (Or.inl ⟨q, x, rfl, hx, by simpa using hcov⟩)
 
 theorem coveredIn_of_coveredInB {S : SitesOf Q} {m : Machine P} (h : coveredInB S m = true) :
     CoveredIn S.view S.denotes m := by
@@ -125,6 +127,11 @@ theorem coveredIn_of_coveredInB {S : SitesOf Q} {m : Machine P} (h : coveredInB 
   have hp : y.isPrefixOf e.origin = true := List.isPrefixOf_iff_prefix.mpr hpre
   simp only [hk, hp, hrel, Bool.not_true, Bool.false_or, Bool.or_false] at hx
   exact accessCovered_of_accessCoveredB hx
+
+/-- The forms' places have no position words, so what the views write
+touches none. -/
+theorem SitesOf.positionsApart (S : SitesOf Q) (J : Judges Q) : PositionReadsApart J S.view S.denotes :=
+  ⟨fun _ _ _ _ _ _ _ _ _ word => word.elim, fun _ _ _ _ _ _ word => word.elim⟩
 
 /-! ## The sites -/
 
@@ -172,7 +179,7 @@ theorem siteChecks_site {fits : StrandId → Nat → SiteView Q → Nat → Bool
        | _, _ => False) ∧
       ∀ (k : Nat) (u : FootAccess Q), u ∈ ((S.view f.origin (m.counts f.origin).sites).member k).accesses →
         u.use.cell? = some i →
-        ∃ q, u.place = some q ∧ ∀ x, S.denotes f.origin (m.counts f.origin).sites k q x → x = cl.cell := by
+        ∃ q, u.place = some q ∧ cl.NamedBy (S.denotes f.origin (m.counts f.origin).sites) k q := by
   have hx := List.all_eq_true.mp h st hst
   simp only [hmode, hp, hf, hrow, Bool.and_eq_true] at hx
   obtain ⟨⟨⟨⟨hfit, hsome⟩, hnamed⟩, hcells⟩, _⟩ := hx
@@ -216,10 +223,10 @@ theorem siteChecks_site {fits : StrandId → Nat → SiteView Q → Nat → Bool
           cases hq : u.place with
           | none => simp [hq] at hy
           | some q =>
-            refine ⟨q, rfl, fun x hden => ?_⟩
+            refine ⟨q, rfl, fun x hden => ?_, fun _ _ _ word => word.elim⟩
             have hden' : S.place f.origin (m.counts f.origin).sites k q = some x := hden
             simp only [hq, hden'] at hy
-            exact beq_iff_eq.mp hy
+            exact CellPlaces.isPart_part hy
         · have hnone : ms[k]? = none := List.getElem?_eq_none_iff.mpr (by omega)
           have hu' : u ∈ (ms.getD k { accesses := [] }).accesses := hu
           rw [List.getD_eq_getElem?_getD, hnone] at hu'
@@ -261,7 +268,7 @@ theorem firstFrameChecks_tail {S : SitesOf Q} {c : C} {m : Machine P} (h : first
 
 /-! ## The places a step names -/
 
-theorem localTo_of_localB {stores : List Store} {act : ActId} {redirect : List (Place × Place)} {p : Place}
+theorem localTo_of_localB {stores : List Store} {act : ActId} {redirect : List (CellPlaces × Place)} {p : Place}
     (h : localB stores act redirect p = true) : LocalTo stores act redirect p := by
   intro a n hroot
   unfold localB at h
@@ -433,17 +440,17 @@ theorem rowSources_of_rowSourcesB {env env' : Env} {m : Machine P} {st : Strand 
         simp only [List.contains_iff_mem] at hsel
         exact hout o hsel
       | atomicBegin o _ _ =>
-        simp only [Bool.and_eq_true, List.contains_iff_mem] at hsel
-        exact And.intro (hout o hsel.1) hsel.2
+        simp only [List.all_eq_true, Bool.and_eq_true, List.contains_iff_mem] at hsel
+        exact fun i mem => And.intro (hout i (hsel i mem).1) (hsel i mem).2
       | _ => trivial
 
 theorem Strand.reach_redirect (st : Strand P) : st.reach.redirect = st.redirect := by
   unfold Strand.reach
   split <;> rfl
 
-theorem Strand.reach_holding_one (st : Strand P) (o : ObjId) :
-    ({ st with holding := [o] } : Strand P).reach.holding = [o] := by
-  simp [Strand.reach]
+theorem Strand.reach_holding_held (st : Strand P) (h : Atomic) (o : ObjId) :
+    ({ st with holding := h.held o } : Strand P).reach.holding = h.held o := by
+  simp [Strand.reach, Atomic.held]
 
 /-- What `rowsStayLocalAt` says of a strand that runs a row and takes its
 step under the form's environment: the row's sources (`rowSourcesB`). -/
@@ -505,8 +512,8 @@ theorem rowsStayLocalAt_test {c : C} {e : Env} {m : Machine P} (h : rowsStayLoca
     {hd : Atomic} {seen : List (Held × Nat)} {next : P}
     (hmode : st.mode = .atomic o hd seen next) (hf : st.frames = f :: callers)
     (hlen : seen.length = hd.words.length) {b : Bool} {reads : List Access}
-    (htest : evalTest [o] (hd.test (seen.map (·.1))) m.store [] = .ok (b, reads)) :
-    ((stepBy c e m st.id).isSome = true → HandleSources m { st with holding := [o] } f reads) ∧
+    (htest : evalTest (hd.held o) (hd.test (seen.map (·.1))) m.store [] = .ok (b, reads)) :
+    ((stepBy c e m st.id).isSome = true → HandleSources m { st with holding := hd.held o } f reads) ∧
       ∀ r ∈ reads, LocalTo [m.store] f.act st.reach.redirect r.place := by
   have hx := List.all_eq_true.mp h st hst
   have hb : (seen.length == hd.words.length) = true := by simp [hlen]
@@ -521,13 +528,13 @@ theorem rowsStayLocalAt_test {c : C} {e : Env} {m : Machine P} (h : rowsStayLoca
   | some _ =>
     rw [hs] at hhand
     simp only [Option.isNone, Bool.false_or] at hhand
-    cases hr : readHandles? m [o] reads [] with
+    cases hr : readHandles? m (hd.held o) reads [] with
     | none => simp [hr] at hhand
     | some out =>
-      have hredir : ({ st with holding := [o] } : Strand P).reach.redirect = st.reach.redirect := by
+      have hredir : ({ st with holding := hd.held o } : Strand P).reach.redirect = st.reach.redirect := by
         simp only [Strand.reach_redirect]
-      obtain ⟨hsrc, _⟩ := readHandles_sound (m := m) (st := { st with holding := [o] }) (f := f) reads [] [] out
-        (fun a ha => by rw [hredir]; exact hloc' a ha) (by rw [Strand.reach_holding_one]; exact hr)
+      obtain ⟨hsrc, _⟩ := readHandles_sound (m := m) (st := { st with holding := hd.held o }) (f := f) reads [] [] out
+        (fun a ha => by rw [hredir]; exact hloc' a ha) (by rw [Strand.reach_holding_held]; exact hr)
         (fun o ho => by cases ho)
       simp only [List.nil_append] at hsrc
       exact And.intro hsrc (fun p hp => by cases hp)
@@ -676,13 +683,13 @@ theorem cellsHoldAt_op {c : C} {m : Machine P} (h : cellsHoldAt c m = true) {st 
     (hp : st.pending = []) (hf : st.frames = f :: callers) {s' : Store} {accs : List RowEvent}
     {members : List (P × List (String × Held))} {cells : List Cell} {next : P}
     (hrow : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok s' accs (.overlap members cells next))
-    {cl : Cell} (hcl : cl ∈ cells) {identity : Owned} {combine : Owned → Owned → Owned}
+    {cl : Cell} (hcl : cl ∈ cells) (one : cl.elements = none) {identity : Owned} {combine : Owned → Owned → Owned}
     (hfam : cl.family = .op identity combine) :
     ∃ v, s'.get? (st.reached cl.cell) = some (.owned v) := by
   have hx := List.all_eq_true.mp h st hst
   simp only [hmode, hp, hf, hrow, List.all_eq_true] at hx
   have hc := hx cl hcl
-  rw [hfam] at hc
+  rw [hfam, one, Option.isSome_none, Bool.false_or] at hc
   cases hg : s'.get? (st.reached cl.cell) with
   | none =>
     rw [hg] at hc

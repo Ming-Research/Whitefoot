@@ -1156,8 +1156,8 @@ theorem Rel.life (h : Rel s a m) {o : ObjId} {r : Option Place} {ps : List Pendi
               cases ok
               exact base.receive (root_not_binding ob.kind o) (by simpa using hex) hput
 
-theorem Rel.reduceOne (h : Rel s a m) {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
-    (ok : reduceCell m y r acts i cl = .ok n) : Rel s a n := by
+theorem Rel.reduceOne (h : Rel s a m) {r : StrandReach} {acts : List ActId} {cl : CellPart}
+    (ok : reduceCell m y r acts cl = .ok n) : Rel s a n := by
   simp only [reduceCell] at ok
   split at ok
   · split at ok
@@ -1170,16 +1170,9 @@ theorem Rel.reduceOne (h : Rel s a m) {r : StrandReach} {acts : List ActId} {i :
     · cases ok
       exact h.emit _ _
 
-theorem Rel.reduceAll {r : StrandReach} {acts : List ActId} :
-    ∀ {cells : List Cell} {m n : Machine P} {i : Nat}, Rel s a m → reduceCells m y r acts i cells = .ok n →
-      Rel s a n
-  | [], _, _, _, h, ok => by cases ok; exact h
-  | cl :: cs, m, n, i, h, ok => by
-    rw [reduceCells] at ok
-    split at ok
-    · rename_i _ first
-      exact Rel.reduceAll (h.reduceOne first) ok
-    · cases ok
+theorem Rel.reduceAll {r : StrandReach} {acts : List ActId} {cells : List Cell} {m n : Machine P} {i : Nat}
+    (h : Rel s a m) (ok : reduceCells m y r acts i cells = .ok n) : Rel s a n :=
+  reduceCells_keeps (R := Rel s a) ok (fun _ _ => h.emit _ _) (fun _ _ _ _ g first => g.reduceOne first)
 
 theorem Rel.results {r : StrandReach} :
     ∀ {ids : List StrandId} {m n : Machine P}, Rel s a m → joinResults m y r ids = .ok n → Rel s a n
@@ -1406,28 +1399,28 @@ theorem inv_start {C : Type} [Code C P] (c : C) : Inv (Machine.start c : Machine
   record := rfl
   bound := by
     intro act name h
-    rw [Machine.start_root?_none (fun _ e => by cases e)] at h
-    simp at h
+    obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp h
+    rcases Machine.start_root?_some hw with held | ⟨_, _, _, e, _⟩
+    · exact held.act_mem rfl
+    · cases e
   acts := by
     intro act hact
-    simp [Machine.start] at hact
-    subst hact
-    exact ⟨by simp [Machine.counts, Machine.start], reservedNil _⟩
+    obtain ⟨root, lt⟩ := Machine.start_acts hact
+    exact ⟨lt, by rw [root]; exact reservedNil _⟩
   ids := by
     intro y hy
-    simp [Machine.start] at hy
+    simp [Machine.start, Machine.startAt] at hy
     subst hy
     exact reservedNil _
   frames := by
     intro y hy g hg
-    simp [Machine.start] at hy
+    simp [Machine.start, Machine.startAt] at hy
     subst hy
     simp at hg
     subst hg
     exact reservedNil _
   first := by
-    intro x
-    simp [Machine.counts, Machine.start]
+    exact Machine.start_acts_pos c true
 
 /-! ## The host's steps -/
 

@@ -13,12 +13,11 @@
 use super::contracts::{Binder, started};
 use super::derivation::Derivation;
 use super::obligations::{self, RecordKind};
-use super::{Answer, Claim, Goal, Slot, Sources, Unsupported, Walk, payloads};
-use crate::NodePath;
+use super::{Answer, Claim, Goal, Slot, Unsupported, Walk, payloads};
 use crate::diagnostic_repairs::SeparationForm;
 use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrPlaceId, IrRootId, IrRootKey};
 use crate::semantic::CheckedPlaceRoot;
-use crate::semantic::entailment::ObligationFamily;
+use crate::semantic::obligations::ObligationFamily;
 use crate::semantic::goal::{GoalDatum, GoalExpression, GoalOperation, GoalProjection};
 use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::meeting::{self, Answers, Failing, Found, Question};
@@ -486,7 +485,7 @@ fn computed(call: &IrAnalysisCall, goal: &GoalExpression, captures: &[(CapturedV
     };
     match goal {
         GoalExpression::Datum(GoalDatum::Literal(CheckedValue::Integer { ty, bits })) => Some(Sum::constant(Num::from(
-            crate::semantic::entailment::integer_value(*ty, *bits),
+            crate::semantic::constant_conversion::integer_value(*ty, *bits),
         ))),
         GoalExpression::Datum(GoalDatum::Literal(CheckedValue::ConstGeneric { declaration, ty })) => {
             Some(Sum::term(entry(Root::ConstGeneric(*declaration, *ty), Vec::new())))
@@ -669,15 +668,6 @@ pub(crate) fn unrecorded(function: &CheckedFunction) -> Vec<u32> {
         .map(|(number, _)| number)
         .filter(|number| !recorded.contains(number))
         .collect()
-}
-
-/// Where a judgment the walk reached compares a place the state does not
-/// name, which leaves its rule's question without an answer.
-pub(crate) fn unresolved(sources: &Sources) -> Option<&NodePath> {
-    sources.unanswered.iter().find_map(|(_, why)| match why {
-        Unsupported::UnresolvedPlace(site) => Some(site),
-        _ => None,
-    })
 }
 
 /// Whether `walk`, which need not be over, proves each judgment of the

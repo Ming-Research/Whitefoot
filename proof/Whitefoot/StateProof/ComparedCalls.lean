@@ -154,10 +154,9 @@ theorem feet_compared {es fs ks : List CallEffect} {f e : CallEffect} (hf : f �
 variable {T K P : Type}
 
 /-- A contract read writes nothing. -/
-theorem footprint_reads [ContractReads K] {callee : Boundary T K} {args : List CallArg} {e : CallEffect}
+theorem footprint_reads [TypeSys T] [ContractReads K] {callee : Boundary T K} {args : List CallArg} {e : CallEffect}
     (h : e ∈ footprint callee args) : e.access.write = false := by
   unfold footprint footprintAt at h
-  obtain ⟨k, _, h⟩ := List.mem_flatMap.mp h
   obtain ⟨rd, _, h⟩ := List.mem_flatMap.mp h
   split at h
   · cases h
@@ -171,13 +170,14 @@ theorem footprint_reads [ContractReads K] {callee : Boundary T K} {args : List C
 
 section Compared
 
-variable [DecidableEq T] [ContractReads K] (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String)
+variable [DecidableEq T] [TypeSys T] [ContractReads K] (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String)
   (i : Nat) (site : CallSite) (callee : Boundary T K)
 
 /-- Whether effect `e` of the call chooses the place `x` the states compare: it
 is of the same argument, a contract read or an entry of the row by the same
 declared path, and a write where `x` is one; and its path stands and selects
-`x`'s place or one around it, or, for the value a lookup was made in, a part of
+`x`'s place or one around it, or it ends in a range past the length and selects
+that among the elements it has below it (`Realization.belowAt`), or, for the value a lookup was made in, a part of
 its path does and ends at that value: its one place, or the base of its
 range. -/
 def chosenBy (x : ComparedPart) (e : CallEffect) : Bool :=
@@ -188,8 +188,8 @@ def chosenBy (x : ComparedPart) (e : CallEffect) : Bool :=
   (if x.support then (List.range (e.access.path.steps.length + 1)).any fun n =>
       r.standsAt m fr fn i (e.access.path.upTo n) &&
         (r.selectedAt m fr fn i (e.access.path.upTo n)).any fun z => decide (z.storage = x.place)
-    else r.standsAt m fr fn i e.access.path &&
-      (r.placesAt m fr fn i e.access.path).any (·.covers x.place))
+    else (r.standsAt m fr fn i e.access.path && (r.placesAt m fr fn i e.access.path).any (·.covers x.place)) ||
+      (r.belowAt m fr fn i e.access.path).any fun z => z.places.any (·.covers x.place))
 
 /-- Whether an effect of the call chooses each place the states compare, but
 for the words a lookup reads. -/
@@ -208,14 +208,23 @@ private structure Chosen (r : Realization T P) (m : Machine P) (fr : Frame P) (f
     ∃ d p, x.declared = some d ∧ e.declared = some p ∧ writtenAs d p = true
   support : x.support = true → ∃ n z, r.standsAt m fr fn i (e.access.path.upTo n) = true ∧
     r.selectedAt m fr fn i (e.access.path.upTo n) = some z ∧ z.storage = x.place
-  place : x.support = false → r.standsAt m fr fn i e.access.path = true ∧
-    ∃ q ∈ r.placesAt m fr fn i e.access.path, q.covers x.place = true
+  place : x.support = false → ∃ z, ((r.standsAt m fr fn i e.access.path = true ∧
+    r.selectedAt m fr fn i e.access.path = some z) ∨ r.belowAt m fr fn i e.access.path = some z) ∧
+      ∃ q ∈ z.places, q.covers x.place = true
 
 private theorem of_any {α : Type} {o : Option α} {f : α → Bool} (h : o.any f = true) :
     ∃ x, o = some x ∧ f x = true := by
   cases o with
   | none => cases h
   | some x => exact ⟨x, rfl, h⟩
+
+omit [TypeSys T] in
+private theorem selected_of {a : CodePath} {q : Place} (h : q ∈ r.placesAt m fr fn i a) :
+    ∃ z, r.selectedAt m fr fn i a = some z ∧ q ∈ z.places := by
+  have h : q ∈ ((r.selectedAt m fr fn i a).map Sel.places).getD [] := h
+  cases e : r.selectedAt m fr fn i a with
+  | none => rw [e] at h; cases h
+  | some z => rw [e] at h; exact ⟨z, rfl, h⟩
 
 private theorem chosen_of {x : ComparedPart} {e : CallEffect} (h : chosenBy r m fr fn i site callee x e = true) :
     Chosen r m fr fn i site callee x e := by
@@ -244,8 +253,13 @@ private theorem chosen_of {x : ComparedPart} {e : CallEffect} (h : chosenBy r m 
     exact ⟨n, z, stands, hz, of_decide_eq_true ends⟩
   · rw [s] at placed
     simp only [Bool.false_eq_true, ↓reduceIte] at placed
-    obtain ⟨stands, some_⟩ := Bool.and_eq_true_iff.mp placed
-    exact ⟨stands, List.any_eq_true.mp some_⟩
+    rcases Bool.or_eq_true_iff.mp placed with placed | placed
+    · obtain ⟨stands, some_⟩ := Bool.and_eq_true_iff.mp placed
+      obtain ⟨q, hq, cov⟩ := List.any_eq_true.mp some_
+      obtain ⟨z, hz, hq⟩ := selected_of hq
+      exact ⟨z, .inl ⟨stands, hz⟩, q, hq, cov⟩
+    · obtain ⟨z, hz, some_⟩ := of_any placed
+      exact ⟨z, .inr hz, List.any_eq_true.mp some_⟩
 
 variable {args : List (String × Held)}
 
@@ -268,6 +282,50 @@ private theorem overlap_up {p q a b : Place} (hp : p.covers a = true) (hq : q.co
     rcases Bool.or_eq_true_iff.mp c with c | c
     · exact (up (ov_covers_trans hp c) hq).elim
     · exact (up hp (ov_covers_trans hq c)).elim
+
+/-- What two effects of a compared pair select is apart, of a range past the
+length what it has below. -/
+private theorem chosen_apart (h : ArgumentsApart r m fr fn i site callee args) {ea eb : CallEffect}
+    (pair : (ea, eb) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site) ∨
+      (eb, ea) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site))
+    (write : (ea.access.write || eb.access.write) = true) {x y : Sel} {p q : Place}
+    (hx : (r.standsAt m fr fn i ea.access.path = true ∧ r.selectedAt m fr fn i ea.access.path = some x) ∨
+      r.belowAt m fr fn i ea.access.path = some x)
+    (hy : (r.standsAt m fr fn i eb.access.path = true ∧ r.selectedAt m fr fn i eb.access.path = some y) ∨
+      r.belowAt m fr fn i eb.access.path = some y) (hp : p ∈ x.places) (hq : q ∈ y.places) : p.overlaps q = false := by
+  have turned : q.overlaps p = false → p.overlaps q = false := fun no => by
+    rw [Place.overlaps, Bool.or_comm]
+    exact no
+  have write' : (eb.access.write || ea.access.write) = true := by rw [Bool.or_comm]; exact write
+  have placed : ∀ {a : CodePath} {z : Sel} {o : Place}, r.selectedAt m fr fn i a = some z → o ∈ z.places →
+      o ∈ r.placesAt m fr fn i a := fun {a z o} hz mem => by
+    show o ∈ ((r.selectedAt m fr fn i a).map Sel.places).getD []
+    rw [hz]
+    exact mem
+  rcases hx with ⟨sx, hx⟩ | hx
+  · rcases hy with ⟨sy, hy⟩ | hy
+    · rcases pair with pr | pr
+      · exact h.apart ea eb pr write sx sy p (placed hx hp) q (placed hy hq)
+      · exact turned (h.apart eb ea pr write' sy sx q (placed hy hq) p (placed hx hp))
+    · exact turned ((h.below eb ea pair.symm write' y hy q hq).1 x (.inl ⟨sx, hx⟩) p hp)
+  · exact (h.below ea eb pair write x hx p hp).1 y hy q hq
+
+/-- What a writing effect selects covers no storage a part of the other's path
+ends at. -/
+private theorem chosen_around (h : ArgumentsApart r m fr fn i site callee args) {ea eb : CallEffect}
+    (pair : (ea, eb) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site) ∨
+      (eb, ea) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site))
+    (write : eb.access.write = true) {y z : Sel} {q : Place} {n : Nat}
+    (hy : (r.standsAt m fr fn i eb.access.path = true ∧ r.selectedAt m fr fn i eb.access.path = some y) ∨
+      r.belowAt m fr fn i eb.access.path = some y) (hq : q ∈ y.places)
+    (stands : r.standsAt m fr fn i (ea.access.path.upTo n) = true)
+    (hz : r.selectedAt m fr fn i (ea.access.path.upTo n) = some z) : q.covers z.storage = false := by
+  rcases hy with ⟨sy, hy⟩ | hy
+  · refine h.around ea eb pair write sy n z stands hz q ?_
+    show q ∈ ((r.selectedAt m fr fn i eb.access.path).map Sel.places).getD []
+    rw [hy]
+    exact hq
+  · exact (h.below eb ea pair.symm (by rw [write, Bool.true_or]) y hy q hq).2 n z stands hz
 
 private theorem compatible_of (h : ArgumentsApart r m fr fn i site callee args) {a b : ComparedPart}
     {ea eb : CallEffect} (ha : Chosen r m fr fn i site callee a ea) (hb : Chosen r m fr fn i site callee b eb) :
@@ -339,14 +397,14 @@ private theorem compatible_of (h : ArgumentsApart r m fr fn i site callee args) 
     have wb : b.writes = true := oneWrites.resolve_left (by simp [wa])
     obtain ⟨sb, web⟩ := hb.writes wb
     obtain ⟨n, z, stands, hz, ends⟩ := ha.support sa
-    obtain ⟨standsB, q, hq, cov⟩ := hb.place sb
-    have no := h.around ea eb pair web standsB n z stands hz q hq
+    obtain ⟨y, hy, q, hq, cov⟩ := hb.place sb
+    have no := chosen_around h pair web hy hq stands hz
     rw [ends] at no
     cases c : b.place.covers a.place with
     | false => rfl
     | true => rw [ov_covers_trans cov c] at no; cases no
   | false =>
-    obtain ⟨standsA, p, hp, covA⟩ := ha.place sa
+    obtain ⟨x, hx, p, hp, covA⟩ := ha.place sa
     cases sb : b.support with
     | true =>
       have wb : b.writes = false := by
@@ -355,25 +413,20 @@ private theorem compatible_of (h : ArgumentsApart r m fr fn i site callee args) 
         | true => rw [(hb.writes w).1] at sb; cases sb
       have wa : a.writes = true := oneWrites.resolve_right (by simp [wb])
       obtain ⟨n, z, stands, hz, ends⟩ := hb.support sb
-      have no := h.around eb ea pair.symm (ha.writes wa).2 standsA n z stands hz p hp
+      have no := chosen_around h pair.symm (ha.writes wa).2 hx hp stands hz
       rw [ends] at no
       cases c : a.place.covers b.place with
       | false => rfl
       | true => rw [ov_covers_trans covA c] at no; cases no
     | false =>
-      obtain ⟨standsB, q, hq, covB⟩ := hb.place sb
-      have no : p.overlaps q = false := by
-        rcases pair with pr | pr
-        · exact h.apart ea eb pr write standsA standsB p hp q hq
-        · have := h.apart eb ea pr (by rw [Bool.or_comm]; exact write) standsB standsA q hq p hp
-          rw [Place.overlaps, Bool.or_comm]
-          exact this
-      have no := overlap_up covA covB no
+      obtain ⟨y, hy, q, hq, covB⟩ := hb.place sb
+      have no := overlap_up covA covB (chosen_apart h pair write hx hy hp hq)
       show (!a.place.overlaps b.place) = true
       rw [no]
       rfl
 
-private theorem separated_of : ∀ {parts : List ComparedPart},
+/-- Parts any two of which are compatible are separated. -/
+theorem separated_of : ∀ {parts : List ComparedPart},
     (∀ a ∈ parts, ∀ b ∈ parts, a.compatible b = true) → ComparedPart.separated parts = true
   | [], _ => rfl
   | a :: rest, h => by
@@ -383,13 +436,17 @@ private theorem separated_of : ∀ {parts : List ComparedPart},
 
 /-- EFF-5's judgment of a call gives the states' comparison at the callee's
 entry, where each place the states compare is chosen by an effect chapter 9
-compares. `chosen` is what is left for the entry (#1992), and it is of the
-step and not of the program alone: the states take a place from the reference
-the step passed, and `chosen` asks that the path the call's node names stands
-in this store and selects that place. So it needs that the reference passed is
-the one the node names (`DescribeProof.reference_passed`) and that the
-positions have the values passed (`ArgumentsApart.positions`), besides that
-the two layouts select one place for one path. -/
+compares. `chosen` is of the step and not of the program alone: the states
+take a place from the reference the step passed, and `chosen` asks that the
+path the call's node names selects that place in this store, where it stands,
+or has it among the elements below the length, where it ends in a range past
+that (`Realization.belowAt`).
+
+The proof of an activation's entry does not use this theorem:
+`entryArgumentsApart` (`DescribeProof/EntryArguments.lean`) compares the places
+at the function's own first point. The fixtures use it to go from the judgment
+of one call to the states' comparison (`Fixtures/ComparedCalls.lean`,
+`Fixtures/EntryRanges.lean`). -/
 theorem comparedApart_of_apart {σ : StateSetting} {sig : EntrySig σ} {store : Store}
     {params : List (RootEntry σ.toRelSetting)} (h : ArgumentsApart r m fr fn i site callee args)
     (all : (comparisonParts σ sig store params).any (chosen r m fr fn i site callee) = true) :

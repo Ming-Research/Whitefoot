@@ -112,7 +112,7 @@ theorem ordinary (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.f
       intro q hq
       rcases List.mem_append.mp hq with hole | saved
       · exact left q hole
-      · obtain ⟨_, _, _, t, _, _, _, position⟩ := pending.2 q saved
+      · obtain ⟨_, _, _, t, _, _, _, position⟩ := pending.ready q saved
         exact here.dest_left saved (pending_unfrozen position) (Bool.and_eq_true_iff.mp position).1
     refine ⟨?_, ?_, here.pending targets pending, ?_⟩
     · refine ⟨fn, r, b, a, waits.point, waits.body, waits.state, ?_⟩
@@ -275,11 +275,11 @@ theorem transfer (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f
     exact waitsAt_kept reach run res habove (fun n _ => sameRow.root _ (older g hg n)) nd'
       (fun _ _ _ _ _ z _ _ => sameRow.root _ (older g hg z.name)) waiting
   · intro g hg above habove rest holes hrest pending
-    obtain ⟨⟨fn', j', b', a', hn, hb, hs, free⟩, ready⟩ := pending
-    refine ⟨⟨fn', j', b', a', hn, hb, hs, fun z hz valid x hx => ?_⟩, fun q hq => ?_⟩
+    obtain ⟨⟨fn', j', b', a', hn, hb, hs, free⟩, ready, distinct⟩ := pending
+    refine ⟨⟨fn', j', b', a', hn, hb, hs, fun z hz valid x hx => ?_⟩, fun i q hq => ?_, distinct⟩
     · rw [same.root _ (older g hg z.name)] at hx
       exact free z hz valid x hx
-    · obtain ⟨fa, ja, ba, t, h1, h2, h3, position⟩ := ready q hq
+    · obtain ⟨fa, ja, ba, t, h1, h2, h3, position⟩ := ready i q hq
       refine ⟨fa, ja, ba, t, h1, h2, h3, ?_⟩
       have low : ∀ k ∈ g :: rest, k ∈ callers := by
         intro k hk
@@ -287,13 +287,20 @@ theorem transfer (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f
         · exact hg
         · exact hrest k hk
       have named : Older f.act q.root := by
-        rcases typedAt_stack_root (pending_unfrozen position) (Bool.and_eq_true_iff.mp position).1 with ⟨k, hk, n, root⟩ | ⟨c, root⟩ | ⟨o, root⟩
+        rcases typedAt_stack_root (pending_unfrozen position) (Bool.and_eq_true_iff.mp position).1 with
+          ⟨k, hk, n, root⟩ | ⟨c, root⟩ | ⟨o, root⟩ | ⟨n, root⟩
         · rw [root]
           exact older k (low k hk) n
         · rw [root]
           exact True.intro
         · rw [root]
           exact True.intro
+        · have near := (StackOrder.destsBelow reach mem above habove q (List.mem_of_getElem? hq)).1
+          have top : f ∈ st.frames := by rw [stack]; exact List.mem_cons_self
+          have ids := ExitHistory.frame_ids reach run.2.1 mem
+          rw [root] at near ⊢
+          exact ⟨near.1.trans ((ids above habove).trans (ids f top).symm),
+            Nat.lt_of_le_of_lt (Nat.zero_le _) (older g hg n).2⟩
       have root : (R.valuedAt m).rootTy (g :: rest) (m.afterRow s store evs).store =
           (R.valuedAt m).rootTy (g :: rest) m.store := types (g :: rest) fun k hk => sub k (low k hk)
       rw [root, ExitOthers.pendingPosition_same same named]

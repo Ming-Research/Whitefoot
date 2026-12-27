@@ -43,9 +43,12 @@ def Named (R : Realized C P Ty) (fn : Nat) (x : String) (t : Ty) : Prop :=
     ∃ i, x = tempName "arg" i ∧ (paramTys R.prog fn)[i]? = some t
 
 /-- The types of the roots of the strands `xs`: of a frame's binding, what its
-function gives it, and of an object's state, the type `H` has of it. -/
+function gives it; of a binding of the entry's caller, the type its caller
+gives it; and of an object's state, the type `H` has of it. -/
 def TypedRoot (R : Realized C P Ty) (H : List (ObjId × Ty)) (xs : List (Strand P)) : Root → Ty → Prop
-  | .binding a x, t => ∃ y ∈ xs, ∃ c ∈ y.frames, c.act = a ∧ ∃ fn k, R.nodeOf c.point = some (fn, k) ∧ Named R fn x t
+  | .binding a x, t =>
+    (∃ y ∈ xs, ∃ c ∈ y.frames, c.act = a ∧ ∃ fn k, R.nodeOf c.point = some (fn, k) ∧ Named R fn x t) ∨
+      R.nodeOf.callerTy (.binding a x) = some t
   | .state o, t => (o, t) ∈ H
   | _, _ => False
 
@@ -140,7 +143,7 @@ theorem old_root {c : Frame P} (old : Old R m c) {fn k : Nat} (point : R.nodeOf 
     {t : Ty} (named : Named R fn x t) : TypedRoot R H m.strands (.binding c.act x) t := by
   obtain ⟨y, hy, g, hg, act, node⟩ := old
   obtain ⟨j, hj⟩ := node fn k point
-  exact ⟨y, hy, g, hg, act, fn, j, hj, named⟩
+  exact .inl ⟨y, hy, g, hg, act, fn, j, hj, named⟩
 
 /-- The activation of a frame that started a strand to be joined exists. -/
 theorem linked_live {K : Machine P → Prop} (reach : R.ReachedWith K m) {z : Strand P} (hz : z ∈ m.strands)
@@ -159,7 +162,9 @@ theorem TypedRoot.before {y : StrandId} (grows : Grows R H H' m y) (frames : Fra
       ∃ o t', r = .state o ∧ Creates R m y o t' := by
   cases r with
   | binding a x =>
-    obtain ⟨z, hz, c, hc, act, fn, k, point, named⟩ := root
+    rcases root with ⟨z, hz, c, hc, act, fn, k, point, named⟩ | outer
+    rotate_left
+    · exact .inl (.inr outer)
     subst act
     rcases frames z hz c hc with old | new
     · exact .inl (old_root old point named)
@@ -229,7 +234,10 @@ function gives it. -/
 theorem root_named {K : Machine P → Prop} (reach : R.ReachedWith K m) (frames : Frames R m m₂) {y : Strand P}
     (hy : y ∈ m.strands) {f : Frame P} (hf : f ∈ y.frames) {fn j : Nat} (point : R.nodeOf f.point = some (fn, j))
     {x : String} {t : Ty} (root : TypedRoot R H m₂.strands (.binding f.act x) t) : Named R fn x t := by
-  obtain ⟨z, hz, c, hc, act, fn', k, there, named⟩ := root
+  rcases root with ⟨z, hz, c, hc, act, fn', k, there, named⟩ | outer
+  rotate_left
+  · rw [StackOrder.callerTy_none reach hy hf x] at outer
+    cases outer
   rcases frames z hz c hc with ⟨y', hy', g, hg, same, node⟩ | new
   · obtain ⟨j', at_⟩ := node fn' k there
     obtain ⟨_, rfl⟩ := ExitActs.frames_unique reach hy' hy hg hf (same.trans act)
@@ -257,7 +265,7 @@ theorem goodHeld_handle {tc : TypeCells Ty} {ty : Ty} {o : ObjId}
 /-! ## What a control writes -/
 
 /-- The typed handles a control takes from its row to where it puts them: those
-of a new state, of the arguments it binds and of a returned value, each value
+of a new state, of the arguments it binds and of the returned values, each value
 at the type the function `b` or the callee declares, and the object of a
 further handle or of a begun statement, at the state type of the handle it was
 read from. -/
@@ -265,7 +273,7 @@ def handlesCarried (tc : TypeCells Ty) (prog : OwnProgram Ty) (b : Body Ty) : Ev
   | .share _ _ t, .create _ _ v _ _ => typedHandles tc t v
   | .call f _ _ _ false, .call _ args _ _ | .update _ f _ _, .call _ args _ _ | .start f _ _, .start _ args _ _ _ =>
     handlesPassed tc prog f args
-  | .ret _ _, .ret [v] => (b.result.map (typedHandles tc · v)).getD []
+  | .ret _ _, .ret vs => (b.results.zip vs).flatMap fun (t, v) => typedHandles tc t v
   | .handle _ h, .share o _ _ | .atomicBegin _ h _, .atomicBegin o _ _ =>
     (((b.placeTy tc h).bind tc.state).map (o, ·)).toList
   | _, _ => []

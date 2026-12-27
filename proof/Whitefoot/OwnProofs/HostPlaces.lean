@@ -105,7 +105,7 @@ structure HostCall (d : RowDone C P Ty) (dest : Place) (writes : List Place) whe
     y.2 = some t ∧ d.store.get? y.1 = some (.owned v) ∧ fitsTy d.R.tc t v = true
   apart : writes.Pairwise fun q r => q.overlaps r = false
   typed : hostWritesTyped d.R.tc cb d.store hs = true
-  kind : (∃ eargs x, e = .call f eargs ws (some x) false ∧ dest = Place.binding d.f.act x) ∨
+  kind : (∃ eargs x, e = .call f eargs ws [x] false ∧ dest = Place.binding d.f.act x) ∨
     ∃ p eargs v, e = .update p f eargs ws ∧
       resolvePlace d.R.tc d.b (d.R.val d.m d.f) d.store d.f.act p = some (.one dest) ∧
       updateMatches d.context (d.R.val d.m d.f) d.store d.f.act d.input
@@ -216,10 +216,10 @@ theorem host_call (d : RowDone C P Ty) {name : String} {args : List Owned} {wait
 
 /-- A call binds the name it gives its result, and leaves it live. -/
 theorem call_live {c : Ctx Ty} {a : AState Ty} {fa : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
-    {name : String} : name ∈ (evStep c a (.call fa args ws (some name) false)).1.live := by
-  obtain ⟨u, eq⟩ : ∃ u, (evStep c a (.call fa args ws (some name) false)).1 =
+    {name : String} : name ∈ (evStep c a (.call fa args ws [name] false)).1.live := by
+  obtain ⟨u, eq⟩ : ∃ u, (evStep c a (.call fa args ws [name] false)).1 =
       (writeEffect c u (wholeOf name)).bind name := by
-    show ∃ u, (callStep c a args ws (some name)).1 = (writeEffect c u (wholeOf name)).bind name
+    show ∃ u, (callStep c a args ws [name]).1 = (writeEffect c u (wholeOf name)).bind name
     unfold callStep
     generalize args.foldl _ (a, ([] : List OwnRejection)) = z
     cases z
@@ -456,20 +456,20 @@ theorem source_apart (stack : d.st.frames = d.f :: callers)
     obtain ⟨y, hy, below⟩ := foot
     exact (List.pairwise_cons.mp order.opened).1 y hy opened below
 
-/-- A place the running frame may write overlaps no place in a state that every
-write of its row is apart from, where a frame below has that state open. -/
+/-- A place the running frame may write overlaps no place in a root outside
+the frame that every write of its row is apart from, if a frame below has the
+state such a place is in open. -/
 theorem source_off (stack : d.st.frames = d.f :: callers)
     (src : UpdateReturn.Source d.b d.f.act live (StateHeld.Opened d.R d.f) d.m.store q)
-    (away : (WaitingKept.limits d).apart z) {o : ObjId} (state : z.root = .state o)
-    (low : ∃ x ∈ callers, StateHeld.Opened d.R x) : q.overlaps z = false := by
+    (away : (WaitingKept.limits d).apart z) (plain : ∀ c, z.root ≠ .constant c)
+    (own : ∀ y, z.root ≠ .binding d.f.act y)
+    (low : ∀ o, z.root = .state o → ∃ x ∈ callers, StateHeld.Opened d.R x) : q.overlaps z = false := by
   by_cases same : q.root = z.root
   case neg => exact ov_overlaps_of_root same
-  rcases src with entry | ⟨y, root, _⟩ | ⟨_, _, opened⟩
-  · exact away.2 q entry fun c h => by
-      rw [same, state] at h
-      cases h
-  · cases root.symm.trans (same.trans state)
-  · obtain ⟨x, hx, other⟩ := low
+  rcases src with entry | ⟨y, root, _⟩ | ⟨o, root, opened⟩
+  · exact away.2 q entry fun c h => plain c (same.symm.trans h)
+  · exact (own y (same.symm.trans root)).elim
+  · obtain ⟨x, hx, other⟩ := low o (same.symm.trans root)
     have order := (WaitingWrites.order_of d.reached d.running.2.1 d.running.2.2.1).opened
     rw [stack] at order
     exact ((List.pairwise_cons.mp order).1 x hx opened other).elim

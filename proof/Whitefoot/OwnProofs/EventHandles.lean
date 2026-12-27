@@ -582,7 +582,7 @@ theorem arm_kept (S : Here d pre e post s prior) (typed : Typed d.R H d.m)
 
 /-! ## A self-tail call -/
 
-theorem tail_kept {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace Ty)} {dest : Option String}
+theorem tail_kept {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace Ty)} {dest : List String}
     (S : Here d pre (.call fn args writes dest true) post s prior) (typed : Typed d.R H d.m)
     (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (sound : Sound d.toRowRun H s)
     (kept : (Handed d.toRowRun pre (.call fn args writes dest true)).all

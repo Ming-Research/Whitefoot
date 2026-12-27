@@ -2,7 +2,7 @@
 //! under the draft's rules [REL-3, INV-2]. Each verdict expected here is read
 //! from the rule its test names, never from what the checker gave.
 
-use super::{LOOSE, MAIN, judge};
+use super::{MAIN, judge};
 use crate::{CompilationFailureKind, RuleSet};
 
 /// What the rules say of a program.
@@ -11,8 +11,7 @@ enum Want {
     Accepted,
     /// A source rejection citing this rule.
     Rejected(&'static str),
-    /// A rejection of a postcondition no exit selects: the draft's REL-5, or
-    /// the active FN-9 it renumbers where the active checker gives it.
+    /// A rejection of a postcondition no exit selects [REL-5].
     NoExit,
     /// The program breaks an invariant it owes: any verdict but acceptance is
     /// sound, a stop as unsupported included.
@@ -60,8 +59,7 @@ fn each(programs: &[(&str, &str, Want)]) {
     let mut wrong = Vec::new();
     for (name, functions, want) in programs {
         let pair = if functions.contains("Pair<") { PAIR } else { "" };
-        let loose = if functions.contains("Loose") { LOOSE } else { "" };
-        let verdict = judge(&format!("{TYPES}{pair}{loose}{functions}{MAIN}"), RuleSet::Draft);
+        let verdict = judge(&format!("{TYPES}{pair}{functions}{MAIN}"), RuleSet::Draft);
         let right = match (&verdict, want) {
             (Ok(()), Want::Accepted) => true,
             (Err(failure), Want::Rejected(rule)) => {
@@ -75,7 +73,7 @@ fn each(programs: &[(&str, &str, Want)]) {
                     && text.contains("mechanical_fix: ")
             }
             (Err(failure), Want::NoExit) => {
-                failure.kind_name() == Some("NoSelectedNormalExit") && matches!(failure.rule_id(), Some("REL-5" | "FN-9"))
+                (failure.kind_name(), failure.rule_id()) == (Some("NoSelectedNormalExit"), Some("REL-5"))
             }
             (Err(failure), Want::NotAccepted) => {
                 failure.kind() == CompilationFailureKind::Unsupported
@@ -91,51 +89,34 @@ fn each(programs: &[(&str, &str, Want)]) {
     assert!(wrong.is_empty(), "{} of {}:\n{}", wrong.len(), programs.len(), wrong.join("\n"));
 }
 
-/// The end of a function that keeps the active verdict for its parameter of
-/// the type [`LOOSE`] declares.
-const KEPT: &str = "  for (k in 0_u64..count) {
-    if k < out^.len {
-      set out^[k] = k;
-    }
-  }
-  return unit;
-}
-";
-
 /// [REL-3, INV-2] Two formations of one function, or the states of two atomic
-/// statements, are different obligations, whatever their types declare first. A
-/// function that keeps the active verdict is not accepted where one is broken
-/// and only the other has an active record.
+/// statements, are different obligations, whatever their types declare first:
+/// one that holds answers for none beside it.
 #[test]
-fn a_record_of_one_type_answers_for_no_other_type() {
-    let kept = |before: &str| {
-        format!("fn kept(loose: Loose, out: &[u64], count: u64) -> result: unit writes(out) {{\n{before}{KEPT}")
-    };
-    let shared = |before: &str| {
-        format!(
-            "fn kept(loose: Loose, one: Shared<Sealed>, two: Shared<Pair<u64>>, out: &[u64], count: u64) -> result: unit writes(out) waits {{\n{before}{KEPT}"
-        )
+fn a_formation_of_one_type_answers_for_no_other_type() {
+    let kept = |body: &str| format!("fn kept() -> result: unit pure {{\n{body}  return unit;\n}}\n");
+    let shared = |body: &str| {
+        format!("fn kept(one: Shared<Sealed>, two: Shared<Pair<u64>>) -> result: unit pure waits {{\n{body}  return unit;\n}}\n")
     };
     let broken = "  let bad = Pair<u64>(first: 5_u64, second: 3_u64);\n";
     let whole = "  let good = Sealed(value: 1_u64);\n";
     let hold = "  atomic a = &one {\n    set a^.value = 1_u64;\n  }\n";
     let spoil = "  atomic b = &two {\n    set b^.second = 3_u64;\n    set b^.first = 5_u64;\n  }\n";
     each(&[
-        ("a formation alone", &kept(broken), Want::NotAccepted),
-        ("a formation after a recorded one", &kept(&format!("{whole}{broken}")), Want::NotAccepted),
-        ("a formation before a recorded one", &kept(&format!("{broken}{whole}")), Want::NotAccepted),
-        ("the recorded formation alone", &kept(whole), Want::Accepted),
-        ("an atomic state alone", &shared(spoil), Want::NotAccepted),
-        ("an atomic state after a recorded one", &shared(&format!("{hold}{spoil}")), Want::NotAccepted),
-        ("the recorded atomic state alone", &shared(hold), Want::Accepted),
+        ("a formation alone", &kept(broken), Want::Rejected("REL-6")),
+        ("a formation after one that holds", &kept(&format!("{whole}{broken}")), Want::Rejected("REL-6")),
+        ("a formation before one that holds", &kept(&format!("{broken}{whole}")), Want::Rejected("REL-6")),
+        ("the formation that holds alone", &kept(whole), Want::Accepted),
+        ("an atomic state alone", &shared(spoil), Want::Rejected("REL-6")),
+        ("an atomic state after one that holds", &shared(&format!("{hold}{spoil}")), Want::Rejected("REL-6")),
+        ("the atomic state that holds alone", &shared(hold), Want::Accepted),
     ]);
 }
 
-/// [REL-3] A type's invariants are owed each on its own: one the active checker
-/// records answers for none beside it that only the new checker forms, a sum of
-/// two fields, whichever is declared first.
+/// [REL-3] A type's invariants are owed each on its own: one that holds
+/// answers for none beside it, whichever is declared first.
 #[test]
-fn a_recorded_invariant_answers_for_no_other_of_its_type() {
+fn an_invariant_that_holds_answers_for_no_other_of_its_type() {
     let small = "  invariant small(it): it.a <= 30_u64;\n";
     let wide = "  invariant wide(it): it.a + it.b <= 40_u64;\n";
     let mixed = |invariants: [&str; 2], b: u64| {
@@ -145,43 +126,42 @@ fn a_recorded_invariant_answers_for_no_other_of_its_type() {
   b: u64;
 {}}}
 
-fn kept(loose: Loose, out: &[u64], count: u64) -> result: unit writes(out) {{
+fn kept() -> result: unit pure {{
   let it = Mixed(a: 20_u64, b: {b}_u64);
-{KEPT}",
+  return unit;
+}}
+",
             invariants.concat()
         )
     };
     each(&[
-        ("the recorded one first", &mixed([small, wide], 21), Want::NotAccepted),
-        ("the recorded one second", &mixed([wide, small], 21), Want::NotAccepted),
-        ("the recorded one alone", &mixed([small, ""], 21), Want::Accepted),
+        ("the one that holds first", &mixed([small, wide], 21), Want::Rejected("REL-6")),
+        ("the one that holds second", &mixed([wide, small], 21), Want::Rejected("REL-6")),
+        ("both hold", &mixed([small, wide], 20), Want::Accepted),
+        ("the one that holds alone", &mixed([small, ""], 21), Want::Accepted),
     ]);
 }
 
 /// [REL-3] A range invariant the type itself declares is owed at each kind of
-/// position in a function that keeps the active verdict too.
+/// position.
 #[test]
-fn an_own_range_invariant_is_owed_where_the_active_verdict_stays() {
+fn an_own_range_invariant_is_owed_at_each_kind_of_position() {
     let spoil = "set z^.cells[0_u64] = 1_u64;";
     each(&[
         (
             "the edge of an atomic block",
-            &format!(
-                "fn kept(loose: Loose, state: Shared<Zeroes>, out: &[u64], count: u64) -> result: unit writes(out) waits {{\n  atomic z = &state {{\n    {spoil}\n  }}\n{KEPT}"
-            ),
-            Want::NotAccepted,
+            &format!("fn kept(state: Shared<Zeroes>) -> result: unit pure waits {{\n  atomic z = &state {{\n    {spoil}\n  }}\n  return unit;\n}}\n"),
+            Want::Rejected("REL-6"),
         ),
         (
             "an exit",
-            &format!("fn kept(loose: Loose, z: &Zeroes, out: &[u64], count: u64) -> result: unit writes(z), writes(out) {{\n  {spoil}\n{KEPT}"),
-            Want::NotAccepted,
+            &format!("fn kept(z: &Zeroes) -> result: unit writes(z) {{\n  {spoil}\n  return unit;\n}}\n"),
+            Want::Rejected("REL-6"),
         ),
         (
             "a formation",
-            &format!(
-                "fn kept(loose: Loose, out: &[u64], count: u64) -> result: unit writes(out) {{\n  let cells = array_filled::<u64, 2>(value: 1_u64);\n  let z = Zeroes(cells: cells);\n{KEPT}"
-            ),
-            Want::NotAccepted,
+            "fn kept() -> result: unit pure {\n  let cells = array_filled::<u64, 2>(value: 1_u64);\n  let z = Zeroes(cells: cells);\n  return unit;\n}\n",
+            Want::Rejected("REL-6"),
         ),
     ]);
 }

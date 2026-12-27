@@ -492,7 +492,7 @@ end Spared
 
 /-! ## From the moment to the arrival -/
 
-variable {R : Reader} {src : SourceProgram} {env : Env}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 
 /-- The records a row makes after others are the last events of its trace. -/
 theorem afterRow_more {P : Type} {n : Machine P} (recording : n.record = true) (s : StrandId) (store : Store)
@@ -619,17 +619,17 @@ theorem owed_places {r : StrandReach} {gone : List Root} {rel : List (Place × (
   the scopes that a state on the way has no more.
 - What the binding holds at the machine it held at the moment, or both hold an
   owned value. -/
-theorem moment_back {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
+theorem moment_back {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
     (arrives : Reader.Arrives (m :: prior) s f) {t : MomentView} {ends : List Root}
     (moment : R.Moment src m prior s f t ends) (state : State (R.setting src)) (x : String) :
     (Kernel.refValid m.trace (.binding f.readAct x) = true →
       Kernel.refValid (t.trace.push ⟨[], .scopeEnd (endedIn state f.readAct ends), [], false⟩) (.binding f.readAct x) = true) ∧
     ∀ held, m.store.root? (.binding f.readAct x) = some held →
       RootAlike (t.store.root? (.binding f.readAct x)) (some held) := by
-  have good : ∀ n, Reaches (R.code src) env (Machine.start (R.code src)) n →
-      (w.realized src env).Reached n ∧ (w.realized src env).AgreedRun n := fun n reach => owned_reached h free reach
+  have good : ∀ n, Reaches (R.started src start received) env (Machine.start (R.started src start received)) n →
+      (w.realized src env start received).Reached n ∧ (w.realized src env start received).AgreedRun n := fun n reach => owned_reached h free reach
   -- A row of the activation is of its own frame.
   have coming : ∀ (n : Machine SourcePt) (rest : List (Machine SourcePt)), (n :: rest) <:+ prior → ∀ g : Frame SourcePt,
       Ready n s g → g.readAct = g.act := fun n rest sub g there =>
@@ -658,16 +658,16 @@ theorem moment_back {w : Witness R} {permits : HostPermits} (h : DescribePremise
     have owned := (good n reach).1
     have record := ExitHistory.recording owned
     have own : g.act = f.readAct := (coming n earlier row.before g row.ready).symm.trans row.own
-    have mine : stepBy (R.code src) env n s = some n1 := by
+    have mine : stepBy (R.started src start received) env n s = some n1 := by
       by_cases same : from_ = .strand s
       · subst same
         exact step
-      · have away := not_supplied (R := w.realized src env) row.running (ready_away row.ready row.running) step
-        exact absurd (record_kept (R := w.realized src env) owned row.running same away step live1) changed
+      · have away := not_supplied (R := w.realized src env start received) row.running (ready_away row.ready row.running) step
+        exact absurd (record_kept (R := w.realized src env start received) owned row.running same away step live1) changed
     obtain ⟨st1, callers, found1, mode1, frames1, owes, store1, scopes, trace1, quiet1, scopeEnds⟩ :=
       exit_step record row.ready row.running row.row mine
     obtain ⟨st2, found2, _, _, since, new, trace2, quiet2, owed⟩ :=
-      runs_since (R := w.realized src env) (act := f.readAct) good found1 mode1 frames1 own prior m ex sub ready.1
+      runs_since (R := w.realized src env start received) (act := f.readAct) good found1 mode1 frames1 own prior m ex sub ready.1
         fun n2 rest sub2 size g2 own2 there => row.last n2 rest sub2 (by simp only [List.length_cons] at size; omega) g2
           ((coming n2 rest sub2 g2 there).trans own2) there
     have nothing : st2.pending = [] := by
@@ -754,7 +754,7 @@ theorem moment_back {w : Witness R} {permits : HostPermits} (h : DescribePremise
       have there := newest_reached (execution_suffix (m :: prior) n' later ex sub)
       rw [← read_own h free there found (by rw [frames]; exact List.mem_cons_self), read]
     obtain ⟨_, _, _, _, since, new, trace, quiet, _⟩ :=
-      runs_since (R := w.realized src env) (act := f.readAct) good found mode frames own prior m ex sub ready.1
+      runs_since (R := w.realized src env start received) (act := f.readAct) good found mode frames own prior m ex sub ready.1
         fun n2 rest sub2 size g2 own2 there => row.last n2 rest sub2 (by omega) g2
           ((coming n2 rest sub2 g2 there).trans own2) there
     refine ⟨plain n'.trace new trace quiet, fun held there => ?_⟩
@@ -766,9 +766,9 @@ theorem moment_back {w : Witness R} {permits : HostPermits} (h : DescribePremise
 
 /-- A reference of the state's roots that is valid at an arrival's machine is
 valid at each arrival that counts references as its moment does. -/
-theorem moment_from {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
+theorem moment_from {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
     (arrives : Reader.Arrives (m :: prior) s f) {t : MomentView} {ends : List Root}
     (moment : R.Moment src m prior s f t ends) {a : ArrivalAt (R.setting src)}
     (valid : R.ValidIn src f.readAct t ends (SPt.of f.point) a) :

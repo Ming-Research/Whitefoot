@@ -393,7 +393,7 @@ theorem joining_writes {C : Type} [Code C P] {c : C} {env : Env} {n : Machine P}
   · cases h
   split at h
   · rename_i m₃ h₃
-    simp only [reduceCells] at h₃
+    simp only [reduceCells_nil] at h₃
     cases h₃
     split at h
     · rename_i m₄ h₄
@@ -724,7 +724,8 @@ theorem atomic_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g :
   obtain rfl := Option.some.inj (hs.symm.trans hs0)
   have stored : (commit n e).store = m.store := StackOrder.atomic_store (u := n) live hs running unspent hp hm hss
   obtain ⟨X, strands, xid, _, _, _, _, _, kind⟩ :=
-    Strands.atomic_strands live hs running unspent hp hm hfr hss
+    Strands.atomic_strands live hs running unspent hp hm hfr
+      ((reached_strands reach.1 reach.2.2.1).held_alone hs hm) hss
   have strands : (commit n e).strands = Strands.setL m.strands X := strands
   have own := own_strand hfrom strands (xid.trans sid)
   rcases kind with ⟨_, stack, _⟩ | ⟨holding, _, stack⟩

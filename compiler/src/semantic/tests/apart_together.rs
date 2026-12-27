@@ -8,6 +8,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
+use super::super::active_rules::ActiveRules;
 use super::super::loop_permission::{LoopDenial, LoopVerdict};
 use super::super::model::CheckedFunction;
 use super::super::permission::{
@@ -1008,6 +1009,7 @@ fn asked(source: &str, ask: AskCertificates<'_>) -> FunctionPermissions {
     accepted(source, |data| {
         let functions = &data.functions;
         let (table, _) = analyze_permission(
+            ActiveRules::of(crate::RuleSet::Active).expect("the active rules"),
             functions,
             &signatures_of(functions),
             &NoHandles,

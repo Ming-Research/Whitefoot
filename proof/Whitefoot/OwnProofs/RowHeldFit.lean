@@ -1012,7 +1012,7 @@ theorem restore_core (law : LawfulCells tc)
               simp only [Bool.false_or]
               have entry : s0.get j = some (.agg false 1 qs) := by
                 unfold Sparse.get
-                rw [hj]
+                rw [hj, Sparse.fits_numbers s0 0 hb.2]
                 cases qs with
                 | nil => exact absurd rfl hne
                 | full a b => rfl
@@ -1642,7 +1642,10 @@ theorem own_of_typed (d : RowContext C P Ty) {s : Store} {x : String} {T : Ty}
     (hT : d.R.rootTy d.st.frames s (.binding d.f.act x) = some T) : d.b.decl? x = some (T, .own) := by
   simp only [Realized.rootTy, stackRootTy] at hT
   cases hf : d.st.frames.find? (·.act == d.f.act) with
-  | none => simp [hf] at hT
+  | none =>
+    obtain ⟨_, _, _, _, _, callers, stack⟩ := d.running
+    have away := List.find?_eq_none.mp hf d.f (by rw [stack]; exact List.mem_cons_self)
+    simp at away
   | some g =>
     have hg : g ∈ d.st.frames := List.mem_of_find?_eq_some hf
     have ha : g.act = d.f.act := by simpa using List.find?_some hf

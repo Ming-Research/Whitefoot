@@ -22,7 +22,7 @@ theorem RowContext.entry_unfrozen (d : RowContext C P Ty) {e : RowEntry} (mem : 
   rw [stack] at below
   have all := d.history.agree.2 d.running.2.1 d.strand d.st d.running.2.2.1
   rw [d.running.2.2.2.1, stack] at all
-  exact writesNotFrozen d.reached callers [] d.f _ all.2 below d.fn d.j d.b d.point d.body z
+  exact writesNotFrozen callers [] d.f _ all.2 below d.fn d.j d.b d.point d.body z
     (WriteSource.entry_place mem writes selected)
 
 /-- Neither is a place the row's control writes later: a result goes to a

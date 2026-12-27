@@ -192,6 +192,10 @@ theorem no_later_runnable {body : List Tree} (none' : firstRunnable body 0 = non
     rw [none'] at found
     cases found
 
+theorem entry_phase (g : SourceFn) : (entryOf g).phase = 0 := by
+  unfold entryOf entryWith
+  split <;> rfl
+
 theorem entry_cases (f : SourceFn) :
     Runnable f.body (entryOf f).pos ∨ (firstRunnable f.body 0 = none ∧ (entryOf f).pos = [0]) := by
   unfold entryOf entryWith
@@ -303,24 +307,17 @@ theorem edges_apart (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
     rw [one, two] at this
     exact this.symm
 
-/-- Each edge from a reached point starts at a statement that runs and arrives
-at one, passing the header its point has, and not at the function's first
-point. -/
-theorem live_arrives (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) :
-    ∀ e ∈ liveEdges prm sp src f, Good f.body ((e.dst.pos, e.dst.phase), e.passed) ∧
-      e.dst.fn = f.name ∧ e.dst.caller = none ∧ Later f.body ((e.dst.pos, e.dst.phase), e.passed) := by
+/-- Each edge from a reached point starts at a statement that runs. -/
+theorem live_runs (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) :
+    ∀ e ∈ liveEdges prm sp src f, Runnable f.body e.src.pos := by
   have rest : ∀ e ∈ (fnEdges prm sp src f).2,
-      e ∈ symEdgesOf prm sp src f e.src ∧ e.src.fn = f.name ∧ e.src.caller = none ∧
-        (Runnable f.body e.src.pos → Good f.body ((e.dst.pos, e.dst.phase), e.passed) ∧
-          e.dst.fn = f.name ∧ e.dst.caller = none ∧ Later f.body ((e.dst.pos, e.dst.phase), e.passed)) := by
+      e ∈ symEdgesOf prm sp src f e.src ∧ (Runnable f.body e.src.pos → Runnable f.body e.dst.pos) := by
     intro e h
     rw [fnEdges_eq] at h
     obtain ⟨mem, noExit⟩ := List.mem_filter.1 h
-    obtain ⟨here, fn, caller, leaves⟩ := edge_at prm sp src f mem
-    refine ⟨here, fn, caller, fun run => ?_⟩
+    obtain ⟨here, _, _, leaves⟩ := edge_at prm sp src f mem
     have none' : e.exit = none := by simpa using noExit
-    obtain ⟨good, dfn, dcaller, later⟩ := leaves.2 run none'
-    exact ⟨good, dfn.trans fn, dcaller caller, later⟩
+    exact ⟨here, fun run => (leaves.2 run none').1.2⟩
   have dead : ∀ e ∈ (fnEdges prm sp src f).2, e.src = entryOf f → Runnable f.body e.src.pos := by
     intro e h same
     rcases entry_cases f with run | ⟨none', at0⟩
@@ -336,14 +333,40 @@ theorem live_arrives (prm : RowParams) (sp : SourceStateParams σ) (src : Source
       rcases from' with h | h
       · exact dead e he h
       · exact h
-    exact .inr ((rest e he).2.2.2 run).1.2
+    exact .inr ((rest e he).2 run)
   intro e h
   obtain ⟨mem, live⟩ := List.mem_filter.1 h
-  have run : Runnable f.body e.src.pos := by
-    rcases reached e.src (List.contains_iff_mem.1 live) with h | h
-    · exact dead e mem h
-    · exact h
-  exact (rest e mem).2.2.2 run
+  rcases reached e.src (List.contains_iff_mem.1 live) with h | h
+  · exact dead e mem h
+  · exact h
+
+theorem live_leaves (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) {e : SymEdge σ}
+    (h : e ∈ liveEdges prm sp src f) :
+    Good f.body ((e.dst.pos, e.dst.phase), e.passed) ∧ e.dst.fn = f.name ∧ e.dst.caller = none ∧
+      Later f.body ((e.dst.pos, e.dst.phase), e.passed) ∧
+      Enters f.body e.src.pos e.src.phase e.dst.pos e.dst.phase := by
+  have run := live_runs prm sp src f e h
+  have h := (List.mem_filter.1 h).1
+  rw [fnEdges_eq] at h
+  obtain ⟨mem, noExit⟩ := List.mem_filter.1 h
+  obtain ⟨_, fn, caller, leaves⟩ := edge_at prm sp src f mem
+  obtain ⟨good, dfn, dcaller, rest⟩ := leaves.2 run (by simpa using noExit)
+  exact ⟨good, dfn.trans fn, dcaller caller, rest⟩
+
+/-- Each edge from a reached point arrives at a statement that runs, passing
+the header its point has, and not at the function's first point. -/
+theorem live_arrives (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) :
+    ∀ e ∈ liveEdges prm sp src f, Good f.body ((e.dst.pos, e.dst.phase), e.passed) ∧
+      e.dst.fn = f.name ∧ e.dst.caller = none ∧ Later f.body ((e.dst.pos, e.dst.phase), e.passed) := by
+  intro e h
+  obtain ⟨good, fn, caller, later, _⟩ := live_leaves prm sp src f h
+  exact ⟨good, fn, caller, later⟩
+
+/-- An edge from a reached point gets past no statement without a block that
+it does not start at. -/
+theorem live_enters (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) {e : SymEdge σ}
+    (h : e ∈ liveEdges prm sp src f) : Enters f.body e.src.pos e.src.phase e.dst.pos e.dst.phase :=
+  (live_leaves prm sp src f h).2.2.2.2
 
 /-! ## The parts of a function's table -/
 

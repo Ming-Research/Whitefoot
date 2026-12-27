@@ -430,16 +430,22 @@ theorem atomicBegin {o : ObjId} {hd : Atomic} {n : P}
     · split at hss
       · rename_i M2 began
         cases hss
-        simp only [beginStatement] at began
+        rw [begins_alone T.reach.1 T.running T.res] at began
+        simp only [beginStatements] at began
         split at began
+        · cases began
+        rename_i first
+        cases began
+        simp only [beginStatement] at first
+        split at first
         · rename_i ob found
-          split at began
+          split at first
           · rename_i some_
-            cases began
+            cases first
             exact (((Moves.more found (by simpa using some_)).trans (.emit _ _ _)).trans (.setStrand _ _)).weaken
               (fun _ h => h) (fun _ h => h) fun q => by simp
-          · cases began
-        · cases began
+          · cases first
+        · cases first
       · cases hss
   refine T.count.same T.live T.nodup (T.moves.trans mv) T.row.hmem rfl (by exact rfl) strands rfl rfl ?_ (fun q => ?_)
     (fun _ h => h) T.row.hpend0 T.row.hpend0 T.going (fun g hg => ?_) (fun i hi => by cases hi) back
@@ -448,7 +454,11 @@ theorem atomicBegin {o : ObjId} {hd : Atomic} {n : P}
   · rw [T.kids_eq]
     simp [kids, awaited]
   · rw [T.unmarked]
-    simp [mark, Mode.begun, free, Control.carriedHandles, List.count_singleton]
+    have alone := begins_alone T.reach.1 T.running T.res
+    by_cases same : o = q
+    · subst same
+      simp [mark, Mode.begun, alone, free, Control.carriedHandles]
+    · simp [mark, Mode.begun, alone, free, Control.carriedHandles, same, Ne.symm same]
   · rw [T.row.hfr] at hg
     exact ⟨g, hg, rfl⟩
 
@@ -786,13 +796,15 @@ passed handles, at the types the callee's function gives its bindings. -/
 theorem Taken.arguments {entry : P} {args : List (String × Held)} {a : ActId}
     (T : Taken R m st f callers u evs ctl M1 fn j b node hist hist' m₂)
     (is : (∃ dests n, ctl = .call entry args dests n) ∨ ∃ dest n w, ctl = .start entry args dest n w)
-    (fresh : a ∉ m.store.acts)
+    (fresh : a ∉ m.store.acts) (inner : a ≠ ([], 0))
     (frames : ∀ y ∈ m₂.strands, ∀ g ∈ y.frames, g.act = a →
       g.point = entry ∨ ∃ y ∈ m.strands, ∃ g ∈ y.frames, g.act = a) :
     ∀ H, hist' = some H → ∀ x v, (x, v) ∈ args → ∀ t, TypedRoot R H m₂.strands (.binding a x) t →
       GoodHeld R.tc H t v := by
   intro H eq x v mem t root
-  obtain ⟨z, hz, c, hc, act, fn₀, k, point, named⟩ := root
+  rcases root with ⟨z, hz, c, hc, act, fn₀, k, point, named⟩ | outer
+  rotate_left
+  · simp [NodeMap.callerTy, inner] at outer
   rcases frames z hz c hc act with here | ⟨y, hy, g, hg, act⟩
   · obtain ⟨g, e, at_, names, last, same⟩ : ∃ g e, R.nodeOf entry = some (g, 0) ∧
         args.map Prod.fst = ((R.prog[g]?).map Body.boundNames).getD [] ∧ node.evs.getLast? = some e ∧
@@ -843,7 +855,11 @@ theorem call {entry resume : P} {args : List (String × Held)} {dests : List Pla
       exact Nat.lt_irrefl _ less
     · cases mem
   have good := T.arguments (args := args) (entry := entry) (a := (f.origin, (M1.counts f.origin).acts))
-    (.inl ⟨_, _, rfl⟩) (fun mem => fresh (by rw [T.row.hM1, T.kept.acts]; exact mem)) (fun y hy g hg act => by
+    (.inl ⟨_, _, rfl⟩) (fun mem => fresh (by rw [T.row.hM1, T.kept.acts]; exact mem)) (fun eq => by
+      -- the origin has run an activation, so the callee's is not the first there
+      have some_ := (FrameStep.inv_reaches T.reach.2.2.1 (FrameStep.inv_start R.code)).first f.origin
+      rw [← T.row.hM1c] at some_
+      exact Nat.ne_of_gt some_ (Prod.mk.inj eq).2) (fun y hy g hg act => by
       rw [strands] at hy
       rcases mem_setL hy with ⟨rfl, _⟩ | ⟨hy, _⟩
       · rcases List.mem_cons.mp hg with rfl | hg
@@ -916,7 +932,8 @@ theorem start {entry n : P} {args : List (String × Held)} {dest : Option Place}
     · exact Nat.lt_irrefl _ ((PlaceFrame.reached T.reach.2.2.1).2.2.child _ _ mem)
     · cases mem
   have good := T.arguments (args := args) (entry := entry) (a := (f.origin ++ [(m.counts f.origin).started], 0))
-    (.inr ⟨_, _, _, rfl⟩) (fun mem => fresh (by rw [T.row.hM1, T.kept.acts]; exact mem)) (fun y hy g hg act => by
+    (.inr ⟨_, _, _, rfl⟩) (fun mem => fresh (by rw [T.row.hM1, T.kept.acts]; exact mem))
+    (fun eq => List.append_ne_nil_of_right_ne_nil _ (List.cons_ne_nil _ _) (Prod.mk.inj eq).1) (fun y hy g hg act => by
       rw [strands] at hy
       rcases mem_setL hy with ⟨rfl, _⟩ | ⟨hy, _⟩
       · rcases List.mem_cons.mp hg with rfl | hg

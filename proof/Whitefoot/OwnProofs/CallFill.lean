@@ -480,7 +480,8 @@ private theorem close (n : Nat) {w : Owned} (fit : fitsTy tc e w = true) :
                     cases qs with
                     | nil => simp [Sparse.get, hq, Sparse.unpack] at value
                     | vacant _ | full _ _ =>
-                      simp only [Sparse.get, hq, Sparse.unpack, Option.some.injEq] at value
+                      simp only [Sparse.get, hq, Sparse.unpack, Sparse.fits_numbers m 0 data.2, Sparse.present,
+                        Option.some.injEq] at value
                       exact ⟨value.symm, by simp⟩
                   have child : s.get? (q.below [Layout.slots, j]) = some (.owned v) := by
                     simp [below get, mapParts, Layout.slots, Owned.at?, Parts.get?, value]

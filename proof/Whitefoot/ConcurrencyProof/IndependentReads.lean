@@ -769,8 +769,8 @@ theorem reads {a b : StepSource} {p p' u u' : Machine P} (h : Beside c env a b p
       ⟨h.flip (fun m => m.store.root? (.binding act name)) (bindings name).1,
         iff_of_eq (h.flip (fun m => Root.binding act name ∈ m.endedBindings) (propext (bindings name).2))⟩⟩
   have guard : ∀ g, u.guardReads a.concerns = some g →
-      ((∃ x ∈ n.strands, x.id ≠ a.concerns ∧ g.object ∈ x.holding) ↔
-        (∃ x ∈ u.strands, x.id ≠ a.concerns ∧ g.object ∈ x.holding)) ∧
+      (∀ i ∈ g.objects, (∃ x ∈ n.strands, x.id ≠ a.concerns ∧ i ∈ x.holding) ↔
+        (∃ x ∈ u.strands, x.id ≠ a.concerns ∧ i ∈ x.holding)) ∧
       (∀ q ∈ g.words, ∀ w, q.root = .word w → (n.obj? w).map (·.claims) = (u.obj? w).map (·.claims)) ∧
       ∀ r ∈ g.reads, n.store.placeExists r.place = u.store.placeExists r.place ∧
         ∀ q, r.place.covers q = true → n.store.get? q = u.store.get? q := by
@@ -779,18 +779,18 @@ theorem reads {a b : StepSource} {p p' u u' : Machine P} (h : Beside c env a b p
     have keeps : ∀ e ∈ stepEvents p p', g.Keeps e := fun e he => (h.spares.2 e he).2.2.2.1 g shown
     obtain ⟨x', hs, read⟩ := guardRead hg
     obtain rfl := one hs
-    refine ⟨iff_of_eq (h.flip (fun m => ∃ x ∈ m.strands, x.id ≠ a.concerns ∧ g.object ∈ x.holding)
+    refine ⟨fun i named => iff_of_eq (h.flip (fun m => ∃ x ∈ m.strands, x.id ≠ a.concerns ∧ i ∈ x.holding)
       (propext (holders h.reach h.other ?_))), fun q hq w root => ?_, fun r hr => ?_⟩
-    · rintro ⟨e, he, k | k⟩
-      · exact (keeps e he).1 k
-      · exact (keeps e he).2.1 k
+    · rintro ⟨e, he, ⟨point, k⟩ | k⟩
+      · exact ((keeps e he).1 i named).1 point k
+      · exact ((keeps e he).1 i named).2 k
     · refine h.flip (fun m => (m.obj? w).map (·.claims)) (claimsKept h.reach h.other (fun e he z k root' => ?_)
         fun absent => absurd absent (readExists h.reach hx (read q hq) root))
       cases claim : z.claim with
       | false => rfl
-      | true => exact absurd (root.trans root'.symm) (((keeps e he).2.2 z k).1 claim q hq)
+      | true => exact absurd (root.trans root'.symm) (((keeps e he).2 z k).1 claim q hq)
     · obtain ⟨exists_, _, shows_⟩ := untouched h.reach h.other (p := r.place)
-        (fun e he z k writes => ((keeps e he).2.2 z k).2 writes r hr)
+        (fun e he z k writes => ((keeps e he).2 z k).2 writes r hr)
         fun act name root mem => h.spares.1 g shown r hr act mem name root
       exact ⟨h.flip (fun m => m.store.placeExists r.place) exists_,
         fun q hq => h.flip (fun m => m.store.get? q) (shows_ q hq)⟩

@@ -1,4 +1,5 @@
 import Whitefoot.Value
+import Whitefoot.ElementKeys
 
 /-!
 # Roots, places, the store and accesses (EXEC-2, EXEC-3)
@@ -78,14 +79,230 @@ def clashes (p q : Place) : Bool :=
 /-- `q` is `p` or a place under it, outside a frozen object's value. -/
 def strikes (p q : Place) : Bool :=
   p.covers q && !p.root.isFrozen
+end Place
+
+/-- The places one cell of an overlap site stands for: the place it names, or,
+with `elements`, the elements below it that it takes [WAIT-2]. -/
+structure CellPlaces extends Place where
+  elements : Option Elements := none
+
+instance : Coe Place CellPlaces := ⟨fun p => { toPlace := p }⟩
+
+namespace CellPlaces
+
+/-- One place the cell stands for, with the path below a member's copy at which
+the copy holds that place's value: the copy itself for a cell that is one
+place, and the payload of the entry with the element's key for a family. -/
+def Part (c : CellPlaces) (q : Place) (sub : Path) : Prop :=
+  match c.elements with
+  | none => q = c.toPlace ∧ sub = []
+  | some e => ∃ n, e.takes n = true ∧ q = ⟨c.root, c.path ++ e.path n⟩ ∧ sub = [n, 0]
+
+/-- The places a cell stands for have the root of the place it names. -/
+theorem Part.root {c : CellPlaces} {q : Place} {sub : Path} (h : c.Part q sub) : q.root = c.root := by
+  unfold Part at h
+  split at h
+  · rw [h.1]
+  · obtain ⟨_, _, rfl, _⟩ := h
+    rfl
+
+/-- For a place the cell covers, the path below a copy at which the copy holds
+that place's value. -/
+def below (c : CellPlaces) (p : Place) : Option Path :=
+  if c.toPlace.covers p then
+    match c.elements with
+    | none => some (p.path.drop c.path.length)
+    | some e => (e.slot (p.path.drop c.path.length)).map fun x => x.1 :: 0 :: x.2
+  else none
+
+/-- Whether a place is one the cell stands for or lies under one. -/
+def covers (c : CellPlaces) (p : Place) : Bool := (c.below p).isSome
+
+/-- `below` finds the one place of the cell that covers `p`. -/
+theorem below_iff (c : CellPlaces) (p : Place) (l : Path) :
+    c.below p = some l ↔ ∃ q sub, c.Part q sub ∧ q.covers p = true ∧ l = sub ++ p.path.drop q.path.length := by
+  obtain ⟨⟨r, base⟩, elements⟩ := c
+  obtain ⟨r', path⟩ := p
+  unfold below Part
+  cases elements with
+  | none =>
+    constructor
+    · intro h
+      simp only [Option.ite_none_right_eq_some, Option.some.injEq] at h
+      exact ⟨_, _, ⟨rfl, rfl⟩, h.1, h.2.symm⟩
+    · rintro ⟨q, sub, ⟨rfl, rfl⟩, h, rfl⟩
+      simp only [h, ↓reduceIte, List.nil_append]
+  | some e =>
+    constructor
+    · intro h
+      simp only [Option.ite_none_right_eq_some, Option.map_eq_some_iff, Prod.exists] at h
+      obtain ⟨cover, n, rest, slot, rfl⟩ := h
+      obtain ⟨takes, eq⟩ := (e.slot_iff _ _ _).mp slot
+      simp only [Place.covers, Bool.and_eq_true, beq_iff_eq, List.isPrefixOf_iff_prefix] at cover
+      obtain ⟨rfl, tail, rfl⟩ := cover
+      rw [List.drop_left] at eq
+      subst eq
+      refine ⟨_, _, ⟨n, takes, rfl, rfl⟩, ?_, ?_⟩
+      · simp only [Place.covers, beq_self_eq_true, Bool.true_and, List.isPrefixOf_iff_prefix]
+        exact ⟨rest, by rw [List.append_assoc]⟩
+      · show _ = [n, 0] ++ _
+        rw [← List.append_assoc, List.drop_left]
+        rfl
+    · rintro ⟨q, sub, ⟨n, takes, rfl, rfl⟩, h, rfl⟩
+      simp only [Place.covers, Bool.and_eq_true, beq_iff_eq, List.isPrefixOf_iff_prefix] at h
+      obtain ⟨rfl, tail, rfl⟩ := h
+      have cover : Place.covers ⟨r', base⟩ ⟨r', base ++ (e.path n ++ tail)⟩ = true := by
+        simp only [Place.covers, beq_self_eq_true, Bool.true_and, List.isPrefixOf_iff_prefix]
+        exact ⟨_, rfl⟩
+      have slot : e.slot (e.path n ++ tail) = some (n, tail) := (e.slot_iff _ _ _).mpr ⟨takes, rfl⟩
+      simp only [List.append_assoc, cover, ↓reduceIte, List.drop_left, slot, Option.map_some]
+      rw [← List.append_assoc, List.drop_left]
+      rfl
+
+theorem covers_iff (c : CellPlaces) (p : Place) :
+    c.covers p = true ↔ ∃ q sub, c.Part q sub ∧ q.covers p = true := by
+  unfold covers
+  rw [Option.isSome_iff_exists]
+  constructor
+  · rintro ⟨l, h⟩
+    obtain ⟨q, sub, part, cover, _⟩ := (c.below_iff p l).mp h
+    exact ⟨q, sub, part, cover⟩
+  · rintro ⟨q, sub, part, cover⟩
+    exact ⟨_, (c.below_iff p _).mpr ⟨q, sub, part, cover, rfl⟩⟩
+
+/-- The place whose value a copy of the cell holds at a path: the path back on
+the cell, or on the element whose entry it reaches. -/
+def above (c : CellPlaces) (l : Path) : Place :=
+  match c.elements with
+  | none => ⟨c.root, c.path ++ l⟩
+  | some e =>
+    match l with
+    | n :: _ :: rest => ⟨c.root, c.path ++ e.path n ++ rest⟩
+    | _ => c.toPlace
+
+/-- At a path under a part's copy, `above` gives the same suffix on the part. -/
+theorem Part.above {c : CellPlaces} {q : Place} {sub : Path} (h : c.Part q sub) (rest : Path) :
+    c.above (sub ++ rest) = ⟨q.root, q.path ++ rest⟩ := by
+  unfold Part at h
+  unfold CellPlaces.above
+  split at h
+  · obtain ⟨rfl, rfl⟩ := h
+    rfl
+  · obtain ⟨n, _, rfl, rfl⟩ := h
+    rfl
+
+/-- `above` leads back from the place in a copy that `below` finds. -/
+theorem above_below {c : CellPlaces} {p : Place} {l : Path} (h : c.below p = some l) : c.above l = p := by
+  obtain ⟨q, sub, part, cover, rfl⟩ := (c.below_iff p l).mp h
+  rw [part.above]
+  simp only [Place.covers, Bool.and_eq_true, beq_iff_eq, List.isPrefixOf_iff_prefix] at cover
+  obtain ⟨root, tail, path⟩ := cover
+  obtain ⟨r, l⟩ := p
+  dsimp only at root path ⊢
+  rw [← root, ← path, List.drop_left]
+
+/-- The path into a copy tells the part. -/
+theorem Part.same {c : CellPlaces} {q q' : Place} {sub sub' : Path} (h : c.Part q sub) (h' : c.Part q' sub')
+    {l l' : Path} (pre : sub ++ l <+: sub' ++ l') : q = q' ∧ sub = sub' := by
+  unfold Part at h h'
+  split at h
+  · rename_i one
+    rw [one] at h'
+    exact ⟨h.1.trans h'.1.symm, h.2.trans h'.2.symm⟩
+  · rename_i e many
+    rw [many] at h'
+    obtain ⟨n, _, rfl, rfl⟩ := h
+    obtain ⟨n', _, rfl, rfl⟩ := h'
+    obtain ⟨_, eq⟩ := pre
+    obtain rfl := (List.cons.inj eq).1
+    exact ⟨rfl, rfl⟩
+
+/-- Whether a place is one the cell stands for. -/
+def isPart (c : CellPlaces) (q : Place) : Bool :=
+  match c.elements with
+  | none => q == c.toPlace
+  | some _ =>
+    match c.below q with
+    | some [_, _] => true
+    | _ => false
+
+theorem isPart_part {c : CellPlaces} {q : Place} (h : c.isPart q = true) : ∃ sub, c.Part q sub := by
+  unfold isPart at h
+  split at h
+  · rename_i one
+    refine ⟨[], ?_⟩
+    unfold Part
+    rw [one]
+    exact ⟨beq_iff_eq.mp h, rfl⟩
+  · rename_i e many
+    split at h
+    · rename_i n i eq
+      obtain ⟨q', sub, part, cover, list⟩ := (c.below_iff q _).mp eq
+      have shape := part
+      unfold Part at shape
+      rw [many] at shape
+      obtain ⟨n', _, _, rfl⟩ := shape
+      have rest : q.path.drop q'.path.length = [] := (List.cons.inj (List.cons.inj list).2).2.symm
+      simp only [Place.covers, Bool.and_eq_true, beq_iff_eq, List.isPrefixOf_iff_prefix] at cover
+      obtain ⟨root, tail, path⟩ := cover
+      rw [← path, List.drop_left] at rest
+      rw [rest, List.append_nil] at path
+      obtain ⟨r, l⟩ := q
+      obtain ⟨r', l'⟩ := q'
+      dsimp only at root path
+      subst root path
+      exact ⟨_, part⟩
+    · cases h
+
+/-- A place covered by one part's place has the suffix below it. -/
+theorem below_part {c : CellPlaces} {q p : Place} {sub : Path} (h : c.Part q sub) (cover : q.covers p = true) :
+    c.below p = some (sub ++ p.path.drop q.path.length) :=
+  (c.below_iff p _).mpr ⟨q, sub, h, cover, rfl⟩
+
+/-- Below one cell, one place covers another where its path into the copy
+covers the other's. -/
+theorem below_covers {c : CellPlaces} {p q : Place} {l l' : Path} (h : c.below p = some l)
+    (h' : c.below q = some l') (pre : l <+: l') : p.covers q = true := by
+  obtain ⟨a, sub, part, cover, rfl⟩ := (c.below_iff p l).mp h
+  obtain ⟨a', sub', part', cover', rfl⟩ := (c.below_iff q l').mp h'
+  obtain ⟨rfl, rfl⟩ := part.same part' pre
+  simp only [Place.covers, Bool.and_eq_true, beq_iff_eq, List.isPrefixOf_iff_prefix] at cover cover' ⊢
+  obtain ⟨root, tail, eq⟩ := cover
+  obtain ⟨root', tail', eq'⟩ := cover'
+  refine ⟨root'.trans root.symm, ?_⟩
+  have rest := (List.prefix_append_right_inj sub).mp pre
+  rw [← eq, ← eq'] at rest ⊢
+  rw [List.drop_left, List.drop_left] at rest
+  exact (List.prefix_append_right_inj _).mpr rest
+
+/-- Two parts of one cell whose places are one another's are the same part. -/
+theorem Part.unique {c : CellPlaces} {q q' : Place} {sub sub' : Path} (h : c.Part q sub) (h' : c.Part q' sub')
+    {p : Place} (cover : q.covers p = true) (cover' : q'.covers p = true) : q = q' ∧ sub = sub' := by
+  have a := below_part h cover
+  rw [below_part h' cover'] at a
+  exact h.same h' (l := p.path.drop q.path.length) (l' := p.path.drop q'.path.length)
+    ⟨[], by rw [List.append_nil]; exact (Option.some.inj a).symm⟩
+
+/-- A cell that is one place covers what the place covers. -/
+@[simp] theorem covers_place (q p : Place) : (CellPlaces.covers { toPlace := q } p) = q.covers p := by
+  simp only [covers, below]
+  cases h : q.covers p <;> simp
+
+@[simp] theorem part_place (q p : Place) (sub : Path) :
+    CellPlaces.Part { toPlace := q } p sub ↔ p = q ∧ sub = [] := Iff.rfl
+
+end CellPlaces
+
+namespace Place
 
 -- spec WAIT-2 b9f9ca221f21ee68
-/-- The place an access of an overlapped member reaches: under the first
-cell of `redirect` that covers it, the same suffix under that cell's copy, a
-binding of the member's own; any other place itself. -/
-def redirectBy (redirect : List (Place × Place)) (p : Place) : Place :=
+/-- The place an access of an overlapped member reaches: under a place the
+first cell of `redirect` that covers it stands for, the same suffix where that
+cell's copy, a binding of the member's own, holds that place's value; any
+other place itself. -/
+def redirectBy (redirect : List (CellPlaces × Place)) (p : Place) : Place :=
   match redirect.find? (fun (c, _) => c.covers p) with
-  | some (c, copy) => ⟨copy.root, copy.path ++ p.path.drop c.path.length⟩
+  | some (c, copy) => ⟨copy.root, copy.path ++ (c.below p).getD []⟩
   | none => p
 
 end Place
