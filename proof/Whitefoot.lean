@@ -195,6 +195,7 @@ import Whitefoot.StateProof.Header.Places
 import Whitefoot.StateProof.Header.NamedPlaces
 import Whitefoot.StateProof.Header.Locations
 import Whitefoot.StateProof.Header.SavedInput
+import Whitefoot.StateProof.Header.HeldPlaces
 import Whitefoot.StateProof.CallWrites.Places
 import Whitefoot.StateProof.CallWrites.Fold
 import Whitefoot.StateProof.CallWrites.Roots
