@@ -151,8 +151,8 @@ def whileSpinning {C P : Type} [Code C P] (c : C) (env : Env) (schedule : List S
 #guard whileSpinning delayed overlapTaken [[], [], [], [], [0], [0], [0]] []
 #guard whileSpinning delayed overlapTaken [[], [], [], [], [0], [0], [0], [1]] [[1]]
 
--- The stand-in for the boundary judgment knows only scalar types. Force
--- the site to exercise a consumption of a type that lacks copy [OWN-16].
+-- Moving a Token consumes it [OWN-16]. Its only field is an integer,
+-- so neither the call boundary nor a handle's end bars the pair [PAR-1].
 def movingBase : SourceCodeK := {
   params := Fixture.params
   source := readSource (.node "program" (judgedItems (linesBytes [
@@ -183,11 +183,33 @@ def consumption {C P : Type} [Code C P] (c : C) (e : Env) (ss : List StrandId)
       else (m.store.get? token).isNone &&
         m.store.get? (Place.binding ([1], 1) "item") == some value
 
-#guard !moving.sites.any (sitePermitted movingBase.params movingBase.source)
+#guard moving.sites.all (sitePermitted movingBase.params movingBase.source)
 #guard consumption movingBase {} [[], [], [], []] []
 #guard consumption moving {} [[], [], [], []] []
 #guard consumption moving overlapTaken [[], []] []
 #guard consumption moving overlapTaken [[], [], [1]] [[1]]
+
+-- The same move out of storage the member did not create can end a
+-- shared handle. Check the consumption itself even if the conservative
+-- boundary judgment would already bar the call.
+def withHandle : Source := readSource (.node "program" (judgedItems (linesBytes [
+  "nocopy struct Token { number: Shared<u64>; }",
+  "fn spin() -> result: unit pure { loop {} }",
+  "fn take(item: Token) -> result: unit pure { return unit; }",
+  "fn send(token: Token) -> result: unit pure {",
+  "  spin();",
+  "  take(item: move token);",
+  "  return unit;",
+  "}"
+])))
+
+#guard
+  let site : SourceSite := { fn := "send", first := [0], count := 2 }
+  match site.members Fixture.params withHandle with
+  | some [_, (m, true)] =>
+    let judges := siteJudges Fixture.params withHandle [] []
+    judges.writesHandle m && !sitePermitted Fixture.params withHandle site
+  | _ => false
 
 -- A member received just the address of relay's parameter. The target,
 -- its owner and the binding supplying it are distinct from that frame.

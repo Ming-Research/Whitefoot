@@ -726,9 +726,22 @@ theorem ready_plain {w : Witness R} {permits : HostPermits} (h : DescribePremise
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) {s : StrandId} {f : Frame SourcePt}
     (ready : Ready m s f) : f.point.caller = none := by
   obtain ⟨live, st, found, _, pending, mode, rest⟩ := ready
-  exact plainPoints_running (c := R.started src start received) (sourceJudged h.accepts) h.contexts.sites
-    (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once (codeRealizes h.accepts h.ownership free) (s := s) (st := st)
-    ⟨reach, live, found, pending, mode, rest⟩
+  have run : RunningFrame (R.started src start received) env m s st f := ⟨reach, live, found, pending, mode, rest⟩
+  have real := codeRealizes h.accepts h.ownership free
+  refine plainPoints_running (sourceJudged h.accepts) h.contexts.sites
+    (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once real run ?_
+  intro z site missing
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, steps, _⟩ := real
+  obtain ⟨fn, j, named, step, _⟩ := steps m s st f run
+  unfold stepRealizes stepRealizesAt at step
+  split at step
+  · cases step
+  · rename_i ctx state node atNode
+    have typed := h.rows.typed.rows f.point f.act fn j ctx state node (fun _ => 0) named atNode
+    change (R.code src).siteAt f.point = some z at site
+    change z.missingTarget (R.code src).base.params (R.code src).base.source f.point = true at missing
+    simp only [codeWalk, site, siteWalk, missing, ↓reduceIte] at typed
+    cases typed
 
 /-- Two machines of an execution hold the same at every named constant. -/
 theorem constants_kept {τ : RelSetting} {m m' : Machine SourcePt}

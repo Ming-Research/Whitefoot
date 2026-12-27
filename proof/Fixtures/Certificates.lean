@@ -826,7 +826,7 @@ def sepJudges (st : Toy) (separated : List (String × String)) (basis : Bool := 
   let sep : String → String → Derived := fun p q => if separated.contains (p, q) then .proved else .unproved
   { separate := sep, obligations := fun _ => .proved, separateWith := fun _ => sep,
     steps := fun l => StepJudge.at toyC (scopeOf l) st,
-    basis := fun _ _ => basis, identity := fun _ _ => false, body := fun _ => [], callees := [],
+    basis := fun _ _ => basis, identity := fun _ _ => false, body := fun _ _ => [], callees := [],
     next := fun _ => [], oneWord := fun _ => false, nodes := [],
     holdsHandle := fun _ => false }
 

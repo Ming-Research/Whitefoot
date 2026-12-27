@@ -42,6 +42,39 @@ def Derived.name : Derived → String
   | .refuted => "refuted"
   | .overCeiling => "over a ceiling"
 
+/-- A step of a cell's places below their root: a field, the element at a
+literal subscript, or any element. -/
+inductive CellStep where
+  | field (i : Nat)
+  | at (n : Nat)
+  | any
+  deriving DecidableEq, Repr
+
+/-- Whether two steps may select one part. A field and an element are parts of
+no one type. -/
+def CellStep.meets : CellStep → CellStep → Bool
+  | .field i, .field j => i == j
+  | .at n, .at m => n == m
+  | _, _ => true
+
+/-- Whether a step selects every part that another may. -/
+def CellStep.covers : CellStep → CellStep → Bool
+  | .any, .field _ => false
+  | .any, _ => true
+  | s, t => s == t
+
+/-- A step that covers two that meet. -/
+def CellStep.join (s t : CellStep) : CellStep := if s == t then s else .any
+
+/-- A part of what the reference parameter `param` leads to: that referent, or the
+places below it by steps of these forms. -/
+structure ParamPart where
+  param : String
+  steps : List CellStep := []
+  deriving DecidableEq, Repr
+
+instance : Coe String ParamPart := ⟨fun param => { param }⟩
+
 -- spec PAR-4 e3c169a9593c52cc
 -- spec PAR-4 9fb1d4e60b6897bc
 -- spec PAR-4 fa3119702ff83fab
@@ -58,8 +91,9 @@ value's spelling as value equality [EXEC-1] decides it, with no proof.
 the member's accumulating writes of the cell as their old value; the read a
 call makes through a reference argument whose callee accumulates the referent
 (`Judges.bodyAcc`) is such a read.
-`callWrite cell callee` writes the cell through a reference argument of a
-call of `callee`. Every other access is a `read`, a `write` or a
+`callWrite cell callee param` writes the cell through the argument of a call
+of `callee`, where it is the part `part` of what a reference parameter leads
+to. Every other access is a `read`, a `write` or a
 `consume`. -/
 inductive Use where
   | read
@@ -68,7 +102,7 @@ inductive Use where
   | opWrite (cell : Nat) (row : String) (fromOld clean : Bool)
   | markWrite (cell : Nat) (value : String) (clean : Bool)
   | cellRead (cell : Nat) (onlyOld : Bool)
-  | callWrite (cell : Nat) (callee : String)
+  | callWrite (cell : Nat) (callee : String) (part : ParamPart)
   deriving DecidableEq, Repr
 
 /-- Whether an access writes: a consumption is a write [EXEC-3], and every
@@ -83,8 +117,19 @@ def Use.cell? : Use → Option Nat
   | .opWrite c _ _ _ => some c
   | .markWrite c _ _ => some c
   | .cellRead c _ => some c
-  | .callWrite c _ => some c
+  | .callWrite c _ _ => some c
   | _ => none
+
+/-- Whether an access is a write of a cell that a called function makes. -/
+def Use.byCall : Use → Bool
+  | .callWrite _ _ _ => true
+  | _ => false
+
+theorem Use.byCall_some {u : Use} {i : Nat} (call : u.byCall = true) (cell : u.cell? = some i) :
+    ∃ g x, u = .callWrite i g x := by
+  cases u <;> cases call
+  cases cell
+  exact ⟨_, _, rfl⟩
 
 -- spec PAR-4 1f1578d67fbb5441
 /-- What a callee's body does with the referent of a reference parameter,
@@ -101,7 +146,7 @@ inductive BodyUse where
   | oldRead (onlyOld : Bool)
   | measureRead (reached : Bool)
   | other
-  | call (callee : String)
+  | call (callee : String) (part : ParamPart)
   deriving DecidableEq, Repr
 
 -- spec PAR-4 ddf7062f173f574b
@@ -222,8 +267,9 @@ built yet.
   no definition opened, no join probed and no case tried (part L9).
 * `identity cell row`: whether the row has an accumulation identity at the
   cell's type [OP-17] (part L3).
-* `body f`: what callee `f`'s body does with a reference parameter's
-  referent, and `callees` every callee the program has.
+* `body f x`: what callee `f`'s body does with the part `x` of a reference
+  parameter's referent, and `callees` every callee the program has, with each of its
+  reference parameters.
 * `next`, `oneWord` and `nodes`: the boundary graph of declared boundaries,
   each node's parameter and result types, function-kind parameters and their
   boundaries, and interface members' boundaries; whether a type's
@@ -240,8 +286,8 @@ structure Judges (Q : Type) where
   steps : CertifiedLoop Q → StepJudge
   basis : Q → Q → Bool
   identity : Nat → String → Bool
-  body : String → List BodyUse
-  callees : List String
+  body : String → ParamPart → List BodyUse
+  callees : List (String × String)
   next : BNode → List BNode
   oneWord : Nat → Bool
   nodes : List BNode
@@ -288,18 +334,18 @@ def Member.barred (J : Judges Q) (m : Member Q) : Bool :=
   m.mayWait || J.reachesWord m.calls || m.leaves || J.writesHandle m || J.obligations m != .proved
 
 -- spec PAR-4 1f1578d67fbb5441
-/-- The ways a callee's body writes a reference parameter's referent, along
+/-- The ways a callee's body writes a part of a reference parameter's referent, along
 the calls that pass it on: `some` when the body writes it only by
 accumulations and reads it only as their old values or in a measure none of
 those writes reaches, along a chain of calls
-that never returns to a callee it has passed (`seen`), `none` otherwise. The
-fuel bounds the chain by the number of callees, so a chain that would need
-more is a cycle. -/
-def Judges.bodyAcc (J : Judges Q) : Nat → List String → String → Option (List AccBy)
-  | 0, _, _ => none
-  | fuel + 1, seen, f =>
-    if seen.contains f then none else
-    (J.body f).foldl
+that never returns to a callee's parameter it has passed (`seen`), whatever part
+of it, `none` otherwise. The fuel bounds the chain by the number of callees' parameters, so a
+chain that would need more is a cycle. -/
+def Judges.bodyAcc (J : Judges Q) : Nat → List (String × String) → String → ParamPart → Option (List AccBy)
+  | 0, _, _, _ => none
+  | fuel + 1, seen, f, x =>
+    if seen.contains (f, x.param) then none else
+    (J.body f x).foldl
       (fun acc u =>
         match acc, u with
         | none, _ => none
@@ -308,7 +354,7 @@ def Judges.bodyAcc (J : Judges Q) : Nat → List String → String → Option (L
         | some xs, .oldRead onlyOld => if onlyOld then some xs else none
         | some xs, .measureRead reached => if reached then none else some xs
         | some _, .other => none
-        | some xs, .call g => (J.bodyAcc fuel (f :: seen) g).map (xs ++ ·))
+        | some xs, .call g y => (J.bodyAcc fuel ((f, x.param) :: seen) g y).map (xs ++ ·))
       (some [])
 
 -- spec PAR-4 e3c169a9593c52cc
@@ -340,9 +386,9 @@ def Judges.cellAcc (J : Judges Q) (serves : Serves) (uses : List Use) (cell : Na
           if fromOld && clean && J.identity cell row then some (xs ++ [.op row]) else none
         | .markWrite _ value clean => if clean then some (xs ++ [.mark value]) else none
         | .cellRead _ onlyOld => if onlyOld then some xs else none
-        | .callWrite _ f =>
+        | .callWrite _ f x =>
           if serves == .loop then
-            match J.bodyAcc (J.callees.length + 1) [] f with
+            match J.bodyAcc (J.callees.length + 1) [] f x with
             | some ys => if ys.all lawful then some (xs ++ ys) else none
             | none => none
           else none

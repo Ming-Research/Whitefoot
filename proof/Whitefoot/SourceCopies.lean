@@ -1205,12 +1205,15 @@ private theorem memberArgs {pi : PosInfo} (hs : ScopePlain pi.scope) (caller : A
   · exact hs.lookup e
   · cases e
 
-private theorem finishOverlap {ms : List (P × List (String × Held))} {next : P}
-    (h : ∀ e ∈ ms, ArgsPlain e.2) : RowPlain (.finish (.overlap ms [] next)) := by
+private theorem finishOverlap {ms : List (P × List (String × Held))} {cells : List Cell} {next : P}
+    (h : ∀ e ∈ ms, ArgsPlain e.2) (hc : ∀ x ∈ cells, x.cell.outsideCopies = true) :
+    RowPlain (.finish (.overlap ms cells next)) := by
   refine .finish ?_ rfl
-  simp only [Control.outsideCopies, Control.places, Control.passes, Bool.and_eq_true, List.map_nil,
-    List.nil_append]
+  simp only [Control.outsideCopies, Control.places, Control.passes, Bool.and_eq_true]
   refine ⟨List.all_eq_true.mpr fun p hp => ?_, List.all_eq_true.mpr fun e he => argNames (h e he)⟩
+  rcases List.mem_append.mp hp with hp | hp
+  · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hp
+    exact hc x hx
   obtain ⟨v, hv, hp⟩ := List.mem_flatMap.mp hp
   obtain ⟨e, he, hv⟩ := List.mem_flatMap.mp hv
   obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hv
@@ -1261,9 +1264,185 @@ private theorem readRefs_plain (home : String → ActId) {k : List (String × He
   | n :: names, _, plain => .read (binding_plain (plain n List.mem_cons_self)) fun _ _ =>
       readRefs_plain home rest names _ fun x hx => plain x (List.mem_cons_of_mem _ hx)
 
+/-- A root has a name of the source. -/
+private def RootPlain : SRoot → Prop
+  | .binding x | .refParam x | .constant x | .state x => PlainName x
+
+private theorem selectSteps_root {c : MemberCtx} {p : SPos} : ∀ (steps : List Tree) (q z : ResolvedPlace),
+    c.selectSteps p q steps = some z → z.place.root = q.place.root
+  | [], q, z, h => by
+    unfold MemberCtx.selectSteps at h
+    cases h
+    rfl
+  | s :: rest, q, z, h => by
+    unfold MemberCtx.selectSteps at h
+    split at h
+    · obtain ⟨⟨_, _⟩, _, h⟩ := Option.bind_eq_some_iff.mp h
+      have same := selectSteps_root rest _ z h
+      exact same
+    · split at h
+      · have same := selectSteps_root rest _ z h
+        exact same
+      · cases h
+    · cases h
+
+/-- A place the reading resolves is below a name in scope. -/
+private theorem readPlace_plain {c : MemberCtx} (hf : FnNames c.f) : ∀ (fuel : Nat) (p : SPos) (t : Tree)
+    (z : ResolvedPlace), c.readPlace fuel p t = some z → RootPlain z.place.root
+  | 0, _, _, _, h => by
+    unfold MemberCtx.readPlace at h
+    cases h
+  | fuel + 1, p, t, z, h => by
+    unfold MemberCtx.readPlace at h
+    split at h
+    · split at h
+      · cases h
+      · rename_i r named
+        have plain : PlainName r := (SourceNames.scopeAt hf _).lookup named
+        split at h
+        · cases h
+          exact plain
+        · split at h
+          · split at h
+            · cases h
+            · split at h
+              · rw [selectSteps_root _ _ _ h]
+                exact plain
+              · split at h
+                · obtain ⟨⟨q, borrowed⟩, _, h⟩ := Option.bind_eq_some_iff.mp h
+                  obtain ⟨from_, got, h⟩ := Option.bind_eq_some_iff.mp h
+                  rw [selectSteps_root _ _ _ h]
+                  exact readPlace_plain hf fuel _ _ _ got
+                · cases h
+          · split at h
+            · cases h
+            · cases h
+            · rw [selectSteps_root _ _ _ h]
+              exact plain
+    · cases h
+
+/-- A place a member may accumulate is below a name of its scope. -/
+private theorem candidates_plain {c : MemberCtx} (hf : FnNames c.f) {s : CellShape} (h : s ∈ c.candidates) :
+    RootPlain s.root := by
+  unfold MemberCtx.candidates at h
+  obtain ⟨⟨p, n⟩, _, h⟩ := List.mem_flatMap.mp h
+  have named := (List.mem_filter.mp h).1
+  have placed : ∀ t q, c.placeAt p t = some q → RootPlain q.place.root := fun t q => readPlace_plain hf _ p t q
+  unfold MemberCtx.mayCell at named
+  split at named
+  · obtain ⟨q, at_, rfl⟩ := List.mem_map.mp (List.mem_filter.mp named).1
+    exact placed _ q (Option.mem_toList.mp at_)
+  · split at named
+    · split at named
+      · cases named
+      · obtain ⟨⟨x, a⟩, _, named⟩ := List.mem_flatMap.mp named
+        obtain ⟨q, at_, named⟩ := List.mem_flatMap.mp named
+        have at_ : c.referredPlace p a = some q := Option.mem_toList.mp at_
+        have plain : RootPlain q.place.root := by
+          unfold MemberCtx.referredPlace at at_
+          split at at_
+          · exact placed _ q at_
+          · exact placed _ q at_
+          · cases at_
+        split at named
+        · rw [List.mem_singleton.mp named]
+          exact plain
+        · obtain ⟨t, _, rfl⟩ := List.mem_map.mp named
+          exact plain
+    · cases named
+  · cases named
+
+private theorem add_plain {s : CellShape} (hs : RootPlain s.root) : ∀ {l : List CellShape},
+    (∀ t ∈ l, RootPlain t.root) → ∀ t ∈ CellShape.add s l, RootPlain t.root
+  | [], _, t, h => by
+    unfold CellShape.add at h
+    rw [List.mem_singleton.mp h]
+    exact hs
+  | u :: l, each, t, h => by
+    have rest : ∀ t ∈ l, RootPlain t.root := fun t h => each t (List.mem_cons_of_mem _ h)
+    unfold CellShape.add at h
+    split at h
+    · exact add_plain (s := u.join s) (each u List.mem_cons_self) rest t h
+    · rcases List.mem_cons.mp h with same | h
+      · rw [same]
+        exact each u List.mem_cons_self
+      · exact add_plain hs rest t h
+
+private theorem apart_plain : ∀ {l : List CellShape}, (∀ t ∈ l, RootPlain t.root) →
+    ∀ t ∈ CellShape.apart l, RootPlain t.root
+  | [], _, _, h => nomatch h
+  | u :: l, each, t, h => by
+    have rest := apart_plain fun t h => each t (List.mem_cons_of_mem u h)
+    unfold CellShape.apart at h
+    split at h
+    · exact rest t h
+    · rcases List.mem_cons.mp h with same | h
+      · rw [same]
+        exact each u List.mem_cons_self
+      · exact rest t h
+
+private theorem foldl_kept {A B : Type} {K : B → Prop} {f : B → A → B} : ∀ (l : List A),
+    (∀ a ∈ l, ∀ b, K b → K (f b a)) → ∀ b, K b → K (l.foldl f b)
+  | [], _, _, h => h
+  | a :: l, step, b, h =>
+    foldl_kept l (fun a ha => step a (List.mem_cons_of_mem _ ha)) _ (step a List.mem_cons_self b h)
+
+/-- Shapes joined are below the roots of the ones given. -/
+private theorem joined_plain {l : List CellShape} (each : ∀ t ∈ l, RootPlain t.root) :
+    ∀ t ∈ CellShape.joined l, RootPlain t.root := by
+  unfold CellShape.joined
+  refine apart_plain (foldl_kept (K := fun l : List CellShape => ∀ t ∈ l, RootPlain t.root) _ (fun _ _ l each => ?_) _ each)
+  exact foldl_kept (K := fun l : List CellShape => ∀ t ∈ l, RootPlain t.root) l (fun s hs acc sofar => add_plain (each s hs) sofar) []
+    fun _ h => nomatch h
+
+/-- The cells a site's launch lists have names of the source. -/
+private theorem launchCells_plain (rd : ReaderNames prm src) (s : SourceSite) (pt : SourcePt) (act : ActId) :
+    ∀ x ∈ s.launchCells prm src pt act, x.cell.outsideCopies = true := by
+  intro x hx
+  obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
+  suffices plain : ((y.referent? pt).getD
+      (Place.binding ((pt.inside.map fun w => w.home act y.root).getD act) y.root)).outsideCopies = true from plain
+  cases target : y.referent? pt
+  rotate_left
+  · rename_i p
+    unfold SiteCell.referent? at target
+    split at target
+    · split at target
+      · rename_i q selectors found
+        cases target
+        obtain ⟨a, ha, val⟩ := lookup_mem found
+        have plain := (refs_plain pt a ha).2
+        rw [val] at plain
+        exact plain _ List.mem_cons_self
+      · cases target
+    · cases target
+  refine binding_plain ?_
+  unfold SourceSite.cells at hy
+  split at hy
+  rotate_left
+  · cases hy
+  rename_i f fn
+  have hf := fnOf rd.source fn
+  unfold cellsOf at hy
+  dsimp only at hy
+  obtain ⟨r, mem, hy⟩ := List.mem_filterMap.mp hy
+  have plain : RootPlain r.root := by
+    refine joined_plain (fun t named => ?_) r mem
+    obtain ⟨c, member, named⟩ := List.mem_flatMap.mp named
+    obtain ⟨m, _, rfl⟩ := List.mem_map.mp member
+    exact candidates_plain (c := MemberCtx.of prm src f s.outer m) hf named
+  obtain ⟨how, _, hy⟩ := Option.bind_eq_some_iff.mp hy
+  split at hy
+  · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hy
+    show PlainName (match r.root with | .binding x | .refParam x | .constant x | .state x => x)
+    cases root : r.root <;> (rw [root] at plain; exact plain)
+  · cases hy
+
 private theorem siteRow_plain (rd : ReaderNames prm src) (s : SourceSite) (pt : SourcePt) (act : ActId) :
     RowPlain (siteRow prm src s pt act) := by
   unfold siteRow
+  split
+  · exact .outside _
   split
   · exact .outside _
   · rename_i f fn
@@ -1275,7 +1454,7 @@ private theorem siteRow_plain (rd : ReaderNames prm src) (s : SourceSite) (pt : 
         · rename_i ms launch
           split
           · exact .outside _
-          · refine finishOverlap fun e he => ?_
+          · refine finishOverlap (fun e he => ?_) (launchCells_plain rd s pt act)
             obtain ⟨p, _, eq⟩ := mapM_ok_mem launch e he
             unfold siteMember at eq
             repeat' split at eq
@@ -1290,7 +1469,7 @@ private theorem siteRow_plain (rd : ReaderNames prm src) (s : SourceSite) (pt : 
     · split
       · rename_i info _ _
         have hp := posInfo_plain hf info
-        refine finishOverlap fun e he => ?_
+        refine finishOverlap (fun e he => ?_) (launchCells_plain rd s pt act)
         obtain ⟨_, _, rfl⟩ := List.mem_map.mp he
         intro a ha
         rcases List.mem_cons.mp ha with rfl | ha
@@ -1352,7 +1531,8 @@ theorem SiteCode.rowAt_plain {c : SiteCode} (names : ReaderNames c.base.params c
     (act : ActId) : RowPlain (Code.rowAt c pt act) := by
   exact c.rowAt_cases pt act (fun _ _ => siteRow_plain names _ _ _) (sourceRowWith_plain names pt act)
     (fun _ => plainRow_plain names pt act) finishRet (fun _ _ _ _ => memberCallRow_plain names pt _)
-    fun w _ _ => w.row_plain act (plainRow_plain names _ act)
+    fun w _ _ => w.row_plain act (plainRow_plain (c := c.marking)
+      ⟨names.source, names.target, names.release, names.remaining⟩ _ act)
 
 /-- No step of an execution of a source's code names a member's copy, whatever
 its entry receives, where the caller keeps no binding under such a name. -/

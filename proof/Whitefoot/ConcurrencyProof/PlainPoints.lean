@@ -40,6 +40,16 @@ theorem overlap_unrealized {P : Type} {tc : TypeCells Ty} {val : Valuation} {pro
     have never : false = true := control
     cases never
 
+/-- Any completed row at a site passed the check of the saved targets. -/
+theorem targets_of_run {c : Started SiteCode} {pt : SourcePt} {act : ActId} {r : StrandReach}
+    {t t' : Store} {events : List RowEvent} {ctl : Control SourcePt}
+    (row : execRow r (Code.rowAt c pt act) t [] = .ok t' events ctl) :
+    ∀ s, c.code.siteAt pt = some s → ¬ s.missingTarget c.code.base.params c.code.base.source pt = true := by
+  intro s site missing
+  change execRow r (c.code.rowAt pt act) t [] = _ at row
+  simp only [SiteCode.rowAt, site, siteRow, missing, ↓reduceIte, execRow] at row
+  cases row
+
 /-- Each row a strand of an accepted and realized program runs at such a point
 goes on at such points. -/
 theorem rows_plain {c : Started SiteCode} {env : Env} (accepts : sourceRejections c.code.base.params c.code.base.source ty = [])
@@ -129,7 +139,9 @@ theorem plainPoints_running {Ty : Type} [DecidableEq Ty] {ty : SourceTyping} {c 
     {prog : OwnProgram Ty} {nodeOf : NodeMap SourcePt Ty}
     {val : Machine SourcePt → Frame SourcePt → Valuation} (real : RealizesProgram c env tc pr prog nodeOf val)
     {m : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
-    (run : RunningFrame c env m s st f) : f.point.caller = none := by
+    (run : RunningFrame c env m s st f)
+    (present : ∀ z, c.code.siteAt f.point = some z →
+      ¬ z.missingTarget c.code.base.params c.code.base.source f.point = true) : f.point.caller = none := by
   have mine : f ∈ st.frames := by
     obtain ⟨_, _, _, _, _, _, frames⟩ := run
     rw [frames]
@@ -141,7 +153,7 @@ theorem plainPoints_running {Ty : Type} [DecidableEq Ty] {ty : SourceTyping} {c 
     obtain ⟨at_, site⟩ := Option.isSome_iff_exists.mp launched
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, steps, _⟩ := real
     obtain ⟨fn, j, _, step, _⟩ := steps m s st f run
-    obtain ⟨ms, cells, next, row⟩ := RowReasons.siteRow_launched formed site role f.act
+    obtain ⟨ms, cells, next, row⟩ := RowReasons.siteRow_launched formed site role f.act (present at_ site)
     have begins : (Code.rowAt c f.point f.act : Row SourcePt) = .finish (.overlap ms cells next) := by
       show c.code.rowAt f.point f.act = _
       simp only [SiteCode.rowAt, site]

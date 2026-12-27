@@ -11,8 +11,7 @@ forms all of that and withholds the verdict for what it leaves out
 [PAR-1]'s conditions refuses it. An entry marked #2138 is a limit of the model:
 the draft judges its certificate, and this reading gives no verdict. The loop
 with the invariant is a site nevertheless, since what separates its iterations
-is proved without it, and it can only add facts. The entries marked #2115 are
-the same limit for writes that may accumulate.
+is proved without it, and it can only add facts.
 
 `rowSites_separate` is the race statement's part on what the judges separate,
 of the program whose pair only its step separates. Of its conditions this
@@ -74,7 +73,7 @@ def pairNamed (src : Source) (l : CertifiedAt) (r : PermissionRejection) : List 
 /-- Whether everything a verdict needs is formed, and it is withheld only for
 what the reading leaves out (`CertifiedAt.leavesOut`). -/
 def onlyLeftOut (src : Source) (l : CertifiedAt) : Bool :=
-  match memberOf secondCaseParams src l.f l.outer (.iteration l.loop), l.view secondCaseParams src,
+  match l.iteration secondCaseParams src, l.view secondCaseParams src,
       l.judge secondCaseParams src with
   | some (m, true), some v, some _ => m.accesses.all (·.place.isSome) && l.leavesOut secondCaseParams src v
   | _, _, _ => false
@@ -108,10 +107,13 @@ def expected : List (String × Source × List (String × Bool)) := [
     fill [] (guarded "i") (first := ["  invariant known: 1_u64 <= words;"]), [("none", true)]),
   ("an element of one parameter from one of another",
     fill [] ["if i < 64_u64 {", "  let x = b^[i];", "  set a^[i] = x;", "}"] (second := true), [("holds", true)]),
-  ("one constant written to one element, which may accumulate (#2115)", fill [] ["set a^[0_u64] = 7_u64;"],
-    [("left out", false)]),
-  ("a sum of a binding declared outside, which may accumulate (#2115)",
-    fill [] ["set sum = sum +wrap i;"] (first := ["  let sum = 0_u64;"]), [("left out", false)]),
+  ("one constant written to one element, which accumulates", fill [] ["set a^[0_u64] = 7_u64;"],
+    [("holds", true)]),
+  ("the same element also written with the binder",
+    fill [] ["set a^[0_u64] = 7_u64;", "set a^[0_u64] = i;"],
+    [("PAR-3: write a[0], write a[0]", false)]),
+  ("a sum of a binding declared outside, which accumulates",
+    fill [] ["set sum = sum +wrap i;"] (first := ["  let sum = 0_u64;"]), [("holds", true)]),
   ("the same operation with nothing accumulated", fill [] ("let s = i +wrap 1_u64;" :: guarded "i"),
     [("holds", true)]),
   ("the next iteration's element by a wrapping sum that does not wrap [OP-17]",
@@ -158,7 +160,7 @@ theorem rowSites_separate (env : Env) (start : EntryStart) (received : start.For
 
 /-- Its views are of its sites' forms. -/
 theorem rowSites_views : ViewsHaveTheirMembers rowCode rowCode.judges rowCode.launchView :=
-  siteCode_viewsHaveTheirMembers _ _
+  siteCode_viewsHaveTheirMembers _
 
 #eval show IO Unit from do
   let problems := expected.filterMap fun (what, src, listed) =>

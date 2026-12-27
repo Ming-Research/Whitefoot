@@ -33,7 +33,7 @@ theorem siteSeparate_binding (prm : RowParams) (src : Source) (ask : Option (Lis
     rw [judge_self]
     rfl
   unfold siteSeparate
-  rw [same]
+  rw [same, Bool.false_and]
   rfl
 
 /-- The judgment's separations of a code with sites hold of the bindings
@@ -64,7 +64,7 @@ relates a view's place to. -/
 theorem sitePlaceIn_eq_some_iff (act : ActId) (o : StrandId) (n k : Nat) (q : SitePlace) (x : Place) :
     sitePlaceIn? act o n k q = some x ↔ siteDenotesIn act o n k q x := by
   show sitePlaceIn? act o n k q = some x ↔ (o = [] ∧ ∃ r, q.place = ⟨.binding r, []⟩ ∧ x = Place.binding act r)
-  obtain ⟨⟨root, steps⟩, offsets, fn, path, mayHold⟩ := q
+  obtain ⟨⟨root, steps⟩, offsets, fn, path, mayHold, argument⟩ := q
   cases o with
   | cons a o =>
     constructor
