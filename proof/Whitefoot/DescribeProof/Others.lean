@@ -720,6 +720,7 @@ theorem read_ready {w : Witness R} {permits : HostPermits} (h : DescribePremises
   obtain ⟨_, st, found, _, _, _, callers, frames⟩ := ready
   exact read_own h free reach found (by rw [frames]; exact List.mem_cons_self)
 
+set_option maxHeartbeats 800000 in
 /-- The frame a strand executes a row of next stands at a point without a caller. -/
 theorem ready_plain {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}

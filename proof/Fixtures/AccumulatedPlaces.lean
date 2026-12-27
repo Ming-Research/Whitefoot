@@ -423,8 +423,7 @@ def Accepted.listed (a : Accepted) (act : ActId) (cs : List Cell) : Bool :=
         (how == "+wrap u64" && v == u64V 0 && op (u64V 2) (u64V 3) == u64V 5) ||
         (how == "*wrap u64" && v == u64V 1 && op (u64V 2) (u64V 3) == u64V 6)
 
-/-- Follow a schedule up to this loop itself. Other sites can be taken
-beforehand or within the loop. -/
+/-- Follow a schedule up to this loop itself. -/
 def Accepted.launched (a : Accepted) (c : SiteCode) : Nat → Machine SourcePt → Bool
   | 0, _ => false
   | n + 1, m =>
@@ -435,8 +434,15 @@ def Accepted.launched (a : Accepted) (c : SiteCode) : Nat → Machine SourcePt �
           | _ => false then true
     else (nextMachines c MemberProbe.taking.unordered m).head?.any (a.launched c n)
 
+/-- Select the loop from the derived sites. Taking a site in the input
+setup alone would satisfy the probe's check that a site was taken. -/
+def loopCode (src : Source) (fn : String) (first : SPos) : SiteCode :=
+  let base := MemberProbe.codeOf src
+  ⟨base, (src.fn? fn).toList.flatMap fun f => loopSite base.params src f [] first⟩
+
 def Accepted.runs (a : Accepted) : List String :=
-  let p : MemberProbe.Program := { name := a.name, source := a.source, watch := [a.watch] }
+  let sites := (loopCode a.source a.fn a.first).sites
+  let p : MemberProbe.Program := { name := a.name, source := a.source, watch := [a.watch], sites := some sites }
   let c := p.code
   if !a.launched c MemberProbe.fuel (Machine.start c) then [s!"{a.name}: missing or wrong launch"]
   else MemberProbe.wrong p
