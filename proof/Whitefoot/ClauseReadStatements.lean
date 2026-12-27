@@ -6,8 +6,9 @@ import Whitefoot.DescribeStatements
 
 What a contract or an invariant reads is there where it is judged
 (`ReadsThere`). `DescribeProof/ClauseReads/Entry.lean` proves it of an entry.
-Three parts give the rest, each a statement of its own, the first of them
-proved (`DescribeProof/ClauseReads/RootsLive.lean`);
+Three parts give the rest, each a statement of its own. The first and the third
+are proved (`DescribeProof/ClauseReads/RootsLive.lean`,
+`DescribeProof/ClauseReads/PassedTyped.lean`);
 `DescribeProof/Rows.lean` proves that they do, and
 `research/investigations/spec-redesign/LEAN-L8/1911.md` says how each is to be
 proved and at which machines it may use the answers of chapter 7's derivation.
@@ -19,8 +20,8 @@ proved and at which machines it may use the answers of chapter 7's derivation.
 - `InvariantsReadThere` (#2029): so what the invariants read is there, in the states
   their batches are derived in. It speaks of symbolic states alone, and
   `DescribeProof/ClauseReads/Invariants.lean` proves it.
-- `ReturnsReadThere` (#2030): what the clauses of a call's return read is there, along
-  the callee's run.
+- `ReturnsReadThere`: what the clauses of a call's return read is there, along
+  the callee's run (`returnsReadThere`).
 
 None of them takes `ClauseReadsAvailable`, or a statement that takes it.
 -/
