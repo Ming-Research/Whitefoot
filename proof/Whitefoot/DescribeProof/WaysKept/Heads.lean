@@ -20,6 +20,12 @@ namespace Kernel
 
 open RowKept (Edit SameHead)
 
+theorem RowKept.SameHead.symm {x y : Option Held} (h : SameHead x y) : SameHead y x := by
+  cases h with
+  | same => exact .same _
+  | agg len => exact .agg len.symm
+  | keyed eq => exact .keyed eq.symm
+
 theorem RowKept.SameHead.trans {x y z : Option Held} (h : SameHead x y) (k : SameHead y z) : SameHead x z := by
   cases h with
   | same => exact k
@@ -198,6 +204,41 @@ theorem Path.valid (path : Path m n) {r : Root} {i : Nat} {ts : List Place} {bas
     {z : Place} (mem : z ∈ ts) (live : Alive m n z) {q : Place} (above : q.covers z = true)
     (lt : q.path.length < z.path.length) : SameHead (m.store.get? q) (n.store.get? q) :=
   path.above live (spared_since valid last old mem) above lt
+
+/-- A write at the base of a range or a selecting set itself ends the
+reference, even when the range has no elements [REF-2]. -/
+theorem Path.support (path : Path m n) {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
+    (valid : refValid n.trace r = true) (last : lastBind n.trace r = some (i, ts, base)) (old : i < m.trace.size)
+    {z : Place} (mem : z ∈ base.places) (live : Alive m n z) {q : Place} (above : q.covers z = true) :
+    SameHead (m.store.get? q) (n.store.get? q) := by
+  have root := (ov_covers_iff.mp above).1
+  rcases path.heads q (fun act name eq => live act name (root.trans eq)) with
+    same | ⟨e, he, x, kind, writes, covers⟩
+  · exact same
+  have over := ov_covers_trans covers above
+  obtain ⟨j, at_⟩ := List.getElem?_of_mem he
+  unfold stepEvents at at_
+  rw [List.getElem?_drop, Array.getElem?_toList] at at_
+  have inside := (Array.getElem?_eq_some_iff.mp at_).1
+  have later := Nat.lt_of_lt_of_le old (Nat.le_add_right m.trace.size j)
+  simp only [refValid, refValidWith, last, List.all_eq_true, List.mem_filter, List.mem_range] at valid
+  have here := valid _ ⟨inside, decide_eq_true later⟩
+  have ends : ∃ ev, invEvOf (fun _ => none) e = some ev ∧ base.endedBy ev = true := by
+    unfold invEvOf
+    rw [kind]
+    dsimp only
+    have hit : base.endedBy (.write x.place) = true :=
+      List.any_eq_true.mpr ⟨z, mem, over⟩
+    cases hk : x.kind with
+    | read => simp [Access.writes, hk] at writes
+    | write => exact ⟨_, rfl, hit⟩
+    | consume =>
+      refine ⟨_, rfl, ?_⟩
+      split
+      · exact hit
+      · exact List.any_eq_true.mpr ⟨z, mem, over⟩
+  obtain ⟨ev, is, hit⟩ := ends
+  simp [at_, is, hit] at here
 
 /-- The tag of the value at a place is part of its head. -/
 theorem head_tag {s t : Store} {q : Place} (h : SameHead (s.get? q) (t.get? q)) : tagAt t q = tagAt s q := by

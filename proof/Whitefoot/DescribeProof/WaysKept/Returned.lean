@@ -1,4 +1,6 @@
 import Whitefoot.DescribeStatements
+import Whitefoot.DescribeProof.WaysKept.Heads
+import Whitefoot.StateProof.Selections
 import Whitefoot.OwnProofs.Overlap
 import Whitefoot.StateProof.CallWrites.Places
 
@@ -6,8 +8,8 @@ import Whitefoot.StateProof.CallWrites.Places
 
 `CallReturned` gives the arrival after a call: what the store holds at a place
 that overlaps none the call's row writes is what it held, and each value above
-a written place, itself in no written one, keeps its shape. So the tag at a place changes only where a
-written place covers it (`tag_unwritten`). A call that is passed no reference
+a written place, itself in no written one, keeps its shape. So the head at a place changes only where a
+written place covers it (`head_unwritten`). A call that is passed no reference
 writes no place, and leaves every way to a target as it was
 (`returned_unwritten`). -/
 
@@ -83,9 +85,10 @@ theorem held_unwritten (h : CallReturned σ st info v a a' params result) {p : P
     rw [this] at over
     cases over
 
-/-- The tag at a place no written place covers is the one it had. -/
-theorem tag_unwritten (h : CallReturned σ st info v a a' params result) {d : Place}
-    (off : ∀ w ∈ callPlaces σ st info v a.store, w.2.covers d = false) : tagAt a'.store d = tagAt a.store d := by
+/-- The head at a place no written place covers is the one it had. -/
+theorem head_unwritten (h : CallReturned σ st info v a a' params result) {d : Place}
+    (off : ∀ w ∈ callPlaces σ st info v a.store, w.2.covers d = false) :
+    RowKept.SameHead (a.store.get? d) (a'.store.get? d) := by
   by_cases over : ∃ w ∈ callPlaces σ st info v a.store, d.covers w.2 = true
   · obtain ⟨w, mem, above⟩ := over
     unfold callPlaces at mem
@@ -100,16 +103,15 @@ theorem tag_unwritten (h : CallReturned σ st info v a a' params result) {d : Pl
       have this : q.covers d = false := off _ mem
       rw [← eq, ov_covers_refl] at this
       cases this
-    obtain ⟨hp, tg, ps, qs', before, after, -⟩ :=
+    obtain ⟨hp, tg, ps, qs', before, after, length⟩ :=
       StateProof.CallWrites.ancestors_agg (all q listed).2.2.2 above ne fun y hy => off _ hy
-    unfold tagAt
-    rw [before, after]
-    rfl
+    rw [StateProof.ownedAt_get before, StateProof.ownedAt_get after]
+    exact .agg length
   · have same := held_unwritten h (p := d) fun w mem => by
       rw [Place.overlaps, off w mem, Bool.false_or]
       exact Bool.eq_false_iff.2 fun above => over ⟨w, mem, above⟩
-    unfold tagAt ownedAt
     rw [same]
+    exact .same _
 
 /-- A call that is passed no reference writes no place. -/
 theorem writes_none (none_ : info.refs = []) (canon : String → String) : callWrites σ info canon = [] := by

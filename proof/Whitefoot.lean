@@ -1674,6 +1674,7 @@ import Whitefoot.DescribeProof.WaysKept.Enters
 import Whitefoot.DescribeProof.WaysKept.Heads
 import Whitefoot.DescribeProof.WaysKept.KeptFits
 import Whitefoot.DescribeProof.WaysKept.Operands
+import Whitefoot.DescribeProof.WaysKept.Paths
 import Whitefoot.DescribeProof.WaysKept.Returned
 import Whitefoot.DescribeProof.WaysKept.Returns
 import Whitefoot.DescribeProof.WaysKept.Stack

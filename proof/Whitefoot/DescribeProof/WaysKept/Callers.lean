@@ -9,7 +9,8 @@ valid still when the call ends, was recorded before the call (`called_quiet`), s
 no event of the callee ended it. The activations it can refer into are the
 caller's and those below it, which are in the store still (`called_live`). So each
 value above a place it refers to has the head it had: the variant and the number
-of parts (`called_heads`), whichever places the callee wrote [REF-2]. -/
+of parts (`called_heads`), whichever places the callee wrote [REF-2]. The
+same holds at and above each range base and selecting set. -/
 
 namespace Kernel
 namespace WaysKept
@@ -77,8 +78,8 @@ theorem called_heads (h : DescribePremises w permits src env start received)
     {top : Frame SourcePt} {rs : List Owned} {atEnd : Machine SourcePt}
     (ends : CalleeEnds R src prior s act earlier top rs atEnd) {x : String} {held : Held} {ts : List Place}
     (root : made.store.root? (.binding act x) = some held) (refers : held.targets = some ts)
-    (valid : refValid atEnd.trace (.binding act x) = true) {z : Place} (mem : z ∈ ts) {q : Place}
-    (above : q.covers z = true) (lt : q.path.length < z.path.length) :
+    (valid : refValid atEnd.trace (.binding act x) = true) {z q : Place}
+    (above : q.covers z = true) (mem : (z ∈ ts ∧ q.path.length < z.path.length) ∨ z ∈ held.support.places) :
     RowKept.SameHead (made.store.get? q) (atEnd.store.get? q) := by
   obtain ⟨under, n, later, below, callers, ⟨before, ready, running, last, events', ran, rfl⟩, after, frames, called⟩ :=
     ends
@@ -113,10 +114,13 @@ theorem called_heads (h : DescribePremises w permits src env start received)
     rw [Machine.afterRow_store]
     exact TransferArguments.row_acts ran
   obtain ⟨i, _, bound, _⟩ := ExitHistory.recordedAt reachedMade _ _ _ root refers
-  have reaches := (StackOrder.targetsAt reachedMade root refers).1 z mem
+  have roots := StackOrder.targetsAt reachedMade root refers
+  have reaches := mem.elim (fun h => roots.1 z h.1) (roots.2 z)
   have same : q.root = z.root := (ov_covers_iff.mp above).1.symm
   by_cases live : StepHeads.Alive made (n.afterRow s last events') z
-  · exact path.valid valid ((quiet x).trans bound) (OtherSteps.last_below bound) mem live above lt
+  · rcases mem with ⟨target, lt⟩ | support
+    · exact path.valid valid ((quiet x).trans bound) (OtherSteps.last_below bound) target live above lt
+    · exact path.support valid ((quiet x).trans bound) (OtherSteps.last_below bound) support live above
   · -- The activation has ended before the call, and neither store has its bindings.
     obtain ⟨a, name, at_, gone⟩ : ∃ a name, z.root = .binding a name ∧
         ¬ (a ∈ made.store.acts ∧ a ∈ (n.afterRow s last events').store.acts) := by

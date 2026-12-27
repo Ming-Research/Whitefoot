@@ -47,7 +47,7 @@ theorem consumed_keeps {p q : Place} {root ver : String} {held : Held} {ts : Lis
     (history : historyAfter st a b p none (.consume p) = true) (holds : b.store.get? q = some held)
     (refers : held.targets = some ts) (valid : σ.refValid b.history q.root = true) :
     a.store.get? q = some held ∧ σ.refValid a.history q.root = true ∧
-      ∀ z ∈ ts, ∀ d : Place, d.covers z = true → SameHead (a.store.get? d) (b.store.get? d) := by
+      ∀ z ∈ ts ++ held.support.places, ∀ d : Place, d.covers z = true → SameHead (a.store.get? d) (b.store.get? d) := by
   have whole := refers_whole holds refers
   have ne : q ≠ p := by
     rintro rfl
@@ -81,7 +81,10 @@ theorem consumed_keeps {p q : Place} {root ver : String} {held : Held} {ts : Lis
   have ends : held.endedBy (.consume p) = true := by
     unfold Held.endedBy
     rw [refers, Option.getD_some]
-    exact Bool.or_eq_true_iff.2 (.inl (List.any_eq_true.2 ⟨z, hz, ov_covers_trans c above⟩))
+    rcases List.mem_append.mp hz with target | support
+    · exact Bool.or_eq_true_iff.2 (.inl (List.any_eq_true.2 ⟨z, target, ov_covers_trans c above⟩))
+    · apply Bool.or_eq_true_iff.2
+      exact .inr (List.any_eq_true.2 ⟨z, support, ov_covers_trans c above⟩)
   rw [ends] at open_
   exact absurd open_ (by decide)
 
@@ -91,9 +94,9 @@ theorem operand_keeps (is : operand act = true) (taken : ActTaken σ st v a b ac
     (holds : b.store.get? q = some held) (refers : held.targets = some ts)
     (valid : σ.refValid b.history q.root = true) :
     a.store.get? q = some held ∧ σ.refValid a.history q.root = true ∧
-      ∀ z ∈ ts, ∀ d : Place, d.covers z = true → SameHead (a.store.get? d) (b.store.get? d) := by
+      ∀ z ∈ ts ++ held.support.places, ∀ d : Place, d.covers z = true → SameHead (a.store.get? d) (b.store.get? d) := by
   have same : b = a → a.store.get? q = some held ∧ σ.refValid a.history q.root = true ∧
-      ∀ z ∈ ts, ∀ d : Place, d.covers z = true → SameHead (a.store.get? d) (b.store.get? d) := by
+      ∀ z ∈ ts ++ held.support.places, ∀ d : Place, d.covers z = true → SameHead (a.store.get? d) (b.store.get? d) := by
     rintro rfl
     exact ⟨holds, valid, fun _ _ _ _ => .same _⟩
   cases act with
@@ -128,7 +131,7 @@ theorem operands_kept (laws : StateLaws σ) {acts : List (Act σ)} {prior out : 
       (∃ old, st.rootVer root = some old) ∧ ∀ q held ts, a.place root = some q → b.store.get? q = some held →
         held.targets = some ts → σ.refValid b.history q.root = true →
         a.store.get? q = some held ∧ σ.refValid a.history q.root = true ∧
-          ∀ z ∈ ts, ∀ d : Place, d.covers z = true → SameHead (a.store.get? d) (b.store.get? d) := by
+          ∀ z ∈ ts ++ held.support.places, ∀ d : Place, d.covers z = true → SameHead (a.store.get? d) (b.store.get? d) := by
   induction taken with
   | nil => exact ⟨fun _ => rfl, fun root ver at_ => ⟨⟨ver, at_⟩, fun _ _ _ _ holds _ valid =>
       ⟨holds, valid, fun _ _ _ _ => .same _⟩⟩⟩
