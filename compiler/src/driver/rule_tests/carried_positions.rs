@@ -3,7 +3,7 @@
 //! from the rule its test names, never from what the checker gave.
 
 use super::{MAIN, judge};
-use crate::{CompilationFailureKind};
+use crate::CompilationFailureKind;
 
 /// What the rules say of a program.
 #[derive(Clone, Copy, Debug)]

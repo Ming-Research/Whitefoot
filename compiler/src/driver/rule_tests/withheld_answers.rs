@@ -5,7 +5,7 @@
 
 use super::{MAIN, judge};
 use crate::semantic::withheld::{OwnKind, withholding};
-use crate::{CompilationFailureKind};
+use crate::CompilationFailureKind;
 
 const TABLE: &str = "const table: Array<u64, 4> =[9_u64, 5_u64, 2_u64, 7_u64];\n\n";
 const LOW: &str = "forall low(j in 0_u64..4_u64): rows^[j] <= 7_u64";

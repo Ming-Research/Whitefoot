@@ -7,7 +7,7 @@
 //! `variants`.
 
 use super::{MAIN, assert_accepted, judge, rejected, span};
-use crate::{CompilationFailureKind};
+use crate::CompilationFailureKind;
 use crate::semantic::draft_decisions::{Decision, decisions};
 use crate::semantic::withheld::unjudging;
 

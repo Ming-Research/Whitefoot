@@ -1,4 +1,4 @@
-use crate::{SpecHash};
+use crate::SpecHash;
 use crate::lexer::{LexedBundle, Lexeme, Token, TokenKind};
 use crate::syntax::terminal::{
     FixedTerminal, TerminalPredicate, TerminalSet, is_digits, is_identifier, is_label, is_literal,

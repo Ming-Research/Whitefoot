@@ -6,7 +6,7 @@
 use super::refusals::module_judge;
 use super::{MAIN, judge};
 use crate::semantic::contract_questions::asked;
-use crate::{CompilationFailure};
+use crate::CompilationFailure;
 
 /// What the judgment of one declaration gives.
 #[derive(Clone, Copy, Debug)]

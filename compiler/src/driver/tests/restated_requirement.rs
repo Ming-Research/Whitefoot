@@ -7,7 +7,7 @@
 //! printed repair and put into the caller's contract unchanged.
 
 use super::{CompilerLimits, SourceInput};
-use crate::{check};
+use crate::check;
 
 const MAIN: &str = "fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);

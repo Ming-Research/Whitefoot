@@ -20,7 +20,7 @@ use crate::{
 };
 
 use super::super::model::{
-    CheckedConst, CheckedGenericRequirement, CheckedNominalKind, CheckedType, IntegerType,
+    CheckedConst, CheckedGenericRequirement, CheckedMode, CheckedNominalKind, CheckedType, IntegerType,
     NominalId,
 };
 use super::super::places::CapturedTerm;

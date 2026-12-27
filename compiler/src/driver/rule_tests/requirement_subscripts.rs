@@ -5,7 +5,7 @@
 //! earlier requirements alone.
 
 use super::{MAIN, judge, rejected, span};
-use crate::{CompilationFailure};
+use crate::CompilationFailure;
 use crate::semantic::draft_decisions::{Decision, decisions};
 
 const TYPES: &str = "const second: u64 = 2_u64;

@@ -4,7 +4,7 @@ use crate::syntax::grammar::{
 };
 use crate::syntax::terminal::TerminalPredicate;
 
-use crate::{ClassifiedToken};
+use crate::ClassifiedToken;
 
 use super::outcome::{
     FinalizeCompilerFailure, FinalizeLimit, FinalizeLimits, FinalizeResourceFailure,

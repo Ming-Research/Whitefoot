@@ -7,7 +7,7 @@
 
 use super::{MAIN, judge, span};
 use crate::semantic::draft_decisions::{Decision, decisions};
-use crate::{CompilationFailureKind};
+use crate::CompilationFailureKind;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Expected {

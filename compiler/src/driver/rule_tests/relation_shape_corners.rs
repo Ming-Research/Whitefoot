@@ -4,7 +4,7 @@
 //! verdict is read off the draft's text, which each test names.
 
 use super::{MAIN, judge, rejected};
-use crate::{CompilationFailure};
+use crate::CompilationFailure;
 
 #[derive(Debug)]
 enum Expect {

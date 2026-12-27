@@ -3,7 +3,7 @@
 //! `head`, so the formation reads the element and cannot change order with a
 //! statement that turns the ring.
 
-use super::{MAIN, concrete, concrete_of, grants, judged_under, kind, only_loop, report};
+use super::{MAIN, concrete, concrete_of, grants, judged, kind, only_loop, report};
 
 const ITEM: &str = "struct Item {\n  a: u64;\n  b: u64;\n}\n";
 

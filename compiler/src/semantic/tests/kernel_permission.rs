@@ -8,7 +8,7 @@
 //! finishes. A test reads the concrete inventory's functions, the group the
 //! active checker's verdicts and the source spellings went to.
 
-use crate::{SemanticOutcome};
+use crate::SemanticOutcome;
 use crate::ir::IrRegionKind;
 use crate::NodePath;
 use crate::semantic::kernel::certificate::rejection::{Condition, Disposition as Derived, Prf1, Rejection};
@@ -26,7 +26,7 @@ use crate::semantic::kernel::permission::{
 use crate::semantic::kernel::state::loops::Iterations;
 use crate::semantic::kernel::state::recording::Recording as States;
 
-use super::{with_semantics, with_semantics_under};
+use super::with_semantics;
 
 mod accumulated;
 mod alone;

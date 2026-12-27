@@ -4,7 +4,7 @@
 //! a checker could list, and the places that own no part the rule follows.
 
 use super::{MAIN, assert_accepted, rejected};
-use crate::{CompilationFailure};
+use crate::CompilationFailure;
 
 const LEAF: &str = "struct Leaf {\n  v: u64;\n  invariant small(leaf): leaf.v <= 9_u64;\n}\n\n";
 
