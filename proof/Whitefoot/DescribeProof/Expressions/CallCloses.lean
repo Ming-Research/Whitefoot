@@ -35,10 +35,12 @@ theorem shut_flat {α : Type} {l : List α} {F : α → List (SymEdge σ)} (each
   obtain ⟨x, hx, mem⟩ := List.mem_flatMap.1 mem
   exact each x hx e mem
 
-theorem closed_cons {a : Act σ} {as : List (Act σ)} (h : opening a = false) (h' : SiteEdges.Closed as) : SiteEdges.Closed (a :: as) :=
+theorem closed_cons {a : Act σ} {as : List (Act σ)} (h : opening a = false) (h' : SiteEdges.Closed as) :
+    SiteEdges.Closed (a :: as) :=
   fun b mem => (List.mem_cons.1 mem).elim (fun is => is ▸ h) (h' b)
 
-theorem closed_map {α : Type} {l : List α} {F : α → Act σ} (h : ∀ x, opening (F x) = false) : SiteEdges.Closed (l.map F) := by
+theorem closed_map {α : Type} {l : List α} {F : α → Act σ} (h : ∀ x, opening (F x) = false) :
+    SiteEdges.Closed (l.map F) := by
   intro a mem
   obtain ⟨x, _, rfl⟩ := List.mem_map.1 mem
   exact h x
