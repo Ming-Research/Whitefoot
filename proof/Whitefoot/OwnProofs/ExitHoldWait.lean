@@ -35,7 +35,7 @@ theorem atomic_out {c : C} {env : Env} {m₂ : Machine P} {s : StrandId} {st : S
     {rest : List (Frame P)} (hend : m.ended = none) (hs : m.strand? s = some st)
     (hc : st.completed = false) (hx : m.exhausted env = false) (hp : st.pending = [])
     (hm : st.mode = .atomic o hd seen next) (hfr : st.frames = g :: rest)
-    (h : stepStrand c env m s = .next m₂ e) :
+    (alone : hd.held o = [o]) (h : stepStrand c env m s = .next m₂ e) :
     ∃ st' : Strand P, m₂.strands = setL m.strands st' ∧ st'.id = st.id ∧ st'.pending = st.pending ∧
       ((st'.holding = st.holding ∧ st'.frames = st.frames ∧ ∃ seen', st'.mode = .atomic o hd seen' next ∧
           st'.readOnly = st.readOnly) ∨
@@ -44,7 +44,7 @@ theorem atomic_out {c : C} {env : Env} {m₂ : Machine P} {s : StrandId} {st : S
           m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false ∧
           st'.readOnly = hd.readOnly)) := by
   simp only [stepStrand, hend, hs, hc, hx, hp, hm, Bool.false_eq_true, ↓reduceIte] at h
-  simp only [atomicStep] at h
+  simp only [atomicStep, alone, List.any_cons, List.any_nil, Bool.or_false] at h
   split at h
   · split at h
     · cases h
@@ -67,7 +67,7 @@ theorem atomic_out {c : C} {env : Env} {m₂ : Machine P} {s : StrandId} {st : S
 
 /-- The statement a strand waits for takes effect: the frame moves to the node where the
 statement is open, the object is held, and the statement's binding references it. -/
-theorem atomic_inv {K : Machine P → Prop} (_reach : R.ReachedWith K m) (hinv : HoldInv R m) {s : StrandId} {st : Strand P}
+theorem atomic_inv {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : HoldInv R m) {s : StrandId} {st : Strand P}
     {e : List Effect} {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P} {g : Frame P}
     {rest : List (Frame P)} {m₂ : Machine P} (hend : m.ended = none) (hs : m.strand? s = some st)
     (hc : st.completed = false) (hx : m.exhausted R.env = false) (hp : st.pending = [])
@@ -78,7 +78,8 @@ theorem atomic_inv {K : Machine P → Prop} (_reach : R.ReachedWith K m) (hinv :
   have hstore : m₂.store = m.store := StackOrder.atomic_store hend hs hc hx hp hm h
   have same : ∀ a x, Pr R m a x → RootKept.Same (.binding a x) m.store m₂.store :=
     fun a x _ => RootKept.Same.of_eq hstore
-  obtain ⟨st', hstr, hid, hpend, hcase⟩ := atomic_out hend hs hc hx hp hm hfr h
+  obtain ⟨st', hstr, hid, hpend, hcase⟩ :=
+    atomic_out hend hs hc hx hp hm hfr ((reached_strands reach.1 reach.2.2.1).held_alone hs hm) h
   rcases hcase with ⟨hhold, hfr', seen', hmd, _⟩ | ⟨hhold, hmd, hfr', _⟩
   · refine keep_inv hinv hmem hstr hid hfr' hhold ?_ ?_ (fun it hit => Or.inl (by rw [← hpend]; exact hit)) same
     · intro o' hd' seen'' next' h'

@@ -756,7 +756,7 @@ def InertKind : EvKind → Prop
   | .start _ => True
   | .join _ => True
   | .atomicBegin _ => True
-  | .atomicEffect _ => True
+  | .atomicEffect _ _ => True
   | .hostCall .. => True
   | .hostProduce .. => True
   | .hostResume _ => True
@@ -788,7 +788,7 @@ theorem inert_step {R : Root} {t : History} {e : Event} (he : InertKind e.kind) 
   | start i => exact ⟨by rw [Creation.last_push], by simp [invEvOf], fun _ _ => rfl⟩
   | join i => exact ⟨by rw [Creation.last_push], by simp [invEvOf], fun _ _ => rfl⟩
   | atomicBegin o' => exact ⟨by rw [Creation.last_push], by simp [invEvOf], fun _ _ => rfl⟩
-  | atomicEffect o' => exact ⟨by rw [Creation.last_push], by simp [invEvOf], fun _ _ => rfl⟩
+  | atomicEffect o' _ => exact ⟨by rw [Creation.last_push], by simp [invEvOf], fun _ _ => rfl⟩
   | hostCall f as k => exact ⟨by rw [Creation.last_push], by simp [invEvOf], fun _ _ => rfl⟩
   | hostProduce k v vs => exact ⟨by rw [Creation.last_push], by simp [invEvOf], fun _ _ => rfl⟩
   | hostResume k => exact ⟨by rw [Creation.last_push], by simp [invEvOf], fun _ _ => rfl⟩

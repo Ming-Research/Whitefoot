@@ -356,9 +356,10 @@ structure SourceRows (b : Started SiteCode) : Prop where
 
 /-- Acceptance gives them, where the code's sites are formed. -/
 theorem SourceRows.of {b : Started SiteCode} {ty : SourceTyping} (accepts : sourceRejections b.code.base.params b.code.base.source ty = [])
-    (formed : SitesFormed b.code) (texts : ReaderTexts b.code.base.params b.code.base.source) : SourceRows b :=
-  ⟨texts, siteCode_rowsSettle (c := b) accepts formed (sitesFollow_of_formed formed) texts,
-    fun good plain fn info rows => SourceJoins.rows_stand accepts texts good plain fn info rows⟩
+    (formed : SitesFormed b.code) (texts : ReaderTexts b.code.base.params b.code.base.source)
+    (once : ty.SettlesAsRows b.code.base.params b.code.base.source) : SourceRows b :=
+  ⟨texts, siteCode_rowsSettle (c := b) accepts formed (sitesFollow_of_formed formed) texts once,
+    fun good plain fn info rows => SourceJoins.rows_stand accepts texts once good plain fn info rows⟩
 
 /-- Each frame of a reached machine stands at such a point. -/
 theorem SourceRows.reached {b : Started SiteCode} (known : SourceRows b) {env : Env} {m : Machine SourcePt}
@@ -749,7 +750,7 @@ private theorem control {ctl : Control SourcePt} (h : applyControl env m st f ca
     all_goals first
       | (cases h; done)
       | (cases h
-         exact set (keep hm (OwnStep.begin_strands (by assumption))) (hst.fewer rfl all (old_drops rfl) hk))
+         exact set (keep hm (OwnStep.begins_strands (by assumption))) (hst.fewer rfl all (old_drops rfl) hk))
   | atomicEnd next =>
     simp only [applyControl] at h
     split at h
@@ -1255,7 +1256,8 @@ theorem siteFrames_reached {R : Reader} {src : SourceProgram} {env : Env} {start
 
 theorem siteFramesStand : SiteFramesStand := by
   intro R _ _ src env _ _ premises _ m prior sofar
-  exact siteFrames_reached (.of premises.accepts.contexts premises.contexts.sites premises.rows.texts) sofar.execution sofar.inOrder
+  exact siteFrames_reached (.of premises.accepts.contexts premises.contexts.sites premises.rows.texts premises.rows.once)
+    sofar.execution sofar.inOrder
 
 end DescribeProof
 

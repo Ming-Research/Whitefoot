@@ -243,7 +243,13 @@ theorem write_admitted (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = t
       cases h : d.st.holding with
       | nil => rw [h] at held; cases held
       | cons => rfl
-    simp only [Strand.writes, Strand.reach, some_, StrandReach.writeHolding, free, Bool.false_eq_true, ↓reduceIte]
+    have first : d.st.holding.take 1 = d.st.holding := by
+      rcases ((reached_strands d.reached.1 d.reached.2.2.1).2.2 d.st strand).holding with none_ | ⟨_, one⟩
+      · rw [none_]
+        rfl
+      · rw [one]
+        rfl
+    simp only [Strand.writes, Strand.reach, some_, StrandReach.writeHolding, free, Bool.false_eq_true, ↓reduceIte, first]
     exact List.contains_iff_mem.mpr held
 
 end Cut

@@ -1247,7 +1247,7 @@ theorem memberKept {C P : Type} [Code C P] {c : C} {env : Env} {last m next : Ma
     intro running i hi a ha alive zero
     have holding : i ∈ st.reach.holding := by
       unfold Strand.writes StrandReach.writeHolding at hi
-      split at hi <;> first | contradiction | assumption
+      split at hi <;> first | contradiction | exact List.mem_of_mem_take hi
     obtain ⟨z, hz, _, holds⟩ := state.holder (Lineage.lookupSelf current) running i holding
     have counted := counted i a ha alive
     have inFilter : z ∈ m.strands.filter (fun st => st.holding.contains i || st.mode.begun i) :=
