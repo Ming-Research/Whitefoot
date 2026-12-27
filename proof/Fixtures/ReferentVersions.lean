@@ -1,0 +1,311 @@
+import Fixtures.LedAlike
+import Fixtures.SelectedReferences
+
+/-!
+# What the version of a parameter's referent holds along real runs (#2199)
+
+An act that goes below a reference parameter's referent finds its place by the
+version of the referent, so the version is to have a content of its type there
+and the parameter is to be valid (`ReferentHeld`, `Whitefoot/RowActsStatements.lean`),
+whether or not the function's contract names the referent. Programs are run
+whole here, and before and after each act of each edge the function under test
+takes, both are decided of the parameters. A call is an act of no edge: what it
+leaves is read at the arrival after it.
+
+`OwnWrites` is decided beside them: at each place the function's row writes of a
+parameter the version is what the store holds. `versionsFollow` lets the two
+differ at and below whatever another parameter with a written row refers to, so
+it says nothing of a parameter that lies in there (`inside`).
+
+The rows of these programs write whole parameters and fields. The fixtures'
+reader of a source knows no window, so the calls of an operation table row are
+in `ReferentVersionsTesting.lean`, as states.
+-/
+
+namespace ReferentVersions
+
+open Kernel Fixture DeclaredPlaces StatementInstances ArrivalMoments SelectedReferences
+
+section Check
+
+variable {σ : StateSetting} [DecidableEq σ.Ty]
+
+/-- Whether the version of a parameter's referent has a content of its type:
+`ReferentHeld` without the parameter's validity. The elements of a range are
+each of the element type. -/
+def contentB (st : State σ) (v : SValuation) (r : String) : Bool :=
+  match st.rootVer r with
+  | none => false
+  | some ver => match st.tyOf ver, contentValue (evalAll σ v st) ver with
+    | some ty, some V =>
+      if (st.projectionOf r).isSome then
+        (σ.element ty).any fun el => (List.range V.partCount).all fun i => (V.at? [i]).all (σ.typed · el)
+      else σ.typed V ty
+    | _, _ => false
+
+/-- Whether the version is the store at each place the row writes of the
+parameter, the path of an entry ended before its first position. Of a range the
+whole is compared. -/
+def ownWritesB (st : State σ) (v : SValuation) (a : ArrivalAt σ) (r : String) : Bool :=
+  match st.formal? r, st.rootVer r with
+  | some d, some ver =>
+    match (a.capture d).bind (captureContents a.store), contentValue (evalAll σ v st) ver, st.tyOf ver with
+    | some w, some V, some ty => d.writes.all fun row =>
+        let path := row.path.takeWhile fun | .field _ | .payload .. => true | _ => false
+        if d.mode.isSome then w == V else
+          let part := fun (x : Owned) => (walkPath σ (fun _ => none) x ty path).bind fun (q, _) => x.at? q
+          part w == part V
+    | _, _, _ => false
+  | _, _ => true
+
+/-- What is seen of the parameters after some acts of an edge. -/
+structure Seen where
+  /-- The referents an act to come goes below, by at least one step. -/
+  below : List String
+  /-- Those an act to come names, at any path. -/
+  named : List String
+  /-- Those of `named` whose parameter is not valid. -/
+  ended : List String
+  /-- Those whose version has no content of its type. -/
+  unheld : List String
+  /-- Those whose version is not the store where the row writes. -/
+  unlike : List String
+  /-- The references, held in no root, that an act to come goes through. -/
+  through : List String
+  deriving BEq, Repr
+
+/-- Whether an act goes from the root `r`, by at least one step where `below`. -/
+def goesFrom (r : String) (below : Bool) (act : Act σ) : Bool :=
+  match act.place? with
+  | some ⟨.root x, path⟩ => x == r && !(below && path.isEmpty)
+  | _ => false
+
+def seenOf (st : State σ) (v : SValuation) (a : ArrivalAt σ) (later : List (Act σ)) : Seen :=
+  let formals := (st.roots.map (·.1)).filter fun r => (st.formal? r).isSome
+  let named := formals.filter fun r => later.any (goesFrom r false)
+  { below := formals.filter fun r => later.any (goesFrom r true)
+    named
+    ended := named.filter fun r => !formalValid st a r
+    unheld := formals.filter fun r => !contentB st v r
+    unlike := formals.filter fun r => !ownWritesB st v a r
+    through := later.filterMap fun act => match act.place? with
+      | some ⟨.through ref, _⟩ => some ref
+      | _ => none }
+
+end Check
+
+/-- Along the run of a program, what is seen before and after each act of each
+edge the function `fn` takes, by the edge. The arrival after a call, a join or a
+loop's header is the machine's. -/
+def seen (fn text : String) : Except String (List (String × List Seen)) := do
+  let prm := DeclaredPlaces.params
+  let r ← followRun prm text
+  let some def_ := r.src.fn? fn | .error s!"no function {fn}"
+  let found ← r.carries.zipIdx.mapM fun ((k, i) : FactsCarry × Nat) => do
+    let some f := atPoint k.prev | return []
+    if f.point.fn != fn then return []
+    let at_ := s!"{f.point.pos} {f.point.phase}"
+    let st ← r.stateOf f
+    let a := r.read k f
+    let v := r.value k f
+    let here := [(at_, [seenOf st v a []])]
+    let some (k', g) := (r.carries.drop (i + 1)).findSome? (fun (k' : FactsCarry) =>
+      (atPoint k'.prev).bind fun g => if g.act == f.act then some (k', g) else none) | return here
+    let edges := (symEdgesOf r.prm r.params r.src def_ f.point).filter fun (e : SymEdge (tracedOf r.d)) => e.dst == g.point
+    let along ← edges.mapM fun (e : SymEdge (tracedOf r.d)) => do
+      let edge := s!"{at_} to {g.point.pos} {g.point.phase}"
+      let passed ← (List.range (e.acts.length + 1)).mapM fun n =>
+        match takeActsWith recorded (r.value k' g) st (e.acts.take n) a v with
+        | none => Except.error s!"{edge}: act {n} of {e.acts.length} is not taken"
+        | some (b, w) => .ok (seenOf (st.applyAll (e.acts.take n)) w b (e.acts.drop n))
+      return (edge, passed)
+    return here ++ along
+  return found.flatten
+
+/-- Whether nothing fails of what is seen, and an act names a referent. -/
+def held (ss : List (String × List Seen)) : Bool :=
+  ss.any (·.2.any fun s => !s.named.isEmpty) &&
+    ss.all (·.2.all fun s => s.ended.isEmpty && s.unheld.isEmpty && s.unlike.isEmpty)
+
+/-- What fails of a program: of its symbolic code and its run, which the state
+judgments accept, and of what is seen in `fn`. -/
+def report (what fn text : String) (ok : List (String × List Seen) → Bool := held) : List String :=
+  problems what text ++ unfinished what text ++
+    match seen fn text with
+    | .error e => [s!"{what}: {e}"]
+    | .ok ss => if ok ss then [] else [s!"{what}: {repr ss}"]
+
+/-! ## The programs -/
+
+private def pair := ["  let s = Pair(left: 1_u64, right: 2_u64);", "  let t = Pair(left: 3_u64, right: 4_u64);"]
+
+/-- A program with `fn f` of these parameters, row and body, which `main` calls
+with `args` and then reads `s`. -/
+private def calling (decls params row : String) (body : List String) (setup : List String) (args : String) : String :=
+  program (decls ++ s!"fn f({params}) -> made: u64 {row} \{\n" ++ "".intercalate (body.map ("  " ++ · ++ "\n")) ++ "}\n\n")
+    (setup ++ [s!"  let e = f({args});", "  let g = e;"])
+
+/-- The contract names nothing of `p`. -/
+def unnamed := calling pairDecl "p: &Pair" "pure" ["let a = &p^.left;", "return 1_u64;"] pair "p: &s"
+
+/-- A write through `q`, which refers into what `p` refers to; the contract
+names nothing of `p`. -/
+def besideWrite := calling pairDecl "p: &Pair, q: &u64" "writes(q)"
+  ["set q^ = 9_u64;", "let a = &p^.right;", "return 1_u64;"] pair "p: &s, q: &s.left"
+
+/-- `p` refers to a part of what `q` refers to, and the row writes a part of each. -/
+def inside := calling pairDecl "p: &u64, q: &Pair" "writes(p), writes(q.right)"
+  ["set p^ = 9_u64;", "set q^.right = 8_u64;", "let e = p^;", "return e;"] pair "p: &s.left, q: &s"
+
+/-- The same in a loop. -/
+def insideLoop := calling pairDecl "p: &u64, q: &Pair" "writes(p), writes(q.right)"
+  ["for (i in 0_u64..2_u64) {", "  set p^ = i;", "  set q^.right = i;", "}", "let e = p^;", "return e;"] pair
+  "p: &s.left, q: &s"
+
+/-- One arm writes, then the join. -/
+def oneArm (n : Nat) := calling pairDecl "p: &Pair, k: u64" "reads(p.right), writes(p.left)"
+  ["if k == 1_u64 {", "  set p^.left = 5_u64;", "}", "let a = p^.left;", "let b = p^.right;", "return b;"] pair
+  s!"p: &s, k: {n}_u64"
+
+/-- A loop that writes a field and leaves another. -/
+def looped := calling pairDecl "p: &Pair" "reads(p.right), writes(p.left)"
+  ["for (i in 0_u64..2_u64) {", "  set p^.left = i;", "  let b = p^.right;", "}", "let a = p^.left;", "return a;"] pair "p: &s"
+
+/-- A loop that writes a payload of an enum, whose tag and payload one type ties. -/
+def payloadLoop := calling choiceDecl "p: &Choice" "writes(p)"
+  ["for (i in 0_u64..2_u64) {", "  match p^ {", "    Missing() => {", "      let z = 1_u64;", "    }",
+   "    Taken(amount: a, spare: b) => {", "      set p^.Taken.amount = i;", "    }", "  }", "}", "return 1_u64;"]
+  ["  let s = choose(count: 6_u64);"] "p: &s"
+
+/-- A loop that gives the enum another tag. -/
+def tagLoop := calling choiceDecl "p: &Choice" "writes(p)"
+  ["for (i in 0_u64..2_u64) {", "  set p^ = Missing();", "}",
+   "match p^ {", "  Missing() => {", "    let z = 1_u64;", "  }", "  Taken(amount: a, spare: b) => {", "    let z = b;",
+   "  }", "}", "return 1_u64;"]
+  ["  let s = choose(count: 6_u64);"] "p: &s"
+
+private def bumpDecl := "fn bump(slot: &u64) -> made: u64 writes(slot) {\n  set slot^ = 9_u64;\n  return 4_u64;\n}\n\n"
+
+/-- The referent's part passed to a call, and used after it. -/
+def passed := calling (pairDecl ++ bumpDecl) "p: &Pair" "reads(p.right), writes(p.left)"
+  ["let c = bump(slot: &p^.left);", "let a = p^.left;", "let b = &p^.right;", "return a;"] pair "p: &s"
+
+/-- The callee changes the tag with the payload. -/
+def passedEnum := calling (choiceDecl ++ "fn clear(slot: &Choice) -> made: u64 writes(slot) {\n" ++
+    "  set slot^ = Missing();\n  return 4_u64;\n}\n\n") "p: &Choice" "writes(p)"
+  ["let c = clear(slot: p);", "match p^ {", "  Missing() => {", "    let z = 1_u64;", "  }",
+   "  Taken(amount: a, spare: b) => {", "    let z = b;", "  }", "}", "return c;"]
+  ["  let s = choose(count: 6_u64);"] "p: &s"
+
+private def runs := ["  let v = array_filled::<u64, 3>(value: 1_u64);", "  let w = array_filled::<u64, 3>(value: 2_u64);"]
+
+/-- A range parameter that is written and one the contract names the length of alone. -/
+def ranged := calling "" "x: &[u64], r: &[u64], i: u64"
+  "writes(x) contract {\n  requires i < r^.len;\n  requires i < x^.len;\n}"
+  ["set x^[i] = 9_u64;", "let e = x^[i];", "let c = &r^[i];", "return e;"] runs
+  "x: &v[0_u64..3_u64], r: &w[1_u64..3_u64], i: 1_u64"
+
+/-- `p` is given another reference. -/
+def reassigned := calling pairDecl "p: &Pair, q: &Pair" "reads(p), reads(q)"
+  ["let a = p^.left;", "set p = q;", "let b = p^.left;", "let c = q^.right;", "return b;"] pair "p: &s, q: &t"
+
+/-- A part taken and put back by an in-place update. -/
+def updated := calling (purseDecl ++ "fn renew(old: Token) -> made: Token pure {\n  return move old;\n}\n\n")
+  "p: &Purse" "reads(p.count), writes(p.token)"
+  ["set p^.token = renew(old: move p^.token);", "let a = p^.count;", "let b = &p^.token;", "return a;"]
+  ["  let s = make_purse(first: 6_u64);"] "p: &s"
+
+/-! ### Copies of a parameter -/
+
+/-- A copy that is read, written and formed from. -/
+def copied (form : String) := calling pairDecl "p: &Pair" "reads(p.right), writes(p.left)"
+  [s!"let a = {form};", "let b = a^.right;", "set a^.left = 3_u64;", "let c = &a^.right;", "return b;"] pair "p: &s"
+
+/-- The same through a copy of the copy, and through one of a part. -/
+def copiedTwice := calling pairDecl "p: &Pair" "reads(p.right), writes(p.left)"
+  ["let a = &p^;", "let d = &a^;", "let b = d^.right;", "set d^.left = 3_u64;", "let c = &d^.right;", "return b;"] pair "p: &s"
+
+def copiedPart := calling pairDecl "p: &Pair" "writes(p.left)"
+  ["let a = &p^.left;", "set a^ = 3_u64;", "let b = a^;", "return b;"] pair "p: &s"
+
+/-- One element of a range parameter. -/
+def copiedElement := calling "" "x: &[u64], i: u64" "writes(x) contract {\n  requires i < x^.len;\n}"
+  ["let a = &x^[i];", "set a^ = 9_u64;", "let b = a^;", "return b;"] runs "x: &v[0_u64..3_u64], i: 1_u64"
+
+/-- `p` is given another reference after it was copied, and the copy is used. -/
+def copiedThenAssigned := calling pairDecl "p: &Pair, q: &Pair" "reads(p), reads(q)"
+  ["let a = &p^;", "set p = q;", "let b = a^.right;", "let c = &a^.left;", "return b;"] pair "p: &s, q: &t"
+
+#eval show IO Unit from do
+  let bad := report "unnamed" "f" unnamed ++ report "beside a write" "f" besideWrite ++ report "inside" "f" inside ++
+    report "inside, in a loop" "f" insideLoop ++ report "one arm, taken" "f" (oneArm 1) ++
+    report "one arm, not taken" "f" (oneArm 2) ++ report "loop" "f" looped ++ report "payload loop" "f" payloadLoop ++
+    report "tag loop" "f" tagLoop ++ report "passed" "f" passed ++ report "passed enum" "f" passedEnum ++
+    report "ranges" "f" ranged ++ report "reassigned" "f" reassigned ++ report "updated" "f" updated ++
+    report "copied" "f" (copied "&p^") ++ report "copied by name" "f" (copied "p") ++ report "copied twice" "f" copiedTwice ++
+    report "copied part" "f" copiedPart ++ report "copied element" "f" copiedElement
+  unless bad.isEmpty do throw (IO.userError ("parameters' referents:\n" ++ "\n".intercalate bad))
+
+/-! ## A copy of a parameter that is assigned another reference
+
+The code follows a copy to the parameter's referent only where neither is ever
+assigned again (`referentWithin`). Here `p` is, so no act of the function names a
+root `p^`: the uses of `a` go through the reference `a` holds, which is asked to be
+valid itself. -/
+
+#eval show IO Unit from do
+  let bad := report "copied, then assigned" "f" copiedThenAssigned fun ss =>
+    ss.any (·.2.any fun s => !s.through.isEmpty) && ss.all (·.2.all fun s => s.named.isEmpty && s.unheld.isEmpty)
+  unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
+
+/-! ## Instances that fail
+
+Each is an arrival of `oneArm 1` where one thing is taken away. -/
+
+/-- One thing taken away from an arrival. -/
+inductive Missing
+  | nothing
+  /-- The version's content. -/
+  | content
+  /-- Its content is of another type. -/
+  | type
+  /-- The parameter's binding, as where no reference is valid. -/
+  | parameter
+  /-- The store has another value where the row writes. -/
+  | store
+  deriving DecidableEq
+
+/-- What is seen of `p` where the function starts, `missing` taken away: whether the
+parameter is valid, its version has a content of its type, and the version is the
+store where the row writes. -/
+def atStart (text : String) (missing : Missing) : Option (Bool × Bool × Bool) :=
+  match followRun DeclaredPlaces.params text with
+  | .error _ => none
+  | .ok r => r.carries.findSome? fun k => do
+      let f ← atPoint k.prev
+      guard (f.point.fn == "f")
+      let st ← (r.stateOf f).toOption
+      let (root, _) ← st.roots.find? fun x => (st.formal? x.1).isSome
+      let d ← st.formal? root
+      let a := r.read k f
+      let v := r.value k f
+      let v := match missing with
+        | .content => { v with base := fun _ => none }
+        | .type => { v with base := fun _ => some .unit }
+        | _ => v
+      let a ← match missing with
+        | .parameter => some { a with place := fun x => if x == d.parameter then none else a.place x }
+        | .store => do
+          let .ref p _ ← a.capture d | none
+          let s ← a.store.put (p.below [0]) (some (.owned (.int 64 false 7)))
+          return { a with store := s }
+        | _ => some a
+      return (formalValid st a root, contentB st v root, ownWritesB st v a root)
+
+#guard atStart (oneArm 1) .nothing == some (true, true, true)
+#guard atStart (oneArm 1) .content == some (true, false, false)
+#guard atStart (oneArm 1) .type == some (true, false, false)
+#guard (atStart (oneArm 1) .parameter).any fun s => !s.1 && s.2.1
+#guard atStart (oneArm 1) .store == some (true, true, false)
+
+end ReferentVersions

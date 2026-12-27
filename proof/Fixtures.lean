@@ -412,3 +412,5 @@ import Fixtures.FoundReads
 import Fixtures.EndedTemporariesTesting
 import Fixtures.KeptWays
 import Fixtures.KnownReferents
+import Fixtures.ReferentVersions
+import Fixtures.ReferentVersionsTesting
