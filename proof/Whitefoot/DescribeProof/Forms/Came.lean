@@ -237,24 +237,20 @@ def Continues (src : Source) (fn : SourceFn) (p : SourcePt) (ctl : Control Sourc
 private theorem header_continues {fn : SourceFn} {p : SourcePt} (phase : p.phase = 2)
     (fit : Fit fn.body (p.pos, p.phase)) (act : ActId) :
     RowFinishes (Continues (R.source src) fn p) (loopHeaderRow fn p act) := by
-  have moves : ∀ q : SourcePt, q.fn = p.fn → q.pos = p.pos → q.phase ≠ 7 → q.phase ≠ 8 →
+  have other : Formed.prodAt fn.body p.pos ≠ some "atomic_stmt" := by
+    intro atomic
+    have phases := fit atomic
+    dsimp only at phases
+    omega
+  have moves : ∀ q : SourcePt, q.fn = p.fn → q.pos = p.pos →
       Continues (R.source src) fn p (.goto q) := by
-    intro q name pos seven eight
+    intro q name pos
     refine ⟨fun n mem => ?_, fun _ mem => nomatch mem⟩
-    obtain rfl := List.mem_singleton.mp mem
-    refine ⟨name, ⟨?_, ?_⟩⟩
-    · intro c _ inside
-      rcases inside with pref | ⟨_, eq⟩
-      · change (c ++ [0]) <+: q.pos at pref
-        rw [pos] at pref
-        exact .inl (.inl pref)
-      · exact (eq.elim seven eight).elim
-    · intro atomic
-      change prodAt fn.body q.pos = some "atomic_stmt" at atomic
-      rw [pos] at atomic
-      have phases := fit atomic
-      dsimp only at phases
-      omega
+    have eq : n = q := List.mem_singleton.mp mem
+    subst n
+    refine ⟨name, ?_⟩
+    rw [pos]
+    exact goes_phase other
   unfold loopHeaderRow
   split
   · exact .outside _
@@ -264,15 +260,9 @@ private theorem header_continues {fn : SourceFn} {p : SourcePt} (phase : p.phase
       · refine readRefs_finishes _ ?_ _ _
         intro refs
         refine .finish _ ?_
-        refine moves _ ?_ ?_ ?_ ?_
-        · rfl
-        · rfl
-        all_goals change loopLaunchPhase ≠ _; decide
+        refine moves _ ?_ ?_ <;> rfl
       · refine .finish _ ?_
-        refine moves _ ?_ ?_ ?_ ?_
-        · rfl
-        · rfl
-        all_goals change leavePhase 1 ≠ _; decide
+        refine moves _ ?_ ?_ <;> rfl
     · exact .outside _
 
 /-- The controls of the row a strand executes next lead where `Leads` says. -/
