@@ -438,13 +438,13 @@ theorem edgesReachArrivals : EdgesReachArrivals := by
   have keep := others covered formed R w permits src env start received h free m prior so
   obtain ⟨strand', fn, s0, st0, inputs0, here⟩ := here_of h covered free soMade describedMade left.2.1
   obtain rfl := Option.some.inj (running.symm.trans here.at_)
-  have passes : match ctl with
-      | .call .. | .host .. | .joinOne .. => PassesCall (R.symbolic src) (SPt.of g.point)
-      | _ => True := by
+  have ran : execRow strand.reach (sourceRowOf (R.params src) (R.source src) posInfo g.point g.act) made.store [] =
+      .ok store events ctl := by
     rcases here.row with source | outside
-    · exact EntryCalls.row_passes h.accepts h.reads here.caller here.state (source ▸ row)
+    · exact source ▸ row
     · rw [outside] at row
       cases row
+  have passes := EntryCalls.row_passes h.accepts h.reads here.caller here.state ran
   have opens : ∀ u, (R.symbolic src).opens g.point = [u] → ∃ o hd next, ctl = .atomicBegin o hd next ∧
       store.get? (Place.binding g.act u.2) = some (.ref ⟨.state o, []⟩) := by
     intro u one
