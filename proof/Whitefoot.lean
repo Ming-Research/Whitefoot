@@ -1511,6 +1511,8 @@ import Whitefoot.DescribeProof.ObjectRows
 import Whitefoot.DescribeProof.ObjectSites
 import Whitefoot.DescribeProof.ObjectsMade
 import Whitefoot.DescribeProof.GuardedStates
+import Whitefoot.DescribeProof.CreatedStates
+import Whitefoot.DescribeProof.ObjectStates
 import Whitefoot.DescribeProof.Others.Begun
 import Whitefoot.DescribeProof.Others.Proved
 import Whitefoot.DescribeProof.SiteFrames

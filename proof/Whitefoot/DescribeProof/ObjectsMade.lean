@@ -79,6 +79,34 @@ def MadeBy (R : Realized C P Ty) (n : Machine P) (s : StrandId) (o : ObjId) : Pr
     execRow st.reach (Code.rowAt R.code f.point f.act) n.store [] = .ok store es (.create k w v d next) ∧
     o = (f.origin, (n.counts f.origin).creations)
 
+/-- The step at which an object first appears is its creating strand's step. -/
+theorem first_step (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) {o : ObjId}
+    {m0 m : Machine P} {from_ : StepSource} (reach0 : Reaches R.code R.env (Machine.start R.code) m0)
+    (step : stepAt R.code R.env m0 from_ = some m) (was : m0.obj? o = none) (there : m.obj? o ≠ none) :
+    ∃ s, from_ = .strand s ∧ stepBy R.code R.env m0 s = some m ∧ MadeBy R m0 s o := by
+  have keyed0 := ObjectWalks.reached reach0
+  have keyed := ObjectWalks.reached (reach0.tail step)
+  have walk := (walked keyed).1 there
+  have bare : m0.walk? o = none := OwnedCleanup.bare_of keyed0 was
+  have kept : m.walks = m0.walks → False := fun same => walk (by
+    unfold Machine.walk? at bare ⊢
+    rw [same]
+    exact bare)
+  cases from_ with
+  | host s =>
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, given, rfl⟩ := Strands.stepAt_host step
+    obtain ⟨_, written, rfl⟩ := HostCalls.produce_step given
+    exact (kept ((WalkOrder.writes_walks written).trans (WalkOrder.emit_walks m0 _ _))).elim
+  | terminate => exact (kept (WalkOrder.terminate_walks step)).elim
+  | strand s =>
+    rcases WalkOrder.step_walks real reach0 step with ⟨same, _⟩ |
+        ⟨st, f, store, es, k, w, v, d, n, run, row, added⟩
+    · exact (kept same).elim
+    · refine ⟨s, rfl, step, st, f, store, es, k, w, v, d, n, run, row,
+        Classical.byContradiction fun other => walk ?_⟩
+      unfold Machine.walk? at bare ⊢
+      rw [added, FrameObjects.find?_new, bare, Option.none_or, ite_eq_right fun e => other e.symm]
+
 /-- An object the newest machine of an execution records is one of the start, or a
 row of the execution made it. -/
 theorem born (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) {o : ObjId} :
@@ -93,28 +121,8 @@ theorem born (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.va
     obtain ⟨⟨from_, step⟩, earlier⟩ := DescribeProof.execution_tail ex
     have reach0 := DescribeProof.newest_reached earlier
     by_cases was : m0.obj? o = none
-    · have keyed0 := ObjectWalks.reached reach0
-      have keyed := ObjectWalks.reached (reach0.tail step)
-      have walk := (walked keyed).1 there
-      have bare : m0.walk? o = none := OwnedCleanup.bare_of keyed0 was
-      have kept : m.walks = m0.walks → False := fun same => walk (by
-        unfold Machine.walk? at bare ⊢
-        rw [same]
-        exact bare)
-      cases from_ with
-      | host s =>
-        obtain ⟨_, _, _, _, _, _, _, _, _, _, given, rfl⟩ := Strands.stepAt_host step
-        obtain ⟨_, written, rfl⟩ := HostCalls.produce_step given
-        exact (kept ((WalkOrder.writes_walks written).trans (WalkOrder.emit_walks m0 _ _))).elim
-      | terminate => exact (kept (WalkOrder.terminate_walks step)).elim
-      | strand s =>
-        rcases WalkOrder.step_walks real reach0 step with ⟨same, _⟩ |
-            ⟨st, f, store, es, k, w, v, d, n, run, row, added⟩
-        · exact (kept same).elim
-        · refine .inr ⟨m0, m, before, s, List.suffix_refl _, was, there, step, st, f, store, es, k, w, v, d, n, run, row,
-            Classical.byContradiction fun other => walk ?_⟩
-          unfold Machine.walk? at bare ⊢
-          rw [added, FrameObjects.find?_new, bare, Option.none_or, ite_eq_right fun e => other e.symm]
+    · obtain ⟨s, _, taken, made⟩ := first_step (R := R) real reach0 step was there
+      exact .inr ⟨m0, m, before, s, List.suffix_refl _, was, there, taken, made⟩
     · rcases born real before m0 earlier was with start | ⟨n, n', later, s, sub, rest⟩
       · exact .inl start
       · exact .inr ⟨n, n', later, s, sub.trans (List.suffix_cons _ _), rest⟩

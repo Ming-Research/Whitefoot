@@ -331,17 +331,12 @@ theorem guardedStatesTyped : GuardedStatesTyped := by
           refine Classical.byContradiction fun none_ => unheld0 fun y hy held => none_ ⟨y, hy, held⟩
         obtain ⟨s0, g, fn, b, t, x, target, ty1, ready0, E⟩ := ended_state h covered free so0 described0 step hy held unheld
         -- The statement that ended began on the object at its one type.
-        obtain ⟨n, later, within, ⟨k, z, store, evs, hd, nx, ready, same, rfl, _, found, row⟩, _⟩ := E.began
-        rw [ready_id h free reach0 ready0] at ready found
-        have fn1 := (one_function h covered free before.length before m0 (Nat.le_refl _) so0 s0 g ready0 n later k
-          (within.trans (List.suffix_cons _ _)) ready same).trans E.named
-        obtain ⟨fn', t', x', target', own', hf, named, _, stands, _, targets, _, one', gives⟩ :=
-          row_type h covered free (soFar_before so0 within) (so0.before _ within) ready found row
-        obtain rfl : fn' = fn := Formed.same_of_nodup_map h.reads.functionKeys fn' hf fn E.mem (named.symm.trans fn1)
-        obtain rfl := Option.some.inj (stands.symm.trans E.stands)
-        obtain ⟨rfl, _⟩ := Prod.mk.inj (List.cons.inj (targets.symm.trans E.targets)).1
-        obtain rfl := OneType.same earlier_ sub (within.trans (List.suffix_cons _ _)) one one'
-        exact meets_other h.types (gives ty1 E.type) type E.met
+        obtain ⟨n, rest, k, _, _, _, _, within, ⟨_, _, _, _, _, found, _, mode, frames⟩, edge, atomic⟩ :=
+          E.waited h covered free so0 ready0
+        obtain ⟨_, _, _, sub', one', type', _⟩ := begun_type h covered free (soFar_before so within)
+          found mode frames edge atomic
+        obtain rfl := OneType.same earlier_ sub ((List.suffix_cons _ _).trans within) one one'
+        exact meets_other h.types type' type E.met
     obtain ⟨live, value⟩ := met unheld
     obtain ⟨ob, found, alive⟩ := all_live h free _ m so.execution st mem o (.inr (by rw [mode]; simp [Mode.begun]))
     have shared : ob.kind = .shared := by

@@ -176,6 +176,7 @@ structure Ended (R : Reader) (src : SourceProgram) (prior : List (Machine Source
   stands : stmtAt fn.body b = some t
   kind : t.stmt.prod = "atomic_stmt"
   targets : atomicTargets t.stmt = [(x, target)]
+  later : f.point.phase ≠ 0
   began : LastBegan (R.code src) prior f.act b o
   type : StateTy R src fn b x ty
   met : R.StateMeets src m' o ty
@@ -278,7 +279,8 @@ theorem ended_state {w : Witness R} {permits : HostPermits} (h : DescribePremise
   have typed : StateTy R src fn b x ty :=
     root_typed h.accepts h.reads h.laws H.mem here stands kind targets (p := SPt.of f.point) H.named (pre := [])
       transfer at_ type
-  refine ⟨s, f, fn, b, t, x, target, ty, ready, H.mem, H.named, here, stands, kind, targets, began, typed, fun _ => ?_⟩
+  refine ⟨s, f, fn, b, t, x, target, ty, ready, H.mem, H.named, here, stands, kind, targets,
+    by omega, began, typed, fun _ => ?_⟩
   -- What acceptance judged of the root there.
   have own := own_state h.accepts h.reads h.laws H.state b x
   have judged : ((R.setting src).carries ty ≠ [] →
@@ -344,6 +346,60 @@ theorem ended_state {w : Witness R} {permits : HostPermits} (h : DescribePremise
   · rw [same] at there ⊢
     obtain ⟨value, invariants⟩ := meets z there
     exact ⟨value, invariants _⟩
+
+/-- The last beginning before completion actually stepped into a wait. If a
+different strand had stepped, the same beginning would still be ready. -/
+theorem Ended.waited {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env) {m m' : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
+    {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) {o : ObjId} {fn : SourceFn} {b : SPos} {t target : Tree}
+    {x : String} {ty : (R.setting src).Ty} (E : Ended R src prior m' o f fn b t x target ty) :
+    ∃ n rest g st0 acts ver site, (n :: rest) <:+ (m :: prior) ∧ Reader.WaitsOn n s g o ∧
+      (SPt.of g.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) ∧
+      Act.atomic (rootOf b x) ver ty site ∈ acts := by
+  obtain ⟨a, earlier, sub, ⟨g, strand, store, evs, hd, next, first, act, pos, zero, found, row⟩, last⟩ := E.began
+  have sid := ready_id h free (newest_reached so.execution) ready
+  rw [sid] at first found
+  have within := sub.trans (List.suffix_cons m prior)
+  obtain ⟨n, sub', from_, step⟩ := next_machine _ a earlier so.execution within (by
+    have := sub.length_le
+    simp only [List.length_cons] at this ⊢
+    omega)
+  have live : n.ended = none := by
+    rcases List.suffix_cons_iff.1 sub' with eq | shorter
+    · exact (List.cons.inj eq).1.symm ▸ ready.1
+    · obtain ⟨_, _, _, step'⟩ := next_machine _ n _ so.execution sub' (by
+        have := shorter.length_le
+        simp only [List.length_cons] at this ⊢
+        omega)
+      exact running_of_stepAt step'
+  have so0 := soFar_before so sub
+  have mine : from_ = .strand s := by
+    apply Classical.byContradiction
+    intro other
+    have away := not_supplied (R := w.realized src env start received) found (ready_away first found) step
+    have same := record_kept (R := w.realized src env start received)
+      (owned_reached h free (newest_reached so0.execution)).1 found other away step live
+    have again := ready_of_same live first same.symm
+    rcases List.suffix_cons_iff.1 sub' with eq | shorter
+    · obtain ⟨rfl, _⟩ := List.cons.inj eq
+      obtain ⟨_, _, look, _, _, _, _, frames⟩ := ready
+      obtain ⟨_, _, look', _, _, _, _, frames'⟩ := again
+      obtain rfl := Option.some.inj (look.symm.trans look')
+      obtain rfl := (List.cons.inj (frames.symm.trans frames')).1
+      exact E.later zero
+    · exact last n _ shorter (Nat.lt_succ_self _) ⟨g, by rw [sid]; exact again, act, pos, zero⟩
+  subst from_
+  obtain ⟨_, st, callers, look, _, pending, mode, frames⟩ :=
+    begins_after (c := R.started src start received) first found row step
+  have named := (one_function h covered free prior.length prior m (Nat.le_refl _) so s f ready a earlier g
+    within first act).trans E.named
+  subst b
+  obtain ⟨st0, acts, ver, u, site, transfer, atomic, type⟩ := began_type h covered free so0 (so.before _ sub)
+    first E.mem named E.stands E.kind E.targets zero
+  obtain rfl := StateTy.one h.reads E.mem E.type type
+  exact ⟨n, _, g, st0, acts, ver, site, sub', ⟨st, callers, hd, [], next, look, pending, mode, frames⟩,
+    transfer, atomic⟩
 
 end EndedStates
 end DescribeProof

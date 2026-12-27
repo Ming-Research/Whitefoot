@@ -70,7 +70,7 @@ theorem call_plain : ∀ q ∈ ["let_stmt", "if_stmt", "match_stmt", "value_if",
 theorem rights_kids : ∀ q ∈ letRights, q ≠ "atom" ∧ q ≠ "callee" := by decide
 
 /-- The call a row evaluates is one of the statement's own. -/
-theorem call_own (R : Root s0.stmt) (b : Back s0 m s) (at_ : OwedRows.RowCall s e) (kids : e.kids = [c])
+theorem call_own (R : Root s0.stmt) (b : Back s0 m s) (at_ : RowCall s e) (kids : e.kids = [c])
     (call : c.prod = "call") :
     s0.stmt.prod ∉ guardNames ∧ s0.stmt.prod ≠ "" ∧ Own s0.stmt (m.written c) := by
   have callee : (m.written c).prod ∈ exprNames := by
@@ -243,7 +243,7 @@ namespace Kernel.DescribeProof.ObjectRows
 open OwedRows CallEdges EntryCalls
 open RootTypes (Each HeldAtoms noMove scopeReads heldReads root_of node_of no_when back_plain back_second call_own
   argument_own object_argument taken_expr written_prod written_expr written_none kids_back stage_return stage_exprs
-  stage_held stage_leaving unstaged_held unstaged_leaving row_written valueTy)
+  stage_held stage_leaving unstaged_held unstaged_leaving leavingSlots row_written valueTy)
 
 section Point
 
@@ -432,7 +432,7 @@ of the point evaluates. -/
 def Argues (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (p : SourcePt) (act : ActId)
     (row : Row SourcePt) : Prop :=
   RowFinishes Uncreated row ∨ ∃ op rd fuel w a d n, Argued prm sp src f p rd fuel w a ∧
-    row = withAtom prm src act rd.names fuel a fun h => op.apply h d n
+    row = withAtom prm src act rd.names fuel a fun h => ObjectOp.apply op h d n
 
 theorem Single.argued {P : Tree → Prop} {scope : List (String × String)} {fuel fuel' : Nat} {row : Row SourcePt}
     {rd : ActReads σ} {w : Tree → Tree} (h : Single prm src P act scope fuel' row) (names : scope = rd.names)
@@ -572,7 +572,7 @@ theorem created_argued (H : FormsProof.Here R src m prior s f strand fn s0 st0 i
     ∃ op rd fuel w a d n,
       Argued (R.params src) (R.stateParams src) (R.source src) fn f.point rd fuel w a ∧
         Code.rowAt (R.code src) f.point f.act =
-          withAtom (R.params src) (R.source src) f.act rd.names fuel a fun h => op.apply h d n := by
+          withAtom (R.params src) (R.source src) f.act rd.names fuel a fun h => ObjectOp.apply op h d n := by
   obtain ⟨some_, _, here⟩ := H.listed accepts reads
   have argues : Argues (R.params src) (R.stateParams src) (R.source src) fn f.point f.act
       (sourceRowOf (R.params src) (R.source src) posInfo f.point f.act) :=
@@ -696,7 +696,7 @@ theorem created_value (H : FormsProof.Here R src m prior s f strand fn s0 st0 in
   have edge : FormsProof.OnEdge R src f st0 acts := ⟨after, transfer⟩
   have formed := (RootTypes.formed_append (H.formed _ transfer)).1
   -- The row evaluates the atom as an expression.
-  let k : Held → Row SourcePt := fun h => op.apply h d n
+  let k : Held → Row SourcePt := fun h => ObjectOp.apply op h d n
   have whole : Code.rowAt (R.code src) f.point f.act =
       withExpr (R.params src) (R.source src) f.readAct rd.names fuel (atomExpr (.node "atom" ak)) k := by
     rw [row, H.own]
@@ -729,7 +729,7 @@ theorem created_value (H : FormsProof.Here R src m prior s f strand fn s0 st0 in
         (withExpr (R.params src) (R.source src) f.readAct rd.names fuel (atomExpr (.node "atom" ak)) k)
         (R.reading src m prior s f).store [] = execRow strand.reach (k h) t' ([] ++ events) := walked_ k []
     rw [goes] at ran
-    obtain ⟨rfl, rfl⟩ := apply_created ran
+    obtain ⟨rfl, rfl⟩ := apply_created (op := op) (d := d) (n := n) (h := h) ran
     obtain ⟨b, out, along, _, same, _, says⟩ := gave _ _ _ rfl
     -- The name has a type, which is the one the reading gives the atom.
     obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read reads H.mem
