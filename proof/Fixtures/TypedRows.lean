@@ -161,8 +161,8 @@ def fillUpdate : SourcePt := { fillEnd with phase := 3 }
 -- Reach the first loop's end inside the run of two loops from DerivedSites.
 open DerivedSites in
 def nestedLoops : SiteCode :=
-  siteCodeOf { params := secondCaseParams, source := mainOf
-    ([array "a" 3, array "b" 3] ++ times 3 ["    set a[i] = i;"] ++ times 3 ["    set b[i] = i;"]) }
+  let body := [array "a" 3, array "b" 3] ++ times 3 ["    set a[i] = i;"] ++ times 3 ["    set b[i] = i;"]
+  siteCodeOf { params := secondCaseParams, source := mainOf body }
 
 def atNestedEnd (m : Machine SourcePt) : Bool :=
   m.strands.any fun st =>
