@@ -436,6 +436,6 @@ import Fixtures.EndedTemporaries
 import Fixtures.FoundReads
 import Fixtures.EndedTemporariesTesting
 import Fixtures.KeptWays
+import Fixtures.KnownReferents
 import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
-import Fixtures.KnownReferents
