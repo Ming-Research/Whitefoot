@@ -259,7 +259,48 @@ def objectProgram (what : String) (made : List String) (body : List String) (ref
 
 def bumped : List String := ["let old = value^;", "set value^ = old +wrap 1_u32;"]
 
+/-- Both runs store 6 while the statement holds the object. Only the
+first repairs the invariant before handing the state back. -/
+def handback (repair : Bool) : Judged :=
+  objectProgram (if repair then "repair 6 before handback" else "hand back 6") ["3_u32"]
+    (["atomic value = &cell {", "  let old = value^;", "  set value^ = old +wrap 3_u32;"] ++
+      (if repair then ["  set value^ = 2_u32;"] else []) ++ ["}"]) (if repair then 0 else 1)
+
+open FirstCaseCorners in
+#eval expectNone "state inside and after the atomic block" <|
+  [true, false].flatMap fun repair =>
+    let j := handback repair
+    match codeFor j.text (paramsFor j.handles) with
+    | none => [j.what ++ " did not parse"]
+    | some c =>
+      let ms := picked c {} 100 (Machine.start c)
+      let o : ObjId := ([], 0)
+      let atValue := fun (m : Machine SourcePt) (n : Int) =>
+        m.store.get? ⟨.state o, []⟩ == some (.owned (.int 32 false n))
+      let held := fun (m : Machine SourcePt) => m.strands.any fun st => st.holding.contains o
+      let after := ms.dropWhile fun m => !(held m && atValue m 6)
+      problem (after.any fun m => !held m && atValue m (if repair then 2 else 6)) j.what
+
+/-- The second result has its own row. The invariant must be checked at
+that row, even though the handle goes into a hidden result slot. -/
+def madeInList : String :=
+  fnProgram "pair() -> (mark: u8, cell: Shared<u32>) pure waits" []
+    ["return 1_u8, shared_new::<u32>(value: 3_u32);"]
+
+#eval FirstCaseCorners.expectNone "creation in the second result" <|
+  match treeOf madeInList with
+  | none => ["the result list did not parse"]
+  | some tree =>
+    let src := readSource tree
+    let d := typeDeclsOf tree
+    let sp := sourceParams src (fnInfos tree src d) d
+    let c := Kernel.srcCode (paramsFor []) sp src
+    FirstCaseCorners.problem
+      (c.objects.any fun (p, _, _) => p.fn == "pair" && p.phase == afterListed 2 0)
+      "no object at the second result's point"
+
 def objects : List Judged := [
+  handback true, handback false,
   objectProgram "an object's state left above its bound" ["3_u32"]
     (["atomic value = &cell {"] ++ bumped.map ("  " ++ ·) ++ ["}"]) 1,
   objectProgram "an object's state left at a constant" ["3_u32"] ["atomic value = &cell {", "  set value^ = 2_u32;", "}"] 0,
