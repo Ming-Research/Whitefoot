@@ -38,17 +38,16 @@ def ValidAs {P : Type} {σ : StateSetting} (m : Machine P) (s : StrandId) (act :
     Kernel.refValid (m.emit s (acc.map RowEvent.toEvKind)).trace (.binding act r.1)
 
 /-- The row of frame `f`, executed in the machine `m` by strand `s`, begins
-with a call of `callee`, written with the type arguments `targs`, that enters
-no body, and evaluated from there alone the
-call gives `r`, the store `store` and the records `events`. The call is the
-first expression of this row, at a result list's stage its own expression. The row then goes on
-from that store and after those records, which are the first of its own
+with a call of `callee` made in place with type arguments `targs`. At a stage
+of a result list it is that stage's expression. Evaluated alone, the call gives
+`r`, the store `store` and the records `events`. The row then goes on from
+that store and after those records, which are the first of its own
 (`CalledInPlace.first`). -/
 def CalledInPlace (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt)
     (callee : String) (targs : List String) (store : Store) (events : List RowEvent) (r : Owned) : Prop :=
   ∃ strand fn stmt scope fuel e k,
     m.strand? s = some strand ∧ (R.source src).fn? f.point.fn = some fn ∧
-    statementRead fn f.point = some (stmt, scope, fuel) ∧ (rowExprs stmt).head? = some e ∧
+    statementRead (R.params src) (R.source src) fn f.point = some (stmt, scope, fuel) ∧ (rowExprs stmt).head? = some e ∧
     (∃ dc, declaredCall? (R.params src) (R.stateParams src) (R.source src) f.point.fn e = some dc ∧ dc.endsRow = false ∧
       dc.callee = callee ∧ ∃ ck, e.kids = [.node "call" ck] ∧ callTargs ck = targs) ∧
     Code.rowAt (R.code src) f.point f.act =

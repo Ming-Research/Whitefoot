@@ -91,10 +91,11 @@ names, or none of a value. -/
 def selectedBy {σ : RelSetting} (params : List (RootEntry σ)) (x : String) : List Place :=
   ((params.find? (·.name == x)).bind (·.held.targets)).getD []
 
-/-- The comparison of the parameters with the values given to a host call
-that ends the execution. -/
+/-- The values passed to the host in declaration order (`enterTarget`).
+A reference selects storage and contributes no value, including when the call
+ends the execution. -/
 abbrev HostValuesAgree {σ : RelSetting} (params : List (RootEntry σ)) (args : List Owned) : Prop :=
-  params.map (·.held) = args.map Held.owned
+  (params.filterMap fun e => match e.held with | .owned w => some w | _ => none) = args
 
 /-- What the trusted base reads as the arguments of a host call
 (`Reader.hostArguments`) is what the row gives the host: an entry for each
@@ -110,7 +111,7 @@ def HostArgumentsAgree : Prop :=
     R.declaration src fn = some (sig, ty, written) →
     let params := R.hostArguments src f.point f.act store
     params.map (fun e => (e.name, e.ty)) = sig.params.map (fun (x, ty, _) => (x, ty)) ∧
-      (params.filterMap fun e => match e.held with | .owned w => some w | _ => none) = args ∧
+      HostValuesAgree params args ∧
       writes = ((R.setting src).rowWrites fn).flatMap fun w => selectedBy params w.1
 
 /-! ## What the definitions do beyond their postconditions -/

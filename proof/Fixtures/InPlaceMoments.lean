@@ -72,7 +72,7 @@ result, with the type arguments it is written with. -/
 def evaluated (code : SourceCode) (sp : SourceStateParams σ) (m : Machine SourcePt) (strand : Strand SourcePt)
     (f : Frame SourcePt) : Option (Store × List RowEvent × Owned × List String) := do
   let fn ← code.source.fn? f.point.fn
-  let (stmt, scope, fuel) ← statementRead fn f.point
+  let (stmt, scope, fuel) ← statementRead code.params code.source fn f.point
   let e ← (rowExprs stmt).head?
   let dc ← declaredCall? code.params sp code.source f.point.fn e
   guard !dc.endsRow
@@ -219,7 +219,7 @@ private def listed : Option (List (String × Option String)) := do
   let prm := InPlaceResults.params
   [0, afterListed 2 0].mapM fun phase => do
     let pt : SourcePt := { fn := fn.name, pos := [0], phase }
-    let (stmt, _, _) ← statementRead fn pt
+    let (stmt, _, _) ← statementRead prm src fn pt
     let e ← (rowExprs stmt).head?
     let dc ← declaredCall? prm sp src fn.name e
     let [edge] := symEdgesOf prm sp src fn pt | none

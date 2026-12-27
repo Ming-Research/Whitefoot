@@ -1379,9 +1379,10 @@ enters a body or calls the host writes nothing, and the two differ only at a des
 empty: an in-place update takes its target's value, which the acts read, and
 leaves it to the return or the host to put one there [OP-12]. So they agree at the target
 of `x = f(&x)`. Where the row enters a body or starts a call, its activation's
-arguments are the values. A host call passes the owned arguments and names
-the places selected by the references its row writes, in row order. Where it carries the call out in place, the operation
-it ran had them as operands. The operation ran once, so its operands and its
+arguments are the values. A host call passes the owned arguments. A returning
+host call also names the places selected by the references its row writes, in
+row order. Where the row carries the call out in place, the operation it ran
+had the arguments as operands. The operation ran once, so its operands and its
 result are the same whatever valuation reads them, and `a1` is where that
 evaluation left the row (`CalledInPlace`): in its store, with exactly the
 references valid that are after its records. It is said of no row that
@@ -1405,7 +1406,7 @@ def ArgumentsGiven (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (s 
     | .host fn args _ _ writes _ =>
       ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
         ∃ params, ReturnArgs (R.setting src) (st.applyAll before) info v params ∧
-          fn = info.callee ∧ (params.filterMap fun e => match e.held with | .owned w => some w | _ => none) = args ∧
+          fn = info.callee ∧ HostValuesAgree params args ∧
           writes = ((R.setting src).rowWrites info.callee).flatMap fun w => selectedBy params w.1
     | .endExecution fn args _ _ =>
       ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →

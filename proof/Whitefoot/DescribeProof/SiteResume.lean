@@ -393,9 +393,9 @@ theorem call_edge {rd : ActReads σ} {fuel : Nat} (at_ : stmtAt f.body pos = som
   have test : testKind? s0.stmt = none := by simp [testKind?, valueForm?, kind]
   cases declared : declaredCall? prm sp src f.name (.node "expr" [c]) with
   | some dc =>
-    obtain ⟨_, way, ends⟩ := _root_.Kernel.DescribeProof.declared_body call declared
-    simp only [stmtEdges, early0, test, kind, kids, declared, DeclaredCall.applies, way, ends, call, kept, next, Option.getD_none,
-      Option.bind_some, Option.bind_none, ↓reduceIte] at he
+    obtain ⟨_, way, _⟩ := _root_.Kernel.DescribeProof.declared_body call declared
+    simp only [stmtEdges, early0, test, kind, kids, declared, DeclaredCall.applies, way, call, kept, next,
+      Option.getD_none, Option.bind_some, Option.bind_none, ↓reduceIte] at he
     split at he
     · rename_i acts info _
       obtain ⟨made, _, given⟩ := continued_made (pt := { fn := name, pos := pos }) at_ kind (.inl rfl) next

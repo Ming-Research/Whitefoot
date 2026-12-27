@@ -31,8 +31,8 @@ proved.
   `ReturnsGoOn` (#2187), which takes the first. Of a join both take that it is
   in the reach of its start (`JoinsReachTheirStarts`, #2187).
 - `InPlaceCallsDescribed` (#2192): all of it for a call that a row makes in
-  place, which enters no body, and for a call of the host (`HostCallDescribed`). What the call itself leaves its caller is proved
-  (`DescribeProof/InPlaceReturns.lean`, #1995).
+  place, and for a call of the host (`HostCallDescribed`). What the call made
+  in place leaves its caller is proved (`DescribeProof/InPlaceReturns.lean`, #1995).
 
 The last three owe that a call's writes are apart from what every other root
 reads (`PlaceApart`), and that each element a root looks up is found as it was
