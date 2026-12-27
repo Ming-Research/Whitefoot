@@ -495,6 +495,14 @@ def NameGood (x : String) : Prop :=
       ∃ (e : RootEntry σ.toRelSetting) (r : Root),
         E.lookup x = some e ∧ F.lookup x = some { name := x, root := r, held := e.held, ty := e.ty })
 
+/-- A value a term has, it has in the form formation gives it. -/
+theorem int_norm {τ : RelSetting} (f : RelFrame τ) {t : Term} {z : Int} (h : evalInt τ f t = some z) :
+    evalInt τ f t.norm = some z := by
+  unfold evalInt at h ⊢
+  obtain ⟨v, hv, hz⟩ := Option.bind_eq_some_iff.1 h
+  rw [show evalVal τ f t.norm = some v from rel_evalVal_norm f t v hv]
+  exact hz
+
 /-- A position's integer at the point. -/
 def posE (t : Term) : ObservationStep :=
   ((evalInt σ.toRelSetting E t).map ObservationStep.index).getD .missing
@@ -502,7 +510,7 @@ def posE (t : Term) : ObservationStep :=
 /-- A position of a formal's region: the integer it was fixed to, or every
 offset. -/
 def posR (k : Term → Bool) (t : Term) : ObservationStep :=
-  if k t then ((evalInt (frz σ) F t).map ObservationStep.index).getD .missing else .every
+  if k t then keptStep (evalInt (frz σ) F) t else .every
 
 /-- A formal lists the read, and the store at the point agrees with the store
 at entry along its list. -/
@@ -530,7 +538,10 @@ theorem posE_term (t : Term) : TermStep (posE E t) = true := by
 theorem posR_plain (k : Term → Bool) (t : Term) : Plain (posR F k t) = true := by
   unfold posR
   split
-  · cases evalInt (frz σ) F t <;> rfl
+  · unfold keptStep
+    split
+    · rfl
+    · split <;> rfl
   · rfl
 
 theorem obs_steps (pos : Term → ObservationStep) (hpos : ∀ t, TermStep (pos t) = true) :
@@ -843,8 +854,8 @@ theorem steps_le {bs : List Binder} {n : Nat} (H : Kept E F bs n) (k : Term → 
     cases hz : evalInt σ.toRelSetting E i with
     | none => exact .missing
     | some z =>
-      unfold posR
-      rw [int_kept H (by omega) hg.index.2 hz]
+      unfold posR keptStep
+      rw [int_norm _ (int_kept H (by omega) hg.index.2 hz)]
       split
       · exact .index z .nil
       · exact .every z .nil
