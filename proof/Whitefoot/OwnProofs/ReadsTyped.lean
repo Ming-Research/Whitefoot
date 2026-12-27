@@ -12,15 +12,15 @@ reached row gives a value of the kind chapter 7's view gives its place, and so
 does each read of a guard a strand evaluates (`readsTyped_of`).
 
 - `boundaryFacts_start` gives the facts before a row's first event from the
-  frame invariant and the open state's type, of the frame's data alone.
+  frame's data, including the kinds of its declared references.
 - `facts_at` gives them at each boundary of a run. No event before one that
   makes an access is a self-tail call, so the row that `CutRow.lean` puts in a
   cut's place has the cut's own store (`standing_exact`).
 - `moves_from` finds the boundary before the event a cut lies in, and the
   accesses the event has made since.
-- A transfer's reads need no statement: each takes the temporary a self-tail
-  call left, which the frame invariant types and nothing has written since
-  (`transfer_typed`).
+- A transfer takes the temporaries a self-tail call left. Their types and
+  reference kinds at the start of the row still apply because no earlier
+  access changed the temporary being read (`transfer_typed`).
 -/
 
 namespace Kernel

@@ -18,12 +18,13 @@ None speaks of a run or says that code realizes the bodies, so whoever proves
 that it does can use the statement of the steps already made (#1225, #1967).
 `OwnProofs/ReadsTyped.lean` proves that a realized run gives them all, so
 that each read of a reached row is typed (`readsTyped_of`), and that at the
-start of a row the facts before an event are those of the frame invariant
-(`boundaryFacts_start`).
+start of a row the frame invariant, the open state's type, separation from
+parameter targets and the declared references' kinds give the facts before
+the first event (`boundaryFacts_start`).
 
 A transfer's reads are no part of the statement: each takes the temporary a
-self-tail call left, and `OwnProofs/ReadsTyped.lean` types them from the
-frame invariant alone.
+self-tail call left. `OwnProofs/ReadsTyped.lean` types them from the frame
+invariant and the kinds of the temporaries at the start of the row.
 -/
 
 namespace Kernel
@@ -234,7 +235,8 @@ end
 reference variables hold a run is fixed where each is formed, bound or passed,
 so a table of them is checked against the program's events and the arguments
 its entry starts with (`referencesFormed`, #762).
-`OwnProofs/ReferenceKinds.lean` proves `ReferencesKinded` from the check. -/
+`OwnProofs/ReferenceTracking.lean` proves `ReferencesKinded` from the check
+and the ownership premises. -/
 
 section
 variable {T : Type}
