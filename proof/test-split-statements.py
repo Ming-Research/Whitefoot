@@ -327,6 +327,41 @@ def test_split_conflicts(scratch):
         print(f"{name}: migrate exit 1, three stages and conflicted result retained")
 
 
+def test_existing_split_destination(scratch):
+    path = f"{ROOT}/RowActsStatements/Forms.lean"
+    content = b"namespace Kernel\ndef migrationPathProbe : Nat := 1\nend Kernel\n"
+    work = object_id("commit-tree", tree(LAYOUT_BASE, {path: content}, scratch),
+                     "-p", LAYOUT_BASE, "-m", "Add a file at a future split path")
+    for verb, revisions in (("generate", (work,)), ("migrate", (work, "HEAD"))):
+        output = scratch / f"collision-{verb}"
+        assert f"already tracked: {path}" in command(2, verb, *revisions, output)
+        assert not output.exists()
+    assert blob(work, path) == content
+
+
+def test_open_scope_across_blocks(scratch):
+    path = f"{ROOT}/RowActsStatements.lean"
+    source = blob(LAYOUT_BASE, path)
+    heading = next(line for line in source.splitlines(keepends=True)
+                   if line.startswith(b"/-! ## The forms of a statement"))
+    edit = source.replace(b"namespace Kernel\n", b"namespace Kernel\n\nopen Nat\n", 1)
+    edit = edit.replace(heading, heading + b"\ndef migrationScopeProbe : Nat := succ 0\n", 1)
+    work = object_id("commit-tree", tree(LAYOUT_BASE, {path: edit}, scratch),
+                     "-p", LAYOUT_BASE, "-m", "Open Nat for a later row declaration")
+    for verb, revisions in (("generate", (work,)), ("migrate", (work, "HEAD"))):
+        output = scratch / f"open-{verb}"
+        notes = command(2, verb, *revisions, output)
+        assert path in notes and "open Nat" in notes and "crosses a split boundary" in notes
+        assert not output.exists()
+    contained = source.replace(
+        heading,
+        heading + b"\nsection Probe\nopen Nat\ndef migrationScopeProbe : Nat := succ 0\nend Probe\n",
+        1,
+    )
+    parts, _ = TOOL_FUNCTIONS["split"]("RowActsStatements", contained.decode(), {})
+    assert "open Nat\ndef migrationScopeProbe : Nat := succ 0" in parts["Forms"]
+
+
 def main():
     status = git("status", "--porcelain").stdout
     index = index_hash()
@@ -340,6 +375,8 @@ def main():
         test_safety_scope_boundary(scratch)
         test_renamed_destination(scratch)
         test_split_conflicts(scratch)
+        test_existing_split_destination(scratch)
+        test_open_scope_across_blocks(scratch)
     assert git("status", "--porcelain").stdout == status
     assert index_hash() == index
     print("Original index and worktree status are preserved")

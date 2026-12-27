@@ -222,6 +222,36 @@ def check_insertions(module, lines, base, adjustments):
         raise ValueError(f"ambiguous insertion before {anchor!r}; specify a work boundary")
 
 
+def check_open_scopes(source, lines, cuts, offsets, shared_until):
+    """Check that file-local opens do not cross into another generated module."""
+    commands = re.compile(r'/-|--[^\n]*|"(?:[^"\\]|\\.)*"|^[ \t]*(open|namespace|section|mutual|end)\b', re.M)
+    comments = re.compile(r"/-|-/")
+    crossings = iter(right for i, right in enumerate(offsets[1:-1]) if cuts[i][0] != cuts[i + 1][0])
+    boundary = next(crossings, len(lines))
+    scopes = []
+    depth = 0
+    offset = 0
+    while token := (comments if depth else commands).search(source, offset):
+        offset = token.end()
+        if token[0] == "/-":
+            depth += 1
+        elif token[0] == "-/":
+            depth -= 1
+        elif not depth and token[1]:
+            line = source.count("\n", 0, token.start())
+            while boundary <= line:
+                for opened in scopes:
+                    if opened is not None:
+                        raise ValueError(f"{lines[opened].strip()!r} on line {opened + 1} crosses a split boundary")
+                boundary = next(crossings, len(lines))
+            if token[1] in ("namespace", "section", "mutual"):
+                scopes.append(None)
+            elif token[1] == "end":
+                scopes.pop()
+            elif line >= shared_until:
+                scopes[-1] = line
+
+
 def split(module, source, adjustments, base=None):
     lines = source.splitlines(keepends=True)
     if base is not None:
@@ -280,6 +310,8 @@ def split(module, source, adjustments, base=None):
                 raise ValueError(f"unsupported scope command before the safety composition on line {i + 1}")
         opening = "".join(lines[start + 1:initial]).strip()
 
+    check_open_scopes(source, lines, cuts, offsets, initial)
+
     parts = {}
     for (part, _), lo, hi in zip(cuts, offsets, offsets[1:]):
         lo = max(lo, initial)
@@ -319,6 +351,16 @@ def split(module, source, adjustments, base=None):
     return parts, header
 
 
+def check_destinations(revision, files):
+    directories = {f"{ROOT}/{module}" for module in MODULES}
+    entries = git("ls-tree", "-rtz", "--full-tree", revision, "--", *sorted(directories)).stdout
+    for entry in entries.split(b"\0")[:-1]:
+        metadata, encoded_path = entry.split(b"\t", 1)
+        path = os.fsdecode(encoded_path)
+        if path in files or (path in directories and metadata.split()[1] != b"tree"):
+            raise ValueError(f"{revision}: split destination already tracked: {path}")
+
+
 def project(revision, overrides, base=None):
     files, headers = {}, {}
     root = blob(revision, f"{ROOT}.lean")
@@ -339,6 +381,7 @@ def project(revision, overrides, base=None):
         root = root.replace(old_import, old_import + imports(names).encode())
     if any(overrides.values()):
         raise ValueError("unknown module in boundary overrides")
+    check_destinations(revision, files)
     files[f"{ROOT}.lean"] = root
     return files, headers
 

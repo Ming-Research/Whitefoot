@@ -240,6 +240,12 @@ naming the document, heading and statement it corrects. Review old diffs
 to `S5-PREMISES.md`, `LEAN-L4.md`, `LEAN-L8.md` and other items' notes the
 same way, including field comments whose assignment went into a block note.
 
+If the old tree already tracks a generated destination, the tool reports
+the path before exporting. Reconcile the existing file with the split
+module before retrying. A file-local `open` that crosses a split boundary
+also stops the preview. Keep the opening and its users in one scope, or
+qualify the names in the affected declarations before retrying.
+
 A boundary error names the module and the old anchor. Choose the start of
 the destination range by a unique line prefix that includes any attached
 doc comment. A prefix equal to the original explicitly assigns a new
