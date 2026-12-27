@@ -49,17 +49,15 @@ structure MemberBegins [Code C P] (c : C) (env : Env) (ms : Nat → Machine P) (
 
 /-- Owed by the reading of a program's sites (#762): where a running frame at a
 node launches a run whose permission is taken, the view of its point is that
-of a run of statements, one for each member launched, that accumulate no cell,
-and the state the views are judged in is the node's, with the answers of the
-function's row. -/
+of a run of statements, one for each member launched, and the state the views
+are judged in is the node's, with the answers of the function's row. -/
 def RunsViewedAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
-    (r : Realization T P) (J : Judges Q) (R : RunReading P Q T) (m : Machine P) : Prop :=
+    (r : Realization T P) (R : RunReading P Q T) (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (g : Frame P) (members : List (P × List (String × Held))) (cells : List Cell)
     (next : P) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T),
     RunningFrame c env m s st g → AtSite c m st g members cells next →
     env.overlap g.origin (m.counts g.origin).sites = true → AtNode prog r g.point fn i f b →
-    (∃ xs, R.views g.point = .run xs ∧ xs.length = members.length ∧
-      ∀ cell, J.accOf .statements xs cell = none) ∧
+    (∃ xs, R.views g.point = .run xs ∧ xs.length = members.length) ∧
     R.states g.point = (r.states fn i).withRow f.boundary
 
 /-- Where a running frame launches a run whose permission is taken, each pair
@@ -81,9 +79,10 @@ def LaunchesJudgedTrulyAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C 
 
 /-- Owed by the reading of a program (#762) [PAR-1]: each access that a node of
 a member's own frame contributes under a reference parameter is one the view
-of the run lists for the member, outside the storage the member creates, a
-write as a write, at a place whose location at the launch reads as the
-access's path does at the node (`Loc.ReadsAs`). -/
+of the run lists for the member, outside the storage the member creates and of
+no accumulated cell, which is a binding, a write as a write, at a place whose
+location at the launch reads as the access's path does at the node
+(`Loc.ReadsAs`). -/
 def MembersListedAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (R : RunReading P Q T) (ms : Nat → Machine P) (n : Nat) : Prop :=
   ∀ (j t : Nat) (s₀ s : StrandId) (st₀ st : Strand P) (g fr : Frame P) (y : StrandId) (key : MemberKey)
@@ -91,7 +90,7 @@ def MembersListedAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c 
     MemberBegins c env ms n j s₀ st₀ g y key → j < t → t ≤ n → RunningFrame c env (ms t) s st fr →
     fr.act = (y, 0) → AtNode prog r fr.point fn i f b → x ∈ nodeContributes prog b i →
     x.path.root = .refParam z → (r.states fn i).resolve x.path = some l →
-    ∃ u ∈ ((R.views g.point).member key.index).accesses, ∃ q l', u.own = false ∧
+    ∃ u ∈ ((R.views g.point).member key.index).accesses, ∃ q l', u.own = false ∧ u.use.cell? = none ∧
       (x.write = true → u.use.writes = true) ∧ u.place = some q ∧ R.loc g.point q = some l' ∧
       l.ReadsAs (r.val (ms t) fr) (r.val (ms j) g) (r.targets (ms t) fr) (r.targets (ms j) g) l'
 
@@ -157,7 +156,7 @@ judged on grounds that hold there, and the view of the run lists what its
 members do. -/
 structure RunsRead [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (J : Judges Q) (R : RunReading P Q T) (ms : Nat → Machine P) (n : Nat) : Prop where
-  viewed : ∀ j, j < n → RunsViewedAt c env prog r J R (ms j)
+  viewed : ∀ j, j < n → RunsViewedAt c env prog r R (ms j)
   separates : ∀ j s st g members cells next, j < n → RunningFrame c env (ms j) s st g →
     AtSite c (ms j) st g members cells next → env.overlap g.origin ((ms j).counts g.origin).sites = true →
     R.SeparatesAt J g.point
