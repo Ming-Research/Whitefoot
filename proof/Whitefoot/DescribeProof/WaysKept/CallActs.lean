@@ -1,4 +1,5 @@
-import Whitefoot.DescribeProof.ClauseReads.RootsCounter
+import Whitefoot.DescribeProof.Forms.Evaluating
+import Whitefoot.DescribeProof.InPlaceCalls
 
 /-!
 # The acts before a call evaluate its arguments (#2136)
@@ -12,7 +13,7 @@ has.
 
 namespace Kernel.WaysKept
 
-open DescribeProof DescribeProof.Formed DescribeProof.RootsLive
+open DescribeProof DescribeProof.Formed
 
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : SourceFn}
   {pt : SourcePt} {rd : ActReads σ} {acts : List (Act σ)} {info : CallInfo σ} {result site : String}
@@ -102,13 +103,13 @@ theorem stmtEdges_read (s : Tree) (fuel : Nat) : CallsRead (stmtEdges prm sp src
       updateActs rd fuel dc u nm (nm0 "result") (nm0 "call") (nm "written") = some (acts, info, put) →
       CallsRead (edge k q acts (some { info, after := [put] }) owns) :=
     fun _ _ _ _ _ _ _ _ h => made_reads fun _ _ => update_operands h
-  have hWith : ∀ est (k : Nat) q dc after holder, CallsRead (callEdgeWith est k q dc after holder) := by
-    intro est k q dc after holder
+  have hWith : ∀ est (k : Nat) q dc after, CallsRead (callEdgeWith est k q dc after) := by
+    intro est k q dc after
     simp only [callEdgeWith]
     split
     · next made => exact made_reads fun _ _ => given_operands made
     · exact reads_nil
-  have hCall : ∀ (k : Nat) q dc after holder, CallsRead (callEdge k q dc after holder) := hWith []
+  have hCall : ∀ (k : Nat) q dc after, CallsRead (callEdge k q dc after) := hWith []
   have hBranches : ∀ acts c, CallsRead (branches acts c) := fun _ _ => reads_both (hEdge _ _ _ _) (hEdge _ _ _ _)
   have hArms : ∀ acts after v m, CallsRead (armEdges acts after v m) := by
     intro acts after v m
@@ -125,14 +126,14 @@ theorem stmtEdges_read (s : Tree) (fuel : Nat) : CallsRead (stmtEdges prm sp src
     split
     · exact hEnding _ _ _ fun _ h => by cases h
     · exact reads_flat fun ⟨_, _⟩ => hEdge _ _ _ _
-  have hReturningCall : ∀ (k : Nat) dc after holder, CallsRead (returningCall k dc after holder) := by
-    intro k dc after holder
+  have hReturningCall : ∀ (k : Nat) dc after, CallsRead (returningCall k dc after) := by
+    intro k dc after
     simp only [returningCall]
     split
     · split
       · next made => exact hEnding _ _ _ fun _ _ => given_operands made
       · exact reads_nil
-    · exact reads_flat fun ⟨_, _⟩ => hCall _ _ _ _ _
+    · exact reads_flat fun ⟨_, _⟩ => hCall _ _ _ _
   have hObject : ∀ q e name holder after, CallsRead (objectEdge q e name holder after) := by
     intro q e name holder after
     simp only [objectEdge]
@@ -170,14 +171,14 @@ theorem stmtEdges_read (s : Tree) (fuel : Nat) : CallsRead (stmtEdges prm sp src
       | exact reads_nil
       | exact hBranches _ _
       | exact hArms _ _ _ _
-      | (refine reads_flat fun _ => hWith _ _ _ _ _ _)
+      | (refine reads_flat fun _ => hWith _ _ _ _ _)
       | exact hEnding _ _ _ fun _ h => by cases h
       | exact hReturning _ _
-      | exact hReturningCall _ _ _ _
+      | exact hReturningCall _ _ _
       | exact hEdge _ _ _ _
       | exact hUpdate _ _ _ _ _ _ _ _ (by assumption)
       | exact hJoin _ _ _ _
-      | exact hCall _ _ _ _ _
+      | exact hCall _ _ _ _
       | exact hObject _ _ _ _ _
       | exact hStart _ _
       | exact hApart _ rfl
@@ -241,66 +242,13 @@ theorem symEdges_read : CallsRead (symEdgesOf prm sp src f pt) := by
 
 /-! ## The continuations of the code -/
 
-/-- A continuation on an edge's walk is that of its call. -/
-theorem chain_call {inv : SPos → Option LocalInvariant} {e : SymEdge σ} {y p : SPt} {before after : List (Act σ)}
-    (mem : (y, .continuation p before info after) ∈ (chainOf f inv e).2.1) :
-    ∃ c, e.call = some c ∧ before = e.acts := by
-  unfold chainOf at mem
-  cases called : e.call with
-  | none =>
-    rw [called] at mem
-    rcases chain_kinds f inv _ _ _ _ _ _ _ mem with h | ⟨_, _, _, _, eq⟩
-    · cases h
-    · cases eq
-  | some c =>
-    rw [called] at mem
-    rcases chain_kinds f inv _ _ _ _ _ _ _ mem with h | ⟨_, _, _, _, eq⟩
-    · cases List.mem_singleton.1 h
-      exact ⟨c, rfl, rfl⟩
-    · cases eq
-
-theorem table_operands {settled : List (SPt × HeaderInfo)} {sig : EntrySig σ} (entry : sp.entry f = some sig)
-    {y p : SPt} {before after : List (Act σ)}
-    (mem : (y, .continuation p before info after) ∈ (buildFn prm sp src f settled).table) : Operands before := by
-  have edge : ∀ {e : SymEdge σ}, e ∈ (fnPoints f).flatMap (symEdgesOf prm sp src f) → ∀ {c}, e.call = some c →
-      Operands e.acts := by
-    intro e he c called
-    obtain ⟨pt, _, he⟩ := List.mem_flatMap.1 he
-    exact symEdges_read e he c called
-  rcases table_cases entry mem with ⟨_, eq⟩ | mem | ⟨_, _, _, eq⟩ | ⟨e, he, mem⟩ | ⟨q, part, hq, found, mem⟩ |
-    ⟨t, r, found, eq⟩ | ⟨e, he, ⟨_, c, _, called, eq⟩ | ⟨_, _, _, eq⟩⟩
-  · cases eq
-  · obtain ⟨_, _, _, _, eq⟩ := passChain_kinds (σ := σ) f (sp.localInvariant f)
-      { fn := f.name, pos := [], tag := "entry" } "entry" (entryWith f).2
-      ({ fn := f.name, pos := [], tag := "entry" }, []) _ mem
-    cases eq
-  · cases eq
-  · obtain ⟨c, called, rfl⟩ := chain_call mem
-    exact edge (live_edge he).1 called
-  · obtain ⟨_, _, _, _, _, shape, _⟩ := headerPart_whole found
-    rw [shape] at mem
-    rcases List.mem_append.1 mem with mem | mem
-    · rcases List.mem_cons.1 mem with same | mem
-      · cases same
-      · obtain ⟨_, _, _, _, eq⟩ := passChain_kinds (σ := σ) f (sp.localInvariant f) (headerPt f q) "header" _ _ _ mem
-        cases eq
-    · cases List.mem_singleton.1 mem
-  · rcases joined_form found with ⟨_, _, is⟩ | ⟨_, _, _, is⟩ <;> rw [eq] at is <;> cases is
-  · cases eq
-    exact edge (exit_edge he).1 called
-  · cases eq
-
 /-- The acts before each call of the code only read values and move values
 out. -/
 theorem call_operands {R : Reader} {src : SourceProgram} (reads : R.Reads src) {q p : SPt}
     {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     (into : SymCode.into (R.symbolic src) q = .continuation p before info after) : Operands before := by
-  have mem := into_listed reads into fun eq => by cases eq
-  rw [symbolic_table] at mem
-  obtain ⟨g, hg, mem⟩ := List.mem_flatMap.1 mem
-  obtain ⟨settled, table, _, _⟩ := part_nexts R src g
-  obtain ⟨sig, entry, _⟩ := reads.entry g hg
-  rw [table] at mem
-  exact table_operands entry mem
+  obtain ⟨_, _, e, he, _, acts, c, called, _⟩ := InPlaceCalls.continuation_edge reads into
+  rw [acts]
+  exact symEdges_read e (CallEdges.edge_from he).1 c called
 
 end Kernel.WaysKept

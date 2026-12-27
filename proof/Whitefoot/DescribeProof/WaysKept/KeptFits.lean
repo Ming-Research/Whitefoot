@@ -58,13 +58,13 @@ theorem passes_of_kept {e : Event} {q : Place}
   | read => simp [Access.writes, hk] at writes
   | write =>
     rw [hk] at spared
-    exact ⟨shape (spared (.write a.place) rfl) over, fun no => by rw [hk] at no; cases no⟩
+    exact ⟨shape (spared (.write a.place) rfl) over, fun no => by cases no⟩
   | consume =>
     rw [hk] at spared
     cases mark : a.updateTarget with
     | true =>
       rw [mark] at spared
-      exact ⟨shape (spared (.write a.place) rfl) over, fun _ => mark⟩
+      exact ⟨shape (spared (.write a.place) rfl) over, fun _ => rfl⟩
     | false =>
       rw [mark] at spared
       have none_ : a.place.covers q = false := spared (.consume a.place) rfl

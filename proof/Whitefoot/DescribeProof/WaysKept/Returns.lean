@@ -2,6 +2,8 @@ import Whitefoot.DescribeProof.WaysKept.Callers
 import Whitefoot.DescribeProof.WaysKept.Operands
 import Whitefoot.DescribeProof.WaysKept.Returned
 import Whitefoot.DescribeProof.ClauseReads.Joined
+import Whitefoot.DescribeProof.InPlaceCalls
+import Whitefoot.StateRowsProof
 
 /-!
 # What a call leaves of the ways of its caller's references (#2136)
@@ -13,7 +15,8 @@ readings: where a written place covers the value, by the machine that made the
 call and the one in which it ended, between which no such value changes its head
 while the reference stays valid (`called_heads`); elsewhere by `tag_unwritten`.
 A call that passes no reference, as each started one is, leaves the store
-(`joined_keeps`).
+(`joined_keeps`). The row itself evaluates only operations in place
+(`inPlace_operation`), with values for arguments (`inPlace_keeps`).
 -/
 
 namespace Kernel
@@ -86,6 +89,33 @@ theorem joined_keeps {R : Reader} {src : SourceProgram} (reads : R.Reads src) {q
         ReferentThere (R.setting src) a'.store ty held) ∧
       ∀ d : Place, tagAt a'.store d = tagAt a.store d :=
   unwritten_keeps returned (ClauseReads.joined_passes_none reads into row.row)
+
+/-- The expression whose evaluation ends a call in place resolves to an
+operation. In particular this case cannot stand for a call resolved to
+`.external`, which could have written through references [HOST-3]. -/
+theorem inPlace_operation {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {s : StrandId}
+    {g : Frame SourcePt} {callee : String} {targs : List String} {store : Store} {events : List RowEvent}
+    {r : Owned} (here : CalledInPlace R src m s g callee targs store events r) :
+    ∃ fn stmt scope fuel e ck, (R.source src).fn? g.point.fn = some fn ∧
+      statementRead fn g.point = some (stmt, scope, fuel) ∧ (rowExprs stmt).head? = some e ∧
+      e.kids = [.node "call" ck] ∧ resolveCall (R.params src) (R.source src) (.node "call" ck) = .operation callee := by
+  obtain ⟨_, fn, stmt, scope, fuel, e, _, _, found, read, first, ⟨dc, declared, runs, rfl, _⟩, _⟩ := here
+  obtain ⟨ck, kids, resolves, _⟩ := declaredCall_operation declared runs
+  exact ⟨fn, stmt, scope, fuel, e, ck, found, read, first, kids, resolves⟩
+
+/-- With the parameter list from the end of an operation, the caller has
+the same store after it as after evaluating the arguments. The frame used
+by the symbolic return need not be the witness of the call's end. -/
+theorem inPlace_keeps {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation}
+    {a a' : ArrivalAt σ} {passed params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+    (formed : info.argumentsFormed st = true) (given : ReturnArgs σ st info v passed)
+    (owned : ∀ e ∈ passed, ∃ w, e.held = .owned w)
+    (returned : CallReturned σ st info v a a' params result) {held : Held} :
+    (∀ (t : RefTarget) (ty : σ.Ty), targetAt σ st v a.store t held ty = true →
+        targetAt σ st v a'.store t held ty = true) ∧
+      (∀ ty : σ.Ty, ReferentThere σ a.store ty held → ReferentThere σ a'.store ty held) ∧
+      ∀ d : Place, tagAt a'.store d = tagAt a.store d :=
+  unwritten_keeps returned (InPlaceCalls.refs_none formed given owned)
 
 /-! ## A call that ran a body -/
 

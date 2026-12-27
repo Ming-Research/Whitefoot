@@ -1,5 +1,6 @@
 import Fixtures.EntryStartTesting
 import Fixtures.KeptWays
+import Whitefoot.ChapterSettingProof.OwnSteps
 import Whitefoot.LedPlaces
 import Whitefoot.Safety
 
@@ -44,9 +45,9 @@ theorem led :
     let T := fun _ : Root => some (MT.owned tableTy)
     let s : Store := { roots := start.roots }
     PlaceLed σ T s part (MT.owned (.option .u64)) ∧ PlaceLed σ T s total (MT.owned .u64) := by
-  have entry : σ.entry (MT.owned mapTy) = some (MT.owned (.option .u64)) := by decide +kernel
-  have first : σ.field (MT.owned tableTy) "entries" = some (0, MT.owned mapTy) := by decide +kernel
-  have second : σ.field (MT.owned tableTy) "total" = some (1, MT.owned .u64) := by decide +kernel
+  have entry : σ.entry (MT.owned mapTy) = some (MT.owned (.option .u64)) := rfl
+  have first : σ.field (MT.owned tableTy) "entries" = some (0, MT.owned mapTy) := rfl
+  have second : σ.field (MT.owned tableTy) "total" = some (1, MT.owned .u64) := rfl
   exact ⟨⟨_, rfl, .cons [0] [Layout.slots, 3] _ _ (.field _ _ _ first)
     (.cons [Layout.slots, 3] [] _ _ (.entry 3 _ entry) (.nil _ _))⟩,
     ⟨_, rfl, .cons [1] [] _ _ (.field _ _ _ second) (.nil _ _)⟩⟩
@@ -58,13 +59,75 @@ def wordAt (t : Ty) (p : Path) : Bool := σ.word (MT.owned t) p
 #guard wordAt mapTy [Layout.lengths, 3] && !wordAt mapTy [Layout.lengths, 2 ^ 64]
 #guard !wordAt mapTy [Layout.len] && !wordAt mapTy [Layout.slots, 3]
 
+/-! ## The type of a run is known but is not a type of stored values -/
+
+namespace Runs
+
+abbrev I := ChapterSettingCases.input
+def runTy := Ty.run false .u64
+def own : MT → Option Ty
+  | .owned t => some t
+  | _ => none
+
+-- A parameter &[u64] has an element at [0], never at [Layout.slots, 0].
+-- Applying the old slots clause to every type that own reads would require the latter.
+theorem run_not_stored : ¬ StepsCover I.chapterSetting I.cells own := by
+  intro old
+  obtain ⟨u, _, step⟩ := old.slots (.owned runTy) runTy .u64 none 0 rfl rfl rfl
+  have short : ∀ p, TypeStep I.chapterSetting none (.owned runTy) p u → p.length = 1 := by
+    intro p h
+    cases h <;> rfl
+  cases short _ step
+
+theorem run_and_values :
+    I.chapterSetting.referent (.ref (.run false .u64)) = some (.owned runTy) ∧
+    own (.owned runTy) = some runTy ∧ I.placeTy (.owned runTy) = none ∧
+    StepsCover I.chapterSetting I.cells I.placeTy ∧
+    ∀ t u s, own t = some s → I.placeTy u = some s → t = u := by
+  refine ⟨rfl, rfl, ?_, ChapterInput.stepsCover ChapterSettingCases.input_lawful ?_,
+    ChapterInput.placeTy_one ?_⟩
+  · have no : ¬ I.Placeable runTy := fun h => by
+      have bad : (none : Option MT) = some (.owned runTy) := (h _ (.here runTy)).1
+      cases bad
+    simp [ChapterInput.placeTy, no]
+  · have all : I.inv.decls.all (fun e => decide (e.2.kind = .struct) == false || e.2.variants.isEmpty) = true :=
+      by decide +kernel
+    intro id d found struct_
+    obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.1 found
+    have plain := List.all_eq_true.1 all e (List.mem_of_find?_eq_some he)
+    simpa [struct_] using plain
+  · intro m t h _
+    cases m <;> simp [own] at h
+    rw [h]
+
+-- Giving the reference itself the type of the word it points at violates
+-- PlaceTypes.one even though the type of every stored word is unchanged.
+def confused : MT → Option Ty
+  | .ref (.one t) => some t
+  | m => own m
+
+theorem distinct : ¬ (∀ t u s, confused t = some s → I.placeTy u = some s → t = u) := by
+  intro one
+  have word : I.Placeable .u64 := by
+    intro u part
+    cases part with
+    | here => exact ⟨rfl, rfl⟩
+    | part child _ =>
+      have fields : I.cells.fields .u64 = [] := rfl
+      have variants : I.cells.variants .u64 = [] := rfl
+      have elem : I.cells.elem .u64 = none := rfl
+      simp [ChapterInput.Child, fields, variants, elem] at child
+  cases one (.ref (.one .u64)) (.owned .u64) .u64 rfl (ChapterInput.placeTy_owned word)
+
+end Runs
+
 /-! ## A call and a reference held by the caller -/
 
 open PreludeCallsTesting
 
 -- The trace records both an entry and the same entry reached through a key
 -- set. Only the latter depends on a write of the set, even on reinsertion.
-def selected (name : String) (types : List Ty) (args : List (Actual PC)) : Option (Bool × Bool) := do
+def selected (name : String) (types : List Ty) (args : List (Prelude.Actual PC)) : Option (Bool × Bool) := do
   let keys : Prelude.KeySet := { keys := [[2]], bytes := 5 }
   let form := fun (rest : Row PC) =>
     Row.mapEntries (.ref (here "map")) (.ref (here "keys")) fun h =>
