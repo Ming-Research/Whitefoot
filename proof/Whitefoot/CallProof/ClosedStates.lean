@@ -28,7 +28,7 @@ theorem run_calm {J : Judges Q} {xs : List (Member Q)} {i : Nat} (permits : (Sit
 
 section
 variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T K} {c : C} {r : Realization T P}
-  {env : Env} {ms : Nat → Machine P} {n : Nat} {J : Judges Q} {R : LaunchReading P Q T}
+  {env : Env} {ms : Nat → Machine P} {n : Nat} {J : Judges Q} {R : RunReading P Q T}
 
 /-- The function a member of a taken run calls does not wait. -/
 theorem member_calls_calm (laid : Laid prog c r env)

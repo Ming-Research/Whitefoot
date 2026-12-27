@@ -43,12 +43,10 @@ section
 variable {P : Type} (tc : TypeCells T) (val : Valuation) (m : Machine P) (f : Frame P) (us : List Use')
 
 /-- The reader of a site whose one member lists `us`, each a resolved place. -/
-def reader : LaunchReading P (RPlace T) T where
-  views := fun _ => .run [{ accesses := us }]
-  states := fun _ => { tc, pr := fun _ => false, resolve := fun _ => none, opened := [] }
-  loc := fun _ q => some (.path q)
-  val := fun _ _ => val
-  targets := fun _ _ _ => none
+def reader : LaunchReading P (RPlace T) T :=
+  .ofLaunch (fun _ => .run [{ accesses := us }])
+    (fun _ => { tc, pr := fun _ => false, resolve := fun _ => none, opened := [] }) (fun _ q => some (.path q))
+    (fun _ _ => val) (fun _ _ _ => none)
 
 def selected (l : Loc T) : Option Sel := l.select tc val m.store f.act (fun _ => none)
 
@@ -106,8 +104,9 @@ theorem listed_zero {k : Nat} {q : RPlace T}
 theorem place_iff {q : RPlace T} {x : Place} (listed : ∃ u ∈ us, u.place = some q) :
     (launchDenotes (reader tc val us) m f).place 0 q x ↔ x ∈ placesOf tc val m f q := by
   constructor
-  · rintro ⟨_, l, el, st, sel, hs, hx⟩
+  · rintro ⟨_, l, v, el, hv, st, sel, hs, _, hx, rfl⟩
     cases el
+    obtain rfl : val = v := (show v = val from hv).symm
     have held : stands tc val m f (Loc.path q).duringCall = true := Bool.and_eq_true_iff.mpr ⟨st.held, st.target⟩
     unfold placesOf
     split
@@ -119,14 +118,15 @@ theorem place_iff {q : RPlace T} {x : Place} (listed : ∃ u ∈ us, u.place = s
     · rename_i held
       obtain ⟨sel, hs, hx⟩ := mem_getD_reach.mp h
       have held := Bool.and_eq_true_iff.mp held
-      exact ⟨listed, _, rfl, ⟨held.1, held.2⟩, sel, hs, hx⟩
+      exact ⟨listed, _, _, rfl, rfl, ⟨held.1, held.2⟩, sel, hs, _, hx, rfl⟩
     · cases h
 
 theorem words_iff {q : RPlace T} {w : Place} (listed : ∃ u ∈ us, u.place = some q) :
     (launchDenotes (reader tc val us) m f).words 0 q w ↔ w ∈ wordsOf tc val m f q := by
   constructor
-  · rintro ⟨_, l, el, st, ⟨sel, hs⟩, wl, hwl, sel', hs', hx⟩
+  · rintro ⟨_, l, v, el, hv, st, ⟨sel, hs⟩, wl, hwl, sel', hs', _, hx, rfl⟩
     cases el
+    obtain rfl : val = v := (show v = val from hv).symm
     have held : stands tc val m f (Loc.path q).duringCall = true := Bool.and_eq_true_iff.mpr ⟨st.held, st.target⟩
     have some_ : (selected tc val m f (Loc.path q).duringCall).isSome = true :=
       Option.isSome_iff_exists.mpr ⟨sel, hs⟩
@@ -143,8 +143,19 @@ theorem words_iff {q : RPlace T} {w : Place} (listed : ∃ u ∈ us, u.place = s
       obtain ⟨sel, hs⟩ := Option.isSome_iff_exists.mp some_
       obtain ⟨wl, hwl, hw⟩ := List.mem_flatMap.mp h
       obtain ⟨sel', hs', hx⟩ := mem_getD_reach.mp hw
-      exact ⟨listed, _, rfl, ⟨held.1, held.2⟩, ⟨sel, hs⟩, wl, hwl, sel', hs', hx⟩
+      exact ⟨listed, _, _, rfl, rfl, ⟨held.1, held.2⟩, ⟨sel, hs⟩, wl, hwl, sel', hs', _, hx, rfl⟩
     · cases h
+
+/-- The launch gives the offsets one value, so each word of a place finds each
+place it stands for. -/
+theorem found_of {k : Nat} {q : RPlace T} {x w : Place} (hx : (launchDenotes (reader tc val us) m f).place k q x)
+    (hw : (launchDenotes (reader tc val us) m f).words k q w) :
+    (launchDenotes (reader tc val us) m f).found k q x w := by
+  obtain ⟨lists, l, v, el, hv, st, sx⟩ := hx
+  obtain ⟨_, l', v', el', hv', _, rw'⟩ := hw
+  cases Option.some.inj (el.symm.trans el')
+  obtain rfl : v = v' := (show v = val from hv).trans (show v' = val from hv').symm
+  exact ⟨lists, l, v, el, hv, st, sx, rw'⟩
 
 /-- `covered true` decides `FootAccess.Covers` by a use of the list, read at
 the launch. -/
@@ -177,7 +188,9 @@ theorem covered_iff {a : Access} :
         · exact .inl (Option.isNone_iff_eq_none.mp c)
         · cases e : placesOf tc val m f q with
           | nil => rw [e] at c; cases c
-          | cons y ys => exact .inr ⟨y, (place_iff listed).mpr (by rw [e]; exact List.mem_cons_self)⟩
+          | cons y ys =>
+            have there := (place_iff listed).mpr (show y ∈ placesOf tc val m f q by rw [e]; exact List.mem_cons_self)
+            exact .inr ⟨y, there, found_of there ((words_iff listed).mpr hw)⟩
     · rintro (h | ⟨q', y, e, hy, cov⟩ | ⟨r, q', w, e, hw, cov, c⟩)
       · cases h
       · cases e
@@ -187,7 +200,7 @@ theorem covered_iff {a : Access} :
         have found : (wordsOf tc val m f q).any (·.covers a.place) = true :=
           List.any_eq_true.mpr ⟨w, (words_iff listed).mp hw, cov⟩
         have cell : (x.use.cell?.isNone || !(placesOf tc val m f q).isEmpty) = true := by
-          rcases c with c | ⟨y, hy⟩
+          rcases c with c | ⟨y, hy, _⟩
           · rw [c]; rfl
           · have hy := (place_iff listed).mp hy
             cases e : placesOf tc val m f q with

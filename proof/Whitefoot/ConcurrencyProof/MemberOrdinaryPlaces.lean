@@ -279,9 +279,9 @@ private theorem differentRuns {start m n : Machine P} {y z w : StrandId}
       obtain ⟨_, _, use, _, ⟨_, e, chosenA⟩, _, e', chosenD⟩ := shared both
       cases Option.some.inj (e.symm.trans ua)
       cases Option.some.inj (e'.symm.trans hr)
-      obtain ⟨x, there⟩ := stands.resolve_left use
+      obtain ⟨x, there, found⟩ := stands.resolve_left use
       obtain ⟨_, part⟩ := chosenD.parts t ht
-      exact chosenA.words x _ there hx _ _ part) pair back
+      exact chosenA.words x _ there found _ _ part) pair back
     have h := ov_apart_of_covers h ca cd
     simpa only [Place.overlaps, Bool.or_comm] using h
   by_cases both : accumulatingPair ((V k.origin k.site).acc J) u.use v.use = true
