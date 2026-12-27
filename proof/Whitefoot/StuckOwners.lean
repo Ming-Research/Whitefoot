@@ -1,6 +1,8 @@
 import Whitefoot.Realize
 import Whitefoot.OpTable
-import Whitefoot.SourceSites
+import Whitefoot.Rows
+import Whitefoot.Concurrency
+import Whitefoot.MemberRows
 import Whitefoot.ArrayRows
 
 /-!
@@ -100,9 +102,7 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "a strand with no activation",
      .exact "a member entry without its site",
      .exact "no statement at a member's position",
-     .exact "a member with no call",
      .exact "a member that moves a part of a binding",
-     .exact "a member that is no call of a function of the source",
      .exact "a member that the next does not directly follow",
      .exact "a site in no function of the source",
      .exact "a member with no call of a function of the source",
@@ -179,6 +179,7 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "a match with no scrutinee",
      .exact "a counted loop without two endpoints",
      .exact "a counted loop without a binding",
+     .exact MemberAt.whyTail,
      .exact "a break outside its loop",
      .exact "a continue outside its loop",
      .exact "an atomic statement whose block goes nowhere",

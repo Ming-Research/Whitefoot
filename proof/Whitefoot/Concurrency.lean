@@ -94,10 +94,13 @@ descriptor words `w` that say which places those are, such as the `head` and
 `cap` of the ring that holds `r[i]` (`StepR.positionWords`). An access at a
 place reads its words first and no row names them [EFF-2]. The two are apart
 because separate places may be found through one word: `r[0]` and `r[1]`
-through the one `head`. As a function it is `place`. -/
+through the one `head`. A member may read the words of one place at several
+values of its offsets, and `found k q x w` says that one such reading found
+place `x` through word `w`. As a function it is `place`. -/
 structure PlaceReading (Q : Type) where
   place : Nat → Q → Place → Prop
   words : Nat → Q → Place → Prop
+  found : Nat → Q → Place → Place → Prop
 
 instance {Q : Type} : CoeFun (PlaceReading Q) fun _ => Nat → Q → Place → Prop := ⟨PlaceReading.place⟩
 
@@ -164,10 +167,11 @@ def SeparationSound {Q : Type} (J : Judges Q) (V : Views Q) (den : Denotes Q) : 
 depend on. The first part speaks of two places of distinct members that the
 derivation proves apart, as `SeparationSound` does, where the second is one
 its member's view writes; what a certificate's relations separate, they
-separate in both orders. The second speaks of one place: what it stands for
-overlaps none of its own words, which is what two uses of one accumulated
-cell that is one place need, whose places are not separated [PAR-4]; for a
-cell that takes elements the site says it (`Cell.NamedBy`). `word_of_pair`
+separate in both orders. The second speaks of one place: what a reading of it
+finds overlaps none of the words it was found through, which is what two uses
+of one accumulated cell that is one place need, whose places are not
+separated [PAR-4]; for a cell that takes elements the site says it
+(`Cell.NamedBy`). `word_of_pair`
 (`ConcurrencyProof/Judgments.lean`) joins them over the pairs the judgment
 permits. -/
 def PositionReadsApart {Q : Type} (J : Judges Q) (V : Views Q) (den : Denotes Q) : Prop :=
@@ -177,7 +181,7 @@ def PositionReadsApart {Q : Type} (J : Judges Q) (V : Views Q) (den : Denotes Q)
       ∃ l b rels, V o n = .certified l ∧ judgeProofSteps (J.steps l) b l.steps = .ok rels ∧
         J.separateWith rels p q = .proved ∧ J.separateWith rels q p = .proved) →
     w.overlaps y = false) ∧
-  ∀ o n k p x w, den o n k p x → (den o n).words k p w → x.overlaps w = false
+  ∀ o n k p x w, (den o n).found k p x w → x.overlaps w = false
 
 /-- Storage member `y` owns: a binding of an activation that an origin under
 `y` began, or the root of an object that such an origin created. A member's
@@ -195,13 +199,13 @@ writes where `a` consumes or writes, and its place is unresolved, or stands
 for a place that covers `a`'s, or `a` only reads and is of a word that says
 where that place is [EXEC-5]. A row that names `r[i]` says nothing of the
 ring's `head`, which finding the element reads [EFF-2]; a write of `head`,
-and a read of `len`, are no such reads. A use of an accumulated cell
-counts its words only where it stands for a place of the cell. -/
+and a read of `len`, are no such reads. A use of an accumulated cell counts a
+word only where a reading found a place of the cell through it. -/
 def FootAccess.Covers {Q : Type} (u : FootAccess Q) (R : PlaceReading Q) (k : Nat) (a : Access) : Prop :=
   u.own = false ∧ (a.writes = true → u.use.writes = true) ∧
     (u.place = none ∨ (∃ q x, u.place = some q ∧ R k q x ∧ x.covers a.place = true) ∨
       a.writes = false ∧ ∃ q w, u.place = some q ∧ R.words k q w ∧ w.covers a.place = true ∧
-        (u.use.cell? = none ∨ ∃ x, R k q x))
+        (u.use.cell? = none ∨ ∃ x, R k q x ∧ R.found k q x w))
 
 /-- Private storage belongs to the accessing member. Otherwise the concrete
 root must predate the members, even for an unresolved path [PAR-1]. Only
@@ -386,14 +390,14 @@ def wordCallsIn {P Q : Type} (J : Judges Q) (V : Views Q) (m : Machine P) : Bool
     | _ => true
 
 /-- What a use of a cell in a member's view says of place `q`, which it names
-[PAR-4]: `q` stands only for places the cell takes, and where it stands for
-one, no word it is found through lies in a place the cell takes. Two members'
+[PAR-4]: `q` stands only for places the cell takes, and no word that a reading
+of it found one through lies in a place the cell takes. Two members'
 uses of one cell are not separated, so nothing else keeps a word that one of
 them reads apart from what the other writes. For a cell that is one place the
 second part is part of `PositionReadsApart` (`Cell.namedBy_one`). -/
 structure Cell.NamedBy {Q : Type} (cl : Cell) (R : PlaceReading Q) (k : Nat) (q : Q) : Prop where
   parts : ∀ x, R k q x → ∃ sub, cl.places.Part x sub
-  words : ∀ t w, R k q t → R.words k q w → ∀ x sub, cl.places.Part x sub → x.overlaps w = false
+  words : ∀ t w, R k q t → R.found k q t w → ∀ x sub, cl.places.Part x sub → x.overlaps w = false
 
 /-- A cell that is one place asks what it did: each place the use names is the
 cell's. -/
@@ -412,7 +416,7 @@ theorem Cell.namedBy_one {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes 
     rw [one]
     exact ⟨h x hx, rfl⟩
   · rw [(only x sub part).trans (h t ht).symm]
-    exact positions.2 o n k q t w ht hw
+    exact positions.2 o n k q t w hw
 
 /-- What part L2 gives of each launch, from the construct table that gives the
 site's view, at every site that the execution reaching `m` passes, whatever

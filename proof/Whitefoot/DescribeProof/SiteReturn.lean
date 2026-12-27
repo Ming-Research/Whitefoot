@@ -21,27 +21,6 @@ open FrameStep Lineage StrandOrigins EndOf StepWalk ReadyArrivalsProof SitePlace
 
 variable {c : SiteCode} {env : Env} {a n : Machine SourcePt} {s : StrandId}
 
-/-- The row of a member's returning point returns no result. -/
-theorem return_row {pt : SourcePt} {caller act : ActId} {r : StrandReach} {before after : Store}
-    {events : List RowEvent} {ctl : Control SourcePt} (member : pt.caller = some caller)
-    (returns : pt.returnsMember = true)
-    (run : execRow r (Code.rowAt c pt act) before [] = .ok after events ctl) :
-    after = before ∧ events = [] ∧ ctl = .ret [] := by
-  cases site : c.siteAt pt with
-  | none =>
-    have row : (Code.rowAt c pt act : Row SourcePt) = .outside "a member entry without its site" := by
-      show c.rowAt pt act = _
-      simp only [SiteCode.rowAt, site, sourceRowOf, sourceRowWith, member]
-    rw [row] at run
-    cases run
-  | some s =>
-    have row : (Code.rowAt c pt act : Row SourcePt) = .finish (.ret []) := by
-      show c.rowAt pt act = _
-      simp only [SiteCode.rowAt, site, member, returns, ↓reduceIte]
-    rw [row] at run
-    cases run
-    exact ⟨rfl, rfl, rfl⟩
-
 /-- A return of no result to a frame below ends the activation. -/
 private theorem ret_next {accs : List Access} {eff e : List Effect} {m : Machine SourcePt} {st : Strand SourcePt}
     {g f : Frame SourcePt} {rest : List (Frame SourcePt)}
@@ -79,9 +58,9 @@ private theorem ends_valid {act : ActId} (name : String) : ∀ (new : List Event
 
 /-- The step from a machine at which a member's frame returns next, where it
 does not keep the strand's record. -/
-theorem return_step {b : Started SiteCode} (known : SourceRows b) (reach : Reaches b env (Machine.start b) a)
+theorem return_step {b : Started SiteCode} (known : SourceRows b env) (reach : Reaches b env (Machine.start b) a)
     (none_ : NoneTaken a) {g : Frame SourcePt} (ready : Ready a s g) {act : ActId}
-    (called : g.point.caller = some act) (returns : g.point.returnsMember = true) {from_ : StepSource}
+    (called : g.point.callAct? = some act) (returns : g.point.returnsMember = true) {from_ : StepSource}
     (step : stepAt b env a from_ = some n) (live : n.ended = none) (changed : ¬ n.strand? s = a.strand? s)
     (bound : ∀ e ∈ a.trace.toList, BoundAbove e) :
     ∃ f : Frame SourcePt, Below b.code act g.point f ∧ MemberFrame b.code act g ∧ Ready n s f ∧
@@ -211,25 +190,25 @@ variable {R : Reader} {src : SourceProgram} {start : EntryStart} {received : sta
 
 /-- Where an activation arrives again and stood last at a member's return, the
 newest step is that return, from the machine before. -/
-theorem returned (known : MemberStacks.SourceRows (R.started src start received))
+theorem returned (known : MemberStacks.SourceRows (R.started src start received) env)
     (rows : ∀ last : Machine SourcePt, RowsStayLocalIn (R.started src start received) env last) {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior)) (none_ : NoneTaken m)
     {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f) {p : SourcePt}
     (point : R.lastPoint src prior s f = some p) (returns : p.returnsMember = true) :
     ∃ made earlier g, prior = made :: earlier ∧ LeftFrom prior s f.readAct made earlier g ∧ g.point = p ∧
-      p.caller = some f.readAct ∧ Below (R.code src) f.readAct p f ∧ MemberFrame (R.code src) f.readAct g ∧
+      p.callAct? = some f.readAct ∧ Below (R.code src) f.readAct p f ∧ MemberFrame (R.code src) f.readAct g ∧
       SameOn (AboveOrigin f.readAct.1) made.store m.store ∧
       ∀ name, refValid m.trace (.binding f.readAct name) = refValid made.trace (.binding f.readAct name) := by
   obtain ⟨made, earlier, g, left, gp⟩ := last_left ex point
-  obtain ⟨act, called⟩ : ∃ act, p.caller = some act := by
-    cases h : p.caller with
+  obtain ⟨act, called⟩ : ∃ act, p.callAct? = some act := by
+    cases h : p.callAct? with
     | some act => exact ⟨act, rfl⟩
     | none => simp [SourcePt.returnsMember, h] at returns
   have reads : act = f.readAct := by
     rw [← left.2.2.1]
     show act = PointReading.act g.point g.act
     rw [gp]
-    show act = p.caller.getD g.act
+    show act = p.callAct?.getD g.act
     rw [called]
     rfl
   subst reads
