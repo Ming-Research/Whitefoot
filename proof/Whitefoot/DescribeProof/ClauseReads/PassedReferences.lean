@@ -99,6 +99,29 @@ theorem ready_own (h : DescribePremises w permits src env start received)
 
 /-! ## From the call to the callee's end -/
 
+/-- The caller can still read the targets of an entry copy at the end
+of the body. In particular a target cannot be a callee-local binding. -/
+private theorem passed_roots {C P Ty : Type} [Code C P] [DecidableEq Ty] {real : Realized C P Ty}
+    {call : CallWrites.Ongoing real} {first n : Machine P} {before store : Store}
+    {args : List (String × Held)} {evs : List RowEvent} {ctl : Control P} {st : Strand P} {f : Frame P}
+    (begun : CallWrites.Begun call first before args)
+    (path : ReachesAbove real.code real.env call.call.strand call.call.depth first n)
+    (reach : real.Reached n) (run : RunningFrame real.code real.env n call.call.strand st f)
+    (ran : real.result n st f = .ok store evs ctl)
+    {x : String} {v : Held} {ts : List Place} (given : (entryName x, v) ∈ args) (ht : v.targets = some ts) :
+    ∀ under, (n.afterRow call.call.strand store evs).strand? call.call.strand = some under →
+      ∀ q ∈ ts, KeptRoot call.call.strand under.holding call.call.act q.root := by
+  obtain ⟨_, _, ready, act⟩ := begun.running
+  have old := (begun.under.passed_old begun.reached ready act (begun.root given) ht).1
+  have last := (begun.under.through begun.reached path reach run ran).1
+  intro under found q hq
+  rw [ExitOthers.afterRow_strand?] at found
+  refine ⟨CallWrites.kept_readable last reach run.2.1 found (.inl (old q hq)), ?_⟩
+  intro y eq
+  have older := old q hq
+  rw [eq] at older
+  exact CallWrites.Ongoing.young (w := call) (a := call.call.act) (x := y) (Nat.le_refl _) older
+
 /-- **A reference a call passed is valid where the callee ended**, at the entry
 binding of the activation the call began, and selects values of its parameter's
 type there and in the store the calling row left, where EFF-5 held what the callee's
@@ -125,7 +148,8 @@ theorem passed_to_end (h : DescribePremises w permits src env start received)
         (callOffset e) i) :
     (∃ i, lastBind atEnd.trace (.binding k.act (entryName x)) = some (i, ts, v.support)) ∧
       refValid atEnd.trace (.binding k.act (entryName x)) = true ∧ v.counted ∧
-      CallWrites.FitsAcross (R.cells src) store atEnd.store dests t v ts := by
+      CallWrites.FitsAcross (R.cells src) store atEnd.store dests t v ts ∧
+      ∀ y, atEnd.strand? s = some y → ∀ p ∈ ts, KeptRoot s y.holding k.act p.root := by
   obtain ⟨under, n, later, below, callers, returns, after, frames, waits⟩ := ends.returns
   have reach₀ := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons m prior)))
   have reachₙ := newest_reached (execution_suffix _ n later ex (returns.before.trans (List.suffix_cons m prior)))
@@ -156,7 +180,9 @@ theorem passed_to_end (h : DescribePremises w permits src env start received)
   have counted := h.ownership.counted free n₁ (reach₀.tail (s := .strand s) step) ⟨r, []⟩ v
     ((Store.get?_root _ _).trans bound)
   rw [began, Machine.afterRow_store]
-  exact ⟨kept.1, kept.2, counted, fits⟩
+  obtain ⟨_, begun, _⟩ := CallWrites.call_checked from_ pending mode stack row.row point caller atNode last called body
+  exact ⟨kept.1, kept.2, counted, fits, passed_roots begun path ownedₙ
+    ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩ resₙ given ht⟩
 
 end ClauseReads
 end Kernel

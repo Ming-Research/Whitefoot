@@ -105,7 +105,7 @@ theorem passed_at_return (h : DescribePremises w permits src env start received)
   have mem : (u.root, e.held) ∈ passed := by
     rw [← name, ← name', ← held]
     exact passed' e' he'
-  obtain ⟨valid, counted, t, ts, own, targets, fits⟩ :=
+  obtain ⟨valid, counted, t, ts, own, targets, fits, _⟩ :=
     read_passed h code free ex row into state ends hs hu (by rw [sel]; rfl) param referent mem
   obtain ⟨atCall, atReturn⟩ := h.proper free m prior ex s act made earlier g strand store events entry passed dests
     resume row q before info after into u.root e.ty rty e.held param referent mem

@@ -161,7 +161,8 @@ theorem read_passed (h : DescribePremises w permits src env start received)
     (given : (u.root, v) ∈ passed) :
     refValid atEnd.trace (.binding k.act (entryName u.root)) = true ∧ v.counted ∧
       ∃ t ts, R.ownType src rty = some t ∧ v.targets = some ts ∧
-        CallWrites.FitsAcross (R.cells src) store atEnd.store dests t v ts := by
+        CallWrites.FitsAcross (R.cells src) store atEnd.store dests t v ts ∧
+        ∀ y, atEnd.strand? s = some y → ∀ p ∈ ts, KeptRoot s y.holding k.act p.root := by
   letI := R.bodyTypes src
   have refers : ((R.setting src).referent ty).isSome = true := by rw [referent]; rfl
   have plain : ∀ x ty k, (R.setting src).constant x = some (ty, k) → (R.setting src).referent ty = none :=
