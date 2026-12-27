@@ -22,34 +22,72 @@ section Slots
 
 variable {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ} {act : ActId} {i : Nat}
 
-/-- A consumption of a whole root writes at its recorded place. -/
+/-- A written path stays under the placed root, including a path
+selected through an element of a captured range. -/
+private theorem written_root (laws : StateLaws σ) {v : SValuation}
+    (covers : CoversUnder σ st a v) {next : State σ} {root old : String}
+    {ty : σ.Ty} {base p : Place} {q : Path} {h : Option Held}
+    (w : Writes.Wrote st next a v root old ty base p q h) : p.root = base.root := by
+  have lands := w.lands
+  unfold Writes.Lands at lands
+  cases hf : st.formal? root with
+  | none =>
+    have plain : st.projectionOf root = none := by unfold State.projectionOf; rw [hf]; rfl
+    rw [plain] at lands
+    exact congrArg Place.root (show p = ⟨base.root, base.path ++ q⟩ from lands)
+  | some d =>
+    rw [projection_of_formal hf] at lands
+    by_cases mode : d.mode.isSome = true
+    · rw [if_pos mode] at lands
+      dsimp only at lands
+      obtain ⟨b, es, ks, j, e, tail, capture, found, _, atP⟩ := lands
+      obtain ⟨z, located, agree⟩ := covers.2.2.2.1 (root, old) (mem_of_lookup _ w.rootVer)
+      have same : a.place root = some z := located
+      rw [w.place] at same
+      cases same
+      unfold RootAgreement at agree
+      rw [hf] at agree
+      dsimp only at agree
+      obtain ⟨c, _, parts⟩ := Iterations.formalParts_of laws agree
+      rw [parts.capture] at capture
+      cases capture
+      have held := parts.held
+      simp only [captureTyped, Bool.and_eq_true, beq_iff_eq, Option.any_eq_true] at held
+      obtain ⟨⟨⟨_, eq⟩, _⟩, _, _, all⟩ := held
+      have cov := (Bool.and_eq_true _ _).1 (List.all_eq_true.1 all e (List.mem_of_getElem? found))
+      rw [atP, eq]
+      exact (StateProof.covers_iff.1 cov.1).1
+    · rw [if_neg mode] at lands
+      exact congrArg Place.root (show p = ⟨base.root, base.path ++ q⟩ from lands)
+
 private theorem operand_slot (laws : StateLaws σ) (wf : st.WellFormed = true)
-    {op : Act σ} (eaten : eats op = true) {v : SValuation} (covers : CoversUnder σ st a v)
+    {op : Act σ} (formed : op.formedIn st = true) (quiet : rooting op = false)
+    {v : SValuation} (covers : CoversUnder σ st a v)
     (taken : ActTaken σ st v a b op)
     (off : ∀ r ∈ st.roots, ∀ p, a.place r.1 = some p → p.root ≠ (listSlot act i).root) :
     b.store.get? (listSlot act i) = a.store.get? (listSlot act i) := by
   cases op with
   | write root path kind ver =>
-    cases kind with
-    | consumed =>
-      have empty : path.isEmpty = true := eaten
-      cases path with
-      | cons => cases empty
-      | nil =>
-        obtain ⟨p, h, _, there, _, put, _⟩ := taken
-        have whole : placeAtPath σ st v root [] = some p := there
-        obtain ⟨old, named⟩ := Writes.placeAtPath_root whole
-        have plain := Writes.placeAtPath_nil laws wf covers named whole
-        have mem := StateProof.mem_of_lookup st.roots named
-        obtain ⟨q, located, _⟩ := covers.2.2.2.1 (root, old) mem
-        have base : v.place root = some q := by rw [covers.2.1]; exact located
-        rw [ValueActs.placeUnder_eq, base, named] at there
-        dsimp only at there
-        rw [plain] at there
-        obtain rfl := Option.some.inj (show some q = some p from there)
-        exact get?_put_apart put (overlaps_root (off (root, old) mem _ located))
-    | _ => cases eaten
-  | constant | declare | through | branch | arm | atomic | binder | leave => cases eaten
+    have known : kind ≠ .effect := of_decide_eq_false (show decide (kind = .effect) = false from quiet)
+    obtain ⟨p, h, _, there, gives, put, _⟩ := taken
+    obtain ⟨old, _, _, _, w⟩ := Writes.write_wrote laws wf covers formed rfl rfl there gives
+      (fun eq => absurd eq known) put
+    apply get?_put_apart put
+    apply overlaps_root
+    rw [written_root laws covers w]
+    exact off (root, old) (mem_of_lookup _ w.rootVer) _ w.place
+  | through ref path kind ver =>
+    have known : kind ≠ .effect := of_decide_eq_false (show decide (kind = .effect) = false from quiet)
+    obtain ⟨t, p, h, _, sel, one, _, there, gives, put, _⟩ := taken
+    obtain ⟨_, _, targets, rest⟩ := Writes.selected_split one
+    obtain ⟨old, _, _, _, w⟩ := Writes.through_wrote wf covers formed targets sel rest rfl rfl rfl
+      there gives (fun eq => absurd eq known) put
+    apply get?_put_apart put
+    apply overlaps_root
+    rw [written_root laws covers w]
+    exact off (t.root, old) (mem_of_lookup _ w.rootVer) _ w.place
+  | constant | declare | atomic | binder | leave => cases quiet
+  | branch => exact congrArg (fun z : ArrivalAt σ => z.store.get? (listSlot act i)) taken.2.2
   | _ => exact congrArg (fun z : ArrivalAt σ => z.store.get? (listSlot act i)) taken.1
 
 /-- No intermediate store needs to agree with the initial one at an
@@ -57,7 +95,7 @@ owner the operand consumed. Only the reserved slot is compared. -/
 theorem keeps_slot (laws : StateLaws σ) {acts : List (Act σ)} {prior out : SValuation → Prop}
     (taken : ActsTaken σ st acts a b prior out) (wf : st.WellFormed = true)
     (formed : st.actsFormed acts = true) (admits : ∃ v, prior v ∧ CoversUnder σ st a v)
-    (eating : Eating acts)
+    (rootless : Rootless acts)
     (off : ∀ r ∈ st.roots, ∀ p, a.place r.1 = some p → p.root ≠ (listSlot act i).root) :
     b.store.get? (listSlot act i) = a.store.get? (listSlot act i) := by
   induction acts generalizing st a prior with
@@ -65,17 +103,17 @@ theorem keeps_slot (laws : StateLaws σ) {acts : List (Act σ)} {prior out : SVa
   | cons op acts ih =>
     obtain ⟨mid, _, head, tail⟩ := taken_split [op] taken
     simp only [State.actsFormed, Bool.and_eq_true] at formed
-    have first : Eating [op] := eating_one (eating op List.mem_cons_self)
+    have first := rootless_cons (rootless op List.mem_cons_self) rootless_nil
     have one : st.actsFormed [op] = true := by simp [State.actsFormed, formed.1]
     obtain ⟨wf', admitted⟩ := acts_covered laws head wf one admits
     have stay := (acts_keep laws head wf one admits).2.2
     obtain ⟨v, holds, covers⟩ := admits
     obtain ⟨batch, fresh, did⟩ := prepare_one head v holds covers
-    refine Eq.trans (ih tail wf' formed.2 admitted (fun x hx => eating x (List.mem_cons_of_mem _ hx)) ?_)
-      (operand_slot laws wf (eating op List.mem_cons_self) (coversUnder_supply batch fresh covers) did off)
+    refine Eq.trans (ih tail wf' formed.2 admitted (fun x hx => rootless x (List.mem_cons_of_mem _ hx)) ?_)
+      (operand_slot laws wf formed.1 (rootless op List.mem_cons_self) (coversUnder_supply batch fresh covers) did off)
     intro r mem p at_
-    obtain ⟨r', mem', same⟩ := rootless_roots first.rootless st r mem
-    rw [stay _ (unplaced first.rootless _), ← same] at at_
+    obtain ⟨r', mem', same⟩ := rootless_roots first st r mem
+    rw [stay _ (unplaced first _), ← same] at at_
     exact off r' mem' p at_
 
 end Slots
@@ -95,7 +133,7 @@ theorem argument_refs (premises : DescribePremises w permits src env start recei
     (others : OthersKeep R src env m prior) (here : Here R src m prior s f strand fn s0 st0 inputs)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok a.store events c)
     (along : Along R src m prior s f st0 inputs acts a out) (formed : st0.actsFormed acts = true)
-    (eating : Eating acts) :
+    (rootless : Rootless acts) :
     RefsLast (st0.applyAll acts) f.readAct (m.emit s (events.map RowEvent.toEvKind)).trace a := by
   have logged := row_logged premises free reach here.ready here.at_ ran
   have from_ := acts_comes premises.laws along.taken here.wellFormed formed along.admits eating
@@ -279,7 +317,7 @@ theorem object_takes {es : List Tree} {e : Tree} {second : Bool} {x : String} {t
     (fun _ => argument_refs premises free reach others here ran along before.1 eatsArg)
     ?_ member made dst noCall noExit noState found on
   · intro j _
-    exact keeps_slot premises.laws along.taken here.wellFormed before.1 along.admits eatsArg
+    exact keeps_slot premises.laws along.taken here.wellFormed before.1 along.admits eatsArg.rootless
       (slot_unplaced premises others here j)
   · intro z hz
     exact ⟨(places z).trans (left z hz).1,
