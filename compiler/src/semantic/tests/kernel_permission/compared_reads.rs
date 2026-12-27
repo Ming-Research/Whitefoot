@@ -31,9 +31,16 @@ fn below_joined_references(levels: usize) -> String {
 fn the_reads_compared_for_a_pair_of_statements_grow_with_the_reads_and_not_their_pairs() {
     let [few, many] = [6, 8].map(|levels| {
         take_pairs_compared();
+        if std::env::var_os("WF_TRACE_COMPARED_READS").is_some() {
+            eprintln!("read-trace fixture {levels}");
+        }
         let functions = concrete(&below_joined_references(levels));
         let compared = take_pairs_compared();
-        assert!(report(&functions, "probe").contains("cells"), "the writes are judged");
+        let reported = report(&functions, "probe");
+        if std::env::var_os("WF_TRACE_COMPARED_READS").is_some() {
+            eprintln!("read-report {levels} {reported:?}");
+        }
+        assert!(reported.contains("cells"), "the writes are judged");
         compared
     });
     eprintln!("{few} pairs compared at 6 levels, {many} at 8");

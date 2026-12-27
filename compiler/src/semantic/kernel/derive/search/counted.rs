@@ -3,6 +3,8 @@
 
 use std::cell::Cell;
 use std::collections::BTreeSet;
+use std::fmt::Debug;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use super::super::literal::AtomId;
 use super::Problem;
@@ -16,6 +18,16 @@ thread_local! {
 /// asked.
 pub(crate) fn take_pairs_compared() -> usize {
     PAIRS_COMPARED.take()
+}
+
+pub(super) fn trace_reads() -> bool {
+    std::env::var_os("WF_TRACE_COMPARED_READS").is_some()
+}
+
+pub(super) fn fingerprint(value: &impl Debug) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    format!("{value:?}").hash(&mut hasher);
+    hasher.finish()
 }
 
 /// What a test asks of a decision, and what it reads off it.

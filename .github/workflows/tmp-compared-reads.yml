@@ -1,0 +1,76 @@
+name: Investigate read-pair comparison counts
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+jobs:
+  compared-reads:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Prepare the host and dependencies
+        run: |
+          sudo sysctl -w kernel.core_pattern=core
+          sh .github/host-toolchain.sh start
+          sh .github/host-toolchain.sh wait
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Build the compiler test binary
+        run: |
+          perl .github/run-check.pl fast/test-build cargo test \
+            --manifest-path compiler/Cargo.toml --profile gate --locked --offline \
+            --lib --no-run --message-format=json > "$RUNNER_TEMP/read-test-build.jsonl"
+      - name: Compare independent test processes
+        run: |
+          test_bin=$(jq -rs '[.[] | select(.reason == "compiler-artifact" and .profile.test and .executable) | .executable] | unique | if length == 1 then .[0] else error("expected one test binary") end' "$RUNNER_TEMP/read-test-build.jsonl")
+          perl .github/run-check.pl check/unit python3 - "$test_bin" <<'PY'
+          import itertools
+          import os
+          import re
+          import subprocess
+          import sys
+
+          name = (
+              "semantic::tests::kernel_permission::compared_reads::"
+              "the_reads_compared_for_a_pair_of_statements_grow_with_the_reads_and_not_their_pairs"
+          )
+          counts = re.compile(r"^(\d+) pairs compared at 6 levels, (\d+) at 8$", re.MULTILINE)
+          first_traces = {}
+          reported_differences = set()
+          for traced in (False, True):
+              environment = os.environ.copy()
+              if traced:
+                  environment["WF_TRACE_COMPARED_READS"] = "1"
+              for attempt in range(1, 25):
+                  result = subprocess.run(
+                      [sys.argv[1], "--exact", name, "--nocapture"],
+                      env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                      text=True, check=False,
+                  )
+                  match = counts.search(result.stdout)
+                  if not match or "running 1 test" not in result.stdout:
+                      print(result.stdout)
+                      raise SystemExit("the test did not produce its comparison counts")
+                  print(f"traced={traced} run={attempt} status={result.returncode} counts={match.groups()}")
+                  if result.returncode:
+                      print("\n".join(line for line in result.stdout.splitlines() if "panicked" in line))
+                  if not traced:
+                      continue
+                  for line in result.stdout.splitlines():
+                      if line.startswith("read-report "):
+                          print(line)
+                  parts = re.split(r"^read-trace fixture (6|8)\n", result.stdout, flags=re.MULTILINE)[1:]
+                  for level, segment in zip(parts[::2], parts[1::2], strict=True):
+                      lines = [line for line in segment.splitlines() if line.startswith("read-trace ")]
+                      baseline = first_traces.setdefault(level, lines)
+                      for index, (before, after) in enumerate(itertools.zip_longest(baseline, lines)):
+                          if before != after:
+                              key = (level, index, before, after)
+                              if key not in reported_differences and len(reported_differences) < 20:
+                                  reported_differences.add(key)
+                                  print(f"level {level}, first changed trace line {index}: {before!r} -> {after!r}")
+                              break
+          PY

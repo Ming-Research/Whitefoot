@@ -482,6 +482,19 @@ impl<'p> Run<'p> {
     /// are contradictory.
     fn root(&mut self) -> Result<Branch<'p>, Tags> {
         let problem = self.problem;
+        #[cfg(test)]
+        if counted::trace_reads()
+            && problem.atoms.iter().filter(|atom| matches!(atom, AtomKind::Read { .. })).nth(1).is_some()
+        {
+            eprintln!(
+                "read-trace problem atoms={} given={} choices={} rules={} conditions={}",
+                counted::fingerprint(&problem.atoms),
+                counted::fingerprint(&problem.given),
+                counted::fingerprint(&problem.choices),
+                counted::fingerprint(&problem.rules),
+                counted::fingerprint(&problem.conditions),
+            );
+        }
         let mut reached = BTreeSet::new();
         // One of these is an open item whoever states it.
         for given in problem
@@ -1099,6 +1112,10 @@ impl<'p> Run<'p> {
             return pairs;
         }
         let separated = Separated::of(&branch.held);
+        #[cfg(test)]
+        let compared = counted::PAIRS_COMPARED.get();
+        #[cfg(test)]
+        let groups = counted::trace_reads().then(|| counted::fingerprint(&by_base));
         for groups in by_base {
             let mut named = BTreeSet::new();
             for (position, group) in groups.iter().enumerate() {
@@ -1119,6 +1136,15 @@ impl<'p> Run<'p> {
                 }
             }
         }
+        #[cfg(test)]
+        if let Some(groups) = groups {
+            eprintln!(
+                "read-trace reach groups={groups} separated={} pairs={} comparisons={}",
+                counted::fingerprint(&separated.0),
+                counted::fingerprint(&pairs),
+                counted::PAIRS_COMPARED.get() - compared,
+            );
+        }
         pairs
     }
 
@@ -1132,18 +1158,36 @@ impl<'p> Run<'p> {
             return pairs;
         }
         let separated = Separated::of(&branch.held);
+        #[cfg(test)]
+        let compared = counted::PAIRS_COMPARED.get();
+        #[cfg(test)]
+        let trace = |pairs: &[(AtomId, AtomId)]| {
+            if counted::trace_reads() {
+                eprintln!(
+                    "read-trace search first={first} classes={} separated={} pairs={} comparisons={}",
+                    counted::fingerprint(&by_base),
+                    counted::fingerprint(&separated.0),
+                    counted::fingerprint(&pairs),
+                    counted::PAIRS_COMPARED.get() - compared,
+                );
+            }
+        };
         for classes in by_base.values() {
             for (position, (left, left_read)) in classes.iter().enumerate() {
                 for (right, right_read) in &classes[position + 1..] {
                     if separated.leaves_open(left, right) {
                         pairs.push((*left_read, *right_read));
                         if first {
+                            #[cfg(test)]
+                            trace(&pairs);
                             return pairs;
                         }
                     }
                 }
             }
         }
+        #[cfg(test)]
+        trace(&pairs);
         pairs
     }
 }
