@@ -165,17 +165,16 @@ theorem entry_places {T K : Type} [TypeSys T] [ContractReads K]
 
 /-- The chosen target survives canonicalization. The write still uses
 the captured value even when another parameter has the same root. -/
-private theorem canonical_target (well : st.WellFormed = true) (formed : info.formedIn st = true)
+theorem write_target (well : st.WellFormed = true) (formed : info.formedIn st = true)
     (args : ReturnArgs σ st info v params) (mem : x ∈ callWrites σ info st.canon)
     (source : ∀ e ∈ params, ∀ r ty, info.refs.lookup e.name = some r → σ.referent e.ty = some ty →
-      contentIn (evalAll σ v st) (st.canon r) = some e.held → st.tyOf (st.canon r) = some e.ty →
-      SelectedSource σ st v s r e.held ty) :
+      SelectedSource σ st v s r e.held ty ∧ TargetKept σ st v r) :
     ∃ e ∈ params, ∃ t ty, chosenTargets st v x = [t] ∧
       targetAt σ st v s t e.held ty = true ∧
       contentIn (evalAll σ v st) (st.rangeSource t.root x.1).ref = some e.held ∧
       (st.tyOf (st.rangeSource t.root x.1).ref).bind σ.referent = some ty := by
   obtain ⟨_, _, _, e, he, _, r, ty, ref, eq, refers, tp, held⟩ := write_argument formed args mem
-  obtain ⟨t, only, at_⟩ := source e he r ty ref refers (eq ▸ held) (eq ▸ tp)
+  obtain ⟨t, only, at_⟩ := (source e he r ty ref refers).1
   have canon := Growing.canon_of_has well (has_of_tyOf tp)
   refine ⟨e, he, t, ty, ?_, at_, ?_, ?_⟩
   · rw [eq] at canon
@@ -187,36 +186,6 @@ private theorem canonical_target (well : st.WellFormed = true) (formed : info.fo
   · change (st.tyOf (st.canon x.1)).bind σ.referent = _
     rw [canon, tp]
     exact refers
-
-/-- Specialize the live-reference clause of #2161 at the caller's
-argument evaluation. #2162 gives liveness also for temporary arguments
-and for parameters that no return clause reads. -/
-theorem write_target {R : Reader} {src : SourceProgram} {start : State (R.setting src)}
-    {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
-    {a a1 : ArrivalAt (R.setting src)} {inputs values : SValuation → Prop}
-    {store : Store} {passed : List (String × Held)} {params : List (RootEntry (R.setting src).toRelSetting)}
-    (well : (start.applyAll before).WellFormed = true) (formed : info.formedIn (start.applyAll before) = true)
-    (gives : ArgumentsPassed R src start before info a inputs store passed a1 values)
-    (hv : values v) (cov : CoversUnder (R.setting src) (start.applyAll before) a1 v)
-    (args : ReturnArgs (R.setting src) (start.applyAll before) info v params)
-    (mem : x ∈ callWrites (R.setting src) info (start.applyAll before).canon)
-    (selects : ∀ r h tr ty,
-      contentIn (evalAll (R.setting src) v (start.applyAll before)) ((start.applyAll before).canon r) = some h →
-      (start.applyAll before).tyOf ((start.applyAll before).canon r) = some tr →
-      (R.setting src).referent tr = some ty → (start.applyAll before).placesKnown r = true →
-      LiveReference start a inputs before a1 values v r →
-      SelectedSource (R.setting src) (start.applyAll before) v a1.store r h ty ∧
-        TargetKept (R.setting src) (start.applyAll before) v r) :
-    let st := start.applyAll before
-    ∃ e ∈ params, ∃ t ty, chosenTargets st v x = [t] ∧
-      targetAt (R.setting src) st v a1.store t e.held ty = true ∧
-      contentIn (evalAll (R.setting src) v st) (st.rangeSource t.root x.1).ref = some e.held ∧
-      (st.tyOf (st.rangeSource t.root x.1).ref).bind (R.setting src).referent = some ty := by
-  refine canonical_target (s := a1.store) well formed args mem ?_
-  intro e _ r ty ref refers content tp
-  have live := (gives.references v hv cov e.name r e.held e.ty ty ref content tp refers).1
-  have formation : info.argumentsFormed (start.applyAll before) = true := (Bool.and_eq_true_iff.mp formed).1
-  exact (selects r e.held e.ty ty content tp refers (EntryRows.references_known formation ref) live).1
 
 /-- Transfer the room for the last slot from the physical aggregate to
 the version. There need not yet be a value in the slot. -/

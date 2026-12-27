@@ -256,10 +256,9 @@ theorem passed_selection (h : DescribePremises w permits src env entryStart rece
     {params : List (RootEntry (R.setting src).toRelSetting)}
     (given : ReturnArgs (R.setting src) (st.applyAll before) info v params) :
     ∀ e ∈ params, ∀ r rty, info.refs.lookup e.name = some r → (R.setting src).referent e.ty = some rty →
-      (st.applyAll before).readsTarget r = true →
       SelectedSource (R.setting src) (st.applyAll before) v a1.store r e.held rty ∧
         TargetKept (R.setting src) (st.applyAll before) v r := by
-  intro e he r rty refs referent reads
+  intro e he r rty refs referent
   have formed := owed_formed h.accepts owed state
   obtain ⟨-, passes⟩ := EntryFrame.given formed given
   obtain ⟨y, one⟩ := passes e he
@@ -270,7 +269,7 @@ theorem passed_selection (h : DescribePremises w permits src env entryStart rece
     obtain ⟨live, -⟩ := gives.references v hv cov e.name r e.held e.ty rty refs one.content one.type referent
     exact (selects caller g.readAct _ _ inputs ⟨_, traced, .inl rfl⟩ st before before []
       (owed_transfer h.reads owed state) state (List.append_nil _).symm a1 values taken
-      v hv cov).1 r e.held e.ty rty one.content one.type referent reads (references_known formed refs) live
+      v hv cov).1 r e.held e.ty rty one.content one.type referent (references_known formed refs) live
 
 /-- The first arrival of the activation a row began meets what its function's
 entry asks, but for the comparison of its arguments. -/
@@ -305,7 +304,7 @@ theorem passed_meets (h : DescribePremises w permits src env entryStart received
     (EntryFrame.arrival_clauses h.laws (read_of h.reads) h.sound passed.wellFormed cov passed.folds (fun x hx => ?_)
       (owed_apart h.accepts passed.owed passed.state) formed entered
       (owed_derived h.accepts passed.owed passed.state) given arrived kept (fun x ty k hk => ?_)
-      (fun e he r rty refs referent reads => ?_) (fun e he => ?_))⟩
+      (fun e he r rty refs referent _ => ?_) (fun e he => ?_))⟩
   · obtain ⟨⟨ty, k⟩, hk⟩ := Option.isSome_iff_exists.1 hx
     obtain ⟨w, there, -⟩ := constants x ty k hk
     rw [there]
@@ -313,7 +312,7 @@ theorem passed_meets (h : DescribePremises w permits src env entryStart received
   · obtain ⟨w, one, other⟩ := constants x ty k hk
     exact one.trans other.symm
   · exact (passed_selection h selects passed.state passed.owed passed.traced passed.taken.1 gives hv cov given
-      e he r rty refs referent reads).1
+      e he r rty refs referent).1
   · obtain ⟨p, at_, held, -⟩ := arrived.placed e he
     exact h.ownership.counted free m reach p e.held held
 

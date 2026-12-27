@@ -152,8 +152,8 @@ of the store, and so takes no statement of what a row's acts are: those rest on
 def WaysKept : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays
 
-/-- Along a run of an activation, what `S` says of each live reference whose target
-the state reads, at the store and with what the reference holds and its referent's
+/-- Along a run of an activation, what `S` says of each live reference whose places
+the state knows, at the store and with what the reference holds and its referent's
 type: at a point, and after some of the acts of one of its edges. Every path has to give
 the reference a known place (`placesKnown`): after a join that only one arm bound a
 root before, the state has that arm's target alone, while the run may have come by the
@@ -173,7 +173,7 @@ def SelectsAs (S : ∀ σ : StateSetting, State σ → SValuation → Store → 
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
     (∀ ref h t ty, contentIn (evalAll (R.setting src) v (st.applyAll pre)) ((st.applyAll pre).canon ref) = some h →
       (st.applyAll pre).tyOf ((st.applyAll pre).canon ref) = some t → (R.setting src).referent t = some ty →
-      (st.applyAll pre).readsTarget ref = true → (st.applyAll pre).placesKnown ref = true →
+      (st.applyAll pre).placesKnown ref = true →
       LiveReference st a inputs pre a1 out v ref →
       S (R.setting src) (st.applyAll pre) v a1.store ref h ty) ∧
     ∀ root ver p h t ty, (root, ver) ∈ (st.applyAll pre).roots → a1.place root = some p →

@@ -31,11 +31,10 @@ theorem selected_at_call {R : Reader} {w : Witness R} {permits : HostPermits} {s
     {params : List (RootEntry (R.setting src).toRelSetting)}
     (values : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ReturnArgs (R.setting src) (st.applyAll before) info v params) :
-    info.valueAccesses = [] ∧ StoresFold a1 ∧
+    info.valueAccesses = [] ∧ (st.applyAll before).WellFormed = true ∧ StoresFold a1 ∧
     (∃ v, args v ∧ CoversUnder (R.setting src) (st.applyAll before) a1 v) ∧
     ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
     ∀ e ∈ params, ∀ r ty, info.refs.lookup e.name = some r → (R.setting src).referent e.ty = some ty →
-      (st.applyAll before).readsTarget r = true →
       SelectedSource (R.setting src) (st.applyAll before) v a1.store r e.held ty ∧
         TargetKept (R.setting src) (st.applyAll before) v r := by
   have five := (InPlaceCalls.row_in_place h covered free so row (by intros _ _ eq; cases eq)
@@ -44,9 +43,9 @@ theorem selected_at_call {R : Reader} {w : Witness R} {permits : HostPermits} {s
   have gives := passes (so.before _ row.before) s g strand row.ready row.running st before info inputs at_.state
     owed at_.traced store events _ passed row.row rfl a1 args given
   have transfer := EntryRows.owed_transfer h.reads owed at_.state
-  obtain ⟨_, folds, someValue⟩ := transfer_covers covered R src h.accepts h.reads h.laws h.sound
+  obtain ⟨well, folds, someValue⟩ := transfer_covers covered R src h.accepts h.reads h.laws h.sound
     (post := []) (by rw [List.append_nil]; exact transfer) at_.state (traced_run at_.traced) at_.taken
-  exact ⟨InPlaceCalls.accesses_none declared, folds, someValue,
+  exact ⟨InPlaceCalls.accesses_none declared, well, folds, someValue,
     fun v hv cov => EntryRows.passed_selection h selects at_.state owed at_.traced
     at_.taken gives hv cov (values v hv cov)⟩
 
@@ -56,7 +55,7 @@ theorem selection {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : 
     {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting} {a b : ArrivalAt σ}
     {value : Owned} (owned : result.held = .owned value)
     (initial : ∀ e ∈ params, ∀ r ty, info.refs.lookup e.name = some r → σ.referent e.ty = some ty →
-      st.readsTarget r = true → SelectedSource σ st v a.store r e.held ty ∧ TargetKept σ st v r)
+      SelectedSource σ st v a.store r e.held ty ∧ TargetKept σ st v r)
     (keeps : ∀ e ∈ params, info.readsThrough e.name → σ.refValid b.history e.root = true →
       ∀ ty, σ.referent e.ty = some ty → (∀ p ∈ heldPlaces e.held, (ownedAt b.store p).isSome = true) →
       ∀ r, info.refs.lookup e.name = some r → st.readsTarget r = true →
@@ -76,7 +75,7 @@ theorem selection {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : 
   · rw [eq, owned] at shape
     exact False.elim shape
   rw [← name] at refs
-  obtain ⟨t, only, target⟩ := (initial e he r ty refs referent reads).1
+  obtain ⟨t, only, target⟩ := (initial e he r ty refs referent).1
   refine ⟨e, ty, look, referent, t, only, ?_⟩
   cases atEntry with
   | true => exact target

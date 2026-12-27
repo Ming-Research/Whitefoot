@@ -1,6 +1,8 @@
+import Whitefoot.DescribeProof.ClauseReads.Return
 import Whitefoot.DescribeProof.Returns.Reads
 import Whitefoot.DescribeProof.Returns.Selection
 import Whitefoot.DescribeProof.Returns.Taken
+import Whitefoot.DescribeProof.Returns.Written
 
 /-!
 # Combining the store and the argument facts of a body return
@@ -52,10 +54,16 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
       { fn := info.callee, contract := info.contract, ctx := info.ctx,
         params := info.ctx.params.map fun (x, ty) => (x, ty, ((R.setting src).referent ty).isSome) }
       a1.store (parameters k.act info passed) = true)
-    (one : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+    (resolve : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ∀ x ∈ callWrites (R.setting src) info (st.applyAll before).canon,
-        ∃ t qs, chosenTargets (st.applyAll before) v x = [t] ∧
-          rowPlaces (R.setting src) (st.applyAll before) v a1.store x.1 t x.2 = some qs)
+        ∀ e ∈ parameters k.act info passed, ∀ t ty,
+          chosenTargets (st.applyAll before) v x = [t] →
+          targetAt (R.setting src) (st.applyAll before) v a1.store t e.held ty = true →
+          contentIn (evalAll (R.setting src) v (st.applyAll before))
+            ((st.applyAll before).rangeSource t.root x.1).ref = some e.held →
+          ((st.applyAll before).tyOf ((st.applyAll before).rangeSource t.root x.1).ref).bind
+            (R.setting src).referent = some ty →
+          ∃ qs, rowPlaces (R.setting src) (st.applyAll before) v a1.store x.1 t x.2 = some qs)
     (shown : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       shownAlike (R.setting src) (st.applyAll before) v a1 a2
         (callPlaces (R.setting src) (st.applyAll before) info v a1.store) = true)
@@ -80,7 +88,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   have values : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ReturnArgs (R.setting src) (st.applyAll before) info v (parameters k.act info passed) :=
     fun v hv cov => return_args k.act distinct (given.2.2.2.2.2 v hv cov)
-  obtain ⟨accesses, folds, ⟨u, hu, cu⟩, initial⟩ :=
+  obtain ⟨accesses, well, folds, ⟨u, hu, cu⟩, initial⟩ :=
     selected_at_call h covered free so passes selects row at_ given values
   have places := read_places h (acceptedCodeFormed R src h.accepts h.reads) free so.execution row at_.into
     at_.state ends running
@@ -107,8 +115,17 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     unfold callCompared
     rw [accesses]
     exact compared
+  have formed := ClauseReads.continuation_formed (acceptedCodeFormed R src h.accepts h.reads) at_.into at_.state
+  have one : ∀ x ∈ callWrites (R.setting src) info (st.applyAll before).canon,
+      ∃ t qs, chosenTargets (st.applyAll before) v x = [t] ∧
+        rowPlaces (R.setting src) (st.applyAll before) v a1.store x.1 t x.2 = some qs := by
+    intro x hx
+    obtain ⟨e, he, t, ty, only, target, held, tp⟩ :=
+      write_target well formed (values v hv cov) hx (initial v hv cov)
+    obtain ⟨qs, places⟩ := resolve v hv cov x hx e he t ty only target held tp
+    exact ⟨t, qs, only, places⟩
   refine returned apart ready arrived row at_ hv cov (table v hv cov) (taken v hv cov)
-    checked (one v hv cov) (shown v hv cov) typed (fun x ty z hz => (folds x ty z hz).1) ?_ available
+    checked one (shown v hv cov) typed (fun x ty z hz => (folds x ty z hz).1) ?_ available
   intro cl tag hc use mem
   refine selection (a := a1) (b := a2) owned (initial v hv cov) ?_ hc mem (available cl tag hc use mem)
   intro e he read valid ty referent present r refs used t only target
