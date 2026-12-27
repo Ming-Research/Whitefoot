@@ -31,6 +31,7 @@ pub(crate) mod own;
 pub(crate) mod payloads;
 pub(crate) mod range_text;
 pub(crate) mod separations;
+mod study;
 #[cfg(test)]
 mod tests;
 
@@ -605,6 +606,19 @@ pub(crate) fn judged<'f>(
         alone: None,
     };
     let (sources, _) = judge_state(&mut state, &context, shortcuts)?;
+    if std::env::var("WF_STUDY").as_deref() == Ok("on") {
+        for row in std::env::var("WF_MEASURES").unwrap_or_default().split(';') {
+            let Some((name, assignment)) = row.split_once(':') else { continue };
+            if name != function.name { continue }
+            let result = State::new(form, function.id, inputs.callees, types).and_then(|mut replay| {
+                judge_state(&mut replay, &context, shortcuts)?;
+                study::observe(&mut replay, function, assignment)
+            });
+            if let Err(error) = result {
+                eprintln!("STUDY {name} unavailable {error:?}");
+            }
+        }
+    }
     Ok((sources, state))
 }
 

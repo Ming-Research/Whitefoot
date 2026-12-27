@@ -9,6 +9,7 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       CARGO_PROFILE_GATE_LTO: 'off'
+      WF_MEASURES: 'scan:loop:p0-l0;halve:call:p0'
     steps:
       - uses: actions/checkout@v7
         with:
