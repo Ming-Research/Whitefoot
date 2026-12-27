@@ -94,7 +94,7 @@ starter still sees the same destinations. -/
 theorem member_push (n : NodeMap P Ty) (f : Frame P) (g : Frame (Point P)) (gs : List (Frame (Point P)))
     (different : f.act ≠ f.readAct) (same : f.readAct = g.act) (ds : f.dests = []) (cs : f.children = []) :
     push n f (g :: gs) = represent n f g :: gs := by
-  rw [push, if_pos]
+  rw [push, ite_eq_left]
   exact Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr
     ⟨Bool.and_eq_true_iff.mpr ⟨bne_iff_ne.mpr different, beq_iff_eq.mpr same⟩,
       List.isEmpty_iff.mpr ds⟩, List.isEmpty_iff.mpr cs⟩
