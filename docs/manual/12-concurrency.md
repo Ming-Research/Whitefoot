@@ -23,7 +23,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
 
 被拒：多了一条 `let other`，证明跟着它验证，这时还没到 `let seen` 入口的汇合点。
 
-```whitefoot reject INV-1
+```whitefoot reject REL-5
 fn worker() -> out: u8 pure waits contract {
   ensures out >= 3_u8;
 } {

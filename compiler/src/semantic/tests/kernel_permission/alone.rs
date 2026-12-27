@@ -4,7 +4,11 @@
 //! before gives is none.
 
 use super::super::apart_alone::{CONSTRUCTED_AFTER, NESTED_PAIR};
-use super::{FunctionRecord, MAIN, Permissions, Recording, Relations, Verdict, case_source, concrete, concrete_of, function, judged, kind, only_loop, report, with_semantics};
+use super::{
+    MAIN,
+    FunctionRecord, Permissions, Recording, Verdict, case_source, concrete, concrete_of,
+    function, judged, kind, only_loop, report, with_semantics,
+};
 use crate::semantic::kernel::derive::theory;
 use crate::semantic::kernel::permission::alone::counted;
 use crate::{NodePath, SemanticOutcome};
@@ -719,54 +723,49 @@ fn two_pages_are_apart_by_their_offsets() {
     }
 }
 
-/// Each counted loop of the conformance case `id`: its function and spelling,
-/// whether the active checker grants it, and the new permission's report.
-fn case_loops(id: &str) -> Vec<(String, bool, String)> {
-    let (_, groups) = judged(&case_source(id));
-    let mut loops = Vec::new();
-    for group in groups {
-        let Some(old) = &group.old else { continue };
-        for record in &group.functions {
-            let permissions = record.permissions.as_ref().unwrap_or_else(|failure| panic!("{id} is judged: {}", failure.0));
-            for counted in &permissions.loops {
-                let key = record.key(&counted.node, "PAR-2");
-                let granted = old.iter().any(|verdict| verdict.key == key && verdict.granted);
-                let name = format!("{}: {}", record.function, record.spell(&counted.node));
-                loops.push((name, granted, kind(&counted.verdict)));
-            }
-        }
-    }
-    loops
-}
-
-/// [PAR-2] every counted loop of these cases that the active checker grants
-/// is granted: those that select a map's entries by a key set, that fill a
-/// window's segments, and that take a page, a part or a run of a `Paged`.
+/// [PAR-2] the counted loops of these cases select a map's entries by a key
+/// set, fill a window's segments, or take a page, a part or a run of a
+/// `Paged`, and are granted, but for those that prepare or test the values.
 #[test]
-fn the_loops_of_the_named_cases_keep_their_permission() {
-    for id in [
-        "prf1-pos-binder-multiplicity",
-        "share-pos-map-entries-through-a-set-reference",
-        "share-pos-map-key-set-counts",
-        "share-pos-map-key-set-entries",
-        "share-pos-map-whole-target-entries-over-set",
+fn the_loops_of_the_named_cases_are_granted() {
+    let refused = [
+        "share-pos-map-entries-through-a-set-reference-one-object",
+        "share-pos-map-key-set-counts-one-object",
+        "share-pos-map-key-set-entries-one-object",
+        "share-pos-map-whole-target-entries-over-set-one-object",
         "type9-pos-segments-fill-and-join",
         "par2-pos-paged-element-subtree",
-        "par2-pos-paged-page-subscript",
+        "par2-pos-paged-page-subscript-test-undecided",
         "par2-pos-paged-run-partitions",
-    ] {
-        let loops = case_loops(id);
-        assert!(loops.iter().any(|(_, active, _)| *active), "the active checker grants a loop of {id}: {loops:#?}");
-        let lost = loops.iter().filter(|(_, active, new)| *active && new != "granted").collect::<Vec<_>>();
-        assert!(lost.is_empty(), "{id}: {lost:#?}");
-    }
+    ]
+    .into_iter()
+    .flat_map(|id| {
+        let (outcome, groups) = judged(&case_source(id));
+        assert_eq!(outcome, "accepted", "{id}");
+        let functions = concrete_of(groups);
+        let judged = functions.iter().flat_map(|record| {
+            let permissions = record.permissions.as_ref().unwrap_or_else(|failure| panic!("{id} is judged: {}", failure.0));
+            permissions.loops.iter().map(|counted| (record.spell(&counted.node), kind(&counted.verdict)))
+        });
+        let judged = judged.collect::<Vec<_>>();
+        assert!(!judged.is_empty(), "{id} has a loop");
+        assert!(judged.iter().any(|(_, verdict)| verdict == "granted"), "{id}: {judged:?}");
+        // A loop that fills a window or a set at its end, or that leaves the
+        // function, runs in order.
+        let ordered = |node: &str, verdict: &str| {
+            verdict == "Leaves" || verdict == "Refuted" && ["place_back(", "key_set_insert("].iter().any(|call| node.contains(call))
+        };
+        judged.into_iter().filter(move |(node, verdict)| verdict != "granted" && !ordered(node, verdict)).map(move |(node, verdict)| format!("{id}: {node}: {verdict}"))
+    })
+    .collect::<Vec<_>>();
+    assert_eq!(refused, Vec::<String>::new());
 }
 
 /// [PAR-2, OWN-7] a key set's entries formed before the loop are apart by
 /// their offsets, and one offset is one entry.
 #[test]
 fn a_loop_writes_the_entries_formed_before_it_each_at_its_binder() {
-    let source = case_source("share-pos-map-key-set-entries");
+    let source = case_source("share-pos-map-key-set-entries-one-object");
     let fixed = replaced(&source, "      set entries^[at] = Some<u64>(value: payload);\n", "      set entries^[0_u64] = Some<u64>(value: payload);\n");
     for (source, expected) in [(source.as_str(), true), (&fixed, false)] {
         let (outcome, groups) = judged(source);
@@ -786,7 +785,6 @@ fn a_loop_writes_the_entries_formed_before_it_each_at_its_binder() {
 /// and the values copied for members judged alone, and the calls of the
 /// derivation's theory step and the literals handed to it.
 fn work(source: &str) -> ([usize; 4], Vec<FunctionRecord>) {
-    let _contracts = Relations::contracts_only();
     let recording = Recording::start();
     with_semantics(format!("{source}{MAIN}").as_bytes(), |outcome| {
         assert!(matches!(outcome, SemanticOutcome::Complete(_)), "{outcome:?}\n{source}");

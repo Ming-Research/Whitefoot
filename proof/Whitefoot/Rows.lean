@@ -2143,7 +2143,7 @@ once [SHARE-2]; it is the target. Where every state settles once, the target is
 the first handle that may write, or else the first.
 
 The machine writes no object beside the target (`StrandReach.writeHolding`),
-so each handle beside it has to be read-only. The draft admits another one,
+so each handle beside it has to be read-only. The specification admits another one,
 in the module that declares the state's type; the row has no step for it. -/
 def atomicChoice (prm : RowParams) (src : Source) (pt : SourcePt) : Nat → Except String (Nat × Bool)
   | 0 => .error "an atomic statement that names no handle"

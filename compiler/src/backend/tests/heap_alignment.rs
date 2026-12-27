@@ -315,7 +315,8 @@ fn shared_objects_and_maps_accept_meter_state_and_entries() {
     run(
         r#"  let value = std::process::meter_share(meter: &meter);
   let object = shared_new::<MemoryMeter>(value: move value);
-  let maps = shared_map_new::<MemoryMeter>(capacity: 1_u64);
+  let maps_map = map_new::<MemoryMeter>(capacity: 1_u64);
+  let maps = shared_new::<ConcurrentHashMap<MemoryMeter>>(value: move maps_map);
   let key_bytes = array_filled::<u8, 1>(value: 97_u8);
   let key = &key_bytes[0_u64..1_u64];
   let payload = std::process::meter_share(meter: &meter);

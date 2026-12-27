@@ -9,7 +9,7 @@ them with the forms around them: a transfer in a started context, after a
 bound start and out of a nested block; a result list after a start and with
 two parts moved; library calls in an atomic block, on edges that leave one and
 in a loop; and results that hold a handle, discarded. Each expected value is worked out from the
-draft's rules named beside it. The compiler gives the same status for each
+specification's rules named beside it. The compiler gives the same status for each
 program that names no `std::probe` or `std::fs` function.
 -/
 
