@@ -7,8 +7,8 @@ import Whitefoot.StateProof.Extend.Acts
 # The versions follow the store through a row's acts (part L8, #2025)
 
 `WritesTake.follows` says that the versions of the reference parameters'
-referents follow the store after an act that changes it. After any other act
-that places no root they follow it as before (`act_follows`): the act gives the
+referents follow the store after an act that changes it. After any act that leaves
+the store and places no root they follow it as before (`act_follows`): the act gives the
 state values and facts, and a named constant's first read a root of its own, so
 each reference parameter, its capture and its referent's version stay
 (`KeepsFormals`). So the versions follow the store after the acts of an edge a
@@ -188,10 +188,17 @@ theorem constant_formals (laws : StateLaws σ) {st : State σ} (w : WF st) {name
       exact mem
     · exact mem
 
+/-- Whether an act leaves the store as it is: a write does not, one of an effect
+among them, of which `Act.changesStore` says nothing, and neither does a binding's
+coming to exist. -/
+def leavesStore : Act σ → Bool
+  | .write .. | .through .. | .declare .. => false
+  | _ => true
+
 /-- An act that changes no store and places no root keeps the reference
 parameters. -/
 theorem act_formals (laws : StateLaws σ) {st : State σ} (w : WF st) {act : Act σ} (formed : act.formedIn st = true)
-    (still : act.changesStore = false) (rootless : DescribeProof.Formed.rooting act = false) :
+    (still : leavesStore act = true) (rootless : DescribeProof.Formed.rooting act = false) :
     KeepsFormals st (st.perform act) := by
   by_cases only : act.quiet = true
   · exact .quiet (perform_quiet laws w act formed only).1
@@ -206,7 +213,7 @@ theorem act_formals (laws : StateLaws σ) {st : State σ} (w : WF st) {act : Act
     | _ => exact absurd rfl only
 
 theorem act_store {st : State σ} {v : SValuation} {a a' : ArrivalAt σ} {act : Act σ} (taken : ActTaken σ st v a a' act)
-    (still : act.changesStore = false) (rootless : DescribeProof.Formed.rooting act = false) : a' = a := by
+    (still : leavesStore act = true) (rootless : DescribeProof.Formed.rooting act = false) : a' = a := by
   cases act with
   | write => cases still
   | through => cases still
@@ -219,7 +226,7 @@ theorem act_store {st : State σ} {v : SValuation} {a a' : ArrivalAt σ} {act : 
 
 /-- After such an act the versions follow the store as they did. -/
 theorem act_follows (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = true) {act : Act σ}
-    (formed : act.formedIn st = true) (still : act.changesStore = false)
+    (formed : act.formedIn st = true) (still : leavesStore act = true)
     (rootless : DescribeProof.Formed.rooting act = false) {a a' : ArrivalAt σ} {prior : SValuation → Prop}
     (follows : ∀ v, prior v → CoversUnder σ st a v → versionsFollow σ st v a = true) :
     ∀ w, FromAct st act a a' prior w → CoversUnder σ (st.perform act) a' w →
@@ -249,7 +256,7 @@ private theorem more_follow (laws : StateLaws (R.setting src)) (writes : WritesT
       (∀ v, mid v → CoversUnder (R.setting src) (st0.applyAll before) b v →
         versionsFollow (R.setting src) (st0.applyAll before) v b = true) →
       ActsTaken (R.setting src) (st0.applyAll before) todo b a mid held → OnEdge R src f st0 (before ++ todo) →
-      (∀ act ∈ todo, act.changesStore = true ∨ DescribeProof.Formed.rooting act = false) →
+      (∀ act ∈ todo, act.changesStore = true ∨ leavesStore act = true ∧ DescribeProof.Formed.rooting act = false) →
       ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll (before ++ todo)) a v →
         versionsFollow (R.setting src) (st0.applyAll (before ++ todo)) v a = true
   | [], before, b, mid, _, now, rest, _, _ => by
@@ -269,21 +276,14 @@ private theorem more_follow (laws : StateLaws (R.setting src)) (writes : WritesT
           CoversUnder (R.setting src) (st0.applyAll (before ++ [act])) b' v →
             versionsFollow (R.setting src) (st0.applyAll (before ++ [act])) v b' = true := by
         rw [eq]
-        cases changes : act.changesStore with
-        | true =>
-          exact writes.follows s f ready act changes _ _ _
+        rcases each act List.mem_cons_self with changes | ⟨still, rootless⟩
+        · exact writes.follows s f ready act changes _ _ _
             ⟨st0, before, todo ++ after, inputs, by simpa using mem, state, rfl, stands, first⟩ _ _ one now
-        | false =>
-          have rootless : DescribeProof.Formed.rooting act = false := by
-            rcases each act List.mem_cons_self with changed | rootless
-            · rw [changes] at changed
-              cases changed
-            · exact rootless
-          have all := formed _ mem
+        · have all := formed _ mem
           rw [List.append_assoc, actsFormed_append, Bool.and_eq_true] at all
           have here := all.2
           simp only [List.cons_append, State.actsFormed, Bool.and_eq_true] at here
-          exact act_follows laws (acts_wellFormed laws wf all.1) here.1 changes rootless now
+          exact act_follows laws (acts_wellFormed laws wf all.1) here.1 still rootless now
       have go := more_follow laws writes ready state wf formed stands todo (before ++ [act]) (first.append one) next
         (by rw [eq]; exact rest) ⟨after, by simpa using mem⟩ fun x hx => each x (List.mem_cons_of_mem act hx)
       rw [List.append_assoc] at go
@@ -297,7 +297,7 @@ theorem along_follows {done : List (Act (R.setting src))} (laws : StateLaws (R.s
       st0.actsFormed acts = true)
     (start : VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs)
     (along : Along R src m prior s f st0 inputs done a held) (edge : OnEdge R src f st0 done)
-    (each : ∀ act ∈ done, act.changesStore = true ∨ DescribeProof.Formed.rooting act = false) :
+    (each : ∀ act ∈ done, act.changesStore = true ∨ leavesStore act = true ∧ DescribeProof.Formed.rooting act = false) :
     ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) a v →
       versionsFollow (R.setting src) (st0.applyAll done) v a = true :=
   more_follow laws writes ready along.state wf formed along.stands done [] (.nil _ _ _) (start st0 along.state)

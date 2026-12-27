@@ -287,12 +287,6 @@ structure CallViewsAgree [TypeSys T] [ContractReads K] (name : String) (sig : En
   regions : b.regionsRead σ name = true
   contract : ∀ p ∈ b.params, p.mode ≠ .owned → ∀ path ∈ sig.contractPaths p.name, path ∈ b.contractPaths p.name
 
-/-- The signature by which a call of a declared function is compared
-(`callCompared`). -/
-def DeclaredFn.callSig (d : DeclaredFn σ) (name : String) : EntrySig σ :=
-  { fn := name, contract := d.contract, ctx := d.ctx,
-    params := d.ctx.params.map fun (x, ty) => (x, ty, (σ.referent ty).isSome) }
-
 theorem EntrySig.formed_refs {sig : EntrySig σ} (h : sig.formed = true) :
     ∀ q ∈ sig.params, (σ.referent q.2.1).isSome = q.2.2 := by
   rintro ⟨x, ty, isRef⟩ hq
@@ -357,7 +351,7 @@ theorem stateCallsAgree (reading : StateReading src prm sp bound) (calls : CallR
     {f : SourceFn} (hf : f ∈ src.fns) {b : Boundary T K}
     (hb : boundaryOf functions f.name = some b) :
     ∃ sig, sp.entry f = some sig ∧ CallViewsAgree f.name sig tyOf b ∧
-      ∀ d, sp.declared f.name = some d → sig.formed = true → CallViewsAgree f.name (d.callSig f.name) tyOf b := by
+      ∀ d, sp.declared f.name = some d → sig.formed = true → CallViewsAgree f.name (d.sig f.name) tyOf b := by
   obtain ⟨d, hd, hp, rfl⟩ := reading.functions f hf
   obtain ⟨sig, he, _⟩ := reading.entry (readFn d) hf
   have at_ := calls.boundary d hd hp sig he b hb
@@ -366,7 +360,7 @@ theorem stateCallsAgree (reading : StateReading src prm sp bound) (calls : CallR
   obtain ⟨s, hs, _, contract, params, _⟩ := reading.declared (readFn d) hf g hg
   rw [he] at hs
   cases hs
-  refine agree_of hd hp reading he hf at_ (sig' := g.callSig (readFn d).name) ?_ contract
+  refine agree_of hd hp reading he hf at_ (sig' := g.sig (readFn d).name) ?_ contract
     fun x hx c k h => (reading.rows.atParameters d hd hp sig he).2 g hg x hx c k h
   show g.ctx.params.map (fun (x, ty) => (x, ty, (σ.referent ty).isSome)) = sig.params
   rw [params, List.map_map]

@@ -12,10 +12,10 @@ the draft accepts: every way to a join agrees on what is live [LIV-1], a body
 that consumes an outer binding makes it again [OWN-11], a counted binder is made
 before the header [GRAM-13], and a block's own bindings end with it.
 
-Each program's code is formed at every point and goes on from each, it covers a
-run, and the run ends with the value written beside it, worked out by hand. One
-marked `out` has a join with an input left out, so that the first condition is
-asked of such an input.
+Each program's code covers a run, and the run reaches the value written
+beside it, worked out by hand. One marked `out` has a join with an input left
+out. `report` checks formation and flow at every point. Where two ways
+merge before meeting the third, we also test the roots directly.
 -/
 
 namespace JoinRootsTesting
@@ -67,15 +67,15 @@ def leavingOut {σ : StateSetting} (c : SrcCode σ) (derives : State σ → Obli
       if out.isEmpty then none else some (q, out)
     | _ => none
 
-def Trial.failures (t : Trial) : List String :=
+def Trial.runFailures (t : Trial) : List String :=
   match treeOf t.text with
   | none => [s!"{t.what}: the source does not parse"]
-  | some tree => problems t.what t.text ++ unfinished t.what t.text ++
+  | some tree => problems t.what t.text ++
       (if endHolds t.text "e" t.last t.e then [] else [s!"{t.what}: e never holds {t.e}"]) ++
       if (leavingOut (symOf tree) srcDerives).isEmpty == t.out then [s!"{t.what}: inputs left out: {!t.out}"] else []
 
 def report (ts : List Trial) : IO Unit := do
-  let bad := ts.flatMap Trial.failures
+  let bad := ts.flatMap fun t => t.runFailures ++ unfinished t.what t.text
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
 /-! ## What an arm left out does before the join -/
@@ -123,6 +123,45 @@ def arms : List Trial := [
 
 /-! ## Ways that leave blocks and loops -/
 
+/-- A break or continue reaches the join directly. The other ways either
+reach it separately or meet before the last statement of the loop body. -/
+def exits (separate : Bool) : List Trial :=
+  let otherArm := fun (steps : List String) => if separate then ["    } else {"] ++ steps else []
+  [
+  { what := "a break in the arm left out", e := 5
+    body := ["  loop {", "    let o = 5_u64;", "    if k >= 3_u64 {", "      if k < 2_u64 {", "        let u = 1_u64;",
+      "        set n = u;", "        break;", "      }"] ++ otherArm ["      break;"] ++
+      ["    }", "    set n = o;", "    break;", "  }", "  let e = n;"] },
+  { what := "a continue in the arm left out", e := 1
+    body := ["  for (i in 0_u64..2_u64) {", "    let w = i;", "    if k >= 3_u64 {", "      if k < 2_u64 {",
+      "        let u = w;", "        set n = u;", "        continue;", "      }"] ++ otherArm ["      continue;"] ++
+      ["    }", "    set n = w;", "  }", "  let e = n;"] },
+  { what := "an owner ended and made again on each way round", e := 1
+    body := ["  for (i in 0_u64..2_u64) {", "    burn(old: move s.token);", "    if k >= 3_u64 {",
+      "      if k < 2_u64 {", "        set s = make_purse(first: 9_u64);", "        continue;", "      }"] ++
+      otherArm ["      set s = make_purse(first: i);", "      continue;"] ++
+      ["    }", "    set s = make_purse(first: i);", "  }", "  let e = s.token.number;"] }]
+
+#eval report (exits true)
+
+/-- At a second join an input can have a fact under a condition added by
+the first join and another the same fact unconditionally. The name check
+in `joinFormed` then stops before `hasRootsOf`. Compare every incoming
+state with the computed join even in that case. -/
+def rootsAtJoins {σ : StateSetting} (c : SrcCode σ) (derives : State σ → Obligation → Bool) : Bool :=
+  let states := Kernel.statesOf c derives
+  c.table.all fun (q, i) => match i with
+    | .join _ _ inputs => (states.lookup q).any fun joined =>
+      inputs.all fun (p, acts) => (states.lookup p).any fun st => (st.applyAll acts).hasRootsOf joined
+    | _ => true
+
+#eval show IO Unit from do
+  let bad := (exits false).flatMap fun t =>
+    t.runFailures ++
+      if (treeOf t.text).any (fun tree => rootsAtJoins (symOf tree) srcDerives) then []
+      else [s!"{t.what}: missing input or root"]
+  unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
+
 def ways : List Trial := [
   { what := "no else", e := 0
     body := ["  if k >= 3_u64 {", "    let h = 2_u64;", "    if k < 2_u64 {", "      let u = h;",
@@ -131,24 +170,11 @@ def ways : List Trial := [
   { what := "a value selected, one arm left out", e := 5
     body := ["  if k >= 3_u64 {", "    let x = if k < 2_u64 {", "      let u = 4_u64;", "      give u;", "    } else {",
       "      let w = 5_u64;", "      give w;", "    }", "    set n = x;", "  }", "  let e = n;"] },
-  { what := "a break in the arm left out", e := 5
-    body := ["  loop {", "    let o = 5_u64;", "    if k >= 3_u64 {", "      if k < 2_u64 {", "        let u = 1_u64;",
-      "        set n = u;", "        break;", "      }", "    }", "    set n = o;", "    break;", "  }",
-        "  let e = n;"] },
-  { what := "a continue in the arm left out", e := 1
-    body := ["  for (i in 0_u64..2_u64) {", "    let w = i;", "    if k >= 3_u64 {", "      if k < 2_u64 {",
-      "        let u = w;", "        set n = u;", "        continue;", "      }", "    }", "    set n = w;", "  }",
-      "  let e = n;"] },
   { what := "a break of an outer counted loop in the arm left out", e := 1
     body := ["  for @outer (i in 0_u64..2_u64) {", "    let a = i;", "    for (j in 0_u64..2_u64) {",
       "      let t = j;",
       "      if k >= 3_u64 {", "        if k < 2_u64 {", "          let u = t;", "          break @outer;", "        }",
       "      }", "      set n = a;", "    }", "  }", "  let e = n;"] },
-  { what := "an owner ended and made again on each way round", e := 1
-    body := ["  for (i in 0_u64..2_u64) {", "    burn(old: move s.token);", "    if k >= 3_u64 {",
-      "      if k < 2_u64 {",
-      "        set s = make_purse(first: 9_u64);", "        continue;", "      }", "    }",
-      "    set s = make_purse(first: i);", "  }", "  let e = s.token.number;"] },
   { what := "a started call before the arms and joined after them", e := 6
     body := ["  let t = spawn renew(old: move s.token);", "  if k >= 3_u64 {", "    if k < 2_u64 {",
       "      set n = 1_u64;",
@@ -213,15 +239,18 @@ The same codes with one act changed: an arm left out that also ends an outer
 binding, and a counted loop entered without its binder. Each is refused at the
 point the condition is asked at, and nowhere before the change. -/
 
-/-- The points of a code that are not formed. -/
+/-- The points where formation fails, and whether all join inputs have the
+roots of the joined state, checked independently of formation. -/
 def unformed (t : Trial) (change : ∀ {σ : StateSetting}, List (SPt × List Nat) → SPt → Into σ SPt → Into σ SPt) :
-    Option (List (SPos × Nat)) :=
+    Option (List (SPos × Nat) × Bool) :=
   (treeOf t.text).map fun tree =>
     let c := symOf tree
     let out := leavingOut c srcDerives
-    let c := { c with table := c.table.map fun (q, i) => (q, change out q i) }
+    let c := { c with table := c.table.map fun (x : SPt × Into (sourceStateSettingOf (typeDeclsOf tree)) SPt) =>
+      (x.1, change out x.1 x.2) }
     let states := Kernel.statesOf c srcDerives
-    (c.order.filter fun p => !SymCode.formedAt c srcDerives (fun q => states.lookup q) p).map fun (p : SPt) => (p.pos, p.phase)
+    let bad := c.order.filter fun p => !SymCode.formedAt c srcDerives (fun q => states.lookup q) p
+    (bad.map (fun (p : SPt) => (p.pos, p.phase)), rootsAtJoins c srcDerives)
 
 /-- The code as it is. -/
 def asIs {σ : StateSetting} (_ : List (SPt × List Nat)) (_ : SPt) (i : Into σ SPt) : Into σ SPt := i
@@ -250,7 +279,8 @@ def countedOnce : Trial where
   let same := [lostInArm, countedOnce].map fun t => unformed t asIs
   let ended := unformed lostInArm endingK
   let without := unformed countedOnce unbound
-  unless same == [some [], some []] && ended.any (!·.isEmpty) && without.any (·.contains ([3], 0)) do
+  unless same == [some ([], true), some ([], true)] && ended == some ([([4], 0)], false) &&
+      without.any (fun pair => pair.1.contains ([3], 0)) do
     throw (IO.userError s!"unchanged {repr same}, ended {repr ended}, without its binder {repr without}")
 
 end JoinRootsTesting
