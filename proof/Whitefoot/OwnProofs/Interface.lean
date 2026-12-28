@@ -1081,7 +1081,7 @@ def EntryNodes (R : SeqRun C P Ty) (m : Machine P) : Prop :=
     m.ended = none → m.strand? s = some st → st.pending = [] → st.mode = .run → st.frames = f :: rest →
     R.nodeOf f.point = some (fn, 0) → R.prog[fn]? = some b → 0 < b.nodes.length
 
-omit [DecidableEq Ty] in
+omit [Code C P] [DecidableEq Ty] in
 /-- Where no body of the program is empty, every edge has its witness. -/
 theorem EntryNodes.of_bodies {R : SeqRun C P Ty} (all : R.prog.all (fun b => decide (0 < b.nodes.length)) = true)
     (m : Machine P) : R.EntryNodes m := by
@@ -1183,6 +1183,104 @@ theorem ReachedWith.entryNodes {R : SeqRun C P Ty} {K : Machine P → Prop} {m :
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (here.symm.trans point))
   obtain rfl := Option.some.inj (body'.symm.trans body)
   exact inside
+
+/-- The part of the run premises used before reasoning about the trace. -/
+theorem reached_of_premises {R : SeqRun C P Ty} {m : Machine P} (h : R.premises m) : R.Reached m := by
+  obtain ⟨hreal, hproves, hreach, _, _, hconst, hfacts⟩ := h
+  exact ReachedWith.of_all hreal hreach hconst fun u start rest =>
+    ⟨hfacts u start rest, hproves u (.of_path start rest)⟩
+
+/-- A reached machine whose trace is kept and has no race meets the premises of
+the statements about runs. -/
+theorem ReachedWith.premises {R : SeqRun C P Ty} {m : Machine P} (h : R.ReachedWith R.SourceFacts m)
+    (kept : m.record = true) (clean : ¬ Race m.trace) : R.premises m :=
+  ⟨h.1, fun u at_ => at_.elim
+      (fun ⟨start, v, src, step, rest⟩ => (h.2.2.2.2.1 u v src start step rest).answers) (fun ⟨_, eq⟩ => eq ▸ h.2.1.answers),
+    h.2.2.1, kept, clean, h.2.2.2.1, h.passedFacts⟩
+
+/-- What is known of the machines passed holds at the one reached. -/
+theorem ReachedWith.known {R : SeqRun C P Ty} {K : Machine P → Prop} {m : Machine P}
+    (h : R.ReachedWith K m) : K m :=
+  h.2.1
+
+/-- A reached machine with nothing said of the machines passed. -/
+theorem ReachedWith.bare {R : SeqRun C P Ty} {K : Machine P → Prop} {m : Machine P}
+    (h : R.ReachedWith K m) : R.ReachedWith (fun _ => True) m :=
+  ⟨h.1, trivial, h.2.2.1, h.2.2.2.1, fun _ _ _ _ _ _ => trivial, h.2.2.2.2.2⟩
+
+/-- Forget what is known of the machine's own row, answers and objects. -/
+theorem ReachedOver.arrived {R : SeqRun C P Ty} {now : Prop} {K : Machine P → Prop} {m : Machine P}
+    (h : R.ReachedOver now K m) : R.Arrived m :=
+  ⟨h.1.mono (fun _ at_ => at_.elim .inl fun h => h.1.elim) (fun _ _ _ at_ => at_), trivial, h.2.2.1, h.2.2.2.1,
+    fun _ _ _ _ _ _ => trivial, h.2.2.2.2.2⟩
+
+/-- At a reached machine the objects atomic statements hold or have begun on
+live. -/
+theorem ReachedWith.statementsLive {R : SeqRun C P Ty} {m : Machine P} (h : R.ReachedWith R.SourceFacts m) : m.statementsLive :=
+  h.known.statementsLive
+
+/-- Forget what is known of the machine's own row. -/
+theorem ReachedOver.landed {R : SeqRun C P Ty} {now : Prop} {K : Machine P → Prop} {m : Machine P}
+    (h : R.ReachedOver now K m) : R.ReachedOver False K m :=
+  ⟨h.1.mono (fun _ at_ => at_.elim .inl fun h => h.1.elim) (fun _ _ _ at_ => at_), h.2⟩
+
+/-- A machine passed on the way to a reached one is reached. -/
+theorem ReachedOver.earlier {R : SeqRun C P Ty} {now : Prop} {K : Machine P → Prop} {m₀ m : Machine P}
+    (h : R.ReachedOver now K m) (reach : R.At m₀) (path : R.Passes m₀ m) : R.ReachedOver now K m₀ := by
+  have before : ∀ u, R.StrictlyBefore m₀ u → R.StrictlyBefore m u :=
+    fun u ⟨start, v, src, step, rest⟩ => ⟨start, v, src, step, Passes.trans rest path⟩
+  refine ⟨h.1.mono ?_ fun u src v ⟨start, step, rest⟩ => ⟨start, step, Passes.trans rest path⟩,
+    h.2.2.2.2.1.inclusive h.2.1 m₀ reach path, reach, h.2.2.2.1,
+    fun u v src start step rest => h.2.2.2.2.1 u v src start step (Passes.trans rest path), h.2.2.2.2.2⟩
+  rintro u (old | ⟨here, rfl⟩)
+  · exact .inl (before u old)
+  · cases path with
+    | refl => exact .inr ⟨here, rfl⟩
+    | step _ v _ src step rest => exact .inl ⟨reach, v, src, step, rest⟩
+
+theorem ReachedWith.earlier {R : SeqRun C P Ty} {K : Machine P → Prop} {m₀ m : Machine P}
+    (h : R.ReachedWith K m) (reach : R.At m₀) (path : R.Passes m₀ m) : R.ReachedWith K m₀ :=
+  ReachedOver.earlier h reach path
+
+/-- A source before a machine is ready to step: its row, its facts and those
+of its own past are among what the machine's history holds. -/
+theorem ReachedOver.passed {R : SeqRun C P Ty} {now : Prop} {K : Machine P → Prop} {m₀ v m : Machine P}
+    {src : StepSource} (h : R.ReachedOver now K m) (reach : R.At m₀)
+    (step : R.Goes m₀ src v) (rest : R.Passes v m) : R.ReachedWith K m₀ := by
+  have path : R.Passes m₀ m := .step _ _ _ src step rest
+  have old := h.earlier reach path
+  refine ⟨h.1.mono ?_ fun u src v ⟨start, step, rest⟩ => ⟨start, step, Passes.trans rest path⟩, old.2⟩
+  rintro u (⟨start, w, src', first, later⟩ | ⟨_, rfl⟩)
+  · exact .inl ⟨start, w, src', first, Passes.trans later path⟩
+  · exact .inl ⟨reach, v, src, step, rest⟩
+
+/-- The machine a step to a reached one is taken from is reached. -/
+theorem ReachedOver.before {R : SeqRun C P Ty} {now : Prop} {K : Machine P → Prop} {m m' : Machine P}
+    {src : StepSource} (h : R.ReachedOver now K m') (reach : R.At m)
+    (step : R.Goes m src m') : R.ReachedWith K m :=
+  h.passed reach step (.refl _)
+
+/-- What the start has and each step between reached machines keeps holds at
+a reached machine. A step's source is ready to step; of its destination only
+the arrival is given. -/
+theorem ReachedOver.invariant {R : SeqRun C P Ty} {now : Prop} {K : Machine P → Prop} {m : Machine P}
+    (h : R.ReachedOver now K m) (Q : Machine P → Prop) (start : Q (Machine.start R.code))
+    (keep : ∀ (m₁ m₂ : Machine P) (src : StepSource), R.ReachedWith K m₁ → R.ReachedOver False K m₂ → Q m₁ →
+      R.Goes m₁ src m₂ → Q m₂) : Q m := by
+  refine h.2.2.1.invariant (fun x => (∃ now', R.ReachedOver now' K x) → Q x) (fun _ => start) ?_ ⟨now, h⟩
+  rintro m₁ m₂ src path old step ⟨_, after⟩
+  have here := after.before path step
+  exact keep m₁ m₂ src here after.landed (old ⟨_, here⟩) step
+
+/-- The same where each destination is a source as well. -/
+theorem ReachedWith.along {R : SeqRun C P Ty} {K : Machine P → Prop} {m : Machine P}
+    (h : R.ReachedWith K m) (Q : Machine P → Prop) (start : Q (Machine.start R.code))
+    (keep : ∀ (m₁ m₂ : Machine P) (src : StepSource), R.ReachedWith K m₁ → R.ReachedWith K m₂ → Q m₁ →
+      R.Goes m₁ src m₂ → Q m₂) : Q m := by
+  refine h.2.2.1.invariant (fun x => R.ReachedWith K x → Q x) (fun _ => start) ?_ h
+  intro m₁ m₂ src path old step after
+  have here := ReachedOver.before after path step
+  exact keep m₁ m₂ src here after (old here) step
 
 /-- Frame `f` of `m` has a map of what its target identities stand for under
 which the state on entry to its node reads below them, and the key sets its

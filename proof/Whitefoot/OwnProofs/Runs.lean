@@ -234,6 +234,7 @@ theorem UpTo.of_path {R : SeqRun C P Ty} {m u : Machine P} (reach : R.At u) (pat
   | refl => exact Or.inr ⟨trivial, rfl⟩
   | step _ v _ src step rest => exact Or.inl ⟨reach, v, src, step, rest⟩
 
+omit [Code C P] in
 theorem Passes.trans {R : SeqRun C P Ty} {a b d : Machine P} (first : R.Passes a b) (then_ : R.Passes b d) :
     R.Passes a d := by
   change StepPath R.Goes a b at first
