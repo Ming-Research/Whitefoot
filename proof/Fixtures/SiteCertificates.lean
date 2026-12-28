@@ -148,7 +148,7 @@ def lateLength (earlier : Nat) (index : Int) : Bool :=
   let read := fun x i => Term.index (.name x) (.lit 64 false i)
   let bound := Rel.cmp .lt (.lit 64 false 3) (.name "mark")
   let prior := (List.range earlier).map fun i =>
-    let t := read "a" i
+    let t := read "a" (Int.ofNat i)
     Stated.range { name := "earlier", binders := [], guards := [], concl := [.paired t t] }
   let t := read "b" index
   let last := Stated.range { name := "last", binders := [], guards := [.paired t t], concl := [bound] }
