@@ -264,7 +264,7 @@ theorem holdAll_ends {P : Type} {K : Control P → Prop} {prm : RowParams} {sour
     {scope : List (String × String)} {fuel : Nat} {pos : SPos} {next : Row P} (ends : RowEnds K RowFine next) :
     ∀ held : List (String × Tree), RowEnds K RowFine (holdAll prm source act scope fuel pos held next)
   | [] => ends
-  | (_, _) :: rest => ends_withAtom fun v => .write _ v _ (holdAll_ends ends rest)
+  | (_, _) :: rest => RowReasons.ends_withAtom fun v => .write _ v _ (holdAll_ends ends rest)
 
 /-- Where the row completes, the record of the binding gives the place. Where
 an operation stops it, `ArgumentBorrowsPresent` does. Any other stop owes
