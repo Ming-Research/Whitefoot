@@ -466,7 +466,8 @@ private def removalReads (p : SuppliedCallStates.Prog) : List String := Id.run d
 local instance (p : SuppliedCallStates.Prog) : DecidableEq p.setting.Ty :=
   inferInstanceAs (DecidableEq MT)
 
-private def linkedCuts (p : SuppliedCallStates.Prog) (fn op : String) (expected : Nat := 1) : Except String Unit := do
+private def linkedCuts (p : SuppliedCallStates.Prog) (fn op : String) (expected : Nat := 1)
+    (sourceCall : Bool := false) (readBack : Bool := false) : Except String Unit := do
   let some l := p.linked | throw "missing link"
   let some decl := l.src.fn? fn | throw s!"missing {fn}"
   let c := p.sym l
@@ -477,6 +478,7 @@ private def linkedCuts (p : SuppliedCallStates.Prog) (fn op : String) (expected 
   let history := recordedWith (σ := p.setting) ValidityDigest.step
   let mut changed := 0
   let mut headers := 0
+  let mut pending : List (ActId × String) := []
   for (k, i) in ks.zipIdx do
     let some f := atPoint k.prev | continue
     if f.point.fn != fn then continue
@@ -493,6 +495,10 @@ private def linkedCuts (p : SuppliedCallStates.Prog) (fn op : String) (expected 
         (fun e => e.dst == g.point) | throw s!"expected one edge at {f.point.pos}"
     let (ss, before, b, w) ← cuts history fn u st a v edge.acts
     unless check ss do throw s!"before call at {f.point.pos}"
+    pending := pending.filter fun (id, r) =>
+      id != f.act || !edge.acts.any (fun act => match act with
+        | .measureAt _ root [] "len" => root == r
+        | _ => false)
     -- A header is passed on an edge, between two machine points.
     for passed in edge.passed do
       let .header pos := passed | continue
@@ -516,10 +522,18 @@ private def linkedCuts (p : SuppliedCallStates.Prog) (fn op : String) (expected 
     let values := placed ((renewed before w u).supply [(call.info.result, some (.owned (packResults vs)))]) returned
     let (after, _) ← cuts history fn u next returned values call.after
     unless check after do throw s!"after {call.info.callee}: {repr after}"
-    if p.setting.rowOp call.info.callee == some op then
-      unless writes.any (fun (r, _) => (before.formal? r).isSome && !ownWritesB before w returned r) do
-        throw s!"{op} did not distinguish the old version"
+    let matchesTarget := match p.setting.rowOp call.info.callee with
+      | some name => !sourceCall && name == op
+      | none => sourceCall && call.info.callee == op
+    if matchesTarget then
+      let some (root, _) := writes.find? (fun (r, _) =>
+        (before.formal? r).isSome && !ownWritesB before w returned r)
+        | throw s!"{op} did not distinguish the old version"
+      unless contentB next values root && ownWritesB next values returned root do
+        throw s!"{op} left an absent, mistyped or stale version of {root}"
+      if readBack then pending := (f.act, root) :: pending
       changed := changed + 1
+  unless pending.isEmpty do throw s!"missing length read after {op}"
   unless changed == expected do throw s!"{changed} changes by {op}, expected {expected}"
   if expected > 1 && headers ≤ expected then throw s!"only {headers} header visits"
 
@@ -606,7 +620,7 @@ private def growing : SuppliedCallStates.Prog :=
     CallForms.check (growing.linked.map (·.code)) growing.env 7
       [("std::process::exit_status", [CallForms.codeV 7])]
   for (fn, target) in [("push", "place_back"), ("grow", "push")] do
-    if let .error why := linkedCuts growing fn target then throw (IO.userError s!"{fn}: {why}")
+    if let .error why := linkedCuts growing fn target 1 (target == "push") true then throw (IO.userError s!"{fn}: {why}")
 
 /-! ## Instances that fail
 
