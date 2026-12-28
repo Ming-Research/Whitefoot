@@ -145,7 +145,7 @@ theorem waiting_origin {w : Witness R} {permits : HostPermits} {env : Env} {star
     (Home.ready_home h free (newest_reached before.execution) ready).2 ran.row
   obtain ⟨_, fn', tree, state, _, H⟩ := FormsProof.here_of h covered free before (so.before _ sub) ready source
   obtain rfl := Option.some.inj (H.fn_.symm.trans found)
-  have staged : Staged (R.source prog) f.point := by
+  have staged : AtomicPoints.Staged (R.source prog) f.point := by
     obtain ⟨_, y, hit, _, _, run, rest, stack⟩ := id ready
     have tops := (keeps h covered free earlier made before y (List.mem_of_find?_eq_some hit)).tops
     rw [run, stack, targets_run] at tops
