@@ -66,7 +66,7 @@ theorem caller_binding_before {r : Root} {t : History} {new : List Event}
       by_cases bound : ∃ us path, e.kind = .refBind r us path
       · obtain ⟨us, path, kind⟩ := bound
         rw [Creation.last_push, kind] at before
-        simp only [beq_self_eq_true, if_true] at before
+        simp only [beq_self_eq_true, ite_true] at before
         exact absurd (congrArg Prod.fst (Option.some.inj before)) (Nat.ne_of_gt old)
       · rw [Creation.last_push]
         cases kind : e.kind with
