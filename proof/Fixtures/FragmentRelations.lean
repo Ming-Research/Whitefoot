@@ -3,26 +3,26 @@ import Whitefoot.StateSetting
 import Whitefoot.RelRead
 import Whitefoot.State
 import Fixtures.Provisional
-import WhitefootProof.Interpreter
+import Fixtures.Fragment.Syntax
 
 /-!
 # The fragment's relations, read by parts L2 and L7
 
-The conformance cases of the older model's fragment write relations as
+The conformance cases of the fragment write relations as
 contract clauses, loop header invariants and invariant statements. Part L2's
 derivation tree holds each one's node, `RelRead` reads it as part L7's tree,
 and `fragmentSetting` gives the relation language what the fragment's types
 give it: integer types, `Bool` with its two variants, and `Array<T, N>` with
-its slots `0` to `N - 1` and its `len` measure, in the older model's types,
+its slots `0` to `N - 1` and its `len` measure, in the fragment reader's types,
 which stand in for part L3's as the provisional parameters do. The fragment
 has no named consts and no operation rows in its relations, so
 those parts of the setting are empty, and every reference is valid. Its cases
 have no references and declare no struct or enum; `fragmentSettingOf` also takes the ones a source
 declares (`typeDeclsOf`), and the setting has the types of references (`refTy`) and of runs of
 elements (`runTy`), for the state monitor's own programs, and of handles of
-a shared object whose state is an integer (`sharedState`). A `let` declares no type, so the type of each
-binding is the type of its initializer. `Runs.lean` uses these to judge the
-formation of every relation of the fragment's accept and run cases and to
+a shared object whose state is an integer or a declared type
+(`sharedState`). A `let` declares no type, so the type of each binding is the
+type of its initializer. `Runs.lean` uses these to judge the formation of every relation of the fragment's accept and run cases and to
 evaluate each owed instance during their runs.
 -/
 
@@ -30,12 +30,12 @@ namespace Fixture
 
 open Kernel
 
-/-- The older model's integer types by name. -/
+/-- The fragment reader's integer types by name. -/
 def intTyNames : List (String × Whitefoot.IntTy) :=
   [("i8", .i8), ("i16", .i16), ("i32", .i32), ("i64", .i64),
    ("u8", .u8), ("u16", .u16), ("u32", .u32), ("u64", .u64)]
 
-/-- The older model's integer type of a width and signedness. -/
+/-- The fragment reader's integer type of a width and signedness. -/
 def oldIntTy? (bits : Nat) (signed : Bool) : Option Whitefoot.IntTy :=
   (intTyNames.find? fun (_, t) => t.bits == bits && t.signed == signed).map (·.2)
 
@@ -45,7 +45,7 @@ def oldInt (bits : Nat) (signed : Bool) : Whitefoot.Ty :=
   | some t => .int t
   | none => .named ["int", toString bits, toString signed]
 
-/-- An integer type, `Bool` or `unit` of the older model as part L3's type,
+/-- An integer type, `Bool` or `unit` of the fragment reader as part L3's type,
 for the operation table's rows. -/
 def kernelTy? : Whitefoot.Ty → Option Ty
   | .int t => some (.int t.bits t.signed)
@@ -53,7 +53,7 @@ def kernelTy? : Whitefoot.Ty → Option Ty
   | .unit => some .unit
   | _ => none
 
-/-- Part L3's integer type, `Bool` or `unit` as the older model's type. -/
+/-- Part L3's integer type, `Bool` or `unit` as the fragment reader's type. -/
 def oldTy? (t : Ty) : Option Whitefoot.Ty :=
   match t with
   | .int bits signed => (oldIntTy? bits signed).map Whitefoot.Ty.int
@@ -109,45 +109,65 @@ def TypeDecls.partSteps (d : TypeDecls) : Whitefoot.Ty → List (SStep × Whitef
     | none, none => []
   | _ => []
 
-/-- The type of a run of elements of an integer type, which the fragment's
-types do not have: what a reference `&[T]` refers to [REF-4]. No type's name
-is `[]`. -/
-def runTy (t : Whitefoot.IntTy) : Whitefoot.Ty :=
-  .named ["[]", ((intTyNames.find? (·.2 == t)).map (·.1)).getD ""]
+/-- A type by the names that write it, which a type made of it begins or ends
+with: an integer type by its own, an array of integers as `Array`, its element
+and its length. A reference type and `Bool` have none here. -/
+def typeNames : Whitefoot.Ty → Option (List String)
+  | .int t => (intTyNames.find? (·.2 == t)).map fun (n, _) => [n]
+  | .array t n => (intTyNames.find? (·.2 == t)).map fun (e, _) => ["Array", e, toString n]
+  | .named ("&" :: _) => none
+  | .named p => some p
+  | _ => none
+
+/-- The type `typeNames` names so. -/
+def namedType : List String → Whitefoot.Ty
+  | ["Array", e, n] =>
+    match List.lookup e intTyNames, n.toNat? with
+    | some t, some n => .array t n
+    | _, _ => .named ["Array", e, n]
+  | [n] => ((List.lookup n intTyNames).map Whitefoot.Ty.int).getD (.named [n])
+  | p => .named p
+
+/-- The type of a run of elements of a type, which the fragment's types do not
+have: what a reference `&[T]` refers to [REF-4]. No type's name is `[]`. -/
+def runTy (t : Whitefoot.Ty) : Whitefoot.Ty := .named ("[]" :: (typeNames t).getD [])
 
 /-- The element type of a run's type. -/
-def runElement : Whitefoot.Ty → Option Whitefoot.IntTy
-  | .named ["[]", e] => List.lookup e intTyNames
+def runElement : Whitefoot.Ty → Option Whitefoot.Ty
+  | .named ("[]" :: e :: p) => some (namedType (e :: p))
+  | _ => none
+
+/-- The type of `n` elements of a type: the fragment's own where they are
+integers, and elsewhere one named by the length and the element's names. -/
+def arrayTy (t : Whitefoot.Ty) (n : Nat) : Option Whitefoot.Ty :=
+  match t with
+  | .int e => some (.array e n)
+  | t => (typeNames t).map fun p => .named ("Array" :: toString n :: p)
+
+/-- The length and the element type of an array that `arrayTy` names. -/
+def namedArray : Whitefoot.Ty → Option (Nat × Whitefoot.Ty)
+  | .named ("Array" :: n :: e :: p) => n.toNat?.map fun n => (n, namedType (e :: p))
   | _ => none
 
 /-- The element type of a type a subscript selects in: an array's or a run's. -/
-def elementTy : Whitefoot.Ty → Option Whitefoot.IntTy
-  | .array t _ => some t
-  | ty => runElement ty
+def elementTy : Whitefoot.Ty → Option Whitefoot.Ty
+  | .array t _ => some (.int t)
+  | ty => (runElement ty).or ((namedArray ty).map (·.2))
 
 /-- The state's type of the object a handle's type names [SHARE-1]:
-`Shared<T>` of an integer type `T`, whose own type is its name and `T`'s. -/
+`Shared<T>` or `SharedRead<T>` of an integer type or a declared type `T`,
+whose own type is its name and `T`'s. -/
 def sharedState : Whitefoot.Ty → Option Whitefoot.Ty
-  | .named ["Shared", e] => (List.lookup e intTyNames).map Whitefoot.Ty.int
+  | .named ["Shared", e] | .named ["SharedRead", e] => some (if e == "Bool" then .bool else namedType [e])
   | _ => none
 
 /-- The type of a reference to a value of a type, which the fragment's types
 do not have: the referent's name after `&`, which begins no type's name. -/
-def refTy : Whitefoot.Ty → Option Whitefoot.Ty
-  | .int t => (intTyNames.find? (·.2 == t)).map fun (n, _) => .named ["&", n]
-  | .array t n => (intTyNames.find? (·.2 == t)).map fun (e, _) => .named ["&", "Array", e, toString n]
-  | .named ("&" :: _) => none
-  | .named p => some (.named ("&" :: p))
-  | _ => none
+def refTy (t : Whitefoot.Ty) : Option Whitefoot.Ty := (typeNames t).map fun p => .named ("&" :: p)
 
 /-- The type of the value a reference type's references refer to. -/
 def referentTy : Whitefoot.Ty → Option Whitefoot.Ty
-  | .named ["&", "Array", e, n] =>
-    match List.lookup e intTyNames, n.toNat? with
-    | some t, some n => some (.array t n)
-    | _, _ => none
-  | .named ["&", n] => some (((List.lookup n intTyNames).map Whitefoot.Ty.int).getD (.named [n]))
-  | .named ("&" :: p) => some (.named p)
+  | .named ("&" :: p) => some (namedType p)
   | _ => none
 
 /-- What the fragment's types and a source's own struct and enum types give
@@ -176,17 +196,19 @@ def fragmentSettingOf (d : TypeDecls) : RelSetting where
   payloadField := d.payloadField
   accessible _ _ := true
   referent := referentTy
-  element ty := (elementTy ty).map Whitefoot.Ty.int
+  element := elementTy
   slotsPath ty := if (runElement ty).isSome then [] else [Layout.slots]
   slot
     | .array _ n, _, z =>
       if decide (0 ≤ z) && decide (z < (n : Int)) then some z.toNat else none
     | ty, w, z =>
-      if (runElement ty).isSome && decide (0 ≤ z) && decide (z.toNat < w.partCount) then some z.toNat else none
+      let count := ((namedArray ty).map (·.1)).or ((runElement ty).map fun _ => w.partCount)
+      if count.any fun n => decide (0 ≤ z) && decide (z.toNat < n) then some z.toNat else none
   hasMeasure ty m := (elementTy ty).isSome && m == "len"
   measure
     | .array _ n, "len", _ => some (n : Int)
-    | ty, "len", w => if (runElement ty).isSome then some (Int.ofNat w.partCount) else none
+    | ty, "len", w =>
+      (((namedArray ty).map (·.1)).or ((runElement ty).map fun _ => w.partCount)).map Int.ofNat
     | _, _, _ => none
   History := Unit
   refValid _ _ := true
@@ -202,9 +224,9 @@ def fragmentSettingOf (d : TypeDecls) : RelSetting where
 abbrev fragmentSetting : RelSetting := fragmentSettingOf {}
 
 /-- The type a `type` node names: an integer type, `unit`, `Bool`,
-`Array<T, N>` of an integer element type, `Shared<T>`, or another type by its
-path. -/
-def tyOfNode (n : Tree) : Whitefoot.Ty :=
+`Array<T, N>`, `Shared<T>`, `SharedRead<T>`, or another type by its path.
+The number bounds the nesting of arrays. -/
+def tyOfNodeIn (depth : Nat) (n : Tree) : Whitefoot.Ty :=
   match n.kids with
   | [.leaf t] =>
     match List.lookup t.text intTyNames with
@@ -213,12 +235,18 @@ def tyOfNode (n : Tree) : Whitefoot.Ty :=
   | [.leaf t, ta] =>
     match t.text, ta.kids.filter (·.prod == "targ") with
     | "Array", [e, c] =>
-      match List.lookup (RelRead.text e) intTyNames, (RelRead.text c).toNat? with
-      | some it, some k => .array it k
+      let element := match depth with
+        | 0 => none
+        | depth + 1 => (e.kids.find? (·.prod == "type")).map (tyOfNodeIn depth)
+      match element, (RelRead.text c).toNat? with
+      | some e, some k => (arrayTy e k).getD (.named [t.text])
       | _, _ => .named [t.text]
-    | "Shared", [e] => .named ["Shared", RelRead.text e]
+    | "Shared", [e] | "SharedRead", [e] => .named [t.text, RelRead.text e]
     | _, _ => .named [t.text]
   | _ => .named ((RelRead.text n).splitOn "::")
+
+/-- The type a `type` node names, of arrays nested at most eight deep. -/
+def tyOfNode (n : Tree) : Whitefoot.Ty := tyOfNodeIn 8 n
 
 /-- The type of the first `type` among a node's children. -/
 def typeAmong (kids : List Tree) : Option Whitefoot.Ty :=
@@ -283,7 +311,7 @@ def typeDeclsOf (tree : Tree) : TypeDecls :=
     reads := (effects "reads").map fun (f, es) => (f, (es.map fun (x, rest) => (x, measured rest)).eraseDups) }
 
 /-- The parameters a `fn_decl` node declares, with their types; a reference
-to a run of integers by the run's type, and one to a type `refTy` has no
+to a run by the run's type, and one to a type `refTy` has no
 reference type of by the name of no type. -/
 def paramTys (decl : Tree) : List (String × Whitefoot.Ty) :=
   match decl.kids.find? (·.prod == "param_list") with
@@ -293,11 +321,7 @@ def paramTys (decl : Tree) : List (String × Whitefoot.Ty) :=
       | .leaf x :: rest =>
         let referent := typeAmong rest
         let referent :=
-          if hasLeaf rest "[" then
-            match referent with
-            | some (.int t) => some (runTy t)
-            | _ => none
-          else referent
+          if hasLeaf rest "[" then referent.bind fun t => (typeNames t).map fun _ => runTy t else referent
         if hasLeaf rest "&" then some (x.text, (referent.bind refTy).getD (.named ["reference"]))
         else (typeAmong rest).map (x.text, ·)
       | _ => none
@@ -317,7 +341,7 @@ def stepTy (d : TypeDecls) (t : Whitefoot.Ty) (s : Tree) : Option Whitefoot.Ty :
     if o.text == "." then (d.payloadField t v.text f.text).map (·.2) else none
   | _, [.leaf o] => if o.text == "^" then referentTy t else none
   | t, .leaf o :: more =>
-    if o.text == "[" then (elementTy t).map fun e => if hasNode more "range_tail" then runTy e else .int e else none
+    if o.text == "[" then (elementTy t).map fun e => if hasNode more "range_tail" then runTy e else e else none
   | _, _ => none
 
 /-- The type of an atom, given the types of the bindings in scope by source
@@ -379,12 +403,14 @@ def exprTy (src : Source) (results : List (String × Whitefoot.Ty)) (env : List 
             named.map fun n => .named [n]
         | .operation "std::process::exit_status" => some (.named ["std", "process", "ExitStatus"])
         | .operation "array_filled" =>
-          match callTargs k.kids with
-          | [t, n] =>
+          match callTargs k.kids, callArgs k.kids with
+          | [t, n], [(_, v)] =>
             match List.lookup t intTyNames, n.toNat? with
             | some it, some m => some (.array it m)
+            -- Any other element type is the written value's.
+            | none, some m => (atomTy env v d).bind (arrayTy · m)
             | _, _ => none
-          | _ => none
+          | _, _ => none
         | .exchange => some .unit
         | .operation row =>
           match (callTargs k.kids).mapM numTyNamed?,
@@ -476,13 +502,10 @@ def fnInfos (tree : Tree) (src : Source) (d : TypeDecls := {}) : List FnInfo :=
         else if s.prod == "for_stmt" then
           (bindsIn s 0).map (fun x => (binderName x (pos ++ [0]), Whitefoot.Ty.int .u64)) ++ acc
         else if s.prod == "atomic_stmt" then
-          -- An atomic statement's binding refers to its handle's state [SHARE-2].
-          match atomicTargets s with
-          | [(x, target)] =>
-            match ((atomTy env (.node "atom" [target]) d).bind sharedState).bind refTy with
-            | some ty => (binderName x (pos ++ [0]), ty) :: acc
-            | none => acc
-          | _ => acc
+          -- Each binding of an atomic statement refers to its handle's state [SHARE-2].
+          (atomicTargets s).filterMap (fun (x, target) =>
+            (((atomTy env (.node "atom" [target]) d).bind sharedState).bind refTy).map
+              (binderName x (pos ++ [0]), ·)) ++ acc
         else acc
       | none => acc
     { fn := f, decl, params, results := resultTys decl, tys }
@@ -510,7 +533,10 @@ def stepBase (src : Source) (step : Tree) : Option (TypeDecls × Whitefoot.Ty) :
       guard (p.prod == "place")
       let i ← p.kids.findIdx? (startOf · == startOf step)
       guard (0 < i)
-      return (d, ← atomTy (fi.scopeTys pos) (.node "atom" [.node "place" (p.kids.take i)]) d)
+      -- An atomic statement's guard reads the bindings of its targets [SHARE-2].
+      let bound := (atomicTargets s.stmt).filterMap fun (x, _) =>
+        (List.lookup (binderName x (pos ++ [0])) fi.tys).map (x, ·)
+      return (d, ← atomTy (bound ++ fi.scopeTys pos) (.node "atom" [.node "place" (p.kids.take i)]) d)
 
 /-- How the measure a place's step names is read [TYPE-12, OP-15], from the
 type of the place the step is taken of: an array's length is the constant its
@@ -518,7 +544,7 @@ type gives, a run's the number of its elements. -/
 def measureIn (src : Source) (step : Tree) : Option MeasureRead := do
   match (← stepBase src step).2 with
   | .array _ n => some (.constant n)
-  | ty => (runElement ty).map fun _ => .elements
+  | ty => ((namedArray ty).map fun (n, _) => .constant n).or ((runElement ty).map fun _ => .elements)
 
 /-- The path step of a field or payload field, by the type of the place it is
 taken of. -/

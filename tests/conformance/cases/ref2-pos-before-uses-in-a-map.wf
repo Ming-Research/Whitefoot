@@ -1,0 +1,52 @@
+nocopy struct Piece {
+  x: u64;
+}
+
+nocopy struct Hold {
+  p: Piece;
+}
+
+nocopy struct Own {
+  n: u64;
+  bytes: Array<u8, 2>;
+  keys: KeySet;
+  cell: Box<u64>;
+}
+
+fn exchange_through_a_reference_its_owner_moved(start: Hold, other: Piece) -> result: u64 pure {
+  let w = move start;
+  let t = move other;
+  let r = &w.p;
+  swap(first: r, second: &t);
+  let gone = move w;
+  return t.x;
+}
+
+fn map_key_through_a_reference_its_owner_moved(m: &ConcurrentHashMap<u64>, start: Own) -> result: Option<u64> reads(m) {
+  let w = move start;
+  let k = &w.bytes[0_u64..2_u64];
+  let seen = m^[k];
+  let gone = move w;
+  return seen;
+}
+
+fn key_set_through_a_reference_its_owner_moved(m: &ConcurrentHashMap<u64>, start: Own) -> result: u64 reads(m) {
+  let w = move start;
+  let k = &w.keys;
+  let entries = &m^[k^];
+  let seen = entries^.len;
+  let gone = move w;
+  return seen;
+}
+
+fn box_content_through_a_reference_its_owner_moved(start: Own) -> result: u64 pure {
+  let w = move start;
+  let c = &w.cell;
+  let seen = c^.inner;
+  let gone = move w;
+  return seen;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

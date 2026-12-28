@@ -8,7 +8,7 @@ column's values in the table of values; each value's meaning is the
 definition below that reads it. Each row of the table is one `TypeRow`, and
 `rowOf` gives every type exactly one row: the row that names it, or the row of
 its class. `lake exe theorems` checks each row and each column's values
-against the draft's text, cell by cell (`Theorems.lean`).
+against the specification's text, cell by cell (`Theorems.lean`).
 -/
 
 namespace Kernel
@@ -825,13 +825,13 @@ def changesByItself (inv : Inventory) (t : Ty) : Option Bool :=
   | .byHostTable => some ((inv.declOf t).map (·.changes) |>.getD false)
   | .byArgument | .na => none
 
--- spec TYPE-12 c600d992bd83fb05
+-- spec TYPE-12 566697cca90494d5
 -- spec TYPE-12 b74f8e5d550c2bd1
 -- spec TYPE-12 f2dc4274b5ddf09e
 -- spec TYPE-12 40cb33a9b08c0eba
 /-- Whether the state of a shared object of the type changes at most once, and
-only by a host function of the module that declares the type: `yes`; `no`; `by
-host table`, the declaring host module's table, `no` for a type no such table
+only by a function of the host module that declares the type: `yes`; `no`;
+`by host table`, the declaring host module's table, `no` for a type no such table
 names; and `none` where the column does not apply. -/
 def settlesOnce (inv : Inventory) (t : Ty) : Option Bool :=
   match (rowOf inv t).settles with

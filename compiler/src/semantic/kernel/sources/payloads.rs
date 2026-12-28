@@ -18,8 +18,9 @@ use std::collections::{HashMap, HashSet};
 
 use super::Walk;
 use super::super::derive::Outcome;
-use super::super::derive::instances::Ceiling;
+use super::super::derive::instances::{ATOMS, Ceiling};
 use super::derivation::Judged;
+use super::lost_facts::{Lost, lost};
 use super::obligations::{Formed, RecordKind};
 use super::range_text::{self, symbols};
 use super::Claim;
@@ -27,22 +28,22 @@ use super::contracts::{Binder, Contract, read_reads};
 use crate::NodePath;
 use crate::diagnostic_repairs::{DESCRIBED_CLOSE, DESCRIBED_OPEN, described, sources as words};
 use crate::ir::{
-    IrAnalysisCall, IrAnalysisInstruction, IrBlockId, IrConstant, IrInstruction, IrNodeId, IrOperation, IrPlaceId, IrStep, IrValueId,
+    IrAnalysisCall, IrAnalysisInstruction, IrBlockId, IrConstant, IrInstruction, IrNodeId, IrOperation, IrPlaceId, IrRootId, IrStep, IrValueId,
 };
 use crate::semantic::RelationPlace;
 use crate::semantic::check::floats::float_value_spelling;
-use crate::semantic::entailment::integer_value;
+use crate::semantic::constant_conversion::integer_value;
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{
     Atom, CompareAtom, CompareOp, DomainAtom, DomainSide, Linear, Read, Relation, Root, Step as ReadStep,
-    Version,
+    Version, WholeAtom,
 };
 use crate::semantic::kernel::state::constants::ConstantStep;
-use crate::semantic::kernel::state::facts::{ClauseRoots, Fact, Selected};
+use crate::semantic::kernel::state::facts::{ClauseRoots, Fact, Selected, relation_keys};
 use crate::semantic::kernel::state::type_parts::PARTS;
-use crate::semantic::kernel::state::values::{Condition, Node, ValueId};
+use crate::semantic::kernel::state::values::{Condition, Node, Step, ValueId};
 use crate::semantic::kernel::state::{
-    Evaluated, Point, State, StateFailure, integer_range, truth_tag,
+    Evaluated, Member, Members, Point, State, StateFailure, integer_range, truth_tag,
 };
 use crate::semantic::model::{
     CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedParameter, CheckedType, CheckedValue,
@@ -91,6 +92,8 @@ pub(crate) enum TypeSite {
     Formation,
     /// At an edge that leaves an atomic block [SHARE-2].
     AtomicExit,
+    /// At its declaration, which owes what it reads [REL-4].
+    Declaration,
 }
 
 /// What a rejection of a goal carries.
@@ -113,8 +116,23 @@ pub(crate) struct Payload {
     /// endpoint condition, the first residual relation or the obligation
     /// where the judgment has no finer residual.
     pub(crate) first_not_derived: Option<String>,
+    /// The read in a range clause's ranges that fails before the clause's
+    /// conclusions are judged [REL-4], where one does.
+    pub(crate) range_read: Option<RangeRead>,
     /// The repair's alternatives [DIAG-5].
     pub(crate) repairs: Vec<String>,
+    /// What the goal lost on the way to it, where putting it back proves the
+    /// goal: the checker then words the repair by it.
+    pub(crate) lost: Option<Box<Lost>>,
+}
+
+/// The condition of a read in a range clause's ranges that is not derived.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct RangeRead {
+    /// The condition, in the clause's own names.
+    pub(crate) bound: String,
+    /// Whether it names a variable an earlier range of the clause binds.
+    pub(crate) of_binder: bool,
 }
 
 /// The payload of `formed`'s rejection, where `judged` does not prove it.
@@ -136,12 +154,18 @@ pub(crate) fn payload(
         Outcome::OverCeiling(ceiling) => Disposition::OverCeiling(*ceiling),
     };
     name_called_reads(walk, state, point, formed.guarded)?;
+    let lost = match disposition {
+        Disposition::Unproved => lost(walk, state, point, formed)?.map(Box::new),
+        Disposition::Refuted | Disposition::OverCeiling(_) => None,
+    };
     let walk = &*walk;
+    let of_type = walk.context.contracts.entry_place() == RelationPlace::TypeInvariant;
     let (rule, place) = match formed.kind {
         RecordKind::Bounds => ("OP-4", None),
         RecordKind::IntegerDomain | RecordKind::ConversionDomain => ("OP-17", None),
         RecordKind::RangeFormation(_) => ("REF-4", None),
         RecordKind::CallRequirement => ("REL-6", Some(Place::Requirement)),
+        RecordKind::RangeEndpoints if of_type => ("REL-6", Some(Place::TypeInvariant(TypeSite::Declaration))),
         RecordKind::RangeEndpoints => ("REL-6", Some(Place::Requirement)),
         RecordKind::Postcondition => ("REL-6", Some(Place::Postcondition)),
         RecordKind::CarriedRequirement => ("REL-6", Some(Place::TypeInvariant(TypeSite::Call))),
@@ -157,11 +181,10 @@ pub(crate) fn payload(
         RecordKind::CallSeparation => ("EFF-5", None),
         RecordKind::ExchangeSeparation => ("OP-11", None),
         RecordKind::ReferencePreservation => ("REF-2", None),
-        RecordKind::HeldSeparation => ("HOLD-1", None),
-        RecordKind::AtomicTargets => ("SHARE-2", None),
-        RecordKind::RelationBounds(RelationPlace::TypeInvariant) | RecordKind::CertificateBounds | RecordKind::Condition => {
-            ("REL-6", None)
+        RecordKind::RelationBounds(RelationPlace::TypeInvariant) => {
+            ("REL-6", Some(Place::TypeInvariant(TypeSite::Declaration)))
         }
+        RecordKind::Condition => ("REL-6", None),
     };
     let contract = rule == "REL-6";
     let construct = formed
@@ -169,6 +192,9 @@ pub(crate) fn payload(
         .as_ref()
         .and_then(|site| match formed.kind {
             RecordKind::RelationBounds(place) => super::contracts::read_place(walk, place, site),
+            // A subscript of an assignment's target has no read around it.
+            RecordKind::Bounds => node_text(walk, state, site)
+                .map(|text| format!("{}{text}", walk.context.names.bases.get(site).map_or("", String::as_str))),
             _ => node_text(walk, state, site),
         })
         .or_else(|| match (formed.kind, &formed.goal.claim, &formed.clause) {
@@ -213,6 +239,13 @@ pub(crate) fn payload(
         }
         (true, None, None) => Some(conclusion.unwrap_or_else(|| obligation.clone())),
     };
+    let range_read = judged.endpoint.as_ref().map(|bound| {
+        let bound_names = range_text::bound_names(&obligation);
+        RangeRead {
+            bound: bound.clone(),
+            of_binder: range_text::free_names(bound).iter().any(|name| bound_names.contains(name)),
+        }
+    });
     let repairs = match disposition {
         // A read under an earlier bound variable is defined by that
         // variable's range, which no requirement changes.
@@ -221,6 +254,11 @@ pub(crate) fn payload(
             let bound = range_text::bound_names(&obligation);
             if range_text::free_names(read).iter().any(|name| bound.contains(name)) {
                 vec![words::change_what_reaches(&construct, read)]
+            } else if of_type {
+                // A range invariant reads its binder as `v^` and a plain one,
+                // which gives the bound, as `v`: no other name of either is a
+                // reference.
+                vec![words::add_earlier_invariant(&construct, &read.replace('^', ""))]
             } else {
                 vec![words::add_requirement_before_range(read, &construct)]
             }
@@ -241,6 +279,9 @@ pub(crate) fn payload(
                 alternatives
             }
         },
+        Disposition::OverCeiling(Ceiling::Atoms) if equates_too_many_parts(state, &formed.goal.claim) => {
+            vec![words::state_only_the_parts(&obligation)]
+        }
         Disposition::OverCeiling(_) => vec![words::move_computation_out(&construct, &obligation)],
     };
     Ok(Some(Payload {
@@ -252,8 +293,39 @@ pub(crate) fn payload(
         clause: formed.clause.clone(),
         instance: instance(walk, state, formed),
         first_not_derived,
+        range_read,
         repairs,
+        lost,
     }))
+}
+
+/// Whether `claim` is, or concludes, the equality of two values whose parts
+/// alone are more than a problem's atoms, so that it is over that ceiling
+/// whatever reaches it.
+fn equates_too_many_parts(state: &State<'_>, claim: &Claim) -> bool {
+    fn equates(relation: &Relation<ValueId>) -> bool {
+        match relation {
+            Relation::Atom(Atom::Compare(atom)) => atom.op() == CompareOp::Eq,
+            Relation::Atom(Atom::Whole(atom)) => atom.equal(),
+            // A payload part's, where both values hold its variant.
+            Relation::Or(ways) => ways.last().is_some_and(equates),
+            _ => false,
+        }
+    }
+    match claim {
+        Claim::Relation(relation) if relation.names_unlisted() => true,
+        Claim::Relation(relation @ Relation::And(parts)) if parts.iter().all(equates) => {
+            let mut compared = Vec::new();
+            relation_keys(relation, &mut compared);
+            // A literal is folded into the comparison and is no atom.
+            compared.retain(|value| state.constant_value(*value).is_none());
+            compared.sort_unstable();
+            compared.dedup();
+            compared.len() > ATOMS
+        }
+        Claim::Clause { clause, .. } => clause.conclusions.iter().any(Relation::names_unlisted),
+        Claim::Relation(_) | Claim::Defined(_) | Claim::Instance(_) | Claim::Separation(_) => false,
+    }
 }
 
 /// The instance a contract's or an invariant's goal is judged of [REL-6,
@@ -285,16 +357,16 @@ fn instance(walk: &Walk<'_>, state: &State<'_>, formed: &Formed) -> Option<Strin
 
 /// The routes an unproved goal's repair offers. A requirement's read is
 /// owed before the body, which no guard reaches: an earlier requirement
-/// gives its bound (decision `out-of-order-requirement-is-moved`). A
+/// gives its bound (decision `out-of-order-requirement-is-moved`), as an
+/// earlier invariant of the type gives a type invariant's. A
 /// postcondition's read is owed at an exit, whose statement no guard can
 /// enclose apart from the clause: its bound is established before the exit,
 /// or by a requirement where one can state it. For any
 /// other goal: a guard always; a requirement where every value it reads is a
 /// parameter's entry value, spelled as the entry names each, where it does
 /// [REL-3]; a loop invariant inside a loop; a
-/// callee's `ensures` for each call result it reads. A goal that tests a
-/// `Bool` offers the guard alone: the other routes state the goal as a
-/// relation, and one that is a `Bool` written alone is refused [REL-5].
+/// callee's `ensures` for each call result it reads. A test of a `Bool`
+/// names the variant in a clause and uses the value in a guard [REL-5].
 fn routes(
     walk: &Walk<'_>,
     state: &mut State<'_>,
@@ -303,24 +375,26 @@ fn routes(
     construct: &str,
     obligation: &str,
 ) -> Result<Vec<String>, StateFailure> {
-    if let (RecordKind::RelationBounds(RelationPlace::Requirement), Some(site), Claim::Relation(goal)) =
-        (formed.kind, &formed.site, &formed.goal.claim)
+    if let (
+        RecordKind::RelationBounds(place @ (RelationPlace::Requirement | RelationPlace::TypeInvariant)),
+        Some(site),
+        Claim::Relation(goal),
+    ) = (formed.kind, &formed.site, &formed.goal.claim)
     {
-        return Ok(vec![match super::contracts::later_requirement(walk, state, point, site, goal)? {
-            Some(clause) => words::move_requirement(&clause, construct, obligation),
-            None => words::add_earlier_requirement(construct, obligation),
+        let later = super::contracts::later_requirement(walk, state, point, site, goal)?;
+        return Ok(vec![match (place, later) {
+            (RelationPlace::TypeInvariant, Some(clause)) => words::move_invariant(&clause, construct, obligation),
+            (RelationPlace::TypeInvariant, None) => words::add_earlier_invariant(construct, obligation),
+            (_, Some(clause)) => words::move_requirement(&clause, construct, obligation),
+            (_, None) => words::add_earlier_requirement(construct, obligation),
         }]);
     }
-    let stated = match &formed.goal.claim {
-        Claim::Relation(relation) => !tests_truth(walk, state, point, relation)?,
-        _ => true,
-    };
     let mut routes = Vec::new();
     let values = formed.goal.claim.named();
     let range = matches!(formed.goal.claim, Claim::Instance(_));
     let requirement = match &formed.goal.claim {
         Claim::Instance(_) => None,
-        _ if !stated || values.is_empty() || !values.iter().all(|value| entry_held(state, *value)) => None,
+        _ if values.is_empty() || !values.iter().all(|value| entry_held(state, *value)) => None,
         Claim::Relation(relation) => required(walk, state, relation)?,
         _ => Some(obligation.to_owned()),
     };
@@ -351,12 +425,11 @@ fn routes(
     }
     // The instance a certificate's step names may read what no loop header
     // can.
-    if stated && !range && state.in_loop(point.block) {
+    if !range && available_at_header(walk, state, point.block, obligation) {
         routes.push(words::add_loop_invariant(obligation));
     }
     let mut callees = values
         .iter()
-        .filter(|_| stated)
         .filter_map(|value| call_result_callee(state, *value))
         // The program writes no contract of a definition the build supplies.
         .filter(|callee| !walk.context.names.supplied.contains(callee))
@@ -405,7 +478,11 @@ fn unbounded_parts(
         };
         let text = spell(walk, state, point, value)?;
         let part = if text.contains(DESCRIBED_OPEN) { path } else { text };
-        routes.push(words::bind_before_join(&part, construct, PARTS));
+        // Both operands may be the same part, as in a square.
+        let route = words::bind_before_join(&part, construct, PARTS);
+        if !routes.contains(&route) {
+            routes.push(route);
+        }
     }
     Ok(routes)
 }
@@ -475,11 +552,7 @@ fn range_routes(
     } else if let Some((callee, declarations)) = restatement(walk, state, point, formed)? {
         routes.push(words::restate_requirement(&callee, &declarations));
     }
-    if written
-        && called
-        && state.in_loop(point.block)
-        && !range_text::free_names(obligation).iter().any(|name| declared_in_loop(walk, state, point.block, name))
-    {
+    if written && called && available_at_header(walk, state, point.block, obligation) {
         routes.push(words::add_loop_invariant(obligation));
     }
     let mut callees = values
@@ -667,7 +740,7 @@ fn restatement(
     {
         return Ok(None);
     }
-    // [FN-9] a result's name and a route's binder differ from every
+    // [REL-3] a result's name and a route's binder differ from every
     // definition, and [TYPE-6] a definition is live around the variables the
     // contract's clauses bind. A variable the restated clause binds may have
     // any of these.
@@ -725,7 +798,7 @@ fn called_clause<'c, 'f>(
         return None;
     }
     let (call, written) = guarded_call(walk, state, formed.guarded?)?;
-    let contract = walk.context.contracts.requirement(call.callee, formed.relation.as_ref()?)?;
+    let contract = walk.context.contracts.requirement(call.judged_by()?, formed.relation.as_ref()?)?;
     let complete = range_text::arguments(&written)?.len() == call.arguments.len();
     complete.then_some((contract, call, written))
 }
@@ -813,6 +886,11 @@ fn clause_at_entry(
     Ok((!text.contains(DESCRIBED_OPEN)).then_some(text))
 }
 
+/// A loop invariant can mention only names in scope before the body.
+fn available_at_header(walk: &Walk<'_>, state: &State<'_>, block: IrBlockId, obligation: &str) -> bool {
+    state.in_loop(block) && !range_text::free_names(obligation).iter().any(|name| declared_in_loop(walk, state, block, name))
+}
+
 /// Whether the body of the innermost loop around `block` declares the
 /// binding `name`, which that loop's header cannot read [REL-3].
 fn declared_in_loop(walk: &Walk<'_>, state: &State<'_>, block: IrBlockId, name: &str) -> bool {
@@ -851,9 +929,11 @@ pub(crate) fn entry_held(state: &State<'_>, value: ValueId) -> bool {
                 Node::Entry { .. }
                 | Node::Constant(_)
                 | Node::ConstGeneric(_)
+                | Node::Identity { .. }
                 | Node::DerivedConst(_)
                 | Node::NamedConst(_) => {}
                 Node::Operation { operands, .. } => below.extend(operands.iter().copied()),
+                Node::Product(factors) => below.extend(factors.iter().copied()),
                 _ => return false,
             }
         }
@@ -870,6 +950,11 @@ thread_local! {
 
 /// The function whose call gave `value`, where a call did.
 fn call_result_callee(state: &State<'_>, value: ValueId) -> Option<FunctionId> {
+    // A goal about a returned variant names the tag of the call result.
+    let value = match state.node(value) {
+        Node::Sub { value, path } if path.as_slice() == [Step::Tag] => *value,
+        _ => value,
+    };
     let Node::Opaque(result) = state.node(value) else {
         return None;
     };
@@ -974,12 +1059,115 @@ pub(crate) fn spell(walk: &Walk<'_>, state: &mut State<'_>, point: Point, value:
             return Ok(text);
         }
     }
+    if let Node::Product(factors) = state.node(value).clone() {
+        let mut spelled = Vec::with_capacity(factors.len());
+        for factor in factors {
+            spelled.push(grouped(spell(walk, state, point, factor)?));
+        }
+        let text = spelled.into_iter().reduce(|left, right| format!("{} * {right}", grouped(left)));
+        if let Some(text) = text.filter(|text| !text.contains(DESCRIBED_OPEN)) {
+            return Ok(text);
+        }
+    }
+    // An array's length is a constant no read of the program gives a type. A
+    // truth value's or a variant's tag is one too, typed `u32`, and is no
+    // integer the writer has.
+    if let Node::Constant(constant) = *state.node(value) {
+        let ty = integer_type_of(state, [value]);
+        if ty != Some(IntegerType::U32) {
+            return Ok(side_literal(ty, &Num::from(constant)));
+        }
+    }
     if let Node::ConstGeneric(declaration) = state.node(value)
-        && let Some(name) = walk.context.names.const_generics.get(declaration)
+        && let Some(name) = walk.context.names.generics.get(declaration)
     {
         return Ok(name.clone());
     }
+    if let Node::Identity { parameter, one } = state.node(value)
+        && let Some(name) = walk.context.names.generics.get(parameter)
+    {
+        return Ok(format!("{}_{name}", u8::from(*one)));
+    }
+    if let Some(text) = stored_text(walk, state, point, value)? {
+        return Ok(text);
+    }
     Ok(described(&description(walk, state, value)))
+}
+
+/// The parameter whose storage `root` is, with its ordinal.
+fn parameter_of<'w>(walk: &'w Walk<'_>, state: &State<'_>, root: IrRootId) -> Option<(u32, &'w CheckedParameter)> {
+    let key = &state.form().analysis.roots.get(root.index())?.key;
+    (0_u32..).zip(&walk.context.function.parameters).find(|(_, parameter)| {
+        *key == crate::ir::IrRootKey::Storage(crate::semantic::CheckedPlaceRoot::Binding(parameter.binding))
+    })
+}
+
+/// The path that names `value` at `point`, where a parameter's storage holds
+/// it there or it is a part of a value such a path or a read names: no read
+/// of the body or of a relation need give a part's text, as an equality of
+/// two structs reads each field of both [DIAG-1].
+fn stored_text(walk: &Walk<'_>, state: &mut State<'_>, point: Point, value: ValueId) -> Result<Option<String>, StateFailure> {
+    let (root, path) = match state.node(value).clone() {
+        Node::Entry { root, path } => (root, path),
+        Node::Leaf { content, path } | Node::Header { content, path } => match state.content_root(content) {
+            Some(root) => (root, path),
+            None => return Ok(None),
+        },
+        Node::Sub { value, path } => {
+            let Some(members) = state.members_of_value(value, &path)? else {
+                return Ok(None);
+            };
+            let whole = spell(walk, state, point, value)?;
+            let members = members_text(walk, state, point, &members)?;
+            return Ok(members.filter(|_| range_text::is_path(&whole)).map(|members| whole + &members));
+        }
+        _ => return Ok(None),
+    };
+    let parameter = parameter_of(walk, state, root);
+    let (Some((ordinal, parameter)), Some(mut members)) = (parameter, state.members_of_root(root, &path)?) else {
+        return Ok(None);
+    };
+    let Some(below) = members_text(walk, state, point, &members)? else {
+        return Ok(None);
+    };
+    let mut text = parameter.name.clone();
+    if parameter.mode != CheckedMode::Own {
+        text.push('^');
+        members.steps.insert(0, ReadStep::Referent);
+    }
+    text.push_str(&below);
+    let read = Read {
+        root: Root::Parameter(ordinal),
+        steps: members.steps,
+        version: Version::AtPoint,
+        domain: DomainSide::HoldsWhereDefined,
+    };
+    let held = state.read_binding(point, &read, &members.subscripts)?;
+    Ok((held == Some(value)).then_some(text))
+}
+
+/// `members` as a path writes them at `point`; `None` where a subscript has
+/// no text there.
+fn members_text(walk: &Walk<'_>, state: &mut State<'_>, point: Point, members: &Members) -> Result<Option<String>, StateFailure> {
+    let mut text = String::new();
+    for member in &members.written {
+        match member {
+            Member::Named(name) => {
+                text.push('.');
+                text.push_str(name);
+            }
+            Member::Element(index) => {
+                let index = spell(walk, state, point, *index)?;
+                if index.contains(DESCRIBED_OPEN) {
+                    return Ok(None);
+                }
+                text.push('[');
+                text.push_str(&index);
+                text.push(']');
+            }
+        }
+    }
+    Ok(Some(text))
 }
 
 /// Keeps the text of each of `reads`, a relation's as written, for the value
@@ -1006,12 +1194,36 @@ pub(crate) fn name_reads(
         let entry = entry.map(|at| (at, &mut at_entry));
         for (at, evaluated) in std::iter::once((point, &mut at_point)).chain(entry) {
             let binder = Binder::Body { at, results: None };
+            if matches!(read.root, Root::Apply(_)) && !written_in_present(state, binder, &read, text)? {
+                continue;
+            }
             if let Some(value) = binder.resolve_in(state, &read, evaluated)? {
                 walk.named.entry((value, at)).or_insert_with(|| text.clone());
             }
         }
     }
     Ok(())
+}
+
+/// Whether `text`, which writes the operation `read` applies, names it by the
+/// state at `binder`'s point: each value it is over holds there what it held
+/// at the version the relation reads.
+fn written_in_present(state: &mut State<'_>, binder: Binder<'_>, read: &Read, text: &str) -> Result<bool, StateFailure> {
+    if text.contains("entry(") {
+        return Ok(false);
+    }
+    let mut reads = Vec::new();
+    read_reads(read, &mut reads);
+    for below in reads.iter().filter(|below| below.version == Version::Entry) {
+        let present = Read {
+            version: Version::AtPoint,
+            ..below.clone()
+        };
+        if binder.resolve(state, below)? != binder.resolve(state, &present)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Keeps, for a goal of the call at the instruction `guarded`, the text of
@@ -1025,11 +1237,10 @@ pub(crate) fn name_called_reads(
     point: Point,
     guarded: Option<(usize, usize)>,
 ) -> Result<(), StateFailure> {
-    // A function-kind formal's requirements are not in the contract table.
-    let Some((call, written)) = guarded
-        .and_then(|guarded| guarded_call(walk, state, guarded))
-        .filter(|(call, _)| call.formal_effects.is_none())
-    else {
+    let Some((call, written)) = guarded.and_then(|guarded| guarded_call(walk, state, guarded)) else {
+        return Ok(());
+    };
+    let Some(of) = call.judged_by() else {
         return Ok(());
     };
     let Some(arguments) = range_text::arguments(&written).filter(|written| written.len() == call.arguments.len()) else {
@@ -1047,7 +1258,7 @@ pub(crate) fn name_called_reads(
     let contracts = walk.context.contracts;
     // A value shared by several reads is evaluated once.
     let mut evaluated = Evaluated::new();
-    for contract in contracts.requirements(call.callee) {
+    for contract in contracts.requirements(of) {
         for (read, text) in &contract.reads {
             let text = range_text::at_call(text, &contract.names, &arguments).0;
             if text.contains(DESCRIBED_OPEN) {
@@ -1121,6 +1332,19 @@ fn current_text(
     Ok(None)
 }
 
+/// The source text that gave the value of `origin`. A counted loop reads its
+/// binder at its own node, whose text is the whole statement, so that read
+/// is named by the binder, and what the loop computes from it by nothing.
+fn written_by(walk: &Walk<'_>, origin: &Origin) -> Option<String> {
+    let text = walk.context.names.nodes.get(origin.node.index())?.as_ref()?;
+    let Some(header) = text.strip_prefix("for ") else {
+        return Some(text.clone());
+    };
+    origin.place?;
+    let (binder, _) = header.split_once('(')?.1.trim_start().split_once(" in ")?;
+    Some(binder.to_owned())
+}
+
 /// The source text of one origin of a value, where it still names the
 /// value at `point`.
 fn origin_text(
@@ -1130,7 +1354,7 @@ fn origin_text(
     origin: Origin,
     depth: usize,
 ) -> Result<Option<String>, StateFailure> {
-    let Some(text) = walk.context.names.nodes.get(origin.node.index()).cloned().flatten() else {
+    let Some(text) = written_by(walk, &origin) else {
         return Ok(None);
     };
     let value = state.class(origin.result)?;
@@ -1215,16 +1439,21 @@ pub(crate) fn place_named(
 /// Words for a value with no source spelling at the point.
 fn description(walk: &Walk<'_>, state: &State<'_>, value: ValueId) -> String {
     if let Some(origin) = walk.origins.get(&value).and_then(|origins| origins.first())
-        && let Some(Some(text)) = walk.context.names.nodes.get(origin.node.index())
+        && let Some(text) = written_by(walk, origin)
     {
         return format!("the value {text} held before a later write");
     }
     match state.node(value) {
         Node::Constant(constant) => format!("the integer {constant}"),
+        Node::Identity { one, .. } => format!("the integer {}", u8::from(*one)),
         Node::ConstGeneric(_) => "a const generic of the function".to_owned(),
         Node::DerivedConst(_) => "a const expression over the function's const generics".to_owned(),
         Node::NamedConst(_) => "a named constant".to_owned(),
-        Node::Entry { .. } => "a value a parameter held at entry".to_owned(),
+        Node::Entry { root, path } => match parameter_of(walk, state, *root) {
+            Some((_, parameter)) if path.is_empty() => format!("what {} held at entry", parameter.name),
+            Some((_, parameter)) => format!("a part of what {} held at entry", parameter.name),
+            None => "a value a parameter held at entry".to_owned(),
+        },
         Node::Opaque(_) => match call_result_callee(state, value).and_then(|callee| walk.context.names.functions.get(&callee)) {
             Some(callee) => format!("the result of a call to {callee}"),
             None => "a value the program computes".to_owned(),
@@ -1247,6 +1476,7 @@ fn description(walk: &Walk<'_>, state: &State<'_>, value: ValueId) -> String {
         Node::ReadBack { .. } | Node::OverCeiling(_) => "the value at the place a reference names".to_owned(),
         Node::Cond { .. } => "the value a storage row hands over".to_owned(),
         Node::Sum { .. } => "the slot an element is at".to_owned(),
+        Node::Product(_) => "a product by a constant expression over the function's const generics".to_owned(),
         Node::Operation { .. } => "the result of an operation the program applies".to_owned(),
         Node::Construct { .. } => "a value the program builds".to_owned(),
         Node::Sub { .. } => "a part of a value the program computes".to_owned(),
@@ -1345,40 +1575,8 @@ fn holder(
     Ok(found.unwrap_or_else(|| (None, described(&description(walk, state, tag)))))
 }
 
-/// Whether `relation` tests what a `Bool` holds, which [`spell_test`]
-/// writes as the value alone: a condition, and no relation of a contract or
-/// an invariant [REL-1, REL-5].
-fn tests_truth(
-    walk: &Walk<'_>,
-    state: &mut State<'_>,
-    point: Point,
-    relation: &Relation<ValueId>,
-) -> Result<bool, StateFailure> {
-    match relation {
-        Relation::Not(inner) => tests_truth(walk, state, point, inner),
-        Relation::And(parts) | Relation::Or(parts) => {
-            for part in parts {
-                if tests_truth(walk, state, point, part)? {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
-        }
-        Relation::Xor(sides) => Ok(tests_truth(walk, state, point, &sides[0])? || tests_truth(walk, state, point, &sides[1])?),
-        Relation::Atom(Atom::Compare(atom)) => {
-            let Some(VariantTest::Holds { tag, .. }) = variant_test(state, atom) else {
-                return Ok(false);
-            };
-            let (value, _) = holder(walk, state, point, tag)?;
-            Ok(value.and_then(|value| state.type_of(value)) == Some(CheckedType::Bool))
-        }
-        Relation::True | Relation::False | Relation::Atom(Atom::Domain(_)) => Ok(false),
-    }
-}
-
-/// A variant test as the source writes it: of a `Bool` value as `x` or
-/// `bnot(x)`, and of another enum's as `x is V` [REL-1]; `None` for a
-/// condition that would test another enum's variant.
+/// A clause names the variant [REL-1]. A condition can test only a
+/// `Bool`, as `x` or `bnot(x)`.
 fn spell_test(
     walk: &Walk<'_>,
     state: &mut State<'_>,
@@ -1400,7 +1598,12 @@ fn spell_test(
     let ty = value.and_then(|value| state.type_of(value));
     if ty == Some(CheckedType::Bool) {
         let truth = holds == (number == truth_tag(true));
-        return Ok(Some(if truth { text } else { format!("bnot({text})") }));
+        return Ok(Some(match (wording, truth) {
+            (Wording::Condition, true) => text,
+            (Wording::Condition, false) => format!("bnot({text})"),
+            (Wording::Relation, true) => format!("{text} is True"),
+            (Wording::Relation, false) => format!("{text} is False"),
+        }));
     }
     if wording == Wording::Condition {
         return Ok(None);
@@ -1538,6 +1741,7 @@ fn written(
             format!("{left} {op} {right}")
         }
         Relation::Atom(Atom::Domain(atom)) => spell_domain(walk, state, point, atom)?,
+        Relation::Atom(Atom::Whole(atom)) => spell_whole(walk, state, point, atom)?,
     }))
 }
 
@@ -1557,13 +1761,25 @@ fn spell_side(
         parts.push(if *coefficient == Num::ONE {
             spelled
         } else {
-            format!("{} * {}", literal(ty, coefficient), grouped(spelled))
+            format!("{} * {}", side_literal(ty, coefficient), grouped(spelled))
         });
     }
     if !constant.is_zero() || parts.is_empty() {
-        parts.push(literal(ty, constant));
+        parts.push(side_literal(ty, constant));
     }
     Ok(parts.join(" + "))
+}
+
+/// A constant of a comparison's side as a literal of `ty`, or of a 64-bit
+/// type where `ty` does not hold it: a comparison is of integers, whatever
+/// their types [REL-2].
+fn side_literal(ty: Option<IntegerType>, value: &Num) -> String {
+    let holds = |ty: &IntegerType| {
+        let (least, greatest) = integer_range(*ty);
+        value.small().is_some_and(|value| (least..=greatest).contains(&value))
+    };
+    let wide = [IntegerType::U64, IntegerType::I64];
+    literal(ty.filter(holds).or_else(|| wide.into_iter().find(holds)), value)
 }
 
 /// `text`, a value's spelling, as one factor of a larger expression: in
@@ -1596,14 +1812,17 @@ pub(super) fn grouped(text: String) -> String {
 }
 
 /// The source spelling of a conversion's source or destination type
-/// [TYPE-12], or words for a type parameter, whose name the walk does not
-/// keep.
-fn type_spelling(ty: &CheckedType) -> String {
+/// [TYPE-12], a type parameter's its name.
+fn type_spelling(walk: &Walk<'_>, ty: &CheckedType) -> String {
+    let parameter = || described("a numeric type parameter");
     match ty {
         CheckedType::Integer(ty) => ty.name().to_owned(),
         CheckedType::Float(FloatType::F32) => "f32".to_owned(),
         CheckedType::Float(FloatType::F64) => "f64".to_owned(),
-        _ => described("a numeric type parameter"),
+        CheckedType::GenericInt(declaration) | CheckedType::GenericFloat(declaration) => {
+            walk.context.names.generics.get(declaration).cloned().unwrap_or_else(parameter)
+        }
+        _ => parameter(),
     }
 }
 
@@ -1645,6 +1864,18 @@ fn spell_linear(
     })
 }
 
+/// The equality of two values compared whole, or that they differ.
+fn spell_whole(
+    walk: &Walk<'_>,
+    state: &mut State<'_>,
+    point: Point,
+    atom: &WholeAtom<ValueId>,
+) -> Result<String, StateFailure> {
+    let [left, right] = atom.operands();
+    let (left, right) = (spell_linear(walk, state, point, left, None)?, spell_linear(walk, state, point, right, None)?);
+    Ok(format!("{left} {} {right}", if atom.equal() { "==" } else { "!=" }))
+}
+
 /// A domain atom: a binary row written between its operands, any other
 /// applied to them.
 fn spell_domain(
@@ -1668,8 +1899,8 @@ fn spell_domain(
         // A conversion row names its source and destination [OP-17].
         (_, [source, destination]) if family.starts_with("cvt") => format!(
             "{family}::<{}, {}>({})",
-            type_spelling(source),
-            type_spelling(destination),
+            type_spelling(walk, source),
+            type_spelling(walk, destination),
             operands.join(", ")
         ),
         _ => format!("{family}({})", operands.join(", ")),

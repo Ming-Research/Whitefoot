@@ -19,7 +19,6 @@ impl TypeContext<'_> {
     pub(in crate::semantic::check) fn preflight_value_equality(
         &self,
         context: FunctionContext<'_, '_>,
-        node: NodeId,
         operation: CheckedIntegerOperation,
         operands: &[NodeId],
         bindings: &HashMap<DeclarationId, LocalBinding>,
@@ -33,7 +32,7 @@ impl TypeContext<'_> {
         let mut selected = None;
         for &operand in operands {
             if let Some(ty) = self.equality_operand_type(context, operand, bindings)? {
-                if let Some(expected) = selected {
+                if let Some((_, expected)) = selected {
                     if ty != expected {
                         return self.declarations.issue_node(
                             SemanticRule::Type5,
@@ -45,12 +44,13 @@ impl TypeContext<'_> {
                         );
                     }
                 } else {
-                    selected = Some(ty);
+                    selected = Some((operand, ty));
                 }
             }
         }
-        if let Some(ty) = selected {
-            self.require_equality_type(context.check_context, node, ty, SemanticRule::Op1)?;
+        // [OP-7] the first operand of a type no equality row takes.
+        if let Some((first, ty)) = selected {
+            self.require_equality_type(context.check_context, first, ty, SemanticRule::Op7)?;
         }
         Ok(())
     }
@@ -67,11 +67,6 @@ impl TypeContext<'_> {
                     return self.equality_place_type(context.check_context, node, bindings);
                 }
                 Production::Atom => {
-                    if let Some(value) =
-                        self.postcondition_result_placeholder(context.check_context, node)?
-                    {
-                        return Ok(Some(value.ty()));
-                    }
                     if let Some(place) = self
                         .declarations
                         .tree
@@ -114,9 +109,6 @@ impl TypeContext<'_> {
         place: NodeId,
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<Option<CheckedType>, CheckStop> {
-        if let Some(value) = self.postcondition_result_placeholder(context, place)? {
-            return Ok(Some(value.ty()));
-        }
         let base = self
             .declarations
             .tree
@@ -148,13 +140,20 @@ impl TypeContext<'_> {
     pub(in crate::semantic::check) fn check_equality_operand_types(
         &self,
         context: &CheckContext<'_>,
-        node: NodeId,
         operands: &[(NodeId, TypedExpression)],
     ) -> Result<(), CheckStop> {
         let [(left_node, left), (right_node, right)] = operands else {
             return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
         };
         let selected = left.expression.ty();
+        if (left.reference_value || right.reference_value)
+            && self.first_non_equality_part(context, selected)?.is_none()
+        {
+            for (operand, value) in operands {
+                self.declarations
+                    .reject_reference_operand(*operand, value, selected)?;
+            }
+        }
         if right.expression.ty() != selected || right.mode != left.mode {
             return self.declarations.issue_node(
                 SemanticRule::Type5,
@@ -167,7 +166,7 @@ impl TypeContext<'_> {
         }
         if left.mode != CheckedMode::Own {
             return self.declarations.issue_node(
-                SemanticRule::Op1,
+                SemanticRule::Op7,
                 *left_node,
                 SemanticIssueKind::InvalidEqualityType {
                     mechanical_fix: super::super::repairs::value_equality_repair(
@@ -177,7 +176,7 @@ impl TypeContext<'_> {
                 },
             );
         }
-        self.require_equality_type(context, node, selected, SemanticRule::Op1)
+        self.require_equality_type(context, *left_node, selected, SemanticRule::Op7)
     }
 
     pub(in crate::semantic::check) fn require_equality_type(

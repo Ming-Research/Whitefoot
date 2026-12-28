@@ -378,6 +378,10 @@ theorem setCounts (h : Fewer g T V a b) (s : StrandId) (c : Counts) :
     Fewer g T V (a.setCounts s c) (b.setCounts s c) :=
   ⟨h.fits, h.store, h.kept, h.obj, h.strands, h.view fun m => m.setCounts s c, h.trace, h.kinds⟩
 
+theorem noteLaunch (h : Fewer g T V a b) (o : StrandId) (site : Nat) (pt : P) :
+    Fewer g T V (a.noteLaunch o site pt) (b.noteLaunch o site pt) :=
+  ⟨h.fits, h.store, h.kept, h.obj, h.strands, h.view fun m => m.noteLaunch o site pt, h.trace, h.kinds⟩
+
 theorem push (h : Fewer g T V a b) (st : Strand P) :
     Fewer g T V { a with strands := a.strands ++ [st] } { b with strands := b.strands ++ [st] } :=
   ⟨h.fits, h.store, h.kept, h.obj, by simp only [List.map_append, h.strands], h.core, h.trace, h.kinds⟩
@@ -651,6 +655,62 @@ theorem beginAtomic (h : Fewer g T V a b) (s : StrandId) (o : ObjId) :
         h.setObj ⟨l₁, l₂, (by show y.handles + 1 = x.handles + 1 + _; omega), l₄, l₅, l₆⟩
       exact .ok (set.emit s [.atomicBegin o])
 
+/-- The first machine has every handle that the ends of `os` need. -/
+def _root_.Kernel.MoreHandles.Enough (m : Machine P) (os : List ObjId) : Prop :=
+  ∀ o, os.count o ≤ m.outstanding o
+
+theorem _root_.Kernel.MoreHandles.Enough.head {m : Machine P} {o : ObjId} {os : List ObjId}
+    (h : Enough m (o :: os)) : 0 < m.outstanding o := by
+  have := h o
+  rw [List.count_cons_self] at this
+  omega
+
+/-- A begin on one object leaves each object at least the handles it had. -/
+theorem _root_.Kernel.MoreHandles.Enough.begun {m n : Machine P} {s : StrandId} {o : ObjId} {os : List ObjId}
+    (h : Enough m (o :: os)) (e : beginStatement m s o = .ok n) : Enough n os := by
+  intro i
+  have le : m.outstanding i ≤ n.outstanding i := by
+    simp only [beginStatement] at e
+    split at e
+    · rename_i ob found
+      split at e
+      · cases e
+        rw [HandleCount.outstanding_emit]
+        have written : ∀ v, (m.setObj o v).obj? o = some v := fun v => by
+          simp [HeldLive.obj?_setObj_self, found]
+        by_cases same : i = o
+        · subst same
+          rw [outstanding_some found, outstanding_some (written _)]
+          exact Nat.le_succ _
+        · unfold Machine.outstanding
+          rw [FrameStep.obj?_setObj_other m _ same]
+          exact Nat.le_refl _
+      · cases e
+    · cases e
+  have all := h i
+  rw [show o :: os = [o] ++ os from rfl, List.count_append] at all
+  omega
+
+theorem beginAll (h : Fewer g T V a b) (s : StrandId) (os : List ObjId) :
+    Res (Enough a os) (Fewer g T V) (beginStatements a s os) (beginStatements b s os) := by
+  induction os generalizing a b with
+  | nil => exact .ok h
+  | cons o os ih =>
+    simp only [beginStatements]
+    rcases (h.beginAtomic s o).out with ⟨_, _, ha, hb⟩ | ⟨_, ha, no⟩ | ⟨_, _, he, ha, hb⟩
+    · simp only [ha, hb]
+      exact .error _ _
+    · simp only [ha]
+      exact .needs _ _ fun e => no e.head
+    · simp only [ha, hb]
+      rcases (ih he).out with ⟨_, _, hm, hn⟩ | ⟨_, hm, no⟩ | ⟨_, _, hg, hm, hn⟩
+      · simp only [hm, hn]
+        exact .error _ _
+      · simp only [hm]
+        exact .needs _ _ fun e => no (e.begun ha)
+      · simp only [hm, hn]
+        exact .ok hg
+
 theorem endOne (h : Fewer g T V a b) (s : StrandId) (o : ObjId) (r : Option Place) :
     Res (0 < a.outstanding o) (Owing g T V) (endHandle a s o r) (endHandle b s o r) := by
   simp only [endHandle]
@@ -689,16 +749,6 @@ theorem endOne (h : Fewer g T V a b) (s : StrandId) (o : ObjId) (r : Option Plac
         have hidden : g.entry (.endOfLife o none) = true := h.kinds o (fun plain => same plain.1) _
         simp only [kind, Bool.false_eq_true, ↓reduceIte]
         split <;> split <;> exact .ok ⟨next, by simp [hidden]⟩
-
-/-- The first machine has every handle that the ends of `os` need. -/
-def _root_.Kernel.MoreHandles.Enough (m : Machine P) (os : List ObjId) : Prop :=
-  ∀ o, os.count o ≤ m.outstanding o
-
-theorem _root_.Kernel.MoreHandles.Enough.head {m : Machine P} {o : ObjId} {os : List ObjId}
-    (h : Enough m (o :: os)) : 0 < m.outstanding o := by
-  have := h o
-  rw [List.count_cons_self] at this
-  omega
 
 theorem _root_.Kernel.MoreHandles.Enough.tail {m n : Machine P} {s : StrandId} {o : ObjId} {r : Option Place}
     {ps : List Pending} {os : List ObjId} (h : Enough m (o :: os)) (e : endHandle m s o r = .ok (n, ps)) :
@@ -796,7 +846,7 @@ theorem life (h : Fewer g T V a b) (s : StrandId) {o : ObjId} {r : Option Place}
           · exact .error _ _
           · rename_i state _
             simp only [setRoot_without _ root, put_without _ dest]
-            cases put : Store.put _ d (some state) with
+            cases put : Store.put _ d (some state.received) with
             | none => exact .error _ _
             | some t =>
               exact .ok ⟨(he.withStore ((goneRoots_put dest put).trans (goneRoots_setRoot root _))).emit _ _, rfl⟩
@@ -898,13 +948,13 @@ theorem inOrder (h : Fewer g T V a b) (o : StrandId) (site i : Nat)
     apply ih
     exact ((h.bind _ _).key _).setCounts _ _
 
-theorem copies (h : Fewer g T V a b) (act : ActId) (i : Nat) :
-    a.store.get? (copyPlace act i) = b.store.get? (copyPlace act i) :=
-  h.get (p := copyPlace act i) (h.fits.binding act (copyName i))
+theorem copies (h : Fewer g T V a b) (act : ActId) (c : CellPart) :
+    a.store.get? (c.copy act) = b.store.get? (c.copy act) :=
+  h.get (p := c.copy act) (h.fits.binding act (copyName c.index))
 
 theorem reduce (h : Fewer g T V a b) (s : StrandId) (r : StrandReach)
-    (acts : List ActId) (i : Nat) (c : Cell) :
-    Res True (Fewer g T V) (reduceCell a s r acts i c) (reduceCell b s r acts i c) := by
+    (acts : List ActId) (c : CellPart) :
+    Res True (Fewer g T V) (reduceCell a s r acts c) (reduceCell b s r acts c) := by
   simp only [reduceCell, h.copies]
   split
   · cases gone : g.root (c.cell.redirectBy r.redirect).root with
@@ -930,16 +980,23 @@ theorem reduce (h : Fewer g T V a b) (s : StrandId) (r : StrandReach)
     · exact (h.emit _ _).write _ _ _ _
     · exact .ok (h.emit _ _)
 
+theorem reduceParts (h : Fewer g T V a b) (s : StrandId) (r : StrandReach) (acts : List ActId)
+    (cs : List CellPart) :
+    Res True (Fewer g T V) (Kernel.reduceParts a s r acts cs) (Kernel.reduceParts b s r acts cs) := by
+  induction cs generalizing a b with
+  | nil => exact .ok h
+  | cons c cs ih =>
+    simp only [Kernel.reduceParts]
+    rcases (h.reduce s r acts c).sure with ⟨_, _, ha, hb⟩ | ⟨_, _, he, ha, hb⟩ <;> simp only [ha, hb]
+    · exact .error _ _
+    · apply ih; exact he
+
 theorem reduceAll (h : Fewer g T V a b) (s : StrandId) (r : StrandReach)
     (acts : List ActId) (i : Nat) (cs : List Cell) :
     Res True (Fewer g T V) (reduceCells a s r acts i cs) (reduceCells b s r acts i cs) := by
-  induction cs generalizing a b i with
-  | nil => exact .ok h
-  | cons c cs ih =>
-    simp only [reduceCells]
-    rcases (h.reduce s r acts i c).sure with ⟨_, _, ha, hb⟩ | ⟨_, _, he, ha, hb⟩ <;> simp only [ha, hb]
-    · exact .error _ _
-    · apply ih; exact he
+  unfold reduceCells
+  rw [joinedParts_congr (fun act _ j => h.get (p := copyPlace act j) (h.fits.binding act (copyName j))) cs i]
+  exact (h.emit _ _).reduceParts s r acts _
 
 theorem results (h : Fewer g T V a b) (s : StrandId) (r : StrandReach) (ids : List StrandId) :
     Res True (Fewer g T V) (joinResults a s r ids) (joinResults b s r ids) := by
@@ -1214,7 +1271,7 @@ the second machine's store after the row's accesses, `st` the strand. -/
 def CtlClear (a : Machine P) (t : Store) (st : Strand P) : Control P → Prop
   | .share o _ _ => 0 < a.outstanding o
   | .close p _ _ => ∀ o, t.get? (st.reached p) = some (.owned (.handle o)) → 0 < a.outstanding o
-  | .atomicBegin o _ _ => 0 < a.outstanding o
+  | .atomicBegin o hd _ => Enough a (hd.held o)
   | .atomicEnd _ => Enough a st.holding
   | _ => True
 
@@ -1336,12 +1393,12 @@ theorem ctlOverlap (ms : List (P × List (String × Held))) (cs : List Cell) (ne
   simp only [applyControl, h.counts, StepCongr.changeSteps_reach]
   split
   · obtain ⟨hp, hi⟩ := hc.start st.id f.origin c.sites cs st.reach 0 ms
-    apply hp.install
+    apply (hp.noteLaunch _ _ _).install
     rw [hi]
     rfl
   · obtain ⟨hp, hi⟩ := hc.inOrder f.origin c.sites 0 ms
     rw [hi]
-    exact (hp.emit _ _).install rfl
+    exact ((hp.emit _ _).noteLaunch _ _ _).install rfl
 
 theorem ctlCreate (new : ∀ o : ObjId, ¬ o.2 < (b.counts o.1).creations → Unborn g o)
     (kind : ObjKind) (w : Owned → List ObjId) (v : Owned) (d : Place) (next : P) :
@@ -1399,14 +1456,14 @@ theorem ctlScopeExit (ends : List String) (rel : List (Place × (Owned → List 
   · exact .stops
 
 theorem ctlAtomicBegin (o : ObjId) (hd : Atomic) (next : P) :
-    Ans g T V (0 < a.outstanding o) (applyControl env a { st with steps := k } f fs (.atomicBegin o hd next) xs es)
+    Ans g T V (Enough a (hd.held o)) (applyControl env a { st with steps := k } f fs (.atomicBegin o hd next) xs es)
       (applyControl env b st f fs (.atomicBegin o hd next) xs es) := by
   simp only [applyControl, StepCongr.changeSteps_reach]
   by_cases ht : (!st.reach.holding.isEmpty) = true
   · erw [ite_eq_left ht, ite_eq_left ht]
     exact .stops
   · erw [ite_eq_right ht, ite_eq_right ht]
-    rcases (h.beginAtomic st.id o).out with ⟨_, _, hl, hr⟩ | ⟨_, hl, no⟩ | ⟨_, _, he, hl, hr⟩
+    rcases (h.beginAll st.id (hd.held o)).out with ⟨_, _, hl, hr⟩ | ⟨_, hl, no⟩ | ⟨_, _, he, hl, hr⟩
     · simp only [hl, hr]
       exact .stops
     · simp only [hl]
@@ -1464,9 +1521,9 @@ theorem ctlInput (d : Place) (next : P) :
   · exact .stops
   · exact (he.setCounts _ _).install rfl
 
-theorem ctlEnd (fn : HostFn) (args : List Owned) (status : Held) :
-    Ans g T V clear (applyControl env a { st with steps := k } f fs (.endExecution fn args status) xs es)
-      (applyControl env b st f fs (.endExecution fn args status) xs es) := by
+theorem ctlEnd (fn : HostFn) (args : List Owned) (status : Held) (dest : Option Place) :
+    Ans g T V clear (applyControl env a { st with steps := k } f fs (.endExecution fn args status dest) xs es)
+      (applyControl env b st f fs (.endExecution fn args status dest) xs es) := by
   simp only [applyControl, h.counts]
   split
   · exact .stops
@@ -1493,7 +1550,7 @@ theorem control (new : ∀ o : ObjId, ¬ o.2 < (b.counts o.1).creations → Unbo
   | atomicEnd => exact h.ctlAtomicEnd env st k f fs xs es _
   | host => exact h.ctlHost env st k f fs xs es _ _ _ _ _ _
   | input => exact h.ctlInput env st k f fs xs es _ _
-  | endExecution => exact h.ctlEnd env st k f fs xs es _ _ _
+  | endExecution => exact h.ctlEnd env st k f fs xs es _ _ _ _
 
 end
 
@@ -1610,7 +1667,7 @@ end
 def _root_.Kernel.MoreHandles.AtomicClear (g : Gone) (b : Machine P) (o : ObjId) (hd : Atomic)
     (seen : List (Held × Nat)) : Prop :=
   (∀ p, hd.words[seen.length]? = some p → g.root p.root = false) ∧
-    (hd.words[seen.length]? = none → ∀ v reads, evalTest [o] (hd.test (seen.map (·.1))) b.store [] =
+    (hd.words[seen.length]? = none → ∀ v reads, evalTest (hd.held o) (hd.test (seen.map (·.1))) b.store [] =
       .ok (v, reads) → ∀ x ∈ reads, g.root x.place.root = false)
 
 theorem claimCount (h : Fewer g T V a b) (w : ObjId) :
@@ -1658,10 +1715,10 @@ theorem atomic (h : Fewer g T V a b) (st : Strand P) (k : Nat) (o : ObjId) (hd :
     simp only [atomicStep, word, h.busy]
     split
     · exact .stops
-    · have t := test (g := g) [o] (hd.test (seen.map (·.1))) b.store []
+    · have t := test (g := g) (hd.held o) (hd.test (seen.map (·.1))) b.store []
       rw [← h.store] at t
-      generalize left : evalTest [o] (hd.test (seen.map (·.1))) a.store [] = x at t ⊢
-      generalize right : evalTest [o] (hd.test (seen.map (·.1))) b.store [] = y at t ⊢
+      generalize left : evalTest (hd.held o) (hd.test (seen.map (·.1))) a.store [] = x at t ⊢
+      generalize right : evalTest (hd.held o) (hd.test (seen.map (·.1))) b.store [] = y at t ⊢
       cases t with
       | error => exact .stops
       | needs _ y names =>

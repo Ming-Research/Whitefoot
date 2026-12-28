@@ -130,7 +130,7 @@ theorem headIdentitiesKept : HeadIdentitiesKept := by
     exact pack hr hv (.edge p st (by rw [hinto]; exact List.mem_singleton.2 rfl) hst) hk
   | join _ j fork ins i p acts st b b' prior out hinto hi hst hr hacts =>
     refine Or.inr fun w hw => ?_
-    obtain ⟨u, hu, rfl⟩ := hw
+    obtain ⟨u, hu, _, rfl⟩ := hw
     have hm := List.mem_of_getElem? hi
     obtain ⟨h1, h2⟩ := hf.join _ _ _ _ _ _ _ hinto hm hst
     obtain ⟨hs, hw'⟩ := acts_ok hl acts st (formed hr hst) h1

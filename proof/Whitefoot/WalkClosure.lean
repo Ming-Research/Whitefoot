@@ -32,8 +32,8 @@ deriving instance DecidableEq for Counts
 
 /-! ## Comparing machines
 
-An object's walk, a pending release, an atomic statement or a cell's
-family may hold a function. The comparisons here decline these cases;
+An object's walk, a pending release, an atomic statement, a cell's family or
+the elements a cell stands for may hold a function. The comparisons here decline these cases;
 `Machine.compareWith` takes how to compare them. -/
 
 /-- Whether two lists are alike element by element under `f`. -/
@@ -56,6 +56,11 @@ def Pending.sameB : Pending → Pending → Bool
   | .drop a, .drop a' => decide (a = a')
   | _, _ => false
 
+/-- Compare redirects, except of cells that stand for elements. -/
+def redirectSameB : CellPlaces × Place → CellPlaces × Place → Bool
+  | (⟨p, none⟩, q), (⟨p', none⟩, q') => decide (p = p') && decide (q = q')
+  | _, _ => false
+
 /-- The fields shared by the raw and normalized strand comparisons. -/
 def Strand.compareWith [DecidableEq P] (mode : List (Frame P) → Mode P → Mode P → Bool)
     (pending : Pending → Pending → Bool)
@@ -64,7 +69,7 @@ def Strand.compareWith [DecidableEq P] (mode : List (Frame P) → Mode P → Mod
     listSameB pending x.pending y.pending && decide (x.holding = y.holding) &&
     decide (x.readOnly = y.readOnly) && decide (x.completed = y.completed) &&
     decide (x.member = y.member) && decide (x.starter = y.starter) &&
-    decide (x.redirect = y.redirect) && decide (x.within = y.within) &&
+    listSameB redirectSameB x.redirect y.redirect && decide (x.within = y.within) &&
     decide (x.withinReadOnly = y.withinReadOnly) && decide (x.resultTo = y.resultTo) &&
     decide (x.result = y.result) && walk x.resultRelease y.resultRelease && decide (x.steps = y.steps)
 
@@ -78,7 +83,7 @@ def Machine.compareWith [DecidableEq P] (strand : Strand P → Strand P → Bool
     decide (m.endedByHost = n.endedByHost) && decide (m.shared = n.shared) &&
     decide (m.hostDone = n.hostDone) && decide (m.ends = n.ends) && walks m.walks n.walks &&
     decide (m.origins = n.origins) && decide (m.members = n.members) &&
-    decide (m.endedBindings = n.endedBindings)
+    decide (m.endedBindings = n.endedBindings) && decide (m.launches = n.launches)
 
 private theorem eq_of_listSameB {α : Type} {f : α → α → Bool}
     (hf : ∀ {x y}, f x y = true → x = y) {xs ys : List α}
@@ -92,6 +97,14 @@ private theorem eq_of_listSameB {α : Type} {f : α → α → Bool}
       simp only [listSameB, Bool.and_eq_true] at h
       obtain ⟨he, ht⟩ := h
       rw [hf he, ih ht]
+
+theorem redirect_eq_of_sameB {xs ys : List (CellPlaces × Place)}
+    (h : listSameB redirectSameB xs ys = true) : xs = ys := by
+  refine eq_of_listSameB (fun {x y} same => ?_) h
+  obtain ⟨⟨p, e⟩, q⟩ := x
+  obtain ⟨⟨p', e'⟩, q'⟩ := y
+  cases e <;> cases e' <;> simp [redirectSameB] at same ⊢
+  exact same
 
 theorem Mode.eq_of_sameB [DecidableEq P] {x y : Mode P} (h : x.sameB y = true) :
     x = y := by

@@ -1,0 +1,26 @@
+fn f(ys: &[u64], ps: &[u64], qs: &[u64], c: Bool, d: Bool) -> r: unit reads(ys), reads(ps), reads(qs) contract {
+  requires ys^.len <= ps^.len;
+} {
+  doc "The run qs may be empty.";
+  let a = ys;
+  if c {
+    set a = ps;
+  } else {
+    set a = qs;
+  }
+  let b = ys;
+  if d {
+    set b = ps;
+  } else {
+    set b = qs;
+  }
+  let one = a^.len;
+  let two = b^.len;
+  let least = ys^.len;
+  invariant both: least + least <= one + two;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

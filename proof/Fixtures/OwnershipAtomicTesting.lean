@@ -4,7 +4,7 @@ import Fixtures.OwnershipAtomic
 # Testing the realization of further handles and atomic statements (#1223)
 
 Programs beside those of `OwnershipAtomic`, each judged against the active
-draft's rules and the construct table, not against the model's own output.
+specification's rules and the construct table, not against the model's own output.
 
 - A program that meets the relation's decidable premises (`accepted`,
   `programFormed`, `callsTyped`) has a walk with no finding that ends with
@@ -81,8 +81,8 @@ def endNamesOther : Lowered := { prog := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.init "z" (.leaf (lit (u 5)))] [2],
       nd [.formRef "w" (B "z")] [3],
-      nd [.atomicBegin "v" (B "h") []] [4],
-      nd [.call 1 [.own (mv (B "h"))] [] none false] [5],
+      nd [.atomicBegin "v" (B "h") {}] [4],
+      nd [.call 1 [.own (mv (B "h"))] [] [] false] [5],
       nd [.atomicEnd "w"] [6],
       nd [.scopeExit [["w"]]] [7],
       nd [.assign (via "v") (.leaf (lit (u 1))), .scopeExit []] [8],
@@ -103,15 +103,15 @@ def returnLeavesOpen : Lowered := { prog := [
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.handle "g" (B "h")] [2],
-      nd [.call 1 [.own (mv (B "g"))] [] none false] [3],
-      nd [.atomicBegin "w" (B "h") []] [4],
+      nd [.call 1 [.own (mv (B "g"))] [] [] false] [3],
+      nd [.atomicBegin "w" (B "h") {}] [4],
       nd [.atomicEnd "w"] [5],
       nd [.scopeExit [["w"]]] [6],
       nd [.scopeExit [["h", "g"]]] [7],
       nd [retStatus 0] []] },
   { params := [("cell", "Shared", .own)], locals := [("v", "u64", .ref)],
     nodes := [
-      nd [.atomicBegin "v" (B "cell") []] [1],
+      nd [.atomicBegin "v" (B "cell") {}] [1],
       nd [.scopeExit [["cell"]]] [2],
       nd [retUnit] []] }] }
 
@@ -126,8 +126,8 @@ def nestedStatements : Body T :=
   { locals := [("h", "Shared", .own), ("v", "u64", .ref), ("w", "u64", .ref)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
-      nd [.atomicBegin "w" (B "h") []] [3],
+      nd [.atomicBegin "v" (B "h") {}] [2],
+      nd [.atomicBegin "w" (B "h") {}] [3],
       nd [.atomicEnd "w"] [4],
       nd [.scopeExit [["w"]]] [5],
       nd [.scopeExit [["h"]]] [6],
@@ -141,7 +141,7 @@ def oneArmEnds : Body T :=
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.init "more" (.leaf (lit (bool true)))] [2],
-      nd [.atomicBegin "v" (B "h") []] [3],
+      nd [.atomicBegin "v" (B "h") {}] [3],
       nd [.branch (B "more")] [4, 6],
       nd [.atomicEnd "v"] [5],
       nd [.scopeExit [["v"]]] [7],
@@ -157,7 +157,7 @@ def openOnBackedge : Body T :=
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.init "i" (.leaf (lit (u 0))), .init "more" (.leaf (lit (bool true)))] [2],
       nd [.branch (B "more")] [3, 4] none (some "i"),
-      nd [.atomicBegin "v" (B "h") []] [] (some 2),
+      nd [.atomicBegin "v" (B "h") {}] [] (some 2),
       nd [.scopeExit [["h", "i", "more"]]] [5],
       nd [retStatus 0] []] }
 
@@ -174,8 +174,8 @@ def calleeWritesState : Lowered := { prog := [
   { locals := [("h", "Shared", .own), ("v", "u64", .ref)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
-      nd [.call 1 [.ref (via "v")] [via "v"] none false] [3],
+      nd [.atomicBegin "v" (B "h") {}] [2],
+      nd [.call 1 [.ref (via "v")] [via "v"] [] false] [3],
       nd [.atomicEnd "v"] [4],
       nd [.scopeExit [["v"]]] [5],
       nd [.scopeExit [["h"]]] [6],
@@ -193,12 +193,12 @@ def statementThroughRefParam : Lowered := { prog := [
   { locals := [("h", "Shared", .own)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.call 1 [.ref (B "h")] [] none false] [2],
+      nd [.call 1 [.ref (B "h")] [] [] false] [2],
       nd [.scopeExit [["h"]]] [3],
       nd [retStatus 0] []] },
   { params := [("p", "Shared", .ref)], locals := [("v", "u64", .ref)], row := [rowReads "p"],
     nodes := [
-      nd [.atomicBegin "v" (via "p") []] [1],
+      nd [.atomicBegin "v" (via "p") {}] [1],
       nd [.assign (via "v") (.leaf (lit (u 3))), .scopeExit []] [2],
       nd [.atomicEnd "v"] [3],
       nd [.scopeExit [["v"]]] [4],
@@ -217,7 +217,7 @@ def statementInLoop : Lowered := { prog := [
       nd [.init "i" (.leaf (lit (u 0))), .init "more" (.leaf (lit (bool true))),
         .init "again" (.leaf (lit (bool true)))] [2],
       nd [.branch (B "more")] [3, 8] none (some "i"),
-      nd [.atomicBegin "v" (B "h") []] [4],
+      nd [.atomicBegin "v" (B "h") {}] [4],
       nd [.assign (via "v") (.leaf (lit (u 1))), .scopeExit []] [5],
       nd [.atomicEnd "v"] [6],
       nd [.scopeExit [["v"]]] [7],
@@ -241,14 +241,14 @@ def leavesBlock (straight : Bool := false) : Lowered := { prog := [
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.init "yes" (.leaf (lit (bool true))), .init "no" (.leaf (lit (bool false)))] [2],
-      nd [.call 1 [.ref (B "h"), .own (bare (B "yes"))] [] none false] [3],
-      nd [.call 1 [.ref (B "h"), .own (bare (B "no"))] [] none false] [4],
+      nd [.call 1 [.ref (B "h"), .own (bare (B "yes"))] [] [] false] [3],
+      nd [.call 1 [.ref (B "h"), .own (bare (B "no"))] [] [] false] [4],
       nd [.scopeExit [["h", "yes", "no"]]] [5],
       nd [retStatus 0] []] },
   { params := [("p", "Shared", .ref), ("early", "bool", .own)],
     locals := [("v", "u64", .ref), ("step", "u64", .own), ("w", "u64", .ref)], row := [rowReads "p"],
     nodes := [
-      nd [.atomicBegin "v" (via "p") []] [1],
+      nd [.atomicBegin "v" (via "p") {}] [1],
       nd [.branch (B "early")] [2, 5],
       nd [.atomicEnd "v"] [if straight then 4 else 3],
       nd [.scopeExit [["v"]]] [4],
@@ -257,7 +257,7 @@ def leavesBlock (straight : Bool := false) : Lowered := { prog := [
       nd [.atomicEnd "v"] [7],
       nd [.scopeExit [["v"]]] [8],
       nd [.init "step" (.leaf (lit (u 2)))] [9],
-      nd [.atomicBegin "w" (via "p") []] [10],
+      nd [.atomicBegin "w" (via "p") {}] [10],
       nd [.atomicEnd "w"] [11],
       nd [.scopeExit [["w"], ["step"]]] [12],
       nd [.scopeExit [["early"]]] [13],
@@ -275,7 +275,7 @@ def branchAndLoopInBlock : Lowered := { prog := [
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.init "i" (.leaf (lit (u 0))), .init "more" (.leaf (lit (bool true)))] [2],
-      nd [.atomicBegin "v" (B "h") []] [3],
+      nd [.atomicBegin "v" (B "h") {}] [3],
       nd [.branch (B "more")] [4, 5],
       nd [.assign (via "v") (.leaf (lit (u 1))), .scopeExit []] [6],
       nd [.assign (via "v") (.leaf (lit (u 2))), .scopeExit []] [6],
@@ -300,22 +300,22 @@ def updateWhileWaiting : Lowered := { prog := [
       nd [.share "h" (.leaf (lit (strct [strct [u 1], u 2]))) "Outer"] [1],
       nd [.handle "g" (B "h")] [2],
       nd [.start 1 [mv (B "g")] none] [3],
-      nd [.atomicBegin "v" (B "h") []] [4],
+      nd [.atomicBegin "v" (B "h") {}] [4],
       nd [.update (via "v") 2 [] []] [5],
       nd [.atomicEnd "v"] [6],
       nd [.scopeExit [["v"]]] [7],
       nd [.join] [8],
       nd [.scopeExit [["h", "g"]]] [9],
       nd [retStatus 0] []] },
-  { params := [("h", "Shared<Outer>", .own)], locals := [("v", "Outer", .ref)], result := some "unit",
+  { params := [("h", "Shared<Outer>", .own)], locals := [("v", "Outer", .ref)], results := ["unit"],
     nodes := [
-      nd [.atomicBegin "v" (B "h") []] [1],
+      nd [.atomicBegin "v" (B "h") {}] [1],
       nd [.atomicEnd "v"] [2],
       nd [.scopeExit [["v"]]] [3],
       nd [.scopeExit [["h"]]] [4],
       nd [retUnit] []] },
-  { params := [("old", "Outer", .own)], result := some "Outer",
-    nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+  { params := [("old", "Outer", .own)], results := ["Outer"],
+    nodes := [nd [.ret [.leaf (mv (B "old"))] none] []] }] }
 
 #eval expectNone "an update of the whole state while a strand waits"
   (walksClean "update while waiting" updateWhileWaiting ++
@@ -351,7 +351,7 @@ def beginOnMoved : Body T :=
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.init "g" (.leaf (mv (B "h")))] [2],
-      nd [.atomicBegin "v" (B "h") []] [3],
+      nd [.atomicBegin "v" (B "h") {}] [3],
       nd [.atomicEnd "v"] [4],
       nd [.scopeExit [["v"]]] [5],
       nd [.scopeExit [["h", "g"]]] [6],
@@ -367,7 +367,7 @@ def ownBinding : Body T :=
   { locals := [("h", "Shared", .own), ("v", "u64", .own)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       nd [.atomicEnd "v"] [3],
       nd [.scopeExit [["v"]]] [4],
       nd [.scopeExit [["h"]]] [5],
@@ -378,7 +378,7 @@ def paramBinding : Body T :=
   { params := [("v", "u64", .ref)], locals := [("h", "Shared", .own)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       nd [.atomicEnd "v"] [3],
       nd [.scopeExit [["v"]]] [4],
       nd [.scopeExit [["h"]]] [5],
@@ -389,10 +389,10 @@ def twoWithOneBinding : Body T :=
   { locals := [("h", "Shared", .own), ("v", "u64", .ref)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       nd [.atomicEnd "v"] [3],
       nd [.scopeExit [["v"]]] [4],
-      nd [.atomicBegin "v" (B "h") []] [5],
+      nd [.atomicBegin "v" (B "h") {}] [5],
       nd [.atomicEnd "v"] [6],
       nd [.scopeExit [["v"]]] [7],
       nd [.scopeExit [["h"]]] [8],
@@ -406,7 +406,7 @@ def endOnBackedge : Body T :=
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.init "i" (.leaf (lit (u 0))), .init "more" (.leaf (lit (bool false)))] [2],
       nd [.branch (B "more")] [3, 6] none (some "i"),
-      nd [.atomicBegin "v" (B "h") []] [4],
+      nd [.atomicBegin "v" (B "h") {}] [4],
       nd [.atomicEnd "v"] [5] (some 2),
       nd [.scopeExit [["v"]]] [6],
       nd [.scopeExit [["h", "i", "more"]]] [7],
@@ -426,5 +426,36 @@ def endOnBackedge : Body T :=
     problem (!paramBinding.atomicsFormed) "a statement binding that is a parameter is formed" ++
     problem (!twoWithOneBinding.atomicsFormed) "two statements with one binding are formed" ++
     problem (!endOnBackedge.atomicsFormed) "an end on a backedge is formed")
+
+/-! ## A reference into the state that outlives the statement -/
+
+/-- `main` puts a reference into the state in `r` and writes through it, while
+`wait_until_set` may wait for the same object. `r` stays in scope after the
+statement and is read after it, bound again to a local first or not [SHARE-2,
+REF-2]. The analysis and the machine agree on which references are valid at every
+machine of every interleaving. -/
+def outlives (again : Bool) : Lowered := { guards := [((1, valueW), nonzero)], prog := [
+  { locals := [("h", "Shared", .own), ("g", "Shared", .own), ("k", "unit", .own), ("z", "u64", .own), ("y", "u64", .own),
+      ("v", "u64", .ref), ("r", "u64", .ref)],
+    nodes := [
+      nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
+      nd [.init "z" (.leaf (lit (u 7)))] [2],
+      nd [.handle "g" (B "h")] [3],
+      nd [.start 1 [mv (B "g")] (some "k")] [4],
+      nd [.atomicBegin "v" (B "h") {}] [5],
+      nd [.formRef "r" (via "v")] [6],
+      nd [.assign (via "r") (.leaf (lit (u 1))), .scopeExit []] [7],
+      nd [.atomicEnd "v"] [8],
+      nd [.scopeExit [["v"]]] [9],
+      nd (if again then [.formRef "r" (B "z")] else []) [10],
+      nd [.init "y" (.leaf (bare (via "r")))] [11],
+      nd [.joinOne "k"] [12],
+      nd [.scopeExit [["h", "g", "k", "z", "y", "r"]]] [13],
+      nd [retStatus 0] []] }, firstWait] }
+
+#eval expectNone "a reference into the state that outlives the statement"
+  (walksClean "bound again" (outlives true) ++
+    problem ((checkWalk (outlives true)).atomic) "no strand waiting at an atomic statement" ++
+    problem (!accepted cells noFacts (outlives false).prog) "its use after the statement is accepted")
 
 end OwnFixture

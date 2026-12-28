@@ -1,10 +1,25 @@
 # Who gives each premise of the safety composition
 
+Each work writes only its own numbered note in `S5-PREMISES/`. To
+correct another note or this record, give its file, heading and the sentence
+or row to replace, then give the replacement in the correcting work's own
+note. The later correction takes precedence. Search the numbered notes for
+the premise or passage when reading its current account.
+
+For the premise and ownership tables, use the original columns under
+`New rows` or `Changed rows`. Start each row with the premise or item as
+this record spells it. To find an owner, read the `Owner` column, then the
+owner's note and any later correction. This record and its notes are
+deleted when item 516 merges.
+
 `chaptersGiveSafety` (`proof/Whitefoot/SafetyProof.lean`) proves SAFE-1 to
-SAFE-3 of one accepted program from `ChapterPremises`
-(`proof/Whitefoot/SafetyPremises.lean`) and four statements:
-`OwnershipStepsProgress`, which is proved, and `CallStepsProgress`,
-`StepStaysCovered` and `ChapterTwelveRaceFree`, which are open. This record says of each premise what gives it: a
+SAFE-3 of one accepted program from `ChapterPremises` and seven statements
+of the proof blocks. Those statements give ownership and call progress,
+state coverage, race freedom, typed event reads, and well-typed and formed
+row ends. [1879](S5-PREMISES/1879.md) records
+the premises of the composition, and [2066](S5-PREMISES/2066.md) records
+the proof of `CallStepsProgress`. The current statement inventory comes
+from `lake exe theorems`. This record says of each premise what gives it: a
 statement of the draft model (named with its status, proved or open), an item that
 owes the proof, or a statement nobody has written yet and the item that
 writes it. The items of the second table cite it as the boundary between
@@ -14,29 +29,6 @@ An item "owes" a premise when its result is a proof of it for the code and
 the views that the reader of item 762 gives (`Reader`, `Safety.lean`). Until
 then the safety of an accepted program is not proved; no premise here is a
 condition of acceptance.
-
-## Where changes are written
-
-This file is not edited any more; it is deleted, with the directory
-`S5-PREMISES/`, when item 516 merges. An item writes the rows and the text it
-changes or adds in a file of its own, `S5-PREMISES/<item>.md`.
-
-- A row goes in a table with the columns of the table it belongs to (`Premise`,
-  `What it says or what gives it`, `Owner`; or `Item`, `Owns`, `Leaves to`),
-  under `New rows` or `Changed rows`. It begins with the premise or item as
-  this file spells it.
-- Text goes in a section of the same file that names the heading and the first
-  words of the paragraph it replaces, or says that it is new.
-- What an item's file gives overrides this file. The current row or paragraph
-  is the one that no other file supersedes.
-- After merging main, an item searches this file and `S5-PREMISES/` for each
-  premise, item and paragraph its own file names. Where another item's file,
-  or an edit of this file newer than its own file, changed one, its file gives
-  the whole current row or paragraph and links the other. Two files that give
-  one row, neither linking the other, are not reconciled; the next item that
-  changes the row reconciles them.
-- To find who owes a premise, read the `Owner` column here, then that item's
-  file, then search `S5-PREMISES/` for the premise's name.
 
 ## How the work is divided
 
@@ -63,7 +55,8 @@ queue, one blocked part would hold back all of them, and one review would be
 very large. With one item for the statements and two for the proofs, four of
 the pieces would still queue in one item, while the five items read only each
 other's statements and none waits for another. Of the last piece #1914 proved
-what a step of another strand keeps, and #2021 and #2011 have the rest, so
+what a step of another strand keeps, #2021 the rest of `OthersAndAtomic`, and
+#2011 has what is of an object's state, so
 that work that needs only that does not wait for them.
 
 ## The premises
@@ -114,7 +107,7 @@ chapter 7's relation, whose bodies name at most one result (#1891).
 | the objects atomic statements hold live (`StatementObjectsLiveTo` in `RunPremises`), which no field states | `reached_of_realizes` (proved), from `realizes`, `holds`, `constants`, `handles`, `walks` and `starts` | those fields |
 | `realizes`, `LawfulCells` | L3's type property table; no statement of the model gives them | #1225 |
 | `realizes`, that each value written has its type's shape (`fitsF`) | the construct table's rows: an enum's value carries no heap flag. A map's value has a shape only where its element type is an entry's (`TypeCells.entryType`), which `PropertyTable.lean` gives as `Option`; `LawfulCells` does not ask it | #1225 |
-| `holds` | `ProvesHoldsOfCover` (L8, proved) from its three premises: `RunningCovered`, `LocalDerivationSound` and `QueryAgrees` (below) | #1880 |
+| `holds` | `ProvesHoldsOfCover` (L8, proved) from its three premises: `RunningCovered`, `LocalDerivationSound` and `QueryAgrees` (below); that is of the executions that take no parallel group's permission, since the states need not cover an overlapped member's arrival | #1880; #2118: in an execution that takes a permission |
 | `constants` | L3's folded constants | #762 |
 | `attempts` | `RowsAttemptTheirNode`: each access a row attempts, completed or stuck, is its node's next, and each selection whose operand is read took the variant its event names. `attempts_of_realized` gives it of the rows that complete without a claim; `stepRealizes` is true of a stuck row, so it does not follow from `realizes` there | #1225 |
 | `headers` | `HeadersMatchTheirStatements`: an atomic statement's header is read-only as its handle is, and its guard's reads are the statement's; `controlMatches` compares neither | #1225 |
@@ -135,7 +128,7 @@ own and those of controls the relation does not admit.
 | `realizes`, `NodeRealized` at each placed point | the construct table's rows | #1225 |
 | `realizes`, `DestinationsRealized` | the same rows, with the nodes' paths read from one program | #1225, with #762's view |
 | `structural` | `ControlCellsStructural`: the rows' continuations. `BodyView.numbered` is the structural graph's and a clause of `viewsAgree` | #1225; `numbered` #762 |
-| `members` | `MembersRealized`: the rows' points inside a member and at its end. The witness reads both classes from a point of the source: `SourcePt.phase` is `memberReturnPhase` at a member's end, and a point where a member executes carries the caller its operands are read for (`SourcePt.caller`, set by `Site.entry`). The site alone does not tell: `SiteCode.siteAt` also gives it for the point that launches the run, which is no member's | #1225 for the rows, #762 for the classes |
+| `members` | `MembersRealized`: the rows' points inside a member and at its end. The witness reads both classes from a point of the source: `SourcePt.returnsMember` holds at a member's end, whose phase is `discardPhase` where the statement releases its call's results and `memberReturnPhase` where it does not, and a point where a member executes carries the caller its operands are read for (`SourcePt.caller`, set by `Site.entry`). The site alone does not tell: `SiteCode.siteAt` also gives it for the point that launches the run, which is no member's | #1225 for the rows, #762 for the classes |
 | `values`, `exact` | L3's typing of values; no statement of L3 speaks of a machine's values | #1879 |
 | `ReturnsLeaveNoReleaseWork`, `DestinationsExist` | the composition derives them from `OwnershipStepsProgress` | none of their own |
 | `ChildrenJoinedBeforeLeave` | the composition derives it from chapter 12's `stops` | none of its own |
@@ -148,21 +141,21 @@ own and those of controls the relation does not admit.
 | `laws`: `theory_sound`, `theory_sup`, `sup_holds` | L9's theory step | #1205 |
 | `laws`: `row_facts`, `row_cmp`, `row_truth`, `row_query`, `row_facts_names`, `row_facts_stable`, `projection_row_slots` | L5's operation table | #1880 |
 | `laws`: `measure_facts_names`, `measure_facts_stable`, `measures`, `measure_inside`, `element_len` | L3's measures | #1880 |
-| `laws`: `truth_variants`, `ranges`, `variants`, `variants_distinct`, `range_ordered`, `parts`, `const_bounds`, `const_names`, `int_no_referent`, `same_ty`, `same_ty_refl`, `steps_fields`, `steps_payloads` | L3's types and constants | #1880 |
+| `laws`: `truth_variants`, `ranges`, `variants`, `variants_distinct`, `range_ordered`, `parts`, `const_bounds`, `const_names`, `int_no_referent`, `int_no_element`, `int_no_field`, `int_no_payload`, `same_ty`, `same_ty_refl`, `steps_fields`, `steps_payloads` | L3's types and constants | #1880 |
 | `laws`: `layout_stable`, `layout_apart`, `slots_apart`, `slots_beside`, `part_slots`, `lookup_reads`, `slot_outside`, `projection_slots` | L3's layouts | #1880 |
 | `sound` | `DerivesSound`: L9's composition | #1205 |
 | `ordered` | `SymCode.Ordered`: `piecesDescribe` gives it from the statements below. That each transfer is formed is a condition of acceptance (`unformedSteps`), and `codeFormed_of` gives `CodeFormed` from the two | #1881, from them |
 | `noMember`, `describes` and `stops` | for an execution that reaches no parallel group: every arrival is a symbolic run's, and no strand is stuck for a reason of an operation's, one waiting at the guard of an atomic statement among them. `piecesDescribe` gives both from the statements below | #1881, from them |
 | `inOrder` | the same for an execution that reaches a parallel group and runs its members in order on the strand that reached it. A member runs in an activation of its own at points the symbolic code does not name (`proof/Fixtures/OverlapStates.lean`) | #1915 |
-| `overlapped` | the same for an execution that takes a group's permission | #893, once the owner has chosen what SAFE-2 says of it |
+| `overlapped` | for an execution that takes a group's permission, only that no strand is stuck for a reason of an operation's. SAFE-2 does not speak of such an execution, and nothing says that its arrivals are symbolic runs' | #893 |
 
-`DescribedRunsCovered` (L8, proved) then covers every ready strand, given
-`StepStaysCovered` (L8, open).
+`DescribedRunsCovered` (L8, proved) then covers every ready strand of an
+execution that `inOrder` describes, given `StepStaysCovered` (L8, open).
 
 ### The pieces of `ordered` and `noMember`
 
 `PiecesDescribe` (`proof/Whitefoot/DescribeStatements.lean`, proved as
-`piecesDescribe`) concludes `SymCode.Ordered` and `DescribedKind NoMember`. It
+`piecesDescribe`) concludes `SymCode.Ordered` and `DescribedInOrder`. It
 takes the nine statements and the fields of `DescribePremises` that follow,
 and nothing else.
 
@@ -175,7 +168,8 @@ and nothing else.
 | `AcceptedOperationsDefined` | acceptance excludes every site that is undefined (open) | #2002 |
 | `EntriesAndReturns` | an activation's first arrival is a run from its entry, and a return's, of a call that runs a body or of one made in place, a run from the call's continuation: `CallReturned`, with `writesAlike` and `shownAlike`, and the source of each referent the clauses read (`ReturnSelectionSource`); of a call made in place also `rowExecuted` and `rowAgrees` (open) | #1912 |
 | `JoinsAndHeaders` | the machine's record keeps the edge a join took, and a header is reached as its invariants' batches assume (open) | #1913 |
-| `OthersAndAtomic` | other sources leave what a state reads as it was, and an atomic statement's state gets a root of its own (open) | #2021 |
+| `OthersAndAtomic` | other sources leave what a state reads as it was, and an atomic statement's state gets a root of its own (proved, [2021.md](S5-PREMISES/2021.md)) | #2021 |
+| `GuardedStatesTyped` | where a strand waits for an object no other strand holds, the object's state is a value of the type the statement's act names and satisfies the invariants that type carries (open) | #2011 |
 | `ObjectStatesKept` | the state of an object no strand holds satisfies the invariants of its type (open). The induction of `piecesDescribe` carries it; it is no assumption | #2011 |
 | `DescribePremises.accepts` | the program is accepted | none: a hypothesis of SAFE-1 to SAFE-3 |
 | `DescribePremises.reads` | the reading is true of the program's records (`Reader.Reads`, `StateReading.lean`). Its rows run the operation table at the table's value rows (`table`). Its types are those the source writes, and the source is well typed by them where a value is passed on (`TypesRead`, `StateTypes.lean`). A type the source fixes and the reading does not give is refused, so a reading owes a type for every binding, literal and place of a program and knows every step a place selects by; a borrow's type refers to its place's. Of an operation row, a construction, a result list and an object's creation it asks that the value made be of the expression's type. A type name the setting does not read, of a struct for one, is tied by its uses alone. Its rows and its setting select the same places (`PlacesRead`, `StatePlaces.lean`): at each step of each place the source writes, the index of a field and of a payload field, the slot of a subscript with the path to it, the value of a measure and the cell a run is formed by; and so the tag and fields of a constructed, matched or destructured value, the fields of a result list, what a propagation passes on (`outcome`) and the bindings `release` and `remaining` name. The rows ask for a field, an arm's variant, a subscript cell and a measure by where the source writes it (`RowParams.step`, `.arm`, `.subscript`, `.measure`), and the reader answers by the type there. So a reader must keep the places of different files apart. The page selector is read apart from a field: a reading owes the type of each page's place and borrow (`exprTy`), with a proof that one map gives those types, each of the paged type's elements (`PageTypes`), and no answer of the rows at the selector. The rows have no form that reads a page count, so `p.pages.len` has its type by its form and stops outside the model. `operation` is tied by `table`, `callee` by the declarations, the types and these conditions, and `constant` is read by the rows and the symbolic code alike; no act of a state depends on `readOnlyTarget` or `resultRelease`, so nothing is asked of them here. Its effect rows (`rowWrites`, `rowPaths`), references to runs and call graph (`component`) are those the source writes. An entry's selection is the one its tokens write at the type it is taken from, a segment, a page or a window's part by the setting's cells (`rangeCells`), and `rowSlots` gives the slots those cells do (`RowRegion.Selects`). What the contract of a declared function outside the source promises holds of every result the rows return for it (`RowsRead`, `StateRows.lean`). An operation a call resolves to and a declaration names has no Domain failure (`total`), since such a call is judged by what the declaration requires alone | #762 for every source, with the setting #1880 fills; proved of the two whole programs (`StateReadingProof.lean`) |
@@ -183,22 +177,26 @@ and nothing else.
 | `DescribePremises.laws`, `.sound` | the first rows of the table above | #1880, #1205 |
 | `DescribePremises.ownership`, `.calls`, `.contexts`, `.rows` | the tables of chapters 7, 9 and 12 and of the other reasons | as in those tables |
 
-`DescribedKind` also takes `RaceFreeRuns`, which the composition of SAFE-3
+`DescribedInOrder` also takes `RaceFreeRuns`, which the composition of SAFE-3
 derives (`ChapterTwelveRaceFree`).
 
 **Two premises cannot be given one after the other.** No field of the four
 chapters names `ordered` or `noMember`, but what gives a field may.
 
 - `OwnershipPremises.holds` comes from `ProvesHoldsOfCover`, which takes
-  `RunningCovered`. That comes from `CoveredRuns`, which `runsCovered` proves
-  from `StatePremises.describes`, and `piecesDescribe` gives that from
+  `RunningCovered`. Of an execution that takes no parallel group's permission
+  that comes from the cover of its arrivals, which `coveredInOrder` proves
+  from `StatePremises.inOrder`, and `piecesDescribe` gives that from
   `DescribePremises`, whose field `ownership` contains `holds`.
 - `holds` is stated where no execution has a race. `racesExcluded` proves that
   from `ContextPremises.faithful`, whose part `counted` `reached_of_realizes`
   gives from `holds`.
+- `ContextPremises.facts` (`LaunchFactsHold`) says that the state's answers
+  are true at each launching machine, which takes that no machine before it
+  has a race, and `racesExcluded` proves that from `facts`.
 
-Each says of a whole execution what the other needs only of the machines
-before it. So both have to be given together, machine by machine, by one
+Each says of a whole execution what another needs only of the machines
+before it. So they have to be given together, machine by machine, by one
 induction on the execution, and `ProvesHolds` needs a form that speaks of the
 machines up to one. The composition is proved as it is stated; what is missing
 is a way to give these premises for a program, which #1967 owes. Until then a
@@ -241,7 +239,7 @@ Three boundaries go with these statements.
 
 | Premise | What gives it | Owner |
 | --- | --- | --- |
-| `separation` | `SeparationSound`: L9 for the derivation, L10 for a certificate's steps | #508 |
+| `separation` | `launchesSeparate`, from the conditions of [2067.md](S5-PREMISES/2067.md#new-rows) | proved; the conditions, as there |
 | `faithful`, `covered` | `CoveredIn`: `EffectCover` (L4, proved) for the writes, the map between the views, and the read half | #1882, from #508's read half |
 | `faithful`, `sites` | `SitesFaithfulIn`: the rows of an overlapped run and their sites | #1882 |
 | `faithful`, `stayLocal` | `RowsStayLocalIn`: no row names a place its frame may not name | #1882 |
@@ -277,7 +275,7 @@ execution gives the in-order result take them (`HandlesFaithful`,
 | --- | --- | --- |
 | `form` | L2's recognition and L13's names, for each row | #1879 |
 | `typing` | L3's typing of each operand | #1879 |
-| `modeled` | true once each form `StopOwner.unmodeled` lists has a row | the item `stopTable` names beside the reason, #1848 or #762; #1872 for a function's call in an atomic statement's guard, which stops with a reason listed under #1848 and is not part of that item |
+| `modeled` | true once each form `StopOwner.unmodeled` lists has a row | the item `stopTable` names beside the reason, #1872 or #762 |
 | `named` | the texts of the operations and outcomes the reader supplies (`RowParams`) | #762 |
 
 A reason is a text (`.outside why`), and `StopsExcluded` compares texts. So
@@ -305,11 +303,11 @@ owners read their conclusions, and they take these.
 | `ArgsUnchangedBetween`, `ResultsKeptBetween` | the state between the two calls of a deduplication (parts L4 and L8) | none: hypotheses on the two calls, met where the statement is used |
 | `CallTakesNothing` | that the deduplicated call's step only reads, reads no one-word cell's word and ends no argument whose release does work (parts L3 and L4) | none: a hypothesis on the second call, met where the statement is used |
 | `ResultUntouched` | L2's graph and temporaries, L4's ownership and L12's joins, between an exit's write and the return sink | none: `ForwardedFailureReturned` takes it of the path it speaks of |
-| `RunningCovered` | `CoveredRuns`, at each running frame's arrival | #1880 |
+| `RunningCovered` | the cover of the execution's arrivals (`ArrivalsCoveredIn`), at each running frame's. `coveredInOrder` gives it of an execution that takes no parallel group's permission, and nothing gives it of another: the states need not cover an overlapped member's arrival | #1880: the executions that take no permission. For the others `holds` needs another ground, #2118 |
 | `LocalDerivationSound` | `DerivesSound` (#1205), at the frames of the run, given that each read of a question of chapter 7 is available there and each reference it reads through points where the state records. The second follows along a run as it does for the clauses (`ClauseReadsAvailable`, #2001) | #1880, with `RunningCovered` and `QueryAgrees` |
 | `QueryAgrees` | the translation of chapter 7's question keeps its truth | #1880 |
 | `CellsAccumulate`, `CellsLawfulIn` | `siteCode_cellsAccumulate` and `siteCode_cellsLawfulIn` for every `SiteCode`, whose sites list no cells | none |
-| `MemberSite.Contributions`, that no row of a member ends an atomic statement (`EndsNoStatement`), whatever its copies hold at the launch | a static fact of the source: an atomic statement begins and ends in one body. `SoloRow`'s last clause says it of the run from the launch alone. No statement gives it yet | #1923 |
+| `MemberSite.Contributions`, that no row of a member ends an atomic statement (`EndsNoStatement`), whatever its copies hold at the launch | proved for every source, with the rest of `Contributions` (`siteCode_contributions`, [1923.md](S5-PREMISES/1923.md#the-members-of-a-site)) | none |
 
 ## What each item owns
 
@@ -320,7 +318,7 @@ owners read their conclusions, and they take these.
 | #1934 | `RowStopsExcluded`, proved (`rowStopsExcluded`) from four statements alone ([the boundary facts](LEAN-L4/1935.md), [the later accesses](LEAN-L4/1936.md), and [L4's table](LEAN-L4.md#the-rows-stops-in-four-parts-1934)), without `FramesAgree`; `OwnershipStepsProgress`, proved from it with the next row's (`ownershipStepsProgress`) | #1225: that the rows meet `attempts` and `headers` |
 | #1895 | `ReleaseStopsExcluded`, proved | #1225: that the rows meet `attempts` and `headers` |
 | #1879 | `StopsExcluded .form` and `.typing`, `ValuesWellTyped`, `TypeValuesExact` | #1043 and #1637: L3's own statements |
-| #1880 | `holds`, from `RunningCovered`, `LocalDerivationSound` and `QueryAgrees`; a filled `StateSetting` and the laws the table above gives it, the reads of the setting from L6 (`rowPaths`, `rowWrites` and `component`, which `RowsRead` asks to be the source's; the slots a segment, a page or a window part of a row selects, `rowSlots`, which `RowsRead` asks to be those of `rangeCells`; the fields, slots and measures, which `PlacesRead` asks to be the ones the rows select; `Scope.requires`, `Member.accesses`, `Judges.next`), and one valuation that meets both chapter 7's and chapter 9's statements (`RunsAgree`) | #1205: the theory's laws; #893: what takes the setting as a parameter |
+| #1880 | `holds`, from `RunningCovered`, `LocalDerivationSound` and `QueryAgrees`, in the executions that take no parallel group's permission; a filled `StateSetting` and the laws the table above gives it, the reads of the setting from L6 (`rowPaths`, `rowWrites` and `component`, which `RowsRead` asks to be the source's; the slots a segment, a page or a window part of a row selects, `rowSlots`, which `RowsRead` asks to be those of `rangeCells`; the fields, slots and measures, which `PlacesRead` asks to be the ones the rows select; `Scope.requires`, `Member.accesses`, `Judges.next`), and one valuation that meets both chapter 7's and chapter 9's statements (`RunsAgree`) | #1205: the theory's laws; #893: what takes the setting as a parameter; #2118: `holds` in the other executions |
 | #1881 | the statements of the five pieces and the proof that they give the order of the symbolic code's points, the description and the exclusion of `.operations` stops for executions that reach no parallel group (`piecesDescribe`); the judgments of the states acceptance reads; the conditions a true reading meets (`StateReading`) | #1910 to #1913, #2021, #2011: the pieces; #1915: groups run in order; #893: overlapped groups and `StepStaysCovered`; #762: the conditions of every source, and the reads of a type invariant |
 | #1910 | `AcceptedCodeFormed`, proved with the order of `srcCode`'s points (`SymCode.Ordered`), and `accepted_states` | none |
 | #1911 | `RowTakesActs` and `ClauseReadsAvailable` from their parts ([its record](LEAN-L8/1911.md)); the statement of `AcceptedOperationsDefined` | #1998 to #2001: the parts; #2002: `AcceptedOperationsDefined`; #2021: what they take of other sources |
@@ -331,13 +329,13 @@ owners read their conclusions, and they take these.
 | #2002 | `AcceptedOperationsDefined` | none |
 | #1912 | `EntriesAndReturns`, with `ExitSources` in its proof | #1998 to #2001, #2021: what it takes of rows, reads and other sources |
 | #1913 | `JoinsAndHeaders` | #1910, #1998 to #2001, #2021: what it takes of them |
-| #1914 | `other_reads_kept` and `others_kept`, proved: a step of another strand or the host keeps what a strand can read, and so what its state reads where each root of the state is placed there ([its record](LEAN-L8/1914.md)) | #2021: that the roots are placed there |
-| #2021 | `OthersAndAtomic` | none |
-| #2011 | `ObjectStatesKept` | #1998 to #2000: that a row takes its acts; #2021: `OthersAndAtomic` |
+| #1914 | `other_reads_kept` and `others_kept`, proved: a step of another strand or the host keeps what a strand can read, and so what its state reads where each root of the state is placed there ([its record](LEAN-L8/1914.md)) | #2021: that the roots are placed there, proved |
+| #2021 | `OthersAndAtomic`, proved ([its record](S5-PREMISES/2021.md)) | none |
+| #2011 | `ObjectStatesKept`, `GuardedStatesTyped` | #1998 to #2000: that a row takes its acts |
 | #1915 | `StatePremises.inOrder` | #893: `overlapped` |
 | #1967 | one induction on an execution that gives together the premises that depend on each other: `holds`, the description of the execution and the count of handles; `MeasuresTyped` | #1880, #1910 to #1913, #2021, #2011: what each step gives |
 | #1882 | `covered`, `sites`, `stayLocal`, `firstFrame` and `names` of `StepsFaithful`, and what `ContextPremises.stops` still says | #1798: `counted`; #827: live objects |
-| #1923 | that no row of a member ends an atomic statement, whatever its copies hold (`EndsNoStatement` in `MemberSite.Contributions`) | none |
+| #1923 | what [its own file](S5-PREMISES/1923.md) says, proved | none |
 
 No premise has two of these items as its owner. `CodeFormed`,
 `ValuesWellTyped` and `TypeValuesExact` were

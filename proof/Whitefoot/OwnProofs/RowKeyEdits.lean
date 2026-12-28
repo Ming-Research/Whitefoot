@@ -12,14 +12,14 @@ itself and not only for a place above it, so an access of an event the
 reference survives covers no key set the location selects, and the location
 selects the same key set after it. The comparison is the one the targets use
 (`rowComparisonSound`), read under the key set's valuation: the answers hold
-under it (`ProvesHolds`), the entries that ground an answer name no symbol,
+under it (`FrameAnswersThroughout`), the entries that ground an answer name no symbol,
 and the access's own location names no identity of a key set
 (`SelectorIdentities`).
 -/
 
 namespace Kernel.RowKeyEdits
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 
 open Joins RowShares KeySets
 
@@ -39,7 +39,7 @@ omit [DecidableEq Ty] in
 theorem covering_vals {p q : RPlace Ty} (hp : concretize tc v s act p = concretize tc val s act p)
     (hq : concretize tc v s act q = concretize tc val s act q) :
     coveringPathsApart tc v s act p q = coveringPathsApart tc val s act p q := by
-  simp only [coveringPathsApart, Query.holds, hp, hq]
+  simp only [coveringPathsApart, clearOfLength, Query.holds, hp, hq]
 
 /-- The covering entries behind an answer name no symbol, so they ground it
 under every valuation. -/
@@ -214,7 +214,7 @@ theorem comparisons_under (d : RowContext C P Ty) (v : Valuation) (now : Store)
     simpa [RPlace.extend] using cover
 
 theorem answers_under (d : RowContext C P Ty) {v : Valuation} (vals : KeyVals (d.R.val d.m d.f) v) :
-    ∀ q, d.context.proves q = true → q.holds d.context.tc v d.m.store d.f.act = true :=
+    ∀ q, d.context.proves q = true → q.answerHolds d.context.tc v d.m.store d.f.act = true :=
   d.reached.2.1 d.m d.strand d.st d.f d.fn d.j d.running d.point v vals
 
 theorem entry_held (d : RowContext C P Ty) : heldWellFormed d.m.store d.f.act = true := by
@@ -271,10 +271,7 @@ theorem operand_place {e : Ev Ty} {p : RPlace Ty} {m : Spell} (mem : Leaf.use p 
   cases e with
   | init | share => exact source mem
   | assign => exact List.mem_cons_of_mem _ (source mem)
-  | ret s r =>
-    cases s with
-    | none => exact (List.not_mem_nil (show _ ∈ ([] : List (Leaf Ty)) from mem)).elim
-    | some s => exact List.mem_append.mpr (.inl (source mem))
+  | ret s r => exact List.mem_append.mpr (.inl (Src.mem_places.mpr (List.mem_filterMap.mpr ⟨_, mem, rfl⟩)))
   | select | destructure =>
     obtain rfl := List.mem_singleton.mp mem
     exact List.mem_singleton_self _
@@ -553,8 +550,8 @@ theorem window_apart {p : RPlace Ty} {dest : String} (take : d.toRowRun.TakeAcce
     (reads_selects reads) (part_free reads.known) (suffix_parts reads) test (by
       intro i hi enclosed
       obtain ⟨a, ha, covers⟩ := enclosed.1 q (by simp [Sel.places])
-      obtain rfl := ov_mem_one.mp ha
-      rw [RowEditAccess.word_apart storage hi typed] at covers
+      obtain rfl := ov_cell_one.mp ha
+      rw [RowEditAccess.word_apart storage (Nat.ne_of_lt hi) typed] at covers
       contradiction)
   exact clear.1 _ (by simp [Sel.places]) q (by simp [Sel.places])
 

@@ -1,0 +1,22 @@
+struct Cell {
+  f: Box<u64>;
+  n: u64;
+}
+
+fn empty(value: Cell) -> result: Bool pure {
+  let none_left = value.n == 0_u64;
+  return none_left;
+}
+
+fn probe(start: Cell, fresh: Cell) -> result: u64 pure {
+  doc "REF-2: A call in a condition moves the owner.";
+  let w = move start;
+  let r = &w.n;
+  if empty(value: move w) {
+  }
+  return r^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

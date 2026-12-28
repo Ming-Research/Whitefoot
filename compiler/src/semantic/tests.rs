@@ -10,7 +10,7 @@
 // - `slices` (30 tests) retired with [VIEW-1], [VIEW-2], [VIEW-4] and
 //   [VIEW-6]: slices and views are not values, and `Slice<T>`/`MutSlice<T>`
 //   are not types. Successor: `range_references`, over [REF-4]'s `&x[lo..hi]`
-//   and the `&[T]` parameter kind, with [CALL-3]'s transport.
+//   and the `&[T]` parameter kind, with [STATE-3]'s transport.
 // - `buffers` (22 tests) retired with [BLK-1] through [BLK-4], [PROV-1] and
 //   the `buffer` / `FixedVector` / `Vector` storage names. Successor:
 //   `windows`, over [TYPE-9]'s shapes, [WIN-1] through [WIN-3] and the
@@ -30,32 +30,29 @@ mod aggregate_postconditions;
 mod analysis_form;
 mod apart_alone;
 mod apart_alone_sources;
-mod apart_layers;
-mod apart_together;
 mod arithmetic_obligations;
 mod arrays;
 mod atomic_reads;
 mod binding_chains;
 mod boolean_composition;
 mod cells;
+mod certificates;
 mod checked_division;
 mod conditionals;
 mod const_eval;
 mod contracts;
-mod held;
 mod counted_ranges;
 mod derivation;
 mod descriptor_invalidation;
 mod division_obligations;
 mod enum_routed_ensures;
-mod entailment;
-mod entailment_sources;
 mod entry_form;
 mod exclusive_contracts;
 mod first_iteration_corners;
 mod first_iteration_only;
 mod float_conversion;
 mod floating;
+mod flow_facts;
 mod frozen;
 mod generics;
 mod header_descriptions;
@@ -66,6 +63,7 @@ mod integer_conversion;
 mod integer_extended;
 mod integer_matches;
 mod integer_negation;
+mod judged;
 mod kernel_certificate;
 pub(crate) mod kernel_derive;
 mod kernel_permission;
@@ -79,6 +77,7 @@ mod operation_table;
 mod options;
 mod ordinary_effects;
 mod originating_acceptance;
+pub(crate) mod overlap;
 mod owned_places;
 mod permission;
 mod place_graph;
@@ -90,13 +89,14 @@ mod range_ordinary;
 mod range_references;
 mod range_type_invariants;
 mod recursive_postconditions;
+mod reference_table;
 mod references;
 mod reinterpret;
 mod requires;
 mod returned_values;
 mod segment_references;
-mod shared_references;
-mod source_proofs;
+pub(crate) mod shared_references;
+mod source_facts;
 mod struct_equality;
 mod suggested_rows;
 mod value_equality;
@@ -106,7 +106,7 @@ mod written_subscripts;
 
 use crate::lexer::{LexLimits, LexOutcome, lex};
 use crate::{
-    ACTIVE_KERNEL_SPEC_HASH, ACTIVE_KERNEL_SPEC_TEXT, CanonicalLimits, CanonicalOutcome,
+    ACTIVE_KERNEL_SPEC_TEXT, CanonicalLimits, CanonicalOutcome,
     FinalizeLimits, FinalizeOutcome, ParseLimits, ParseOutcome, ResolutionOutcome,
     SemanticIssueKind, SemanticLocation, SemanticOutcome, SemanticRule, SourceBundle, SourceInput,
     SourceLimits, TerminalLimits, TerminalOutcome, UnsupportedSemanticFeature, audit_canonical,
@@ -139,7 +139,7 @@ const LEX_LIMITS: LexLimits = LexLimits {
 // These are the harness's own resource ceilings, well below the driver's
 // [`crate::driver`], and they bound how large a semantic-test source may be
 // rather than what the language admits. [GRAM-4]'s `affine_factor` now reaches
-// its IDENT through an `atom` and a `place` [MSR-5], which is three derivation
+// its IDENT through an `atom` and a `place` [REL-2], which is three derivation
 // elements per affine atom where it was one, and the certificate-capacity
 // fixture writes four thousand `use` steps over two atoms each. The parse and
 // finalize ceilings rise so that fixture still reaches the checker; no
@@ -194,7 +194,7 @@ fn with_resolution<ResultValue>(
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits {
             max_tokens: LEX_LIMITS.max_tokens,
         },
@@ -230,7 +230,7 @@ fn assert_parse_rule(source: &[u8], rule: crate::SyntaxRule) {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits {
             max_tokens: LEX_LIMITS.max_tokens,
         },
@@ -271,38 +271,18 @@ fn with_resolved_semantics_inputs<ResultValue>(
     // which takes the callback as a trait object and is compiled once.
     let mut run = Some(run);
     let mut result = None;
-    run_resolved_semantics(inputs, crate::RuleSet::Active, &mut |resolved, outcome| {
+    run_resolved_semantics(inputs, &mut |resolved, outcome| {
         let run = run.take().expect("the semantic test callback runs once");
         result = Some(run(resolved, outcome));
     });
     result.expect("the semantic test callback ran")
 }
 
-/// [`with_semantics`] under `rule_set`.
-fn with_semantics_under<ResultValue>(
-    source: &[u8],
-    rule_set: crate::RuleSet,
-    run: impl FnOnce(SemanticOutcome) -> ResultValue,
-) -> ResultValue {
-    let mut run = Some(run);
-    let mut result = None;
-    run_resolved_semantics(
-        &[SourceInput::new("test.wf", source)],
-        rule_set,
-        &mut |_, outcome| {
-            let run = run.take().expect("the semantic test callback runs once");
-            result = Some(run(outcome));
-        },
-    );
-    result.expect("the semantic test callback ran")
-}
-
 fn run_resolved_semantics(
     inputs: &[SourceInput<'_>],
-    rule_set: crate::RuleSet,
     run: &mut dyn FnMut(&crate::ResolvedSyntaxUnit, SemanticOutcome),
 ) {
-    let Ok(bundle) = SourceBundle::with_prelude_under(inputs, SOURCE_LIMITS, rule_set) else {
+    let Ok(bundle) = SourceBundle::with_prelude(inputs, SOURCE_LIMITS) else {
         panic!("semantic test bundle must be valid");
     };
     let LexOutcome::Complete(lexed) = lex(&bundle, LEX_LIMITS) else {
@@ -310,7 +290,7 @@ fn run_resolved_semantics(
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits {
             max_tokens: LEX_LIMITS.max_tokens,
         },
@@ -333,13 +313,13 @@ fn run_resolved_semantics(
         panic!("semantic test source must resolve: {outcome:?}");
     };
     let checked = crate::native_test_support::timed("semantic-check", || {
-        check_semantics(&resolved, crate::VerdictScope::BUNDLE)
+        check_semantics(&resolved, crate::VerdictScope::Bundle)
     });
     crate::native_test_support::timed("semantic-test-assertions", || run(&resolved, checked))
 }
 
 /// [`with_semantics`] through the test-only dark checker, which retains every
-/// [ENT-6] obligation instead of rejecting at the first one, so engine unit
+/// [DER-1] obligation instead of rejecting at the first one, so engine unit
 /// tests can observe complete per-function derivations.
 fn with_semantics_dark<ResultValue>(
     source: &[u8],
@@ -354,7 +334,7 @@ fn with_semantics_dark<ResultValue>(
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits {
             max_tokens: LEX_LIMITS.max_tokens,
         },
@@ -383,9 +363,62 @@ fn assert_rule(source: &[u8], rule: SemanticRule, kind: SemanticIssueKind) {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("expected {rule:?}/{kind:?}, got {outcome:?}");
         };
-        assert_eq!(issue.rule(), rule);
+        assert_eq!(issue.rule(), rule, "{issue:?}");
         assert_eq!(issue.kind(), &kind);
     });
+}
+
+/// A relation instance the checker did not derive [REL-6], with the source
+/// text of the clause that states it and of the site that owes it.
+#[derive(Debug)]
+struct Undischarged {
+    place: crate::RelationPlace,
+    clause: String,
+    site: String,
+    instance: String,
+    atom: String,
+    disposition: crate::DerivedDisposition,
+    mechanical_fix: String,
+}
+
+/// The source text `location` cites.
+fn cited_text(source: &[u8], location: &SemanticLocation) -> String {
+    let SemanticLocation::SourceNode(_, coordinate) = location;
+    let start = usize::try_from(coordinate.start().value()).expect("offset fits");
+    let end = usize::try_from(coordinate.end().value()).expect("offset fits");
+    std::str::from_utf8(&source[start..end])
+        .expect("cited bytes must be text")
+        .to_owned()
+}
+
+/// The one [REL-6] rejection `source` gets.
+fn undischarged(source: &[u8]) -> Undischarged {
+    with_semantics(source, |outcome| {
+        let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
+            panic!("expected a relation instance not derived, got {outcome:?}");
+        };
+        assert_eq!(issue.rule(), SemanticRule::Rel6, "{issue:?}");
+        let SemanticIssueKind::UndischargedRelation {
+            place,
+            clause,
+            instance,
+            atom,
+            disposition,
+            mechanical_fix,
+        } = issue.kind()
+        else {
+            panic!("expected a relation instance not derived, got {issue:?}");
+        };
+        Undischarged {
+            place: *place,
+            clause: cited_text(source, clause),
+            site: cited_text(source, issue.location()),
+            instance: instance.clone(),
+            atom: atom.clone(),
+            disposition: *disposition,
+            mechanical_fix: mechanical_fix.clone(),
+        }
+    })
 }
 
 /// Checks a module program from its graph and its records, each placed in
@@ -465,7 +498,7 @@ fn assert_rule_kind(source: &[u8], rule: SemanticRule, kind: fn(&SemanticIssueKi
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("expected {rule:?} with a matching kind, got {outcome:?}");
         };
-        assert_eq!(issue.rule(), rule);
+        assert_eq!(issue.rule(), rule, "{issue:?}");
         assert!(kind(issue.kind()), "unexpected kind {:?}", issue.kind());
     });
 }
@@ -487,7 +520,7 @@ fn assert_rule_at(source: &[u8], rule: SemanticRule, cited: &str) {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("expected {rule:?} at {cited:?}, got {outcome:?}");
         };
-        assert_eq!(issue.rule(), rule);
+        assert_eq!(issue.rule(), rule, "{issue:?}");
         let SemanticLocation::SourceNode(_, coordinate) = issue.location();
         let start = usize::try_from(coordinate.start().value()).expect("offset fits");
         let end = usize::try_from(coordinate.end().value()).expect("offset fits");
@@ -523,7 +556,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_rule_kind(source, SemanticRule::Prf1, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedSourceProof { .. })
+        matches!(kind, SemanticIssueKind::RejectedCertificate { .. })
     });
 }
 
@@ -544,13 +577,10 @@ fn an_unproved_blockless_local_invariant_target_is_an_inv1_rejection() {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(source, SemanticRule::Inv1, |kind| {
-        matches!(
-            kind,
-            SemanticIssueKind::UndischargedLocalInvariant { name, .. }
-                if name == "impossible"
-        )
-    });
+    let found = undischarged(source);
+    assert_eq!(found.place, crate::RelationPlace::LocalInvariant);
+    assert_eq!(found.clause, "invariant impossible: 1_u64 <= 0_u64;");
+    assert_eq!(found.instance, "‹a relation that never holds›");
 }
 
 #[test]
@@ -567,7 +597,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_rule_kind(source, SemanticRule::Prf1, |kind| {
-        matches!(kind, SemanticIssueKind::InvalidSourceProof { .. })
+        matches!(kind, SemanticIssueKind::RejectedCertificate { .. })
     });
 }
 
@@ -607,8 +637,8 @@ fn semantic_rule_owners_remain_distinct() {
     );
     assert_rule_kind(
         b"fn main() -> status: std::process::ExitStatus pure {\n  invariant bad: 0_u64 != 0_u64;\n  return std::process::exit_status(code: 0_u8);\n}\n",
-        SemanticRule::Inv1,
-        |kind| matches!(kind, SemanticIssueKind::InvalidInvariant { .. }),
+        SemanticRule::Rel6,
+        |kind| matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::LocalInvariant, .. }),
     );
     // [EFF-2] rows are checked both ways: the first declares less than the
     // body exhibits, the second more. Both arms named a provider path in
@@ -631,12 +661,12 @@ fn semantic_rule_owners_remain_distinct() {
 fn function_control_is_checked_and_main_has_an_ordinary_signature() {
     assert_rule(
         b"fn main() -> status: std::process::ExitStatus pure {\n}\n",
-        SemanticRule::Fn1,
+        SemanticRule::Fn11,
         SemanticIssueKind::FunctionFallthrough,
     );
     assert_rule(
         b"fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n  return std::process::exit_status(code: 0_u8);\n}\n",
-        SemanticRule::Fn1,
+        SemanticRule::Fn11,
         SemanticIssueKind::UnreachableStatement,
     );
     // v0.58 FN-7 leaves launcher selection outside source acceptance.
@@ -651,7 +681,7 @@ fn function_control_is_checked_and_main_has_an_ordinary_signature() {
     );
     assert_rule(
         b"fn main() -> status: std::process::ExitStatus pure {\n  loop @done {\n    break @done;\n    return std::process::exit_status(code: 0_u8);\n  }\n  return std::process::exit_status(code: 0_u8);\n}\n",
-        SemanticRule::Fn1,
+        SemanticRule::Fn11,
         SemanticIssueKind::UnreachableStatement,
     );
 }
@@ -667,7 +697,7 @@ fn break_free_loop_reachability_reports_the_statement_or_function_exit() {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("the trailing return must be unreachable: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Fn1);
+        assert_eq!(issue.rule(), SemanticRule::Fn11);
         assert_eq!(*issue.kind(), SemanticIssueKind::UnreachableStatement);
         let crate::SemanticLocation::SourceNode(_, coordinate) = issue.location();
         let start = usize::try_from(coordinate.start().value()).expect("source offset fits usize");
@@ -691,7 +721,7 @@ fn break_free_loop_reachability_reports_the_statement_or_function_exit() {
     ] {
         assert_rule(
             source,
-            SemanticRule::Fn1,
+            SemanticRule::Fn11,
             SemanticIssueKind::FunctionFallthrough,
         );
     }
@@ -826,7 +856,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     assert_rule(
         wrong_name,
-        SemanticRule::Gram11,
+        SemanticRule::Gram8,
         SemanticIssueKind::InvalidNamedArguments {
             callee: "take".to_owned(),
             declared_parameters: vec!["value".to_owned()],
@@ -834,7 +864,7 @@ fn main() -> status: std::process::ExitStatus pure {
     );
     assert_rule(
         b"fn main() -> status: std::process::ExitStatus pure {\n  let a = 1_i32;\n  let b = move a;\n  return std::process::exit_status(code: 0_u8);\n}\n",
-        SemanticRule::Own1,
+        SemanticRule::Own16,
         SemanticIssueKind::MoveOfCopy {
             binding: "a".to_owned(),
             ty: "i32".to_owned(),
@@ -847,7 +877,7 @@ fn main() -> status: std::process::ExitStatus pure {
 /// Both shapes are carried on rows that keep their callee name. [OP-7]'s
 /// one-spelling rule moved the twenty respelled rows out of the callee-name
 /// inventory, so `iadd.wrap` — which carried both shapes in v0.22 — is no
-/// longer a name at all and reaches OP-1 at resolution before either shape can
+/// longer a name at all and reaches OP-7 at resolution before either shape can
 /// be judged. The concerns survive on the rows that still have names: a call
 /// missing the arguments its row mandates, and one written with named
 /// arguments.
@@ -856,17 +886,17 @@ fn operation_call_shapes_keep_their_exact_rule_owners() {
     // A retained-argument row with its mandatory arguments absent. This was
     // recorded as FN-2 and flagged then as a witness that would move if the
     // citation question were settled the other way; it was, so it did.
-    // [DIAG-1] gives a table operation the rule [OP-2] selects and never FN-2,
+    // [DIAG-1] gives a table operation the rule [OP-17] selects and never FN-2,
     // and [TYPE-5] is what mandates these arguments, so their absence is its
     // violation — the reading `finf`/`fnan` already carried.
     assert_rule(
         b"fn main() -> status: std::process::ExitStatus pure {\n  let value = 4_i32;\n  let narrowed = cvt(value);\n  return std::process::exit_status(code: 0_u8);\n}\n",
-        SemanticRule::Type5,
+        SemanticRule::Op7,
         SemanticIssueKind::invalid_operation(),
     );
     assert_rule(
         b"fn main() -> status: std::process::ExitStatus pure {\n  let left = 1_i32;\n  let right = 2_i32;\n  let value = imin(left: left, right: right);\n  return std::process::exit_status(code: 0_u8);\n}\n",
-        SemanticRule::Gram11,
+        SemanticRule::Gram8,
         SemanticIssueKind::InvalidNamedArguments {
             callee: "imin".to_owned(),
             declared_parameters: Vec::new(),
@@ -875,7 +905,7 @@ fn operation_call_shapes_keep_their_exact_rule_owners() {
 }
 
 /// [DIAG-1] "The cited rule is the rule selected by the callee's class": FN-2
-/// for a user-generic call, and for a table operation the rule [OP-2] selects.
+/// for a user-generic call, and for a table operation the rule [OP-17] selects.
 /// The compiler used to choose from the *kind* of argument problem instead, so
 /// it was wrong in both directions at once — a table operation missing its
 /// mandatory arguments cited FN-2, and a user-generic call missing or
@@ -894,7 +924,7 @@ fn the_cited_rule_follows_the_callee_class_and_not_the_argument_problem() {
     );
     assert_rule(
         b"fn main() -> status: std::process::ExitStatus pure {\n  let value = 4_i32;\n  let narrowed = cvt(value);\n  return std::process::exit_status(code: 0_u8);\n}\n",
-        SemanticRule::Type5,
+        SemanticRule::Op7,
         SemanticIssueKind::invalid_operation(),
     );
 
@@ -906,7 +936,7 @@ fn the_cited_rule_follows_the_callee_class_and_not_the_argument_problem() {
     );
     assert_rule(
         b"fn main() -> status: std::process::ExitStatus pure {\n  let value = 4_i32;\n  let narrowed = cvt::<i32>(value);\n  return std::process::exit_status(code: 0_u8);\n}\n",
-        SemanticRule::Op1,
+        SemanticRule::Op7,
         SemanticIssueKind::invalid_operation(),
     );
 
@@ -919,6 +949,35 @@ fn the_cited_rule_follows_the_callee_class_and_not_the_argument_problem() {
         SemanticRule::Type5,
         |kind| matches!(kind, SemanticIssueKind::TypeMismatch { .. }),
     );
+}
+
+/// [GRAM-8] a rejection of names is at the construct whose names fail, and
+/// [OP-7] one of an operand's type at the first operand no row takes.
+#[test]
+fn failed_names_and_operand_types_are_located_at_their_rules_sites() {
+    for (statement, rule, site) in [
+        ("let v = take(other: 1_i32);", SemanticRule::Gram8, "take(other: 1_i32)"),
+        ("let v = Pair(b: 1_i32, a: 2_i32);", SemanticRule::Gram8, "Pair(b: 1_i32, a: 2_i32)"),
+        ("let Pair(a: one, c: two) = pair;", SemanticRule::Gram8, "a: one, c: two"),
+        ("let Pair(a: one) = pair;", SemanticRule::Gram8, "a: one"),
+        ("match pick {\n    Both(b: one, a: two) => {\n    }\n  }", SemanticRule::Gram8, "b: one, a: two"),
+        ("let v = 1.0_f64 < 2.0_f64;", SemanticRule::Op7, "1.0_f64"),
+        ("let v = 1.0_f64 == 2.0_f64;", SemanticRule::Op7, "1.0_f64"),
+        ("let v = fabs(1_i32);", SemanticRule::Op7, "1_i32"),
+    ] {
+        let source = format!(
+            "struct Pair {{\n  a: i32;\n  b: i32;\n}}\n\nenum Pick {{\n  Both(a: i32, b: i32);\n}}\n\nfn take(value: i32) -> result: i32 pure {{\n  return value;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  let pair = Pair(a: 1_i32, b: 2_i32);\n  let pick = Pick::Both(a: 1_i32, b: 2_i32);\n  {statement}\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+        );
+        with_semantics(source.as_bytes(), |outcome| {
+            let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
+                panic!("{statement}: {outcome:?}");
+            };
+            let SemanticLocation::SourceNode(_, coordinate) = issue.location();
+            let [start, end] = [coordinate.start(), coordinate.end()]
+                .map(|offset| usize::try_from(offset.value()).expect("test offset fits usize"));
+            assert_eq!((issue.rule(), &source[start..end]), (rule, site), "{statement}");
+        });
+    }
 }
 
 #[test]
@@ -964,7 +1023,7 @@ fn nominal_diagnostics_retain_required_lists_and_repairs() {
     );
     assert_rule(
         include_bytes!("../../../tests/conformance/cases/x-match-gram10-out-of-order-fields.wf"),
-        SemanticRule::Gram10,
+        SemanticRule::Gram8,
         SemanticIssueKind::InvalidMatchFields {
             variant: "Both".to_owned(),
             declared_fields: vec!["a".to_owned(), "b".to_owned()],
@@ -987,7 +1046,7 @@ fn nominal_diagnostics_retain_required_lists_and_repairs() {
     );
     assert_rule(
         b"enum Pairing {\n  Both(a: i32, b: i32);\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  let pair = Pairing::Both(a: 1_i32, b: 2_i32);\n  match pair {\n    Both(a: first) => {\n    }\n  }\n  return std::process::exit_status(code: 0_u8);\n}\n",
-        SemanticRule::Gram10,
+        SemanticRule::Gram8,
         SemanticIssueKind::InvalidMatchFields {
             variant: "Both".to_owned(),
             declared_fields: vec!["a".to_owned(), "b".to_owned()],
@@ -1010,7 +1069,7 @@ fn give_completeness_rejects_each_structural_failure() {
 }
 
 #[test]
-fn nominal_adjacent_unimplemented_behavior_stays_non_language_failure() {
+fn nominal_values_are_built_matched_and_rejected_by_their_rules() {
     // Keep the capability control smaller than the conformance program: this
     // test isolates set-field construction and read-back, while
     // `x-struct-set-field.wf` additionally proves its exact increment from
@@ -1022,7 +1081,7 @@ fn nominal_adjacent_unimplemented_behavior_stays_non_language_failure() {
     // Borrow-mode parameters and `let` borrows of scalars and enums, and the
     // [OWN-13] borrowed match this exercises, are on the normal path now.
     // Also written inline rather than read from
-    // `x-enum-borrow-payload-live.wf` for the same reason: that case's
+    // `x-enum-borrow-payload-live-test-undecided.wf` for the same reason: that case's
     // `x^ + 1_i32` is an undischarged v0.31 class site (residual
     // `x^ <= 2147483646`), so it too stays outside this capability
     // control. The shape kept here is the one under test — a payload enum
@@ -1032,9 +1091,10 @@ fn nominal_adjacent_unimplemented_behavior_stays_non_language_failure() {
         b"enum Cell {\n  Full(v: i32);\n  Void();\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  let c = Cell::Full(v: 20_i32);\n  let p = &c;\n  let a = match p^ {\n    Full(v: x) => {\n      give x^;\n    }\n    Void() => {\n      give 0_i32;\n    }\n  }\n  let q = &c;\n  let b = match q^ {\n    Full(v: y) => {\n      give y^;\n    }\n    Void() => {\n      give 0_i32;\n    }\n  }\n  return std::process::exit_status(code: 0_u8);\n}\n",
         |outcome| assert!(matches!(outcome, SemanticOutcome::Complete(_))),
     );
-    assert_unsupported(
+    assert_rule_kind(
         b"struct Node {\n  next: Node;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n",
-        UnsupportedSemanticFeature::RecursiveNominalLayout,
+        SemanticRule::Type2,
+        |kind| matches!(kind, SemanticIssueKind::NominalContainsItself { .. }),
     );
     assert_rule(
         b"enum Flag {\n  A();\n  B();\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  let flag = Flag::A();\n  match flag {\n    A() => {\n    }\n    A() => {\n    }\n    B() => {\n    }\n  }\n  return std::process::exit_status(code: 0_u8);\n}\n",
@@ -1217,7 +1277,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        SemanticRule::Own1,
+        SemanticRule::Own17,
         SemanticIssueKind::UseAfterMove {
             mechanical_fix: "introduce a new `let` binding before reuse",
         },
@@ -1304,13 +1364,13 @@ fn set_rejections_keep_their_exact_rule_owners() {
         SemanticRule::Const2,
         SemanticIssueKind::ImmutableSetTarget,
     );
-    // [STOR-1]'s affine-set-target rejection retired with the `replace`
+    // [TYPE-12]'s affine-set-target rejection retired with the `replace`
     // statement it restructured to [SET-2]: under [WIN-3] assigning over an
     // owned place releases the old value when it is affine, and is a hard
     // error only when it is linear. The linear half is the live successor.
     assert_rule(
         b"nodrop struct Token {\n  value: i32;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  let left = Token(value: 1_i32);\n  let right = Token(value: 2_i32);\n  set left = move right;\n  let Token(value: v) = move left;\n  return std::process::exit_status(code: 0_u8);\n}\n",
-        SemanticRule::Win3,
+        SemanticRule::Win4,
         SemanticIssueKind::LinearAssignmentTarget {
             target_type: "Token".to_owned(),
             mechanical_fix: "take the linear value out and consume it before writing this place",
@@ -1327,7 +1387,7 @@ fn set_rejections_keep_their_exact_rule_owners() {
 /// affine.
 ///
 /// v0.59's [LIV-2] admitted an affine `set` target only when the right-hand
-/// side read the previous value out, and refused it otherwise with [STOR-1]'s
+/// side read the previous value out, and refused it otherwise with [TYPE-12]'s
 /// `replace` restructuring. Both halves retire: `replace` has no v0.60
 /// production and [WIN-3] gives the old affine value its compiler-derived
 /// release at the commit, so the plain overwrite and the consuming form are
@@ -1462,7 +1522,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        SemanticRule::Own1,
+        SemanticRule::Own17,
         |kind| matches!(kind, SemanticIssueKind::UseAfterMove { .. }),
     );
     assert_rule_kind(
@@ -1482,7 +1542,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        SemanticRule::Own1,
+        SemanticRule::Own17,
         |kind| matches!(kind, SemanticIssueKind::UseAfterMove { .. }),
     );
     assert_rule_kind(
@@ -1504,7 +1564,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        SemanticRule::Own1,
+        SemanticRule::Own17,
         |kind| matches!(kind, SemanticIssueKind::UseAfterMove { .. }),
     );
 }
@@ -1553,7 +1613,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(projected_later, SemanticRule::Own1, |kind| {
+    assert_rule_kind(projected_later, SemanticRule::Own17, |kind| {
         matches!(kind, SemanticIssueKind::UseAfterMove { .. })
     });
 
@@ -1571,7 +1631,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(failed_result, SemanticRule::Own1, |kind| {
+    assert_rule_kind(failed_result, SemanticRule::Own17, |kind| {
         matches!(kind, SemanticIssueKind::UseAfterMove { .. })
     });
 
@@ -1595,7 +1655,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(routed_result, SemanticRule::Own1, |kind| {
+    assert_rule_kind(routed_result, SemanticRule::Own17, |kind| {
         matches!(kind, SemanticIssueKind::UseAfterMove { .. })
     });
 }
@@ -1618,7 +1678,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     assert_rule(
         source,
-        SemanticRule::Own1,
+        SemanticRule::Own17,
         SemanticIssueKind::UseAfterMove {
             mechanical_fix: "introduce a new `let` binding before reuse",
         },
@@ -1802,18 +1862,16 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 /// [DIAG-1] the same-node citation rank is the rules' definition order in
-/// the active specification; `SemanticRule::definition_rank` must agree with
-/// the specification bytes for every citable rule.
+/// the specification; `SemanticRule::definition_rank` must agree with its
+/// bytes for every citable rule.
 ///
 /// The set under check is **walked from the enum**, not listed here. Both
 /// `next_in_definition_order` and `definition_rank` are exhaustive matches, so
 /// a new variant does not compile until it appears in each; this test then
 /// makes the two check each other, since walking the chain must yield the
-/// ranks 0, 1, 2, … in order. A hand-maintained list stood here until
-/// 2026-08-08 and silently omitted `Gram6`, reporting every rule verified
-/// while one was not.
+/// ranks 0, 1, 2, ... in order.
 #[test]
-fn definition_rank_matches_the_active_specification() {
+fn definition_rank_matches_the_specification() {
     let mut all = Vec::new();
     let mut rule = Some(SemanticRule::FIRST);
     while let Some(current) = rule {
@@ -1851,36 +1909,7 @@ fn definition_rank_matches_the_active_specification() {
         assert_eq!(
             walked.id(),
             specified.id(),
-            "definition_rank disagrees with the active specification order"
+            "definition_rank disagrees with the specification's order"
         );
-    }
-}
-
-/// A rule only the draft's rules cite is a rule of the draft in `spec/next/`
-/// and of no active specification, outside the active definition order and
-/// ranked after every active rule; every rule of that order is a rule of the
-/// active specification, as the test above shows.
-#[test]
-fn a_draft_only_rule_is_a_rule_of_the_draft_alone() {
-    const DRAFT: &str = include_str!("../../../spec/next/kernel-spec.md");
-    let defines = |text: &str, rule: SemanticRule| {
-        let prefix = format!("[{}] ", rule.id());
-        text.lines().any(|line| line.starts_with(&prefix))
-    };
-    let mut active = Vec::new();
-    let mut rule = Some(SemanticRule::FIRST);
-    while let Some(current) = rule {
-        active.push(current);
-        rule = current.next_in_definition_order();
-    }
-    for rule in SemanticRule::DRAFT_ONLY {
-        assert!(defines(DRAFT, rule), "the draft defines {}", rule.id());
-        assert!(
-            !defines(ACTIVE_KERNEL_SPEC_TEXT, rule),
-            "the active specification defines {}",
-            rule.id()
-        );
-        assert!(!active.contains(&rule), "{} is in the active order", rule.id());
-        assert!(rule.definition_rank() >= active.len(), "{}", rule.id());
     }
 }

@@ -78,6 +78,43 @@ private theorem invalidations_survive {α : Type} (c : Ctx Ty) (a : AState Ty)
       exact first
     · exact later y tail
 
+omit [DecidableEq Ty] in
+private theorem find_map_names (f : Holder Ty → Holder Ty) (names : ∀ h, (f h).name = h.name) (x : String)
+    (hs : List (Holder Ty)) : (hs.map f).find? (·.name == x) = (hs.find? (·.name == x)).map f := by
+  induction hs with
+  | nil => rfl
+  | cons h hs ih =>
+    simp only [List.map_cons, List.find?_cons, names]
+    cases h.name == x
+    · exact ih
+    · rfl
+
+/-- A holder valid after the locations `ls` were taken was valid before, and
+none of them may be at or above one of its locations. -/
+theorem takes_survive (c : Ctx Ty) (why : String) (x : String) (ls : List (Loc Ty)) : ∀ (a : AState Ty) (g : Holder Ty),
+    (ls.foldl (fun s l => s.invalidate c (.consume l) why) a).holders.find? (·.name == x) = some g → g.invalid = none →
+    a.holders.find? (·.name == x) = some g ∧
+      ∀ l ∈ ls, ∀ t ∈ g.targets, mayPrefixOrSelf c.tc c.proves l t = false := by
+  induction ls with
+  | nil => exact fun a g found _ => ⟨found, by simp⟩
+  | cons l ls ih =>
+    intro a g found valid
+    obtain ⟨first, rest⟩ := ih (a.invalidate c (.consume l) why) g found valid
+    have hit := (invalidate_survives c a (.consume l) why g valid (List.mem_of_find?_eq_some first)).2
+    refine ⟨?_, fun m hm t ht => ?_⟩
+    · have mapped : (a.holders.map fun h =>
+          if h.invalid.isNone && h.endedBy c (.consume l) then { h with invalid := some why } else h).find?
+            (·.name == x) = some g := first
+      rw [find_map_names _ (fun h => by split <;> rfl)] at mapped
+      obtain ⟨old, before, eq⟩ := Option.map_eq_some_iff.mp mapped
+      split at eq
+      · subst eq
+        cases valid
+      · exact eq ▸ before
+    · rcases List.mem_cons.mp hm with rfl | hm
+      · exact hit t ht
+      · exact rest m hm t ht
+
 theorem write_survives (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty)
     (h : Holder Ty) (valid : h.invalid = none) (kept : h ∈ (writeEffect c a p).holders) :
     h ∈ a.holders ∧ (((c.body.placeTy c.tc p).map c.tc.primitive).getD false = false →
@@ -202,7 +239,7 @@ private theorem keepsPathTests_of {strand origin : StrandId} {a : Access} {w : R
     {inv : InvEv Place Root}
     (ev : invEvOf (fun _ => none) ⟨strand, .access a, origin, false⟩ = some inv)
     (targets : w.targets.any (invalidates machineRel inv) = false)
-    (base : w.held.base.any (rangePathEnds inv) = false) :
+    (base : w.held.base.any (fun b => rangePathEnds inv b.toPlace) = false) :
     keepsPathTests strand origin a w = true := by
   unfold keepsPathTests
   rw [ev]
@@ -367,6 +404,19 @@ theorem word_apart {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {q 
       have same : i = Layout.slots := by simpa using congrArg List.head? eq
       exact (hi same).elim
 
+omit [DecidableEq Ty] in
+/-- A descriptor word lies above no typed place. -/
+theorem path_apart {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {q x : Place} {t ty : Ty} {ws : Path}
+    (word : wordPath tc t ws = true) (base : RowEdit.addressTy tc s rt q = some t)
+    (hx : RowEdit.addressTy tc s rt x = some ty) : (q.below ws).covers x = false := by
+  refine Bool.eq_false_iff.mpr fun cover => ?_
+  obtain ⟨root, m, path⟩ := ov_covers_iff.mp cover
+  have eq : x = q.below (ws ++ m) := by
+    obtain ⟨r, p⟩ := x
+    simp only [Place.below] at root path ⊢
+    rw [root, ← path, List.append_assoc]
+  rw [eq, RowEdit.word_route word base (List.prefix_refl ws) (wordPath_ne word) m] at hx
+  cases hx
 
 omit [DecidableEq Ty] in
 /-- A place of a primitive type covers no storage. -/
@@ -395,23 +445,42 @@ theorem primitive_no_cover {tc : TypeCells Ty} {s : Store} {rt : Root → Option
 
 omit [DecidableEq Ty] in
 /-- A write at a primitive place changes nothing a placed position lies under:
-a word's storage is under no primitive place. -/
+what a word belongs to is under no primitive place. -/
 theorem primitive_no_placed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
     {a q : Place} {t : Ty} (prim : tc.primitive t = true)
     (ha : RowEdit.addressTy tc s rt a = some t) (hq : RowEdit.Placed tc s rt q) :
     machineRel.properPrefix a q = false := by
   rcases hq with ⟨tq, hq⟩ | word
   · exact primitive_no_proper prim ha hq
-  obtain ⟨z, i, u, rfl, _, base⟩ := wordPos_iff.mp word
-  cases hpp : machineRel.properPrefix a (z.below [i]) with
+  obtain ⟨z, ws, u, rfl, path, base⟩ := wordPos_iff.mp word
+  cases hpp : machineRel.properPrefix a (z.below ws) with
   | false => rfl
   | true =>
     simp only [machineRel, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq,
       List.isPrefixOf_iff_prefix] at hpp
     obtain ⟨⟨root, lt⟩, pre⟩ := hpp
-    rcases cover_one (ov_covers_iff.mpr ⟨root.symm, pre⟩) with above | same
-    · rw [primitive_no_cover prim ha base] at above
-      cases above
+    rcases RowEdit.word_over path base (.inl ⟨t, ha⟩) (ov_covers_iff.mpr ⟨root.symm, pre⟩) with above | same
+    · obtain ⟨same, l, tail⟩ := ov_covers_iff.mp above
+      have eq : z = a.below l := by
+        obtain ⟨r, p⟩ := z
+        simp only [Place.below] at same tail ⊢
+        rw [same, tail]
+      by_cases empty : l = []
+      · subst empty
+        have eq : z = a := by simpa [Place.below] using eq
+        rw [eq, ha] at base
+        cases base
+        have plain := (wordPath_shape path).1
+        simp [prim] at plain
+      · have clear := primitive_no_proper prim ha base
+        have pos := List.length_pos_iff.mpr empty
+        have lt : a.path.length < z.path.length := by
+          rw [eq]
+          simp only [Place.below, List.length_append]
+          omega
+        simp only [machineRel, same, beq_self_eq_true, lt, decide_true, Bool.true_and,
+          List.isPrefixOf_iff_prefix.mpr ⟨l, tail⟩] at clear
+        cases clear
     · rw [same] at lt
       exact (Nat.lt_irrefl _ lt).elim
 

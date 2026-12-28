@@ -255,6 +255,10 @@ profile, debug assertions, overflow checks and existing LTO setting.
 The two orders used different CPUs. They do not measure repeatability
 on either CPU or directly measure the size build on the slowest hosts.
 
+Part 1 now has fourteen readers and still no other test. Level `s` for the
+other hosted unit parts was measured and not taken
+([the December rebalance](corpus-walk-and-unit-part-balance.md#the-level-of-the-other-unit-parts)).
+
 ## How much time must the job save?
 
 The [34 Gate jobs](shared-unit-gates-2026-12.tsv) are the distinct

@@ -12,8 +12,9 @@ use crate::{
 
 use super::super::model::{
     CheckedConst, CheckedConstant, CheckedConstantId, CheckedEffectStep, CheckedElement,
-    CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedStatePath, CheckedType, CheckedValue,
-    ConstOperation, FloatType, IntegerType, WindowShape, evaluate_const_operation,
+    CheckedField, CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedStatePath, CheckedType,
+    CheckedValue, ConstOperation, FloatType, IntegerType, NominalId, WindowShape,
+    evaluate_const_operation,
 };
 use super::super::places::WindowPart;
 use super::floats::parse_float_literal;
@@ -36,13 +37,14 @@ pub(super) const STOR8_NO_HEAP: &str =
     "use a constant-capacity shape, or withdraw the no-heap declaration";
 
 const OPTION_TARGS_EXPECTED: &str = "Option with its type argument written: as a type `Option<u64>`, and as a variant constructor `Some<u64>(value: v)`";
-/// [EFF-1]'s five row conditions, each with the repair it admits.
+/// [EFF-1]'s row conditions, each with the repair it admits. The two the specification alone
+/// states, a written measure and a window's part without its length, carry the row's own paths, so
+/// their repairs are written in `repairs.rs`.
 ///
 /// The rule text carries every one of these sentences; the diagnostic did not,
 /// and the blind-writer trial of 2026-08-28 recorded a writer meeting the
 /// repeated-category one — `writes(cwd), writes(out)` — with nothing but the
-/// rule number to work from. The field-of-non-struct condition is cited at two
-/// sites, so five conditions cover six rejections.
+/// rule number to work from.
 const EFF1_CATEGORY_ORDER: &str =
     "a row is written in the canonical order, every `reads` entry before every `writes` entry";
 const EFF1_CATEGORY_ORDER_FIX: &str = "write every `reads` entry before the first `writes` entry, and delete each entry whose path is a `writes` entry's path or lies below it, which that `writes` already covers";
@@ -51,6 +53,8 @@ const EFF1_ENTRY_ORDER_FIX: &str = "reorder the entries: every `reads` entry bef
 const EFF1_REPEATED_PATH: &str =
     "a row lists each path at most once per category, and this entry repeats one";
 const EFF1_REPEATED_PATH_FIX: &str = "delete the repeated entry";
+const EFF1_WRITTEN_MEASURE: &str = "a write entry names no measure but the `len` of a window, with which its page count and the length of a page change; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity or the length of a segment is";
+const EFF1_UNNAMED_LENGTH: &str = "a row that names a part or a page of a window also names that window's length, in either category, or the window itself, since an operation that reaches the part observes the length";
 const EFF1_NON_PARAMETER_ROOT: &str = "every effect path is rooted at one reference parameter of the same callable, and this root is not one";
 const EFF1_NON_PARAMETER_ROOT_FIX: &str = "root the path at a parameter of this function; a local, a result binder, a region, and an unrelated declaration are never effect roots";
 const EFF1_FIELD_OF_NON_STRUCT: &str = "each effect-path suffix must select a field, payload, measure, window part, or indexed position admitted by its prefix type";
@@ -73,6 +77,52 @@ pub(super) enum SelectedPlaceType {
     /// A symbolic PRE-1 window part whose element type awaits its operand.
     /// It carries a path identity but admits no further typed projection.
     UnresolvedWindowElement,
+}
+
+/// One written entry of an effect row [EFF-1], as the conditions on it read
+/// it.
+struct RowEntry {
+    path: CheckedStatePath,
+    write: bool,
+    /// Its `effect`, where a condition on the entry is cited.
+    node: NodeId,
+    /// Its parameter's place in the signature and its path's text, which give
+    /// the canonical order.
+    place: (Option<usize>, String),
+    /// The windows of which its path names a part or a page, outermost first.
+    windows: Vec<RowWindow>,
+}
+
+/// A window a row entry's path goes through at a part or a page.
+struct RowWindow {
+    path: CheckedStatePath,
+    text: String,
+}
+
+/// The measure an effect path ends in, as [EFF-1] tells them apart in a write
+/// entry. The page count and the length are one word and one checked step, but
+/// two measures.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum EndMeasure {
+    WindowLength,
+    PageCount,
+    /// The length of one page, which changes only with its window's.
+    PageLength,
+    /// Fixed when the storage is allocated: a capacity, or the length of an
+    /// array or of segments.
+    Allocated,
+    /// The length of one segment, fixed when all of them are allocated.
+    SegmentLength,
+    /// Changed in the value that has it, if at all: a ring's head, a key
+    /// set's measures, or the length of a range.
+    Other,
+}
+
+/// One effect path as it is written [EFF-1].
+struct WrittenEffectPath {
+    path: CheckedStatePath,
+    windows: Vec<RowWindow>,
+    measure: Option<EndMeasure>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -183,7 +233,7 @@ impl<'unit> Checker<'_, 'unit> {
         if let Some(ty) = self.types.declarations.integer_type(node)? {
             if targs.is_some() {
                 return self.types.declarations.issue_node(
-                    SemanticRule::Type5,
+                    self.types.declarations.nominal_argument_rule(node)?,
                     node,
                     SemanticIssueKind::type_mismatch(TYPE5_NO_TARGS_EXPECTED, TYPE5_NO_TARGS_FOUND),
                 );
@@ -198,7 +248,7 @@ impl<'unit> Checker<'_, 'unit> {
         {
             if targs.is_some() {
                 return self.types.declarations.issue_node(
-                    SemanticRule::Type5,
+                    self.types.declarations.nominal_argument_rule(node)?,
                     node,
                     SemanticIssueKind::type_mismatch(TYPE5_NO_TARGS_EXPECTED, TYPE5_NO_TARGS_FOUND),
                 );
@@ -240,7 +290,7 @@ impl<'unit> Checker<'_, 'unit> {
                 ResolvedTarget::Prelude(id) if id == BuiltinPreludeId::BOOL => {
                     if targs.is_some() {
                         return self.types.declarations.issue_node(
-                            SemanticRule::Type5,
+                            self.types.declarations.nominal_argument_rule(node)?,
                             node,
                             SemanticIssueKind::type_mismatch(
                                 TYPE5_NO_TARGS_EXPECTED,
@@ -284,7 +334,7 @@ impl<'unit> Checker<'_, 'unit> {
                 {
                     if targs.is_some() {
                         return self.types.declarations.issue_node(
-                            SemanticRule::Type5,
+                            self.types.declarations.nominal_argument_rule(node)?,
                             node,
                             SemanticIssueKind::type_mismatch(
                                 TYPE5_NO_TARGS_EXPECTED,
@@ -342,7 +392,7 @@ impl<'unit> Checker<'_, 'unit> {
                 } => {
                     if targs.is_some() {
                         return self.types.declarations.issue_node(
-                            SemanticRule::Type5,
+                            self.types.declarations.nominal_argument_rule(node)?,
                             node,
                             SemanticIssueKind::type_mismatch(
                                 TYPE5_NO_TARGS_EXPECTED,
@@ -377,7 +427,7 @@ impl<'unit> Checker<'_, 'unit> {
     ) -> Result<(CheckedType, CheckedType), CheckStop> {
         let Some(targs) = self.types.declarations.tree.argument_list(node)? else {
             return self.types.declarations.issue_node(
-                SemanticRule::Type5,
+                self.types.declarations.nominal_argument_rule(node)?,
                 node,
                 SemanticIssueKind::type_mismatch(
                     RESULT_TARGS_EXPECTED,
@@ -392,7 +442,7 @@ impl<'unit> Checker<'_, 'unit> {
             .children_with(targs, Production::Targ)?;
         let [ok, error] = arguments.as_slice() else {
             return self.types.declarations.issue_node(
-                SemanticRule::Type5,
+                self.types.declarations.nominal_argument_rule(node)?,
                 node,
                 SemanticIssueKind::type_mismatch(
                     "Result<T, E> with exactly two type arguments",
@@ -407,7 +457,7 @@ impl<'unit> Checker<'_, 'unit> {
             .first_child_with(*ok, Production::Type)?
         else {
             return self.types.declarations.issue_node(
-                SemanticRule::Type5,
+                self.types.declarations.nominal_argument_rule(node)?,
                 node,
                 SemanticIssueKind::type_mismatch(
                     "a type in each Result type-argument position",
@@ -422,7 +472,7 @@ impl<'unit> Checker<'_, 'unit> {
             .first_child_with(*error, Production::Type)?
         else {
             return self.types.declarations.issue_node(
-                SemanticRule::Type5,
+                self.types.declarations.nominal_argument_rule(node)?,
                 node,
                 SemanticIssueKind::type_mismatch(
                     "a type in each Result type-argument position",
@@ -476,7 +526,7 @@ impl<'unit> Checker<'_, 'unit> {
         };
         let mismatch = |found: &str| -> Result<CheckedType, CheckStop> {
             self.types.declarations.issue_node(
-                SemanticRule::Type5,
+                self.types.declarations.nominal_argument_rule(node)?,
                 node,
                 SemanticIssueKind::type_mismatch(expected, found),
             )
@@ -491,7 +541,7 @@ impl<'unit> Checker<'_, 'unit> {
             && !self.types.declarations.tree.is_prelude_node(node)?
         {
             return self.types.declarations.issue_node(
-                SemanticRule::Stor8,
+                SemanticRule::Prog5,
                 node,
                 SemanticIssueKind::HeapTypeUnderNoHeap {
                     spelling: expected.to_owned(),
@@ -643,7 +693,7 @@ impl<'unit> Checker<'_, 'unit> {
     ) -> Result<CheckedType, CheckStop> {
         let Some(targs) = self.types.declarations.tree.argument_list(node)? else {
             return self.types.declarations.issue_node(
-                SemanticRule::Type5,
+                self.types.declarations.nominal_argument_rule(node)?,
                 node,
                 SemanticIssueKind::type_mismatch(
                     "Run<T> with exactly one type argument",
@@ -658,7 +708,7 @@ impl<'unit> Checker<'_, 'unit> {
             .children_with(targs, Production::Targ)?;
         let [value] = arguments.as_slice() else {
             return self.types.declarations.issue_node(
-                SemanticRule::Type5,
+                self.types.declarations.nominal_argument_rule(node)?,
                 node,
                 SemanticIssueKind::type_mismatch(
                     "Run<T> with exactly one type argument",
@@ -673,7 +723,7 @@ impl<'unit> Checker<'_, 'unit> {
             .first_child_with(*value, Production::Type)?
         else {
             return self.types.declarations.issue_node(
-                SemanticRule::Type5,
+                self.types.declarations.nominal_argument_rule(node)?,
                 node,
                 SemanticIssueKind::type_mismatch(
                     "a type in the Run type-argument position",
@@ -693,7 +743,7 @@ impl<'unit> Checker<'_, 'unit> {
     ) -> Result<CheckedType, CheckStop> {
         let Some(targs) = self.types.declarations.tree.argument_list(node)? else {
             return self.types.declarations.issue_node(
-                SemanticRule::Type5,
+                self.types.declarations.nominal_argument_rule(node)?,
                 node,
                 SemanticIssueKind::type_mismatch(
                     OPTION_TARGS_EXPECTED,
@@ -708,7 +758,7 @@ impl<'unit> Checker<'_, 'unit> {
             .children_with(targs, Production::Targ)?;
         let [value] = arguments.as_slice() else {
             return self.types.declarations.issue_node(
-                SemanticRule::Type5,
+                self.types.declarations.nominal_argument_rule(node)?,
                 node,
                 SemanticIssueKind::type_mismatch(
                     "Option<T> with exactly one type argument",
@@ -723,7 +773,7 @@ impl<'unit> Checker<'_, 'unit> {
             .first_child_with(*value, Production::Type)?
         else {
             return self.types.declarations.issue_node(
-                SemanticRule::Type5,
+                self.types.declarations.nominal_argument_rule(node)?,
                 node,
                 SemanticIssueKind::type_mismatch(
                     "a type in the Option type-argument position",
@@ -1111,17 +1161,19 @@ impl<'unit> Checker<'_, 'unit> {
         })
     }
 
-    /// One construction cvalue [CONST-2] totally defining a struct-typed
-    /// constant. The constructor's complete instance must match the declared
-    /// type, and the written fields must be the declared
-    /// fields in exact declared order [GRAM-8], each field value a cvalue of
-    /// the declared field type.
+    /// One construction cvalue [CONST-2] totally defining a struct-typed constant, or an enum-typed
+    /// one. The constructor's complete instance must match the declared type, and the written
+    /// fields must be the declared fields in exact declared order [GRAM-8], each field value a
+    /// cvalue of the declared field type.
     fn parse_const_construction(
         &mut self,
         check_context: &CheckContext<'_>,
         node: NodeId,
         expected: CheckedType,
     ) -> Result<CheckedValue, CheckStop> {
+        if let Some(value) = self.parse_const_variant(check_context, node, expected)? {
+            return Ok(value);
+        }
         let CheckedType::Nominal(id) = expected else {
             return self.types.declarations.issue_node(
                 SemanticRule::Const2,
@@ -1140,29 +1192,7 @@ impl<'unit> Checker<'_, 'unit> {
             };
             fields.clone()
         };
-        // [MOD-5, TYPE-2] a const construction names every field, so outside
-        // the struct's declaring module each must be published and none may
-        // be readonly, exactly as for a runtime construction.
-        for (index, field) in declared_fields.iter().enumerate() {
-            self.types.reject_inaccessible_field(
-                check_context,
-                id,
-                None,
-                index,
-                &field.name,
-                node,
-            )?;
-            if field.readonly && self.types.field_withholds_writes(check_context, id, field) {
-                return self.types.declarations.issue_node(
-                    SemanticRule::Mod5,
-                    node,
-                    SemanticIssueKind::InaccessibleField {
-                        field: field.name.clone(),
-                        reason: "a readonly field takes its value only from its declaring module, so a construction outside that module is refused; use one of its operations",
-                    },
-                );
-            }
-        }
+        self.reject_const_field_access(check_context, node, id, None, &declared_fields)?;
         // The constructor is named as the source writes its type, with an
         // instance's type and const arguments [GRAM-3].
         let constructor_name = self.types.checked_type_name(expected)?;
@@ -1227,6 +1257,122 @@ impl<'unit> Checker<'_, 'unit> {
                 SemanticIssueKind::InvalidConstValue,
             );
         }
+        let fields = self.parse_const_fields(check_context, node, constructor_name, &declared_fields)?;
+        Ok(CheckedValue::Struct {
+            ty: expected,
+            fields,
+        })
+    }
+
+    /// One construction of an enum's variant [CONST-2, TYPE-6] naming the
+    /// enum instance `expected` is and writing the variant's payload fields as
+    /// a struct's are written; `None` where `expected` is no enum.
+    fn parse_const_variant(
+        &mut self,
+        check_context: &CheckContext<'_>,
+        node: NodeId,
+        expected: CheckedType,
+    ) -> Result<Option<CheckedValue>, CheckStop> {
+        let of_enum = match expected {
+            CheckedType::Bool => true,
+            CheckedType::Nominal(id) => matches!(self.types.nominal(id)?.kind, CheckedNominalKind::Enum { .. }),
+            _ => false,
+        };
+        if !of_enum {
+            return Ok(None);
+        }
+        let usage = self
+            .types
+            .declarations
+            .use_at(check_context, node, LexicalUseRole::Construct)?;
+        let (target, constructor_name) = (usage.target(), usage.spelling().to_owned());
+        let constructor = match target {
+            ResolvedTarget::Prelude(id @ (BuiltinPreludeId::TRUE | BuiltinPreludeId::FALSE)) => {
+                if expected != CheckedType::Bool {
+                    return self.invalid_const_value(node);
+                }
+                self.parse_const_fields(check_context, node, constructor_name, &[])?;
+                return Ok(Some(CheckedValue::Bool(id == BuiltinPreludeId::TRUE)));
+            }
+            ResolvedTarget::Prelude(id) => {
+                self.prelude_constructor(check_context, node, id, &GenericSubstitution::default())?
+            }
+            ResolvedTarget::Source { declaration, .. } => {
+                self.source_constructor(check_context, node, declaration, &GenericSubstitution::default())?
+            }
+            _ => return self.invalid_const_value(node),
+        };
+        let super::Constructor::Enum { nominal, variant } = constructor else {
+            return self.invalid_const_value(node);
+        };
+        if expected != CheckedType::Nominal(nominal) {
+            return self.invalid_const_value(node);
+        }
+        let CheckedNominalKind::Enum { variants } = &self.types.nominal(nominal)?.kind else {
+            return Err(SemanticCompilerFailure::InvalidResolution.into());
+        };
+        let selected = variants
+            .get(variant as usize)
+            .cloned()
+            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+        self.reject_const_field_access(check_context, node, nominal, Some(variant as usize), &selected.fields)?;
+        let fields = self.parse_const_fields(check_context, node, constructor_name, &selected.fields)?;
+        Ok(Some(CheckedValue::Enum {
+            ty: expected,
+            variant: selected.tag,
+            fields,
+        }))
+    }
+
+    fn invalid_const_value<T>(&self, node: NodeId) -> Result<T, CheckStop> {
+        self.types
+            .declarations
+            .issue_node(SemanticRule::Const2, node, SemanticIssueKind::InvalidConstValue)
+    }
+
+    fn reject_const_field_access(
+        &self,
+        check_context: &CheckContext<'_>,
+        node: NodeId,
+        owner: NominalId,
+        variant: Option<usize>,
+        declared: &[CheckedField],
+    ) -> Result<(), CheckStop> {
+        // [MOD-5, TYPE-2] a const construction names every field, so outside
+        // the struct's declaring module each must be published and none may
+        // be readonly, exactly as for a runtime construction.
+        for (index, field) in declared.iter().enumerate() {
+            self.types.reject_inaccessible_field(
+                check_context,
+                owner,
+                variant,
+                index,
+                &field.name,
+                node,
+            )?;
+            if field.readonly && self.types.field_withholds_writes(check_context, owner, field) {
+                return self.types.declarations.issue_node(
+                    SemanticRule::Mod5,
+                    node,
+                    SemanticIssueKind::InaccessibleField {
+                        field: field.name.clone(),
+                        reason: "a readonly field takes its value only from its declaring module, so a construction outside that module is refused; use one of its operations",
+                    },
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// The values the construction at `node` writes for `declared_fields`: each
+    /// with its label, in declared order [GRAM-8].
+    fn parse_const_fields(
+        &mut self,
+        check_context: &CheckContext<'_>,
+        node: NodeId,
+        constructor: String,
+        declared_fields: &[CheckedField],
+    ) -> Result<Vec<CheckedValue>, CheckStop> {
         let labels = self.types.declarations.tree.direct_identifiers(node)?;
         let values = self
             .types
@@ -1242,29 +1388,26 @@ impl<'unit> Checker<'_, 'unit> {
                 SemanticRule::Gram8,
                 node,
                 SemanticIssueKind::InvalidConstructionFields {
-                    constructor: constructor_name,
+                    constructor,
                     declared_fields: declared_field_names,
                 },
             );
         }
         let mut fields = Vec::with_capacity(declared_fields.len());
-        for ((label, value), declared) in labels.iter().zip(&values).zip(&declared_fields) {
+        for ((label, value), declared) in labels.iter().zip(&values).zip(declared_fields) {
             if self.types.declarations.tree.token_bytes(*label)? != declared.name.as_bytes() {
                 return self.types.declarations.issue_node(
                     SemanticRule::Gram8,
                     node,
                     SemanticIssueKind::InvalidConstructionFields {
-                        constructor: constructor_name,
+                        constructor,
                         declared_fields: declared_field_names,
                     },
                 );
             }
             fields.push(self.parse_const_value(check_context, *value, declared.ty)?);
         }
-        Ok(CheckedValue::Struct {
-            ty: expected,
-            fields,
-        })
+        Ok(fields)
     }
 
     pub(super) fn parse_const_type(
@@ -1276,7 +1419,7 @@ impl<'unit> Checker<'_, 'unit> {
             .declarations
             .reject_ineligible_const_storage(check_context, node)?;
         let ty = self.parse_type(check_context, node)?;
-        if self.types.const_eligible_type(ty)? {
+        if self.types.const_item(ty) == Some(true) {
             Ok(ty)
         } else {
             self.types.declarations.issue_node(
@@ -1628,48 +1771,6 @@ impl<'unit> TypeContext<'unit> {
             .get(id.0 as usize)
             .ok_or_else(|| SemanticCompilerFailure::InvalidResolution.into())
     }
-    /// Check every type reachable through CONST-2's element and field
-    /// relation. Zero-length arrays still require eligible element types;
-    /// a visited set closes recursive zero-extent nominal graphs. Parsing
-    /// the finite cvalue separately checks every written element and field.
-    pub(super) fn const_eligible_type(&self, ty: CheckedType) -> Result<bool, CheckStop> {
-        let mut pending = vec![ty];
-        let mut visited = HashSet::new();
-        while let Some(ty) = pending.pop() {
-            if !visited.insert(ty) {
-                continue;
-            }
-            match ty {
-                CheckedType::Unit | CheckedType::Integer(_) | CheckedType::Float(_) => {}
-                CheckedType::Array { element, .. } => {
-                    pending.push(self.element_type(element)?);
-                }
-                CheckedType::Nominal(id) => {
-                    if let Some((template, _)) = &self.source_nominal_instances[id.0 as usize]
-                        && self.is_opaque_struct_declaration(
-                            self.nominal_templates[*template].declaration,
-                        )?
-                    {
-                        return Ok(false);
-                    }
-                    let CheckedNominalKind::Struct { fields } = &self.nominal(id)?.kind else {
-                        return Ok(false);
-                    };
-                    pending.extend(fields.iter().map(|field| field.ty));
-                }
-                CheckedType::Bool
-                | CheckedType::Generic(_)
-                | CheckedType::GenericInt(_)
-                | CheckedType::GenericFloat(_)
-                | CheckedType::Window { .. }
-                | CheckedType::Buffer { .. }
-                | CheckedType::Segments { .. }
-                | CheckedType::KeySet
-                | CheckedType::Entries { .. } => return Ok(false),
-            }
-        }
-        Ok(true)
-    }
     /// Resolve one checked-program-local structural element handle.
     pub(in crate::semantic) fn element_type(
         &self,
@@ -1718,18 +1819,7 @@ impl<'unit> TypeContext<'unit> {
                     | CheckedType::Segments { .. }
                     | CheckedType::Window { capacity: None, .. }
             );
-            // [TYPE-9] a map is only a shared object's state under the active
-            // rules; under the draft's it is an ordinary affine value, placed
-            // wherever one may be.
-            let map = cx.declarations.rule_set() == crate::RuleSet::Active
-                && matches!(ty, CheckedType::Nominal(id) if matches!(cx.nominals[id.0 as usize].kind, CheckedNominalKind::Shared { shape: super::super::model::CheckedShared::Map { .. }, .. }));
-            if runtime && !matches!(position, Placement::BoxContent | Placement::Reference)
-                || map
-                    && !matches!(
-                        position,
-                        Placement::SharedState | Placement::Reference | Placement::Exchange
-                    )
-            {
+            if runtime && !matches!(position, Placement::BoxContent | Placement::Reference) {
                 return Some((ty, position));
             }
             if !seen.insert(ty) {
@@ -1773,9 +1863,7 @@ impl<'unit> TypeContext<'unit> {
                 _ => None,
             }
         }
-        let refused = visit(self, ty, position, &mut HashSet::new());
-        self.record_placement(node, ty, position, refused);
-        let Some((found, refused_position)) = refused else {
+        let Some((found, refused_position)) = visit(self, ty, position, &mut HashSet::new()) else {
             return Ok(());
         };
         // Compiler-owned generic records are checked at their concrete call below.
@@ -1841,8 +1929,6 @@ impl<'unit> TypeContext<'unit> {
             };
             let repair = if matches!(refused_position, Placement::Exchange) {
                 "swap the owning `Box` values instead of their contents"
-            } else if matches!(found, CheckedType::Nominal(_)) {
-                "make a shared map with `shared_map_new::<V>(capacity: n)`, and pass its handle `Shared<ConcurrentHashMap<V>>` or a reference `&ConcurrentHashMap<V>` instead"
             } else {
                 "put the runtime-capacity storage behind a Box and pass a reference to its content"
             };
@@ -1852,8 +1938,6 @@ impl<'unit> TypeContext<'unit> {
             )
         } else if matches!(refused_position, Placement::Exchange) {
             "swap the owning `Box` values instead of their contents".to_owned()
-        } else if matches!(found, CheckedType::Nominal(_)) {
-            "a `ConcurrentHashMap<V>` is only ever the state of a shared object: write `Shared<ConcurrentHashMap<V>>`, made by `shared_map_new::<V>(capacity: n)`, and reach the map through an atomic target; a callee takes `&ConcurrentHashMap<V>`".to_owned()
         } else if matches!(
             found,
             CheckedType::Segments { .. }
@@ -2341,12 +2425,11 @@ impl<'unit> TypeContext<'unit> {
     /// below the path of a `writes` entry, and no `reads` entry below the path
     /// of another `reads` entry.
     ///
-    /// `pure` is the unique spelling of the empty row. Allocation and release
-    /// carry no effect entry at all [STOR-8], so the row has exactly these two
-    /// categories. Under the draft's rules the entries of one category follow
-    /// the order of the parameters at their roots, and those of one parameter
-    /// the byte order of their paths; the active rules' rejections state no
-    /// order within a category.
+    /// `pure` is the unique spelling of the empty row. Allocation and release carry no effect entry
+    /// at all [STOR-8], so the row has exactly these two categories. The entries of one category
+    /// follow the order of the parameters at their roots, and those of one parameter the byte order
+    /// of their paths. [EFF-1] also refuses a written measure other than a window's `len`, and a
+    /// part or a page of a window whose length the row does not name.
     pub(super) fn parse_effects(
         &self,
         check_context: &CheckContext<'_>,
@@ -2372,7 +2455,7 @@ impl<'unit> TypeContext<'unit> {
         let mut placed: [Option<(Option<usize>, String)>; 2] = [None, None];
         // Every entry in written order with its category and `effect` node,
         // for the subsumption judgment once the whole row is read.
-        let mut entries = Vec::new();
+        let mut entries: Vec<RowEntry> = Vec::new();
         for effect in effects {
             let ordinal = if self
                 .declarations
@@ -2403,31 +2486,34 @@ impl<'unit> TypeContext<'unit> {
                 );
             }
             previous = Some(ordinal);
-            for path in self.effect_paths(check_context, effect, parameters)? {
-                // [EFF-1] the draft's canonical order within a category. The
-                // active rule text names an argument order too, which no
-                // rejection line of it states.
-                if self.declarations.rule_set() == crate::RuleSet::Draft {
-                    let parameter = parameters
+            for (path_node, written_path) in
+                self.effect_paths(check_context, effect, parameters)?
+            {
+                let WrittenEffectPath { path, windows, measure } = written_path;
+                let place = (
+                    parameters
                         .iter()
-                        .position(|parameter| parameter.declaration == path.root);
-                    let written_path = self
-                        .declarations
-                        .tree
-                        .first_child_with(effect, Production::EffectPath)?
-                        .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-                    let place = Some((parameter, self.declarations.tree.source_spelling(written_path)?));
-                    if placed[ordinal] > place {
-                        return self.declarations.issue_node(
-                            SemanticRule::Eff1,
-                            node,
-                            SemanticIssueKind::InvalidEffectRow {
-                                reason: EFF1_ENTRY_ORDER,
-                                mechanical_fix: EFF1_ENTRY_ORDER_FIX.to_owned(),
-                            },
-                        );
-                    }
-                    placed[ordinal] = place;
+                        .position(|parameter| parameter.declaration == path.root),
+                    self.declarations.tree.source_spelling(path_node)?,
+                );
+                // [EFF-1] the canonical order within a category.
+                let named = Some(place.clone());
+                if placed[ordinal] > named {
+                    return self.declarations.issue_node(
+                        SemanticRule::Eff1,
+                        node,
+                        SemanticIssueKind::InvalidEffectRow {
+                            reason: EFF1_ENTRY_ORDER,
+                            mechanical_fix: EFF1_ENTRY_ORDER_FIX.to_owned(),
+                        },
+                    );
+                }
+                placed[ordinal] = named;
+                if ordinal == 1
+                    && let Some(measure) = measure
+                    && measure != EndMeasure::WindowLength
+                {
+                    return self.written_measure(effect, &path, &place.1, measure, &windows, &entries);
                 }
                 // [EFF-1] "A row lists each path at most once per category,
                 // and a repeated entry is an EFF-1 rejection at that
@@ -2443,7 +2529,13 @@ impl<'unit> TypeContext<'unit> {
                     );
                 }
                 written[ordinal].push(path.clone());
-                entries.push((path.clone(), ordinal == 1, effect));
+                entries.push(RowEntry {
+                    path: path.clone(),
+                    write: ordinal == 1,
+                    node: effect,
+                    place,
+                    windows,
+                });
                 if ordinal == 0 {
                     declared.add_read(path);
                 } else {
@@ -2463,45 +2555,174 @@ impl<'unit> TypeContext<'unit> {
         // entry in written order is refused at its own `effect`, naming the
         // first entry that covers it; EFF-1 names no restructuring, so none is
         // carried.
-        for (index, (path, write, node)) in entries.iter().enumerate() {
-            let covering = entries
-                .iter()
-                .enumerate()
-                .find(|(other, (cover, cover_write, _))| {
-                    *other != index
-                        && (*cover_write || !*write)
-                        && cover.root == path.root
-                        && path.steps.starts_with(&cover.steps)
-                });
-            if let Some((_, (_, _, covering))) = covering {
+        for (index, entry) in entries.iter().enumerate() {
+            let covering = entries.iter().enumerate().find(|(other, cover)| {
+                *other != index
+                    && (cover.write || !entry.write)
+                    && lies_at_or_below(&entry.path, &cover.path)
+            });
+            if let Some((_, covering)) = covering {
                 return self.declarations.issue_node(
                     SemanticRule::Eff1,
-                    *node,
+                    entry.node,
                     SemanticIssueKind::SubsumedEffectEntry {
-                        entry: self.declarations.tree.source_spelling(*node)?,
-                        covering: self.declarations.tree.source_spelling(*covering)?,
+                        entry: self.declarations.tree.source_spelling(entry.node)?,
+                        covering: self.declarations.tree.source_spelling(covering.node)?,
                     },
                 );
             }
         }
+        self.lengths_named(&entries)?;
         Ok(declared)
+    }
+    /// [EFF-1] a write entry that names a measure other than a window's `len`,
+    /// after the entries `before` it.
+    fn written_measure<T>(
+        &self,
+        effect: NodeId,
+        path: &CheckedStatePath,
+        text: &str,
+        measure: EndMeasure,
+        windows: &[RowWindow],
+        before: &[RowEntry],
+    ) -> Result<T, CheckStop> {
+        // The entry a function that changes the measure writes in its place.
+        // The canonical order puts every entry at or above it before this one.
+        let invalid = SemanticCompilerFailure::InvalidCanonicalTree;
+        let (_, holder) = path.steps.split_last().ok_or(invalid)?;
+        let (holder_text, _) = text.rsplit_once('.').ok_or(invalid)?;
+        // A length that takes the entry's place covers a read of the page
+        // count too, which is one path with it.
+        let mut page_count = None;
+        let (steps, instead) = match measure {
+            EndMeasure::PageCount | EndMeasure::PageLength => {
+                let window = if measure == EndMeasure::PageLength {
+                    holder.split_last().ok_or(invalid)?.1
+                } else {
+                    holder
+                };
+                let (window_text, _) = text.rsplit_once(".pages").ok_or(invalid)?;
+                let mut steps = window.to_vec();
+                steps.push(CheckedEffectStep::Measure(CheckedMeasure::Length));
+                page_count = Some(format!("{window_text}.pages.len"));
+                (steps, format!("{window_text}.len"))
+            }
+            EndMeasure::Allocated | EndMeasure::SegmentLength => {
+                let (storage, storage_text) = if measure == EndMeasure::SegmentLength {
+                    let (_, segments) = holder.split_last().ok_or(invalid)?;
+                    (segments, holder_text.rsplit_once('[').ok_or(invalid)?.0)
+                } else {
+                    (holder, holder_text)
+                };
+                match storage.split_last() {
+                    // The content of a `Box` gets another such measure only
+                    // with another allocation, which writes the `Box` [OP-10].
+                    Some((CheckedEffectStep::Deref, cell)) => (
+                        cell.to_vec(),
+                        storage_text.strip_suffix(".inner").ok_or(invalid)?.to_owned(),
+                    ),
+                    _ => (holder.to_vec(), holder_text.to_owned()),
+                }
+            }
+            EndMeasure::WindowLength | EndMeasure::Other => {
+                (holder.to_vec(), holder_text.to_owned())
+            }
+        };
+        let written = before.iter().any(|entry| {
+            entry.write && entry.path.root == path.root && steps.starts_with(&entry.path.steps)
+        });
+        // A part or a page the new entry still names needs its window's length,
+        // which an entry after this one may name.
+        let unnamed = windows
+            .iter()
+            .filter(|window| {
+                let at = window.path.steps.len();
+                steps.get(at).is_some_and(|step| path.steps.get(at) == Some(step))
+                    && !names_length(before, &window.path)
+            })
+            .map(|window| window.text.as_str())
+            .collect::<Vec<_>>();
+        self.declarations.issue_node(
+            SemanticRule::Eff1,
+            effect,
+            SemanticIssueKind::InvalidEffectRow {
+                reason: EFF1_WRITTEN_MEASURE,
+                mechanical_fix: super::repairs::written_measure_repair(
+                    text,
+                    (!written).then_some(instead.as_str()),
+                    page_count.as_deref(),
+                    &unnamed,
+                ),
+            },
+        )
+    }
+    /// [EFF-1] the row names the length of each window of which an entry names
+    /// a part or a page: by an entry for that length, or by one for the window
+    /// or a place above it.
+    fn lengths_named(&self, entries: &[RowEntry]) -> Result<(), CheckStop> {
+        let mut unnamed: Vec<(&RowEntry, &RowWindow)> = Vec::new();
+        for entry in entries {
+            for window in &entry.windows {
+                if !names_length(entries, &window.path)
+                    && !unnamed.iter().any(|(_, listed)| listed.path == window.path)
+                {
+                    unnamed.push((entry, window));
+                }
+            }
+        }
+        let Some((cited, _)) = unnamed.first() else {
+            return Ok(());
+        };
+        let row = |write: bool| {
+            let mut row = entries
+                .iter()
+                .map(|entry| (entry.write, entry.place.clone()))
+                .chain(unnamed.iter().map(|(entry, window)| {
+                    (write, (entry.place.0, format!("{}.len", window.text)))
+                }))
+                .collect::<Vec<_>>();
+            row.sort();
+            row.into_iter()
+                .map(|(write, (_, path))| {
+                    format!("{}({path})", if write { "writes" } else { "reads" })
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let windows = unnamed
+            .iter()
+            .map(|(_, window)| window.text.as_str())
+            .collect::<Vec<_>>();
+        self.declarations.issue_node(
+            SemanticRule::Eff1,
+            cited.node,
+            SemanticIssueKind::InvalidEffectRow {
+                reason: EFF1_UNNAMED_LENGTH,
+                mechanical_fix: super::repairs::unnamed_length_repair(
+                    &windows,
+                    &row(false),
+                    &row(true),
+                    &self.declarations.tree.source_spelling(cited.node)?,
+                ),
+            },
+        )
     }
     fn effect_paths(
         &self,
         check_context: &CheckContext<'_>,
         node: NodeId,
         parameters: &[ParameterSignature],
-    ) -> Result<Vec<CheckedStatePath>, CheckStop> {
+    ) -> Result<Vec<(NodeId, WrittenEffectPath)>, CheckStop> {
         let mut paths = Vec::new();
         for path_node in self
             .declarations
             .tree
             .children_with(node, Production::EffectPath)?
         {
-            paths.push(
-                self.effect_path(check_context, node, path_node, parameters)?
-                    .0,
-            );
+            paths.push((
+                path_node,
+                self.effect_path(check_context, node, path_node, parameters)?,
+            ));
         }
         Ok(paths)
     }
@@ -2633,8 +2854,8 @@ impl<'unit> TypeContext<'unit> {
         }
         Ok((rendered, selected))
     }
-    /// One `effect_path := epbase epsuffix*` [EFF-1], with the type its last
-    /// step selects.
+    /// One `effect_path := epbase epsuffix*` [EFF-1], with the windows it goes
+    /// through at a part or a page and the measure it ends in.
     ///
     /// `epbase := IDENT` names the reference parameter's selected storage;
     /// the row has no source `^` suffix.
@@ -2644,13 +2865,16 @@ impl<'unit> TypeContext<'unit> {
         effect: NodeId,
         path_node: NodeId,
         parameters: &[ParameterSignature],
-    ) -> Result<(CheckedStatePath, SelectedPlaceType), CheckStop> {
+    ) -> Result<WrittenEffectPath, CheckStop> {
         let base = self
             .declarations
             .tree
             .first_child_with(path_node, Production::Epbase)?
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
         let (mut path, mut ty) = self.declarations.effect_root(effect, base, parameters)?;
+        let mut text = self.declarations.tree.source_spelling(base)?;
+        let mut windows = Vec::new();
+        let mut measure = None;
         let suffixes = self
             .declarations
             .tree
@@ -2670,7 +2894,9 @@ impl<'unit> TypeContext<'unit> {
                         .declarations
                         .invalid_effect_row(suffix, EFF1_FIELD_OF_NON_STRUCT);
                 };
-                if self.declarations.tree.source_spelling(next)? == ".len" {
+                let next_text = self.declarations.tree.source_spelling(next)?;
+                if next_text == ".len" {
+                    measure = Some(EndMeasure::PageCount);
                     path.steps
                         .push(CheckedEffectStep::Measure(CheckedMeasure::Length));
                     ty = SelectedPlaceType::Value(CheckedType::Integer(IntegerType::U64));
@@ -2683,17 +2909,66 @@ impl<'unit> TypeContext<'unit> {
                             .declarations
                             .invalid_effect_row(next, EFF1_FIELD_OF_NON_STRUCT);
                     };
+                    windows.push(RowWindow {
+                        path: path.clone(),
+                        text: text.clone(),
+                    });
                     path.steps.push(CheckedEffectStep::Page(index));
                     ty = SelectedPlaceType::Range(element);
                 }
+                text.push_str(".pages");
+                text.push_str(&next_text);
                 continue;
             }
             let (step, next) =
                 self.effect_step(check_context, effect, path_node, suffix, ty, parameters)?;
+            match step {
+                CheckedEffectStep::Part(_) => windows.push(RowWindow {
+                    path: path.clone(),
+                    text: text.clone(),
+                }),
+                CheckedEffectStep::Measure(CheckedMeasure::Length)
+                    if self.selects_window(ty)? =>
+                {
+                    measure = Some(EndMeasure::WindowLength);
+                }
+                CheckedEffectStep::Measure(named) => {
+                    measure = Some(match (ty, path.steps.last()) {
+                        (SelectedPlaceType::Range(_), Some(CheckedEffectStep::Page(_))) => {
+                            EndMeasure::PageLength
+                        }
+                        // An index step that selects a run selects a segment.
+                        (SelectedPlaceType::Range(_), Some(CheckedEffectStep::Index(_))) => {
+                            EndMeasure::SegmentLength
+                        }
+                        (
+                            SelectedPlaceType::Range(_)
+                            | SelectedPlaceType::Value(CheckedType::KeySet),
+                            _,
+                        ) => EndMeasure::Other,
+                        _ if named == CheckedMeasure::Head => EndMeasure::Other,
+                        _ => EndMeasure::Allocated,
+                    });
+                }
+                _ => {}
+            }
             path.steps.push(step);
+            text.push_str(&self.declarations.tree.source_spelling(suffix)?);
             ty = next;
         }
-        Ok((path, ty))
+        Ok(WrittenEffectPath { path, windows, measure })
+    }
+    /// Whether an effect path's prefix selects a window [WIN-1]: a value of a
+    /// type with a length and a capacity, or of PRE-1's W or X, which a window
+    /// type stands for [OP-10].
+    fn selects_window(&self, selected: SelectedPlaceType) -> Result<bool, CheckStop> {
+        Ok(match selected {
+            SelectedPlaceType::Value(CheckedType::Generic(declaration)) => {
+                self.declarations.is_window_type_parameter(declaration)?
+            }
+            SelectedPlaceType::Value(ty) => matches!(ty, CheckedType::Window { .. }),
+            SelectedPlaceType::Range(_) | SelectedPlaceType::UnresolvedWindowElement => false,
+        })
     }
     /// One `epsuffix := "." IDENT | "." TYPEID "." IDENT | "[" IDENT erange? "]"`
     /// [EFF-1], with the type it selects.
@@ -2978,6 +3253,24 @@ impl<'unit> TypeContext<'unit> {
             _ => Err(SemanticCompilerFailure::InvalidCanonicalTree.into()),
         }
     }
+}
+
+/// Whether an entry names the length of `window`, by its length or its page
+/// count, which are one path, or by the window or a place above it [EFF-1].
+fn names_length(entries: &[RowEntry], window: &CheckedStatePath) -> bool {
+    entries.iter().any(|entry| {
+        lies_at_or_below(window, &entry.path)
+            || matches!(
+                entry.path.steps.split_last(),
+                Some((CheckedEffectStep::Measure(CheckedMeasure::Length), above))
+                    if entry.path.root == window.root && above == window.steps
+            )
+    })
+}
+
+/// Whether `path` is `above` followed by zero or more steps [EFF-1].
+fn lies_at_or_below(path: &CheckedStatePath, above: &CheckedStatePath) -> bool {
+    path.root == above.root && path.steps.starts_with(&above.steps)
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]

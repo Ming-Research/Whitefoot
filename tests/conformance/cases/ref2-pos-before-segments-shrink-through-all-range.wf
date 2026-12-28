@@ -1,0 +1,110 @@
+fn trim(window: &Slots<u64, 4>) -> result: unit writes(window.last), writes(window.len) contract {
+  requires window^.len >= 1_u64;
+  ensures window^.len >= 1_u64;
+} {
+  if 1_u64 < window^.len {
+    let old = take_back(window: window);
+  }
+  return unit;
+}
+
+fn pop_if(window: &Slots<u64, 4>) -> result: u64 writes(window.last), writes(window.len) {
+  if 0_u64 < window^.len {
+    let taken = take_back(window: window);
+    return taken;
+  }
+  return 0_u64;
+}
+
+fn segments_slot_through_segment_after_a_user_pop_through_all_range(outer: &Segments<Slots<u64, 4>>) -> result: u64 writes(outer) {
+  if outer^.len == 0_u64 {
+    return 0_u64;
+  }
+  let all = &outer^.all;
+  if all^.len == 0_u64 {
+    return 0_u64;
+  }
+  let piece = &all^[0_u64..1_u64];
+  let one = &outer^[0_u64];
+  if one^.len == 0_u64 {
+    return 0_u64;
+  }
+  if one^[0_u64].len == 0_u64 {
+    return 0_u64;
+  }
+  if piece^[0_u64].len <= 1_u64 {
+    return 0_u64;
+  }
+  let kept = &one^[0_u64][0_u64];
+  let seen = kept^;
+  let got = pop_if(window: &piece^[0_u64]);
+  return seen;
+}
+
+fn segments_slot_through_segment_range_after_a_user_pop_through_all_range(outer: &Segments<Slots<u64, 4>>) -> result: u64 writes(outer) {
+  if outer^.len == 0_u64 {
+    return 0_u64;
+  }
+  let all = &outer^.all;
+  if all^.len == 0_u64 {
+    return 0_u64;
+  }
+  let piece = &all^[0_u64..1_u64];
+  let one = &outer^[0_u64];
+  if one^.len == 0_u64 {
+    return 0_u64;
+  }
+  let cut = &one^[0_u64..1_u64];
+  if cut^[0_u64].len == 0_u64 {
+    return 0_u64;
+  }
+  if piece^[0_u64].len <= 1_u64 {
+    return 0_u64;
+  }
+  let kept = &cut^[0_u64][0_u64];
+  let seen = kept^;
+  let got = pop_if(window: &piece^[0_u64]);
+  return seen;
+}
+
+fn segments_slot_through_all_after_a_user_pop_through_all_range(outer: &Segments<Slots<u64, 4>>) -> result: u64 writes(outer) {
+  if outer^.len == 0_u64 {
+    return 0_u64;
+  }
+  let all = &outer^.all;
+  if all^.len == 0_u64 {
+    return 0_u64;
+  }
+  let piece = &all^[0_u64..1_u64];
+  if all^[0_u64].len == 0_u64 {
+    return 0_u64;
+  }
+  if piece^[0_u64].len <= 1_u64 {
+    return 0_u64;
+  }
+  let kept = &all^[0_u64][0_u64];
+  let seen = kept^;
+  let got = pop_if(window: &piece^[0_u64]);
+  return seen;
+}
+
+fn segments_slot_through_all_range_after_a_user_pop_through_all_range(outer: &Segments<Slots<u64, 4>>) -> result: u64 writes(outer) {
+  if outer^.len == 0_u64 {
+    return 0_u64;
+  }
+  let all = &outer^.all;
+  if all^.len == 0_u64 {
+    return 0_u64;
+  }
+  let piece = &all^[0_u64..1_u64];
+  if piece^[0_u64].len == 0_u64 {
+    return 0_u64;
+  }
+  let kept = &piece^[0_u64][0_u64];
+  trim(window: &piece^[0_u64]);
+  return kept^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

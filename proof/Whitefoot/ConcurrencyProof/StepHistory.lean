@@ -207,6 +207,7 @@ theorem queuedWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
   reduce := fun h ok _ => h.keep (OwnStep.reduceCells_strands _ ok)
   results := fun h ok _ => h.keep (OwnStep.joinResults_strands _ ok)
   commit := fun h => h.keep rfl
+  note := fun h => h.keep rfl
 
 theorem queuedHost (s : StrandId) : HostWalk s (QueuedAll (P := P) s) where
   mark := fun h => h.keep rfl
@@ -235,7 +236,7 @@ theorem releaseEnded (reach : Reaches c env (Machine.start c) m) :
     ∃ (kind : ObjKind) (o : ObjId), p.root = kind.root o ∧
       ∃ e ∈ x.trace.toList, e.strand = t.id ∧ ∃ b, e.kind = .endOfLife o b) ?_ ?_ reach
   · intro t ht p w mem
-    simp only [Machine.start, List.mem_singleton] at ht
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at ht
     subst ht
     simp at mem
   · intro a b src before ih step t ht p w mem
@@ -303,7 +304,7 @@ theorem releaseWhole (reach : Reaches c env (Machine.start c) m) :
   refine reaches_invariant (fun x : Machine P => ∀ t ∈ x.strands, ∀ p w, Pending.release p w ∈ t.pending →
     ¬ OrdinaryRoot p.root → p.path = []) ?_ ?_ reach
   · intro t ht p w mem
-    simp only [Machine.start, List.mem_singleton] at ht
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at ht
     subst ht
     simp at mem
   · intro a b src _ ih step t ht p w mem extra
@@ -460,7 +461,7 @@ theorem beganAt (reach : Reaches c env (Machine.start c) m) :
     X.mode = .atomic o h seen next → seen.length ≤ h.words.length ∧ BeganAt c env m s X o h next) ?_ ?_ reach
   · intro s X o h seen next look mode
     have mem := List.mem_of_find?_eq_some look
-    simp only [Machine.start, List.mem_singleton] at mem
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at mem
     subst mem
     cases mode
   · intro a b src before ih step s X o h seen next look mode

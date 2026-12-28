@@ -10,11 +10,11 @@ import Whitefoot.RowActsStatements
 # Instances of the parts of `RowTakesActs`
 
 The statements of `Whitefoot/RowActsStatements.lean` say what a walk, a write
-and a statement's form are of the acts of an edge. These are the places where
+and a statement's form are of the acts of an edge. In two of these instances
 the row and the acts go apart: a walk that stops, after which the acts still
-read; a guard, tested when another strand has changed the state since the
-statement's row began; and a statement that moves a part, whose row consumes
-the part before it writes what it takes from it, where the acts consume last.
+read; and a guard, tested when another strand has changed the state since the
+statement's row began. In the third they keep one order: a statement that moves
+a part reads what the part holds, then consumes it, then binds what it read.
 `StatementInstances.lean` has the plain statements.
 
 As there, the acts are taken under the valuation of one arrival, and
@@ -133,7 +133,7 @@ def walked (i k : Nat) : Option Walked := do
     | [t] => throughPlace nested (st.applyAll acts) v a.store ref t q.path
     | _ => none
   let row : Row SourcePt := withPlace Fixture.params src act rd.names 60 p fun place =>
-    .outside (if named == some place && through == some place then "found" else "elsewhere")
+    .outside (if named == some place.place && through == some place.place then "found" else "elsewhere")
   return {
     covered := StatementInstances.coversB st a v
     row := (match execRow {} row a.store [] with | .stuck why => why | _ => "goes on")
@@ -193,16 +193,25 @@ structure Tested where
 
 /-- The guard's test in a store. -/
 def testIn (o : ObjId) (h : Atomic) (s : Store) : Option Bool :=
-  match evalTest [o] (h.test []) s [] with
+  match evalTest (h.held o) (h.test []) s [] with
   | .ok (b, _) => some b
   | .error _ => none
+
+-- The guard may read fired only while the statement holds the cancellation.
+#guard
+  let stop : ObjId := ([], 1)
+  let store : Store := { roots := [(.state stop, .owned (.agg false 0 (.full (Owned.bool false) .nil)))] }
+  let fired : Place := ⟨.state stop, [0]⟩
+  let header : Atomic := { beside := [stop], test := fun _ => .read fired fun v => .result (v == .owned (Owned.bool true)) }
+  testIn ([], 0) header store == some false &&
+    (testIn ([], 0) { header with beside := [] } store).isNone
 
 def tested (k : FactsCarry) : Option Tested := do
   let strand ← k.prev.strand? [0]
   let .atomic o header _ _ := strand.mode | none
   let f ← strand.frames.head?
   let value ← guardValue k.prev [0]
-  let a := arrivalRead firstCaseStateSetting (fun _ => ()) referentBinding (some k.records) [0] f k.prev
+  let a := arrivalRead firstCaseStateSetting ValidityDigest.ofTrace referentBinding (some k.records) [0] f k.prev
   let v := witnessValuation firstCaseSource a f.act f.point ((k.wits.lookup f.act).getD { last := f.point })
   let .step p acts := SymCode.into firstCaseSym (SPt.of (sp "wait_until_set" [0, 0, 0])) | none
   guard (p = SPt.of f.point)
@@ -240,7 +249,7 @@ def tests : List Tested := carried.filterMap tested
 -- so the store has the same contents in another order.
 #guard tests.any fun t => t.value && !t.sameList
 
-/-- What `OthersKeep.guarded` says at one machine of the object the started
+/-- What `GuardedStates` says at one machine of the object the started
 context waits for: none where the context does not wait or another strand holds
 the object; else the integer its state is there, and whether the state, with
 `content` read in its place, is a value of the type the statement's act names
@@ -256,7 +265,7 @@ def guarded (content : Owned → Owned) (carried : List (String × Stated)) (k :
   let w := content w
   return (z, typedHeld firstCaseStateSetting (.owned w) ty && carried.all fun (x, clause) =>
     decideStated firstCaseStateSetting.toRelSetting
-      { entry := k.prev.store, now := k.prev.store, history := (),
+      { entry := k.prev.store, now := k.prev.store, history := ValidityDigest.ofTrace k.prev.trace,
         roots := [{ name := x, root := .state o, held := .owned w, ty }] } clause)
 
 def guardedAt (content : Owned → Owned) (carried : List (String × Stated)) : List (Int × Bool) :=
@@ -272,13 +281,11 @@ def guardedAt (content : Owned → Owned) (carried : List (String × Stated)) : 
 
 end Guard
 
-/-! ## A statement that consumes first -/
+/-! ## A statement that moves a part -/
 
 namespace Destructuring
 
 open Fixture
-
-instance (d : TypeDecls) : DecidableEq (sourceStateSettingOf d).Ty := inferInstanceAs (DecidableEq Whitefoot.Ty)
 
 /-- A part moved out of its owner and taken apart. -/
 def text : String := DeclaredPlaces.program DeclaredPlaces.purseDecl ["  let s = make_purse(first: 6_u64);",
@@ -324,7 +331,7 @@ def stepsOf (change : ∀ {σ : StateSetting}, List (Act σ) → List (Act σ)) 
           (StatementInstances.namesOf st).all fun r => b.place r == (read k' f').place r &&
             (b.place r).all fun p => sameHeld (b.store.get? p) ((read k' f').store.get? p)
 
-/-- The acts with each consumption first, as the row makes it. -/
+/-- The acts with each consumption before every read. -/
 def consumedFirst {σ : StateSetting} (acts : List (Act σ)) : List (Act σ) :=
   let consumes : Act σ → Bool := fun | .write _ _ .consumed _ => true | _ => false
   acts.filter consumes ++ acts.filter (!consumes ·)
@@ -340,7 +347,7 @@ def otherValue {σ : StateSetting} (acts : List (Act σ)) : List (Act σ) :=
 
 -- The part is held, then taken apart: two steps, each its symbolic step.
 #guard stepsOf id == [some true, some true]
--- With the consumption first, as in the rows, nothing is left to read.
+-- With the consumption before the reads, nothing is left to read.
 #guard stepsOf consumedFirst == [none, none]
 -- With `n` given `mark`'s value, the acts are taken and leave what the machine
 -- does not hold.

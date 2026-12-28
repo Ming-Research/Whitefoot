@@ -1,0 +1,16 @@
+fn payload_after_map_clear(m: &ConcurrentHashMap<u64>, k: &[u8]) -> result: u64 reads(k), writes(m) {
+  match m^[k] {
+    Some(value: kept) => {
+      let seen = kept^;
+      map_clear::<u64>(map: m);
+      return seen;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

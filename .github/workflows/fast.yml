@@ -6,10 +6,10 @@
 # workflow runs only when the engine asks, by hand, and
 # runs only what it is asked for: the Rust tests it is given by name, the
 # gate's correctness groups `static` and `runtime` when it is given them as
-# checks, and the Lean models' check `proof`, the stages proof.yml runs
+# checks, and the Lean model's check `proof`, the stages proof.yml runs
 # (.github/proof-check.sh). A Lean build estimated at 600 seconds or more is
-# divided over six machines while there is room (the jobs `proof-start` and
-# `proof-part`), and `proof` alone judges the check. Every other check is the full workflows' (gate.yml,
+# divided over six or three machines while there is room (the jobs `proof-start`
+# and `proof-part`), and `proof` alone judges the check. Every other check is the full workflows' (gate.yml,
 # io-hosts.yml, sanitizers.yml, proof.yml, map-sanitizers.yml and
 # design-readiness.yml), which the check before a merge runs once on the commit
 # to merge.
@@ -20,17 +20,13 @@
 # One conformance case is named `conformance/<id>`, its id in
 # tests/conformance/manifest.jsonl: the corpus test then walks only the cases
 # named (WHITEFOOT_CONFORMANCE_CASES), after the other tests named, and each
-# is one test of the results. One entry of the verdict ledger is named
-# `ledger/<id>`, its id in tests/conformance/next/ledger/: the ledger test then
-# judges only the entries named (WHITEFOOT_LEDGER_ENTRIES), and each is one
-# test of the results. A test that walks the whole corpus or the whole ledger,
+# is one test of the results. A test that walks the whole corpus,
 # or that the list `.github/fast-whole-walks.txt` of main's commit names
 # (decision fast-checks-never-run-a-whole-walk), is not run by this workflow:
 # `fast-state.sh names` skips it before anything is built, and the results record
 # the name as a skipped test with the reason; the reason names the part to name
 # instead where the list gives one, and the full check runs the test whole. A
-# `conformance/<id>` or `ledger/<id>` is refused, as a failed test, for a commit
-# whose corpus or ledger test does not read the names named.
+# `conformance/<id>` fails on a commit whose adapter cannot select named cases.
 #
 # The tests run asking libtest for each test's seconds (`-Z unstable-options
 # --report-time`), which .github/junit.py writes as the testcase's time, so
@@ -200,11 +196,10 @@ jobs:
       # One name a line, or names apart by white space where the input holds no
       # line break; each trimmed and listed in the log, and sorted by
       # `fast-state.sh names` from the commit's sources (the files `names`,
-      # `cases`, `ledger`, `named`, `skipped` and `refused` in $RUNNER_TEMP): a
+      # `cases`, `named`, `skipped` and `refused` in $RUNNER_TEMP): a
       # name that is the form of a libtest name, words of letters, digits and
       # `_` joined by `::`, is given to cargo; `conformance/` and a case's id, of
-      # lowercase letters, digits and `-`, to the corpus test; `ledger/` and an
-      # entry's id to the ledger test; a name on the list of whole walks is
+      # lowercase letters, digits and `-`, to the corpus test. A whole walk is
       # skipped, with the part to name instead where the list gives one. Any
       # other is no test's name: it is said, and given to none.
       - name: Read the names
@@ -255,7 +250,7 @@ jobs:
           WHITEFOOT_TIME_BUDGET_RECORD: ${{ env.BUILD_BUDGET_RECORD }}
         run: |
           set -o pipefail
-          bash "$FAST_SCRIPT" select "$RUNNER_TEMP/names" "$RUNNER_TEMP/cases" "$RUNNER_TEMP/ledger" > "$RUNNER_TEMP/selection"
+          bash "$FAST_SCRIPT" select "$RUNNER_TEMP/names" "$RUNNER_TEMP/cases" > "$RUNNER_TEMP/selection"
           echo "Built for the names: $(tr '\n' ' ' < "$RUNNER_TEMP/selection")"
           mapfile -t selection < "$RUNNER_TEMP/selection"
           if [ ${#selection[@]} -eq 0 ]; then
@@ -300,7 +295,6 @@ jobs:
           set -o pipefail
           mapfile -t names < "$RUNNER_TEMP/names"
           mapfile -t cases < "$RUNNER_TEMP/cases"
-          mapfile -t ledger < "$RUNNER_TEMP/ledger"
           mapfile -t selection < "$RUNNER_TEMP/selection"
           # A name in no program built runs nothing; the engine says so.
           if [ ${#selection[@]} -eq 0 ]; then names=(); fi
@@ -345,20 +339,12 @@ jobs:
             timed "$RUNNER_TEMP/tests.log" fast/tests "${tests[@]}" "${selection[@]}" \
               --no-fail-fast -- "${times[@]}" --exact --include-ignored "${names[@]}"
           fi
-          # The corpus test walks only the cases named and the ledger test judges
-          # only the entries named, in one run of the corpus program.
-          walks=()
+          # The corpus test walks only the cases named.
           if [ ${#cases[@]} -gt 0 ]; then
             export WHITEFOOT_CONFORMANCE_CASES="${cases[*]}"
-            walks+=(conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path)
-          fi
-          if [ ${#ledger[@]} -gt 0 ]; then
-            export WHITEFOOT_LEDGER_ENTRIES="${ledger[*]}"
-            walks+=(conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules)
-          fi
-          if [ ${#walks[@]} -gt 0 ]; then
+            walk=conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path
             timed "$RUNNER_TEMP/cases.log" fast/cases \
-              "${tests[@]}" --test corpus -- "${times[@]}" --exact --nocapture "${walks[@]}"
+              "${tests[@]}" --test corpus -- "${times[@]}" --exact --nocapture "$walk"
           fi
           exit "$failed"
 
@@ -406,7 +392,7 @@ jobs:
             exit 0
           fi
           more=(--named "$RUNNER_TEMP/named" --skipped "$RUNNER_TEMP/skipped" --refused "$RUNNER_TEMP/refused" --listed "$RUNNER_TEMP/list.log")
-          if [ -s "$RUNNER_TEMP/cases" ] || [ -s "$RUNNER_TEMP/ledger" ]; then more+=(--cases-log "$RUNNER_TEMP/cases.log"); fi
+          if [ -s "$RUNNER_TEMP/cases" ]; then more+=(--cases-log "$RUNNER_TEMP/cases.log"); fi
           if [ -s "$RUNNER_TEMP/budget-out" ]; then more+=(--budget-out "$(cat "$RUNNER_TEMP/budget-out")"); fi
           python3 -B "$FAST_JUNIT" job --job tests --out "$RUNNER_TEMP/junit/tests.xml" \
             --log "$RUNNER_TEMP/tests.log" --tests-step "Run the named tests" \
@@ -604,9 +590,9 @@ jobs:
           if-no-files-found: ignore
 
   # Where a Lean check starts from, and how many machines build it. A build
-  # estimated at 600 seconds or more is divided over at most six machines, as
+  # estimated at 600 seconds or more is divided over six or three machines, as
   # proof.yml divides a formal check's (decision
-  # `wide-fast-lean-checks-build-on-six-machines` in
+  # `wide-fast-lean-checks-build-on-the-machines-that-are-free` in
   # design/decisions/development/verification.md):
   #
   #   proof-start  chooses the kept build to start from, estimates what is left
@@ -619,7 +605,8 @@ jobs:
   #                build
   #
   # A formal check goes first: a fast one is divided only where its own first job
-  # got a machine at once and few others are divided (.github/proof-room.sh).
+  # got a machine at once and the runs of this workflow hold few enough jobs
+  # (.github/proof-room.sh).
   proof-start:
     if: ${{ contains(fromJSON(inputs.checks || '[]'), 'proof') }}
     runs-on: ubuntu-24.04
@@ -633,7 +620,7 @@ jobs:
       parts: ${{ steps.divide.outputs.parts || '[]' }}
       targets: ${{ steps.divide.outputs.targets }}
       estimates: ${{ steps.divide.outputs.estimates }}
-    # Listing the cache's entries, the runs and the artifacts needs the read scope.
+    # Listing the cache's entries, the runs and their jobs needs the read scope.
     permissions:
       contents: read
       actions: read
@@ -709,29 +696,36 @@ jobs:
           restore-keys: ${{ steps.start.outputs.restore_keys }}
 
       # `room` is set where the build is divided and there are machines for it.
+      # Count the proposed parts against 81 fast jobs, or 84 for the engine's
+      # kernel switch (#480). Other jobs can still start independently, so this
+      # cannot reserve runners for the formal checks.
+      # See research/investigations/test-economy/lean-split-fast.md.
       - name: Divide the build and look for room
         id: room
         if: ${{ steps.size.outputs.large == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           KEY: ${{ steps.start.outputs.key }}
+          REQUEST_WORK: ${{ inputs.work }}
         run: |
-          GITHUB_OUTPUT="$RUNNER_TEMP/split" perl "$RUNNER_TEMP/proof-start.pl" split "$KEY" 6 600
+          divide() {
+            rm -f "$RUNNER_TEMP/split"
+            GITHUB_OUTPUT="$RUNNER_TEMP/split" perl "$RUNNER_TEMP/proof-start.pl" split "$KEY" "$1" 600
+          }
+          divide 6
           parts=$(sed -n '/^parts<</{n;p;}' "$RUNNER_TEMP/split")
-          if [ "$parts" != '[]' ] && bash "$RUNNER_TEMP/proof-room.sh" 8 30 30; then
-            echo "room=true" >> "$GITHUB_OUTPUT"
+          if [ "$parts" != '[]' ]; then
+            : > "$RUNNER_TEMP/machines"
+            limit=81
+            if [[ "${GITHUB_ACTOR:-}" == 'ming-research-app[bot]' && "${REQUEST_WORK:-}" == '480' ]]; then
+              limit=84
+            fi
+            if GITHUB_OUTPUT="$RUNNER_TEMP/machines" bash "$RUNNER_TEMP/proof-room.sh" "$limit" 30 6 3; then
+              machines=$(sed -n 's/^machines=//p' "$RUNNER_TEMP/machines")
+              if [ "$machines" != 6 ]; then divide "$machines"; fi
+              echo "room=true" >> "$GITHUB_OUTPUT"
+            fi
           fi
-
-      # The mark by which other checks count this one (.github/proof-room.sh).
-      # Without it they count one too few, which stops nothing.
-      - name: Mark the check as divided
-        if: ${{ steps.room.outputs.room == 'true' }}
-        continue-on-error: true
-        uses: actions/upload-artifact@v7
-        with:
-          name: lean-parts
-          path: ${{ runner.temp }}/split
-          retention-days: 1
 
       # `began` is before any part makes a file.
       - name: Give the parts
@@ -839,7 +833,7 @@ jobs:
         if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
         run: perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
 
-  # The Lean models of the specification and their proofs, by name: the six
+  # The Lean model of the specification and its proofs, by name: the five
   # stages of proof.yml, from .github/proof-check.sh, on the commit named, as
   # its `proof/` holds them (an earlier commit of a branch may be named to see
   # what its `proof/` does). The job runs the check's script, as proof.yml

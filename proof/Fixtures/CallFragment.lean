@@ -1,16 +1,16 @@
 import Whitefoot.Judge
-import WhitefootProof.Static
+import Fixtures.Fragment.Static
 
 /-!
 # The old fragment as programs for chapter 9's judgments
 
-A provisional reading of a program the older model's parser reads as a
+A provisional reading of a program the fragment reader's parser reads as a
 `Prog` of part L6, so that `lake exe runs` judges the conformance cases of
 that fragment by chapter 9's judgments. It stands in for chapter 9's view
 of a body, the structural graph by the construct table's Control cells, which
 part L2 gives its own rows as successors (`Rows.lean`) and not yet as a
 `BodyView`, and for a return expression's type, which part L3 gives no
-source and which this reading takes from the older model's `exprTy`. Every
+source and which this reading takes from the fragment reader's `exprTy`. Every
 function of the fragment has value parameters only, one result and the row
 `pure`, and no statement accesses state a parameter supplies, so each body
 contributes nothing to its row. None of this is part
@@ -175,20 +175,18 @@ def viewsNumbered (p : Whitefoot.Program) : Bool :=
   p.fns.all fun f => (bodyOf p f).numbered
 
 /-- What chapter 9 reads of the fragment's types: an integer type's range,
-and no enum or success-or-failure type. They are the older model's types,
+and no enum or success-or-failure type. They are the fragment reader's types,
 not part L3's, so no step below a place of one is read: the fragment's rows
 are pure, and the reading of a program (#762) reads its rows' steps over
 part L3's types (`l3Step`), with the program's own declarations. -/
 instance : TypeSys Whitefoot.Ty where
-  values t v := match t, v with
-    | .int it, .int _ _ i => it.minVal ≤ i ∧ i ≤ it.maxVal
-    | _, _ => True
   intRange t := match t with
     | .int it => some (it.minVal, it.maxVal)
     | _ => none
   variants _ := none
   resultParts _ := none
   step _ _ := none
+  invariantReads _ _ _ := []
 
 /-- The fragment has no contract that reads through a reference. -/
 instance : ContractReads Unit where
@@ -203,8 +201,8 @@ def noResolution : OverlapAt Whitefoot.Ty where
       elem := fun _ => none, window := fun _ => false, subscript := fun _ => ⟨true, false, fun _ _ i => i⟩,
       rangeKind := fun _ => none, pageSize := fun _ => 1, segmentExtent := fun _ _ _ => none,
       segmented := fun _ => false,
-      handle := fun _ => false, primitive := fun _ => false, releaseAction := fun _ => false,
-      word := .int .u64 }
+      handle := fun _ => false, primitive := fun _ => false, scalar := fun _ v => v.isInt 64 false, releaseAction := fun _ => false,
+      word := .int .u64, size := fun _ => none, noValue := fun _ => false }
   pr _ := false
   resolve _ := none
   opened := []

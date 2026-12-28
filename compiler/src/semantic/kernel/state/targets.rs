@@ -42,7 +42,7 @@ pub(super) enum Offset {
     Ir(IrValueId),
     /// A subscript that is a value already: the one a loop-carried reference
     /// names in one iteration, a [`TargetPart::Offset`] of its header, or one
-    /// given as its class ([`State::settled`]).
+    /// given as the value it captures ([`State::settled`]).
     Value(ValueId),
 }
 
@@ -337,23 +337,6 @@ struct Common {
     whole: bool,
 }
 
-/// The static shape of a place: its root and the kinds of its steps [REF-1],
-/// unknown steps ending it.
-#[cfg(test)]
-type Shape = (IrRootId, Vec<StepKind>);
-
-#[cfg(test)]
-fn shapes(places: &HashSet<Target>) -> HashSet<Shape> {
-    places
-        .iter()
-        .map(|(root, path)| {
-            let known = path.iter().position(|step| matches!(step, Raw::Tail(_)));
-            let steps = known.map_or(path.as_slice(), |tail| &path[..=tail]);
-            (*root, steps.iter().map(|step| step.kind()).collect())
-        })
-        .collect()
-}
-
 /// What of a loop header's reference a description says.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Of {
@@ -382,12 +365,6 @@ struct Carried {
     /// What the backedges gave in any round, `None` once one gave a place
     /// not known.
     added: Option<Vec<Common>>,
-    /// The reference variable's root, which the census names.
-    #[cfg(test)]
-    holder: usize,
-    /// The shapes the back edges gave in any round, which the census counts.
-    #[cfg(test)]
-    carried: HashSet<Shape>,
 }
 
 /// The places references name while the description of the header content
@@ -749,9 +726,10 @@ impl State<'_> {
     }
 
     /// `naming` followed back to the first value that selects among several
-    /// places, or to its one place, every subscript given as its class: two
-    /// namings of one place through one selection are then alike. `None`
-    /// where its place is not known.
+    /// places, or to its one place, every subscript given as the value it
+    /// captures: two namings of one place through one selection are then
+    /// alike, by two keys over one content too. `None` where its place is not
+    /// known.
     pub(super) fn settled(&mut self, naming: &Naming) -> Result<Option<Naming>, StateFailure> {
         let mut from = naming.from;
         let mut below = self.by_classes(&naming.below)?;
@@ -775,10 +753,10 @@ impl State<'_> {
         }
     }
 
-    /// `steps` with each subscript its class.
+    /// `steps` with each subscript the value it captures.
     fn by_classes(&mut self, steps: &[Raw]) -> Result<RawPath, StateFailure> {
         let mut class = |offset| match offset {
-            Offset::Ir(value) => self.class(value).map(Offset::Value),
+            Offset::Ir(value) => self.subscript_value(value).map(Offset::Value),
             Offset::Value(_) => Ok(offset),
         };
         steps
@@ -1167,17 +1145,19 @@ impl State<'_> {
             for raw in &naming.below {
                 match raw {
                     Raw::Index(Offset::Ir(key)) => keys.push(*key),
-                    Raw::Index(Offset::Value(key)) if matches!(self.values.ty(*key), None | Some(CheckedType::KeySet)) => {
+                    // A subscript given as a value names no set the function
+                    // defines. The content of a key's bytes is a run, and
+                    // selects by none.
+                    Raw::Index(Offset::Value(key))
+                        if matches!(self.values.named(*key), None | Some(Named::Value(CheckedType::KeySet))) =>
+                    {
                         return Ok(None);
                     }
                     _ => {}
                 }
             }
-            match naming.from {
-                From::Reference(value) => above.push(value),
-                // The state an atomic statement holds was selected by the
-                // key its target names, if any.
-                From::Root(root) => keys.extend(self.graph.held_keys.get(&root)),
+            if let From::Reference(value) = naming.from {
+                above.push(value);
             }
             for key in keys {
                 match self.value_type(key) {
@@ -1333,10 +1313,6 @@ impl State<'_> {
                     entering,
                     continuing,
                     added: Some(Vec::new()),
-                    #[cfg(test)]
-                    holder: root.index(),
-                    #[cfg(test)]
-                    carried: HashSet::new(),
                 });
             }
         }
@@ -1371,137 +1347,7 @@ impl State<'_> {
                 .collect::<Result<Option<Vec<_>>, _>>()?,
             _ => None,
         };
-        #[cfg(test)]
-        if of == Of::Places {
-            self.census_header(reference, described.as_deref(), &mut formed)?;
-        }
         Ok(described)
-    }
-
-    /// Counts what enters a header and what its back edges carry before the
-    /// header's rule joins them (#1751), or names what it leaves undescribed.
-    /// It lists every path, which doubles with each two-way choice, so it
-    /// does so only while a census is taken.
-    #[cfg(test)]
-    fn census_header(
-        &mut self,
-        reference: &mut Carried,
-        described: Option<&[Target]>,
-        formed: &mut Formed,
-    ) -> Result<(), StateFailure> {
-        use crate::semantic::kernel::derive::census;
-        if !census::active() {
-            return Ok(());
-        }
-        let (entered, all_enter) = self.listed(&reference.entering, formed)?;
-        let entering = shapes(&entered);
-        let (carried, _) = self.listed(&reference.continuing, formed)?;
-        reference.carried.extend(shapes(&carried));
-        let count = |shapes: &HashSet<Shape>, root: IrRootId| shapes.iter().filter(|(at, _)| *at == root).count();
-        let content = reference.content.0;
-        let Some(described) = described else {
-            let why = if !all_enter {
-                "entering place unknown"
-            } else if reference.added.is_none() {
-                "back-edge place unknown"
-            } else {
-                "root not described"
-            };
-            let holder = reference.holder;
-            let mut roots = entering.iter().map(|(root, _)| *root).collect::<Vec<_>>();
-            if reference.added.is_some() {
-                roots.extend(reference.carried.iter().map(|(root, _)| *root));
-            }
-            roots.sort_by_key(|root| root.index());
-            roots.dedup();
-            let mut unknown = Vec::new();
-            for root in roots {
-                let carried = match &reference.added {
-                    Some(_) if all_enter => count(&reference.carried, root).to_string(),
-                    _ => "?".to_owned(),
-                };
-                unknown.push(format!(
-                    "{why}: holder={holder} root={} entering={} carried={carried}",
-                    root.index(),
-                    count(&entering, root)
-                ));
-            }
-            if unknown.is_empty() {
-                unknown.push(format!("{why}: holder={holder} root=?"));
-            }
-            census::undescribed(content, unknown);
-            return Ok(());
-        };
-        census::undescribed(content, Vec::new());
-        for root in described.iter().map(|(root, _)| *root).collect::<HashSet<_>>() {
-            let places = |(at, _): &&Target| *at == root;
-            census::header(
-                (content, root.index()),
-                census::HeaderPaths {
-                    entering: entered.iter().filter(places).count(),
-                    described: described.iter().filter(places).count(),
-                    entering_shapes: count(&entering, root),
-                    added_shapes: count(&reference.carried, root),
-                },
-            );
-        }
-        Ok(())
-    }
-
-    /// The places the references `values` name, listed, up to the first that
-    /// is not known, and whether all are known.
-    #[cfg(test)]
-    fn listed(&mut self, values: &[ValueId], formed: &mut Formed) -> Result<(HashSet<Target>, bool), StateFailure> {
-        let mut places = HashSet::new();
-        for value in values {
-            match self.formed_node(*value, true, formed)? {
-                Formation::Places(node) => places.extend(formed.graph.paths(node)),
-                Formation::Nothing => {}
-                Formation::Unknown => return Ok((places, false)),
-            }
-        }
-        Ok((places, true))
-    }
-
-    /// Counts the distinct places each reference holder names at each
-    /// ordinary join, and has the loop headers described, which counts theirs
-    /// (#1751).
-    #[cfg(test)]
-    pub(crate) fn census_paths(&mut self) -> Result<(), StateFailure> {
-        use crate::semantic::kernel::derive::census;
-        if self.descriptions.is_none() {
-            self.describe_headers(Of::Places)?;
-        }
-        let form = self.form;
-        for block in self.graph.order.clone() {
-            if self.graph.is_header(block) || self.graph.incoming[block].len() < 2 {
-                continue;
-            }
-            for (slot, (content, _)) in form.blocks[block].parameters.iter().enumerate() {
-                let Some(IrParameterOf::Content(root)) = form.blocks[block].parameter_roles.get(slot).map(|role| role.of) else {
-                    continue;
-                };
-                if !matches!(form.analysis.roots[root.index()].key, IrRootKey::Holder(_)) {
-                    continue;
-                }
-                let value = self.class(*content)?;
-                let mut formed = Formed {
-                    own: *content,
-                    graph: PlaceGraph::default(),
-                    known: HashMap::new(),
-                };
-                let (places, true) = self.listed(&[value], &mut formed)? else {
-                    census::unknown_join(root.index());
-                    continue;
-                };
-                let mut per_root = HashMap::new();
-                for (root, _) in places {
-                    *per_root.entry(root).or_insert(0_usize) += 1;
-                }
-                per_root.into_values().for_each(census::join);
-            }
-        }
-        Ok(())
     }
 
     /// What the places the references `values` give the header `header`, or

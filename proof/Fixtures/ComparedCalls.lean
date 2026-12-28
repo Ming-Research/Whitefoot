@@ -1,3 +1,4 @@
+import Whitefoot.CallProof.Answers
 import Whitefoot.StateProof.ComparedCalls
 import Fixtures.CallReadings
 
@@ -11,7 +12,9 @@ from chapter 9's judgment of the store. In the second an offset is past the
 length of a ring, where the judgment would be false without its condition. In
 the third a node's argument is a path the source does not pass. The judgment
 of the store (`ArgumentsApart`) is decided for the first two, each of its
-clauses, and a call apiece shows what its last two refuse.
+clauses, and a call apiece shows what `around` and `positions` refuse
+(`Fixtures/EntryRanges.lean` shows it of `below`). One more is a call
+by which a function passes its own parameters on.
 -/
 
 namespace ComparedCalls
@@ -125,19 +128,36 @@ section Decided
 variable {r : Realization FTy Nat} {m : Machine Nat} {s : CallSite} {b : Boundary FTy Clause}
   {args : List (String × Held)}
 
-/-- No place `y` writes covers one a part of `x`'s path selects, where both
-stand. -/
+/-- No place `y` writes covers the storage a part of `x`'s path ends at, where
+both stand. -/
 def clear (r : Realization FTy Nat) (m : Machine Nat) (x y : CallEffect) : Bool :=
   !y.access.write || !r.standsAt m frame "main" 0 y.access.path ||
     (List.range (x.access.path.steps.length + 1)).all fun n =>
       !r.standsAt m frame "main" 0 (x.access.path.upTo n) ||
-        (r.placesAt m frame "main" 0 (x.access.path.upTo n)).all fun p =>
-          (r.placesAt m frame "main" 0 y.access.path).all fun q => !q.covers p
+        (r.selectedAt m frame "main" 0 (x.access.path.upTo n)).all fun z =>
+          (r.placesAt m frame "main" 0 y.access.path).all fun q => !q.covers z.storage
 
 /-- `ArgumentsApart.around`, decided. -/
 def aroundHolds (r : Realization FTy Nat) (m : Machine Nat) (s : CallSite) (b : Boundary FTy Clause) : Bool :=
   (comparedPairs (callAccesses b s.args) (footprint b s.args) (keySetReads s)).all fun x =>
     clear r m x.1 x.2 && clear r m x.2 x.1
+
+/-- What `x` has below the length, where its path ends in a range, is apart
+from what `y` selects and covers no storage a part of `y`'s path ends at. -/
+def belowApart (r : Realization FTy Nat) (m : Machine Nat) (x y : CallEffect) : Bool :=
+  !(x.access.write || y.access.write) ||
+    (r.belowAt m frame "main" 0 x.access.path).all fun X => X.places.all fun p =>
+      (!r.standsAt m frame "main" 0 y.access.path || (r.selectedAt m frame "main" 0 y.access.path).all fun Y =>
+        Y.places.all fun q => !p.overlaps q) &&
+      ((r.belowAt m frame "main" 0 y.access.path).all fun Y => Y.places.all fun q => !p.overlaps q) &&
+      (List.range (y.access.path.steps.length + 1)).all fun n =>
+        !r.standsAt m frame "main" 0 (y.access.path.upTo n) ||
+          (r.selectedAt m frame "main" 0 (y.access.path.upTo n)).all fun z => !p.covers z.storage
+
+/-- `ArgumentsApart.below`, decided. -/
+def belowHolds (r : Realization FTy Nat) (m : Machine Nat) (s : CallSite) (b : Boundary FTy Clause) : Bool :=
+  (comparedPairs (callAccesses b s.args) (footprint b s.args) (keySetReads s)).all fun x =>
+    belowApart r m x.1 x.2 && belowApart r m x.2 x.1
 
 instance (val : Valuation) (v : String) (z : Int) (s : RStep) (t : StepR FTy) : Decidable (PositionIs val v z s t) := by
   unfold PositionIs
@@ -168,29 +188,49 @@ theorem upTo_min (p : CodePath) (n : Nat) : p.upTo n = p.upTo (min n p.steps.len
 theorem min_mem (n k : Nat) : min n k ∈ List.range (k + 1) :=
   List.mem_range.mpr (Nat.lt_succ_of_le (Nat.min_le_right _ _))
 
-/-- The three clauses, each decided, are the judgment. -/
+/-- The four clauses, each decided, are the judgment. -/
 theorem argumentsApart_of
-    (h : (pairsApart false r m s b && aroundHolds r m s b && positionsHold r m s b args) = true) :
+    (h : (pairsApart false r m s b && aroundHolds r m s b && belowHolds r m s b && positionsHold r m s b args) = true) :
     ArgumentsApart r m frame "main" 0 s b args := by
   obtain ⟨h, positions⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨h, below⟩ := Bool.and_eq_true_iff.mp h
   obtain ⟨apart, around⟩ := Bool.and_eq_true_iff.mp h
-  refine { apart := ?_, around := ?_, positions := ?_ }
+  refine { apart := ?_, around := ?_, below := ?_, positions := ?_ }
   · intro x y hxy hw hx hy p hp q hq
     have at_ := List.all_eq_true.mp apart (x, y) hxy
     simp only [hw, hx, hy, Bool.not_true, Bool.not_false, Bool.true_and, Bool.and_self, Bool.false_or,
       List.all_eq_true, Bool.not_eq_true'] at at_
     exact at_ p hp q hq
-  · intro x y hxy hw hy n hn p hp q hq
+  · intro x y hxy hw hy n z hn hz q hq
     have both : clear r m x y = true := by
       rcases hxy with h | h
       · exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp around _ h)).1
       · exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp around _ h)).2
     unfold clear at both
     simp only [hw, hy, Bool.not_true, Bool.false_or] at both
-    rw [upTo_min] at hn hp
+    rw [upTo_min] at hn hz
     have at_ := List.all_eq_true.mp both _ (min_mem n _)
-    simp only [hn, Bool.not_true, Bool.false_or, List.all_eq_true, Bool.not_eq_true'] at at_
-    exact at_ p hp q hq
+    simp only [hn, hz, Option.all_some, Bool.not_true, Bool.false_or, List.all_eq_true, Bool.not_eq_true'] at at_
+    exact at_ q hq
+  · intro x y hxy hw X hX p hp
+    have both : belowApart r m x y = true := by
+      rcases hxy with h | h
+      · exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp below _ h)).1
+      · exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp below _ h)).2
+    unfold belowApart at both
+    simp only [hw, hX, Bool.not_true, Bool.false_or, Option.all_some] at both
+    have at_ := List.all_eq_true.mp both p hp
+    obtain ⟨at_, parts⟩ := Bool.and_eq_true_iff.mp at_
+    obtain ⟨whole, ranges⟩ := Bool.and_eq_true_iff.mp at_
+    refine ⟨fun Y hY q hq => ?_, fun n z hn hz => ?_⟩
+    · rcases hY with ⟨hy, hY⟩ | hY
+      · simp only [hy, hY, Bool.not_true, Bool.false_or, Option.all_some] at whole
+        simpa only [Bool.not_eq_true'] using List.all_eq_true.mp whole q hq
+      · simp only [hY, Option.all_some] at ranges
+        simpa only [Bool.not_eq_true'] using List.all_eq_true.mp ranges q hq
+    · rw [upTo_min] at hn hz
+      have at_ := List.all_eq_true.mp parts _ (min_mem n _)
+      simpa only [hn, hz, Bool.not_true, Bool.false_or, Option.all_some, Bool.not_eq_true'] using at_
   · intro k move place offsets v bits signed z ha hv e he n step l t hs hl ht
     have at_ := List.all_eq_true.mp positions k (List.mem_range.mpr (List.getElem?_eq_some_iff.mp ha).1)
     simp only [ha, hv] at at_
@@ -200,9 +240,9 @@ theorem argumentsApart_of
     exact of_decide_eq_true at_
 
 theorem clear_of {x y : CallEffect} (h : y.access.write = true → r.standsAt m frame "main" 0 y.access.path = true →
-    ∀ n, r.standsAt m frame "main" 0 (x.access.path.upTo n) = true →
-      ∀ p ∈ r.placesAt m frame "main" 0 (x.access.path.upTo n), ∀ q ∈ r.placesAt m frame "main" 0 y.access.path,
-        q.covers p = false) : clear r m x y = true := by
+    ∀ n z, r.standsAt m frame "main" 0 (x.access.path.upTo n) = true →
+      r.selectedAt m frame "main" 0 (x.access.path.upTo n) = some z → ∀ q ∈ r.placesAt m frame "main" 0 y.access.path,
+        q.covers z.storage = false) : clear r m x y = true := by
   unfold clear
   cases hw : y.access.write with
   | false => rfl
@@ -215,15 +255,64 @@ theorem clear_of {x y : CallEffect} (h : y.access.write = true → r.standsAt m 
       cases hn : r.standsAt m frame "main" 0 (x.access.path.upTo n) with
       | false => rfl
       | true =>
-        simp only [Bool.not_true, Bool.false_or, List.all_eq_true, Bool.not_eq_true']
-        exact h hw hy n hn
+        simp only [Bool.not_true, Bool.false_or]
+        cases hz : r.selectedAt m frame "main" 0 (x.access.path.upTo n) with
+        | none => rfl
+        | some z =>
+          simp only [Option.all_some, List.all_eq_true, Bool.not_eq_true']
+          exact h hw hy n z hn hz
 
 /-- So a call of which the second is false is refused by `around`. -/
 theorem around_decided (h : ArgumentsApart r m frame "main" 0 s b args) : aroundHolds r m s b = true :=
   List.all_eq_true.mpr fun x hx => Bool.and_eq_true_iff.mpr
     ⟨clear_of (h.around x.1 x.2 (.inl hx)), clear_of (h.around x.2 x.1 (.inr hx))⟩
 
-/-- And one of which the third is false by `positions`. -/
+theorem belowApart_of {x y : CallEffect} (h : (x.access.write || y.access.write) = true →
+    ∀ X, r.belowAt m frame "main" 0 x.access.path = some X → ∀ p ∈ X.places,
+      (∀ Y, ((r.standsAt m frame "main" 0 y.access.path = true ∧ r.selectedAt m frame "main" 0 y.access.path = some Y) ∨
+        r.belowAt m frame "main" 0 y.access.path = some Y) → ∀ q ∈ Y.places, p.overlaps q = false) ∧
+      ∀ n z, r.standsAt m frame "main" 0 (y.access.path.upTo n) = true →
+        r.selectedAt m frame "main" 0 (y.access.path.upTo n) = some z → p.covers z.storage = false) :
+    belowApart r m x y = true := by
+  unfold belowApart
+  cases hw : (x.access.write || y.access.write) with
+  | false => rfl
+  | true =>
+    cases hX : r.belowAt m frame "main" 0 x.access.path with
+    | none => rfl
+    | some X =>
+      simp only [Bool.not_true, Bool.false_or, Option.all_some]
+      refine List.all_eq_true.mpr fun p hp => ?_
+      obtain ⟨others, parts⟩ := h hw X hX p hp
+      refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩, List.all_eq_true.mpr fun n _ => ?_⟩
+      · cases hy : r.standsAt m frame "main" 0 y.access.path with
+        | false => rfl
+        | true =>
+          cases hY : r.selectedAt m frame "main" 0 y.access.path with
+          | none => rfl
+          | some Y =>
+            simp only [Bool.not_true, Bool.false_or, Option.all_some, List.all_eq_true, Bool.not_eq_true']
+            exact others Y (.inl ⟨hy, hY⟩)
+      · cases hY : r.belowAt m frame "main" 0 y.access.path with
+        | none => rfl
+        | some Y =>
+          simp only [Option.all_some, List.all_eq_true, Bool.not_eq_true']
+          exact others Y (.inr hY)
+      · cases hn : r.standsAt m frame "main" 0 (y.access.path.upTo n) with
+        | false => rfl
+        | true =>
+          cases hz : r.selectedAt m frame "main" 0 (y.access.path.upTo n) with
+          | none => rfl
+          | some z =>
+            simp only [Bool.not_true, Bool.false_or, Option.all_some, Bool.not_eq_true']
+            exact parts n z hn hz
+
+/-- One of which the third is false is refused by `below`. -/
+theorem below_decided (h : ArgumentsApart r m frame "main" 0 s b args) : belowHolds r m s b = true :=
+  List.all_eq_true.mpr fun x hx => Bool.and_eq_true_iff.mpr
+    ⟨belowApart_of (h.below x.1 x.2 (.inl hx)), belowApart_of (h.below x.2 x.1 (.inr hx))⟩
+
+/-- And one of which the fourth is false by `positions`. -/
 theorem positions_decided (h : ArgumentsApart r m frame "main" 0 s b args) : positionsHold r m s b args = true := by
   refine List.all_eq_true.mpr fun k _ => ?_
   split
@@ -243,7 +332,7 @@ end Decided
 /-! ### The two views of the callee
 
 Chapter 9's boundary of each callee below and the signature the states compare
-by name the same parameters, entries and contract reads. A program's have it
+by name the same parameters, entries, regions and contract reads. A program's have it
 from `CallReading`, by `stateCallsAgree`. -/
 
 /-- The setting's type of each of the boundary's. -/
@@ -290,7 +379,6 @@ def filled : Held := held 1 1 [none, some 7, none]
 
 #guard (eff5Check (answers true) (callee row) (site "w" "w")).isNone
 #guard pairsApart false (realization true 0 1) (machine filled) (site "w" "w") (callee row)
-#guard !(callee row).lengthsRead
 
 /-- The two views name the same of `grow`. -/
 theorem views : CallViewsAgree "grow" (sig reads writes) typeOf (callee row) where
@@ -299,6 +387,7 @@ theorem views : CallViewsAgree "grow" (sig reads writes) typeOf (callee row) whe
   types := by decide +kernel
   reads := reads_agree (by decide +kernel) (by decide +kernel)
   writes := by decide +kernel
+  regions := by decide +kernel
   contract := by decide +kernel
 
 /-- Chapter 9's judgment of the call holds in the store. -/
@@ -306,8 +395,8 @@ theorem judged : ArgumentsApart (realization true 0 1) (machine filled) frame "m
     (args 0 1) :=
   argumentsApart_of (by decide +kernel)
 
-/-- The states' comparison at `grow`'s entry, from it. The function is outside
-`LookupLengthsRead`. -/
+/-- The states' comparison at `grow`'s entry, from it. The row does not
+name the length the lookup reads. -/
 theorem entered :
     comparedApart (windows reads writes) (sig reads writes) (store filled) (params reads writes 0 1) = true :=
   comparedApart_of_apart judged (by decide +kernel)
@@ -340,12 +429,55 @@ def filled : Held := held 2 0 [some 7, some 8]
 #guard pairsApart false (realization true 0 2) (machine filled) (site "w" "w") (callee row)
 #guard !pairsApart true (realization true 0 2) (machine filled) (site "w" "w") (callee row)
 
+/-- The callee sees the same window through both entry references. -/
+def enteredStore : Store :=
+  storeOf [("w", filled), (entryName "a", .ref (pl "w")), (entryName "b", .ref (pl "w"))]
+
+def leftPath : RPlace FTy := ⟨.refParam "a", [stepOf (.index "i")]⟩
+def rightPath : RPlace FTy := ⟨.refParam "b", [stepOf (.index "j")]⟩
+def offsetsAtEntry : Valuation := (realization true 0 2).val (machine filled) frame
+
+#guard ((answers true).withRow (callee row)).pr (.apart leftPath rightPath)
+#guard leftPath.heldAt (answers true).tc offsetsAtEntry enteredStore act0
+#guard !rightPath.heldAt (answers true).tc offsetsAtEntry enteredStore act0
+-- The row's separation concerns positions that stand. Here j is past the end.
+#guard !(Query.apart leftPath rightPath).holds (answers true).tc offsetsAtEntry enteredStore act0
+#guard (Query.apart leftPath rightPath).answerHolds (answers true).tc offsetsAtEntry enteredStore act0
+#guard (Query.apart rightPath leftPath).answerHolds (answers true).tc offsetsAtEntry enteredStore act0
+
+-- Live indices still have to select different slots.
+#guard !(Query.apart leftPath rightPath).answerHolds (answers true).tc
+  ((realization true 0 0).val (machine filled) frame) enteredStore act0
+#guard (Query.apart leftPath rightPath).answerHolds (answers true).tc
+  ((realization true 0 1).val (machine filled) frame) enteredStore act0
+
+-- The same implication works for every parameter in order and for just
+-- the parameters kept after an overlap. Here the row names both roots.
+example (v : Valuation) (st : Store)
+    (rows : RowApartOn (fun _ => True) (callee row) (answers true) v st act0) :
+    (Query.apart leftPath rightPath).answerHolds (answers true).tc v st act0 = true :=
+  CallProof.rowAnswer (p := leftPath) (q := rightPath) rows (fun _ _ _ _ => ⟨trivial, trivial⟩) (by decide +kernel)
+
+example (m : Machine Nat) (v : Valuation)
+    (rows : RowApartOn (ParamKept m (callee row)) (callee row) (answers true) v m.store act0) :
+    (Query.apart leftPath rightPath).answerHolds (answers true).tc v m.store act0 = true := by
+  apply CallProof.rowAnswer (p := leftPath) (q := rightPath) rows
+  · intro x y hx hy
+    change SRoot.refParam "a" = .refParam x at hx
+    change SRoot.refParam "b" = .refParam y at hy
+    cases hx
+    cases hy
+    exact ⟨.inl ⟨ent .reads "a" [.index "i"], .head _, rfl⟩,
+      .inl ⟨ent .writes "b" [.index "j"], .tail _ (.head _), rfl⟩⟩
+  · decide +kernel
+
 theorem views : CallViewsAgree "grow" (sig reads writes) typeOf (callee row) where
   params := by decide +kernel
   modes := by decide +kernel
   types := by decide +kernel
   reads := reads_agree (by decide +kernel) (by decide +kernel)
   writes := by decide +kernel
+  regions := by decide +kernel
   contract := by decide +kernel
 
 theorem judged : ArgumentsApart (realization true 0 2) (machine filled) frame "main" 0 (site "w" "w") (callee row)
@@ -379,6 +511,49 @@ theorem refused : ¬ ArgumentsApart (realization true 2 1) (machine Grow.filled)
   fun h => absurd (around_decided h) (by decide +kernel)
 
 end WholeWindow
+
+/-! ## A function that passes its parameters on
+
+`g(a, b, i, j)` with the row `reads(a[i]), writes(b)` calls a function of the
+same row with its own parameters. Its row alone tells the two apart: every
+caller compared `a[i]` with `b`. With `i` 2 and a window of one element, `a[2]`
+does not stand at the inner call, and the write of `b` clears the window the
+lookup is made in. Passed one window for both, which no caller may do, the same
+inner call is refused. -/
+namespace PassedOn
+
+def onward : CallSite :=
+  { callee := "grow", args := [.ref [⟨.refParam "a", []⟩], .ref [⟨.refParam "b", []⟩],
+    .byValue false none [] "i", .byValue false none [] "j"] }
+
+/-- `g`'s activation, with `a` at `w` and `b` at the binding `second`. -/
+def inner (second : String) : Machine Nat :=
+  { store := storeOf [("w", Grow.filled), ("v", Grow.filled), (entryName "a", .ref (pl "w")),
+      (entryName "b", .ref (pl second))] }
+
+def element : CodePath := ⟨.refParam "a", [.index "i"]⟩
+
+-- EFF-5 accepts the inner call by the row's answer, and not without it.
+#guard (eff5Check ((answers false).withRow (callee WholeWindow.row)) (callee WholeWindow.row) onward).isNone
+#guard (eff5Check (answers false) (callee WholeWindow.row) onward).isSome
+-- It refuses the outer call that passes one window twice.
+#guard (eff5Check (answers false) (callee WholeWindow.row) (site "w" "w")).isSome
+#guard (eff5Check (answers false) (callee WholeWindow.row) (site "w" "v")).isNone
+#guard !(realization false 2 1).standsAt (inner "v") frame "main" 0 element
+#guard (realization false 2 1).standsAt (inner "v") frame "main" 0 (element.upTo 0)
+
+theorem judged : ArgumentsApart (realization false 2 1) (inner "v") frame "main" 0 onward (callee WholeWindow.row)
+    (args 2 1) :=
+  argumentsApart_of (by decide +kernel)
+
+#guard pairsApart false (realization false 2 1) (inner "w") onward (callee WholeWindow.row)
+#guard positionsHold (realization false 2 1) (inner "w") onward (callee WholeWindow.row) (args 2 1)
+
+theorem refused : ¬ ArgumentsApart (realization false 2 1) (inner "w") frame "main" 0 onward (callee WholeWindow.row)
+    (args 2 1) :=
+  fun h => absurd (around_decided h) (by decide +kernel)
+
+end PassedOn
 
 /-! ## A position that has another value than the one passed
 

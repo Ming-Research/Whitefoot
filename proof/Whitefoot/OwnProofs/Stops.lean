@@ -7,14 +7,13 @@ import Whitefoot.OwnProofs.CountedRuns
 # The groups of chapter 7's stuck reasons (part L4)
 
 Every stuck step whose reason is chapter 7's has a site (`site_of_stop`), so
-the five statements of `StopStatements.lean` give `OwnershipStepsProgress`
+the six statements of `StopStatements.lean` give `OwnershipStepsProgress`
 (`ownershipStepsProgress_of`, `ReleaseStops.lean`). Two of them are proved here. The machine
 group's reasons never arise in an execution of any code: an owed end of life
 is of an object that is recorded, live and has a walk. The unadmitted ones
-never arise in a realized run: `controlMatches` admits no close, no tail
-control, no host call and no input, and no step owes an end of life to a
-receiver, reduces a cell or resumes a host call. `HandleStops.lean` proves the
-handles, and `ReleaseStops.lean` the releases and the composition.
+never arise in a realized run because no step reduces a cell.
+`HandleStops.lean` proves the handles, `HostStops.lean` the host's and
+`ReleaseStops.lean` the releases.
 -/
 
 namespace Kernel
@@ -56,6 +55,19 @@ theorem begin_reason {x : ObjId} (h : beginStatement m s x = .error why) : stuck
   · cases h; decide +kernel
 
 omit [Code C P] in
+theorem begins_reason {os : List ObjId} (h : beginStatements m s os = .error why) :
+    stuckOwner why = some .contexts := by
+  induction os generalizing m with
+  | nil => simp [beginStatements] at h
+  | cons x os ih =>
+    simp only [beginStatements] at h
+    split at h
+    · rename_i first
+      cases h
+      exact begin_reason first
+    · exact ih h
+
+omit [Code C P] in
 /-- A control stuck for a reason of chapter 7's has a site. -/
 theorem site_of_control {st : Strand P} {f : Frame P} {callers : List (Frame P)} {ctl : Control P}
     {accs : List Access} {eff : List Effect}
@@ -84,7 +96,7 @@ theorem site_of_control {st : Strand P} {f : Frame P} {callers : List (Frame P)}
       · cases h
       · rename_i e he
         cases h
-        exact (other ho (begin_reason he) (by decide)).elim
+        exact (other ho (begins_reason he) (by decide)).elim
   case endExecution =>
     simp only [applyControl] at h
     split at h
@@ -271,29 +283,15 @@ theorem unadmittedStopsExcluded : UnadmittedStopsExcluded := by
       simp only [siteGroup] at hgroup
       split at hgroup <;> cases hgroup
     | drop a =>
-      have none : st.frames = [] := head.1
-      simp only [none, List.isEmpty_nil, ↓reduceIte] at hsite
-      cases hsite
-      simp [siteGroup] at hgroup
+      cases empty : st.frames.isEmpty <;> simp only [empty, Bool.false_eq_true, ↓reduceIte] at hsite <;>
+        cases hsite <;> cases hgroup
     | endOfLife o r =>
       cases hsite
-      have quiet : r = none := head
-      subst quiet
-      simp only [stepStrand, live, hs, hc, hx, hp, Bool.false_eq_true, ↓reduceIte] at step
-      have err := life_stuck step
       simp only [siteGroup] at hgroup
-      split at hgroup
-      · cases hgroup
-      · rename_i out
-        apply out
-        simp only [endOfLife] at err
-        repeat' split at err
-        all_goals first
-          | (cases err; done)
-          | (cases err; decide +kernel)
+      split at hgroup <;> cases hgroup
   | nil =>
     simp only [hp] at hsite
-    rcases shape.mode with hm | ⟨g, _, ids, next, _, hm, _⟩ | ⟨g, _, o, h, seen, next, _, hm, _⟩
+    rcases shape.mode with hm | ⟨g, _, ids, next, _, hm, _⟩ | ⟨g, _, o, h, seen, next, _, hm, _⟩ | waits
     · simp only [hm] at hsite
       cases hf : st.frames with
       | nil => simp [hf] at hsite
@@ -311,6 +309,10 @@ theorem unadmittedStopsExcluded : UnadmittedStopsExcluded := by
       cases hsite
       cases hgroup
     · simp only [hm] at hsite
+      cases hsite
+      cases hgroup
+    · obtain ⟨_, _, _, _, _, _, _, hm⟩ := waits
+      simp only [hm] at hsite
       cases hsite
       cases hgroup
 

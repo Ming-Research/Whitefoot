@@ -11,7 +11,7 @@ use super::super::super::derive::{self, Outcome, Shortcuts};
 use super::super::contracts::{ClauseKind, Contract, ContractTable};
 use super::super::derivation::One;
 use super::super::obligations::RecordKind;
-use super::super::{Claim, ExitAnswer, Slot, Unsupported};
+use super::super::{Claim, ExitAnswer, Slot};
 use super::{
     answer_of, atom, define_of, entry_of, forms_of, holds, instructions, kept, next, storage_root, with_row_state, with_sources_of,
 };
@@ -70,23 +70,16 @@ fn a_coefficient_beyond_i128_is_decided_exactly() {
     }
 }
 
-/// [OP-16] a computed equality whose parts are not listed, here an array's
-/// of more parts than one relation holds or of a symbolic length, is a
-/// compiler limit: the sources name it, so the function's records decide
-/// nothing.
+/// [REL-1] a computed equality of two arrays forms whatever their length, a
+/// symbolic one included.
 #[test]
-fn an_equality_with_no_listed_parts_is_a_compiler_limit() {
+fn an_equality_of_arrays_forms_at_every_length() {
     for (parameters, length) in [("", "4097"), ("<const n: u64>", "n"), ("", "4")] {
         let items = format!(
             "fn probe{parameters}(a: Array<u8, {length}>, b: Array<u8, {length}>) -> result: Bool pure {{\n  let same = a == b;\n  return same;\n}}\n"
         );
         with_sources_of(&items, "probe", &mut one(), |_, _, sources| {
-            assert_eq!(
-                sources.unformed.contains(&Unsupported::EqualityParts),
-                length != "4",
-                "{length}: {:?}",
-                sources.unformed
-            );
+            assert!(sources.unformed.is_empty(), "{length}: {:?}", sources.unformed);
         });
     }
 }
@@ -316,7 +309,7 @@ fn a_routed_postcondition_is_judged_under_its_variant() {
         let Slot::Exits(exits) = &sources.answers[record] else {
             panic!("exits: {:?}", sources.answers[record]);
         };
-        let [ExitAnswer::Judged { point, answer }] = exits.as_slice() else {
+        let [ExitAnswer::Judged { point, answer, .. }] = exits.as_slice() else {
             panic!("one judged exit: {exits:?}");
         };
         assert_eq!(answer.outcome, Outcome::Proved, "{answer:?}");
@@ -334,7 +327,7 @@ fn a_routed_postcondition_is_judged_under_its_variant() {
 /// `when b <= 1: a <= 3 or a >= 7` leaves `a` no room for 5, and without it
 /// nothing follows; `when b <= 1: false` makes a state that entails `b <= 1`
 /// contradictory, so a goal no fact gives is proved there and only there.
-/// No admitted `ensures` writes such a conclusion [FN-9], so the facts are
+/// No admitted `ensures` writes such a conclusion [REL-3], so the facts are
 /// given to the derivation as a row's or a routed contract's would be.
 #[test]
 fn a_when_clause_with_several_alternatives_or_none_holds_where_its_guard_is_entailed() {

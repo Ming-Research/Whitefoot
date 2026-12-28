@@ -127,7 +127,7 @@ pub(super) fn places_of<'t>(text: &'t str, name: &str) -> Vec<Option<Vec<&'t str
 }
 
 /// Whether no place `text` writes ends at a member other than a measure: a
-/// struct's field is no range term outside an element [RANGE-1].
+/// struct's field is no range term outside an element [REL-1].
 pub(super) fn range_terms(text: &str) -> bool {
     let word = |character: char| !(character.is_ascii_alphanumeric() || character == '_');
     names(text).into_iter().all(|name| {
@@ -249,6 +249,12 @@ pub(in crate::semantic::kernel) fn is_path(text: &str) -> bool {
     text.starts_with(|first: char| first.is_ascii_alphabetic() || first == '_') && !text.contains([' ', '(', '{', '"'])
 }
 
+/// `text`, a relation written in a loop's header, with `element` written
+/// wherever it reads the loop's binder.
+pub(crate) fn at_element(text: &str, binder: &str, element: &str) -> String {
+    at_call(text, &[], &[(binder, element)]).0
+}
+
 /// What `text`, a relation of a callee's contract, reads at a call that
 /// passes `arguments`: `meanings` are the names of the contract's own scope,
 /// each with what it stands for. A bound variable an argument also names
@@ -351,7 +357,7 @@ impl<'t> Substitution<'t> {
                 true,
             )
         } else {
-            (super::payloads::grouped(expansion), false)
+            (expansion, false)
         };
         self.definitions.insert(name, Some(written.clone()));
         written
@@ -363,22 +369,59 @@ impl<'t> Substitution<'t> {
         let mut written = String::with_capacity(text.len());
         let mut from = 0;
         for name in names(text) {
+            // A selection already written with the name before it.
+            if name.start < from {
+                continue;
+            }
             let rest = &text[name.end..];
             let mut end = name.end;
+            // A value that is a whole subscript or a whole argument needs no
+            // parentheses there.
+            let before = &text[..name.start];
+            let alone = before.ends_with('[') && rest.starts_with(']')
+                || before.ends_with(['(', ' ']) && before.trim_end().ends_with(['(', ',']) && rest.starts_with([',', ')']);
+            let factor = |value: String| {
+                if alone { value } else { super::payloads::grouped(value) }
+            };
             let value = if let Some((_, argument)) =
                 arguments.iter().find(|(label, _)| *label == name.text)
             {
                 match argument.strip_prefix('&') {
                     Some(place) => {
                         // The parameter's referent is the place the argument
-                        // names. A slice's is a run of elements no path names.
+                        // names. A slice's is a run of elements no path names,
+                        // but its length and its elements have a text of
+                        // their own.
                         if rest.starts_with('^') {
                             end += 1;
                         }
-                        if is_slice(place) {
-                            described(&format!("the slice {place}"))
-                        } else {
-                            place.to_owned()
+                        match slice(place) {
+                            None => place.to_owned(),
+                            Some((from, (low, high))) => {
+                                let below = &text[end..];
+                                let element = below.strip_prefix('[').and_then(|inside| Some(&inside[..closing(inside)?]));
+                                if below.starts_with(".len") && !below[4..].starts_with(is_word) {
+                                    end += 4;
+                                    factor(if low == "0_u64" {
+                                        high.to_owned()
+                                    } else {
+                                        let (high, low) = (high.to_owned(), super::payloads::grouped(low.to_owned()));
+                                        format!("{high} - {low}")
+                                    })
+                                } else if let Some(offset) = element.filter(|offset| !offset.contains("..")) {
+                                    end += offset.len() + 2;
+                                    let (offset, long) = self.substituted(offset);
+                                    past |= long;
+                                    if low == "0_u64" {
+                                        format!("{from}[{offset}]")
+                                    } else {
+                                        let grouped = super::payloads::grouped;
+                                        format!("{from}[{} + {}]", grouped(low.to_owned()), grouped(offset))
+                                    }
+                                } else {
+                                    described(&format!("the slice {place}"))
+                                }
+                            }
                         }
                     }
                     None => {
@@ -387,7 +430,7 @@ impl<'t> Substitution<'t> {
                             || !rest.starts_with(['^', '.', '['])
                             || rest.starts_with("..")
                         {
-                            super::payloads::grouped(argument.to_owned())
+                            factor(argument.to_owned())
                         } else {
                             described(&format!("the argument {argument}"))
                         }
@@ -400,7 +443,7 @@ impl<'t> Substitution<'t> {
                     Meaning::Define(definition) => {
                         let (value, long) = self.definition(noted, definition);
                         past |= long;
-                        value
+                        factor(value)
                     }
                     Meaning::Constant(Some(literal)) => literal.clone(),
                     Meaning::Constant(None) => described("a const argument of the call"),
@@ -530,8 +573,9 @@ pub(super) fn at_entry(text: &str) -> String {
     plain
 }
 
-/// Whether the last selection of `place` is a range [REF-4].
-fn is_slice(place: &str) -> bool {
+/// Where the last selection of `place` is a range [REF-4]: the place it
+/// selects from, and the range's two ends.
+pub(super) fn slice(place: &str) -> Option<(&str, (&str, &str))> {
     let mut depth = 0_usize;
     let mut last = None;
     for (at, character) in place.char_indices() {
@@ -546,7 +590,27 @@ fn is_slice(place: &str) -> bool {
             _ => {}
         }
     }
-    place.ends_with(']') && last.is_some_and(|open| place[open..].contains(".."))
+    let inside = place[last? + 1..].strip_suffix(']')?;
+    let (low, high) = inside.split_once("..")?;
+    Some((&place[..last?], (low.trim(), high.trim())))
+}
+
+/// Where the bracket closes that opens just before `inside`.
+fn closing(inside: &str) -> Option<usize> {
+    let mut depth = 0_usize;
+    for (at, symbol) in symbols(inside) {
+        match symbol {
+            "[" => depth += 1,
+            "]" if depth == 0 => return Some(at),
+            "]" => depth -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
+fn is_word(character: char) -> bool {
+    character.is_ascii_alphanumeric() || character == '_'
 }
 
 /// The conclusion numbered `ordinal` of the range clause `clause`, which has
@@ -558,9 +622,40 @@ pub(super) fn conclusion(clause: &str, ordinal: usize, count: usize) -> Option<S
     (conclusions.len() == count).then(|| conclusions.get(ordinal).map(|text| (*text).to_owned())).flatten()
 }
 
+/// The place before `subscript` in the place `whole`, which writes `later`
+/// subscripts after it; `None` where `whole` is no one place, so that what
+/// stands before the subscript may be part of another expression.
+pub(super) fn subscripted_base<'t>(whole: &'t str, subscript: &str, later: usize) -> Option<&'t str> {
+    let whole = whole.strip_prefix('&').unwrap_or(whole);
+    // Where each outermost subscript starts and ends.
+    let (mut depth, mut start, mut subscripts) = (0_usize, 0, Vec::new());
+    for (at, symbol) in symbols(whole) {
+        match symbol {
+            "[" => {
+                if depth == 0 {
+                    start = at;
+                }
+                depth += 1;
+            }
+            "]" => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    subscripts.push(start..at + 1);
+                }
+            }
+            _ if depth > 0 => {}
+            _ if symbol.chars().all(|part| part.is_alphanumeric() || matches!(part, '_' | '.' | '^')) => {}
+            _ => return None,
+        }
+    }
+    let own = subscripts.len().checked_sub(later + 1)?;
+    let own = subscripts[own].clone();
+    (whole[own.clone()] == *subscript && own.start > 0).then(|| &whole[..own.start])
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Meaning, arguments, at_entry, conclusion, free_names, over_fields};
+    use super::{Meaning, arguments, at_entry, conclusion, free_names, over_fields, subscripted_base};
 
     fn at_call(text: &str, meanings: &[(String, Meaning)], call: &str) -> String {
         super::at_call(
@@ -674,7 +769,15 @@ mod tests {
         );
         assert_eq!(
             at("need(value: &v[1_u64..3_u64], limit: n)"),
-            "forall small(k in 0_u64..\u{2039}the slice v[1_u64..3_u64]\u{203a}.len): \u{2039}the slice v[1_u64..3_u64]\u{203a}[k] < n"
+            "forall small(k in 0_u64..(3_u64 - 1_u64)): v[1_u64 + k] < n"
+        );
+        assert_eq!(
+            at("need(value: &v[0_u64..end], limit: n)"),
+            "forall small(k in 0_u64..end): v[k] < n"
+        );
+        assert_eq!(
+            at_call("value^[k + 1_u64].len < value^.length", &[], "need(value: &w^.rows[a..b], k: a - b)"),
+            "w^.rows[a + ((a - b) + 1_u64)].len < \u{2039}the slice w^.rows[a..b]\u{203a}.length"
         );
     }
 
@@ -738,6 +841,25 @@ mod tests {
         assert_eq!(conclusion(clause, 0, 2).as_deref(), Some("x[a] < y[b]"));
         assert_eq!(conclusion(clause, 1, 2).as_deref(), Some("min::<u64>(left: a, right: b) == 0_u64"));
         assert_eq!(conclusion(clause, 0, 3), None);
+    }
+
+    /// [OP-4] the subscripted place is the text before its own subscript,
+    /// whatever the read writes after it.
+    #[test]
+    fn a_subscripted_place_is_read_before_its_own_subscript() {
+        for (whole, subscript, later, base) in [
+            ("a[i]", "[i]", 0, Some("a")),
+            ("c^.blocks.inner[at].y", "[at]", 0, Some("c^.blocks.inner")),
+            ("&rows^[i].cells[i]", "[i]", 1, Some("rows^")),
+            ("rows^[i].cells[i].x", "[i]", 0, Some("rows^[i].cells")),
+            ("rows[order[i]].x", "[order[i]]", 0, Some("rows")),
+            ("rows[order[i]].x", "[i]", 0, None),
+            ("x + a[i].len", "[i]", 0, None),
+            ("f(at: a[i].x)", "[i]", 0, None),
+            ("a[i].x", "[i]", 1, None),
+        ] {
+            assert_eq!(subscripted_base(whole, subscript, later), base, "{whole}");
+        }
     }
 
     /// [MSR-3] only the former goes: what it encloses, every other call and

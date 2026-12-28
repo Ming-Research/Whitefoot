@@ -45,7 +45,7 @@ fn take_free(free: &Slots<Block, 8>) -> block: Block writes(free.last), writes(f
   return move block;
 }
 
-fn return_free(free: &Slots<Block, 8>, block: Block) -> result: unit writes(free.next), writes(free.len) contract {
+fn return_free(free: &Slots<Block, 8>, block: Block) -> result: unit writes(free.len), writes(free.next) contract {
   requires free^.len < free^.cap;
   ensures free^.len == entry(free)^.len + 1_u64;
 } {
@@ -90,7 +90,7 @@ fn take_static(free: &Slots<StaticBlock, 2>) -> block: StaticBlock writes(free.l
   return move block;
 }
 
-fn return_static(free: &Slots<StaticBlock, 2>, block: StaticBlock) -> result: unit writes(free.next), writes(free.len) contract {
+fn return_static(free: &Slots<StaticBlock, 2>, block: StaticBlock) -> result: unit writes(free.len), writes(free.next) contract {
   requires free^.len < free^.cap;
   ensures free^.len == entry(free)^.len + 1_u64;
 } {

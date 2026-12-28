@@ -241,7 +241,7 @@ def Names.impls (T : List Atom) : List Impl → Names → List Impl × Names
     let b := Names.impls T is c.2
     (c.1.map (fun l => ⟨a.1, l, i.cond⟩) ++ b.1, b.2)
 
--- spec DER-1 c739f5fbe79293de
+-- spec DER-1 83e95701dff776aa
 /-- The cases of a definition of `t`, or where they say that `t` holds `True`
 with `l` and `False` with `m`, its negation, and `l` is about a truth value,
 the one case that `t` and that value are alike or different: so is a computed

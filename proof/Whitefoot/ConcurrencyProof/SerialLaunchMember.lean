@@ -34,8 +34,9 @@ frame `f`, after the entries `es` of the site the row reaches are executed in
 order. -/
 def launched (u : Machine P) (t : Strand P) (f : Frame P) (fs : List (Frame P))
     (es : List (P × List (String × Held))) (next : P) : Machine P :=
-  ((inOrderMembers (atSite u f.origin) f.origin (u.counts f.origin).sites 0 es).1.emit t.id
-      (bindings (inOrderMembers (atSite u f.origin) f.origin (u.counts f.origin).sites 0 es).2 es)).setStrand
+  (((inOrderMembers (atSite u f.origin) f.origin (u.counts f.origin).sites 0 es).1.emit t.id
+      (bindings (inOrderMembers (atSite u f.origin) f.origin (u.counts f.origin).sites 0 es).2 es)).noteLaunch
+        f.origin (u.counts f.origin).sites f.point).setStrand
     { t with frames := (inOrderMembers (atSite u f.origin) f.origin (u.counts f.origin).sites 0 es).2 ++
         { f with point := next } :: fs }
 
@@ -74,11 +75,13 @@ theorem launched_store (u : Machine P) (t : Strand P) :
   FrameStep.emit_store _ _ _
 
 theorem launched_strands (u : Machine P) (t : Strand P) (z : StrandId) :
-    ((inOrderMembers (atSite u f.origin) f.origin (u.counts f.origin).sites 0 es).1.emit t.id
-      (bindings (inOrderMembers (atSite u f.origin) f.origin (u.counts f.origin).sites 0 es).2 es)).strand? z =
+    (((inOrderMembers (atSite u f.origin) f.origin (u.counts f.origin).sites 0 es).1.emit t.id
+      (bindings (inOrderMembers (atSite u f.origin) f.origin (u.counts f.origin).sites 0 es).2 es)).noteLaunch
+        f.origin (u.counts f.origin).sites f.point).strand? z =
       u.strand? z :=
   ReplayControl.strand?_congr
-    ((Machine.emit_strands _ _ _).trans (OwnStep.inOrderMembers_strands _ _ _ _ _)) z
+    ((Machine.noteLaunch_strands _ _ _ _).trans
+      ((Machine.emit_strands _ _ _).trans (OwnStep.inOrderMembers_strands _ _ _ _ _))) z
 
 theorem launched_trace (u : Machine P) (t : Strand P) :
     (launched u t f fs es next).trace =
@@ -221,10 +224,10 @@ end like
 /-! ## The stores beside each other -/
 
 section beside
-variable {b : MemberSite P} {base s s' : Store} {log : List Access} {freed freed' : Root → Prop}
+variable {b : MemberSite P} {parts : List CellPart} {base s s' : Store} {log : List Access} {freed freed' : Root → Prop}
 
 theorem beside_iff {acts acts' : ActId → Prop} (ha : ∀ a, acts a ↔ acts' a) (hf : ∀ r, freed r ↔ freed' r)
-    (S : b.Beside z base acts log freed s s') : b.Beside z base acts' log freed' s s' := by
+    (S : b.Beside parts z base acts log freed s s') : b.Beside parts z base acts' log freed' s s' := by
   obtain rfl : acts = acts' := funext fun a => propext (ha a)
   obtain rfl : freed = freed' := funext fun r => propext (hf r)
   exact S
@@ -240,12 +243,12 @@ theorem fresh_root (inv : FrameStep.Inv u) {j : Nat} (le : (u.counts o).started 
 /-- The stores stay beside each other where both execute one site's entries in
 order, the activations begun counting as the member's. -/
 theorem beside_order (under : z <+: o) : ∀ (es : List (P × List (String × Held))) (i : Nat) (u w : Machine P)
-    (acts : ActId → Prop), u.counts o = w.counts o → SerialBeside.Near b z acts →
-    (∀ y ∈ log, ReplayKeep.OnSite b z y.place) →
+    (acts : ActId → Prop), u.counts o = w.counts o → SerialBeside.Near b parts z acts →
+    (∀ y ∈ log, ReplayKeep.OnSite b (· ∈ parts) z y.place) →
     (∀ j name, (u.counts o).started ≤ j → w.store.root? (.binding (o ++ [j], 0) name) = none ∧
       u.store.root? (.binding (o ++ [j], 0) name) = none) →
-    b.Beside z base acts log freed u.store w.store →
-      b.Beside z base (fun a => acts a ∨ ∃ g ∈ (inOrderMembers u o site i es).2, a = g.act) log freed
+    b.Beside parts z base acts log freed u.store w.store →
+      b.Beside parts z base (fun a => acts a ∨ ∃ g ∈ (inOrderMembers u o site i es).2, a = g.act) log freed
         (inOrderMembers u o site i es).1.store (inOrderMembers w o site i es).1.store
   | [], _, _, _, _, _, _, _, _, S =>
     beside_iff (fun _ => ⟨.inl, fun h => h.resolve_right fun ⟨_, hg, _⟩ => List.not_mem_nil hg⟩) (fun _ => Iff.rfl) S
@@ -259,16 +262,16 @@ theorem beside_order (under : z <+: o) : ∀ (es : List (P × List (String × He
     have below : z <+: o ++ [(u.counts o).started] := under.trans (List.prefix_append _ _)
     have begun := S.begin (act := (o ++ [(u.counts o).started], 0)) (args := args) near sites first below
       fun name => fresh _ name (Nat.le_refl _)
-    have near' : SerialBeside.Near b z fun a => acts a ∨ a = (o ++ [(u.counts o).started], 0) :=
-      ⟨near.apart, near.cells, fun a ha => ha.elim (near.under a) fun eq => by rw [eq]; exact below⟩
+    have near' : SerialBeside.Near b parts z fun a => acts a ∨ a = (o ++ [(u.counts o).started], 0) :=
+      ⟨near.inside, near.apart, near.cells, fun a ha => ha.elim (near.under a) fun eq => by rw [eq]; exact below⟩
     have started : ((inOrderNext u o site i args).counts o).started = (u.counts o).started + 1 := by
       simp only [inOrderNext, StepWalk.counts_setCounts]
     have counts : (inOrderNext u o site i args).counts o =
         (inOrderNext w o site i args).counts o := by
       simp only [inOrderNext, StepWalk.counts_setCounts, count]
-    have stores : b.Beside z base (fun a => acts a ∨ a = (o ++ [(u.counts o).started], 0)) log freed
+    have stores : b.Beside parts z base (fun a => acts a ∨ a = (o ++ [(u.counts o).started], 0)) log freed
         (inOrderNext u o site i args).store (inOrderNext w o site i args).store := by
-      show b.Beside z base _ log freed (bindArgs u.store (o ++ [(u.counts o).started], 0) args)
+      show b.Beside parts z base _ log freed (bindArgs u.store (o ++ [(u.counts o).started], 0) args)
         (bindArgs w.store (o ++ [(w.counts o).started], 0) args)
       rw [← count]
       exact begun
@@ -333,7 +336,8 @@ section member
 open SerialSites SerialMember SerialMemberStart SerialMemberStep SerialMemberTwin
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
-  {m n n' : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y : Strand P} {later : List (Strand P)}
+  {m n n₁ : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y : Strand P} {later : List (Strand P)}
+  {e : List Effect}
 
 theorem launch_control {ctl : Control P} (kind : ctl.serialKind = .launch) :
     ∃ es cells next, ctl = .overlap es cells next := by
@@ -344,21 +348,16 @@ theorem launch_control {ctl : Control P} (kind : ctl.serialKind = .launch) :
 and the open site is put back after it. -/
 theorem member_launch (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running c env T L n os o x later y)
     (early : ¬ AfterIncomplete n (n.originOf x.id)) (kind : serialKind c n (.strand x.id) = .launch)
-    (step : stepAt c (env.below (L + 1)) n (.strand x.id) = some n') :
+    (step : stepBy c (env.below (L + 1)) n x.id = some (commit n₁ e))
+    (raw : stepStrand c (env.below (L + 1)) n x.id = .next n₁ e) {ps : List Place}
+    (held : ∀ q ∈ os, q.Holds c env ps) (sub : ∀ p ∈ n₁.touches, p ∈ ps) :
     ¬ AfterIncomplete m (m.originOf ((StepSource.strand x.id).under L n).concerns) ∧
       ∃ m', stepAt c (env.below L) m ((StepSource.strand x.id).under L n) = some m' ∧
-        LevelRelated c env T L m' n' := by
+        LevelRelatedAt c env T L ps m' (commit n₁ e) := by
   obtain ⟨st, k, h⟩ := runner faithful run
   obtain ⟨empty, mode, f, fs, above, evs, es, cells, next, frames, row⟩ := SerialAbove.kind_launch kind h.look
   obtain ⟨⟨member, _⟩, framesY, ⟨modeY, pendingY, liveY⟩, _⟩ :=
     memberStands C P Q c env J T L m n os o x later y faithful run
-  obtain ⟨v, alone, below, evs', ctl', ⟨lookV, _⟩, rowV, _, rowM, sameKind, beside, sites, claims, twins⟩ :=
-    row_lowers faithful run empty mode frames row
-  obtain ⟨es', cells', next', rfl⟩ := launch_control sameKind
-  obtain ⟨storeA, a₁, v₁, ra, rv, ea, ev, stepA, stepV, ctlA, doneA, ctlV, doneV, twin⟩ := twins
-  obtain ⟨_, _, _, _, invV, _⟩ := twin_step h run.first stepA
-  have idV : v.id = x.id := ReplaySteps.foundId lookV
-  have idY : y.id = o.site.starter.id := ReplaySteps.foundId run.starter
   have under : x.id <+: f.origin := by
     have own := ((state h).get h.look).owner.under
     simpa only [Strand.origin, frames] using own
@@ -377,6 +376,14 @@ theorem member_launch (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
     (stepStrand_row run.unended h.look h.live (room faithful run.pair.outside.reaches) empty mode).trans
       ((SerialLower.rowStep_of (st := { x with steps := x.steps + 1 }) frames row).trans
         (FrameSites.inOrder_shape (inner _ (Nat.le_refl _) _)))
+  obtain ⟨rfl, rfl⟩ := StrandStep.next.inj (rawN.symm.trans raw)
+  obtain ⟨v, alone, below, evs', ctl', ⟨lookV, _⟩, rowV, _, rowM, sameKind, beside, sites, claims, twins⟩ :=
+    row_lowers faithful run empty mode frames row raw ((held o run.listed).mono sub)
+  obtain ⟨es', cells', next', rfl⟩ := launch_control sameKind
+  obtain ⟨storeA, a₁, v₁, ra, rv, ea, ev, stepA, stepV, ctlA, doneA, ctlV, doneV, twin⟩ := twins
+  obtain ⟨_, _, _, _, invV, _⟩ := twin_step h run.first stepA
+  have idV : v.id = x.id := ReplaySteps.foundId lookV
+  have idY : y.id = o.site.starter.id := ReplaySteps.foundId run.starter
   have framesM : y.frames =
       f :: (fs ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames) := by
     rw [framesY, frames]
@@ -387,15 +394,13 @@ theorem member_launch (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
         (fs ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames) es' next')
         (((RowEvent.accesses (evs'.map (RowEvent.onStack o.site x.id))).filter Access.shared).map
           fun _ => Effect.shared) :=
-    (stepStrand_row (run.pair.related.1.ended.1.trans run.unended) run.starter liveY
+    (stepStrand_row (run.pair.related.shared.ended.1.trans run.unended) run.starter liveY
       (room faithful run.pair.inside.reaches) (by rw [pendingY, empty]; rfl) (modeY.trans mode)).trans
       ((SerialLower.rowStep_of (st := { y with steps := y.steps + 1 }) framesM rowM).trans
         (FrameSites.inOrder_shape (inner _ (Nat.le_succ _) _)))
   obtain ⟨_, same⟩ := memberEffect C P Q c env J T L m n _ x.id _ faithful run.pair member early rawN
   rw [SerialMemberClose.under_running faithful run] at same
   rw [(StrandStep.next.inj (rawM.symm.trans same)).2] at rawM
-  obtain ⟨n₁, e, ok, _, rfl⟩ := FrameSample.stepAt_next step
-  obtain ⟨rfl, rfl⟩ := StrandStep.next.inj (rawN.symm.trans ok)
   -- The two runs alone take the same step, so the entries are as many.
   obtain rfl := launched_of (by exact fun _ => Bool.false_ne_true) ctlA
   obtain rfl := launched_of (by exact fun _ => Bool.false_ne_true) ctlV
@@ -409,7 +414,7 @@ theorem member_launch (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
   have countsM : (rowMachine m y.id below (evs'.map (RowEvent.onStack o.site x.id))).counts f.origin =
       (rowMachine o.varied v.id alone evs').counts f.origin := by
     rw [ReplaySteps.rowMachine_counts, ReplaySteps.rowMachine_counts, originsV]
-    exact (run.pair.related.1.counts _).trans (h.position.counts _ under)
+    exact (run.pair.related.shared.counts _).trans (h.position.counts _ under)
   have selfN := launched_self (u := rowMachine n x.id above evs) (t := { x with steps := x.steps + 1 }) (f := f)
     (fs := fs) (es := es) (next := next) rfl
     ((ReplayControl.strand?_congr (ReplaySteps.rowMachine_strands n x.id above evs) x.id).trans h.look)
@@ -457,11 +462,11 @@ theorem member_launch (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
       simp only [atSite, StepWalk.counts_setCounts] at le
       exact ⟨fresh_root invR (by rw [← countsM]; exact le) name, fresh_root invM le name⟩)
     (by
-      show o.site.Beside x.id m.store _ _ _ (rowMachine m y.id below _).store
+      show o.site.Beside o.parts x.id m.store _ _ _ (rowMachine m y.id below _).store
         (rowMachine o.varied v.id alone evs').store
       rw [ReplaySteps.rowMachine_store, ReplaySteps.rowMachine_store]
       exact beside)
-  have stores : o.site.Beside x.id m.store
+  have stores : o.site.Beside o.parts x.id m.store
       (fun act => act ∈ x.activations ∨ act ∈ ({ x with
         steps := x.steps + 1
         frames := Launch.column (Launch.childFrame f.origin)
@@ -473,7 +478,7 @@ theorem member_launch (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
         (fs ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames) es' next').store
       v₁.store := by
     rw [doneV]
-    show o.site.Beside x.id m.store _ _ _ _ (launched (rowMachine o.varied v.id alone evs') _ f fs es' next').store
+    show o.site.Beside o.parts x.id m.store _ _ _ _ (launched (rowMachine o.varied v.id alone evs') _ f fs es' next').store
     rw [launched_store, launched_store, countsM]
     refine beside_iff (fun act => ?_) (fun r => ⟨False.elim, frees r⟩) placed
     rw [site_frames, countsM]
@@ -501,7 +506,7 @@ theorem member_launch (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
           (Strand.goto o.site.starter o.site.next).frames := by
     rw [pushed, countsM]
     simp only [List.append_assoc, List.cons_append]
-  refine SerialMemberClose.member_lowers faithful run early step rawN rawM shared members selfN h.live
+  refine SerialMemberClose.member_lowers faithful run early step rawN held sub rawM shared members selfN h.live
     (fun w how => ?_) (fun r owes => absurd owes (frees r)) selfM (bare_of stacked pendingY)
     fun s ne => (launched_other (by rw [← idY] at ne; exact ne)).trans
       (ReplayControl.strand?_congr (ReplaySteps.rowMachine_strands m y.id below _) s)

@@ -1,0 +1,11 @@
+fn held(held: u64) -> result: u64 pure contract {
+  requires held <= 9_u64;
+} {
+  return held;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let kept = held(held: 0_u64);
+  let code = cvt.wrap::<u64, u8>(kept);
+  return std::process::exit_status(code: code);
+}

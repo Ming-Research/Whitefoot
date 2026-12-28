@@ -11,15 +11,14 @@ use whitefoot::{
     COMPLETION_SOCKET_ADDRESS_HEADER, COMPLETION_STOP_SIGNALS_SOURCE,
     COMPLETION_WINDOWS_IOCP_HEADER, CONCURRENT_MAP_HEADER, CONCURRENT_MAP_SOURCE, CallGrain,
     CheckOutcome, CheckVerdict, CompilationFailure, CompilerLimits, DISPATCH_LEDGER_PREFIX,
-    DiagnosticFormat, FLOOR_STACK_BYTES, FORK_CAPSULE_HEADER, FORK_CAPSULE_SOURCE, FormatGrammar,
+    DiagnosticFormat, FLOOR_STACK_BYTES, FormatGrammar,
     FormattedFile, FragmentGranularity, HOST_OPTIMIZATION_ARGUMENTS, KEYED_TABLE_SOURCE,
     LOCK_LEDGER_PREFIX, ModuleEntry, ModuleProgramFailure, ORDINARY_VALUES_HEADER,
     ORDINARY_VALUES_LLVM, ORDINARY_VALUES_SOURCE, OverlapLowering,
-    RESTRICTED_CHILD_COMPILE_ARGUMENTS, RecursionBudget, SCHED_CORE_HEADER, SCHED_CORE_SOURCE,
-    SCHED_ENTRY_HEADER, SCHED_ENTRY_SOURCE, SCHED_PRIM_HEADER, SNAPSHOT_EXPORT_HEADER,
-    SNAPSHOT_EXPORT_SOURCE, Sanitizer, SourceInput, WINDOWS_RUNTIME_HEADER,
-    build_module_entry_for_emission, canonical_format, check, check_module_program,
-    check_with_cache, compile_for_emission, content_digest, discover_module_sources, entry_verdict,
+    RecursionBudget, SCHED_CORE_HEADER, SCHED_CORE_SOURCE,
+    SCHED_ENTRY_HEADER, SCHED_ENTRY_SOURCE, SCHED_PRIM_HEADER, Sanitizer, SourceInput, WINDOWS_RUNTIME_HEADER,
+    RedundantDeletion, build_module_entry_for_emission, canonical_format, check, check_module_program,
+    check_with_cache, compile_for_emission, content_digest, delete_redundant_in_program, delete_redundant_sources, discover_module_sources, entry_verdict,
     form_module_program_graph, format_module_program, module_program_identity, module_verdict,
     prepare_toolchain, render_driver_failure, render_driver_note, render_module_interface,
     resolved_toolchain, running_compiler_identity, source_bundle_identity, split_module_named,
@@ -43,7 +42,7 @@ use whitefoot::{
 };
 
 const USAGE: &str = "usage: whitefootc [--emit-llvm] [--par] [--par-call-grain auto|off] [--par-sequential-refusal] [--par-recursive-frontier auto|N|off] [--no-overlap] [--par-ledger] \
-[--stack-ledger] [--dispatch-ledger] [--lock-ledger] [--diagnostic-format text|json] [--check | --format] [--cache DIR [--fragments module|function] | --full-lto] [--sanitize address|thread] [--report] [-o OUTPUT] (SOURCE... | --graph modules.wfg [--entry NAME | --function pkg::module::name | --check-module pkg::module | --check-interface pkg::module | --check-modules | --render-interface pkg::module | --compare-interface pkg::module --against OTHER/modules.wfg])";
+[--stack-ledger] [--dispatch-ledger] [--lock-ledger] [--diagnostic-format text|json] [--check | --format | --delete-redundant] [--cache DIR [--fragments module|function] | --full-lto] [--sanitize address|thread] [--report] [-o OUTPUT] (SOURCE... | --graph modules.wfg [--entry NAME | --function pkg::module::name | --check-module pkg::module | --check-interface pkg::module | --check-modules | --render-interface pkg::module | --compare-interface pkg::module --against OTHER/modules.wfg])";
 
 // The compiler walks typed source and lowering trees recursively. Windows
 // gives the process's primary thread a 1 MiB stack by default, which is small
@@ -135,14 +134,10 @@ const COMPLETION_SHARED_UNITS: &[RuntimeUnit] = &[
     unit("completion/contract.h", COMPLETION_CONTRACT_HEADER),
     unit("completion/file_adapter.h", COMPLETION_FILE_ADAPTER_HEADER),
     unit("completion/bridge.h", COMPLETION_BRIDGE_HEADER),
-    unit("completion/snapshot_export.h", SNAPSHOT_EXPORT_HEADER),
     unit(
         "concurrent_map_layout.h",
         whitefoot::CONCURRENT_MAP_LAYOUT_HEADER,
     ),
-    unit("completion/fork_capsule.h", FORK_CAPSULE_HEADER),
-    unit("completion/snapshot_export.c", SNAPSHOT_EXPORT_SOURCE),
-    unit("completion/fork_capsule.c", FORK_CAPSULE_SOURCE),
     unit("completion/file_posix.h", COMPLETION_FILE_POSIX_HEADER),
     unit(
         "completion/socket_address.h",
@@ -178,8 +173,6 @@ const COMPLETION_COMPILE_UNITS: &[&str] = &[
     "completion/file_adapter.c",
     "completion/file_posix.c",
     "completion/bridge.c",
-    "completion/snapshot_export.c",
-    "completion/fork_capsule.c",
     "completion/stop_signals.c",
     "completion/linux_io_uring.c",
     "keyed_table.c",
@@ -198,8 +191,6 @@ const COMPLETION_COMPILE_UNITS: &[&str] = &[
     "completion/file_adapter.c",
     "completion/file_windows.c",
     "completion/bridge.c",
-    "completion/snapshot_export.c",
-    "completion/fork_capsule.c",
     "completion/stop_signals.c",
     "completion/windows_iocp.c",
     "keyed_table.c",
@@ -354,6 +345,15 @@ fn run(arguments: &[String]) -> Result<(), Stop> {
                 })?;
             return rewrite_formatted_files(&files);
         }
+        if options.delete_redundant {
+            let (graph, sources) = read_module_program(graph)?;
+            let inputs = module_inputs(&sources);
+            let destinations = resolve_format_destinations(sources.iter().map(|source| Path::new(&source.display_path)))?;
+            let deletion =
+                delete_redundant_in_program(&graph, &inputs, CompilerLimits::default()).map_err(Stop::Compilation)?;
+            let originals = sources.iter().map(|source| source.bytes.clone()).collect();
+            return finish_deletion(deletion, originals, &destinations);
+        }
         let Some((module, program)) =
             run_module_program(&options, graph, cache.as_ref(), &mut report)?
         else {
@@ -361,7 +361,7 @@ fn run(arguments: &[String]) -> Result<(), Stop> {
         };
         return finish(&options, &module, program, cache.as_ref(), &mut report);
     }
-    let destinations = if options.format {
+    let destinations = if options.format || options.delete_redundant {
         Some(resolve_format_destinations(
             options.sources.iter().map(PathBuf::as_path),
         )?)
@@ -382,6 +382,10 @@ fn run(arguments: &[String]) -> Result<(), Stop> {
         .map(|((logical, display), bytes)| SourceInput::from_host_path(logical, display, bytes))
         .collect();
     if let Some(destinations) = destinations {
+        if options.delete_redundant {
+            let deletion = delete_redundant_sources(&inputs, CompilerLimits::default()).map_err(Stop::Compilation)?;
+            return finish_deletion(deletion, bytes, &destinations);
+        }
         let rendered = canonical_format(&inputs, FormatGrammar::Program, CompilerLimits::default())
             .map_err(Stop::Compilation)?;
         let files = rendered
@@ -444,6 +448,41 @@ fn run(arguments: &[String]) -> Result<(), Stop> {
     finish(&options, &module, program, cache.as_ref(), &mut report)
 }
 
+/// Writes the sources a deletion request changed, lists what it leaves to a
+/// person, and fails the invocation with the rejection that stopped it, if one
+/// did [DIAG-3].
+fn finish_deletion(
+    deletion: RedundantDeletion,
+    originals: Vec<Vec<u8>>,
+    destinations: &[PathBuf],
+) -> Result<(), Stop> {
+    let files = deletion
+        .sources
+        .into_iter()
+        .zip(destinations.iter().zip(originals))
+        .map(|(bytes, (path, original))| FormattedFile { path: path.clone(), original, bytes })
+        .collect::<Vec<_>>();
+    rewrite_formatted_destinations(&files, destinations)?;
+    for statement in &deletion.unreachable {
+        println!("unreachable after a deletion, delete it: {statement}");
+    }
+    match &deletion.unread {
+        Some(names) => {
+            for name in names {
+                println!("no longer read after a deletion: {name}");
+            }
+        }
+        None => println!("the bindings no longer read after a deletion could not be listed"),
+    }
+    for test in &deletion.undeleted {
+        println!("decided, rewrite it by its repair: {test}");
+    }
+    match deletion.rejection {
+        Some(rejection) => Err(Stop::Compilation(rejection)),
+        None => Ok(()),
+    }
+}
+
 /// A sibling temporary file owned until it is renamed over its source.
 /// Dropping removes an uncommitted temporary unless retained for recovery.
 struct StagedFormat {
@@ -494,7 +533,7 @@ fn resolve_format_destinations<'path>(
         })?;
         if let Some(first) = seen.insert(destination.clone(), path) {
             return Err(Stop::invocation(format!(
-                "--format names the same file more than once: {} and {} resolve to {}",
+                "the same file is named more than once: {} and {} resolve to {}",
                 first.display(),
                 path.display(),
                 destination.display()
@@ -1280,34 +1319,6 @@ fn compile_executable(
         let mut command = resolved_toolchain()?.link_command();
         unit_arguments(&mut command, &directory, sanitizer, probe);
         for relative_path in &compiled {
-            let restricted = restricted_child_arguments(relative_path);
-            if !restricted.is_empty() {
-                // Per-unit flags must not disable ordinary runtime checks or
-                // sanitizers. Compile only the child closure separately.
-                let object = directory.join(relative_path).with_extension("o");
-                let mut child = resolved_toolchain()?.command();
-                unit_arguments(&mut child, &directory, sanitizer, probe);
-                child.args(HOST_OPTIMIZATION_ARGUMENTS).args(restricted);
-                if full_lto {
-                    child.arg("-flto=full");
-                }
-                #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
-                let compiled = child
-                    .arg("-c")
-                    .arg(directory.join(relative_path))
-                    .arg("-o")
-                    .arg(&object)
-                    .output()
-                    .map_err(|error| format!("cannot compile restricted child unit: {error}"))?;
-                if !compiled.status.success() {
-                    return Err(format!(
-                        "restricted child unit {relative_path}: {}",
-                        String::from_utf8_lossy(&compiled.stderr)
-                    ));
-                }
-                command.arg("-x").arg("none").arg(object);
-                continue;
-            }
             command
                 .arg("-x")
                 .arg(unit_language(relative_path))
@@ -1324,9 +1335,7 @@ fn compile_executable(
     result
 }
 
-/// The arguments every compiler-owned runtime unit compiles with. A
-/// sanitizer's arguments come before any restricted child unit's, whose
-/// `-fno-sanitize=all` then keeps that closure uninstrumented. `probe` is
+/// The arguments every compiler-owned runtime unit compiles with. `probe` is
 /// [`whitefoot::runtime_stack_probe_arguments`]: the stack probing of every
 /// runtime C frame over a page, in the method generated code carries
 /// (design decision `runtime-c-units-carry-the-generated-probe-method`).
@@ -1355,18 +1364,6 @@ fn unit_arguments(
 /// The arguments a sanitized build adds to every compile and its link.
 fn sanitizer_arguments(sanitizer: Option<Sanitizer>) -> &'static [&'static str] {
     sanitizer.map_or(&[], Sanitizer::clang_arguments)
-}
-
-/// Options required by the restricted child closure, in every build mode.
-fn restricted_child_arguments(relative_path: &str) -> &'static [&'static str] {
-    if matches!(
-        relative_path,
-        "completion/snapshot_export.c" | "completion/fork_capsule.c"
-    ) {
-        RESTRICTED_CHILD_COMPILE_ARGUMENTS
-    } else {
-        &[]
-    }
 }
 
 /// The clang input language of one runtime unit.
@@ -1427,7 +1424,7 @@ fn link_cached_objects(
         material.extend_from_slice(&runtime);
         material.extend_from_slice(
             format!(
-                "\n{relative_path}\n{TARGET_COMPILE_ARGUMENTS:?} {HOST_OPTIMIZATION_ARGUMENTS:?} {thin:?} {sanitizing:?} {probe:?} {:?}\n", restricted_child_arguments(relative_path)
+                "\n{relative_path}\n{TARGET_COMPILE_ARGUMENTS:?} {HOST_OPTIMIZATION_ARGUMENTS:?} {thin:?} {sanitizing:?} {probe:?}\n"
             )
             .as_bytes(),
         );
@@ -1448,7 +1445,6 @@ fn link_cached_objects(
                 }
                 command
                     .args(thin)
-                    .args(restricted_child_arguments(relative_path))
                     .arg("-x")
                     .arg(unit_language(relative_path))
                     .arg(directory.join(relative_path));
@@ -1869,6 +1865,8 @@ struct Options {
     check: bool,
     /// Rewrite only the canonical rendering, without semantic checking.
     format: bool,
+    /// Delete redundant source in place [DIAG-3].
+    delete_redundant: bool,
     /// The module program's graph file [MOD-1], instead of source records.
     graph: Option<PathBuf>,
     /// The graph entry to build [MOD-9].
@@ -1921,6 +1919,7 @@ impl Options {
         let mut lock_ledger = false;
         let mut check = false;
         let mut format = false;
+        let mut delete_redundant = false;
         let mut graph = None;
         let mut entry = None;
         let mut function = None;
@@ -2011,6 +2010,7 @@ impl Options {
                 }
                 "--check" => check = true,
                 "--format" => format = true,
+                "--delete-redundant" => delete_redundant = true,
                 "--check-modules" => check_modules = true,
                 "--report" => report = true,
                 "--render-interface" | "--compare-interface" => {
@@ -2107,7 +2107,10 @@ impl Options {
             }
             cursor += 1;
         }
-        if format {
+        if format && delete_redundant {
+            return Err("--format is incompatible with --delete-redundant".to_owned());
+        }
+        if format || delete_redundant {
             let incompatible = [
                 (emit_llvm, "--emit-llvm"),
                 (check, "--check"),
@@ -2137,7 +2140,8 @@ impl Options {
                 (against.is_some(), "--against"),
             ];
             if let Some((_, option)) = incompatible.iter().find(|(present, _)| *present) {
-                return Err(format!("--format is incompatible with {option}"));
+                let rewriting = if format { "--format" } else { "--delete-redundant" };
+                return Err(format!("{rewriting} is incompatible with {option}"));
             }
         }
         if graph.is_some() != sources.is_empty() {
@@ -2215,6 +2219,7 @@ impl Options {
         }
         if graph.is_some()
             && !format
+            && !delete_redundant
             && !check
             && !check_modules
             && render_interface.is_none()
@@ -2285,6 +2290,7 @@ impl Options {
             lock_ledger,
             check,
             format,
+            delete_redundant,
             graph,
             entry,
             function,
@@ -2484,7 +2490,7 @@ mod tests {
     #[test]
     fn formatting_repairs_all_layout_faults_before_checking() {
         let directory = FormatDirectory::new();
-        let source = directory.write("layout.wf", b"const answer: u64 = 7_u64;  \nfn main() -> result: u64 pure {\n\n    return\n    answer;  \n}\n");
+        let source = directory.write("layout.wf", b"const answer: u64 = 7_u64;  \nfn kept(flag: Bool) -> result: Bool pure contract {\nrequires flag is True;\n} {\nreturn flag;\n}\nfn main() -> result: u64 pure {\n\n    return\n    answer;  \n}\n");
         let before = run_sources("--check", &[&source])
             .expect_err("the original layout is refused")
             .render(DiagnosticFormat::Text);
@@ -2492,9 +2498,42 @@ mod tests {
         run_sources("--format", &[&source]).expect("every layout fault is formatted together");
         assert_eq!(
             std::fs::read(&source).unwrap(),
-            b"const answer: u64 = 7_u64;\n\nfn main() -> result: u64 pure {\n  return answer;\n}\n"
+            b"const answer: u64 = 7_u64;\n\nfn kept(flag: Bool) -> result: Bool pure contract {\n  requires flag is True;\n} {\n  return flag;\n}\n\nfn main() -> result: u64 pure {\n  return answer;\n}\n"
         );
         run_sources("--check", &[&source]).expect("the rewritten program is accepted");
+    }
+
+    /// [DIAG-3] the request writes a deletion in place, writes nothing where
+    /// another rejection comes first, and does both over a module program.
+    #[test]
+    fn redundant_source_is_deleted_in_place() {
+        const DECIDED: &str = "fn choose(x: u64) -> result: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let y = x;\n  if x < 9_u64 {\n    set y = 1_u64;\n  }\n  return y;\n}\n";
+        const DELETED: &str = "fn choose(x: u64) -> result: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let y = x;\n  set y = 1_u64;\n  return y;\n}\n";
+        const UNPROVED: &str = "\nfn double(x: u64) -> result: u64 pure {\n  return x + x;\n}\n";
+        let directory = FormatDirectory::new();
+        let source = directory.write("choose.wf", DECIDED.as_bytes());
+        run_sources("--delete-redundant", &[&source]).expect("the test is deleted");
+        assert_eq!(std::fs::read_to_string(&source).unwrap(), DELETED);
+        run_sources("--check", &[&source]).expect("the result is accepted");
+
+        let both = format!("{DECIDED}{UNPROVED}");
+        std::fs::write(&source, &both).unwrap();
+        let stopped = run_sources("--delete-redundant", &[&source])
+            .expect_err("an unproved operation stops the request")
+            .render(DiagnosticFormat::Text);
+        assert!(stopped.contains("OP-17"), "{stopped}");
+        assert_eq!(std::fs::read_to_string(&source).unwrap(), both);
+
+        let graph = directory.write("modules.wfg", b"pkg: [];\n");
+        directory.write("module.wfm", b"public fn choose(x: u64) -> result: u64 pure contract {\n  requires x < 8_u64;\n} doc \"Gives one.\";\n");
+        std::fs::write(&source, DECIDED).unwrap();
+        super::run(&[
+            "--graph".to_owned(),
+            graph.to_string_lossy().into_owned(),
+            "--delete-redundant".to_owned(),
+        ])
+        .expect("the test is deleted from the module");
+        assert_eq!(std::fs::read_to_string(&source).unwrap(), DELETED);
     }
 
     #[test]
@@ -2514,21 +2553,6 @@ mod tests {
             .render(DiagnosticFormat::Text);
         assert!(failure.contains("FN-1"), "{failure}");
         assert!(!failure.contains("FORM-2"), "{failure}");
-    }
-
-    /// The command line judges under the active rules alone: a map in a
-    /// field, which the draft's rules admit, is refused [TYPE-9].
-    #[test]
-    fn the_command_line_checks_under_the_active_rules() {
-        let directory = FormatDirectory::new();
-        let source = directory.write(
-            "map_field.wf",
-            b"struct Store {\n  table: ConcurrentHashMap<u64>;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n",
-        );
-        let failure = run_sources("--check", &[&source])
-            .expect_err("the active rules refuse a map in a field")
-            .render(DiagnosticFormat::Text);
-        assert!(failure.contains("TYPE-9"), "{failure}");
     }
 
     #[test]
@@ -2650,7 +2674,7 @@ mod tests {
                 "canonical unbound package",
                 b"pkg: [unknown];\n",
                 true,
-                "MOD-11",
+                "MOD-16",
             ),
         ];
         for &(case, graph_bytes, with_interface, rule) in cases {
@@ -2771,7 +2795,7 @@ mod tests {
             ));
             let diagnostic = failure.render(DiagnosticFormat::Text);
             assert!(
-                diagnostic.contains("--format names the same file more than once"),
+                diagnostic.contains("the same file is named more than once"),
                 "{diagnostic}"
             );
             assert_eq!(std::fs::read(&source).unwrap(), original);
@@ -2795,7 +2819,7 @@ mod tests {
             .expect_err("even unchanged module-program records need distinct destinations")
             .render(DiagnosticFormat::Text);
         assert!(
-            failure.contains("--format names the same file more than once"),
+            failure.contains("the same file is named more than once"),
             "{failure}"
         );
         assert_eq!(std::fs::read(&source).unwrap(), bytes);
@@ -3026,18 +3050,22 @@ mod tests {
             ("--compare-interface", Some("pkg")),
             ("--against", Some("old/modules.wfg")),
         ];
-        for &(option, value) in incompatible {
-            let mut arguments = vec!["--graph", "modules.wfg", "--format", option];
-            arguments.extend(value);
-            let error = parse(&arguments)
-                .err()
-                .expect("a competing mode is refused");
-            assert!(
-                error.contains("--format is incompatible with"),
-                "{arguments:?}: {error}"
-            );
-            assert!(error.contains(option), "{arguments:?}: {error}");
+        for mode in ["--format", "--delete-redundant"] {
+            for &(option, value) in incompatible {
+                let mut arguments = vec!["--graph", "modules.wfg", mode, option];
+                arguments.extend(value);
+                let error = parse(&arguments)
+                    .err()
+                    .expect("a competing mode is refused");
+                assert!(
+                    error.contains(&format!("{mode} is incompatible with")),
+                    "{arguments:?}: {error}"
+                );
+                assert!(error.contains(option), "{arguments:?}: {error}");
+            }
         }
+        let error = parse(&["--format", "--delete-redundant", "value.wf"]).err().expect("two rewriting modes");
+        assert!(error.contains("--delete-redundant"), "{error}");
     }
 
     /// The ordinary linked library uses one platform link set independent of
@@ -3063,8 +3091,6 @@ mod tests {
             "sched/core.c",
             "sched/entry.c",
             "completion/bridge.c",
-            "completion/snapshot_export.c",
-            "completion/fork_capsule.c",
             "completion/stop_signals.c",
         ] {
             assert!(

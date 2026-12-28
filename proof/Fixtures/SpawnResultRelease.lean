@@ -263,8 +263,8 @@ private def discardedRing : Lowered :=
   let ring := ((ringRelease false).low.prog[0]?).getD { nodes := [] }
   let child : Body T := {
     ring with
-    result := some "Ring<Shared>"
-    nodes := ring.nodes.take 4 ++ [nd [.ret (some (.leaf (mv (B "r")))) none] []]
+    results := ["Ring<Shared>"]
+    nodes := ring.nodes.take 4 ++ [nd [.ret [.leaf (mv (B "r"))] none] []]
   }
   { prog := [
       { nodes := [nd [.start 1 [] none] [1], nd [.join] [2], nd [retStatus 0] []] },
@@ -288,7 +288,7 @@ private def ringStartMatches (walk : Option (Owned → List ObjId)) : Bool :=
   let body := discardedRing.prog[0]?.getD { nodes := [] }
   let ctx := ctxAt cells (fun _ _ => false) body 0
   let events : List (Ev T) := [.start 1 [] none]
-  controlMatches ctx 0 discardedRing.prog (fun p : Pt => some p) (fun _ => 0)
+  controlMatches ctx 0 discardedRing.prog { node := fun p : Pt => some p } (fun _ => 0)
     {} events {} ([], 0) (.start (1, 0) [] none (0, 1) walk)
 
 #guard ringStartMatches (some (releaseWalk OwnFixture.cells "Ring<Shared>"))
@@ -296,7 +296,7 @@ private def ringStartMatches (walk : Option (Owned → List ObjId)) : Bool :=
 
 /-- The ring's start meets the local release contract for its actual
 lowered row. -/
-example : RowFinishes (StartWalkAgrees OwnFixture.cells discardedRing.prog (fun p : OwnFixture.Pt => some p))
+example : RowFinishes (StartWalkAgrees OwnFixture.cells discardedRing.prog { node := fun p : OwnFixture.Pt => some p })
     (Code.rowAt discardedRing (0, 0) ([], 0)) :=
   (OwnFixture.lowering_walkAt discardedRing rfl (0, 0) ([], 0)).mono fun _ walks => walks.2
 
@@ -306,9 +306,9 @@ open OwnFixture in
 private def discardedHandle (empty : Bool) : Lowered :=
   { prog := [
       { nodes := [nd [.start 1 [] none] [1], nd [.join] [2], nd [retStatus 0] []] },
-      { locals := [("h", "Shared", .own)], result := some "Shared",
+      { locals := [("h", "Shared", .own)], results := ["Shared"],
         nodes := [nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-          nd [.ret (some (.leaf (mv (B "h")))) none] []] }]
+          nd [.ret [.leaf (mv (B "h"))] none] []] }]
     patch := if empty then [((0, 0), patchRow (fun _ h => h) fun
       | .start entry args dest next _ => .start entry args dest next (some fun _ => [])
       | ctl => ctl)] else [] }
@@ -339,7 +339,7 @@ example : ¬ StartWalkAgrees OwnFixture.cells (discardedHandle true).prog
 /-- The ownership realization cannot substitute physical order for the
 callee's derived release order. -/
 example : ¬ StartWalkAgrees OwnFixture.cells discardedRing.prog
-    (fun p : OwnFixture.Pt => some p) (.start (1, 0) [] none (0, 1) (some Owned.handles)) := by
+    { node := fun p : OwnFixture.Pt => some p } (.start (1, 0) [] none (0, 1) (some Owned.handles)) := by
   intro h
   have walk := Option.some.inj (h 1 rfl)
   let slots := Owned.agg false 0 (Parts.ofList [some (.handle ([0], 0)), some (.handle ([0], 1))])
@@ -357,7 +357,7 @@ example {P K : Type} (r : Realization Ty P) (callee : Fn Ty K) (site : CallSite)
   rintro ⟨_, _, _, ordinary | started⟩
   · obtain ⟨_, _, _, impossible, _⟩ := ordinary
     cases impossible
-  · obtain ⟨_, _, _, _, eq, walk⟩ := started
+  · obtain ⟨_, _, _, _, eq, _, walk⟩ := started
     cases eq
     rw [results] at walk
     have value := congrFun (Option.some.inj walk) (Owned.handle ([0], 0))

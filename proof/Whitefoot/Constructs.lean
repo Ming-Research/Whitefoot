@@ -228,7 +228,7 @@ def constructTable : List ConstructRow := [
     ["OWN-16", "OWN-1", "OWN-17", "WIN-3", "PROV-7"] "OWN-16",
   -- spec TABLE.construct ebcf12c817770310
   plainRow "place" "" .always [.read] .evaluation ["OWN-17", "OWN-16", "TYPE-7", "OP-15"] "OWN-1",
-  -- spec TABLE.construct 9d5f372873c92e09
+  -- spec TABLE.construct 70fd2a77dcdd3123
   plainRow "borrow_expr" "" .always [] .evaluation ["REF-1", "REF-2", "REF-3", "REF-4"] "REF-1",
   -- spec TABLE.construct 02cd03a848056953
   plainRow "psuffix" "field" .always [] .evaluation ["TYPE-5", "MOD-5", "TYPE-7"] "TYPE-5",

@@ -129,11 +129,8 @@ fn grow_vector_truncate<interface VectorDrain<T, E>, const ceiling: u64>(values:
     invariant length_hi: values^.storage.inner.len <= count - offset
   ) {
     let left = retained + offset;
-    invariant pair: values^.storage.inner.len >= retained + offset + 2_u64 {
-      use length_lo;
-      use (2_u64 * half <= removed);
-      use 2 times (offset < half);
-    }
+    invariant near: offset + half + 1_u64 <= removed;
+    invariant pair: values^.storage.inner.len >= retained + offset + 2_u64;
     let value = take_back(window: &values^.storage.inner);
     swap(first: &values^.storage.inner[left], second: &value);
     VectorDrain::accept(env: env, value: move value);

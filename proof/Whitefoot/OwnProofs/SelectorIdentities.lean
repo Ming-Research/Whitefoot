@@ -233,7 +233,7 @@ theorem AllSeparate.window (ha : AllSeparate n m a.holders) (c : Ctx Ty) (p : RP
   exact fold_inv (fun s : AState Ty => AllSeparate n m s.holders) ha (fun _ h _ _ => h.invalidate _ _ _)
 
 theorem AllSeparate.call (ha : AllSeparate n m a.holders) (c : Ctx Ty) (args : List (Arg Ty))
-    (ws : List (RPlace Ty)) (d : Option String) : AllSeparate n m (callStep c a args ws d).1.holders := by
+    (ws : List (RPlace Ty)) (d : List String) : AllSeparate n m (callStep c a args ws d).1.holders := by
   unfold callStep
   generalize he : args.foldl _ (a, ([] : List OwnRejection)) = z
   have hz : AllSeparate n m z.1.holders := by
@@ -248,11 +248,9 @@ theorem AllSeparate.call (ha : AllSeparate n m a.holders) (c : Ctx Ty) (args : L
     have hw : AllSeparate n m (ws.foldl (writeEffect c) s).holders :=
       fold_inv (fun s : AState Ty => AllSeparate n m s.holders) (show AllSeparate n m s.holders from hz)
         (fun _ h _ _ => h.write _ _)
-    cases d <;> simp only
-    · exact fold_inv (fun s : AState Ty => AllSeparate n m s.holders) hw (fun _ h _ _ => h.window _ _ _ _)
-    · apply AllSeparate.bind
-      apply AllSeparate.write
-      exact fold_inv (fun s : AState Ty => AllSeparate n m s.holders) hw (fun _ h _ _ => h.window _ _ _ _)
+    simp only
+    exact fold_inv (fun s : AState Ty => AllSeparate n m s.holders) (fold_inv (fun s : AState Ty => AllSeparate n m s.holders) hw (fun _ h _ _ => h.window _ _ _ _))
+      (fun _ h _ _ => (h.write _ _).bind _)
 
 theorem AllSeparate.pop (ha : AllSeparate n m a.holders) (c : Ctx Ty) (p : RPlace Ty) (x : String) :
     AllSeparate n m (popStep c a p x).1.holders := by
@@ -276,10 +274,11 @@ theorem AllSeparate.event (ha : AllSeparate n n a.holders) (c : Ctx Ty) {e : Ev 
     AllSeparate n n (evStep c a e).1.holders := by
   cases e with
   | init | share => exact ((ha.leaves _ _).write _ _).bind _
-  | joinOne | handle => exact (ha.write _ _).bind _
+  | close x y => exact ((ha.leaves c [.use (wholeOf y) .move]).write _ _).bind _
+  | joinOne | input | handle => exact (ha.write _ _).bind _
   | atomicBegin x h g =>
-    show AllSeparate n n (a.bindRef x [.path ⟨.state x, []⟩]).holders
-    exact ha.bindRef (he.1 x (by simp [Ev.names]))
+    refine AState.bindStates_keeps (I := fun s => AllSeparate n n s.holders) ha fun s hs y hy => ?_
+    exact hs.bindRef (he.1 y.1 (Ev.begun_names (List.mem_map.mpr ⟨y, hy, rfl⟩)))
       (by intro l hl; rw [List.mem_singleton.mp hl]; exact ⟨by simp [Loc.syms], trivial⟩) {} (by simp)
   | atomicEnd => exact ha.invalidate _ _ _
   | assign p s =>
@@ -288,13 +287,13 @@ theorem AllSeparate.event (ha : AllSeparate n n a.holders) (c : Ctx Ty) {e : Ev 
     split <;> first | exact h | skip
     split <;> first | exact h | exact h.write _ _ | exact (h.bind _).write _ _
   | update p f args ws =>
-    have h := ha.call c args ws none
+    have h := ha.call c args ws []
     simp only [evStep]
     split
     · exact ha
     · split <;> first | exact h | exact h.write _ _
   | swap => simp only [evStep]; split <;> first | exact ha | exact (ha.write _ _).write _ _
-  | read | test | storeRef | branch | transfer | join => exact ha
+  | read | test | storeRef | branch | join => exact ha
   | start _ args _ => exact ha.leaves c args
   | formRef x p => exact ha.form c (he.1 x (by simp [Ev.names])) (headName_place he (by simp [Ev.places]))
   | formEntries x p keys i =>
@@ -366,7 +365,7 @@ theorem AllSeparate.event (ha : AllSeparate n n a.holders) (c : Ctx Ty) {e : Ev 
     apply fold_inv (fun s : AState Ty => AllSeparate n n s.holders) (ha.leaf c _)
     exact fun _ h _ _ => (h.write _ _).bind _
   | call => exact ha.call _ _ _ _
-  | ret s r => cases r <;> exact ha.leaves c ((s.map Src.leaves).getD [])
+  | ret s r => cases r <;> exact ha.leaves c (s.flatMap Src.leaves)
   | pop => exact ha.pop _ _ _
   | scopeExit => exact (ha.invalidate _ _ _).exit _
 

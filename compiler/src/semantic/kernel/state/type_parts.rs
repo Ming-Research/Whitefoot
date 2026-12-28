@@ -209,7 +209,7 @@ impl State<'_> {
         let mut wholes = Vec::new();
         let references = self.parameter_references(join)?;
         for (whole, reference) in self.parameter_values(join)?.into_iter().zip(references) {
-            if !reference {
+            if reference.is_none() {
                 wholes.push(whole);
             }
         }
@@ -302,7 +302,7 @@ impl State<'_> {
     /// `path` below a value of `ty`, each step as a read writes it: a field,
     /// a content's `inner` or a measure, and a payload's field after its
     /// variant.
-    fn path_text(&self, ty: CheckedType, path: &[Step]) -> String {
+    pub(super) fn path_text(&self, ty: CheckedType, path: &[Step]) -> String {
         let types = self.types();
         let mut at = Some(ty);
         let mut text = String::new();
@@ -357,7 +357,6 @@ mod tests {
                     },
                     linear: false,
                     nocopy: false,
-                    type_invariant: false,
                     result_list: false,
                 }
             })
