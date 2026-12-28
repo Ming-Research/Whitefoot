@@ -1,0 +1,79 @@
+name: Verify complete read-pair counts
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+jobs:
+  read-pair-verification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CARGO_PROFILE_GATE_LTO: 'off'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Prepare the host and dependencies
+        run: |
+          sudo sysctl -w kernel.core_pattern=core
+          sh .github/host-toolchain.sh start
+          sh .github/host-toolchain.sh wait
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Expose the permission reports from the existing test
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("compiler/src/semantic/tests/kernel_permission/compared_reads.rs")
+          text = path.read_text()
+          assertion = '        assert!(report(&functions, "probe").contains("cells"), "the writes are judged");'
+          assert text.count(assertion) == 1
+          report = '        eprintln!("read-report {levels} {:?}", report(&functions, "probe"));'
+          path.write_text(text.replace(assertion, report + "\n" + assertion))
+          PY
+      - name: Build the compiler test binary
+        run: |
+          perl .github/run-check.pl fast/test-build sh -c '
+            cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline \
+              --lib --no-run --message-format=json > "$1"
+          ' sh "$RUNNER_TEMP/read-test-build.jsonl"
+      - name: Verify counts and compare reports with the unmodified checker
+        run: |
+          test_bin=$(jq -rs '[.[] | select(.reason == "compiler-artifact" and .profile.test and .executable) | .executable] | unique | if length == 1 then .[0] else error("expected one test binary") end' "$RUNNER_TEMP/read-test-build.jsonl")
+          perl .github/run-check.pl check/unit python3 - "$test_bin" <<'PY'
+          import hashlib
+          import os
+          import re
+          import subprocess
+          import sys
+
+          name = (
+              "semantic::tests::kernel_permission::compared_reads::"
+              "the_reads_compared_for_a_pair_of_statements_grow_with_the_reads_and_not_their_pairs"
+          )
+          # Complete report fingerprints from both original-count paths in CI 52198118365.
+          expected_reports = {
+              "6": "0c430703ca58fa8d7b6f3c3e10d4c7f3aa32a8cf112ea7257073ca85aff73664",
+              "8": "582fc46cf5a0139bf3fe4df775dbabfabbc00b7356a70791826be46b5a5f21b3",
+          }
+          available = os.sched_getaffinity(0)
+          assert len(available) > 1, available
+          for cpus, runs in ((available, 24), ({min(available)}, 4)):
+              os.sched_setaffinity(0, cpus)
+              for attempt in range(1, runs + 1):
+                  result = subprocess.run(
+                      [sys.argv[1], "--exact", name, "--nocapture"],
+                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                  )
+                  try:
+                      assert result.returncode == 0
+                      counts = re.findall(r"^(\d+) pairs compared at 6 levels, (\d+) at 8$", result.stdout, re.MULTILINE)
+                      assert counts == [("701", "2813")], counts
+                      reports = re.findall(r"^read-report (6|8) (.*)$", result.stdout, re.MULTILINE)
+                      assert len(reports) == 2, reports
+                      assert {level: hashlib.sha256(report.encode()).hexdigest() for level, report in reports} == expected_reports
+                  except AssertionError:
+                      print(result.stdout)
+                      raise
+                  print(f"CPUs={len(cpus)} process={attempt} status={result.returncode} counts={counts[0]} reports=identical")
+          PY
