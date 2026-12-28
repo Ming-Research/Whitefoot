@@ -1005,8 +1005,15 @@ The Lean proof that a live reference selects one target takes as a premise that 
 - rejected: an agent proposed proving that fact in the same work; the architect rejected it for the owner, because the results on ownership would first have to be connected to the layouts, which makes the work much larger.
 - rejected: an agent proposed that each write a step takes assert that it keeps every such way; the architect rejected it for the owner, because two other proofs would owe it, and the assertion does not say which references are live.
 
+### decision lean-reference-paths-include-map-entries-and-readonly-words
+The Lean proof follows a reference from a root's type into a map entry by its key's slot and admits every readonly word a reference can name, including the count of selected entries.
+- rejected: an agent proposed excluding references into maps and to such words at program entry; the architect rejected it for the owner, because the safety proof would exclude calls the language admits.
+- rejected: an agent proposed giving no path guarantee for references inside maps; the architect rejected it for the owner, because the proof that live references select their targets needs that guarantee too.
+
 ### decision lean-a-replaced-part-keeps-the-type
-The Lean model's type laws include that a value with a part replaced by a value of the part's type keeps its type, which each setting proves of its own types.
+In Lean, replacing an occupied part reached through fields, variant payloads or physical slots by a value of its type preserves the enclosing type.
+- replaced: limiting replacement to parts reached by a walk using logical indices was on main; the architect changed it for the owner, because a write through another parameter can identify a physical slot without giving its index.
+- rejected: an agent proposed a second law giving every occupied slot a logical index; the architect rejected it for the owner, because each setting would owe another proof and every use at a ring slot would have to recover the index first.
 - rejected: an agent proposed saying the type only of the parts a function's row observes; the architect rejected it for the owner, because an invariant's read needs the whole value typed.
 - rejected: an agent proposed saying it only at the points used today; the architect rejected it for the owner, because a later use at another point would have no ground.
 

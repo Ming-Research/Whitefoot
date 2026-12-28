@@ -1,3 +1,4 @@
+import Whitefoot.LayoutWords
 import Whitefoot.ObligationProblem.Derives
 import Whitefoot.StateRows
 import Whitefoot.StateSourceCode
@@ -125,18 +126,6 @@ def TypeCells.overModes (tc : TypeCells Ty) : TypeCells MT where
     | _ => false
 
 /-! ## Words and measures -/
-
-/-- The number a value holds at part `i`, whatever its width. -/
-def Owned.numberAt (w : Owned) (i : Nat) : Option Nat :=
-  match w.at? [i] with
-  | some (.int _ _ z) => if 0 ≤ z then some z.toNat else none
-  | _ => none
-
-/-- The number a value holds at part `i`, where that is a `u64`. -/
-def Owned.wordAt (w : Owned) (i : Nat) : Option Nat :=
-  match w.at? [i] with
-  | some (.int 64 false z) => if 0 ≤ z ∧ z < 2 ^ 64 then some z.toNat else none
-  | _ => none
 
 /-- The part of a value that holds a measure's word. A page count is computed
 from the length, and a run's length is the number of its elements. -/
@@ -280,6 +269,11 @@ def partSteps (ty : MT) : List (SStep × MT) :=
 /-- The element type of a storage or a run. -/
 def element : MT → Option MT
   | .owned t => if I.cells.keyed t || (I.cells.entryView t).isSome then none else (I.cells.elem t).bind partMode
+  | _ => none
+
+/-- The type of a map's entry, which lies in the slot its key numbers. -/
+def entry : MT → Option MT
+  | .owned t => if I.cells.keyed t then (I.cells.elem t).bind partMode else none
   | _ => none
 
 /-! ## Measures and slots -/
@@ -544,6 +538,11 @@ def chapterSetting : StateSetting where
   rowPaths := I.rowPaths
   rowSlots := I.rowSlots
   measurePath ty _ m := I.measurePath ty m
+  entry := I.entry
+  word ty p :=
+    match ty with
+    | .owned t => !(MT.owned t).isRun && wordPath I.cells t p
+    | _ => false
   layoutSupport ty _ q := I.layoutWords ty q
   lookupReads ty k m :=
     (I.measurePath ty m).all fun p => (I.lookupPaths ty (.lookup 0 k)).any fun d => !pathsApart p d

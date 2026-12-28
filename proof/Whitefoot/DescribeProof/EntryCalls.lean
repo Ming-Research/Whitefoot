@@ -628,7 +628,7 @@ theorem placed_makes (accepts : R.Accepts src) (reads : R.Reads src) {p : Source
       intro c called
       rw [called] at callEq
       obtain ⟨c', called', infoEq⟩ := Option.map_eq_some_iff.1 callEq
-      rcases sited.1 c' called' with five | ⟨_, dc, making, given⟩
+      rcases sited.1 c' called' with ⟨five, _⟩ | ⟨_, dc, making, given⟩
       · cases five
       · rw [actsEq (by rw [called]; exact Option.some_ne_none _), infoEq] at given
         exact ⟨dc, making, given⟩

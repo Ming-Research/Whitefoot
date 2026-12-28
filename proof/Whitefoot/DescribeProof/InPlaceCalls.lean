@@ -503,6 +503,28 @@ theorem edge_stands {f : SourceFn} {e : SymEdge (R.setting src)}
     simp only [stands] at h
     exact absurd h List.not_mem_nil
 
+/-- Argument evaluation places no root. At the join of a started call,
+the arguments were evaluated at launch, so the edge has no such acts. -/
+theorem before_rootless (reads : R.Reads src) {q p : SPt} {before after : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)} (into : SymCode.into (R.symbolic src) q = .continuation p before info after) :
+    Rootless before := by
+  obtain ⟨_, _, e, he, _, rfl, c, called, _⟩ := continuation_edge reads into
+  have here := (edge_from he).1
+  obtain ⟨_, stands⟩ := edge_stands here
+  have call : e.call ≠ none := by rw [called]; exact Option.some_ne_none _
+  rcases CallEdges.symEdges_sited stands here (.inl call) with ⟨_, _, empty⟩ | ⟨_, _, _, x, sited, _, same, acts⟩ |
+      ⟨_, _, _, stage⟩
+  · rw [empty]
+    exact rootless_nil
+  · rw [called] at same
+    obtain ⟨c', hc, _⟩ := Option.map_eq_some_iff.1 same
+    rw [← acts call]
+    rcases sited.1 c' hc with ⟨five, _⟩ | ⟨_, _, _, given⟩
+    · cases five
+    · exact given.2.1
+  · obtain ⟨_, _, _, _, given⟩ := (CallEdges.symEdges_stage stands stage here).2.1 c called
+    exact given.2.1
+
 /-- What a call is given at its continuation is its callee's declaration's, and
 the call owes its callee's requirements, but at the join of a started call. -/
 theorem continuation_given (accepts : R.Accepts src) (reads : R.Reads src) {q p : SPt} {before after : List (Act (R.setting src))}
@@ -519,7 +541,7 @@ theorem continuation_given (accepts : R.Accepts src) (reads : R.Reads src) {q p 
     · exact absurd (by rw [at_]; exact joins) five
     · rw [called] at callEq
       obtain ⟨c', called', infoEq⟩ := Option.map_eq_some_iff.1 callEq
-      rcases sited.1 c' called' with joins | ⟨_, dc, _, one⟩
+      rcases sited.1 c' called' with ⟨joins, _⟩ | ⟨_, dc, _, one⟩
       · cases joins
       · rw [actsEq (by rw [called]; exact Option.some_ne_none _), infoEq] at one
         rw [acts, given]
@@ -549,7 +571,7 @@ theorem called_gives (reads : R.Reads src) {m : Machine SourcePt} {s : StrandId}
 /-- A call with a declared callee moves no part of an argument of its own. -/
 theorem accesses_none {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     (given : CallEdges.Given (R.stateParams src) before info) : info.valueAccesses = [] := by
-  obtain ⟨dc, _, value, nm, result, site, made⟩ := given
+  obtain ⟨dc, _, _, value, nm, result, site, made⟩ := given
   unfold callInfoBy at made
   obtain ⟨parts, _, eq⟩ := Option.map_eq_some_iff.1 made
   cases eq
@@ -563,11 +585,9 @@ theorem goes_on {made atEnd : Machine SourcePt} {c : Control SourcePt} (h : ∀ 
 
 /-! ## The return at the machine -/
 
-/-- A call that a row makes in place leaves its caller the arrival its
-arguments are evaluated at, with the history of the machine in which the call's
-own evaluation left the strand (`StoreKept`), and what the callee's declaration
-promises holds there. -/
-theorem kept {w : Witness R} {permits : HostPermits} {env : Env}
+section Return
+
+variable {w : Witness R} {permits : HostPermits} {env : Env}
     {entryStart : EntryStart} {received : entryStart.Formed}
     (h : DescribePremises w permits src env entryStart received)
     (covered : StepStaysCovered) {ms prior : List (Machine SourcePt)}
@@ -587,10 +607,16 @@ theorem kept {w : Witness R} {permits : HostPermits} {env : Env}
     (ran : (R.params src).operation info.callee targs ws = .ok r)
     (each : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ∃ params, ReturnArgs (R.setting src) (st.applyAll before) info v params ∧
-        params.map (·.held) = ws.map Held.owned) :
+        params.map (·.held) = ws.map Held.owned)
+
+include h covered ex within row noCall noJoin at_ given owed here ran each
+
+/-- Retain the fact about the operands needed when the rest of the
+row starts at the continuation. -/
+theorem kept_with_refs :
     let a2 : ArrivalAt (R.setting src) :=
       { a1 with history := R.history src (made.afterRow s a1.store own).trace }
-    ∃ params result,
+    info.refs = [] ∧ ∃ params result,
       StoreKept R src ms s made earlier g store events c (st.applyAll before) info a1 args a2 params result
         (made.afterRow s a1.store own) ∧
       result.held = .owned r ∧ ResultGiven R src info a1 a2 params result := by
@@ -632,7 +658,7 @@ theorem kept {w : Witness R} {permits : HostPermits} {env : Env}
     intro u hu cu
     obtain ⟨params', args', helds'⟩ := each u hu cu
     exact args_alike args' args_.1 (helds.trans helds'.symm)
-  refine ⟨params, _, {
+  refine ⟨refs, params, _, {
     same := ⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩
     given := same
     call := fun u hu cu reads => returned_values h.laws wf cu folds formed (accesses_none given) (same u hu cu) owned
@@ -646,6 +672,21 @@ theorem kept {w : Witness R} {permits : HostPermits} {env : Env}
     written := fun u _ _ x hx => by
       rw [places_none refs] at hx
       cases hx }, rfl, ⟨entry, posts, invariants⟩⟩
+
+/-- A call that a row makes in place leaves its caller the arrival its
+arguments are evaluated at, with the history of the machine in which the call's
+own evaluation left the strand (`StoreKept`), and what the callee's declaration
+promises holds there. -/
+theorem kept :
+    let a2 : ArrivalAt (R.setting src) :=
+      { a1 with history := R.history src (made.afterRow s a1.store own).trace }
+    ∃ params result,
+      StoreKept R src ms s made earlier g store events c (st.applyAll before) info a1 args a2 params result
+        (made.afterRow s a1.store own) ∧
+      result.held = .owned r ∧ ResultGiven R src info a1 a2 params result :=
+  (kept_with_refs h covered ex within row noCall noJoin at_ given owed here ran each).2
+
+end Return
 
 end Source
 

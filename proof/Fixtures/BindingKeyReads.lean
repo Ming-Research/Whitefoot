@@ -93,11 +93,11 @@ theorem called {q before after info st inputs args a1 targs own r}
     (standing : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (taken : ActsTaken (R.setting src) st before (R.reading src m prior s f) a1 inputs args)
     (call : CalledInPlace R src m s f info.callee targs a1.store own r)
-    (valid : ValidAs m s f.readAct own (st.applyAll before) a1) :
+    (valid : ValidAs m s f.readAct own (st.applyAll before) a1) (refs : info.refs = []) :
     let b := { a1 with history := R.history src (m.afterRow s a1.store own).trace }
     AtRead R src f (callContinuation (R.setting src) (st.applyAll before) info) b
       (FromCall (st.applyAll before) info a1 b (.owned r) args) :=
   at_origin (s := s) accepts reads laws keys
-    (.called q before after info st inputs args a1 targs own r into state standing taken call valid)
+    (.called q before after info st inputs args a1 targs own r into state standing taken call valid refs)
 
 end BindingKeyReads

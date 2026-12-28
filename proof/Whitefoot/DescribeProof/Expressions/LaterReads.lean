@@ -123,7 +123,11 @@ theorem reads_later {S T : State σ} {v w : SValuation} (h : Later S T v w) {a :
   suffices both : SelectedSource σ T w a.store ref held' rty ∧ TargetKept σ T w ref from
     ⟨both.1, both.2, fun ty leads => fits rty ty refers leads⟩
   by_cases unheld : T.holdersOf ref = []
-  · exact resolves_later h known has_ temporary unheld held' tr rty content' type refers'
+  · obtain ⟨tg, one, at_, inputs, _⟩ := resolves_later h known has_ temporary unheld held' tr rty content' type refers'
+    refine ⟨⟨tg, one, at_⟩, fun u eq => ?_⟩
+    rw [one] at eq
+    cases eq
+    exact inputs
   · refine resolves ref held' tr rty root through unheld ?_ content' type refers' reads
     unfold referenceValid at valid'
     rcases Bool.or_eq_true_iff.1 valid' with one | one
@@ -165,10 +169,10 @@ theorem found_later (laws : StateLaws (R.setting src)) (well : st0.WellFormed = 
   rw [← State.applyAll_append] at later
   have is_ := is_ v holds' before
   refine ⟨is_later later is_, fun there => reads_later later is_ there
-    fun ref h t ty root through holders valid content type refers reads => ?_⟩
+    fun ref h t ty root through holders valid content type refers _ => ?_⟩
   exact (selects s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs way.stands st0
     (done ++ mid ++ [act] ++ after) (done ++ mid) ([act] ++ after) listed way.state (List.append_assoc _ _ _) b out
-    way.taken w holds covers).1 ref h t ty content type refers reads (known root ref through)
+    way.taken w holds covers).1 ref h t ty content type refers (known root ref through)
       (.held _ _ _ _ _ valid holders)
 
 /-- The state knows the targets of a reference that a read it forms goes through. -/

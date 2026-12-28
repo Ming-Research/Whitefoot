@@ -388,8 +388,8 @@ structure RefTarget where
   path : SPath
   capture : Capture := .plain
   /-- For a path below a projected formal, the capture mapping the formal's
-  logical slots to physical places. A run taken of another reference lies in
-  that one and has none. -/
+  logical slots to physical places, of a run taken of another reference
+  too: its path is that one's. -/
   projection : Option String := none
   choice : Option TargetChoice := none
   deriving DecidableEq, Repr
@@ -684,6 +684,16 @@ structure StateSetting extends RelSetting where
   /-- Physical support of a storage measure, relative to its base (L3).
   The length of a range capture has no such place. -/
   measurePath : Ty → Owned → String → Option Path := fun _ _ _ => none
+  /-- The type of a map's entry, where the type is a map's [TYPE-12] (L3). No
+  symbolic path steps to one, so such a type has no element. A caller may still
+  pass a reference to an entry, which then lies in a slot of the map, its key
+  the slot's number. -/
+  entry : Ty → Option Ty := fun _ => none
+  /-- Whether the path leads from a value of the type to one of its descriptor
+  words, to which a reference that is only read may refer [TYPE-2] (L3). It
+  names those that hold no measure of the setting too, such as the length of
+  selected map entries. -/
+  word : Ty → Path → Bool := fun _ _ => false
   /-- Further descriptors determining a lookup, such as the start
   of a circular buffer. The measured word itself is included by
   layoutPaths, including the length word for an ordinary index. -/

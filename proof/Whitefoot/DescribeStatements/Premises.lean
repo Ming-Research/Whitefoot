@@ -10,40 +10,6 @@ namespace Kernel
 
 variable {R : Reader}
 
-/-- Chapter 7's callees are the functions the symbolic code names. Each node a
-point of the code stands at is of the point's function, which the source
-declares, by the name chapter 9's view gives it (`functions`); and where the
-node of a point ends with a call, the call the symbolic code makes there is of
-that callee (`calls`), as `sameNode` has it of chapter 9's node. -/
-structure CalleesNamed (w : Witness R) (src : SourceProgram) : Prop where
-  functions : ∀ (p : SourcePt) (k n : Nat), w.nodeOf.node p = some (k, n) →
-    ∃ f ∈ (R.source src).fns, f.name = w.views.name k ∧ p.fn = f.name
-  calls : ∀ (p : SourcePt) (k j : Nat) (b : Body R.BodyTy) (node : Node R.BodyTy) (e : Ev R.BodyTy) (callee : Nat)
-    (writes : List (RPlace R.BodyTy)), w.nodeOf.node p = some (k, j) → (R.bodies src)[k]? = some b →
-    b.nodes[j]? = some node → node.evs.getLast? = some e → e.callee = some (callee, writes) →
-    ∀ q before (info : CallInfo (R.setting src)) after,
-      SymCode.into (R.symbolic src) q = .continuation (SPt.of p) before info after → info.callee = w.views.name callee
-
-/-- What an activation of `b` receives in `args` keeps what the contract of
-`callee`, its boundary, reads apart from what the body's row writes, as EFF-5
-has it of a call: no place the row writes lies strictly above what a passed
-reference the contract reads through selects, or at or above its range's base
-or a key set it depends on. -/
-def ReadsKeptApart {T K : Type} [TypeSys T] [ContractReads K] (callee : Boundary T K) (b : Body T)
-    (args : List (String × Held)) (store : Store) (act : ActId) : Prop :=
-  ∀ rd ∈ callee.contractReads, ∀ v ts,
-    (entryName rd.read.param, v) ∈ args → v.targets = some ts → ∀ c ∈ writeEntryPlaces store b act,
-      (∀ q ∈ ts, machineRel.properPrefix c q = false) ∧ ∀ q ∈ v.support.places, c.covers q = false
-
-/-- What the implementation passes the entry function keeps the entry's contract
-reads apart from its writes (`ReadsKeptApart`). The row is chapter 7's, each
-path cut before its first position or window part, as the calls' are
-(`cutCallOk`). -/
-def EntryReadsApart (w : Witness R) (src : SourceProgram) (start : EntryStart) (received : start.Formed) : Prop :=
-  letI := R.bodyTypes src
-  ∀ b, (R.bodies src)[0]? = some b → ∀ callee, boundaryOf (R.functions src) (w.views.name 0) = some callee →
-    ReadsKeptApart callee b start.args (Machine.start (R.started src start received)).store start.act
-
 /-- What each piece takes of a program, and the composition with them: that
 it is accepted, by a reading that is true of its records and under a trusted
 base that is correct; the laws of the setting and the soundness of the
@@ -95,7 +61,10 @@ postconditions (#1872).
 types and bindings the types this part's view does (`Reader.ownType`). The
 body of a function is the one the witness maps the function's points to. An
 object the execution starts with has a type in chapter 7's view alone, and
-its handles reach the atomic statements through the bindings of both. -/
+its handles reach the atomic statements through the bindings of both.
+
+`places` says that the types of values in places are the setting's step by step
+(`PlaceTypes`). -/
 structure DescribePremises (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
     (start : EntryStart) (received : start.Formed) : Prop where
   accepts : R.Accepts src
@@ -104,6 +73,7 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   bindings : ∀ f ∈ (R.source src).fns, ∀ (p : SourcePt) (k n : Nat) (b : Body R.BodyTy),
     p.fn = f.name → w.nodeOf.node p = some (k, n) → (R.bodies src)[k]? = some b →
       BindingsMatch (R.params src) (R.stateParams src) (R.source src) (R.ownType src) f b
+  places : ∃ placeTy, PlaceTypes (R.setting src) (R.cells src) (R.ownType src) placeTy (R.bodies src) w.nodeOf
   base : R.TrustedBase permits src env start
   laws : StateLaws (R.setting src)
   sound : DerivesSound (R.setting src) (R.derives src)
@@ -146,6 +116,14 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   hostArguments : HostArgumentsAgree R src env start
   tableRows : TableRowsFollowed R src env start
   closes : ClosesHandBackState R src env start
+
+/-- A point belongs to the function that chapter 9 names for its body. -/
+theorem DescribePremises.points {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed}
+    (h : DescribePremises w permits src env start received) (p : SourcePt) (k n : Nat)
+    (node : w.nodeOf.node p = some (k, n)) : w.views.name k = p.fn := by
+  obtain ⟨_, _, name, fn⟩ := h.callees.functions p k n node
+  exact name.symm.trans fn.symm
 
 /-- What a piece takes of one execution in which no overlap site's permission is
 taken: every machine before the newest is described. -/

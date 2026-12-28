@@ -109,7 +109,7 @@ theorem owed_apart (accepts : R.Accepts src) {p : SPt} {before : List (Act (R.se
   split at none'
   · rename_i formed
     simp only [Bool.and_eq_true] at formed
-    exact formed.2
+    exact formed.2.1
   · cases none'
 
 /-- The acts that evaluate a call's arguments are a transfer the judgments

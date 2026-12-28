@@ -46,7 +46,7 @@ theorem statement_lands {pi : PosInfo} {rd : ActReads σ} {fuel : Nat}
   rw [named] at enters
   obtain ⟨name, names, entryAt⟩ := enters.names
   constructor
-  · rcases (stmtEdges_sited ed edge).1 c called with five | ⟨_, _, ⟨y, hy, dec⟩, byDecl⟩
+  · rcases (stmtEdges_sited ed edge).1 c called with ⟨five, _⟩ | ⟨_, _, ⟨y, hy, dec⟩, byDecl⟩
     · rw [zero] at five
       cases five
     obtain rfl := rowCall_same one hy at_

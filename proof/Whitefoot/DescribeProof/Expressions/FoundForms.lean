@@ -249,7 +249,9 @@ theorem form_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
         have chosen : target.selected v (evalAll σ v st) = true := rfl
         rw [List.find?_cons_of_pos chosen]
         exact given_)
-    refine ⟨⟨fun taken => ?_, fun same => ⟨rfl, nodes, valid, alike, rfl,
+    have extent : extentAt σ st v a root path ty none = true := by
+      simp [extentAt, alike, place]
+    refine ⟨⟨fun taken => ?_, fun same => ⟨rfl, nodes, valid, extent, rfl,
       (congrArg (Option.map Held.selectors) direct).trans (congrArg some same)⟩⟩, content, isVal⟩
     obtain ⟨_, _, _, _, _, keyed⟩ := taken
     rw [direct] at keyed

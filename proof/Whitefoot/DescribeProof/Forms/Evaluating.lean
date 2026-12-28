@@ -105,6 +105,52 @@ theorem writing_rootless (q : PlaceAt) (v ver : String) :
   · exact gives_some rfl
   · exact gives_map (gives_any _) fun _ _ => rfl
 
+/-- Whether an act is one of an atom's, a place's or a run's evaluation. Of
+these the move of a whole binding alone changes the store [OWN-1]. An
+evaluation forms a reference to a place without asking its extent. -/
+def operandAct : Act σ → Bool
+  | .lit .. | .read .. | .readThrough .. | .measureAt .. | .measureThrough .. | .lengthOf .. | .form _ _ _ _ none
+  | .formRange .. | .refPart .. | .slice .. | .write _ [] .consumed _ => true
+  | _ => false
+
+/-- The acts are all of an evaluation. -/
+def OperandActs (acts : List (Act σ)) : Prop := ∀ a ∈ acts, operandAct a = true
+
+/-! ## Acts that only read, or move a value out -/
+
+/-- Whether an act changes the store by no more than a consumption, and neither
+places a root nor lets one leave: it is one that evaluates an operand. -/
+def operand : Act σ → Bool
+  | .write _ _ .consumed _ | .through _ _ .consumed _ => true
+  | .write .. | .through .. | .declare .. | .atomic .. | .leave _ | .binder .. | .constant .. => false
+  | _ => true
+
+/-- Every act of a list is one of an operand's evaluation. -/
+def Operands (acts : List (Act σ)) : Prop := ∀ a ∈ acts, operand a = true
+
+theorem Operands.rootless {acts : List (Act σ)} (h : Operands acts) : Rootless acts := fun a mem => by
+  have := h a mem
+  cases a with
+  | write _ _ w _ | through _ _ w _ => cases w <;> first | rfl | cases this
+  | _ => first | rfl | cases this
+
+theorem operands_nil : Operands ([] : List (Act σ)) := fun _ h => by cases h
+
+theorem operands_append {xs ys : List (Act σ)} (h : Operands xs) (h' : Operands ys) : Operands (xs ++ ys) :=
+  fun a mem => (List.mem_append.1 mem).elim (h a) (h' a)
+
+theorem operands_cons {a : Act σ} {xs : List (Act σ)} (h : operand a = true) (h' : Operands xs) :
+    Operands (a :: xs) :=
+  fun b mem => (List.mem_cons.1 mem).elim (fun e => e ▸ h) (h' b)
+
+theorem operands_one {a : Act σ} (h : operand a = true) : Operands [a] := operands_cons h operands_nil
+
+theorem operands_flat {α : Type _} {l : List α} {f : α → List (Act σ)} (h : ∀ x ∈ l, Operands (f x)) :
+    Operands (l.flatMap f) := by
+  intro a mem
+  obtain ⟨x, hx, mem⟩ := List.mem_flatMap.1 mem
+  exact h x hx a mem
+
 /-- Evaluating an argument may consume a whole binding. All other acts
 leave the store alone and none place a root or end its scope. -/
 def argumentAct : Act σ → Bool
@@ -328,6 +374,15 @@ theorem walks_walked (rd : ActReads σ) : ∀ fuel, WalksGive rd fuel Walked
 
 theorem walks_arguments (rd : ActReads σ) (fuel : Nat) : WalksGive rd fuel ArgumentActs :=
   (walks_walked rd fuel).mono fun _ => Walked.arguments
+
+theorem Walked.operands {acts : List (Act σ)} (h : Walked acts) : Operands acts := fun a mem => by
+  have ok := h.arguments a mem
+  cases a with
+  | write _ path kind _ => cases path <;> cases kind <;> first | rfl | cases ok
+  | _ => first | rfl | cases ok
+
+theorem walks_operands (rd : ActReads σ) (fuel : Nat) : WalksGive rd fuel Operands :=
+  (walks_walked rd fuel).mono fun _ => Walked.operands
 
 theorem walks_evaluated (rd : ActReads σ) (fuel : Nat) : WalksGive rd fuel Evaluated :=
   (walks_walked rd fuel).mono fun _ => Walked.evaluated

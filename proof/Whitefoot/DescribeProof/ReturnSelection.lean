@@ -23,39 +23,17 @@ variable {R : Reader} {src : SourceProgram} {m made atEnd : Machine SourcePt}
   {a1 a2 : ArrivalAt (R.setting src)} {params : List (RootEntry (R.setting src).toRelSetting)}
   {result : RootEntry (R.setting src).toRelSetting}
 
-/-- The return clause of `KeepsWays` up to the returned store (#2136).
-It does not require the write through the reference to have taken place. -/
-def WaysAtReturn (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
-  ∀ s act p q (a a1 a2 : ArrivalAt (R.setting src)) inputs args,
-    R.Traced src s act (m :: prior) p a inputs →
-    R.CallEnded src s act (m :: prior) p q a a1 args a2 →
-    ∀ before info after st, SymCode.into (R.symbolic src) q = .continuation p before info after →
-      R.stateAt src p = some st → ActsTaken (R.setting src) st before a a1 inputs args →
-    ∀ params result, (∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-      CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result ∧
-        ReturnArgs (R.setting src) (st.applyAll before) info v params) →
-    ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-    ∀ root ver h, (root, ver) ∈ (st.applyAll before).roots → a1.place root = some (.binding act root) →
-      a1.store.get? (.binding act root) = some h → (R.setting src).refValid a1.history (.binding act root) = true →
-      (R.setting src).refValid a2.history (.binding act root) = true →
-      contentIn (evalAll (R.setting src) v (st.applyAll before)) ver = some h →
-      (∀ t ∈ (st.applyAll before).targetsOf (st.applyAll before).nodes.length ver,
-        t.selected v (evalAll (R.setting src) v (st.applyAll before)) = true →
-        ∀ ty, targetAt (R.setting src) (st.applyAll before) v a1.store t h ty = true →
-          targetAt (R.setting src) (st.applyAll before) v a2.store t h ty = true) ∧
-      (∀ t ty, (st.applyAll before).tyOf ver = some t → (R.setting src).referent t = some ty →
-        ReferentThere (R.setting src) a1.store ty h → ReferentThere (R.setting src) a2.store ty h) ∧
-      ∀ p ∈ heldPlaces h, ∀ d : Place, d.covers p = true → d ≠ p → tagAt a2.store d = tagAt a1.store d
-
 theorem return_selection {env : Env} {entry : EntryStart} {act : ActId}
     (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
-    (selects : SelectsReferences R src env entry m prior) (ways : WaysAtReturn R src m prior)
+    (selects : SelectsReferences R src env entry m prior) (ways : KeepsWays R src env entry m prior)
     (available : ReadsThere R src m prior)
     (row : CallRow R src prior s act made earlier g strand store events c)
     (at_ : ArgumentsAt R src made earlier s g start before info after st inputs a1 args)
     (argued : ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events c a1 args)
     (kept : StoreKept R src (m :: prior) s made earlier g store events c (st.applyAll before) info a1 args a2 params
       result atEnd)
+    (body : ∀ entry passed dests resume, c = .call entry passed dests resume →
+      R.BodyStore src prior s earlier g c store atEnd a2)
     (given : ResultGiven R src info a1 a2 params result)
     (wf : (st.applyAll before).WellFormed = true)
     {u : SValuation} (from_ : FromCall (st.applyAll before) info a1 a2 result.held args u)
@@ -69,7 +47,8 @@ theorem return_selection {env : Env} {entry : EntryStart} {act : ActId}
     (typed : (st.applyAll before).tyOf ver = some t) (ref : (R.setting src).referent t = some ty)
     (known : (st.applyAll before).placesKnown ver = true) (target : (st.applyAll before).readsTarget ver = true) :
     SelectedSource (R.setting src) (callContinuation (R.setting src) (st.applyAll before) info) u a2.store ver h ty := by
-  obtain ⟨traced, _, ended, returned⟩ := return_arguments available row at_ (fun _ => argued) kept given
+  obtain ⟨traced, leaves, returned⟩ := return_arguments available row at_ (fun _ => argued) kept given
+  have ended := call_ended row at_ (fun _ => argued) kept body leaves
   obtain ⟨formed, transfer⟩ := CallWriteApart.call_formed accepts reads at_.into at_.state
   obtain ⟨v, hv, cov, same⟩ := from_.1
   have has := has_of_tyOf typed
@@ -80,8 +59,8 @@ theorem return_selection {env : Env} {entry : EntryStart} {act : ActId}
   have here := selects s act _ _ _ ⟨_, traced, .inl rfl⟩ st before before [] transfer at_.state
     (List.append_nil _).symm a1 args at_.taken v hv cov
   obtain ⟨⟨z, one, atTarget⟩, _⟩ := here.2.1 root ver _ h t ty mem place valid old typed ref known target
-  have on := (ways s act _ _ _ _ _ _ _ traced ended before info after st at_.into at_.state at_.taken
-    params result returned v hv cov root ver h mem place held valid still old).1
+  have on := (ways.returns s act _ _ _ _ _ _ _ traced ended before info after st at_.into at_.state at_.taken
+    params result returned v hv cov root ver h mem place held valid still old).1 known
   have picked := List.mem_filter.mp (one.symm ▸ List.mem_singleton_self z :
     z ∈ ((st.applyAll before).targetsOf (st.applyAll before).nodes.length ver).filter
       (RefTarget.selected v (evalAll (R.setting src) v (st.applyAll before))))

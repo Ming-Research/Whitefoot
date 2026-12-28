@@ -643,10 +643,19 @@ theorem canon_of_free {st : State σ} {x : String} (h : st.aliases.lookup x = no
   rw [h]
   rfl
 
-theorem formRef_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name root : String} {path : SPath} {ty : σ.Ty}
+/-- A reference formed at a root is a value of the state, which the read of its extent
+adds to. -/
+theorem formRef_added (hl : StateLaws σ) {st : State σ} (w : WF st) {name root ver : String} {path : SPath} {ty : σ.Ty}
     {extent : Option Term} (hn : VersionName st name) (hp : st.referencePath root path ty = true)
-    (he : ∀ e, extent = some e → ValueTerm st e) : QuietWF st (st.formRef name root path ty extent) := by
-  obtain ⟨hsub, ver, nm, k, t, s, target, hv, hnode, hs, _⟩ := referencePath_spec hp
+    (he : ∀ e, extent = some e → ValueTerm st e) (hv : st.rootVer root = some ver) :
+    QuietWF st (st.addValue name (.ref [
+        { cond := [], root, ver, path := path.canonical st.canon, projection := st.projectionOf root }]) ty) ∧
+      QuietWF (st.addValue name (.ref [
+        { cond := [], root, ver, path := path.canonical st.canon, projection := st.projectionOf root }]) ty)
+        (st.formRef name root path ty extent) := by
+  obtain ⟨hsub, ver', nm, k, t, s, target, hv', hnode, hs, _⟩ := referencePath_spec hp
+  obtain rfl : ver = ver' := Option.some.inj (hv.symm.trans hv')
+  clear hv'
   have hsub' := subscripts_has hsub
   have hver := has_of_isVer (root_isVer w hv)
   unfold State.formRef
@@ -671,7 +680,7 @@ theorem formRef_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name root : 
       { cond := [], root, ver, path := path.canonical st.canon,
         projection := st.projectionOf root }]) ty = W at h1 hold hal ⊢
   cases extent with
-  | none => exact h1
+  | none => exact ⟨h1, Quiet.refl W, h1.2⟩
   | some e =>
     dsimp only
     have hbase : Plain ("target " ++ name).toList := plain_pre (pre := "target ") ⟨by decide, by decide⟩ name
@@ -708,10 +717,16 @@ theorem formRef_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name root : 
     have L := measureRead_wf hl R.wf "len" hval hlen.free hlen.noConst hlen.notRead hlen.value
     have hl' := L.value trivial
     rw [measureRead_canon, canon_of_free hlen.free] at hl'
-    have h2 : QuietWF st (M.measureRead len selected "len") :=
-      h1.trans (QuietWF.trans (show QuietWF W M from ⟨R.quiet, R.wf⟩) ⟨L.quiet, L.wf⟩)
-    exact h2.trans (addRel_wf h2.2 s!"{name}:formation" .formation
-      (.cmp (name_ok hl') ((he e rfl).mono h2.1.adds.kept))).quiet
+    have h2 : QuietWF W (M.measureRead len selected "len") :=
+      QuietWF.trans (show QuietWF W M from ⟨R.quiet, R.wf⟩) ⟨L.quiet, L.wf⟩
+    exact ⟨h1, h2.trans (addRel_wf h2.2 s!"{name}:formation" .formation
+      (.cmp (name_ok hl') ((he e rfl).mono (h1.1.adds.trans h2.1.adds).kept))).quiet⟩
+
+theorem formRef_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name root : String} {path : SPath} {ty : σ.Ty}
+    {extent : Option Term} (hn : VersionName st name) (hp : st.referencePath root path ty = true)
+    (he : ∀ e, extent = some e → ValueTerm st e) : QuietWF st (st.formRef name root path ty extent) := by
+  obtain ⟨_, ver, _, _, _, _, _, hv, _⟩ := referencePath_spec hp
+  exact (formRef_added hl w hn hp he hv).1.trans (formRef_added hl w hn hp he hv).2
 
 theorem capture_operands (f : String → String) : ∀ c : Capture, (c.canonical f).operands = c.operands.map f
   | .plain => rfl
@@ -756,6 +771,23 @@ theorem formRun_wf {st : State σ} (w : WF st) {name length : String} {ts : List
   exact h2.trans (addRel_wf h2.2 s!"{name}:formation" .formation
     (.cmp (name_ok (addValue_isVal hlen1.value)) (he.mono h2.1.adds.kept))).quiet
 
+/-- A target below a root reads names of the state, where its subscripts and what it
+captures do. -/
+theorem rootTarget_ok {st : State σ} (w : WF st) {root ver : String} {path : SPath} {selector : Capture}
+    (hv : st.rootVer root = some ver) (hsub : path.subscripts.all st.readsVal = true)
+    (hops : selector.operands.all st.readsVal = true) :
+    TargetOk st ⟨[], root, ver, path.canonical st.canon, selector.canonical st.canon, st.projectionOf root, none⟩ := by
+  refine ⟨has_of_isVer (root_isVer w hv), subscripts_has hsub, fun y hy => ?_⟩
+  have hy' : y ∈ ((selector.canonical st.canon).operands ++ (st.projectionOf root).toList) ++ choiceReads none := hy
+  rcases List.mem_append.1 hy' with hy' | hy'
+  · rcases List.mem_append.1 hy' with hy' | hy'
+    · rw [capture_operands] at hy'
+      obtain ⟨x, hx, hxy⟩ := List.mem_map.1 hy'
+      rw [← hxy]
+      exact has_of_isVal (List.all_eq_true.1 hops x hx)
+    · exact has_of_isVal (projectionOf_isVal w (Option.mem_toList.1 hy'))
+  · cases hy'
+
 theorem formRange_wf {st : State σ} (w : WF st) {name length root : String} {path : SPath}
     {ty : σ.Ty} {selector : Capture} {extent : Term} (hn : VersionName st name) (hlen : VersionName st length)
     (hne : name ≠ length) (hsub : path.subscripts.all st.readsVal = true)
@@ -767,16 +799,29 @@ theorem formRange_wf {st : State σ} (w : WF st) {name length root : String} {pa
   | some ver =>
     refine formRun_wf w hn hlen hne (fun u hu => ?_) he
     rw [List.mem_singleton.1 hu]
-    refine ⟨has_of_isVer (root_isVer w hv), subscripts_has hsub, fun y hy => ?_⟩
-    have hy' : y ∈ ((selector.canonical st.canon).operands ++ (st.projectionOf root).toList) ++ choiceReads none := hy
-    rcases List.mem_append.1 hy' with hy' | hy'
-    · rcases List.mem_append.1 hy' with hy' | hy'
-      · rw [capture_operands] at hy'
-        obtain ⟨x, hx, hxy⟩ := List.mem_map.1 hy'
-        rw [← hxy]
-        exact has_of_isVal (List.all_eq_true.1 hops x hx)
-      · exact has_of_isVal (projectionOf_isVal w (Option.mem_toList.1 hy'))
-    · cases hy'
+    exact rootTarget_ok w hv hsub hops
+
+/-- A run taken of a target of a reference reads names of the state. -/
+theorem sliceTarget_ok {st : State σ} (w : WF st) {ref lo hi : String} {mode : RangeMode} (href : st.readsVal ref = true)
+    (hlo : st.readsVal lo = true) (hhi : st.readsVal hi = true) : ∀ u ∈ (st.targetsOf st.nodes.length ref).filterMap
+      (st.sliceTarget (st.canon ref) mode (st.canon lo) (st.canon hi)), TargetOk st u := by
+  intro u hu
+  obtain ⟨t, ht, hm⟩ := List.mem_filterMap.1 hu
+  unfold State.sliceTarget at hm
+  obtain ⟨ver, hv, rfl⟩ := Option.map_eq_some_iff.1 hm
+  have ho := targetsOf_ok w st.nodes.length ref t ht
+  refine ⟨has_of_isVer (root_isVer w hv), ho.path, fun y hy => ?_⟩
+  have hy' : y ∈ (([st.canon lo, st.canon hi] ++ [st.canon ref]) ++ (st.projectionOf t.root).toList) ++
+    choiceReads t.choice := hy
+  rcases List.mem_append.1 hy' with hy' | hy'
+  · rcases List.mem_append.1 hy' with hy' | hy'
+    · simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hy'
+      rcases hy' with (rfl | rfl) | rfl
+      · exact has_of_isVal hlo
+      · exact has_of_isVal hhi
+      · exact has_of_isVal href
+    · exact has_of_isVal (projectionOf_isVal w (Option.mem_toList.1 hy'))
+  · exact ho.operands y (List.mem_append_right _ hy')
 
 theorem slice_wf {st : State σ} (w : WF st) {name length ref lo hi : String} {mode : RangeMode}
     {ty : σ.Ty} {extent : Term} (hn : VersionName st name) (hlen : VersionName st length)
@@ -784,28 +829,13 @@ theorem slice_wf {st : State σ} (w : WF st) {name length ref lo hi : String} {m
     (hhi : st.readsVal hi = true) (he : ValueTerm st extent) :
     QuietWF st (st.slice name length ref mode lo hi ty extent) := by
   unfold State.slice
-  refine formRun_wf w hn hlen hne (fun u hu => ?_) he
-  obtain ⟨t, ht, hm⟩ := List.mem_filterMap.1 hu
-  unfold State.sliceTarget at hm
-  obtain ⟨ver, hv, rfl⟩ := Option.map_eq_some_iff.1 hm
-  have ho := targetsOf_ok w st.nodes.length ref t ht
-  refine ⟨has_of_isVer (root_isVer w hv), ho.path, fun y hy => ?_⟩
-  have hy' : y ∈ (([st.canon lo, st.canon hi] ++ [st.canon ref]) ++ (none : Option String).toList) ++
-    choiceReads t.choice := hy
-  rcases List.mem_append.1 hy' with hy' | hy'
-  · simp only [Option.toList_none, List.append_nil, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hy'
-    rcases hy' with (rfl | rfl) | rfl
-    · exact has_of_isVal hlo
-    · exact has_of_isVal hhi
-    · exact has_of_isVal href
-  · exact ho.operands y (List.mem_append_right _ hy')
+  exact formRun_wf w hn hlen hne (sliceTarget_ok w href hlo hhi) he
 
-theorem refPart_wf {st : State σ} (w : WF st) {name ref : String} {path : SPath} {ty : σ.Ty}
-    (hn : VersionName st name) (href : st.readsVal ref = true) (hsub : path.subscripts.all st.readsVal = true) :
-    QuietWF st (st.refPart name ref path ty) := by
-  unfold State.refPart
-  dsimp only
-  refine addValue_wf w fun _ => hn.node (ref_reads fun u hu => ?_) rfl
+/-- What a path adds to a target of a reference reads names of the state. -/
+theorem partTarget_ok {st : State σ} (w : WF st) {ref : String} {path : SPath} (href : st.readsVal ref = true)
+    (hsub : path.subscripts.all st.readsVal = true) : ∀ u ∈ (st.targetsOf st.nodes.length ref).filterMap
+      (st.partTarget (st.canon ref) (path.canonical st.canon)), TargetOk st u := by
+  intro u hu
   obtain ⟨t, ht, hm⟩ := List.mem_filterMap.1 hu
   unfold State.partTarget at hm
   obtain ⟨ver, hv, he⟩ := Option.map_eq_some_iff.1 hm
@@ -862,6 +892,13 @@ theorem refPart_wf {st : State σ} (w : WF st) {name ref : String} {path : SPath
     · exact hpath y hy'
     · rw [List.mem_singleton.1 hy']
       exact has_of_isVal href
+
+theorem refPart_wf {st : State σ} (w : WF st) {name ref : String} {path : SPath} {ty : σ.Ty}
+    (hn : VersionName st name) (href : st.readsVal ref = true) (hsub : path.subscripts.all st.readsVal = true) :
+    QuietWF st (st.refPart name ref path ty) := by
+  unfold State.refPart
+  dsimp only
+  exact addValue_wf w fun _ => hn.node (ref_reads (partTarget_ok w href hsub)) rfl
 
 /-! ## Declarations and writes -/
 

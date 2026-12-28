@@ -815,7 +815,7 @@ private theorem step_at (at' : w.At m) (h : R.StepFrom m s st m')
 
 /-- The old roots, and the callee's entry bindings, are ones the call's strand
 reads. -/
-private theorem kept_readable (at' : w.At m) (reach : R.Reached m) (live : m.ended = none)
+theorem kept_readable (at' : w.At m) (reach : R.Reached m) (live : m.ended = none)
     (found : m.strand? w.call.strand = some st) {r : Root} (kept : w.Kept r) :
     Readable w.call.strand st.holding r := by
   obtain ⟨above, g, shape, act, _, _, holding⟩ := at'.parts found

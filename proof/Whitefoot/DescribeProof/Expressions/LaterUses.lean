@@ -321,7 +321,7 @@ theorem run_named (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = 
   refine ⟨⟨_, own_fresh new _, (given_ _ (own_fresh new _) (own_given v name _)).1⟩, fun batch fresh taken => ?_⟩
   refine (given_ batch fresh ?_).2
   obtain ⟨_, _, ranged, _⟩ := taken
-  obtain ⟨tc', ver', base', p', source', b', g, cells', atVer', here', at', from', leads', selects', own⟩ :=
+  obtain ⟨tc', ver', base', p', source', b', g, cells', atVer', here', at', from', leads', selects', own, _⟩ :=
     rangeAt_parts ranged
   rw [cells] at cells'
   cases cells'

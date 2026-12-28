@@ -112,6 +112,11 @@ def ChapterSlotsTyped : Prop := ChapterLaw fun σ =>
   ∀ (ty el : σ.Ty) (a c : Owned) (k : Nat), σ.typed a ty = true → σ.element ty = some el →
     a.at? (σ.toRelSetting.slotPath ty k) = some c → σ.typed c el = true
 
+/-- Each present entry of a typed map has its entry type [TYPE-12]. -/
+def ChapterEntriesTyped : Prop := ChapterLaw fun σ =>
+  ∀ (ty el : σ.Ty) (a c : Owned) (k : Nat), σ.typed a ty = true → σ.entry ty = some el →
+    a.at? (σ.toRelSetting.slotPath ty k) = some c → σ.typed c el = true
+
 /-- Where a subscript selects one element, each offset below the length selects
 a slot. -/
 def ChapterSlotInside : Prop := ChapterLaw fun σ =>
@@ -145,7 +150,8 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
     (measureFactsStable : ChapterMeasureFactsStable) (ranges : ChapterRanges) (parts : ChapterParts)
     (partReplaced : ChapterPartReplaced)
     (measureInside : ChapterMeasureInside) (projectionRowSlots : ChapterProjectionRowSlots)
-    (partPresent : ChapterPartPresent) (slotsTyped : ChapterSlotsTyped) (slotInside : ChapterSlotInside)
+    (partPresent : ChapterPartPresent) (slotsTyped : ChapterSlotsTyped) (entriesTyped : ChapterEntriesTyped)
+    (slotInside : ChapterSlotInside)
     (measurePresent : ChapterMeasurePresent) (equalValues : ChapterEqualValues) :
     StateLaws I.chapterSetting where
   theory_sound := (ChapterInput.theory_laws (I := I)).1
@@ -165,6 +171,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   variants := ChapterInput.variants_law
   parts := parts I L
   part_replaced := partReplaced I L
+  entry_alone := ChapterInput.entry_alone
   measures := ChapterInput.measures_law
   const_bounds := ChapterInput.const_bounds
   range_ordered := ChapterInput.range_ordered
@@ -181,6 +188,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   lookup_reads := ChapterInput.lookup_reads
   slots_beside := ChapterInput.slots_beside
   part_slots := ChapterInput.part_slots
+  part_no_referent := ChapterInput.part_no_referent
   projection_row_slots := projectionRowSlots I L
   projection_slots := ChapterInput.projection_slots
   referent_no_value := ChapterInput.referent_no_value
@@ -195,6 +203,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   parts_distinct := ChapterInput.parts_distinct
   part_present := partPresent I L
   slots_typed := slotsTyped I L
+  entries_typed := entriesTyped I L
   slot_inside := slotInside I L
   run_slots := ChapterInput.run_slots
   slots_aligned := ChapterInput.slots_aligned

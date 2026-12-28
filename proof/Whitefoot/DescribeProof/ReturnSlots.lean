@@ -296,7 +296,7 @@ theorem body_list_slots {R : Reader} {w : Witness R} {permits : HostPermits} {sr
     rw [frame] at own
     exact own
   obtain ⟨_, u, hu, cov⟩ := acts_covered h.laws at_.taken here.wellFormed pre here.admits
-  have returned := ((return_arguments reads row at_ (fun _ => argued) kept.toStoreKept post).2.2.2 u hu cov).1
+  have returned := ((return_arguments reads row at_ (fun _ => argued) kept.toStoreKept post).2.2 u hu cov).1
   have interval : ∀ j < i, atEnd.store.get? (listSlot g.act j) = store.get? (listSlot g.act j) := by
     intro j lt
     have apart : ∀ d ∈ [listSlot g.act i], d.overlaps (listSlot g.act j) = false := by
