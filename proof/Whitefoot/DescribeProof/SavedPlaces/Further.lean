@@ -101,14 +101,17 @@ theorem counter_plain (formed : h.formedIn E nexts = true) {b : Counted} (hb : h
   | some d =>
     exact ((Extend.headerOk_of formed).binder b hb (b.root, d) (known_of_formal hf) rfl).elim
 
-/-- Only a parameter can require a comparison of slot sequences. -/
+/-- Only a formal with a nonempty row and a listed measure can
+require agreement of slot kinds and tags at a growth. -/
 def GrowthAt (E I : State σ) (h : HeaderInfo) (a : ArrivalAt σ) (v : SValuation) : Prop :=
   ∀ r old ty, E.rootVer r = some old → E.tyOf old = some ty → h.takesPart r = true →
-    ∀ d, I.formal? r = some d → ∀ x g, NamedReference I v a x r g (I.allLocations x) → ∀ p ∈ heldPlaces g, ∀ q,
+    ∀ d, I.formal? r = some d → d.rows ≠ [] → (∃ c ∈ h.placesOf r, c.word ≠ none) →
+    ∀ x g, NamedReference I v a x r g (I.allLocations x) → ∀ p ∈ heldPlaces g, ∀ q,
     RangeSource.versionPath ⟨r, "", E.projectionOf r, []⟩ (v.place r)
       ((E.projectionOf r).bind (contentIn (evalAll σ v I))) p = some q →
     ∀ o u, contentValue (evalAll σ v E) old = some o → rootContent I a r = some (.owned u) →
-      NamedPlaces.GrowthFits (roomsAt σ (h.placesOf r) (E.projectionOf r).isSome ty) o u q
+      NamedPlaces.GrowthFits (namedAt σ (h.placesOf r) (E.projectionOf r).isSome ty)
+        (roomsAt σ (h.placesOf r) (E.projectionOf r).isSome ty) o u q
 
 theorem named_base (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.WellFormed = true)
     (formed : h.formedIn E nexts = true) (next : I ∈ nexts) (cover : CoversUnder σ I a v)
@@ -176,8 +179,18 @@ theorem next_named (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.Well
     · rw [whole]
       exact named.weaken (fun _ hm => hm) (by simp)
     have hd := (formal_known wf wi ((headerParts_of laws formed).known I next) root).trans formal
-    exact partial_held laws wf wi formed kept next cover part first last typed
-      (growth root ev ty first typed part d hd x g original) named made
+    refine partial_held laws wf wi formed kept next cover part first last typed ?_ named made
+    by_cases measure : ∃ c ∈ h.placesOf root, c.word ≠ none
+    · have nonempty : (h.placesOf root).isEmpty = false := by
+        obtain ⟨c, hc, _⟩ := measure
+        cases he : (h.placesOf root).isEmpty with
+        | false => rfl
+        | true => rw [List.isEmpty_iff.1 he] at hc; cases hc
+      have rows := (backedge_listed kept next part first last).2.1 nonempty d formal
+      exact growth root ev ty first typed part d hd rows measure x g original
+    intro _ _ q _ o u _ _
+    exact NamedPlaces.GrowthFits.noMeasures
+      (fun c hc => Classical.byContradiction fun ne => measure ⟨c, hc, ne⟩) o u q
 
 theorem further_placed (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.WellFormed = true)
     (formed : h.formedIn E nexts = true) (kept : h.keptByNexts E nexts = true) (next : I ∈ nexts)

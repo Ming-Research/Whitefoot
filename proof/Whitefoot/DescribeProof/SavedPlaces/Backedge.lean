@@ -29,7 +29,8 @@ theorem shared_named (laws : StateLaws σ) {E I : State σ} {h : HeaderInfo} {ne
     (ny : NamedPlaces.Named σ l (E.projectionOf r).isSome y ty T el q)
     (nx : NamedPlaces.Named σ l (E.projectionOf r).isSome x ty T el q)
     (fits : ∀ o, contentValue (evalAll σ v E) old = some o →
-      NamedPlaces.GrowthFits (roomsAt σ (h.placesOf r) (E.projectionOf r).isSome ty) o x q) :
+      NamedPlaces.GrowthFits (namedAt σ (h.placesOf r) (E.projectionOf r).isSome ty)
+        (roomsAt σ (h.placesOf r) (E.projectionOf r).isSome ty) o x q) :
     ∃ o, contentValue (evalAll σ v E) old = some o ∧
       NamedPlaces.Named σ l (E.projectionOf r).isSome
         (headerOverlay σ (E.projectionOf r).isSome o x ty (h.placesOf r)) ty T el q := by
@@ -69,7 +70,8 @@ theorem partial_held (laws : StateLaws σ) {E I : State σ} {h : HeaderInfo} {ne
     (growth : ∀ p ∈ heldPlaces g, ∀ q,
       RangeSource.versionPath ⟨r, "", E.projectionOf r, []⟩ base parent p = some q →
       ∀ o x, contentValue (evalAll σ v E) old = some o → rootContent I a r = some (.owned x) →
-      NamedPlaces.GrowthFits (roomsAt σ (h.placesOf r) (E.projectionOf r).isSome ty) o x q)
+      NamedPlaces.GrowthFits (namedAt σ (h.placesOf r) (E.projectionOf r).isSome ty)
+        (roomsAt σ (h.placesOf r) (E.projectionOf r).isSome ty) o x q)
     (n : NamesHeld σ locs r (E.projectionOf r) base parent (some ty) refTy g
       [contentValue (evalAll σ v I) now, ownedOf (rootContent I a r)])
     (value : ∀ o x, contentValue (evalAll σ v E) old = some o → rootContent I a r = some (.owned x) →
