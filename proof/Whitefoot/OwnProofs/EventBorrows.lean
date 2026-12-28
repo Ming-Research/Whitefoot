@@ -1,4 +1,5 @@
-import Whitefoot.OwnProofs.UpdateEvents
+import Whitefoot.OperandsFollow
+import Whitefoot.OwnProofs.LaterAccesses
 
 /-!
 # What a direct borrow in an event's arguments is resolved from (part L4)
@@ -15,7 +16,10 @@ the event is the one at the boundary before it with some such places emptied
 (`Consumed`, `consumed_since`). The judgment keeps each of them apart from the
 place of every other argument (`EventJudged.pair_apart`), so none is at or
 above a place a reference argument reaches (`Consumed.beside`), and what is on
-the way to that place at the boundary still is (`Inside.borrow_starts`).
+the way to that place at the boundary still is (`Taken.on_way`). The steps the
+argument writes then find a value at that place, a whole binding's or a part's,
+whose own parts may be gone (`Inside.borrow_present`). No type is asked of the
+place: the last step says what it is of the place before it.
 
 At the boundary a place the borrow starts from may lie above a reached entry
 target of the row, whose other contents the row does not say. Then the entry
@@ -99,6 +103,94 @@ theorem part_owned {p : Place} {v : Held} (get : s.get? p = some v) :
         simp only [Store.get?, root] at get
         obtain ⟨w, _, eq⟩ := Option.map_eq_some_iff.mp get
         exact ⟨w, by rw [here, eq]⟩
+
+/-- A freshly written step to `W` from a place on the way to it finds a value
+there. -/
+theorem step_there [DecidableEq Ty] (law : LawfulCells tc) {val : Valuation} {gone : List Place} {W q : Place}
+    (beside : ∀ g ∈ gone, g.covers W = false) {a : StepR Ty} {z : Sel}
+    (parent : RowEdit.parentFits tc s rt (.one q) a = true) (bound : (Sel.one q).stepBound tc val s a = true)
+    (shape : (Sel.one q).stepShaped tc val s a = true) (sel : selStep tc val s (.one q) a = some z)
+    (no : ∀ t w, a ≠ .part t w) (hW : W ∈ z.places) (way : q.covers W = true → Way tc s rt gone W q) :
+    s.placeExists W = true ∧ s.holds W = true := by
+  have good : FormedFit.Good tc s rt gone W := by
+    rcases way_step law beside parent bound shape sel no hW (ov_covers_refl W) way with
+      good | ⟨Z, _, _, _, over, ne, low⟩
+    · exact good
+    · exact (ne (covers_antisymm over low)).elim
+  have open_ : ∀ {x : Place}, x.covers W = true → (exemptUnder x gone).contains [] = false := by
+    intro x cover
+    refine Bool.eq_false_iff.mpr fun hole => ?_
+    obtain ⟨g, mem, above⟩ := RowHeldFit.covers_of_exempt hole
+    have bad := ov_covers_trans above cover
+    rw [beside g mem] at bad
+    cases bad
+  have fits : ∀ {u : Ty}, s.placeExists W = true ∧ holdsFitExcept tc s u W gone = true →
+      s.placeExists W = true ∧ s.holds W = true := by
+    rintro u ⟨there, fit⟩
+    obtain ⟨_, value, _⟩ := holdsFit_get fit (open_ (ov_covers_refl W))
+    exact ⟨there, by simp [Store.holds, value]⟩
+  rcases FormedFit.child parent shape sel hW no with
+    ⟨i, t, v, eq, ta, hg, el, pt, np⟩ | ⟨ws, t, _, eq, ta, path | ⟨i, one, storage, bounds⟩⟩ | ⟨j, t, eq, base, _⟩
+  · obtain ⟨u, tu⟩ := RowEdit.field_typed ta hg np el pt
+    exact fits (good.part u (eq ▸ tu))
+  · exact fits (good.word (wordPos_iff.mpr ⟨q, ws, t, eq, path, ta⟩))
+  · subst one
+    have cover : q.covers W = true := by rw [eq]; exact ov_covers_below _ _
+    rcases way cover with goodq | ⟨Z, v, placed, _, over, ne, under⟩
+    · rw [eq]
+      exact bounds_there goodq (open_ cover) storage bounds
+    · exfalso
+      rw [eq] at under
+      rcases cover_one under with back | same
+      · exact ne (covers_antisymm over back)
+      · rcases placed with ty | ⟨_, word⟩
+        · rw [same, RowEdit.bounds_untyped storage bounds] at ty
+          cases ty
+        · rw [same, RowEdit.bounds_no_word storage bounds] at word
+          cases word
+  · obtain ⟨_, _, u, el⟩ := RowEdit.storage_facts base
+    have tu := RowEdit.slot_types base el (es := [q.below [Layout.slots, j]])
+      (fun x mem => ⟨j, List.mem_singleton.mp mem⟩) _ List.mem_cons_self
+    exact fits (good.part u (eq ▸ tu))
+
+/-- Freshly written steps that end at the one place `W` find a value there,
+where each place they start from that is above `W` has a typed root and is on
+the way to it. -/
+theorem walk_there [DecidableEq Ty] (law : LawfulCells tc) {val : Valuation} {W : Place} {gone : List Place}
+    (beside : ∀ g ∈ gone, g.covers W = false) (roots : RootsExist s) (ss : List (StepR Ty)) {z : Sel}
+    (no : ∀ t w, StepR.part t w ∉ ss)
+    (starts : ∀ d ∈ z.places, d.covers W = true → (∃ T, rt d.root = some T) ∧ OnWay tc s rt gone W d)
+    (h : ss.foldl (fun o a => o.bind fun x => RowEdit.freshStep tc val s rt x a) (some z) = some (.one W)) :
+    s.placeExists W = true ∧ s.holds W = true := by
+  have first : ∀ d ∈ z.places, (d.covers W = true → Way tc s rt gone W d ∧
+      (d = W → s.placeExists d = true ∧ s.holds d = true)) ∨ RowEdit.lengthPlace tc s rt d = true := by
+    intro d hd
+    refine .inl fun above => ?_
+    obtain ⟨rooted, way⟩ := starts d hd above
+    refine ⟨way.way beside above rooted, fun same => ?_⟩
+    rcases way with sound | ⟨Z, _, _, _, over, ne, low⟩
+    · have holds := (sound rooted (by rw [same]; exact beside)).1
+      refine ⟨?_, holds⟩
+      obtain ⟨v, get⟩ := Option.isSome_iff_exists.mp holds
+      rcases part_owned get with whole | ⟨w, owned⟩
+      · obtain ⟨root, path⟩ := d
+        obtain rfl : path = [] := whole
+        have get : s.root? root = some v := get
+        have there := roots root v (ov_root?_mem get)
+        simp [Store.placeExists, there]
+      · exact RowFormedStep.value_exists roots owned
+    · exact (ne (covers_antisymm over (by rw [same]; exact low))).elim
+  have last := FormedFit.steps (tc := tc) (val := val) (s := s) (rt := rt)
+    (G := fun d => d.covers W = true → Way tc s rt gone W d ∧ (d = W → s.placeExists d = true ∧ s.holds d = true))
+    (fun {q a y} parent bound shape sel no good d hd above =>
+      ⟨way_step law beside parent bound shape sel no hd above fun h => (good h).1, fun same => by
+        subst same
+        exact step_there law beside parent bound shape sel no hd fun h => (good h).1⟩)
+    ss z h no first W (List.mem_singleton_self W)
+  rcases last with there | len
+  · exact (there (ov_covers_refl W)).2 rfl
+  · obtain ⟨_, _, _, _, _, _, value⟩ := lengthPlace_iff.mp len
+    exact ⟨RowFormedStep.value_exists roots value, by simp [Store.holds, value]⟩
 
 /-- A consumption is of a place that holds something. -/
 theorem consumed_there {P : Type} {r : StrandReach} {row next : Row P} {a : Access} {added : List RowEvent}
@@ -396,30 +488,228 @@ theorem Begins.on_way {I : Inside d pre post e} {p : RPlace Ty} {z : Sel} (from_
       exact ⟨binding_there active _, live_fit I.B.live (live y (by simp [ownRoot, hy, own, plain none_])) decl⟩
     · exact root_good rfl fun u ty => ⟨rfl, (d.cut I.path₁).constant_fit ty⟩
 
-/-- Inside a call or an update, some places none of which is at or above a place
-`W` an argument selects that the event does not consume: but at them, each place
-the argument's steps start from that is above `W` is on the way to it. -/
-theorem Inside.borrow_starts (I : Inside d pre post e)
+/-- Each place the steps of an argument start from has a typed root. -/
+theorem Begins.rooted {I : Inside d pre post e} {p : RPlace Ty} {z : Sel} (from_ : Begins I p z)
+    (valid : ∀ x, holderOf d.context p = some x → FirstEvent.Valid (d.after pre).holders x)
+    (referent : argumentReferentTyped d.b p = true) (typed : (d.b.placeTy d.R.tc p).isSome = true) :
+    ∀ q ∈ z.places, ∃ T, d.R.rootTy d.st.frames I.s₁ q.root = some T := by
+  intro q hq
+  rcases from_ with ⟨x, held, through, root, sel⟩ | ⟨none_, R, rfl, hR⟩
+  · obtain ⟨g, found, ok⟩ := valid x through
+    have name : g.name = x := by simpa using List.find?_some found
+    subst name
+    obtain ⟨_, _, at_, _⟩ :=
+      I.S.holder_fit I.B (List.mem_of_find?_eq_some found) ok root (RowFormedStep.held_parts sel).1 hq
+    exact at_.rooted
+  · obtain rfl := List.mem_singleton.mp hq
+    obtain ⟨start, steps⟩ := p
+    rcases hR with ⟨y, hy, rfl⟩ | ⟨y, hy, rfl⟩
+    · obtain rfl : start = .binding y := hy
+      have own : d.b.isOwn y = true := by
+        cases steps with
+        | nil => exact (Bool.and_eq_true_iff.mp referent).1
+        | cons s rest =>
+          cases s with
+          | deref =>
+            have isRef : d.b.isRef y = true := (Bool.and_eq_true_iff.mp referent).1
+            have none_ : (if d.b.isRef y then some y else none) = none := none_
+            rw [if_pos isRef] at none_
+            cases none_
+          | _ => exact (Bool.and_eq_true_iff.mp referent).1
+      cases decl : d.b.decl? y with
+      | none => simp [Body.isOwn, decl] at own
+      | some v =>
+        obtain ⟨t, mode⟩ := v
+        cases mode with
+        | own => exact ⟨t, type_of_decl (d.cut I.path₁) I.s₁ decl⟩
+        | ref =>
+          have no : (some BindMode.ref == some BindMode.own) = true := by
+            simpa only [Body.isOwn, decl, Option.map_some] using own
+          exact absurd no (by decide)
+    · obtain rfl : start = .constant y := hy
+      cases const : d.b.consts.find? (·.1 == y) with
+      | none => simp [Body.placeTy, const] at typed
+      | some v =>
+        cases found : d.R.prog.findSome? fun b => (b.consts.find? (·.1 == y)).map Prod.snd with
+        | some T => exact ⟨T, found⟩
+        | none =>
+          have none_ := List.findSome?_eq_none_iff.mp found d.b (List.mem_of_getElem? d.body)
+          simp [const] at none_
+
+/-- Inside a call or an update, the one place an argument selects that the
+event does not consume exists and holds something. What it holds may lack parts:
+those the event has taken before are none of them at or above it. -/
+theorem Inside.borrow_present (I : Inside d pre post e)
     (low : (nodeAccesses d.widths d.context d.input pre).length ≤ d.made)
     (high : d.made ≤ (nodeAccesses d.widths d.context d.input pre).length + (accs d pre e).length) {p : RPlace Ty}
-    (hp : (false, p) ∈ e.argPlaces d.context) {x : Sel}
+    (hp : (false, p) ∈ e.argPlaces d.context) (referent : argumentReferentTyped d.b p = true)
+    (typed : (d.b.placeTy d.R.tc p).isSome = true) {W : Place}
     (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act
-      (boundSoFar d.f.act d.events) p = some x) {W : Place} (hW : W ∈ x.places) :
-    ∃ gone : List Place, (∀ g ∈ gone, g.covers W = false) ∧
-      ∀ z, RowOperands.startSel d.context (formationStore d.m.store d.store d.f.act p.root) d.f.act
-          (boundSoFar d.f.act d.events) p = some z →
-        ∀ q ∈ z.places, q.covers W = true → OnWay d.R.tc d.store (d.R.rootTy d.st.frames d.store) gone W q := by
+      (boundSoFar d.f.act d.events) p = some (.one W)) :
+    d.store.placeExists W = true ∧ d.store.holds W = true := by
   obtain ⟨K, J⟩ := consumed_since I (List.ne_nil_of_mem hp) d.path low high
-  obtain ⟨inside, _, valid, live⟩ := I.judged.argument_place hp
+  obtain ⟨inside, parts, valid, live⟩ := I.judged.argument_place hp
   have root := (I.typed.2 p inside).root
   have reach := J.reaches d.path root valid fresh
-  have beside := J.beside hp reach hW
+  have beside := J.beside hp reach (List.mem_singleton_self W)
   obtain ⟨plain, z₀, from_, _⟩ := reach
   obtain ⟨H, off, way⟩ := from_.on_way (fun through => by rwa [written_none through] at plain) valid live W
-  refine ⟨K ++ H, fun g hg => (List.mem_append.mp hg).elim (beside g) (off g), fun z start q hq above => ?_⟩
-  obtain rfl := (begins I root valid J.refs start).same from_
-  rw [J.types]
-  exact J.taken.on_way beside (way q hq above)
+  have rooted := from_.rooted valid referent typed
+  have no : ∀ t w, StepR.part t w ∉ (writtenSteps d.context p).2 := by
+    intro t w bad
+    have hit : namesPart p = true := List.any_eq_true.mpr ⟨_, written_sub bad, rfl⟩
+    rw [parts] at hit
+    cases hit
+  unfold RowEdit.fresh at fresh
+  rw [RowOperands.resolve_split] at fresh
+  cases start : RowOperands.startSel d.context (formationStore d.m.store d.store d.f.act p.root) d.f.act
+      (boundSoFar d.f.act d.events) p with
+  | none =>
+    rw [start, FormedFit.fold_none] at fresh
+    cases fresh
+  | some z =>
+    rw [start] at fresh
+    obtain rfl := (begins I root valid J.refs start).same from_
+    refine walk_there (law d) (gone := K ++ H) (fun g hg => (List.mem_append.mp hg).elim (beside g) (off g))
+      (roots_exist d) _ no (fun q hq above => ⟨?_, ?_⟩) fresh
+    · rw [J.types]
+      exact rooted q hq
+    · rw [J.types]
+      exact J.taken.on_way beside (way q hq above)
+
+/-! ## An argument the node names -/
+
+/-- A row makes no access past its node's. -/
+theorem made_le (d : RowPart C P Ty) : d.made ≤ (nodeAccesses d.widths d.context d.input d.node.evs).length := by
+  refine Nat.le_of_not_lt fun lt => ?_
+  obtain ⟨_, _, _, _, _, _, _, _, path₁, move, count, _⟩ := CutRow.cut_at d.path lt
+  obtain ⟨_, sa, index, _⟩ := CutRow.access_at d path₁ move
+  rw [count, List.getElem?_eq_none (Nat.le_refl _)] at index
+  cases index
+
+/-- The accesses of a call or an update are its node's last: only the scope
+exits of a self-tail call come after it. -/
+theorem call_last (d : RowPart C P Ty) (split : d.node.evs = pre ++ e :: post) {args : List (Arg Ty)}
+    (passes : e.argumentList = some args) :
+    (nodeAccesses d.widths d.context d.input d.node.evs).length =
+      (nodeAccesses d.widths d.context d.input pre).length + (accs d pre e).length := by
+  have quiet : ∀ (a : AState Ty) (k : Nat), nodeAccessesFrom d.widths d.context k a post = [] := by
+    intro a k
+    have formed := d.formed
+    simp only [nodeFormed, Bool.and_eq_true] at formed
+    have ends : tailCallEnds d.node.evs = true := formed.1.1.1.1.1.1.1.1.2
+    have goes := formed.1.1.1.1.1.1.1.1.1.1
+    rw [split] at ends goes
+    cases tail : e.isTailCall with
+    | true => exact exits_quiet post a k (StateLanding.exits_after ends tail)
+    | false =>
+      cases post with
+      | nil => rfl
+      | cons y post =>
+        have here : (!e.endsStep) = true := List.all_eq_true.mp goes e (by
+          rw [List.dropLast_append_of_ne_nil (by simp), List.dropLast_cons_cons]
+          simp)
+        cases e with
+        | call f xs ws ds again => cases again <;> simp [Ev.isTailCall, Ev.endsStep] at tail here
+        | update => simp [Ev.endsStep] at here
+        | _ => simp [Ev.argumentList] at passes
+  rw [split]
+  unfold nodeAccesses
+  rw [nodeAccessesFrom_append, List.length_append, nodeAccessesFrom, quiet, List.append_nil, Nat.zero_add]
+  rfl
+
+/-- A reference argument names a place of the body that has a type, and goes
+through a reference variable where that is what it starts from. -/
+theorem argument_typed (d : RowPart C P Ty) (mem : e ∈ d.node.evs) {args : List (Arg Ty)} {i : Nat} {p : RPlace Ty}
+    (passes : e.argumentList = some args) (at_ : args[i]? = some (.ref p)) :
+    (false, p) ∈ e.argPlaces d.context ∧ argumentReferentTyped d.b p = true ∧
+      (d.b.placeTy d.R.tc p).isSome = true := by
+  have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) mem).1
+  have one : ∀ (cb : Body Ty) (off : Nat), argsTyped d.R.tc d.b cb args off = true →
+      argumentReferentTyped d.b p = true ∧ (d.b.placeTy d.R.tc p).isSome = true := by
+    intro cb off h
+    unfold argsTyped at h
+    have h := List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).2 i
+      (List.mem_range.mpr (List.getElem?_eq_some_iff.mp at_).1)
+    cases param : cb.params[i + off]? with
+    | none => simp [at_, param] at h
+    | some x =>
+      obtain ⟨_, _, mode⟩ := x
+      cases mode with
+      | own => simp [at_, param] at h
+      | ref =>
+        simp only [at_, param, Bool.and_eq_true] at h
+        refine ⟨h.1.1.1.1, ?_⟩
+        cases ty : d.b.placeTy d.R.tc p with
+        | none => simp [ty] at h
+        | some _ => rfl
+  cases e with
+  | call f xs ws ds tail =>
+    obtain rfl : xs = args := Option.some.inj passes
+    refine ⟨?_, ?_⟩
+    · simp only [Ev.argPlaces, List.mem_filterMap]
+      exact ⟨_, List.mem_of_getElem? at_, rfl⟩
+    · unfold evTyped at typed
+      cases callee : d.R.prog[f]? with
+      | none => simp [callee] at typed
+      | some cb =>
+        simp only [callee, Bool.and_eq_true] at typed
+        exact one cb 0 typed.1.1
+  | update q f xs ws =>
+    obtain rfl : xs = args := Option.some.inj passes
+    refine ⟨?_, ?_⟩
+    · simp only [Ev.argPlaces, List.mem_cons, List.mem_filterMap]
+      exact .inr ⟨_, List.mem_of_getElem? at_, rfl⟩
+    · unfold evTyped at typed
+      cases callee : d.R.prog[f]? with
+      | none => simp [callee] at typed
+      | some cb =>
+        cases ty : d.b.placeTy d.R.tc q with
+        | none => simp [callee, ty] at typed
+        | some _ =>
+          simp only [callee, ty, Bool.and_eq_true] at typed
+          exact one cb 1 typed.2
+  | _ => simp [Ev.argumentList] at passes
+
+/-- The place of a borrow that is its node's argument exists and holds
+something, in the store in which the row resolves it. -/
+theorem follows_present (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
+    (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true) {i : Nat} {W : Place}
+    (follows : borrowFollows d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act
+      (boundSoFar d.f.act d.events) d.input d.node.evs i W = true) :
+    d.store.placeExists W = true ∧ d.store.holds W = true := by
+  obtain ⟨n, inside, here⟩ := List.any_eq_true.mp follows
+  have lt := List.mem_range.mp inside
+  obtain ⟨none_, here⟩ := Bool.and_eq_true_iff.mp here
+  have empty : nodeAccesses d.widths d.context d.input (d.node.evs.take n) = [] := List.isEmpty_iff.mp none_
+  have split : d.node.evs = d.node.evs.take n ++ d.node.evs[n] :: d.node.evs.drop (n + 1) := by
+    rw [← List.drop_eq_getElem_cons lt, List.take_append_drop]
+  rw [List.getElem?_eq_getElem lt, Option.bind_some] at here
+  cases passes : d.node.evs[n].argumentList with
+  | none => simp [passes] at here
+  | some args =>
+    rw [passes, Option.bind_some] at here
+    cases at_ : args[i]? with
+    | none => simp [at_] at here
+    | some y =>
+      cases y with
+      | own l => simp [at_] at here
+      | ref p =>
+        cases fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store)
+            d.f.act (boundSoFar d.f.act d.events) p with
+        | none => simp [at_, fresh] at here
+        | some z =>
+          cases z with
+          | elems => simp [at_, fresh] at here
+          | one r =>
+            simp only [at_, fresh, beq_iff_eq] at here
+            subst here
+            obtain ⟨I⟩ := inside_at d headers named states (partBoundariesHold C P Ty d named) split
+              (by rw [empty]; exact Nat.zero_le _)
+            obtain ⟨mem, referent, typed⟩ := argument_typed d (List.getElem_mem lt) passes at_
+            exact I.borrow_present (by rw [empty]; exact Nat.zero_le _)
+              (Nat.le_trans (made_le d) (Nat.le_of_eq (call_last d split passes))) mem referent typed fresh
 
 end Row
 

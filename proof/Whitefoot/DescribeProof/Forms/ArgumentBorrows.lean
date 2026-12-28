@@ -1,0 +1,48 @@
+import Whitefoot.DescribeProof.CallerRecords
+import Whitefoot.DescribeProof.Expressions.HolderReads
+import Whitefoot.OperandsFollow
+import Whitefoot.OwnProofs.EventBorrows
+import Whitefoot.RowActsStatements.ArgumentBorrows
+import Whitefoot.RowActsStatements.HostArgumentBorrows
+
+/-!
+# The places a row's direct borrows name exist (#2231)
+
+A direct borrow among a call's or an update's arguments is its node's argument
+at the same position (`BorrowsFollowTheirNode`), so its place is there in the
+store in which the row formed it (`EventCut.follows_present`). The proof reads
+the row only up to that borrow. The rest may stop at a later argument or
+complete, so one proof serves both statements.
+-/
+
+namespace Kernel.FormsProof
+
+open DescribeProof
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed} {w : Witness R}
+  {permits : HostPermits} {m : Machine SourcePt} {f : Frame SourcePt} {strand : Strand SourcePt} {s : StrandId}
+
+/-- Each direct borrow a row has evaluated among its arguments has its place in
+the store it leaves. -/
+theorem prefix_borrows (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (follows : BorrowsFollowTheirNode src (w.realized src env start received))
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    (ready : Ready m s f) (found : m.strand? s = some strand) {names : List (String × String)} {fuel : Nat}
+    {args : List Tree} {k : List Held → Row SourcePt} {u : Store} {acc : List RowEvent}
+    (source : ∃ fn tree, (R.source src).fn? f.point.fn = some fn ∧
+      statementRead (R.params src) (R.source src) fn f.point = some (tree, names, fuel) ∧
+      ArgumentPhase R src fn f.point tree m.store args u acc)
+    (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
+      (withAtoms (R.params src) (R.source src) f.readAct names fuel args k) u acc) :
+    PrefixBorrows strand.reach (R.params src) (R.source src) f.readAct names fuel args k u acc := by
+  intro x rest fin t evs cut direct after more p keys walk
+  obtain ⟨good, run⟩ := row_runs h free reach ready found
+  obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of good run
+  have next := (ArgumentCut.next cut walk).prefix path
+  let d := RowPart.ofPrefix good (h.ownership.attempts free) run point body atNode state next
+  exact (EventCut.follows_present d (h.ownership.headers free) h.ownership.named h.ownership.states
+    (follows m s strand f fn j _ input node run (Others.read_ready h free reach ready) point d.nodeAtRow names fuel
+      args k u acc source path x rest fin t evs cut direct after more p keys walk)).1
+
+end Kernel.FormsProof
