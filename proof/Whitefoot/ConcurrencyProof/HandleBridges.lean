@@ -103,11 +103,11 @@ theorem derivedWalksListHandles : DerivedWalksListHandles := by
   cases held
 
 theorem keptRowsMakeNoHandle : KeptRowsMakeNoHandle := by
-  intro C P Ty _ _ R m m₀ st f callers fn j s' evs ctl keeps taken mem mode pending frames point row carried o
+  intro C P Ty _ _ _ R m m₀ st f callers fn j s' evs ctl keeps none_ taken mem mode pending frames point row carried o
   obtain ⟨reach, m₁, step, _⟩ := taken
   have look := strand?_of_nodup (strandIds_nodup reach) mem
   have perm := (keeps m₀ st.id st f fn j s' evs ctl
-    ⟨reach, ReadyArrivalsProof.running_of_step step, look, pending, mode, callers, frames⟩ point row).1
+    ⟨⟨reach, ReadyArrivalsProof.running_of_step step, look, pending, mode, callers, frames⟩, none_⟩ point row).1
   -- What a control passes to the host is counted as carried, and `Control.handles` leaves it out.
   have within : ctl.handles.count o ≤ ctl.carriedHandles.count o := by
     cases ctl with

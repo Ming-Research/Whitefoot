@@ -546,7 +546,7 @@ neither makes nor drops a handle; and each owned value it leaves in a
 temporary that a release of its node takes, a binding the body does not
 declare (an assignment's displaced value, a `..`'s covered field), is of the
 shape of that release's type. -/
-def RowsKeepHandles (R : Realized C P Ty) : Prop :=
+def RowsKeepHandles [PointReading P] (R : Realized C P Ty) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (store : Store)
     (evs : List RowEvent) (ctl : Control P),
     OrderedFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) →
