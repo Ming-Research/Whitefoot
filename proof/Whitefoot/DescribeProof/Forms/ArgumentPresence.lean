@@ -193,7 +193,7 @@ theorem site_operands_present (borrows : ArgumentBorrowsPresent)
       (R.params src) (R.source src) names fuel args t := by
   obtain ⟨why, ran, owner⟩ := site.stop
   exact operands_present h free (newest_reached soFar.execution) site.ready site.found plain writes site.path
-    (borrows R w permits src env start received h free m prior soFar described s f strand names fuel args k u acc site)
+    ((borrows R w permits src env start received h free m prior soFar described).1 s f strand names fuel args k u acc site)
     stores ran owner
 
 end Kernel.FormsProof

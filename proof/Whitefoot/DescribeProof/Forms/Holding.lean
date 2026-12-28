@@ -1,5 +1,8 @@
+import Whitefoot.DescribeProof.Forms.Binding
 import Whitefoot.DescribeProof.Forms.EndedOwners
 import Whitefoot.DescribeProof.Forms.Simple
+import Whitefoot.RowActsStatements.ArgumentBorrows
+import Whitefoot.RowReasons
 import Whitefoot.StateProof.DomainAtom
 
 /-!
@@ -242,27 +245,73 @@ theorem holding_eats {acts : List (Act (R.setting src))} (eating : Eating acts) 
   have eaten := eating act mem
   cases act <;> first | rfl | exact eaten
 
-/-- Where the row binds a reference among the operands it holds, the place the
-reference is of exists, or the row from there meets any conclusion. The place
-of a direct borrow leaves no access, so no lemma on the row's reads gives it. -/
+/-- Where the row writes a direct borrow it holds, the place borrowed exists,
+or the row from there meets any conclusion. No access of the row reads that
+place, so no lemma on the row's reads gives it. -/
 def HeldBorrows (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (f : Frame SourcePt)
-    (strand : Strand SourcePt) (names : List (String × String)) (fuel : Nat) (pos : SPos) : Prop :=
-  ∀ (x : String) (ops : List (String × Tree)) (next : Row SourcePt) (p : Place) (keys : List Place) (u : Store)
-    (acc : List RowEvent),
+    (strand : Strand SourcePt) (names : List (String × String)) (fuel : Nat) (pos : SPos)
+    (held : List (String × Tree)) (next : Row SourcePt) : Prop :=
+  ∀ before x a rest p keys u acc, held = before ++ (x, a) :: rest → borrowedOutright (atomExpr a) ≠ none →
     RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
       (.write (Place.binding f.readAct (binderName x pos)) (.ref p keys)
-        (holdAll (R.params src) (R.source src) f.readAct names fuel pos ops next)) u acc →
+        (holdAll (R.params src) (R.source src) f.readAct names fuel pos rest next)) u acc →
     u.placeExists p = true ∨ ∀ Post Site, Does strand.reach Post Site
       (.write (Place.binding f.readAct (binderName x pos)) (.ref p keys)
-        (holdAll (R.params src) (R.source src) f.readAct names fuel pos ops next)) u acc
+        (holdAll (R.params src) (R.source src) f.readAct names fuel pos rest next)) u acc
+
+/-- A row that holds operands ends by its continuation or outside the source. -/
+theorem holdAll_ends {P : Type} {K : Control P → Prop} {prm : RowParams} {source : Source} {act : ActId}
+    {scope : List (String × String)} {fuel : Nat} {pos : SPos} {next : Row P} (ends : RowEnds K RowFine next) :
+    ∀ held : List (String × Tree), RowEnds K RowFine (holdAll prm source act scope fuel pos held next)
+  | [] => ends
+  | (_, _) :: rest => ends_withAtom fun v => .write _ v _ (holdAll_ends ends rest)
+
+/-- Where the row completes, the record of the binding gives the place. Where
+an operation stops it, `ArgumentBorrowsPresent` does. Any other stop owes
+nothing. -/
+theorem held_borrows {w : Witness R} {permits : HostPermits} (borrows : ArgumentBorrowsPresent)
+    (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (so : DescribedSoFar (R := R) src env entryStart received m prior)
+    (described : R.Described src env entryStart (m :: prior))
+    (ready : Ready m s f) (found : m.strand? s = some strand) (plain : strand.reach.redirect = [])
+    {names : List (String × String)} {ops : List (String × Tree)} {next : Row SourcePt}
+    (source : ∃ fn pi stmt move, (R.source src).fn? f.point.fn = some fn ∧ posInfo fn f.point.pos = some pi ∧
+      HeldStatement (R.params src) (R.source src) f.point pi stmt ∧ partMove? names stmt = some move ∧
+      pi.scope = names ∧ pi.fuel = fuel ∧ move.held = ops)
+    (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
+      (holdAll (R.params src) (R.source src) f.readAct names fuel f.point.pos ops next) m.store [])
+    (ends : RowEnds (fun ctl => ∀ (Ty : Type) (n : Node Ty), ctl.waitingBinder n = none) RowFine next) :
+    HeldBorrows R src m f strand names fuel f.point.pos ops next := by
+  intro before x a rest p keys u acc split direct cut
+  have same := (CutRow.path_runs path).symm.trans (CutRow.path_runs cut)
+  cases ran : execRow strand.reach (.write (Place.binding f.readAct (binderName x f.point.pos)) (.ref p keys)
+      (holdAll (R.params src) (R.source src) f.readAct names fuel f.point.pos rest next)) u acc with
+  | ok store events ctl =>
+    have ordinary := (holdAll_ends ends ops).exec (same.trans ran)
+    exact .inl (bound_in_completed h free (newest_reached so.execution) ready found plain cut ran
+      fun {Ty} n => ordinary Ty n).present
+  | stuck why =>
+    by_cases owner : stuckOwner why = some .operations
+    · exact .inl ((borrows R w permits src env entryStart received h free m prior so described).2
+        s f strand names fuel ops next ⟨ready, found, source, path, why, same.trans ran, owner⟩
+        before x a rest p keys u acc split direct cut)
+    · refine .inr fun Post Site => ⟨fun _ _ _ eq => ?_, fun why' eq own => ?_⟩
+      · rw [ran] at eq
+        cases eq
+      · rw [ran] at eq
+        cases eq
+        exact absurd own owner
 
 /-- The operands a row holds, each evaluated and bound. The parts it took are
 of the owners `ended`, one at least of each owner a held operand is a part of. -/
 theorem does_holds (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written) (recording : m.record = true)
     (apart : OperandsApart strand.reach (Code.rowAt (R.code src) f.point f.act) m.store)
     {pos : SPos} {nm : String → String} {ended : List String} {next : Row SourcePt}
-    (own : ∀ c ∈ ended, referentBinding c = none) (borrows : HeldBorrows R src m f strand rd.names fuel pos)
-    (later : List (Act (R.setting src))) (ops : List (String × Tree))
+    (own : ∀ c ∈ ended, referentBinding c = none) {whole : List (String × Tree)}
+    (borrows : HeldBorrows R src m f strand rd.names fuel pos whole next)
+    (later : List (Act (R.setting src))) (before : List (String × Tree)) (ops : List (String × Tree))
+    (split : whole = before ++ ops)
     {holds : List (List (Act (R.setting src)))} {held : SValuation → Prop} {done : List (Act (R.setting src))}
     {a : ArrivalAt (R.setting src)} {taken : List Place} {acc : List RowEvent} {s0 : Store}
     (gives : ops.mapM (heldActs rd fuel pos nm) = some holds)
@@ -283,7 +332,7 @@ theorem does_holds (row : AtReads R src env entryStart m prior s f st0 strand fn
       Does strand.reach Post (R.SiteReached src) next s1 acc) :
     Does strand.reach Post (R.SiteReached src)
       (holdAll (R.params src) (R.source src) f.readAct rd.names fuel pos ops next) s0 acc := by
-  induction ops generalizing holds held done a taken acc s0 with
+  induction ops generalizing before holds held done a taken acc s0 with
   | nil =>
     have none_ : holds = [] := by simpa using gives.symm
     subst none_
@@ -318,7 +367,8 @@ theorem does_holds (row : AtReads R src env entryStart m prior s f st0 strand fn
         ⟨⟨binder_own _ _, (same1 _).trans ((stands _).trans (reading_place (binder_own _ _))),
           (value1 w holds covers).1.symm, rfl⟩, (value1 w holds covers).2⟩) ahead1
         fun b2 out2 s2 acc2 along2 ahead2 same2 => ?_
-      refine ih others (fun e mem => atoms e (List.mem_cons_of_mem _ mem)) along2 edge
+      refine ih (before ++ [(x, tree)]) (by simp [split]) others
+        (fun e mem => atoms e (List.mem_cons_of_mem _ mem)) along2 edge
         (fun c mem => row.formal? bound (fun act mem => by rw [List.mem_singleton.1 mem]; rfl) (plain1 c mem))
         (fun r => by rw [same2, same1, stands]) ahead2 fun b3 out3 s3 acc3 taken3 along3 plain3 stands3 ahead3 sub3 from3
           moved3 => ?_
@@ -336,7 +386,8 @@ theorem does_holds (row : AtReads R src env entryStart m prior s f st0 strand fn
       rw [whole_] at atom
       have atom : atomActs rd (nm x) fuel (.node "atom" ak) = some (as, v) := atom
       refine does_ahead_atom row recording apart inside atom along bound.before ahead
-        (fun _ p keys u acc path => (borrows _ _ _ p keys u acc path).imp_right fun done => done _ _)
+        (fun direct p keys u acc path =>
+          (borrows before x _ ops p keys u acc split direct path).imp_right fun done => done _ _)
         fun h b out s1 acc along1 ahead1 same1 value1 => ?_
       exact after along1 ahead1 same1 (fun w holds covers => (value1 w holds covers).imp_right fun typed => typed given)
         (fun c mem => row.formal? bound.before (holding_eats (atom_eats atom)) (plain c mem))
@@ -396,11 +447,12 @@ theorem hold_takes (row : AtReads R src env entryStart m prior s f st0 strand fn
     (scope : pi.scope = rd.names) (fuels : pi.fuel = fuel) (recording : m.record = true)
     (reads : ReadsTrace (R.setting src) (R.history src))
     (apart : OperandsApart strand.reach (Code.rowAt (R.code src) f.point f.act) m.store)
-    (borrows : HeldBorrows R src m f strand rd.names fuel pt.pos)
     {move : PartMove} {second : Nat}
     {left : List (Place × (Owned → List ObjId))} {nm : String → String}
     (remains : (R.params src).remaining pt f.readAct move.ended = some left)
     (left_ : left.map (·.1) = move.ended.map (Place.binding f.readAct))
+    (borrows : HeldBorrows R src m f strand rd.names fuel pt.pos move.held
+      (.finish (.scopeExit [] left ({ pt with phase := second } : SourcePt))))
     (gives : partMoveActs rd fuel pt.pos move nm = some acts) (some_ : move.ended ≠ []) (distinct : move.ended.Nodup)
     (atoms : ∀ e ∈ move.held, HeldAtom fn f.point.pos rd written move.ended e.2)
     (covered : ∀ c ∈ move.ended, ∃ e ∈ move.held, ∃ x, movedPart? e.2 = some x ∧ rd.names.lookup x = some c)
@@ -419,7 +471,7 @@ theorem hold_takes (row : AtReads R src env entryStart m prior s f st0 strand fn
   dsimp only at ahead ⊢
   rw [scope, fuels] at ahead ⊢
   have stands : ∀ r, a.place r = (R.reading src m prior s f).place r := fun r => by rw [along.begins]
-  refine does_holds row recording apart own borrows _ move.held held_ atoms along edge plain stands ahead
+  refine does_holds row recording apart own borrows _ [] move.held rfl held_ atoms along edge plain stands ahead
     fun b out s1 acc taken along1 plain1 stands1 ahead1 _ from1 moved1 => does_finish ?_
   rw [List.nil_append] at along1 plain1 ahead1
   have ran := prefix_runs ahead1.path

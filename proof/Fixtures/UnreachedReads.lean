@@ -291,4 +291,41 @@ def borrowBeforeStop (remove : Bool) : Option (Bool × String) := do
 #guard borrowBeforeStop false == some (true, Subscripts.past)
 #guard borrowBeforeStop true == some (false, Subscripts.past)
 
+/-! ## A held key
+
+The first row of a part move holds the operands the second one cannot read
+again. A borrow among them is formed in the second row, so the direct borrow
+held here is the key of `&b[key]`. -/
+
+/-- Whether each operand the first row holds is a direct borrow. -/
+def heldBorrow (stmt : String) : Option (List Bool) := do
+  let (_, rd, s, _) ← reading false stmt
+  let move ← partMove? rd.names s.stmt
+  return move.held.map fun x => (borrowedOutright (atomExpr x.2)).isSome
+
+#guard heldBorrow "f(a: move c[0_u64], b: &b[1_u64], d: p^[i][q^]);" == some [false, false]
+#guard heldBorrow "f(a: move c[0_u64], b: &b[&c[1_u64]], d: p^[i][q^]);" == some [false, true, false]
+
+/-- Whether the place of the held `key` exists where the row writes it, `c`
+being two arrays of which the first is already taken, and how the row ends. -/
+def heldBeforeStop (key : String) : Option (Bool × String) := do
+  let (src, rd, s, q) ← reading false s!"f(a: move c[0_u64], b: &b[{key}], d: p^[i][q^]);"
+  let (_, a, _) ← third 5 false q
+  let move ← partMove? rd.names s.stmt
+  let [first, (x, offset), last] := move.held | none
+  let inner := OwnFixture.storage 2 2 0 [some (u64V 0), some (u64V 1)]
+  let c := Place.binding act (← rd.names.lookup "c")
+  let store := a.store.setRoot c.root (some (.owned (OwnFixture.storage 2 2 0 [some inner, some inner])))
+  let holds := fun (held : List (String × Tree)) (next : Row SourcePt) => holdAll Fixture.params src act rd.names 60 [] held next
+  let one := holds [first] (withAtom Fixture.params src act rd.names 60 offset fun h =>
+    .finish (.endExecution "" [] h))
+  let .ok mid _ (.endExecution _ _ (.ref target _)) := execRow {} one store [] | none
+  let .stuck why := execRow {} (holds [first, (x, offset), last] (.outside "finished")) store [] | none
+  return (mid.placeExists target, why)
+
+-- The later operand stops both rows at its subscript. The place below the
+-- part already taken is gone when the row writes the reference.
+#guard heldBeforeStop "&c[1_u64][0_u64]" == some (true, Subscripts.past)
+#guard heldBeforeStop "&c[0_u64][0_u64]" == some (false, Subscripts.past)
+
 end UnreachedReads

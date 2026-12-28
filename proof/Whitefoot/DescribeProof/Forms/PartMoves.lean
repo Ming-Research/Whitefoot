@@ -364,8 +364,9 @@ theorem hold_point (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
     (premises : DescribePremises w permits src env entryStart received) (expressions : ExpressionsTake R src env entryStart m prior)
     (writes : WritesTake R src env entryStart m prior) (free : RaceFreeRuns (R.started src entryStart received) env)
     (so : DescribedSoFar (R := R) src env entryStart received m prior)
-    (borrows : HeldBorrows R src m f strand (scopeAt fn f.point.pos) (s0.stmt.tokens.length * 4 + 8) f.point.pos)
-    {pi : PosInfo} {stmt : Tree} {second : Nat}
+    (borrows : ArgumentBorrowsPresent) (described : R.Described src env entryStart (m :: prior))
+    {pi : PosInfo} {stmt : Tree} {second : Nat} (info : posInfo fn f.point.pos = some pi)
+    (statement : HeldStatement (R.params src) (R.source src) f.point pi stmt)
     (scope : pi.scope = scopeAt fn f.point.pos) (fuels : pi.fuel = s0.stmt.tokens.length * 4 + 8)
     (holds : Code.rowAt (R.code src) f.point f.act =
       holdRow (fun q _ => q) (R.params src) (R.source src) f.point f.readAct pi move second)
@@ -418,9 +419,19 @@ theorem hold_point (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
     have own : ∀ c ∈ move.ended, referentBinding c = none := fun c mem => by
       obtain ⟨y, look⟩ := named c mem
       exact (scopeAt_own (params_own premises.reads h.mem) f.point.pos (y, c) (StateProof.mem_of_lookup _ look)).1
+    have presence : HeldBorrows R src m f strand (scopeAt fn f.point.pos) (s0.stmt.tokens.length * 4 + 8) f.point.pos
+        move.held (.finish (.scopeExit [] left ({ f.point with phase := second } : SourcePt))) := by
+      refine held_borrows borrows premises free so described h.ready h.at_ h.reach_plain
+        ⟨fn, pi, stmt, move, h.fn_, info, statement, moves, scope, fuels, rfl⟩ ?_ (.finish _ fun _ _ => rfl)
+      rw [holds]
+      unfold holdRow
+      rw [remains]
+      dsimp only
+      rw [scope, fuels]
+      exact .entry
     exact hold_takes (pi := pi) (pt := f.point) (second := second)
       (h.atReads premises expressions writes (base_reads h.stands)) scope fuels
-      recording premises.validity apart borrows remains (premises.reads.places.remains _ _ _ _ remains) gives ends
+      recording premises.validity apart remains (premises.reads.places.remains _ _ _ _ remains) presence gives ends
       distinct (HeldRead.atom held) (partMove_covers moves one) own plain edge h.along stood
       (List.mem_singleton.2 rfl) rfl rfl rfl rfl ((partMoveActs_within gives).opens (roots := []) (by simp))
 
@@ -430,7 +441,7 @@ theorem part_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
     (premises : DescribePremises w permits src env entryStart received) (expressions : ExpressionsTake R src env entryStart m prior)
     (writes : WritesTake R src env entryStart m prior) (free : RaceFreeRuns (R.started src entryStart received) env)
     (so : DescribedSoFar (R := R) src env entryStart received m prior)
-    (borrows : HeldBorrows R src m f strand (scopeAt fn f.point.pos) (s0.stmt.tokens.length * 4 + 8) f.point.pos)
+    (borrows : ArgumentBorrowsPresent) (described : R.Described src env entryStart (m :: prior))
     (first : f.point.phase = 0)
     (listed : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none)
     (moves : partMove? (scopeAt fn f.point.pos) s0.stmt = some move)
@@ -469,7 +480,8 @@ theorem part_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
       unfold symEdgesOf
       simp only [h.stands, ← h.named, listed, moves, zero, remains, gives, ↓reduceIte]
     | some acts =>
-      refine hold_point h premises expressions writes free so borrows scope fuels holds moves
+      refine hold_point h premises expressions writes free so borrows described info
+        (by unfold HeldStatement; rw [stmt, listed]; exact ⟨first, rfl⟩) scope fuels holds moves
         (update_rows (statement_grown premises.reads h.mem h.stands)) coded gives ?_ held plain placed
       unfold actReads at gives
       unfold symEdgesOf
@@ -587,7 +599,7 @@ theorem stage_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
     (premises : DescribePremises w permits src env entryStart received) (expressions : ExpressionsTake R src env entryStart m prior)
     (writes : WritesTake R src env entryStart m prior) (free : RaceFreeRuns (R.started src entryStart received) env)
     (so : DescribedSoFar (R := R) src env entryStart received m prior)
-    (borrows : HeldBorrows R src m f strand (scopeAt fn f.point.pos) (s0.stmt.tokens.length * 4 + 8) f.point.pos)
+    (borrows : ArgumentBorrowsPresent) (described : R.Described src env entryStart (m :: prior))
     {es : List Tree} {i : Nat} {e : Tree}
     (stage : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = some (es, i, false))
     (at_ : es[i]? = some e) (moves : partMove? (scopeAt fn f.point.pos) (.node "return_stmt" [e]) = some move)
@@ -642,7 +654,8 @@ theorem stage_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
       unfold listEdges
       simp only [at_, names, moves, remains, gives, Bool.false_eq_true, ↓reduceIte]
     | some acts =>
-      refine hold_point h premises expressions writes free so borrows scope fuels holds moves one coded gives ?_
+      refine hold_point h premises expressions writes free so borrows described info
+        (by unfold HeldStatement; rw [stmt, stage]; exact ⟨rfl, e, at_, rfl⟩) scope fuels holds moves one coded gives ?_
         held plain placed
       rw [stages]
       unfold listEdges
