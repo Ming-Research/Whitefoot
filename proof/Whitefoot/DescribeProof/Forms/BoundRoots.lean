@@ -324,7 +324,7 @@ section Spent
 
 /-- A record that writes elsewhere than at the root `X`, and binds references to
 machine names only. -/
-def Aside (X : Root) : RowEvent → Prop
+def KeepsOff (X : Root) : RowEvent → Prop
   | .access a _ => a.kind = .write → a.place.root ≠ X
   | .refBind q _ _ => ∃ act n, q = .binding act n ∧ machineName n = true
 
@@ -346,7 +346,7 @@ theorem spent_done (d : RowDone C P Ty) (noBegin : ∀ e ∈ d.node.evs, ∀ n p
     (taken : a.kind = .consume) (unmarked : a.updateTarget = false)
     (whole : a.place = ⟨.binding d.f.act y, []⟩)
     (away : ∀ b z, RowEvent.access b z ∈ acc → b.kind = .write → b.place.root ≠ .binding d.f.act y)
-    (aside : ∀ ev ∈ more, Aside (.binding d.f.act y) ev) :
+    (aside : ∀ ev ∈ more, KeepsOff (.binding d.f.act y) ev) :
     Unselected (d.m.emit d.strand (d.events.map RowEvent.toEvKind)).trace (.binding d.f.act y) := by
   have ran : execRow d.st.reach d.start d.m.store [] = .ok d.store d.events d.ctl := d.result
   have empty : u.root? (.binding d.f.act y) = none :=
@@ -417,7 +417,7 @@ theorem spent_by_write {env : Env} {start : EntryStart} {received : start.Formed
     (taken : a.kind = .consume) (unmarked : a.updateTarget = false)
     (whole : a.place = ⟨.binding f.readAct y, []⟩)
     (away : ∀ b z, RowEvent.access b z ∈ acc → b.kind = .write → b.place.root ≠ .binding f.readAct y)
-    (aside : ∀ ev ∈ more, Aside (.binding f.readAct y) ev) :
+    (aside : ∀ ev ∈ more, KeepsOff (.binding f.readAct y) ev) :
     Unselected (m.emit s (events.map RowEvent.toEvKind)).trace (.binding f.readAct y) := by
   rw [Others.read_ready h free reach ready] at whole away aside ⊢
   letI := R.bodyTypes src

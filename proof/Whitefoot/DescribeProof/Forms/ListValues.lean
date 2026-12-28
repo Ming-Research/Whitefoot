@@ -228,6 +228,8 @@ theorem ordinary_row {rd : ActReads (R.setting program)}
       (held_lookup _ there) (used _ there) noExchange (fun v => quiet_owned_write _ _ (quiet_finish _))
       (fun _ => closes_write here.reach_plain (.inr ⟨_, rfl, fun _ => rfl, rfl⟩)) steps ran
 
+open DescribeProof.RootTypes
+
 /-- Replacing a call's operands does not change whether it makes a handle. -/
 private theorem no_original_object {prm : RowParams} {src : Source} {ops : List Tree}
     (none_ : objectOf prm src (withOperands e ops) = none) : objectOf prm src e = none := by

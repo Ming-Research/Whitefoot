@@ -9,7 +9,7 @@ The second row of a part move evaluates one expression, writes what it gives,
 and lets the bindings that held the operands leave. A compound expression
 gives an owned value, so nothing the row records after the consumption binds a
 reference. A single atom may be a borrow whose offset is a held value. Then the
-row writes the reference it formed (`Closes`), and `spent_by_write` puts its
+row writes the reference it formed (`ClosesOff`), and `spent_by_write` puts its
 places at bindings that still hold values.
 -/
 
@@ -103,9 +103,9 @@ variable (r X) in
 /-- However the row runs from here, its last access is a write, after which it
 ends in a control that writes nothing more. Before it the row writes only to
 other roots than `X`, and references only to machine names. -/
-def Closes (row : Row P) : Prop := ∀ u acc t events c, execRow r row u acc = .ok t events c →
+def ClosesOff (row : Row P) : Prop := ∀ u acc t events c, execRow r row u acc = .ok t events c →
   ∃ q v ctl u' more, RowPrefix r row u (.write q v (.finish ctl)) u' more ∧
-    (∀ {Ty : Type} (n : Node Ty), ctl.waitingBinder n = none) ∧ ctl.pendingDest = [] ∧ ∀ ev ∈ more, Aside X ev
+    (∀ {Ty : Type} (n : Node Ty), ctl.waitingBinder n = none) ∧ ctl.pendingDest = [] ∧ ∀ ev ∈ more, KeepsOff X ev
 
 /-- What a row does after its last write. -/
 def LeavesRow (next : Row P) : Prop :=
@@ -123,14 +123,14 @@ theorem leaves_edge {prm : RowParams} {fn : SourceFn} {act : ActId} {pos : SPos}
     split <;> exact .inr ⟨_, rfl, fun _ => rfl, rfl⟩
 
 theorem closes_write (straight : r.redirect = []) {q : Place} {v : Held} {next : Row P} (leaves : LeavesRow next) :
-    Closes r X (.write q v next) := by
+    ClosesOff r X (.write q v next) := by
   intro u acc t events c ran
   rcases leaves with ⟨why, rfl⟩ | ⟨ctl, rfl, ordinary, holes⟩
   · obtain ⟨s', _, rest⟩ := write_move straight ran
     exact absurd rest (stops_outside why _ _ _ _ _)
   · exact ⟨q, v, ctl, u, [], .entry, ordinary, holes, fun _ mem => absurd mem List.not_mem_nil⟩
 
-theorem closes_operands : OperandRelation (fun (row _ : Row P) => Closes r X row) where
+theorem closes_operands : OperandRelation (fun (row _ : Row P) => ClosesOff r X row) where
   outside why := fun u acc t events c ran => absurd ran (stops_outside why u acc t events c)
   read := by
     intro p k _ next u acc t events c ran
@@ -159,8 +159,8 @@ theorem closes_operands : OperandRelation (fun (row _ : Row P) => Closes r X row
 
 /-- A value kept in a machine binding on the way. -/
 theorem closes_temporary (straight : r.redirect = []) {act : ActId} {n : String} (machine : machineName n = true)
-    (apart : Root.binding act n ≠ X) {v : Held} {next : Row P} (closes : Closes r X next) :
-    Closes r X (.write (.binding act n) v next) := by
+    (apart : Root.binding act n ≠ X) {v : Held} {next : Row P} (closes : ClosesOff r X next) :
+    ClosesOff r X (.write (.binding act n) v next) := by
   intro u acc t events c ran
   obtain ⟨s', move, rest⟩ := write_move straight ran
   obtain ⟨q, w, ctl, u', more, path, ordinary, holes, aside⟩ := closes _ _ _ _ _ rest
@@ -191,7 +191,7 @@ theorem spent_walk (h : DescribePremises w permits src env start received)
     {W : (Held → Row SourcePt) → Row SourcePt} (walks : Ends strand.reach W)
     (spends : ∀ ctl, Spends strand.reach (.binding f.readAct y) (W fun _ => .finish ctl))
     (dry : ∀ ctl, Dry strand.reach (W fun _ => .finish ctl))
-    (closes : ∀ h, Closes strand.reach (.binding f.readAct y) (k h))
+    (closes : ∀ h, ClosesOff strand.reach (.binding f.readAct y) (k h))
     (row : Code.rowAt (R.code src) f.point f.act = W k)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c) :
     Unselected (m.emit s (events.map RowEvent.toEvKind)).trace (.binding f.readAct y) := by
@@ -243,7 +243,7 @@ theorem spent_expression (h : DescribePremises w permits src env start received)
     (noExchange : ∀ ck, value.kids = [.node "call" ck] →
       resolveCall (R.params src) (R.source src) (.node "call" ck) ≠ .exchange)
     (quiet : ∀ v, Quiet strand.reach (k (.owned v)))
-    (closes : ∀ h, Closes strand.reach (.binding f.readAct y) (k h))
+    (closes : ∀ h, ClosesOff strand.reach (.binding f.readAct y) (k h))
     (row : Code.rowAt (R.code src) f.point f.act =
       withExpr (R.params src) (R.source src) f.readAct names fuel value k)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c) :
