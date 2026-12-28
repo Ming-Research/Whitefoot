@@ -177,13 +177,14 @@ theorem exchanges_of_found (places : PlacesStep) (forms : ReferencesForm)
         FormsProof.ReadsAt ((st.applyAll as).applyAll bs) c' v l p x := by
     intro v hv cover
     obtain ⟨second, keys⟩ := at_.refersSecond v hv cover p' ks' rfl
-    have used := exchange_in_use h.laws well ri rj fi fj keys
-      (later := [i, j, c, d, .lit _ .unit ty]) (List.mem_cons_of_mem _ List.mem_cons_self)
+    have used := fun later inside => exchange_in_use h.laws well ri rj fi fj keys (later := later) inside
     have here := both.kept v hv cover
-    exact ⟨here, second there used, reads l _ i ri _ _ _ _ _ inRow v hv cover p x here po⟩
+    exact ⟨here, second there (used _ (List.mem_cons_of_mem _ List.mem_cons_self)),
+      reads l _ i ri _ _ _ _ _ inRow v hv cover p x here po⟩
   exact exchange_completed (e := e) h free reach ready found plain takes ordinary inRow at_.stands ri rj wc wd po qo
     one two safe runs found₂
-    (fun out' next z hz cover is_ => reads r _ j rj _ _ _ _ _ next z hz cover p' y is_ qo) tc td typedUnit fun out' taken named => both.through _ out' one taken named
+    (fun out' next z hz cover is_ => reads r _ j rj _ _ _ _ _ next z hz cover p' y is_ qo) tc td typedUnit
+    fun out' taken named => both.through _ out' one taken named
 
 /-- The value of each expression of a row and what its acts name are the same, with
 the exchange supplied by the theorem above. -/
