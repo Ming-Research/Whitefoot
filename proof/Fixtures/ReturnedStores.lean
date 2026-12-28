@@ -104,6 +104,77 @@ def writeFirst (x : Case) (k : Nat) (row : EffRow) : Case :=
 #eval check "slots after remove_at" (writeFirst removesFirst 0 [ent .writes "w" [.part .filled], writesLen])
   (fun w p => p == slot w 1)
 
+/-! `RowCovers` asks no bound of a path. A function whose row writes `w[j]` can be
+called with `j` at the length: the row then covers a free slot in the store the
+function begins in, though the function may only compare `j` with the length and
+write nothing. So a write is listed for the caller by an entry that stands
+(`StandsUnderRow`), and `WritesStandAtEntry` asks for one only where the function
+writes. -/
+
+/-- The writes entry `e` stands in `S` and leads over `d` (`StandsUnderRow`). -/
+def entryStands (o : OverlapAt OwnFixture.T) (S : Store) (act : ActId) (e : Entry) (d : Place) : Bool :=
+  match o.resolve ⟨.refParam e.root, e.steps⟩, rootSel S act (.refParam e.root) with
+  | some (.path q), some x =>
+    let ts := stepsDuringCall q.steps
+    let lead := fun us => if stepsHeld o.tc values S x us then walkFrom o.tc values S (some x) us else none
+    let tagged := (List.range ts.length).all fun n =>
+      match walkFrom o.tc values S (some x) (ts.take n), ts[n]? with
+      | some (.one c), some (.payload k _) => (ownedAt S c).any (·.tag? == some k)
+      | _, _ => true
+    let cut := match ts.getLast? with
+      | some (.range t lo hi) => (lead ts.dropLast).bind (·.rangeBelow o.tc S t (values lo) (values hi))
+      | _ => none
+    tagged && ((lead ts).any (·.places.any (·.covers d)) || cut.any (·.places.any (·.covers d)))
+  | _, _ => false
+
+/-- The machine in which the first call's function first runs, with what its row says
+of a place there: whether it covers it, and whether an entry stands over it. -/
+def atFirst (x : Case) (steps : List Taken) : Option (Run × Beginning × (Place → Bool × Bool)) := do
+  let h := Run.of steps
+  let b ← h.begun.head?
+  let e ← h.first b
+  let m ← h.machines[e]?
+  let stands := fun d => (running m).any fun (_, fr) => fr.act == b.act &&
+    (x.nodeAt fr.point).any fun (fn, i, f, _) => f.boundary.row.any fun e =>
+      e.cat == .writes && entryStands (x.states fn i) m.store b.act e d
+  return (h, b, fun d => (x.rowCovers h h.steps.length b.act m.store true d, stands d))
+
+/-- How many covered writes of the first call have no entry that stands
+(`WritesStandAtEntry`). -/
+def unstanding (x : Case) (steps : List Taken) : Option Nat := do
+  let (h, b, at_) ← atFirst x steps
+  return ((x.passedAccesses h).filter fun (c, y) => c.act == b.act && y.access.writes &&
+    at_ y.access.place == (true, false)).length
+
+/-- Whether the row covers slot 4, whether an entry stands over it, and how often the
+execution writes it. -/
+def slotAtLength (x : Case) (steps : List Taken) : Option (Bool × Bool × Nat) := do
+  let (h, b, at_) ← atFirst x steps
+  let q := slot (v b.frame.act "a") 4
+  let (covered, stands) := at_ q
+  return (covered, stands, (h.made.filter fun y => y.access.writes && y.access.place == q).length)
+
+/-- `f(w, j)` under the row `writes(w[j])`, called with `j` at the length of `w`. -/
+def indexAtLength (first : ActId → Row Pt) : Case :=
+  oneArg slots4.ty slots4.held [ent .writes "w" [.index "j"]] [node [1] [wr (elem "j")], finished]
+    [first, leave] (some ("j", 4))
+
+/-- It writes nothing, as where it finds `j` past the last element. -/
+def testsIndex : Case := indexAtLength fun _ => goTo (1, 1)
+
+/-- It writes the free slot. Chapter 7 refuses such a body, whose index is not in bounds. -/
+def writesPast : Case := indexAtLength (into "w" fun w => .write (slot w 4) (.owned (u 9)) (goTo (1, 1)))
+
+#eval StartedArguments.expect "a covered slot under no entry that stands"
+  ([testsIndex, writesPast].map fun x => x.runs.map (slotAtLength x))
+  [[some (true, false, 0)], [some (true, false, 1)]]
+#eval StartedArguments.expect "each write stands under the row at entry"
+  ([passedOn, nestedLast, twiceThenTake, writeFirst takesFrontWhole 7 [writesAll],
+    writeFirst removesFirst 0 [ent .writes "w" [.part .filled], writesLen], testsIndex].map fun x =>
+      x.runs.map (unstanding x)) (List.replicate 6 [some 0])
+#eval StartedArguments.expect "a write past the length stands under no entry" (writesPast.runs.map (unstanding writesPast))
+  [some 1]
+
 /-- The callee enters an atomic statement and drops the last handle.
 The released object really did change. Counting it as still held, or
 changing the caller's binding beside it, must fail the comparison. -/

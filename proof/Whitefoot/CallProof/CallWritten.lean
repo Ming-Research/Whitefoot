@@ -16,11 +16,12 @@ While a call runs, `Spares` says of each write at a root that was there before
 the call that it lies under a place the call's written paths select, so the root
 is one a parameter of the callee refers to. `RowPremises.done`, the induction
 of `coveredUntilLeft`, then puts it under
-an entry of the callee's row, read in the store the callee first runs in
-(`write_covered`): until the callee ends it writes no destination of its
-results (`left_gone`). At every earlier turn and after the callee's last row,
-each place apart from the row keeps its content and each place under no entry
-keeps its head (`CallTurns.beforeRow`, `CallTurns.keeps_outside`).
+an entry of the callee's row, read in the store the callee first runs in, and
+`WritesStandAtEntry` under one that stands there (`write_covered`): until the
+callee ends it writes no destination of its results (`left_gone`). At every
+earlier turn and after the callee's last row, each place apart from the row
+keeps its content and each place under no entry keeps its head
+(`CallTurns.beforeRow`, `CallTurns.keeps_outside`).
 
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over part L1's machine.
@@ -193,6 +194,7 @@ structure CallTurns (w : Ongoing R) (prog : Prog T K) (r : Realization T P) (ms 
   counted : ∀ i, i ≤ p → MemberStands.Good R.code R.env (ms i)
   refers : ∀ d, w.chosen d → RefersTo (ms (j + 1)).store w.call.act d.root ∧ ¬ CopyRoot d.root
   unopened : ∀ o, w.Old (.state o) → ¬ OpenedUnder R.code R.env r ms p w.call.act e o
+  standing : WritesStandAtEntry R.code R.env prog r ms p
 
 theorem CallTurns.run (F : CallTurns w prog r ms p j e) : RunTo R.code R.env ms p := F.premises.run
 
@@ -202,7 +204,8 @@ its origin, and a written place is selected by an actual entry binding. -/
 theorem CallTurns.of_begun {s : StrandId} {st : Strand P} {g : Frame P} {callers : List (Frame P)}
     {store : Store} {resume : P} {args : List (String × Held)} {writes : List (RPlace Ty)} {callee : Nat}
     {body : Body Ty} {pos : 0 < ((ms j).counts g.origin).acts}
-    (premises : RowPremises prog R.code r R.env ms p) (reached : R.Reached (ms p))
+    (premises : RowPremises prog R.code r R.env ms p) (standing : WritesStandAtEntry R.code R.env prog r ms p)
+    (reached : R.Reached (ms p))
     (rows : RowsStayLocalIn R.code R.env (ms p)) (counted : ∀ i, i ≤ p → MemberStands.Good R.code R.env (ms i))
     (running : RunningFrame R.code R.env (ms j) s st g)
     (step : stepBy R.code R.env (ms j) s = some (ms (j + 1)))
@@ -230,7 +233,8 @@ theorem CallTurns.of_begun {s : StrandId} {st : Strand P} {g : Frame P} {callers
   have source := not_supplied premises.run premises.laid premises.paths starts (Nat.lt_trans after last)
     (Nat.le_of_lt last) endFrame act node
   refine ⟨premises, source, reached, rows, ⟨s, st, g, starts⟩, first, after, last, direct, begun.under, deep, ?_, counted,
-    ?_, unopened_of_begun premises agree waiting opens starts (Nat.lt_trans after last) begun (Nat.le_of_lt last)⟩
+    ?_, unopened_of_begun premises agree waiting opens starts (Nat.lt_trans after last) begun (Nat.le_of_lt last),
+    standing⟩
   · intro d same lt
     have eq : d.1 = g.origin := same
     obtain ⟨_, _, look, _, _, fs, frames⟩ := id running
@@ -244,9 +248,9 @@ theorem CallTurns.of_begun {s : StrandId} {st : Strand P} {g : Frame P} {callers
     obtain ⟨refers, outside⟩ := written_refers begun.distinct begun.stored arg selected
     exact ⟨refers, outside plain⟩
 
-/-- The places the callee's `writes` entries select where it first runs. -/
+/-- The places the callee's `writes` entries lead to where it first runs. -/
 def CallTurns.Covered (_ : CallTurns w prog r ms p j e) (d : Place) : Prop :=
-  RowCovers R.code R.env prog r ms e w.call.act (ms (j + 1)).store true d
+  StandsUnderRow R.code R.env prog r (ms (j + 1)) w.call.act d
 
 /-- A step inside the call keeps its strand above the caller's depth. -/
 theorem CallTurns.more (F : CallTurns w prog r ms p j e) {i : Nat} (gt : j < i) (lt : i < e) :
@@ -387,7 +391,8 @@ theorem CallTurns.write_covered (F : CallTurns w prog r ms p j e) {t n : Nat} (g
         exact (first.first (j + 1) s₁ st₁ fr₁ (Nat.lt_succ_self j) less running is).elim
       · omega
     rw [writes] at rest
-    exact ⟨q, s, st, fr, fn, i, f, b, Nat.le_trans le' le, rest⟩
+    exact F.standing j w.call.act (j + 1) F.first t n _ x a lt made from_ passed writes
+      ⟨q, s, st, fr, fn, i, f, b, le', rest⟩
 
 /-- The roots of before the call whose places it can change. -/
 def CallTurns.Kept (_ : CallTurns w prog r ms p j e) (q : Root) : Prop :=

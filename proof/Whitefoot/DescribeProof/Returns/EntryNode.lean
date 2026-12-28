@@ -1,0 +1,98 @@
+import Whitefoot.CallProof.Climb
+import Whitefoot.DescribeProof.EntryArguments
+import Whitefoot.DescribeProof.Returns.Listed
+import Whitefoot.DescribeProof.Returns.Selection
+import Whitefoot.OwnProofs.ExitOthers
+
+/-!
+# What a called function's first node reads
+
+The arguments' comparison already reads the callee's regions at the node it begins in
+(`entry_node`), with the entry frame's list of parameters. A return reads the same
+arguments under the entry copies' bindings. The bindings do not matter to the reading.
+-/
+
+namespace Kernel.DescribeProof.Returns
+
+open StateProof
+
+/-- One frame of a machine runs an activation. -/
+theorem running_same {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine P} {s s' : StrandId}
+    {st st' : Strand P} {f f' : Frame P} (run : RunningFrame c env m s st f)
+    (run' : RunningFrame c env m s' st' f') (same : f.act = f'.act) : f = f' := by
+  have W := FrameReach.struct_reaches run.1
+  obtain ⟨_, _, look, _, _, rest, frames⟩ := run
+  obtain ⟨_, _, look', _, _, rest', frames'⟩ := run'
+  have own : f.act ∈ FrameReach.owned st := List.mem_append_left _ (CallProof.head_framed frames)
+  have own' : f'.act ∈ FrameReach.owned st' := List.mem_append_left _ (CallProof.head_framed frames')
+  have ids := (W.apart st (List.mem_of_find?_eq_some look) st' (List.mem_of_find?_eq_some look') _ own).1 _ own'
+    (congrArg Prod.fst same)
+  rw [ExitOthers.strand_id look, ExitOthers.strand_id look'] at ids
+  subst ids
+  obtain rfl := Option.some.inj (look.symm.trans look')
+  exact (List.cons.inj (frames.symm.trans frames')).1
+
+/-- The first node of a function of the source that a call entered reads each parameter's
+regions as the state does, with the arguments the call passed. -/
+theorem entry_readings {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed} {m made n next : Machine SourcePt}
+    {prior earlier later : List (Machine SourcePt)} {s : StrandId} {act : ActId} {g k f : Frame SourcePt}
+    {strand y : Strand SourcePt} {store : Store} {events : List RowEvent}
+    {entry resume : SourcePt} {passed : List (String × Held)} {dests : List Place}
+    {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {st : State (R.setting src)} {inputs args : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
+    {fn : SourceFn} {sig : EntrySig (R.setting src)}
+    (passes : RowsPassArguments) (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (typed : SourceRootsTyped) (others : OthersAndAtomic) (rows : RowTakesActs)
+    (ways : EveryDescribed KeepsWays) (references : ReferencesSelect)
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (row : CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume))
+    (at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 args)
+    (given : ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
+      (.call entry passed dests resume) a1 args)
+    (ended : (n :: later) <:+ prior)
+    (actual : CallInterval R src env start received s made earlier strand store entry passed n later k next y f)
+    (mem : fn ∈ (R.source src).fns) (point : entry = entryOf fn) (callee : info.callee = fn.name)
+    (entrySig : (R.stateParams src).entry fn = some sig) :
+    letI := R.bodyTypes src
+    EntryReadings (R.started src start received) env (R.functions src) (w.realization src) next k.act sig
+      (parameters k.act info passed) := by
+  letI := R.bodyTypes src
+  subst point
+  have atMade := soFar_before so row.before
+  obtain ⟨declared, owed, gives, well, folds, someValue⟩ := continuation_arguments h covered free so
+    (passes covered formed typed others rows R w permits src env start received h free made earlier atMade)
+    row at_ given
+  have firstSo := soFar_before so (actual.prefixOfReturn.trans ended)
+  have ready := ClauseReads.ready_of_running actual.running
+  obtain ⟨arrives, first⟩ := fresh_arrival h free firstSo.execution ready actual.fresh
+  have handed : EntryRows.Passed R src made earlier s g strand store events (.call (entryOf fn) passed dests resume)
+      fn passed st before info inputs a1 args :=
+    ⟨row.ready, row.running, row.row, mem, .inl ⟨dests, resume, rfl⟩, at_.state, at_.traced, owed, declared, callee,
+      given, well, folds, someValue⟩
+  obtain ⟨v, hv, cov⟩ := someValue
+  have values := return_args f.act actual.bound.distinct (handed.arguments hv cov)
+  obtain ⟨arrived, _⟩ := EntryRows.passed_arrived h free firstSo.execution actual.bound handed gives ready arrives
+    first entrySig hv cov values (at_entry (info := info) (passed := passed) f.act).2
+  have roots := entry_roots (EntryRows.entered_signature h.accepts h.reads mem entrySig declared callee) values arrived
+  obtain ⟨i, j, body, b', v', n', o, K, rt, each⟩ := EntryArguments.entry_node passes covered formed typed others rows
+    ways references h free firstSo ready arrives first mem actual.point entrySig
+  intro s' y' fr gn i' gf gb run same node
+  rw [actual.act] at same ⊢
+  obtain rfl : fr = f := running_same run actual.running same
+  have site := h.runs.1 fr.point i j K.node
+  obtain ⟨hf, hb, hn, ho⟩ := ViewsProof.viewAt_some K.view
+  cases Option.some.inj (node.site.symm.trans site)
+  obtain rfl := Option.some.inj (node.fn.symm.trans hf)
+  subst ho
+  refine ⟨by have l := K.lawful; rw [← K.cells] at l; exact l, rt, fun ref d known => ?_⟩
+  obtain ⟨e, ty, t, u, x, found, refers, E⟩ := each ref d known
+  rw [roots] at found E
+  rw [index_rebind] at E
+  rw [List.find?_map] at found
+  obtain ⟨a, found, rfl⟩ := Option.map_eq_some_iff.mp found
+  exact ⟨a, ty, t, u, x, found, refers, E⟩
+
+end Kernel.DescribeProof.Returns

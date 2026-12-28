@@ -102,7 +102,8 @@ theorem comparison_rebind (sig : EntrySig σ) (root : RootEntry σ.toRelSetting 
   simp only [Function.comp_def]
   cases params.find? (fun e => e.name == d.parameter) <;> rfl
 
-private def installed (a : ArrivalAt σ) (e : RootEntry σ.toRelSetting) : Root :=
+/-- The root of the binding an activation reads the parameter from at its entry. -/
+def installed (a : ArrivalAt σ) (e : RootEntry σ.toRelSetting) : Root :=
   ((a.place e.name).map Place.root).getD e.root
 
 private theorem frame_params (a : ArrivalAt σ) (xs : List (RootEntry σ.toRelSetting))
@@ -120,6 +121,34 @@ private theorem frame_params (a : ArrivalAt σ) (xs : List (RootEntry σ.toRelSe
     rw [ih fun b hb => placed b (List.mem_cons_of_mem _ hb)]
     simp only [installed, at_, Option.map_some, Option.getD_some]
 
+/-- The entry frame lists the parameters in the call's order, each read from its own
+binding there. -/
+theorem entry_roots {sig : EntrySig σ} {info : CallInfo σ} {a : ArrivalAt σ}
+    {st : State σ} {v : SValuation} (entered : EntryFrame.Entered sig info)
+    (args : ReturnArgs σ st info v params) (arrived : EntryFrame.Arrived params sig a) :
+    (entryFrame σ sig a).roots = params.map fun e => { e with root := installed a e } := by
+  have order : sig.params = params.map fun e => (e.name, e.ty, (σ.referent e.ty).isSome) := by
+    rw [← entered.same]
+    unfold CallInfo.sig
+    dsimp only
+    rw [← args.1, List.map_map]
+    rfl
+  unfold entryFrame
+  dsimp only
+  rw [order, List.filterMap_map]
+  exact frame_params a params fun e he => by
+    obtain ⟨p, place, value, _⟩ := arrived.placed e he
+    exact ⟨p, place, value⟩
+
+/-- The value a parameter's positions have does not depend on the bindings that hold
+the arguments. -/
+theorem index_rebind (sig : EntrySig σ) (d : FormalReads) (root : RootEntry σ.toRelSetting → Root) :
+    RegionReads.entryIndex σ sig s (params.map fun e => { e with root := root e }) d =
+      RegionReads.entryIndex σ sig s params d := by
+  unfold RegionReads.entryIndex
+  rw [List.map_map]
+  rfl
+
 /-- Use the same ordered parameters at entry and return, even when a
 parameter has both an ordinary binding and a saved entry copy. -/
 theorem compared_at_entry {sig : EntrySig σ} {info : CallInfo σ} {a : ArrivalAt σ}
@@ -127,20 +156,7 @@ theorem compared_at_entry {sig : EntrySig σ} {info : CallInfo σ} {a : ArrivalA
     (args : ReturnArgs σ st info v params) (arrived : EntryFrame.Arrived params sig a)
     (compared : comparedApart σ sig a.entry (entryFrame σ sig a).roots = true) :
     comparedApart σ sig a.store params = true := by
-  have eq : (entryFrame σ sig a).roots = params.map fun e => { e with root := installed a e } := by
-    have order : sig.params = params.map fun e => (e.name, e.ty, (σ.referent e.ty).isSome) := by
-      rw [← entered.same]
-      unfold CallInfo.sig
-      dsimp only
-      rw [← args.1, List.map_map]
-      rfl
-    unfold entryFrame
-    dsimp only
-    rw [order, List.filterMap_map]
-    exact frame_params a params fun e he => by
-      obtain ⟨p, place, value, _⟩ := arrived.placed e he
-      exact ⟨p, place, value⟩
   unfold comparedApart at compared ⊢
-  rwa [arrived.same, eq, comparison_rebind] at compared
+  rwa [arrived.same, entry_roots entered args arrived, comparison_rebind] at compared
 
 end Kernel.DescribeProof.Returns

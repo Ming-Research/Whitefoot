@@ -109,8 +109,16 @@ structure CallInterval (R : Reader) (src : SourceProgram) (env : Env) (start : E
   running : RunningFrame (R.started src start received) env next s y f
   point : f.point = entry
   act : k.act = f.act
-  stored : next.store = bindArgs store f.act passed
+  bound : EntryRows.Bound next store f.act passed
+  fresh : ¬ FrameStep.Allocated made f.act
   path : CallWrites.DirectPath (R.started src start received) env s strand.frames.length next n
+
+theorem CallInterval.stored {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    {received : start.Formed} {s : StrandId} {made n next : Machine SourcePt} {earlier later : List (Machine SourcePt)}
+    {strand y : Strand SourcePt} {store : Store} {entry : SourcePt} {passed : List (String × Held)}
+    {k f : Frame SourcePt}
+    (I : CallInterval R src env start received s made earlier strand store entry passed n later k next y f) :
+    next.store = bindArgs store f.act passed := I.bound.stored
 
 /-- Use the actual continuation even if another outgoing edge at this
 point also describes a call. The event names the same callee for both. -/
@@ -234,7 +242,7 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
   obtain ⟨offset, point⟩ := begun.point path lastOwned lastRun ran lastAct
   refine ⟨gives, declared, comparison.1, ⟨_, _, h.runs.1 lastFrame.point fa offset point⟩,
     comparison.2.1, ?_, bound.distinct,
-    ⟨under, n, later, next, y, f, returns, segment.starts, step, firstRun, rfl, lastAct, begun.stored, path⟩,
+    ⟨under, n, later, next, y, f, returns, segment.starts, step, firstRun, rfl, lastAct, bound, fresh, path⟩,
     ?_, comparison.2.2⟩
   · intro y hy x v hx
     obtain ⟨_, _, _, endEq⟩ := returns.row

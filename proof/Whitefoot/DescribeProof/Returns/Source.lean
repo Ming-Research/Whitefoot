@@ -33,13 +33,12 @@ theorem SourceInterval.listed {R : Reader} {w : Witness R} {permits : HostPermit
     (one : let S := st.applyAll before
       ∀ w ∈ callWrites (R.setting src) info S.canon, ∃ t qs, StateProof.CallWrites.chosenTargets S v w = [t] ∧
         rowPlaces (R.setting src) S v a1.store w.1 t w.2 = some qs)
-    (matched : letI := R.bodyTypes src
-      ∀ i f b, AtNode (R.functions src) (w.realization src) k.point info.callee i f b →
-        WriteReadings (R.started src start received) env (R.functions src) (w.realization src)
-          ms j last s under k info.callee f b sig (parameters k.act info passed)) :
+    (reads : letI := R.bodyTypes src
+      EntryReadings (R.started src start received) env (R.functions src) (w.realization src) (ms (j + 1)) k.act
+        sig (parameters k.act info passed)) :
     letI := R.bodyTypes src
-    ListedAt (fun d => (RowCovers (R.started src start received) env (R.functions src) (w.realization src)
-      ms last k.act (ms (j + 1)).store true d ∧ ParentsThere (ms (j + 1)).store d) ∧
+    ListedAt (fun d => (StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src)
+      (ms (j + 1)) k.act d ∧ ParentsThere (ms (j + 1)).store d) ∧
       KeptRoot s under.holding k.act d.root ∧ ∀ x, d.root ≠ .constant x) (st.applyAll before) info a1 v := by
   letI := R.bodyTypes src
   obtain ⟨i, f, b, cb, id, node, layout, bindings⟩ := I.declaration
@@ -57,6 +56,6 @@ theorem SourceInterval.listed {R : Reader} {w : Witness R} {permits : HostPermit
   exact listed_at I.facts begins I.after I.bound I.running node body well formed values one
     (name.trans callee.symm) entered.formed entered.same agree layout bindings I.stored
     (at_entry (info := info) (passed := passed) k.act).2 I.roots
-    (passed_capture gives signature hv cov) (matched i f b node)
+    (passed_capture gives signature hv cov) reads
 
 end Kernel.DescribeProof.Returns

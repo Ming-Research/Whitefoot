@@ -98,6 +98,8 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
     (stores : ArgumentStoresAgree a store events (.call entry given dests resume))
     (premises : letI := R.bodyTypes src
       CallProof.RowPremises (R.functions src) (R.started src start received) (w.realization src) env ms p)
+    (standing : letI := R.bodyTypes src
+      WritesStandAtEntry (R.started src start received) env (R.functions src) (w.realization src) ms p)
     (waiting : WaitsDeclared (R.bodies src) (R.functions src) w.views)
     (opens : OpensOnlyWhereWaiting (R.functions src) (w.realization src))
     (direct : ∀ i, i < p → Direct (R.started src start received) env (ms i))
@@ -113,8 +115,8 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
     letI := R.bodyTypes src
     SourceInterval w src env start received ms p j e s under k info.callee store given ∧
     KeptOutside (KeptRoot s under.holding k.act)
-      (fun d => (RowCovers (R.started src start received) env (R.functions src) (w.realization src) ms e
-        k.act (ms (j + 1)).store true d ∧ ParentsThere (ms (j + 1)).store d) ∧
+      (fun d => (StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src)
+        (ms (j + 1)) k.act d ∧ ParentsThere (ms (j + 1)).store d) ∧
         KeptRoot s under.holding k.act d.root ∧ ∀ x, d.root ≠ .constant x)
       (a.emptied ((Control.call entry given dests resume).vacated store)) out := by
   letI := R.bodyTypes src
@@ -148,7 +150,7 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
     (by rw [stackEnd]; exact List.mem_cons_self)
   obtain ⟨_, f, b, hf, hb, _⟩ := premises.laid.at_site at_ site
   have node : AtNode (R.functions src) (w.realization src) k.point fn i f b := ⟨site, hf, hb⟩
-  have F := CallTurns.of_begun (R := w.realized src env start received) premises
+  have F := CallTurns.of_begun (R := w.realized src env start received) premises standing
     (Others.owned_reached h free (reaches p (Nat.le_refl _))).1
     (SiteSteps.rows_local h.contexts.places free _) (fun t le => good_at h free (reaches t le))
     running step begun direct (FormsProof.machine_plain h free next).store after last deep h.runs
@@ -214,8 +216,8 @@ theorem returned_edits {m made : Machine SourcePt} {prior earlier : List (Machin
         SourceInterval w src env start received ms prior.length earlier.length later.length s under k
           info.callee store passed ∧
         KeptOutside (KeptRoot s under.holding k.act)
-          (fun d => (RowCovers (R.started src start received) env (R.functions src) (w.realization src)
-            ms later.length k.act (ms (earlier.length + 1)).store true d ∧
+          (fun d => (StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src)
+            (ms (earlier.length + 1)) k.act d ∧
             ParentsThere (ms (earlier.length + 1)).store d) ∧
             KeptRoot s under.holding k.act d.root ∧ ∀ x, d.root ≠ .constant x)
           (a1.store.emptied ((Control.call entry passed dests resume).vacated store)) atEnd.store) := by
@@ -227,8 +229,9 @@ theorem returned_edits {m made : Machine SourcePt} {prior earlier : List (Machin
   rw [Machine.afterRow_store]
   rw [← first] at row step
   rw [← last] at path endFrame finish ran
+  have none_ : NoneTaken (turn m prior prior.length) := by rw [newest]; exact so.inOrder
   exact source_root_edits h free row at_.into given.2.2.2.2.1
-    (row_facts h free run (by rw [newest]; exact so.inOrder)) h.callPaths.waiting h.callPaths.opens direct after bound
-    step path deep endFrame frames finish ran site
+    (row_facts h free run none_) (h.callRuns free _ _ run none_).standing h.callPaths.waiting
+    h.callPaths.opens direct after bound step path deep endFrame frames finish ran site
 
 end Kernel.DescribeProof.Returns

@@ -177,9 +177,13 @@ theorem listed_of {d : FormalReads} (name : d.parameter = "b") (mode : d.mode = 
     intro eval val _ row mem
     obtain rfl : row = hi := by simpa [FormalReads.rows, reads, writes] using mem
     refine ⟨ent .writes "b" [.field "hi"], List.mem_singleton_self _, name.symm, fun _ => rfl, by decide +kernel,
-      [.field 1], ?_, goes mode _ _⟩
-    rw [name]
-    exact resolved_hi
+      [.field 1], ?_, goes mode _ _, fun _ => ⟨goes mode _ _, fun _ => ⟨rfl, by simp, by simp [RowRegion.region, hi], ?_⟩,
+        fun no => by cases no⟩⟩
+    · rw [name]
+      exact resolved_hi
+    · intro i z b s step
+      have step : ([.field "hi"] : ObservationPath)[i]? = some (.index z) := step
+      cases i <;> simp at step
   contracts := by
     intro eval val _ r mem
     simp [clausesOf, FormalReads.regions, FormalReads.rows, requirements, postconditions] at mem

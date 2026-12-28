@@ -1702,6 +1702,7 @@ import Whitefoot.DescribeProof.Returns.Compared
 import Whitefoot.DescribeProof.Returns.Covering
 import Whitefoot.DescribeProof.Returns.End
 import Whitefoot.DescribeProof.Returns.EntryCopies
+import Whitefoot.DescribeProof.Returns.EntryNode
 import Whitefoot.DescribeProof.Returns.Interval
 import Whitefoot.DescribeProof.Returns.Listed
 import Whitefoot.DescribeProof.Returns.Parameters

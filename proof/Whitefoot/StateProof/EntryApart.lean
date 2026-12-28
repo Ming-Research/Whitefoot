@@ -396,7 +396,7 @@ theorem comparedApart_entry (laws : StateLaws σ) (lawful : LawfulCells o.tc)
       · exact row_shown laws E hr y (turn hy)
       · have hy := turn hy
         obtain ⟨z, hz, rfl⟩ := Option.map_eq_some_iff.1 hc
-        obtain ⟨en, hen, hroot, hcat, written, ts, res, goes⟩ := E.listed.rows _ _ E.read row hr
+        obtain ⟨en, hen, hroot, hcat, written, ts, res, goes, -⟩ := E.listed.rows _ _ E.read row hr
         obtain ⟨nd, placed⟩ := region_placed lawful E goes
         refine ⟨x, ts, en.cat == .writes, _, E.root, nd, ?_, res, fun hw => ?_, ?_,
           fun _ => ⟨row, en, rfl, hen, hroot, written, fun hw => ?_, rfl⟩⟩

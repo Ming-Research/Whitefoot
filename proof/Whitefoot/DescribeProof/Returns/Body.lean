@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.Returns.Ancestors
 import Whitefoot.DescribeProof.Returns.Covering
+import Whitefoot.DescribeProof.Returns.EntryNode
 import Whitefoot.DescribeProof.CallWriteApart
 import Whitefoot.DescribeProof.ClauseReads.Return
 import Whitefoot.DescribeProof.Returns.Reads
@@ -72,7 +73,10 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {st : State (R.setting src)} {rs : List Owned} {atEnd : Machine SourcePt}
     {inputs args : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
-    (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (h : DescribePremises w permits src env start received)
+    (rowsPass : RowsPassArguments) (covered : StepStaysCovered) (codeFormed : AcceptedCodeFormed)
+    (rootsTyped : SourceRootsTyped) (others : OthersAndAtomic) (rowsTake : RowTakesActs)
+    (ways : EveryDescribed KeepsWays) (references : ReferencesSelect)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (passes : RowPassesArguments R src env start made earlier)
@@ -97,17 +101,11 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
         SourceInterval w src env start received ms prior.length earlier.length last s under k
           info.callee store passed ∧
         CallProof.KeptOutside (KeptRoot s under.holding k.act)
-          (fun d => (RowCovers (R.started src start received) env (R.functions src) (w.realization src)
-            ms last k.act (ms (earlier.length + 1)).store true d ∧
+          (fun d => (StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src)
+            (ms (earlier.length + 1)) k.act d ∧
             ParentsThere (ms (earlier.length + 1)).store d) ∧
             KeptRoot s under.holding k.act d.root ∧ ∀ x, d.root ≠ .constant x)
           (a1.store.emptied ((Control.call entry passed dests resume).vacated store)) atEnd.store)
-    (matched : letI := R.bodyTypes src
-      ∀ fn ∈ (R.source src).fns, entry = entryOf fn → info.callee = fn.name →
-      ∀ sig, (R.stateParams src).entry fn = some sig →
-      ∀ i body b, AtNode (R.functions src) (w.realization src) k.point info.callee i body b →
-        WriteReadings (R.started src start received) env (R.functions src) (w.realization src)
-          (turn m prior) earlier.length last s under k info.callee body b sig (parameters k.act info passed))
     (suppliedEdits : SuppliedAt R src g.point entry →
       ∃ D : Place → Prop, (∀ d, D d → KeptRoot s under.holding k.act d.root) ∧
         (∀ d, D d → ∀ x, d.root ≠ .constant x) ∧
@@ -233,8 +231,16 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
       · exact fun _ hd => hd.2.1
       · exact fun _ hd => hd.2.2
       intro v hv cov
+      have reads : EntryReadings (R.started src start received) env (R.functions src) (w.realization src)
+          (turn m prior (earlier.length + 1)) k.act entrySig (parameters k.act info passed) := by
+        obtain ⟨_, n, later, next, _, _, ret, actual⟩ := interval
+        have eq : turn m prior (earlier.length + 1) = next :=
+          turn_eq ((actual.prefixOfReturn.trans ret.before).trans (List.suffix_cons m prior))
+        rw [eq]
+        exact entry_readings rowsPass covered codeFormed rootsTyped others rowsTake ways references h free so row at_
+          given ret.before actual mem point callee found
       exact I.listed h mem point callee found declared gives well formed hv cov
-        (values v hv cov) (one v hv cov) (matched fn mem point callee entrySig found)
+        (values v hv cov) (one v hv cov) reads
     obtain ⟨D, inside, mutableRoot, edits, listed⟩ := suppliedEdits inst
     exact ⟨D, inside, mutableRoot, edits, fun v hv cov => listed v hv cov (one v hv cov)⟩
   obtain ⟨D, inside, mutableRoot, edits, listed⟩ := effects
