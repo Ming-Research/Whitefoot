@@ -117,7 +117,7 @@ theorem captured_formal {st : State σ} {u : SValuation} {a a' : ArrivalAt σ} {
       simp only [captureTyped, Bool.and_eq_true] at hheld
       refine ⟨fun b' es' ks' h => ?_, fun ref z q h => ?_, fun ref s x h => ?_, hafter⟩
       · cases h
-        exact hheld.1.2
+        exact hheld.1.1.2
       · unfold pathOf at h
         rw [hproj, Option.bind_some, F.capture] at h
         exact path_range (src := st.rangeSource r ref) hproj h

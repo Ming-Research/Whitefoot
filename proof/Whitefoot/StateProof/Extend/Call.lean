@@ -59,7 +59,7 @@ theorem callFormed_of {info : CallInfo σ} {st : State σ} (h : info.formedIn st
       have h' : ((!(st.targetsOf st.nodes.length ref).isEmpty && row.positions.all st.isVal) &&
         ((st.tyOf ref).bind σ.referent).any (fun ty =>
           row.typedAt σ ty && (st.targetsOf st.nodes.length ref).all fun t =>
-            (st.versionType t.root t.path).any fun backing =>
+            t.writable && (st.versionType t.root t.path).any fun backing =>
               if t.capture.isSaved then true
               else if !t.capture.isRun then (st.placeTy (st.rootVer t.root |>.getD t.ver) t).any (σ.sameTy · ty)
               else (σ.element ty).any fun el => (σ.element backing).any (σ.sameTy el))) = true := h

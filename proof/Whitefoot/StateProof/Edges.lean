@@ -191,7 +191,7 @@ theorem captureContents_same {s t entry : Store} {ty : σ.Ty} {mode : Option Ran
     simp only [captureContents, ownedAt, hz p (covers_self p)]
   | range b es =>
     simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at ht
-    have hb : p = b := ht.1.1.2
+    have hb : p = b := ht.1.1.1.2
     subst hb
     have hall : ∀ q ∈ es, b.covers q = true := by
       have hel := ht.2
@@ -869,7 +869,7 @@ theorem captured_put (laws : StateLaws σ) {s t : Store} {p : Place} {h : Option
     simp only [physicalObservation, hs']
   | range b es ks =>
     simp only [captureTyped, Bool.and_eq_true] at hct
-    have hm : mode.isSome = true := hct.1.1.1
+    have hm : mode.isSome = true := hct.1.1.1.1
     rw [hm] at H ⊢
     cases he : σ.element ty with
     | none =>
