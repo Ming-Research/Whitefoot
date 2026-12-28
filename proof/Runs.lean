@@ -553,6 +553,15 @@ def edgesTogether {σ : StateSetting} (sym : SrcCode σ) : List String :=
     else some (s!"{d.fn}: {xs.length} edges of the symbolic code go from {s.pos}, phase {s.phase}, " ++
       s!"to {d.pos}, phase {d.phase}")
 
+/-- Each counted loop's header and next-header input whose version of the counter
+is not the update's write over the version the header gave it. -/
+def counterGaps {σ : StateSetting} (sym : SrcCode σ) (states : SPt → Option (State σ)) : List String :=
+  (Fixture.headerInputs sym states).flatMap fun (q, p, h, _, input) => h.counted.toList.filterMap fun b =>
+    let kept := match (input.rootVer b.root).bind input.node? with
+      | some ⟨_, .ver (.write old [] (.value _)), _⟩ => old == b.ver
+      | _ => false
+    if kept then none else some s!"{q.fn} at {q.pos}: the input from {p.pos} does not update the header's {b.root}"
+
 /-- A case from the symbolic code of its source: each point's state by the
 model's rules under `derives`, numbered, and each edge with the point it
 arrives at. -/
@@ -578,7 +587,8 @@ def Case.ofSym {σ : StateSetting} (code : SourceCode) (sym : SrcCode σ)
     premises := fun _ =>
       let (ps, points) := sym.premiseProblems derives fun q => states[q]?
       (edgesTogether sym ++ ps ++ Fixture.summaryGaps sym (fun q => states[q]?) ++
-        (if ps.isEmpty then [] else Fixture.listGaps sym (fun q => states[q]?)), points)
+        (if ps.isEmpty then [] else Fixture.listGaps sym (fun q => states[q]?)) ++
+        counterGaps sym (fun q => states[q]?), points)
     formedHeaders :=
       let each := sym.table.filterMap fun (q, i) => match i with
         | .header e _ h => if sym.order.contains q && states.contains e then some h else none
