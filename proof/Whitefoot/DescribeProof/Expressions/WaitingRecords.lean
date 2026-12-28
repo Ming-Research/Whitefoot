@@ -11,7 +11,7 @@ fallback when no iteration opened it is a synthetic binding.
 
 namespace Kernel.DescribeProof.WaitingCuts
 
-open ReadyArrivalsProof AtomicInside CallProof Home Others StrandLocal Opening Formed Began
+open ReadyArrivalsProof AtomicInside CallProof Home Others StrandLocal Opening _root_.Kernel.DescribeProof.Formed Began
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
   {w : Witness R} {permits : HostPermits}
