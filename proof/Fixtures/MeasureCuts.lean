@@ -55,3 +55,8 @@ example {later : List (Act σ)} (prior : ReferentVersionsAt st v a later) (cover
   completed_bases prior cover
 
 end MeasureCuts
+
+#print axioms Kernel.StateProof.call_version_at
+#print axioms Kernel.StateProof.header_version_at
+#print axioms Kernel.StateProof.stored_version_at
+#print axioms Kernel.StateProof.version_read_at
