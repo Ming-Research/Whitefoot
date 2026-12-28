@@ -453,6 +453,6 @@ example {C P Q T : Type} [Code C P] [DecidableEq T] {c : C} {env : Env}
       LaunchFactsHoldAt J r u f ∧ WidenedApartHoldsAt J r u f ∧ WritesSpareWordsAt r u f) :
     SeparationSound J (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) ∧
     PositionReadsApart J (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) :=
-  ⟨launchesSeparate_of own (fun _ _ h => (past h).1) (fun _ _ h => (past h).2.1),
-   launchWordsApart_of own (fun _ _ h => (past h).1) (fun _ _ h => (past h).2.1)
-     (fun _ _ h => (past h).2.2)⟩
+  ⟨launchesSeparateAt (r := r) own (fun h => (past h).1) (fun h => (past h).2.1),
+   launchWordsApartAt (r := r) own (fun h => (past h).1) (fun h => (past h).2.1)
+     (fun h => (past h).2.2)⟩

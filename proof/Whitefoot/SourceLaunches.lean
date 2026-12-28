@@ -390,12 +390,14 @@ theorem SourceSite.cells_family {prm : RowParams} {src : Source} {s : SourceSite
 /-- Each launch of a source's code fits the view of the place it is made
 from, where the reader's sites are formed, its views have their members and
 their accesses of a cell are of the place the launch lists. -/
-theorem siteCode_launchesFit {Q : Type} {c : Started SiteCode} {env : Env} {J : Judges Q}
+theorem siteCode_launchesFitAt {Q : Type} {c : Started SiteCode} {env : Env} {J : Judges Q}
     {views : SourcePt → SiteView Q} (formed : SitesFormed c.code) (read : ViewsHaveTheirMembers c.code J views)
     (den : Machine SourcePt → Frame SourcePt → PlaceReading Q) (denoted : CellsStandForThemselves c env views den)
-    (positions : LaunchWordsApart c env J views den) :
-    LaunchesFitTheirViews c env J views den := by
-  intro w m src reach free step m₀ st f callers s' accs members cells next passed there mode pending frames row
+    {w m : Machine SourcePt} {src : StepSource}
+    (reach : Reaches c env (Machine.start c) w) (free : ¬ Race w.trace) (step : stepAt c env w src = some m)
+    (positions : PositionReadsApart J (viewsAt c views m) (denotesAt c env den m)) :
+    LaunchesFitIn c J (viewsAt c views m) (denotesAt c env den m) env m := by
+  intro m₀ st f callers s' accs members cells next passed there mode pending frames row
   obtain ⟨start, rest⟩ := passed
   have site : AtSite c m₀ st f members cells next :=
     ⟨strand?_of_nodup (strandIds_nodup start) there, pending, mode, ⟨callers, frames⟩, s', accs, row⟩
@@ -446,6 +448,14 @@ theorem siteCode_launchesFit {Q : Type} {c : Started SiteCode} {env : Env} {J : 
     · obtain ⟨q, place, same⟩ :=
         denoted w m src reach free step m₀ st f members _ next ⟨start, rest⟩ site i cl h k u hu cell
       refine ⟨q, place, ?_⟩
-      exact (Cell.namedBy_one (positions w m src reach free step) one).mpr same
+      exact (Cell.namedBy_one positions one).mpr same
+
+theorem siteCode_launchesFit {Q : Type} {c : Started SiteCode} {env : Env} {J : Judges Q}
+    {views : SourcePt → SiteView Q} (formed : SitesFormed c.code) (read : ViewsHaveTheirMembers c.code J views)
+    (den : Machine SourcePt → Frame SourcePt → PlaceReading Q) (denoted : CellsStandForThemselves c env views den)
+    (positions : LaunchWordsApart c env J views den) :
+    LaunchesFitTheirViews c env J views den :=
+  fun w m src reach free step =>
+    siteCode_launchesFitAt formed read den denoted reach free step (positions w m src reach free step)
 
 end Kernel

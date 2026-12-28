@@ -166,10 +166,12 @@ private theorem launching_of {c : C} {m m₀ : Machine P} {f : Frame P} {o : Str
 /-- For any code, at any of its launches: a run of statements, a counted loop
 or one with a certificate. The places of both members are selected in the one
 store of the launch, each under its own member's values. -/
-theorem launchesSeparate_of {c : C} {r : LaunchReading P Q T}
-    (own7 : ∀ m₀ f, LaunchingAt c env m₀ f → SeparatesAt J r f.point) (facts : LaunchFactsHold c env J r)
-    (widened : WidenedApartHolds c env J r) : LaunchesSeparate c env J r.views (launchDenotes r) := by
-  intro _ _ _ _ _ _ o n k k' p q x y ne hx hy says
+theorem launchesSeparateAt {c : C} {r : LaunchReading P Q T} {m : Machine P}
+    (own7 : ∀ m₀ f, LaunchingAt c env m₀ f → SeparatesAt J r f.point)
+    (facts : ∀ {o n u f}, Launched c env m o n u f → LaunchFactsHoldAt J r u f)
+    (widened : ∀ {o n u f}, Launched c env m o n u f → WidenedApartHoldsAt J r u f) :
+    SeparationSound J (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) := by
+  intro o n k k' p q x y ne hx hy says
   obtain ⟨launch, lp, l, v, el, hv, sl, selx, ex, x, px, rfl⟩ := hx
   obtain ⟨_, lq, l', v', el', hv', sl', sely, ey, y, qy, rfl⟩ := hy
   have L := launch.choose_spec
@@ -182,8 +184,14 @@ theorem launchesSeparate_of {c : C} {r : LaunchReading P Q T}
       exact ⟨some rels, lower, cl, b, view, steps, h⟩
   obtain ⟨ask, asked⟩ := asked
   refine Bool.eq_false_iff.mpr fun over => Bool.eq_false_iff.mp ?_ (r.keeps _ _ _ _ over)
-  exact (selected_apart (facts _ _ launching) (widened _ _ launching) (own7 _ _ launching)
+  exact (selected_apart (facts L) (widened L) (own7 _ _ launching)
     ⟨ne, lp, lq, asked, el, el'⟩ hv hv' sl sl' ex ey).1 x px y qy
+
+theorem launchesSeparate_of {c : C} {r : LaunchReading P Q T}
+    (own7 : ∀ m₀ f, LaunchingAt c env m₀ f → SeparatesAt J r f.point) (facts : LaunchFactsHold c env J r)
+    (widened : WidenedApartHolds c env J r) : LaunchesSeparate c env J r.views (launchDenotes r) :=
+  fun _ _ _ _ _ _ => launchesSeparateAt (r := r) own7
+    (fun L => facts _ _ (launching_of L)) (fun L => widened _ _ (launching_of L))
 
 /-- No place a member's view writes overlaps a word another member's reads
 find their places through, at any launch, whether or not the site accumulates
@@ -192,11 +200,12 @@ other place selects there, or the base of its range where it selects nothing:
 the judgment does not separate the two. A certificate's relations separate the
 pair in both orders, so the member whose place comes first in one is the lower
 iteration. -/
-theorem launchWordsApart_of {c : C} {r : LaunchReading P Q T}
-    (own7 : ∀ m₀ f, LaunchingAt c env m₀ f → SeparatesAt J r f.point) (facts : LaunchFactsHold c env J r)
-    (widened : WidenedApartHolds c env J r) (spared : WritesSpareWords c env r) :
-    LaunchWordsApart c env J r.views (launchDenotes r) := by
-  intro _ _ _ _ _ _
+theorem launchWordsApartAt {c : C} {r : LaunchReading P Q T} {m : Machine P}
+    (own7 : ∀ m₀ f, LaunchingAt c env m₀ f → SeparatesAt J r f.point)
+    (facts : ∀ {o n u f}, Launched c env m o n u f → LaunchFactsHoldAt J r u f)
+    (widened : ∀ {o n u f}, Launched c env m o n u f → WidenedApartHoldsAt J r u f)
+    (spared : ∀ {o n u f}, Launched c env m o n u f → WritesSpareWordsAt r u f) :
+    PositionReadsApart J (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) := by
   refine ⟨fun o n k k' p q w y ne hw hy writes says => ?_, fun o n k p x w hf => ?_⟩
   · obtain ⟨launch, words⟩ := hw
     obtain ⟨_, stands⟩ := hy
@@ -204,11 +213,11 @@ theorem launchWordsApart_of {c : C} {r : LaunchReading P Q T}
     have launching := launching_of L
     unfold viewsAt at writes says
     rw [LaunchViews.launched_point L] at writes says
-    have notUnder := spared _ _ launching k k' p q w y words stands writes
+    have notUnder := spared L k k' p q w y words stands writes
     obtain ⟨lp, l, v, el, hv, sl, ⟨selx, ex⟩, wl, reads, sel, esel, w, mem, rfl⟩ := words
     obtain ⟨lq, l', v', el', hv', sl', sely, ey, y, qy, rfl⟩ := stands
-    have F := facts _ _ launching
-    have W := widened _ _ launching
+    have F := facts L
+    have W := widened L
     have own := own7 _ _ launching
     have apart : selx.Apart sely := by
       rcases says with h | ⟨cl, b, rels, view, steps, forth, back⟩
@@ -227,7 +236,15 @@ theorem launchWordsApart_of {c : C} {r : LaunchReading P Q T}
     refine Bool.eq_false_iff.mpr fun over => Bool.eq_false_iff.mp ?_ (r.keeps _ _ _ _ over)
     exact (ViewsProof.wordOf sl.held sl.target ex reads esel mem).beside x px
 
-private theorem own7_of {c : Started SiteCode} {r : LaunchReading SourcePt Q T} (own7 : SeparatesAsOwn7 c.code J r)
+theorem launchWordsApart_of {c : C} {r : LaunchReading P Q T}
+    (own7 : ∀ m₀ f, LaunchingAt c env m₀ f → SeparatesAt J r f.point) (facts : LaunchFactsHold c env J r)
+    (widened : WidenedApartHolds c env J r) (spared : WritesSpareWords c env r) :
+    LaunchWordsApart c env J r.views (launchDenotes r) :=
+  fun _ _ _ _ _ _ => launchWordsApartAt (r := r) own7
+    (fun L => facts _ _ (launching_of L)) (fun L => widened _ _ (launching_of L))
+    (fun L => spared _ _ (launching_of L))
+
+theorem own7_at_launch {c : Started SiteCode} {r : LaunchReading SourcePt Q T} (own7 : SeparatesAsOwn7 c.code J r)
     (m₀ : Machine SourcePt) (f : Frame SourcePt) (launching : LaunchingAt c env m₀ f) :
     SeparatesAt J r f.point := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, row⟩ := launching
@@ -238,13 +255,13 @@ private theorem own7_of {c : Started SiteCode} {r : LaunchReading SourcePt Q T} 
 theorem launchesSeparate {c : Started SiteCode} {r : LaunchReading SourcePt Q T} (own7 : SeparatesAsOwn7 c.code J r)
     (facts : LaunchFactsHold c env J r) (widened : WidenedApartHolds c env J r) :
     LaunchesSeparate c env J r.views (launchDenotes r) :=
-  launchesSeparate_of (own7_of own7) facts widened
+  launchesSeparate_of (own7_at_launch own7) facts widened
 
 /-- `launchWordsApart_of` for a source's code with sites, of whichever form. -/
 theorem launchWordsApart {c : Started SiteCode} {r : LaunchReading SourcePt Q T} (own7 : SeparatesAsOwn7 c.code J r)
     (facts : LaunchFactsHold c env J r) (widened : WidenedApartHolds c env J r)
     (spared : WritesSpareWords c env r) : LaunchWordsApart c env J r.views (launchDenotes r) :=
-  launchWordsApart_of (own7_of own7) facts widened spared
+  launchWordsApart_of (own7_at_launch own7) facts widened spared
 
 -- The axioms the theorems depend on, printed where they are built.
 #print axioms launchesSeparate

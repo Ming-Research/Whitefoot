@@ -66,6 +66,18 @@ def named (ms : List (Member SitePlace × Bool)) : List (List (FootAccess SitePl
 #guard (callViews overlapCaseSource).map named == some caseViews
 #guard (callViews operandReadSource).map named == some operandReadViews
 
+-- Compare the actual destinations alongside the judgment on the same pair.
+def writePair (src : Source) : Option (Bool × Bool) := do
+  let ms ← callViews src
+  let [([a], true), ([b], true)] := named ms | none
+  guard (a.use == .write && b.use == .write)
+  let x ← sitePlace? [] 0 0 (← a.place)
+  let y ← sitePlace? [] 0 1 (← b.place)
+  return (x == y, (SiteView.run (ms.map (·.1))).permits (judgesOf overlapCaseParams src ms))
+
+#guard writePair overlapCaseSource == some (false, true)
+#guard writePair sameBindingSource == some (true, false)
+
 -- A node outside the atom's and the call's forms keeps the use its own row
 -- gives and loses only its place: a `place` row's read stays a read, an
 -- `ordinary_let_rhs` row's write a write.
