@@ -150,7 +150,7 @@ theorem plain_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn) (s
             refine List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨m, ?_, rfl⟩))
             unfold heldMoves
             rw [stands]
-            simp [← named, listed, moved]
+            simp [SPt.of_plain caller, ← named, listed, moved]
 
 section Begins
 
