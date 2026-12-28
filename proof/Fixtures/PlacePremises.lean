@@ -13,7 +13,8 @@ and at each cut every conclusion that speaks of the next act, or of the roots th
 decided. Each has to be asked somewhere and to hold wherever it is asked.
 
 The controls change one thing at every cut: references have ended, bindings are emptied,
-versions have values of another type, references name other places. Each conclusion fails
+versions have values of another type, references name other places, the state or the source
+does not say that a reference refers to a run. Each conclusion fails
 somewhere under one of them, so none holds of whatever state there is.
 
 The last program moves a part out of the binding its subscripts read, so its second row
@@ -37,8 +38,11 @@ structure Cut (d : TypeDecls) where
   v : SValuation
   /-- The valuation with the names the act makes. -/
   next : SValuation
-  /-- What the source fixes of the references at the row's position. -/
-  known : List (String × ReferentPlace)
+  /-- The references the source says refer to the whole of a root, with the root, where the
+  state has them at that version still (`State.refersWhole`). -/
+  whole : List (String × String)
+  /-- The other references the source says a place of, with the place. -/
+  within : List (String × ReferentPlace)
   /-- Whether a held value was taken after a run was formed on this edge. -/
   taken : Bool
 
@@ -68,7 +72,10 @@ def cutsOf (later : SValuation) (known : List (String × ReferentPlace)) :
     | some b =>
       let (cuts, stop) := cutsOf later known (n + 1) (st.perform act) acts b (placed next b) (formed || formsRun act)
         (taken || (formed && takesHeld act))
-      ({ st, act, a, v, next, known, taken } :: cuts, stop)
+      let whole := (known.filter fun x => x.2.path.isEmpty && !x.2.run && (st.rootVer x.1).any (st.refersWhole · x.2.root)).map
+        fun x => (x.1, x.2.root)
+      let within := known.filter fun x => !(x.2.path.isEmpty && !x.2.run)
+      ({ st, act, a, v, next, whole, within, taken } :: cuts, stop)
 
 /-- The cuts along the run of a program's `main`, and the acts not taken. -/
 def cutsAlong (text : String) : Except String ((d : TypeDecls) × List (Cut d) × List String) := do
@@ -194,11 +201,11 @@ def says (c : Cut d) : List (String × Option Bool) :=
   let isRun : Option Held → Bool := fun h => match h with
     | some (.range ..) => true
     | _ => false
-  let knownRoots := c.known.filterMap fun (x, p) => do
+  -- What a reference variable holds, where its binding is valid.
+  let holds := fun (x : String) => do
     guard ((c.a.place x).any fun q => σ.refValid c.a.history q.root)
-    let ver ← c.st.rootVer x
-    let h ← contentIn memo ver
-    return (ver, p, h)
+    contentIn memo (← c.st.rootVer x)
+  let wholes := c.whole.filterMap fun (x, root) => (holds x).map (root, ·)
   [("live.valid", through.map (referenceValid c.st c.a c.v ·)),
    ("live.refers", through.map fun _ => c.refers?.isSome),
    ("live.typed", through.map fun _ => match c.held?, c.refers? with
@@ -226,10 +233,9 @@ def says (c : Cut d) : List (String × Option Bool) :=
         selectedPlace σ c.a.store (contentIndex memo) ty h (front.canonical c.st.canon))
         fun front p => (rangeAddress σ c.st c.v (c.st.rangeSource t.root (t.capture.source (c.st.canon ref)))
           (t.capture.below ++ front.canonical c.st.canon)).map Prod.fst == some p),
-   ("known", let roots := knownRoots.filter fun (ver, p, _) => p.path.isEmpty && !p.run && c.st.refersWhole ver p.root
-      if roots.isEmpty then none else some (roots.all fun (_, p, h) =>
-        match c.st.formal? p.root with
-        | none => (c.a.place p.root).any fun q => samePlaces h (.ref q)
+   ("known", if wholes.isEmpty then none else some (wholes.all fun (root, h) =>
+        match c.st.formal? root with
+        | none => (c.a.place root).any fun q => samePlaces h (.ref q)
         | some d => (c.a.capture d).any (samePlaces h))),
    ("captures", let formals := c.st.roots.filterMap fun r => c.st.formal? r.1
       if formals.isEmpty then none else some (formals.all fun d => decide (c.a.capture d = contentIn memo d.capture))),
@@ -249,14 +255,13 @@ def says (c : Cut d) : List (String × Option Bool) :=
       let ref ← c.ref?
       guard (isRun c.held?)
       return (c.st.targetsOf c.st.nodes.length ref).any (·.capture.isRun)),
-   ("held.known", let roots := knownRoots.filter fun (ver, p, h) =>
-        p.path.isEmpty && !p.run && c.st.refersWhole ver p.root && isRun (some h)
-      if roots.isEmpty then none else some (roots.all fun (_, p, h) => c.st.startsInRun (.root p.root) &&
-        runElements c.st memo (.root p.root) == match h with
+   ("held.known", let runs := wholes.filter fun (_, h) => isRun (some h)
+      if runs.isEmpty then none else some (runs.all fun (root, h) => c.st.startsInRun (.root root) &&
+        runElements c.st memo (.root root) == match h with
           | .range _ es _ => some es
           | _ => none)),
-   ("held.place", let runs := knownRoots.filter fun (_, p, h) => !(p.path.isEmpty && !p.run) && isRun (some h)
-      if runs.isEmpty then none else some (runs.all fun (_, p, _) => p.run)),
+   ("held.place", let runs := c.within.filter fun (x, _) => isRun (holds x)
+      if runs.isEmpty then none else some (runs.all fun (_, p) => p.run)),
    ("runs", match c.act with
       | .formRange name _ root path _ (.interval _ lo hi parent) _ => some (c.namesRun name lo hi parent
           (match parent with
@@ -270,8 +275,8 @@ def says (c : Cut d) : List (String × Option Bool) :=
    ("counted", match c.act, c.held? with
       | .lengthOf .., some (.range _ es _) => some (decide (es.length < 2 ^ 64))
       | _, _ => none),
-   ("there", match c.act.place? with
-      | some ⟨.root r, _ :: _⟩ => if (c.st.formal? r).isSome then none else
+   ("there", match c.act with
+      | .measureAt _ r _ _ => if (c.st.formal? r).isSome then none else
           some ((c.a.place r).any fun p => (ownedAt c.a.store p).isSome)
       | _ => none)]
 
@@ -282,6 +287,17 @@ def references (f : Held → Held) (c : Cut d) : Cut d :=
   let change := fun (v : SValuation) => { v with own := fun x => (v.own x).map f }
   { c with v := change c.v, next := change c.next }
 
+/-- The state with no word on what its references refer to: each is a value of its own, which
+is the one it had. -/
+def untold (c : Cut d) : Cut d :=
+  let given := fun (x : String) => match contentIn c.memo x with
+    | some (.owned _) => none
+    | h => h
+  let alone := fun (n : SNode (tracedOf d)) => match n.kind with
+    | .val _ => if (given n.name).isSome then { n with kind := .val .own } else n
+    | .ver _ => n
+  { c with st := { c.st with nodes := c.st.nodes.map alone }, v := { c.v with own := fun x => (given x).or (c.v.own x) } }
+
 def altered : List (String × (Cut d → Cut d)) := [
   ("ended", fun c => { c with a := { c.a with history := (#[] : History) } }),
   ("emptied", fun c => { c with a := { c.a with store := { c.a.store with roots := [] } } }),
@@ -290,9 +306,9 @@ def altered : List (String × (Cut d → Cut d)) := [
     | .ref p ks => .ref (p.below [7]) ks
     | .range b es ks => .range (Place.run (b.toPlace.below [7])) (es.map (·.below [7])) ks
     | _ => h),
-  ("spread", references fun h => match h with
-    | .ref p ks => .range (Place.run p) [p] ks
-    | _ => h),
+  ("unpassed", fun c => { c with a := { c.a with entry := { c.a.entry with roots := [] } } }),
+  ("untold", untold),
+  ("single", fun c => { c with within := c.within.map fun (x, p) => (x, { p with run := false }) }),
   ("shortened", references fun h => match h with
     | .range b es ks => .range b es.tail ks
     | _ => h)]
@@ -310,7 +326,8 @@ def passed : String := program (pairDecl ++
   "  let g = r^;\n  let h = q^.right;\n  let k = part^[2_u64];\n  return h;\n}\n\n")
   ["  let v = array_filled::<u64, 4>(value: 2_u64);", "  let p = make_pair(first: 5_u64);",
    "  let e = work(part: &v[0_u64..4_u64], pair: &p);", "  let w = &v[1_u64..4_u64];", "  let u = &w^[2_u64];",
-   "  let h = u^;", "  let a = v[1_u64..3_u64][0_u64];", "  let b = v[1_u64..4_u64].len;", "  let c = b;"]
+   "  let h = u^;", "  let a = v[1_u64..3_u64][0_u64];", "  let b = v[1_u64..4_u64].len;", "  let c = v.len;",
+   "  let d = c;"]
 
 /-- A part of an array below an element whose root the acts do not know. -/
 def below : String := program
@@ -353,9 +370,9 @@ def mistakes (texts : List String) (controls : List (String × String)) : Except
 
 def controls : List (String × String) := [
   ("live.valid", "ended"), ("live.typed", "emptied"), ("live.selected", "moved"), ("live.passed", "emptied"),
-  ("alike.root", "retyped"), ("alike.through", "retyped"), ("alike.address", "retyped"), ("known", "moved"),
+  ("alike.root", "retyped"), ("alike.through", "unpassed"), ("alike.address", "retyped"), ("known", "moved"),
   ("captures", "moved"), ("parameters.valid", "ended"), ("parameters.typed", "retyped"), ("targets", "retyped"),
-  ("within", "moved"), ("held.run", "spread"), ("held.known", "spread"), ("held.place", "spread"),
+  ("within", "moved"), ("held.run", "untold"), ("held.known", "untold"), ("held.place", "single"),
   ("runs", "shortened"), ("valid", "ended"), ("there", "emptied")]
 
 #eval expectRun "the premises" (· == []) (mistakes [passed, below] controls)
