@@ -965,6 +965,16 @@ records the inputs under which it is selected. -/
 def TargetKept (σ : StateSetting) (st : State σ) (v : SValuation) (ref : String) : Prop :=
   ∀ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] → InputsKept st t.cond
 
+/-- A reference value that no binding of the state holds resolves in the store as one of
+a binding does (`SelectedSource`), and a read through it finds its target
+(`TargetKept`). A read of the length of selected entries asks no more: steps of types
+lead to no such length, so `TemporaryResolves`, which a write asks, does not hold of a
+reference to one. -/
+def TemporarySelects (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store) (ref : String) : Prop :=
+  st.holdersOf ref = [] → ∀ h t ty, contentIn (evalAll σ v st) (st.canon ref) = some h →
+    st.tyOf (st.canon ref) = some t → σ.referent t = some ty →
+      SelectedSource σ st v s ref h ty ∧ TargetKept σ st v ref
+
 /-- The places a reference with a target in the root `root` is taken from, each with its
 type: that of the root, where no parameter's reference gives it, and each that a root with
 a valid binding refers to, where its version has a known place and selects a target in

@@ -61,7 +61,7 @@ selected entries. -/
 theorem selectsSources_of (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (ways : EveryDescribed KeepsWays) :
     EveryDescribed fun R src env start m prior => R.NoLengthReferences src → SelectsSources R src env start m prior := by
   intro R w permits src env start received h free m prior so plain
-  have know := FormalsApart.runsKnown covered formed h
+  have know := FormalsApart.runsKnown covered formed h.static
   have keeps := ways R w permits src env start received h free m prior so
   have none_ : False → TypesStep R src := fun no => no.elim
   have returns := return_points h covered formed free so.execution keeps plain none_
@@ -103,7 +103,7 @@ nor `SourceRootsTyped`. -/
 theorem typesReferents_of (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (ways : EveryDescribed KeepsWays) :
     EveryDescribed fun R src env start m prior => R.NoLengthReferences src → TypesReferents R src env start m prior := by
   intro R w permits src env start received h free m prior so plain
-  have know := FormalsApart.runsKnown covered formed h
+  have know := FormalsApart.runsKnown covered formed h.static
   have keeps := ways R w permits src env start received h free m prior so
   have types : True → TypesStep R src := fun _ => typed_steps know h.accepts
   have returns := return_points h covered formed free so.execution keeps plain types

@@ -95,7 +95,7 @@ theorem called_quiet (h : DescribePremises w permits src env start received)
     {later : List (Machine SourcePt)} (before : (n :: later) <:+ prior) (after : earlier.length < later.length) :
     Quiet act made.trace n.trace ∧ FrameStep.Allocated made act := by
   have good : ∀ n, Reaches (R.started src start received) env (Machine.start (R.started src start received)) n → (w.realized src env start received).Reached n :=
-    fun n reach => (owned_reached h free reach).1
+    fun n reach => (h.runsAt free reach).owned.1
   have within := before.trans sub
   have exn := execution_suffix ms n later ex within
   have inside : (made :: earlier) <:+ (n :: later) := by
@@ -106,7 +106,7 @@ theorem called_quiet (h : DescribePremises w permits src env start received)
   have reached := good made reach
   have plain : ∀ (x : Machine SourcePt) (rest : List (Machine SourcePt)), (x :: rest) <:+ ms → ∀ f, Ready x s f →
       f.readAct = f.act := fun x rest sub' f ready =>
-    read_ready h free (newest_reached (execution_suffix ms x rest ex sub')) ready
+    read_ready (h.runsAt free (newest_reached (execution_suffix ms x rest ex sub'))).toLandsAt ready
   have own : g.act = act := (plain made earlier (row.before.trans sub) g row.ready).symm.trans row.own
   obtain ⟨live, st, found, done, pending, mode, callers, frames⟩ := id row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans found)

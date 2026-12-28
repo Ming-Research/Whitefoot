@@ -9,6 +9,10 @@ subscript and endpoint is a field of the binding whose part moves. A value opera
 evaluated in the first row whole. The arguments of a started call are of this kind, as each
 parameter of its callee is a value parameter [WAIT-3], so what acceptance asks of the acts
 before a start (`State.temporariesKept`) refuses none of these programs.
+
+An ordinary call that borrows an element or a run of a run is refused: the move comes
+between the run and the act that divides it (`Act.divides?`). Nothing here says that the
+draft refuses such a call.
 -/
 
 namespace HeldSubscriptsTesting
