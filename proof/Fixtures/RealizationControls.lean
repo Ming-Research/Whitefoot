@@ -212,6 +212,19 @@ example {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Own
   have there := after.step law known member (.refl _)
   ⟨there.kept.facts.agree, there.kept.facts.share, after.counted law, there.counted law⟩
 
+-- Where the members stand after the launch, the counts there and before it rest
+-- on the readings of that machine and of those before it. Nothing is asked of a
+-- row that runs there next, nor of a machine after it.
+example {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : NodeMap SourcePt Ty}
+    {val : Machine SourcePt → Frame SourcePt → Valuation} {S : Realized D Q Ty}
+    (V : Reading (siteRun false tc pr prog nodeOf val) S) (law : V.Lawful (siteStep false (launchStep + 1)))
+    (checks : S.EntryChecks) (cells : LawfulCells S.tc) (known : V.KnownTo (siteStep false (launchStep + 1)))
+    (past : (siteRun false tc pr prog nodeOf val).Before (Supplied D Q (siteRun false tc pr prog nodeOf val))
+      (siteStep false (launchStep + 1))) :
+    (siteRun false tc pr prog nodeOf val).Before HandlesCountedIn (siteStep false (launchStep + 1)) ∧
+      HandlesCountedIn (siteStep false (launchStep + 1)) :=
+  counts past ⟨S, V, law, checks, cells, known⟩
+
 -- Where the launch is taken, its source has taken nothing and the machine it
 -- leads to is the end of no reading.
 example : NoneTaken (siteStep true launchStep) := by
