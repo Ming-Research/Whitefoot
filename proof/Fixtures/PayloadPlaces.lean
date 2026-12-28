@@ -1,3 +1,4 @@
+import Fixtures.StateCounterexamples
 import Fixtures.StatementInstances
 import Fixtures.DeclaredPlaces
 import Whitefoot.StateJudgments

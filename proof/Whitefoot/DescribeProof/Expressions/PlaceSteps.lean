@@ -4,7 +4,7 @@ import Whitefoot.StatePlaces
 /-!
 # The part a place's steps lead to (part L8, #2200)
 
-A row finds the parts of a place by its parameters (`RowStep`, `RowLeads`), and an
+A row finds the parts of a place by its parameters (`TakesPart`, `RowLeads`), and an
 act by the type of its base (`walkPath`). In a value of the base's type both lead
 to one part (`walk_of_row`), where the setting takes each step as the rows do
 (`StepsSelect`) and two facts about the value hold (`StepsHold`): each offset is
@@ -25,7 +25,7 @@ variable {σ : StateSetting} {prm : RowParams} {src : Source} {idx : String → 
 
 /-- The row takes the place's step `s`, which the acts write as `step`, from the value
 `w` to its part at `p`. A subscript finds its slot by the words the value stores. -/
-def RowStep (prm : RowParams) (src : Source) (idx : String → Option Int) (w : Owned) (s : Tree) : SStep → Path → Prop
+def TakesPart (prm : RowParams) (src : Source) (idx : String → Option Int) (w : Owned) (s : Tree) : SStep → Path → Prop
   | .field f, p => ∃ o t i, s.kids = [.leaf o, .leaf t] ∧ wildStep s = some (.field f) ∧ prm.step src s = some i ∧ p = [i]
   | .payload v f, p => ∃ o t o' t' i, s.kids = [.leaf o, .leaf t, .leaf o', .leaf t'] ∧
       wildStep s = some (.payload v f) ∧ prm.step src s = some i ∧ p = [i]
@@ -39,7 +39,7 @@ def RowStep (prm : RowParams) (src : Source) (idx : String → Option Int) (w : 
 at `q`. -/
 def RowLeads (prm : RowParams) (src : Source) (idx : String → Option Int) : Owned → List Tree → SPath → Path → Prop
   | _, [], path, q => path = [] ∧ q = []
-  | w, s :: rest, path, q => ∃ step tail p more, path = step :: tail ∧ q = p ++ more ∧ RowStep prm src idx w s step p ∧
+  | w, s :: rest, path, q => ∃ step tail p more, path = step :: tail ∧ q = p ++ more ∧ TakesPart prm src idx w s step p ∧
       ∀ c, w.at? p = some c → RowLeads prm src idx c rest tail more
 
 /-! ## What the value has to be -/
@@ -71,7 +71,7 @@ theorem StepsHold.rest {w c : Owned} {ty el : σ.Ty} {s : SStep} {tail : SPath} 
 /-! ## One step -/
 
 theorem walk_one {w c : Owned} {ty el : σ.Ty} {s : SStep} {o : ObservationStep} {p : Path}
-    (at_ : stepAt idx s = some o) (part : ObservationStep.part σ w ty o = some (p, el)) (there : w.at? p = some c) :
+    (at_ : Writes.stepAt idx s = some o) (part : ObservationStep.part σ w ty o = some (p, el)) (there : w.at? p = some c) :
     walkPath σ idx w ty [s] = some (p, el) := by
   rw [walk_cons, at_, Option.bind_some, part, Option.bind_some]
   simp only [there, walkPath, Option.map_some, List.append_nil]
@@ -81,9 +81,9 @@ place's steps are read at. A name the rows read as a measure is no step of their
 (`measures`). -/
 theorem row_step (measures : ∀ s how, prm.measure src s = some how → prm.step src s = none) {w : Owned} {ty : σ.Ty}
     {s : Tree} {rest : List Tree} {step : SStep} {p : Path} (typed : σ.typed w ty = true)
-    (selects : StepsSelect prm src σ ty (s :: rest)) (row : RowStep prm src idx w s step p)
+    (selects : StepsSelect prm src σ ty (s :: rest)) (row : TakesPart prm src idx w s step p)
     (leads : (pathTy σ ty [step]).isSome = true) (holds : StepHolds σ idx w ty step) :
-    ∃ o el, stepAt idx step = some o ∧ ObservationStep.part σ w ty o = some (p, el) ∧ StepsSelect prm src σ el rest := by
+    ∃ o el, Writes.stepAt idx step = some o ∧ ObservationStep.part σ w ty o = some (p, el) ∧ StepsSelect prm src σ el rest := by
   have after : ∀ el wild, wildStep s = some wild → hasNode s.kids "range_tail" = false → pageStep σ ty s = false →
       pathTy σ ty [wild] = some el → StepsSelect prm src σ el rest := by
     intro el wild is plain unpaged leads
@@ -203,7 +203,7 @@ theorem row_step (measures : ∀ s how, prm.measure src s = some how → prm.ste
       simp [pathTy, element] at leads
     | some el =>
       refine ⟨.index z, el, ?_, ?_, after el _ wild plain unpaged ?_⟩
-      · simp [stepAt, offset]
+      · simp [Writes.stepAt, offset]
       · simp only [ObservationStep.part, element, slot]
         rw [path]
       · simp only [pathTy, element, Option.bind_some]
