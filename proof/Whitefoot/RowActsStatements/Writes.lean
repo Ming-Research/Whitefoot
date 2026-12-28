@@ -30,7 +30,7 @@ def WriteStands {σ : StateSetting} (st : State σ) (v : SValuation) (a : Arriva
   | .write root path w _ =>
     referentBinding root = none ∧ (w = .consumed → path = []) ∧ ∀ x, w = .value x → ValueTyped st v x
   | .through ref _ w _ =>
-    w ≠ .consumed ∧ referenceValid st a v ref = true ∧ TemporaryResolves σ st v a.store ref ∧
+    w ≠ .consumed ∧ referenceValid st a v ref = true ∧ TemporaryResolves σ st v a ref ∧
       ∀ x, w = .value x → ValueTyped st v x
   | .declare _ _ x _ => ValueTyped st v x
   | _ => True

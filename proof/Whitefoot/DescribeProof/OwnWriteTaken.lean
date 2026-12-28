@@ -78,6 +78,12 @@ theorem event_of {st : State σ} {memo : List (String × Option Held)} {h : Opti
     rw [none_]
     rfl
 
+/-- What a write of the function's own leaves is of the type of its place. -/
+def _root_.Kernel.Act.Leaves (st : State σ) (h : Option Held) : Act σ → Prop
+  | .write root path _ _ => LeavesTyped σ (st.versionType root path) h
+  | .through ref path _ _ => LeavesTyped σ (((st.tyOf (st.canon ref)).bind σ.referent).bind (pathTy σ · path)) h
+  | _ => True
+
 /-- An act that says of what type the value it writes is writes a known value. -/
 theorem known_of_typed {st : State σ} {base ver : String} {path : SPath} {w : WriteKind}
     (typed : (Act.write base path w ver : Act σ).WritesTyped st ∨ (Act.through base path w ver : Act σ).WritesTyped st) :
@@ -126,7 +132,7 @@ theorem change_act (K : RowFacts R w permits src env start received m prior s f 
     (placed : RootsPlaced R src m prior s f a) (known : act.WritesTyped st) {v : SValuation} (hv : held v)
     (cover : CoversUnder (R.setting src) st a v) {p : Place} {h : Option Held} (at_ : WrittenAt st v a p h act)
     (stands : WriteStands st v a act) {store : Store} (put : a.store.put p h = some store)
-    (constant : act.writes = true → h.isSome = true → p.root.isConstant = false)
+    (leaves : act.Leaves st h) (constant : act.writes = true → h.isSome = true → p.root.isConstant = false)
     {a1 : ArrivalAt (R.setting src)} (stored : a1.store = store) (entry : a1.entry = a.entry)
     (place : a1.place = a.place) (took : a1.took = a.took)
     (typed : StoreTyped (R.setting src) (st.perform act) a1)
@@ -143,7 +149,7 @@ theorem change_act (K : RowFacts R w permits src env start received m prior s f 
     have attributed : attributedWrite st a root p true = true := by simp only [attributedWrite, none_]
     refine ⟨p, h, by simp only [formalValid, none_, Option.all_none], at_.1, at_.2, put, ⟨entry, place, took,
       kept_constants put ?_⟩, attributed, write_apart K outside on placed hv cover rfl at_ rfl put attributed, typed, ?_,
-      by simp only [leadsAlike, none_, Option.isNone_none, Bool.true_or]⟩
+      by simp only [leadsAlike, none_, Option.isNone_none, Bool.true_or], leaves⟩
     · rw [value_place placed own] at hp0
       cases hp0
       rw [root_]
@@ -169,7 +175,7 @@ theorem change_act (K : RowFacts R w permits src env start received m prior s f 
     have attributed := attributed_through K on hv cover wf formed at_ into put
     refine ⟨t, p, h, listed, selected, only, valid, goes, gives, put,
       ⟨entry, place, took, kept_constants put (constant rfl value)⟩, attributed,
-      write_apart K outside on placed hv cover rfl at_ into put attributed, typed, ?_, resolves⟩
+      write_apart K outside on placed hv cover rfl at_ into put attributed, typed, ?_, resolves, leaves⟩
     rw [event_of gives wrote]
     exact after
   | declare y root x ver =>
@@ -234,7 +240,7 @@ theorem change_taken (K : RowFacts R w permits src env start received m prior s 
     {act : Act (R.setting src)} {held : SValuation → Prop} {acc : List RowEvent}
     (row : InRow R src m prior s f acc [act] st a held) (known : act.WritesTyped st) {p : Place} {h : Option Held}
     {store : Store} (written : ∀ v, held v → CoversUnder (R.setting src) st a v →
-      WrittenAt st v a p h act ∧ WriteStands st v a act)
+      WrittenAt st v a p h act ∧ WriteStands st v a act ∧ act.Leaves st h)
     (makes : act.writes = true →
       ∃ t, RowMakes strand.reach (Code.rowAt (R.code src) f.point f.act) m.store acc p h t)
     (put : a.store.put p h = some store)
@@ -259,8 +265,8 @@ theorem change_taken (K : RowFacts R w permits src env start received m prior s 
     obtain ⟨H, after, chosen⟩ := history_chosen reads st a p h now roots
     refine ⟨{ a with store := store, history := H }, _, FormsProof.taken_here fun v hv cover => ?_, rfl, rfl,
       fun t row keeps => ?_⟩
-    · obtain ⟨at_, stands⟩ := written v hv cover
-      exact change_act K outside on placed known hv cover at_ stands put
+    · obtain ⟨at_, stands, leaves⟩ := written v hv cover
+      exact change_act K outside on placed known hv cover at_ stands put leaves
         (fun own value => by
           obtain ⟨t, row⟩ := makes own
           exact makes_no_constant row value) rfl rfl rfl rfl (typed v hv cover _ rfl rfl rfl) (after _ rfl)

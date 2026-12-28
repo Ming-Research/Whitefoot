@@ -110,12 +110,19 @@ def arrayCells : TypeCells Whitefoot.Ty where
   segmentExtent _ _ _ := none
   segmented _ := false
   handle _ := false
-  primitive _ := false
+  primitive ty := match ty with
+    | .int _ => true
+    | _ => false
   scalar _ v := v.isInt 64 false
   releaseAction _ := false
   word := .int .u64
   size _ := none
   noValue _ := false
+
+theorem arrayCells_lawful : LawfulCells arrayCells :=
+  ⟨fun _ _ _ _ _ _ _ _ _ _ h => h, fun _ _ _ _ => ⟨fun _ h => h, fun _ _ _ _ h => h⟩, fun _ _ => rfl,
+    fun _ h => absurd h (Nat.lt_irrefl 0), fun _ h => absurd h Bool.false_ne_true, fun _ _ => ⟨rfl, rfl⟩, rfl,
+    fun _ h => absurd h Bool.false_ne_true, fun _ => rfl⟩
 
 /-- What chapter 11 reads of the fragment and of the types a source declares,
 beside part L7's `fragmentSettingOf`. -/

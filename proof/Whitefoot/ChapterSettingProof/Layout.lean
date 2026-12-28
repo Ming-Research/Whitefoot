@@ -925,25 +925,37 @@ theorem slots_beside (ty el : MT) (a : Owned) (k : Option String) (z : Int)
     obtain ⟨i, rfl, ne⟩ := lookupPaths_words hd'
     exact pathsApart_ne (Ne.symm ne) _ _
 
+/-- A part of a value is of a type of values, which is no projection's. -/
+theorem part_owned (ty el : MT) (part : (∃ f i, I.chapterSetting.field ty f = some (i, el)) ∨
+      (∃ vn f i, I.chapterSetting.payloadField ty vn f = some (i, el)) ∨ I.chapterSetting.element ty = some el) :
+    (∃ t, el = .owned t) ∧ el.isRun = false := by
+  have each : ∀ {t : Ty}, partMode t = some el → (∃ t, el = .owned t) ∧ el.isRun = false := fun h =>
+    ⟨⟨_, (partMode_some h).1⟩, (partMode_some h).2⟩
+  cases ty with
+  | owned t =>
+    rcases part with ⟨f, i, h⟩ | ⟨vn, f, i, h⟩ | h
+    · obtain ⟨_, _, _, h⟩ := field_spec h
+      obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+      exact each h
+    · obtain ⟨_, _, _, _, _, _, _, h⟩ := payload_spec h
+      obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+      exact each h
+    · obtain ⟨_, _, _, h⟩ := element_spec h
+      exact each h
+  | _ => rcases part with ⟨_, _, h⟩ | ⟨_, _, _, h⟩ | h <;> cases h
+
 theorem part_slots (ty el : MT) (part : (∃ f i, I.chapterSetting.field ty f = some (i, el)) ∨
       (∃ vn f i, I.chapterSetting.payloadField ty vn f = some (i, el)) ∨ I.chapterSetting.element ty = some el)
     (_ : (I.chapterSetting.element el).isSome = true) : I.chapterSetting.slotsPath el ≠ [] := by
-  have run : el.isRun = false := by
-    cases ty with
-    | owned t =>
-      rcases part with ⟨f, i, h⟩ | ⟨vn, f, i, h⟩ | h
-      · obtain ⟨_, _, _, h⟩ := field_spec h
-        obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-        exact (partMode_some h).2
-      · obtain ⟨_, _, _, _, _, _, _, h⟩ := payload_spec h
-        obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-        exact (partMode_some h).2
-      · obtain ⟨_, _, _, h⟩ := element_spec h
-        exact (partMode_some h).2
-    | _ => rcases part with ⟨_, _, h⟩ | ⟨_, _, _, h⟩ | h <;> cases h
   show (if el.isRun then [] else [Layout.slots]) ≠ []
-  rw [run]
+  rw [(part_owned ty el part).2]
   exact fun h => by cases h
+
+theorem part_no_referent (ty el : MT) (part : (∃ f i, I.chapterSetting.field ty f = some (i, el)) ∨
+      (∃ vn f i, I.chapterSetting.payloadField ty vn f = some (i, el)) ∨ I.chapterSetting.element ty = some el) :
+    I.chapterSetting.referent el = none := by
+  obtain ⟨⟨t, rfl⟩, _⟩ := part_owned ty el part
+  rfl
 
 /-! ## The projection of a range -/
 

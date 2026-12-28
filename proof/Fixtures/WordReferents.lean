@@ -125,7 +125,7 @@ theorem word_ne_nil {ty : σ.Ty} {w : Owned} {m : String} {z : Path} (word : σ.
 
 /-- The entry with `p` at the length is not one an activation begins with. -/
 theorem not_led : ¬ ArgumentsLed σ sig entered := by
-  rintro ⟨types, _, led⟩
+  rintro ⟨⟨types, _, led⟩, _⟩
   have array := led "r" (T.ref (T.arr u64)) (pl "r") (.ref (pl "obj")) (T.arr u64) (.tail _ (.head _))
     (by decide +kernel) (by decide +kernel) rfl (pl "obj", T.arr u64) (.head _)
   have root : types (pl "obj").root = some (T.arr u64) := by
@@ -148,5 +148,27 @@ theorem element_led : PlaceLed σ (fun _ => some (T.arr u64)) entered.store ((pl
   have way : TypeLeads σ (tagsAt entered.store ⟨(pl "obj").root, []⟩) (T.arr u64)
       (σ.toRelSetting.slotPath (T.arr u64) 0 ++ []) u64 := .cons _ _ _ _ (.slot 0 u64 rfl) (.nil _ _)
   exact ⟨T.arr u64, rfl, way⟩
+
+/-! ## A run passed for a parameter -/
+
+def runSig : EntrySig σ :=
+  { fn := "f", params := ([("r", T.ref (T.projection u64), true)] : List (String × T × Bool)),
+    ctx := { params := ([("r", T.ref (T.projection u64))] : List (String × T)) },
+    contract := { params := ["r"], result := "result", requires := [], ensures := [] } }
+
+/-- An entry whose parameter was passed the elements `es` of an array. -/
+def passed (es : List Place) : ArrivalAt σ :=
+  let s := storeOf [("r", .range (pl "obj").run es), ("obj", .owned (arrV [1, 2]))]
+  { store := s, entry := s, history := ([rootOf "r"] : List Root), took := fun _ => none,
+    place := fun x => some (if x == "r^" then pl "obj" else pl x) }
+
+/-- The array is no element of a run of its own elements. -/
+theorem whole_not_led : ¬ ArgumentsLed σ runSig (passed [pl "obj"]) := fun led =>
+  absurd (led.2 "r" (T.ref (T.projection u64)) (pl "r") (pl "obj").run [pl "obj"] [] (T.projection u64) (.head _)
+    (by decide +kernel) (by decide +kernel) rfl (pl "obj") (.head _)).2 (by decide +kernel)
+
+-- Each of its slots is one.
+#guard [0, 1].all fun k => (slotUnder σ (T.projection u64) (((pl "obj").below [Layout.slots, k]).path.drop
+  (pl "obj").path.length)).isSome
 
 end WordReferents

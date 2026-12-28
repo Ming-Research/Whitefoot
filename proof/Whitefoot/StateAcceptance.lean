@@ -163,13 +163,15 @@ It accepts one beside another function's const generic or another module's
 constant of its spelling, so the reader has to give those constants names no
 binding has (`ChapterInput.consts`), or this refuses a program the specification
 accepts. The same is asked of a start, which writes nothing: WAIT-3 passes every
-argument by value. -/
+argument by value. The acts use no reference they could have ended
+(`State.temporariesKept`), which is asked here for a start, whose acts no edge into a
+point has. -/
 def unformedCalls (c : SrcCode σ) (states : List (SPt × State σ)) : List (SPt × String) :=
   (c.continuations ++ c.starts).filterMap fun (p, before, info) =>
     let formed := (states.lookup p).any fun st =>
       let here := st.applyAll before
       st.actsFormed before && info.argumentsFormed here && writesRecorded c p here info &&
-        here.bindingsApart (here.names.map (·.1))
+        (here.bindingsApart (here.names.map (·.1)) && st.temporariesKept [] before)
     if formed then none else some (p, info.callee)
 
 /-- The points whose state a step does not give: the transfer into the point

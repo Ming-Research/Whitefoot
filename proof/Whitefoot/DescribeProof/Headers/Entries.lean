@@ -43,11 +43,11 @@ theorem input_selects (select : SelectsReferences R src env start m prior) (type
   have there := types s act p a inputs ⟨a, traced, Or.inl rfl⟩ st acts acts [] transfer state
     (List.append_nil _).symm a' out taken v hv covers
   refine ⟨fun r ver hr known => held r ver (StateProof.mem_of_lookup _ hr) known,
-    fun r ver q g t ty hr hq valid hg ht href known reads => ?_⟩
+    fun r ver q g t ty hr hq valid hg ht href known _ => ?_⟩
   have mem : (r, ver) ∈ (st.applyAll acts).roots := StateProof.mem_of_lookup _ hr
-  exact ⟨(source r ver q g t ty mem hq valid hg ht href known reads).1,
-    slots r ver q g t ty mem hq valid hg ht href known reads,
-    counted r ver q g t ty mem hq valid hg ht href known reads,
+  exact ⟨(source r ver q g t ty mem hq valid hg ht href known).1,
+    slots r ver q g t ty mem hq valid hg ht href known,
+    counted r ver q g t ty mem hq valid hg ht href known,
     there r ver q g t ty mem hq valid hg ht href known⟩
 
 end DescribeProof.Headers
@@ -107,7 +107,7 @@ theorem joinsAndEntries : JoinsAndEntries := by
       (input_selects select types transfer state way.1 taken hv covers)
       (led.goesOn s f ready arrives q p e acts eacts i st est a a' inputs out into next stateE state taken way v hv covers)
       (named.goesOn s f ready arrives q p e acts eacts i st est a a' inputs out into next stateE state taken way v hv
-        covers)
+        covers previous earlier run unwritten keeps)
 
 /-- `JoinsAndHeaders` from what the parts leave open. -/
 theorem joinsAndHeaders_of (ways : WaysKept) (references : ReferencesSelect) (referents : ReferentsTyped)

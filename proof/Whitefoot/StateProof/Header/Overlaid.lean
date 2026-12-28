@@ -41,7 +41,7 @@ theorem room_differs {N R : PlaceSet} (closed : ∀ r s, N r → N (r ++ s)) {h 
     · next hc =>
       cases hs : w.setAt q (some (.agg hp t (ps.withRoom (qs.length - ps.length)))) with
       | none => exact d
-      | some z => exact d.grow closed named hw hs hc.2.2.2
+      | some z => exact d.grow closed named hw hs hc.2.2
     · exact d
   · exact d
 
@@ -323,10 +323,10 @@ def SomeAt (h : Owned) (p : Path) (hp : Bool) (t : Nat) (x : Owned) : Prop :=
 
 /-- A sequence as long as the other's stays so, and a listed window's becomes
 so. -/
-theorem place_long {h w : Owned} (projected : Bool) (ty : σ.Ty) (c : ChangedPlace) {p : Path} {hp : Bool} {t : Nat}
-    {ps qs : Parts} (hw : w.at? p = some (.agg hp t ps)) (hh : h.at? p = some (.agg hp t qs)) (plain : w.unmapped p = true)
+theorem place_long {h w : Owned} (projected : Bool) (ty : σ.Ty) (c : ChangedPlace) {p : Path} {hp hp' hp1 : Bool} {t : Nat}
+    {ps qs : Parts} (hw : w.at? p = some (.agg hp t ps)) (hh : h.at? p = some (.agg hp' t qs)) (plain : w.unmapped p = true)
     (long : qs.length ≤ ps.length ∨ (p ∈ c.roomsIn σ projected w ty ∧ p ≠ [])) {rs : Parts}
-    (hz : (overlayPlace σ projected w h ty c).at? p = some (.agg hp t rs)) : qs.length ≤ rs.length := by
+    (hz : (overlayPlace σ projected w h ty c).at? p = some (.agg hp1 t rs)) : qs.length ≤ rs.length := by
   have shaped : ∀ {x y : Owned}, shapeAt (some y) p = shapeAt (some x) p → ∀ {ps : Parts}, x.at? p = some (.agg hp t ps) →
       ∃ ps', y.at? p = some (.agg hp t ps') ∧ ps'.length = ps.length := by
     intro x y e ps hx
@@ -347,7 +347,7 @@ theorem place_long {h w : Owned} (projected : Bool) (ty : σ.Ty) (c : ChangedPla
         have same : roomFrom h x p = x := by
           unfold roomFrom
           rw [e, hh]
-          exact ite_eq_right fun hc => absurd hc.2.2.1 (by omega)
+          exact ite_eq_right fun hc => absurd hc.2.1 (by omega)
         exact .inr ⟨ps, by rw [same]; exact e, l⟩
       · obtain ⟨ps', h1, h2⟩ := shaped (room_shape e') e
         exact .inr ⟨ps', h1, by omega⟩
@@ -403,7 +403,7 @@ theorem place_long {h w : Owned} (projected : Bool) (ty : σ.Ty) (c : ChangedPla
       have made : roomFrom h x p = z := by
         unfold roomFrom
         rw [e, hh]
-        exact (ite_eq_left ⟨rfl, rfl, Nat.lt_of_not_le l, u⟩).trans (by rw [hz]; rfl)
+        exact (ite_eq_left ⟨rfl, Nat.lt_of_not_le l, u⟩).trans (by rw [hz]; rfl)
       rw [made]
       cases p with
       | nil => exact absurd rfl ne
@@ -463,7 +463,7 @@ theorem place_roomy (laws : StateLaws σ) {cs : List ChangedPlace} {c : ChangedP
     (takes : TakesAt (namedAt σ cs projected ty) w h) (before : Roomy (roomsAt σ cs projected ty) w h) :
     Roomy (roomsAt σ (c :: cs) projected ty) (overlayPlace σ projected w h ty c) h := by
   have hc := Bool.eq_false_iff.2 (List.any_eq_false.1 hc c List.mem_cons_self)
-  intro p hp t rs qs room r1 r2 hz hh
+  intro p hp hp' t rs qs room r1 r2 hz hh
   have same : (overlayPlace σ projected w h ty c).at? p = h.at? p → qs.length ≤ rs.length := fun e => by
     rw [hz, hh] at e
     cases e
@@ -496,7 +496,7 @@ theorem place_roomy (laws : StateLaws σ) {cs : List ChangedPlace} {c : ChangedP
       refine .inr ⟨named_roomsIn laws atRoom r, fun h0 => rooms_ne_nil laws atRoom ?_⟩
       rw [h0]
       rfl
-    · exact .inl (before p hp t ps qs ⟨d', hd, atRoom⟩ r r2 hw hh)
+    · exact .inl (before p hp hp' t ps qs ⟨d', hd, atRoom⟩ r r2 hw hh)
   · rw [hz] at e
     cases e
 
@@ -538,12 +538,12 @@ theorem overlay_takes (laws : StateLaws σ) {cs : List ChangedPlace} (hc : cs.an
           · exact .inr (.inl h)
           · exact .inl h
           · exact .inr (.inr h)
-      refine ⟨fun p n => h3 p ?_, fun p hp t ps qs n => h4 p hp t ps qs ?_⟩
+      refine ⟨fun p n => h3 p ?_, fun p hp hp' t ps qs n => h4 p hp hp' t ps qs ?_⟩
       · obtain ⟨d, hd, n⟩ := n
         exact ⟨d, (order d).2 hd, n⟩
       · obtain ⟨d, hd, n⟩ := n
         exact ⟨d, (order d).2 hd, n⟩
-  have := all cs [] o (by simpa using plain) (fun p ⟨_, hd, _⟩ => nomatch hd) (fun p _ _ _ _ ⟨_, hd, _⟩ => nomatch hd)
+  have := all cs [] o (by simpa using plain) (fun p ⟨_, hd, _⟩ => nomatch hd) (fun p _ _ _ _ _ ⟨_, hd, _⟩ => nomatch hd)
   rw [List.append_nil] at this
   exact this
 

@@ -1,5 +1,6 @@
 import Whitefoot.ChapterSettingProof.Parts
 import Whitefoot.OwnProofs.RowSteps
+import Whitefoot.StateProof.Beside
 
 /-!
 # What the fit of a value says of it in the chapters' setting
@@ -590,6 +591,78 @@ theorem proper_of_fits : ∀ (n : Nat) (t : Ty) (v : Owned), fitsF I.cells n t v
 theorem proper_of_typed {w : Owned} {t : Ty} (typed : I.typed w (.owned t) = true) :
     I.proper (w.size + 1) t w = true :=
   proper_of_fits _ t w typed
+
+/-! ## Maps -/
+
+/-- A typed value is no map, and what a type with elements keeps at its slots is a
+sequence. Only a `Map` keeps a map there, and it has no elements. -/
+theorem parts_unmapped (ty : MT) (w : Owned) (typed : I.chapterSetting.typed w ty = true) :
+    (∀ m, w ≠ .keyed m) ∧ ∀ (el : MT) (k : Nat), I.chapterSetting.element ty = some el →
+      w.unmapped (I.chapterSetting.toRelSetting.slotPath ty k) = true := by
+  cases ty with
+  | owned t =>
+    have fit : I.proper (w.size + 1) t w = true := proper_of_typed typed
+    have plain : ∀ m, w ≠ .keyed m := by
+      rintro m rfl
+      cases fit
+    refine ⟨plain, fun el k at_ => ?_⟩
+    have at_ : I.element (.owned t) = some el := at_
+    obtain ⟨_, e, elem, _⟩ := element_spec at_
+    have unkeyed : I.cells.keyed t = false := by
+      cases keyed : I.cells.keyed t with
+      | false => rfl
+      | true => simp [element, keyed] at at_
+    have sequence : ∀ m, w.at? [Layout.slots] ≠ some (.keyed m) := by
+      intro m held
+      cases w with
+      | keyed s => exact plain s rfl
+      | agg heap tag parts =>
+        unfold proper at fit
+        simp only [elem, unkeyed] at fit
+        rw [Bool.and_eq_true] at fit
+        have inner := fit.2
+        cases parts with
+        | nil => simp [Owned.at?, Parts.get?] at held
+        | vacant r => cases inner
+        | full x r =>
+          cases r with
+          | nil => simp [Owned.at?, Parts.get?, Layout.slots] at held
+          | vacant r => cases inner
+          | full y r =>
+            cases r with
+            | nil => simp [Owned.at?, Parts.get?, Layout.slots] at held
+            | vacant r => cases inner
+            | full z r =>
+              cases r with
+              | nil => simp [Owned.at?, Parts.get?, Layout.slots] at held
+              | vacant r => cases inner
+              | full s r =>
+                cases s with
+                | keyed s => cases inner
+                | agg h k slots => simp [Owned.at?, Parts.get?, Layout.slots] at held
+                | _ => cases inner
+      | _ => simp [Owned.at?] at held
+    have path : I.chapterSetting.toRelSetting.slotPath (.owned t) k =
+        (if (MT.owned t).isRun then [] else [Layout.slots]) ++ [k] := rfl
+    rw [path]
+    refine StateProof.unmapped_iff.2 fun x r eq ne m held => ?_
+    cases x with
+    | nil =>
+      rw [StateProof.Writes.at_nil] at held
+      exact plain m (Option.some.inj held)
+    | cons i x =>
+      split at eq
+      · have eq : [k] = i :: (x ++ r) := eq
+        exact ne (List.append_eq_nil_iff.1 (List.cons.inj eq).2.symm).2
+      · cases x with
+        | nil =>
+          have eq : [Layout.slots, k] = i :: r := eq
+          rw [← (List.cons.inj eq).1] at held
+          exact sequence m held
+        | cons j x =>
+          have eq : [Layout.slots, k] = i :: j :: (x ++ r) := eq
+          exact ne (List.append_eq_nil_iff.1 (List.cons.inj (List.cons.inj eq).2).2.symm).2
+  | _ => cases typed
 
 /-! ## Variants -/
 

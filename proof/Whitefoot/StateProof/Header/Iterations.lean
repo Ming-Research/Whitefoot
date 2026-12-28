@@ -666,12 +666,12 @@ theorem mix_inRange {o x z : Owned} (h : Mix o x z) (t : σ.Ty) (ho : inTypeRang
     intro a hs ha
     refine (inRange_tag t ?_).symm.trans ha
     cases hs with
-    | agg hp tg ps qs _ => exact Or.inl ⟨tg, rfl, rfl⟩
+    | agg _ _ tg ps qs _ => exact Or.inl ⟨tg, rfl, rfl⟩
     | keyed m n => exact Or.inr ⟨m, n, rfl, rfl⟩
   cases h with
   | left => exact ho
   | right => exact hx
-  | parts _ _ _ head _ _ _ => exact head.elim (fun h => of h ho) (fun h => of h hx)
+  | parts _ _ _ head _ _ _ _ => exact head.elim (fun h => of h ho) (fun h => of h hx)
 
 /-- An overlay lies in the range of each type both its contents lie in the
 range of. -/

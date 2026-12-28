@@ -404,6 +404,11 @@ import Fixtures.WaitingArrivals
 import Fixtures.JoinRootsTesting
 import Fixtures.SelectedReferencesTesting
 import Fixtures.SelectedReferences
+import Fixtures.RunSlots
+import Fixtures.SavedPlaces
+import Fixtures.SavedStorage
+import Fixtures.OlderVersionRuns
+import Fixtures.SavedWindow
 import Fixtures.JoinInputs
 import Fixtures.TemporaryBases
 import Fixtures.TemporaryReferences
@@ -475,10 +480,13 @@ import Fixtures.HandleTypes
 import Fixtures.TailTransfers
 import Fixtures.ReferentTypes
 import Fixtures.ReplacedSlots
+import Fixtures.SelectedRuns
 import Fixtures.WordReferents
 import Fixtures.StoreWays
 import Fixtures.LedAlike
 import Fixtures.EndedTemporaries
+import Fixtures.TemporaryWays
+import Fixtures.WrittenValues
 import Fixtures.FoundReads
 import Fixtures.EndedTemporariesTesting
 import Fixtures.KeptWays

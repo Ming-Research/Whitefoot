@@ -1,3 +1,4 @@
+import Whitefoot.StateProof.Header.JoinedLocations
 import Whitefoot.DescribeProof.ClauseReads.RootsSites
 import Whitefoot.StateProof.Header.Binder
 import Whitefoot.StateProof.Measures
@@ -180,27 +181,33 @@ theorem invariant_quiet (laws : StateLaws σ) (derives : State σ → Obligation
     · exact ⟨Quiet.refl st, w⟩
   exact made.1.trans (readMeasures_more laws made.2).quiet
 
-/-! ## A loop's counter -/
+/-! ## A loop's counter and reference summaries -/
 
 /-- The counter takes its next value from its own root. -/
 def OwnNext (h : HeaderInfo) : Prop := ∀ b, h.counted = some b → b.next = b.root
+
+/-- The source supplies the counter and starts with no locations.
+The same induction tracks the shape of every summary added by a round. -/
+def HeaderShape (h : HeaderInfo) : Prop := OwnNext h ∧ SavedInput.NoSuffix h
 
 section Function
 
 variable {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : SourceFn}
 
-theorem opened_next {q : SPos} {head : SourcePt} {edges : List (SymEdge σ)} {o : OpenHeader σ}
-    (h : headerOf prm sp src f q head edges = some o) : OwnNext o.info := by
+theorem opened_shape {q : SPos} {head : SourcePt} {edges : List (SymEdge σ)} {o : OpenHeader σ}
+    (h : headerOf prm sp src f q head edges = some o) : HeaderShape o.info := by
   unfold headerOf at h
   split at h
   · dsimp only at h
     split at h
     · obtain rfl := Option.some.inj h
+      refine ⟨?_, fun _ _ mem => by cases mem⟩
       intro b eq
       cases eq
     · split at h
       · split at h
         · obtain rfl := Option.some.inj h
+          refine ⟨?_, fun _ _ mem => by cases mem⟩
           intro b eq
           obtain rfl := Option.some.inj eq
           rfl
@@ -210,10 +217,10 @@ theorem opened_next {q : SPos} {head : SourcePt} {edges : List (SymEdge σ)} {o 
 
 /-- What the source gives each header, and the header the table has where the
 settled ones do. -/
-theorem part_next {settled : List (SPt × HeaderInfo)} (own : ∀ x ∈ settled, OwnNext x.2) {edges : List (SymEdge σ)}
+theorem part_shape {settled : List (SPt × HeaderInfo)} (own : ∀ x ∈ settled, HeaderShape x.2) {edges : List (SymEdge σ)}
     {chains : List (EdgeChain σ)} {q : SPos} {part : HeaderPart σ}
     (h : headerPartOf prm sp src f settled edges chains q = some part) :
-    OwnNext part.2.2.2.2.2.info ∧ OwnNext part.2.2.1.2.1 := by
+    HeaderShape part.2.2.2.2.2.info ∧ HeaderShape part.2.2.1.2.1 := by
   unfold headerPartOf at h
   dsimp only at h
   split at h
@@ -224,7 +231,7 @@ theorem part_next {settled : List (SPt × HeaderInfo)} (own : ∀ x ∈ settled,
       rw [opened] at h
       simp only [Option.bind_eq_bind, Option.bind_some, Option.some.injEq] at h
       subst h
-      have next := opened_next opened
+      have next := opened_shape opened
       refine ⟨next, ?_⟩
       dsimp only
       cases found : settled.lookup ({ fn := f.name, pos := q, tag := "header" } : SPt) with
@@ -232,8 +239,8 @@ theorem part_next {settled : List (SPt × HeaderInfo)} (own : ∀ x ∈ settled,
       | some info => exact own _ (Formed.mem_of_lookup _ _ _ found)
   · cases h
 
-theorem built_next {settled : List (SPt × HeaderInfo)} (own : ∀ x ∈ settled, OwnNext x.2) :
-    ∀ x ∈ (buildFn prm sp src f settled).headers, OwnNext x.2.info := by
+theorem built_shape {settled : List (SPt × HeaderInfo)} (own : ∀ x ∈ settled, HeaderShape x.2) :
+    ∀ x ∈ (buildFn prm sp src f settled).headers, HeaderShape x.2.info := by
   intro x mem
   unfold buildFn at mem
   cases entry : sp.entry f with
@@ -244,17 +251,18 @@ theorem built_next {settled : List (SPt × HeaderInfo)} (own : ∀ x ∈ settled
     rw [entry] at mem
     obtain ⟨part, hp, rfl⟩ := List.mem_map.1 mem
     obtain ⟨q, _, found⟩ := List.mem_filterMap.1 hp
-    exact (part_next own found).1
+    exact (part_shape own found).1
 
 /-- The rounds that settle the headers leave their counters as they are. -/
-theorem round_next {c : FnCode σ} {gone : List (SPt × String)} {hs : List (SPt × HeaderInfo)}
-    (own : ∀ x ∈ hs, OwnNext x.2) : ∀ x ∈ c.joinRound gone hs, OwnNext x.2 := by
+theorem round_shape {c : FnCode σ} {gone : List (SPt × String)} {hs : List (SPt × HeaderInfo)}
+    (own : ∀ x ∈ hs, HeaderShape x.2) : ∀ x ∈ c.joinRound gone hs, HeaderShape x.2 := by
   intro x mem
+  refine ⟨?_, SavedInput.round_shapes c gone (fun y hy => (own y hy).2) x mem⟩
   obtain ⟨⟨H, info⟩, hy, rfl⟩ := List.mem_map.1 mem
-  exact own (H, info) hy
+  exact (own (H, info) hy).1
 
-theorem rounds_next {c : FnCode σ} {gone : List (SPt × String)} : ∀ (n : Nat) (hs out : List (SPt × HeaderInfo)),
-    c.rounds gone n hs = some out → (∀ x ∈ hs, OwnNext x.2) → ∀ x ∈ out, OwnNext x.2
+theorem rounds_shape {c : FnCode σ} {gone : List (SPt × String)} : ∀ (n : Nat) (hs out : List (SPt × HeaderInfo)),
+    c.rounds gone n hs = some out → (∀ x ∈ hs, HeaderShape x.2) → ∀ x ∈ out, HeaderShape x.2
   | 0, _, _, h, _ => by cases h
   | n + 1, hs, out, h, own => by
     unfold FnCode.rounds at h
@@ -262,12 +270,12 @@ theorem rounds_next {c : FnCode σ} {gone : List (SPt × String)} : ∀ (n : Nat
     split at h
     · obtain rfl := Option.some.inj h
       exact own
-    · exact rounds_next n _ out h (round_next own)
+    · exact rounds_shape n _ out h (round_shape own)
 
-theorem settle_next {c : FnCode σ} {s : Nat} {hs : List (SPt × HeaderInfo)} (h : c.settle s = some hs)
-    (own : ∀ x ∈ c.headers, OwnNext x.2.info) : ∀ x ∈ hs, OwnNext x.2 := by
+theorem settle_shape {c : FnCode σ} {s : Nat} {hs : List (SPt × HeaderInfo)} (h : c.settle s = some hs)
+    (own : ∀ x ∈ c.headers, HeaderShape x.2.info) : ∀ x ∈ hs, HeaderShape x.2 := by
   have start : ∀ x ∈ c.headers.map (fun (x : SPt × OpenHeader σ) => (x.1, x.2.header fun _ _ _ => none)),
-      OwnNext x.2 := by
+      HeaderShape x.2 := by
     intro x mem
     obtain ⟨y, hy, rfl⟩ := List.mem_map.1 mem
     exact own y hy
@@ -277,7 +285,7 @@ theorem settle_next {c : FnCode σ} {s : Nat} {hs : List (SPt × HeaderInfo)} (h
   · obtain rfl := Option.some.inj h
     exact start
   · obtain ⟨settled, found, rfl⟩ := Option.map_eq_some_iff.1 h
-    have each : ∀ x ∈ settled, OwnNext x.2 := by
+    have each : ∀ x ∈ settled, HeaderShape x.2 := by
       clear h
       revert found
       generalize (c.headers.map fun x => x.2.holders.length).sum + 1 = n
@@ -294,28 +302,27 @@ theorem settle_next {c : FnCode σ} {s : Nat} {hs : List (SPt × HeaderInfo)} (h
         obtain ⟨out, rounds, rest⟩ := found
         split at rest
         · obtain rfl := Option.some.inj rest
-          exact rounds_next _ _ _ rounds start
+          exact rounds_shape _ _ _ rounds start
         · exact ih _ rest
     intro x mem
     obtain ⟨⟨H, info⟩, hy, rfl⟩ := List.mem_map.1 mem
     dsimp only
     split
     · rename_i o found
-      exact own _ (Formed.mem_of_lookup _ _ _ found)
+      exact ⟨(own _ (Formed.mem_of_lookup _ _ _ found)).1, (each (H, info) hy).2⟩
     · exact each (H, info) hy
 
 end Function
 
 variable {R : Reader} {src : SourceProgram}
 
-/-- Each header of a source's symbolic code has a counter that takes its next
-value from its own root. -/
-theorem counter_next (reads : R.Reads src) {q p : SPt} {acts : List (Act (R.setting src))} {h : HeaderInfo}
-    (mem : (q, .header p acts h) ∈ (R.symbolic src).table) : OwnNext h := by
+/-- Both properties of a generated header, before its state is evaluated. -/
+theorem header_shape (reads : R.Reads src) {q p : SPt} {acts : List (Act (R.setting src))} {h : HeaderInfo}
+    (mem : (q, .header p acts h) ∈ (R.symbolic src).table) : HeaderShape h := by
   rw [Formed.symbolic_table] at mem
   obtain ⟨f, hf, mem⟩ := List.mem_flatMap.1 mem
   obtain ⟨sig, entry, _⟩ := reads.entry f hf
-  obtain ⟨settled, own, table⟩ : ∃ settled : List (SPt × HeaderInfo), (∀ x ∈ settled, OwnNext x.2) ∧
+  obtain ⟨settled, own, table⟩ : ∃ settled : List (SPt × HeaderInfo), (∀ x ∈ settled, HeaderShape x.2) ∧
       (Formed.partOf R src f).table =
         (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).table := by
     unfold Formed.partOf settledFn
@@ -324,11 +331,17 @@ theorem counter_next (reads : R.Reads src) {q p : SPt} {acts : List (Act (R.sett
     · exact ⟨[], fun _ h => (by cases h), rfl⟩
     · split
       · rename_i hs found
-        exact ⟨hs, settle_next found (built_next fun _ h => (by cases h)), rfl⟩
+        exact ⟨hs, settle_shape found (built_shape fun _ h => (by cases h)), rfl⟩
       · exact ⟨[], fun _ h => (by cases h), rfl⟩
   rw [table] at mem
   obtain ⟨q', part, _, found, _, _, _, rfl⟩ := Formed.header_part entry mem
-  exact (part_next own found).2
+  exact (part_shape own found).2
+
+/-- Each header of a source's symbolic code has a counter that takes its next
+value from its own root. -/
+theorem counter_next (reads : R.Reads src) {q p : SPt} {acts : List (Act (R.setting src))} {h : HeaderInfo}
+    (mem : (q, .header p acts h) ∈ (R.symbolic src).table) : OwnNext h := by
+  exact (header_shape reads mem).1
 
 end DescribeProof.RootsLive
 end Kernel

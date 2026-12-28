@@ -152,6 +152,9 @@ theorem run_formed (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
   have typed : typedHeld σ (.range r es ks) ty = true := by
     unfold typedHeld
     rw [inRange, Bool.true_and]
+    show (σ.referent ty).isSome = true
+    rw [refers]
+    rfl
   unfold NewNodesTaken
   generalize st.perform act = T at next nodes self ⊢
   have sub : ∀ n ∈ st.nodes, n ∈ T.nodes := fun n inside => by
@@ -228,6 +231,8 @@ theorem formRange_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
       (.interval mode (st.canon lo) (st.canon hi) (parent.map st.canon)) source.selectors = some (.range r es ks))
     (captured : captureTyped σ target (some mode) a.store b (.range r es ks) = true)
     (parentValid : ∀ x, parent = some x → validReferenceSource st a (evalAll σ v st) (st.canon x) true = true)
+    (within : parent = none →
+      leadsAlike σ st v a root path = true ∧ runInVersion σ st v a root (some (.range r es ks)) = true)
     (counted : σ.typed (.int 64 false (Int.ofNat es.length)) (σ.int 64 false) = true)
     (own : v.own name = some (.range r es ks)) :
     ActTaken σ st v a a (.formRange name len root path ty (.interval mode lo hi parent) (.sub (.name hi) (.name lo))) ∧
@@ -291,7 +296,15 @@ theorem formRange_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
       unfold State.formRange
       rw [atVer]) formed fresh freshLen (bne_iff_ne.1 apart) refers (List.find?_cons_of_pos rfl) rfl own fits counted
   refine ⟨⟨rfl, nodes, ranged, fun noRun => ?_⟩, content, isVal⟩
-  refine ⟨base, el, r, es, ks, type, element, ?_, own, ?_⟩
+  refine ⟨⟨base, el, r, es, ks, type, element, ?_, own, ?_⟩, ?_⟩
+  rotate_right
+  · cases parent with
+    | some x =>
+      obtain ⟨es', ks', _, _, held, _⟩ := run
+      exact (noRun (st.canon x) r es' ks' rfl held).elim
+    | none =>
+      rw [own]
+      exact within rfl
   · rw [Option.bind_some, refers, Option.bind_some]
     exact elements
   · cases parent with
@@ -333,6 +346,8 @@ theorem slice_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
     (place : ∀ p ps, contentIn (evalAll σ v st) (st.canon ref) = some (.ref p ps) → ∃ base el,
       (st.tyOf (st.canon ref)).bind σ.referent = some base ∧ σ.element base = some el ∧ σ.element target = some el ∧
         ∃ w, σ.typed w base = true)
+    (within : ∀ p ps, contentIn (evalAll σ v st) (st.canon ref) = some (.ref p ps) →
+      runInVersion σ st v a t.root (some (.range r es ks)) = true)
     (counted : σ.typed (.int 64 false (Int.ofNat es.length)) (σ.int 64 false) = true)
     (own : v.own name = some (.range r es ks)) :
     ActTaken σ st v a a (.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo))) ∧
@@ -371,7 +386,8 @@ theorem slice_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
   cases own'
   obtain ⟨nodes, content, isVal⟩ := run_formed laws well (e := st.canonTerm (.sub (.name hi) (.name lo)))
     (ts := (st.targetsOf st.nodes.length ref).filterMap (st.sliceTarget (st.canon ref) mode (st.canon lo) (st.canon hi)))
-    (t := { t with ver, capture := .interval mode (st.canon lo) (st.canon hi) (some (st.canon ref)), projection := none })
+    (t := { t with ver, capture := .interval mode (st.canon lo) (st.canon hi) (some (st.canon ref)),
+                    projection := st.projectionOf t.root })
     rfl formed fresh freshLen (bne_iff_ne.1 apart) refers (found_part (fun x y made => by
       unfold State.sliceTarget at made
       obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 made
@@ -382,7 +398,11 @@ theorem slice_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
   rcases parts with ⟨es', whole, _⟩ | ⟨whole, spread⟩
   · exact absurd whole (single _ _ _)
   · obtain ⟨base, el, based, element, elements, holds⟩ := place _ _ whole
-    refine ⟨base, el, r, es, ks, based, element, ?_, own, fun e inside => ?_⟩
+    refine ⟨⟨base, el, r, es, ks, based, element, ?_, own, fun e inside => ?_⟩, fun t' one' => ?_⟩
+    rotate_right
+    · obtain rfl : t = t' := (List.cons.inj (one.symm.trans one')).1
+      rw [own]
+      exact within _ _ whole
     · rw [Option.bind_some, refers, Option.bind_some]
       exact elements
     · have kind : tc.rangeKind base ≠ none := by
