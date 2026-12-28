@@ -50,6 +50,54 @@ theorem passed_binding {σ : StateSetting} {st : State σ} {info : CallInfo σ} 
   refine ⟨List.mem_map.2 ⟨e, he, rfl⟩, bound e he, ?_⟩
   rcases shape with ⟨_, _, eq⟩ | ⟨_, _, _, eq⟩ <;> rw [eq] <;> rfl
 
+/-- The extra bindings in the row are precisely entry copies of reference
+parameters. This argument uses the same binding order for calls and starts. -/
+theorem passed_names {Ty : Type} {b : Body Ty} {args : List (String × Held)} {names : List String}
+    (bound : args.map Prod.fst = b.boundNames) (params : b.params.map Prod.fst = names) :
+    ∀ a ∈ args, ∃ x ∈ names, a.1 = x ∨ a.1 = entryName x := by
+  intro a ha
+  have key : a.1 ∈ b.boundNames := bound ▸ List.mem_map_of_mem (f := Prod.fst) ha
+  rw [← params]
+  unfold Body.boundNames at key
+  rcases List.mem_append.1 key with direct | copy
+  · exact ⟨_, direct, .inl rfl⟩
+  · obtain ⟨p, hp, eq⟩ := List.mem_map.1 copy
+    exact ⟨p.1, List.mem_map.2 ⟨p, (List.mem_filter.1 hp).1, rfl⟩, .inr eq.symm⟩
+
+/-- A reference of a listed call must be passed by an ordinary calling
+row. A starting row checks all its arguments are owned values. -/
+theorem reference_call {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {s : StrandId}
+    {f : Frame SourcePt} {st : State (R.setting src)} {before : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)} {a a1 : ArrivalAt (R.setting src)} {inputs values : SValuation → Prop}
+    {store : Store} {events : List RowEvent} {c : Control SourcePt} {args : List (String × Held)}
+    {reach : StrandReach}
+    (ran : execRow reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
+    (passed : c.passed = some args)
+    (given : ArgumentsGiven R src m s f st before info a inputs store events c a1 values)
+    (formed : info.argumentsFormed (st.applyAll before) = true)
+    {v : SValuation} (hv : values v) (covers : CoversUnder (R.setting src) (st.applyAll before) a1 v)
+    {x r : String} {h : Held} {ty : (R.setting src).Ty} (ref : info.refs.lookup x = some r)
+    (content : contentIn (evalAll (R.setting src) v (st.applyAll before)) ((st.applyAll before).canon r) = some h)
+    (type : (st.applyAll before).tyOf ((st.applyAll before).canon r) = some ty) :
+    (x, ty) ∈ info.ctx.params ∧ (x, h) ∈ args ∧ h.targets.isSome = true ∧
+      ∃ entry dests resume, c = .call entry args dests resume := by
+  cases c with
+  | call entry xs dests resume =>
+    cases passed
+    obtain ⟨_, ret, bound⟩ := given.2.2.2.2.2 v hv covers
+    obtain ⟨param, mem, targets⟩ := passed_binding formed ret bound ref content type
+    exact ⟨param, mem, targets, entry, dests, resume, rfl⟩
+  | start entry xs dest next walk =>
+    cases passed
+    obtain ⟨_, ret, bound⟩ := given.2.2.2.2.2 v hv covers
+    obtain ⟨_, mem, targets⟩ := passed_binding formed ret bound ref content type
+    obtain ⟨u, own⟩ := siteCode_startArgsAreValues (R.code src) f.point f.act reach m.store store events
+      entry _ dest next walk ran _ mem
+    have own : h = .owned u := own
+    rw [own] at targets
+    cases targets
+  | _ => cases passed
+
 private theorem slots_apart {b : Place} {es : List Place} (slots : SlotsOf b es) (distinct : es.Nodup) :
     placesApart es = true := by
   induction es with
@@ -139,7 +187,8 @@ theorem passed_contents {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone
   obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj (at_.symm.trans enter))
   obtain ⟨⟨_, bind⟩, call⟩ := d.checkedCall ctl last callee body
   obtain ⟨u, one, copy, ht⟩ := entry_pair bind.names bind.copies param
-  obtain rfl : u = v := Option.some.inj ((bind.lookup one).symm.trans (bind.lookup passed))
+  have equal : u = v := Option.some.inj ((bind.lookup one).symm.trans (bind.lookup passed))
+  subst u
   have targets : v.targets = some (heldPlaces v) := by
     cases v with
     | owned => cases ht
