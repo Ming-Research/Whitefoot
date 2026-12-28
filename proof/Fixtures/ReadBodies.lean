@@ -221,6 +221,31 @@ def forms : List Program := [
   let v := verdictOf text
   if v == rules then none else some s!"{what}: {v}\n"
 
+/-! ## The length of an array
+
+The type gives this length, but naming the array uses its binding: a dead one
+is refused [OWN-17], and the length is a copied value that no `move` takes
+[OWN-16]. The rows read nothing for it, so the verdicts alone are checked. -/
+
+def arrays : String :=
+  "struct Row { cells: Array<Box<u64>, 4>; } " ++
+  "fn drop_all(p: Array<Box<u64>, 4>) -> result: unit pure { return unit; } " ++
+  "fn drop_row(p: Row) -> result: unit pure { return unit; } " ++
+  "fn drop_with(p: Array<Box<u64>, 4>, n: u64) -> result: unit pure { return unit; } "
+
+def lengths : List Program := [
+  ("a live array", "fn f(xs: Array<Box<u64>, 4>, i: u64) -> result: u64 pure { if i < xs.len { let n = xs.len; return n; } return i; }", []),
+  ("an array in a live struct", "fn f(r: Row) -> result: u64 pure { let n = r.cells.len; return n; }", []),
+  ("a moved array", "fn f(xs: Array<Box<u64>, 4>) -> result: u64 pure { drop_all(p: move xs); let n = xs.len; return n; }", ["OWN-17"]),
+  ("an array in a moved struct", "fn f(r: Row) -> result: u64 pure { drop_row(p: move r); let n = r.cells.len; return n; }", ["OWN-17"]),
+  ("an array that an earlier argument moves", "fn f(xs: Array<Box<u64>, 4>) -> result: unit pure { drop_with(p: move xs, n: xs.len); return unit; }", ["OWN-17"]),
+  ("a moved length", "fn f(xs: Array<Box<u64>, 4>) -> result: u64 pure { let n = move xs.len; return n; }", ["OWN-16"]),
+  ("a moved length of bytes", "fn f(xs: Array<u8, 4>) -> result: u64 pure { let n = move xs.len; return n; }", ["OWN-16"])]
+
+#eval expectNone "lengths of arrays whose verdict is not the specification's" <| lengths.filterMap fun (what, text, rules) =>
+  let v := verdictOf (arrays ++ text)
+  if v == rules then none else some s!"{what}: {v}\n"
+
 /-- The rows never end the bindings that hold a moved part's value, so the
 scopes of these branches differ where they meet, and the verdict alone is
 checked. -/
