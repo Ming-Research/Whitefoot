@@ -6,9 +6,8 @@ use std::fmt::Write as _;
 
 use crate::semantic::kernel;
 use crate::semantic::kernel::derive::literal::Lin;
-use crate::semantic::kernel::derive::search::{Problem, set_read_trace, take_pairs_compared};
+use crate::semantic::kernel::derive::search::{Problem, take_pairs_compared};
 use crate::semantic::kernel::derive::theory::AtomKind;
-use crate::semantic::kernel::tallies::{Counting, Tally};
 
 use super::{concrete, report};
 
@@ -29,30 +28,21 @@ fn below_joined_references(levels: usize) -> String {
     out
 }
 
+fn counted<T>(work: impl FnOnce() -> T) -> (T, usize) {
+    take_pairs_compared();
+    let result = work();
+    (result, take_pairs_compared())
+}
+
 /// The reads grow four-fold from 6 levels to 8 and their pairs sixteen-fold;
 /// the pairs compared grow with the reads.
 #[test]
 fn the_reads_compared_for_a_pair_of_statements_grow_with_the_reads_and_not_their_pairs() {
-    let trace = std::env::var_os("WF_TRACE_COMPARED_READS").is_some();
-    set_read_trace(trace);
     let [few, many] = [6, 8].map(|levels| {
-        take_pairs_compared();
-        if trace {
-            eprintln!("read-trace fixture {levels}");
-        }
-        let counting = Counting::start();
-        let functions = concrete(&below_joined_references(levels));
-        let compared = take_pairs_compared();
-        let all = counting.of(Tally::ReadPair);
-        eprintln!("read-tally {levels} caller={compared} workers={} total={all}", all - compared as u64);
-        let reported = report(&functions, "probe");
-        if trace {
-            eprintln!("read-report {levels} {reported:?}");
-        }
-        assert!(reported.contains("cells"), "the writes are judged");
+        let (functions, compared) = counted(|| concrete(&below_joined_references(levels)));
+        assert!(report(&functions, "probe").contains("cells"), "the writes are judged");
         compared
     });
-    set_read_trace(false);
     eprintln!("{few} pairs compared at 6 levels, {many} at 8");
     assert!(few > 0 && many <= 5 * few, "{few} pairs compared at 6 levels, {many} at 8");
 }
@@ -64,19 +54,16 @@ fn the_comparison_count_includes_a_worker() {
         problem.atoms.extend([0, 1].map(|atom| AtomKind::Read { base: 0, subscripts: vec![Lin::atom(atom)] }));
         assert!(!problem.contradictory().0);
     };
-    take_pairs_compared();
-    compare();
-    let caller = take_pairs_compared();
+    let ((), caller) = counted(compare);
     assert!(caller > 0, "the two reads are compared");
-    let counting = Counting::start();
-    let recordings = kernel::recordings();
-    std::thread::scope(|scope| {
-        scope.spawn(move || {
-            kernel::join(recordings);
-            compare();
+    let ((), worker) = counted(|| {
+        let recordings = kernel::recordings();
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                kernel::join(recordings);
+                compare();
+            });
         });
     });
-    let worker = take_pairs_compared();
-    eprintln!("worker comparison count: caller={caller}, old={worker}, shared={}", counting.of(Tally::ReadPair));
     assert_eq!(worker, caller, "counting follows the proof onto a worker");
 }

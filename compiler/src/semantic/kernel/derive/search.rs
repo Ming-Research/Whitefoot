@@ -401,29 +401,17 @@ impl Problem {
     }
 
     /// Whether the problem is refuted at [`TRIAL_LEVELS`] [DER-1].
-    #[track_caller]
     pub(crate) fn contradictory(&self) -> (bool, Work) {
         self.contradictory_within(TRIAL_LEVELS)
     }
 
     /// Whether the problem is refuted at `level`.
-    #[track_caller]
     pub(crate) fn contradictory_within(&self, level: u8) -> (bool, Work) {
         let mut run = self.run();
-        #[cfg(test)]
-        let trace = counted::trace_reads() && run.paired;
-        #[cfg(test)]
-        if trace {
-            eprintln!("read-trace decide level={level} at {}", std::panic::Location::caller());
-        }
         let refuted = match run.root() {
             Err(_) => true,
             Ok(mut root) => run.refuted(&mut root, level, 0).is_err(),
         };
-        #[cfg(test)]
-        if trace {
-            eprintln!("read-trace decided refuted={refuted} trials={}", run.work.trials);
-        }
         (refuted, run.work)
     }
 
@@ -445,10 +433,6 @@ impl Problem {
     /// newest first [DER-1].
     pub(crate) fn undecided(&self) -> (Vec<u32>, Work) {
         let mut run = self.run();
-        #[cfg(test)]
-        if counted::trace_reads() && run.paired {
-            eprintln!("read-trace undecided");
-        }
         let Ok(mut root) = run.root() else {
             return (Vec::new(), run.work);
         };
@@ -498,19 +482,6 @@ impl<'p> Run<'p> {
     /// are contradictory.
     fn root(&mut self) -> Result<Branch<'p>, Tags> {
         let problem = self.problem;
-        #[cfg(test)]
-        if counted::trace_reads()
-            && problem.atoms.iter().filter(|atom| matches!(atom, AtomKind::Read { .. })).nth(1).is_some()
-        {
-            eprintln!(
-                "read-trace problem atoms={} given={} choices={} rules={} conditions={}",
-                counted::fingerprint(&problem.atoms),
-                counted::fingerprint(&problem.given),
-                counted::fingerprint(&problem.choices),
-                counted::fingerprint(&problem.rules),
-                counted::fingerprint(&problem.conditions),
-            );
-        }
         let mut reached = BTreeSet::new();
         // One of these is an open item whoever states it.
         for given in problem
@@ -1128,10 +1099,6 @@ impl<'p> Run<'p> {
             return pairs;
         }
         let separated = Separated::of(&branch.held);
-        #[cfg(test)]
-        let compared = counted::PAIRS_COMPARED.get();
-        #[cfg(test)]
-        let groups = counted::trace_reads().then(|| counted::fingerprint(&by_base));
         for groups in by_base {
             let mut named = BTreeSet::new();
             for (position, group) in groups.iter().enumerate() {
@@ -1152,15 +1119,6 @@ impl<'p> Run<'p> {
                 }
             }
         }
-        #[cfg(test)]
-        if let Some(groups) = groups {
-            eprintln!(
-                "read-trace reach groups={groups} separated={} pairs={} comparisons={}",
-                counted::fingerprint(&separated.0),
-                counted::fingerprint(&pairs),
-                counted::PAIRS_COMPARED.get() - compared,
-            );
-        }
         pairs
     }
 
@@ -1174,36 +1132,18 @@ impl<'p> Run<'p> {
             return pairs;
         }
         let separated = Separated::of(&branch.held);
-        #[cfg(test)]
-        let compared = counted::PAIRS_COMPARED.get();
-        #[cfg(test)]
-        let trace = |pairs: &[(AtomId, AtomId)]| {
-            if counted::trace_reads() {
-                eprintln!(
-                    "read-trace search first={first} classes={} separated={} pairs={} comparisons={}",
-                    counted::fingerprint(&by_base),
-                    counted::fingerprint(&separated.0),
-                    counted::fingerprint(&pairs),
-                    counted::PAIRS_COMPARED.get() - compared,
-                );
-            }
-        };
         for classes in by_base.values() {
             for (position, (left, left_read)) in classes.iter().enumerate() {
                 for (right, right_read) in &classes[position + 1..] {
                     if separated.leaves_open(left, right) {
                         pairs.push((*left_read, *right_read));
                         if first {
-                            #[cfg(test)]
-                            trace(&pairs);
                             return pairs;
                         }
                     }
                 }
             }
         }
-        #[cfg(test)]
-        trace(&pairs);
         pairs
     }
 }
@@ -1231,10 +1171,7 @@ impl Separated {
     /// constant nor held to be nonzero.
     fn leaves_open(&self, left: &[Lin], right: &[Lin]) -> bool {
         #[cfg(test)]
-        {
-            counted::PAIRS_COMPARED.set(counted::PAIRS_COMPARED.get() + 1);
-            crate::semantic::kernel::tallies::add(crate::semantic::kernel::tallies::Tally::ReadPair);
-        }
+        counted::PAIRS_COMPARED.set(counted::PAIRS_COMPARED.get() + 1);
         left.len() == right.len()
             && !left.iter().zip(right).any(|(left, right)| {
                 let difference = left.minus(right);
@@ -1246,6 +1183,4 @@ impl Separated {
 #[cfg(test)]
 mod counted;
 #[cfg(test)]
-pub(crate) use counted::{set_read_trace, take_pairs_compared};
-#[cfg(test)]
-pub(super) use counted::trace_reads;
+pub(crate) use counted::take_pairs_compared;

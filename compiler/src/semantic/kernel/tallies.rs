@@ -25,12 +25,10 @@ pub(crate) enum Tally {
     /// An exact multiplication asked whether it is the product a multiplied
     /// step folds to.
     Product,
-    /// A pair of reads compared by the derivation.
-    ReadPair,
 }
 
 #[derive(Default)]
-pub(crate) struct Tallies([AtomicU64; 8]);
+pub(crate) struct Tallies([AtomicU64; 7]);
 
 impl Tallies {
     pub(crate) fn of(&self, tally: Tally) -> u64 {
