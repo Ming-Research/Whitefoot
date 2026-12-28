@@ -94,8 +94,8 @@ theorem restore_places {S : State σ} {v : SValuation} {a b : ArrivalAt σ} {A :
     (wf : S.WellFormed = true) (cover : CoversUnder σ S a v) (al : Alive σ S v a A)
     (entry : b.entry = a.entry) (place : b.place = a.place) (prior : ValidBefore S a b)
     (kept : Survives P S v a b A) (empty : EmptyTags S v a b)
-    (tags : ∀ r ver p g, (r, ver) ∈ S.roots → S.formal? r = none → referentBinding r = none → a.place r = some p →
-      σ.refValid a.history p.root = true → σ.refValid b.history p.root = true →
+    (tags : ∀ r ver p g, (r, ver) ∈ S.roots → S.formal? r = none → referentBinding r = none →
+      a.place r = some p → σ.refValid a.history p.root = true → σ.refValid b.history p.root = true →
       contentIn (evalAll σ v S) ver = some g → ∀ x ∈ heldPlaces g, TagsAbove a.store b.store x) :
     Alive σ S v b (UnchangedAbove a.store b.store A) := by
   refine ⟨aligned_return al.aligned, ?_, ?_, ?_, ?_, al.refers, al.clean, al.plain, al.own, ?_⟩
@@ -363,7 +363,7 @@ theorem survives_call (ways : KeepsWays R src env start m prior)
   have mem := List.mem_filter.1 (show tg ∈ ((S.applyAll pre).targetsOf (S.applyAll pre).nodes.length ver).filter
     (RefTarget.selected v (evalAll (R.setting src) v (S.applyAll pre))) by rw [one]; exact List.mem_cons_self)
   exact ⟨⟨tg, one, settled, target tg mem.1 mem.2 ty settled.at_⟩,
-    fun hp => there t ty type ref (typed hp r ver x g t ty root place valid content type ref known), tags⟩
+    fun hp => there t ty type ref (typed hp r ver _ g t ty root place valid content type ref known), tags⟩
 
 theorem continuation_listed {p q : SPt} {pre post : List (Act (R.setting src))}
     {info : CallInfo (R.setting src)} {S : State (R.setting src)}
