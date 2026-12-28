@@ -48,6 +48,7 @@ theorem project_atomic (m : Machine P) (st : Strand P) (o : ObjId) (h : Atomic)
     show (projected m).store = m.store from rfl, show (projected m).obj? = m.obj? from rfl, project_emit]
   cases h.words[seen.length]? with
   | some p =>
+    dsimp only
     cases p.root <;> cases (Access.mk .read p false false).defined m.store [] <;>
       cases m.store.get? p <;> try rfl
     simp only [projectStep, project_set]
@@ -91,6 +92,45 @@ theorem mode_tick (timed : Timed c env extra m (.strand s) w) (found : m.strand?
     cases h : st.mode <;> first | exact False.elim (waits h) | simp [extraSteps, empty, h]
   simp only [strand, ofExtra, boundary, idEq, zero, Nat.add_zero]
 
+private theorem atomic_at {Q D : Type} [Code D Q] {code : D} {u : Machine Q} {t : Strand Q}
+    (live : u.ended = none) (found : u.strand? s = some t) (active : t.completed = false)
+    (ready : u.exhausted env = false) (empty : t.pending = [])
+    {o h seen next} (md : t.mode = .atomic o h seen next) :
+    stepStrand code env u s = atomicStep u { t with steps := t.steps + 1 } o h seen next := by
+  simp [stepStrand, live, found, active, ready, empty, md]
+
+private def resumeAt {Q : Type} (u : Machine Q) (s : StrandId) (t : Strand Q)
+    (k : Nat) (dest : Place) (next : Q) (produced : Option Held) : StrandStep Q :=
+  match produced with
+  | none => .stop (.waits .host)
+  | some v =>
+    match lifecycleWrite (u.emit s [.hostResume k]) s t.writes (t.reached dest) v with
+    | .ok u' => .next (u'.setStrand (Strand.goto { t with mode := .run } next)) [.host]
+    | .error e => .stop (.stuck e)
+
+private theorem host_at {Q D : Type} [Code D Q] {code : D} {u : Machine Q} {t : Strand Q}
+    (live : u.ended = none) (found : u.strand? s = some t) (active : t.completed = false)
+    (ready : u.exhausted env = false) (empty : t.pending = [])
+    {k dest writes next produced} (md : t.mode = .host k dest writes next produced) :
+    stepStrand code env u s = resumeAt u s { t with steps := t.steps + 1 } k dest next produced := by
+  simp [stepStrand, resumeAt, live, found, active, ready, empty, md]
+
+private theorem project_resume (u : Machine P) (t : Strand P) (k : Nat) (dest : Place)
+    (next : P) (produced : Option Held) (plain : Continues t next) :
+    resumeAt (projected u) s (mapped t) k dest (.own next) produced =
+      projectStep clock n (resumeAt u s t k dest next produced) := by
+  cases produced with
+  | none => rfl
+  | some value =>
+    have resume := project_goto clock n { t with mode := .run } next plain
+    simp only [resumeAt, project_emit, project_write, show (mapped t).writes = t.writes from rfl,
+      show (mapped t).reached = t.reached from rfl]
+    cases lifecycleWrite (u.emit s [.hostResume k]) s t.writes (t.reached dest) value with
+    | error => rfl
+    | ok w =>
+      simp only [Except.map, projectStep, project_set, resume]
+      rfl
+
 theorem atomic_scheduled (timed : Timed c env extra m (.strand s) w)
     (live : m.ended = none) (found : m.strand? s = some st) (active : st.completed = false)
     (ready : m.exhausted env = false) (empty : st.pending = [])
@@ -105,13 +145,13 @@ theorem atomic_scheduled (timed : Timed c env extra m (.strand s) w)
   have step : stepBy c env m s = some w := timed.1
   rw [stepAt, project_scheduled (ofExtra extra) n, step]
   · rfl
-  · simp only [stepStrand, show (view m).ended = none from live, live, look, found,
-      show (readSt).completed = false from active, active, exhausted_project, ready,
-      Bool.false_eq_true, ite_false, show (readSt).pending = [] from empty, empty,
-      show (readSt).mode = .atomic o h seen (.own next) by
-        change mode Point.own st.mode = _
-        rw [md]; rfl, md]
-    rw [tick]
+  · have mappedMode : (readSt).mode = .atomic o h seen (.own next) := by
+      change mode Point.own st.mode = _
+      rw [md]; rfl
+    rw [atomic_at live found active ready empty md,
+      atomic_at (show (view m).ended = none from live) look
+        (show (readSt).completed = false from active) ((exhausted_project _ _ _ _).trans ready)
+        (show (readSt).pending = [] from empty) mappedMode, tick]
     exact project_atomic (ofExtra extra) n m { st with steps := st.steps + 1 } o h seen next plain
 
 theorem resume_scheduled (timed : Timed c env extra m (.strand s) w)
@@ -129,26 +169,13 @@ theorem resume_scheduled (timed : Timed c env extra m (.strand s) w)
   have step : stepBy c env m s = some w := timed.1
   rw [stepAt, project_scheduled (ofExtra extra) n, step]
   · rfl
-  · have resume := project_goto (ofExtra extra) n
-      { st with steps := st.steps + 1, mode := .run } next plain
-    have mappedMode : (readSt).mode = .host k dest writes (.own next) produced := by
+  · have mappedMode : (readSt).mode = .host k dest writes (.own next) produced := by
       change mode Point.own st.mode = _
       rw [md]; rfl
-    simp only [stepStrand, show (view m).ended = none from live, live, look, found,
-      show (readSt).completed = false from active, active, exhausted_project, ready,
-      Bool.false_eq_true, ite_false, show (readSt).pending = [] from empty, empty, mappedMode, md]
-    cases produced with
-    | none => rfl
-    | some value =>
-      let t := { st with steps := st.steps + 1 }
-      let z := strand Point.own (stack n) (ofExtra extra).number t
-      have equal : { readSt with steps := (readSt).steps + 1 } = z := tick
-      simp only [equal, project_emit, project_write, show z.writes = t.writes from rfl,
-        show z.reached = t.reached from rfl]
-      cases lifecycleWrite (m.emit s [.hostResume k]) s t.writes (t.reached dest) value with
-      | error => rfl
-      | ok u =>
-        simp only [Except.map, projectStep, project_set, resume]
-        rfl
+    rw [host_at live found active ready empty md,
+      host_at (show (view m).ended = none from live) look
+        (show (readSt).completed = false from active) ((exhausted_project _ _ _ _).trans ready)
+        (show (readSt).pending = [] from empty) mappedMode, tick]
+    exact project_resume (ofExtra extra) n m { st with steps := st.steps + 1 } k dest next produced plain
 
 end Kernel.InOrder
