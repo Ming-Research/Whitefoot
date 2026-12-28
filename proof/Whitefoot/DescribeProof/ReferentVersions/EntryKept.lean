@@ -345,7 +345,7 @@ theorem traced_places (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts
       by rw [eq]; exact entry⟩, fun g hg _ e he => ?_⟩
     obtain ⟨sig', entry', _⟩ := know.reads.entry g hg
     have names := KnownReferents.known_param know.reads hg entry' (EntryRows.entry_formed accepts know.reads hg entry') e he
-    rw [eq, places, parameter_place (ClauseReads.parameter_own know.reads hg names.1), act_]
+    rw [eq, places, EntryRows.parameter_place (ClauseReads.parameter_own know.reads hg names.1), act_]
   | along ms p q a b before after earlier step run ih =>
     intro within
     obtain ⟨⟨m, prior, f, e, began⟩, places⟩ := ih within
