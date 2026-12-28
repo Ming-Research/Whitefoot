@@ -183,7 +183,7 @@ private theorem own_slots {row : Row SourcePt} (found : (R.source src).fn? d.fn 
 
 /-- Where a call resumes the row lists no hidden slot, unless it takes the
 result from the statement's own. -/
-theorem resumed_slots (reads : R.Reads src) (hf : f ∈ (R.source src).fns) (found : (R.source src).fn? f.name = some f)
+theorem resumed_slots (reads : R.Reads src) (found : (R.source src).fn? f.name = some f)
     (stands : stmtAt f.body pt.pos = some t) (rowed : Rowed f pt t s)
     (one : s.prod = "let_stmt" → (among letParts s.kids).length ≤ 1)
     (landed : Landed (R.params src) (R.source src) f pt.pos s l) (next : l.next.map (pointOf f.name) = some d) :

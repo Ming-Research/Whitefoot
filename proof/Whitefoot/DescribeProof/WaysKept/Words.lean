@@ -75,7 +75,7 @@ private theorem kept_off (d : RowContext C P Ty) {p : Place} {T : Ty} {i : Nat}
     obtain ⟨e, mem, isBegin⟩ := List.any_eq_true.mp begins
     cases e with
     | atomicBegin n h guard =>
-      have whole := (RowShares.begin_write d (d.toRowRun.atomic_only mem) x read).1
+      obtain ⟨⟨_, _, whole, _⟩, _⟩ := RowShares.begin_write d (d.toRowRun.atomic_only mem) x read
       have path := congrArg Place.path (place.symm.trans whole)
       simp [Place.below, Place.binding] at path
     | _ => simp at isBegin

@@ -372,7 +372,7 @@ private theorem window_after (laws : StateLaws σ) (wf : st.WellFormed = true) (
                 exact path
               · cases place
             · cases place
-          have part : ∃ x, x.putPart q w = some new := by
+          have part : ∃ x : Owned, x.putPart q w = some new := by
             unfold TableCall.puts at wrote
             cases gives : (tableCall st info op).gives σ u (evalAll σ u st) st.tyOf with
             | none =>

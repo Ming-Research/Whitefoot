@@ -20,10 +20,10 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
   {m n : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent}
   {act : ActId} {name : String} {o : ObjId}
 
-/-- A begin leaves the strand at the guard of this very object. -/
+/-- A begin leaves the strand at the guard of the statement's objects. -/
 private theorem waiting (reach : R.Reached m) (step : stepAt R.code R.env m (.strand s) = some n)
     (run : RunningFrame R.code R.env m s st f) {h : Atomic} {next : P}
-    (res : R.result m st f = .ok u es (.atomicBegin o h next)) :
+    {t : ObjId} (res : R.result m st f = .ok u es (.atomicBegin t h next)) (held : o ∈ h.held t) :
     n.heldAt o (.statement f.act.1) = true := by
   obtain ⟨_, live, found, owes, mode, callers, stack⟩ := run
   have own : f.act.1 = s :=
@@ -45,10 +45,10 @@ private theorem waiting (reach : R.Reached m) (step : stepAt R.code R.env m (.st
   · rename_i v began
     cases control
     have same := (OwnStep.begins_strands began).trans earlier
-    let nextStrand := { st with steps := st.steps + 1, mode := Mode.atomic o h [] next }
+    let nextStrand := { st with steps := st.steps + 1, mode := Mode.atomic t h [] next }
     refine HandleSteps.statement_iff.mpr ⟨nextStrand, StateOrder.set_look same found rfl, .inr ?_⟩
-    change (h.held o).contains o = true
-    simp [Atomic.held]
+    change (h.held t).contains o = true
+    exact List.contains_iff_mem.mpr held
   · cases control
 
 private theorem ordinary (d : RowWhole C P Ty) (reach : d.R.Reached d.m)
@@ -60,7 +60,7 @@ private theorem ordinary (d : RowWhole C P Ty) (reach : d.R.Reached d.m)
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   have matched := acts.2
-  rcases row_held d.toRowRun mem uses with was | ⟨h, g, atEnd⟩
+  rcases row_held d.toRowRun mem uses with was | ⟨x, h, g, atEnd, begun⟩
   · refine row_still reach step d.running d.ran ?_ was
     intro q eq
     rw [eq] at matched
@@ -68,28 +68,20 @@ private theorem ordinary (d : RowWhole C P Ty) (reach : d.R.Reached d.m)
     rw [(RowControl.event_silent d end_ rfl rfl).2] at mem
     cases mem
   · have only := StateLanding.alone d (Ev.mem_of_getLast? atEnd) rfl
-    obtain ⟨t, wait, stored⟩ := atomic_control matched only
-    have shape : ∃ hdr next, d.ctl = .atomicBegin t hdr next := by
-      generalize d.ctl = ctl at wait ⊢
-      cases ctl
-      case atomicBegin x hdr next =>
-        simp [Control.waitingBinder, only] at wait
-        subst wait
-        exact ⟨hdr, next, rfl⟩
-      all_goals simp [Control.waitingBinder] at wait
-    obtain ⟨hdr, next, ctl⟩ := shape
+    obtain ⟨⟨t, hdr, next, ctl⟩, _⟩ := RowBegins.control_waits matched only
+    obtain ⟨i', held, stored⟩ := (StateLanding.begun_names d atEnd ctl).each name begun
     rw [ExitOthers.strand_id d.running.2.2.1] at last
-    obtain ⟨_, _, record, _⟩ := recordedAfter reach d.running d.ran _ _ [⟨.state t, []⟩] stored rfl
+    obtain ⟨_, _, record, _⟩ := recordedAfter reach d.running d.ran _ _ [⟨.state i', []⟩] stored rfl
     rw [record] at last
     simp only [Option.some.injEq, Prod.mk.injEq] at last
     obtain ⟨_, rfl, rfl⟩ := last
-    have same : t = o := by
+    have same : i' = o := by
       have selected := uses_iff.mp uses
       simpa [Held.support, Held.base, Held.selectors, RefSupport.places] using selected
-    subst t
+    subst same
     have ran := d.ran
     rw [ctl] at ran
-    exact waiting reach step d.running ran
+    exact waiting reach step d.running ran held
 
 /-- Every binding recorded by a row or a new activation. -/
 theorem bound : BoundHere R act name := by

@@ -45,7 +45,7 @@ theorem return_selection {env : Env} {entry : EntryStart} {act : ActId}
     (still : (R.setting src).refValid a2.history (.binding act root) = true)
     (content : contentIn (evalAll (R.setting src) u (st.applyAll before)) ver = some h)
     (typed : (st.applyAll before).tyOf ver = some t) (ref : (R.setting src).referent t = some ty)
-    (known : (st.applyAll before).placesKnown ver = true) (target : (st.applyAll before).readsTarget ver = true) :
+    (known : (st.applyAll before).placesKnown ver = true) :
     SelectedSource (R.setting src) (callContinuation (R.setting src) (st.applyAll before) info) u a2.store ver h ty := by
   obtain ⟨traced, leaves, returned⟩ := return_arguments available row at_ (fun _ => argued) kept given
   have ended := call_ended row at_ (fun _ => argued) kept body leaves
@@ -58,7 +58,7 @@ theorem return_selection {env : Env} {entry : EntryStart} {act : ActId}
     exact content
   have here := selects s act _ _ _ ⟨_, traced, .inl rfl⟩ st before before [] transfer at_.state
     (List.append_nil _).symm a1 args at_.taken v hv cov
-  obtain ⟨⟨z, one, atTarget⟩, _⟩ := here.2.1 root ver _ h t ty mem place valid old typed ref known target
+  obtain ⟨z, one, atTarget⟩ := (here.2.1 root ver _ h t ty mem place valid old typed ref known).1
   have on := (ways.returns s act _ _ _ _ _ _ _ traced ended before info after st at_.into at_.state at_.taken
     params result returned v hv cov root ver h mem place held valid still old).1 known
   have picked := List.mem_filter.mp (one.symm ▸ List.mem_singleton_self z :

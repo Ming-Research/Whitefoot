@@ -284,7 +284,7 @@ theorem simple_result (h : DescribePremises w permits src env start received) (c
   have act : f.act = g.act := by rw [frame]
   have point : f.point = resume := by rw [frame]
   have side := EntryCalls.rowed_side (RootTypes.stmt_derived h.reads here.mem here.stands) rowed
-  have resumed := CallLanding.resumed_slots (act := g.act) h.reads here.mem (by rw [← here.named]; exact here.fn_)
+  have resumed := CallLanding.resumed_slots (act := g.act) h.reads (by rw [← here.named]; exact here.fn_)
     here.stands rowed side landed next
   intro S
   rw [eq] at acted ⊢

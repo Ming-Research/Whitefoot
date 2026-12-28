@@ -101,7 +101,7 @@ def tracking (R : Realized C P Ty) : FrameSteps.Tracking R R.facts where
     case atomicBegin => exact ⟨kept, kept⟩
     case atomicEnd => exact kept
     all_goals exact edge.elim
-  call reach run _ res _ reachN store passed := by
+  call reach run _ res _ reachN store passed _ := by
     obtain ⟨_, _, _, _, _, distinct, _⟩ := call_entries reach.1 run res
     exact entered reachN distinct store passed
   tail reach run _ res _ reachN store passed _ := by

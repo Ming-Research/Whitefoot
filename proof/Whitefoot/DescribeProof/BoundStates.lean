@@ -28,7 +28,7 @@ private theorem held_of_src {ts : List (Loc Ty)} {deps : List (SelectionDep Ty)}
   · obtain ⟨_, live, found, _, _, _, stack⟩ := d.running
     exact StateHeld.named_held atomicStackHolds d.runs live found d.f
       (by rw [stack]; exact List.mem_cons_self) o (.inl entry)
-  · exact held
+  · exact held.1
 
 /-- Use the capture immediately after its event, so even a reference
 rebound later in this row has a witness for the selection it recorded. -/
@@ -69,20 +69,24 @@ theorem row_held {name : String}
     {ts : List Place} {support : RefSupport}
     (mem : RowEvent.refBind (.binding d.f.act name) ts support ∈ d.events)
     {o : ObjId} (uses : UsesState ts support o) :
-    o ∈ d.st.holding ∨ ∃ h g, d.node.evs.getLast? = some (.atomicBegin name h g) := by
+    o ∈ d.st.holding ∨ ∃ x h g, d.node.evs.getLast? = some (.atomicBegin x h g) ∧
+      name ∈ (Ev.atomicBegin x h g).begun := by
   revert mem
   refine execRow_induction d.st.reach d.start d.m.store d.store d.events d.ctl d.result
     (fun _ acc => RowEvent.refBind (.binding d.f.act name) ts support ∈ acc →
-      o ∈ d.st.holding ∨ ∃ h g, d.node.evs.getLast? = some (.atomicBegin name h g))
+      o ∈ d.st.holding ∨ ∃ x h g, d.node.evs.getLast? = some (.atomicBegin x h g) ∧
+        name ∈ (Ev.atomicBegin x h g).begun)
     (fun h => absurd h List.not_mem_nil) ?_
   intro row u acc a added next t path step rest ih record
   rcases List.mem_append.mp record with old | new
   · exact ih old
   rcases d.source_records.2 ⟨row, u, acc, a, added, next, t, path, step, rest⟩ _ ts support new with
     atomic | ⟨pre, e, post, i, y, split, slot, _, source⟩
-  · obtain ⟨x, h, g, last, eq⟩ := atomicBindMatches_root atomic
+  · obtain ⟨x, e, last, begun, eq⟩ := atomicBindMatches_root atomic
     obtain rfl := (Root.binding.inj eq).2
-    exact .inr ⟨h, g, last⟩
+    cases e with
+    | atomicBegin y h g => exact .inr ⟨y, h, g, last, begun⟩
+    | _ => exact absurd begun (by simp [Ev.begun])
   · exact .inl (source_held d split slot source uses)
 
 /-- A trace counts a reference that selects the object, even if its

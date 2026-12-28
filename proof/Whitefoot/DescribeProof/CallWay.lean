@@ -208,11 +208,12 @@ theorem call_way {w : Witness R} {permits : HostPermits} (h : DescribePremises w
     rw [row.own]
     exact recordMade
   rw [statementG] at closed
-  obtain ⟨entryM, places⟩ := places_opened row.own before record' entry' opened' (q := Place.binding f.readAct "")
-    (.inl closed)
+  rw [closed] at opened'
+  obtain ⟨entryM, places⟩ := places_opened row.own before record' entry' opened' (place := fun _ => none)
+    (fun _ mem => absurd mem List.not_mem_nil) (fun _ mem => absurd mem List.not_mem_nil)
   have placeM : (R.reading src m prior s f).place = b.place := by
     funext x
-    simp [placeB, places x, closed]
+    simp [placeB, places x]
   have entryB := same.1.trans (kept.1.trans at_.entry)
   have tookB := same.2.2.1.trans (kept.2.2.1.trans at_.took)
   have tookM : (R.reading src m prior s f).took = took := by
