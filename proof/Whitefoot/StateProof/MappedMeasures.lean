@@ -29,7 +29,8 @@ theorem typedName_of_held (wf : WF s) {y : String} {x : Owned} {ty : σ.Ty}
   cases same
   rw [value] at hc
   cases hc
-  exact (Bool.and_eq_true.1 typed).2
+  simp only [typedHeld, Bool.and_eq_true] at typed
+  exact typed.2
 
 theorem typedName_of_frame (wf : WF s) {u : ReadUse} {entry now : Store} {history : σ.History}
     (agree : u.Agrees σ m F (frameOf σ s (evalAll σ v s) entry now history))
@@ -54,7 +55,8 @@ theorem typedName_of_frame (wf : WF s) {u : ReadUse} {entry now : Store} {histor
     rw [frame_lookup _ _ _ _ wf.nodup, ← name, node?_of_mem wf.nodup hn, Option.bind_some] at lookup
     cases kind : n.kind <;> simp [frameEntry, kind, frameHeld, hc] at lookup
     subst e'
-    exact (Bool.and_eq_true.1 typed).2
+    simp only [typedHeld, Bool.and_eq_true] at typed
+    exact typed.2
 
 /-- The mapped names in a batch, indexed by the actual read use. -/
 def UsesTyped (s : State σ) (v : SValuation) (m : ReadMap) (us : List ReadUse) : Prop :=

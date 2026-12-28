@@ -154,4 +154,26 @@ example {P : Type} {s : State σ} {v : SValuation} {a : ArrivalAt σ}
       CoversUnder σ s.readMeasures a v ∧ MeasuresTyped σ s.readMeasures v :=
   StateProof.transfer_measures laws src raw wf cov typed
 
+example {s : State σ} {v : SValuation} {a : ArrivalAt σ} {out : SValuation → Prop}
+    {derive : State σ → Obligation → Bool} {inv : LocalInvariant} {site : String}
+    (laws : StateLaws σ) (sound : DerivesSound σ derive) (wf : s.WellFormed = true)
+    (apart : s.bindingsApart (Stated.rel inv.rel).names = true)
+    (available : ReadsAvailable σ s a [.rel inv.rel] out)
+    (held : ReadsHeld σ s a (s.readsFor [.rel inv.rel])) (fold : StoresFold a)
+    (input : out v) (cov : CoversUnder σ s a v) (typed : MeasuresTyped σ s v)
+    (bases : PointValues.SingleBases s v) :
+    ∃ w, FromInput s a out w ∧ KeepsInputs s v w ∧
+      CoversUnder σ (s.localInvariant derive inv site) a w ∧
+      MeasuresTyped σ (s.localInvariant derive inv site) w :=
+  StateProof.invariant_measures laws sound wf apart available held fold input cov typed bases
+
+example {s : State σ} {v : SValuation} {a b : ArrivalAt σ} {out : SValuation → Prop}
+    (laws : StateLaws σ) (wf : s.WellFormed = true) (input : out v)
+    (cov : CoversUnder σ s a v) (typed : MeasuresTyped σ s v)
+    (carry : CarriedHold σ s v a.entry a.store a.history)
+    (entry : b.entry = a.entry) (place : b.place = a.place) (took : b.took = a.took)
+    (away : Untouched σ s v a b) :
+    out v ∧ CoversUnder σ s b v ∧ MeasuresTyped σ s v ∧ CarriedHold σ s v b.entry b.store b.history :=
+  StateProof.untouched_measures laws wf input cov typed carry entry place took away
+
 end FirstPlainMeasure
