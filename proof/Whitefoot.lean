@@ -1530,6 +1530,7 @@ import Whitefoot.RowActsStatements.Storage
 import Whitefoot.RowActsStatements.WriteComposition
 import Whitefoot.RowActsStatements.Forms
 import Whitefoot.RowActsStatements.ArgumentBorrows
+import Whitefoot.RowActsStatements.SecondRows
 import Whitefoot.RowActsStatements.Arrivals
 import Whitefoot.RowActsStatements.Composition
 import Whitefoot.CallReadStatements
@@ -1752,6 +1753,8 @@ import Whitefoot.DescribeProof.ArrivalReads
 import Whitefoot.DescribeProof.GuardPassed
 import Whitefoot.DescribeProof.EdgeArrivals
 import Whitefoot.DescribeProof.Forms.Binding
+import Whitefoot.DescribeProof.Forms.BoundRoots
+import Whitefoot.DescribeProof.Forms.SpentRows
 import Whitefoot.DescribeProof.Forms.BorrowTarget
 import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.Forms.Waiting
