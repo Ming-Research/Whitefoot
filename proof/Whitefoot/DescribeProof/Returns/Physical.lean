@@ -16,14 +16,14 @@ open StateProof
 variable {σ : StateSetting} {idx : String → Option Int} {ty : σ.Ty} {row : RowRegion} {a : Owned}
 
 /-- An observation consisting of fields and variant payloads. -/
-def FieldsOnly : ObservationPath → Prop
+def DirectObservation : ObservationPath → Prop
   | [] => True
-  | .field _ :: rest | .payload _ _ :: rest => FieldsOnly rest
+  | .field _ :: rest | .payload _ _ :: rest | .index _ :: rest => DirectObservation rest
   | _ => False
 
-private theorem fields_typed (laws : StateLaws σ) (idx : String → Option Int) :
+private theorem direct_typed (laws : StateLaws σ) (idx : String → Option Int) :
     ∀ (o : ObservationPath) (base : Path) (ty : σ.Ty) (w : Option Owned),
-      FieldsOnly o → (∀ b, w = some b → typedHeld σ (.owned b) ty = true) →
+      DirectObservation o → (∀ b, w = some b → typedHeld σ (.owned b) ty = true) →
       ∀ x ∈ observePath σ idx o base ty w false, x.typed = true ∧ x.backed = true
   | [], base, ty, w, _, typed, x, mem => by
     rw [observe_nil, List.mem_singleton] at mem
@@ -31,7 +31,7 @@ private theorem fields_typed (laws : StateLaws σ) (idx : String → Option Int)
     cases w with
     | none => exact ⟨rfl, rfl⟩
     | some b => exact ⟨typed b rfl, rfl⟩
-  | .field f :: rest, base, ty, w, fields, typed, x, mem => by
+  | .field f :: rest, base, ty, w, direct, typed, x, mem => by
     cases field : σ.field ty f with
     | none =>
       rw [observePath] at mem
@@ -48,7 +48,7 @@ private theorem fields_typed (laws : StateLaws σ) (idx : String → Option Int)
         subst x
         exact ⟨rfl, rfl⟩
       | some b =>
-        refine fields_typed laws idx rest (base ++ [k]) el (b.at? [k]) fields ?_ x mem
+        refine direct_typed laws idx rest (base ++ [k]) el (b.at? [k]) direct ?_ x mem
         intro child present
         have walk : walkPath σ idx b ty [.field f] = some ([k], el) := by
           rw [walkPath, field]
@@ -58,8 +58,8 @@ private theorem fields_typed (laws : StateLaws σ) (idx : String → Option Int)
         have valid := laws.parts idx b ty [.field f] [k] el child
           (Bool.and_eq_true_iff.mp (typed b rfl)).2 walk present
         exact Bool.and_eq_true_iff.mpr ⟨inTypeRange_of_typed laws valid, valid⟩
-  | .every :: _, _, _, _, fields, _, _, _ => False.elim fields
-  | .payload vn f :: rest, base, ty, w, fields, typed, x, mem => by
+  | .every :: _, _, _, _, direct, _, _, _ => False.elim direct
+  | .payload vn f :: rest, base, ty, w, direct, typed, x, mem => by
     cases variants : σ.variants ty with
     | none =>
       rw [observePath] at mem
@@ -80,7 +80,7 @@ private theorem fields_typed (laws : StateLaws σ) (idx : String → Option Int)
         · exact ⟨rfl, rfl⟩
         split at mem
         · next tag =>
-          refine fields_typed laws idx rest (base ++ [k]) el (w.bind fun b => b.at? [k]) fields ?_ x mem
+          refine direct_typed laws idx rest (base ++ [k]) el (w.bind fun b => b.at? [k]) direct ?_ x mem
           intro child present
           obtain ⟨b, found, part⟩ := Option.bind_eq_some_iff.mp present
           have walk : walkPath σ idx b ty [.payload vn f] = some ([k], el) := by
@@ -94,16 +94,59 @@ private theorem fields_typed (laws : StateLaws σ) (idx : String → Option Int)
             (Bool.and_eq_true_iff.mp (typed b found)).2 walk part
           exact Bool.and_eq_true_iff.mpr ⟨inTypeRange_of_typed laws valid, valid⟩
         · cases mem
-  | .index _ :: _, _, _, _, fields, _, _, _ => False.elim fields
-  | .missing :: _, _, _, _, fields, _, _, _ => False.elim fields
-  | .measure _ :: _, _, _, _, fields, _, _, _ => False.elim fields
-  | .group _ :: _, _, _, _, fields, _, _, _ => False.elim fields
+  | .index z :: rest, base, ty, w, direct, typed, x, mem => by
+    cases w with
+    | none =>
+      rw [observe_index_none, List.mem_singleton] at mem
+      subst x
+      exact ⟨rfl, rfl⟩
+    | some b =>
+      cases element : σ.element ty with
+      | none =>
+        rw [observePath] at mem
+        simp only [element, List.mem_singleton] at mem
+        subst x
+        exact ⟨rfl, rfl⟩
+      | some el =>
+        rw [observe_index idx z rest base ty el b element] at mem
+        rcases List.mem_append.mp mem with word | slot
+        · obtain ⟨_, _, rfl⟩ := List.mem_map.mp word
+          exact ⟨rfl, rfl⟩
+        cases found : σ.slot ty b z with
+        | none =>
+          rw [found, List.mem_singleton] at slot
+          subst x
+          exact ⟨rfl, rfl⟩
+        | some k =>
+          rw [found] at slot
+          rcases List.mem_cons.mp slot with rfl | child
+          · exact ⟨rfl, rfl⟩
+          let q := σ.toRelSetting.slotPath ty k
+          refine direct_typed laws idx rest (base ++ q) el (b.at? q) direct ?_ x child
+          intro value present
+          -- The observation has already resolved the index to z. A
+          -- one-step walk reads only that number, independently of its name.
+          have walk : walkPath σ (fun _ => some z) b ty [.index ""] = some (q, el) := by
+            rw [walkPath, element]
+            dsimp only
+            rw [found]
+            dsimp only
+            change b.at? (σ.toRelSetting.slotPath ty k) = some value at present
+            rw [present]
+            change some (q ++ [], el) = some (q, el)
+            rw [List.append_nil]
+          have valid := laws.parts (fun _ => some z) b ty [.index ""] q el value
+            (Bool.and_eq_true_iff.mp (typed b rfl)).2 walk present
+          exact Bool.and_eq_true_iff.mpr ⟨inTypeRange_of_typed laws valid, valid⟩
+  | .missing :: _, _, _, _, direct, _, _, _ => False.elim direct
+  | .measure _ :: _, _, _, _, direct, _, _, _ => False.elim direct
+  | .group _ :: _, _, _, _, direct, _, _, _ => False.elim direct
 
 /-- The checks on an observation before assigning physical places. -/
 def PhysicalRow (σ : StateSetting) (row : RowRegion) (idx : String → Option Int)
     (ty : σ.Ty) (a : Owned) : Prop :=
   ∀ x ∈ row.parts σ idx ty (some a) false,
-    (¬ FieldsOnly (row.region fun t => match t with | .name y => idx y | _ => none) →
+    (¬ DirectObservation (row.region fun t => match t with | .name y => idx y | _ => none) →
       x.typed = true ∧ x.backed = true) ∧
     (x.support = false → a.unmapped x.path = true ∧
       (a.at? x.path = none → (a.setAt x.path none).isSome = true))
@@ -137,10 +180,10 @@ theorem PhysicalRow.places (good : PhysicalRow σ row idx ty a) (laws : StateLaw
       ∀ z ∈ ps, ∃ tail, z = ⟨q.root, q.path ++ tail⟩ ∧ StateProof.CallWrites.Takes a a tail := by
   have checked : ∀ x ∈ row.parts σ idx ty (some a) false, x.typed = true ∧ x.backed = true := by
     intro x mem
-    by_cases fields : FieldsOnly (row.region fun t => match t with | .name y => idx y | _ => none)
-    · exact fields_typed laws idx _ [] ty (some a) fields
+    by_cases direct : DirectObservation (row.region fun t => match t with | .name y => idx y | _ => none)
+    · exact direct_typed laws idx _ [] ty (some a) direct
         (fun _ eq => Option.some.inj eq ▸ typed) x mem
-    exact (good x mem).1 fields
+    exact (good x mem).1 direct
   obtain ⟨ps, places, _⟩ := RowPlaces.row_placed (σ := σ) (row := row) (idx := idx)
     (ty := ty) (h := .ref q ks) (w := some a) fun x mem =>
       ⟨(checked x mem).1, (checked x mem).2, fun _ => rfl⟩
