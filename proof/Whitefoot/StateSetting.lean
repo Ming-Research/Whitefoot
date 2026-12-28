@@ -137,7 +137,7 @@ abbrev RangeMode := RangeKind
 
 /-- The selection of a run, as a step below the place the run lies in. -/
 inductive RangeStep where
-  | range | page | segment | segAll
+  | range | page | segment | segAll | entries
   deriving DecidableEq, Repr
 
 /-- One step of a location's shape: a step of a storage path, whose subscript
@@ -374,6 +374,11 @@ def FormalReads.rows (d : FormalReads) := d.reads ++ d.writes
 the target delivered by a live binding has a capture at this name. -/
 abbrev TargetChoice := String
 
+/-- An exact scalar length keeps its selection step. A cover grants no measure read. -/
+def HeaderLoc.entriesLength (l : HeaderLoc) : Bool :=
+  !l.cover && l.mode.isNone && l.suffix.isEmpty &&
+    l.steps == (l.path.map ShapeStep.place) ++ [.run .entries, .place (.field "len")]
+
 def choiceReads (choice : Option TargetChoice) := choice.toList
 
 /-- One path of a reference's symbolic value [REF-1]: under its condition, a
@@ -392,6 +397,8 @@ structure RefTarget where
   that one and has none. -/
   projection : Option String := none
   choice : Option TargetChoice := none
+  /-- A saved scalar from the exact length projection, never a cover. -/
+  entriesLength : Bool := false
   deriving DecidableEq, Repr
 
 /-- Whether a header's location of a target's root describes the target: one
@@ -400,7 +407,9 @@ target's path and a reference of the same kind [REF-1]. -/
 def HeaderLoc.describes (l : HeaderLoc) (t : RefTarget) : Bool :=
   l.root == t.root &&
     if l.plain then t.capture == .plain && t.path.shape == l.path.shape
-    else t.capture.mode? == l.mode && l.path.shape.isPrefixOf t.path.shape
+    else t.capture.mode? == l.mode && l.path.shape.isPrefixOf t.path.shape &&
+      (l.entriesLength == t.entriesLength &&
+        (!t.entriesLength || (t.capture != .plain && l.path.length == t.path.length)))
 
 /-- Whether a header's location takes in another one: the same places, or, below
 its known prefix, that one's among others. -/

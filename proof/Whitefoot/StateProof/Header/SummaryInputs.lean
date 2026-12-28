@@ -429,7 +429,7 @@ theorem parent_at (A : Arrived E I h nexts a0 a v0 v w) {root ev : String} {p : 
     obtain ⟨b, es, ks, rfl, _⟩ := range_of_mode F2.held hm
     have held := F2.held
     simp only [captureTyped, Bool.and_eq_true] at held
-    obtain ⟨⟨⟨_, hb⟩, _⟩, hall⟩ := held
+    obtain ⟨⟨⟨⟨_, hb⟩, _⟩, _⟩, hall⟩ := held
     refine ⟨.range b es ks, Or.inr ⟨d.capture, b, es, ks, rfl, rfl, fun e he => ?_⟩, F2.capture,
       (A.kept (has_of_content F1.capture)).trans F1.capture⟩
     cases hel : σ.element ty2 with
@@ -734,7 +734,8 @@ theorem live_agrees (A : Arrived E I h nexts a0 a v0 v w) (led : HeaderLed σ E 
   have tpath : (h.target (headerBases E h) r l).path = h.indexPath r l.root l.path := rfl
   have troot : (h.target (headerBases E h) r l).root = l.root := rfl
   have tchoice : (h.target (headerBases E h) r l).choice = some (h.choiceName r l.root) := rfl
-  generalize h.target (headerBases E h) r l = t at tcap tver tproj tpath troot tchoice ledAt namedAt ⊢
+  have tnum : (h.target (headerBases E h) r l).entriesLength = l.entriesLength := rfl
+  generalize h.target (headerBases E h) r l = t at tcap tver tproj tpath troot tchoice tnum ledAt namedAt ⊢
   rw [← tpath] at same
   have counted : ∀ x ∈ t.path.subscripts, ∃ z,
       contentIn (evalAll σ w (headerSummaries E h)) x = some (.owned (.int 64 false z)) ∧
@@ -771,7 +772,7 @@ theorem live_agrees (A : Arrived E I h nexts a0 a v0 v w) (led : HeaderLed σ E 
           rw [tcap] at run
           cases run
         | ref q ks =>
-          rcases hs' with ⟨_, _, x, hx, hq⟩ | ⟨h1, _⟩ | ⟨_, _, _, _, h1, _⟩
+          rcases hs' with ⟨_, _, x, hx, hq⟩ | ⟨h1, _⟩ | ⟨_, hn, _⟩ | ⟨_, _, _, _, h1, _⟩
           · obtain rfl : (Held.ref p0) = x := Option.some.inj hx
             obtain ⟨u, hu, _⟩ := K.there
             obtain ⟨W, steps, ty', hW, e, walk, _⟩ := selected_ref hq (show ownedAt a.store q = some u from hu)
@@ -810,15 +811,29 @@ theorem live_agrees (A : Arrived E I h nexts a0 a v0 v w) (led : HeaderLed σ E 
             exact hW
           · rw [tcap] at h1
             cases h1
+          · exact absurd tcap hn
           · rw [tcap] at h1
             cases h1
   | false =>
     rw [hplain] at tcap
     have tcap : t.capture = .saved l := tcap
     have mode := savedCase hplain
+    have checked := (Bool.and_eq_true_iff.1 hd).2
+    rw [ite_eq_right (by simp [hplain] : ¬ l.plain = true)] at checked
+    obtain ⟨marker, precise⟩ := Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 checked).2
+    have exactPath : t0.entriesLength = true → t0.capture ≠ .plain ∧ p2 = [] := by
+      intro num
+      simp [num] at precise
+      refine ⟨precise.1, ?_⟩
+      have len := same_length same
+      rw [tpath, indexPath_named, named_length] at len
+      have total := precise.2
+      rw [path, List.length_append] at total
+      exact List.eq_nil_of_length_eq_zero (by omega)
     have hs' : SourceAt (evalAll σ w (headerSummaries E h)) (headerSummaries E h).tyOf a.store (E.projectionOf l.root)
         p0 baseTy ty t g :=
-      sourceAt_saved A.laws hpar hpI hpS path same tcap mode.symm (troot.trans root) hs
+      sourceAt_saved A.laws hpar hpI hpS path same tcap mode.symm (troot.trans root)
+        (tnum.trans (beq_iff_eq.1 marker)) exactPath hs
     have leads : targetAt σ (headerSummaries E h) w a.store t g ty = true :=
       targetAt_of (p := p0) (baseTy := baseTy) (ver := sv) (Or.inr (by rw [tcap]; rfl)) (by rw [troot]; exact placedW)
         (by rw [troot]; exact hsv) isVer hsty (by rw [troot, projS]; exact hs')

@@ -184,6 +184,17 @@ def selectedPlace (σ : StateSetting) (s : Store) (idx : String → Option Int)
     under q el rest
   | _, _ => none
 
+/-- The readonly projection of a selection. Ordinary paths retain their
+usual resolution. The number table never supplies an update path. -/
+def selectedReadPlace (σ : StateSetting) (s : Store) (idx : String → Option Int)
+    (ty : σ.Ty) (h : Held) (path : SPath) : Option Place := do
+  match EntriesWord.ofView σ ty h path with
+  | none => selectedPlace σ s idx ty h path
+  | some w =>
+    let map ← ownedAt s w.map
+    guard (w.inMap map)
+    return w.place
+
 /-- Whether the locations of a reference name the places it holds in the
 current content of the root (`RangeSource.within`). A valid reference is
 within them: a write that would lead it elsewhere ends it. -/
@@ -191,9 +202,13 @@ def heldWithin (σ : StateSetting) (st : State σ) (v : SValuation) (t : RefTarg
   let root := t.root
   let memo := evalAll σ v st
   let src := st.writeSource (st.locationsOf t) root ref
-  (st.rootVer root).any fun ver =>
+  !t.entriesLength && (st.rootVer root).any fun ver =>
     src.within σ (v.place root) (src.projection.bind (contentIn memo)) (contentIn memo src.ref) (st.tyOf src.ref)
       (st.tyOf ver) (contentValue memo ver)
+
+theorem heldWithin_ordinary {σ : StateSetting} {st : State σ} {v : SValuation}
+    {t : RefTarget} {ref : String} (h : heldWithin σ st v t ref = true) : t.entriesLength = false :=
+  by simpa only [Bool.not_eq_true'] using (Bool.and_eq_true_iff.1 h).1
 
 /-- Resolve both the symbolic path and the actual capture. A difference
 in the offset, the layout or the suffix cannot justify a write, and neither
@@ -212,6 +227,33 @@ def throughPlace (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store
   guard (p = q)
   guard (t.capture == .plain || heldWithin σ st v t (t.capture.source r))
   return p
+
+/-- Read and formation also admit the immutable number of an existing
+selection. Check the symbolic source and the physical capture separately. -/
+def throughReadPlace (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store)
+    (ref : String) (t : RefTarget) (path : SPath) : Option Place :=
+  throughPlace σ st v s ref t path <|> do
+    let memo := evalAll σ v st
+    guard (t.selected v memo)
+    let r := st.canon ref
+    let h ← contentIn memo r
+    let ty ← (st.tyOf r).bind σ.referent
+    let path := path.canonical st.canon
+    let p ← selectedReadPlace σ s (contentIndex memo) ty h path
+    let src := st.rangeSource t.root (t.capture.source r)
+    let ver ← st.rootVer t.root
+    let word ← src.number σ (v.place t.root) (src.projection.bind (contentIn memo))
+      (contentIn memo src.ref) (st.tyOf src.ref) (st.tyOf ver) (contentValue memo ver) (t.capture.below ++ path) t.path
+    guard (word.place == p && word.keys == h.selectors && (ownedAt s word.map).any word.inMap)
+    return p
+
+theorem throughReadPlace_of {σ : StateSetting} {st : State σ} {v : SValuation} {s : Store}
+    {ref : String} {t : RefTarget} {path : SPath} {p : Place}
+    (h : throughPlace σ st v s ref t path = some p) :
+    throughReadPlace σ st v s ref t path = some p := by
+  unfold throughReadPlace
+  rw [h]
+  rfl
 
 /-- What the store holds of a root in the coordinates of its versions: the
 elements of a range formal's capture in order, or the content of the root's
@@ -742,6 +784,13 @@ def parentIn (memo : List (String × Option Held)) (proj : Option String) (p : P
   | some r => contentIn memo r
   | none => some (.ref p)
 
+/-- A number belongs to the map selected by the known path. For a projected
+Entries parameter the selection starts at the parameter itself. -/
+def numberAt (σ : StateSetting) (s : Store) (projected empty : Bool) (parent : Held)
+    (mapTy : Option σ.Ty) (h : Held) (q m : Place) : Bool :=
+  (!projected || empty) && m.covers q && (EntriesWord.saved σ (some m) (if projected then some parent else none) mapTy h).any fun w =>
+    w.held == h && (ownedAt s w.map).any w.inMap
+
 /-- Resolve the captured path to physical storage. For a range, the
 array is the one the path names, and each logical slot must be in it and in
 the backing root or at or below a slot of the parent capture. The array holds a value where the root is
@@ -772,10 +821,19 @@ def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
       return (pathTy σ baseTy t.path).any (σ.sameTy ty) &&
         selectedPlace σ s (contentIndex memo) baseTy parent t.path == some q
     if t.capture.isSaved then
+      if t.entriesLength then
+        return !t.capture.isRun && σ.sameTy ty (σ.int 64 false) &&
+          known.any (numberAt σ s (st.projectionOf t.root).isSome t.path.isEmpty parent (pathTy σ baseTy t.path) h q)
       return !t.capture.isRun && known.any (·.covers q) && (src.versionPath (some p) (some parent) q).isSome
     let .element source below := t.capture | return false
     let some sourceTy := (st.tyOf source).bind σ.referent | return false
     let some held := contentIn memo source | return false
+    if t.entriesLength then
+      return (src.number σ (some p) ((st.projectionOf t.root).bind (contentIn memo))
+          (some held) (st.tyOf source) (some baseTy)
+          (src.stored (some p) (some parent) s) below t.path).any (fun w => w.held == h) &&
+        σ.sameTy ty (σ.int 64 false) &&
+        known.any (numberAt σ s (st.projectionOf t.root).isSome t.path.isEmpty parent (pathTy σ baseTy t.path) h q)
     return (pathTy σ sourceTy below).any (σ.sameTy ty) &&
       selectedPlace σ s (contentIndex memo) sourceTy held below == some q &&
       match held with
@@ -909,7 +967,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       -- full conditions of the target that actually reached it.
       ∃ t p h, ((st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
         ∃ c, v.holds c = true ∧ st.selectedReadTargets ref v (evalAll σ v st) = [{ t with cond := c }]) ∧
-        throughPlace σ st v a.store ref t path = some p ∧ a.store.get? p = some h ∧
+        throughReadPlace σ st v a.store ref t path = some p ∧ a.store.get? p = some h ∧
         contentIn (evalAll σ v next) (next.canon name) = some h
   | .measureAt name root path m =>
     let next := st.perform (.measureAt name root path m)
@@ -932,7 +990,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
     a' = a ∧ NewNodesTaken σ st v (.refPart name ref path ty) ∧
       referenceValid st a v ref = true ∧
       ∃ t p, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
-        throughPlace σ st v a.store ref t path = some p ∧
+        throughReadPlace σ st v a.store ref t path = some p ∧
         (contentIn (evalAll σ v (st.perform (.refPart name ref path ty))) name).map Held.selectors =
           (contentIn (evalAll σ v st) (st.canon ref)).map Held.selectors
   | .slice name len ref mode lo hi ty e =>

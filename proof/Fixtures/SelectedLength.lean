@@ -1,0 +1,233 @@
+import Fixtures.MapMeasures
+import Fixtures.ChapterSetting
+
+/-! Selection and borrowing in the opening of the entries length loop [PRE-1, MSR-1]. -/
+
+namespace SelectedLength
+
+open Kernel
+
+namespace Numbers
+
+local instance : DecidableEq Ty := Ty.decEq
+
+private def m := Place.binding ([], 0) "m"
+private def first := Place.binding ([], 0) "first"
+private def other := Place.binding ([], 0) "other"
+private def table := Ty.prelude "ConcurrentHashMap" [Ty.u8]
+private def view := Ty.prelude "Entries" [Ty.u8]
+private def cells := ChapterSettingCases.input.cells
+private def setting := ChapterSettingCases.input.chapterSetting
+private def store : Store := { acts := [([], 0)], roots := [(m.root, .owned (.emptyMap 0))] }
+
+/-- L4 locates the length even for an empty selection. A second key set
+of equal size gives the same number place with different dependencies. -/
+private def wordAgrees (ks : Prelude.KeySet) : Bool :=
+  let n := ks.keys.length
+  let q := m.below [Layout.lengths, n]
+  let sel := Sel.entries m ks
+  let root := fun r => if r == m.root then some table else none
+  let word := selStep cells (fun _ => 0) store sel (.measure Layout.len)
+  cells.entryView view == some (Ty.option Ty.u8) &&
+    RowEdit.selectionTyped cells store root view sel &&
+    RowEdit.lengthPlace cells store root q &&
+    word.map (·.capture [first]) == some (.ref q [first]) &&
+    word.map (·.capture [other]) == some (.ref q [other]) &&
+    store.get? q == some (.owned (.int 64 false n))
+
+private def sets : List Prelude.KeySet := [{}, MapMeasures.oneKey, MapMeasures.twoKeys]
+#guard sets.all wordAgrees
+
+/-- The state must find the same place using the declared type. A run of
+ordinary elements has no such place. -/
+private def lengthAt (ks : Prelude.KeySet) : Bool :=
+  let sel := Sel.entries m ks
+  let locate := selectedReadPlace setting store (fun _ => none)
+  (selectedPlace setting store (fun _ => none) (.owned view) (sel.capture [first]) [.field "len"]).isNone &&
+    locate (.owned view) (sel.capture [first]) [.field "len"] ==
+    some (m.below [Layout.lengths, ks.keys.length]) &&
+    (locate (.owned (.run false (Ty.option Ty.u8))) (.range m.run sel.places []) [.field "len"]).isNone
+
+#guard sets.all lengthAt
+
+private def wrongViews (ks : Prelude.KeySet) : Bool :=
+  let sel := Sel.entries m ks
+  let locate := selectedReadPlace setting store (fun _ => none)
+  let h := sel.capture [first]
+  (locate (.owned view) (.range m.run sel.places [first]) [.field "len"]).isNone &&
+    (locate (.owned view) (.range other.keyedBase sel.places [first]) [.field "len"]).isNone &&
+    (locate (.owned table) h [.field "len"]).isNone &&
+    (locate (.owned view) h [.field "cap"]).isNone &&
+    (locate (.owned view) h [.field "len", .field "len"]).isNone
+
+#guard sets.all wrongViews
+
+/-- The old scalar remains at its number even after the selecting
+binding changes. An update cannot use the same address. -/
+private def fromMap (ks : Prelude.KeySet) : Bool :=
+  let value := Owned.emptyMap 0
+  let n := ks.keys.length
+  let word := Held.ref (m.below [Layout.lengths, n]) [first]
+  let before := (Sel.entries m ks).capture [first]
+  let later := (Sel.entries m MapMeasures.oneKey).capture [other]
+  let types := fun x => if x == "map" then some (MT.owned table)
+    else if x == "saved" then some (.ref (.one Ty.u64)) else some (.ref (.one view))
+  let v : SValuation := { place := fun _ => some m, own := fun _ => none,
+                          base := fun _ => none, took := fun _ => none }
+  let initial := [("map", some (.owned value : Held)), ("before", some before)]
+  let changed := [("saved", some word), ("before", some later)] ++ initial
+  let t : RefTarget := { cond := [], root := "m", ver := "map", path := [],
+                         capture := .element "before" [.field "len"], entriesLength := true }
+  let src : RangeSource := ⟨"m", "saved", none, []⟩
+  t.given setting v initial types "made" == some word &&
+    t.given setting v changed types "next" == some (.ref (m.below [Layout.lengths, 1]) [other]) &&
+    src.read setting v changed types "map" [] == some (.owned (.int 64 false n)) &&
+    (src.address setting (fun _ => none) (some m) none (some word) (types "saved") (some value) []).all
+      (fun a => !value.partAt a.2) &&
+    !value.partAt [Layout.lengths, n] &&
+    (src.number setting (some m) none (some before) (types "before") (some (.owned view))
+      (some value) [.field "len"]).isNone
+
+#guard sets.all fromMap
+
+/-- An aggregate owns two maps of the same type. Only the first is selected. -/
+private def nested (ks : Prelude.KeySet) : Bool :=
+  let decl : Decl := { fields := [{ name := "users", ty := table }, { name := "other", ty := table }] }
+  let input := { ChapterSettingCases.input with inv := Inventory.of [("State", decl)] }
+  let σ := input.chapterSetting
+  let root := MT.owned (ChapterSettingCases.ownTy "State")
+  let value := Owned.agg false 0 (Parts.ofList [some (.emptyMap 0), some (.emptyMap 0)])
+  let userMap := m.below [0]
+  let q := userMap.below [Layout.lengths, ks.keys.length]
+  let cap := (Sel.entries userMap ks).capture [first]
+  let v : SValuation := { place := fun _ => some m, own := fun _ => none,
+                          base := fun _ => none, took := fun _ => none }
+  let memo := [("state", some (.owned value : Held)), ("before", some cap)]
+  let types := fun x => if x == "state" then some root else some (MT.ref (.one view))
+  let t : RefTarget := { cond := [], root := "s", ver := "state", path := [.field "users"],
+                         capture := .element "before" [.field "len"], entriesLength := true }
+  let loc : HeaderLoc := { root := "s", steps := t.path.shape ++ [.run .entries, .place (.field "len")] }
+  let saved := { t with capture := Capture.saved loc }
+  let placed := saved.placed σ loc (some m) none (some root) (some value) (some (.owned Ty.u64))
+  t.given σ v memo types "made" == some (.ref q [first]) &&
+    ({ t with path := [.field "other"] } : RefTarget).given σ v memo types "made" == none &&
+    placed q && !placed ((m.below [1]).below [Layout.lengths, ks.keys.length])
+
+#guard sets.all nested
+
+/-- The only observation of the referent is its length. -/
+private def ctx (observes : Bool) : StateSetting :=
+  { setting with rowPaths := fun _ _ =>
+      if observes then [{ path := [], selection := .measure "len" }] else [] }
+
+private def signature (observes : Bool) : EntrySig (ctx observes) :=
+  { fn := "walk", params := [("es", .ref (.one view), true)], ranges := [("es", .run)],
+    contract := { params := ["es"], result := "result", requires := [], ensures := [] }, ctx := {} }
+
+private def project (observes : Bool) (name : String) : List (Act (ctx observes)) :=
+  [.read (name ++ " base") "es" [], .refPart name (name ++ " base") [.field "len"] (.ref (.one Ty.u64))]
+
+private def headPt : SPt := { fn := "walk", pos := [1] }
+
+private def loopCode (observes : Bool) : FnCode (ctx observes) :=
+  let start : SPt := { fn := "walk", pos := [0] }
+  let info : HeaderInfo := { name := "each", writes := [] }
+  let enter := project observes "initial" ++ [.declare "r" "r" "initial" "start r"]
+  let back := project observes "later" ++ [.write "r" [] (.value "later") "next r"]
+  { table := [(start, .entry (signature observes)), (headPt, .header start enter info)],
+    nexts := [(headPt, [(headPt, back)])],
+    headers := [(headPt, {
+      info, holders := ["r"], scope := ["es", "r"],
+      written := [.known "r" { path := [] }], anywhere := [] })] }
+
+private def valuation (ks : Prelude.KeySet) : SValuation :=
+  let sel := Sel.entries m ks
+  { base := fun x => if x == entryVerName "es^" then some (projectRange store sel.places) else none
+    own := fun x => if x == "&es" then some (sel.capture [first])
+      else none
+    place := fun x => if x == "es^" then some m else some (.binding ([], 0) x)
+    took := fun _ => none }
+
+private def loopCheck (observes : Bool) (ks : Prelude.KeySet) : Option String := do
+  let code := loopCode observes
+  let hs ← code.settle 6
+  let h ← hs.lookup headPt
+  let states := code.statesWith hs
+  let [enter, back] := code.headerInputs states headPt | none
+  let [loc] ← h.summaries.lookup "r" | none
+  if loc.plain || loc.mode.isSome || !loc.path.isEmpty then return "shape"
+  for input in [enter, back] do
+    let v ← input.rootVer "r"
+    if FnCode.locations hs input v != [loc] then return "input"
+  if !h.formedIn enter [back] then return "header"
+  let st ← states.lookup headPt
+  let root ← st.rootVer "r"
+  let ts := st.targetsOf st.nodes.length root
+  let [t] := ts | none
+  let word := Held.ref (m.below [Layout.lengths, ks.keys.length]) [first]
+  let holder := Place.binding ([], 0) "r"
+  let binding : LastBinding := ⟨holder.root, word.targets.getD [], word.support, true⟩
+  if !ValidityDigest.ends (.write first) binding || !ValidityDigest.ends (.write m) binding ||
+      ValidityDigest.ends (.write other) binding || ValidityDigest.ends (.write (m.entry [])) binding then
+    return "validity"
+  let initial := valuation ks
+  let a : ArrivalAt (ctx observes) :=
+    { store := { store with roots := (holder.root, word) :: store.roots }
+      entry := store, history := [binding], place := initial.place, took := initial.took }
+  let mut incoming := initial
+  for input in [enter, back] do
+    let some ver := input.rootVer "r" | return "missing holder"
+    if contentIn (evalAll (ctx observes) incoming input) ver != some word then return "input value"
+    let v := h.atArrival enter input a incoming (h.indexValues input incoming)
+    incoming := v
+    let memo := evalAll (ctx observes) v st
+    let S := headerSummaries enter h
+    let saved := h.target (headerBases enter h) "r" loc
+    let values := evalAll (ctx observes) v S
+    if !saved.selected v values then return "inactive"
+    if !saved.placed (ctx observes) loc (v.place saved.root) (saved.projection.bind (contentIn values))
+        (S.tyOf saved.ver) (contentValue values saved.ver) ((saved.choice.bind S.tyOf).bind (ctx observes).referent)
+        (m.below [Layout.lengths, ks.keys.length]) then return "placement"
+    if !activeChoice v memo ts || activeChoice v memo [t, t] then return "choice"
+    if contentIn memo root != some word then return "saved reference"
+    if !targetAt (ctx observes) st v store t word (.owned Ty.u64) then return "target"
+    for wrong in [Held.ref (other.below [Layout.lengths, ks.keys.length]) [first],
+                  .ref (m.below [Layout.slots, ks.keys.length]) [first],
+                  .ref (m.below [Layout.lengths, ks.keys.length + 1]) [first],
+                  .ref (m.below [Layout.lengths, ks.keys.length]) [other]] do
+      if targetAt (ctx observes) st v store t wrong (.owned Ty.u64) ||
+          t.fits (ctx observes) v memo st.tyOf wrong then return "wrong target"
+    if st.versionRead "es^" [] then return "whole"
+    let read := st.perform (.read "held" "r" [])
+    let act : Act (ctx observes) := .readThrough "count" "held" []
+    let borrow : Act (ctx observes) := .refPart "alias" "held" [] (.ref (.one Ty.u64))
+    if !borrow.formedIn read then return "alias formation"
+    let aliased := read.perform borrow
+    let [u] := aliased.targetsOf aliased.nodes.length "alias" | return "alias targets"
+    if !u.entriesLength || u.choice != t.choice then return "alias origin"
+    if !targetAt (ctx observes) aliased v store u word (.owned Ty.u64) then return "alias target"
+    if contentIn (evalAll (ctx observes) v aliased) "alias" != some word then return "alias keys"
+    let again : Act (ctx observes) := .readThrough "again" "alias" []
+    if again.formedIn aliased != observes then return "alias observation"
+    if observes then
+      let after := aliased.perform again
+      if contentIn (evalAll (ctx observes) v after) (after.canon "again") !=
+          some (.owned (.int 64 false ks.keys.length)) then return "alias value"
+    if act.formedIn read != observes then return "observation"
+    if (throughPlace (ctx observes) read v store "held" t []).isSome then return "write"
+    if observes then
+      if throughReadPlace (ctx observes) read v store "held" t [] !=
+          some (m.below [Layout.lengths, ks.keys.length]) then return "read address"
+      let after := read.perform act
+      if contentIn (evalAll (ctx observes) v after) (after.canon "count") !=
+          some (.owned (.int 64 false ks.keys.length)) then return "value"
+  return "ok"
+
+#guard (signature true).formed
+#guard (stateAtEntry (ctx true) (signature true)).actsFormed (project true "initial")
+#eval OwnFixture.expectEq "length at a settled header"
+  (sets.map fun ks => (loopCheck true ks).getD "missing") ["ok", "ok", "ok"]
+#guard loopCheck false {} == some "ok"
+
+end Numbers
+end SelectedLength

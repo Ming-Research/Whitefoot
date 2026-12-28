@@ -1925,7 +1925,7 @@ theorem entry_targetAt (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ
     simp [hplace, hrv, hiv, htyq, hproj, hmd, parentIn, pathTy, selectedPlace, hl.same_ty_refl]
   | range b es ks =>
     simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at hct
-    obtain ⟨⟨⟨hsome, hqq⟩, hnd⟩, hel⟩ := hct
+    obtain ⟨⟨⟨⟨hsome, hqq⟩, hnd⟩, -⟩, hel⟩ := hct
     replace hnd := placesApart_nodup hnd
     subst hqq
     obtain ⟨m, hm⟩ := Option.isSome_iff_exists.1 hsome

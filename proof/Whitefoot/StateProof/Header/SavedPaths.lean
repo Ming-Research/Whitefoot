@@ -515,11 +515,12 @@ variable {tyOf tyOf' : String → Option σ.Ty} {ty : σ.Ty} {t t' : RefTarget} 
 /-- A reference to one place refers at or below the place its target's path
 names. -/
 theorem sourceAt_below (hpar : ParentAt proj p parent) (hin : parentIn memo proj p = some parent) {q : Place}
-    {ks : List Place} (h : SourceAt memo tyOf S proj p baseTy ty t (.ref q ks)) :
+    {ks : List Place} (ordinary : t.entriesLength = false) (h : SourceAt memo tyOf S proj p baseTy ty t (.ref q ks)) :
     PlaceBelow memo S proj p baseTy t q := by
   have same_parent : ∀ {g}, parentIn memo proj p = some g → g = parent := fun h1 =>
     Option.some.inj (h1.symm.trans hin)
-  rcases h with ⟨_, _, g, h1, h2⟩ | ⟨_, _, h2⟩ | ⟨par, below, held, srcTy, _, _, _, _, h3, h4⟩
+  rcases h with ⟨_, _, g, h1, h2⟩ | ⟨_, _, _, h2⟩ | ⟨hn, _⟩ |
+    ⟨par, below, held, srcTy, _, _, _, _, _, h3, h4⟩
   · obtain rfl := same_parent h1
     refine ⟨_, hin, ⟨q, ?_, covers_refl _⟩, fun r => selected_version (src := ⟨t.root, r, proj, []⟩) hpar h2⟩
     by_cases he : t.path = []
@@ -532,6 +533,7 @@ theorem sourceAt_below (hpar : ParentAt proj p parent) (hin : parentIn memo proj
       · simp [selectedPlace] at h2
     · exact Or.inr ⟨he, h2⟩
   · exact h2
+  · rw [ordinary] at hn; cases hn
   · rcases h4 with ⟨b, es, ks', rfl, hrun, _⟩ | ⟨q', ks', rfl, g, h5, ⟨q0, h6, h7⟩, h8⟩
     · obtain ⟨_, _, g, h5, ⟨q0, h6, h7⟩, _, h8⟩ := hrun
       rcases selected_covers h3 with ⟨_, _, he, _⟩ | ⟨_, _, _, e, he, hm, hc⟩
@@ -550,6 +552,8 @@ theorem sourceAt_saved (hl : StateLaws σ) (hpar : ParentAt proj p parent) (hin 
     (hin' : parentIn memo' proj p = some parent) (path : t.path = P1 ++ P2)
     (same : SamePath (contentIndex memo') (contentIndex memo) t'.path P1)
     {l : HeaderLoc} (saves : t'.capture = .saved l) (mode : l.mode = t.capture.mode?) (root : t'.root = t.root)
+    (marker : t'.entriesLength = t.entriesLength)
+    (exactPath : t.entriesLength = true → t.capture ≠ .plain ∧ P2 = [])
     (h : SourceAt memo tyOf S proj p baseTy ty t g) : SourceAt memo' tyOf' S proj p baseTy ty t' g := by
   have parents : ∀ {x}, parentIn memo proj p = some x → x = parent := fun h1 => Option.some.inj (h1.symm.trans hin)
   have run : t'.capture.isRun = t.capture.isRun := by
@@ -558,11 +562,30 @@ theorem sourceAt_saved (hl : StateLaws σ) (hpar : ParentAt proj p parent) (hin 
   cases g with
   | owned _ => exact h.elim
   | ref q ks =>
-    obtain ⟨x, h1, ⟨q0, h2, h3⟩, h4⟩ := sourceAt_below hpar hin h
+    by_cases num : t.entriesLength = true
+    · obtain ⟨nonplain, tail⟩ := exactPath num
+      rw [tail, List.append_nil] at path
+      rw [← path] at same
+      rcases h with ⟨hc, _⟩ | ⟨_, _, hn, _⟩ | ⟨_, _, hk, ht, x, hx, hn⟩ | ⟨_, _, _, _, _, hn, _⟩
+      · exact absurd hc nonplain
+      · rw [num] at hn; cases hn
+      · obtain rfl := parents hx
+        refine Or.inr (Or.inr (Or.inl ⟨marker.trans num, by rw [saves]; simp, run.trans hk, ht, _, hin', ?_⟩))
+        rw [same_empty same, same_pathTy same]
+        cases he : t.path.isEmpty with
+        | true => rw [he] at hn; exact hn
+        | false =>
+          rw [he, ite_eq_right (by decide : ¬ false = true)] at hn
+          obtain ⟨m, hm, ok⟩ := (Option.any_eq_true _ _).1 hn
+          rw [ite_eq_right (by decide : ¬ false = true), same_selected same S baseTy _ hm]
+          exact ok
+      · rw [num] at hn; cases hn
+    have ordinary : t.entriesLength = false := by simpa using num
+    obtain ⟨x, h1, ⟨q0, h2, h3⟩, h4⟩ := sourceAt_below hpar hin ordinary h
     obtain rfl := parents h1
     rw [path] at h2
     obtain ⟨q1, h5, h6⟩ := known_prefix hl same hpar h2
-    refine Or.inr (Or.inl ⟨by rw [saves]; rfl, by rw [run]; exact h.ref_kind, _, hin',
+    refine Or.inr (Or.inl ⟨by rw [saves]; rfl, by rw [run]; exact h.ref_kind, marker.trans ordinary, _, hin',
       ⟨q1, h5, covers_trans h6 h3⟩, ?_⟩)
     rw [root]
     exact h4
@@ -596,11 +619,12 @@ theorem sourceAt_plain (hin : parentIn memo' proj p = parentIn memo proj p)
     rw [plain] at h1
     cases h1
   | ref q ks =>
-    rcases h with ⟨_, ⟨ty', h1, h2⟩, x, h3, h4⟩ | ⟨h1, _⟩ | ⟨_, _, _, _, h1, _⟩
+    rcases h with ⟨_, ⟨ty', h1, h2⟩, x, h3, h4⟩ | ⟨h1, _⟩ | ⟨_, hn, _⟩ | ⟨_, _, _, _, h1, _⟩
     · exact Or.inl ⟨plain', ⟨ty', (same_pathTy same baseTy).trans h1, h2⟩, x, hin.trans h3,
         same_selected same S baseTy x h4⟩
     · rw [plain] at h1
       cases h1
+    · exact absurd plain hn
     · rw [plain] at h1
       cases h1
 
@@ -625,7 +649,8 @@ theorem targetAt_of {st : State σ} {v : SValuation} {ver : String}
   cases g with
   | owned _ => exact h.elim
   | ref q ks =>
-    rcases h with ⟨h1, ⟨ty', h2, h3⟩, x, h4, h5⟩ | ⟨h1, h2, x, h3, h4, h5⟩ | ⟨_, _, _, _, h1, _⟩
+    rcases h with ⟨h1, ⟨ty', h2, h3⟩, x, h4, h5⟩ | ⟨h1, h2, ordinary, x, h3, h4, h5⟩ |
+      ⟨num, hn, hr, ht, x, hx, check⟩ | ⟨_, _, _, _, h1, _⟩
     · simp [hp, hver, hv, hty, h4, h1, h2, h3, h5]
     · have hn : t.capture ≠ .plain := by
         intro he
@@ -640,7 +665,9 @@ theorem targetAt_of {st : State σ} {v : SValuation} {ver : String}
             true := by
         rw [h2, h6, h7]
         rfl
-      simpa [hp, hver, hv, hty, h3, hn, h1] using h8
+      simpa [hp, hver, hv, hty, h3, hn, h1, ordinary] using h8
+    · have saved := kind.resolve_left hn
+      simpa [hp, hver, hv, hty, hx, hn, saved, num, hr, ht] using check
     · rcases kind with h2 | h2
       · rw [h2] at h1
         cases h1
