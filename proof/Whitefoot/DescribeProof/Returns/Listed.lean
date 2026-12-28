@@ -234,6 +234,7 @@ theorem listed_parameter {K : Type} [TypeSys T] [ContractReads K]
     obtain ⟨k, read⟩ := nat n hn
     exact (position_value args (position_local formed args valid same written n hn) read).trans read.symm
 
+omit [DecidableEq T] in
 /-- The written reference belongs to the actual entry signature. Recover
 its argument and the name of the entry copy before choosing any node. -/
 theorem written_formal {K : Type} [TypeSys T] [ContractReads K]
