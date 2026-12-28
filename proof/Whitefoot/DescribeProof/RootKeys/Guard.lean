@@ -152,4 +152,15 @@ theorem atomic_edge {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
       exact fun _ h => by cases h
   · cases mem
 
+/-- An atomic statement has no edge at the phase of a loop's header, which is
+where a point that launches a loop's iterations is read (`sourcePhase`). -/
+theorem atomic_header {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : SourceFn}
+    {pt : SourcePt} {s : Tree} (phase : pt.phase = 2) (hs : stmtAt f.body pt.pos = some s)
+    (is : s.stmt.prod = "atomic_stmt") : symEdgesOf prm sp src f pt = [] := by
+  have listed : listStage? prm src f.name s.stmt 2 = none := by simp [listStage?, is]
+  have moved : partMove? (scopeAt f pt.pos) s.stmt = none := by simp [partMove?, endedOwners, rowExprs, is]
+  have test : testKind? s.stmt = none := by simp [testKind?, valueForm?, is]
+  have early : (leavePhase 0 ≤ 2) = False := eq_false (by decide)
+  simp only [symEdgesOf, hs, phase, listed, moved, stmtEdges, early, test, is, Option.getD_none, ↓reduceIte]
+
 end Kernel.DescribeProof.RootKeys

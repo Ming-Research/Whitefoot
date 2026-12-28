@@ -65,7 +65,7 @@ variable {atRow : Store}
 /-- The original parameter binding, possibly in a suspended outer activation. -/
 
 def EntryAt (atRow : Store) (m : Machine SourcePt) (f : Frame SourcePt) (act : ActId) (x : String) : Prop :=
-  m.store.root? (.binding (ownerOf f.point.inside f.act (entryName x)) (entryName x)) =
+  m.store.root? (.binding (homeIn f.point.inside f.act (entryName x)) (entryName x)) =
     atRow.root? (.binding act (entryName x))
 
 private theorem lookup (s : Store) (f : Frame SourcePt) (r : Root) :
@@ -81,7 +81,7 @@ private theorem root {act : ActId} {x : String} (e : EntryAt atRow m f act x) :
   have l := lookup m.store f (rename f (.binding f.act (entryName x)))
   rw [inverse] at l
   have g : rename f (.binding f.act (entryName x)) =
-      .binding (ownerOf f.point.inside f.act (entryName x)) (entryName x) := by simp [rename, swapOwner]
+      .binding (homeIn f.point.inside f.act (entryName x)) (entryName x) := by simp [rename, swapOwner]
   rw [g, show _ = _ from e] at l
   simp only [rootSel]
   rw [show launchStore m f = m.store.renamed (rename f) from rfl, l]
