@@ -771,6 +771,7 @@ private theorem formation_names {prog : OwnProgram Ty} (hn : namesFormed prog = 
   intro n hnode e he
   have h := event_names hn hb n hnode e he
   cases e <;> try exact True.intro
+  case atomicBegin => exact fun _ _ _ eq => nomatch eq
   all_goals
     intro x hx
     first
@@ -1112,7 +1113,9 @@ private theorem event_targets {prog : OwnProgram Ty} (hn : namesFormed prog = tr
     have h := targets_resolved hg hp l hl
     cases l <;> exact h
   | atomicBegin x p g =>
-    simp [evAccesses, Destination.source (hs x (by simp [Ev.names]))]
+    simp only [evAccesses, targets_append, targets_flatMap]
+    refine ⟨fun y _ => by simp, targets_bindings (name := Prod.fst) fun y hy => .source (hs _ ?_)⟩
+    exact Ev.begun_names (List.mem_map.mpr ⟨y, hy, rfl⟩)
   | read | test | branch | ret | share | scopeExit | storeRef | start | join | joinOne | input | handle
   | atomicEnd =>
     simp [evAccesses]
