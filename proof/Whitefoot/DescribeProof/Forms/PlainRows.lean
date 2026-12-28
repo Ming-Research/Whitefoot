@@ -100,7 +100,7 @@ def SlotsApart {σ : StateSetting} (st : State σ) : Prop :=
 
 /-- Phase 0 of a statement of the plain group, by its form. -/
 theorem opening_takes (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel id)
-    (first : pt.phase = 0)
+    (bindings : BindingRows R src m f strand) (first : pt.phase = 0)
     (stmt : pi.stmt = s0.stmt) (grown : Grown s0.stmt) (here : f.point.pos ∈ fnPositions fn)
     (stands : stmtAt fn.body f.point.pos = some s0) (reads : R.Reads src)
     (mem : fn ∈ (R.source src).fns) (typed : rd.exprTy = (R.stateParams src).exprTy fn f.point.pos)
@@ -149,7 +149,7 @@ theorem opening_takes (row : AtRow R src env entryStart m prior s f st0 strand f
         simp only [stmtEdges, early0, test, kind, init, Option.getD_none, ↓reduceIte]
       | some q =>
         refine give_takes row kind init expr (kid_typed here stands whole
-          (by rw [← stmt]; exact List.mem_of_find?_eq_some expr) (by rw [kind0]; decide) rfl) ?_ call declared object begun
+          (by rw [← stmt]; exact List.mem_of_find?_eq_some expr) (by rw [kind0]; decide) rfl) ?_ call declared object bindings begun
         rw [typed]
         exact delivered_given here stands reads mem kind0 (q := q.1) (x := q.2)
           (by rw [← at_]; exact init) (by rw [← stmt]; exact expr)
@@ -216,7 +216,7 @@ theorem opening_takes (row : AtRow R src env entryStart m prior s f st0 strand f
             (by simp [kids0, Tree.prod]) (by simp [Tree.prod, Tree.kids])
           rw [typed, is]
           rfl)
-        call declared spawn object noStart begun
+        call declared spawn object noStart bindings begun
     · obtain ⟨u, e, w, rfl⟩ := propagated_kids shapes
       exact absurd passed (by simp [propagated?, kids, node_prod, node_kids, leaf_prod])
     · have is := value (.node "value_match" cs) (by simp [valueForm?, kind, kids, node_prod, leaf_prod])
@@ -304,6 +304,7 @@ theorem assigns_given (h : Here R src m prior s f strand fn s0 st0 inputs) (acce
 undefined site. -/
 theorem plain_takes (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
     (premises : DescribePremises w permits src env entryStart received)
+    (bindings : BindingRows R src m f strand)
     (expressions : ExpressionsTake R src env entryStart m prior)
     (writes : WritesTake R src env entryStart m prior)
     (source : Code.rowAt (R.code src) f.point f.act =
@@ -329,7 +330,7 @@ theorem plain_takes (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
       · exact opening
     obtain ⟨_, _, here⟩ := h.listed premises.accepts premises.reads
     have stmt := (read.whole first).1
-    have takes := opening_takes row first stmt (grown_at premises.reads h.mem h.stands) here h.stands
+    have takes := opening_takes row bindings first stmt (grown_at premises.reads h.mem h.stands) here h.stands
       premises.reads h.mem rfl opening spare unnamed (fun kind p e target expr =>
         assigns_typed h premises.accepts premises.reads premises.laws kind _ (by rw [← stmt]; exact target)
           (by rw [← stmt]; exact expr))

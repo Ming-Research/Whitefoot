@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.Binding
 import Whitefoot.DescribeProof.Forms.Edges
 
 /-!
@@ -242,7 +243,7 @@ theorem let_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
     (spawn : spawnOf (R.params src) (R.source src) e = none)
     (object : objectOf (R.params src) (R.source src) e = none)
     (noStart : instanceOf? (R.params src) (R.source src) name (some "spawn") e = none)
-    (present : RowBorrowPresent R src strand f rd fuel e a.store)
+    (bindings : BindingRows R src m f strand)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
   have here : fn.name = name := row.named.symm
@@ -276,6 +277,7 @@ theorem let_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
     simp only [stmtRow, early0, kind, form, noValue, kids, right, expr, call, spawn, object, library, next, row.scope,
       row.fuels, Nat.zero_ne_one, beq_iff_eq, ↓reduceIte]
     intro stood
+    refine does_binding (rd := rd) bindings binding_edge stood.path fun present => ?_
     refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along
       edge_.before stood present ?_
     intro h b out acc along _ stood value
