@@ -1701,6 +1701,7 @@ import Whitefoot.DescribeProof.ArgumentVersions
 import Whitefoot.DescribeProof.BodyDelivery
 import Whitefoot.DescribeProof.ReturnSlots
 import Whitefoot.DescribeProof.ReturnLeaves
+import Whitefoot.DescribeProof.ReturnTrace
 import Whitefoot.DescribeProof.ReturnVersions
 import Whitefoot.DescribeProof.ReturnSelection
 import Whitefoot.DescribeProof.Others
