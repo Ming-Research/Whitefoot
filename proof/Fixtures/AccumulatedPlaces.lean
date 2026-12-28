@@ -376,9 +376,16 @@ def callsPlaced (s : SourceSite) (src : Source) : Bool :=
 def Accepted.problem (a : Accepted) : Option String :=
   let s : SourceSite := { fn := a.fn, first := a.first, form := .loop }
   if !sitePermitted DerivedSites.params a.source s then
-    let proved := (a.source.fn? a.fn).any fun f =>
-      (memberOf DerivedSites.params a.source f [] (.iteration a.first)).any (·.2)
-    some s!"{a.name}: no site, its obligations are proved: {proved}"
+    let d := SiteTypes.read a.source
+    let why := match a.source.fn? a.fn with
+      | none => "missing function"
+      | some f =>
+        let m := SoloMember.iteration a.first
+        let c := MemberCtx.of DerivedSites.params a.source f [] m
+        let gaps := m.unproved c.prm c.src f (soloCode c.prm c.src f [m])
+        let types := c.tys.map fun (x : String × MT) => (x.1, x.2.text)
+        s!"ready {d.ready f.name}, proved {c.proved}, gaps {gaps}, types {reprStr types}"
+    some s!"{a.name}: no site, {why}"
   else
     let got := (s.cells DerivedSites.params a.source).map fun c => (told c, c.how.key)
     if got != a.cells then some s!"{a.name}: {got}"

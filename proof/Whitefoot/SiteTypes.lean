@@ -96,7 +96,14 @@ def read (src : Source) : SiteTypes :=
       | .decl d =>
         if d.kind != .func then none else
           let sc := NameScope.of modules typing p bundleModule file d
-          let mode := fun (x : Modules.Param) => (x.name, paramMT sc x)
+          -- This single-record bundle has no module graph for std. Use the
+          -- same host type as the exit_status declaration in siteStateParams.
+          let mode := fun (x : Modules.Param) =>
+            let t := match x.ty with
+              | [.name ⟨.std, ["process", "ExitStatus"]⟩ 0] =>
+                if x.kind == "&" then MT.ref (.one exitStatusTy) else MT.owned exitStatusTy
+              | _ => paramMT sc x
+            (x.name, t)
           let sig : SiteSignature :=
             { params := d.header.params.map mode, results := d.header.results.map mode, supplied := !d.body }
           some (d.name, sig)
