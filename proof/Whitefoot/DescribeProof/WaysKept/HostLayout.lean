@@ -281,10 +281,10 @@ theorem settled_below {σ : StateSetting} (laws : StateLaws σ) {st : State σ} 
   have anchored := ov_covers_trans (ov_covers_below base r) above
   have placed : DescribeProof.HeldReferences.Placed σ s A (base, el) := by
     cases source with
-    | root p ver ty parent hp hr _ ht hb =>
-      exact settled.base nonempty p ver ty parent hp hr ht hb _ member ⟨x, hx, anchored⟩
-    | element par way ty g hc ht hg =>
-      exact settled.source par way ty g hc ht hg _ member ⟨x, hx, anchored⟩
+    | root p ver _ _ hp hr _ ht hb =>
+      exact settled.base nonempty p ver _ _ hp hr ht hb _ member ⟨x, hx, anchored⟩
+    | element par _ _ _ hc ht hg =>
+      exact settled.source par _ _ _ hc ht hg _ member ⟨x, hx, anchored⟩
   have covers := ov_covers_trans (ov_covers_below base u) over
   rcases placed with atBase | word
   · rw [← tagsAt_owned here] at leads
