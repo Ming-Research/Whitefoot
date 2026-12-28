@@ -1551,7 +1551,10 @@ too, so the agreement holds between any two iterations: which parts a changed
 place names is read in the content overlaid, and each comes with the later
 content's presence, so agreement with one earlier content says nothing by
 itself of another. A root's content changes from or to no value only where the loop replaces its
-binding (`HeaderInfo.replacesBinding`), for the same reason. -/
+binding (`HeaderInfo.replacesBinding`), for the same reason. Of a referent the
+state observes nothing of, neither content nor presence is asked: its version
+does not follow the store (`formalAgreement`), and a write through another
+reference, which nothing compares with this one [EFF-5], may take it away. -/
 def UnwrittenKept (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (a a' : ArrivalAt σ) : Prop :=
   (∀ r, h.hasRoot entering r → a'.place r = a.place r) ∧ a'.entry = a.entry ∧
   ConstantsKept σ.toRelSetting a.store a'.store ∧
@@ -1566,7 +1569,8 @@ def UnwrittenKept (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (a 
         let patched := match before, after with
           | some o, some o' => some (over o o')
           | _, _ => if h.replacesBinding r.1 then after else before
-        (before.isSome = after.isSome ∨ h.replacesBinding r.1 = true) ∧
+        (before.isSome = after.isSome ∨ h.replacesBinding r.1 = true ∨
+          observedEach entering d (a.inputs d) a.entry ty after = []) ∧
         observedEach entering d (a.inputs d) a.entry ty patched =
           observedEach entering d (a.inputs d) a.entry ty after ∧
         ∀ o o' o0, before = some o → after = some o' →
