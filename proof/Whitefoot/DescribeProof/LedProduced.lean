@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.LedSources
+import Whitefoot.DescribeProof.LedOrigins
 
 /-!
 # Types of offsets supplied by the taken prefix (#2191)
@@ -39,6 +39,57 @@ theorem fresh_result (result : RootTypes.atomResult act = some i)
   cases type
   exact (producer_nodes result took n mem fresh).2 _ content
 
+/-- Only version reads without a projection, indirect reads and
+measurements can give an offset a previously used name. -/
+def CanReuse (st : State σ) : Act σ → Prop
+  | .read _ r path => st.versionRead r path = true ∧ ∃ ver, st.rootVer r = some ver ∧ st.projectionOf r = none
+  | .readThrough .. | .measureAt .. | .measureThrough .. | .lengthOf .. => True
+  | _ => False
+
+theorem reused_producer (laws : StateLaws σ) (well : st.WellFormed = true)
+    (formed : act.formedIn st = true) (result : RootTypes.atomResult act = some i)
+    (old : st.has ((st.perform act).canon i) = true) : CanReuse st act := by
+  have fresh := fresh_name (gives_fresh formed (producer laws (wellFormed_iff.1 well) formed result).1
+    (by rintro _ _ _ rfl; cases result))
+  have changed : (st.perform act).canon i ≠ st.canon i := by
+    intro same
+    rw [same, canon_of_free fresh.free, fresh.new] at old
+    cases old
+  cases act with
+  | read name r path =>
+    simp only [State.perform, State.readPlace] at changed
+    split at changed
+    · next version =>
+      unfold State.readInto at changed
+      split at changed
+      · next ver root =>
+        split at changed
+        · next plain => exact ⟨version, ver, root, plain⟩
+        · split at changed
+          · exact False.elim (changed (addValue_canon ..))
+          · exact False.elim (changed rfl)
+      · exact False.elim (changed rfl)
+    · split at changed
+      · exact False.elim (changed (addValue_canon ..))
+      · exact False.elim (changed rfl)
+  | form _ _ _ _ extent =>
+    cases extent with
+    | some _ => cases result
+    | none =>
+      simp only [State.perform, State.formRef] at changed
+      split at changed
+      · exact False.elim (changed (addValue_canon ..))
+      · exact False.elim (changed rfl)
+  | formRange =>
+    simp only [State.perform, State.formRange] at changed
+    split at changed
+    · exact False.elim (changed rfl)
+    · exact False.elim (changed (by rw [addFact_canon, addValue_canon, addValue_canon]))
+  | lit => exact False.elim (changed (by rw [State.perform, addValue_canon]))
+  | refPart => exact False.elim (changed (by rw [State.perform, State.refPart, addValue_canon]))
+  | slice => exact False.elim (changed (by simp only [State.perform, State.slice, addFact_canon, addValue_canon]))
+  | _ => first | exact True.intro | cases result
+
 /-- The only remaining case at the producer is an old canonical node.
 The type and actual integer are those of that node *before* the act. -/
 def Reused (st : State σ) (done : List (Act σ)) (a : ArrivalAt σ) (prior : SValuation → Prop)
@@ -48,7 +99,9 @@ def Reused (st : State σ) (done : List (Act σ)) (a : ArrivalAt σ) (prior : SV
     ∀ u, mid u → CoversUnder σ (st.applyAll pre) c u →
     let s := st.applyAll pre
     let x := (s.perform act).canon i
-    s.has x = true → ∀ bits signed ty,
+    act.formedIn s = true → CanReuse s act → s.has x = true →
+    ∀ d (batch : List (String × Option Held)), (∀ n ∈ s.nodes, batch.lookup n.name = none) →
+    ActTaken σ s (u.supply batch) c d act → ∀ bits signed ty,
       contentIn (evalAll σ u s) x = some (.owned (.int bits signed z)) →
       s.tyOf x = some ty → typedHeld σ (.owned (.int bits signed z)) ty = true
 
@@ -61,7 +114,7 @@ theorem supplied_typed (laws : StateLaws σ) {done : List (Act σ)} {z : Int}
   obtain ⟨pre, rest, rfl⟩ := List.append_of_mem mem
   obtain ⟨c, mid, left, right⟩ := taken_split pre taken
   cases right with
-  | cons _ _ _ _ d _ _ _ _ tail =>
+  | cons _ _ _ _ d _ _ _ prepare tail =>
     rw [actsFormed_append, Bool.and_eq_true, State.actsFormed, Bool.and_eq_true] at formed
     rw [State.applyAll_append, show (st.applyAll pre).applyAll (act :: rest) =
       ((st.applyAll pre).perform act).applyAll rest from rfl] at covers read value ⊢
@@ -104,7 +157,9 @@ theorem supplied_typed (laws : StateLaws σ) {done : List (Act σ)} {z : Int}
         have actual := contentValue_some found
         rw [← past.value (has_of_tyOf atX)] at actual
         cases content.symm.trans actual
-        exact reuse pre act rest rfl result c mid left u input covered old bits signed ty before ht
+        obtain ⟨batch, fresh, took⟩ := prepare u input covered
+        exact reuse pre act rest rfl result c mid left u input covered formed.2.1
+          (reused_producer laws wf formed.2.1 result old) old d batch fresh took bits signed ty before ht
       · cases value
 
 end Kernel.LedAlike
