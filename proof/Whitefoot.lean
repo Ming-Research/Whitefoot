@@ -710,8 +710,16 @@ import Whitefoot.ConcurrencyProof.CellRows
 import Whitefoot.ConcurrencyProof.VariedStep
 import Whitefoot.ConcurrencyProof.CellSteps
 import Whitefoot.ConcurrencyProof.CellRuns
+import Whitefoot.ConcurrencyProof.HeldValues
+import Whitefoot.ConcurrencyProof.HeldRuns
+import Whitefoot.ConcurrencyProof.HeldRows
+import Whitefoot.ConcurrencyProof.SettledRows
+import Whitefoot.ConcurrencyProof.HeldEnds
+import Whitefoot.ConcurrencyProof.HeldSteps
+import Whitefoot.ConcurrencyProof.CalleeAccumulates
 import Whitefoot.ConcurrencyProof.CellLaws
 import Whitefoot.ConcurrencyProof.MemberAccumulates
+import Whitefoot.ConcurrencyProof.MemberKeeps
 import Whitefoot.Types
 import Whitefoot.TypeArguments
 import Whitefoot.ArgumentTable
@@ -1507,7 +1515,9 @@ import Whitefoot.ConcurrencyProof.StandingFrames
 import Whitefoot.ConcurrencyProof.FlowRows
 import Whitefoot.ReferenceLedgerProof
 import Whitefoot.StatementCover
+import Whitefoot.CalleeCover
 import Whitefoot.CellStatements
+import Whitefoot.CalleeStatements
 import Whitefoot.SourceSiblings
 import Whitefoot.ViewsProof.DuringCall
 import Whitefoot.LaunchPlacesProof
