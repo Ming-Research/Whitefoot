@@ -232,7 +232,7 @@ theorem entry_ends (h : DescribePremises w permits src env entryStart received) 
     (way : R.StepWay src passes (entryPt g) a before (SPt.of pt) b after) {x : String} {ty : (R.setting src).Ty}
     (mem : (x, ty, true) ∈ sig.params) : RegionReads.SelectionsEnd (formalReads (R.setting src) sig x) = true := by
   have tag : (entryPt g).tag ≠ (SPt.of pt).tag := by
-    show "entry" ≠ if pt.caller.isSome && pt.phase == memberReturnPhase then "call 0" else ""
+    simp only [entryPt, SPt.of]
     split <;> simp
   rcases way_begins way with same | ⟨_, _, _, step⟩
   · exact absurd (congrArg SPt.tag same) tag
@@ -357,9 +357,8 @@ theorem entryArgumentsApart : EntryArgumentsApart := by
 /-- What entries and returns are, with both statements of the entries proved. -/
 theorem DescribeProof.entriesAndReturns_of_passed (ways : WaysKept) (references : ReferencesSelect)
     (passed : RowsPassArguments) (writes : CallWritesApart) (store : ReturnsKeepStore)
-    (returned : ReturnedReferencesValid) (guarantees : ReturnsGiveGuarantees) (inPlace : InPlaceCallsDescribed)
-    (started : StartedCallsPrecede) : EntriesAndReturns :=
-  entriesAndReturns ways references passed entryArgumentsApart entriesDescribed writes store returned guarantees
-    inPlace started
+    (guarantees : ReturnsGiveGuarantees) (inPlace : InPlaceCallsDescribed) (started : StartedCallsPrecede) :
+    EntriesAndReturns :=
+  entriesAndReturns ways references passed entryArgumentsApart entriesDescribed writes store guarantees inPlace started
 
 end Kernel

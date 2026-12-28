@@ -221,7 +221,7 @@ end
 /-- The view of a run lists an access of a member's first frame, at a location
 that touches the storage in the launch's frame as the access does in the
 member's. -/
-theorem Setting.at_launch {R : LaunchReading P Q T} (H : Setting prog c r env e ms n)
+theorem Setting.at_launch {R : RunReading P Q T} (H : Setting prog c r env e ms n)
     (listed : MembersListedAt c env prog r R ms n) {j : Nat} {st : Strand P} {g : Frame P} {y : StrandId}
     {key : MemberKey} (begins : MemberBegins c env ms n j st.id st g y key) {gn : String} {k₀ : Nat} {gf : Fn T K}
     {gb : BodyView T} (at₀ : AtNode prog r g.point gn k₀ gf gb) (node : (gb.node k₀).callSite? = none)
@@ -230,7 +230,7 @@ theorem Setting.at_launch {R : LaunchReading P Q T} (H : Setting prog c r env e 
     (A : MemberAccess k prog r c env ms n y w t s' st' fr fn i f b x z) :
     gf.boundary.RowNames z ∧
       (∃ v, rootSel (ms j).store g.act (.refParam z) = some v ∧ ∀ ok : Root → Prop, v.RootsIn ok → ok w.root) ∧
-      ∃ u ∈ ((R.views g.point).member key.index).accesses, ∃ q l, u.own = false ∧
+      ∃ u ∈ ((R.views g.point).member key.index).accesses, ∃ q l, u.own = false ∧ u.use.cell? = none ∧
         (k = true → u.use.writes = true) ∧ u.place = some q ∧ R.loc g.point q = some l ∧
         l.known.root = .refParam z ∧ LocTouches k (r.states gn k₀).tc (r.val (ms j) g)
           ((ms j).store.recall (ms n).store g.act) g.act (r.targets (ms j) g) l w := by
@@ -255,7 +255,7 @@ theorem Setting.at_launch {R : LaunchReading P Q T} (H : Setting prog c r env e 
   have hv₀ := (refs v hv).1
   rw [rootSel_recall] at hv₀
   obtain ⟨l, res, loc⟩ := touches
-  obtain ⟨u, hu, q, l', own, uses, place, named, reads⟩ := listed j t st.id s' st st' g fr y key gn i gf gb x z l begins
+  obtain ⟨u, hu, q, l', own, cell, uses, place, named, reads⟩ := listed j t st.id s' st st' g fr y key gn i gf gb x z l begins
     after le run act at' mem root res
   have from_ : l.known.root = .refParam z := (H.paths.rooted _ _ _ _ res).trans root
   have to_ : l'.known.root = .refParam z := (reads_root reads).symm.trans from_
@@ -263,11 +263,11 @@ theorem Setting.at_launch {R : LaunchReading P Q T} (H : Setting prog c r env e 
     rw [from_, to_]
     exact refs)
   rw [H.paths.cells gn i gn k₀] at loc'
-  exact ⟨⟨en, he, name⟩, ⟨v, hv₀, roots⟩, u, hu, q, l', own, fun e => uses (write e), place, named, to_, loc'⟩
+  exact ⟨⟨en, he, name⟩, ⟨v, hv₀, roots⟩, u, hu, q, l', own, cell, fun e => uses (write e), place, named, to_, loc'⟩
 
 /-- Where a permitted run launched two members, no write of the one names a
 storage that a path of the other steps through. -/
-theorem Setting.members_apart {J : Judges Q} {R : LaunchReading P Q T} (H : Setting prog c r env e ms n)
+theorem Setting.members_apart {J : Judges Q} {R : RunReading P Q T} (H : Setting prog c r env e ms n)
     (rows : RowsStayLocalIn c env (ms n)) (reads : RunsRead c env prog r J R ms n) {j : Nat} {st : Strand P}
     {g : Frame P} {members members' : List (P × List (String × Held))} {cells cells' : List Cell} {next next' : P}
     {y z : StrandId} {key key' : MemberKey} (hy : MemberLaunch c env ms n j st g members cells next y key)
@@ -295,13 +295,13 @@ theorem Setting.members_apart {J : Judges Q} {R : LaunchReading P Q T} (H : Sett
     exact members_part H.run hy.begins hz.begins ne from_ from'
   · exact parted hy.begins root from_ (H.at_launch reads.listed hz.begins at₀ node usedz A').2.1
   · exact parted hz.begins root' from' (H.at_launch reads.listed hy.begins at₀ node usedy A).2.1
-  · obtain ⟨names, _, u, hu, q, l, own, uses, place, loc, root, there⟩ :=
+  · obtain ⟨names, _, u, hu, q, l, own, none_, uses, place, loc, root, there⟩ :=
       H.at_launch reads.listed hy.begins at₀ node usedy A
-    obtain ⟨names', _, u', hu', q', l', own', _, place', loc', root', there'⟩ :=
+    obtain ⟨names', _, u', hu', q', l', own', _, _, place', loc', root', there'⟩ :=
       H.at_launch reads.listed hz.begins at₀ node usedz A'
-    obtain ⟨⟨xs, view, len, none_⟩, states⟩ :=
+    obtain ⟨⟨xs, view, len⟩, states⟩ :=
       reads.viewed j lt st.id st g members cells next gn k₀ gf gb running hy.site hy.choice at₀
-    obtain ⟨⟨xs', view', len', _⟩, _⟩ :=
+    obtain ⟨⟨xs', view', len'⟩, _⟩ :=
       reads.viewed j lt st.id st g members' cells' next' gn k₀ gf gb running hz.site hz.choice at₀
     obtain rfl : xs = xs' := SiteView.run.inj (view.symm.trans view')
     have index : key.index ≠ key'.index := fun e => ne (by rw [hy.id, hz.id, e])

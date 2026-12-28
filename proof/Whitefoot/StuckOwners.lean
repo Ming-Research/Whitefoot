@@ -1,6 +1,8 @@
 import Whitefoot.Realize
 import Whitefoot.OpTable
-import Whitefoot.SourceSites
+import Whitefoot.Rows
+import Whitefoot.Concurrency
+import Whitefoot.MemberRows
 import Whitefoot.ArrayRows
 
 /-!
@@ -100,9 +102,7 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "a strand with no activation",
      .exact "a member entry without its site",
      .exact "no statement at a member's position",
-     .exact "a member with no call",
      .exact "a member that moves a part of a binding",
-     .exact "a member that is no call of a function of the source",
      .exact "a member that the next does not directly follow",
      .exact "a site in no function of the source",
      .exact "a member with no call of a function of the source",
@@ -179,6 +179,7 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "a match with no scrutinee",
      .exact "a counted loop without two endpoints",
      .exact "a counted loop without a binding",
+     .exact MemberAt.whyTail,
      .exact "a break outside its loop",
      .exact "a continue outside its loop",
      .exact "an atomic statement whose block goes nowhere",
@@ -209,7 +210,7 @@ def stopTable : List (StopOwner × List ReasonText) :=
      -- The machine runs a statement that names states that settle once beside
      -- its target; chapter 7's relation admits none (`controlMatches`, #2125).
      -- It never writes a state beside the target, so a handle that could write
-     -- one has no row. The draft admits such a handle in the module that
+     -- one has no row. The specification admits such a handle in the module that
      -- declares the state's type, and no function of the host modules writes
      -- one so.
      .exact "an atomic statement that may write a settled state beside its target",

@@ -17,7 +17,7 @@ and the caller's row separates neither from the other (`separated_alone`).
 namespace Kernel
 namespace CallProof
 
-open Joins RowComparison RowTail StateProof.ComparedCalls
+open Joins RowComparison RowOperands StateProof.ComparedCalls
 
 variable {T K C P : Type}
 
@@ -253,7 +253,7 @@ theorem Linked.shown {args : List CallArg} (L : Linked ok og vg S ga tg callee a
     exact List.mem_map.mpr ⟨ch e.root, mem, rfl⟩
   have as_ : ComparedAs callee args ch (e.cat == .writes) ⟨.refParam e.root, e.steps⟩
       { ch e.root with steps := (ch e.root).steps ++ e.steps.map (substStep callee args) } := .row e he
-  obtain ⟨us, eq, shapes, nd, go⟩ := L.goes as_ (row_cover he) rfl res hu hl held target sel pre hl'
+  obtain ⟨us, eq, shapes, nd, go, _⟩ := L.goes as_ (row_cover he) rfl res hu hl held target sel pre hl'
   obtain ⟨_, l₀, us₀, hl₀, eq₀, _, vals⟩ := L.steps _ _ _ e.root ts l' as_ (row_cover he) rfl res hl'
   obtain rfl : l = l₀ := Option.some.inj (hl.symm.trans hl₀)
   obtain rfl : us = us₀ := extend_inj (eq.symm.trans eq₀)

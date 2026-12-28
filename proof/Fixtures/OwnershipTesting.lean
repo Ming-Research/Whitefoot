@@ -4,9 +4,9 @@ import Fixtures.OwnershipCounterexamples
 import Whitefoot.Sparse
 
 /-!
-# Tests of part L4's corrections and frame invariant against chapter 7 of the draft
+# Tests of part L4's corrections and frame invariant against chapter 7 of the specification
 
-Each `#guard` states what a sentence of `spec/next/kernel-spec.md` gives, and
+Each `#guard` states what a sentence of `spec/kernel-spec.md` gives, and
 the build fails where the model gives another answer. The unit guards judge
 the definitions part L4's first block corrected or added: the prefix
 judgment below two reference parameters [REF-1, REF-2], a window's shape
@@ -14,7 +14,7 @@ judgment below two reference parameters [REF-1, REF-2], a window's shape
 steps [EFF-1]. The program guards transcribe bodies as
 `Fixtures/OwnershipCases.lean` does and judge them under every premise of
 `RealizesProgram` the model decides (`OwnCounter.premisesHold`): bodies the
-draft accepts, whose lowered run must keep the frame invariant at every step,
+specification accepts, whose lowered run must keep the frame invariant at every step,
 and bodies that rebind a reference parameter to another parameter's target,
 whose writes and call arguments must be judged at the place the rebinding
 names, not at the parameter's own entry.
@@ -417,15 +417,14 @@ def exactArgument (L : Lowered) (pt : Pt) (i : Nat) : Option (Bool × Bool) := d
   let .ok store _ ctl := res | none
   let b ← L.prog[pt.1]?
   let node ← b.nodes[pt.2]?
-  let (args, tail, off) ← node.evs.findSome? fun e =>
+  let (args, off) ← node.evs.findSome? fun e =>
     match e with
-    | .call _ args _ _ tail => some (args, tail, 0)
-    | .update _ _ args _ => some (args, false, 1)
+    | .call _ args _ _ _ => some (args, 0)
+    | .update _ _ args _ => some (args, 1)
     | _ => none
   let .ref p ← args[i]? | none
-  let h ← if tail then store.root? (.binding f.act (tempName "arg" i)) else
-    match ctl with
-    | .call _ actual _ _ => actual[i + off]?.map Prod.snd
+  let h ← match ctl with
+    | .call _ actual _ _ | .tail _ actual _ => actual[i + off]?.map Prod.snd
     | _ => none
   let matchesAt := fun s => (resolvePlace cells b Sym.own s f.act p).any h.selects
   return (matchesAt m.store, matchesAt store)
@@ -616,33 +615,26 @@ def passBoth : Lowered :=
     { params := [("more", "bool", .own), ("other", "Pair", .ref), ("p", "Pair", .ref)],
       row := [rowWrites "p"],
       nodes := [
-        nd [.branch (B "more")] [1, 3],
+        nd [.branch (B "more")] [1, 2],
         nd [.call 1 [.own (lit (bool false)), .ref (via "other"), .ref (via "p")] [via "p"] [] true,
-          .scopeExit [["more", "other", "p"]]] [2],
-        nd [.transfer 1 3] [],
-        nd [.assign (via "p" [.field 0]) (.leaf (lit (u 5))), .scopeExit []] [4],
+          .scopeExit [["more", "other", "p"]]] [],
+        nd [.assign (via "p" [.field 0]) (.leaf (lit (u 5))), .scopeExit []] [3],
         nd [retUnit] []] }] }
 
-/-- Put the reference read from other into p's argument temporary.
-The transfer still copies each temporary to the corresponding parameter. -/
-def otherTemporary : Lowered :=
-  { passBoth with patch := [((1, 1), patchRow (fun q h =>
-      match q.root with
-      | .binding _ x => if x == tempName "arg" 2 then .ref (Place.binding ([], 0) "x") else h
-      | _ => h) id)] }
+/-- Pass for p the reference read from other. -/
+def otherArgument : Lowered :=
+  { passBoth with patch := [((1, 1), patchRow (fun _ h => h) (tailBinds fun x h =>
+      if x == "p" || x == entryName "p" then .ref (Place.binding ([], 0) "x") else h))] }
 
 #guard runPremises passBoth && cleanRun passBoth
 #guard exactArgument passBoth (1, 1) 2 == some (true, true)
-#eval expectEq "preparing the transfer" (waitingAt passBoth (1, 1)) (some (true, [], []))
-#eval expectEq "transferring" (waitingAt passBoth (1, 2)) (some (true, [], []))
-#eval expectEq "writing after transfer" (waitingAt passBoth (1, 3)) (some (true, [true], []))
-#guard premisesHold otherTemporary
-#eval expectEq "wrong reference at preparation" (firstUnrealized otherTemporary)
+#eval expectEq "transferring" (waitingAt passBoth (1, 1)) (some (true, [], []))
+#eval expectEq "writing after transfer" (waitingAt passBoth (1, 2)) (some (true, [true], []))
+#guard premisesHold otherArgument
+#eval expectEq "wrong reference at the transfer" (firstUnrealized otherArgument)
   (some "function 1 node 1: what it leaves")
-#guard exactArgument otherTemporary (1, 1) 2 == some (false, false)
-#eval expectEq "preparing the other temporary" (waitingAt otherTemporary (1, 1))
-  (some (true, [], ["function 0 node 4: what the frame above writes"]))
-#eval expectEq "writing through the other temporary" (waitingAt otherTemporary (1, 3))
+#guard exactArgument otherArgument (1, 1) 2 == some (false, false)
+#eval expectEq "writing through the other argument" (waitingAt otherArgument (1, 2))
   (some (false, [false], ["function 0 node 4: what the frame above writes"]))
 
 /-- The outermost caller keeps a reference to the whole value that
@@ -670,8 +662,8 @@ def waitingUpdate : Lowered :=
   (some (true, [true], []))
 #eval expectEq "two callers at a field write" (waitingAt narrowRowDelegate.low (2, 0))
   (some (true, [true], []))
-#eval expectEq "transfer of a range" (waitingAt subRangeTransfer.low (1, 2)) (some (true, [], []))
-#eval expectEq "writing one transferred slot" (waitingAt subRangeTransfer.low (1, 3))
+#eval expectEq "transfer of a range" (waitingAt subRangeTransfer.low (1, 1)) (some (true, [], []))
+#eval expectEq "writing one transferred slot" (waitingAt subRangeTransfer.low (1, 2))
   (some (true, [true], []))
 #guard exactArgument subRangeTransfer.low (1, 1) 1 == some (true, true)
 #guard exactArgument exchangeTransfer.low (1, 3) 2 == some (true, true)
@@ -1134,21 +1126,15 @@ def waitingClaimRebind : Lowered :=
       heldTargets m.store r == [q "y"] && refValid m.trace r && !refValid (m.afterRow [] store evs).trace r
   | _ => false)
 
-/-- Pass all five slots of the paged storage as a run. The transfer writes
-slot 4 in an exchange with itself, then passes only slots 0 to 3 to the
-next iteration. Vary the second write, keeping every argument fixed. -/
+/-- Pass all five slots of the paged storage as a run. The self-tail call's
+node writes slot 4 in an exchange with itself, then passes only slots 0 to 3
+to the next activation. Vary what the exchange writes, keeping every argument
+fixed. -/
 def transferAfterWrite (v : Owned) : Lowered :=
   let allSlots := at_ "a" [.range "Paged<u64>" 0 5]
   let firstFour := via "p" [.range "Run<u64>" 0 4]
   let slot := via "p" [.index "Run<u64>" 4]
-  let act : ActId := ([], 1)
   let q := (Place.binding ([], 0) "a").below [Layout.slots, 4]
-  let p := Place.binding act "p"
-  let moves : Row Pt :=
-    .consume (Place.binding act (tempName "arg" 0)) fun more =>
-      .write (Place.binding act "more") more <|
-      .consume (Place.binding act (tempName "arg" 1)) fun h =>
-        .write p h (.write (Place.binding act (entryName "p")) h (.finish (.goto (1, 0))))
   { prog := [{
       locals := [("a", "Paged<u64>", .own)],
       nodes := [
@@ -1158,70 +1144,46 @@ def transferAfterWrite (v : Owned) : Lowered :=
         nd [retStatus 0] []] },
     { params := [("more", "bool", .own), ("p", "Run<u64>", .ref)], row := [rowWrites "p"],
       nodes := [
-        nd [.branch (B "more")] [1, 3],
-        nd [.call 1 [.own (lit (bool false)), .ref firstFour] [firstFour] [] true, .scopeExit [["more"]]] [2],
-        nd [.swap slot slot, .transfer 1 2] [],
-        nd [.scopeExit [["more", "p"]]] [4],
+        nd [.branch (B "more")] [1, 2],
+        nd [.swap slot slot, .call 1 [.own (lit (bool false)), .ref firstFour] [firstFour] [] true,
+          .scopeExit [["more", "p"]]] [],
+        nd [.scopeExit [["more", "p"]]] [3],
         nd [retUnit] []] }],
     facts := [(0, .le 0 5), (0, .leLen 5 (B "a")), (1, .le 0 4), (1, .leLen 4 (rp "p"))],
-    patch := [((1, 2), fun _ => .read p fun _ => .read p fun _ =>
-      .read q fun _ => .read q fun old => .write q old (.write q (.owned v) moves))] }
+    patch := [((1, 1), patchRow (fun r h => if r == q then .owned v else h) id)] }
 
 def transferGood := transferAfterWrite (u 4)
 def transferMisfit := transferAfterWrite (strct [])
 
 /- Both calls form their ranges at node 1 of their respective functions.
-Check the bounds there. Only the composite transfer is unformed, even
-when its preceding write puts back the right word. A step whose exchange
-writes another value than the word it read does not realize the node
-(`writesMatchSources`, #1637). -/
+Check the bounds there. A step whose exchange writes another value than the
+word it read does not realize the node (`writesMatchSources`, #1637). -/
 #guard [transferGood, transferMisfit].all fun L =>
-  accepted cells L.pr L.prog && programArgsApart cells L.pr L.prog && (premisesMissed L).isEmpty &&
-    factsHoldAt L (· == 1) && !programFormed cells L.pr L.prog && unformedNodes L == [(1, 2)] &&
-    traceChecks L (checkRun L)
+  premisesHold L && factsHoldAt L (· == 1) && traceChecks L (checkRun L)
 #guard runChecks transferGood
-#guard firstUnrealized transferMisfit == some "function 1 node 2: what it writes"
+#guard firstUnrealized transferMisfit == some "function 1 node 1: what it writes"
 #guard cleanRun transferGood
-#guard (match stepAt transferMisfit (1, 2) with
-  | some (m, f, .ok store _ _) =>
+#guard (match stepAt transferMisfit (1, 1) with
+  | some (m, _, .ok store _ (.tail _ args _)) =>
     let a := Place.binding ([], 0) "a"
     let firstFour := (List.range 4).map fun i => a.below [Layout.slots, i]
     holdsFitExcept cells m.store "Paged<u64>" a [] && !holdsFitExcept cells store "Paged<u64>" a [] &&
-      heldTargets store (.binding f.act (entryName "p")) == firstFour && rangesWellFormed store &&
+      ((args.lookup (entryName "p")).bind Held.targets) == some firstFour && rangesWellFormed store &&
       firstFour.all (fun q => holdsFitExcept cells store "u64" q [])
   | _ => false)
-#eval expectEq "typed slot before transfer" (waitingAt transferGood (1, 2))
+#eval expectEq "typed slot before transfer" (waitingAt transferGood (1, 1))
   (some (true, [true, true], []))
-#eval expectEq "untyped slot before transfer" (waitingAt transferMisfit (1, 2))
+#eval expectEq "untyped slot before transfer" (waitingAt transferMisfit (1, 1))
   (some (true, [true, true], ["function 0 node 2"]))
 
-/-! ## A call between argument capture and handoff [FN-10]
+/-! ## A write in the activation a self-tail call begins [FN-10]
 
 The second reference parameter has no effect entry. Both references are
-passed unchanged. The ordinary call writes the window twice, restoring
-the first slot before the caller next runs. A call in the self-tail call's
-node after it is not formed (`tailCallEnds`); a call in a node of its own
-after the preparation leaves the prepared references when it suspends
-(`stepLeaves`). -/
+passed unchanged. The next activation's call writes the window twice,
+restoring the first slot before the caller next runs. -/
 
-inductive WriterPoint where
-  | afterTransfer
-  | sameNode
-  | nextNode
-
-def waitingArgument (whereCalled : WriterPoint) (replacement : Owned) (reader : Bool := false) : Lowered :=
-  let prepare : Ev T := .call 1 [.own (lit (bool false)), .ref (via "p"), .ref (via "r")]
-    [via "p"] [] true
-  let writer : Ev T := .call 2 [.ref (via "p")] (if reader then [] else [via "p"]) [] false
+def handedOff : Lowered :=
   let leave : Ev T := .scopeExit [["more", "p", "r"]]
-  let transfer := nd [.transfer 1 3] []
-  let body := match whereCalled with
-    | .afterTransfer =>
-      [nd [.branch (B "more")] [1, 3], nd [prepare, leave] [2], transfer, nd [writer] [4]]
-    | .sameNode =>
-      [nd [.branch (B "more")] [1, 4], nd [prepare, writer] [2], nd [leave] [3], transfer]
-    | .nextNode =>
-      [nd [.branch (B "more")] [1, 5], nd [prepare] [2], nd [writer] [3], nd [leave] [4], transfer]
   let initial := full [u 7]
   { prog := [{
       locals := [("w", "Slots<u64>", .own)],
@@ -1233,33 +1195,16 @@ def waitingArgument (whereCalled : WriterPoint) (replacement : Owned) (reader : 
         nd [retStatus 0] []] },
     { params := [("more", "bool", .own), ("p", "Slots<u64>", .ref), ("r", "u64", .ref)],
       row := [rowWrites "p"],
-      nodes := body ++ [nd [leave] [body.length + 1], nd [retUnit] []] },
-    { params := [("q", "Slots<u64>", .ref)], row := [if reader then rowReads "q" else rowWrites "q"],
-      nodes := if reader then [nd [.read (via "q")] [1], nd [retUnit] []] else [
-        nd [.assign (via "q") (.leaf (lit replacement)), .scopeExit []] [1],
+      nodes := [
+        nd [.branch (B "more")] [1, 2],
+        nd [.call 1 [.own (lit (bool false)), .ref (via "p"), .ref (via "r")] [via "p"] [] true, leave] [],
+        nd [.call 2 [.ref (via "p")] [via "p"] [] false] [3],
+        nd [leave] [4], nd [retUnit] []] },
+    { params := [("q", "Slots<u64>", .ref)], row := [rowWrites "q"],
+      nodes := [
+        nd [.assign (via "q") (.leaf (lit (empty 1))), .scopeExit []] [1],
         nd [.assign (via "q") (.leaf (lit initial)), .scopeExit []] [2],
         nd [retUnit] []] }] }
-
-/-- The middle frame's captured argument before and after a write.
-The slot's type is independent of whether it currently holds a value. -/
-def argumentAtWrite (L : Lowered) (j : Nat) : Option (List Bool × List Bool) := do
-  let (m, _, .ok store _ _) ← stepAt L (2, j) | none
-  let (st, _) ← rootFrame m
-  let [_, g, outer] := st.frames | none
-  let b ← L.prog[1]?
-  let slot := (Place.binding outer.act "w").below [Layout.slots, 0]
-  let types := stackRootTy L.prog { node := fun p => some p } st.frames
-  let inspect := fun (s : Store) =>
-    [heldTargets s (.binding g.act (tempName "arg" 2)) == [slot],
-     holdsFitExcept cells s "u64" slot [], temporariesFit cells s b g.act [],
-     typedAt cells s (types s) "u64" slot, entriesTyped cells s (types s) b g.act]
-  return (inspect m.store, inspect store)
-
-def handedOff := waitingArgument .afterTransfer (empty 1)
-def keptSlot := waitingArgument .sameNode (full [u 9])
-def lostSame := waitingArgument .sameNode (empty 1)
-def lostNext := waitingArgument .nextNode (empty 1)
-def interveningRead := waitingArgument .sameNode (empty 1) true
 
 #guard runPremises handedOff && cleanRun handedOff
 
@@ -1272,54 +1217,7 @@ def waitingFailures (L : Lowered) (fn : Nat) : Option (List String) := do
   let checks := stackChecks L vals m st.frames [g] f.dests [] (some f)
   return checks.map Prod.snd
 
-def interrupted := [lostSame, lostNext, keptSlot, interveningRead]
-
-#guard interrupted.all fun L =>
-  let r := checkRun L
-  L.facts.isEmpty && (premisesMissed L).isEmpty && traceChecks L r && r.releasedOnce
-#guard premisesHold lostNext && [lostSame, keptSlot, interveningRead].all fun L => !judgedPremisesHold L
-#eval expectEq "a call after a self-tail call in its node, the nodes not formed"
-  ([lostSame, keptSlot, interveningRead].map unformedNodes) (List.replicate 3 [(1, 1)])
-#eval expectEq "suspension with captured references" (firstUnrealized lostNext)
-  (some "function 1 node 2: what it leaves")
-#eval expectEq "waiting with captured references even before a read-only call"
-  (interrupted.map fun L => waitingFailures L 2)
-  ([2, 3, 2, 2].map fun j => some [s!"function 1 node {j}: what the frame above writes"])
-
-/-- Hold the empty set of callee writes fixed. The entry references
-remain in the caller. Only a reference in an argument temporary precludes
-waiting, including a range that names its base but has no elements. -/
-def waitingArgumentKinds : Option (List Bool) := do
-  let (m, _) ← arrival interveningRead (2, 0)
-  let (st, f) ← rootFrame m
-  let [_, g, outer] := st.frames | none
-  let base := Place.binding outer.act "w"
-  let without := (m.store.setRoot (.binding g.act (tempName "arg" 1)) none).setRoot
-    (.binding g.act (tempName "arg" 2)) none
-  let values : List (Option Held) := [none, some (.owned (u 7)), some (.ref base), some (.range base.run [])]
-  return values.map fun h =>
-    let store := without.setRoot (.binding g.act (tempName "arg" 2)) h
-    waitsHeld cells interveningRead.prog interveningRead.pr store 1 g.point.2 g.act 2 f.act f.dests
-
-#eval expectEq "argument kinds while waiting" waitingArgumentKinds (some [true, true, false, false])
-#guard tailCallsTransfer handedOff.prog && [keptSlot, lostSame, lostNext].all fun L => !tailCallsTransfer L.prog
-#eval expectNone "cases missing the transfer" (labeled.filterMap fun (n, c) =>
-  if tailCallsTransfer c.low.prog then none else some n)
-#eval expectEq "write after handoff" (waitingAt handedOff (2, 0)) (some (true, [true], []))
-#eval expectEq "write preserving the slot" (waitingAt keptSlot (2, 0))
-  (some (false, [true], ["function 1 node 2: what the frame above writes"]))
-#eval expectEq "write before handoff, same node" (waitingAt lostSame (2, 0))
-  (some (false, [true], ["function 1 node 2", "function 1 node 2: what the frame above writes"]))
-#eval expectEq "write before handoff, next node" (waitingAt lostNext (2, 0))
-  (some (false, [true], ["function 1 node 3", "function 1 node 3: what the frame above writes"]))
-#guard [lostSame, lostNext].all fun L =>
-  let fullSlot := [true, true, true, true, true]
-  let vacant := [true, false, false, true, true]
-  argumentAtWrite L 0 == some (fullSlot, vacant) && argumentAtWrite L 1 == some (vacant, fullSlot) &&
-    (waitingAt L (2, 1)).any (fun (before, writes, failures) =>
-      !before && writes == [true] &&
-        some failures == waitingFailures L 2) &&
-    ((checkRun L).of "RowEventsAgree").isEmpty
+#eval expectEq "write after the transfer" (waitingAt handedOff (2, 0)) (some (true, [true], []))
 
 /-! ## A write above the destination of a copying update [OP-12, EFF-5] -/
 
@@ -1369,7 +1267,7 @@ def readDestination := copiedDestination "x" true
 #guard runPremises readDestination && cleanRun readDestination
 #guard runPremises siblingDestination && cleanRun siblingDestination
 #guard judgedPremisesHold coveredDestination && runChecks coveredDestination && (checkRun coveredDestination).releasedOnce &&
-  tailCallsTransfer coveredDestination.prog && ((checkRun coveredDestination).of "RowEventsAgree").isEmpty
+  ((checkRun coveredDestination).of "RowEventsAgree").isEmpty
 #eval expectEq "replace the enum above the copied destination" (premisesMissed coveredDestination) ["refArgsApart"]
 #eval expectEq "saved update destination at entry" (waitingFailures coveredDestination 1)
   (some ["function 0 node 2: what the frame above writes"])
@@ -1466,7 +1364,7 @@ def reversedOrder : Option (List Bool) := do
     olderFramesOutside (m.store.setRoot (.binding g.act name) (some h)) f [g, outer]
   return [olderFramesOutside m.store f [g, outer], olderFramesOutside m.store g [outer],
     changed "r" (.ref young), changed (entryName "p") (.range young.run []),
-    changed (tempName "arg" 0) (.range localPlace.run [young]),
+    changed "r" (.range localPlace.run [young]),
     olderFramesOutside m.store { f with dests := [young] } [g, outer],
     olderFramesOutside m.store f [g, { outer with dests := [young] }],
     olderFramesOutside m.store f [{ g with act := f.act }, outer]]
@@ -2387,13 +2285,12 @@ def tailPageWith (part : RPlace T) : Lowered :=
         ("q", "Paged<u64>", .ref), ("s", "Range<u64>", .ref)],
       locals := [("r", "Paged<u64>", .ref)], row := [rowReads "p", rowReads "q"],
       nodes := [
-        nd [.branch (B "more")] [1, 6],
+        nd [.branch (B "more")] [1, 5],
         nd [.branch (B "more")] [2, 3],
         nd [.formRef "r" (via "p")] [4],
         nd [.formRef "r" (via "q")] [4],
         nd [.call 1 [.own (lit (bool false)), .ref (via "p"), .ref (via "q"), .ref part] [] [] true,
-          .scopeExit [["more", "p", "q", "s", "r"]]] [5],
-        nd [.transfer 1 4] [], nd [retUnit] []] }] }
+          .scopeExit [["more", "p", "q", "s", "r"]]] [], nd [retUnit] []] }] }
 
 def tailPageArg := tailPageWith (via "r" [.page "Paged<u64>" 0])
 
@@ -2402,7 +2299,7 @@ def wrongTailPageArg : Lowered :=
 
 #guard runPremises tailPageArg && pageArgumentFrom tailPageArg (1, 4) 3 3 "x"
 #guard pageArgumentFrom wrongTailPageArg (1, 4) 3 3 "y"
-#eval expectEq "page formed for a self-tail temporary" (realizesAtPoint wrongTailPageArg (1, 4)) (some false)
+#eval expectEq "page formed for a self-tail argument" (realizesAtPoint wrongTailPageArg (1, 4)) (some false)
 
 /-- Passing s itself only reads the reference. A second referent step
 after resolution has no reference to select [TYPE-7, REF-1]. The
@@ -2421,11 +2318,10 @@ as well. -/
 def extraReferent (L : Lowered) (pt : Pt) : Bool × Option Bool :=
   (missesOnly L ["callsTyped"], stepRealizesAt L pt)
 
-#eval expectEq "unresolved referent in a self-tail temporary"
+#eval expectEq "unresolved referent in a self-tail argument"
   (extraReferent (tailPageWith (via "s" [.deref])) (1, 4)) (true, some false)
 
-/-- The page passed to s captures the new length of p. Its temporary
-and the subsequent transfer must both keep the one remaining slot
+/-- The page passed to s captures the new length of p: the one remaining slot
 [OP-10, REF-4, FN-10]. The take of p's last element writes p's length, so the
 call that passes the page is judged in the row after it (`split`); in the
 take's own row the bound is asked of the state before the argument, which the
@@ -2446,31 +2342,26 @@ def tailPageAfterPop (split : Bool := false) : Lowered :=
       locals := [("last", "u64", .own)], row := [rowWrites "p"],
       nodes :=
         if split then
-          [nd [.branch (B "more")] [1, 4], nd [take] [2], nd [pass, exit] [3],
-            nd [.transfer 1 3] [], nd [retUnit] []]
+          [nd [.branch (B "more")] [1, 3], nd [take] [2], nd [pass, exit] [], nd [retUnit] []]
         else
-          [nd [.branch (B "more")] [1, 3], nd [take, pass, exit] [2],
-            nd [.transfer 1 3] [], nd [retUnit] []] }] }
+          [nd [.branch (B "more")] [1, 2], nd [take, pass, exit] [], nd [retUnit] []] }] }
 
-/-- The call at node `call` of the callee passes the page of the shortened p:
-its argument temporary holds just slot zero, whose length was `before` when the
-step began, and the transfer after it copies that page to s. The page the
-argument names selects the temporary's slot before the step only where the take
-already shortened p. -/
-def shortenedTemporary (L : Lowered) (call before : Nat) : Bool := Id.run do
-  let some (m, f, .ok store _ _) := stepAt L (1, call) | return false
-  let some (.range base slots _) := store.root? (.binding f.act (tempName "arg" 2)) | return false
-  let some (_, _, .ok passed _ _) := stepAt L (1, call + 1) | return false
-  let some (.range q es _) := passed.root? (.binding f.act "s") | return false
+/-- The self-tail call at node `call` of the callee passes the page of the
+shortened p: its argument for s holds just slot zero, whose length was
+`before` when the step began. The page the argument names selects that slot
+before the step only where the take already shortened p. -/
+def shortenedArgument (L : Lowered) (call before : Nat) : Bool := Id.run do
+  let some (m, _, res) := stepAt L (1, call) | return false
+  let .ok store _ _ := res | return false
+  let some (.range base slots _) := tailArg "s" res | return false
   return base == Place.binding ([], 0) "x" && wordAt m.store base Layout.len == some before &&
     wordAt store base Layout.len == some 1 && slots == [base.below [Layout.slots, 0]] &&
-    q == base && es == slots && exactArgument L (1, call) 2 == some (before == 1, true)
+    exactArgument L (1, call) 2 == some (before == 1, true)
 
-#guard shortenedTemporary (tailPageAfterPop true) 2 1 && premisesHold (tailPageAfterPop true)
-#guard realizesAtPoint (tailPageAfterPop true) (1, 3) == some true
+#guard shortenedArgument (tailPageAfterPop true) 2 1 && premisesHold (tailPageAfterPop true)
 #eval expectEq "self-tail page bounds after pop" (realizesAtPoint (tailPageAfterPop true) (1, 2)) (some true)
 #eval expectEq "a self-tail page formed in the row of the take"
-  (shortenedTemporary tailPageAfterPop 1 2, judgedPremisesHold tailPageAfterPop,
+  (shortenedArgument tailPageAfterPop 1 2, judgedPremisesHold tailPageAfterPop,
     (rejectionsOf tailPageAfterPop).take 1)
   (true, false, ["OP-4 at node 1"])
 

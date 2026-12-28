@@ -3,7 +3,7 @@
 
 The rule IDs and rule blocks of a specification text, as `lake exe coverage`
 reads them to check sentence coverage and `lake exe runs` reads them to
-check the module fixtures' rule order against the draft.
+check the module fixtures' rule order against the specification.
 -/
 
 def ofChars (cs : List Char) : String :=

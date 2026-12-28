@@ -358,7 +358,7 @@ that place, is made for one begun from it, and is no object's own release
 parameter of `A` refers to. `CallProof.untouched` proves it of an execution that
 took no permission (`TakesNoPermission`), one that started contexts included.
 Where one was taken the judgment of the run keeps the members' writes apart, and
-#2184 owes it. -/
+#2204 owes it. -/
 def RowUntouchedFromOutside [Code C P] (c : C) (env : Env) (r : Realization T P) (ms : Nat → Machine P) (p j : Nat)
     (A : ActId) : Prop :=
   ∀ e t n s x a t' n' s' x' a', FirstRuns c env ms j A e → t < p → MadeAt ms t n s x a → BegunFrom c env ms p A x →
