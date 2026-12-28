@@ -557,10 +557,19 @@ def edgesTogether {σ : StateSetting} (sym : SrcCode σ) : List String :=
 is not the update's write over the version the header gave it. -/
 def counterGaps {σ : StateSetting} (sym : SrcCode σ) (states : SPt → Option (State σ)) : List String :=
   (Fixture.headerInputs sym states).flatMap fun (q, p, h, _, input) => h.counted.toList.filterMap fun b =>
-    let kept := match (input.rootVer b.root).bind input.node? with
-      | some ⟨_, .ver (.write old [] (.value _)), _⟩ => old == b.ver
+    let one := fun x => match input.node? x with
+      | some ⟨_, .val (.lit (.int _ _ 1)), _⟩ => true
       | _ => false
-    if kept then none else some s!"{q.fn} at {q.pos}: the input from {p.pos} does not update the header's {b.root}"
+    let kept := match (input.rootVer b.root).bind input.node? with
+      | some ⟨_, .ver (.value x), _⟩ => match input.node? x with
+        | some ⟨_, .val (.row _ [k, o]), _⟩ => k == b.value && one o
+        | _ => false
+      | _ => false
+    let below := input.facts.any fun f => f.plain && match f.stated with
+      | .rel (.cmp .lt (.name x) _) => x == b.value
+      | _ => false
+    if kept && below then none
+    else some s!"{q.fn} at {q.pos}: the input from {p.pos}: updates the header's {b.root} {kept}, below the end {below}"
 
 /-- A case from the symbolic code of its source: each point's state by the
 model's rules under `derives`, numbered, and each edge with the point it
