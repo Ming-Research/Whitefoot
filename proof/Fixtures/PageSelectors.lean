@@ -567,7 +567,11 @@ theorem length_word : MeasureSelects setting paged "len" (.word [Layout.len]) :=
   refine ⟨n, stored_word hn, ?_⟩
   show (if paged = paged then
       if ("len" == "len") = true then (stored w Layout.len).map Int.ofNat
-      else if ("len" == "cap") = true then _ else _
+      else if ("len" == "cap") = true then (stored w Layout.cap).map Int.ofNat
+      else if ("len" == "head") = true then (stored w Layout.head).map Int.ofNat
+      else if ("len" == "pages.len") = true then
+        (stored w Layout.len).map fun n => Int.ofNat (pageCount (cells.pageSize paged) n)
+      else none
     else none) = some (n : Int)
   rw [ite_eq_left rfl, ite_eq_left (by decide), hn]
   rfl
