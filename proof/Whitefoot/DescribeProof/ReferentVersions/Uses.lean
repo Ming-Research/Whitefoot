@@ -142,7 +142,7 @@ theorem UseChecks.frame (checks : UseChecks R src m prior s f)
       .inr ⟨f, rfl, rfl, edge⟩
     have fixed := cases_.source _ _ _ _ start before (later ++ after) listed act
       (List.mem_append_left _ mem) root path place param formal
-    have use := fixed.fixed know accepts listed formal
+    have use := (fixed.use know accepts listed formal).fixed know accepts listed formal
     refine use.valid accepts know cases_ edge listed taken ⟨w, given, cover⟩ (locations w given cover) formal ?_ spare
     rw [same, (history t _).1]
     exact live t origin
