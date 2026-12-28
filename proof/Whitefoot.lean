@@ -1753,6 +1753,7 @@ import Whitefoot.DescribeProof.EntrySteps
 import Whitefoot.DescribeProof.EntryWay
 import Whitefoot.DescribeProof.DeclaredCalls
 import Whitefoot.DescribeProof.RowCalls
+import Whitefoot.DescribeProof.CalleeNames
 import Whitefoot.DescribeProof.CallEdges
 import Whitefoot.DescribeProof.PointEdges
 import Whitefoot.DescribeProof.EntryCalls

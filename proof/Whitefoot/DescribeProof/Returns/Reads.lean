@@ -50,7 +50,8 @@ theorem read_places {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
     rw [name]
     exact (at_entry (info := info) (passed := passed) k.act).2 e he
   obtain ⟨valid, _, _, ts, _, targets, fits, bound, roots⟩ :=
-    read_passed h code free ex direct row into state ends hc hu sel param referent mem
+    read_passed h code free ex direct row into (fun _ => CalleeNames.source_of_node h) state ends hc hu sel param
+      referent mem
   have eq : heldPlaces e.held = ts := by
     cases held : e.held <;> rw [held] at targets <;> cases targets <;> rfl
   rw [eq]

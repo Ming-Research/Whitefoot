@@ -32,7 +32,9 @@ theorem written_passed (h : DescribePremises w permits src env start received)
     {dests : List Place}
     (row : CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume))
     {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {st : State (R.setting src)}
     (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after)
+    (state : R.stateAt src (SPt.of g.point) = some st)
     {k : Frame SourcePt} {rs : List Owned}
     {atEnd : Machine SourcePt} (ends : CalleeEnds R src prior s g.act earlier k rs atEnd) {x : String}
     {region : RowRegion} (writes : (x, region) ∈ (R.setting src).rowWrites info.callee) {ty : (R.setting src).Ty}
@@ -72,7 +74,13 @@ theorem written_passed (h : DescribePremises w permits src env start received)
   have began := CallWrites.callee_act from_ pending mode stack row.row at_ caller atNode last called path ownedₙ
     returns.running frames waits
   -- The function the symbolic code declares, and its boundary.
-  obtain ⟨f, hf, name, point⟩ := h.callees.functions entry fa 0 enter
+  have readyAt : g.point.caller = none := Others.ready_plain h free reach₀ row.ready
+  obtain ⟨calledName, enters, _⟩ := EntryCalls.row_begins h.accepts h.reads readyAt state
+    (EntryRows.source_begins (ph := 0) readyAt (by exact fun no => no) row.row)
+  have viewed : w.views.name fa = calledName := CalleeNames.entry_name h.callees h.declarations enter enters
+  obtain ⟨f, hf, begins, named⟩ := CalleeNames.source_of_node h enter enters
+  have name : f.name = w.views.name fa := named.trans viewed.symm
+  have point : entry.fn = f.name := by rw [begins]; exact (Formed.entry_point f).1
   have callee_name : info.callee = f.name :=
     (h.callees.calls g.point fn j b node e fa ws at_ caller atNode last called q before info after into).trans
       name.symm

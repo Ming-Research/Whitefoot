@@ -187,11 +187,11 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
       (∃ sig, R.SignatureOf src entry info.callee sig) ∧
       comparedApart (R.setting src) info.sig store (parameters lastFrame.act info passed) = true := by
     rcases origin with ⟨fn, mem, atEntry, _⟩ | ⟨offset, t, there, kind, eq⟩
-    · obtain ⟨_, _, nodeName, entryNameEq⟩ := h.callees.functions entry fa 0 enter
+    · have nodeName : fn.name = w.views.name fa :=
+        (h.callees.functions entry fa 0 enter).source fn mem (by rw [atEntry]; exact (Formed.entry_point fn).1)
       have callee : info.callee = fn.name := by
         have actual := h.callees.calls g.point i j b node ev fa ws here body atNode last called k before info after at_.into
-        exact actual.trans (nodeName.symm.trans (entryNameEq.symm.trans
-          ((congrArg SourcePt.fn atEntry).trans (Formed.entry_point fn).1)))
+        exact actual.trans nodeName.symm
       obtain ⟨sig, entrySig, _⟩ := h.reads.entry fn mem
       refine ⟨.inl ⟨fn, mem, atEntry, callee⟩, ⟨sig, .inl ⟨fn, mem, atEntry, callee.symm, entrySig⟩⟩, ?_⟩
       rw [lastAct]
@@ -232,9 +232,10 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
   have mem : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some foundFn
   have named : fn.name = lastFrame.point.fn := by
     simpa using List.find?_some (p := fun k : SourceFn => k.name == lastFrame.point.fn) foundFn
-  obtain ⟨_, _, view, atPoint⟩ := h.callees.functions lastFrame.point fa offset point
+  have view : fn.name = w.views.name fa :=
+    (h.callees.functions lastFrame.point fa offset point).source fn mem named.symm
   have actual := h.callees.calls g.point i j b node ev fa ws here body atNode last called k before info after at_.into
-  have eq : info.callee = fn.name := actual.trans (named.trans (atPoint.trans view)).symm
+  have eq : info.callee = fn.name := actual.trans view.symm
   rw [eq, h.reads.rows.source fn mem] at hop
   cases hop
 

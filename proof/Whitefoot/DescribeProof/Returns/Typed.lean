@@ -75,6 +75,7 @@ theorem passed_part (h : DescribePremises w permits src env start received) (cov
     (so : DescribedSoFar (R := R) src env start received m prior)
     (row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry passed dests resume))
     (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after)
+    (state : R.stateAt src (SPt.of g.point) = some st)
     (stores : ArgumentStoresAgree a1.store store events (.call entry passed dests resume))
     (ends : CalleeEnds R src prior s g.act earlier k rs atEnd)
     (kept : StrandLocal.SameOn (KeptRoot s under.holding k.act) atEnd.store
@@ -88,7 +89,7 @@ theorem passed_part (h : DescribePremises w permits src env start received) (cov
   letI := R.bodyTypes src
   obtain ⟨counted, t, ts, own, targets, fits, shapes⟩ :=
     written_passed h (acceptedCodeFormed R src h.accepts h.reads) free so.execution
-      (ClauseReads.direct_before h covered free so) row into ends writes param referent given
+      (ClauseReads.direct_before h covered free so) row into state ends writes param referent given
   have places : heldPlaces v = ts := by
     cases v with
     | owned _ => cases targets
@@ -205,7 +206,7 @@ theorem restored_typed (h : DescribePremises w permits src env start received) (
     have param : (e.name, e.ty) ∈ info.ctx.params := by
       rw [← values.1]
       exact List.mem_map.2 ⟨e, he, rfl⟩
-    obtain ⟨there, parts⟩ := passed_part h covered free so row at_.into stores ends kept writes param refers mem
+    obtain ⟨there, parts⟩ := passed_part h covered free so row at_.into at_.state stores ends kept writes param refers mem
       (roots e.name e.held mem)
     have held' : contentIn (evalAll (R.setting src) v (st.applyAll before)) ((st.applyAll before).canon ref) = some e.held := by
       rw [← eq]
