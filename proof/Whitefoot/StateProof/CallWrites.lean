@@ -705,6 +705,32 @@ theorem takes_written (laws : StateLaws σ) {st : State σ} {info : CallInfo σ}
   · obtain ⟨e', x, hx, hpath⟩ := places_path R.one hz
     exact ⟨x, hx, K.path e' z x hpath⟩
 
+/-- Formation checks the parameter roots used to select the written paths. -/
+theorem arguments_rooted {st : State σ} {info : CallInfo σ} (hf : info.formedIn st = true) :
+    st.formalsRooted = true := by
+    unfold CallInfo.formedIn at hf
+    rw [Bool.and_eq_true] at hf
+    have h := hf.1
+    simp only [CallInfo.argumentsFormed, Bool.and_eq_true] at h
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := h
+    exact h
+
+/-- The versions the row writes under any valuation recording the returned inputs. -/
+theorem reached_written (laws : StateLaws σ) {st : State σ} {info : CallInfo σ}
+    {a a' : ArrivalAt σ} {u : SValuation} (w : WF st) (cf : CallFormed info st)
+    (hcu : CoversUnder σ st a u) (hr : st.formalsRooted = true) (R : Returned st info u a a')
+    (hinputs : CallInputs st info a' u) :
+    Reached st u (rootContent st a') (PathAt st info u a.store) (PathAt st info u a.store)
+      (callWritten σ st info) := by
+  have hfold := callWritten_eq st info
+  rw [hfold]
+  refine (fold_reached laws w cf (s := a.store) _ 0 st (fun _ _ => False) (Wrote.refl w.wellFormed) (Reached.start w u _ _)
+      (fun e hm => ?_) ?_).congr fun r x => ⟨fun h => h.elim False.elim id, Or.inr⟩
+  · obtain ⟨t, ps, h1, h2⟩ := R.one e hm
+    exact ⟨hm, t, ps, h1, h2, fun x hx p hp z hz => takes_written laws hcu hr R hm h1 h2 hx hp hz⟩
+  · rw [← hfold]
+    exact hinputs
+
 end CallWrites
 end StateProof
 
@@ -714,18 +740,11 @@ theorem callWritesCovered : CallWritesCovered := by
   intro σ st info a a' v params result laws hw hf hc hret
   have w := wellFormed_iff.1 hw
   have cf := callFormed_of hf
-  have hr : st.formalsRooted = true := by
-    unfold CallInfo.formedIn at hf
-    rw [Bool.and_eq_true] at hf
-    have h := hf.1
-    simp only [CallInfo.argumentsFormed, Bool.and_eq_true] at h
-    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := h
-    exact h
+  have hr := arguments_rooted hf
   obtain ⟨N, W⟩ := callWritten_wrote hw info cf.formed.nodes
   have I := callWritten_inv laws w cf
   obtain ⟨T, hT⟩ : ∃ T, T = callWritten σ st info := ⟨_, rfl⟩
-  have hfold := callWritten_eq st info
-  rw [← hT] at W I hfold
+  rw [← hT] at W I
   obtain ⟨u, hu⟩ : ∃ u, u = v.supply (newInputs st T (rootContent st a')) := ⟨_, rfl⟩
   have he : evalAll σ u st = evalAll σ v st := by
     rw [hu]
@@ -747,13 +766,8 @@ theorem callWritesCovered : CallWritesCovered := by
     rw [hnodes] at hn
     exact (List.mem_append.1 hn).elim (fun h => Or.inr (hnamed n h).prefixed) Or.inl
   have hreached : Reached st u (rootContent st a') (PathAt st info u a.store) (PathAt st info u a.store) T := by
-    rw [hfold]
-    refine (fold_reached laws w cf (s := a.store) _ 0 st (fun _ _ => False) (Wrote.refl hw) (Reached.start w u _ _)
-      (fun e hm => ?_) ?_).congr fun r x => ⟨fun h => h.elim False.elim id, Or.inr⟩
-    · obtain ⟨t, ps, h1, h2⟩ := R.one e hm
-      exact ⟨hm, t, ps, h1, h2, fun x hx p hp z hz => takes_written laws hcu hr R hm h1 h2 hx hp hz⟩
-    · rw [← hfold]
-      exact hinputs
+    rw [hT] at hinputs ⊢
+    exact reached_written laws w cf hcu hr R hinputs
   have hver : ∀ r o, (r, o) ∈ st.roots → st.has o = true := fun r o hm => has_of_isVer (w.rootsVer _ hm)
   have hstart : Storing st T info a a' u T := ⟨I, fun n hn => Or.inl hn, fun rv hrv => by
       obtain ⟨o, hm, hty, hB⟩ := hreached.mem rv hrv
