@@ -37,7 +37,9 @@ theorem values_entry (laws : StateLaws σ) {sig : EntrySig σ} (entry : EntryArr
 
 theorem values_at_cut (before : AtFormals st v (ValueAt σ row a.store))
     (laws : StateLaws σ) (cover : CoversUnder σ st a v)
-    (params : ∀ r d, st.formal? r = some d → ParameterRoot st d) (later : List (Act σ)) :
+    (later : List (Act σ))
+    (params : ∀ act ∈ later, ∀ r path, act.place? = some ⟨.root r, path⟩ →
+      ∀ d, st.formal? r = some d → ParameterRoot st d) :
     ReferentVersionsAt st v a later :=
   before.versions laws cover (fun _ _ _ _ _ val => val.base) params
     (fun _ _ _ _ _ _ val => val.filled) (fun _ _ _ _ _ _ _ _ _ _ _ _ val => val.present)

@@ -1,3 +1,5 @@
+import Whitefoot.DescribeProof.ClauseReads.ParameterNames
+import Whitefoot.DescribeProof.KnownReferents.Proved
 import Whitefoot.DescribeProof.ReferentVersions.Trace
 import Whitefoot.DescribeProof.ReferentVersions.InPlace
 
@@ -39,18 +41,57 @@ theorem origin_of_start (start : VersionStart R src m prior p st a inputs) :
   · exact ⟨s, id, .inl ⟨state, stands⟩⟩
   · exact ⟨s, f.readAct, .inr ⟨f, rfl, point, edge⟩⟩
 
-/-- Source evidence for the edits of the current row, and the placement
-of parameter bindings at cuts. The latter identifies captured slots
-with the array of places saved at entry. -/
+open DescribeProof.KnownReferents
+
+/-- Any holder fixed by the source suffices, including a copy whose
+declaration is no longer at the point of use. -/
+def SourceUse (R : Reader) (src : SourceProgram) (p : SPt) (r : String) : Prop :=
+  ∃ fn ∈ (R.source src).fns, p.fn = fn.name ∧ ∃ holder, Points fn holder r
+
+structure FixedUse (st : State (R.setting src)) (pre : List (Act (R.setting src)))
+    (r : String) (d : FormalReads) : Prop where
+  own : referentBinding d.parameter = none
+  roots : ∀ before after, pre = before ++ after →
+    (st.applyAll before).formal? r = some d ∧
+    (st.applyAll before).rootVer d.parameter = some (entryVerName d.parameter) ∧
+    (st.applyAll before).formal? d.parameter = none
+
+theorem SourceUse.fixed {r : String} {d : FormalReads} {pre : List (Act (R.setting src))}
+    (use : SourceUse R src p r) (know : RunsKnown R src)
+    (accepts : R.Accepts src) {post : List (Act (R.setting src))}
+    (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
+    (formal : (st.applyAll pre).formal? r = some d) :
+    FixedUse (R := R) (src := src) st pre r d := by
+  obtain ⟨fn, member, name, holder, points⟩ := use
+  have sound := source_sound accepts know.reads know.laws
+  have along := good_along (G := sourceFixes (R.stateParams src)) accepts know.reads know.laws sound
+    (source_walks R src accepts know.reads know.laws) member p st (pre ++ post)
+  obtain ⟨wf, good⟩ := along pre post listed name rfl
+  rw [formal_known wf, good.known] at formal
+  have S := sound fn member
+  have passed := S.passes holder r d points (StateProof.mem_of_lookup _ formal)
+  refine ⟨ClauseReads.parameter_own know.reads member passed.1, ?_⟩
+  intro before after eq
+  obtain ⟨w, g⟩ := along before (after ++ post) listed name (by rw [eq, List.append_assoc])
+  rw [formal_known w, formal_known w, g.known]
+  refine ⟨formal, g.passed _ passed, ?_⟩
+  cases found : (sourceFixes (R.stateParams src) fn).known.lookup d.parameter with
+  | none => rfl
+  | some other => exact absurd (S.whole _ passed) (S.apart _ (StateProof.mem_of_lookup _ found))
+
+/-- Source evidence for the edits of the current row, and the fixed
+holder behind each direct use of a formal root. A parameter that
+was rebound need not keep its entry version. -/
 structure OriginCases (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) (s : StrandId) (id : ActId) (row : List RowEntry) : Prop where
   trace : TraceCases R src s id row (m :: prior)
   edits : ∀ p st a inputs, Origin R src m prior s id p st a inputs →
     ∀ acts, (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) →
     ActsSupport row id st acts a inputs
-  roots : ∀ p st a inputs, Origin R src m prior s id p st a inputs →
+  source : ∀ p st a inputs, Origin R src m prior s id p st a inputs →
     ∀ pre post, (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src) →
-    ∀ r d, (st.applyAll pre).formal? r = some d → ParameterRoot (st.applyAll pre) d
+    ∀ act ∈ post, ∀ r path, act.place? = some ⟨.root r, path⟩ →
+      ∀ d, (st.applyAll pre).formal? r = some d → SourceUse R src p r
 
 theorem OriginCases.start (cases_ : OriginCases R src m prior s id row)
     (know : RunsKnown R src) (accepts : R.Accepts src) (origin : Origin R src m prior s id p st a inputs) :
@@ -95,6 +136,11 @@ theorem versions_from_origins (know : RunsKnown R src) (accepts : R.Accepts src)
   obtain ⟨s, id, origin⟩ := origin_of_start from_
   obtain ⟨row, cases_⟩ := localCases _ _ _ _ _ _ origin
   have values := cases_.values know accepts origin listed taken v given cover
-  exact values_at_cut values know.laws cover (cases_.roots _ _ _ _ origin pre post listed) post
+  refine values_at_cut values know.laws cover post ?_
+  intro act mem r path place d formal
+  have source := cases_.source _ _ _ _ origin pre post listed act mem r path place d formal
+  have fixed := source.fixed know accepts listed formal
+  obtain ⟨_, binding, plain⟩ := fixed.roots pre [] (List.append_nil _).symm
+  exact ⟨⟨_, StateProof.mem_of_lookup _ binding⟩, plain⟩
 
 end Kernel.ReferentVersions
