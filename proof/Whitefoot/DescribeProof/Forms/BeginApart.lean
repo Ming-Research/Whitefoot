@@ -29,7 +29,7 @@ private theorem binder_invalid (d : RowDone C P Ty)
   obtain ⟨_, tracked⟩ := ready.mem d.f (by rw [frames]; exact List.mem_cons_self)
   have here := tracked d.fn d.j d.b d.input d.point d.body d.state
   have binder := RowShares.binder_mem (d := d.toRowRun) only
-  have label := (here.2.2.1 n binder h (List.mem_of_find?_eq_some found)
+  have label := (here.2.1 n binder h (List.mem_of_find?_eq_some found)
     (by simpa using List.find?_some found) valid).1
   obtain ⟨_, _, at_, after, _⟩ := StateLanding.alone_labels d.toRowWhole atomicStackHolds frames only
     (StateLanding.atomic_of_binder binder)
@@ -50,8 +50,8 @@ private theorem key_root (d : RowDone C P Ty) {x : RowAccess d.toRowRun} {sa : S
     GuardReads.holder_placed d.agrees shared (List.mem_of_find?_eq_some found) valid
   rw [name] at root
   unfold RowEdit.fresh at fresh
-  rw [RowTail.resolve_split, key_below ref.holder, List.foldl_nil, same, refs] at fresh
-  rw [RowTail.startSel, ref.holder] at fresh
+  rw [RowOperands.resolve_split, key_below ref.holder, List.foldl_nil, same, refs] at fresh
+  rw [RowOperands.startSel, ref.holder] at fresh
   change (d.m.store.root? (.binding d.f.act k)).bind Held.sel? = some (.elems b es) at fresh
   rw [root, Option.bind_some, chosen] at fresh
   obtain rfl : sel = .elems b es := Option.some.inj fresh
@@ -69,8 +69,7 @@ theorem begin_apart (d : RowDone C P Ty)
   have split : d.node.evs = [] ++ .atomicBegin n p guard :: [] := only
   have J : EventJudged d.context d.input (.atomicBegin n p guard) :=
     EventJudged.of_node d.reached.1.1 d.reached.1.2.1 d.reached.1.2.2.1 d.reached.1.2.2.2.1
-      d.reached.1.2.2.2.2.2.2.2.2.1 named d.body d.toRowWhole.atNode (Realized.ins_of_stateAt d.body d.state)
-      d.ordinary split
+      d.reached.1.2.2.2.2.2.2.2.2.1 named d.body d.toRowWhole.atNode (Realized.ins_of_stateAt d.body d.state) split
   have clean := J.clean
   simp only [evStep, List.append_eq_nil_iff] at clean
   have judged := J.bare (p := p) (FirstEvent.access (by simpa using clean.1)) (J.named p (by simp [Ev.places]))
