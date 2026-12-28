@@ -329,9 +329,10 @@ def place : Nat → Tree → Walk T Unit
       | none => outside s!"the name {y.text} is not in scope"
     | _ => outside "an entry place waits for part L4"
 
-/-- A place's steps (`withSteps`). A subscript by a key's bytes has no walk: its
-row reads as many bytes as the key holds, a number no kind tells, so the reads
-that follow it have no place in the tape. -/
+/-- A place's steps (`withSteps`). A subscript by a key's bytes has no walk and ends
+with a fault. Its row reads as many bytes as the key holds, a number no kind tells,
+and stops at one that is no byte, which the tape does not exclude: it gives these
+reads no kind. -/
 def steps : Nat → List Tree → Walk T Unit
   | 0, _ => outside "a place nested deeper than its tokens"
   | _ + 1, [] => pure ()

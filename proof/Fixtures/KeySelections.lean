@@ -3,6 +3,7 @@ import Fixtures.MapMeasures
 import Fixtures.DeclaredPlaces
 import Whitefoot.OpJudgments
 import Whitefoot.StateReadingProof
+import Whitefoot.TypingStatements
 
 /-!
 # Selecting a map's entries from the source [OP-4, PRE-1]
@@ -73,6 +74,47 @@ private def written (src : Source) : List String := Id.run do
   let sets := [{}, MapMeasures.oneKey, MapMeasures.twoKeys]
   OwnFixture.expectEq "entries under a key set, then under a byte string"
     (sets.map (selection src), written src) (List.replicate 3 "selected", List.replicate 2 "selected")
+
+/-! ## The typing walk at a byte key
+
+The walk takes no byte key: it ends with a fault, so no source with one meets
+`SourceTyped`. -/
+
+private def types : SourceTypes OwnFixture.T :=
+  { literal := fun _ => none, truth := "bool", row := fun _ _ _ => none, construction := fun _ => none,
+    runs := fun _ _ => none }
+
+/-- For each of the two writes in `main`, whether the walk of its target's `t^` finds
+no fault, and whether that of the whole target finds none, where `t` gives a reference
+and the key's one byte a read of no kind. -/
+private def followed (src : Source) : List (Bool × Bool) := Id.run do
+  let some f := src.fn? "main" | return []
+  let sound (p : Tree) : Bool :=
+    (Walk.place types OwnFixture.cells params src [("t", "t"), ("names", "names")] 60 p).sound [some .ref, none]
+  return (typedExprs f).filterMap fun x =>
+    match x.2.kids, (x.2.tokens.map (·.text)).take 3 with
+    | [.node "atom" [p]], ["t", "^", "["] => some (sound (.node "place" p.kids.dropLast), sound p)
+    | _, _ => none
+
+#eval show IO Unit from do
+  let bytes := (← IO.FS.readBinFile path).toList.map (·.toNat)
+  let .derived tree _ := judgeRecord .source bytes | throw (IO.userError "the case does not parse")
+  OwnFixture.expectEq "the walks of a map and of its entry under a key's bytes"
+    (followed (readSource tree)) (List.replicate 2 (true, false))
+
+/-- A read that the tape gives no kind, as it does each byte of a key, may give any
+value, and a row that takes it for a key's byte then stops for a reason of typing. So
+over such a tape `TypedRowsEnd` would be false of a walk that went past the bytes. -/
+theorem key_byte_unfollowed {T P : Type} [DecidableEq T] (tc : TypeCells T) (tape : Tape T) (p : Place)
+    (ps : List Place) (k : Prelude.MapKey → Row P) :
+    ¬ Kernel.Goes tc (none :: tape) (Row.readKeyBytes (p :: ps) k) := by
+  intro goes
+  simp only [Row.readKeyBytes] at goes
+  cases goes with
+  | read _ _ _ _ next =>
+    have stop : Kernel.Goes tc tape (.outside "a key element must be owned" : Row P) := next (.ref p []) trivial
+    cases stop with
+    | outside _ _ owner => exact owner (by decide +kernel)
 
 /-! ## Where the map and the set lie
 
