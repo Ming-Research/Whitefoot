@@ -421,6 +421,8 @@ theorem atom_ends {rd : ActReads σ} {fuel : Nat} {name : String} {a : Tree} {x 
       · obtain ⟨y, made, e⟩ := Option.map_eq_some_iff.1 h
         cases e
         exact run_ends made
+      split at h
+      · cases h
       · obtain ⟨⟨_, q⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
         dsimp only at h

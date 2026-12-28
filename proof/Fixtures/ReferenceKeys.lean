@@ -146,7 +146,7 @@ def observed : Option (Bool × Bool × Bool) := do
   let prm : RowParams := { Fixture.params with measure := fun _ _ => some .entries }
   let rd : ActReads cx :=
     { names, referent := referentAt f [1], place := referentPlaceAt f [1],
-      litTy := fun _ => none, exprTy := fun _ => some (T.ref u64), measure := measured? prm src }
+      litTy := fun _ => none, exprTy := fun _ => some (T.ref u64), measure := measured? prm src, key := prm.key src }
   let act : ActId := ([], 0)
   let table := Place.binding act "table"
   let keys := Place.binding act "keys"

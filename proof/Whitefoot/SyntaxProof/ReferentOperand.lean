@@ -126,6 +126,46 @@ private theorem entriesLength {g : Place → List Place → Row P} {g' : Place �
   · exact next _ _
   · apply outside; decide
 
+private theorem keyBytes {ps : List Place} {g : Prelude.MapKey → Row P} {g' : Prelude.MapKey → Row Q}
+    {k : α → Row P} {l : α → Row Q} (next : ∀ key, Through R keep k l (g key) (g' key)) :
+    Through R keep k l (Row.readKeyBytes ps g) (Row.readKeyBytes ps g') := by
+  induction ps generalizing g g' with
+  | nil => exact next []
+  | cons p ps ih =>
+    refine reading fun h => ?_
+    cases h with
+    | owned v =>
+      dsimp only
+      cases Prelude.KeySet.byte (some v) with
+      | some b => exact ih fun key => next (b :: key)
+      | none => apply outside; decide
+    | ref | range => apply outside; decide
+
+private theorem mapEntries {p q : KeyedPlace} {k : Held → Row P} {l : Held → Row Q} :
+    Through R keep k l (Row.mapEntries p.borrowed q.borrowed k) (Row.mapEntries p.borrowed q.borrowed l) := by
+  refine reading fun h => ?_
+  cases h with
+  | owned v =>
+    dsimp only
+    cases Prelude.KeySet.ofOwned v with
+    | some keys => exact doneAt _
+    | none => apply outside; decide
+  | ref | range => apply outside; decide
+
+theorem entries_last {key : Tree → Option KeyOffset} {p m set : Tree}
+    (found : entriesBorrow? key p = some (m, set)) : ∃ step, placedLast? p = some (m, step, set) := by
+  unfold entriesBorrow? at found
+  cases last : placedLast? p with
+  | none => rw [last] at found; cases found
+  | some ends =>
+    obtain ⟨m', step, set'⟩ := ends
+    rw [last] at found
+    simp only [Option.bind_some] at found
+    split at found
+    · cases found
+      exact ⟨step, rfl⟩
+    · cases found
+
 theorem measured_last {prm : RowParams} {src : Source} {p b : Tree} {how : MeasureRead}
     (found : measured? prm src p = some (b, how)) : ∃ step, namedLast? p = some (b, step) := by
   unfold measured? at found
@@ -273,9 +313,23 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
               | none => true) = true := by
             have ok := safe h
             simp only [atomKeepsStore, kids, found] at ok
-            exact Bool.and_eq_true_iff.mp ok
+            exact Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1
           have whole := via (place p (fun q => k q.borrowed) (fun q => l q.borrowed) fun h => (keeps h).1)
             (fun q => doneAt (k := k) (l := l) q.borrowed)
+          dsimp only
+          cases chosen : entriesBorrow? (prm.key src) p with
+          | some ends =>
+            obtain ⟨m, set⟩ := ends
+            have parts (h : keep = true) : placeKeepsStore n m = true ∧ placeKeepsStore n set = true := by
+              have ok := safe h
+              simp only [atomKeepsStore, kids, found] at ok
+              obtain ⟨step, last⟩ := entries_last chosen
+              have kept := (Bool.and_eq_true_iff.mp ok).2
+              rw [last] at kept
+              exact Bool.and_eq_true_iff.mp kept
+            exact via (place m _ _ fun h => (parts h).1) fun _ => via (place set _ _ fun h => (parts h).2)
+              fun _ => mapEntries
+          | none =>
           dsimp only
           rcases cell : measured? prm src p with _ | ⟨b, how⟩
           · exact whole
@@ -358,19 +412,29 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
           · refine range _ _ _ _ _ fun h => ?_
             have offset := next h
             split at offset <;> grind
-          refine via (atom _ _ _ ?_) ?_
-          · intro h
-            have offset := next h
-            split at offset <;> grind
-          · intro i
-            split
-            · simp only [withSlot]
-              repeat' first
-                | exact steps _ _ _ _ tail
-                | (apply reading; intro)
-                | (apply outside; decide)
-                | split
-            · apply outside; decide
+          split
+          · refine via (atom _ _ _ ?_) ?_
+            · intro h
+              have offset := next h
+              split at offset <;> grind
+            · intro i
+              split
+              · simp only [withSlot]
+                repeat' first
+                  | exact steps _ _ _ _ tail
+                  | (apply reading; intro)
+                  | (apply outside; decide)
+                  | split
+              · apply outside; decide
+          · refine via (atom _ _ _ ?_) ?_
+            · intro h
+              have offset := next h
+              split at offset <;> grind
+            · intro i
+              split
+              · exact keyBytes fun _ => steps _ _ _ _ tail
+              · apply outside; decide
+          · apply outside; decide
         · apply outside; decide
     · intro r k l safe
       have parts (h : keep = true) : placeKeepsStore n (r.holder.getD r.base) = true ∧

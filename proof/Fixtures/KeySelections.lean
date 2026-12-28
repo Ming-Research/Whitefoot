@@ -34,13 +34,23 @@ private def outcome (s : Store) (row : Row Unit) (want : Held) : String :=
 
 private def keep (h : Held) : Row Unit := .write (at_ "result") h (.finish (.goto ()))
 
+/-- The reader's answer at the case's map subscripts: by a set where the bracket
+holds a place, else by a key's bytes. -/
+private def params : RowParams :=
+  { Fixture.params with
+    key := fun _ s =>
+      match s.kids with
+      | [_, .node "atom" [.node "place" _], _] => some .set
+      | [_, .node "atom" [.node "borrow_expr" _], _] => some .bytes
+      | _ => none }
+
 /-- `let before = &m^[first^];`, with the keys in the set's order. -/
 private def selection (src : Source) (set : Prelude.KeySet) : String := Id.run do
   let some f := src.fn? "walk" | return "no function"
   let some (_, e) := (typedExprs f).find? fun x => x.1 == [1] && (borrowedOutright x.2).isSome | return "no borrow"
   let [atom] := e.kids | return "no atom"
   let table := at_ "table"
-  return outcome (store set) (withAtom Fixture.params src act (scopeAt f [1]) 60 atom keep)
+  return outcome (store set) (withAtom params src act (scopeAt f [1]) 60 atom keep)
     (.range table.keyedBase (set.keys.map table.entry) [at_ "keys"])
 
 /-- The targets `t^[&names[..]]` of the two writes in `main`. -/
@@ -50,7 +60,7 @@ private def written (src : Source) : List String := Id.run do
   return (targets.zip [[97], [98]]).map fun (x, key) =>
     match x.2.kids with
     | [.node "atom" [p]] =>
-      outcome (store {}) (withPlace Fixture.params src act [("t", "t"), ("names", "names")] 60 p fun q => keep q.borrowed)
+      outcome (store {}) (withPlace params src act [("t", "t"), ("names", "names")] 60 p fun q => keep q.borrowed)
         (.ref ((at_ "table").entry key))
     | _ => "no place"
 

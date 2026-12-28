@@ -131,7 +131,9 @@ theorem walks_rootless (rd : ActReads σ) : ∀ fuel, WalksRootless rd fuel
         · exact gives_none
       · split
         · exact gives_map (ih.run _ _ _) fun _ h => h
-        · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
+        · split
+          · exact gives_none
+          refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
           refine gives_bind (gives_any _) fun _ _ => ?_
           dsimp only
           split
@@ -205,6 +207,8 @@ theorem walks_rootless (rd : ActReads σ) : ∀ fuel, WalksRootless rd fuel
         split
         · split
           · split
+            · exact gives_none
+            split
             · rename_i one two
               exact gives_some (rootless_append (ih.atom _ _ _ one) (ih.steps _ _ _ _ two))
             · exact gives_none

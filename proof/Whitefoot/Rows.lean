@@ -2,6 +2,7 @@ import Whitefoot.Constructs
 import Whitefoot.Forward
 import Whitefoot.Interpreter
 import Whitefoot.Places
+import Whitefoot.Prelude.MapRows
 import Whitefoot.PointReading
 import Whitefoot.Interface.Deref
 import Whitefoot.Float
@@ -356,6 +357,13 @@ inductive MeasureRead where
   | entries
   | word (path : List Nat)
 
+/-- How a bracket subscript selects of a map [OP-4]: the one entry under a key's
+bytes, or the entries under the keys a `KeySet` place holds. -/
+inductive KeyOffset where
+  | bytes
+  | set
+  deriving DecidableEq, Repr
+
 /-- What the later parts give the rows. -/
 structure RowParams where
   /-- Part L5, the operation table [OP-17]: the result of a row, named by its
@@ -410,6 +418,9 @@ structure RowParams where
   /-- Part L4's subscript cell for the base type at this source step.
   Without the cell the row cannot determine which places to read. -/
   subscript : Source → Tree → Option Subscript := fun _ _ => none
+  /-- Part L3, typing [OP-4]: how the subscript at this source step selects of a
+  map, or none where its base is no map. -/
+  key : Source → Tree → Option KeyOffset := fun _ _ => none
   /-- Part L4's Measures cell [TYPE-12] for the base type at this source
   step: how the measure the step names is read, or none where the step
   names no measure of that type. -/
@@ -1444,6 +1455,22 @@ def measured? (prm : RowParams) (src : Source) (p : Tree) : Option (Tree × Meas
 def referentHolder? (p : Tree) : Option Tree :=
   if (p.kids.drop 1).getLast?.any isReferentStep then some (.node p.prod p.kids.dropLast) else none
 
+/-- A place's last step where that step is a subscript by a place, with the place
+it is taken of and the place it is subscripted by. -/
+def placedLast? (p : Tree) : Option (Tree × Tree × Tree) :=
+  match p.kids.getLast? with
+  | some s =>
+    match s.kids with
+    | [.leaf _, .node "atom" [.node "place" ks], .leaf _] =>
+      some (.node p.prod p.kids.dropLast, s, .node "place" ks)
+    | _ => none
+  | none => none
+
+/-- The places of the map and of the key set a borrow selects entries by, where
+its place ends in a subscript by a `KeySet` [OP-4]. -/
+def entriesBorrow? (key : Tree → Option KeyOffset) (p : Tree) : Option (Tree × Tree) :=
+  (placedLast? p).bind fun (m, s, q) => if key s = some .set then some (m, q) else none
+
 /-- Go on from the number of elements of the run a reference names [REF-4]. -/
 def withCount {Q : Type} (k : Held → Row Q) (h : Held) : Row Q :=
   match derefStep h .len with
@@ -1532,14 +1559,19 @@ def withAtom {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : 
       match runBorrow? p with
       | some run => withRunOf prm src act scope fuel run k
       | none =>
-        match measured? prm src p with
-        | some (b, .entries) =>
-          match referentHolder? b with
-          | some holder =>
-            withPlace prm src act scope fuel holder fun q =>
-              .read q.place (withEntriesLength fun p keys => k (.ref p keys))
-          | none => .outside "a length of a place that selects no entries"
-        | _ => withPlace prm src act scope fuel p fun q => k q.borrowed
+        match entriesBorrow? (prm.key src) p with
+        | some (m, set) =>
+          withPlace prm src act scope fuel m fun q => withPlace prm src act scope fuel set fun s =>
+            Row.mapEntries q.borrowed s.borrowed k
+        | none =>
+          match measured? prm src p with
+          | some (b, .entries) =>
+            match referentHolder? b with
+            | some holder =>
+              withPlace prm src act scope fuel holder fun q =>
+                .read q.place (withEntriesLength fun p keys => k (.ref p keys))
+            | none => .outside "a length of a place that selects no entries"
+          | _ => withPlace prm src act scope fuel p fun q => k q.borrowed
     | [p] =>
       match measured? prm src p with
       | some (b, .constant n) => withPlace prm src act scope fuel b fun _ => k (.owned (.int 64 false n))
@@ -1590,7 +1622,8 @@ def withPlace {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope :
 -- spec GRAM-5 a5dc33705054823f
 /-- Go on from a place extended by its steps: a field or payload field,
 whose path step part L4 gives; a subscript, whose offset atom is evaluated
-after its base; and a referent step,
+after its base, and which of a map reads the key's bytes and selects the entry
+under them; and a referent step,
 which reads the reference its place holds, whose key sets what it leads to has,
 through a range reference only as the base of a subscript [GRAM-13, REF-4]. A range step selects no one
 place: a subscript goes on from the run it forms (`withRangeStep`), and only
@@ -1623,15 +1656,25 @@ def withSteps {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope :
     | .leaf _ :: a :: more =>
       if hasNode more "range_tail" then withRangeStep prm src act scope fuel p.borrowed s rest k
       else
-        withAtom prm src act scope fuel a fun h =>
-          match h with
-          | .owned (.int 64 false i) =>
-            match prm.subscript src s with
-            | some sub =>
-              withSlot sub p.place i.toNat fun q =>
-                withSteps prm src act scope fuel { place := q, keys := p.keys } rest k
-            | none => .outside "a subscript waits for part L4"
-          | _ => .outside "a subscript offset that is no u64"
+        match prm.key src s with
+        | none =>
+          withAtom prm src act scope fuel a fun h =>
+            match h with
+            | .owned (.int 64 false i) =>
+              match prm.subscript src s with
+              | some sub =>
+                withSlot sub p.place i.toNat fun q =>
+                  withSteps prm src act scope fuel { place := q, keys := p.keys } rest k
+              | none => .outside "a subscript waits for part L4"
+            | _ => .outside "a subscript offset that is no u64"
+        | some .bytes =>
+          withAtom prm src act scope fuel a fun h =>
+            match h with
+            | .range _ ps _ =>
+              Row.readKeyBytes ps fun key =>
+                withSteps prm src act scope fuel { p with place := p.place.entry key } rest k
+            | _ => .outside "a map subscript needs a map and a byte range"
+        | some .set => .outside "entries selected outside a borrow"
     | _ => .outside "a place step of no form"
 
 /-- Go on from the steps after a range step over a base: a place, or a range

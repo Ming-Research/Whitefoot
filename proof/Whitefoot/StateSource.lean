@@ -145,7 +145,8 @@ reference binding whose referent root the code knows, with that root, and
 the place each refers to where the code knows it; the
 type of a literal's value; the type of an expression there; and, for a place
 that ends in a measure, the base it is taken of and how it is read
-(`measured?`) [MSR-1]. -/
+(`measured?`) [MSR-1]; and how a subscript selects of a map (`RowParams.key`)
+[OP-4]. -/
 structure ActReads (σ : StateSetting) where
   names : List (String × String)
   referent : String → Option String := fun _ => none
@@ -153,6 +154,7 @@ structure ActReads (σ : StateSetting) where
   litTy : Owned → Option σ.Ty
   exprTy : Tree → Option σ.Ty
   measure : Tree → Option (Tree × MeasureRead) := fun _ => none
+  key : Tree → Option KeyOffset := fun _ => none
 
 /-- A place as acts reach it: its root, the path below the root, and the
 name of the reference value it is reached through, where its first step
@@ -259,13 +261,16 @@ def atomActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Tr
     | [.node "borrow_expr" [_, p]] =>
       match runBorrow? p with
       | some run => (runActs rd name fuel run (.node "expr" [a])).map fun (as, _) => (as, name)
-      | none => do
-        let (as, q) ← placeActs rd name fuel p
-        let ty ← rd.exprTy (.node "expr" [a])
-        let form ← match q.root with
-          | some root => some (Act.form (σ := σ) name root q.path ty none)
-          | none => q.through.map fun ref => Act.refPart name ref q.path ty
-        return (as ++ [form], name)
+      | none =>
+        match entriesBorrow? rd.key p with
+        | some _ => none
+        | none => do
+          let (as, q) ← placeActs rd name fuel p
+          let ty ← rd.exprTy (.node "expr" [a])
+          let form ← match q.root with
+            | some root => some (Act.form (σ := σ) name root q.path ty none)
+            | none => q.through.map fun ref => Act.refPart name ref q.path ty
+          return (as ++ [form], name)
     | [.node "borrow_expr" _] => none
     | [.leaf _, p] =>
       (placeActs rd name fuel p).bind fun (as, q) =>
@@ -371,9 +376,12 @@ def stepsActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → N
     match s.kids with
     | .leaf o :: a :: more =>
       if o.text == "[" && a.prod == "atom" && !hasNode more "range_tail" then
-        match atomActs rd s!"{name} offset {j}" fuel a, stepsActs rd name fuel (j + 1) rest with
-        | some (as, i), some (bs, path) => some (as ++ bs, SStep.index i :: path)
-        | _, _ => none
+        match rd.key s with
+        | some _ => none
+        | none =>
+          match atomActs rd s!"{name} offset {j}" fuel a, stepsActs rd name fuel (j + 1) rest with
+          | some (as, i), some (bs, path) => some (as ++ bs, SStep.index i :: path)
+          | _, _ => none
       else
         match wildStep s with
         | some (.index _) | none => none

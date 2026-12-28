@@ -292,6 +292,31 @@ private theorem ends_entries {k : Place → List Place → Row P} (hk : ∀ q ks
   · exact hk _ _
   · exact .outside _ (by decide +kernel)
 
+private theorem ends_keyBytes {ps : List Place} {k : Prelude.MapKey → Row P} (hk : ∀ key, RowEnds K RowFine (k key)) :
+    RowEnds K RowFine (Row.readKeyBytes ps k) := by
+  induction ps generalizing k with
+  | nil => exact hk []
+  | cons p ps ih =>
+    refine .read _ _ fun h => ?_
+    cases h with
+    | owned v =>
+      dsimp only
+      cases Prelude.KeySet.byte (some v) with
+      | some b => exact ih fun key => hk (b :: key)
+      | none => exact .outside _ (by decide +kernel)
+    | ref | range => exact .outside _ (by decide +kernel)
+
+private theorem ends_mapEntries {p q : KeyedPlace} {k : Held → Row P} (hk : ∀ h, RowEnds K RowFine (k h)) :
+    RowEnds K RowFine (Row.mapEntries p.borrowed q.borrowed k) := by
+  refine .read _ _ fun h => ?_
+  cases h with
+  | owned v =>
+    dsimp only
+    cases Prelude.KeySet.ofOwned v with
+    | some keys => exact hk _
+    | none => exact .outside _ (by decide +kernel)
+  | ref | range => exact .outside _ (by decide +kernel)
+
 private theorem ends_operands (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String))
     (fuel : Nat) :
     (∀ n (k : Held → Row P), (∀ h, RowEnds K RowFine (k h)) →
@@ -325,11 +350,15 @@ private theorem ends_operands (prm : RowParams) (src : Source) (act : ActId) (sc
         cases runBorrow? p with
         | none =>
           dsimp only
-          split
-          · split
-            · exact place _ _ fun _ => .read _ _ (ends_entries fun q ks => hk (.ref q ks))
-            · exact .outside _ (by decide +kernel)
-          · exact place _ _ fun q => hk q.borrowed
+          cases entriesBorrow? (prm.key src) p with
+          | some ends => exact place _ _ fun q => place _ _ fun s => ends_mapEntries hk
+          | none =>
+            dsimp only
+            split
+            · split
+              · exact place _ _ fun _ => .read _ _ (ends_entries fun q ks => hk (.ref q ks))
+              · exact .outside _ (by decide +kernel)
+            · exact place _ _ fun q => hk q.borrowed
         | some r => exact runOf _ _ hk
       · repeat' first
           | exact .outside _ (by decide +kernel)
@@ -360,6 +389,7 @@ private theorem ends_operands (prm : RowParams) (src : Source) (act : ActId) (sc
           | exact range _ _ _ _ hk
           | exact element _ _ _ hk
           | (apply RowEnds.read; intro)
+          | (apply ends_keyBytes; intro)
           | (apply atom; intro)
           | split
     · intro r k hk

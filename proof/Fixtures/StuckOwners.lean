@@ -13,9 +13,17 @@ replaced by `x`.
 
 namespace Kernel.StuckOwnersTest
 
+/-- The definition of a name in a source text, up to the blank line after it. -/
+def definition (text name : String) : String :=
+  match text.splitOn s!"\ndef {name} " with
+  | _ :: after :: _ => (after.splitOn "\n\n").headD ""
+  | _ => ""
+
 /-- The files whose steps give reasons: the interpreter, the rows and what
 they call. -/
 def sources : List String :=
+  -- Of the map rows, those the construct table calls.
+  ["readKeyBytes", "readKeySet", "mapEntries"].map (definition (include_str "../Whitefoot/Prelude/MapRows.lean")) ++
   [include_str "../Whitefoot/Interpreter.lean", include_str "../Whitefoot/Step.lean",
    include_str "../Whitefoot/Objects.lean", include_str "../Whitefoot/Rows.lean",
    include_str "../Whitefoot/Forward.lean", include_str "../Whitefoot/SourceSites.lean",

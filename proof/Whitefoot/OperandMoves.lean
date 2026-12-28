@@ -25,12 +25,15 @@ def atomKeepsStore : Nat → Tree → Bool
       match runBorrow? p with
       | some run => runKeepsStore fuel run
       | none =>
-        placeKeepsStore fuel p &&
+        (placeKeepsStore fuel p &&
           match namedLast? p with
           | some (b, _) =>
             match referentHolder? b with
             | some holder => placeKeepsStore fuel holder
             | none => true
+          | none => true) &&
+          match placedLast? p with
+          | some (m, _, set) => placeKeepsStore fuel m && placeKeepsStore fuel set
           | none => true
     | [p] =>
       placeKeepsStore fuel p &&

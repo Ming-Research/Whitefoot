@@ -198,6 +198,7 @@ theorem withAtom_run (kids : n.kids = [.node "borrow_expr" [o, p]]) {run : RunBo
 
 /-- A borrow of a place, which is not the length of selected entries. -/
 theorem withAtom_borrow (kids : n.kids = [.node "borrow_expr" [o, p]]) (none_ : runBorrow? p = none)
+    (one : entriesBorrow? (prm.key source) p = none)
     (measure : ∀ b, measured? prm source p ≠ some (b, .entries)) (k : Held → Row Q) :
     withAtom prm source act names (fuel + 1) n k =
       withPlace prm source act names fuel p fun q => k q.borrowed := by
@@ -209,6 +210,8 @@ theorem withAtom_borrow (kids : n.kids = [.node "borrow_expr" [o, p]]) (none_ : 
     simp only [List.cons.injEq, Tree.node.injEq, and_true, true_and] at same
     obtain ⟨_, rfl⟩ := same
     rw [none_]
+    dsimp only
+    rw [one]
     dsimp only
     split
     · rename_i b is
@@ -226,13 +229,16 @@ theorem atomActs_run {run : RunBorrow} (is : runBorrow? p = some run)
   have h : (match runBorrow? p with
       | some run => (runActs rd name fuel run (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))).map
           fun (as, _) => (as, name)
-      | none => do
-        let (as, q) ← placeActs rd name fuel p
-        let ty ← rd.exprTy (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))
-        let form ← match q.root with
-          | some root => some (Act.form (σ := σ) name root q.path ty none)
-          | none => q.through.map fun ref => Act.refPart name ref q.path ty
-        return (as ++ [form], name)) = some (acts, x) := by
+      | none =>
+        match entriesBorrow? rd.key p with
+        | some _ => none
+        | none => do
+          let (as, q) ← placeActs rd name fuel p
+          let ty ← rd.exprTy (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))
+          let form ← match q.root with
+            | some root => some (Act.form (σ := σ) name root q.path ty none)
+            | none => q.through.map fun ref => Act.refPart name ref q.path ty
+          return (as ++ [form], name)) = some (acts, x) := by
     unfold atomActs at gives
     exact gives
   rw [is] at h
@@ -240,7 +246,7 @@ theorem atomActs_run {run : RunBorrow} (is : runBorrow? p = some run)
   cases e
   exact ⟨rfl, made, found⟩
 
-theorem atomActs_borrow (none_ : runBorrow? p = none)
+theorem atomActs_borrow (none_ : runBorrow? p = none) (one : entriesBorrow? rd.key p = none)
     (gives : atomActs rd name (fuel + 1) (.node "atom" [.node "borrow_expr" [o, p]]) = some (acts, x)) :
     x = name ∧ ∃ as at_ ty form, placeActs rd name fuel p = some (as, at_) ∧
       rd.exprTy (atomExpr (.node "atom" [.node "borrow_expr" [o, p]])) = some ty ∧ at_.forming name ty = some form ∧
@@ -248,16 +254,21 @@ theorem atomActs_borrow (none_ : runBorrow? p = none)
   have h : (match runBorrow? p with
       | some run => (runActs rd name fuel run (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))).map
           fun (as, _) => (as, name)
-      | none => do
-        let (as, q) ← placeActs rd name fuel p
-        let ty ← rd.exprTy (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))
-        let form ← match q.root with
-          | some root => some (Act.form (σ := σ) name root q.path ty none)
-          | none => q.through.map fun ref => Act.refPart name ref q.path ty
-        return (as ++ [form], name)) = some (acts, x) := by
+      | none =>
+        match entriesBorrow? rd.key p with
+        | some _ => none
+        | none => do
+          let (as, q) ← placeActs rd name fuel p
+          let ty ← rd.exprTy (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))
+          let form ← match q.root with
+            | some root => some (Act.form (σ := σ) name root q.path ty none)
+            | none => q.through.map fun ref => Act.refPart name ref q.path ty
+          return (as ++ [form], name)) = some (acts, x) := by
     unfold atomActs at gives
     exact gives
   rw [none_] at h
+  dsimp only at h
+  rw [one] at h
   obtain ⟨⟨as, at_⟩, found, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨ty, given, h⟩ := Option.bind_eq_some_iff.1 h
   have h : ∃ form, at_.forming name ty = some form ∧ some (as ++ [form], name) = some (acts, x) := by
@@ -361,7 +372,16 @@ theorem borrow_taken (forms : ReferencesForm) (given : OperandPremises env start
     exact .inr (places.runs fuel (by omega) (atomExpr (.node "atom" [.node "borrow_expr" [o, p]])) run_ run typed fuel' name
       acts made found later st b held acc k edge placed stands)
   | none =>
-    obtain ⟨named, as, at_, ty, form, found, given_, forming, rfl⟩ := atomActs_borrow run gives
+    cases chosen : entriesBorrow? rd.key p with
+    | some ends =>
+      unfold atomActs at gives
+      simp only [Tree.kids, run, chosen] at gives
+      cases gives
+    | none =>
+    have one : entriesBorrow? ((R.params src).key (R.source src)) p = none := by
+      rw [← reading_key listed]
+      exact chosen
+    obtain ⟨named, as, at_, ty, form, found, given_, forming, rfl⟩ := atomActs_borrow run chosen gives
     have mem := typed
     rw [back] at mem
     obtain ⟨isPlace, plain⟩ := borrow_back h.reads hf held_ mem
@@ -382,7 +402,7 @@ theorem borrow_taken (forms : ReferencesForm) (given : OperandPremises env start
     have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1)
         (.node "atom" [.node "borrow_expr" [o, p]]) : (Held → Row Q) → Row Q) =
         fun k => withPlace (R.params src) (R.source src) f.readAct rd.names fuel p fun y => k y.borrowed :=
-      funext fun k => withAtom_borrow kids run measure k
+      funext fun k => withAtom_borrow kids run one measure k
     rw [walk] at stands ⊢
     have edge_ : K.Edge (as ++ form :: later) st b held := by
       rw [show as ++ form :: later = as ++ [form] ++ later by simp]

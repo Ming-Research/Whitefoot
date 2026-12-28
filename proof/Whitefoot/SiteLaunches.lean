@@ -591,14 +591,15 @@ the value it reads of the offset: the element an access reaches is the one the
 view names where the offset has that value (`OffsetsSeen`). -/
 theorem withSteps_element {Q : Type} {prm : RowParams} {src : Source} {act : ActId} {scope : List (String × String)}
     {fuel : Nat} {b : KeyedPlace} {s a : Tree} {o e : Tok} {rest : List Tree} {k : KeyedPlace → Row Q}
-    (form : s.kids = [.leaf o, a, .leaf e]) (cell : prm.subscript src s = some directSubscript) :
+    (form : s.kids = [.leaf o, a, .leaf e]) (integer : prm.key src s = none)
+    (cell : prm.subscript src s = some directSubscript) :
     withSteps prm src act scope (fuel + 1) b (s :: rest) k =
       withAtom prm src act scope fuel a fun h =>
         match h with
         | .owned (.int 64 false i) =>
           withSteps prm src act scope fuel (b.below (Layout.slotPath i.toNat)) rest k
         | _ => .outside "a subscript offset that is no u64" := by
-  simp only [withSteps, form, cell]
+  simp only [withSteps, form, integer, cell]
   rfl
 
 -- The axioms the theorems depend on, printed where they are built.

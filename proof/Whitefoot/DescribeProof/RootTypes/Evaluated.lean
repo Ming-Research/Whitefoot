@@ -256,6 +256,8 @@ theorem steps_as {rd : ActReads σ} {name : String} : ∀ (fuel j : Nat) (ss : L
         simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
         obtain ⟨⟨ho, ha⟩, hm⟩ := hc
         split at h
+        · cases h
+        split at h
         · next as' i bs path' _ hs =>
           cases h
           refine ⟨⟨?_, ?_, ?_, o, a, more, hk, eq_of_beq ha⟩, steps_as fuel _ _ _ _ hs⟩
@@ -763,6 +765,8 @@ theorem atom_value (hl : StateLaws σ) {rd : ActReads σ} {B : String → Option
         cases h
         obtain ⟨ty, hty, has⟩ := run_value hl hrun w hf
         exact ⟨ty, has.1, hty⟩
+      split at h
+      · cases h
       · obtain ⟨⟨as, q⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨ty, hty, h⟩ := Option.bind_eq_some_iff.1 h
         refine ⟨ty, ?_, hty⟩

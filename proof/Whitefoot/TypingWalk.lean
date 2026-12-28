@@ -257,6 +257,12 @@ def selected : Walk T Unit := do
   | .run true => pure ()
   | _ => outside "a length of a value that is no reference to selected entries"
 
+/-- The read of the key set entries are selected by (`Row.readKeySet`). -/
+def keySet (tc : TypeCells T) : Walk T Unit := do
+  match ← next with
+  | .value t => if tc.keySet t then pure () else outside "the selecting key set is malformed"
+  | _ => outside "the selector must name a key set"
+
 variable (x : SourceTypes T) (tc : TypeCells T) (prm : RowParams) (src : Source) (scope : List (String × String))
 
 mutual
@@ -274,12 +280,15 @@ def atom : Nat → Tree → Walk T (Kind T)
       match runBorrow? p with
       | some r => runOf fuel r
       | none =>
-        match measured? prm src p with
-        | some (b, .entries) =>
-          match referentHolder? b with
-          | some holder => do place fuel holder; selected; pure .ref
-          | none => outside "a length of a place that selects no entries"
-        | _ => do place fuel p; pure .ref
+        match entriesBorrow? (prm.key src) p with
+        | some (m, set) => do place fuel m; place fuel set; keySet tc; pure (.run true)
+        | none =>
+          match measured? prm src p with
+          | some (b, .entries) =>
+            match referentHolder? b with
+            | some holder => do place fuel holder; selected; pure .ref
+            | none => outside "a length of a place that selects no entries"
+          | _ => do place fuel p; pure .ref
     | [p] =>
       match measured? prm src p with
       | some (b, .constant n) => do place fuel b; wordOf tc n
@@ -319,7 +328,9 @@ def place : Nat → Tree → Walk T Unit
       | none => outside s!"the name {y.text} is not in scope"
     | _ => outside "an entry place waits for part L4"
 
-/-- A place's steps (`withSteps`). -/
+/-- A place's steps (`withSteps`). A subscript by a key's bytes has no walk: its
+row reads as many bytes as the key holds, a number no kind tells, so the reads
+that follow it have no place in the tape. -/
 def steps : Nat → List Tree → Walk T Unit
   | 0, _ => outside "a place nested deeper than its tokens"
   | _ + 1, [] => pure ()
@@ -342,12 +353,16 @@ def steps : Nat → List Tree → Walk T Unit
       | .value _, _ => outside "a referent step of a value that is no reference"
     | .leaf _ :: a :: more =>
       if hasNode more "range_tail" then rangeStep fuel .ref s rest
-      else do
-        if (← atom fuel a) = .value tc.word then
-          match prm.subscript src s with
-          | some sub => do slot tc sub; steps fuel rest
-          | none => outside "a subscript waits for part L4"
-        else outside "a subscript offset that is no u64"
+      else
+        match prm.key src s with
+        | none => do
+          if (← atom fuel a) = .value tc.word then
+            match prm.subscript src s with
+            | some sub => do slot tc sub; steps fuel rest
+            | none => outside "a subscript waits for part L4"
+          else outside "a subscript offset that is no u64"
+        | some .bytes => untyped
+        | some .set => outside "entries selected outside a borrow"
     | _ => outside "a place step of no form"
 
 /-- The steps after a range step over a base (`withRangeStep`). -/

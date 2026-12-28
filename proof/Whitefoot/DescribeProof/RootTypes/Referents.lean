@@ -176,6 +176,11 @@ theorem no_run {p l : Tree} {t : Tok} (last : p.kids.getLast? = some l) (one : l
     runBorrow? p = none := by
   simp [runBorrow?, last, one]
 
+/-- Such a place ends in no subscript, so a borrow of it selects no entries. -/
+theorem no_entries {key : Tree → Option KeyOffset} {p l : Tree} {t : Tok} (last : p.kids.getLast? = some l)
+    (one : l.kids = [.leaf t]) : entriesBorrow? key p = none := by
+  simp [entriesBorrow?, placedLast?, last, one]
+
 /-- Such a place names no measure. -/
 theorem no_measure {p l : Tree} {t : Tok} (last : p.kids.getLast? = some l) (one : l.kids = [.leaf t]) :
     measured? prm src p = none := by

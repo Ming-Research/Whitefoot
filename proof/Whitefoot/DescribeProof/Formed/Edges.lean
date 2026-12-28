@@ -860,7 +860,7 @@ theorem symEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sourc
               { names := m.names pt.pos ++ scopeAt f pt.pos, referent := referentAt f pt.pos,
                 place := referentPlaceAt f pt.pos, litTy := sp.litTy,
                 exprTy := fun e => sp.exprTy f pt.pos (m.written e),
-                measure := measured? prm src }
+                measure := measured? prm src, key := prm.key src }
               (s0.stmt.tokens.length * 4 + 8) (same ▸ prod) binds
             refine ⟨?_, ?_, ?_⟩
             · rw [List.map_map]

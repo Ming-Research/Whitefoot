@@ -154,6 +154,34 @@ theorem graft_entries (k : Held → Row Q) (g : Place → List Place → Row Hel
   unfold withEntriesLength
   split <;> rfl
 
+theorem graft_keyBytes (k : Held → Row Q) (ps : List Place) (g : Prelude.MapKey → Row Held) :
+    graft k (Row.readKeyBytes ps g) = Row.readKeyBytes ps fun key => graft k (g key) := by
+  induction ps generalizing g with
+  | nil => rfl
+  | cons p ps ih =>
+    simp only [Row.readKeyBytes, graft]
+    congr 1
+    funext h
+    cases h with
+    | owned v =>
+      dsimp only
+      cases Prelude.KeySet.byte (some v) with
+      | some b => exact ih _
+      | none => rfl
+    | ref | range => rfl
+
+theorem graft_mapEntries (k : Held → Row Q) (p q : KeyedPlace) (g : Held → Row Held) :
+    graft k (Row.mapEntries p.borrowed q.borrowed g) =
+      Row.mapEntries p.borrowed q.borrowed fun h => graft k (g h) := by
+  simp only [KeyedPlace.borrowed, Row.mapEntries, Row.readKeySet, graft]
+  congr 1
+  funext h
+  cases h with
+  | owned v =>
+    dsimp only
+    cases Prelude.KeySet.ofOwned v <;> rfl
+  | ref | range => rfl
+
 theorem graft_slot (k : Held → Row Q) (sub : Subscript) (p : Place) (i : Nat) (g : Place → Row Held) :
     graft k (withSlot sub p i g) = withSlot sub p i fun q => graft k (g q) := by
   unfold withSlot
@@ -225,11 +253,15 @@ private theorem graft_operands (prm : RowParams) (src : Source) (act : ActId) (s
       · split
         · exact runOf _ _
         · split
+          · refine (place _ _).trans (congrArg _ (funext fun q => ?_))
+            refine (place _ _).trans (congrArg _ (funext fun s => ?_))
+            exact graft_mapEntries k q s g
           · split
-            · refine (place _ _).trans (congrArg _ (funext fun q => ?_))
-              simp only [graft, graft_entries]
-            · rfl
-          · exact place _ _
+            · split
+              · refine (place _ _).trans (congrArg _ (funext fun q => ?_))
+                simp only [graft, graft_entries]
+              · rfl
+            · exact place _ _
       · split
         · exact place _ _
         · exact place _ _
@@ -285,10 +317,17 @@ private theorem graft_operands (prm : RowParams) (src : Source) (act : ActId) (s
               · exact element _ _ _
         · split
           · exact range _ _ _ _
-          · refine (atom _ _).trans (congrArg _ (funext fun h => ?_))
-            split
-            · split
-              · refine (graft_slot k _ _ _ _).trans (congrArg _ (funext fun q => ?_))
+          · split
+            · refine (atom _ _).trans (congrArg _ (funext fun h => ?_))
+              split
+              · split
+                · refine (graft_slot k _ _ _ _).trans (congrArg _ (funext fun q => ?_))
+                  exact steps _ _ _
+                · rfl
+              · rfl
+            · refine (atom _ _).trans (congrArg _ (funext fun h => ?_))
+              split
+              · refine (graft_keyBytes k _ _).trans (congrArg _ (funext fun key => ?_))
                 exact steps _ _ _
               · rfl
             · rfl

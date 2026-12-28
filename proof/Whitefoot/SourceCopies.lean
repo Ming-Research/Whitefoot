@@ -257,6 +257,44 @@ private theorem plain_entries {k : Place → List Place → Row P}
       exact hk _ _ (Place.open_of_root (p := m) rfl (hh m (range_places.mpr (.inr (.inl rfl)))))
         fun p hp => hh p (range_places.mpr (.inr (.inr hp)))
 
+private theorem plain_keyBytes {ps : List Place} {k : Prelude.MapKey → Row P} (hp : ∀ p ∈ ps, p.Open)
+    (hk : ∀ key, RowPlain (k key)) : RowPlain (Row.readKeyBytes ps k) := by
+  induction ps generalizing k with
+  | nil => exact hk []
+  | cons p ps ih =>
+    refine .read (hp p List.mem_cons_self).outside fun h _ => ?_
+    cases h with
+    | owned v =>
+      dsimp only
+      cases Prelude.KeySet.byte (some v) with
+      | some b => exact ih (fun q hq => hp q (List.mem_cons_of_mem _ hq)) fun key => hk (b :: key)
+      | none => exact .outside _
+    | ref | range => exact .outside _
+
+/-- The entries selected lie in the map, and the reference to them carries the
+key sets both places are reached by, and the selecting one. -/
+private theorem plain_mapEntries {p q : KeyedPlace} {k : Held → Row P} (hp : p.borrowed.Plain) (hq : q.borrowed.Plain)
+    (hk : ∀ h : Held, h.Plain → RowPlain (k h)) : RowPlain (Row.mapEntries p.borrowed q.borrowed k) := by
+  refine .read (ref_place hq).outside fun h _ => ?_
+  cases h with
+  | owned v =>
+    dsimp only
+    cases Prelude.KeySet.ofOwned v with
+    | some keys =>
+      refine hk _ fun r hr => ?_
+      rcases range_places.mp hr with hr | rfl | hr
+      · obtain ⟨key, _, rfl⟩ := List.mem_map.mp hr
+        exact Place.open_of_root (p := p.place) rfl (ref_place hp)
+      · exact ref_place hp
+      · rcases List.mem_append.mp hr with hr | hr
+        · rcases List.mem_append.mp hr with hr | hr
+          · exact keys_plain hp r hr
+          · exact keys_plain hq r hr
+        · obtain rfl := List.mem_singleton.mp hr
+          exact ref_place hq
+    | none => exact .outside _
+  | ref | range => exact .outside _
+
 private theorem plain_operands (prm : RowParams) (src : Source) (act : ActId) {scope : List (String × String)}
     (hs : ScopePlain scope) (fuel : Nat) :
     (∀ n (k : Held → Row P), (∀ h : Held, h.Plain → RowPlain (k h)) →
@@ -290,12 +328,16 @@ private theorem plain_operands (prm : RowParams) (src : Source) (act : ActId) {s
         cases runBorrow? p with
         | none =>
           dsimp only
-          split
-          · split
-            · exact place _ _ fun q hq => .read (ref_place hq).outside fun h hh =>
-                plain_entries (fun _ _ hm hks => hk _ (ref_plain_keys hm hks)) hh
-            · exact .outside _
-          · exact place _ _ fun q hq => hk _ hq
+          cases entriesBorrow? (prm.key src) p with
+          | some ends => exact place _ _ fun q hq => place _ _ fun s hs => plain_mapEntries hq hs hk
+          | none =>
+            dsimp only
+            split
+            · split
+              · exact place _ _ fun q hq => .read (ref_place hq).outside fun h hh =>
+                  plain_entries (fun _ _ hm hks => hk _ (ref_plain_keys hm hks)) hh
+              · exact .outside _
+            · exact place _ _ fun q hq => hk _ hq
         | some r => exact runOf _ _ hk
       · repeat' first
           | exact .outside _
@@ -330,6 +372,7 @@ private theorem plain_operands (prm : RowParams) (src : Source) (act : ActId) {s
           | exact range _ _ _ _ (by assumption) hk
           | exact element _ _ _ (by assumption) hk
           | (refine .read (Place.open_of_root (p := p.place) rfl (ref_place hp)).outside ?_; intro h hh)
+          | (refine plain_keyBytes (fun q hq => (by assumption : Held.Plain _) q (range_places.mpr (.inl hq))) ?_; intro _)
           | (apply atom; intro _ _)
           | split
     · intro r k hk

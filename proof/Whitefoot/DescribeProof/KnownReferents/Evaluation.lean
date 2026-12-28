@@ -58,6 +58,8 @@ theorem atom_walks (I : Inputs F rd A) (ih : Evaluations F rd A fuel) (name : St
     have path := I.borrow a amp p ok hk
     split
     · next run hr => exact gives_map (ih.run _ _ _ (path.of_run hr)) fun _ h => h.1
+    split
+    · exact gives_none
     · refine gives_bind (ih.place _ _ path) fun ⟨as, q⟩ h => ?_
       refine gives_bind (gives_any _) fun _ _ => ?_
       dsimp only
@@ -210,6 +212,8 @@ theorem steps_walks (ih : Evaluations F rd A fuel) (name : String) (j : Nat) (ss
       · next yes =>
         have atom := eq_of_beq (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 yes).1).2
         have operand := (ok s List.mem_cons_self o a tail hk).1 atom
+        split
+        · exact gives_none
         split
         · next one two => exact gives_some ((ih.atom _ _ operand _ one).append (ih.steps _ _ _ more _ two))
         · exact gives_none
