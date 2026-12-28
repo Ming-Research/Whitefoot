@@ -180,6 +180,16 @@ theorem begins_after {c : C} {env : Env} {n n1 : Machine P} {g : Frame P} {store
     exact Strands.strandAt_setL_self running rfl
   exact ⟨_, callers, there, going, pending, rfl, frames⟩
 
+/-- A realized step that begins an atomic statement waits with just its target. -/
+theorem ran_alone {n n1 : Machine P} {g : Frame P} {store : Store} {events : List RowEvent}
+    {ctl : Control P} (ready : Ready n s g) (running : n.strand? s = some st)
+    (row : execRow st.reach (Code.rowAt R.code g.point g.act) n.store [] = .ok store events ctl)
+    (step : stepBy R.code R.env n s = some n1) (after : R.Reached n1) :
+    ∀ o hd next, ctl = .atomicBegin o hd next → hd.beside = [] := by
+  rintro o hd next rfl
+  obtain ⟨_, z, _, found, _, _, mode, _⟩ := begins_after ready running row step
+  exact ((reached_strands after.1 after.2.2.1).2.2 z (List.mem_of_find?_eq_some found)).alone _ _ _ _ mode
+
 /-- From the machine `x`, at which a strand waits at an atomic statement, to a later
 one before which its activation came to no row: it waits still, or runs in the
 statement's block. What it can read is the same. -/

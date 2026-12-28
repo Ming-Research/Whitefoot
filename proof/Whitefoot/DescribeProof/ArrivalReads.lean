@@ -277,11 +277,11 @@ theorem opens_same (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt
         ∃ x target, atomicTargets s0.stmt = [(x, target)] ∧ e.opens = [Opening.openedAt p.pos x]) := by
   by_cases first : s0.stmt.prod = "atomic_stmt" ∧ p.phase = 0
   · obtain ⟨kind, phase⟩ := first
-    have one := single f (by rw [named]; exact Formed.found_fn reads hf) s0 stands kind phase
-    obtain ⟨x, target, targets, opens⟩ := Opening.opens_at accepts reads caller state hf named stands phase kind one
-    obtain ⟨⟨x', target', targets', opens'⟩, _⟩ := Opening.atomic_opens stands phase kind one e edge
-    obtain ⟨same, _⟩ := Prod.mk.inj (List.cons.inj (targets.symm.trans targets')).1
-    subst same
+    obtain ⟨x, target, targets⟩ := single f (by rw [named]; exact Formed.found_fn reads hf) s0 stands kind phase
+    have opens := Opening.opens_at accepts reads caller state hf named stands phase kind targets
+    have opens' := (Opening.atomic_opens stands phase kind e edge).1
+    rw [targets] at opens'
+    have opens' : e.opens = [Opening.openedAt p.pos x] := opens'
     exact ⟨opens.trans opens'.symm, .inr ⟨kind, phase, x, target, targets, opens'⟩⟩
   · have away : Formed.prodAt f.body p.pos = some "atomic_stmt" → p.phase ≠ 0 := by
       intro kind phase
