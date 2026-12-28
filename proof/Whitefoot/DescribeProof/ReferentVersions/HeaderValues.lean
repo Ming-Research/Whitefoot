@@ -55,10 +55,10 @@ theorem there_typed {p : Place} (held : captureTyped σ ty d.mode a.entry p c = 
     exact typed_of_typedHeld typed
 
 /-- A version a header takes whole from the store. -/
-theorem ValueAt.whole (typed : ReadBase σ ty (captureContents a.store c) d.mode.isSome)
+theorem ValueAt.whole {p : Place} (held : captureTyped σ ty d.mode a.entry p c = true)
     (there : Tracked row alive r d → ReferentThere σ a.store ty c) :
     ValueAt σ row alive a.store r d ty c (captureContents a.store c) :=
-  ⟨typed, fun tracked => Option.isSome_iff_exists.mpr ((there tracked).imp fun _ h => h.1),
+  ⟨fun tracked => there_typed held (there tracked), fun tracked => Option.isSome_iff_exists.mpr ((there tracked).imp fun _ h => h.1),
     fun tracked => filled_there (there tracked), fun e _ _ _ => agrees_entry _ e _⟩
 
 variable {entering input : State σ} {h : HeaderInfo} {nexts : List (State σ)}
@@ -133,8 +133,7 @@ theorem AtFormals.atHeader {before_ : Store} (laws : StateLaws σ) (derives : St
     (own : ∀ x ∈ h.rootValues entering a, w.own x.1 = x.2)
     (stored : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots → ∀ ty c,
       input.tyOf (entryVerName r) = some ty → contentIn (evalAll σ v input) d.capture = some c →
-      ReadBase σ ty (captureContents a.store c) d.mode.isSome ∧
-        (Tracked row alive r d → ReferentThere σ a.store ty c))
+      Tracked row alive r d → ReferentThere σ a.store ty c)
     (partly : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots →
       (patterns h r).any (·.whole) = false → Tracked row alive r d)
     (overlay : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots →
@@ -208,8 +207,7 @@ theorem AtFormals.atHeader {before_ : Store} (laws : StateLaws σ) (derives : St
     · rw [no_write_value laws hE formed formalE unsummarized unchanged kept edge shares.wf cover
         first prevRoot (old_.present tracked) (before.present tracked)]
       exact before
-    · exact ⟨old_.base, fun lasts => absurd lasts tracked, fun lasts => absurd lasts tracked,
-        fun e mem cat param => absurd (tracked_row mem cat param) tracked⟩
+    · exact .untracked tracked
   · have named : ver = versionName h r := named
     have value : w.own (versionName h r) = rootContent entering a r := by
       refine own (versionName h r, _) (List.mem_filterMap.2 ⟨r, written, ?_⟩)
@@ -228,7 +226,7 @@ theorem AtFormals.atHeader {before_ : Store} (laws : StateLaws σ) (derives : St
     subst ty
     have types : partTy = t := Option.some.inj (typed.symm.trans (typeEq.symm.trans F.verTy))
     subst partTy
-    obtain ⟨typedThere, thereIf⟩ := stored r d formalE written t c' entryTy cap
+    have thereIf := stored r d formalE written t c' entryTy cap
     have read := value.trans (root_content laws parts hE shares cover formalE member cap)
     have node' := made.sub _ node
     rw [named]
@@ -236,7 +234,7 @@ theorem AtFormals.atHeader {before_ : Store} (laws : StateLaws σ) (derives : St
     | true =>
       have actual := contentValue_map ((header_own made.wf w node' whole).trans read)
       rw [actual]
-      exact ValueAt.whole (a := a) typedThere thereIf
+      exact ValueAt.whole (a := a) F.held thereIf
     | false =>
       have there := thereIf (partly r d formalE written whole)
       have applyOverlay := overlay r d formalE written whole ev t c' prev root typed prevRoot entryTy cap before

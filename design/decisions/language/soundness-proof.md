@@ -1038,8 +1038,9 @@ The Lean proof for paths below a reference parameter assumes the row or contract
 - rejected: an agent proposed a second check at acceptance that the row names the element or enum; the architect rejected it for the owner, because a row can name just a field of the element and a requirement alone can establish a variant [EFF-2, REF-1].
 
 ### decision lean-parameter-contents-are-claimed-while-the-parameter-is-valid
-The Lean proof claims content for the version of a parameter's referent only while the parameter is valid, by an invariant of its own beside coverage, and the version's type at every point.
-- rejected: an agent proposed that every parameter's version has content at every point; the architect rejected it for the owner, because a parameter the row does not name can end in the function's own write, and a loop then takes its version from a store that holds nothing there.
+The Lean proof claims typed content for the version of a parameter's referent only while the parameter is valid and never assigned, and for what a used reference selects.
+- rejected: an agent proposed that every parameter's version has content of its type at every point; the architect rejected it for the owner, because a parameter the row does not name can end in the function's own write, and a loop then takes its version from a store with nothing there, or a value of another type.
+- rejected: an agent proposed recording in the symbolic state whether the reference a parameter was passed is still valid; the plan left it out, because it changes what every step of the state owes.
 
 ### decision lean-header-formation-checks-the-list-of-writes
 When a loop header keeps any part of a root, the Lean model checks at formation that each back edge's version can differ from the entering version only where the header lists a write.

@@ -155,17 +155,19 @@ theorem ValueAt.called (laws : StateLaws σ)
       ∀ cut z, CutPath e h cut z → ∀ p, OtherAt st info v a.store root p → p.overlaps z = false)
     (writes : Became (PathAt st info v a.store root) (PathAt st info v a.store root)
       (rootContent st b root) new old)
-    (changed : new ≠ old → ReferentThere σ b.store ty h ∧
+    (changed : Tracked row alive root d → new ≠ old → ReferentThere σ b.store ty h ∧
       ∀ w, ownedOf old = some w → ∃ cuts,
         CallCuts σ row d ty h (PathAt st info v a.store root) w b.store cuts) :
     ValueAt σ row alive b.store root d ty h (ownedOf new) := by
+  by_cases tracked : Tracked row alive root d
+  case neg => exact .untracked tracked
   have agree : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter →
       AgreesAt b.store e h (ownedOf new) := fun e mem cat param =>
     (before.agrees e mem cat param).returned returned capture (apart e mem cat param) writes
   by_cases eq : new = old
   · subst new
     exact ⟨before.base, before.present, before.filled, agree⟩
-  obtain ⟨there, plans⟩ := changed eq
+  obtain ⟨there, plans⟩ := changed tracked eq
   have full : FilledSlots h (ownedOf (rootContent st b root)) := by
     rw [capture.after]
     exact filled_there there
@@ -176,6 +178,6 @@ theorem ValueAt.called (laws : StateLaws σ)
     rw [capture.after, present] at empty
     cases empty
   · obtain ⟨_, plan⟩ := plans u rfl
-    exact ⟨plan.base laws before.base mix there agree, fun _ => rfl, slots, agree⟩
+    exact ⟨fun _ => plan.base laws (before.base tracked) mix there agree, fun _ => rfl, slots, agree⟩
 
 end Kernel.ReferentVersions

@@ -250,45 +250,48 @@ theorem AtFormals.current (before : AtFormals st v P) (laws : StateLaws σ) (cov
   subst t
   exact ⟨ver, ty, h, root, parts.verTy, capture, holds⟩
 
-/-- Read bases type present elements. Both direct and indirect walks
+/-- What is claimed of the parameters of `fixed` that are valid. Both direct and indirect walks
 continuing below a slot also need the separate occupancy invariant. -/
 theorem AtFormals.versions (before : AtFormals st v P) (laws : StateLaws σ) (cover : CoversUnder σ st a v)
-    {later : List (Act σ)}
-    (typed : ∀ r d ty h x, P r d ty h x → ReadBase σ ty x d.mode.isSome)
+    {fixed : String → Prop} {later : List (Act σ)}
+    (typed : ∀ r d ty h x, fixed r → formalValid st a r = true → P r d ty h x → ReadBase σ ty x d.mode.isSome)
     (params : ∀ act ∈ later, ∀ r path, act.place? = some ⟨.root r, path⟩ →
       ∀ d, st.formal? r = some d → ParameterRoot st d)
-    (slots : ∀ (r : String) (d : FormalReads) ty h x, d.mode.isSome = true → formalValid st a r = true →
+    (slots : ∀ (r : String) (d : FormalReads) ty h x, d.mode.isSome = true → fixed r → formalValid st a r = true →
       P r d ty h x → FilledSlots h x)
     (present : ∀ use ∈ later, ∀ r path, use.place? = some ⟨.root r, path⟩ → path ≠ [] →
-      formalValid st a r = true → ∀ d ty h x, st.formal? r = some d → P r d ty h x → x.isSome = true) :
-    ReferentVersionsAt st v a later := by
+      fixed r → formalValid st a r = true → ∀ d ty h x, st.formal? r = some d → P r d ty h x → x.isSome = true) :
+    ReferentVersionsAt fixed st v a later := by
   constructor
-  · intro r d e t formal root type
+  · intro r known_ valid d e t formal root type
     obtain ⟨ver, ty, h, found, known, _, holds⟩ := before.current laws cover formal
     have same := Option.some.inj (found.symm.trans root)
     subst ver
     have eq := Option.some.inj (known.symm.trans type)
     subst ty
     rw [Iterations.projection_mode formal]
-    exact typed r d t h _ holds
-  · intro use mem r path place steps known valid
+    exact typed r d t h _ known_ valid holds
+  · intro use mem r path place steps known known_ valid
     obtain ⟨d, formal⟩ := Option.isSome_iff_exists.mp known
     obtain ⟨ver, ty, h, root, type, _, holds⟩ := before.current laws cover formal
-    obtain ⟨V, value⟩ := Option.isSome_iff_exists.mp (present use mem r path place steps valid d ty h _ formal holds)
+    obtain ⟨V, value⟩ := Option.isSome_iff_exists.mp (present use mem r path place steps known_ valid d ty h _ formal holds)
     refine ⟨ver, ty, V, root, type, value, ?_⟩
     rw [Iterations.projection_mode formal, ← value]
-    exact typed r d ty h _ holds
-  · intro act mem r i rest place _ d formal mode valid b es ks cap z q _ _ slot e w root value
+    exact typed r d ty h _ known_ valid holds
+  · intro act mem one x there r i rest place _ d formal mode valid b es ks cap z q _ _ slot e w root value
     obtain ⟨ver, ty, h, found, _, capture, holds⟩ := before.current laws cover formal
     have same := Option.some.inj (found.symm.trans root)
     subst ver
-    have actual := captured laws cover formal root (params act mem r _ place d formal) capture
-    exact slots r d ty h _ mode valid holds b es ks (Option.some.inj (actual.symm.trans cap)) z.toNat q slot w value
-  · intro _ _ _ _ _ t _ _ _ _ _ _ d formal mode valid b es ks cap j q slot e w root value
+    have inside : x ∈ later := by
+      rw [List.mem_singleton.mp there]
+      exact mem
+    have actual := captured laws cover formal root (params x inside r _ place d formal) capture
+    exact slots r d ty h _ mode (one x there r _ place (by rw [formal]; rfl)) valid holds b es ks (Option.some.inj (actual.symm.trans cap)) z.toNat q slot w value
+  · intro _ _ _ _ _ t _ _ claimed _ _ _ _ d formal mode b es ks cap j q slot e w root value
     obtain ⟨ver, ty, h, found, _, capture, holds⟩ := before.current laws cover formal
     have same := Option.some.inj (found.symm.trans root)
     subst ver
-    exact slots t.root d ty h _ mode valid holds b es ks (Option.some.inj (capture.symm.trans cap)) j q slot w value
+    exact slots t.root d ty h _ mode claimed.1 claimed.2 holds b es ks (Option.some.inj (capture.symm.trans cap)) j q slot w value
 
 end ReferentVersions
 end Kernel

@@ -8,8 +8,9 @@ Use the trace refinement of the run to retain the source of entry
 arguments and the actual call that supplied each return. The extra
 steps of the execution do not change the symbolic state.
 
-A parameter that ended can lose its content, so the values are followed for the
-parameters that last (`Lasting`). Those valid at an arrival were valid at each
+A version of a parameter that ended can hold nothing or a value of another type, and
+one that is assigned another reference can be valid after that. So the values are
+followed for the parameters that last (`Lasting`): valid, and never assigned. Those valid at an arrival were valid at each
 arrival before it (`Back`). A loop's header compares with the arrival that
 entered it, which the run passed (`TracedOver`).
 -/
@@ -62,14 +63,15 @@ old one ended. -/
 def Back {σ : StateSetting} (known : List (String × FormalReads)) (used : String → Prop) (a b : ArrivalAt σ) : Prop :=
   ∀ r d, used r → known.lookup r = some d → Unended b d → Unended a d
 
+/-- Each parameter followed is one the function never assigns, and is valid. -/
 def Lasting {σ : StateSetting} (known : List (String × FormalReads)) (used alive : String → Prop)
     (a : ArrivalAt σ) : Prop :=
-  ∀ r d, alive r → used r → known.lookup r = some d → Unended a d
+  ∀ r d, alive r → known.lookup r = some d → used r ∧ Unended a d
 
 theorem Lasting.back {σ : StateSetting} {known : List (String × FormalReads)} {used : String → Prop}
     {a b : ArrivalAt σ} (lasts : Lasting known used alive b) (back : Back known used a b) :
     Lasting known used alive a :=
-  fun r d live uses found => back r d uses found (lasts r d live uses found)
+  fun r d live found => (lasts r d live found).imp_right fun ended => back r d (lasts r d live found).1 found ended
 
 theorem Back.trans {σ : StateSetting} {known : List (String × FormalReads)} {used : String → Prop}
     {a b c : ArrivalAt σ} (first : Back known used a b) (second : Back known used b c) : Back known used a c :=
@@ -215,7 +217,7 @@ structure TraceCases (R : Reader) (src : SourceProgram) (s : StrandId) (id : Act
     (ActsSupport row id st pre a prior ∧
       ActsSupport row id (callContinuation (R.setting src) (st.applyAll pre) info) post a2
         (FromCall (st.applyAll pre) info a1 a2 result.held args)) ∧ Back known used a b ∧
-    ∀ alive, ValuesUnder row alive (st.applyAll pre) a1 args →
+    ∀ alive, Lasting known used alive b → ValuesUnder row alive (st.applyAll pre) a1 args →
       ValuesUnder row alive (callContinuation (R.setting src) (st.applyAll pre) info) a2
         (FromCall (st.applyAll pre) info a1 a2 result.held args)
 
@@ -318,7 +320,7 @@ theorem TraceCases.over (cases_ : TraceCases R src s id fn row known used histor
         st into at_ taken params result ret entry posts invs _ _ rest ⟨w, given⟩
       have argsHeld := first.apply know.laws (know.states _ _ at_) formed.1.1 taken
         ((all _ earlier.newest).values alive (lasts.back since) st at_)
-      have values := continuation.apply know.laws called formed.2 rest (call alive argsHeld)
+      have values := continuation.apply know.laws called formed.2 rest (call alive lasts argsHeld)
       exact (values w given (covers_down know.laws wf cover)).measures know.laws wf
   | later L m ms p a inputs earlier ih =>
     intro sub name x mem

@@ -305,13 +305,13 @@ end Backs
 binding of a parameter has a root at every cut. -/
 theorem versions_from_origins (know : RunsKnown R src) (accepts : R.Accepts src)
     (localCases : ∀ s id p st a inputs, Origin R src m prior s id p st a inputs →
-      ∃ row known used, OriginCases R src m prior s id p.fn row known used)
+      ∃ row known, OriginCases R src m prior s id p.fn row known (UsedIn R src p.fn))
     (env : Env) (start : EntryStart) : ReferentVersionsHeld R src env start m prior := by
   rintro p st a inputs from_ _ pre post listed rfl b out taken v given cover
   obtain ⟨s, id, origin⟩ := origin_of_start from_
-  obtain ⟨row, _, _, cases_⟩ := localCases _ _ _ _ _ _ origin
+  obtain ⟨row, _, cases_⟩ := localCases _ _ _ _ _ _ origin
   have values := cases_.values know accepts origin listed taken (cases_.lasts listed b) v given cover
-  exact values_at_cut values know.laws cover post (fun _ valid => valid) fun _ _ r _ _ d formal =>
+  exact values_at_cut values know.laws cover post (fun _ use valid => ⟨use, valid⟩) fun _ _ r _ _ d formal =>
     transfer_params accepts know.reads know.laws listed r d formal
 
 end Kernel.ReferentVersions

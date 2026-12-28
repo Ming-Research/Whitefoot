@@ -98,12 +98,14 @@ def _root_.Kernel.PlaceAt.measuring (q : PlaceAt) (name m : String) : Option (Ac
   | none => q.through.map fun ref => .measureThrough name ref q.path m
 
 /-- What reading the measure `m` of the value `u` at the place takes of the state: what
-a read of the place does, what the versions hold (`VersionsTyped`), and that the path
-leads to the type `ty`, of which `u` has the measure `z`. -/
+a read of the place does, that the version of the root it reads has its type (`RootTyped`),
+and that the path leads to the type `ty`, of which `u` has the measure `z`. -/
 structure MeasuresAt (st : State σ) (a : ArrivalAt σ) (v : SValuation) (q : PlaceAt) (p : Place) (u : Owned)
     (ty : σ.Ty) : Prop where
   reads : ReadsAt st a v q p u
-  based : VersionsTyped st v
+  based : ∀ r, q.root = some r → RootTyped st v r
+  target : q.root = none → ∀ ref, q.through = some ref → ∀ t ∈ st.targetsOf st.nodes.length ref,
+    t.selected v (evalAll σ v st) = true → RootTyped st v t.root
   root : ∀ r, q.root = some r → st.versionType r q.path = some ty
   through : q.root = none → ∀ ref rty, q.through = some ref → (st.tyOf (st.canon ref)).bind σ.referent = some rty →
     pathTy σ rty (q.path.canonical st.canon) = some ty
@@ -135,7 +137,7 @@ theorem place_measured (laws : StateLaws σ)
         rfl
       | some d => exact (there.reads.root r root d formal).valid
     obtain ⟨taken, z', value', names⟩ := measure_at_taken laws counts well formed covers (is_.1 r root).1 got
-      (there.root r root) typed measured valid (there.reads.root r root) there.based
+      (there.root r root) typed measured valid (there.reads.root r root) (there.based r root)
     rw [value] at value'
     cases value'
     exact ⟨taken, names⟩
@@ -156,7 +158,10 @@ theorem place_measured (laws : StateLaws σ)
         (coversUnder_supply batch fresh covers) formed (valid_later later known has_ valid)
         (by rw [evalAll_supply v st batch fresh]; exact held) refers (source_later later known has_ selected)
         (kept_later later known has_ kept) ((is_later later is_).2 ref through).1 got
-        (versionsTyped_supply fresh there.based)
+        (fun t mem => by
+          rw [filter_later later known has_] at mem
+          obtain ⟨mem, chosen⟩ := List.mem_filter.1 mem
+          exact (there.target root ref through t mem chosen).supply fresh)
         (fun ty' type => by
           rw [leads] at type
           cases type

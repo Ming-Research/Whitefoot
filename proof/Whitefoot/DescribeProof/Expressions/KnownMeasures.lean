@@ -25,7 +25,7 @@ theorem measure_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
     {v : SValuation} (covers : CoversUnder σ st a v) {root m : String} {path : SPath} {q : Place} {u : Owned}
     (subscripts : path.subscripts.all st.readsVal = true) (got : a.store.get? q = some (.owned u))
     (measured : ∀ ty, st.versionType root path = some ty → ∃ z, σ.measure ty m u = some z)
-    (below : ∀ d, st.formal? root = some d → FormalReadAt σ st v a root path q u d) (based : VersionsTyped st v) :
+    (below : ∀ d, st.formal? root = some d → FormalReadAt σ st v a root path q u d) (based : RootTyped st v root) :
     MeasureHeld st v root path m u := by
   intro unread known ver ty at_ type
   cases formal : st.formal? root with
@@ -39,7 +39,7 @@ theorem measure_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
     rw [at_] at at'
     cases at'
     have pathType := (pathTy_canonical st.canon path base).trans pathType
-    have based := based root ver base at_ typed
+    have based := based ver base at_ typed
     obtain ⟨_, _, _, roots, _⟩ := covers
     obtain ⟨p, _, agrees⟩ := roots (root, ver) (StateProof.mem_of_lookup _ at_)
     dsimp only at agrees
@@ -109,10 +109,10 @@ theorem measure_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
 
 /-- The inputs given to values the state does not have change nothing of what its
 versions hold. -/
-theorem versionsTyped_supply {st : State σ} {v : SValuation} {batch : List (String × Option Held)}
-    (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none) (based : VersionsTyped st v) :
-    VersionsTyped st (v.supply batch) := by
-  unfold VersionsTyped
+theorem _root_.Kernel.StateProof.RootTyped.supply {st : State σ} {v : SValuation} {batch : List (String × Option Held)} {root : String}
+    (based : RootTyped st v root) (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none) :
+    RootTyped st (v.supply batch) root := by
+  unfold RootTyped
   rw [evalAll_supply v st batch fresh]
   exact based
 
@@ -126,7 +126,7 @@ theorem measure_at_taken (laws : StateLaws σ)
     {u : Owned} {ty : σ.Ty} (place : placeUnder σ st v root path = some q) (got : a.store.get? q = some (.owned u))
     (type : st.versionType root path = some ty) (typed : σ.typed u ty = true) (measured : σ.hasMeasure ty m = true)
     (valid : formalValid st a root = true)
-    (below : ∀ d, st.formal? root = some d → FormalReadAt σ st v a root path q u d) (based : VersionsTyped st v) :
+    (below : ∀ d, st.formal? root = some d → FormalReadAt σ st v a root path q u d) (based : RootTyped st v root) :
     (∃ batch : List (String × Option Held), (∀ n ∈ st.nodes, batch.lookup n.name = none) ∧
       ActTaken σ st (v.supply batch) a a (.measureAt name root path m)) ∧
     ∃ z, σ.measure ty m u = some z ∧
@@ -152,7 +152,7 @@ theorem measure_at_taken (laws : StateLaws σ)
         (fun ty' type' => by
           rw [type] at type'
           cases type'
-          exact ⟨z, value⟩) below (versionsTyped_supply fresh based))
+          exact ⟨z, value⟩) below (based.supply fresh))
   have new : st.has (st.measuredName name) = false := (fresh_parts (measured_fresh laws st name)).1
   constructor
   · have fresh : ∀ n ∈ st.nodes, ([(st.measuredName name, some (Held.owned u))] :

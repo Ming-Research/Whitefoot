@@ -79,7 +79,7 @@ theorem ValueAt.assembled (laws : StateLaws σ)
       AgreesAt t e h (some m)) : ValueAt σ row alive t root d ty h (some m) := by
   have full := filled_there there
   rw [actual] at full
-  refine ⟨plan.rebuild laws before.base ?_ ?_ there agree, fun _ => rfl,
+  refine ⟨fun tracked => plan.rebuild laws (before.base tracked) ?_ ?_ there agree, fun _ => rfl,
     fun tracked => (before.filled tracked).mixed full mix, agree⟩
   · intro p off
     rcases unchanged_node laid closed p (fun h => off p h (List.prefix_refl _)) with eq | shape

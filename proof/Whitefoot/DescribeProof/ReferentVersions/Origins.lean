@@ -45,9 +45,6 @@ open DescribeProof.KnownReferents
 
 /-- Any holder fixed by the source suffices, including a copy whose
 declaration is no longer at the point of use. -/
-def UsedIn (R : Reader) (src : SourceProgram) (fn : String) (r : String) : Prop :=
-  ∃ f ∈ (R.source src).fns, fn = f.name ∧ ∃ holder, Points f holder r
-
 def SourceUse (R : Reader) (src : SourceProgram) (p : SPt) (r : String) : Prop :=
   UsedIn R src p.fn r
 
@@ -155,7 +152,7 @@ theorem SourceUse.fixed {r : String} {d : FormalReads} {pre : List (Act (R.setti
   | some other => exact absurd (S.whole _ passed) (S.apart _ (StateProof.mem_of_lookup _ found))
 
 /-- Source evidence for the points of the run so far and for the acts of the
-current row. A parameter that was rebound need not keep its entry version. -/
+current row. Only a parameter never assigned is known to keep its entry reference. -/
 structure OriginCases (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) (s : StrandId) (id : ActId) (fn : String)
     (row : List RowEntry) (known : List (String × FormalReads)) (used : String → Prop) : Prop where
@@ -215,25 +212,25 @@ theorem OriginCases.values (cases_ : OriginCases R src m prior s id p.fn row kno
   have support := cases_.edits _ _ _ _ origin rfl ⟨u, first⟩ _ listed
   exact support.prefixOf.apply know.laws well formed.1 taken initial v given cover
 
-/-- The parameters valid at a cut last until then. -/
+/-- The parameters never assigned that are valid at a cut last until then. -/
 theorem OriginCases.lasts (cases_ : OriginCases R src m prior s id p.fn row known used)
     {pre post : List (Act (R.setting src))}
     (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) (b : ArrivalAt (R.setting src)) :
-    Lasting known used (fun r => formalValid (st.applyAll pre) b r = true) b := by
-  intro r d valid _ found
+    Lasting known used (fun r => used r ∧ formalValid (st.applyAll pre) b r = true) b := by
+  rintro r d ⟨use, valid⟩ found
   simp only [formalValid, (cases_.knows _ _ _ _ rfl listed r).trans found, Option.all_some] at valid
-  exact valid
+  exact ⟨use, valid⟩
 
 /-- The cases give each parameter's referent its content at every cut,
 where nothing of it is walked too, as where the referent itself is borrowed. -/
 theorem contents_from_origins (know : RunsKnown R src) (accepts : R.Accepts src)
     (localCases : ∀ s id p st a inputs, Origin R src m prior s id p st a inputs →
-      ∃ row known used, OriginCases R src m prior s id p.fn row known used)
+      ∃ row known, OriginCases R src m prior s id p.fn row known (UsedIn R src p.fn))
     (env : Env) (start : EntryStart) : ReferentContentsHeld R src env start m prior := by
-  rintro p st a inputs from_ _ pre post listed rfl b out taken v given cover r formal valid
+  rintro p st a inputs from_ _ pre post listed rfl b out taken v given cover r use formal valid
   obtain ⟨s, id, origin⟩ := origin_of_start from_
-  obtain ⟨row, _, _, cases_⟩ := localCases _ _ _ _ _ _ origin
+  obtain ⟨row, _, cases_⟩ := localCases _ _ _ _ _ _ origin
   exact (cases_.values know accepts origin listed taken (cases_.lasts listed b) v given cover).content know.laws cover
-    formal valid
+    formal ⟨use, valid⟩
 
 end Kernel.ReferentVersions

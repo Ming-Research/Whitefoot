@@ -436,10 +436,11 @@ theorem measure_walk {idx i : String → Option Int} {o : ObservationPath} {m : 
   rw [Option.bind_some, Option.bind_some, value] at alike
   exact ⟨V, x, there, walkV, partV, alike.symm⟩
 
-/-- The version of each root has a content of its type where it has one, and that of a
-range parameter's referent a list of values of the element type. -/
-def VersionsTyped (st : State σ) (v : SValuation) : Prop :=
-  ∀ root ver ty, st.rootVer root = some ver → st.tyOf ver = some ty →
+/-- The version of the root has a content of its type where it has one, and that of a
+range parameter's referent a list of values of the element type. A parameter that ended
+can have a version of another type, so this is asked of the one root read. -/
+def RootTyped (st : State σ) (v : SValuation) (root : String) : Prop :=
+  ∀ ver ty, st.rootVer root = some ver → st.tyOf ver = some ty →
     ReadBase σ ty (contentValue (evalAll σ v st) ver) (st.projectionOf root).isSome
 
 /-- `version_at` for a place whose measure alone the state knows: the version has at the

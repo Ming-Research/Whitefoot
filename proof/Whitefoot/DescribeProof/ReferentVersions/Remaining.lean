@@ -4,10 +4,11 @@ import Whitefoot.DescribeProof.ReferentVersions.Uses
 /-!
 # What the parameters' versions still need (#2199)
 
-The inductions over a run are proved: each version of a parameter's referent has
-its type, and its content while the parameter lasts, and a parameter used later
-is valid. They rest on facts of one edge, one call, one loop or one use, which
-are stated here for every program a piece takes. None of them says that a version
+The inductions over a run are proved: the version of a parameter's referent has a
+content of its type while the parameter lasts, which one the function never assigns
+does as long as it is valid, and a parameter used later is valid. They rest on
+facts of one edge, one call, one loop or one use, which are stated here for every
+program a piece takes. None of them says that a version
 has content at a cut. `ParameterUsesChecked` does say that a parameter used later
 is valid where the edge starts, by the machine's own test of its binding, and that
 the acts before the use spare it. What is proved from it is the validity at each
@@ -44,8 +45,7 @@ def LoopsPassTheirEntry : Prop :=
 def LoopHeadersUnderCuts : Prop := EveryRun HeadersUnderCuts
 
 /-- What a call writes under a parameter is under the cuts of the row. -/
-def CallWritesUnderCuts : Prop :=
-  EveryRun fun R src s id fn row _ _ history => CallsUnderCuts R src s id fn row history
+def CallWritesUnderCuts : Prop := EveryRun CallsUnderCuts
 
 /-- A parameter that ended before a call is not valid after it. -/
 def EndedStayEnded : Prop :=
@@ -88,8 +88,8 @@ theorem run_cuts {R : Reader} {w : Witness R} {permits : HostPermits} {src : Sou
 variable (written : WrittenReferentsThere)
 include written
 
-/-- Every version of a parameter's referent has its type at every cut of a
-transfer, and its content where the parameter is valid. -/
+/-- The version of the referent of each parameter the function never assigns has a
+content of its type at every cut of a transfer where the parameter is valid. -/
 theorem versionsAndContents :
     EveryDescribed ReferentVersionsHeld ∧ EveryDescribed ReferentContentsHeld := by
   have filled := written covered acceptedCodeFormed roots ways selects refs

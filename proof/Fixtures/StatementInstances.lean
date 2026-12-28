@@ -246,7 +246,15 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
         independentRead σ st v a (st.measuredName name) root path) &&
       (contentIn (evalAll σ v next) (next.canon name)).isSome
     then some a else none
-  | .constant .. | .formRange .. | .slice .. | .measureThrough .. | .lengthOf .. => none
+  | .measureThrough name ref path m =>
+    match st.selectedReadTargets ref v (evalAll σ v st) with
+    | [_] =>
+      if newNodesB st v (.measureThrough name ref path m) && referenceValid st a v ref &&
+        (contentIn (evalAll σ v (st.perform (.measureThrough name ref path m)))
+          ((st.perform (.measureThrough name ref path m)).canon name)).isSome
+      then some a else none
+    | _ => none
+  | .constant .. | .formRange .. | .slice .. | .lengthOf .. => none
   | .lit n x t => if newNodesB st v (.lit n x t) then some a else none
   | .row n r xs t => if newNodesB st v (.row n r xs t) then some a else none
   | .construct n k fs t => if newNodesB st v (.construct n k fs t) then some a else none
@@ -397,7 +405,18 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {history : Histo
       simp only [Bool.and_eq_true] at e
       exact ⟨rfl, newNodesB_sound e.1.1.1, e.1.1.2, e.1.2, e.2⟩
     · cases h
-  | constant | formRange | slice | measureThrough | lengthOf => simp [takeAct] at h
+  | measureThrough name ref path m =>
+    simp only [takeAct] at h
+    split at h
+    · rename_i t ht
+      split at h
+      · rename_i e
+        cases h
+        simp only [Bool.and_eq_true] at e
+        exact ⟨rfl, newNodesB_sound e.1.1, e.1.2, ⟨t, ht⟩, e.2⟩
+      · cases h
+    · cases h
+  | constant | formRange | slice | lengthOf => simp [takeAct] at h
   | leave root =>
     simp only [takeAct] at h
     split at h

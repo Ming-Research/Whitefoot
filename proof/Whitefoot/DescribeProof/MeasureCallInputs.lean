@@ -155,7 +155,7 @@ theorem call_from_inputs {prior : SValuation → Prop} {params : List (RootEntry
     {result : RootEntry σ.toRelSetting} (laws : StateLaws σ) (wf : st.WellFormed = true)
     (formed : info.formedIn st = true) (before : ValuesUnder row alive st a prior)
     (actual : ∀ v, prior v → CoversUnder σ st a v →
-      CallReturned σ st info v a b params result ∧ ReturnArgs σ st info v params ∧ ReturnCuts row st info v a b) :
+      CallReturned σ st info v a b params result ∧ ReturnArgs σ st info v params ∧ ReturnCuts row alive st info v a b) :
     ValuesUnder row alive (callContinuation σ st info) b (FromCall st info a b result.held prior) := by
   rintro w ⟨⟨v, input, cover, keeps⟩, _, inputs⟩ raw
   obtain ⟨returned, args, cuts⟩ := actual v input cover

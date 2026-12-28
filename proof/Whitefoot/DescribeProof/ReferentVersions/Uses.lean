@@ -133,33 +133,37 @@ theorem UseChecks.frame (checks : UseChecks R src m prior s f)
     (cases_ : OriginCases R src m prior s f.readAct f.point.fn row known used)
     (history : ReadsTrace (R.setting src) (R.history src)) :
     FrameParametersValid R src m prior s f := by
-  intro acc later state last held row w given cover act mem root path place
+  intro acc later state last held row w given cover
   obtain ⟨⟨initial, first, before, after, admitted, listed, rfl, edge, taken⟩, _, locations⟩ := row
-  cases formal : (initial.applyAll before).formal? root with
-  | none => simp only [formalValid, formal, Option.all_none]
-  | some param =>
-    rw [List.append_assoc] at listed
-    obtain ⟨fixed, live, spare⟩ := checks initial first admitted edge before (later ++ after) listed
-      act (List.mem_append_left _ mem) root path place param formal
-    obtain ⟨t, origin, same⟩ := origin_trace edge
-    have use := (fixed.use know accepts listed formal).fixed know accepts listed formal
-    refine use.valid accepts know cases_ edge listed taken ⟨w, given, cover⟩ (locations w given cover) formal ?_ spare
-    rw [same, (history t _).1]
-    exact live t origin
+  rw [List.append_assoc] at listed
+  refine ⟨fun act mem root path place => ?_, fun act mem root path place known => ?_⟩
+  · cases formal : (initial.applyAll before).formal? root with
+    | none => simp only [formalValid, formal, Option.all_none]
+    | some param =>
+      obtain ⟨fixed, live, spare⟩ := checks initial first admitted edge before (later ++ after) listed
+        act (List.mem_append_left _ mem) root path place param formal
+      obtain ⟨t, origin, same⟩ := origin_trace edge
+      have use := (fixed.use know accepts listed formal).fixed know accepts listed formal
+      refine use.valid accepts know cases_ edge listed taken ⟨w, given, cover⟩ (locations w given cover) formal ?_ spare
+      rw [same, (history t _).1]
+      exact live t origin
+  · obtain ⟨param, formal⟩ := Option.isSome_iff_exists.mp known
+    exact (checks initial first admitted edge before (later ++ after) listed act (List.mem_append_left _ mem) root path
+      place param formal).1.use know accepts listed formal
 
 /-- Use the very same activation cases for version and history induction.
 An evaluating frame with no cut needs no assumption about its activation. -/
 theorem parameters_from_origins (know : RunsKnown R src) (accepts : R.Accepts src)
     (history : ReadsTrace (R.setting src) (R.history src))
     (localCases : ∀ s id p st a inputs, Origin R src m prior s id p st a inputs →
-      ∃ row known used, OriginCases R src m prior s id p.fn row known used)
+      ∃ row known, OriginCases R src m prior s id p.fn row known (UsedIn R src p.fn))
     (checks : ∀ s f, EvaluatingFrame m s f → UseChecks R src m prior s f)
     (env : Env) (start : EntryStart) : EvaluatingParametersValid R src env start m prior := by
   intro strand frame active acc later state last held row
   obtain ⟨initial, first, _, _, admitted, _, _, edge, _⟩ := row.1
   have source : Origin R src m prior strand frame.readAct (SPt.of frame.point) initial first admitted :=
     .inr ⟨frame, rfl, rfl, edge⟩
-  obtain ⟨_, _, _, cases_⟩ := localCases _ _ _ _ _ _ source
+  obtain ⟨_, _, cases_⟩ := localCases _ _ _ _ _ _ source
   exact (checks strand frame active).frame accepts know cases_ history acc later state last held row
 
 end Kernel.ReferentVersions

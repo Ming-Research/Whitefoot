@@ -64,12 +64,12 @@ theorem regions_reached (laws : StateLaws σ) (wf : st.WellFormed = true)
   · rw [← callWritten_eq]
     exact inputs
 
-structure RegionCuts (row : List RowEntry) (st : State σ) (info : CallInfo σ)
+structure RegionCuts (row : List RowEntry) (alive : String → Prop) (st : State σ) (info : CallInfo σ)
     (a b : ArrivalAt σ) (v u : SValuation) : Prop where
   apart : ∀ r d c, st.formal? r = some d → a.capture d = some c →
     ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter →
     ∀ cut z, CutPath e c cut z → ∀ p, OtherAt st info v a.store r p → p.overlaps z = false
-  changed : ∀ r d c old new ty, st.formal? r = some d → a.capture d = some c →
+  changed : ∀ r d c old new ty, st.formal? r = some d → Tracked row alive r d → a.capture d = some c →
     st.rootVer r = some old → (callWritten σ st info).rootVer r = some new →
     st.tyOf (entryVerName r) = some ty →
     contentIn (evalAll σ u (callWritten σ st info)) new ≠ contentIn (evalAll σ v st) old →
@@ -81,7 +81,7 @@ theorem AtFormals.regions (before : AtFormals st v (ValueAt σ row alive a.store
     (formed : info.formedIn st = true) (cover : CoversUnder σ st a v)
     (returned : CallReturned σ st info v a b params result)
     (kept : KeepsInputs st v u) (place : u.place = v.place) (took : u.took = v.took)
-    (inputs : CallInputs st info b u) (cuts : RegionCuts row st info a b v u) :
+    (inputs : CallInputs st info b u) (cuts : RegionCuts row alive st info a b v u) :
     AtFormals (callWritten σ st info) u (ValueAt σ row alive b.store) := by
   have fold := regions_reached laws wf formed cover returned kept place took inputs
   have after := fold.inv.wf.wellFormed
@@ -114,8 +114,8 @@ theorem AtFormals.regions (before : AtFormals st v (ValueAt σ row alive a.store
   subst h
   rw [contentValue_eq] at val ⊢
   apply val.called laws returned capture (cuts.apart r d c formal actual) writes
-  intro ne
-  obtain ⟨there, paths⟩ := cuts.changed r d c old new ty formal actual first last type ne
+  intro tracked ne
+  obtain ⟨there, paths⟩ := cuts.changed r d c old new ty formal tracked actual first last type ne
   rw [contentValue_eq] at paths
   exact ⟨there, fun x hx => CallCuts.of_paths (range_of_capture (d := d) F.held) (paths x hx)⟩
 

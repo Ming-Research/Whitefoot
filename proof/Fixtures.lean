@@ -489,6 +489,7 @@ import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
 import Fixtures.KnownReferents
 import Fixtures.ReferentVersions
+import Fixtures.ReferentCombinations
 import Fixtures.ParameterReads
 import Fixtures.ReferentVersionsTesting
 import Fixtures.VersionCutsTesting

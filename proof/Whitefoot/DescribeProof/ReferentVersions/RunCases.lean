@@ -9,8 +9,8 @@ separation of the parameters, the writes of every list of acts and what of the
 parameters stays valid along them. What is left of a run are the two transfers
 that change several places at once: which cuts take in the places a call wrote
 (`ReturnWrites`), and the header of a loop (`HeaderCuts`). With them each
-version of a parameter's referent has its type, and its content while the
-parameter lasts (`versions_from_cuts`).
+version of a parameter's referent has a content of its type while the parameter
+lasts (`versions_from_cuts`).
 -/
 
 namespace Kernel.ReferentVersions
@@ -18,13 +18,13 @@ namespace Kernel.ReferentVersions
 open StateProof StateProof.CallWrites DescribeProof DescribeProof.FormalsApart
 
 /-- The places a call wrote under a parameter, beside the separation of the
-other parameters, which the row gives. Where the content of the parameter's
-version is a new one, the store the call returned has what the reference names, and each
-written place is under a typed cut. A window an operation of the table updates
+other parameters, which the row gives. Where the content of the version of a
+parameter followed is a new one, the store the call returned has what the reference
+names, and each written place is under a typed cut. A window an operation of the table updates
 is under a cut whole. -/
-structure ReturnWrites {σ : StateSetting} (row : List RowEntry) (st : State σ) (info : CallInfo σ)
+structure ReturnWrites {σ : StateSetting} (row : List RowEntry) (alive : String → Prop) (st : State σ) (info : CallInfo σ)
     (v : SValuation) (a b : ArrivalAt σ) : Prop where
-  changed : ∀ r d h old new ty, st.formal? r = some d → a.capture d = some h →
+  changed : ∀ r d h old new ty, st.formal? r = some d → Tracked row alive r d → a.capture d = some h →
     st.rootVer r = some old → st.tyOf old = some ty → (callWritten σ st info).rootVer r = some new →
     contentIn (evalAll σ (v.supply (newInputs st (callWritten σ st info) (rootContent st b)))
       (callWritten σ st info)) new ≠ contentIn (evalAll σ v st) old → ReferentThere σ b.store ty h ∧
@@ -45,8 +45,8 @@ others. -/
 theorem RowStart.returned (S : RowStart known body act st a) (laws : StateLaws σ)
     (selected : RowsSelected σ st body.row) (formed : info.formedIn st = true) (cover : CoversUnder σ st a v)
     (returned : CallReturned σ st info v a b params result)
-    (before : AtFormals st v (ValueAt σ body.row alive a.store)) (writes : ReturnWrites body.row st info v a b) :
-    ReturnCuts body.row st info v a b where
+    (before : AtFormals st v (ValueAt σ body.row alive a.store)) (writes : ReturnWrites body.row alive st info v a b) :
+    ReturnCuts body.row alive st info v a b where
   apart := by
     intro r d h formal cap e mem _ param cut z path p other
     exact other_at_apart laws S.wf.wellFormed formed cover returned before S.separate
@@ -71,7 +71,7 @@ def LoopEntryPassed (R : Reader) (src : SourceProgram) (s : StrandId) (id : ActI
 
 /-- At each edge into a loop header, the places the header lists of a parameter's
 referent are under typed cuts of the row, for the parameters that last until
-there. One that ended needs only its type. -/
+there. Nothing is asked of any other. -/
 def HeadersUnderCuts (R : Reader) (src : SourceProgram) (s : StrandId) (id : ActId) (fn : String)
     (row : List RowEntry) (known : List (String × FormalReads)) (used : String → Prop)
     (history : List (Machine SourcePt)) : Prop :=
@@ -96,18 +96,19 @@ def CallsBringNoneBack (R : Reader) (src : SourceProgram) (s : StrandId) (id : A
     Back known used a1 a2
 
 /-- The places a call wrote under each parameter are under typed cuts of the row
-(`ReturnWrites`). -/
+(`ReturnWrites`), for the parameters that last until the call returns. -/
 def CallsUnderCuts (R : Reader) (src : SourceProgram) (s : StrandId) (id : ActId) (fn : String)
-    (row : List RowEntry) (history : List (Machine SourcePt)) : Prop :=
+    (row : List RowEntry) (known : List (String × FormalReads)) (used : String → Prop)
+    (history : List (Machine SourcePt)) : Prop :=
   ∀ ms p a prior, ms <:+ history → R.Traced src s id ms p a prior → p.fn = fn → ∀ q a1 args a2,
     R.CallEnded src s id ms p q a a1 args a2 →
     ∀ pre post info st, SymCode.into (R.symbolic src) q = .continuation p pre info post →
     R.stateAt src p = some st → ActsTaken (R.setting src) st pre a a1 prior args →
-    ValuesUnder row (fun _ => False) (st.applyAll pre) a1 args →
+    ∀ alive, Lasting known used alive a2 → ValuesUnder row alive (st.applyAll pre) a1 args →
     ∀ params result v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
     CallReturned (R.setting src) (st.applyAll pre) info v a1 a2 params result →
     ReturnArgs (R.setting src) (st.applyAll pre) info v params →
-    ReturnWrites row (st.applyAll pre) info v a1 a2
+    ReturnWrites row alive (st.applyAll pre) info v a1 a2
 
 /-- What is left to show of a run of one activation: the entry a loop's back edge
 goes back to, the headers the run passed, the parameters that end in a call, and
@@ -119,7 +120,7 @@ structure RunCuts (R : Reader) (src : SourceProgram) (s : StrandId) (id : ActId)
   entered : LoopEntryPassed R src s id fn known used history
   header : HeadersUnderCuts R src s id fn row known used history
   kept : CallsBringNoneBack R src s id fn known used history
-  returned : CallsUnderCuts R src s id fn row history
+  returned : CallsUnderCuts R src s id fn row known used history
 
 section Cases
 
@@ -157,12 +158,13 @@ theorem trace_cases (h : DescribePremises w permits src env start received) (cov
     have whole : (p, some st, pre ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
       rw [List.append_nil]
       exact edge
+    have since := returned_back h covered free so filled trace within hg name state ended into taken ret entry posts
+      invs rest some_
     refine ⟨⟨support, returned_support h covered free so filled row trace within hg name state ended into taken ret
       entry posts invs given⟩,
       ((traced_back h covered free so filled trace within hg name state whole taken ⟨first, holds⟩).trans
         (cuts.kept _ _ _ _ within trace name q a1 args a2 ended pre post info st into state taken ⟨first, holds⟩)).trans
-        (returned_back h covered free so filled trace within hg name state ended into taken ret entry posts invs rest
-          some_), fun alive before => ?_⟩
+        since, fun alive lasts before => ?_⟩
     obtain ⟨other, row', begins⟩ := traced_start h covered free so trace within hg name
     obtain rfl := row.unique row'
     have wf := FormsProof.acts_wellFormed h.laws (Formed.accepted_wellFormed R src h.accepts h.reads h.laws p st state) formed
@@ -171,7 +173,7 @@ theorem trace_cases (h : DescribePremises w permits src env start received) (cov
     obtain ⟨back, args_⟩ := ret v given cover
     exact ⟨back, args_, S.returned h.laws (row.selected h hg whole name) call cover back (before v given cover)
       (cuts.returned _ _ _ _ within trace name q a1 args a2 ended pre post info st into state taken
-        (fun v given cover => (before v given cover).fewer fun _ no => no.elim) params result v
+        alive (lasts.back since) before params result v
         given cover back args_)⟩
 
 /-- A transfer's origin is a point of an activation of one function, whose row
@@ -201,10 +203,10 @@ theorem origin_cases (h : DescribePremises w permits src env start received) (co
     (cuts : ∀ s id, ∀ g ∈ (R.source src).fns, ∀ body : Body R.BodyTy, FnRow R w src g body →
       RunCuts R src s id g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior)) :
     ∀ s id p st a inputs, Origin R src m prior s id p st a inputs →
-      ∃ row known used, OriginCases R src m prior s id p.fn row known used := by
+      ∃ row known, OriginCases R src m prior s id p.fn row known (UsedIn R src p.fn) := by
   intro s id p st a inputs origin
   obtain ⟨g, hg, name, body, row⟩ := origin_row h covered free so origin
-  refine ⟨body.row, knownOf R src g, UsedIn R src g.name, ?_⟩
+  refine ⟨body.row, knownOf R src g, ?_⟩
   rw [name]
   exact {
     trace := trace_cases h covered free so filled row hg (cuts s id g hg body row)

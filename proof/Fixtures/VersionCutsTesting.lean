@@ -35,6 +35,25 @@ def used : String → Prop := (· = "s")
 /-- `atRead` where the reference `p` holds has ended. -/
 def ended : ArrivalAt stSetting := { atRead with history := ([] : List Root) }
 
+/-! ## The parameters followed (`Lasting`)
+
+They are valid, and never assigned another reference. -/
+
+example : Lasting known used used atRead := by
+  intro r d live found
+  obtain rfl : r = "s" := live
+  change some formal = some d at found
+  cases found
+  exact ⟨rfl, rfl⟩
+
+-- One the function assigns is not followed, though its new reference is valid.
+example : ¬ Lasting known (fun _ => False) used atRead := fun lasts => (lasts "s" formal rfl rfl).1
+
+example : ¬ Lasting known used used ended := by
+  intro lasts
+  have valid := (lasts "s" formal rfl rfl).2
+  cases valid
+
 /-! ## A call brings no ended reference back (`EndedStayEnded`) -/
 
 theorem stays : Back known used atRead ended := by
@@ -86,18 +105,21 @@ def listing : HeaderInfo := { name := "L", writes := [("s", { path := [] })] }
 /-- The store with nothing left where `p` refers to. -/
 def emptied : ArrivalAt stSetting := { atRead with store := storeOf [("p", capture)] }
 
+/-- The store with a value of another type there. -/
+def mistyped : ArrivalAt stSetting :=
+  { atRead with store := storeOf [("p", capture), ("xs", .owned (.fullArray [u 5]))] }
+
 theorem whole_listed (row : List RowEntry) (alive : String → Prop) (a : ArrivalAt stSetting)
-    (base : ReadBase stSetting (T.projection .pair) (captureContents a.store capture) true)
     (there : Tracked row alive "s" formal → ReferentThere stSetting a.store (T.projection .pair) capture) :
     HeaderCuts row alive projected projected listing [] a (valuation filled) where
   stored := by
-    intro r d found _ ty c type cap
+    intro r d found _ ty c type cap tracked
     obtain ⟨rfl, rfl⟩ := only rfl found
     change some (T.projection .pair) = some ty at type
     cases type
     change some capture = some c at cap
     cases cap
-    exact ⟨base, there⟩
+    exact there tracked
   partly := by
     intro r d found _ part
     obtain ⟨rfl, rfl⟩ := only rfl found
@@ -108,14 +130,7 @@ theorem whole_listed (row : List RowEntry) (alive : String → Prop) (a : Arriva
     cases part
 
 example : HeaderCuts [] (fun _ => True) projected projected listing [] atRead (valuation filled) := by
-  refine whole_listed _ _ _ ⟨T.pair, filled, rfl, rfl, ?_⟩ fun _ => ⟨filled, rfl, by simp, ?_, T.pair, rfl, ?_⟩
-  · intro i x at_
-    cases i with
-    | zero =>
-      change some (pairV 1 2 3) = some x at at_
-      cases at_
-      rfl
-    | succ => cases at_
+  refine whole_listed _ _ _ fun _ => ⟨filled, rfl, by simp, ?_, T.pair, rfl, ?_⟩
   · intro p mem
     obtain rfl := List.mem_singleton.mp mem
     rfl
@@ -123,23 +138,35 @@ example : HeaderCuts [] (fun _ => True) projected projected listing [] atRead (v
     obtain rfl := List.mem_singleton.mp mem
     exact ⟨pairV 1 2 3, rfl, rfl⟩
 
--- Where the parameter ended the header still has a typed version, one with no element.
-example : HeaderCuts [] (fun _ => False) projected projected listing [] emptied (valuation filled) := by
-  refine whole_listed _ _ _ ⟨T.pair, vacant, rfl, rfl, ?_⟩ ?_
-  · intro i x at_
-    cases i <;> cases at_
-  · rintro (no | ⟨_, mem, _⟩)
-    · exact no.elim
-    · cases mem
+theorem not_followed : ¬ Tracked [] (fun _ => False) "s" formal := by
+  rintro (no | ⟨_, mem, _⟩)
+  · exact no
+  · cases mem
+
+-- Where the parameter ended the header may find nothing, or a value of another type.
+example : HeaderCuts [] (fun _ => False) projected projected listing [] emptied (valuation filled) :=
+  whole_listed _ _ _ fun tracked => absurd tracked not_followed
+
+example : HeaderCuts [] (fun _ => False) projected projected listing [] mistyped (valuation filled) :=
+  whole_listed _ _ _ fun tracked => absurd tracked not_followed
 
 theorem listed : "s" ∈ listing.overlayRoots := by decide
 
 -- Were it still in use, the element would have to be there.
 example : ¬ HeaderCuts [] (fun _ => True) projected projected listing [] emptied (valuation filled) := by
   intro cuts
-  obtain ⟨_, _, _, _, _, _, all⟩ := (cuts.stored "s" formal rfl listed _ capture rfl rfl).2 (.inl trivial)
+  obtain ⟨_, _, _, _, _, _, all⟩ := cuts.stored "s" formal rfl listed _ capture rfl rfl (.inl trivial)
   obtain ⟨_, at_, _⟩ := all slot List.mem_cons_self
   cases at_
+
+-- And it would have to be a pair.
+example : ¬ HeaderCuts [] (fun _ => True) projected projected listing [] mistyped (valuation filled) := by
+  intro cuts
+  obtain ⟨_, _, _, _, _, element, all⟩ := cuts.stored "s" formal rfl listed _ capture rfl rfl (.inl trivial)
+  obtain ⟨_, at_, typed⟩ := all slot List.mem_cons_self
+  cases element
+  cases at_
+  exact absurd typed (by decide)
 
 -- A header that lists a part needs an entry of the row that writes the parameter.
 example : ¬ HeaderCuts [] (fun _ => True) projected projected
@@ -197,9 +224,9 @@ def version (b : ArrivalAt stSetting) (new : String) : Option Held :=
   (StateProof.CallWrites.chosenTargets st values e).any fun t =>
     (rowPlaces stSetting st values before.store e.1 t e.2).any (!·.isEmpty)
 
-example : ReturnWrites row st info values before after where
+example : ReturnWrites row (fun _ => True) st info values before after where
   changed := by
-    intro r d h old new ty found cap root type _ _
+    intro r d h old new ty found _ cap root type _ _
     obtain ⟨rfl, rfl⟩ := only rfl found
     change some held_ = some h at cap
     cases cap
@@ -216,18 +243,29 @@ example : ReturnWrites row st info values before after where
 -- Nothing is left where the parameter refers to.
 example (new : String) (root : (callWritten stSetting st info).rootVer "s" = some new)
     (changed : version lost new ≠ contentIn (evalAll stSetting values st) "now") :
-    ¬ ReturnWrites row st info values before lost := by
+    ¬ ReturnWrites row (fun _ => True) st info values before lost := by
   intro writes
-  obtain ⟨⟨_, at_, _⟩, _⟩ := writes.changed "s" plain held_ "now" new T.pair rfl rfl rfl rfl root changed
+  obtain ⟨⟨_, at_, _⟩, _⟩ := writes.changed "s" plain held_ "now" new T.pair rfl (.inl trivial) rfl rfl rfl root changed
   cases at_
+
+-- Nothing is asked of a parameter that is not followed.
+example : ReturnWrites [] (fun _ => False) st info values before lost where
+  changed := by
+    intro r d h old new ty _ tracked
+    rcases tracked with no | ⟨_, mem, _⟩
+    · exact no.elim
+    · cases mem
+  window := by
+    intro op table
+    cases table
 
 -- The row has no entry over the place the call wrote.
 example (new : String) (root : (callWritten stSetting st info).rootVer "s" = some new)
     (changed : version after new ≠ contentIn (evalAll stSetting values st) "now") {p : Path}
     (written : StateProof.CallWrites.PathAt st info values before.store "s" p) :
-    ¬ ReturnWrites [] st info values before after := by
+    ¬ ReturnWrites [] (fun _ => True) st info values before after := by
   intro writes
-  obtain ⟨_, cuts⟩ := writes.changed "s" plain held_ "now" new T.pair rfl rfl rfl rfl root changed
+  obtain ⟨_, cuts⟩ := writes.changed "s" plain held_ "now" new T.pair rfl (.inl trivial) rfl rfl rfl root changed
   obtain ⟨_, ⟨⟨_, mem, _⟩, _⟩, _⟩ := cuts (pairV 1 2 3) rfl p written
   cases mem
 

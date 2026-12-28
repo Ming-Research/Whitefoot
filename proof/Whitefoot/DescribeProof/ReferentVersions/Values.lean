@@ -5,9 +5,8 @@ import Whitefoot.DescribeProof.ReferentVersions.ObservedEdits
 # Parameter contents through a value write (#2199)
 
 Keep the comparison at the write entries separate from the observations
-in coverage. A type is required even for a version that only an indirect
-read can select. Presence and agreement are used for different purposes:
-a projected walk needs the former even when no write entry names it.
+in coverage. The type is of the parameters followed, as the content is. Presence
+and agreement are used for different purposes: a projected walk needs the former even when no write entry names it.
 -/
 
 namespace Kernel.ReferentVersions
@@ -22,7 +21,7 @@ variable {σ : StateSetting} {st T : State σ} {a b : ArrivalAt σ} {v u : SValu
 runs: those the row writes, which no other write can end, and those of `alive`,
 which a later use finds valid. A parameter the row does not name can end by a
 write through another one, and a loop's header may then take its version from a
-store that holds nothing at its place. -/
+store that holds nothing at its place, or something of another type. -/
 def Tracked (row : List RowEntry) (alive : String → Prop) (r : String) (d : FormalReads) : Prop :=
   alive r ∨ ∃ e ∈ row, e.cat = .writes ∧ e.path.param = d.parameter
 
@@ -31,15 +30,19 @@ theorem tracked_row {e : RowEntry} (mem : e ∈ row) (cat : e.cat = .writes) (pa
   .inr ⟨e, mem, cat, param⟩
 
 /-- The type of the complete version and the comparisons needed when a
-later update uses the contents of a window. What a version holds has its type
-whether or not the parameter still refers to it. That it holds something is
-known of the parameters that are `Tracked`. -/
+later update uses the contents of a window. All is said of the parameters that are
+`Tracked`: a version of any other can hold nothing, or a value of another type. -/
 structure ValueAt (σ : StateSetting) (row : List RowEntry) (alive : String → Prop) (s : Store) (r : String)
     (d : FormalReads) (ty : σ.Ty) (h : Held) (x : Option Owned) : Prop where
-  base : ReadBase σ ty x d.mode.isSome
+  base : Tracked row alive r d → ReadBase σ ty x d.mode.isSome
   present : Tracked row alive r d → x.isSome = true
   filled : Tracked row alive r d → FilledSlots h x
   agrees : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter → AgreesAt s e h x
+
+/-- Nothing is asked of a parameter that is not followed. -/
+theorem ValueAt.untracked {s : Store} {r : String} (no : ¬ Tracked row alive r d) : ValueAt σ row alive s r d ty h x :=
+  ⟨fun t => absurd t no, fun t => absurd t no, fun t => absurd t no,
+    fun _ mem cat param => absurd (tracked_row mem cat param) no⟩
 
 /-- Fewer parameters that last ask for less. -/
 theorem AtFormals.fewer {more : String → Prop} {s : Store} (all : AtFormals st v (ValueAt σ row more s))
@@ -47,7 +50,7 @@ theorem AtFormals.fewer {more : String → Prop} {s : Store} (all : AtFormals st
   intro r d formal
   obtain ⟨ver, ty, h, root, type, cap, value⟩ := all r d formal
   have wide : Tracked row alive r d → Tracked row more r d := Or.imp_left (sub r)
-  exact ⟨ver, ty, h, root, type, cap, value.base, fun t => value.present (wide t), fun t => value.filled (wide t),
+  exact ⟨ver, ty, h, root, type, cap, fun t => value.base (wide t), fun t => value.present (wide t), fun t => value.filled (wide t),
     value.agrees⟩
 
 theorem values_entry (laws : StateLaws σ) {sig : EntrySig σ} (entry : EntryArrival σ sig a)
@@ -56,18 +59,18 @@ theorem values_entry (laws : StateLaws σ) {sig : EntrySig σ} (entry : EntryArr
   apply atFormals_entry laws entry like cover
   intro r d ty p h _ held
   obtain ⟨w, eq, typed⟩ := capture_content held
-  exact ⟨eq.symm ▸ typed, fun _ => Option.isSome_iff_exists.mpr ⟨w, eq⟩, fun _ => filled_capture held,
+  exact ⟨fun _ => eq.symm ▸ typed, fun _ => Option.isSome_iff_exists.mpr ⟨w, eq⟩, fun _ => filled_capture held,
     fun _ _ _ _ => agrees_entry _ _ _⟩
 
 theorem values_at_cut (before : AtFormals st v (ValueAt σ row alive a.store))
     (laws : StateLaws σ) (cover : CoversUnder σ st a v)
-    (later : List (Act σ)) (valid : ∀ r, formalValid st a r = true → alive r)
+    {fixed : String → Prop} (later : List (Act σ)) (valid : ∀ r, fixed r → formalValid st a r = true → alive r)
     (params : ∀ act ∈ later, ∀ r path, act.place? = some ⟨.root r, path⟩ →
       ∀ d, st.formal? r = some d → ParameterRoot st d) :
-    ReferentVersionsAt st v a later :=
-  before.versions laws cover (fun _ _ _ _ _ val => val.base) params
-    (fun r _ _ _ _ _ ok val => val.filled (.inl (valid r ok)))
-    (fun _ _ r _ _ _ ok _ _ _ _ _ val => val.present (.inl (valid r ok)))
+    ReferentVersionsAt fixed st v a later :=
+  before.versions laws cover (fun r _ _ _ _ kept ok val => val.base (.inl (valid r kept ok))) params
+    (fun r _ _ _ _ _ kept ok val => val.filled (.inl (valid r kept ok)))
+    (fun _ _ r _ _ _ kept ok _ _ _ _ _ val => val.present (.inl (valid r kept ok)))
 
 /-- The referent of a parameter that lasts has its content at a cut, also where
 the remaining acts borrow it whole and walk no step of it. -/
@@ -79,7 +82,7 @@ theorem AtFormals.content (before : AtFormals st v (ValueAt σ row alive a.store
   obtain ⟨V, value⟩ := Option.isSome_iff_exists.mp (holds.present (.inl lasts))
   refine ⟨ver, ty, V, root, type, value, ?_⟩
   rw [Iterations.projection_mode formal, ← value]
-  exact holds.base
+  exact holds.base (.inl lasts)
 
 /-- Transport agreement without any condition on the storage outside
 the selected places. This also applies to changes by another strand. -/
@@ -95,11 +98,10 @@ variable {y : Owned} {q : Path} {prev next : Option Held}
 theorem ValueAt.own {s t : Store} (before : ValueAt σ row alive s root d ty h (ownedOf prev))
     (put : s.put p (some (.owned y)) = some t)
     (loc : h.placeBelow q = some p) (write : Writes.Written q (some (.owned y)) prev next)
-    (kept : (ownedOf next).isSome = true ∧ ReadBase σ ty (ownedOf next) d.mode.isSome)
+    (kept : Tracked row alive root d → (ownedOf next).isSome = true ∧ ReadBase σ ty (ownedOf next) d.mode.isSome)
     (distinct : ∀ b es ks, h = .range b es ks → placesApart es = true) :
     ValueAt σ row alive t root d ty h (ownedOf next) := by
-  obtain ⟨present, base⟩ := kept
-  refine ⟨base, fun _ => present, fun tracked => ?_, fun e mem cat param =>
+  refine ⟨fun tracked => (kept tracked).2, fun tracked => (kept tracked).1, fun tracked => ?_, fun e mem cat param =>
     (before.agrees e mem cat param).own put loc (written_put write) distinct⟩
   by_cases whole : q = []
   · subst q
@@ -153,10 +155,12 @@ theorem values_written {wk : WriteKind} {c : Option Held} (laws : StateLaws σ) 
     obtain ⟨new, found⟩ := Option.isSome_iff_exists.mp (W.keeps root (by rw [W.rootVer]; rfl))
     have member := mem_of_lookup _ found
     have same := written_unique write (W.mine (root, new) member rfl).2
-    have kept := edit_typed laws rooted now after formal W member edit.same edit.attributed present
-      (by rw [contentValue_eq]; exact prop.base)
-    rw [contentValue_eq] at kept
-    refine prop.own edit.put whereAt write (by rw [same]; exact kept) ?_
+    refine prop.own edit.put whereAt write (fun tracked => ?_) ?_
+    · have kept := edit_typed laws rooted now after formal W member edit.same edit.attributed present
+        (by rw [contentValue_eq]; exact prop.base tracked)
+      rw [contentValue_eq] at kept
+      rw [same]
+      exact kept
     intro b es ks eq
     have held := parts.held
     rw [eq] at held

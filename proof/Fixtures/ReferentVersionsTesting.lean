@@ -268,12 +268,12 @@ namespace ReferentVersionsTesting
 open Kernel LedAlike.Projected RelProbe StateProbe
 
 example (tail : List (Act stSetting)) :
-    ¬ ReferentVersionsAt projected (valuation vacant) atRead (remaining [.field "lo"] ++ tail) := by
+    ¬ ReferentVersionsAt (fun _ => True) projected (valuation vacant) atRead (remaining [.field "lo"] ++ tail) := by
   intro cut
-  have first : ReferentVersionsAt projected (valuation vacant) atRead (remaining [.field "lo"]) :=
+  have first : ReferentVersionsAt (fun _ => True) projected (valuation vacant) atRead (remaining [.field "lo"]) :=
     cut.restrict fun _ mem => List.mem_append_left _ mem
   have impossible := first.projected (.form "ref" "s" [.index "i", .field "lo"] (T.ref u64) none)
-    (by simp [remaining]) "s" "i" [.field "lo"] rfl (by simp) formal rfl rfl rfl
+    (by simp [remaining]) (fun _ _ _ _ _ _ => trivial) _ List.mem_cons_self "s" "i" [.field "lo"] rfl (by simp) formal rfl rfl rfl
     (pl "xs").run [slot] [] rfl 0 slot rfl (by decide) rfl "now" vacant rfl rfl
   cases impossible
 
@@ -297,15 +297,15 @@ example : ProjectedElementsHeld stSetting via (valuation vacant) atRead [edit [.
   obtain rfl := List.mem_singleton.mp mem
   cases place
 
-example : ¬ ThroughElementsHeld stSetting via (valuation vacant) atRead [edit [.field "lo"]] := by
+example : ¬ ThroughElementsHeld stSetting (fun _ => True) via (valuation vacant) [edit [.field "lo"]] := by
   intro holds
   have bad := holds _ List.mem_cons_self "holder" [.index "i", .field "lo"] rfl
-    target List.mem_cons_self rfl "i" [.field "lo"] rfl (by simp)
-    formal rfl rfl rfl (pl "xs").run [slot] [] rfl 0 slot rfl "now" vacant rfl rfl
+    target List.mem_cons_self rfl trivial "i" [.field "lo"] rfl (by simp)
+    formal rfl rfl (pl "xs").run [slot] [] rfl 0 slot rfl "now" vacant rfl rfl
   cases bad
 
-example : ThroughElementsHeld stSetting via (valuation vacant) atRead [edit []] := by
-  intro act mem ref path place t member _ i rest eq more
+example : ThroughElementsHeld stSetting (fun _ => True) via (valuation vacant) [edit []] := by
+  intro act mem ref path place t member _ _ i rest eq more
   obtain rfl := List.mem_singleton.mp mem
   cases place
   change t ∈ [target] at member
@@ -313,8 +313,12 @@ example : ThroughElementsHeld stSetting via (valuation vacant) atRead [edit []] 
   cases eq
   exact absurd rfl more
 
-example : ThroughElementsHeld stSetting via (valuation filled) atRead [edit [.field "lo"]] := by
-  intro act mem ref path place t member _ i rest eq more d found _ _ b es ks cap j p slotAt ver w root value
+-- Of a target below a root that is not claimed nothing is asked.
+example (v : SValuation) (later : List (Act stSetting)) : ThroughElementsHeld stSetting (fun _ => False) via v later :=
+  fun _ _ _ _ _ _ _ _ no => no.elim
+
+theorem elements : ThroughElementsHeld stSetting (fun _ => True) via (valuation filled) [edit [.field "lo"]] := by
+  intro act mem ref path place t member _ _ i rest eq more d found _ b es ks cap j p slotAt ver w root value
   obtain rfl := List.mem_singleton.mp mem
   cases place
   change t ∈ [target] at member
@@ -331,6 +335,54 @@ example : ThroughElementsHeld stSetting via (valuation filled) atRead [edit [.fi
     change some filled = some w at value
     cases value
     rfl
+
+/-! What `TargetVersionsHeld` asks at one cut: the version below which the target lies
+has content of its type, and the slot walked through is filled. -/
+
+example : TargetVersionsAt (fun _ => True) via (valuation filled) [edit [.field "lo"]] := by
+  refine ⟨?_, elements⟩
+  intro act mem ref path place t member _ _ _
+  obtain rfl := List.mem_singleton.mp mem
+  cases place
+  change t ∈ [target] at member
+  obtain rfl := List.mem_singleton.mp member
+  refine ⟨"now", T.projection .pair, filled, rfl, rfl, rfl, ?_⟩
+  change ReadBase stSetting (T.projection .pair) (some filled) true
+  refine ⟨T.pair, filled, rfl, rfl, ?_⟩
+  intro i x at_
+  cases i with
+  | zero =>
+    change some (pairV 1 2 3) = some x at at_
+    cases at_
+    rfl
+  | succ => cases at_
+
+-- The slot is empty.
+example : ¬ TargetVersionsAt (fun _ => True) via (valuation vacant) [edit [.field "lo"]] := by
+  intro all
+  have bad := all.elements _ List.mem_cons_self "holder" [.index "i", .field "lo"] rfl
+    target List.mem_cons_self rfl trivial "i" [.field "lo"] rfl (by simp)
+    formal rfl rfl (pl "xs").run [slot] [] rfl 0 slot rfl "now" vacant rfl rfl
+  cases bad
+
+-- It holds a value of another type.
+def other : Owned := .agg false 0 (.full (u 5) .nil)
+
+example : ¬ TargetVersionsAt (fun _ => True) via (valuation other) [edit []] := by
+  intro all
+  obtain ⟨ver, ty, w, root, type, value, base⟩ := all.contents _ List.mem_cons_self "holder" [.index "i"] rfl
+    target List.mem_cons_self rfl trivial rfl
+  change some "now" = some ver at root
+  cases root
+  change some (T.projection .pair) = some ty at type
+  cases type
+  change some other = some w at value
+  cases value
+  change ReadBase stSetting (T.projection .pair) (some other) true at base
+  obtain ⟨el, w, element, eq, all⟩ := base
+  cases element
+  cases eq
+  exact absurd (all 0 (u 5) rfl) (by decide)
 
 end ReferentVersionsTesting.Through
 

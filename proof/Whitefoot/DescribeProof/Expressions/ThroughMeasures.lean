@@ -117,7 +117,8 @@ theorem through_measure_taken (laws : StateLaws σ)
     (kept : TargetKept σ st v ref) {q : Place}
     (place : ∃ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
       throughPlace σ st v a.store ref t path = some q)
-    {u : Owned} (got : a.store.get? q = some (.owned u)) (based : VersionsTyped st v)
+    {u : Owned} (got : a.store.get? q = some (.owned u))
+    (based : ∀ t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)), RootTyped st v t.root)
     (fits : ∀ ty, pathTy σ rty (path.canonical st.canon) = some ty → σ.typed u ty = true ∧ σ.hasMeasure ty m = true) :
     ActTaken σ st v a a (.measureThrough name ref path m) ∧
       ∃ ty z, pathTy σ rty (path.canonical st.canon) = some ty ∧ σ.measure ty m u = some z ∧
@@ -229,7 +230,7 @@ theorem through_measure_taken (laws : StateLaws σ)
           · exact ok.operands y listed) held refers resolves
         leads got (fun k is_ => by
           cases is_
-          exact ⟨based, z, value⟩) read
+          exact ⟨based t inside, z, value⟩) read
       obtain ⟨typedX, sameX⟩ : σ.typed x ty = true ∧ σ.measure ty m x = σ.measure ty m u := by
         rcases alike with rfl | ⟨typedX, _, is_, sameX⟩
         · exact ⟨typed, rfl⟩

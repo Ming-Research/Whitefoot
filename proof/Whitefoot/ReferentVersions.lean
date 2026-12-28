@@ -8,16 +8,39 @@ then form at the root `p^` itself. The latter needs the validity of `p`
 even though the path is empty. Only a path with a step needs a content
 to walk by in `ReferentsHeld`. The two requirements therefore have
 different domains.
+
+What holds of a version is said of two kinds of use:
+
+- A parameter the function assigns no other reference to (`UsedIn`) and that is
+  valid now has content of its type (`ReferentVersionsHeld`, `ReferentContentsHeld`).
+  Every act that names the referent as its root is of such a parameter.
+- An act through a reference finds such content below the target it selects,
+  whatever became of the parameter (`TargetVersionsHeld`).
+
+Nothing is said of the version of any other parameter. `Fixtures/ReferentVersions.lean`
+and `Fixtures/ReferentCombinations.lean` have the programs that need it so.
 -/
 
 namespace Kernel
 
 variable {σ : StateSetting}
 
+/-- The source fixes a binding of the function `fn` that refers to the whole of the
+root `r`, such as the parameter itself or a copy of it. A binding assigned another
+reference anywhere in the function fixes none (`referentWithin`), so of a parameter's
+referent this says that the parameter keeps the reference it was passed. -/
+def UsedIn (R : Reader) (src : SourceProgram) (fn : String) (r : String) : Prop :=
+  ∃ f ∈ (R.source src).fns, fn = f.name ∧ ∃ holder pos, referentAt f pos holder = some r
+
+/-- Each parameter's referent an act names as its root is one of `fixed`. -/
+def RootsFixed (fixed : String → Prop) (st : State σ) (later : List (Act σ)) : Prop :=
+  ∀ act ∈ later, ∀ r path, act.place? = some ⟨.root r, path⟩ → (st.formal? r).isSome = true → fixed r
+
 /-- Each root named by a remaining act has a valid parameter where it is
-a referent. For an ordinary root `formalValid` holds by definition. -/
-def ParametersValidAt (st : State σ) (a : ArrivalAt σ) (later : List (Act σ)) : Prop :=
-  ∀ act ∈ later, ∀ r path, act.place? = some ⟨.root r, path⟩ → formalValid st a r = true
+a referent, one of `fixed`. For an ordinary root `formalValid` holds by definition. -/
+structure ParametersValidAt (fixed : String → Prop) (st : State σ) (a : ArrivalAt σ) (later : List (Act σ)) : Prop where
+  valid : ∀ act ∈ later, ∀ r path, act.place? = some ⟨.root r, path⟩ → formalValid st a r = true
+  uses : RootsFixed fixed st later
 
 /-- The version has content, including for an ordinary reference where
 `ReadBase` alone would also allow absent content. -/
@@ -34,33 +57,47 @@ def VersionStart (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prio
 
 /-- A selected target may be the only use of the range. The position
 in the original capture, not an offset relative to a subrange, indexes
-the version. Selecting just a slot requires no value there. The target's
-parameter must still be valid: one that ended can lack the element. -/
-def ThroughElementsHeld (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
+the version. Selecting just a slot requires no value there. The claim is made
+of the targets below a root of `claimed`. -/
+def ThroughElementsHeld (σ : StateSetting) (claimed : String → Prop) (st : State σ) (v : SValuation)
     (later : List (Act σ)) : Prop :=
   ∀ act ∈ later, ∀ ref path, act.place? = some ⟨.through ref, path⟩ →
-    ∀ t ∈ st.targetsOf st.nodes.length ref, t.selected v (evalAll σ v st) = true →
+    ∀ t ∈ st.targetsOf st.nodes.length ref, t.selected v (evalAll σ v st) = true → claimed t.root →
     ∀ i rest, t.capture.below ++ path = .index i :: rest → rest ≠ [] →
-    ∀ d, st.formal? t.root = some d → d.mode.isSome = true → formalValid st a t.root = true →
+    ∀ d, st.formal? t.root = some d → d.mode.isSome = true →
     ∀ b es ks, contentIn (evalAll σ v st) d.capture = some (.range b es ks) →
     ∀ (j : Nat) p, es[j]? = some p →
     ∀ ver w, st.rootVer t.root = some ver → contentValue (evalAll σ v st) ver = some w →
       (w.at? [j]).isSome = true
 
-/-- An indirect read can select a target whose root no later act
-names explicitly. It only needs `ReadBase`. Walking a direct path below
-a valid parameter also needs a present value. -/
-structure ReferentVersionsAt (st : State σ) (v : SValuation) (a : ArrivalAt σ)
+/-- What the versions hold of the parameters of `fixed` that are valid. Walking a
+direct path below one also needs a present value.
+
+The binding of such a parameter still holds the reference it was passed, so its
+validity is that of the place the version is of. One that ended can have a version
+with no content or with content of another type, and nothing is claimed of it. One
+that was assigned another reference can be valid again while its version stays
+that of the place it was passed (`endedParameter` in `Fixtures/ReferentVersions.lean`). -/
+structure ReferentVersionsAt (fixed : String → Prop) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
     (later : List (Act σ)) : Prop where
-  bases : ∀ r d ver ty, st.formal? r = some d → st.rootVer r = some ver → st.tyOf ver = some ty →
+  bases : ∀ r, fixed r → formalValid st a r = true → ∀ d ver ty,
+    st.formal? r = some d → st.rootVer r = some ver → st.tyOf ver = some ty →
     ReadBase σ ty (contentValue (evalAll σ v st) ver) (st.projectionOf r).isSome
   direct : ∀ use ∈ later, ∀ r path, use.place? = some ⟨.root r, path⟩ → path ≠ [] →
-    (st.formal? r).isSome = true → formalValid st a r = true → ReferentContent st v r
-  projected : ProjectedElementsHeld σ st v a later
-  through : ThroughElementsHeld σ st v a later
+    (st.formal? r).isSome = true → fixed r → formalValid st a r = true → ReferentContent st v r
+  projected : ∀ use ∈ later, RootsFixed fixed st [use] → ProjectedElementsHeld σ st v a [use]
+  through : ThroughElementsHeld σ (fun r => fixed r ∧ formalValid st a r = true) st v later
 
-/-- The content required to walk below a valid parameter at any cut of
-a transfer. -/
+/-- What an act through a reference needs of the version below which its target lies,
+for the targets below a root of `claimed`. -/
+structure TargetVersionsAt (claimed : String → Prop) (st : State σ) (v : SValuation) (later : List (Act σ)) : Prop where
+  contents : ∀ act ∈ later, ∀ ref path, act.place? = some ⟨.through ref, path⟩ →
+    ∀ t ∈ st.targetsOf st.nodes.length ref, t.selected v (evalAll σ v st) = true → claimed t.root →
+    (st.formal? t.root).isSome = true → ReferentContent st v t.root
+  elements : ThroughElementsHeld σ claimed st v later
+
+/-- What the versions of the parameters hold at any cut of a transfer, for those
+the function never assigns that are valid there. -/
 def ReferentVersionsHeld (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   ∀ p st a inputs, VersionStart R src m prior p st a inputs →
@@ -68,18 +105,19 @@ def ReferentVersionsHeld (R : Reader) (src : SourceProgram) (_ : Env) (_ : Entry
       acts = pre ++ post →
     ∀ b out, ActsTaken (R.setting src) st pre a b inputs out →
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) b v →
-      ReferentVersionsAt (st.applyAll pre) v b post
+      ReferentVersionsAt (UsedIn R src p.fn) (st.applyAll pre) v b post
 
-/-- The referent of each parameter that is valid at a cut of a transfer has its
-content there, whether or not a later act walks below it. Borrowing the referent
-itself walks no step, so `ReferentVersionsAt.direct` leaves that use out.
+/-- The referent of each parameter the function never assigns and that is valid at a
+cut of a transfer has its content there, whether or not a later act walks below it.
+Borrowing the referent itself walks no step, so `ReferentVersionsAt.direct` leaves
+that use out.
 
 A parameter that ended can have none. A callee's row need not name a parameter
 it does not use, and its write through another one may then replace what the
 first refers to. A loop that writes through a reference it does not know the
 place of lists every referent in scope, and its header takes the content of
-such a version from the store, which holds nothing there
-(`endedParameter` in `Fixtures/ReferentVersions.lean`). -/
+such a version from the store, which holds nothing there or something of another
+type. -/
 def ReferentContentsHeld (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   ∀ p st a inputs, VersionStart R src m prior p st a inputs →
@@ -87,8 +125,29 @@ def ReferentContentsHeld (R : Reader) (src : SourceProgram) (_ : Env) (_ : Entry
       acts = pre ++ post →
     ∀ b out, ActsTaken (R.setting src) st pre a b inputs out →
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) b v →
-      ∀ r, ((st.applyAll pre).formal? r).isSome = true → formalValid (st.applyAll pre) b r = true →
-        ReferentContent (st.applyAll pre) v r
+      ∀ r, UsedIn R src p.fn r → ((st.applyAll pre).formal? r).isSome = true →
+        formalValid (st.applyAll pre) b r = true → ReferentContent (st.applyAll pre) v r
+
+/-- Where an act to come goes through a reference to a target below a parameter's
+referent, the referent's version has content of its type, and each element walked
+through is there. Nothing is said of the parameter: a copy made before it was
+assigned another reference still leads below what it was passed, also where the
+new reference has ended (`copiedThenEnded`). -/
+def TargetVersionsThere (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  ∀ p st a inputs, VersionStart R src m prior p st a inputs →
+    ∀ acts pre post, (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) →
+      acts = pre ++ post →
+    ∀ b out, ActsTaken (R.setting src) st pre a b inputs out →
+    ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) b v →
+      TargetVersionsAt (fun _ => True) (st.applyAll pre) v post
+
+/-- #2263. `ReferentVersionsAt.targets` proves it for the parameters the function
+never assigns, where they are valid. What is left is that such a parameter is valid
+while a reference below it is, and the parameters the function assigns. -/
+def TargetVersionsHeld : Prop :=
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+    ReferentsTyped → EveryDescribed TargetVersionsThere
 
 /-! ## Writes through a reference
 
@@ -161,20 +220,21 @@ def WrittenReferentsThere : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     ReferentsTyped → EveryDescribed ThroughWritesFilled
 
-/-- Validity where the row stands, including before reading a copy and
+/-- Validity of each parameter whose referent an act to come names, which the
+function never assigns, where the row stands, including before reading a copy and
 before forming at the referent itself. No execution of the later act is
 required. -/
 def ParametersValid (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   ∀ s f, Ready m s f → ∀ acc later st a held, InRow R src m prior s f acc later st a held →
-    ∀ v, held v → CoversUnder (R.setting src) st a v → ParametersValidAt st a later
+    ∀ v, held v → CoversUnder (R.setting src) st a v → ParametersValidAt (UsedIn R src f.point.fn) st a later
 
 /-- What is needed of this frame by a walker. Each cut uses only the
 events that have happened by then. -/
 def FrameParametersValid (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) : Prop :=
   ∀ acc later st a held, InRow R src m prior s f acc later st a held →
-    ∀ v, held v → CoversUnder (R.setting src) st a v → ParametersValidAt st a later
+    ∀ v, held v → CoversUnder (R.setting src) st a v → ParametersValidAt (UsedIn R src f.point.fn) st a later
 
 /-- A frame may be evaluating its ordinary row or waiting for an atomic
 statement. Checking its handle does not require exclusive access to the object. -/
@@ -205,25 +265,26 @@ theorem EvaluatingParametersValid.waiting (all : EvaluatingParametersValid R src
 
 theorem FrameParametersValid.atCut (valid : FrameParametersValid R src m prior s f)
     {acc later st a held v} (row : InRow R src m prior s f acc later st a held)
-    (given : held v) (covers : CoversUnder (R.setting src) st a v) : ParametersValidAt st a later :=
+    (given : held v) (covers : CoversUnder (R.setting src) st a v) :
+    ParametersValidAt (UsedIn R src f.point.fn) st a later :=
   valid acc later st a held row v given covers
 
 end Evaluation
 
-variable {st : State σ} {a : ArrivalAt σ} {v : SValuation} {later : List (Act σ)}
+variable {fixed : String → Prop} {st : State σ} {a : ArrivalAt σ} {v : SValuation} {later : List (Act σ)}
 
 /-- Validity for a formation at any path, including `[]`. Membership is
 enough both before the holder read and after it. -/
-theorem ParametersValidAt.form (valid : ParametersValidAt st a later)
+theorem ParametersValidAt.form (valid : ParametersValidAt fixed st a later)
     {name r : String} {path : SPath} {ty : σ.Ty} {extent : Option Term}
     (mem : Act.form name r path ty extent ∈ later) : formalValid st a r = true :=
-  valid _ mem r path rfl
+  valid.valid _ mem r path rfl
 
 /-- The validity field a direct read needs. -/
-theorem ParametersValidAt.read (valid : ParametersValidAt st a later)
+theorem ParametersValidAt.read (valid : ParametersValidAt fixed st a later)
     {name r : String} {path : SPath} (mem : Act.read name r path ∈ later) :
     formalValid st a r = true :=
-  valid _ mem r path rfl
+  valid.valid _ mem r path rfl
 
 /-- The `ReadBase` judgment at this version, as used by measures. -/
 theorem ReferentContent.typed {r ver : String} {ty : σ.Ty} (content : ReferentContent st v r)
@@ -239,10 +300,36 @@ theorem ReferentContent.typed {r ver : String} {ty : σ.Ty} (content : ReferentC
 
 /-- Restriction keeps the selected element at the same cut, with the
 same capture and evaluated offset. -/
-theorem ReferentVersionsAt.restrict {part : List (Act σ)} (all : ReferentVersionsAt st v a later)
-    (mem : ∀ act ∈ part, act ∈ later) : ReferentVersionsAt st v a part :=
+theorem ReferentVersionsAt.restrict {part : List (Act σ)} (all : ReferentVersionsAt fixed st v a later)
+    (mem : ∀ act ∈ part, act ∈ later) : ReferentVersionsAt fixed st v a part :=
   ⟨all.bases, fun act h => all.direct act (mem act h), fun act h => all.projected act (mem act h),
     fun act h => all.through act (mem act h)⟩
+
+/-- The elements the acts to come walk through directly. -/
+theorem ReferentVersionsAt.elements (all : ReferentVersionsAt fixed st v a later) (uses : RootsFixed fixed st later) :
+    ProjectedElementsHeld σ st v a later := by
+  intro act mem
+  have one : RootsFixed fixed st [act] := by
+    intro x h
+    rw [List.mem_singleton.mp h]
+    exact uses act mem
+  exact all.projected act mem one act List.mem_cons_self
+
+/-- The part of `TargetVersionsHeld` for the parameters of `fixed` that are valid. -/
+theorem ReferentVersionsAt.targets (all : ReferentVersionsAt fixed st v a later)
+    (contents : ∀ r, fixed r → (st.formal? r).isSome = true → formalValid st a r = true → ReferentContent st v r) :
+    TargetVersionsAt (fun r => fixed r ∧ formalValid st a r = true) st v later :=
+  ⟨fun _ _ _ _ _ t _ _ claimed formal => contents t.root claimed.1 formal claimed.2, all.through⟩
+
+/-- An act to come goes below the root of the target it selects, whose version has
+its type. A measure read there needs no more. -/
+theorem TargetVersionsAt.typed {claimed : String → Prop} (all : TargetVersionsAt claimed st v later) {act : Act σ}
+    (mem : act ∈ later) {ref : String} {path : SPath} (place : act.place? = some ⟨.through ref, path⟩) {t : RefTarget}
+    (target : t ∈ st.targetsOf st.nodes.length ref) (selected : t.selected v (evalAll σ v st) = true)
+    (below : claimed t.root) {d : FormalReads} (formal : st.formal? t.root = some d) {ver : String} {ty : σ.Ty}
+    (root : st.rootVer t.root = some ver) (type : st.tyOf ver = some ty) :
+    ReadBase σ ty (contentValue (evalAll σ v st) ver) (st.projectionOf t.root).isSome :=
+  (all.contents act mem ref path place t target selected below (by rw [formal]; rfl)).typed root type
 
 /-- A row may use only an initial segment of the remaining acts.
 In particular a call within the row starts this segment at its continuation. -/
@@ -253,14 +340,14 @@ theorem OnEdge.versionsAt {R : Reader} {src : SourceProgram} {env : Env} {start 
     (edge : OnEdge R src m prior s f acts state b held)
     (versions : ReferentVersionsHeld R src env start m prior)
     (given : held v) (covers : CoversUnder (R.setting src) state b v) :
-    ReferentVersionsAt state v b acts := by
+    ReferentVersionsAt (UsedIn R src f.point.fn) state v b acts := by
   obtain ⟨initial, first, before, after, inputs, transfer, eq, from_, taken⟩ := edge
   subst state
   have all := versions (SPt.of f.point) initial first inputs (.inr ⟨s, f, rfl, from_⟩) _ before
     (acts ++ after) transfer (List.append_assoc _ _ _) b held taken v given covers
   exact all.restrict fun _ mem => List.mem_append_left _ mem
 
-/-- The content of each valid parameter's referent along a row's edge. -/
+/-- The content of the referent an act of the row names, whose parameter is valid. -/
 theorem OnEdge.contentAt {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
     {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
     {acts : List (Act (R.setting src))} {state : State (R.setting src)}
@@ -268,12 +355,15 @@ theorem OnEdge.contentAt {R : Reader} {src : SourceProgram} {env : Env} {start :
     (edge : OnEdge R src m prior s f acts state b held)
     (contents : ReferentContentsHeld R src env start m prior)
     (given : held v) (covers : CoversUnder (R.setting src) state b v)
-    {r : String} (known : (state.formal? r).isSome = true) (valid : formalValid state b r = true) :
+    (valid : ParametersValidAt (UsedIn R src f.point.fn) state b acts)
+    {act : Act (R.setting src)} (mem : act ∈ acts) {r : String} {path : SPath}
+    (place : act.place? = some ⟨.root r, path⟩) (known : (state.formal? r).isSome = true) :
     ReferentContent state v r := by
   obtain ⟨initial, first, before, after, inputs, transfer, eq, from_, taken⟩ := edge
   subst state
   exact contents (SPt.of f.point) initial first inputs (.inr ⟨s, f, rfl, from_⟩) _ before
-    (acts ++ after) transfer (List.append_assoc _ _ _) b held taken v given covers r known valid
+    (acts ++ after) transfer (List.append_assoc _ _ _) b held taken v given covers r
+    (valid.uses act mem r path place known) known (valid.valid act mem r path place)
 
 /-- The part of `LeadsAlike` needed by a row. Its remaining acts may
 be just a prefix of the transfer's remaining acts. -/
@@ -289,8 +379,20 @@ theorem FrameParametersValid.referentsHeld {R : Reader} {src : SourceProgram} {e
   have valid := parameters.atCut row given covers
   have atCut := row.1.versionsAt versions given covers
   intro act mem r path place steps formal
-  have ok := valid act mem r path place
-  exact ⟨ok, atCut.direct act mem r path place steps formal ok⟩
+  have ok := valid.valid act mem r path place
+  exact ⟨ok, atCut.direct act mem r path place steps formal (valid.uses act mem r path place formal) ok⟩
+
+/-- The elements a row's acts walk through directly. -/
+theorem FrameParametersValid.elementsHeld {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
+    {acc : List RowEvent} {acts : List (Act (R.setting src))} {state : State (R.setting src)}
+    {b : ArrivalAt (R.setting src)} {held : SValuation → Prop}
+    (parameters : FrameParametersValid R src m prior s f)
+    (row : InRow R src m prior s f acc acts state b held)
+    (versions : ReferentVersionsHeld R src env start m prior)
+    (given : held v) (covers : CoversUnder (R.setting src) state b v) :
+    ProjectedElementsHeld (R.setting src) state v b acts :=
+  (row.1.versionsAt versions given covers).elements (parameters.atCut row given covers).uses
 
 /-- Ordinary rows get the same result from the ready-frame statement. -/
 theorem InRow.referentsHeld {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}

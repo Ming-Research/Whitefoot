@@ -11,14 +11,14 @@ variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {a b : Arrival
   {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
   {row : List RowEntry} {alive : String → Prop} {v u : SValuation}
 
-/-- Only physical places under a parameter's row are compared. A parameter whose
-version the call did not change needs nothing: it may have ended. -/
-structure ReturnCuts (row : List RowEntry) (st : State σ) (info : CallInfo σ)
+/-- Only physical places under a parameter's row are compared. A parameter that is
+not followed needs nothing, nor one whose version the call did not change. -/
+structure ReturnCuts (row : List RowEntry) (alive : String → Prop) (st : State σ) (info : CallInfo σ)
     (v : SValuation) (a b : ArrivalAt σ) : Prop where
   apart : ∀ r d h, st.formal? r = some d → a.capture d = some h →
     ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter →
       ∀ cut z, CutPath e h cut z → ∀ p, OtherAt st info v a.store r p → p.overlaps z = false
-  changed : ∀ r d h old new ty, st.formal? r = some d → a.capture d = some h →
+  changed : ∀ r d h old new ty, st.formal? r = some d → Tracked row alive r d → a.capture d = some h →
     st.rootVer r = some old → st.tyOf old = some ty → (callWritten σ st info).rootVer r = some new →
     contentIn (evalAll σ (v.supply (newInputs st (callWritten σ st info) (rootContent st b)))
       (callWritten σ st info)) new ≠ contentIn (evalAll σ v st) old → ReferentThere σ b.store ty h ∧
@@ -31,7 +31,7 @@ structure ReturnCuts (row : List RowEntry) (st : State σ) (info : CallInfo σ)
 theorem call_written_bases (laws : StateLaws σ) (wf : st.WellFormed = true)
     (formed : info.formedIn st = true) (cover : CoversUnder σ st a v)
     (returned : CallReturned σ st info v a b params result)
-    (before : AtFormals st v (ValueAt σ row alive a.store)) (cuts : ReturnCuts row st info v a b)
+    (before : AtFormals st v (ValueAt σ row alive a.store)) (cuts : ReturnCuts row alive st info v a b)
     (supply : u = v.supply (newInputs st (callWritten σ st info) (rootContent st b)))
     (folded : Reached st u (rootContent st b) (PathAt st info u a.store)
       (PathAt st info u a.store) (callWritten σ st info)) :
@@ -48,7 +48,7 @@ theorem call_written_bases (laws : StateLaws σ) (wf : st.WellFormed = true)
     exact newInputs_own folded.inv.wf v mem fresh kind
   refine before.regions laws wf formed cover returned keeps (by subst u; rfl)
     (by subst u; rfl) inputs ⟨cuts.apart, ?_⟩
-  intro r d h old last ty formal cap root ver entry ne
+  intro r d h old last ty formal tracked cap root ver entry ne
   obtain ⟨_, _, agree⟩ := cover.2.2.2.1 (r, old) (mem_of_lookup _ root)
   dsimp only at agree
   unfold RootAgreement at agree
@@ -56,7 +56,7 @@ theorem call_written_bases (laws : StateLaws σ) (wf : st.WellFormed = true)
   obtain ⟨_, t, F⟩ := Iterations.formalParts_of laws agree
   have eq := Option.some.inj (F.entryTy.symm.trans entry)
   subst t
-  exact cuts.changed _ _ _ _ _ _ formal cap root F.verTy ver (by rw [← supply]; exact ne)
+  exact cuts.changed _ _ _ _ _ _ formal tracked cap root F.verTy ver (by rw [← supply]; exact ne)
 
 private theorem stored_nodes (site : String) (c : TableCall) (xs : List (Nat × TableTarget)) (S : State σ) :
     ∀ n ∈ S.nodes, n ∈ (xs.foldl (storedStep site c) S).nodes := by
@@ -141,7 +141,7 @@ private theorem stored_fold {site : String} {c : TableCall} {S T : State σ} {r 
 at the window the target selects. -/
 theorem windows_before {op : String} (laws : StateLaws σ)
     (rooted : st.formalsRooted = true) (cover : CoversUnder σ st a v)
-    (before : AtFormals st v (ValueAt σ row alive a.store)) (cuts : ReturnCuts row st info v a b)
+    (before : AtFormals st v (ValueAt σ row alive a.store)) (cuts : ReturnCuts row alive st info v a b)
     (table : σ.rowOp info.callee = some op) :
     ∀ t ∈ (tableCall st info op).targets, ∀ p q, t.place v (evalAll σ v st) = some (p, q) →
       (contentValue (evalAll σ v st) t.before).bind (·.at? q) = ownedAt a.store p := by
@@ -181,7 +181,7 @@ theorem windows_before {op : String} (laws : StateLaws σ)
 theorem call_valued_bases (laws : StateLaws σ) (wf : st.WellFormed = true)
     (formed : info.formedIn st = true) (cover : CoversUnder σ st a v)
     (args : ReturnArgs σ st info v params) (returned : CallReturned σ st info v a b params result)
-    (before : AtFormals st v (ValueAt σ row alive a.store)) (cuts : ReturnCuts row st info v a b)
+    (before : AtFormals st v (ValueAt σ row alive a.store)) (cuts : ReturnCuts row alive st info v a b)
     (supply : u = v.supply (newInputs st (callWritten σ st info) (rootContent st b)))
     (folded : Reached st u (rootContent st b) (PathAt st info u a.store)
       (PathAt st info u a.store) (callWritten σ st info)) :

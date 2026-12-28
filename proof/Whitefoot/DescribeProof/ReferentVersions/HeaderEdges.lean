@@ -20,15 +20,14 @@ variable {σ : StateSetting} {row : List RowEntry} {alive : String → Prop} {a 
   {entering input : State σ} {h : HeaderInfo} {nexts : List (State σ)} {prior : ArrivalAt σ} {initial : SValuation}
 
 /-- The physical facts still needed for one selected input. What the store
-holds at a place a header lists has its type there also where the parameter
-ended. A list of parts of a referent comes of the parameter's own writes, which
-its row names. -/
+holds at a place a header lists is asked only of the parameters followed: where
+one ended there can be nothing, or a value of another type. A list of parts of a
+referent comes of the parameter's own writes, which its row names. -/
 structure HeaderCuts (row : List RowEntry) (alive : String → Prop) (entering input : State σ) (h : HeaderInfo)
     (nexts : List (State σ)) (a : ArrivalAt σ) (v : SValuation) : Prop where
   stored : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots → ∀ ty c,
       input.tyOf (entryVerName r) = some ty → contentIn (evalAll σ v input) d.capture = some c →
-      ReadBase σ ty (captureContents a.store c) d.mode.isSome ∧
-        (Tracked row alive r d → ReferentThere σ a.store ty c)
+      Tracked row alive r d → ReferentThere σ a.store ty c
   partly : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots →
       (h.placesOf r).any ChangedPlace.whole = false → ∃ e ∈ row, e.cat = .writes ∧ e.path.param = d.parameter
   cuts : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots →
