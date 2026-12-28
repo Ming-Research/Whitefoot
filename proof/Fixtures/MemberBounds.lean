@@ -1,4 +1,5 @@
 import Whitefoot.CallProof.MemberCompanion
+import Whitefoot.CallProof.RowCovered
 import Fixtures.LaunchCover
 import Fixtures.RowCover
 import Whitefoot.SourceSiblings
@@ -186,6 +187,23 @@ example {C P : Type} [Code C P] {prog : Prog T K} {c : C} {r : Realization T P}
         Claim prog c r env ms t' j A a'.writes a'.place) :
     Reading prog c r env ms p t n s x a :=
   ⟨R, lt, made, named, outside, earlier⟩
+
+-- At index two, both edits of this very turn supply the row and
+-- launch witnesses, even when the two places coincide.
+example {C P : Type} [Code C P] {prog : Prog T K} {c : C} {r : Realization T P}
+    {env : Env} {ms : Nat → Machine P} {p t : Nat} {s : StrandId} {x : ActId} {a b : Place}
+    {listed : Nat → Nat → StrandId → ActId → Access → Prop}
+    (history : EarlierWrites prog c r env ms p t 2 listed)
+    (first : MadeAt ms t 0 s x { kind := .consume, place := a })
+    (second : MadeAt ms t 1 s x { kind := .write, place := b })
+    (taken : ¬ OwnRelease (ms t) s { kind := .consume, place := a })
+    (written : ¬ OwnRelease (ms t) s { kind := .write, place := b }) :
+    (RowAtAccess prog c r env ms p t x { kind := .consume, place := a } ∧
+      listed t 0 s x { kind := .consume, place := a }) ∧
+    (RowAtAccess prog c r env ms p t x { kind := .write, place := b } ∧
+      listed t 1 s x { kind := .write, place := b }) :=
+  ⟨history t 0 (.inr ⟨rfl, by decide⟩) s x _ first rfl taken,
+   history t 1 (.inr ⟨rfl, by decide⟩) s x _ second rfl written⟩
 
 -- Other sites may be loops. Only this point has to launch a run.
 example {Q : Type} {c : Started SiteCode} {env : Env} {prog : Prog T K}
