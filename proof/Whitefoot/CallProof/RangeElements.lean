@@ -8,12 +8,9 @@ import Whitefoot.OwnProofs.TargetIdentities
 
 A call may pass ends for a range of its callee's row that the callee has yet to
 compare with the length. The range's path does not stand then, and the
-judgment's soundness (`ViewsProof.locationsApart`) says nothing of it. Each
-element it still has below the length is selected by a path that does stand:
-the range's, with the range replaced by an index no step captured
-(`element`). The verdict on the range is one on that path
-(`judgeLoc_ended`), so the element is apart from what the other location
-selects and covers no storage a part of it ends at (`below_apart`).
+judgment's soundness (`ViewsProof.locationsApart`) says nothing of it. The interval below the length has the same selection, including
+the base of an empty run, as a standing path with a fresh upper endpoint.
+The verdict still separates that path (`judgeLoc_ended`).
 
 Where the verdict rests on the function's row (`Query.apart`), the row's
 judgment of a range past the length says it (`RowRangesApartOn`).
@@ -209,12 +206,11 @@ theorem below_same {l : Loc T} {x : Sel} (h : l.belowLength tc val st act target
   exact below_of (stands.same fun i hi => same i (inFront i hi)) cut
 
 omit [DecidableEq T] in
-/-- Each place a range holds below the length is what an index from its lower
-end up to its upper one selects, within the bound and the shape of the storage
-or range it is taken of. -/
-theorem range_element {z x : Sel} {t : T} {lo hi : Nat} {p : Place} (h : z.rangeBelow tc st t lo hi = some x)
-    (mem : p ∈ x.places) : ∃ j, lo ≤ j ∧ j < hi ∧ ∀ (v : Valuation) (k : Sym), v k = j →
-      formationStep tc v st z (.index t k) = some (.one p) := by
+/-- Clip both ends to keep the base even if the lower end lies past the
+current length or the original ends were reversed. -/
+theorem range_clip {z x : Sel} {t : T} {lo hi : Nat} (h : z.rangeBelow tc st t lo hi = some x) :
+    ∃ j, j ≤ hi ∧ ∀ (v : Valuation) (low k : Sym), v low = min lo j → v k = j →
+      formationStep tc v st z (.range t low k) = some x := by
   cases z with
   | one q =>
     simp only [Sel.rangeBelow] at h
@@ -223,54 +219,43 @@ theorem range_element {z x : Sel} {t : T} {lo hi : Nat} {p : Place} (h : z.range
     split at h
     · rename_i ok
       obtain rfl := Option.some.inj h
-      obtain ⟨plain, le⟩ := Bool.and_eq_true_iff.mp ok
-      have mem : p ∈ slotPlaces (tc.subscript t) q d c (offsets lo (min hi n)) := mem
-      obtain ⟨j, hj, rfl⟩ := List.mem_map.mp mem
-      have within := mem_offsets.mp hj
-      refine ⟨j, within.1, by omega, fun v k hk => ?_⟩
+      refine ⟨min hi n, Nat.min_le_left _ _, fun v low k hl hk => ?_⟩
       have len : wordAt st q Layout.len = some n := (ov_desc_words hd).1
-      have bound : (Sel.one q).stepBound tc v st (.index t k) = true := by
-        show (wordAt st q Layout.len).any (fun n => decide (v k < n)) = true
-        rw [len, hk]
-        exact decide_eq_true (by omega)
-      have shape : (Sel.one q).stepShaped tc v st (.index t k) = true := by
-        show (!tc.segmented t && (descriptor st q).any fun (n, _, c) => decide (n ≤ c)) = true
-        rw [plain, hd]
-        exact le
-      have sel : selStep tc v st (.one q) (.index t k) =
-          some (.one (q.below (Layout.slotPath ((tc.subscript t).slot d c j)))) := by
-        simp only [selStep, hd, Option.bind_some, slotPlaces, hk, List.map_cons, List.map_nil, List.head?_cons,
-          Option.map_some]
-      unfold formationStep
-      rw [bound, shape]
-      exact sel
+      have shape : (Sel.one q).lenShaped tc st t = true := by
+        unfold Sel.lenShaped
+        rw [hd]
+        exact ok
+      have same : offsets (min lo (min hi n)) (min hi n) = offsets lo (min hi n) := by
+        rcases Nat.le_total lo (min hi n) with le | le
+        · rw [Nat.min_eq_left le]
+        · simp [offsets, Nat.min_eq_right le, Nat.sub_eq_zero_of_le le]
+      simp [formationStep, Sel.stepBound, Sel.len?, len, Sel.stepShaped, shape, hl, hk,
+        selStep, hd, same, Nat.min_le_right]
     · cases h
   | elems b es =>
     simp only [Sel.rangeBelow] at h
     split at h
     · cases h
-    · obtain rfl := Option.some.inj h
-      have mem : p ∈ (es.drop lo).take (hi - lo) := mem
-      obtain ⟨i, inside, at_⟩ := List.getElem_of_mem mem
-      have here : ((es.drop lo).take (hi - lo))[i]? = some p := by
-        rw [← at_]
-        exact List.getElem?_eq_getElem inside
-      have len := inside
-      rw [List.length_take, List.length_drop] at len
-      rw [List.getElem?_take_of_lt (by omega : i < hi - lo), List.getElem?_drop] at here
-      refine ⟨lo + i, by omega, by omega, fun v k hk => ?_⟩
-      have bound : (Sel.elems b es).stepBound tc v st (.index t k) = true := by
-        show decide (v k < es.length) = true
-        rw [hk]
-        exact decide_eq_true (by omega)
-      have shape : (Sel.elems b es).stepShaped tc v st (.index t k) = true := rfl
-      have sel : selStep tc v st (.elems b es) (.index t k) = some (.one p) := by
-        show es[v k]?.map Sel.one = some (.one p)
-        rw [hk, here]
-        rfl
-      unfold formationStep
-      rw [bound, shape]
-      exact sel
+    · rename_i plain
+      obtain rfl := Option.some.inj h
+      refine ⟨min hi es.length, Nat.min_le_left _ _, fun v low k hl hk => ?_⟩
+      have same : (es.drop (min lo (min hi es.length))).take (min hi es.length - min lo (min hi es.length)) =
+          (es.drop lo).take (hi - lo) := by
+        rcases Nat.le_total lo (min hi es.length) with le | le
+        · rw [Nat.min_eq_left le]
+          rcases Nat.le_total hi es.length with h | h
+          · rw [Nat.min_eq_left h]
+          · rw [Nat.min_eq_right h, List.take_of_length_le (by rw [List.length_drop]),
+              List.take_of_length_le (by rw [List.length_drop]; omega)]
+        · rw [Nat.min_eq_right le, Nat.sub_self, List.take_zero]
+          rcases Nat.le_total hi lo with h | h
+          · rw [Nat.sub_eq_zero_of_le h, List.take_zero]
+          · by_cases e : hi = lo
+            · simp [e]
+            rw [List.drop_eq_nil_of_le (by omega : es.length ≤ lo), List.take_nil]
+      simp only [formationStep, Sel.stepBound, Sel.len?, Option.any_some, Sel.stepShaped, Sel.lenShaped,
+        hl, hk, decide_eq_true (Nat.min_le_right _ _), decide_eq_true (Nat.min_le_left _ _),
+        Bool.true_and, if_true, selStep, ite_eq_right plain, same]
 
 /-! ## The answers that are true of a store -/
 
@@ -328,78 +313,77 @@ theorem truth_keeps (yes : ∀ q, q.isApart = false → pr q = true → q.holds 
     exact h
 
 omit [DecidableEq T] in
-theorem truth_within {lo hi : Sym} {j : Nat}
+theorem truth_within {lo hi low : Sym}
     (yes : ∀ q, q.isApart = false → pr q = true → q.holds tc val st act = true)
-    (off : ∀ i, i ≠ k → w i = val i) (at_ : w k = j) (ge : val lo ≤ j) (lt : j < val hi) :
-    Within pr (truth tc w st act) k lo hi where
-  order := by
-    cases h : pr (.le hi lo) with
-    | false => rfl
-    | true =>
-      have := of_decide_eq_true (show decide (val hi ≤ val lo) = true from yes (.le hi lo) rfl h)
-      omega
-  above i hi' h := by
-    have := of_decide_eq_true (show decide (val hi ≤ val i) = true from yes (.le hi i) rfl h)
-    refine show decide (w k < w i) = true from decide_eq_true ?_
-    rw [at_, off i hi']
-    omega
-  start i hi' h := by
-    have := of_decide_eq_true (show decide (val i ≤ val lo) = true from yes (.le i lo) rfl h)
-    refine show decide (w i ≤ w k) = true from decide_eq_true ?_
-    rw [at_, off i hi']
-    omega
-  under i hi' h := by
-    have := of_decide_eq_true (show decide (val i < val lo) = true from yes (.lt i lo) rfl h)
-    refine show decide (w i < w k) = true from decide_eq_true ?_
-    rw [at_, off i hi']
-    omega
-  inside b fresh h := by
-    have h := yes (.leLen hi b) rfl h
-    show (Query.ltLen k b).holds tc w st act = true
-    simp only [Query.holds] at h ⊢
-    rw [lenOf_same off fresh]
-    cases e : lenOf tc val st act b with
-    | none =>
-      rw [e] at h
-      cases h
-    | some n =>
-      rw [e] at h
-      have := of_decide_eq_true h
-      refine decide_eq_true ?_
-      rw [at_]
-      omega
+    (off : ∀ i, i ≠ k → w i = val i) (bound : w k ≤ val hi)
+    (start : low = lo ∧ val lo ≤ w k ∨ low = k) : Within pr (truth tc w st act) k lo hi low := by
+  by_cases empty : w k ≤ w low
+  · exact .inl (show decide (w k ≤ w low) = true from decide_eq_true empty)
+  rcases start with ⟨rfl, _⟩ | rfl
+  · have ne : lo ≠ k := fun e => empty (by rw [e])
+    rw [off lo ne] at empty
+    refine .inr ⟨rfl, ?_, ?_, ?_⟩
+    · cases h : pr (.le hi lo) with
+      | false => rfl
+      | true =>
+        have := of_decide_eq_true (show decide (val hi ≤ val lo) = true from yes (.le hi lo) rfl h)
+        omega
+    · intro i ne h
+      have := of_decide_eq_true (show decide (val hi ≤ val i) = true from yes (.le hi i) rfl h)
+      show decide (w k ≤ w i) = true
+      rw [off i ne]
+      exact decide_eq_true (by omega)
+    · intro b fresh h
+      have h := yes (.leLen hi b) rfl h
+      show (Query.leLen k b).holds tc w st act = true
+      simp only [Query.holds] at h ⊢
+      rw [lenOf_same off fresh]
+      cases e : lenOf tc val st act b with
+      | none => rw [e] at h; cases h
+      | some n =>
+        rw [e] at h
+        exact decide_eq_true (Nat.le_trans bound (of_decide_eq_true h))
+  · exact absurd (Nat.le_refl _) empty
 
-/-! ## An element as a location of its own -/
-
-/-- Of two locations the judgment separates, the one that ends in a range past
-the length has each element below it as a location that stands, under values
-that differ from the present ones only at a symbol of neither, and the
-judgment separates that location from the other. -/
-theorem element {l r : Loc T} {x : Sel} {p : Place}
+/-- A fresh bound lets the ordinary standing-location theorem compare the
+entire selection without changing any symbol of either original location. -/
+theorem clipped {l r : Loc T} {x : Sel}
     (yes : ∀ q, q.isApart = false → pr q = true → q.holds tc val entry act = true)
     (silent : ∀ p q, pr (.apart p q) = false)
     (judged : judgeLoc tc pr l r = .disjoint ∨ judgeLoc tc pr r l = .disjoint)
-    (below : l.belowLength tc val st act targets = some x) (mem : p ∈ x.places) :
+    (below : l.belowLength tc val st act targets = some x) :
     ∃ (w : Valuation) (l' : Loc T), (∀ i ∈ l.syms ++ r.syms, val i = w i) ∧
-      LocStands tc w st act targets l' (.one p) ∧
+      LocStands tc w st act targets l' x ∧
       (judgeLoc tc (truth tc w entry act) l' r = .disjoint ∨ judgeLoc tc (truth tc w entry act) r l' = .disjoint) := by
   obtain ⟨t, lo, hi, z, eq, stands, cut⟩ := below_parts below
-  obtain ⟨j, ge, lt, formed⟩ := range_element cut mem
+  obtain ⟨j, le, formed⟩ := range_clip cut
   obtain ⟨k, new⟩ := fresh_exists (l.syms ++ r.syms)
   have newL : ∀ i ∈ l.syms, i ≠ k := fun i h => new i (List.mem_append_left _ h)
   have newR : ∀ i ∈ r.syms, i ≠ k := fun i h => new i (List.mem_append_right _ h)
   let w : Valuation := fun i => if i = k then j else val i
   have off : ∀ i, i ≠ k → w i = val i := fun i ne => ite_eq_right ne
   have at_ : w k = j := ite_eq_left rfl
-  obtain ⟨inFront, _⟩ := extend_syms l.front (.range t lo hi)
-  rw [← eq] at inFront
+  obtain ⟨inFront, last⟩ := extend_syms l.front (.range t lo hi)
+  rw [← eq] at inFront last
+  let low := if val lo ≤ j then lo else k
+  have lowVal : w low = min (val lo) j := by
+    unfold low
+    split
+    · rename_i le
+      rw [off lo (newL lo (last lo (by simp [StepR.syms]))), Nat.min_eq_left le]
+    · rw [at_, Nat.min_eq_right (by omega)]
   have K := truth_keeps yes off
-  have W := truth_within yes off at_ ge lt
-  have ended : LocEnded t lo hi k l (l.front.extend [.index t k]) := by
-    have h := LocEnded.extend (t := t) (lo := lo) (hi := hi) (k := k) l.front
+  have W : Within pr (truth tc w entry act) k lo hi low := by
+    apply truth_within yes off (by rw [at_]; exact le)
+    unfold low
+    split
+    · exact .inl ⟨rfl, by rw [at_]; assumption⟩
+    · exact .inr rfl
+  have ended : LocEnded t lo hi k low l (l.front.extend [.range t low k]) := by
+    have h := LocEnded.extend (t := t) (lo := lo) (hi := hi) (k := k) (low := low) l.front
     rwa [← eq] at h
-  refine ⟨w, l.front.extend [.index t k], fun i h => (off i (new i h)).symm,
-    (stands.same fun i h => (off i (newL i (inFront i h))).symm).snoc (by simp) (formed w k at_), ?_⟩
+  refine ⟨w, l.front.extend [.range t low k], fun i h => (off i (new i h)).symm,
+    (stands.same fun i h => (off i (newL i (inFront i h))).symm).snoc (by simp) (formed w low k lowVal at_), ?_⟩
   rcases judged with h | h
   · exact .inl (judgeLoc_ended K W silent ended (.refl r) (.inr rfl) newL newR h)
   · exact .inr (judgeLoc_ended K W silent (.refl r) ended (.inl rfl) newR newL h)
@@ -452,33 +436,33 @@ theorem judgeLoc_says {l r : Loc T} (h : judgeLoc tc pr l r = .disjoint) :
       · rw [ite_eq_right eq] at h ⊢
         exact (before_says (before_verdict h)).imp (fun h => ite_eq_left h) fun ⟨n, h⟩ => ⟨n, n, .inl h⟩
 
-/-- At each cut of a location's known prefix, what stands there or holds below
-the length encloses place `p`. -/
-def Around (tc : TypeCells T) (val : Valuation) (st : Store) (act : ActId) (l : Loc T) (p : Place) : Prop :=
+/-- Each known prefix encloses the selection, its base included. -/
+def Around (tc : TypeCells T) (val : Valuation) (st : Store) (act : ActId) (l : Loc T) (x : Sel) : Prop :=
   ∀ n, ∃ u, ((l.known.take n).Stands tc val st act u ∨ (l.known.take n).StandsBelow tc val st act u) ∧
-    Encloses (some u) (Sel.one p).places (Sel.one p).base?
+    Encloses (some u) x.places x.base?
 
-theorem encloses_place {u x : Sel} {p : Place} (h : Encloses (some u) x.places x.base?) (mem : p ∈ x.places) :
-    Encloses (some u) (Sel.one p).places (Sel.one p).base? := by
-  refine ⟨fun q hq => ?_, fun q hq => by cases hq⟩
-  rw [List.mem_singleton.mp hq]
-  exact h.1 p mem
-
-theorem around_stands {l : Loc T} {x : Sel} {p : Place} (h : LocStands tc val st act targets l x)
-    (mem : p ∈ x.places) : Around tc val st act l p := by
+theorem around_stands {l : Loc T} {x : Sel} (h : LocStands tc val st act targets l x) :
+    Around tc val st act l x := by
   intro n
   obtain ⟨u, hu, enc⟩ := h.cut n
-  exact ⟨u, .inl hu, encloses_place enc mem⟩
+  exact ⟨u, .inl hu, enc⟩
 
-theorem around_below {l : Loc T} {x : Sel} {p : Place} (h : l.belowLength tc val st act targets = some x)
-    (mem : p ∈ x.places) : Around tc val st act l p := by
+theorem around_below {l : Loc T} {x : Sel} (h : l.belowLength tc val st act targets = some x) :
+    Around tc val st act l x := by
   intro n
   obtain ⟨t, lo, hi, z, eq, stands, cut⟩ := below_parts h
-  obtain ⟨j, _, _, formed⟩ := range_element cut mem
-  obtain ⟨k, new⟩ := fresh_exists l.front.syms
+  obtain ⟨j, _, formed⟩ := range_clip cut
+  obtain ⟨k, new⟩ := fresh_exists (lo :: l.front.syms)
   let w : Valuation := fun i => if i = k then j else val i
-  have off : ∀ i ∈ l.front.syms, val i = w i := fun i m => (ite_eq_right (new i m)).symm
-  have there := (stands.same off).snoc (by simp) (formed w k (ite_eq_left rfl))
+  have off : ∀ i ∈ l.front.syms, val i = w i := fun i m => (ite_eq_right (new i (List.mem_cons_of_mem _ m))).symm
+  let low := if val lo ≤ j then lo else k
+  have hl : w low = min (val lo) j := by
+    unfold low
+    split
+    · rename_i le
+      exact (ite_eq_right (new lo List.mem_cons_self)).trans (Nat.min_eq_left le).symm
+    · exact (ite_eq_left rfl).trans (Nat.min_eq_right (by omega)).symm
+  have there := (stands.same off).snoc (by simp) (formed w low k hl (ite_eq_left rfl))
   obtain ⟨u, hu, enc⟩ := there.cut n
   generalize l.front = f at eq stands new off there hu
   subst eq
@@ -491,10 +475,10 @@ theorem around_below {l : Loc T} {x : Sel} {p : Place} (h : l.belowLength tc val
     obtain ⟨r, ss⟩ := q
     rcases Nat.lt_or_ge ss.length n with lt | le
     · refine ⟨x, .inr ⟨ss, t, lo, hi, z, ?_, ⟨stands.held, stands.select⟩, cut⟩,
-        encloses_place (encloses_self x) mem⟩
+        encloses_self x⟩
       show (ss ++ [StepR.range t lo hi]).take n = ss ++ [.range t lo hi]
       exact List.take_of_length_le (by simp only [List.length_append, List.length_cons, List.length_nil]; omega)
-    · have one : (Loc.extend (.path ⟨r, ss⟩) [.index t k]).known.take n = (⟨r, ss.take n⟩ : RPlace T) :=
+    · have one : (Loc.extend (.path ⟨r, ss⟩) [.range t low k]).known.take n = (⟨r, ss.take n⟩ : RPlace T) :=
         congrArg (RPlace.mk r) (List.take_append_of_le_length le)
       have two : (Loc.extend (.path ⟨r, ss⟩) [.range t lo hi]).known.take n = (⟨r, ss.take n⟩ : RPlace T) :=
         congrArg (RPlace.mk r) (List.take_append_of_le_length le)
@@ -564,37 +548,82 @@ theorem cut_syms {c r : Loc T} (h : c.CutOf r) : ∀ i ∈ c.syms, i ∈ r.syms 
       · exact List.mem_append_left _ m
       · exact List.mem_append_right _ (sub steps i m)
 
-/-- What the row says of an element of the first location, against the second
-and against a part of it. -/
-theorem byRow_apart (R : RowSays tc pr val st act) {l r : Loc T} {p : Place} (says : ByRow pr l r)
-    (around : Around tc val st act l p) :
-    (∀ q, Around tc val st act r q → p.overlaps q = false) ∧
-      ∀ c z, c.CutOf r → LocStands tc val st act targets c z → p.covers z.storage = false := by
+/-- Descend from the two prefixes actually compared by the caller. -/
+theorem byRow_apart (R : RowSays tc pr val st act) {l r : Loc T} {x : Sel} (says : ByRow pr l r)
+    (around : Around tc val st act l x) :
+    (∀ y, Around tc val st act r y → x.Apart y) ∧
+      ∀ c z, c.CutOf r → LocStands tc val st act targets c z → x.clears z := by
   obtain ⟨n, m, says⟩ := says
   obtain ⟨u, hu, enc⟩ := around n
   constructor
   · intro q other
     obtain ⟨v, hv, enc'⟩ := other m
-    exact (apart_under (x := .one p) (y := .one q) (R.apart says hu hv) enc enc').beside.1 p List.mem_cons_self q
-      List.mem_cons_self
+    exact apart_under (R.apart says hu hv) enc enc'
   · intro c z cut stands
-    have clear : (Sel.one p).clears z → p.covers z.storage = false := fun h =>
-      clears_places h p List.mem_cons_self
-    -- A part that goes at least as far as the second prefix lies under it.
-    have deep : c.known.take m = r.known.take m → p.covers z.storage = false := by
+    have deep : c.known.take m = r.known.take m → x.clears z := by
       intro same
       obtain ⟨v, hv, enc'⟩ := stands.cut m
       rw [same] at hv
-      exact clear (clears_of_apart (apart_under (x := .one p) (R.apart says hu (.inl hv)) enc enc'))
+      exact clears_of_apart (apart_under (R.apart says hu (.inl hv)) enc enc')
     rcases cut_known cut with same | ⟨k, rfl⟩
     · exact deep (by rw [same])
     · rcases Nat.le_total k m with le | le
-      · refine clear (clears_under (R.clears (k := k) says hu ?_) enc)
+      · refine clears_under (R.clears (k := k) says hu ?_) enc
         rw [ViewsProof.take_shorter _ le]
         exact ⟨stands.held, stands.select⟩
       · exact deep (ViewsProof.take_shorter _ le)
 
 /-! ## The judgment of a pair -/
+
+/-- The entire remaining range is apart, even if it has only a base. -/
+theorem below_selection (cells : LawfulCells tc) (held : heldWellFormed st act = true)
+    (yes : ∀ q, q.isApart = false → pr q = true → q.holds tc val entry act = true) (R : RowSays tc pr val st act)
+    {l r : Loc T} {x : Sel}
+    (judged : judgeLoc tc pr l r = .disjoint ∨ judgeLoc tc pr r l = .disjoint)
+    (below : l.belowLength tc val st act targets = some x) :
+    (∀ y, (LocStands tc val st act targets r y ∨ r.belowLength tc val st act targets = some y) → x.Apart y) ∧
+    ∀ c z, c.CutOf r → r.known.hasDeref = false → r.targetHeld tc val st act targets = true →
+      LocStands tc val st act targets c z → x.clears z := by
+  have silent : ∀ (pr : Query T → Bool) (p q : RPlace T), noApart pr (.apart p q) = false := fun _ _ _ => rfl
+  have split : (judgeLoc tc (noApart pr) l r = .disjoint ∨ judgeLoc tc (noApart pr) r l = .disjoint) ∨
+      ByRow pr l r := by
+    rcases judged with h | h
+    · exact (judgeLoc_says h).imp .inl id
+    · exact (judgeLoc_says h).imp .inr fun ⟨n, m, h⟩ => ⟨m, n, h.symm⟩
+  rcases split with judged | says
+  · have yes' : ∀ q, q.isApart = false → noApart pr q = true → q.holds tc val entry act = true :=
+      fun q no h => yes q no (Bool.and_eq_true_iff.mp h).2
+    obtain ⟨w, l', same, stands, judged⟩ := clipped yes' (silent pr) judged below
+    have sameR : ∀ i ∈ r.syms, val i = w i := fun i h => same i (List.mem_append_right _ h)
+    constructor
+    · intro y hy
+      rcases hy with hy | hy
+      · have hy := hy.same sameR
+        have facts := truth_facts (val := w) (entry := entry) cells held
+        have apart : x.Apart y := by
+          rcases judged with h | h
+          · exact ViewsProof.locationsApart facts h stands.held hy.held stands.target hy.target stands.select hy.select
+          · exact (ViewsProof.locationsApart facts h hy.held stands.held hy.target stands.target hy.select
+              stands.select).swap
+        exact apart
+      · obtain ⟨w', r', same', other, judged⟩ := clipped (val := w) (pr := truth tc w entry act)
+          (fun q _ h => (Bool.and_eq_true_iff.mp h).2) (fun _ _ => rfl) judged.symm (below_same hy sameR)
+        have stands := stands.same fun i h => same' i (List.mem_append_right _ h)
+        have facts := truth_facts (val := w') (entry := entry) cells held
+        have apart : x.Apart y := by
+          rcases judged with h | h
+          · exact (ViewsProof.locationsApart facts h other.held stands.held other.target stands.target other.select
+              stands.select).swap
+          · exact ViewsProof.locationsApart facts h stands.held other.held stands.target other.target stands.select
+              other.select
+        exact apart
+    · intro c z cut resolved target hz
+      have hz := hz.same fun i h => sameR i (cut_syms cut i h)
+      exact ViewsProof.cutClears (truth_facts (val := w) (entry := entry) cells held) truth_clear judged.symm cut resolved
+        (targetHeld_same sameR target) hz.held hz.target stands.held stands.target hz.select stands.select
+  · obtain ⟨others, parts⟩ := byRow_apart (targets := targets) R says (around_below below)
+    exact ⟨fun y hy => others y (hy.elim around_stands around_below),
+      fun c z cut _ _ hz => parts c z cut hz⟩
 
 /-- Of a pair the judgment separates in one order or the other, an element a
 range of the first location has below the length is apart from what the second
@@ -609,47 +638,9 @@ theorem below_apart (cells : LawfulCells tc) (held : heldWellFormed st act = tru
       p.overlaps q = false) ∧
     ∀ c z, c.CutOf r → r.known.hasDeref = false → r.targetHeld tc val st act targets = true →
       LocStands tc val st act targets c z → p.covers z.storage = false := by
-  have silent : ∀ (pr : Query T → Bool) (p q : RPlace T), noApart pr (.apart p q) = false := fun _ _ _ => rfl
-  have split : (judgeLoc tc (noApart pr) l r = .disjoint ∨ judgeLoc tc (noApart pr) r l = .disjoint) ∨
-      ByRow pr l r := by
-    rcases judged with h | h
-    · exact (judgeLoc_says h).imp .inl id
-    · exact (judgeLoc_says h).imp .inr fun ⟨n, m, h⟩ => ⟨m, n, h.symm⟩
-  rcases split with judged | says
-  · have yes' : ∀ q, q.isApart = false → noApart pr q = true → q.holds tc val entry act = true :=
-      fun q no h => yes q no (Bool.and_eq_true_iff.mp h).2
-    obtain ⟨w, l', same, stands, judged⟩ := element yes' (silent pr) judged below mem
-    have sameR : ∀ i ∈ r.syms, val i = w i := fun i h => same i (List.mem_append_right _ h)
-    constructor
-    · intro y hy q hq
-      rcases hy with hy | hy
-      · have hy := hy.same sameR
-        have facts := truth_facts (val := w) (entry := entry) cells held
-        have apart : (Sel.one p).Apart y := by
-          rcases judged with h | h
-          · exact ViewsProof.locationsApart facts h stands.held hy.held stands.target hy.target stands.select hy.select
-          · exact (ViewsProof.locationsApart facts h hy.held stands.held hy.target stands.target hy.select
-              stands.select).swap
-        exact apart.beside.1 p List.mem_cons_self q hq
-      · obtain ⟨w', r', same', other, judged⟩ := element (val := w) (pr := truth tc w entry act)
-          (fun q _ h => (Bool.and_eq_true_iff.mp h).2) (fun _ _ => rfl) judged.symm (below_same hy sameR) hq
-        have stands := stands.same fun i h => same' i (List.mem_append_right _ h)
-        have facts := truth_facts (val := w') (entry := entry) cells held
-        have apart : (Sel.one p).Apart (.one q) := by
-          rcases judged with h | h
-          · exact (ViewsProof.locationsApart facts h other.held stands.held other.target stands.target other.select
-              stands.select).swap
-          · exact ViewsProof.locationsApart facts h stands.held other.held stands.target other.target stands.select
-              other.select
-        exact apart.beside.1 p List.mem_cons_self q List.mem_cons_self
-    · intro c z cut resolved target hz
-      have hz := hz.same fun i h => sameR i (cut_syms cut i h)
-      exact clears_places (ViewsProof.cutClears (truth_facts (val := w) (entry := entry) cells held) truth_clear judged.symm cut resolved
-        (targetHeld_same sameR target) hz.held hz.target stands.held stands.target hz.select stands.select) p
-        List.mem_cons_self
-  · obtain ⟨others, parts⟩ := byRow_apart (targets := targets) R says (around_below below mem)
-    exact ⟨fun y hy q hq => others q (hy.elim (around_stands · hq) (around_below · hq)),
-      fun c z cut _ _ hz => parts c z cut hz⟩
+  obtain ⟨apart, clear⟩ := below_selection cells held yes R judged below
+  exact ⟨fun y hy => (apart y hy).beside.1 p mem,
+    fun c z cut nd target hz => clears_places (clear c z cut nd target hz) p mem⟩
 
 end CallProof
 end Kernel

@@ -1,19 +1,16 @@
 import Whitefoot.OwnProofs.RowCuts
 
 /-!
-# A verdict on a range is one on each element of it [OWN-7]
+# A verdict on a range also holds on its remaining interval [OWN-7]
 
-`judgeLoc_ended`: where the judgment separates two locations of which one ends
-in a range, it separates them too when that range is replaced by one of its
-elements, the element's index being a value no step of the two locations
-captured. `Keeps` is what the answers for the new pair keep of those for the
-old one, and `Within` what they say of the new index.
+Only the terminal range changes. Its upper end is a fresh symbol, and
+the lower end stays fixed unless the new interval is empty.
 -/
 
 namespace Kernel
 namespace CallProof
 
-variable {T : Type} {tc : TypeCells T} {pr pr' : Query T → Bool} {k lo hi : Sym} {t : T}
+variable {T : Type} {tc : TypeCells T} {pr pr' : Query T → Bool} {k lo hi low : Sym} {t : T}
 
 /-! ## Values no step captured -/
 
@@ -74,14 +71,11 @@ structure Keeps (pr pr' : Query T → Bool) (k : Sym) : Prop where
   ltLen : ∀ i (b : RPlace T), i ≠ k → Fresh k b.steps → pr (.ltLen i b) = true → pr' (.ltLen i b) = true
   leLen : ∀ i (b : RPlace T), i ≠ k → Fresh k b.steps → pr (.leLen i b) = true → pr' (.leLen i b) = true
 
-/-- `pr'` places `k` from `lo` up to `hi`, as far as `pr` compares either end
-with another value or with a length. -/
-structure Within (pr pr' : Query T → Bool) (k lo hi : Sym) : Prop where
-  order : pr (.le hi lo) = false
-  above : ∀ i, i ≠ k → pr (.le hi i) = true → pr' (.lt k i) = true
-  start : ∀ i, i ≠ k → pr (.le i lo) = true → pr' (.le i k) = true
-  under : ∀ i, i ≠ k → pr (.lt i lo) = true → pr' (.lt i k) = true
-  inside : ∀ b : RPlace T, Fresh k b.steps → pr (.leLen hi b) = true → pr' (.ltLen k b) = true
+/-- The interval is empty or keeps its start and ends no later. -/
+def Within (pr pr' : Query T → Bool) (k lo hi low : Sym) : Prop :=
+  pr' (.le k low) = true ∨ (low = lo ∧ pr (.le hi lo) = false ∧
+    (∀ i, i ≠ k → pr (.le hi i) = true → pr' (.le k i) = true) ∧
+    ∀ b : RPlace T, Fresh k b.steps → pr (.leLen hi b) = true → pr' (.leLen k b) = true)
 
 theorem provedNe_keeps (K : Keeps pr pr' k) {i j : Sym} (hi : i ≠ k) (hj : j ≠ k) (h : provedNe pr i j = true) :
     provedNe pr' i j = true := by
@@ -110,23 +104,6 @@ theorem indexApart_keeps (K : Keeps pr pr' k) {i a b : Sym} (hi : i ≠ k) (ha :
   rcases h with (h | h) | h
   · exact .inl (.inl (K.lt _ _ hi ha h))
   · exact .inl (.inr (K.le _ _ hb hi h))
-  · exact .inr (K.le _ _ hb ha h)
-
-/-- An index the range is apart from is another index than the element's. -/
-theorem index_within (W : Within pr pr' k lo hi) {i : Sym} (hi' : i ≠ k) (h : indexApart pr i lo hi = true) :
-    pr' (.lt i k) = true ∨ pr' (.lt k i) = true := by
-  unfold indexApart at h
-  rw [W.order, Bool.or_false, Bool.or_eq_true] at h
-  exact h.imp (W.under i hi') (W.above i hi')
-
-/-- A range the first range is apart from does not hold the element. -/
-theorem range_within (K : Keeps pr pr' k) (W : Within pr pr' k lo hi) {a b : Sym} (ha : a ≠ k) (hb : b ≠ k)
-    (h : pr (.le hi a) = true ∨ pr (.le b lo) = true ∨ pr (.le b a) = true) : indexApart pr' k a b = true := by
-  unfold indexApart
-  simp only [Bool.or_eq_true]
-  rcases h with h | h | h
-  · exact .inl (.inl (W.above a ha h))
-  · exact .inl (.inr (W.start b hb h))
   · exact .inr (K.le _ _ hb ha h)
 
 /-! ## One position -/
@@ -239,34 +216,32 @@ theorem stepJudge_keeps (K : Keeps pr pr' k) {base : RPlace T} {a b : StepR T} (
   | _ => cases b <;> first | exact .inl rfl | exact .inr (.inl rfl)
 
 omit [DecidableEq T] in
-theorem provedNe_lt {i j : Sym} (h : pr' (.lt i j) = true ∨ pr' (.lt j i) = true) : provedNe pr' i j = true := by
-  unfold provedNe
-  simp only [Bool.or_eq_true]
-  exact h.elim (fun h => .inl (.inr h)) .inr
-
-omit [DecidableEq T] in
-theorem partRange_within (W : Within pr pr' k lo hi) {base : RPlace T} {w : WinPart} (fresh : Fresh k base.steps)
-    (h : partRange pr base w lo hi = .separates) : partIndex pr' base w k = .separates := by
-  have says : (pr (.leLen hi base) || pr (.le hi lo)) = true → pr' (.ltLen k base) = true := by
-    rw [W.order, Bool.or_false]
-    exact W.inside base fresh
+theorem partRange_within (W : Within pr pr' k lo hi low) {base : RPlace T} {w : WinPart} (fresh : Fresh k base.steps)
+    (h : partRange pr base w lo hi = .separates) : partRange pr' base w low k = .separates := by
+  have says : (pr (.leLen hi base) || pr (.le hi lo)) = true →
+      (pr' (.leLen k base) || pr' (.le k low)) = true := by
+    intro old
+    rcases W with empty | ⟨rfl, order, _, bound⟩
+    · simp [empty]
+    · rw [order, Bool.or_false] at old
+      simp [bound base fresh old]
   cases w with
   | next => exact ite_eq_left (says (separates_if h))
   | free => exact ite_eq_left (says (separates_if h))
   | last => cases (show PosV.overlaps = .separates from h)
   | filled => cases (show PosV.overlaps = .separates from h)
 
-/-- A step the range is separate from, the element is too. -/
-theorem stepJudge_left (K : Keeps pr pr' k) (W : Within pr pr' k lo hi) {base : RPlace T} {b : StepR T}
+theorem stepJudge_left (K : Keeps pr pr' k) (W : Within pr pr' k lo hi low) {base : RPlace T} {b : StepR T}
+    (fa : ∀ i ∈ (StepR.range t lo hi).syms, i ≠ k)
     (fb : ∀ i ∈ b.syms, i ≠ k) (fresh : Fresh k base.steps)
     (h : stepJudge tc pr base (.range t lo hi) b = .separates) :
-    stepJudge tc pr' base (.index t k) b = .separates := by
+    stepJudge tc pr' base (.range t low k) b = .separates := by
   unfold stepJudge at h ⊢
   by_cases e : (StepR.range t lo hi == b) = true
   · rw [ite_eq_left e] at h
     cases h
   rw [ite_eq_right e] at h
-  have e' : ¬ (StepR.index t k == b) = true := by
+  have e' : ¬ (StepR.range t low k == b) = true := by
     intro x
     have x := beq_iff_eq.mp x
     subst x
@@ -276,49 +251,64 @@ theorem stepJudge_left (K : Keeps pr pr' k) (W : Within pr pr' k lo hi) {base : 
   · rw [ite_eq_left d] at h
     cases h
   rw [ite_eq_right d] at h
-  have d' : ¬ typesDiffer (.index t k) b = true := d
+  have d' : ¬ typesDiffer (.range t low k) b = true := d
   rw [ite_eq_right d']
   by_cases s : ((StepR.range t lo hi).isSlot && b.isSlot &&
       !((StepR.range t lo hi).injectiveIn tc && base.elemsDistinct tc)) = true
   · rw [ite_eq_left s] at h
     cases h
   rw [ite_eq_right s] at h
-  have s' : ¬ ((StepR.index t k).isSlot && b.isSlot &&
-      !((StepR.index t k).injectiveIn tc && base.elemsDistinct tc)) = true := s
+  have s' : ¬ ((StepR.range t low k).isSlot && b.isSlot &&
+      !((StepR.range t low k).injectiveIn tc && base.elemsDistinct tc)) = true := s
   rw [ite_eq_right s']
   clear e e' d d' s'
   cases b with
   | index u i =>
-    have ne := provedNe_lt (index_within W (fb i (by simp [StepR.syms])) (separates_if h)).symm
-    have inj : (tc.subscript t).injective = true := by
-      cases c : (tc.subscript t).injective with
-      | true => rfl
-      | false => exact absurd (by simp [StepR.isSlot, StepR.injectiveIn, StepR.baseTy?, c]) s
-    show indexPair tc pr' t k i = .separates
-    unfold indexPair
-    rw [ite_eq_left inj, ite_eq_left ne]
+    apply ite_eq_left
+    have old := separates_if h
+    unfold indexApart at old ⊢
+    rcases W with empty | ⟨eq, order, above, _⟩
+    · simp [empty]
+    · subst low
+      rw [order, Bool.or_false, Bool.or_eq_true] at old
+      simp only [Bool.or_eq_true]
+      exact .inl (old.imp (K.lt _ _ (fb i (by simp [StepR.syms])) (fa lo (by simp [StepR.syms])))
+        (above i (fb i (by simp [StepR.syms]))))
   | range u a b =>
-    have says := separates_if h
-    unfold rangesApart at says
-    rw [W.order, Bool.or_false] at says
-    simp only [Bool.or_eq_true] at says
-    exact ite_eq_left (range_within K W (fb a (by simp [StepR.syms])) (fb b (by simp [StepR.syms]))
-      (or_assoc.mp says))
+    apply ite_eq_left
+    have old := separates_if h
+    unfold rangesApart at old ⊢
+    rcases W with empty | ⟨eq, order, above, _⟩
+    · simp [empty]
+    · subst low
+      have na := fb a (by simp [StepR.syms])
+      have nb := fb b (by simp [StepR.syms])
+      have nl := fa lo (by simp [StepR.syms])
+      simp only [Bool.or_eq_true, order, Bool.false_eq_true, or_false] at old
+      simp only [Bool.or_eq_true]
+      have one := above a na
+      have two := K.le b lo nb nl
+      have three := K.le b a nb na
+      rcases old with (o | o) | o
+      · exact .inl (.inl (.inl (one o)))
+      · exact .inl (.inl (.inr (two o)))
+      · exact .inr (three o)
   | part u w => exact partRange_within W fresh h
   | measure m => exact h
   | _ => cases (show PosV.overlaps = .separates from h)
 
 /-- The same with the range second. -/
-theorem stepJudge_right (K : Keeps pr pr' k) (W : Within pr pr' k lo hi) {base : RPlace T} {b : StepR T}
+theorem stepJudge_right (K : Keeps pr pr' k) (W : Within pr pr' k lo hi low) {base : RPlace T} {b : StepR T}
+    (fa : ∀ i ∈ (StepR.range t lo hi).syms, i ≠ k)
     (fb : ∀ i ∈ b.syms, i ≠ k) (fresh : Fresh k base.steps)
     (h : stepJudge tc pr base b (.range t lo hi) = .separates) :
-    stepJudge tc pr' base b (.index t k) = .separates := by
+    stepJudge tc pr' base b (.range t low k) = .separates := by
   unfold stepJudge at h ⊢
   by_cases e : (b == StepR.range t lo hi) = true
   · rw [ite_eq_left e] at h
     cases h
   rw [ite_eq_right e] at h
-  have e' : ¬ (b == StepR.index t k) = true := by
+  have e' : ¬ (b == StepR.range t low k) = true := by
     intro x
     have x := beq_iff_eq.mp x
     subst x
@@ -328,34 +318,46 @@ theorem stepJudge_right (K : Keeps pr pr' k) (W : Within pr pr' k lo hi) {base :
   · rw [ite_eq_left d] at h
     cases h
   rw [ite_eq_right d] at h
-  have d' : ¬ typesDiffer b (.index t k) = true := d
+  have d' : ¬ typesDiffer b (.range t low k) = true := d
   rw [ite_eq_right d']
   by_cases s : (b.isSlot && (StepR.range t lo hi).isSlot && !(b.injectiveIn tc && base.elemsDistinct tc)) = true
   · rw [ite_eq_left s] at h
     cases h
   rw [ite_eq_right s] at h
-  have s' : ¬ (b.isSlot && (StepR.index t k).isSlot && !(b.injectiveIn tc && base.elemsDistinct tc)) = true := s
+  have s' : ¬ (b.isSlot && (StepR.range t low k).isSlot && !(b.injectiveIn tc && base.elemsDistinct tc)) = true := s
   rw [ite_eq_right s']
   clear e e' d d' s'
   cases b with
   | index u i =>
-    have ne := provedNe_lt (index_within W (fb i (by simp [StepR.syms])) (separates_if h))
-    have inj : (tc.subscript u).injective = true := by
-      cases c : (tc.subscript u).injective with
-      | true => rfl
-      | false => exact absurd (by simp [StepR.isSlot, StepR.injectiveIn, StepR.baseTy?, c]) s
-    show indexPair tc pr' u i k = .separates
-    unfold indexPair
-    rw [ite_eq_left inj, ite_eq_left ne]
+    apply ite_eq_left
+    have old := separates_if h
+    unfold indexApart at old ⊢
+    rcases W with empty | ⟨eq, order, above, _⟩
+    · simp [empty]
+    · subst low
+      rw [order, Bool.or_false, Bool.or_eq_true] at old
+      simp only [Bool.or_eq_true]
+      exact .inl (old.imp (K.lt _ _ (fb i (by simp [StepR.syms])) (fa lo (by simp [StepR.syms])))
+        (above i (fb i (by simp [StepR.syms]))))
   | range u a b =>
-    have says := separates_if h
-    unfold rangesApart at says
-    simp only [Bool.or_eq_true, W.order, Bool.false_eq_true, or_false] at says
-    refine ite_eq_left (range_within K W (fb a (by simp [StepR.syms])) (fb b (by simp [StepR.syms])) ?_)
-    rcases says with (says | says) | says
-    · exact .inr (.inl says)
-    · exact .inl says
-    · exact .inr (.inr says)
+    apply ite_eq_left
+    have old := separates_if h
+    unfold rangesApart at old ⊢
+    rcases W with empty | ⟨eq, order, above, _⟩
+    · simp [empty]
+    · subst low
+      have na := fb a (by simp [StepR.syms])
+      have nb := fb b (by simp [StepR.syms])
+      have nl := fa lo (by simp [StepR.syms])
+      simp only [Bool.or_eq_true, order, Bool.false_eq_true, or_false] at old
+      simp only [Bool.or_eq_true]
+      have one := above a na
+      have two := K.le b lo nb nl
+      have three := K.le b a nb na
+      rcases old with (o | o) | o
+      · exact .inl (.inl (.inl (two o)))
+      · exact .inl (.inl (.inr (one o)))
+      · exact .inl (.inr (three o))
   | part u w => exact partRange_within W fresh h
   | measure m => exact h
   | _ => cases (show PosV.overlaps = .separates from h)
@@ -363,22 +365,22 @@ theorem stepJudge_right (K : Keeps pr pr' k) (W : Within pr pr' k lo hi) {base :
 /-! ## A path with its last range replaced -/
 
 /-- The second list of steps is the first, or the first with the range it ends
-in replaced by an index. -/
-inductive Ended (t : T) (lo hi k : Sym) : List (StepR T) → List (StepR T) → Prop
-  | refl (ss : List (StepR T)) : Ended t lo hi k ss ss
-  | last : Ended t lo hi k [.range t lo hi] [.index t k]
-  | cons (a : StepR T) {ss us : List (StepR T)} : Ended t lo hi k ss us → Ended t lo hi k (a :: ss) (a :: us)
+in shortened. -/
+inductive Ended (t : T) (lo hi k low : Sym) : List (StepR T) → List (StepR T) → Prop
+  | refl (ss : List (StepR T)) : Ended t lo hi k low ss ss
+  | last : Ended t lo hi k low [.range t lo hi] [.range t low k]
+  | cons (a : StepR T) {ss us : List (StepR T)} : Ended t lo hi k low ss us → Ended t lo hi k low (a :: ss) (a :: us)
 
 omit [DecidableEq T] in
 theorem Ended.append (front : List (StepR T)) :
-    Ended t lo hi k (front ++ [.range t lo hi]) (front ++ [.index t k]) := by
+    Ended t lo hi k low (front ++ [.range t lo hi]) (front ++ [.range t low k]) := by
   induction front with
   | nil => exact .last
   | cons a front ih => exact .cons a ih
 
 omit [DecidableEq T] in
-theorem Ended.take {ss us : List (StepR T)} (h : Ended t lo hi k ss us) (n : Nat) :
-    Ended t lo hi k (ss.take n) (us.take n) := by
+theorem Ended.take {ss us : List (StepR T)} (h : Ended t lo hi k low ss us) (n : Nat) :
+    Ended t lo hi k low (ss.take n) (us.take n) := by
   induction h generalizing n with
   | refl ss => exact .refl _
   | last =>
@@ -395,22 +397,22 @@ theorem Ended.take {ss us : List (StepR T)} (h : Ended t lo hi k ss us) (n : Nat
       exact .cons a (ih n)
 
 omit [DecidableEq T] in
-theorem Ended.length {ss us : List (StepR T)} (h : Ended t lo hi k ss us) : us.length = ss.length := by
+theorem Ended.length {ss us : List (StepR T)} (h : Ended t lo hi k low ss us) : us.length = ss.length := by
   induction h with
   | refl => rfl
   | last => rfl
   | cons a _ ih => simp only [List.length_cons, ih]
 
 omit [DecidableEq T] in
-theorem Ended.deref {ss us : List (StepR T)} (h : Ended t lo hi k ss us) : .deref ∈ us ↔ .deref ∈ ss := by
+theorem Ended.deref {ss us : List (StepR T)} (h : Ended t lo hi k low ss us) : .deref ∈ us ↔ .deref ∈ ss := by
   induction h with
   | refl => exact Iff.rfl
   | last => simp
   | cons a _ ih => simp only [List.mem_cons, ih]
 
 omit [DecidableEq T] in
-theorem Ended.head {a : StepR T} {ss us : List (StepR T)} (h : Ended t lo hi k (a :: ss) us) :
-    (∃ us', us = a :: us' ∧ Ended t lo hi k ss us') ∨ (a = .range t lo hi ∧ ss = [] ∧ us = [.index t k]) := by
+theorem Ended.head {a : StepR T} {ss us : List (StepR T)} (h : Ended t lo hi k low (a :: ss) us) :
+    (∃ us', us = a :: us' ∧ Ended t lo hi k low ss us') ∨ (a = .range t lo hi ∧ ss = [] ∧ us = [.range t low k]) := by
   cases h with
   | refl => exact .inl ⟨ss, rfl, .refl _⟩
   | last => exact .inr ⟨rfl, rfl, rfl⟩
@@ -426,9 +428,9 @@ theorem nil_right {as : List (StepR T)} {base : RPlace T} {same : Bool}
 
 /-- Two lists of steps the judgment separates, it separates with the range one
 of them ends in replaced. -/
-theorem judgeSteps_ended (K : Keeps pr pr' k) (W : Within pr pr' k lo hi) :
-    ∀ (as bs as' bs' : List (StepR T)) (base : RPlace T) (same same' : Bool), Ended t lo hi k as as' →
-      Ended t lo hi k bs bs' → (as' = as ∨ bs' = bs) → Fresh k as → Fresh k bs → Fresh k base.steps →
+theorem judgeSteps_ended (K : Keeps pr pr' k) (W : Within pr pr' k lo hi low) :
+    ∀ (as bs as' bs' : List (StepR T)) (base : RPlace T) (same same' : Bool), Ended t lo hi k low as as' →
+      Ended t lo hi k low bs bs' → (as' = as ∨ bs' = bs) → Fresh k as → Fresh k bs → Fresh k base.steps →
       judgeSteps tc pr base as bs same = .disjoint → judgeSteps tc pr' base as' bs' same' = .disjoint
   | [], _, _, _, _, _, _, _, _, _, _, _, _, h => (nil_left h).elim
   | _ :: _, [], _, _, _, _, _, _, _, _, _, _, _, h => (nil_right h).elim
@@ -476,7 +478,7 @@ theorem judgeSteps_ended (K : Keeps pr pr' k) (W : Within pr pr' k lo hi) :
           rw [e] at h
           exact (nil_right h).elim
         | separates =>
-          simp only [judgeSteps, stepJudge_right K W ha fresh e]
+          simp only [judgeSteps, stepJudge_right K W hb ha fresh e]
         | overlaps =>
           rw [e] at h
           cases h
@@ -490,12 +492,12 @@ theorem judgeSteps_ended (K : Keeps pr pr' k) (W : Within pr pr' k lo hi) :
         rw [e] at h
         exact (nil_left h).elim
       | separates =>
-        simp only [judgeSteps, stepJudge_left K W hb fresh e]
+        simp only [judgeSteps, stepJudge_left K W ha hb fresh e]
       | overlaps =>
         rw [e] at h
         cases h
 
-theorem hasDeref_ended {p p' : RPlace T} (h : Ended t lo hi k p.steps p'.steps) :
+theorem hasDeref_ended {p p' : RPlace T} (h : Ended t lo hi k low p.steps p'.steps) :
     p'.hasDeref = p.hasDeref := by
   unfold RPlace.hasDeref
   rw [Bool.eq_iff_iff, List.contains_iff_mem, List.contains_iff_mem]
@@ -503,9 +505,9 @@ theorem hasDeref_ended {p p' : RPlace T} (h : Ended t lo hi k p.steps p'.steps) 
 
 /-- The judgment of two places, of answers that say nothing of whether two
 places are apart. -/
-theorem judge_ended (K : Keeps pr pr' k) (W : Within pr pr' k lo hi) (silent : ∀ p q, pr (.apart p q) = false)
-    {p p' q q' : RPlace T} (rp : p'.root = p.root) (rq : q'.root = q.root) (ep : Ended t lo hi k p.steps p'.steps)
-    (eq : Ended t lo hi k q.steps q'.steps) (one : p'.steps = p.steps ∨ q'.steps = q.steps) (fp : Fresh k p.steps)
+theorem judge_ended (K : Keeps pr pr' k) (W : Within pr pr' k lo hi low) (silent : ∀ p q, pr (.apart p q) = false)
+    {p p' q q' : RPlace T} (rp : p'.root = p.root) (rq : q'.root = q.root) (ep : Ended t lo hi k low p.steps p'.steps)
+    (eq : Ended t lo hi k low q.steps q'.steps) (one : p'.steps = p.steps ∨ q'.steps = q.steps) (fp : Fresh k p.steps)
     (fq : Fresh k q.steps) (h : judge tc pr p q = .disjoint) : judge tc pr' p' q' = .disjoint := by
   unfold judge at h ⊢
   rw [rp, rq]
@@ -522,9 +524,9 @@ theorem judge_ended (K : Keeps pr pr' k) (W : Within pr pr' k lo hi) (silent : �
     · rw [ite_eq_right apart, silent] at h
       cases h
 
-theorem separatedBefore_ended (K : Keeps pr pr' k) (W : Within pr pr' k lo hi)
+theorem separatedBefore_ended (K : Keeps pr pr' k) (W : Within pr pr' k lo hi low)
     (silent : ∀ p q, pr (.apart p q) = false) {p p' q q' : RPlace T} (rp : p'.root = p.root) (rq : q'.root = q.root)
-    (ep : Ended t lo hi k p.steps p'.steps) (eq : Ended t lo hi k q.steps q'.steps)
+    (ep : Ended t lo hi k low p.steps p'.steps) (eq : Ended t lo hi k low q.steps q'.steps)
     (one : p'.steps = p.steps ∨ q'.steps = q.steps) (fp : Fresh k p.steps) (fq : Fresh k q.steps)
     (h : separatedBefore tc pr p q = true) : separatedBefore tc pr' p' q' = true := by
   unfold separatedBefore at h ⊢
@@ -535,22 +537,21 @@ theorem separatedBefore_ended (K : Keeps pr pr' k) (W : Within pr pr' k lo hi)
   exact judge_ended (p := p.take _) (q := q.take _) K W silent rp rq (ep.take _) (eq.take _)
     (one.imp (congrArg (List.take _)) (congrArg (List.take _))) (fp.take _) (fq.take _) (beq_iff_eq.mp judged)
 
-/-- The second location is the first with the range it ends in replaced by an
-index, or the first itself. -/
-def LocEnded (t : T) (lo hi k : Sym) : Loc T → Loc T → Prop
-  | .path p, .path p' => p'.root = p.root ∧ Ended t lo hi k p.steps p'.steps
-  | .cover a u s _, .cover a' u' s' _ => a' = a ∧ u' = u ∧ Ended t lo hi k s s'
+/-- The second location is the first with the range it ends in shortened, or the first itself. -/
+def LocEnded (t : T) (lo hi k low : Sym) : Loc T → Loc T → Prop
+  | .path p, .path p' => p'.root = p.root ∧ Ended t lo hi k low p.steps p'.steps
+  | .cover a u s _, .cover a' u' s' _ => a' = a ∧ u' = u ∧ Ended t lo hi k low s s'
   | _, _ => False
 
 omit [DecidableEq T] in
-theorem LocEnded.refl (l : Loc T) : LocEnded t lo hi k l l := by
+theorem LocEnded.refl (l : Loc T) : LocEnded t lo hi k low l l := by
   cases l with
   | path p => exact ⟨rfl, .refl _⟩
   | cover a u s m => exact ⟨rfl, rfl, .refl _⟩
 
 omit [DecidableEq T] in
 theorem LocEnded.extend (l : Loc T) :
-    LocEnded t lo hi k (l.extend [.range t lo hi]) (l.extend [.index t k]) := by
+    LocEnded t lo hi k low (l.extend [.range t lo hi]) (l.extend [.range t low k]) := by
   cases l with
   | path p => exact ⟨rfl, .append _⟩
   | cover a u s m => exact ⟨rfl, rfl, .append _⟩
@@ -574,9 +575,9 @@ theorem before_verdict {c : Bool} (h : (if c = true then PathVerdict.disjoint el
   | false => cases h
 
 /-- Two locations the judgment separates, it separates with the range one of
-them ends in replaced by an element of it. -/
-theorem judgeLoc_ended (K : Keeps pr pr' k) (W : Within pr pr' k lo hi) (silent : ∀ p q, pr (.apart p q) = false)
-    {l l' r r' : Loc T} (el : LocEnded t lo hi k l l') (er : LocEnded t lo hi k r r') (one : l' = l ∨ r' = r)
+them ends in shortened. -/
+theorem judgeLoc_ended (K : Keeps pr pr' k) (W : Within pr pr' k lo hi low) (silent : ∀ p q, pr (.apart p q) = false)
+    {l l' r r' : Loc T} (el : LocEnded t lo hi k low l l') (er : LocEnded t lo hi k low r r') (one : l' = l ∨ r' = r)
     (fl : ∀ i ∈ l.syms, i ≠ k) (fr : ∀ i ∈ r.syms, i ≠ k) (h : judgeLoc tc pr l r = .disjoint) :
     judgeLoc tc pr' l' r' = .disjoint := by
   obtain ⟨kl, sl⟩ := loc_fresh fl
