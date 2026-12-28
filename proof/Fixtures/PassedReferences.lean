@@ -423,13 +423,13 @@ def arrayTable (recorded : Option Bool) : Except String Bool := do
   let [("run", ty, true)] := sig.params | throw "no run parameter"
   let σ := tracedOf (typeDeclsOf tree)
   let some referent := σ.referent ty | throw "no referent"
-  return parameterRunMatches (σ.element referent).isSome (sig.ranges.lookup "run") recorded
+  return parameterRunMatches (σ.element referent).isSome (σ.entryElement referent).isSome (sig.ranges.lookup "run") recorded
 
 #eval expectRun "inconsistent array table" Bool.not (arrayTable (some false))
 #eval expectRun "ordinary array table" id (arrayTable none)
-#guard !parameterRunMatches true none (some false)
-#guard parameterRunMatches false none (some true)
-#guard !parameterRunMatches true (some .run) none
+#guard !parameterRunMatches true false none (some false)
+#guard parameterRunMatches false false none (some true)
+#guard !parameterRunMatches true false (some .run) none
 
 open OwnFixture in
 /-- An ordinary call starts at its first parameter. An update has
@@ -449,17 +449,19 @@ def offsetCheck (update : Bool) (rangeName : String) : Bool :=
 #guard !offsetCheck false "other"
 
 /-- The table forgets which of the two unkeyed modes was written.
-The entry must retain that distinction. -/
-def writtenMode (ty : String) (mode : RangeMode) : Bool := Id.run do
+The entry must retain that distinction. The table does tell a map's
+selected entries from either. -/
+def writtenMode (ty : String) (mode : RangeMode) (entries : Bool) : Bool := Id.run do
   let some tree := treeOf (program (runDecl.replace "&[u64]" ty) []) | return false
   let some decl := (readSource tree).decls.find? (fun d =>
     d.prod == "fn_decl" && (readFn d).name == "first") | return false
   let written := (writtenRanges decl).lookup "run"
-  return written == some mode && parameterRunMatches true written (some false) &&
-    !parameterRunMatches true written none && !parameterRunMatches true written (some true)
+  return written == some mode && parameterRunMatches true entries written (some entries) &&
+    !parameterRunMatches true entries written none && !parameterRunMatches true entries written (some !entries)
 
-#guard writtenMode "&[u64]" .contiguous
-#guard writtenMode "&Run<u64>" .run
+#guard writtenMode "&[u64]" .contiguous false
+#guard writtenMode "&Run<u64>" .run false
+#guard writtenMode "&Entries<u8>" .run true
 
 /-- Check the declaration and argument equations and the element test
 in TypesRead.runs. Do not infer the rest of DescribePremises from this. -/

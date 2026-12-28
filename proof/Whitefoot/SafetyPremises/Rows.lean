@@ -7,11 +7,12 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
 
 /-! ## The other reasons a row gives -/
 
-/-- At a referent with elements the table distinguishes an unkeyed
-range from an ordinary reference. A declaration retains the precise
+/-- At a referent with elements the table distinguishes a range from an
+ordinary reference, and says of a range whether its elements are the
+selected entries of a map (`entries`). A declaration retains the precise
 range kind. No condition here classifies a type without elements. -/
-def parameterRunMatches (elements : Bool) (mode : Option RangeMode) (recorded : Option Bool) : Bool :=
-  !elements || recorded == (if mode.isSome then some false else none)
+def parameterRunMatches (elements entries : Bool) (mode : Option RangeMode) (recorded : Option Bool) : Bool :=
+  !elements || recorded == (if mode.isSome then some entries else none)
 
 /-- The two readings of the same source parameter at the same index.
 Supplied entries get their modes from the resolved target instead. -/
@@ -21,8 +22,8 @@ def ParameterRunsRead : Prop :=
     (R.bodies src)[i]? = some b → (R.stateParams src).entry g = some sig →
     ∀ (k : Nat) x t ty rty, b.params[k]? = some (x, t, BindMode.ref) →
       sig.params[k]? = some (x, ty, true) → (R.setting src).referent ty = some rty →
-      parameterRunMatches ((R.setting src).element rty).isSome (sig.ranges.lookup x)
-        (w.types.runs i x) = true
+      parameterRunMatches ((R.setting src).element rty).isSome ((R.setting src).entryElement rty).isSome
+        (sig.ranges.lookup x) (w.types.runs i x) = true
 
 /-- What excludes the reasons that no statement about runs speaks of.
 

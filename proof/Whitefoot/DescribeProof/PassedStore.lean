@@ -22,7 +22,8 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
   {received : start.Formed} {w : Witness R} {permits : HostPermits}
 
 /-- The actual selection at the last event has the recorded kind of
-the parameter. An update's old value precedes the listed arguments. -/
+the parameter, a map's selected entries told from an ordinary run.
+An update's old value precedes the listed arguments. -/
 private theorem passed_kind {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P Ty)
     {runs : Nat → String → Option Bool} {initial : List (String × Held)}
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
@@ -34,20 +35,19 @@ private theorem passed_kind {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : Row
     (callee : e.callee = some (fa, ws)) (body : d.R.prog[fa]? = some cb)
     {x : String} {t : Ty} {v : Held} (param : (x, t, BindMode.ref) ∈ cb.params)
     (passed : (x, v) ∈ args) (target : v.targets.isSome = true) :
-    v.base.isSome = (runs fa x).isSome := by
+    v.base.map RunBase.keyed = runs fa x := by
   obtain ⟨⟨_, bind⟩, checked⟩ := d.checkedCall ctl last callee body
   obtain ⟨k, hk⟩ := List.mem_iff_getElem?.1 param
   obtain ⟨v', member, i, p, pos, arg, _, selected, _⟩ := checked.atParam bind hk
   have eq : v' = v := Option.some.inj ((bind.lookup member).symm.trans (bind.lookup passed))
   subst v' k
-  have shape : ∃ sel, v.sel? = some sel ∧ v.base.isSome = sel.run?.isSome := by
+  have shape : ∃ sel, v.sel? = some sel ∧ v.base.map RunBase.keyed = sel.run? := by
     cases v with
     | owned => cases target
     | ref q ks => exact ⟨.one q, rfl, rfl⟩
     | range b es ks => exact ⟨.elems b es, rfl, rfl⟩
   obtain ⟨sel, selects, base⟩ := shape
   rw [base]
-  apply congrArg Option.isSome
   refine ReferenceKinds.argument_kind d.toRowWhole named formed after body (ws := ws) (off := callOffset e)
     (StructuralRow.split_last last) ?_ arg hk (selected.formed.trans selects)
   rcases Ev.callee_some callee with ⟨xs, dest, rfl⟩ | ⟨q, xs, rfl⟩
@@ -55,19 +55,31 @@ private theorem passed_kind {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : Row
   · exact .inr ⟨rfl, q, rfl⟩
 
 /-- With no element type neither a written range nor a selected range
-is possible, even if the list of selected elements is empty. -/
+is possible, even if the list of selected elements is empty. With one,
+the table gives both the mode and whether the elements are entries. -/
 private theorem passed_mode (h : DescribePremises w permits src env start received)
     {rty : (R.setting src).Ty} {t : R.BodyTy} {v : Held} {mode : Option RangeMode} {recorded : Option Bool}
     (own : R.ownType src rty = some t)
     (kind : (v.base.isNone || ((R.cells src).rangeElem? t).isSome) = true)
     (written : mode.isSome = true → ((R.setting src).element rty).isSome = true)
-    (table : parameterRunMatches ((R.setting src).element rty).isSome mode recorded = true)
-    (selected : v.base.isSome = recorded.isSome) : v.base.isSome = mode.isSome := by
+    (table : parameterRunMatches ((R.setting src).element rty).isSome ((R.setting src).entryElement rty).isSome
+      mode recorded = true)
+    (selected : v.base.map RunBase.keyed = recorded) :
+    v.base.isSome = mode.isSome ∧ ∀ b, v.base = some b → ((R.setting src).entryElement rty).isSome = b.keyed := by
   cases has : ((R.setting src).element rty).isSome with
   | true =>
     simp only [parameterRunMatches, has, Bool.not_true, Bool.false_or, beq_iff_eq] at table
-    rw [selected, table]
-    cases mode <;> rfl
+    rw [table] at selected
+    cases hv : v.base with
+    | none =>
+      cases mode with
+      | none => exact ⟨rfl, fun _ no => by cases no⟩
+      | some => simp [hv] at selected
+    | some b =>
+      cases mode with
+      | none => simp [hv] at selected
+      | some =>
+        exact ⟨rfl, fun _ same => by cases same; simpa [hv] using selected.symm⟩
   | false =>
     have ordinary : mode.isSome = false := by
       cases hm : mode.isSome with
@@ -75,7 +87,7 @@ private theorem passed_mode (h : DescribePremises w permits src env start receiv
       | true => exact False.elim (by rw [written hm] at has; cases has)
     rw [ordinary]
     cases hv : v.base with
-    | none => rfl
+    | none => exact ⟨rfl, fun _ no => by cases no⟩
     | some _ =>
       have found : ((R.cells src).rangeElem? t).isSome = true := by simpa [hv] using kind
       obtain ⟨el, elem⟩ := Option.isSome_iff_exists.1 found
@@ -173,6 +185,7 @@ theorem passed_store (h : DescribePremises w permits src env start received)
   have after := ReferenceKinds.row_held h.ownership.named h.rows.references (h.ownership.counted free)
     owned running stack row initial d.point d.body
   have selected := passed_kind d h.ownership.named h.rows.references after rfl last' called' body inBody passed target
-  exact passed_capture h own fit kind (passed_mode (v := u) h own kind written table selected)
+  obtain ⟨matches_, keyed⟩ := passed_mode (v := u) h own kind written table selected
+  exact passed_capture h own fit kind matches_ keyed
 
 end Kernel.DescribeProof.EntryRows

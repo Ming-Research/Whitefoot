@@ -132,7 +132,8 @@ theorem passed_capture (h : DescribePremises w permits src env start received)
     {v : Held} {mode : Option RangeMode} (own : R.ownType src rty = some t)
     (ref : ReferenceAt (R.cells src) s rt t v)
     (kind : (v.base.isNone || ((R.cells src).rangeElem? t).isSome) = true)
-    (matchesMode : v.base.isSome = mode.isSome) :
+    (matchesMode : v.base.isSome = mode.isSome)
+    (keyed : ∀ b, v.base = some b → ((R.setting src).entryElement rty).isSome = b.keyed) :
     ∃ q, captureTyped (R.setting src) rty mode s q v = true := by
   cases v with
   | owned => exact False.elim ref
@@ -157,7 +158,8 @@ theorem passed_capture (h : DescribePremises w permits src env start received)
     obtain ⟨slots, distinct⟩ := ov_range_ok whole
     refine ⟨b.toPlace, ?_⟩
     simp only [captureTyped, Bool.and_eq_true, Option.any_eq_true, List.all_eq_true]
-    refine ⟨⟨⟨matchesMode.symm, beq_iff_eq.2 rfl⟩, slots_apart slots distinct⟩, el, element, fun p hp => ?_⟩
+    refine ⟨⟨⟨⟨matchesMode.symm, beq_iff_eq.2 rfl⟩, slots_apart slots distinct⟩, beq_iff_eq.2 (keyed b rfl)⟩,
+      el, element, fun p hp => ?_⟩
     refine ⟨?_, (Option.any_eq_true _ _).1 (typed_target h ownEl (targets p hp).fits)⟩
     obtain ⟨k, rfl⟩ := slots p hp
     exact ov_covers_below _ _

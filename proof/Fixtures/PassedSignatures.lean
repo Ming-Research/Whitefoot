@@ -1,5 +1,6 @@
 import Whitefoot.SourceRowsRealize
 import Whitefoot.ChapterSetting
+import Fixtures.ChapterSetting
 import Fixtures.Lowering
 import Whitefoot.DescribeProof.TakenFrom
 import Whitefoot.EntryReturnStatements
@@ -344,29 +345,33 @@ private def selected (v : Held) := v.sel?.bind Sel.run?
 #guard OwnFixture.cells.entryView "Entries<u8>" == some "Option<u8>"
 #guard OwnFixture.cells.rangeElem? "Entries<u8>" == some "Option<u8>"
 
-/-- If the state type is represented by an entry view and the ownership
-reading maps it to the fixture cell, the existing type correspondence
-already fails. This does not depend on selecting any element. -/
-theorem entries_incompatible (I : ChapterInput) (t : Ty)
-    (view : (I.cells.entryView t).isSome = true)
-    (sp : SourceStateParams I.chapterSetting) (own : I.chapterSetting.Ty → Option String)
-    (mapped : own (.owned t) = some "Entries<u8>") :
-    ¬ TypesMatch sp OwnFixture.cells own := by
-  intro agree
-  have has := agree.ranges (.owned t) _ "Option<u8>" mapped (by decide)
-  change (I.element (.owned t)).isSome = true at has
-  simp [ChapterInput.element, view] at has
+/- The chapters' own setting and cells agree on selected entries: both
+give them elements, as `TypesMatch.ranges` asks (#2206). A capture tells
+them from an ordinary run by the base alone, so also where no entry is
+selected, and is no single place. -/
+private def entries : MT := .owned (Ty.prelude "Entries" [Ty.u8])
+private def ordinary : MT := .owned (.run false (Ty.option Ty.u8))
+private def captured (ty : MT) (mode : Option RangeMode) (h : Held) : Bool :=
+  captureTyped ChapterSettingCases.input.chapterSetting ty mode { acts := [], roots := [] } slot h
+#guard (ChapterSettingCases.input.cells.rangeElem? (Ty.prelude "Entries" [Ty.u8])).isSome &&
+  (ChapterSettingCases.input.chapterSetting.element entries).isSome
+#guard captured entries (some .run) (.range slot.keyedBase [] [slot])
+#guard !captured entries (some .run) (.range slot.run [] [slot])
+#guard !captured entries none (.range slot.keyedBase [] [slot])
+#guard captured ordinary (some .run) (.range slot.run [] [])
+#guard !captured ordinary (some .run) (.range slot.keyedBase [] [])
 
 /-- Even without an execution of the supplied body, its resolved entry
-requires a range where the target lists a range parameter. -/
+requires a range where the target lists a range parameter, of a map's
+entries exactly where its type is one of selected entries. -/
 theorem supplied_mode (agree : DeclarationsAgree R src) {caller : String} {call : Tree}
     {t : CallTarget} {pt : SourcePt} (found : instanceAt (R.params src) caller call = some t)
     (kind : t.kind = .supplied pt) (param : (x, .rangeRef) ∈ t.params)
     {ty el : (R.setting src).Ty} (element : (R.setting src).element ty = some el)
-    (store : Store) (base : Place) :
+    (store : Store) (base : RunBase) (keyed : ((R.setting src).entryElement ty).isSome = base.keyed) :
     ∃ sig, R.SignatureOf src pt t.name sig ∧
-      (∀ q, captureTyped (R.setting src) ty (sig.ranges.lookup x) store q (.ref base []) = false) ∧
-      captureTyped (R.setting src) ty (sig.ranges.lookup x) store base (.range base.run [] []) = true := by
+      (∀ q, captureTyped (R.setting src) ty (sig.ranges.lookup x) store q (.ref base.toPlace []) = false) ∧
+      captureTyped (R.setting src) ty (sig.ranges.lookup x) store base.toPlace (.range base [] []) = true := by
   obtain ⟨sig, result, written, decl, actual⟩ := Reader.signatureOf_instance agree found kind rfl
   obtain ⟨tok, _, target⟩ := Option.bind_eq_some_iff.1 found
   obtain ⟨sig2, _, _, _, other, _, agrees⟩ := agree caller tok.start t target
@@ -374,7 +379,7 @@ theorem supplied_mode (agree : DeclarationsAgree R src) {caller : String} {call 
   subst sig2
   have mode : (sig.ranges.lookup x).isSome = true := agrees.ranges _ param
   obtain ⟨m, hm⟩ := Option.isSome_iff_exists.1 mode
-  exact ⟨sig, actual, by simp [captureTyped, hm], by simp [captureTyped, hm, element, placesApart, Place.run]⟩
+  exact ⟨sig, actual, by simp [captureTyped, hm], by simp [captureTyped, hm, element, placesApart, keyed]⟩
 
 /-- Even with the correct entry, an ordinary formal cannot receive a
 range. This implication does not assert the probe meets DescribePremises. -/

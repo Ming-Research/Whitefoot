@@ -100,6 +100,18 @@ theorem through_held {st : State σ} {v : SValuation} {s : Store} {ref : String}
   obtain ⟨rty, refers, _⟩ := Option.bind_eq_some_iff.1 place
   exact ⟨h, rty, content, refers⟩
 
+/-- The same of a read's place, which may be the length of selected entries. -/
+theorem through_read_held {st : State σ} {v : SValuation} {s : Store} {ref : String} {t : RefTarget} {path : SPath}
+    {p : Place} (place : throughReadPlace σ st v s ref t path = some p) : ∃ h rty,
+      contentIn (evalAll σ v st) (st.canon ref) = some h ∧ (st.tyOf (st.canon ref)).bind σ.referent = some rty := by
+  rcases orElse_cases place with ordinary | place
+  · exact through_held ordinary
+  · obtain ⟨_, _, place⟩ := Option.bind_eq_some_iff.1 place
+    obtain ⟨_, _, place⟩ := Option.bind_eq_some_iff.1 place
+    obtain ⟨h, content, place⟩ := Option.bind_eq_some_iff.1 place
+    obtain ⟨rty, refers, _⟩ := Option.bind_eq_some_iff.1 place
+    exact ⟨h, rty, content, refers⟩
+
 /-- What the read takes, from what the walk found and what is so where the read is. -/
 theorem reads_later {S T : State σ} {v w : SValuation} (h : Later S T v w) {a : ArrivalAt σ} {q : PlaceAt} {p : Place}
     {u : Owned} (is_ : q.Is S a v p) (there : ReadsThere T a w q p u)

@@ -309,7 +309,7 @@ theorem parent_type (laws : StateLaws σ) {st : State σ} {first rest : List (Ac
   | refPart name r path ty =>
     cases parent
     obtain ⟨_, _, _, _, _, _, place, _⟩ := took
-    obtain ⟨_, u, _, found⟩ := FormsProof.through_held place
+    obtain ⟨_, u, _, found⟩ := FormsProof.through_read_held place
     exact Option.isSome_iff_exists.2 ⟨u, found⟩
   | slice name len r mode lo hi ty e =>
     cases parent
