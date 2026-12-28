@@ -91,12 +91,10 @@ theorem update_sources (s : EvaluationSources f rd) {u : UpdateCall} {put : Act 
     refine ⟨info_sources ?_ made, ?_⟩
     · apply given
       intro _ _ eq
-      cases eq
-      exact s.direct got (by assumption)
+      cases eq <;> exact s.direct got (by assumption)
     · intro x mem root path hit y _ eq
       cases List.mem_singleton.1 mem
-      cases hit
-      exact False.elim (local_target s got (by assumption) (by assumption) y eq)
+      cases hit <;> exact False.elim (local_target s got (by assumption) (by assumption) y eq)
 
 theorem sources_flatten {xs : List (List (Act σ))} (each : ∀ x ∈ xs, PathSources f x) :
     PathSources f xs.flatten := by
