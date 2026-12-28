@@ -291,7 +291,7 @@ theorem refPart_names (laws : StateLaws σ) (name ref : String) (path : SPath) (
   have parent := source known' refer _ one g content
   have took := after.1.trans cover.1.symm
   have part : Sourced (S.perform (.refPart name ref path ty)) w a t (.ref p ks) :=
-    (Sourced.part wf hasC content parent.2 parent.1 isPart ⟨p0, mem0, by rw [eq]; exact covers_append p0 r⟩).quiet
+    (Sourced.part hasC content parent.2 parent.1 isPart ⟨p0, mem0, by rw [eq]; exact covers_append p0 r⟩).quiet
       wf wt q output.1 (after.2.1.trans cover.2.1.symm)
   obtain ⟨ev, ver, names⟩ := parent.1
   refine ⟨?_, part⟩

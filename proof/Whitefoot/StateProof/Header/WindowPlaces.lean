@@ -1,4 +1,5 @@
 import Whitefoot.StateProof.Header.HeadsAbove
+import Whitefoot.StateProof.Header.HeldPlaces
 import Whitefoot.StateProof.Header.ReturnedPlaces
 import Whitefoot.StateProof.CallWrites
 
@@ -164,7 +165,7 @@ theorem NamesHeld.window {m m' w' : Owned} {before after : Option Owned} {q : Pa
 
 /-- What the condition says of one part of a run it says of the whole run: the values above an
 element are above the part too, and give each of them the size it had. -/
-theorem Under.leads {h : Held} (under : Under projection base parent h g) (apart : Apart projection parent)
+theorem Under.leads {h : Held} (under : Under projection base parent h g) (apart : SavedInput.Apart projection parent)
     {c : Place} (mem : c ∈ heldPlaces g) (names : NamesHeld σ locs root projection base parent ty refTy g cs)
     {before after out : Option Owned} (hb : before ∈ cs) (ha : after ∈ cs) {z : Place} {q : Path}
     (at_ : LandsFrom projection base parent z q)

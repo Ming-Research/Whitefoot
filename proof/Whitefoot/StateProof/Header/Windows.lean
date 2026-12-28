@@ -364,7 +364,7 @@ theorem rebox_room (h w : Owned) (i : Nat) (q : Path) :
         case agg hp' t' qs =>
           dsimp only
           rw [rebox_unmapped]
-          by_cases hc : hp = hp' ∧ t = t' ∧ ps.length < qs.length ∧ w.unmapped (i :: q) = true
+          by_cases hc : t = t' ∧ ps.length < qs.length ∧ w.unmapped (i :: q) = true
           · rw [ite_eq_left hc, ite_eq_left hc, rebox_set]
             cases w.setAt (i :: q) (some (.agg hp t (ps.withRoom (qs.length - ps.length)))) <;> rfl
           · rw [ite_eq_right hc, ite_eq_right hc]

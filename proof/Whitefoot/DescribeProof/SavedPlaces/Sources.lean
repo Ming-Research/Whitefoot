@@ -83,7 +83,7 @@ theorem run_part {b b' : RunBase} {es ks ks' : List Place} {l n : Nat} {c : Plac
   List.mem_of_mem_drop (List.mem_of_mem_take (show c ∈ (es.drop l).take n from mem))
 
 /-- A part of what `y` refers to. Its source is `y`, or the source of `y`. -/
-theorem Sourced.part (wf : S.WellFormed = true) {y : String} {u t : RefTarget} {h : Held} {p : Place}
+theorem Sourced.part {y : String} {u t : RefTarget} {h : Held} {p : Place}
     {ks : List Place} {way : SPath} {old : State σ} (has : S.has y = true)
     (content : contentIn (evalAll σ v S) y = some h) (n : Sourced S v a u h)
     (named : NamedReference S v a y u.root h (S.locationsOf u y)) (part : old.partTarget y way u = some t)

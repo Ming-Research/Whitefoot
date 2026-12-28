@@ -48,6 +48,16 @@ inductive Edge where
 
 def Edge.all : List Edge := [.step, .join, .intoLoop, .backedge, .beforeCall, .afterCall, .invariant]
 
+/-- The acts, then the end of each binding they make and leave in scope: every way to a
+join has the roots the join has. -/
+def ended (acts : List (Act σ)) : List (Act σ) :=
+  let left := acts.filterMap fun
+    | .leave root => some root
+    | _ => none
+  acts ++ acts.filterMap fun
+    | .declare _ root _ _ => if left.contains root then none else some (.leave root)
+    | _ => none
+
 /-- A code whose point 3 has the edge with the acts. -/
 structure Graph where
   edge : Edge
@@ -59,7 +69,7 @@ instance : SymCode Graph Nat σ where
     | 1 => .step 0 []
     | 3 => match g.edge with
       | .step => .step 0 g.acts
-      | .join => .join "J" 0 [(0, g.acts), (1, [])]
+      | .join => .join "J" 0 [(0, ended g.acts), (1, [])]
       | .intoLoop => .header 0 g.acts loop
       | .backedge => .header 0 [] loop
       | .beforeCall => .continuation 0 g.acts call []
