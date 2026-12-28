@@ -177,7 +177,8 @@ theorem formal_reads_at (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ}
     cases content
     refine holder_of_below place ?_ got
     obtain ⟨e, from_, below⟩ := selected_below way
-    refine covers_trans ?_ below
+    suffices above : p0.covers e = true from
+      covers_iff.2 ⟨(covers_iff.1 below).1.trans (covers_iff.1 above).1, (covers_iff.1 above).2.trans (covers_iff.1 below).2⟩
     unfold captureTyped at captureOf
     rcases from_ with ⟨ks, rfl⟩ | ⟨b, es, ks, rfl, mem⟩
     · simp only [Bool.and_eq_true, beq_iff_eq] at captureOf
