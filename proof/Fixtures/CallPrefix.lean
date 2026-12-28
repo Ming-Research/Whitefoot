@@ -290,6 +290,19 @@ theorem own_pair : (real.states "f" 1).OwnEntries fFn.boundary "w" true true len
     exact_of (p := par "w" [.measure "len"]) (by decide +kernel),
     exact_of (p := par "w" [.part .next]) (by decide +kernel)⟩
 
+/-- Whether a selection is the range of these places at this base. -/
+def isElems : Option Sel → RunBase → List Place → Bool
+  | some (.elems b es), base, places => b == base && es == places
+  | _, _, _ => false
+
+theorem elems_of {o : Option Sel} {base : RunBase} {places : List Place} (h : isElems o base places = true) :
+    o = some (.elems base places) := by
+  unfold isElems at h
+  split at h
+  · obtain ⟨b, es⟩ := Bool.and_eq_true_iff.mp h
+    rw [eq_of_beq b, eq_of_beq es]
+  · cases h
+
 /-- Both writes come from `w`. After one append its next slot is slot 5. -/
 example : ((v ([], 0) "a").below [Layout.len]).overlaps (slot 5) = false := by
   obtain ⟨st, run⟩ := running (twice := false) (k := 3) (by decide +kernel)
@@ -298,8 +311,8 @@ example : ((v ([], 0) "a").below [Layout.len]).overlaps (slot 5) = false := by
       (head (ms false 3)).act (.one ((v ([], 0) "a").below [Layout.len])) :=
     ⟨by decide +kernel, Entry.one_of (by decide +kernel)⟩
   have next : (⟨.refParam "w", nextSteps⟩ : RPlace FTy).Stands cells (fun _ => 3) (ms false 3).store
-      (head (ms false 3)).act (.one (slot 5)) :=
-    ⟨by decide +kernel, Entry.one_of (by decide +kernel)⟩
+      (head (ms false 3)).act (.elems (v ([], 0) "a").run [slot 5]) :=
+    ⟨by decide +kernel, elems_of (by decide +kernel)⟩
   exact (own "w" true true _ _ own_pair rfl _ (.inl length) _ (List.mem_singleton_self _)).1 _ (.inl next) _
     (List.mem_singleton_self _)
 
