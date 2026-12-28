@@ -38,15 +38,15 @@ structure TakenResult (R : Reader) (src : SourceProgram) (m : Machine SourcePt) 
 
 /-- Where a root holds a reference at its own binding, the machine
 records that binding even when the arrival agrees on only some roots. -/
-theorem placed_refs {σ : StateSetting} {S : State σ} {b : ArrivalAt σ} {act : ActId}
-    {store : Store} {t : History} {Z : Root → Prop}
-    (logged : ExitHistory.Logged store t) (same : SameOn Z b.store store)
-    (placed : ∀ r ∈ S.roots, ∀ p, b.place r.1 = some p → Z p.root)
+theorem placed_refs_of_get {σ : StateSetting} {S : State σ} {b : ArrivalAt σ} {act : ActId}
+    {store : Store} {t : History}
+    (logged : ExitHistory.Logged store t)
+    (placed : ∀ r ∈ S.roots, ∀ p, b.place r.1 = some p → b.store.get? p = store.get? p)
     (whole : ∀ r ∈ S.roots, ∀ p, b.place r.1 = some p → ∀ h, store.get? p = some h →
       h.targets.isNone = false → p = .binding act r.1) :
     RefsLast S act t b := by
   intro r mem p place h held refers
-  have there : store.get? p = some h := (same.get? p.path (placed r mem p place)).trans held
+  have there : store.get? p = some h := (placed r mem p place).symm.trans held
   obtain rfl := whole r mem p place h there refers
   refine ⟨rfl, fun _ => ?_⟩
   cases targets : h.targets with
@@ -54,6 +54,15 @@ theorem placed_refs {σ : StateSetting} {S : State σ} {b : ArrivalAt σ} {act :
   | some ts =>
     obtain ⟨i, _, last, _⟩ := logged (.binding act r.1) h ts there targets
     exact ⟨i, last⟩
+
+theorem placed_refs {σ : StateSetting} {S : State σ} {b : ArrivalAt σ} {act : ActId}
+    {store : Store} {t : History} {Z : Root → Prop}
+    (logged : ExitHistory.Logged store t) (same : SameOn Z b.store store)
+    (placed : ∀ r ∈ S.roots, ∀ p, b.place r.1 = some p → Z p.root)
+    (whole : ∀ r ∈ S.roots, ∀ p, b.place r.1 = some p → ∀ h, store.get? p = some h →
+      h.targets.isNone = false → p = .binding act r.1) :
+    RefsLast S act t b := by
+  exact placed_refs_of_get logged (fun r mem p loc => (same.get? p.path (placed r mem p loc)).symm) whole
 
 /-- When the machine has performed the result writes, its own trace
 accounts for the last binding of each remaining reference. A leaving

@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.BodyEdges
-import Whitefoot.DescribeProof.ReturnLeaves
+import Whitefoot.DescribeProof.ReturnTrace
+import Whitefoot.DescribeProof.Forms.Closing
 import Whitefoot.DescribeProof.CallWriteApart
 import Whitefoot.DescribeProof.BodyKept
 import Whitefoot.DescribeProof.Forms.ListSlots
@@ -370,10 +371,17 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
     (here : Here R src made earlier s g strand fn t st inputs)
     (land : CallLanding.ListLanding fn g.point xs i ed c)
     (reads : ReadsThere R src m prior)
-    (left : ∀ x (move : PartMove) (name : String × String), xs[i]? = some x →
+    (placed : ∀ under : Strand SourcePt, atEnd.strand? s = some under →
+      ∀ r ∈ (callContinuation (R.setting src) (st.applyAll ed.acts) c.info).roots,
+      ∀ p, a2.place r.1 = some p → KeptRoot s under.holding k.act p.root ∧
+        (∀ held, atEnd.store.get? p = some held → held.targets.isNone = false → p = Place.binding g.act r.1))
+    (quietCaller : FrameSteps.Quiet g.act made.trace atEnd.trace)
+    (spent : ∀ x (move : PartMove) (name : String × String), xs[i]? = some x →
       partMove? (scopeAt fn g.point.pos) (.node "return_stmt" [x]) = some move →
       name ∈ move.names g.point.pos → Act.leave name.2 ∈ c.after →
-      historyLeft (callContinuation (R.setting src) (st.applyAll ed.acts) c.info) a2 a2 name.2 = true)
+      ∀ r j ts base, lastBind (made.emit s (events.map RowEvent.toEvKind)).trace r = some (j, ts, base) →
+      refValid (made.emit s (events.map RowEvent.toEvKind)).trace r = true →
+      ∀ q : Place, q ∈ ts ∨ q ∈ base.places → q.root ≠ .binding g.act name.2)
     (follow : ∀ v, FromCall (st.applyAll ed.acts) c.info a1 a2 result.held args v →
       let S := callContinuation (R.setting src) (st.applyAll ed.acts) c.info
       CoversUnder (R.setting src) S a2 v → versionsFollow (R.setting src) S v a2 = true) :
@@ -396,13 +404,44 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
   have initial := states_referents h.laws known.formed known.states _ _ here.state
   have named := (FormalsNamed.acts h.laws startWF pre initial).same (quiet.1.known.trans
     (CallReads.callValued_versions before.wellFormed c.info (Extend.callFormed_of formed).formed.nodes).known)
+  obtain ⟨_, trace⟩ := arguments_trace h free ex ready arrives row kept.ends
+  have logged : ExitHistory.Logged atEnd.store atEnd.trace := by
+    obtain ⟨_, n, later, _, _, ret, _⟩ := kept.ends.returns
+    have reach := newest_reached (execution_suffix (m :: prior) n later ex
+      (ret.before.trans (List.suffix_cons m prior)))
+    obtain ⟨_, _, ran, eq⟩ := ret.row
+    rw [eq]
+    exact row_logged h free reach ret.ready ret.running ran
+  obtain ⟨_, _, _, _, _, under, _, running, _⟩ := returned_writes h free ex ready arrives row kept.ends
+  have refs : RefsLast (callContinuation (R.setting src) (st.applyAll ed.acts) c.info) g.act atEnd.trace a2 := by
+    refine Arrivals.placed_refs_of_get logged ?_ (fun r mem p loc => (placed under running r mem p loc).2)
+    rintro ⟨r, ver⟩ mem p loc
+    refine kept_place kept running (placed under running _ mem p loc).1 ?_
+    intro d hd
+    obtain rfl := List.mem_singleton.mp (List.mem_filter.1 hd).1
+    have now : ((callContinuation (R.setting src) (st.applyAll ed.acts) c.info).rootVer r).isSome = true :=
+      ExitProof.lookup_isSome_of_mem mem
+    rw [ResultDeclaration.call_roots h.laws before.wellFormed formed] at now
+    obtain ⟨old, lookup⟩ := Option.isSome_iff_exists.1 now
+    obtain ⟨r', earlierRoot, sameName⟩ := rootless_roots land.arguments.rootless st (r, old)
+      (mem_of_lookup _ lookup)
+    change a2.place r = some p at loc
+    change r'.1 = r at sameName
+    rw [kept.same.2.1, at_.place, ← sameName] at loc
+    have away := ListStage.slot_unplaced h others here i r' earlierRoot p loc
+    rw [here.own] at away
+    exact ov_overlaps_of_root (Ne.symm away)
   obtain ⟨out, taken, versions⟩ := held_operands_leave (gone := (walkLeaves ed c.after).2)
     h.laws quiet.2.wellFormed named (fun a mem => by
       rw [all] at mem
       obtain ⟨x, move, name, found, moved, held, rfl⟩ := leaves a mem
-      have valid := left x move name found moved held mem
+      have off := spent x move name found moved held mem
       obtain ⟨⟨y, _⟩, _, rfl⟩ := List.mem_map.1 held
-      exact ⟨y, g.point.pos, rfl, valid⟩) follow
+      have place : a2.place (binderName y g.point.pos) = some (Place.binding g.act (binderName y g.point.pos)) := by
+        rw [kept.same.2.1, at_.place, ← here.own]
+        exact reading_place (binder_own _ _)
+      exact ⟨y, g.point.pos, rfl, held_history_after_call (made := made) (s := s) (events := events)
+        h.validity place (show a2.history = R.history src atEnd.trace from kept.history) refs quietCaller off trace⟩) follow
   refine ⟨none, out, taken, fun v hv cover => ⟨versions v hv cover, ?_⟩⟩
   exact body_list_slots h known free ex ready arrives stage point row live source listed at_ kept post
     argued others here land.arguments.rootless reads taken hv
