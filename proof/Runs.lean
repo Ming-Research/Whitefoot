@@ -562,7 +562,7 @@ def counterGaps {σ : StateSetting} (sym : SrcCode σ) (states : SPt → Option 
       | _ => false
     let kept := match (input.rootVer b.root).bind input.node? with
       | some ⟨_, .ver (.value x), _⟩ => match input.node? x with
-        | some ⟨_, .val (.row _ [k, o]), _⟩ => k != b.value && one o
+        | some ⟨_, .val (.row _ [k, o]), _⟩ => k == b.value && one o
         | _ => false
       | _ => false
     let below := input.facts.any fun f => f.plain && match f.stated with
