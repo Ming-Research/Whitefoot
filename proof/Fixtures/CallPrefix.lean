@@ -265,20 +265,29 @@ theorem call_apart (twice : Bool) : ArgumentsApart real (ms twice 1) (head (ms t
 theorem callee_site (twice : Bool) : nodesOf layout (head (ms twice 3)).point = some (1, 1) := by
   cases twice <;> decide +kernel
 
-/-- `f`'s answer that the element and the window's length are apart holds after
-the append, under a reading that moves a loop head's identity. -/
-example (twice : Bool) : (Query.apart ⟨.refParam "v", []⟩ ⟨.refParam "w", [.measure Layout.len]⟩).answerHolds cells
-    changedKeys (ms twice 3).store (head (ms twice 3)).act = true := by
-  obtain ⟨st, run⟩ := running (twice := twice) (k := 3) (by cases twice <;> decide +kernel)
-  exact (turns twice 3 (by decide)).proves [] st _ 1 1 run (callee_site twice) changedKeys changed _ (by decide +kernel)
+/-- `f`'s question whether the element and the window's length are apart. -/
+def elementQuery : Query FTy := .apart ⟨.refParam "v", []⟩ ⟨.refParam "w", [.measure Layout.len]⟩
 
-/-- So does its answer about a place below the element that this identity
-names. -/
-example (twice : Bool) : (Query.apart ⟨.refParam "v", [.index .u64 headKey]⟩
-    ⟨.refParam "w", [.measure Layout.len]⟩).answerHolds cells changedKeys (ms twice 3).store
-      (head (ms twice 3)).act = true := by
+/-- The same question about a place below the element that a loop head's
+identity names. -/
+def keyQuery : Query FTy := .apart ⟨.refParam "v", [.index .u64 headKey]⟩ ⟨.refParam "w", [.measure Layout.len]⟩
+
+theorem element_asked : answersOf prog real fnName 1 1 elementQuery = true := by decide +kernel
+theorem key_asked : answersOf prog real fnName 1 1 keyQuery = true := by decide +kernel
+
+/-- After the append each of `f`'s answers holds under a reading that moves the
+loop heads' identities. -/
+theorem answers_after (twice : Bool) (q : Query FTy) (yes : answersOf prog real fnName 1 1 q = true) :
+    q.answerHolds cells changedKeys (ms twice 3).store (head (ms twice 3)).act = true := by
   obtain ⟨st, run⟩ := running (twice := twice) (k := 3) (by cases twice <;> decide +kernel)
-  exact (turns twice 3 (by decide)).proves [] st _ 1 1 run (callee_site twice) changedKeys changed _ (by decide +kernel)
+  have all := (turns twice 3 (by decide)).proves
+  exact all [] st (head (ms twice 3)) 1 1 run (callee_site twice) changedKeys changed q yes
+
+example (twice : Bool) : elementQuery.answerHolds cells changedKeys (ms twice 3).store (head (ms twice 3)).act = true :=
+  answers_after twice elementQuery element_asked
+
+example (twice : Bool) : keyQuery.answerHolds cells changedKeys (ms twice 3).store (head (ms twice 3)).act = true :=
+  answers_after twice keyQuery key_asked
 
 /-- `w`'s two entries: the length, and the next slot. -/
 def lenSteps : List (StepR FTy) := [RStep.measure "len"].map placed
