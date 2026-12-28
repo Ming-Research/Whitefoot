@@ -104,8 +104,6 @@ theorem host_written (h : DescribePremises w permits src env start received)
     (into : SymCode.into (R.symbolic src) q = .continuation p before info after)
     (state : R.stateAt src p = some st) (taken : ActsTaken (R.setting src) st before a a1 inputs args)
     {v : SValuation} (admits : args v) (covers : CoversUnder (R.setting src) (st.applyAll before) a1 v)
-    {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
-    (returned : CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result)
     {root ver : String} {held : Held} (mem : (root, ver) ∈ (st.applyAll before).roots)
     (place : a1.place root = some (.binding act root)) (holds : a1.store.get? (.binding act root) = some held)
     (valid1 : (R.setting src).refValid a1.history (.binding act root) = true)
@@ -187,5 +185,70 @@ theorem returned_word {σ : StateSetting} (laws : StateLaws σ)
     rw [same]
   unfold Place.below at eq
   rwa [StateProof.ownedAt_suffix, StateProof.ownedAt_suffix, left, right, Option.bind_some, Option.bind_some] at eq
+
+/-- For a whole host write only the type paths to proper parts
+remain to be supplied by the caller. The trace handles every enclosing
+write, including an omitted write in a partial host answer. -/
+theorem host_target (h : DescribePremises w permits src env start received)
+    (know : FormalsApart.RunsKnown R src)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
+    {s : StrandId} {act : ActId} {p q : SPt} {a a1 a2 : ArrivalAt (R.setting src)}
+    {inputs args : SValuation → Prop}
+    {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {st : State (R.setting src)}
+    (into : SymCode.into (R.symbolic src) q = .continuation p before info after)
+    (state : R.stateAt src p = some st) (taken : ActsTaken (R.setting src) st before a a1 inputs args)
+    {v : SValuation} (admits : args v) (covers : CoversUnder (R.setting src) (st.applyAll before) a1 v)
+    {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
+    (returned : CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result)
+    {root ver : String} {held : Held} (mem : (root, ver) ∈ (st.applyAll before).roots)
+    (place : a1.place root = some (.binding act root)) (holds : a1.store.get? (.binding act root) = some held)
+    (valid1 : (R.setting src).refValid a1.history (.binding act root) = true)
+    (valid2 : (R.setting src).refValid a2.history (.binding act root) = true)
+    (host : HostReturn R src ms s act p q a a1 a2 args (st.applyAll before) info v)
+    (heads : HeadsKept a1.store a2.store held) {tg : RefTarget} {ty : (R.setting src).Ty}
+    (parts : ∀ base el path a r tp, WalkOrigin (st.applyAll before) v tg base el path →
+      ownedAt a1.store base = some a → LiesAlong held (base.below r) →
+      walkPath (R.setting src) (contentIndex (evalAll (R.setting src) v (st.applyAll before))) a el path = some (r, tp) →
+      ∀ u t, TypeLeads (R.setting src) (tagsIn a) el u t → u <+: r → u ≠ r →
+      ((R.setting src).element t).isSome = true →
+      ∀ x ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
+        (base.below u).covers x.2 = true → x.2 ≠ base.below u →
+        ∃ e, LedFrom (R.setting src) a1.store (base.below u) t x.2 e)
+    (selected : targetAt (R.setting src) (st.applyAll before) v a1.store tg held ty = true) :
+    targetAt (R.setting src) (st.applyAll before) v a2.store tg held ty = true := by
+  refine heads.target_from (host_present h know free ex into state taken admits covers returned
+    mem place holds valid1 valid2 host) ?_ selected
+  intro base a b el tp path r origin here there along walk u t c d z k leads left right element slot pre
+  have strict : u ≠ r := by
+    have le := pre.length_le
+    simp only [RelSetting.slotPath, List.length_append, List.length_singleton] at le
+    intro eq
+    rw [eq] at le
+    omega
+  have initial : u <+: r := (List.prefix_append _ _).trans pre
+  have same := heads.above along here there u initial strict
+  obtain ⟨d', at_, tag, count⟩ := headIn_some same left
+  have eq := Option.some.inj (at_.symm.trans right)
+  subst d'
+  have left' : ownedAt a1.store (base.below u) = some c := by
+    unfold Place.below
+    rw [StateProof.ownedAt_suffix, here, Option.bind_some, left]
+  have right' : ownedAt a2.store (base.below u) = some d := by
+    unfold Place.below
+    rw [StateProof.ownedAt_suffix, there, Option.bind_some, right]
+  suffices sameSlot : (R.setting src).slot t c z = (R.setting src).slot t d z from sameSlot.symm.trans slot
+  refine (h.laws.layout_stable t c d (.slot z) tag.symm count.symm ?_).2
+  intro word hw
+  refine returned_word h.laws returned left' right' element hw ?_
+    (parts base el path a r tp origin here along walk u t leads initial strict element)
+  rintro ⟨label, w'⟩ written over
+  have above : (base.below u).covers (base.below r) = true :=
+    ov_covers_iff.mpr ⟨rfl, (List.prefix_append_right_inj base.path).mpr initial⟩
+  refine host_written h know free ex into state taken admits covers mem place holds valid1 valid2 host
+    along (ov_covers_trans over above) ?_ written
+  intro eq
+  have rev : (base.below r).covers (base.below u) = true := by rw [← eq]; exact over
+  exact strict (List.append_cancel_left (congrArg Place.path (covers_antisymm above rev)))
 
 end Kernel.WaysKept
