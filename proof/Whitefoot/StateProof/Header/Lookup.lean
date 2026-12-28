@@ -25,7 +25,7 @@ inductive Need where
 required only for a demand that continues through it. -/
 inductive Holds : Need → Owned → Prop where
   | tag {hp t ps} : Holds (.tag t) (.agg hp t ps)
-  | count {hp t ps} : Holds (.count ps.length) (.agg hp t ps)
+  | count {hp t} {ps : Parts} {n} (size : ps.length = n) : Holds (.count n) (.agg hp t ps)
   | room {hp t ps i} (lt : i < ps.length) : Holds (.room i) (.agg hp t ps)
   | word {b s z} : Holds (.word b s z) (.int b s z)
   | admits {b s n z} (lo : 0 ≤ z) (hi : z < n) : Holds (.admits z) (.int b s n)
@@ -135,10 +135,10 @@ theorem ProjectedWalk.address {idx : String → Option Int} {path : SPath} {cap 
   · rename_i empty
     obtain ⟨has, rfl⟩ := restOk
     simp [RangeSource.address, RangeSource.elementAddress, RangeSource.versionPath, hn,
-      hz, lo, step, found, elem, empty, has, Held.selectors]
+      hz, lo, step, found, elem, empty, has, Held.selectors, guard]
   · rename_i nonempty
     obtain ⟨a, tail, t, ha, walk, rfl⟩ := restOk
     simp [RangeSource.address, RangeSource.elementAddress, RangeSource.versionPath, hn,
-      hz, lo, step, found, elem, nonempty, ha, walk, Held.selectors]
+      hz, lo, step, found, elem, nonempty, ha, walk, Held.selectors, guard]
 
 end Kernel.StateProof.HeaderLookup

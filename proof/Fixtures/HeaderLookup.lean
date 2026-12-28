@@ -60,7 +60,8 @@ theorem checked {σ : StateSetting} {E I : State σ} {h : HeaderInfo} {v : SValu
     let actual ← (a.place r).bind a.store.get?
     return Result.selected further t.projection.isSome
       (decide (t.given σ w (evalAll σ w S) S.tyOf (h.summaryName r) = some actual))) = _
-  simp [plain, formal, sel, hg, bad]
+  change (S.formal? l.root).isSome = true at formal
+  simp [plain, formal, sel, hg, bad, guard]
 
 /-- On the inner loop the reference is not rebound. Replay the outer path
 against the new version as well as the actual store. -/
