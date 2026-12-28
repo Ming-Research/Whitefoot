@@ -57,7 +57,11 @@ private theorem partition_piece (inv : SPos → Option LocalInvariant) (base : S
             intro same
             obtain ⟨e, edge, origin, sub⟩ := first same
             refine ⟨e, edge, origin, ?_⟩
-            simp only [List.partition_eq_filter_filter]
+            let keep : Act σ → Bool := fun
+              | .leave r => (rootsBefore f ipos).contains r
+              | _ => false
+            change (start.2.partition keep).2.Sublist e.acts
+            rw [List.partition_eq_filter_filter]
             exact List.filter_sublist.trans sub
 
 private theorem build_pieces {sig : EntrySig σ} (settled : List (SPt × HeaderInfo))
@@ -102,7 +106,7 @@ private theorem build_pieces {sig : EntrySig σ} (settled : List (SPt × HeaderI
     · have walked := partition_piece (prm := prm) (sp := sp) (src := src) (f := f)
         (sp.localInvariant f) { fn := f.name, pos := [], tag := "entry" } "entry" plain (entryWith f).2
         ({ fn := f.name, pos := [], tag := "entry" }, []) 0 []
-        (fun eq => by have bad := (congrArg SPt.tag eq).symm.trans plain; cases bad) fun _ h => by cases h
+        (fun eq => False.elim ((by decide : "entry" ≠ "") ((congrArg SPt.tag eq).symm.trans plain))) fun _ h => by cases h
       rcases List.mem_append.1 ht with ht | ht
       · rcases List.mem_cons.1 ht with eq | ht
         · subst eq
@@ -119,7 +123,7 @@ private theorem build_pieces {sig : EntrySig σ} (settled : List (SPt × HeaderI
       have walked := partition_piece (prm := prm) (sp := sp) (src := src) (f := f)
         (sp.localInvariant f) { fn := f.name, pos := q, tag := "header" } "header" plain rest
         ({ fn := f.name, pos := q, tag := "header" }, []) 0 []
-        (fun eq => by have bad := (congrArg SPt.tag eq).symm.trans plain; cases bad) fun _ h => by cases h
+        (fun eq => False.elim ((by decide : "header" ≠ "") ((congrArg SPt.tag eq).symm.trans plain))) fun _ h => by cases h
       rw [shape] at ht
       rcases List.mem_append.1 ht with ht | ht
       · rcases List.mem_cons.1 ht with eq | ht
@@ -206,20 +210,20 @@ theorem transfer_edge {R : Reader} {prog : SourceProgram} {pt : SourcePt} {fn : 
     | step q ys | invariant q ys _ _ | header q ys _ =>
       obtain ⟨eq, pair⟩ := Prod.mk.inj (List.mem_singleton.mp hx)
       obtain ⟨_, same⟩ := Prod.mk.inj pair
-      rw [eq, same]
-      exact source
+      rw [same]
+      exact fun _ => source eq
     | join j fk ins =>
       obtain ⟨⟨q, ys⟩, hy, eq⟩ := List.mem_map.mp hx
       obtain ⟨eq, pair⟩ := Prod.mk.inj eq.symm
-      rw [eq, (Prod.mk.inj pair).2]
-      exact source _ hy
+      rw [(Prod.mk.inj pair).2]
+      exact fun _ => source _ hy eq
     | continuation q before info after =>
       rcases List.mem_cons.mp hx with eq | tail
       · exact (source (Prod.mk.inj eq).1).elim
       · exact (source (Prod.mk.inj (List.mem_singleton.mp tail)).1).elim
   · obtain ⟨eq, pair⟩ := Prod.mk.inj eq
-    rw [eq, (Prod.mk.inj pair).2]
-    exact parts.2.1 n hn _ hy
+    rw [(Prod.mk.inj pair).2]
+    exact fun _ => parts.2.1 n hn _ hy eq
   · exact (parts.2.2 s hs (Prod.mk.inj eq).1).elim
 
 end Kernel.DescribeProof.WaitingCuts
