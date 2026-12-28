@@ -63,7 +63,7 @@ theorem info_operands {value : String → Tree → Option (List (Act σ) × Stri
 
 theorem given_operands {fuel : Nat} {dc : DeclaredCall σ} {nm : String → String}
     (h : callInfoOf rd fuel dc nm result site = some (acts, info)) : Operands acts :=
-  info_operands (fun name a => (walks_operands rd fuel).atom name a) h
+  info_operands (fun name a x given => ((argument_walks rd fuel).atom name a x given).taken) h
 
 theorem update_operands {fuel : Nat} {dc : DeclaredCall σ} {param : String} {place : Tree} {nm : String → String} {ver : String}
     {put : Act σ} (h : updateActs rd fuel dc param place nm result site ver = some (acts, info, put)) : Operands acts := by
@@ -74,8 +74,8 @@ theorem update_operands {fuel : Nat} {dc : DeclaredCall σ} {param : String} {pl
       Gives (if name == old then some (as ++ [take], old) else atomActs rd name fuel a) fun x => Operands x.1 := by
     intro take old still name a
     split
-    · exact gives_some (operands_append ((walks_operands rd fuel).place _ _ _ hp) (operands_one still))
-    · exact (walks_operands rd fuel).atom _ _
+    · exact gives_some (operands_append ((argument_walks rd fuel).place _ _ _ hp).taken (operands_one still))
+    · exact fun x given => ((argument_walks rd fuel).atom _ _ x given).taken
   dsimp only at h
   split at h
   all_goals

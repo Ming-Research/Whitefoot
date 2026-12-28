@@ -60,7 +60,7 @@ private theorem list_edge_lands {rd : ActReads σ} {fuel : Nat} {e : Tree} {dc :
           toString pt.pos ++ "." ++ toString pt.phase ++ " result"
         rw [String.append_assoc, show " " ++ "result" = " result" by decide]
       refine ⟨(info_result given).trans resultName, RootTypes.info_each (P := fun a => argumentAct a = true)
-        (walks_arguments reads fuel).atom given, rfl, ?_, rfl, held, parts, rfl⟩
+        (argument_walks reads fuel).atom given, rfl, ?_, rfl, held, parts, rfl⟩
       simp only [caller]
     · cases mem
   obtain ⟨x, there, listed⟩ := Option.bind_eq_some_iff.mp listed

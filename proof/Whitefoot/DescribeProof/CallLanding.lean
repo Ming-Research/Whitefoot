@@ -644,7 +644,7 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
     · rename_i given
       refine as_made made ((info_result given).trans resultName)
         (RootTypes.info_each (P := fun a => argumentAct a = true)
-        (walks_arguments rd fuel).atom given) empty fun enters => ?_
+        (argument_walks rd fuel).atom given) empty fun enters => ?_
       obtain ⟨l, landed, next, takes⟩ := lands enters
       exact ⟨l, landed, next, takes _ (info_result given)⟩
     · exact as_nil
