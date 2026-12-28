@@ -1318,6 +1318,21 @@ class Tests(unittest.TestCase):
         self.assertLess(said.index("worker reason"), said.index("running 2 tests"))
         self.assertLess(said.index("first reason"), said.index("running 2 tests"))
 
+    def test_a_log_over_the_limit_keeps_its_end_the_header_and_the_panic(self):
+        filler = "".join(f"line {n:05d} of what was printed\n" for n in range(4000))
+        self.assertGreater(len(filler), KEPT)
+        said = self.said_of("     Running tests/corpus.rs (target/gate/deps/corpus-4e5f)\nrunning 2 tests\n"
+                            "thread 'a::b' (1) panicked at a.rs:1:1:\nfirst reason\n"
+                            "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+                            + filler + "test a::b ... FAILED\ntest c::d ... ok\n"
+                            "test result: FAILED. 1 passed; 1 failed\n", "a::b")
+        header, rest = said.split("\n", 1)
+        self.assertIn("may hold other tests' output", header)
+        self.assertTrue(rest.startswith("thread 'a::b' (1) panicked at a.rs:1:1:\nfirst reason\n"), rest[:200])
+        self.assertIn("line 03999 of", said)
+        self.assertNotIn("line 00000 of", said)
+        self.assertNotIn("running 2 tests", said)
+
     def test_a_failed_test_with_no_panic_line_is_said_from_the_log(self):
         said = self.said_of("     Running tests/corpus.rs (target/gate/deps/corpus-4e5f)\nrunning 1 test\n"
                             "the reason, printed\ntest a::b ... FAILED\n"
@@ -1392,6 +1407,19 @@ class Tests(unittest.TestCase):
         self.assertIn("signal: 11, SIGSEGV", said["tests/first.rs"])
         self.assertEqual(said["tests/second.rs"], "the test binary was stopped before libtest printed its result")
         self.assertIn("stopped: compiler/test-corpus (deadline exceeded)", said["J"])
+
+    def test_a_binary_that_did_not_run_says_whether_the_stop_or_cargo_came_first(self):
+        built = ("  Executable tests/first.rs (target/gate/deps/first-4e5f)\n"
+                 "  Executable tests/second.rs (target/gate/deps/second-4e5f)\n"
+                 "     Running tests/first.rs (target/gate/deps/first-4e5f)\n\nrunning 1 test\n")
+        record = self.record(("compiler/test-corpus", "deadline exceeded"))
+        for reason, who in (("", "run-check stopped the step"),
+                            ("  process didn't exit successfully: `first` (signal: 11, SIGSEGV)\n",
+                             "cargo stopped")):
+            [said] = [each.find("error").get("message")
+                      for each in self.job_report(built + reason, record).iter("testsuite")
+                      if each.get("name") == "tests/second.rs"]
+            self.assertEqual(said, f"the test binary was built but did not run: {who} before it")
 
     def test_stages_writes_a_jobs_stops_as_a_result_file(self):
         record = self.record(("proof-build", "deadline exceeded"))
