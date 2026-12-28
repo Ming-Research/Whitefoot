@@ -19,6 +19,36 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 private def States (r : ArrivalRecord SourcePt) : Prop :=
   ∀ name p, r.opened.lookup name = some p → ∃ o, p = ⟨.state o, []⟩
 
+/-- What an arrival at a statement's block records at a name is a state
+it opened there or what was recorded before. -/
+private theorem opened_states {store : Store} {act : ActId} {pos : SPos} {ts : List (String × Tree)}
+    {objects : List ObjId} {os : List (String × Place)}
+    (refers : ∀ z ∈ ts, ∃ i ∈ objects, referredPlace store act (openedAt pos z.1).2 = some ⟨.state i, []⟩)
+    (old : ∀ name p, os.lookup name = some p → ∃ o, p = ⟨.state o, []⟩) {name : String} {p : Place}
+    (found : (openedAfter store act (ts.map fun z => openedAt pos z.1) os).lookup name = some p) :
+    ∃ o, p = ⟨.state o, []⟩ := by
+  let place := fun r => (referentBinding r).bind (referredPlace store act)
+  have at_ : ∀ z ∈ ts, ∃ i, referredPlace store act (openedAt pos z.1).2 = some ⟨.state i, []⟩ ∧
+      place (openedAt pos z.1).1 = some ⟨.state i, []⟩ := by
+    intro z hz
+    obtain ⟨i, _, eq⟩ := refers z hz
+    refine ⟨i, eq, ?_⟩
+    simpa only [place, openedAt, referentBinding_referentName, Option.bind_some] using eq
+  have bound : ∀ r ∈ ts.map fun z => openedAt pos z.1, ∃ q, referredPlace store act r.2 = some q ∧ place r.1 = some q := by
+    intro r hr
+    obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hr
+    obtain ⟨_, eq⟩ := at_ z hz
+    exact ⟨_, eq⟩
+  rw [Arrivals.opened_many bound] at found
+  split at found
+  · rename_i hit
+    obtain ⟨r, hr, same⟩ := List.any_eq_true.mp hit
+    obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hr
+    obtain ⟨i, _, eq⟩ := at_ z hz
+    rw [← eq_of_beq same, eq] at found
+    exact ⟨i, (Option.some.inj found).symm⟩
+  · exact old name p found
+
 private theorem ready_states (h : DescribePremises w permits src env entryStart received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) :
     ∀ (N : Nat) (prior : List (Machine SourcePt)) (m : Machine SourcePt), prior.length < N →
@@ -92,15 +122,12 @@ private theorem ready_states (h : DescribePremises w permits src env entryStart 
             exact (ready_home h free (newest_reached so.execution) ready).2
           rcases G.row row' ordinary with code | ⟨header, _⟩
           · rw [code] at row'
-            obtain ⟨x, target, targets, o, _, _, _, refers⟩ := binding_since h free so.execution ready.1 left sub
+            obtain ⟨_, _, _, _, refers⟩ := binding_since h free so.execution ready.1 left sub
               step running G.reach_plain row' code G.fn_ G.caller G.stands kind firstG.2
-            rw [opens_at h.accepts h.reads G.caller G.state G.mem G.named G.stands firstG.2 kind targets] at found
+            rw [opens_at h.accepts h.reads G.caller G.state G.mem G.named G.stands firstG.2 kind] at found
             have own : g.act = f.readAct := G.own.symm.trans left.2.2.1
             rw [own] at refers
-            rw [opened_one (r := (openedAt g.point.pos x).1) refers] at found
-            split at found
-            · exact ⟨o, (Option.some.inj found).symm⟩
-            · exact old name p found
+            exact opened_states refers old found
           · omega
         · rw [opens_away h.reads G.mem G.named (fun at_ zero => firstG ⟨at_, zero⟩)] at found
           exact old name p found

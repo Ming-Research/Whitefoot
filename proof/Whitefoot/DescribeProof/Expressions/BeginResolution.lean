@@ -2,7 +2,7 @@ import Whitefoot.DescribeProof.Expressions.Handles
 import Whitefoot.DescribeProof.Expressions.HolderReads
 
 /-!
-# A handle's resolution reads before its fetch
+# The references a begin reads to find its handles
 
 Keep the original row's valuation and the precise position of each
 access. Only the entry holder is needed again at the waiting frame.
@@ -14,49 +14,50 @@ open EventCut
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-/-- The last two accesses fetch the handle and write the binder. Every
-earlier access matches an entry in the resolution list at its own index. -/
-theorem resolution_at (d : RowPart C P Ty) {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
-    (only : d.node.evs = [.atomicBegin n p guard])
-    (before : d.made < (resolveAccesses d.widths d.context d.input p).length)
-    {acc : Access} {value : Option Held} (starts : d.row.attempt d.st.reach = .access acc value) :
-    ∃ sa, (resolveAccesses d.widths d.context d.input p)[d.made]? = some sa ∧ Tries d acc value sa := by
-  obtain ⟨plain, sa, index, matched, held, stores⟩ := d.next starts
-  refine ⟨sa, ?_, starts, plain, matched, held, stores⟩
-  simp only [only, nodeAccesses, nodeAccessesFrom, List.append_nil, evAccesses] at index
-  rwa [List.getElem?_append_left before] at index
-
-/-- A whole binding read by the resolution either holds an owned value
-or has a valid holder in the input state of this node. -/
+open PlaceReads FirstAccess in
+/-- A whole binding read by the row of a begin either holds an owned value
+or has a valid holder in the input state of this node, whichever of the
+statement's handles the read is for. -/
 theorem resolution_holder (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
-    {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)} (only : d.node.evs = [.atomicBegin n p guard])
-    (before : d.made < (resolveAccesses d.widths d.context d.input p).length)
+    {n : String} {p : RPlace Ty} {guard : AtomicHead Ty} (only : d.node.evs = [.atomicBegin n p guard])
     {acc : Access} {value : Option Held} (starts : d.row.attempt d.st.reach = .access acc value)
     {x : String} {h : Held} (read : ReadsBinding d acc x h) :
     h.targets = none ∨ FirstEvent.Valid d.input.holders x := by
-  obtain ⟨sa, index, tried⟩ := resolution_at d only before starts
-  obtain ⟨I⟩ := inside_at d (pre := []) (post := []) (e := .atomicBegin n p guard)
-    headers named states (partBoundariesHold C P Ty d named) only (Nat.zero_le _)
-  have clean := I.judged.clean
-  simp only [evStep, List.append_eq_nil_iff] at clean
-  have ok : accessRejection d.context (d.after []) p = none := by simpa using clean.1
-  let rs := resolveAccesses d.widths d.context d.input p
-  let tail : List (SAccess Ty) :=
-    [⟨.read, resolve d.input p, false, some p, none⟩, ⟨.write, [bindingLoc n], false, none, none⟩]
-  have split : accs d [] (.atomicBegin n p guard) =
-      rs.take d.made ++ sa :: (rs.drop (d.made + 1) ++ tail) := by
-    change rs ++ tail = _
-    have eq : rs[d.made]'before = sa := (List.getElem?_eq_some_iff.mp index).2
-    have cut : rs = rs.take d.made ++ sa :: rs.drop (d.made + 1) := by
-      rw [← eq, ← List.drop_eq_getElem_cons before, List.take_append_drop]
-    simpa only [List.append_assoc, List.cons_append] using congrArg (· ++ tail) cut
-  have count : d.made = (nodeAccesses d.widths d.context d.input []).length + (rs.take d.made).length := by
-    simp [nodeAccesses, nodeAccessesFrom, List.length_take, Nat.min_eq_left (Nat.le_of_lt before), rs]
-  have U := bare_usable I split count (fun _ mem => resolveAccesses_read (List.mem_of_mem_take mem))
-    (FirstEvent.access ok) (FirstAccess.no_part ok) (I.judged.named p (by simp [Ev.places]))
-  exact (U.reads_named read tried (List.mem_of_getElem? index)).imp_right And.left
+  obtain ⟨plain, sa, index, matched, held, stores⟩ := d.next starts
+  have T : Tries d acc value sa := ⟨starts, plain, matched, held, stores⟩
+  obtain ⟨pre, e, post, left, right, split, inside, count⟩ :=
+    nodeAccesses_at d.widths d.context d.node.evs 0 d.input _ _ index
+  rw [Nat.zero_add] at inside
+  have alone : pre = [] ∧ e = .atomicBegin n p guard := by
+    rw [only] at split
+    cases pre with
+    | nil => exact ⟨rfl, (List.cons.inj split).1.symm⟩
+    | cons _ _ => simp at split
+  obtain ⟨rfl, rfl⟩ := alone
+  have eq : accs d [] (.atomicBegin n p guard) = left ++ sa :: right := inside
+  have count : d.made = (nodeAccesses d.widths d.context d.input []).length + left.length := count
+  obtain ⟨I⟩ := inside_at d headers named states (partBoundariesHold C P Ty d named) split (by omega)
+  have cases_ : Handles d.widths d.context (d.after []) (.atomicBegin n p guard) left sa
+      (h.targets = none ∨ FirstEvent.Valid (d.after []).holders x) :=
+    { writes := by
+        rintro ⟨write, _⟩
+        exact absurd ((RowOwners.match_loc T.matched).1.trans write) read.kind
+      operands := by
+        intro xs rest right' made clean places inside
+        obtain ⟨l, y, r, left', q, hx, before, reads, hq, at_⟩ := attempted_operand inside
+        obtain ⟨b, U⟩ := operand_usable I made clean places eq count hx before reads hq
+        rcases at_ with res | ⟨kind, _, rfl⟩
+        · exact (U.reads_named read T res).imp_right And.left
+        · exact .inl (U.reads_owned read (by rw [eq]; simp) T (by simp))
+      resolves := fun _ ready parts named reads mem =>
+        ((bare_usable I eq count reads ready parts named).reads_named read T mem).imp_right And.left
+      takes := by
+        rintro q kind mark _ ready parts named reads rfl
+        exact .inl ((bare_usable I eq count reads ready parts named).reads_owned read (by rw [eq]; simp) T (by simp)) }
+  exact binding_event I.judged (fun _ _ h => by cases h) (fun _ _ _ _ h => by cases h) (fun _ _ h => by cases h)
+    (fun _ _ h => by cases h) eq cases_
 
 /-- The point and activation are unchanged across the wait. The
 valuation of the waiting machine need not be the earlier valuation. -/

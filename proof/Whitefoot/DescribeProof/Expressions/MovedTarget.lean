@@ -96,9 +96,12 @@ theorem marked_update (mem : s ∈ evAccesses kw c st k e) (kind : s.kind = .con
     | atomicBegin x h guard =>
       exfalso
       rcases List.mem_append.mp mem with mem | mem
-      · exact resolved _ mem
-      · simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
-        rcases mem with eq | eq <;> exact other _ _ _ _ eq
+      · obtain ⟨_, _, mem⟩ := List.mem_flatMap.mp mem
+        rcases List.mem_append.mp mem with mem | mem
+        · exact resolved _ mem
+        · exact other _ _ _ _ (List.mem_singleton.mp mem)
+      · obtain ⟨_, _, eq⟩ := List.mem_map.mp mem
+        exact other _ _ _ _ eq.symm
     | _ => first | (simp [Ev.endsStep] at goes; done) | (simp [evAccesses] at mem; done)
 
 end Marks
