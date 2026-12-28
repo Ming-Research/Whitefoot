@@ -102,7 +102,8 @@ theorem HeadsKept.target (heads : HeadsKept s t h) {st : State σ} {v : SValuati
   exact heads.target_from present (fun p a b el tp path r _ => slots p a b el tp path r) at_
 
 /-- It suffices to keep the type at each selected place. The order and
-distinctness of a range belong to the capture itself. -/
+distinctness of a range belong to the capture itself. #2136 uses it for
+the references a caller keeps across a call. -/
 theorem referent_moves {ty : σ.Ty}
     (keep : ∀ q el, (q, el) ∈ h.typedPlaces ty → ∀ a, ownedAt s q = some a → typedHeld σ (.owned a) el = true →
       ∃ b, ownedAt t q = some b ∧ typedHeld σ (.owned b) el = true)

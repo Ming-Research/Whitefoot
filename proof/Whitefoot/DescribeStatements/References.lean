@@ -231,9 +231,9 @@ def SelectsAs (S : ∀ σ : StateSetting, State σ → SValuation → Store → 
     ∀ root ver, (root, ver) ∈ (st.applyAll pre).roots → (st.applyAll pre).placesKnown ver = true →
       ∃ h, contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h
 
-/-- Along a run of an activation, each live reference whose target the state
-reads (`SelectsAs`) has exactly one selected target, and it resolves to the place the
-reference holds (`SelectedSource`). A read through the reference finds that target too
+/-- Along a run of an activation, each live reference whose places the state knows
+(`placesKnown`), whether or not the state reads its target (`SelectsAs`), has exactly
+one selected target, and it resolves to the place the reference holds (`SelectedSource`). A read through the reference finds that target too
 (`TargetKept`). What the store has at that place is `TypesReferents`'. -/
 def SelectsReferences : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : EntryStart) (_ : Machine SourcePt)
     (_ : List (Machine SourcePt)), Prop :=
