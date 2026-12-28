@@ -252,7 +252,7 @@ private theorem called_lands {h : List ObjId} {callers : List (Frame P)} {ctl : 
 started with. -/
 private theorem call_entries_recorded {entry n : P} {args : List (String × Held)} {dests : List Place}
     (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
-    (res : R.result m st f = .ok u es (.call entry args dests n)) (after : R.Reached N)
+    (res : R.result m st f = .ok u es (.call entry args dests n)) (after : R.ReachedOver False R.SourceFacts N)
     (store : N.store = bindArgs u (f.origin, (m.counts f.origin).acts) args) :
     EntriesRecorded N.store N.trace m.store f.act := by
   rintro x k ts support r last ⟨w, us, get, ht, _⟩
@@ -302,7 +302,7 @@ private theorem start_values {entry n : P} {args : List (String × Held)} {dest 
 
 /-- What the entry is passed reaches, of what its row may write, bindings of
 its caller only. -/
-private theorem start_lent (reach : R.Reached (Machine.start R.code)) :
+private theorem start_lent {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K (Machine.start R.code)) :
     WritesLent R (Machine.start R.code : Machine P).store (Code.entryStart (P := P) R.code).act
       ((R.nodeOf (Code.entry R.code)).map Prod.fst) := by
   intro i b eq body q hq
@@ -389,7 +389,7 @@ private theorem tail_lent {entry : P} {args : List (String × Held)} {rel : List
   exact ⟨(StateRuns.top_frame reach run).1.symm.trans id, x, (ov_covers_iff.mp cover).1.trans at_, lent⟩
 
 /-- The saved call as a fact of the induction over a run. -/
-private def callTracking (R : Realized C P Ty) : FrameSteps.Tracking R R.facts where
+private def callTracking (R : Realized C P Ty) : FrameSteps.Tracking R R.SourceFacts where
   At u t _ g rest := Saved R u t g.act ((R.nodeOf g.point).map Prod.fst) g.dests rest
   Wait u t _ g rest := Saved R u t g.act ((R.nodeOf g.point).map Prod.fst) g.dests rest
   Closed _ := True
@@ -516,7 +516,7 @@ private theorem stackBelow {now : Store} {fs : List (Frame P)} : ∀ {n : Nat},
 
 /-- Each strand of a machine a realized run reaches keeps the calls that began
 its frames, in every program. -/
-theorem Realized.ReachedWith.stack (h : R.ReachedWith R.facts m) (live : m.ended = none) (hs : m.strand? s = some st) :
+theorem Realized.ReachedWith.stack (h : R.ReachedWith R.SourceFacts m) (live : m.ended = none) (hs : m.strand? s = some st) :
     StackBelow R m.store (m.counts st.id).acts st.frames := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   refine stackBelow (StackOrder.activationOrder h mem) (StackOrder.frameOrigin h mem) (fun g hg => ?_)

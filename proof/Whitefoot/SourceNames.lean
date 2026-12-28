@@ -6,7 +6,8 @@ import Whitefoot.StatementNodes
 
 A row of a source names its bindings from the tokens of its function's body
 and from its parameters' names. Where none of those starts as the machine's
-copies or the construct table's temporaries do (`FnNames`), neither does a
+copies or the construct table's temporaries do, or is the name of an opened
+state (`OpenName`, `FnNames`), neither does a
 binding in scope at a point, one a statement binds, or one that holds an
 operand of a statement that moves a part (`posInfo_plain`, `partMove_plain`).
 The bindings an edge leaves can be temporaries, and are no copies
@@ -18,7 +19,8 @@ namespace Kernel
 /-- Each token of a tree has a text of `Q`. -/
 def Tree.Every (Q : String → Prop) (n : Tree) : Prop := ∀ t ∈ n.tokens, Q t.text
 
-/-- No token of a tree is a name of the machine's copies or of a temporary. -/
+/-- No token of a tree is a name of the machine's copies, of a temporary or of an
+opened state. -/
 abbrev Tree.Clean (n : Tree) : Prop := n.Every OpenName
 
 /-- The names of a function's parameters and the tokens of its body are of
@@ -28,7 +30,7 @@ structure FnNamesOf (Q : String → Prop) (f : SourceFn) : Prop where
   body : ∀ s ∈ f.body, s.Every Q
 
 /-- The names of a function's parameters and the tokens of its body are no
-names of the machine's copies or of temporaries. -/
+names of the machine's copies, of temporaries or of opened states. -/
 abbrev FnNames (f : SourceFn) : Prop := FnNamesOf OpenName f
 
 /-- Each binding a scope gives has a name of `Q`. -/
@@ -722,7 +724,16 @@ private def Holds (held : List (String × Tree)) : Prop := ∀ e ∈ held, OpenN
 
 private theorem heldName (n : Nat) : OpenName s!"#held{n}" := by
   show OpenName ("#held" ++ toString n)
-  exact openName_append (openName_of (by decide +kernel)) (by decide +kernel) _
+  have free : '@' ∉ ("#held" ++ toString n).toList := by
+    rw [String.toList_append]
+    intro mem
+    rcases List.mem_append.mp mem with start | digit
+    · exact absurd start (by decide +kernel)
+    · have digit : '@' ∈ n.repr.toList := digit
+      rw [Nat.toList_repr] at digit
+      exact absurd (Nat.isDigit_of_mem_toDigits (by decide) (by decide) digit) (by decide)
+  refine openName_append (openName_of (by decide +kernel)) (by decide +kernel) _ ?_
+  exact Bool.and_eq_false_iff.mpr (.inl (Bool.eq_false_iff.mpr fun has => free (List.contains_iff_mem.mp has)))
 
 private theorem moveOf {x : String} (h : OpenName x) : (Kernel.moveOf x).Clean := by
   refine node fun y hy => ?_

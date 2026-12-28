@@ -17,10 +17,11 @@ input of `ChapterInput` that another part fills. It mentions no program.
   `MT.agrees` is no equality: a type that does not read agrees with every type.
 * **Parts and slots.** A field's, a payload's and an element's type, and the
   slot of an offset, come from the `TypeCells` chapter 7 reads
-  (`ChapterInput.cells`), so an offset has one slot in both chapters. A map has
-  no `len`, so its entries are no elements here, nor are those of a view of
-  them. A type that holds the run a reference names is no type of a program,
-  and has no such part.
+  (`ChapterInput.cells`), so an offset has one slot in both chapters. A map is
+  indexed by keys, so its entries are no elements of it. A view of selected
+  entries has them as elements, in the order of the selection. A type that
+  holds the run a reference names is no type of a program, and has no such
+  part.
 * **Words.** `MeasureCell.read` reads a measure from its word, bounded as the
   type's Measures cell bounds it: a constant measure is the type's constant
   whatever the word holds, and a length is at most a constant capacity. So what

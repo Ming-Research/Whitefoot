@@ -1,0 +1,105 @@
+import Whitefoot.DescribeProof.Expressions.WaitingPrefix
+import Whitefoot.DescribeProof.Forms.Hidden
+import Whitefoot.DescribeProof.KnownReferents.Atomic
+
+/-!
+# Every handle a waiting strand finds again (#2225)
+
+A waiting strand's repeated lookup is compared with its row at the begin,
+and each symbolic prefix with the waiting machine. The prefix changes the
+store at the statement's bindings and states. The lookup reads neither: the
+bindings are written after it, and nothing selects a state's fallback name.
+-/
+
+namespace Kernel.DescribeProof
+
+open WaitingCuts StrandLocal
+
+/-- The name the symbolic code gives an opened state is reserved. -/
+theorem opened_reserved (x : String) (pos : SPos) : ¬ OpenName (referentName (binderName x pos)) := by
+  intro open_
+  have chars : (referentName (binderName x pos)).toList = (binderName x pos).toList ++ ['^'] := by
+    rw [referentName, String.toList_append, show "^".toList = ['^'] by decide]
+  have marked : '@' ∈ (referentName (binderName x pos)).toList := by
+    rw [chars, RootTypes.binder_chars]
+    exact List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self)
+  have last : (referentName (binderName x pos)).toList.getLast? = some '^' := by
+    rw [chars, List.getLast?_concat]
+  have named : namesOpened (referentName (binderName x pos)) = true := by
+    unfold namesOpened
+    rw [last, List.contains_iff_mem.mpr marked]
+    decide
+  rw [open_.bound] at named
+  cases named
+
+/-- The roots a statement's acts install are distinct where its binders are. -/
+private theorem names_nodup : ∀ {l : List String}, l.Nodup → (∀ a ∈ l, ∀ b ∈ l, b ≠ referentName a) →
+    (l.flatMap fun b => [referentName b, b]).Nodup
+  | [], _, _ => List.nodup_nil
+  | a :: l, once, apart => by
+    obtain ⟨fresh, rest⟩ := List.nodup_cons.mp once
+    have mine : a ≠ referentName a := apart a List.mem_cons_self a List.mem_cons_self
+    have later := names_nodup rest fun x hx y hy =>
+      apart x (List.mem_cons_of_mem _ hx) y (List.mem_cons_of_mem _ hy)
+    simp only [List.flatMap_cons, List.cons_append, List.nil_append]
+    refine List.nodup_cons.mpr ⟨fun mem => ?_, List.nodup_cons.mpr ⟨fun mem => ?_, later⟩⟩
+    · rcases List.mem_cons.mp mem with eq | mem
+      · exact mine eq.symm
+      obtain ⟨b, hb, mem⟩ := List.mem_flatMap.mp mem
+      rcases List.mem_cons.mp mem with eq | mem
+      · have eq := congrArg referentBinding eq
+        rw [referentBinding_referentName, referentBinding_referentName] at eq
+        exact fresh (Option.some.inj eq ▸ hb)
+      · exact apart a List.mem_cons_self b (List.mem_cons_of_mem _ hb) (List.mem_singleton.mp mem).symm
+    · obtain ⟨b, hb, mem⟩ := List.mem_flatMap.mp mem
+      rcases List.mem_cons.mp mem with eq | mem
+      · exact apart b (List.mem_cons_of_mem _ hb) a List.mem_cons_self eq
+      · exact fresh (List.mem_singleton.mp mem ▸ hb)
+
+/-- The reads of a waiting handle at each symbolic prefix. Coverage gives the
+valuation at the cut, and no expression theorem is used. -/
+theorem handlesRead_of_waiting (covered : StepStaysCovered) : EveryDescribed HandlesRead := by
+  intro R w permits src env start received h free m prior so live s f strand callers o header seen next found idle mode
+    frames fn fn_ tree rd fuel q written reads x p member walked name acts at_ _ later st a held row
+  obtain ⟨caller, phase, stmt, state, stands, kind, here⟩ := waiting_origin h covered free so found mode frames fn_
+  have hf := List.mem_of_find?_eq_some fn_
+  obtain ⟨rfl, rfl, scope⟩ := target_scope h.reads hf stands kind reads member walked fun mem =>
+    direct_at h.accepts h.reads caller fn_ stands phase kind here mem
+  rcases scope with names | ⟨y, bare⟩
+  · rw [names]
+    refine waiting_lookup_at h free so.execution live found idle mode frames phase fn_ stands kind member
+      fun place near apart open_ v got => ?_
+    have names : namesAt stmt.stmt f.point.pos = ((atomicTargets stmt.stmt).map fun t =>
+        binderName t.1 (f.point.pos ++ [0])).flatMap fun b => [referentName b, b] := by
+      simp only [namesAt, atomicBindings, List.flatMap_map]
+    refine cut_reads h covered free so caller fn_ stands phase kind row ?_ place near ?_ v got
+    · rw [names]
+      refine names_nodup (KnownReferents.atomic_names (h.reads.keys fn hf) stands kind) fun a _ b hb => ?_
+      obtain ⟨z, _, rfl⟩ := List.mem_map.mp hb
+      exact RootTypes.binder_no_referent _ _ _
+    · rw [names]
+      intro y mem root
+      obtain ⟨b, hb, mem⟩ := List.mem_flatMap.mp mem
+      obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hb
+      rcases List.mem_cons.mp mem with rfl | mem
+      · exact FormsProof.open_root (opened_reserved _ _) open_ root
+      · rw [List.mem_singleton.mp mem] at root
+        exact apart z hz root
+  · rw [show stmt.stmt.tokens.length * 4 + 8 = stmt.stmt.tokens.length * 4 + 6 + 1 + 1 from rfl, withPlace]
+    simp only [bare]
+    split
+    · rw [withSteps, HandleReads]
+      trivial
+    · rw [HandleReads]
+      trivial
+
+/-- `handles_of_reads` with the reads given by its own coverage. -/
+theorem handles_of_waiting (places : PlacesStep) (forms : ReferencesForm)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
+    (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
+    (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (others : OthersAndAtomic) :
+    EveryDescribed HandlesTake :=
+  handles_of_reads places forms covered formed typed ways selects refs led keys others
+    (handlesRead_of_waiting covered)
+
+end Kernel.DescribeProof
