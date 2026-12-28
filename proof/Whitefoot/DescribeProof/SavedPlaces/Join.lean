@@ -41,7 +41,7 @@ theorem PlacesNamed.joinWhole (take : Take j fork inputs i k S first J (v.atJoin
   let w := v.atJoin S a j i
   have wf := take.wf S take.mem
   have formal := formal_same wf take.jwf take.known
-  obtain ⟨y, old, type, which⟩ := join_input take (rv := (r, x)) (mem_of_lookup _ ver)
+  obtain ⟨y, old, type, which⟩ := join_input take (rv := (r, x)) ver
   change S.rootVer r = some y at old
   change J.tyOf x = J.tyOf y at type
   have hy : S.has y = true := has_of_isVer (wf_rootVer wf (r, y) (mem_of_lookup _ old))
@@ -55,14 +55,13 @@ theorem PlacesNamed.joinWhole (take : Take j fork inputs i k S first J (v.atJoin
       NamedReference J w b y u.root g (J.locationsOf u y) := by
     intro u ok selected
     rw [known_in wf take.jwf take.sub hy] at ok
-    have incoming : incomingTargets S v r = [u] := by
-      rw [incoming_eq old, ← selected_atJoin wf take.jwf take.sub fresh i v a hy]
+    have incoming : (S.targetsOf S.nodes.length y).filter (RefTarget.selected v (evalAll σ v S)) = [u] := by
+      rw [← selected_atJoin wf take.jwf take.sub fresh i v a hy]
       exact selected
-    have n := was r y old ok ref p here live u incoming g held
+    have n := was r y (mem_of_lookup _ old) ok ref p here live u incoming g held
     refine n.carried wf take.jwf take.sub (Identities.keeps_atJoin fresh v a i) hy rfl (formal _) ?_
       (joined_version take common _)
     simp only [rootContent, formal, b, ArrivalAt.capture]
-  rw [incoming_eq ver] at one
   rcases which with same | ⟨_, ins, ty, input, node⟩
   · change x = y at same
     subst x

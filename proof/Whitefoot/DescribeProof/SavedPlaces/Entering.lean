@@ -45,9 +45,10 @@ theorem NamedReference.heldWithin (laws : StateLaws σ) {ref : String} {t : RefT
 /-- The assertion at a point of a run. Only a reference actually held
 at a valid binding is required here. -/
 def PlacesNamed (S : State σ) (v : SValuation) (a : ArrivalAt σ) : Prop :=
-  ∀ r x, S.rootVer r = some x → S.placesKnown x = true → ((S.tyOf x).bind σ.referent).isSome = true →
+  ∀ r x, (r, x) ∈ S.roots → S.placesKnown x = true → ((S.tyOf x).bind σ.referent).isSome = true →
     ∀ p, a.place r = some p → σ.refValid a.history p.root = true →
-    ∀ t, incomingTargets S v r = [t] → ∀ g, a.store.get? p = some g →
+    ∀ t, (S.targetsOf S.nodes.length x).filter (RefTarget.selected v (evalAll σ v S)) = [t] →
+    ∀ g, a.store.get? p = some g →
       NamedReference S v a x t.root g (S.locationsOf t x)
 
 /-- The content of one version made by the header. This includes an
@@ -163,6 +164,13 @@ theorem named_entering (A : Arrived E E h nexts a a v v w) {x root : String} {g 
     rw [hz]
     exact List.mem_cons_self)
 
+theorem incoming_eq {S : State σ} {u : SValuation} {r x : String} (hx : S.rootVer r = some x) :
+    incomingTargets S u r = (S.targetsOf S.nodes.length x).filter (RefTarget.selected u (evalAll σ u S)) := by
+  unfold incomingTargets
+  rw [hx, show (some x).toList.flatMap (S.targetsVia u.holds S.nodes.length) =
+    S.targetsVia u.holds S.nodes.length x from List.append_nil _]
+  exact via_selected S u _ _ x
+
 /-- The incoming holder can have a different version on a back edge.
 Only its type has to agree with the entering holder's type. The part
 specific to the edge is how the referent's version is computed. -/
@@ -196,7 +204,8 @@ theorem placed_of_named {I : State σ} (laws : StateLaws σ) (wf : E.WellFormed 
   have type := ht.trans hrt.symm
   have ref := ok.referent r ls hr
   rw [← type] at ref
-  obtain ⟨ver, found, names⟩ := n r x hx check.1.1.1 ref p hp live t one g hg
+  rw [incoming_eq hx] at one
+  obtain ⟨ver, found, names⟩ := n r x (mem_of_lookup _ hx) check.1.1.1 ref p hp live t one g hg
   have has := has_of_isVer (wf_rootVer wi (r, x) (mem_of_lookup _ hx))
   have step := transfer x t.root g located
     ⟨ver, found, names.weaken (Locations.target_all wi has t) (fun _ h => h)⟩

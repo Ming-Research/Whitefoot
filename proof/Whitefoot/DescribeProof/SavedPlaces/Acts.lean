@@ -25,6 +25,34 @@ def NamedValue (S : State σ) (v : SValuation) (a : ArrivalAt σ) (x : String) :
 def NamedWith (S : State σ) (v : SValuation) (a : ArrivalAt σ) (made : List String) : Prop :=
   PlacesNamed S v a ∧ ∀ x ∈ made, NamedValue S v a x
 
+/-- A binding and the name read from it have the same targets. Use
+the actual holder supplied by validity, including when the name is an
+alias for an older reference value. -/
+theorem PlacesNamed.held (laws : StateLaws σ) (wf : S.WellFormed = true)
+    {A : Place → σ.Ty → Prop} (al : Alive σ S v a A) (was : PlacesNamed S v a)
+    {ref : String} (valid : heldReferenceValid S a v ref = true) (held : S.holdersOf ref ≠ []) :
+    NamedValue S v a (S.canon ref) := by
+  obtain ⟨⟨r, ver⟩, mem, p, at_, still, same⟩ := heldReferenceValid_source valid held
+  obtain ⟨root, targets, places, types⟩ := holder_link laws wf al mem
+  intro known refer t one g content
+  have has : S.has (S.canon ref) = true := by
+    obtain ⟨_, some_⟩ := Option.isSome_iff_exists.1 refer
+    obtain ⟨ty, typed, _⟩ := Option.bind_eq_some_iff.1 some_
+    exact has_of_tyOf typed
+  rw [places] at known
+  rw [types] at refer
+  rw [targets] at one
+  exact (was r ver root known refer p at_ still t one g ((sameHeld_eq same).trans content)).copied
+    wf (has_of_isVer (wf_rootVer wf (r, ver) root)) has types targets
+
+theorem NamedValue.heldWithin (laws : StateLaws σ) {ref : String} {t : RefTarget} {g : Held}
+    (named : NamedValue S v a (S.canon ref)) (known : S.placesKnown (S.canon ref) = true)
+    (refer : ((S.tyOf (S.canon ref)).bind σ.referent).isSome = true)
+    (one : (S.targetsOf S.nodes.length (S.canon ref)).filter (RefTarget.selected v (evalAll σ v S)) = [t])
+    (content : contentIn (evalAll σ v S) (S.canon ref) = some g) :
+    heldWithin σ S v t ref = true :=
+  (named known refer t one g content).heldWithin laws content
+
 theorem NamedValue.quiet (wf : S.WellFormed = true) (wt : T.WellFormed = true)
     (q : Quiet S T) (keeps : KeepsInputs S v w) (took : w.took = v.took) (place : w.place = v.place)
     {x : String} (has : S.has x = true) (was : NamedValue S v a x) : NamedValue T w a x := by
@@ -32,12 +60,7 @@ theorem NamedValue.quiet (wf : S.WellFormed = true) (wt : T.WellFormed = true)
   rw [known_in wf wt q.adds.nodes has] at known
   rw [tyOf_cases wf wt q.adds.nodes (.inl has)] at ref
   rw [content_kept wf wt q.adds.nodes keeps has] at content
-  rw [ClauseReads.targets_in wf wt q.adds.nodes has] at one
-  have same : (S.targetsOf S.nodes.length x).filter (RefTarget.selected w (evalAll σ w T)) =
-      (S.targetsOf S.nodes.length x).filter (RefTarget.selected v (evalAll σ v S)) :=
-    List.filter_congr fun t ht => ClauseReads.selected_alike wf wf wt (fun _ h => h) q.adds.nodes keeps took
-      (targetsOf_ok (wellFormed_iff.1 wf) _ _ t ht)
-  rw [same] at one
+  rw [selected_shared wf wt q.adds.nodes keeps took has] at one
   exact (was known ref t one g content).quiet wf wt q keeps place has
 
 theorem NamedWith.quiet (laws : StateLaws σ) (wf : S.WellFormed = true)

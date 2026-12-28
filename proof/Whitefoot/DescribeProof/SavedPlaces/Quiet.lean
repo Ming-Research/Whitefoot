@@ -15,20 +15,13 @@ open StateProof StateProof.Growing StateProof.HeaderArrived
 
 variable {σ : StateSetting} {S T : State σ} {u w : SValuation} {a : ArrivalAt σ}
 
-theorem incoming_eq {r x : String} (hx : S.rootVer r = some x) :
-    incomingTargets S u r = (S.targetsOf S.nodes.length x).filter (RefTarget.selected u (evalAll σ u S)) := by
-  unfold incomingTargets
-  rw [hx, show (some x).toList.flatMap (S.targetsVia u.holds S.nodes.length) =
-    S.targetsVia u.holds S.nodes.length x from List.append_nil _]
-  exact via_selected S u _ _ x
-
-/-- A shared version selects the same targets even if the two bindings differ. -/
-theorem incoming_shared (wf : S.WellFormed = true) (wt : T.WellFormed = true)
+/-- The same node selects the same targets throughout a quiet extension. -/
+theorem selected_shared (wf : S.WellFormed = true) (wt : T.WellFormed = true)
     (sub : ∀ n ∈ S.nodes, n ∈ T.nodes) (keeps : KeepsInputs S u w) (took : w.took = u.took)
-    {r s x : String} (old : S.rootVer r = some x) (now : T.rootVer s = some x) :
-    incomingTargets T w s = incomingTargets S u r := by
-  have hx : S.has x = true := has_of_isVer (wf_rootVer wf (r, x) (mem_of_lookup _ old))
-  rw [incoming_eq old, incoming_eq now, ClauseReads.targets_in wf wt sub hx]
+    {x : String} (hx : S.has x = true) :
+    (T.targetsOf T.nodes.length x).filter (RefTarget.selected w (evalAll σ w T)) =
+      (S.targetsOf S.nodes.length x).filter (RefTarget.selected u (evalAll σ u S)) := by
+  rw [ClauseReads.targets_in wf wt sub hx]
   exact List.filter_congr fun t ht => ClauseReads.selected_alike wf wf wt (fun _ h => h) sub keeps took
     (Extend.targetsOf_ok (Extend.wellFormed_iff.1 wf) _ _ t ht)
 
@@ -103,11 +96,11 @@ theorem PlacesNamed.quiet (wf : S.WellFormed = true) (wt : T.WellFormed = true)
     (quiet : Extend.Quiet S T) (keeps : KeepsInputs S u w) (took : w.took = u.took)
     (place : w.place = u.place) (n : PlacesNamed S u a) : PlacesNamed T w a := by
   intro r x now known ref p at_ live t one g held
-  have old := (quiet.rootVer r).symm.trans now
-  have hx : S.has x = true := has_of_isVer (wf_rootVer wf (r, x) (mem_of_lookup _ old))
+  rw [quiet.roots] at now
+  have hx : S.has x = true := has_of_isVer (wf_rootVer wf (r, x) now)
   rw [HeldReferences.known_in wf wt quiet.adds.nodes hx] at known
   rw [tyOf_cases wf wt quiet.adds.nodes (.inl hx)] at ref
-  rw [incoming_shared wf wt quiet.adds.nodes keeps took old now] at one
-  exact (n r x old known ref p at_ live t one g held).quiet wf wt quiet keeps place hx
+  rw [selected_shared wf wt quiet.adds.nodes keeps took hx] at one
+  exact (n r x now known ref p at_ live t one g held).quiet wf wt quiet keeps place hx
 
 end Kernel.DescribeProof.SavedPlaces

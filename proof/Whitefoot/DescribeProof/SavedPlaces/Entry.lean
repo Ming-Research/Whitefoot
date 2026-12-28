@@ -101,15 +101,14 @@ theorem parameter_named (laws : StateLaws σ) (ha : EntryArrival σ sig a)
 
 theorem entry_named (laws : StateLaws σ) (ha : EntryArrival σ sig a)
     (cover : CoversUnder σ (entryRoots σ sig) a v) : PlacesNamed (entryRoots σ sig) v a := by
-  intro r x first known _ p at_ _ t one g held
-  have mem : (r, x) ∈ (entryRoots σ sig).roots := mem_of_lookup _ first
+  intro r x mem known _ p at_ _ t one g held
   obtain ⟨tx, hp⟩ := HeldReferences.entry_known ha.1 mem known
   obtain ⟨p', g', pos, got, _, _, isRef⟩ := ha.2.2.2.1 r tx true hp
   obtain rfl := Option.some.inj (pos.symm.trans at_)
   obtain rfl := Option.some.inj (got.symm.trans held)
   obtain ⟨_, q, ty, place, ref, captured⟩ := isRef rfl
   obtain rfl := (entryRoots_root_mem ha.1 mem).1
-  rw [incoming_eq first, entry_ref_targets ha.1 hp ref] at one
+  rw [entry_ref_targets ha.1 hp ref] at one
   have eq : [paramTarget σ sig r] = [t] := one
   cases eq
   exact parameter_named laws ha cover hp at_ held place ref captured

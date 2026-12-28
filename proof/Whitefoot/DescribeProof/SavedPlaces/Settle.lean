@@ -49,7 +49,7 @@ theorem PlacesNamed.settled (rooted : S.formalsRooted = true) (cover : CoversUnd
     {A : Place → σ.Ty → Prop} (alive : Alive σ S v a A) (n : PlacesNamed S v a) :
     PlacesNamed S v b := by
   intro r x hx known ref p at_ live t one g held
-  have mem : (r, x) ∈ S.roots := mem_of_lookup _ hx
+  have mem : (r, x) ∈ S.roots := hx
   have clean : (S.formal? r).isSome = true ∨ (referentBinding r).isSome = true → False := by
     intro special
     cases ht : S.tyOf x with

@@ -351,7 +351,7 @@ theorem past_fold {st : State σ} {ref : String} {targets : List RefTarget} {pla
 
 theorem past_through {S : State σ} {ref ver : String} {place : SPath} {wk : WriteKind}
     (wf : WF S) (F : ThroughFormed S ref (S.targetsOf S.nodes.length ref)
-      (place.canonical S.canon) (S.canonWrite wk) ver none) :
+      (place.canonical S.canon) (S.canonWrite wk) ver { locs := S.locationsOf }) :
     ∃ all, (∀ t ∈ S.targetsOf S.nodes.length ref, t ∈ all) ∧
       Past S (S.perform (.through ref place wk ver)) all := by
   have start : Past S S [] := ⟨fun rv mem => .inl ⟨mem, fun _ h => nomatch h⟩, fun r n here => ⟨n, here, rfl, .inl rfl⟩⟩
