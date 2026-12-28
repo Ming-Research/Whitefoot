@@ -19,7 +19,14 @@ open Kernel.Modules.Fixtures (fixtureParams l3Fixture rootMod)
 open Kernel.Modules.Fixtures.Forms (programOf itemsOf headText mainText)
 open OwnFixture (expectEq expectNone)
 
-deriving instance BEq, Repr for Leaf, Src, Arg, AtomicHead, Ev, ClauseRead, Node
+local instance : DecidableEq Ty := Ty.decEq
+local instance : Repr Owned where
+  reprPrec
+    | .int bits _ v, _ => s!"{v}_{bits}"
+    | .unit, _ => "unit"
+    | _, _ => "value"
+
+deriving instance DecidableEq, Repr for Leaf, Src, Arg, AtomicHead, Ev, ClauseRead, Node
 
 /-! ## The first case -/
 
