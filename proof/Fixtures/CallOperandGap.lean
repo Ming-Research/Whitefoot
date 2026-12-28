@@ -45,7 +45,7 @@ def firstOperand (next : Held → Row Pt) : Row Pt :=
   | _ => .outside "no source"
 
 /-- An operand after the borrow that stops the row. -/
-def stopRow : Row Pt := firstOperand fun _ => .outside Subscripts.past
+def stopRow : Row Pt := firstOperand fun _ => .outside RowActsInstances.Subscripts.past
 
 /-- `c` is initialized and moved to `kept`; then the call, whose first operand
 is `operand` in the body. -/
