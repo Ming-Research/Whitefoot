@@ -733,9 +733,9 @@ private theorem row {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty
         exact older_row st.reach hc.writes _ (h.older .shared) hx
       intro q v mem
       obtain ⟨_, _, _, _, rf⟩ := Hold.row_facts reach run hx
-      have wf := reachableWellFormed C P R.code R.env m run.1
+      have wf := reach.2.2.1.wellFormed
       have root := Store.root?_of_mem
-        (Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup run.1⟩ hx).1 mem
+        (Reachability.Clean.row _ ⟨wf.2.1, reach.2.2.1.activationIds_nodup⟩ hx).1 mem
       have off : ∀ y, k.root q ≠ .binding f.act y := by cases k <;> simp [ObjKind.root]
       have kept := BinderSet.row_keeps reach run hx rf.point rf.body rf.hn (r := k.root q)
         (fun _ => by cases k <;> first | contradiction | rfl)

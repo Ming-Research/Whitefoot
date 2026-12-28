@@ -212,7 +212,7 @@ theorem delivery (reach : R.Reached m) (run : R.AgreedRun m) (count : Count R (f
     (hss : pendingStep m { st with steps := st.steps + 1, pending := rest } (.endOfLife o (some d)) = .next m₂ e)
     (back : Whole R st.id m m₂ hist') : Count R (fun _ => 0) m₂ hist' := by
   have nd := (reached_inv1 reach.1 reach.2.2.1).1.1
-  have unique : Unique m.store := (reachableWellFormed C P R.code R.env m reach.2.2.1).2.1
+  have unique : Unique m.store := reach.2.2.1.wellFormed.2.1
   have first_ : .endOfLife o (some d) ∈ st.pending := by rw [due]; exact List.mem_cons_self
   obtain ⟨owes, held, _⟩ := Receivers.delivery_held reach run st mem o d first_
   obtain rfl : rest = [] := (List.cons.inj (due.symm.trans owes)).2
@@ -782,7 +782,7 @@ theorem atomic (reach : R.Reached m) (count : Count R (fun _ => 0) m hist)
     · rcases kinds with ⟨_, _, ⟨_, waits, _⟩⟩ | ⟨_, _, _, words, free, _⟩
       · rw [run] at waits
         cases waits
-      · have fit := reach.known.contents.guardFit live st mem
+      · have fit := reach.known.contents.guardFit live (reach.2.2.1.calm more) st mem
         unfold guardStateFit at fit
         simp only [idle, mode, words, Option.isSome_none, alone, List.any_cons, List.any_nil, free, Bool.false_or] at fit
         split at fit
@@ -1170,7 +1170,7 @@ omit [DecidableEq Ty] in
 /-- How a shift moves handles: not at all, for the activation it may begin has
 only references and the one it may end owns nothing. -/
 theorem shift_moves (here : R.At m) (active : Active m.store) {m' : Machine P} {s : StrandId} (sh : R.Shift m s m')
-    (out : ∀ o ∈ sh.st.holding, m.outstanding o ≠ 0) :
+    (out : StatesHeld m sh.st.holding) :
     ∃ new, Moves R.order.home s sh.st.holding [] new [] (fun _ => 0) (fun _ => 0) m m'
         (says R hist' m'.strands) ∧
       (∀ x ∈ new, R.order.home x.1 = s ∧ Aside R.order.home x) ∧
@@ -1256,7 +1256,7 @@ theorem shifted (reach : R.Reached m) (count : Count R (fun _ => 0) m hist) {m' 
     (fun _ h no => (no h).elim) (.empty rfl) (fun _ h => by cases h)
     (fun q _ owes => (owes.not_empty sh.pending).elim) (fun x hx => .inl (news x hx).1)
     (fun x hx ne => (ne (news x hx).1).elim) (fun x _ _ c => ?_) (fun i hi => ?_) (.empty rfl) whole
-    ⟨fun _ h => (nomatch h), fun a i link => .inl ?_⟩ (fun _ _ _ h => .inl h)
+    ⟨fun _ h => (nomatch h), fun a i link => .inl ?_⟩ (fun _ _ _ h => .inl h) (fun _ _ => .empty rfl)
   · rw [strands, hands_plain nd mem (by exact rfl) (.of_eq same) (by exact rfl) (by exact fun _ => rfl) q]
   · rcases c with (⟨g, hg, act⟩ | c | ⟨c, _⟩) | c
     · refine .inr (.inl ?_)
