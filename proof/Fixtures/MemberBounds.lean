@@ -151,6 +151,15 @@ def outer (edit : Place → Row Probe.Pt) : Option (Path × Bool × Bool × Bool
   -- The full ring's free part selects an empty run. It still has position words.
   let free := hits first (.part LaunchCover.ring .next)
   guard (free head.2 && free cap.2 && !free element.2)
+  -- A field below a part cannot select. Bounds and shape still hold,
+  -- and removing just the original selection check would admit head.
+  let bad : RPlace OwnFixture.T := ⟨.refParam "w", [.part LaunchCover.ring .last, .field 0]⟩
+  let loc := (Loc.path bad).duringCall
+  let select := LaunchCover.selected cells values first.before first.frame
+  guard (LaunchCover.stands cells values first.before first.frame loc && (select loc).isNone)
+  guard ((loc.positionReads cells).any fun word => (select word).any fun sel =>
+    sel.reach.any (·.covers head.2.place))
+  guard (!LaunchCover.covered cells values first.before first.frame [LaunchCover.reads bad] true head.2)
   let index := StepR.index LaunchCover.ring (.at 103)
   return (element.2.place.path, hits first index element.2, hits second index element.2, races last.after.trace)
 
