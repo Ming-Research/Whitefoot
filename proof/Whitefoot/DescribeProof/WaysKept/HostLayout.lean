@@ -260,10 +260,11 @@ theorem host_target (h : DescribePremises w permits src env start received)
       ∀ x ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
         (base.below u).covers x.2 = true → x.2 ≠ base.below u →
         ∃ e, LedFrom (R.setting src) a1.store (base.below u) t x.2 e)
+    (noLength : tg.entriesLength = false)
     (selected : targetAt (R.setting src) (st.applyAll before) v a1.store tg held ty = true) :
     targetAt (R.setting src) (st.applyAll before) v a2.store tg held ty = true := by
   refine heads.target_from (host_present h know free ex into state taken admits covers returned
-    mem place holds valid1 valid2 host) ?_ selected
+    mem place holds valid1 valid2 host) ?_ noLength selected
   intro base a b el tp path r origin nonempty anchor here there along walk u t c d z k leads left right element slot pre
   have strict : u ≠ r := by
     have le := pre.length_le
@@ -396,7 +397,7 @@ theorem host_settled_target (h : DescribePremises w permits src env start receiv
       ∀ p tp, (p, tp) ∈ arg.typedPlaces rty → A p tp) :
     targetAt (R.setting src) (st.applyAll before) v a2.store tg held ty = true := by
   refine host_target h know free ex into state taken admits covers returned mem place holds valid1 valid2
-    host heads ?_ settled.at_
+    host heads ?_ settled.fixed.noLength settled.at_
   intro base el path a r tp origin ne anchor here _ u t leads _ _ _ x hx over _
   obtain ⟨label, d⟩ := x
   obtain ⟨arg, t', rty, td, writes, refers, listed, _⟩ :=

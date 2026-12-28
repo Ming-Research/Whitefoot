@@ -144,7 +144,8 @@ theorem keeps_ways (h : DescribePremises w permits src env start received)
     rw [← one]
     exact List.mem_filter.2 ⟨listed, chosen⟩
   have same := List.mem_singleton.1 among
-  exact target_retyped at_ ((kept t ty0 known typed refers).1 tg listed chosen (by rw [same]; exact settled.at_))
+  exact target_retyped (by rw [same]; exact settled.fixed.noLength) at_
+    ((kept t ty0 known typed refers).1 tg listed chosen (by rw [same]; exact settled.at_))
 
 /-- **Each write of an execution keeps the ways to what the valid references select.** -/
 theorem _root_.Kernel.waysKept : WaysKept := by

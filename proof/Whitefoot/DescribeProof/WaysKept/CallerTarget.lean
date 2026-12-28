@@ -91,10 +91,11 @@ theorem body_target (h : DescribePremises w permits src env start received)
     {placeTy : (R.setting src).Ty → Option R.BodyTy} (layout : WindowSteps (R.setting src) (R.cells src) placeTy)
     (changes : ∀ i, lastBind atEnd.trace (.binding act root) = some (i, heldPlaces held, held.support) →
       ∀ p el path r a b, LayoutChanges (R.cells src) placeTy (st.applyAll before) v tg a1.store a2.store held passed info.callee atEnd.trace i p el path r a b)
+    (noLength : tg.entriesLength = false)
     (selected : targetAt (R.setting src) (st.applyAll before) v a1.store tg held ty = true) :
     targetAt (R.setting src) (st.applyAll before) v a2.store tg held ty = true := by
   refine heads.target_from (body_present h know free ex direct row ends leaves actual into state taken admits covers
-    returned mem place holds valid1 valid2) ?_ selected
+    returned mem place holds valid1 valid2) ?_ noLength selected
   intro p a b el tp path r origin _ _ here there along walk
   have refers : held.targets = some (heldPlaces held) := by
     rcases along with ⟨z, hz, _⟩ | ⟨base, es, ks, rfl, _⟩

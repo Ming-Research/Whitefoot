@@ -239,7 +239,7 @@ theorem entry_alone (ty el : MT) (h : I.chapterSetting.entry ty = some el) :
       have parts : (rowOf I.inv t).parts = .entriesOwned :=
         eq_of_beq (show ((rowOf I.inv t).parts == .entriesOwned) = true from keyed)
       refine ⟨?_, fun f => ?_, fun vn f => ?_⟩
-      · show (if I.cells.keyed t || (I.cells.entryView t).isSome then none else (I.cells.elem t).bind partMode) = none
+      · show (if I.cells.keyed t then none else (I.cells.elem t).bind partMode) = none
         rw [keyed]
         rfl
       · cases found : I.chapterSetting.field (.owned t) f with

@@ -84,10 +84,10 @@ theorem HeadsKept.target_from (heads : HeadsKept s t h) {st : State σ} {v : SVa
     (slots : ∀ (p : Place) (a b : Owned) (el tp : σ.Ty) (path : SPath) (r : Path),
       WalkOrigin st v tg p el path → path ≠ [] → AboveAnchor h (p.below r) → ownedAt s p = some a → ownedAt t p = some b → LiesAlong h (p.below r) →
       walkPath σ (contentIndex (evalAll σ v st)) a el path = some (r, tp) → SlotsAbove σ el a b r)
-    (at_ : targetAt σ st v s tg h ty = true) : targetAt σ st v t tg h ty = true := by
+    (noLength : tg.entriesLength = false) (at_ : targetAt σ st v s tg h ty = true) : targetAt σ st v t tg h ty = true := by
   have holds := heads.holds present
   refine target_moves_from (fun baseTy parent full _ source found anchor => selected_same_from found ?_)
-    (fun b above => holds b above.along) at_
+    (fun b above => holds b above.along) noLength at_
   intro p el tp tail a r start here walk eq nonempty
   subst eq
   have along := anchor.along
@@ -111,8 +111,8 @@ theorem HeadsKept.target (heads : HeadsKept s t h) {st : State σ} {v : SValuati
     (slots : ∀ (p : Place) (a b : Owned) (el tp : σ.Ty) (path : SPath) (r : Path),
       ownedAt s p = some a → ownedAt t p = some b → LiesAlong h (p.below r) →
       walkPath σ (contentIndex (evalAll σ v st)) a el path = some (r, tp) → SlotsAbove σ el a b r)
-    (at_ : targetAt σ st v s tg h ty = true) : targetAt σ st v t tg h ty = true := by
-  exact heads.target_from present (fun p a b el tp path r _ _ _ => slots p a b el tp path r) at_
+    (noLength : tg.entriesLength = false) (at_ : targetAt σ st v s tg h ty = true) : targetAt σ st v t tg h ty = true := by
+  exact heads.target_from present (fun p a b el tp path r _ _ _ => slots p a b el tp path r) noLength at_
 
 /-- It suffices to keep the type at each selected place. The order and
 distinctness of a range belong to the capture itself. -/
