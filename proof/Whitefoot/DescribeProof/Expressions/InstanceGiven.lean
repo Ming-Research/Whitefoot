@@ -156,7 +156,7 @@ theorem targetUpdateRow_walk {act : ActId} {names : List (String × String)} {fu
   have snd : (((param, y) :: (others.map (·.1)).zip hs).map (·.2)) = y :: hs := by
     rw [List.map_cons, List.map_snd_zip (Nat.le_of_eq size.symm)]
   unfold finishTarget
-  beta_reduce
+  dsimp only
   rw [ite_eq_left fst, snd]
 
 end Trees
