@@ -19,7 +19,7 @@ nodes (`NodesAlike`).
 
 namespace Kernel
 
-variable {T K C P Q : Type}
+variable {T K C P : Type}
 
 /-- What chapter 9 answers at a node is what chapter 7 answers at a node that
 stands for it: the clauses of `ViewsAgree` and `RunsAgree` that the answers at
@@ -141,13 +141,6 @@ theorem ordinaryAnswers (H : Setting prog c r env e ms p) (alike : NodesAlike tc
   have holds := state s st fr k j run node _ (KeyVals.refl _) q no asked
   rw [alike.cells, alike.values]
   exact holds
-
-/-- `callsJudgedTruly`, of the judgment that permits a run launched there. -/
-theorem launchesJudgedTruly {J : Judges Q} {R : RunReading P Q T}
-    {m : Machine P} (answers : AnswersHoldAt c env r m) : LaunchesJudgedTrulyAt c env prog r J R m :=
-  fun s st g _ _ _ fn i f _ _ _ run _ _ at_ _ sep =>
-    ⟨((r.states fn i).withRow f.boundary).pr,
-      fun q yes => ⟨yes, fun no => answers s st g fn i q run at_.site (own_answer no yes)⟩, sep⟩
 
 end
 

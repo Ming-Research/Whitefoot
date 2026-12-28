@@ -1,6 +1,7 @@
 import Whitefoot.CallProof.Kept
 import Whitefoot.CallProof.Arguments
 import Whitefoot.CallProof.KeyAnswers
+import Whitefoot.LaunchFrames
 import Whitefoot.SafetyProof.PrefixInduction
 
 /-!

@@ -301,14 +301,16 @@ theorem Setting.ranges {e : EntryCall T} (H : Setting prog c r env e ms p) (orde
     RowRangesApartHoldsAt c env prog r (ms p) := by
   intro s st fr fn i f running site hf a b as bs X yes ha hb hx
   have now := H.coversAt running site hf
-  have opened := fun x a u v => (H.kept _ (.refl _)).2.1 s st fr fn i f x a u v running site hf
-  have distinct := fun a t a' t' u v => (H.kept _ (.refl _)).2.2 s st fr fn i a a' t t' u v running site
-  have pair : SeparateNow (r.states fn i).tc (r.val (ms p) fr) (ms p).store fr.act ⟨b.root, bs⟩ ⟨a.root, as⟩ := by
-    rcases yes with yes | yes
-    · exact (separated_rows now (fun _ _ _ _ _ root res => (H.paths.rooted _ _ _ _ res).trans root) opened distinct
-        (fun _ _ _ _ => ⟨.inr ordered, .inr ordered⟩) yes ha hb).2
-    · exact (separated_rows now (fun _ _ _ _ _ root res => (H.paths.rooted _ _ _ _ res).trans root) opened distinct
-        (fun _ _ _ _ => ⟨.inr ordered, .inr ordered⟩) yes hb ha).1
+  have rows {p q : RPlace T} {ps qs : List (StepR T)} (says : rowApart f.boundary (r.states fn i) p q = true)
+      (hp : StepsReached p.steps ps) (hq : StepsReached q.steps qs) :=
+    separated_rows now (fun _ _ _ _ _ root res => (H.paths.rooted _ _ _ _ res).trans root)
+      (fun x a u v param opened hu hv =>
+        (H.kept _ (.refl _)).2.1 s st fr fn i f x a u v running site hf param opened hu hv)
+      (fun a t a' t' u v one two ne hu hv =>
+        (H.kept _ (.refl _)).2.2 s st fr fn i a a' t t' u v running site one two ne hu hv)
+      (fun _ _ _ _ => ⟨.inr ordered, .inr ordered⟩) says hp hq
+  have pair : SeparateNow (r.states fn i).tc (r.val (ms p) fr) (ms p).store fr.act ⟨b.root, bs⟩ ⟨a.root, as⟩ :=
+    yes.elim (fun yes => (rows yes ha hb).2) (fun yes => (rows yes hb ha).1)
   obtain ⟨one, two⟩ := pair X (.inr hx)
   exact ⟨fun y hy => (one y hy).swap, two⟩
 
