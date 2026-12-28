@@ -117,11 +117,11 @@ private theorem direct_call {ck : List Tree} (call : e.kids = [.node "call" ck])
     by_cases is : (k.prod == "call") = true
     · simp [is] at found
       exact ⟨k, by simp [is], found.symm⟩
-    · simp only [List.find?_cons, is, ↓reduceIte]
+    · simp only [List.find?_cons, is]
       by_cases moved : (k.prod == "place" && move) = true
       · simp only [is, no, Bool.false_eq_true, moved, ↓reduceIte] at found
         cases found
-        cases call
+        simp [Tree.kids] at call
       · apply ih (fun y hy => none_ y (List.mem_cons_of_mem _ hy))
         simpa only [is, no, Bool.false_eq_true, moved, ↓reduceIte] using found
 
@@ -186,7 +186,7 @@ private theorem OpenAt.sharing_form (row : OpenAt prm sp src fn pt s0 pi rd fuel
   have test : testKind? pi.stmt = none := by simp [testKind?, value, lets]
   rw [eq] at declared
   apply edge
-  simp [stmtEdges, early0, test, lets, tuple, found, declared]
+  simp [stmtEdges, leavePhase, test, lets, tuple, found, declared]
 
 /-- Both kinds of call use the same written argument positions, including
 when a first row moved parts of the arguments to temporary bindings. -/
