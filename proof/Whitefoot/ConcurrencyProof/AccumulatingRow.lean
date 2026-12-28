@@ -192,7 +192,7 @@ theorem wholeName_some {a : Tree} {x : String} (h : wholeName? a = some x) :
 
 /-- The place that is a whole binding. -/
 theorem withPlace_whole {t : Tok} {r : String} (n : Nat) (found : scope.lookup t.text = some r) (k : KeyedPlace → Row Q) :
-    withPlace prm src act scope (n + 2) (.node "place" [.node "pbase" [.leaf t]]) k = k { place := .binding act r } := by
+    withPlace prm src act scope (n + 2) (.node "place" [.node "pbase" [.leaf t]]) k = k { place := Place.binding act r } := by
   rw [withPlace]
   simp only [Tree.kids, found]
   rw [withSteps]

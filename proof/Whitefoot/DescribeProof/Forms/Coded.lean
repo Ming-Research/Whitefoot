@@ -34,6 +34,46 @@ theorem plain_append {xs ys : List (Act σ)} (h : Plain xs) (h' : Plain ys) : Pl
 theorem plain_cons {a : Act σ} {xs : List (Act σ)} (h : lets a = false) (h' : Plain xs) : Plain (a :: xs) :=
   fun b mem => (List.mem_cons.1 mem).elim (fun e => e ▸ h) (h' b)
 
+/-- Whether an act lets a root leave the state or places one at an object's
+state [SHARE-2]. -/
+def crosses : Act σ → Bool
+  | .leave _ | .atomic .. => true
+  | _ => false
+
+/-- No root leaves the state by these acts, and none opens an object's state. -/
+def Within (acts : List (Act σ)) : Prop := ∀ a ∈ acts, crosses a = false
+
+theorem within_nil : Within ([] : List (Act σ)) := fun _ h => by cases h
+
+theorem within_append {xs ys : List (Act σ)} (h : Within xs) (h' : Within ys) : Within (xs ++ ys) := fun a mem =>
+  (List.mem_append.1 mem).elim (h a) (h' a)
+
+theorem within_one {a : Act σ} (h : crosses a = false) : Within [a] := fun b mem => by
+  rw [List.mem_singleton.1 mem]
+  exact h
+
+theorem Within.plain {acts : List (Act σ)} (h : Within acts) : Plain acts := fun a mem => by
+  have := h a mem
+  cases a <;> first | rfl | exact absurd this (by simp [crosses])
+
+/-- None of these acts is a root's leaving. -/
+theorem Within.leaves {acts : List (Act σ)} (h : Within acts) {root : String} (mem : .leave root ∈ acts) : False := by
+  have := h _ mem
+  cases this
+
+/-- An edge whose acts open no state but for the roots that leave opens
+none. -/
+theorem Within.opens {e : SymEdge σ} {made : List (Act σ)} {roots : List String} (h : Within made)
+    (acts : e.acts = made ++ roots.map Act.leave) : e.opens = [] := by
+  unfold SymEdge.opens
+  rw [acts, List.filterMap_eq_nil_iff]
+  intro a mem
+  rcases List.mem_append.1 mem with mem | mem
+  · have := h a mem
+    cases a <;> first | rfl | exact absurd this (by simp [crosses])
+  · obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
+    rfl
+
 /-! ## The first list of an edge's chain -/
 
 /-- The list `acts` is the edge's, or begins with those of the edge's acts that
@@ -234,11 +274,13 @@ theorem header_kind {body : List Tree} {pos q : SPos} {phase : Nat} (h : entryLo
         · cases h
       · cases h
 
-/-- Every edge that passes a loop's header has its last acts in the header or
-in its next-header inputs. -/
+/-- Every edge that passes a loop's header has its last acts in the transfer
+into the header or in its next-header inputs. -/
 theorem headerPart_takes {q : SPos} {part : HeaderPart σ} (h : fnHeaderPart prm sp src f settled q = some part)
     {e : SymEdge σ} (he : e ∈ liveEdges prm sp src f) (headed : headerOf e.passed = some q) :
-    (∃ t ∈ part.1, (chainOf f (sp.localInvariant f) e).2.2.1 ∈ takes t.2) ∨
+    (∃ info, (({ fn := f.name, pos := q, tag := "header" } : SPt),
+        (.header (chainOf f (sp.localInvariant f) e).2.2.1.1 (chainOf f (sp.localInvariant f) e).2.2.1.2 info :
+          Into σ SPt)) ∈ part.1) ∨
       (chainOf f (sp.localInvariant f) e).2.2.1 ∈ part.2.1.2 := by
   have hdr := (chain_facts f (sp.localInvariant f) e).2.2.1
   obtain ⟨vs, last, passes, chain⟩ : ∃ vs last hdr, chainOf f (sp.localInvariant f) e = (e, vs, last, hdr) :=
@@ -289,8 +331,7 @@ theorem headerPart_takes {q : SPos} {part : HeaderPart σ} (h : fnHeaderPart prm
           exact two_alike (loop_edge prm sp src f a.2 kind) here here0
         subst same
         cases chain.symm.trans shape
-        refine .inl ⟨_, List.mem_append_left _ List.mem_cons_self, ?_⟩
-        exact List.mem_singleton.2 rfl
+        exact .inl ⟨_, List.mem_append_left _ List.mem_cons_self⟩
   · cases h
 
 /-- Every edge that arrives at a point no header's walk ends at has its last
@@ -499,8 +540,10 @@ theorem live_listed {sig : EntrySig σ} (entry : sp.entry f = some sig)
       · exact absurd same (entry_later (g := f) rfl good.2 later)
       · have hp := List.mem_filterMap.2 ⟨q, hq, found⟩
         rcases headerPart_takes prm sp src f settled found he ((alike e' he' dst).trans headed) with
-          ⟨t, ht, taken⟩ | taken
-        · refine .inl ⟨t, ?_, taken⟩
+          ⟨info, ht⟩ | taken
+        · refine .inl ⟨(({ fn := f.name, pos := q, tag := "header" } : SPt),
+            (.header (chainOf f (sp.localInvariant f) e).2.2.1.1 (chainOf f (sp.localInvariant f) e).2.2.1.2 info :
+              Into σ SPt)), ?_, List.mem_singleton.2 rfl⟩
           rw [table]
           exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
             (List.mem_flatMap.2 ⟨part, hp, ht⟩)))
