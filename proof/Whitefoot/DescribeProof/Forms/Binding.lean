@@ -87,7 +87,7 @@ theorem binding_rows {env : Env} {start : EntryStart} {received : start.Formed} 
   rcases d.toRowRun.source_records.2 x _ _ _ record with atomic | ⟨pre, e, post, i, z, split, slot, eq, _⟩
   · obtain ⟨_, _, _, last, _⟩ := atomicBindMatches_root atomic
     have only := d.toRowRun.atomic_only (Ev.mem_of_getLast? last)
-    obtain ⟨_, waits, _⟩ := atomic_control (node := node) at_.control only
+    obtain ⟨_, waits, _⟩ := Kernel.atomic_control (node := node) at_.control only
     rw [ordinary] at waits
     cases waits
   · obtain rfl := (Root.binding.inj eq).2

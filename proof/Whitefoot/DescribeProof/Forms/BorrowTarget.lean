@@ -1,5 +1,4 @@
 import Whitefoot.DescribeProof.RootTypes.Evaluated
-import Whitefoot.DescribeProof.Forms.Binding
 
 /-!
 # Assignment of a direct borrow (#2182)
