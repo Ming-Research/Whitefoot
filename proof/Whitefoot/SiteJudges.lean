@@ -653,6 +653,8 @@ def siteCells : TypeCells String where
   scalar := fun _ v => v.isInt 64 false
   releaseAction := fun _ => false
   word := "u64"
+  size _ := none
+  noValue _ := false
 
 /-- The location a view's place names: a path, or what a loop's header says of
 a current target. Which of its projections crossed a measure is not said, since
