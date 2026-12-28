@@ -111,14 +111,27 @@ theorem matched_closed {rd : ActReads σ} {refOf : σ.Ty → Option σ.Ty} {fuel
     · exact value _ h
   · exact value _ h
 
-theorem arm_closed {s : Tree} {pos : SPos} {v : String} {m : Option (Matched σ)} {steps : List (Act σ)}
-    (held : HeldClosed m) (h : ArmStep s pos v m steps) : Closed steps := by
+/-- The reads precede consumption, and the declarations follow it. -/
+theorem closed_pairs {pairs : List (Act σ × Act σ)} {before middle : List (Act σ)}
+    (first : Closed before) (between : Closed middle)
+    (each : ∀ p ∈ pairs, opening p.1 = false ∧ opening p.2 = false) :
+    Closed (before ++ pairs.map (·.1) ++ middle ++ pairs.map (·.2)) := by
+  refine closed_append (closed_append (closed_append first ?_) between) ?_
+  · intro a mem
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.1 mem
+    exact (each p hp).1
+  · intro a mem
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.1 mem
+    exact (each p hp).2
+
+theorem arm_closed {s : Tree} {pos : SPos} {v : String} {m : Option (Matched σ)} {after steps : List (Act σ)}
+    (held : HeldClosed m) (tail : Closed after) (h : ArmStep s pos v after m steps) : Closed steps := by
   obtain ⟨a, k, pats, n, _, rfl | ⟨m', t, rest, takes, some_, _, rfl, each⟩⟩ := h
-  · exact closed_one rfl
+  · exact closed_cons rfl tail
   · obtain ⟨hold, drop⟩ := held m' some_
-    refine closed_cons rfl (closed_append (closed_append hold (closed_flatten fun l hl => ?_)) drop)
+    refine closed_cons rfl (closed_append (closed_pairs (pairs := takes) hold tail fun l hl => ?_) drop)
     obtain ⟨b, _, name, take, ver, made, rfl⟩ := each l hl
-    exact closed_cons (payload_closed made) (closed_one rfl)
+    exact ⟨payload_closed made, rfl⟩
 
 /-! ## The edges of a statement -/
 
@@ -198,7 +211,8 @@ theorem stmtEdges_atomless {s : Tree} (rd : ActReads σ) (fuel : Nat) (zero : pt
   have hCall : ∀ (k : Nat) q dc after, EdgesClosed (callEdge k q dc after) := hWith []
   have hBranches : ∀ acts c, Closed acts → EdgesClosed (branches acts c) := fun _ _ h =>
     edges_append (hEdge _ _ _ _ _ (closed_append h (closed_one rfl))) (hEdge _ _ _ _ _ (closed_append h (closed_one rfl)))
-  have hSteps : ∀ v m steps est, (steps, est) ∈ armSteps v m → ArmStep s pt.pos v m steps := fun v m steps est mem =>
+  have hSteps : ∀ after v m steps est, (steps, est) ∈ armSteps after v m → ArmStep s pt.pos v after m steps :=
+    fun after v m steps est mem =>
     (arm_steps (x := (steps, est)) (pattern := armPattern) (A := fun k => nm s!"arm {k}")
       (N := fun k tag => nm s!"arm {k} {tag}") mem).1
   have hArms : ∀ acts after v m, Closed acts → Closed after → HeldClosed m →
@@ -206,7 +220,7 @@ theorem stmtEdges_atomless {s : Tree} (rd : ActReads σ) (fuel : Nat) (zero : pt
     intro acts after v m h h' held
     simp only [armEdges]
     refine edges_flat fun ⟨⟨steps, est⟩, k⟩ hx => ?_
-    exact mkEdge_closed (closed_append (closed_append h (arm_closed held (hSteps _ _ _ _ (mem_index hx)))) h')
+    exact mkEdge_closed (closed_append h (arm_closed held h' (hSteps _ _ _ _ _ (mem_index hx))))
   have hEnding : ∀ (k : Nat) acts call, Closed acts → EdgesClosed (ending k acts call) := by
     intro k acts call h e he
     simp only [ending, List.mem_map] at he
@@ -273,16 +287,7 @@ theorem stmtEdges_atomless {s : Tree} (rd : ActReads σ) (fuel : Nat) (zero : pt
       · next made =>
         split
         · next bs es hbs hes =>
-          refine hEdge _ _ _ _ _ (closed_append (closed_append (closed_rootless (place_rootless made))
-            (closed_flatten ?_)) ?_)
-          · refine gives_mapM (P := fun l : List (Act σ) => Closed l) _ (fun ⟨fld, bd⟩ _ => ?_) bs hbs
-            intro l made'
-            dsimp only at made'
-            split at made'
-            all_goals first
-              | (cases made'; done)
-              | (cases made'
-                 exact closed_cons rfl (closed_one rfl))
+          refine hEdge _ _ _ _ _ (closed_pairs (pairs := bs) (closed_rootless (place_rootless made)) ?_ ?_)
           · repeat' split at hes
             all_goals first
               | (cases hes; done)
@@ -290,6 +295,10 @@ theorem stmtEdges_atomless {s : Tree} (rd : ActReads σ) (fuel : Nat) (zero : pt
                  exact closed_nil)
               | (cases hes
                  exact closed_one rfl)
+          · refine gives_mapM (P := fun p : Act σ × Act σ => opening p.1 = false ∧ opening p.2 = false)
+              _ (fun ⟨fld, bd⟩ _ => ?_) bs hbs
+            dsimp only
+            split <;> first | exact gives_some ⟨rfl, rfl⟩ | exact gives_none
         · exact edges_nil
       · exact edges_nil
     · cases h

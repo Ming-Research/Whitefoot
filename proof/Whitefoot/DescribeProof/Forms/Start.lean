@@ -125,18 +125,17 @@ private theorem listed_edge {σ : StateSetting} {prm : RowParams} {sp : SourceSt
       rw [fnEdges_eq] at mem
       exact (List.mem_filter.1 mem).1
 
-/-- The phase reserved for leaving a run of members is no statement phase. -/
-private theorem off_run_leave {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source}
+/-- Leaving a run and resuming a launched loop both use phases outside the statement phases. -/
+private theorem off_site_phases {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source}
     {fn : SourceFn} {e : SymEdge σ} (he : e ∈ liveEdges prm sp source fn ∨ e ∈ exitEdges prm sp source fn) :
-    (e.src.phase == runLeavePhase) = false := by
+    (e.src.phase == runLeavePhase) = false ∧ (e.src.phase == loopLaunchPhase) = false := by
   obtain ⟨pt, mem, edge⟩ := List.mem_flatMap.1 (listed_edge he)
   have srcEq : e.src = pt := ((symEdges_fine _ _ _).2.1 e edge).1
   obtain ⟨pos, _, phases⟩ := List.mem_flatMap.1 mem
   obtain ⟨ph, hph, eq⟩ := List.mem_map.1 phases
   rw [srcEq, ← eq]
-  change (ph == runLeavePhase) = false
-  refine beq_eq_false_iff_ne.2 ?_
-  unfold runLeavePhase
+  change (ph == runLeavePhase) = false ∧ (ph == loopLaunchPhase) = false
+  simp only [beq_eq_false_iff_ne, runLeavePhase, loopLaunchPhase]
   simp only [stmtPhases, List.mem_append, List.mem_range, List.mem_map] at hph
   rcases hph with (lt | ⟨j, _, rfl⟩) | ⟨j, _, rfl⟩
   · omega
@@ -307,7 +306,7 @@ theorem here_of {w : Witness R} {permits : HostPermits} (h : DescribePremises w 
     have found : (R.code src).base.source.fn? f.point.fn = some fn := by
       rw [named]
       exact Formed.found_fn h.reads mem
-    have leave := Formed.off_run_leave he
+    have leave := Formed.off_site_phases he
     rw [source] at leave
     rw [row] at ran ⊢
     by_cases header : (f.point.phase == 2 && (R.code src).isLoop f.point.fn f.point.pos) = true
@@ -319,7 +318,7 @@ theorem here_of {w : Witness R} {permits : HostPermits} (h : DescribePremises w 
     · left
       show (R.code src).plainRow f.point f.act =
         sourceRowOf (R.code src).base.params (R.code src).base.source posInfo f.point f.act
-      simp only [SiteCode.plainRow, found, header, leave, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+      simp only [SiteCode.plainRow, found, header, leave.1, leave.2, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
   | some z =>
     have row : (R.code src).rowAt f.point f.act =
         siteRow (R.code src).base.params (R.code src).base.source z f.point f.act := by
