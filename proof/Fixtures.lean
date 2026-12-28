@@ -66,6 +66,7 @@ import Fixtures.FirstCaseStates
 import Fixtures.SecondCase
 import Fixtures.MeasureArrival
 import Fixtures.SecondCaseRebinding
+import Fixtures.FirstPlainMeasure
 import Fixtures.SecondCaseWalk
 import Fixtures.StatementInstances
 import Fixtures.EntryReturnInstances
@@ -86,6 +87,7 @@ import Fixtures.FirstCaseDivision
 import Fixtures.OverlapCase
 import Fixtures.OverlapArguments
 import Fixtures.MemberProbe
+import Fixtures.MemberCopies
 import Fixtures.CellControls
 import Fixtures.StatementCover
 import Fixtures.SiteStates
@@ -453,6 +455,7 @@ import Fixtures.ReadRecordsRoundTesting
 import Fixtures.RecordSites
 import Fixtures.CallRowCover
 import Fixtures.ArgumentRuns
+import Fixtures.MeasureContents
 import Fixtures.OwnWrites
 import Fixtures.WritePremises
 import Fixtures.EntryPremises
