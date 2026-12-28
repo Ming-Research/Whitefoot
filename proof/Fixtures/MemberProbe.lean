@@ -243,7 +243,8 @@ def branched (n : Nat) (v : Int) (to : Held) : Program :=
   { name := s!"a reference rebound where x is {n}",
     source := mainOf (oneTwo ++ ["  let r = &x;", s!"  if x == {n}_u64 \{", "    set r = &y;", "  }", "  let z = 3_u64;",
       "  let v = r^;"]),
-    watch := [("r", [2], to), ("z", [4], u64V 3), ("v", [5], u64V v)], every := true }
+    watch := [("r", [2], to), ("z", [4], u64V 3), ("v", [5], u64V v)],
+    among := [([3], 2, .run)], every := true }
 
 /-- Two references exchanged in a branch, which is a member with the two
 assignments as members of a site inside it. `every` walks each schedule, with no

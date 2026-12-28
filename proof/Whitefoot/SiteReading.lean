@@ -478,12 +478,20 @@ namespace MemberCtx
 
 variable (c : MemberCtx)
 
+/-- A member writes back an outer reference even when the branch that
+rebinds it is skipped. Judge that write at entry, without the branch facts. -/
+def accessPoint (p : SPos) (u : Use) (q : ResolvedPlace) : SPos :=
+  match q.place, q.ty with
+  | ⟨.binding r, []⟩, some (.ref _) =>
+    if u.writes && !c.inner.contains r then c.member.region else p
+  | _, _ => p
+
 /-- An access of use `u` of the place a `place` node names, `content` where it
 is an assignment's own. A place this file does not resolve has no place, and the
 evaluation of its steps, which may read, adds a read with no place. -/
 def placeAccess (p : SPos) (u : Use) (t : Tree) (content : Bool := false) : List (FootAccess SitePlace) :=
   match c.placeAt p t with
-  | some q => [{ c.access p u q with content }]
+  | some q => [{ c.access (c.accessPoint p u q) u q with content }]
   | none => [{ use := u, place := none }, { use := .read, place := none }]
 
 /-- The variable a place is reached through, a place of its own that each use

@@ -82,7 +82,7 @@ theorem placeAccess (h : Holds c K) (k : AccessKind) (t : Tree) (content : Bool)
     EachAccess K (c.placeAccess p (Kernel.footUse k) t content) := by
   unfold MemberCtx.placeAccess
   split
-  · exact one (h.access p (Kernel.footUse k) _ false content (footUse k))
+  · exact one (h.access _ (Kernel.footUse k) _ false content (footUse k))
   · exact append (one (h.plain _ (footUse k))) (one (h.plain _ rfl))
 
 theorem throughRead (h : Holds c K) (t : Tree) : EachAccess K (c.throughRead p t) := by
