@@ -76,7 +76,7 @@ theorem step_state (reach : R.Reached m) (hss : stepStrand R.code R.env m s = .n
         have other : q.root ≠ .state o → Left o m m₂ := fun ne => .inl (by
           rw [store]
           exact StoreSame.release_same hr (.other ne))
-        rcases origin with ⟨kind, o', rfl⟩ | ⟨f, callers, stack, x, bound, _⟩ | ⟨a, none, own, rfl, _⟩
+        rcases origin with ⟨kind, o', rfl⟩ | ⟨f, callers, stack, x, bound, _⟩ | ⟨a, none, own, rfl, _⟩ | ⟨a, x, _, _, bound, _⟩
         · cases kind with
           | shared =>
             by_cases eq : o' = o
@@ -89,6 +89,7 @@ theorem step_state (reach : R.Reached m) (hss : stepStrand R.code R.env m s = .n
           | word => exact other fun root => nomatch root
         · exact other fun root => off f.act x (root.symm.trans bound)
         · exact other fun root => off a "%spawn-result" root.symm
+        · exact other fun root => off a x (root.symm.trans bound)
     | endOfLife o' recv =>
       obtain rfl : recv = none := origin
       cases hr : endOfLife m st.id o' none with
@@ -177,6 +178,7 @@ theorem step_state (reach : R.Reached m) (hss : stepStrand R.code R.env m s = .n
           | host name args waits d ws n =>
             exact host_ctl_same hss red fun q hq =>
               spared (StateHeld.host_held atomicStackHolds reach running hfr res q hq)
+          | tail entry args rel => exact tail_same hss (off _)
           | endExecution name args status dest => exact .of_eq (StackOrder.end_store hss)
           | _ => exact False.elim rf.edge
     · exact joining_states reach hend hs hcomp hexh hp hmode hjoin hss o

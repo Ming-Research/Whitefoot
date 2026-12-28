@@ -203,8 +203,7 @@ theorem begin_writes (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm :
     · exact ⟨_, _, _, by assumption⟩
     · cases control
   have only := StepShares.single_of at'.formed last rfl
-  have kind := SharesKept.ordinary_of reach at' fun callee i eq => by rw [last] at eq; cases eq
-  let d : RowDone C P Ty := SharesKept.contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' kind
+  let d : RowDone C P Ty := SharesKept.contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at'
   have only : d.node.evs = [.atomicBegin x p guard] := only
   refine ⟨x, fun a mem nonread => ?_⟩
   obtain ⟨y, rfl⟩ := SelectionKept.access_of d.toRowRun (show a ∈ RowEvent.accesses d.toRowRun.events from mem)

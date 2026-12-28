@@ -107,6 +107,7 @@ theorem ends_step (reach : R.Reached m) (hss : stepStrand R.code R.env m s = .ne
         | host name args waits d ws n =>
           obtain ⟨_, same, _⟩ := ctlHost_strands hss
           exact (never same rfl rfl).elim
+        | tail entry args rel => exact (never (Strands.tail_strands hss) rfl rfl).elim
         | endExecution name args status dest => exact (always (ctlEnd_strands hss)).elim
         | _ => exact False.elim rf.edge
     · have same := ReplaySteps.joining_strands hend hs hcomp hexh hp hmode hss

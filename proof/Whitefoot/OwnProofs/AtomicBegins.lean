@@ -33,9 +33,8 @@ theorem declared (reach : R.Reached m) (agreed : R.AgreedRun m) (run : RunningFr
       ∀ t, CreatedAs R.code R.env R.prog R.nodeOf m o t → b.decl? x = some (t, .ref) := by
   obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of reach run res
   obtain ⟨x, h, gd, last, _⟩ := Hold.begin_ctl at'.control
-  have ordinary := SharesKept.ordinary_of reach at' fun callee i eq => by rw [last] at eq; cases eq
   have only : node.evs = [.atomicBegin x h gd] := StepShares.single_of at'.formed last rfl
-  let d : RowDone C P Ty := SharesKept.contextOf reach agreed run stack res at' ordinary
+  let d : RowDone C P Ty := SharesKept.contextOf reach agreed run stack res at'
   have only' : d.node.evs = [.atomicBegin x h gd] := only
   obtain ⟨ac, mem, nonread, place⟩ := written
   obtain ⟨y, rfl⟩ := SelectionKept.access_of d.toRowRun (show ac ∈ RowEvent.accesses d.toRowRun.events from mem)

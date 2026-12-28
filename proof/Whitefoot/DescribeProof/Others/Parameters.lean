@@ -1,4 +1,5 @@
 import Whitefoot.CallProof.Standing
+import Whitefoot.DescribeProof.EntryRows
 import Whitefoot.DescribeProof.Others.Holds
 import Whitefoot.OwnProofs.CutRow
 import Whitefoot.OwnProofs.EntryKeySets
@@ -99,6 +100,7 @@ inductive After (m : Machine P) (st : Strand P) (f : Frame P) (fs : List (Frame 
 
 theorem row_after {env : Env} {m n : Machine P} {st : Strand P} {f : Frame P} {fs : List (Frame P)}
     {ctl : Control P} {accs : List Access} {eff es : List Effect} (frames : st.frames = f :: fs)
+    (noTail : ∀ entry args rel, ctl ≠ .tail entry args rel)
     (plain : (ctl.realizable || ctl.concurrent) = true)
     (ok : applyControl env m st f fs ctl accs eff = .next n es) :
     ∀ y ∈ n.strands, y ∈ m.strands ∨ After m st f fs ctl y := by
@@ -116,6 +118,7 @@ theorem row_after {env : Env} {m n : Machine P} {st : Strand P} {f : Frame P} {f
     exact .head same
   cases ctl with
   | goto q => exact one (Strands.goto_strands ok) (goes rfl rfl)
+  | tail entry args rel => exact (noTail entry args rel rfl).elim
   | call entry args dests resume => exact one (Strands.call_strands ok) (.call rfl rfl)
   | ret results =>
     rcases Strands.ret_strands ok with same | ⟨rfl, _, _, e⟩ | ⟨rfl, _, _, e⟩ | ⟨g, rest, rfl, e⟩
@@ -186,19 +189,14 @@ theorem row_passes (reach : R.Reached m) (run : RunningFrame R.code R.env m s st
     simp only [stepActs, Bool.and_eq_true] at checked
     exact controlMatches_realizable checked.2
   refine ⟨?_, admitted⟩
-  cases tr : node.transfers with
-  | false =>
-    obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
-    have lt := (List.getElem?_eq_some_iff.mp hn).1
-    let d : RowWhole C P Ty := StepRow.whole
-      { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
-        store := u, events := evs, ctl, runs := reach.bare, running := run, point, body
-        atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi
-        out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }
-    exact StackOrder.arguments d
-  | true =>
-    obtain ⟨_, ⟨n, rfl⟩, _⟩ := Suspended.transfer_row reach run res point body hn tr
-    exact True.intro
+  obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
+  have lt := (List.getElem?_eq_some_iff.mp hn).1
+  let d : RowWhole C P Ty := StepRow.whole
+    { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
+      store := u, events := evs, ctl, runs := reach.bare, running := run, point, body
+      atNode := hn, state := Realized.stateAt_of body hi
+      out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }
+  exact StackOrder.arguments d
 
 /-- The reference that the binding `x` of the activation holds selects the place `p`,
 or selects a range that lies there. -/
@@ -337,13 +335,7 @@ theorem call_row (reach : R.Reached m) (agreed : R.AgreedRun m) (run : RunningFr
       ∀ x t, (x, t, BindMode.ref) ∈ cb.params → ∃ v z, (x, v) ∈ args ∧ (entryName x, v) ∈ args ∧ v.sel? = some z ∧
         argPlaced R.tc u (R.rootTy st.frames u) cb x t z = true := by
   obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of reach run res
-  have ordinary : node.transfers = false := by
-    cases tr : node.transfers with
-    | false => rfl
-    | true =>
-      obtain ⟨_, ⟨_, eq⟩, _⟩ := Suspended.transfer_row reach run res at'.point at'.body at'.atNode tr
-      cases eq
-  let d : RowDone C P Ty := SharesKept.contextOf reach agreed run stack res at' ordinary
+  let d : RowDone C P Ty := SharesKept.contextOf reach agreed run stack res at'
   obtain ⟨k, fa, cb, next, enter, body, names, nodup, refs⟩ := call_binds d (entry := entry) (args := args)
     (dests := dests) (q := q) rfl
   exact ⟨fn, j, k, fa, cb, at'.point, next, enter, body, names, nodup, refs⟩
@@ -689,12 +681,12 @@ theorem born_given (h : DescribePremises w permits src env entryStart received) 
 what `Pointed` says, and nothing there held a reference as the activation began. -/
 theorem given (h : DescribePremises w permits src env entryStart received) (free : RaceFreeRuns (R.started src entryStart received) env) :
     ∀ (prior : List (Machine SourcePt)) (m : Machine SourcePt), Execution (R.started src entryStart received) env (m :: prior) →
-      m.ended = none → ∀ y ∈ m.strands, ∀ g rest, (g :: rest) <:+ y.frames →
+      EntryRecords.NoTransfer R src entryStart received prior → m.ended = none → ∀ y ∈ m.strands, ∀ g rest, (g :: rest) <:+ y.frames →
         Given R src (m :: prior) (w.realized src env entryStart received) y.holding g rest := by
   intro prior
   induction prior with
   | nil =>
-    intro m ex live y mem g rest sub
+    intro m ex _ live y mem g rest sub
     have start : m = Machine.start (R.started src entryStart received) := ex
     have reach := (owned_reached h free (newest_reached ex)).1
     subst start
@@ -707,7 +699,7 @@ theorem given (h : DescribePremises w permits src env entryStart received) (free
     refine born_given h free ex (s := []) ⟨rfl, _, rfl, rfl, rfl, rfl, [], rfl⟩ (fun _ _ eq => nomatch eq) ?_
     exact fun x p at_ => start_pointed (R := w.realized src env entryStart received) reach at_
   | cons m0 before ih =>
-    intro m ex live y mem g rest sub
+    intro m ex noTail live y mem g rest sub
     obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail ex
     have live0 := running_of_stepAt step
     obtain ⟨reach0, agreed0⟩ := owned_reached h free (newest_reached earlier)
@@ -717,7 +709,8 @@ theorem given (h : DescribePremises w permits src env entryStart received) (free
     have stays : ∀ x ∈ m0.strands, (∃ k, (k :: rest) <:+ x.frames ∧ k.act = g.act) →
         Given R src (m :: m0 :: before) (w.realized src env entryStart received) y.holding g rest := by
       rintro x hx ⟨k, below, act⟩
-      obtain ⟨r, record, facts, objects⟩ := ih m0 earlier live0 x hx k rest below
+      obtain ⟨r, record, facts, objects⟩ := ih m0 earlier
+        (fun n l sub => noTail n l (sub.trans (List.suffix_cons _ _))) live0 x hx k rest below
       rw [act] at record facts
       obtain ⟨r', record', entry⟩ := record_kept m m0 before record
       refine ⟨r', record', fun z p at_ => ?_, by rw [entry]; exact objects⟩
@@ -780,7 +773,12 @@ theorem given (h : DescribePremises w permits src env entryStart received) (free
       obtain ⟨_, ⟨z', here, going⟩, _⟩ := stepStrand_next_shape raw
       obtain rfl := Option.some.inj (hz.symm.trans here)
       have look := strand_listed (R := w.realized src env entryStart received) reach.2.2.1 mem rfl
-      rcases row_after (st := { z with steps := z.steps + 1 }) frames (row_passes reach0 running res).2 control y hy with
+      have ordinary : ∀ entry args rel, ctl ≠ .tail entry args rel := by
+        rintro entry args rel rfl
+        exact noTail m0 before (List.suffix_refl _) (s := t) (st := z) (f := f) (callers := fs)
+          (store := store) (events := evs) (entry := entry) (args := args) (rel := rel)
+          ⟨⟨live0, z, hz, going, owes, mode, fs, frames⟩, hz, frames, exec⟩
+      rcases row_after (st := { z with steps := z.steps + 1 }) frames ordinary (row_passes reach0 running res).2 control y hy with
         old | after
       · rw [ReplaySteps.rowMachine_strands] at old
         exact kept y old (.refl _)
