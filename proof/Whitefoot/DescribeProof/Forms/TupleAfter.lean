@@ -196,7 +196,7 @@ theorem declare_beside {σ : StateSetting} (laws : StateLaws σ) {st : State σ}
     rw [formal?_eq] at own
     have known : (st.perform (.declare y root x ver')).known = st.known := by
       rw [eq]
-      exact addNode_known st ver' _ t
+      exact Extend.addNode_known st ver' _ t
     have names : (st.perform (.declare y root x ver')).names = (y, root) :: st.names := by rw [eq]
     rw [formal?_eq, known, names, List.any_cons]
     dsimp only
