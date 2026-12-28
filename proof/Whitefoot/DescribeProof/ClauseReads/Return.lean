@@ -5,8 +5,8 @@ import Whitefoot.StateProof.RunConstants
 /-!
 # What a call's return reads is there (part L8)
 
-The clauses a call's continuation adds are read in the machine in which the
-call ended (`ReturnReads`). They are formed in the callee's context, since the
+For callees without a supplied declaration, the clauses of the continuation
+are read where the call ended (`ReturnReadsOf`). They are formed in the callee's context, since the
 continuation is (`continuation_formed`), and the named constants they read hold
 their values, which the caller's acts and the call keep (`constants_after`).
 
@@ -105,10 +105,10 @@ theorem returnReads_of_passed (reads : R.Reads src) (laws : StateLaws (R.setting
     {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior))
     (calls : ∀ n ∈ m :: prior, n.CallsOnly (R.code src)) (there : PassedAtReturn R src m prior) :
-    ReturnReads R src m prior := by
+    ReturnReadsOf R src (fun callee => R.declaration src callee = none) m prior := by
   refine ⟨?_⟩
   intro s act made earlier g strand store events c row q before after info st a1 a2 inputs args params result v into
-    state traced taken given hv covers passed ended kept ends posts
+    state traced source taken given hv covers passed ended kept ends posts
   have plain : ∀ x ty k, (R.setting src).constant x = some (ty, k) → (R.setting src).referent ty = none :=
     fun x ty k h => (reads.constants x ty k h).1
   have formed := continuation_formed code into state
@@ -117,6 +117,13 @@ theorem returnReads_of_passed (reads : R.Reads src) (laws : StateLaws (R.setting
   have stand := constants_after reads ex mem (a := R.reading src made earlier s g) rfl taken hv kept
   obtain ⟨atEnd, ends, history, same⟩ := ends
   cases ends with
+  | host fn args' waits dest writes next strand' result' values running gives wrote =>
+    -- The control names the same callee as the continuation. Its declaration
+    -- puts this case in SuppliedReturnsReadThere.
+    obtain ⟨_, _, name, _⟩ := (given (fun _ _ h => by cases h)).2.2.2.2.2 v hv covers
+    obtain ⟨_, _, _, _, declared, _⟩ := gives
+    rw [name, source] at declared
+    cases declared
   | inPlace c callee targs called own r noCall noJoin here first eq owned =>
     exact return_available_values laws plain shape formed passed ended stand owned
   | joined dest next t under n later h rs child returns alone to_ entry =>

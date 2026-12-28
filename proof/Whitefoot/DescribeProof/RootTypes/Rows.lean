@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.DeclaredCalls
 import Whitefoot.DescribeProof.RootTypes.Shapes
 import Whitefoot.DescribeProof.RootTypes.Fuel
 import Whitefoot.DescribeProof.RootTypes.Calls
@@ -25,13 +26,15 @@ structure Bound (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f 
   root : r ∈ bindingRoots f
   typed : Fixed prm sp src f r ty
 
-/-- The row reads the expression `e` with the type `ty`, which is its callee's
-declared result where it is a call of a function a declaration names. -/
-structure Evals (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (P : Prop) (rd : ActReads σ) (B : String → Option σ.Ty)
-    (e : Tree) (ty : σ.Ty) : Prop where
+/-- The row of the function `caller` reads the expression `e` with the type
+`ty`, which is its callee's declared result where it is a call of a function a
+declaration names. -/
+structure Evals (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (caller : String) (P : Prop)
+    (rd : ActReads σ) (B : String → Option σ.Ty) (e : Tree) (ty : σ.Ty) : Prop where
   typed : P → ExprTyped prm src rd B e
   reads : rd.exprTy e = some ty
-  called : ∀ ck d, e.kids = [.node "call" ck] → calledDecl prm sp src (.node "call" ck) = some d → d.resultTy = ty
+  called : ∀ ck d, e.kids = [.node "call" ck] → calledDecl prm sp src caller (.node "call" ck) = some d →
+    d.resultTy = ty
 
 /-! ## The declaration a call names -/
 
@@ -43,12 +46,19 @@ structure RowReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) 
   atoms : HeldAtoms m.held
   walks : P → WalkReads prm sp src f q m rd
 
+/-- A call whose parts are read back has the same results. -/
+theorem results_written (atoms : HeldAtoms m.held) {caller : String} (ck : List Tree) :
+    listResults prm sp src caller (.node "expr" [.node "call" (ck.map m.written)]) =
+      listResults prm sp src caller (.node "expr" [.node "call" ck]) := by
+  rw [results_shape, results_shape, leaf_back atoms, leaf_back atoms, resolve_written atoms, instance_written atoms]
+
 theorem named_fn {src : Source} {name : String} {g : SourceFn} (h : src.fn? name = some g) : g.name = name := by
   unfold Source.fn? at h
   exact eq_of_beq (by have is := List.find?_some h; exact is)
 
-theorem callOf_decl {e : Tree} {g : SourceFn} {as : List (String × Tree)} (h : callOf prm src e = some (g, as)) :
-    ∃ ck, e.kids = [.node "call" ck] ∧ calledDecl prm sp src (.node "call" ck) = sp.declared g.name := by
+theorem callOf_decl {caller : String} {e : Tree} {g : SourceFn} {as : List (String × Tree)}
+    (h : callOf prm src e = some (g, as)) :
+    ∃ ck, e.kids = [.node "call" ck] ∧ calledDecl prm sp src caller (.node "call" ck) = sp.declared g.name := by
   unfold callOf at h
   split at h
   · next ck hk =>
@@ -64,28 +74,24 @@ theorem callOf_decl {e : Tree} {g : SourceFn} {as : List (String × Tree)} (h : 
       · cases h
   · cases h
 
-theorem declared_decl {e : Tree} {dc : DeclaredCall σ} (h : declaredCall? prm sp src e = some dc) :
-    ∃ ck, e.kids = [.node "call" ck] ∧ calledDecl prm sp src (.node "call" ck) = some dc.decl := by
-  unfold declaredCall? at h
-  split at h
-  · next g as called =>
-    obtain ⟨d, found, rfl⟩ := Option.map_eq_some_iff.1 h
-    obtain ⟨ck, hk, same⟩ := callOf_decl (sp := sp) called
+theorem declared_decl {caller : String} {e : Tree} {dc : DeclaredCall σ}
+    (h : declaredCall? prm sp src caller e = some dc) :
+    ∃ ck, e.kids = [.node "call" ck] ∧ calledDecl prm sp src caller (.node "call" ck) = some dc.decl := by
+  rcases declared_cases h with ⟨g, as, d, called, found, rfl⟩ | ⟨t, as, d, _, inst, found, rfl⟩ |
+    ⟨ck, row, d, _, _, _, hk, _, res, found, rfl⟩
+  · obtain ⟨ck, hk, same⟩ := callOf_decl (sp := sp) (caller := caller) called
     exact ⟨ck, hk, same.trans found⟩
-  · split at h
-    · next ck hk =>
-      split at h
-      · cases h
-      · dsimp only at h
-        split at h
-        · next row res =>
-          obtain ⟨d, found, rfl⟩ := Option.map_eq_some_iff.1 h
-          refine ⟨ck, hk, ?_⟩
-          unfold calledDecl
-          rw [res]
-          exact found
-        · cases h
-    · cases h
+  · obtain ⟨ck, n, hk, _, res, at_⟩ := instance_shape inst
+    refine ⟨ck, hk, ?_⟩
+    unfold calledDecl
+    rw [res]
+    show (instanceAt prm caller (.node "call" ck)).bind _ = _
+    rw [at_]
+    exact found
+  · refine ⟨ck, hk, ?_⟩
+    unfold calledDecl
+    rw [res]
+    exact found
 
 theorem info_result {value : String → Tree → Option (List (Act σ) × String)} {dc : DeclaredCall σ}
     {nm : String → String} {result site : String} {acts : List (Act σ)} {info : CallInfo σ}
@@ -110,40 +116,49 @@ theorem info_rootless {value : String → Tree → Option (List (Act σ) × Stri
   exact Formed.rootless_flat all
 
 /-- A starting call's acts, with the name and the declared type of its result. -/
-theorem start_decl {fuel : Nat} {e : Tree} {nm : String → String} {result site : String} {acts : List (Act σ)}
-    {info : CallInfo σ} (h : startCall prm sp src rd fuel e nm result site = some (acts, info)) :
+theorem start_decl {caller : String} {fuel : Nat} {e : Tree} {nm : String → String} {result site : String}
+    {acts : List (Act σ)} {info : CallInfo σ}
+    (h : startCall prm sp src caller rd fuel e nm result site = some (acts, info)) :
     info.result = result ∧ Formed.Rootless acts ∧ ∃ ck d, e.kids = [.node "call" ck] ∧
-      calledDecl prm sp src (.node "call" ck) = some d ∧ info.resultTy = d.resultTy := by
+      calledDecl prm sp src caller (.node "call" ck) = some d ∧ info.resultTy = d.resultTy := by
   unfold startCall at h
-  obtain ⟨⟨g, args⟩, called, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨⟨callee, args⟩, called, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨d, found, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨⟨acts', info'⟩, made, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨_, h⟩ := guarded h
   cases h
   obtain ⟨r1, r2⟩ := info_result made
   refine ⟨r1, info_rootless (fun _ _ _ h => Formed.atom_rootless h) made, ?_⟩
-  unfold spawnOf at called
-  split at called
-  · next ck spawned =>
-    have hk : e.kids = [.node "call" ck] := by
-      unfold spawnCall? at spawned
-      split at spawned
-      · next hk =>
+  rcases started_cases called with ⟨g, spawns, rfl⟩ | ⟨t, as, _, inst, rfl, _⟩
+  · unfold spawnOf at spawns
+    split at spawns
+    · next ck spawned =>
+      have hk : e.kids = [.node "call" ck] := by
+        unfold spawnCall? at spawned
         split at spawned
+        · next hk =>
+          split at spawned
+          · cases spawned
+            exact hk
+          · cases spawned
         · cases spawned
-          exact hk
-        · cases spawned
-      · cases spawned
-    split at called
-    · next name res =>
-      obtain ⟨g', fn, e'⟩ := Option.map_eq_some_iff.1 called
-      cases e'
-      refine ⟨ck, d, hk, ?_, r2⟩
-      unfold calledDecl
-      rw [res, ← named_fn fn]
-      exact found
-    · cases called
-  · cases called
+      split at spawns
+      · next name res =>
+        obtain ⟨g', fn, e'⟩ := Option.map_eq_some_iff.1 spawns
+        cases e'
+        refine ⟨ck, d, hk, ?_, r2⟩
+        unfold calledDecl
+        rw [res, ← named_fn fn]
+        exact found
+      · cases spawns
+    · cases spawns
+  · obtain ⟨ck, n, hk, _, res, at_⟩ := startInstance_shape inst
+    refine ⟨ck, d, hk, ?_, r2⟩
+    unfold calledDecl
+    rw [res]
+    show (instanceAt prm caller (.node "call" ck)).bind _ = _
+    rw [at_]
+    exact found
 
 /-! ## What a row's tree is to the source's -/
 
@@ -218,12 +233,13 @@ structure RowTypes (prm : RowParams) (sp : SourceStateParams σ) (src : Source) 
     Prop where
   lets : s.prod = "let_stmt" → ∀ k x rest rhs e, s.kids = k :: .leaf x :: rest →
     s.kids.find? (·.prod == "ordinary_let_rhs") = some rhs → rhs.kids.find? (·.prod == "expr") = some e →
-    ∃ ty, Evals prm sp src P rd B e ty ∧ Bound prm sp src f (binderName x.text pos) ty
-  outcome : s.prod = "let_stmt" → ∀ e, propagated? s = some e → ∃ ty x u, Evals prm sp src P rd B e ty ∧
+    ∃ ty, Evals prm sp src f.name P rd B e ty ∧ Bound prm sp src f (binderName x.text pos) ty
+  outcome : s.prod = "let_stmt" → ∀ e, propagated? s = some e → ∃ ty x u, Evals prm sp src f.name P rd B e ty ∧
     bindsAfter s = [x] ∧ pathTy σ ty [.payload "Ok" "value"] = some u ∧ Bound prm sp src f (binderName x pos) u
-  listed : s.prod = "let_stmt" → (formOf s).any (·.2 == "tuple") = true → ∀ c g as, s.kids.find? (·.prod == "call") = some c →
-    callOf prm src (.node "expr" [c]) = some (g, as) → ∀ r x, (r, x) ∈ g.results.zip (bindsAfter s) →
-      ∃ ty u, Evals prm sp src P rd B (.node "expr" [c]) ty ∧ pathTy σ ty [.field r] = some u ∧
+  listed : s.prod = "let_stmt" → (formOf s).any (·.2 == "tuple") = true → ∀ c rs,
+    s.kids.find? (·.prod == "call") = some c → listResults prm sp src f.name (.node "expr" [c]) = some rs →
+    ∀ r x, (r, x) ∈ rs.zip (bindsAfter s) →
+      ∃ ty u, Evals prm sp src f.name P rd B (.node "expr" [c]) ty ∧ pathTy σ ty [.field r] = some u ∧
         Bound prm sp src f (binderName x pos) u
   parts : s.prod = "let_stmt" → ∀ p, s.kids.find? (·.prod == "place") = some p →
     ∀ fb ∈ (s.kids.filter (·.prod == "fieldbind_list")).flatMap Tree.kids, ∀ fld y b,
@@ -231,9 +247,9 @@ structure RowTypes (prm : RowParams) (sp : SourceStateParams σ) (src : Source) 
         Bound prm sp src f (binderName b.text pos) u
   gives : s.prod = "give_stmt" → ∀ q x e, enclosingInit f.body pos = some (q, x) →
     s.kids.find? (·.prod == "expr") = some e →
-    ∃ ty, Evals prm sp src P rd B e ty ∧ Bound prm sp src f (binderName x q) ty
+    ∃ ty, Evals prm sp src f.name P rd B e ty ∧ Bound prm sp src f (binderName x q) ty
   arms : (testKind? s).getD s.prod = "match_stmt" → ∀ c, (matched s).kids.find? (·.prod == "expr") = some c →
-    ∀ k arm, (armsOf s)[k]? = some arm → ∀ p ∈ armBinders arm, ∃ ty u, Evals prm sp src P rd B (dispatchedExpr c) ty ∧
+    ∀ k arm, (armsOf s)[k]? = some arm → ∀ p ∈ armBinders arm, ∃ ty u, Evals prm sp src f.name P rd B (dispatchedExpr c) ty ∧
       pathTy σ ty [.payload (((firstLeaf? arm.kids).map (·.text)).getD "") p.1] = some u ∧
       if (scrutineeThrough? c).isSome then ∃ r, sp.refOf u = some r ∧ Bound prm sp src f (binderName p.2 (pos ++ [k])) r
       else Bound prm sp src f (binderName p.2 (pos ++ [k])) u
@@ -256,7 +272,7 @@ variable (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f �
 include reads laws hf map
 
 theorem evals (w : RowReads prm sp src f q m P rd) {e : Tree} (mem : (q, m.written e) ∈ typedExprs f) {ty : σ.Ty}
-    (h : sp.exprTy f q (m.written e) = some ty) : Evals prm sp src P rd (nameTy sp f q m rootTy) e ty := by
+    (h : sp.exprTy f q (m.written e) = some ty) : Evals prm sp src f.name P rd (nameTy sp f q m rootTy) e ty := by
   refine ⟨fun p => expr_typed reads laws hf map (w.walks p) mem, (w.exprs e).trans h, fun ck d hk hd => ?_⟩
   obtain ⟨l, rfl⟩ := node_of ((written_prod w.atoms e).symm.trans (typed_prod _ mem)) (by decide)
   have hk : l = [.node "call" ck] := hk
@@ -287,7 +303,7 @@ include here hs b w
 theorem back_lets (is : s.prod = "let_stmt") {k : Tree} {x : Tok} {rest : List Tree} {rhs e : Tree}
     (hk : s.kids = k :: .leaf x :: rest) (right : s.kids.find? (·.prod == "ordinary_let_rhs") = some rhs)
     (expr : rhs.kids.find? (·.prod == "expr") = some e) :
-    ∃ ty, Evals prm sp src P rd (nameTy sp f pos m rootTy) e ty ∧ Bound prm sp src f (binderName x.text pos) ty := by
+    ∃ ty, Evals prm sp src f.name P rd (nameTy sp f pos m rootTy) e ty ∧ Bound prm sp src f (binderName x.text pos) ty := by
   have is0 : s0.stmt.prod = "let_stmt" := b.prod.symm.trans is
   have isRhs := found_prod right
   have right0 := b.find right
@@ -329,7 +345,7 @@ theorem single_back (is : s.prod = "let_stmt") {k x o : Tok} {rhs : Tree}
     (stmt_same (show ("let_stmt" : String) ≠ "stmt" by decide)) low shaped
 
 theorem back_outcome (is : s.prod = "let_stmt") {e : Tree} (h : propagated? s = some e) :
-    ∃ ty x u, Evals prm sp src P rd (nameTy sp f pos m rootTy) e ty ∧ bindsAfter s = [x] ∧
+    ∃ ty x u, Evals prm sp src f.name P rd (nameTy sp f pos m rootTy) e ty ∧ bindsAfter s = [x] ∧
       pathTy σ ty [.payload "Ok" "value"] = some u ∧ Bound prm sp src f (binderName x pos) u := by
   have is0 : s0.stmt.prod = "let_stmt" := b.prod.symm.trans is
   obtain ⟨rhs, right, expr⟩ := Option.bind_eq_some_iff.1 h
@@ -362,7 +378,7 @@ theorem back_outcome (is : s.prod = "let_stmt") {e : Tree} (h : propagated? s = 
 
 theorem back_gives (is : s.prod = "give_stmt") {q : SPos} {x : String} {e : Tree}
     (init : enclosingInit f.body pos = some (q, x)) (expr : s.kids.find? (·.prod == "expr") = some e) :
-    ∃ ty, Evals prm sp src P rd (nameTy sp f pos m rootTy) e ty ∧ Bound prm sp src f (binderName x q) ty := by
+    ∃ ty, Evals prm sp src f.name P rd (nameTy sp f pos m rootTy) e ty ∧ Bound prm sp src f (binderName x q) ty := by
   have is0 : s0.stmt.prod = "give_stmt" := b.prod.symm.trans is
   have expr0 := b.find expr
   have R := root_of (stmt_derived reads hf hs)
@@ -431,10 +447,11 @@ theorem tuple_binds (is : s.prod = "let_stmt") (list : (formOf s).any (·.2 == "
     rw [form] at list
     rw [let_form is form, eq_of_beq (show (o.2 == "tuple") = true from list)]
 
-theorem back_listed (is : s.prod = "let_stmt") (list : (formOf s).any (·.2 == "tuple") = true) {c : Tree} {g : SourceFn} {as : List (String × Tree)}
-    (found : s.kids.find? (·.prod == "call") = some c) (called : callOf prm src (.node "expr" [c]) = some (g, as))
-    {r x : String} (mem : (r, x) ∈ g.results.zip (bindsAfter s)) :
-    ∃ ty u, Evals prm sp src P rd (nameTy sp f pos m rootTy) (.node "expr" [c]) ty ∧ pathTy σ ty [.field r] = some u ∧
+theorem back_listed (is : s.prod = "let_stmt") (list : (formOf s).any (·.2 == "tuple") = true) {c : Tree}
+    {rs : List String} (found : s.kids.find? (·.prod == "call") = some c)
+    (called : listResults prm sp src f.name (.node "expr" [c]) = some rs)
+    {r x : String} (mem : (r, x) ∈ rs.zip (bindsAfter s)) :
+    ∃ ty u, Evals prm sp src f.name P rd (nameTy sp f pos m rootTy) (.node "expr" [c]) ty ∧ pathTy σ ty [.field r] = some u ∧
       Bound prm sp src f (binderName x pos) u := by
   have is0 : s0.stmt.prod = "let_stmt" := b.prod.symm.trans is
   have R := root_of (stmt_derived reads hf hs)
@@ -446,32 +463,9 @@ theorem back_listed (is : s.prod = "let_stmt") (list : (formOf s).any (·.2 == "
     let_alone R.derived.self is0 mem0 (by rw [isCall]; decide) hn (by rw [isCall]; exact ne)
   obtain ⟨ck, rfl⟩ := node_of (found_prod found) (by decide)
   have shape : m.written (.node "call" ck) = .node "call" (ck.map m.written) := written_node (by decide) (by decide)
-  have called0 : ∃ as0, callOf prm src (atomExpr (m.written (.node "call" ck))) = some (g, as0) := by
+  have called0 : listResults prm sp src f.name (atomExpr (m.written (.node "call" ck))) = some rs := by
     rw [shape]
-    unfold callOf at called ⊢
-    have called : (if (hasLeaf ck "musttail" || hasLeaf ck "spawn") = true then none
-        else match resolveCall prm src (.node "call" ck) with
-          | .function name => (src.fn? name).map fun g =>
-              (g, ((callArgs ck).zip g.params).map fun ((n, a), p) => (n.getD p, a))
-          | _ => none) = some (g, as) := called
-    show ∃ as0, (if (hasLeaf (ck.map m.written) "musttail" || hasLeaf (ck.map m.written) "spawn") = true then none
-        else match resolveCall prm src (.node "call" (ck.map m.written)) with
-          | .function name => (src.fn? name).map fun g =>
-              (g, ((callArgs (ck.map m.written)).zip g.params).map fun ((n, a), p) => (n.getD p, a))
-          | _ => none) = some (g, as0)
-    rw [leaf_back b.atoms, leaf_back b.atoms, resolve_written b.atoms]
-    split at called
-    · cases called
-    · next marks =>
-      rw [ite_eq_right marks]
-      split at called
-      · next name res =>
-        obtain ⟨g', fn, e⟩ := Option.map_eq_some_iff.1 called
-        cases e
-        rw [fn]
-        exact ⟨_, rfl⟩
-      · cases called
-  obtain ⟨as0, called0⟩ := called0
+    exact (results_written b.atoms ck).trans called
   have binds := tuple_binds b is list
   rw [binds] at mem
   obtain ⟨u, typed, root⟩ := map.binding here hs (b := binderName x pos)
@@ -609,7 +603,7 @@ theorem arm_back (plain : s.prod ≠ "stmt") (kids : (matched s0.stmt).kids = (m
 theorem back_arms (kind : (testKind? s).getD s.prod = "match_stmt") {c : Tree}
     (expr : (matched s).kids.find? (·.prod == "expr") = some c) {k : Nat} {arm : Tree} (ha : (armsOf s)[k]? = some arm)
     {p : String × String} (hp : p ∈ armBinders arm) :
-    ∃ ty u, Evals prm sp src P rd (nameTy sp f pos m rootTy) (dispatchedExpr c) ty ∧
+    ∃ ty u, Evals prm sp src f.name P rd (nameTy sp f pos m rootTy) (dispatchedExpr c) ty ∧
       pathTy σ ty [.payload (((firstLeaf? arm.kids).map (·.text)).getD "") p.1] = some u ∧
       if (scrutineeThrough? c).isSome then
         ∃ r, sp.refOf u = some r ∧ Bound prm sp src f (binderName p.2 (pos ++ [k])) r
@@ -827,7 +821,7 @@ theorem types_apart (apart : s0.stmt.prod = "let_stmt" → ∀ k ∈ s0.stmt.kid
     RowTypes prm sp src f pos P rd (nameTy sp f pos m rootTy) s where
   lets is _ _ _ _ _ hk right expr := back_lets reads laws hf map here hs b w is hk right expr
   outcome is _ h := back_outcome reads laws hf map here hs b w is h
-  listed is list _ _ _ found called _ _ mem := back_listed reads laws hf map here hs b w is list found called mem
+  listed is list _ _ found called _ _ mem := back_listed reads laws hf map here hs b w is list found called mem
   parts is p found := by
     have found0 := b.find found
     exact absurd (found_prod found0) (apart (b.prod.symm.trans is) _ (List.mem_of_find?_eq_some found0))
@@ -905,7 +899,7 @@ theorem types_place {B : String → Option σ.Ty} {p p' : Tree} (is0 : s0.stmt.p
     have kind : s.prod = "match_stmt" ∨ s.prod = "value_match" := kind
     rw [is] at kind
     exact absurd kind (by decide)
-  refine ⟨fun _ _ _ _ rhs _ _ right => ?_, fun _ e h => ?_, fun _ _ c _ _ found => ?_, fun _ p1 found fb hb fld y bt hk => ?_,
+  refine ⟨fun _ _ _ _ rhs _ _ right => ?_, fun _ e h => ?_, fun _ _ c _ found => ?_, fun _ p1 found fb hb fld y bt hk => ?_,
     fun e => ?_, fun kind => absurd kind other, fun kind => absurd kind other, fun e => ?_, fun e => ?_⟩
   · rw [none_ (n := "ordinary_let_rhs") (by decide) (by decide)] at right
     cases right

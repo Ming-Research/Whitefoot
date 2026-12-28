@@ -4,7 +4,8 @@ import Whitefoot.DescribeStatements.Headers
 The site step begins the members from the activation that
 reached the site and carries the member return to its next point.
 `DescribeProof/SiteReturns.lean` uses `HeaderPartsFollow` where a site
-precedes a loop header.
+precedes a loop header. `DescribeProof/HeaderParts.lean` proves that a
+partially written referent's version follows the store at the header.
 -/
 
 namespace Kernel
@@ -71,7 +72,7 @@ state is no activation's, so it is spoken of as the machine has it. -/
 def DescribedAsSource (src : SourceProgram) (env : Env) (start : EntryStart) : List (Machine SourcePt) → Prop
   | [] => True
   | m :: prior =>
-    (∀ s f, Ready (m.asStatements (R.code src)) s f →
+    (∀ s f, Ready (m.asStatements (R.code src)) s f → R.InSource src f.point →
       R.StrandDescribed src (m.asStatements (R.code src)) (prior.map (Machine.asStatements (R.code src))) s f) ∧
     R.ObjectStatesHold src env start (m :: prior)
 
@@ -163,7 +164,8 @@ into its first iteration, from the end of one into the next, and out after the
 last [ITER-1]. -/
 def LoopStepsTaken : Prop :=
   AcceptedCodeFormed → HeaderPartsFollow → EveryViewed fun R src _ _ m prior =>
-    ∀ s f, Ready (m.asStatements (R.code src)) s f → Reader.StepFrom m prior s (R.code src).loopStep →
+    ∀ s f, Ready (m.asStatements (R.code src)) s f → R.InSource src f.point →
+      Reader.StepFrom m prior s (R.code src).loopStep →
       R.StrandDescribed src (m.asStatements (R.code src)) (prior.map (Machine.asStatements (R.code src))) s f
 
 /-- What every other step of a prefix outside `DescribedSoFar.calls`
@@ -176,11 +178,11 @@ keeps and takes: what the pieces 2 to 6 say of the executions they speak of.
   undefined. -/
 structure InnerSteps (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop where
-  strands : ∀ s f, Ready (m.asStatements (R.code src)) s f →
+  strands : ∀ s f, Ready (m.asStatements (R.code src)) s f → R.InSource src f.point →
     ¬ Reader.StepFrom m prior s (R.code src).launchesRun → ¬ Reader.StepFrom m prior s (R.code src).loopStep →
       R.StrandDescribed src (m.asStatements (R.code src)) (prior.map (Machine.asStatements (R.code src))) s f
   objects : R.ObjectStatesHold src env start (m :: prior)
-  stops : R.DescribedAsSource src env start (m :: prior) → ∀ s why,
+  stops : R.DescribedAsSource src env start (m :: prior) → ∀ s why, RunsSource (R := R) src m s →
     stepStrand (R.code src) env m s = .stop (.stuck why) →
     stuckOwner why = some .operations → R.SiteReached src
 

@@ -498,15 +498,15 @@ ids and those the first begins with are ready. -/
 theorem covered_arrivals_of {C P P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] [BEq P'] [PointReading P']
     {sym : C} {derives : State σ → Obligation → Bool} {hist : Array Event → σ.History} {joinOf : P' → Option String}
     {preds : P' → List P'} {opens : P' → List (String × String)} {referent : String → Option String}
-    {pointOf : P' → P} {ms : List (Machine P')} (ids : ∀ m ∈ ms, (m.strands.map (·.id)).Nodup)
+    {pointOf : P' → P} {own : P' → Prop} {ms : List (Machine P')} (ids : ∀ m ∈ ms, (m.strands.map (·.id)).Nodup)
     (start : ∀ m, (fromStart ms)[0]? = some m → ∀ a ∈ startArrivals m, Ready m a.strand a.frame)
-    (cov : ArrivalsCoveredIn σ sym derives hist joinOf preds opens referent pointOf ms) :
-    ∀ x ∈ arrivalsOf σ hist joinOf preds opens referent (fromStart ms),
+    (cov : ArrivalsCoveredIn σ sym derives hist joinOf preds opens referent pointOf own ms) :
+    ∀ x ∈ arrivalsOf σ hist joinOf preds opens referent (fromStart ms), own x.1 →
       ∃ st, stateAt sym derives (pointOf x.1) = some st ∧ Covers σ st x.2 := by
-  intro x hx
+  intro x hx here
   obtain ⟨j, m, a, hm, ha, rfl⟩ := mem_arrivalsOf hx
   have nd := ids m (List.mem_reverse.mp (List.mem_of_getElem? hm))
-  refine cov _ (mem_readyArrivals hm ((readyOf_iff nd).mpr ?_))
+  refine cov _ (mem_readyArrivals hm ((readyOf_iff nd).mpr ?_)) here
   cases j with
   | zero =>
     rw [arrivalsAt_zero hm] at ha
@@ -521,9 +521,9 @@ theorem covered_arrivals_of {C P P' : Type} (σ : StateSetting) [BEq P] [SymCode
 /-- Where every ready strand of an execution is covered, so is every arrival
 `arrivalsOf` reads of it. -/
 theorem covered_arrivals : ArrivalsCovered := by
-  intro C P C' P' σ _ _ _ _ _ sym code env derives hist joinOf preds opens referent pointOf ms ex cov x hx
+  intro C P C' P' σ _ _ _ _ _ sym code env derives hist joinOf preds opens referent pointOf own ms ex cov x hx here
   obtain ⟨j, m, a, hm, ha, rfl⟩ := mem_arrivalsOf hx
   have nd := strandIds_nodup (execution_reaches ex j m hm)
-  exact cov _ (mem_readyArrivals hm ((readyOf_iff nd).mpr (arrivalsAt_ready ex hm ha)))
+  exact cov _ (mem_readyArrivals hm ((readyOf_iff nd).mpr (arrivalsAt_ready ex hm ha))) here
 
 end Kernel

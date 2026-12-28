@@ -70,7 +70,8 @@ def tables : StateSetting :=
       | w, t => cells.typed w t
     rowOp := fun f => (records.lookup f).map fun _ => f
     rowWrites := fun f => (paramsOf f).filterMap fun (x, isRef) => if isRef then some (x, { path := [] }) else none
-    rowStored := rowGives }
+    rowStored := rowGives
+    rowRefs := fun f => (paramsOf f).zipIdx.filterMap fun ((x, isRef), i) => if isRef then some (x, i) else none }
 
 /-! ## The state after a call -/
 

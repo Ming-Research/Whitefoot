@@ -262,11 +262,7 @@ private theorem node_of_own {c : MemberCtx} {p : SPos} {t n : Tree} (inside : c.
   have at_ : p ∈ c.member.positions c.f :=
     List.mem_filter.mpr ⟨mem_bodyPositions at', List.isPrefixOf_iff_prefix.mpr inside⟩
   refine List.mem_flatMap.mpr ⟨p, at_, ?_⟩
-  have here : c.stmt? p = some t.stmt := by
-    unfold MemberCtx.stmt?
-    rw [at']
-    rfl
-  rw [here]
+  rw [at']
   exact List.mem_map.mpr ⟨_, own, rfl⟩
 
 /-- No statement of a member that does not wait is atomic. -/

@@ -609,7 +609,11 @@ theorem runLaunchesTaken : RunLaunchesTaken := by
     (constants_viewed (b := R.started src start received) some_ (newest_reached earlier) (newest_reached so.execution))
     (names accepted R w permits src env start received h free m _ so m0 before s _ rfl viewed0 run0 changed)
     ?_ (fun r s0 s1 es entry args dest next rel ran => ?_)
-    ((so.before _ (List.suffix_refl _)).1 s _ viewed0)
+    ((so.before _ (List.suffix_refl _)).1 s _ viewed0 (by
+      have name := (site_point ((siteAt_viewed (c := R.code src) (viewNames m0.running) g.point).trans at_) form).1
+      show ((R.source src).fn? (g.point.asStatement (viewNames m0.running)).fn).isSome = true
+      rw [name, fn_]
+      rfl))
   · rw [frame_reads, frame_reads]
     exact act
   · show (R.symbolic src).opens (PointReading.statement (g.point.asStatement (viewNames m0.running))) = []

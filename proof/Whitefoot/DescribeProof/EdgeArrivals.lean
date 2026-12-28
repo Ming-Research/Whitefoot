@@ -420,7 +420,7 @@ code goes on by a call's return (`EntryCalls.row_passes`), of which this is not
 to speak. -/
 theorem edgesReachArrivals : EdgesReachArrivals := by
   intro covered formed typed ways references referents alike writes expressions others started parts steps R w permits
-    src env start received h free m prior so s f ready arrives p last _ nocall
+    src env start received h free m prior so s f ready _ arrives p last _ nocall
   have ex := so.execution
   obtain ⟨made, earlier, g, left, here⟩ := last_left ex last
   subst here
@@ -453,7 +453,8 @@ theorem edgesReachArrivals : EdgesReachArrivals := by
     ⟨left.1, left.2.1, left.2.2.1, left.2.2.2, running, row⟩
   have none1 : NoneTaken n1 := noneTaken_suffix prior m n1 (made :: earlier) ex so.inOrder sub1
   have keep := others covered formed R w permits src env start received h free m prior so
-  obtain ⟨strand', fn, s0, st0, inputs0, here⟩ := here_of h covered free soMade describedMade left.2.1
+  have sourceG := SiteCode.has_of_ran h.contexts.sites (ready_plain h free reachMade left.2.1) row
+  obtain ⟨strand', fn, s0, st0, inputs0, here⟩ := here_of h covered free soMade describedMade left.2.1 sourceG
   obtain rfl := Option.some.inj (running.symm.trans here.at_)
   have ordinary : ∀ q, ctl = .goto q → q.caller = none := by
     rintro q rfl
@@ -488,7 +489,7 @@ theorem edgesReachArrivals : EdgesReachArrivals := by
       unfold Strand.goesOn
       rw [mode1, frames1]
       rfl
-    have edge := stepsMade.goes describedMade s g left.2.1 nocall n1 st1 f stepC none1 found1 goesOn act1 strand store
+    have edge := stepsMade.goes describedMade s g left.2.1 sourceG nocall n1 st1 f stepC none1 found1 goesOn act1 strand store
       events ctl running row
     have begun : ∀ u, (R.symbolic src).opens g.point = [u] →
         ∃ o, st1.holding = [o] ∧ referredPlace m.store f.readAct u.2 = some ⟨.state o, []⟩ := by
@@ -553,7 +554,7 @@ theorem edgesReachArrivals : EdgesReachArrivals := by
         rw [mode1, frames1, frame]
         rfl
       obtain ⟨inputs, edge⟩ : R.EdgeTaken src made earlier s g f n1 st1 n1.view [] :=
-        stepsMade.goes describedMade s g left.2.1 nocall n1 st1 f stepC none1 found1 goesOn (by rw [frame]) strand store
+        stepsMade.goes describedMade s g left.2.1 sourceG nocall n1 st1 f stepC none1 found1 goesOn (by rw [frame]) strand store
           events _ running row
       refine reached_of_edge h free covered known parts' ex ready arrives left left.1 (List.suffix_refl _)
         (.inl left.2.1) rfl rfl rfl edge
