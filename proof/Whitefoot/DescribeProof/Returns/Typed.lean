@@ -237,10 +237,14 @@ theorem restored_typed (h : DescribePremises w permits src env start received) (
       obtain ⟨_, _, physical⟩ := Extend.mapM_mem _ mapped z among
       exact FollowsProof.physical_held physical
   obtain ⟨_, on, _, _, _, _, _, _, _, _, K⟩ := facts_at_call h frames reach covered free so row at_
-  refine store_typed laws cov well once rooted restored.same ⟨fun z off => ?_, fun p ⟨r, hp⟩ z above ne none_ => ?_⟩
-    (fun z off => ?_) separate lookups apart (fun z hz => ?_) fun z hz d c ty hd cap hty => ?_
-  · exact taken.outside z fun y hy => Bool.eq_false_iff.1 (off y.2 ⟨y.1, hy⟩)
-  · exact ancestors_agg (taken.around (r, p) hp) above ne fun y hy => none_ y ⟨r, hy⟩
+  have changed : StateProof.CallWrites.Changed
+      (fun q => ∃ r, (r, q) ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store) a1.store a2.store := by
+    refine ⟨fun z off => taken.outside z fun y hy => Bool.eq_false_iff.1 (off y.2 ⟨y.1, hy⟩), ?_⟩
+    intro p hp z above ne none_
+    obtain ⟨r, hp⟩ := hp
+    exact ancestors_agg (taken.around (r, p) hp) above ne fun y hy => none_ y ⟨r, hy⟩
+  refine store_typed laws cov well once rooted restored.same changed (fun z off => ?_) separate lookups apart
+    (fun z hz => ?_) fun z hz d c ty hd cap hty => ?_
   · refine (WritesUnder.shape_after (restored.replayed z.root trivial) rfl fun d hd over => ?_).symm
     obtain ⟨y, hy, cover⟩ := listed d hd
     exact Bool.false_ne_true ((off y hy).symm.trans (ov_covers_trans cover over))
