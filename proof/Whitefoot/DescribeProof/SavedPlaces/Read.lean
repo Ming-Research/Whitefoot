@@ -37,7 +37,7 @@ theorem NamedWith.read (laws : StateLaws σ) (wf : S.WellFormed = true)
   intro x hx
   obtain rfl : name = x := Option.some.inj hx
   obtain ⟨_, al, _⟩ := lasts
-  obtain ⟨has, origin⟩ := read_origin laws wf formed cover al taken output
+  obtain ⟨⟨has, _⟩, origin⟩ := read_origin laws wf formed cover al taken output
   intro known refer t one g content
   obtain ⟨ty, some_⟩ := Option.isSome_iff_exists.1 refer
   obtain ⟨tr, typed, refers⟩ := Option.bind_eq_some_iff.1 some_

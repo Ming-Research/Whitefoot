@@ -18,7 +18,7 @@ open StateProof StateProof.Iterations Headers _root_.Kernel.DescribeProof.Formed
 
 variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
 
-/-- At the end of a transfer the incoming references name their
+/-- At the end of a transfer the incoming references are live, and name their
 places in the input version and the store. -/
 def NamedInputs (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop :=
@@ -26,7 +26,8 @@ def NamedInputs (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     (p, stateAt (R.symbolic src) (R.derives src) p, acts) ∈ (R.symbolic src).transfers (R.derives src) →
     R.stateAt src p = some st → R.Traced src s act (m :: prior) p a inputs →
     ActsTaken (R.setting src) st acts a b inputs out →
-    ∀ v, out v → CoversUnder (R.setting src) (st.applyAll acts) b v → PlacesNamed (st.applyAll acts) v b
+    ∀ v, out v → CoversUnder (R.setting src) (st.applyAll acts) b v →
+      (∃ A, HeldReferences.Alive (R.setting src) (st.applyAll acts) v b A) ∧ PlacesNamed (st.applyAll acts) v b
 
 theorem visits {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart} {received : start.Formed}
     (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
@@ -38,8 +39,8 @@ theorem visits {w : Witness R} {permits : HostPermits} {env : Env} {start : Entr
     have empty := (RootsLive.header_shape h.reads listed).2
     obtain ⟨_, _, wf, formed, _⟩ := RootsLive.header_formed h into state
     have transfer := transfer_into (derives := R.derives src) listed (Or.inl ⟨i, rfl⟩)
-    exact entering_placed h.laws wf formed empty (header_judged h into state).2.1 cover
-      (inputsNamed s f.readAct p st acts a b inputs out transfer state way.1 taken v hv cover)
+    have n := inputsNamed s f.readAct p st acts a b inputs out transfer state way.1 taken v hv cover
+    exact entering_placed h.laws wf formed empty (header_judged h into state).2.1 cover n.1 n.2
   · intro s f _ _ q p e acts eacts i st est a b inputs out into next stateE state taken way v hv cover
       previous earlier run unwritten keeps
     have listed := RootsLive.into_listed h.reads into fun e => by cases e
@@ -61,6 +62,6 @@ theorem visits {w : Witness R} {permits : HostPermits} {env : Env} {start : Entr
         ∃ ver, (y, ver) ∈ (est.applyAll eacts).roots := fun x hx y hy => (parts.params x hx y hy).1
     exact further_placed h.laws wf wi formed kept (member p acts st next state) empty
       ((header_judged h into stateE).2.2 p acts st next state) cover
-      (F.next rooted (keeps u admits coversU) unwritten) n
+      (F.next rooted (keeps u admits coversU) unwritten) n.1 n.2
 
 end Kernel.DescribeProof.SavedPlaces

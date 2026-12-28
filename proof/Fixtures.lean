@@ -217,6 +217,7 @@ import Fixtures.OwnershipStateEdges
 import Fixtures.OwnershipHandleCycle
 import Fixtures.ObjectContents
 import Fixtures.CountedRuns
+import Fixtures.CountedSubscripts
 import Fixtures.ReleaseWalkCells
 import Fixtures.OwnershipTesting
 import Fixtures.OwnershipHeaderTesting

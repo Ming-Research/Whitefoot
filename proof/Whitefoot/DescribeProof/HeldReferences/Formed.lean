@@ -53,7 +53,7 @@ theorem stand_of {st : State σ} {v : SValuation} {a : ArrivalAt σ} (cover : Co
       cases mode
     | range b es ks =>
       simp only [captureTyped, Bool.and_eq_true] at typed
-      exact .inr ⟨_, b, es, ks, rfl, rfl, typed.1.2⟩
+      exact .inr ⟨_, b, es, ks, rfl, rfl, typed.1.1.2⟩
 
 theorem Stand.apart {st : State σ} {v : SValuation} {root : String} {p : Place} {baseTy : σ.Ty} {parent : Held}
     (stand : Stand σ st v root p baseTy parent) : ∀ b es ks, parent = .range b es ks → placesApart es = true := by

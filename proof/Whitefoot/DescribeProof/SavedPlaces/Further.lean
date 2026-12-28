@@ -170,8 +170,9 @@ theorem further_placed (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.
     (formed : h.formedIn E nexts = true) (kept : h.keptByNexts E nexts = true) (next : I ∈ nexts)
     (empty : NoSuffix h) (describes : h.describesInput I = true) (cover : CoversUnder σ I a v)
     {a0 : ArrivalAt σ} {v0 : SValuation} (from_ : FromFirst E h a0 v0 a v)
-    (n : PlacesNamed I v a) : HeaderPlaced σ E I h v a := by
-  apply placed_of_named laws wf wi formed empty describes (next_types laws formed next) n
+    (alive : ∃ A, HeldReferences.Alive σ I v a A) (n : PlacesNamed I v a) : HeaderPlaced σ E I h v a := by
+  apply placed_of_named laws wf wi formed empty describes (next_types laws formed next)
+    ((headerParts_of laws formed).known I next) cover alive n
   rintro x root g ⟨ev, first⟩ ref
   obtain ⟨ty, typed⟩ := HeaderInvariants.root_typed (Extend.wellFormed_iff.1 wf) first
   obtain ⟨bv, summed, type⟩ := HeaderBinder.summaries_typed laws wf formed first typed

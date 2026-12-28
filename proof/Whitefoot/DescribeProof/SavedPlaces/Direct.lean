@@ -208,7 +208,7 @@ theorem form_names (laws : StateLaws σ) (params : FormalTypes S) (name root : S
   obtain rfl := laws.same_ty _ _ same
   have hty : S.tyOf ver = some baseTy := tyOf_of_node? hnode
   have typed : pathTy σ baseTy (path.canonical S.canon) = some s := by rw [pathTy_canonical]; exact hs
-  obtain ⟨_, _, valid, extent_, _, _, tagged⟩ := id taken
+  obtain ⟨_, _, valid, extent_, _, _, tagged, _⟩ := id taken
   let tg : RefTarget := ⟨[], root, ver, path.canonical S.canon, .plain, S.projectionOf root, none, false, false⟩
   have added := formRef_added laws wf' (fresh_name fresh) pathOk (extent := extent) (fun e eq => by
     subst eq

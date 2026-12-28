@@ -117,6 +117,19 @@ def pastAt (σ : StateSetting) (st : State σ) (v : SValuation) (tg : RefTarget)
   tg.past σ (contentIndex (evalAll σ v st)) (v.place tg.root) (tg.projection.bind (contentIn (evalAll σ v st)))
     ((st.rootVer tg.root).bind st.tyOf) q
 
+/-- Each subscript on a path as a state names it is a value of `u64` [OP-4]. -/
+def CountedPath (σ : StateSetting) (st : State σ) (v : SValuation) (path : SPath) : Prop :=
+  ∀ x ∈ path.subscripts, ∃ z, contentIn (evalAll σ v st) x = some (.owned (.int 64 false z)) ∧
+    typedHeld σ (.owned (.int 64 false z)) (σ.int 64 false) = true
+
+theorem CountedPath.append {st : State σ} {v : SValuation} {p q : SPath} (hp : CountedPath σ st v p)
+    (hq : CountedPath σ st v q) : CountedPath σ st v (p ++ q) := by
+  intro x mem
+  have both : x ∈ p.subscripts ++ q.subscripts := by
+    unfold SPath.subscripts at mem ⊢
+    rwa [List.filterMap_append] at mem
+  exact (List.mem_append.1 both).elim (hp x) (hq x)
+
 /-- What is known of a reference that holds `h` and of its target whatever the store holds.
 
 - `proj`: a target has the projection its root has, but for the run a parameter was passed
@@ -125,7 +138,10 @@ def pastAt (σ : StateSetting) (st : State σ) (v : SValuation) (tg : RefTarget)
 - `apart`, `source`: the elements of the run held, or of the one a part is taken of, lie
   apart.
 - `slots`: the elements of a run lie in slots of the storage the target's path names.
-- `sunk`: so does the one place held, unless it is the place the path names. -/
+- `sunk`: so does the one place held, unless it is the place the path names.
+- `counted`: the subscripts of the target's path are values of `u64`.
+- `noLength`: the target names no length of selected entries, which no edge refers to
+  (`State.edgeAct`). -/
 structure Fixed (σ : StateSetting) (st : State σ) (v : SValuation) (tg : RefTarget) (h : Held) (ty : σ.Ty) : Prop where
   proj : ((∃ m, tg.capture = .formal m) ∧ tg.path = [] ∧ (st.projectionOf tg.root).isSome = true) ∨
     tg.projection = st.projectionOf tg.root
@@ -137,11 +153,13 @@ structure Fixed (σ : StateSetting) (st : State σ) (v : SValuation) (tg : RefTa
     r ≠ [] ∧ (σ.element el = none ∨ (slotUnder σ el r).isSome = true)
   sunk : ∀ q ks, h = .ref q ks → ∀ el r, pastAt σ st v tg q = some (el, r) →
     (r = [] ∧ el = ty) ∨ (r ≠ [] ∧ (σ.element el = none ∨ (slotUnder σ el r).isSome = true))
+  counted : CountedPath σ st v tg.path
+  noLength : tg.entriesLength = false
 
 theorem Fixed.move {A B : State σ} {u w : SValuation} {tg : RefTarget} {h : Held} {ty : σ.Ty}
     (alike : TargetAlike A B u w tg) (was : Fixed σ A u tg h ty) : Fixed σ B w tg h ty := by
   have past : ∀ q, pastAt σ B w tg q = pastAt σ A u tg q := alike.past_
-  refine ⟨by rw [alike.proj]; exact was.proj, was.proper, was.apart, ?_, ?_, ?_⟩
+  refine ⟨by rw [alike.proj]; exact was.proj, was.proper, was.apart, ?_, ?_, ?_, fun x mem => ?_, was.noLength⟩
   · intro par way b es ks hc hg
     rw [(alike.taken par (by rw [hc]; exact List.mem_append_right _ List.mem_cons_self)).1] at hg
     exact was.source par way b es ks hc hg
@@ -149,6 +167,8 @@ theorem Fixed.move {A B : State σ} {u w : SValuation} {tg : RefTarget} {h : Hel
     exact was.slots b es ks eq e among el r ((past e).symm.trans one)
   · intro q ks eq el r one
     exact was.sunk q ks eq el r ((past q).symm.trans one)
+  · obtain ⟨z, eq, ok⟩ := was.counted x mem
+    exact ⟨z, (alike.path x mem).trans eq, ok⟩
 
 /-- A reference holds `h`, to a value of the type `ty`, and `tg` is the target it selects:
 the target resolves to what it holds, and what it holds and the places the target
@@ -209,7 +229,7 @@ theorem settled_put (laws : StateLaws σ) {st : State σ} {v : SValuation} {s t 
     (al : Aligned σ s A) {p : Place} {tp : σ.Ty} (led : Reached σ s A p tp) {y : Option Held}
     (put : s.put p y = some t) {tg : RefTarget} {h : Held} {ty : σ.Ty} (spares : Spares p y (some h))
     (was : Settled σ st v s A tg h ty) : Settled σ st v t (Spared p A) tg h ty := by
-  refine ⟨targetAt_moved ?_ ?_ ?_ was.at_, fun x mem => placed_put led put (was.places x mem)
+  refine ⟨targetAt_moved ?_ ?_ ?_ was.fixed.noLength was.at_, fun x mem => placed_put led put (was.places x mem)
     (spares.held h rfl x.1 (places_held mem)), fun x mem word => was.word x mem
       (word_before (was.places x mem) (spares.held h rfl x.1 (places_held mem)) word), ?_, ?_, was.fixed⟩
   · intro p0 ver baseTy parent q0 x hp hr hty hb ne sel mem over
@@ -330,6 +350,12 @@ theorem settled_more {st : State σ} {v : SValuation} {s : Store} {A B : Place �
     fun par way sourceTy g hc hrt hg y hy over => placed y (was.source par way sourceTy g hc hrt hg y hy over),
     was.fixed⟩
 
+/-- A name of a reference type whose places the state knows has a content, also where its
+use has ended. -/
+def Present (σ : StateSetting) (st : State σ) (v : SValuation) (x : String) : Prop :=
+  ∀ t, st.tyOf x = some t → (σ.referent t).isSome = true → st.placesKnown x = true →
+    (contentIn (evalAll σ v st) x).isSome = true
+
 /-! ## An arrival -/
 
 /-- The places `A`, each with its type, are ones the activation reads the arrival's store
@@ -347,7 +373,8 @@ through, and each valid reference it holds is settled among them.
 - `plain`: a root's version is no write of a value to a whole older one, which only a write
   through a reference makes, for another version to choose [STATE-3].
 - `own`: a parameter's binding is no referent root, nor has the name of one.
-- `apart`: no parameter was passed a reference into a binding of a reference type. -/
+- `apart`: no parameter was passed a reference into a binding of a reference type.
+- `filled`: the version of a binding of a reference type has a content, valid or not. -/
 structure Alive (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (A : Place → σ.Ty → Prop) :
     Prop where
   aligned : Aligned σ a.store A
@@ -370,6 +397,7 @@ structure Alive (σ : StateSetting) (st : State σ) (v : SValuation) (a : Arriva
   apart : ∀ r ver t r' ver' p p', (r, ver) ∈ st.roots → st.formal? r = none → st.tyOf ver = some t →
     (σ.referent t).isSome = true → (r', ver') ∈ st.roots → (st.formal? r').isSome = true → a.place r = some p →
     a.place r' = some p' → p.root ≠ p'.root
+  filled : ∀ r ver, (r, ver) ∈ st.roots → Present σ st v ver
 
 /-- What a path selects from what a reference holds is a place steps lead to from one it
 selects. -/

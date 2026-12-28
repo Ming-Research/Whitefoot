@@ -100,7 +100,8 @@ theorem declare_names (laws : StateLaws σ) (x root y ver : String) :
   obtain ⟨adds, wellT⟩ := perform_addsWF laws (wellFormed_iff.1 wf) _ formed
   have wt := wellT.wellFormed
   obtain ⟨op, ty, ht, node⟩ := (alive_declare laws wf formed cover al taken output after
-    (fun t typed refers => (follows _ (kept.binds y rfl (by rw [typed]; exact refers))).2) coded).2
+    (fun t typed refers => (follows _ (kept.binds y rfl (by rw [typed]; exact refers))).2)
+    (fun t typed refers => (follows _ (kept.binds y rfl (by rw [typed]; exact refers))).1.2 t typed refers) coded).2
   obtain ⟨_, _, _, _, _, _, known, _⟩ := declare_state formed
   obtain ⟨_, _, _, _, took', _⟩ := taken
   have took : w.took = v.took := after.1.trans (took'.trans cover.1.symm)
@@ -113,7 +114,7 @@ theorem declare_names (laws : StateLaws σ) (x root y ver : String) :
         ((S.perform (.declare x root y ver)).locationsOf t x') := fun _ _ _ _ hx _ _ _ n =>
     n.opened wf wt adds.nodes output.1 cover after was.captured capsT op fresh (.inl known) hx
   have temporaries : ∀ z ∈ made, NamedValue (S.perform (.declare x root y ver)) w b z := fun z hz =>
-    NamedValue.carry (fun _ => True) wf wt adds.nodes output.1 took step (follows z hz).1 (follows z hz).2
+    NamedValue.carry (fun _ => True) wf wt adds.nodes output.1 took step (follows z hz).1.1 (follows z hz).2
       (typed.2 z hz) (fun _ _ _ _ => trivial) (was.named.2 z hz)
   refine ⟨PlacesNamed.moved (fun _ => True) wf wt adds.nodes output.1 cover after took al typed.1 step ?_
     was.named.1, temporaries⟩

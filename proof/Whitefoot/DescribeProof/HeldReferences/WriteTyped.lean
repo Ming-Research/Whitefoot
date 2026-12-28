@@ -173,14 +173,15 @@ theorem temporary_there (laws : StateLaws σ) {S : State σ} {v : SValuation} {a
               obtain rfl := Option.some.inj (hw'.symm.trans hw)
               exact ok
             · cases spot
-  obtain ⟨p, ver, base, parent, _, _, _, _, _, way⟩ := targetAt_open target
   cases h with
-  | owned _ => exact way.elim
+  | owned _ =>
+    rw [target_refers] at target
+    cases target
   | ref q ks =>
     obtain ⟨w, hw, ok⟩ := each (q, ty) (List.mem_singleton.2 rfl)
     exact ⟨w, hw, ok⟩
   | range b es ks =>
-    obtain ⟨_, run⟩ := way
+    obtain ⟨_, _, _, _, run⟩ := targetAt_run target
     obtain ⟨el, elem⟩ := Option.isSome_iff_exists.1 run.element
     refine ⟨projectRange a.store es, rfl, run.nodup, fun p mem => (run.each p mem).1, el, elem, fun p mem => ?_⟩
     exact each (p, el) (List.mem_flatMap.2 ⟨el, by rw [elem]; exact List.mem_singleton.2 rfl,

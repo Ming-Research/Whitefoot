@@ -43,7 +43,7 @@ theorem part_facts (laws : StateLaws σ) (wf : S.WellFormed = true) (cover : Cov
   obtain ⟨raw, isRaw, placed⟩ := (Option.any_eq_true _ _).1 formed
   unfold State.partTarget at isRaw isPart
   obtain ⟨_, hrRaw, eqRaw⟩ := Option.map_eq_some_iff.1 isRaw
-  obtain ⟨b, ver, baseTy, parent, hp, hr, _, hty, hparent, way⟩ := targetAt_open settled.at_
+  obtain ⟨b, ver, baseTy, parent, hp, hr, _, hty, hparent, way⟩ := targetAt_open settled.at_ settled.fixed.noLength
   obtain ⟨_, hr1, eq⟩ := Option.map_eq_some_iff.1 isPart
   obtain rfl := Option.some.inj (hr.symm.trans hr1)
   obtain rfl := Option.some.inj (hr.symm.trans hrRaw)
@@ -171,7 +171,8 @@ theorem part_facts (laws : StateLaws σ) (wf : S.WellFormed = true) (cover : Cov
       · rw [cap] at at_
         exact ⟨q1, at_⟩
     refine ⟨given_part (t := { tg with
-          ver := ver, capture := .element (S.canon ref) (path.canonical S.canon), projection := S.projectionOf tg.root })
+          ver := ver, capture := .element (S.canon ref) (path.canonical S.canon), projection := S.projectionOf tg.root,
+          entriesLength := _ })
         rfl rfl hr canon addr given, ?_, ?_⟩
     · have ok : ((((S.tyOf (S.canon ref)).bind σ.referent).bind fun ty => pathTy σ ty path).any
           fun s => (σ.referent ty).any (σ.sameTy s)) = true := by
@@ -224,7 +225,7 @@ theorem NamedReference.after {T : State σ} (wf : S.WellFormed = true) (wt : T.W
 
 theorem refPart_names (laws : StateLaws σ) (name ref : String) (path : SPath) (ty : σ.Ty) :
     NamesAct S (.refPart name ref path ty) := by
-  intro made wf formed _ kept a b v w cover lasts was taken output after _ _
+  intro made wf formed ordinary kept a b v w cover lasts was taken output after _ _
   have same := quiet_same (by rfl) taken
   subst b
   have ok := formed
@@ -242,7 +243,18 @@ theorem refPart_names (laws : StateLaws σ) (name ref : String) (path : SPath) (
     rw [addValue_new_nodes _ _ _ _ (fresh_name fresh).new]
     exact List.mem_cons_self
   have node := node?_of_mem (wf_parts wt).1 mem
-  obtain ⟨_, _, valid, tg, p, one, through, _, tagged⟩ := id taken
+  obtain ⟨_, _, valid, tg, p, one, place, _, tagged, _⟩ := id taken
+  have among : tg ∈ S.targetsOf S.nodes.length ref :=
+    (List.mem_filter.1 (show tg ∈ (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) by
+      rw [one]; exact List.mem_cons_self)).1
+  obtain ⟨writable, part_⟩ := (ordinary : PartOrdinary S ref path) tg among
+  -- The part is no length of selected entries, so its place is one a write would have.
+  have through := readPlace_through canon writable part_ (fun run empty => by
+    have starts := (Bool.and_eq_true_iff.1 (List.all_eq_true.1 each tg among)).1
+    subst empty
+    rw [run] at starts
+    cases ty_ : (S.tyOf (S.canon ref)).bind σ.referent <;>
+      simp [ty_, State.startsAtOffset, StateSetting.entriesLength] at starts) place
   have source := was.named.divided laws wf kept lasts (ref := ref) rfl valid
   obtain ⟨A, al, follows⟩ := lasts
   have tracked := HeldReferences.divided laws wf kept cover al (fun x hx => (follows x hx).2) (ref := ref) rfl

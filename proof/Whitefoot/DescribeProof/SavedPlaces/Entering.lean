@@ -1,6 +1,7 @@
 import Whitefoot.StateProof.Header.TargetLocations
 import Whitefoot.StateProof.Header.ReturnedPlaces
 import Whitefoot.DescribeProof.VersionsKept
+import Whitefoot.DescribeProof.HeldReferences.HeaderPaths
 
 /-!
 # Naming the incoming places on entering a loop [REF-1, STATE-5]
@@ -182,11 +183,13 @@ theorem incoming_eq {S : State σ} {u : SValuation} {r x : String} (hx : S.rootV
 
 /-- The incoming holder can have a different version on a back edge.
 Only its type has to agree with the entering holder's type. The part
-specific to the edge is how the referent's version is computed. -/
+specific to the edge is how the referent's version is computed. The live reference selects
+no length of selected entries, so neither does the header's location for its root. -/
 theorem placed_of_named {I : State σ} (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.WellFormed = true)
     (formed : h.formedIn E nexts = true) (empty : NoSuffix h) (describes : h.describesInput I = true)
     (roots : ∀ r ev ty, E.rootVer r = some ev → E.tyOf ev = some ty →
       ∃ ver, I.rootVer r = some ver ∧ I.tyOf ver = some ty)
+    (known : I.known = E.known) (cover : CoversUnder σ I a v) (alive : ∃ A, HeldReferences.Alive σ I v a A)
     (n : PlacesNamed I v a)
     (transfer : ∀ x root g, (∃ old, E.rootVer root = some old) → NamedReference I v a x root g (I.allLocations x) →
       let B := headerBases E h
@@ -219,16 +222,33 @@ theorem placed_of_named {I : State σ} (laws : StateLaws σ) (wf : E.WellFormed 
   have step := transfer x t.root g located
     ⟨ver, found, names.weaken (Locations.target_all wi has t) (fun _ h => h)⟩
   rw [type] at step
-  exact step
+  refine ⟨fun l hl same => ?_, step⟩
+  obtain ⟨A, al⟩ := alive
+  obtain ⟨ty, hty, refers⟩ := Option.bind_eq_some_iff.1 (Option.isSome_iff_exists.1 ref).choose_spec
+  have ordinary : I.formal? r = none := (formal_known wf wi known r).trans (ok.typed r ls hr).2
+  have content := (HeldReferences.ordinary_held cover (mem_of_lookup _ hx) ordinary hp).1.symm.trans hg
+  obtain ⟨u, only, settled⟩ := al.held r x p (mem_of_lookup _ hx) hp live g ty _ content hty refers check.1.1.1
+  obtain rfl : u = t := List.singleton_inj.1 (only.symm.trans one)
+  have mem : u ∈ I.targetsOf I.nodes.length x := (List.mem_filter.1 (show u ∈ (I.targetsOf I.nodes.length x).filter
+    (RefTarget.selected v (evalAll σ v I)) by rw [only]; exact List.mem_cons_self)).1
+  obtain ⟨other, hother, both⟩ := List.any_eq_true.1 (List.all_eq_true.1 check.1.2 u mem)
+  have fits := (Bool.and_eq_true_iff.1 both).1
+  have root : other.root = u.root := by
+    unfold HeaderLoc.describes at fits
+    exact beq_iff_eq.1 (Bool.and_eq_true_iff.1 fits).1
+  rw [← SavedPaths.one_location ok hr hother hl (root.trans same.symm)]
+  exact HeldReferences.describes_noLength fits settled.fixed.noLength
 
 /-- The first arrival needs the assertion on the input only. -/
 theorem entering_placed (laws : StateLaws σ) (wf : E.WellFormed = true) (formed : h.formedIn E nexts = true)
-    (empty : NoSuffix h) (describes : h.describesInput E = true) (cover : CoversUnder σ E a v) (n : PlacesNamed E v a) :
+    (empty : NoSuffix h) (describes : h.describesInput E = true) (cover : CoversUnder σ E a v)
+    (alive : ∃ A, HeldReferences.Alive σ E v a A) (n : PlacesNamed E v a) :
     HeaderPlaced σ E E h v a := by
   let w := h.atArrival E E a v (h.indexValues E v)
   have A : Arrived E E h nexts a a v v w :=
     ⟨laws, wf, formed, ⟨wf, rfl, fun rv hm => ⟨rv.2, hm, rfl⟩, fun _ _ _ _ => rfl⟩,
       fun _ ev _ first typed => ⟨ev, first, typed⟩, cover, .first h cover, describes, rfl⟩
-  exact placed_of_named laws wf wf formed empty describes A.roots n fun _ _ _ _ => named_entering A
+  exact placed_of_named laws wf wf formed empty describes A.roots rfl cover alive n
+    fun _ _ _ _ => named_entering A
 
 end Kernel.DescribeProof.SavedPlaces

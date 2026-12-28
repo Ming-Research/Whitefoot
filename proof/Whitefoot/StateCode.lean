@@ -586,12 +586,18 @@ of the state comes to be with it. No scope ends a parameter's referent, which is
 from the function's entry [STATE-6] to its end [STATE-3], and no binding that comes to
 exist has the name of a referent's root (`referentName`). A consumption takes a binding of
 the function's own whole: a part is moved by a write of what is left, and nothing is moved
-out through a reference but in an update in place [OWN-1]. -/
+out through a reference but in an update in place [OWN-1]. No edge refers to the length of
+selected entries, or to a part of a reference that may name one (`RefTarget.writable`): the
+source's reading forms no such reference (`ReadingFacts.borrows`), and no proof says yet
+which target one selects (`ReferencesSelect`). -/
 def State.edgeAct {σ : StateSetting} (st : State σ) : Act σ → Bool
   | .write _ _ .effect _ | .through _ _ .effect _ | .through _ _ .consumed _ | .constant .. => false
   | .write root path .consumed _ => path.isEmpty && (st.formal? root).isNone
   | .leave root => (st.formal? root).isNone
   | .declare _ root .. => (referentBinding root).isNone
+  | .refPart _ ref path _ => (st.targetsOf st.nodes.length ref).all fun t =>
+    t.writable && !(t.capture.isRun && ((st.tyOf (st.canon ref)).bind σ.referent).any fun ty =>
+      σ.entriesLength ty (path.canonical st.canon))
   | _ => true
 
 /-- Whether each reference value the acts bind is one of `made`: those the acts before
@@ -980,6 +986,13 @@ def runInVersion (σ : StateSetting) (st : State σ) (v : SValuation) (a : Arriv
         y.unmapped q && (y.at? q.dropLast).any fun s => q.getLast?.any fun k => decide (k < s.partCount)) &&
     tagsAlike σ st v a root run
 
+/-- Each subscript on a path is a value of `u64` [OP-4]. The state gives a subscript no
+type, and `contentIndex` takes an integer of any width, so the place the path selects does
+not say it. `Fixtures/CountedSubscripts.lean` has a reference formed at another width. -/
+def PathCounted (σ : StateSetting) (st : State σ) (v : SValuation) (path : SPath) : Prop :=
+  ∀ x ∈ (path.canonical st.canon).subscripts, ∃ z, contentIn (evalAll σ v st) x = some (.owned (.int 64 false z)) ∧
+    typedHeld σ (.owned (.int 64 false z)) (σ.int 64 false) = true
+
 /-- The state's joins record each join input that a target's conditions name, where they
 record the join at all. A read through a reference passes over an input that no record of
 its join has (`State.readTargets`). -/
@@ -1043,7 +1056,8 @@ not taken of another run, the version of a parameter's referent has the store's 
 version gives. The elements a run is formed of are slots of what it is taken of
 (`TakesSlots`), of the version of a parameter's referent too (`runInVersion`), which a path
 of it leads to the same place in (`leadsAlike`); those of a run taken of another run are
-elements of that one. What a write leaves is a value of the type
+elements of that one. The subscripts of the path a reference is formed with are values of
+`u64` (`PathCounted`). What a write leaves is a value of the type
 of the place it names (`LeavesTyped`). A write through a reference no binding holds, such as one of the
 run of an element's place, asks that it resolves still and that steps of types lead to
 a value there still (`TemporaryResolves`): `referenceValid` asks of it only that it has a content,
@@ -1139,7 +1153,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
         independentRead σ st v a (st.formationTarget name) root path) = true ∧
       (contentIn (evalAll σ v (st.perform (.form name root path ty extent))) name).map Held.selectors =
         some (rootKeys st a root) ∧
-      tagsAlike σ st v a root ((placeUnder σ st v root path).map (.ref · [])) = true
+      tagsAlike σ st v a root ((placeUnder σ st v root path).map (.ref · [])) = true ∧ PathCounted σ st v path
   | .refPart name ref path ty =>
     a' = a ∧ NewNodesTaken σ st v (.refPart name ref path ty) ∧
       referenceValid st a v ref = true ∧
@@ -1147,7 +1161,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
         throughReadPlace σ st v a.store ref t path = some p ∧
         (contentIn (evalAll σ v (st.perform (.refPart name ref path ty))) name).map Held.selectors =
           (contentIn (evalAll σ v st) (st.canon ref)).map Held.selectors ∧
-        tagsAlike σ st v a t.root (some (.ref p [])) = true
+        tagsAlike σ st v a t.root (some (.ref p [])) = true ∧ PathCounted σ st v path
   | .slice name len ref mode lo hi ty e =>
     a' = a ∧ NewNodesTaken σ st v (.slice name len ref mode lo hi ty e) ∧
       sliceAt σ st v a name ref mode lo hi ty (st.canonTerm e) = true ∧
@@ -1161,7 +1175,8 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       ((∀ r b es ks, (sel.canonical st.canon).parent? = some r →
           contentIn (evalAll σ v st) r ≠ some (.range b es ks)) →
         TakesSlots σ (st.versionType root path) (some ty) (v.own name) ∧
-          leadsAlike σ st v a root path = true ∧ runInVersion σ st v a root (v.own name) = true)
+          leadsAlike σ st v a root path = true ∧ runInVersion σ st v a root (v.own name) = true) ∧
+        PathCounted σ st v path
   | .atomic root ver ty site =>
     ∃ p, AtomicPlacement st a a' root p ∧
       a'.store.get? p = contentIn (evalAll σ v (st.perform (.atomic root ver ty site))) ver ∧

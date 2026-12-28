@@ -86,7 +86,7 @@ theorem NamedWith.quiet (laws : StateLaws σ) (wf : S.WellFormed = true)
   · obtain ⟨name, eq, rfl⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 mem)
     exact new name eq
   obtain ⟨_, _, follows⟩ := lasts
-  exact (was.2 x mem).quiet wf well.wellFormed q output.1 took place (follows x mem).1
+  exact (was.2 x mem).quiet wf well.wellFormed q output.1 took place (follows x mem).1.1
 
 /-- Supplying the inputs for an act leaves every earlier witness
 unchanged. The act itself can therefore use the supplied valuation. -/
@@ -96,7 +96,7 @@ theorem NamedWith.supply (wf : S.WellFormed = true) {made : List String}
   have keeps : KeepsInputs S v (v.supply batch) := fun _ _ => by rw [evalAll_supply v S batch fresh]
   obtain ⟨_, _, follows⟩ := lasts
   exact ⟨was.1.quiet wf wf (.refl S) keeps rfl rfl, fun x mem =>
-    (was.2 x mem).quiet wf wf (.refl S) keeps rfl rfl (follows x mem).1⟩
+    (was.2 x mem).quiet wf wf (.refl S) keeps rfl rfl (follows x mem).1.1⟩
 
 /-- What a transfer carries of the references it holds and makes. The
 types give a value at each place a reference still holds after a write,
@@ -180,9 +180,9 @@ theorem named_prefix (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts 
     (taken : ActsTaken (R.setting src) st pre a b inputs out)
     (start : ∀ v, inputs v → CoversUnder (R.setting src) st a v → SavedAt st v a)
     (w : SValuation) (hw : out w) (cover : CoversUnder (R.setting src) (st.applyAll pre) b w) :
-    PlacesNamed (st.applyAll pre) w b := by
-  obtain ⟨_, _, _, saved⟩ := named_with_prefix know accepts types transfer wf step taken start w hw cover
-  exact saved.named.1
+    (∃ A, Alive (R.setting src) (st.applyAll pre) w b A) ∧ PlacesNamed (st.applyAll pre) w b := by
+  obtain ⟨_, _, ⟨A, al, _⟩, saved⟩ := named_with_prefix know accepts types transfer wf step taken start w hw cover
+  exact ⟨⟨A, al⟩, saved.named.1⟩
 
 /-- The names at a point join the facts the activation invariant of
 reference selection has there. -/

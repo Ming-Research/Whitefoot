@@ -41,6 +41,13 @@ theorem coded_of {S : State σ} {act : Act σ} (h : S.edgeAct act = true) : Code
   | constant name c => exact (Bool.false_ne_true h).elim
   | leave root => exact Option.isNone_iff_eq_none.1 h
   | declare x root y ver => exact Option.isNone_iff_eq_none.1 h
+  | refPart name ref path ty =>
+    have h : ((S.targetsOf S.nodes.length ref).all fun t =>
+        t.writable && !(t.capture.isRun && ((S.tyOf (S.canon ref)).bind σ.referent).any fun ty =>
+          σ.entriesLength ty (path.canonical S.canon))) = true := h
+    refine fun t mem => ?_
+    have one := Bool.and_eq_true_iff.1 (List.all_eq_true.1 h t mem)
+    exact ⟨one.1, by simpa only [Bool.not_eq_true'] using one.2⟩
   | _ => trivial
 
 theorem actsKept_of : ∀ {acts : List (Act σ)} {S : State σ} {made : List String}, S.actsFormed acts = true →
@@ -114,8 +121,9 @@ theorem lasts_quiet {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellForm
   have took : w.took = u.took := coverT.1.trans coverS.1.symm
   have place : w.place = u.place := coverT.2.1.trans coverS.2.1.symm
   exact ⟨A, alive_same wS wT quiet.adds.nodes quiet.roots quiet.formal? keeps took place coverS al, fun x mem =>
-    ⟨quiet.adds.kept.has (follows x mem).1,
-      (carried_same wS wT quiet.adds.nodes quiet.roots quiet.formal? keeps took place a A).tracked x (follows x mem).1
+    ⟨⟨quiet.adds.kept.has (follows x mem).1.1,
+        present_move wS wT quiet.adds.nodes keeps (follows x mem).1.1 (follows x mem).1.2⟩,
+      (carried_same wS wT quiet.adds.nodes quiet.roots quiet.formal? keeps took place a A).tracked x (follows x mem).1.1
         (fun _ _ => trivial) (follows x mem).2⟩⟩
 
 theorem lasts_measured (laws : StateLaws σ) {S T : State σ} (wS : S.WellFormed = true) (quiet : Quiet S T)

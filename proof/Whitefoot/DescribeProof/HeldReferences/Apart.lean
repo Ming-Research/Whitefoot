@@ -93,7 +93,7 @@ theorem settled_off {r : Root} {s t : Store} (agree : AgreeOff r s t) {st : Stat
   have above : ∀ y : Place, (∃ x ∈ anchors h, y.covers x = true) → y.root ≠ r := by
     rintro y ⟨x, mem, over⟩ e
     exact off x (.inl mem) ((covers_iff.1 over).1.trans e)
-  refine ⟨targetAt_moved ?_ ?_ ?_ was.at_, fun x mem => placed x (off _ (.inr (places_held mem))) (was.places x mem),
+  refine ⟨targetAt_moved ?_ ?_ ?_ was.fixed.noLength was.at_, fun x mem => placed x (off _ (.inr (places_held mem))) (was.places x mem),
     fun x mem one => was.word x mem (wordlike_off agree.symm (fun y ty ne => (same y ty ne).2)
       (off _ (.inr (places_held mem))) one), ?_, ?_, was.fixed⟩
   · intro p0 ver baseTy parent q0 x _ _ _ _ _ sel mem over
@@ -154,11 +154,17 @@ theorem selected_root {s : Store} {idx : String → Option Int} {g : Held} {ty :
   obtain ⟨y, mem, over⟩ := source_covers sel
   exact (covers_iff.1 over).1.trans (each y.1 (places_held mem))
 
+/-- The number of selected entries lies below the place the target's path names. -/
+theorem number_covers {s : Store} {projected empty : Bool} {parent h : Held} {ty : Option σ.Ty} {q m : Place}
+    (at_ : numberAt σ s projected empty parent ty h q m = true) : m.covers q = true :=
+  (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 at_).1).2
+
 /-- Each place a reference refers to or is taken from lies in the store root its target's
 root is placed in. -/
 theorem target_root {st : State σ} {v : SValuation} {a : ArrivalAt σ} (cover : CoversUnder σ st a v) {s : Store}
     {tg : RefTarget} {h : Held} {target : σ.Ty} (at_ : targetAt σ st v s tg h target = true) : ∃ p ver,
       a.place tg.root = some p ∧ st.rootVer tg.root = some ver ∧ ∀ x, x ∈ anchors h ∨ x ∈ heldPlaces h → x.root = p.root := by
+  have whole := at_
   unfold targetAt at at_
   cases hp : v.place tg.root with
   | none => simp [hp] at at_
@@ -235,6 +241,23 @@ theorem target_root {st : State σ} {v : SValuation} {a : ArrivalAt σ} (cover :
     have only : ∀ x, x ∈ anchors (.ref q ks) ∨ x ∈ heldPlaces (.ref q ks) → x = q := by
       rintro x (mem | mem) <;> exact List.mem_singleton.1 mem
     suffices root : q.root = p.root from fun x mem => by rw [only x mem]; exact root
+    cases num : tg.entriesLength with
+    | true =>
+      obtain ⟨p', ver', ty', place', root', _, typed', source⟩ := sourceAt_of_targetAt (v' := v)
+        (memo := evalAll σ v st) (tyOf := st.tyOf) whole (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩) (fun _ _ => rfl) rfl
+      obtain rfl := Option.some.inj (hp.symm.trans place')
+      obtain rfl := Option.some.inj (hr.symm.trans root')
+      obtain rfl := Option.some.inj (hty.symm.trans typed')
+      rcases source with ⟨_, _, _, from_, sel⟩ | ⟨_, _, no, _⟩ | ⟨_, _, _, _, _, from_, number⟩ | ⟨_, _, _, _, _, no, _⟩
+      · obtain rfl := Option.some.inj (hb.symm.trans from_)
+        exact selected_root sel parents
+      · rw [num] at no
+        cases no
+      · obtain rfl := Option.some.inj (hb.symm.trans from_)
+        exact known _ q (fun _ to_ => number_covers to_) number
+      · rw [num] at no
+        cases no
+    | false =>
     by_cases hpl : tg.capture = .plain
     · have was : ((pathTy σ baseTy tg.path).any (σ.sameTy target) &&
           selectedPlace σ s (contentIndex (evalAll σ v st)) baseTy parent tg.path == some q) = true := by
@@ -247,7 +270,7 @@ theorem target_root {st : State σ} {v : SValuation} {a : ArrivalAt σ} (cover :
           (if tg.path.isEmpty then some p
             else selectedPlace σ s (contentIndex (evalAll σ v st)) baseTy parent tg.path).any (·.covers q) &&
           ((st.rangeSource tg.root "").versionPath (some p) (some parent) q).isSome) = true := by
-        simpa [hp, hr, hv, hty, hb, hpl, hsv] using at_
+        simpa [hp, hr, hv, hty, hb, hpl, hsv, num] using at_
       rw [Bool.and_eq_true, Bool.and_eq_true] at was
       exact known _ q (fun _ to_ => to_) was.1.2
     | false =>
@@ -256,21 +279,21 @@ theorem target_root {st : State σ} {v : SValuation} {a : ArrivalAt σ} (cover :
       | saved _ => rw [hc] at hsv; cases hsv
       | element par way =>
         cases hrt : (st.tyOf par).bind σ.referent with
-        | none => simp [hp, hr, hv, hty, hb, hc, hrt, Capture.isSaved] at at_
+        | none => simp [hp, hr, hv, hty, hb, hc, hrt, num, Capture.isSaved] at at_
         | some sourceTy =>
         cases hg : contentIn (evalAll σ v st) par with
-        | none => simp [hp, hr, hv, hty, hb, hc, hg, hrt, Capture.isSaved] at at_
+        | none => simp [hp, hr, hv, hty, hb, hc, hg, hrt, num, Capture.isSaved] at at_
         | some g =>
         rw [hc] at runs
         cases g with
-        | owned _ => simp [hp, hr, hv, hty, hb, hc, hg, hrt, Capture.isSaved] at at_
+        | owned _ => simp [hp, hr, hv, hty, hb, hc, hg, hrt, num, Capture.isSaved] at at_
         | ref q' ks' =>
           have was : ((pathTy σ sourceTy way).any (σ.sameTy target) &&
               selectedPlace σ s (contentIndex (evalAll σ v st)) sourceTy (.ref q' ks') way == some q &&
               ((if tg.path.isEmpty then some p
                 else selectedPlace σ s (contentIndex (evalAll σ v st)) baseTy parent tg.path).any (·.covers q') &&
                 ((st.rangeSource tg.root "").versionPath (some p) (some parent) q').isSome)) = true := by
-            simpa [hp, hr, hv, hty, hb, hc, hg, hrt, Capture.isSaved] using at_
+            simpa [hp, hr, hv, hty, hb, hc, hg, hrt, num, Capture.isSaved] using at_
           rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, beq_iff_eq] at was
           exact selected_root was.1.2 fun y mem => by
             rw [List.mem_singleton.1 mem]
@@ -286,7 +309,7 @@ theorem target_root {st : State σ} {v : SValuation} {a : ArrivalAt σ} (cover :
                 es.all fun q => b.covers q &&
                   ((st.rangeSource tg.root "").versionPath (some p) (some parent) q).isSome) &&
                 b.toPlace != q)) = true := by
-            simp [hp, hr, hv, hty, hb, hc, hg, hrt, Capture.isSaved] at at_ ⊢
+            simp [hp, hr, hv, hty, hb, hc, hg, hrt, num, Capture.isSaved] at at_ ⊢
             exact at_
           rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true (_ && _) (b.toPlace != q), beq_iff_eq] at was
           exact selected_root was.1.2 (runs b es sourceTy was.2.1).2

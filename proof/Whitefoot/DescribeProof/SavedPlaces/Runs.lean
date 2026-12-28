@@ -24,7 +24,7 @@ theorem incoming_named (keep : ActsKeep R src ms) (trace : R.Traced src s act ms
   rcases Formed.enters_transfer (R.derives src) into with ⟨_, rfl⟩ | mem
   · cases taken
     exact was st state
-  exact keep s act p st acts a b before out mem state trace taken was
+  exact fun v hv cover => (keep s act p st acts a b before out mem state trace taken was v hv cover).2
 
 theorem joined_holds (know : FormalsApart.RunsKnown R src)
     {j : String} {fork : SPt} {inputs : List (SPt × List (Act (R.setting src)))} {i : Nat}

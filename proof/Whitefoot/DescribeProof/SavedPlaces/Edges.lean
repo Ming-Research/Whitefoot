@@ -19,14 +19,16 @@ variable {R : Reader} {src : SourceProgram} {ms : List (Machine SourcePt)}
   {s : StrandId} {act : ActId} {p q : SPt} {a b : ArrivalAt (R.setting src)}
   {before out : SValuation → Prop} {st : State (R.setting src)} {acts : List (Act (R.setting src))}
 
-/-- The acts of a transfer, before the destination reads its measures. -/
+/-- The acts of a transfer, before the destination reads its measures. The references are
+live there, so none is to a length of selected entries. -/
 def ActsKeep (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt)) : Prop :=
   ∀ s act p st acts a b inputs out,
     (p, stateAt (R.symbolic src) (R.derives src) p, acts) ∈ (R.symbolic src).transfers (R.derives src) →
     R.stateAt src p = some st → R.Traced src s act ms p a inputs →
     ActsTaken (R.setting src) st acts a b inputs out →
     HoldsInState R src PlacesNamed p a inputs →
-    ∀ v, out v → CoversUnder (R.setting src) (st.applyAll acts) b v → PlacesNamed (st.applyAll acts) v b
+    ∀ v, out v → CoversUnder (R.setting src) (st.applyAll acts) b v →
+      (∃ A, Alive (R.setting src) (st.applyAll acts) v b A) ∧ PlacesNamed (st.applyAll acts) v b
 
 theorem namedInputs_of {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (actsKeep : ActsKeep R src (m :: prior))
@@ -58,7 +60,7 @@ theorem step_holds (know : FormalsApart.RunsKnown R src) (keep : ActsKeep R src 
     cases taken
     exact was st at_ v hv input
   have listed := RootsLive.into_listed know.reads into (fun h => empty (Into.step.inj h).2)
-  refine keep s act p st acts a b before out ?_ at_ trace taken was v hv input
+  refine (keep s act p st acts a b before out ?_ at_ trace taken was v hv input).2
   unfold SrcCode.transfers
   exact List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨_, listed, List.mem_cons_self⟩))
 
@@ -85,6 +87,6 @@ theorem invariant_holds (know : FormalsApart.RunsKnown R src) (keep : ActsKeep R
   have transfer := transfer_into (derives := R.derives src) listed (Or.inr ⟨inv, site, rfl⟩)
   exact PlacesNamed.quiet wf more.wf.wellFormed (quiet.trans more.quiet) kept
     (cover.1.trans input.1.symm) (cover.2.1.trans input.2.1.symm)
-    (keep s act p st acts a b before out transfer at_ trace taken was v hv input)
+    (keep s act p st acts a b before out transfer at_ trace taken was v hv input).2
 
 end Kernel.DescribeProof.SavedPlaces

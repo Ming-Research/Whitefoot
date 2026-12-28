@@ -3,7 +3,8 @@ import Whitefoot.DescribeProof.HeldReferences.Access
 /-!
 # What it is for a target to resolve to what a reference holds, part by part
 
-`targetAt` in the parts a proof that forms a reference gives one by one (`targetAt_open`).
+`targetAt` in the parts a proof that forms a reference gives one by one (`targetAt_open`),
+for a target that names no length of selected entries (`Fixed.noLength`).
 A path is extended by another where what the one selects is what the other starts from
 (`selected_append`). Of the places a held reference refers to, the one that is above a
 place that a path from it leads to is above every place on the way (`source_above`).
@@ -77,7 +78,7 @@ def WayTo (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store) (tg :
 theorem targetAt_iff {st : State σ} {v : SValuation} {s : Store} {tg : RefTarget} {h : Held} {ty : σ.Ty} {p : Place}
     {ver : String} {baseTy : σ.Ty} {parent : Held} (hp : v.place tg.root = some p) (hr : st.rootVer tg.root = some ver)
     (hv : st.isVer ver = true) (hty : st.tyOf ver = some baseTy)
-    (hb : parentIn (evalAll σ v st) (st.projectionOf tg.root) p = some parent) :
+    (hb : parentIn (evalAll σ v st) (st.projectionOf tg.root) p = some parent) (noLength : tg.entriesLength = false) :
     targetAt σ st v s tg h ty = true ↔ WayTo σ st v s tg p baseTy parent ty h := by
   cases h with
   | owned _ =>
@@ -117,7 +118,7 @@ theorem targetAt_iff {st : State σ} {v : SValuation} {s : Store} {tg : RefTarge
           ((st.rangeSource tg.root "").versionPath (some p) (some parent) q).isSome) = true := by
         unfold targetAt
         dsimp only [Id.run, pure, bind]
-        simp [hp, hr, hv, hty, hb, plain, hsv]
+        simp [hp, hr, hv, hty, hb, plain, hsv, noLength]
       rw [one, Bool.and_eq_true, Bool.and_eq_true, Bool.not_eq_true', Option.any_eq_true]
       constructor
       · exact fun z => .inr (.inl ⟨rfl, z.1.1, z.1.2, z.2⟩)
@@ -157,7 +158,7 @@ theorem targetAt_iff {st : State σ} {v : SValuation} {s : Store} {tg : RefTarge
           constructor
           · intro z
             unfold targetAt at z
-            simp [hp, hr, hv, hty, hb, hc, hrt, Capture.isSaved] at z
+            simp [hp, hr, hv, hty, hb, hc, hrt, noLength, Capture.isSaved] at z
           · intro z
             obtain ⟨_, _, z, _⟩ := other z
             rw [hrt] at z
@@ -168,7 +169,7 @@ theorem targetAt_iff {st : State σ} {v : SValuation} {s : Store} {tg : RefTarge
           constructor
           · intro z
             unfold targetAt at z
-            simp [hp, hr, hv, hty, hb, hc, hg, hrt, Capture.isSaved] at z
+            simp [hp, hr, hv, hty, hb, hc, hg, hrt, noLength, Capture.isSaved] at z
           · intro z
             obtain ⟨_, _, _, z, _⟩ := other z
             rw [hg] at z
@@ -179,7 +180,7 @@ theorem targetAt_iff {st : State σ} {v : SValuation} {s : Store} {tg : RefTarge
           constructor
           · intro z
             unfold targetAt at z
-            simp [hp, hr, hv, hty, hb, hc, hg, hrt, Capture.isSaved] at z
+            simp [hp, hr, hv, hty, hb, hc, hg, hrt, noLength, Capture.isSaved] at z
           · intro z
             obtain ⟨_, _, _, z, _, _, ⟨_, _, _, z', _⟩ | ⟨_, _, z', _⟩⟩ := other z
             · rw [hg, z'] at z
@@ -194,7 +195,7 @@ theorem targetAt_iff {st : State σ} {v : SValuation} {s : Store} {tg : RefTarge
                 ((st.rangeSource tg.root "").versionPath (some p) (some parent) q').isSome)) = true := by
             unfold targetAt
             dsimp only [Id.run, pure, bind]
-            simp [hp, hr, hv, hty, hb, hc, hg, hrt, Capture.isSaved]
+            simp [hp, hr, hv, hty, hb, hc, hg, hrt, noLength, Capture.isSaved]
           rw [one, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, beq_iff_eq]
           constructor
           · rintro ⟨⟨z1, z2⟩, z3, z4⟩
@@ -223,7 +224,7 @@ theorem targetAt_iff {st : State σ} {v : SValuation} {s : Store} {tg : RefTarge
                 b.toPlace != q)) = true := by
             unfold targetAt
             dsimp only [Id.run, pure, bind]
-            simp [hp, hr, hv, hty, hb, hc, hg, hrt, Capture.isSaved]
+            simp [hp, hr, hv, hty, hb, hc, hg, hrt, noLength, Capture.isSaved]
           rw [one, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true (_ && _) (b.toPlace != q), beq_iff_eq,
             runThere_iff, bne_iff_ne]
           constructor
@@ -248,7 +249,7 @@ theorem targetAt_iff {st : State σ} {v : SValuation} {s : Store} {tg : RefTarge
 
 /-- The parts of `targetAt`, with what the target's root has. -/
 theorem targetAt_open {st : State σ} {v : SValuation} {s : Store} {tg : RefTarget} {h : Held} {ty : σ.Ty}
-    (at_ : targetAt σ st v s tg h ty = true) :
+    (at_ : targetAt σ st v s tg h ty = true) (noLength : tg.entriesLength = false) :
     ∃ p ver baseTy parent, v.place tg.root = some p ∧ st.rootVer tg.root = some ver ∧ st.isVer ver = true ∧
       st.tyOf ver = some baseTy ∧ parentIn (evalAll σ v st) (st.projectionOf tg.root) p = some parent ∧
       WayTo σ st v s tg p baseTy parent ty h := by
@@ -259,14 +260,25 @@ theorem targetAt_open {st : State σ} {v : SValuation} {s : Store} {tg : RefTarg
     | owned _ => exact source.elim
     | range b es ks => exact source.2.2.2.imp fun _ one => one.1
     | ref q ks =>
-      rcases source with ⟨_, _, parent, one, _⟩ | ⟨_, _, parent, one, _⟩ | ⟨_, _, _, _, _, _, _, _, _, rest⟩
+      rcases source with ⟨_, _, parent, one, _⟩ | ⟨_, _, _, parent, one, _⟩ | ⟨num, _⟩ |
+        ⟨_, _, _, _, _, _, _, _, _, _, rest⟩
       · exact ⟨parent, one⟩
       · exact ⟨parent, one⟩
+      · rw [noLength] at num
+        cases num
       · rcases rest with ⟨_, _, _, _, run, _⟩ | ⟨_, _, _, parent, one, _⟩
         · exact run.2.2.imp fun _ one => one.1
         · exact ⟨parent, one⟩
   obtain ⟨parent, hb⟩ := some_
-  exact ⟨p, ver, baseTy, parent, place, root, isVer, typed, hb, (targetAt_iff place root isVer typed hb).1 at_⟩
+  exact ⟨p, ver, baseTy, parent, place, root, isVer, typed, hb, (targetAt_iff place root isVer typed hb noLength).1 at_⟩
+
+/-- What a target that leads to a run says of the run. No run is a length. -/
+theorem targetAt_run {st : State σ} {v : SValuation} {s : Store} {tg : RefTarget} {b : RunBase} {es ks : List Place}
+    {ty : σ.Ty} (at_ : targetAt σ st v s tg (.range b es ks) ty = true) : tg.capture.isRun = true ∧
+      ∃ p baseTy parent, RunThere σ st v s tg p baseTy parent b.toPlace es ty := by
+  have at_ : targetAt σ st v s { tg with entriesLength := false } (.range b es ks) ty = true := at_
+  obtain ⟨p, _, baseTy, parent, _, _, _, _, _, isRun, run⟩ := targetAt_open at_ rfl
+  exact ⟨isRun, p, baseTy, parent, run.nodup, run.element, run.leads, run.array, run.each⟩
 
 /-! ## Paths one after another -/
 

@@ -187,6 +187,7 @@ place there. The reference carries the key sets `keys` [REF-2].
   root's projection, or the run whose element it is. The place it leads to is below the
   store's tags. -/
 structure FormsAt (st : State σ) (a : ArrivalAt σ) (v : SValuation) (q : PlaceAt) (keys : List Place) : Prop where
+  counted : PathCounted σ st v q.path
   root : ∀ r, q.root = some r → formalValid st a r = true ∧ leadsAlike σ st v a r q.path = true ∧
     (q.path = [] → st.projectionOf r = none → ∃ V, (st.rootVer r).bind (contentValue (evalAll σ v st)) = some V) ∧
     rootKeys st a r = keys ∧
@@ -208,6 +209,14 @@ theorem tagsAlike_supply {st : State σ} {a : ArrivalAt σ} {v : SValuation} {ba
   unfold tagsAlike
   rw [evalAll_supply v st batch fresh]
   rfl
+
+/-- Fresh inputs change no subscript of a path. -/
+theorem counted_supply {st : State σ} {v : SValuation} {path : SPath} {batch : List (String × Option Held)}
+    (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none) (h : PathCounted σ st v path) :
+    PathCounted σ st (v.supply batch) path := by
+  unfold PathCounted
+  rw [evalAll_supply v st batch fresh]
+  exact h
 
 /-- A reference to a place its acts name is formed, and names the place with the key sets
 its root or the reference it is formed through has. -/
@@ -236,6 +245,7 @@ theorem place_formed (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
           rw [placeUnder_supply fresh, formalPlace_supply fresh]
           exact alike)
         (by rw [evalAll_supply v st batch fresh]; exact whole) (by rw [tagsAlike_supply fresh]; exact tags)
+        (counted_supply fresh there.counted)
     refine ⟨⟨[(name, some (.ref p keys))], own_fresh new _,
         (given_ [(name, some (.ref p keys))] (own_fresh new _)).1.2 ?_⟩,
       fun batch fresh taken => ?_⟩
@@ -270,7 +280,7 @@ theorem place_formed (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
           (by rw [filter_later later known has_]; exact one) (by rw [throughPlace_supply fresh]; exact place)
           (valid_later later known has_ valid) recorded (targetsOf_ok (wellFormed_iff.1 well) _ _ t listed).operands
           (by rw [evalAll_supply v st batch fresh]; exact whole) (by rw [tagsAlike_supply fresh]; exact tags p place)
-          (by rw [evalAll_supply v st batch fresh]; exact carried)
+          (by rw [evalAll_supply v st batch fresh]; exact carried) (counted_supply fresh there.counted)
       refine ⟨⟨[(name, some (.ref p keys))], own_fresh new _,
         (given_ [(name, some (.ref p keys))] (own_fresh new _)).1.2 ?_⟩,
         fun batch fresh taken => ?_⟩
@@ -323,7 +333,8 @@ theorem run_named (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = 
           some (.range r es ks) ∧
       (∀ x, parent = some x → validReferenceSource st a (evalAll σ v st) (st.canon x) true = true) ∧
       (parent = none →
-        leadsAlike σ st v a root path = true ∧ runInVersion σ st v a root (some (.range r es ks)) = true)) :
+        leadsAlike σ st v a root path = true ∧ runInVersion σ st v a root (some (.range r es ks)) = true) ∧
+      PathCounted σ st v path) :
     ∃ last, ActsTaken σ st
         [.formRange name len root path ty (.interval mode lo hi parent) (.sub (.name hi) (.name lo))] a a prior last ∧
       ∀ w, last w → contentIn (evalAll σ w (st.perform
@@ -339,7 +350,7 @@ theorem run_named (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = 
     rw [typeVer, Option.bind_some, pathTy_canonical]
     exact pathType
   refine act_named (fun x => x = some (.range r es ks)) fun v admitted covers => ?_
-  obtain ⟨leads, selects, parentValid, within⟩ := each v admitted covers
+  obtain ⟨leads, selects, parentValid, within, indexed⟩ := each v admitted covers
   have given_ := fun (batch : List (String × Option Held)) (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none)
       (own : (v.supply batch).own name = some (.range r es ks)) =>
     formRange_taken (v := v.supply batch) laws well (coversUnder_supply batch fresh covers) formed cells refers elements
@@ -347,6 +358,7 @@ theorem run_named (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = 
       (by rw [evalAll_supply v st batch fresh]; exact selects) captured
       (by rw [evalAll_supply v st batch fresh]; exact parentValid)
       (fun none_ => by rw [leadsAlike_supply fresh, runInVersion_supply fresh]; exact within none_) counted own
+      (counted_supply fresh indexed)
   refine ⟨⟨_, own_fresh new _, (given_ _ (own_fresh new _) (own_given v name _)).1⟩, fun batch fresh taken => ?_⟩
   refine (given_ batch fresh ?_).2
   obtain ⟨_, _, ranged, _⟩ := taken

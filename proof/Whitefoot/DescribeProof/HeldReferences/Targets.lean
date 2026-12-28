@@ -37,7 +37,8 @@ theorem targetAt_moved {st : State σ} {v : SValuation} {s s' : Store} {tg : Ref
     (array : ∀ b : Place, (∃ x ∈ anchors h, b.covers x = true) → (∀ q ks, h = .ref q ks → b ≠ q) →
       (ownedAt s b).isSome = true →
       (ownedAt s' b).isSome = true)
-    (at_ : targetAt σ st v s tg h target = true) : targetAt σ st v s' tg h target = true := by
+    (noLength : tg.entriesLength = false) (at_ : targetAt σ st v s tg h target = true) :
+    targetAt σ st v s' tg h target = true := by
   unfold targetAt at at_ ⊢
   cases hp : v.place tg.root with
   | none => simp [hp] at at_
@@ -119,35 +120,35 @@ theorem targetAt_moved {st : State σ} {v : SValuation} {s s' : Store} {tg : Ref
           (if tg.path.isEmpty then some p
             else selectedPlace σ s (contentIndex (evalAll σ v st)) baseTy parent tg.path).any (·.covers q) &&
           ((st.rangeSource tg.root "").versionPath (some p) (some parent) q).isSome) = true := by
-        simpa [hp, hr, hv, hty, hb, hpl, hsv] using at_
+        simpa [hp, hr, hv, hty, hb, hpl, hsv, noLength] using at_
       have now : (!tg.capture.isRun &&
           (if tg.path.isEmpty then some p
             else selectedPlace σ s' (contentIndex (evalAll σ v st)) baseTy parent tg.path).any (·.covers q) &&
           ((st.rangeSource tg.root "").versionPath (some p) (some parent) q).isSome) = true := by
         rw [Bool.and_eq_true, Bool.and_eq_true] at was ⊢
         exact ⟨⟨was.1.1, known _ q mem (fun _ to_ => to_) was.1.2⟩, was.2⟩
-      simpa [hp, hr, hv, hty, hb, hpl, hsv] using now
+      simpa [hp, hr, hv, hty, hb, hpl, hsv, noLength] using now
     | false =>
       cases hc : tg.capture with
       | plain => exact absurd hc hpl
       | saved _ => rw [hc] at hsv; cases hsv
       | element par way =>
         cases hrt : (st.tyOf par).bind σ.referent with
-        | none => simp [hp, hr, hv, hty, hb, hc, hrt, Capture.isSaved] at at_
+        | none => simp [hp, hr, hv, hty, hb, hc, hrt, noLength, Capture.isSaved] at at_
         | some sourceTy =>
         cases hg : contentIn (evalAll σ v st) par with
-        | none => simp [hp, hr, hv, hty, hb, hc, hg, hrt, Capture.isSaved] at at_
+        | none => simp [hp, hr, hv, hty, hb, hc, hg, hrt, noLength, Capture.isSaved] at at_
         | some g =>
         rw [hc] at runs
         cases g with
-        | owned _ => simp [hp, hr, hv, hty, hb, hc, hg, hrt, Capture.isSaved] at at_
+        | owned _ => simp [hp, hr, hv, hty, hb, hc, hg, hrt, noLength, Capture.isSaved] at at_
         | ref q' ks' =>
           have was : ((pathTy σ sourceTy way).any (σ.sameTy target) &&
               selectedPlace σ s (contentIndex (evalAll σ v st)) sourceTy (.ref q' ks') way == some q &&
               ((if tg.path.isEmpty then some p
                 else selectedPlace σ s (contentIndex (evalAll σ v st)) baseTy parent tg.path).any (·.covers q') &&
                 ((st.rangeSource tg.root "").versionPath (some p) (some parent) q').isSome)) = true := by
-            simpa [hp, hr, hv, hty, hb, hc, hg, hrt, Capture.isSaved] using at_
+            simpa [hp, hr, hv, hty, hb, hc, hg, hrt, noLength, Capture.isSaved] using at_
           have now : ((pathTy σ sourceTy way).any (σ.sameTy target) &&
               selectedPlace σ s' (contentIndex (evalAll σ v st)) sourceTy (.ref q' ks') way == some q &&
               ((if tg.path.isEmpty then some p
@@ -157,7 +158,7 @@ theorem targetAt_moved {st : State σ} {v : SValuation} {s s' : Store} {tg : Ref
             obtain ⟨⟨h1, h2⟩, h3, h4⟩ := was
             exact ⟨⟨h1, below par way sourceTy _ q ks hc hrt hg rfl h2⟩,
               known _ q mem (fun _ to_ => covers_through to_ (selected_covers h2)) h3, h4⟩
-          simpa [hp, hr, hv, hty, hb, hc, hg, hrt, Capture.isSaved] using now
+          simpa [hp, hr, hv, hty, hb, hc, hg, hrt, noLength, Capture.isSaved] using now
         | range b es ks' =>
           have was : ((pathTy σ sourceTy way).any (σ.sameTy target) &&
               selectedPlace σ s (contentIndex (evalAll σ v st)) sourceTy (.range b es ks') way == some q &&
@@ -169,7 +170,7 @@ theorem targetAt_moved {st : State σ} {v : SValuation} {s s' : Store} {tg : Ref
                 es.all fun q => b.covers q &&
                   ((st.rangeSource tg.root "").versionPath (some p) (some parent) q).isSome) &&
                 b.toPlace != q)) = true := by
-            simp [hp, hr, hv, hty, hb, hc, hg, hrt, Capture.isSaved] at at_ ⊢
+            simp [hp, hr, hv, hty, hb, hc, hg, hrt, noLength, Capture.isSaved] at at_ ⊢
             exact at_
           have now : ((pathTy σ sourceTy way).any (σ.sameTy target) &&
               selectedPlace σ s' (contentIndex (evalAll σ v st)) sourceTy (.range b es ks') way == some q &&
@@ -192,7 +193,7 @@ theorem targetAt_moved {st : State σ} {v : SValuation} {s s' : Store} {tg : Ref
             exact ⟨⟨h1, below par way sourceTy _ q ks hc hrt hg rfl h2⟩,
               runs b es sourceTy q mem (covers_through inside.1 over)
                 (fun q' ks0 same eq => by cases same; exact bne_iff_ne.1 h4 eq) h3, h4⟩
-          simp [hv, hty, hb, hg, hrt] at now ⊢
+          simp [hv, hty, hb, hg, hrt, noLength] at now ⊢
           exact now
       | _ => simp [hp, hr, hv, hty, hb, hc, Capture.isSaved] at at_
   | range b es ks =>

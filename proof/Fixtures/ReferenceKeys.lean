@@ -225,18 +225,18 @@ def onVariable (ks : List Place) := val owned [] [fieldValue ownField ks]
 def onParameter (ks : List Place) := valuation [fieldValue field ks]
 def onReference (ks : List Place) := val owned [] [("q", .ref (pl "x") keys), fieldValue ownField ks]
 
-open StatementInstances (newNodesB_sound)
+open StatementInstances (newNodesB_sound countedB_sound)
 
 theorem direct_taken : ActTaken cx owner (onVariable []) owned owned direct := by
-  refine ⟨rfl, newNodesB_sound ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
+  refine ⟨rfl, newNodesB_sound ?_, ?_, ?_, ?_, ?_, ?_, countedB_sound ?_⟩ <;> decide +kernel
 
 theorem parameter_taken : ActTaken cx entry (onParameter keys) arrival arrival part := by
-  refine ⟨rfl, newNodesB_sound ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
+  refine ⟨rfl, newNodesB_sound ?_, ?_, ?_, ?_, ?_, ?_, countedB_sound ?_⟩ <;> decide +kernel
 
 def target : RefTarget := { cond := [], root := "x", ver := "x0", path := [] }
 
 theorem projected_taken : ActTaken cx holding (onReference keys) owned owned below := by
-  refine ⟨rfl, newNodesB_sound ?_, ?_, target, ownField, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
+  refine ⟨rfl, newNodesB_sound ?_, ?_, target, ownField, ?_, ?_, ?_, ?_, countedB_sound ?_⟩ <;> decide +kernel
 
 theorem direct_rejects_added : ¬ ActTaken cx owner (onVariable keys) owned owned direct := by
   rintro ⟨_, _, _, _, _, same, _⟩
@@ -308,12 +308,12 @@ def sliceTarget : RefTarget :=
 def elementTarget : RefTarget := { sliceTarget with capture := .element "s" [.index "i0"] }
 
 theorem element_taken : ActTaken cx sliced (input keys) start start element := by
-  refine ⟨rfl, newNodesB_sound ?_, ?_, sliceTarget, slot 1, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
+  refine ⟨rfl, newNodesB_sound ?_, ?_, sliceTarget, slot 1, ?_, ?_, ?_, ?_, countedB_sound ?_⟩ <;> decide +kernel
 
 /-- No input for either result name supplies these keys. The state follows
 the recorded parent of the element when the field extends its path. -/
 theorem field_taken : ActTaken cx selected (input keys) start start lo := by
-  refine ⟨rfl, newNodesB_sound ?_, ?_, elementTarget, (slot 1).below [0], ?_, ?_, ?_, ?_⟩ <;> decide +kernel
+  refine ⟨rfl, newNodesB_sound ?_, ?_, elementTarget, (slot 1).below [0], ?_, ?_, ?_, ?_, countedB_sound ?_⟩ <;> decide +kernel
 
 def result (ks : List Place) :=
   let st := selected.perform lo

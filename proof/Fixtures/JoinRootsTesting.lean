@@ -225,6 +225,40 @@ def loops : List Trial := [
 
 #eval report loops
 
+/-! ## Ways that differ in their own bindings, with no input left out
+
+The inputs of a join agree on its roots though the ways to it had bindings of their own,
+or ended an outer one and made it again. A write of a whole binding through a reference
+before a loop gives the binding a version the header takes. -/
+
+def differing : List Trial := [
+  { what := "a binding one arm declares", out := false, e := 4
+    body := ["  if k >= 3_u64 {", "    let u = 4_u64;", "    set n = u;", "  } else {", "    set n = 1_u64;", "  }",
+      "  let e = n;"] },
+  { what := "the same, with the other arm run", out := false, e := 1
+    body := ["  if k < 3_u64 {", "    let u = 4_u64;", "    set n = u;", "  } else {", "    set n = 1_u64;", "  }",
+      "  let e = n;"] },
+  { what := "an outer binding one arm ends and makes again", out := false, e := 9
+    body := ["  if k >= 3_u64 {", "    burn(old: move s.token);", "    set s = make_purse(first: 9_u64);", "  }",
+      "  let e = s.token.number;"] },
+  { what := "an outer binding each arm ends", out := false, e := 2
+    body := ["  if k >= 3_u64 {", "    let h = 2_u64;", "    burn(old: move s.token);", "    set n = h;", "  } else {",
+      "    burn(old: move s.token);", "  }", "  let e = n;"] },
+  { what := "breaks that leave different bindings", out := false, e := 1
+    body := ["  loop {", "    let o = 5_u64;", "    if k >= 3_u64 {", "      let u = 1_u64;", "      set n = u;",
+      "      break;", "    }", "    let w = o;", "    set n = w;", "    break;", "  }", "  let e = n;"] },
+  { what := "a continue that leaves other bindings than the end of the body", out := false, e := 1
+    body := ["  for (i in 0_u64..2_u64) {", "    let o = i;", "    if o == 0_u64 {", "      let u = 7_u64;",
+      "      set n = u;", "      continue;", "    }", "    let w = o;", "    set n = w;", "  }", "  let e = n;"] },
+  { what := "a whole binding written through a reference before a loop", out := false, e := 5
+    body := ["  let r = &n;", "  set r^ = 5_u64;", "  for (i in 0_u64..2_u64) {", "    set k = i;", "  }",
+      "  let e = n;"] },
+  { what := "the same, with the binding written in the loop", out := false, e := 1
+    body := ["  let r = &n;", "  set r^ = 5_u64;", "  for (i in 0_u64..2_u64) {", "    set n = i;", "  }",
+      "  let e = r^;"] }]
+
+#eval report differing
+
 /-! ## In an atomic block
 
 The state an atomic statement opens is a root of its own, which each way to a

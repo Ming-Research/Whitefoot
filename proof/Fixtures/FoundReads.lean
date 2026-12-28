@@ -154,7 +154,7 @@ theorem taken {hi : Nat} (h : ready hi = true) :
     ActTaken σ (before hi) (values hi) arrived arrived form := by
   unfold ready at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  refine ⟨rfl, StatementInstances.newNodesB_sound h.1.1, h.1.2, fun noRun => ?_⟩
+  refine ⟨rfl, StatementInstances.newNodesB_sound h.1.1, h.1.2, fun noRun => ?_, fun _ inside => nomatch inside⟩
   exact (noRun ((before hi).canon "&part") base.run [base.below [Layout.slots, 0]] [] rfl h.2).elim
 
 /-- An interval directly over storage still has to pass the slot check. -/
@@ -162,14 +162,14 @@ theorem direct_slots {st : State σ} {v : SValuation} {a b : ArrivalAt σ}
     (h : ActTaken σ st v a b (.formRange "same" "size" "a" [] refTy
       (.interval .contiguous "lo" "hi" none) (.sub (.name "hi") (.name "lo")))) :
     TakesSlots σ (st.versionType "a" []) (some refTy) (v.own "same") :=
-  (h.2.2.2 fun _ _ _ _ eq => by cases eq).1
+  (h.2.2.2.1 fun _ _ _ _ eq => by cases eq).1
 
 /-- A parent name alone cannot discharge the slot condition. -/
 theorem plain_parent_slots {st : State σ} {v : SValuation} {a b : ArrivalAt σ} {p : Place}
     (h : ActTaken σ st v a b form)
     (plain : contentIn (evalAll σ v st) (st.canon "&part") = some (.ref p)) :
     TakesSlots σ (st.versionType "part^" []) (some refTy) (v.own "same") := by
-  refine (h.2.2.2 fun r _ _ _ parent => ?_).1
+  refine (h.2.2.2.1 fun r _ _ _ parent => ?_).1
   change some (st.canon "&part") = some r at parent
   cases parent
   rw [plain]

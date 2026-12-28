@@ -27,7 +27,7 @@ theorem alive_history {S : State σ} {v : SValuation} {a : ArrivalAt σ} {A : Pl
     (valid : ∀ r ver p, (r, ver) ∈ S.roots → referentBinding r = none → a.place r = some p →
       σ.refValid history p.root = true → σ.refValid a.history p.root = true) :
     Alive σ S v { a with history } A := by
-  refine ⟨al.aligned, al.inside, al.root, ?_, ?_, al.refers, al.clean, al.plain, al.own, al.apart⟩
+  refine ⟨al.aligned, al.inside, al.root, ?_, ?_, al.refers, al.clean, al.plain, al.own, al.apart, al.filled⟩
   · intro r ver d p h ty mem formal entered at_ still
     have was := valid d.parameter _ p (mem_of_lookup _ entered) (al.own r d formal).2 at_ still
     exact al.passed r ver d p h ty mem formal entered at_ was
@@ -74,7 +74,9 @@ theorem result_follows (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed =
     (w : SValuation) (s : Store) (A : Place → σ.Ty → Prop) :
     Follows σ (callContinuation σ S info) w s A ((callContinuation σ S info).canon info.result) := by
   obtain ⟨has, unknown⟩ := result_unknown laws wf formed
-  refine ⟨has, ?_⟩
+  refine ⟨⟨has, fun _ _ _ known => ?_⟩, ?_⟩
+  · rw [unknown] at known
+    cases known
   intro _ _ _ _ _ _ known
   rw [unknown] at known
   cases known

@@ -215,7 +215,7 @@ theorem form_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
     (alike : leadsAlike σ st v a root path = true)
     (whole : path = [] → st.projectionOf root = none →
       ∃ V, (st.rootVer root).bind (contentValue (evalAll σ v st)) = some V)
-    (tags : tagsAlike σ st v a root (some (.ref p [])) = true) :
+    (tags : tagsAlike σ st v a root (some (.ref p [])) = true) (counted : PathCounted σ st v path) :
     (ActTaken σ st v a a (.form name root path ty none) ↔
         keysHeld (st.projectionOf root) (evalAll σ v st) (v.own name) = rootKeys st a root) ∧
       contentIn (evalAll σ v (st.perform (.form name root path ty none)))
@@ -258,7 +258,7 @@ theorem form_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
     have extent : extentAt σ st v a root path ty none = true := by
       simp [extentAt, alike, place]
     refine ⟨⟨fun taken => ?_, fun same => ⟨rfl, nodes, valid, extent, rfl,
-      (congrArg (Option.map Held.selectors) direct).trans (congrArg some same), by rw [place]; exact tags⟩⟩,
+      (congrArg (Option.map Held.selectors) direct).trans (congrArg some same), by rw [place]; exact tags, counted⟩⟩,
       content, isVal⟩
     obtain ⟨_, _, _, _, _, keyed, _⟩ := taken
     rw [direct] at keyed
@@ -315,7 +315,8 @@ theorem refPart_taken (laws : StateLaws σ) {st : State σ} (well : st.WellForme
     (whole : t.path ++ path = [] → st.projectionOf t.root = none →
       ∃ V, (st.rootVer t.root).bind (contentValue (evalAll σ v st)) = some V)
     (tags : tagsAlike σ st v a t.root (some (.ref p [])) = true)
-    {keys : List Place} (held : (contentIn (evalAll σ v st) (st.canon ref)).map Held.selectors = some keys) :
+    {keys : List Place} (held : (contentIn (evalAll σ v st) (st.canon ref)).map Held.selectors = some keys)
+    (counted : PathCounted σ st v path) :
     (ActTaken σ st v a a (.refPart name ref path ty) ↔
         partKeys st (evalAll σ v st) (st.canon ref) (v.own name) t = keys) ∧
       contentIn (evalAll σ v (st.perform (.refPart name ref path ty)))
@@ -446,7 +447,8 @@ theorem refPart_taken (laws : StateLaws σ) {st : State σ} (well : st.WellForme
         obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 made
         cases x.capture <;> rfl)
   refine ⟨⟨fun taken => ?_, fun same => ⟨rfl, nodes, valid, t, p, one, throughReadPlace_of place,
-    (congrArg (Option.map Held.selectors) direct).trans ((congrArg some same).trans held.symm), tags⟩⟩, content, isVal⟩
+    (congrArg (Option.map Held.selectors) direct).trans ((congrArg some same).trans held.symm), tags, counted⟩⟩,
+    content, isVal⟩
   obtain ⟨_, _, _, _, _, _, _, keyed, _⟩ := taken
   rw [direct, held] at keyed
   exact Option.some.inj keyed

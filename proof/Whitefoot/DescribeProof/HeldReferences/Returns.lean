@@ -106,8 +106,8 @@ theorem anchor_tags {S : State σ} {v : SValuation} {s t : Store} {h : Held} {tg
     cases es with
     | nil => exact empty base ks rfl
     | cons e rest =>
-      obtain ⟨_, _, _, _, _, _, _, _, _, way⟩ := targetAt_open target
-      exact (held e List.mem_cons_self).upper (way.2.each e List.mem_cons_self).1
+      obtain ⟨_, _, _, _, run⟩ := targetAt_run target
+      exact (held e List.mem_cons_self).upper (run.each e List.mem_cons_self).1
 
 theorem restore_places {S : State σ} {v : SValuation} {a b : ArrivalAt σ} {A : Place → σ.Ty → Prop}
     (wf : S.WellFormed = true) (cover : CoversUnder σ S a v) (al : Alive σ S v a A)
@@ -117,7 +117,7 @@ theorem restore_places {S : State σ} {v : SValuation} {a b : ArrivalAt σ} {A :
       σ.refValid a.history p.root = true → σ.refValid b.history p.root = true →
       contentIn (evalAll σ v S) ver = some g → ∀ x ∈ heldPlaces g, TagsAbove a.store b.store x) :
     Alive σ S v b (UnchangedAbove a.store b.store A) := by
-  refine ⟨aligned_return al.aligned, ?_, ?_, ?_, ?_, al.refers, al.clean, al.plain, al.own, ?_⟩
+  refine ⟨aligned_return al.aligned, ?_, ?_, ?_, ?_, al.refers, al.clean, al.plain, al.own, ?_, al.filled⟩
   · intro x tx hx
     obtain ⟨y, mem, above⟩ := al.inside x tx hx.1
     exact ⟨y, (cover_places place).2 mem, above⟩
@@ -188,7 +188,7 @@ theorem alive_call (laws : StateLaws σ) {S : State σ} {info : CallInfo σ} {v 
     rcases call_root_version laws wf formed mem with old | ⟨_, _, y, root, ty⟩
     · exact ⟨x, old, (tyOf_cases wf well sub (.inl (has_of_isVer (wf_rootVer wf _ old)))).symm⟩
     exact ⟨y, mem_of_lookup _ root, ty.symm⟩
-  refine ⟨al.aligned, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨al.aligned, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro x tx hx
     obtain ⟨y, mem, over⟩ := al.inside x tx hx
     refine ⟨y, cover_kept wf well sub inputs ?_ mem, over⟩
@@ -251,6 +251,12 @@ theorem alive_call (laws : StateLaws σ) {S : State σ} {info : CallInfo σ} {v 
     obtain ⟨k, prior, _⟩ := older s z other
     rw [formal] at own hd
     exact al.apart r y t s k p u old own (ty.trans typed) ref prior hd at_ there
+  · intro r x mem
+    rcases call_root_version laws wf formed mem with old | ⟨_, unknown, _⟩
+    · exact present_move wf well sub inputs (has_of_isVer (wf_rootVer wf _ old)) (al.filled r x old)
+    intro _ _ _ known
+    rw [unknown] at known
+    cases known
 
 /-- A row attributed to the selected root rules out a read-only
 argument. Keep the type of each argument place, even when the row

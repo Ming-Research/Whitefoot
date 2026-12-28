@@ -173,7 +173,7 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
     unfold State.referenceRange at rangeOk
     rw [Bool.and_eq_true] at rangeOk
     exact rangeOk.1
-  obtain ⟨_, _, ranged, slots⟩ := id taken
+  obtain ⟨_, _, ranged, slots, _⟩ := id taken
   obtain ⟨tc, ver, bt, p, source, b0, g, cells, hr, hbt, at_, hs, hb, selection, own, target, el, refers, elem, captured⟩ :=
     rangeAt_parts ranged
   obtain ⟨baseTy, hty, typed⟩ := Option.bind_eq_some_iff.1 hbt
