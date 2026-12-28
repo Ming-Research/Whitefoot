@@ -1,4 +1,5 @@
 import Whitefoot.StateProof.Follows
+import Whitefoot.DescribeProof.Expressions.StaysFound
 import Whitefoot.DescribeProof.Forms.Writing
 
 /-!
@@ -79,5 +80,89 @@ theorem exchange_whole (laws : StateLaws σ) (wf : st.WellFormed = true)
   rw [places, now, change.rooted.projectionOf, plain]
   rw [was, plain] at found
   cases loc : v.place name <;> rw [loc] at found <;> exact found
+
+section Other
+
+variable {T : State σ} {root old : String} {ty : σ.Ty} {base : Place} {path : Path}
+  (wf : st.WellFormed = true) (change : Wrote st T a z root old ty base p path (some y))
+
+include wf change
+
+private theorem exchange_version {name ver : String} (other : name ≠ root) (was : st.rootVer name = some ver) :
+    ∃ new, T.rootVer name = some new ∧
+      contentIn (evalAll σ z T) new = contentIn (evalAll σ z st) ver ∧ T.tyOf new = st.tyOf ver := by
+  obtain ⟨new, now⟩ := Option.isSome_iff_exists.1 (change.keeps name (by rw [was]; rfl))
+  obtain ⟨o, lookup, content, type⟩ := change.otherVersion name new other now
+  cases was.symm.trans lookup
+  have has_ := has_of_isVer (root_isVer (wellFormed_iff.1 wf) was)
+  exact ⟨new, now, content.trans (change.same.content _ has_), type.trans (change.same.types _ has_)⟩
+
+/-- A range at another root keeps its projection, captured reference,
+subscripts and version content, even if its version name changed. -/
+theorem exchange_range_other {src : RangeSource} {steps : SPath} {ver : String}
+    (other : src.root ≠ root) (was : st.rootVer src.root = some ver)
+    (projection : src.projection = st.projectionOf src.root) (ref : st.has src.ref = true)
+    (indices : ∀ y ∈ steps.subscripts, st.has y = true) :
+    rangeAddress σ T z src steps = rangeAddress σ st z src steps := by
+  obtain ⟨new, now, content, _⟩ := exchange_version wf change other was
+  have value : (T.rootVer src.root).bind (contentValue (evalAll σ z T)) =
+      (st.rootVer src.root).bind (contentValue (evalAll σ z st)) := by
+    rw [now, was, Option.bind_some, Option.bind_some, contentValue_eq, contentValue_eq, content]
+  have parent : src.projection.bind (contentIn (evalAll σ z T)) =
+      src.projection.bind (contentIn (evalAll σ z st)) := by
+    rw [projection]
+    cases here : st.projectionOf src.root with
+    | none => rfl
+    | some c => exact change.same.content c ((FormsProof.Later.refl wf z).capture here)
+  unfold rangeAddress
+  dsimp only
+  rw [value, parent, change.same.content _ ref, change.same.types _ ref,
+    address_congr src _ _ _ _ _ steps fun x mem => change.same.index (indices x mem)]
+
+theorem exchange_path_other {name : String} {steps : SPath} (other : name ≠ root)
+    (indices : ∀ y ∈ steps.subscripts, st.has y = true) (found : placeAtPath σ st z name steps = some q) :
+    placeAtPath σ T z name steps = some q := by
+  obtain ⟨ver, was⟩ := placeAtPath_root found
+  obtain ⟨new, now, content, type⟩ := exchange_version wf change other was
+  unfold placeAtPath at found ⊢
+  rw [was] at found
+  rw [now, change.rooted.projectionOf]
+  cases loc : z.place name with
+  | none => rw [loc] at found; cases found
+  | some b =>
+    rw [loc] at found
+    cases projection : st.projectionOf name with
+    | some ref =>
+      rw [projection] at found
+      have has_ : st.has (st.canon ref) = true := by
+        have known := (FormsProof.Later.refl wf z).capture projection
+        rw [Growing.canon_of_has wf known]
+        exact known
+      simp only [change.rooted.rangeSource,
+        exchange_range_other wf change (src := st.rangeSource name ref) other was rfl has_ indices]
+      exact found
+    | none =>
+      rw [projection] at found
+      have walks : ∀ u t, walkPath σ (intIn (evalAll σ z T)) u t steps =
+          walkPath σ (intIn (evalAll σ z st)) u t steps := fun u t =>
+        walkPath_congr u t steps fun x mem => by
+          rw [FormsProof.intIn_index, FormsProof.intIn_index]
+          exact change.same.index (indices x mem)
+      simp only [content, type, walks]
+      exact found
+
+theorem exchange_direct_other {v : SValuation} (same : evalAll σ z st = evalAll σ v st)
+    (places : z.place = v.place) (direct : r.through = none) (other : r.root ≠ some root)
+    (is_ : r.Is st a v q) : r.Is T b z q := by
+  refine ⟨fun name named => ?_, fun ref ref_ => by rw [direct] at ref_; cases ref_⟩
+  obtain ⟨found, own⟩ := is_.1 name named
+  refine ⟨?_, own⟩
+  unfold placeUnder at found ⊢
+  rw [change.rooted.canon]
+  rw [← placeAtPath_val places same] at found
+  exact exchange_path_other wf change (fun eq => other (eq ▸ named))
+    (FormsProof.known_subscripts (FormsProof.placeUnder_indexed (path := r.path) found)).2 found
+
+end Other
 
 end Kernel.DescribeProof
