@@ -7,6 +7,23 @@ namespace Kernel.StateProof
 open Extend Growing ReadMapProof
 variable {σ : StateSetting}
 
+private theorem binder_names (x binder : String) (cl : Stated) {r : Rel}
+    (shape : StatedShaped cl)
+    (checked : cl.checkedValues σ {name := fun y => if y == binder then some x else none} = some (.rel r)) :
+    ∀ p ∈ r.valueMeasures, p.1 = x ∨ (σ.constant p.1).isSome = true := by
+  cases cl with
+  | range => cases (checkedValues_stable checked).1
+  | rel rel =>
+    apply measured_names (fun y => y = x ∨ (σ.constant y).isSome = true) shape checked
+    · intro u hu ordinary
+      have valid := checked_reads checked u hu
+      simp only [ReadUse.mapped, ordinary] at valid ⊢
+      by_cases same : u.root == binder <;> simp [same] at valid ⊢
+      exact .inr valid
+    · intro u _ sel _ y hy
+      obtain ⟨entry,he⟩ := Option.isSome_iff_exists.mp sel
+      cases entry <;> simp [ReadUse.mapped, he] at hy
+
 private theorem atomic_names (laws : StateLaws σ) (ty : σ.Ty) (x : String) (c : σ.Carried)
     {r : Rel} (read : State.atomicInvariant? σ ty x c = some (.rel r)) :
     ∀ p ∈ r.valueMeasures, p.1 = x ∨ (σ.constant p.1).isSome = true := by
@@ -17,20 +34,7 @@ private theorem atomic_names (laws : StateLaws σ) (ty : σ.Ty) (x : String) (c 
   unfold carriedFormed at ok
   dsimp only at ok
   have shape := shaped_of_formed laws (Option.isNone_iff_eq_none.mp ok)
-  generalize σ.carriedClause c = pair at checked shape
-  obtain ⟨binder,cl⟩ := pair
-  cases cl with
-  | range => cases (checkedValues_stable checked).1
-  | rel rel =>
-    apply measured_names (fun y => y = x ∨ (σ.constant y).isSome = true) shape checked
-    · intro u hu ordinary
-      have valid := checked_reads checked u hu
-      simp only [ReadUse.mapped, ordinary] at valid ⊢
-      by_cases same : u.root == binder <;> simp [same] at valid ⊢
-      exact valid
-    · intro u _ sel _ y hy
-      obtain ⟨entry,he⟩ := Option.isSome_iff_exists.mp sel
-      cases entry <;> simp [ReadUse.mapped, he] at hy
+  exact binder_names x (σ.carriedClause c).1 (σ.carriedClause c).2 shape checked
 
 private theorem atomic_reads (laws : StateLaws σ) (s : State σ)
     (root ver : String) (ty : σ.Ty) (site : String) (wf : s.WellFormed = true)

@@ -1117,6 +1117,8 @@ import Whitefoot.StateProof.MappedMeasures
 import Whitefoot.StateProof.HeaderMeasures
 import Whitefoot.StateProof.ActMeasures
 import Whitefoot.StateProof.AtomicMeasures
+import Whitefoot.StateProof.SourceMeasures
+import Whitefoot.DescribeProof.EdgeMeasures
 import Whitefoot.DescribeProof.MeasureCells
 import Whitefoot.StateProof.ReturnMeasures
 import Whitefoot.Modules.View

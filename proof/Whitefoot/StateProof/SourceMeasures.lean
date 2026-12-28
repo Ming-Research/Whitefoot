@@ -31,7 +31,7 @@ private theorem row_empty (st : State σ) (args : List String) (op x : String) (
   | [] | [_] | _ :: _ :: _ :: _ =>
     simp only [List.map_cons, List.map_nil] at mem
     unfold exactRowFacts at mem
-    split at mem <;> first | contradiction | (rename_i eq; cases eq)
+    split at mem <;> first | contradiction | (rename_i eq; have len := congrArg List.length eq; simp at len)
 
 theorem row (cells : SourceCells σ) (s : State σ) (name op : String) (args : List String) (ty : σ.Ty) :
     NoDemand s (s.applyRow name op args ty) := by
