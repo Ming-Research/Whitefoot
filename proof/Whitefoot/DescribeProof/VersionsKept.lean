@@ -837,7 +837,7 @@ theorem versions_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
         follow r d ver formal written inPart mem a' u w covers follows kept value cover
     · rw [← Bounds.nodes_same_eq laws _ _ nodes] at mem
       exact List.mem_of_mem_drop mem
-    · have one := List.all_eq_true.1 unwritten (r, ver) mem
+    · have one := List.all_eq_true.1 ((Bool.and_eq_true _ _).mp unwritten).2 (r, ver) mem
       obtain ⟨d, formal⟩ := Option.isSome_iff_exists.1 formal
       have known : (est.applyAll eacts).known.any (·.1 == r) = true :=
         List.any_eq_true.2 ⟨(r, d), known_of_formal formal, by simp⟩
