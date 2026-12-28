@@ -13,7 +13,7 @@ namespace Kernel.FormsProof
 
 open DescribeProof
 
-private theorem entered_call {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ}
+theorem entered_call {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ}
     {source : Source} {dc : DeclaredCall σ} {e : Tree}
     (declared : declaredCall? prm sp source e = some dc) (enters : dc.enters = true) :
     (callOf prm source e).isSome = true := by
