@@ -63,6 +63,8 @@ structure Prog where
   through : List (String × List String) := []
   /-- The rows of the source functions that write parts of a parameter's window. -/
   parts : List (String × List (String × RowRegion)) := []
+  /-- The parameters each source function's row reads whole. -/
+  reading : List (String × List String) := []
 
 def Prog.linked (p : Prog) : Option Linked := link p.text p.picks p.handles p.env (own := p.own)
 
@@ -81,8 +83,10 @@ def Prog.rows (p : Prog) (keep : Cat → Bool) (name : String) : List (String ×
   match p.spec? name, host? name with
   | some app, _ => regions app keep
   | _, some fn => (fn.boundary.row.filter fun e => keep e.cat).map fun e => (e.root, { path := [] })
-  | _, _ => if keep .writes then
-      (p.parts.lookup name).getD (((p.through.lookup name).getD []).map fun x => (x, { path := [] })) else []
+  | _, _ =>
+    let whole := fun (xs : List (String × List String)) => ((xs.lookup name).getD []).map fun x => (x, ({ path := [] } : RowRegion))
+    (if keep .reads then whole p.reading else []) ++
+      (if keep .writes then (p.parts.lookup name).getD (whole p.through) else [])
 
 def Prog.input (p : Prog) : ChapterInput where
   inv := Inventory.of p.own

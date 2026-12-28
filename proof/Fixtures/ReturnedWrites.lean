@@ -18,10 +18,14 @@ The regions of a reference parameter's observations (`TargetRegions`) are not
 decided: `regions` says whether the target's root is no parameter's referent,
 where the condition asks nothing.
 
-In the last two programs the callee appends to the window the target is an
-element of. Its row writes the window's `next` and `len`, which are no prefix of
-the element [OP-12], so the update is accepted, and the path is read again in a
-store whose window has another length.
+In the last programs the callee appends to the window the target is an element
+of. Its row writes the window's `len` and `next`, which are no prefix of the
+element [OP-12], and the path is read again in a store whose window has another
+length. The state accepts the callee where its row also reads the window. With
+the two writes alone it refuses the callee's own append: `State.knownSelection`
+takes a reference passed on as known only by a row entry that covers all it
+names, so the lengths `place_back` reads are not those the callee's requirement
+speaks of, and `callRejections` names that call.
 -/
 
 namespace ReturnedWrites
@@ -161,22 +165,25 @@ open Kernel Fixture CallForms CallFormsTesting SuppliedCallStates
 private def u8 : Ty := .int 8 false
 
 /-- `set v[0] = f(old: v[0], window: &v)`, where `f` appends to `v`. The window
-and the target are named by `window` and `target`, after the lines `before`. -/
-def appending (what window target : String) (before : List String := []) : Prog :=
+and the target are named by `window` and `target`, after the lines `before`.
+`reads` says whether the row of `f` also reads the window. -/
+def appending (what window target : String) (before : List String := []) (reads : Bool := true) : Prog :=
   { what, env := ends 0 4
     text := FirstCaseCorners.textOf (["fn push_and_bump(old: u8, window: &Slots<u8, 2>) -> made: u8 " ++
-          "writes(window.next), writes(window.len) contract {",
+          (if reads then "reads(window), " else "") ++ "writes(window.len), writes(window.next) contract {",
         "  requires window^.len < window^.cap;", "  ensures window^.len == entry(window)^.len + 1_u64;", "} {",
         "  place_back(window: window, value: 5_u8);", "  return old +wrap 1_u8;", "}", ""] ++
       mainOf (["  let v = slots_new::<u8, 2>();", "  place_back(window: &v, value: 3_u8);"] ++ before ++
         [s!"  set {target}[0_u64] = push_and_bump(old: {target}[0_u64], window: {window});", "  let x = v[0_u64];", exits "x"]))
     picks := [("place_back", [slots2, u8], []), ("slots_new", [u8], [.lit 2]), ("place_back", [slots2, u8], [])]
-    parts := [("push_and_bump", [("window", { path := [], selection := .window "next" }),
-      ("window", { path := [], selection := .measure "len" })])]
+    parts := [("push_and_bump", [("window", { path := [], selection := .measure "len" }),
+      ("window", { path := [], selection := .window "next" })])]
+    reading := if reads then [("push_and_bump", ["window"])] else []
     tys := [("v", .owned slots2), ("old", .owned u8), ("x", .owned u8), ("window", .ref (.one slots2)), ("r", .ref (.one slots2))] }
 
 def byBinding : Prog := appending "an update beside an append" "&v" "v"
 def byReference : Prog := appending "an update through a reference beside an append" "r" "r^" ["  let r = &v;"]
+def writesAlone : Prog := appending "an update beside an append that reads nothing" "&v" "v" (reads := false)
 
 instance (p : Prog) : DecidableEq p.setting.Ty := inferInstanceAs (DecidableEq MT)
 
@@ -203,6 +210,10 @@ def nextSlot (q : Place) : Place := { q with path := q.path.dropLast ++ [1] }
 
 -- The states accept both programs and cover each machine of their runs.
 #eval report "updates beside an append" [byBinding, byReference]
+-- Without the read, the callee's append is refused, and so its postcondition.
+#eval StartedArguments.expect "a row of the two writes alone"
+  (writesAlone.linked.toList.flatMap fun l => writesAlone.refusals l (writesAlone.sym l))
+  ["a requirement at [0].0 call is not derived", "push_and_bump at [1], phase 0, exit 0: refused"]
 #eval StartedArguments.expect "an update beside an append" (updates byBinding)
   [{ pos := [2], place := true, valid := true, typed := true, regions := true }]
 #eval StartedArguments.expect "an update through a reference beside an append" (updates byReference)
