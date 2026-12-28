@@ -72,7 +72,7 @@ theorem host_referent (h : DescribePremises w permits src env start received)
     intro x td reached over
     rcases settled.places (z, el) hz with member | word
     · exact aligned_leads h.laws aligned member reached over
-    · exact absurd over (Bool.eq_false_iff.mp (word x td reached))
+    · exact absurd over (Bool.eq_false_iff.mp (word.1 x td reached))
   by_cases hit : ∃ x ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store, x.2.covers z = true
   · obtain ⟨⟨label, x⟩, hx, over⟩ := hit
     rcases outcome hx with same | ⟨only, sent, targets, b, td, given, groups, listed, got, good⟩

@@ -158,8 +158,8 @@ theorem passed_place (h : DescribePremises w permits src env start received)
 
 open DescribeProof.HeldReferences DescribeProof.ReferencesSelect in
 /-- **A call to a function with a body keeps the target of a caller's reference
-that is still valid.** Each storage on the way is one the aligned places lead to
-(`containers`), as is each place a written argument names (`written`). -/
+that is still valid.** Steps lead from the aligned places to each storage on the way
+(`settled_container`), and each place a written argument names is one (`written`). -/
 theorem body_settled_target (h : DescribePremises w permits src env start received)
     (know : FormalsApart.RunsKnown R src) (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} {prior : List (Machine SourcePt)}
@@ -192,11 +192,7 @@ theorem body_settled_target (h : DescribePremises w permits src env start receiv
     (written : ∀ arg t rty, (R.setting src).referent t = some rty →
       ∀ d, WritesPlace (R.setting src) (st.applyAll before) info v a1.store arg t d →
       ∀ p tp, (p, tp) ∈ arg.typedPlaces rty → A p tp)
-    (containers : ∀ base el path r a, WalkOrigin (st.applyAll before) v tg base el path → path ≠ [] →
-      AboveAnchor held (base.below r) → ownedAt a1.store base = some a →
-      ∀ u t, TypeLeads (R.setting src) (tagsIn a) el u t → u <+: r → ((R.setting src).element t).isSome = true →
-        Reached (R.setting src) a1.store A (base.below u) t)
-    (selected : targetAt (R.setting src) (st.applyAll before) v a1.store tg held ty = true) :
+    (settled : DescribeProof.HeldReferences.Settled (R.setting src) (st.applyAll before) v a1.store A tg held ty) :
     targetAt (R.setting src) (st.applyAll before) v a2.store tg held ty = true := by
   obtain ⟨placeTy, places⟩ := h.places
   have sub := List.suffix_cons m prior
@@ -204,7 +200,7 @@ theorem body_settled_target (h : DescribePremises w permits src env start receiv
   have law : LawfulCells (R.cells src) := CountRows.cells_lawful (Others.owned_reached h free reach).1
   have present := body_present h know free ex direct row ends leaves actual into state taken admits covers
     returned mem place holds valid1 valid2
-  refine heads.target_from present ?_ selected
+  refine heads.target_from present ?_ settled.at_
   intro base a b tp₀ tp path r origin nonempty anchor here there along walk
   have aboves := heads.above along here there
   refine slots_standing h.laws law places.windows aboves (fun old => ?_) ?_
@@ -217,7 +213,7 @@ theorem body_settled_target (h : DescribePremises w permits src env start receiv
   obtain ⟨hw, diff⟩ := Classical.not_imp.mp no
   clear same no
   have initial : u <+: r := (List.prefix_append _ _).trans pre
-  have reached := containers base tp₀ path r a origin nonempty anchor here u t leads initial element
+  have reached := settled_container settled origin nonempty anchor here leads element
   have downward : (base.below u).covers (base.below r) = true :=
     ov_covers_iff.mpr ⟨rfl, (List.prefix_append_right_inj base.path).mpr initial⟩
   have strict : base.below u ≠ base.below r := by
@@ -308,7 +304,7 @@ theorem body_settled_target (h : DescribePremises w permits src env start receiv
     · rcases places.windows.support t c z word words with eq | eq <;> exact ⟨_, eq⟩
   subst single
   rcases typed with typed | isWord
-  swap
+  rotate_left
   · subst isWord
     cases down with
     | nil =>

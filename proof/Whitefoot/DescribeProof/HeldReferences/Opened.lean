@@ -65,7 +65,8 @@ theorem carried_open {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellFor
       exact ⟨tg, one, settled_off agree (fun _ _ ne => with_off ne) (away_held cover away settled.at_) settled⟩
   · have ne : y.1.root ≠ p.root :=
       Others.cover_roots (Z := (· ≠ p.root)) cover away y.1 (inCover y.1 (places_held mem))
-    refine ⟨one.imp .inl (wordlike_off agree (fun _ _ off => (with_off off).1) ne), fun word => ?_⟩
+    refine ⟨one.imp .inl (And.imp_left (wordlike_off agree (fun _ _ off => (with_off off).1) ne)),
+      fun word => ?_⟩
     exact wordlike_off agree.symm (fun _ _ off => (with_off off).2) ne word
 
 /-- A root placed in a store root to itself, with the version it is given there. -/
@@ -517,7 +518,8 @@ theorem alive_leave {S : State σ} (wS : S.WellFormed = true) {root : String}
       · rw [tyOf_cases wS wT sub (.inl (has_of_isVer (wf_rootVer wS _ (mem_of_lookup _ hk))))]
         exact hb
     · have ne := scope_off kept List.mem_cons_self y.1 (.inr (places_held mem))
-      refine ⟨one.imp (same' _ _ ne).2 (wordlike_off agree (fun x tx off => (same' x tx off).1) ne), fun word => ?_⟩
+      refine ⟨one.imp (same' _ _ ne).2 (And.imp_left (wordlike_off agree (fun x tx off => (same' x tx off).1) ne)),
+        fun word => ?_⟩
       exact wordlike_off agree.symm (fun x tx off => (same' x tx off).2) ne word
   refine ⟨B, alive_next wS cover al carried ?_ (fun x tx one => one.2) ?_ ?_ ?_ ?_, fun x has kept was =>
     carried.tracked x has (fun h content => kept h content _ ends) was⟩

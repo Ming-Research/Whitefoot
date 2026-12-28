@@ -121,11 +121,11 @@ theorem entry_placed (laws : StateLaws σ) (beside : WordsApart σ) (ha : EntryA
     {x : String} {tx ty : σ.Ty} {p : Place} {h : Held} (hp : (x, tx, true) ∈ sig.params)
     (at_ : a.place x = some p) (held : a.store.get? p = some h) (ref : σ.referent tx = some ty)
     (given : ∀ u ∈ h.typedPlaces ty, PlaceLed σ T a.store u.1 u.2 ∨
-      (∀ row, (x, row) ∉ σ.rowWrites sig.fn) ∧ PlaceWord σ T a.store u.1) :
+      (∀ row, (x, row) ∉ σ.rowWrites sig.fn) ∧ PlaceWord σ T a.store u.1 ∧ Stepless σ u.2) :
     ∀ u ∈ h.typedPlaces ty, Placed σ a.store (EntryPlaces σ sig a v T) u ∧
       (Wordlike σ a.store (EntryPlaces σ sig a v T) u.1 → (formalReads σ sig x).writes = []) := by
   intro u mem
-  rcases given u mem with led | ⟨readOnly, word⟩
+  rcases given u mem with led | ⟨readOnly, word, none_⟩
   · have node : (⟨entryVerName x, .ver (.value ("&" ++ x)), tx⟩ : SNode σ) ∈ (entryRoots σ sig).nodes :=
       entryRoots_node_of ha.1 hp (by simp [paramNodes, ref])
     have content : contentIn (evalAll σ v (entryRoots σ sig)) ("&" ++ x) = some h :=
@@ -134,7 +134,7 @@ theorem entry_placed (laws : StateLaws σ) (beside : WordsApart σ) (ha : EntryA
       ⟨cover_mem.2 ⟨_, _, entryRoots_root_mem_ref ha.1 hp,
         .inr ⟨_, h, (entry_formal ha.1 hp).2, content, places_held mem⟩⟩, led⟩
     exact ⟨.inl here, fun isWord => absurd isWord (not_wordlike here)⟩
-  · refine ⟨.inr (word_above_none laws beside (fun _ _ h => h.2) word), fun _ => ?_⟩
+  · refine ⟨.inr ⟨word_above_none laws beside (fun _ _ h => h.2) word, none_⟩, fun _ => ?_⟩
     change ((σ.rowWrites sig.fn).filterMap fun (y, p) => if y == x then some p else none) = []
     refine List.filterMap_eq_nil_iff.2 ?_
     rintro ⟨y, row⟩ belongs
@@ -148,7 +148,7 @@ theorem entry_tracked (laws : StateLaws σ) (beside : WordsApart σ) (ha : Entry
     {T : Root → Option σ.Ty} {x : String} {tx : σ.Ty} (hp : (x, tx, true) ∈ sig.params)
     (given : ∀ p h ty, a.place x = some p → a.store.get? p = some h → σ.referent tx = some ty →
       ∀ u ∈ h.typedPlaces ty, PlaceLed σ T a.store u.1 u.2 ∨
-        (∀ row, (x, row) ∉ σ.rowWrites sig.fn) ∧ PlaceWord σ T a.store u.1) :
+        (∀ row, (x, row) ∉ σ.rowWrites sig.fn) ∧ PlaceWord σ T a.store u.1 ∧ Stepless σ u.2) :
     Tracked σ (entryRoots σ sig) v a.store (EntryPlaces σ sig a v T) (entryVerName x) := by
   intro h t ty content typed refers _
   obtain ⟨p, g, at_, held, _, _, isRef⟩ := ha.2.2.2.1 x tx true hp

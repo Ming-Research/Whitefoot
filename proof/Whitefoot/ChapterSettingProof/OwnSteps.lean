@@ -411,6 +411,25 @@ theorem stepsWithin (plain : StructsPlain I) : StepsWithin I.chapterSetting I.ce
         exact at_
     | _ => simp [Owned.tag?] at agg
 
+/-- The type of a descriptor word is one of a value, with no parts. -/
+theorem placeTy_word (I : ChapterInput) : ∃ u, I.placeTy u = some I.cells.word := by
+  have fields : I.cells.fields (.int 64 false) = [] := rfl
+  have variants : I.cells.variants (.int 64 false) = [] := rfl
+  have elem : I.cells.elem (.int 64 false) = none := rfl
+  have view : I.cells.entryView (.int 64 false) = none := rfl
+  refine ⟨.owned (.int 64 false), placeTy_owned fun u part => ?_⟩
+  cases part with
+  | here => exact ⟨rfl, view⟩
+  | part child _ =>
+    exfalso
+    rcases child with field | ⟨vs, variant, _⟩ | slot
+    · rw [fields] at field
+      cases field
+    · rw [variants] at variant
+      cases variant
+    · rw [elem] at slot
+      cases slot
+
 /-- No other type of the setting has the type of a value in a place, where the map
 `own` gives such a type only to the type of its values. -/
 theorem placeTy_one {own : MT → Option Ty} (values : ∀ m t, own m = some t → Placeable I t → m = .owned t)

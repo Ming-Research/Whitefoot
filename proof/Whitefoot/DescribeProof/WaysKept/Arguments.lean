@@ -20,12 +20,23 @@ namespace WaysKept
 variable {σ : StateSetting} {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {ownType placeTy : σ.Ty → Option Ty} {st : Store}
   {rt : Root → Option Ty} {T : Root → Option σ.Ty} {b : Body Ty} {x : String} {t : Ty}
 
+omit [DecidableEq Ty] in
+/-- The type of a descriptor word has no parts. -/
+theorem word_stepless (within : StepsWithin σ tc placeTy) (one : ∀ t u s, ownType t = some s → placeTy u = some s → t = u)
+    (word : ∃ u, placeTy u = some tc.word) (prim : tc.primitive tc.word = true) {ty : σ.Ty}
+    (known : ownType ty = some tc.word) : Stepless σ ty := by
+  obtain ⟨u, is⟩ := word
+  obtain rfl := one ty u _ known is
+  intro tag p el step
+  obtain ⟨_, _, open_, _⟩ := within ty _ tag p el is step
+  simp [prim] at open_
+
 /-- The place of a single reference that a call may pass. -/
-theorem argument_led (cover : StepsCover σ tc placeTy)
+theorem argument_led (cover : StepsCover σ tc placeTy) (stepless : ∀ ty, ownType ty = some tc.word → Stepless σ ty)
     (one : ∀ t u s, ownType t = some s → placeTy u = some s → t = u) (roots : RootsMatch placeTy rt T) {q : Place} {ty : σ.Ty}
     (known : ownType ty = some t) (there : (ownedAt st q).isSome = true)
     (placed : argPlaced tc st rt b x t (.one q) = true) :
-    PlaceLed σ T st q ty ∨ (b.writesParam x = false ∧ PlaceWord σ T st q) := by
+    PlaceLed σ T st q ty ∨ (b.writesParam x = false ∧ PlaceWord σ T st q ∧ Stepless σ ty) := by
   have typed : RowEdit.addressTy tc st rt q = some t → PlaceLed σ T st q ty := fun at_ => by
     obtain ⟨el, is, led⟩ := addressTy_led cover roots at_
     rw [one ty el t known is]
@@ -33,9 +44,9 @@ theorem argument_led (cover : StepsCover σ tc placeTy)
   rcases Bool.or_eq_true_iff.1 placed with part | word
   · exact .inl (typed (eq_of_beq part))
   · obtain ⟨unwritten, word⟩ := Bool.and_eq_true_iff.1 word
-    rcases selectionPlaced_one.1 word with part | ⟨_, word⟩
+    rcases selectionPlaced_one.1 word with part | ⟨is, word⟩
     · exact .inl (typed part)
-    · exact .inr ⟨by simpa using unwritten, wordPos_word cover roots there word⟩
+    · exact .inr ⟨by simpa using unwritten, wordPos_word cover roots there word, stepless ty (by rw [known, is])⟩
 
 /-- A run cannot be a descriptor word, even for a read-only parameter. -/
 theorem run_typed {base : RunBase} {es : List Place}

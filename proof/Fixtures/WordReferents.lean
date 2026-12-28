@@ -129,7 +129,7 @@ theorem not_led : ¬ ArgumentsLed σ sig entered := by
   have array := led "r" (T.ref (T.arr u64)) (pl "r") (.ref (pl "obj")) (T.arr u64) (.tail _ (.head _))
     (by decide +kernel) (by decide +kernel) rfl (pl "obj", T.arr u64) (.head _)
   have root : types (pl "obj").root = some (T.arr u64) := by
-    rcases array with ⟨ty, typed, way⟩ | ⟨_, d, el, w, z, _, _, word, eq⟩
+    rcases array with ⟨ty, typed, way⟩ | ⟨_, ⟨d, el, w, z, _, _, word, eq⟩, _⟩
     · rcases DescribeProof.ReferencesSelect.leads_first way with ⟨_, same⟩ | ⟨t, u, mid, path, step, _⟩
       · exact typed.trans (congrArg some same)
       · have none_ : t ++ u = [] := Eq.symm path

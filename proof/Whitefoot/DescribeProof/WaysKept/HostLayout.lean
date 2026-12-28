@@ -284,6 +284,36 @@ theorem WalkStart.typed {σ : StateSetting} {idx : String → Option Int} {ty : 
     simp only [Held.typedPlaces, element, Option.toList_some, List.flatMap_singleton]
     exact List.mem_map.mpr ⟨p, List.mem_of_getElem? at_, rfl⟩
 
+/-- Steps lead from the aligned places to each storage a settled target's walk
+passes. The walk does not start at a descriptor word, since a word's type has
+no elements. -/
+theorem settled_container {σ : StateSetting} {st : State σ} {v : SValuation}
+    {s : Store} {A : Place → σ.Ty → Prop}
+    {tg : RefTarget} {held : Held} {ty : σ.Ty} (settled : DescribeProof.HeldReferences.Settled σ st v s A tg held ty)
+    {base : Place} {el : σ.Ty} {path : SPath} {a : Owned} {r : Path}
+    (origin : WalkOrigin st v tg base el path) (ne : path ≠ []) (anchor : AboveAnchor held (base.below r))
+    (here : ownedAt s base = some a) {u : Path} {t : σ.Ty} (leads : TypeLeads σ (tagsIn a) el u t)
+    (element : (σ.element t).isSome = true) : Reached σ s A (base.below u) t := by
+  obtain ⟨baseTy, parent, full, source, start⟩ := origin
+  obtain ⟨nonempty, member⟩ := start.typed ne
+  obtain ⟨x, hx, above⟩ := anchor
+  have anchored := ov_covers_trans (ov_covers_below base r) above
+  have placed : DescribeProof.HeldReferences.Placed σ s A (base, el) := by
+    cases source with
+    | root p ver _ _ hp hr _ ht hb =>
+      exact settled.base nonempty p ver _ _ hp hr ht hb _ member ⟨x, hx, anchored⟩
+    | element par _ _ _ hc ht hg =>
+      exact settled.source par _ _ _ hc ht hg _ member ⟨x, hx, anchored⟩
+  rcases placed with atBase | word
+  · rw [← tagsAt_owned here] at leads
+    exact ⟨base, el, atBase, u, rfl, leads⟩
+  · exfalso
+    rcases leads_first leads with ⟨_, same⟩ | ⟨_, _, _, _, step, _⟩
+    · subst same
+      obtain ⟨e, slot⟩ := Option.isSome_iff_exists.mp element
+      exact word.2 none _ _ (.slot 0 e slot)
+    · exact word.2 _ _ _ step
+
 /-- A proper part reached by a write rules out a descriptor word
 at the start of the walk. Both paths then belong to one aligned set. -/
 theorem settled_below {σ : StateSetting} (laws : StateLaws σ) {st : State σ} {v : SValuation}
@@ -309,7 +339,7 @@ theorem settled_below {σ : StateSetting} (laws : StateLaws σ) {st : State σ} 
   · rw [← tagsAt_owned here] at leads
     exact ledFrom_split laws (show LedFrom σ s base el (base.below u) t from ⟨u, rfl, leads⟩)
       (aligned_leads laws aligned atBase written covers) over
-  · exact absurd covers (Bool.eq_false_iff.mp (word d td written))
+  · exact absurd covers (Bool.eq_false_iff.mp (word.1 d td written))
 
 theorem host_settled_target (h : DescribePremises w permits src env start received)
     (know : FormalsApart.RunsKnown R src)

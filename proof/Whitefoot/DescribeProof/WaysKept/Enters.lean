@@ -177,6 +177,7 @@ theorem arguments_hold {sig : EntrySig σ} {a : ArrivalAt σ} {act : ActId} {s0 
     (types : PlaceTypes σ tc ownType placeTy prog nodeOf)
     (elements : ∀ (t u : σ.Ty) (s : Ty), ownType t = some s → σ.element t = some u →
       ∃ v, ownType u = some v ∧ tc.elem s = some v)
+    (prim : tc.primitive tc.word = true)
     (typed : ∀ r s, rt r = some s → ∃ u, placeTy u = some s) (fresh : ∀ x, rt (.binding act x) = none)
     (same : ∀ q : Place, (∀ x, q.root ≠ .binding act x) → a.store.get? q = s0.get? q)
     (names : (sig.params.map (·.1)).Nodup)
@@ -239,9 +240,10 @@ theorem arguments_hold {sig : EntrySig σ} {a : ArrivalAt σ} {act : ActId} {s0 
         have at_ : ownedAt s0 q = ownedAt a.store q := by simp only [ownedAt, same q out]
         rw [at_, holds]
         rfl
-      rcases argument_led types.steps types.one roots own here placed with led | ⟨unwritten, word⟩
+      rcases argument_led types.steps (fun _ => word_stepless types.within types.one types.word prim) types.one roots own
+          here placed with led | ⟨unwritten, word, none_⟩
       · exact .inl (led_lift lifted led)
-      · exact .inr ⟨spared unwritten, word_lift lifted word⟩
+      · exact .inr ⟨spared unwritten, word_lift lifted word, none_⟩
     | range base es ks =>
       obtain ⟨el, isEl, hu⟩ := List.mem_flatMap.1 hu
       obtain ⟨q, mem', rfl⟩ := List.mem_map.1 hu
@@ -592,6 +594,7 @@ theorem enters (h : DescribePremises w permits src env start received)
     rw [eq]
     rfl
   refine arguments_hold (rt := stackRootTy (R.bodies src) w.nodeOf frames s0) (act := f.act) (s0 := s0) (b := b) types h.types.elements
+    (CountRows.cells_lawful (Others.owned_reached h free reach).1).word_primitive
     (fun r t typed => root_typed types typed) fresh (fun q out => by rw [store]; exact same q out) names ?_ arrived ?_
   · intro x ty isRef q mem at_
     have plain := (h.reads.parameters g hg x (by rw [← params]; exact List.mem_map.2 ⟨_, mem, rfl⟩)).1

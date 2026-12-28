@@ -36,7 +36,7 @@ theorem word_retained {x : Place} (keep : Retains S a x.root) :
 
 theorem placed_retained {x : Place × σ.Ty} (keep : Retains S a x.1.root) (one : Placed σ a.store A x) :
     Placed σ a.store (retainedPlaces S a A) x :=
-  one.imp (fun h => ⟨h, keep⟩) (word_retained keep).2
+  one.imp (fun h => ⟨h, keep⟩) (And.imp_left (word_retained keep).2)
 
 theorem settled_retained (cover : CoversUnder σ S a v) {tg : RefTarget} {h : Held} {ty : σ.Ty}
     (was : Settled σ S v a.store A tg h ty) : Settled σ S v a.store (retainedPlaces S a A) tg h ty := by

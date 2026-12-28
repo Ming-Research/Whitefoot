@@ -156,7 +156,7 @@ theorem UnderArguments.of_settled {R : Reader} {src : SourceProgram} {s : Store}
   have above := ov_covers_trans over hit
   rcases settled.places (q, el) hq with member | word
   · exact .inl (aligned_reached laws aligned p tp q el reach ⟨q, el, member, ledFrom_self s q el⟩ above)
-  · exact words (settled.word (q, el) hq word) q el hq word arg t rty ref d actual hit p tp hp inA over
+  · exact words (settled.word (q, el) hq word.1) q el hq word.1 arg t rty ref d actual hit p tp hp inA over
 
 /-- For a write strictly below the target, the returned value can be
 assembled from several writes. Its head agrees with the old one. -/

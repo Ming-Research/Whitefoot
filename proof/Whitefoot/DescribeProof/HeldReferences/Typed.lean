@@ -51,7 +51,7 @@ theorem referent_put (laws : StateLaws σ) {s t : Store} {ty tp : σ.Ty} {h : He
     · obtain ⟨q, rfl, way⟩ := aligned_leads laws aligned at_ led over
       obtain ⟨w', get, holds⟩ := OwnWriteTyped.put_typed laws put old (typed_of_typedHeld typed) there way ok ⟨z, rfl⟩
       exact ⟨w', ownedAt_some get, typedHeld_of_typed laws holds⟩
-    · rw [word p tp led] at over
+    · rw [word.1 p tp led] at over
       cases over
   · have off : p.covers x.1 = false := Bool.eq_false_iff.2 fun above => by
       have eq := spared.held h rfl x.1 (places_held mem) above

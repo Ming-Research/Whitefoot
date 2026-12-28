@@ -193,16 +193,17 @@ theorem selected_run {s : Store} {idx : String → Option Int} {b : RunBase} {es
   · rintro ⟨i, rest, z, el, e, rfl, hz, h0, hel, hq, h⟩
     simpa [selectedPlace, hz, h0, hel, guard, derefStep, hq] using h
 
-/-- Whether a place is one of a set, or a word no steps lead to. -/
+/-- Whether a place, read at a type, is one of a set, or a word no steps lead to. A word's
+type has no parts, so no path goes on from it. -/
 def Placed (σ : StateSetting) (s : Store) (A : Place → σ.Ty → Prop) (x : Place × σ.Ty) : Prop :=
-  A x.1 x.2 ∨ Wordlike σ s A x.1
+  A x.1 x.2 ∨ (Wordlike σ s A x.1 ∧ Stepless σ x.2)
 
 theorem placed_put {s t : Store} {A : Place → σ.Ty → Prop} {p : Place} {tp : σ.Ty} (led : Reached σ s A p tp)
     {h : Option Held} (put : s.put p h = some t) {x : Place × σ.Ty} (at_ : Placed σ s A x)
     (off : p.covers x.1 = true → p = x.1) : Placed σ t (Spared p A) x := by
   rcases at_ with one | word
   · exact .inl ⟨one, off⟩
-  · exact .inr (wordlike_put led put word off)
+  · exact .inr ⟨wordlike_put led put word.1 off, word.2⟩
 
 /-- What a path selects from a word no steps lead to stays where it is. -/
 theorem word_kept {s t : Store} {A : Place → σ.Ty → Prop} {y : Place} {ty : σ.Ty} (word : Wordlike σ s A y)
@@ -230,7 +231,7 @@ theorem placed_kept (laws : StateLaws σ) {s t : Store} {A : Place → σ.Ty →
     (held : h = none → p.covers q = false) : selectedPlace σ t idx y.2 (.ref y.1 ks) path = some q := by
   rcases at_ with one | word
   · exact place_kept laws al one led put sel off held
-  · exact word_kept word led put sel off
+  · exact word_kept word.1 led put sel off
 
 /-- `place_kept` for a path from what a reference holds: where each place the reference
 selects that lies above the path's end is one of the set or a word. -/

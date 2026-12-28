@@ -74,6 +74,7 @@ def WordsApart (σ : StateSetting) : Prop :=
 
 - `windows`: the physical descriptor words and slots of a stored window.
 - `apart`: no step of a type reaches one of its words or passes through one.
+- `word`: a descriptor word's type, to which no more than a word belongs.
 - `one`: the type that steps lead to is the one a parameter's reference names,
   where chapter 7 has one type for the two.
 - `bindings`, `atomics`: the bindings that hold values, and the states atomic
@@ -85,6 +86,7 @@ structure PlaceTypes (σ : StateSetting) (tc : TypeCells Ty) (ownType placeTy : 
   within : StepsWithin σ tc placeTy
   windows : WindowSteps σ tc placeTy
   apart : WordsApart σ
+  word : ∃ u, placeTy u = some tc.word
   one : ∀ (t u : σ.Ty) (s : Ty), ownType t = some s → placeTy u = some s → t = u
   bindings : ∀ b ∈ prog, ∀ x t, b.decl? x = some (t, .own) → ∃ u, placeTy u = some t
   atomics : ∀ b ∈ prog, ∀ x ∈ b.atomicBinders, ∀ t, b.decl? x = some (t, .ref) → ∃ u, placeTy u = some t
