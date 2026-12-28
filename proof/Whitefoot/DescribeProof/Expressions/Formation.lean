@@ -113,6 +113,16 @@ theorem address_content {src : RangeSource} {path : SPath} {q : Place}
 
 /-! ## A parameter's referent -/
 
+/-- The projection of a parameter's referent is the capture of what was passed. -/
+theorem projection_named {r ref : String} {d : FormalReads} (formal : st.formal? r = some d)
+    (projection : st.projectionOf r = some ref) : ref = d.capture := by
+  unfold State.projectionOf at projection
+  rw [formal] at projection
+  obtain ⟨_, is_, projection⟩ := Option.bind_eq_some_iff.1 projection
+  obtain rfl := Option.some.inj is_
+  obtain ⟨_, _, projection⟩ := Option.bind_eq_some_iff.1 projection
+  exact (Option.some.inj projection).symm
+
 /-- What a state that covers an arrival has of a parameter's referent, with the capture
 read from the parameter's binding at entry. -/
 theorem parts_captured (laws : StateLaws σ) (covers : CoversUnder σ st a v) (ready : FormationReady st a v)
@@ -177,12 +187,7 @@ theorem formal_leads (laws : StateLaws σ) (well : st.WellFormed = true) (covers
           have mode := Iterations.projection_mode formal
           rw [held.1.1.1] at mode
           obtain ⟨ref, projection⟩ := Option.isSome_iff_exists.1 mode
-          have named : ref = d.capture := by
-            unfold State.projectionOf at projection
-            rw [formal] at projection
-            cases kind : d.mode <;> simp [kind, guard] at projection
-            exact projection.symm
-          subst named
+          obtain rfl := projection_named formal projection
           have content : contentIn (evalAll σ v st) (st.canon d.capture) = some (.range b es ks) := by
             rw [canon_of_has well (Iterations.has_of_content parts.capture)]
             exact parts.capture
@@ -213,12 +218,7 @@ theorem projected_keys (laws : StateLaws σ) (covers : CoversUnder σ st a v) (r
     cases projection
   | some d =>
     obtain ⟨_, c, _, _, parts, captured⟩ := parts_captured laws covers ready formal version
-    have named : ref = d.capture := by
-      unfold State.projectionOf at projection
-      rw [formal] at projection
-      cases kind : d.mode <;> simp [kind, guard] at projection
-      exact projection.symm
-    subst named
+    obtain rfl := projection_named formal projection
     unfold rootKeys
     rw [BindingKeys.source_at formal valid, captured, parts.capture]
 
@@ -232,28 +232,12 @@ theorem through_content (covers : CoversUnder σ st a v) (ready : FormationReady
     (plain : st.projectionOf t.root = none) :
     ∃ V, (st.rootVer t.root).bind (contentValue (evalAll σ v st)) = some V := by
   obtain ⟨above, below⟩ := List.append_eq_nil_iff.1 empty
-  unfold throughPlace at at_
-  obtain ⟨_, _, at_⟩ := Option.bind_eq_some_iff.1 at_
-  obtain ⟨_, _, at_⟩ := Option.bind_eq_some_iff.1 at_
-  obtain ⟨_, _, at_⟩ := Option.bind_eq_some_iff.1 at_
-  obtain ⟨p, _, at_⟩ := Option.bind_eq_some_iff.1 at_
-  obtain ⟨q, led, at_⟩ := Option.bind_eq_some_iff.1 at_
-  obtain ⟨_, same, at_⟩ := Option.bind_eq_some_iff.1 at_
-  obtain ⟨_, _, at_⟩ := Option.bind_eq_some_iff.1 at_
-  obtain rfl : p = place := Option.some.inj at_
-  have same : p = q := by
-    by_cases eq : p = q
-    · exact eq
-    · simp [guard, eq] at same
-  subst same
-  by_cases kind : t.capture = .plain
-  · have led : placeAtPath σ st v t.root [] = some p := by
-      subst below
-      simpa [kind, above, SPath.canonical] using led
+  rcases Writes.throughPlace_at at_ with ⟨_, led⟩ | ⟨_, _, _, led⟩
+  · subst below
+    rw [above] at led
     exact root_has_content covers ready plain led there
-  · have other : (t.capture == .plain) = false := by simpa using kind
-    simp only [other, Bool.false_eq_true, ite_false] at led
-    exact address_content led
+  · have content := address_content (Option.map_eq_some_iff.2 ⟨_, led, rfl⟩)
+    exact content
 
 /-- The facts a formation at a place found asks for, from what is known at its cut. -/
 theorem formation_facts (laws : StateLaws σ) (well : st.WellFormed = true) (covers : CoversUnder σ st a v)
@@ -345,7 +329,7 @@ theorem references_form_of
       (goes r root))
     (fun r root => inputs.valid final v holds covers act List.mem_cons_self r _ (goes r root))
     (fun r root known steps => ?_) there is_ has
-  exact (inputs.led here v holds covers).place List.mem_cons_self (more := [])
+  exact ledAlike.place (inputs.led here v holds covers) List.mem_cons_self (more := [])
     (by rw [List.append_nil]; exact goes r root) known steps
 
 end Edge
