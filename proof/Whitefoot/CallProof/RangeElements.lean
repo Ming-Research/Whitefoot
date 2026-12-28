@@ -222,7 +222,7 @@ theorem range_clip {z x : Sel} {t : T} {lo hi : Nat} (h : z.rangeBelow tc st t l
       refine ⟨min hi n, Nat.min_le_left _ _, fun v low k hl hk => ?_⟩
       have len : wordAt st q Layout.len = some n := (ov_desc_words hd).1
       have shape : (Sel.one q).lenShaped tc st t = true := by
-        unfold Sel.lenShaped
+        show (!tc.segmented t && (descriptor st q).any fun (n, _, c) => decide (n ≤ c)) = true
         rw [hd]
         exact ok
       have same : offsets (min lo (min hi n)) (min hi n) = offsets lo (min hi n) := by
@@ -245,7 +245,7 @@ theorem range_clip {z x : Sel} {t : T} {lo hi : Nat} (h : z.rangeBelow tc st t l
         · rw [Nat.min_eq_left le]
           rcases Nat.le_total hi es.length with h | h
           · rw [Nat.min_eq_left h]
-          · rw [Nat.min_eq_right h, List.take_of_length_le (by rw [List.length_drop]),
+          · rw [Nat.min_eq_right h, List.take_of_length_le (by rw [List.length_drop]; exact Nat.le_refl _),
               List.take_of_length_le (by rw [List.length_drop]; omega)]
         · rw [Nat.min_eq_right le, Nat.sub_self, List.take_zero]
           rcases Nat.le_total hi lo with h | h
@@ -254,8 +254,8 @@ theorem range_clip {z x : Sel} {t : T} {lo hi : Nat} (h : z.rangeBelow tc st t l
             · simp [e]
             rw [List.drop_eq_nil_of_le (by omega : es.length ≤ lo), List.take_nil]
       simp only [formationStep, Sel.stepBound, Sel.len?, Option.any_some, Sel.stepShaped, Sel.lenShaped,
-        hl, hk, decide_eq_true (Nat.min_le_right _ _), decide_eq_true (Nat.min_le_left _ _),
-        Bool.true_and, if_true, selStep, ite_eq_right plain, same]
+        hl, hk, decide_eq_true (Nat.min_le_right _ _),
+        Bool.true_and, ite_true, selStep, ite_eq_right plain, same]
 
 /-! ## The answers that are true of a store -/
 
@@ -319,8 +319,9 @@ theorem truth_within {lo hi low : Sym}
     (start : low = lo ∧ val lo ≤ w k ∨ low = k) : Within pr (truth tc w st act) k lo hi low := by
   by_cases empty : w k ≤ w low
   · exact .inl (show decide (w k ≤ w low) = true from decide_eq_true empty)
-  rcases start with ⟨rfl, _⟩ | rfl
-  · have ne : lo ≠ k := fun e => empty (by rw [e])
+  rcases start with ⟨eq, _⟩ | rfl
+  · subst low
+    have ne : lo ≠ k := fun e => empty (by rw [e])
     rw [off lo ne] at empty
     refine .inr ⟨rfl, ?_, ?_, ?_⟩
     · cases h : pr (.le hi lo) with

@@ -606,7 +606,7 @@ theorem rowFacts {ans : Query T → Bool} (cells : LawfulCells o.tc) (held : hel
 
 /-- Answers, true where they were given, that separate two locations in one
 order or the other, with what the rows' answers among them say of a store, of
-two places as a call reaches them too (`RowsReach`). -/
+two places as a call reaches them too (`RowSays` for widened answers). -/
 def Grounded (o : OverlapAt T) (val : Valuation) (entry now : Store) (act : ActId) (l l' : Loc T) : Prop :=
   ∃ ans : Query T → Bool, RowFacts o.tc ans val entry now act ∧ RowsClear o.tc ans val now act ∧
     RowsRemoved o.tc ans val now act ∧ RowSays o.tc (widened ans) val now act ∧
@@ -623,11 +623,8 @@ as true. -/
 theorem Grounded.widen {l r l' r' : Loc T} (h : Grounded o val entry now act l r) (hl : LocReached l l')
     (hr : LocReached r r') : ∃ ans, RowFacts o.tc ans val entry now act ∧ RowsClear o.tc ans val now act ∧
       RowSays o.tc ans val now act ∧ (judgeLoc o.tc ans l' r' = .disjoint ∨ judgeLoc o.tc ans r' l' = .disjoint) :=
-  let ⟨ans, facts, _, _, reach, judged⟩ := h
-  let ⟨facts', rows'⟩ := facts_of (ans := widened ans) facts.cells facts.held
-    (fun q no yes => facts.answers q no (by cases q <;> first | exact yes | cases no))
-    (fun p q yes => ⟨fun y hy => reach.stands p q y (.inl yes) hy,
-      fun x hx => reach.stands q p x (.inr yes) hx⟩)
+  let ⟨_, facts, _, _, reach, judged⟩ := h
+  let ⟨facts', rows'⟩ := facts_widened facts reach
   ⟨_, facts', rows', reach, judged.imp (judgeLoc_widen hl hr) (judgeLoc_widen hr hl)⟩
 
 /-- A pair separated by true answers (`SeparatedByTrue`) is so in a store in
@@ -689,9 +686,9 @@ variable {tc : TypeCells T} {v w : Valuation} {s u : Store}
 
 /-! ## A range below the length, read alike in two stores -/
 
+omit [DecidableEq T] [TypeSys T] in
 /-- Steps read alike from one selection, the first ending in a range: what
 stands before the range is one selection, and the ends have the same values. -/
-omit [DecidableEq T] [TypeSys T] in
 theorem below_alike {many : Bool} {ss us : List (StepR T)} {t : T} {lo hi : Sym} {z y : Sel}
     (shapes : SameFrom many (ss ++ [.range t lo hi]) us) (vals : SamePositions v w (ss ++ [.range t lo hi]) us)
     (elems : many = true → ∃ b es, z = .elems b es) (nd : .deref ∉ ss)
@@ -738,9 +735,9 @@ theorem below_alike {many : Bool} {ss us : List (StepR T)} {t : T} {lo hi : Sym}
         (step_roots hz ne (formation_sel formed)) rest
       exact ⟨b :: us', t', lo', hi', congrArg (b :: ·) eq, congrArg Nat.succ len, more⟩
 
+omit [DecidableEq T] [TypeSys T] in
 /-- What a range holds below the length, taken of a selection or of one that
 begins with it, in two stores that agree at its roots. -/
-omit [DecidableEq T] [TypeSys T] in
 theorem rangeBelow_alike {y y' x : Sel} {t t' : T} {lo hi : Nat} (same : t = t' ∨ ∃ b es, y = .elems b es)
     (roots : y.RootsIn fun R => s.root? R = u.root? R) (pre : y.IsPrefix y')
     (h : y.rangeBelow tc s t lo hi = some x) :
