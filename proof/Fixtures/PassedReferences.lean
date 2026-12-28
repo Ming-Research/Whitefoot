@@ -196,6 +196,48 @@ def refilled := program (purseDecl ++ swapDecl) ["  let s = make_purse(first: 6_
 def inAtomic := waiting seeDecl ["  let a = 1_u64;", "  let p = &a;", "  let cell = shared_new::<u64>(value: 3_u64);",
   "  atomic value = &cell {", "    let b = see(slot: &value^);", "    set value^ = b;", "  }", "  let e = a;", "  let z = e;"]
 
+/-! ## Formation, separately from the execution
+
+A successful run alone does not show that the symbolic code is formed.
+Check all points and all calls, and require the call under test to have a
+state and the expected reference argument. -/
+
+def formation (prm : RowParams) (text callee param : String) : Except String (List String) := do
+  let some tree := treeOf text | throw "no tree"
+  let σ := tracedOf (typeDeclsOf tree)
+  let c : SrcCode σ := Kernel.srcCode prm (tracedParams tree) (readSource tree)
+  let derives : State σ → Obligation → Bool := ObligationProblem.derives
+  let states := Kernel.statesOf c derives
+  let calls := c.owedCalls.filter fun (_, _, info) => info.callee == callee
+  let [(p, _, info)] := calls | throw s!"{callee}: {calls.length} calls"
+  unless (states.lookup p).isSome && (info.refs.lookup param).isSome do
+    throw s!"{callee}: missing state or argument {param}"
+  return (unformedSteps c derives states).map (fun q => s!"step {q.fn} {q.pos} {q.phase} {q.tag}") ++
+    (unformedCalls c states).map (fun (q, fn) => s!"call {fn} at {q.fn} {q.pos} {q.phase}")
+
+def formed (what text callee : String) (param := "slot") (prm := DeclaredPlaces.params) : IO Unit :=
+  expectRun what List.isEmpty (formation prm text callee param)
+
+#eval formed "variable" variable_ "see"
+#eval formed "temporary" temporary "see"
+#eval formed "below" below "see"
+#eval formed "run" run_ "first" "run"
+#eval formed "run below" runBelow "first" "run"
+#eval formed "empty beside" emptyBeside "drain" "run"
+#eval formed "empty" emptyRun "first" "run"
+#eval formed "assigned" assigned "see"
+#eval formed "again" again "see"
+#eval formed "beside" (beside "o") "take"
+#eval formed "part beside" partBeside "keep"
+#eval formed "update sibling" (updated "s.count") "renew"
+#eval formed "update other" (updated "k") "renew"
+#eval formed "refilled" refilled "remake"
+#eval formed "atomic" inAtomic "see" "slot" atomicParams
+
+def wrongType := program (pairDecl ++ seeDecl) [pair, "  let a = see(slot: &s);", "  let e = a;"]
+
+#eval formed "a pair where a number is expected" wrongType "see"
+
 #eval expectPassed "a variable's reference" [("see", [held "slot"])] (here variable_)
 #eval expectPassed "a temporary reference" [("see", [made "slot"])] (here temporary)
 #eval expectPassed "a part below a reference" [("see", [made "slot"])] (here below)
