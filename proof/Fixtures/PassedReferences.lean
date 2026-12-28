@@ -337,9 +337,7 @@ def firstStop (text : String) : String := Id.run do
       return s!"{f.point.fn} {f.point.pos} {f.point.phase}: {why}"
   return "no stuck row"
 
-#eval firstStop oneEntry
-#eval firstStop ofEntries
-#eval expectPassed "one map entry" [("inspect", [made "slot"])] (here oneEntry)
-#eval expectPassed "a selection of map entries" [("glance", [made "slots"])] (here ofEntries)
+#eval expectPassed s!"one map entry ({firstStop oneEntry})" [("inspect", [made "slot"])] (here oneEntry)
+#eval expectPassed s!"a selection of map entries ({firstStop ofEntries})" [("glance", [made "slots"])] (here ofEntries)
 
 end PassedReferences
