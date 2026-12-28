@@ -23,6 +23,44 @@ local notation "mapped" => strand Point.own (stack R.nodeOf) (boundary sizes)
 local notation "startTo" => StepPath (Timed R.code R.env sizes) (Machine.start R.code)
 local notation "S" => inOrder R sizes last
 
+section
+variable {P Ty : Type} [PointReading P]
+
+/-- A member at its end does not speak for its activation. -/
+theorem ends_silent {n : NodeMap P Ty} {f below : Frame P} {tail : List (Frame P)} {r : Row P} (top : speaks n f (below :: tail))
+    (ends : MemberControl.ends n f below r = true) : False := by
+  obtain ⟨_, absent, diff, _, p, at_, _⟩ := MemberControl.handover ends
+  rcases top with same | ⟨_, _, _, none_, _⟩
+  · exact diff same.symm
+  · simp [NodeMap.stateNode, absent, none_] at at_
+
+omit [PointReading P] in
+/-- Only a creation is read as one. -/
+theorem control_create {pt : P} {x : Option (ActId × List (Frame P))} {ctl : Control P} {k : ObjKind}
+    {w : Owned → List ObjId} {v : Owned} {d : Place} {q : Point P} (eq : Control.create k w v d q = control pt x ctl) :
+    ∃ p, ctl = .create k w v d p := by
+  cases ctl with
+  | create => cases eq; exact ⟨_, rfl⟩
+  | overlap ms =>
+    cases ms with
+    | nil => cases eq
+    | cons y ys => cases y; cases eq
+  | _ => cases eq
+
+omit [PointReading P] in
+/-- Only a return is read as one. -/
+theorem control_ret {pt : P} {x : Option (ActId × List (Frame P))} {ctl : Control P} {rs : List Owned}
+    (eq : Control.ret rs = control pt x ctl) : ctl = .ret rs := by
+  cases ctl with
+  | ret => cases eq; rfl
+  | overlap ms =>
+    cases ms with
+    | nil => cases eq
+    | cons y ys => cases y; cases eq
+  | _ => cases eq
+
+end
+
 /-- What the reading of an execution up to `last` rests on. -/
 structure Ordered : Prop where
   path : startTo last
@@ -63,12 +101,12 @@ theorem Ordered.here (h : Ordered R sizes last) : (S).At (view last) :=
 
 theorem Ordered.passed_last (h : Ordered R sizes last) : Passed R sizes last last := ⟨h.path, .refl _⟩
 
-theorem Ordered.none (h : Ordered R sizes last) {u : Machine P} (p : Passed R sizes last u) : NoneTaken u :=
+theorem Ordered.untaken (h : Ordered R sizes last) {u : Machine P} (p : Passed R sizes last u) : NoneTaken u :=
   h.limit.before p.reach p.finish
 
 theorem Ordered.stood (h : Ordered R sizes last) {u : Machine P} (p : Passed R sizes last u) :
     Stood R.nodeOf R.prog u :=
-  InOrder.stood h.entry h.rows h.points p.reach (h.none p)
+  InOrder.stood h.entry h.rows h.points p.reach (h.untaken p)
 
 /-- A machine of the execution on the way to `last` is read as one of the run. -/
 theorem Ordered.at_view (h : Ordered R sizes last) {u : Machine P} (p : Passed R sizes last u) : (S).At (view u) :=
@@ -151,7 +189,7 @@ theorem Ordered.view_faces (h : Ordered R sizes last) (p : Passed R sizes last u
 theorem Ordered.speaks_at (h : Ordered R sizes last) (p : Passed R sizes last u)
     (running : RunningFrame R.code R.env u s st f) (frames : st.frames = f :: rest)
     (atNode : R.nodeOf f.point ≠ none) : speaks R.nodeOf f rest :=
-  ((h.stood p).readings (h.points u p.reach (h.none p)) s st f rest running frames).1 atNode
+  ((h.stood p).readings (h.points u p.reach (h.untaken p)) s st f rest running frames).1 atNode
 
 end
 
@@ -237,7 +275,7 @@ theorem keys : (readFrames R.nodeOf st.frames).map (key R.nodeOf) = t.frames.map
 
 theorem types (store : Store) :
     stackRootTy R.prog (S).nodeOf t.frames store = stackRootTy R.prog R.nodeOf (readFrames R.nodeOf st.frames) store :=
-  (stackRootTy_keys R.prog store rfl k.keys).symm
+  (stackRootTy_keys (n := R.nodeOf) (n' := nodes R.nodeOf) R.prog store rfl k.keys).symm
 
 /-- A defined row of the run is one of the execution. -/
 theorem ran {store : Store} {evs : List RowEvent} {ctl : Control (Point P)}

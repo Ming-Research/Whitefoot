@@ -88,11 +88,11 @@ theorem exec (k : Control P → Control Q) (r : StrandReach) (start : Row P) (s 
 
 /-- The store reached before an access does not depend on either the
 continuation of the whole row or the dummy continuation at the cut. -/
-private def storeOf : RowResult P → Option Store
+def storeOf : RowResult P → Option Store
   | .ok t _ _ => some t
   | .stuck _ => none
 
-private theorem cut (k : Control P → Control Q) (r : StrandReach) (p : P) (q : Q)
+theorem cut (k : Control P → Control Q) (r : StrandReach) (p : P) (q : Q)
     (n : Nat) (start : Row P) (s : Store) (acc : List RowEvent) :
     storeOf (execRow r (Row.beforeAccess q n (row k start)) s acc) =
       storeOf (execRow r (Row.beforeAccess p n start) s acc) := by

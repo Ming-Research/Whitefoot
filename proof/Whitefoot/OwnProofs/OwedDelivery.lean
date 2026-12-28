@@ -86,7 +86,8 @@ theorem lands {d : Place} {tail : List Pending} (h : R.StepFrom m s st m')
     rw [eq, ← endOfLife_strands ends]
     rfl
   obtain ⟨_, empty, clears⟩ := Receivers.delivery_held reach run st mem o _ (by rw [hp]; exact List.mem_cons_self)
-  have fits := reach.known.contents.closeFit live st mem
+  obtain ⟨_, _, next⟩ := stepBy_next step
+  have fits := reach.known.contents.closeFit live (reach.2.2.1.calm (stepStrand_next_shape next).2.2) st mem
   have variants : R.tc.variants tx = [[], [t]] := by
     have cells := result
     simp only [closeResult, Bool.and_eq_true, beq_iff_eq] at cells

@@ -110,6 +110,7 @@ theorem hostHandles_shape (env : Env) (o : StrandId) (cs : Counts) (s : Store) :
 
 variable [DecidableEq Ty]
 
+omit [DecidableEq Ty] in
 theorem retFits_shape (c : Ctx Ty) : retFits c ctl.shape = retFits c ctl := by cases ctl <;> rfl
 
 theorem callArgsMatch_shape (c : Ctx Ty) (prog : OwnProgram Ty) (val : Valuation) (store : Store) (act : ActId)
@@ -143,6 +144,7 @@ theorem stepLeaves_shape (c : Ctx Ty) (prog : OwnProgram Ty) (val : Valuation) (
   unfold stepLeaves writesMatchSources
   rw [callArgsMatch_shape, tailValuesMatch_shape, pendingDest_shape, retFits_shape, writesMatchSourcesFrom_shape]
 
+omit [DecidableEq Ty] in
 theorem openStateFit_shape (c : Ctx Ty) (entry after : Store) (act : ActId) (node : Node Ty) :
     openStateFit c entry after act node ctl.shape = openStateFit c entry after act node ctl := by
   unfold openStateFit

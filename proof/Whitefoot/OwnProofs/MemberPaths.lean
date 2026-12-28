@@ -52,33 +52,34 @@ theorem originalPath {a b : Machine P} (p : StepPath (Timed R.code R.env extra) 
 
 variable {R extra last goes}
 
+/-- The run follows any part of the path between two of its machines. -/
+theorem Simulation.between (sim : Simulation R extra last goes) {a b : Machine P}
+    (path : StepPath (Timed R.code R.env extra) a b) (start : prefixOf a) (finish : Reaches R.code R.env b last) :
+    (S).Passes (view a) (view b) := by
+  induction path with
+  | refl => exact .refl _
+  | step x y z src step tail ih =>
+    have suffixPath : Reaches R.code R.env y last := by
+      have append : ∀ {l r}, Reaches R.code R.env l r → Reaches R.code R.env r last →
+          Reaches R.code R.env l last := by
+        intro l r h
+        induction h with
+        | refl => exact id
+        | step _ _ _ _ head _ rest => exact fun h => .step _ _ _ _ head (rest h)
+      exact append (originalPath R extra tail) finish
+    have first := sim.lift x src y start step suffixPath
+    have rest := ih (start.tail step) finish
+    have join : ∀ {l r t}, StepPath goes l r → StepPath goes r t → StepPath goes l t := by
+      intro l r t h
+      induction h with
+      | refl => exact id
+      | step _ _ _ _ head _ more => exact fun h => .step _ _ _ _ head (more h)
+    exact join first rest
+
 theorem Simulation.passes (sim : Simulation R extra last goes) {u : Machine P}
     (p : prefixOf u) (endPath : Reaches R.code R.env u last) :
     (S).Passes (Machine.start (S).code) (view u) := by
-  have walk : ∀ {a b}, StepPath (Timed R.code R.env extra) a b → prefixOf a →
-      Reaches R.code R.env b last → (S).Passes (view a) (view b) := by
-    intro a b path
-    induction path with
-    | refl => exact fun _ _ => .refl _
-    | step x y z src step tail ih =>
-      intro start finish
-      have suffixPath : Reaches R.code R.env y last := by
-        have append : ∀ {l r}, Reaches R.code R.env l r → Reaches R.code R.env r last →
-            Reaches R.code R.env l last := by
-          intro l r h
-          induction h with
-          | refl => exact id
-          | step _ _ _ _ head _ rest => exact fun h => .step _ _ _ _ head (rest h)
-        exact append (originalPath R extra tail) finish
-      have first := sim.lift x src y start step suffixPath
-      have rest := ih (start.tail step) finish
-      have join : ∀ {l r t}, StepPath goes l r → StepPath goes r t → StepPath goes l t := by
-        intro l r t h
-        induction h with
-        | refl => exact id
-        | step _ _ _ _ head _ more => exact fun h => .step _ _ _ _ head (more h)
-      exact join first rest
-  have lifted := walk p (.refl _) endPath
+  have lifted := sim.between p (.refl _) endPath
   rw [project_start] at lifted
   exact lifted
 

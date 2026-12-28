@@ -1,0 +1,686 @@
+import Whitefoot.OwnProofs.MemberSource
+import Whitefoot.OwnProofs.ReadRelation
+import Whitefoot.ConcurrencyProof.MemberLineage.Invariant
+
+/-!
+# The facts about shared state in an execution read in order
+
+Chapter 7 takes the facts about the objects of an execution at each machine it
+passes (`PassedFacts`). The run of the induction passes the machines of one
+path of the execution, so the facts pass to the run, and those proved of the
+run pass back along a path chosen for each creation they speak of.
+-/
+
+namespace Kernel
+
+/-! ## One numbering for a path through given machines -/
+
+namespace InOrder
+
+section
+variable {C P : Type} [Code C P] [PointReading P] {c : C} {env : Env} {u v x y z : Machine P} {src : StepSource}
+
+/-- What `extra` numbers from machine `x` on, `extra'` numbers so too. -/
+def Keeps (c : C) (env : Env) (x : Machine P) (extra extra' : Extra) : Prop :=
+  ∀ y src z, Reaches c env x y → Timed c env extra y src z → Timed c env extra' y src z
+
+theorem Keeps.path {extra extra' : Extra} (keeps : Keeps c env x extra extra') (reach : Reaches c env x y)
+    (path : StepPath (Timed c env extra) y z) : StepPath (Timed c env extra') y z := by
+  induction path with
+  | refl => exact .refl _
+  | step a b d src first _ ih => exact .step _ _ _ src (keeps _ _ _ reach first) (ih (reach.tail first.1))
+
+omit [PointReading P] in
+/-- A strand counts no fewer steps later in an execution. -/
+theorem counted_along {s : StrandId} {i : Nat} (reach : Reaches c env (Machine.start c) v) (path : Reaches c env v y)
+    (past : v.ended.isSome = true ∨ ∃ st, v.strand? s = some st ∧ i < st.steps) :
+    y.ended.isSome = true ∨ ∃ st, y.strand? s = some st ∧ i < st.steps := by
+  induction path with
+  | refl => exact past
+  | step a b d src step _ ih =>
+    refine ih (reach.tail step) ?_
+    have now : a.ended = none := by
+      cases src with
+      | strand t =>
+        cases eq : a.ended with
+        | none => rfl
+        | some status => simp [stepAt, stepBy, stepStrand, eq] at step
+      | host | terminate =>
+        cases eq : a.ended with
+        | none => rfl
+        | some status => simp [stepAt, Machine.hostMay, eq] at step
+    obtain ⟨st, found, earlier⟩ := past.resolve_left (by simp [now])
+    obtain ⟨st', found', le⟩ := StrandSteps.stepCount reach step found
+    exact .inr ⟨st', found', Nat.lt_of_lt_of_le earlier le⟩
+
+/-- A numbering of what follows a step can number the step too. -/
+theorem timedStep (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some v)
+    (extra : Extra) : ∃ extra', Timed c env extra' u src v ∧ Keeps c env v extra extra' := by
+  cases src with
+  | host t => exact ⟨extra, ⟨step, by intro s eq; cases eq⟩, fun _ _ _ _ h => h⟩
+  | terminate => exact ⟨extra, ⟨step, by intro s eq; cases eq⟩, fun _ _ _ _ h => h⟩
+  | strand s =>
+    cases found : u.strand? s with
+    | none =>
+      refine ⟨extra, ⟨step, ?_⟩, fun _ _ _ _ h => h⟩
+      intro t eq st h
+      cases eq
+      rw [found] at h
+      cases h
+    | some st =>
+      have past : v.ended.isSome = true ∨ ∃ x, v.strand? s = some x ∧ st.steps < x.steps := by
+        rcases StrandSteps.ownCount (s := s) reach step found with done | ⟨x, look, inc⟩
+        · exact .inl done
+        · exact .inr ⟨x, look, by omega⟩
+      refine ⟨fun t k => if t = s ∧ k = st.steps then extraSteps c u st else extra t k, ⟨step, ?_⟩, ?_⟩
+      · intro t eq x look
+        cases eq
+        rw [found] at look
+        cases look
+        simp
+      · intro y src' z path timed
+        refine ⟨timed.1, fun t eq x look => ?_⟩
+        have ne : ¬ (t = s ∧ x.steps = st.steps) := by
+          rintro ⟨rfl, same⟩
+          subst eq
+          rcases counted_along (reach.tail step) path past with done | ⟨x', look', lt⟩
+          · have taken := timed.1
+            cases ended : y.ended with
+            | none => rw [ended] at done; cases done
+            | some status => simp [stepAt, stepBy, stepStrand, ended] at taken
+          · obtain rfl := Option.some.inj (look.symm.trans look')
+            omega
+        simp only [ite_eq_right ne]
+        exact timed.2 t eq x look
+
+/-- So can one number the steps before a machine. -/
+theorem timedBefore (reach : Reaches c env (Machine.start c) u) (path : Reaches c env u x) (extra : Extra) :
+    ∃ extra', StepPath (Timed c env extra') u x ∧ Keeps c env x extra extra' := by
+  induction path with
+  | refl => exact ⟨extra, .refl _, fun _ _ _ _ h => h⟩
+  | step u v x src step path ih =>
+    obtain ⟨mid, tail, keeps⟩ := ih (reach.tail step)
+    obtain ⟨extra', first, more⟩ := timedStep reach step mid
+    exact ⟨extra', .step _ _ _ src first (more.path (.refl _) tail),
+      fun y src z after timed => more y src z (Lineage.append path after) (keeps y src z after timed)⟩
+
+end
+
+/-! ## Creations -/
+
+open _root_.Kernel.InOrder.Numbering
+
+variable {C P Ty : Type} [Code C P] [PointReading P] [DecidableEq Ty] {R : Realized C P Ty} {sizes : Extra}
+  {last : Machine P}
+
+local notation "view" => project (ofExtra sizes) R.nodeOf
+local notation "mapped" => strand Point.own (stack R.nodeOf) (boundary sizes)
+local notation "back" => base (ofExtra sizes)
+local notation "S" => inOrder R sizes last
+
+omit [DecidableEq Ty] in
+theorem view_injective {u v : Machine P} (eq : view u = view v) : u = v := by
+  have same := congrArg back eq
+  rw [base_project, base_project] at same
+  exact same
+
+/-- A step of the run reads a step of the execution, or none. -/
+theorem base_goes {a b : Machine (Point P)} {src : StepSource} (goes : (S).Goes a src b) :
+    Reaches R.code R.env (back a) (back b) := by
+  have goes : schedule R sizes last (Piece R sizes last) a src b := goes
+  rcases goes with ⟨u, v, _, timed, _, rfl, rfl, _⟩ | ⟨u, t, w, _, timed, _, _, before, after, _⟩
+  · rw [base_project, base_project]
+    exact .step _ _ _ _ timed.1 (.refl _)
+  · have from_ : back a = u := by
+      rcases before with rfl | mid
+      · exact base_project _ _ _
+      · exact mid.from_
+    rcases after with rfl | mid
+    · rw [from_, base_project]
+      exact .step _ _ _ _ timed.1 (.refl _)
+    · rw [from_, mid.from_]
+      exact .refl _
+
+theorem base_passes {a b : Machine (Point P)} (path : (S).Passes a b) : Reaches R.code R.env (back a) (back b) := by
+  have path : StepPath (S).Goes a b := path
+  induction path with
+  | refl => exact .refl _
+  | step _ _ _ _ first _ ih => exact Lineage.append (base_goes first) ih
+
+/-- A step of the run from a machine of the execution is taken for a step of the
+strand there. -/
+theorem goes_timed {u : Machine P} {b : Machine (Point P)} {s : StrandId} (goes : (S).Goes (view u) (.strand s) b) :
+    ∃ w, Timed R.code R.env sizes u (.strand s) w ∧ Reaches R.code R.env w last := by
+  have goes : schedule R sizes last (Piece R sizes last) (view u) (.strand s) b := goes
+  rcases goes with ⟨u', v, _, timed, finish, eq, _, _⟩ | ⟨u', t, w, _, timed, finish, src, before, _⟩
+  · obtain rfl := view_injective eq
+    exact ⟨v, timed, finish⟩
+  · obtain rfl := StepSource.strand.inj src
+    rcases before with eq | mid
+    · obtain rfl := view_injective eq
+      exact ⟨w, timed, finish⟩
+    · obtain ⟨h, gs, q, k, _, look, moves, _⟩ := mid.turn
+      have calm := Ordered.calm_view (R := R) (sizes := sizes) (last := last) u _ (List.mem_of_find?_eq_some look) _ _ rfl
+      exact absurd (moves.symm.trans calm) (by decide)
+
+/-- The step of a frame that runs a node and launches no group is one step of
+the run. -/
+theorem Ordered.single (h : Ordered R sizes last) {u w : Machine P} (p : Passed R sizes last u) {s : StrandId}
+    {st : Strand P} {f : Frame P} {rest : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P}
+    (running : RunningFrame R.code R.env u s st f) (frames : st.frames = f :: rest) (top : speaks R.nodeOf f rest)
+    (ran : R.result u st f = .ok store evs ctl) (one : ∀ ms cells next, ctl ≠ .overlap ms cells next)
+    (timed : Timed R.code R.env sizes u (.strand s) w) :
+    stepAt (Program.mk R.code) (environment (ofExtra sizes) R.env) (view u) (.strand s) = some (view w) := by
+  obtain ⟨_, _, next⟩ := stepBy_next timed.1
+  obtain ⟨_, ⟨x, look, active⟩, room⟩ := stepStrand_next_shape next
+  obtain rfl := Option.some.inj (look.symm.trans running.2.2.1)
+  rcases h.rows u p.reach (h.untaken p) s x f rest running frames with
+    ⟨fn, j, c, a, node, _, _, ok⟩ | ⟨below, tail, rfl, ends⟩
+  · rw [ran] at ok
+    obtain ⟨seen, read, _⟩ := checked_control ok
+    obtain ⟨entry, continues⟩ := h.points u p.reach (h.untaken p) s x f rest running frames store evs ctl ran
+    exact row_scheduled R.nodeOf timed running frames active room top ran (no_extra R running frames ran read one)
+      (same_checked _ _ _ _ _ _ _ _ _ top read one entry continues)
+  · exact (ends_silent top ends).elim
+
+/-- A creation the run made on the way to a machine is one of the execution. -/
+theorem Ordered.created_of_view (h : Ordered R sizes last) {u : Machine P} {o : ObjId} {t : Ty}
+    (made : (S).CreatedAs (view u) o t) : Kernel.CreatedAs R.code R.env R.prog R.nodeOf u o t := by
+  rcases made with start | ⟨v, next, s, x, g, store, es, kind, w, val, d, q, fn, j, b, node, y, src, running, ran,
+    at_, body, atBody, share, key, goes, path⟩
+  · exact .inl start
+  · obtain ⟨u₁, st, f, rest, gs, rfl, p, k⟩ := h.source running
+    obtain ⟨ctl, row, eq⟩ := k.ran (store := store) (evs := es) (ctl := .create kind w val d q) ran
+    obtain ⟨q', rfl⟩ := control_create eq
+    obtain ⟨w₁, timed, _⟩ := goes_timed goes
+    have step := h.single p k.running k.frames k.top row (fun _ _ _ e => by cases e) timed
+    have honest : stepBy (S).code (S).env (view u₁) s = some next := SeqRun.At.ran running goes
+    obtain rfl : next = view w₁ := Option.some.inj (honest.symm.trans step)
+    have after := base_passes path
+    rw [base_project, base_project] at after
+    refine .inr ⟨u₁, w₁, s, st, f, store, es, kind, w, val, d, q', fn, j, b, node, y, src, k.running, row,
+      k.node.symm.trans at_, body, atBody, share, ?_, timed.1, after⟩
+    rw [key, k.origin_eq]
+    rfl
+
+/-- A creation on the path the run reads is one the run made. -/
+theorem Ordered.created_to_view (h : Ordered R sizes last) {before next : Machine P} {s : StrandId} {st : Strand P}
+    {f : Frame P} {store : Store} {es : List RowEvent} {kind : ObjKind} {w : Owned → List ObjId} {val : Owned}
+    {d : Place} {q : P} {fn j : Nat} {b : Body Ty} {node : Node Ty} {y : String} {src : Src Ty} {t : Ty}
+    (p : Passed R sizes last before) (running : RunningFrame R.code R.env before s st f)
+    (row : R.result before st f = .ok store es (.create kind w val d q)) (at_ : R.nodeOf f.point = some (fn, j))
+    (body : R.prog[fn]? = some b) (atBody : b.nodes[j]? = some node) (share : node.evs.getLast? = some (.share y src t))
+    (timed : Timed R.code R.env sizes before (.strand s) next)
+    (path : StepPath (Timed R.code R.env sizes) next last) :
+    (S).CreatedAs (view last) (f.origin, (before.counts f.origin).creations) t := by
+  obtain ⟨rest, frames⟩ := running.2.2.2.2.2
+  have top := h.speaks_at p running frames (by rw [at_]; simp)
+  obtain ⟨g, gs, runs, k⟩ := h.view_faces p running frames top
+  have ran := k.runs (last := last) row
+  have single := h.single p running frames top row (fun _ _ _ e => by cases e) timed
+  have finish := originalPath R sizes path
+  have sim := group_simulation R sizes h.limit h.entry h.rows h.points
+  refine .inr ⟨view before, view next, s, _, g, store, es, kind, w, val, d, .own q, fn, j, b, node, y, src, runs, ran,
+    k.node.trans at_, body, atBody, share, ?_, .inl ⟨before, next, p.start, timed, finish, rfl, rfl, single⟩,
+    sim.between path (p.start.tail timed) (.refl _)⟩
+  rw [k.origin_eq]
+  rfl
+
+/-! ## The facts at a machine of the execution -/
+
+omit [DecidableEq Ty] [Code C P] in
+/-- The strands of a machine read hold and wait on what they do. -/
+theorem live_view (u : Machine P) : (view u).statementsLive ↔ u.statementsLive := by
+  have begun : ∀ (o : ObjId) (md : Mode P), (mode Point.own md).begun o = md.begun o := by
+    intro o md
+    cases md <;> rfl
+  constructor
+  · intro live st mem o holds
+    exact live (mapped st) (List.mem_map.mpr ⟨st, mem, rfl⟩) o (by
+      rcases holds with held | begun_
+      · exact .inl held
+      · exact .inr ((begun o st.mode).trans begun_))
+  · intro live x mem o holds
+    obtain ⟨st, mem, rfl⟩ := List.mem_map.mp mem
+    exact live st mem o (by
+      rcases holds with held | begun_
+      · exact .inl held
+      · exact .inr ((begun o st.mode).symm.trans begun_))
+
+section
+variable {u : Machine P} {s : StrandId} {t : Strand (Point P)} {g : Frame (Point P)} {gs : List (Frame (Point P))}
+  {st : Strand P} {f : Frame P} {rest : List (Frame P)}
+
+/-- What a row that begins an atomic statement asks of its strand's frames. -/
+theorem Faces.outside (k : Faces R sizes u s t g gs st f rest) (at? : Option (Ctx Ty × AState Ty × Node Ty))
+    (nodesAt : Nat → Nat → Option (Ctx Ty × AState Ty × Node Ty)) :
+    rowOutsideState at? nodesAt (nodes R.nodeOf) u.store g.act t.frames ((S).result (view u) t g) =
+      rowOutsideState at? nodesAt R.nodeOf u.store f.readAct (readFrames R.nodeOf st.frames) (R.result u st f) := by
+  have callers := callersOutside_keys nodesAt u.store (n := R.nodeOf) (n' := nodes R.nodeOf)
+    (fs := (readFrames R.nodeOf st.frames).drop 1) (gs := t.frames.drop 1)
+    (by rw [List.map_drop, List.map_drop, k.keys])
+  rw [k.result_eq, k.act]
+  unfold rowOutsideState
+  rw [callers]
+  cases at? with
+  | none => rfl
+  | some x =>
+    obtain ⟨c, a, node⟩ := x
+    cases R.result u st f <;> rfl
+
+theorem Faces.stateFit (k : Faces R sizes u s t g gs st f rest) (at? : Option (Ctx Ty × AState Ty × Node Ty)) :
+    rowStateFit at? u.store g.act ((S).result (view u) t g) = rowStateFit at? u.store f.readAct (R.result u st f) := by
+  rw [k.result_eq, k.act]
+  cases at? with
+  | none => rfl
+  | some x =>
+    obtain ⟨c, a, node⟩ := x
+    cases R.result u st f with
+    | stuck => rfl
+    | ok store evs ctl =>
+      change openStateFit c u.store store f.readAct node (control _ _ ctl) = openStateFit c u.store store f.readAct node ctl
+      rw [← openStateFit_shape, control_shape, openStateFit_shape]
+
+omit [Code C P] [PointReading P] in
+/-- A frame's statement is that of its node. -/
+theorem statementAt_node {Q : Type} {n' : NodeMap Q Ty} {n : NodeMap P Ty} {g : Frame Q} {f : Frame P}
+    (prog : OwnProgram Ty) (same : n' g.point = n f.point) : statementAt prog n' g = statementAt prog n f := by
+  unfold statementAt
+  rw [same]
+
+theorem Faces.beginAt (k : Faces R sizes u s t g gs st f rest) (store : Store) (o : ObjId) (ty : Ty) :
+    beginAtType R.tc R.prog (nodes R.nodeOf) t.frames g store o ty =
+      beginAtType R.tc R.prog R.nodeOf (readFrames R.nodeOf st.frames) f store o ty := by
+  unfold beginAtType
+  rw [statementAt_node R.prog k.node, beginFrames_keys R.prog store o ty k.keys]
+
+omit [Code C P] [PointReading P] [DecidableEq Ty] in
+/-- Only a begin is read as one. -/
+theorem control_begin {pt : P} {x : Option (ActId × List (Frame P))} {ctl : Control P} {o : ObjId} {h : Atomic}
+    {q : Point P} (eq : control pt x ctl = .atomicBegin o h q) : ∃ p, ctl = .atomicBegin o h p := by
+  cases ctl with
+  | atomicBegin => cases eq; exact ⟨_, rfl⟩
+  | overlap ms =>
+    cases ms with
+    | nil => cases eq
+    | cons y ys => cases y; cases eq
+  | _ => cases eq
+
+omit [Code C P] [PointReading P] [DecidableEq Ty] in
+/-- What a begin about to run says of its strand. -/
+theorem beginCapture_some {D Q : Type} [Code D Q] {d : D} {m : Machine Q} {st : Strand Q} {f : Frame Q}
+    {after : Store} {o : ObjId} (begins : beginCapture d m st = some (f, after, o)) :
+    st.pending = [] ∧ st.mode = .run ∧ (∃ rest, st.frames = f :: rest) ∧
+      ∃ evs h q, execRow st.reach (Code.rowAt d f.point f.act) m.store [] = .ok after evs (.atomicBegin o h q) := by
+  unfold beginCapture at begins
+  split at begins
+  · rename_i f' rest pending md frames
+    split at begins
+    · rename_i ran
+      cases begins
+      exact ⟨pending, md, ⟨rest, frames⟩, _, _, _, ran⟩
+    · cases begins
+  · cases begins
+
+omit [Code C P] [PointReading P] [DecidableEq Ty] in
+theorem beginCapture_of {D Q : Type} [Code D Q] {d : D} {m : Machine Q} {st : Strand Q} {f : Frame Q}
+    {rest : List (Frame Q)} {after : Store} {o : ObjId} {evs : List RowEvent} {h : Atomic} {q : Q}
+    (pending : st.pending = []) (md : st.mode = .run) (frames : st.frames = f :: rest)
+    (ran : execRow st.reach (Code.rowAt d f.point f.act) m.store [] = .ok after evs (.atomicBegin o h q)) :
+    beginCapture d m st = some (f, after, o) := by
+  unfold beginCapture
+  simp only [pending, md, frames, ran]
+
+end
+
+variable {u : Machine P}
+
+omit [DecidableEq Ty] in
+/-- A guard reads the state its statement names. -/
+theorem guard_view [DecidableEq Ty] (stood : Stood R.nodeOf R.prog u) {st : Strand P} (mem : st ∈ u.strands) :
+    guardStateFit R.tc R.prog (nodes R.nodeOf) (view u) (mapped st) = guardStateFit R.tc R.prog R.nodeOf u st := by
+  have go := (stood st mem).2
+  unfold guardStateFit
+  rw [show (mapped st).pending = st.pending from rfl, show (mapped st).mode = mode Point.own st.mode from rfl]
+  cases st.pending with
+  | cons => cases st.mode <;> rfl
+  | nil =>
+    cases md : st.mode with
+    | atomic o h seen next =>
+      have head : (mapped st).frames.head?.bind (statementAt R.prog (nodes R.nodeOf)) =
+          st.frames.head?.bind (statementAt R.prog R.nodeOf) := by
+        change (stack R.nodeOf st.frames).head?.bind _ = _
+        cases frames : st.frames with
+        | nil => rfl
+        | cons f rest =>
+          have here := (go next (by rw [md]; rfl) f rest frames).1
+          rw [show stack R.nodeOf (f :: rest) = push R.nodeOf f (stack R.nodeOf rest) from rfl,
+            own_push R.nodeOf f _ here]
+          exact statementAt_node (n' := nodes R.nodeOf) (n := R.nodeOf) (g := own f) (f := f) R.prog rfl
+      have others : ∀ i, ((view u).strands.any fun x => x.id != (mapped st).id && x.holding.contains i) =
+          u.strands.any fun x => x.id != st.id && x.holding.contains i := by
+        intro i
+        change (u.strands.map _).any _ = _
+        rw [List.any_map]
+        rfl
+      dsimp only [mode]
+      rw [head]
+      simp only [others]
+      rfl
+    | _ => rfl
+
+omit [DecidableEq Ty] in
+/-- The state a close receives is read at the frame that waits for it. -/
+theorem delivered_view (stood : Stood R.nodeOf R.prog u) {st : Strand P} (mem : st ∈ u.strands)
+    (fit : deliveredStateFit R.tc R.prog R.nodeOf.stateNode u st = true) :
+    deliveredStateFit R.tc R.prog (nodes R.nodeOf) (view u) (mapped st) = true := by
+  have stand := (stood st mem).1
+  unfold deliveredStateFit at fit ⊢
+  rw [show (mapped st).pending = st.pending from rfl, show (mapped st).frames = stack R.nodeOf st.frames from rfl]
+  have heads := standing_speakers R.code stand
+  have reads := standing_original R.code stand
+  split
+  · rename_i o x more g gs pending shape
+    rw [pending] at fit
+    cases frames : st.frames with
+    | nil => rw [frames] at shape; cases shape
+    | cons f rest =>
+      rw [frames] at heads fit
+      rw [frames] at shape
+      rw [shape] at heads
+      have orig : original g = f := by
+        have first : (speakers (f :: rest)).head? = some f := by
+          change (match speakers rest with
+            | [] => [f]
+            | g :: rest => if f.act != f.readAct && f.readAct == g.readAct then f :: rest else f :: g :: rest).head? = _
+          split
+          · rfl
+          · split <;> rfl
+        rw [heads] at first
+        exact Option.some.inj first
+      cases at_ : nodes R.nodeOf g.point with
+      | none => rfl
+      | some p =>
+        have real := (reads g (by rw [frames, shape]; exact List.mem_cons_self)).2 p at_
+        rw [orig] at real
+        dsimp only at fit ⊢
+        rw [real] at fit
+        exact fit
+  · rfl
+
+/-- The states of the objects fit at a machine of the run read of one where they
+do. -/
+theorem Ordered.statesFit (h : Ordered R sizes last) (p : Passed R sizes last u)
+    (fit : Reading.StatesFit R.code R.env R.tc R.pr R.prog R.nodeOf u) : (S).StatesFitAt (view u) where
+  guardFit live _ x mem := by
+    obtain ⟨st, mem, rfl⟩ := List.mem_map.mp mem
+    exact (guard_view (h.stood p) mem).trans (fit.guardFit live st mem)
+  openFit s t g fn j running at_ := by
+    obtain ⟨u', st, f, rest, gs, eq, p', k⟩ := h.source running
+    obtain rfl := view_injective eq
+    exact (k.stateFit (last := last) _).trans (fit.openFit s st f fn j k.running (k.node.symm.trans at_))
+  closeFit live _ x mem := by
+    obtain ⟨st, mem, rfl⟩ := List.mem_map.mp mem
+    exact delivered_view (h.stood p) mem (fit.closeFit live st mem)
+
+theorem Ordered.contentsFit (h : Ordered R sizes last) (p : Passed R sizes last u)
+    (fit : Reading.ContentsFit R.code R.env R.tc R.pr R.prog R.nodeOf u) : (S).ContentsFit (view u) where
+  toStatesFitAt := h.statesFit p fit.toStatesFit
+  beginType live calm x mem g after o begins := by
+    obtain ⟨pending, md, ⟨gs, frames⟩, evs, hd, q, ran⟩ := beginCapture_some begins
+    have at_ := h.at_view p
+    have found : (view u).strand? x.id = some x :=
+      strand?_of_nodup (SeqRun.machinesWellFormed _ _ _ (S) _ at_).1 mem
+    have running : (S).Running (view u) x.id x g :=
+      ⟨⟨at_, at_.busy_row ran, calm⟩, live, found, pending, md, gs, frames⟩
+    obtain ⟨u', st, f, rest, gs', eq, _, k⟩ := h.source running
+    obtain rfl := view_injective eq
+    obtain ⟨ctl, row, same⟩ := k.ran (store := after) (evs := evs) (ctl := .atomicBegin o hd q) ran
+    obtain ⟨q', rfl⟩ := control_begin same.symm
+    have real := fit.beginType live st (List.mem_of_find?_eq_some k.running.2.2.1) f after o
+      (beginCapture_of k.running.2.2.2.1 k.running.2.2.2.2.1 k.frames row)
+    exact ⟨real.1, fun t made => (k.beginAt after o t).trans (real.2 t (h.created_of_view made))⟩
+
+theorem Ordered.outsideState (h : Ordered R sizes last)
+    (outside : Reading.OutsideState R.code R.env R.tc R.pr R.prog R.nodeOf u) : (S).outsideState (view u) := by
+  intro s t g fn j running at_
+  obtain ⟨u', st, f, rest, gs, eq, _, k⟩ := h.source running
+  obtain rfl := view_injective eq
+  exact (k.outside (last := last) _ _).trans (outside s st f fn j k.running (k.node.symm.trans at_))
+
+/-- Between two machines of the execution the strands hold and wait on what they
+do at the earlier one. -/
+theorem mid_live {t : Strand P} {b : Machine (Point P)} (mid : Mid R sizes u t b)
+    (nd : (b.strands.map (·.id)).Nodup) (live : u.statementsLive) : b.statementsLive := by
+  have there := (live_view (R := R) (sizes := sizes) u).mpr live
+  have object : ∀ o, b.obj? o = (view u).obj? o := by
+    intro o
+    unfold Machine.obj?
+    rw [mid.objects]
+    rfl
+  intro x mem o holds
+  rw [object]
+  have look := strand?_of_nodup nd mem
+  by_cases eq : x.id = t.id
+  · obtain ⟨_, _, _, _, _, turn, _⟩ := mid.turn
+    rw [eq, turn] at look
+    obtain rfl := Option.some.inj look
+    exact there (mapped t) (List.mem_map.mpr ⟨t, List.mem_of_find?_eq_some mid.found, rfl⟩) o holds
+  · rw [mid.others x.id eq] at look
+    exact there x (List.mem_of_find?_eq_some look) o holds
+
+/-- The facts about the objects of an execution hold at the machines of the
+run that reads it. -/
+theorem Ordered.passedFacts (h : Ordered R sizes last)
+    (facts : Reading.PassedFacts R.code R.env R.tc R.pr R.prog R.nodeOf last) (v : Machine (Point P)) :
+    (S).passedFacts v := by
+  intro b at_ _
+  have at_start : Passed R sizes last (Machine.start R.code) := ⟨.refl _, originalPath R sizes h.path⟩
+  have live : b.statementsLive := by
+    have of_view : ∀ {u}, Passed R sizes last u → (view u).statementsLive := fun p =>
+      (live_view _).mpr (facts _ p.reach p.finish).statementsLive
+    rcases at_.last with rfl | ⟨a, src, _, goes⟩
+    · have start := of_view at_start
+      rw [project_start] at start
+      exact start
+    · have goes : schedule R sizes last (Piece R sizes last) a src b := goes
+      rcases goes with ⟨u, w, start, timed, finish, _, rfl, _⟩ | ⟨u, t, w, start, timed, finish, _, _, after, _⟩
+      · exact of_view ⟨start.tail timed, finish⟩
+      · rcases after with rfl | mid
+        · exact of_view ⟨start.tail timed, finish⟩
+        · have p : Passed R sizes last u := ⟨start, .step _ _ _ _ timed.1 finish⟩
+          exact mid_live mid (SeqRun.machinesWellFormed _ _ _ (S) _ at_).1 (facts u p.reach p.finish).statementsLive
+  refine ⟨live, fun s t g fn j running at' => ?_, ?_⟩
+  · obtain ⟨u, _, _, _, _, rfl, p, _⟩ := h.source running
+    exact h.outsideState (facts u p.reach p.finish).outsideState s t g fn j running at'
+  · refine ⟨⟨fun alive calm => ?_, fun s t g fn j running at' => ?_, fun alive calm => ?_⟩, fun alive calm => ?_⟩
+    · obtain ⟨u, rfl, p⟩ := h.boundary at_ calm
+      exact (h.contentsFit p (facts u p.reach p.finish).contents).guardFit alive calm
+    · obtain ⟨u, _, _, _, _, rfl, p, _⟩ := h.source running
+      exact (h.contentsFit p (facts u p.reach p.finish).contents).openFit s t g fn j running at'
+    · obtain ⟨u, rfl, p⟩ := h.boundary at_ calm
+      exact (h.contentsFit p (facts u p.reach p.finish).contents).closeFit alive calm
+    · obtain ⟨u, rfl, p⟩ := h.boundary at_ calm
+      exact (h.contentsFit p (facts u p.reach p.finish).contents).beginType alive calm
+
+theorem Ordered.stateContents (h : Ordered R sizes last) (fit : Reading.StateContentsFit R) :
+    (S).StateContentsFit := by
+  intro b at_
+  have here : ∀ {u}, Passed R sizes last u → (S).StatesFitAt (view u) := fun p =>
+    h.statesFit p (fit _ ⟨p.reach, h.untaken p⟩)
+  refine ⟨fun alive calm => ?_, fun s t g fn j running at' => ?_, fun alive calm => ?_⟩
+  · obtain ⟨u, rfl, p⟩ := h.boundary at_ calm
+    exact (here p).guardFit alive calm
+  · obtain ⟨u, _, _, _, _, rfl, p, _⟩ := h.source running
+    exact (here p).openFit s t g fn j running at'
+  · obtain ⟨u, rfl, p⟩ := h.boundary at_ calm
+    exact (here p).closeFit alive calm
+
+/-! ## The premises that take such facts -/
+
+/-- A header is of the frame's own activation, which its strand waits in. -/
+theorem Ordered.headers (h : Ordered R sizes last) (headers : Reading.HeadersMatchTheirStatements R) :
+    (S).HeadersMatchTheirStatements := by
+  intro v s x g callers o hd seen next fn j c a node at_ calm live found pending md due free frames at' inBody
+  obtain ⟨u, rfl, p⟩ := h.boundary at_ calm
+  unfold project at found
+  rw [lookup] at found
+  cases look : u.strand? s with
+  | none => rw [look] at found; cases found
+  | some st =>
+    rw [look] at found
+    obtain rfl := Option.some.inj found
+    have mem := List.mem_of_find?_eq_some look
+    obtain ⟨stand, go⟩ := h.stood p st mem
+    change mode Point.own st.mode = _ at md
+    cases md' : st.mode with
+    | atomic o' hd' seen' next' =>
+      rw [md'] at md
+      cases md
+      change stack R.nodeOf st.frames = g :: callers at frames
+      cases shape : st.frames with
+      | nil => rw [shape] at frames; cases frames
+      | cons f rest =>
+        have here := (go next' (by rw [md']; rfl) f rest shape).1
+        rw [shape, show stack R.nodeOf (f :: rest) = push R.nodeOf f (stack R.nodeOf rest) from rfl,
+          own_push R.nodeOf f _ here] at frames
+        obtain ⟨rfl, _⟩ := List.cons.inj frames
+        have others : (hd.held o).any (fun i => u.strands.any fun x => x.id != st.id && x.holding.contains i) = false := by
+          rw [← free]
+          refine congrArg (List.any (hd.held o)) (funext fun i => ?_)
+          change _ = (u.strands.map _).any _
+          rw [List.any_map]
+          rfl
+        have real := headers u s st f rest o hd seen next' fn j c a node ⟨p.reach, h.untaken p⟩ live look pending md'
+          due others shape at' inBody
+        have val : (S).val (view u) (own f) = R.val u f :=
+          valuation_project (ofExtra sizes) R.nodeOf R.val u (fun _ _ _ e => by cases e)
+        have types := funext fun store => stackRootTy_keys (n := R.nodeOf) (n' := nodes R.nodeOf) R.prog store rfl
+          (standing_keys R.code stand)
+        refine ⟨real.1, ?_⟩
+        rw [val]
+        rw [show guardRealizes c (S).prog (S).nodeOf (mapped st).frames (R.val u f) (view u).store (own f).act a node =
+          guardRealizes c R.prog R.nodeOf (readFrames R.nodeOf st.frames) (R.val u f) u.store f.readAct a node from ?_]
+        · exact real.2
+        · funext y acc
+          unfold guardRealizes
+          rw [here]
+          have here' := congrFun types u.store
+          cases y with
+          | read =>
+            dsimp only
+            rw [here']
+            rfl
+          | _ => rfl
+    | _ => rw [md'] at md; cases md
+
+/-- The premises of the relation at a machine of the run. -/
+theorem Ordered.runs (h : Ordered R sizes last)
+    (real : Reading.RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    (holds : Reading.ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val)
+    (facts : Reading.PassedFacts R.code R.env R.tc R.pr R.prog R.nodeOf last) {v : Machine (Point P)}
+    {t : Strand (Point P)} {g : Frame (Point P)} {fn j : Nat} (runs : (S).runs v t g fn j) :
+    ∃ u s st f rest gs, v = view u ∧ Passed R sizes last u ∧ Faces R sizes u s t g gs st f rest ∧
+      Reading.Runs R u st f fn j := by
+  obtain ⟨⟨_, _, _, record, race, constants, _⟩, ⟨s, running⟩, at_⟩ := runs
+  obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
+  exact ⟨u, s, st, f, rest, gs, rfl, p, k,
+    ⟨real, holds, ⟨p.reach, h.untaken p⟩, record, race, constants, fun m₀ reach path =>
+      facts m₀ reach (Lineage.append path p.finish)⟩, ⟨s, k.running⟩, k.node.symm.trans at_⟩
+
+/-- A row moves on its edges what its node does. -/
+theorem Ordered.edges (h : Ordered R sizes last)
+    (real : Reading.RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    (holds : Reading.ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val)
+    (facts : Reading.PassedFacts R.code R.env R.tc R.pr R.prog R.nodeOf last) (edges : Reading.EdgeInputs R) :
+    (S).EdgeInputs := by
+  refine ⟨edges.1, fun v t g fn j runs b node body atBody scopes store evs ctl ran => ?_⟩
+  obtain ⟨u, s, st, f, rest, gs, rfl, p, k, there⟩ := h.runs real holds facts runs
+  obtain ⟨ctl, row, rfl⟩ := k.ran ran
+  have fit := edges.2 u st f fn j there b node body atBody scopes store evs ctl row
+  rw [← fit, k.act]
+  change edgeMovesFit R.tc b f.readAct t.reach (Code.rowAt (Program.mk R.code) g.point g.act) g.point u.store _ _ = _
+  rw [k.code, show t.reach = st.reach by rw [k.same]; rfl]
+  unfold edgeMovesFit
+  dsimp only
+  refine congrArg (and _) (congrArg (fun q => List.all _ q) (funext fun x => ?_))
+  obtain ⟨p?, a, i⟩ := x
+  cases p? with
+  | none => rfl
+  | some p =>
+    dsimp only
+    split
+    · have stores := cut (control f.point (saved R.nodeOf f rest)) st.reach f.point g.point i
+        (Code.rowAt R.code f.point f.act) u.store []
+      revert stores
+      generalize execRow st.reach (Row.beforeAccess g.point i _) u.store [] = left
+      generalize execRow st.reach (Row.beforeAccess f.point i _) u.store [] = right
+      intro stores
+      cases left <;> cases right <;> cases stores <;> rfl
+    · rfl
+
+/-! ## The facts of the run at a machine of the execution -/
+
+/-- Facts proved of every run that reads the execution up to a machine hold at
+that machine. -/
+theorem facts_of_runs
+    (rows : ∀ {sizes : Extra}, StepPath (Timed R.code R.env sizes) (Machine.start R.code) last → Ordered R sizes last)
+    (reach : Reaches R.code R.env (Machine.start R.code) last) (limit : NoneTaken last)
+    (states : Reading.StatesFit R.code R.env R.tc R.pr R.prog R.nodeOf last)
+    (facts : ∀ sizes, Ordered R sizes last →
+      (inOrder R sizes last).MachineFacts (project (ofExtra sizes) R.nodeOf last)) :
+    Reading.MachineFacts R.code R.env R.tc R.pr R.prog R.nodeOf last := by
+  obtain ⟨sizes, path⟩ := timedPath (.refl _) reach
+  have h := rows path
+  have known := facts sizes h
+  refine ⟨(live_view last).mp known.statementsLive, fun s st f fn j running at_ => ?_, states,
+    fun live st mem f after o begins => ?_⟩
+  · obtain ⟨rest, frames⟩ := running.2.2.2.2.2
+    obtain ⟨g, gs, runs, k⟩ := h.view_faces h.passed_last running frames
+      (h.speaks_at h.passed_last running frames (by rw [at_]; simp))
+    exact (k.outside (last := last) _ _).symm.trans (known.outsideState s _ g fn j runs (k.node.trans at_))
+  · obtain ⟨pending, md, ⟨rest, frames⟩, evs, hd, q, row⟩ := beginCapture_some begins
+    have running : RunningFrame R.code R.env last st.id st f :=
+      ⟨reach, live, strand?_of_nodup (distinct_of_reaches reach).strands mem, pending, md, rest, frames⟩
+    have top : ∀ {sizes : Extra}, Ordered R sizes last → speaks R.nodeOf f rest := by
+      intro sizes h
+      rcases h.rows last reach limit st.id st f rest running frames with ⟨_, _, _, _, _, at_, _⟩ | ⟨_, _, _, ends⟩
+      · exact h.speaks_at h.passed_last running frames (by rw [at_]; simp)
+      · rw [(MemberControl.handover ends).1] at row
+        cases row
+    have typed : ∀ {sizes : Extra}, Ordered R sizes last → last.walks.any (·.1 == o) = true ∧
+        ∀ t, (inOrder R sizes last).CreatedAs (project (ofExtra sizes) R.nodeOf last) o t →
+          beginAtType R.tc R.prog R.nodeOf (readFrames R.nodeOf st.frames) f after o t = true := by
+      intro sizes h
+      obtain ⟨g, gs, runs, k⟩ := h.view_faces h.passed_last running frames (top h)
+      have ran := k.runs (last := last) row
+      have there := (facts sizes h).contents.beginType live (Ordered.calm_view last) _
+        (List.mem_of_find?_eq_some runs.2.2.1) g after o
+        (beginCapture_of runs.2.2.2.1 runs.2.2.2.2.1 k.reads ran)
+      exact ⟨there.1, fun t made => (k.beginAt after o t).symm.trans (there.2 t made)⟩
+    refine ⟨(typed h).1, fun t made => ?_⟩
+    rcases made with start | ⟨before, next, s', st', f', store, es, kind, w, val, d, n, fn, j, b, node, y, src, run,
+      made, at_, body, atBody, share, key, step, later⟩
+    · exact (typed h).2 t (.inl start)
+    · have reach' := run.1
+      obtain ⟨e₀, tail⟩ := timedPath (reach'.tail (s := .strand s') step) later
+      obtain ⟨e₁, one, keeps₁⟩ := timedStep (src := .strand s') reach' step e₀
+      obtain ⟨e₂, first, keeps₂⟩ := timedBefore (.refl _) reach' e₁
+      have one := keeps₂ _ _ _ (.refl _) one
+      have tail := keeps₂.path (.step _ _ _ _ one.1 (.refl _)) (keeps₁.path (.refl _) tail)
+      have joined : StepPath (Timed R.code R.env e₂) (Machine.start R.code) last := by
+        have join : ∀ {l r t : Machine P}, StepPath (Timed R.code R.env e₂) l r → StepPath (Timed R.code R.env e₂) r t →
+            StepPath (Timed R.code R.env e₂) l t := by
+          intro l r t h
+          induction h with
+          | refl => exact id
+          | step _ _ _ _ head _ more => exact fun h => .step _ _ _ _ head (more h)
+        exact join first (.step _ _ _ _ one tail)
+      have h' := rows joined
+      have p : Passed R e₂ last before := ⟨first, .step _ _ _ _ one.1 later⟩
+      subst key
+      exact (typed h').2 t (h'.created_to_view p run made at_ body atBody share one tail)
+
+end InOrder
+
+end Kernel

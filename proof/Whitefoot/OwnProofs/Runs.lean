@@ -467,7 +467,7 @@ structure StatesFitAt (R : SeqRun C P Ty) (m : Machine P) : Prop where
     rowStateFit (nodeAt? R.tc R.prog R.pr fn j) m.store f.act
       (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true
   /-- A close receives the state at its result's payload type. -/
-  closeFit : m.ended = none → ∀ st ∈ m.strands, deliveredStateFit R.tc R.prog R.nodeOf m st = true
+  closeFit : m.ended = none → R.Calm m → ∀ st ∈ m.strands, deliveredStateFit R.tc R.prog R.nodeOf m st = true
 
 /-- `Kernel.ContentsFit` at a machine of the run. -/
 structure ContentsFit (R : SeqRun C P Ty) (m : Machine P) : Prop extends R.StatesFitAt m where

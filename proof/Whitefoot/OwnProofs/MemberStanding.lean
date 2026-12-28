@@ -319,9 +319,11 @@ private theorem member_calls {b : Body Ty} {fn k : Nat} {node : Node Ty} {f : Fr
         simp [NodeMap.stateNode, none_, after, at_]
       · cases read
 
-/-- While no site has been taken every strand's frames stand. -/
-theorem stood (entry : ∀ a, PointReading.act (Code.entry (P := P) R.code) a = a)
-    (rows : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u → RowsAt R u)
+/-- While no site has been taken every strand's frames stand, where the check of
+a machine's rows may take that the frames there do. -/
+theorem stood_of (entry : ∀ a, PointReading.act (Code.entry (P := P) R.code) a = a)
+    (rows : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u → Stood R.nodeOf R.prog u →
+      RowsAt R u)
     (points : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u → PointsRead R u)
     (reach : Reaches R.code R.env (Machine.start R.code) m) (limit : NoneTaken m) : Stood R.nodeOf R.prog m := by
   refine reaches_invariant (c := R.code) (env := R.env)
@@ -401,7 +403,7 @@ theorem stood (entry : ∀ a, PointReading.act (Code.entry (P := P) R.code) a = 
               (st := { x with steps := x.steps + 1 }) frames run ⟨_, _, _, _, row⟩ (fun a no al => no
                 ⟨by rw [same]; exact al.1, FrameStep.reservedGrow al.2 fun y => Nat.le_of_eq (by rw [same])⟩)
               control y there
-            rcases rows u path before _ _ _ _ runs frames with ⟨fn, j, c, a, node, _, inBody, ok⟩ | ⟨below, tail, rfl, ends⟩
+            rcases rows u path before old _ _ _ _ runs frames with ⟨fn, j, c, a, node, _, inBody, ok⟩ | ⟨below, tail, rfl, ends⟩
             · rw [show R.result u x f = .ok store evs ctl from row] at ok
               obtain ⟨seen, read, _⟩ := checked_control ok
               by_cases group : ∃ ms cells next, ctl = .overlap ms cells next
@@ -540,6 +542,13 @@ theorem stood (entry : ∀ a, PointReading.act (Code.entry (P := P) R.code) a = 
               · rw [md] at e
                 cases e
           · exact no.elim
+
+/-- While no site has been taken every strand's frames stand. -/
+theorem stood (entry : ∀ a, PointReading.act (Code.entry (P := P) R.code) a = a)
+    (rows : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u → RowsAt R u)
+    (points : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u → PointsRead R u)
+    (reach : Reaches R.code R.env (Machine.start R.code) m) (limit : NoneTaken m) : Stood R.nodeOf R.prog m :=
+  stood_of entry (fun u path none_ _ => rows u path none_) points reach limit
 
 /-- A join that waits while no site has been taken has no reduction cells. -/
 theorem joins_plain (rows : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u → RowsAt R u)

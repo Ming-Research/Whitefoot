@@ -25,7 +25,7 @@ local notation "scheduled" => schedule R sizes last pieces
 local notation "S" => run R (ofExtra sizes) (order last) (scheduled)
 
 omit [DecidableEq Ty] in
-private theorem no_extra {u : Machine P} {s t f rest store events ctl}
+theorem no_extra {u : Machine P} {s t f rest store events ctl}
     (runs : RunningFrame R.code R.env u s t f) (frames : t.frames = f :: rest)
     (ran : R.result u t f = .ok store events ctl)
     {b : Body Ty} {fn k node seen}
