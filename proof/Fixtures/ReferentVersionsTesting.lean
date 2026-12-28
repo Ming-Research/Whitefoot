@@ -150,6 +150,19 @@ def agrees (st : State setting) : Bool :=
 #guard !agrees (header setting (fun _ _ => false) start { loop true with
   writes := (loop true).writes.filter fun x => x.1 != "p^" || x.2.word.isSome })
 
+/-! What coverage shows after a write of the part `count` of `q^`. The row's
+observation tells a value of another type, and an observation that ends at a
+sibling does not, so the write has to lie under the row it is typed by
+(`Kernel.ReferentVersions.edit_typed`). -/
+
+def counted (y : Owned) : Option Owned := (stack old 2).setAt [1] (some y)
+def shows (field : String) (w : Option Owned) : Bool :=
+  (observePath setting (fun _ => none) [.field field] [] T.pair w false).all (·.typed)
+
+#guard shows "count" (counted (u 3)) && (counted (u 3)).any (setting.typed · T.pair)
+#guard !shows "count" (counted old) && !(counted old).any (setting.typed · T.pair)
+#guard shows "slots" (counted old)
+
 end Inside
 
 end ReferentVersionsTesting
@@ -333,3 +346,4 @@ end ReferentVersionsTesting.Through
 #print axioms Kernel.ReferentVersions.AtFormals.regions
 #print axioms Kernel.ReferentVersions.other_at_apart
 #print axioms Kernel.ReferentVersions.listed_cut
+#print axioms Kernel.ReferentVersions.edit_typed

@@ -56,6 +56,15 @@ private def source : RangeSource := { root := "a", ref := "suffix", projection :
 #guard source.versionPath none (some (.range parent.run [element 3, element 4]))
   ((element 4).below [2]) == some [1, 2]
 
+-- Offset zero of the suffix reads the parent's second element. The
+-- first element has another type and does not enter the projection.
+private def mixed := Owned.agg false 0 (.ofList [some (.int 8 false 7), some (u64V 9)])
+private def suffix := source.contents none (some (.range parent.run [element 3, element 4]))
+  (some (.range parent.run [element 4])) (some mixed)
+#guard (suffix.bind (·.at? [0])).any fun x => secondCaseTyped x (.owned (.int 64 false))
+#guard (mixed.at? [0]).any fun x => !secondCaseTyped x (.owned (.int 64 false))
+#guard decide (suffix.bind (·.at? [0]) = mixed.at? [1])
+
 example {σ : StateSetting} (laws : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
     (entry : EntryArrival σ sig a) :
     CoversUnder σ (entryRoots σ sig) a (entryValuation σ sig a) :=
@@ -128,19 +137,6 @@ example {derives : State σ → Obligation → Bool} {h : HeaderInfo} {nexts : L
   obtain ⟨u, w, fromHeader, covered, summaries, kept, _⟩ :=
     header_inputs sound arrived apart accepted input available
   exact ⟨u, w, fromHeader, covered, summaries, kept⟩
-
-open HeaderPlaces
-
--- A partial version at the actual input, before overlaying from the store.
-example {h : HeaderInfo} {nexts : List (State σ)} {s : State σ} {r old now : String}
-    {ty : σ.Ty} {x y : Owned} (arrived : ArrivesAtHeader σ st h nexts s a v)
-    (kept : h.keptByNexts st nexts = true) (part : h.takesPart r = true)
-    (first : st.rootVer r = some old) (last : s.rootVer r = some now) (type : st.tyOf old = some ty)
-    (start : contentValue (evalAll σ v st) old = some x)
-    (finish : contentValue (evalAll σ v s) now = some y) :
-    DiffersAt (namedAt σ (h.placesOf r) (st.projectionOf r).isSome ty)
-      (roomsAt σ (h.placesOf r) (st.projectionOf r).isSome ty) x y :=
-  header_input_differs arrived kept part first last type start finish
 
 end MeasureContents
 

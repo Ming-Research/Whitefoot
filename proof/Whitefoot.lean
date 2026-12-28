@@ -172,11 +172,11 @@ import Whitefoot.StateProof.Entry
 import Whitefoot.StateProof.MeasureInputs
 import Whitefoot.DescribeProof.MeasureCalls
 import Whitefoot.DescribeProof.MeasureCuts
-import Whitefoot.DescribeProof.MeasureEdits
 import Whitefoot.DescribeProof.MeasureHeaders
 import Whitefoot.DescribeProof.MeasureReturns
 import Whitefoot.DescribeProof.MeasureActs
 import Whitefoot.DescribeProof.MeasureCallInputs
+import Whitefoot.DescribeProof.MeasureSources
 import Whitefoot.DescribeProof.MeasurePrefixes
 import Whitefoot.DescribeProof.MeasureRanges
 import Whitefoot.DescribeProof.MeasureTransfers
@@ -1840,6 +1840,7 @@ import Whitefoot.DescribeProof.ReferentVersions.Carry
 import Whitefoot.DescribeProof.ReferentVersions.InPlace
 import Whitefoot.DescribeProof.ReferentVersions.Slots
 import Whitefoot.DescribeProof.ReferentVersions.Writes
+import Whitefoot.DescribeProof.ReferentVersions.ObservedEdits
 import Whitefoot.DescribeProof.ReferentVersions.Replacements
 import Whitefoot.DescribeProof.ReferentVersions.Cuts
 import Whitefoot.DescribeProof.ReferentVersions.Agreement
