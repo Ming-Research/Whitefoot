@@ -15,10 +15,10 @@ open StateProof
 
 variable {σ : StateSetting} {idx : String → Option Int} {ty : σ.Ty} {row : RowRegion} {a : Owned}
 
-/-- An observation consisting entirely of ordinary field selections. -/
+/-- An observation consisting of fields and variant payloads. -/
 def FieldsOnly : ObservationPath → Prop
   | [] => True
-  | .field _ :: rest => FieldsOnly rest
+  | .field _ :: rest | .payload _ _ :: rest => FieldsOnly rest
   | _ => False
 
 private theorem fields_typed (laws : StateLaws σ) (idx : String → Option Int) :
@@ -59,7 +59,41 @@ private theorem fields_typed (laws : StateLaws σ) (idx : String → Option Int)
           (Bool.and_eq_true_iff.mp (typed b rfl)).2 walk present
         exact Bool.and_eq_true_iff.mpr ⟨inTypeRange_of_typed laws valid, valid⟩
   | .every :: _, _, _, _, fields, _, _, _ => False.elim fields
-  | .payload _ _ :: _, _, _, _, fields, _, _, _ => False.elim fields
+  | .payload vn f :: rest, base, ty, w, fields, typed, x, mem => by
+    cases variants : σ.variants ty with
+    | none =>
+      rw [observePath] at mem
+      simp only [variants, List.mem_singleton] at mem
+      subst x
+      exact ⟨rfl, rfl⟩
+    | some vs =>
+      cases field : σ.payloadField ty vn f with
+      | none =>
+        rw [observePath] at mem
+        simp only [variants, field, List.mem_singleton] at mem
+        subst x
+        exact ⟨rfl, rfl⟩
+      | some pair =>
+        obtain ⟨k, el⟩ := pair
+        rw [observe_payload idx vn f rest base ty el k vs w variants field, List.mem_cons] at mem
+        rcases mem with rfl | mem
+        · exact ⟨rfl, rfl⟩
+        split at mem
+        · next tag =>
+          refine fields_typed laws idx rest (base ++ [k]) el (w.bind fun b => b.at? [k]) fields ?_ x mem
+          intro child present
+          obtain ⟨b, found, part⟩ := Option.bind_eq_some_iff.mp present
+          have walk : walkPath σ idx b ty [.payload vn f] = some ([k], el) := by
+            rw [found] at tag
+            change (b.tag?.isSome && indexIn vn vs == b.tag?) = true at tag
+            rw [walkPath, variants, field]
+            dsimp only
+            rw [if_pos tag, part]
+            rfl
+          have valid := laws.parts idx b ty [.payload vn f] [k] el child
+            (Bool.and_eq_true_iff.mp (typed b found)).2 walk part
+          exact Bool.and_eq_true_iff.mpr ⟨inTypeRange_of_typed laws valid, valid⟩
+        · cases mem
   | .index _ :: _, _, _, _, fields, _, _, _ => False.elim fields
   | .missing :: _, _, _, _, fields, _, _, _ => False.elim fields
   | .measure _ :: _, _, _, _, fields, _, _, _ => False.elim fields
