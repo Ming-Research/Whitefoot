@@ -1611,6 +1611,8 @@ import Whitefoot.DescribeProof.HeldReferences.Steps
 import Whitefoot.DescribeProof.HeldReferences.Standing
 import Whitefoot.DescribeProof.HeldReferences.ReturnTags
 import Whitefoot.DescribeProof.HeldReferences.CallVersions
+import Whitefoot.DescribeProof.PassedLive
+import Whitefoot.DescribeProof.HeldReferences.Arguments
 import Whitefoot.DescribeProof.HeldReferences.Returns
 import Whitefoot.DescribeProof.Headers.Apart
 import Whitefoot.DescribeProof.Headers.Binder
