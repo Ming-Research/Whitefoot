@@ -175,13 +175,13 @@ agrees outside them. -/
 theorem fresh_closed {c : Ctx Ty} {val : Valuation} {entry now : Store} {act : ActId}
     {refs : List (String × Option Sel)} {p : RPlace Ty} {y : Sel}
     (agree : ∀ r : Root, r.isFrozen = false → rt' r = rt r)
-    (starts : ∀ x, RowTail.startSel c (formationStore entry now act p.root) act refs p = some x → SibsO (some x))
+    (starts : ∀ x, RowOperands.startSel c (formationStore entry now act p.root) act refs p = some x → SibsO (some x))
     (out : y.inFrozen = false) (h : fresh c val entry now rt' act refs p = some y) :
     fresh c val entry now rt act refs p = some y ∧
-      ∀ x, RowTail.startSel c (formationStore entry now act p.root) act refs p = some x → x.inFrozen = false := by
+      ∀ x, RowOperands.startSel c (formationStore entry now act p.root) act refs p = some x → x.inFrozen = false := by
   unfold fresh at h ⊢
-  rw [RowTail.resolve_split] at h ⊢
-  cases start : RowTail.startSel c (formationStore entry now act p.root) act refs p with
+  rw [RowOperands.resolve_split] at h ⊢
+  cases start : RowOperands.startSel c (formationStore entry now act p.root) act refs p with
   | none =>
     rw [start, freshFold_none] at h
     cases h

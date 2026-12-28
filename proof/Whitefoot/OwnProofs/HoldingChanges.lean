@@ -282,12 +282,7 @@ theorem step_holds {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
           simp only [Bool.and_eq_true] at hacts
           have hcm := hacts.2
           have hct : callsTyped tc prog = true := hreal.2.2.2.1
-          have typed : ∀ f' k, node.evs.getLast? = some (.transfer f' k) → f' = fn := by
-            intro f' k hl
-            have hty := (callsTyped_at hct hb (List.mem_of_getElem? hnd) (Ev.mem_of_getLast? hl)).1
-            simp only [evTyped, Bool.and_eq_true, beq_iff_eq] at hty
-            exact hty.1
-          have stays := controlMatches_stays hnd typed hcm
+          have stays := controlMatches_stays hnd hcm
           cases ctl with
           | goto n =>
             have h2 := goto_strands hss
@@ -357,7 +352,11 @@ theorem step_holds {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
             exact HoldingStep.same hst h2 rfl rfl
           | endExecution name args status dest =>
             exact HoldingStep.unchanged hst ((ctlEnd_strands hss).trans hM1s)
-          | _ => exact False.elim stays
+          | tail entry args rel =>
+            have h2 := tail_strands hss
+            rw [hM1s] at h2
+            exact HoldingStep.same hst h2 rfl rfl
+          | overlap | close => exact False.elim stays
     · obtain ⟨st', h2, hid, hres, hred, hwit, hhold, hcp, hrs, hmd, hfr'⟩ :=
         joining_strands hend hs hcomp hexh hp hmode hfr hss
       exact HoldingStep.same hst h2 hid hhold

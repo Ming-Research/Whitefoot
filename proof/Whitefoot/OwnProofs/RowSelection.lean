@@ -166,7 +166,7 @@ theorem guarded (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false) 
     have top : d.f ∈ d.st.frames := by rw [frames]; exact List.mem_cons_self
     have origins := frameStateOrigins atomicStackHolds C P Ty d.R d.m d.strand d.st d.reached d.running.2.1
       d.running.2.2.1 d.f top d.fn d.j d.b d.input d.point d.body d.state
-    rcases origins o (.inl ⟨g, gm, gv, held⟩) with
+    rcases origins o ⟨g, gm, gv, held⟩ with
       ⟨x, label, holds⟩ | recorded
     · have stack := (atomicStackHolds C P Ty d.R d.m d.strand d.st d.reached d.running.2.1
         d.running.2.2.1).1
@@ -463,7 +463,7 @@ theorem frozen_step {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowContext 
       · have sel : held.sel? = some z := by
           rw [eq]
           cases z <;> rfl
-        rw [sel, selFitsExcept_same fun q hq => RowTail.get_congr (kept q (frozen q hq)), ← sel]
+        rw [sel, selFitsExcept_same fun q hq => RowOperands.get_congr (kept q (frozen q hq)), ← sel]
         exact fits.1
       · rcases RowKept.edit_of_advance x.advance with same | ⟨wr, edit, _⟩
         · rw [← same]

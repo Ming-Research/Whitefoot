@@ -1,5 +1,5 @@
 import Whitefoot.OwnProofs.RowBinding
-import Whitefoot.OwnProofs.RowTailSelections
+import Whitefoot.OwnProofs.RowOperands
 
 /-!
 # A location in a frozen value selects the same after a write [SHARE-1, REF-2]
@@ -12,7 +12,7 @@ location, and every step past it stays in frozen values (`located_kept`).
 
 namespace Kernel.FrozenLocations
 
-open Joins RowTail
+open Joins RowOperands
 
 section
 variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {s u : Store} {act : ActId}

@@ -11,7 +11,7 @@ type (`handleHead`), so it is unchanged by a step that keeps these
 -/
 
 namespace Kernel
-namespace RowTail
+namespace RowOperands
 
 theorem get_congr {s u : Store} {p : Place} (h : s.root? p.root = u.root? p.root) :
     s.get? p = u.get? p := by
@@ -50,7 +50,7 @@ theorem storageAt_congr {Ty : Type} {tc : TypeCells Ty} {s u : Store} {rt rt' : 
   unfold RowEdit.storageAt
   rw [addressTy_congr h ht]
 
-end RowTail
+end RowOperands
 
 namespace RowEdit
 
@@ -129,7 +129,7 @@ theorem handleHead_kept {q : Place} (value : u.get? q = s.get? q)
 /-- What a recorded place gives reads the store at the place's root. -/
 theorem handleHead_root {q : Place} (root : u.root? q.root = s.root? q.root) (type : rt' q.root = rt q.root) :
     handleHead tc u rt' q = handleHead tc s rt q :=
-  handleHead_kept (RowTail.get_congr root) (RowTail.addressTy_congr root type)
+  handleHead_kept (RowOperands.get_congr root) (RowOperands.addressTy_congr root type)
 
 /-- A write of a root that is no frozen value keeps every frozen value. -/
 theorem frozen_setRoot {r : Root} (nf : r.isFrozen = false) (v : Option Held) :
@@ -303,7 +303,7 @@ end RowEdit
 section
 variable {Ty : Type}
 
-namespace RowTail
+namespace RowOperands
 
 /-- Where the resolution of a written place starts: the selection its
 reference variable holds, an earlier binding of the node first, or its root's. -/
@@ -336,7 +336,7 @@ theorem resolve_split (step : Sel → StepR Ty → Option Sel) (c : Ctx Ty) (st 
       all_goals rfl
   all_goals rfl
 
-end RowTail
+end RowOperands
 
 /-- A location up to its handle starts where the location does. -/
 theorem Loc.handle_root {Ty : Type} {l k : Loc Ty} (h : l.handlePart = some k) : k.known.root = l.known.root := by
@@ -445,14 +445,14 @@ theorem RowRun.storage_after (d : RowRun C P Ty) {s : Store} {prior : List RowEv
     (nf : q.root.isFrozen = false) : RowEdit.storageAt d.R.tc s (d.typesAfter s prior p) q =
       RowEdit.storageAt d.R.tc s (d.R.rootTy d.st.frames s) q := by
   unfold RowEdit.storageAt
-  rw [RowTail.addressTy_congr rfl (d.typesAfter_of nf)]
+  rw [RowOperands.addressTy_congr rfl (d.typesAfter_of nf)]
 
 /-- The place of an edit is judged at the declared types: no edit is in a
 frozen value [SHARE-1]. -/
 theorem RowAccess.edit_address {d : RowRun C P Ty} (x : RowAccess d) (nr : x.access.kind ≠ .read) (p : RPlace Ty) :
     RowEdit.addressTy d.R.tc x.before (d.typesAfter x.before x.prior p) x.access.place =
       RowEdit.addressTy d.R.tc x.before (d.R.rootTy d.st.frames x.before) x.access.place :=
-  RowTail.addressTy_congr rfl (d.typesAfter_of (x.unfrozen nr))
+  RowOperands.addressTy_congr rfl (d.typesAfter_of (x.unfrozen nr))
 
 /-- A type read under the place an access edits, at the types its written
 place reaches, is the one read at the declared types. -/
@@ -460,7 +460,7 @@ theorem RowAccess.typed_under {d : RowRun C P Ty} (x : RowAccess d) (nr : x.acce
     {q : Place} {t : Ty} (root : q.root = x.access.place.root)
     (typed : RowEdit.addressTy d.R.tc x.before (d.typesAfter x.before x.prior p) q = some t) :
     RowEdit.addressTy d.R.tc x.before (d.R.rootTy d.st.frames x.before) q = some t :=
-  (RowTail.addressTy_congr rfl (d.typesAfter_of (by rw [root]; exact x.unfrozen nr))).symm.trans typed
+  (RowOperands.addressTy_congr rfl (d.typesAfter_of (by rw [root]; exact x.unfrozen nr))).symm.trans typed
 
 end
 

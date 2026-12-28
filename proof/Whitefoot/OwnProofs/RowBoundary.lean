@@ -256,7 +256,7 @@ theorem start_filled (d : RowContext C P Ty) {h : Holder Ty}
       (by simp [Body.isOwn, declared])
     have agree := d.agrees
     simp only [frameAgrees, fitsIn, Bool.and_eq_true] at agree
-    have bound := List.all_eq_true.mp agree.1.1.1.1.1 n live
+    have bound := List.all_eq_true.mp agree.1.1.1.1 n live
     have fitT : holdsFitExcept d.R.tc d.m.store u (Place.binding d.f.act n) [] = true := by
       simpa only [declared] using bound
     exact whole u hu (by rw [root]; exact fitT)
@@ -371,8 +371,7 @@ theorem bound_sound (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty
       exact .inr ⟨held, frozen, rest.1, rest.2.2 frozen.inside⟩
   intro held targets root places
   rcases (rowPrefixBindings C P Ty d).1.2 x _ ts support record with
-    transfer | atomic | ⟨pre', e', post', i, name, split', slot, hroot, source⟩
-  · simp [d.source_not_transfer user ts support] at transfer
+    atomic | ⟨pre', e', post', i, name, split', slot, hroot, source⟩
   · obtain ⟨z, q, g, last, _⟩ := atomicBindMatches_root atomic
     have begins : d.node.beginsAtomic = true := List.any_eq_true.mpr ⟨_, Ev.mem_of_getLast? last, rfl⟩
     obtain ⟨o, rfl, rfl⟩ := RowOccupied.atomic_shape atomic

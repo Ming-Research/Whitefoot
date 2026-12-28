@@ -915,7 +915,6 @@ def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnReject
     let names := scopes.flatten
     (((st.invalidate c (.scopeEnd names) "its root left scope")).exit names, scopeExitRejections c st names)
   | .branch p => (st, (accessRejection c st p).toList)
-  | .transfer _ _ => (st, [])
   | .start _ args _ => useLeaves c st args
   | .join => (st, [])
   | .joinOne x | .input x _ => ((writeEffect c st (wholeOf x)).bind x, [])
@@ -1560,7 +1559,7 @@ def writesFrozen (prog : OwnProgram Ty) (st : AState Ty) (e : Ev Ty) : Bool :=
   | .call f args _ _ _ => passed f args 0
   | .pop p _ => through p
   | .init .. | .read _ | .formRef .. | .formRange .. | .formEntries .. | .test .. | .selectRef .. | .select ..
-  | .destructure .. | .ret .. | .storeRef .. | .share .. | .scopeExit _ | .branch _ | .transfer .. | .start ..
+  | .destructure .. | .ret .. | .storeRef .. | .share .. | .scopeExit _ | .branch _ | .start ..
   | .join | .joinOne _ | .handle .. | .atomicBegin .. | .atomicEnd _ | .input .. | .close .. => false
 
 -- spec TYPE-2 295ad915c2692abb

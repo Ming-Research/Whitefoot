@@ -372,7 +372,7 @@ theorem stack_shares (h : R.StepFrom m s st m') :
         rw [L.taken]
         exact List.all_eq_true.mpr fun z hz =>
           List.all_eq_true.mp (StackOrder.passedOutsideAt reach g.act) z (List.mem_filter.mp hz).1
-      have away := RowTail.anchor_outside outside before sel x
+      have away := RowOperands.anchor_outside outside before sel x
       rw [types, arg_moved (u := m'.store) (s := mid) rfl (by
         rw [L.set]
         exact Store.root?_setRoot_other _ _ (by cases z <;> exact away))]

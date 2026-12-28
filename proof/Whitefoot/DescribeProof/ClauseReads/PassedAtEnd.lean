@@ -95,12 +95,8 @@ theorem call_sides (h : DescribePremises w permits src env start received) {made
   letI := R.bodyTypes src
   obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of owned running row
   obtain ⟨_, fa, e, ws, _, _, enter, last, called, _⟩ := callEdge at'.atNode at'.control
-  have ordinary := SharesKept.ordinary_of owned at' fun callee i eq => by
-    rw [last] at eq
-    rw [Option.some.inj eq] at called
-    simp [Ev.callee] at called
   let d : RowDone (Started SiteCode) SourcePt R.BodyTy :=
-    SharesKept.contextOf owned agreed running stack row at' ordinary
+    SharesKept.contextOf owned agreed running stack row at'
   obtain ⟨_, fa', cb, _, _, enter', body, _⟩ := rowCallArguments d rfl
   obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj (enter.symm.trans enter'))
   obtain ⟨⟨act, bound⟩, call⟩ := d.checkedCall rfl last called body
@@ -145,7 +141,9 @@ ended. -/
 theorem read_passed (h : DescribePremises w permits src env start received)
     (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {act : ActId}
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k)
+    {s : StrandId} {act : ActId}
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
     {store : Store} {events : List RowEvent} {entry resume : SourcePt} {passed : List (String × Held)}
     {dests : List Place}
@@ -225,7 +223,7 @@ theorem read_passed (h : DescribePremises w permits src env start received)
   obtain rfl : v = v' := Option.some.inj ((bound.lookup given).symm.trans (bound.lookup one))
   obtain ⟨ts, targets⟩ := Option.isSome_iff_exists.1 refers'
   subst position
-  have done := passed_to_end h free ex row ends at_ caller atNode last called callee inBody two targets read
+  have done := passed_to_end h free ex direct row ends at_ caller atNode last called callee inBody two targets read
   have own : ((R.setting src).referent ty).bind (R.ownType src) = some p.type :=
     decls u.root ty p.type .ref rooted (StructuralRow.param_decl bound.distinct (List.mem_of_getElem? inBody))
   rw [referent] at own

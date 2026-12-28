@@ -810,7 +810,7 @@ the walk starts there where it starts at the call, is checked there, and a
 place it leaves by a step, it leaves there too. -/
 def Replayed (r : RowDone C P Ty) (val : Valuation) (rt : Root → Option Ty) (s u : Store) (p : RPlace Ty)
     (y : Sel) : Prop :=
-  ∃ x, RowTail.startSel r.context u r.f.act [] p = some x ∧ RowTail.startSel r.context s r.f.act [] p = some x ∧
+  ∃ x, RowOperands.startSel r.context u r.f.act [] p = some x ∧ RowOperands.startSel r.context s r.f.act [] p = some x ∧
     (writtenSteps r.context p).2.foldl (fun (o : Option Sel) a => o.bind fun w =>
       RowEdit.freshStep r.R.tc val s rt w a) (some x) = some y ∧
     ∀ (front rest : List (StepR Ty)) (q : Place), (writtenSteps r.context p).2 = front ++ rest →
@@ -840,8 +840,8 @@ theorem Evaluation.direct (e : Evaluation r rt i j k s now u) (law : LawfulCells
   have written : (writtenSteps r.context p).2 = p.steps := by
     unfold writtenSteps
     rw [none_]
-  have start (st : Store) : RowTail.startSel r.context st r.f.act [] p = some x := by
-    unfold RowTail.startSel
+  have start (st : Store) : RowOperands.startSel r.context st r.f.act [] p = some x := by
+    unfold RowOperands.startSel
     rw [none_]
     exact root st
   refine ⟨eq, path.steps, path.checked (p := ⟨p.root, []⟩) ⟨root s, rfl, rfl, rfl, fun _ _ _ _ no => by cases no⟩,
@@ -850,7 +850,7 @@ theorem Evaluation.direct (e : Evaluation r rt i j k s now u) (law : LawfulCells
   exact e.crossing law (cut ▸ nd) (cut ▸ fresh) (cut ▸ finalSel) mid
 
 omit [DecidableEq Ty] in
-private theorem held_start (tc : TypeCells Ty) (val : Valuation) (rt : Root → Option Ty) (act : ActId)
+theorem held_start (tc : TypeCells Ty) (val : Valuation) (rt : Root → Option Ty) (act : ActId)
     (held : (s.root? (.binding act name)).bind Held.sel? = some x) :
     Checked tc val s rt act ⟨.binding name, [.deref]⟩ x := by
   refine ⟨?_, rfl, rfl, rfl, fun n _ _ _ no => by
@@ -901,10 +901,10 @@ theorem Evaluation.through (e : Evaluation r rt i j k s now u) (law : LawfulCell
       by rw [written]; exact path.fresh, fun front rest q cut mid => ?_⟩
     · simp only [resolveFormation, resolvePlaceWith, hr, ↓reduceIte, List.lookup, before]
       exact path.steps
-    · unfold RowTail.startSel
+    · unfold RowOperands.startSel
       rw [holder]
       exact he
-    · unfold RowTail.startSel
+    · unfold RowOperands.startSel
       rw [holder]
       exact before
     · rw [written] at cut

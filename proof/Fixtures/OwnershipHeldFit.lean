@@ -1177,9 +1177,7 @@ def takeKeepsLength : Lowered :=
 /-! ### What a node writes into its temporaries (#1637)
 
 An assignment keeps the value it displaces in a temporary, a consuming arm or
-destructuring each field `..` covers, a self-tail call each argument, and the
-self transfer moves each argument from its temporary into the parameter. The
-control releases the first two, and the next activation owns the last. Each
+destructuring each field `..` covers, which the control releases. Each
 program below is patched so that its code writes another value of the same
 type there. -/
 
@@ -1212,16 +1210,6 @@ def coveredByCode (patched : Bool) : Lowered :=
         nd [retStatus 0] []] }],
     patch := if patched then [((0, 1), otherBoxAt (coverName 0 0) (boxed (u 1)))] else [] }
 
-/-- `releasingTransfer`, whose self-tail call passes the box of 3. -/
-def preparedByCode (patched : Bool) : Lowered :=
-  { releasingTransfer with
-    patch := if patched then [((1, 2), otherBoxAt (tempName "arg" 1) (boxed (u 3)))] else [] }
-
-/-- `releasingTransfer`, whose transfer moves the box of 3 into `left`. -/
-def transferredByCode (patched : Bool) : Lowered :=
-  { releasingTransfer with
-    patch := if patched then [((1, 3), otherBoxAt "left" (boxed (u 3)))] else [] }
-
 /-- An owned selection of variant `variant` of an `Either` that holds `v`,
 its arm covering the field with `..`, or binding it as `w` where `bound`. -/
 def selectedByCode (variant : Nat) (v : Owned) (bound : Bool := false) : Lowered :=
@@ -1243,13 +1231,11 @@ def binderByCode : Lowered :=
       | _, _, _ => h) id)] }
 
 #eval expectEq "values a node writes into its temporaries: premises, first unrealized step, exit, findings"
-  ([displacedByCode, coveredByCode, preparedByCode, transferredByCode].flatMap fun L => [false, true].map fun k =>
+  ([displacedByCode, coveredByCode].flatMap fun L => [false, true].map fun k =>
     let r := checkRun (L k)
     (premisesHold (L k), firstUnrealized (L k), r.exit, r.rowStatements))
   [(true, none, some 0, []), (true, some "function 0 node 1: what it writes", some 0, []),
-   (true, none, some 0, []), (true, some "function 0 node 1: what it writes", some 0, []),
-   (true, none, some 0, []), (true, some "function 1 node 2: what it writes", some 0, []),
-   (true, none, some 0, []), (true, some "function 1 node 3: what it writes", some 0, [])]
+   (true, none, some 0, []), (true, some "function 0 node 1: what it writes", some 0, [])]
 
 -- An arm that binds nothing writes the part it covers, which no check of
 -- what the step leaves reads, so only the operand's tag tells the variant.

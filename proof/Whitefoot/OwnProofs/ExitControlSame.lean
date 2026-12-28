@@ -5,7 +5,7 @@ import Whitefoot.OwnProofs.StackOrder
 # What the control a row ends with leaves of a root (#1584)
 
 Each control writes the places it names and begins or ends the activations it
-names: a call or a start begins a fresh activation, a return ends the
+names: a call, a self-tail transfer or a start begins a fresh activation, a return ends the
 running one and writes the saved destinations, a creation or a further handle
 writes its binding, and the other controls write no store. A root that is none of
 these activations' keeps what it holds if each written place spares it
@@ -15,7 +15,7 @@ these activations' keeps what it holds if each written place spares it
 namespace Kernel
 namespace ControlSame
 
-open RootKept StoreSame
+open RootKept StoreSame Strands
 
 variable {P : Type} {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P}
   {callers : List (Frame P)} {accs : List Access} {eff e : List Effect}
@@ -87,6 +87,14 @@ theorem call_same {entry resume : P} {args : List (String × Held)} {dests : Lis
   simp only [applyControl] at h
   cases h
   simp only [setStrand_store, setCounts_store, Machine.emit_store]
+  exact bindArgs_same _ _ _ hr
+
+/-- A self-tail transfer begins a fresh activation. -/
+theorem tail_same {entry : P} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))} {r : Root}
+    (h : applyControl env m1 st f callers (.tail entry args rel) accs eff = .next m₂ e)
+    (hr : ∀ y, r ≠ Root.binding (f.origin, (m1.counts f.origin).acts) y) :
+    Same r m1.store m₂.store := by
+  rw [tail_store h]
   exact bindArgs_same _ _ _ hr
 
 /-- A start begins the started strand's first activation. -/

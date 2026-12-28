@@ -165,77 +165,6 @@ theorem frozen_kept {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : L
 
 /-! ## The key sets a place inherits, and the selecting set itself -/
 
-/-- A typed place rooted at a binding names a declared one. -/
-theorem typed_user {p : RPlace Ty} {t : Ty} (typed : d.b.placeTy d.R.tc p = some t) {x : String}
-    (root : p.root = .binding x) : machineName x = false := by
-  unfold Body.placeTy at typed
-  simp only [root] at typed
-  cases hd : d.b.decl? x with
-  | none => simp [hd] at typed
-  | some m => exact RowTail.decl_not_machine d.toRowRun hd
-
-omit [DecidableEq Ty] in
-/-- A place through a reference variable stands on what the variable does. -/
-theorem supports_through {a : AState Ty} {c : Ctx Ty} {p : RPlace Ty} {r : String} {g : Holder Ty}
-    (hh : holderOf c p = some r) (hf : a.holders.find? (·.name == r) = some g) {k : Loc Ty} (hk : k ∈ g.supports) :
-    k ∈ supportsOf a p := by
-  obtain ⟨rest, rfl, _⟩ := RowBinding.holder_shape hh
-  have sets : (dependenciesOf a ⟨.binding r, .deref :: rest⟩).map (·.selector) = g.dependencies.map (·.selector) := by
-    simp only [dependenciesOf, hf, List.map_map]
-    rfl
-  unfold supportsOf
-  rw [sets]
-  rcases List.mem_append.mp hk with set | part
-  · exact List.mem_append_left _ set
-  obtain ⟨l, hl, part⟩ := List.mem_filterMap.mp part
-  refine List.mem_append_right _ ?_
-  rcases List.mem_append.mp hl with target | set
-  · refine List.mem_filterMap.mpr ⟨l.extend rest, List.mem_append_left _ ?_, FrozenBindings.handlePart_extend rest part⟩
-    simp only [resolve, hf]
-    exact List.mem_map_of_mem target
-  · exact List.mem_filterMap.mpr ⟨l, List.mem_append_right _ set, part⟩
-
-omit [DecidableEq Ty] in
-/-- A holder whose targets are a place's locations and that keeps the place's
-key sets stands on what the place does. -/
-theorem supports_formed {a : AState Ty} {p : RPlace Ty} {h : Holder Ty} (targets : h.targets = resolve a p)
-    (deps : ∀ P, HasSet P (dependenciesOf a p) → HasSet P h.dependencies) {k : Loc Ty} (hk : k ∈ supportsOf a p) :
-    k ∈ h.supports := by
-  have sets : ∀ l ∈ (dependenciesOf a p).map (·.selector), l ∈ h.dependencies.map (·.selector) := by
-    intro l hl
-    obtain ⟨dep, mem, rfl⟩ := List.mem_map.mp hl
-    obtain ⟨dep', mem', eq⟩ := deps (· = dep.selector) ⟨dep, mem, rfl⟩
-    exact List.mem_map.mpr ⟨dep', mem', eq⟩
-  rcases List.mem_append.mp hk with set | part
-  · exact List.mem_append_left _ (sets k set)
-  obtain ⟨l, hl, part⟩ := List.mem_filterMap.mp part
-  refine List.mem_append_right _ (List.mem_filterMap.mpr ⟨l, ?_, part⟩)
-  rw [targets]
-  exact (List.mem_append.mp hl).elim (List.mem_append_left _) fun set => List.mem_append_right _ (sets l set)
-
-omit [DecidableEq Ty] in
-/-- A holder that keeps the locations and key sets of a place among its own
-key sets stands on what the place does. -/
-theorem supports_keys {a : AState Ty} {p : RPlace Ty} {h : Holder Ty}
-    (deps : ∀ P, Has P (resolve a p) ∨ HasSet P (dependenciesOf a p) → HasSet P h.dependencies) {k : Loc Ty}
-    (hk : k ∈ supportsOf a p) : k ∈ h.supports := by
-  have sets : ∀ l, l ∈ resolve a p ∨ l ∈ (dependenciesOf a p).map (·.selector) →
-      l ∈ h.dependencies.map (·.selector) := by
-    intro l hl
-    obtain ⟨dep', mem', eq⟩ := deps (· = l) (hl.imp (fun mem => ⟨l, mem, rfl⟩) fun mem => by
-      obtain ⟨dep, mem, eq⟩ := List.mem_map.mp mem
-      exact ⟨dep, mem, eq⟩)
-    exact List.mem_map.mpr ⟨dep', mem', eq⟩
-  rcases List.mem_append.mp hk with set | part
-  · exact List.mem_append_left _ (sets k (.inr set))
-  obtain ⟨l, hl, part⟩ := List.mem_filterMap.mp part
-  exact List.mem_append_right _
-    (List.mem_filterMap.mpr ⟨l, List.mem_append_right _ (sets l (List.mem_append.mp hl)), part⟩)
-
-theorem Depends.imp {s : Store} {ks ks' : List (Loc Ty)} {q : Place} (h : Depends d G s ks q)
-    (sub : ∀ k ∈ ks, k ∈ ks') : Depends d G s ks' q :=
-  Or.imp id (Or.imp id fun ⟨k, hk, at'⟩ => ⟨k, sub k hk, at'⟩) h
-
 /-- Each key set a place inherits at an event boundary is an argument's or is
 selected by a dependency of the place. -/
 theorem inherited {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : List RowEvent}
@@ -325,13 +254,13 @@ theorem selecting_key {pre post : List (Ev Ty)} {y : String} {m keys : RPlace Ty
   obtain ⟨t, placed, isSet, fresh, typed⟩ := d.toRowRun.keys_checked events boundary set
   obtain ⟨l, hl, selected, known, bases⟩ := RowBinding.selecting_location boundary he
     (shared_of_witnesses atBoundary) (show y ∈ (Ev.formEntries y m keys i).boundRefs by simp [Ev.boundRefs])
-    (fun x root => typed_user placed root) set fresh nf (FirstEvent.formation checked)
+    set fresh (FirstEvent.formation checked)
   have good := RowEdit.prefix_good (d := d.toRowRun) hp
   have paths := good.resolve (c := d.context) (p := keys)
     (by simpa using RowBinding.fresh_suffix fresh) trivial access l hl
   have named := node_named_place he hk
   have plain := SelectorIdentities.resolved (RowKeyEdits.prefix_separate d.toRowRun hp) named l hl
-  refine ⟨l, hl, resolved_state hp (RowTail.place_not_state d.toRowRun he hk) hl, d.R.val d.m d.f,
+  refine ⟨l, hl, resolved_state hp (RowOperands.place_not_state d.toRowRun he hk) hl, d.R.val d.m d.f,
     fun _ _ => rfl, reads_iff.mpr ⟨?_, ?_, selected.holds, known, ?_, ?_⟩⟩
   · exact FrozenBindings.placed_of (fun mem => paths.known _ mem rfl) paths.knownParts
   · rintro a id suf _ rfl
@@ -495,7 +424,7 @@ theorem bound_keyed {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior l
         ((RowEdit.prefix_good (d := d.toRowRun) boundary.1).resolve (c := d.context) (by simpa using ndk) trivial access)
         (SelectorIdentities.resolved (RowKeyEdits.prefix_separate d.toRowRun boundary.1)
           (SelectorIdentities.headName_place (RowKeyEdits.node_named d.toRowRun _ he) hk))
-        (fun l hl => resolved_state boundary.1 (RowTail.place_not_state d.toRowRun he hk) hl) set freshK cross
+        (fun l hl => resolved_state boundary.1 (RowOperands.place_not_state d.toRowRun he hk) hl) set freshK cross
       exact .inr (.inr ⟨k, supports_keys kept hk, selects⟩)
     · cases nf : q.root.isFrozen with
       | true => exact .inl nf
@@ -559,53 +488,30 @@ theorem event_keyed {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior l
       intro n hn eq
       rw [eq, RowBinding.binding_untyped (d := d) he hn] at ht
       simp at ht
-    have param : ∀ z, rootSel u d.f.act (.refParam z) = rootSel s d.f.act (.refParam z) := by
-      intro z
-      have unchanged := kept (.binding d.f.act (entryName z)) (by
-        intro n hn eq
-        obtain ⟨t, decl⟩ := RowBinding.binding_declared (d := d.toRowRun) he hn
-        have user := RowTail.decl_not_machine d.toRowRun decl
-        rw [← (Root.binding.inj eq).2, Creation.entry_machine] at user
-        cases user)
-      simp only [rootSel, unchanged]
-    have moved {k : Loc Ty} (state : k.stateIn d.b) {v : Valuation} {q : Place}
-        (reads : Reads d.R.tc v s (d.R.rootTy d.st.frames s) d.f.act G q k) :
-        Reads d.R.tc v u (d.R.rootTy d.st.frames u) d.f.act G q k := by
-      have start : rootSel u d.f.act k.known.root = rootSel s d.f.act k.known.root := by
-        cases hr : k.known.root with
-        | refParam z => exact param z
-        | state z =>
-          have binder := state z hr
-          have unchanged := kept (.binding d.f.act z) (by
-            intro n hn eq
-            have same := (Root.binding.inj eq).2
-            exact RowBinding.binder_not_atomic (d := d) he hn (same ▸ binder))
-          simp only [rootSel, unchanged]
-        | binding _ => rfl
-        | constant _ => rfl
-      rw [types]
-      exact RowKeyEdits.reads_store same start (RowKeyEdits.reads_outside reads fun _ => rfl) reads
-    have nonempty : ∃ t, t ∈ h.targets :=
-      holder_nonempty after.1 (by rw [input]; exact member) bound
-    obtain ⟨keysOf, frozenOf⟩ := bound_keyed events boundary after atBoundary keyed member bound nonempty root
-    refine ⟨fun q hq => Or.imp id (Or.imp id ?_) (keysOf q hq), fun inside ref => ?_⟩
-    · rintro ⟨k, hk, state, v, vals, reads⟩
-      exact ⟨k, hk, state, v, vals, reads_iff.mpr (moved state (reads_iff.mp reads))⟩
-    · have hp : pre ++ [e] <+: d.node.evs := after.1
-      have frozenS := RowEdit.prefix_frozen (Classical.choose_spec boundary.2.2).1
-      have frozenU := RowEdit.prefix_frozen (Classical.choose_spec after.2.2).1
-      refine FrozenBindings.frozenAt_kept (RowBinding.boundary_ranges boundary)
-        (RowEdit.frozen_root (frozenU.trans frozenS.symm)) param
-        (fun l hl mem => ((RowEdit.prefix_good (d := d.toRowRun) hp).holders.paths h
-          (by rw [input]; exact member) l hl).known _ mem rfl)
-        (fun k _ state q _ reads handle => ⟨moved state reads, ?_, ?_⟩) (frozenOf inside ref)
-      · rw [types, RowBinding.address_eq same]
-        exact handle
-      · obtain ⟨t, typed, _⟩ := RowKeyEdits.reads_typed reads
-        refine RowTail.get_congr (same q.root ?_)
-        cases ht : d.R.rootTy d.st.frames s q.root with
-        | none => simp [RowEdit.addressTy, ht] at typed
-        | some _ => rfl
+    refine (bound_depends events boundary atBoundary keyed member bound ⟨w'.loc, hw'.1.2.2.1⟩ hq).imp id ?_
+    rintro ⟨k, hk, state, v, vals, reads⟩
+    have start : rootSel u d.f.act k.selector.known.root = rootSel s d.f.act k.selector.known.root := by
+      cases hr : k.selector.known.root with
+      | refParam z =>
+        have unchanged := kept (.binding d.f.act (entryName z)) (by
+          intro n hn eq
+          obtain ⟨t, decl⟩ := RowBinding.binding_declared (d := d.toRowRun) he hn
+          have user := RowOperands.decl_not_machine d.toRowRun decl
+          rw [← (Root.binding.inj eq).2, Creation.entry_machine] at user
+          cases user)
+        simp only [rootSel, unchanged]
+      | state z =>
+        have binder := state z hr
+        have unchanged := kept (.binding d.f.act z) (by
+          intro n hn eq
+          have same := (Root.binding.inj eq).2
+          exact RowBinding.binder_not_atomic (d := d) he hn (same ▸ binder))
+        simp only [rootSel, unchanged]
+      | binding _ => rfl
+      | constant _ => rfl
+    refine ⟨k, hk, state, v, vals, reads_iff.mpr ?_⟩
+    rw [types]
+    exact RowKeyEdits.reads_store same start (reads_iff.mp reads)
   · have free : h.name ∉ refWrites e := by
       intro hit
       rcases StateLanding.refWrites_mem hit with m | ⟨p, g, eq⟩
@@ -752,7 +658,7 @@ theorem begin_reads {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
   obtain ⟨z, start, lies⟩ := known_start (RowKeyEdits.deref_free reads.known) (fun _ hz => start_rooted wf hz)
     reads.selects (q0 := q) (.inl (List.mem_singleton_self q))
   have lies := lies q (.inl (List.mem_singleton_self q)) nf
-  refine ⟨RowKeyEdits.reads_on wf nf (roots _ ne) types ?_ reads, ?_, RowTail.get_congr (roots _ ne)⟩
+  refine ⟨RowKeyEdits.reads_on wf nf (roots _ ne) types ?_ reads, ?_, RowOperands.get_congr (roots _ ne)⟩
   · cases hr : k.known.root with
     | binding x => rfl
     | constant c => rfl
@@ -765,7 +671,7 @@ theorem begin_reads {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
       · cases start
         exact stateless _ lies
       · cases start
-  · exact RowTail.addressTy_congr (roots _ ne) types
+  · exact RowOperands.addressTy_congr (roots _ ne) types
 
 /-- A begin keeps the location that leads a valid reference into a frozen
 value. -/

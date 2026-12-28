@@ -6,7 +6,7 @@ import Whitefoot.OwnProofs.ReleaseOwners
 import Whitefoot.OwnProofs.RowKept
 import Whitefoot.OwnProofs.RowPrefixReferences
 import Whitefoot.OwnProofs.RowShares
-import Whitefoot.OwnProofs.RowTailSelections
+import Whitefoot.OwnProofs.RowOperands
 import Whitefoot.OwnProofs.StateLanding
 
 /-!
@@ -130,7 +130,7 @@ omit [DecidableEq Ty] in
 position in both or in neither. -/
 theorem wordPos_root {tc : TypeCells Ty} {s u : Store} {rt : Root → Option Ty} {q : Place}
     (h : s.root? q.root = u.root? q.root) : RowEdit.wordPos tc s rt q = RowEdit.wordPos tc u rt q :=
-  wordPos_congr fun _ root => RowTail.addressTy_congr (by rw [root]; exact h) rfl
+  wordPos_congr fun _ root => RowOperands.addressTy_congr (by rw [root]; exact h) rfl
 
 /-- An argument for a written parameter selects no descriptor word: its steps
 are checked in the store `now`, and in the store `s` at the start of its event,
@@ -168,7 +168,7 @@ theorem RowDone.argument_strict (d : RowDone C P Ty) {pre post : List (Ev Ty)} {
   have ranges : rangesWellFormed now = true := (Bool.and_eq_true_iff.mp
     (show (passedRefsOutside now d.f.act && rangesWellFormed now) = true from wf)).2
   have plain := d.argument_plain split passes actual param written
-  have nd := RowTail.fresh_noDeref fresh
+  have nd := RowOperands.fresh_noDeref fresh
   have marked := RowBinding.source_marked (c := d.context) (val := d.R.val d.m d.f) (act := d.f.act)
     shared (RowBinding.boundary_ranges cut) ?_ valid nd root ?_ ?_ fresh
     ((RowEdit.wordPos_root (d.typesIn_of nf)).trans word) ?_ here
@@ -183,8 +183,8 @@ theorem RowDone.argument_strict (d : RowDone C P Ty) {pre post : List (Ev Ty)} {
         rw [stored]
         cases z <;> rfl
       unfold resolveFormation at formed
-      rw [RowTail.resolve_split] at formed
-      simp only [RowTail.startSel, hh, List.lookup, start] at formed
+      rw [RowOperands.resolve_split] at formed
+      simp only [RowOperands.startSel, hh, List.lookup, start] at formed
       have there := RowComparison.formation_frozen (RowBinding.boundary_ranges cut) nd
         (RowComparison.stored_sibs (RowBinding.boundary_ranges cut) start) inside formed
       rw [show (Sel.one q).inFrozen = false from nf] at there
@@ -201,62 +201,7 @@ theorem RowDone.argument_strict (d : RowDone C P Ty) {pre post : List (Ev Ty)} {
     exact RowBinding.boundary_lookup (d := d.toRowContext) cut (by rw [stored]; cases z <;> rfl)
   · intro name hh nil
     unfold resolveFormation at formed
-    rw [RowTail.resolve_split, nil, List.foldl_nil] at formed
-    simpa only [RowTail.startSel, hh, List.lookup] using formed
-
-/-- What a self-call passes for a parameter is what the parameter may receive
-in the store the row leaves. -/
-theorem RowDone.tailArgumentPlaced (d : RowDone C P Ty) {pre post : List (Ev Ty)} {fn : Nat}
-    {args : List (Arg Ty)} {writes : List (RPlace Ty)} {dest : List String} {s : Store}
-    {prior : List RowEvent} (split : d.node.evs = pre ++ .call fn args writes dest true :: post)
-    (cut : d.boundary pre s prior) {i : Nat} {x : String} {t : Ty} (param : d.b.params[i]? = some (x, t, .ref)) :
-    ∃ v sel, d.store.root? (.binding d.f.act (tempName "arg" i)) = some v ∧ v.sel? = some sel ∧
-      argPlaced d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b x t sel = true := by
-  obtain ⟨_, selected⟩ := rowTailSelections C P Ty d pre fn args writes dest post s prior split cut
-  obtain ⟨p, v, sel, actual, stored, held, formed, _, valid, placed, now, _, _, atNow, fresh, _⟩ :=
-    selected i x t param
-  refine ⟨v, sel, stored, held, ?_⟩
-  cases side : sel.inFrozen with
-  | true => exact Bool.or_eq_true_iff.mpr (.inl side)
-  | false =>
-  have placed := placed.resolve_left (by rw [side]; exact Bool.false_ne_true)
-  refine Bool.or_eq_true_iff.mpr (.inr ?_)
-  cases written : d.b.writesParam x with
-  | false => exact Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr ⟨by simp, placed⟩))
-  | true =>
-    refine Bool.or_eq_true_iff.mpr (.inl ?_)
-    cases sel with
-    | elems b es => rwa [selectionPlaced_elems] at placed
-    | one q =>
-      rcases selectionPlaced_one.mp placed with typed | ⟨_, word⟩
-      · simp [RowEdit.selectionTyped, typed]
-      exfalso
-      have mem : Ev.call fn args writes dest true ∈ d.node.evs := by rw [split]; simp
-      obtain ⟨rfl, _⟩ := RowTail.call_typed d.toRowContext mem
-      have exits := (RowTail.tail_split (post := post) (e := .call d.fn args writes dest true) rfl pre
-        (by rw [← split]; exact StateLanding.tail_ends d.toRowWhole)).2
-      have total := RowTail.tail_total d.toRowContext split exits
-      have takeLe := RowTail.flatMap_take_le (RowTail.argAccesses d.widths d.context (d.captures pre).input) args i
-      have bound : (d.captures pre).accesses +
-          ((args.take i).flatMap (RowTail.argAccesses d.widths d.context (d.captures pre).input)).length ≤
-            (RowEvent.accesses d.events).length := by
-        rw [total, RowTail.call_accesses, List.length_append]
-        omega
-      have start := (d.toRowRun.position_of_boundary pre s prior cut).2.2.2.1
-      have final := RowPrefixReferencesProof.final_snapshot d.toRowContext
-      have early := RowTail.agree_between d.toRowContext split total (Nat.le_refl _) (Nat.le_add_right _ _) bound start atNow
-      have late := RowTail.agree_between d.toRowContext split total (Nat.le_add_right _ _) bound (Nat.le_refl _) atNow final
-      obtain ⟨_, _, wfEnd⟩ := rowPrefixReferences C P Ty d.toRowContext (rowPrefixBindings C P Ty d.toRowContext).1
-      have outside : passedRefsOutside d.store d.f.act = true :=
-        (Bool.and_eq_true_iff.mp (show (passedRefsOutside d.store d.f.act && rangesWellFormed d.store) = true from wfEnd)).1
-      have away : ∀ y, q.root ≠ .binding d.f.act y :=
-        RowTail.anchor_outside (x := .one q) outside stored held
-      have strict := d.argument_strict split (.inl ⟨d.fn, writes, dest, true, rfl, rfl, d.body⟩) actual param
-        written cut valid bound atNow fresh side formed fun word => by
-          rw [RowTail.rootTy_agree d.toRowContext early, wordPos_root (early _ fun y _ => away y)]
-          exact word
-      rw [RowTail.rootTy_agree d.toRowContext late, wordPos_root (late _ fun y _ => away y)] at strict
-      rw [strict] at word
-      cases word
+    rw [RowOperands.resolve_split, nil, List.foldl_nil] at formed
+    simpa only [RowOperands.startSel, hh, List.lookup] using formed
 
 end Kernel

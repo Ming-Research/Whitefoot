@@ -1113,8 +1113,9 @@ the same events, leaves every place apart from the cell the same, and leaves
 the cell as its family says (`Family.Leaves`). Of a family of cells it varies
 one cell at a time. It is a fact of the code, not
 of one execution: it runs a member apart from the execution that reaches its
-site. For `SiteCode`, `siteCode_cellsAccumulate` proves this because its
-sites list no cells. -/
+site. For `SiteCode` it is owed (#2186): `siteCode_touchesAccumulate` gives
+which statements touch a listed cell, and `follow_runs` compares the runs once
+each step is known to be one of those or to touch none. -/
 def CellsAccumulate {C P : Type} [Code C P] (c : C) (T : Place → Owned → Prop) : Prop :=
   ∀ (env : Env) (m m₀ m₁ m₂ : Machine P) (st st₁ : Strand P) (f g : Frame P)
       (callers rest : List (Frame P)) (s' : Store) (accs : List RowEvent)
@@ -1203,8 +1204,8 @@ reaching `m` passes, is of a lawful family at its type's values and holds, as
 the strand that reaches the site reaches it, a value of that type (part L3). An
 element of a family may hold nothing: the row need not know which elements an
 array has (`MemberSite.Uses`).
-`siteCode_cellsLawfulIn` proves this for every `SiteCode` by the absence
-of listed cells. -/
+For `SiteCode` it is owed (#2186); the laws of each listed cell's family are
+proved (`Varied.family_lawful`). -/
 def CellsLawfulIn {C P : Type} [Code C P] (c : C) (T : Place → Owned → Prop) (env : Env)
     (m : Machine P) : Prop :=
   ∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (s' : Store)

@@ -9,7 +9,7 @@ import Whitefoot.OwnProofs.Strands
 invariant for atomic statements needs from it: the control's continuation is
 an edge of the node's own function (`EdgeTo`), and the node's last event
 neither begins nor ends a statement unless the control is the begin's or the
-end's (`LastPlain`). A self transfer goes to the first node of the function.
+end's (`LastPlain`).
 -/
 
 namespace Kernel
@@ -50,9 +50,7 @@ def entersFn (f : Nat) : Ev Ty → Prop
 
 /-- What a control `controlMatches` admits says of the edge it takes. -/
 def ControlEdge (nodeOf : NodeMap P Ty) (fn : Nat) (node : Node Ty) : Control P → Prop
-  | .goto n => LastPlain node ∧
-    ((∃ f k, node.evs.getLast? = some (Ev.transfer f k) ∧ nodeOf n = some (fn, 0)) ∨
-      EdgeTo nodeOf fn node n)
+  | .goto n => LastPlain node ∧ EdgeTo nodeOf fn node n
   | .scopeExit _ _ n => LastPlain node ∧ EdgeTo nodeOf fn node n
   | .call entry _ _ resume => LastPlain node ∧
     (∃ f e, node.evs.getLast? = some e ∧ entersFn f e ∧ nodeOf entry = some (f, 0)) ∧
@@ -71,6 +69,7 @@ def ControlEdge (nodeOf : NodeMap P Ty) (fn : Nat) (node : Node Ty) : Control P 
   | .input _ n => LastPlain node ∧ EdgeTo nodeOf fn node n
   | .host _ _ _ _ _ n => LastPlain node ∧ EdgeTo nodeOf fn node n
   | .endExecution .. => LastPlain node
+  | .tail entry _ _ => node.evs.any Ev.isTailCall = true ∧ nodeOf entry = some (fn, 0)
   | _ => False
 
 omit [DecidableEq Ty] in
@@ -85,7 +84,6 @@ theorem controlMatches_edge {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 : AState Ty} {node : Node Ty}
     {store : Store} {act : ActId} {ctl : Control P}
     (hnd : cx.body.nodes[cx.node]? = some node)
-    (typed : ∀ f k, node.evs.getLast? = some (.transfer f k) → f = fn)
     (h : controlMatches cx fn prog nodeOf val st0 node.evs store act ctl = true) :
     ControlEdge nodeOf fn node ctl := by
   have h0 := h
@@ -108,37 +106,16 @@ theorem controlMatches_edge {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
   case endExecution name args status dest =>
     obtain ⟨_, _, _, _, hl, _⟩ := controlMatches_end h0
     exact LastPlain.of_eq hl (fun _ _ _ h' => by cases h') (fun _ h' => by cases h')
+  case tail entry args rel => exact ⟨(controlMatches_tail h0).1, (controlMatches_tail h0).2.1⟩
   case goto n =>
-    show LastPlain node ∧
-      ((∃ f k, node.evs.getLast? = some (Ev.transfer f k) ∧ nodeOf n = some (fn, 0)) ∨
-        EdgeTo nodeOf fn node n)
+    show LastPlain node ∧ EdgeTo nodeOf fn node n
     simp only [Bool.and_eq_true] at h
-    obtain ⟨_, h2⟩ := h
-    cases hl : node.evs.getLast? with
-    | none =>
-      simp only [hl] at h2
-      replace h2 := (Bool.and_eq_true_iff.mp h2).2
-      rcases hn : nodeOf n with _ | ⟨f', k⟩
-      · simp [hn] at h2
-      · simp only [hn, Bool.and_eq_true, beq_iff_eq] at h2
-        exact ⟨LastPlain.of_eq hl (fun _ _ _ h' => by cases h') (fun _ h' => by cases h'),
-          .inr (edgeTo_of_next hn h2.1 h2.2)⟩
-    | some e =>
-      cases e
-      case transfer f k =>
-        simp only [hl, beq_iff_eq] at h2
-        exact ⟨LastPlain.of_eq hl (fun _ _ _ h' => by cases h') (fun _ h' => by cases h'),
-          .inl ⟨f, k, rfl, by rw [h2, typed f k hl]⟩⟩
-      case atomicBegin x hp gd => simp [hl, Ev.goesOn, Ev.endsStep] at h2
-      case atomicEnd x => simp [hl, Ev.goesOn, Ev.endsStep] at h2
-      all_goals
-        simp only [hl] at h2
-        replace h2 := (Bool.and_eq_true_iff.mp h2).2
-        rcases hn : nodeOf n with _ | ⟨f', k⟩
-        · simp [hn] at h2
-        · simp only [hn, Bool.and_eq_true, beq_iff_eq] at h2
-          exact ⟨LastPlain.of_eq hl (fun _ _ _ h' => by cases h') (fun _ h' => by cases h'),
-            .inr (edgeTo_of_next hn h2.1 h2.2)⟩
+    obtain ⟨_, ⟨hgo, _⟩, h3⟩ := h
+    refine ⟨LastPlain.of_goesOn hgo, ?_⟩
+    rcases hn : nodeOf n with _ | ⟨f', k⟩
+    · simp [hn] at h3
+    · simp only [hn, Bool.and_eq_true, beq_iff_eq] at h3
+      exact edgeTo_of_next hn h3.1 h3.2
   case scopeExit es rs n =>
     show LastPlain node ∧ EdgeTo nodeOf fn node n
     simp only [Bool.and_eq_true] at h

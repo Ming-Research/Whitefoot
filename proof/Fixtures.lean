@@ -83,6 +83,8 @@ import Fixtures.FirstCaseDivision
 import Fixtures.OverlapCase
 import Fixtures.OverlapArguments
 import Fixtures.MemberProbe
+import Fixtures.CellControls
+import Fixtures.StatementCover
 import Fixtures.SiteStates
 import Fixtures.DerivedSites
 import Fixtures.SiteCertificates
@@ -208,6 +210,7 @@ import Fixtures.OwnershipTargets
 import Fixtures.ExchangeRuns
 import Fixtures.ExchangeTargets
 import Fixtures.OwnershipPayloadWrites
+import Fixtures.CallKeepsReads
 import Fixtures.LoweringWalks
 import Fixtures.OwnershipStrands
 import Fixtures.OwnershipAtomic
@@ -436,6 +439,7 @@ import Fixtures.HostWritesPassed
 import Fixtures.FormedTypes
 import Fixtures.HandleTypes
 import Fixtures.FrozenContents
+import Fixtures.TailTransfers
 import Fixtures.ReferentTypes
 import Fixtures.ReplacedSlots
 import Fixtures.WordReferents

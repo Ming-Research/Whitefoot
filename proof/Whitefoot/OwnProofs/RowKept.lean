@@ -1123,8 +1123,8 @@ theorem entry_placed {b : Body Ty} {act : ActId} {name : String} {u : Ty}
     ∃ ty, typedAt tc s rt ty q = true ∨ (b.writesParam name = false ∧ wordTyped tc s rt ty q = true) := by
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp param
   have ok := List.all_eq_true.mp entries i (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
-  simp only [hi, row, Bool.not_true, Bool.false_or, Bool.and_eq_true] at ok
-  rcases Bool.or_eq_true_iff.mp ok.1 with typed | word
+  simp only [hi, row, Bool.not_true, Bool.false_or] at ok
+  rcases Bool.or_eq_true_iff.mp ok with typed | word
   case inr =>
     obtain ⟨unwritten, word⟩ := Bool.and_eq_true_iff.mp word
     obtain ⟨p, ks, root, word⟩ := bindingWord_iff.mp word
@@ -1769,7 +1769,7 @@ theorem classify (x : RowAccess d.toRowRun) (matched : x.Matched)
         obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp base
         have ht : RowEdit.storageAt d.R.tc x.before (d.R.rootTy d.st.frames x.before) q = some t := by
           simp only [Place.below, List.dropLast_concat] at ht
-          refine (RowTail.storageAt_congr rfl (d.typesAfter_of (s := x.before) (prior := x.prior)
+          refine (RowOperands.storageAt_congr rfl (d.typesAfter_of (s := x.before) (prior := x.prior)
             (p := ⟨root, ys ++ [(StepR.measure Layout.len : StepR Ty)]⟩) ?_)).symm.trans ht
           rw [show q.root = x.access.place.root by rw [place]; rfl]
           exact x.unfrozen rd

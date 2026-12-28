@@ -414,7 +414,7 @@ private theorem take_clear {d : RowRun C P Ty} (k : RowAccess d) {sa : SAccess T
   obtain ⟨t, addr⟩ := addr
   suffices ∃ w, v = .owned w by
     obtain ⟨w, rfl⟩ := this
-    exact ⟨w, t, get, (RowTail.addressTy_congr rfl (by rw [here, types])).trans addr⟩
+    exact ⟨w, t, get, (RowOperands.addressTy_congr rfl (by rw [here, types])).trans addr⟩
   unfold Store.get? at get
   split at get
   · contradiction

@@ -304,9 +304,31 @@ theorem own_step (reach : R.Reached m) (history : R.AgreedRun m) (found : m.stra
           exact .inr ⟨first, List.mem_cons_self, consumes⟩
         · exact .inl (List.mem_append_right _ mem)
     | drop a =>
-      have none_ : st.frames = [] := origin.1
-      rw [frames] at none_
-      cases none_
+      -- the activation a self-tail transfer replaced: the strand runs on in the one it entered
+      obtain ⟨X, e, same, stack, ⟨pend, mode'⟩, after⟩ := OwedRetire.drop_step_shape step found due
+      obtain ⟨new, trace, kinds⟩ := OtherSteps.emit_appends m s (activationEnd m a)
+      have dropped : m'.store = m.store.dropActivation a := by
+        rw [after]
+        show (m.emit s (activationEnd m a)).store.dropActivation a = _
+        rw [Machine.emit_store]
+      refine ⟨X, ?_, mode'.trans mode, stack.trans frames, fun r => ⟨?_, fun walk mem => .inl ?_⟩, new, ?_,
+        fun x hx q ts b kind => ?_, fun p walk mem => ?_⟩
+      · rw [after]
+        exact set _ _ _ (by rw [Machine.dropActivation_strands, Machine.emit_strands]) same
+      · rw [dropped]
+        cases now : (m.store.dropActivation a).root? r with
+        | none => exact .inl rfl
+        | some x => exact .inr (.inl (Store.root?_of_dropActivation now))
+      · rw [pend]
+        exact (List.mem_cons.mp mem).resolve_left nofun
+      · rw [after]
+        exact trace
+      · obtain ⟨roots, eq⟩ := activationEnd_scope (kinds x hx)
+        rw [kind] at eq
+        cases eq
+      · rcases List.mem_cons.mp mem with eq | mem
+        · cases eq
+        · exact .inl (by rw [pend]; exact mem)
 
 omit [DecidableEq Ty] in
 /-- The host gives an outcome only to a strand that waits for one. -/

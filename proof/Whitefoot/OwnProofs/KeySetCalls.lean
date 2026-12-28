@@ -2,7 +2,7 @@ import Whitefoot.OwnProofs.Narrowing
 import Whitefoot.OwnProofs.RowCreate
 import Whitefoot.OwnProofs.RowKeySets
 import Whitefoot.OwnProofs.RowOwners
-import Whitefoot.OwnProofs.RowTailSelections
+import Whitefoot.OwnProofs.RowOperands
 import Whitefoot.OwnProofs.WriteSource
 import Whitefoot.OwnProofs.WrittenUnfrozen
 
@@ -23,10 +23,8 @@ set of an argument is one of two:
 * one a dependency of the analysis selects. The call's judgment of the two
   locations then holds of the two places (`RowComparison.compare`).
 
-`argument_missed` states this for one argument and one written place. Of a
-self-tail call it gives what the argument temporaries hold
-(`tail_keys_apart`), and `RowDone.calleeKeysApart` gives what an ordinary
-call passes to its callee.
+`argument_missed` states this for one argument and one written place, and
+`RowDone.calleeKeysApart` gives what a call passes to its callee.
 -/
 
 namespace Kernel.KeySetCalls
@@ -145,7 +143,7 @@ theorem argument_keyed
     refine Or.inr (Or.inr ⟨k, List.mem_append_right _
       (List.mem_filterMap.mpr ⟨l, List.mem_append_left _ hl, hk⟩), fun n root => ?_,
       d.R.val d.m d.f, KeyVals.refl _, KeySets.reads_iff.mpr reads⟩)
-    exact resolved_state (d := d.toRowContext) hp (RowTail.place_not_state d.toRowRun mem place) hl n
+    exact resolved_state (d := d.toRowContext) hp (RowOperands.place_not_state d.toRowRun mem place) hl n
       ((Loc.handle_root hk).symm.trans root)
 
 /-- A place a `writes` entry of the callee's row selects at a call covers no
@@ -220,91 +218,6 @@ theorem entries_same (d : RowDone C P Ty) : ∀ n,
     (fun _ => rfl) (fun x before name => (RowPrefixReferencesProof.entry_binding d.toRowContext x name).trans (before name))
     d.finalBoundary
 
-/-- `typed_direct` of a call's typed arguments. -/
-theorem argument_direct {tc : TypeCells Ty} {b cb : Body Ty} {args : List (Arg Ty)}
-    (typed : argsTyped tc b cb args 0 = true) {i : Nat} {p : RPlace Ty} (actual : args[i]? = some (.ref p))
-    {x : String} {t : Ty} (param : cb.params[i]? = some (x, t, .ref)) : ∀ y, p.root ≠ .refParam y := by
-  simp only [argsTyped, Bool.and_eq_true, Nat.add_zero] at typed
-  have one := List.all_eq_true.mp typed.2 i (List.mem_range.mpr (List.getElem?_eq_some_iff.mp actual).1)
-  simp only [actual, param, Bool.and_eq_true] at one
-  exact typed_direct one.1.1.1.1
-
-/-- What a row that ends in a self-tail call leaves in the argument
-temporaries: the places the next activation may write through them cover no key
-set of an argument. -/
-theorem tail_keys_apart (d : RowDone C P Ty) (tail : d.node.evs.any Ev.isTailCall = true) :
-    argumentKeysApart d.store d.b d.f.act := by
-  obtain ⟨⟨st0, args⟩, ta⟩ := StateLanding.tail_some d.context d.node.evs d.input tail
-  obtain ⟨pre, fn, writes, dest, post, events, _⟩ := StateLanding.tail_at d.context d.node.evs d.input ta
-  have mem : Ev.call fn args writes dest true ∈ d.node.evs := by rw [events]; simp
-  obtain ⟨self, typed⟩ := StateLanding.call_typed d.toRowWhole mem
-  subst self
-  have noBegin : ∀ e ∈ d.node.evs, ∀ n p guard, e ≠ .atomicBegin n p guard := by
-    intro e he n p guard eq
-    subst eq
-    rw [d.toRowRun.atomic_only he] at mem
-    simp at mem
-  obtain ⟨s, prior, cut⟩ := (rowPrefixPositions C P Ty d).1 pre ⟨_, events.symm⟩
-  obtain ⟨G, shared⟩ := d.shared
-  have targets := d.sharedAtBoundary RowShares.rowBoundaryWitnesses shared.1 cut
-  have good := RowEdit.prefix_good (d := d.toRowRun) cut.1
-  obtain ⟨_, selected⟩ := rowTailSelections C P Ty d pre d.fn args writes dest post s prior events cut
-  have called : (Ev.call d.fn args writes dest true).calledRow d.R.prog = some (substRow d.b args 0, writes) := by
-    simp [Ev.calledRow, d.body]
-  intro z key e he cat j u declared q hq
-  obtain ⟨p, w, sel, operand, stored, holds, formed, nd', valid', _, _, _, _, _, _, _, _, stop, held, _⟩ :=
-    selected j _ u declared
-  rw [stored] at hq
-  -- What the next activation may write lies under what this one may.
-  obtain ⟨r, hr, wr, y, hy, cover⟩ : ∃ r ∈ d.b.row, r.cat = .writes ∧
-      ∃ y ∈ heldRowPlaces r.path (d.m.store.root? (.binding d.f.act (entryName r.path.param))),
-        y.covers q = true := by
-    obtain ⟨ts, places⟩ : ∃ ts, w.targets = some ts := by
-      cases w with
-      | owned => cases holds
-      | ref => exact ⟨_, rfl⟩
-      | range => exact ⟨_, rfl⟩
-    exact CallScope.prepared_under d.toRowWhole he cat declared places stored
-      (RowPrefixReferencesProof.temporary_recorded (d := d.toRowContext) d.savedSelections d.stepChecks.1 events operand
-        ta (Creation.argument_name j) stop held places) hq
-  have nf : q.root.isFrozen = false := by
-    rw [ov_frozen_covers cover]
-    exact d.toRowContext.entry_unfrozen hr wr hy
-  have clear : ∀ z, EntryKey d.m.store d.b d.f.act z → q.covers z = false := by
-    intro z entry
-    have miss := (shared.2.2 z entry).2 r hr wr y hy
-    cases hit : q.covers z with
-    | false => rfl
-    | true =>
-      rw [ov_covers_trans cover hit] at miss
-      cases miss
-  obtain ⟨sibs, located⟩ := RowComparison.operand (c := d.context) (p := p) good targets
-    (RowBinding.boundary_ranges cut) nd' valid' formed
-  obtain ⟨l, hl, base⟩ := located ((RowComparison.row_side holds sibs hq).symm.trans nf)
-  change q ∈ ((rowSels e.path.steps w.sel?).map Sel.places).getD [] at hq
-  rw [holds] at hq
-  cases below : rowSels e.path.steps (some sel) with
-  | none => simp [below] at hq
-  | some end' =>
-    have left := base.extend (s := e.path.steps.map RowStep.toStepR) (by
-      intro mem
-      obtain ⟨step, _, eq⟩ := List.mem_map.mp mem
-      cases step <;> cases eq) ((RowComparison.stepsFrom_row _ _ _ _ _).trans (rowReach_of_sels below))
-    have within : l.extend (e.path.steps.map RowStep.toStepR) ∈ resolve (d.captures pre).input (e.path.subst p) := by
-      rw [RowComparison.resolve_row_subst]
-      exact List.mem_map_of_mem hl
-    have written : (j, RowCat.writes, e.path.subst p) ∈ substRow d.b args 0 :=
-      cat ▸ substRow_mem (off := 0) operand declared he rfl
-    have inside : q ∈ end'.places := by simpa [below] using hq
-    rcases key with ⟨x, hx, v, get, hz⟩ | ⟨i, x, t, v, param, root, hz⟩
-    · exact clear z ⟨x, hx, v, (entries_same d _).symm.trans get, hz⟩
-    · obtain ⟨a, v', _, actual, root', _, _, nd, _, _, now, _, _, _, _, _, _, _, _, keys, fresh, types⟩ :=
-        selected i x t param
-      obtain rfl : v' = v := Option.some.inj (root'.symm.trans root)
-      exact argument_missed shared noBegin events cut
-        (List.mem_filterMap.mpr ⟨_, List.mem_of_getElem? actual, rfl⟩) (argument_direct typed actual param) nd
-        (fun r nf => (d.typesIn_of nf).trans (congrFun types r)) fresh called written within left inside nf clear
-        (keys z hz)
 
 end
 

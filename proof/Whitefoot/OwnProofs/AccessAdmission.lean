@@ -44,15 +44,15 @@ theorem reach_root {z : Sel} {q : Place} (h : q ∈ z.reach) :
 /-- A state one of a valid holder's targets lies in at a boundary has an
 origin: an entry binding names it, or it is the open statement's, reached
 through a target of the holder. -/
-theorem holder_src (S : CutRow.Standing d pre) (ordinary : d.node.transfers = false) {g : Holder Ty}
+theorem holder_src (S : CutRow.Standing d pre) {g : Holder Ty}
     (mem : g ∈ (d.after pre).holders) (valid : g.invalid = none) {o : ObjId}
     (here : ExitFacts.holdsState d.store d.f.act g.name o) : StateLanding.Src S.row.toRowRun g.targets [] o := by
-  have ref : d.b.isRef g.name = true := (d.inv ordinary ⟨S.e :: S.post, S.split.symm⟩).declared g mem
+  have ref : d.b.isRef g.name = true := (d.inv ⟨S.e :: S.post, S.split.symm⟩).declared g mem
   have user : machineName g.name = false := by
     unfold Body.isRef at ref
     cases found : d.b.decl? g.name with
     | none => simp [found] at ref
-    | some m => exact RowTail.decl_not_machine S.row.toRowRun found
+    | some m => exact RowOperands.decl_not_machine S.row.toRowRun found
   obtain ⟨callers, stack⟩ := d.running.2.2.2.2.2
   have tin : StateLanding.TrackedIn S.row.toRowRun :=
     StateHeld.tracked_in atomicStackHolds d.reached d.running stack d.fn d.j d.b d.input d.point d.body d.state
@@ -61,10 +61,10 @@ theorem holder_src (S : CutRow.Standing d pre) (ordinary : d.node.transfers = fa
     rw [S.state]
     exact mem
   · intro p gs at_
-    have goes := S.goes (x := .atomicBegin g.name p gs) at_
+    have goes := S.goes (.atomicBegin g.name p gs) at_
     simp [Ev.endsStep] at goes
   · obtain ⟨held, ts, root, rest⟩ := here
-    exact ⟨held, ts, (S.kept.stores.root _ (CutRow.Standing.named_lasting d user)).trans root, rest⟩
+    exact ⟨held, ts, root, rest⟩
 
 /-- The strand holds the object of a state with an origin. -/
 theorem src_holding (S : CutRow.Standing d pre) {ts : List (Loc Ty)} {ds : List (SelectionDep Ty)} {o : ObjId}
@@ -90,7 +90,7 @@ theorem stores_unfrozen {path₁ : RowPrefix d.st.reach (Code.rowAt d.R.code d.f
     (stored : l.stored d.R.tc (d.R.val d.m d.f) (formationStore d.m.store d.store d.f.act l.known.root) d.f.act W =
       true) : W.root.isFrozen = false := by
   rcases WriteSource.location_source S.row.toRowRun (st := formationStore d.m.store d.store d.f.act l.known.root)
-    under stored (fun name eq => by rw [eq]; exact RowTail.rootSel_formationStore _ _ _ _) with
+    under stored (fun name eq => by rw [eq]; exact RowOperands.rootSel_formationStore _ _ _ _) with
     ⟨e, mem, writes, z, hz, cover⟩ | ⟨y, _, root⟩ | ⟨y, o, _, root, _⟩
   · rw [ov_frozen_covers cover]
     exact S.row.entry_unfrozen mem writes hz
@@ -100,11 +100,10 @@ theorem stores_unfrozen {path₁ : RowPrefix d.st.reach (Code.rowAt d.R.code d.f
     rfl
 
 section Cut
-variable (ordinary : d.node.transfers = false)
-  (path₁ : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row₁ s₁ acc₁)
+variable (path₁ : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row₁ s₁ acc₁)
   (S : CutRow.Standing (d.cut path₁) pre) (B : (d.cut path₁).Boundary pre)
   (refs : ∀ x, d.b.isRef x = true → d.store.root? (.binding d.f.act x) = s₁.root? (.binding d.f.act x))
-include ordinary S B refs
+include S B refs
 
 /-- A state a resolution inside an event finds a valid reference variable
 selecting has an origin, and the root of what it reaches has a type but in a
@@ -122,7 +121,7 @@ theorem state_src {x : String} (valid : FirstEvent.Valid (d.after pre).holders x
   rcases B.held g mem ok with ⟨w, selected, qualified, _⟩ | ⟨held, root, into, _, present, _⟩
   rotate_left
   · have now : d.store.root? (.binding d.f.act g.name) = some held :=
-      (refs _ ((d.inv ordinary inside).declared g mem)).trans root
+      (refs _ ((d.inv inside).declared g mem)).trans root
     obtain ⟨z0, eq, frozen⟩ := RowBinding.frozen_start into
     have sel : held.sel? = some z0 := by rw [eq]; cases z0 <;> rfl
     obtain rfl : z = z0 := held_chosen d now sel hz
@@ -141,7 +140,7 @@ theorem state_src {x : String} (valid : FirstEvent.Valid (d.after pre).holders x
   obtain ⟨root, places, _⟩ := selectedIn_iff.mp selected
   have root : s₁.root? (.binding d.f.act g.name) = some w.held := root
   have now : d.store.root? (.binding d.f.act g.name) = some w.held :=
-    (refs _ ((d.inv ordinary inside).declared g mem)).trans root
+    (refs _ ((d.inv inside).declared g mem)).trans root
   obtain ⟨z0, sel⟩ : ∃ z0, w.held.sel? = some z0 := by
     cases h : w.held with
     | owned v => rw [h] at places; cases places
@@ -154,14 +153,14 @@ theorem state_src {x : String} (valid : FirstEvent.Valid (d.after pre).holders x
     · obtain ⟨_, ⟨frozen, _⟩ | ⟨v, placed, _⟩⟩ := S.holder_fit B mem ok root targets hq
       · exact .inl frozen
       · exact .inr placed.rooted
-    · exact holder_src S ordinary mem ok ⟨w.held, _, root, targets, .inl ⟨q, hq, at_⟩⟩
+    · exact holder_src S mem ok ⟨w.held, _, root, targets, .inl ⟨q, hq, at_⟩⟩
   · have base : w.held.base = some b := based.trans hb
     refine ⟨?_, fun o at_ => ⟨g, found, ?_⟩⟩
     · obtain ⟨t, storage⟩ := (RowEditAccess.targets_typed (h := g) places qualified).2 b base
       rw [same]
       refine .inr ?_
       exact RowFormedStep.PlaceAt.rooted (.inl (RowEdit.storage_facts storage).1)
-    · exact holder_src S ordinary mem ok ⟨w.held, _, root, targets, .inr ⟨b, base, same.symm.trans at_⟩⟩
+    · exact holder_src S mem ok ⟨w.held, _, root, targets, .inr ⟨b, base, same.symm.trans at_⟩⟩
 
 /-- The strand may read a place the reads of `p` reach, where the reference
 variables they go through are valid. -/
@@ -180,7 +179,7 @@ theorem read_admitted {p : RPlace Ty} (valid : ∀ x, Through d.context p x → 
   · simp [root, kind]
   rotate_left
   · exact readable inside
-  · obtain ⟨inside | ⟨T, ty⟩, src⟩ := state_src ordinary path₁ S B refs (valid x through) hz hq
+  · obtain ⟨inside | ⟨T, ty⟩, src⟩ := state_src path₁ S B refs (valid x through) hz hq
     · exact readable (by rw [root]; exact inside)
     cases at_ : a.place.root with
     | binding => rfl
@@ -214,7 +213,7 @@ theorem write_admitted (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = t
   have strand : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
   -- where the matched location comes from
   have source := WriteSource.location_source S.row.toRowRun (st := formationStore d.m.store d.store d.f.act l.known.root)
-    under stored (fun name eq => by rw [eq]; exact RowTail.rootSel_formationStore _ _ _ _)
+    under stored (fun name eq => by rw [eq]; exact RowOperands.rootSel_formationStore _ _ _ _)
   unfold Access.admitted
   cases at_ : a.place.root with
   | binding => rfl
@@ -228,7 +227,7 @@ theorem write_admitted (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = t
     rcases origin with ⟨x, root⟩ | ⟨x, _, root⟩ | ⟨x, z, through, hz, q, hq, root⟩ | inside
     · cases at_.symm.trans root
     · cases at_.symm.trans root
-    · obtain ⟨inside | ⟨T, ty⟩, _⟩ := state_src ordinary path₁ S B refs (valid x through) hz hq
+    · obtain ⟨inside | ⟨T, ty⟩, _⟩ := state_src path₁ S B refs (valid x through) hz hq
       · rw [← root, at_] at inside
         cases inside
       rw [← root, at_] at ty
@@ -246,7 +245,7 @@ theorem write_admitted (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = t
       cases inside
     · cases at_.symm.trans root
     · cases at_.symm.trans root
-    obtain ⟨_, src⟩ := state_src ordinary path₁ S B refs (valid x through) hz hq
+    obtain ⟨_, src⟩ := state_src path₁ S B refs (valid x through) hz hq
     obtain ⟨g, found, src⟩ := src o (root.symm.trans at_)
     have held : o ∈ d.st.holding := src_holding S src
     have free : d.st.readOnly = false := by

@@ -2,7 +2,7 @@ import Whitefoot.OwnProofs.RowEntries
 import Whitefoot.OwnProofs.RowKept
 import Whitefoot.OwnProofs.ReleaseOwners
 import Whitefoot.OwnProofs.RowShares
-import Whitefoot.OwnProofs.RowTailSelections
+import Whitefoot.OwnProofs.RowOperands
 import Whitefoot.OwnProofs.WrittenRoots
 import Whitefoot.OwnProofs.ArgumentWords
 
@@ -28,12 +28,6 @@ does not change:
   state begins no statement (`RowContext.no_begin_of_state`), and such a row writes no
   statement binding of any frame (`RowShares.access_types`), so the types
   are the entry's at each event boundary.
-
-An argument temporary of a self-tail call has the address type
-`RowTailSelections` gives in the final store. Its fit with no pending
-destination makes its place hold a value, so each parent on the way is
-occupied and the address type is the type read from the root's value. A node
-with no self-tail call leaves no prepared reference (`noPreparedRefs`).
 -/
 
 namespace Kernel
@@ -188,18 +182,6 @@ theorem elem_of_rangeElem {tc : TypeCells Ty} {t e : Ty} (h : tc.rangeElem? t = 
   · cases h
   · exact h
 
-/-- The temporary of argument `k` is found at index `k`. -/
-theorem find_arg {n k : Nat} (hk : k < n) :
-    (List.range n).find? (fun i => tempName "arg" i == tempName "arg" k) = some k := by
-  cases h : (List.range n).find? (fun i => tempName "arg" i == tempName "arg" k) with
-  | none =>
-    have := List.find?_eq_none.mp h k (List.mem_range.mpr hk)
-    simp at this
-  | some j =>
-    have hj := List.find?_some h
-    simp only [beq_iff_eq] at hj
-    rw [ReleaseOwners.arg_inj hj]
-
 /-- What `bindingTyped` asks of an entry binding, read from its selection. -/
 private def selTyped (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (t : Ty) : Option Sel → Bool
   | some (.one q) => typedAt tc s rt t q
@@ -226,102 +208,6 @@ private theorem entry_selWord {tc : TypeCells Ty} {s : Store} {rt : Root → Opt
   cases s.root? (.binding act (entryName x)) with
   | none => simp
   | some h => cases h <;> simp
-
-/-- A word position which holds a value is a word of its root. -/
-theorem word_of_occupied {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {q : Place}
-    (word : RowEdit.wordPos tc s rt q = true) (occ : ∃ v, s.get? q = some (.owned v)) :
-    wordTyped tc s rt tc.word q = true := by
-  obtain ⟨z, ws, t, rfl, path, addr⟩ := wordPos_iff.mp word
-  obtain ⟨v, here⟩ := occ
-  have above : ∃ w, s.get? z = some (.owned w) := get_owned_of_below (wordPath_ne path) here
-  unfold RowEdit.addressTy at addr
-  obtain ⟨T, root, route⟩ := Option.bind_eq_some_iff.mp addr
-  have eq : (⟨z.root, []⟩ : Place).below z.path = z := by cases z; simp [Place.below]
-  have walk := route_walk z.path ⟨z.root, []⟩ T t route (by rw [eq]; exact above)
-  exact wordTyped_iff.mpr ⟨z, ws, T, t, rfl, path, rfl, root, by rw [RowKept.walk_root]; exact walk⟩
-
-/-- A prepared temporary of a reference parameter whose selection is one the
-parameter may receive is typed, its fit giving the values on the way. -/
-theorem temp_typed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {b : Body Ty} {act : ActId}
-    {k : Nat} {x : String} {t : Ty} (closed : ∀ o, rt (.frozen o) = none) (wf : rangesWellFormed s = true)
-    (param : b.params[k]? = some (x, t, .ref))
-    (fit : temporariesFit tc s b act [] = true) {v : Held} {sel : Sel}
-    (stored : s.root? (.binding act (tempName "arg" k)) = some v) (held : v.sel? = some sel)
-    (placed : argPlaced tc s rt b x t sel = true) :
-    argTyped tc s rt b act x t (tempName "arg" k) = true := by
-  have idx : k < b.params.length := (List.getElem?_eq_some_iff.mp param).1
-  have mem : Root.binding act (tempName "arg" k) ∈ s.activationRoots act :=
-    List.mem_filterMap.mpr ⟨_, ov_root?_mem stored, by simp⟩
-  have ok := List.all_eq_true.mp fit _ mem
-  simp only [Creation.argument_name, Bool.not_true, Bool.false_or, find_arg idx, stored] at ok
-  have sibs := RowComparison.stored_sibs wf (show (s.root? _).bind Held.sel? = some sel by rw [stored]; exact held)
-  cases side : sel.inFrozen with
-  | true =>
-    -- a place in a frozen value is a typed position
-    refine Bool.or_eq_true_iff.mpr (.inl ?_)
-    cases v with
-    | owned o => simp [Held.sel?] at held
-    | ref q =>
-      obtain rfl := Option.some.inj held
-      simp only [bindingTyped, stored]
-      exact RowEdit.typedAt_frozen closed side
-    | range base es =>
-      obtain rfl := Option.some.inj held
-      simp only [param, selFitsExcept, Held.sel?, Bool.and_eq_true] at ok
-      cases he : tc.rangeElem? t with
-      | none => simp [he] at ok
-      | some e =>
-        simp only [bindingTyped, stored, elem_of_rangeElem he]
-        exact List.all_eq_true.mpr fun q hq =>
-          RowEdit.typedAt_frozen closed ((ov_place_frozen sibs (sel := .elems base es) hq).trans side)
-  | false =>
-  have placed := (Bool.or_eq_true_iff.mp placed).resolve_left (Bool.eq_false_iff.mp side)
-  cases v with
-  | owned o => simp [Held.sel?] at held
-  | ref q =>
-    simp only [Held.sel?, Option.some.injEq] at held
-    subst held
-    simp only [param, selFitsExcept, Held.sel?, Bool.and_eq_true] at ok
-    have part (typed : RowEdit.addressTy tc s rt q = some t) :
-        argTyped tc s rt b act x t (tempName "arg" k) = true := by
-      refine Bool.or_eq_true_iff.mpr (.inl ?_)
-      simp only [bindingTyped, stored]
-      exact typed_of_address typed (occupied ok.1)
-    rcases Bool.or_eq_true_iff.mp placed with typed | word
-    · exact part (by simpa only [RowEdit.selectionTyped, beq_iff_eq] using typed)
-    · obtain ⟨unwritten, placed⟩ := Bool.and_eq_true_iff.mp word
-      rcases selectionPlaced_one.mp placed with typed | ⟨rfl, position⟩
-      · exact part typed
-      · refine Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr ⟨unwritten, ?_⟩))
-        exact bindingWord_iff.mpr ⟨q, _, stored, word_of_occupied position (occupied ok.1)⟩
-  | range base es =>
-    simp only [Held.sel?, Option.some.injEq] at held
-    subst held
-    have typed : RowEdit.selectionTyped tc s rt t (.elems base es) = true := by
-      rcases Bool.or_eq_true_iff.mp placed with typed | word
-      · exact typed
-      · rw [← selectionPlaced_elems]
-        exact (Bool.and_eq_true_iff.mp word).2
-    obtain ⟨_, e, _, _, he, _, addr⟩ := RowEdit.range_types typed
-    simp only [param, selFitsExcept, Held.sel?, he, Bool.and_eq_true] at ok
-    refine Bool.or_eq_true_iff.mpr (.inl ?_)
-    simp only [bindingTyped, stored, elem_of_rangeElem he]
-    exact List.all_eq_true.mpr fun q hq =>
-      typed_of_address (addr q hq) (occupied (List.all_eq_true.mp ok.1 q hq))
-
-/-- With no prepared reference, an argument temporary selects nothing. -/
-theorem temp_unprepared {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {act : ActId} {t : Ty}
-    {k : Nat} (empty : noPreparedRefs s act = true) :
-    bindingTyped tc s rt act t (tempName "arg" k) = true := by
-  unfold bindingTyped
-  cases hr : s.root? (.binding act (tempName "arg" k)) with
-  | none => rfl
-  | some h =>
-    have ok := List.all_eq_true.mp empty _ (ov_root?_mem hr)
-    cases h with
-    | owned o => rfl
-    | ref q => simp [Held.targets, Creation.argument_name] at ok
-    | range b es => simp [Held.targets, Creation.argument_name] at ok
 
 end Store
 
@@ -402,9 +288,8 @@ theorem entry_protected {b : Body Ty} {s : Store} {act : ActId} (apart : rowsApa
     have h2 := (Bool.or_eq_true_iff.mp h1).resolve_left (by decide)
     have h3 := List.all_eq_true.mp h2 e' he'
     have h4 := (Bool.or_eq_true_iff.mp h3).resolve_left (by rw [hx, beq_iff_eq]; exact fun h => hp h.symm)
-    have h5 := List.all_eq_true.mp h4 (entryName e.path.param, entryName e'.path.param) (by simp)
     have h6 : rowApartFrom r (s.root? (.binding act (entryName e'.path.param))) e'.path = true :=
-      List.all_eq_true.mp h5 r hr
+      List.all_eq_true.mp h4 r hr
     rw [hx, saved] at h6
     exact rowApartFrom_protected h6 cover nf hz
 
@@ -451,7 +336,7 @@ theorem protected_write (d : RowContext C P Ty) {x : String} (row : d.b.inRow x 
         (List.all_eq_true.mp (d.toRowRun.accessesUnderRow rowsCovered) sa static) l loc
       rw [show (sa.kind != .read) = true by simpa using nonread] at under
       rcases WriteSource.location_source d.toRowRun under stored
-          (fun name eq => by rw [eq]; exact RowTail.rootSel_formationStore _ _ _ _) with
+          (fun name eq => by rw [eq]; exact RowOperands.rootSel_formationStore _ _ _ _) with
         ⟨e, he, hcat, r, hrr, cover⟩ | ⟨y, _, own⟩ | ⟨y, o', root, proot, ks, bound⟩
       · exact covered_protected d row saved hz he hcat hrr cover (w.unfrozen (Access.not_read wr))
       · rw [same, hr] at own
@@ -517,9 +402,9 @@ theorem entry_after (d : RowContext C P Ty) {k : Nat} {x : String} {t : Ty}
     argTyped d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b d.f.act x t (entryName x) = true := by
   obtain ⟨_, entries, _⟩ := inputFacts d
   have before := List.all_eq_true.mp entries k (List.mem_range.mpr (List.getElem?_eq_some_iff.mp param).1)
-  simp only [param, row, Bool.not_true, Bool.false_or, Bool.and_eq_true] at before
+  simp only [param, row, Bool.not_true, Bool.false_or] at before
   have same := (rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).2.1 x
-  rcases Bool.or_eq_true_iff.mp before.1 with b0 | word
+  rcases Bool.or_eq_true_iff.mp before with b0 | word
   case inr =>
     obtain ⟨unwritten, word⟩ := Bool.and_eq_true_iff.mp word
     obtain ⟨q, sel, word⟩ := entry_selWord.mp word
@@ -565,41 +450,13 @@ theorem entry_or (d : RowContext C P Ty) {k : Nat} {x : String} {t : Ty} (param 
   | false => rfl
   | true => rw [Bool.not_true, Bool.false_or]; exact entry_after d param row
 
-/-- An argument temporary is typed after the row. -/
-theorem temp_after (d : RowDone C P Ty) (tails : RowTailSelections) {k : Nat} {x : String} {t : Ty}
-    (param : d.b.params[k]? = some (x, t, .ref)) :
-    argTyped d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b d.f.act x t (tempName "arg" k) = true := by
-  cases tail : d.node.evs.any Ev.isTailCall with
-  | true =>
-    obtain ⟨e, he, isTail⟩ := List.any_eq_true.mp tail
-    obtain ⟨fn, args, writes, dest, rfl⟩ : ∃ fn args writes dest, e = .call fn args writes dest true := by
-      cases e with
-      | call fn args writes dest tl =>
-        cases tl with
-        | true => exact ⟨fn, args, writes, dest, rfl⟩
-        | false => simp [Ev.isTailCall] at isTail
-      | _ => simp [Ev.isTailCall] at isTail
-    obtain ⟨pre, post, split⟩ := List.append_of_mem he
-    obtain ⟨s, prior, cut⟩ := (rowPrefixPositions C P Ty d).1 pre ⟨_, split.symm⟩
-    obtain ⟨fit, _⟩ := d.tailTypingInput tails split cut
-    obtain ⟨v, sel, stored, held, placed⟩ := d.tailArgumentPlaced split cut param
-    have ranges := (rowPrefixReferences C P Ty d.toRowContext (rowPrefixBindings C P Ty d.toRowContext).1).2.2
-    exact temp_typed (fun _ => rfl) (Bool.and_eq_true_iff.mp
-      (show (passedRefsOutside d.store d.f.act && rangesWellFormed d.store) = true from ranges)).2
-      param fit stored held placed
-  | false =>
-    have empty := (stepLeaves_parts d.stepChecks.2).noPreparedRefs
-    rw [tail, Bool.false_or] at empty
-    exact Bool.or_eq_true_iff.mpr (.inl (temp_unprepared empty))
-
 end Run
 end EntriesTyped
 
-/-- Part 4d (#1573): reached entry references and reference argument
-temporaries select parts of their declared types after the row, given the
-self-call's argument selections (#1572's `RowTailSelections`). The proof
-reads the incoming frame only, never the row's output separation. -/
-theorem rowEntriesTyped_of_tails (tails : RowTailSelections) : RowEntriesTyped := by
+/-- Part 4d (#1573), `RowEntriesTyped`: reached entry references select parts
+of their declared types after the row. The proof reads the incoming frame
+only, never the row's output separation. -/
+theorem rowEntriesTyped : RowEntriesTyped := by
   intro C P Ty _ _ d
   apply List.all_eq_true.mpr
   intro k _
@@ -609,12 +466,6 @@ theorem rowEntriesTyped_of_tails (tails : RowTailSelections) : RowEntriesTyped :
     obtain ⟨x, t, mode⟩ := entry
     cases mode with
     | own => rfl
-    | ref =>
-      refine Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩
-      · exact EntriesTyped.entry_or d.toRowContext param
-      · exact EntriesTyped.temp_after d tails param
-
-/-- Part 4d (#1573): `RowEntriesTyped`. -/
-theorem rowEntriesTyped : RowEntriesTyped := rowEntriesTyped_of_tails rowTailSelections
+    | ref => exact EntriesTyped.entry_or d.toRowContext param
 
 end Kernel

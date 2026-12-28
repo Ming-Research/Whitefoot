@@ -71,7 +71,7 @@ theorem last_itself (I : Inside d pre post e) (U : Usable I (d.after pre) [] [] 
     Usable.plain held (through.trans none_) (List.mem_append_left _ mem)
   have placed : Placed d.context [] l :=
     U.operands.placed I.good U.dead U.ready U.no_state plain (q := b.extend [.part t .last]) rfl through hl
-  have ground := ground_at I.transfers I.ordinary I.path₁ I.S I.B U.operands U.dead U.carries U.ready U.captured
+  have ground := ground_at I.path₁ I.S I.B U.operands U.dead U.carries U.ready U.captured
     (W := acc.place) (by simp) (.inr (.inr ⟨l, placed, _, under l hl, stores⟩))
   have nf : acc.place.root.isFrozen = false := I.unfrozen matched (by simp) under
   obtain ⟨T, _, address⟩ := consume_address nf kind held
@@ -88,7 +88,7 @@ theorem last_itself (I : Inside d pre post e) (U : Usable I (d.after pre) [] [] 
   rename_i sel fresh
   obtain ⟨q, n, first, base, ⟨k, at_⟩, parent, bound, shape, one⟩ :=
     last_base fresh (List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).1)
-  have direct := RowTail.fresh_noDeref first
+  have direct := RowOperands.fresh_noDeref first
   -- no typed place holds the length of selected entries
   have typed : ∀ {rt : Root → Option Ty} {Z : Place} {U : Ty}, RowEdit.addressTy d.R.tc d.store rt Z = some U →
       RowEdit.lengthPlace d.R.tc d.store rt Z = false := by
@@ -102,8 +102,8 @@ theorem last_itself (I : Inside d pre post e) (U : Usable I (d.after pre) [] [] 
     rw [U.parts] at this
     cases this
   unfold RowEdit.fresh at first
-  rw [RowTail.resolve_split] at first
-  cases begin_ : RowTail.startSel d.context (formationStore d.m.store d.store d.f.act b.root) d.f.act
+  rw [RowOperands.resolve_split] at first
+  cases begin_ : RowOperands.startSel d.context (formationStore d.m.store d.store d.f.act b.root) d.f.act
       (boundSoFar d.f.act d.events) b with
   | none =>
     rw [begin_, FormedFit.fold_none] at first
@@ -162,7 +162,7 @@ theorem last_goes (eq : accs d pre (.pop b x) = left ++ itsAccess (d.after pre) 
   refine advance T.starts T.plain there (fun _ => holds) (fun rd => ?_) (fun _ => ?_) fun w => ?_
   · rw [kind] at rd
     cases rd
-  · refine write_admitted I.ordinary I.path₁ I.S I.B U.carries.refs I.states I.headers (p := b.extend [.part t .last])
+  · refine write_admitted I.path₁ I.S I.B U.carries.refs I.states I.headers (p := b.extend [.part t .last])
       (fun y hy => ready.1 y (through.symm.trans hy)) ?_ (I.writable mem (by simp)) placed.2 (I.under mem l hl) stores
     unfold OwnOrigin at origin ⊢
     rw [through]
@@ -213,7 +213,7 @@ theorem length_goes (eq : accs d pre (.pop b x) =
   rotate_left
   · -- the element taken was in one window, not in a range
     cases reach₂.same (E.reaches_under named.root valid agree first (R := base.root)
-      (fun _ h => (RowTail.under_anchor h).symm) (by rw [← at_]; exact nf) (off _))
+      (fun _ h => (RowOperands.under_anchor h).symm) (by rw [← at_]; exact nf) (off _))
   obtain rfl : q = q₁ := Sel.one.inj
     (reach₂.same (E.reaches named.root valid agree first (List.mem_singleton_self _)
       (by rw [at_] at nf; exact nf) (off _)))
@@ -269,7 +269,7 @@ theorem length_goes (eq : accs d pre (.pop b x) =
     rw [at_]
     simp [Place.below]
   rw [up] at parent
-  have after : E.after.get? q = some (.owned (.keyed m)) := (RowTail.get_congr (E.rest _ (off _))).symm.trans parent
+  have after : E.after.get? q = some (.owned (.keyed m)) := (RowOperands.get_congr (E.rest _ (off _))).symm.trans parent
   have head := RowKept.Edit.head (q := q) (.inr ⟨_, E.put⟩ : RowKept.Edit E.before E.after a.place) (by
     intro c
     rw [taken] at c
@@ -281,7 +281,7 @@ theorem length_goes (eq : accs d pre (.pop b x) =
     generalize E.before.get? q = held at head ⊢
     cases head <;> exact ⟨_, rfl⟩
   have before : s₂.get? q = some (.owned (.keyed m')) :=
-    (RowTail.get_congr ((same _).trans (E.same _).symm)).trans before
+    (RowOperands.get_congr ((same _).trans (E.same _).symm)).trans before
   simp only [Sel.stepBound, Sel.len?] at bound
   obtain ⟨len, word, lt⟩ := any_witness bound
   obtain rfl := keyed_empty before word

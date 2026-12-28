@@ -17,7 +17,7 @@ variable.
 
 namespace Kernel.FrozenBindings
 
-open Joins RowTail KeySets FrozenLocations RowBinding
+open Joins RowOperands KeySets FrozenLocations RowBinding
 
 section
 variable {Ty : Type} [DecidableEq Ty]

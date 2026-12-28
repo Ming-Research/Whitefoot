@@ -1401,8 +1401,8 @@ theorem start_sibs {c : Ctx Ty} {entry s : Store} {act : ActId} {p : RPlace Ty} 
       rootSel entry act (.refParam name) = rootSel s act (.refParam name))
     (lookup : ∀ (name : String) (x : Sel), (s.root? (.binding act name)).bind Held.sel? = some x →
       refs.lookup name = none ∨ refs.lookup name = some (some x))
-    (start : RowTail.startSel c (formationStore entry s act p.root) act refs p = some x) : SibsO (some x) := by
-  unfold RowTail.startSel at start
+    (start : RowOperands.startSel c (formationStore entry s act p.root) act refs p = some x) : SibsO (some x) := by
+  unfold RowOperands.startSel at start
   cases hh : holderOf c p with
   | none =>
     simp only [hh] at start
@@ -1945,14 +1945,14 @@ theorem closed_fresh {C P : Type} [Code C P] {d : RowContext C P Ty}
     {q : Place} (mem : q ∈ sel.places) (nf : q.root.isFrozen = false) :
     sel.inFrozen = false ∧
       RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act refs p = some sel := by
-  have starts : ∀ x, RowTail.startSel d.context (formationStore d.m.store s d.f.act p.root) d.f.act
+  have starts : ∀ x, RowOperands.startSel d.context (formationStore d.m.store s d.f.act p.root) d.f.act
       refs p = some x → SibsO (some x) := fun x =>
     start_sibs (c := d.context) (entry := d.m.store) (refs := refs) wf held roots lookup
   have sibs : SibsO (some sel) := by
     have walk := fresh
     unfold RowEdit.fresh at walk
-    rw [RowTail.resolve_split] at walk
-    cases start : RowTail.startSel d.context (formationStore d.m.store s d.f.act p.root) d.f.act refs p with
+    rw [RowOperands.resolve_split] at walk
+    cases start : RowOperands.startSel d.context (formationStore d.m.store s d.f.act p.root) d.f.act refs p with
     | none =>
       rw [start, RowEdit.freshFold_none] at walk
       cases walk
@@ -2183,7 +2183,7 @@ private theorem binding_location {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {p
     (before : d.boundary pre s prior) (he : e ∈ d.node.evs)
     (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G
       (d.captures pre).input = true)
-    (bound : holder.name ∈ e.boundRefs) (place : e.formedPlace d.context holder.name = some p)
+    (bound : holder.name ∈ e.boundRefs)
     (resolved : resolveFormation d.context (d.R.val d.m d.f) s d.f.act (d.captures pre).refs p = some sel)
     (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.typesIn s (d.captures pre) p) d.f.act
       (d.captures pre).refs p = some sel) (out : sel.inFrozen = false)
@@ -2201,8 +2201,7 @@ private theorem binding_location {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {p
       s.root? (.binding d.f.act name) = some (x.capture ks) →
       (d.captures pre).refs.lookup name = none ∨ (d.captures pre).refs.lookup name = some (some x) := by
     intro name x ks root stored
-    have user := d.formed_root_written he place root
-    rw [← d.written_lookup before source user]
+    rw [← d.written_lookup before source]
     exact prefix_newest path (d.cut_claims before) d.f.act name stored
   exact source_location (c := d.context) (val := d.R.val d.m d.f) (act := d.f.act)
     good shared (boundary_ranges before) (fun _ => d.typesIn_of) ready noDeref saved lookup fresh out
@@ -2247,8 +2246,7 @@ private theorem binding_layout {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {pri
         s.root? (.binding d.f.act name) = some (x.capture ks) →
         (d.captures pre).refs.lookup name = none ∨ (d.captures pre).refs.lookup name = some (some x) := by
       intro name x ks root stored
-      have user := d.formed_root_written he place root
-      rw [← d.written_lookup before source user]
+      rw [← d.written_lookup before source]
       exact prefix_newest path (d.cut_claims before) d.f.act name stored
     exact source_marked_here (c := d.context) (val := d.R.val d.m d.f) (act := d.f.act)
       shared (boundary_ranges before) (fun _ => d.typesIn_of) ready.1 noDeref written lookup fresh out word
@@ -2260,7 +2258,7 @@ theorem selecting_location {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior :
     (before : d.boundary pre s prior) (he : e ∈ d.node.evs)
     (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G
       (d.captures pre).input = true)
-    (bound : name ∈ e.boundRefs) (user : ∀ x, p.root = .binding x → machineName x = false)
+    (bound : name ∈ e.boundRefs)
     (resolved : resolveFormation d.context (d.R.val d.m d.f) s d.f.act (d.captures pre).refs p = some sel)
     (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.typesIn s (d.captures pre) p) d.f.act
       (d.captures pre).refs p = some sel) (out : sel.inFrozen = false)
@@ -2279,8 +2277,8 @@ theorem selecting_location {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior :
   have lookup : ∀ (name : String) (x : Sel) (ks : List Place), p.root = .binding name →
       s.root? (.binding d.f.act name) = some (x.capture ks) →
       (d.captures pre).refs.lookup name = none ∨ (d.captures pre).refs.lookup name = some (some x) := by
-    intro name x ks root stored
-    rw [← d.written_lookup before source (user name root)]
+    intro name x ks _ stored
+    rw [← d.written_lookup before source]
     exact prefix_newest path (d.cut_claims before) d.f.act name stored
   obtain ⟨l, hl, typed⟩ := source_location (c := d.context) (val := d.R.val d.m d.f) (act := d.f.act)
     good shared (boundary_ranges before) (fun _ => d.typesIn_of) ready (fresh_suffix fresh) saved lookup fresh out
@@ -2433,6 +2431,10 @@ theorem binding_witness_at {pre : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior
   have he : e ∈ d.node.evs := by simp [split]
   obtain ⟨p, sel, reads, t, place, capture, resolved, decl, layout, fresh⟩ := binding_formation forms bound
   obtain ⟨targets, ready, noDeref⟩ := binding_ready split member bound place
+  obtain ⟨l, chosen, witness⟩ := binding_location before he shared bound resolved fresh ready noDeref
+  have mem : l ∈ holder.targets := by
+    rw [targets]
+    exact chosen
   unfold RowAccess.sourceAt at source
   obtain ⟨lower, index, record, s', sel', reads', snap, capture', pick', _⟩ := source
   have startStore : d.snapshot (d.captures pre).accesses = some s :=

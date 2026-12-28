@@ -112,19 +112,18 @@ theorem reads_roots (I : Inside d pre post e) (eq : accs d pre e = left ++ sa ::
     absurd (reads s (I.since eq count low high at_)) nonread) d.path le (Nat.le_refl _) R fun _ h => by cases h
 
 /-- The selection `x` is that of a location of the place `p`, resolved in the
-state before the event, in the store of the row that stands for the boundary.
+state before the event, in the store there.
 Where `p` goes through a reference variable, `x` lies at or below what that
 variable held there. -/
 def Chosen (I : Inside d pre post e) (G : TargetMap) (p : RPlace Ty) (x : Sel) : Prop :=
-  (∃ l ∈ resolve (d.after pre) p, RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.S.store d.f.act G l x) ∧
+  (∃ l ∈ resolve (d.after pre) p, RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.s₁ d.f.act G l x) ∧
     ∀ r, holderOf d.context p = some r → ∃ held z, I.s₁.root? (.binding d.f.act r) = some held ∧ held.sel? = some z ∧
       SibsO (some z) ∧ Joins.Encloses (some z) x.places x.base?
 
-/-- What the row that stands for the boundary says of the references its store
-holds. -/
+/-- What the row says of the references the store at the boundary holds. -/
 theorem standing_ranges (I : Inside d pre post e) :
-    (∀ name, rootSel I.S.store d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name)) ∧
-      heldWellFormed I.S.store d.f.act = true :=
+    (∀ name, rootSel I.s₁ d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name)) ∧
+      heldWellFormed I.s₁ d.f.act = true :=
   (rowPrefixReferences C P Ty I.S.row (rowPrefixBindings C P Ty I.S.row).1).2
 
 /-- The steps written in the place `p` start from the selection `z` at the
@@ -174,10 +173,8 @@ theorem Begins.same {I : Inside d pre post e} {p : RPlace Ty} {z z' : Sel} (h : 
 /-- A range a place starts from selects slots of its base. -/
 theorem Begins.sibs {I : Inside d pre post e} {p : RPlace Ty} {z : Sel} (h : Begins I p z) : SibsO (some z) := by
   rcases h with ⟨r, held, through, root, sel⟩ | ⟨_, R, rfl, _⟩
-  · obtain ⟨t, decl⟩ := RowTail.isRef_decl (RowTail.holder_some through).1
-    have user : machineName r = false := RowTail.decl_not_machine I.S.row.toRowRun decl
-    have ranges : rangesWellFormed I.S.store = true := (Bool.and_eq_true_iff.mp (standing_ranges I).2).2
-    exact held_sibs ranges ((I.S.kept.stores.root _ (CutRow.Standing.named_lasting d user)).trans root) sel
+  · have ranges : rangesWellFormed I.s₁ = true := (Bool.and_eq_true_iff.mp (standing_ranges I).2).2
+    exact held_sibs ranges root sel
   · trivial
 
 /-- A resolution in the event starts where the boundary has it start: each
@@ -186,7 +183,7 @@ theorem begins (I : Inside d pre post e) {p : RPlace Ty}
     (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x)
     (valid : ∀ x, holderOf d.context p = some x → FirstEvent.Valid (d.after pre).holders x)
     (refs : ∀ x, d.b.isRef x = true → d.store.root? (.binding d.f.act x) = I.s₁.root? (.binding d.f.act x)) {z : Sel}
-    (start : RowTail.startSel d.context (formationStore d.m.store d.store d.f.act p.root) d.f.act
+    (start : RowOperands.startSel d.context (formationStore d.m.store d.store d.f.act p.root) d.f.act
       (boundSoFar d.f.act d.events) p = some z) : Begins I p z := by
   cases through : holderOf d.context p with
   | none =>
@@ -214,11 +211,11 @@ theorem begins (I : Inside d pre post e) {p : RPlace Ty}
         | range c es ks => exact ⟨_, rfl⟩
       · obtain ⟨z0, eq, _⟩ := RowBinding.frozen_start inside
         exact ⟨held, stored, z0, by rw [eq]; cases z0 <;> rfl⟩
-    obtain ⟨ref, at_, _⟩ := RowTail.holder_some through
+    obtain ⟨ref, at_, _⟩ := RowOperands.holder_some through
     have held : heldSel d.store d.f.act (boundSoFar d.f.act d.events) g.name = some z := by
       have s := start
       rw [at_] at s
-      simp only [RowTail.startSel, through] at s
+      simp only [RowOperands.startSel, through] at s
       exact s
     obtain rfl := held_chosen d ((refs _ ref).trans stored) sel held
     exact .inl ⟨_, _, through, stored, sel⟩
@@ -228,11 +225,11 @@ starts in one. -/
 theorem walk_side {s : Store} {z x : Sel} {ss : List (StepR Ty)} (sibs : SibsO (some z)) (plain : .deref ∉ ss)
     (walk : ss.foldl (fun (o : Option Sel) a => o.bind fun y => formationStep d.R.tc (d.R.val d.m d.f) s y a) (some z) =
       some x) {W : Place} (hW : W ∈ x.places) :
-    W.root.isFrozen = true ↔ .content ∈ ss ∨ (RowTail.anchor z).root.isFrozen = true := by
-  rcases RowTail.fold_inside _ _ _ (sibs_under sibs) plain walk with ⟨no, under⟩ | ⟨mem, o, under⟩
-  · rw [RowTail.under_places under hW]
+    W.root.isFrozen = true ↔ .content ∈ ss ∨ (RowOperands.anchor z).root.isFrozen = true := by
+  rcases RowOperands.fold_inside _ _ _ (sibs_under sibs) plain walk with ⟨no, under⟩ | ⟨mem, o, under⟩
+  · rw [RowOperands.under_places under hW]
     exact ⟨.inr, fun h => h.resolve_left no⟩
-  · rw [RowTail.under_places under hW]
+  · rw [RowOperands.under_places under hW]
     exact ⟨fun _ => .inl mem, fun _ => rfl⟩
 
 /-- The steps written in the place `p` select `x` at the boundary before the
@@ -255,10 +252,10 @@ theorem reaches_of_fresh (I : Inside d pre post e) (same : ∀ R, d.store.root? 
     (valid : ∀ x, holderOf d.context p = some x → FirstEvent.Valid (d.after pre).holders x) {rt : Root → Option Ty}
     {x : Sel} (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store d.store rt d.f.act
       (boundSoFar d.f.act d.events) p = some x) : Reaches I p x := by
-  have plain := RowTail.fresh_noDeref fresh
+  have plain := RowOperands.fresh_noDeref fresh
   unfold RowEdit.fresh at fresh
-  rw [RowTail.resolve_split] at fresh
-  cases start : RowTail.startSel d.context (formationStore d.m.store d.store d.f.act p.root) d.f.act
+  rw [RowOperands.resolve_split] at fresh
+  cases start : RowOperands.startSel d.context (formationStore d.m.store d.store d.f.act p.root) d.f.act
       (boundSoFar d.f.act d.events) p with
   | none =>
     rw [start, FormedFit.fold_none] at fresh
@@ -267,7 +264,7 @@ theorem reaches_of_fresh (I : Inside d pre post e) (same : ∀ R, d.store.root? 
     rw [start] at fresh
     refine ⟨plain, z, begins I root valid (fun x _ => same _) start, ?_⟩
     unfold stepsFrom
-    exact RowTail.fold_congr _ _ _ plain (RowEdit.fresh_fold _ _ fresh) (fun _ _ _ _ => same _) (same _)
+    exact RowOperands.fold_congr _ _ _ plain (RowEdit.fresh_fold _ _ fresh) (fun _ _ _ _ => same _) (same _)
 
 /-- A checked resolution in the event starts from a selection, and its places
 are in a frozen value as that selection and the steps written say. -/
@@ -278,11 +275,11 @@ theorem fresh_side (I : Inside d pre post e) {p : RPlace Ty}
     {rt : Root → Option Ty} {x : Sel} (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store d.store rt d.f.act
       (boundSoFar d.f.act d.events) p = some x) {W : Place} (hW : W ∈ x.places) :
     SibsO (some x) ∧ ∃ z, Begins I p z ∧ (W.root.isFrozen = true ↔
-      .content ∈ (writtenSteps d.context p).2 ∨ (RowTail.anchor z).root.isFrozen = true) := by
-  have plain := RowTail.fresh_noDeref fresh
+      .content ∈ (writtenSteps d.context p).2 ∨ (RowOperands.anchor z).root.isFrozen = true) := by
+  have plain := RowOperands.fresh_noDeref fresh
   unfold RowEdit.fresh at fresh
-  rw [RowTail.resolve_split] at fresh
-  cases start : RowTail.startSel d.context (formationStore d.m.store d.store d.f.act p.root) d.f.act
+  rw [RowOperands.resolve_split] at fresh
+  cases start : RowOperands.startSel d.context (formationStore d.m.store d.store d.f.act p.root) d.f.act
       (boundSoFar d.f.act d.events) p with
   | none =>
     rw [start, FormedFit.fold_none] at fresh
@@ -307,14 +304,12 @@ theorem declared (I : Inside d pre post e) {p : RPlace Ty}
   (RowEdit.fresh_closed agree (fun _ start => (begins I root valid refs start).sibs)
     (by rw [← ov_place_frozen (fresh_side I root valid refs fresh hW).1 hW]; exact nf) fresh).1
 
-/-- What a place reaches at the boundary, one of its locations selects in the
-row that stands for it. -/
+/-- What a place reaches at the boundary, one of its locations selects there. -/
 theorem Reaches.chosen {I : Inside d pre post e} {G : TargetMap}
     (entry : targetsShared d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store) d.b d.f.act G
       d.input = true) {p : RPlace Ty}
     (valid : ∀ x, holderOf d.context p = some x → FirstEvent.Valid (d.after pre).holders x) {x : Sel}
-    (reach : Reaches I p x) {W : Place} (hW : W ∈ x.places)
-    (typed : (d.R.rootTy d.st.frames I.s₁ W.root).isSome = true) : Chosen I G p x := by
+    (reach : Reaches I p x) : Chosen I G p x := by
   obtain ⟨plain, z, start, walk⟩ := reach
   have sibs := start.sibs
   have good : Joins.Good (fun _ => True) (d.after pre) := by
@@ -324,7 +319,7 @@ theorem Reaches.chosen {I : Inside d pre post e} {G : TargetMap}
   have nf : W.root.isFrozen = false := by
     obtain ⟨T, top⟩ := Option.isSome_iff_exists.mp typed
     exact Realized.unfrozen_of_type top
-  have started : (RowTail.anchor z).root.isFrozen = false := Bool.eq_false_iff.mpr fun inside => by
+  have started : (RowOperands.anchor z).root.isFrozen = false := Bool.eq_false_iff.mpr fun inside => by
     have inside := (walk_side sibs plain walk hW).mpr (.inr inside)
     rw [nf] at inside
     cases inside
@@ -334,9 +329,9 @@ theorem Reaches.chosen {I : Inside d pre post e} {G : TargetMap}
       have inside := (walk_side sibs plain walk hW).mpr (.inl mem)
       rw [nf] at inside
       cases inside
-    have under := RowTail.fold_under _ _ _ (sibs_under sibs) plain stays walk
-    refine RowTail.fold_congr _ _ _ plain walk (fun _ at_ => absurd (List.mem_of_getElem? at_) stays) ?_
-    rw [RowTail.under_anchor under, ← RowTail.under_places under hW]
+    have under := RowOperands.fold_under _ _ _ (sibs_under sibs) plain stays walk
+    refine RowOperands.fold_congr _ _ _ plain walk (fun _ at_ => absurd (List.mem_of_getElem? at_) stays) ?_
+    rw [RowOperands.under_anchor under, ← RowOperands.under_places under hW]
     exact (I.S.typed_same typed).symm
   unfold Chosen
   rcases start with ⟨r, held, through, root, sel⟩ | ⟨none_, R, rfl, hR⟩
@@ -345,16 +340,16 @@ theorem Reaches.chosen {I : Inside d pre post e} {G : TargetMap}
       have name : h.name = r := by simpa using List.find?_some found
       subst name
       have mem := List.mem_of_find?_eq_some found
-      obtain ⟨ref, at_, steps, shape⟩ := RowTail.holder_some through
-      obtain ⟨t, decl⟩ := RowTail.isRef_decl ref
-      have user : machineName h.name = false := RowTail.decl_not_machine I.S.row.toRowRun decl
+      obtain ⟨ref, at_, steps, shape⟩ := RowOperands.holder_some through
+      obtain ⟨t, decl⟩ := RowOperands.isRef_decl ref
+      have user : machineName h.name = false := RowOperands.decl_not_machine I.S.row.toRowRun decl
       rcases RowShares.rowBoundaryWitnesses C P Ty I.S.row G entry pre I.S.store I.S.events
         I.S.row.finalBoundary h (by rw [I.S.state]; exact mem) live with ⟨held', stored, inside, _⟩ | ⟨w, hw⟩
       · -- the reference starts outside every frozen value
         have here : I.s₁.root? (.binding d.f.act h.name) = some held' :=
           (I.S.kept.stores.root _ (CutRow.Standing.named_lasting d user)).symm.trans stored
         obtain rfl := Option.some.inj (here.symm.trans root)
-        have bad : (RowTail.anchor z).root.isFrozen = true := by
+        have bad : (RowOperands.anchor z).root.isFrozen = true := by
           cases held' <;> simp only [Held.sel?, Option.some.injEq, reduceCtorEq] at sel
           all_goals
             subst sel
@@ -379,7 +374,7 @@ theorem Reaches.chosen {I : Inside d pre post e} {G : TargetMap}
       exact ⟨held, z, root, sel, sibs, (RowComparison.encloses_steps plain walk (RowComparison.encloses_self _)).outside⟩
   · have steps : (writtenSteps d.context p).2 = p.steps := by rw [written_none none_]
     rw [steps] at plain walk
-    have root : rootSel I.S.store d.f.act p.root = some (.one ⟨R, []⟩) := by
+    have root : rootSel I.s₁ d.f.act p.root = some (.one ⟨R, []⟩) := by
       rcases hR with ⟨y, hy, rfl⟩ | ⟨y, hy, rfl⟩ <;> rw [hy] <;> rfl
     refine ⟨⟨.path p, by rw [RowShares.direct_location plain]; exact List.mem_singleton_self _,
       RowComparison.direct plain ?_⟩, fun _ h => by rw [none_] at h; cases h⟩
@@ -437,7 +432,7 @@ theorem access_side (I : Inside d pre post e) {p : RPlace Ty}
     (held : accessHeld d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act d.events
       acc ⟨kind, locs, mark, some p, key⟩ = true) :
     ∃ z, Begins I p z ∧ (acc.place.root.isFrozen = true ↔
-      .content ∈ (writtenSteps d.context p).2 ∨ (RowTail.anchor z).root.isFrozen = true) := by
+      .content ∈ (writtenSteps d.context p).2 ∨ (RowOperands.anchor z).root.isFrozen = true) := by
   simp only [accessHeld] at held
   split at held
   · rename_i x fresh
@@ -448,28 +443,28 @@ theorem access_side (I : Inside d pre post e) {p : RPlace Ty}
 /-- What the judgment answers of two locations holds of what they select, under
 the valuation of a key set too. -/
 theorem compared_under (I : Inside d pre post e) {v : Valuation} (vals : KeyVals (d.R.val d.m d.f) v) {G : TargetMap}
-    {l r : Loc Ty} {x y : Sel} (hx : RowComparison.Selected d.R.tc v I.S.store d.f.act G l x)
-    (hy : RowComparison.Selected d.R.tc v I.S.store d.f.act G r y) :
+    {l r : Loc Ty} {x y : Sel} (hx : RowComparison.Selected d.R.tc v I.s₁ d.f.act G l x)
+    (hy : RowComparison.Selected d.R.tc v I.s₁ d.f.act G r y) :
     RowComparison.Compares d.R.tc d.context.proves l r x y := by
   have cells : LawfulCells d.R.tc := law d
   have answers := RowKeyEdits.answers_under I.S.row vals
   have compared := (RowKeyEdits.compare_under I.S.row vals (standing_ranges I).1 (standing_ranges I).2
     (StatesApart.at_boundary I.S.row I.S.row.finalBoundary)).1
-  have facts : RowComparison.Facts d.R.tc d.context.proves v d.m.store I.S.store d.f.act :=
+  have facts : RowComparison.Facts d.R.tc d.context.proves v d.m.store I.s₁ d.f.act :=
     ⟨cells, (standing_ranges I).2, answers, fun _ _ _ _ ha hx hy =>
       compared _ _ _ _ ha (hx.comparedAt (standing_ranges I).1) (hy.comparedAt (standing_ranges I).1)⟩
   exact RowComparison.compare facts hx hy
 
 /-- The same under the frame's own valuation. -/
 theorem chosen_compared (I : Inside d pre post e) {G : TargetMap} {l r : Loc Ty} {x y : Sel}
-    (hx : RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.S.store d.f.act G l x)
-    (hy : RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.S.store d.f.act G r y) :
+    (hx : RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.s₁ d.f.act G l x)
+    (hy : RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.s₁ d.f.act G r y) :
     RowComparison.Compares d.R.tc d.context.proves l r x y :=
   compared_under I (KeyVals.refl _) hx hy
 
 theorem chosen_beside (I : Inside d pre post e) {G : TargetMap} {l r : Loc Ty} {x y : Sel}
-    (hx : RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.S.store d.f.act G l x)
-    (hy : RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.S.store d.f.act G r y)
+    (hx : RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.s₁ d.f.act G l x)
+    (hy : RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.s₁ d.f.act G r y)
     (apart : overlapsLoc d.R.tc d.context.proves l r = false) : x.beside y :=
   (chosen_compared I hx hy).2.2 apart
 

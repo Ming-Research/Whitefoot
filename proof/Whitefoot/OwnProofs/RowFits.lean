@@ -49,7 +49,7 @@ theorem entry_end (d : RowDone C P Ty) (hx : x ∈ rowHoles d.m.store d.b d.f.ac
 theorem frozen_value (d : RowWhole C P Ty) {z : Place} (frozen : z.root.isFrozen = true) :
     d.store.get? z = d.m.store.get? z := by
   have same := RowEdit.frozen_root (execRow_frozen d.result)
-  refine RowTail.get_congr ?_
+  refine RowOperands.get_congr ?_
   cases root : z.root with
   | frozen o => exact same o
   | _ => rw [root] at frozen; cases frozen

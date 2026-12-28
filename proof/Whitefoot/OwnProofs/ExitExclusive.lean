@@ -214,13 +214,7 @@ theorem step_framesOwn {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → N
           unfold stepActs at hacts
           simp only [Bool.and_eq_true] at hacts
           have hcm := hacts.2
-          have hct : callsTyped tc prog = true := hreal.2.2.2.1
-          have typed : ∀ f' k, node.evs.getLast? = some (.transfer f' k) → f' = fn := by
-            intro f' k hl
-            have hty := (callsTyped_at hct hb (List.mem_of_getElem? hnd) (Ev.mem_of_getLast? hl)).1
-            simp only [evTyped, Bool.and_eq_true, beq_iff_eq] at hty
-            exact hty.1
-          have stays := controlMatches_stays hnd typed hcm
+          have stays := controlMatches_stays hnd hcm
           cases ctl with
           | goto n =>
             have h2 := goto_strands hss
@@ -239,6 +233,13 @@ theorem step_framesOwn {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → N
             · rw [hgn]
               exact ⟨hf.2, hf.2⟩
             · exact own_head (f' := { f with point := resume }) hFf rfl rfl g hg
+          | tail entry args rel =>
+            rw [tail_strands hss, hM1s]
+            refine hinv.set (st := st) rfl fun g hg => ?_
+            rcases List.mem_cons.mp hg with hgn | hg
+            · rw [hgn]
+              exact ⟨hf.2, hf.2⟩
+            · exact hFf g (List.mem_cons_of_mem _ hg)
           | ret r =>
             rcases ret_strands hss with h2 | ⟨hcn, res, hres, h2⟩ | ⟨_, unbound, _, h2⟩ | ⟨g, rest, hcn, h2⟩
             · rw [h2, hM1s]

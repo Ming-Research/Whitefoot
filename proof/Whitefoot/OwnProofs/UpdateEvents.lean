@@ -147,7 +147,7 @@ theorem taken_left (I : Inside d pre post (.update p f args ws)) (take : targetC
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) {l r : List (Arg Ty)}
     {x : Arg Ty} (hx : args = l ++ x :: r) {left' : List (SAccess Ty)}
     (before : left = (resolveAccesses d.widths d.context (d.after pre) p ++ [targetAccess d.context (d.after pre) p]) ++
-      (l.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) ++ left'))
+      (l.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left'))
     (reads : ∀ s ∈ left', s.kind = .read) {q : RPlace Ty} (hq : FirstEvent.argPlace x = some q)
     (at_ : sa ∈ resolveAccesses d.widths d.context (d.after pre) q ∨
       ∃ kind, kind ≠ .write ∧ sa = ⟨kind, resolve (d.after pre) q, false, some q, none⟩)
@@ -167,7 +167,7 @@ theorem taken_left (I : Inside d pre post (.update p f args ws)) (take : targetC
   have mem : sa ∈ accs d pre (.update p f args ws) := by rw [eq]; simp
   have shape : accs d pre (.update p f args ws) = resolveAccesses d.widths d.context (d.after pre) p ++
       ⟨.consume, resolve (d.after pre) p, true, some p, none⟩ ::
-        args.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) := by
+        args.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) := by
     rw [← target]
     exact List.append_assoc _ [targetAccess d.context (d.after pre) p] _
   have memp : (⟨.consume, resolve (d.after pre) p, true, some p, none⟩ : SAccess Ty) ∈
@@ -175,7 +175,7 @@ theorem taken_left (I : Inside d pre post (.update p f args ws)) (take : targetC
   have quiet : ∀ s ∈ resolveAccesses d.widths d.context (d.after pre) p, s.kind = .read :=
     fun s hs => resolveAccesses_read hs
   have size : left.length = (resolveAccesses d.widths d.context (d.after pre) p).length + 1 +
-      (l.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) ++ left').length := by
+      (l.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left').length := by
     rw [before, List.length_append (as := _ ++ [_]), List.length_append (bs := [_])]
     rfl
   -- the store the target was taken from
@@ -231,7 +231,7 @@ theorem taken_left (I : Inside d pre post (.update p f args ws)) (take : targetC
       rw [whole]
       refine ov_overlaps_of_root ?_
       rcases why with holder | hz | state
-      · exact E.not_ref (RowTail.holder_some holder).1
+      · exact E.not_ref (RowOperands.holder_some holder).1
       · exact cap z hz
       · exact (U.no_state z state).elim
     · refine E.word_beside reach hT validp (b := q.take n) J.named.root (fun z hz => valid z ?_) slot
@@ -255,7 +255,7 @@ theorem taken_goes (I : Inside d pre post (.update p f args ws)) (take : targetC
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) {l r : List (Arg Ty)}
     {x : Arg Ty} (hx : args = l ++ x :: r) {left' : List (SAccess Ty)}
     (before : left = (resolveAccesses d.widths d.context (d.after pre) p ++ [targetAccess d.context (d.after pre) p]) ++
-      (l.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) ++ left'))
+      (l.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left'))
     (reads : ∀ s ∈ left', s.kind = .read) {q : RPlace Ty} (hq : FirstEvent.argPlace x = some q)
     (at_ : sa ∈ resolveAccesses d.widths d.context (d.after pre) q ∨
       ∃ kind, kind ≠ .write ∧ sa = ⟨kind, resolve (d.after pre) q, false, some q, none⟩)
@@ -277,7 +277,7 @@ theorem read_left (I : Inside d pre post (.update p f args ws)) (take : ¬ targe
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) {l r : List (Arg Ty)}
     {x : Arg Ty} (hx : args = l ++ x :: r) {left' : List (SAccess Ty)}
     (before : left = (resolveAccesses d.widths d.context (d.after pre) p ++ [targetAccess d.context (d.after pre) p]) ++
-      (l.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) ++ left'))
+      (l.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left'))
     (reads : ∀ s ∈ left', s.kind = .read) {q : RPlace Ty} (hq : FirstEvent.argPlace x = some q) :
     ∃ b, Usable I b (l.flatMap (takes d.context)) (l.flatMap (takes d.context)) [] q := by
   obtain ⟨⟨b, J⟩, parts, struck, _⟩ := argument_state I.judged hx hq d.widths
@@ -307,14 +307,14 @@ or one of the arguments' before. -/
 theorem update_index (I : Inside d pre post (.update p f args ws))
     (eq : accs d pre (.update p f args ws) = left ++ sa :: right) {l : List (Arg Ty)} {left' : List (SAccess Ty)}
     (before : left = (resolveAccesses d.widths d.context (d.after pre) p ++ [targetAccess d.context (d.after pre) p]) ++
-      (l.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) ++ left'))
+      (l.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left'))
     (reads : ∀ s ∈ left', s.kind = .read) {i : Nat} {s : SAccess Ty}
     (low : (nodeAccesses d.widths d.context d.input pre).length ≤ i)
     (high : i < (nodeAccesses d.widths d.context d.input pre).length + left.length)
     (at_ : (nodeAccesses d.widths d.context d.input d.node.evs)[i]? = some s) (nonread : s.kind ≠ .read) :
     (i = (nodeAccesses d.widths d.context d.input pre).length +
         (resolveAccesses d.widths d.context (d.after pre) p).length ∧ s = targetAccess d.context (d.after pre) p) ∨
-      s ∈ l.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) := by
+      s ∈ l.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) := by
   obtain ⟨n, rfl⟩ : ∃ n, i = (nodeAccesses d.widths d.context d.input pre).length + n :=
     ⟨i - (nodeAccesses d.widths d.context d.input pre).length, by omega⟩
   have small : n < left.length := by omega
@@ -339,7 +339,7 @@ theorem update_goes (I : Inside d pre post (.update p f args ws))
     GoesOn d acc := by
   have ok := RowShares.update_checked (d.clean I.split)
   have whole : resolveAccesses d.widths d.context (d.after pre) p ++ targetAccess d.context (d.after pre) p ::
-      args.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) = left ++ sa :: right := by
+      args.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) = left ++ sa :: right := by
     rw [← eq]
     exact (List.append_assoc _ [targetAccess d.context (d.after pre) p] _).symm
   rcases take_split (FirstEvent.access ok) (no_part ok) (I.typed.2 p List.mem_cons_self) (l₀ := [])
