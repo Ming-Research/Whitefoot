@@ -14,7 +14,7 @@ namespace Kernel.FormsProof.ListStage
 
 open DescribeProof SourceCopies
 
-private theorem slot_separate {p : Place} (hp : p.Open) (act : ActId) (j : Nat) :
+private theorem open_separate {p : Place} (hp : p.Open) (act : ActId) (j : Nat) :
     p.overlaps (listSlot act j) = false := by
   have reserved : ¬ OpenName s!"#list{j}" := fun h =>
     h.apart "#list" (List.mem_cons_of_mem _ (by decide +kernel)) (by
@@ -51,7 +51,7 @@ theorem operand_keeps (act : ActId) {post : Row SourcePt → Prop} {row : Row So
         ih h (plain.get get) (plain.put put (by intro x e; cases e)) ran
       rw [straight] at put
       exact ⟨next, w, more, ok, clean, rest, fun j =>
-        (same j).trans (StateProof.get?_put_apart put (slot_separate hp act j))⟩
+        (same j).trans (StateProof.get?_put_apart put (open_separate hp act j))⟩
     · cases ran
 
 /-- Both body calls and supplied targets evaluate this prefix. The result
@@ -101,10 +101,10 @@ private theorem holds_slots {prm : RowParams} {src : Source} {scope : List (Stri
     split at rest
     · rename_i _ _ put
       obtain ⟨done, kept⟩ := ih (fun b mem => names b (List.mem_cons_of_mem _ mem))
-        (clean.put put (by rintro _ rfl; exact hh)) rest
+        (clean.put put (by intro x e; cases e; exact hh)) rest
       rw [straight] at put
       exact ⟨done, fun j => (kept j).trans
-        ((StateProof.get?_put_apart put (slot_separate hp act j)).trans (same j))⟩
+        ((StateProof.get?_put_apart put (open_separate hp act j)).trans (same j))⟩
     · cases rest
 
 variable {R : Reader} {program : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
@@ -144,7 +144,7 @@ theorem hold_keeps (premises : DescribePremises w permits program env start rece
   rw [scope] at sc
   have single := listStage_clean (stmt ▸ clean.stmt : s0.stmt.Clean) stageAt e (List.mem_of_getElem? item)
   have held := (SourceNames.partMove_plain sc (SourceNames.single single) moves).2.1
-  have straight : strand.reach.redirect = [] := here.plain
+  have straight : strand.reach.redirect = [] := here.reach_plain
   have run := ran
   rw [holds, holdRow] at run
   cases remains : (R.params program).remaining f.point f.readAct move.ended with
@@ -168,6 +168,6 @@ theorem hold_keeps (premises : DescribePremises w permits program env start rece
     rw [premises.reads.places.remains _ _ _ _ remains] at belongs
     obtain ⟨name, member, rfl⟩ := List.mem_map.1 belongs
     obtain ⟨x, look⟩ := (partMove_ended moves).2.2 name member
-    exact slot_separate (binding_open (sc.lookup look)) _ _
+    exact open_separate (binding_open (sc.lookup look)) _ _
 
 end Kernel.FormsProof.ListStage
