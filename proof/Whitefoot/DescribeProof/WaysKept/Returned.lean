@@ -85,26 +85,33 @@ theorem held_unwritten (h : CallReturned σ st info v a a' params result) {p : P
     rw [this] at over
     cases over
 
+/-- A strict ancestor outside all writes has aggregate shape in both stores. -/
+theorem aggregate_unwritten (h : CallReturned σ st info v a a' params result) {d : Place}
+    (off : ∀ w ∈ callPlaces σ st info v a.store, w.2.covers d = false)
+    (over : ∃ w ∈ callPlaces σ st info v a.store, d.covers w.2 = true) :
+    ∃ hp tg ps qs, ownedAt a.store d = some (.agg hp tg ps) ∧
+      ownedAt a'.store d = some (.agg hp tg qs) ∧ ps.length = qs.length := by
+  obtain ⟨w, mem, above⟩ := over
+  unfold callPlaces at mem
+  obtain ⟨x, write, rest⟩ := List.mem_flatMap.1 mem
+  obtain ⟨t, selected, more⟩ := List.mem_flatMap.1 rest
+  obtain ⟨q, listed, rfl⟩ := List.mem_map.1 more
+  obtain ⟨t', qs, one, rows, all⟩ := h.2.2.2.1 x write
+  rw [one] at selected
+  obtain rfl := List.mem_singleton.1 selected
+  rw [rows] at listed
+  have ne : d ≠ q := fun eq => by
+    have this : q.covers d = false := off _ mem
+    rw [← eq, ov_covers_refl] at this
+    cases this
+  exact StateProof.CallWrites.ancestors_agg (all q listed).2.2.2 above ne fun y hy => off _ hy
+
 /-- The head at a place no written place covers is the one it had. -/
 theorem head_unwritten (h : CallReturned σ st info v a a' params result) {d : Place}
     (off : ∀ w ∈ callPlaces σ st info v a.store, w.2.covers d = false) :
     RowKept.SameHead (a.store.get? d) (a'.store.get? d) := by
   by_cases over : ∃ w ∈ callPlaces σ st info v a.store, d.covers w.2 = true
-  · obtain ⟨w, mem, above⟩ := over
-    unfold callPlaces at mem
-    obtain ⟨x, write, rest⟩ := List.mem_flatMap.1 mem
-    obtain ⟨t, selected, more⟩ := List.mem_flatMap.1 rest
-    obtain ⟨q, listed, rfl⟩ := List.mem_map.1 more
-    obtain ⟨t', qs, one, rows, all⟩ := h.2.2.2.1 x write
-    rw [one] at selected
-    obtain rfl := List.mem_singleton.1 selected
-    rw [rows] at listed
-    have ne : d ≠ q := fun eq => by
-      have this : q.covers d = false := off _ mem
-      rw [← eq, ov_covers_refl] at this
-      cases this
-    obtain ⟨hp, tg, ps, qs', before, after, length⟩ :=
-      StateProof.CallWrites.ancestors_agg (all q listed).2.2.2 above ne fun y hy => off _ hy
+  · obtain ⟨hp, tg, ps, qs', before, after, length⟩ := aggregate_unwritten h off over
     rw [StateProof.ownedAt_get before, StateProof.ownedAt_get after]
     exact .agg length
   · have same := held_unwritten h (p := d) fun w mem => by
