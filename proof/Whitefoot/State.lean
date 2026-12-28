@@ -672,11 +672,11 @@ def EntriesWord.saved (σ : StateSetting) (base : Option Place) (parent : Option
 
 /-- A projected version contains only the entries. An owned map instead
 contains the fixed table itself. Neither case yields a path for setAt. -/
-def RangeSource.number (src : RangeSource) (σ : StateSetting) (base : Option Place)
+def RangeSource.numberAtMap (src : RangeSource) (σ : StateSetting) (base : Option Place)
     (parent capture : Option Held) (ty rootTy : Option σ.Ty)
     (version : Option Owned) (path : SPath) : Option EntriesWord := do
   let h ← capture
-  let t ← ty.bind σ.referent
+  let t ← ty
   let root ← rootTy
   let v ← version
   guard (src.projection.isSome == parent.isSome)
@@ -693,6 +693,26 @@ def RangeSource.number (src : RangeSource) (σ : StateSetting) (base : Option Pl
       pure w
   guard (if parent.isSome then v.partCount == w.count else w.inMap v)
   return w
+
+/-- A captured selection fixes the physical map. Check its declared path
+and the corresponding part of the current version before reading the table. -/
+def RangeSource.numberFor (src : RangeSource) (σ : StateSetting) (base : Option Place)
+    (parent capture : Option Held) (ty rootTy : Option σ.Ty)
+    (version : Option Owned) (path : SPath) (mapPath : SPath := []) : Option EntriesWord := do
+  if mapPath.isEmpty then
+    src.numberAtMap σ base parent capture ty rootTy version path
+  else do
+    guard parent.isNone
+    let b ← base
+    let u ← rootTy
+    let v ← version
+    (wildParts σ false version u mapPath).findSome? fun (q, el) =>
+      src.numberAtMap σ (some (b.below q)) none capture ty (some el) (v.at? q) path
+
+def RangeSource.number (src : RangeSource) (σ : StateSetting) (base : Option Place)
+    (parent capture : Option Held) (ty rootTy : Option σ.Ty)
+    (version : Option Owned) (path : SPath) (mapPath : SPath := []) : Option EntriesWord :=
+  src.numberFor σ base parent capture (ty.bind σ.referent) rootTy version path mapPath
 
 /-- Read the immutable version in capture order. Preserve vacant slots
 so that absence below one index cannot change any later offset. -/
@@ -859,11 +879,10 @@ def RefTarget.placed (t : RefTarget) (σ : StateSetting) (l : HeaderLoc) (base :
     (ty : Option σ.Ty) (w : Option Owned) (at_ : Option σ.Ty) (p : Place) : Bool :=
   if t.entriesLength then
     let keys := (parent.map Held.selectors).getD []
-    t.path.isEmpty && ty.isSome && (base.any fun b => b.covers p) &&
-      l.root == t.root && l.entriesLength && (at_.any fun a => σ.sameTy a (σ.int 64 false)) &&
-      t.projection.isSome == parent.isSome &&
-      (EntriesWord.saved σ base parent ty (.ref p keys)).any fun word =>
-        w.any fun value => if parent.isSome then value.partCount == word.count else word.inMap value
+    let src : RangeSource := ⟨t.root, "", t.projection, []⟩
+    l.root == t.root && l.entriesLength && t.path.shape == l.path.shape &&
+      (at_.any fun a => σ.sameTy a (σ.int 64 false)) &&
+      (src.numberFor σ base parent (some (.ref p keys)) at_ ty w [] t.path).isSome
   else RangeSource.placed ⟨t.root, "", t.projection, []⟩ σ l base parent ty w at_ p
 
 /-- The places a reference holds: its own, or the elements of its run. -/
@@ -931,7 +950,7 @@ def RefTarget.fits (t : RefTarget) (σ : StateSetting) (v : SValuation) (memo : 
     es.all fun p => (t.leadsTo σ idx base parent (tyOf t.ver) p && t.inSlot σ idx base parent (tyOf t.ver) p) &&
       t.placed σ l base parent (tyOf t.ver) (contentValue memo t.ver) (referent.bind σ.element) p
   | .saved l, .ref p ks =>
-    (if t.entriesLength then
+    (if t.entriesLength && t.projection.isSome then
       t.projection.isSome == parent.isSome &&
         (EntriesWord.saved σ base parent (tyOf t.ver) (.ref p ks)).isSome
     else t.leadsTo σ idx base parent (tyOf t.ver) p) &&
@@ -1338,14 +1357,14 @@ def readContent (σ : StateSetting) (memo : List (String × Option Held))
 /-- The content of the version `ver` at an offset of a range source's
 capture, along the rest of the path. -/
 def RangeSource.read (src : RangeSource) (σ : StateSetting) (v : SValuation) (memo : List (String × Option Held))
-    (tyOf : String → Option σ.Ty) (ver : String) (path : SPath) : Option Held := do
+    (tyOf : String → Option σ.Ty) (ver : String) (path : SPath) (mapPath : SPath := []) : Option Held := do
   let w ← contentValue memo ver
   let parent := src.projection.bind (contentIn memo)
   let cap := contentIn memo src.ref
   match src.address σ (contentIndex memo) (v.place src.root) parent cap (tyOf src.ref) (some w) path with
   | some (_, q) => (w.at? q).map Held.owned
   | none =>
-    let word ← src.number σ (v.place src.root) parent cap (tyOf src.ref) (tyOf ver) (some w) path
+    let word ← src.number σ (v.place src.root) parent cap (tyOf src.ref) (tyOf ver) (some w) path mapPath
     return .owned word.value
 
 /-- What one alternative of a read through a reference gives. -/
@@ -1353,7 +1372,7 @@ def RefRead.content (r : RefRead) (σ : StateSetting) (v : SValuation) (memo : L
     (tyOf : String → Option σ.Ty) : Option Held :=
   match r.source with
   | none => readContent σ memo tyOf r.version r.path
-  | some src => src.read σ v memo tyOf r.version r.path
+  | some src => src.read σ v memo tyOf r.version r.path r.target.path
 
 /-- Whether two machine values are one: the same value tree, an integer of
 one width and signedness and a float of one format and encoding, so the
@@ -1394,7 +1413,7 @@ def RefTarget.given (t : RefTarget) (σ : StateSetting) (v : SValuation) (memo :
         (contentValue memo t.ver) t.capture.below with
     | some a => some (.ref a.1 ((cap.map Held.selectors).getD []))
     | none => (src.number σ (v.place t.root) parent cap (tyOf src.ref) (tyOf t.ver)
-        (contentValue memo t.ver) t.capture.below).map EntriesWord.held
+        (contentValue memo t.ver) t.capture.below t.path).map EntriesWord.held
   else if let some ref := t.projection then
     let src : RangeSource := ⟨t.root, ref, some ref, []⟩
     let cap := contentIn memo ref

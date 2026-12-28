@@ -90,6 +90,32 @@ private def fromMap (ks : Prelude.KeySet) : Bool :=
 
 #guard sets.all fromMap
 
+/-- An aggregate owns two maps of the same type. Only the first is selected. -/
+private def nested (ks : Prelude.KeySet) : Bool :=
+  let decl : Decl := { fields := [{ name := "users", ty := table }, { name := "other", ty := table }] }
+  let input := { ChapterSettingCases.input with inv := Inventory.of [("State", decl)] }
+  let σ := input.chapterSetting
+  let root := MT.owned (ChapterSettingCases.ownTy "State")
+  let value := Owned.agg false 0 (Parts.ofList [some (.emptyMap 0), some (.emptyMap 0)])
+  let userMap := m.below [0]
+  let q := userMap.below [Layout.lengths, ks.keys.length]
+  let cap := (Sel.entries userMap ks).capture [first]
+  let v : SValuation := { place := fun _ => some m, own := fun _ => none,
+                          base := fun _ => none, took := fun _ => none }
+  let memo := [("state", some (.owned value : Held)), ("before", some cap)]
+  let types := fun x => if x == "state" then some root else some (MT.ref (.one view))
+  let t : RefTarget := { cond := [], root := "s", ver := "state", path := [.field "users"],
+                         capture := .element "before" [.field "len"], entriesLength := true }
+  let loc : HeaderLoc := { root := "s", steps := t.path.shape ++ [.run .entries, .place (.field "len")] }
+  let saved := { t with capture := Capture.saved loc }
+  let placed := saved.placed σ loc (some m) none (some root) (some value) (some (.owned Ty.u64))
+  t.given σ v memo types "made" == some (.ref q [first]) &&
+    ({ t with path := [.field "other"] } : RefTarget).given σ v memo types "made" == none &&
+    placed q && !placed ((m.below [1]).below [Layout.lengths, ks.keys.length])
+
+#guard sets.all nested
+
+
 /-- The only observation of the referent is its length. -/
 private def ctx (observes : Bool) : StateSetting :=
   { setting with rowPaths := fun _ _ =>
@@ -175,6 +201,19 @@ private def loopCheck (observes : Bool) (ks : Prelude.KeySet) : Option String :=
     if st.versionRead "es^" [] then return "whole"
     let read := st.perform (.read "held" "r" [])
     let act : Act (ctx observes) := .readThrough "count" "held" []
+    let borrow : Act (ctx observes) := .refPart "alias" "held" [] (.ref (.one Ty.u64))
+    if !borrow.formedIn read then return "alias formation"
+    let aliased := read.perform borrow
+    let [u] := aliased.targetsOf aliased.nodes.length "alias" | return "alias targets"
+    if !u.entriesLength || u.choice != t.choice then return "alias origin"
+    if !targetAt (ctx observes) aliased v store u word (.owned Ty.u64) then return "alias target"
+    if contentIn (evalAll (ctx observes) v aliased) "alias" != some word then return "alias keys"
+    let again : Act (ctx observes) := .readThrough "again" "alias" []
+    if again.formedIn aliased != observes then return "alias observation"
+    if observes then
+      let after := aliased.perform again
+      if contentIn (evalAll (ctx observes) v after) (after.canon "again") !=
+          some (.owned (.int 64 false ks.keys.length)) then return "alias value"
     if act.formedIn read != observes then return "observation"
     if (throughPlace (ctx observes) read v store "held" t []).isSome then return "write"
     if observes then

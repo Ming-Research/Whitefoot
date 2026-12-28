@@ -2561,11 +2561,13 @@ def SourceAt (memo : List (String × Option Held)) (tyOf : String → Option σ.
     (t.capture = .plain ∧ (∃ ty', pathTy σ baseTy t.path = some ty' ∧ σ.sameTy target ty' = true) ∧
       ∃ parent, parentIn memo proj p = some parent ∧
         selectedPlace σ S (contentIndex memo) baseTy parent t.path = some q) ∨
-    (t.capture.isSaved = true ∧ t.capture.isRun = false ∧ PlaceBelow memo S proj p baseTy t q) ∨
+    (t.capture.isSaved = true ∧ t.capture.isRun = false ∧ t.entriesLength = false ∧ PlaceBelow memo S proj p baseTy t q) ∨
     (t.entriesLength = true ∧ t.capture ≠ .plain ∧ t.capture.isRun = false ∧
       σ.sameTy target (σ.int 64 false) = true ∧
-      ∃ w : EntriesWord, w.held = .ref q selectors ∧ (ownedAt S w.map).any w.inMap = true) ∨
-    ∃ par below held ty, t.capture = .element par below ∧ contentIn memo par = some held ∧
+      ∃ parent, parentIn memo proj p = some parent ∧
+        (if t.path.isEmpty then some p else selectedPlace σ S (contentIndex memo) baseTy parent t.path).any
+          (numberAt σ S proj.isSome t.path.isEmpty parent (pathTy σ baseTy t.path) (.ref q selectors) q) = true) ∨
+    ∃ par below held ty, t.capture = .element par below ∧ t.entriesLength = false ∧ contentIn memo par = some held ∧
       (tyOf par).bind σ.referent = some ty ∧
       (∃ ty', pathTy σ ty below = some ty' ∧ σ.sameTy target ty' = true) ∧
       selectedPlace σ S (contentIndex memo) ty held below = some q ∧
@@ -3037,8 +3039,8 @@ theorem mapLeg_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFormed = t
     have hu : ownedAt S q = some W := hs.content
     have hmem := addNode_mem (unused_apart t _ []).2.1 hg
     refine holds1_of_node hw hmem rfl ?_ (inTypeRange_of_typedHeld (hs.typed q ks rfl))
-    rcases hsrc with ⟨hp, _⟩ | ⟨hsv, _, parent, hpar, ⟨q0, hk0, hcov⟩, hin⟩ | ⟨hn, _⟩ |
-        ⟨par, below, held, srcTy, hcap, hheld, hsrcTy, _, hsel, hdisj⟩
+    rcases hsrc with ⟨hp, _⟩ | ⟨hsv, _, _, parent, hpar, ⟨q0, hk0, hcov⟩, hin⟩ | ⟨hn, _⟩ |
+        ⟨par, below, held, srcTy, hcap, _, hheld, hsrcTy, _, hsel, hdisj⟩
     · exact absurd hp hnp
     · obtain ⟨V, k, hV, hk, hat⟩ := saved_place (ref := t.canon ref) hw hs.version hs.type hformt hread hcan
         (fun c hc => (hs.base c hc).2) hpar hk0 hcov (hin _) hu
@@ -4320,9 +4322,8 @@ theorem sourceAt_of_targetAt {t : State σ} {v v' : SValuation} {memo : List (St
     | true =>
       cases hn : tg.entriesLength with
       | true =>
-        simp [hp, hr, hv, hty, hb, hpl, hsv, hn, Option.any_eq_true] at ha
-        obtain ⟨⟨h1, h2⟩, w, _, hw, hs⟩ := ha
-        exact Or.inr (Or.inr (Or.inl ⟨hn, hpl, h1, h2, w, hw, by simpa [Option.any_eq_true] using hs⟩))
+        simp [hp, hr, hv, hty, hb, hpl, hsv, hn, selectedPlace_congr hmemo] at ha
+        exact Or.inr (Or.inr (Or.inl ⟨hn, hpl, ha.1.1, ha.1.2, parent, hpar, ha.2⟩))
       | false =>
       have ha' : (!tg.capture.isRun &&
           (if tg.path.isEmpty then some p
@@ -4331,7 +4332,7 @@ theorem sourceAt_of_targetAt {t : State σ} {v v' : SValuation} {memo : List (St
         simpa [hp, hr, hv, hty, hb, hpl, hsv, hn] using ha
       simp only [Bool.and_eq_true, Bool.not_eq_true'] at ha'
       obtain ⟨⟨h1, h2⟩, h3⟩ := ha'
-      exact Or.inr (Or.inl ⟨hsv, h1, parent, hpar, knownAt_of hmemo h2, fun r => h3⟩)
+      exact Or.inr (Or.inl ⟨hsv, h1, hn, parent, hpar, knownAt_of hmemo h2, fun r => h3⟩)
     | false =>
       cases hc : tg.capture with
       | plain => exact absurd hc hpl
@@ -4345,9 +4346,8 @@ theorem sourceAt_of_targetAt {t : State σ} {v v' : SValuation} {memo : List (St
         | some g =>
         cases hn : tg.entriesLength with
         | true =>
-          simp [hp, hr, hv, hty, hb, hc, hrun, hrt, hn, Capture.isSaved, Option.any_eq_true] at ha
-          obtain ⟨⟨_, h2⟩, w, _, hw, hs⟩ := ha
-          exact Or.inr (Or.inr (Or.inl ⟨hn, hpl, by rw [hc]; rfl, h2, w, hw, by simpa [Option.any_eq_true] using hs⟩))
+          simp [hp, hr, hv, hty, hb, hc, hrun, hrt, hn, Capture.isSaved, selectedPlace_congr hmemo] at ha
+          exact Or.inr (Or.inr (Or.inl ⟨hn, hpl, by rw [hc]; rfl, ha.1.2, parent, hpar, ha.2⟩))
         | false =>
         have ha' : ((pathTy σ srcTy below).any (σ.sameTy target) &&
             selectedPlace σ S (contentIndex (evalAll σ v t)) srcTy g below == some q &&
@@ -4383,7 +4383,7 @@ theorem sourceAt_of_targetAt {t : State σ} {v v' : SValuation} {memo : List (St
             contentIndex (evalAll σ v t) y = contentIndex memo y := fun y hy => by
           unfold contentIndex contentValue
           rw [(htaken y (List.mem_append_left _ hy)).1]
-        refine Or.inr (Or.inr (Or.inr ⟨par, below, g, srcTy, hc, hself.1.symm.trans hrun, ?_, ?_,
+        refine Or.inr (Or.inr (Or.inr ⟨par, below, g, srcTy, hc, hn, hself.1.symm.trans hrun, ?_, ?_,
           (selectedPlace_congr hbelow).symm.trans h2, hdisj⟩))
         · rw [← hself.2]
           exact hrt

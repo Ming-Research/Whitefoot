@@ -4075,13 +4075,7 @@ theorem Base.given_held (B : Base E v entry now hist) {t : RefTarget} (hproj : t
           obtain ⟨test, placed⟩ := Bool.and_eq_true_iff.1 hf
           have at_p : t.leadsTo σ (contentIndex (evalAll σ v E.st)) (v.place t.root)
               (t.projection.bind (contentIn (evalAll σ v E.st))) (E.st.tyOf t.ver) p = true := by
-            cases hn : t.entriesLength with
-            | false => simpa only [hn, Bool.false_eq_true, ↓reduceIte] using test
-            | true =>
-              simp only [RefTarget.placed, hn, ↓reduceIte, Bool.and_eq_true, List.isEmpty_iff,
-                Option.isSome_iff_exists, Option.any_eq_true] at placed
-              obtain ⟨⟨⟨⟨⟨⟨⟨empty, ty, typed⟩, base, here, covers⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := placed
-              simp [RefTarget.leadsTo, RefTarget.past, RefTarget.start, hproj, here, typed, covers, empty, afterPath]
+            simpa only [hproj, Option.isSome_none, Bool.and_false, Bool.false_eq_true, ↓reduceIte] using test
           obtain ⟨b, ty, qp, el, r, h1, h2, h3, h4, _⟩ := leads p at_p
           exact ⟨b, ty, qp, el, r, h1, h2, h3, h4, fun hp => absurd hp hnot, fun hr => absurd hr hrun⟩
         · cases h
