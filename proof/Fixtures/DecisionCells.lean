@@ -127,6 +127,8 @@ def ran (L : Lowered) : Option Nat × Option String × List Finding × List Stri
 
 /-- What the kernel checks of a program that asks the derivation nothing. -/
 structure Walked (L : Lowered) : Prop where
+  params : L.prog[0]?.all (·.params.isEmpty) = true
+  rows : rowsOnRefParams L.prog = true
   static : staticPremises cells L.pr L.prog = true
   rebound : noReboundHolders cells L.pr L.prog = true
   agree : L.insAgree = true
@@ -136,7 +138,8 @@ structure Walked (L : Lowered) : Prop where
 
 theorem Walked.realizes {L : Lowered} (h : Walked L) (plain : L.patch = []) (quiet : ∀ fn j q, L.pr fn j q = false)
     (env : Env) : RealizesProgram L env cells L.pr L.prog { node := fun p => some p } (fun _ _ => Sym.own) := by
-  refine realizes_of_walk h.static rfl (lowering_creationsWalkTheirType L plain) cells_lawful h.rebound
+  refine realizes_of_walk h.static rfl (.empty rfl (fun _ => rfl) h.params h.rows)
+    (lowering_creationsWalkTheirType L plain) cells_lawful h.rebound
     (insOf_eq L h.agree) h.walked (realizedTest_parts L) ?_ env
   intro m _ _ _ _ _ _ fn j _ p q yes
   rw [quiet] at yes
@@ -152,6 +155,8 @@ theorem Walked.premises {L : Lowered} (h : Walked L) (plain : L.patch = [])
     (realizedTest_live L) typedEnd_ok typedEnd_raceFree quiet h.consts (realizedTest_words L) env m reach
 
 theorem claimsTwice_walked : Walked claimsTwice where
+  params := by decide +kernel
+  rows := by decide +kernel
   static := by decide +kernel
   rebound := by decide +kernel
   agree := by decide +kernel
@@ -159,6 +164,8 @@ theorem claimsTwice_walked : Walked claimsTwice where
   walked := by decide +kernel
 
 theorem claimsInStatement_walked : Walked claimsInStatement where
+  params := by decide +kernel
+  rows := by decide +kernel
   static := by decide +kernel
   rebound := by decide +kernel
   agree := by decide +kernel

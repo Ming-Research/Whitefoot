@@ -1041,7 +1041,8 @@ theorem start {K : Machine P → Prop} (reach : R.ReachedWith K m) (first : ∀ 
     rcases Machine.start_root?_some h with held | ⟨_, _, _, eq, _⟩
     · exact held.objectRoot rfl
     · cases k <;> cases eq
-  refine ⟨⟨fun k o v h => ?_, fun o w h => ?_, fun r v h => ?_⟩, fun a x h root => ?_, fun y hy o ho => ?_, fun o => ?_, fun k o w v _ walk h => ?_,
+  refine ⟨⟨fun k o v h => ?_, fun o w h => ?_, fun r v h => ?_, fun o w h v none_ => ?_⟩,
+    fun a x h root => ?_, fun y hy o ho => ?_, fun o => ?_, fun k o w v _ walk h => ?_,
     fun y hy => ?_, fun o none_ h => ?_, fun a ha => ?_, fun y hy i hi => ?_, fun o d h => ?_, rfl, fun h => ?_,
     fun o h _ => ?_, List.nodup_nil, fun o h => absurd h List.not_mem_nil,
     fun H eq => by rw [first H eq]; exact typed_start reach⟩
@@ -1058,6 +1059,10 @@ theorem start {K : Machine P → Prop} (reach : R.ReachedWith K m) (first : ∀ 
       | object get =>
         exact .inr (.inl ⟨_, _, rfl⟩)
     · exact .inr (.inr (Owned.handles_nil_of_releaseWork (Code.releaseWork_of_mem mem)))
+  · obtain ⟨i, x, _, get, rfl⟩ := Machine.start_walk_mem h
+    obtain ⟨_, _, _, _, walked⟩ := entry.objects i x get
+    rw [walked]
+    exact ReleaseWalks.releaseWalk_bare none_
   · exact List.contains_iff_mem.mp (Machine.start_rootExists (EntryStart.mem_of_lookup root))
   · rw [List.mem_singleton.mp (show y ∈ [_] from hy)] at ho
     cases ho
