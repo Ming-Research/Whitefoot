@@ -34,7 +34,7 @@ Only the machine's strand records are needed. -/
 theorem join_owner (run : RunTo c env ms p) (up : u < p)
     (step : stepAt c env (ms u) src = some (ms (u + 1)))
     (mem : e ∈ stepEvents (ms u) (ms (u + 1))) (kind : e.kind = .join w) :
-    Lineage.Present (ms u) src.concerns ∧
+    (∃ z, (ms u).strand? src.concerns = some z ∧ z.pending = [] ∧ z.mode.joins w = true) ∧
       ∃ o i, w = o ++ [i] ∧ Lineage.Owner (ms u) src.concerns o := by
   have reach := run.started (Nat.le_of_lt up)
   obtain ⟨_, low, seen⟩ := HandleOrder.step_index mem
@@ -45,7 +45,7 @@ theorem join_owner (run : RunTo c env ms p) (up : u < p)
     cases from_ with
     | idle _ _ join =>
       have joins := (join w rfl).2
-      refine ⟨⟨z, look⟩, (StepKeeps.sound reach _ _ look).kids w (List.mem_append_right _ ?_)⟩
+      refine ⟨⟨z, look, join w rfl⟩, (StepKeeps.sound reach _ _ look).kids w (List.mem_append_right _ ?_)⟩
       cases mode : z.mode with
       | joining ids cells next =>
         exact List.contains_iff_mem.mp (show ids.contains w = true by simpa [mode, Mode.joins] using joins)
@@ -100,7 +100,7 @@ theorem MemberLaunch.join_below (L : MemberLaunch c env ms p j st g members cell
     (mem : e ∈ stepEvents (ms u) (ms (u + 1))) (kind : e.kind = .join w)
     (under : v <+: w) : v <+: src.concerns := by
   have up := Nat.lt_trans ut lt
-  obtain ⟨present, o, i, edge, owner⟩ := join_owner run up step mem kind
+  obtain ⟨⟨z, look, _⟩, o, i, edge, owner⟩ := join_owner run up step mem kind
   rw [edge] at under
   rcases Lineage.lastChild under with pre | eq
   · have here := (StrandTrace.growth (run.started V.begins.lt)
@@ -108,7 +108,7 @@ theorem MemberLaunch.join_below (L : MemberLaunch c env ms p j st g members cell
     exact owner.longest v here pre
   · have same := (Lineage.sameEdge (eq.symm.trans V.id)).1
     rw [same] at owner
-    exact (L.starter_waits run ju ut lt busy step present owner).elim
+    exact (L.starter_waits run ju ut lt busy step ⟨z, look⟩ owner).elim
 
 #print axioms MemberLaunch.join_below
 

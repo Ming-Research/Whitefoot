@@ -92,6 +92,7 @@ theorem StoredBy.not_own (stored : StoredBy ms j t v q)
   rw [(ov_covers_iff.mp cov).1]
   exact Ordinary.notOtherRoot left right ne actual mem'
 
+omit [TypeSys T] in
 theorem StoredBy.context_binding (stored : StoredBy ms j t v q)
     (I : MemberInputs c env r J view ms p) (end_ : MemberEndpoint c env J view (ms p))
     (run : RunTo c env ms p) (jt : j < t) (lt : t < p)
@@ -118,6 +119,7 @@ theorem StoredBy.context_binding (stored : StoredBy ms j t v q)
     (MemberRestriction.localRows (run.reaches le (Nat.le_refl _)) I.rows) ut (LateSteps.goingBefore step)
     made ((ov_covers_iff.mp cov).1.symm.trans root) ctx)
 
+omit [TypeSys T] in
 /-- A binding read or taken before the next turn has the same
 context as its holder, including when the holder was written by
 a descendant that has already returned. -/
@@ -139,6 +141,59 @@ theorem StoredBy.binding_side (stored : StoredBy ms j t v q)
     (MemberRestriction.localRows (run.reaches le (Nat.le_refl _)) I.rows) (Nat.lt_succ_self t)
     (LateSteps.goingBefore step) made root nextCtx).symm
 
+/-- Joining a retired binding cannot move the handle out of the
+sibling. If the joined strand is itself the separating context, its
+completion would already have completed the live call. -/
+theorem StoredBy.join_inside (stored : StoredBy ms j t v q)
+    (I : MemberInputs c env r J view ms p) (end_ : MemberEndpoint c env J view (ms p))
+    (run : RunTo c env ms p) {u y k src e name} (jt : j < t) (tu : t < u) (up : u < p)
+    (history : EarlierWrites prog c r env ms p t n (Layers c env view ms p))
+    (L : MemberLaunch c env ms p j st g members cells next y k)
+    (V : MemberLaunch c env ms p j st g members cells next v l) (free : ¬ Race (ms j).trace)
+    (busy : ∃ z, (ms u).strand? y = some z ∧ z.completed = false)
+    (step : stepAt c env (ms t) src = some (ms (t + 1)))
+    (mem : e ∈ stepEvents (ms t) (ms (t + 1))) (kind : e.kind = .join w)
+    (root : q.root = .binding (w, 0) name) : v <+: src.concerns := by
+  apply Classical.byContradiction
+  intro out
+  have lt := Nat.lt_trans tu up
+  obtain ⟨⟨actor, found, pending, joins⟩, o, i, edge, owner⟩ := join_owner run lt step mem kind
+  have sw : src.concerns <+: w := by rw [edge]; exact ov_prefix_trans owner.under ⟨[i], rfl⟩
+  rcases L.beside_call V run jt tu up busy step out with ⟨d, _, ctx, apart⟩ | ⟨a, b, pair, av, bs⟩
+  · have sides : ∀ h, IsContext (ms t) h → (h <+: v ↔ h <+: w) :=
+      fun _ context => stored.context_binding I end_ run jt lt V context root
+    apply apart
+    refine ⟨fun dv => ?_, fun ds => (sides d ctx).mpr (ov_prefix_trans ds sw)⟩
+    have dw := (sides d ctx).mp dv
+    rw [edge] at dw
+    rcases Lineage.lastChild dw with sub | eq
+    · obtain ⟨z, look, _⟩ := ctx
+      exact owner.longest d ⟨z, look⟩ sub
+    have whole : d = w := eq.trans edge.symm
+    have reach := run.started (Nat.le_of_lt lt)
+    have log := StrandTrace.logged reach
+    obtain ⟨z, look, _⟩ := L.record_at run jt lt
+    obtain ⟨h, context, below⟩ := StrandOrder.top log _ y (Nat.le_refl _) ⟨z, look⟩
+    have group : ∀ a, IsContext (ms t) a → (a <+: v ↔ a <+: y) :=
+      fun _ c' => (V.context_at run jt lt c').trans (L.context_at run jt lt c').symm
+    have high := below.above log ctx ((group d ctx).mp dv)
+    rw [whole] at high
+    have low := (sides h context).mp ((group h context).mpr (below.pre log))
+    have same := Lineage.equal low (Lineage.lengthLe high)
+    obtain ⟨z', here, _⟩ := context
+    obtain ⟨_, after⟩ := run.2 (t + 1) (by omega)
+    have live := MemberSharedHandles.not_terminate reach step (LateSteps.goingBefore after)
+    have record := (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record
+    have done := (StrandTrace.joinsFirst record step live found pending joins).1 z' (by rw [← same]; exact here)
+    obtain ⟨_, later, _, back⟩ := (keeps_to_turn run (Nat.le_of_lt tu) up).records _ _ look
+    obtain ⟨_, now, active⟩ := busy
+    cases Option.some.inj (later.symm.trans now)
+    cases (MemberBeside.doneBelow log below here done z look).symm.trans (back active)
+  · apply stored.not_own run lt history V free pair av
+    rw [root]
+    exact List.isPrefixOf_iff_prefix.mpr (ov_prefix_trans bs sw)
+
+#print axioms StoredBy.join_inside
 #print axioms MemberInputs.stored_away
 #print axioms StoredBy.context_binding
 
