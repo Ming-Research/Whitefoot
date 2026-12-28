@@ -74,8 +74,8 @@ theorem Above.swap (on : Above below callers dests (f :: fs)) (same : f'.dests =
 theorem row_above (move : RowMove new ctl f fs gs md) (on : Above below callers dests (f :: fs)) :
     Above below callers dests gs ∨ (f.dests = dests ∧ fs = below :: callers ∧ ∃ rs, ctl = .ret rs) := by
   cases move with
-  | next _ _ => exact .inl (on.swap rfl)
-  | enter _ _ _ _ _ _ => exact .inl (on.swap rfl)
+  | next _ => exact .inl (on.swap rfl)
+  | enter _ _ _ _ _ => exact .inl (on.swap rfl)
   | @call _ resume _ _ _ _ _ => exact .inl ((on.swap (f' := { f with point := resume }) rfl).cons _)
   | @inOrder _ _ n _ _ _ => exact .inl ((on.swap (f' := { f with point := n }) rfl).append _)
   | ret eq =>
@@ -313,7 +313,7 @@ theorem called_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) 
                 have := shorter.length_le
                 simp only [List.length_cons] at this ⊢
                 omega
-            · obtain ⟨_, _, _, _, _, _, ⟨_, _, zero⟩, _⟩ := born
+            · obtain ⟨_, _, _, _, _, _, ⟨_, zero⟩, _⟩ := born
               omega
           · obtain ⟨st2, found', _, frames', _⟩ := own_step reach history found mode frames (fun ready => by
               obtain ⟨_, z, hz, _, owes, _⟩ := ready
@@ -324,7 +324,7 @@ theorem called_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) 
           old | ⟨move, _⟩ | born
         · exact absurd rfl (moved_ X old own)
         · exact ⟨X, here, move_above move mode on⟩
-        · obtain ⟨_, _, _, _, _, _, ⟨_, _, zero⟩, _⟩ := born
+        · obtain ⟨_, _, _, _, _, _, ⟨_, zero⟩, _⟩ := born
           omega
     · exact ⟨st1, (record_kept reach found mine host step live).trans found, on⟩
 

@@ -53,7 +53,7 @@ theorem declare_root {st : State σ} (y root v ver : String) (has : HasRoot st x
   · exact has
 
 theorem writeThrough_root {st : State σ} (ref : String) (targets : List RefTarget) (place : SPath) (w : WriteKind)
-    (ver : String) (region : Option (RowRegion × List (String × String))) (has : HasRoot st x) :
+    (ver : String) (region : State.ThroughSource) (has : HasRoot st x) :
     HasRoot (st.writeThrough ref targets place w ver region) x := by
   unfold State.writeThrough
   refine foldl_root (fun s a has => ?_) _ _ has

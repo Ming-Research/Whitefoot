@@ -25,6 +25,9 @@ private theorem list_exits (prm : RowParams) (sp : SourceStateParams σ) (src : 
     simp only [value]
     split
     · split
+      · exact exits_mk
+      · exact exits_nil
+    · split
       · exact exits_map _ (fun _ => rfl) exits_mk
       · exact exits_nil
     · exact exits_nil

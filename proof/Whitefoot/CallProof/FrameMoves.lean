@@ -89,7 +89,7 @@ inductive Move [Code C P] (c : C) (new : ActId → Prop) :
 /-- A strand a step of a strand with the frames `fs` begins: a context a
 start begins, or a member of an overlap site. -/
 def Born [Code C P] (c : C) (new : ActId → Prop) (fs : List (Frame P)) (y : Strand P) : Prop :=
-  y.mode = .run ∧ ∃ f rest g, fs = f :: rest ∧ y.frames = [g] ∧ g.dests = [] ∧ new g.act ∧
+  y.mode = .run ∧ ∃ f rest g, fs = f :: rest ∧ y.frames = [g] ∧ (g.dests = [] ∧ y.steps = 0) ∧ new g.act ∧
     ((∃ entry args dest next walk, Ends c f (.start entry args dest next walk) ∧ g.point = entry ∧
         y.resultTo = dest) ∨
       ∃ members cells next, Ends c f (.overlap members cells next) ∧ g.point ∈ members.map (·.1) ∧
@@ -148,7 +148,7 @@ theorem out_set {xs : List (Strand P)} {X t : Strand P} (h : t ∈ Strands.setL 
 theorem members_born (y o : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach) :
     ∀ (entries : List (P × List (String × Held))) (m : Machine P) (i : Nat),
       ∀ t ∈ (startMembers m y o site cells r i entries).1.strands, t ∈ m.strands ∨
-        (t.mode = .run ∧ t.resultTo = none ∧ ∃ g, t.frames = [g] ∧ g.dests = [] ∧ g.point ∈ entries.map (·.1) ∧
+        (t.mode = .run ∧ t.resultTo = none ∧ ∃ g, t.frames = [g] ∧ (g.dests = [] ∧ t.steps = 0) ∧ g.point ∈ entries.map (·.1) ∧
           ¬ Lineage.Reserved m g.act.1)
   | [], _, _ => fun _ h => .inl h
   | (entry, args) :: rest, m, i => by
@@ -161,7 +161,7 @@ theorem members_born (y o : StrandId) (site : Nat) (cells : List Cell) (r : Stra
       rcases List.mem_append.mp old with old | new
       · exact .inl old
       · obtain rfl := List.mem_singleton.mp new
-        exact .inr ⟨rfl, rfl, _, rfl, rfl, List.mem_cons_self, FrameReach.notReserved m o⟩
+        exact .inr ⟨rfl, rfl, _, rfl, ⟨rfl, rfl⟩, List.mem_cons_self, FrameReach.notReserved m o⟩
     · exact .inr ⟨mode, to, g, e, d, List.mem_cons_of_mem _ mem, fun h =>
         fresh (FrameReach.grown (FrameReach.startNext_counts m y o site cells r i entry args) h)⟩
 
@@ -179,6 +179,23 @@ theorem inOrder_points (o : StrandId) (site : Nat) :
     · obtain ⟨mem, d, fresh⟩ := inOrder_points o site rest _ _ g later
       exact ⟨List.mem_cons_of_mem _ mem, d, fun h =>
         fresh (FrameReach.grown (FrameReach.inOrderNext_counts m o site i args) h)⟩
+
+/-- The strand a start begins. -/
+theorem start_begins {st : Strand P} {f : Frame P} {fs : List (Frame P)} {entry p : P} {args : List (String × Held)}
+    {dest : Option Place} {walk : Option (Owned → List ObjId)} {accs : List Access} {eff es : List Effect}
+    (ok : applyControl env m st f fs (.start entry args dest p walk) accs eff = .next n es) :
+    ∃ S : Strand P, n.strands = Strands.setL (m.strands ++ [S])
+        { st with frames := { f with point := p, children := f.children ++ [S.id] } :: fs } ∧
+      S.id = f.origin ++ [(m.counts f.origin).started] ∧
+      S.frames = [{ point := entry, act := (S.id, 0), origin := S.id }] ∧ S.resultTo = dest ∧
+      S.mode = .run ∧ S.steps = 0 := by
+  simp only [applyControl] at ok
+  cases ok
+  refine ⟨{ id := f.origin ++ [(m.counts f.origin).started],
+            frames := [{ point := entry, act := (f.origin ++ [(m.counts f.origin).started], 0),
+                         origin := f.origin ++ [(m.counts f.origin).started] }],
+            resultTo := dest, resultRelease := walk }, ?_, rfl, rfl, rfl, rfl, rfl⟩
+  (rw [Strands.setStrand_strands, Machine.emit_strands, Strands.setCounts_strands]) <;> rfl
 
 /-- A strand after the control `ctl` of a row of the strand `st`, whose frames are
 `f :: fs`: `st` moved as the control says, or one the control began. -/
@@ -251,7 +268,7 @@ theorem control_ran {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : C
     rw [run]
     exact .tail rfl next
   | start entry args dest next walk =>
-    obtain ⟨S, e, id, hf, to, mode, _⟩ := Strands.start_strands ok
+    obtain ⟨S, e, id, hf, to, mode, zero⟩ := start_begins ok
     intro t ht
     rw [e] at ht
     rcases out_set ht with rfl | old
@@ -261,7 +278,7 @@ theorem control_ran {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : C
       · obtain rfl := List.mem_singleton.mp born
         have opened : new (t.id, 0) := fresh _ fun al =>
           FrameReach.notReserved m f.origin (id ▸ al.2)
-        exact .inr (.inr ⟨mode, f, fs, _, frames, hf, rfl, opened,
+        exact .inr (.inr ⟨mode, f, fs, _, frames, hf, ⟨rfl, zero⟩, opened,
           .inl ⟨entry, args, dest, next, walk, ends, rfl, to⟩⟩)
   | join next =>
     exact one (Strands.join_strands ok) (enters (q := f.point) List.mem_cons_self rfl rfl (by simp [hosting])

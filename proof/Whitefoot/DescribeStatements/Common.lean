@@ -509,12 +509,18 @@ structure CallRow (R : Reader) (src : SourceProgram) (prior : List (Machine Sour
 its last row was executed at the machine `n`, with `later` before it. `atEnd` is
 the machine after that row's events (`Machine.afterRow`): what the row itself
 did is in it, as of a row that returns what a call it makes in place gives, and
-the end of the activation's bindings, which its control makes next, is not. -/
+the end of the activation's bindings, which its control makes next, is not.
+
+`last` says that the row was executed at `n`: at no later machine before the
+newest is the frame about to execute it. Other strands may step while it is, and
+a row that reads a one-word cell can then return another value [SHARE-3]
+(`Fixtures/PreludeCalls.lean`). -/
 structure FrameReturns (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
     (under : Strand SourcePt) (n : Machine SourcePt) (later : List (Machine SourcePt)) (h : Frame SourcePt)
     (rs : List Owned) (atEnd : Machine SourcePt) : Prop where
   before : (n :: later) <:+ prior
   ready : Ready n s h
+  last : ∀ n' later', (n' :: later') <:+ prior → later.length < later'.length → ¬ Ready n' s h
   running : n.strand? s = some under
   row : ∃ store events,
     execRow under.reach (Code.rowAt (R.code src) h.point h.act) n.store [] = .ok store events (.ret rs) ∧

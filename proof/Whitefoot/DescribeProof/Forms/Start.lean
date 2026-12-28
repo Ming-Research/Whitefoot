@@ -117,6 +117,36 @@ theorem launch_reads {r : StrandReach} {store : Store} {home : String → ActId}
     · cases stopped
       decide +kernel
 
+/-- A run that needs references gathers them at the first point. Its only
+success goes to the launch point, and a failed read is not an operation. -/
+def Prepares (p : SourcePt) (row : Row SourcePt) : Prop :=
+  ∀ r t, Does r (fun _ _ c => ∃ refs, c = .goto { p with caller := some (.launch none refs p.inside) })
+    False row t []
+
+private theorem prepares_refs (p : SourcePt) (home : String → ActId) (names : List String) :
+    Prepares p (readRefs home names [] fun refs =>
+      .finish (.goto { p with caller := some (.launch none refs p.inside) })) := by
+  intro r t
+  suffices ∀ read acc, Does r (fun _ _ c => ∃ refs, c = .goto { p with caller := some (.launch none refs p.inside) })
+      False (readRefs home names read fun refs =>
+        .finish (.goto { p with caller := some (.launch none refs p.inside) })) t acc from this [] []
+  induction names with
+  | nil => exact fun read _ => does_finish ⟨read, rfl⟩
+  | cons n names ih =>
+    intro read acc
+    constructor
+    · intro store events ctl ran
+      simp only [readRefs, execRow] at ran
+      split at ran
+      · exact (ih _ _).1 _ _ _ ran
+      · cases ran
+    · intro why ran owner
+      simp only [readRefs, execRow] at ran
+      split at ran
+      · exact (ih _ _).2 _ ran owner
+      · cases ran
+        exact absurd owner (by decide +kernel)
+
 variable (R src m prior s f) in
 /-- The strand executes the row of the statement `s0` of the function `fn`
 next, in the state `st0`, and `inputs` are the valuations of a run that stands
@@ -254,6 +284,67 @@ namespace Here
 
 variable {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree} {st0 : State (R.setting src)}
   {inputs : SValuation → Prop}
+
+/-- The three possible row shapes, including preparation for a launch
+before the jump is known to be plain. -/
+theorem shape {w : Witness R} {permits : HostPermits}
+    (H : Here R src m prior s f strand fn s0 st0 inputs)
+    (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (so : DescribedSoFar (R := R) src env entryStart received m prior) :
+    Code.rowAt (R.code src) f.point f.act =
+      sourceRowOf (R.params src) (R.source src) posInfo f.point f.act ∨
+    (f.point.phase = 0 ∧ Prepares f.point (Code.rowAt (R.code src) f.point f.act)) ∨
+    (f.point.phase = 2 ∧ Code.rowAt (R.code src) f.point f.act = loopHeaderRow fn f.point f.act) := by
+  have reach := newest_reached so.execution
+  have caller := H.caller
+  obtain ⟨_, _, _, _, _, _, he, source⟩ := Formed.point_edge h.accepts h.reads caller H.state
+  obtain ⟨running, st, at_, _, owes, mode, callers, frames⟩ := H.ready
+  change (R.code src).rowAt f.point f.act = _ ∨
+    (f.point.phase = 0 ∧ Prepares f.point ((R.code src).rowAt f.point f.act)) ∨
+    (f.point.phase = 2 ∧ (R.code src).rowAt f.point f.act = _)
+  cases site : (R.code src).siteAt f.point with
+  | none =>
+    have row : (R.code src).rowAt f.point f.act = (R.code src).plainRow f.point f.act := by
+      simp only [SiteCode.rowAt, site, caller]
+    have found : (R.code src).base.source.fn? f.point.fn = some fn := by
+      exact H.fn_
+    have leave := Formed.off_run_leave he
+    rw [source] at leave
+    rw [row]
+    by_cases header : (f.point.phase == 2 && (R.code src).isLoop f.point.fn f.point.pos) = true
+    · exact .inr (.inr ⟨beq_iff_eq.mp (Bool.and_eq_true_iff.mp header).1, by
+        simp only [SiteCode.plainRow, found, header, ↓reduceIte]⟩)
+    · left
+      show (R.code src).plainRow f.point f.act =
+        sourceRowOf (R.code src).base.params (R.code src).base.source posInfo f.point f.act
+      simp only [SiteCode.plainRow, found, header, leave, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+  | some z =>
+    have row : (R.code src).rowAt f.point f.act =
+        siteRow (R.code src).base.params (R.code src).base.source z f.point f.act := by
+      simp only [SiteCode.rowAt, site]
+    have form : z.form = .run := by
+      have listed := List.find?_some site
+      cases kind : z.form <;> simp [caller, kind] at listed ⊢
+    refine .inr (.inl ⟨SiteCode.siteAt_run site form, ?_⟩)
+    obtain ⟨g, fnz, _, sound⟩ := h.contexts.sites z (List.mem_of_find?_eq_some site)
+    simp only [form] at sound
+    obtain ⟨ms, launch, _⟩ := RowReasons.mapM_ok_each (sound.2.2.1 f.point.inside f.act f.point.refs)
+    simp only [siteRow, fnz, form, launch] at row
+    split at row
+    · split at row
+      · rw [row]
+        exact fun _ _ => does_outside fun owner => normalExit_apart owner
+      · exfalso
+        have impossible := fun ms cells next =>
+          never_launches h free reach running at_ owes mode frames (store := m.store) (events := [])
+            (ms := ms) (cells := cells) (next := next)
+        change ∀ ms cells next, execRow st.reach ((R.code src).rowAt f.point f.act) m.store [] ≠
+          .ok m.store [] (.overlap ms cells next) at impossible
+        rw [row] at impossible
+        exact impossible _ _ _ rfl
+    · rw [row]
+      exact prepares_refs _ _ _
 
 theorem reach_plain (h : Here R src m prior s f strand fn s0 st0 inputs) : strand.reach.redirect = [] := by
   unfold Strand.reach

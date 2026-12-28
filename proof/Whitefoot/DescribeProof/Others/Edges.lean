@@ -19,7 +19,7 @@ over the acts `symEdgesOf` gives.
 
 namespace Kernel.DescribeProof.AtomicPoints
 
-open _root_.Kernel.DescribeProof.Formed hiding Plain Goes
+open _root_.Kernel.DescribeProof.Formed hiding Plain Goes opening
 open Opening (opening HoldsClosed opening_binder closed_append closed_nil closed_cons closed_map closed_flat
   closed_rootless value_holds matched_holds bind_closed openedAt)
 
