@@ -90,8 +90,8 @@ def parts (t : Ty) : List Ty :=
 /-- INV-2's inputs over the parts of a type. -/
 def inputs (t : Ty) : CarryInputs c.base :=
   let present (u : MT) (w : Owned) : List Int :=
-    ((List.range ((c.input.measureNat u "len" w).getD 0)).filter fun i =>
-      (c.input.slot u w i).any fun k => (w.at? (c.base.slotPath u k)).isSome).map Int.ofNat
+    ((List.range ((c.input.measureNat u "len" w).getD 0)).filter fun (i : Nat) =>
+      (c.input.slot u w (Int.ofNat i)).any fun k => (w.at? (c.base.slotPath u k)).isSome).map Int.ofNat
   let inp := CarryInputs.ofDeclared c.base (fun u : MT => u.ownedTy?.getD .unit) MT.owned c.input.inv c.table
     ((c.parts t).map MT.owned) present
   { inp with declares := fun u : MT => (inp.declares u).filter fun i => !(u.ownedTy?.any (c.inactive · i)) }
