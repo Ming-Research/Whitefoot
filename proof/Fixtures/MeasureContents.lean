@@ -1,4 +1,5 @@
 import Fixtures.ArgumentRuns
+import Whitefoot.DescribeProof.MeasureCalls
 import Whitefoot.DescribeProof.MeasureRanges
 import Whitefoot.SecondCaseState
 import Whitefoot.StateProof.Header.Backedge
@@ -88,7 +89,7 @@ example {σ : StateSetting} {st : State σ} {info : CallInfo σ} {a a' : Arrival
       ∀ c ∈ info.returnClauses, ∀ u ∈ c.1.readUses, ∀ b y, u.selection = some b →
         u.mapped (callReadMap σ st info).2 = some y → (callReadMap σ st info).2.length u.root = none →
         ∃ x ty, Holds1 (callContinuation σ st info) w y x ty ∧ typedHeld σ (.owned x) ty = true := by
-  obtain ⟨w, fromCall, raw, ⟨u, _, _, _, kept, _, reached, stored⟩, selections⟩ :=
+  obtain ⟨w, fromCall, raw, ⟨u, _, _, _, kept, _, _, reached, stored⟩, selections⟩ :=
     call_inputs laws wf formed input covered returned args res posts invs
   exact ⟨w, fromCall, raw, ⟨u, kept, reached, stored⟩, selections⟩
 
@@ -195,7 +196,7 @@ example {op : String} {k : Nat} {t : TableTarget} {old new : Owned}
 
 -- A failed put or an unselected path retains its prior content.
 example {op : String} {k : Nat} {t : TableTarget} {before name : String} {ty : σ.Ty}
-    {u : SValuation} (wf : st.WellFormed = true) (formed : info.formedIn st = true)
+    {u : SValuation} (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : info.formedIn st = true)
     (returned : CallReturned σ st info v a b params result) (row : σ.rowOp info.callee = some op)
     (member : (k, t) ∈ (tableCall st info op).windows)
     (supply : u = v.supply (CallWrites.newInputs st (callWritten σ st info) (rootContent st b)))
@@ -206,7 +207,7 @@ example {op : String} {k : Nat} {t : TableTarget} {before name : String} {ty : �
         ((tableCall st info op).puts σ v (evalAll σ v st) st.tyOf k t) with
       | some x => some (.owned x)
       | none => contentIn memo before :=
-  stored_content_at wf formed returned row member supply node
+  stored_content_at laws wf formed returned row member supply node
 
 -- The frame at a cut includes vacant places, and other roots are
 -- separated only from this cut.
