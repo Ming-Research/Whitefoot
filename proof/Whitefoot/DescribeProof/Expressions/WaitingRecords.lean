@@ -127,7 +127,8 @@ private theorem ready_states (h : DescribePremises w permits src env entryStart 
             rw [opens_at h.accepts h.reads G.caller G.state G.mem G.named G.stands firstG.2 kind] at found
             have own : g.act = f.readAct := G.own.symm.trans left.2.2.1
             rw [own] at refers
-            exact opened_states refers old found
+            have states := fun z hz => (refers z hz).imp fun _ hit => And.intro hit.1 hit.2.1
+            exact opened_states states old found
           · omega
         · rw [opens_away h.reads G.mem G.named (fun at_ zero => firstG ⟨at_, zero⟩)] at found
           exact old name p found
