@@ -6,6 +6,7 @@ import Whitefoot.StateProof.PlainMeasures
 import Whitefoot.StateProof.ReadMap.Measured
 import Whitefoot.StateProof.ReturnMeasures
 import Whitefoot.StateProof.HeaderMeasures
+import Whitefoot.StateProof.ActMeasures
 
 /-! A local invariant first measures the value of an earlier binding [STATE-2, STATE-3].
 The control changes only what the invariant reads. -/
