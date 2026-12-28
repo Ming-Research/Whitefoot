@@ -2056,7 +2056,7 @@ structure StateLaws (σ : StateSetting) : Prop where
   referent (L3). -/
   int_no_referent : ∀ (b : Nat) (s : Bool), σ.referent (σ.int b s) = none
   /-- What a reference refers to is no reference [REF-1] (L3). -/
-  referent_plain : ∀ (ty u : σ.Ty), σ.referent ty = some u → σ.referent u = none
+  referent_not_reference : ∀ (ty u : σ.Ty), σ.referent ty = some u → σ.referent u = none
   /-- Nor is a part of a value: no field, payload field or element has a type
   of references [REF-1] (L3). -/
   part_plain : ∀ (ty el : σ.Ty), ((∃ f i, σ.field ty f = some (i, el)) ∨

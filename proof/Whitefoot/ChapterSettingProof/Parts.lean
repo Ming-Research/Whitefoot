@@ -227,7 +227,7 @@ theorem same_ty_refl (a : MT) : I.chapterSetting.sameTy a a = true := (MT.same_i
 theorem int_no_referent (b : Nat) (s : Bool) :
     I.chapterSetting.referent (I.chapterSetting.int b s) = none := rfl
 
-theorem referent_plain (ty u : MT) (h : I.chapterSetting.referent ty = some u) :
+theorem referent_not_reference (ty u : MT) (h : I.chapterSetting.referent ty = some u) :
     I.chapterSetting.referent u = none := by
   cases ty with
   | ref k => cases k <;> (cases h; rfl)

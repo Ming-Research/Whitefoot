@@ -161,7 +161,7 @@ theorem passed_live (laws : StateLaws σ) {st : State σ} (w : WF st) {acts : Li
     obtain ⟨u, reached, value⟩ := value_readThrough laws wb one
     obtain ⟨t, isT, reached⟩ := Option.bind_eq_some_iff.1 reached
     obtain ⟨t0, _, isT⟩ := Option.bind_eq_some_iff.1 isT
-    exact absurd (path_plain laws reached (.inr (laws.referent_plain t0 t isT))) (reference u value)
+    exact absurd (path_plain laws reached (.inr (laws.referent_not_reference t0 t isT))) (reference u value)
   | measureAt name root path m =>
     have eq : r = name := (Option.some.inj named).symm
     subst eq
