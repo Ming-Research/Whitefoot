@@ -2,32 +2,29 @@ import Whitefoot.SourceRowsProof
 import Whitefoot.ConcurrencyProof.JoinSiblingsApart
 
 /-!
-# The members of a source's sites start from one store
+# The members of a site that lists no cell start from one store
 
-A site of a source's code lists no cell (`SiteCode.rowAt_finishes`), so a
-member has no copy to vary: each lawful start of its runs alone is the launch
+A member of a site that lists no cell has no copy to vary: each lawful start of its runs alone is the launch
 itself, and the two runs `MemberSite.Contributions` compares are one. What
 that statement asks beside the comparison, that no row names a copy and none
 ends an atomic statement, the derivation's soundness gives for a member whose
 obligations it proved (`ObligationsSound`), as it did for each member a taken
 launch starts.
 
-A site that accumulates a cell is outside `SiteCode`: whoever adds one to its
-rows owes the comparison for it.
+Of a site that lists a cell the two runs differ in the copies, and nothing here
+says so: #2186 owes the targets and the contributions of such a site.
 -/
 
 namespace Kernel
 
-/-- For every source, the targets of a taken site and what its members' runs
-alone leave [PAR-4], from the soundness of the member's obligations. -/
+/-- The targets of a taken site that lists no cell and what its members' runs
+alone leave [PAR-4], from the soundness of the member's obligations. A site
+that lists one owes both (#2186). -/
 theorem siteCode_contributions {Q : Type} {c : Started SiteCode} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
     {m : Machine SourcePt} (sound : ObligationsSound c J V den env m) (sites : SitesFaithfulIn c J V den env m)
     (permitted : PermittedChoice J V env) (T : Place → Owned → Prop) :
-    ∀ b : MemberSite SourcePt, b.Occurs c env m → b.Targets c env V den T ∧ b.Contributions c env T := by
-  intro b occurs
-  have bare : b.cells = [] := by
-    obtain ⟨_, _, _, _, _, ⟨_, row⟩, _⟩ := occurs
-    exact own_execRow_finishes b.starter.reach (c.code.rowAt_finishes b.frame.point b.frame.act) row
+    ∀ b : MemberSite SourcePt, b.Occurs c env m → b.cells = [] → b.Targets c env V den T ∧ b.Contributions c env T := by
+  intro b occurs bare
   refine ⟨?_, ?_⟩
   · exact MemberSite.targets_none bare
   · unfold MemberSite.Contributions

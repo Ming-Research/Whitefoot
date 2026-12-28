@@ -215,6 +215,14 @@ private theorem control_walks {env : Env} {st : Strand P} {f : Frame P} {callers
     simp only [applyControl] at h
     cases h
     simp [Machine.setStrand, Machine.setCounts, emit_walks]
+  case tail =>
+    simp only [applyControl] at h
+    split at h
+    · cases h
+    split at h
+    · cases h
+    cases h
+    simp [Machine.setStrand, Machine.setCounts, emit_walks]
   case ret =>
     cases callers <;> simp only [applyControl] at h
     all_goals repeat' split at h
@@ -495,7 +503,7 @@ theorem releaseWalkOrder : ReleaseWalkOrder := by
   · intro o w hw
     obtain ⟨t, _, eq⟩ := WalkOrder.objects (R := R) hp.1 hp.2.2.1 o w hw
     exact ⟨t, eq⟩
-  intro st f fn j hr store evs ends rel n hres b node a hb hn ha
-  exact releaseWalkOrder_edges hr hres hb hn ha
+  intro st f fn j hr store evs ctl rel hres hc b node a hb hn ha
+  exact releaseWalkOrder_edges hr hres hc hb hn ha
 
 end Kernel
