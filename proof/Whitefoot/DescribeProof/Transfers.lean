@@ -33,7 +33,7 @@ theorem lookup_entry {β : Type} {p : SPt} {b : β} : ∀ l : List (SPt × β), 
 state that produced it, since the two transfers share a source point. -/
 def TransferStart (c : SrcCode σ) (derives : State σ → Obligation → Bool) (p : SPt)
     (st : State σ) (acts : List (Act σ)) : Prop :=
-  st.temporariesKept [] acts = true ∨
+  (stateAt c derives p = some st ∧ st.temporariesKept [] acts = true) ∨
     ∃ (S : State σ) (before : List (Act σ)) (info : CallInfo σ), stateAt c derives p = some S ∧ S.actsFormed before = true ∧
       info.formedIn (S.applyAll before) = true ∧ st = callContinuation σ (S.applyAll before) info ∧
       st.temporariesKept [st.canon info.result] acts = true
@@ -61,7 +61,7 @@ theorem transfers_start (R : Reader) (src : SourceProgram) (accepts : R.Accepts 
     have one := List.all_eq_true.1 here.1.2.1.1 (p, acts) mem
     change (stateAt c derives p).all (·.temporariesKept [] acts) = true at one
     rw [at_] at one
-    exact .inl one
+    exact .inl ⟨at_, one⟩
   unfold SrcCode.transfers at h
   dsimp only at h
   rcases List.mem_append.1 h with h | h
@@ -148,7 +148,7 @@ theorem transfers_start (R : Reader) (src : SourceProgram) (accepts : R.Accepts 
     split at none'
     · rename_i formed
       simp only [Bool.and_eq_true] at formed
-      exact ⟨formed.1.1.1, .inl formed.2.2⟩
+      exact ⟨formed.1.1.1, .inl ⟨hs', formed.2.2⟩⟩
     · cases none'
 
 /-- Each transfer's acts are formed in the state before them. -/

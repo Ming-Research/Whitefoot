@@ -226,10 +226,14 @@ def TypesWrite (S : State σ) (act : Act σ) : Prop :=
       ActTaken σ S v a b act → ActOutput S act v w → CoversUnder σ (S.perform act) b w →
       TypedWith (S.perform act) w b (madeNext S made act)
 
-theorem typed_step (laws : StateLaws σ) (params : FormalTypes S) (act : Act σ)
-    (writes : match act with
-      | .write .. | .through .. => TypesWrite S act
-      | _ => True) : StepAt TypedWith S act := by
+def WriteStep (S : State σ) (act : Act σ) : Prop :=
+  match act with
+  | .write .. | .through .. => TypesWrite S act
+  | _ => True
+
+theorem typed_step (laws : StateLaws σ)
+    (params : ∀ {a v}, CoversUnder σ S a v → FormalTypes S) (act : Act σ)
+    (writes : WriteStep S act) : StepAt TypedWith S act := by
   intro made wf formed coded kept a b v w cover lasts was from_ coverT
   obtain ⟨u, batch, eq, _, fresh, taken, output⟩ := from_
   change u = v at eq
@@ -242,6 +246,6 @@ theorem typed_step (laws : StateLaws σ) (params : FormalTypes S) (act : Act σ)
   | declare => exact typed_declare laws wf formed coded kept cv lasts' was' taken output coverT
   | atomic => exact typed_atomic laws wf formed cv lasts' was' taken output coverT
   | leave => exact typed_leave laws wf formed cv lasts' was' taken output
-  | _ => exact typed_quiet_act laws wf params formed rfl kept cv lasts' was' taken output coverT
+  | _ => exact typed_quiet_act laws wf (params cv) formed rfl kept cv lasts' was' taken output coverT
 
 end Kernel.DescribeProof.HeldReferences
