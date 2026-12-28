@@ -69,7 +69,9 @@ def named (ms : List (Member SitePlace × Bool)) : List (List (FootAccess SitePl
 -- Compare the actual destinations alongside the judgment on the same pair.
 def writePair (src : Source) : Option (Bool × Bool) := do
   let ms ← callViews src
-  let [([a], true), ([b], true)] := named ms | none
+  let [(left, true), (right, true)] := ms | none
+  let [a] := left.accesses | none
+  let [b] := right.accesses | none
   guard (a.use == .write && b.use == .write)
   let x ← sitePlace? [] 0 0 (← a.place)
   let y ← sitePlace? [] 0 1 (← b.place)
