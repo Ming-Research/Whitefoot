@@ -348,6 +348,30 @@ def ResultMeets (σ : StateSetting) (sig : EntrySig σ) (ty : σ.Ty) (params : L
 def hostWritten (store : Store) (writes : List (Place × Held)) : Store :=
   writes.foldl (fun s x => (s.put x.1 (some x.2)).getD s) store
 
+/-- The places selected by whole host write parameters, in row order, with
+the type of each write. A range contributes its elements in capture order,
+including none for an empty range, as in chapter 7's `hostWriteTargets`. -/
+def hostTargets? (σ : StateSetting) (params : List (RootEntry σ.toRelSetting))
+    (names : List String) : Option (List (Place × σ.Ty)) := do
+  let groups : List (List (Place × σ.Ty)) ← names.mapM fun x => do
+    let e ← params.find? (·.name == x)
+    let ty ← σ.referent e.ty
+    match e.held with
+    | .ref p _ => return [(p, ty)]
+    | .range _ es _ =>
+      let el ← σ.element ty
+      return es.map (·, el)
+    | .owned _ => none
+  return groups.flatten
+
+/-- Each value written is owned and has the type of its individual target.
+A shorter answer writes just the corresponding prefix [HOST-2], and a value
+beyond the last target goes nowhere. -/
+def hostWritesFit (σ : StateSetting) (targets : List (Place × σ.Ty)) (values : List Held) : Bool :=
+  (targets.zip values).all fun ((_, ty), v) => match v with
+    | .owned _ => typedHeld σ v ty
+    | _ => false
+
 section Conditions
 
 variable {C P : Type} [Code C P]
@@ -404,7 +428,15 @@ appendix permits (`permits`); the outcome of each host call and each value it
 writes through the call's arguments is an owned value of its declared type,
 holding no reference, and the outcome meets the postconditions; and each
 other input value is of the type the row that receives it declares. The
-status a termination carries is an owned value. -/
+status a termination carries is an owned value.
+
+The declared type of a written value is that of the place it goes to
+(`hostTargets?`): the referent of the parameter the row writes through, and of
+a range the element's, for each element the argument selects. The types of the
+parameters are part of the boundary [FN-1], the host writes only through its
+arguments within the row [HOST-3], and the definition that makes the call
+implements its declaration as a body of the language would [SCOPE-3], whose
+writes are of the places' types. -/
 structure HostMeets (permits : HostPermits) (σ : StateSetting) (hist : Array Event → σ.History)
     (declaration : String → Option (EntrySig σ × σ.Ty × List σ.Ty))
     (arguments : P → ActId → Store → List (RootEntry σ.toRelSetting)) (inputTy : P → Option σ.Ty)
@@ -418,7 +450,8 @@ structure HostMeets (permits : HostPermits) (σ : StateSetting) (hist : Array Ev
     declaration fn = some (sig, ty, written) →
     let call := (m.counts f.origin).hostCalls
     let values := env.inputs.hostWrites f.origin call
-    (∀ x ∈ values.zip written, (∃ w, x.1 = .owned w) ∧ typedHeld σ x.1 x.2 = true) ∧
+    (∀ targets, hostTargets? σ (arguments f.point f.act store) ((σ.rowWrites sig.fn).map (·.1)) = some targets →
+        hostWritesFit σ targets values = true) ∧
       ResultMeets σ sig ty (arguments f.point f.act store) (.binding f.act sig.contract.result) store
         (hostWritten store ((writes.map st.reached).zip values)) (hist m.trace)
         (env.inputs.hostOutcome f.origin call)

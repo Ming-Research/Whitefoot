@@ -69,11 +69,11 @@ chapter 7's, `fitsTy` (#2087). `entryReads` is EFF-5's comparison of the
 entry's own arguments (`EntryReadsApart`), which no call in the program makes.
 It has the limit the calls have (#2018).
 
-The last four are of the functions with no source body
+The last six are of the functions with no source body
 (`SuppliedConditions.lean`): `declarations` and `hostArguments`, that a caller's
-state and the trusted base agree on the declaration and the postconditions with the arguments passed
-(#2169); `tableRows` and `closes`, what a library function does beyond its
-postconditions (#1872).
+state and the trusted base agree on the declaration, and on the postconditions and the places written with
+the arguments passed (#2169); `tableRows`, `closes`, `keeps` and `guards`, what a library function does
+beyond its declaration (#1872).
 
 `types` and `bindings` say that chapter 7's view of the program gives its
 types and bindings the types this part's view does (`Reader.ownType`). The
@@ -152,6 +152,8 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   hostArguments : HostArgumentsAgree R src env start
   tableRows : TableRowsFollowed R src env start
   closes : ClosesHandBackState R src env start
+  keeps : SuppliedKeepsParameters R src env start
+  guards : SuppliedGuardsDefined R src env start
 
 /-- What a piece takes of one execution in which no overlap site's permission is
 taken: every machine before the newest is described. -/

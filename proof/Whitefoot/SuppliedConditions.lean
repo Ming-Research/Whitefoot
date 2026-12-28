@@ -8,7 +8,7 @@ A library function has a definition the build supplies, and a host function
 none at all: the source has no body of either. A caller's state reads a call of
 one by its declaration alone (`SourceStateParams.declared`), and the trusted
 base says that the definition, or the host, does what the declaration
-`Reader.declaration` gives says (`SuppliedMeets`, `HostMeets`). Three facts stand
+`Reader.declaration` gives says (`SuppliedMeets`, `HostMeets`). These facts stand
 between the two, and none is part of the trusted base:
 
 - `DeclarationsAgree` and `HostArgumentsAgree` (#2169): the two declarations are
@@ -18,9 +18,13 @@ between the two, and none is part of the trusted base:
   table does what the row's cells say.
 - `ClosesHandBackState` (#1872): a close of the last handle gives the value the
   object's state held while no strand held the object.
+- `SuppliedKeepsParameters` (#1872): a library function leaves the references it
+  was passed as they were, and values of their types behind them.
+- `SuppliedGuardsDefined` (#1872): a guard a library function waits at is
+  defined.
 
 They are stated for the definitions the code runs. `Reader.code` links none yet
-(`whyUnlinked`, #1872), so the last two speak of no step of a program today.
+(`whyUnlinked`, #1872), so the last four speak of no step of a program today.
 -/
 
 namespace Kernel
@@ -52,10 +56,8 @@ promises (`ClosedStatesHold`).
 - `rows`: the setting's row of the function writes through its reference
   parameters.
 - `host`: the row calls the host by the instance's name, and writes what the
-  setting's row of it writes, in that order, each entry the whole referent of the
-  type the declaration gives. The static list of write types stops before
-  the first range. A range selects a dynamic number of places (`hostTargets?`).
-  No postcondition of a host function reads through a
+  setting's row of it writes, in that order, each entry the whole referent of its
+  parameter (`hostTargets?`). No postcondition of a host function reads through a
   reference [PRE-2], since the machine binds no parameter of a host call. -/
 structure DeclarationAgrees (t : CallTarget) (sig : EntrySig (R.setting src)) (ty : (R.setting src).Ty)
     (written : List (R.setting src).Ty) (d : DeclaredFn (R.setting src)) : Prop where
@@ -77,9 +79,6 @@ structure DeclarationAgrees (t : CallTarget) (sig : EntrySig (R.setting src)) (t
   host : ∀ fn writes ends, t.kind = .host fn writes ends →
     fn = t.name ∧ writes = ((R.setting src).rowWrites t.name).map (·.1) ∧
       (∀ w ∈ (R.setting src).rowWrites t.name, w.2 = { path := [] }) ∧
-      written.map some = (((R.setting src).rowWrites t.name).takeWhile fun w =>
-        (sig.ranges.lookup w.1).isNone).map (fun w =>
-        (sig.params.find? (·.1 == w.1)).bind fun p => (R.setting src).referent p.2.1) ∧
       ∀ e ∈ sig.contract.ensures, ∀ u ∈ e.body.readUses, u.selection = none
 
 /-- Each instance that a call of the source names has both declarations, and
@@ -99,22 +98,6 @@ A reference selects storage and contributes no value, including when the call
 ends the execution. -/
 abbrev HostValuesAgree {σ : RelSetting} (params : List (RootEntry σ)) (args : List Owned) : Prop :=
   (params.filterMap fun e => match e.held with | .owned w => some w | _ => none) = args
-
-/-- The places selected by whole host write parameters, in row order, with
-the type of each write. A range contributes its elements in capture order,
-including none for an empty range, as in chapter 7's `hostWriteTargets`. -/
-def hostTargets? (σ : StateSetting) (params : List (RootEntry σ.toRelSetting))
-    (names : List String) : Option (List (Place × σ.Ty)) := do
-  let groups : List (List (Place × σ.Ty)) ← names.mapM fun x => do
-    let e ← params.find? (·.name == x)
-    let ty ← σ.referent e.ty
-    match e.held with
-    | .ref p _ => return [(p, ty)]
-    | .range _ es _ =>
-      let el ← σ.element ty
-      return es.map (·, el)
-    | .owned _ => none
-  return groups.flatten
 
 /-- What the caller passed, as in `ArgumentsGiven`. The control carries the
 owned arguments even where the row consumed their bindings. Its places are
@@ -142,9 +125,12 @@ theorem hostPostsAgree_empty {σ : StateSetting} {sig : EntrySig σ} (empty : si
   intro after history v h
   exact ⟨h.1, h.2.1, fun e he => by rw [empty] at he; cases he⟩
 
-/-- #2169 owes agreement on the postconditions' reads (including the start
-and end of an I/O call). The reader of the store left by the row need not
-reconstruct an unmentioned argument that the row moved. -/
+/-- What `Reader.hostArguments` reads agrees with what the caller passed. #2169
+owes both halves. The postconditions read the same (including the start and end
+of an I/O call), and the parameters the row writes through select the same
+places, of the same types (`hostTargets?`), so what the trusted base says of each
+written value is said of the place it goes to. The reader of the store left by
+the row need not reconstruct an unmentioned argument that the row moved. -/
 def HostArgumentsAgree : Prop :=
   ∀ (m : Machine SourcePt) (s : StrandId) (st : Strand SourcePt) (f : Frame SourcePt) (store : Store)
     (evs : List RowEvent) (fn : HostFn) (args : List Owned) (waits : Bool) (dest : Place) (writes : List Place)
@@ -155,7 +141,9 @@ def HostArgumentsAgree : Prop :=
     R.declaration src fn = some (sig, ty, written) →
     ∀ params targets, HostPassed (R.setting src) sig args writes params targets →
       HostPostsAgree (R.setting src) sig ty (R.hostArguments src f.point f.act store) params
-        (.binding f.act sig.contract.result) store
+          (.binding f.act sig.contract.result) store ∧
+        hostTargets? (R.setting src) (R.hostArguments src f.point f.act store)
+          (((R.setting src).rowWrites sig.fn).map (·.1)) = some targets
 
 /-! ## What the definitions do beyond their postconditions -/
 
@@ -202,36 +190,57 @@ def ClosesHandBackState : Prop :=
         Reaches (R.code src) env m₀ n ∧ Reaches (R.code src) env n m ∧ (∀ y ∈ n.strands, o ∉ y.holding) ∧
           n.store.get? { root := .state o, path := [] } = some (.owned w)
 
+/-- What the row of a definition leaves of a reference `h` that the parameter
+`x` was passed, in an activation `act`: the row ends in `ctl`, with the records
+`evs` and the store `store`.
+
+- `kept`: neither the parameter's binding nor the one that keeps what it was
+  passed (`entryName`) is written, bound anew or left out of scope.
+- `stays`: no place the reference needs is consumed, nor one above it. A content
+  the row takes is replaced through a write [REF-2].
+- `typed`: where the function's row writes through `x` and the definition
+  returns, what the reference selects holds values of its referent's type again. -/
+structure ParameterKept (sig : EntrySig (R.setting src)) (before : Store) (act : ActId) (x : String)
+    (ty : (R.setting src).Ty) (h : Held) (store : Store) (evs : List RowEvent) (ctl : Control SourcePt) : Prop where
+  kept : ∀ y, y = x ∨ y = entryName x →
+    (∀ ts support, RowEvent.refBind (.binding act y) ts support ∉ evs) ∧
+      (∀ a ∈ RowEvent.accesses evs, a.kind ≠ .read → a.place.root ≠ .binding act y) ∧
+      ∀ ends rel next, ctl = .scopeExit ends rel next → y ∉ ends
+  stays : ∀ a ∈ RowEvent.accesses evs, a.kind = .consume → ∀ q ∈ heldPlaces h ++ h.support.places,
+    a.place.covers q = false
+  typed : ∀ rs, ctl = .ret rs → (∃ r, (x, r) ∈ (R.setting src).rowWrites sig.fn) →
+    ∀ rty q, (R.setting src).referent ty = some rty →
+      captureTyped (R.setting src) rty (sig.ranges.lookup x) before q h = true →
+        captureTyped (R.setting src) rty (sig.ranges.lookup x) store q h = true
+
+/-- A library function keeps each reference it was passed (`ParameterKept`).
+Its declaration does not say so: what it may access of the places it was passed
+is `SuppliedMeets`, which speaks of no binding of its own and allows it to take
+what it may write, and a postcondition need not say what a written place holds.
+#1872 proves it of the definitions it links. -/
+def SuppliedKeepsParameters : Prop :=
+  ∀ m₀ s₀ st₀ f₀ m s st f fn sig ty written,
+    SuppliedRuns (R := R) src env start m₀ s₀ st₀ f₀ m s st f fn sig ty written →
+    ∀ store evs ctl, execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store evs ctl →
+      ∀ x pty h, (x, pty, true) ∈ sig.params → m₀.store.root? (.binding f.act x) = some h →
+        ParameterKept R src sig m₀.store f.act x pty h store evs ctl
+
+/-- The guard of an atomic statement that a definition waits at is not
+undefined for a reason of an operation's. `SuppliedConfined` says it for
+chapter 9's reasons alone, and `SuppliedMeets` speaks of a strand at a row. A
+definition that begins no atomic statement gives nothing to prove. -/
+def SuppliedGuardsDefined : Prop :=
+  ∀ (m : Machine SourcePt) (s : StrandId) (st : Strand SourcePt) (f : Frame SourcePt) (rest : List (Frame SourcePt))
+    (fn : String) (o : ObjId) (header : Atomic) (seen : List (Held × Nat)) (next : SourcePt),
+    Reaches (R.code src) env (R.startOf src start) m → m.strand? s = some st → st.frames = f :: rest →
+      (R.layout src).supplied f.point = some fn → st.mode = .atomic o header seen next →
+      ∀ why, evalTest (header.held o) (header.test (seen.map (·.1))) m.store [] = .error why →
+        stuckOwner why ≠ some .operations
+
 /-! ## What the host gives -/
 
-/-- Each value written is owned and has the type of its individual target.
-A shorter answer writes just the corresponding prefix [HOST-2]. -/
-def hostWritesFit (σ : StateSetting) (targets : List (Place × σ.Ty)) (values : List Held) : Bool :=
-  (targets.zip values).all fun ((_, ty), v) => match v with
-    | .owned _ => typedHeld σ v ty
-    | _ => false
-
-/-- Where the list of target types is fixed, the trusted write typing
-already gives the individual checks, also for a shorter answer. -/
-theorem hostWritesFit_static (σ : StateSetting) (targets : List (Place × σ.Ty)) (values : List Held)
-    (typed : ∀ x ∈ values.zip (targets.map Prod.snd), (∃ w, x.1 = .owned w) ∧ typedHeld σ x.1 x.2 = true) :
-    hostWritesFit σ targets values = true := by
-  induction targets generalizing values with
-  | nil => cases values <;> rfl
-  | cons t ts ih =>
-    cases values with
-    | nil => rfl
-    | cons v vs =>
-      simp only [List.map_cons, List.zip_cons_cons] at typed
-      obtain ⟨⟨w, hw⟩, good⟩ := typed (v, t.2) List.mem_cons_self
-      change v = .owned w at hw
-      subst v
-      have rest := ih vs fun x hx => typed x (List.mem_cons_of_mem _ hx)
-      exact Bool.and_eq_true_iff.2 ⟨good, rest⟩
-
 /-- The contract on the arguments the caller passed, and the types of the
-writes the host actually made. `HostMeets.outcomes` alone types only a static
-list. The correspondence with the selected targets is needed separately. -/
+writes the host actually made. -/
 def HostGives (made : Machine SourcePt) (g : Frame SourcePt) (strand : Strand SourcePt) (store : Store)
     (fn : HostFn) (args : List Owned) (writes : List Place) (params : List (RootEntry (R.setting src).toRelSetting))
     (v : Held) (values : List Held) : Prop :=
@@ -242,9 +251,8 @@ def HostGives (made : Machine SourcePt) (g : Frame SourcePt) (strand : Strand So
 
 variable {R src env start}
 
-/-- Agreement transfers the trusted postconditions to the actual arguments.
-For a range, `fit` needs the per-target typing of chapter 7's `controlValuesFit`
-and its correspondence to chapter 8. No static declaration supplies it. -/
+/-- Agreement transfers what the trusted base says of the postconditions and of
+the written values to the arguments the caller passed. -/
 theorem hostGives_of_base {permits : HostPermits} (base : R.TrustedBase permits src env start)
     (agree : HostArgumentsAgree R src env start) {made : Machine SourcePt}
     {s : StrandId} {st : Strand SourcePt} {g : Frame SourcePt} {store : Store} {evs : List RowEvent} {fn : HostFn}
@@ -255,19 +263,13 @@ theorem hostGives_of_base {permits : HostPermits} (base : R.TrustedBase permits 
     (row : execRow st.reach (Code.rowAt (R.code src) g.point g.act) made.store [] =
       .ok store evs (.host fn args waits dest writes next))
     (declared : R.declaration src fn = some (sig, ty, written))
-    (passed : HostPassed (R.setting src) sig args writes params targets)
-    (fit : targets.map Prod.snd ≠ written →
-      hostWritesFit (R.setting src) targets (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls) = true) :
+    (passed : HostPassed (R.setting src) sig args writes params targets) :
     HostGives R src made g st store fn args writes params
       (env.inputs.hostOutcome g.origin (made.counts g.origin).hostCalls)
       (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls) := by
   have met := base.host.outcomes made s st g store evs fn args waits dest writes next sig ty written runs row declared
-  have posts := agree made s st g store evs fn args waits dest writes next sig ty written runs row declared
+  obtain ⟨posts, selected⟩ := agree made s st g store evs fn args waits dest writes next sig ty written runs row declared
     params targets passed
-  refine ⟨sig, ty, written, targets, declared, passed, ?_, posts _ _ _ met.2⟩
-  by_cases equal : targets.map Prod.snd = written
-  · subst written
-    exact hostWritesFit_static _ _ _ met.1
-  · exact fit equal
+  exact ⟨sig, ty, written, targets, declared, passed, met.1 targets selected, posts _ _ _ met.2⟩
 
 end Kernel
