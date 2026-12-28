@@ -1,3 +1,4 @@
+import Whitefoot.SafetyPremises.Rows
 import Whitefoot.StateTypesProof
 import Whitefoot.EventReads
 import Fixtures.PassedOwnership
@@ -413,6 +414,35 @@ def arrayBody : OwnFixture.Lowered :=
   | [b, cb] => argsTyped PassedOwnership.types b cb
       [.ref (OwnFixture.at_ "v" [.range "Array<u64>" 1 3])] 0
   | _ => false
+
+/-- Compare the runs table at the actual array formal. -/
+def arrayTable (recorded : Option Bool) : Except String Bool := do
+  let some tree := treeOf arrayFormal | throw "no tree"
+  let some g := (readSource tree).fn? "first" | throw "no first"
+  let some sig := (arrayReading tree).entry g | throw "no signature"
+  let [("run", ty, true)] := sig.params | throw "no run parameter"
+  let σ := tracedOf (typeDeclsOf tree)
+  let some referent := σ.referent ty | throw "no referent"
+  return parameterRunMatches (σ.element referent).isSome (sig.ranges.lookup "run") recorded
+
+#eval expectRun "trial: inconsistent array table" id (arrayTable (some false))
+#guard parameterRunMatches true none (some false)
+#guard !parameterRunMatches false none (some true)
+
+/-- An ordinary call starts at its first parameter. An update has
+already passed its old value there. Compare the same selection at both
+offsets so a lookup at the adjacent parameter is observable. -/
+open OwnFixture in
+def offsetCheck (update : Bool) (rangeName : String) : Bool :=
+  let params := if update then [("old", "u64", BindMode.own), ("slice", "Range<u64>", .ref)]
+    else [("slice", "Range<u64>", BindMode.ref), ("other", "u64", .ref)]
+  let prog : OwnProgram T := [{}, { params }]
+  let args := [Arg.ref (at_ "v" [.range "Array<u64>" 0 0])]
+  let event : Ev T := if update then .update (B "x") 1 args [] else .call 1 args [] [] false
+  event.referencesFormed prog (fun i x => if i == 1 && x == rangeName then some false else none) 0
+
+#guard offsetCheck true "old"
+#guard offsetCheck false "other"
 
 /-- Check the declaration and argument equations and the element test
 in TypesRead.runs. Do not infer the rest of DescribePremises from this. -/
