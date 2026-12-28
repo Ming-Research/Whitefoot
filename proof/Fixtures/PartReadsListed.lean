@@ -58,7 +58,26 @@ def entryOperand (ty : T) (present : Bool) : Bool :=
   let d := formalReads σ sig "r"
   ((n "i").atEntry { d with params := if present then d.params else [] } st).isSome
 
+/-- A write uses the reference even when its target is the whole known
+parameter. A summary of two roots supplies no such unique root. -/
+def writeVia (base : T) (path : SPath) (rows : List RowRegion) (joined := false) : Bool :=
+  let σ := setting true false rows
+  let st := entryRoots σ {
+    fn := "f", ctx := {}, params := [("r", T.ref base, true), ("s", T.ref base, true), ("i", u64, false)]
+    contract := { params := ["r", "s", "i"], result := "result", requires := [], ensures := [] } }
+  let alternatives := st.targetsOf st.nodes.length "&r" ++ st.targetsOf st.nodes.length "&s"
+  let st := st.addNode "either" (.val (.summary alternatives)) (T.ref base)
+  let ptr := if joined then "either" else "&r"
+  let act : Act σ := .through ptr path (.value "x") "target written"
+  (st.targetsOf st.nodes.length ptr).length == (if joined then 2 else 1) &&
+    act.partsListed ObligationProblem.derives st [.read "j" "i" []]
+
 def casesOfParts : List (String × Bool) := [
+  ("named ring write through", writeVia (.arr u64) [.index "j"] [{ path := [.index "i"] }]),
+  ("unnamed ring write through", !writeVia (.arr u64) [.index "j"] []),
+  ("unnamed payload write through", !writeVia .insn [payload] []),
+  ("named payload write through", writeVia .insn [payload] [{ path := [] }]),
+  ("two possible roots", writeVia (.arr u64) [.index "j"] [] true),
   ("integer entry operand", entryOperand u64 true),
   ("aggregate entry operand", !entryOperand .pair true),
   ("absent entry operand", !entryOperand u64 false),
