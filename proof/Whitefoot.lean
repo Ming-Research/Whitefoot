@@ -1456,6 +1456,7 @@ import Whitefoot.ViewsProof.DuringCall
 import Whitefoot.LaunchPlacesProof
 import Whitefoot.SiteLaunches
 import Whitefoot.LaunchFrames
+import Whitefoot.LaunchRows
 import Whitefoot.SafetyPremises
 import Whitefoot.SafetyPremises.Common
 import Whitefoot.SafetyPremises.Ownership
