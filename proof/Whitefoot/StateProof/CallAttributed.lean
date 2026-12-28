@@ -537,6 +537,91 @@ theorem selected_entry {x X : Sel} {ts : List (StepR T)} (k : Nat)
 
 /-! ## The entry -/
 
+/-- A counted path selects a place under the resolved row, including
+when the entry names a measure. The caller and the callee may obtain
+the positions from different valuations. -/
+theorem counted_places {row : RowRegion} {d : FormalReads} {eval : Term → Option Int}
+    {ty : σ.Ty} {t : T} {ts : List (StepR T)} {h : Held} {x Z : Sel} {c' z : Place} {ps : List Place}
+    (counted : CountedRow σ tc d eval val ty t row ts)
+    (nat : ∀ x ∈ row.positions, ∃ k : Nat, eval (.name x) = some (k : Int))
+    (hmode : heldRange h = d.mode.isSome) (sel : h.sel? = some x)
+    (stands' : SelectsNow tc val st x (stepsDuringCall ts) Z)
+    (vs' : VariantsHeld tc val st x (stepsDuringCall ts))
+    (fits' : FitsAlong tc val st (Shaped tc) x (stepsDuringCall ts))
+    (hc' : c' ∈ Z.places) (hc : c'.covers z = true)
+    (above : ∀ (c : Place) (l : Path), l ≠ [] → (c.below l).covers z = true → (ownedAt st c).isSome = true)
+    (places : row.reached.places σ (fun x => eval (.name x)) ty h (captureContents st h) = some ps) :
+    ∃ q ∈ ps, q.covers z = true := by
+  obtain ⟨goes, whole, measured⟩ := counted
+  have goes' : Goes σ tc d (fun x => eval (.name x)) val ty t
+      (row.reached.region eval) (stepsDuringCall ts) := by
+    rw [region_reached]
+    exact goes_during goes
+  obtain ⟨good, each⟩ := places_parts places
+  cases hm : row.measured with
+  | false =>
+    have whole' : Whole val (row.reached.region eval)
+        (stepsDuringCall ts) := by
+      rw [region_reached]
+      exact whole_reached (whole hm)
+    obtain ⟨ps', places', under⟩ := row_covers goes' whole' hmode sel fits' stands' vs' hc' hc
+      above fun y hy => (good y hy).1
+    rw [places] at places'
+    cases places'
+    exact under
+  | true =>
+    have ends : ∃ m, StepR.measure m ∈ stepsDuringCall ts := by
+      obtain ⟨m, hm⟩ := measured hm
+      exact ⟨m, measure_duringCall hm⟩
+    have nat' : ∀ z, ObservationStep.index z ∈ row.reached.region eval →
+        ∃ k : Nat, z = (k : Int) := by
+      intro z hz
+      rw [region_reached] at hz
+      obtain ⟨s, hs, eq⟩ := List.mem_map.1 hz
+      rw [reachedStep_index eq] at hs
+      obtain ⟨x, hx, at_⟩ := region_index hs
+      obtain ⟨k, hk⟩ := nat x hx
+      rw [hk] at at_
+      exact ⟨k, (Option.some.inj at_).symm⟩
+    obtain ⟨y, hy, plain, at_⟩ : ∃ y ∈ row.reached.parts σ (fun x => eval (.name x)) ty
+        (captureContents st h) (heldRange h), y.support = false ∧ physicalObservation h y = some c' := by
+      cases h with
+      | owned => cases sel
+      | ref b ks =>
+        cases sel
+        have goes' : Seen σ tc (Shaped tc) (fun x => eval (.name x)) val ty
+            (row.reached.region eval) (stepsDuringCall ts) := by
+          unfold Goes at goes'
+          cases hm : d.mode with
+          | none =>
+            rw [hm] at goes'
+            exact goes'.1
+          | some m =>
+            rw [hm] at hmode
+            exact absurd (show false = true from hmode) Bool.false_ne_true
+        obtain ⟨y, hy, clear, r, path, eq⟩ := seen_length goes' ends nat' (base := []) fits' stands' vs' hc'
+          hc above fun y hy => (good y hy).2
+        refine ⟨y, hy, clear, ?_⟩
+        rw [← eq]
+        show some (⟨b.root, b.path ++ y.path⟩ : Place) = some (b.below r)
+        rw [path]
+        rfl
+      | range b es ks =>
+        cases sel
+        have goes' : RunSeen σ tc (Shaped tc) (fun x => eval (.name x)) val ty
+            (row.reached.region eval) (stepsDuringCall ts) := by
+          unfold Goes at goes'
+          cases hm : d.mode with
+          | none =>
+            rw [hm] at hmode
+            exact absurd (show true = false from hmode).symm Bool.false_ne_true
+          | some m =>
+            rw [hm] at goes'
+            exact goes'.1
+        exact run_length goes' ends nat' fits' stands' vs' hc' hc above
+          fun y hy => (good y hy).2
+    exact ⟨c', each y hy plain c' at_, hc⟩
+
 variable [TypeSys T] [ContractReads K]
 
 /-- A write under a path a call reaches is attributed to the function's row, where the
@@ -565,75 +650,9 @@ theorem call_attributed {self : Boundary T K} {o : OverlapAt T} {S : State σ} {
   obtain ⟨row, mem, goes, whole, measured⟩ := listed.counted _ val read c _ entry res
   obtain ⟨ps, places⟩ := Option.isSome_iff_exists.1 (found row mem ⟨⟨c, entry, res⟩, goes, whole, measured⟩)
   obtain ⟨Z, stands', vs', fits', c', hc', cov⟩ := selected_entry k stands vs fits nd one he
-  have goes' : Goes σ tc d (fun x => frozenIndex S a.entry (a.inputs d) d (.name x)) val ty t
-      (row.reached.region (frozenIndex S a.entry (a.inputs d) d)) (stepsDuringCall (ts.take k)) := by
-    rw [region_reached]
-    exact goes_during goes
-  obtain ⟨good, each⟩ := places_parts places
-  have under : ∃ q ∈ ps, q.covers z = true := by
-    cases hm : row.measured with
-    | false =>
-      have whole' : Whole val (row.reached.region (frozenIndex S a.entry (a.inputs d) d))
-          (stepsDuringCall (ts.take k)) := by
-        rw [region_reached]
-        exact whole_reached (whole hm)
-      obtain ⟨ps', places', under⟩ := row_covers goes' whole' hmode sel fits' stands' vs' hc' (ov_covers_trans cov hc)
-        above fun y hy => (good y hy).1
-      rw [places] at places'
-      cases places'
-      exact under
-    | true =>
-      have ends : ∃ m, StepR.measure m ∈ stepsDuringCall (ts.take k) := by
-        obtain ⟨m, hm⟩ := measured hm
-        exact ⟨m, measure_duringCall hm⟩
-      have nat' : ∀ z, ObservationStep.index z ∈ row.reached.region (frozenIndex S a.entry (a.inputs d) d) →
-          ∃ k : Nat, z = (k : Int) := by
-        intro z hz
-        rw [region_reached] at hz
-        obtain ⟨s, hs, eq⟩ := List.mem_map.1 hz
-        rw [reachedStep_index eq] at hs
-        obtain ⟨x, hx, at_⟩ := region_index hs
-        obtain ⟨k, hk⟩ := nat row (List.mem_append_right _ mem) x hx
-        rw [hk] at at_
-        exact ⟨k, (Option.some.inj at_).symm⟩
-      obtain ⟨y, hy, plain, at_⟩ : ∃ y ∈ row.reached.parts σ (fun x => frozenIndex S a.entry (a.inputs d) d (.name x)) ty
-          (captureContents a.store h) (heldRange h), y.support = false ∧ physicalObservation h y = some c' := by
-        cases h with
-        | owned => cases sel
-        | ref b ks =>
-          cases sel
-          have goes' : Seen σ tc (Shaped tc) (fun x => frozenIndex S a.entry (a.inputs d) d (.name x)) val ty
-              (row.reached.region (frozenIndex S a.entry (a.inputs d) d)) (stepsDuringCall (ts.take k)) := by
-            unfold Goes at goes'
-            cases hm : d.mode with
-            | none =>
-              rw [hm] at goes'
-              exact goes'.1
-            | some m =>
-              rw [hm] at hmode
-              exact absurd (show false = true from hmode) Bool.false_ne_true
-          obtain ⟨y, hy, clear, r, path, eq⟩ := seen_length goes' ends nat' (base := []) fits' stands' vs' hc'
-            (ov_covers_trans cov hc) above fun y hy => (good y hy).2
-          refine ⟨y, hy, clear, ?_⟩
-          rw [← eq]
-          show some (⟨b.root, b.path ++ y.path⟩ : Place) = some (b.below r)
-          rw [path]
-          rfl
-        | range b es ks =>
-          cases sel
-          have goes' : RunSeen σ tc (Shaped tc) (fun x => frozenIndex S a.entry (a.inputs d) d (.name x)) val ty
-              (row.reached.region (frozenIndex S a.entry (a.inputs d) d)) (stepsDuringCall (ts.take k)) := by
-            unfold Goes at goes'
-            cases hm : d.mode with
-            | none =>
-              rw [hm] at hmode
-              exact absurd (show true = false from hmode).symm Bool.false_ne_true
-            | some m =>
-              rw [hm] at goes'
-              exact goes'.1
-          exact run_length goes' ends nat' fits' stands' vs' hc' (ov_covers_trans cov hc) above
-            fun y hy => (good y hy).2
-      exact ⟨c', each y hy plain c' at_, ov_covers_trans cov hc⟩
+  have under := counted_places (row := row) (d := d) (eval := frozenIndex S a.entry (a.inputs d) d)
+    (t := t) (ts := ts.take k) ⟨goes, whole, measured⟩ (nat row (List.mem_append_right _ mem))
+    hmode sel stands' vs' fits' hc' (ov_covers_trans cov hc) above places
   unfold attributedWrite
   simp only [hd, capture, rootVer, Option.bind_some, hty]
   refine List.any_eq_true.2 ⟨row, mem, ?_⟩
