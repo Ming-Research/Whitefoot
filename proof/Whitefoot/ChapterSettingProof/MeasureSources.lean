@@ -3,7 +3,7 @@ import Whitefoot.StateProof.Measures
 
 namespace Kernel
 
-private theorem cell_no_measure (cells : List MeasureCell) (cap : Option Nat) (k : String)
+theorem cell_no_measure (cells : List MeasureCell) (cap : Option Nat) (k : String)
     (cell : MeasureCell) (r : Rel) (hr : r ∈ cell.facts cells cap (.name k)) :
     r.valueMeasures = [] := by
   cases cap <;> cases cell <;> simp [MeasureCell.facts] at hr

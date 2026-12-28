@@ -162,11 +162,12 @@ theorem fresh_holder (L : Law (P := P) c env J R) (running : n.ended = none) (ab
     | status => simp [Machine.heldAt, running] at held
   · exact put
 
-/-- The cleanup of a shared object that a strand owes after a step it owed
+/-- The end of life or state release that a strand owes after a step it owed
 before, or the step was that strand's and left the object no handle. -/
-theorem owed_before (L : Law (P := P) c env J R) (live : src ≠ .terminate) (shared : OfShared n o)
+theorem owed_before_of_counts (before : MemberStands.Good c env u) (after : MemberStands.Good c env n)
+    (live : src ≠ .terminate)
     (mem : x ∈ n.strands) (owes : Owes n x o) :
-    (∃ y ∈ u.strands, y.id = x.id ∧ OfShared u o ∧ Owes u y o) ∨
+    (∃ y ∈ u.strands, y.id = x.id ∧ OtherStep.Zero u o ∧ Owes u y o) ∨
       (x.id = src.concerns ∧ OtherStep.Zero n o ∧ ¬ OtherStep.Zero u o) := by
   have next := reach.tail step
   have later := OtherStep.newEntries reach step x mem
@@ -182,7 +183,7 @@ theorem owed_before (L : Law (P := P) c env J R) (live : src ≠ .terminate) (sh
   · by_cases old : ∃ y ∈ u.strands, y.id = x.id ∧ Pending.endOfLife o r ∈ y.pending
     · obtain ⟨y, hy, id, was⟩ := old
       have zero : OtherStep.Zero u o := (inv reach).owes y hy _ was
-      exact .inl ⟨y, hy, id, sharedBefore reach step shared (zero_there zero), .inl ⟨r, was⟩⟩
+      exact .inl ⟨y, hy, id, zero, .inl ⟨r, was⟩⟩
     · rcases later _ entry with was | fresh
       · exact absurd was old
       · exact .inr ⟨name entry old, (inv next).owes x mem _ entry, fresh⟩
@@ -197,15 +198,15 @@ theorem owed_before (L : Law (P := P) c env J R) (live : src ≠ .terminate) (sh
         · exfalso
           have held : o ∈ y.reach.holding :=
             ChildWrites.writeHolding_sub (StepUses.admitted_state adm (o := o) rfl)
-          have counted := reach_counted reach (L.counted reach) (L.good reach).all hy active held
+          have counted := reach_counted reach before.counted before.all hy active held
           exact not_zero counted (zero_before reach step (counted_there counted) found dead)
       obtain ⟨ob', there, dead'⟩ := gone
-      exact .inl ⟨y, hy, id, sharedBefore reach step shared (by rw [there]; simp),
+      exact .inl ⟨y, hy, id, ⟨ob', there, (inv reach).dead _ _ there dead'⟩,
         .inr ⟨⟨ob', there, dead'⟩, walk, was⟩⟩
     · exfalso
       have held : o ∈ x.reach.holding :=
         ChildWrites.writeHolding_sub (StepUses.admitted_state adm (o := o) rfl)
-      exact not_zero (reach_counted next (L.counted next) (L.good next).all mem active held)
+      exact not_zero (reach_counted next after.counted after.all mem active held)
         ⟨ob, found, (inv next).dead _ _ found dead⟩
     · have same : i = o := by
         have root : Root.state o = kind.root i := root
@@ -213,11 +214,18 @@ theorem owed_before (L : Law (P := P) c env J R) (live : src ≠ .terminate) (sh
         exact root.symm
       subst same
       have zero : OtherStep.Zero u i := (inv reach).owes y hy _ was
-      exact .inl ⟨y, hy, id, sharedBefore reach step shared (zero_there zero), .inl ⟨r, was⟩⟩
+      exact .inl ⟨y, hy, id, zero, .inl ⟨r, was⟩⟩
+
+theorem owed_before (L : Law (P := P) c env J R) (live : src ≠ .terminate) (shared : OfShared n o)
+    (mem : x ∈ n.strands) (owes : Owes n x o) :
+    (∃ y ∈ u.strands, y.id = x.id ∧ OfShared u o ∧ Owes u y o) ∨
+      (x.id = src.concerns ∧ OtherStep.Zero n o ∧ ¬ OtherStep.Zero u o) :=
+  (owed_before_of_counts reach step (L.good reach) (L.good (reach.tail step)) live mem owes).imp_left
+    fun ⟨y, hy, id, zero, was⟩ => ⟨y, hy, id, sharedBefore reach step shared (zero_there zero), was⟩
 
 /-- A step that lets a strand owe the cleanup of a shared object took each
 handle the object had. -/
-theorem none_left (L : Law (P := P) c env J R) (running : n.ended = none) (zero : OtherStep.Zero n o)
+theorem none_left_of_counts (before : HandlesCountedIn u) (after : HandlesCountedIn n) (running : n.ended = none) (zero : OtherStep.Zero n o)
     (nonzero : ¬ OtherStep.Zero u o) (there : u.obj? o ≠ none) :
     u.liveAt o = true ∧ (∃ h, u.heldAt o h = true) ∧ ∀ h, n.heldAt o h = false := by
   cases found : u.obj? o with
@@ -228,12 +236,17 @@ theorem none_left (L : Law (P := P) c env J R) (running : n.ended = none) (zero 
       cases lives : ob.live with
       | true => exact HandleOrder.live_of_there found lives
       | false => exact absurd ⟨ob, found, (inv reach).dead _ _ found lives⟩ nonzero
-    refine ⟨live, holder reach (L.counted reach) (runs step) live counted, fun h => ?_⟩
+    refine ⟨live, holder reach before (runs step) live counted, fun h => ?_⟩
     cases held : n.heldAt o h with
     | false => rfl
     | true =>
       exact absurd zero
-        (not_zero (live_counted (live_after reach step counted) (L.counted (reach.tail step)) running held))
+        (not_zero (live_counted (live_after reach step counted) after running held))
+
+theorem none_left (L : Law (P := P) c env J R) (running : n.ended = none) (zero : OtherStep.Zero n o)
+    (nonzero : ¬ OtherStep.Zero u o) (there : u.obj? o ≠ none) :
+    u.liveAt o = true ∧ (∃ h, u.heldAt o h = true) ∧ ∀ h, n.heldAt o h = false :=
+  none_left_of_counts reach step (L.counted reach) (L.counted (reach.tail step)) running zero nonzero there
 
 /-- The accesses a member made over a step are those it had made and those of
 the step. -/

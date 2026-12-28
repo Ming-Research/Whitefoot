@@ -7,8 +7,8 @@ import Whitefoot.OwnProofs.ExitHoldWait
 /-!
 # How an activation comes into the block of an atomic statement (part L8, #2123)
 
-The row of an atomic statement binds the reference to the state of its
-target when the header names no object beside it (`atomicRow_binds`,
+The row of an atomic statement binds each name to the state of its
+object (`atomicRow_binds`,
 `binds_ran`), and the strand then waits (`begins_after`). Until it
 comes to the block, what it can read stays the same (`begin_since`): a step of the
 wait writes nothing, and the other sources write elsewhere.
@@ -29,56 +29,110 @@ open CallProof Others StrandLocal
 
 section Rows
 
-/-- A row that ends by a write and a control `Q` relates, or begins a
-statement naming another object beside the target. -/
-inductive Binds {P : Type} (Q : Place → Held → Control P → Prop) : Row P → Prop
+/-- Handle evaluation followed by a batch of whole-root writes. -/
+inductive Binds {P : Type} (Q : List (Place × Held) → Control P → Prop) : Row P → Prop
   | read (p : Place) (k : Held → Row P) : (∀ h, Binds Q (k h)) → Binds Q (.read p k)
   | consume (p : Place) {mark : Bool} (k : Held → Row P) : (∀ h, Binds Q (k h)) → Binds Q (.consume p k mark)
-  | write (p : Place) (v : Held) (c : Control P) : Q p v c → Binds Q (.write p v (.finish c))
-  | several (writes : List (Place × Held)) (o : ObjId) (hd : Atomic) (n : P) :
-      hd.beside ≠ [] → Binds Q (writeAll writes (.finish (.atomicBegin o hd n)))
+  | batch (ws : List (Place × Held)) (c : Control P) : Q ws c → (∀ w ∈ ws, w.1.path = []) →
+      Binds Q (writeAll ws (.finish c))
   | outside (why : String) : Binds Q (.outside why)
 
-theorem binds_ran {P : Type} {Q : Place → Held → Control P → Prop} {r : StrandReach} (plain : r.redirect = [])
-    {row : Row P} (h : Binds Q row) : ∀ {s : Store} {acc : List RowEvent} {s' : Store} {evs : List RowEvent}
-      {ctl : Control P}, execRow r row s acc = .ok s' evs ctl →
-      (∀ o hd n, ctl = .atomicBegin o hd n → hd.beside = []) →
-      ∃ p v, Q p v ctl ∧ ∃ s1 : Store, s1.put p (some v) = some s' := by
-  induction h with
-  | read p k _ ih =>
-    intro s acc s' evs ctl ran
-    simp only [execRow] at ran
-    split at ran
-    · exact ih _ ran
-    · cases ran
-  | consume p k _ ih =>
-    intro s acc s' evs ctl ran
-    simp only [execRow] at ran
-    split at ran
-    · exact ih _ ran
-    · cases ran
-  | several writes o hd n many =>
-    intro s acc s' evs ctl ran alone
-    have ends : RowFinishes (fun c => c = .atomicBegin o hd n) (writeAll writes (.finish (.atomicBegin o hd n))) :=
-      .of_writeAll (.finish _ rfl)
-    exact absurd (alone o hd n (own_execRow_finishes r ends ran)) many
-  | write p v c q =>
-    intro s acc s' evs ctl ran _
-    simp only [execRow] at ran
+private theorem batch_ran {P : Type} {r : StrandReach} (plain : r.redirect = []) {c : Control P}
+    (ws : List (Place × Held)) (whole : ∀ w ∈ ws, w.1.path = []) {s t : Store} {acc es : List RowEvent}
+    {ctl : Control P} (ran : execRow r (writeAll ws (.finish c)) s acc = .ok t es ctl) :
+    ctl = c ∧ (∀ w ∈ ws, ∃ a ∈ RowEvent.accesses es, a.kind = .write ∧ a.place = w.1) ∧
+    (∀ a ∈ RowEvent.accesses es, a.kind = .write → a ∈ RowEvent.accesses acc ∨ ∃ v, (a.place, v) ∈ ws) ∧
+    ∀ p : Place, p.path = [] → (t.get? p = s.get? p ∧ ∀ v, (p, v) ∉ ws) ∨ ∃ v, (p, v) ∈ ws ∧ t.get? p = some v := by
+  induction ws generalizing s acc with
+  | nil =>
+    simp only [writeAll, execRow] at ran
+    cases ran
+    exact ⟨rfl, by simp, fun _ ha _ => .inl ha, fun _ _ => .inl ⟨rfl, fun _ => List.not_mem_nil⟩⟩
+  | cons w ws ih =>
+    obtain ⟨⟨root, path⟩, v⟩ := w
+    obtain rfl : path = [] := whole _ List.mem_cons_self
+    simp only [writeAll, execRow, plain] at ran
     split at ran
     · rename_i put
-      cases ran
-      have same : p.redirectBy r.redirect = p := by
-        rw [plain]
-        rfl
-      rw [same] at put
-      exact ⟨p, v, q, _, put⟩
+      obtain ⟨eq, written, accesses, values⟩ := ih (fun w mem => whole w (List.mem_cons_of_mem _ mem)) ran
+      refine ⟨eq, fun u hu => ?_, fun a ha hw => ?_, fun p hp => ?_⟩
+      · rcases List.mem_cons.mp hu with rfl | mem
+        · obtain ⟨more, all⟩ := own_execRow_extends _ _ _ _ _ _ _ ran
+          rw [all, RowEvent.accesses_append, RowEvent.accesses_append]
+          refine ⟨{ kind := .write, place := ⟨root, []⟩ }, List.mem_append_left _ (List.mem_append_right _ ?_), rfl, rfl⟩
+          unfold RowEvent.ofWrite
+          split <;> exact List.mem_cons_self
+        · exact written u mem
+      · rcases accesses a ha hw with old | ⟨u, mem⟩
+        · rw [RowEvent.accesses_append] at old
+          rcases List.mem_append.mp old with old | new
+          · exact .inl old
+          · unfold RowEvent.ofWrite at new
+            split at new <;> simp [RowEvent.accesses] at new <;> subst a <;>
+              exact .inr ⟨v, List.mem_cons_self⟩
+        · exact .inr ⟨u, List.mem_cons_of_mem _ mem⟩
+      · rcases values p hp with ⟨same, absent⟩ | ⟨u, mem, get⟩
+        · obtain ⟨q, path⟩ := p
+          change path = [] at hp
+          subst path
+          by_cases eq : q = root
+          · subst q
+            exact .inr ⟨v, List.mem_cons_self, same.trans (StateProof.get?_put_self put)⟩
+          · refine .inl ⟨same.trans ?_, fun u mem => ?_⟩
+            · change _ = s.get? ⟨q, []⟩
+              change s.put ⟨root, []⟩ (some v) = some _ at put
+              rw [Store.put_root] at put
+              cases put
+              exact Store.root?_setRoot_other _ _ eq
+            · rcases List.mem_cons.mp mem with e | e
+              · cases e
+                exact eq rfl
+              · exact absent u e
+        · exact .inr ⟨u, List.mem_cons_of_mem _ mem, get⟩
     · cases ran
+
+theorem binds_written {P : Type} {Q : List (Place × Held) → Control P → Prop} {r : StrandReach} (plain : r.redirect = [])
+    {row : Row P} (h : Binds Q row) : ∀ {s : Store} {acc : List RowEvent} {s' : Store} {evs : List RowEvent}
+      {ctl : Control P}, execRow r row s acc = .ok s' evs ctl →
+      ∃ ws, Q ws ctl ∧ (∀ w ∈ ws, ∃ a ∈ RowEvent.accesses evs, a.kind = .write ∧ a.place = w.1) ∧
+       (∀ a ∈ RowEvent.accesses evs, a.kind = .write →
+        a ∈ RowEvent.accesses acc ∨ ∃ v, (a.place, v) ∈ ws) ∧
+        ∀ w ∈ ws, ∃ v, (w.1, v) ∈ ws ∧ s'.get? w.1 = some v := by
+  induction h with
+  | read p k _ ih | consume p k _ ih =>
+    intro s acc s' evs ctl ran
+    simp only [execRow] at ran
+    split at ran
+    · obtain ⟨ws, q, written, writes, values⟩ := ih _ ran
+      refine ⟨ws, q, written, fun a ha hw => ?_, values⟩
+      rcases writes a ha hw with mem | mem
+      · rw [RowEvent.accesses_append] at mem
+        rcases List.mem_append.mp mem with mem | mem
+        · exact .inl mem
+        · obtain rfl := List.mem_singleton.mp mem
+          cases hw
+      · exact .inr mem
+    · cases ran
+  | batch ws c q whole =>
+    intro s acc s' evs ctl ran
+    obtain ⟨rfl, written, writes, values⟩ := batch_ran plain ws whole ran
+    refine ⟨ws, q, written, writes, fun w mem => ?_⟩
+    exact (values w.1 (whole w mem)).resolve_left fun no => no.2 w.2 mem
   | outside why =>
     intro s acc s' evs ctl ran
     cases ran
 
-theorem bindsRow {P : Type} (Q : Place → Held → Control P → Prop) :
+theorem binds_ran {P : Type} {Q : List (Place × Held) → Control P → Prop} {r : StrandReach} (plain : r.redirect = [])
+    {row : Row P} (h : Binds Q row) : ∀ {s : Store} {acc : List RowEvent} {s' : Store} {evs : List RowEvent}
+      {ctl : Control P}, execRow r row s acc = .ok s' evs ctl →
+      ∃ ws, Q ws ctl ∧ (∀ a ∈ RowEvent.accesses evs, a.kind = .write →
+        a ∈ RowEvent.accesses acc ∨ ∃ v, (a.place, v) ∈ ws) ∧
+        ∀ w ∈ ws, ∃ v, (w.1, v) ∈ ws ∧ s'.get? w.1 = some v := by
+  intro s acc s' evs ctl ran
+  obtain ⟨ws, q, _, rest⟩ := binds_written plain h ran
+  exact ⟨ws, q, rest⟩
+
+theorem bindsRow {P : Type} (Q : List (Place × Held) → Control P → Prop) :
     OperandRelation (fun r (_ : Row P) => Binds Q r) where
   outside := fun why => .outside why
   read := by
@@ -92,7 +146,7 @@ variable {prm : RowParams} {src : Source} {act : ActId} {p : SourcePt} {f : Sour
 
 /-- Each handle read contributes exactly one object, including another
 handle for an object already named. -/
-private theorem binds_handles {P : Type} {Q : Place → Held → Control P → Prop}
+private theorem binds_handles {P : Type} {Q : List (Place × Held) → Control P → Prop}
     {scope : List (String × String)} {fuel : Nat} {ps : List Tree} {k : List ObjId → Row P}
     (hk : ∀ os : List ObjId, os.length = ps.length → Binds Q (k os)) :
     Binds Q (withHandles prm src act scope fuel ps k) := by
@@ -106,12 +160,27 @@ private theorem binds_handles {P : Type} {Q : Place → Held → Control P → P
     · exact ih fun os len => hk (_ :: os) (congrArg Nat.succ len)
     · exact .outside _
 
-/-- A begin with nothing beside the target writes just its binding. -/
+private theorem selected_or_beside {os : List ObjId} {k : Nat} {o i : ObjId}
+    (found : os[k]? = some o) (mem : i ∈ os) : i = o ∨ i ∈ os.eraseIdx k := by
+  induction os generalizing k with
+  | nil => cases mem
+  | cons a os ih =>
+    cases k with
+    | zero =>
+      obtain rfl : a = o := Option.some.inj found
+      exact List.mem_cons.mp mem
+    | succ k =>
+      rcases List.mem_cons.mp mem with rfl | mem
+      · exact .inr List.mem_cons_self
+      exact (ih (k := k) found mem).imp_right (List.mem_cons_of_mem _)
+
+/-- Each binding receives a reference to a held state, even if names share an object. -/
 theorem atomicRow_binds (fn : src.fn? p.fn = some f) (plain : p.caller = none) (at' : stmtAt f.body p.pos = some t)
     (kind : t.stmt.prod = "atomic_stmt") (phase : p.phase = 0) :
-    Binds (fun q v ctl => ∃ x target, atomicTargets t.stmt = [(x, target)] ∧
-        q = Place.binding act (binderName x (p.pos ++ [0])) ∧
-        ∃ o hd n, ctl = .atomicBegin o hd n ∧ v = .ref ⟨.state o, []⟩) (sourceRowOf prm src posInfo p act) := by
+    Binds (fun ws ctl => ∃ o hd n, ctl = .atomicBegin o hd n ∧
+      (∀ z ∈ atomicTargets t.stmt, ∃ v, (Place.binding act (binderName z.1 (p.pos ++ [0])), v) ∈ ws) ∧
+      ∀ w ∈ ws, (∃ z ∈ atomicTargets t.stmt, w.1 = Place.binding act (binderName z.1 (p.pos ++ [0]))) ∧
+        ∃ i ∈ hd.held o, w.2 = .ref ⟨.state i, []⟩) (sourceRowOf prm src posInfo p act) := by
   obtain ⟨pi, hi, stmt⟩ : ∃ pi, posInfo f p.pos = some pi ∧ pi.stmt = t.stmt := by
     simp only [posInfo, at', Option.map_some]
     exact ⟨_, rfl, rfl⟩
@@ -129,23 +198,19 @@ theorem atomicRow_binds (fn : src.fn? p.fn = some f) (plain : p.caller = none) (
     rw [List.length_map] at len
     split
     · rename_i o found
-      cases os with
-      | nil => simp at found
-      | cons a rest =>
-        cases rest with
-        | cons b bs =>
-          refine .several _ _ _ _ ?_
-          change (a :: b :: bs).eraseIdx k ≠ []
-          cases k <;> exact List.cons_ne_nil _ _
-        | nil =>
-          cases k with
-          | succ k => simp at found
-          | zero =>
-            change some a = some o at found
-            obtain rfl := Option.some.inj found
-            obtain ⟨⟨x, target⟩, targets⟩ := List.length_eq_one_iff.mp len.symm
-            rw [targets]
-            exact .write _ _ _ ⟨x, target, by rw [← stmt]; exact targets, rfl, _, _, _, rfl, rfl⟩
+      refine .batch _ _ ⟨o, _, _, rfl, ?_, ?_⟩ ?_
+      · rw [← stmt]
+        intro z hz
+        obtain ⟨i, _, pair⟩ := zip_of_left len.symm hz
+        exact ⟨_, List.mem_map.mpr ⟨(z, i), pair, rfl⟩⟩
+      · rw [← stmt]
+        intro w hw
+        obtain ⟨⟨z, i⟩, pair, rfl⟩ := List.mem_map.mp hw
+        exact ⟨⟨z, (List.of_mem_zip pair).1, rfl⟩,
+          i, Atomic.mem_held.mpr (selected_or_beside found (List.of_mem_zip pair).2), rfl⟩
+      · intro w hw
+        obtain ⟨_, _, rfl⟩ := List.mem_map.mp hw
+        rfl
     · exact .outside _
 
 end Rows
@@ -179,16 +244,6 @@ theorem begins_after {c : C} {env : Env} {n n1 : Machine P} {g : Frame P} {store
     rw [strands]
     exact Strands.strandAt_setL_self running rfl
   exact ⟨_, callers, there, going, pending, rfl, frames⟩
-
-/-- A realized step that begins an atomic statement waits with just its target. -/
-theorem ran_alone {n n1 : Machine P} {g : Frame P} {store : Store} {events : List RowEvent}
-    {ctl : Control P} (ready : Ready n s g) (running : n.strand? s = some st)
-    (row : execRow st.reach (Code.rowAt R.code g.point g.act) n.store [] = .ok store events ctl)
-    (step : stepBy R.code R.env n s = some n1) (after : R.Reached n1) :
-    ∀ o hd next, ctl = .atomicBegin o hd next → hd.beside = [] := by
-  rintro o hd next rfl
-  obtain ⟨_, z, _, found, _, _, mode, _⟩ := begins_after ready running row step
-  exact ((reached_strands after.1 after.2.2.1).2.2 z (List.mem_of_find?_eq_some found)).alone _ _ _ _ mode
 
 /-- From the machine `x`, at which a strand waits at an atomic statement, to a later
 one before which its activation came to no row: it waits still, or runs in the
@@ -243,10 +298,9 @@ theorem begin_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n
     · subst mine
       obtain ⟨N, es, raw, rfl⟩ := ConsumeKeeps.stepBy_commit step
       obtain ⟨_, _, room⟩ := stepStrand_next_shape raw
-      have alone := (reached_strands owned.1 owned.2.2.1).held_alone found mode1
       obtain ⟨X, strands, id_, _, _, _, open_, _, which⟩ :=
-        Strands.atomic_strands live0 found going room pend1 mode1 frames1 alone raw
-      obtain ⟨X', strands', id', pend', _⟩ := Hold.atomic_out live0 found going room pend1 mode1 frames1 alone raw
+        Strands.atomic_strands live0 found going room pend1 mode1 frames1 raw
+      obtain ⟨X', strands', id', pend', _⟩ := Hold.atomic_out live0 found going room pend1 mode1 frames1 raw
       have there : (commit N es).strand? s = some X := by
         show Strands.strandAt N.strands s = some X
         rw [strands]

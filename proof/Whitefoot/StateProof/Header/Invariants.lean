@@ -1184,9 +1184,26 @@ end StateProof
 
 open StateProof StateProof.Growing StateProof.Extend StateProof.HeaderInvariants
 
-/-- STATE-5's invariants: the header's state with the invariants covers each
-arrival its values cover. -/
-theorem headerInvariantsCovered : HeaderInvariantsCovered := by
+/-- Keep the supplied invariant inputs and the selected single values
+before the header is extended by measure facts. -/
+theorem StateProof.header_invariant_inputs :
+  ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (entering : State σ) (h : HeaderInfo)
+    (nexts : List (State σ)) (input : State σ) (a : ArrivalAt σ) (v w : SValuation)
+    (out : SValuation → Prop),
+    DerivesSound σ derives → ArrivesAtHeader σ entering h nexts input a v →
+    (headerValues σ derives entering h).bindingsApart (h.stated.flatMap Stated.names).eraseDups = true →
+    headerRejection derives h entering nexts = none →
+    ReadsAvailable σ (headerValues σ derives entering h) a h.stated (FromHeader entering input h a out) →
+    FromHeader entering input h a out w →
+    CoversUnder σ (headerValues σ derives entering h) a w →
+    let st := headerValues σ derives entering h
+    let pair := st.valuesFor (clauseNames h) (fun _ => none) (some (h.stated.flatMap Stated.readUses))
+    let after := w.supply (pair.2.batch σ (pointFrame σ st w a))
+    CoversUnder σ (header σ derives entering h) a after ∧ KeepsHeaderValues σ entering h w after ∧
+      KeepsInputs st w after ∧
+      (PointValues.SingleBases st w → ∀ u ∈ h.stated.flatMap Stated.readUses, ∀ b y,
+        u.selection = some b → u.mapped pair.2 = some y → pair.2.length u.root = none →
+        ∃ x ty, Holds1 (header σ derives entering h) after y x ty ∧ typedHeld σ (.owned x) ty = true) := by
   intro σ derives entering h nexts input a v w out hd ha hapart hr hav hfrom hc
   obtain ⟨hl, hw, _, hf, _⟩ := id ha
   have w0 := wellFormed_iff.1 hw
@@ -1205,7 +1222,7 @@ theorem headerInvariantsCovered : HeaderInvariantsCovered := by
       (m.batch σ (pointFrame σ (headerValues σ derives entering h) w a)).lookup n.name = none :=
     fun n hn => hlook _ (has_of_mem hn)
   obtain ⟨hc1, hown⟩ := prepare_inputs m hc hfresh
-  obtain ⟨hct, _, _, hagree⟩ := PointValues.covered_of hl wfH.wellFormed (fun _ _ h => by cases h) hc1 hheld
+  obtain ⟨hct, _, _, hagree, selected⟩ := PointValues.covered_with_selections hl wfH.wellFormed (fun _ _ h => by cases h) hc1 hheld
     (Piece11.readSources_supply _ hfresh (fun _ hu => hu) hsrc) hv hown
   have hstep : ∀ s ∈ h.stated, ∀ body, s.checkedValues σ m [] = some body →
       Holds σ.toRelSetting (frameOf σ t (evalAll σ (w.supply (m.batch σ
@@ -1220,18 +1237,46 @@ theorem headerInvariantsCovered : HeaderInvariantsCovered := by
     ⟨rfl, hct⟩
   have hkept : ∀ x, (headerSummaries entering h).has x = true → (headerValues σ derives entering h).has x = true :=
     fun _ hx => hadds.kept.has hx
-  refine ⟨w.supply (m.batch σ (pointFrame σ (headerValues σ derives entering h) w a)), ?_, ?_⟩
-  · unfold header
+  have nodes : (header σ derives entering h).nodes = t.nodes ∧
+      CoversUnder σ (header σ derives entering h) a
+        (w.supply (m.batch σ (pointFrame σ (headerValues σ derives entering h) w a))) := by
+    unfold header
     dsimp only
     rw [ite_eq_left (List.all_eq_true.2 (batch_derived hr _ List.mem_cons_self))]
     have hv' : (headerValues σ derives entering h).valuesFor
         ((h.invariants.map HeaderInvariant.stated).flatMap Stated.names).eraseDups (fun _ => none)
         (some ((h.invariants.map HeaderInvariant.stated).flatMap Stated.readUses)) = (t, m) := hv
     rw [hv']
-    exact hadd.2
+    exact hadd
+  dsimp only
+  rw [hv]
+  refine ⟨nodes.2, ?_, ?_, ?_⟩
   · unfold KeepsHeaderValues
     refine ⟨evalAll_supply w entering _ fun n hn => hlook _ (hkept _ (hm.rooted.adds.kept.has (has_of_mem hn))),
       evalAll_supply w _ _ fun n hn => hlook _ (hkept _ (has_of_mem hn)), fun x hx => ?_⟩
     simp [SValuation.supply, hlook x (hkept x hx)]
+
+  · intro n _
+    rw [evalAll_supply w _ _ hfresh]
+  · intro bases u hu b y sel mapped len
+    have supplied := bases
+    unfold PointValues.SingleBases at supplied
+    obtain ⟨x, ty, held, typed⟩ := selected u hu b y sel mapped len (by
+      unfold PointValues.SingleBases
+      rw [evalAll_supply w _ _ hfresh]
+      exact supplied)
+    refine ⟨x, ty, ⟨?_, ?_⟩, typed⟩
+    · rw [nodes.1]
+      exact held.node
+    · rw [evalAll_of_nodes _ nodes.1]
+      exact held.content
+
+/-- STATE-5's invariants: the header's state with the invariants covers each
+arrival its values cover. -/
+theorem headerInvariantsCovered : HeaderInvariantsCovered := by
+  intro σ derives entering h nexts input a v w out hd ha hapart hr hav hfrom hc
+  have result := StateProof.header_invariant_inputs σ derives entering h nexts input a v w out
+    hd ha hapart hr hav hfrom hc
+  exact ⟨_, result.1, result.2.1⟩
 
 end Kernel

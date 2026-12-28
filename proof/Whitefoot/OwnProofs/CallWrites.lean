@@ -459,7 +459,8 @@ private theorem ordinary_changes (d : RowDone C P Ty) (w : Ongoing d.R) (stack :
       simp only [Place.below, List.length_append, List.length_cons, List.length_nil]
       omega
   · obtain ⟨c, hc, over⟩ := origin_allowed d w stack front body within
-      (WriteSource.write_origin d.toRowContext x (by simpa [Access.writes] using ne)) old
+      (WriteSource.write_origin d.toRowContext x (by simpa [Access.writes] using ne)
+        (Access.off_word fun _ eq => by rw [eq] at old; exact old)) old
     exact ⟨c, hc, over, fun kind mark => (take ⟨kind, mark⟩).elim⟩
 
 /-- Every event of a row a frame of the call runs spares what was there before
@@ -582,8 +583,8 @@ theorem step_strands (h : R.StepFrom m s st m')
         exact stayed rfl (Machine.emit_strands m st.id (activationEnd m a)) rfl rfl rfl
   | nil =>
     have shape := (reached_strands reach.1 reach.2.2.1).2.2 st acts
-    rcases shape.modes with mode | ⟨f, below, ids, nx, stack, join, _⟩ |
-        ⟨f, below, o', hd', seen', nx, stack, atomic, empty, _, alone⟩ | ⟨f, below, k, dest, writes, produced, stack, host⟩
+    rcases shape.mode with mode | ⟨f, below, ids, nx, stack, join, _⟩ |
+        ⟨f, below, o', hd', seen', nx, stack, atomic, empty, _⟩ | ⟨f, below, k, dest, writes, produced, stack, host⟩
     · obtain ⟨f, callers, store, evs, ctl, stack, res⟩ := row_of_stepFrom h pending mode
       have run := SharesKept.running_of h pending mode stack
       obtain ⟨_, _, _, _, _, _, here⟩ := SharesKept.at_of reach run res
@@ -684,7 +685,7 @@ theorem step_strands (h : R.StepFrom m s st m')
         joining_strands live found going supplied pending join stack taken
       exact put strands (id.trans mine) (.top stack now rfl rfl fun _ => holding)
     · obtain ⟨X, strands, id, _, _, _, _, _, kind⟩ :=
-        atomic_strands live found going supplied pending atomic stack (held_alone o' alone) taken
+        atomic_strands live found going supplied pending atomic stack taken
       rcases kind with ⟨holding, still, _⟩ | ⟨_, _, now⟩
       · exact put strands (id.trans mine) (.same still holding)
       · refine put strands (id.trans mine) (.top stack now rfl rfl ?_)
@@ -906,7 +907,7 @@ private theorem owed_spares (at' : w.At m) (h : R.StepFrom m s st m')
           | shared =>
             obtain ⟨mem, opened⟩ : o' ∈ w.held ∧ ∃ x ∈ w.below, Opened R x := old
             rw [← holding opened] at mem
-            refine ConsumeKeeps.life_unheld h.next_reached.statementsLive ended (by rw [eq]; rfl)
+            refine ConsumeKeeps.life_unheld h.next_live ended (by rw [eq]; rfl)
               (st' := { st with steps := st.steps + 1, pending := pend ++ tail }) (by rw [eq, ← strands]; rfl)
               (fun same => ?_) (List.mem_of_find?_eq_some there) mem
             obtain rfl := Hold.strand_eq_of_id reach (List.mem_of_find?_eq_some there) acts same
@@ -1427,7 +1428,7 @@ theorem Ongoing.At.steps (at' : w.At m) (start : Reaches R.code R.env (Machine.s
         obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape taken
         have run := allAgree_of_agreeing returnAgrees R m here
         obtain ⟨now, new, grows, all⟩ :=
-          at'.step ⟨here, run.agree, found, byStep, run.share, run, next.2.2.2.2⟩ direct deep
+          at'.step ⟨here, run.agree, found, byStep, run.share, run, next.edge here.2.2.1 byStep⟩ direct deep
             fun empty => goes_before rest (goes empty)
         exact ⟨now, new, grows, fun e he => (all e he).spares⟩
       | host s =>
@@ -1478,7 +1479,7 @@ theorem calling_at {m₀ m₁ : Machine P} {st₀ : Strand P} {g₀ : Frame P} {
     CallScope.begun run₀ point₀ row hb' hn' last called step after
   have before : R.Reached m₀ := after.before (src := .strand s) run₀.1 step
   have run := allAgree_of_agreeing returnAgrees R m₀ before
-  have h : R.StepFrom m₀ s st₀ m₁ := ⟨before, run.agree, run₀.2.2.1, step, run.share, run, after.2.2.2.2⟩
+  have h : R.StepFrom m₀ s st₀ m₁ := ⟨before, run.agree, run₀.2.2.1, step, run.share, run, after.edge run₀.1 step⟩
   obtain ⟨n, _, control, eq⟩ := rowStep_of_stepFrom h run₀.2.2.2.1 run₀.2.2.2.2.1 stack row
   have strands := call_strands control
   rw [Machine.afterRow_strands] at strands

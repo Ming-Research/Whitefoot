@@ -95,7 +95,7 @@ private theorem holding_opened {o : ObjId} : ∀ (gs : List (Frame P)) (objs : L
     cases mem
   | g :: rest, objs, holds, mem => by
     obtain ⟨fn, j, b, point, body, cases'⟩ := HoldingChanges.stackHolding_cons holds
-    rcases cases' with ⟨_, below⟩ | ⟨_, _, below⟩ | ⟨x, _, _, label, _⟩
+    rcases cases' with ⟨_, below⟩ | ⟨_, _, below⟩ | ⟨x, _, label, _⟩
     · obtain ⟨x, hx, opened⟩ := holding_opened rest objs below mem
       exact ⟨x, List.mem_cons_of_mem _ hx, opened⟩
     · obtain ⟨x, hx, opened⟩ := holding_opened rest objs below mem
@@ -220,7 +220,7 @@ private theorem entry_key_off (reach : R.Reached m) (run : RunningFrame R.code R
 /-- **A call's start.** At the machine after a calling step the call is under way,
 and each reference the state after the calling node holds valid is one the call
 keeps. -/
-theorem call_begins (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
+theorem call_begins (h : R.StepFrom m s st m') (reach' : R.Reached m') (hp : st.pending = []) (hm : st.mode = .run)
     (hs : st.frames = f :: callers) {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (hr : R.result m st f = .ok store evs (.call entry args dests resume)) {fn j : Nat} {b : Body Ty} {o : AState Ty}
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) (out : R.outAt fn j = some o)
@@ -230,7 +230,6 @@ theorem call_begins (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.m
       w.below = { f with point := resume } :: callers ∧ Fixed w (.binding f.act z.name) v ts ∧
       Tracked w S (.binding f.act z.name) v m' := by
   have reach := h.1
-  have reach' := h.next_reached
   have run := SharesKept.running_of h hp hm hs
   have ended := h.callEnded hp hm hs hr
   have history := h.2.2.2.2.2.1

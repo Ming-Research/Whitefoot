@@ -2,6 +2,7 @@ import Lean
 import Whitefoot.OwnLiterals
 import Whitefoot.OwnProofs.Interface
 import Whitefoot.Prelude.MapRows
+import Whitefoot.Prelude.Supplied
 import Whitefoot.Walk
 import Whitefoot.SecondCaseBodies
 
@@ -203,7 +204,11 @@ def rows : List TRow := [
   { name := "DecisionCell", handle := true, releaseAction := true, object := some (.word, "DecisionState") },
   { name := "Option<u64>", copy := true, variants := [[], ["u64"]] },
   { name := "Shared<FrozenLink>", handle := true, releaseAction := true, object := some (.shared, "FrozenLink") },
-  { name := "FrozenLink", variants := [[], ["Shared<FrozenLink>", "Frozen<Frozen<u64>>"]] }]
+  { name := "FrozenLink", variants := [[], ["Shared<FrozenLink>", "Frozen<Frozen<u64>>"]] },
+  { name := "Frozen<DecisionState>", handle := true, releaseAction := true, object := some (.frozen, "DecisionState") },
+  { name := "Shared<DecisionState>", handle := true, releaseAction := true, object := some (.shared, "DecisionState") },
+  { name := "Verdict", fields := ["DecisionCell", "u8"] },
+  { name := "Shared<Verdict>", handle := true, releaseAction := true, object := some (.shared, "Verdict") }]
 
 /-- The row of a type, or the default row. -/
 def row (t : T) : TRow := (rows.find? (·.name == t)).getD { name := t }
@@ -538,12 +543,23 @@ def releasePlace (act : ActId) : Loc T → Option Place
   | .path ⟨.binding x, s⟩ => (stepsPath s).map fun p => ⟨.binding act x, p⟩
   | _ => none
 
-/-- The place of object `o`'s state a guard's place names through the atomic
-statement's binding `x`, whose reference is to the whole state [SHARE-2]. -/
-def guardPlace (x : String) (o : ObjId) (p : RPlace T) : Option Place :=
+/-- The place of the state a guard's place names through a binding of the
+atomic statement: `named` pairs each binding with the object whose whole state
+it refers to [SHARE-2]. -/
+def guardPlace (named : List (String × ObjId)) (p : RPlace T) : Option Place :=
   match p.root, p.steps with
-  | .binding y, .deref :: rest => if y == x then (stepsPath rest).map fun path => ⟨.state o, path⟩ else none
+  | .binding y, .deref :: rest => (named.lookup y).bind fun o => (stepsPath rest).map fun path => ⟨.state o, path⟩
   | _, _ => none
+
+/-- Go on from the objects the handles at `ps` name, read in order. -/
+def handlesRow (b : Body T) (act : ActId) : List (RPlace T) → (List ObjId → Row Pt) → Row Pt
+  | [], k => k []
+  | p :: ps, k =>
+    resolveRow b act p fun sel => onePlace sel fun q =>
+      .read q fun hv =>
+        match hv with
+        | .owned (.handle o) => handlesRow b act ps fun os => k (o :: os)
+        | _ => .outside "an atomic statement's handle place that holds no handle"
 
 /-- A guard's test: a read of each of its places in order, then `test` of the
 values read. -/
@@ -670,16 +686,16 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
     .write (Place.binding act x) (.owned (.agg false 0 .nil))
       (.finish (.close (Place.binding act y) (Place.binding act x) next))
   | .atomicBegin x h g =>
-    resolveRow b act h fun sel => onePlace sel fun q =>
-      .read q fun hv =>
-        match hv with
-        | .owned (.handle o) =>
-          match g.mapM (guardPlace x o) with
-          | some ps =>
-            .write (Place.binding act x) (.ref ⟨.state o, []⟩)
-              (.finish (.atomicBegin o { test := fun _ => guardTest ps (L.guardOf fn x) } next))
-          | none => .outside "a guard's place this lowering does not resolve"
-        | _ => .outside "an atomic statement's handle place that holds no handle"
+    let named := g.named x h
+    handlesRow b act (named.map (·.2)) fun os =>
+      let binds := (named.map (·.1)).zip os
+      let at_ := min g.before g.beside.length
+      match os[at_]?, g.guard.mapM (guardPlace binds) with
+      | some o, some ps =>
+        writesRow act (binds.map fun (y, i) => (y, .ref ⟨.state i, []⟩))
+          (.finish (.atomicBegin o { beside := os.eraseIdx at_, test := fun _ => guardTest ps (L.guardOf fn x) } next))
+      | none, _ => .outside "an atomic statement that names no target"
+      | _, none => .outside "a guard's place this lowering does not resolve"
   | .atomicEnd _ => .finish (.atomicEnd next)
   | .branch p =>
     resolveRow b act p fun sel => onePlace sel fun q =>
@@ -693,6 +709,16 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
         .finish (.goto (fn, succAt node (if tag == v then 0 else 1)))
   | e => evRow c b act st k e (.finish (.goto next))
 
+/-- The row of a node that reads or claims the word of the cell a reference
+variable names and returns what it holds after: the one the supplied functions
+of [PRE-1] run (`Prelude.decision`). A claim's value is the literal operand of
+the operation the node returns; with none the word is read. -/
+def decisionRow (act : ActId) (h : RPlace T) (s : Src T) : Row Pt :=
+  match h, s with
+  | ⟨.binding r, [.deref]⟩, .op _ [] => .read (Place.binding act r) fun cell => Prelude.decision cell none
+  | ⟨.binding r, [.deref]⟩, .op _ [.lit v] => .read (Place.binding act r) fun cell => Prelude.decision cell (some v)
+  | _, _ => .outside "a decision this lowering does not lower"
+
 /-- The events of a node in order from its event at index `k`, the last
 ending with its control. A self-tail call and the scope exit after it end in
 one transfer, which binds what the call passes in the next activation and
@@ -703,6 +729,7 @@ def evsRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (node
   | k, st, [e] => lastRow L c b fn act node st rel ends k e
   | k, st, e :: e' :: es =>
     match e, e', es with
+    | .decide h _, .ret [s] _, [] => decisionRow act h s
     | .call f args _ _ true, .scopeExit _, [] =>
       argsRow b act args fun hs => .finish (.tail (f, 0) (bindingsOf L.prog[f]? hs) rel)
     | _, _, _ => evRow c b act st k e (evsRow L c b fn act node rel ends (k + 1) (evStep c st e).1 (e' :: es))
@@ -1173,12 +1200,10 @@ def boundaryFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Mach
           let a := pre.foldl (fun x e => (evStep c x e).1) input
           let rt := stackRootTy L.prog { node := fun p => some p } st.frames s
           let openFits : Bool :=
-            match b.openBinder j with
-            | some x =>
-              match b.decl? x, b.openState j m.store f.act with
+            (b.openBinders j).all fun x =>
+              match b.decl? x, boundState m.store f.act x with
               | some (t, .ref), some q => holdsFitExcept cells s t q holes
               | _, _ => true
-            | none => true
           let entryKeys := b.params.all fun p =>
             (s.root? (.binding f.act (entryName p.1))).all (keySetsHeld b f.act s)
           let shaped := liveFit cells s b f.act holes a && entryTargetsFit cells s b f.act holes && openFits
@@ -1193,7 +1218,7 @@ def boundaryFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Mach
             | some v => keySetsHeld b f.act s v &&
               (!((v.targets.getD []).all (outsideAct f.act) && v.base.all (outsideAct f.act)) ||
                 heldFits cells s (rowHoles m.store b f.act holes ++
-                  referentHoles (ctl.waitingBinder node) h.name (b.openState j m.store f.act).toList) b h.name v)
+                  referentHoles (ctl.waitingBinder node) h.name (b.openState j m.store f.act)) b h.name v)
             | none => false
           let kept := entered.all fun t =>
             !(outsideAct f.act t &&
@@ -1389,7 +1414,7 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
     let here := s!"function {fn} node {j}"
     let beginFindings : List Finding :=
       match res with
-      | .ok store _ (.atomicBegin o ..) =>
+      | .ok store _ (.atomicBegin target hd _) => (hd.held target).flatMap fun o =>
         let types := (created.filter (·.1 == o)).map Prod.snd
         (if m.walks.any (·.1 == o) then [] else [("realizes", s!"{here}: creation record")]) ++
         (if !types.isEmpty && types.all (beginAtType cells L.prog { node := some } st.frames f store o)
@@ -1758,7 +1783,7 @@ def atomicWaitB (prog : OwnProgram T) (g : Frame Pt) (next : Pt) : Bool :=
 /-- `Strands.StrandShape` for the lowering's points, where every point is at
 a node. -/
 def strandShapeB (cells : TypeCells T) (prog : OwnProgram T) (xs : List (Strand Pt)) (x : Strand Pt) : Bool :=
-  x.redirect.isEmpty && x.within.isEmpty && decide (x.holding.length ≤ 1) && (!x.completed || x.frames.isEmpty) &&
+  x.redirect.isEmpty && x.within.isEmpty && decide x.holding.Nodup && (!x.completed || x.frames.isEmpty) &&
     (match x.mode, x.frames with
      | .run, _ => true
      | .joining ids [] next, g :: _ => joiningB cells prog xs g ids next

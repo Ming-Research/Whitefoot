@@ -100,7 +100,9 @@ def Followed.stateOf (r : Followed) (f : Frame SourcePt) : Except String (State 
   | some st => .ok st
   | none => .error s!"no state at {f.point.fn} {f.point.pos} {f.point.phase}"
 
-def followRun (prm : RowParams) (text : String) : Except String Followed :=
+/-- The run of a program, through the machines `run` gives. -/
+def followRun (prm : RowParams) (text : String) (run : SourceCode → List (Machine SourcePt) := machines) :
+    Except String Followed :=
   match treeOf text with
   | none => .error "the text derives no tree"
   | some tree =>
@@ -110,7 +112,7 @@ def followRun (prm : RowParams) (text : String) : Except String Followed :=
     let sym : SrcCode σ := Kernel.srcCode prm (tracedParams tree) src
     let derives : State σ → Obligation → Bool := ObligationProblem.derives
     let F : FactsSpec σ := { src, sym, derives, hist := fun t => t, referent := referentBinding }
-    let ks : List FactsCarry := match machines code with
+    let ks : List FactsCarry := match run code with
       | [] => []
       | m :: rest => (rest.foldl (init := [factsStart F m]) fun ks m =>
           match ks with

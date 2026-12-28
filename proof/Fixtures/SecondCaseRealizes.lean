@@ -157,13 +157,15 @@ each row was checked. -/
 theorem facts {env : Env} {m : M} (reach : Reaches secondCaseLowered env start m) :
     MachineFacts secondCaseLowered env secondCaseCells secondCasePr secondCaseProg { node := some } m := by
   refine ⟨statements_live env m reach, fun s st f fn j run point => ?_,
-    ⟨fun live st mem => (no_statements reach live mem).1, fun s st f fn j run point => ?_,
+    ⟨⟨fun live st mem => (no_statements reach live mem).1, fun s st f fn j run point => ?_,
       fun live st mem => (no_statements reach live mem).2.1⟩,
-    fun live st mem f after o capture => ?_⟩
+      fun live st mem f after o capture => ?_⟩,
+    fun _ _ _ _ _ _ _ _ names => (Bool.false_ne_true names).elim, fun s st f fn j run point => ?_⟩
   · exact (frameFactsB_spec ins_eq point (row_ok run).2.2).1
-  · exact (frameFactsB_spec ins_eq point (row_ok run).2.2).2
+  · exact (frameFactsB_spec ins_eq point (row_ok run).2.2).2.1
   · rw [(no_statements reach live mem).2.2] at capture
     cases capture
+  · exact (frameFactsB_spec ins_eq point (row_ok run).2.2).2.2
 
 private theorem no_apart {fn j : Nat} {p q : RPlace String}
     (h : secondCasePr fn j (.apart p q) = true) : False := by
@@ -179,8 +181,9 @@ theorem realizes (env : Env) :
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩ := h
   refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, rfl,
     ⟨.empty rfl (fun _ => rfl) (by decide +kernel) (by decide +kernel), h10⟩, ?_,
-    ⟨no_create env, hostValuesFit_of_walk walked free env _⟩, kept env, lawful⟩
-  intro m s st f run
+    ⟨fun m _ => no_create env m, fun m _ => hostValuesFit_of_walk walked free env _ m⟩, fun m m' src _ => kept env m m' src,
+    lawful⟩
+  intro m _ s st f run
   obtain ⟨fn, j, hp, hstep, hjoin⟩ := frameRealizedB_spec ins_eq (row_ok run).1
   exact ⟨fn, j, hp, hstep, hjoin, fun _ _ hyes => False.elim (no_apart hyes)⟩
 

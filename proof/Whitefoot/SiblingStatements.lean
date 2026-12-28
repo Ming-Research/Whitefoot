@@ -111,7 +111,7 @@ step. Where the node is one of chapter 7's it follows from the agreement of the
 two views (`CallProof.opensWait_of_views`). -/
 def OpensOnlyWhereWaiting (prog : Prog T K) (r : Realization T P) : Prop :=
   ∀ (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T) (a : String), prog.fn? fn = some f → f.body = some b →
-    i ∈ reachableVertices b → (r.states fn i).opened.contains a = true → f.boundary.waits = true
+    i ∈ reachableVertices b → (r.states fn i).openedNames.contains a = true → f.boundary.waits = true
 
 /-- Owed by the reading of a program (#762) [WAIT-1, PAR-1]: where a member's
 own frame calls a function that waits, the view of the run says of the member
@@ -136,7 +136,7 @@ def CalleesOpenNoStateAt [Code C P] (c : C) (env : Env) (r : Realization T P) (m
   ∀ (j t : Nat) (s₀ s : StrandId) (st₀ st : Strand P) (g fr : Frame P) (y : StrandId) (key : MemberKey)
     (fn : String) (i : Nat) (a : String), MemberBegins c env ms n j s₀ st₀ g y key → t ≤ n →
     RunningFrame c env (ms t) s st fr → BegunFrom c env ms n (y, 0) fr.act → fr.act ≠ (y, 0) →
-    r.site fr.point = some (fn, i) → (r.states fn i).opened.contains a = false
+    r.site fr.point = some (fn, i) → (r.states fn i).openedNames.contains a = false
 
 /-- Owed by #2118, which changes how a member's frame reads what its starter
 holds [SHARE-2, PAR-1]: no path that a node of a member's own frame contributes

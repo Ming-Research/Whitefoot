@@ -197,6 +197,15 @@ def testIn (o : ObjId) (h : Atomic) (s : Store) : Option Bool :=
   | .ok (b, _) => some b
   | .error _ => none
 
+-- The guard may read fired only while the statement holds the cancellation.
+#guard
+  let stop : ObjId := ([], 1)
+  let store : Store := { roots := [(.state stop, .owned (.agg false 0 (.full (Owned.bool false) .nil)))] }
+  let fired : Place := ⟨.state stop, [0]⟩
+  let header : Atomic := { beside := [stop], test := fun _ => .read fired fun v => .result (v == .owned (Owned.bool true)) }
+  testIn ([], 0) header store == some false &&
+    (testIn ([], 0) { header with beside := [] } store).isNone
+
 def tested (k : FactsCarry) : Option Tested := do
   let strand ← k.prev.strand? [0]
   let .atomic o header _ _ := strand.mode | none

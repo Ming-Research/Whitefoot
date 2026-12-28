@@ -37,7 +37,7 @@ def judges (separate : Q → Q → Derived) : Judges Q where
   steps := fun _ => noSteps
   basis := fun _ _ => false
   identity := fun _ _ => false
-  body := fun _ => []
+  body := fun _ _ => []
   callees := []
   next := fun _ => []
   oneWord := fun _ => true
@@ -454,9 +454,10 @@ example {C P Q T : Type} [Code C P] [DecidableEq T] {c : C} {env : Env}
       LaunchFactsHoldAt J r u f ∧ WidenedApartHoldsAt J r u f ∧ WritesSpareWordsAt r u f) :
     SeparationSound J (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) ∧
     PositionReadsApart J (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) :=
-  ⟨launchesSeparateAt (r := r) own (fun h => (past h).1) (fun h => (past h).2.1),
-   launchWordsApartAt (r := r) own (fun h => (past h).1) (fun h => (past h).2.1)
-     (fun h => (past h).2.2)⟩
+  have grounds {o n u f} (h : Launched c env m o n u f) : LaunchGroundsAt J r u f :=
+    have ⟨st, members, cells, next, _, site, _⟩ := h.passed
+    (past h).1.grounds (past h).2.1 (own u f ⟨h.reached, h.raceFree, st, members, cells, next, site⟩)
+  ⟨launchesSeparateAt grounds, launchWordsApartAt grounds fun h => (past h).2.2⟩
 
 open Kernel Kernel.PrefixInduction in
 -- Coverage of later member accesses, supplied over the execution, fits the

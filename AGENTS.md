@@ -362,7 +362,8 @@ program execution.
   check before its turn builds on one machine, to leave runners to the lots.
   A fast one estimated at 600 s or more builds on six or three, by the jobs the
   runs of `fast.yml` hold, and its job `proof` joins the products and judges
-  it.
+  it. Where one of those machines did not pass, `proof` builds nothing more and
+  reports the errors of all of them and the modules that are not built.
   The engine tells each full workflow the kind of its run in the input `kind`
   (`check`, `precheck` or `ahead`; `check` by default, so a run by hand is one),
   which `fast.yml` and the runs of `run_tests` never carry. `proof.yml` tells a
@@ -377,7 +378,10 @@ program execution.
   queued lot's commit while the lot before it is checked; that run is never a
   pass. The lot's own check waits for it only when it was made on the same main
   tree and on works and heads that begin what is checked, and can then start
-  from the build it kept; other early runs are cancelled. While a work waits,
+  from the build it kept; other early runs are cancelled. As a lot's check
+  begins, the engine also starts the workflows that `earlier_commits` names in
+  `[ci.full]` on each of the lot's commits before the last, so that the search
+  for the work at fault finds them under way. While a work waits,
   the engine also runs the workflows that `precheck` names in `[ci.full]` on a
   throw-away commit before its turn; a pass there never replaces the check on
   the commit to merge, and such a run keeps no Lean build or module timings.

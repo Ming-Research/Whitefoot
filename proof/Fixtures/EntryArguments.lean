@@ -269,7 +269,7 @@ def readsState : Lowered :=
   { prog := [{
       params := [("h", "Shared<Outer>", .own)], locals := [("v", "Outer", .ref), ("x", "u64", .own)],
       nodes := [
-        nd [.atomicBegin "v" (B "h") []] [1],
+        nd [.atomicBegin "v" (B "h") {}] [1],
         nd [.init "x" (.leaf (bare (via "v" [.field 1]))), .scopeExit []] [2],
         nd [.atomicEnd "v"] [3],
         nd [.scopeExit [["v"]]] [4],
@@ -530,11 +530,11 @@ theorem mixed_ref {x : String} {t : T}
 
 /-- Object 0 of `mixedStart` starts with the state type every pair listed
 names. -/
-theorem mixed_started {l : List (ObjId × T)}
-    (all : l.all (fun p => decide (p = (([], 0), "u64"))) = true) {o : ObjId} {u : T} (mem : (o, u) ∈ l) :
-    StartedAs (P := Pt) (⟨mixed, mixedStart, mixedStart_formed⟩ : Started Lowered) startTypes o u := by
+theorem mixed_started {l : List (ObjId × ObjKind × T)}
+    (all : l.all (fun p => decide (p = (([], 0), .shared, "u64"))) = true) {o : ObjId} {u : ObjKind × T} (mem : (o, u) ∈ l) :
+    u.1 = .shared ∧ StartedAs (P := Pt) (⟨mixed, mixedStart, mixedStart_formed⟩ : Started Lowered) startTypes o u.2 := by
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (of_decide_eq_true (List.all_eq_true.mp all _ mem))
-  exact ⟨0, _, rfl, rfl, rfl⟩
+  exact ⟨rfl, 0, _, rfl, rfl, rfl⟩
 
 /-- What part L4 asks of an entry's start is met by one that passes a
 reference, a number and a handle. -/
@@ -642,8 +642,8 @@ theorem otherState_formed : otherState.Formed := formed_of_check (by decide +ker
 example : ¬ EntryRealized (P := Pt) (⟨mixed, otherState, otherState_formed⟩ : Started Lowered) cells mixed.prog
     { startTypes with object := fun i => if i == 0 then some "u8" else none } := by
   intro h
-  have passed : (([], 0), "u64") ∈ handlesPassed cells mixed.prog 0 otherState.args := by decide +kernel
-  obtain ⟨i, _, _, _, type⟩ := h.heldByArgs _ _ passed
+  have passed : (([], 0), .shared, "u64") ∈ handlesPassed cells mixed.prog 0 otherState.args := by decide +kernel
+  obtain ⟨i, _, _, _, type⟩ := (h.heldByArgs _ _ passed).2
   have type : (if i == 0 then some "u8" else none) = some "u64" := type
   split at type <;> simp at type
 

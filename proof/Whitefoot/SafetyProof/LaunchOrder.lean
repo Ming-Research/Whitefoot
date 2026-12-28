@@ -2,7 +2,7 @@ import Whitefoot.SafetyProof.Contexts
 import Whitefoot.SafetyProof.PrefixInduction
 import Whitefoot.ConcurrencyProof.LaunchAccesses
 import Whitefoot.LaunchPrefix
-import Whitefoot.OwnProofs.Arrivals
+import Whitefoot.SafetyProof.SequentialArrivals
 
 /-! # Race freedom at the end of an execution prefix
 
@@ -20,11 +20,21 @@ variable {Q T : Type} [DecidableEq T] {c : Started SiteCode} {env : Env}
 def AtLaunch (c : Started SiteCode) (env : Env) (J : Judges Q) (r : LaunchReading SourcePt Q T)
     (u : Machine SourcePt) : Prop :=
   ∀ f, LaunchingAt c env u f →
-    LaunchFactsHoldAt J r u f ∧ WidenedApartHoldsAt J r u f ∧ WritesSpareWordsAt r u f
+    LaunchGroundsAt J r u f ∧ WritesSpareWordsAt r u f
+
+/-- The grounds of any reading, from the judge's answers, the comparison of
+places a call widens and OWN-7's judgment, each at this machine. -/
+theorem atLaunch_of (own : SeparatesAsOwn7 c.code J r)
+    (h : ∀ f, LaunchingAt c env u f →
+      LaunchFactsHoldAt J r u f ∧ WidenedApartHoldsAt J r u f ∧ WritesSpareWordsAt r u f) :
+    AtLaunch c env J r u :=
+  fun f launch =>
+    have ⟨facts, widened, spared⟩ := h f launch
+    ⟨facts.grounds widened (own7_at_launch own u f launch), spared⟩
 
 theorem Before.atLaunch (past : Before c env (AtLaunch c env J r) m)
     {o n f} (launch : Launched c env m o n u f) :
-    LaunchFactsHoldAt J r u f ∧ WidenedApartHoldsAt J r u f ∧ WritesSpareWordsAt r u f := by
+    LaunchGroundsAt J r u f ∧ WritesSpareWordsAt r u f := by
   obtain ⟨st, entries, cells, next, v, site, step, rest⟩ := launch.passed
   exact past u v (.strand st.id) launch.reached step rest f
     ⟨launch.reached, launch.raceFree, st, entries, cells, next, site⟩
@@ -37,12 +47,12 @@ theorem sourceLaunch {Ty K : Type} [DecidableEq Ty] [TypeSys Ty] [ContractReads 
     (inputs : ∀ f, LaunchingAt c env (ms n) f → LaunchFrame.Inputs c env prog real ms n f)
     (words : ∀ f, LaunchingAt c env (ms n) f → WritesSpareWordsAt (siteReading c env) (ms n) f) :
     AtLaunch c env c.code.judges (siteReading c env) (ms n) :=
-  fun f h => ⟨LaunchFrame.facts none h (inputs f h), siteCode_widenedApart c env _ f h, words f h⟩
+  atLaunch_of (siteCode_separatesAsOwn7 c env) fun f h =>
+    ⟨LaunchFrame.facts none h (inputs f h), siteCode_widenedApart c env _ f h, words f h⟩
 
 /-- Independent source conditions. No field assumes order, the count or
 answers for launches throughout an execution. -/
 structure SiteInputs (c : Started SiteCode) (env : Env) (J : Judges Q) (r : LaunchReading SourcePt Q T) : Prop where
-  own : SeparatesAsOwn7 c.code J r
   choice : PermittedLaunches c env J r.views (Machine.start c)
   formed : SitesFormed c.code
   views : ViewsHaveTheirMembers c.code J r.views
@@ -59,11 +69,9 @@ theorem SiteInputs.step (h : SiteInputs c env J r) {src : StepSource}
     (previous : Ordered u) (past : Before c env (AtLaunch c env J r) m)
     (covered : CoveredIn (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) m)
     (counts : Before c env HandlesCountedIn m) (now : HandlesCountedIn m) : Ordered m := by
-  have own := own7_at_launch (c := c) (env := env) (r := r) h.own
-  have sound := launchesSeparateAt (m := m) (r := r) own
-    (fun l => (past.atLaunch l).1) (fun l => (past.atLaunch l).2.1)
-  have positions := launchWordsApartAt (m := m) (r := r) own
-    (fun l => (past.atLaunch l).1) (fun l => (past.atLaunch l).2.1) (fun l => (past.atLaunch l).2.2)
+  have sound := launchesSeparateAt (m := m) (r := r) fun l => (past.atLaunch l).1
+  have positions := launchWordsApartAt (m := m) (r := r)
+    (fun l => (past.atLaunch l).1) (fun l => (past.atLaunch l).2)
   have fits := siteCode_launchesFitAt h.formed h.views (launchDenotes r)
     (h.cells u m src reach previous.1 edge) positions
   have waits := h.waits u m src reach previous.1 edge
@@ -136,8 +144,25 @@ theorem readerArrival {R : Reader} {w : Witness R} {src : SourceProgram} {start 
     (arrived : (w.realized src env start received).Arrival m) : Ordered m :=
   h.arrival run past arrived.counted
 
+/-- Where launches run in order, a lawful reading of each execution gives
+every count, and only the launch judgments stay with the caller. -/
+theorem readerInOrder {R : Reader} {w : Witness R} {src : SourceProgram} {start : EntryStart}
+    {received : start.Formed} {D B : Type} [Code D B] {xs : List (Machine SourcePt)}
+    (h : SiteInputs (R.started src start received) env (R.judges src) (w.launchReading src))
+    (supplied : ∀ z, Reaches (R.started src start received) env (Machine.start (R.started src start received)) z →
+      NoneTaken z → SequentialArrivals.Supplied D B (w.realized src env start received) z)
+    (launch : ∀ z ys, Execution (R.started src start received) env (z :: ys) → NoneTaken z → Ordered z →
+      AtLaunch (R.started src start received) env (R.judges src) (w.launchReading src) z)
+    (run : Execution (R.started src start received) env (m :: xs)) (none : NoneTaken m) :
+    Prior (R.started src start received) env (R.judges src) (w.launchReading src) m := by
+  refine (h.prefixesOrdered (fun _ _ => True) ?_ (fun z ys ex no _ => launch z ys ex no) run none).2
+  intro z ys ex no _
+  obtain ⟨ms, path, eq, _⟩ := indexed ex
+  exact ⟨trivial, (supplied z (eq ▸ path.started (Nat.le_refl _)) no).counted⟩
+
 #print axioms sourceLaunch
 #print axioms SiteInputs.prefixesOrdered
 #print axioms readerArrival
+#print axioms readerInOrder
 
 end Kernel.PrefixInduction

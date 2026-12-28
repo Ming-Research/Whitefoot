@@ -220,7 +220,7 @@ theorem call_recorded (named : programPlacesNamed R.tc R.pr R.prog = true) (form
     (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl)
     (how : (∃ n, ctl = .call entry args dests n) ∨ ∃ rel, ctl = .tail entry args rel)
     (after : ∀ fn j b, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → HeldSo b (runs fn) u f.act)
-    (reachN : R.Reached N) (hN : N.store = bindArgs u (f.origin, (m.counts f.origin).acts) args) :
+    (reachN : R.ReachedOver False R.SourceFacts N) (hN : N.store = bindArgs u (f.origin, (m.counts f.origin).acts) args) :
     RecordedAt R runs N.store N.trace
       { point := entry, act := (f.origin, (m.counts f.origin).acts), dests, origin := f.origin } := by
   intro fn' j' cb' pt hb
@@ -309,7 +309,7 @@ theorem call_recorded (named : programPlacesNamed R.tc R.pr R.prog = true) (form
 def referenceTracking (R : Realized C P Ty) (runs : Nat → String → Option Bool)
     (named : programPlacesNamed R.tc R.pr R.prog = true)
     (formed : referencesFormed R.prog runs (Code.entryStart (P := P) R.code).args = true)
-    (counted : RangesCounted R.code R.env) : FrameSteps.Tracking R R.facts where
+    (counted : RangesCounted R.code R.env) : FrameSteps.Tracking R R.SourceFacts where
   At u t _ g _ := RecordedAt R runs u t g
   Wait u t _ g _ := RecordedAt R runs u t g
   Closed _ := True
@@ -365,7 +365,7 @@ def referenceTracking (R : Realized C P Ty) (runs : Nat → String → Option Bo
     case atomicBegin => exact ⟨to edge.1, kept⟩
     case atomicEnd => exact to edge.1
     all_goals exact edge.elim
-  call reach run stack res input reachN hN _ :=
+  call reach run stack res input reachN hN _ _ :=
     call_recorded named formed reach run res (.inl ⟨_, rfl⟩)
       (fun _ _ _ point body => row_held named formed counted reach run stack res
         (fun fn j b point body => (input fn j b point body).held (recordedAt reach)) point body) reachN hN

@@ -850,7 +850,7 @@ The trace after is the trace before and events that end no reference selecting
 nothing under `d` (`hev`). -/
 theorem frameAgrees_release (h : Released d s s') (hnr : NoRef d s) {tc : TypeCells Ty}
     {val : Valuation} {trace trace' : History} {rt : Root → Option Ty} {b : Body Ty} {act : ActId}
-    {holes releasing releasing' : List Place} {a : AState Ty} {waiting : Option (String × Place)}
+    {holes releasing releasing' : List Place} {a : AState Ty} {waiting : List (String × Place)}
     (hlive : ∀ x ∈ a.live, Root.binding act x ≠ d)
     (hentN : ∀ y, Root.binding act (entryName y) ≠ d)
     (hent : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true → NamedAvoids d s act (entryName x))
@@ -1711,7 +1711,7 @@ agreeing when the store is as it was, each of them stays valid, and more is
 owed. -/
 theorem frameAgrees_kept {tc : TypeCells Ty} {val : Valuation} {s : Store} {trace trace' : History}
     {rt : Root → Option Ty} {b : Body Ty} {act : ActId} {holes releasing releasing' : List Place}
-    {a : AState Ty} {waiting : Option (String × Place)}
+    {a : AState Ty} {waiting : List (String × Place)}
     (hsub : ∀ q ∈ releasing, q ∈ releasing')
     (valid : ∀ h ∈ a.holders, h.invalid = none → ∀ held ts, s.root? (.binding act h.name) = some held →
       held.targets = some ts → refValid trace (.binding act h.name) = true →
@@ -1741,7 +1741,7 @@ theorem frameAgrees_kept {tc : TypeCells Ty} {val : Valuation} {s : Store} {trac
 /-- The same where every valid reference stays valid. -/
 theorem frameAgrees_valid {tc : TypeCells Ty} {val : Valuation} {s : Store} {trace trace' : History}
     {rt : Root → Option Ty} {b : Body Ty} {act : ActId} {holes releasing releasing' : List Place}
-    {a : AState Ty} {waiting : Option (String × Place)}
+    {a : AState Ty} {waiting : List (String × Place)}
     (hsub : ∀ q ∈ releasing, q ∈ releasing')
     (valid : ∀ r, refValid trace r = true → refValid trace' r = true)
     (hag : frameAgrees tc val s trace rt b act holes releasing a waiting = true) :
@@ -1759,7 +1759,7 @@ theorem valid_inert {trace trace' : History}
 that end no reference, and more is owed. -/
 theorem frameAgrees_inert {tc : TypeCells Ty} {val : Valuation} {s : Store} {trace trace' : History}
     {rt : Root → Option Ty} {b : Body Ty} {act : ActId} {holes releasing releasing' : List Place}
-    {a : AState Ty} {waiting : Option (String × Place)}
+    {a : AState Ty} {waiting : List (String × Place)}
     (hsub : ∀ q ∈ releasing, q ∈ releasing')
     (hev : ∃ evs : List Event, trace' = trace ++ evs.toArray ∧ ∀ e ∈ evs, InertKind e.kind)
     (hag : frameAgrees tc val s trace rt b act holes releasing a waiting = true) :

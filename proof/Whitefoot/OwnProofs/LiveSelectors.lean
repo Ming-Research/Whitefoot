@@ -309,7 +309,7 @@ theorem SelectorsLive.event {a : AState Ty} (ha : SelectorsLive a) (ht : Targets
     · exact ha
     · split <;> first | exact h | exact h.write _ _
   | swap => simp only [evStep]; split <;> first | exact ha | exact (ha.write _ _).write _ _
-  | read | test | storeRef | branch => exact ha
+  | read | decide | test | storeRef | branch => exact ha
   | formRef x p => exact ha.form x hf.referent
   | formRange x p lo hi => exact ha.range x lo hi hf.referent
   | formEntries x m keys i =>
@@ -366,7 +366,7 @@ theorem SelectorsLive.event {a : AState Ty} (ha : SelectorsLive a) (ht : Targets
   | start => exact ha.leaves _ _
   | join => exact ha
   | joinOne | input | handle => exact (ha.write _ _).bind _
-  | atomicBegin x h g => exact ha.bindRef x _ _ (fun d hd => by simp at hd)
+  | atomicBegin => exact AState.bindStates_keeps ha fun s hs y _ => hs.bindRef y.1 _ _ (fun d hd => by simp at hd)
   | atomicEnd => exact ha.invalidate _ _ _
 
 theorem SelectorsLive.events {a : AState Ty} (ha : SelectorsLive a) (ht : TargetsLive a) (c : Ctx Ty)
