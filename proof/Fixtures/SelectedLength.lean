@@ -49,6 +49,18 @@ private def lengthAt (ks : Prelude.KeySet) : Bool :=
 
 #guard sets.all lengthAt
 
+private def wrongViews (ks : Prelude.KeySet) : Bool :=
+  let sel := Sel.entries m ks
+  let locate := selectedPlace setting store (fun _ => none)
+  let h := sel.capture [first]
+  (locate (.owned view) (.range m.run sel.places [first]) [.field "len"]).isNone &&
+    (locate (.owned view) (.range other.keyedBase sel.places [first]) [.field "len"]).isNone &&
+    (locate (.owned table) h [.field "len"]).isNone &&
+    (locate (.owned view) h [.field "cap"]).isNone &&
+    (locate (.owned view) h [.field "len", .field "len"]).isNone
+
+#guard sets.all wrongViews
+
 /-- The only observation of the referent is its length. -/
 private def ctx (observes : Bool) : StateSetting :=
   { setting with rowPaths := fun _ _ =>
@@ -70,7 +82,8 @@ private def loopCode (observes : Bool) : FnCode (ctx observes) :=
   let back := project observes "later" ++ [.write "r" [] (.value "later") "next r"]
   { table := [(start, .entry (signature observes)), (headPt, .header start enter info)],
     nexts := [(headPt, [(headPt, back)])],
-    headers := [(headPt, { info, holders := ["r"], scope := ["es", "r"],
+    headers := [(headPt, {
+      info, holders := ["r"], scope := ["es", "r"],
       written := [.known "r" { path := [] }], anywhere := [] })] }
 
 private def valuation (ks : Prelude.KeySet) (h : HeaderInfo) (word : Held) : SValuation :=
