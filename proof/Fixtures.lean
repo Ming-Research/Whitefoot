@@ -324,6 +324,7 @@ import Fixtures.CallValues
 import Fixtures.CallPremises
 import Fixtures.CallValuesTesting
 import Fixtures.CallPremisesTesting
+import Fixtures.ExchangeWalks
 import Fixtures.PartialWrites
 import Fixtures.PartialWritesTesting
 import Fixtures.PartEdges
