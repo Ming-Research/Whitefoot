@@ -38,7 +38,7 @@ private def one (t : Ty) : MT := .ref (.one t)
 of the sets, as the programs write them. -/
 private def refs : List (String × Ty) :=
   [("m", mapT), ("from", mapT), ("s", stateT)] ++ ["first", "second", "chosen"].map (·, keysT) ++
-    ["es", "more", "before", "fresh", "picked", "alias"].map (·, viewT) ++ ["length", "word"].map (·, Ty.u64) ++
+    ["es", "more", "before", "fresh", "picked", "again"].map (·, viewT) ++ ["length", "word"].map (·, Ty.u64) ++
     ["slot", "under"].map (·, entryT)
 private def maps : List String := ["m^", "from^", "maps", "s^.users", "s^.other"]
 private def sets : List String := ["first^", "second^", "chosen^", "spare", "s^.keys", "s^.rest", "sets^[i]", "sets^[j]"]
@@ -50,7 +50,7 @@ private def types : List (String × MT) :=
   maps.flatMap (fun m => sets.flatMap fun k =>
     [(s!"{m}[{k}]", .owned viewT), (s!"&{m}[{k}]", one viewT), (s!"size(es:&{m}[{k}])", .owned Ty.u64),
      (s!"fill(es:&{m}[{k}])", .owned Ty.u64)]) ++
-  ["es", "more", "before", "fresh", "picked", "alias"].flatMap (fun x =>
+  ["es", "more", "before", "fresh", "picked", "again"].flatMap (fun x =>
     [(x ++ "^.len", .owned Ty.u64), ("&" ++ x ++ "^.len", one Ty.u64), (x ++ "^[0_u64]", .owned entryT),
      ("&" ++ x ++ "^[0_u64]", one entryT), (s!"size(es:{x})", .owned Ty.u64), (s!"fill(es:{x})", .owned Ty.u64)]) ++
   ["seen", "third", "i", "j", "k", "n", "#lower", "#upper", "0_u64", "1_u64", "2_u64", "3_u64",
@@ -233,9 +233,9 @@ private def lacks (names body : List String) : List String :=
   | none => ["no program"]
   | some src => codeProblems rows src (spec src).sym (spec src).derives
 
-/-- Whether the code has every step but the one that leaves the statement before `pos`. -/
-private def refusedBefore (names body : List String) (pos : SPos) : Bool :=
-  (lacks names body).contains s!"main at {pos}, phase 0: the transfer into it is not formed in the states before it"
+/-- Whether the code has no step at all from the statement at `pos`. -/
+private def noStepFrom (names body : List String) (pos : SPos) : Bool :=
+  (lacks names body).contains s!"main at {pos}, phase 0: the code does not go on"
 
 /-! ## The places of the map and of the set
 
@@ -300,14 +300,15 @@ private def changes : List (List String × String × String × Bool) :=
 
 #eval OwnFixture.expectEq "what ends a selection and its alias"
   (changes.map fun (names, borrow, change, _) =>
-    let body := [s!"let before = &{borrow};", "let alias = before;", change, "return 0_u64;"]
-    (valid names body "before" 0, valid names body "alias" 1, judged names body))
+    let body := [s!"let before = &{borrow};", "let again = before;", change, "return 0_u64;"]
+    (valid names body "before" 0, valid names body "again" 1, judged names body))
   (changes.map fun c => (some c.2.2.2, some c.2.2.2, "0", []))
 
 -- The position is evaluated once, where the reference is formed [REF-1].
 #eval OwnFixture.expectEq "the position of the set changed"
   (let body := ["let before = &m^[sets^[i]];", "set i = 0_u64;", "let seen = before^.len;", "return seen;"]
-   (valid ["m", "sets", "i"] body "before" 0, judged ["m", "sets", "i"] body)) (some true, "2", [])
+   show Option Bool × String × List String from (valid ["m", "sets", "i"] body "before" 0, judged ["m", "sets", "i"] body))
+  (some true, "2", [])
 
 /-! ## Joined selections, maps and sets
 
@@ -327,7 +328,7 @@ private def joins : List (List String × List String) :=
    (["m", "es", "second", "flag"],
       ["let picked = es;", "if flag {", "  set picked = &m^[second^];", "}", "let seen = picked^.len;", "return seen;"])]
 
-#eval OwnFixture.expectEq "joined" (joins.map fun (names, body) => [false, true].map (judged names body))
+#eval OwnFixture.expectEq "joined" (joins.map fun (names, body) => [false, true].map fun flag => judged names body flag)
   (List.replicate 5 [("2", []), ("1", [])])
 
 /-- The set of the selection not taken is written, and that of the one taken. -/
@@ -376,7 +377,7 @@ private def uses (x : String) : List (List String) :=
 
 /-- How a name comes to hold a selection of a map: the parameters, the statements, the name. -/
 private def holders : List (List String × List String × String) :=
-  [(["m", "first"], ["let before = &m^[first^];", "let alias = before;"], "alias"),
+  [(["m", "first"], ["let before = &m^[first^];", "let again = before;"], "again"),
    (["maps", "spare"], ["let before = &maps[spare];"], "before"),
    (["s"], ["let before = &s^.users[s^.keys];"], "before"),
    (["m", "first", "second", "flag"], ["let picked = &m^[first^];", "if flag {", "  set picked = &m^[second^];", "}"], "picked"),
@@ -392,7 +393,7 @@ private def holders : List (List String × List String × String) :=
   (List.replicate 8 ([], List.replicate 5 true))
 
 private def parameters : List (List String × List String × String) :=
-  [(["es"], [], "es"), (["es"], ["let alias = es;"], "alias"),
+  [(["es"], [], "es"), (["es"], ["let again = es;"], "again"),
    (["es", "more", "flag"], ["let picked = es;", "if flag {", "  set picked = more;", "}"], "picked"),
    (["es", "more"], ["let picked = es;", "for @each (k in 0_u64..2_u64) {", "  set picked = more;", "}"], "picked")]
 
@@ -422,12 +423,12 @@ private def parameters : List (List String × List String × String) :=
 
 private def keyed (use : String) : List String := ["let before = &m^[first^];", use, "return 0_u64;"]
 
-/-- The run's end, whether the selection is valid there, and whether the code refuses the statement. -/
+/-- The run's end, whether the selection is valid there, and whether the code has no step from the statement. -/
 private def underKey (use : String) : String × Option Bool × Bool :=
   let names := ["m", "first", "key"]
   ((match sourceOf names (keyed use) with
     | some src => ending src (runOf src false)
-    | none => "no program"), valid names (keyed use) "before" 0, refusedBefore names (keyed use) [2])
+    | none => "no program"), valid names (keyed use) "before" 0, noStepFrom names (keyed use) [1])
 
 #eval OwnFixture.expectEq "an entry under a key a variable holds"
   (["set m^[key] = None<u8>();", "let held = m^[key];", "let under = &m^[key];"].map underKey)
