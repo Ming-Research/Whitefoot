@@ -160,6 +160,49 @@ theorem header_covers (laws : StateLaws σ) (derives : State σ → Obligation �
     exact .inr ⟨d, g, formal.trans hd,
       (content_shared A.wE A.wI final.wf A.sub final.enters keeps has).trans content, held⟩
 
+/-- A parameter still at its entry version at the header was neither
+summarized nor overlaid. No version made by the loop can be an entry name. -/
+theorem header_entry (laws : StateLaws σ) (derives : State σ → Obligation → Bool)
+    (wf : E.WellFormed = true) (formed : h.formedIn E nexts = true) {r : String}
+    (entry : (header σ derives E h).readMeasures.rootVer r = some (entryVerName r)) :
+    E.rootVer r = some (entryVerName r) ∧ h.summaries.any (·.1 == r) = false ∧ r ∉ h.overlayRoots := by
+  have H := headerReads laws derives wf formed
+  have quiet := FormsProof.header_quiet laws derives (wellFormed_iff.1 H.wf)
+  have more := readMeasures_more laws (header_wf laws derives (wellFormed_iff.1 H.wf)).2
+  rw [(quiet.trans more.quiet).rootVer] at entry
+  have apart : ∀ b, h.counted = some b → r ≠ b.root := by
+    intro b hc eq
+    subst r
+    obtain ⟨_, C, _⟩ := H.counter b hc
+    have fresh := (HeaderBinder.binder_new laws wf formed hc).2.1.1
+    exact ne_entry_of_made (fresh_parts fresh).2.2.1 _ (Option.some.inj (C.root.symm.trans entry))
+  rw [H.roots r apart] at entry
+  have mem := mem_of_lookup _ entry
+  have parts := Iterations.headerParts_of laws formed
+  have avoid := (parts.avoids r).version r
+  cases hs : h.summaries.any (·.1 == r) with
+  | true =>
+    obtain ⟨⟨r', ls⟩, hm, he⟩ := List.any_eq_true.1 hs
+    have same : r' = r := beq_iff_eq.1 he
+    subst r'
+    obtain ⟨_, _, D⟩ := (HeaderSummary.summariesShape (HeaderSummary.headerFormed_of formed)).done r ls hm
+    exact absurd (D.root (r, entryVerName r) mem rfl).symm
+      (avoid (.inr (List.mem_map.2 ⟨(r, ls), hm, rfl⟩)))
+  | false =>
+    rcases Iterations.root_cases wf parts (rv := (r, entryVerName r)) mem hs with
+      ⟨_, empty⟩ | ⟨overlay, _, _, _, _, name, _⟩
+    · have off : ∀ x ∈ h.writes, x.1 ≠ r := by
+        intro x hx eq
+        have hit : x ∈ h.writes.filter (·.1 == r) := List.mem_filter.2 ⟨hx, beq_iff_eq.2 eq⟩
+        rw [List.map_eq_nil_iff.1 empty] at hit
+        cases hit
+      rw [HeaderBinder.headerSummaries_rootVer hs off] at entry
+      refine ⟨entry, rfl, fun hr => ?_⟩
+      unfold HeaderInfo.overlayRoots at hr
+      obtain ⟨x, hx, eq⟩ := List.mem_map.1 (List.mem_eraseDups.1 (List.mem_filter.1 hr).1)
+      exact off x hx eq
+    · exact absurd name.symm (avoid (.inl overlay))
+
 /-- Selection uses the input binding even if a summary has replaced
 its version. Root coverage also needs the surviving roots, and the
 entry version of each parameter still used as a place. -/
@@ -216,5 +259,29 @@ theorem alive_header (laws : StateLaws σ) (derives : State σ → Obligation �
     obtain ⟨z, old', _⟩ := header_input_type laws derives A formed shares stay mem' typed'
     rw [formal] at ordinary other
     exact al.apart r y t r' z p p' old ordinary yt ref old' other place place'
+
+/-- The first arrival needs only the references carried by the entering
+acts. The same valuation supplies both parts of the invariant. -/
+theorem entering_header (laws : StateLaws σ) (derives : State σ → Obligation → Bool)
+    (wf : E.WellFormed = true) (formed : h.formedIn E nexts = true)
+    (own : h.binderOwn E (HeaderInvariants.clauseNames h) = true)
+    (described : h.describesInput E = true) (stay : h.keptByNexts E nexts = true)
+    {a : ArrivalAt σ} {prior : SValuation → Prop} {w : SValuation} {P : Prop}
+    (before : ∀ v, prior v → CoversUnder σ E a v → (∃ A, Alive σ E v a A) ∧ (P → TypedAt E v a))
+    (from_ : FromHeader E E h a prior w) (after : CoversUnder σ (header σ derives E h).readMeasures a w) :
+    (∃ A, Alive σ (header σ derives E h).readMeasures w a A) ∧
+      (P → TypedAt (header σ derives E h).readMeasures w a) := by
+  obtain ⟨v, hv, cover, keeps, summary, _⟩ := from_
+  obtain ⟨⟨A, al⟩, typed⟩ := before v hv cover
+  have arrived := Arrived.self wf h
+  have shares : Iterations.SharesRoots E E :=
+    ⟨wf, rfl, fun rv mem => ⟨rv.2, mem, rfl⟩, fun _ _ _ _ => rfl⟩
+  refine ⟨⟨A, alive_header laws derives arrived formed own described (.inl rfl) shares stay cover al keeps
+    summary after ?_ ?_ al.plain⟩, fun hp =>
+      typed_header laws derives arrived formed own described (.inl rfl) cover al (typed hp) after⟩
+  · intro r x mem _
+    obtain ⟨z, hz⟩ := Option.ne_none_iff_exists'.1 (lookup_ne_none (x := r) (b := x) _ mem)
+    exact Option.isSome_iff_exists.2 ⟨z, hz⟩
+  · exact fun _ _ _ entry => (header_entry laws derives wf formed entry).1
 
 end Kernel.DescribeProof.HeldReferences
