@@ -79,6 +79,32 @@ def operandScopes : Option (Bool × Bool × Bool) := do
 
 #guard operandScopes == some (true, true, false)
 
+/-- A cut between the right side and a target write. The right side
+returns a reference in both runs. Index 2 stops before the write.
+This isolates row order only. The reference is not a u64 element, and
+the continuation reports reaching the destination without writing it. -/
+def beforeTarget (i : Nat) : Option String := do
+  let program := "fn pick(v: &[u64], i: u64) -> result: u64 reads(v) {\n" ++
+    "  set v^[i] = &i;\n  return i;\n}\n"
+  let .derived tree _ := judgeRecord .source (bytesOf program) | none
+  let src := readSource tree
+  let f ← src.fn? "pick"
+  let s ← stmtAt f.body [0]
+  let p ← s.stmt.kids.find? (·.prod == "place")
+  let e ← s.stmt.kids.find? (·.prod == "expr")
+  guard (borrowedOutright e).isSome
+  let scope := scopeAt f [0]
+  let row : Row SourcePt := withExpr Fixture.params src act scope 60 e fun h =>
+    if h == Held.ref (Place.binding act "i") then
+      withPlace Fixture.params src act scope 60 p fun _ => .outside "target found"
+    else .outside "wrong right side"
+  let store := entering.setRoot (.binding act "i") (some (.owned (u64V i)))
+  let .stuck why := execRow {} row store [] | none
+  return why
+
+#guard beforeTarget 1 == some "target found"
+#guard beforeTarget 2 == some "a subscript past the elements of a range reference"
+
 end Rows
 
 /-! ## Borrowing the length of selected entries [MSR-1, REF-2]

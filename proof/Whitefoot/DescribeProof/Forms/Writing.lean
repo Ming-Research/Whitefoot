@@ -463,7 +463,7 @@ theorem give_takes
     (call : callOf (R.params src) (R.source src) e = none)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) name e = none)
     (object : objectOf (R.params src) (R.source src) e = none)
-    (present : RowBorrowPresent R src strand f rd fuel e a.store)
+    (bindings : BindingRows R src m f strand)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
   have here : fn.name = name := row.named.symm
@@ -490,6 +490,7 @@ theorem give_takes
     simp only [stmtRow, early0, kind, init, expr, call, object, library, row.scope, row.fuels, Nat.reduceBEq,
       Bool.or_self, Bool.false_eq_true, ↓reduceIte]
     intro stood
+    refine does_binding (rd := rd) bindings binding_edge stood.path fun present => ?_
     refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along
       edge_.before stood present ?_
     intro h b out acc along _ stood value
