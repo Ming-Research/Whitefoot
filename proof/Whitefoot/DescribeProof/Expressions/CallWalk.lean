@@ -1,7 +1,7 @@
 import Whitefoot.DescribeProof.Expressions.Arguments
 import Whitefoot.DescribeProof.Expressions.OwnNames
 import Whitefoot.DescribeProof.Forms.Simple
-import Whitefoot.DescribeProof.DeclaredCalls
+import Whitefoot.DescribeProof.InstanceArguments
 import Whitefoot.OwnProofs.ExitHistory
 import Whitefoot.OwnProofs.SharesKept
 
@@ -13,22 +13,6 @@ that executes them is supplied separately by the statement or list proof.
 -/
 
 namespace Kernel.DescribeProof.CallTaken
-
-/-- Before passing values, the instance's argument names preserve every
-operand precisely when the parameter list is long enough. -/
-theorem instance_operands {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ}
-    {src : Source} {caller : String} {e : Tree} {dc : DeclaredCall σ} {t : CallTarget} {as : List Tree}
-    (inst : instanceOf? prm src caller none e = some (t, as))
-    (read : declaredCall? prm sp src caller e = some dc) (arity : as.length = t.params.length) :
-    dc.args.map (·.2) = as ∧ dc.args.map (·.1) = t.params.map (·.1) := by
-  rcases declared_cases read with ⟨_, _, _, called, _⟩ | ⟨_, _, _, _, inst', _, rfl⟩ | ⟨_, _, _, _, _, none_, _⟩
-  · rw [callOf_instance (caller := caller) called] at inst
-    cases inst
-  · rw [inst] at inst'
-    cases inst'
-    exact ⟨List.map_snd_zip (by simp [arity]), List.map_fst_zip (by simp [arity])⟩
-  · rw [inst] at none_
-    cases none_
 
 /-! ## What the proofs of a machine's rows take -/
 
