@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Others.Places
 import Whitefoot.DescribeProof.BodyEdges
 import Whitefoot.DescribeProof.ReturnTrace
 import Whitefoot.DescribeProof.Forms.Closing
@@ -384,6 +385,49 @@ theorem caller_kept_root {R : Reader} {w : Witness R} {permits : HostPermits} {s
   change callee.1 = g.act.1 ∧ callee.2 ≤ g.act.2 at near
   exact Nat.not_le_of_lt higher near.2
 
+/-- When the same callers are below the resumed frame, a root that
+stood for a parameter's referent still cannot hold a reference. Its
+binding, if any, is a value binding of an older frame. -/
+theorem caller_reference {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed}
+    (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {m made : Machine SourcePt} {earlier : List (Machine SourcePt)}
+    (before : DescribedSoFar (R := R) src env start received made earlier)
+    {s : StrandId} {f g : Frame SourcePt} {strand now : Strand SourcePt}
+    {callers : List (Frame SourcePt)} (running : made.strand? s = some strand)
+    (stack : strand.frames = g :: callers)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    (ready : Ready m s f) (found : m.strand? s = some now) (resumed : now.frames = f :: callers)
+    {st : State (R.setting src)} (state : R.stateAt src (SPt.of g.point) = some st) :
+    ∀ r ∈ st.roots, ∀ p, (R.reading src made earlier s g).place r.1 = some p →
+      ∀ v, m.store.get? p = some v → v.targets.isNone = false → p = Place.binding g.readAct r.1 := by
+  obtain ⟨_, origin⟩ := RootPlaces.placed_at h covered free before running stack
+  have owned := (Others.owned_reached h free reach).1
+  obtain ⟨live, z, hz, _, due, mode, _⟩ := ready
+  obtain rfl := Option.some.inj (found.symm.trans hz)
+  have run : RunningFrame (R.started src start received) env m s now f :=
+    ⟨reach, live, found, due, mode, callers, resumed⟩
+  intro r mem p loc v get ref
+  rcases origin.roots st state r mem p loc with own | ⟨o, _, rfl⟩ | ⟨z, points⟩
+  · exact own
+  · rw [StackOrder.object_owned owned (k := .shared) (o := o) get] at ref
+    cases ref
+  · rw [Parameters.pointed_owned owned run resumed (origin.given z p points).1 get] at ref
+    cases ref
+
+/-- A single result write cannot alter a different root of the caller. -/
+theorem single_result_away {u t : Store} {callee : ActId} {dest p : Place} {rs : List Owned}
+    (puts : StepShares.Puts (u.dropActivation callee) ([dest].zip (rs.map Held.owned)) t)
+    (size : [dest] ≠ [] → rs.length = [dest].length)
+    (old : ∀ x, p.root ≠ .binding callee x) (apart : p.root ≠ dest.root) :
+    t.get? p = u.get? p := by
+  obtain ⟨x, rfl⟩ := List.length_eq_one_iff.mp (size (List.cons_ne_nil _ _))
+  obtain ⟨next, _, put, rest⟩ := puts
+  change t = next at rest
+  rw [rest, FrameStep.get?_put_apart put (ov_overlaps_of_root (Ne.symm apart))]
+  exact FrameStep.get?_of_root (FrameStep.root?_drop_other _ _ old)
+
 /-- On a list edge the result needs no declaration. The only acts after
 the call end the operands held for this expression. In particular the
 same output valuations give the versions and all of the slot values. -/
@@ -392,7 +436,7 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
     (h : DescribePremises w permits src env start received) (known : CodeKnown R src)
     (free : RaceFreeRuns (R.started src start received) env) {m made atEnd : Machine SourcePt}
     {prior earlier : List (Machine SourcePt)} {s : StrandId} {f g k : Frame SourcePt}
-    (ex : Execution (R.started src start received) env (m :: prior))
+    (covered : StepStaysCovered) (so : DescribedSoFar (R := R) src env start received m prior)
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
     {fn : SourceFn} {t : Tree} {xs : List Tree} {i : Nat} {second : Bool}
     (stage : listStage? (R.params src) (R.source src) fn.name t.stmt g.point.phase = some (xs, i, second))
@@ -417,8 +461,6 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
     (here : Here R src made earlier s g strand fn t st inputs)
     (land : CallLanding.ListLanding fn g.point xs i ed c)
     (reads : ReadsThere R src m prior)
-    (references : ∀ r ∈ st.roots, ∀ p, (R.reading src made earlier s g).place r.1 = some p →
-      ∀ v, atEnd.store.get? p = some v → v.targets.isNone = false → ∃ x, p.root = .binding g.act x)
     (quietCaller : FrameSteps.Quiet g.act made.trace atEnd.trace)
     (spent : ∀ x (move : PartMove) (name : String × String), xs[i]? = some x →
       partMove? (scopeAt fn g.point.pos) (.node "return_stmt" [x]) = some move →
@@ -439,6 +481,7 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
         slotsAgree (R.setting src) T v (R.reading src m prior s f) f.readAct
           (hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
             (Code.rowAt (R.code src) f.point f.act) f.point f.readAct) = true := by
+  have ex := so.execution
   obtain ⟨none, all, leaves⟩ := land.after here.stands
     (RootTypes.stmt_derived h.reads here.mem here.stands).self stage
   obtain ⟨_, pre, formed, _⟩ := Arrivals.continuation_formed h.accepts h.reads known at_
@@ -456,14 +499,17 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
     obtain ⟨_, _, ran, eq⟩ := ret.row
     rw [eq, Machine.afterRow_store]
     exact row_logged h free reach ret.ready ret.running ran
-  obtain ⟨under, _, _, _, _, _, _, endRun, _, _, _, _, _, _, higher, held, _, endEq, _⟩ :=
+  obtain ⟨under, _, _, _, _, _, _, endRun, _, _, _, _, _, _, higher, held, stack, ⟨now, found, resumed⟩, _, endEq, _⟩ :=
     returned_at h free ex ready arrives row kept.ends
   have running : atEnd.strand? s = some under := by
     rw [endEq, ExitOthers.afterRow_strand?]
     exact endRun
+  have beforeCall := soFar_before so row.before
+  have references := caller_reference h covered free beforeCall row.running stack (newest_reached ex)
+    ready found resumed here.state
+  obtain ⟨_, _, _, puts, size, _⟩ := returned_writes h free ex ready arrives row kept.ends
   have original := caller_roots h.laws land.arguments.rootless before.wellFormed formed
-  have readable := caller_kept_root h free
-    (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons m prior))) others here higher held
+  have readable := caller_kept_root h free beforeCall.execution others here higher held
   have refs : RefsLast (callContinuation (R.setting src) (st.applyAll ed.acts) c.info) g.act atEnd.trace a2 := by
     refine Arrivals.placed_refs_of_get logged ?_ ?_
     · intro r mem p loc
@@ -478,10 +524,11 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
     · intro r mem p loc v get ref
       obtain ⟨r', earlierRoot, sameName⟩ := original r mem
       rw [kept.same.2.1, at_.place, ← sameName] at loc
-      have own := references r' earlierRoot p loc v get ref
+      have away := ListStage.slot_unplaced h others here i r' earlierRoot p loc
+      rw [here.own] at away
+      have same := single_result_away (p := p) puts size (readable r' earlierRoot p loc).2 away
       rw [← sameName, ← here.own]
-      rw [← here.own] at own
-      exact others.placed s g here.ready st here.state r' earlierRoot p loc (.inl own)
+      exact references r' earlierRoot p loc v (same.trans get) ref
   obtain ⟨out, taken, versions⟩ := held_operands_leave (gone := (walkLeaves ed c.after).2)
     h.laws quiet.2.wellFormed named (fun a mem => by
       rw [all] at mem

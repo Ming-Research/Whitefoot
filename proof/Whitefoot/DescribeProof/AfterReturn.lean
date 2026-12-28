@@ -403,6 +403,7 @@ theorem returned_at {w : Witness R} {permits : HostPermits} (h : DescribePremise
       under.frames = k :: { g with point := resume } :: callers ∧ under.pending = [] ∧ under.mode = .run ∧
       under.redirect = [] ∧ k.dests = dests ∧ f = { g with point := resume } ∧ g.act.2 < k.act.2 ∧
       (∀ o ∈ strand.holding, o ∈ under.holding) ∧
+      strand.frames = g :: callers ∧ (∃ now, m.strand? s = some now ∧ now.frames = f :: callers) ∧
       execRow under.reach (Code.rowAt (R.code src) k.point k.act) n.store [] = .ok store' events' (.ret rs) ∧
       atEnd = n.afterRow s store' events' ∧ stepBy (R.started src start received) env n s = some m ∧
       R.Moment src m prior s f m.view [] := by
@@ -529,7 +530,8 @@ theorem returned_at {w : Witness R} {permits : HostPermits} (h : DescribePremise
   subst m prior
   have same : f = { g with point := resume } := ready_frame ready back
   refine ⟨under, n, later, callers, store', events', rfl, running, frames, dueN, modeN, straight, saved, same, higher, held,
-    ran, atEnd_, step, .inr ⟨made, earlier, g, strand, store, events, _, row, rfl, n1, n :: later, List.suffix_refl _,
+    frames0, ⟨_, gone, congrArg (fun a => a :: callers) same.symm⟩, ran, atEnd_, step,
+    .inr ⟨made, earlier, g, strand, store, events, _, row, rfl, n1, n :: later, List.suffix_refl _,
       ?_, ?_, ?_, rfl⟩⟩
   · simp only [List.length_cons]
     omega
@@ -574,7 +576,7 @@ theorem returned_writes {w : Witness R} {permits : HostPermits} (h : DescribePre
       m.trace = Creation.appendEvents
         (Creation.appendEvents atEnd.trace s o (activationEnd M k.act)) s o'
         ((dests.zip (rs.map Held.owned)).map fun x => .access { kind := .write, place := x.1 }) := by
-  obtain ⟨under, n, later, callers, u, es, rfl, running, frames, due, mode, straight, saved, same, higher, _,
+  obtain ⟨under, n, later, callers, u, es, rfl, running, frames, due, mode, straight, saved, same, higher, _, _, _,
     ran, rfl, step, moment⟩ := returned_at h free ex ready arrives row ends
   have record := ExitHistory.recording (owned_reached h free (newest_reached (execution_tail ex).2)).1
   obtain ⟨now, puts, sizes, M, o, o', stored, trace⟩ :=
