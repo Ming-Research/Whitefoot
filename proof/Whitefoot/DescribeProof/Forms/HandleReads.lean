@@ -52,13 +52,14 @@ private theorem does_handle (row : Evaluates R src env start m prior s f st stra
       obtain ⟨after, transfer⟩ := edge
       have all := row.formed _ after transfer
       rw [actsFormed_append, Bool.and_eq_true] at all
-      have well := RootTypes.applyAll_wf row.laws row.wellFormed all.1
+      have initial := wellFormed_iff.1 row.wellFormed
+      have well := RootTypes.applyAll_wf row.laws initial all.1
       have one := all.2
       simp only [State.actsFormed, Bool.and_true] at one
-      have read := handle_read_taken row.laws root direct well
-        (ReferentsKnown.acts row.laws row.wellFormed all.1 known) one names exists_ got
+      have read := handle_read_taken row.laws root direct well.wellFormed
+        (ReferentsKnown.acts row.laws initial all.1 known) one names exists_ got
       refine (more _ _ _ (along.step read (fun _ => rfl)) ⟨advance, ?_⟩).2 why stop owner
-      apply (validAs_reads (fun e mem => by rw [List.mem_singleton.1 mem]; rfl)).2
+      rw [validAs_reads (fun e mem => by rw [List.mem_singleton.1 mem]; rfl)]
       simp only [Act.formedIn, Bool.and_eq_true] at one
       have quiet := (readPlace_wf row.laws well (root := r) (fresh_name one.1.1)
         (subscripts_has (capturePath_subscripts one.1.2))).quiet
