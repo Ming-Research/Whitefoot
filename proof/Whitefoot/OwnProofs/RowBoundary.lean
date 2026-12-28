@@ -114,9 +114,8 @@ theorem filled_kept (d : RowContext C P Ty) (x : RowAccess d.toRowRun) {h : Hold
         cases e with
         | atomicBegin n b g => exact ⟨n, b, g, rfl⟩
         | _ => simp at isBegin
-      exact RowShares.rootTy_off_state d.R d.st.frames x.before x.after
-        (RowInvalidation.begin_not_state (d.toRowRun.atomic_only he) survives free nr selected.root
-          selected.places (p.below [Layout.slots, j]) (.inl hq))
+      exact RowInvalidation.begin_agree (d.toRowRun.atomic_only he) survives free nr selected.root
+        selected.places (p.below [Layout.slots, j]) (.inl hq)
   have stored : RowEdit.storageAt d.R.tc x.after (d.R.rootTy d.st.frames x.after) p =
       RowEdit.storageAt d.R.tc x.before (d.R.rootTy d.st.frames x.before) p := by
     rw [EntryOccupancy.storageAt_root roots]
@@ -132,7 +131,7 @@ theorem filled_kept (d : RowContext C P Ty) (x : RowAccess d.toRowRun) {h : Hold
     · exact notP above
     obtain ⟨pre, op, dest, post, s, prior, events, boundary, ⟨k, window⟩, sa, atEvent, kind, written⟩ :=
       EntryOccupancy.word_write d x nr hT ne place
-    have carried := RowShares.carried_of_unwritten atEvent (by simp [refWrites, Ev.boundRefs]) survives
+    have carried := RowShares.carried_of_unwritten atEvent (by simp [refWrites, Ev.boundRefs, Ev.begun]) survives
     obtain ⟨G, entry⟩ := d.shares
     have shared := RowShares.shared_of_witnesses
       (RowShares.rowBoundaryWitnesses C P Ty d G entry pre s prior boundary)
@@ -235,14 +234,11 @@ theorem start_filled (d : RowContext C P Ty) {h : Holder Ty}
       exact EntryOccupancy.filled_of_fit
         (CallFill.address_of_typed (fun c hc => const ⟨c, (ov_covers_iff.mp cover).1.trans hc⟩) tv) fv (by simp)
         cover ne occ
-    · have found : d.b.openState d.j d.m.store d.f.act = some t := by simpa using opened
-      obtain ⟨x, hb, hs⟩ := Option.bind_eq_some_iff.mp found
-      obtain ⟨o, rfl, _⟩ := OpenStateRootTyped.boundState_eq hs
+    · obtain ⟨x, o, hb, binder, hs, rfl, _⟩ := OpenStateRootTyped.opened_binding d.toRowRun opened
+      obtain ⟨_, label, _⟩ := OpenStateRootTyped.label_of_opened hb
       have proot : p.root = .state o := (ov_covers_iff.mp cover).1
-      have label := OpenStateRootTyped.label_of_open hb
-      have binder := BinderSet.label_binder d.j (List.getElem?_eq_some_iff.mp d.atWhole).1 x label
       obtain ⟨T, declared⟩ := RowEditEvents.atomic_ref d.toRowRun binder
-      have shape := openStateShapedOnEntry C P Ty d x T _ hb declared found
+      have shape := openStateShapedOnEntry C P Ty d x T _ hb declared hs
       have last := openStateRootTyped C P Ty d x T _ hb declared hs
       have first : RowKept.startTy d (.state o) = some T :=
         (congrFun (RowShares.boundary_types d (OpenStateRootTyped.open_no_begin d label) d.finalBoundary)
@@ -318,7 +314,8 @@ theorem bound_sound (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty
       RowOccupied.occupied_of_boundary d x binds chosen occupied q hq qual⟩
   rcases (rowPrefixBindings C P Ty d).1.2 x _ ts support record with
     atomic | ⟨pre', e', post', i, name, split', slot, hroot, source⟩
-  · obtain ⟨z, q, g, last, _⟩ := atomicBindMatches_root atomic
+  · obtain ⟨_, _, last, begun, _⟩ := atomicBindMatches_root atomic
+    obtain ⟨_, _, _, _, rfl, _⟩ := Ev.begin_of_begun begun
     have begins : d.node.beginsAtomic = true := List.any_eq_true.mpr ⟨_, Ev.mem_of_getLast? last, rfl⟩
     obtain ⟨o, rfl, rfl⟩ := RowOccupied.atomic_shape atomic
     have write := RowBinding.recorded_write x.advance record (sel := .one ⟨.state o, []⟩) rfl
@@ -438,7 +435,7 @@ theorem holder_before (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev 
     · exact bound
     · cases e with
       | atomicBegin n q g => exact absurd ⟨n, q, g, rfl⟩ begins
-      | _ => simp at atomic
+      | _ => simp [Ev.begun] at atomic
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp bound
   have within := (List.getElem?_eq_some_iff.mp hi).1
   obtain ⟨y, ts, base, source⟩ := d.toRowRun.source_records.1 pre e post split i h.name hi
@@ -595,9 +592,7 @@ theorem inner_entry (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {pr
         exact EntryOccupancy.filled_constant d (troot.trans hc) (EntryOccupancy.entry_present d hole)
       · exact OuterEntry.counted d hole source cover (fun eq => ne eq.symm) (fun c hc => const ⟨c, hc⟩)
     · exact absurd (free _ hole cover).symm ne
-  · have found : d.b.openState d.j d.m.store d.f.act = some t := by simpa using opened
-    obtain ⟨x, _, bound⟩ := Option.bind_eq_some_iff.mp found
-    obtain ⟨o, rfl, _⟩ := OpenStateRootTyped.boundState_eq bound
+  · obtain ⟨_, _, _, _, rfl, _⟩ := Body.mem_openState opened
     rfl
 
 end Boundaries

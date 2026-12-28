@@ -764,8 +764,18 @@ end CallWrites
 end StateProof
 
 open StateProof StateProof.CallWrites StateProof.Growing StateProof.Extend StateProof.Writes StateProof.CallReads in
-/-- **A call's writes keep the returned arrival covered.** -/
-theorem callWritesCovered : CallWritesCovered := by
+/-- Retain the complete region fold before the table updates, as well
+as the version after all table updates, at one valuation. -/
+theorem callWritesReached :
+  ∀ (σ : StateSetting) (st : State σ) (info : CallInfo σ) (a a' : ArrivalAt σ) (v : SValuation)
+    (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting),
+    StateLaws σ → st.WellFormed = true → info.formedIn st = true →
+    CoversUnder σ st a v → CallReturned σ st info v a a' params result →
+    ∃ w, CoversUnder σ (callValued σ st info) a' w ∧ KeepsInputs st v w ∧ CallInputs st info a' w ∧
+      w = v.supply (newInputs st (callWritten σ st info) (rootContent st a')) ∧
+      Reached st w (rootContent st a') (PathAt st info w a.store) (PathAt st info w a.store)
+        (callWritten σ st info) ∧ Storing st (callWritten σ st info) info a a' w (callValued σ st info) ∧
+      ∀ n ∈ (callValued σ st info).nodes, n ∈ st.nodes ∨ n.name.startsWith (info.site ++ " ") = true := by
   intro σ st info a a' v params result laws hw hf hc hret
   have w := wellFormed_iff.1 hw
   have cf := callFormed_of hf
@@ -829,7 +839,8 @@ theorem callWritesCovered : CallWritesCovered := by
     rcases hnamesS n hn with h | h
     · exact Extend.has_iff.2 ⟨n, h, hne⟩
     · exact absurd hne (prefixed_ne_entry cf.formed.site h x)
-  refine ⟨u, ?_, ?_, ?_, fun n hn => (hnamesS n hn).imp id fun h => ?_⟩
+  rw [← hT]
+  refine ⟨u, ?_, ?_, ?_, hu, hreached, V, fun n hn => (hnamesS n hn).imp id fun h => ?_⟩
   · classical
     refine covers_after hw V.inv.rooted V.inv.wf hfacts hent hcu R.same
       (fun r => decide (∃ x, PathAt st info u a.store r x)) (fun r hrm hex p hp => ?_) fun rv hrv => ?_
@@ -853,5 +864,12 @@ theorem callWritesCovered : CallWritesCovered := by
     exact hinputs n hn hs old before src row hk
   · rw [String.startsWith_string_iff]
     exact h
+
+/-- **A call's writes keep the returned arrival covered.** -/
+theorem callWritesCovered : CallWritesCovered := by
+  intro σ st info a a' v params result laws hw hf hc hret
+  obtain ⟨u, raw, kept, inputs, _, _, _, names⟩ :=
+    callWritesReached σ st info a a' v params result laws hw hf hc hret
+  exact ⟨u, raw, kept, inputs, names⟩
 
 end Kernel

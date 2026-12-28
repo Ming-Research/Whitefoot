@@ -477,7 +477,7 @@ theorem returning_validity (h : DescribePremises w permits src env start receive
   obtain rfl := Option.some.inj (at_.symm.trans binding)
   have know := FormalsApart.runsKnown covered formed h
   obtain ⟨_, acts, _⟩ := call_continues know h.accepts into state
-  have evals := (WaysKept.call_operands h.reads into).acts
+  have evals := WaysKept.call_operands h.reads into
   obtain ⟨made, last, reached, store, history, history', recorded⟩ := call_recorded h free ex ended into
   obtain ⟨there, _⟩ := operands_back refers evals acts taken ⟨v, hv⟩ holds
   rw [store] at there
