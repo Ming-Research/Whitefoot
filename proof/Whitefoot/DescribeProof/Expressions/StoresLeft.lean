@@ -17,7 +17,7 @@ value at the end (`Emptied.same`).
 namespace Kernel
 namespace DescribeProof
 
-open FormsProof StateProof StateProof.Growing Formed
+open FormsProof StateProof StateProof.Growing StateProof.ValueActs _root_.Kernel.DescribeProof.Formed
 
 /-! ## Stores with roots taken -/
 
@@ -309,7 +309,7 @@ theorem emptied_by_acts {names : List (String × String)} {act : ActId} {st : St
       (fun pre post eq => own (one :: pre) post (by rw [eq]; rfl)) ?_ some_)
     intro w from_ _ x r scope
     obtain ⟨v, holds, covers, _⟩ := fromAct_keeps from_
-    rw [places r (unplaced (rootless_one still) r one List.mem_cons_self)]
+    rw [places r (FormsProof.unplaced (rootless_one still) r one List.mem_cons_self)]
     exact placed v holds covers x r scope
 
 end Acts

@@ -51,7 +51,7 @@ theorem payload_at {c : SrcCode σ} {derives : State σ → Obligation → Bool}
   have at_ : (act, pre.length) ∈ (pre ++ act :: post).zipIdx := by
     rw [List.mem_zipIdx_iff_getElem?]
     simp
-  have here := refusedAt_nil (List.flatMap_eq_nil_iff.1 one _ at_)
+  have here := DescribeProof.refusedAt_nil (List.flatMap_eq_nil_iff.1 one _ at_)
   dsimp only at here
   rw [place, List.take_left] at here
   have judged : judgePayloads derives st pre ⟨base, front ++ .payload variant f :: tail⟩ = [] := by
@@ -122,7 +122,7 @@ theorem asked_variant (laws : StateLaws σ) {derives : State σ → Obligation �
         simp [readAt, free, looked]
       rw [name_] at operand
       unfold variantOperand at operand
-      rw [ite_eq_right (by decide), there] at operand
+      rw [ite_eq_right (by simp [Term.isRow]), there] at operand
       cases operand
       exact ⟨rfl, rfl⟩
     · rw [lit] at operand
