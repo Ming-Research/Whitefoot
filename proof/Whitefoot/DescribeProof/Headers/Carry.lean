@@ -23,7 +23,7 @@ not be the only one the run admits.
 
 namespace Kernel.DescribeProof.Headers
 
-open StateProof FormsProof Formed RootsLive
+open StateProof FormsProof _root_.Kernel.DescribeProof.Formed RootsLive
 
 variable {R : Reader} {src : SourceProgram} {s : StrandId} {act : ActId}
 

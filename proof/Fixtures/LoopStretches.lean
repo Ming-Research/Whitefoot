@@ -26,7 +26,7 @@ root the header does not list, and a visit two iterations back.
 
 namespace LoopStretches
 
-open Kernel Fixture DeclaredPlaces StatementInstances SelectedReferences
+open Kernel Fixture DeclaredPlaces StatementInstances SelectedReferences ArrivalMoments
 
 section
 variable {σ : StateSetting}

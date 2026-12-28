@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.RootTypes.Backed
 import Whitefoot.DescribeProof.StartsPrecede
+import Whitefoot.DescribeProof.TransfersFormed
 
 /-!
 # The body of a loop in the symbolic code (part L8, #2183)
@@ -427,7 +428,7 @@ end Kernel.DescribeProof.Formed
 
 namespace Kernel.DescribeProof.Headers
 
-open StateProof FormsProof Formed RootsLive
+open StateProof FormsProof _root_.Kernel.DescribeProof.Formed RootsLive
 
 variable {R : Reader} {src : SourceProgram}
 
