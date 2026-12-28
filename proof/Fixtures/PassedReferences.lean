@@ -97,13 +97,12 @@ holds the part at the call, but EFF-5 compares the original owner. -/
 private def consumedPath (m : Machine SourcePt) (f : Frame SourcePt) (events : List RowEvent) :
     Except String CodePath := do
   if f.point.phase == afterPartMove then
-    let some p := m.trace.toList.findSome? fun e => match e.kind with
+    let some p := m.trace.toList.findSome? (fun e => match e.kind with
       | .access a => match a.place.root with
         | .binding act _ => if act == f.act && a.kind == .consume && a.place.path.length == 1 then
             some ({ a.place with path := [] } : Place) else none
         | _ => none
-      | _ => none
-      | throw "missing part move"
+      | _ => none) | throw "missing part move"
     return ← pathOf p
   let [a] := (RowEvent.accesses events).filter (·.kind == .consume) | throw "expected one move"
   pathOf a.place
