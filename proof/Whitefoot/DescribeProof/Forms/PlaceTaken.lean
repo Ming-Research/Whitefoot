@@ -200,7 +200,7 @@ theorem does_parts_between (row : AtReads R src env entryStart m prior s f st0 s
     (each : ∀ y ∈ xs, q.partRead y.name y.step = some y.act)
     (type : xs ≠ [] → ∃ t, q.ReadAs (st0.applyAll done) t ∧ ∀ y ∈ xs, StepsTo (R.setting src) t v y.step y.index)
     {moved : Bool} {ends : List (Act (R.setting src))} (ended : EndsWhole moved q ends)
-    (plain : moved = true → ∀ root, q.root = some root → (st0.applyAll done).formal? root = none)
+    (plain : moved = true → q.through = none → ∀ root, q.root = some root → (st0.applyAll done).formal? root = none)
     (edge : OnEdge R src f st0 (done ++ value :: (mid ++ xs.map PartTaken.act) ++ ends)) {k : Held → Row SourcePt}
     {Post : Store → List RowEvent → Control SourcePt → Prop}
     (stood : Stood R src m s f st0 strand (taking moved place.place k) acc done b)
@@ -307,7 +307,7 @@ theorem does_parts_between (row : AtReads R src env entryStart m prior s f st0 s
   · have known : ((st0.applyAll done).rootVer root).isSome = true := by
       simp only [State.actsFormed, Bool.and_eq_true] at formedR
       exact (reading_inUse whole formedR.1 []).1.1 direct root atRoot
-    have plain0 := plain rfl root atRoot
+    have plain0 := plain rfl direct root atRoot
     obtain ⟨_, w0, holds0, covers0⟩ := acts_covered row.laws found.along.taken row.wellFormed
       (by
         obtain ⟨after, mem⟩ := edgeR.before
@@ -349,7 +349,7 @@ theorem does_parts (row : AtReads R src env entryStart m prior s f st0 strand fn
     (each : ∀ y ∈ xs, q.partRead y.name y.step = some y.act)
     (type : xs ≠ [] → ∃ t, q.ReadAs (st0.applyAll done) t ∧ ∀ y ∈ xs, StepsTo (R.setting src) t v y.step y.index)
     {moved : Bool} {ends : List (Act (R.setting src))} (ended : EndsWhole moved q ends)
-    (plain : moved = true → ∀ root, q.root = some root → (st0.applyAll done).formal? root = none)
+    (plain : moved = true → q.through = none → ∀ root, q.root = some root → (st0.applyAll done).formal? root = none)
     (edge : OnEdge R src f st0 (done ++ value :: xs.map PartTaken.act ++ ends)) {k : Held → Row SourcePt}
     {Post : Store → List RowEvent → Control SourcePt → Prop}
     (stood : Stood R src m s f st0 strand (taking moved place.place k) acc done b)

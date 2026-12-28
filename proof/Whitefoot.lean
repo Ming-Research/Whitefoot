@@ -1809,6 +1809,7 @@ import Whitefoot.DescribeProof.Forms.PlacePremises
 import Whitefoot.DescribeProof.Forms.MatchTrees
 import Whitefoot.DescribeProof.Forms.MatchRows
 import Whitefoot.DescribeProof.Forms.ScrutineeRead
+import Whitefoot.DescribeProof.Forms.DestructureOpening
 import Whitefoot.DescribeProof.Forms.MatchOpening
 import Whitefoot.DescribeProof.Forms.RootsApart
 import Whitefoot.DescribeProof.Forms.Formals

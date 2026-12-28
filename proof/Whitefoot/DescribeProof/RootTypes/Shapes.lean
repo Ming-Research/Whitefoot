@@ -28,9 +28,10 @@ theorem let_alone {s k : Tree} (h : Derived s) (is : s.prod = "let_stmt") (mem :
 
 theorem right_part : ∀ q ∈ letRights, letParts.contains q = true := by decide
 
-/-- A `let` that takes a place is a destructuring. -/
-theorem let_place {s p : Tree} (R : Root s) (is : s.prod = "let_stmt") (mem : p ∈ s.kids) (place : p.prod = "place") :
-    formOf s = some ("let_stmt", "destructure") := by
+/-- A `let` that takes a place starts with the type whose parts it names. -/
+theorem let_apart {s p : Tree} (R : Root s) (is : s.prod = "let_stmt") (mem : p ∈ s.kids) (place : p.prod = "place") :
+    ∃ k first rest, s = .node "let_stmt" (.leaf k :: first :: rest) ∧
+      ((∃ t, first = .leaf t ∧ t.shape = .upper ∧ t.text ≠ "(") ∨ ∃ tl, first = .node "type_path" tl) := by
   obtain ⟨ks, rfl⟩ := node_of is (by decide)
   obtain ⟨l, rfl⟩ := node_of place (by decide)
   have mem : Tree.node "place" l ∈ ks := mem
@@ -64,15 +65,29 @@ theorem let_place {s p : Tree} (R : Root s) (is : s.prod = "let_stmt") (mem : p 
     rcases hz with rfl | rfl
     · obtain ⟨t, rfl, type_⟩ := inv_term g2
       have upper : t.shape = .upper := eq_of_beq type_
-      have paren : t.text ≠ "(" := fun e => by
+      exact ⟨k, .leaf t, rest ++ [], rfl, .inl ⟨t, rfl, upper, fun e => by
         have p := shaped_text paren_formed (words t (by simp)) e
         rw [upper] at p
-        cases p
-      show formOf (.node "let_stmt" (.leaf k :: .leaf t :: (rest ++ []))) = _
-      simp [formOf, upper, paren]
+        cases p⟩⟩
     · obtain ⟨tl, rfl⟩ := ref_one g2
-      show formOf (.node "let_stmt" (.leaf k :: .node "type_path" tl :: (rest ++ []))) = _
-      simp [formOf]
+      exact ⟨k, .node "type_path" tl, rest ++ [], rfl, .inr ⟨tl, rfl⟩⟩
+
+/-- A `let` that takes a place is a destructuring. -/
+theorem let_place {s p : Tree} (R : Root s) (is : s.prod = "let_stmt") (mem : p ∈ s.kids) (place : p.prod = "place") :
+    formOf s = some ("let_stmt", "destructure") := by
+  obtain ⟨k, first, rest, rfl, ⟨t, rfl, upper, paren⟩ | ⟨tl, rfl⟩⟩ := let_apart R is mem place
+  · simp [formOf, upper, paren]
+  · simp [formOf]
+
+/-- The place a `let` takes apart is the first it has. -/
+theorem place_found {s p : Tree} (R : Root s) (is : s.prod = "let_stmt") (mem : p ∈ s.kids) (place : p.prod = "place") :
+    s.kids.find? (·.prod == "place") = some p := by
+  cases h : s.kids.find? (·.prod == "place") with
+  | none => exact absurd (beq_iff_eq.2 place) (List.find?_eq_none.1 h p mem)
+  | some p2 =>
+    obtain ⟨ks, rfl⟩ := node_of is (by decide)
+    rw [one_kid (S := letParts) (by decide) let_parts R.derived.self (List.mem_of_find?_eq_some h) mem
+      (by rw [found_prod h]; decide) (by rw [place]; decide)]
 
 theorem binds_production : ∀ p ∈ grammar, p.name = "fieldbind_list" →
     ∀ q ∈ DeliveryProof.refsE p.rhs, q = "fieldbind" := by decide +kernel

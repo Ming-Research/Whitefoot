@@ -427,7 +427,7 @@ theorem place_match_takes
   refine does_parts_between row.atReads readsN found got whole (mid := [said]) rootlessS
     (fun act mem => by rw [List.mem_singleton.1 mem, isSaid]; rfl) (fun first _ value0 => ?_) (xs := zs.map part)
     (fun y mem => ?_) (fun some_ => ?_) ended
-    (fun moved root atRoot => plain moved near as q root (by rw [isTag] at place; exact place) atRoot) edgeE stood' ?_
+    (fun moved _ root atRoot => plain moved near as q root (by rw [isTag] at place; exact place) atRoot) edgeE stood' ?_
   · rw [isSaid]
     exact ⟨_, taken_selected wellV atPat isVal typedV value0 says before⟩
   · obtain ⟨z, there, eq⟩ := List.mem_map.1 mem
