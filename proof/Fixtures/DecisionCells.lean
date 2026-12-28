@@ -385,4 +385,55 @@ def claimLeaves (wish : Owned) (second : Bool) : Option Bool := do
   ([claiming written, { claiming written with row := [] }].map fun b => rowsCover cells (noFacts ·) (twice b))
   [true, false]
 
+/-! ## Two word accesses in one row -/
+
+/-- Claim Killed through a, then read or try to claim through b. The handles
+may share one cell [SHARE-1]. For a read, the machine may incorrectly reuse
+a's object. For a claim, the proposed value may have the wrong type. -/
+private def paired (aliasCell reuseFirst : Bool) (wish : Option Owned) (events : List (Ev T)) : Lowered :=
+  { prog := [{ results := ["Status"], locals := [("a", "DecisionCell", .own), ("b", "DecisionCell", .own)],
+      nodes := [
+        nd [.share "a" (.leaf (lit openState)) "DecisionState"] [1],
+        nd [if aliasCell then .handle "b" (B "a") else .share "b" (.leaf (lit openState)) "DecisionState"] [2],
+        nd events [3],
+        nd [.scopeExit [["a", "b"]]] [4],
+        nd [retStatus 0] []] }],
+    patch := [((0, 2), fun _ => .read (Place.binding ([], 0) "a") fun
+      | .owned (.handle a) =>
+        .claim ⟨.word a, []⟩ (fun _ => some (.owned killed)) fun _ =>
+          .read (Place.binding ([], 0) "b") fun
+            | .owned (.handle b) =>
+              let done : Held → Row Pt := fun _ => .finish (.goto (0, 3))
+              match wish with
+              | none => .read ⟨.word (if reuseFirst then a else b), []⟩ done
+              | some v => .claim ⟨.word b, []⟩
+                  (fun old => if old == .owned openState then some (.owned v) else none) done
+            | _ => .outside "missing b"
+      | _ => .outside "missing a")] }
+
+/-- Require a completed row and check its attempts separately from its result. -/
+private def pairChecks (L : Lowered) : Option (Bool × Bool) := do
+  let (m, f, .ok store rows ctl) ← OwnCounter.stepAt L (0, 2) | none
+  let (st, _) ← rootFrame m
+  return (OwnStuck.attemptsAt L m, stepRealizes cells Sym.own L.prog { node := some } L.pr 0 2
+    m.store f.act (rowStoreBefore L m st f) st.frames (.ok store rows ctl))
+
+-- Four ordinary reads cannot describe these four accesses [EXEC-2].
+#eval expectEq "two handle reads per cell cannot describe a claim and a read"
+  (pairChecks (paired false false none [.read (B "a"), .read (B "a"), .read (B "b"), .read (B "b")]))
+  (some (false, false))
+
+-- The second access must use b's cell, which may be a's [SHARE-3].
+#eval expectEq "read b, reuse a with distinct cells, reuse a with shared handles"
+  ([(false, false), (false, true), (true, true)].map fun (same, reuse) =>
+    pairChecks (paired same reuse none [.decide (B "a") true, .decide (B "b") false]))
+  [some (true, true), some (false, false), some (true, true)]
+
+-- A losing claim leaves Killed. Only a fresh cell would take the invalid
+-- value, so judging the second attempt in the row's entry store fails here.
+#eval expectEq "second claim wins, writes a number, or loses to Killed"
+  ([(false, written), (false, u 1), (true, u 1)].map fun (same, v) =>
+    pairChecks (paired same false (some v) [.decide (B "a") true, .decide (B "b") true]))
+  [some (true, true), some (false, false), some (true, true)]
+
 end OwnDecisions
