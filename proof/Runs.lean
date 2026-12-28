@@ -558,7 +558,7 @@ is not the update's write over the version the header gave it. -/
 def counterGaps {σ : StateSetting} (sym : SrcCode σ) (states : SPt → Option (State σ)) : List String :=
   (Fixture.headerInputs sym states).flatMap fun (q, p, h, _, input) => h.counted.toList.filterMap fun b =>
     let kept := match (input.rootVer b.root).bind input.node? with
-      | some ⟨_, .ver (.write old [] (.value _)), _⟩ => old != b.ver
+      | some ⟨_, .ver (.write old [] (.value _)), _⟩ => old == b.ver
       | _ => false
     if kept then none else some s!"{q.fn} at {q.pos}: the input from {p.pos} does not update the header's {b.root}"
 
