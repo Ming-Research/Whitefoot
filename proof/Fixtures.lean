@@ -422,6 +422,7 @@ import Fixtures.ArrivalFormsTesting
 import Fixtures.UnreachedReads
 import Fixtures.CallOperandGap
 import Fixtures.OperandsFollow
+import Fixtures.OperandsFollowTesting
 import Fixtures.ArgumentStops
 import Fixtures.InstanceModes
 import Fixtures.WriteActs
