@@ -1592,6 +1592,31 @@ def windowAlike (σ : StateSetting) (st : State σ) (a a' : ArrivalAt σ) (writt
             else !z.covers p || part.prefixOnly || decide (w' = w)
       | _, _ => false
 
+/-- Whether every value above the part at `s` is an aggregate that has the next part. -/
+def aggregatesAbove (w : Option Owned) (s : Path) : Bool :=
+  (List.range s.length).all fun i =>
+    (w.bind (·.at? (s.take i))).any fun x => x.tag?.isSome && s[i]?.any fun k => decide (k < x.partCount)
+
+/-- Whether the window a table row gives a version still leads to each place a reference
+valid after the call holds below the window's place `p`: where the window of the version
+before the call (`before`) and that of the store after it (`after`) both have the place,
+so has the window given (`given`), each tag above the place being the one there in one of
+the two. A row may move an element that a valid reference refers to a part of, and the
+element then at the slot is another in the version than in the store, where the state
+observes neither (`windowAlike`). -/
+def leadsBelow (σ : StateSetting) (st : State σ) (v : SValuation) (a' : ArrivalAt σ) (root : String) (p : Place)
+    (before after given : Option Owned) : Bool :=
+  let memo := evalAll σ v st
+  st.roots.all fun (r, ver) =>
+    !(st.placesKnown ver && ((a'.place r).any fun x => σ.refValid a'.history x.root) &&
+      (st.targetsOf st.nodes.length ver).any fun t => t.root == root && t.selected v memo) ||
+    ((contentIn memo ver).toList.flatMap heldPlaces).all fun e =>
+      let s := e.path.drop p.path.length
+      !p.covers e || !(aggregatesAbove before s && aggregatesAbove after s) ||
+          aggregatesAbove given s && (List.range s.length).all fun i =>
+            let tag := fun (w : Option Owned) => (w.bind (·.at? (s.take i))).bind Owned.tag?
+            tag given == tag before || tag given == tag after
+
 /-- Whether an operation table row gives at the operands of the state's
 versions what it gives at the store's. A version agrees with the store only
 where the state observes the root, so a row, which carries elements from one
@@ -1601,7 +1626,7 @@ the version's operands (`TableCall.lacks`). Another row is compared only where
 it gives a value there: elsewhere the version keeps the value of its own, which
 is the store's (`CallInputs`). The result is compared whole, since the continuation
 gives its whole content, and a window where it is observed after the call
-(`windowAlike`). The comparison is of the row's operands and what it gives,
+(`windowAlike`) and where a reference still valid leads below it (`leadsBelow`). The comparison is of the row's operands and what it gives,
 and never of a root after the call. -/
 def rowAgrees (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SValuation) (a a' : ArrivalAt σ)
     (params : List (RootEntry σ.toRelSetting)) : Bool :=
@@ -1610,9 +1635,10 @@ def rowAgrees (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SVal
     let memo := evalAll σ v st
     (call.windows.all fun (k, t) => !call.lacks σ v memo st.tyOf k t) && (call.gives σ v memo st.tyOf).all fun (ws', r') =>
       (storeGives σ op a.store params).any fun (ws, r) =>
-        decide (r' = r) && call.windows.all fun (k, t) => (t.place v memo).all fun (p, _) => (ws'[k]?).all fun w' =>
+        decide (r' = r) && call.windows.all fun (k, t) => (t.place v memo).all fun (p, q) => (ws'[k]?).all fun w' =>
           decide ((windowPlaces params)[k]? = some p) &&
-            (ws[k]?).any fun w => windowAlike σ st a a' (callPlaces σ st info v a.store) t.src.root p w' w
+            (ws[k]?).any fun w => windowAlike σ st a a' (callPlaces σ st info v a.store) t.src.root p w' w &&
+              leadsBelow σ st v a' t.src.root p ((contentValue memo t.before).bind (·.at? q)) (some w) (some w')
 
 /-- Every substituted effect has one selected target. A change must
 be under a resolved write, apart from what the other arguments' protected
