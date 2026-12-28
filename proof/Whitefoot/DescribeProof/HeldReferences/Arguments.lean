@@ -18,7 +18,7 @@ variable {σ : StateSetting}
 
 /-- The acts of an evaluation leave every root its place. -/
 private theorem operands_place : ∀ {acts : List (Act σ)} {st : State σ} {a b : ArrivalAt σ} {prior out : SValuation → Prop},
-    AtomActs acts → st.actsFormed acts = true → ActsTaken σ st acts a b prior out → (∃ v, out v) →
+    ArgumentActs acts → st.actsFormed acts = true → ActsTaken σ st acts a b prior out → (∃ v, out v) →
       b.place = a.place
   | [], _, _, _, _, _, _, _, taken, _ => by
     cases taken
@@ -37,20 +37,20 @@ theorem read_argument (laws : StateLaws σ) {st : State σ} (w : WF st) {before 
     (read : ActsTaken σ (st.applyAll before) [.read name r []] b c there after)
     (rest : ActsTaken σ ((st.applyAll before).perform (.read name r [])) since c a after out) (holds : out v)
     (covers : CoversUnder σ (st.applyAll (before ++ .read name r [] :: since)) a v)
-    (plain : (st.applyAll before).formal? r = none) (evals : AtomActs since)
+    (plain : (st.applyAll before).formal? r = none) (evals : ArgumentActs since)
     (content : contentIn (evalAll σ v (st.applyAll (before ++ .read name r [] :: since)))
       ((st.applyAll (before ++ .read name r [] :: since)).canon name) = some h)
     (refers : h.targets.isSome = true) (at_ : b.place r = some q) (spare : PassedLive.Spared h b since)
     (own : ∀ root ver p, Act.write root [] .consumed ver ∈ since → b.place root = some p → p.root ≠ q.root) :
     ArgumentSource st (before ++ .read name r [] :: since) a v name h :=
-  Or.inl (PassedLive.held_at_end laws w formed read rest holds covers plain evals content refers at_ spare own)
+  Or.inl (PassedLive.held_at_end laws w formed read rest holds covers plain evals content refers at_ spare fun _ => own)
 
 theorem formed_argument (laws : StateLaws σ) {st : State σ} (w : WF st)
     {before since : List (Act σ)} {act : Act σ} {name : String} {h : Held}
     {c a : ArrivalAt σ} {after out : SValuation → Prop} {v : SValuation}
     (formed : st.actsFormed (before ++ act :: since) = true)
     (rest : ActsTaken σ ((st.applyAll before).perform act) since c a after out)
-    (holds : out v) (evals : AtomActs since) (spare : PassedLive.Spared h c since)
+    (holds : out v) (evals : ArgumentActs since) (spare : PassedLive.Spared h c since)
     (is : (∃ root path ty, act = .form name root path ty none) ∨
       (∃ len root path ty sel e, act = .formRange name len root path ty sel e) ∨
       (∃ ref path ty, act = .refPart name ref path ty) ∨
@@ -71,7 +71,7 @@ theorem formed_argument (laws : StateLaws σ) {st : State σ} (w : WF st)
   · rw [canon]; exact old
   · rw [canon]; exact new
   · intro z hz
-    rcases PassedLive.operand_act_cases (evals z hz) with moved | quiet
+    rcases PassedLive.argument_act_cases (evals z hz) with moved | quiet
     · exact .inr moved
     · exact .inl quiet.1
   · intro root ver p mem at_

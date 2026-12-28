@@ -431,6 +431,7 @@ import Fixtures.CertificateTypesTesting
 import Fixtures.LoopFormsTesting
 import Fixtures.ArrivalFormsTesting
 import Fixtures.UnreachedReads
+import Fixtures.MovedWholeBorrow
 import Fixtures.UnobservedReferent
 import Fixtures.WriteActs
 import Fixtures.OperationSites
@@ -491,6 +492,9 @@ import Fixtures.WrittenBack
 import Fixtures.HostWritesPassed
 import Fixtures.FormedTypes
 import Fixtures.HandleTypes
+import Fixtures.PassedOwnership
+import Fixtures.PassedReferences
+import Fixtures.PassedSignatures
 import Fixtures.TailTransfers
 import Fixtures.ReferentTypes
 import Fixtures.ReplacedSlots
@@ -509,3 +513,4 @@ import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
 import Fixtures.KnownReferents
 import Fixtures.RootKeys
+import Fixtures.FormationCuts

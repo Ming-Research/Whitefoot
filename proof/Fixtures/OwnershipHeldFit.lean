@@ -552,6 +552,14 @@ private def secondSlot : Place := ‚ü®.binding formedAct "v", [Layout.slots, 1]‚ü
    formedFound (cutWindow [some (u 1), some (u 2)]) secondSlot (keys := [Place.binding formedAct "r"])])
   [[], [("RowFormedPlacesPresent", "run: r")], [], [("RowFormedPlacesPresent", "run: r")]]
 
+-- A whole local binding exists while its activation does, whether or not it
+-- holds a value. A reference is formed to it only where it holds one.
+#eval expectEq "a selection formed of a whole binding" (
+  [({ acts := [formedAct] } : Store).placeExists (Place.binding formedAct "v")],
+  [formedFound { acts := [formedAct] } (Place.binding formedAct "v"),
+   formedFound (cutWindow [some (u 1)]) (Place.binding formedAct "v")])
+  ([true], [[("RowFormedPlacesPresent", "run: r")], []])
+
 /-- The window's store and an object's state holding `v`. -/
 private def withState (v : Owned) : Store :=
   (cutWindow [some (u 1), some (u 2)]).setRoot (.state formedObj) (some (.owned v))
