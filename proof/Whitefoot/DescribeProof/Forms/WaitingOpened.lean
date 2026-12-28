@@ -41,8 +41,8 @@ theorem rootless_stated {σ : StateSetting} {acts : List (Act σ)} (h : Formed.R
   cases act <;> first | rfl | exact one
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
-  {w : Witness R} {permits : HostPermits} {s : StrandId} {f : Frame SourcePt}
-  {m : Machine SourcePt} {prior : List (Machine SourcePt)} {st : Strand SourcePt}
+  {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+  {s : StrandId} {f : Frame SourcePt} {st : Strand SourcePt}
   {callers : List (Frame SourcePt)} {o : ObjId} {hd : Atomic} {next : SourcePt}
 
 /-- What the entry of a waiting statement's block says of the object's state holds
@@ -101,6 +101,8 @@ structure Opened (fn : SourceFn) (tree p : Tree) (x : String) (entry : Arrival) 
   follows : ∀ v, out v → CoversUnder (R.setting src) (state.applyAll pre) b v →
     versionsFollow (R.setting src) (state.applyAll pre) v b = true
 
+set_option maxHeartbeats 1000000 in
+/-- A waiting strand whose object no other strand holds is at such an arrival. -/
 theorem waiting_opened (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (codeFormed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)

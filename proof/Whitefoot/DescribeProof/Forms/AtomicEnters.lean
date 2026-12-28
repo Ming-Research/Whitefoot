@@ -199,6 +199,7 @@ theorem waiting_guards (h : DescribePremises w permits src env start received)
   exact (opened_test h expressions O (waiting_site h free (newest_reached so.execution) look mode frames) live look owes
     mode frames clear same).2 why test owner
 
+set_option maxHeartbeats 1000000 in
 /-- A strand whose guard holds took the edge into the block, from the reading of
 the machine that tested it, by a run at the row that began the statement. -/
 theorem waiting_enters (h : DescribePremises w permits src env start received)
