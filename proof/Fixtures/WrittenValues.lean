@@ -9,7 +9,7 @@ keeps it so. Two conditions of `ActTaken` say what the state does not.
 A write through a reference that no binding holds asks that its place has a value
 (`TemporaryResolves`). Here `op` is an array of two elements and `r` a reference to the
 second that a loop's header saved, so its target is somewhere below `op`. Once `op` is
-written with an array of one element, the slot is empty. The reference selects its target
+written with an array whose second element is missing, the slot is empty. The reference selects its target
 still, and steps of the type lead to the slot, which is one of the array's whatever it
 holds. Where the array written has both elements, the write is taken.
 
@@ -29,8 +29,8 @@ open Kernel RelProbe StateProbe StateCounter StatementInstances TemporaryWays
 /-! ## A slot left empty -/
 
 /-- An array of two slots with the elements given. -/
-def slots (n : Int) (parts : List (Option Owned)) : Owned :=
-  .agg false 0 (Parts.ofList [some (u n), some (u 2), some (u 0), some (.agg false 0 (Parts.ofList parts))])
+def slots (parts : List (Option Owned)) : Owned :=
+  .agg false 0 (Parts.ofList [some (u 2), some (u 2), some (u 0), some (.agg false 0 (Parts.ofList parts))])
 
 /-- The place of the array's second element. -/
 def element : Place := (pl "op").below [Layout.slots, 1]
@@ -38,14 +38,14 @@ def element : Place := (pl "op").below [Layout.slots, 1]
 def saved : Cx :=
   let loc : HeaderLoc := { root := "op", steps := [], cover := true }
   let target : RefTarget := { cond := [], root := "op", ver := "op0", path := [], capture := .saved loc, choice := some "pick" }
-  let st := ({} : Cx).applyAll [.lit "b" (slots 2 [some (u 1), some (u 2)]) (T.arr u64), .declare "op" "op" "b" "op0",
-      .lit "both" (slots 2 [some (u 3), some (u 4)]) (T.arr u64), .lit "one" (slots 1 [some (u 3), none]) (T.arr u64),
+  let st := ({} : Cx).applyAll [.lit "b" (slots [some (u 1), some (u 2)]) (T.arr u64), .declare "op" "op" "b" "op0",
+      .lit "both" (slots [some (u 3), some (u 4)]) (T.arr u64), .lit "one" (slots [some (u 3), none]) (T.arr u64),
       .lit "w" (u 9) u64]
   let st := st.addNode "pick" (.val .own) (T.ref u64)
   (st.addNode "h" (.val (.summary [target])) (T.ref u64)).perform (.declare "r" "r" "h" "r0")
 
 def enteredArray : ArrivalAt cx :=
-  let s := storeOf [("op", .owned (slots 2 [some (u 1), some (u 2)])), ("r", .ref element)]
+  let s := storeOf [("op", .owned (slots [some (u 1), some (u 2)])), ("r", .ref element)]
   { store := s, entry := s, history := ([rootOf "op", rootOf "r"] : List Root), took := fun _ => none, place := fun x => some (pl x) }
 
 def arrayValues : SValuation := val enteredArray [] [("pick", .ref element), ("h", .ref element)]

@@ -112,7 +112,7 @@ theorem named_base (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.Well
   obtain ⟨ver, at_, named⟩ := ref
   have eq : ver = now := Option.some.inj (at_.symm.trans last)
   subst ver
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, all⟩ := named p hp
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, all⟩ := named p hp
   obtain ⟨u, value, _⟩ := all _ List.mem_cons_self
   have unsummed := owned_unsummed laws wf wi formed next cover first typed last current value
   have outside : root ∉ h.summaries.map (·.1) := by

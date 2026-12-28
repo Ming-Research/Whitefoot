@@ -561,7 +561,7 @@ theorem named_slice (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
       exact shorter_settled ks settled (by rw [some']; exact (List.take_sublist _ _).trans (List.drop_sublist _ _)) apart rfl rfl
         rfl rfl
     · obtain rfl := Option.some.inj (content.symm.trans content')
-      obtain ⟨ty1, el, b2, es2, ks2, eq1, elem0, elem, own', below⟩ := slots fun _ _ _ eq => by
+      obtain ⟨⟨ty1, el, b2, es2, ks2, eq1, elem0, elem, own', below⟩, _⟩ := slots fun _ _ _ eq => by
         rw [content'] at eq
         cases eq
       obtain ⟨rfl, rfl, rfl⟩ := Held.range.inj (Option.some.inj (own.symm.trans own'))

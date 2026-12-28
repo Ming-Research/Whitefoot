@@ -38,7 +38,7 @@ theorem leads_typed (laws : StateLaws σ) {tags : Path → Option Nat} {ty el : 
   induction way with
   | nil _ _ =>
     intro a c _ typed at_
-    rw [at_nil] at at_
+    rw [Writes.at_nil] at at_
     obtain rfl := Option.some.inj at_
     exact typed
   | cons t q mid el step _ ih =>
@@ -46,7 +46,7 @@ theorem leads_typed (laws : StateLaws σ) {tags : Path → Option Nat} {ty el : 
     subst eq
     rw [rel_at?_append] at at_
     obtain ⟨b, hb, hc⟩ := Option.bind_eq_some_iff.1 at_
-    have tag : tagsIn a [] = a.tag? := by simp only [tagsIn, at_nil, Option.bind_some]
+    have tag : tagsIn a [] = a.tag? := by simp only [tagsIn, Writes.at_nil, Option.bind_some]
     rw [tag] at step
     exact ih (tagsIn_below hb) (step_typed laws typed step hb) hc
 
@@ -105,7 +105,7 @@ theorem there_value {s : Store} {ty : σ.Ty} {h : Held} (there : ReferentThere �
 
 /-- A reference no binding holds refers to a value of its type where it resolves. -/
 theorem temporary_there (laws : StateLaws σ) {S : State σ} {v : SValuation} {a : ArrivalAt σ}
-    (cover : CoversUnder σ S a v) {A : Place → σ.Ty → Prop} (al : Alive σ S v a A) (was : TypedAt S v a) {ref : String}
+    (cover : CoversUnder σ S a v) (was : TypedAt S v a) {ref : String}
     (unheld : S.holdersOf ref = []) (resolves : TemporaryResolves σ S v a ref) {h : Held} {tr ty : σ.Ty}
     (content : contentIn (evalAll σ v S) (S.canon ref) = some h) (typed : S.tyOf (S.canon ref) = some tr)
     (refers : σ.referent tr = some ty) : ReferentThere σ a.store ty h := by
@@ -194,7 +194,7 @@ theorem used_there (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = tru
     (content : contentIn (evalAll σ v S) (S.canon ref) = some h) (typed : S.tyOf (S.canon ref) = some tr)
     (refers : σ.referent tr = some ty) : ReferentThere σ a.store ty h := by
   by_cases held : S.holdersOf ref = []
-  · exact temporary_there laws cover al was held resolves content typed refers
+  · exact temporary_there laws cover was held resolves content typed refers
   · have known' : S.placesKnown (S.canon ref) = true := by
       unfold State.placesKnown
       rw [known_canon S _ (canon_of_has wf (has_of_tyOf typed))]
@@ -301,7 +301,7 @@ theorem write_place (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = tr
       rw [formal] at valid
       exact (Option.any_eq_true _ _).1 valid
     obtain ⟨spot, word⟩ := al.passed root old d p0 g ty mem formal entered at_ still captured ht z hz
-    refine ⟨tq, ?_, version tq ((ValueActs.pathTy_canonical S.canon path ty).symm.trans pathed), fun _ none_ => nomatch none_,
+    refine ⟨tq, ?_, version tq ((ValueActs.pathTy_canonical S.canon path ty).symm.trans pathed), (fun _ none_ => nomatch none_),
       .inr (by rw [hx]; rfl)⟩
     rcases spot with one | one
     · exact ⟨z.1, z.2, one, q, eqp, way⟩
@@ -325,7 +325,7 @@ theorem write_typed (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = tr
   obtain rfl := aligned_type (aligned_reached laws al.aligned) led reached
   have same : y' = y := by
     cases wk with
-    | value x => exact gives'.1.symm.trans gives.1
+    | value x => exact gives'.1.trans gives.1.symm
     | effect => exact absurd rfl coded.1
     | consumed => exact Eq.trans gives' gives.symm
   subst same
@@ -351,7 +351,7 @@ theorem through_typed (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = 
   obtain rfl := Option.some.inj (under'.symm.trans under)
   have same : y' = y := by
     cases wk with
-    | value x => exact gives'.1.symm.trans gives.1
+    | value x => exact gives'.1.trans gives.1.symm
     | effect => exact absurd rfl coded.1
     | consumed => exact absurd rfl coded.2
   subst same
