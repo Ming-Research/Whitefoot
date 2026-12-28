@@ -533,9 +533,9 @@ def letNodes (at_ : At Ty) : Rd Ty Unit := do
       let _ ← declareSource at_ at_.pos b
       return (name b, ← need (at_.types.field t fld) (.untyped s!"the field {fld}"))
     let cov := (List.range (at_.inp.tc.fields t).length).filter fun i => !bs.any (·.2 == i)
-    let moves := hasLeaf s.kids "move"
-    emit (.destructure (.use q (if moves then .move else .bare)) bs cov)
-    go at_ at_.next (owes := moves && !cov.isEmpty)
+    let spell ← if hasLeaf s.kids "move" then at_.moveOf p q else pure .bare
+    emit (.destructure (.use q spell) bs cov)
+    go at_ at_.next (owes := spell == .move && !cov.isEmpty)
   | _, some v =>
     if at_.phase == 0 then
       let c ← need (expr? v) (.form "a value form with no condition")
@@ -781,9 +781,10 @@ def stmtNodes (at_ : At Ty) : Rd Ty Unit := do
   | "atomic_stmt", _ => beginAtomic at_
   | _, _ => throw (.form "no row at this point")
 
-/-- The first node of a statement that moves a part (`holdRow`): its operands
-are held, and what is left of each owner is released [WIN-3]. -/
-def holdNode (at_ : At Ty) (m : PartMove) (second : Nat) : Rd Ty Unit := do
+/-- The bindings that hold the operands of a statement that moves a part. Two
+expressions of a result list hold theirs under the same names, which have one
+type each in a body. -/
+def declareHeld [DecidableEq Ty] (at_ : At Ty) (m : PartMove) : Rd Ty Unit := do
   for (x, a) in m.held do
     let t ← match at_.types.atom at_.pos a with
       | some (t, _) => pure t
@@ -792,7 +793,16 @@ def holdNode (at_ : At Ty) (m : PartMove) (second : Nat) : Rd Ty Unit := do
         (match a.kids.getLast? with
          | some p => (·.1) <$> at_.placeTy p (p.kids.length - 1)
          | none => throw (.untyped "a held operand"))
-    declare (binderName x at_.pos) t .own
+    let y := binderName x at_.pos
+    if (← get).locals.any fun d => d.1 == y && d.2.1 != t then
+      throw (.form "expressions of a result list that hold values of two types")
+    declare y t .own
+
+/-- The first node of a statement that moves a part (`holdRow`): its operands
+are held, and what is left of each owner is released [WIN-3]. -/
+def holdNode [DecidableEq Ty] (at_ : At Ty) (m : PartMove) (second : Nat) : Rd Ty Unit := do
+  declareHeld at_ m
+  for (x, a) in m.held do
     emit (.init (binderName x at_.pos) (.leaf (← (← atomOf at_ (fuelOf a) a).leaf)))
   emit (ends [])
   goAt at_.pos second
@@ -819,7 +829,7 @@ def rewritten (s : Tree) (m : PartMove) : List (Tree × Tree) :=
     as ++ as.map fun (a, b) => (place a, place b)
 
 /-- The nodes of a point of a function, after `sourceRowWith`. -/
-def pointNodes (inp : Inputs Ty) (f : SourceFn) (types : BodyTypes Ty) (pos : SPos) (phase : Nat) : Rd Ty Unit := do
+def pointNodes [DecidableEq Ty] (inp : Inputs Ty) (f : SourceFn) (types : BodyTypes Ty) (pos : SPos) (phase : Nat) : Rd Ty Unit := do
   let pi ← need (inp.info f pos) noEdge
   let at_ : At Ty := { inp, f, types, pos, phase, stmt := pi.stmt, scope := pi.scope, next := pi.next }
   match listStage? inp.prm inp.src f.name pi.stmt phase with
@@ -830,6 +840,7 @@ def pointNodes (inp : Inputs Ty) (f : SourceFn) (types : BodyTypes Ty) (pos : SP
     | none => listNode at_ es i e
     | some m =>
       if second then
+        declareHeld at_ m
         listNode { at_ with scope := m.names pos ++ pi.scope, written := rewritten s m } es i ((rowExprs m.stmt).headD e)
       else holdNode at_ m (20 + 2 * i + 1)
   | none =>
@@ -837,10 +848,12 @@ def pointNodes (inp : Inputs Ty) (f : SourceFn) (types : BodyTypes Ty) (pos : SP
     | none => stmtNodes at_
     | some m =>
       if phase = 0 then holdNode at_ m afterPartMove
-      else stmtNodes { at_ with
-        phase := if phase = afterPartMove then 0 else phase
-        stmt := m.stmt
-        scope := m.names pos ++ pi.scope
-        written := rewritten pi.stmt m }
+      else
+        declareHeld at_ m
+        stmtNodes { at_ with
+          phase := if phase = afterPartMove then 0 else phase
+          stmt := m.stmt
+          scope := m.names pos ++ pi.scope
+          written := rewritten pi.stmt m }
 
 end Kernel.ReadBodies

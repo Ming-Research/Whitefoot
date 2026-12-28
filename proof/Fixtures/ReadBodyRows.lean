@@ -223,6 +223,22 @@ def wholeStart : String :=
         toString (unformed inp.tc r.prog ++ (checkOwnership inp.tc inRange r.prog).map (·.rule)))
   (some "accepted")
 
+/-! ## Rows that are behind the bodies -/
+
+def behind : List (String × String × List (String × List Modules.TyRef)) := [
+  ("a move that copies", withMain "fn f<T: drop>(value: T) -> result: T pure { let v = move value; return move v; }"
+    "let x = f::<u64>(value: 1_u64);", [("f", [Modules.Fixtures.prim "u64"])]),
+  ("a part moved in a branch", withMain ("struct Two { left: Shared<u64>; right: Shared<u64>; } " ++
+      "fn f(p: Two, a: u64) -> result: unit pure { if a < 1_u64 { let q = move p; let l = move q.left; } " ++
+      "else { let r = move p; } return unit; }")
+    ("let a = shared_new::<u64>(value: 1_u64); let b = shared_share::<u64>(shared: &a); " ++
+      "let c = shared_share::<u64>(shared: &a); let d = shared_share::<u64>(shared: &a); " ++
+      "let t = Two(left: move a, right: move b); let u = Two(left: move c, right: move d); " ++
+      "f(p: move t, a: 0_u64); f(p: move u, a: 1_u64);"), [])]
+
+#eval expectNone "rows behind their bodies" <| behind.flatMap fun (what, text, actuals) =>
+  ((inputsWith (headText ++ text) "" actuals).elim ["no program"] (comparedAt (.int 64 false) ·)).map fun d => s!"{what}: {d}\n"
+
 /-! ## Controls: other orders of the nodes
 
 Chapter 7 reads a body's nodes in the order of their numbers, so each order

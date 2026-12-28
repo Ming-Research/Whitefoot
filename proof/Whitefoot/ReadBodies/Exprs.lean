@@ -60,6 +60,9 @@ structure Inputs (Ty : Type) where
   /-- Whether an instance with no source body applies a window row itself
   (`Body.rowCalls`). -/
   windowRow : String → Bool := fun _ => false
+  /-- Whether a function is an instance of a generic one. How its body spells a
+  consumption was judged once, at the parameters' bounds [FN-2, OWN-16]. -/
+  concrete : String → Bool := fun _ => false
   info : PosLookup := posInfo
 
 /-- The number of a function in the program. -/
@@ -164,6 +167,20 @@ def At.wholeMode (at_ : At Ty) (p : Tree) : Rd Ty BindMode :=
   if p.tokens.head?.any (·.text.startsWith "#") then return .own
   else do return (← at_.placeTy p 0).2
 
+/-- A written `move` of the place `p`, read as `q`. At an instance whose
+argument has copy it denotes a copy [FN-2], so it is read as one. Anywhere
+else it is a consumption, whose spelling [OWN-16] judges. -/
+def At.moveOf (at_ : At Ty) (p : Tree) (q : RPlace Ty) : Rd Ty Spell := do
+  if !at_.inp.concrete at_.f.name then return .move
+  let m ← get
+  let hidden : Option Ty := match q with
+    | ⟨.binding x, []⟩ => (m.locals.find? (·.1 == x)).map (·.2.1)
+    | _ => none
+  let t ← match hidden with
+    | some t => pure t
+    | none => (·.1) <$> at_.placeTy p (p.kids.length - 1)
+  return if at_.inp.tc.copy t then .bare else .move
+
 /-- How a place's last step reads a measure, if it names one. -/
 def At.measureAt (at_ : At Ty) (p : Tree) : Option MeasureRead :=
   match p.kids.getLast? with
@@ -185,7 +202,7 @@ def atomOf (at_ : At Ty) : Nat → Tree → Rd Ty (Operand Ty)
     | [.leaf _, p] => do
       let q ← placeOf at_ fuel p
       access
-      return .val (.use q .move)
+      return .val (.use q (← at_.moveOf p q))
     | [.node "borrow_expr" [_, p]] => do
       if let some (.constant _) := at_.measureAt p then throw .arrayLength
       return .ref (← placeOf at_ fuel p)

@@ -153,6 +153,7 @@ def inputsWith (whole stands : String) (actuals : List (String × List Modules.T
     let b ← signatureOf fixtureParams l3Fixture p I (inst f.name) d
     return (f.name, b)
   return { prm := withResults I.cells sigs standing, src, tc := I.cells, sigs
+           concrete := fun n => (actuals.lookup n).any (!·.isEmpty)
            types := fun n => (src.fn? n).bind fun f => BodyTypes.ofRecords fixtureParams l3Fixture p I (inst n) f.body }
 
 /-- What the bodies of a whole program that calls no such function are read
@@ -197,6 +198,8 @@ def forms : List Program := [
   ("an owner taken on one branch", "fn g(p: Box<u64>) -> result: unit pure { return unit; } fn f(p: Box<u64>, a: u64) -> result: unit pure { if a < 1_u64 { g(p: move p); } return unit; }", ["LIV-1"]),
   ("a loop that takes an owner", "fn g(p: Box<u64>) -> result: unit pure { return unit; } fn f(p: Box<u64>, a: u64) -> result: unit pure { for (i in 0_u64 .. a) { g(p: move p); } return unit; }", ["OWN-11"]),
   ("a part moved out of an owner", "struct Two { left: Box<u64>; right: Box<u64>; } fn f(p: Two) -> result: Box<u64> pure { let l = move p.left; return move l; }", []),
+  ("a match that takes a part of an owner", "enum Held { None(); One(v: Box<u64>); } struct Two { left: Held; right: Box<u64>; } fn f(p: Two) -> result: u64 pure { match move p.left { None() => { return 1_u64; } One(v: k) => { return 2_u64; } } }", []),
+  ("a part moved inside a branch", "struct Two { left: Box<u64>; right: Box<u64>; } fn g(p: Box<u64>) -> result: unit pure { return unit; } fn f(p: Two, a: u64) -> result: unit pure { if a < 1_u64 { let q = move p; let l = move q.left; g(p: move l); } else { let r = move p; } return unit; }", []),
   ("a propagation", "fn f(r: Result<u64, u64>) -> result: Result<u64, u64> pure { let v = propagate r; return Ok<u64, u64>(value: v); }", []),
   ("a propagation of a call", "fn g(a: u64) -> result: Result<u64, u64> pure { return Err<u64, u64>(error: a); } fn f(a: u64) -> result: Result<u64, u64> pure { let v = propagate g(a: a); return Ok<u64, u64>(value: v); }", []),
   ("a match through a reference", "enum Shape { Dot(); Rect(w: u64, h: u64); } fn f(s: &Shape) -> result: u64 reads(s) { match s^ { Dot() => { } Rect(w: k, h: m) => { let z = k^; } } return 1_u64; }", []),
@@ -218,5 +221,31 @@ def forms : List Program := [
 #eval expectNone "programs whose reading or verdict is not the specification's" <| forms.filterMap fun (what, text, rules) =>
   let v := verdictOf text
   if v == rules then none else some s!"{what}: {v}\n"
+
+/-! ## Instances of generic functions
+
+A `move` of a parameter that may lack copy denotes a copy at an instance whose
+argument has it. [OWN-16] judged the spelling in the written body, and is not
+asked again [FN-2]. -/
+
+def generics : List Program := [
+  ("a parameter moved", "fn f<T: drop>(value: T) -> result: T pure { let v = move value; return move v; }", []),
+  ("a destructuring that moves", "struct Both<T: drop> { left: T; right: T; } fn f<T: drop>(p: Both<T>) -> result: T pure { let Both(left: l, right: r) = move p; return move l; }", []),
+  ("a part moved", "struct Both<T: drop> { left: T; right: T; } fn f<T: drop>(p: Both<T>) -> result: T pure { let l = move p.left; return move l; }", []),
+  ("a match that moves", "fn f<T: drop>(o: Option<T>) -> result: u64 pure { match move o { None() => { return 1_u64; } Some(value: v) => { return 2_u64; } } }", [])]
+
+def genericInputs (text : String) (actual : Modules.TyRef) : Option (Inputs Ty) :=
+  inputsWith (headText ++ text ++ mainText) "" [("f", [actual])]
+
+#eval expectNone "instances whose verdict is not the specification's" <| generics.flatMap fun (what, text, rules) =>
+  [("u64", Modules.Fixtures.prim "u64"), ("Box<u64>", Modules.Fixtures.boxOf (Modules.Fixtures.prim "u64"))].filterMap
+    fun (at_, actual) =>
+      let v := judged (genericInputs text actual)
+      if v == rules then none else some s!"{what} at {at_}: {v}\n"
+
+-- the same bodies taken for written ones
+#eval expectNone "instances judged as written bodies" <| generics.filterMap fun (what, text, _) =>
+  let v := judged ((genericInputs text (Modules.Fixtures.prim "u64")).map fun inp => { inp with concrete := fun _ => false })
+  if v.contains "OWN-16" then none else some s!"{what}: {v}\n"
 
 end Kernel.ReadBodies.Fixtures
