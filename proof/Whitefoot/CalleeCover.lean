@@ -62,6 +62,7 @@ begun evaluates it: what the binding held that the running frame of the
 activation, or of a member of a site inside it, names. -/
 def Begun.offset (b : Begun) (y : StrandId) (a : ActId) : SiteOffset → Option Nat
   | .lit n => some n
+  | o@(.captured ..) => launchOffset b.machine.store a o
   | .value r here =>
     if b.point.pos != here then none
     else

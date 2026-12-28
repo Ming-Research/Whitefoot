@@ -213,9 +213,8 @@ theorem callers_stateless (reach : R.Reached m) (run : RunningFrame R.code R.env
   have mem : g ∈ st.frames := by rw [stack]; exact List.mem_cons_of_mem _ hg
   have origin := frameStateOrigins atomicStackHolds C P Ty R m s st reach run.2.1 run.2.2.1 g mem fn' j' b' a'
     point' body' state o (by
-      rcases reads with ⟨z, hz, valid, rfl⟩ | ⟨i, y, t, param, rfl⟩
-      · exact .inl ⟨z, hz, valid, held, ts, root, targets, at'⟩
-      · exact .inr ⟨i, y, t, param, held, ts, root, targets, at'⟩)
+      obtain ⟨z, hz, valid, rfl⟩ := reads
+      exact ⟨z, hz, valid, held, ts, root, targets, at'⟩)
   rcases origin with ⟨x, label, _⟩ | records
   · exact closed g hg ⟨fn', j', b', x, point', body', label⟩
   · have ready := FrameSteps.ready (StateHeld.heldTracking atomicStackHolds R) reach run.2.1
@@ -292,10 +291,10 @@ structure Takes (R : Realized C P Ty) (gs : List (Frame P)) (u : Store) (d : Pla
 
 section Writes
 variable {gs : List (Frame P)} {u w w' : Store} (reach : R.Reached m)
-  (order : gs.Pairwise fun f g => g.act.2 < f.act.2) (idle : ∀ h ∈ gs, Idle u h.act)
+  (order : gs.Pairwise fun f g => g.act.2 < f.act.2)
   (names : ∀ h ∈ gs, ∀ i k c, R.nodeOf h.point = some (i, k) → R.prog[i]? = some c →
     ReferenceNames.Names u h.act c)
-include reach order idle names
+include reach order names
 
 theorem low_put {d : Place} {v : Owned} (old : Low R m gs u w) (put : w.put d (some (.owned v)) = some w')
     (fixed : ∀ c, d.root ≠ .constant c) (takes : Takes R gs u d) (same : w.root? d.root = u.root? d.root) :
@@ -327,8 +326,8 @@ theorem low_put {d : Place} {v : Owned} (old : Low R m gs u w) (put : w.put d (s
     · obtain ⟨z, set, _⟩ := put_shape put
       rw [set, Store.root?_setRoot_other _ _ (Ne.symm there)] at root
       exact old.refs h hh y held ts root targets
-  obtain ⟨⟨i, k, c, x, _, point, body, state, _⟩, _⟩ := old.keeps h hh
-  refine (old.keeps h hh).put reach law old.ranges put (fun y eq => by cases eq; rfl) fixed typed types ?_ ?_ ?_ ?_
+  obtain ⟨i, k, c, x, _, point, body, state, _⟩ := old.keeps h hh
+  refine (old.keeps h hh).put reach law old.ranges put (fun y eq => by cases eq; rfl) fixed typed types ?_ ?_ ?_
   · intro n held ts root targets eq
     rw [eq] at declared
     have own := StackOrder.own_declared order hh declared point body
@@ -347,13 +346,6 @@ theorem low_put {d : Place} {v : Owned} (old : Low R m gs u w) (put : w.put d (s
   · intro y held reads root key hk _
     obtain ⟨ts, targets⟩ := StateLanding.targets_of_selector hk
     exact takes.missed h hh y held reads (old.refs h hh y held ts root targets) key hk
-  · intro n held root
-    cases targets : held.targets with
-    | none => rfl
-    | some ts =>
-      have plain := idle h hh n held (old.refs h hh _ held ts root targets)
-      rw [targets] at plain
-      cases plain
 
 /-- The results are written one after the other, each at a root of its own. -/
 theorem low_puts : ∀ (ps : List (Place × Held)) {w w' : Store}, Low R m gs u w → Puts w ps w' →
@@ -370,7 +362,7 @@ theorem low_puts : ∀ (ps : List (Place × Held)) {w w' : Store}, Low R m gs u 
     have eq : x = .owned v := eq
     rw [eq] at put
     obtain ⟨z, set, _⟩ := put_shape put
-    have one := low_put reach order idle names old put fixed (takes _ List.mem_cons_self) (same _ List.mem_cons_self)
+    have one := low_put reach order names old put fixed (takes _ List.mem_cons_self) (same _ List.mem_cons_self)
     obtain ⟨all, other⟩ := low_puts ps one puts later (fun p hp => owned p (List.mem_cons_of_mem _ hp))
       (fun p hp => takes p (List.mem_cons_of_mem _ hp)) fun p hp => by
         rw [set, Store.root?_setRoot_other _ _ (Ne.symm (first p hp))]
@@ -389,7 +381,6 @@ theorem ended_low (reach : R.Reached m) (history : R.AgreedRun m) (shares : R.Al
     (run : RunningFrame R.code R.env m s st f) (hfr : st.frames = f :: callers) {r : List Owned}
     (hres : R.result m st f = .ok store evs (.ret r)) :
     Low R m callers (store.dropActivation f.act) (store.dropActivation f.act) ∧
-      (∀ h ∈ callers, Idle (store.dropActivation f.act) h.act) ∧
       ∀ h ∈ callers, ∀ i k c, R.nodeOf h.point = some (i, k) → R.prog[i]? = some c →
         ReferenceNames.Names (store.dropActivation f.act) h.act c := by
   have live := run.2.1
@@ -397,12 +388,11 @@ theorem ended_low (reach : R.Reached m) (history : R.AgreedRun m) (shares : R.Al
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of reach run hres
   obtain ⟨z0, q0, last⟩ := ret_last (c := ctxAt R.tc (R.pr fn) b j) at'.control
-  have ordinary := ordinary_of reach at' fun callee i eq => by rw [last] at eq; cases eq
-  have after := after_row reach history run hfr hres at' ordinary (at'.unbegun fun _ _ _ eq => by cases eq)
+  have after := after_row reach history run hfr hres at' (at'.unbegun fun _ _ _ eq => by cases eq)
   have noBegin : ∀ y p q, Ev.atomicBegin y p q ∉ node.evs := by
     intro y p q begins
     have only : node.evs = [Ev.atomicBegin y p q] :=
-      (contextOf reach history run hfr hres at' ordinary).toRowRun.atomic_only begins
+      (contextOf reach history run hfr hres at').toRowRun.atomic_only begins
     rw [only] at last
     cases last
   obtain ⟨u, dropEq⟩ : ∃ u, u = store.dropActivation f.act := ⟨_, rfl⟩
@@ -427,14 +417,13 @@ theorem ended_low (reach : R.Reached m) (history : R.AgreedRun m) (shares : R.Al
     WaitingKept.types_kept reach run hres at'.point at'.body at'.atNode sub fun _ _ _ => noBegin
   have typesDrop : R.rootTy callers u = R.rootTy callers store := rootTy_same bindings
   have wf : rangesWellFormed u = true := by rw [dropEq]; exact RootKept.dropActivation_ranges f.act after.ranges
-  refine ⟨⟨wf, rfl, fun _ _ _ _ _ root _ => root, fun h hh => ?_⟩, fun h hh => ?_, fun h hh i k c point body => ?_⟩
+  refine ⟨⟨wf, rfl, fun _ _ _ _ _ root _ => root, fun h hh => ?_⟩, fun h hh i k c point body => ?_⟩
   · have back : ∀ q, Named R store h q → Named R m.store h q := fun _ => named_back live shares hs hfr after hh
     refine Keeps.kept reach after.ranges (.of_same (bindings h hh)) (fun q named => ?_) (fun q named _ => ?_)
       (after.keeps h hh)
     · exact other q (below h hh q (named_at reach live hs (sub h hh) (back q named)).1)
     · rw [typesDrop, typesLow, typesTop]
       exact shorter_types reach run hfr at'.point at'.body hh (back q named)
-  · exact ((after.before h hh).kept (after.refs h hh)).kept (.of_same (bindings h hh))
   · have ready := FrameSteps.ready (ReferenceNames.nameTracking R) reach live mem
     obtain ⟨_, names⟩ := (ready.running run.2.2.2.2.1).mem h (sub h hh)
     have names : ReferenceNames.NamesAt R m.store h := names
@@ -463,7 +452,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
   have straight : st.redirect = [] := (exitStackOrigins C P Ty R m s st reach live hs).1
   have top : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
   have fid : f.act.1 = s := (ExitHistory.frame_ids reach live mem f top).trans sid
-  obtain ⟨low, idle, names⟩ := ended_low reach hfrom.2.2.2.2.2.1 shares run hfr hres
+  obtain ⟨low, names⟩ := ended_low reach hfrom.2.2.2.2.2.1 shares run hfr hres
   obtain ⟨m1, e, step, rfl⟩ := rowStep_of_stepFrom hfrom hp hm hfr hres
   have away : ∀ t (o : Strand P), t ≠ s → ∀ q, StrandLocal.Readable t o.holding q → ∀ x, q ≠ .binding f.act x := by
     intro t o ne q reads x eq
@@ -478,9 +467,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
     have strands : (commit m1 e).strands = Strands.setL m.strands X := strands
     have own : Local f.act store (commit m1 e).store := own
     obtain ⟨_, _, _, _, _, _, at'⟩ := at_of reach run hres
-    obtain ⟨_, _, last⟩ := ret_last at'.control
-    have ordinary := ordinary_of reach at' fun callee i eq => by rw [last] at eq; cases eq
-    have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
+    have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at'
       (at'.unbegun fun _ _ _ eq => by cases eq)
     refine allShare_step hfrom strands (id.trans sid) (own.ranges after.ranges) (fun t o ne ho _ q reads => ?_)
       fun g hg => ?_
@@ -492,7 +479,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
     rw [Machine.afterRow_strands] at strands
     rw [Machine.afterRow_store] at puts
     obtain ⟨u, dropEq⟩ : ∃ u, u = store.dropActivation f.act := ⟨_, rfl⟩
-    rw [← dropEq] at puts low idle names
+    rw [← dropEq] at puts low names
     have puts : Puts u (f.dests.zip (r.map Held.owned)) (commit m1 e).store := puts
     obtain ⟨X, strands, id, stack⟩ : ∃ X : Strand P,
         (commit m1 e).strands = Strands.setL m.strands X ∧ X.id = s ∧ X.frames = g :: rest :=
@@ -530,43 +517,36 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
         exact (Bool.and_eq_true_iff.mp position).1
       · intro h hh y held reads root
         obtain ⟨i', k', c', x', point', body', state', reads⟩ := reads
-        rcases reads with ⟨z, hz, valid, rfl⟩ | ⟨n, _, _, _, rfl⟩
-        · obtain ⟨i2, k2, c2, x2, point2, body2, state2, clear⟩ :=
-            UpdateReturn.pending_clear (d := d) (g :: rest) [] f (by simpa using saved) waits h hh
-          have point2 : R.nodeOf h.point = some (i2, k2) := point2
-          rw [point'] at point2
-          obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point2)
-          have body2 : R.prog[i']? = some c2 := body2
-          rw [body'] at body2
-          obtain rfl := Option.some.inj body2
-          have state2 : R.stateAt i' k' = some x2 := state2
-          rw [state'] at state2
-          obtain rfl := Option.some.inj state2
-          refine clear z hz valid held ?_
-          rw [Machine.afterRow_store, ← bindings h hh]
-          exact root
-        · have plain := idle h hh n held root
-          cases held with
-          | owned _ => rfl
-          | ref _ => cases plain
-          | range _ _ => cases plain
+        obtain ⟨z, hz, valid, rfl⟩ := reads
+        obtain ⟨i2, k2, c2, x2, point2, body2, state2, clear⟩ :=
+          UpdateReturn.pending_clear (d := d) (g :: rest) [] f (by simpa using saved) waits h hh
+        have point2 : R.nodeOf h.point = some (i2, k2) := point2
+        rw [point'] at point2
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point2)
+        have body2 : R.prog[i']? = some c2 := body2
+        rw [body'] at body2
+        obtain rfl := Option.some.inj body2
+        have state2 : R.stateAt i' k' = some x2 := state2
+        rw [state'] at state2
+        obtain rfl := Option.some.inj state2
+        refine clear z hz valid held ?_
+        rw [Machine.afterRow_store, ← bindings h hh]
+        exact root
       · intro h hh y held reads root key hk
         obtain ⟨i', k', c', x', point', body', state', reads⟩ := reads
         obtain ⟨ts, targets⟩ := StateLanding.targets_of_selector hk
-        rcases reads with ⟨z, hz, valid, rfl⟩ | ⟨n, _, _, _, rfl⟩
-        · have ne : h.act ≠ f.act := fun same => by
-            have lt := (first h hh).2
-            rw [same] at lt
-            exact Nat.lt_irrefl _ lt
-          rw [bindings h hh] at root
-          exact SavedKeys.callers_clear reach hfrom.2.2.2.2.2.1 live hs hfr h hh key
-            ⟨i', k', c', x', z, held, point', body', state', hz, valid,
-              SavedKeys.RefsFrom.row reach run hres ne _ held ts root targets, hk⟩ d saved
-        · rw [idle h hh n held root] at targets
-          cases targets
+        obtain ⟨z, hz, valid, rfl⟩ := reads
+        have ne : h.act ≠ f.act := fun same => by
+          have lt := (first h hh).2
+          rw [same] at lt
+          exact Nat.lt_irrefl _ lt
+        rw [bindings h hh] at root
+        exact SavedKeys.callers_clear reach hfrom.2.2.2.2.2.1 live hs hfr h hh key
+          ⟨i', k', c', x', z, held, point', body', state', hz, valid,
+            SavedKeys.RefsFrom.row reach run hres ne _ held ts root targets, hk⟩ d saved
     have at' : ∀ p ∈ f.dests.zip (r.map Held.owned), p.1 ∈ f.dests := fun _ hp => (List.of_mem_zip hp).1
     -- what every caller keeps in the store after the step
-    obtain ⟨final, rest_⟩ := low_puts reach (order.imp fun h => h.2) idle names _ low puts
+    obtain ⟨final, rest_⟩ := low_puts reach (order.imp fun h => h.2) names _ low puts
       (pairwise_zip _ _ pending.2.2) (fun p hp => by
         obtain ⟨v, _, eq⟩ := List.mem_map.mp (List.of_mem_zip hp).2
         exact ⟨v, eq.symm⟩) (fun p hp => takes p.1 (at' p hp)) fun _ _ => rfl

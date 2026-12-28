@@ -310,6 +310,24 @@ theorem back_lets (is : s.prod = "let_stmt") {k : Tree} {x : Tok} {rest : List T
   rw [binds]
   exact List.mem_cons_self
 
+omit reads laws hf map here hs w in
+/-- Restoring held operands leaves the name of a single binding alone. -/
+theorem single_back (is : s.prod = "let_stmt") {k x o : Tok} {rhs : Tree}
+    (shape : s0.stmt = .node "let_stmt" [.leaf k, .leaf x, .leaf o, m.written rhs])
+    (low : x.shape = .lower) (shaped : x.shaped = true) : bindsAfter s = [x.text] := by
+  obtain ⟨l, rfl⟩ := node_of is (by decide)
+  have kids : [Tree.leaf k, .leaf x, .leaf o, m.written rhs] = l.map m.written := by
+    rw [← show s0.stmt.kids = [Tree.leaf k, .leaf x, .leaf o, m.written rhs] by rw [shape]; rfl]
+    exact b.kids
+  obtain ⟨a1, l1, rfl, e1, kids⟩ := List.map_eq_cons_iff.1 kids.symm
+  obtain ⟨a2, l2, rfl, e2, kids⟩ := List.map_eq_cons_iff.1 kids
+  obtain ⟨a3, l3, rfl, e3, kids⟩ := List.map_eq_cons_iff.1 kids
+  obtain ⟨a4, l4, rfl, e4, kids⟩ := List.map_eq_cons_iff.1 kids
+  cases List.map_eq_nil_iff.1 kids
+  rw [written_word b.atoms e1, written_word b.atoms e2, written_word b.atoms e3]
+  exact let_binds (s0 := .node "let_stmt" [.leaf k, .leaf x, .leaf o, a4]) (rhs := a4)
+    (stmt_same (show ("let_stmt" : String) ≠ "stmt" by decide)) low shaped
+
 theorem back_outcome (is : s.prod = "let_stmt") {e : Tree} (h : propagated? s = some e) :
     ∃ ty x u, Evals prm sp src P rd (nameTy sp f pos m rootTy) e ty ∧ bindsAfter s = [x] ∧
       pathTy σ ty [.payload "Ok" "value"] = some u ∧ Bound prm sp src f (binderName x pos) u := by
@@ -337,18 +355,7 @@ theorem back_outcome (is : s.prod = "let_stmt") {e : Tree} (h : propagated? s = 
       simp [is0, prop0, binds])
   obtain ⟨ty, reads', path⟩ := Option.bind_eq_some_iff.1 typed
   refine ⟨ty, x.text, u, evals reads laws hf map w mem reads', ?_, path, ?_, root⟩
-  · obtain ⟨l, rfl⟩ := node_of is (by decide)
-    have kids : [Tree.leaf k, .leaf x, .leaf o, m.written rhs] = l.map m.written := by
-      rw [← show s0.stmt.kids = [Tree.leaf k, .leaf x, .leaf o, m.written rhs] by rw [shape]; rfl]
-      exact b.kids
-    obtain ⟨a1, l1, rfl, e1, kids⟩ := List.map_eq_cons_iff.1 kids.symm
-    obtain ⟨a2, l2, rfl, e2, kids⟩ := List.map_eq_cons_iff.1 kids
-    obtain ⟨a3, l3, rfl, e3, kids⟩ := List.map_eq_cons_iff.1 kids
-    obtain ⟨a4, l4, rfl, e4, kids⟩ := List.map_eq_cons_iff.1 kids
-    cases List.map_eq_nil_iff.1 kids
-    rw [written_word b.atoms e1, written_word b.atoms e2, written_word b.atoms e3]
-    exact let_binds (s0 := .node "let_stmt" [.leaf k, .leaf x, .leaf o, a4]) (rhs := a4)
-      (stmt_same (show ("let_stmt" : String) ≠ "stmt" by decide)) low shaped
+  · exact single_back b is shape low shaped
   · refine introduced_root (e := (x.text, binderName x.text pos)) here hs (.inl ⟨?_, rfl⟩)
     rw [binds]
     exact List.mem_cons_self
@@ -412,6 +419,18 @@ theorem tuple_back (is : s.prod = "let_stmt") (form : formOf s = some ("let_stmt
   rw [shape s (by rw [self]; exact is) (by rw [self]; exact form), shape s0 is0 form0, self, b.kids, ← List.map_drop]
   exact (names_back b.atoms (s.kids.drop 2)).symm
 
+omit reads laws hf map here hs w in
+theorem tuple_binds (is : s.prod = "let_stmt") (list : (formOf s).any (·.2 == "tuple") = true) :
+    bindsAfter s = bindsAfter s0 := by
+  refine tuple_back b is ?_
+  cases form : formOf s with
+  | none =>
+    rw [form] at list
+    cases list
+  | some o =>
+    rw [form] at list
+    rw [let_form is form, eq_of_beq (show (o.2 == "tuple") = true from list)]
+
 theorem back_listed (is : s.prod = "let_stmt") (list : (formOf s).any (·.2 == "tuple") = true) {c : Tree} {g : SourceFn} {as : List (String × Tree)}
     (found : s.kids.find? (·.prod == "call") = some c) (called : callOf prm src (.node "expr" [c]) = some (g, as))
     {r x : String} (mem : (r, x) ∈ g.results.zip (bindsAfter s)) :
@@ -453,15 +472,7 @@ theorem back_listed (is : s.prod = "let_stmt") (list : (formOf s).any (·.2 == "
         exact ⟨_, rfl⟩
       · cases called
   obtain ⟨as0, called0⟩ := called0
-  have binds : bindsAfter s = bindsAfter s0 := by
-    refine tuple_back b is ?_
-    cases form : formOf s with
-    | none =>
-      rw [form] at list
-      cases list
-    | some o =>
-      rw [form] at list
-      rw [let_form is form, eq_of_beq (show (o.2 == "tuple") = true from list)]
+  have binds := tuple_binds b is list
   rw [binds] at mem
   obtain ⟨u, typed, root⟩ := map.binding here hs (b := binderName x pos)
     (ty := fieldTyOf (sp.exprTy f pos (atomExpr (m.written (.node "call" ck)))) r) (by
@@ -575,20 +586,10 @@ theorem matched_back (R : Root s0.stmt) (kind : (matched s).prod = "match_stmt" 
       have he : e ∈ ([] : List Tree) := he
       cases he
 
-theorem back_arms (kind : (testKind? s).getD s.prod = "match_stmt") {c : Tree}
-    (expr : (matched s).kids.find? (·.prod == "expr") = some c) {k : Nat} {arm : Tree} (ha : (armsOf s)[k]? = some arm)
-    {p : String × String} (hp : p ∈ armBinders arm) :
-    ∃ ty u, Evals prm sp src P rd (nameTy sp f pos m rootTy) (dispatchedExpr c) ty ∧
-      pathTy σ ty [.payload (((firstLeaf? arm.kids).map (·.text)).getD "") p.1] = some u ∧
-      if (scrutineeThrough? c).isSome then
-        ∃ r, sp.refOf u = some r ∧ Bound prm sp src f (binderName p.2 (pos ++ [k])) r
-      else Bound prm sp src f (binderName p.2 (pos ++ [k])) u := by
-  have kind := matched_kind kind
-  have R := root_of (stmt_derived reads hf hs)
-  obtain ⟨plain, other, node, plain0, prod, kids, only⟩ := matched_back b R kind
-  have expr0 : (matched s0.stmt).kids.find? (·.prod == "expr") = some (m.written c) := by
-    rw [kids, find_back b.atoms, expr] <;> rfl
-  obtain ⟨own, only⟩ := only _ expr0
+omit reads laws hf map here hs w in
+theorem arm_back (plain : s.prod ≠ "stmt") (kids : (matched s0.stmt).kids = (matched s).kids.map m.written)
+    {k : Nat} {arm : Tree} (ha : (armsOf s)[k]? = some arm) {p : String × String} (hp : p ∈ armBinders arm) :
+    (armsOf s0)[k]? = some (m.written arm) ∧ p ∈ armBinders (m.written arm) ∧ arm.prod = "arm" := by
   have arms : armsOf s0 = (armsOf s).map m.written := by
     have e1 : armsOf s = (matched s).kids.filter (·.prod == "arm") := by
       unfold armsOf matched
@@ -603,6 +604,23 @@ theorem back_arms (kind : (testKind? s).getD s.prod = "match_stmt") {c : Tree}
     unfold armsOf at mem
     exact eq_of_beq (List.mem_filter.1 mem).2
   have hp0 := binders_back b.atoms isArm hp
+  exact ⟨ha0, hp0, isArm⟩
+
+theorem back_arms (kind : (testKind? s).getD s.prod = "match_stmt") {c : Tree}
+    (expr : (matched s).kids.find? (·.prod == "expr") = some c) {k : Nat} {arm : Tree} (ha : (armsOf s)[k]? = some arm)
+    {p : String × String} (hp : p ∈ armBinders arm) :
+    ∃ ty u, Evals prm sp src P rd (nameTy sp f pos m rootTy) (dispatchedExpr c) ty ∧
+      pathTy σ ty [.payload (((firstLeaf? arm.kids).map (·.text)).getD "") p.1] = some u ∧
+      if (scrutineeThrough? c).isSome then
+        ∃ r, sp.refOf u = some r ∧ Bound prm sp src f (binderName p.2 (pos ++ [k])) r
+      else Bound prm sp src f (binderName p.2 (pos ++ [k])) u := by
+  have kind := matched_kind kind
+  have R := root_of (stmt_derived reads hf hs)
+  obtain ⟨plain, other, node, plain0, prod, kids, only⟩ := matched_back b R kind
+  have expr0 : (matched s0.stmt).kids.find? (·.prod == "expr") = some (m.written c) := by
+    rw [kids, find_back b.atoms, expr] <;> rfl
+  obtain ⟨own, only⟩ := only _ expr0
+  obtain ⟨ha0, hp0, isArm⟩ := arm_back b plain kids ha hp
   have first : firstLeaf? (m.written arm).kids = firstLeaf? arm.kids := by
     rw [kids_back (by rw [isArm]; decide) (by rw [isArm]; decide), first_back b.atoms]
   have isExpr := found_prod expr
@@ -647,7 +665,7 @@ omit laws map here w in
 /-- What a scrutinee names through a reference is a place. -/
 theorem back_dispatch (kind : (testKind? s).getD s.prod = "match_stmt") {c p : Tree}
     (expr : (matched s).kids.find? (·.prod == "expr") = some c) (through : scrutineeThrough? c = some p) :
-    p.prod = "place" := by
+    p.prod = "place" ∧ Own s0.stmt (m.written p) := by
   have R := root_of (stmt_derived reads hf hs)
   obtain ⟨_, _, _, _, _, kids, only⟩ := matched_back b R (matched_kind kind)
   have expr0 : (matched s0.stmt).kids.find? (·.prod == "expr") = some (m.written c) := by
@@ -667,6 +685,7 @@ theorem back_dispatch (kind : (testKind? s).getD s.prod = "match_stmt") {c p : T
     dsimp only at back
     rw [written_one (p := "expr") _ (by decide) (by decide), written_single] at back
     have e := (List.cons.inj (Tree.node.inj (List.cons.inj (Tree.node.inj back).2).1).2).1
+    refine ⟨?_, by rw [e]; exact (through_place R own there).1⟩
     rw [← written_prod b.atoms p, e]
     exact place
 
@@ -814,19 +833,20 @@ theorem types_apart (apart : s0.stmt.prod = "let_stmt" → ∀ k ∈ s0.stmt.kid
     exact absurd (found_prod found0) (apart (b.prod.symm.trans is) _ (List.mem_of_find?_eq_some found0))
   gives is _ _ _ init expr := back_gives reads laws hf map here hs b w is init expr
   arms kind _ expr _ _ ha _ hp := back_arms reads laws hf map here hs b w kind expr ha hp
-  dispatch kind _ expr _ through := back_dispatch reads hf hs b kind expr through
+  dispatch kind _ expr _ through := (back_dispatch reads hf hs b kind expr through).1
   counted is _ _ _ _ found two one := back_counted reads laws hf map here hs b w is found two one
   atomic is _ _ one := back_atomic reads map here hs b w is one
 
-omit laws b w in
-/-- What the source says of a statement that destructures the place `p`, where
-the row's tree has the place `p'` in its stead. -/
-theorem types_place {B : String → Option σ.Ty} {p p' : Tree} (is0 : s0.stmt.prod = "let_stmt") (mem : p ∈ s0.stmt.kids)
-    (place : p.prod = "place") (is : s.prod = "let_stmt")
-    (kids : s.kids = s0.stmt.kids.map fun k => if k.prod == "place" then p' else k) (place' : p'.prod = "place")
-    (typed : ∀ t u fld, sp.exprTy f pos (placeExpr p) = some t → pathTy σ t [.field fld] = some u → P →
-      PlaceTyped rd B p' (some t)) : RowTypes prm sp src f pos P rd B s := by
-  have R := root_of (stmt_derived reads hf hs)
+omit reads laws hf map here hs b w in
+/-- A replacement of the place in a destructuring keeps its field
+bindings and introduces no other kind of initializer. -/
+theorem replaced_place {p p' : Tree} (R : Root s0.stmt) (is0 : s0.stmt.prod = "let_stmt")
+    (mem : p ∈ s0.stmt.kids) (place : p.prod = "place")
+    (kids : s.kids = s0.stmt.kids.map fun k => if k.prod == "place" then p' else k) (place' : p'.prod = "place") :
+    (∀ {n : String}, letParts.contains n = true → n ≠ "place" → s.kids.find? (·.prod == n) = none) ∧
+    valueForm? s = none ∧ (∀ p1, s.kids.find? (·.prod == "place") = some p1 → p1 = p') ∧
+    ∀ fb ∈ (s.kids.filter (·.prod == "fieldbind_list")).flatMap Tree.kids,
+      fb ∈ (s0.stmt.kids.filter (·.prod == "fieldbind_list")).flatMap Tree.kids := by
   have alone : ∀ {n : String}, letParts.contains n = true → n ≠ "place" →
       s0.stmt.kids.find? (·.prod == n) = none := fun hn ne =>
     let_alone R.derived.self is0 mem (by rw [place]; decide) hn (by rw [place]; exact ne)
@@ -843,16 +863,42 @@ theorem types_place {B : String → Option σ.Ty} {p p' : Tree} (is0 : s0.stmt.p
       · exact absurd (beq_iff_eq.2 e) (List.find?_eq_none.1 (alone hn ne) k hk0)
   have none_ : ∀ {n : String}, letParts.contains n = true → n ≠ "place" → s.kids.find? (·.prod == n) = none :=
     fun hn ne => List.find?_eq_none.2 fun k hk e => gone hn ne k hk (eq_of_beq e)
+  refine ⟨none_, ?_, ?_, ?_⟩
+  · cases v : valueForm? s with
+    | none => rfl
+    | some t =>
+      obtain ⟨_, ht, right⟩ := value_right v
+      have ne : t.prod ≠ "place" := fun e => by
+        rw [e] at right
+        exact absurd right (by decide)
+      exact absurd rfl (gone (right_part _ right) ne t ht)
+  · intro p1 found
+    rcases from0 p1 (List.mem_of_find?_eq_some found) with e | ⟨_, no⟩
+    · exact e
+    · exact absurd (found_prod found) no
+  · intro fb hb
+    obtain ⟨fl, hl, hfb⟩ := List.mem_flatMap.1 hb
+    obtain ⟨hl, isList⟩ := List.mem_filter.1 hl
+    refine List.mem_flatMap.2 ⟨fl, List.mem_filter.2 ⟨?_, isList⟩, hfb⟩
+    rcases from0 fl hl with rfl | ⟨h, _⟩
+    · rw [place'] at isList
+      exact absurd isList (by decide)
+    · exact h
+
+omit laws b w in
+/-- What the source says of a statement that destructures the place `p`, where
+the row's tree has the place `p'` in its stead. -/
+theorem types_place {B : String → Option σ.Ty} {p p' : Tree} (is0 : s0.stmt.prod = "let_stmt") (mem : p ∈ s0.stmt.kids)
+    (place : p.prod = "place") (is : s.prod = "let_stmt")
+    (kids : s.kids = s0.stmt.kids.map fun k => if k.prod == "place" then p' else k) (place' : p'.prod = "place")
+    (typed : ∀ t u fld, sp.exprTy f pos (placeExpr p) = some t → pathTy σ t [.field fld] = some u → P →
+      PlaceTyped rd B p' (some t)) : RowTypes prm sp src f pos P rd B s := by
+  have R := root_of (stmt_derived reads hf hs)
+  have alone : ∀ {n : String}, letParts.contains n = true → n ≠ "place" →
+      s0.stmt.kids.find? (·.prod == n) = none := fun hn ne =>
+    let_alone R.derived.self is0 mem (by rw [place]; decide) hn (by rw [place]; exact ne)
+  obtain ⟨none_, v, one, fields⟩ := replaced_place R is0 mem place kids place'
   have other : (testKind? s).getD s.prod ≠ "match_stmt" := fun kind => by
-    have v : valueForm? s = none := by
-      cases v : valueForm? s with
-      | none => rfl
-      | some t =>
-        obtain ⟨_, ht, right⟩ := value_right v
-        have ne : t.prod ≠ "place" := fun e => by
-          rw [e] at right
-          exact absurd right (by decide)
-        exact absurd rfl (gone (right_part _ right) ne t ht)
     have kind := matched_kind kind
     unfold matched at kind
     rw [v] at kind
@@ -868,19 +914,9 @@ theorem types_place {B : String → Option σ.Ty} {p p' : Tree} (is0 : s0.stmt.p
     cases h
   · rw [none_ (n := "call") (by decide) (by decide)] at found
     cases found
-  · have is1 : p1 = p' := by
-      rcases from0 p1 (List.mem_of_find?_eq_some found) with e | ⟨_, no⟩
-      · exact e
-      · exact absurd (found_prod found) no
+  · have is1 := one p1 found
     subst is1
-    obtain ⟨fl, hl, hfb⟩ := List.mem_flatMap.1 hb
-    obtain ⟨hl, isList⟩ := List.mem_filter.1 hl
-    have hb0 : fb ∈ (s0.stmt.kids.filter (·.prod == "fieldbind_list")).flatMap Tree.kids := by
-      refine List.mem_flatMap.2 ⟨fl, List.mem_filter.2 ⟨?_, isList⟩, hfb⟩
-      rcases from0 fl hl with rfl | ⟨h, _⟩
-      · rw [place'] at isList
-        exact absurd isList (by decide)
-      · exact h
+    have hb0 := fields fb hb
     have found0 : s0.stmt.kids.find? (·.prod == "place") = some p := by
       cases h : s0.stmt.kids.find? (·.prod == "place") with
       | none => exact absurd (beq_iff_eq.2 place) (List.find?_eq_none.1 h p mem)
@@ -962,133 +998,167 @@ theorem types_plain (none_ : m.held = []) : RowTypes prm sp src f pos P rd (name
   · refine types_apart reads laws hf map here hs ⟨w.atoms, rfl, (map_same fun k _ => same k).symm, .inl same⟩ w
       fun is k hk place => apart ⟨is, k, hk, place⟩
 
+omit reads laws hf map here hs b w in
+theorem place_operand {p e : Tree} (R : Root s0.stmt)
+    (is0 : s0.stmt.prod = "let_stmt") (mem : p ∈ s0.stmt.kids) (place : p.prod = "place")
+    (he : e ∈ rowExprs s0.stmt) : e = .node "expr" [.node "atom" [wordLeaf "move", p]] := by
+  have none_ : ∀ {n : String}, letParts.contains n = true → n ≠ "place" → ∀ k ∈ s0.stmt.kids, k.prod ≠ n :=
+    fun hn ne k hk e => absurd (beq_iff_eq.2 e) (List.find?_eq_none.1
+      (let_alone R.derived.self is0 mem (by rw [place]; decide) hn (by rw [place]; exact ne)) k hk)
+  unfold rowExprs at he
+  rw [is0] at he
+  obtain ⟨k, hk, h⟩ := List.exists_of_findSome?_eq_some (Option.mem_toList.1 he)
+  split at h
+  · next call => exact absurd (eq_of_beq call) (none_ (by decide) (by decide) k hk)
+  · split at h
+    · next right =>
+      have right : k.prod ∈ letRights := List.contains_iff_mem.1 right
+      exact absurd rfl (none_ (right_part _ right) (fun e => by rw [e] at right; exact absurd right (by decide)) k hk)
+    · split at h
+      · next kind =>
+        cases h
+        rw [place_one R.derived.self is0 mem place hk (eq_of_beq (Bool.and_eq_true_iff.1 kind).1)]
+      · cases h
+
+/-- What the row reads in place of a destructured value. -/
+def PlaceOrigin (m : PartMove) (p v : Tree) : Prop :=
+  m.written v = p ∨ ∃ y : Tok, v = .node "place" [.node "pbase" [.leaf y]] ∧
+    m.held.lookup y.text = some (.node "atom" [wordLeaf "move", p]) ∧
+    (movedPart? (.node "atom" [wordLeaf "move", p])).isSome = true
+
+omit reads laws hf map here hs b w in
+/-- The place a destructuring reads on its second row is written back
+to the original place, or names a held value of that move. -/
+theorem second_place {scope : List (String × String)} {p : Tree} (R : Root s0.stmt)
+    (atoms : HeldAtoms m.held) (moves : partMove? scope s0.stmt = some m)
+    (is0 : s0.stmt.prod = "let_stmt") (mem : p ∈ s0.stmt.kids) (place : p.prod = "place") :
+    m.stmt.prod = "let_stmt" ∧ ∃ v, m.stmt.kids = (s0.stmt.kids.map fun k => if k.prod == "place" then v else k) ∧
+      v.prod = "place" ∧ PlaceOrigin m p v := by
+  have all : ∀ e ∈ rowExprs s0.stmt, Written e := fun e he => row_written R he
+  obtain ⟨e, he, a, ha, moved⟩ := partMove_moves moves
+  have one := place_operand R is0 mem place he
+  subst one
+  have ha : a ∈ [Tree.node "atom" [wordLeaf "move", p]] := ha
+  rw [List.mem_singleton.1 ha] at moved
+  obtain ⟨numbered, es', stmt, back, prods⟩ := partMove_restored moves all
+  have single : rowExprs s0.stmt = [.node "expr" [.node "atom" [wordLeaf "move", p]]] := by
+    have shape : ∃ o : Option Tree, rowExprs s0.stmt = o.toList := by
+      unfold rowExprs
+      rw [is0]
+      exact ⟨_, rfl⟩
+    obtain ⟨o, shape⟩ := shape
+    rw [shape] at he ⊢
+    rw [Option.mem_toList.1 he] <;> rfl
+  rw [single] at back
+  obtain ⟨e1, l1, rfl, back1, rest⟩ := List.map_eq_cons_iff.1 back
+  cases List.map_eq_nil_iff.1 rest
+  obtain ⟨l', rfl, inner⟩ := expr_back (prods e1 List.mem_cons_self) back1
+  obtain ⟨a', l2, rfl, atom, rest⟩ := List.map_eq_cons_iff.1 inner
+  cases List.map_eq_nil_iff.1 rest
+  obtain ⟨al, rfl⟩ := node_of (show a'.prod = "atom" by rw [← written_prod atoms a', atom]; rfl) (by decide)
+  -- The row's place is the source's, or the name that holds its value.
+  have key : ∃ w' v, al = [.leaf w', v] ∧ v.prod = "place" ∧ PlaceOrigin m p v := by
+    cases whole : movedWhole? "atom" al with
+    | some x =>
+      obtain ⟨_, w', y, rfl, rfl⟩ := moved_whole whole
+      refine ⟨w', _, rfl, rfl, .inr ⟨y, rfl, ?_, moved⟩⟩
+      cases held : m.held.lookup y.text with
+      | none =>
+        rw [written_unheld whole held] at atom
+        cases atom
+        exact absurd (show false = true from moved) (by decide)
+      | some a =>
+        rw [written_held whole held] at atom
+        subst atom
+        rfl
+    | none =>
+      rw [written_kept whole (by decide)] at atom
+      injection atom with _ atom
+      obtain ⟨w', l3, rfl, word, rest⟩ := List.map_eq_cons_iff.1 atom
+      obtain ⟨v, l4, rfl, same, rest⟩ := List.map_eq_cons_iff.1 rest
+      cases List.map_eq_nil_iff.1 rest
+      obtain rfl := written_word atoms word
+      exact ⟨_, v, rfl, by rw [← written_prod atoms v, same]; exact place,
+        .inl same⟩
+  obtain ⟨w', v, rfl, isPlace, origin⟩ := key
+  have kids : m.stmt.kids = s0.stmt.kids.map fun k => if k.prod == "place" then v else k := by
+    rw [stmt]
+    unfold withRowExprs
+    rw [is0]
+    refine List.map_congr_left fun k hk => ?_
+    have found : [Tree.leaf w', v].find? (·.prod == "place") = some v := by
+      have word : ((Tree.leaf w').prod == "place") = false := (by decide : (("" : String) == "place") = false)
+      rw [List.find?_cons, word, List.find?_cons, beq_iff_eq.2 isPlace]
+    have none_ : ∀ {n : String}, letParts.contains n = true → n ≠ "place" → k.prod ≠ n := fun hn ne e =>
+      absurd (beq_iff_eq.2 e) (List.find?_eq_none.1
+        (let_alone R.derived.self is0 mem (by rw [place]; decide) hn (by rw [place]; exact ne)) k hk)
+    have c1 : ¬(k.prod == "call") = true := fun e => none_ (n := "call") (by decide) (by decide) (eq_of_beq e)
+    have c2 : ¬letRights.contains k.prod = true := fun e => by
+      have right : k.prod ∈ letRights := List.contains_iff_mem.1 e
+      exact none_ (right_part _ right) (fun e => by rw [e] at right; exact absurd right (by decide)) rfl
+    rw [ite_eq_right c1, ite_eq_right c2]
+    by_cases kind : (k.prod == "place") = true
+    · rw [ite_eq_left kind, ite_eq_left kind]
+      show ([Tree.leaf w', v].find? (·.prod == "place")).getD k = v
+      rw [found] <;> rfl
+    · rw [ite_eq_right kind, ite_eq_right kind]
+  exact ⟨by rw [stmt]; exact is0, v, kids, isPlace, origin⟩
+
+omit reads laws hf map here hs b w in
+/-- On other second rows restoring the held operands recovers the children. -/
+theorem second_back {scope : List (String × String)} (R : Root s0.stmt) (atoms : HeldAtoms m.held)
+    (moves : partMove? scope s0.stmt = some m)
+    (apart : s0.stmt.prod = "let_stmt" → ∀ k ∈ s0.stmt.kids, k.prod ≠ "place") : Back s0 m m.stmt := by
+  have all : ∀ e ∈ rowExprs s0.stmt, Written e := fun e he => row_written R he
+  obtain ⟨e, he, a, ha, moved⟩ := partMove_moves moves
+  obtain ⟨_, prod, whole⟩ := restored moves all (R.derived.imp fun _ h => h.fit) R.derived.self
+    apart
+  have other : s0.stmt.prod ≠ "atom" ∧ s0.stmt.prod ≠ "callee" := by
+    constructor <;> intro is <;>
+    · unfold rowExprs at he
+      rw [is] at he
+      have he : e ∈ ([] : List Tree) := he
+      cases he
+  refine ⟨atoms, prod, ?_, .inr ⟨e, he, a, ha, moved⟩⟩
+  rw [← kids_back (by rw [prod]; exact other.1) (by rw [prod]; exact other.2), whole]
+
 omit b in
 /-- What the source says of the statement a second row carries out. -/
 theorem types_second {scope : List (String × String)} (moves : partMove? scope s0.stmt = some m) :
     RowTypes prm sp src f pos P rd (nameTy sp f pos m rootTy) m.stmt := by
   have R := root_of (stmt_derived reads hf hs)
-  have all : ∀ e ∈ rowExprs s0.stmt, Written e := fun e he => row_written R he
-  obtain ⟨e, he, a, ha, moved⟩ := partMove_moves moves
   by_cases apart : s0.stmt.prod = "let_stmt" ∧ ∃ p ∈ s0.stmt.kids, p.prod = "place"
   · obtain ⟨is0, p, mem, place⟩ := apart
-    have one : e = .node "expr" [.node "atom" [wordLeaf "move", p]] := by
-      have none_ : ∀ {n : String}, letParts.contains n = true → n ≠ "place" → ∀ k ∈ s0.stmt.kids, k.prod ≠ n :=
-        fun hn ne k hk e => absurd (beq_iff_eq.2 e) (List.find?_eq_none.1
-          (let_alone R.derived.self is0 mem (by rw [place]; decide) hn (by rw [place]; exact ne)) k hk)
-      unfold rowExprs at he
-      rw [is0] at he
-      obtain ⟨k, hk, h⟩ := List.exists_of_findSome?_eq_some (Option.mem_toList.1 he)
-      split at h
-      · next call => exact absurd (eq_of_beq call) (none_ (by decide) (by decide) k hk)
-      · split at h
-        · next right =>
-          have right : k.prod ∈ letRights := List.contains_iff_mem.1 right
-          exact absurd rfl (none_ (right_part _ right) (fun e => by rw [e] at right; exact absurd right (by decide)) k hk)
-        · split at h
-          · next kind =>
-            cases h
-            rw [place_one R.derived.self is0 mem place hk (eq_of_beq (Bool.and_eq_true_iff.1 kind).1)]
-          · cases h
-    subst one
-    have ha : a ∈ [Tree.node "atom" [wordLeaf "move", p]] := ha
-    rw [List.mem_singleton.1 ha] at moved
-    obtain ⟨numbered, es', stmt, back, prods⟩ := partMove_restored moves all
-    have single : rowExprs s0.stmt = [.node "expr" [.node "atom" [wordLeaf "move", p]]] := by
-      have shape : ∃ o : Option Tree, rowExprs s0.stmt = o.toList := by
-        unfold rowExprs
-        rw [is0]
-        exact ⟨_, rfl⟩
-      obtain ⟨o, shape⟩ := shape
-      rw [shape] at he ⊢
-      rw [Option.mem_toList.1 he] <;> rfl
-    rw [single] at back
-    obtain ⟨e1, l1, rfl, back1, rest⟩ := List.map_eq_cons_iff.1 back
-    cases List.map_eq_nil_iff.1 rest
-    obtain ⟨l', rfl, inner⟩ := expr_back (prods e1 List.mem_cons_self) back1
-    obtain ⟨a', l2, rfl, atom, rest⟩ := List.map_eq_cons_iff.1 inner
-    cases List.map_eq_nil_iff.1 rest
-    obtain ⟨al, rfl⟩ := node_of (show a'.prod = "atom" by rw [← written_prod w.atoms a', atom]; rfl) (by decide)
-    -- The row's place is the source's, or the name that holds its value.
-    have key : ∃ w' v, al = [.leaf w', v] ∧ v.prod = "place" ∧
-        ∀ t u fld, sp.exprTy f pos (placeExpr p) = some t → pathTy σ t [.field fld] = some u → P →
-          PlaceTyped rd (nameTy sp f pos m rootTy) v (some t) := by
-      cases whole : movedWhole? "atom" al with
-      | some x =>
-        obtain ⟨_, w', y, rfl, rfl⟩ := moved_whole whole
-        refine ⟨w', _, rfl, rfl, fun t u fld ht hu _ => ?_⟩
-        cases held : m.held.lookup y.text with
-        | none =>
-          rw [written_unheld whole held] at atom
-          cases atom
-          exact absurd (show false = true from moved) (by decide)
-        | some a =>
-          rw [written_held whole held] at atom
-          subst atom
-          have named : nameTy sp f pos m rootTy y.text = some t := by
-            unfold nameTy
-            rw [held]
-            show operandTy sp f pos (heldAtom (.node "atom" [wordLeaf "move", p])) = some t
-            unfold heldAtom
-            rw [ite_eq_left moved]
-            exact ht
-          refine ⟨fun x steps held path t' u' hk below start walk => ?_, fun x above s rest _ _ _ _ _ _ _ hk => ?_⟩
-          · have hk : [Tree.node "pbase" [.leaf y]] = .node "pbase" [.leaf x] :: steps := hk
-            cases hk
-            obtain ⟨off, as⟩ := below
-            have off : held = false := off.symm
-            subst off
-            have start : nameTy sp f pos m rootTy y.text = some t' := start
-            rw [named] at start
-            cases start
-            cases path with
-            | nil => exact walk
-            | cons _ _ => exact absurd as (fun h => h)
-          · have hk : [Tree.node "pbase" [.leaf y]] = .node "pbase" [.leaf x] :: (above ++ s :: rest) := hk
-            have none_ := (List.cons.inj hk).2
-            cases above <;> cases none_
-      | none =>
-        rw [written_kept whole (by decide)] at atom
-        injection atom with _ atom
-        obtain ⟨w', l3, rfl, word, rest⟩ := List.map_eq_cons_iff.1 atom
-        obtain ⟨v, l4, rfl, same, rest⟩ := List.map_eq_cons_iff.1 rest
-        cases List.map_eq_nil_iff.1 rest
-        obtain rfl := written_word w.atoms word
-        exact ⟨_, v, rfl, by rw [← written_prod w.atoms v, same]; exact place,
-          place_back reads laws hf map here hs w is0 mem place same⟩
-    obtain ⟨w', v, rfl, isPlace, typed⟩ := key
-    have kids : m.stmt.kids = s0.stmt.kids.map fun k => if k.prod == "place" then v else k := by
-      rw [stmt]
-      unfold withRowExprs
-      rw [is0]
-      refine List.map_congr_left fun k hk => ?_
-      have found : [Tree.leaf w', v].find? (·.prod == "place") = some v := by
-        have word : ((Tree.leaf w').prod == "place") = false := (by decide : (("" : String) == "place") = false)
-        rw [List.find?_cons, word, List.find?_cons, beq_iff_eq.2 isPlace]
-      have none_ : ∀ {n : String}, letParts.contains n = true → n ≠ "place" → k.prod ≠ n := fun hn ne e =>
-        absurd (beq_iff_eq.2 e) (List.find?_eq_none.1
-          (let_alone R.derived.self is0 mem (by rw [place]; decide) hn (by rw [place]; exact ne)) k hk)
-      have c1 : ¬(k.prod == "call") = true := fun e => none_ (n := "call") (by decide) (by decide) (eq_of_beq e)
-      have c2 : ¬letRights.contains k.prod = true := fun e => by
-        have right : k.prod ∈ letRights := List.contains_iff_mem.1 e
-        exact none_ (right_part _ right) (fun e => by rw [e] at right; exact absurd right (by decide)) rfl
-      rw [ite_eq_right c1, ite_eq_right c2]
-      by_cases kind : (k.prod == "place") = true
-      · rw [ite_eq_left kind, ite_eq_left kind]
-        show ([Tree.leaf w', v].find? (·.prod == "place")).getD k = v
-        rw [found] <;> rfl
-      · rw [ite_eq_right kind, ite_eq_right kind]
-    exact types_place reads hf map here hs is0 mem place (by rw [stmt]; exact is0) kids isPlace typed
-  · obtain ⟨_, prod, whole⟩ := restored moves all (R.derived.imp fun _ h => h.fit) R.derived.self
+    obtain ⟨is, v, kids, isPlace, origin⟩ := second_place R w.atoms moves is0 mem place
+    refine types_place reads hf map here hs is0 mem place is kids isPlace ?_
+    rcases origin with same | ⟨y, rfl, held, moved⟩
+    · exact place_back reads laws hf map here hs w is0 mem place same
+    intro t u fld ht hu _
+    have named : nameTy sp f pos m rootTy y.text = some t := by
+      unfold nameTy
+      rw [held]
+      show operandTy sp f pos (heldAtom (.node "atom" [wordLeaf "move", p])) = some t
+      unfold heldAtom
+      rw [ite_eq_left moved]
+      exact ht
+    refine ⟨fun x steps held path t' u' hk below start walk => ?_, fun x above s rest _ _ _ _ _ _ _ hk => ?_⟩
+    · have hk : [Tree.node "pbase" [.leaf y]] = .node "pbase" [.leaf x] :: steps := hk
+      cases hk
+      obtain ⟨off, as⟩ := below
+      have off : held = false := off.symm
+      subst off
+      have start : nameTy sp f pos m rootTy y.text = some t' := start
+      rw [named] at start
+      cases start
+      cases path with
+      | nil => exact walk
+      | cons _ _ => exact absurd as (fun h => h)
+    · have hk : [Tree.node "pbase" [.leaf y]] = .node "pbase" [.leaf x] :: (above ++ s :: rest) := hk
+      have none_ := (List.cons.inj hk).2
+      cases above <;> cases none_
+  · have noPlace : s0.stmt.prod = "let_stmt" → ∀ k ∈ s0.stmt.kids, k.prod ≠ "place" :=
       fun is k hk place => apart ⟨is, k, hk, place⟩
-    have other : s0.stmt.prod ≠ "atom" ∧ s0.stmt.prod ≠ "callee" := by
-      constructor <;> intro is <;>
-      · unfold rowExprs at he
-        rw [is] at he
-        have he : e ∈ ([] : List Tree) := he
-        cases he
-    refine types_apart reads laws hf map here hs ⟨w.atoms, prod, ?_, .inr ⟨e, he, a, ha, moved⟩⟩ w
-      fun is k hk place => apart ⟨is, k, hk, place⟩
-    rw [← kids_back (by rw [prod]; exact other.1) (by rw [prod]; exact other.2), whole]
+    exact types_apart reads laws hf map here hs (second_back R w.atoms moves noPlace) w noPlace
 
 end Row
 

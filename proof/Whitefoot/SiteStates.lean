@@ -25,7 +25,7 @@ No invariant is read here (`siteStateParams`): a fact that rests on one, an
 inner loop's included, is not used, and a member that states one owes an
 obligation this file does not form, which counts as not proved. That is a limit
 of this reading and not [PAR-1]'s: there an invariant of a member is a fact of
-the member where it is proved again, and a local one is no obligation (#2138).
+the member where it is proved again, and a local one is no obligation (#2148).
 
 What types give is the reading of `SiteTypes.lean`, and what declarations give
 is the second whole program's (`SecondCaseState.lean`), over any source, with
@@ -80,6 +80,28 @@ def declaredRegions (src : Source) (writes : Bool) (fn x : String) : List RowReg
   | some d => if (rowEntries d).any fun e => e.writes == writes && e.mayName x then [{ path := [] }] else []
   | none => []
 
+/-- The cells by which a run of the elements of an array or of another run is
+formed [REF-4]: the elements in the order of their offsets, one slot each. -/
+def siteRunCells : TypeCells MT where
+  copy _ := false
+  dropStatus _ := .unavailable
+  fields _ := []
+  variants _ := []
+  elem t := (elementOf? t).map MT.owned
+  window _ := false
+  subscript _ := directSubscript
+  rangeKind t := (elementOf? t).map fun _ => .contiguous
+  pageSize _ := 0
+  segmentExtent _ _ _ := none
+  segmented _ := false
+  handle _ := false
+  primitive t := (elementOf? t).isNone
+  scalar
+    | .owned (.int bits signed), v => v.isInt bits signed
+    | _, _ => false
+  releaseAction _ := false
+  word := .owned (.int 64 false)
+
 /-- What chapter 11 reads of a source: the second case's types with the
 source's structs, and the effect rows the source's functions declare. -/
 def siteStateSetting (src : Source) : StateSetting :=
@@ -90,6 +112,7 @@ def siteStateSetting (src : Source) : StateSetting :=
     theorySup := ObligationProblem.sup (siteRelSetting src)
     partSteps := fieldSteps src
     partDepth := ((src.structs.map fun s => fieldDepth src (typeFuel src) (.owned (structTy s.1))).foldl max 0)
+    rangeCells := some siteRunCells
     rowPaths := declaredRegions src false
     rowWrites := fun fn => ((src.fn? fn).map (·.refParams)).getD [] |>.flatMap fun x =>
       (declaredRegions src true fn x).map (x, ·) }
@@ -285,7 +308,7 @@ def code (m : SoloMember) (fn : String) (c : SrcCode σ) : SrcCode σ :=
 def holds (m : SoloMember) (fn : String) (p : SPt) : Bool := p.fn == fn && m.region.isPrefixOf p.pos
 
 /-- This reading cannot derive an invariant or certificate of the member
-[REL-6, PAR-3], including a construction's type invariants [GRAM-13].
+[REL-6, PAR-3] (#2148), including a construction's type invariants [GRAM-13].
 Only the prelude's Bool constructors are known here to owe none. -/
 def unreadObligation (m : SoloMember) (prm : RowParams) (src : Source) (f : SourceFn) : Bool :=
   (fnPositions f).any fun p => m.region.isPrefixOf p &&

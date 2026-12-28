@@ -318,7 +318,7 @@ def slotsU8x4 : Kernel.Ty := .named (.prelude "Slots") [Ty.u8] [.lit 4] []
 -- part.
 #guard eff1Check [l3Param "window" (.param 0)] [ent .writes "window" [.part .next]] ==
   some ⟨0, .stepNotSupplied 0⟩
--- EFF-1, the sentence on a range-reference parameter (draft line 1724), no
+-- EFF-1, the sentence on a range-reference parameter, no
 -- conformance case: its run supplies its length measure and a subscript, and
 -- no capacity.
 #guard eff1Check [l3Param "r" (.run false Ty.u8) .rangeRef] [ent .reads "r" [.measure "cap"]] ==
@@ -331,8 +331,8 @@ def slotsU8x4 : Kernel.Ty := .named (.prelude "Slots") [Ty.u8] [.lit 4] []
 
 A part of a window and a page lie by the window's length, so a row names both,
 and a write entry names no measure but a window's length [EFF-1]. No
-conformance case states these; the draft's rows are those of
-`compiler/src/driver/draft_rules/tests/row_lengths.rs`. -/
+conformance case states these; the specification's rows are those of
+`compiler/src/driver/rule_tests/row_lengths.rs`. -/
 
 /-- `Segments<u8>` and `Paged<u8>`, and a window of windows. -/
 def segmentsU8 : Kernel.Ty := .named (.prelude "Segments") [Ty.u8] [] []
@@ -599,7 +599,7 @@ example : (rowApart (bnd [refP "a", valP "v"] []) (overlapAt [] ["s"]) ⟨.refPa
     rowApart (bnd [refP "a", valP "v"] []) (overlapAt [] ["s"]) ⟨.refParam "v", []⟩ ⟨.state "s", []⟩ ||
     rowApart (bnd [refP "a"] []) (overlapAt [] ["s"]) ⟨.refParam "a", [.deref]⟩ ⟨.state "s", []⟩ ||
     rowApart (bnd [refP "a"] []) (overlapAt [] ["s"]) ⟨.refParam "a", []⟩ ⟨.state "s", [.deref]⟩) = false := by decide
--- EFF-5 clause 1 and CONST-2 (draft line 1090), no conformance case: a
+-- EFF-5 clause 1 and CONST-2, no conformance case: a
 -- reference parameter the enclosing row writes beside a named constant, which
 -- no call passes to a written parameter, is apart from it.
 #guard (callCheck (calleesOf [("helper", bnd [refP "x", refP "y"] [ent .reads "y" [], ent .writes "x" []])])
@@ -649,7 +649,7 @@ def constProg (row : EffRow) : Prog FTy Clause :=
       body := some (callBody { callee := "g", args := [.ref [{ root := .constant "K", steps := [] }]] }) },
     { name := "g", boundary := bnd [refP "a"] row, body := none } ]
 
--- CONST-2 (draft line 1090), `RowApartSound`'s premise `ConstArgsUnwritten`:
+-- CONST-2, `RowApartSound`'s premise `ConstArgsUnwritten`:
 -- a call passing a named constant to a parameter its callee's row writes is
 -- found, and one passing it to a parameter the row only reads is not.
 #guard !constArgsUnwritten (constProg [ent .writes "a" []])

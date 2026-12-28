@@ -101,7 +101,14 @@ def siteTyped (src : Source) : Nat → Owned → MT → Bool
 
 /-- What the relation language reads of a source's types: the second whole
 program's, with the fields of the source's structs. -/
-def siteRelSetting (src : Source) : RelSetting := { secondCaseRelSetting with field := fun t f => fieldTy? src t f }
+def siteRelSetting (src : Source) : RelSetting :=
+  { secondCaseRelSetting with
+    field := fun t f => fieldTy? src t f
+    referent := fun t =>
+      match t with
+      | .ref (.one t) => some (MT.owned t)
+      | .ref (.run _ e) => some (MT.owned (.run false e))
+      | _ => none }
 
 /-! ## Typing -/
 
@@ -141,11 +148,14 @@ def sitePlaceTy (src : Source) (env : List (String × MT)) (p : Tree) : Option M
         if isReferentStep s then
           match t with
           | .ref (.one u) => some (MT.owned u)
+          | .ref (.run paged e) => some (MT.owned (.run paged e))
           | _ => none
         else
           match s.kids with
           | [.leaf _, .leaf f] => (fieldTy? src t f.text).map (·.2)
-          | .leaf _ :: a :: _ => if a.prod == "atom" then (arrayOf? t).map fun (e, _) => MT.owned e else none
+          | .leaf _ :: a :: more =>
+            if a.prod != "atom" then none else
+              (elementOf? t).map fun e => if hasNode more "range_tail" then MT.owned (.run false e) else MT.owned e
           | _ => none) (List.lookup x.text env)
   | _ => none
 
@@ -159,7 +169,7 @@ def siteAtomTy (src : Source) (env : List (String × MT)) (a : Tree) : Option MT
   | [.node "borrow_expr" [_, p]] =>
     (sitePlaceTy src env p).bind fun t =>
       match t with
-      | .owned t => some (MT.ref (.one t))
+      | .owned t => some (MT.ref (RefKind.ofReferent t))
       | .ref _ | .unread _ => none
   | [.leaf _, p] => sitePlaceTy src env p
   | [p] => sitePlaceTy src env p

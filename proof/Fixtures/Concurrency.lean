@@ -177,9 +177,15 @@ def markingJudges (reached : Bool) (second : String := "k") : Judges Path' :=
       | "both", "p" => [.mark second true, .call "mark" "p"]
       | "swapped", "p" => [.call "swapped" "q"]
       | "swapped", "q" => [.mark "k" true]
+      | "empty", "p" => []
+      | "alsoEmpty", "p" => [.call "empty" "p", .mark "k" true]
+      | "alsoCycle", "p" => [.mark "k" true, .call "alsoCycle" "p"]
+      | "missing", "p" => [.mark "k" true, .call "absent" "p"]
+      | "absent", "p" => [.mark "k" true]
       | "cycle", "p" => [.call "cycle" "p"]
       | _, _ => [.other],
-    callees := [("mark", "p"), ("forward", "p"), ("both", "p"), ("swapped", "p"), ("swapped", "q"), ("cycle", "p")] }
+    callees := [("mark", "p"), ("forward", "p"), ("both", "p"), ("swapped", "p"), ("swapped", "q"), ("cycle", "p"),
+      ("empty", "p"), ("alsoEmpty", "p"), ("alsoCycle", "p"), ("missing", "p")] }
 
 /-- An iteration that passes the one cell to `callee`. -/
 def callsOn (callee : String) : Member Path' :=
@@ -192,6 +198,10 @@ def callsOn (callee : String) : Member Path' :=
 -- comes back to no parameter; one that passes it on as the same one does.
 #guard (markingJudges false).loopPermits (callsOn "swapped")
 #guard !(markingJudges false).loopPermits (callsOn "cycle")
+#guard !(markingJudges false).loopPermits (callsOn "empty")
+#guard (markingJudges false).loopPermits (callsOn "alsoEmpty")
+#guard !(markingJudges false).loopPermits (callsOn "alsoCycle")
+#guard !(markingJudges false).loopPermits (callsOn "missing")
 -- A write that may change the measure read, and two marks of one cell.
 #guard !(markingJudges true).loopPermits (callsOn "mark")
 #guard !(markingJudges true).loopPermits (callsOn "forward")

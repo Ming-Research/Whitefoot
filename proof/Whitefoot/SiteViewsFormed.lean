@@ -369,20 +369,15 @@ theorem memberOf_cellsTold {prm : RowParams} {src : Source} {f : SourceFn} {oute
 
 /-! ## The judges of a source's sites -/
 
-theorem bodyAcc_congr {Q : Type} {J J' : Judges Q} (body : J.body = J'.body) :
-    ∀ (fuel : Nat) (seen : List (String × String)) (f : String) (x : ParamPart),
-      J.bodyAcc fuel seen f x = J'.bodyAcc fuel seen f x
-  | 0, _, _, _ => rfl
-  | fuel + 1, seen, f, x => by
-    unfold Judges.bodyAcc
-    rw [body]
-    simp only [bodyAcc_congr body fuel]
-
 theorem cellAcc_congr {Q : Type} {J J' : Judges Q} (identity : J.identity = J'.identity) (body : J.body = J'.body)
     (callees : J.callees = J'.callees) (serves : Serves) (uses : List Use) (i : Nat) :
     J.cellAcc serves uses i = J'.cellAcc serves uses i := by
+  have same : J.bodyAcc = J'.bodyAcc := by
+    funext roots
+    unfold Judges.bodyAcc
+    rw [body, callees]
   unfold Judges.cellAcc
-  simp only [identity, callees, bodyAcc_congr body]
+  simp only [identity, same]
 
 /-- The judges of a source's sites accumulate alike, whichever members and
 certificates they are given. -/
