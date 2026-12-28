@@ -60,7 +60,9 @@ theorem exchange_completed {R : Reader} {src : SourceProgram} {env : Env} {start
       made' (kept' _) (fun z hz cover => (both z hz cover).1) (fun z hz cover => (both z hz cover).2)
       safe (through out reads both)
   refine ⟨b, final, reads.append taken, store, ?_, ?_⟩
-  · simpa only [List.append_assoc] using validOn_after valid after
+  · have all := validOn_after valid after
+    simp only [List.append_assoc] at all ⊢
+    exact all
   · intro z hz _
     refine ⟨(value z hz).1, fun t known => ?_⟩
     cases Option.some.inj (unit.1.symm.trans known)
