@@ -440,6 +440,7 @@ impl<'f> State<'f> {
     }
 
     /// How many values the state interned.
+    #[cfg(test)]
     pub(crate) fn value_count(&self) -> usize {
         self.values.nodes().len()
     }

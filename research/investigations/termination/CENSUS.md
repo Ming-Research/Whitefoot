@@ -375,6 +375,45 @@ substitutions, identical proof contexts or interchangeable proofs across
 revisions. There was no site with multiple distinct recorded answers
 on either side.
 
+### Which obligations match across revisions?
+
+The 213 agreements above compare source positions. Only **three** pass
+the stricter comparison in [strict.tsv](strict.tsv). Each row gives the
+site, first classification reached, instance counts and query key counts
+(historical then switched in each pair). The 718 sites cover 801 and 213
+instance occurrences and 1,118 and 228 query keys respectively.
+
+* 505 sites occur only in the historical graph.
+* 8 lack stable binding evidence, including unresolved instance names
+  or a missing unique concrete signature.
+* 163 differ in recorded parameter signatures and 39 in query contexts.
+  Internal identifiers are retained, so even a renumbering can prevent
+  a match. These are coverage gaps.
+* All six paired queries agree. Halo's `compile.int2fb` L0 has zero
+  strict directions in two queries. `lex.numeral_valid` L1 has one in
+  three and L2 one in one. No recursive transfer passed these filters.
+  This evidence cannot establish equivalence for the remaining sites.
+
+The comparison requires no recorded local prerequisite gap, a unique
+pairing of concrete caller and applicable callee symbols with their
+ordered function arguments, equal parameter modes and types, and equal
+edges. Each coordinate and program point must have one observation on
+each side. Before comparing directions we compare SHA-256 digests of
+the recorded point, operand IDs, point and edge facts and every interned
+value node with its type and range. Withholding a prerequisite, changing
+a binding or changing the facts independently excluded the matched
+`int2fb` row.
+
+To reproduce, follow the [extraction workflow](https://github.com/Ming-Research/Whitefoot/blob/2b2a693c0035a3743eddb01539d79e2728d24f99/.github/workflows/tmp-termination.yml)
+through both uploads. The [extraction run](https://github.com/Ming-Research/Whitefoot/actions/runs/52201349251)
+produced both files but a separate control used noncanonical empty loop
+syntax. The [successful rerun](https://github.com/Ming-Research/Whitefoot/actions/runs/52204493846)
+used multiline blocks and reused those files. Run the
+[classifier](https://github.com/Ming-Research/Whitefoot/blob/1fcfcc59232a5dfde9e6b452fd2c05b34fefee2c/.github/termination-match.py)
+with `compare old.json new.json` in the trial environment. Keep the
+tab-separated STRICT rows without their first field. The repeated
+PAIRED line selects the mutation control and contributes no extra row.
+
 ### What the controls establish
 
 The observer builds a fresh state for the candidate queries after the
@@ -394,16 +433,29 @@ observed a contradictory input in deque_rebase. A failed supplied
 measure remains failed even when another reason marks the function.
 The scalar policy omits unsuccessful attempts.
 
+The [joint controls](https://github.com/Ming-Research/Whitefoot/blob/1fcfcc59232a5dfde9e6b452fd2c05b34fefee2c/.github/termination-controls.py)
+exercise the [final decision](https://github.com/Ming-Research/Whitefoot/blob/1fcfcc59232a5dfde9e6b452fd2c05b34fefee2c/.github/termination-decision.py)
+separately from scalar selection. In `work`, an empty loop L0 when
+`n == 0_u64` independently marks the function. A second empty loop L1
+keeps the mark with no error when unmeasured. Supplying unchanged
+`n` at L1 keeps the mark and reports Refuted there. Both ordinary
+checks accept. The same decision retains Open, unavailable and
+Contradictory for the three exceptional queries above. Even Proved
+with a missing prerequisite yields premise-gap. An empty answer list
+yields no-answer.
+
 The graph reconciles resolved calls with body inventories, then computes
 the least set of marks by following users from unmeasured sites. Binding
 an actual constrains its formal, while a call through it constrains the
 caller. Removing the service start loses the mark on main. A detached
 cycle without a cause contributes nothing. The callback clients have
 the same nondecreasing apply edge, but only the recursive client puts
-it on a cycle. The decreasing pair succeeds in both. For the unrestricted
-single integer formal, n and n+3 disagree even at zero. The control
-compares the ordinal and offset directly. This is a restricted equality
-test, not a general formal implication procedure. Composition uses
+it on a cycle. In both clients the resolved binding of slot 0 of
+`library.apply_smaller` to `visit_smaller` has two proved transfers.
+Holding both results fixed, formal n and actual n confirm the binding.
+Changing only the proposed actual to n+3 gives boundary-failure at
+that binding. Zero witnesses the difference. This test compares a
+single integer parameter ordinal and offset. Composition uses
 actual transfers rather than CALL-6's summary reach.
 
 The structural controls trace entry paths through payloads and moves.
@@ -447,8 +499,14 @@ coordinate cannot reverse descent.
 | Supplied function reads more than formal | FN-4 uncovered | Widen the formal and forwarding contract together, recheck binding and users |
 | Widened interface with aliasing client | EFF-5 overlap even on ordinary widened source | Widening alone fails. Drop the redundant coordinate before changing callers |
 
-Successful pairs compare declared effects. Removing an expected caller
-or read fails the completeness control. These are constructed boundary
+Successful pairs compare declared effects. The original graph defines
+the required transfers independently of replay with the extra read.
+The separate-object replay covers the outside call and self call.
+The widened formal replay covers the outside call to apply, formal
+call, binding and self call. Both complete sets confirm. Removing one
+result at a time while retaining the read, proved descent and every
+other success yields missing-boundary in all six trials. None qualifies
+as an annotation-only repair. These are constructed boundary
 examples. They count no real program as needing a rewrite. The trial
 does not decide arbitrary indexed path separation, prove every structural
 origin, or synthesize annotations for unobserved generic instances.
