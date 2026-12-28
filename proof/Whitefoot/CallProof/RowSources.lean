@@ -273,7 +273,7 @@ theorem passed_in (h : PassedTo c env r ms p A t q) {t' : Nat} (le : t' ≤ t) {
     (hy : y ∈ (ms t').strands) (hh : fr ∈ y.frames) (from_ : BegunFrom c env ms p A fr.act) {fn : String} {i : Nat}
     (site : r.site fr.point = some (fn, i)) {S : Store}
     (how : S = (ms t').store ∨ ∃ n, rowStoreBefore c (ms t') y fr n = some S) :
-    PassedIn (r.states fn i).opened S fr.act q := by
+    PassedIn (r.states fn i).openedNames S fr.act q := by
   rcases h.2 with ⟨d, x, root, no⟩ | ⟨o, root, op, _⟩
   · exact .inl ⟨d, x, root, fun e => no (e ▸ from_)⟩
   · exact .inr ⟨o, root, fun k => op ⟨t', y, fr, fn, i, S, le, hy, hh, from_, site, how, k⟩⟩
