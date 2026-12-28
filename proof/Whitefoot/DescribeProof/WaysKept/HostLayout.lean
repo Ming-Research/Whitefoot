@@ -31,13 +31,13 @@ private theorem listed_apart {ps : List Place} {p q : Place}
   | nil => cases hp
   | cons a ps ih =>
     obtain ⟨first, rest⟩ := List.pairwise_cons.mp apart
-    rcases List.mem_cons.mp hp with rfl | hp
+    rcases List.mem_cons.mp hp with rfl | pTail
     · exact first q ((List.mem_cons.mp hq).resolve_left (Ne.symm ne))
-    rcases List.mem_cons.mp hq with rfl | hq
+    rcases List.mem_cons.mp hq with rfl | qTail
     · unfold Place.overlaps
       rw [Bool.or_comm]
-      exact first p hp
-    exact ih rest hp hq
+      exact first p pTail
+    exact ih rest pTail qTail
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
   {w : Witness R} {permits : HostPermits}
