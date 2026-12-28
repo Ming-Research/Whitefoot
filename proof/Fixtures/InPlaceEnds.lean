@@ -105,9 +105,9 @@ def payload (at_ : Nat) : String := s!"v@[{at_}, 0]"
 -- Where the target reads nothing, the binding ends as well.
 #guard ended whole [2, 0, 0] == [([payload 2], [])]
 -- A subscript past the range stops the row in the target, once the call has given
--- its value. The read is an act after the call: such rows are those of
--- `InPlaceTargetsReachSites`.
-#guard stopped (inRange 3) [4, 0, 0] == [("set_stmt", some false, true, true, [payload 4])]
+-- its value. The reads of the range and of the offset are acts after the call:
+-- such rows are those of `InPlaceTargetsReachSites`.
+#guard stopped (inRange 3) [4, 0, 0] == [("set_stmt", some false, true, true, ["part@[3]", payload 4])]
 #guard stopped (inRange 1) [4, 0, 0] == []
 -- The runs agree with their code at each arrival: the check reads no arrival
 -- inside a row.

@@ -314,7 +314,6 @@ theorem row_exits (reads : R.Reads src) (hf : fn ∈ (R.source src).fns) (stands
     · split at he
       · refine stays ?_ he
         refine continues_map _ (fun e1 => ?_) (stmtEdges_continue _ _ _ _ _ ret' passed)
-        dsimp only
         split <;> rfl
       · exact stays (stmtEdges_continue _ _ _ _ _ ret' passed) he
 

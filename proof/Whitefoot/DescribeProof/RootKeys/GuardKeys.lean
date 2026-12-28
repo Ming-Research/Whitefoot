@@ -218,8 +218,9 @@ theorem guard_suffix (laws : StateLaws σ) (wf : WF st) (plain : st.formal? (ref
       obtain ⟨hv, held⟩ := guard_pair laws wf plain one two a a1 a2 prior
       have held' : NoKeys r _ mid2 := fun ver hver w hw =>
         held ver hver w (FormsProof.fromAct_mono comes (comes' w hw))
-      exact after_open laws (RootTypes.perform_wf laws (RootTypes.perform_wf laws wf one) two)
-        held' ok leaves (fun _ => ⟨_, hv⟩) e' more last
+      have wf' := RootTypes.perform_wf laws (RootTypes.perform_wf laws wf one) two
+      have none_ := after_open laws wf' held' ok leaves (fun _ => ⟨_, hv⟩) e' more last
+      exact none_
 
 theorem Binds.noKeys (laws : StateLaws σ) (wf : WF st) (binds : Binds r acts)
     (plain : ∀ xs ys, acts = xs ++ ys → (st.applyAll xs).formal? (referentName r) = none)
