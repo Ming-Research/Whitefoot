@@ -27,11 +27,11 @@ private theorem row_empty (st : State σ) (args : List String) (op x : String) (
     all_goals
       unfold exactRowFacts at mem
       split at mem <;> simp only [List.mem_singleton, List.not_mem_nil] at mem <;>
-        first | contradiction | subst r; rfl
+        first | contradiction | (subst r; rename_i eq; cases eq <;> rfl)
   | [] | [_] | _ :: _ :: _ :: _ =>
     simp only [List.map_cons, List.map_nil] at mem
     unfold exactRowFacts at mem
-    split at mem <;> cases mem
+    split at mem <;> first | contradiction | (rename_i eq; cases eq)
 
 theorem row (cells : SourceCells σ) (s : State σ) (name op : String) (args : List String) (ty : σ.Ty) :
     NoDemand s (s.applyRow name op args ty) := by
@@ -39,8 +39,7 @@ theorem row (cells : SourceCells σ) (s : State σ) (name op : String) (args : L
   dsimp only
   split
   · exact same (alias_facts _ _ _)
-  · dsimp only
-    rw [cells.rows]
+  · rw [cells.rows]
     refine foldl_inv (NoDemand s) _ ?_ _ (value _ _ _ _)
     rintro t ⟨r,i⟩ mem old
     exact old.trans (fact _ _ _ _ _ (row_empty _ _ _ _ _ (mem_of_mem_zipIdx mem)))
@@ -50,8 +49,7 @@ theorem measure (cells : SourceCells σ) (s : State σ) (name x m : String) :
   unfold State.measureOf
   dsimp only
   split
-  · dsimp only
-    refine foldl_inv (NoDemand s) _ ?_ _ (addSame _ _ _ _)
+  · refine foldl_inv (NoDemand s) _ ?_ _ (addSame _ _ _ _)
     rintro t ⟨r,i⟩ mem old
     exact old.trans (fact _ _ _ _ _ (cells.measures _ _ _ _ r (mem_of_mem_zipIdx mem)))
   · exact refl _
@@ -77,8 +75,10 @@ private theorem extent (s : State σ) (x hi lo : String) :
 theorem range (s : State σ) (x len root : String) (path : SPath) (ty : σ.Ty)
     (sel : Capture) {e : Term} (shape : sourceShape (Act.formRange (σ := σ) x len root path ty sel e) = true) :
     NoDemand s (s.perform (.formRange x len root path ty sel e)) := by
-  unfold sourceShape at shape
-  split at shape <;> try contradiction
+  cases e <;> try exact False.elim (Bool.false_ne_true shape)
+  rename_i a b
+  cases a <;> try exact False.elim (Bool.false_ne_true shape)
+  cases b <;> try exact False.elim (Bool.false_ne_true shape)
   rw [State.perform]
   unfold State.formRange
   split
@@ -88,8 +88,10 @@ theorem range (s : State σ) (x len root : String) (path : SPath) (ty : σ.Ty)
 theorem slice (s : State σ) (x len ref : String) (mode : RangeMode) (lo hi : String) (ty : σ.Ty)
     {e : Term} (shape : sourceShape (Act.slice (σ := σ) x len ref mode lo hi ty e) = true) :
     NoDemand s (s.perform (.slice x len ref mode lo hi ty e)) := by
-  unfold sourceShape at shape
-  split at shape <;> try contradiction
+  cases e <;> try exact False.elim (Bool.false_ne_true shape)
+  rename_i a b
+  cases a <;> try exact False.elim (Bool.false_ne_true shape)
+  cases b <;> try exact False.elim (Bool.false_ne_true shape)
   rw [State.perform]
   unfold State.slice
   exact ((value s _ _ _).trans (value _ _ _ _)).trans (fact _ _ _ _ _ (extent s _ _ _))
@@ -112,7 +114,6 @@ theorem stated (s : State σ) (fuel : Nat) (x : String) :
   | zero => rfl
   | succ n ih =>
     rw [State.statedBy]
-    dsimp only
     split
     · split
       · unfold State.termOf

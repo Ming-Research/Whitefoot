@@ -19,7 +19,6 @@ private theorem atomic_names (laws : StateLaws σ) (ty : σ.Ty) (x : String) (c 
   have shape := shaped_of_formed laws (Option.isNone_iff_eq_none.mp ok)
   generalize σ.carriedClause c = pair at checked shape
   obtain ⟨binder,cl⟩ := pair
-  dsimp only at checked shape
   cases cl with
   | range => cases (checkedValues_stable checked).1
   | rel rel =>
@@ -27,7 +26,8 @@ private theorem atomic_names (laws : StateLaws σ) (ty : σ.Ty) (x : String) (c 
     · intro u hu ordinary
       have valid := checked_reads checked u hu
       simp only [ReadUse.mapped, ordinary] at valid ⊢
-      split <;> simp_all
+      by_cases same : u.root == binder <;> simp [same] at valid ⊢
+      exact valid
     · intro u _ sel _ y hy
       obtain ⟨entry,he⟩ := Option.isSome_iff_exists.mp sel
       cases entry <;> simp [ReadUse.mapped, he] at hy
