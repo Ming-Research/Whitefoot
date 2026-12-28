@@ -50,6 +50,44 @@ private theorem off_run_leave {σ : StateSetting} {prm : RowParams} {sp : Source
   · unfold leavePhase
     omega
 
+/-- Use the actual table entry or back edge. A transfer alone could also
+come from the separate list of start arguments. -/
+theorem listed_kept {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (reads : R.Reads src)
+    {p : SPt} {st : State (R.setting src)} {acts : List (Act (R.setting src))}
+    (state : R.stateAt src p = some st)
+    (found : Listed (R.symbolic src).table (R.symbolic src).nexts (p, acts)) :
+    st.temporariesKept [] acts = true := by
+  have nodup := table_nodup R src reads
+  have fed := table_fed R src accepts reads
+  have nexts := nexts_listed R src reads
+  have formed := acceptedCodeFormed R src accepts reads
+  have order : (R.symbolic src).order = topo (R.symbolic src).table := rfl
+  unfold Reader.stateAt at state
+  generalize R.symbolic src = c at nodup fed nexts formed order state found
+  have kept : ∀ q ∈ c.order, (p, acts) ∈ (SymCode.into c q).edges ++ SymCode.nextInputs c q →
+      st.temporariesKept [] acts = true := by
+    intro q hq mem
+    have ok := formed.2 q hq
+    simp only [SymCode.formedAt, SymCode.temporariesKept, Bool.and_eq_true] at ok
+    have one := List.all_eq_true.mp ok.1.2.1.1 _ mem
+    simpa only [state, Option.all_some] using one
+  have ordered : ∀ x ∈ c.table, x.1 ∈ c.order := fun x hx => by
+    rw [order]
+    exact (topo_spec c.table nodup).2.2.2 x hx fun d hd => order ▸ fed x hx d hd
+  rcases found with ⟨⟨q, i⟩, mem, hit⟩ | ⟨⟨q, ins⟩, mem, hit⟩
+  · apply kept q (ordered _ mem)
+    rw [into_entry nodup mem]
+    exact List.mem_append_left _ (by cases i <;> exact hit)
+  · obtain ⟨y, hy, eq⟩ := List.mem_map.mp (nexts.subset (List.mem_map.mpr ⟨_, mem, rfl⟩))
+    have same : y.1 = q := eq
+    apply kept q (same ▸ ordered y hy)
+    have inputs : SymCode.nextInputs c q = ins := by
+      change (c.nexts.lookup q).getD [] = ins
+      rw [lookup_entry c.nexts (nexts.nodup nodup) mem]
+      rfl
+    rw [inputs]
+    exact List.mem_append_right _ hit
+
 end DescribeProof.Formed
 
 namespace FormsProof
@@ -290,10 +328,11 @@ theorem listed (h : Here R src m prior s f strand fn s0 st0 inputs) (accepts : R
   have own := (Formed.edge_at _ _ _ g mem).1
   rw [at_] at coded own
   refine ⟨List.ne_nil_of_mem own, fun e' he' => ?_, at_ ▸ Listed.source_position _ _ _ g mem⟩
-  obtain ⟨acts, begins, transfer⟩ := coded e' he'
+  obtain ⟨acts, begins, listed, transfer⟩ := coded e' he'
   have from_ : e'.src = f.point := ((Formed.symEdges_fine _ _ _).2.1 e' he').1
   rw [from_, h.state] at transfer
-  exact ⟨acts, begins, transfer⟩
+  rw [from_] at listed
+  exact ⟨acts, begins, Formed.listed_kept accepts reads h.state listed, transfer⟩
 
 end Here
 

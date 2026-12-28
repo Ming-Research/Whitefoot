@@ -337,9 +337,9 @@ theorem interval_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.ran
     congrArg (fun k => b.below (Layout.slotPath k)) ((laws.2 hkind).2 hd cp j)⟩
 
 theorem selectionAt_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.rangeCells = some tc) {s : Store}
-    {b : Place} {ty : σ.Ty} {memo : List (String × Option Held)} {c : Capture} {g : Held}
+    {b : Place} {ty : σ.Ty} {memo : List (String × Option Held)} {c : Capture} {g : Held} {keys : List Place}
     (hval : c.parent? = none → ∃ w, σ.typed w ty = true)
-    (h : selectionAt tc s b ty (contentIn memo) c = some g) :
+    (h : selectionAt tc s b ty (contentIn memo) c keys = some g) :
     ∃ b' es ks, g = .range b' es ks ∧ SelectedRun σ memo b ty c b' es := by
   have laws := hl.run_slots tc ty hcells
   unfold selectionAt at h
@@ -581,7 +581,8 @@ theorem rangeAt_parts {st : State σ} {v : SValuation} {a : ArrivalAt σ} {name 
       ((st.tyOf ver).bind fun t => pathTy σ t (path.canonical st.canon)) = some baseTy ∧ a.place root = some p ∧
       rootSource st a root = some source ∧
       runBase σ st v a ver p source (path.canonical st.canon) = some b ∧
-      selectionAt tc a.store b baseTy (contentIn (evalAll σ v st)) (selector.canonical st.canon) = some g ∧
+      selectionAt tc a.store b baseTy (contentIn (evalAll σ v st)) (selector.canonical st.canon) source.selectors =
+        some g ∧
       v.own name = some g ∧ ∃ target el, σ.referent ty = some target ∧ σ.element target = some el ∧
         captureTyped σ target (selector.canonical st.canon).mode? a.store b g = true := by
   unfold rangeAt at h

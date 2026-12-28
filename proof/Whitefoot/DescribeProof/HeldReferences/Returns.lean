@@ -33,13 +33,32 @@ def Survives (P : Prop) (S : State σ) (v : SValuation) (a b : ArrivalAt σ)
 /-- A binding of the caller that still holds a valid reference was
 valid at the end of argument evaluation. -/
 def ValidBefore (S : State σ) (a b : ArrivalAt σ) : Prop :=
-  ∀ r ver p, (r, ver) ∈ S.roots → referentBinding r = none → a.place r = some p →
+  ∀ r ver p (g : Held), (r, ver) ∈ S.roots → referentBinding r = none → a.place r = some p →
+    a.store.get? p = some g → g.targets.isSome = true →
     σ.refValid b.history p.root = true → σ.refValid a.history p.root = true
+
+theorem ValidBefore.known {S : State σ} {v : SValuation} {a b : ArrivalAt σ} {A : Place → σ.Ty → Prop}
+    (prior : ValidBefore S a b) (cover : CoversUnder σ S a v) (al : Alive σ S v a A)
+    {r ver : String} {p : Place} {g : Held} {t ty : σ.Ty}
+    (mem : (r, ver) ∈ S.roots) (own : referentBinding r = none) (at_ : a.place r = some p)
+    (content : contentIn (evalAll σ v S) ver = some g) (typed : S.tyOf ver = some t)
+    (ref : σ.referent t = some ty) (known : S.placesKnown ver = true)
+    (valid : σ.refValid b.history p.root = true) : σ.refValid a.history p.root = true := by
+  have refers : (σ.referent t).isSome = true := by rw [ref]; rfl
+  cases formal : S.formal? r with
+  | some f =>
+    rw [al.clean r ver t mem (.inl (by rw [formal]; rfl)) typed refers] at known
+    cases known
+  | none =>
+    refine prior r ver p g mem own at_ ((ordinary_held cover mem formal at_).1.trans content) ?_ valid
+    cases g with
+    | owned w => exact False.elim (al.refers r ver t mem typed refers known w content)
+    | ref | range => rfl
 
 /-- The argument valuation still describes the types of surviving
 bindings in the returned store, before changing version names. -/
 theorem Survives.typed {S : State σ} {v : SValuation} {a b : ArrivalAt σ} {A : Place → σ.Ty → Prop}
-    (kept : Survives P S v a b A) (al : Alive σ S v a A) (place : b.place = a.place)
+    (kept : Survives P S v a b A) (cover : CoversUnder σ S a v) (al : Alive σ S v a A) (place : b.place = a.place)
     (prior : ValidBefore S a b) (hp : P) : TypedAt S v b := by
   intro r ver p g t ty mem at_ valid content typed ref known
   rw [place] at at_
@@ -48,7 +67,7 @@ theorem Survives.typed {S : State σ} {v : SValuation} {a b : ArrivalAt σ} {A :
     rw [al.clean r ver t mem (.inr (by rw [own]; rfl)) typed (by rw [ref]; rfl)] at known
     cases known
   | none =>
-    have before := prior r ver p mem own at_ valid
+    have before := prior.known cover al mem own at_ content typed ref known valid
     exact (kept r ver p g t ty mem at_ before valid content typed ref known).2.1 hp
 
 /-- A call's new versions cannot provide a known target. Every binding
@@ -112,11 +131,15 @@ theorem restore_places {S : State σ} {v : SValuation} {a b : ArrivalAt σ} {A :
     rw [place, entry] at capture
     have root := mem_of_lookup _ entered
     obtain ⟨own, ordinary⟩ := al.own r d hd
-    have before := prior _ _ p root ordinary at_ valid
     have content : contentIn (evalAll σ v S) (entryVerName d.parameter) = some g := by
       rw [← (ordinary_held cover root own at_).2 (has_of_isVer (wf_rootVer wf _ root))]
       rw [at_] at capture
       exact capture
+    have targets : g.targets.isSome = true := by
+      cases g with
+      | owned w => cases hx
+      | ref | range => rfl
+    have before := prior _ _ p g root ordinary at_ ((ordinary_held cover root own at_).1.trans content) targets valid
     obtain ⟨spot, word⟩ := al.passed r ver d p g t mem hd entered at_ before capture typed x hx
     have same := tags _ _ p g root own ordinary at_ before valid content _ (places_held hx)
     obtain ⟨now, back⟩ := placed_return same spot
@@ -128,7 +151,7 @@ theorem restore_places {S : State σ} {v : SValuation} {a b : ArrivalAt σ} {A :
       rw [al.clean r ver t mem (.inr (by rw [own]; rfl)) typed (by rw [ref]; rfl)] at known
       cases known
     | none =>
-      have before := prior r ver p mem own at_ valid
+      have before := prior.known cover al mem own at_ content typed ref known valid
       obtain ⟨⟨tg, one, was, now⟩, _, same⟩ := kept r ver p g t ty mem at_ before valid content typed ref known
       refine ⟨tg, one, settled_return was now same (anchor_tags was.at_ same ?_)⟩
       rintro base ks rfl
@@ -228,29 +251,6 @@ theorem alive_call (laws : StateLaws σ) {S : State σ} {info : CallInfo σ} {v 
     obtain ⟨k, prior, _⟩ := older s z other
     rw [formal] at own hd
     exact al.apart r y t s k p u old own (ty.trans typed) ref prior hd at_ there
-
-/-- Calls with no reference arguments preserve the caller's places.
-The return may nevertheless have a different history. -/
-theorem resume_values (laws : StateLaws σ) {S : State σ} {info : CallInfo σ} {v w : SValuation}
-    {a b : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
-    {A : Place → σ.Ty → Prop} (wf : S.WellFormed = true) (formed : info.formedIn S = true)
-    (refs : info.refs = []) (back : CallReturned σ S info v a b params result)
-    (cover : CoversUnder σ S a v) (al : Alive σ S v a A)
-    (valid : ValidBefore S a b) (inputs : KeepsInputs S v w)
-    (after : CoversUnder σ (callContinuation σ S info) b w) :
-    Alive σ (callContinuation σ S info) w b A := by
-  have quiet := callContinuation_quiet laws (wellFormed_iff.1 wf) formed
-  rw [callValued_values refs] at quiet
-  have well := quiet.2.wellFormed
-  obtain ⟨⟨entry, place, took, _⟩, _, unchanged, _⟩ := back
-  have old := alive_same wf well quiet.1.adds.nodes quiet.1.roots quiet.1.formal? inputs
-    (after.1.trans (took.trans cover.1.symm)) (after.2.1.trans (place.trans cover.2.1.symm)) cover al
-  refine alive_settled after entry place (shared_of_get ?_) ?_ old
-  · intro y _
-    exact (unchanged y (by rw [InPlaceCalls.writes_none refs]; intro x hx; cases hx)).symm
-  · intro r ver p mem
-    rw [quiet.1.roots] at mem
-    exact valid r ver p mem
 
 /-- A row attributed to the selected root rules out a read-only
 argument. Keep the type of each argument place, even when the row
@@ -387,15 +387,13 @@ def ReturningValidity (R : Reader) (src : SourceProgram) (ms : List (Machine Sou
     ActsTaken (R.setting src) S pre a a1 inputs args →
     ∀ v, args v → CoversUnder (R.setting src) (S.applyAll pre) a1 v → ValidBefore (S.applyAll pre) a1 a2
 
-/-- The remaining case for calls with reference parameters is the
-base of an empty range surviving the call. -/
+/-- An empty range retains its base across a call. -/
 def ReturningEmptyTags (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt)) : Prop :=
   ∀ s act p q a a1 args a2, R.CallEnded src s act ms p q a a1 args a2 →
     ∀ pre info post S, SymCode.into (R.symbolic src) q = .continuation p pre info post →
     R.stateAt src p = some S → ∀ inputs, R.Traced src s act ms p a inputs →
     ActsTaken (R.setting src) S pre a a1 inputs args →
     let T := S.applyAll pre
-    info.refs ≠ [] → ValidBefore T a1 a2 →
     ∀ params result v w A, args v → CallReturned (R.setting src) T info v a1 a2 params result →
     ReturnArgs (R.setting src) T info v params → ResultEntry (R.setting src) info result →
     CoversUnder (R.setting src) T a1 v → Alive (R.setting src) T v a1 A →
@@ -425,7 +423,7 @@ theorem returning_empty_tags {w : Witness R} {permits : HostPermits} {received :
     ReturningEmptyTags R src ms := by
   intro s act p q a a1 args a2 ended pre info post S into state inputs _ taken
   dsimp only
-  intro _ _ params result v u A hv back _ _ cover al _ _ _
+  intro params result v u A hv back _ _ cover al _ _ _
   intro r ver x base ks t ty mem own at_ valid still content typed ref known d above _
   have binding := call_binding h.reads ended into taken ⟨v, hv, cover⟩ own
   obtain rfl := Option.some.inj (at_.symm.trans binding)
@@ -480,10 +478,8 @@ theorem return_points {w : Witness R} {permits : HostPermits} {received : start.
     obtain ⟨A, al, kept⟩ := survives_call ways trace actual ended into at_ hv cv binding startAt
     obtain ⟨callBack, given⟩ := returned v hv cv
     have valid := validity s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken v hv cv
-    refine ⟨?_, fun hp => typed_call laws grown call keeps (kept.typed al callBack.1.2.1 valid hp)⟩
-    by_cases refs : info.refs = []
-    · exact ⟨A, resume_values laws grown call refs callBack cv al valid keeps cu⟩
-    have empty := resume s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken refs valid
+    refine ⟨?_, fun hp => typed_call laws grown call keeps (kept.typed cv al callBack.1.2.1 valid hp)⟩
+    have empty := resume s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken
       params result v u A hv callBack given entry cv al keeps hu cu
     have restored := restore_places grown cv al callBack.1.1 callBack.1.2.1 valid kept empty
       (fun r x z g root formal own place before still content => by
