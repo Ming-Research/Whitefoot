@@ -578,6 +578,31 @@ theorem goto_step {C P : Type} [Code C P] {c : C} {n n1 : Machine P} {s : Strand
   rw [ExitOthers.commit_strand?]
   exact FrameStep.strand?_setStrand_self _ (y := strand) sid kept
 
+/-- After a row that joins the contexts its activation started the strand waits
+for them, to go on at a point, and owes nothing; the machine has the row's store
+and records. -/
+theorem join_step {C P : Type} [Code C P] {c : C} {n n1 : Machine P} {s : StrandId} {g : Frame P}
+    {strand : Strand P} {store : Store} {events : List RowEvent} {next : P} (ready : Ready n s g)
+    (running : n.strand? s = some strand)
+    (row : execRow strand.reach (Code.rowAt c g.point g.act) n.store [] = .ok store events (.join next))
+    (step : stepBy c env n s = some n1) :
+    ∃ st1 callers, n1.strand? s = some st1 ∧ st1.mode = .joining g.children [] next ∧
+      st1.frames = { g with children := [] } :: callers ∧ st1.pending = [] ∧ n1.store = store ∧
+      n1.trace = (n.afterRow s store events).trace := by
+  obtain ⟨sid, mode, pending, callers, eff, N, es, raw, rfl⟩ := row_step ready running row step
+  simp only [applyControl] at raw
+  injection raw with raw _
+  subst raw
+  have kept : (n.afterRow s store events).strand? s = some strand := by
+    unfold Machine.strand?
+    rw [Machine.afterRow_strands]
+    exact running
+  refine ⟨{ strand with
+      steps := strand.steps + 1, mode := .joining g.children [] next, frames := { g with children := [] } :: callers },
+    callers, ?_, rfl, rfl, pending, Machine.afterRow_store n s store events, rfl⟩
+  rw [ExitOthers.commit_strand?]
+  exact FrameStep.strand?_setStrand_self _ (y := strand) sid kept
+
 /-- The first machine after a row that ends scopes or leaves releases: the
 strand runs in the activation still, its store is the row's, its trace has the
 row's events and then the end of the scopes, and it owes the releases. -/
