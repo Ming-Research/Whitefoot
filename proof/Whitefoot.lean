@@ -1550,6 +1550,7 @@ import Whitefoot.DescribeProof.ReferencesSelect.Leads
 import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
 import Whitefoot.DescribeProof.Walks
 import Whitefoot.DescribeProof.Forms.Walks
+import Whitefoot.DescribeProof.Forms.ArgumentPlaces
 import Whitefoot.DescribeProof.Forms.ArgumentPrefix
 import Whitefoot.DescribeProof.Forms.Writing
 import Whitefoot.DescribeProof.Forms.Counted
