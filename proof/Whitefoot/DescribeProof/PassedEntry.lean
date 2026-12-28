@@ -62,10 +62,11 @@ theorem passed_entry (h : DescribePremises w permits src env start received)
   obtain ⟨pt', enters', at_, given, _⟩ := owed_row h.accepts h.reads plain state listed ran enters.passes
   have eq := enters'.unique enters
   subst pt'
+  have readyRow := ready
   obtain ⟨-, _, there, -, -, -, callers, frames⟩ := ready
   obtain rfl := Option.some.inj (there.symm.trans found)
   have row : RanRow (R.started src start received) m s _ f callers store events c :=
-    ⟨ready, there, frames, ran⟩
+    ⟨readyRow, there, frames, ran⟩
   obtain ⟨_, _, _, real⟩ := row.realized h free reach
   obtain ⟨i, node, names⟩ := entering_names enters real
   have source : ∀ fn, (R.layout src).supplied pt ≠ some fn := by
@@ -101,5 +102,63 @@ theorem passed_entry (h : DescribePremises w permits src env start received)
       · exact (source _ marker).elim
     · rintro rfl
       exact .inl ⟨g, mem, point, name, lookup⟩
+
+private theorem lookup_range (x : String) (xs : List (String × RangeMode)) :
+    (xs.lookup x).isSome = xs.any (·.1 == x) := by
+  induction xs with
+  | nil => rfl
+  | cons y ys ih =>
+    rcases y with ⟨name, mode⟩
+    by_cases eq : name = x
+    · subst name
+      simp [List.lookup]
+    · simp [List.lookup, eq, Ne.symm eq, ih]
+
+/-- The range bit in the state and in the chapter 9 parameter comes from
+the same declaration. Chapter 7 records the referent type in either case. -/
+theorem passed_parameter (h : DescribePremises w permits src env start received)
+    {i : Nat} {b : Body R.BodyTy} (body : (R.bodies src)[i]? = some b)
+    (distinct : b.boundNames.Nodup)
+    {g : SourceFn} (mem : g ∈ (R.source src).fns) (name : g.name = w.views.name i)
+    (node : w.nodeOf (entryOf g) = some (i, 0))
+    {sig : EntrySig (R.setting src)} (entry : (R.stateParams src).entry g = some sig)
+    {info : CallInfo (R.setting src)} (entered : EntryFrame.Entered sig info)
+    {x : String} {ty rty : (R.setting src).Ty} (param : (x, ty) ∈ info.ctx.params)
+    (refers : (R.setting src).referent ty = some rty) :
+    ∃ boundary p, boundaryOf (R.functions src) g.name = some boundary ∧ p ∈ boundary.params ∧
+      p.name = x ∧ (x, p.type, BindMode.ref) ∈ b.params ∧ R.ownType src rty = some p.type ∧
+      (sig.ranges.lookup x).isSome = (p.mode == .rangeRef) := by
+  letI := R.bodyTypes src
+  obtain ⟨boundary, of_name, params, _⟩ := ViewsProof.body_view h.ownership.views.agree body
+  have of_g : boundaryOf (R.functions src) g.name = some boundary := by rw [name]; exact of_name
+  obtain ⟨_, reading⟩ := h.callsRead
+  obtain ⟨_, same, agree, _⟩ := stateCallsAgree h.reads reading mem of_g
+  cases Option.some.inj (same.symm.trans entry)
+  rw [← entered.params] at param
+  obtain ⟨⟨y, u, isRef⟩, inSig, eq⟩ := List.mem_map.1 param
+  have xy : y = x := (Prod.mk.inj eq).1
+  have ut : u = ty := (Prod.mk.inj eq).2
+  subst x ty
+  have named : y ∈ boundary.params.map (·.name) := by
+    rw [← agree.params]
+    exact List.mem_map.2 ⟨_, inSig, rfl⟩
+  obtain ⟨p, hp, pname⟩ := List.mem_map.1 named
+  have mode : ((R.setting src).referent u).isSome = (p.mode != .owned) :=
+    (EntrySig.formed_refs entered.formed _ inSig).trans (agree.modes _ inSig p hp pname.symm)
+  rw [refers] at mode
+  have pmode : p.mode ≠ .owned := bne_iff_ne.1 mode.symm
+  have inBody : (y, p.type, BindMode.ref) ∈ b.params := by
+    rw [params, Boundary.bodyParams]
+    exact List.mem_map.2 ⟨p, hp, by simp [pname, pmode]⟩
+  obtain ⟨_, _, _, equations, decls⟩ := h.bindings g mem (entryOf g) i 0 b (Formed.entry_point g).1 node body
+  have own : ((R.setting src).referent u).bind (R.ownType src) = some p.type :=
+    decls y u p.type .ref (equations.parameter entry inSig) (StructuralRow.param_decl distinct inBody)
+  rw [refers] at own
+  refine ⟨boundary, p, of_g, hp, pname, inBody, own, ?_⟩
+  obtain ⟨d, hd, prod, decl⟩ := h.reads.functions g mem
+  subst g
+  have written := (reading.boundary d hd prod _ entry boundary of_g).modes p hp
+  rw [lookup_range, h.reads.rows.ranges d hd prod _ entry, ← pname]
+  exact written.2.symm
 
 end Kernel.DescribeProof.EntryRows
