@@ -79,8 +79,7 @@ theorem returned (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R src
       finish rules trace ?_ raw,?_,?_⟩
     · simp only [edge,transferRule,h.lookup,Option.map_some]
     · obtain ⟨adds,wf⟩ := callContinuation_wf rules.laws arg.wf ok
-      have back : EdgeKeeps (s.applyAll before) (callContinuation (R.setting src) (s.applyAll before) info) u z :=
-        ⟨adds.nodes,kept⟩
+      have back := EdgeKeeps.mk adds.nodes kept
       exact ((EdgeKeeps.ofActs rules.laws left h.measured.wf pre).trans
         (back.trans (EdgeKeeps.ofActs rules.laws right wf post) arg.wf wf) h.measured.wf arg.wf).close rules.laws raw.wf
     intro row start preSupport cuts postSupport
