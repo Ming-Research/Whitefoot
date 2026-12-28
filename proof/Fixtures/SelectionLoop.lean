@@ -449,8 +449,15 @@ private def arguments (first : Prelude.KeySet) : Option (List Bool × String × 
   (["0", "1", "2"].map fun n => some ([true, true, true], n, []))
 #eval OwnFixture.expectEq "the code of the calls" (refusal calling) []
 
-/-! A selection that a header saved may be read by a callee. One of a map may not be written by
-one, since the state has no place for its entries. -/
+/-! A callee may read a selection of a map. It may not write one, whether passed on directly or
+saved by a header, since the state has no place for its entries. -/
+
+private def direct (callee : String) : String :=
+  helpers ++ programOf "m: &ConcurrentHashMap<u8>, first: &KeySet" "writes(m), reads(first)"
+    ["  let picked = &m^[first^];", s!"  let third = {callee}(es: picked);", "  return 0_u64;"]
+
+#eval OwnFixture.expectEq "a selection read by a callee" (refusal (direct "size")) []
+#eval OwnFixture.expectEq "a selection written by a callee" (refusal (direct "fill")).isEmpty false
 
 private def passing (callee : String) : String :=
   helpers ++ programOf "m: &ConcurrentHashMap<u8>, first: &KeySet, second: &KeySet" "writes(m), reads(first), reads(second)"

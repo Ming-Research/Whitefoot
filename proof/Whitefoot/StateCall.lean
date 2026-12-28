@@ -278,8 +278,9 @@ def RowRegion.typedAt (σ : StateSetting) (row : RowRegion) (ty : σ.Ty) : Bool 
 reference it passes stands for a value of the state, its result is new to
 the state, and no node of it has a name the continuation gives what it makes,
 each of which begins with the call's site. No reference the callee writes through may
-name a length of selected entries (`RefTarget.writable`), or entries of a map a header
-saved (`State.fromMap`). The state still has the parameters
+name a length of selected entries (`RefTarget.writable`), or entries selected of a map:
+its type gives no element there, and a selection that a header saved is told by its
+target (`State.fromMap`). The state still has the parameters
 its referents' observations read (`State.formalsRooted`), as at a write. -/
 def CallInfo.argumentsFormed {σ : StateSetting} (info : CallInfo σ) (st : State σ) : Bool :=
   let keys := info.values.map (·.1) ++ info.refs.map (·.1)
