@@ -105,8 +105,7 @@ private theorem returned_of (h : DescribePremises w permits src env start receiv
   -- The function the activation runs, in the three views.
   have body : (R.bodies src)[W.call.fn]? = some W.body := begun.under.body
   obtain ⟨j, point⟩ := begun.point path reach running res ours
-  obtain ⟨f', _, name', at_⟩ := h.callees.functions k.point W.call.fn j point
-  have fname : f.name = w.views.name W.call.fn := name.symm.trans (at_.trans name')
+  have fname : f.name = w.views.name W.call.fn := (h.callees.functions k.point W.call.fn j point).source f hf name
   obtain ⟨boundary, of_name, params, _⟩ := ViewsProof.body_view h.ownership.views.agree body
   have of_f : boundaryOf (R.functions src) f.name = some boundary := by
     rw [fname]

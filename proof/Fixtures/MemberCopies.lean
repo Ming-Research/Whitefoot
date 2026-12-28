@@ -363,7 +363,7 @@ def earlierAssignment (code : Started SiteCode) (steps : List Turn) (m : Machine
        a.place.root == .binding ([], 0) (binderName "y" [2]))
   let [(z, first), (w, second)] := hits | return false
   return z == writer && w == caller && launch.post.members.contains (writer, wk) &&
-    !launch.pre.members.contains (writer, wk) && launchedAs c launch.pre true ([3], 1, .loop) &&
+    !launch.pre.members.contains (writer, wk) && launchedAs c launch.pre taking ([3], 1, .loop) &&
     (c.launchView pt).permits c.judges &&
     checkEvent code taking.unordered steps m writer first false &&
     checkEvent code taking.unordered steps m caller second true &&
@@ -429,7 +429,7 @@ def privatePair : Program :=
   unless errors.isEmpty do throw <| IO.userError (reprStr errors)
   let c := privatePair.code
   for pick in picks do
-    let some (_, _, m) := along c taking.unordered pick (fun _ => true) [] fuel true [] (Machine.start c)
+    let some (_, _, m) := along c taking.unordered pick (fun _ => true) ⟨[], []⟩ fuel true [] (Machine.start c)
       | throw <| IO.userError "private calls ran out of steps"
     let some (key, pt) := m.launches.find? (fun (_, pt) => pt.fn == "main" && pt.pos == [0])
       | throw <| IO.userError "missing call group"
