@@ -171,15 +171,15 @@ value of the element type. -/
 theorem captured_slots (laws : StateLaws σ) (words : RangeWords σ) {tc : TypeCells σ.Ty}
     (cells : σ.rangeCells = some tc) {s : Store} {b : Place} {ty target el : σ.Ty} {w : Owned}
     (kind : tc.rangeKind ty ≠ none) (element : σ.element ty = some el) (elements : σ.element target = some el)
-    (stored : s.get? b = some (.owned w)) (typed : σ.typed w ty = true) {l u : Nat}
+    (ordinary : σ.entryElement target = none) (stored : s.get? b = some (.owned w)) (typed : σ.typed w ty = true) {l u : Nat}
     (within : ∀ n, σ.measure ty "len" w = some n → (u : Int) ≤ n) (mode : RangeMode) (keys : List Place) :
     captureTyped σ target (some mode) s b
       (.range b.run ((offsets l u).map fun j => b.below [Layout.slots, j]) keys) = true := by
   obtain ⟨_, n, _, _, _, _, _, measure⟩ := words tc ty el w cells kind element typed
   have most := within _ measure
   unfold captureTyped
-  simp only [Bool.and_eq_true, Option.isSome_some, true_and, elements, Option.any_some]
-  refine ⟨⟨beq_self_eq_true b, slots_list_apart b (offsets_nodup l u)⟩, List.all_eq_true.2 fun q inside => ?_⟩
+  simp only [Bool.and_eq_true, Option.isSome_some, true_and, elements, Option.any_some, ordinary]
+  refine ⟨⟨⟨beq_self_eq_true b, slots_list_apart b (offsets_nodup l u)⟩, rfl⟩, List.all_eq_true.2 fun q inside => ?_⟩
   obtain ⟨j, mem, rfl⟩ := List.mem_map.1 inside
   obtain ⟨x, at_, holds⟩ := slot_holds laws words cells kind element stored typed measure
     (j := j) (by have := (Kernel.mem_offsets.1 mem).2; omega)
@@ -227,16 +227,18 @@ theorem apart_sublist {xs ys : List Place} (sub : xs.Sublist ys) (apart : places
     exact Bool.and_eq_true_iff.2
       ⟨List.all_eq_true.2 fun q inside => List.all_eq_true.1 first q (sub.subset inside), lower rest⟩
 
-/-- A part of a run is captured where the run is, at any type of its elements. -/
+/-- A part of a run of stored elements is captured where the run is, at any type of its
+elements that is no selection of a map's entries. -/
 theorem captured_part {s : Store} {b : Place} {r : RunBase} {ty target el : σ.Ty} {m mode : RangeMode}
     {es keys : List Place} (whole : captureTyped σ ty (some m) s b (.range r es keys) = true)
-    (element : σ.element ty = some el) (elements : σ.element target = some el) (l n : Nat) :
+    (element : σ.element ty = some el) (elements : σ.element target = some el)
+    (ordinary : σ.entryElement target = none) (stored : r.keyed = false) (l n : Nat) :
     captureTyped σ target (some mode) s b (.range r ((es.drop l).take n) keys) = true := by
   have sub : ((es.drop l).take n).Sublist es := (List.take_sublist _ _).trans (List.drop_sublist _ _)
   unfold captureTyped at whole ⊢
   simp only [Bool.and_eq_true, element, elements, Option.any_some, Option.isSome_some, true_and] at whole ⊢
-  obtain ⟨⟨base, apart⟩, each⟩ := whole
-  exact ⟨⟨base, apart_sublist sub apart⟩,
+  obtain ⟨⟨⟨base, apart⟩, _⟩, each⟩ := whole
+  exact ⟨⟨⟨base, apart_sublist sub apart⟩, by rw [ordinary, stored]; rfl⟩,
     List.all_eq_true.2 fun q inside => List.all_eq_true.1 each q (sub.subset inside)⟩
 
 /-! ## The sites a row stops at -/

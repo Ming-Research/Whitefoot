@@ -229,10 +229,12 @@ theorem through_plain (laws : StateLaws σ) (inside : PartsInside σ) {st : Stat
     rw [plain] at run
     simp [Capture.isRun, Capture.mode?] at run
   | ref q0 ks =>
-    rcases source with ⟨_, ⟨ty', leads0, sameTy⟩, parent, isParent, first⟩ | ⟨saved, _⟩ | ⟨_, _, _, _, element, _⟩
+    rcases source with ⟨_, ⟨ty', leads0, sameTy⟩, parent, isParent, first⟩ | ⟨saved, _⟩ | ⟨_, other, _⟩ |
+      ⟨_, _, _, _, element, _⟩
     rotate_left
     · rw [plain] at saved
       simp [Capture.isSaved] at saved
+    · exact absurd plain other
     · rw [plain] at element
       cases element
     have eq := laws.same_ty _ _ sameTy
@@ -342,8 +344,8 @@ theorem through_own (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
       | _ => exact ⟨rfl, rfl⟩
     exact itself kind.1 kind.2 below
   | ref q0 ks =>
-    rcases source with ⟨plain, _⟩ | ⟨saved, _, _, _, _, known⟩ |
-        ⟨par, below, held, ty, element, from_, refers', ⟨ty', leads, sameTy⟩, first, held_⟩
+    rcases source with ⟨plain, _⟩ | ⟨saved, _, _, _, _, _, known⟩ | ⟨number, _⟩ |
+        ⟨par, below, held, ty, element, _, from_, refers', ⟨ty', leads, sameTy⟩, first, held_⟩
     · exact absurd plain other
     · have below : ∀ e ∈ heldPlaces (.ref q0 ks), ∃ k, e = ⟨p0.root, p0.path ++ k⟩ := fun e listed => by
         cases List.mem_singleton.1 listed
@@ -355,6 +357,8 @@ theorem through_own (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
           simp [Capture.isSaved] at saved
         | _ => exact ⟨rfl, rfl⟩
       exact itself kind.1 kind.2 below
+    · rw [heldWithin_ordinary within] at number
+      cases number
     · have eq := laws.same_ty _ _ sameTy
       subst eq
       have has_ : st.has par = true := ok.operands par (by

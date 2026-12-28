@@ -185,7 +185,7 @@ theorem formal_reads_at (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ}
       rw [captureOf.1.2]
       exact covers_self _
     · simp only [Bool.and_eq_true, beq_iff_eq, Option.any_eq_true, List.all_eq_true] at captureOf
-      obtain ⟨⟨⟨_, base⟩, _⟩, _, _, each⟩ := captureOf
+      obtain ⟨⟨⟨⟨_, base⟩, _⟩, _⟩, _, _, each⟩ := captureOf
       rw [base]
       exact (each e mem).1
 
