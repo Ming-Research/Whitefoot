@@ -616,8 +616,9 @@ L4's frame invariant holds, beside `heldFits`, that a reference selects a place 
 - rejected: an agent proposed recording each update destination's physical address in the waiting frame; the architect rejected it for the owner, because the waiting proofs would keep one more fact and a destination under another pending copy target stays unproved.
 
 ### decision l4-fit-judges-the-exact-type
-Chapter 7's fit judges that a value is of its exact type, a scalar's width, sign and range included, and chapter 9 reads the same judgment.
+Chapter 7's fit judges that a value is of its exact type, its scalars, flags, tags, window words and segment boundaries included, and chapters 8 and 9 read the same judgment.
 - replaced: a fit that asked of a scalar only that its type be primitive was on main; the architect changed it for the owner, because machine steps stop on a width or a sign the fit did not tell apart.
+- replaced: a fit that left a value's allocation flag, tag, head, constant capacity and segment boundaries unjudged was on main; the architect changed it for the owner, because chapter 8's judgment asks them and a second premise had to say them of what a call's references name.
 - rejected: an agent proposed a second invariant for exact types beside the shape; the architect rejected it for the owner, because the merged proofs that each step keeps the shape would be done again for it.
 
 ### decision lean-source-rows-are-typed-by-a-walk-over-types
