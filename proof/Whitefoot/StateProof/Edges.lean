@@ -1959,20 +1959,33 @@ theorem readInto_new {st : State σ} {root ver name : String} {ty : σ.Ty} {k : 
     exact hnone m hm hr
   · rfl
 
-theorem atomic_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State σ} (hw : st.WellFormed = true)
-    {a a' : ArrivalAt σ} {v : SValuation} {root ver : String} {ty : σ.Ty} {site : String}
-    (hform : (Act.atomic root ver ty site : Act σ).formedIn st = true) (hc : CoversUnder σ st a v)
-    (hact : ActTaken σ st v a a' (.atomic root ver ty site)) :
-    ∃ w, CoversUnder σ (st.perform (.atomic root ver ty site)) a' w ∧
-      ActOutput st (.atomic root ver ty site) v w := by
-  have hw' := ((hx σ (fun _ _ => false) laws).2.1 st _ hw hform).2
-  obtain ⟨p, ⟨hp, happart⟩, hcontent, hent, htook, hplace, hstore, hconst, htaken, htyped, hhold, _⟩ := hact
+/-- The new facts at atomic entry come from the type of the whole read
+or from an invariant carried by that type. Keep the source clause for
+the proof that the opening act can be taken. -/
+def AtomicFact (σ : StateSetting) (ty : σ.Ty) (read : String) (f : Fact) : Prop :=
+  (f.source = .type ∧ f.stated ∈ typeFacts σ read ty) ∨
+  (f.source = .atomic ∧ ∃ c ∈ σ.carries ty, State.atomicInvariant? σ ty read c = some f.stated)
+
+structure AtomicShape (st t : State σ) (root ver : String) (ty : σ.Ty) : Prop where
+  nodes : t.nodes = { name := versionReadName ver [], kind := .val (.read ver []), ty } ::
+    { name := ver, kind := .ver .base, ty } :: st.nodes
+  roots : t.roots = (root, ver) :: st.roots.filter (·.1 != root)
+  joins : t.joins = st.joins
+  names : t.names = st.names
+  known : t.known = st.known.filter (·.1 != root)
+  own : t.formal? root = none
+  facts : ∀ f ∈ t.facts, f ∈ st.facts ∨
+    (st.facts.all (·.id != f.id) = true ∧ AtomicFact σ ty (versionReadName ver []) f)
+
+theorem atomic_shape {st : State σ} (hw : st.WellFormed = true)
+    {root ver : String} {ty : σ.Ty} {site : String}
+    (hform : (Act.atomic root ver ty site : Act σ).formedIn st = true) :
+    AtomicShape st (st.perform (.atomic root ver ty site)) root ver ty := by
   have hform' : (st.fresh ver && st.placementFresh root && !st.has (versionReadName ver []) &&
       (st.aliases.lookup (versionReadName ver [])).isNone &&
       (σ.carries ty).all fun c => (State.atomicInvariant? σ ty (versionReadName ver []) c).isSome) = true := hform
   simp only [Bool.and_eq_true] at hform'
-  obtain ⟨⟨⟨⟨hver, hpl⟩, hread⟩, _⟩, _⟩ := hform'
-  obtain ⟨hno, hnoEntry, hoff⟩ := placementFresh_parts hpl
+  obtain ⟨⟨⟨⟨hver, _⟩, hread⟩, noAlias⟩, _⟩ := hform'
   have hhas := (fresh_parts hver).1
   have hreadNew : st.has (versionReadName ver []) = false := by simpa using hread
   have hneRead : versionReadName ver [] ≠ ver := by
@@ -2014,7 +2027,7 @@ theorem atomic_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State �
   have hreadInto := readInto_new (st := s1) (root := root) (ver := ver) (name := versionReadName ver []) (ty := ty)
     (k := .base) (setRoot_rootVer_self _ root ver) hs1form
     (by rw [hs1node]; exact addNode_node?_self st ver _ ty hhas) (fun _ h => by cases h) hsub1 hs1has
-  let P : Fact → Prop := fun f => f.source = .type → ∀ y ∈ f.stated.names, y = versionReadName ver []
+  let P := AtomicFact σ ty (versionReadName ver [])
   have hadd : AddsFacts P s0 (st.perform (.atomic root ver ty site)) := by
     show AddsFacts P s0 (st.atomicEntry root ver ty site)
     unfold State.atomicEntry
@@ -2025,13 +2038,23 @@ theorem atomic_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State �
       apply AddsFacts.foldl
       intro s x hxm
       obtain ⟨t, i⟩ := x
-      exact AddsFacts.addFact s _ _ _ _ _ fun _ => typeFacts_names (mem_of_mem_zipIdx hxm)
+      exact AddsFacts.addFact s _ _ _ _ _ (.inl ⟨rfl, mem_of_mem_zipIdx hxm⟩)
+    have canon : (s1.readInto (versionReadName ver []) root []).canon (versionReadName ver []) =
+        versionReadName ver [] := by
+      obtain ⟨fs, eq⟩ := htypes.shape
+      rw [eq, State.canon]
+      change (s0.aliases.lookup (versionReadName ver [])).getD (versionReadName ver []) = versionReadName ver []
+      rw [show s0.aliases = s1.aliases from addNode_aliases s1 (versionReadName ver []) (.val (.read ver [])) ty,
+        show s1.aliases = st.aliases from addNode_aliases st ver (.ver .base) ty, Option.isNone_iff_eq_none.mp noAlias]
+      rfl
+    rw [canon]
     refine htypes.trans (AddsFacts.foldl _ _ ?_ _)
-    intro s x _
+    intro s x mem
     obtain ⟨c, i⟩ := x
     dsimp only
     split
-    · exact AddsFacts.addRead s _ _ _ _ _ fun h => by cases h
+    · rename_i body found
+      exact AddsFacts.addRead s _ _ _ _ _ (.inr ⟨rfl, c, mem_of_mem_zipIdx mem, found⟩)
     · exact AddsFacts.refl s
   have hs0nodes : s0.nodes = { name := versionReadName ver [], kind := .val (.read ver []), ty } ::
       { name := ver, kind := .ver .base, ty } :: st.nodes := by
@@ -2061,6 +2084,35 @@ theorem atomic_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State �
       show (st.addNode ver _ ty).known.filter (·.1 != root) = _
       rw [addNode_known]
   obtain ⟨hroots, hjoins, hnames, hknown⟩ := hshape
+  refine ⟨hnodes, hroots, hjoins, hnames, hknown, ?_, ?_⟩
+  · have hs0 : s0.formal? root = none := by
+      rw [formal?_eq, show s0.known = s1.known from addNode_known s1 _ _ ty,
+        show s0.names = s1.names from addNode_names s1 _ _ ty, ← formal?_eq]
+      exact hs1form
+    obtain ⟨fs, hfs⟩ := hadd.shape
+    rw [hfs]
+    exact hs0
+  · intro f hf
+    have fact := hadd.new f hf
+    rw [hs0facts] at fact
+    exact fact
+
+theorem atomic_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State σ} (hw : st.WellFormed = true)
+    {a a' : ArrivalAt σ} {v : SValuation} {root ver : String} {ty : σ.Ty} {site : String}
+    (hform : (Act.atomic root ver ty site : Act σ).formedIn st = true) (hc : CoversUnder σ st a v)
+    (hact : ActTaken σ st v a a' (.atomic root ver ty site)) :
+    ∃ w, CoversUnder σ (st.perform (.atomic root ver ty site)) a' w ∧
+      ActOutput st (.atomic root ver ty site) v w := by
+  have hw' := ((hx σ (fun _ _ => false) laws).2.1 st _ hw hform).2
+  obtain ⟨p, ⟨hp, happart⟩, hcontent, hent, htook, hplace, hstore, hconst, htaken, htyped, hhold, _⟩ := hact
+  have hform' : (st.fresh ver && st.placementFresh root && !st.has (versionReadName ver []) &&
+      (st.aliases.lookup (versionReadName ver [])).isNone &&
+      (σ.carries ty).all fun c => (State.atomicInvariant? σ ty (versionReadName ver []) c).isSome) = true := hform
+  simp only [Bool.and_eq_true] at hform'
+  obtain ⟨⟨⟨⟨hver, hpl⟩, hread⟩, _⟩, _⟩ := hform'
+  obtain ⟨hno, hnoEntry, hoff⟩ := placementFresh_parts hpl
+  have hreadNew : st.has (versionReadName ver []) = false := by simpa using hread
+  obtain ⟨hnodes, hroots, hjoins, hnames, hknown, own, facts⟩ := atomic_shape hw hform
   have hsub : ∀ n ∈ st.nodes, n ∈ (st.perform (.atomic root ver ty site)).nodes := fun n hn => by
     rw [hnodes]
     exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hn)
@@ -2087,26 +2139,21 @@ theorem atomic_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State �
     (by
       intro r hr
       rw [formal?_eq, formal?_eq, hknown, hnames, lookup_filter_ne root r hr])
-    (by
-      have hs0 : s0.formal? root = none := by
-        rw [formal?_eq, show s0.known = s1.known from addNode_known s1 _ _ ty,
-          show s0.names = s1.names from addNode_names s1 _ _ ty, ← formal?_eq]
-        exact hs1form
-      obtain ⟨fs, hfs⟩ := hadd.shape
-      rw [hfs]
-      exact hs0)
-    hp hcontent htyped (has_new hnew hnoEntry)
+    own hp hcontent htyped (has_new hnew hnoEntry)
     (by
       intro f hf
-      rcases hadd.new f hf with hold | ⟨hall, hP⟩
-      · exact Or.inl (by rw [← hs0facts]; exact hold)
+      rcases facts f hf with hold | ⟨hall, hP⟩
+      · exact Or.inl hold
       · refine Or.inr ?_
         intro _
-        refine ⟨fun _ => hhold f hf (by rw [← hs0facts]; exact hall), fun hsrc y hy _ => ?_⟩
-        rw [hP hsrc y hy]
-        refine (htaken { name := versionReadName ver [], kind := .val (.read ver []), ty } ?_ hreadNew).1
-        rw [hnodes]
-        exact List.mem_cons_self)
+        refine ⟨fun _ => hhold f hf hall, fun hsrc y hy _ => ?_⟩
+        rcases hP with ⟨_, typed⟩ | ⟨atomic, _⟩
+        · rw [typeFacts_names typed y hy]
+          refine (htaken { name := versionReadName ver [], kind := .val (.read ver []), ty } ?_ hreadNew).1
+          rw [hnodes]
+          exact List.mem_cons_self
+        · rw [atomic] at hsrc
+          cases hsrc)
   exact ⟨w, hcw, hkw, fun _ _ => by rw [hew]⟩
 
 /-! ## The edge acts -/
