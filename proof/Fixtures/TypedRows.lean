@@ -195,6 +195,26 @@ def atMark (m : Machine SourcePt) : Bool :=
 
 #guard anyWithin markingLoop ({} : Env) atMark 30 (Machine.start markingLoop)
 
+-- [PAR-4] The same literal marks the shared cell and overwrites a live
+-- iteration local. Only the latter must supply the displaced word.
+def mixedMarks : SiteCode :=
+  siteCodeOf { params := secondCaseParams, source := DerivedSites.summing []
+    ["    let x = 0_u64;", "    set x = 7_u64;", "    set s = 7_u64;"] }
+
+def seesOverwrite (index : Nat) (mark : Bool) (m : Machine SourcePt) : Bool :=
+  m.strands.any fun st =>
+    match st.frames with
+    | f :: _ =>
+      let p := f.point
+      let walk := codeWalk types cells mixedMarks p f.act
+      p.inside.isSome && p.pos == [1, 0, index] && p.phase == 0 &&
+        mixedMarks.marks p.fn p.pos == mark && walk.sound [] == mark &&
+        (mark || walk.sound endpoint)
+    | [] => false
+
+#guard anyWithin mixedMarks ({} : Env) (seesOverwrite 1 false) 40 (Machine.start mixedMarks)
+#guard anyWithin mixedMarks ({} : Env) (seesOverwrite 2 true) 40 (Machine.start mixedMarks)
+
 /-! ## The sources are formed -/
 
 theorem calls_formed : SourceFormed calls.base.params calls.base.source := by
