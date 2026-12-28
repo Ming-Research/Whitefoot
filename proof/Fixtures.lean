@@ -379,6 +379,7 @@ import Fixtures.SuppliedCallConditions
 import Fixtures.SuppliedCallEnds
 import Fixtures.SuppliedCallStates
 import Fixtures.SuppliedCallTesting
+import Fixtures.CalleeNames
 import Fixtures.DescribeCounterexamples
 import Fixtures.ReturnEndCounterexamples
 import Fixtures.JoinRecords
