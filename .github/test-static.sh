@@ -2,7 +2,8 @@
 # Exercise both public Make recipes without recursively running the gate.
 # Only the group and the two base consumers need to execute their commands.
 set -eu
-unset MAKEFLAGS MFLAGS MAKEOVERRIDES TOOLCHAIN_READY REVIEW_BASE DESIGN_REVIEW_BASE
+unset MAKEFLAGS MFLAGS MAKEOVERRIDES TOOLCHAIN_READY
+unset REVIEW_BASE DESIGN_REVIEW_BASE STATIC_BASE_SELECTED
 work=$(mktemp -d "${TMPDIR:-/tmp}/whitefoot-static.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 export work
