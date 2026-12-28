@@ -46,7 +46,7 @@ private theorem distinct (f : Frame SourcePt) (es : List Place) (h : distinctPla
   induction es with
   | nil => rfl
   | cons p es ih =>
-    simp only [distinctPlaces, List.map_cons, Bool.and_eq_true, Bool.not_eq_true']] at h ⊢
+    simp only [distinctPlaces, List.map_cons, Bool.and_eq_true, Bool.not_eq_true'] at h ⊢
     refine ⟨Bool.eq_false_iff.mpr ?_, ih h.2⟩
     intro yes
     obtain ⟨x, mem, eq⟩ := List.mem_map.mp (List.contains_iff_mem.mp yes)
@@ -108,8 +108,10 @@ private theorem borrowed (own : Owners m f) {w : MemberAt} (inside : f.point.ins
           | _ => rfl
         have all : ((h.targets.getD [] ++ h.support.places).all fun p =>
             outsideAct f.act (p.renamed (rename f))) = true := List.all_eq_true.mpr outside
-        cases h <;> simpa [Held.targets, Held.support, Held.base, Held.selectors, RefSupport.places,
-          Held.renamed, List.all_map, Function.comp_def] using all
+        cases h with
+        | owned => rfl
+        | ref | range => simpa [Held.targets, Held.support, Held.base, Held.selectors, RefSupport.places,
+            Held.renamed, List.all_map, Function.comp_def] using all
       · exact .inl (.inr (Bool.eq_false_iff.mpr entry))
     · exact .inl (.inl same)
   | _ => rfl

@@ -142,4 +142,84 @@ private theorem below {p : RPlace String} {v : Valuation} {z : Sel}
   rw [someSel] at enc
   exact ⟨u, ⟨held _, hu⟩, enc⟩
 
+
+/-- The current entry corresponding to one source cover. The correspondence
+says nothing about a second path or about separation. -/
+structure Named (m : Machine SourcePt) (f : Frame SourcePt) (act : ActId) (b : Boundary T K)
+    (o : OverlapAt T) (x : String) (p : RPlace String) (write : Bool) (ns : List Nat) : Prop where
+  entry : EntryAt m f act x
+  pre : ns.map (StepR.field (Ty := String)) <+: p.steps
+  row : ∃ w path, (w, path) ∈ b.rowCovers ∧ (w || !write) = true ∧ o.resolve path = some (.path (fields T x ns))
+
+def Names (src : Source) (m : Machine SourcePt) (f : Frame SourcePt) (act : ActId)
+    (b : Boundary T K) (o : OverlapAt T) (p : SitePlace) : Prop :=
+  ∀ d, src.fnDecl? p.fn = some d → ∀ e ∈ rowEntries d, ∀ x, p.place.root = .refParam x →
+    e.covers src x p.place.steps = true → ∀ write, (e.writes || !write) = true →
+      ∃ ns, Named m f act b o x p.place write ns
+
+variable [TypeSys T] [ContractReads K] {b : Boundary T K} {o : OverlapAt T}
+
+private theorem underRow {p : RPlace String} {write : Bool} (h : Named m f act b o x p write ns) :
+    (comparedCovers b).any (fun t => (!write || t.1) && o.covers t.2 (fields T x ns)) = true := by
+  obtain ⟨w, path, mem, hw, res⟩ := h.row
+  refine List.any_eq_true.mpr ⟨(w, path), List.mem_append.mpr (.inl mem), ?_⟩
+  have self (p : RPlace T) : p.take p.steps.length = p := by simp [RPlace.take]
+  simp [OverlapAt.covers, res, self, judge_self, Bool.or_comm, hw]
+
+/-- A selected descendant also spares the storage at every successful
+prefix on the other side. -/
+def Spares (m : Machine SourcePt) (f : Frame SourcePt) (v : Valuation) (p : RPlace String) (y : Sel) : Prop :=
+  ∀ k z, concretize siteCells v (launchStore m f) f.act (p.take k) = some z → y.clears z
+
+private theorem spares {p : RPlace String} {v : Valuation} {u y : Sel}
+    (entry : EntryAt m f act x) (hr : p.root = .refParam x)
+    (pre : ns.map (StepR.field (Ty := String)) <+: p.steps) (hd : StepR.deref ∉ p.steps)
+    (full : (fields T x ns).Stands tc val m.store act u) (sep : y.Apart (image f u))
+    (short : ∀ k z, ((fields T x ns).take k).Stands tc val m.store act z → y.clears (image f z)) :
+    Spares m f v p y := by
+  intro k z hz
+  obtain ⟨tail, eq⟩ := pre
+  by_cases early : k ≤ ns.length
+  · have small (A : Type) : (fields A x ns).take k = fields A x (ns.take k) := by
+      simp [fields, RPlace.take, List.take_map]
+    have cut : p.take k = fields String x (ns.take k) := by
+      simp [RPlace.take, hr, ← eq, List.take_append_of_le_length (by simpa using early :
+        k ≤ (ns.map (StepR.field (Ty := String))).length), List.take_map, fields]
+    rw [cut, fieldSelection (tc := tc) (val := val) entry] at hz
+    obtain ⟨a, ha, rfl⟩ := Option.map_eq_some_iff.mp hz
+    exact short k a (by rw [small]; exact ⟨held _, ha⟩)
+  · have longer : ns.map (StepR.field (Ty := String)) <+: (p.take k).steps := by
+      simp only [RPlace.take, ← eq, List.take_append, List.length_map, List.take_of_length_le
+        (show (ns.map (StepR.field (Ty := String))).length ≤ k by simp; omega)]
+      exact List.prefix_append _ _
+    obtain ⟨a, ha, enc⟩ := below (tc := tc) (val := val) entry (p := p.take k) hr longer
+      (fun mem => hd (List.mem_of_mem_take mem)) hz
+    cases Option.some.inj (ha.2.symm.trans full.2)
+    exact clears_of_apart (apart_under sep (encloses_self _) enc)
+
+theorem descendants {p q : RPlace String} {v w : Valuation} {y : String} {ms : List Nat}
+    {u z : Sel} (rows : RowApartOn (fun _ => True) b o val m.store act)
+    (hp : p.root = .refParam x) (hq : q.root = .refParam y) (diff : x ≠ y)
+    (a : Named m f act b o x p true ns) (d : Named m f act b o y q false ms)
+    (plain : StepR.deref ∉ p.steps) (plain' : StepR.deref ∉ q.steps)
+    (left : concretize siteCells v (launchStore m f) f.act p = some u)
+    (right : concretize siteCells w (launchStore m f) f.act q = some z) :
+    u.Apart z ∧ Spares m f v p z ∧ Spares m f w q u := by
+  obtain ⟨l, hl, enc⟩ := below (tc := o.tc) (val := val) a.entry hp a.pre plain left
+  obtain ⟨r, hr, enc'⟩ := below (tc := o.tc) (val := val) d.entry hq d.pre plain' right
+  have yes : rowApart b o (fields T x ns) (fields T y ms) = true := by
+    unfold rowApart coversApart
+    simp only [noDeref, Bool.not_false, Bool.true_and]
+    change ((x != y) && _) = true
+    exact Bool.and_eq_true_iff.mpr ⟨bne_iff_ne.mpr diff,
+      Bool.or_eq_true_iff.mpr (.inl (Bool.and_eq_true_iff.mpr ⟨underRow a, underRow d⟩))⟩
+  have first := rows _ _ _ _ _ (fun _ _ _ _ => ⟨trivial, trivial⟩) (.inl yes) (.inl rfl) (.inl rfl) hr
+  have second := rows _ _ _ _ _ (fun _ _ _ _ => ⟨trivial, trivial⟩) (.inr yes) (.inl rfl) (.inl rfl) hl
+  have sep := apart f (first.1 l hl)
+  exact ⟨apart_under sep enc enc',
+    spares a.entry hp a.pre plain hl (apart_under sep.swap enc' (encloses_self _))
+      (fun k t ht => clears_under (clear f (first.2 k t ht)) enc'),
+    spares d.entry hq d.pre plain' hr (apart_under sep enc (encloses_self _))
+      (fun k t ht => clears_under (clear f (second.2 k t ht)) enc)⟩
+
 end Kernel.LaunchFrame
