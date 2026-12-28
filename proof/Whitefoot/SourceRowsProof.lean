@@ -62,10 +62,10 @@ namespace OperandRelation
 
 variable {R : Row P → Row P' → Prop}
 
-theorem runBase (rel : OperandRelation R) (held : Bool) (p : Place) (k : Held → Row P) (l : Held → Row P')
+theorem runBase (rel : OperandRelation R) (held : Bool) (p : KeyedPlace) (k : Held → Row P) (l : Held → Row P')
     (hk : ∀ h, R (k h) (l h)) : R (withRunBase held p k) (withRunBase held p l) := by
   cases held with
-  | true => exact rel.read p hk
+  | true => exact rel.read p.place hk
   | false => exact hk _
 
 theorem run (rel : OperandRelation R) (sub? : Option Subscript) (base lo hi : Held) (k : Held → Row P)
@@ -93,15 +93,15 @@ theorem operands (rel : OperandRelation R) (prm : RowParams) (src : Source) (act
     (scope : List (String × String)) (fuel : Nat) :
     (∀ n (k : Held → Row P) (l : Held → Row P'), (∀ h, R (k h) (l h)) →
       R (withAtom prm src act scope fuel n k) (withAtom prm src act scope fuel n l)) ∧
-    (∀ n (k : Place → Row P) (l : Place → Row P'), (∀ q, R (k q) (l q)) →
+    (∀ n (k : KeyedPlace → Row P) (l : KeyedPlace → Row P'), (∀ q, R (k q) (l q)) →
       R (withPlace prm src act scope fuel n k) (withPlace prm src act scope fuel n l)) ∧
-    (∀ p ss (k : Place → Row P) (l : Place → Row P'), (∀ q, R (k q) (l q)) →
+    (∀ p ss (k : KeyedPlace → Row P) (l : KeyedPlace → Row P'), (∀ q, R (k q) (l q)) →
       R (withSteps prm src act scope fuel p ss k) (withSteps prm src act scope fuel p ss l)) ∧
     (∀ r (k : Held → Row P) (l : Held → Row P'), (∀ h, R (k h) (l h)) →
       R (withRunOf prm src act scope fuel r k) (withRunOf prm src act scope fuel r l)) ∧
-    (∀ h s ss (k : Place → Row P) (l : Place → Row P'), (∀ q, R (k q) (l q)) →
+    (∀ h s ss (k : KeyedPlace → Row P) (l : KeyedPlace → Row P'), (∀ q, R (k q) (l q)) →
       R (withRangeStep prm src act scope fuel h s ss k) (withRangeStep prm src act scope fuel h s ss l)) ∧
-    (∀ h ss (k : Place → Row P) (l : Place → Row P'), (∀ q, R (k q) (l q)) →
+    (∀ h ss (k : KeyedPlace → Row P) (l : KeyedPlace → Row P'), (∀ q, R (k q) (l q)) →
       R (withElement prm src act scope fuel h ss k) (withElement prm src act scope fuel h ss l)) := by
   induction fuel with
   | zero =>
@@ -114,7 +114,7 @@ theorem operands (rel : OperandRelation R) (prm : RowParams) (src : Source) (act
       rw [withAtom, withAtom]
       split
       · split <;> first | exact hk _ | exact rel.outside _
-      · exact place _ _ _ fun q => rel.consume q false hk
+      · exact place _ _ _ fun q => rel.consume q.place false hk
       · rename_i p _
         cases runBorrow? p with
         | none =>
@@ -123,7 +123,7 @@ theorem operands (rel : OperandRelation R) (prm : RowParams) (src : Source) (act
           · split
             · exact place _ _ _ fun q => rel.read _ (rel.entriesLength _ _ fun q ks => hk (.ref q ks))
             · exact rel.outside _
-          · exact place _ _ _ fun q => hk (.ref q)
+          · exact place _ _ _ fun q => hk q.borrowed
         | some r => exact runOf _ _ _ hk
       · repeat' first
           | exact rel.outside _
@@ -215,7 +215,7 @@ theorem of_withAtom {n : Tree} {k : Held → Row P} (hk : ∀ h, RowFinishes Q (
     RowFinishes Q (withAtom prm src act scope fuel n k) :=
   ((firstRow Q).operands prm src act scope fuel).1 n k k hk
 
-theorem of_withPlace {n : Tree} {k : Place → Row P} (hk : ∀ q, RowFinishes Q (k q)) :
+theorem of_withPlace {n : Tree} {k : KeyedPlace → Row P} (hk : ∀ q, RowFinishes Q (k q)) :
     RowFinishes Q (withPlace prm src act scope fuel n k) :=
   ((firstRow Q).operands prm src act scope fuel).2.1 n k k hk
 
@@ -232,7 +232,7 @@ theorem of_withHandles {ps : List Tree} {k : List ObjId → Row P} (hk : ∀ os,
     · exact ih fun os => hk (_ :: os)
     · exact .outside _
 
-theorem of_withSteps {p : Place} {ss : List Tree} {k : Place → Row P} (hk : ∀ q, RowFinishes Q (k q)) :
+theorem of_withSteps {p : KeyedPlace} {ss : List Tree} {k : KeyedPlace → Row P} (hk : ∀ q, RowFinishes Q (k q)) :
     RowFinishes Q (withSteps prm src act scope fuel p ss k) :=
   ((firstRow Q).operands prm src act scope fuel).2.2.1 p ss k k hk
 
@@ -756,6 +756,33 @@ theorem sourceRowWith_fromSource (mk : SourcePt → List Passed → P) (prm : Ro
     RowFinishes (Control.FromSource mk prm src info pt act) (sourceRowWith mk prm src info pt act) :=
   (sourceRowWith_origin_and_joins mk prm src info pt act).mono fun _ h => h.1
 
+/-- At a point whose statement is atomic, the row begins it only if the
+source selected a target. This rules out the default header of
+`atomicHeaderBy` at a waiting frame. -/
+theorem atomicRow_choice {prm : RowParams} {src : Source} {pt : SourcePt} {f : SourceFn} {pi : PosInfo}
+    (fn : src.fn? pt.fn = some f) (info : posInfo f pt.pos = some pi) (kind : pi.stmt.prod = "atomic_stmt")
+    (act : ActId) :
+    RowFinishes (fun c => ∀ o header next, c = .atomicBegin o header next →
+      ∃ k ro, atomicChoice prm src pt (atomicTargets pi.stmt).length = .ok (k, ro))
+      (sourceRowOf prm src posInfo pt act) := by
+  cases caller : pt.caller with
+  | some _ =>
+    simp only [sourceRowOf, sourceRowWith, caller]
+    exact .outside _
+  | none =>
+    have stage : listStage? prm src pt.fn pi.stmt pt.phase = none := by rw [listStage?, kind] <;> rfl
+    have noMoves : partMove? pi.scope pi.stmt = none := by
+      have ended : endedOwners pi.scope pi.stmt = [] := by simp [endedOwners, rowExprs, kind] <;> rfl
+      rw [partMove?, ended]
+    have same : sourceRowOf prm src posInfo pt act =
+        stmtRow (fun q _ => q) prm src posInfo pt act f pi := by
+      simp only [sourceRowOf, sourceRowWith, caller, fn, info, stage, noMoves]
+    rw [same]
+    apply (stmtRow_origin_and_joins (fun q _ => q) prm src posInfo pt act f pi).mono
+    rintro _ ⟨origin, _⟩ o header next rfl
+    obtain ⟨k, ro, _, choice, _⟩ := origin
+    exact ⟨k, ro, choice⟩
+
 /-- The construct rows can start a call only through the check in
 `startTo`. They produce no overlap control. This holds for any choice of
 point representation and position lookup. -/
@@ -893,7 +920,8 @@ theorem SiteCode.rowAt_finishes (c : SiteCode) (pt : SourcePt) (act : ActId) :
     c.marking.plainRow_finishes q act (sourceRowWith_finishes _ _ _ _ _ _) (fun _ => True.intro)
       fun _ _ _ _ => True.intro
   exact c.rowAt_cases pt act (fun _ _ => siteRow_finishes _ _ _ _ _) (source pt) (fun _ => plain pt)
-    (.finish _ True.intro) (fun _ _ _ _ => memberCallRow_finishes _ _ _ _ fun _ _ _ _ _ => True.intro)
+    (.finish _ True.intro) (fun w => w.handBack_finishes act True.intro)
+    (fun _ _ _ _ => memberCallRow_finishes _ _ _ _ fun _ _ _ _ _ => True.intro)
     fun w _ _ => w.row_finishes act (fun _ => w.control_plainEnds act) (marked _)
 
 theorem MemberAt.control_namesNoWord (w : MemberAt) (own : ActId) {c : Control SourcePt} (h : c.NamesNoWord) :
@@ -916,7 +944,8 @@ theorem SiteCode.rowAt_namesNoWord (c : SiteCode) (pt : SourcePt) (act : ActId) 
     c.marking.plainRow_finishes q act (sourceRowWith_namesNoWord _ _ _ _ _ _) (fun _ => True.intro)
       fun _ _ _ _ => True.intro
   refine c.rowAt_cases pt act (fun s _ => ?_) (source pt) (fun _ => plain pt)
-    (.finish _ True.intro) (fun _ _ _ _ => memberCallRow_finishes _ _ _ _ fun _ _ _ _ _ => True.intro)
+    (.finish _ True.intro) (fun w => w.handBack_finishes act True.intro)
+    (fun _ _ _ _ => memberCallRow_finishes _ _ _ _ fun _ _ _ _ _ => True.intro)
     fun w _ _ => w.row_finishes act (fun _ => w.control_namesNoWord act) (marked _)
   unfold siteRow
   dsimp only

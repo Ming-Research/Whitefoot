@@ -138,8 +138,7 @@ private theorem compared : rowCompared d.context d.R.prog d.R.nodeOf d.st.frames
     have mark := h.unmarked static
     simp only [Option.any_some]
     have parts := matched
-    simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at parts
-    have unmarked := parts.1.1.2.trans mark
+    have unmarked := (matched_kind parts).2.trans mark
     simp only [accessMatches, unmarked, Bool.not_false, Bool.true_or] at matched ⊢
     exact matched
   · unfold writesMatchSources
@@ -229,9 +228,7 @@ theorem begins_nothing : ({ d.node with evs := pre } : Node Ty).beginsAtomic = f
       rw [eq] at quiet
       simp [Node.beginsAtomic] at quiet
     · rfl
-  claims := fun a v mem claim => by
-    rw [made_claimless (d := d) (List.mem_filterMap.mpr ⟨_, mem, rfl⟩)] at claim
-    cases claim
+  claims := h.kept.claims
   apart := fun _ _ _ _ _ _ _ saved uses root =>
     OpenBelow.entry_apart d.reached d.running d.point d.body saved (uses.imp (·.2) id) root
   begun := fun begins => by rw [h.begins_nothing] at begins; cases begins
@@ -359,7 +356,7 @@ theorem entry_at {l : Place}
 include h in
 /-- The state of the statement open on entry has at the cut the type its fit
 there is of. -/
-theorem open_at {l : Place} (mem : l ∈ (d.b.openState d.j d.m.store d.f.act).toList) :
+theorem open_at {l : Place} (mem : l ∈ d.b.openState d.j d.m.store d.f.act) :
     ∃ t o, l = ⟨.state o, []⟩ ∧ d.R.rootTy d.st.frames d.store l.root = some t ∧
       holdsFitExcept d.R.tc d.store t l [] = true := by
   have before := RowFormedStep.before_none h.no_holes h.row.finalBoundary h.begins_nothing h.sound.shaped

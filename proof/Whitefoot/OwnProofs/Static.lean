@@ -848,11 +848,13 @@ theorem Holds.event (ha : Holds b m a) (c : Ctx Ty) (e : Ev Ty)
   | init | share => exact ((ha.leaves _ _).write _ _).bind _
   | close x y => exact ((ha.leaves c [.use (wholeOf y) .move]).write _ _).bind _
   | joinOne | input | handle => exact (ha.write _ _).bind _
-  | atomicBegin x _ _ =>
-    apply Fits.bindRef ha (vn List.mem_cons_self)
+  | atomicBegin x h g =>
+    show Holds b m (a.bindStates (g.named x h))
+    refine AState.bindStates_keeps (I := Holds b m) ha fun s hs y hy => ?_
+    apply Fits.bindRef hs (vn (List.mem_map.mpr ⟨y, hy, rfl⟩))
     intro l hl
     rw [List.mem_singleton.mp hl]
-    exact ⟨vr List.mem_cons_self, Nat.zero_le _⟩
+    exact ⟨vr (List.mem_map.mpr ⟨y, hy, rfl⟩), Nat.zero_le _⟩
   | atomicEnd => exact ha.invalidate _ _ _
   | assign p s =>
     have h := ha.leaves c s.leaves
@@ -866,7 +868,7 @@ theorem Holds.event (ha : Holds b m a) (c : Ctx Ty) (e : Ev Ty)
     · exact ha
     · split <;> first | exact h | exact h.write _ _
   | swap => simp only [evStep]; split <;> first | exact ha | exact (ha.write _ _).write _ _
-  | read | test | storeRef | branch | join => exact ha
+  | read | decide | test | storeRef | branch | join => exact ha
   | start _ args _ => exact ha.leaves c args
   | formRef x p => exact ha.form c x p (vn List.mem_cons_self) (vr List.mem_cons_self)
   | formEntries x p keys i =>

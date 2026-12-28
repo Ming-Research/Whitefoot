@@ -54,7 +54,7 @@ theorem entry_missed (apart : entryKeysApart d.m.store d.b d.f.act)
       cases miss
     · simp [outsideAct, root.trans own] at outside
     · have binder := named x known
-      have start := WriteSource.binder_start d.toRowRun binder (fun p g mem => noBegin _ mem _ _ _ rfl)
+      have start := WriteSource.binder_start d.toRowRun binder (fun _ p g mem => noBegin _ mem _ _ _ rfl)
         d.finalBoundary bound
       obtain ⟨param, hparam, held, get, mem⟩ := entry
       have sources := (d.toRowWhole.outside_state d.reached).2

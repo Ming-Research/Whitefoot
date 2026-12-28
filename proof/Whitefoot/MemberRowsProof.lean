@@ -43,7 +43,57 @@ theorem row_ends {K K' : Control SourcePt → Prop} {out : String → Prop} (kee
     case tail => exact .outside _ tail
     all_goals exact .finish _ (keep _ hc)
 
+/-! ## The last step -/
+
+/-- A member's last step returns. -/
+theorem handBack_finishes {Q : Control SourcePt → Prop} (ret : Q (.ret [])) : RowFinishes Q (w.handBack own) := by
+  have each : ∀ names, RowFinishes Q (w.handBackEach own names) := by
+    intro names
+    induction names with
+    | nil => exact .finish _ ret
+    | cons n names ih =>
+      unfold handBackEach
+      refine .read _ _ fun h => ?_
+      split
+      · exact ih
+      · exact .write _ _ _ ih
+  exact each _
+
+theorem handBack_ends {K : Control SourcePt → Prop} {out : String → Prop} (ret : K (.ret [])) :
+    RowEnds K out (w.handBack own) := by
+  have each : ∀ names, RowEnds K out (w.handBackEach own names) := by
+    intro names
+    induction names with
+    | nil => exact .finish _ ret
+    | cons n names ih =>
+      unfold handBackEach
+      refine .read _ _ fun h => ?_
+      split
+      · exact ih
+      · exact .write _ _ _ ih
+  exact each _
+
 /-! ## Rows that name no copy -/
+
+/-- A member's last step names no copy: it passes over a name a copy has. -/
+theorem handBack_plain : RowPlain (w.handBack own) := by
+  have each : ∀ names : List String, (∀ n ∈ names, (Place.binding own n).outsideCopies = true) →
+      RowPlain (w.handBackEach own names) := by
+    intro names
+    induction names with
+    | nil => exact fun _ => .finish rfl rfl (fun _ mem => by cases mem)
+    | cons n names' ih =>
+      intro names
+      have out := names n List.mem_cons_self
+      have rest := ih fun x hx => names x (List.mem_cons_of_mem _ hx)
+      unfold handBackEach
+      refine .read out fun h plain => ?_
+      split
+      · exact rest
+      · refine .write out plain (fun _ => ?_) rest
+        -- The next row reads the next binding or returns without a value.
+        cases names' <;> exact True.intro
+  exact each _ fun n hn => (List.mem_filter.mp hn).2
 
 theorem place_outside (p : Place) : (w.place own p).outsideCopies = p.outsideCopies := by
   obtain ⟨root, path⟩ := p

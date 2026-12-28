@@ -52,7 +52,7 @@ theorem rowOf_all {P : TypeRow → Bool} (all : (table ++ hostTable).all P = tru
 
 /-- Whether a Parts cell gives a type elements. -/
 def PartsCell.hasElements : PartsCell → Bool
-  | .elementsOwned | .elementsReached => true
+  | .elementsOwned | .elementsReached | .entriesReached => true
   | _ => false
 
 /-- Whether a Parts cell gives a type fields, its content or payload fields. -/
@@ -124,11 +124,9 @@ theorem partMode_some {t : Ty} {m : MT} (h : partMode t = some m) : m = .owned t
 
 theorem element_spec {t : Ty} {el : MT} (h : I.element (.owned t) = some el) :
     (rowOf I.inv t).parts.hasElements = true ∧ ∃ e, I.cells.elem t = some e ∧ partMode e = some el := by
-  have h' : (if ((rowOf I.inv t).parts == .entriesOwned ||
-      (if (rowOf I.inv t).parts == .entriesReached then L3.slotType I.inv t else none).isSome) = true
+  have h' : (if ((rowOf I.inv t).parts == .entriesOwned) = true
       then none else (L3.slotType I.inv t).bind partMode) = some el := h
-  by_cases no : ((rowOf I.inv t).parts == .entriesOwned ||
-      (if (rowOf I.inv t).parts == .entriesReached then L3.slotType I.inv t else none).isSome) = true
+  by_cases no : ((rowOf I.inv t).parts == .entriesOwned) = true
   · rw [ite_eq_left no] at h'
     cases h'
   · rw [ite_eq_right no] at h'
@@ -141,7 +139,7 @@ theorem element_spec {t : Ty} {el : MT} (h : I.element (.owned t) = some el) :
     | elementsOwned => rfl
     | elementsReached => rfl
     | entriesOwned => simp at no
-    | entriesReached => simp [he] at no
+    | entriesReached => rfl
     | _ =>
       exfalso
       cases t with
@@ -225,6 +223,21 @@ theorem payload_spec {t : Ty} {vn f : String} {i : Nat} {m : MT} (h : I.payloadF
 theorem same_ty (a b : MT) (h : I.chapterSetting.sameTy a b = true) : a = b := (MT.same_iff a b).1 h
 
 theorem same_ty_refl (a : MT) : I.chapterSetting.sameTy a a = true := (MT.same_iff a a).2 rfl
+
+theorem referent_no_value (ty u : MT) (w : Owned) (h : I.chapterSetting.referent ty = some u) :
+    I.chapterSetting.typed w ty = false := by
+  cases ty with
+  | owned _ => cases h
+  | _ => rfl
+
+theorem referent_single (ty u : MT) (h : I.chapterSetting.referent ty = some u) : I.chapterSetting.referent u = none := by
+  cases ty with
+  | owned _ => cases h
+  | unread _ => cases h
+  | ref k =>
+    cases k <;> first
+      | (cases h; rfl)
+      | cases h
 
 theorem int_no_referent (b : Nat) (s : Bool) :
     I.chapterSetting.referent (I.chapterSetting.int b s) = none := rfl

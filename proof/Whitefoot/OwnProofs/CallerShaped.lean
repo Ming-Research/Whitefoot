@@ -338,7 +338,11 @@ theorem row_caller (reach : R.Reached m) (run : R.AgreedRun m)
   rw [dests] at before ⊢
   refine row_root reach run running stack res split ?_ ?_ before
   · rintro d - - - at_
-    exact ⟨fun y => by rw [at_]; exact away y, fun _ _ _ _ _ root => nomatch root⟩
+    exact {
+      own := fun y => by rw [at_]; exact away y
+      word := fun _ eq => nomatch eq
+      statement := fun _ _ _ _ _ root => nomatch root
+    }
   · rw [caller_type reach mem (fun _ hk => hk) lent]
     exact typed
 
@@ -604,8 +608,7 @@ theorem step_kept (reach : R.Reached m) (run : R.AgreedRun m) (old : CallerFit R
         rw [frames]
         exact callerKept_head (f := g) (f' := { g with point := next }) rfl own
     · have store := StackOrder.atomic_store hend hs hcomp hexh hp hmode hss
-      obtain ⟨st', strands, id, _, cases_⟩ := atomic_out hend hs hcomp hexh hp hmode hfr
-        ((reached_strands reach.1 reach.2.2.1).held_alone hs hmode) hss
+      obtain ⟨st', strands, id, _, cases_⟩ := atomic_out hend hs hcomp hexh hp hmode hfr hss
       have idle : st.awaited = [] := by simp [Strand.awaited, hmode]
       have awaits : st'.awaited = st.awaited := by
         rw [idle]

@@ -1513,7 +1513,7 @@ theorem form_some_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
     (htk : ActTaken σ st v a a' (.form name root path ty (some e))) :
     ∃ u, CoversUnder σ (st.perform (.form name root path ty (some e))) a' u ∧
       ActOutput st (.form name root path ty (some e)) v u := by
-  obtain ⟨rfl, hn, _, hext, hind⟩ := htk
+  obtain ⟨rfl, hn, _, hext, hind, _⟩ := htk
   have hf' : ((st.fresh name && st.referencePath root path ty) &&
       (st.termReadsValues e && st.passedKept root)) = true := hf
   simp only [Bool.and_eq_true] at hf'
@@ -1841,7 +1841,7 @@ theorem formRange_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
     exact hc
   | some ver =>
     refine formRun_covered
-      (ts := [⟨[], root, ver, path.canonical st.canon, sel.canonical st.canon, st.projectionOf root, none⟩]) (ty := ty) hl hw hwT.2 hwT.1.1.1 hf'.1.1.1.1.1.1 hf'.1.1.1.1.1.2
+      (ts := [⟨[], root, ver, path.canonical st.canon, sel.canonical st.canon, st.projectionOf root, none, false, false⟩]) (ty := ty) hl hw hwT.2 hwT.1.1.1 hf'.1.1.1.1.1.1 hf'.1.1.1.1.1.2
       (bne_iff_ne.1 hf'.1.1.1.1.2) hf'.1.2 (fun t ht => ?_) ?_ (fun n hm h => (hn n hm h).1) (rangeAt_spec hrange) hc
     · rw [List.mem_singleton.1 ht]
       exact hrun

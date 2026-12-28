@@ -268,20 +268,18 @@ def ownersLive (store : Store) (b : Body Ty) (act : ActId) (holes releasing : Li
 
 /-- The new binder at a begin waits for this object. No other control
 defers a content check past the row. -/
-def Control.waitingBinder {P : Type} (ctl : Control P) (node : Node Ty) : Option (String × Place) :=
+def Control.waitingBinder {P : Type} (ctl : Control P) (node : Node Ty) : List (String × Place) :=
   match ctl with
-  | .atomicBegin o .. =>
+  | .atomicBegin o hd _ =>
     match node.evs with
-    | [.atomicBegin x ..] => some (x, ⟨.state o, []⟩)
-    | _ => none
-  | _ => none
+    | [.atomicBegin x _ g] => (x, ⟨.state o, []⟩) :: (g.beside.zip hd.beside).map fun ((y, _), i) => (y, ⟨.state i, []⟩)
+    | _ => []
+  | _ => []
 
-/-- Only the new binder can defer the fit of the captured object. This
+/-- Only the new binders can defer the fit of the captured objects. This
 list is used for referent contents alone, never ownership or effects. -/
-abbrev referentHoles (waiting : Option (String × Place)) (name : String) (holes : List Place) : List Place :=
-  match waiting with
-  | none => holes
-  | some (x, q) => if x == name then q :: holes else holes
+abbrev referentHoles (waiting : List (String × Place)) (name : String) (holes : List Place) : List Place :=
+  (waiting.filterMap fun (x, q) => if x == name then some q else none) ++ holes
 
 /-- Whether the frame of activation `act` agrees with the analysis's state
 `a` at a node of body `b`, in a store and a trace, but at the places `holes`
@@ -304,7 +302,7 @@ Only a begin's row result supplies `waiting`. A waiting machine checks
 ordinary agreement with the state on entry to the node. -/
 def frameAgrees (tc : TypeCells Ty) (val : Valuation) (store : Store) (trace : History)
     (rootTy : Root → Option Ty) (b : Body Ty) (act : ActId) (holes releasing : List Place) (a : AState Ty)
-    (waiting : Option (String × Place) := none) :
+    (waiting : List (String × Place) := []) :
     Bool :=
   fitsIn tc store b act holes a &&
   ownersLive store b act holes releasing a &&
@@ -778,12 +776,13 @@ def rowHoles (entry : Store) (b : Body Ty) (act : ActId) (dests : List Place) : 
 
 /-- The places whose contents can change partway through a row. Only
 strict descendants of these entry targets need the extra occupancy
-argument. A waiting begin has no open state on entry. -/
+argument. Every state of the open statement is one, a state it only reads
+included. A waiting begin has no open state on entry. -/
 def rowEntryTargets (entry : Store) (b : Body Ty) (act : ActId) (j : Nat) : List Place :=
-  rowHoles entry b act [] ++ (b.openState j entry act).toList
+  rowHoles entry b act [] ++ b.openState j entry act
 
 /-- The places a row's occupancy is asked of (`slotFilled`): those in its
-activation, and those strictly under a reached entry target or the state of
+activation, and those strictly under a reached entry target or a state of
 the statement open on entry. The shape of what a reference selects elsewhere
 outside the activation says it is there. -/
 def OccupancyAsked (entry : Store) (b : Body Ty) (act : ActId) (j : Nat) (q : Place) : Prop :=
@@ -794,7 +793,7 @@ its state. The row's end checks that state via `openStateFit`. -/
 def selectionHoles {P : Type} (entry : Store) (b : Body Ty) (act : ActId) (j : Nat)
     (node : Node Ty) (ctl : Control P) (name : String) : List Place :=
   rowHoles entry b act ctl.pendingDest ++
-    referentHoles (ctl.waitingBinder node) name (b.openState j entry act).toList
+    referentHoles (ctl.waitingBinder node) name (b.openState j entry act)
 
 /-- Whether the reference variable `h` of activation `act` of body `b` has the
 selection `w` in store `s` and trace `trace`: its binding holds `w.held`,
@@ -1003,7 +1002,7 @@ this one, itself included. A lemma that reads no such fact is stated for any
 `K`, so it serves a proof of the facts themselves. -/
 def ReachedWith (R : Realized C P Ty) (K : Machine P → Prop) (m : Machine P) : Prop :=
   RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val ∧
-    ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val ∧ Reaches R.code R.env (Machine.start R.code) m ∧
+    FrameAnswersThroughout R.code R.env R.tc R.pr R.nodeOf R.val ∧ Reaches R.code R.env (Machine.start R.code) m ∧
     constantsHeld R.tc R.prog (Machine.start R.code).store = true ∧
     ∀ m₀ : Machine P, Reaches R.code R.env (Machine.start R.code) m₀ → Reaches R.code R.env m₀ m → K m₀
 
@@ -1086,19 +1085,19 @@ def OpenIn (R : Realized C P Ty) (g : Frame P) (b : Body Ty) (x : String) : Prop
   ∃ fn j, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.hasAtomic = true ∧
     (b.opensOnEntry[j]?).bind id = some (some x)
 
-/-- Frame `g` is inside a statement whose binding is declared a reference to
-type `t`. -/
-def OpenAs (R : Realized C P Ty) (g : Frame P) (t : Ty) : Prop :=
-  ∃ fn j b x, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.hasAtomic = true ∧
-    (b.opensOnEntry[j]?).bind id = some (some x) ∧ b.decl? x = some (t, .ref)
+/-- A statement binding of a frame of `m` holds a reference to the whole state
+of `o` and is declared a reference to type `t`. -/
+def StateNamed (R : Realized C P Ty) (m : Machine P) (o : ObjId) (t : Ty) : Prop :=
+  ∃ y ∈ m.strands, ∃ g ∈ y.frames, ∃ fn j b x, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
+    x ∈ b.atomicBinders ∧ m.store.root? (.binding g.act x) = some (.ref ⟨.state o, []⟩) ∧ b.decl? x = some (t, .ref)
 
-/-- In store `s` the state of each object of `objects` has the type the frame
-of `frames` that is inside a statement gives it, but at the places `holes` and
-those the frames above that one write on their return. -/
-def StackStatesFit (R : Realized C P Ty) (s : Store) (frames : List (Frame P)) (objects : List ObjId)
-    (holes : List Place) : Prop :=
-  ∀ younger g older, frames = younger ++ g :: older → ∀ t, OpenAs R g t → ∀ o ∈ objects,
-    holdsFitExcept R.tc s t ⟨.state o, []⟩ (holes ++ younger.flatMap (·.dests)) = true
+/-- In store `s` the state of each object of `objects` has its type under
+`types`, where a frame of `frames` is inside a statement, but at the places
+`holes` and those the frames above that one write on their return. -/
+def StackStatesFit (R : Realized C P Ty) (types : ObjId → Ty → Prop) (s : Store) (frames : List (Frame P))
+    (objects : List ObjId) (holes : List Place) : Prop :=
+  ∀ younger g older, frames = younger ++ g :: older → (∃ b x, OpenIn R g b x) → ∀ o ∈ objects,
+    ∃ t, types o t ∧ holdsFitExcept R.tc s t ⟨.state o, []⟩ (holes ++ younger.flatMap (·.dests)) = true
 
 /-- A strand that is read-only is inside statements on read-only handles only,
 where the header each guard takes effect with is its statement's. -/
@@ -1106,12 +1105,12 @@ def HeaderFit (R : Realized C P Ty) (frames : List (Frame P)) (readOnly : Bool) 
   HeadersReadOnly R → readOnly = true →
     ∀ g ∈ frames, ∀ b x, OpenIn R g b x → b.readsOnly R.tc x = true
 
-/-- The state of every object a strand holds has its statement's type, but at
-the places the frames called from inside the statement write on their return
-and the place the outcome of a host call the strand waits on goes to, and the
+/-- The state of every object a strand holds has the type of the statement
+bindings that name it (`StateNamed`), but at the places the frames called from
+inside the statement write on their return and the place the outcome of a host call the strand waits on goes to, and the
 strand is read-only only as its statement's handle is. -/
 def OpenFit (R : Realized C P Ty) (m : Machine P) : Prop :=
-  ∀ y ∈ m.strands, StackStatesFit R m.store y.frames y.holding y.awaited ∧ HeaderFit R y.frames y.readOnly
+  ∀ y ∈ m.strands, StackStatesFit R (R.StateNamed m) m.store y.frames y.holding y.awaited ∧ HeaderFit R y.frames y.readOnly
 
 /-- The binding `x` of the entry's caller. -/
 abbrev _root_.Kernel.callerRoot (x : String) : Root := .binding ([], 0) x
@@ -1159,7 +1158,7 @@ theorem AgreedRun.fits {R : Realized C P Ty} {m : Machine P} (h : R.AgreedRun m)
     intro y hy
     simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
     subst hy
-    exact ⟨fun _ _ _ _ _ _ _ ho => (by cases ho), fun _ set => (by cases set)⟩
+    exact ⟨fun _ _ _ _ _ _ ho => (by cases ho), fun _ set => (by cases set)⟩
   | step _ _ _ _ _ fits => exact fits.1
 
 /-- A step of strand `s`, which is `st`, from a reached machine at which both
@@ -1483,7 +1482,7 @@ structure RowRun (C P Ty : Type) [Code C P] [DecidableEq Ty] where
   result : execRow st.reach start m.store [] = .ok store events ctl
   compared : rowCompared (ctxAt R.tc (R.pr fn) b j) R.prog R.nodeOf st.frames (R.val m f) m.store f.act
     (start.storeBefore st.reach f.point m.store) input node.evs events ctl = true
-  records : atomicBindingRecorded f.act node.evs events = true ∧
+  records : atomicBindingRecorded f.act node.evs store events = true ∧
     matchRefRecords R.tc (R.val m f) m.store f.act
       (atomicBindMatches f.act node.evs)
       (nodeCaptures (ctxAt R.tc (R.pr fn) b j) (R.val m f) f.act (start.storeBefore st.reach f.point m.store)
@@ -1996,7 +1995,7 @@ def SuffixComparison {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (pr : Quer
     (val : Valuation) (entry store : Store) : Prop :=
   ∀ (act : ActId) (sel x y : Sel) (a b : RPlace Ty) (t : Nat × String)
     (s s' : List (StepR Ty)) (crossed crossed' : Bool),
-    LawfulCells tc → rangesWellFormed store = true → (∀ q, pr q = true → q.holds tc val entry act = true) →
+    LawfulCells tc → rangesWellFormed store = true → (∀ q, pr q = true → q.answerHolds tc val entry act = true) →
     sel.wellFormed = true →
     shapedFrom tc val store sel s = true → shapedFrom tc val store sel s' = true →
     stepsFrom tc val store sel s = some x → stepsFrom tc val store sel s' = some y →
@@ -2081,6 +2080,12 @@ def CoveringSelection (c : Ctx Ty) (val : Valuation) (entry now : Store) (act : 
   concretize c.tc val (formationStore entry now act r.root) act r = some outer ∧
   (∀ q ∈ x.places, outer.holds q = true) ∧ (∀ b ∈ x.base?, outer.base? = some b ∨ outer.holds b = true)
 
+/-- The roots are states two bindings of the body's atomic statements open,
+declared with different types: an object keeps the type it was created with
+[SHARE-1], so the bindings name different objects. -/
+def StatesBeside (b : Body Ty) (p q : SRoot) : Prop :=
+  ∃ x y, p = .state x ∧ q = .state y ∧ x ∈ b.atomicBinders ∧ y ∈ b.atomicBinders ∧ b.decl? x ≠ b.decl? y
+
 /-- One of two roots is a reference parameter's referent and the other the
 state an atomic statement of the body opens. -/
 def ParameterBesideState (p q : SRoot) : Prop :=
@@ -2097,11 +2102,20 @@ def RootsBeside (entry now : Store) (act : ActId) (p q : SRoot) : Prop :=
 
 /-- No reference parameter of the body was passed a place in a state that a
 statement binding of the activation names in the store `now` [WAIT-1]. -/
-def StatesOpened (b : Body Ty) (entry now : Store) (act : ActId) : Prop :=
+def ParametersOpened (b : Body Ty) (entry now : Store) (act : ActId) : Prop :=
   ∀ name t binder o ks v z, (name, t, .ref) ∈ b.params → binder ∈ b.atomicBinders →
     now.root? (.binding act binder) = some (.ref ⟨.state o, []⟩ ks) →
     entry.root? (.binding act (entryName name)) = some v →
     (z ∈ v.targets.getD [] ∨ v.basePlace = some z) → z.root ≠ .state o
+
+/-- What the statement bindings of the activation name in the store `now`: no
+state a reference parameter was passed a place in (`ParametersOpened`), and one
+object only by bindings declared alike [SHARE-1]. -/
+def StatesOpened (b : Body Ty) (entry now : Store) (act : ActId) : Prop :=
+  ParametersOpened b entry now act ∧
+    ∀ x ∈ b.atomicBinders, ∀ y ∈ b.atomicBinders, ∀ o kx ky,
+      now.root? (.binding act x) = some (.ref ⟨.state o, []⟩ kx) →
+      now.root? (.binding act y) = some (.ref ⟨.state o, []⟩ ky) → b.decl? x = b.decl? y
 
 /-- Part 5c4c supplies the two entries for the actual question, in the
 order asked by `judge`, including `separatedBefore`'s cuts. A reference
@@ -2114,7 +2128,7 @@ def RowComparisons (c : Ctx Ty) (val : Valuation) (entry now : Store) (act : Act
       ((∃ r s a b u v, CoveringSelection c val entry now act p x r a u ∧
         CoveringSelection c val entry now act q y s b v ∧ (a = true ∨ b = true) ∧
         (Query.apart r s).holds c.tc val entry act = true) ∨
-      (ParameterBesideState p.root q.root ∧ RootsBeside entry now act p.root q.root))
+      ((ParameterBesideState p.root q.root ∨ StatesBeside c.body p.root q.root) ∧ RootsBeside entry now act p.root q.root))
 
 /-- One comparison handles two paths, either mixed order and two
 covers. Only the arithmetic questions use the entry valuation alone.
@@ -2138,7 +2152,7 @@ def RowComparisonSound : Prop :=
   ∀ (Ty : Type) [DecidableEq Ty] (c : Ctx Ty) (val : Valuation) (entry now : Store) (act : ActId),
     LawfulCells c.tc → heldWellFormed entry act = true → heldWellFormed now act = true →
     (∀ name, rootSel now act (.refParam name) = rootSel entry act (.refParam name)) →
-    (∀ q, c.proves q = true → q.holds c.tc val entry act = true) →
+    (∀ q, c.proves q = true → q.answerHolds c.tc val entry act = true) →
     (∀ p q, c.proves (.apart p q) = true →
       apartGround c.tc c.proves c.body val entry act p q = true) →
     RowComparisons c val entry now act → CompareAt c val entry now act
@@ -2159,7 +2173,7 @@ def SharedTargetsApart : Prop :=
     (holes releasing : List Place) (G : TargetMap) (p : RPlace Ty) (sel : Sel) (h : Holder Ty)
     (held : Held) (ts : List Place),
     R.Reached m → R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → R.stateAt fn j = some a →
-    (∀ q, R.pr fn j q = true → q.holds R.tc (R.val m f) store f.act = true) →
+    (∀ q, R.pr fn j q = true → q.answerHolds R.tc (R.val m f) store f.act = true) →
     (∀ u v, R.pr fn j (.apart u v) = true →
       apartGround R.tc (R.pr fn j) b (R.val m f) store f.act u v = true) →
     frameAgrees R.tc (R.val m f) store trace rootTy b f.act holes releasing a = true →
@@ -2776,15 +2790,15 @@ def RowBoundarySelected : Prop :=
             q.covers t = true → t ≠ q → slotFilled d.R.tc s (d.R.rootTy d.st.frames s) t = true) ∧
           selectorRootsLive s w.held = true
 
-/-- At a row's end, the declared type the stack gives the object whose state
-the statement open on entry holds (`rootTy`) is that statement binding's
-declared type [SHARE-2]. Each begin checks every statement binding on the
+/-- At a row's end, the declared type the stack gives an object whose state
+the statement open on entry holds (`rootTy`) is the declared type of each of
+the statement's bindings that names it [SHARE-2]. Each begin checks every statement binding on the
 stack that names the object against its creation (`beginAtType`); this
 carries that agreement to the end of a row the statement stays open
 across. `RowHeldFit` reads it to type the places under the open state. -/
 def OpenStateRootTyped : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) (x : String) (t : Ty) (q : Place),
-    d.b.openBinder d.j = some x → d.b.decl? x = some (t, .ref) → boundState d.m.store d.f.act x = some q →
+    x ∈ d.b.openBinders d.j → d.b.decl? x = some (t, .ref) → boundState d.m.store d.f.act x = some q →
     d.R.rootTy d.st.frames d.store q.root = some t
 
 /-- Part 6c3: in the input, output and every event prefix of a node

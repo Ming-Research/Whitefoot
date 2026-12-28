@@ -83,7 +83,8 @@ def placeTyAt (b : Body T) (tc : TypeCells T) (p : RPlace T) : Option T :=
 /-- What an access that reads or consumes gives, as chapter 7's view names
 it: a binding read whole, or a place below one by its type. No kind is given
 of a key's bytes, nor of the boundaries of a run of segments, which are no
-word. -/
+word, nor of what a one-word cell's word holds, which no row of a source
+reads: only a body the implementation supplies does [SHARE-3]. -/
 def accessKind (c : Ctx T) (runs : String → Option Bool) (sa : SAccess T) : Option (Kind T) :=
   match sa.place with
   | some p =>
@@ -93,7 +94,7 @@ def accessKind (c : Ctx T) (runs : String → Option Bool) (sa : SAccess T) : Op
       if p.steps.getLast? = some (.measure Layout.bounds) then none
       else (placeTyAt c.body c.tc p).map .value
   | none =>
-    match sa.key, sa.locs with
+    match sa.subject, sa.locs with
     | none, [.path ⟨.binding x, []⟩] => bindingKind c.body runs x
     | _, _ => none
 
@@ -909,7 +910,8 @@ def plainWalk (code : SiteCode) (pt : SourcePt) (act : ActId) : Walk T Unit :=
 
 /-- The walk of the row at a point of a source's code (`SiteCode.rowAt`). A
 member's own row reads what the source's row reads there, in another activation
-(`MemberAt.row`), and a member's return reads nothing. -/
+(`MemberAt.row`), but for the value an assignment that marks a cell displaces
+(`SiteCode.marking`), and a member's return reads nothing. -/
 def codeWalk (code : SiteCode) (pt : SourcePt) (act : ActId) : Walk T Unit :=
   match code.siteAt pt, pt.caller with
   | some s, _ => siteWalk code.base.source s pt
@@ -922,7 +924,7 @@ def codeWalk (code : SiteCode) (pt : SourcePt) (act : ActId) : Walk T Unit :=
     else sourceWalk x tc code.base.params code.base.source pt act
   | none, some (.member w) =>
     if code.hasMember w then
-      if pt.phase == memberReturnPhase then pure () else plainWalk x tc code { pt with caller := none } act
+      if pt.phase == memberReturnPhase then pure () else plainWalk x tc code.marking { pt with caller := none } act
     else sourceWalk x tc code.base.params code.base.source pt act
   | none, some (.launch _ _ _) => sourceWalk x tc code.base.params code.base.source pt act
 
@@ -972,7 +974,7 @@ def sourceOperand (code : SiteCode) (pt : SourcePt) (act : ActId)
     | some (isMatch, e) =>
       if pt'.phase = 0 then
         match if isMatch then scrutineeThrough? e else none with
-        | some p => withPlace prm src act pi.scope pi.fuel p fun q => .read q fun h => k (some q, h)
+        | some p => withPlace prm src act pi.scope pi.fuel p fun q => .read q.place fun h => k (some q.place, h)
         | none => withExpr prm src act pi.scope pi.fuel e fun h => k (none, h)
       else takeOne (Place.binding act (hiddenName "result" pt'.pos)) (resultCopy prm src pt'.fn pi.stmt) fun h => k (none, h)
 

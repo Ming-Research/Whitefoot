@@ -53,6 +53,12 @@ The Lean machine's atomic header lists the objects a statement names beside its 
 - rejected: an agent proposed one list of all the objects in place of the target; the architect rejected it for the owner, because dozens of Lean works under way would all have to change (data: `research/investigations/spec-redesign/LEAN-L12/1980.md`).
 - rejected: an agent proposed a second field of the strand for the objects held beside; the architect rejected it for the owner, because a clause left out there raises no Lean error and the theorem then says nothing of a cancellation (data: `research/investigations/spec-redesign/LEAN-L12/1980.md`).
 
+### decision chapter-seven-keeps-an-atomic-target-apart-from-the-states-beside
+Chapter 7's event of an atomic begin names its target and handle, and a header holds the guard's places and the bindings of the states beside the target.
+- rejected: an agent proposed a fourth argument of the event for the states beside; the architect rejected it for the owner, because every place that writes the event's three arguments would change, the guard read there or not (data: `research/investigations/spec-redesign/LEAN-L4/2125.md`).
+- rejected: an agent proposed an event for each state beside; the architect rejected it for the owner, because every proof by cases on events gets one more and the rule that a begin stands alone in its node would change.
+- rejected: an agent proposed one list of all the states with no target; the architect rejected it for the owner, because the machine keeps its target apart, so each proof, those about one object included, would first find it in the list.
+
 ### decision the-machine-overlaps-one-code
 The Lean model's machine runs one code at an overlap site, overlapping it or not by the implementation's choice, and counts each member's inputs and identities by member.
 - replaced: overlap written in the code, members naming their own copies of accumulated cells and counted by the strand that ran them, was on main; the owner changed it, because a permission's statement would then compare two codes through a transformation the proofs must also prove.
@@ -663,6 +669,10 @@ L4 proves from which functions wait that a strand beginning an atomic statement 
 Part L4 checks that every atomic begin records the binding of its state reference, even on reentry with the same target.
 - rejected: an agent proposed forbidding claims at the atomic binding and deriving the record from the write; the architect rejected it for the owner, because the proof would also have to trace the write to its destination and show that it records a binding.
 
+### decision l4-a-decision-cells-word-is-read-by-an-event-of-its-own
+Chapter 7's Lean model describes a read or a claim of a decision cell's word as an event that names the cell's handle, and no path reaches the word.
+- rejected: an agent proposed a path that goes through the handle into the word; the architect rejected it for the owner, because several handles may name one cell and any may claim it, so places that do not overlap would no longer be apart.
+
 ### decision l4-shared-state-evidence-is-a-fact-of-machines-passed
 L4 takes a begin's agreement with the creation and the state's fit at guards, row ends and a close's delivery as facts of the machines passed, but for a consumed update destination.
 - replaced: a premise of the realization over every machine an execution reaches was on main; the architect changed it for the owner, because proving it step by step would then assume later machines.
@@ -794,7 +804,8 @@ For two reference parameters L4 checks each positive apart answer against the co
 - rejected: an agent proposed checking boundary dependencies only for filled and last slots; the architect rejected it for the owner, because each other use would still need to rule out answers without a caller comparison.
 
 ### decision l4-apart-answers-speak-of-a-range-base
-Part L4's `.apart` answer means that what two paths select, map entries with the map's numbers, does not overlap and that neither side covers the base of a range the other selects, an empty one's too.
+If both paths meet bounds and shape checks, L4's `.apart` says their selections, including map lengths, do not overlap and neither covers the other's range base, even for an empty range.
+- replaced: separation regardless of bounds and shape was on main; the architect changed it for the owner, because in a full two-slot `Ring` the out-of-bounds index 2 selects the same slot as index 0 (data: `research/investigations/spec-redesign/S5-PREMISES/1967.md`).
 - rejected: an agent proposed keeping the meaning, asking the answer only of parameter pairs the row lists, and an invariant conjunct that no place a parameter may write covers another's range base; the architect rejected it for the owner, because every merged block would prove the conjunct kept.
 
 ### decision lean-arrivals-are-read-in-one-pass-from-the-start
@@ -848,6 +859,10 @@ Part L8 reads a call launched outside any overlap member as an arrival, at its s
 ### decision lean-members-are-given-outer-references-by-value
 At an overlap site the Lean model reads the outer reference variables its members use one step before the launch and hands each member their values, overlapped or run in order.
 - rejected: an agent proposed letting a member's row follow one more reference, through the launching activation's variable; the architect rejected it for the owner, because the deep proofs that a member's rows stay local would change, and with them the statement another item is proving.
+
+### decision lean-members-hand-back-the-references-they-bind
+In Lean, overlapped or in order, a member's last step writes back each reference variable it binds that outlives it, unless the reference names a place in the member's own activation.
+- rejected: an agent proposed the starter taking the reference back at the join as it does an accumulated variable; the architect rejected it for the owner, because it changes the join step all groups share and its proofs, and a group run in order has no join.
 
 ### decision lean-state-headers-save-a-rebound-reference
 At a loop's header part L8 keeps a rebound run, or a place known only by a prefix, as the iteration's saved reference; it names no endpoint of its own.
@@ -1004,13 +1019,22 @@ The Lean model's type laws include that a value with a part replaced by a value 
 - rejected: an agent proposed saying it only at the points used today; the architect rejected it for the owner, because a later use at another point would have no ground.
 
 ### decision lean-invariant-formation-is-judged-by-acceptance
-The Lean model's acceptance judges that the relation of each loop invariant and invariant statement is formed in the state it is read in.
+The Lean model's acceptance judges that the relation of each loop invariant, invariant statement and type invariant is formed where it is judged.
 - rejected: an agent proposed to take formation as a premise of the proof that what invariants read is there; the architect rejected it for the owner, because every use of that statement would have to prove it, and the model would accept relations the draft refuses.
 - rejected: an agent proposed to ask it in the model's formation of a step, as a header's other conditions are; the architect rejected it for the owner, because that formation says the model cannot express a step, while an unformed relation is one the draft refuses.
 
 ### decision lean-header-formation-judges-what-an-iteration-keeps
 The Lean model's formation of a loop header judges that each further iteration keeps the version of every reference the loop does not bind again.
 - rejected: an agent proposed to take it as a premise of the proof that what invariants read is there; the architect rejected it for the owner, because it would stay unproved until an induction over every path of the loop's body gave it, while the check gives it for each accepted program.
+
+### decision lean-header-formation-judges-that-its-summaries-cover
+For each summarized reference, the Lean model checks at loop header formation that the summary covers every target and location from every input.
+- rejected: an agent proposed proving that the earlier pass covers every target of the final pass throughout symbolic execution; the architect rejected it for the owner, because the proof would follow every operation through both passes and the header can check coverage directly.
+
+### decision lean-an-iteration-keeps-the-places-of-the-headers-roots
+L8's comparison of two arrivals at a loop's header asks the same place only of the roots the header's state has and of the counter.
+- rejected: an agent proposed asking it of every root and clearing the places an atomic statement opened when it is left; the architect rejected it for the owner, because the definition of where names lie would change and merged proofs would be redone.
+- replaced: asking it of every root was on main; the architect changed it for the owner, because a run whose loop body has an atomic statement does not meet it.
 
 ### decision lean-ownership-check-judges-invariant-reads
 The Lean model's ownership check judges what an invariant or a separation certificate's step reads by the rule for any other access: each node lists the places read and where among its events.

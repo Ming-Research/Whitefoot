@@ -794,7 +794,9 @@ section DirectWrites
 variable {Ty : Type}
 
 private def directWrites (xs : List (SAccess Ty)) : List (SAccess Ty) :=
-  xs.filter fun sa => sa.kind == .write && sa.place.isNone
+  xs.filter fun sa => sa.kind == .write && sa.place.isNone && !sa.isWord
+
+attribute [local simp] SAccess.isWord
 
 private theorem direct_append (xs ys : List (SAccess Ty)) :
     directWrites (xs ++ ys) = directWrites xs ++ directWrites ys := List.filter_append _ _
@@ -845,7 +847,7 @@ private inductive DirectName (e : Ev Ty) (k : Nat) : String → Prop where
   | source {x} : x ∈ e.boundRefs → DirectName e k x
   | old : DirectName e k (tempName "old" k)
   | cover (i : Nat) : DirectName e k (coverName k i)
-  | atomic {x p g} : e = .atomicBegin x p g → DirectName e k x
+  | atomic {x p g y} : e = .atomicBegin x p g → y ∈ e.begun → DirectName e k y
 
 private theorem direct_bindings {e : Ev Ty} {k : Nat} (names : List String)
     (allowed : ∀ x ∈ names, DirectName e k x)
@@ -923,11 +925,21 @@ private theorem event_direct_name (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev
   | close x _ =>
     exact ⟨x, List.mem_singleton.mp h, .value (by simp [Ev.valueWrites])⟩
   | atomicBegin x p g =>
-    rw [evAccesses, direct_append, direct_resolve, List.nil_append] at h
-    exact ⟨x, List.mem_singleton.mp h, .atomic rfl⟩
+    have reads : directWrites ((g.named x p).flatMap fun y => resolveAccesses kw c a y.2 ++
+        [⟨.read, resolve a y.2, false, some y.2, none⟩]) = [] := by
+      rw [direct_flatMap]
+      refine List.flatMap_eq_nil_iff.mpr fun y _ => ?_
+      rw [direct_append, direct_resolve, List.nil_append]
+      rfl
+    rw [evAccesses, direct_append, reads, List.nil_append] at h
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.mp (List.mem_filter.mp h).1
+    exact ⟨y.1, rfl, .atomic rfl (List.mem_map.mpr ⟨y, hy, rfl⟩)⟩
   | update p f args writes =>
     rw [evAccesses, direct_append, direct_append, direct_resolve, List.nil_append] at h
     erw [direct_args c a args, List.append_nil] at h
+    simp [directWrites] at h
+  | decide =>
+    rw [evAccesses, direct_append, direct_resolve, List.nil_append] at h
     simp [directWrites] at h
   | _ =>
     simp only [evAccesses, direct_append, direct_resolve, direct_valueRead, direct_leaves,
@@ -1082,7 +1094,7 @@ theorem RowRun.source_name_written (d : RowRun C P Ty) {x : String}
   exact d.source_binding_written hb
 
 theorem RowRun.atomic_only (d : RowRun C P Ty) {x : String}
-    {p : RPlace Ty} {g : List (RPlace Ty)} (h : Ev.atomicBegin x p g ∈ d.node.evs) :
+    {p : RPlace Ty} {g : AtomicHead Ty} (h : Ev.atomicBegin x p g ∈ d.node.evs) :
     d.node.evs = [.atomicBegin x p g] := by
   have alone : d.node.evs.any Ev.standsAlone = true := List.any_eq_true.mpr ⟨_, h, rfl⟩
   have hf := d.binding_formed
@@ -1104,23 +1116,15 @@ theorem RowRun.binds_of_refWrites (d : RowRun C P Ty) {x : String}
     obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hb
     obtain ⟨ts, base, hit, _⟩ := d.source_of_match.2 i b hi
     exact ⟨ts, base, (List.mem_filter.mp (List.mem_of_getElem? hit)).1⟩
-  · cases e
-    case atomicBegin y p g =>
-      have eq : x = y := List.mem_singleton.mp atomic
-      subst y
-      have recorded := d.records.1
-      simp only [d.atomic_only he, atomicBindingRecorded] at recorded
-      obtain ⟨ev, mem, hit⟩ := List.any_eq_true.mp recorded
-      cases ev with
-      | access => contradiction
-      | refBind r ts base =>
-        change atomicBindMatches d.f.act [.atomicBegin x p g] r ts base = true at hit
-        obtain ⟨z, q, gs, last, root⟩ := atomicBindMatches_root hit
-        change some (Ev.atomicBegin x p g) = some (.atomicBegin z q gs) at last
-        cases last
-        subst r
-        exact ⟨ts, base, mem⟩
-    all_goals simp at atomic
+  · obtain ⟨y, p, g, q, rfl, named⟩ := Ev.begin_of_begun atomic
+    have recorded := d.records.1
+    simp only [d.atomic_only he, atomicBindingRecorded, Bool.and_eq_true] at recorded
+    obtain ⟨ev, mem, hit⟩ := List.any_eq_true.mp (List.all_eq_true.mp recorded.1 _ named)
+    cases ev with
+    | access => contradiction
+    | refBind r ts base =>
+      obtain rfl : r = .binding d.f.act x := beq_iff_eq.mp (Bool.and_eq_true_iff.mp hit).1
+      exact ⟨ts, base, mem⟩
 
 private theorem temp_machine (kind : String) (i : Nat) : machineName (tempName kind i) = true := by
   apply Bool.or_eq_true_iff.mpr
@@ -1144,7 +1148,7 @@ private theorem RowRun.direct_source (d : RowRun C P Ty) {e : Ev Ty} {k : Nat} {
     simp [RowRun.context, ctxAt, Body.isOwn, ht] at own
   | old => simp [temp_machine] at written
   | cover => simp [coverName, temp_machine] at written
-  | atomic eq =>
+  | atomic eq _ =>
     rw [eq] at he
     simp [d.atomic_only he, Ev.boundRefs] at hx
 
@@ -1163,7 +1167,7 @@ private theorem RowAccess.direct_write_name {d : RowRun C P Ty} (w : RowAccess d
     simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at matched
     exact matched.1.1.1.symm.trans kind
   have mem : sa ∈ directWrites (evAccesses d.widths d.context (d.captures pre).input pre.length e) :=
-    List.mem_filter.mpr ⟨here, by simp [write, none]⟩
+    List.mem_filter.mpr ⟨here, by simp [write, none, matched_off matched (Access.off_binding (congrArg Place.root root))]⟩
   obtain ⟨y, rfl, direct⟩ := event_direct_name d.context (d.captures pre).input pre.length e mem
   have eq : x = y := by
     simp [accessMatches, bindingWrite, bindingLoc, concretizesB, concretize, rootSel,
@@ -1236,7 +1240,7 @@ private theorem RowRun.source_ordinal (d : RowRun C P Ty)
     · have lt := Nat.lt_of_not_ge le
       rw [List.getElem?_append_left lt] at get
       have mem : sa ∈ directWrites lead := List.mem_filter.mpr
-        ⟨List.mem_of_getElem? get, by simp [kind, bindingWrite]⟩
+        ⟨List.mem_of_getElem? get, by simp [kind, bindingWrite, SAccess.isWord]⟩
       simp [clean] at mem
   rw [List.getElem?_append_right afterLead, List.getElem?_map] at get
   obtain ⟨y, hy, eq⟩ := Option.map_eq_some_iff.mp get

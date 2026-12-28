@@ -137,7 +137,7 @@ abbrev RangeMode := RangeKind
 
 /-- The selection of a run, as a step below the place the run lies in. -/
 inductive RangeStep where
-  | range | page | segment | segAll
+  | range | page | segment | segAll | entries
   deriving DecidableEq, Repr
 
 /-- One step of a location's shape: a step of a storage path, whose subscript
@@ -151,14 +151,16 @@ inductive ShapeStep where
 [REF-1]: one static shape, or every place at or below a known prefix
 (`cover`). `suffix` is the steps after a cover's unknown tail: a reference
 formed below a holder keeps them, and a header's description of a holder has
-none [REF-1]. `mode` is the kind of run the holder refers to, where it refers
-to one. -/
+none [REF-1]. `lengths` says of a cover that a location it was joined of is a
+length of selected entries, or a cover of one. `mode` is the kind of run the
+holder refers to, where it refers to one. -/
 structure HeaderLoc where
   root : String
   steps : List ShapeStep
   cover : Bool := false
   suffix : List ShapeStep := []
   mode : Option RangeMode := none
+  lengths : Bool := false
   deriving DecidableEq, Repr
 
 /-- The storage path at the start of a shape: the place itself where the shape
@@ -374,6 +376,14 @@ def FormalReads.rows (d : FormalReads) := d.reads ++ d.writes
 the target delivered by a live binding has a capture at this name. -/
 abbrev TargetChoice := String
 
+/-- An exact scalar length keeps its selection step. A cover grants no measure read. -/
+def HeaderLoc.entriesLength (l : HeaderLoc) : Bool :=
+  !l.cover && l.mode.isNone && l.suffix.isEmpty &&
+    l.steps == (l.path.map ShapeStep.place) ++ [.run .entries, .place (.field "len")]
+
+/-- Whether the location is a length's own, or a cover one may lie under. -/
+def HeaderLoc.mayLength (l : HeaderLoc) : Bool := l.entriesLength || l.lengths
+
 def choiceReads (choice : Option TargetChoice) := choice.toList
 
 /-- One path of a reference's symbolic value [REF-1]: under its condition, a
@@ -392,7 +402,38 @@ structure RefTarget where
   that one and has none. -/
   projection : Option String := none
   choice : Option TargetChoice := none
+  /-- A saved scalar from the exact length projection, never a cover. -/
+  entriesLength : Bool := false
+  /-- A scalar a header saved below a cover that a length may lie under
+  (`HeaderLoc.lengths`). -/
+  lengths : Bool := false
   deriving DecidableEq, Repr
+
+/-- Whether no place the target may name is a length of selected entries. A
+length is a readonly word, so no write reaches it [TYPE-2], and a cover does not
+say which of its places a reference has. -/
+def RefTarget.writable (t : RefTarget) : Bool := !t.entriesLength && !t.lengths
+
+/-- Whether a header's location of a target's root describes the target: one
+shape where the location is plain, and otherwise a known prefix of the
+target's path and a reference of the same kind [REF-1]. A cover describes every
+place below its prefix, and any other location a length of selected entries
+only where it is that length's own. A cover describes a place that may be a
+length only where it says that it has one (`HeaderLoc.lengths`). -/
+def HeaderLoc.describes (l : HeaderLoc) (t : RefTarget) : Bool :=
+  l.root == t.root &&
+    if l.plain then t.capture == .plain && t.path.shape == l.path.shape
+    else t.capture.mode? == l.mode && l.path.shape.isPrefixOf t.path.shape &&
+      (if l.cover then l.lengths || t.writable
+       else l.entriesLength == t.entriesLength &&
+        (!t.entriesLength || (t.capture != .plain && l.path.length == t.path.length)))
+
+/-- Whether a header's location takes in another one: the same places, or, below
+its known prefix, that one's among others. -/
+def HeaderLoc.takesIn (l d : HeaderLoc) : Bool :=
+  l.root == d.root && l.mode == d.mode &&
+    if l.cover then l.steps.isPrefixOf d.steps && (l.lengths || !d.mayLength)
+    else !d.cover && l.steps == d.steps
 
 def RefTarget.operands (t : RefTarget) : List String :=
   t.capture.operands ++ t.projection.toList ++ choiceReads t.choice
@@ -757,14 +798,28 @@ entered above. -/
 def StateSetting.partsBelow (σ : StateSetting) (entered : Bool) (ty : σ.Ty) : List (SStep × σ.Ty) :=
   (σ.partSteps ty).filter fun s => !(entered && s.1.isPayload)
 
+/-- Count each distinct subproblem once within a traversal. Two fields of
+the same type contribute twice to the position, but share the count of
+their descendants. Depth and the payload restriction both affect it. -/
+def StateSetting.countParts (σ : StateSetting) (depth : Nat) (entered : Bool) (ty : σ.Ty)
+    (seen : List (Nat × Bool × σ.Ty × Nat)) : Nat × List (Nat × Bool × σ.Ty × Nat) :=
+  match seen.find? fun (d, e, t, _) => d == depth && e == entered && σ.sameTy t ty with
+  | some (_, _, _, n) => (n, seen)
+  | none =>
+    let (n, seen) := if σ.isInteger ty then (1, seen) else
+      let start := ((σ.partMeasures ty).length, seen)
+      match depth with
+      | 0 => start
+      | d + 1 =>
+        (σ.partsBelow entered ty).foldl (init := start) fun (k, acc) (s, t) =>
+          let (m, acc) := σ.countParts d (entered || s.isPayload) t acc
+          (k + m, acc)
+    (n, (depth, entered, ty, n) :: seen)
+
 /-- How many integers and measures a type has along at most `depth` steps, an
 integer type itself. -/
-def StateSetting.partCount (σ : StateSetting) : Nat → Bool → σ.Ty → Nat
-  | 0, _, ty => if σ.isInteger ty then 1 else (σ.partMeasures ty).length
-  | depth + 1, entered, ty =>
-    if σ.isInteger ty then 1
-    else (σ.partsBelow entered ty).foldl (fun k s => k + σ.partCount depth (entered || s.1.isPayload) s.2)
-      (σ.partMeasures ty).length
+def StateSetting.partCount (σ : StateSetting) (depth : Nat) (entered : Bool) (ty : σ.Ty) : Nat :=
+  (σ.countParts depth entered ty []).1
 
 /-- How many integers and measures a joined value's type has before the first
 at or below a path, and a measure there, in STATE-4's order; none for a path

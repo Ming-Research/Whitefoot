@@ -127,7 +127,7 @@ structure FnReads where
   inner : List String := []
 
 def FnReads.of (prm : RowParams) (src : Source) (f : SourceFn) : FnReads :=
-  { prm, src, f, tys := secondCaseBindings src f prm }
+  { prm, src, f, tys := siteBindings src f prm }
 
 /-- The reference variable a place written at a position goes through. -/
 def through? (f : SourceFn) (p : SPos) (t : Tree) : Option String :=
@@ -159,7 +159,10 @@ def selectSteps (p : SPos) (entry : Bool) : ResolvedPlace → List Tree → Opti
   | q, s :: rest =>
     match s.kids with
     | [.leaf _, .leaf x] =>
-      (fieldIndex c.src x.text).bind fun i => selectSteps p entry (q.step (.field i) [] none) rest
+      let field : Option (Nat × Option MT) := match q.ty with
+        | some t => ((siteRelSetting c.src).field t x.text).map fun e => (e.1, some e.2)
+        | none => (fieldIndex c.src x.text).map (·, none)
+      field.bind fun (i, ty) => selectSteps p entry (q.step (.field i) [] ty) rest
     | [.leaf _, a, .leaf _] =>
       match q.ty.bind elementOf?, c.offsetOf p entry a with
       | some e, some o =>
@@ -239,23 +242,9 @@ assignment of the variable or a delivery to its initializer, with the place its
 expression gives a reference to, or none where this reading does not find
 one. A variable whose type is not known counts as a reference. -/
 def FnReads.formsAt (c : FnReads) (p : SPos) : Option (String × Option Tree) :=
-  (stmtAt c.f.body p).bind fun s0 =>
-    let s := s0.stmt
-    let expr := s.kids.find? (·.prod == "expr")
-    let given : Option (String × Option Tree) :=
-      if s.prod == "let_stmt" then
-        match bindsAfter s0, (s.kids.find? (·.prod == "ordinary_let_rhs")).bind fun r => r.kids.find? (·.prod == "expr") with
-        | [x], some e => some (binderName x p, borrowedBy e)
-        | _, _ => none
-      else if s.prod == "set_stmt" then
-        match s.kids.find? (·.prod == "place") with
-        | some (.node _ [.node "pbase" [.leaf x]]) =>
-          (List.lookup x.text (scopeAt c.f p)).map (·, expr.bind borrowedBy)
-        | _ => none
-      else if s.prod == "give_stmt" then
-        (enclosingInit c.f.body p).map fun (q, x) => (binderName x q, expr.bind borrowedBy)
-      else none
-    given.filter fun (r, _) => !(c.tys.lookup r matches some (.owned _))
+  (sourceBindingAt c.f p).bind fun b =>
+    if c.tys.lookup b.name matches some (.owned _) then none
+    else some (b.name, b.value.bind borrowedBy)
 
 /-- The nodes of each of the member's statements of its own, each with the
 statement's position. -/

@@ -6,15 +6,14 @@ import Whitefoot.OwnProofs.StaticAccesses
 /-!
 # Each read of one event gives a value of its place's kind (part L4)
 
-`eventReadsTyped` proves `EventReadsTyped`. The judgment names, for each read
-and consumption an event makes, a place it judges and what the event has done
+`eventReadsTyped` proves `EventReadsTyped`. A decision word has no path or kind.
+For each other read or consumption the judgment names a place it judges and what the event has done
 before (`judged_place`). What the store still holds then of the store before
 the event (`Bridge`) gives the value (`read_kind`).
 
-The reads of the guard of an atomic statement are judged from the state its
-binding is in. That binding names the object's state, which fits the type it
-declares, and every other reference holds what the frame has it hold
-(`guard_holds`), so the same lemmas give the value.
+A guard is judged after all its statement's bindings are in scope. Each names
+an object whose state fits the type the binding declares. Other valid references
+hold what the frame has them hold (`guard_holds`).
 
 `handle_read` says of the read of the handle an atomic statement begins on
 that it gives a handle, whether or not the statement then waits.
@@ -80,13 +79,13 @@ theorem event_judged (h : d.Entered) {pre post : List (Ev T)} {e : Ev T}
   exact EventJudged.of_node h.bodies.accepted h.bodies.formed h.bodies.argsApart h.bodies.calls h.bodies.names
     h.bodies.places h.body node ins split
 
-/-- Before a read or a consumption of an event, the place it is of is judged,
+/-- Before a read or consumption outside a decision word, the place it is of is judged,
 and the store holds what `Bridge` says of the store before the event. -/
 theorem event_stands (h : d.Entered) (Ju : d.Judged) {pre post : List (Ev T)} {e : Ev T}
     {left right : List (SAccess T)} {sa : SAccess T} {r : StrandReach} {row row' : Row P} {s u : Store} {trace : History}
     {prior acc : List RowEvent} (split : d.node.evs = pre ++ e :: post) (F : BoundaryFacts d pre s trace prior)
     (made : evAccesses (keyWidths d.val) d.context (d.after pre) pre.length e = left ++ sa :: right)
-    (nw : sa.kind ≠ .write) (M : EventMoves d r row s prior left row' u acc) :
+    (nw : sa.kind ≠ .write) (plain : sa.isWord = false) (M : EventMoves d r row s prior left row' u acc) :
     EventCut.Holds d (d.after pre) s prior ∧ Joins.Good (RowBinding.StateRoot d.b) (d.after pre) ∧
       (∀ l ∈ sa.locs, underRow d.tc (d.pr d.fn d.j) d.b.row (sa.kind != .read) l = true) ∧
       ∃ b gone p, EventCut.Judges d.context (d.after pre) b gone p ∧ Bridge d gone p s u prior acc ∧
@@ -94,7 +93,7 @@ theorem event_stands (h : d.Entered) (Ju : d.Judged) {pre post : List (Ev T)} {e
   have J := event_judged h split
   have under := fun {x : SAccess T} (mem : x ∈ left ++ sa :: right) => site_under h split (sa := x) (made ▸ mem)
   have H := EventCut.BoundaryFacts.holds F J.inv.own
-  obtain ⟨b, gone, p, U, since, names⟩ := judged_place J made nw
+  obtain ⟨b, gone, p, U, since, names⟩ := judged_place J made nw plain
   refine ⟨H, J.good, under (by simp), b, gone, p, U, ?_, names⟩
   cases since with
   | took struck => exact bridge_took H U.operands M struck
@@ -111,37 +110,45 @@ theorem event_read (h : d.Entered) (Ju : d.Judged) {pre post : List (Ev T)} {e :
     (made : evAccesses (keyWidths d.val) d.context (d.after pre) pre.length e = left ++ sa :: right)
     (nw : sa.kind ≠ .write) (M : EventMoves d r row s prior left row' u acc) (makes : Makes d u acc a sa)
     (get : u.get? a.place = some v) : Kind.admitsAt d.tc (accessKind d.context d.runs sa) v := by
-  obtain ⟨H, good, under, _, _, _, U, B, names⟩ := event_stands h Ju split F made nw M
+  by_cases word : sa.isWord = true
+  · have mem : sa ∈ evAccesses (keyWidths d.val) d.context (d.after pre) pre.length e := by
+      rw [made]
+      simp
+    obtain ⟨_, _, _, rfl⟩ := word_event mem word
+    exact True.intro
+  obtain ⟨H, good, under, _, _, _, U, B, names⟩ :=
+    event_stands h Ju split F made nw (Bool.eq_false_iff.mpr word) M
   exact read_kind h H U good B names under makes get
 
 /-! ## The guard of an atomic statement -/
 
-variable {x : String} {p : RPlace T} {guard : List (RPlace T)} {t : T} {o : ObjId}
+variable {x : String} {p : RPlace T} {guard : AtomicHead T} {holding : List ObjId}
 
-/-- What the store holds of the state a guard is judged in: the statement's
-binding names the object's state, which fits the type it declares. -/
-theorem guard_holds (h : d.Entered) (own : ∀ y ∈ d.input.live, d.b.isOwn y = true)
-    (saved : d.entry.root? (.binding d.f.act x) = some (.ref ⟨.state o, []⟩ [])) (decl : d.b.decl? x = some (t, .ref))
-    (stateTy : d.types d.entry (.state o) = some t) (fit : holdsFitExcept d.tc d.entry t ⟨.state o, []⟩ [] = true)
+/-- Each binding of the statement names a held object whose state fits the
+binding's declared type, including when several bindings name one object. -/
+theorem guard_holds (h : d.Entered) (own : ∀ y ∈ (d.input.bindStates (guard.named x p)).live, d.b.isOwn y = true)
+    (bound : ∀ y ∈ (Ev.atomicBegin x p guard).begun, d.NamesState holding y)
     (refs : RefsKinded d.tc d.b d.runs d.entry d.f.act) :
-    EventCut.Holds d (d.input.bindRef x [.path ⟨.state x, []⟩]) d.entry [] := by
+    EventCut.Holds d (d.input.bindStates (guard.named x p)) d.entry [] := by
   have agree := h.agrees
   obtain ⟨G, shared⟩ := h.shared
   have parts := agree
   unfold frameAgrees fitsIn at parts
   simp only [Bool.and_eq_true] at parts
-  -- a valid variable is the statement's binding, or one of the frame's
-  have cases_ : ∀ r, FirstEvent.Valid (d.input.bindRef x [.path ⟨.state x, []⟩]).holders r →
-      r = x ∨ ∃ z ∈ d.input.holders, z.invalid = none ∧ z.name = r := by
+  -- A valid variable was just bound or was already valid in the frame.
+  have cases_ : ∀ r, FirstEvent.Valid (d.input.bindStates (guard.named x p)).holders r →
+      d.NamesState holding r ∨ ∃ z ∈ d.input.holders, z.invalid = none ∧ z.name = r := by
     rintro r ⟨z, found, valid⟩
     have name : z.name = r := by simpa using List.find?_some found
-    rcases List.mem_append.mp (List.mem_of_find?_eq_some found) with old | new
-    · exact .inr ⟨z, (List.mem_filter.mp old).1, valid, name⟩
-    · rw [List.mem_singleton.mp new] at name
-      exact .inl name.symm
+    rcases AState.mem_bindStates.mp (List.mem_of_find?_eq_some found) with ⟨old, _⟩ | ⟨w, hw, rfl⟩
+    · exact .inr ⟨z, old, valid, name⟩
+    · exact .inl (bound r (List.mem_map.mpr ⟨w, hw, name⟩))
   exact {
     constants := h.constants
-    live := parts.1.1.1.1
+    live := by
+      unfold liveFit
+      rw [AState.bindStates_live]
+      exact parts.1.1.1.1
     own := own
     entries := entry_fits h
     params := fun _ => rfl
@@ -149,12 +156,12 @@ theorem guard_holds (h : d.Entered) (own : ∀ y ∈ d.input.live, d.b.isOwn y =
     newest := fun _ _ _ _ => .inl rfl
     refs := refs
     valid := fun r valid => by
-      rcases cases_ r valid with rfl | ⟨z, mem, ok, rfl⟩
+      rcases cases_ r valid with ⟨_, _, t, saved, decl, _⟩ | ⟨z, mem, ok, rfl⟩
       · exact ⟨t, _, _, saved, decl, rfl⟩
       · obtain ⟨v, t', sel, _, root, decl', selects, _⟩ := GuardReads.holder_placed agree shared mem ok
         exact ⟨t', v, sel, root, decl', selects⟩
     state := fun y _ o' ks _ r held z valid stored sel q hq root => by
-      rcases cases_ r valid with rfl | ⟨g, mem, ok, rfl⟩
+      rcases cases_ r valid with ⟨_, _, t, saved, _, stateTy, fit⟩ | ⟨g, mem, ok, rfl⟩
       · obtain rfl := Option.some.inj (stored.symm.trans saved)
         obtain rfl := Option.some.inj sel
         obtain rfl := List.mem_singleton.mp hq
@@ -166,60 +173,59 @@ theorem guard_holds (h : d.Entered) (own : ∀ y ∈ d.input.live, d.b.isOwn y =
         exact ⟨q, w, at_, held, ov_covers_refl q⟩ }
 
 /-- What the judgment says of a place a guard reads. -/
-theorem guard_judged (h : d.Entered) (only : d.node.evs = [.atomicBegin x p guard]) {q : RPlace T} (hq : q ∈ guard) :
-    Joins.Good (RowBinding.StateRoot d.b) (d.input.bindRef x [.path ⟨.state x, []⟩]) ∧
-      EventCut.Judges d.context (d.input.bindRef x [.path ⟨.state x, []⟩]) (d.input.bindRef x [.path ⟨.state x, []⟩]) [] q := by
+theorem guard_judged (h : d.Entered) (only : d.node.evs = [.atomicBegin x p guard]) {q : RPlace T} (hq : q ∈ guard.guard) :
+    Joins.Good (RowBinding.StateRoot d.b) (d.input.bindStates (guard.named x p)) ∧
+      EventCut.Judges d.context (d.input.bindStates (guard.named x p)) (d.input.bindStates (guard.named x p)) [] q := by
   obtain ⟨node, ins⟩ := node_parts h
   have here : Ev.atomicBegin x p guard ∈ d.node.evs := by rw [only]; exact List.mem_singleton_self _
   obtain ⟨start, okEv⟩ := RowOwners.state_facts h.bodies.accepted h.bodies.formed h.bodies.calls h.bodies.names h.body node ins
-  have inv : RowOwners.RInv d.context (d.input.bindRef x [.path ⟨.state x, []⟩]) :=
+  have inv : RowOwners.RInv d.context (d.input.bindStates (guard.named x p)) :=
     start.events (prog := d.prog) (fn := d.fn) (evs := [.atomicBegin x p guard]) fun e he => by
       rw [List.mem_singleton.mp he]
       exact okEv _ here
-  have good : Joins.Good (RowBinding.StateRoot d.b) (d.input.bindRef x [.path ⟨.state x, []⟩]) :=
+  have good : Joins.Good (RowBinding.StateRoot d.b) (d.input.bindStates (guard.named x p)) :=
     RowBinding.good_after h.bodies.accepted h.bodies.formed h.bodies.calls h.body node ins (pre := [.atomicBegin x p guard])
       fun e he => by rw [List.mem_singleton.mp he]; exact here
-  have clean : (accessRejection d.context d.input p).toList ++
-      guard.filterMap (accessRejection d.context (d.input.bindRef x [.path ⟨.state x, []⟩])) = [] :=
+  have clean : (guard.named x p).filterMap (fun y => accessRejection d.context d.input y.2) ++
+      guard.guard.filterMap (accessRejection d.context (d.input.bindStates (guard.named x p))) = [] :=
     event_not_rejected h.bodies.accepted h.atNode [] (.atomicBegin x p guard) [] only
-  have ok : accessRejection d.context (d.input.bindRef x [.path ⟨.state x, []⟩]) q = none :=
+  have ok : accessRejection d.context (d.input.bindStates (guard.named x p)) q = none :=
     List.filterMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp clean).2 q hq
   have named := RowOwners.evs_check _ h.bodies.places h.body node ins (pre := []) (post := []) only
   simp only [Bool.and_eq_true, List.all_eq_true] at named
   obtain ⟨⟨⟨roots, captured⟩, _⟩, _⟩ := named
   have begun := (callsTyped_at h.bodies.calls h.body (List.mem_of_getElem? node) here).1
   have typed : stepsTyped d.tc d.b q = true := by
-    simp only [evTyped] at begun
-    split at begun
-    · simp only [Bool.and_eq_true, List.all_eq_true] at begun
-      exact begun.1.2 q hq
-    · cases begun
-  -- what is readable before the statement is so where its binding is in scope
-  have still : ∀ y, d.input.readable y = true → (d.input.bindRef x [.path ⟨.state x, []⟩]).readable y = true := by
+    simp only [evTyped, Bool.and_eq_true, List.all_eq_true] at begun
+    exact begun.1.2 q hq
+  -- Every binding preserves the readability of earlier symbols.
+  have still : ∀ y, d.input.readable y = true → (d.input.bindStates (guard.named x p)).readable y = true := by
     intro y readable
+    refine AState.bindStates_keeps (I := fun s => s.readable y = true) readable fun st readable pair _ => ?_
+    obtain ⟨x, _⟩ := pair
     unfold AState.readable at readable ⊢
     rcases Bool.or_eq_true_iff.mp readable with alive | valid
     · exact Bool.or_eq_true_iff.mpr (.inl alive)
     · refine Bool.or_eq_true_iff.mpr (.inr ?_)
       by_cases eq : y = x
       · subst eq
-        have none_ : (d.input.holders.filter (·.name != y)).find? (·.name == y) = none := by
+        have none_ : (st.holders.filter (·.name != y)).find? (·.name == y) = none := by
           refine List.find?_eq_none.mpr fun z hz => ?_
           have other := (List.mem_filter.mp hz).2
           simpa using other
         simp only [AState.bindRef, List.find?_append, none_, Option.none_or]
         simp
       · obtain ⟨z, found, ok⟩ := any_witness valid
-        have same : (d.input.holders.filter (·.name != x)).find? (·.name == y) = some z := by
+        have same : (st.holders.filter (·.name != x)).find? (·.name == y) = some z := by
           rw [List.find?_filter, ← found]
-          refine congrArg (fun f : Holder T → Bool => d.input.holders.find? f) (funext fun z => ?_)
+          refine congrArg (fun f : Holder T → Bool => st.holders.find? f) (funext fun z => ?_)
           by_cases name : z.name = y
           · simp [name, eq]
           · simp [name]
         simp only [AState.bindRef, List.find?_append, same, Option.some_or]
         exact ok
   have syms : ∀ e ∈ q.steps, ∀ i ∈ e.syms, ∀ y, d.b.syms.find? (·.1 == i) = some y →
-      (d.input.bindRef x [.path ⟨.state x, []⟩]).readable y.2 = true := by
+      (d.input.bindStates (guard.named x p)).readable y.2 = true := by
     intro e he i hi y hy
     have alive := captured i (List.mem_append_left _ (List.mem_flatMap.mpr
       ⟨q, List.mem_append_right _ hq, List.mem_flatMap.mpr ⟨e, he, hi⟩⟩))
@@ -249,18 +255,17 @@ theorem guard_judged (h : d.Entered) (only : d.node.evs = [.atomicBegin x p guar
 
 /-- The second part of `EventReadsTyped`. -/
 theorem guard_read (h : d.Entered) (only : d.node.evs = [.atomicBegin x p guard])
-    (saved : d.entry.root? (.binding d.f.act x) = some (.ref ⟨.state o, []⟩ [])) (decl : d.b.decl? x = some (t, .ref))
-    (stateTy : d.types d.entry (.state o) = some t) (fit : holdsFitExcept d.tc d.entry t ⟨.state o, []⟩ [] = true)
+    (bound : ∀ y ∈ (Ev.atomicBegin x p guard).begun, d.NamesState holding y)
     (refs : RefsKinded d.tc d.b d.runs d.entry d.f.act) {sa : SAccess T} {a : Access} {v : Held}
     (mem : sa ∈ guardReads (keyWidths d.val) d.context d.input d.node) (makes : Makes d d.entry [] a sa)
     (get : d.entry.get? a.place = some v) : Kind.admitsAt d.tc (accessKind d.context d.runs sa) v := by
   obtain ⟨node, ins⟩ := node_parts h
   simp only [guardReads, only, Ev.guardAccesses] at mem
   obtain ⟨q, hq, mem⟩ := List.mem_flatMap.mp mem
-  have mem : sa ∈ resolveAccesses (keyWidths d.val) d.context (d.input.bindRef x [.path ⟨.state x, []⟩]) q ++
-      valueRead (keyWidths d.val) d.context (d.input.bindRef x [.path ⟨.state x, []⟩]) q := mem
+  have mem : sa ∈ resolveAccesses (keyWidths d.val) d.context (d.input.bindStates (guard.named x p)) q ++
+      valueRead (keyWidths d.val) d.context (d.input.bindStates (guard.named x p)) q := mem
   obtain ⟨good, U⟩ := guard_judged h only hq
-  have names : Names (keyWidths d.val) d.context (d.input.bindRef x [.path ⟨.state x, []⟩]) q sa := by
+  have names : Names (keyWidths d.val) d.context (d.input.bindStates (guard.named x p)) q sa := by
     rcases List.mem_append.mp mem with resolving | itself
     · exact .resolves resolving
     · exact .itself .read false (by simp) (valueRead_mem itself)
@@ -274,10 +279,46 @@ theorem guard_read (h : d.Entered) (only : d.node.evs = [.atomicBegin x p guard]
     rw [← kind]
     exact accessUnderRow_loc (c := d.context) (List.all_eq_true.mp covered sb (List.mem_flatMap.mpr ⟨q, hq, inside⟩))
       (locs ▸ hl)
-  have H := guard_holds h U.operands.inv.own saved decl stateTy fit refs
+  have H := guard_holds h U.operands.inv.own bound refs
   exact read_kind h H U good ⟨fun _ _ => rfl, rfl, rfl, fun _ _ _ => rfl, fun _ at_ get _ => ⟨at_, get⟩⟩ names under makes get
 
 /-! ## The handle an atomic statement begins on -/
+
+/-- Every handle read by the statement gives a handle value. -/
+theorem named_handle_read {target : RPlace T} {name : String} (named : (name, p) ∈ guard.named x target)
+    (h : d.Entered) (Ju : d.Judged) {pre post : List (Ev T)}
+    {left right : List (SAccess T)} {r : StrandReach} {row row' : Row P} {s u : Store} {trace : History}
+    {prior acc : List RowEvent} {a : Access} {v : Held} (split : d.node.evs = pre ++ .atomicBegin x target guard :: post)
+    (F : BoundaryFacts d pre s trace prior)
+    (made : evAccesses (keyWidths d.val) d.context (d.after pre) pre.length (.atomicBegin x target guard) =
+      left ++ ⟨.read, resolve (d.after pre) p, false, some p, none⟩ :: right)
+    (M : EventMoves d r row s prior left row' u acc)
+    (makes : Makes d u acc a ⟨.read, resolve (d.after pre) p, false, some p, none⟩)
+    (get : u.get? a.place = some v) : ∃ o, v = .owned (.handle o) := by
+  obtain ⟨node, _⟩ := node_parts h
+  have typed := (callsTyped_at h.bodies.calls h.body (List.mem_of_getElem? node)
+    (show Ev.atomicBegin x target guard ∈ d.node.evs by rw [split]; simp)).1
+  obtain ⟨_, th, _, ty, handle, _⟩ := Ev.begun_typed typed named
+  have law := h.bodies.cells
+  have nb : p.steps.getLast? ≠ some (.measure Layout.bounds) := by
+    intro last
+    obtain ⟨ys, steps⟩ := List.getLast?_eq_some_iff.mp last
+    obtain ⟨b, rfl⟩ : ∃ b : RPlace T, p = b.extend [.measure Layout.bounds] :=
+      ⟨⟨p.root, ys⟩, congrArg (RPlace.mk p.root) steps⟩
+    -- a word is no handle
+    rw [measure_ty ty] at handle
+    have no := (law.2.2.2.2.2.1 d.tc.word law.2.2.2.2.2.2.1).1
+    rw [handle] at no
+    cases no
+  obtain ⟨H, good, under, _, _, _, U, B, names⟩ := event_stands h Ju split F made (by simp) rfl M
+  obtain ⟨w, rfl, fit⟩ := read_value h H U good B names under makes get rfl ty nb
+  rcases fits_cases fit with ⟨primitive, _⟩ | ⟨_, o, rfl⟩ | ⟨_, _, _, _, _, no, _⟩
+  · have no := (law.2.2.2.2.2.1 th primitive).1
+    rw [handle] at no
+    cases no
+  · exact ⟨o, rfl⟩
+  · rw [handle] at no
+    cases no
 
 /-- The read of the handle an atomic statement begins on gives a handle. That
 the statement then goes on or waits is not said here (#1926). -/
@@ -290,36 +331,7 @@ theorem handle_read (h : d.Entered) (Ju : d.Judged) {pre post : List (Ev T)}
     (M : EventMoves d r row s prior left row' u acc)
     (makes : Makes d u acc a ⟨.read, resolve (d.after pre) p, false, some p, none⟩)
     (get : u.get? a.place = some v) : ∃ o, v = .owned (.handle o) := by
-  obtain ⟨node, _⟩ := node_parts h
-  have typed := (callsTyped_at h.bodies.calls h.body (List.mem_of_getElem? node)
-    (show Ev.atomicBegin x p guard ∈ d.node.evs by rw [split]; simp)).1
-  obtain ⟨th, ty, handle⟩ : ∃ th, d.b.placeTy d.tc p = some th ∧ d.tc.handle th = true := by
-    simp only [evTyped] at typed
-    split at typed
-    · rename_i th _ place
-      simp only [Bool.and_eq_true] at typed
-      exact ⟨th, place, typed.1.1.1⟩
-    · cases typed
-  have law := h.bodies.cells
-  have nb : p.steps.getLast? ≠ some (.measure Layout.bounds) := by
-    intro last
-    obtain ⟨ys, steps⟩ := List.getLast?_eq_some_iff.mp last
-    obtain ⟨b, rfl⟩ : ∃ b : RPlace T, p = b.extend [.measure Layout.bounds] :=
-      ⟨⟨p.root, ys⟩, congrArg (RPlace.mk p.root) steps⟩
-    -- a word is no handle
-    rw [measure_ty ty] at handle
-    have no := (law.2.2.2.2.2.1 d.tc.word law.2.2.2.2.2.2.1).1
-    rw [handle] at no
-    cases no
-  obtain ⟨H, good, under, _, _, _, U, B, names⟩ := event_stands h Ju split F made (by simp) M
-  obtain ⟨w, rfl, fit⟩ := read_value h H U good B names under makes get rfl ty nb
-  rcases fits_cases fit with ⟨primitive, _⟩ | ⟨_, o, rfl⟩ | ⟨_, _, _, _, _, no, _⟩
-  · have no := (law.2.2.2.2.2.1 th primitive).1
-    rw [handle] at no
-    cases no
-  · exact ⟨o, rfl⟩
-  · rw [handle] at no
-    cases no
+  exact named_handle_read (guard.target_named x p) h Ju split F made M makes get
 
 end Frame
 
@@ -330,7 +342,7 @@ end EventReads
 theorem eventReadsTyped : EventReadsTyped := fun _ _ _ _ h =>
   ⟨fun Ju _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ split F made nw M makes _ get =>
     EventReads.event_read h Ju split F made nw M makes get,
-   fun _ _ _ _ _ _ _ _ only saved decl stateTy fit refs mem makes _ get =>
-    EventReads.guard_read h only saved decl stateTy fit refs mem makes get⟩
+   fun _ _ _ _ _ _ _ only bound refs mem makes _ get =>
+    EventReads.guard_read h only bound refs mem makes get⟩
 
 end Kernel
