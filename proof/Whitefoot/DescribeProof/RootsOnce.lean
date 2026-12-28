@@ -1,4 +1,6 @@
 import Whitefoot.DescribeProof.FormalsApart
+import Whitefoot.DescribeProof.RootTypes.Kept
+import Whitefoot.DescribeProof.VersionsKept
 
 /-!
 # A state lists each root once (part L8, #2179)
@@ -83,7 +85,7 @@ theorem paramRoots_once : ∀ (ps : List (String × σ.Ty × Bool)), ps.Pairwise
 theorem entry_once (laws : StateLaws σ) {sig : EntrySig σ} (formed : sig.formed = true) :
     OneEach (stateAtEntry σ sig) := by
   obtain ⟨apart, plain, _⟩ := params_apart formed
-  refine (entry_from laws formed).once ?_
+  refine (FormalsApart.entry_from laws formed).once ?_
   unfold OneEach
   rw [(entryRoots_shape formed).roots]
   exact paramRoots_once _ (List.pairwise_reverse.2 (apart.imp fun ne eq => ne eq.symm))
@@ -98,7 +100,7 @@ theorem states_once {R : Reader} {src : SourceProgram} (accepts : R.Accepts src)
   refine Formed.states_induction (acceptedCodeFormed R src accepts reads) (fun _ st => OneEach st)
     (fun _ st one => ?_) ?_ ?_ ?_ ?_ ?_ ?_
   · unfold OneEach
-    rw [(readMeasures_kept st).roots]
+    rw [(FormsProof.readMeasures_kept st).roots]
     exact one
   · exact fun _ _ _ _ formed => entry_once laws formed
   · exact fun _ _ _ _ _ _ at_ one formed => acts_once laws (there at_) formed one
@@ -108,7 +110,7 @@ theorem states_once {R : Reader} {src : SourceProgram} (accepts : R.Accepts src)
       (HeaderCounters.header_own reads into)).once (acts_once laws (there at_) good one)
   · intro _ _ _ _ _ _ _ _ at_ one good called rest
     have w := RootTypes.applyAll_wf laws (there at_) good
-    exact acts_once laws (RootTypes.callContinuation_quiet laws w called).2 rest
+    exact acts_once laws (callContinuation_quiet laws w called).2 rest
       ((call_from laws w.wellFormed called).once (acts_once laws (there at_) good one))
   · intro _ _ _ _ inv site _ _ at_ one good
     exact (invariant_from laws (R.derives src) (RootTypes.applyAll_wf laws (there at_) good).wellFormed inv site).once
