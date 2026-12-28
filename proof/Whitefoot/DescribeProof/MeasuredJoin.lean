@@ -45,6 +45,7 @@ theorem Measured.sourceJoin (m : Measured s a prior v)
     let st := s.applyAll acts
     let done := fun z => ∃ y, out y ∧ CoversUnder (R.setting src) st b y ∧ z = y.atJoin st b j i
     ∃ w raw, ActInputs (R.setting src) s acts a b v w ∧ Measured st b out w ∧
+      Measured.ActValues s acts a b prior v w ∧
       transferRule (R.setting src) (R.derives src) (stateAt (R.symbolic src) (R.derives src))
         (SymCode.into (R.symbolic src) q) = some raw ∧
       stateAt (R.symbolic src) (R.derives src) q = some raw.readMeasures ∧
@@ -57,13 +58,13 @@ theorem Measured.sourceJoin (m : Measured s a prior v)
   obtain ⟨ok,fresh⟩ := forms.join _ _ _ _ _ _ _ edge (List.mem_of_getElem? selected) here
   have shape := source_transfer_shape R src reads q
   rw [edge] at shape
-  obtain ⟨w,post,_,trace⟩ := m.afterActs laws cells taken ok (shape (p,acts) (List.mem_of_getElem? selected))
+  obtain ⟨w,post,trace,values⟩ := m.afterActs laws cells taken ok (shape (p,acts) (List.mem_of_getElem? selected))
   obtain ⟨target,atQ,_⟩ := forms.state _ _ _
     (.join q j fork inputs i p acts s a b prior out edge selected here run taken)
   obtain ⟨_,formed⟩ := (FormsProof.formed_into code atQ).2
   obtain ⟨raw,made,closed⟩ := Option.map_eq_some_iff.1 (FormsProof.state_made code.1 atQ)
   subst target
-  refine ⟨w,raw,trace,post,made,atQ,?_⟩
+  refine ⟨w,raw,trace,post,values,made,atQ,?_⟩
   rw [edge] at made formed
   simp only [transferRule] at made
   simp only [Into.formedIn,Bool.and_eq_true] at formed

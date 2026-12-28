@@ -94,15 +94,18 @@ theorem step (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R src)
     (edge : SymCode.into (R.symbolic src) q = .step p acts)
     (taken : ActsTaken (R.setting src) s acts a b prior out) :
     ∃ w, ActInputs (R.setting src) s acts a b v w ∧ Measured (s.applyAll acts) b out w ∧
-      MeasuredPoint x q b out (s.applyAll acts).readMeasures w := by
+      MeasuredPoint x q b out (s.applyAll acts).readMeasures w ∧
+      ∀ row, AtFormals s v (ValueAt (R.setting src) row a.store) → ActsSupport row x.act s acts a prior →
+        AtFormals (s.applyAll acts).readMeasures w (ValueAt (R.setting src) row b.store) := by
   have forms := acceptedTransfersFormed R src rules.accepts rules.reads rules.laws
   have shape := source_transfer_shape R src rules.reads q
   rw [edge] at shape
-  obtain ⟨w,m,_,trace⟩ := h.measured.afterActs rules.laws rules.cells taken
+  obtain ⟨w,m,trace,values⟩ := h.measured.afterActs rules.laws rules.cells taken
     (forms.step _ _ _ _ edge h.lookup) shape
   refine ⟨w,trace,m,finish rules (.along _ _ _ _ _ _ _ h.trace
     (.step _ _ _ _ _ _ _ _ edge h.lookup taken)
-    (.step _ _ _ _ _ _ _ _ edge h.lookup (traced_run h.trace) taken)) ?_ m⟩
+    (.step _ _ _ _ _ _ _ _ edge h.lookup (traced_run h.trace) taken)) ?_ m,
+    fun _ start support => (values start support).measures rules.laws m.wf.wellFormed⟩
   simp only [edge,transferRule,h.lookup,Option.map_some]
 
 theorem joinEdge (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R src)
@@ -116,14 +119,17 @@ theorem joinEdge (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R src
       Measured raw (joinArrival b j i) done (w.atJoin st b j i) ∧
       MeasuredPoint x q (joinArrival b j i) done raw.readMeasures (w.atJoin st b j i) ∧
       FormsProof.JoinedContents st raw.readMeasures w (w.atJoin st b j i) ∧
-      (VersionsTyped st w → VersionsTyped raw.readMeasures (w.atJoin st b j i)) := by
+      (VersionsTyped st w → VersionsTyped raw.readMeasures (w.atJoin st b j i)) ∧
+      ∀ row, AtFormals s v (ValueAt (R.setting src) row a.store) → ActsSupport row x.act s acts a prior →
+        AtFormals raw.readMeasures (w.atJoin st b j i) (ValueAt (R.setting src) row b.store) := by
   have run := traced_run h.trace
-  obtain ⟨w,raw,trace,post,_,lookup,m,closed,contents,versions⟩ :=
+  obtain ⟨w,raw,trace,post,values,_,lookup,m,closed,contents,versions⟩ :=
     h.measured.sourceJoin rules.accepts rules.reads rules.laws rules.cells rules.sources rules.theory
       edge selected h.lookup run taken
   exact ⟨w,raw,trace,post,m,⟨.along _ _ _ _ _ _ _ h.trace
     (.join q j fork inputs i p acts s a b prior out edge selected h.lookup taken)
-    (.join q j fork inputs i p acts s a b prior out edge selected h.lookup run taken),lookup,closed⟩,contents,versions⟩
+    (.join q j fork inputs i p acts s a b prior out edge selected h.lookup run taken),lookup,closed⟩,contents,versions,
+    fun _ start support => (values start support).joined contents⟩
 
 /-- Project only when the next consumer has no further valuation obligation. -/
 theorem covered (h : MeasuredPoint x p a prior s v) :

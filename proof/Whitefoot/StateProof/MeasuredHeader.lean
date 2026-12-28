@@ -1,9 +1,10 @@
+import Whitefoot.DescribeProof.MeasureHeaders
 import Whitefoot.StateProof.MeasuredArrival
 
 /-! # The entering values carried between actual header arrivals -/
 
 namespace Kernel.StateProof
-open Extend
+open Extend ReferentVersions
 
 variable {σ : StateSetting} {enter s : State σ} {a prev : ArrivalAt σ} {v w : SValuation}
   {prior last : SValuation → Prop} {nexts : List (State σ)} {h : HeaderInfo}
@@ -67,13 +68,14 @@ theorem LoopInput.header (hist : LoopInput enter h nexts s a v)
       CoversUnder σ (headerSummaries enter h) a u ∧ KeepsHeaderValues σ enter h u mid ∧
       FromHeader enter s h a prior mid ∧ KeepsInputs (headerValues σ derive enter h) mid z ∧
       CoversUnder σ (headerValues σ derive enter h) a mid ∧
+      KeepsInputs enter v z ∧
       (PointValues.SingleBases (headerValues σ derive enter h) mid →
         MeasuredHeader derive enter h nexts a (FromHeader enter s h a prior) z) := by
   have arrived : ArrivesAtHeader σ enter h nexts s a v :=
     ⟨laws,wf.wellFormed,every,formed,hist.arrival⟩
   obtain ⟨u,mid,z,inputs,summary,cov,same,fromMid,keep,_,origin,kept,before,raw,finish⟩ :=
     header_measure_inputs sound arrived apart accepted input available hist.typed
-  refine ⟨u,mid,z,inputs,summary,cov,same,fromMid,keep,before,?_⟩
+  refine ⟨u,mid,z,inputs,summary,cov,same,fromMid,keep,before,kept,?_⟩
   intro bases
   obtain ⟨_,ws,_,wb,ext,wh⟩ := headerExtends σ derive laws enter h nexts wf.wellFormed formed
   have eq := header_carried laws derive enter h (wellFormed_iff.mp ws) (wellFormed_iff.mp wb)
@@ -82,5 +84,31 @@ theorem LoopInput.header (hist : LoopInput enter h nexts s a v)
     hist.carried.inherited wf (wellFormed_iff.mp wh) ext.1.1 kept eq⟩,s,v,hist,kept⟩
   exact carriedHold_of_agreement wf.wellFormed wh ext.1.1 (by rw [eq]; exact fun _ hm => hm)
     (fun n hn => (initial n hn).trans (kept n hn)) (by rw [start]; exact fun _ _ _ _ => rfl) consts car
+
+/-- Save the entering versions, with the store against which they were
+checked, for the next overlay. Only the incoming versions describe the
+current store. -/
+theorem LoopInput.withValues (hist : LoopInput enter h nexts s a v)
+    (laws : StateLaws σ) (sound : DerivesSound σ derive) (wf : WF enter)
+    (every : ∀ t ∈ nexts, t.WellFormed = true) (formed : h.formedIn enter nexts = true)
+    (apart : (headerValues σ derive enter h).bindingsApart (h.stated.flatMap Stated.names).eraseDups = true)
+    (accepted : headerRejection derive h enter nexts = none) (input : prior v)
+    (available : ReadsAvailable σ (headerValues σ derive enter h) a h.stated (FromHeader enter s h a prior))
+    {row : List RowEntry} {initial : SValuation} {saved : Store}
+    (kept : h.keptByNexts enter nexts = true) (earlier : KeepsInputs enter initial v)
+    (before : AtFormals enter initial (ValueAt σ row saved))
+    (incoming : AtFormals s v (ValueAt σ row a.store)) (cuts : HeaderCuts row enter s h nexts a v) :
+    ∃ z, MeasuredHeader derive enter h nexts a (FromHeader enter s h a prior) z ∧
+      KeepsInputs enter initial z ∧ AtFormals (header σ derive enter h) z (ValueAt σ row a.store) := by
+  obtain ⟨u,mid,z,inputs,_,_,same,_,batch,binder,keep,finish⟩ :=
+    hist.header laws sound wf every formed apart accepted input available
+  have arrived : ArrivesAtHeader σ enter h nexts s a v :=
+    ⟨laws,wf.wellFormed,every,formed,hist.arrival⟩
+  have values := (header_bases_at derive arrived kept earlier before incoming cuts inputs same binder.1 binder.2.1).1
+  have wb := (headerValues_wf laws derive wf (headerOk_of formed)).2
+  have q := (header_wf laws derive wb).1
+  have raw := finish (raw_bases laws binder values).1
+  exact ⟨z,raw,fun n hn => (earlier n hn).trans (keep n hn),
+    values.kept wb.wellFormed raw.raw.wf.wellFormed q.adds.nodes q.roots q.known batch⟩
 
 end Kernel.StateProof

@@ -19,7 +19,7 @@ theorem invariant (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R sr
     (apart : (s.applyAll acts).bindingsApart (Stated.rel inv.rel).names = true)
     (available : ReadsAvailable (R.setting src) (s.applyAll acts) b [.rel inv.rel] out)
     (held : ReadsHeld (R.setting src) (s.applyAll acts) b ((s.applyAll acts).readsFor [.rel inv.rel]))
-    (start : ValuesUnder row s a prior) (support : ActsSupport row x.act s acts a prior) :
+    (start : AtFormals s v (ValueAt (R.setting src) row a.store)) (support : ActsSupport row x.act s acts a prior) :
     let t := s.applyAll acts
     let raw := t.localInvariant (R.derives src) inv site
     ∃ u w, ActInputs (R.setting src) s acts a b v u ∧ Measured t b out u ∧
@@ -29,8 +29,8 @@ theorem invariant (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R sr
   have ok := forms.invariant _ _ _ _ _ _ edge h.lookup
   have shape := source_transfer_shape R src rules.reads q
   rw [edge] at shape
-  obtain ⟨u,mid,_,trace⟩ := h.measured.afterActs rules.laws rules.cells taken ok shape
-  have values := support.apply rules.laws h.measured.wf.wellFormed ok taken start u mid.input mid.covered
+  obtain ⟨u,mid,trace,carry⟩ := h.measured.afterActs rules.laws rules.cells taken ok shape
+  have values := carry start support
   obtain ⟨w,m,keep⟩ := mid.invariant rules.laws site sound apart available held
     (raw_bases rules.laws mid.covered values).1
   refine ⟨u,w,trace,mid,m,finish rules (.along _ _ _ _ _ _ _ h.trace
@@ -53,7 +53,11 @@ theorem returned (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R src
       let t := callContinuation (R.setting src) (s.applyAll before) info
       Measured t a2 (FromCall (s.applyAll before) info a1 a2 result.held args) z ∧
       ActInputs (R.setting src) t after a2 b z w ∧ Measured (t.applyAll after) b out w ∧
-      MeasuredPoint x q b out (t.applyAll after).readMeasures w := by
+      MeasuredPoint x q b out (t.applyAll after).readMeasures w ∧
+      ∀ row, AtFormals s v (ValueAt (R.setting src) row a.store) → ActsSupport row x.act s before a prior →
+        ReturnCuts row (s.applyAll before) info u a1 a2 →
+        ActsSupport row x.act t after a2 (FromCall (s.applyAll before) info a1 a2 result.held args) →
+        AtFormals (t.applyAll after).readMeasures w (ValueAt (R.setting src) row b.store) := by
   have trace := Reader.Traced.returned _ _ _ _ _ _ _ _ _ _ h.trace back ended
   cases back with
   | mk _ _ before after info st _ _ _ _ _ _ _ params result edge atP first call res posts invs last =>
@@ -61,15 +65,18 @@ theorem returned (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R src
     have forms := acceptedTransfersFormed R src rules.accepts rules.reads rules.laws
     obtain ⟨pre,ok,post⟩ := forms.call _ _ _ _ _ _ edge h.lookup
     have shape := (source_call_and_next R src rules.reads q).2 _ _ _ _ edge
-    obtain ⟨u,arg,_,left⟩ := h.measured.afterActs rules.laws rules.cells first pre
+    obtain ⟨u,arg,left,argsBefore⟩ := h.measured.afterActs rules.laws rules.cells first pre
       (fun act mem => shape act (List.mem_append_left _ mem))
     obtain ⟨done,passed⟩ := call u arg.input arg.covered
     obtain ⟨z,supply,ret,_⟩ := arg.returned rules.laws ok done passed res posts invs
-    obtain ⟨w,raw,_,right⟩ := ret.afterActs rules.laws rules.cells last post
+    obtain ⟨w,raw,right,argsAfter⟩ := ret.afterActs rules.laws rules.cells last post
       (fun act mem => shape act (List.mem_append_right _ mem))
     refine ⟨before,info,after,params,result,u,z,w,edge,left,arg,done,supply,ret,right,raw,
-      finish rules trace ?_ raw⟩
-    simp only [edge,transferRule,h.lookup,Option.map_some]
+      finish rules trace ?_ raw,?_⟩
+    · simp only [edge,transferRule,h.lookup,Option.map_some]
+    intro row start preSupport cuts postSupport
+    have values := supply.values arg rules.laws ok done passed (argsBefore start preSupport) cuts
+    exact (argsAfter values postSupport).measures rules.laws raw.wf.wellFormed
 
 theorem settles (rules : MeasureRules R src) {f : Frame SourcePt}
     (h : MeasuredPoint x (SPt.of f.point) a prior s v)
