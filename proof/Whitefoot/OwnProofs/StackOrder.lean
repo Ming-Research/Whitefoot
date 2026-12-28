@@ -5,6 +5,7 @@ import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.RowPrefixBindings
 import Whitefoot.OwnProofs.RowPrefixReferences
 import Whitefoot.OwnProofs.Strands
+import Whitefoot.Reachability
 
 /-!
 # Stack order for the waiting frames of block F
