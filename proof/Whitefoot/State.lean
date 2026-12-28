@@ -887,11 +887,30 @@ def RangeSource.placed (src : RangeSource) (σ : StateSetting) (l : HeaderLoc) (
   | some q, some ty, some w, some at_ => l.names σ src.projection.isSome w ty at_ q
   | _, _, _, _ => false
 
+/-- Whether the path `q` of a content of type `ty` leads to an entry of a map that
+a header's location names, where the entry's type is `at_`. No step of a type leads
+through a map (`Owned.unmapped`), so `HeaderLoc.names`, which also judges writes,
+leaves the entry out. Every key has its place, stored or not [PRE-1], so only the
+map is looked for in the content. -/
+def HeaderLoc.namesEntry (σ : StateSetting) (l : HeaderLoc) (projected : Bool) (w : Owned) (ty at_ : σ.Ty) (q : Path) :
+    Bool :=
+  l.mode.isSome &&
+  (if l.cover then
+      (valuesBelow σ projected w ty l.storage).flatMap fun y =>
+        (wildParts σ (projected && y.1.isEmpty) (some y.2.1) y.2.2 (shapeStorage l.suffix)).map fun x => (y.1 ++ x.1, x.2)
+    else wildParts σ projected (some w) ty l.storage).any fun x =>
+      (σ.rangeCells.any fun tc => tc.keyed x.2 && (tc.elem x.2).any fun el => σ.sameTy el at_) &&
+      (x.1 ++ [Layout.slots]).isPrefixOf q && q.length == x.1.length + 2 &&
+      match w.at? (x.1 ++ [Layout.slots]) with
+      | some (.keyed _) => true
+      | _ => false
+
 /-- Whether the location a header saved a target with names the place `p`. The
 value the iteration chose the target by has the type of the reference. A cover
 names every place below its prefix [REF-1], a length of selected entries only
-where a location it was joined of may be one. That length is no place of the root's version a write may name, so
-`HeaderLoc.names` leaves it out. -/
+where a location it was joined of may be one. Neither that length nor an entry of a
+map is a place of the root's version a write may name, so `HeaderLoc.names` leaves
+both out. -/
 def RefTarget.placed (t : RefTarget) (σ : StateSetting) (l : HeaderLoc) (base : Option Place) (parent : Option Held)
     (ty : Option σ.Ty) (w : Option Owned) (at_ : Option σ.Ty) (p : Place) : Bool :=
   if t.entriesLength then
@@ -903,6 +922,9 @@ def RefTarget.placed (t : RefTarget) (σ : StateSetting) (l : HeaderLoc) (base :
   else
     let src : RangeSource := ⟨t.root, "", t.projection, []⟩
     src.placed σ l base parent ty w at_ p ||
+      (match src.versionPath base parent p, ty, w, at_ with
+       | some q, some ty, some w, some at_ => l.namesEntry σ src.projection.isSome w ty at_ q
+       | _, _, _, _ => false) ||
       (t.lengths && l.root == t.root && l.cover && l.mode.isNone && l.suffix.isEmpty && t.path.shape == l.path.shape &&
         (at_.any fun a => σ.sameTy a (σ.int 64 false)) &&
         (src.numberUnder σ base parent (some (.ref p [])) at_ ty w [] t.path).isSome)
