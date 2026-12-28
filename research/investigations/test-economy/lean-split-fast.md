@@ -573,3 +573,14 @@ those, what imports them and, where anything of the precompiled library is out
 of date, every module outside the library that imports from it, because Lake
 does not reach those and prints nothing. Without an answer from Lake the files'
 times decide as before, and the report says so.
+
+A hosted trial (run 52368874879) ran a copy of the three Lean jobs over a commit
+with errors in two unrelated modules, divided over three machines. Two parts
+failed. The step that joins the products and asks Lake took 8 s and the job
+99 s, and it built no module. The report had the three errors once each and
+listed 13 modules: two failed, seven that import one of them and four outside
+the library, of which Lake had printed nothing. A build that started from the
+entry kept there, with the errors taken out, built seven modules, all of them
+listed, and passed all five stages. The other six were current again, because
+taking the errors out gave back the sources of the build the trial had started
+from.

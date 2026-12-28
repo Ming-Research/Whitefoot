@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        code: [new, old-join, old-report, old-workflow]
+        code: [new, base, old-join, old-report, old-workflow, times-only, imports-only, shared-unread]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -33,13 +33,24 @@ jobs:
           open('.github/junit.py', 'w').write(old[:old.index(at)] + new[new.index(at):])
           PY
             ;;
+          base) git checkout -q "$BASE" -- .github ;;
+          times-only) sed -i 's|"$answer" "$RUNNER_TEMP/parts")|- "$RUNNER_TEMP/parts")|' .github/proof-join.sh ;;
+          imports-only) sed -i '/@left{keys %waits} = values %waits/d' .github/proof-sources.pl ;;
+          shared-unread) sed -i '/@left{keys %waits} = values %waits/s|if defined $held;|if defined $held \&\& $held !~ /^Whitefoot:/;|' .github/proof-sources.pl ;;
           old-workflow) git checkout -q "$BASE" -- .github/workflows/fast.yml ;;
           esac
-          status=0
-          python3 -B .github/junit.py --self-test > "$RUNNER_TEMP/junit.log" 2>&1 || status=$?
-          echo "junit.py --self-test over $CODE: exit $status"
+          git diff HEAD --stat
+          git diff HEAD -- .github/proof-join.sh .github/proof-sources.pl | grep '^[-+]' | head -n 6 | cut -c1-200
+          one() { # one LABEL COMMAND...: its exit and seconds
+            local label=$1 status=0 from=$SECONDS
+            shift
+            "$@" > "$RUNNER_TEMP/$label.log" 2>&1 || status=$?
+            echo "$label over $CODE: exit $status after $((SECONDS - from)) s" > "$RUNNER_TEMP/$label.end"
+          }
+          one junit python3 -B .github/junit.py --self-test &
+          one check bash .github/test-proof-check.sh &
+          wait
+          cat "$RUNNER_TEMP/junit.end"
           grep -E '^(FAIL|ERROR|Ran|OK|FAILED|[A-Za-z]*Error)' "$RUNNER_TEMP/junit.log" | cut -c1-250 || true
-          status=0
-          bash .github/test-proof-check.sh > "$RUNNER_TEMP/check.log" 2>&1 || status=$?
-          echo "test-proof-check.sh over $CODE: exit $status"
+          cat "$RUNNER_TEMP/check.end"
           tail -n 8 "$RUNNER_TEMP/check.log" | cut -c1-300

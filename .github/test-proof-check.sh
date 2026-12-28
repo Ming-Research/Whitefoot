@@ -108,6 +108,7 @@ fail() {
 # batch without a call before either scoped workflow starts its checks.
 python3 -B - "$work" <<'PY'
 from pathlib import Path
+import re
 import runpy
 import sys
 
@@ -163,6 +164,10 @@ if not any(step[0].strip() == '- name: Give the parts' for step in steps):
 [step] = [step for step in steps if step[0].strip() == '- name: Upload what this machine made']
 if '          name: proof-part-${{ matrix.part }}' not in step:
     raise SystemExit('fast.yml: the step "Upload what this machine made" does not upload the products')
+# The report of a divided build names the stages that did not run.
+stages = re.findall(r'^    "(proof-[a-z]+|\$build_label) lake (?:exe|build)', Path('.github/proof-check.sh').read_text(), re.M)
+if [stage.replace('$build_label', 'proof-build') for stage in stages] != list(junit['LEAN_STAGES']):
+    raise SystemExit(f"junit.py: LEAN_STAGES are not the stages of proof-check.sh: {stages}")
 PY
 fixture=tests/programs/bound_context_block_end.wf
 mkdir "$work/proof-scope"

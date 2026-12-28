@@ -115,8 +115,8 @@ JUnit; this script reads what libtest and cargo print and writes it.
 
     What the machines of a divided Lean build found, where one of them did not
     pass and nothing more is built (fast.yml). --parts, --dir and --left are
-    `parts.txt`, `parts` and `parts-left` of .github/proof-join.sh, with the log
-    of each part under `N/logs/`. The text has each diagnostic of Lake's once,
+    the `parts.txt`, `parts` and `parts-left` that its step `Put the parts'
+    products together` leaves, with the log of each part under `N/logs/`. The text has each diagnostic of Lake's once,
     with its place, its whole message and the parts that reported it; a failed
     module with none, with what Lake printed of it; how each part ended that did
     not pass or left no products or log; each module that is not built, with the
@@ -305,7 +305,8 @@ LEAN_FAILED_MODULE = re.compile(r"^✖ \[\d+/\d+\] \S+ (\S+)")
 LEAN_ENDED = re.compile(r"^== END \S+: ([\d.]+) s, exit (\d+) ==")
 # What Lake says of every failure, which gives no reason.
 LEAN_NO_REASON = ("error: Lean exited with code 1", "error: build failed")
-# The stages of .github/proof-check.sh, which run over the whole model.
+# The stages of the Lean check that run over the whole model. The tests of its
+# driver hold these to its own.
 LEAN_STAGES = ("proof-coverage", "proof-build", "proof-theorems", "proof-runs", "proof-syntax")
 # The most modules of one reason that the results name; the text names all.
 LEAN_NAMED = 20
@@ -2284,12 +2285,6 @@ class Tests(unittest.TestCase):
         self.assertIn("\nModules not built: 1. Lake did not say which are out of date: lake ended with 127;"
                       " this list goes by the files' times and may name modules that are current\n", text)
 
-    def test_the_report_names_the_stages_of_the_lean_check(self):
-        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "proof-check.sh"), encoding="utf-8") as handle:
-            script = handle.read()
-        stages = re.findall(r'^    "?(proof-[a-z]+) lake (?:exe|build)', script, re.M)
-        self.assertEqual(sorted(set(stages) | {"proof-build"}), sorted(LEAN_STAGES))
-
     def test_fast_proof_builds_nothing_after_a_part_that_did_not_pass(self):
         with open(os.path.join(WORKFLOWS, "fast.yml"), encoding="utf-8") as handle:
             [steps] = results_job_steps(handle.read(), "proof")
@@ -2330,7 +2325,11 @@ class Tests(unittest.TestCase):
         git = ["git", "-C", checkout, "-c", "user.name=test", "-c", "user.email=test@example.invalid",
                "-c", "commit.gpgsign=false"]
         ours = os.path.dirname(os.path.abspath(__file__))
-        scripts = ("proof-check.sh", "proof-sources.pl", "proof-join.sh", "proof-cache.pl", "junit.py")
+        # The scripts the step takes, by its own list.
+        taking = step_run(steps["Take the check's scripts"])
+        [driver] = re.findall(r"^ *for script in (\S+\.sh) ", taking, re.M)
+        scripts = [name for name in sorted(set(re.findall(r"[\w-]+\.(?:sh|pl|py)\b", taking)))
+                   if os.path.exists(os.path.join(ours, name))]
         for name in ("proof/Whitefoot.lean", *(".github/" + script for script in scripts)):
             with open(os.path.join(checkout, name), "w", encoding="utf-8") as handle:
                 handle.write("old\n")
@@ -2358,7 +2357,7 @@ class Tests(unittest.TestCase):
         taken = step("Take the check's scripts")
         self.assertEqual(taken.returncode, 0, taken.stderr)
         env["PROOF_CHECK"] = os.path.join(temp, "proof-check")
-        with open(os.path.join(env["PROOF_CHECK"], "proof-check.sh"), encoding="utf-8") as handle:
+        with open(os.path.join(env["PROOF_CHECK"], driver), encoding="utf-8") as handle:
             self.assertEqual(handle.read(), "old\n")
 
         # The join failed before it listed a part.
