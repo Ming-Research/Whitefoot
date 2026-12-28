@@ -119,7 +119,7 @@ theorem NamedWith.slice_run (laws : StateLaws σ) (wf : S.WellFormed = true)
   have valid := sliceAt_valid taken.2.2.1
   have source := was.divided laws wf kept lasts (ref := ref) rfl valid
   obtain ⟨A, al, follows⟩ := lasts
-  have tracked := divided laws wf kept cover al (fun x hx => (follows x hx).2) (ref := ref) rfl
+  have tracked := HeldReferences.divided laws wf kept cover al (fun x hx => (follows x hx).2) (ref := ref) rfl
     (referenceValid_held valid)
   refine was.formed laws wf formed rfl cover ⟨A, al, follows⟩ taken output after (name := name) rfl node
     (sliceTarget_ok (wellFormed_iff.1 wf) isRef isLo isHi) ?_
