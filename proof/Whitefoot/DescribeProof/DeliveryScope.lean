@@ -225,7 +225,7 @@ theorem atomic_leaves {prm : RowParams} {src : Source} {σ : StateSetting}
       dsimp only
       rw [RootTypes.stmt_same (s := t.stmt) (by rw [kind]; decide)]
     rw [equal] at some_
-    obtain ⟨⟨y, e⟩, mem⟩ := List.exists_mem_of_ne_nil (show atomicTargets t ≠ [] by
+    obtain ⟨⟨y, e⟩, mem⟩ := List.exists_mem_of_ne_nil (atomicTargets t) (by
       intro empty
       rw [empty] at some_
       cases some_)
