@@ -81,8 +81,8 @@ theorem handBack_plain : RowPlain (w.handBack own) := by
       RowPlain (w.handBackEach own names) := by
     intro names
     induction names with
-    | nil => exact fun _ => .finish rfl rfl
-    | cons n names ih =>
+    | nil => exact fun _ => .finish rfl rfl (fun _ mem => by cases mem)
+    | cons n names' ih =>
       intro names
       have out := names n List.mem_cons_self
       have rest := ih fun x hx => names x (List.mem_cons_of_mem _ hx)
@@ -90,7 +90,9 @@ theorem handBack_plain : RowPlain (w.handBack own) := by
       refine .read out fun h plain => ?_
       split
       · exact rest
-      · exact .write out plain rest
+      · refine .write out plain (fun _ => ?_) rest
+        -- The next row reads the next binding or returns without a value.
+        cases names' <;> exact True.intro
   exact each _ fun n hn => (List.mem_filter.mp hn).2
 
 theorem place_outside (p : Place) : (w.place own p).outsideCopies = p.outsideCopies := by
