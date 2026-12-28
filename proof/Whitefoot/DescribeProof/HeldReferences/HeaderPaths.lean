@@ -98,13 +98,13 @@ theorem selected_same_shape (laws : StateLaws σ) {S : Store} {g : Held} {b c q 
   cases g with
   | owned _ => simp [selectedPlace] at left
   | ref p ks =>
-    rw [selected_one] at left right
+    rw [SavedPaths.selected_one] at left right
     exact below_same_shape laws shape left right hb hc
   | range base es ks =>
     cases shape with
     | nil => simp [selectedPlace] at left
-    | field .. => simp [selectedPlace] at left
-    | payload .. => simp [selectedPlace] at left
+    | field _ _ => simp [selectedPlace] at left
+    | payload _ _ _ => simp [selectedPlace] at left
     | index _ tail =>
       obtain ⟨x, t, e, _, _, ht, he, first⟩ := selected_element _ _ _ _ _ _ _ _ left
       obtain ⟨y, u, f, _, _, hu, hf, second⟩ := selected_element _ _ _ _ _ _ _ _ right
@@ -114,5 +114,58 @@ theorem selected_same_shape (laws : StateLaws σ) {S : Store} {g : Held} {b c q 
       obtain rfl := Option.some.inj (ht.symm.trans hu)
       obtain rfl := Option.some.inj (he.symm.trans hf)
       exact below_same_shape laws tail first second hb hc
+
+/-- Reading a suffix starts at the type and path left by the prefix. -/
+theorem after_suffix (Q : SPath) : ∀ (P : SPath) (ty : σ.Ty) (d : Path),
+    afterPath σ i ty (P ++ Q) d =
+      (afterPath σ i ty P d).bind fun x => afterPath σ i x.1 Q x.2
+  | [], _, _ => rfl
+  | .field f :: rest, ty, d => by
+    simp only [List.cons_append, afterPath]
+    split
+    · split
+      · exact after_suffix Q rest _ _
+      · rfl
+    · rfl
+  | .payload v f :: rest, ty, d => by
+    simp only [List.cons_append, afterPath]
+    split
+    · split
+      · exact after_suffix Q rest _ _
+      · rfl
+    · rfl
+  | .index x :: rest, ty, d => by
+    simp only [List.cons_append, afterPath]
+    split
+    · split
+      · exact after_suffix Q rest _ _
+      · rfl
+    · rfl
+
+theorem after_empty (ty : σ.Ty) (step : SStep) (Q : SPath) :
+    afterPath σ i ty (step :: Q) [] = none := by
+  cases step with
+  | field f => cases hf : σ.field ty f <;> simp only [afterPath, hf]
+  | payload v f => cases hf : σ.payloadField ty v f <;> simp only [afterPath, hf]
+  | index x =>
+    have empty : slotUnder σ ty [] = none := by
+      unfold slotUnder
+      split <;> simp
+    cases he : σ.element ty <;> simp [afterPath, he, empty]
+
+/-- A further step cannot select the very place from which it starts. -/
+theorem below_strict (laws : StateLaws σ) {S : Store} {a b : Place} {ty : σ.Ty} {P Q : SPath} {step : SStep}
+    (first : placeBelow σ S i a ty P = some b)
+    (more : placeBelow σ S i a ty (P ++ step :: Q) = some b) : False := by
+  obtain ⟨d, t, hd, one⟩ := below_after laws first
+  obtain ⟨e, u, he, two⟩ := below_after laws more
+  have eq : d = e := List.append_cancel_left (show a.path ++ d = a.path ++ e from
+    congrArg Place.path (hd.symm.trans he))
+  subst e
+  have full := two []
+  rw [after_suffix, one, Option.bind_some] at full
+  have impossible : afterPath σ i t (step :: Q) [] = some (u, []) := full
+  rw [after_empty] at impossible
+  cases impossible
 
 end Kernel.DescribeProof.HeldReferences
