@@ -139,6 +139,7 @@ inductive Kept (V : Reading R S) : Machine Q → Prop
   | step {a b : Machine Q} (src : StepSource) : Kept V a → V.Goes a src b → V.Known a src b → Facts S b →
       S.OpenFit b ∧ S.CallerFit b → Kept V b
 
+omit [Code C P] in
 theorem Kept.facts {V : Reading R S} {a : Machine Q} (h : V.Kept a) : Facts S a := by
   cases h <;> assumption
 
