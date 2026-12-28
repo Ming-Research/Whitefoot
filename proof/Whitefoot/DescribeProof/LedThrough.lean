@@ -48,7 +48,7 @@ theorem through_slot (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
     (covers : CoversUnder σ st a v) (formal : st.formal? root = some d) (mode : d.mode = some m)
     (at_ : st.rootVer root = some ver) (typed : st.tyOf ver = some ty)
     (selected : t.selected v (evalAll σ v st) = true) (target : t.root = root)
-    (run : t.capture = .formal m)
+    (run : t.capture = .formal m) (within : heldWithin σ st v t (st.canon ref) = true)
     (saved : contentIn (evalAll σ v st) d.capture = some (.range b es ks))
     (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range b es ks))
     (refers : (st.tyOf (st.canon ref)).bind σ.referent = some ty)
@@ -87,7 +87,7 @@ theorem through_slot (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
     have addr := slot_address (ref := st.canon ref) projection at_ value count saved
       (by rw [fixedRef]; exact held) (by rw [fixedRef]; exact refers) element apart offset low picked
     simp [throughPlace, selected, guard, held, refers, SPath.canonical, selectedPlace,
-      offset, low, element, derefStep, picked, target, run, Capture.source, Capture.below, addr]
+      offset, low, element, derefStep, picked, target, run, Capture.source, Capture.below, within, addr]
 
 /-- Continuing below a slot needs a populated version element. The same
 suffix walk works for both the parameter's capture and a copy of it. -/
@@ -126,7 +126,7 @@ theorem through_child (laws : StateLaws σ) {st : State σ} (well : st.WellForme
     (covers : CoversUnder σ st a v) (formal : st.formal? root = some d) (mode : d.mode = some m)
     (at_ : st.rootVer root = some ver) (typed : st.tyOf ver = some ty)
     (selected : t.selected v (evalAll σ v st) = true) (target : t.root = root)
-    (run : t.capture = .formal m)
+    (run : t.capture = .formal m) (within : heldWithin σ st v t (st.canon ref) = true)
     (saved : contentIn (evalAll σ v st) d.capture = some (.range b es ks))
     (held : contentIn (evalAll σ v st) (st.canon ref) = some (.range b es ks))
     (refers : (st.tyOf (st.canon ref)).bind σ.referent = some ty)
@@ -166,7 +166,7 @@ theorem through_child (laws : StateLaws σ) {st : State σ} (well : st.WellForme
     have canon : SPath.canonical (.index i :: rest) st.canon =
         .index (st.canon i) :: rest.canonical st.canon := rfl
     simp [throughPlace, selected, guard, held, refers, canon, selectedPlace,
-      offset, low, element, derefStep, picked, target, run, Capture.source, Capture.below, addr,
+      offset, low, element, derefStep, picked, target, run, Capture.source, Capture.below, within, addr,
       steps, actual, walk]
 
 end Kernel.LedAlike
