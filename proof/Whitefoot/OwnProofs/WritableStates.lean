@@ -627,14 +627,12 @@ def writableTracking (R : Realized C P Ty) (readOnly : readOnlyStatesKept R.tc R
     case call => exact to edge.2.2
     case ret => exact True.intro
     case tail => exact True.intro
-    case create kind walk value dest n =>
-      cases kind
-      · exact to edge.2
-      all_goals exact edge.elim
+    case create kind walk value dest n => exact to edge.2
     case start => exact to edge.2.2
     case join => exact ⟨to edge.2, trivial⟩
     case joinOne => exact ⟨to edge.2, trivial⟩
     case share => exact to edge.2
+    case close => exact to edge.2
     case input => exact to edge.2
     case host => exact to edge.2
     case endExecution => exact True.intro

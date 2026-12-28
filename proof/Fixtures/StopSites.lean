@@ -41,6 +41,6 @@ def difference (a b : List ReasonText) : List ReasonText :=
 #guard (owned.filter fun
   | .exact t => ((stopSites.filter (·.why == t)).map (·.group)).eraseDups.length > 1
   | _ => false) ==
-  [.exact whyWriteUndefined, .exact "the end of a handle of no object", .exact "the end of a handle of an object that has none"]
+  [.exact whyWriteUndefined]
 
 end Kernel.StopSitesTest
