@@ -68,7 +68,7 @@ theorem GainsHandle.source (gain : GainsHandle (ms t) (ms (t + 1)) src o)
     (holders : HoldersUnder ms j t v) (live : (ms t).liveAt o = true) (own : v <+: o.1) :
     v <+: src.concerns ∨
     (∃ e ∈ stepEvents (ms t) (ms (t + 1)), ∃ s, e.kind = .join s ∧
-      (v <+: s ∨ ∃ (q : Place) name, q.root = .binding (s, 0) name ∧ StoredBy ms j t v q)) ∨
+      (v <+: s ∨ ∃ (q : Place) (name : String), q.root = .binding (s, 0) name ∧ StoredBy ms j t v q)) ∨
     ∃ e ∈ stepEvents (ms t) (ms (t + 1)), ∃ (a : Access), e.kind = .access a ∧
       (a.writes = true ∨ a.place.root.immutableB = false) ∧
       ∃ q, a.place.covers q = true ∧ StoredBy ms j t v q := by
