@@ -17,7 +17,7 @@ answers it in that state (`prOfStates`), as it answers every other
 obligation at the point [OWN-7, OP-4, DER-1].
 
 `ProvesHoldsOfCover` says that these answers are true where part L4 needs
-them (`ProvesHolds`): where the derivation is sound, and each running frame
+them (`FrameAnswersThroughout`): where the derivation is sound, and each running frame
 is an arrival the state at its node covers, in whose frame each question's
 obligation holds only where the question does (`QueryAgrees`). A state that
 covers an arrival describes the arrival's frame (`ArrivalAt.models_of_covers`),
@@ -327,7 +327,8 @@ def ArrivalReading.aligned {P : Type} [BEq P] [PointReading P] (r : ArrivalReadi
   let a ← r.readAt w s f m
   return (fn, j, st, a)
 
-/-- Every running frame must have a recorded prefix. This connects
+/-- Every running frame at a node of a body must have a recorded prefix. A
+definition the build supplies stands at none and has no state. This connects
 `RunningFrame` (whose `Reaches` takes every source's steps) to `Execution`
 (the same steps, listed), which `execution_of_reaches` gives. Every such
 prefix must have a state and a record for the current activation, covered
@@ -335,7 +336,7 @@ even at nodes with no questions [STATE-1]. -/
 def RunningCovered {C P : Type} [Code C P] [BEq P] [PointReading P] (r : ArrivalReading σ P)
     (c : C) (env : Env) (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ)) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (strand : Strand P) (f : Frame P),
-    RunningFrame c env m s strand f →
+    RunningFrame c env m s strand f → (nodeOf f.point).isSome = true →
     (∃ prior, Execution c env (m :: prior)) ∧
     ∀ prior, Execution c env (m :: prior) →
       match r.aligned nodeOf stAt m s f prior with
@@ -444,7 +445,7 @@ def ProvesHoldsOfCover : Prop :=
     QueryAgrees r c env nodeOf stAt prog pr tc val →
     LocalValuesSound r c env nodeOf stAt heads prog pr →
     HeadersAgree r c env nodeOf stAt heads prog pr tc val →
-    ProvesHolds c env tc pr nodeOf val
+    FrameAnswersThroughout c env tc pr nodeOf val
 
 /-! ## No loop heads -/
 

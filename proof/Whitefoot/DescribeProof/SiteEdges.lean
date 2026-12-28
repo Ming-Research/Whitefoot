@@ -77,9 +77,9 @@ theorem call_rootless {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {nm
   exact gives_some ha
 
 theorem start_rootless {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ} {fuel : Nat}
-    {e : Tree} {launch : String → String} {result site : String} {acts : List (Act σ)} {info : CallInfo σ}
-    (h : startCall prm sp src rd fuel e launch result site = some (acts, info)) : Rootless acts := by
-  suffices Gives (startCall prm sp src rd fuel e launch result site) fun x => Rootless x.1 from this _ h
+    {caller : String} {e : Tree} {launch : String → String} {result site : String} {acts : List (Act σ)}
+    {info : CallInfo σ} (h : startCall prm sp src caller rd fuel e launch result site = some (acts, info)) : Rootless acts := by
+  suffices Gives (startCall prm sp src caller rd fuel e launch result site) fun x => Rootless x.1 from this _ h
   unfold startCall
   refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
   refine gives_bind (gives_any _) fun _ _ => ?_
@@ -115,7 +115,7 @@ theorem stmtEdges_closed {prm : RowParams} {sp : SourceStateParams σ} {src : So
     simp only [stmtEdges, early0, test, kind, kids, Option.getD_none, ↓reduceIte] at he
     cases he
   | cons c rest =>
-    cases declared : declaredCall? prm sp src (.node "expr" [c]) with
+    cases declared : declaredCall? prm sp src f.name (.node "expr" [c]) with
     | some dc =>
       simp only [stmtEdges, early0, test, kind, kids, declared, Option.getD_none, ↓reduceIte] at he
       split at he
@@ -123,7 +123,7 @@ theorem stmtEdges_closed {prm : RowParams} {sp : SourceStateParams σ} {src : So
         exact mkEdge_closed (closed_rootless (call_rootless found)) e he
       · cases he
     | none =>
-      cases spawn : spawnOf prm src (.node "expr" [c]) with
+      cases spawn : startedCall? prm src f.name (.node "expr" [c]) with
       | some _ =>
         simp only [stmtEdges, early0, test, kind, kids, declared, spawn, Option.getD_none, ↓reduceIte] at he
         split at he

@@ -172,7 +172,7 @@ theorem act_apart (laws : StateLaws σ) {st : State σ} {act : Act σ} {a b : Ar
   have wf' := (Identities.perform_ok laws wf formed).2
   cases act with
   | declare x root y ver =>
-    obtain ⟨p, place, _, _, _, _, _, fresh, _, _, whole⟩ := taken
+    obtain ⟨p, place, _, _, _, _, _, fresh, _, _, whole, _⟩ := taken
     obtain ⟨_, _, _, hroots, _, _, hknown, hnames⟩ := declare_state formed
     have none_ : (st.perform (.declare x root y ver)).formal? root = none := by
       unfold State.formal?
@@ -301,7 +301,8 @@ theorem step_apart (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     case h_2 => cases made
     case h_1 fs sts hf hs =>
       rw [hf, hs] at joined
-      replace joined : joinFormed j fs sts = true := (Bool.and_eq_true_iff.1 joined).1
+      replace joined : joinFormed j fs sts = true :=
+        (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 joined).1).1
       rw [Option.some.injEq] at made
       subst made
       have formedEach : ∀ y ∈ inputs, ∀ s, stateAt c derives y.1 = some s → s.actsFormed y.2 = true := by
@@ -435,7 +436,7 @@ theorem captured_outside {s : Store} {act : ActId} {y : String} {h : Held} {ty :
   | range b es ks =>
     simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at typed
     have all := (outside y _ es get rfl).2
-    rw [typed.1.1.2]
+    rw [typed.1.1.1.2]
     exact List.all_eq_true.1 all b.toPlace (by simp [Held.support, RefSupport.places, Held.base])
 
 theorem listed_known {β : Type} {k : String} {b : β} : ∀ l : List (String × β), (k, b) ∈ l →
@@ -614,7 +615,7 @@ theorem held_covered {ty : σ.Ty} {mode : Option RangeMode} {s : Store} {p : Pla
       have each := h.2
       rw [elem] at each
       have each' : (es.all fun q => b.covers q && (ownedAt s q).any (fun w => typedHeld σ (.owned w) el)) = true := each
-      rw [h.1.1.2]
+      rw [h.1.1.1.2]
       exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp each' q mem)).1
 
 theorem Separate.beside (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ} {v : SValuation} (h : Separate st a)

@@ -15,7 +15,8 @@ namespace Kernel
 theorem provesHoldsOfCover : ProvesHoldsOfCover := by
   intro C P T _ _ _ _ σ r c env tc prog derives heads stAt nodeOf val pr fromState covered sound agree values headers
   intro m s strand f fn j running point v keys q yes
-  obtain ⟨⟨prior, ex⟩, all⟩ := covered m s strand f running
+  apply Query.answer_of_holds
+  obtain ⟨⟨prior, ex⟩, all⟩ := covered m s strand f running (Option.isSome_iff_exists.2 ⟨_, point⟩)
   have cov := all prior ex
   cases ha : r.aligned nodeOf stAt m s f prior with
   | none => rw [ha] at cov; exact False.elim cov
@@ -107,7 +108,7 @@ theorem secondCaseOwnership : SecondCaseOwnership := by
       (localValuesSound_noHeads _ _ _ _ _ _ _) (headersAgree_noHeads _ _ _ _ _ _ _ _ _)
   let R := secondCaseRealized c env nodeOf val
   have runs : R.runs m st f fn j :=
-    ⟨⟨real, answers, reach, record, clean, rfl, passed⟩, ⟨s, running⟩, point⟩
+    ⟨.of_realizes real answers reach record clean rfl passed, ⟨s, running⟩, point⟩
   refine ⟨?_, live C P String R m st f fn j runs, refs C P String R m st f fn j runs⟩
   intro b nd hb hn e he p hp base t i hi
   obtain ⟨bound, variants, typed, parts⟩ := selection_at hb hn he hp

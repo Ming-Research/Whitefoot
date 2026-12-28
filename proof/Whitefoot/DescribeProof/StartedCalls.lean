@@ -15,7 +15,7 @@ name stands for (`KeepsNames`), nor the content of an older value
 
 - `state_made`: the state at a point is what the point's rule gives of the
   states before it, in the whole table.
-- `holds_step`: over one transfer the content of a name is kept. A join has
+- `arriving_back`, `holds_step`: over one transfer the content of a name is kept. A join has
   the name where the basis does not leave out the input the run came by, which
   a covered arrival gives. A header keeps the entering state's values alone,
   so its next iteration needs that the entering state has the name.
@@ -233,34 +233,86 @@ theorem input_possible (laws : StateLaws σ) {j : String} {fs : State σ} {sts :
   cases here
   exact off
 
-/-- A transfer keeps what a name holds. At a join it takes that the arrival is
-covered, and at a loop's back edge that the state on entering has what the
-name stands for. -/
-theorem holds_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
-    (wf : ∀ p st, stateAt c derives p = some st → st.WellFormed = true) {p q : SPt} {a b : ArrivalAt σ}
-    {prior after : SValuation → Prop} {x : String} {h : Held} (step : SymStep c derives p a prior q b after)
-    (covered : ∃ st v, stateAt c derives q = some st ∧ CoversUnder σ st b v)
-    (loops : ∀ e acts eacts info st est, SymCode.into c q = .header e eacts info →
-      (p, acts) ∈ SymCode.nextInputs c q → stateAt c derives e = some est → stateAt c derives p = some st →
-      (∀ n ∈ (est.applyAll eacts).nodes, n ∈ (st.applyAll acts).nodes) ∧
-        (est.applyAll eacts).has ((est.applyAll eacts).canon x) = true ∧
-          (est.applyAll eacts).canon x = (st.applyAll acts).canon x)
-    (holds : NameHolds c derives p prior x h) : NameHolds c derives q after x h := by
-  intro T state w from_
+/-- What the transfer from `p` into a point makes of the arrival `a'` and the
+valuations `out` that the acts `acts` of its edge leave, from the state `st` at
+`p`: `SymStep` without those acts taken. -/
+inductive Arriving (c : SrcCode σ) (derives : State σ → Obligation → Bool) (p : SPt) (acts : List (Act σ))
+    (st : State σ) (a' : ArrivalAt σ) (out : SValuation → Prop) (q : SPt) : ArrivalAt σ → (SValuation → Prop) → Prop
+  | step : SymCode.into c q = .step p acts → Arriving c derives p acts st a' out q a' out
+  | join (j : String) (fork : SPt) (inputs : List (SPt × List (Act σ))) (i : Nat) :
+      SymCode.into c q = .join j fork inputs → inputs[i]? = some (p, acts) →
+      Arriving c derives p acts st a' out q { a' with took := fun x => if x == j then some i else a'.took x }
+        (fun w => ∃ v, out v ∧ CoversUnder σ (st.applyAll acts) a' v ∧ w = v.atJoin (st.applyAll acts) a' j i)
+  | headerEnter (h : HeaderInfo) : SymCode.into c q = .header p acts h →
+      Arriving c derives p acts st a' out q a' (FromHeader (st.applyAll acts) (st.applyAll acts) h a' out)
+  | headerNext (e : SPt) (eacts : List (Act σ)) (h : HeaderInfo) (est : State σ) :
+      SymCode.into c q = .header e eacts h → (p, acts) ∈ SymCode.nextInputs c q → stateAt c derives e = some est →
+      Arriving c derives p acts st a' out q a' (FromHeader (est.applyAll eacts) (st.applyAll acts) h a' out)
+  | invariant (inv : LocalInvariant) (site : String) : SymCode.into c q = .invariant p acts inv site →
+      Arriving c derives p acts st a' out q a' (FromInput (st.applyAll acts) a' out)
+
+theorem Arriving.transfer {p q : SPt} {acts : List (Act σ)} {st : State σ} {a a' b : ArrivalAt σ}
+    {prior out after : SValuation → Prop} (at_ : stateAt c derives p = some st)
+    (taken : ActsTaken σ st acts a a' prior out) (goes : Arriving c derives p acts st a' out q b after) :
+    SymStep c derives p a prior q b after := by
+  cases goes with
+  | step into => exact .step _ _ _ _ _ _ _ _ into at_ taken
+  | join j fork inputs i into input => exact .join _ j fork inputs i _ _ _ _ _ _ _ into input at_ taken
+  | headerEnter h into => exact .headerEnter _ _ _ h _ _ _ _ _ into at_ taken
+  | headerNext e eacts h est into next entering =>
+    exact .headerNext _ _ e _ eacts h _ est _ _ _ _ into next entering at_ taken
+  | invariant inv site into => exact .invariant _ _ _ inv site _ _ _ _ _ into at_ taken
+
+/-- Every step is the acts of its edge and then its transfer. -/
+theorem arriving_of_step {p q : SPt} {a b : ArrivalAt σ} {prior after : SValuation → Prop}
+    (step : SymStep c derives p a prior q b after) :
+    ∃ acts st a' out, stateAt c derives p = some st ∧ ActsTaken σ st acts a a' prior out ∧
+      Arriving c derives p acts st a' out q b after := by
+  cases step with
+  | step _ _ acts st _ _ _ _ into at_ taken => exact ⟨acts, st, _, _, at_, taken, .step into⟩
+  | join _ j fork inputs i _ acts st _ a' _ out into input at_ taken =>
+    exact ⟨acts, st, a', out, at_, taken, .join j fork inputs i into input⟩
+  | headerEnter _ _ acts info st _ _ _ out into at_ taken =>
+    exact ⟨acts, st, _, out, at_, taken, .headerEnter info into⟩
+  | headerNext _ _ e acts eacts info st est _ _ _ out into next entering at_ taken =>
+    exact ⟨acts, st, _, out, at_, taken, .headerNext e eacts info est into next entering⟩
+  | invariant _ _ acts inv site st _ _ _ out into at_ taken =>
+    exact ⟨acts, st, _, out, at_, taken, .invariant inv site into⟩
+
+/-- The acts of a transfer are formed, and each valuation `w` after it comes
+from one `u` that the acts leave: `u` covers the arrival they lead to, or the
+transfer is a plain step and `u` is `w`; and what a name holds under `u` it
+holds under `w`. At a join it takes that the basis does not leave out the input
+the run came by, which a covered arrival gives, and at a loop's back edge that
+the state on entering has what the name stands for. -/
+theorem arriving_back (laws : StateLaws σ) (formed : CodeFormed σ c derives)
+    (wf : ∀ p st, stateAt c derives p = some st → st.WellFormed = true) {p q : SPt} {acts : List (Act σ)}
+    {st T : State σ} {a' b : ArrivalAt σ} {out after : SValuation → Prop} (at_ : stateAt c derives p = some st)
+    (state : stateAt c derives q = some T) (goes : Arriving c derives p acts st a' out q b after)
+    (possible : (∀ j fork ins, SymCode.into c q ≠ .join j fork ins) ∨ (∃ v, CoversUnder σ T b v) ∨
+      basisContradictory σ (st.applyAll acts) = false) :
+    st.actsFormed acts = true ∧ ∀ w, after w → ∃ u, out u ∧
+      (CoversUnder σ (st.applyAll acts) a' u ∨ (SymCode.into c q = .step p acts ∧ b = a' ∧ u = w)) ∧
+      ∀ x h, (∀ e eacts info est, SymCode.into c q = .header e eacts info → (p, acts) ∈ SymCode.nextInputs c q →
+          stateAt c derives e = some est → (∀ n ∈ (est.applyAll eacts).nodes, n ∈ (st.applyAll acts).nodes) ∧
+            (est.applyAll eacts).has ((est.applyAll eacts).canon x) = true ∧
+              (est.applyAll eacts).canon x = (st.applyAll acts).canon x) →
+        contentIn (evalAll σ u (st.applyAll acts)) ((st.applyAll acts).canon x) = some h →
+          contentIn (evalAll σ w T) (T.canon x) = some h := by
   obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.1 (state_made formed.1 state)
   obtain ⟨back, nexts, formedIn⟩ := formed_into formed state
   subst eq
   obtain ⟨_, _, _, headerWF, _, invariantWF, joinWF⟩ := transfersExtend σ derives laws
-  cases step with
-  | step _ _ acts st _ _ _ _ into at_ taken =>
+  cases goes with
+  | step into =>
     rw [into] at made formedIn
     simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
     simp only [Into.formedIn, at_, Option.map_some, Option.getD_some] at formedIn
     subst made
-    obtain ⟨v, hv, keeps⟩ := Identities.acts_keep laws taken (wf _ _ at_) formedIn w from_
     have grown := Grows.acts laws (wf _ _ at_) formedIn
-    exact (grown.trans (.measures laws grown.two)).holds keeps (holds st at_ v hv)
-  | join _ j fork inputs i _ acts st _ a' _ out into input at_ taken =>
+    refine ⟨formedIn, fun w from_ => ⟨w, from_, .inr ⟨into, rfl, rfl⟩, fun x h _ value => ?_⟩⟩
+    exact (Grows.measures laws grown.two).holds (Identities.keeps_refl _ w) value
+  | join j fork inputs i into input =>
     rw [into] at made formedIn
     simp only [transferRule] at made
     simp only [Into.formedIn, Bool.and_eq_true] at formedIn
@@ -269,10 +321,11 @@ theorem holds_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     case h_2 => cases made
     case h_1 fs sts hf hs =>
       rw [hf, hs] at joined
-      replace joined : (joinFormed j fs sts && sts.all (·.knownRooted)) = true := joined
+      replace joined : (joinFormed j fs sts && sts.all (·.knownRooted) &&
+        sts.all (·.hasRootsOf (join σ j fs sts))) = true := joined
       replace joined : joinFormed j fs sts = true := by
         simp only [Bool.and_eq_true] at joined
-        exact joined.1
+        exact joined.1.1
       rw [Option.some.injEq] at made
       subst made
       -- Every input's state is well formed.
@@ -294,65 +347,89 @@ theorem holds_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
       obtain ⟨joinedWF, extends_⟩ := joinWF j fs sts joined wfs
       -- The basis does not leave this input out: the covered arrival took it.
       have possible : basisContradictory σ (st.applyAll acts) = false := by
-        obtain ⟨T, v, found, covers⟩ := covered
-        rw [state] at found
-        cases found
-        exact input_possible laws joined wfs place covers (by simp)
+        rcases possible with plain | ⟨v, covers⟩ | possible
+        · exact absurd into (plain _ _ _)
+        · exact input_possible laws joined wfs place covers (by simp)
+        · exact possible
       have unnamed : (st.applyAll acts).namesJoin j = false := by
         have formed_ := joined
         simp only [joinFormed, Bool.and_eq_true, List.all_eq_true] at formed_
         obtain ⟨⟨⟨⟨⟨_, names⟩, _⟩, _⟩, _⟩, _⟩ := formed_
         simpa using (names _ (List.mem_of_getElem? place)).1
-      obtain ⟨u, hu, _, rfl⟩ := from_
       have formedActs := formedEach _ (List.mem_of_getElem? input) st at_
-      obtain ⟨v, hv, keeps⟩ := Identities.acts_keep laws taken (wf _ _ at_) formedActs u hu
       have grown := Grows.acts laws (wf _ _ at_) formedActs
       have joins : Grows (st.applyAll acts) (join σ j fs sts) :=
         ⟨grown.two, joinedWF, (extends_ i _ place (.inl possible)).1, keepsNames_join laws joined wfs place possible⟩
-      exact (joins.trans (.measures laws joinedWF)).holds (Identities.keeps_atJoin unnamed u a' i)
-        (grown.holds keeps (holds st at_ v hv))
-  | headerEnter _ _ acts info st _ _ _ out into at_ taken =>
+      refine ⟨formedActs, fun w from_ => ?_⟩
+      obtain ⟨u, hu, covers, rfl⟩ := from_
+      exact ⟨u, hu, .inl covers, fun x h _ value =>
+        (joins.trans (.measures laws joinedWF)).holds (Identities.keeps_atJoin unnamed u a' i) value⟩
+  | headerEnter info into =>
     rw [into] at made formedIn
     simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
     simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at formedIn
     subst made
-    obtain ⟨u, hu, _, kept, _⟩ := from_
-    obtain ⟨v, hv, keeps⟩ := Identities.acts_keep laws taken (wf _ _ at_) formedIn.1.1.1 u hu
     have grown := Grows.acts laws (wf _ _ at_) formedIn.1.1.1
     have entered := headerWF (st.applyAll acts) info nexts grown.two formedIn.1.1.2
     have header_ : Grows (st.applyAll acts) (header σ derives (st.applyAll acts) info) :=
       ⟨grown.two, entered.2.2.2.2.2, entered.2.2.2.2.1.1.1, keepsNames_header derives _ info⟩
-    exact (header_.trans (.measures laws header_.two)).holds kept (grown.holds keeps (holds st at_ v hv))
-  | headerNext _ _ e acts eacts info st est _ _ _ out into next entering at_ taken =>
+    refine ⟨formedIn.1.1.1, fun w from_ => ?_⟩
+    obtain ⟨u, hu, covers, kept, _⟩ := from_
+    exact ⟨u, hu, .inl covers, fun x h _ value => (header_.trans (.measures laws header_.two)).holds kept value⟩
+  | headerNext e eacts info est into next entering =>
     rw [into] at made formedIn
     simp only [transferRule, entering, Option.map_some, Option.some.injEq] at made
     simp only [Into.formedIn, entering, Option.map_some, Option.getD_some, Bool.and_eq_true] at formedIn
     subst made
-    obtain ⟨u, hu, _, kept, _⟩ := from_
     have formedActs := back _ _ next st at_
-    obtain ⟨v, hv, keeps⟩ := Identities.acts_keep laws taken (wf _ _ at_) formedActs u hu
     have grown := Grows.acts laws (wf _ _ at_) formedActs
     have enters := Grows.acts laws (wf _ _ entering) formedIn.1.1.1
     have entered := headerWF (est.applyAll eacts) info nexts enters.two formedIn.1.1.2
     have header_ : Grows (est.applyAll eacts) (header σ derives (est.applyAll eacts) info) :=
       ⟨enters.two, entered.2.2.2.2.2, entered.2.2.2.2.1.1.1, keepsNames_header derives _ info⟩
-    obtain ⟨sub, has_, same⟩ := loops e acts eacts info st est into next entering at_
-    have value := grown.holds keeps (holds st at_ v hv)
+    refine ⟨formedActs, fun w from_ => ?_⟩
+    obtain ⟨u, hu, covers, kept, _⟩ := from_
+    refine ⟨u, hu, .inl covers, fun x h loops value => ?_⟩
+    obtain ⟨sub, has_, same⟩ := loops e eacts info est into next entering
     obtain ⟨n, mem, named⟩ := node_of_has has_
     rw [← same, ← named, content_sub u enters.two grown.two sub n mem, named] at value
     exact (header_.trans (.measures laws header_.two)).holds kept value
-  | invariant _ _ acts inv site st _ _ _ out into at_ taken =>
+  | invariant inv site into =>
     rw [into] at made formedIn
     simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
     simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at formedIn
     subst made
-    obtain ⟨u, hu, _, kept⟩ := from_
-    obtain ⟨v, hv, keeps⟩ := Identities.acts_keep laws taken (wf _ _ at_) formedIn.1.1 u hu
     have grown := Grows.acts laws (wf _ _ at_) formedIn.1.1
     have stated := invariantWF (st.applyAll acts) inv site grown.two
     have invariant_ : Grows (st.applyAll acts) ((st.applyAll acts).localInvariant derives inv site) :=
       ⟨grown.two, stated.2, stated.1.1.1, keepsNames_invariant derives _ inv site⟩
-    exact (invariant_.trans (.measures laws invariant_.two)).holds kept (grown.holds keeps (holds st at_ v hv))
+    refine ⟨formedIn.1.1, fun w from_ => ?_⟩
+    obtain ⟨u, hu, covers, kept⟩ := from_
+    exact ⟨u, hu, .inl covers, fun x h _ value => (invariant_.trans (.measures laws invariant_.two)).holds kept value⟩
+
+/-- A transfer keeps what a name holds. At a join it takes that the arrival is
+covered, and at a loop's back edge that the state on entering has what the
+name stands for. -/
+theorem holds_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
+    (wf : ∀ p st, stateAt c derives p = some st → st.WellFormed = true) {p q : SPt} {a b : ArrivalAt σ}
+    {prior after : SValuation → Prop} {x : String} {h : Held} (step : SymStep c derives p a prior q b after)
+    (covered : ∃ st v, stateAt c derives q = some st ∧ CoversUnder σ st b v)
+    (loops : ∀ e acts eacts info st est, SymCode.into c q = .header e eacts info →
+      (p, acts) ∈ SymCode.nextInputs c q → stateAt c derives e = some est → stateAt c derives p = some st →
+      (∀ n ∈ (est.applyAll eacts).nodes, n ∈ (st.applyAll acts).nodes) ∧
+        (est.applyAll eacts).has ((est.applyAll eacts).canon x) = true ∧
+          (est.applyAll eacts).canon x = (st.applyAll acts).canon x)
+    (holds : NameHolds c derives p prior x h) : NameHolds c derives q after x h := by
+  intro T state w from_
+  obtain ⟨acts, st, a', out, at_, taken, goes⟩ := arriving_of_step step
+  obtain ⟨T', v, found, covers⟩ := covered
+  obtain rfl := Option.some.inj (state.symm.trans found)
+  obtain ⟨formedActs, each⟩ := arriving_back laws formed wf at_ state goes (.inr (.inl ⟨v, covers⟩))
+  obtain ⟨u, hu, _, carries⟩ := each w from_
+  obtain ⟨v, hv, keeps⟩ := Identities.acts_keep laws taken (wf _ _ at_) formedActs u hu
+  refine carries x h (fun e eacts info est into next entering =>
+    loops e acts eacts info st est into next entering at_) ?_
+  exact (Grows.acts laws (wf _ _ at_) formedActs).holds keeps (holds st at_ v hv)
 
 /-- A call's return keeps what a name of its caller holds. -/
 theorem holds_return (laws : StateLaws σ) (formed : CodeFormed σ c derives)

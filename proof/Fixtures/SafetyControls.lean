@@ -1,6 +1,7 @@
 import Whitefoot.CoverCheck
 import Whitefoot.Safety
 import Whitefoot.SafetyMachine
+import Whitefoot.StateReadingProof
 import Whitefoot.SecondCaseBodies
 import Whitefoot.FirstCaseSafety
 import Whitefoot.FirstCaseProof.FactsClosure
@@ -200,7 +201,7 @@ theorem firstCase_meets (env : Env) :
   refine ⟨?_, ?_, ?_⟩
   · intro m reach s why stuck
     exact (safe m (reaches_nil reach)).1 s why ((stepStrand_nil m s).symm.trans stuck)
-  · intro ms ex _ x hx
+  · intro ms ex _ x hx _
     exact firstCaseArrivalsCovered env ms (execution_unordered ms ((executionFrom_start ms).mp ex)) x hx
   · intro m reach
     exact (safe m (reaches_nil reach)).2
@@ -675,7 +676,7 @@ theorem value_not_trusted (permits : HostPermits) (env : Env) :
 def frozenCells : TypeCells String :=
   { secondCaseCells with
     handle := fun t => t == "Frozen"
-    content := fun t => if t == "Frozen" then some (.frozen, "u8") else none }
+    object := fun t => if t == "Frozen" then some (.frozen, "u8") else none }
 
 /-- The reader of the same program over those cells. -/
 def frozenReader : Reader := { lendingReader with cells := fun _ => frozenCells }
@@ -827,7 +828,7 @@ theorem carriedType_byte {ty : MT} {s : String} (h : carriedType ty = some s) : 
 def sharedCells : TypeCells String :=
   { secondCaseCells with
     handle := fun t => t == "Shared"
-    state := fun t => if t == "Shared" then some "u8" else none }
+    object := fun t => if t == "Shared" then some (.shared, "u8") else none }
 
 /-- The entry's caller holds the handle of an object whose state is `n`. -/
 def sharedStart (n : Int) : EntryStart :=
@@ -894,10 +895,9 @@ example : ¬ StartFormed sharedCells none (sharedStart 5) (sharedMeets 5) := by
   have names := startValue_shared (typed.caller "k" _ List.mem_cons_self).1
     (x := ⟨.shared, 1, .int 8 false 5, releaseWalk sharedCells "u8"⟩) rfl rfl
   have type : objectTy 0 = "u8" := by
-    have names : (if callerTy "k" == "Shared" then some "u8" else none) = some (objectTy 0) := names
-    split at names
-    · exact (Option.some.inj names).symm
-    · cases names
+    by_cases shared : callerTy "k" = "Shared"
+    · simpa [TypeCells.state, sharedCells, shared] using names.symm
+    · simp [TypeCells.state, sharedCells, shared] at names
   have meets : StatesMeet (σ := carryingSetting) carriedType #[] {} (sharedStart 5) objectTy := meets
   have same : carriedType (MT.owned (.int 8 false)) = some (objectTy 0) := congrArg some type.symm
   exact absurd (holds_rel ((meets 0 _ rfl rfl (MT.owned (.int 8 false)) same).2 () List.mem_cons_self))
@@ -921,7 +921,7 @@ example : StartFormed sharedCells none (sharedStart 5) where
 
 /-- Cells that take any scalar at any type, so the state of a shared `u8` may
 be a wider integer. The condition on the states still refuses it, for it is no
-value of the type an atomic statement reads it at (`OthersKeep.guarded`). -/
+value of the type an atomic statement reads it at (`GuardedStates`). -/
 def looseCells : TypeCells String := { sharedCells with scalar := fun _ _ => true }
 
 #guard startValue looseCells [] (fun _ => "u8") "u8" (.int 16 false 4)
@@ -993,6 +993,42 @@ theorem sharedType_byte {ty : MT} (h : sharedType carriedType ty = some "u8") : 
     · cases h
   · exact carriedType_byte h
 
+/-- A type that map gives `Shared<u8>`'s type is a handle's: a value of it is a
+handle, and every handle is one. -/
+theorem sharedType_shared {ty : MT} (h : sharedType carriedType ty = some "Shared") (w : Owned) :
+    typedHeld carryingSetting (.owned w) ty = mtTyped w sharedByte := by
+  unfold sharedType at h
+  split at h
+  · rename_i u state
+    unfold firstCaseStateOf at state
+    split at state
+    · cases w
+      case agg heap tag parts =>
+        have none_ : ∀ t c f, mtTyped (.agg heap tag parts) (.owned (.named (.prelude "Shared") t c f)) = false :=
+          fun t c f => Bool.eq_false_iff.mpr fun h => by
+            obtain ⟨o, handle⟩ := mtTyped_shared h
+            cases handle
+        show (_ && mtTyped (.agg heap tag parts) (.owned (.named (.prelude "Shared") _ _ _))) = _
+        rw [none_, Bool.and_false]
+        exact (none_ _ _ _).symm
+      all_goals rfl
+    · cases state
+  · rename_i none_
+    have byte := carriedType_byte h
+    subst byte
+    exact absurd (Option.some.inj h) (by decide +kernel)
+
+/-- The map gives a type `u8`'s or `Shared<u8>`'s. -/
+theorem sharedType_two {ty : MT} {s : String} (h : sharedType carriedType ty = some s) : s = "u8" ∨ s = "Shared" := by
+  unfold sharedType at h
+  split at h
+  · split at h
+    · exact .inr (Option.some.inj h).symm
+    · cases h
+  · have byte := carriedType_byte h
+    subst byte
+    exact .inl (Option.some.inj h).symm
+
 /-- The premise holds of the right map. -/
 theorem rightTypes_match : TypesMatch carryingStates sharedCells (sharedType carriedType) where
   invariants := by
@@ -1004,6 +1040,15 @@ theorem rightTypes_match : TypesMatch carryingStates sharedCells (sharedType car
     have byte : t = .owned (.int 8 false) := sharedType_byte ht
     subst byte
     exact met c mem
+  typed := by
+    intro t u s ht hu w has
+    rcases sharedType_two ht with rfl | rfl
+    · rw [sharedType_byte hu]
+      rw [sharedType_byte ht] at has
+      exact has
+    · rw [sharedType_shared hu]
+      rw [sharedType_shared ht] at has
+      exact has
   states := by
     intro t u h ht state
     have state : firstCaseStateOf t = some u := state
@@ -1052,6 +1097,15 @@ theorem mergedTypes_refused :
       have same : MT.owned (.int 8 true) = MT.owned (.int 8 false) := carrying_byte mem
       simp at same)
   exact absurd (holds_rel (met () List.mem_cons_self)) (by decide +kernel)
+
+/-- With no invariants on either type, the same map still fails the
+condition on values alone. The unsigned byte 200 is no signed byte. -/
+theorem mergedTypes_values :
+    ¬ TypedValuesMatch lendingSetting
+      (sharedType fun | .owned (.int w _) => if w == 8 then some "u8" else none | _ => none) := by
+  intro same
+  exact absurd (same (MT.owned (.int 8 false)) (MT.owned (.int 8 true)) "u8" rfl rfl (.int 8 false 200)
+    (by decide +kernel)) (by decide +kernel)
 
 /-- A map that gives the state of a handle's object no type is refused, though
 that state's type carries an invariant the trusted base then does not ask. -/

@@ -10,42 +10,49 @@ namespace Kernel
 
 variable {R : Reader}
 
-/-- Chapter 7's callees are the functions the symbolic code names. Each node a
-point of the code stands at is of the point's function, which the source
-declares, by the name chapter 9's view gives it (`functions`); and where the
+/-- The typing of the objects brought at entry agrees with the witness
+on every object present at entry, and the values meet that typing. -/
+def StartedStatesMeet {σ : StateSetting} {T : Type} (ownType : σ.Ty → Option T) (history : σ.History)
+    (store : Store) (start : EntryStart) (object : Nat → Option T) : Prop :=
+  ∃ objectTy : Nat → T, (∀ i x, start.objects[i]? = some x → object i = some (objectTy i)) ∧
+    StatesMeet (σ := σ) ownType history store start objectTy
+
+/-- The state types the value a row hands to the creation event. Even
+when the destination is a hidden slot, the event gives the content type. -/
+def CreationTypesAgree {σ : StateSetting} {T : Type} (ownType : σ.Ty → Option T)
+    (st : State σ) (x : String) (node : Node T) : Prop :=
+  ∀ ty y from_ own, st.tyOf (st.canon x) = some ty → node.evs.getLast? = some (.share y from_ own) →
+    ownType ty = some own
+
+/-- No binding in scope hides a named constant used by a type invariant [TYPE-6]. -/
+def ConstantsVisible {σ : StateSetting} (st : State σ) : Prop :=
+  ∀ x, (σ.constant x).isSome = true → st.names.lookup x = none
+
+/-- `name` is the name of the function the point `p` belongs to, as far as the
+source and the layout say: that of the source function `p` is in, or that of
+the library instance the layout marks `p` with. Every point of a definition the
+build supplies has one placeholder for its `fn` (`suppliedFn`), so there the
+mark alone gives the name. Nothing here says that `p` is in the source, and a
+point that is neither in a source function nor marked is left open. -/
+structure PointLayout.NamedAt (l : PointLayout SourcePt) (src : Source) (p : SourcePt) (name : String) : Prop where
+  source : ∀ f ∈ src.fns, p.fn = f.name → f.name = name
+  supplied : ∀ fn, l.supplied p = some fn → fn = name
+
+/-- Chapter 7's callees are the functions the symbolic code names. The name
+chapter 9's view gives the body of a point's node is that of the point's
+function, in the source or in the library (`functions`, `PointLayout.NamedAt`);
+which of the two it is follows from the call that entered it
+(`DescribeProof/CalleeNames.lean`), never from the node. Where the
 node of a point ends with a call, the call the symbolic code makes there is of
 that callee (`calls`), as `sameNode` has it of chapter 9's node. -/
 structure CalleesNamed (w : Witness R) (src : SourceProgram) : Prop where
   functions : ∀ (p : SourcePt) (k n : Nat), w.nodeOf.node p = some (k, n) →
-    ∃ f ∈ (R.source src).fns, f.name = w.views.name k ∧ p.fn = f.name
+    (R.layout src).NamedAt (R.source src) p (w.views.name k)
   calls : ∀ (p : SourcePt) (k j : Nat) (b : Body R.BodyTy) (node : Node R.BodyTy) (e : Ev R.BodyTy) (callee : Nat)
     (writes : List (RPlace R.BodyTy)), w.nodeOf.node p = some (k, j) → (R.bodies src)[k]? = some b →
     b.nodes[j]? = some node → node.evs.getLast? = some e → e.callee = some (callee, writes) →
     ∀ q before (info : CallInfo (R.setting src)) after,
       SymCode.into (R.symbolic src) q = .continuation (SPt.of p) before info after → info.callee = w.views.name callee
-
-/-- Each value of the type `ty` a reference names in a store, or of its element
-type where it is a range, is `proper` where it has its type's shape. A value
-with a part moved out has not. -/
-def ReferentProper (w : Witness R) (src : SourceProgram) (s : Store) (ty : (R.setting src).Ty) (h : Held) : Prop :=
-  (∀ p ks, h = .ref p ks → ∀ u t, ownedAt s p = some u → R.ownType src ty = some t →
-    fitsTy (R.cells src) t u = true → w.proper src ty u = true) ∧
-  ∀ b es ks, h = .range b es ks → ∀ el, (R.setting src).element ty = some el → ∀ p ∈ es, ∀ u t,
-    ownedAt s p = some u → R.ownType src el = some t → fitsTy (R.cells src) t u = true → w.proper src el u = true
-
-/-- What each reference a call passes names is `proper` where the call's row
-ends, and again where the callee ends if the reference is still valid there. It
-says nothing of the machines between, at which a write may stand between two
-that keep a value proper together. -/
-def PassedProper (w : Witness R) (src : SourceProgram) (prior : List (Machine SourcePt)) : Prop :=
-  ∀ s act made earlier g strand store events entry passed dests resume,
-    CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume) →
-    ∀ q before (info : CallInfo (R.setting src)) after,
-      SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after →
-    ∀ x ty rty v, (x, ty) ∈ info.ctx.params → (R.setting src).referent ty = some rty → (x, v) ∈ passed →
-      ReferentProper w src store rty v ∧
-        ∀ h rs atEnd, CalleeEnds R src prior s g.act earlier h rs atEnd →
-          refValid atEnd.trace (.binding h.act (entryName x)) = true → ReferentProper w src atEnd.store rty v
 
 /-- What an activation of `b` receives in `args` keeps what the contract of
 `callee`, its boundary, reads apart from what the body's row writes, as EFF-5
@@ -100,25 +107,34 @@ gives (#2170, #762): place resolution takes a path step by step
 (`PathsResolveByStep`), and no path of a row or a contract names an unknown
 descendant. With them EFF-5's judgment of a
 contract's read says what no write of the call lies above (`ReturnsReadThere`).
-`tails` is a limit, as `RowPremises.modeled` is: the construct table has no row
-for `return musttail f(..)`, so the bodies hand over to no activation in place.
-#1848 writes the row; #1889 makes chapter 7 accept the calls and removes the
-limit.
 
 `callees` says that the views name one callee at each call (`CalleesNamed`), so
 what the callee's clauses read is what EFF-5 compared; the reading of a program
-gives it (#2170). `typed` is the definition of the setting's judgment of a
-value: chapter 7's shape and `Witness.proper` (#2087). `proper` takes the second
-only of what a call's references name, at the call and at the callee's end
-(#2130). `entryReads` is EFF-5's comparison of the entry's own arguments
-(`EntryReadsApart`), which no call in the program makes; it has the limit the
-calls have (#2018).
+gives it (#2170). `typed` says that the setting's judgment of a value is
+chapter 7's, `fitsTy` (#2087). `entryReads` is EFF-5's comparison of the
+entry's own arguments (`EntryReadsApart`), which no call in the program makes.
+It has the limit the calls have (#2018).
+
+The last four are of the functions with no source body
+(`SuppliedConditions.lean`): `declarations` and `hostArguments`, that a caller's
+state and the trusted base agree on the declaration and the postconditions with the arguments passed
+(#2169); `tableRows` and `closes`, what a library function does beyond its
+postconditions (#1872).
 
 `types` and `bindings` say that chapter 7's view of the program gives its
 types and bindings the types this part's view does (`Reader.ownType`). The
 body of a function is the one the witness maps the function's points to. An
 object the execution starts with has a type in chapter 7's view alone, and
-its handles reach the atomic statements through the bindings of both. -/
+its handles reach the atomic statements through the bindings of both.
+`started` says that the state of each such object is a value of the type the
+witness gives it: the trusted base says so under some typing of the start
+(`StartFormed.typed`), and the handle a statement begins on is typed by the
+witness's (`CreatedAs`). `created` says that the value a row makes an object
+with has the type of the event that makes it in chapter 7's body.
+`constantsSeen` says that no state has a binding in scope under the spelling of
+a named constant, which TYPE-6 forbids: a type invariant names the constants it
+reads by their spellings, and a state in which a binding hides one judges the
+invariant of the binding. -/
 structure DescribePremises (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
     (start : EntryStart) (received : start.Formed) : Prop where
   accepts : R.Accepts src
@@ -127,6 +143,15 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   bindings : ∀ f ∈ (R.source src).fns, ∀ (p : SourcePt) (k n : Nat) (b : Body R.BodyTy),
     p.fn = f.name → w.nodeOf.node p = some (k, n) → (R.bodies src)[k]? = some b →
       BindingsMatch (R.params src) (R.stateParams src) (R.source src) (R.ownType src) f b
+  started : StartedStatesMeet (σ := R.setting src) (R.ownType src) (R.history src (R.startOf src start).trace)
+    (R.startOf src start).store start w.nodeOf.object
+  created : ∀ (p : SourcePt) (acts : List (Act (R.setting src))) (x : String) (st : State (R.setting src))
+    (k n : Nat) (b : Body R.BodyTy) (node : Node R.BodyTy),
+    (SPt.of p, acts, x) ∈ (R.symbolic src).objects → R.stateAt src (SPt.of p) = some st →
+      w.nodeOf.node p = some (k, n) → (R.bodies src)[k]? = some b → b.nodes[n]? = some node →
+      CreationTypesAgree (R.ownType src) (st.applyAll acts) x node
+  constantsSeen : ∀ p st acts pre post, (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) →
+    acts = pre ++ post → ConstantsVisible (st.applyAll pre)
   base : R.TrustedBase permits src env start
   laws : StateLaws (R.setting src)
   sound : DerivesSound (R.setting src) (R.derives src)
@@ -141,12 +166,9 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
     ComparedCallsApart w src env start received m
   paths : letI := R.bodyTypes src; PathsResolveByStep (R.functions src) (w.realization src)
   summaries : letI := R.bodyTypes src; ∀ f ∈ R.functions src, f.boundary.NamesNoSummary
-  tails : ∀ b ∈ R.bodies src, ∀ node ∈ b.nodes, node.transfers = false
   callees : CalleesNamed w src
   typed : ∀ (t : (R.setting src).Ty) (s : R.BodyTy), R.ownType src t = some s →
-    ∀ u, (R.setting src).typed u t = (fitsTy (R.cells src) s u && w.proper src t u)
-  proper : RaceFreeRuns (R.started src start received) env → ∀ m prior,
-    Execution (R.started src start received) env (m :: prior) → PassedProper w src prior
+    ∀ u, (R.setting src).typed u t = fitsTy (R.cells src) s u
   entryReads : EntryReadsApart w src start received
   apart : RaceFreeRuns (R.started src start received) env → ∀ m, NoneTaken m →
     letI := R.bodyTypes src; RowApartHoldsAt (R.started src start received) env (R.functions src) (w.realization src) m
@@ -168,6 +190,10 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
       w.nodeOf.node (R.bodies src) (R.functions src) (R.nodeStates src) w.views
   entered : RaceFreeRuns (R.started src start received) env → EntriesRead w src env start received
   runs : RunsAgree w.views w.nodeOf.node (w.realization src) w.ownVal
+  declarations : DeclarationsAgree R src
+  hostArguments : HostArgumentsAgree R src env start
+  tableRows : TableRowsFollowed R src env start
+  closes : ClosesHandBackState R src env start
 
 /-- What a piece takes of one execution in which no overlap site's permission is
 taken: every machine before the newest is described. -/

@@ -12,7 +12,9 @@ Each step of the group of releases finds what it needs in what a run keeps:
 - a release finds a value at its place, a binding's by the order the strand
   owes its releases in (`StrandCount.Ready`), a state's since the state is
   there and owed its release once (`StrandCount.Count.released`);
-- a return leaves nothing to release in its activation (`rowReleases`).
+- a return leaves nothing to release in its activation, nor does a self-tail
+  transfer beside the releases it owes before the activation's end
+  (`rowReleases`).
   Results that no destination receives own nothing where a call dropped them
   (`unreceived`), and one is released by the walk its strand was started with
   where a start did (`StrandJoins.Walked`);
@@ -248,6 +250,30 @@ theorem scope_runs {ends : List String} {rel : List (Place × (Owned → List Ob
   · rename_i no
     exact no all
 
+/-- A self-tail transfer whose releases are of bindings is stuck only for a
+context not joined [FN-10]. -/
+theorem tail_stops {entry : P} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
+    (reached : ∀ p, x.reached p = p) (roots : ∀ pw ∈ rel, ∃ y, pw.1.root = .binding f.act y)
+    (step : applyControl env M x f rest (.tail entry args rel) accs eff = .stop (.stuck why)) :
+    why = whyTailUnjoined := by
+  have all : ((rel.map fun (p, w) => (x.reached p, w)).all fun (p, _) =>
+      ({ kind := .consume, place := p } : Access).admitted x.writes) = true := by
+    refine List.all_eq_true.mpr fun pw h => ?_
+    obtain ⟨⟨p, w⟩, mem, rfl⟩ := List.mem_map.mp h
+    obtain ⟨y, root⟩ := roots _ mem
+    have root : p.root = .binding f.act y := root
+    show ({ kind := .consume, place := x.reached p } : Access).admitted x.writes = true
+    rw [reached]
+    simp only [Access.admitted, root]
+  simp only [applyControl] at step
+  split at step
+  · cases step
+    rfl
+  · split at step
+    · rename_i no
+      exact Bool.noConfusion (all.symm.trans ((Bool.not_eq_true' _).mp no))
+    · cases step
+
 /-- A creation whose handle goes to a whole binding of the frame is not stuck. -/
 theorem create_runs {kind : ObjKind} {w : Owned → List ObjId} {v : Owned} {y : String} {n : P}
     (reached : ∀ p, x.reached p = p) (there : f.act ∈ M.store.acts) :
@@ -317,17 +343,14 @@ theorem create_dest {kind : ObjKind} {w : Owned → List ObjId} {v : Owned} {des
     (J : CountRows.Judged R m f store (.create kind w v dest n) fn j b node a) :
     ∃ y, dest = Place.binding f.act y := by
   have control := J.control
-  cases kind
-  case shared =>
-    unfold controlMatches at control
-    generalize nodeReleases _ a node.evs = pair at control
-    obtain ⟨rels, ends⟩ := pair
-    have hk := (Bool.and_eq_true_iff.mp control).2
-    split at hk
-    · simp only [Bool.and_eq_true, beq_iff_eq] at hk
-      exact ⟨_, hk.1.2⟩
-    · cases hk
-  all_goals simp [controlMatches] at control
+  unfold controlMatches at control
+  generalize nodeReleases _ a node.evs = pair at control
+  obtain ⟨rels, ends⟩ := pair
+  have hk := (Bool.and_eq_true_iff.mp control).2
+  split at hk
+  · simp only [Bool.and_eq_true, beq_iff_eq] at hk
+    exact ⟨_, hk.1.2⟩
+  · cases hk
 
 omit [Code C P] in
 /-- And so does a further handle. -/
@@ -430,13 +453,13 @@ theorem results_written {r : List Owned} (reach : R.Reached m) (run : R.AgreedRu
         ({ kind := .write, place := p.1 } : Access).defined (store.dropActivation f.act) st.writes = true ∧
           ∃ t, (store.dropActivation f.act).put p.1 (some p.2) = some t := by
   obtain ⟨⟨fn, j, b, a, point, body, state, agrees⟩, waiting⟩ := OpenStates.running_agrees run running stack
-  obtain ⟨node, input, output, atNode, ordinary, state', out⟩ :=
-    ExitOthers.row_node reach running res (fun _ e => by cases e) point body
+  obtain ⟨node, input, output, atNode, state', out⟩ :=
+    ExitOthers.row_node reach running res point body
   rw [state] at state'
   obtain rfl := Option.some.inj state'
   let d : RowDone C P Ty := StepRowContext.done
     { R, m, strand := s, st, f, fn, j, b, node, input := a, output, store, events := evs, ctl := .ret r
-      reached := reach, running, point, body, atNode, ordinary, state, out, result := res, agrees
+      reached := reach, running, point, body, atNode, state, out, result := res, agrees
       shared := Realized.shares_of_running run.share running point body state, history := run }
   refine ⟨pairwise_zip _ _ (ReturnWrites.dests_distinct (d := d) waiting), fun p hp => ?_⟩
   obtain ⟨i, hi⟩ := List.getElem?_of_mem hp
@@ -495,7 +518,7 @@ theorem control_excluded (S : Setting R m st) (running : RunningFrame R.code R.e
         exact (rowReleases
           (rowEventsAgree_of_shared rowEventsAgreeShared fun _ _ _ _ _ R => allAgree_of_agreeing returnAgrees R)
           (fun m' reach' => (allAgree_of_agreeing returnAgrees R m' reach').agree) S.graph S.copies S.reach running
-          J.point res).2 r rfl y v root
+          J.point res).2.1 r rfl y v root
       | _ => rfl
     have unique : Unique store := by
       have exec := res
@@ -543,7 +566,10 @@ theorem control_excluded (S : Setting R m st) (running : RunningFrame R.code R.e
     rcases only with rfl | rfl
     · exact Stops.other (o := .contexts) owned (by decide +kernel) (by decide)
     · exact absurd owned (by decide +kernel)
-  case scopeExit ends rel n => exact scope_runs reached (ExitHistory.scope_places S.reach running res) step
+  case scopeExit ends rel n => exact scope_runs reached (ScopeOwn.exit_places S.reach running res rfl) step
+  case tail entry args rel =>
+    obtain rfl := tail_stops reached (ScopeOwn.exit_places S.reach running res rfl) step
+    exact Stops.other (o := .contexts) owned (by decide +kernel) (by decide)
   case create kind w v dest n =>
     obtain ⟨_, _, _, _, _, J⟩ := CountRows.judged S.reach running res
     obtain ⟨y, rfl⟩ := create_dest J
@@ -568,9 +594,16 @@ theorem release_there (count : Count R (fun _ => 0) m) (edged : Edged R m) (mem 
   have ready := queue.ready
   rw [due] at ready
   rcases queue.items (.release p walk) (by rw [due]; exact List.mem_cons_self) with
-    ⟨a, x, root⟩ | ⟨o, rfl, _⟩
+    ⟨a, x, root⟩ | ⟨k, o, rfl, _, _, ob, found, kind⟩
   · exact (ready.1 a x root).2.1 edged
-  · exact (count.released o (List.mem_flatMap.mpr ⟨st, mem, by rw [due]; exact List.mem_cons_self⟩)).2
+  · -- the object has its state or value still, at the root of its kind
+    obtain ⟨j, there⟩ := (count.released o (List.mem_flatMap.mpr ⟨st, mem, List.mem_filterMap.mpr
+      ⟨_, by rw [due]; exact List.mem_cons_self, stateOf_root k o walk⟩⟩)).2
+    obtain ⟨v, root⟩ := Option.isSome_iff_exists.mp there
+    obtain ⟨ob', found', same⟩ := count.registry.state j o v root
+    obtain rfl := Option.some.inj (found.symm.trans found')
+    rw [← kind, same]
+    exact there
 
 /-- A join is stuck only for a joined strand that left no result. -/
 theorem join_stops (reach : R.Reached m) (found : m.strand? st.id = some st) (redirect : st.redirect = [])
@@ -618,7 +651,13 @@ theorem releaseStopsExcluded : ReleaseStopsExcluded := by
   obtain rfl : st.id = s := ExitOthers.strand_id found
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
-  have edged : Edged R m := ⟨framesAgree_of_agreeing returnAgrees, inputs, premises.2.2.2.2.1⟩
+  have edged : Edged R m := by
+    refine ⟨framesAgree_of_agreeing returnAgrees, inputs, premises.2.2.2.2.1, ?_⟩
+    intro m' held x f fn j ⟨_, ⟨_, running⟩, point⟩ store evs ctl result
+    exact rowReleases
+      (rowEventsAgree_of_shared rowEventsAgreeShared fun _ _ _ _ _ R => allAgree_of_agreeing returnAgrees R)
+      (fun m' reach' => (allAgree_of_agreeing returnAgrees R m' reach').agree) graph copies
+      (Realized.reached_of_premises held) running point result
   have count : Count R (fun _ => 0) m := by
     rcases CountSteps.counted keeps quiet exits starts reach run with count | ⟨ended, _⟩
     · exact count
@@ -645,7 +684,7 @@ theorem releaseStopsExcluded : ReleaseStopsExcluded := by
     | drop a =>
       have ready := (count.queue st mem).ready
       rw [due] at ready
-      have idle := activation_idle (reachableWellFormed C P R.code R.env m reach.2.2.1).2.1 ready.2.1
+      have idle := activation_idle (reachableWellFormed C P R.code R.env m reach.2.2.1).2.1 (ready.2.1 edged)
       simp only [pendingStep, idle, Bool.false_eq_true, ↓reduceIte] at step
       cases step
   | nil =>
@@ -695,7 +734,7 @@ open Stops in
 /-- Chapter 7 excludes its reasons where the rows exclude theirs, which
 `rowStopsExcluded` (`RowStops.lean`) proves. -/
 theorem ownershipStepsProgress_of (rows : RowStopsExcluded) : OwnershipStepsProgress := by
-  intro C P Ty _ _ R real holds consts free attempt headers transfers named states results keep quiet walks
+  intro C P Ty _ _ R real holds consts free attempt headers named states results keep quiet walks
     starts edges owners copies waiting contents types literals
     m s why path step owned
   have premises : R.premises m := premises_of_realizes real holds consts keep quiet walks starts waiting contents types
@@ -704,7 +743,7 @@ theorem ownershipStepsProgress_of (rows : RowStopsExcluded) : OwnershipStepsProg
   have stop : ∀ g, siteGroup site why = g → StopsAt R.code R.env m s why g := fun g hg =>
     ⟨step, owned, site, hsite, hg⟩
   cases hg : siteGroup site why with
-  | rows => exact rows C P Ty R m s why premises attempt headers transfers named states (stop _ hg)
+  | rows => exact rows C P Ty R m s why premises attempt headers named states (stop _ hg)
   | handles => exact handleStopsExcluded C P Ty R m s why premises keep quiet walks starts (stop _ hg)
   | releases =>
     exact releaseStopsExcluded C P Ty R m s why premises attempt headers states results keep quiet walks starts edges

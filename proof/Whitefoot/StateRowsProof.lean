@@ -1,4 +1,5 @@
 import Whitefoot.StateRows
+import Whitefoot.DescribeProof.DeclaredCalls
 import Whitefoot.FirstCaseState
 import Whitefoot.SecondCaseState
 import Whitefoot.StateTypesProof
@@ -120,25 +121,18 @@ theorem of_not_fn {d : Tree} {b : Bool} (h : (d.prod != "fn_decl" || b) = true) 
     b = true := by
   simpa [hd] using h
 
-/-- A declared call that enters no body is the row's of the operation its
+/-- A declared call made in place is the row's of the operation its
 callee resolves to, which the setting declares. -/
 theorem declaredCall_operation {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {e : Tree}
-    {dc : DeclaredCall σ} (h : declaredCall? prm sp src e = some dc) (runs : dc.enters = false) :
+    {caller : String} {dc : DeclaredCall σ} (h : declaredCall? prm sp src caller e = some dc)
+    (runs : dc.endsRow = false) :
     ∃ ck, e.kids = [.node "call" ck] ∧ resolveCall prm src (.node "call" ck) = .operation dc.callee ∧
       sp.declared dc.callee = some dc.decl := by
-  unfold declaredCall? at h
-  split at h
-  · obtain ⟨d, _, rfl⟩ := Option.map_eq_some_iff.mp h
-    cases runs
-  · split at h
-    · split at h
-      · cases h
-      · split at h
-        · rename_i ck kids _ _ row resolved
-          obtain ⟨d, declared, rfl⟩ := Option.map_eq_some_iff.mp h
-          exact ⟨ck, kids, resolved, declared⟩
-        · cases h
-    · cases h
+  rcases DescribeProof.declared_cases h with ⟨_, _, _, _, _, rfl⟩ | ⟨_, _, _, _, _, _, rfl⟩ |
+      ⟨ck, _, _, _, _, _, kids, _, resolved, declared, rfl⟩
+  · cases runs
+  · cases runs
+  · exact ⟨ck, kids, resolved, declared⟩
 
 /-- What the kernel decides, and what holds of a setting at every name, make
 the rows of a program without recursion true. -/

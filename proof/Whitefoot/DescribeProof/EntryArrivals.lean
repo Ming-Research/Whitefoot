@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.EntryGiven
 import Whitefoot.DescribeProof.EntryRows
+import Whitefoot.DescribeProof.EntryWay
 import Whitefoot.StateProof.RunConstants
 import Whitefoot.SyntaxProof.ReferentOperand
 
@@ -47,7 +48,7 @@ theorem captured_referred {σ : StateSetting} {s t : Store} {act : ActId} {x : S
   | range b es ks =>
     simp only [captureTyped, Bool.and_eq_true] at captured
     simp only [referredPlace, root]
-    rw [beq_iff_eq.1 captured.1.1.2]
+    rw [beq_iff_eq.1 captured.1.1.1.2]
 
 /-- Binding the arguments leaves what the row's store holds. -/
 theorem Bound.kept {m : Machine SourcePt} {store : Store} {act : ActId} {args : List (String × Held)}
@@ -173,7 +174,7 @@ theorem passed_arrived (h : DescribePremises w permits src env entryStart receiv
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (ex : Execution (R.started src entryStart received) env (m :: made :: earlier)) (bound : Bound m store f.act args)
     (passed : Passed R src made earlier caller g st0 store events c fn args st before info inputs a1 values)
-    (gives : ArgumentsPassed R src st before info (R.reading src made earlier caller g) inputs store args a1 values)
+    (gives : ArgumentsPassed R src st before info (R.reading src made earlier caller g) inputs store (entryOf fn) args a1 values)
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: made :: earlier) s f)
     (first : R.lastPoint src (made :: earlier) s f = none) (entry : (R.stateParams src).entry fn = some sig)
     {v : SValuation} (hv : values v) (cov : CoversUnder (R.setting src) (st.applyAll before) a1 v)
@@ -208,7 +209,7 @@ theorem passed_arrived (h : DescribePremises w permits src env entryStart receiv
     · rw [plain] at referent
       cases referent
     · obtain ⟨-, typed, kept⟩ := gives.references v hv cov e.name y e.held e.ty rty refs one.content one.type referent
-      obtain ⟨q, captured⟩ := typed fn passed.mem passed.callee.symm sig entry
+      obtain ⟨q, captured⟩ := typed sig (.inl ⟨fn, passed.mem, rfl, passed.callee.symm, entry⟩)
       exact ⟨q, captured, kept⟩
   have after : ∀ {e : RootEntry (R.setting src).toRelSetting} {rty mode q},
       captureTyped (R.setting src) rty mode store q e.held = true → ∀ p ∈ heldPlaces e.held,
@@ -250,7 +251,7 @@ theorem passed_meets (h : DescribePremises w permits src env entryStart received
     (selects : SelectsReferences R src env entryStart made earlier)
     (bound : Bound m store f.act args)
     (passed : Passed R src made earlier caller g st0 store events c fn args st before info inputs a1 values)
-    (gives : ArgumentsPassed R src st before info (R.reading src made earlier caller g) inputs store args a1 values)
+    (gives : ArgumentsPassed R src st before info (R.reading src made earlier caller g) inputs store (entryOf fn) args a1 values)
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: made :: earlier) s f)
     (first : R.lastPoint src (made :: earlier) s f = none) (entry : (R.stateParams src).entry fn = some sig) :
     ClauseReads.ParametersGiven (R.setting src) sig (R.reading src m (made :: earlier) s f) ∧

@@ -228,7 +228,7 @@ private def guardedBy (readsKey : Bool) : Lowered :=
       locals := [("v", "Map<u8>", .ref)],
       syms := [(5, "k")],
       nodes := [
-        nd [.atomicBegin "v" (via "h") [via "v" [.key 5]]] [1],
+        nd [.atomicBegin "v" (via "h") { guard := [via "v" [.key 5]] }] [1],
         nd [.atomicEnd "v"] [2],
         nd [.scopeExit [["v"]]] [3],
         nd [.scopeExit [["h", "k"]]] [4],
@@ -249,7 +249,7 @@ private def guardedByPart (readsKey : Bool) : Lowered :=
       syms := [(5, "q")],
       nodes := [
         nd [.formRange "q" (via "k") 0 1] [1],
-        nd [.atomicBegin "v" (via "h") [via "v" [.key 5]]] [2],
+        nd [.atomicBegin "v" (via "h") { guard := [via "v" [.key 5]] }] [2],
         nd [.atomicEnd "v"] [3],
         nd [.scopeExit [["v"]]] [4],
         nd [.scopeExit [["h", "k", "q"]]] [5],
@@ -269,7 +269,7 @@ private def guardedByNumber (readsTarget : Bool) : Lowered :=
       row := rowReads "h" :: (if readsTarget then [rowReads "p"] else []),
       locals := [("v", "u64", .ref)],
       nodes := [
-        nd [.atomicBegin "v" (via "h") [via "p", via "v"]] [1],
+        nd [.atomicBegin "v" (via "h") { guard := [via "p", via "v"] }] [1],
         nd [.atomicEnd "v"] [2],
         nd [.scopeExit [["v"]]] [3],
         nd [.scopeExit [["h", "p"]]] [4],
@@ -292,7 +292,7 @@ private def guardTests (test : Place → Place → (Held → Test) → Test) (en
         nd [.init "bytes" (.leaf (lit source))] [1],
         nd [.formRange "k" (B "bytes") 1 3] [2],
         nd [.share "h" (.leaf (lit (.emptyMap 0))) "Map<u8>"] [3],
-        nd [.atomicBegin "v" (B "h") [via "v" [.key 5]]] [4],
+        nd [.atomicBegin "v" (B "h") { guard := [via "v" [.key 5]] }] [4],
         nd [.atomicEnd "v"] [5],
         nd [.scopeExit [["v"]]] [6],
         nd [.scopeExit [["h", "bytes", "k"]]] [7],

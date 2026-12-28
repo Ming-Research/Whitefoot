@@ -1,3 +1,4 @@
+import Whitefoot.ArgumentPaths
 import Whitefoot.SourceLaunches
 import Whitefoot.ViewsProof.DuringCall
 import Whitefoot.ViewsProof.PositionWords
@@ -112,10 +113,45 @@ end Symbols
 
 variable {C P Q T : Type} [Code C P] [DecidableEq T] {env : Env} {J : Judges Q}
 
+/-- The grounds needed by each comparison at this launch. A witness to
+`SeparatedByTrue` can omit unrelated answers, including ones invalidated
+by another member. The values must agree only on the symbols on that side. -/
+structure LaunchGroundsAt (J : Judges Q) (r : LaunchReading P Q T) (m₀ : Machine P) (f : Frame P) : Prop where
+  cells : LawfulCells (r.cells f.point)
+  references : heldWellFormed (r.store m₀ f) f.act = true
+  pair : ∀ p q ask l l' v v', r.Compared J m₀ f p q ask l l' v v' →
+    r.Stands m₀ f v l.duringCall → r.Stands m₀ f v' l'.duringCall →
+    let a := l.mapSyms (r.side p q false)
+    let b := l'.mapSyms (r.side p q true)
+    (∀ s ∈ l.syms, r.joined p q v v' (r.side p q false s) = v s) ∧
+    (∀ s ∈ l'.syms, r.joined p q v v' (r.side p q true s) = v' s) ∧
+    SeparatedByTrue (r.cells f.point) (r.answers f.point ask p q) (r.joined p q v v') (r.store m₀ f) f.act a b ∧
+    (ApartAnswered (r.cells f.point) (r.answers f.point ask p q) a b →
+      r.Holds m₀ f (r.joined p q v v')
+        (.apart (comparedPaths a.duringCall b.duringCall).1 (comparedPaths a.duringCall b.duringCall).2))
+
+theorem LaunchFactsHoldAt.grounds {r : LaunchReading P Q T} {m₀ : Machine P} {f : Frame P}
+    (F : LaunchFactsHoldAt J r m₀ f) (widened : WidenedApartHoldsAt J r m₀ f) (own7 : SeparatesAt J r f.point) :
+    LaunchGroundsAt J r m₀ f := by
+  refine ⟨F.cells, F.references, ?_⟩
+  intro p q ask l l' v v' compared sl sl'
+  obtain ⟨left, right⟩ := F.joins _ _ _ _ _ _ _ compared
+  obtain ⟨k, k', pair, _⟩ := id compared
+  refine ⟨left, right, ⟨r.answers f.point ask p q,
+    fun x yes => ⟨yes, fun no => F.answers _ _ _ _ _ _ _ compared x no yes⟩,
+    (own7 k k' p q ask l l' pair).resolve_left (Bool.eq_false_iff.mp (F.made _ _ _ _ _ _ _ compared))⟩, ?_⟩
+  intro answered
+  by_cases same :
+      comparedPaths (l.mapSyms (r.side p q false)).duringCall (l'.mapSyms (r.side p q true)).duringCall =
+        comparedPaths (l.mapSyms (r.side p q false)) (l'.mapSyms (r.side p q true))
+  · rw [same]
+    exact F.apart _ _ _ _ _ _ _ compared answered sl sl'
+  · exact widened _ _ _ _ _ _ _ compared answered same sl sl'
+
 /-- What two places select at a launch is apart, each read under its own
 member's values, where the judges separate them. -/
-private theorem selected_apart {r : LaunchReading P Q T} {m₀ : Machine P} {f : Frame P}
-    (F : LaunchFactsHoldAt J r m₀ f) (widened : WidenedApartHoldsAt J r m₀ f) (own7 : SeparatesAt J r f.point)
+theorem LaunchGroundsAt.selected_apart {r : LaunchReading P Q T} {m₀ : Machine P} {f : Frame P}
+    (F : LaunchGroundsAt J r m₀ f)
     {k k' : Nat} {p q : Q} {ask : Option (List Stated)} {l l' : Loc T} {v v' : Valuation}
     (pair : r.Pair J f.point k k' p q ask l l') (hv : r.value m₀ f k p v) (hv' : r.value m₀ f k' q v')
     (sl : r.Stands m₀ f v l.duringCall) (sl' : r.Stands m₀ f v' l'.duringCall) {x y : Sel}
@@ -123,21 +159,12 @@ private theorem selected_apart {r : LaunchReading P Q T} {m₀ : Machine P} {f :
     (ey : l'.duringCall.select (r.cells f.point) v' (r.store m₀ f) f.act (r.targets m₀ f) = some y) :
     x.Apart y := by
   have compared : r.Compared J m₀ f p q ask l l' v v' := ⟨k, k', pair, hv, hv'⟩
-  have left : ∀ s ∈ l.duringCall.syms, (r.joined p q v v' ∘ r.side p q false) s = v s := by
-    rw [Loc.duringCall_syms]
-    exact (F.joins _ _ _ _ _ _ _ compared).1
-  have right : ∀ s ∈ l'.duringCall.syms, (r.joined p q v v' ∘ r.side p q true) s = v' s := by
-    rw [Loc.duringCall_syms]
-    exact (F.joins _ _ _ _ _ _ _ compared).2
+  obtain ⟨left, right, ⟨ans, yes, judged⟩, apart⟩ := F.pair _ _ _ _ _ _ _ compared sl sl'
+  rw [← Loc.duringCall_syms l] at left
+  rw [← Loc.duringCall_syms l'] at right
   refine ViewsProof.locationsApart_duringCall (val := r.joined p q v v') (targets := r.targets m₀ f) F.cells
-    (F.answers _ _ _ _ _ _ _ compared) F.references (own7 _ _ _ _ _ _ _ pair) (fun answered => ?_) ?_ ?_ ?_ ?_
-    (x := x) (y := y) ?_ ?_
-  · by_cases same :
-        comparedPaths (l.mapSyms (r.side p q false)).duringCall (l'.mapSyms (r.side p q true)).duringCall =
-          comparedPaths (l.mapSyms (r.side p q false)) (l'.mapSyms (r.side p q true))
-    · rw [same]
-      exact F.apart _ _ _ _ _ _ _ compared answered sl sl'
-    · exact widened _ _ _ _ _ _ _ compared answered same sl sl'
+    (fun q no h => (yes q h).2 no) F.references judged
+    (fun h => apart ⟨h.different, h.roots, (yes _ h.answer).1⟩) ?_ ?_ ?_ ?_ (x := x) (y := y) ?_ ?_
   · rw [Loc.duringCall_mapSyms, Loc.heldAt_mapSyms,
       Loc.heldAt_congr (v := r.joined p q v v' ∘ r.side p q false) (w := v) _ left]
     exact sl.held
@@ -162,6 +189,46 @@ private theorem launching_of {c : C} {m m₀ : Machine P} {f : Frame P} {o : Str
   obtain ⟨st, members, cells, next, _, site, _⟩ := L.passed
   exact ⟨L.reached, L.raceFree, st, members, cells, next, site⟩
 
+/-- Compare at the actual launch of a numbered path, before choosing an
+endpoint reading. Both member indices refer to this same frame. -/
+theorem LaunchGroundsAt.separation {r : LaunchReading P Q T} {m₀ : Machine P} {f : Frame P}
+    (F : LaunchGroundsAt J r m₀ f) :
+    SeparationSound J (fun _ _ => r.views f.point) (fun _ _ => launchDenotes r m₀ f) := by
+  intro _ _ k k' p q x y ne hx hy says
+  obtain ⟨lp, l, v, el, hv, sl, selx, ex, x, px, rfl⟩ := hx
+  obtain ⟨lq, l', v', el', hv', sl', sely, ey, y, qy, rfl⟩ := hy
+  have asked : ∃ ask, r.Asked J f.point k k' p q ask := by
+    rcases says with h | ⟨lower, cl, b, rels, view, steps, h⟩
+    · exact ⟨none, h⟩
+    · exact ⟨some rels, lower, cl, b, view, steps, h⟩
+  obtain ⟨ask, asked⟩ := asked
+  refine Bool.eq_false_iff.mpr fun over => Bool.eq_false_iff.mp ?_ (r.keeps _ _ _ _ over)
+  exact (F.selected_apart ⟨ne, lp, lq, asked, el, el'⟩ hv hv' sl sl' ex ey).1 x px y qy
+
+theorem LaunchGroundsAt.positions {r : LaunchReading P Q T} {m₀ : Machine P} {f : Frame P}
+    (F : LaunchGroundsAt J r m₀ f) (spared : WritesSpareWordsAt r m₀ f) :
+    PositionReadsApart J (fun _ _ => r.views f.point) (fun _ _ => launchDenotes r m₀ f) := by
+  refine ⟨fun _ _ k k' p q w y ne words stands writes says => ?_, fun _ _ _ _ _ _ hf => ?_⟩
+  · have notUnder := spared k k' p q w y words stands writes
+    obtain ⟨lp, l, v, el, hv, sl, ⟨selx, ex⟩, wl, reads, sel, esel, w, mem, rfl⟩ := words
+    obtain ⟨lq, l', v', el', hv', sl', sely, ey, y, qy, rfl⟩ := stands
+    have apart : selx.Apart sely := by
+      rcases says with h | ⟨cl, b, rels, view, steps, forth, back⟩
+      · exact F.selected_apart (ask := none) ⟨ne, lp, lq, h, el, el'⟩ hv hv' sl sl' ex ey
+      · rcases Nat.lt_or_gt_of_ne ne with lower | upper
+        · exact F.selected_apart (ask := some rels) ⟨ne, lp, lq, ⟨lower, cl, b, view, steps, forth⟩, el, el'⟩
+            hv hv' sl sl' ex ey
+        · exact (F.selected_apart (ask := some rels)
+            ⟨ne.symm, lq, lp, ⟨upper, cl, b, view, steps, back⟩, el', el⟩ hv' hv sl' sl ey ex).swap
+    have clear : w.covers y = false := by
+      refine Bool.eq_false_iff.mpr fun over => Bool.eq_false_iff.mp notUnder ?_
+      exact r.covers _ _ _ _ over
+    refine Bool.eq_false_iff.mpr fun over => Bool.eq_false_iff.mp ?_ (r.keeps _ _ _ _ over)
+    exact ViewsProof.word_apart (ViewsProof.wordOf sl.held sl.target ex reads esel mem) apart qy clear
+  · obtain ⟨_, l, v, _, _, sl, ⟨selx, ex, x, px, rfl⟩, _, wl, reads, sel, esel, w, mem, rfl⟩ := hf
+    refine Bool.eq_false_iff.mpr fun over => Bool.eq_false_iff.mp ?_ (r.keeps _ _ _ _ over)
+    exact (ViewsProof.wordOf sl.held sl.target ex reads esel mem).beside x px
+
 /-- For any code, at any of its launches: a run of statements, a counted loop
 or one with a certificate. The places of both members are selected in the one
 store of the launch, each under its own member's values. -/
@@ -169,20 +236,14 @@ theorem launchesSeparate_of {c : C} {r : LaunchReading P Q T}
     (own7 : ∀ m₀ f, LaunchingAt c env m₀ f → SeparatesAt J r f.point) (facts : LaunchFactsHold c env J r)
     (widened : WidenedApartHolds c env J r) : LaunchesSeparate c env J r.views (launchDenotes r) := by
   intro _ _ _ _ _ _ o n k k' p q x y ne hx hy says
-  obtain ⟨launch, lp, l, v, el, hv, sl, selx, ex, x, px, rfl⟩ := hx
-  obtain ⟨_, lq, l', v', el', hv', sl', sely, ey, y, qy, rfl⟩ := hy
+  obtain ⟨launch, xsel⟩ := hx
+  obtain ⟨_, ysel⟩ := hy
   have L := launch.choose_spec
   have launching := launching_of L
-  have asked : ∃ ask, r.Asked J launch.choose.2.point k k' p q ask := by
-    rcases says with h | ⟨lower, cl, b, rels, view, steps, h⟩
-    · exact ⟨none, h⟩
-    · unfold viewsAt at view
-      rw [LaunchViews.launched_point L] at view
-      exact ⟨some rels, lower, cl, b, view, steps, h⟩
-  obtain ⟨ask, asked⟩ := asked
-  refine Bool.eq_false_iff.mpr fun over => Bool.eq_false_iff.mp ?_ (r.keeps _ _ _ _ over)
-  exact (selected_apart (facts _ _ launching) (widened _ _ launching) (own7 _ _ launching)
-    ⟨ne, lp, lq, asked, el, el'⟩ hv hv' sl sl' ex ey).1 x px y qy
+  unfold viewsAt at says
+  rw [LaunchViews.launched_point L] at says
+  exact ((facts _ _ launching).grounds (widened _ _ launching) (own7 _ _ launching)).separation
+    o n k k' p q x y ne xsel ysel says
 
 /-- No place a member's view writes overlaps a word another member's reads
 find their places through, at any launch, whether or not the site accumulates
@@ -203,30 +264,14 @@ theorem launchWordsApart_of {c : C} {r : LaunchReading P Q T}
     have launching := launching_of L
     unfold viewsAt at writes says
     rw [LaunchViews.launched_point L] at writes says
-    have notUnder := spared _ _ launching k k' p q w y words stands writes
-    obtain ⟨lp, l, v, el, hv, sl, ⟨selx, ex⟩, wl, reads, sel, esel, w, mem, rfl⟩ := words
-    obtain ⟨lq, l', v', el', hv', sl', sely, ey, y, qy, rfl⟩ := stands
-    have F := facts _ _ launching
-    have W := widened _ _ launching
-    have own := own7 _ _ launching
-    have apart : selx.Apart sely := by
-      rcases says with h | ⟨cl, b, rels, view, steps, forth, back⟩
-      · exact selected_apart F W own (ask := none) ⟨ne, lp, lq, h, el, el'⟩ hv hv' sl sl' ex ey
-      · rcases Nat.lt_or_gt_of_ne ne with lower | upper
-        · exact selected_apart F W own (ask := some rels) ⟨ne, lp, lq, ⟨lower, cl, b, view, steps, forth⟩, el, el'⟩
-            hv hv' sl sl' ex ey
-        · exact (selected_apart F W own (ask := some rels)
-            ⟨ne.symm, lq, lp, ⟨upper, cl, b, view, steps, back⟩, el', el⟩ hv' hv sl' sl ey ex).swap
-    have clear : w.covers y = false := by
-      refine Bool.eq_false_iff.mpr fun over => Bool.eq_false_iff.mp notUnder ?_
-      exact r.covers _ _ _ _ over
-    refine Bool.eq_false_iff.mpr fun over => Bool.eq_false_iff.mp ?_ (r.keeps _ _ _ _ over)
-    exact ViewsProof.word_apart (ViewsProof.wordOf sl.held sl.target ex reads esel mem) apart qy clear
-  · obtain ⟨_, _, l, v, _, _, sl, ⟨selx, ex, x, px, rfl⟩, _, wl, reads, sel, esel, w, mem, rfl⟩ := hf
-    refine Bool.eq_false_iff.mpr fun over => Bool.eq_false_iff.mp ?_ (r.keeps _ _ _ _ over)
-    exact (ViewsProof.wordOf sl.held sl.target ex reads esel mem).beside x px
+    have F := (facts _ _ launching).grounds (widened _ _ launching) (own7 _ _ launching)
+    exact (F.positions (spared _ _ launching)).1 o n k k' p q w y ne words stands writes says
+  · obtain ⟨launch, found⟩ := hf
+    have launching := launching_of launch.choose_spec
+    have F := (facts _ _ launching).grounds (widened _ _ launching) (own7 _ _ launching)
+    exact (F.positions (spared _ _ launching)).2 o n k p x w found
 
-private theorem own7_of {c : Started SiteCode} {r : LaunchReading SourcePt Q T} (own7 : SeparatesAsOwn7 c.code J r)
+theorem own7_at_launch {c : Started SiteCode} {r : LaunchReading SourcePt Q T} (own7 : SeparatesAsOwn7 c.code J r)
     (m₀ : Machine SourcePt) (f : Frame SourcePt) (launching : LaunchingAt c env m₀ f) :
     SeparatesAt J r f.point := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, row⟩ := launching
@@ -237,13 +282,13 @@ private theorem own7_of {c : Started SiteCode} {r : LaunchReading SourcePt Q T} 
 theorem launchesSeparate {c : Started SiteCode} {r : LaunchReading SourcePt Q T} (own7 : SeparatesAsOwn7 c.code J r)
     (facts : LaunchFactsHold c env J r) (widened : WidenedApartHolds c env J r) :
     LaunchesSeparate c env J r.views (launchDenotes r) :=
-  launchesSeparate_of (own7_of own7) facts widened
+  launchesSeparate_of (own7_at_launch own7) facts widened
 
 /-- `launchWordsApart_of` for a source's code with sites, of whichever form. -/
 theorem launchWordsApart {c : Started SiteCode} {r : LaunchReading SourcePt Q T} (own7 : SeparatesAsOwn7 c.code J r)
     (facts : LaunchFactsHold c env J r) (widened : WidenedApartHolds c env J r)
     (spared : WritesSpareWords c env r) : LaunchWordsApart c env J r.views (launchDenotes r) :=
-  launchWordsApart_of (own7_of own7) facts widened spared
+  launchWordsApart_of (own7_at_launch own7) facts widened spared
 
 -- The axioms the theorems depend on, printed where they are built.
 #print axioms launchesSeparate

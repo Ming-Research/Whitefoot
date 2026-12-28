@@ -6,7 +6,8 @@ import Whitefoot.ContextParts
 A launch refuses a member that the next one does not directly follow
 (`siteMember`, `SourceSite.leadsOn`), so no join stands between two members of
 a run that is formed, and no statement of a member of a formed site starts a
-context (`sitesFollow_of_formed`).
+context (`sitesFollow_of_formed`). A row run outside a member stands in a
+function of the source (`SiteCode.has_of_ran`).
 -/
 
 namespace Kernel
@@ -102,5 +103,28 @@ theorem sitesFollow_of_formed {c : SiteCode} (formed : SitesFormed c) : SitesFol
       cases kind : s.form with
       | run => exact absurd kind form
       | loop | certified => exact List.mem_singleton.mpr rfl
+
+/-- A plain point that ran a row belongs to its source function, including
+when it launches a site. -/
+theorem SiteCode.has_of_ran {c : SiteCode} (formed : SitesFormed c) {pt : SourcePt} {act : ActId} {r : StrandReach}
+    {s store : Store} {acc events : List RowEvent} {ctl : Control SourcePt} (caller : pt.caller = none)
+    (ran : execRow r (Code.rowAt c pt act) s acc = .ok store events ctl) : c.base.source.has pt := by
+  change execRow r (c.rowAt pt act) s acc = _ at ran
+  show (c.base.source.fn? pt.fn).isSome = true
+  cases site : c.siteAt pt with
+  | some z =>
+    have fn : z.fn = pt.fn := by
+      have at_ := List.find?_some site
+      simp only [Bool.and_eq_true, beq_iff_eq] at at_
+      exact at_.1.1
+    obtain ⟨f, found, _⟩ := formed z (List.mem_of_find?_eq_some site)
+    rw [← fn, found]
+    rfl
+  | none =>
+    cases found : c.base.source.fn? pt.fn with
+    | some f => rfl
+    | none =>
+      simp only [SiteCode.rowAt, site, caller, SiteCode.plainRow, found, sourceRowOf, sourceRowWith, execRow] at ran
+      cases ran
 
 end Kernel

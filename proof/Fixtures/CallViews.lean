@@ -255,10 +255,10 @@ theorem clause_found : ¬ (clause 1).sameObservation (windows [element]) window 
 /-! ### The laws of the length
 
 The windows above give a subscript its slot by the length's guard alone, as
-`StateLaws.len_path` and `StateLaws.slot_admitted` ask of a layout. -/
+`StateLaws.measure_path` and `StateLaws.slot_admitted` ask of a layout. -/
 
-theorem windows_len_path (shown : List RowRegion) (ty : (windows shown).Ty) (a b : Owned) :
-    (windows shown).measurePath ty a "len" = (windows shown).measurePath ty b "len" := rfl
+theorem windows_measure_path (shown : List RowRegion) (ty : (windows shown).Ty) (m : String) (a b : Owned) :
+    (windows shown).measurePath ty a m = (windows shown).measurePath ty b m := rfl
 
 theorem windows_slot (shown : List RowRegion) (ty : (windows shown).Ty) (a : Owned) (z : Int) :
     (windows shown).slot ty a z = if lengthAdmits (a.at? [0]) z then some (z.toNat + 1) else none := by

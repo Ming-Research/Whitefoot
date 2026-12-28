@@ -171,10 +171,10 @@ theorem untouched_same (st : State σ) (v : SValuation) (a : ArrivalAt σ) : Unt
 
 /-- A statement's first row takes no slot that an earlier row of it filled, but
 the result of one before it. -/
-theorem slots_new {prm : RowParams} {source : Source} {c : SrcCode σ} {row : Row SourcePt} {pt : SourcePt}
-    {act : ActId} {st : State σ} {v : SValuation} {a : ArrivalAt σ} (phase : pt.phase = 0)
+theorem slots_new {prm : RowParams} {sp : SourceStateParams σ} {source : Source} {c : SrcCode σ} {row : Row SourcePt}
+    {pt : SourcePt} {act : ActId} {st : State σ} {v : SValuation} {a : ArrivalAt σ} (phase : pt.phase = 0)
     (empty : a.store.get? (Place.binding act (hiddenName "result" pt.pos)) = none) :
-    slotsAgree σ st v a act (hiddenSlots prm source c row pt act) = true := by
+    slotsAgree σ st v a act (hiddenSlots prm sp source c row pt act) = true := by
   unfold slotsAgree hiddenSlots
   dsimp only
   rw [List.all_append, List.all_append, Bool.and_eq_true, Bool.and_eq_true]

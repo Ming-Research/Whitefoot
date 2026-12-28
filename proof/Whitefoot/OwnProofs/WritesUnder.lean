@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyProof.FrameStep
 import Whitefoot.OwnProofs.FitEdit
+import Whitefoot.OwnProofs.RowOperands
 
 /-!
 # What writes under chosen places leave of the others (#2030)
@@ -87,7 +88,7 @@ theorem address_after (ed : Edits (Under chosen) r s t) (root : z.root = r)
   | @put _ _ p _ _ under _ put ih =>
     refine (RowEdit.addressTy_put put fun over => Nat.le_of_not_lt fun lt => ?_).trans ih
     exact spared.write under p over lt (ov_covers_refl p)
-  | same _ eq ih => exact (RowTail.addressTy_congr (by rw [root]; exact eq) rfl).trans ih
+  | same _ eq ih => exact (RowOperands.addressTy_congr (by rw [root]; exact eq) rfl).trans ih
 
 /-- A storage of which the place is a part keeps its type. -/
 theorem storage_after (ed : Edits (Under chosen) r s t) {i : Nat} {l : Path} (root : z.root = r)
@@ -207,7 +208,7 @@ private theorem filled_after (h : Holes tc rt chosen r holes s t) (fixed : ∀ c
     refine Eq.trans ?_ ih
     have there : u.root? w.root = t₁.root? w.root := by rw [root]; exact eq
     apply EntryOccupancy.slotFilled_same
-    · exact RowTail.storageAt_congr there rfl
+    · exact RowOperands.storageAt_congr there rfl
     · intro _ _
       have words : ∀ i, wordAt u w i = wordAt t₁ w i := fun i => by
         unfold wordAt

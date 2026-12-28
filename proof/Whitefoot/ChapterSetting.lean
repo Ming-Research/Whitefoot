@@ -17,10 +17,11 @@ input of `ChapterInput` that another part fills. It mentions no program.
   `MT.agrees` is no equality: a type that does not read agrees with every type.
 * **Parts and slots.** A field's, a payload's and an element's type, and the
   slot of an offset, come from the `TypeCells` chapter 7 reads
-  (`ChapterInput.cells`), so an offset has one slot in both chapters. A map has
-  no `len`, so its entries are no elements here, nor are those of a view of
-  them. A type that holds the run a reference names is no type of a program,
-  and has no such part.
+  (`ChapterInput.cells`), so an offset has one slot in both chapters. A map is
+  indexed by keys, so its entries are no elements of it. A view of selected
+  entries has them as elements, in the order of the selection. A type that
+  holds the run a reference names is no type of a program, and has no such
+  part.
 * **Words.** `MeasureCell.read` reads a measure from its word, bounded as the
   type's Measures cell bounds it: a constant measure is the type's constant
   whatever the word holds, and a length is at most a constant capacity. So what
@@ -88,12 +89,21 @@ def TypeCells.overModes (tc : TypeCells Ty) : TypeCells MT where
   scalar
     | .owned t, v => tc.scalar t v
     | _, _ => false
+  cell
+    | .owned t => tc.cell t
+    | _ => false
   releaseAction
     | .owned t => tc.releaseAction t
     | _ => false
   word := .owned tc.word
-  state
-    | .owned t => (tc.state t).map .owned
+  size
+    | .owned t => tc.size t
+    | _ => none
+  noValue
+    | .owned t => tc.noValue t
+    | _ => false
+  object
+    | .owned t => (tc.object t).map fun p => (p.1, .owned p.2)
     | _ => none
   canHoldElements
     | .owned t => tc.canHoldElements t
@@ -268,9 +278,9 @@ def partSteps (ty : MT) : List (SStep × MT) :=
     | .payload vn f => (I.payloadField ty vn f).map fun e => (s, e.2)
     | .index _ => none
 
-/-- The element type of a storage or a run. -/
+/-- The element type of storage, a run or a selection in capture order. A map itself has byte keys. -/
 def element : MT → Option MT
-  | .owned t => if I.cells.keyed t || (I.cells.entryView t).isSome then none else (I.cells.elem t).bind partMode
+  | .owned t => if I.cells.keyed t then none else (I.cells.elem t).bind partMode
   | _ => none
 
 /-! ## Measures and slots -/
@@ -411,14 +421,12 @@ def describes (t : Ty) (w : Owned) : Bool :=
     (measuresOf I.inv t).all (MeasureCell.admits (measuresOf I.inv t) (constCapacityOf t) w) &&
     (!I.cells.segmented t || w.boundaried)
 
-/-- What the setting asks of a value of a type beside its fit (`fitsTy`), at
-every level. An integer has its type's width and sign and lies in its range,
-and a float is an encoding of its format: the fit asks these too
-(`TypeCells.scalar`), and they stand here so that a law reads a value's form
-from this one definition. A storage's words are the ones its type admits; a node
-is an allocation exactly for a `Box`, a map and a key set; a struct has tag 0;
-and an enum holds one of its variants, so one with none has no value. The fuel
-is the value's size, which every step down consumes. -/
+/-- What the fit of a value of a type (`fitsTy`) says of it at every level, in
+the terms a law reads: a value that fits is `proper` (`proper_of_fits`), and
+nothing is asked of a value here. An integer has its type's width and sign and
+lies in its range, and a float is an encoding of its format. A storage's words
+are the ones its type admits; only a Box, map or key set is an allocation.
+A struct has tag 0 and an enum holds one of its variants. The fuel is the value's size, which every step down consumes. -/
 def proper : Nat → Ty → Owned → Bool
   | 0, _, _ => false
   | n + 1, t, v =>
@@ -439,17 +447,18 @@ def proper : Nat → Ty → Owned → Bool
              !h && k == 0 && I.describes t v && slotsFitF (fun w _ => proper n e w) [] 0 slots
            | _ => false)
       | none =>
-        if (rowOf I.inv t).parts == .payloadFieldsOwned then
-          !heap && ((I.cells.variants t)[tag]?).any fun fs => partsFitF (fun u w _ => proper n u w) [] 0 fs parts
-        else
-          tag == 0 && heap == (isCell I.inv t || I.cells.keySet t) &&
+        if (I.cells.variants t).isEmpty then
+          !I.cells.noValue t && tag == 0 && heap == (isCell I.inv t || I.cells.keySet t) &&
             if I.cells.keySet t then
               (measuresOf I.inv t).all (MeasureCell.admits (measuresOf I.inv t) none v)
             else partsFitF (fun u w _ => proper n u w) [] 0 (I.cells.fields t) parts
+        else
+          !heap && ((I.cells.variants t)[tag]?).any fun fs => partsFitF (fun u w _ => proper n u w) [] 0 fs parts
 
-/-- Whether a value is a value of a type [TYPE-12]. No value is a run. -/
+/-- Whether a value is a value of a type [TYPE-12]: chapter 7's one judgment of
+it, `fitsTy`. No value is a run. -/
 def typed (w : Owned) : MT → Bool
-  | .owned t => !(MT.owned t).isRun && fitsTy I.cells t w && I.proper (w.size + 1) t w
+  | .owned t => fitsTy I.cells t w
   | _ => false
 
 /-- An integer type's least and greatest value. -/

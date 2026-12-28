@@ -359,7 +359,7 @@ theorem summary_selected {entering : State σ} {h : HeaderInfo} {nexts : List (S
   obtain ⟨x, refTy, ty2, hx, h1, h2, t, hsel, hat⟩ := summary_agrees hs hm hp valid
   obtain rfl := Option.some.inj (hg.symm.trans hx)
   rw [tyOf_of_node? D.version] at ht
-  obtain ⟨_, value⟩ := D.value
+  have value := D.value
   rw [tyOf_of_node? value] at h1
   cases ht
   cases h1

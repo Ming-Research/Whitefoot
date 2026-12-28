@@ -57,7 +57,7 @@ def OverlapAt.writable [DecidableEq T] (o : OverlapAt T) (a : CodePath) : Bool :
   | some l =>
     o.stepwise a &&
       (match a.root with
-       | .state x => o.opened.contains x
+       | .state x => o.openedNames.contains x
        | _ => true) && l.storageOnly
 
 /-- Owed by the reading of a program (#762), as `ViewsAgree` is: every path the

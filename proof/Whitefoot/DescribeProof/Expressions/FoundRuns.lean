@@ -225,7 +225,7 @@ theorem formRange_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
     (leads : ∀ ver, st.rootVer root = some ver →
       runBase σ st v a ver p source (path.canonical st.canon) = some b) {r : RunBase} {es ks : List Place}
     (selects : selectionAt tc a.store b base (contentIn (evalAll σ v st))
-      (.interval mode (st.canon lo) (st.canon hi) (parent.map st.canon)) = some (.range r es ks))
+      (.interval mode (st.canon lo) (st.canon hi) (parent.map st.canon)) source.selectors = some (.range r es ks))
     (captured : captureTyped σ target (some mode) a.store b (.range r es ks) = true)
     (parentValid : ∀ x, parent = some x → validReferenceSource st a (evalAll σ v st) (st.canon x) true = true)
     (counted : σ.typed (.int 64 false (Int.ofNat es.length)) (σ.int 64 false) = true)
@@ -286,7 +286,7 @@ theorem formRange_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
   cases own'
   obtain ⟨nodes, content, isVal⟩ := run_formed laws well (e := st.canonTerm (.sub (.name hi) (.name lo)))
     (ts := [⟨[], root, ver, path.canonical st.canon, (Capture.interval mode lo hi parent).canonical st.canon,
-      st.projectionOf root, none⟩]) (by
+      st.projectionOf root, none, false, false⟩]) (by
       show st.formRange name len root path ty _ _ = _
       unfold State.formRange
       rw [atVer]) formed fresh freshLen (bne_iff_ne.1 apart) refers (List.find?_cons_of_pos rfl) rfl own fits counted

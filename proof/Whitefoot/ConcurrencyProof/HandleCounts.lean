@@ -238,7 +238,7 @@ def lifeRest (m : Machine P) (s : StrandId) (o : ObjId) (root : Place) :
     match m.store.get? root with
     | none => .error "the end of life of an object whose root holds no value"
     | some state =>
-      match (m.store.setRoot root.root none).put r (some state) with
+      match (m.store.setRoot root.root none).put r (some state.received) with
       | none => .error "a close whose place names no part"
       | some store =>
         .ok (({ m with store } : Machine P).emit s

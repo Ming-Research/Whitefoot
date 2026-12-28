@@ -250,7 +250,6 @@ theorem names : ReferenceNames.Names y.store g.act b := by
 /-- What the frame's agreement rests on once the callee's activation has ended. -/
 theorem facts (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a = true) :
     Facts d.R.tc (d.R.val d.m g) y.store (d.R.rootTy callers y.store) b g.act a where
-  unprepared := unprepared_same (k.machine h) k.nd h.waits.unprepared
   own _ live := h.live_own live
   machine _ special := h.machine_dead special
   declared x _ decl := (k.types (h.outside (Foot.own x))).trans (h.own_type decl)

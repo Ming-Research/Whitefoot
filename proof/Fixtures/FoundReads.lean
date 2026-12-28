@@ -132,7 +132,7 @@ def ready (hi : Nat) : Bool :=
 /-- Even an empty interval cannot supply an owned value of the run type. -/
 theorem run_not_owned : ¬ ∃ w, σ.typed w partTy = true := by
   rintro ⟨w, h⟩
-  exact Bool.false_ne_true h
+  exact Bool.false_ne_true (ChapterInput.typed_no_run (I := input) (ty := partTy) (a := w) h).symm
 
 theorem empty_slots : TakesSlots σ (some partTy) (some refTy) (some (.range base.run [])) :=
   ⟨partTy, MT.owned Ty.u8, base.run, [], [], rfl, rfl, rfl, rfl, fun _ h => nomatch h⟩

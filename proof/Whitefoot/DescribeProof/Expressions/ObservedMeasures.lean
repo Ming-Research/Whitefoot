@@ -490,7 +490,7 @@ theorem measure_version_slot (laws : StateLaws σ) {st : State σ} (well : st.We
     (selected : selectedPlace σ S (contentIndex (evalAll σ v st)) base parent path = some q)
     (owned : ownedAt S q = some u) (pathType : pathTy σ base path = some ty) (value : σ.measure ty m u = some z) :
     ∃ V r x, contentValue (evalAll σ v st) ver = some V ∧
-      (⟨root, d.capture, some d.capture⟩ : RangeSource).address σ (contentIndex (evalAll σ v st)) at0 (some parent)
+      (⟨root, d.capture, some d.capture, []⟩ : RangeSource).address σ (contentIndex (evalAll σ v st)) at0 (some parent)
         (some parent) refTy (some V) path = some (q, r) ∧ V.at? r = some x ∧ σ.typed x ty = true ∧
       σ.measure ty m x = some z := by
   obtain ⟨keyed, es, ks, el, V, content', _, element, there, alike⟩ := versionOf_projected holds formal mode typed

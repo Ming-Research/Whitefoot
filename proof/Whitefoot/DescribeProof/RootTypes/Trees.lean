@@ -749,17 +749,22 @@ section Reading
 
 variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ} {bound : List (String × Owned)}
 
-/-- A function is read from a declaration of a tree a record derives. -/
-theorem decl_derived (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns) :
-    ∃ d, readFn d = f ∧ Each Derived d := by
-  obtain ⟨d, hd, _, read⟩ := reads.functions f hf
+/-- The grammar derives every declaration in the reading. -/
+theorem declaration_derived (reads : StateReading src prm sp bound) {d : Tree} (hd : d ∈ src.decls) :
+    Each Derived d := by
   obtain ⟨kind, bs, tree, toks, judged, item, hi, hdi⟩ := reads.derived d hd
   obtain ⟨all, flat, derived⟩ := judgeRecord_derived judged
   obtain ⟨shape, same⟩ := (recognitionExact kind.start toks).1 (start_isSome kind) tree derived
   have shaped : ∀ t ∈ Tree.tokensList [tree], t.shaped = true := fun t ht => by
     rw [show Tree.tokensList [tree] = tree.tokens ++ [] from rfl, List.append_nil, same, ← flat] at ht
     exact (judged_tokens lexShaped all t ht).1
-  exact ⟨d, read, ((shapes_derived shape shaped tree List.mem_cons_self).kid hi).kid hdi⟩
+  exact ((shapes_derived shape shaped tree List.mem_cons_self).kid hi).kid hdi
+
+/-- A function is read from a declaration of a tree a record derives. -/
+theorem decl_derived (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns) :
+    ∃ d, readFn d = f ∧ Each Derived d := by
+  obtain ⟨d, hd, _, read⟩ := reads.functions f hf
+  exact ⟨d, read, declaration_derived reads hd⟩
 
 /-- The statements of a function are of a tree a record derives. -/
 theorem body_derived (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns) :
@@ -774,6 +779,34 @@ theorem body_derived (reads : StateReading src prm sp bound) {f : SourceFn} (hf 
   | cons b l =>
     rw [e] at hs
     exact fit.kid (mem_bracedBlocks (by rw [e]; exact List.mem_cons_self) hs)
+
+/-- A statement up to its guard has its nodes within the fuel its own nodes are
+read with. -/
+theorem before_small {s : Tree} (here : Each Derived s.stmt) :
+    DeliveryProof.size (beforeGuard s) ≤ ((beforeGuard s).tokens.length + 1) * 128 := by
+  unfold beforeGuard
+  rw [DeliveryProof.size_node]
+  have bound := DeliveryProof.bnd_sum (s.stmt.kids.takeWhile fun k => !k.isLeafOf "when") fun k hk => by
+    cases hs : s.stmt with
+    | leaf t =>
+      rw [hs] at hk
+      cases hk
+    | node p ks =>
+      rw [hs] at hk here
+      exact here.self.bounded k ((List.takeWhile_sublist _).subset hk)
+  show _ ≤ ((Tree.tokensList _).length + 1) * 128
+  omega
+
+/-- The guard of a statement is one of its trees. -/
+theorem guard_kid {s g : Tree} (hg : atomicGuard? s = some g) : g ∈ s.stmt.kids := by
+  unfold atomicGuard? at hg
+  split at hg
+  · next cut =>
+    cases hg
+    refine (List.dropWhile_sublist fun k => !k.isLeafOf "when").subset ?_
+    rw [cut]
+    exact List.mem_cons_of_mem _ List.mem_cons_self
+  · cases hg
 
 /-- Each statement of a function is one the grammar derives. -/
 theorem stmt_derived (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns)
@@ -800,41 +833,20 @@ theorem typed_root (reads : StateReading src prm sp bound) {f : SourceFn} (hf : 
   have here := down_stmt (each_down Derived) (down_stmtAt (each_down Derived) (body_derived reads hf) at_)
   rcases List.mem_append.1 hx with hx' | hx'
   · obtain ⟨e, he, rfl⟩ := List.mem_map.1 hx'
-    refine ⟨beforeGuard s, ?_, ?_, he, fun e he => all _ (List.mem_append_left _ (List.mem_map.2 ⟨e, he, rfl⟩))⟩
-    · unfold beforeGuard
-      cases hs : s.stmt with
-      | leaf t => exact fit_nil _
-      | node p ks =>
-        rw [hs] at here
-        have fit : Each Fit (.node p (ks.takeWhile (fun k => !k.isLeafOf "when") ++
-            ks.dropWhile fun k => !k.isLeafOf "when")) := by
-          rw [List.takeWhile_append_dropWhile]
-          exact here.imp fun _ h => h.fit
-        exact each_prefix fit
-    · unfold beforeGuard
-      rw [DeliveryProof.size_node]
-      have bound := DeliveryProof.bnd_sum (s.stmt.kids.takeWhile fun k => !k.isLeafOf "when") fun k hk => by
-        cases hs : s.stmt with
-        | leaf t =>
-          rw [hs] at hk
-          cases hk
-        | node p ks =>
-          rw [hs] at hk here
-          exact here.self.bounded k ((List.takeWhile_sublist _).subset hk)
-      show _ ≤ ((Tree.tokensList _).length + 1) * 128
-      omega
+    refine ⟨beforeGuard s, ?_, before_small here, he, fun e he => all _ (List.mem_append_left _ (List.mem_map.2 ⟨e, he, rfl⟩))⟩
+    unfold beforeGuard
+    cases hs : s.stmt with
+    | leaf t => exact fit_nil _
+    | node p ks =>
+      rw [hs] at here
+      have fit : Each Fit (.node p (ks.takeWhile (fun k => !k.isLeafOf "when") ++
+          ks.dropWhile fun k => !k.isLeafOf "when")) := by
+        rw [List.takeWhile_append_dropWhile]
+        exact here.imp fun _ h => h.fit
+      exact each_prefix fit
   · obtain ⟨g, hg, hx'⟩ := List.mem_flatMap.1 hx'
     obtain ⟨e, he, rfl⟩ := List.mem_map.1 hx'
-    have kid : g ∈ s.stmt.kids := by
-      have hg := Option.mem_toList.1 hg
-      unfold atomicGuard? at hg
-      split at hg
-      · next cut =>
-        cases hg
-        refine (List.dropWhile_sublist fun k => !k.isLeafOf "when").subset ?_
-        rw [cut]
-        exact List.mem_cons_of_mem _ List.mem_cons_self
-      · cases hg
+    have kid : g ∈ s.stmt.kids := guard_kid (Option.mem_toList.1 hg)
     refine ⟨g, (here.kid kid).imp fun _ h => h.fit, ?_, he, fun e he => all _ (List.mem_append_right _
       (List.mem_flatMap.2 ⟨g, hg, List.mem_map.2 ⟨e, he, rfl⟩⟩))⟩
     cases hs : s.stmt with

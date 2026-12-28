@@ -149,7 +149,7 @@ theorem write_from (st : State σ) (root : String) (place : SPath) (w : WriteKin
   · exact .refl st
 
 theorem writeThrough_from (st : State σ) (ref : String) (targets : List RefTarget) (place : SPath)
-    (w : WriteKind) (ver : String) (region : Option (RowRegion × List (String × String))) :
+    (w : WriteKind) (ver : String) (region : State.ThroughSource) :
     RootsFrom st (st.writeThrough ref targets place w ver region) := by
   unfold State.writeThrough
   refine foldl_from (fun s a => ?_) _ _
@@ -331,9 +331,9 @@ theorem act_from (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = tru
   | write root place wk ver => exact write_from _ _ _ _ _
   | through ref place wk ver =>
     show RootsFrom st (st.writeThrough ref (st.targetsOf st.nodes.length ref) (place.canonical st.canon)
-      (st.canonWrite wk) ver)
+      (st.canonWrite wk) ver { locs := st.locationsOf })
     exact writeThrough_from st ref (st.targetsOf st.nodes.length ref) (place.canonical st.canon) (st.canonWrite wk)
-      ver none
+      ver { locs := st.locationsOf }
   | branch c truth site => exact addFact_from _ _ _ _ _ _
   | arm s arms k site => exact arm_from _ _ _ _ _
   | binder x upper inside site => exact binderEdge_from laws w x upper inside site

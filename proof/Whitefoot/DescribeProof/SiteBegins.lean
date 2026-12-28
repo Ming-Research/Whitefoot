@@ -147,7 +147,7 @@ theorem launches (reads : R.Reads src) (known : MemberStacks.SourceRows (R.start
   obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail ex
   have reach0 := newest_reached earlier
   have reach := newest_reached ex
-  obtain ⟨x, f0, callers, site, fn, ms, next, at_⟩ :=
+  obtain ⟨x, f0, callers, site, fn, ms, cells, next, at_⟩ :=
     MemberStacks.launched_at known reach0 step none_ mem enter member
   obtain ⟨_, _, _, sound⟩ := sites site (List.mem_of_find?_eq_some at_.at_)
   simp only [at_.form] at sound
@@ -223,7 +223,7 @@ theorem launches (reads : R.Reads src) (known : MemberStacks.SourceRows (R.start
     (derives := R.derives src) (q := SPt.of f0.point) (a := R.reading src m0 before arr.strand f0)
     (a' := R.reading src m (m0 :: before) arr.strand arr.frame) (inputs := inputs)
     (fun state found => formed _ state found) entry place took at_.store (constants_kept reach0 reach)
-    fun x p found => by
+    fun _ _ _ _ p found => by
       have near := placed_local (R := R) (src := src) (stores_local rows earlier) arr.strand f0 found
       rw [own, at_.home] at near
       exact near
@@ -244,7 +244,7 @@ theorem launches (reads : R.Reads src) (known : MemberStacks.SourceRows (R.start
     rw [at_.home, List.length_append, List.length_singleton] at len
     omega
   refine ⟨settles, valid, took, follow, fun _ => ?_, fun started => ?_⟩
-  · have empty : hiddenSlots (R.params src) (R.source src) (R.symbolic src)
+  · have empty : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
         (Code.rowAt (R.code src) arr.frame.point arr.frame.act) arr.frame.point arr.frame.readAct = [] := by
       refine no_slots (.inl (by rw [point]; exact Nat.zero_lt_succ 3)) ?_
       rw [act]
