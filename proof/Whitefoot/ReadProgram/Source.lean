@@ -190,14 +190,16 @@ def leafOut (e : Setting) (t : Tok) : Out :=
     | _ => e.report .unreadType (.leaf t)
   | _, _ => { toks := [t] }
 
-/-- The callee of a construction: its type's name and arguments, and its
-variant after them where the source leaves the enum out. -/
+/-- The callee of a construction: its type's name and arguments, and a source
+enum's variant after them, also where an alias writes the variant alone. A
+prelude variant is written alone, before the arguments [TYPE-6]. -/
 def constructionOut (e : Setting) (callee : Tree) (id : DeclId) (variant : Option String) : Out :=
   let list := ((ReadRecords.partsOf callee).pack).bind (child? · "targs")
   match list, list.bind (closedArguments e) with
   | some l, none => e.report .unreadType l
-  | _, args => inPlace callee.tokens ((.upper, nominalName id) :: args.getD [] ++
-      (variant.toList.flatMap fun v => [word "::", (.upper, v)]))
+  | _, args => inPlace callee.tokens <| match id, variant with
+    | .prelude _, some v => (.upper, v) :: args.getD []
+    | _, _ => (.upper, nominalName id) :: args.getD [] ++ (variant.toList.flatMap fun v => [word "::", (.upper, v)])
 
 /-- The kids of a call after its callee and the arguments it writes after
 `::`. -/

@@ -84,18 +84,26 @@ def getOf (m : Modules.ModId) : String := instanceName ⟨.decl m "get", [], []�
 /-! ## Types, literals and variants at two instances -/
 
 def generic : SourceProgram := bundle
-  "enum Pick<T: copy> {\n  First(value: T);\n  Second();\n}\n\nfn zero<T: Int>() -> result: Pick<T> pure {\n  let z = 0_T;\n  return First<T>(value: z);\n}\n\nfn main() -> result: unit pure {\n  let a = zero::<u8>();\n  let b = zero::<u64>();\n  return unit;\n}\n"
+  "enum Pick<T: copy> {\n  First(value: T);\n  Second();\n}\n\nfn zero<T: Int>() -> result: Pick<T> pure {\n  let z = 0_T;\n  return Pick<T>::First(value: z);\n}\n\nfn main() -> result: unit pure {\n  let a = zero::<u8>();\n  let b = zero::<u64>();\n  return unit;\n}\n"
 
 def zeroAt (ty : String) : Modules.Inst := ⟨.decl (bundleModuleOf generic) "zero", [[.head ty 0]], []⟩
 def pick : String := nominalName (.program (bundleModuleOf generic) "Pick")
 
-#eval (unreadSource given generic).map fun u => (repr u.form, u.site.start, u.site.stop)
-#eval (sourceOf given generic).decls.map fun d => " ".intercalate (texts d)
-#eval instanceName (zeroAt "u8")
 #guard formsOf generic == []
 #guard ["u8", "u64"].all fun ty => functionText generic (instanceName (zeroAt ty)) == some
   ["fn", instanceName (zeroAt ty), "(", ")", "->", "result", ":", pick, "<", ty, ">", "pure", "{", "let", "z", "=",
     "0_" ++ ty, ";", "return", pick, "<", ty, ">", "::", "First", "(", "value", ":", "z", ")", ";", "}"]
+
+-- a prelude variant is written alone
+def optional : SourceProgram := bundle
+  "fn some_of<T: copy>(x: T) -> result: Option<T> pure {\n  return Some<T>(value: x);\n}\n\nfn main() -> result: unit pure {\n  let a = some_of::<u8>(1_u8);\n  return unit;\n}\n"
+
+def someAt : String := instanceName ⟨.decl (bundleModuleOf optional) "some_of", [[.head "u8" 0]], []⟩
+
+#guard formsOf optional == []
+#guard functionText optional someAt == some
+  ["fn", someAt, "(", "x", ":", "u8", ")", "->", "result", ":", "Option", "<", "u8", ">", "pure", "{", "return", "Some",
+    "<", "u8", ">", "(", "value", ":", "x", ")", ";", "}"]
 
 /-- Every token but a name the reader gives and those of `written` leads back to
 its own bytes in the text, and every token to the instance of its function. -/
