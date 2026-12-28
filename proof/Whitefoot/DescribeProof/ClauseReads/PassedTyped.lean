@@ -27,7 +27,7 @@ namespace ClauseReads
 variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart}
   {received : start.Formed}
 
-private theorem fits_value {Ty : Type} {tc : TypeCells Ty} {s : Store} {t : Ty} {q : Place}
+theorem fits_value {Ty : Type} {tc : TypeCells Ty} {s : Store} {t : Ty} {q : Place}
     (fit : holdsFitExcept tc s t q [] = true) : ∃ u, s.get? q = some (.owned u) ∧ fitsTy tc t u = true := by
   unfold holdsFitExcept at fit
   cases there : s.get? q with

@@ -1602,6 +1602,7 @@ import Whitefoot.DescribeProof.PassedArguments
 import Whitefoot.DescribeProof.PassedLive
 import Whitefoot.DescribeProof.PassedParents
 import Whitefoot.DescribeProof.PassedGiven
+import Whitefoot.DescribeProof.PassedCapture
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.EntryRecords
 import Whitefoot.DescribeProof.HeaderCounters
