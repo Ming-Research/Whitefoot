@@ -170,11 +170,11 @@ offset already resolved at this cut was produced in the taken prefix. -/
 theorem Supplied.before {done future : List (Act σ)} (supplied : Supplied (done ++ future) i)
     (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true)
     (formed : st.actsFormed (done ++ future) = true) {v : SValuation} {z : Int}
-    (value : offsetAt (st.applyAll done) v i = some z) : OffsetMade st done i := by
+    (value : offsetAt (st.applyAll done) v i = some z) : Supplied done i := by
   obtain ⟨a, mem, out⟩ := supplied
   rw [actsFormed_append, Bool.and_eq_true] at formed
   rcases List.mem_append.1 mem with past | later
-  · exact Supplied.made ⟨a, past, out⟩ laws well formed.1
+  · exact ⟨a, past, out⟩
   obtain ⟨pre, rest, rfl⟩ := List.append_of_mem later
   have next := formed.2
   rw [actsFormed_append, Bool.and_eq_true, State.actsFormed, Bool.and_eq_true] at next
