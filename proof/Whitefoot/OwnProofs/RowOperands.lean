@@ -1176,14 +1176,14 @@ theorem call_access (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat}
         · exact .inl (kind.trans (RowEditEvents.allRead_resolveAccesses _ _ _ _ hin))
         · right
           obtain ⟨sel, resolved, placed, _⟩ := operand q (by rw [hsa])
-          obtain ⟨y, owner⟩ := moved_owner d hsplit hargs
+          obtain ⟨⟨y, owner⟩, nc⟩ := moved_owner d hsplit hargs
           obtain ⟨_, own, nd⟩ := ownRoot_some owner
           obtain ⟨written, start⟩ := own_start owner
             (formationStore d.m.store x.before d.f.act q.root) d.f.act (boundSoFar d.f.act x.prior)
           have walk := (resolve_split _ d.context _ _ _ q).symm.trans resolved
           rw [written, start] at walk
           have inside := fold_under (R := .binding d.f.act y) q.steps (.one (Place.binding d.f.act y)) sel
-            rfl nd walk
+            rfl nd nc walk
           exact ⟨y, RowEditEvents.isOwn_decl own, under_places inside placed⟩
 
 theorem tail_total (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}

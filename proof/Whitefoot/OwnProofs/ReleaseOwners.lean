@@ -556,7 +556,7 @@ private theorem tail_releases (row : RowEventsAgree) (frames : R.ReachableFrames
       obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hlaw⟩ := hr.1
       exact hlaw
     exact Bool.false_ne_true ((primitive_quiet law prim hfit).symm.trans hw)
-  · obtain ⟨_, _, _, whole⟩ := Ordered.concrete (node_complete _ 0 a node.evs) matched 0 q hq
+  · obtain ⟨_, _, _, whole⟩ := Ordered.concrete (node_complete _ 0 a node.evs) matched 0 q hq (by rw [hroot]; rfl)
     rw [hroot] at whole
     exact whole
 

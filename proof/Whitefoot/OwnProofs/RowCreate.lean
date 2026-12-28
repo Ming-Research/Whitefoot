@@ -1017,6 +1017,7 @@ target in this binding is the binding itself. A range also has a base,
 even if it selected no elements. -/
 def WholeTargets (tc : TypeCells Ty) (val : Valuation) (u : Store) (act : ActId)
     (out : AState Ty) (name : String) : Prop :=
+  ∀ b, ownersLive u b act [Place.binding act name] [] out = true →
   ∀ z ∈ out.holders, z.invalid = none → ∀ l ∈ z.targets, Joins.Resolved l ∧ l.known.root ≠ .state name ∧
     (l.known.root = .binding name → ∀ x ts, u.root? (.binding act z.name) = some x →
       x.targets = some ts → locHolds tc val u act l ts x.base = true →
@@ -1035,21 +1036,40 @@ theorem wholeTargets_of_clear {allow : SRoot → Prop} (hg : Joins.Good allow ou
     (clear : ∀ z ∈ out.holders, z.invalid = none → ∀ x, u.root? (.binding act z.name) = some x →
       x.selectsInside (Place.binding act name) = false) :
     WholeTargets tc val u act out name := by
-  intro z hz hv l hl
+  intro b own z hz hv l hl
   obtain ⟨nd, root⟩ := hg.holders.paths z hz l hl
   refine ⟨nd, by rw [Joins.known_root]; exact off _ root, ?_⟩
   intro same x ts hx ht hit
-  have encl := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp hit).1
-  have start := Joins.enclose_prefix (tc := tc) (v := val) (st := u) l.known.steps
+  have encl := Joins.enclosed_of_selects (Bool.and_eq_true_iff.mp hit).1
+  have start := Joins.enclosed_prefix (tc := tc) (v := val) (st := u) l.known.steps
     (rootSel u act l.known.root) nd encl
   rw [same] at start
   have roots : RootsAt (· = Root.binding act name) (rootSel u act (.binding name)) :=
     RootsAt.one (p := Place.binding act name) rfl
+  -- A pending whole-binding write leaves no handle for a content step,
+  -- even when a loop cover hides that step.
+  have absent : ∀ i, ¬ HandleIn u (Place.binding act name) i := by
+    rintro i ⟨w, get, mem⟩
+    have free := List.all_eq_true.mp (Bool.and_eq_true_iff.mp own).2 _ List.mem_cons_self
+    have quiet : w.releaseWork = false := by
+      simp only [Place.binding] at get free
+      simpa [get, Held.releaseWork] using free
+    rw [Owned.handles_nil_of_releaseWork quiet] at mem
+    cases mem
+  have under {q : Place} (covered : Joins.Covered u (rootSel u act (.binding name)) q) :
+      Joins.Under (rootSel u act (.binding name)) q := by
+    rcases covered with h | ⟨p, hp, _, _, _, chain⟩
+    · exact h
+    have eq : p = Place.binding act name := ov_reach_one.mp hp
+    subst p
+    cases chain with
+    | last first => exact (absent _ first).elim
+    | past first _ => exact (absent _ first).elim
   have avoid := clear z hz hv x hx
   cases x with
   | owned => cases ht
   | range q es =>
-    have hr : q.root = Root.binding act name := roots q (start.2 q rfl)
+    have hr : q.root = Root.binding act name := roots q ((start.2 q rfl).imp_left under)
     obtain ⟨⟨r, path⟩, _⟩ := q
     change r = _ at hr
     subst hr
@@ -1057,7 +1077,7 @@ theorem wholeTargets_of_clear {allow : SRoot → Prop} (hg : Joins.Good allow ou
   | ref q =>
     have eq : [q] = ts := Option.some.inj ht
     subst ts
-    have hr : q.root = Root.binding act name := roots q.run (.inl (start.1 q List.mem_cons_self))
+    have hr : q.root = Root.binding act name := roots q.run (.inl (under (start.1 q List.mem_cons_self)))
     obtain ⟨r, path⟩ := q
     change r = _ at hr
     subst hr
@@ -1071,7 +1091,7 @@ binding itself, a selection of it is the whole binding. -/
 theorem whole_of_paths (paths : ∀ h ∈ out.holders, h.invalid = none → ∀ l ∈ h.targets,
     Joins.Resolved l ∧ l.known.root ≠ .state name ∧ (l.known.root = .binding name → l = .path (wholeOf name))) :
     WholeTargets tc val u act out name := by
-  intro z hz hv l hl
+  intro _ _ z hz hv l hl
   obtain ⟨hr, hs, he⟩ := paths z hz hv l hl
   refine ⟨hr, hs, ?_⟩
   intro hn x ts _ _ sel
@@ -1165,7 +1185,8 @@ theorem holder {after : History} (dest : Receiver rootTy b out act name ty)
       heldFits tc v [] b z.name x = true := by
   obtain ⟨x, ts, hx, ht, locs, exist, valid, fit⟩ := holder_of_frameAgrees before hm hv
   obtain ⟨l, hl, sel⟩ := List.any_eq_true.mp locs
-  obtain ⟨hr, hs, he⟩ := paths z hm hv l hl
+  have own := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp before).1).1).2
+  obtain ⟨hr, hs, he⟩ := paths b own z hm hv l hl
   obtain ⟨kept, protectedPlaces⟩ := h.location hr hs (fun hn => he hn x ts hx ht sel) sel
   obtain ⟨i, last⟩ := (h.tracked.refs _ _ _ hx ht).2
   simp only [frameAgrees, refsTyped, Bool.and_eq_true, List.all_eq_true] at before

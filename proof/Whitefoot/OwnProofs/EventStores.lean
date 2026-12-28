@@ -56,7 +56,6 @@ section Walks
 variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {s u : Store} {rt rt' : Root → Option Ty}
   {R : Root}
 
-omit [DecidableEq Ty] in
 /-- A step from a selection under the root `R` that enters no frozen value reads
 the store at `R` alone. -/
 theorem projection_congr (root : u.root? R = s.root? R) (types : rt' R = rt R) {x y : Sel} {a : StepR Ty}
@@ -472,7 +471,7 @@ theorem moves_taken {gone : List String} {made : List (SAccess Ty)} (M : EventMo
       · exact ⟨same, none_, grown⟩
       · exact absurd (kind.trans read) hk
     · obtain ⟨consume, y, hy, q, locs, root, plain⟩ := struck sa (by simp) read
-      have at_ : a.place.root = .binding d.f.act y := RowShape.path_root matched locs root plain
+      have at_ : a.place.root = .binding d.f.act y := RowShape.path_root matched locs root plain (fun h => read (kind.symm.trans h))
       have kind := kind.trans consume
       have put := (RowShape.advance_consume move kind).1
       refine ⟨fun R off => ?_, fun z hz => ?_, (advance_bound move (by rw [kind]; simp)).trans bound⟩

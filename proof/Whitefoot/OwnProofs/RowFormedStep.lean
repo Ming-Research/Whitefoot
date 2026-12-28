@@ -575,12 +575,25 @@ theorem Grounded.step {d : RowContext C P Ty} {s : Store} {q : Place} {a : StepR
     (sel : selStep d.R.tc (d.R.val d.m d.f) s (.one q) a = some z) (part : ∀ t w, a ≠ .part t w)
     (start : Grounded d s q) : ∀ y ∈ z.places, Grounded d s y := by
   intro y hy rooted
+  by_cases inside : a = .content
+  · subst inside
+    simp only [selStep] at sel
+    split at sel
+    · obtain rfl := Option.some.inj sel
+      obtain rfl := List.mem_singleton.mp hy
+      obtain ⟨_, impossible⟩ := rooted
+      cases impossible
+    · cases sel
   have root : y.root = q.root := by
-    rcases child parent shape sel hy part with ⟨_, _, _, rfl, _⟩ | ⟨_, _, _, rfl, _⟩ | ⟨_, _, rfl, _⟩ <;> rfl
+    rcases child parent shape sel hy part inside with ⟨_, _, _, rfl, _⟩ | ⟨_, _, _, rfl, _⟩ | ⟨_, _, rfl, _⟩ <;> rfl
   rw [root] at rooted
   obtain ⟨K, out, again, good⟩ := start rooted
   refine ⟨K, fun h => out (by unfold outsideAct at h ⊢; rw [← root]; exact h), by rw [root]; exact again, ?_⟩
-  exact (next (RowEditAccess.lawful d) (F := fun x => x.root = q.root) (fun _ _ h => h) (R := True) (fun _ => again)
+  exact (next (RowEditAccess.lawful d) (F := fun x => x.root = q.root) (fun _ _ h => h) (R := True)
+    (fun _ eq => by
+      obtain ⟨_, ty⟩ := rooted
+      rw [← eq] at ty
+      cases ty) (fun _ => again)
     (fun _ => ⟨trivial, good⟩) parent bound shape sel part y hy root).2
 
 /-- A formation's written steps start, at the boundary before its event, from
@@ -606,21 +619,11 @@ theorem selected_start (d : RowContext C P Ty) {pre post : List (Ev Ty)}
   have noState : ∀ x, p.root ≠ .state x := by
     intro x eq
     simp [slotRootTyped, sameRoot.trans eq] at slot'
-  have holder : ∀ g ∈ (d.captures pre).input.holders, g.invalid = none →
-      ∃ w t x, RowSelected d.toRowRun g s prior w ∧
-        ((w.targets.all (outsideAct d.f.act) && w.held.base.all (fun b => outsideAct d.f.act b.toPlace)) = true →
-          heldFits d.R.tc s (boundarySelectionHoles d pre g.name) d.b g.name w.held = true) ∧
-        d.b.decl? g.name = some (t, .ref) ∧ w.held.sel? = some x ∧
-        RowEdit.selectionPlaced d.R.tc s (d.R.rootTy d.st.frames s) t x = true ∧
-        (s.root? (.binding d.f.act g.name)).bind Held.sel? = some x := by
-    intro g gm valid
-    obtain ⟨w, chosen, _, fits⟩ := selected g gm valid
-    obtain ⟨t, x, hd, hs, ty⟩ := qualified_placed chosen.2.1
-    exact ⟨w, t, x, chosen, fits, hd, hs, ty, by rw [chosen.root]; exact hs⟩
   obtain ⟨ss, x0, part, fold, origin, steps_⟩ := start d (fun _ _ => RowBinding.bound_lookup cut)
     (fun g gm valid => by
-      obtain ⟨_, _, x, _, _, _, _, _, hx⟩ := holder g gm valid
-      exact ⟨x, hx⟩) ready noPart noState fresh
+      obtain ⟨w, chosen, _⟩ := selected g gm valid
+      obtain ⟨x, hx⟩ := held_selection chosen.places
+      exact ⟨x, by rw [chosen.root]; exact hx⟩) ready noPart noState fresh
   refine ⟨ss, x0, part, fold, origin, steps_, fun z hz rooted => ?_⟩
   -- the selection a valid reference starts a formation with
   have through : ∀ g ∈ (d.captures pre).input.holders, g.invalid = none →
@@ -631,8 +634,24 @@ theorem selected_start (d : RowContext C P Ty) {pre post : List (Ev Ty)}
         ((x0.places.all (outsideAct d.f.act) && x0.base?.all (fun b => outsideAct d.f.act b.toPlace)) = true →
           heldFits d.R.tc s (rowEntryTargets d.m.store d.b d.f.act d.j) d.b g.name w.held = true) := by
     intro g gm valid hx0
-    obtain ⟨w, t, x, chosen, fits, hd, hs, ty, hx⟩ := holder g gm valid
-    obtain rfl : x = x0 := Option.some.inj (hx.symm.trans hx0)
+    obtain ⟨w, held, _, fits, _⟩ := selected g gm valid
+    have stored := held.root
+    rw [stored, Option.bind_some] at hx0
+    have nf : w.held.intoFrozen = false := by
+      refine Bool.eq_false_iff.mpr fun inside => ?_
+      obtain ⟨x, eq, fx⟩ := RowBinding.frozen_start inside
+      rw [eq] at stored hx0
+      have sibs := RowBinding.stored_sibs (RowBinding.boundary_ranges cut) stored
+      have same : x = x0 := Option.some.inj (by cases x <;> exact hx0)
+      subst x
+      have atZ := (ov_place_frozen sibs hz).trans fx
+      obtain ⟨_, ty⟩ := rooted
+      cases r : z.root <;> simp [r, Root.isFrozen] at atZ
+      rw [r] at ty
+      cases ty
+    have chosen := held.selected nf
+    obtain ⟨t, x, hd, hs, ty⟩ := qualified_placed chosen.2.1
+    obtain rfl : x = x0 := Option.some.inj (hs.symm.trans hx0)
     obtain ⟨ht, hb⟩ := held_parts hs
     have targets : w.targets = x.places := Option.some.inj (chosen.places.symm.trans ht)
     refine ⟨w, t, chosen, targets, hs, hd, ty, fun outs => ?_⟩
