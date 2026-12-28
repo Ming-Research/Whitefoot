@@ -33,6 +33,20 @@ def twoTargets (second : Nat) : Source :=
     "      set h[j] = h[j] +wrap 1_u64;", "    }",
     s!"    set h[{second}_u64] = h[{second}_u64] +wrap 1_u64;", "    set a[i] = h[0_u64];"]
 
+/-- The guard proves a nonliteral lower bound. The operand is in the
+same record field at a different index. With zero allowed the very same
+iteration can both use and accumulate that field. -/
+def separatedField (positive : Bool) : Source :=
+  let guardLine := if positive then "    if 0_u64 < k {" else "    if 0_u64 <= k {"
+  tallies [guardLine, "      set h[k].count = h[k].count +wrap h[0_u64].count;", "    }"]
+
+/-- The earlier count and the reassigned binding are different values. -/
+def changedCount : Source :=
+  programOf (["fn reduce(n: u64) -> result: unit pure {",
+    "  let h = box_array_filled::<u64>(count: n, value: 5_u64);",
+    "  set n = 1_u64;"] ++ times 2 ["    if 0_u64 < n {",
+      "      set h.inner[0_u64] = h.inner[0_u64] +wrap 1_u64;", "    }"] ++ ["  return unit;", "}"])
+
 /-- The second field is writable and its name gives it no special meaning. -/
 def namedLength : Source :=
   mainWith ["struct Counter {", "  initial: u64;", "  len: u64;", "}"]
@@ -116,6 +130,8 @@ def missingRemainderBound (a : Accepted) : Bool := Id.run do
     { name := "temporary across a disjoint write", source := intervening 0, first := [1] },
     { name := "writable field named len", source := namedLength, first := [1],
       cells := [(below "c" 0 ".1", "+wrap u64")] },
+    { name := "field operand below the guarded index", source := separatedField true, first := [6],
+      cells := [(below "h" 1 "[*].0", "+wrap u64")] },
     { name := "both targets miss zero", source := twoTargets 3, first := [6] },
     temporary, { helper with cells := [(below "filters" 0 ".0[*]", "ior u8")] },
     { name := "bound from constructor count", source := byCount true, fn := "reduce", first := [1],
@@ -125,6 +141,7 @@ def missingRemainderBound (a : Accepted) : Bool := Id.run do
     { name := "fixed array length", source := histogram ["    if k < h.len {", "  " ++ AccumulatedPlaces.addOne, "    }"] },
     { name := "read before the accumulated range", source := observing 1, first := [6] }]
   let clashes : List Refused := [
+    { name := "field operand at a possible target", source := separatedField false, first := [6] },
     { name := "second target reaches zero", source := twoTargets 0, first := [6] },
     { name := "temporary across a write of its element", source := intervening 1, first := [1] },
     { name := "boxed temporary across a write of its element", source := same, fn := "reduce", first := [1] },
@@ -142,6 +159,10 @@ def missingRemainderBound (a : Accepted) : Bool := Id.run do
   let missingBound := boundRefused && match loop.members DerivedSites.params unguarded with
     | some [(m, false)] => m.accesses.all (·.place.isSome) && !sitePermitted DerivedSites.params unguarded loop
     | _ => false
+  let changed : SourceSite := { fn := "reduce", first := [2], form := .loop }
+  let countDetached := match changed.members DerivedSites.params changedCount with
+    | some [(m, false)] => m.accesses.all (·.place.isSome) && !sitePermitted DerivedSites.params changedCount changed
+    | _ => false
   let failures := cases.filterMap fun a => (Accepted.problem a).map fun problem =>
     match a.source.fn? a.fn with
     | none => problem
@@ -153,6 +174,7 @@ def missingRemainderBound (a : Accepted) : Bool := Id.run do
       s!"{problem}, unresolved {missing}, obligations {owes}"
   let problems := failures ++ clashes.filterMap Refused.problem ++
     (if missingRemainderBound copied then [] else ["expected only the two counts[e] bounds to remain unproved"]) ++
+    (if countDetached then [] else ["a new count cannot justify an old array bound"]) ++
     (if missingBound then [] else ["the unguarded index needs a bound on the constructor count"])
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
