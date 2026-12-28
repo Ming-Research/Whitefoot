@@ -4,87 +4,258 @@ import Whitefoot.SiteLaunches
 
 /-! # What an outer reference holds at a launch
 
-In the program below, `r` leads to the run of `a` from 2 up to 6, `q` to the
-part of that run from its 1 up to its 3, and `e` to the element of `b` at `k`.
-Then `k` is assigned, and the iterations of a loop name `q` and `e` but not `r`.
-They read `k`, which keeps the loop out of a run with the assignment. At
-the loop's launch the members' views have for each of the two a location whose
-offsets are what the references keep (`launchOffset`), so it selects the places
-the references hold (`SiteReferencesFormed`): `q^[0]` is `a[3]`, and `e^` the
-element for the `k` of the formation. A reference to another place fails the
-check. -/
+Each program launches a site whose members go through a reference declared
+outside it. The root's strand is followed to the launch with the ledger it
+leaves (`Ledger.step`), and what the members' views have for the reference is
+compared with what the machine's store holds: one of the places listed selects,
+by the numbers of the ledger, the slots the reference has (`holdsFormed`), and
+they are the slots written here. The numbers of a place's offsets are those of
+the moment its formation evaluated them, whatever the bindings and the
+references it went through hold at the launch, and a current target is what the
+variable referred to when control last arrived at the loop's header.
+
+Each case checks a missing place and changed offset values. Further controls
+change a header target or the slots held by a reference in the launch store. -/
 
 namespace FormedReferences
 
 open Kernel DerivedSites
 
+def env : Env := { overlap := fun _ _ => true }
+
+/-- A launch: its store, the activation that launches and the ledger there. -/
+structure Launch where
+  store : Store
+  act : ActId
+  ledger : Ledger
+
+/-- What a point's function has for its references (`flowOf`), which is one table
+for every point of a function: `w` is the entry function's. -/
+def flowAt (code : SiteCode) (w : Option RefFlow) (pt : SourcePt) : Option RefFlow :=
+  if pt.fn == code.base.source.entryPt.fn then w else flowOf code.base.params code.base.source pt
+
+/-- The launch of a code's site at a point the root's strand stands at the
+`turn`th time after the first, with the ledger of the steps to it. -/
+def launchFrom (code : SiteCode) (w : Option RefFlow) (first : SPos) :
+    Nat → Nat → Machine SourcePt → Ledger → Option Launch
+  | 0, _, _, _ => none
+  | n + 1, turn, m, L =>
+    let launching : Option (Frame SourcePt) :=
+      (m.strand? []).bind fun st => st.frames.head?.filter fun f => f.point.pos == first &&
+        match execRow st.reach (Code.rowAt code f.point f.act) m.store [] with
+        | .ok _ _ (.overlap ..) => true
+        | _ => false
+    let on := fun turn => (stepBy code env.inOrder m []).bind fun m' =>
+      launchFrom code w first n turn m' (L.stepIn (flowAt code w) m (.strand []) m')
+    match launching, turn with
+    | some f, 0 => some ⟨launchStore m f, f.act, L.atLaunch code.base.params code.base.source f⟩
+    | some _, turn + 1 => on turn
+    | none, turn => on turn
+
+structure Case where
+  what : String
+  source : Source
+  site : SourceSite
+  /-- How many launches of the site come before the one looked at. -/
+  turn : Nat := 0
+  name : String
+  /-- The array the reference leads to, where it stands, and its slots. -/
+  array : String × SPos
+  slots : List Nat
+  /-- The numbers of the offsets of each place listed. -/
+  numbers : List (List (Option Nat))
+
+def Case.code (c : Case) : SiteCode := ⟨{ source := c.source, params := params }, [c.site]⟩
+
+/-- A case's launch, with its reference variable and the places listed for it. -/
+abbrev Found := Launch × String × List (Option ResolvedPlace)
+
+def Case.found (c : Case) : Option Found :=
+  (launchFrom c.code (flowOf params c.source c.source.entryPt) c.site.first 1000 c.turn (Machine.start c.code) {}).bind fun l =>
+    let scope := ((c.source.fn? c.site.fn).map (scopeAt · c.site.first)).getD []
+    ((c.code.outerReferences c.site).find? fun (r, _) => scope.contains (c.name, r)).map fun (r, qs) => (l, r, qs)
+
+/-- What `f` says of a launch found. -/
+def asked {A : Type} (found : Option Found) (f : Launch → String → List (Option ResolvedPlace) → A) : Option A :=
+  found.map fun (l, r, qs) => f l r qs
+
+def Case.places (c : Case) (slots : List Nat) : List Place :=
+  slots.map fun i => (Place.binding ([], 0) (binderName c.array.1 c.array.2)).below (Layout.slotPath i)
+
+def holds (l : Launch) (r : String) (qs : List (Option ResolvedPlace)) : Bool := holdsFormed l.ledger l.store l.act r qs
+
+def selected (l : Launch) (q : Option ResolvedPlace) : Option (List Place) :=
+  q.bind (formedTargets l.ledger l.store l.act)
+
+/-- Literal offsets are read directly from the path, including a path that
+never consults the ledger. -/
+def shiftLiteral : SiteOffset → SiteOffset
+  | .lit n => .lit (n + 1)
+  | o => o
+
+/-- A ledger with one more in every number it keeps. -/
+def shifted (L : Ledger) : Ledger :=
+  let more := fun (e : LastBound) => { e with
+    values := e.values.map (·.map (· + 1))
+    whole := e.whole.map fun q => { q with offsets := q.offsets.map shiftLiteral } }
+  { refs := fun act r => (L.refs act r).map more, headers := fun act key => (L.headers act key).map more }
+
+/-- A ledger whose targets at the headers are what the variables refer to
+now. -/
+def present (L : Ledger) : Ledger :=
+  { L with headers := fun act key => (L.headers act key).bind fun _ => L.refs act ((key.splitOn " at ").headD "") }
+
+/-- What is wrong with a case. -/
+def Case.wrong (c : Case) : List String :=
+  let say := fun (ok : Option Bool) (what : String) => if ok == some true then [] else [s!"{c.what}: {what}"]
+  let theirs := some (c.places c.slots)
+  let found := c.found
+  say (some ((sitesOf params c.source).contains c.site)) "no site" ++
+    say (asked found holds) "it holds no place listed" ++
+    say (asked found fun l _ qs => qs.any fun q => selected l q == theirs)
+      s!"no place listed selects its slots: {reprStr (asked found fun l _ qs => qs.map (selected l))}" ++
+    say (asked found fun l _ qs => qs.map (fun q => (q.map fun q => q.offsets.map (launchOffset l.ledger l.act)).getD [none])
+        == c.numbers)
+      s!"other numbers: {reprStr (asked found fun l _ qs => qs.map fun q => q.map fun q =>
+        (q.offsets, q.offsets.map (launchOffset l.ledger l.act)))}" ++
+    say (asked found fun l r qs => !holds l r (qs.filter fun q => selected l q != theirs)) "it holds without its place" ++
+    say (asked found fun l r qs =>
+      -- For a mixed path keep the literals fixed so they cannot mask a
+      -- failure to consult the ledger for the other offsets.
+      let changed := qs.map fun q => q.map fun p =>
+        if p.offsets.all (· matches .lit _) && p.current.isNone then
+          { p with offsets := p.offsets.map shiftLiteral }
+        else p
+      qs.all (fun q => q.all (·.offsets.isEmpty)) || !holds { l with ledger := shifted l.ledger } r changed)
+      "it holds by other numbers"
+
+/-- The loop at a position of `main`, the run of `n` statements there. -/
+def loop (p : SPos) : SourceSite := { fn := "main", first := p, form := .loop }
+def run (p : SPos) (n : Nat) : SourceSite := { fn := "main", first := p, count := n }
+
+/-- `q` copies `r`, which leads to the element of `a` at `k`; then `k` is
+assigned and `r` rebound. -/
+def copied : Source :=
+  six ["  let k = 1_u64;", "  let r = &a[k];", "  let q = r;", "  set k = 2_u64;", "  set r = &a[0_u64];",
+    "  set q^ = 1_u64;", "  set a[0_u64] = 2_u64;"]
+
+/-- The part `q` of the run that `r` led to. -/
+def cut : Source :=
+  six ["  let k = 1_u64;", "  let r = &a[k..5_u64];", "  let q = &r^[k..3_u64];", "  set k = 2_u64;",
+    "  set r = &a[3_u64..6_u64];", "  set q^[0_u64] = 1_u64;", "  set a[5_u64] = 2_u64;"]
+
+/-- `r` leads to `b`, one of two arrays. -/
+def branched : Source :=
+  mainOf ([array "a" 3, array "b" 3, "  let c = 0_u64;", "  let r = &a[0_u64..3_u64];", "  if c == 0_u64 {",
+    "    set r = &b[c..3_u64];", "  }"] ++ times 3 ["    set r^[i] = i;"])
+
+/-- `r` leads to a run at `k` elements into `a`, which each round moves. -/
+def rounds : Source :=
+  turning ["  let r = &a[0_u64..3_u64];"] (over "r" "set r^[i] = i;" ++ ["    set r = &a[3_u64..6_u64];"])
+
+def alias : Source := unlike (["    let q = r;", "    set r = &p^[1_u64..5_u64];"] ++ over "q" "set q^[i] = i;")
+
+/-- In the inner of two loops that rebind it, `r` leads to four elements of `a`,
+then to a part of `p` that starts at the round's number and one. -/
+def deeper : Source :=
+  nestedRebinding [] (over "r" "set r^[i] = i;" ++ ["    let n = k + 1_u64;", "    set r = &p^[n..5_u64];"])
+
+/-- `q`, declared before both loops, keeps what `r` led to in the round before,
+in the last round of the inner loop too. -/
+def kept : Source :=
+  nestedRebinding ["  let q = r;"]
+    (over "q" "set q^[i] = i;" ++ ["    set q = r;", "    let n = k + 1_u64;", "    set r = &p^[n..5_u64];"])
+
+/-- Each round makes `r` lead to a part of what it led to. -/
+def narrowing : Source :=
+  turning ["  let r = &a[0_u64..6_u64];"] (over "r" "set r^[i] = i;" ++
+    ["    if 5_u64 <= r^.len {", "      set r = &r^[1_u64..5_u64];", "    }"])
+
+/-- The member copies the range after launch. Only r can supply its lower
+endpoint when the loop is launched. -/
+def copiedRange : Source :=
+  six (["  let k = 1_u64;", "  let r = &a[k..3_u64];"] ++ times 2 ["    let q = r;", "    set q^[i] = i;"])
+
+def cases : List Case := [
+  { what := "a copy of a reference rebound since", source := copied, site := run [6] 2, name := "q", array := ("a", [0]),
+    slots := [1], numbers := [[some 1]] },
+  { what := "a part of a run whose reference is rebound since", source := cut, site := run [6] 2, name := "q",
+    array := ("a", [0]), slots := [2, 3], numbers := [[some 1, some 5, some 1, some 3]] },
+  { what := "a reference that a branch has rebound", source := branched, site := loop [5], name := "r",
+    array := ("b", [1]), slots := [0, 1, 2], numbers := [[some 0, some 3], [some 0, some 3]] },
+  { what := "the first round of a loop that rebinds a reference", source := rounds, site := loop [3, 0, 0, 0, 0],
+    name := "r", array := ("a", [0]), slots := [0, 1, 2], numbers := [[some 0, some 3]] },
+  { what := "the second round", source := rounds, site := loop [3, 0, 0, 0, 0], turn := 1, name := "r", array := ("a", [0]),
+    slots := [3, 4, 5], numbers := [[some 3, some 6]] },
+  { what := "the first round's target through a copy, the reference rebound since", source := alias,
+    site := loop [4, 0, 2, 0, 0], name := "q", array := ("a", [0]), slots := [0, 1, 2, 3], numbers := [[some 0, some 4]] },
+  { what := "the second round's", source := alias, site := loop [4, 0, 2, 0, 0], turn := 1, name := "q",
+    array := ("a", [0]), slots := [1, 2, 3, 4], numbers := [[some 0, some 6]] },
+  { what := "the first round of two loops that rebind a reference", source := deeper, site := loop [4, 0, 0, 0, 0, 0, 0],
+    name := "r", array := ("a", [0]), slots := [0, 1, 2, 3], numbers := [[some 0, some 4]] },
+  { what := "the inner loop's second round", source := deeper, site := loop [4, 0, 0, 0, 0, 0, 0], turn := 1,
+    name := "r", array := ("a", [0]), slots := [1, 2, 3, 4], numbers := [[some 0, some 6]] },
+  { what := "the outer loop's second round", source := deeper, site := loop [4, 0, 0, 0, 0, 0, 0], turn := 2,
+    name := "r", array := ("a", [0]), slots := [2, 3, 4], numbers := [[some 0, some 6]] },
+  { what := "a copy of the inner loop's target in the outer loop's second round, the inner header reached since",
+    source := kept, site := loop [5, 0, 0, 0, 0, 0, 0], turn := 2, name := "q", array := ("a", [0]),
+    slots := [1, 2, 3, 4], numbers := [[some 0, some 6]] },
+  { what := "a part of its own target that a round takes", source := narrowing, site := loop [3, 0, 0, 0, 0], turn := 1,
+    name := "r", array := ("a", [0]), slots := [1, 2, 3, 4], numbers := [[some 0, some 6]] },
+  { what := "the outside range copied by each iteration", source := copiedRange, site := loop [3], name := "r",
+    array := ("a", [0]), slots := [1, 2], numbers := [[some 1, some 3]] }]
+
+#eval show IO Unit from do
+  let problems := cases.flatMap Case.wrong
+  unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
+
+-- A current target read from what the variable refers to at the launch, and not
+-- from what it did at the header, is another: `r` has been rebound since.
+#guard ((cases[5]?.bind fun c => asked c.found fun l r qs => holds { l with ledger := present l.ledger } r qs) == some false)
+
+/-- The program whose references go through one another, with an assignment of
+the offset's binding after. -/
 def program : Source :=
   mainOf ([array "a" 6, array "b" 3] ++ partOfRun ++
     ["  let k = 1_u64;", "  let e = &b[k];", "  set k = 2_u64;"] ++
     times 2 ["    let x = e^;", "    let y = k;", "    set q^[i] = x;"])
 
-def loop : SourceSite := { fn := "main", first := [7], form := .loop }
+/-- The loop also records the two independent declarations of `x` and `y`
+as a run inside its iteration. The write that follows reads `x`. -/
+def programLoop : SourceSite :=
+  (loop [7]).holding { run [7, 0, 0] 2 with outer := [.iteration [7]] }
 
-def code : SiteCode := ⟨{ source := program, params := secondCaseParams }, [loop]⟩
+def partCase : Case :=
+  { what := "the part through r", source := program, site := programLoop, name := "q", array := ("a", [0]),
+    slots := [3, 4], numbers := [[some 2, some 6, some 1, some 3]] }
 
--- A site granted in the loop's body is written in the loop's entry too.
-#guard (sitesOf secondCaseParams program).any fun s => { s with inner := [] } == loop
+def element : Case :=
+  { what := "the element at the old value of k", source := program, site := programLoop, name := "e", array := ("b", [1]),
+    slots := [1], numbers := [[some 1]] }
 
-def env : Env := { overlap := fun _ _ => true }
+def previous : Case :=
+  { what := "the previous round's element", source := previousElement, site := run [3, 0, 0] 2, turn := 1,
+    name := "r", array := ("a", [0]), slots := [0], numbers := [[some 0]] }
 
-/-- The machine at which a frame launches a site, with that frame, looked for
-along the root's own steps. -/
-def launchFrom (code : SiteCode) : Nat → Machine SourcePt → Option (Machine SourcePt × Frame SourcePt)
-  | 0, _ => none
-  | n + 1, m =>
-    let launching : Option (Frame SourcePt) :=
-      (m.strand? []).bind fun st => st.frames.head?.filter fun f =>
-        match execRow st.reach (Code.rowAt code f.point f.act) m.store [] with
-        | .ok _ _ (.overlap ..) => true
-        | _ => false
-    match launching with
-    | some f => some (m, f)
-    | none => (stepBy code env m []).bind (launchFrom code n)
+-- Both names must be found at the same site. There is no third one for `r`.
+#guard (partCase.code.outerReferences partCase.site).length == 2
+#eval show IO Unit from do
+  let problems := [partCase, element, previous].flatMap Case.wrong
+  unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
-def launched : Option (Store × ActId) :=
-  (launchFrom code 60 (Machine.start code)).map fun (m, f) => (launchStore m f, f.act)
+/-- Keep the reading fixed and change the reference held at the launch. -/
+def holdsInstead (l : Launch) (r : String) (qs : List (Option ResolvedPlace)) (h : Held) : Bool :=
+  holds { l with store := l.store.setRoot (.binding l.act r) (some h) } r qs
 
-/-- What `f` says of the reference named `x`: the store of the launch, its
-activation, the variable and the location its view has for it. -/
-def ofReference {A : Type} (x : String) (f : Store → ActId → String → ResolvedPlace → A) : Option A :=
-  launched.bind fun (st, act) =>
-    ((code.outerReferences loop).find? fun (r, _) => (scopeAt ((program.fn? "main").getD default) [7]).contains (x, r)).map
-      fun (r, q) => f st act r q
+#guard (asked partCase.found fun l r qs =>
+  let base : RunBase := ⟨Place.binding l.act (binderName "a" [0]), false⟩
+  holdsInstead l r qs (.range base (partCase.places [3, 4])) &&
+    !holdsInstead l r qs (.range base (partCase.places [2, 3]))) == some true
 
-/-- The slots of `main`'s array `x`, declared at `p`, that places are, or none
-where one is no such slot. -/
-def slotsOf (x : String) (p : SPos) (ps : List Place) : List (Option Nat) :=
-  ps.map fun y => (List.range 6).find? fun i =>
-    y == (Place.binding ([], 0) (binderName x p)).below (Layout.slotPath i)
-
--- The members name two reference variables, and not the one `q` goes through.
-#guard (code.outerReferences loop).length == 2
-
--- Each holds what its location selects.
-#guard ofReference "q" holdsFormed == some true
-#guard ofReference "e" holdsFormed == some true
-#guard ofReference "r" holdsFormed == none
-
--- The places are the ones the program reaches.
-#guard (ofReference "q" fun st act _ q => (formedTargets st act q).map (slotsOf "a" [0])) == some (some [some 3, some 4])
-#guard (ofReference "e" fun st act _ q => (formedTargets st act q).map (slotsOf "b" [1])) == some (some [some 1])
-
--- The offsets are read from the references, each counted in the run it was
--- counted in: `e` keeps the 1 it was formed for and not the 2 `k` has now.
-#guard (ofReference "e" fun st act _ q => q.offsets.map (launchOffset st act)) == some [some 1]
-
-/-- The launch's store where `q` holds the slots `slots` of `a`. -/
-def leading (st : Store) (act : ActId) (r : String) (slots : List Nat) : Store :=
-  let a := Place.binding act (binderName "a" [0])
-  { st with roots := (.binding act r, .range ⟨a, false⟩ (slots.map fun i => a.below (Layout.slotPath i))) :: st.roots }
-
--- A reference that held another place than its location selects would fail.
-#guard (ofReference "q" fun st act r q => holdsFormed (leading st act r [3, 4]) act r q) == some true
-#guard (ofReference "q" fun st act r q => holdsFormed (leading st act r [2, 3]) act r q) == some false
+-- The current binder is 1. Substituting its element for the saved one fails.
+#guard (asked previous.found fun l r qs =>
+  let a := Place.binding l.act (binderName "a" [0])
+  l.store.root? (.binding l.act (binderName "j" [3, 0])) == some (.owned (.int 64 false 1)) &&
+    !holdsInstead l r qs (.ref (a.below (Layout.slotPath 1)))) == some true
 
 end FormedReferences
