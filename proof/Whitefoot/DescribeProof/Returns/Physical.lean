@@ -88,7 +88,7 @@ private theorem fields_typed (laws : StateLaws σ) (idx : String → Option Int)
             change (b.tag?.isSome && indexIn vn vs == b.tag?) = true at tag
             rw [walkPath, variants, field]
             dsimp only
-            rw [if_pos tag, part]
+            rw [ite_eq_left tag, part]
             rfl
           have valid := laws.parts idx b ty [.payload vn f] [k] el child
             (Bool.and_eq_true_iff.mp (typed b found)).2 walk part
