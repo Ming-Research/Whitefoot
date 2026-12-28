@@ -473,4 +473,26 @@ theorem exchange_writes_on_edge {R : Reader} {src : SourceProgram} {m : Machine 
   obtain ⟨wf, made⟩ := edge.formed accepts reads laws
   exact exchange_writes_typed laws first second ri rj wc wd (wellFormed_iff.1 wf) rooted lt rt made
 
+theorem exchange_result_type {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {fn : SourceFn}
+    {acts : List (Act (R.setting src))} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)}
+    {held : SValuation → Prop} (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (found : (R.source src).fn? f.point.fn = some fn) (edge : OnEdge R src m prior s f acts st a held)
+    {tree : Tree} {rd : ActReads (R.setting src)} {fuel : Nat} {q : SPos} {written : Tree → Tree}
+    (listed : (tree, rd, fuel, q, written) ∈
+      rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {e : Tree}
+    (mem : (q, written e) ∈ typedExprs fn) {ck : List Tree}
+    (kids : e.kids = [.node "call" ck]) (swap : resolveCall (R.params src) (R.source src) (.node "call" ck) = .exchange)
+    {n k : Option String} {l r : Tree} (args : callArgs ck = [(n, l), (k, r)])
+    {ty : (R.setting src).Ty} (lit : rd.litTy .unit = some ty) :
+    rd.exprTy e = some ty ∧ (R.setting src).typed .unit ty = true := by
+  obtain ⟨_, _, _, _, map, walk, _, back, _⟩ :=
+    exchange_source accepts reads laws found edge listed mem kids swap args
+  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some found
+  rw [back] at mem
+  have typed := expr_typed reads laws hf map walk mem
+  refine ⟨(typed.exchange ck kids swap).trans lit, reads.types.unit ty ?_⟩
+  rw [← walk.lits]
+  exact lit
+
 end Kernel.DescribeProof

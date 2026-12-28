@@ -117,6 +117,19 @@ private theorem exchange_capture (led : OrdinaryExchangePaths R src m prior s f)
   rw [tagsAt_below, ← at_]
   exact way
 
+/-- The remaining address obligation for a write through a reference.
+Use the valuation and the validity at the cut between the two writes. -/
+def ExchangeThrough (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) (acc : List RowEvent)
+    (st : State (R.setting src)) (a : ArrivalAt (R.setting src)) (held : SValuation → Prop)
+    (i j : Act (R.setting src)) (result : String) (ty : (R.setting src).Ty)
+    (p q : Place) (r : PlaceAt) (y : Owned) (mid : Store) : Prop :=
+  ∀ b out, ActsTaken (R.setting src) st [i] a b held out → b.store = mid → b.place = a.place →
+      InRow R src m prior s f (acc ++ changeRecords p (some (.owned y))) [j, .lit result .unit ty] (st.perform i) b out →
+      ∀ z, out z → CoversUnder (R.setting src) (st.perform i) b z →
+      ∀ root old ty base path, Writes.Wrote st (st.perform i) a z root old ty base p path (some (.owned y)) →
+      r.through ≠ none → r.Is (st.perform i) b z q
+
 /-- The first write takes the right value. Keep the left value by its
 name through that write. Only the right address must be checked again
 at the intermediate arrival. -/
@@ -139,11 +152,7 @@ theorem exchange_store (h : DescribePremises w permits src env start received)
     (first : ∀ z, held z → CoversUnder (R.setting src) st a z → l.Is st a z p)
     (other : ∀ z, held z → CoversUnder (R.setting src) st a z → r.Is st a z q)
     (safe : p.covers q = true → p = q)
-    (second : ∀ b out, ActsTaken (R.setting src) st [i] a b held out → b.store = mid → b.place = a.place →
-      InRow R src m prior s f (acc ++ changeRecords p (some (.owned y))) [j, .lit result .unit ty] (st.perform i) b out →
-      ∀ z, out z → CoversUnder (R.setting src) (st.perform i) b z →
-      ∀ root old ty base path, Writes.Wrote st (st.perform i) a z root old ty base p path (some (.owned y)) →
-      r.through ≠ none → r.Is (st.perform i) b z q) :
+    (second : ExchangeThrough R src m prior s f acc st a held i j result ty p q r y mid) :
     let acts := [i, j, Act.lit result .unit ty]
     ∃ c out, ActsTaken (R.setting src) st acts a c held out ∧ c.store = last ∧ c.place = a.place ∧
       ValidOn m s f.readAct acc (changeRecords p (some (.owned y)) ++ changeRecords q (some (.owned x))) st a (st.applyAll acts) c ∧
