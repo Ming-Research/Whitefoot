@@ -1,5 +1,7 @@
 import Fixtures.ArgumentRuns
+import Whitefoot.DescribeProof.MeasureRanges
 import Whitefoot.SecondCaseState
+import Whitefoot.StateProof.Header.Backedge
 import Whitefoot.DescribeProof.MeasureTransfers
 
 /-!
@@ -79,12 +81,16 @@ example {σ : StateSetting} {st : State σ} {info : CallInfo σ} {a a' : Arrival
     (posts : PostconditionsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history))
     (invs : InvariantsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history)) :
     ∃ w, FromCall st info a a' result.held prior w ∧ CoversUnder σ (callContinuation σ st info) a' w ∧
+      (∃ u, KeepsInputs (callValued σ st info) u w ∧
+        CallWrites.Reached st u (rootContent st a') (CallWrites.PathAt st info u a.store)
+          (CallWrites.PathAt st info u a.store) (callWritten σ st info) ∧
+        CallWrites.Storing st (callWritten σ st info) info a a' u (callValued σ st info)) ∧
       ∀ c ∈ info.returnClauses, ∀ u ∈ c.1.readUses, ∀ b y, u.selection = some b →
         u.mapped (callReadMap σ st info).2 = some y → (callReadMap σ st info).2.length u.root = none →
         ∃ x ty, Holds1 (callContinuation σ st info) w y x ty ∧ typedHeld σ (.owned x) ty = true := by
-  obtain ⟨w, fromCall, raw, _, selections⟩ :=
+  obtain ⟨w, fromCall, raw, ⟨u, _, _, _, kept, _, reached, stored⟩, selections⟩ :=
     call_inputs laws wf formed input covered returned args res posts invs
-  exact ⟨w, fromCall, raw, selections⟩
+  exact ⟨w, fromCall, raw, ⟨u, kept, reached, stored⟩, selections⟩
 
 end MeasureContents
 
@@ -121,5 +127,47 @@ example {derives : State σ → Obligation → Bool} {h : HeaderInfo} {nexts : L
   obtain ⟨u, w, fromHeader, covered, summaries, kept, _⟩ :=
     header_inputs sound arrived apart accepted input available
   exact ⟨u, w, fromHeader, covered, summaries, kept⟩
+
+open HeaderPlaces
+
+-- A partial version at the actual input, before overlaying from the store.
+example {h : HeaderInfo} {nexts : List (State σ)} {s : State σ} {r old now : String}
+    {ty : σ.Ty} {x y : Owned} (arrived : ArrivesAtHeader σ st h nexts s a v)
+    (kept : h.keptByNexts st nexts = true) (part : h.takesPart r = true)
+    (first : st.rootVer r = some old) (last : s.rootVer r = some now) (type : st.tyOf old = some ty)
+    (start : contentValue (evalAll σ v st) old = some x)
+    (finish : contentValue (evalAll σ v s) now = some y) :
+    DiffersAt (namedAt σ (h.placesOf r) (st.projectionOf r).isSome ty)
+      (roomsAt σ (h.placesOf r) (st.projectionOf r).isSome ty) x y :=
+  header_input_differs arrived kept part first last type start finish
+
+end MeasureContents
+
+namespace MeasureContents
+
+open Kernel Kernel.StateProof
+
+-- The integer named by a mapped length is the size of this capture.
+example {I : ChapterInput} {st : State I.chapterSetting} {v : SValuation} {m : ReadMap}
+    {u : ReadUse} {b : Bool} {y : String} {S : Bool → Store} {target : I.chapterSetting.Ty}
+    {P : Bool → Owned → Prop} {base : RunBase} {es ks : List Place} {t : Term}
+    (wf : st.WellFormed = true) (sel : u.selection = some b) (mapped : u.mapped m = some y)
+    (len : u.term = .measure (.deref t) "len")
+    (legs : Mapped st v S m u.root (.range base es ks) target P) :
+    Holds1 st v y (.int 64 false (Int.ofNat es.length)) (I.chapterSetting.int 64 false) ∧
+      typedHeld I.chapterSetting (.owned (.int 64 false (Int.ofNat es.length)))
+        (I.chapterSetting.int 64 false) = true :=
+  mapped_length_typed wf sel mapped len legs
+
+-- A suffix uses its own index i and the original version uses j.
+example {σ : StateSetting} {ty : σ.Ty} {src : RangeSource} {base : Option Place}
+    {b d : RunBase} {es ks ps qs : List Place} {c : String} {w : Option Owned} {z x : Owned}
+    {i j : Nat} {q : Place} (laws : StateLaws σ) (projected : src.projection = some c)
+    (apart : placesApart es = true) (parentSlot : es[j]? = some q) (slot : ps[i]? = some q)
+    (typed : ReadBase σ ty w true)
+    (contents : src.contents base (some (.range b es ks)) (some (.range d ps qs)) w = some z)
+    (present : z.at? [i] = some x) :
+    w.bind (·.at? [j]) = some x ∧ ∃ el, σ.element ty = some el ∧ typedHeld σ (.owned x) el = true :=
+  projected_element_typed laws projected apart parentSlot slot typed contents present
 
 end MeasureContents
