@@ -91,7 +91,7 @@ theorem waiting_edge (H : Here R src m prior s f strand fn tree st inputs)
     cases bound
     obtain ⟨ht, sty, rty, typed, state, ref, rfl⟩ := one_binding (p := p) (x := x) (binder := binder) made
     have plain := (RootTypes.reads_rootless _ read).plain
-    let tag := fun (t : String) => s!"{f.point.pos}.0 {t}"
+    let tag := fun (t : String) => s!"{f.point.pos}.{(0 : Nat)} {t}"
     have guard_ : guardActs (R.params src) (R.stateParams src) (R.source src) fn f.point tree.stmt rd fuel
         (tag "guard") (tag "guard holds") = some gs := guarded
     rw [List.map_cons, List.map_nil, List.zipIdx_cons, handleReads] at read
