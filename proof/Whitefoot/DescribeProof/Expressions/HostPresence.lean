@@ -30,8 +30,9 @@ theorem host_operands_present (borrows : HostArgumentBorrowsPresent)
     (stores : initial = u ∨ ∃ q, DescribeProof.Took q acc ∧ SameOff q initial u) (E : Prop) :
     OperandsPresent (rowWalking H.base H.free H.reach site.ready site.found (H.straight site.ready site.found)
       H.writes E) (R.params src) (R.source src) names fuel ts initial := by
-  have present := borrows R w permits src env start received H.base H.free m prior H.so described
-    s f strand names fuel ts k u acc site
+  have present : PrefixBorrows strand.reach (R.params src) (R.source src) f.readAct names fuel ts k u acc :=
+    borrows R w permits src env start received H.base H.free m prior H.so described
+      s f strand names fuel ts k u acc site
   have replay : PrefixBorrows strand.reach (R.params src) (R.source src) f.readAct names fuel ts k initial acc := by
     rcases stores with rfl | ⟨q, took, off⟩
     · exact present
@@ -71,7 +72,7 @@ theorem instance_present (borrows : HostArgumentBorrowsPresent)
       (R.params src) (R.source src) names fuel (args.map (·.2)) initial := by
   by_cases host : HostArgumentControl c
   · exact host_operands_present borrows H described
-      (k := fun hs => fin ((args.map (·.1)).zip hs))
+      (k := fun hs => fin ((args.map Prod.fst).zip hs))
       ⟨ready, found, source, path, store, events, c, ran, host⟩ stores E
   refine arguments_present (fun walk => walk) args replay ?_
   intro xs t records done x p keys mem
