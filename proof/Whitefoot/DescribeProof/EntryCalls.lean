@@ -15,13 +15,13 @@ function of the source or an instance, and the symbolic code gives what the
 callee is given there (`row_begins`): at a continuation for a call, and among its
 starts for a start. A stage of a result list has the edges of its own expression
 alone (`CallEdges.symEdges_stage`), so there the edge the point goes on by
-(`CallEdges.point_edge`) has the call. No edge makes the marked call of a self-tail transfer (`no_transfer`).
+(`Formed.point_edge`) has the call. No edge makes the marked call of a self-tail transfer (`no_transfer`).
 -/
 
 namespace Kernel.DescribeProof.EntryCalls
 
 open CallEdges SourceStarts
-open _root_.Kernel.DescribeProof.Formed (edge_from found_fn point_edge)
+open _root_.Kernel.DescribeProof.Formed (edge_from edge_into found_fn point_edge)
 open RootTypes (Each letParts let_parts among among_prods few_kids one_among node_of found_prod stmt_derived)
 
 /-! ## The expression a row evaluates -/
