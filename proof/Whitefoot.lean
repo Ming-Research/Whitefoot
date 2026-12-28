@@ -1662,6 +1662,7 @@ import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.EntryRecords
 import Whitefoot.DescribeProof.HeaderCounters
 import Whitefoot.DescribeProof.RootsFrom
+import Whitefoot.DescribeProof.RootsOnce
 import Whitefoot.DescribeProof.FormalsApart
 import Whitefoot.DescribeProof.OwnWriteApart
 import Whitefoot.DescribeProof.CallWriteApart

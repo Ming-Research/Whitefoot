@@ -112,7 +112,7 @@ theorem written_above {callers : List (Frame P)} {fn' j' : Nat} {store₀ store 
   refine WritesUnder.shape_after edits cover.1.symm fun c hc =>
     checked.written_apart passed ht written c hc q hq z above (Nat.lt_of_not_le fun back => ?_)
   have eq : z.path = q.path := cover.2.eq_of_length (Nat.le_antisymm cover.2.length_le back)
-  exact Bool.false_ne_true (strict.symm.trans (ov_covers_iff.mpr ⟨cover.1.symm, by rw [eq]⟩))
+  exact Bool.false_ne_true (strict.symm.trans (ov_covers_iff.mpr ⟨cover.1.symm, by rw [eq]; exact List.prefix_refl _⟩))
 
 end CallWrites
 end Kernel

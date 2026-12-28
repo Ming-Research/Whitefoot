@@ -441,7 +441,7 @@ theorem older (laws : StateLaws σ) (wf : S.WellFormed = true) {act : Act σ} (f
       exact absurd rfl ne
     · exact ⟨u, (List.mem_filter.1 old).1⟩
   | atomic root ver ty site =>
-    obtain ⟨hknown, hroots⟩ := atomic_from S root ver ty site
+    obtain ⟨hknown, hroots, _⟩ := atomic_from S root ver ty site
     have gone : (S.known.filter (·.1 != root)).lookup root = none :=
       lookup_off _ fun e mem => by simpa using (List.mem_filter.1 mem).2
     have ne : r ≠ root := by

@@ -99,7 +99,7 @@ theorem meets {a b z : Place} (one : a.covers z = true) (two : b.covers z = true
   | true => rfl
   | false =>
     have self : z.overlaps z = true := overlaps_iff.2 (.inl (covers_self z))
-    exact absurd (self.symm.trans (ov_apart_of_covers meet one two)) Bool.true_ne_false
+    exact absurd ((ov_apart_of_covers meet one two).symm.trans self) Bool.false_ne_true
 
 /-! ## The parts replaced -/
 
@@ -314,14 +314,14 @@ private theorem same_selected {c : Held} {mode : Option RangeMode} {entry : Stor
     obtain ⟨el', hel', mem'⟩ := List.mem_flatMap.1 hu'
     obtain ⟨e, he, rfl⟩ := List.mem_map.1 mem
     obtain ⟨e', he', rfl⟩ := List.mem_map.1 mem'
-    rw [Option.mem_toList, Option.mem_def] at hel hel'
+    rw [Option.mem_toList] at hel hel'
     obtain rfl := Option.some.inj (hel.symm.trans hel')
     obtain ⟨i, hi⟩ := List.getElem?_of_mem he
     obtain ⟨j, hj⟩ := List.getElem?_of_mem he'
     by_cases eq : j = i
     · subst eq
       rw [Option.some.inj (hi.symm.trans hj)]
-    · exact absurd (meet.symm.trans (placesApart_get apart hj hi eq)) Bool.true_ne_false
+    · exact absurd ((placesApart_get apart hj hi eq).symm.trans meet) Bool.false_ne_true
 
 /-- Of values that have their types, a region of a parameter shows typed parts, whatever
 they were before. -/
