@@ -144,7 +144,7 @@ theorem call_lasts (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n 
     have straight := direct m0 before (List.suffix_refl _)
     have path := ih m0 older shorter (fun i rest sub' => direct i rest (sub'.trans (List.suffix_cons _ _))) fun i rest sub' => idle i rest (sub'.trans (List.suffix_cons _ _))
     have reach := newest_reached older
-    have now := (at'.steps start (path.onRun R) (good m0 reach) fun empty => by rw [below] at empty; cases empty).1
+    have now := (at'.steps (Realized.run_at.mpr start) (path.onRun R) (good m0 reach) fun empty => by rw [below] at empty; cases empty).1
     rcases call_goes good now reach step straight with deep | ⟨st, g, store, evs, out, h, pending, mode, frames, res⟩
     · exact above_snoc path step straight deep
     · rw [below] at frames
@@ -175,9 +175,9 @@ theorem call_returns (good : ∀ n, Reaches R.code R.env (Machine.start R.code) 
     have path := call_lasts good at' below start later m older shorter
       (fun i rest sub' => direct i rest (sub'.trans (List.suffix_cons _ _))) idle
     have goes : w.below = [] → m.ended = none := fun empty => by rw [below] at empty; cases empty
-    have now := (at'.steps start (path.onRun R) (good m reach) goes).1
+    have now := (at'.steps (Realized.run_at.mpr start) (path.onRun R) (good m reach) goes).1
     rcases call_goes good now reach step straight with deep | ⟨st, g, store, evs, out, h, pending, mode, frames, res⟩
-    · have still := (at'.steps start ((above_snoc path step straight deep).onRun R) last fun empty => by
+    · have still := (at'.steps (Realized.run_at.mpr start) ((above_snoc path step straight deep).onRun R) last fun empty => by
         rw [below] at empty; cases empty).1
       exact absurd acts (caller_waits last still below)
     · rw [below] at frames
