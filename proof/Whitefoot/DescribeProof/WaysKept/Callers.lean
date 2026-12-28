@@ -98,6 +98,40 @@ theorem quiet_through_return (h : DescribePremises w permits src env start recei
     quiet.trans (FrameSteps.row_quiet (R := w.realized src env start received) reachedEnd closing ran s other)
   exact ⟨quiet, allocated⟩
 
+/-- The caller's own activations survive a wait. An already absent
+activation below the caller cannot be allocated again. -/
+theorem waiting_heads {made atEnd : Machine SourcePt} {act : ActId} {x : String} {i : Nat}
+    {ts : List Place} {held : Held}
+    (invMade : Inv made) (invAfter : Inv atEnd) (path : StepHeads.Path made atEnd)
+    (allocated : Allocated made act)
+    (stays : ∀ {a : ActId}, a.1 = act.1 → a ∈ made.store.acts → a ∈ atEnd.store.acts)
+    (roots : ExitFacts.rootsOf ts held.support (ExitFacts.accessible act))
+    (valid : refValid atEnd.trace (.binding act x) = true)
+    (initial : lastBind made.trace (.binding act x) = some (i, ts, held.support))
+    (bound : lastBind atEnd.trace (.binding act x) = some (i, ts, held.support))
+    {z q : Place} (above : q.covers z = true)
+    (mem : (z ∈ ts ∧ q.path.length < z.path.length) ∨ z ∈ held.support.places) :
+    RowKept.SameHead (made.store.get? q) (atEnd.store.get? q) := by
+  have reaches := mem.elim (fun h => roots.1 z h.1) (roots.2 z)
+  have same : q.root = z.root := (ov_covers_iff.mp above).1.symm
+  by_cases live : StepHeads.Alive made atEnd z
+  · rcases mem with ⟨target, lt⟩ | support
+    · exact path.valid valid bound (OtherSteps.last_below initial) target live above lt
+    · exact path.support valid bound (OtherSteps.last_below initial) support live above
+  · -- The activation has ended before the call, and neither store has its bindings.
+    obtain ⟨a, name, at_, gone⟩ : ∃ a name, z.root = .binding a name ∧
+        ¬ (a ∈ made.store.acts ∧ a ∈ atEnd.store.acts) := by
+      apply Classical.byContradiction
+      intro none_
+      exact live fun a name at_ => Classical.byContradiction fun no => none_ ⟨a, name, at_, no⟩
+    rw [at_] at reaches
+    obtain ⟨on, le⟩ : a.1 = act.1 ∧ a.2 ≤ act.2 := reaches
+    have ended : a ∉ made.store.acts := fun old => gone ⟨old, stays on old⟩
+    have ended' : a ∉ atEnd.store.acts := fun now =>
+      (path.numbered a now).elim ended fun fresh => fresh (allocated_below allocated on le)
+    rw [unbound_none invMade (same.trans at_) ended, unbound_none invAfter (same.trans at_) ended']
+    exact .same _
+
 /-- From the machine `made` in which an activation called a function with a body
 to the machine `atEnd` in which the call ended, each value strictly above a place
 to which a reference the activation held refers keeps its head, where the
@@ -139,28 +173,10 @@ theorem called_heads (h : DescribePremises w permits src env start received)
     rw [Machine.afterRow_store]
     exact RowFormedStep.row_acts ran
   obtain ⟨i, _, bound, _⟩ := ExitHistory.recordedAt reachedMade _ _ _ root refers
-  have roots := StackOrder.targetsAt reachedMade root refers
-  have reaches := mem.elim (fun h => roots.1 z h.1) (roots.2 z)
-  have same : q.root = z.root := (ov_covers_iff.mp above).1.symm
-  by_cases live : StepHeads.Alive made (n.afterRow s last events') z
-  · rcases mem with ⟨target, lt⟩ | support
-    · exact path.valid valid ((quiet x).trans bound) (OtherSteps.last_below bound) target live above lt
-    · exact path.support valid ((quiet x).trans bound) (OtherSteps.last_below bound) support live above
-  · -- The activation has ended before the call, and neither store has its bindings.
-    obtain ⟨a, name, at_, gone⟩ : ∃ a name, z.root = .binding a name ∧
-        ¬ (a ∈ made.store.acts ∧ a ∈ (n.afterRow s last events').store.acts) := by
-      apply Classical.byContradiction
-      intro none_
-      exact live fun a name at_ => Classical.byContradiction fun no => none_ ⟨a, name, at_, no⟩
-    rw [at_] at reaches
-    obtain ⟨on, le⟩ : a.1 = act.1 ∧ a.2 ≤ act.2 := reaches
-    have ended : a ∉ made.store.acts := fun old => gone ⟨old, by
-      rw [acts]
-      exact called_live h free ex sub row before after ready.1 on old⟩
-    have ended' : a ∉ (n.afterRow s last events').store.acts := fun now =>
-      (path.numbered a now).elim ended fun fresh => fresh (allocated_below allocated on le)
-    rw [unbound_none invMade (same.trans at_) ended, unbound_none invAfter (same.trans at_) ended']
-    exact .same _
+  refine waiting_heads (held := held) invMade invAfter path allocated (fun {_} on old => ?_)
+    (StackOrder.targetsAt reachedMade root refers) valid bound ((quiet x).trans bound) above mem
+  rw [acts]
+  exact called_live h free ex sub row trivial before after ready.1 on old
 
 end Source
 

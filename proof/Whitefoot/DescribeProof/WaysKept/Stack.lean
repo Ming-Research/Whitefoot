@@ -270,17 +270,21 @@ section Source
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
   {w : Witness R} {permits : HostPermits}
 
+/-- Both a body call and a waiting host call keep the caller on the stack. -/
+def Suspends : Control SourcePt → Prop
+  | .call .. | .host _ _ true .. => True
+  | _ => False
+
 /-- An activation of the caller's strand that the store had when the caller
-called one with a body is in the store of a later machine that runs, before
+suspended is in the store of a later machine that runs, before
 which the caller executed no row again. -/
 theorem called_live (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     {ms prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
     (sub : prior <:+ ms) {s : StrandId}
     {act : ActId} {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt}
-    {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {entry resume : SourcePt}
-    {passed : List (String × Held)} {dests : List Place}
-    (row : CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume))
+    {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {c : Control SourcePt}
+    (row : CallRow R src prior s act made earlier g strand store events c) (suspended : Suspends c)
     {n : Machine SourcePt} {later : List (Machine SourcePt)} (before : (n :: later) <:+ prior)
     (after : earlier.length < later.length) (live : n.ended = none) {a : ActId} (mine : a.1 = act.1)
     (there : a ∈ made.store.acts) : a ∈ n.store.acts := by
@@ -330,7 +334,7 @@ theorem called_live (h : DescribePremises w permits src env start received)
       cases owed
     · rw [done] at finished
       cases finished
-  -- The machine after the row has the callee above it.
+  -- A body adds a frame. A host wait keeps the stack at the same depth.
   obtain ⟨n1, sub1, from_, step⟩ := next_machine (n :: later) made earlier exn inside
     (by simp only [List.length_cons]; omega)
   have running : n1.ended = none := RootsLive.runs_before exn live sub1
@@ -346,10 +350,28 @@ theorem called_live (h : DescribePremises w permits src env start received)
         rw [eq]
         show n'.strands = _
         rw [strands, Machine.afterRow_strands]
-      refine ⟨_, set_ (Strands.call_strands control) sid, ?_⟩
-      unfold stackActs
-      rw [← own]
-      exact List.suffix_cons _ _
+      cases c <;> try (solve | cases suspended)
+      case call =>
+        refine ⟨_, set_ (Strands.call_strands control) sid, ?_⟩
+        unfold stackActs
+        rw [← own]
+        exact List.suffix_cons _ _
+      case host fn args waits dest writes next =>
+        cases waits with
+        | false => cases suspended
+        | true =>
+          simp only [applyControl, ↓reduceIte] at control
+          split at control
+          · cases control
+          · cases control
+            refine ⟨{ strand with
+              frames := { g with point := next } :: callers
+              mode := .host ((made.afterRow s store events).counts g.origin).hostCalls dest writes next none },
+              set_ ?_ sid, ?_⟩
+            · rw [Strands.setStrand_strands, Machine.emit_strands, Strands.setCounts_strands]
+            · unfold stackActs
+              rw [← own]
+              exact List.suffix_refl _
     · obtain ⟨Y, found', kept⟩ := step_acts reach step running found
       by_cases stays : n1.strand? s = some strand
       · refine ⟨strand, stays, ?_⟩

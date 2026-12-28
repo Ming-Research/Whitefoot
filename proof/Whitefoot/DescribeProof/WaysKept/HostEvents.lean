@@ -164,4 +164,44 @@ theorem host_quiet {R : Reader} {src : SourceProgram} {env : Env} {start : Entry
     obtain ⟨_, _, _, _, rfl, _⟩ := host_pair_typed fit hx
     rfl
 
+open FrameStep ReadyArrivalsProof
+
+/-- The production of a delayed result is itself a machine of the
+execution. Include all intervening steps, even those of other strands. -/
+theorem delayed_heads {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    {received : start.Formed} {w : Witness R} {permits : HostPermits}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {ms prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
+    {now : Machine SourcePt} (within : (now :: prior) <:+ ms)
+    {act : ActId} {made last : Machine SourcePt}
+    {earlier later : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {fn : HostFn} {args : List Owned}
+    {dest : Place} {writes : List Place} {next : SourcePt}
+    (row : CallRow R src prior s act made earlier g strand store events (.host fn args true dest writes next))
+    (before : (last :: later) <:+ prior) (after : earlier.length < later.length)
+    {x : String} {held : Held}
+    (root : made.store.root? (.binding act x) = some held)
+    (valid : refValid last.trace (.binding act x) = true) : HeadsKept made.store last.store held := by
+  intro z d above hz
+  have refers := held_targets (h := held) (z := z) (List.mem_append.mpr (hz.imp_left And.left))
+  have sub := (List.suffix_cons now prior).trans within
+  have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
+  have reached := (owned_reached h free reach).1
+  obtain ⟨i, _, bound, _⟩ := ExitHistory.recordedAt reached _ _ _ root refers
+  have calls : (Control.host fn args true dest writes next).Calls := trivial
+  obtain ⟨quiet, allocated⟩ := called_quiet h free ex sub calls row before after
+  have inv := inv_reaches reach (inv_start (R.started src start received))
+  have exLast := execution_suffix ms last later ex (before.trans sub)
+  have invLast := inv_reaches (newest_reached exLast) (inv_start (R.started src start received))
+  have path : StepHeads.Path made last := by
+    refine StepHeads.reaches_path (suffix_reaches (earlier := earlier) later last exLast ?_) inv
+    exact List.suffix_of_suffix_length_le row.before before (Nat.succ_le_succ after.le)
+  obtain ⟨_, _, _, step⟩ := next_machine ms last later ex (before.trans sub)
+    (Nat.lt_of_le_of_lt before.length_le (Nat.lt_of_lt_of_le (Nat.lt_succ_self _) within.length_le))
+  exact waiting_heads (held := held) inv invLast path allocated
+    (fun {_} on old => called_live h free ex sub row trivial before after (running_of_stepAt step) on old)
+    (StackOrder.targetsAt reached root refers) valid bound ((quiet x).trans bound) above
+    (hz.imp_left fun ⟨mem, ne⟩ => ⟨mem, covers_lt above ne⟩)
+
 end Kernel.WaysKept
