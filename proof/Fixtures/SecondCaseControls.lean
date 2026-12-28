@@ -70,26 +70,32 @@ def afterReturn (z : Option Int) : Option (Option Owned × Bool) := do
 
 /-! ## A valuation given another value -/
 
-def otherValue (v : SValuation) : SValuation :=
-  { v with base := fun n => (v.base n).map fun _ => .int 64 false 4999
-           own := fun n => (v.own n).map fun _ => .owned (.int 64 false 4999) }
+/-- The integers of a valuation, each replaced by one `change` gives. -/
+def withValues (change : Int → Int) (v : SValuation) : SValuation :=
+  let int : Owned → Owned
+    | .int 64 false z => .int 64 false (change z)
+    | o => o
+  { v with base := fun n => (v.base n).map int
+           own := fun n => (v.own n).map fun
+             | .owned o => .owned (int o)
+             | h => h }
 
-/-- The edge from the node that computes `fill`'s sum, with the values of the
-versions it makes changed by `change`. -/
-def edgeUnder (change : SValuation → SValuation) : Option Bool := do
+/-- The evidence after the node that computes `fill`'s sum, where the valuation
+of its activation there gives other values to the operands. The store and the
+machines are those of the execution, so the sum the edge computes is not the
+one the next machine holds. -/
+def afterValues (change : Int → Int) : Option Bool := do
   let k ← atNode (1, 2)
   let m ← (nextMachines secondCaseLowered inputs k.current).head?
-  let (id, f) ← (readyOf m).head?
-  let a ← reading.readAt (recordsAt k m) id f m
-  let pt ← secondCasePointOf f.point
-  let t ← k.trails.find? fun t => decide (t.act = f.act)
-  let q ← (sourcePath t.wit.last (sourcePoint pt)).head?
-  let w ← edgeWitness a t.act (resultAt k.current id) t.wit q
-  return (edgesTo (change (witnessValuation secondCaseSource a t.act q w)) t.body t.act m none
-    (route t.stand.point 8 (SPt.of q)) t.stand).isSome
+  let (_, f) ← (readyOf k.current).head?
+  let trails := k.trails.map fun t =>
+    if decide (t.act = f.act) then
+      { t with stand := { t.stand with value := withValues change t.stand.value } }
+    else t
+  return passes { k with trails } k.current m
 
-#guard edgeUnder id == some true
-#guard edgeUnder otherValue == some false
+#guard afterValues id == some true
+#guard afterValues (· + 5) == some false
 
 /-! ## An entry whose requirement does not hold -/
 
