@@ -359,13 +359,11 @@ theorem guardedStatesTyped : GuardedStatesTyped := by
       have no : ((header.held primary).any fun i =>
           n.strands.any fun x => x.id != st.id && x.holding.contains i) = false := by
         rw [strands, List.any_eq_false]
-        intro i hi
-        rw [List.any_eq_false]
-        intro y hy
-        rw [ExitOthers.strand_id look]
-        by_cases eq : y.id = s
-        · simp [eq]
-        · simp [alone y hy eq i hi]
+        intro i hi busy
+        obtain ⟨y, hy, hit⟩ := List.any_eq_true.mp busy
+        rw [ExitOthers.strand_id look] at hit
+        obtain ⟨other, holds⟩ := Bool.and_eq_true_iff.mp hit
+        exact alone y hy (by simpa using other) i hi (by simpa using holds)
       unfold guardStateFit at fit
       simp only [owes, mode, words, List.getElem?_nil, Option.isSome_none, no, Bool.false_or] at fit
       split at fit
