@@ -91,6 +91,35 @@ example : ¬ Reader.OpenedAs (sharedType carriedType) opens "Shared" := by
   intro agree
   exact absurd (agree "state" "version" (MT.owned (.int 8 false)) "guard" List.mem_cons_self) (by decide +kernel)
 
+/-! A counterexample to quantifying over all opening acts for one
+object. These are the state types of the primary and last bindings of
+`StatesBesideTesting.inOrder`. This checks the local obligation, without
+assuming that the fixture is a source execution satisfying EveryDescribed. -/
+
+private def bindingType : MT → Option String
+  | .owned (.int 64 false) => some "u64"
+  | .owned (.int 8 false) => some "u8"
+  | _ => none
+
+private def pairOpens : List (Act carryingSetting) :=
+  [.atomic "v" "work" (MT.owned (.int 64 false)) "main",
+   .atomic "w" "other" (MT.owned (.int 8 false)) "beside"]
+
+example : bindingType (MT.owned (.int 64 false)) = some "u64" ∧
+    bindingType (MT.owned (.int 8 false)) = some "u8" ∧
+    ¬ Reader.OpenedAs bindingType pairOpens "u64" := by
+  refine ⟨rfl, rfl, fun agree => ?_⟩
+  have wrong := agree "w" "other" (MT.owned (.int 8 false)) "beside"
+    (List.mem_cons_of_mem _ List.mem_cons_self)
+  cases wrong
+
+/-- Even when both states are well typed, applying the second opening's
+type to the primary state, as GuardedStates requires, fails. -/
+example : typedHeld carryingSetting (.owned (.int 64 false 0)) (MT.owned (.int 64 false)) = true ∧
+    typedHeld carryingSetting (.owned (.int 8 false 3)) (MT.owned (.int 8 false)) = true ∧
+    typedHeld carryingSetting (.owned (.int 64 false 0)) (MT.owned (.int 8 false)) = false := by
+  decide +kernel
+
 /-- A result slot has no declared handle binding. The event must give
 the type of the value in the symbolic state at creation. -/
 def made : State carryingSetting :=
