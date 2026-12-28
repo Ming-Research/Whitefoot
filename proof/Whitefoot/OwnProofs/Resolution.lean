@@ -308,7 +308,7 @@ theorem ref_ready {e : Ev Ty} (clean : (evStep c a e).2 = []) (mem : p ∈ e.ref
     simp only [evStep] at clean
     split at clean
     · contradiction
-    · refine call (ws := ws) (d := none) ?_ (written mem)
+    · refine call (ws := ws) (d := []) ?_ (written mem)
       split at clean
       · simp at clean
       · exact clean

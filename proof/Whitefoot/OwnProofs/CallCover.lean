@@ -378,6 +378,30 @@ theorem PassesArgs.noMeasure_at {prog : OwnProgram Ty} {e : Ev Ty} {cb : Body Ty
     (mem : l ∈ resolve a p) : l.throughMeasure = false :=
   Bool.eq_false_iff.mpr (List.any_eq_false.mp (h.noMeasure clean actual param written) l mem)
 
+omit [DecidableEq Ty] in
+/-- An argument for a parameter the callee's row writes enters no frozen
+object's value [TYPE-2, SHARE-1]. -/
+theorem PassesArgs.noContent_at {prog : OwnProgram Ty} {e : Ev Ty} {cb : Body Ty} {args : List (Arg Ty)} {off i : Nat}
+    {a : AState Ty} {p : RPlace Ty} {x : String} {t : Ty} {mode : BindMode} {l : Loc Ty}
+    (h : PassesArgs prog e cb args off) (clean : writesFrozen prog a e = false) (actual : args[i]? = some (.ref p))
+    (param : cb.params[i + off]? = some (x, t, mode)) (written : cb.writesParam x = true)
+    (mem : l ∈ resolve a p) : l.throughContent = false := by
+  have idx : i < args.length := (List.getElem?_eq_some_iff.mp actual).1
+  suffices none_ : (resolve a p).any Loc.throughContent = false from
+    Bool.eq_false_iff.mpr (List.any_eq_false.mp none_ l mem)
+  cases through : (resolve a p).any Loc.throughContent with
+  | false => rfl
+  | true =>
+    exfalso
+    rcases h with ⟨f, ws, dest, tail, rfl, rfl, body⟩ | ⟨q, f, ws, rfl, rfl, body⟩
+    · simp only [Nat.add_zero] at param
+      simp only [writesFrozen, List.any_eq_false, List.mem_range] at clean
+      have here := clean i idx
+      simp [actual, body, param, written, through] at here
+    · simp only [writesFrozen, Bool.or_eq_false_iff] at clean
+      have here := List.any_eq_false.mp clean.2 i (List.mem_range.mpr idx)
+      simp [actual, body, param, written, through] at here
+
 /-- At a realized call or update of callee `cb`, the reference parameter at
 position `k` of `cb` takes at its entry binding a reference to what its
 argument's place `p` selects in the store the row leaves, one of the
