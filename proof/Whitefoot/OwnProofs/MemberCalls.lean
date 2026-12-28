@@ -136,17 +136,25 @@ theorem same_joinOne (dest : Place) (next : P) (here : f.readAct = f.act) :
   have child := congrArg (fun p => f.children.find? p) test
   simp only [control, applyControl, own]
   split <;> split
-  · rename_i i hi j hj
+  · rename_i i hi _ j hj
     have eq := Option.some.inj (hi.symm.trans (child.trans hj))
     subst j
     have new := ordinary_head n { f with children := f.children.filter (· != i) } rest here
     simp only [projectStep, project_set, strand, new]
     rfl
-  · rename_i i hi hj
+  · rename_i hi _ hj
     cases hi.symm.trans (child.trans hj)
-  · rename_i hi j hj
+  · rename_i hi _ _ hj
     cases hi.symm.trans (child.trans hj)
   · rfl
+
+private theorem project_if {p : Prop} [Decidable p] {x y : StrandStep P}
+    {a b : StrandStep (Point P)}
+    (yes : a = projectStep clock n x) (no : b = projectStep clock n y) :
+    (if p then a else b) = projectStep clock n (if p then x else y) := by
+  split
+  · exact yes
+  · exact no
 
 theorem same_tail (entry : P) (args : List (String × Held)) (rel : List (Place × (Owned → List ObjId)))
     (here : f.readAct = f.act)
@@ -160,9 +168,9 @@ theorem same_tail (entry : P) (args : List (String × Held)) (rel : List (Place 
   have emit := project_emit clock n { m with store := bindArgs m.store a args } st.id (bindEvents a args)
   unfold a at new emit
   simp only [control, applyControl, own, Strand.reached, Strand.writes, strand_reach]
-  split
+  apply project_if
   · rfl
-  · split
+  · apply project_if
     · rfl
     · simp only [projectStep, project_set, project_counts, strand, new]
       rw [← emit]
@@ -175,11 +183,13 @@ theorem same_scopeExit (ends : List String) (rel : List (Place × (Owned → Lis
   obtain ⟨rfl, rfl⟩ := List.cons.inj (shape.symm.trans (ordinary_head n f rest here))
   have new := ordinary_head n { f with point := next } rest there
   simp only [control, applyControl, own, Strand.reached, Strand.writes, strand_reach]
-  split
-  · split
-    · simp only [projectStep, project_set, strand, new]
+  apply project_if
+  · cases (ends.map (Root.binding f.act)).isEmpty with
+    | true =>
+      simp only [↓reduceIte, projectStep, project_set, strand, new]
       rfl
-    · simp only [projectStep, project_set, project_emit, strand, new]
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte, projectStep, project_set, project_emit, strand, new]
       rfl
   · rfl
 
@@ -215,6 +225,43 @@ theorem same_endExecution (fn : HostFn) (args : List Owned) (status : Held) (des
     simp only [Bool.false_eq_true, ↓reduceIte, projectStep, project_counts]
     rw [← emit]
     rfl
+
+theorem same_host (fn : HostFn) (args : List Owned) (waits : Bool) (dest : Place)
+    (writes : List Place) (next : P) (here : f.readAct = f.act)
+    (there : ({ f with point := next } : Frame P).readAct = f.act) :
+    SameControl clock n env m st f rest (.host fn args waits dest writes next) accs eff := by
+  intro g gs shape
+  obtain ⟨rfl, rfl⟩ := List.cons.inj (shape.symm.trans (ordinary_head n f rest here))
+  have new := ordinary_head n { f with point := next } rest there
+  let k := (m.counts f.origin).hostCalls
+  let u := m.setCounts f.origin { m.counts f.origin with hostCalls := k + 1 }
+  have counted : (projected m).setCounts f.origin { m.counts f.origin with hostCalls := k + 1 } =
+      projected u := rfl
+  simp only [control, applyControl, own, show (mapped st).id = st.id from rfl,
+    show (mapped st).writes = st.writes from rfl, show (mapped st).reached = st.reached from rfl,
+    show (mapped st).member = st.member from rfl, show (projected m).counts = m.counts from rfl,
+    show (environment clock env).inputs = env.inputs from rfl, counted, project_emit, project_pairs]
+  cases waits with
+  | true =>
+    cases st.member with
+    | true => rfl
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte, projectStep, project_set, strand, new]
+      rfl
+  | false =>
+    let v := env.inputs.hostOutcome f.origin k
+    let ws := (writes.map st.reached).zip (env.inputs.hostWrites f.origin k)
+    generalize writePairs (u.emit st.id [.hostNow fn args k v (ws.map Prod.snd) accs])
+      st.id st.writes ws = out
+    cases out with
+    | error => rfl
+    | ok w =>
+      simp only [Bool.false_eq_true, ↓reduceIte, Except.map, project_write]
+      cases lifecycleWrite w st.id st.writes (st.reached dest) v with
+      | error => rfl
+      | ok z =>
+        simp only [Except.map, projectStep, project_set, strand, new]
+        rfl
 
 end Ordinary
 
