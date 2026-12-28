@@ -188,7 +188,7 @@ def RecordedAt (R : SeqRun C P Ty) (runs : Nat → String → Option Bool) (u : 
 
 /-- A reference argument selects the kind of run recorded for its parameter,
 whether the call returns here or replaces its frame. -/
-private theorem argument_kind (d : RowWhole C P Ty)
+theorem argument_kind (d : RowWhole C P Ty)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (formed : referencesFormed d.R.prog runs start = true)
     (after : HeldSo d.b (runs d.fn) d.store d.f.act)
@@ -429,6 +429,35 @@ theorem kind_admits {tc : TypeCells T} (law : LawfulCells tc) {κ : Kind T} {o :
 
 end Kinds
 
+/-- The table is correct before the caller runs its row. -/
+theorem held_before {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
+    {runs : Nat → String → Option Bool} (named : programPlacesNamed R.tc R.pr R.prog = true)
+    (counted : Counted R)
+    (formed : referencesFormed R.prog runs (Code.entryStart (P := P) R.code).args = true)
+    {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
+    (reach : R.Reached m) (live : m.ended = none) (found : m.strand? s = some st)
+    (stack : st.frames = f :: callers) :
+    ∀ fn j b, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → HeldSo b (runs fn) m.store f.act := by
+  have tracked : RecordedAt R runs m.store m.trace f := by
+    have ready := FrameSteps.ready (referenceTracking R runs named formed counted) reach live
+      (List.mem_of_find?_eq_some found)
+    unfold FrameSteps.Ready at ready
+    split at ready
+    · rw [stack] at ready
+      simp only [FrameSteps.Stack] at ready
+      exact ready.1.2.2
+    · have ready := ready.2.2
+      rw [stack] at ready
+      exact ready
+    · have ready := ready.2.2
+      rw [stack] at ready
+      exact ready
+    · have ready := ready.2
+      rw [stack] at ready
+      simp only [FrameSteps.Stack] at ready
+      exact ready.1.2.2
+  exact fun fn j b point body => (tracked fn j b point body).held (ExitHistory.recordedAt reach)
+
 end ReferenceKinds
 
 open ReferenceKinds CutRow in
@@ -447,25 +476,7 @@ theorem referencesKinded {C P Ty : Type} [Code C P] [PointReading P] [DecidableE
   have counts : ReferenceKinds.Counted R.run :=
     fun u at_ => counted u (Realized.run_at.mp at_)
   have reach := reached m reach
-  have tracked : RecordedAt R.run runs m.store m.trace f := by
-    have ready := FrameSteps.ready (referenceTracking R.run runs named formed counts) reach live
-      (List.mem_of_find?_eq_some found)
-    unfold FrameSteps.Ready at ready
-    split at ready
-    · rw [stack] at ready
-      simp only [FrameSteps.Stack] at ready
-      exact ready.1.2.2
-    · have ready := ready.2.2
-      rw [stack] at ready
-      exact ready
-    · have ready := ready.2.2
-      rw [stack] at ready
-      exact ready
-    · have ready := ready.2
-      rw [stack] at ready
-      simp only [FrameSteps.Stack] at ready
-      exact ready.1.2.2
-  have held := (tracked fn j b point body).held (ExitHistory.recordedAt reach)
+  have held := held_before (R := R.run) named counts formed reach live found stack fn j b point body
   have law : LawfulCells R.tc := reach.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2
   refine ⟨?_, ?_⟩
   · intro x κ h sel kind ref get hs
