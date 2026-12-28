@@ -33,11 +33,6 @@ theorem HeadsKept.along (heads : HeadsKept s t h) {q d : Place} (along : LiesAlo
     exact off.elim (fun no => no mem) (fun ne => ne (covers_antisymm above over))
   · exact heads b.toPlace d (ov_covers_trans above over) (.inr (List.mem_append_left _ List.mem_cons_self))
 
-/-- In particular, every tag the type steps read on the way is unchanged. -/
-theorem HeadsKept.tags (heads : HeadsKept s t h) (z : Place) (mem : z ∈ heldPlaces h)
-    (d : Place) (above : d.covers z = true) (ne : d ≠ z) : tagAt t d = tagAt s d :=
-  StepHeads.head_tag (heads z d above (.inl ⟨mem, ne⟩))
-
 /-- What the two walks compare at each place before taking a step. -/
 theorem head_eq {d : Place} (same : RowKept.SameHead (s.get? d) (t.get? d)) :
     (ownedAt t d).map (fun w => (w.tag?, w.partCount)) =

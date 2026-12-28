@@ -240,12 +240,5 @@ theorem Path.support (path : Path m n) {r : Root} {i : Nat} {ts : List Place} {b
   obtain ⟨ev, is, hit⟩ := ends
   simp [at_, is, hit] at here
 
-/-- The tag of the value at a place is part of its head. -/
-theorem head_tag {s t : Store} {q : Place} (h : SameHead (s.get? q) (t.get? q)) : tagAt t q = tagAt s q := by
-  unfold tagAt ownedAt
-  generalize s.get? q = x at h ⊢
-  generalize t.get? q = y at h ⊢
-  cases h <;> rfl
-
 end StepHeads
 end Kernel

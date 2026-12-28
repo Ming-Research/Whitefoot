@@ -250,14 +250,6 @@ theorem selected_same_from {s t : Store} {idx : String → Option Int} {ty : σ.
             exact under _ _ _ (.range b es ks i rest z el q' hz (of_guard_some hu) he at_) found
           | inr _ => cases found
 
-theorem selected_same {s t : Store} {idx : String → Option Int} {ty : σ.Ty} {h : Held} {path : SPath} {q : Place}
-    (found : selectedPlace σ s idx ty h path = some q)
-    (same : ∀ (p : Place) (el tp : σ.Ty) (tail : SPath) (w : Owned) (r : Path), ownedAt s p = some w →
-      walkPath σ idx w el tail = some (r, tp) → q = p.below r → tail ≠ [] →
-        ∃ w', ownedAt t p = some w' ∧ walkPath σ idx w' el tail = some (r, tp)) :
-    selectedPlace σ t idx ty h path = some q := by
-  exact selected_same_from found fun p el tp tail w r _ => same p el tp tail w r
-
 /-! ## The target a held reference has in two stores -/
 
 /-- The place is at or above one the reference refers to, or at or above the place its
