@@ -1,6 +1,6 @@
 import Whitefoot.ConcurrencyProof.HeldLive
 import Whitefoot.ConcurrencyProof.StrandSteps
-import Whitefoot.OwnProofs.CountSteps
+import Whitefoot.OwnProofs.Arrivals
 import Whitefoot.OwnProofs.ReturnStep
 import Whitefoot.OwnProofs.SharesReached
 import Whitefoot.OwnProofs.WaitingAbove
@@ -19,7 +19,7 @@ begin names an object at the type it was created with (`HandleTypes.begin_typed`
 and the states of the objects fit their types where a guard or a row reads
 them, which is a premise (`StateContentsFit`). The type of a begin's object at
 a machine rests on the types of the handles the machine holds, which the count
-carries from the machines before it (`CountSteps.trailed`). The count and the life of the objects need one
+carries from the machines before it (`CountSteps.trailed`, `begins_typed`). The count and the life of the objects need one
 induction. Each of these two facts at a machine rests on the
 other at the machines before it: the count reads that such an object lives
 (`Realized.Reached`), and such an object lives because its statement is one of
@@ -55,31 +55,6 @@ private theorem agreed (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandl
   have run := allAgree_of_agreeing returnAgrees R m reach
   exact ⟨run, (CountSteps.counted keeps bare exits starts reach run).elim StrandCount.Count.counted fun h => h.2.1⟩
 
-/-- At a machine each before which is reached, a begin names an object some
-creation made, at each type a creation on a path to the machine made it with. -/
-private theorem begins (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true)
-    (keeps : RowsKeepHandles R) (quiet : HostValuesHoldNoHandle R) (exits : ExitsWalkTheirType R)
-    (starts : StartsWalkTheirType R) {m : Machine P} (bare : R.ReachedWith (fun _ => True) m)
-    (passed : ∀ u src, Reaches R.code R.env (Machine.start R.code) u → stepAt R.code R.env u src = some m →
-      R.Reached u) (live : m.ended = none) (st : Strand P) (mem : st ∈ m.strands) (f : Frame P) (after : Store)
-    (o : ObjId) (cap : beginCapture R.code m st = some (f, after, o)) :
-    m.walks.any (·.1 == o) = true ∧ ∀ t, CreatedAs R.code R.env R.prog R.nodeOf m o t →
-      beginAtType R.tc R.prog R.nodeOf st.frames f after o t = true := by
-  have typed : ∀ {H : List (ObjId × Ty)}, HandleTypes.Trail R m H →
-      ∃ u, (o, u) ∈ H ∧ beginAtType R.tc R.prog R.nodeOf st.frames f after o u = true := fun trail =>
-    have count := CountSteps.trailed rows plain keeps quiet exits starts (allAgree_of_agreeing returnAgrees R) bare
-      trail passed live
-    HandleTypes.begin_typed (rows m) bare count.registry (trail.once bare.1) (count.typed _ rfl) mem live cap
-  refine ⟨?_, fun t created => ?_⟩
-  · obtain ⟨H, trail⟩ := HandleTypes.Trail.of_reaches bare.2.2.1
-    obtain ⟨u, listed, _⟩ := typed trail
-    obtain ⟨w, walk⟩ := (trail.walked bare.1).1 o u listed
-    exact List.any_eq_true.mpr ⟨_, walk, beq_self_eq_true o⟩
-  · obtain ⟨H, trail, listed⟩ := HandleTypes.Trail.of_created bare.2.2.1 created
-    obtain ⟨u, listed', fits⟩ := typed trail
-    rw [trail.once bare.1 o t u listed listed']
-    exact fits
-
 private theorem facts (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
     (holds : FrameAnswersThroughout R.code R.env R.tc R.pr R.nodeOf R.val)
     (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)
@@ -95,17 +70,25 @@ private theorem facts (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.no
   | succ n ih =>
     intro m reach below
     have bare : R.ReachedWith (fun _ => True) m := ⟨real, holds, reach, constants, fun _ _ _ => trivial⟩
-    have outside := outsideState_of_unheld (beginsUnheld_of_waits waiting bare) bare
-    have passed : ∀ (u : Machine P) (src : StepSource), Reaches R.code R.env (Machine.start R.code) u →
-        stepAt R.code R.env u src = some m → u.taken < n ∧ R.Reached u := fun u src before last =>
-      have less : u.taken < n := Nat.lt_of_lt_of_le (StrandSteps.taken_lt before last) (Nat.le_of_lt_succ below)
-      ⟨less, real, holds, before, constants, fun w start path =>
-        ih w start (Nat.lt_of_le_of_lt (grows path start) less)⟩
-    refine ⟨?_, outside, contents m reach,
-      begins rows plain keeps quiet exits starts bare fun u src before last => (passed u src before last).2⟩
+    have passed : ∀ (u v : Machine P) (src : StepSource), Reaches R.code R.env (Machine.start R.code) u →
+        stepAt R.code R.env u src = some v → Reaches R.code R.env v m → u.taken < n ∧ R.Reached u :=
+      fun u v src start step rest =>
+        have less : u.taken < n := Nat.lt_of_lt_of_le (StrandSteps.taken_lt start step)
+          (Nat.le_trans (grows rest (start.tail step)) (Nat.le_of_lt_succ below))
+        ⟨less, real, holds, start, constants, fun w first path =>
+          ih w first (Nat.lt_of_le_of_lt (grows path first) less)⟩
+    have past : CountSteps.EvidenceBefore R m := fun u v src start step rest =>
+      have here := (passed u v src start step rest).2
+      ⟨here, allAgree_of_agreeing returnAgrees R u here, keeps u, exits u, quiet u, starts u⟩
+    have point : R.nodeOf (Code.entry R.code) = some (0, 0) := real.2.2.2.2.2.2.2.2.2.1
+    have formed : namesFormed R.prog = true := real.2.2.2.2.2.2.2.2.1
+    obtain ⟨b, body, _⟩ := StartState.entry_body real
+    refine ⟨?_, outsideState_of_unheld (beginsUnheld_of_waits waiting bare) bare, contents m reach,
+      begins_typed (StartState.realized real) point formed ⟨b, body⟩ (CountRows.cells_lawful bare) plain past
+        (fun u _ _ _ _ _ => rows u) (rows m) bare⟩
     rcases reach.last with rfl | ⟨u, src, before, last⟩
     · exact HeldLive.All.initial R.code
-    · obtain ⟨less, here⟩ := passed u src before last
+    · obtain ⟨less, here⟩ := passed u m src before last (.refl _)
       exact HeldLive.All.step (ih u before less).statementsLive (OtherStep.Inv.path before (OtherStep.Inv.start R.code))
         (agreed keeps quiet exits starts here).2 last
 

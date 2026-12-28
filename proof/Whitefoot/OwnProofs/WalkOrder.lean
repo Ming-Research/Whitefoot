@@ -335,11 +335,24 @@ private theorem control_walks {env : Env} {st : Strand P} {f : Frame P} {callers
       simp [Machine.setCounts, emit_walks]
   all_goals simp [Control.realizable, Control.concurrent] at hc
 
+/-- A row of a realized run ends with a control the model realizes. -/
+theorem row_controls {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+    (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) {s : StrandId} {st : Strand P}
+    {f : Frame P} {store : Store} {es : List RowEvent} {ctl : Control P}
+    (hrun : RunningFrame R.code R.env m s st f)
+    (hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store es ctl) :
+    (ctl.realizable || ctl.concurrent) = true := by
+  obtain ⟨fn, j, _, hrz⟩ := realizes_at hreal hrun
+  rw [hex] at hrz
+  exact stepRealizes_controls hrz
+
 /-- A strand's step adds the walk of the object its row creates to the walks
-recorded, and no other walk. -/
-theorem step_walks {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
-    (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+recorded, and no other walk. Only the row the step runs is read. -/
+theorem step_walks {C Ty : Type} [Code C P] {R : Realized C P Ty}
     (hrm : Reaches R.code R.env (Machine.start R.code) m) {s : StrandId}
+    (controls : ∀ st f store es ctl, RunningFrame R.code R.env m s st f →
+      execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store es ctl →
+      (ctl.realizable || ctl.concurrent) = true)
     (hstep : stepBy R.code R.env m s = some m') :
     (m'.walks = m.walks ∧ ∀ st f store es k w v d n, RunningFrame R.code R.env m s st f →
       execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] ≠ .ok store es (.create k w v d n)) ∨
@@ -384,13 +397,11 @@ theorem step_walks {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P T
       | nil => simp [hfr] at hss
       | cons f callers =>
         have hrun : RunningFrame R.code R.env m s st f := ⟨hrm, hend, hs, hp, hmode, callers, hfr⟩
-        obtain ⟨fn, j, _, hrz⟩ := realizes_at hreal hrun
         cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, hex] at hss
         | ok store evs ctl =>
-          rw [hex] at hrz
           simp only [hfr, hex] at hss
-          have walks := control_walks (stepRealizes_controls hrz) hss
+          have walks := control_walks (controls st f store evs ctl hrun hex) hss
           rw [claims_walks, emit_walks] at walks
           by_cases creates : ∃ k w v d n, ctl = .create k w v d n
           · obtain ⟨k, w, v, d, n, rfl⟩ := creates
@@ -496,7 +507,7 @@ theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
     exact oldRecord hw
   rename_i s
   change stepBy R.code R.env m s = some m' at hstep
-  rcases step_walks hreal hrm hstep with ⟨same, _⟩ | ⟨st, f, store, evs, k, walk, v, d, n, hrun, hex, added⟩
+  rcases step_walks hrm (fun _ _ _ _ _ run res => row_controls hreal run res) hstep with ⟨same, _⟩ | ⟨st, f, store, evs, k, walk, v, d, n, hrun, hex, added⟩
   · rw [same] at hw
     exact oldRecord hw
   · rw [added] at hw
