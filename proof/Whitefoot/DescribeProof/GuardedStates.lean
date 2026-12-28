@@ -315,7 +315,8 @@ theorem all_live {w : Witness R} {permits : HostPermits} :
 /-- Each object a statement names is a shared one at the row that began the
 statement. Chapter 7's evidence of that row gives a declared type for each object
 (`ContentsFit.beginType`) and not its kind, which it asks only where a guard is
-evaluated (`guardStateFit`). So this is an input here, of rows already executed. -/
+evaluated (`guardStateFit`). So this is an input here, of rows already executed:
+#1225 owes it, with the kinds of the handles the rows keep (`RowsKeepHandleTypes`). -/
 def BeginsShared (src : SourceProgram) (start : EntryStart) (received : start.Formed)
     (prior : List (Machine SourcePt)) : Prop :=
   ∀ made earlier, (made :: earlier) <:+ prior → ∀ x g callers store evs o hd next,

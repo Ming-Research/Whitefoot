@@ -160,9 +160,10 @@ def RowSite.NamesState (d : RowSite P T) (holding : List ObjId) (y : String) : P
 
 /-- An access a row makes in the store `u` after the records `prior` is the
 node's access `sa`: at a place one of its locations selects, its written place
-as resolved then. -/
+as resolved then. Only an access of a
+cell's word is a claim [SHARE-3]. -/
 def Makes (d : RowSite P T) (u : Store) (prior : List RowEvent) (a : Access) (sa : SAccess T) : Prop :=
-  a.claim = false ∧ accessMatches d.tc d.val d.entry u d.f.act [a.place] a sa = true ∧
+  (a.claim = true → sa.isWord = true) ∧ accessMatches d.tc d.val d.entry u d.f.act [a.place] a sa = true ∧
     accessHeld d.context d.val d.entry u (d.types u) d.f.act prior a sa = true
 
 /-- From the row `row` in the store `s` after the records `prior`, a row has
