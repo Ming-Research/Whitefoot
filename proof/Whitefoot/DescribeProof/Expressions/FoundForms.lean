@@ -353,9 +353,10 @@ private theorem part_given_taken (laws : StateLaws σ) {st : State σ} (well : s
 a selection, gives a reference to the number. -/
 private theorem number_given {st : State σ} {v : SValuation} {u : RefTarget} {parent : String} {below : SPath}
     {w : EntriesWord} (element : u.capture = .element parent below)
-    (absent : RangeSource.address ⟨u.root, parent, u.projection, []⟩ σ (contentIndex (evalAll σ v st)) (v.place u.root)
-      (u.projection.bind (contentIn (evalAll σ v st))) (contentIn (evalAll σ v st) parent) (st.tyOf parent)
-      (contentValue (evalAll σ v st) u.ver) below = none)
+    (leads : ∀ r, RangeSource.address ⟨u.root, parent, u.projection, []⟩ σ (contentIndex (evalAll σ v st))
+      (v.place u.root) (u.projection.bind (contentIn (evalAll σ v st))) (contentIn (evalAll σ v st) parent)
+      (st.tyOf parent) (contentValue (evalAll σ v st) u.ver) below = some r →
+        r.1 = w.place ∧ (contentValue (evalAll σ v st) u.ver).bind (·.at? r.2) = some w.value)
     (number : RangeSource.number ⟨u.root, parent, u.projection, []⟩ σ (v.place u.root)
       (u.projection.bind (contentIn (evalAll σ v st))) (contentIn (evalAll σ v st) parent) (st.tyOf parent)
       (st.tyOf u.ver) (contentValue (evalAll σ v st) u.ver) below u.path = some w) (name : String) :
@@ -364,8 +365,10 @@ private theorem number_given {st : State σ} {v : SValuation} {u : RefTarget} {p
   have other : (Capture.element parent below != .plain) = true := by simp
   simp only [element, Capture.isRun, Capture.mode?, Option.isSome_none, Capture.isSaved, Bool.false_eq_true, ite_false,
     other, ite_true, Capture.source, Capture.below]
-  rw [absent]
-  exact congrArg (Option.map EntriesWord.held) number
+  split
+  · next r address =>
+    simp only [(leads r address).1, number_keys number, EntriesWord.held]
+  · exact congrArg (Option.map EntriesWord.held) number
 
 /-- A reference to the length of selected entries, formed below the selection or below
 another reference to its length, refers to the map's number and has the key sets of the
@@ -385,7 +388,7 @@ theorem number_form (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
     rw [held, Option.map_some, keys]
   obtain ⟨u, made, given_⟩ : ∃ u, st.partTarget (st.canon ref) (path.canonical st.canon) t = some u ∧
       u.given σ v (evalAll σ v st) st.tyOf name = some w.held := by
-    obtain ⟨absent, number⟩ := n.source
+    obtain ⟨leads, number⟩ := n.source
     cases capture : t.capture with
     | plain => exact absurd capture other
     | element parent below =>
@@ -397,14 +400,14 @@ theorem number_form (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
       refine ⟨{ t with ver, capture := .element parent (below ++ path.canonical st.canon) }, ?_, ?_⟩
       · simp only [State.partTarget, n.version, Option.map_some, capture] <;> rfl
       · simp only [capture, Capture.source, Capture.below, State.rangeSource, canon_of_has well has_, ← source]
-          at absent number
-        exact number_given rfl absent number name
+          at leads number
+        exact number_given rfl leads number name
     | _ =>
       refine ⟨elementPart st (st.canon ref) (path.canonical st.canon) ver t, ?_, ?_⟩
       · simp only [State.partTarget, elementPart, n.version, Option.map_some, capture] <;> rfl
       · simp only [capture, Capture.source, Capture.below, List.nil_append, State.rangeSource, n.canonical]
-          at absent number
-        exact number_given (parent := st.canon ref) rfl absent number name
+          at leads number
+        exact number_given (parent := st.canon ref) rfl leads number name
   obtain ⟨taken, content, isVal⟩ := part_given_taken laws well formed one (n.place chosen) valid made given_ carried
   exact ⟨taken.2 rfl, content, isVal⟩
 

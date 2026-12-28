@@ -34,15 +34,20 @@ theorem _root_.Kernel.NumberAt.place (n : NumberAt st v s ref t path ver w)
   have number := n.source.2
   simp [throughReadPlace, n.immutable, chosen, held, refers, actual, n.version, number, keys, n.table, guard]
 
-/-- Without an address in the version, the source reads the number. -/
+/-- The source reads the number, by the path it has in the version or without one. -/
 theorem read_number {src : RangeSource} {memo : List (String × Option Held)} {tyOf : String → Option σ.Ty}
     {mapPath : SPath} {u : Owned} (value : contentValue memo ver = some u)
-    (absent : src.address σ (contentIndex memo) (v.place src.root) (src.projection.bind (contentIn memo))
-      (contentIn memo src.ref) (tyOf src.ref) (some u) path = none)
+    (leads : ∀ r, src.address σ (contentIndex memo) (v.place src.root) (src.projection.bind (contentIn memo))
+      (contentIn memo src.ref) (tyOf src.ref) (some u) path = some r →
+        r.1 = w.place ∧ (some u).bind (·.at? r.2) = some w.value)
     (number : src.number σ (v.place src.root) (src.projection.bind (contentIn memo))
       (contentIn memo src.ref) (tyOf src.ref) (tyOf ver) (some u) path mapPath = some w) :
     src.read σ v memo tyOf ver path mapPath = some (.owned w.value) := by
-  simp only [RangeSource.read, value, absent, number, Option.bind_eq_bind, Option.bind_some, Option.pure_def]
+  simp only [RangeSource.read, value, Option.bind_eq_bind, Option.bind_some, Option.pure_def]
+  split
+  · next q address =>
+    exact congrArg (Option.map Held.owned) (leads _ address).2
+  · simp only [number, Option.bind_some]
 
 /-- A later read takes the number from the same version and the same
 selection as the physical read, including when a header saved the word. -/
@@ -59,13 +64,13 @@ theorem _root_.Kernel.NumberAt.content (n : NumberAt st v s ref t path ver w) (o
   obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 read
   cases Option.some.inj eq
   obtain ⟨u, value⟩ := n.present
-  obtain ⟨absent, number⟩ := n.source
-  rw [value] at absent number
+  obtain ⟨leads, number⟩ := n.source
+  rw [value] at leads number
   have src : st.rangeSource t.root (t.capture.source ref) =
       st.rangeSource t.root (t.capture.source (st.canon ref)) := by
     cases t.capture <;> simp [State.rangeSource, Capture.source, n.canonical]
-  rw [← src] at absent number
-  exact read_number value absent number
+  rw [← src] at leads number
+  exact read_number value leads number
 
 /-! ## The number of a run's own capture -/
 
@@ -76,6 +81,102 @@ theorem view_word {ty : σ.Ty} {m : Place} {es ks : List Place}
   obtain ⟨_, _, view⟩ := Option.bind_eq_some_iff.1 view
   obtain ⟨_, _, view⟩ := Option.bind_eq_some_iff.1 view
   exact (Option.some.inj view).symm
+
+/-- A number the state finds is the number at one map: the version's own, or that of a
+map in it, which a path of the target or a step of the types leads to. -/
+theorem number_at_map {src : RangeSource} {base : Option Place} {parent capture : Option Held}
+    {ty rootTy : Option σ.Ty} {version : Option Owned} {mapPath : SPath}
+    (found : src.number σ base parent capture ty rootTy version path mapPath = some w) :
+    ∃ base' parent' rootTy' version', ((∃ u, version' = some u) → ∃ u, version = some u) ∧
+      src.numberAtMap σ base' parent' capture (ty.bind σ.referent) rootTy' version' path = some w := by
+  unfold RangeSource.number RangeSource.numberUnder at found
+  rcases StateProof.Growing.orElse_cases found with found | found
+  · unfold RangeSource.numberFor at found
+    split at found
+    · exact ⟨_, _, _, _, id, found⟩
+    · obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
+      obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
+      obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
+      obtain ⟨u, here, found⟩ := Option.bind_eq_some_iff.1 found
+      obtain ⟨⟨_, _⟩, _, found⟩ := List.exists_of_findSome?_eq_some found
+      exact ⟨_, _, _, _, fun _ => ⟨u, here⟩, found⟩
+  · obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
+    obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
+    obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
+    obtain ⟨u, here, found⟩ := Option.bind_eq_some_iff.1 found
+    obtain ⟨⟨_, _, _⟩, _, found⟩ := List.exists_of_findSome?_eq_some found
+    exact ⟨_, _, _, _, fun _ => ⟨u, here⟩, found⟩
+
+/-- A number recovered from a saved reference has the key sets of that reference. -/
+theorem saved_keys {base : Option Place} {parent : Option Held} {ty : Option σ.Ty} {h : Held}
+    (found : EntriesWord.saved σ base parent ty h = some w) : h.selectors = w.keys := by
+  unfold EntriesWord.saved at found
+  obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
+  obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
+  cases h with
+  | owned _ => exact nomatch (show (none : Option EntriesWord) = some w from found)
+  | range _ _ _ => exact nomatch (show (none : Option EntriesWord) = some w from found)
+  | ref q ks =>
+    cases parent with
+    | some cap =>
+      obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
+      obtain ⟨_, same, found⟩ := Option.bind_eq_some_iff.1 found
+      cases Option.some.inj found
+      have same := eq_of_beq (Bool.and_eq_true_iff.1 (StateProof.of_guard_some same)).2
+      exact (congrArg Held.selectors same).symm
+    | none =>
+      obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
+      try dsimp only at found
+      split at found
+      · obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
+        cases Option.some.inj found
+        rfl
+      · cases found
+
+/-- A number the state finds has the key sets of the capture it is found by [REF-2]. -/
+theorem number_keys {src : RangeSource} {base : Option Place} {parent capture : Option Held}
+    {ty rootTy : Option σ.Ty} {version : Option Owned} {mapPath : SPath}
+    (found : src.number σ base parent capture ty rootTy version path mapPath = some w) :
+    (capture.map Held.selectors).getD [] = w.keys := by
+  obtain ⟨base, parent, rootTy, version, _, at_⟩ := number_at_map found
+  cases capture with
+  | none => simp [RangeSource.numberAtMap] at at_
+  | some h =>
+    cases type : ty.bind σ.referent with
+    | none => simp [RangeSource.numberAtMap, type] at at_
+    | some t =>
+      rw [type] at at_
+      show h.selectors = w.keys
+      cases steps : path.isEmpty with
+      | true =>
+        cases saved : EntriesWord.saved σ base parent rootTy h with
+        | none => simp [RangeSource.numberAtMap, steps, saved] at at_
+        | some w' =>
+          have same : w' = w := by
+            simp [RangeSource.numberAtMap, steps, saved, Option.bind_eq_some_iff] at at_
+            grind
+          exact same ▸ saved_keys saved
+      | false =>
+        cases view : EntriesWord.ofView σ t h path with
+        | none => simp [RangeSource.numberAtMap, steps, view] at at_
+        | some w' =>
+          have same : w' = w := by
+            cases parent <;> simp [RangeSource.numberAtMap, steps, view, Option.bind_eq_some_iff] at at_ <;> grind
+          subst same
+          cases h with
+          | range b es ks =>
+            obtain ⟨m, keyed⟩ := b
+            cases keyed with
+            | true => rw [view_word view]; rfl
+            | false =>
+              obtain ⟨_, _, view⟩ := Option.bind_eq_some_iff.1 view
+              exact nomatch (show (none : Option EntriesWord) = some _ from view)
+          | owned _ =>
+            obtain ⟨_, _, view⟩ := Option.bind_eq_some_iff.1 view
+            exact nomatch (show (none : Option EntriesWord) = some _ from view)
+          | ref _ _ =>
+            obtain ⟨_, _, view⟩ := Option.bind_eq_some_iff.1 view
+            exact nomatch (show (none : Option EntriesWord) = some _ from view)
 
 /-- A number the state finds in the version, below the capture of a selection, is
 the selection's own length [PRE-1]. -/
@@ -107,23 +208,8 @@ theorem number_range {src : RangeSource} {base : Option Place} {parent : Option 
           | none => simp [RangeSource.numberAtMap, steps, view] at at_
           | some w' =>
             cases parent <;> simp [RangeSource.numberAtMap, steps, view, Option.bind_eq_some_iff] at at_ <;> grind
-  unfold RangeSource.number RangeSource.numberUnder at found
-  rcases StateProof.Growing.orElse_cases found with found | found
-  · unfold RangeSource.numberFor at found
-    split at found
-    · exact atMap found
-    · obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
-      obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
-      obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
-      obtain ⟨u, here, found⟩ := Option.bind_eq_some_iff.1 found
-      obtain ⟨⟨_, _⟩, _, found⟩ := List.exists_of_findSome?_eq_some found
-      exact ⟨⟨u, here⟩, (atMap found).2⟩
-  · obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
-    obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
-    obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
-    obtain ⟨u, here, found⟩ := Option.bind_eq_some_iff.1 found
-    obtain ⟨⟨_, _, _⟩, _, found⟩ := List.exists_of_findSome?_eq_some found
-    exact ⟨⟨u, here⟩, (atMap found).2⟩
+  obtain ⟨_, _, _, _, has_, at_⟩ := number_at_map found
+  exact ⟨has_ (atMap at_).1, (atMap at_).2⟩
 
 /-- No path leads from a selection to its length to write there. -/
 theorem run_immutable {b : RunBase} {es ks : List Place}
@@ -236,6 +322,6 @@ theorem entries_found (well : st.WellFormed = true) {a : ArrivalAt σ} {name : S
     · show selectedReadPlace σ a.store _ rty (.range ⟨m, true⟩ es ks) [.field "len"] = _
       simp [selectedReadPlace, view, stored, inside, guard]
     · simp only [shape.1, shape.2, List.nil_append, State.rangeSource, canonical, content]
-      exact ⟨rfl, number⟩
+      exact ⟨fun r address => nomatch (show (none : Option (Place × Path)) = some r from address), number⟩
 
 end Kernel.FormsProof

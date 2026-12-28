@@ -104,7 +104,7 @@ theorem number_place_read (laws : StateLaws σ) {st : State σ} (well : st.WellF
     ∃ last, ActsTaken σ st [act] a a prior last ∧
       ∀ w, last w → contentIn (evalAll σ w (st.perform act)) ((st.perform act).canon name) = some (.owned u) := by
   refine act_named_plain (fun x => x = some (.owned u)) fun v holds covers batch fresh => ?_
-  obtain ⟨w, at_, value, ⟨root, empty, ref, through, t, ver, found⟩, there⟩ := each v holds covers
+  obtain ⟨w, at_, value, ⟨root, empty, ref, through, t, ver, _, found⟩, there⟩ := each v holds covers
   simp only [PlaceAt.reading, root, through, empty, Option.map_some, Option.some.injEq] at reading
   subst reading
   obtain ⟨kept, fits⟩ := there ref through
@@ -289,7 +289,7 @@ theorem place_formed (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
         simp only [Act.formedIn, Bool.and_eq_true] at formed
         exact formed.1.1.1.1.1
       refine act_named (fun x => x = some (.ref p keys)) fun v holds covers => ?_
-      rcases each v holds covers with ⟨is_, there⟩ | ⟨w, at_, carried, _, empty, ref', through', t, ver, found⟩
+      rcases each v holds covers with ⟨is_, there⟩ | ⟨w, at_, carried, _, empty, ref', through', t, ver, _, found⟩
       rotate_left
       · cases through.symm.trans through'
         rw [← empty] at found

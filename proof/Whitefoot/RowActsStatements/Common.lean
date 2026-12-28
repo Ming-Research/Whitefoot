@@ -78,7 +78,8 @@ def PlaceAt.Keys (q : PlaceAt) (st : State σ) (v : SValuation) (keys : List Pla
 /-- The part `path` of the target `t`, which the reference `ref` selects, is
 the readonly number `w` of a map [PRE-1, MSR-1]. It is found from the state's
 version, by the reference's own source, and from the content the reference has
-in the store, and the two agree. No path that a write could take leads there. -/
+in the store, and the two agree. Where the version is a whole map, a reference
+to the number has a path there too, which leads to the same word. No path that a write could take leads there. -/
 structure NumberAt (st : State σ) (v : SValuation) (s : Store) (ref : String)
     (t : RefTarget) (path : SPath) (ver : String) (w : EntriesWord) : Prop where
   canonical : st.canon (st.canon ref) = st.canon ref
@@ -94,8 +95,9 @@ structure NumberAt (st : State σ) (v : SValuation) (s : Store) (ref : String)
     let memo := evalAll σ v st
     let src := st.rangeSource t.root (t.capture.source (st.canon ref))
     let below := t.capture.below ++ path.canonical st.canon
-    src.address σ (contentIndex memo) (v.place t.root) (src.projection.bind (contentIn memo))
-      (contentIn memo src.ref) (st.tyOf src.ref) (contentValue memo ver) below = none ∧
+    (∀ r, src.address σ (contentIndex memo) (v.place t.root) (src.projection.bind (contentIn memo))
+      (contentIn memo src.ref) (st.tyOf src.ref) (contentValue memo ver) below = some r →
+        r.1 = w.place ∧ (contentValue memo ver).bind (·.at? r.2) = some w.value) ∧
     src.number σ (v.place t.root) (src.projection.bind (contentIn memo))
       (contentIn memo src.ref) (st.tyOf src.ref) (st.tyOf ver) (contentValue memo ver) below t.path = some w
 
@@ -113,12 +115,10 @@ structure NumberFound (st : State σ) (a : ArrivalAt σ) (v : SValuation) (ref :
 
 /-- A place reached through a reference to the length of selected entries,
 with no step below it, is the number `w`. The code knows no root of such a
-reference, whose selection only its holder has. A target that a header saved by
-a cover, which names every place below its prefix, is not marked as such a
-length and may still lead to one (`RefTarget.placed`). -/
+reference, whose selection only its holder has. -/
 def PlaceAt.IsNumber (q : PlaceAt) (st : State σ) (a : ArrivalAt σ) (v : SValuation) (w : EntriesWord) : Prop :=
   q.root = none ∧ q.path = [] ∧ ∃ ref, q.through = some ref ∧ ∃ t ver,
-    NumberFound st a v ref [] t ver w
+    t.entriesLength = true ∧ NumberFound st a v ref [] t ver w
 
 /-- A place as the acts read it: the storage their paths lead to
 (`PlaceAt.Is`), or the readonly number of selected entries, found with the key
@@ -127,17 +127,12 @@ sets of the selection. A write asks for the first
 def PlaceAt.Reads (q : PlaceAt) (st : State σ) (a : ArrivalAt σ) (v : SValuation) (p : KeyedPlace) : Prop :=
   q.Is st a v p.place ∨ ∃ w : EntriesWord, w.place = p.place ∧ w.keys = p.keys ∧ q.IsNumber st a v w
 
-/-- A place that is written is the storage its paths lead to. No act that writes
-through a reference is formed where a target is marked as the number. A target
-that is not, as one saved by a cover, may lead to it, so the writer shows that
-such a target leads to storage (`stored`). -/
+/-- No act that writes through a reference is formed where the place is the
+number, so a place that is written is the storage its paths lead to. -/
 theorem PlaceAt.Reads.written {q : PlaceAt} {st : State σ} {a : ArrivalAt σ} {v : SValuation} {p : KeyedPlace}
     (reads : q.Reads st a v p) {x ver : String} {act : Act σ} (writes : q.writing x ver = some act)
-    (formed : act.formedIn st = true)
-    (stored : ∀ ref t, q.through = some ref → t.entriesLength = false →
-      (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] →
-        throughPlace σ st v a.store ref t q.path ≠ none) : q.Is st a v p.place := by
-  rcases reads with is | ⟨_, _, _, _, empty, ref, through, t, _, found⟩
+    (formed : act.formedIn st = true) : q.Is st a v p.place := by
+  rcases reads with is | ⟨_, _, _, _, _, ref, through, t, _, number, found⟩
   · exact is
   · simp only [PlaceAt.writing, through, Option.some.injEq] at writes
     subst writes
@@ -146,7 +141,7 @@ theorem PlaceAt.Reads.written {q : PlaceAt} {st : State σ} {a : ArrivalAt σ} {
       (List.mem_filter.1 (found.one.symm ▸ List.mem_singleton.2 rfl :
         t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)))).1
     have ordinary := (formed.1.1.1.2 t mem).2.2
-    exact absurd (by rw [empty]; exact found.number.immutable) (stored ref t through (by simpa using ordinary) found.one)
+    simp [number] at ordinary
 
 /-- The state and the acts still to come on the edge have the place in use. A
 place reached through no reference has its root in the state, a place with
