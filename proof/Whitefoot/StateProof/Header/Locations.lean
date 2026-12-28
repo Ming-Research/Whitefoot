@@ -248,10 +248,10 @@ theorem target_fold (wf : S.WellFormed = true) (hx : S.has x = true) (t : RefTar
 
 /-- Adding nodes leaves the locations of a value alone, even for a
 parent that is no longer the version of any binding. -/
-theorem locations_in {T : State σ} (wf : S.WellFormed = true) (wt : T.WellFormed = true)
+theorem locations_in (sel : RefTarget) {T : State σ} (wf : S.WellFormed = true) (wt : T.WellFormed = true)
     (sub : ∀ a ∈ S.nodes, a ∈ T.nodes) (has : S.has x = true) :
-    T.allLocations x = S.allLocations x := by
-  suffices all : ∀ n x, Enough S n x → T.allLocations x = S.allLocations x from
+    T.locationsOf sel x = S.locationsOf sel x := by
+  suffices all : ∀ n x, Enough S n x → T.locationsOf sel x = S.locationsOf sel x from
     all _ _ (enough_of_has has)
   intro n
   induction n with
@@ -261,13 +261,13 @@ theorem locations_in {T : State σ} (wf : S.WellFormed = true) (wt : T.WellForme
   | succ n ih =>
     intro y enough
     have hy := enough.has
-    rw [locations_fold wt (has_of_sub sub hy), locations_fold wf hy, ClauseReads.targets_in wf wt sub hy]
+    rw [target_fold wt (has_of_sub sub hy) sel, target_fold wf hy sel, ClauseReads.targets_in wf wt sub hy]
     exact congrArg List.eraseDups (flatMap_same _ fun t ht => one_congr fun z hz =>
-      ih z (parent_older wf enough t ht z hz))
+      ih z (parent_older wf enough t (List.mem_filter.1 ht).1 z hz))
 
-theorem locations_copy (wf : S.WellFormed = true) (hx : S.has x = true) (hy : S.has y = true)
-    (copy : S.targetsOf S.nodes.length x = S.targetsOf S.nodes.length y) : S.allLocations x = S.allLocations y := by
-  rw [locations_fold wf hx, locations_fold wf hy, copy]
+theorem locations_copy (sel : RefTarget) (wf : S.WellFormed = true) (hx : S.has x = true) (hy : S.has y = true)
+    (copy : S.targetsOf S.nodes.length x = S.targetsOf S.nodes.length y) : S.locationsOf sel x = S.locationsOf sel y := by
+  rw [target_fold wf hx sel, target_fold wf hy sel, copy]
 
 theorem mem_locations (wf : S.WellFormed = true) (hx : S.has x = true) {l : HeaderLoc} :
     l ∈ S.allLocations x ↔ ∃ t ∈ S.targetsOf S.nodes.length x, l ∈ one S.allLocations t := by
@@ -285,27 +285,33 @@ theorem locations_joined (wf : S.WellFormed = true) {j : String} {ins : List Str
   rw [ReadKey.targetsOf_node wf joined]
   exact List.mem_flatMap.2 ⟨(y, i), List.mk_mem_zipIdx_iff_getElem?.2 input, List.mem_map.2 ⟨t, ht, rfl⟩⟩
 
+theorem target_mem (wf : S.WellFormed = true) (hx : S.has x = true) {t : RefTarget}
+    (ht : t ∈ S.targetsOf S.nodes.length x) {l : HeaderLoc} (found : l ∈ one (S.locationsOf t) t) :
+    l ∈ S.locationsOf t x := by
+  rw [target_fold wf hx, List.mem_eraseDups, List.mem_flatMap]
+  exact ⟨t, List.mem_filter.2 ⟨ht, by simp [State.onTargetPath, List.all_eq_true]⟩, found⟩
+
 /-- Taking a part of a reference appends the steps below its place, or
 below a known prefix if a previous header hid the rest. -/
 theorem locations_child (wf : S.WellFormed = true) (hx : S.has x = true) {t : RefTarget}
     (ht : t ∈ S.targetsOf S.nodes.length x) {way : SPath} (cap : t.capture = .element y way)
-    {d : HeaderLoc} (mem : d ∈ S.allLocations y) (root : d.root = t.root) : childLoc d way ∈ S.allLocations x := by
-  refine (mem_locations wf hx).2 ⟨t, ht, ?_⟩
+    {d : HeaderLoc} (mem : d ∈ S.locationsOf t y) (root : d.root = t.root) : childLoc d way ∈ S.locationsOf t x := by
+  refine target_mem wf hx ht ?_
   simp only [one, cap]
   exact List.mem_map.2 ⟨d, List.mem_filter.2 ⟨mem, beq_iff_eq.2 root⟩, rfl⟩
 
 theorem locations_slice (wf : S.WellFormed = true) (hx : S.has x = true) {t : RefTarget}
     (ht : t ∈ S.targetsOf S.nodes.length x) {mode : RangeMode} {lo hi : String}
-    (cap : t.capture = .interval mode lo hi (some y)) {d : HeaderLoc} (mem : d ∈ S.allLocations y)
-    (root : d.root = t.root) : runLoc d [.range] (some mode) ∈ S.allLocations x := by
-  refine (mem_locations wf hx).2 ⟨t, ht, ?_⟩
+    (cap : t.capture = .interval mode lo hi (some y)) {d : HeaderLoc} (mem : d ∈ S.locationsOf t y)
+    (root : d.root = t.root) : runLoc d [.range] (some mode) ∈ S.locationsOf t x := by
+  refine target_mem wf hx ht ?_
   simp only [one, cap, Capture.parent?]
   exact List.mem_map.2 ⟨d, List.mem_filter.2 ⟨mem, beq_iff_eq.2 root⟩, rfl⟩
 
 theorem locations_saved (wf : S.WellFormed = true) (hx : S.has x = true) {t : RefTarget}
     (ht : t ∈ S.targetsOf S.nodes.length x) {l : HeaderLoc} (cap : t.capture = .saved l) :
-    l ∈ S.allLocations x := by
-  refine (mem_locations wf hx).2 ⟨t, ht, ?_⟩
+    l ∈ S.locationsOf t x := by
+  refine target_mem wf hx ht ?_
   simp [one, cap]
 
 end Kernel.StateProof.Locations

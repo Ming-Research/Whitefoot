@@ -1,3 +1,4 @@
+import Whitefoot.StateProof.Header.TargetLocations
 import Whitefoot.StateProof.Header.ReturnedPlaces
 import Whitefoot.DescribeProof.VersionsKept
 
@@ -22,22 +23,20 @@ variable {σ : StateSetting} {E : State σ} {h : HeaderInfo} {nexts : List (Stat
 The reference's own version supplies the locations, including steps
 inherited from parents that no binding holds any longer. -/
 def NamedReference (S : State σ) (v : SValuation) (a : ArrivalAt σ)
-    (x root : String) (g : Held) : Prop :=
+    (x root : String) (g : Held) (locs : List HeaderLoc) : Prop :=
   let memo := evalAll σ v S
   let proj := S.projectionOf root
   ∃ ev, S.rootVer root = some ev ∧
-    NamesHeld σ (S.allLocations x) root proj (v.place root) (proj.bind (contentIn memo))
+    NamesHeld σ locs root proj (v.place root) (proj.bind (contentIn memo))
       (S.tyOf ev) (S.tyOf x) g [contentValue memo ev, ownedOf (rootContent S a root)]
 
 /-- A write needs a witness on the selected arm. A location from
 another arm at the same offset cannot justify a payload write. -/
-theorem heldWithin_of_named (laws : StateLaws σ) {ref ev : String} {t : RefTarget} {g : Held}
-    (ver : E.rootVer t.root = some ev)
-    (named : NamesHeld σ (E.locationsOf t (E.canon ref)) t.root (E.projectionOf t.root)
-      (v.place t.root) ((E.projectionOf t.root).bind (contentIn (evalAll σ v E)))
-      (E.tyOf ev) (E.tyOf (E.canon ref)) g [contentValue (evalAll σ v E) ev])
+theorem NamedReference.heldWithin (laws : StateLaws σ) {ref : String} {t : RefTarget} {g : Held}
+    (n : NamedReference E v a (E.canon ref) t.root g (E.locationsOf t (E.canon ref)))
     (value : contentIn (evalAll σ v E) (E.canon ref) = some g) :
     Kernel.heldWithin σ E v t ref = true := by
+  obtain ⟨ev, ver, named⟩ := n
   unfold Kernel.heldWithin
   dsimp only [State.writeSource, State.rangeSource]
   rw [ver, Option.any_some, value]
@@ -49,7 +48,7 @@ def PlacesNamed (S : State σ) (v : SValuation) (a : ArrivalAt σ) : Prop :=
   ∀ r x, S.rootVer r = some x → S.placesKnown x = true → ((S.tyOf x).bind σ.referent).isSome = true →
     ∀ p, a.place r = some p → σ.refValid a.history p.root = true →
     ∀ t, incomingTargets S v r = [t] → ∀ g, a.store.get? p = some g →
-      NamedReference S v a x t.root g
+      NamedReference S v a x t.root g (S.locationsOf t x)
 
 /-- The content of one version made by the header. This includes an
 unoccupied root and an input that has no parts. -/
@@ -120,7 +119,7 @@ theorem base_cases (laws : StateLaws σ) (wf : E.WellFormed = true)
 
 /-- The entry case of the comparison, for a single reference. -/
 theorem named_entering (A : Arrived E E h nexts a a v v w) {x root : String} {g : Held}
-    (n : NamedReference E v a x root g) :
+    (n : NamedReference E v a x root g (E.allLocations x)) :
     let B := headerBases E h
     let S := headerSummaries E h
     let memo := evalAll σ w S
@@ -167,12 +166,12 @@ theorem named_entering (A : Arrived E E h nexts a a v v w) {x root : String} {g 
 /-- The incoming holder can have a different version on a back edge.
 Only its type has to agree with the entering holder's type. The part
 specific to the edge is how the referent's version is computed. -/
-theorem placed_of_named {I : State σ} (laws : StateLaws σ) (wf : E.WellFormed = true)
+theorem placed_of_named {I : State σ} (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.WellFormed = true)
     (formed : h.formedIn E nexts = true) (empty : NoSuffix h) (describes : h.describesInput I = true)
     (roots : ∀ r ev ty, E.rootVer r = some ev → E.tyOf ev = some ty →
       ∃ ver, I.rootVer r = some ver ∧ I.tyOf ver = some ty)
     (n : PlacesNamed I v a)
-    (transfer : ∀ x root g, (∃ old, E.rootVer root = some old) → NamedReference I v a x root g →
+    (transfer : ∀ x root g, (∃ old, E.rootVer root = some old) → NamedReference I v a x root g (I.allLocations x) →
       let B := headerBases E h
       let S := headerSummaries E h
       let w := h.atArrival E I a v (h.indexValues I v)
@@ -197,7 +196,10 @@ theorem placed_of_named {I : State σ} (laws : StateLaws σ) (wf : E.WellFormed 
   have type := ht.trans hrt.symm
   have ref := ok.referent r ls hr
   rw [← type] at ref
-  have step := transfer x t.root g located (n r x hx check.1.1.1 ref p hp live t one g hg)
+  obtain ⟨ver, found, names⟩ := n r x hx check.1.1.1 ref p hp live t one g hg
+  have has := has_of_isVer (wf_rootVer wi (r, x) (mem_of_lookup _ hx))
+  have step := transfer x t.root g located
+    ⟨ver, found, names.weaken (Locations.target_all wi has t) (fun _ h => h)⟩
   rw [type] at step
   exact step
 
@@ -209,6 +211,6 @@ theorem entering_placed (laws : StateLaws σ) (wf : E.WellFormed = true) (formed
   have A : Arrived E E h nexts a a v v w :=
     ⟨laws, wf, formed, ⟨wf, rfl, fun rv hm => ⟨rv.2, hm, rfl⟩, fun _ _ _ _ => rfl⟩,
       fun _ ev _ first typed => ⟨ev, first, typed⟩, cover, .first h cover, describes, rfl⟩
-  exact placed_of_named laws wf formed empty describes A.roots n fun _ _ _ _ => named_entering A
+  exact placed_of_named laws wf wf formed empty describes A.roots n fun _ _ _ _ => named_entering A
 
 end Kernel.DescribeProof.SavedPlaces

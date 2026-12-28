@@ -52,7 +52,7 @@ theorem PlacesNamed.joinWhole (take : Take j fork inputs i k S first J (v.atJoin
   rw [type, tyOf_cases wf take.jwf take.sub (.inl hy)] at ref
   have carry : ∀ u, J.placesKnown y = true →
       (J.targetsOf J.nodes.length y).filter (RefTarget.selected w (evalAll σ w J)) = [u] →
-      NamedReference J w b y u.root g := by
+      NamedReference J w b y u.root g (J.locationsOf u y) := by
     intro u ok selected
     rw [known_in wf take.jwf take.sub hy] at ok
     have incoming : incomingTargets S v r = [u] := by

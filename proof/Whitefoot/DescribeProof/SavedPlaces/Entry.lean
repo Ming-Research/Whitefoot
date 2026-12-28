@@ -21,7 +21,8 @@ theorem parameter_named (laws : StateLaws σ) (ha : EntryArrival σ sig a)
     (hp : (x, tx, true) ∈ sig.params) (at_ : a.place x = some p) (held : a.store.get? p = some g)
     (place : a.place (referentName x) = some q) (ref : σ.referent tx = some ty)
     (captured : captureTyped σ ty (sig.ranges.lookup x) a.entry q g = true) :
-    NamedReference (entryRoots σ sig) v a (entryVerName x) (referentName x) g := by
+    NamedReference (entryRoots σ sig) v a (entryVerName x) (referentName x) g
+      ((entryRoots σ sig).locationsOf (paramTarget σ sig x) (entryVerName x)) := by
   let S := entryRoots σ sig
   have wf := entryRoots_wellFormed laws ha.1
   have node : (⟨entryVerName x, .ver (.value ("&" ++ x)), tx⟩ : SNode σ) ∈ S.nodes :=

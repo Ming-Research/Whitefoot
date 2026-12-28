@@ -104,7 +104,7 @@ theorem counter_plain (formed : h.formedIn E nexts = true) {b : Counted} (hb : h
 /-- Only a parameter can require a comparison of slot sequences. -/
 def GrowthAt (E I : State σ) (h : HeaderInfo) (a : ArrivalAt σ) (v : SValuation) : Prop :=
   ∀ r old ty, E.rootVer r = some old → E.tyOf old = some ty → h.takesPart r = true →
-    ∀ d, I.formal? r = some d → ∀ x g, NamedReference I v a x r g → ∀ p ∈ heldPlaces g, ∀ q,
+    ∀ d, I.formal? r = some d → ∀ x g, NamedReference I v a x r g (I.allLocations x) → ∀ p ∈ heldPlaces g, ∀ q,
     RangeSource.versionPath ⟨r, "", E.projectionOf r, []⟩ (v.place r)
       ((E.projectionOf r).bind (contentIn (evalAll σ v I))) p = some q →
     ∀ o u, contentValue (evalAll σ v E) old = some o → rootContent I a r = some (.owned u) →
@@ -115,7 +115,7 @@ theorem further_placed (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.
     (empty : NoSuffix h) (describes : h.describesInput I = true) (cover : CoversUnder σ I a v)
     {a0 : ArrivalAt σ} {v0 : SValuation} (from_ : FromFirst E h a0 v0 a v)
     (n : PlacesNamed I v a) (growth : GrowthAt E I h a v) : HeaderPlaced σ E I h v a := by
-  apply placed_of_named laws wf formed empty describes (next_types laws formed next) n
+  apply placed_of_named laws wf wi formed empty describes (next_types laws formed next) n
   rintro x root g ⟨ev, first⟩ ref
   by_cases has : ∃ p, p ∈ heldPlaces g
   case neg => exact fun p hp => (has ⟨p, hp⟩).elim
@@ -150,7 +150,7 @@ theorem further_placed (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.
       exact (FormsProof.content_carried wf ext.2.1 ext.1.1.1 inputs.1 known).trans
         (content_cases v wf wi (backedge_nodes laws kept next) (.inl known)).symm
   have place : w.place = v.place := inputs.2.2.1.trans cover.2.1.symm
-  have original : NamedReference I v a x root g := ⟨now, last, named⟩
+  have original : NamedReference I v a x root g (I.allLocations x) := ⟨now, last, named⟩
   rw [ip, current] at named
   dsimp only
   rw [base, Option.getD_some, type, proj, parent, place]

@@ -64,8 +64,8 @@ def directLoc (t : RefTarget) : HeaderLoc := { root := t.root, steps := t.path.s
 theorem locations_direct (wf : S.WellFormed = true) (hx : S.has x = true)
     (ht : t ∈ S.targetsOf S.nodes.length x) (noParent : t.capture.parent? = none)
     (fresh : ∀ l, t.capture ≠ .saved l) :
-    runLoc (directLoc t) t.capture.steps t.capture.mode? ∈ S.allLocations x := by
-  refine (mem_locations wf hx).2 ⟨t, ht, ?_⟩
+    runLoc (directLoc t) t.capture.steps t.capture.mode? ∈ S.locationsOf t x := by
+  refine target_mem wf hx ht ?_
   cases h : t.capture with
   | element _ _ => rw [h] at noParent; cases noParent
   | saved l => exact absurd h (fresh l)
@@ -102,14 +102,14 @@ theorem NamesHeld.formal (wf : S.WellFormed = true) (hx : S.has x = true)
     {c : String} (apart : placesApart es = true) {u el : σ.Ty}
     (element : σ.element u = some el) (type : (refTy.bind σ.referent).bind σ.element = some el)
     (contents : ∀ v ∈ cs, ∃ s, v = some (projectRange s es)) :
-    NamesHeld σ (S.allLocations x) t.root (some c) base (some (.range b es ks))
+    NamesHeld σ (S.locationsOf t x) t.root (some c) base (some (.range b es ks))
       (some u) refTy (.range b es ks) cs := by
   intro p hp
   change p ∈ es at hp
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hp
   let d : HeaderLoc := { root := t.root, steps := [], mode := some mode }
-  have loc : d ∈ S.allLocations x := by
-    refine (mem_locations wf hx).2 ⟨t, ht, ?_⟩
+  have loc : d ∈ S.locationsOf t x := by
+    refine target_mem wf hx ht ?_
     simp [one, cap, empty, Capture.parent?, Capture.steps, Capture.mode?, runLoc, SPath.shape, d]
   refine ⟨d, loc, rfl, rfl, [i], [], u, el, versionPath_projected rfl base apart hi, rfl, type, ?_⟩
   intro v hv
@@ -133,10 +133,10 @@ theorem NamesHeld.formal (wf : S.WellFormed = true) (hx : S.has x = true)
 elements. The child may have a different reference type. -/
 theorem NamesHeld.sliced (wf : S.WellFormed = true) (hx : S.has x = true)
     (ht : t ∈ S.targetsOf S.nodes.length x) (cap : t.capture = .interval mode lo hi (some y))
-    (n : NamesHeld σ (S.allLocations y) t.root projection base parent ty refTy (.range b es ks) cs)
+    (n : NamesHeld σ (S.locationsOf t y) t.root projection base parent ty refTy (.range b es ks) cs)
     (same : (newTy.bind σ.referent).bind σ.element = (refTy.bind σ.referent).bind σ.element)
     (l k : Nat) :
-    NamesHeld σ (S.allLocations x) t.root projection base parent ty newTy (.range b ((es.drop l).take k) keys) cs := by
+    NamesHeld σ (S.locationsOf t x) t.root projection base parent ty newTy (.range b ((es.drop l).take k) keys) cs := by
   intro p hp
   have mem : p ∈ es := List.mem_of_mem_drop (List.mem_of_mem_take
     (show p ∈ (es.drop l).take k from hp))
@@ -160,7 +160,7 @@ def Below (σ : StateSetting) (projection : Option String) (q : Path) (el : σ.T
 
 theorem NamesHeld.child (wf : S.WellFormed = true) (hx : S.has x = true)
     (ht : t ∈ S.targetsOf S.nodes.length x) {way rest : SPath} (cap : t.capture = .element y way)
-    {g : Held} (n : NamesHeld σ (S.allLocations y) t.root projection base parent ty refTy g cs)
+    {g : Held} (n : NamesHeld σ (S.locationsOf t y) t.root projection base parent ty refTy g cs)
     {p : Place} (mem : p ∈ heldPlaces g)
     (step : match g with
       | .range .. => ∃ i, way = .index i :: rest
@@ -168,7 +168,7 @@ theorem NamesHeld.child (wf : S.WellFormed = true) (hx : S.has x = true)
     (apart : Apart projection parent) {r : Path} {e : σ.Ty} (type : newTy.bind σ.referent = some e)
     (walk : ∀ q el, LandsFrom projection base parent p q → placeType σ refTy g = some el →
       Below σ projection q el rest r e cs) :
-    NamesHeld σ (S.allLocations x) t.root projection base parent ty newTy (.ref (p.below r) keys) cs := by
+    NamesHeld σ (S.locationsOf t x) t.root projection base parent ty newTy (.ref (p.below r) keys) cs := by
   intro z hz
   obtain rfl := List.mem_singleton.1 (show z ∈ [p.below r] from hz)
   obtain ⟨d, hd, root, kind, q, T, u, el, path, hty, old, all⟩ := n p mem
