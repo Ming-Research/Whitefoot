@@ -310,7 +310,7 @@ theorem Delivered.inside (stands : stmtAt f.body pt.pos = some t)
     have own : SiteResume.arriving f pt.pos 3 = rootsBefore f pt.pos :=
       SiteResume.point_scope stands expr (.inr (.inr rfl))
     rw [own]
-    exact List.filter_eq_nil_iff.mpr fun b hb => by simp [hb]
+    exact List.filter_eq_nil_iff.mpr fun b hb => by simpa using hb
 
 /-- The continuation of a call that enters a body comes from a live
 edge of the caller. An exit's in-place call cannot supply this row. -/
