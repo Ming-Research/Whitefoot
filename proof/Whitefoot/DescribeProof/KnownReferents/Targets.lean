@@ -459,7 +459,8 @@ theorem stores_constRead (st : State σ) (name c : String) : Stores A st (st.con
       ((stores_addFact _ _ _ _ _ _).trans (stores_addFact _ _ _ _ _ _)))
   · exact root.trans (stores_readInto _ _ _ _)
 
-theorem one_target {t u : RefTarget} (h : TargetClear A t) (mem : u ∈ targetsIn (.val (.ref [t]))) : TargetClear A u := by
+theorem one_target {t u : RefTarget} (mem : u ∈ targetsIn (.val (.ref [t])))
+    (h : TargetClear A t) : TargetClear A u := by
   have mem : u ∈ [t] := mem
   cases List.mem_singleton.1 mem
   exact h
@@ -470,9 +471,9 @@ theorem stores_formRef (st : State σ) (name root : String) (path : SPath) (ty :
   split
   · dsimp only
     split
-    · exact (stores_value _ _ _ _ fun u hu => by exact one_target ⟨h, trivial⟩ hu).trans ((stores_readPlace _ _ _ _).trans
+    · exact (stores_value _ _ _ _ fun u hu => by exact one_target hu ⟨h, trivial⟩).trans ((stores_readPlace _ _ _ _).trans
         ((stores_measureRead _ _ _ _).trans (stores_addFact _ _ _ _ _ _)))
-    · exact stores_value _ _ _ _ fun u hu => by exact one_target ⟨h, trivial⟩ hu
+    · exact stores_value _ _ _ _ fun u hu => by exact one_target hu ⟨h, trivial⟩
   · exact .refl st
 
 theorem stores_formRange (st : State σ) (name length root : String) (path : SPath) (ty : σ.Ty) (selector : Capture)
@@ -484,7 +485,7 @@ theorem stores_formRange (st : State σ) (name length root : String) (path : SPa
   split
   · exact .refl st
   · dsimp only
-    exact (stores_value _ _ _ _ fun u hu => by exact one_target ⟨h.1, cap⟩ hu).trans
+    exact (stores_value _ _ _ _ fun u hu => by exact one_target hu ⟨h.1, cap⟩).trans
       ((stores_plainValue _ _ _ _).trans (stores_addFact _ _ _ _ _ _))
 
 theorem stores_slice {st : State σ} (c : Clear A st) (name length ref : String) (mode : RangeMode) (lo hi : String)
@@ -830,7 +831,7 @@ theorem clear_entry (sig : EntrySig σ) (own : ∀ p ∈ sig.params, p.2.2 = tru
           (T := State.setRoot _ (referentName x) (entryVerName (referentName x))) rfl) (Stores.trans
             (stores_value _ _ _ _ fun u hu => ?_)
             (stores_placed _ (entryVerName x) (.ver (.value ("&" ++ x))) ty rfl rfl))
-        refine one_target ⟨own _ mem ref, ?_⟩ hu
+        refine one_target hu ⟨own _ mem ref, ?_⟩
         change CaptureClear A (((formalReads σ sig x).mode.map Capture.formal).getD .plain)
         cases (formalReads σ sig x).mode <;> exact trivial
       · exact .refl s
