@@ -1726,7 +1726,6 @@ import Whitefoot.DescribeProof.Forms.Plain
 import Whitefoot.DescribeProof.Forms.Scopes
 import Whitefoot.DescribeProof.Forms.Coded
 import Whitefoot.DescribeProof.Forms.Evaluating
-import Whitefoot.DescribeProof.Forms.Params
 import Whitefoot.DescribeProof.Forms.Names
 import Whitefoot.DescribeProof.Forms.NamesKept
 import Whitefoot.DescribeProof.Forms.Points
@@ -1889,7 +1888,6 @@ import Whitefoot.DescribeProof.ReferentVersions.Cuts
 import Whitefoot.DescribeProof.ReferentVersions.Agreement
 import Whitefoot.DescribeProof.ReferentVersions.Values
 import Whitefoot.DescribeProof.ReferentVersions.CutTransfers
-import Whitefoot.DescribeProof.MeasureCalls
 import Whitefoot.DescribeProof.ReferentVersions.Calls
 import Whitefoot.DescribeProof.ReferentVersions.Headers
 import Whitefoot.DescribeProof.ReferentVersions.HeaderValues

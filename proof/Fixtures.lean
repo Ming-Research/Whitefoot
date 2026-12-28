@@ -423,8 +423,6 @@ import Fixtures.SelectedReferences
 import Fixtures.RunSlots
 import Fixtures.WaitingArrivals
 import Fixtures.JoinRootsTesting
-import Fixtures.SelectedReferencesTesting
-import Fixtures.SelectedReferences
 import Fixtures.JoinInputs
 import Fixtures.TemporaryBases
 import Fixtures.TemporaryReferences
