@@ -106,8 +106,7 @@ theorem tuple_names {s0 : Tree} (R : Root s0.stmt) (is : s0.stmt.prod = "let_stm
         rw [low] at p
         cases p
       show (!(t.text == ")")) = true
-      rw [beq_eq_false_iff_ne.2 ne]
-      rfl
+      rw [beq_eq_false_iff_ne.2 ne] <;> rfl
     have ha := off (t := a) (by rw [whole]; simp) la
     have hb := off (t := b) (by rw [whole]; simp) lb
     have comma : c.text = "," := eq_of_beq hc
