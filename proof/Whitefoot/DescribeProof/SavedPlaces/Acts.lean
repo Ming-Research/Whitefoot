@@ -89,6 +89,28 @@ theorem NamedWith.quiet (laws : StateLaws σ) (wf : S.WellFormed = true)
 
 /-- Both an ordinary edge and the acts after a call start without any
 temporary of known location. The call result has no reference target. -/
+theorem named_with_prefix (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+    {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}
+    (transfer : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
+    (wf : st.WellFormed = true)
+    (step : ∀ xs act ys, pre = xs ++ act :: ys → StepAt NamedWith (st.applyAll xs) act)
+    {a b : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop}
+    (taken : ActsTaken (R.setting src) st pre a b inputs out)
+    (start : ∀ v, inputs v → CoversUnder (R.setting src) st a v →
+      (∃ A, Alive (R.setting src) st v a A) ∧ PlacesNamed st v a)
+    (w : SValuation) (hw : out w) (cover : CoversUnder (R.setting src) (st.applyAll pre) b w) :
+    ∃ made, ActsKept st made (pre ++ post) ∧
+      Lasts (R.setting src) (st.applyAll pre) w b (madeAfter st made pre) ∧
+      NamedWith (st.applyAll pre) w b (madeAfter st made pre) := by
+  obtain ⟨made, kept, unknown, init⟩ := transfer_kept know accepts transfer
+  refine ⟨made, kept, acts_with know.laws NamedWith taken wf (actsKept_append (xs := pre) kept).1 step ?_ w hw cover⟩
+  intro v hv cv
+  obtain ⟨⟨A, al⟩, named⟩ := start v hv cv
+  refine ⟨init v a A al, named, ?_⟩
+  intro x hx known
+  rw [unknown x hx] at known
+  cases known
+
 theorem named_prefix (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
     {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}
     (transfer : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
@@ -100,14 +122,8 @@ theorem named_prefix (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts 
       (∃ A, Alive (R.setting src) st v a A) ∧ PlacesNamed st v a)
     (w : SValuation) (hw : out w) (cover : CoversUnder (R.setting src) (st.applyAll pre) b w) :
     PlacesNamed (st.applyAll pre) w b := by
-  obtain ⟨made, kept, unknown, init⟩ := transfer_kept know accepts transfer
-  refine (acts_with know.laws NamedWith taken wf (actsKept_append (xs := pre) kept).1 step ?_ w hw cover).2.1
-  intro v hv cv
-  obtain ⟨⟨A, al⟩, named⟩ := start v hv cv
-  refine ⟨init v a A al, named, ?_⟩
-  intro x hx known
-  rw [unknown x hx] at known
-  cases known
+  obtain ⟨_, _, _, named⟩ := named_with_prefix know accepts transfer wf step taken start w hw cover
+  exact named.1
 
 theorem actsKeep_of (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
     (alive : ∀ s act, RunKeeps R src s act ms (fun _ st v a => Lasts (R.setting src) st v a []))

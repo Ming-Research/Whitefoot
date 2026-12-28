@@ -131,6 +131,24 @@ theorem before_place (reads : R.Reads src) {q : SPt} {before after : List (Act (
   rw [FormsProof.places_stay taken (InPlaceCalls.before_rootless reads into) possible]
   exact FormsProof.reading_place own
 
+theorem valid_before_in_place {S : State σ} {a : ArrivalAt σ} {hist : Array Event → σ.History}
+    (trace : ReadsTrace σ hist) {events : List RowEvent} {act : ActId}
+    (same : ValidAs m s act events S a)
+    (place : ∀ r, referentBinding r = none → a.place r = some (Place.binding act r)) :
+    ∀ r ver p, (r, ver) ∈ S.roots → referentBinding r = none → a.place r = some p →
+      σ.refValid (hist (m.afterRow s a.store events).trace) p.root = true → σ.refValid a.history p.root = true := by
+  intro r ver p mem own at_ still
+  obtain rfl := Option.some.inj (at_.symm.trans (place r own))
+  have eq := same (r, ver) mem
+  have log : (m.afterRow s a.store events).trace = (m.emit s (events.map RowEvent.toEvKind)).trace := by
+    unfold Machine.afterRow
+    rw [ExitSeparate.noteClaims_trace]
+    simp only [Machine.emit]
+    split <;> rfl
+  change σ.refValid (hist (m.afterRow s a.store events).trace) (.binding act r) = true at still
+  rw [log, (trace _ _).1] at still
+  exact eq.trans still
+
 /-- Carry both assertions to the actual continuation. No act of the
 second transfer, even the read of the target's index, is assumed taken. -/
 theorem in_place_with (P : Prop) (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = true) {info : CallInfo σ}
@@ -156,17 +174,8 @@ theorem in_place_with (P : Prop) (laws : StateLaws σ) {S : State σ} (wf : S.We
   have roots : T.roots = S.roots := quiet.1.roots
   have valid : ∀ r ver p, (r, ver) ∈ T.roots → referentBinding r = none → a.place r = some p →
       σ.refValid b.history p.root = true → σ.refValid a.history p.root = true := by
-    intro r ver p mem own at_ still
-    obtain rfl := Option.some.inj (at_.symm.trans (place r own))
-    have eq := same (r, ver) (roots ▸ mem)
-    have log : (m.afterRow s a.store events).trace = (m.emit s (events.map RowEvent.toEvKind)).trace := by
-      unfold Machine.afterRow
-      rw [ExitSeparate.noteClaims_trace]
-      simp only [Machine.emit]
-      split <;> rfl
-    change σ.refValid (hist (m.afterRow s a.store events).trace) (.binding act r) = true at still
-    rw [log, (trace _ _).1] at still
-    exact eq.trans still
+    intro r ver p mem
+    exact valid_before_in_place trace same place r ver p (roots ▸ mem)
   have old : Alive σ T w a A := alive_same wf wt quiet.1.adds.nodes quiet.1.roots quiet.1.formal? keeps
     (after.1.trans cov.1.symm) (after.2.1.trans cov.2.1.symm) cov al
   refine ⟨⟨A, alive_history old b.history valid, ?_⟩, ?_⟩
@@ -220,7 +229,7 @@ private theorem no_windows (refs : info.refs = []) (op : String) :
     rw [refs] at listed
     cases listed
 
-private theorem callValued_values (refs : info.refs = []) : callValued σ st info = st := by
+theorem callValued_values (refs : info.refs = []) : callValued σ st info = st := by
   have written : callWritten σ st info = st := by
     unfold callWritten
     rw [writes_none refs]

@@ -137,11 +137,11 @@ theorem interval_slots (laws : StateLaws σ) {tc : TypeCells σ.Ty}
   have upper := (PlacesSeen.mem_offsets.1 inside).2
   have limited := bound u high
   obtain ⟨i, atSlot⟩ := Option.isSome_iff_exists.1
-    (laws.slot_inside ty el y (Int.ofNat k) n typed elem whole len (by omega) (by omega))
+    (laws.slot_inside ty el y (k : Int) n typed elem whole len (by omega) (by omega))
   have offset := (slots.2 kind).1 y _ i atSlot
-  have sameSlot : i = k := by omega
+  have sameSlot : i = k := Int.ofNat.inj offset
   subst i
-  have part : (ObservationStep.index (Int.ofNat k)).part σ y ty =
+  have part : (ObservationStep.index (k : Int)).part σ y ty =
       some (σ.toRelSetting.slotPath ty k, el) := by
     simp only [ObservationStep.part, elem, atSlot]
   refine stands_of_present ?_ (laws.part_present ty el y _ _ typed part)
