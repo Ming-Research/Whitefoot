@@ -710,7 +710,7 @@ theorem event (ha : Good a) (names : SourceNames c.body) (e : Ev Ty)
   | joinOne x | input x _ => exact .empty (Adds.bind c a x)
   | handle x _ => exact .empty (Adds.bind c a x)
   | atomicBegin | atomicEnd => exact .empty (Adds.of_live rfl)
-  | read | test | branch | storeRef | join => exact .empty (Adds.same _ _)
+  | read | decide | test | branch | storeRef | join => exact .empty (Adds.same _ _)
   | formRef =>
     apply EventParts.empty
     simp only [evStep, formRef]
