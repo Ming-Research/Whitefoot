@@ -18,7 +18,7 @@ open DescribeProof DescribeProof.KnownReferents
 variable {σ : StateSetting} {F : DescribeProof.KnownReferents.Fixes} {st : State σ}
 
 def HoldsAt (F : DescribeProof.KnownReferents.Fixes) (s : State σ) : Prop :=
-  WF s ∧ Good F s ∧ ParameterRoots s
+  WF s ∧ DescribeProof.KnownReferents.Good F s ∧ ParameterRoots s
 
 theorem steps (laws : StateLaws σ) (sound : F.Sound) {acts : List (Act σ)}
     (walks : DescribeProof.KnownReferents.Walks F acts) (before : HoldsAt F st) (formed : st.actsFormed acts = true) :
@@ -48,7 +48,8 @@ theorem at_call (laws : StateLaws σ) (sound : F.Sound) (before : HoldsAt F st)
   | none => simp [found, hv, ht] at eq
 
 theorem at_header (laws : StateLaws σ) (sound : F.Sound) (derives : State σ → Obligation → Bool)
-    (before : HoldsAt F st) {h : HeaderInfo} (away : Avoids F h) {nexts : List (State σ)}
+    (before : HoldsAt F st) {h : HeaderInfo} (away : DescribeProof.KnownReferents.Avoids F h)
+    {nexts : List (State σ)}
     (formed : h.formedIn st nexts = true) : HoldsAt F (header σ derives st h) := by
   obtain ⟨w, g, inputs⟩ := before
   obtain ⟨wf, good⟩ := good_header laws sound derives w g away formed

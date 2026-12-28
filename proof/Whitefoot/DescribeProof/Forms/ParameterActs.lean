@@ -71,7 +71,8 @@ private theorem present_after (laws : StateLaws σ) (well : WF st) {a : Act σ}
       exact set_present st root ver h
     | _ => simp [Act.quiet] at q
 
-private theorem calm_step (laws : StateLaws σ) (sound : F.Sound) (well : WF st) (good : Good F st)
+private theorem calm_step (laws : StateLaws σ) (sound : F.Sound) (well : WF st)
+    (good : DescribeProof.KnownReferents.Good F st)
     (inputs : ParameterRoots st) {a : Act σ} (calm : Calm F a) (formed : a.formedIn st = true) :
     ParameterRoots (st.perform a) := by
   cases plain : Formed.lets a with
@@ -89,9 +90,10 @@ private theorem calm_step (laws : StateLaws σ) (sound : F.Sound) (well : WF st)
     have source : e ∈ F.known := by rw [← good.known]; exact mem
     exact off e source
 
-theorem walk (laws : StateLaws σ) (sound : F.Sound) {acts : List (Act σ)} (walks : DescribeProof.KnownReferents.Walks F acts) :
-    ∀ {s : State σ}, WF s → Good F s → ParameterRoots s → s.actsFormed acts = true →
-      ParameterRoots (s.applyAll acts) := by
+theorem walk (laws : StateLaws σ) (sound : F.Sound) {acts : List (Act σ)}
+    (walks : DescribeProof.KnownReferents.Walks F acts) :
+    ∀ {s : State σ}, WF s → DescribeProof.KnownReferents.Good F s → ParameterRoots s →
+      s.actsFormed acts = true → ParameterRoots (s.applyAll acts) := by
   induction walks with
   | nil => intro s _ _ inputs _; exact inputs
   | @calm a as c _ ih =>
