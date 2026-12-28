@@ -15,7 +15,7 @@ namespace StatementInstances
 
 open Kernel StateProof
 
-variable {σ : StateSetting} [DecidableEq σ.Ty]
+variable {σ : StateSetting}
 
 /-- The conditions of `ActPins` on the versions an act reads. -/
 def versionsKnown (st : State σ) : Act σ → Bool
@@ -42,6 +42,8 @@ theorem pinsB_sound {st : State σ} {act : Act σ} {batch : List (String × Opti
     · simpa only [versionsKnown, Option.isNone_some, Bool.false_or] using known
   · rintro name root path m rfl
     exact known
+
+variable [DecidableEq σ.Ty]
 
 /-- The arrival after one act and the valuation that pins the state there. -/
 def pinAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (act : Act σ) (a : ArrivalAt σ)
