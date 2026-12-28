@@ -1,5 +1,5 @@
 import Whitefoot.DescribeProof.Forms.Start
-import Whitefoot.DescribeProof.Forms.Arms
+import Whitefoot.DescribeProof.Forms.Grown
 import Whitefoot.DescribeProof.Forms.Scopes
 import Whitefoot.DescribeProof.Forms.Writing
 
@@ -34,7 +34,7 @@ structure ReadAt (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
   next : pi.next = followingWith fn.body pt.pos
   reads : (pi.stmt, rd, fuel, pt.pos, written) ∈ rowReads prm sp src fn pt
   kind : pi.stmt.prod = s0.stmt.prod
-  group : stmtGroup prm sp src pi.stmt pt.phase = pointGroup prm sp src pt
+  group : stmtGroup prm sp src pt.fn pi.stmt pt.phase = pointGroup prm sp src pt
   whole : pt.phase = 0 → pi.stmt = s0.stmt ∧ written = id
 
 /-- What the acts of a point read, as `symEdgesOf` gives it. -/
@@ -141,7 +141,9 @@ theorem later_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn) (s
 theorem plain_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn) (stands : stmtAt fn.body pt.pos = some s0)
     (group : pointGroup prm sp src pt = .plain) :
     ∃ pi rd fuel written, ReadAt prm sp src fn pt s0 pi rd fuel written := by
+  have same := group
   obtain ⟨pi, info, stmt, scope, fuels, next⟩ := position_info stands
+  have named : pt.fn = fn.name := (by simpa using List.find?_some fn_ : fn.name = pt.fn).symm
   unfold pointGroup at group
   simp only [fn_, Option.bind_some, info, stmt, scope] at group
   cases listed : listStage? prm src pt.fn s0.stmt pt.phase with
@@ -165,8 +167,42 @@ theorem plain_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn) (s
       · rw [ite_eq_right first] at group
         by_cases second : pt.phase = afterPartMove
         · rw [ite_eq_left second] at group
-          cases opening : openingGroup prm sp src m.stmt <;> simp [opening] at group
-        · exact later_row caller fn_ stands listed first second
+          cases opening : openingGroup prm sp src pt.fn m.stmt <;> simp [opening] at group
+        · rw [ite_eq_right second] at group
+          have zero : (pt.phase == 0) = false := beq_eq_false_iff_ne.2 first
+          have after : (pt.phase == afterPartMove) = false := beq_eq_false_iff_ne.2 second
+          refine ⟨{ pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope },
+            { actReads prm sp src fn pt with
+              names := m.names pt.pos ++ scopeAt fn pt.pos
+              exprTy := fun e => sp.exprTy fn pt.pos (m.written e) },
+            s0.stmt.tokens.length * 4 + 8,
+            m.written, {
+            row := fun act => ?_
+            edges := ?_
+            scope := by rw [scope]
+            fuels := fuels
+            next := next
+            reads := ?_
+            kind := Formed.partMove_prod moved
+            group := group.trans same.symm
+            whole := fun e => absurd e first }⟩
+          · unfold sourceRowOf sourceRowWith
+            simp only [caller, fn_, info, stmt, scope, listed, moved, first, second, ↓reduceIte]
+            have plain : ({ fn := pt.fn, pos := pt.pos, phase := pt.phase } : SourcePt) = pt := by
+              cases pt with
+              | mk name pos phase from_ =>
+                obtain rfl : from_ = none := caller
+                rfl
+            rw [plain]
+          · unfold symEdgesOf
+            simp only [stands, ← named, listed, moved, zero, after, Bool.false_eq_true, ↓reduceIte]
+            rfl
+          · unfold rowReads
+            rw [stands]
+            refine List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨m, ?_, rfl⟩))
+            unfold heldMoves
+            rw [stands]
+            simp [← named, listed, moved]
 
 section Begins
 
@@ -227,9 +263,9 @@ theorem Here.atRow (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
 end Begins
 
 /-- The phases of the plain group. -/
-theorem plain_phase {s : Tree} {phase : Nat} (group : stmtGroup prm sp src s phase = .plain) :
+theorem plain_phase {caller : String} {s : Tree} {phase : Nat} (group : stmtGroup prm sp src caller s phase = .plain) :
     leavePhase 0 ≤ phase ∨ phase = 8 ∨ (phase = 1 ∧ s.prod = "loop_stmt") ∨
-      (phase = 0 ∧ openingGroup prm sp src s = .plain) := by
+      (phase = 0 ∧ openingGroup prm sp src caller s = .plain) := by
   unfold stmtGroup at group
   split at group
   · next le => exact .inl le
@@ -247,9 +283,10 @@ theorem plain_phase {s : Tree} {phase : Nat} (group : stmtGroup prm sp src s pha
 
 /-- What phase 0 of the plain group evaluates enters no function, starts none
 and makes no object, and the statement is one of these. -/
-theorem plain_opening {s : Tree} (group : openingGroup prm sp src s = .plain) :
-    (∀ e ∈ rowExprs s, callOf prm src e = none ∧ declaredCall? prm sp src e = none ∧ spawnOf prm src e = none ∧
-      objectOf prm src e = none) ∧ propagated? s = none ∧
+theorem plain_opening {caller : String} {s : Tree} (group : openingGroup prm sp src caller s = .plain) :
+    (∀ e ∈ rowExprs s, callOf prm src e = none ∧ declaredCall? prm sp src caller e = none ∧
+      spawnOf prm src e = none ∧ objectOf prm src e = none ∧ instanceOf? prm src caller none e = none ∧
+      instanceOf? prm src caller (some "spawn") e = none) ∧ propagated? s = none ∧
       (s.prod ∈ ["loop_stmt", "invariant_stmt", "break_stmt", "continue_stmt", "expr_stmt", "give_stmt", "if_stmt",
           "set_stmt"] ∨
         (s.prod = "let_stmt" ∧ formOf s = none ∧ ∀ v, valueForm? s = some v → v.prod = "value_if")) := by
@@ -267,9 +304,15 @@ theorem plain_opening {s : Tree} (group : openingGroup prm sp src s = .plain) :
         refine ⟨fun e mem => ?_, ?_, ?_⟩
         · have one := List.any_eq_false.1 (Bool.eq_false_iff.2 made) e mem
           have two := List.any_eq_false.1 (Bool.eq_false_iff.2 calls) e mem
-          simp only [Bool.or_eq_true, not_or, Bool.not_eq_true, Option.isSome_eq_false_iff, Option.isNone_iff_eq_none]
+          simp only [callsFunction, Bool.or_eq_true, not_or, Bool.not_eq_true, Option.isSome_eq_false_iff, Option.isNone_iff_eq_none]
             at one two
-          exact ⟨two.1, two.2, one.2, one.1⟩
+          have start := one.2
+          unfold startedCall? at start
+          cases spawn : spawnOf prm src e with
+          | some pair => obtain ⟨_, _⟩ := pair; simp [spawn] at start
+          | none =>
+            simp only [spawn, Option.map_eq_none_iff] at start
+            exact ⟨two.1.1, two.2, rfl, one.1, two.1.2, start⟩
         · have := (Bool.or_eq_false_iff.1 (Bool.eq_false_iff.2 returns)).2
           simpa using this
         · split at group

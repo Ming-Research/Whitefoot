@@ -21,8 +21,8 @@ variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src 
 
 /-- A call that makes an object calls no function, starts none and transfers to
 none. -/
-theorem object_alone (object : objectOf prm src e = some (op, as)) :
-    callOf prm src e = none ∧ declaredCall? prm sp src e = none ∧ spawnOf prm src e = none ∧
+theorem object_alone (caller : String) (object : objectOf prm src e = some (op, as)) :
+    callOf prm src e = none ∧ declaredCall? prm sp src caller e = none ∧ spawnOf prm src e = none ∧
       (∀ caller marked, instanceOf? prm src caller marked e = none) ∧ ∀ f, tailArgs prm src f e = none := by
   obtain ⟨ck, kids, marks, resolved⟩ : ∃ ck, e.kids = [.node "call" ck] ∧
       (hasLeaf ck "musttail" || hasLeaf ck "spawn") = false ∧
@@ -46,14 +46,16 @@ theorem object_alone (object : objectOf prm src e = some (op, as)) :
   have started : spawnCall? e = none := by
     unfold spawnCall?
     simp [kids, spawn]
-  refine ⟨call, ?_, ?_, fun caller marked => ?_, fun f => ?_⟩
-  · unfold declaredCall?
-    simp only [call, kids, marks, resolved, Bool.false_eq_true, ↓reduceIte]
-  · unfold spawnOf
-    rw [started]
-  · unfold instanceOf?
+  have external : ∀ caller marked, instanceOf? prm src caller marked e = none := by
+    intro name marked
+    unfold instanceOf?
     simp only [kids, resolved]
     split <;> rfl
+  refine ⟨call, ?_, ?_, external, fun f => ?_⟩
+  · unfold declaredCall?
+    simp only [call, external, kids, marks, resolved, Bool.false_eq_true, ↓reduceIte]
+  · unfold spawnOf
+    rw [started]
   · unfold tailArgs
     simp only [kids, tail, Bool.false_eq_true, ↓reduceIte]
 
@@ -122,10 +124,10 @@ theorem expr_makes (kind : pi.stmt.prod = "expr_stmt") {c : Tree} {rest : List T
     (object : objectOf prm src (.node "expr" [c]) = some (op, as)) :
     Makes prm sp src fn { fn := name, pos, phase := 0 } pi rd fuel (.node "expr" [c]) op (some ((pos, 15), []))
       s!"{pos}.0 {"result"}" (hiddenName "result" pos) [] := by
-  obtain ⟨call, declared, spawn, _, _⟩ := object_alone (sp := sp) object
+  obtain ⟨call, declared, spawn, external, _⟩ := object_alone (sp := sp) fn.name object
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
   refine ⟨?_, fun act a q object goes => ?_⟩
-  · simp only [stmtEdges, objectEdges, early0, test, kind, kids, declared, spawn, object, Option.getD_none,
+  · simp only [stmtEdges, objectEdges, early0, test, kind, kids, declared, startedCall?, spawn, external, Option.map_none, object, Option.getD_none,
       Option.isSome_some, ↓reduceIte] <;> rfl
   · obtain rfl := Option.some.inj goes
     simp only [stmtRow, early0, kind, kids, call, spawn, object, ↓reduceIte] <;> rfl
@@ -141,10 +143,10 @@ theorem let_makes (kind : pi.stmt.prod = "let_stmt") (form : formOf pi.stmt = no
       ((followingWith fn.body pos).map (stmtContinuation posInfo fn pos)) s!"{pos}.{0} {"object"}"
       (binderName x.text pos)
       [.declare x.text (binderName x.text pos) s!"{pos}.{0} {"object"}" s!"{pos}.{0} {"version"}"] := by
-  obtain ⟨call, declared, spawn, _, _⟩ := object_alone (sp := sp) object
+  obtain ⟨call, declared, spawn, external, _⟩ := object_alone (sp := sp) fn.name object
   have test : testKind? pi.stmt = none := by simp [testKind?, noValue, kind]
   refine ⟨?_, fun act a q object goes => ?_⟩
-  · simp only [stmtEdges, objectEdges, early0, test, kind, form, noOutcome, kids, right, expr, declared, spawn, object,
+  · simp only [stmtEdges, objectEdges, early0, test, kind, form, noOutcome, kids, right, expr, declared, startedCall?, spawn, external, Option.map_none, object,
       Option.getD_none, Option.any_none, Option.bind_some, Bool.false_eq_true, ↓reduceIte] <;> rfl
   · obtain ⟨t, on, rfl⟩ := Option.map_eq_some_iff.1 goes
     simp only [stmtRow, early0, kind, form, noValue, kids, right, expr, call, spawn, object, next, on, Option.map_some,
@@ -157,7 +159,7 @@ theorem give_makes (kind : pi.stmt.prod = "give_stmt") {at_ : SPos} {x : String}
     Makes prm sp src fn { fn := name, pos, phase := 0 } pi rd fuel e op
       ((followingWith fn.body at_).map (stmtContinuation posInfo fn pos)) s!"{pos}.{0} {"object"}" (binderName x at_)
       [.declare x (binderName x at_) s!"{pos}.{0} {"object"}" s!"{pos}.{0} {"version"}"] := by
-  obtain ⟨call, declared, _, _, _⟩ := object_alone (sp := sp) object
+  obtain ⟨call, declared, _, _, _⟩ := object_alone (sp := sp) fn.name object
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
   refine ⟨?_, fun act a q object goes => ?_⟩
   · simp only [stmtEdges, objectEdges, early0, test, kind, init, expr, declared, object, Option.getD_none,
@@ -172,7 +174,7 @@ theorem set_makes (kind : pi.stmt.prod = "set_stmt") {p e : Tree}
     (expr : pi.stmt.kids.find? (·.prod == "expr") = some e) (object : objectOf prm src e = some (op, as)) :
     Makes prm sp src fn { fn := name, pos, phase := 0 } pi rd fuel e op (some ((pos, 1), []))
       s!"{pos}.0 {"result"}" (hiddenName "result" pos) [] := by
-  obtain ⟨call, declared, _, library, _⟩ := object_alone (sp := sp) object
+  obtain ⟨call, declared, _, library, _⟩ := object_alone (sp := sp) fn.name object
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
   have update : updateOf prm src pi.stmt = none := by simp only [updateOf, expr, Option.bind_some, call]
   have updated : targetUpdateOf? prm src name pi.stmt = none := by
@@ -188,7 +190,7 @@ theorem return_makes (kind : pi.stmt.prod = "return_stmt") {e : Tree}
     (expr : pi.stmt.kids.filter (·.prod == "expr") = [e]) (object : objectOf prm src e = some (op, as)) :
     Makes prm sp src fn { fn := name, pos, phase := 0 } pi rd fuel e op (some ((pos, 1), []))
       s!"{pos}.0 {"result"}" (hiddenName "result" pos) [] := by
-  obtain ⟨call, declared, _, _, tail⟩ := object_alone (sp := sp) object
+  obtain ⟨call, declared, _, _, tail⟩ := object_alone (sp := sp) fn.name object
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
   refine ⟨?_, fun act a q object goes => ?_⟩
   · simp only [stmtEdges, objectEdges, early0, test, kind, expr, declared, object, Option.getD_none,

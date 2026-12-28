@@ -3,7 +3,7 @@ import Whitefoot.DescribeProof.FormalsApart
 import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.ConcurrencyProof.SerialJoins
-import Whitefoot.OwnProofs.RowTailSelections
+import Whitefoot.OwnProofs.RowOperands
 import Whitefoot.RowActsStatements
 import Whitefoot.SafetyProof
 import Whitefoot.StateProof.CallWrites.Roots
@@ -379,19 +379,6 @@ theorem written_root (laws : StateLaws σ) (wf : S.WellFormed = true) {v : SValu
   obtain ⟨u, old, _, p0, _, _, _, cover', W⟩ := written_wrote laws wf cover formed at_ into put
   exact ⟨old, p0, mem_of_lookup _ W.rootVer, W.rootVer, W.place, wrote_root laws W cover'⟩
 
-theorem selected_val {u v : SValuation} (holds : u.holds = v.holds) (memo : List (String × Option Held)) (t : RefTarget) :
-    t.selected u memo = t.selected v memo := by
-  unfold RefTarget.selected
-  rw [holds]
-
-theorem throughPlace_val {u v : SValuation} (place : u.place = v.place) (holds : u.holds = v.holds)
-    (same : evalAll σ u S = evalAll σ v S) (s : Store) (ref : String) (t : RefTarget) (path : SPath) :
-    throughPlace σ S u s ref t path = throughPlace σ S v s ref t path := by
-  unfold throughPlace
-  dsimp only
-  rw [same, selected_val holds]
-  simp only [Writes.placeAtPath_val place same, Writes.rangeAddress_val place same]
-
 /-- A write that a run takes with inputs of its own: the place and the content are
 those the valuation before them gives, and the write is attributed to the row. -/
 theorem taken_write {v : SValuation} {batch : List (String × Option Held)}
@@ -411,9 +398,9 @@ theorem taken_write {v : SValuation} {batch : List (String × Option Held)}
     obtain ⟨t, p, c, _, _, only, _, goes, gives, put, _, attributed, _⟩ := one
     rw [same] at gives only
     have alike : RefTarget.selected (v.supply batch) (evalAll σ v S) = RefTarget.selected v (evalAll σ v S) :=
-      funext (selected_val rfl _)
+      funext (Writes.selected_val rfl _)
     rw [alike] at only
-    rw [throughPlace_val (u := v.supply batch) (v := v) rfl rfl same] at goes
+    rw [Writes.throughPlace_val (u := v.supply batch) (v := v) rfl rfl same] at goes
     exact ⟨t.root, p, c, ⟨t, only, rfl⟩, ⟨⟨t, only, goes⟩, gives⟩, put, attributed⟩
   | _ => cases own
 
@@ -587,7 +574,7 @@ theorem written_placed (K : RowFacts R w permits src env start received m prior 
   obtain ⟨ty, _, _, c0, _, hty, F, content, _⟩ := formal_at K on cover rooted mem hd same
   have typed : (RowEdit.addressTy (R.cells src) t rt p).isSome = true := by
     have alike : RowEdit.addressTy (R.cells src) t rt p = RowEdit.addressTy (R.cells src) a.store rt p :=
-      RowTail.addressTy_congr (by rw [root]; exact same p0 place) rfl
+      RowOperands.addressTy_congr (by rw [root]; exact same p0 place) rfl
     rw [alike]
     exact K.reach.placed act st a held on v hv cover p c at_
   refine ⟨typed, placed_of_attributed (step := true) K.node.lawful K.node.cells T.wrote F K.node.whole K.node.below T.since hd hver

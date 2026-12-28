@@ -126,7 +126,7 @@ theorem Body.label_forward {b : Body Ty} {j k : Nat} {node : Node Ty} {o : Optio
   obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp atNode
   have fm := List.all_eq_true.mp formed j (List.mem_range.mpr lt)
   simp only [atNode] at fm
-  have fm1 := (Bool.and_eq_true_iff.mp fm).1
+  have fm1 := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp fm).1).1
   have hkm : k ∈ node.succ := List.contains_iff_mem.mp succ
   have hk := List.all_eq_true.mp fm1 k hkm
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hk
@@ -178,13 +178,20 @@ omit [DecidableEq Ty] in
 theorem Ev.openAfter_plain {e : Ev Ty} {o o' : Option String}
     (hb : ∀ x h g, e ≠ Ev.atomicBegin x h g) (he : ∀ x, e ≠ Ev.atomicEnd x)
     (h : Ev.openAfter o e = some o') : o' = o := by
-  cases e <;> (try simp only [Ev.openAfter] at h) <;> first
-    | exact absurd rfl (hb _ _ _)
-    | exact absurd rfl (he _)
-    | exact (Option.some.inj h).symm
-    | (split at h
-       · cases o <;> simp_all
-       · cases h)
+  cases e
+  case atomicBegin => exact absurd rfl (hb _ _ _)
+  case atomicEnd => exact absurd rfl (he _)
+  case ret =>
+    cases o with
+    | none => exact (Option.some.inj h).symm
+    | some => cases h
+  case call _ _ _ _ tail =>
+    cases tail
+    · exact (Option.some.inj h).symm
+    · cases o with
+      | none => exact (Option.some.inj h).symm
+      | some => cases h
+  all_goals exact (Option.some.inj h).symm
 
 omit [DecidableEq Ty] in
 theorem foldlM_openAfter_plain : ∀ (es : List (Ev Ty)) (o out : Option String),

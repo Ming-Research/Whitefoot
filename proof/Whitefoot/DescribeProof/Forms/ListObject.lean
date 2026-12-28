@@ -167,7 +167,7 @@ private theorem list_object_row {σ : StateSetting} (sp : SourceStateParams σ)
   have listed : listStage? prm source pt.fn pi.stmt pt.phase = some (e :: rest, 0, false) := by
     rw [stmt, first]
     exact stage
-  obtain ⟨call, _, _, target, _⟩ := object_alone (sp := sp) object
+  obtain ⟨call, _, _, target, _⟩ := object_alone (sp := sp) fn.name object
   simp only [sourceRowOf, sourceRowWith, caller, fn_, info, listed, listRow, List.getElem?_cons_zero, scope, whole,
     call, target, object, later, listSlot]
   rfl

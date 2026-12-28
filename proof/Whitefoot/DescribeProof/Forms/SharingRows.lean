@@ -155,11 +155,11 @@ private theorem OpenAt.sharing_form (row : OpenAt prm sp src fn pt s0 pi rd fuel
       cases punct
     exact other (by rw [shape]; simp [formOf, low, ne])
   have lets := row.kind.trans kind
-  have call : ∃ ck, e.kids = [.node "call" ck] ∧ declaredCall? prm sp src e = none := by
+  have call : ∃ ck, e.kids = [.node "call" ck] ∧ declaredCall? prm sp src fn.name e = none := by
     rcases makes with ⟨_, _, obj⟩ | ⟨_, _, start⟩
     · obtain ⟨ck, kids, _⟩ := object_call obj
-      exact ⟨ck, kids, (object_alone (sp := sp) obj).2.1⟩
-    · obtain ⟨ck, kids, _, _, declared, _⟩ := start_alone (sp := sp) start
+      exact ⟨ck, kids, (object_alone (sp := sp) fn.name obj).2.1⟩
+    · obtain ⟨ck, kids, _, _, declared, _⟩ := start_alone (sp := sp) fn.name start
       exact ⟨ck, kids, declared⟩
   obtain ⟨ck, kids, declared⟩ := call
   rw [rowExprs, lets] at mem

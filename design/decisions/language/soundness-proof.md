@@ -80,9 +80,13 @@ A loop header whose counted binder has a known formal's referent root is refused
 - rejected: an agent proposed taking the condition as a premise of `TransfersExtend`; the architect rejected it for the owner, because every piece that uses the theorem would have to prove it, and the header's statement would be reopened.
 
 ### decision lean-join-premises-are-asked-at-the-join
-The Lean model's join formation asks more than well-formed inputs: free bound and entry version names, `u64` measures, each known parameter's root, no whole projected root, no alias in the fork.
+The Lean model's join formation asks more of its inputs than that they are well formed, such as free bound and entry version names, `u64` measures, and no alias in the fork.
 - rejected: an agent proposed putting the conditions on inputs in the state's well-formedness, which every transfer must keep; the architect rejected it for the owner, because asked at the join they leave the other pieces nothing to prove again.
 - rejected: an agent proposed taking the fork's condition as a premise of `TransfersExtend`; the architect rejected it for the owner, because every piece that uses the theorem would have to prove it, and a merged piece's statement and proof would be reopened.
+
+### decision lean-formation-asks-for-the-roots-a-transfer-keeps
+The Lean model's formation asks that each input of a join has every root of the join's state, and that the state entering a counted loop has the binder's root.
+- rejected: an agent proposed proving instead that each point's state has exactly the roots in scope there; the architect rejected it for the owner, because it needs a proof for the edges of every kind of statement, an estimated 500 lines or more.
 
 ### decision l8-transfers-extend-covers-the-headers-intermediate-states
 L8's `TransfersExtend` gives a loop header's intermediate states `headerSummaries` and `headerValues` well formed, each extending the one before, as it does the final `header`.
@@ -278,7 +282,7 @@ In an L4 body with an atomic begin or end, every backedge from a node labelled b
 - rejected: an agent proposed propagating atomic labels over all edges to a fixed point; the architect rejected it for the owner, because keeping more irregular graphs would require another propagation procedure, a termination proof and changes to the proofs that use the labels.
 
 ### decision l4-exit-history-bounds-reference-roots
-Part L4's exit history admits constants, shared state and bindings on the same strand up to the current activation, with a strict bound for entry copies and prepared arguments.
+Part L4's exit history admits constants, shared state and bindings on the same strand up to the current activation, with a strict bound for entry copies.
 - rejected: an agent proposed also relating every valid state reference to an unfinished atomic statement; the architect rejected it for the owner, because this would add tracking through calls and widen the interface of the parallel exit proofs.
 
 ### decision call-aliasing-covers-by-the-selection-at-the-call
@@ -286,7 +290,7 @@ Part L4's `CallAliasing` covers each write during a call by a place its written 
 - replaced: selecting the call's written paths again in the store before each write was on main; the overseer changed it for the owner, because EFF-5 fixes their indices at the call, and no fact about descriptor words is then needed (data: `research/investigations/spec-redesign/LEAN-L4.md`).
 
 ### decision l4-terminal-clause-counts-handles-left-in-states
-At the entry's return with a handle-free status, L4 says the handles given are those ended and those left in the storage of the entry's caller or in the states of shared objects not released.
+At entry return with a handle-free status, L4 counts handles given as those ended plus those left in the entry caller's storage and in the states or values of surviving objects.
 - replaced: requiring that every handle has ended was on main; the overseer changed it for the owner, because an accepted program can store an object's handle in its own state, where it never ends, and the count still shows that only such cycles leak.
 - rejected: an agent proposed promising full release only for programs with no cycle at the end; the overseer rejected it for the owner, because one cycle would leave a program with no promise at all, not even for its other handles.
 - rejected: an agent proposed forbidding droppable shared types that can hold their own handle; the overseer rejected it for the owner, because shared lists and graphs accepted today would be refused, with a separate change to the specification and its verdicts.
@@ -565,13 +569,10 @@ An update's take is marked on its access, which realization matches to the desti
 L4's shared call checks compare a copied target with each substituted write and match the first read, value and destination, with separation required from entry through the wait.
 - rejected: an agent proposed taking separation and agreement on the selected place as premises of the waiting proofs alone; the architect rejected it for the owner, because shared checks would still admit both counterexamples and joining the proofs could require redoing the call proof.
 
-### decision l4-only-tail-call-nodes-leave-prepared-references
-L4's node form lets only scope exits follow a self-tail call, and realization checks after each step of a node making none, and while waiting, that the frame holds no prepared reference.
-- replaced: the check at suspension alone, the node's shape after a self-tail call only a release premise, was on main; the architect changed it for the owner, because `RowEntriesTyped` is false after a write that follows a self-tail call's preparation, in its node or a node between.
-- rejected: an agent proposed only a premise of `RowEntriesTyped` that each self-tail call is followed by its transfer; the architect rejected it for the owner, because it would pass through `RowEventsAgree` to the statements reading it, and an induction over runs by step kind is still needed.
-- rejected: an agent proposed moving the whole of `tailCallsTransfer` into the shared program form, with no check of the references a step leaves; the architect rejected it for the owner, because it still needs that induction over runs, and the release block's reading of the rule would change.
-- rejected: an agent proposed requiring the full transfer order in all run proofs; the architect rejected it for the owner, because other proofs would change and the waiting proofs would still need to locate the prepared references in the transferring frame.
-- rejected: an agent proposed protecting each prepared reference across intervening calls; the architect rejected it for the owner, because protecting targets and range bases at each change of writes would serve calls outside the specified handoff order.
+### decision l4-self-tail-calls-are-one-node-ending-in-the-transfer
+Part L4 gives a self-tail call and the scope exit after it one node with no successor, whose step ends in the machine's transfer to a new activation of the function.
+- replaced: two nodes and a jump within one activation, the arguments carried by temporaries, was on main; the architect changed it for the owner, because the machine never runs that form and the theorems said nothing of a program whose code has a self-tail call.
+- rejected: an agent proposed accepting both forms; the architect rejected it for the owner, because every statement and proof about self-tail calls would be kept twice for a form no code has.
 
 ### decision l4-remaining-owner-keeps-its-type
 Part L4 records a field move's remaining owner last with its original type, and `NodropNeverReleased` requires drop for every other release and excludes declared `nodrop` for all releases.
@@ -605,7 +606,7 @@ Beside `RealizesProgram`, `RowsKeepHandleTypes` says that each handle a row hand
 - rejected: an agent proposed adding the comparison to the realization relation; the architect rejected it for the owner, because merged definitions and proofs would change and collide with the works changing the same definition.
 
 ### decision l4-frame-invariant-says-only-live-bindings-own
-Part L4's frame invariant says a frame holds a value whose release does work only in a live own-mode binding, an argument temporary or a place owed a release, and none where a control writes later.
+Part L4's frame invariant says a frame holds a value whose release does work only in a live own-mode binding or a place owed a release, and none where a control writes later.
 - rejected: an agent proposed an invariant of the release block's own, proved for each kind of step, leaving the shared invariant unchanged; the owner rejected it, because that block would redo the three frame blocks' case proofs for one fact, a second similar structure to maintain.
 
 ### decision l4-invariant-types-what-references-select
@@ -615,8 +616,9 @@ L4's frame invariant holds, beside `heldFits`, that a reference selects a place 
 - rejected: an agent proposed recording each update destination's physical address in the waiting frame; the architect rejected it for the owner, because the waiting proofs would keep one more fact and a destination under another pending copy target stays unproved.
 
 ### decision l4-fit-judges-the-exact-type
-Chapter 7's fit judges that a value is of its exact type, a scalar's width, sign and range included, and chapter 9 reads the same judgment.
+Chapter 7's fit judges that a value is of its exact type, its scalars, flags, tags, window words and segment boundaries included, and chapters 8 and 9 read the same judgment.
 - replaced: a fit that asked of a scalar only that its type be primitive was on main; the architect changed it for the owner, because machine steps stop on a width or a sign the fit did not tell apart.
+- replaced: a fit that left a value's allocation flag, tag, head, constant capacity and segment boundaries unjudged was on main; the architect changed it for the owner, because chapter 8's judgment asks them and a second premise had to say them of what a call's references name.
 - rejected: an agent proposed a second invariant for exact types beside the shape; the architect rejected it for the owner, because the merged proofs that each step keeps the shape would be done again for it.
 
 ### decision lean-source-rows-are-typed-by-a-walk-over-types
@@ -642,7 +644,7 @@ Part L4's premise `rowsCover` asks that a written path of a non-primitive declar
 - rejected: an agent proposed checking only the layout of a call's written paths and proving that a reference's targets have its declared type; the architect rejected it for the owner, because that needs a new induction of unknown size, delaying every proof of the waiting frames.
 
 ### decision l4-program-form-closes-scopes-and-lands-results-on-empty-places
-L4's program form: scopes agree at joins, updates move or copy their target, other results land on dead or primitive places, transfers, joins, atomic begins and ends stand alone, rows name ref params.
+L4's program form: scopes agree at joins, updates move or copy their target, other results land on dead or primitive places, joins, atomic begins and ends stand alone, rows name ref params.
 - replaced: allowing an update to overwrite a value it does not move only where its type is primitive was on main; the architect changed it for the owner, because the draft allows it for every type with copy, and the theorems said nothing of a program updating such a value.
 - rejected: an agent proposed allowing other operations before a transfer in its node and checking the old parameter targets just before handoff; the architect rejected it for the owner, because this adds an intermediate store check and a preservation proof that the modeled transfers do not need.
 - rejected: an agent proposed having the checker reject such graphs, extending the draft's rule that liveness agrees at a join; the owner rejected it, because it changes the specification and the checker while no real source program can write these graphs.
@@ -651,10 +653,6 @@ L4's program form: scopes agree at joins, updates move or copy their target, oth
 ### decision l4-releases-before-reusing-a-field-owner
 Part L4's graph keeps a field move's owner free of whole writes until the row's releases finish, carrying a rebuilding assignment's result in a fresh binding to the next row.
 - rejected: an agent proposed moving the remainder to a temporary in the same row; the architect rejected it for the owner, because field moves need extra accesses and handle checks must recognize partial values (data: `research/investigations/spec-redesign/LEAN-L4.md`).
-
-### decision l4-self-transfers-record-reference-bindings
-Part L4's self-tail call captures each reference argument and hands it to its parameter with ordinary writes that record both bindings, allowing claims at unrelated places.
-- rejected: an agent proposed checking the trace for matching new bindings after each transfer; the architect rejected it for the owner, because ordinary writes already record them and a separate check would need its own proof relating the trace to writes and validity.
 
 ### decision l4-atomic-entry-excludes-live-state-references
 L4 proves from which functions wait that a strand beginning an atomic statement holds no object, so no frame of the strand has a usable reference into state and no reference parameter names one there.
@@ -666,9 +664,14 @@ Part L4 checks that every atomic begin records the binding of its state referenc
 - rejected: an agent proposed forbidding claims at the atomic binding and deriving the record from the write; the architect rejected it for the owner, because the proof would also have to trace the write to its destination and show that it records a binding.
 
 ### decision l4-shared-state-evidence-is-a-fact-of-machines-passed
-L4 takes a begin's agreement with the creation and the state's fit at guards and row ends as facts of the machines passed, but for a consumed update destination until its result arrives.
+L4 takes a begin's agreement with the creation and the state's fit at guards, row ends and a close's delivery as facts of the machines passed, but for a consumed update destination.
 - replaced: a premise of the realization over every machine an execution reaches was on main; the architect changed it for the owner, because proving it step by step would then assume later machines.
 - rejected: an agent proposed proving preservation through creation, calls, moves, edits and handback before the binding proofs; the architect rejected it for the owner, because those proofs can proceed with explicit premises that each instance checks while the general derivation remains separate.
+
+### decision l4-a-close-writes-none-until-the-state-arrives
+In the Lean model a close first writes a whole `None` at its result, and the end of the object's life replaces it with `Some` of the state if the closed handle was the last.
+- replaced: a `Some` whose payload stayed empty until the end of life filled it was on main; the architect changed it for the owner, because the result's place then always holds a normal value and later proofs need no exception, at the cost of changing some merged concurrency proofs.
+- rejected: an agent proposed that the ownership invariant tolerate an empty part in a close's result; the architect rejected it for the owner, because every proof about a step added later would have to provide for that one exception.
 
 ### decision l4-checks-release-temporary-types-at-node-formation
 Part L4's program form checks the type of an old value displaced after the right side; event typing checks the types of fields covered by a consuming arm or destructuring.
@@ -697,7 +700,7 @@ REF-1, and the Lean checker with it, hold a reference invalid at a loop header w
 - rejected: an agent proposed building the header summary from the last pass's contributions only; the architect rejected it for the owner, because the summary would no longer only grow, the draft's argument that the analysis completes would be rewritten, and the analysis might not stop.
 
 ### decision l4-frame-invariant-holds-entry-targets-outside-and-range-slots-distinct
-Part L4's frame invariant says what entry bindings and argument temporaries pass, and a passed range's base, lie outside the activation, and each range holds distinct slots (`heldWellFormed`).
+Part L4's frame invariant says what entry bindings hold, and a passed range's base, lie outside the activation, and each range holds distinct slots (`heldWellFormed`).
 - rejected: an agent proposed that the overlap block prove where entry targets and range elements lie by its own induction over every kind of step, with only distinctness in the invariant; the owner rejected it, because that repeats the joining item's reasoning, and the invariant still changes.
 - rejected: an agent proposed leaving temporaries and bases out of this, and rows on other parameters out of the program form, for the step item's own induction over each step kind; the architect rejected it for the owner, because it repeats the joining item's reasoning, an estimated 500 more lines.
 
@@ -812,7 +815,7 @@ Part L4's `RowAccess.Keeps` says an access writes neither the holder's binding, 
 - rejected: an agent proposed that part 6 prove that clause from the checker's judgment, part 5's conclusion left as it was; the architect rejected it for the owner, because the merged skeleton would first follow every reference valid so far, and parts 4 and 5 would be restated with it.
 
 ### decision l4-target-identities-are-a-second-invariant
-Part L4's second invariant, with step obligations of its own, maps each frame's target identities, anew at loop heads, and checks what argument temporaries hold, a range's base and key sets included.
+Part L4's second invariant, with step obligations of its own, maps each frame's target identities, anew at loop heads, a range's base and key sets included.
 - rejected: an agent proposed adding the fact and its map to the frame invariant's meaning; the owner rejected it, because the conclusions of the merged start, goto and creation blocks and of the scope exit, call and waiting frame blocks in progress would change, the calls' 6,000 lines included.
 - rejected: an agent proposed a separate fact for the temporaries' types, by its own induction; the architect rejected it for the owner, because every kind of step is split again, a change of the machine's steps then changes both, and the last such induction took about 1,000 lines.
 
@@ -911,9 +914,11 @@ The Lean model gives an overlap site's view by its place in the program, and rea
 - rejected: an agent proposed recording every step in place of every launch; the architect rejected it for the owner, because each statement about a machine after a step, here and in later proofs, would have to carry the record.
 
 ### decision a-views-places-are-read-in-the-launchs-store
-A Lean view's place is selected in its launch's store, map entries by number, a last `next` as `free` and `last` as `filled`; offsets are its member's run's or what an outer reference holds there.
+A Lean view selects places in its launch's store, map entries by number, last `next` as `free`, `last` as `filled`; offsets are its member's or what a reference had when formed or at a loop's header.
 - replaced: reading every offset in the launch's store too was on main; the architect changed it for the owner, because an offset that a loop's body computes has no value there, so the theorems would say nothing of such a loop and the reading would have to change again.
 - rejected: an agent proposed reading each place in the store before the access it covers, under a premise that the site is permitted; the architect rejected it for the owner, because the statement would change, and members' places from two stores need an induction over both members' steps.
+- rejected: an agent proposed having the Lean machine record a reference's offsets when it is formed; the architect rejected it for the owner, because every proof that speaks of the machine would change, and a like record was turned down before for that reason.
+- rejected: an agent proposed reading a reference's offsets in the launch's store, with no permission where its source is rebound; the architect rejected it for the owner, because some programs the draft permits would still give no parallel group.
 
 ### decision view-answers-on-handles-take-two-typings-as-premises
 The Lean proof that sites' views tell where shared handles lie takes two premises: member writes are covered at their types, and shared handles lie only at places of a shared handle's type.
@@ -1011,3 +1016,21 @@ The Lean model's formation of a loop header judges that each further iteration k
 The Lean model's ownership check judges what an invariant or a separation certificate's step reads by the rule for any other access: each node lists the places read and where among its events.
 - rejected: an agent proposed a separate judgment in the definition of acceptance, the ownership check unchanged; the architect rejected it for the owner, because whether a reference is valid would be judged in two places, which could come to disagree.
 - rejected: an agent proposed no judgment and a premise that what invariants read is live and valid; the architect rejected it for the owner, because the model would accept programs the draft refuses, and the safety proof would say nothing of them.
+
+### decision lean-header-formation-checks-the-list-of-writes
+When a loop header keeps any part of a root, the Lean model checks at formation that each back edge's version can differ from the entering version only where the header lists a write.
+- rejected: an agent proposed proving the list complete for every source program; the architect rejected it for the owner, because that proof would follow every statement, call and path through the body, and only accepted programs need the result.
+
+### decision lean-a-row-that-keeps-parts-must-give-its-window
+In the Lean model, when a table row changes less than its effect row writes and gives no window at the version's operands, the selected window's new version has no content.
+- rejected: an agent proposed carrying a premise that the row gives a window through every step of a run; the architect rejected it for the owner, because the call alone needs to establish it and an arbitrary window would lose the parts the row keeps.
+
+### decision lean-two-members-are-compared-by-their-whole-states
+The Lean model compares members using all values and facts each has at its access, keeping common inputs under shared names and giving each member's own values distinct names.
+- replaced: copying integer values and selected unconditional relations from the points used to compute offsets was on main; the architect changed it for the owner, because branch equalities and call guarantees can determine whether two offsets coincide.
+- rejected: an agent proposed extending the partial copy with a filter for each kind of fact; the architect rejected it for the owner, because each new kind could be missed, even though copying all facts costs more and requires renaming each kind correctly.
+
+### decision lean-library-definitions-following-the-table-is-proved
+That a library definition does what its row of the operation table says is a condition the Lean proof has to prove, and no part of the trusted base.
+- rejected: an agent proposed one more sentence for it in the trusted base's condition on these definitions; the architect rejected it for the owner, because the definitions are written from the table, and what can be proved should not be trusted.
+- rejected: an agent proposed that a caller's state know only the postconditions; the architect rejected it for the owner, because the state would then know fewer facts than the draft gives.

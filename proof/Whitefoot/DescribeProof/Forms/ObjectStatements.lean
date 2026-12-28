@@ -70,7 +70,7 @@ theorem object_shaped (next : pi.next = followingWith fn.body pos) (kids0 : RowK
     (object : objectOf prm src e = some (op, as))
     (some_ : stmtEdges prm sp src fn { fn := name, pos, phase := 0 } pi.stmt rd fuel ≠ []) :
     Shaped prm sp src fn name pos pi rd fuel e op := by
-  obtain ⟨_, declared, _, _, _⟩ := object_alone (sp := sp) object
+  obtain ⟨_, declared, _, _, _⟩ := object_alone (sp := sp) fn.name object
   have none_ := fun tag => object_no_value (sp := sp) (rd := rd) (fuel := fuel) object σ.truth tag
   have prod := kids0.prod
   have form_ := kids0.form

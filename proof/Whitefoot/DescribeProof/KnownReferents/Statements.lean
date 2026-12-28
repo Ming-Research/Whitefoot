@@ -28,7 +28,7 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
-    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
+    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
     form i moved fields apart values tag targets binders guard
   have hEdge : ∀ (k : Nat) q acts owns, ReachesSite f q → Walks (sourceFixes sp f) acts →
       EdgeList (sourceFixes sp f) (edge k q acts none owns) :=
@@ -51,7 +51,7 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
     exact edges_append (hEdge _ _ _ _ (hOn _ _) (w.append (walks_one trivial)))
       (hEdge _ _ _ _ (hOn _ _) (w.append (walks_one trivial)))
   have hSteps : ∀ after v opt steps est, (steps, est) ∈ armSteps after v opt →
-      RootTypes.ArmStep s pt.pos v opt after steps ∧ Locals est := by
+      RootTypes.ArmStep s pt.pos v after opt steps ∧ Locals est := by
     intro after v opt steps est mem
     obtain ⟨arm, locals⟩ := RootTypes.arm_steps (x := (steps, est)) (pattern := armPattern)
       (A := fun k => nm s!"arm {k}") (N := fun k t => nm s!"arm {k} {t}") mem
@@ -189,8 +189,7 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
     intro is tuple acts made
     simp only [listed] at made
     obtain ⟨c, found, made⟩ := Option.bind_eq_some_iff.1 made
-    obtain ⟨⟨g, as⟩, _, made⟩ := Option.bind_eq_some_iff.1 made
-    dsimp only at made
+    obtain ⟨results, _, made⟩ := Option.bind_eq_some_iff.1 made
     obtain ⟨_, made⟩ := RootTypes.guarded made
     cases made
     have back := row.right (by decide) (by decide) found
@@ -293,6 +292,7 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
             (List.mem_of_find?_eq_some found) (RootTypes.found_prod found)
           split
           · exact hCall _ _ _ _ hResume (declared_args args decl) (hListed is tuple _ rfl)
+          · exact hCall _ _ _ _ hAgain (declared_args args decl) .nil
           · exact edges_nil
         · exact edges_nil
       · split
@@ -340,7 +340,15 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
     · next some_ =>
       obtain ⟨e, prop⟩ := Option.isSome_iff_exists.1 some_
       exact edges_append (hEdge _ _ _ _ hNext (hSucceeded is e prop _)) (hReturning _ _ (hFailed _))
-    · exact hEdge _ _ _ _ hNext .nil
+    · split
+      · next tuple =>
+        split
+        · split
+          · exact hEdge _ _ _ _ hNext (hListed is tuple _ rfl)
+          · exact edges_nil
+          · exact hEdge _ _ _ _ hNext .nil
+        · exact hEdge _ _ _ _ hNext .nil
+      · exact hEdge _ _ _ _ hNext .nil
   -- A delivery binds the enclosing value initializer.
   · have is := RootTypes.kind_plain dispatched (by decide) (by decide)
     have back := row.other (by rw [dispatched]; decide)
@@ -371,7 +379,7 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
         (List.mem_of_find?_eq_some found) (by rw [RootTypes.found_prod found]; decide)
       have args := seen_args back.atoms seen (RootTypes.found_prod found)
       split
-      · next dc u called got =>
+      · next dc param place called got =>
         have target := update_input reads hf hs back row.names row.target is left found seen got
         split
         · next made =>
@@ -414,8 +422,10 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
       split
       · next called =>
         refine hCall _ _ _ _ ?_ (declared_args args called) .nil
+        simp only [alone]
         split
         · exact hDiscard _
+        · exact literal_site 15 (by decide)
         · exact hNext
       · exact hStart _ _ hResume args
       · split

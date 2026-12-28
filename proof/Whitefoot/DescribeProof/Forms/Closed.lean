@@ -96,7 +96,7 @@ theorem end_empty (h : Here R src m prior s f strand fn s0 st0 inputs)
   obtain ⟨_, _, node, _⟩ := realizes_at (codeRealizes premises.accepts premises.ownership free) run
   have none_ := (noPercent (R := w.realized src env entryStart received)
     (rowEventsAgree_of_shared rowEventsAgreeShared fun _ _ _ _ _ R => allAgree_of_agreeing returnAgrees R)
-    (fun m' reach' => (allAgree_of_agreeing returnAgrees _ m' reach').agree) premises.ownership.owners
+    (fun m' reach' => (allAgree_of_agreeing returnAgrees _ m' reach').agree)
     (Others.owned_reached premises free reach).1 run node row start).2
   rw [h.own]
   rcases DescribeProof.RootsLive.emptied_or (.binding f.act x) ((RowEvent.accesses owed).map (·.place)) t with
@@ -115,7 +115,7 @@ theorem edge_closes (h : Here R src m prior s f strand fn s0 st0 inputs)
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
     (edge_ : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point) (noCall : e.call = none)
     (noExit : e.exit = none) (away : prodAt fn.body f.point.pos = some "atomic_stmt" → f.point.phase ≠ 0)
-    (slots : hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) e.dst f.act) e.dst
+    (slots : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) e.dst f.act) e.dst
       f.act = [])
     (going : Going R src m prior s f st0 inputs strand.reach e t events c made own extra roots aside a out) :
     Closes R src m s f st0 out e t events made own extra roots aside a m1

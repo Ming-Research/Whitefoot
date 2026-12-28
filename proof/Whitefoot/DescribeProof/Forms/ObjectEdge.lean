@@ -35,7 +35,7 @@ def SharingRow (R : Reader) (src : SourceProgram) (env : Env) (m : Machine Sourc
   Does strand.reach (fun t events c =>
     ¬ PassesCall (R.symbolic src) (SPt.of f.point) →
     (∀ rs, c ≠ .ret rs) ∧
-    ∀ m1 st1 g, stepBy (R.code src) env m s = some m1 → m1.ended = none →
+    ∀ m1 st1 g, stepBy (R.code src) env m s = some m1 →
       m1.strand? s = some st1 → st1.goesOn = some g →
       match c with
       | .scopeExit names rel _ =>
@@ -61,8 +61,8 @@ theorem sharing_prepares {R : Reader} {src : SourceProgram} {env : Env} {entrySt
   intro t events c ran _
   obtain ⟨refs, rfl⟩ := does.1 _ _ _ ran
   refine ⟨(fun _ eq => by cases eq), ?_⟩
-  intro m1 st1 g step live _ _
-  cases plainJump_step h free reach H.ready H.at_ step live _ _ _ ran
+  intro m1 st1 g step _ _
+  cases H.ordinary h free reach ((stepBy_started (R.started src entryStart received) env m s).trans step) ran
 
 /-! ## The edge -/
 

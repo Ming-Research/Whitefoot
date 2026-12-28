@@ -189,11 +189,11 @@ theorem parts_argued {rd : ActReads σ} {fuel : Nat} {nm : String → String} (p
         simp only [Bool.false_eq_true, ↓reduceIte, values, List.map_cons]
 
 /-- What a start is given: its arguments' acts and names, in order. -/
-theorem start_argued {rd : ActReads σ} {fuel : Nat} {e : Tree} {nm : String → String} {result site : String}
+theorem start_argued {caller : String} {rd : ActReads σ} {fuel : Nat} {e : Tree} {nm : String → String} {result site : String}
     {acts : List (Act σ)} {info : CallInfo σ} {g : SourceFn} {as : List (String × Tree)}
-    (h : startCall prm sp src rd fuel e nm result site = some (acts, info)) (spawn : spawnOf prm src e = some (g, as)) :
+    (h : startCall prm sp src caller rd fuel e nm result site = some (acts, info)) (spawn : spawnOf prm src e = some (g, as)) :
     ∃ ps, Argued rd fuel nm as ps ∧ acts = argumentActs ps ∧ info.values = ps.map fun p => (p.1, p.2.2) := by
-  unfold startCall at h
+  unfold startCall startedCall? at h
   rw [spawn] at h
   obtain ⟨⟨g', as'⟩, same, h⟩ := Option.bind_eq_some_iff.1 h
   cases same

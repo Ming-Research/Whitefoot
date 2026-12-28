@@ -1,5 +1,4 @@
 import Whitefoot.DescribeProof.Forms.Landing
-import Whitefoot.DescribeProof.Forms.ValuesGiven
 import Whitefoot.DescribeProof.RootTypes.Assigned
 import Whitefoot.DescribeProof.RootTypes.Proved
 
@@ -67,7 +66,7 @@ theorem first_plain (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn) 
     (group : pointGroup prm sp src pt = .plain) (first : pt.phase = 0) :
     s0.stmt.prod ≠ "return_stmt" ∧ s0.stmt.prod ≠ "atomic_stmt" ∧ propagated? s0.stmt = none := by
   obtain ⟨pi, read⟩ := first_row caller fn_ stands group first
-  have opening : openingGroup prm sp src pi.stmt = .plain := by
+  have opening : openingGroup prm sp src pt.fn pi.stmt = .plain := by
     rcases plain_phase (read.group.trans group) with late | eight | ⟨one, _⟩ | ⟨_, opening⟩
     · rw [first] at late
       exact absurd late (by decide)
@@ -105,11 +104,13 @@ theorem opening_takes (row : AtRow R src env entryStart m prior s f st0 strand f
     (stmt : pi.stmt = s0.stmt) (grown : Grown s0.stmt) (here : f.point.pos ∈ fnPositions fn)
     (stands : stmtAt fn.body f.point.pos = some s0) (reads : R.Reads src)
     (mem : fn ∈ (R.source src).fns) (typed : rd.exprTy = (R.stateParams src).exprTy fn f.point.pos)
-    (names : rd.names = scopeAt fn f.point.pos)
-    (group : openingGroup (R.params src) (R.stateParams src) (R.source src) pi.stmt = .plain)
+    (group : openingGroup (R.params src) (R.stateParams src) (R.source src) pt.fn pi.stmt = .plain)
     (spare : s0.stmt.prod = "set_stmt" → Spare R src m f strand) (unnamed : SlotsApart st0)
     (fits : s0.stmt.prod = "set_stmt" → ∀ p e, pi.stmt.kids.find? (·.prod == "place") = some p →
       pi.stmt.kids.find? (·.prod == "expr") = some e → AssignsTyped R src st0 rd fuel p e)
+    (given : s0.stmt.prod = "set_stmt" → ∀ p e, pi.stmt.kids.find? (·.prod == "place") = some p →
+      pi.stmt.kids.find? (·.prod == "expr") = some e → ∀ tag v ws, targetActs rd fuel tag v p = some ws →
+      (rd.exprTy e).isSome = true)
     (begun : Begun R src m prior s f st0 inputs strand fn pt pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn pt pi rd fuel a.store acc := by
   obtain ⟨name, pos, phase, caller⟩ := pt
@@ -131,34 +132,34 @@ theorem opening_takes (row : AtRow R src env entryStart m prior s f st0 strand f
       have kids : pi.stmt.kids = [.node "call" c, .leaf b] := by rw [eq]; rfl
       have kind0 : s0.stmt.prod = "expr_stmt" := by rw [← stmt]; exact kind
       have whole := unguarded grown (.inl (by rw [kind0]; decide))
-      obtain ⟨call, declared, spawn, object⟩ := calls (.node "expr" [.node "call" c]) (by simp [rowExprs, kind, kids])
+      obtain ⟨call, declared, spawn, object, _, noStart⟩ := calls (.node "expr" [.node "call" c]) (by simp [rowExprs, kind, kids])
       exact expr_takes row kind kids (call_typed here stands whole (by rw [← stmt, kids]; exact List.mem_cons_self)
-        (by rw [kind0]; decide) rfl) call declared spawn object begun
+        (by rw [kind0]; decide) rfl) call declared spawn object noStart begun
     · obtain ⟨ks, eq⟩ := node_of_prod (by decide) kind
       obtain ⟨x, e, y, rfl⟩ := give_kids (grown' _ _ eq)
       have kids : pi.stmt.kids = [.leaf x, .node "expr" e, .leaf y] := by rw [eq]; rfl
       have kind0 : s0.stmt.prod = "give_stmt" := by rw [← stmt]; exact kind
       have whole := unguarded grown (.inl (by rw [kind0]; decide))
       have expr : pi.stmt.kids.find? (·.prod == "expr") = some (.node "expr" e) := by simp [kids, Tree.prod]
-      obtain ⟨call, declared, _, object⟩ := calls (.node "expr" e) (by simp [rowExprs, kind, expr])
+      obtain ⟨call, declared, _, object, _, _⟩ := calls (.node "expr" e) (by simp [rowExprs, kind, expr])
       cases init : enclosingInit fn.body pos with
       | none =>
         have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
         refine absurd ?_ row.some_
         simp only [stmtEdges, early0, test, kind, init, Option.getD_none, ↓reduceIte]
       | some q =>
-        exact give_takes row kind init expr (kid_typed here stands whole
-          (by rw [← stmt]; exact List.mem_of_find?_eq_some expr) (by rw [kind0]; decide) rfl)
-          (by rw [typed]
-              exact give_given reads mem here stands kind0 (by rw [← at_]; exact init) (by rw [← stmt]; exact expr))
-          call declared object begun
+        refine give_takes row kind init expr (kid_typed here stands whole
+          (by rw [← stmt]; exact List.mem_of_find?_eq_some expr) (by rw [kind0]; decide) rfl) ?_ call declared object begun
+        rw [typed]
+        exact delivered_given here stands reads mem kind0 (q := q.1) (x := q.2)
+          (by rw [← at_]; exact init) (by rw [← stmt]; exact expr)
     · obtain ⟨ks, eq⟩ := node_of_prod (by decide) kind
       obtain ⟨x, e, rest, rfl⟩ := tested_kids (.inl rfl) (grown' _ _ eq)
       have kids : pi.stmt.kids = .leaf x :: .node "expr" e :: rest := by rw [eq]; rfl
       have kind0 : s0.stmt.prod = "if_stmt" := by rw [← stmt]; exact kind
       have whole := unguarded grown (.inl (by rw [kind0]; decide))
       have expr : pi.stmt.kids.find? (·.prod == "expr") = some (.node "expr" e) := by simp [kids, Tree.prod]
-      obtain ⟨call, declared, _, object⟩ := calls (.node "expr" e) (by simp [rowExprs, kind, expr])
+      obtain ⟨call, declared, _, object, _, _⟩ := calls (.node "expr" e) (by simp [rowExprs, kind, expr])
       have plain : valueForm? pi.stmt = none := by simp [valueForm?, kind]
       have test : testKind? s0.stmt = some "if_stmt" := by
         rw [← stmt]
@@ -175,18 +176,14 @@ theorem opening_takes (row : AtRow R src env entryStart m prior s f st0 strand f
       have whole := unguarded grown (.inl (by rw [kind0]; decide))
       have expr : pi.stmt.kids.find? (·.prod == "expr") = some (.node "expr" e) := by simp [kids, Tree.prod]
       have target : pi.stmt.kids.find? (·.prod == "place") = some (.node "place" p) := by simp [kids, Tree.prod]
-      obtain ⟨call, declared, _, object⟩ := calls (.node "expr" e) (by simp [rowExprs, kind, expr])
+      obtain ⟨call, declared, _, object, _, _⟩ := calls (.node "expr" e) (by simp [rowExprs, kind, expr])
       have update : updateOf (R.params src) (R.source src) pi.stmt = none := by
         simp only [updateOf, expr, Option.bind_some, call]
       have live : Listed.erased true s0.stmt.prod = false := by rw [kind0]; decide
       exact set_takes row kind target (place_walked here stands whole
         (by rw [← stmt]; exact List.mem_of_find?_eq_some target) live rfl) rfl expr (kid_typed here stands whole
-        (by rw [← stmt]; exact List.mem_of_find?_eq_some expr) live rfl)
-        (fun writes => by
-          rw [typed]
-          exact set_given reads mem here stands kind0 whole (by rw [← stmt]; exact target) (by rw [← stmt]; exact expr)
-            names writes)
-        update call declared object (spare kind0)
+        (by rw [← stmt]; exact List.mem_of_find?_eq_some expr) live rfl) (given kind0 _ _ target expr) update call declared
+        object (spare kind0)
         (fun r there => (unnamed r there).1) (fits kind0 _ _ target expr) begun
   · obtain ⟨ks, eq⟩ := node_of_prod (by decide) kind
     have one : formOf (.node "let_stmt" ks) = none := by rw [← eq]; exact form
@@ -203,17 +200,23 @@ theorem opening_takes (row : AtRow R src env entryStart m prior s f st0 strand f
     rcases right with rfl | rfl | rfl | rfl
     · obtain ⟨e, u, rfl⟩ := right_kids shapes
       have noValue : valueForm? pi.stmt = none := by simp [valueForm?, kids, Tree.prod]
-      obtain ⟨call, declared, spawn, object⟩ := calls (.node "expr" e)
+      obtain ⟨call, declared, spawn, object, _, noStart⟩ := calls (.node "expr" e)
         (by simp [rowExprs, kind, kids, letRights, node_prod, node_kids, leaf_prod])
       exact let_takes row kind form noValue passed kids (rhs := .node "ordinary_let_rhs" [.node "expr" e, .leaf u])
         (by simp [Tree.prod]) (by simp [Tree.prod, Tree.kids])
         (inner_typed here stands whole there live (by rw [kind0]; simp [Listed.nestedIn, Tree.prod])
           List.mem_cons_self (by simp [Listed.erased, Tree.prod]) rfl)
-        (by rw [typed]
-            exact let_given reads mem here stands kind0 (by rw [← stmt]; exact form) (by rw [← stmt]; exact passed)
-              (by rw [← stmt]; exact kids) (rhs := .node "ordinary_let_rhs" [.node "expr" e, .leaf u])
-              (by rw [← stmt, kids]; simp [Tree.prod]) (by simp [Tree.prod, Tree.kids]))
-        call declared spawn object begun
+        (by
+          have kids0 : s0.stmt.kids = .leaf x :: .leaf y :: [.leaf z, .node "ordinary_let_rhs" [.node "expr" e, .leaf u]] := by
+            rw [← stmt]
+            exact kids
+          obtain ⟨_, _, map⟩ := RootTypes.map_read reads mem
+          obtain ⟨_, _, _, _, _, is, _⟩ := RootTypes.let_typed reads mem map.toMapGiven here stands kind0 kids0
+            (rhs := .node "ordinary_let_rhs" [.node "expr" e, .leaf u]) (e := .node "expr" e)
+            (by simp [kids0, Tree.prod]) (by simp [Tree.prod, Tree.kids])
+          rw [typed, is]
+          rfl)
+        call declared spawn object noStart begun
     · obtain ⟨u, e, w, rfl⟩ := propagated_kids shapes
       exact absurd passed (by simp [propagated?, kids, node_prod, node_kids, leaf_prod])
     · have is := value (.node "value_match" cs) (by simp [valueForm?, kind, kids, node_prod, leaf_prod])
@@ -223,7 +226,7 @@ theorem opening_takes (row : AtRow R src env entryStart m prior s f st0 strand f
         simp [valueForm?, kind, kids, node_prod, leaf_prod]
       have expr : (Tree.node "value_if" (.leaf u :: .node "expr" e :: rest)).kids.find? (·.prod == "expr") =
           some (.node "expr" e) := by simp [Tree.prod, Tree.kids]
-      obtain ⟨call, declared, _, object⟩ := calls (.node "expr" e)
+      obtain ⟨call, declared, _, object, _, _⟩ := calls (.node "expr" e)
         (by simp [rowExprs, kind, kids, letRights, node_prod, node_kids, leaf_prod])
       have test : testKind? s0.stmt = some "if_stmt" := by
         rw [← stmt]
@@ -238,13 +241,20 @@ theorem opening_takes (row : AtRow R src env entryStart m prior s f st0 strand f
 /-- A later phase of the plain group: a jump. -/
 theorem onward_takes (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written)
     (later : pt.phase ≠ 0)
-    (group : stmtGroup (R.params src) (R.stateParams src) (R.source src) pi.stmt pt.phase = .plain)
+    (group : stmtGroup (R.params src) (R.stateParams src) (R.source src) pt.fn pi.stmt pt.phase = .plain)
     (unnamed : SlotsApart st0) (begun : Begun R src m prior s f st0 inputs strand fn pt pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn pt pi rd fuel a.store acc := by
   obtain ⟨name, pos, phase, caller⟩ := pt
   rcases plain_phase group with late | eight | ⟨one, kind⟩ | ⟨none_, _⟩
   · refine leaving_takes row late (fun x mem => ?_) begun
-    rw [taken_slot mem]
+    have is : x = hiddenName "result" pos := by
+      unfold takenNames at mem
+      split at mem
+      · split at mem
+        · exact List.mem_singleton.1 mem
+        · cases mem
+      · cases mem
+    rw [is]
     exact ⟨hidden_reserved (w := "#result") (by decide +kernel) (by decide +kernel) pos,
       fun y there => (unnamed y there).2 pos⟩
   · obtain rfl : phase = 8 := eight
@@ -273,6 +283,23 @@ theorem assigns_typed (h : Here R src m prior s f strand fn s0 st0 inputs) (acce
     (kid_typed here h.stands whole (List.mem_of_find?_eq_some expr) live value)
     (target_passed here h.stands reads.types h.mem kind target expr) gives writes formed last
 
+/-- The reading gives the value of an assignment a type, where the acts of its target
+find the place. -/
+theorem assigns_given (h : Here R src m prior s f strand fn s0 st0 inputs) (accepts : R.Accepts src) (reads : R.Reads src)
+    (kind : s0.stmt.prod = "set_stmt") {p e : Tree} (fuel : Nat)
+    (target : s0.stmt.kids.find? (·.prod == "place") = some p) (expr : s0.stmt.kids.find? (·.prod == "expr") = some e) :
+    ∀ tag v ws, targetActs (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) fuel tag v p = some ws →
+      ((actReads (R.params src) (R.stateParams src) (R.source src) fn f.point).exprTy e).isSome = true := by
+  intro tag v ws writes
+  obtain ⟨_, _, here⟩ := h.listed accepts reads
+  obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read reads h.mem
+  have whole := unguarded (grown_at reads h.mem h.stands) (.inl (by rw [kind]; decide))
+  have live : Listed.erased true s0.stmt.prod = false := by rw [kind]; decide
+  have place : p.prod = "place" := by simpa using List.find?_some target
+  exact RootTypes.assigned_given reads h.mem map place
+    (kid_place here h.stands whole (List.mem_of_find?_eq_some target) live place)
+    (target_passed here h.stands reads.types h.mem kind target expr) writes
+
 /-- A row of the plain group goes on by an edge of its point, or reached an
 undefined site. -/
 theorem plain_takes (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
@@ -291,7 +318,7 @@ theorem plain_takes (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
   · obtain ⟨pi, read⟩ := first_row (sp := R.stateParams src) h.caller h.fn_ h.stands group first
     have row := h.atRow premises expressions writes read
     have begun := h.begun premises.validity source read
-    have opening : openingGroup (R.params src) (R.stateParams src) (R.source src) pi.stmt = .plain := by
+    have opening : openingGroup (R.params src) (R.stateParams src) (R.source src) f.point.fn pi.stmt = .plain := by
       rcases plain_phase (read.group.trans group) with late | eight | ⟨one, _⟩ | ⟨_, opening⟩
       · rw [first] at late
         exact absurd late (by decide)
@@ -303,9 +330,11 @@ theorem plain_takes (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
     obtain ⟨_, _, here⟩ := h.listed premises.accepts premises.reads
     have stmt := (read.whole first).1
     have takes := opening_takes row first stmt (grown_at premises.reads h.mem h.stands) here h.stands
-      premises.reads h.mem rfl rfl opening spare unnamed (fun kind p e target expr =>
+      premises.reads h.mem rfl opening spare unnamed (fun kind p e target expr =>
         assigns_typed h premises.accepts premises.reads premises.laws kind _ (by rw [← stmt]; exact target)
-          (by rw [← stmt]; exact expr)) begun
+          (by rw [← stmt]; exact expr))
+      (fun kind p e target expr => assigns_given h premises.accepts premises.reads kind _
+        (by rw [← stmt]; exact target) (by rw [← stmt]; exact expr)) begun
     rw [source, read.row, read.edges, ← h.own]
     exact takes
   · obtain ⟨pi, rd, fuel, written, read⟩ := plain_row (sp := R.stateParams src) h.caller h.fn_ h.stands group

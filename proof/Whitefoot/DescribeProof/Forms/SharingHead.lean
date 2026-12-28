@@ -16,7 +16,7 @@ open DescribeProof DescribeProof.Formed
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
   {fn : SourceFn} {pt : SourcePt} {s0 : Tree}
 
-private theorem sharing_kind {s : Tree} (group : openingGroup prm sp src s = .sharing) :
+private theorem sharing_kind {caller : String} {s : Tree} (group : openingGroup prm sp src caller s = .sharing) :
     s.prod = "atomic_stmt" ∨
       ∃ e ∈ rowExprs s, (∃ op args, objectOf prm src e = some (op, args)) ∨
         ∃ callee args, spawnOf prm src e = some (callee, args) := by
@@ -62,7 +62,7 @@ inductive SharingHead (prm : RowParams) (sp : SourceStateParams σ) (src : Sourc
 
 private theorem head_of_open {pi : PosInfo} {rd : ActReads σ} {fuel : Nat} {written : Tree → Tree}
     {gone : List String} (row : OpenAt prm sp src fn pt s0 pi rd fuel written gone)
-    (group : openingGroup prm sp src pi.stmt = .sharing) : SharingHead prm sp src fn pt s0 := by
+    (group : openingGroup prm sp src pt.fn pi.stmt = .sharing) : SharingHead prm sp src fn pt s0 := by
   rcases sharing_kind group with atomic | ⟨e, mem, makes⟩
   · have kind := row.kind.symm.trans atomic
     rcases row.either with ⟨first, _⟩ | ⟨_, _, moved, _⟩
@@ -113,7 +113,7 @@ theorem sharing_head (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
             exact same
         rw [same]
         rw [second] at group
-        cases kind : openingGroup prm sp src mv.stmt <;> simp [afterPartMove, kind] at group ⊢
+        cases kind : openingGroup prm sp src pt.fn mv.stmt <;> simp [afterPartMove, kind] at group ⊢
   | some stage =>
     obtain ⟨es, i, other⟩ := stage
     simp only [listed] at group

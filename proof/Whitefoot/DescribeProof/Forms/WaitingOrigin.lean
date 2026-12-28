@@ -28,7 +28,7 @@ theorem waiting_origin (h : DescribePremises w permits src env start received)
     tree.stmt.prod = "atomic_stmt" ∧ f.point.phase = 0 := by
   have row : execRow x.reach (Code.rowAt (R.code src) f.point f.act) made.store [] =
       .ok store evs (.atomicBegin o hd next) := ran.row
-  have code := (H.executed row (fun _ eq => by cases eq)).resolve_right (by rintro ⟨_, _, eq⟩; cases eq)
+  have code := (H.row row (fun _ eq => by cases eq)).resolve_right (by rintro ⟨_, _, eq⟩; cases eq)
   rw [code] at row
   obtain ⟨pi, info, stmt, _⟩ := position_info (pt := f.point) H.stands
   have origin := own_execRow_finishes x.reach
@@ -87,9 +87,10 @@ theorem waiting_start (h : DescribePremises w permits src env start received)
           (tree.stmt.tokens.length * 4 + 8) p) (.gives m.store events place) ∧
       m.store.placeExists place = true ∧ m.store.get? place = some (.owned (.handle o)) := by
   obtain ⟨made, earlier, x, store, evs, inputs, sub, ready, found, ran, ⟨after, tail, step⟩,
-      idle, atRow, stands, _, follows, started⟩ := waiting_run so others look owes mode frames
+      idle, atRow, stands, _, follows, started⟩ := waiting_run h free so others look owes mode frames
   have before := soFar_before so sub
   obtain ⟨strand, fn, tree, state, original, H⟩ := here_of h covered free before (so.before _ sub) ready
+    (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain h free (newest_reached before.execution) ready) ran.row)
   obtain rfl := Option.some.inj (H.at_.symm.trans found)
   obtain ⟨kind, first⟩ := waiting_origin h covered free before H ran
   obtain ⟨name, p, entry, targets, entered, dst, bound, events, place, walk⟩ :=

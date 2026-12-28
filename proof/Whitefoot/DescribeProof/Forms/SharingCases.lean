@@ -48,7 +48,7 @@ private theorem sharing_begin (H : Here R src m prior s f strand fn s0 st0 input
     exact ⟨o, hd, n, eq⟩
   obtain ⟨o, hd, n, rfl⟩ := own_execRow_finishes strand.reach finishes ran
   refine ⟨(fun _ eq => by cases eq), ?_⟩
-  intro m1 st1 g step _ found on
+  intro m1 st1 g step found on
   obtain ⟨_, z, _, at_, _, _, mode, _⟩ := Began.begins_after H.ready H.at_ ran step
   obtain rfl := Option.some.inj (at_.symm.trans found)
   simp [Strand.goesOn, mode] at on

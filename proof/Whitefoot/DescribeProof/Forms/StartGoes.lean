@@ -32,15 +32,15 @@ variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src 
 
 /-- A call that starts a function calls none and makes no object, and its arguments
 are those of the call it marks. -/
-theorem start_alone (spawn : spawnOf prm src e = some (g, as)) : ∃ ck, e.kids = [.node "call" ck] ∧
-    hasLeaf ck "spawn" = true ∧ callOf prm src e = none ∧ declaredCall? prm sp src e = none ∧
+theorem start_alone (caller : String) (spawn : spawnOf prm src e = some (g, as)) : ∃ ck, e.kids = [.node "call" ck] ∧
+    hasLeaf ck "spawn" = true ∧ callOf prm src e = none ∧ declaredCall? prm sp src caller e = none ∧
       ∀ z ∈ as, z.2 ∈ (callArgs ck).map (·.2) := by
   obtain ⟨ck, call⟩ := SourceStarts.spawnOf_marked spawn
   obtain ⟨kids, marked⟩ := SourceStarts.spawnCall_shape call
   have none_ : callOf prm src e = none := SourceStarts.callOf_none call
   refine ⟨ck, kids, marked, none_, ?_, ?_⟩
   · unfold declaredCall?
-    simp [none_, kids, marked]
+    simp [none_, instanceOf?, kids, marked]
   · unfold spawnOf at spawn
     rw [call] at spawn
     dsimp only at spawn
@@ -64,7 +64,7 @@ def launchRow (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId) (sc
 /-- The edges of a start, which go to `target`. -/
 def launchEdges (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (fn : SourceFn) (pt : SourcePt)
     (rd : ActReads σ) (fuel : Nat) (target : Option Arrival) (e : Tree) : List (SymEdge σ) :=
-  match startCall prm sp src rd fuel e (fun n => s!"{pt.pos}.{pt.phase} {n}") s!"{pt.pos}.{pt.phase} {"result"}"
+  match startCall prm sp src fn.name rd fuel e (fun n => s!"{pt.pos}.{pt.phase} {n}") s!"{pt.pos}.{pt.phase} {"result"}"
       s!"{pt.pos}.{pt.phase} {"call"}" with
   | some (acts, info) => (mkEdge fn pt [] 0 target acts none []).map ({ · with start := some (acts, info) })
   | none => []
@@ -119,10 +119,10 @@ theorem expr_launches (kind : pi.stmt.prod = "expr_stmt") (next : pi.next = foll
     {rest : List Tree} (kids : pi.stmt.kids = c :: rest) (spawn : spawnOf prm src (.node "expr" [c]) = some (g, as)) :
     Launches prm sp src fn { fn := name, pos, phase := 0 } pi rd fuel (.node "expr" [c])
       ((followingWith fn.body pos).map (stmtContinuation posInfo fn pos)) fun _ => none := by
-  obtain ⟨_, _, _, call, declared, _⟩ := start_alone (sp := sp) spawn
+  obtain ⟨_, _, _, call, declared, _⟩ := start_alone (sp := sp) fn.name spawn
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
   refine ⟨?_, fun act g as q spawn goes => ?_⟩
-  · simp only [stmtEdges, launchEdges, early0, test, kind, kids, declared, spawn, Option.getD_none,
+  · simp only [stmtEdges, launchEdges, early0, test, kind, kids, declared, startedCall?, spawn, Option.getD_none,
       ↓reduceIte] <;> rfl
   · obtain ⟨t, on, rfl⟩ := Option.map_eq_some_iff.1 goes
     simp only [stmtRow, early0, kind, kids, call, spawn, next, on, Option.map_some, ↓reduceIte] <;> rfl
@@ -136,10 +136,10 @@ theorem let_launches (kind : pi.stmt.prod = "let_stmt") (form : formOf pi.stmt =
     (expr : rhs.kids.find? (·.prod == "expr") = some e) (spawn : spawnOf prm src e = some (g, as)) :
     Launches prm sp src fn { fn := name, pos, phase := 0 } pi rd fuel e (followingWith fn.body pos) fun act =>
       some (Place.binding act (binderName x.text pos)) := by
-  obtain ⟨_, _, _, call, declared, _⟩ := start_alone (sp := sp) spawn
+  obtain ⟨_, _, _, call, declared, _⟩ := start_alone (sp := sp) fn.name spawn
   have test : testKind? pi.stmt = none := by simp [testKind?, noValue, kind]
   refine ⟨?_, fun act g as q spawn on => ?_⟩
-  · simp only [stmtEdges, launchEdges, early0, test, kind, form, noOutcome, kids, right, expr, declared, spawn,
+  · simp only [stmtEdges, launchEdges, early0, test, kind, form, noOutcome, kids, right, expr, declared, startedCall?, spawn,
       Option.getD_none, Option.any_none, Option.bind_some, Bool.false_eq_true, ↓reduceIte] <;> rfl
   · simp only [stmtRow, early0, kind, form, noValue, kids, right, expr, call, spawn, next, on, Option.map_some,
       Nat.zero_ne_one, beq_iff_eq, ↓reduceIte] <;> rfl
@@ -179,7 +179,7 @@ theorem start_shape {σ : StateSetting} {src : Source} {prm : RowParams} {sp : S
     (∃ a y b c ck, s0.stmt = SourceStarts.letCall a y b ck c ∧ formOf s0.stmt = none ∧
       spawnBinding? s0 = some (y.text, ck) ∧ e = .node "expr" [.node "call" ck]) ∨
       (s0.stmt.prod = "expr_stmt" ∧ ∃ c rest, s0.stmt.kids = c :: rest ∧ e = .node "expr" [c]) := by
-  obtain ⟨ck, kids, marked, _, _, _⟩ := start_alone (sp := sp) spawn
+  obtain ⟨ck, kids, marked, _, _, _⟩ := start_alone (sp := sp) fn.name spawn
   have own := own_whole _ _ _ (call_operands reads hf here stands named free mem kids).1
   rcases (SourceStarts.placed accepts hf stands own (by simp [isSpawnCall, Tree.prod, Tree.kids, marked])).1 with
     binds | whole
@@ -286,7 +286,7 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
   rw [launches.edges] at some_
   have edges := launches.edges
   unfold launchEdges at some_ edges
-  cases made : startCall (R.params src) (R.stateParams src) (R.source src) rd fuel e'
+  cases made : startCall (R.params src) (R.stateParams src) (R.source src) fn.name rd fuel e'
       (fun n => s!"{(opening f.point).pos}.{(opening f.point).phase} {n}")
       s!"{(opening f.point).pos}.{(opening f.point).phase} {"result"}"
       s!"{(opening f.point).pos}.{(opening f.point).phase} {"call"}" with
@@ -340,7 +340,7 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
       constructor
       · intro rs eq
         cases eq
-      intro m1 st1 g step _ found on
+      intro m1 st1 g step found on
       have step := (stepBy_started (R.started src entryStart received) env m s).trans step
       have places := row.places along onEdge rootless
       have spent : Spent R src f strand gone := by

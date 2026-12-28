@@ -161,7 +161,7 @@ theorem Making.sharing (expressions : ExpressionsTake R src env entryStart m pri
   refine ⟨fun t events c ran _ => ⟨?_, ?_⟩, does.2⟩
   · obtain ⟨_, _, _, _, _, control⟩ := does.ok ran
     rcases control with ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩ <;> exact fun _ eq => nomatch eq
-  · intro m1 st1 g step _ found on
+  · intro m1 st1 g step found on
     obtain ⟨off, taken⟩ := goes ran ((stepBy_started (R.started src entryStart received) env m s).trans step) found on
     cases c <;> first | exact taken | exact absurd rfl (off _ _ _)
 

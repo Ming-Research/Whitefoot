@@ -270,10 +270,10 @@ theorem ready_leads {w : Witness R} {permits : HostPermits} (h : DescribePremise
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
     (described : R.Described src env entryStart (m :: prior)) {s : StrandId} {g : Frame SourcePt} (ready : Ready m s g)
-    (fit : ∀ f, (R.source src).fn? g.point.fn = some f → Fit f.body (g.point.pos, g.point.phase)) :
+    (source : R.InSource src g.point) (fit : ∀ f, (R.source src).fn? g.point.fn = some f → Fit f.body (g.point.pos, g.point.phase)) :
     Leads (R.code src) (R.source src) g ∧ ∃ fn, (R.source src).fn? g.point.fn = some fn ∧ g.point.caller = none ∧
       ∀ ctl, Ends (R.code src) g ctl → Continues (R.source src) fn g.point ctl := by
-  obtain ⟨strand, fn, s0, st0, inputs, H⟩ := FormsProof.here_of h covered free so described ready
+  obtain ⟨strand, fn, s0, st0, inputs, H⟩ := FormsProof.here_of h covered free so described ready source
   have follows : ∀ ctl, Ends (R.code src) g ctl → Continues (R.source src) fn g.point ctl := by
     rintro ctl ⟨reach, before, after, evs, ran⟩
     rcases H.shape with row | ⟨_, prep⟩ | ⟨phase, row⟩
@@ -358,8 +358,12 @@ theorem came {w : Witness R} {permits : HostPermits} (h : DescribePremises w per
         have own : g ∈ z.frames := by
           rw [frames]
           exact List.mem_cons_self
-        have leads := (ready_leads h covered free so0 described0 ready
-          (old0 _ (mem_targets List.mem_cons_self)).1).1
+        have leads : Leads (R.code src) (R.source src) g := by
+          intro ctl ends
+          obtain ⟨_, _, _, _, ran⟩ := id ends
+          have source := SiteCode.has_of_ran h.contexts.sites (Others.ready_plain h free reach0 ready) ran
+          exact (ready_leads h covered free so0 described0 ready source
+            (old0 _ (mem_targets List.mem_cons_self)).1).1 ctl ends
         rcases moved with ⟨move, _⟩ | born
         · rw [frames, mode] at move
           refine move_came move leads ⟨m0, before, g, List.suffix_refl _, ?_, rfl⟩ old0 x there

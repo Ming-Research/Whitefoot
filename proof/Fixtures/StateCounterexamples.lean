@@ -101,6 +101,8 @@ def arrayCells : TypeCells T where
   scalar _ v := v.isInt 64 false
   releaseAction _ := false
   word := u64
+  size _ := none
+  noValue _ := false
 
 /-- A fixture with a configurable comparison row and theory step. -/
 def cxWith (cmp : String → Option Cmp) (contra : List Rel → Bool := fun _ => false)
@@ -2102,13 +2104,28 @@ theorem keeps (o0 : Owned) (h0 : headerOverlay cx false o0 p1 ty pats = p1) :
   change takeFrom p2 (takeFrom p2 o0 (hiAt 0)) (hiAt 1) = p2
   have hs0 := hi_settable ((shape [Layout.slots, 0] (by decide)).trans (by decide +kernel)) (p2.at? (hiAt 0))
   have hs1 := hi_settable ((shape [Layout.slots, 1] (by decide)).trans (by decide +kernel)) (p2.at? (hiAt 1))
-  have first : (takeFrom p2 o0 (hiAt 0)).at? (hiAt 0) = p2.at? (hiAt 0) := take_taken (by decide +kernel) hs0
+  have hp : takeFrom p2 (takeFrom p2 p1 (hiAt 0)) (hiAt 1) = p2 := by decide +kernel
+  have clear : ∀ k, (k = 0 ∨ k = 1) → o0.unmapped (hiAt k) = true := fun k hk =>
+    StateProof.unmapped_iff.2 fun x r e hr m hm => by
+      have hl := congrArg List.length e
+      have hr := List.length_pos_iff.2 hr
+      simp only [hiAt, List.length_cons, List.length_nil, List.length_append] at hl
+      have short : ∀ j, ¬ hiAt j <+: x := fun j hj => by
+        have := hj.length_le
+        simp only [hiAt, List.length_cons, List.length_nil] at this
+        omega
+      have above := above_hi x k hk ⟨r, e.symm⟩ (short k)
+      have later : shapeAt (some p2) x = shapeAt (some p1) x := by
+        rw [← hp, take_shape (short 1), take_shape (short 0)]
+      rw [later, ← shape x (by omega), StateProof.CallWrites.shapeAt_some, hm] at above
+      cases above
+  have first : (takeFrom p2 o0 (hiAt 0)).at? (hiAt 0) = p2.at? (hiAt 0) :=
+    take_taken (by decide +kernel) (clear 0 (.inl rfl)) hs0
   have zero := take_own (q := hiAt 1) first
   have one : (takeFrom p2 (takeFrom p2 o0 (hiAt 0)) (hiAt 1)).at? (hiAt 1) = p2.at? (hiAt 1) := by
-    rcases take_part (q := hiAt 0) hs1 with hs | hs
-    · exact take_taken (by decide +kernel) hs
+    rcases take_part (q := hiAt 0) ⟨hs1, clear 1 (.inr rfl)⟩ with hs | hs
+    · exact take_taken (by decide +kernel) hs.2 hs.1
     · exact take_own hs
-  have hp : takeFrom p2 (takeFrom p2 p1 (hiAt 0)) (hiAt 1) = p2 := by decide +kernel
   refine StateProof.CallWrites.value_ext _ _ p2 (Nat.le_refl _) fun x => ?_
   by_cases a0 : hiAt 0 <+: x
   · exact .inl (at_below zero a0)
@@ -4965,7 +4982,7 @@ def mappedAt (st : Cx) (v : SValuation) (i : Int) (term : Term) : Bool :=
 
 -- Slicing a formal indexes its projection, even though the same
 -- element in the machine array lies below the slots descriptor.
-def logical : RangeSource := ⟨"p^", "s", some "p"⟩
+def logical : RangeSource := ⟨"p^", "s", some "p", []⟩
 def parentHeld : Option Held := some (.range (pl "xs").run [slot 0, slot 1])
 def childHeld : Option Held := some (.range (pl "xs").run [slot 1])
 #guard logical.versionPath none parentHeld (slot 1) == some [1]
@@ -7732,6 +7749,20 @@ def storeNine : Act cx := .through "H r summary" [.index "i0"] (.value "nine") "
   sameHeld (read "xs") (some (.owned (storage (if r == "xs" then 9 else 7)))) &&
     sameHeld (read "ys") (some (.owned (storage (if r == "ys" then 9 else 8))))
 
+-- Each root can also have several shapes with a shared prefix. Rebinding
+-- from xs to ys must then still select just the latter root on the next visit.
+#guard
+  let ls := ["xs", "ys"].map fun r => { runOf r with cover := true }
+  let head := { h with summaries := [("r", ls)] }
+  let st := header cx never seed head
+  let next := st.perform rebind
+  let start := head.withSummaries seed (visit (cap "xs")) v
+  let finish := head.withSummaries next (visit (cap "ys")) v
+  head.formedIn seed [next] && rebind.formedIn st &&
+    covers st (visit (cap "xs")) start && covers next (visit (cap "ys")) start &&
+    summaryHolds seed head finish (visit (cap "ys")) && covers st (visit (cap "ys")) finish &&
+    SameAddress.chosen st "H r" finish == ["ys"]
+
 -- The choice of `xs` holds the holder's own run, and that run lies in `xs`
 -- and names a slot once.
 def saves (choice held : Held) : Bool :=
@@ -7828,7 +7859,7 @@ def later := h.withSummaries back (visit finish) arrived
 -- The header has no endpoint of its own for the run: its target names the
 -- saved reference alone.
 #guard (hdr.targetsOf hdr.nodes.length "H r").map (fun t => (t.root, t.path, t.capture, t.operands)) ==
-  [("xs", [], .saved (some .contiguous), [h.choiceName "r" "xs"])]
+  [("xs", [], .saved (runOf "xs"), [h.choiceName "r" "xs"])]
 #guard settledAt h back
 
 end ReboundRange
@@ -8118,7 +8149,7 @@ def a2 := layer a1.1 "B"
 def a3 := layer a2.1 "C"
 def st := a3.1.applyAll [.read "parent" "r" [],
   SlicePositions.cut "last" (slice "i0" "i0" (some "parent")) 0]
-def seen := (st.locationsIn (fun _ => none) (st.nodes.length + 1) "last" []).2
+def seen := (st.locationsIn (fun _ => true) (fun _ _ => none) (st.nodes.length + 1) "last" []).2
 
 #guard a1.2 && a2.2 && a3.2 && st.WellFormed
 -- The two upper bounds differ, but both arms give one shape. Each join
@@ -8479,7 +8510,7 @@ def withEntry := values.addNode (entryVerName "r") (.ver (.value "seven")) u64
 #guard !(bindRoot "r").formedIn withEntry && (bindRoot "s").formedIn withEntry
 
 def rangeNodes (root : String) : List Cx :=
-  let src : RangeSource := ⟨root, "cap", none⟩
+  let src : RangeSource := ⟨root, "cap", none, []⟩
   let s := values.addValue "cap" .own EqualExtents.refTy
   [s.addValue "item" (.slot "old" src [.index "seven"]) u64,
    s.addValue "items" (.projection "old" src) (T.projection u64),

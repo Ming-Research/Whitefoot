@@ -55,7 +55,7 @@ theorem waiting_handle (h : DescribePremises w permits src env start received)
     waiting (List.mem_of_find?_eq_some found)).alone _ _ _ _ mode
   have row : execRow x.reach (Code.rowAt (R.code src) f.point f.act) made.store [] =
       .ok store evs (.atomicBegin o hd next) := ran.row
-  rcases H.executed row (fun _ eq => by cases eq) with code | ⟨_, _, bad⟩
+  rcases H.row row (fun _ eq => by cases eq) with code | ⟨_, _, bad⟩
   · rw [code] at row
     obtain ⟨_, _, ⟨name, p, targets, _⟩, _⟩ :=
       Began.binds_ran H.reach_plain (Began.atomicRow_binds H.fn_ H.caller H.stands kind first) row

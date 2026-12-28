@@ -71,7 +71,7 @@ theorem walks_pairs {before after : List (Act σ)} {pairs : List (Act σ × Act 
 
 theorem arm_walks {after : List (Act σ)} {opt : Option (Matched σ)} (safe : Formed.Gives opt (MatchOK F))
     (clear : ArmClear F s q) (u : Walks F after)
-    (step : RootTypes.ArmStep s q v opt after as) : Walks F as := by
+    (step : RootTypes.ArmStep s q v after opt as) : Walks F as := by
   obtain ⟨a, k, _, _, ha, rfl | ⟨x, _, _, takes, hx, _, rfl, all⟩⟩ := step
   · exact .calm trivial u
   have ok := safe x hx
