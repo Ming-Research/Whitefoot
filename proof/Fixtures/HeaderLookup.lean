@@ -8,10 +8,11 @@ namespace HeaderLookupTesting
 open Kernel Fixture DeclaredPlaces StatementInstances ArrivalMoments SelectedReferences
 
 inductive Control where
-  | original | offset | selectors
+  | original | offset | selectors | tag | omit
   deriving BEq
 
 inductive Result where
+  | inner (further agrees : Bool)
   | invalid | unselected | selected (further projected agrees : Bool)
   deriving Repr, BEq
 
@@ -33,6 +34,35 @@ def inspect {σ : StateSetting} (E I : State σ) (h : HeaderInfo) (v : SValuatio
       | .selectors, .ref p ks => Held.ref p (p :: ks)
       | _, _ => g
     return .selected further t.projection.isSome (decide (t.given σ w memo S.tyOf (h.summaryName r) = some expected))
+
+/-- On the inner loop the reference is not rebound. Replay the outer path
+against the new version as well as the actual store. -/
+private def innerAt {σ : StateSetting} (E I : State σ) (h : HeaderInfo) (v : SValuation)
+    (a : ArrivalAt σ) (further : Bool) : Result := Id.run do
+  let fail := Result.inner further false
+  let r := binderName "x" [0]
+  let [t] := incomingTargets I v r | return fail
+  let some (.ref p ks) := (a.place r).bind a.store.get? | return fail
+  let S := headerSummaries E h
+  let some ver := S.rootVer t.root | return fail
+  let some ty := S.tyOf ver | return fail
+  let some base := v.place t.root | return fail
+  let w := h.atArrival E I a v (h.indexValues I v)
+  let memo := evalAll σ w S
+  let idx := contentIndex (evalAll σ v I)
+  let some data := contentValue memo ver | return fail
+  let some (q, _) := walkPath σ idx data ty t.path | return fail
+  return .inner further (!h.summaries.any (·.1 == r) && (S.formal? t.root).isSome &&
+    E.rootVer t.root != some ver && t.capture == .plain && !t.path.subscripts.isEmpty &&
+    selectedPlace σ a.store idx ty (.ref base ks) t.path == some p && base.below q == p)
+
+private def alter (h : HeaderInfo) : Control → HeaderInfo
+  | .omit => { h with writes := h.writes.filter fun x => (referentBinding x.1).isNone }
+  | .tag => { h with summaries := h.summaries.map fun (r, ls) =>
+      (r, ls.map fun l => { l with steps := l.steps.map fun
+        | .place (.payload "Taken" f) => .place (.payload "Missing" f)
+        | step => step }) }
+  | _ => h
 
 /-- Pair successive points of the same activation, including edges returning from a call. -/
 def along (text : String) (control : Control) : Except String (List Result) := do
@@ -58,7 +88,8 @@ def along (text : String) (control : Control) : Except String (List Result) := d
       let input := st.applyAll acts
       let covered := coversB input b w
       if !covered then .error s!"{at_}: uncovered input"
-      return inspect (est.applyAll eacts) input h w b (p != e) control
+      if h.summaries.isEmpty then return [innerAt (est.applyAll eacts) input h w b (p != e)]
+      return inspect (est.applyAll eacts) input (alter h control) w b (p != e) control
     return found.flatten
   return found.flatten
 
@@ -90,6 +121,28 @@ private def nested := work "" "Array<Array<u64, 4>, 2>" "writes(part)"
   [array, "let b = array_filled::<Array<u64, 4>, 2>(value: v);", "work(part: &b);",
    "let e = b[0_u64][1_u64];", "let g = e;"]
 
+private def inner := work "" "Array<u64, 4>" "writes(part)"
+  (["let x = &part^[0_u64];"] ++ twice "i"
+    (twice "j" ["set part^[3_u64] = j;"] ++ ["set x = &part^[i];"])) useArray
+
+private def replaceWhole := work "" "Array<u64, 4>" "writes(part)"
+  (["let x = &part^[0_u64];"] ++ twice "i"
+    ["let fresh = array_filled::<u64, 4>(value: i);", "set part^ = fresh;", "set x = &part^[i];"]) useArray
+
+private def sibling := work pairDecl "Pair" "writes(part.right)"
+  (["let x = &part^.left;"] ++ twice "i" ["set part^.right = i;", "set x = &part^.left;"])
+  ["let v = Pair(left: 1_u64, right: 2_u64);", "work(part: &v);", "let e = v.right;", "let g = e;"]
+
+/-- A different formal supplies the first target so the payload alternative
+keeps its complete shape even when the entering variant has no payload. -/
+private def variant := program (choiceDecl ++
+  "fn work(part: &Choice, other: &u64) -> made: u64 writes(part) {\n" ++
+  "".intercalate ((indent (["let x = &other^;"] ++ twice "i"
+    ["set part^ = Taken(amount: i, spare: 3_u64);", "match part^ {", "  Missing() => {", "  }",
+     "  Taken(amount: a, spare: b) => {", "    set x = &a^;", "  }", "}"])).map (· ++ "\n")) ++
+  "  return 3_u64;\n}\n\n")
+  (indent ["let v = Missing();", "let q = 2_u64;", "work(part: &v, other: &q);", "let g = q;"])
+
 private def check (label text : String) (count : Nat) (proj : Bool) (control : Control := .original)
     (agrees := true) : IO Unit := do
   match along text control with
@@ -103,7 +156,29 @@ private def check (label text : String) (count : Nat) (proj : Bool) (control : C
 #eval check "exchange" exchange 2 false
 #eval check "projection" projected 1 true
 #eval check "nested indices" nested 1 false
-#eval check "wrong offset" direct 1 false .offset
-#eval check "wrong selectors" projected 1 true .selectors
+#eval check "wrong offset" direct 1 false .offset false
+#eval check "wrong selectors" projected 1 true .selectors false
+
+#eval check "whole" replaceWhole 1 false
+#eval check "sibling" sibling 1 false
+
+private def expect (label text : String) (control : Control) (expected : List Result) : IO Unit := do
+  match along text control with
+  | .error e => throw (IO.userError s!"{label}: {e}")
+  | .ok actual => if actual != expected then throw (IO.userError s!"{label}: {repr actual}")
+
+#eval expect "inner" inner .original (.selected false false true ::
+  List.flatten (List.replicate 2 [.inner false true, .inner true true, .inner true true, .selected true false true]))
+
+private def variants (control : Control) (ok : Bool) : IO Unit := do
+  match along variant control with
+  | .error e => throw (IO.userError s!"variant: {e}")
+  | .ok actual =>
+    if actual.filter (· != .unselected) != [.selected false false true, .selected true false ok, .selected true false ok] ||
+        (actual.filter (· == .unselected)).length != 3 then throw (IO.userError s!"variant: {repr actual}")
+
+#eval variants .original true
+#eval variants .tag true
+#eval variants .omit true
 
 end HeaderLookupTesting
