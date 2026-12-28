@@ -166,7 +166,7 @@ end Chosen
 
 ```
 struct State { users: ConcurrentHashMap<u8>; other: ConcurrentHashMap<u8>; hits: u64; maps: Array<ConcurrentHashMap<u8>, 2>;
-               misses: u64; }
+               misses: u64; wide: ConcurrentHashMap<u64>; }
 
 let r = &before^.len;                    // before = &s.users[..]
 loop { let seen = r^; set r = &aside^.len; }   // aside = &s.other[..]
@@ -185,12 +185,13 @@ namespace Below
 private def σ : StateSetting :=
   let decl : Decl := { fields := [{ name := "users", ty := table }, { name := "other", ty := table },
     { name := "hits", ty := Ty.u64 }, { name := "maps", ty := Ty.prelude "Array" [table] [.lit 2] },
-    { name := "misses", ty := Ty.u64 }] }
+    { name := "misses", ty := Ty.u64 }, { name := "wide", ty := Ty.prelude "ConcurrentHashMap" [Ty.u64] }] }
   { ({ ChapterSettingCases.input with inv := Inventory.of [("State", decl)] } : ChapterInput).chapterSetting with
     rowWrites := fun fn => if fn == "put" then [("p", { path := [], selection := .whole })] else [] }
 
 private def value : Owned := .agg false 0 (Parts.ofList [some (.emptyMap 0), some (.emptyMap 0), some (.int 64 false 5),
-  some (ChapterSettingCases.storage 2 2 0 [some (.emptyMap 0), some (.emptyMap 0)]), some (.int 64 false 7)])
+  some (ChapterSettingCases.storage 2 2 0 [some (.emptyMap 0), some (.emptyMap 0)]), some (.int 64 false 7),
+  some (.emptyMap 0)])
 
 /-- What one edge gives `r`: the place `suffix` below what a reference `held`
 to `target` names, which is `word` and holds `n`. -/
@@ -375,10 +376,15 @@ private def chosenFailures (a b : Given) : List String := Id.run do
   [chosenFailures (users {}) (usersAgain {}), chosenFailures (users two) (usersAgain single)] [[], []]
 #eval OwnFixture.expectEq "a rebound selection of two maps of one state"
   [chosenFailures (users {}) (other {}), chosenFailures (users two) (other single)] [[], []]
+-- An array's elements are one shape with an opaque offset; one of them and a field are two.
+#eval OwnFixture.expectEq "a rebound selection of maps in an array"
+  [chosenFailures (inArray "i" 0 "first" single) (inArray "k" 1 "second" two),
+   chosenFailures (inArray "k" 1 "first" two) (users single), chosenFailures (users single) (inArray "k" 1 "second" two)]
+  [[], [], []]
 
 /-- Whether a saved selection of `Entries`, of the maps at `path` or below it,
 has an entry or a number at a place, and whether a write names the same place. -/
-private def entryPlaced (path : SPath) (cover : Bool) (p : Place) : Bool × Bool :=
+private def entryPlaced (path : SPath) (cover : Bool) (p : Place) (view := view) : Bool × Bool :=
   let loc : HeaderLoc := { root := "s", steps := path.shape ++ (if cover then [] else [.run .entries]), mode := some .run, cover }
   let t : RefTarget := { cond := [], root := "s", ver := "state", path, capture := .saved loc, choice := some "chosen" }
   let root : Option σ.Ty := some (.owned (ChapterSettingCases.ownTy "State"))
@@ -395,6 +401,13 @@ private def entryPlaced (path : SPath) (cover : Bool) (p : Place) : Bool × Bool
 -- Neither a number of the map, the map itself nor an ordinary field is an entry.
 #guard [m.below [0, Layout.lengths, 2], m.below [0], m.below [2]].all fun p =>
   [entryPlaced [.field "users"] false p, entryPlaced [] true p] == [(false, false), (false, false)]
+-- An entry of a map of another type is none of the selection's [TYPE-2], and a place inside an entry is no entry.
+#guard (Sel.entries (m.below [5]) two).places.all fun p =>
+  let wide := MT.ref (.one (Ty.prelude "Entries" [Ty.u64]))
+  [entryPlaced [.field "wide"] false p wide, entryPlaced [] true p wide] == [(true, false), (true, false)] &&
+    [entryPlaced [.field "wide"] false p, entryPlaced [] true p] == [(false, false), (false, false)]
+#guard (Sel.entries (m.below [0]) two).places.all fun p =>
+  [entryPlaced [.field "users"] false (p.below [0]), entryPlaced [] true (p.below [0])] == [(false, false), (false, false)]
 
 end Below
 
