@@ -510,15 +510,15 @@ theorem continuation_given (accepts : R.Accepts src) (reads : R.Reads src) {q p 
   obtain ⟨s0, stands⟩ := edge_stands here
   constructor
   · rcases CallEdges.symEdges_sited stands here (.inl (by rw [called]; exact Option.some_ne_none _)) with
-      ⟨joins, _⟩ | ⟨_, _, _, x, sited, _, callEq, actsEq⟩ | ⟨_, _, _, stage⟩
+      ⟨joins, _⟩ | ⟨_, _, _, _, _, _, x, sited, _, callEq, actsEq⟩ | ⟨_, _, _, stage⟩
     · exact absurd (by rw [at_]; exact joins) five
     · rw [called] at callEq
       obtain ⟨c', called', infoEq⟩ := Option.map_eq_some_iff.1 callEq
-      rcases sited.1 c' called' with joins | ⟨_, dc, _, one⟩
+      rcases sited.1 c' called' with joins | ⟨_, dc, ⟨_, _, made⟩, one⟩
       · cases joins
       · rw [actsEq (by rw [called]; exact Option.some_ne_none _), infoEq] at one
         rw [acts, given]
-        exact ⟨dc, one⟩
+        exact ⟨dc, one.given (CallEdges.declared_of made)⟩
     · obtain ⟨_, dc, _, _, one⟩ := (CallEdges.symEdges_stage stands stage here).2.1 c called
       rw [acts, given]
       exact ⟨dc, one⟩
