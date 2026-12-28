@@ -67,7 +67,7 @@ theorem exchange_wrote (laws : StateLaws σ) (wf : st.WellFormed = true)
       (by intro e; cases e) put⟩
     rcases throughPlace_at place with ⟨_, path⟩ | _
     · exact .inl ⟨_, (placeAtPath_val at_ same _ _).trans path⟩
-    · exact .inr ⟨ref, t, through, one, rfl, place⟩
+    · exact .inr ⟨ref, t, rfl, one, rfl, place⟩
 
 /-- Replacing the whole value may change its version and all its parts.
 The address of the binding itself does not use those parts. -/
