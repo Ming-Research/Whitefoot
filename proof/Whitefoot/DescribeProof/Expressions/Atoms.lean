@@ -181,7 +181,7 @@ theorem move_evaluated (laws : StateLaws σ) (wf : st.WellFormed = true) {n : Tr
     (kids : n.kids = [.leaf o, .node "place" [.node "pbase" [.leaf t]]]) (scope : List.lookup t.text rd.names = some r)
     (gives : atomActs rd name (fuel + 3) n = some (acts, x)) {later : List (Act σ)}
     (edge : K.Edge (acts ++ later) st a held) (formed : st.actsFormed acts = true)
-    (own : st.formal? r = none) (named : referentBinding r = none) (temporary : ∀ i, r ≠ tempName "arg" i)
+    (own : st.formal? r = none) (named : referentBinding r = none)
     (place : a.place r = some (Place.binding act r))
     (row : K.Stands (withAtom prm source act rd.names (fuel + 3) n k) acc st a) :
     Evaluated K (withAtom prm source act rd.names (fuel + 3) n) k acts (NameSays σ x) (Alike E) [] acc st a held := by
@@ -204,7 +204,7 @@ theorem move_evaluated (laws : StateLaws σ) (wf : st.WellFormed = true) {n : Tr
   rcases K.consume row with ⟨why, owner, walk⟩ | ⟨evs, z, y, t', here, walk, alike, valid, makes⟩
   · exact .stops why walk fun operation => absurd operation owner
   have valid : holderValid a r = true :=
-    valid r [] (K.own r) ⟨ver, StateProof.mem_of_lookup _ at_⟩ temporary place
+    valid r [] (K.own r) ⟨ver, StateProof.mem_of_lookup _ at_⟩ place
   rw [K.own r] at here
   -- the read
   obtain ⟨new, alias_, made, _⟩ := fresh_parts fresh.1

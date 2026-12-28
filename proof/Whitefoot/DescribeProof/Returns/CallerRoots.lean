@@ -130,7 +130,7 @@ theorem caller_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     (handles : RowsKeepHandles R) (quiet : HostValuesHoldNoHandle R)
     (walks : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
     (F : CallTurns w prog r ms p j e) (begun : Begun w (ms (j + 1)) before args)
-    (path : ReachesAbove R.code R.env w.call.strand w.call.depth (ms (j + 1)) (ms e))
+    (path : DirectPath R.code R.env w.call.strand w.call.depth (ms (j + 1)) (ms e))
     (run : RunningFrame R.code R.env (ms e) w.call.strand st f) (act : f.act = w.call.act)
     (step : stepBy R.code R.env (ms e) w.call.strand = some (ms (e + 1)))
     (ran : R.result (ms e) st f = .ok store evs (.ret rs))
@@ -171,7 +171,7 @@ theorem caller_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     have finish := FrameStep.inv_reaches run.1 (FrameStep.inv_start R.code)
     by_cases old : b.2 < w.call.act.2
     · have was : w.Old (.binding b x) := ⟨own.trans strand.symm, old⟩
-      have steps := StepHeads.reaches_path (CallScope.reaches_of_above path) start
+      have steps := StepHeads.reaches_path (CallScope.reaches_of_above path.above) start
       have steps := steps.row start finish ran w.call.strand
       rcases alive_or_absent begun path reach run ran steps (z := ⟨.binding b x, []⟩) was
           (ov_covers_refl _) with live | ⟨empty, gone⟩

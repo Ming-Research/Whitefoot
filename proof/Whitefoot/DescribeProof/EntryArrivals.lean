@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.EntryGiven
 import Whitefoot.DescribeProof.EntryRows
+import Whitefoot.DescribeProof.EntryWay
 import Whitefoot.StateProof.RunConstants
 import Whitefoot.SyntaxProof.ReferentOperand
 

@@ -27,6 +27,7 @@ theorem read_places {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
     (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
     (free : RaceFreeRuns (R.started src start received) env)
     (ex : Execution (R.started src start received) env (m :: prior))
+    (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k)
     (row : CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume))
     (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after)
     (state : R.stateAt src (SPt.of g.point) = some st)
@@ -49,7 +50,7 @@ theorem read_places {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
     rw [name]
     exact (at_entry (info := info) (passed := passed) k.act).2 e he
   obtain ⟨valid, _, _, ts, _, targets, fits, bound, roots⟩ :=
-    read_passed h code free ex row into state ends hc hu sel param referent mem
+    read_passed h code free ex direct row into state ends hc hu sel param referent mem
   have eq : heldPlaces e.held = ts := by
     cases held : e.held <;> rw [held] at targets <;> cases targets <;> rfl
   rw [eq]

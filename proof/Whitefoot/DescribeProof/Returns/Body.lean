@@ -102,7 +102,8 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     fun v hv cov => return_args k.act distinct (given.2.2.2.2.2 v hv cov)
   obtain ⟨accesses, well, folds, ⟨u, hu, cu⟩, sameComparison, initial⟩ :=
     selected_at_call h covered free so passes selects row at_ given values
-  have places := read_places h (acceptedCodeFormed R src h.accepts h.reads) free so.execution row at_.into
+  have places := read_places h (acceptedCodeFormed R src h.accepts h.reads) free so.execution
+    (ClauseReads.direct_before h covered free so) row at_.into
     at_.state ends running
   have beforeVacant : ∀ d, (∀ x ∈ (Control.call entry passed dests resume).vacated store, x.overlaps d = false) →
       a1.store.get? d = store.get? d := by

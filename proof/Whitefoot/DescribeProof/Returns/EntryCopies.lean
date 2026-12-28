@@ -32,7 +32,7 @@ private theorem absent {m : Machine P} (h : Inv m) {p : Place} {a : ActId} {x : 
 /-- A binding in an older activation either belongs to the store at both
 ends or is absent at both. An activation number is never reused. -/
 theorem alive_or_absent (begun : Begun w first before args)
-    (path : ReachesAbove R.code R.env w.call.strand w.call.depth first n)
+    (path : DirectPath R.code R.env w.call.strand w.call.depth first n)
     (reach : R.Reached n) (run : RunningFrame R.code R.env n w.call.strand st f)
     (ran : R.result n st f = .ok store evs ctl)
     (steps : StepHeads.Path first (n.afterRow w.call.strand store evs))
@@ -70,8 +70,7 @@ theorem alive_or_absent (begun : Begun w first before args)
 /-- An entry copy's targets and support are at roots the caller can
 read. Their paths keep their heads, with a strict bound only for targets. -/
 theorem copy_heads (begun : Begun w first before args)
-    (plain : ∀ node ∈ w.body.nodes, node.transfers = false)
-    (path : ReachesAbove R.code R.env w.call.strand w.call.depth first n)
+    (path : DirectPath R.code R.env w.call.strand w.call.depth first n)
     (reach : R.Reached n) (run : RunningFrame R.code R.env n w.call.strand st f)
     (ran : R.result n st f = .ok store evs ctl)
     {x : String} {v : Held} {ts : List Place} (given : (entryName x, v) ∈ args) (ht : v.targets = some ts)
@@ -88,9 +87,9 @@ theorem copy_heads (begun : Begun w first before args)
   have kept : lastBind (n.afterRow w.call.strand store evs).trace (.binding w.call.act (entryName x)) =
       some (i, ts, v.support) := by
     rw [trace]
-    exact Ongoing.bound_through (w := w) (.inr ⟨plain, x, rfl⟩) new bound spared
+    exact Ongoing.bound_through (w := w) (.inr ⟨x, rfl⟩) new bound spared
   have start := inv_reaches begun.reached.2.2.1 (inv_start R.code)
-  have steps := StepHeads.reaches_path (CallScope.reaches_of_above path) start
+  have steps := StepHeads.reaches_path (CallScope.reaches_of_above path.above) start
   have steps := steps.row start (inv_reaches run.1 (inv_start R.code)) ran w.call.strand
   intro under found
   rw [ExitOthers.afterRow_strand?] at found
