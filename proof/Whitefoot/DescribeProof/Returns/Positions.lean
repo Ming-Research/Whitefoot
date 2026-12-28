@@ -195,12 +195,12 @@ private theorem observe_agrees {p : SPath} {eval : Term → Option Int} {s : Obs
   cases a with
   | field | payload => trivial
   | index n =>
-    unfold observe
+    dsimp only [observe]
     cases eval (.name n) <;> trivial
 
 theorem positions (f : String → String) (row : RowRegion) :
     (substitute f row).positions = row.positions.map f := by
-  have path (p : SPath) : (p.map (step f)).subscripts = p.subscripts.map f := by
+  have path (p : SPath) : SPath.subscripts (p.map (step f)) = p.subscripts.map f := by
     induction p with
     | nil => rfl
     | cons s p ih =>
@@ -244,5 +244,53 @@ theorem substituted_counted {d : FormalReads} {t : T} {row : RowRegion} {eval re
       | _ => rw [List.mem_singleton.mp group]; trivial
     · exact observe_agrees suffix
   · cases sel <;> rfl
+
+private theorem lookup_index (idx : String → Option Int) {ns : List String} {n : String} (mem : n ∈ ns) :
+    ((ns.map fun x => (x, idx x)).lookup n).join = idx n := by
+  induction ns with
+  | nil => cases mem
+  | cons a ns ih =>
+    by_cases eq : n = a
+    · subst a
+      simp
+    · have miss : (n == a) = false := by simp [eq]
+      simpa only [List.map_cons, List.lookup, miss] using ih ((List.mem_cons.mp mem).resolve_left eq)
+
+private theorem reached_positions (row : RowRegion) : row.reached.positions = row.positions := by
+  obtain ⟨p, sel, q⟩ := row
+  cases sel <;> rfl
+
+/-- The caller saves a list of position values. Its lookup agrees on
+every name of the substituted row, even if several formals were given
+the same actual. Widening a window part leaves that list unchanged. -/
+theorem actual_counted {info : CallInfo σ} {canon : String → String} {name r : String}
+    {row actual : RowRegion} {d : FormalReads} {t : T} {eval : Term → Option Int}
+    (idx : String → Option Int) (body : σ.rowOp info.callee = none)
+    (ok : info.actualWrite canon (name, row) = some (r, actual))
+    (h : CountedRow σ tc d eval val ty t row ts)
+    (nat : ∀ n ∈ row.positions, ∃ k : Nat, eval (.name n) = some (k : Int))
+    (same : ∀ n ∈ row.positions, idx (((info.values.lookup n).map canon).getD n) = eval (.name n)) :
+    let read := fun term : Term => match term with
+      | .name x => ((actual.positions.map fun y => (y, idx y)).lookup x).join
+      | _ => none
+    ∃ called, actual = called.reached ∧ CountedRow σ tc d read val ty t called ts ∧
+      ∀ n ∈ called.positions, ∃ k : Nat, read (.name n) = some (k : Int) := by
+  let names := fun n => ((info.values.lookup n).map canon).getD n
+  have eq : actual = (substitute names row).reached := by
+    have a := actual_write ok
+    rw [body] at a
+    exact a
+  have values : ∀ n ∈ row.positions,
+      ((actual.positions.map fun y => (y, idx y)).lookup (names n)).join = eval (.name n) := by
+    intro n hn
+    refine (lookup_index idx ?_).trans (same n hn)
+    rw [eq, reached_positions, positions]
+    exact List.mem_map.mpr ⟨n, hn, rfl⟩
+  refine ⟨substitute names row, eq, substituted_counted (f := names) h values, ?_⟩
+  rw [positions]
+  intro y hy
+  obtain ⟨n, hn, rfl⟩ := List.mem_map.mp hy
+  obtain ⟨k, hk⟩ := nat n hn
+  exact ⟨k, (values n hn).trans hk⟩
 
 end Kernel.DescribeProof.Returns.Positions
