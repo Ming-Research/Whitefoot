@@ -397,7 +397,7 @@ theorem call_recorded (h : DescribePremises w permits src env start received)
       a.history = R.history src made.trace ∧ a2.history = R.history src last.trace ∧
         Recorded pre act a made last := by
   obtain ⟨now, prior, made, earlier, g, strand, store, events, c, atEnd, params, within, row, rfl, rfl, ends, _,
-    leaves⟩ := ended
+    leaves, _⟩ := ended
   have sub := (List.suffix_cons now prior).trans within
   have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
   have reached := (Others.owned_reached h free reach).1
