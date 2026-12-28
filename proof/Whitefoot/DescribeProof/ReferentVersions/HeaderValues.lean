@@ -16,6 +16,16 @@ open StateProof StateProof.Growing StateProof.Iterations StateProof.HeaderSummar
 variable {σ : StateSetting} {row : List RowEntry} {r : String} {d : FormalReads}
   {a : ArrivalAt σ} {c : Held} {ty : σ.Ty} {v w : SValuation}
 
+theorem range_of_capture {entry : Store} {p : Place}
+    (held : captureTyped σ ty d.mode entry p c = true) (mode : d.mode.isSome = true) :
+    ∃ base es ks, c = .range base es ks := by
+  cases c with
+  | owned => cases held
+  | range => exact ⟨_, _, _, rfl⟩
+  | ref =>
+    obtain ⟨m, eq⟩ := Option.isSome_iff_exists.mp mode
+    simp [captureTyped, eq] at held
+
 theorem ValueAt.whole {p : Place} (held : captureTyped σ ty d.mode a.entry p c = true)
     (there : ReferentThere σ a.store ty c) :
     ValueAt σ row a.store r d ty c (captureContents a.store c) := by
@@ -64,8 +74,10 @@ theorem AtFormals.atHeader (laws : StateLaws σ) (derives : State σ → Obligat
       entering.rootVer r = some ev → entering.tyOf ev = some ty →
       input.rootVer r = some prev → contentIn (evalAll σ v input) d.capture = some c →
       ValueAt σ row a.store r d ty c (contentValue (evalAll σ v input) prev) →
+      ReferentThere σ a.store ty c →
+      (d.mode.isSome = true → ∃ base es ks, c = .range base es ks) →
       ∀ x, captureContents a.store c = some x →
-      ∃ o, contentValue (evalAll σ v input) ev = some o ∧
+      ∃ o, contentValue (evalAll σ v entering) ev = some o ∧
         ValueAt σ row a.store r d ty c (some (headerOverlay σ d.mode.isSome o x ty (patterns h r)))) :
     AtFormals (header σ derives entering h).readMeasures w (ValueAt σ row a.store) := by
   have made := header_made laws derives hE formed
@@ -76,7 +88,7 @@ theorem AtFormals.atHeader (laws : StateLaws σ) (derives : State σ → Obligat
       contentIn (evalAll σ w T) y = contentIn (evalAll σ v input) y := by
     intro y has
     rw [content_carried hE made.wf made.enters keeps has, content_cases v hE shares.wf values (.inl has)]
-  have carries : Carries input T (evalAll σ v input) (evalAll σ w T) :=
+  have carries : FormsProof.Carries input T (evalAll σ v input) (evalAll σ w T) :=
     header_carries hE made rooted same (fun _ has => older has)
   intro r d formal
   rw [carries.formal r] at formal
@@ -149,13 +161,15 @@ theorem AtFormals.atHeader (laws : StateLaws σ) (derives : State σ → Obligat
       rw [actual]
       exact ValueAt.whole (a := a) F.held there
     | false =>
+      have applyOverlay := overlay r d formalE written whole ev t c' prev root typed prevRoot cap before
+        there (range_of_capture (d := d) F.held)
       obtain ⟨x, now, _⟩ := there
-      obtain ⟨o, old, done_⟩ := overlay r d formalE written whole ev t c' prev root typed prevRoot cap before x now
+      obtain ⟨o, old, done_⟩ := applyOverlay x now
       have hasEv := has_of_isVer (wf_rootVer hE (r, ev) (mem_of_lookup _ root))
       have typed' := (tyOf_cases hE made.wf made.enters (.inl hasEv)).trans typed
       have old' : contentValue (evalAll σ w T) ev = some o := by
         unfold contentValue
-        rw [older hasEv]
+        rw [content_carried hE made.wf made.enters keeps hasEv]
         exact old
       rw [now, Option.map_some] at read
       unfold contentValue
