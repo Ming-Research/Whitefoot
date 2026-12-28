@@ -285,7 +285,7 @@ theorem entryArgumentsApart : EntryArgumentsApart := by
       rwa [(Formed.entry_point fn').1, (Formed.entry_point g).1] at same)
     have gives := passes covered formed typed others rows R w permits src env entryStart received h free made earlier
       before (so.before _ (List.suffix_refl _)) caller k strand passed.ready passed.found st acts info inputs
-      passed.state passed.owed passed.traced store events c (entryOf g) args passed.ran passed.enters a1 values passed.taken
+      passed.state passed.owed passed.traced store events c (entryOf fn') args passed.ran passed.enters a1 values passed.taken
     obtain ⟨given, -, -⟩ := passed_meets h free so.execution
       (references covered formed ways R w permits src env entryStart received h free made earlier before) bound passed
       gives ready arrives first entry
