@@ -270,6 +270,37 @@ theorem walked_steps (given : OperandPremises env start received m prior s f K f
           simp only [List.length_append, List.length_cons, List.length_nil] at n
           omega
 
+/-- A place that a walked one goes on from, or that one itself: what comes before the last
+steps of a walked place, as the place a measure is read of does. -/
+def WalkedOn (fn : SourceFn) (q : SPos) (written : Tree → Tree) (p : Tree) : Prop :=
+  ∃ more, Walked fn q written (.node p.prod (p.kids ++ more))
+
+theorem WalkedOn.of_walked {fn : SourceFn} {q : SPos} {written : Tree → Tree} {p : Tree} (is : p.prod = "place")
+    (walked : Walked fn q written p) : WalkedOn fn q written p := by
+  cases p with
+  | leaf t => exact absurd is (by simp [Tree.prod])
+  | node pr ks =>
+    refine ⟨[], ?_⟩
+    rw [List.append_nil]
+    exact walked
+
+/-- What `walked_steps` gives of a walked place, it gives of the places that one goes on
+from. -/
+theorem walkedOn_steps (given : OperandPremises env start received m prior s f K fn rd q written) {p : Tree} {x : Tok}
+    {steps : List Tree} (is : p.prod = "place") (on : WalkedOn fn q written p)
+    (kids : p.kids = .node "pbase" [.leaf x] :: steps) :
+    (∀ k ∈ steps, ∀ a ∈ k.kids, a.prod = "atom" → (q, written (atomExpr a)) ∈ typedExprs fn) ∧
+      ∀ above k rest, steps = above ++ k :: rest → (∀ a ∈ above, hasNode a.kids "range_tail" = false) →
+        hasNode k.kids "range_tail" = true →
+        (q, written (borrowOf (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [k])))) ∈ typedExprs fn := by
+  obtain ⟨more, walked⟩ := on
+  obtain ⟨typed, ranged⟩ := walked_steps given (p := .node p.prod (p.kids ++ more)) (x := x) (steps := steps ++ more) is
+    walked (by
+      show p.kids ++ more = _
+      rw [kids, List.cons_append])
+  refine ⟨fun k hk => typed k (List.mem_append_left _ hk), fun above k rest split => ?_⟩
+  exact ranged above k (rest ++ more) (by rw [split, List.append_assoc, List.cons_append])
+
 /-- The walk reads the whole of a binding, which its act names. -/
 theorem binding_read (given : OperandPremises env start received m prior s f K fn rd q written) {x r name : String}
     (scope : List.lookup x rd.names = some r) {later : List (Act (R.setting src))} {st : State (R.setting src)}

@@ -284,7 +284,7 @@ theorem referent_taken (given : OperandPremises env start received m prior s f K
 /-- A place is found where its acts say (`Reached`). -/
 theorem place_taken (given : OperandPremises env start received m prior s f K fn rd q written) {n : Nat}
     (atoms : AtomsTo K fn rd q written n) {fuel : Nat} (le : fuel ≤ n + 1) {p : Tree} (is : p.prod = "place")
-    (walked : Walked fn q written p) {fuel' : Nat} {name : String} {acts : List (Act (R.setting src))} {at_ : PlaceAt}
+    (walked : WalkedOn fn q written p) {fuel' : Nat} {name : String} {acts : List (Act (R.setting src))} {at_ : PlaceAt}
     (found : placeActs rd name fuel' p = some (acts, at_)) {later st b held acc} {k : KeyedPlace → Row Q}
     {target : List ActPath} (edge : K.Edge (acts ++ later) st b held) (placed : NamesPlaced rd.names f.readAct st b held)
     (needs : PlaceNeeds K rd (TypedAt fn q written) name p acts later at_ target st b held)
@@ -304,7 +304,7 @@ theorem place_taken (given : OperandPremises env start received m prior s f K fn
     cases found
   | succ fuel' =>
   obtain ⟨x, r, steps, kids, scope, cases_⟩ := place_cases found
-  obtain ⟨typed, ranged⟩ := walked_steps given is walked kids
+  obtain ⟨typed, ranged⟩ := walkedOn_steps given is walked kids
   have tail_ : p.kids.drop 1 = steps := by rw [kids] <;> rfl
   rw [tail_]
   have walk : (withPlace (R.params src) (R.source src) f.readAct rd.names (fuel + 1) p :

@@ -53,7 +53,7 @@ found, and operands after it may have been evaluated; `later` is what the edge d
 structure FoundCut (p : Tree) (at_ : PlaceAt) (later : List (Act (R.setting src))) (st : State (R.setting src))
     (c : ArrivalAt (R.setting src)) (out : SValuation → Prop) : Prop where
   is : p.prod = "place"
-  walked : Walked fn q written p
+  walked : WalkedOn fn q written p
   acts : ∃ name fuel acts mid st0 b held, placeActs rd name fuel p = some (acts, at_) ∧
     OnEdge R src m prior s f (acts ++ (mid ++ later)) st0 b held ∧ NamesPlaced rd.names f.readAct st0 b held ∧
       EmptiesAll rd.names mid ∧ ActsTaken (R.setting src) st0 (acts ++ mid) b c held out ∧
@@ -108,7 +108,7 @@ structure CutFacts : Prop where
   /-- A place through a reference to a run starts in it, at each cut of the acts after
   those that give the reference; and a place the code knows it to be is of a run. -/
   elements : ∀ {p name fuel before as at_ later st b c held out ref rb es ks i tail}, p.prod = "place" →
-    Walked fn q written p → placeActs rd name fuel p = some (before ++ as, at_) → at_.through = some ref →
+    WalkedOn fn q written p → placeActs rd name fuel p = some (before ++ as, at_) → at_.through = some ref →
     Makes before ref → OnEdge R src m prior s f (before ++ (as ++ later)) st b held →
     NamesPlaced rd.names f.readAct st b held → ActsTaken (R.setting src) st before b c held out →
     (∀ v, out v → CoversUnder (R.setting src) (st.applyAll before) c v →
@@ -226,7 +226,7 @@ stops past the elements of the run the reference refers to. -/
 theorem elements_past (given : OperandPremises env start received m prior s f K fn rd q written)
     (facts : CutFacts R src m prior s f fn rd q written)
     (counts : ∀ (z : Int) (ty : (R.setting src).Ty), (R.setting src).typed (.int 64 false z) ty = true → 0 ≤ z)
-    {p : Tree} (is : p.prod = "place") (walked : Walked fn q written p) {name : String} {fuel : Nat}
+    {p : Tree} (is : p.prod = "place") (walked : WalkedOn fn q written p) {name : String} {fuel : Nat}
     {before as later : List (Act (R.setting src))} {at_ : PlaceAt}
     (found : placeActs rd name fuel p = some (before ++ as, at_)) {ref : String} (through : at_.through = some ref)
     (makes : Makes before ref) {target : List ActPath} (uses : UsesAt at_ target) {st : State (R.setting src)}
@@ -260,13 +260,13 @@ theorem elements_past (given : OperandPremises env start received m prior s f K 
 /-- The base of a run whose borrow the reading types is a place it walks. -/
 theorem base_walked (given : OperandPremises env start received m prior s f K fn rd q written) {e : Tree}
     {run : RunBorrow} (is : e.prod = "expr") (borrowed : borrowedRun e = some run) (mem : (q, written e) ∈ typedExprs fn) :
-    run.base.prod = "place" ∧ Walked fn q written run.base := by
+    run.base.prod = "place" ∧ WalkedOn fn q written run.base := by
   obtain ⟨w, permits, prem⟩ := given.premises
   obtain ⟨tree, top, listed⟩ := given.reads
   have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
   obtain ⟨mv, held_, back, _, _⟩ := reading_written prem.reads hf listed
   have seen := run_seen prem.reads hf held_ is borrowed (by rw [← back]; exact mem)
-  exact ⟨seen.1, .inl (by rw [back]; exact seen.2.1)⟩
+  exact ⟨seen.1, .of_walked seen.1 (.inl (by rw [back]; exact seen.2.1))⟩
 
 /-- What the walk of a run needs at the cut after its endpoints. -/
 theorem runCut_of (given : OperandPremises env start received m prior s f K fn rd q written)
@@ -287,7 +287,7 @@ theorem runCut_of (given : OperandPremises env start received m prior s f K fn r
 theorem basePast_of (given : OperandPremises env start received m prior s f K fn rd q written)
     (facts : CutFacts R src m prior s f fn rd q written)
     (counts : ∀ (z : Int) (ty : (R.setting src).Ty), (R.setting src).typed (.int 64 false z) ty = true → 0 ≤ z)
-    {p : Tree} (is : p.prod = "place") (walked : Walked fn q written p) {name : String} {fuel : Nat}
+    {p : Tree} (is : p.prod = "place") (walked : WalkedOn fn q written p) {name : String} {fuel : Nat}
     {acts later : List (Act (R.setting src))} {at_ : PlaceAt} (found : placeActs rd name fuel p = some (acts, at_))
     {target : List ActPath} (uses : UsesAt at_ target) {st : State (R.setting src)} {b : ArrivalAt (R.setting src)}
     {held : SValuation → Prop} (edge : K.Edge (acts ++ later) st b held)
@@ -302,7 +302,7 @@ theorem basePast_of (given : OperandPremises env start received m prior s f K fn
 theorem placeNeeds_of (given : OperandPremises env start received m prior s f K fn rd q written)
     (facts : CutFacts R src m prior s f fn rd q written)
     (counts : ∀ (z : Int) (ty : (R.setting src).Ty), (R.setting src).typed (.int 64 false z) ty = true → 0 ≤ z)
-    {p : Tree} (is : p.prod = "place") (walked : Walked fn q written p) {name : String} {fuel : Nat}
+    {p : Tree} (is : p.prod = "place") (walked : WalkedOn fn q written p) {name : String} {fuel : Nat}
     {acts later : List (Act (R.setting src))} {at_ : PlaceAt} (found : placeActs rd name fuel p = some (acts, at_))
     {target : List ActPath} (uses : UsesAt at_ target) {st : State (R.setting src)} {b : ArrivalAt (R.setting src)}
     {held : SValuation → Prop} (edge : K.Edge (acts ++ later) st b held)
@@ -378,7 +378,7 @@ theorem runNeeds_of (given : OperandPremises env start received m prior s f K fn
 
 /-- The cut where the acts of a place have been taken. -/
 theorem foundCut_of (given : OperandPremises env start received m prior s f K fn rd q written) {p : Tree}
-    (is : p.prod = "place") (walked : Walked fn q written p) {fuel : Nat} {name : String}
+    (is : p.prod = "place") (walked : WalkedOn fn q written p) {fuel : Nat} {name : String}
     {acts : List (Act (R.setting src))} {at_ : PlaceAt} (found : placeActs rd name fuel p = some (acts, at_))
     {later : List (Act (R.setting src))} {st : State (R.setting src)} {b c : ArrivalAt (R.setting src)}
     {held out : SValuation → Prop} (edge : K.Edge (acts ++ later) st b held)
@@ -415,7 +415,7 @@ theorem places_found (given : OperandPremises env start received m prior s f K f
     (facts : CutFacts R src m prior s f fn rd q written) (inside : PartsInside (R.setting src))
     (counts : ∀ (z : Int) (ty : (R.setting src).Ty), (R.setting src).typed (.int 64 false z) ty = true → 0 ≤ z)
     {n : Nat} (atoms : AtomsTo K fn rd q written n) {fuel : Nat} (le : fuel ≤ n + 1) {p : Tree} (is : p.prod = "place")
-    (walked : Walked fn q written p) {fuel' : Nat} {name : String} {acts : List (Act (R.setting src))} {at_ : PlaceAt}
+    (walked : WalkedOn fn q written p) {fuel' : Nat} {name : String} {acts : List (Act (R.setting src))} {at_ : PlaceAt}
     (found : placeActs rd name fuel' p = some (acts, at_)) {later st b held acc} {k : KeyedPlace → Row Q}
     (edge : K.Edge (acts ++ later) st b held) (placed : NamesPlaced rd.names f.readAct st b held)
     (stands : K.Stands (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k) acc st b) :
