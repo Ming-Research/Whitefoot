@@ -1839,6 +1839,7 @@ import Whitefoot.DescribeProof.Expressions.FoundPlaces
 import Whitefoot.DescribeProof.Expressions.ReadRoutes
 import Whitefoot.DescribeProof.Expressions.TargetReads
 import Whitefoot.DescribeProof.Expressions.FoundForms
+import Whitefoot.DescribeProof.Expressions.FormedTargets
 import Whitefoot.DescribeProof.Expressions.FoundMeasures
 import Whitefoot.DescribeProof.Expressions.KnownMeasures
 import Whitefoot.DescribeProof.Expressions.FoundReads
@@ -1858,6 +1859,7 @@ import Whitefoot.DescribeProof.Expressions.Operations
 import Whitefoot.DescribeProof.Expressions.AtomShapes
 import Whitefoot.DescribeProof.Expressions.BindingKeys
 import Whitefoot.DescribeProof.Expressions.Borrows
+import Whitefoot.DescribeProof.Expressions.Formation
 import Whitefoot.DescribeProof.Expressions.Constructions
 import Whitefoot.DescribeProof.Expressions.Values
 import Whitefoot.DescribeProof.Expressions.BorrowStores
