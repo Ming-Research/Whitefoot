@@ -101,13 +101,11 @@ theorem values_change (laws : StateLaws σ) (well : st.WellFormed = true)
     exact edit.values laws well formed.1.2 cover output.1 separate ctx.rows apart before (ctx.fits _ _ _ _ edit)
   | _ => cases change
 
-theorem values_acts (laws : StateLaws σ) (separate : Separate st a)
-    (apart : ParameterWritesApart saved body id)
-    {acts : List (Act σ)} {prior out : SValuation → Prop}
-    (taken : ActsTaken σ st acts a b prior out)
-    (well : st.WellFormed = true) (formed : st.actsFormed acts = true)
-    (start : ∀ u, prior u → CoversUnder σ st a u → AtFormals st u (ValueAt σ body.row a.store))
-    (edits : ∀ pre act post, acts = pre ++ act :: post →
+/-- What must be recovered from the source frame at edits on this
+prefix. No evidence about an unexecuted suffix is needed. -/
+def EditsAt (st : State σ) (acts : List (Act σ)) (a : ArrivalAt σ) (prior : SValuation → Prop)
+    (saved : Store) (body : Body α) (id : ActId) : Prop :=
+  ∀ pre act post, acts = pre ++ act :: post →
       act.writes = true →
       ∀ c d inputs, ActsTaken σ st pre a c prior inputs →
       ∀ x (batch : List (String × Option Held)), inputs x → (∀ n ∈ (st.applyAll pre).nodes, batch.lookup n.name = none) →
@@ -116,7 +114,15 @@ theorem values_acts (laws : StateLaws σ) (separate : Separate st a)
       ∀ v, ActTaken σ (st.applyAll pre) (x.supply batch) c d act →
         ActOutput (st.applyAll pre) act (x.supply batch) v →
         CoversUnder σ ((st.applyAll pre).perform act) d v →
-        EditContext (st.applyAll pre) c saved body id act d v) :
+        EditContext (st.applyAll pre) c saved body id act d v
+
+theorem values_acts (laws : StateLaws σ) (separate : Separate st a)
+    (apart : ParameterWritesApart saved body id)
+    {acts : List (Act σ)} {prior out : SValuation → Prop}
+    (taken : ActsTaken σ st acts a b prior out)
+    (well : st.WellFormed = true) (formed : st.actsFormed acts = true)
+    (start : ∀ u, prior u → CoversUnder σ st a u → AtFormals st u (ValueAt σ body.row a.store))
+    (edits : EditsAt st acts a prior saved body id) :
     ∀ w, out w → CoversUnder σ (st.applyAll acts) b w →
       AtFormals (st.applyAll acts) w (ValueAt σ body.row b.store) := by
   refine along_acts laws (fun t => ValueAt σ body.row t.store) taken well formed start ?_
