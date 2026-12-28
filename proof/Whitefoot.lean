@@ -1580,6 +1580,7 @@ import Whitefoot.DescribeProof.HeldReferences.Read
 import Whitefoot.DescribeProof.HeldReferences.Acts
 import Whitefoot.DescribeProof.HeldReferences.Settle
 import Whitefoot.DescribeProof.HeldReferences.Edges
+import Whitefoot.DescribeProof.SavedPlaces.Acts
 import Whitefoot.DescribeProof.SavedPlaces.Backedge
 import Whitefoot.DescribeProof.SavedPlaces.Further
 import Whitefoot.DescribeProof.SavedPlaces.Visits
