@@ -1970,6 +1970,7 @@ import Whitefoot.ValidityDigest
 import Whitefoot.ValidityDigestProof
 import Whitefoot.ChapterSetting
 import Whitefoot.ChapterSettingProof.Parts
+import Whitefoot.ChapterSettingProof.TableRows
 import Whitefoot.ChapterSettingProof.MeasureSources
 import Whitefoot.ChapterSettingProof.Layout
 import Whitefoot.ChapterSettingProof.Values

@@ -1,4 +1,5 @@
 import Whitefoot.ChapterSettingProof.Layout
+import Whitefoot.ChapterSettingProof.TableRows
 import Whitefoot.StatePlacesProof
 import Whitefoot.StateProof.Bounds.Lin
 import Whitefoot.WholeCaseSettings
@@ -7,11 +8,11 @@ import Whitefoot.WholeCaseSettings
 # The second program's setting meets the laws of types and storage
 
 `secondCaseStateSetting` has integers, truth values, `unit`, an exit status and
-arrays of them, and the plain sequence a range of an array projects. These are
-the laws of `StateLaws` that speak of its types, its storage, its measures and
-its theory step; those of the operation table's rows are not here. The setting
-has no field, no payload field, no word of a layout and no row that is a
-function's record, so the laws about them hold of nothing.
+arrays of them, and the plain sequence a range of an array projects. `laws`
+collects what `StateLaws` asks of it, so that the lemmas of the state's chapter
+that take the laws of a setting speak of this program too. The setting has no
+field, no payload field, no word of a layout and no row that is a function's
+record, so the laws about them hold of nothing.
 -/
 
 namespace Kernel
@@ -736,6 +737,209 @@ theorem equal_values (ty : MT) (a b : Owned) (equality : secondCaseStateSetting.
     have eq : x = y := Option.some.inj tag
     subst eq
     simp [eqValue, eqParts]
+
+/-! ## The rows of the operation table -/
+
+/-- Every row but the exit status's and `array_filled` is the operation table's. -/
+theorem apply_table {r : String} {row : String} {targs : List String} (key : rowKeyParts r = (row, targs))
+    (exit_ : row ≠ "std::process::exit_status") (filled : row ≠ "array_filled") (ws : List Owned) :
+    secondCaseStateSetting.apply r ws = TableRows.tableRow r ws := by
+  have same : secondCaseParams.operation row targs ws = tableOperation row targs ws := by
+    unfold secondCaseParams
+    dsimp only
+    split
+    · exact absurd rfl exit_
+    · exact absurd rfl filled
+    · rfl
+  show (secondCaseParams.operation (rowKeyParts r).1 (rowKeyParts r).2 ws).toOption = _
+  unfold TableRows.tableRow
+  rw [key]
+  exact congrArg Except.toOption same
+
+theorem apply_named {r : String} {ws : List Owned} {z : Owned} (key : rowKeyParts r = (r, []) ∧
+      r ≠ "std::process::exit_status" ∧ r ≠ "array_filled") (h : secondCaseStateSetting.apply r ws = some z) :
+    TableRows.tableRow r ws = some z :=
+  (apply_table key.1 key.2.1 key.2.2 ws).symm.trans h
+
+theorem facts_key {r : String} {args : List Term} {res : Term} {rel : Rel} (mem : rel ∈ exactRowFacts r args res) :
+    rowKeyParts r = (r, []) ∧ r ≠ "std::process::exit_status" ∧ r ≠ "array_filled" := by
+  rcases TableRows.exactRowFacts_spec mem with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> decide +kernel
+
+theorem row_facts (r : String) (args : List Term) (res : Term) (ws : List Owned) (z : Owned)
+    (f : RelFrame secondCaseStateSetting.toRelSetting) (app : secondCaseStateSetting.apply r ws = some z)
+    (vals : args.mapM (fun t => evalVal secondCaseStateSetting.toRelSetting f t) = some (ws.map Val.ofOwned))
+    (hr : evalVal secondCaseStateSetting.toRelSetting f res = some (Val.ofOwned z)) :
+    ∀ rel ∈ secondCaseStateSetting.rowFacts r args res, evalRel secondCaseStateSetting.toRelSetting f rel = some true :=
+  fun rel mem => TableRows.exact_facts (apply_named (facts_key mem) app) vals hr rel mem
+
+theorem row_commutes (r : String) (x y : Owned) (h : secondCaseStateSetting.commutes r = true) :
+    secondCaseStateSetting.apply r [y, x] = secondCaseStateSetting.apply r [x, y] := by
+  have eq : r = "*" := by
+    have h' : (r == "*") = true := h
+    simpa using h'
+  subst eq
+  have key : rowKeyParts "*" = ("*", []) := by decide +kernel
+  rw [apply_table key (by decide +kernel) (by decide +kernel), apply_table key (by decide +kernel) (by decide +kernel)]
+  exact TableRows.commutes x y rfl
+
+/-- A type that has a value is of the values the program owns. -/
+theorem scalar_owned {w : Owned} {ty : MT} (h : mtTyped w ty = true) : ∃ u, ty = .owned u := by
+  unfold mtTyped at h
+  split at h <;> first
+    | exact ⟨_, rfl⟩
+    | cases h
+
+/-- An integer's type is the integer type of its width and signedness. -/
+theorem int_type {b : Nat} {s : Bool} {z : Int} {ty : MT} (h : secondCaseTyped (.int b s z) ty = true) :
+    ty = .owned (.int b s) := by
+  unfold secondCaseTyped at h
+  split at h
+  · obtain ⟨_, hs, _⟩ := (Option.any_eq_true _ _).1 h
+    cases arraySlots_spec hs
+  · obtain ⟨u, rfl⟩ := scalar_owned h
+    unfold mtTyped at h
+    split at h <;> rename_i eq _ <;> first
+      | (cases eq
+         simp only [Bool.and_eq_true, beq_iff_eq] at h
+         obtain ⟨⟨rfl, rfl⟩, _⟩ := h
+         rfl)
+      | cases eq
+      | cases h
+
+theorem typed_owned {w : Owned} {ty : MT} (h : secondCaseTyped w ty = true) : ∃ u, ty = .owned u := by
+  unfold secondCaseTyped at h
+  split at h
+  · rename_i e n ha
+    unfold arrayOf? at ha
+    split at ha
+    · exact ⟨_, rfl⟩
+    · cases ha
+  · exact scalar_owned h
+
+/-- A value is read back from the number a relation has for it at the value's
+own type. -/
+theorem read_back {w : Owned} {u : Ty} (h : secondCaseTyped w (.owned u) = true) :
+    valAt u (Val.ofOwned w) = some w := by
+  rcases TableRows.int_or_other w with ⟨b, s, z, rfl⟩ | other
+  · cases int_type h
+    rfl
+  · rw [other]
+    cases u <;> rfl
+
+/-- What a relation reads at a term is read at the type the term has. -/
+theorem reads_back (f : RelFrame secondCaseStateSetting.toRelSetting) (t : Term) (w : Owned)
+    (h : ReadTyped secondCaseStateSetting f t w) : ∃ (ty : secondCaseStateSetting.Ty) (u : Ty),
+      typeOf secondCaseStateSetting.toRelSetting f.tyOf t = some ty ∧ MT.ownedTy? ty = some u ∧
+        valAt u (Val.ofOwned w) = some w := by
+  obtain ⟨ty, typed, known | ⟨b, s, z, rfl, rfl⟩⟩ := h
+  · obtain ⟨u, rfl⟩ := typed_owned (ty := ty) typed
+    exact ⟨_, u, known, rfl, read_back typed⟩
+  · exact ⟨MT.owned (.int b s), .int b s, by simp only [typeOf]; rfl, rfl, rfl⟩
+
+theorem row_cmp (r : String) (op : Cmp) (x y z : Owned) (a b : Term) (f : RelFrame secondCaseStateSetting.toRelSetting)
+    (h : secondCaseStateSetting.rowCmp r = some op) (app : secondCaseStateSetting.apply r [x, y] = some z)
+    (one : ∃ ty, secondCaseStateSetting.typed x ty = true ∧ secondCaseStateSetting.typed y ty = true)
+    (ha : evalVal secondCaseStateSetting.toRelSetting f a = some (Val.ofOwned x))
+    (hb : evalVal secondCaseStateSetting.toRelSetting f b = some (Val.ofOwned y)) :
+    ∃ t, evalRel secondCaseStateSetting.toRelSetting f (.cmp op a b) = some t ∧ z = Owned.bool t := by
+  obtain ⟨ty, tx, ty_⟩ := one
+  have width : ∀ {u v : Owned} {w s}, secondCaseTyped u ty = true → secondCaseTyped v ty = true →
+      (∃ m, u = .int w s m) → ∃ n, v = .int w s n := by
+    rintro u v w s hu hv ⟨m, rfl⟩
+    cases int_type hu
+    exact mtTyped_int (w := v) hv
+  exact TableRows.cmp_row h (apply_named (TableRows.cmp_key h) app)
+    (fun _ _ => ⟨width tx ty_, width ty_ tx⟩) ha hb
+
+theorem row_truth (r : String) (k : TruthRow) (ws : List Owned) (z : Owned)
+    (h : secondCaseStateSetting.rowTruth r = some k) (app : secondCaseStateSetting.apply r ws = some z) :
+    ∃ bs t, ws = bs.map Owned.bool ∧ k.apply bs = some t ∧ z = Owned.bool t :=
+  TableRows.truth_row h (apply_named (TableRows.truth_key h) app)
+
+theorem row_query (r : String) (ws : List Owned) (z : Owned) (args : Terms)
+    (f : RelFrame secondCaseStateSetting.toRelSetting) (h : secondCaseStateSetting.rowQuery r = true)
+    (app : secondCaseStateSetting.apply r ws = some z)
+    (vals : evalVals secondCaseStateSetting.toRelSetting f args = some (ws.map Val.ofOwned))
+    (typed : ∀ p ∈ args.toList.zip ws, ReadTyped secondCaseStateSetting f p.1 p.2) :
+    ∃ t, evalRel secondCaseStateSetting.toRelSetting f (.bare (.row r [] args)) = some t ∧ z = Owned.bool t := by
+  obtain ⟨_, _, _, key⟩ := TableRows.query_named h
+  refine TableRows.query_row (σ := secondCaseStateSetting) (own := MT.ownedTy?) (fun r ats vs => ?_) (reads_back f) h h
+    (apply_named key app) vals typed
+  show (match ([] : List MT).mapM MT.ownedTy?, List.mapM (m := Option) MT.ownedTy? ats with
+    | some ts, some us => opRowValue r ts us vs
+    | _, _ => none) = _
+  have none_ : ([] : List MT).mapM MT.ownedTy? = some [] := rfl
+  rw [none_]
+  cases List.mapM (m := Option) MT.ownedTy? ats <;> rfl
+
+/-! ## All of them -/
+
+/-- **The second program's setting meets the laws the state's chapter takes of a
+setting.** -/
+theorem laws : StateLaws secondCaseStateSetting where
+  theory_sound := theory_sound
+  theory_sup := theory_sup
+  sup_holds := sup_holds
+  row_facts := row_facts
+  row_commutes := row_commutes
+  row_cmp := row_cmp
+  row_truth := row_truth
+  row_query := row_query
+  truth_variants := truth_variants
+  row_facts_names := TableRows.exact_names
+  measure_facts_names := measure_facts_names
+  row_facts_stable := TableRows.exact_stable
+  measure_facts_stable := fun ty m x y _ stable => measure_facts_stable ty m x y stable
+  ranges := ranges
+  variants := variants
+  parts := parts
+  part_replaced := part_replaced
+  measures := fun ty m x y f w z _ h hy => measures ty m x y f w z h hy
+  const_bounds := fun _ _ _ h => nomatch h
+  range_ordered := range_ordered
+  variants_distinct := variants_distinct
+  layout_stable := secondCase_layout_stable
+  measure_path := fun _ _ _ _ => rfl
+  slot_admitted := fun ty a b z tag count _ _ =>
+    secondCase_layout_stable ty a b (.slot z) tag count (by simp [layoutPaths_nil])
+  segment_admitted := fun ty a b z tag count _ _ =>
+    secondCase_layout_stable ty a b (.segment z) tag count (by simp [layoutPaths_nil])
+  layout_apart := layout_apart
+  slots_apart := fun _ _ _ _ _ => rfl
+  steps_fields := fun _ _ _ _ h => nomatch h
+  steps_payloads := fun _ _ _ _ _ h => nomatch h
+  measure_inside := fun _ _ _ h => nomatch h
+  lookup_reads := fun _ _ _ _ _ _ h => nomatch h
+  slots_beside := fun _ _ _ _ _ _ _ mem => nomatch mem
+  part_slots := part_slots
+  projection_row_slots := fun _ _ _ _ _ _ _ _ => rfl
+  projection_slots := secondCase_projection_slots
+  referent_no_value := referent_no_value
+  referent_single := referent_single
+  int_no_referent := fun _ _ => rfl
+  int_no_element := fun _ _ => rfl
+  int_no_field := fun _ _ _ => rfl
+  int_no_payload := fun _ _ _ _ => rfl
+  referent_plain := referent_plain
+  element_len := element_len
+  slot_outside := slot_outside
+  parts_distinct := parts_distinct
+  part_present := part_present
+  part_inside := part_inside
+  slots_typed := slots_typed
+  slot_inside := slot_inside
+  run_slots := fun _ _ h => nomatch h
+  slots_aligned := fun ty a b i z p q _ _ _ hp hq => slots_aligned ty a b i z p q hp hq
+  support_beside_len := fun _ _ _ _ h => nomatch h
+  slot_within_both := fun _ _ _ z _ _ _ count _ _ _ _ _ => slot_same count z
+  window_parts := fun _ _ _ _ _ _ _ _ h => nomatch h
+  row_keeps := fun _ _ _ _ _ _ _ _ _ _ _ h => nomatch h
+  row_changes := fun _ _ _ _ _ _ _ _ _ _ _ h => nomatch h
+  measure_present := measure_present
+  equal_values := fun ty a b equality ta tb _ same => equal_values ty a b equality ta tb same
+  same_ty := secondCase_same_ty
+  same_ty_refl := fun a => (MT.same_iff a a).2 rfl
+  const_names := fun _ h => nomatch h
 
 end SecondCaseLaws
 end Kernel
