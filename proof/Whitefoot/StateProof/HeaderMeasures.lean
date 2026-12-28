@@ -95,7 +95,6 @@ theorem endpoints (s : State σ) (xs : List String) :
     · split
       · exact ⟨old,no⟩
       next =>
-        dsimp only
         generalize he : st.readInto _ _ [] = u
         have hu : NoDemand s u := by rw [← he]; exact old.trans (readInto _ _ _ _)
         generalize u.canon _ = ref
@@ -119,6 +118,7 @@ theorem binder (s : State σ) (derive : State σ → Obligation → Bool) (h : H
   cases h.counted with
   | none => exact refl _
   | some b =>
+    dsimp only
     have old := endpoints (headerSummaries s h) [b.lower,b.upper]
     generalize (headerSummaries s h).valuesFor [b.lower,b.upper] (fun _ => none) (some []) = pair at old ⊢
     obtain ⟨u,m⟩ := pair
@@ -127,7 +127,6 @@ theorem binder (s : State σ) (derive : State σ → Obligation → Bool) (h : H
     · next lo hi =>
       split
       · next ty =>
-        dsimp only
         have step := old.trans (value u b.value .own ty)
         let z := ((u.addValue b.value .own ty).addNode b.ver (.ver (.value b.value)) ty).setRoot b.root b.ver
         have node : NoDemand (headerSummaries s h)
@@ -154,13 +153,13 @@ theorem header_measures {st s : State σ} {h : HeaderInfo} {nexts : List (State 
       CoversUnder σ (headerValues σ derive st h) a mid ∧
       CoversUnder σ (header σ derive st h) a w ∧
       (PointValues.SingleBases (headerValues σ derive st h) mid → MeasuresTyped σ (header σ derive st h) w) := by
-  obtain ⟨u,w,from,raw,_,latest,inputs,_,mid,before,earlier,same,keep,batch,_⟩ :=
+  obtain ⟨u,w,origin,raw,_,latest,inputs,_,mid,before,earlier,same,keep,batch,_⟩ :=
     header_inputs sound arrived apart accepted input available
   have kept : KeepsInputs st v w := by
     intro n hn
     rw [latest.1]
     exact inputs.1 n hn
-  refine ⟨mid,w,from,kept,before,raw,?_⟩
+  refine ⟨mid,w,origin,kept,before,raw,?_⟩
   intro bases
   obtain ⟨laws,wf,_,formed,_⟩ := id arrived
   have ws := wellFormed_iff.mp wf
