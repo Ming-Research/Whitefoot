@@ -816,7 +816,7 @@ structure WalksTake (c : Taking P) (rd : ActReads σ) (r : String) (fuel : Nat) 
   steps : ∀ name j ss, Gives (stepsActs rd name fuel j ss) fun x => Consumes r x.1 → c.Steps ss
 
 theorem walks_take (names : rd.names = c.scope) (measures : rd.measure = measured? c.prm c.src)
-    (at_ : c.place = Place.binding c.act r) : ∀ fuel, WalksTake c rd r fuel
+    (at_ : ∀ x, List.lookup x c.scope = some r → c.place = Place.binding c.act r) : ∀ fuel, WalksTake c rd r fuel
   | 0 => by
     refine ⟨fun _ _ => ?_, fun _ _ _ => ?_, fun _ _ _ _ => ?_, fun _ _ => ?_, fun _ _ _ => ?_⟩
     · unfold atomActs; exact gives_none
@@ -862,7 +862,7 @@ theorem walks_take (names : rd.names = c.scope) (measures : rd.measure = measure
               · cases no
               · cases List.mem_singleton.1 mem
                 obtain ⟨x, named, scope⟩ := whole_place found rooted direct (List.isEmpty_iff.1 whole)
-                exact Taking.moved_binding kids named (names ▸ scope) at_
+                exact Taking.moved_binding kids named (names ▸ scope) (at_ _ (names ▸ scope))
           · exact gives_none
         · exact gives_none
       · rename_i leaf borrow _ kids

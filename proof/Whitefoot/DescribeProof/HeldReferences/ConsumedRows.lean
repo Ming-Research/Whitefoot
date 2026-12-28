@@ -150,7 +150,7 @@ theorem stmtRow_take (takes : StatementTakes ⟨prm, src, act, pi.scope, p, Ente
       instanceOf? prm src pt.fn none e = some (t, as) →
       Takes p Entering (targetRow (fun q _ => q) prm src act pi.scope pi.fuel t as dest resume) :=
     fun at_ other call => targetRow_take (c := ⟨prm, src, act, pi.scope, p, Entering⟩)
-      ((takes.calls _ at_ other).2 _ _ call) _
+      ((takes.calls _ at_ other).2.1 _ _ call) _
   have fromBound : ∀ {t : CallTarget} {as : List Tree} {dest : Place} {resume : Option SourcePt},
       pi.stmt.prod = "let_stmt" → (formOf pi.stmt).map (·.2) = some "tuple" →
       ((pi.stmt.kids.find? (·.prod == "call")).bind fun c => instanceOf? prm src pt.fn none (.node "expr" [c])) =
@@ -272,7 +272,7 @@ theorem listRow_take {es : List Tree} {i : Nat} {second : Bool}
         exact callRow_take (c := ⟨prm, src, act, scope, p, Entering⟩) ((takes _ _ listed).1 _ _ call) _
       · split
         · rename_i t as found
-          exact targetRow_take (c := ⟨prm, src, act, scope, p, Entering⟩) ((takes _ _ listed).2 _ _ found) _
+          exact targetRow_take (c := ⟨prm, src, act, scope, p, Entering⟩) ((takes _ _ listed).2.1 _ _ found) _
         · split
           · exact past_atom fun _ => Takes.of_finishes (finishes_apply (fun _ _ _ h => h) fun _ h => h)
           · exact .outside _

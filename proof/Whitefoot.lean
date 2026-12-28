@@ -1597,6 +1597,7 @@ import Whitefoot.DescribeProof.HeldReferences.Acts
 import Whitefoot.DescribeProof.HeldReferences.Settle
 import Whitefoot.DescribeProof.HeldReferences.Edges
 import Whitefoot.DescribeProof.HeldReferences.Entry
+import Whitefoot.DescribeProof.HeldReferences.InPlaceTakes
 import Whitefoot.DescribeProof.HeldReferences.Join
 import Whitefoot.DescribeProof.HeldReferences.Header
 import Whitefoot.DescribeProof.HeldReferences.HeaderPaths
@@ -1614,6 +1615,7 @@ import Whitefoot.DescribeProof.HeldReferences.CallVersions
 import Whitefoot.DescribeProof.PassedLive
 import Whitefoot.DescribeProof.HeldReferences.Arguments
 import Whitefoot.DescribeProof.HeldReferences.Returns
+import Whitefoot.DescribeProof.HeldReferences.ReturnedValid
 import Whitefoot.DescribeProof.HeldReferences.CallTakes
 import Whitefoot.DescribeProof.HeldReferences.Consumed
 import Whitefoot.DescribeProof.HeldReferences.ConsumedRows

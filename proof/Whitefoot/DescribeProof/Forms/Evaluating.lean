@@ -108,7 +108,7 @@ theorem writing_rootless (q : PlaceAt) (v ver : String) :
 /-- Whether an act is one of an atom's, a place's or a run's evaluation. Of
 these the move of a whole binding alone changes the store [OWN-1]. An
 evaluation forms a reference to a place without asking its extent. -/
-def operandAct : Act σ → Bool
+@[simp] def operandAct : Act σ → Bool
   | .lit .. | .read .. | .readThrough .. | .measureAt .. | .measureThrough .. | .lengthOf .. | .form _ _ _ _ none
   | .formRange .. | .refPart .. | .slice .. | .write _ [] .consumed _ => true
   | _ => false
@@ -118,21 +118,21 @@ def OperandActs (acts : List (Act σ)) : Prop := ∀ a ∈ acts, operandAct a = 
 
 /-! ## Acts that only read, or move a value out -/
 
-/-- Whether an act changes the store by no more than a consumption, and neither
-places a root nor lets one leave: it is one that evaluates an operand. -/
-def operand : Act σ → Bool
-  | .write _ _ .consumed _ | .through _ _ .consumed _ => true
-  | .write .. | .through .. | .declare .. | .atomic .. | .leave _ | .binder .. | .constant .. => false
-  | _ => true
+/-- Whether an act is one that evaluates an operand: it changes the store by no
+more than the move of a whole binding, and neither places a root nor lets one
+leave. -/
+def operand (a : Act σ) : Bool := operandAct a
 
 /-- Every act of a list is one of an operand's evaluation. -/
 def Operands (acts : List (Act σ)) : Prop := ∀ a ∈ acts, operand a = true
 
+theorem Operands.acts {acts : List (Act σ)} (h : Operands acts) : OperandActs acts := h
+
 theorem Operands.rootless {acts : List (Act σ)} (h : Operands acts) : Rootless acts := fun a mem => by
   have := h a mem
   cases a with
-  | write _ _ w _ | through _ _ w _ => cases w <;> first | rfl | cases this
-  | _ => first | rfl | cases this
+  | write _ _ w _ => cases w <;> first | rfl | exact absurd this (by simp [operand])
+  | _ => first | rfl | exact absurd this (by simp [operand])
 
 theorem operands_nil : Operands ([] : List (Act σ)) := fun _ h => by cases h
 
