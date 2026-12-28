@@ -1,6 +1,6 @@
 import Fixtures.ArgumentRuns
 import Whitefoot.SecondCaseState
-import Whitefoot.StateProof.MeasureInputs
+import Whitefoot.DescribeProof.MeasureTransfers
 
 /-!
 # The content behind a length observation
