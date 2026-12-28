@@ -1525,6 +1525,7 @@ import Whitefoot.DescribeProof.Forms.HandleSlot
 import Whitefoot.DescribeProof.Forms.ObjectEdge
 import Whitefoot.DescribeProof.Forms.HeldOffsets
 import Whitefoot.DescribeProof.Forms.SecondOperands
+import Whitefoot.DescribeProof.Forms.SecondValues
 import Whitefoot.DescribeProof.Forms.ListStages
 import Whitefoot.DescribeProof.Forms.ListObjects
 import Whitefoot.DescribeProof.Forms.ListArguments
