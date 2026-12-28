@@ -80,3 +80,7 @@ end MeasureCuts
 #print axioms Kernel.StateProof.call_written_bases
 #print axioms Kernel.StateProof.call_valued_bases
 #print axioms Kernel.StateProof.call_selection_at
+
+#print axioms Kernel.StateProof.acts_plain_read
+#print axioms Kernel.StateProof.edit_context_at
+#print axioms Kernel.StateProof.call_from_inputs

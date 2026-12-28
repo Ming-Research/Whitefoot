@@ -49,32 +49,12 @@ private theorem restrict_versions {T : State σ} (wf : st.WellFormed = true)
   rw [content_cases w wf next nodes (.inl has)] at value
   exact value
 
-/-- Path evidence at the physical input. The comparison is between the
-entering version and the actual overlay, never an intermediate fold. -/
-structure HeaderCuts (row : List RowEntry) (st s : State σ) (h : HeaderInfo)
-    (nexts : List (State σ)) (a : ArrivalAt σ) (v : SValuation) : Prop where
-  stored : ∀ r d, st.formal? r = some d → r ∈ h.overlayRoots → ∀ ty c,
-    s.tyOf (entryVerName r) = some ty → contentIn (evalAll σ v s) d.capture = some c →
-    ReferentThere σ a.store ty c
-  parts : ∀ r d, st.formal? r = some d → r ∈ h.overlayRoots →
-    (patterns h r).any ChangedPlace.whole = false → ∀ ev ty c o x,
-    st.rootVer r = some ev → st.tyOf ev = some ty → contentIn (evalAll σ v st) d.capture = some c →
-    contentValue (evalAll σ v st) ev = some o → captureContents a.store c = some x →
-    let cs := patterns h r
-    let pj := d.mode.isSome
-    let m := headerOverlay σ pj o x ty cs
-    (∀ p, HeaderChange (namedAt σ cs pj ty) (roomsAt σ cs pj ty) o m p →
-      ∃ q, TypedCut σ row d ty c o a.store q ∧ q <+: p) ∧
-    (s ∈ nexts → ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter →
-      ∀ cut z, CutPath e c cut z → Reaches m cut ∧ Reaches x cut)
-
 theorem header_bases_at (derives : State σ → Obligation → Bool)
     (arrived : ArrivesAtHeader σ st h nexts s a v) (kept : h.keptByNexts st nexts = true)
     (earlier : KeepsInputs st initial v)
     (before : AtFormals st initial (ValueAt σ row saved))
     (incoming : AtFormals s v (ValueAt σ row a.store)) (cuts : HeaderCuts row st s h nexts a v)
-    (inputs : HeaderInputs σ st h a v u) (same : KeepsHeaderValues σ st h u w)
-    (choices : w.took = a.took) (places : w.place = a.place) :
+    (inputs : HeaderInputs σ st h a v u) (same : KeepsHeaderValues σ st h u w) :
     AtFormals (headerValues σ derives st h) w (ValueAt σ row a.store) ∧
     AtFormals (header σ derives st h) w (ValueAt σ row a.store) := by
   have laws := arrived.1
@@ -92,8 +72,8 @@ theorem header_bases_at (derives : State σ → Obligation → Bool)
     unfold AtFormals
     rw [inv]
     exact before
-  have values := AtFormals.headerEdges (w := w) derives arrived ⟨keep, choices, places, own⟩ kept
-    (headerArrival_covers edge) start incoming cuts.stored cuts.parts
+  have values := AtFormals.headerEdges (w := w) derives laws wf arrived.2.2.1 formed
+    (headerArrival_source edge) kept keep own (headerArrival_covers edge) start incoming cuts
   have binder := (Extend.headerValues_wf laws derives (Extend.wellFormed_iff.mp wf)
     (Extend.headerOk_of formed)).2
   have raw := Extend.header_wf laws derives binder
@@ -119,8 +99,8 @@ theorem header_selection_at {prior : SValuation → Prop} (sound : DerivesSound 
         ∃ x ty, Holds1 raw w y x ty ∧ typedHeld σ (.owned x) ty = true := by
   obtain ⟨u, w, from_, raw, _, same, inputs, _, mid, binder, _, saved, _, _, selected⟩ :=
     header_inputs sound arrived apart accepted input available
-  have atBinder := (header_bases_at derives arrived kept earlier before incoming cuts inputs saved binder.1 binder.2.1).1
-  have atRaw := (header_bases_at derives arrived kept earlier before incoming cuts inputs same raw.1 raw.2.1).2
+  have atBinder := (header_bases_at derives arrived kept earlier before incoming cuts inputs saved).1
+  have atRaw := (header_bases_at derives arrived kept earlier before incoming cuts inputs same).2
   exact ⟨w, from_, raw, atRaw, (raw_bases arrived.1 raw atRaw).2,
     selected (raw_bases arrived.1 binder atBinder).1⟩
 
