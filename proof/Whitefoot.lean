@@ -1719,6 +1719,7 @@ import Whitefoot.DescribeProof.Expressions.EdgeTypes
 import Whitefoot.DescribeProof.Expressions.HoldersKept
 import Whitefoot.DescribeProof.Expressions.ThroughMeasures
 import Whitefoot.DescribeProof.Expressions.TakenApart
+import Whitefoot.DescribeProof.Expressions.MovedTarget
 import Whitefoot.DescribeProof.Expressions.UpdateKept
 import Whitefoot.DescribeProof.Expressions.ReadsValid
 import Whitefoot.DescribeProof.Expressions.ReadingRoots
