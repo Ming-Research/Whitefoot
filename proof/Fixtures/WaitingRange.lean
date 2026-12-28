@@ -68,8 +68,9 @@ private def program (src : Source) (fn : SourceFn) (p : Tree) (lo : Nat) : Lower
         nd [.atomicEnd binder] [7],
         nd [.scopeExit [[binder, "k", "table", "slots", "b", "a"]]] [8],
         nd [retStatus 0] []] }
-  let L : Lowered := { prog := [body],
-    facts := [(0, .le lo (lo + 1)), (0, .leLen (lo + 1) (B "table")), (0, .ltLen 0 (via "k"))] }
+  let L : Lowered :=
+    { prog := [body],
+      facts := [(0, .le lo (lo + 1)), (0, .leLen (lo + 1) (B "table")), (0, .ltLen 0 (via "k"))] }
   { L with ins := [(0, (analyzeBody tc (L.pr 0) body).pass.ins)]
            patch := [((0, 5), fun row => match row with
              | .read ⟨.binding act _, _⟩ _ => beginRow src fn p act
