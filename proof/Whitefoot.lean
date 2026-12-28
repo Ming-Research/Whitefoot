@@ -1769,6 +1769,8 @@ import Whitefoot.DescribeProof.Expressions.StoresLeft
 import Whitefoot.DescribeProof.Expressions.PlaceOffsets
 import Whitefoot.DescribeProof.Expressions.StepWalks
 import Whitefoot.DescribeProof.Expressions.RunWalks
+import Whitefoot.DescribeProof.Expressions.PlaceRows
+import Whitefoot.DescribeProof.Expressions.PlaceWalks
 import Whitefoot.DescribeProof.Expressions.ReadsFound
 import Whitefoot.DescribeProof.Expressions.ThroughFound
 import Whitefoot.DescribeProof.Expressions.RunForms
