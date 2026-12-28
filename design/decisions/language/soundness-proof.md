@@ -1013,8 +1013,8 @@ The Lean model's formation of a loop header judges that each further iteration k
 - rejected: an agent proposed to take it as a premise of the proof that what invariants read is there; the architect rejected it for the owner, because it would stay unproved until an induction over every path of the loop's body gave it, while the check gives it for each accepted program.
 
 ### decision lean-header-formation-judges-that-its-summaries-cover
-In the Lean model a loop header's formation checks that its locations describe and take in every reference its inputs bring, since the locations are settled in an earlier pass than those inputs.
-- rejected: an agent proposed proving that the two passes give the same locations; the architect rejected it for the owner, because the proof would follow every act through both passes, while a check of the states at hand gives the fact.
+For each summarized reference, the Lean model checks at loop header formation that the summary covers every target and location from every input.
+- rejected: an agent proposed proving that the earlier pass covers every target of the final pass throughout symbolic execution; the architect rejected it for the owner, because the proof would follow every operation through both passes and the header can check coverage directly.
 
 ### decision lean-an-iteration-keeps-the-places-of-the-headers-roots
 L8's comparison of two arrivals at a loop's header asks the same place only of the roots the header's state has and of the counter.
