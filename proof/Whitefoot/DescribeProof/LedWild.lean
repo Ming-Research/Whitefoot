@@ -63,7 +63,7 @@ theorem within_source (reads : StateReading src prm sp bound) (hf : f ∈ src.fn
     split at h
     · next root static =>
       cases h
-      exact ⟨fun _ mem => by cases mem, fun _ _ => ⟨r, pos, within_points le original rfl rfl⟩⟩
+      exact ⟨(fun _ mem => by cases mem), fun _ _ => ⟨r, pos, within_points le original rfl rfl⟩⟩
     obtain ⟨⟨q, p, payload⟩, source, h⟩ := Option.bind_eq_some_iff.1 h
     obtain ⟨here, _, _, kind⟩ := source_of source
     have last : Wild payload := by
@@ -76,25 +76,34 @@ theorem within_source (reads : StateReading src prm sp bound) (hf : f ∈ src.fn
     split at h
     · next y steps _ =>
       obtain ⟨b, hb, h⟩ := Option.bind_eq_some_iff.1 h
-      obtain ⟨⟨above, below⟩, start, h⟩ := Option.bind_eq_some_iff.1 h
-      obtain ⟨path, wild, h⟩ := Option.bind_eq_some_iff.1 h
-      cases h
-      have first : Wild above.path ∧ ∀ x, above.root = referentName x → ∃ a, Points f a above.root := by
-        have local_ := binding_no_referent reads hf (scope_root here hb)
-        cases steps with
-        | nil =>
+      have local_ := binding_no_referent reads hf (scope_root here hb)
+      have base : ∀ path, Wild path → Wild ([] ++ path ++ payload) :=
+        fun path wild => wild.append last
+      cases steps with
+      | nil =>
+        obtain ⟨_, start, h⟩ := Option.bind_eq_some_iff.1 h
+        cases start
+        obtain ⟨_, wild, h⟩ := Option.bind_eq_some_iff.1 h
+        cases h
+        unfold wildPath at wild
+        exact ⟨base _ (wild_steps wild), fun x eq => False.elim (local_ x eq)⟩
+      | cons s rest =>
+        dsimp only at h
+        split at h
+        · obtain ⟨_, start, h⟩ := Option.bind_eq_some_iff.1 h
+          obtain ⟨above, inner, eq⟩ := Option.map_eq_some_iff.1 start
+          cases eq
+          obtain ⟨_, wild, h⟩ := Option.bind_eq_some_iff.1 h
+          cases h
+          unfold wildPath at wild
+          have first := ih (Nat.le_of_succ_le le) q b above inner
+          exact ⟨(first.1.append (wild_steps wild)).append last, first.2⟩
+        · obtain ⟨_, start, h⟩ := Option.bind_eq_some_iff.1 h
           cases start
-          exact ⟨fun _ mem => by cases mem, fun x eq => False.elim (local_ x eq)⟩
-        | cons s rest =>
-          dsimp only at start
-          split at start
-          · obtain ⟨_, inner, eq⟩ := Option.map_eq_some_iff.1 start
-            cases eq
-            exact ih (Nat.le_of_succ_le le) q b _ inner
-          · cases start
-            exact ⟨fun _ mem => by cases mem, fun x eq => False.elim (local_ x eq)⟩
-      unfold wildPath at wild
-      exact ⟨(first.1.append (wild_steps wild)).append last, first.2⟩
+          obtain ⟨_, wild, h⟩ := Option.bind_eq_some_iff.1 h
+          cases h
+          unfold wildPath at wild
+          exact ⟨base _ (wild_steps wild), fun x eq => False.elim (local_ x eq)⟩
     · cases h
 
 
