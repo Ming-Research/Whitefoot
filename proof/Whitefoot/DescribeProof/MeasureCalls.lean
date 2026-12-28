@@ -89,9 +89,10 @@ private theorem operand_value (wf : st.WellFormed = true) (formed : info.formedI
     rw [held]
     exact hit
   · obtain ⟨r, _, bound, content, type, _⟩ := passed
-    unfold operandFor
-    rw [bound]
-    refine ⟨_, rfl, fun x hit => ?_⟩
+    let ts := (st.targetsOf st.nodes.length (st.canon r)).filterMap fun tg =>
+      (st.rootVer tg.root).map fun ver =>
+        (⟨tg, st.writeSource (st.locationsOf tg) tg.root (st.canon r), ver⟩ : TableTarget)
+    refine ⟨.ref ts, by rw [operandFor, bound]; rfl, fun x hit => ?_⟩
     rw [TableOperand.operand] at hit
     obtain ⟨t, mem, selected⟩ := List.exists_of_findSome?_eq_some hit
     have member : t ∈ (tableCall st info op).targets := by
@@ -99,14 +100,13 @@ private theorem operand_value (wf : st.WellFormed = true) (formed : info.formedI
         rw [← fm.params, ← args.1]
         exact List.mem_map.2 ⟨_, List.mem_map.2 ⟨e, he, rfl⟩, rfl⟩
       apply List.mem_flatMap.2
-      refine ⟨_, List.mem_filterMap.2 ⟨e.name, name, ?_⟩, ?_⟩
-      · rw [bound]; rfl
-      · exact mem
+      refine ⟨.ref ts, List.mem_filterMap.2 ⟨e.name, name, ?_⟩, mem⟩
+      rw [bound]; rfl
     have canon : t.src.ref = st.canon r := by
       obtain ⟨tg, _, mk⟩ := List.mem_filterMap.1 mem
       obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 mk
       exact canon_of_has wf (has_of_tyOf type)
-    exact target_value (v := v) (by rw [canon]; exact content) (by rw [canon]; exact type)
+    exact target_value (v := v) (t := t) (e := e) (by rw [canon]; exact content) (by rw [canon]; exact type)
       (windows t member) selected
 
 theorem table_gives_at {op : String} (wf : st.WellFormed = true) (formed : info.formedIn st = true)
@@ -183,7 +183,7 @@ theorem stored_window_at {op : String} {k : Nat} {t : TableTarget} {old new : Ow
         List.mem_of_getElem? (i := k) (List.getElem?_zip_eq_some.2 ⟨pos, atK⟩)
       have after : ownedAt b.store p = some w :=
         of_decide_eq_true (List.all_eq_true.1 (Bool.and_eq_true_iff.1 ran).2 (p, w) zipped)
-      refine ⟨p, q, by first | rfl | exact place, pos, ?_⟩
+      refine ⟨p, q, rfl, pos, ?_⟩
       rw [after]
       by_cases unchanged : old.at? q = some w
       · unfold Owned.putPart at wrote
