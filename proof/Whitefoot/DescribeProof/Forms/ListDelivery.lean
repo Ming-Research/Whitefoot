@@ -20,6 +20,15 @@ def Filled (σ : StateSetting) (act : ActId) (i : Nat) (before after : Store) (t
   Earlier act i before after ∧ ∃ w, after.get? (listSlot act i) = some (.owned w) ∧
     ∀ t, ty = some t → typedHeld σ (.owned w) t = true
 
+/-- The slot comparison at the machine immediately after a successful
+stage, with the releases owed by its successor accounted for. -/
+def Fills (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt) (s : StrandId)
+    (f : Frame SourcePt) (strand : Strand SourcePt) (i n : Nat) (ty : Option (R.setting src).Ty) : Prop :=
+  ∀ t events ctl, execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events ctl →
+    ∀ m1 st1, stepBy (R.code src) env m s = some m1 → m1.strand? s = some st1 →
+      st1.goesOn = some { f with point := { f.point with phase := afterListed n i } } ∧
+      Filled (R.setting src) f.readAct i m.store (m1.store.emptied st1.owedPlaces) ty
+
 variable {σ : StateSetting} {act : ActId} {i : Nat} {before u written after : Store} {ty : Option σ.Ty}
 
 theorem Earlier.emptied (same : Earlier act i before u) {owed : List Place}

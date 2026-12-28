@@ -148,6 +148,7 @@ theorem object_types (h : Here R program m prior s f strand fn s0 st0 inputs)
       f.point.pos s0.stmt e second stmt rd written value gone) {a : Tree}
     (object : objectOf (R.params program) (R.source program) value = some (op, [a])) :
     (∃ ak, a = .node "atom" ak) ∧ (f.point.pos, written (atomExpr a)) ∈ typedExprs fn ∧
+    rd.exprTy value = (R.stateParams program).exprTy fn f.point.pos e ∧
     (∀ ty, rd.exprTy value = some ty → ∀ o, typedHeld (R.setting program) (.owned (.handle o)) ty = true) ∧
     (listedValues (R.params program) (R.stateParams program) (R.source program) fn.name f.point.pos (scopeAt fn f.point.pos) es)[i]? =
       some (stageName f.point "object") ∧
@@ -167,7 +168,7 @@ theorem object_types (h : Here R program m prior s f strand fn s0 st0 inputs)
     named other inside made
   have args := same.args
   rw [← one, List.map_singleton] at args
-  refine ⟨node_of (same.atoms a (by rw [← one]; exact List.mem_cons_self)) (by decide), ?_, ?_, ?_, ?_⟩
+  refine ⟨node_of (same.atoms a (by rw [← one]; exact List.mem_cons_self)) (by decide), ?_, types, ?_, ?_, ?_⟩
   · rw [same.exprs]
     exact (operands _ (by rw [← args]; exact List.mem_cons_self)).2
   · intro ty is
@@ -226,8 +227,9 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {a : Tree
     (form : ValueRow (actReads (R.params program) (R.stateParams program) (R.source program) fn f.point)
       f.point.pos s0.stmt e second stmt rd written value gone)
     (object : objectOf (R.params program) (R.source program) value = some (op, [a])) :
-    Continues R program env m prior s f strand := by
-  obtain ⟨⟨ak, rfl⟩, inside, typed, name, held⟩ := object_types here premises.accepts premises.reads premises.laws
+    Continues R program env m prior s f strand ∧
+      Fills R program env m s f strand i es.length ((R.stateParams program).exprTy fn f.point.pos e) := by
+  obtain ⟨⟨ak, rfl⟩, inside, original, typed, name, held⟩ := object_types here premises.accepts premises.reads premises.laws
     stageAt item form object
   obtain ⟨call, instance_⟩ := object_only object f.point.fn
   have undeclared := object_undeclared object (R.stateParams program) fn.name
@@ -236,7 +238,9 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {a : Tree
   unfold leavePhase at phase
   rcases here.row (by unfold runLeavePhase; omega) jumps with row | blocked
   rotate_left
-  · exact blocked _ _
+  · refine ⟨blocked _ _, ?_⟩
+    intro t events ctl ran
+    exact ((blocked (fun _ _ _ => False) False).ok ran).elim
   obtain ⟨pi, info, stmtEq, scope, fuels, _⟩ := position_info here.stands
   have atReads := here.atReads premises expressions writes (form.reads here.stands here.named here.caller stageAt item)
   let fuel := s0.stmt.tokens.length * 4 + 8
@@ -298,6 +302,7 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {a : Tree
         rfl
       · cases mem
   obtain ⟨acts, y, ty, gives, typeEq, eq, dst, noCall, noExit⟩ := made
+  rw [← original, typeEq]
   refine object_takes premises free reach within others here atReads stageAt item name inside gives steps
     (typed ty typeEq) ?_ ?_ member eq dst noCall noExit closed
   · intro z mem
@@ -314,5 +319,26 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {a : Tree
       (act := f.readAct) (fuel := fuel)
     obtain ⟨pre, v, more, rfl, silent⟩ := quiet _ _ _ _ _ ran
     exact unselected_emit (ExitHistory.recording (Others.owned_reached premises free reach).1) rfl rfl rfl silent
+
+/-- Delivery to the original item's slot, before any subsequent row. -/
+theorem object_filled {rd : ActReads (R.setting program)} {op : ObjectOp} {a : Tree}
+    (premises : DescribePremises w permits program env start received)
+    (free : RaceFreeRuns (R.started program start received) env)
+    (so : DescribedSoFar (R := R) program env start received m prior)
+    (others : OthersKeep R program env m prior) (here : Here R program m prior s f strand fn s0 st0 inputs)
+    (expressions : ExpressionsTake R program env start m prior) (writes : WritesTake R program env start m prior)
+    (stageAt : listStage? (R.params program) (R.source program) f.point.fn s0.stmt f.point.phase = some (es, i, second))
+    (item : es[i]? = some e)
+    (form : ValueRow (actReads (R.params program) (R.stateParams program) (R.source program) fn f.point)
+      f.point.pos s0.stmt e second stmt rd written value gone)
+    (object : objectOf (R.params program) (R.source program) value = some (op, [a])) :
+    Fills R program env m s f strand i es.length ((R.stateParams program).exprTy fn f.point.pos e) := by
+  intro t events ctl ran m1 st1 step found
+  have reach := newest_reached so.execution
+  have jumps : PlainJump R program m f strand :=
+    fun _ _ _ jump => here.ordinary premises free reach
+      ((stepBy_started (R.started program start received) env m s).trans step) jump
+  exact (object_row premises free reach (Arrivals.stores_within premises free so.execution)
+    others here expressions writes jumps stageAt item form object).2 t events ctl ran m1 st1 step found
 
 end Kernel.FormsProof.ListStage

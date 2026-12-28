@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.CallWaits
 import Whitefoot.DescribeProof.Since
 import Whitefoot.DescribeProof.SiteTargets
 import Whitefoot.DescribeProof.Forms.Edges
@@ -345,6 +346,32 @@ theorem shape {w : Witness R} {permits : HostPermits}
         exact impossible _ _ _ rfl
     · rw [row]
       exact prepares_refs _ _ _
+
+/-- A step that goes to another row leaves a running frame there. In a
+realized execution this rules out the point that would launch a site. -/
+theorem ordinary (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
+    (premises : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    {m1 : Machine SourcePt} (step : stepBy (R.started src entryStart received) env m s = some m1)
+    {t : Store} {evs : List RowEvent} {q : SourcePt}
+    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t evs (.goto q)) :
+    q.caller = none := by
+  change execRow strand.reach (Code.rowAt (R.started src entryStart received) f.point f.act) m.store [] =
+    .ok t evs (.goto q) at ran
+  obtain ⟨st, rest, found, mode, frames, pending, _⟩ := goto_step h.ready h.at_ ran step
+  have live : m1.ended = none := by
+    obtain ⟨_, _, _, _, _, _, _, raw, rfl⟩ := row_step h.ready h.at_ ran step
+    simp only [applyControl] at raw
+    injection raw with eq _
+    subst eq
+    change (m.afterRow s t evs).ended = none
+    rw [Machine.afterRow, noteClaims_ended, emit_ended]
+    exact h.ready.1
+  exact plainPoints_running (c := R.started src entryStart received) (sourceJudged premises.accepts)
+    premises.contexts.sites (sitesFollow_of_formed premises.contexts.sites) premises.rows.texts premises.rows.once
+    (codeRealizes premises.accepts premises.ownership free) (s := s) (st := st) (f := { f with point := q })
+    ⟨Reaches.tail (s := StepSource.strand s) reach step, live, found, pending, mode, rest, frames⟩
 
 theorem reach_plain (h : Here R src m prior s f strand fn s0 st0 inputs) : strand.reach.redirect = [] := by
   unfold Strand.reach

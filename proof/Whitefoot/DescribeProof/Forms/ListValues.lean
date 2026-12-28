@@ -332,7 +332,7 @@ theorem direct_noncall_row
   | some pair =>
     obtain ⟨op, args⟩ := pair
     obtain ⟨a, rfl⟩ := object_arity here premises.accepts premises.reads stageAt item form object
-    exact object_row premises free reach within others here expressions writes jumps stageAt item form object
+    exact (object_row premises free reach within others here expressions writes jumps stageAt item form object).1
   | none =>
     obtain ⟨inside, name⟩ := ordinary_source here premises.accepts premises.reads premises.laws stageAt item form undeclared object
     exact ordinary_row premises free reach others here expressions writes jumps stageAt item form undeclared object inside name
