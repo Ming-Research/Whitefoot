@@ -7,7 +7,7 @@ import Whitefoot.DescribeProof.Expressions.LaterUses
 The lemmas at a found place ask, below a parameter's referent, that the version's path and the
 capture's lead to one place (`leadsAlike`, `formalPlace`). `led_forms` gives this from
 what the acts to come say of their paths (`ledAlike`). For ordinary roots,
-`versions_typed` types the contents used by a measure where present.
+`version_typed_of` types the content used by a measure where present.
 `own_version_typed` gives both presence and typing where the store holds a value.
 -/
 
@@ -137,13 +137,11 @@ theorem own_version_typed {st : State σ} {a : ArrivalAt σ} {v : SValuation} (c
 
 /-- A measure needs a separate `ReadBase` premise only for formal referents.
 Ordinary roots may have been consumed. -/
-theorem versions_typed {st : State σ} {a : ArrivalAt σ} {v : SValuation} (covers : CoversUnder σ st a v)
-    (referents : ∀ root d ver ty, st.formal? root = some d → st.rootVer root = some ver → st.tyOf ver = some ty →
-      ReadBase σ ty (contentValue (evalAll σ v st) ver) (st.projectionOf root).isSome) :
-    VersionsTyped st v := by
-  intro root ver ty at_ typed
+theorem version_typed_of {st : State σ} {a : ArrivalAt σ} {v : SValuation} (covers : CoversUnder σ st a v)
+    {root : String} (referent : st.formal? root ≠ none → VersionTyped st v root) : VersionTyped st v root := by
+  intro ver ty at_ typed
   cases own : st.formal? root with
-  | some d => exact referents root d ver ty own at_ typed
+  | some d => exact referent (by rw [own]; exact Option.some_ne_none d) ver ty at_ typed
   | none =>
     rw [unprojected own]
     exact own_read_base covers own at_ typed

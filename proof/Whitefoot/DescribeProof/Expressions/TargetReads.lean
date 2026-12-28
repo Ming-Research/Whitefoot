@@ -360,7 +360,7 @@ theorem target_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
     (held : contentIn (evalAll σ v st) (st.canon ref) = some h)
     (refers : (st.tyOf (st.canon ref)).bind σ.referent = some rty) (resolves : targetAt σ st v a.store t h rty = true)
     (place : throughPlace σ st v a.store ref t path = some q) (got : a.store.get? q = some (.owned u))
-    (measured : ∀ k, m = some k → VersionsTyped st v ∧ ∃ z, σ.measure ty k u = some z)
+    (measured : ∀ k, m = some k → VersionTyped st v t.root ∧ ∃ z, σ.measure ty k u = some z)
     {origin : String} {r : RefRead} {c : Cond} (read : st.refReadAt ty ref (path.canonical st.canon) origin { t with cond := c } m = some r) :
     ∃ x, r.content σ v (evalAll σ v st) st.tyOf = some (.owned x) ∧
       (x = u ∨ σ.typed x ty = true ∧ ∃ k, m = some k ∧ σ.measure ty k x = σ.measure ty k u) := by
@@ -433,7 +433,7 @@ theorem target_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
             exact ⟨V, k, u, t', value, walk, part, .inl rfl⟩
           · obtain ⟨k0, is_, known⟩ := (Option.any_eq_true _ _).1 known
             obtain ⟨based, z, size⟩ := measured k0 is_
-            have based := based t.root ver baseTy at_ typed
+            have based := based ver baseTy at_ typed
             rw [projection] at based
             obtain ⟨V, k, x, value, walk, part, fits, same⟩ := measure_version_at laws well holds typed based projection
               known (fun y inside => (fixed' y inside).1) whole owned pathType size
@@ -454,7 +454,7 @@ theorem target_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
             exact ⟨V, k, u, value, address, part, .inl rfl⟩
           · obtain ⟨k0, is_, known⟩ := (Option.any_eq_true _ _).1 known
             obtain ⟨based, z, size⟩ := measured k0 is_
-            have based := based t.root ver baseTy at_ typed
+            have based := based ver baseTy at_ typed
             rw [projection] at based
             obtain ⟨V, k, x, value, address, part, fits, same⟩ := measure_version_slot (at0 := v.place t.root) laws well
               holds typed based formal mode known (fun y inside => (fixed' y inside).1) isParent refersBase whole owned

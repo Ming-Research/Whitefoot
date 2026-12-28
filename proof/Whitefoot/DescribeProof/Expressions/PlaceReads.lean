@@ -39,6 +39,13 @@ theorem reading_goes (reading : at_.reading name = some act) : ∃ p, act.place?
       subst reading
       exact ⟨⟨.through ref, at_.path⟩, rfl, by simp [PlaceAt.paths, through]⟩
 
+/-- An act that reads a place whose root the acts know goes to that root. -/
+theorem reading_root_place (reading : at_.reading name = some act) {r : String} (root : at_.root = some r) :
+    act.place? = some ⟨.root r, at_.path⟩ := by
+  simp only [PlaceAt.reading, root, Option.some.injEq] at reading
+  subst reading
+  rfl
+
 /-- A place that the next act reads is in use. -/
 theorem reading_inUse (reading : at_.reading name = some act) (formed : act.formedIn st = true)
     {later : List (Act σ)} : at_.InUse st (act :: later) := by
@@ -174,7 +181,8 @@ variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List
 theorem CutFacts.reads (facts : CutFacts R src m prior s f fn rd q written) (laws : StateLaws (R.setting src)) {p : Tree}
     {at_ : PlaceAt} {later : List (Act (R.setting src))} {st : State (R.setting src)} {c : ArrivalAt (R.setting src)}
     {out : SValuation → Prop} (cut : FoundCut R src m prior s f fn rd q written p at_ later st c out)
-    (use : at_.InUse st later) (ordinary : at_.through = none → ∀ r, at_.root = some r → st.formal? r = none)
+    (use : at_.InUse st later) (goes : ∀ r, at_.root = some r → ∃ act ∈ later, act.place? = some ⟨.root r, at_.path⟩)
+    (ordinary : at_.through = none → ∀ r, at_.root = some r → st.formal? r = none)
     {v : SValuation} (holds : out v) (covers : CoversUnder (R.setting src) st c v) {kp : KeyedPlace}
     (says : Reached (R.params src) (R.source src) f.readAct at_ (reachedSteps (p.kids.drop 1)) st c v kp)
     (is_ : at_.Is st c v kp.place) (there : c.store.placeExists kp.place = true) {u : Owned}
@@ -184,7 +192,7 @@ theorem CutFacts.reads (facts : CutFacts R src m prior s f fn rd q written) (law
     | none =>
       rw [ordinary through r root] at formal
       cases formal
-    | some ref => exact facts.formal cut ref r d through root formal use v holds covers kp says u got
+    | some ref => exact facts.formal cut ref r d through root formal (goes r root) use v holds covers kp says u got
   · obtain ⟨refTy, ty', base⟩ := facts.through cut ref h through use v holds covers kp says there content
     have same := base.type
     rw [type] at same
@@ -280,6 +288,8 @@ theorem place_read_evaluated (given : OperandPremises env start received m prior
     exact formed.1
   have use : at_.InUse (st.applyAll as) (act :: later) := reading_inUse reading formed
   have cut := foundCut_of given rfl walked found edge_ placed taken beside
+  have goes_ : ∀ r, at_.root = some r → ∃ act' ∈ act :: later, act'.place? = some ⟨.root r, at_.path⟩ := fun r root =>
+    ⟨act, List.mem_cons_self, reading_root_place reading root⟩
   have ordinary : at_.through = none → ∀ r, at_.root = some r → (st.applyAll as).formal? r = none :=
     fun none_ r root => (root_ordinary given found edge_ placed taken none_ root).1
   have typedAfter : TypedAfter rd (st.applyAll as) [act] (atomExpr (.node "atom" [.node "place" ps])) x := by
@@ -299,7 +309,7 @@ theorem place_read_evaluated (given : OperandPremises env start received m prior
         at_.Names (st.applyAll as) c v y.place ∧ ReadsAt (st.applyAll as) c v at_ y.place u := fun v holds covers =>
       let says := value v holds covers
       let is_ := says.2.1 there use
-      ⟨is_.names, facts.reads prem.laws cut use ordinary holds covers says.1 is_ there got⟩
+      ⟨is_.names, facts.reads prem.laws cut use goes_ ordinary holds covers says.1 is_ there got⟩
     obtain ⟨last, taken', content⟩ := place_read prem.laws well
       ((given.edge edge1).runs_listed prem.accepts prem.reads prem.laws given.fn_) reading formed got names
     refine ⟨last, taken', fun w holds covers => stands_for typedAfter (content w holds) ?_⟩

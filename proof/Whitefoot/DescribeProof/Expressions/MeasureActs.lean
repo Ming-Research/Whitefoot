@@ -39,6 +39,13 @@ theorem measuring_goes (measuring : at_.measuring name m = some act) :
       subst measuring
       exact ⟨⟨.through ref, at_.path⟩, rfl, by simp [PlaceAt.paths, through]⟩
 
+/-- An act that reads a measure of a place whose root the acts know goes to that root. -/
+theorem measuring_root (measuring : at_.measuring name m = some act) {r : String} (root : at_.root = some r) :
+    act.place? = some ⟨.root r, at_.path⟩ := by
+  simp only [PlaceAt.measuring, root, Option.some.injEq] at measuring
+  subst measuring
+  rfl
+
 /-- A place whose measure the next act reads is in use. -/
 theorem measuring_inUse (measuring : at_.measuring name m = some act) (formed : act.formedIn st = true)
     {later : List (Act σ)} : at_.InUse st (act :: later) := by
@@ -191,7 +198,7 @@ theorem measure_names (laws : StateLaws σ)
     (formed : act.formedIn st = true) {c : ArrivalAt σ} {out : SValuation → Prop} {p : Place} {h : Held} {how : MeasureRead}
     (selects : ∀ ty, at_.TypeAt st ty → MeasureSelects σ ty m how)
     (each : ∀ v, out v → CoversUnder σ st c v → at_.Is st c v p ∧
-      (∀ u, c.store.get? p = some (.owned u) → ReadsAt st c v at_ p u) ∧ VersionsTyped st v ∧
+      (∀ u, c.store.get? p = some (.owned u) → ReadsAt st c v at_ p u) ∧ at_.Based st v ∧
         ∃ u, c.store.get? p = some (.owned u) ∧ ∀ ty, σ.typed u ty = true → MeasureSelects σ ty m how →
           σ.hasMeasure ty m = true ∧ ∃ z, σ.measure ty m u = some z ∧ h = .owned (.int 64 false z)) :
     ∃ last, ActsTaken σ st [act] c c out last ∧ ∀ w, last w →

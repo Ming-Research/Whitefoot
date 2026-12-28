@@ -12,7 +12,7 @@ parts of the step together from what the cuts have (`CutFacts`, `MeasureFacts`).
 - `selects`: the setting's measure is the one the row reads, at the type the path of
   the base leads to; a stored word is below the base.
 - `present`: the base of a constant measure, which the row does not read, is there.
-- `based`: the versions of the state hold values of their types.
+- `based`: the version a measure is read of holds a value of its type (`PlaceAt.Based`).
 - `bases`: the source types the borrow of a run whose length is read.
 - `counted`: a reference whose length is read is valid, and its number of elements is a value
   of the type a length is read at; a map stores the number of the entries selected.
@@ -37,8 +37,9 @@ structure MeasureFacts (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     at_.InUse st later → ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ kp : KeyedPlace,
       Reached (R.params src) (R.source src) f.readAct at_ (reachedSteps (b.kids.drop 1)) st c v kp →
       ∃ u, c.store.get? kp.place = some (.owned u) ∧ c.store.placeExists kp.place = true
-  based : ∀ {recorded later st c out}, InRow R src m prior s f recorded later st c out →
-    ∀ v, out v → CoversUnder (R.setting src) st c v → VersionsTyped st v
+  based : ∀ {p at_ name k act later st c out}, FoundCut R src m prior s f fn rd q written p at_ (act :: later) st c out →
+    at_.measuring name k = some act → at_.InUse st (act :: later) →
+    ∀ v, out v → CoversUnder (R.setting src) st c v → at_.Based st v
   bases : ∀ {p b how run}, measured? (R.params src) (R.source src) p = some (b, how) →
     (q, written (placeExpr p)) ∈ typedExprs fn → runBorrow? b = some run → (q, written (borrowOf b)) ∈ typedExprs fn
   counted : ∀ {recorded name ref later st c out}, InRow R src m prior s f recorded (.lengthOf name ref :: later) st c out →
@@ -98,14 +99,15 @@ theorem stored_named (given : OperandPremises env start received m prior s f K f
   have cut := foundCut_of given rfl walked found edge placed taken beside
   have ordinary : at_.through = none → ∀ r, at_.root = some r → (st.applyAll as).formal? r = none :=
     fun none_ r root => (root_ordinary given found edge placed taken none_ root).1
-  obtain ⟨recorded, inRow⟩ := cut.row
+  have goes : ∀ r, at_.root = some r → ∃ act' ∈ act :: later, act'.place? = some ⟨.root r, at_.path⟩ := fun r root =>
+    ⟨act, List.mem_cons_self, measuring_root measuring root⟩
   obtain ⟨last', taken', named⟩ := measure_names (h := h) prem.laws sized well
     ((given.edge edge1).runs_listed prem.accepts prem.reads prem.laws given.fn_) measuring formed
     (measures.selects measure mem last cut measuring) fun v holds covers => by
       obtain ⟨u, got, there, says⟩ := has cut use v holds covers
       obtain ⟨reached, is_, _⟩ := value v holds covers
-      exact ⟨is_ there use, fun u got => facts.reads prem.laws cut use ordinary holds covers reached (is_ there use) there
-        got, measures.based inRow v holds covers, u, got, says⟩
+      exact ⟨is_ there use, fun u got => facts.reads prem.laws cut use goes ordinary holds covers reached (is_ there use)
+        there got, measures.based cut measuring use v holds covers, u, got, says⟩
   exact ⟨measuring_roots prem.laws well measuring formed, last', taken',
     fun w holds _ => stands_for typed (named w holds).1 (named w holds).2⟩
 

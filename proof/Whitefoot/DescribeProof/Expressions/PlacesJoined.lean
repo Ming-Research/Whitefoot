@@ -79,10 +79,12 @@ structure CutFacts : Prop where
       c.store.placeExists kp.place = true → contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h →
       ∃ refTy ty, RefBase (R.setting src) (R.params src) (R.source src) at_ ref (reachedSteps (p.kids.drop 1)) st c v h
         refTy ty
-  /-- A parameter's referent that the acts know the place to be below: the parameter may be
-  used, has what it captured at entry, and its path leads where the version's does. -/
+  /-- A parameter's referent that the acts know the place to be below, where a later act
+  goes to the place by it: the parameter may be used, has what it captured at entry, and
+  its path leads where the version's does. A write by the reference asks none of this. -/
   formal : ∀ {p at_ later st c out}, FoundCut R src m prior s f fn rd q written p at_ later st c out →
-    ∀ ref r d, at_.through = some ref → at_.root = some r → st.formal? r = some d → at_.InUse st later →
+    ∀ ref r d, at_.through = some ref → at_.root = some r → st.formal? r = some d →
+    (∃ act ∈ later, act.place? = some ⟨.root r, at_.path⟩) → at_.InUse st later →
     ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ kp : KeyedPlace,
       Reached (R.params src) (R.source src) f.readAct at_ (reachedSteps (p.kids.drop 1)) st c v kp →
       ∀ u, c.store.get? kp.place = some (.owned u) →

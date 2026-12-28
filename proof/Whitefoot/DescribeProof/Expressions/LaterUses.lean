@@ -97,13 +97,20 @@ def _root_.Kernel.PlaceAt.measuring (q : PlaceAt) (name m : String) : Option (Ac
   | some root => some (.measureAt name root q.path m)
   | none => q.through.map fun ref => .measureThrough name ref q.path m
 
+/-- The version of the one root a measure at the place is read of is typed: the root the acts
+know to be a parameter's referent, or else that of the target the reference selects. -/
+def _root_.Kernel.PlaceAt.Based (q : PlaceAt) (st : State σ) (v : SValuation) : Prop :=
+  (∀ r, q.root = some r → st.formal? r ≠ none → VersionTyped st v r) ∧
+    (q.root = none → ∀ ref t, q.through = some ref →
+      (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] → VersionTyped st v t.root)
+
 /-- What reading the measure `m` of the value `u` at the place takes of the state: what
-a read of the place does, what the versions hold (`VersionsTyped`), and that the path
+a read of the place does, what the version it reads holds (`PlaceAt.Based`), and that the path
 leads to the type `ty`, of which `u` has the measure `z`. -/
 structure MeasuresAt (st : State σ) (a : ArrivalAt σ) (v : SValuation) (q : PlaceAt) (p : Place) (u : Owned)
     (ty : σ.Ty) : Prop where
   reads : ReadsAt st a v q p u
-  based : VersionsTyped st v
+  based : q.Based st v
   root : ∀ r, q.root = some r → st.versionType r q.path = some ty
   through : q.root = none → ∀ ref rty, q.through = some ref → (st.tyOf (st.canon ref)).bind σ.referent = some rty →
     pathTy σ rty (q.path.canonical st.canon) = some ty
@@ -135,7 +142,7 @@ theorem place_measured (laws : StateLaws σ)
         rfl
       | some d => exact (there.reads.root r root d formal).valid
     obtain ⟨taken, z', value', names⟩ := measure_at_taken laws counts well formed covers (is_.1 r root).1 got
-      (there.root r root) typed measured valid (there.reads.root r root) there.based
+      (there.root r root) typed measured valid (there.reads.root r root) (there.based.1 r root)
     rw [value] at value'
     cases value'
     exact ⟨taken, names⟩
@@ -156,7 +163,9 @@ theorem place_measured (laws : StateLaws σ)
         (coversUnder_supply batch fresh covers) formed (valid_later later known has_ valid)
         (by rw [evalAll_supply v st batch fresh]; exact held) refers (source_later later known has_ selected)
         (kept_later later known has_ kept) ((is_later later is_).2 ref through).1 got
-        (versionsTyped_supply fresh there.based)
+        (fun t one => versionTyped_supply fresh (there.based.2 root ref t through (by
+          rw [← filter_later later known has_]
+          exact one)))
         (fun ty' type => by
           rw [leads] at type
           cases type
