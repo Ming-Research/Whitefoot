@@ -1,0 +1,243 @@
+import Whitefoot.DescribeProof.LedEdges
+
+/-!
+# From source statements to offset producers on transfers (#2191)
+
+Follow the code construction as in KnownReferents.Code. Splitting a
+chain at an invariant moves only leaves. A call separates its argument
+evaluation from its continuation, each with its own offset producers.
+-/
+
+namespace Kernel.LedAlike
+
+open DescribeProof DescribeProof.KnownReferents DescribeProof.Formed
+
+variable {σ : StateSetting} {f : SourceFn}
+
+theorem PathSources.parted {as : List (Act σ)} (h : PathSources f as) {keep : Act σ → Bool}
+    (plain : ∀ a, lets a = false → keep a = false) :
+    PathSources f (as.partition keep).1 ∧ PathSources f (as.partition keep).2 := by
+  rw [List.partition_eq_filter_filter]
+  constructor
+  · apply PathSources.all_short
+    intro a mem r path place
+    have yes := (List.mem_filter.1 mem).2
+    have leaves : lets a ≠ false := fun no => Bool.noConfusion (yes.symm.trans (plain a no))
+    cases a <;> first | exact False.elim (leaves rfl) | cases place
+  · intro a mem r path place y hy root
+    obtain ⟨points, supplied⟩ := h a (List.mem_filter.1 mem).1 r path place y hy root
+    refine ⟨points, fun i sub => ?_⟩
+    obtain ⟨⟨b, hb, made⟩, name⟩ := supplied i sub
+    have stays : lets b = false := by cases b <;> first | rfl | cases made
+    exact ⟨⟨b, List.mem_filter.2 ⟨hb, by simp [plain b stays]⟩, made⟩, name⟩
+
+def IntoSources (f : SourceFn) (fn : String) : Into σ SPt → Prop
+  | .entry _ => True
+  | .step q acts => q.fn = fn ∧ PathSources f acts
+  | .join _ _ ins => ∀ x ∈ ins, x.1.fn = fn ∧ PathSources f x.2
+  | .header q acts _ => q.fn = fn ∧ PathSources f acts
+  | .continuation q before _ after => q.fn = fn ∧ PathSources f before ∧ PathSources f after
+  | .invariant q acts _ _ => q.fn = fn ∧ PathSources f acts
+
+theorem passChain_sources {fn : String} (f : SourceFn) (inv : SPos → Option LocalInvariant) (base : SPt)
+    (label : String) (here : base.fn = fn) :
+    ∀ (passed : List Passed) (start : SPt × List (Act σ)) (j : Nat) (pts : List (SPt × Into σ SPt)),
+      start.1.fn = fn ∧ PathSources f start.2 → (∀ x ∈ pts, IntoSources f fn x.2) →
+      (∀ x ∈ (passChain f inv base label start passed j pts).1, IntoSources f fn x.2) ∧
+        (passChain f inv base label start passed j pts).2.1.1.fn = fn ∧
+        PathSources f (passChain f inv base label start passed j pts).2.1.2 := by
+  intro passed
+  induction passed with
+  | nil => exact fun start j pts h all => ⟨by simpa [passChain] using all, by simpa [passChain] using h⟩
+  | cons p rest ih =>
+    intro start j pts h all
+    cases p with
+    | header q => exact ⟨by simpa [passChain] using all, by simpa [passChain] using h⟩
+    | invariant ipos =>
+      cases found : inv ipos with
+      | none =>
+        have step : passChain f inv base label start (.invariant ipos :: rest) j pts =
+            passChain f inv base label start rest (j + 1) pts := by
+          simp only [passChain, found]
+        rw [step]
+        exact ih start (j + 1) pts h all
+      | some i =>
+        obtain ⟨keep, plain, step⟩ : ∃ keep : Act σ → Bool, (∀ a, lets a = false → keep a = false) ∧
+            passChain f inv base label start (.invariant ipos :: rest) j pts =
+              passChain f inv base label
+                ({ base with tag := s!"{label} invariant {j}" }, (start.2.partition keep).1) rest (j + 1)
+                (pts ++ [({ base with tag := s!"{label} invariant {j}" },
+                  .invariant start.1 (start.2.partition keep).2 i s!"invariant {ipos}")]) := by
+          refine ⟨fun | .leave r => (rootsBefore f ipos).contains r | _ => false, fun a h => ?_, ?_⟩
+          · cases a <;> first | rfl | exact absurd h (by simp [lets])
+          · rw [passChain]
+            simp only [found]
+            rfl
+        rw [step]
+        obtain ⟨later, now⟩ := h.2.parted plain
+        refine ih _ _ _ ⟨here, later⟩ fun x hx => ?_
+        rcases List.mem_append.1 hx with hx | hx
+        · exact all x hx
+        · cases List.mem_singleton.1 hx
+          exact ⟨h.1, now⟩
+
+theorem chainOf_sources {fn : String} (f : SourceFn) (inv : SPos → Option LocalInvariant) {e : SymEdge σ}
+    (here : (SPt.of e.src).fn = fn) (W : EdgeSources f e) :
+    (∀ x ∈ (chainOf f inv e).2.1, IntoSources f fn x.2) ∧ (chainOf f inv e).2.2.1.1.fn = fn ∧
+      PathSources f (chainOf f inv e).2.2.1.2 := by
+  cases called : e.call with
+  | none =>
+    rw [RootTypes.chainOf_none f inv e called]
+    exact passChain_sources f inv _ _ here e.passed _ 0 [] ⟨here, W.acts⟩ fun _ h => by cases h
+  | some c =>
+    obtain ⟨keep, plain, shape⟩ := RootTypes.chainOf_some f inv e called
+    rw [shape]
+    obtain ⟨later, now⟩ := (W.after c called).parted (keep := keep) fun a h => plain a (.inl h)
+    refine passChain_sources f inv _ _ here e.passed _ 0 _ ⟨here, later⟩ fun x hx => ?_
+    cases List.mem_singleton.1 hx
+    exact ⟨here, W.acts, now⟩
+
+variable {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
+  {settled : List (SPt × HeaderInfo)} {sig : EntrySig σ}
+
+def FunctionSources (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) : Prop :=
+  ∀ pt : SourcePt, pt.fn = f.name → EdgesSources f (symEdgesOf prm sp src f pt)
+
+theorem table_sources (W : FunctionSources prm sp src f) (entry : sp.entry f = some sig) :
+    (∀ t ∈ (buildFn prm sp src f settled).table, IntoSources f f.name t.2) ∧
+    (∀ n ∈ (buildFn prm sp src f settled).nexts, ∀ x ∈ n.2, x.1.fn = f.name ∧ PathSources f x.2) ∧
+    ∀ s ∈ (buildFn prm sp src f settled).starts, s.1.fn = f.name ∧ PathSources f s.2.1 := by
+  have chain := fun e (he : e ∈ liveEdges prm sp src f) =>
+    have at_ := live_at prm sp src f he
+    chainOf_sources f (sp.localInvariant f) (of_fn at_.2.1 at_.2.2) (W e.src at_.2.1 e at_.1)
+  refine ⟨fun t ht => ?_, fun n hn x hx => ?_, fun s hs => ?_⟩
+  · rw [buildFn_table prm sp src f settled entry] at ht
+    rcases List.mem_append.1 ht with ht | ht
+    rcases List.mem_append.1 ht with ht | ht
+    rcases List.mem_append.1 ht with ht | ht
+    rcases List.mem_append.1 ht with ht | ht
+    · have walked := passChain_sources (σ := σ) (fn := f.name) f (sp.localInvariant f)
+        { fn := f.name, pos := [], tag := "entry" } "entry" rfl (entryWith f).2
+        ({ fn := f.name, pos := [], tag := "entry" }, []) 0 [] ⟨rfl, .nil⟩ fun _ h => by cases h
+      rcases List.mem_append.1 ht with ht | ht
+      · rcases List.mem_cons.1 ht with eq | ht
+        · subst eq
+          exact True.intro
+        · exact walked.1 _ ht
+      · cases List.mem_singleton.1 ht
+        exact walked.2
+    · obtain ⟨ch, hc, ht⟩ := List.mem_flatMap.1 ht
+      obtain ⟨e, he, rfl⟩ := List.mem_map.1 hc
+      exact (chain e he).1 t ht
+    · obtain ⟨part, hp, ht⟩ := List.mem_flatMap.1 ht
+      obtain ⟨q, _, found⟩ := List.mem_filterMap.1 hp
+      obtain ⟨e, he, _, _, rest, _, _, shape, _⟩ := RootTypes.headerPart_shape prm sp src f settled found
+      have walked := passChain_sources (σ := σ) (fn := f.name) f (sp.localInvariant f)
+        { fn := f.name, pos := q, tag := "header" } "header" rfl rest
+        ({ fn := f.name, pos := q, tag := "header" }, []) 0 [] ⟨rfl, .nil⟩ fun _ h => by cases h
+      rw [shape] at ht
+      rcases List.mem_append.1 ht with ht | ht
+      · rcases List.mem_cons.1 ht with eq | ht
+        · subst eq
+          exact (chain e he).2
+        · exact walked.1 _ ht
+      · cases List.mem_singleton.1 ht
+        exact walked.2
+    · obtain ⟨r, hr, eq⟩ := List.mem_map.1 ht
+      obtain ⟨t', _, is⟩ := List.mem_filterMap.1 hr
+      subst eq
+      rcases RootTypes.joined_shape prm sp src f is with ⟨e, he, _, _, one⟩ | ⟨j, fk, ins, one, each, _⟩
+      · rw [one]
+        exact (chain e he).2
+      · rw [one]
+        intro x hx
+        obtain ⟨e, he, _, _, rfl⟩ := each x hx
+        exact (chain e he).2
+    · obtain ⟨r, hr, ht⟩ := List.mem_flatMap.1 ht
+      obtain ⟨e, he, found⟩ := List.mem_filterMap.1 hr
+      obtain ⟨efn, caller⟩ := exit_at he
+      have mem := (List.mem_filter.1 he).1
+      rw [fnEdges_eq] at mem
+      have E := W e.src efn e (edge_at prm sp src f (List.mem_filter.1 mem).1).1
+      have own := of_fn efn caller
+      unfold SymEdge.exitPoints at found
+      cases ex : e.exit with
+      | none => simp [ex] at found
+      | some v =>
+        simp only [ex, Option.map_some, Option.some.injEq] at found
+        subst found
+        cases called : e.call with
+        | none =>
+          simp only [called, List.mem_singleton] at ht
+          subst ht
+          exact ⟨own, E.acts⟩
+        | some call =>
+          simp only [called, List.mem_cons, List.not_mem_nil, or_false] at ht
+          rcases ht with rfl | rfl
+          · exact ⟨own, E.acts, .nil⟩
+          · exact ⟨own, E.after call called⟩
+  · rw [buildFn_nexts prm sp src f settled entry] at hn
+    obtain ⟨part, hp, rfl⟩ := List.mem_map.1 hn
+    obtain ⟨q, _, found⟩ := List.mem_filterMap.1 hp
+    obtain ⟨_, _, _, _, _, _, _, _, each⟩ := RootTypes.headerPart_shape prm sp src f settled found
+    obtain ⟨e, he, rfl⟩ := each x hx
+    exact (chain e he).2
+  · have starts : (buildFn prm sp src f settled).starts =
+        (liveEdges prm sp src f).filterMap fun e => e.start.map (SPt.of e.src, ·) := by
+      unfold buildFn
+      rw [entry]
+      rfl
+    rw [starts] at hs
+    obtain ⟨e, he, eq⟩ := List.mem_filterMap.1 hs
+    obtain ⟨x, hx, rfl⟩ := Option.map_eq_some_iff.1 eq
+    have at_ := live_at prm sp src f he
+    exact ⟨of_fn at_.2.1 at_.2.2, (W e.src at_.2.1 e at_.1).start x hx⟩
+
+theorem part_sources (R : Reader) (src : SourceProgram) {f : SourceFn}
+    (W : FunctionSources (R.params src) (R.stateParams src) (R.source src) f) {sig : EntrySig (R.setting src)}
+    (entry : (R.stateParams src).entry f = some sig) :
+    (∀ t ∈ (partOf R src f).table, IntoSources f f.name t.2) ∧
+    (∀ n ∈ (partOf R src f).nexts, ∀ x ∈ n.2, x.1.fn = f.name ∧ PathSources f x.2) ∧
+    ∀ s ∈ (partOf R src f).starts, s.1.fn = f.name ∧ PathSources f s.2.1 := by
+  unfold partOf settledFn
+  dsimp only
+  split
+  · exact table_sources W entry
+  · split <;> exact table_sources W entry
+
+theorem transfer_sources {R : Reader} {prog : SourceProgram}
+    (reads : R.Reads prog)
+    (rows : ∀ g ∈ (R.source prog).fns, StatementSources (R.params prog) (R.stateParams prog) (R.source prog) g)
+    (hf : f ∈ (R.source prog).fns) {p : SPt} {st : State (R.setting prog)} {acts : List (Act (R.setting prog))}
+    (mem : (p, some st, acts) ∈ (R.symbolic prog).transfers (R.derives prog)) (fn : p.fn = f.name) :
+    PathSources f acts := by
+  obtain ⟨g, hg, part⟩ := RootTypes.transfers_parts R prog mem
+  obtain ⟨sig, entry, _⟩ := reads.entry g hg
+  have W : FunctionSources (R.params prog) (R.stateParams prog) (R.source prog) g :=
+    fun _ here => sym_sources reads hg (rows g hg) here
+  obtain ⟨inTable, inNexts, inStarts⟩ := part_sources R prog W entry
+  have plain : ∀ {q : SPt} {as : List (Act (R.setting prog))} {state : Option (State (R.setting prog))},
+      q.fn = g.name → PathSources g as → (p, some st, acts) = (q, state, as) → PathSources f acts := by
+    intro q as state here w e
+    obtain ⟨ep, e⟩ := Prod.mk.inj e
+    have same := same_of_nodup_map reads.functionKeys g hg f hf (here.symm.trans ((congrArg SPt.fn ep.symm).trans fn))
+    rw [← same, (Prod.mk.inj e).2]
+    exact w
+  rcases part with ⟨t, ht, hx⟩ | ⟨n, hn, y, hy, e⟩ | ⟨s, hs, e⟩
+  · have I := inTable t ht
+    obtain ⟨p', into⟩ := t
+    cases into with
+    | entry sig => cases hx
+    | step q as | invariant q as _ _ => exact plain I.1 I.2 (List.mem_singleton.1 hx)
+    | header q as h => exact plain I.1 I.2 (List.mem_singleton.1 hx)
+    | join j fk ins =>
+      obtain ⟨y, hy, e⟩ := List.mem_map.1 hx
+      exact plain (I y hy).1 (I y hy).2 e.symm
+    | continuation q before info after =>
+      rcases List.mem_cons.1 hx with e | hx
+      · exact plain I.1 I.2.1 e
+      · exact plain I.1 I.2.2 (List.mem_singleton.1 hx)
+  · exact plain (inNexts n hn y hy).1 (inNexts n hn y hy).2 e
+  · exact plain (inStarts s hs).1 (inStarts s hs).2 e
+
+end Kernel.LedAlike
