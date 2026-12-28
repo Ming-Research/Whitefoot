@@ -158,12 +158,12 @@ def alias : Source := unlike (["    let q = r;", "    set r = &p^[1_u64..5_u64];
 /-- In the inner of two loops that rebind it, `r` leads to four elements of `a`,
 then to a part of `p` that starts at the round's number and one. -/
 def deeper : Source :=
-  nested [] (over "r" "set r^[i] = i;" ++ ["    let n = k + 1_u64;", "    set r = &p^[n..5_u64];"])
+  nestedRebinding [] (over "r" "set r^[i] = i;" ++ ["    let n = k + 1_u64;", "    set r = &p^[n..5_u64];"])
 
 /-- `q`, declared before both loops, keeps what `r` led to in the round before,
 in the last round of the inner loop too. -/
 def kept : Source :=
-  nested ["  let q = r;"]
+  nestedRebinding ["  let q = r;"]
     (over "q" "set q^[i] = i;" ++ ["    set q = r;", "    let n = k + 1_u64;", "    set r = &p^[n..5_u64];"])
 
 /-- Each round makes `r` lead to a part of what it led to. -/
