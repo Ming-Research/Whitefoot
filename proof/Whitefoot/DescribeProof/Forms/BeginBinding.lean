@@ -3,10 +3,10 @@ import Whitefoot.OwnProofs.RowReads
 import Whitefoot.OwnProofs.RowShares
 
 /-!
-# The binding written after the handle read (part L8, #2123)
+# The bindings written after the handle reads (part L8, #2123)
 
-The stack assigns no storage type to the atomic binding. In particular,
-neither a read of the handle itself nor a descriptor word used to find
+The stack assigns no storage type to an atomic binding. In particular,
+neither a read of a handle itself nor a descriptor word used to find
 it can be at that root.
 -/
 
@@ -30,24 +30,23 @@ private theorem read_root {d : RowRun C P Ty} {x : RowAccess d} {sa : SAccess Ty
   · obtain ⟨_, _, selected⟩ := any_witness edit
     exact (RowEdit.placed_of_selection selected).rooted
 
-/-- If the prefix read the binder, the read would have to be an auxiliary
-access of resolution, with no written place of its own. -/
-theorem begin_binding_read (d : RowRun C P Ty) {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
-    (only : d.node.evs = [.atomicBegin n p guard]) {before : List Access} {last a : Access}
-    (events : RowEvent.accesses d.events = before ++ [last]) (mem : a ∈ before)
-    (root : a.place.root = .binding d.f.act n) :
+/-- If the row read one of the statement's binders, the read would have to
+be an auxiliary access of a resolution, with no written place of its own. -/
+theorem begin_binding_read (d : RowRun C P Ty) {n y : String} {p : RPlace Ty} {guard : AtomicHead Ty}
+    (only : d.node.evs = [.atomicBegin n p guard]) (begun : y ∈ (Ev.atomicBegin n p guard).begun) {a : Access}
+    (mem : a ∈ RowEvent.accesses d.events) (read : a.kind = .read) (root : a.place.root = .binding d.f.act y) :
     ∃ (x : RowAccess d) (sa : SAccess Ty), x.access = a ∧ x.before = d.m.store ∧
       boundSoFar d.f.act x.prior = [] ∧ x.atEvent [] (.atomicBegin n p guard) sa ∧
-      sa ∈ resolveAccesses d.widths d.context d.input p ∧ sa.place = none := by
-  obtain ⟨kind, x, sa, rfl, same, refs, at', source⟩ := begin_read_at d only events mem
+      ∃ handle ∈ guard.named n p, sa ∈ resolveAccesses d.widths d.context d.input handle.2 ∧ sa.place = none := by
+  obtain ⟨x, sa, rfl, same, refs, at', handle, inside, source⟩ := begin_read_at d only mem read
   have absent : sa.place = none := by
     cases place : sa.place with
     | none => rfl
     | some q =>
-      obtain ⟨_, typed⟩ := read_root at' kind place
-      rw [root, RowShares.binder_untyped (d := d) (RowShares.binder_mem only)] at typed
+      obtain ⟨_, typed⟩ := read_root at' read place
+      rw [root, RowShares.binder_untyped (d := d) (RowShares.binder_mem only begun) _] at typed
       cases typed
-  refine ⟨x, sa, rfl, same, refs, at', ?_, absent⟩
+  refine ⟨x, sa, rfl, same, refs, at', handle, inside, ?_, absent⟩
   rcases source with res | rfl
   · exact res
   · cases absent
