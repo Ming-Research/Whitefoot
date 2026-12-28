@@ -33,13 +33,15 @@ theorem word_read {a : Owned} {i n : Nat} (h : a.wordAt i = some n) :
   · cases h
 
 /-- The slots of a value of a window's shape: their number is the capacity, no
-filled offset lies past it, and a slot that holds a value is a filled one. -/
+filled offset lies past it, and a slot holds a value just where it is a filled one. -/
 theorem shaped_slots {u : T} {a : Owned} (shape : windowShaped tc u a = true) {h c l : Nat}
     (head : a.wordAt Layout.head = some h) (cap : a.wordAt Layout.cap = some c)
     (len : a.wordAt Layout.len = some l) :
     ∃ sh st xs, a.at? [Layout.slots] = some (.agg sh st xs) ∧ xs.length = c ∧ filledEnd tc u l c ≤ c ∧
-      ∀ j w, xs.get? j = some (some w) →
-        j ∈ (offsets 0 (filledEnd tc u l c)).map ((tc.subscript u).slot h c) := by
+      (∀ j w, xs.get? j = some (some w) →
+        j ∈ (offsets 0 (filledEnd tc u l c)).map ((tc.subscript u).slot h c)) ∧
+      ∀ j, j < c → j ∈ (offsets 0 (filledEnd tc u l c)).map ((tc.subscript u).slot h c) →
+        ∃ w, xs.get? j = some (some w) := by
   unfold windowShaped at shape
   obtain ⟨hp, tag, b1, s1, n, b2, s2, m, b3, s3, d, sh, st, xs, rest, rfl⟩ := window_form shape
   rw [window_iff] at shape
@@ -52,12 +54,26 @@ theorem shaped_slots {u : T} {a : Owned} (shape : windowShaped tc u a = true) {h
   obtain ⟨_, _, rfl⟩ := atHead
   obtain ⟨_, _, rfl⟩ := atCap
   obtain ⟨_, _, rfl⟩ := atLen
-  refine ⟨sh, st, xs, by simp [Layout.slots, Owned.at?, Parts.get?], count, bound, fun j w found => ?_⟩
-  have inside := rel_parts_get?_lt _ _ _ found
-  rw [count] at inside
-  have hit := filled j inside
-  simp only [Bool.false_or, found] at hit
-  exact List.contains_iff_mem.mp hit
+  refine ⟨sh, st, xs, by simp [Layout.slots, Owned.at?, Parts.get?], count, bound, fun j w found => ?_,
+    fun j inside mem => ?_⟩
+  · have inside := rel_parts_get?_lt _ _ _ found
+    rw [count] at inside
+    have hit := filled j inside
+    simp only [Bool.false_or, found] at hit
+    exact List.contains_iff_mem.mp hit
+  · have hit := filled j inside
+    have listed := List.contains_iff_mem.mpr mem
+    cases found : xs.get? j with
+    | none =>
+      simp only [found] at hit
+      cases hit
+    | some o =>
+      cases o with
+      | some w => exact ⟨w, rfl⟩
+      | none =>
+        simp only [found, Bool.false_or] at hit
+        rw [listed] at hit
+        cases hit
 
 /-- The offset of a slot that holds a value is below the length, whatever the
 length was before. -/
@@ -66,7 +82,7 @@ theorem held_offset (laws : LawfulCells tc) {u : T} (window : tc.window u = true
     (head : b.wordAt Layout.head = some h) (cap : b.wordAt Layout.cap = some c)
     (len : b.wordAt Layout.len = some l) (inside : j < c)
     (held : (b.at? [Layout.slots, (tc.subscript u).slot h c j]).isSome = true) : j < l := by
-  obtain ⟨sh, st, xs, slots, _, bound, filled⟩ := shaped_slots shape head cap len
+  obtain ⟨sh, st, xs, slots, _, bound, filled, _⟩ := shaped_slots shape head cap len
   obtain ⟨w, value⟩ := Option.isSome_iff_exists.mp held
   rw [show [Layout.slots, (tc.subscript u).slot h c j] = [Layout.slots] ++ [(tc.subscript u).slot h c j] from rfl,
     ov_at?_append, slots, Option.bind_some] at value
@@ -82,6 +98,22 @@ theorem held_offset (laws : LawfulCells tc) {u : T} (window : tc.window u = true
   have eq := laws.slot_inj u element h c i j (Nat.lt_of_lt_of_le lt bound) inside same
   rw [eq] at lt
   simpa only [filledEnd, (laws.window_slots u window).2, Bool.false_eq_true, ↓reduceIte] using lt
+
+/-- A window holds a value at each offset below its length. -/
+theorem filled_slot (laws : LawfulCells tc) {u : T} (window : tc.window u = true)
+    (element : (tc.elem u).isSome = true) {a : Owned} (shape : windowShaped tc u a = true) {h c l j : Nat}
+    (head : a.wordAt Layout.head = some h) (cap : a.wordAt Layout.cap = some c)
+    (len : a.wordAt Layout.len = some l) (below : j < l) :
+    (a.at? [Layout.slots, (tc.subscript u).slot h c j]).isSome = true := by
+  obtain ⟨sh, st, xs, slots, _, bound, _, filled⟩ := shaped_slots shape head cap len
+  have whole : filledEnd tc u l c = l := by
+    simp only [filledEnd, (laws.window_slots u window).2, Bool.false_eq_true, ↓reduceIte]
+  rw [whole] at bound filled
+  obtain ⟨w, at_⟩ := filled _ (laws.slot_lt u element h c j (Nat.lt_of_lt_of_le below bound))
+    (List.mem_map.mpr ⟨j, mem_offsets.mpr ⟨Nat.zero_le _, below⟩, rfl⟩)
+  rw [show [Layout.slots, (tc.subscript u).slot h c j] = [Layout.slots] ++ [(tc.subscript u).slot h c j] from rfl,
+    ov_at?_append, slots, Option.bind_some]
+  simp [Owned.at?, at_]
 
 /-- Where the slots part keeps its head, the capacity word is the same. -/
 theorem capacity_kept {u : T} {a b : Owned} (left : windowShaped tc u a = true) (right : windowShaped tc u b = true)
@@ -141,12 +173,12 @@ def WindowStands {σ : StateSetting} (tc : TypeCells T) (placeTy : σ.Ty → Opt
     (b.wordAt Layout.head = some h' ∧ b.wordAt Layout.cap = some c' ∧ b.wordAt Layout.len = some l') ∧
     a.at? [Layout.head] = b.at? [Layout.head]
 
-/-- Along a path whose heads are kept and which still ends at a value, each slot
+/-- Along a path whose heads are kept, and which ends at a value if it did before, each slot
 is the one the first value selected: the words of its lookup are the same, or it
 is a slot of a window that stands. -/
 theorem slots_standing {σ : StateSetting} {placeTy : σ.Ty → Option T} (laws : StateLaws σ) (cells : LawfulCells tc)
     (layout : WindowSteps σ tc placeTy) {ty : σ.Ty} {a b : Owned} {r : Path} (heads : HeadsAbove a b r)
-    (full : (b.at? r).isSome = true)
+    (full : (a.at? r).isSome = true → (b.at? r).isSome = true)
     (words : ∀ (u : Path) (el : σ.Ty) (c d : Owned) (z : Int) (k : Nat),
       TypeLeads σ (tagsIn a) ty u el → a.at? u = some c → b.at? u = some d →
       (σ.element el).isSome = true → σ.slot el c z = some k → (u ++ σ.toRelSetting.slotPath el k) <+: r →
@@ -188,12 +220,18 @@ theorem slots_standing {σ : StateSetting} {placeTy : σ.Ty → Option T} (laws 
     exact eq
   refine window_kept laws cells layout known window elem selected before after head cap len head' cap' len'
     tag.symm count.symm slots start ?_
-  obtain ⟨rest, eq⟩ := pre
-  rw [← eq, List.append_assoc, rel_at?_append, right, Option.bind_some, rel_at?_append] at full
-  cases found : d.at? (σ.toRelSetting.slotPath el k) with
-  | some => rfl
-  | none =>
-    rw [found] at full
-    cases full
+  have before_ : (a.at? (u ++ σ.toRelSetting.slotPath el k)).isSome = true := by
+    obtain ⟨_, _, physical, inside⟩ := layout.physical el t c z k known selected
+    rw [rel_at?_append, left, Option.bind_some, path, ← physical h n head cap]
+    exact filled_slot cells window elem before head cap len (inside window l len)
+  have after_ : (b.at? (u ++ σ.toRelSetting.slotPath el k)).isSome = true := by
+    by_cases eq : u ++ σ.toRelSetting.slotPath el k = r
+    · rw [eq] at before_ ⊢
+      exact full before_
+    · have keep := congrArg Option.isSome (heads _ pre eq)
+      unfold headIn at keep
+      rw [Option.isSome_map, Option.isSome_map, before_] at keep
+      exact keep
+  rwa [rel_at?_append, right, Option.bind_some] at after_
 
 end Kernel.WaysKept

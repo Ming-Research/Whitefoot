@@ -137,7 +137,8 @@ theorem call_sides (h : DescribePremises w permits src env start received) {made
 
 /-- The comparison protects a parameter the row writes through even
 when no clause reads it. In both cases the entry copy survives and the
-selected values fit the parameter type at both ends of the call. -/
+selected values fit the parameter type at both ends of the call. At the call
+the reference selects parts, or a word, of that type (`ReferenceAt`). -/
 theorem compared_passed (h : DescribePremises w permits src env start received)
     (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
@@ -160,7 +161,8 @@ theorem compared_passed (h : DescribePremises w permits src env start received)
     (given : (x, v) ∈ passed) :
     refValid atEnd.trace (.binding k.act (entryName x)) = true ∧ v.counted ∧
       ∃ t ts, R.ownType src rty = some t ∧ v.targets = some ts ∧
-        CallWrites.FitsAcross (R.cells src) store atEnd.store dests t v ts := by
+        CallWrites.FitsAcross (R.cells src) store atEnd.store dests t v ts ∧
+          ReferenceAt (R.cells src) store ((w.realized src env start received).rootTy strand.frames store) t v := by
   letI := R.bodyTypes src
   have refers : ((R.setting src).referent ty).isSome = true := by rw [referent]; rfl
   have plain : ∀ x ty k, (R.setting src).constant x = some (ty, k) → (R.setting src).referent ty = none :=
@@ -268,9 +270,11 @@ theorem read_passed (h : DescribePremises w permits src env start received)
     (given : (u.root, v) ∈ passed) :
     refValid atEnd.trace (.binding k.act (entryName u.root)) = true ∧ v.counted ∧
       ∃ t ts, R.ownType src rty = some t ∧ v.targets = some ts ∧
-        CallWrites.FitsAcross (R.cells src) store atEnd.store dests t v ts :=
-  compared_passed h code free ex direct row into state ends (.inr ⟨c, tag, hs, u, hu, selects, rfl⟩)
-    param referent given
+        CallWrites.FitsAcross (R.cells src) store atEnd.store dests t v ts := by
+  obtain ⟨valid, counted, t, ts, own, targets, fits, _⟩ :=
+    compared_passed h code free ex direct row into state ends (.inr ⟨c, tag, hs, u, hu, selects, rfl⟩)
+      param referent given
+  exact ⟨valid, counted, t, ts, own, targets, fits⟩
 
 end ClauseReads
 end Kernel

@@ -1893,6 +1893,7 @@ import Whitefoot.ChapterSettingLaws
 import Whitefoot.DescribeProof.WaysKept.Addresses
 import Whitefoot.DescribeProof.WaysKept.Arguments
 import Whitefoot.DescribeProof.WaysKept.BelowArgument
+import Whitefoot.DescribeProof.WaysKept.BodyTarget
 import Whitefoot.DescribeProof.WaysKept.Bridge
 import Whitefoot.DescribeProof.WaysKept.CallActs
 import Whitefoot.DescribeProof.WaysKept.Callers

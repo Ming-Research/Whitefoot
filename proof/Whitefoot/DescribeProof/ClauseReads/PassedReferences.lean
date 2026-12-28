@@ -133,7 +133,8 @@ theorem direct_before (h : DescribePremises w permits src env start received)
 binding of the activation the call began, and selects values of its parameter's
 type there and in the store the calling row left, where EFF-5 held what the callee's
 other arguments write apart from the place a contract reads through it
-(`CallWrites.ReadApart`). -/
+(`CallWrites.ReadApart`). At the call it selects parts, or a word, of that type in
+the calling frames' roots (`ReferenceAt`). -/
 theorem passed_to_end (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior))
@@ -157,7 +158,8 @@ theorem passed_to_end (h : DescribePremises w permits src env start received)
         (callOffset e) i) :
     (∃ i, lastBind atEnd.trace (.binding k.act (entryName x)) = some (i, ts, v.support)) ∧
       refValid atEnd.trace (.binding k.act (entryName x)) = true ∧ v.counted ∧
-      CallWrites.FitsAcross (R.cells src) store atEnd.store dests t v ts := by
+      CallWrites.FitsAcross (R.cells src) store atEnd.store dests t v ts ∧
+        ReferenceAt (R.cells src) store ((w.realized src env start received).rootTy strand.frames store) t v := by
   obtain ⟨under, n, later, below, callers, returns, after, frames, waits⟩ := ends.returns
   have reach₀ := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons m prior)))
   have reachₙ := newest_reached (execution_suffix _ n later ex (returns.before.trans (List.suffix_cons m prior)))
@@ -187,8 +189,12 @@ theorem passed_to_end (h : DescribePremises w permits src env start received)
     ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩ resₙ began param given ht read
   have counted := h.ownership.counted free n₁ (reach₀.tail (s := .strand s) step) ⟨r, []⟩ v
     ((Store.get?_root _ _).trans bound)
+  obtain ⟨_, _, checked, _⟩ :=
+    CallWrites.call_checked from_ pending mode stack row.row point caller atNode last called body
+  obtain ⟨u, one, two, _⟩ := entry_pair checked.bind.names checked.bind.copies (List.mem_of_getElem? param)
+  obtain rfl : v = u := Option.some.inj ((checked.bind.lookup given).symm.trans (checked.bind.lookup two))
   rw [began, Machine.afterRow_store]
-  exact ⟨kept.1, kept.2, counted, fits⟩
+  exact ⟨kept.1, kept.2, counted, fits, (checked.values.reference x t (List.mem_of_getElem? param) v one).1⟩
 
 end ClauseReads
 end Kernel

@@ -447,6 +447,14 @@ theorem windowSteps (I : ChapterInput) : WindowSteps I.chapterSetting I.cells I.
     · cases found
     · rename_i no
       exact Bool.eq_false_iff.2 fun yes => no (by simp [yes])
+  plain t u known element := by
+    obtain ⟨rfl, _⟩ := placeTy_spec known
+    have found : (I.element (.owned u)).isSome = true := element
+    simp only [Kernel.ChapterInput.element] at found
+    split at found
+    · cases found
+    · rename_i no
+      exact Bool.eq_false_iff.2 fun yes => no (by simp [yes])
 
 /-! ## Descriptor words lie outside the paths of typed parts -/
 

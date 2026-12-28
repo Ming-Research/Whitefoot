@@ -72,7 +72,7 @@ theorem written_at_end (h : DescribePremises w permits src env start received)
     (given : (x, v) ∈ passed) {p : Place} (mem : p ∈ heldPlaces v) :
     ∃ el u b, (p, el) ∈ v.typedPlaces rty ∧ R.ownType src el = some u ∧
       ownedAt atEnd.store p = some b ∧ (R.setting src).typed b el = true := by
-  obtain ⟨_, _, t, _, own, _, fits⟩ :=
+  obtain ⟨_, _, t, _, own, _, fits, _⟩ :=
     ClauseReads.compared_passed h code free ex direct row into state ends (.inl ⟨region, writes⟩) param referent given
   have located : ∃ el, (p, el) ∈ v.typedPlaces rty := by
     have atEnd := fits.atEnd

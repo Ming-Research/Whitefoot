@@ -51,7 +51,7 @@ def StepsWithin (σ : StateSetting) (tc : TypeCells Ty) (placeTy : σ.Ty → Opt
 
 /-- The locations and index calculation that connect a lookup on a stored
 type to chapter 7. The slot of a projected range has no such descriptor, and an
-offset into a run of segments selects no slot. -/
+offset into a run of segments selects no slot. A map has entries and no elements. -/
 structure WindowSteps (σ : StateSetting) (tc : TypeCells Ty) (placeTy : σ.Ty → Option Ty) : Prop where
   len : ∀ t a p, σ.measurePath t a "len" = some p → p = [Layout.len]
   support : ∀ t a z p, p ∈ σ.layoutSupport t a (.slot z) → p = [Layout.cap] ∨ p = [Layout.head]
@@ -61,6 +61,7 @@ structure WindowSteps (σ : StateSetting) (tc : TypeCells Ty) (placeTy : σ.Ty �
       (tc.subscript u).slot h c z.toNat = k) ∧
     (tc.window u = true → ∀ l, a.wordAt Layout.len = some l → z.toNat < l)
   single : ∀ t u a z k, placeTy t = some u → σ.slot t a z = some k → tc.segmented u = false
+  plain : ∀ t u, placeTy t = some u → (σ.element t).isSome = true → tc.keyed u = false
 
 /-- A word a reference may name lies inside its value and apart from every
 part a step of the value's type leads to: a measure, or another descriptor word. -/

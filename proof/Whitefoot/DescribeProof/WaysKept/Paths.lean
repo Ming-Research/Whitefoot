@@ -67,6 +67,16 @@ theorem HeadsKept.above (heads : HeadsKept s t h) {p : Place} {r : Path} {a b : 
   unfold Place.below at eq
   rwa [ownedAt_suffix, ownedAt_suffix, here, there, Option.bind_some, Option.bind_some] at eq
 
+/-- A place along the reference holds a value where it did, given that each
+place the reference names does. -/
+theorem HeadsKept.holds (heads : HeadsKept s t h)
+    (present : ∀ q ∈ heldPlaces h, (ownedAt s q).isSome = true → (ownedAt t q).isSome = true)
+    (q : Place) (along : LiesAlong h q) (old : (ownedAt s q).isSome = true) : (ownedAt t q).isSome = true := by
+  by_cases mem : q ∈ heldPlaces h
+  · exact present q mem old
+  have eq := congrArg Option.isSome (head_eq (heads.along along (ov_covers_refl q) (.inl mem)))
+  simpa only [Option.isSome_map, old] using eq
+
 /-- For a nonempty walk the initial value and each intermediate value
 are strict ancestors. Only the final place may itself have been written. -/
 theorem HeadsKept.target_from (heads : HeadsKept s t h) {st : State σ} {v : SValuation} {tg : RefTarget} {ty : σ.Ty}
@@ -75,12 +85,7 @@ theorem HeadsKept.target_from (heads : HeadsKept s t h) {st : State σ} {v : SVa
       WalkOrigin st v tg p el path → path ≠ [] → AboveAnchor h (p.below r) → ownedAt s p = some a → ownedAt t p = some b → LiesAlong h (p.below r) →
       walkPath σ (contentIndex (evalAll σ v st)) a el path = some (r, tp) → SlotsAbove σ el a b r)
     (at_ : targetAt σ st v s tg h ty = true) : targetAt σ st v t tg h ty = true := by
-  have holds : ∀ q, LiesAlong h q → (ownedAt s q).isSome = true → (ownedAt t q).isSome = true := by
-    intro q along old
-    by_cases mem : q ∈ heldPlaces h
-    · exact present q mem old
-    have eq := congrArg Option.isSome (head_eq (heads.along along (ov_covers_refl q) (.inl mem)))
-    simpa only [Option.isSome_map, old] using eq
+  have holds := heads.holds present
   refine target_moves_from (fun baseTy parent full _ source found anchor => selected_same_from found ?_)
     (fun b above => holds b above.along) at_
   intro p el tp tail a r start here walk eq nonempty
