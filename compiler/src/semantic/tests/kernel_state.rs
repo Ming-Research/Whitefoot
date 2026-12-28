@@ -406,9 +406,9 @@ fn loop_headers_keep_the_offset_after_a_ring_write() {
   requires 0_u64 < cell^.len;
   requires cell^.len < 4_u64;
 }} {{
-  let alias = &cell^;
+  let other = &cell^;
   {before}
-  {operation}(window: alias, value: 8_u64);
+  {operation}(window: other, value: 8_u64);
   {after}
   for (i in 0_u64..rounds) {{
     if i < cell^.len {{

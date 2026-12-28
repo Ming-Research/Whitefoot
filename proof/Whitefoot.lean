@@ -182,6 +182,7 @@ import Whitefoot.StateProof.Header
 import Whitefoot.StateProof.Header.Binder
 import Whitefoot.StateProof.Header.Invariants
 import Whitefoot.StateProof.Header.Iterations
+import Whitefoot.StateProof.Header.LookupBackedge
 import Whitefoot.StateProof.Header.LookupEntry
 import Whitefoot.StateProof.Header.Lookup
 import Whitefoot.StateProof.Header.Observed
