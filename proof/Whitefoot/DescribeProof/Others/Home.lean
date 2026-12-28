@@ -24,20 +24,20 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 
 /-- A frame is read in its own activation, at a point that saves no calling activation.
 
-It holds because `RealizesProgram` admits no node for an overlap site, so that no
-site has begun its members (`barePoints`). #1890 lets it admit one. A member's
-points then save the caller, so they are not of this form; and the restriction
+It holds because no execution launches a group (`DescribePremises.unlaunched`),
+so that no site has begun its members (`barePoints`). #2253 removes that premise.
+A member's points save the caller, so they are not of this form; and the restriction
 reaches a member's callees too: they stand at points without a caller, so this
 theorem holds of them, but their activations have the member's origin, so
 `ExitHistory.frame_ids` no longer gives the strand's own. `Origins.placed_origin` says what holds of all of them. -/
 theorem at_home {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
-    (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
+    (_ : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
     (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m) {s : StrandId} {st : Strand SourcePt}
     (found : m.strand? s = some st) {f : Frame SourcePt} (frame : f ∈ st.frames) :
     f.readAct = f.act ∧ SPt.of f.point = SPt.of { f.point with caller := none } := by
   have bare := barePoints (c := R.started src entryStart received) (sourceJudged h.accepts) h.contexts.sites
     (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once
-    (codeRealizes h.accepts h.ownership free) reach st (List.mem_of_find?_eq_some found) f frame
+    h.unlaunched reach st (List.mem_of_find?_eq_some found) f frame
   have noCall : f.point.callAct? = none := by
     rcases bare with plain | ⟨_, _, launch, _⟩
     · simp [SourcePt.callAct?, plain]

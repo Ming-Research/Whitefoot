@@ -98,11 +98,11 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
   {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt}
 
-/-- No row of an execution begins an overlap site where the program realizes its
-node view: the view has no control for one (`PlainPoints.overlap_unrealized`). -/
+/-- No row of a described program's execution begins an overlap site
+(`DescribePremises.unlaunched`). -/
 theorem never_launches {w : Witness R} {permits : HostPermits}
     (h : DescribePremises w permits src env entryStart received)
-    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (_ : RaceFreeRuns (R.started src entryStart received) env)
     (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
     {st : Strand SourcePt} {callers : List (Frame SourcePt)} (live : m.ended = none) (found : m.strand? s = some st)
     (owes : st.pending = []) (runs : st.mode = .run) (frames : st.frames = f :: callers) {store : Store}
@@ -111,10 +111,7 @@ theorem never_launches {w : Witness R} {permits : HostPermits}
   intro row
   have row : execRow st.reach (Code.rowAt (R.started src entryStart received) f.point f.act) m.store [] =
     .ok store events (.overlap ms cells next) := row
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, steps, _⟩ := codeRealizes h.accepts h.ownership free
-  obtain ⟨fn, j, _, real, _⟩ := steps m s st f ⟨reach, live, found, owes, runs, callers, frames⟩
-  rw [row] at real
-  exact PlainPoints.overlap_unrealized real
+  exact h.unlaunched m s st f ⟨reach, live, found, owes, runs, callers, frames⟩ _ _ _ _ _ row
 
 /-- A run that needs references gathers them at the first point. Its only
 success goes to the launch point, and a failed read is not an operation. -/
@@ -279,11 +276,11 @@ theorem source_of_non_goto (h : Here R src m prior s f strand fn s0 st0 inputs)
   · exact row
   · exact (other q eq).elim
 
-/-- A step that goes to another row leaves a running frame there. In a
-realized execution this rules out the point that would launch a site. -/
+/-- A step that goes to another row leaves a running frame there. In an
+execution that launches no group this rules out the point that would launch a site. -/
 theorem ordinary (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
     (premises : DescribePremises w permits src env entryStart received)
-    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (_ : RaceFreeRuns (R.started src entryStart received) env)
     (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
     {m1 : Machine SourcePt} (step : stepBy (R.started src entryStart received) env m s = some m1)
     {t : Store} {evs : List RowEvent} {q : SourcePt}
@@ -302,7 +299,7 @@ theorem ordinary (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witne
     exact h.ready.1
   exact plainPoints_running (c := R.started src entryStart received) (sourceJudged premises.accepts)
     premises.contexts.sites (sitesFollow_of_formed premises.contexts.sites) premises.rows.texts premises.rows.once
-    (codeRealizes premises.accepts premises.ownership free) (s := s) (st := st) (f := { f with point := q })
+    premises.unlaunched (s := s) (st := st) (f := { f with point := q })
     ⟨Reaches.tail (s := StepSource.strand s) reach step, live, found, pending, mode, rest, frames⟩
 
 theorem reach_plain (h : Here R src m prior s f strand fn s0 st0 inputs) : strand.reach.redirect = [] := by

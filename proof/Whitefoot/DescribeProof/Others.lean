@@ -721,22 +721,22 @@ theorem owned_reached {w : Witness R} {permits : HostPermits}
   exact ⟨all.1, all.2.2.1⟩
 
 /-- A frame of an accepted program's execution is read in its own activation:
-no row of the program begins an overlap site (`plainPoints`). -/
+no execution launches a group (`plainPoints`). -/
 theorem read_own {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
+    (_ : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) {s : StrandId} {st : Strand SourcePt}
     (found : m.strand? s = some st) {f : Frame SourcePt} (frame : f ∈ st.frames) : f.readAct = f.act :=
   plainPoints (c := R.started src start received) (sourceJudged h.accepts) h.contexts.sites (sitesFollow_of_formed h.contexts.sites)
-    h.rows.texts h.rows.once (codeRealizes h.accepts h.ownership free) reach st (List.mem_of_find?_eq_some found) f frame
+    h.rows.texts h.rows.once h.unlaunched reach st (List.mem_of_find?_eq_some found) f frame
 
 /-- Nor does a frame of such an execution stand at a point of a member. -/
 theorem never_member {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
+    (_ : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) {s : StrandId} {st : Strand SourcePt}
     (found : m.strand? s = some st) {f : Frame SourcePt} (frame : f ∈ st.frames) (at_ : MemberAt) :
     f.point.caller ≠ some (.member at_) := by
   have point := barePoints (c := R.started src start received) (sourceJudged h.accepts) h.contexts.sites
-    (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once (codeRealizes h.accepts h.ownership free) reach st
+    (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once h.unlaunched reach st
     (List.mem_of_find?_eq_some found) f frame
   intro member
   rcases point with plain | ⟨_, _, role, _⟩
@@ -755,12 +755,12 @@ theorem read_ready {w : Witness R} {permits : HostPermits} (h : DescribePremises
 
 /-- The frame a strand executes a row of next stands at a point without a caller. -/
 theorem ready_plain {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
+    (_ : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) {s : StrandId} {f : Frame SourcePt}
     (ready : Ready m s f) : f.point.caller = none := by
   obtain ⟨live, st, found, _, pending, mode, rest⟩ := ready
   exact plainPoints_running (c := R.started src start received) (sourceJudged h.accepts) h.contexts.sites
-    (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once (codeRealizes h.accepts h.ownership free) (s := s) (st := st)
+    (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once h.unlaunched (s := s) (st := st)
     ⟨reach, live, found, pending, mode, rest⟩
 
 /-- Two machines of an execution hold the same at every named constant. -/

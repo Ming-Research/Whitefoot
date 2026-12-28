@@ -1119,8 +1119,8 @@ theorem siteFrames_reached {R : Reader} {src : SourceProgram} {env : Env} {start
   (MemberStacks.good known (ReadyArrivalsProof.execution_reaches ex _ _ (ReadyArrivalsProof.fromStart_last m prior)) none_).siteFrames
 
 theorem siteFramesStand : SiteFramesStand := by
-  intro R _ _ src env _ _ premises free m prior sofar
-  exact siteFrames_reached (sourceRows premises free) sofar.execution sofar.inOrder
+  intro R _ _ src env _ _ premises sites _ m prior sofar
+  exact siteFrames_reached (sourceRows premises sites) sofar.execution sofar.inOrder
 
 end DescribeProof
 

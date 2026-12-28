@@ -135,6 +135,6 @@ instance (m : Machine SourcePt) : Decidable (SiteFrames m) := by
 /-- Every machine of an execution in which no overlap site's permission is
 taken is one, after its members have run too (#2024). It is what a site adds to
 the proof of `OthersAndAtomic`. -/
-def SiteFramesStand : Prop := EveryDescribed fun _ _ _ _ m _ => SiteFrames m
+def SiteFramesStand : Prop := EverySited fun _ _ _ _ m _ => SiteFrames m
 
 end Kernel

@@ -597,7 +597,7 @@ private theorem below_quiet {K : Machine P → Prop} {ctl : Control P} (reach : 
   rw [stack] at order
   intro x hx
   exact row_quiet reach run res s fun eq =>
-    Nat.ne_of_lt ((List.pairwise_cons.mp order).1 x hx).2 (congrArg Prod.snd eq)
+    Nat.ne_of_lt ((List.pairwise_cons.mp order).1 x hx).2 (congrArg R.order.rank eq)
 
 /-- The frame a call begins has the fact. -/
 private theorem call_kept (readOnly : readOnlyStatesKept R.tc R.pr R.prog = true) {entry n : P}

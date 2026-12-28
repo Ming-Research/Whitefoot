@@ -1585,6 +1585,7 @@ import Whitefoot.StateProof.ComparedCalls
 import Whitefoot.ViewsProof.Overlap
 import Whitefoot.ViewsProof.Targets
 import Whitefoot.ViewsAgree
+import Whitefoot.Unlaunched
 import Whitefoot.WrittenPaths
 import Whitefoot.ViewsProof.Order
 import Whitefoot.ViewsProof.Program

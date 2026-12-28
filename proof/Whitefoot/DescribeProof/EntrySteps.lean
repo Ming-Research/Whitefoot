@@ -11,8 +11,8 @@ keeps the activation of each frame of each strand but for the frame a call
 puts on its strand and the frame of a strand a start adds, which execute their
 first rows next (`step_frames`). So every frame of a strand is of an activation
 that has executed a row, or does so next (`frames_arrived`). A self-tail
-transfer and an overlap site begin activations too. No row of a realized
-program begins a site (`PlainPoints.overlap_unrealized`). That no row transfers
+transfer and an overlap site begin activations too. No row of a described
+program begins a site (`DescribePremises.unlaunched`). That no row transfers
 is a hypothesis here: chapter 8's acceptance gives it at a described machine
 (`EntryRows.never_tails`).
 -/
@@ -447,14 +447,15 @@ theorem RanRow.realized {w : Witness R} {permits : HostPermits}
 
 theorem never_overlaps {w : Witness R} {permits : HostPermits}
     (h : DescribePremises w permits src env entryStart received)
-    (free : RaceFreeRuns (R.started src entryStart received) env) (m : Machine SourcePt)
+    (_ : RaceFreeRuns (R.started src entryStart received) env) (m : Machine SourcePt)
     (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
     {s : StrandId} {st : Strand SourcePt}
     {f : Frame SourcePt} {callers : List (Frame SourcePt)} {store : Store} {events : List RowEvent}
     {ms : List (SourcePt × List (String × Held))} {cells : List Cell} {next : SourcePt} :
     ¬ RanRow (R.started src entryStart received) m s st f callers store events (.overlap ms cells next) := fun row => by
-  obtain ⟨_, _, _, real⟩ := row.realized h free reach
-  exact PlainPoints.overlap_unrealized real
+  obtain ⟨live, st', found', _, owes, mode, _, _⟩ := row.ready
+  obtain rfl := Option.some.inj (found'.symm.trans row.found)
+  exact h.unlaunched m s st' f ⟨reach, live, row.found, owes, mode, callers, row.frames⟩ _ _ _ _ _ row.ran
 
 /-- An activation that executes its first row in a machine after the start was
 started by the step to that machine, where no row before transferred. -/

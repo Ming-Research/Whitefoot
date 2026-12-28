@@ -221,10 +221,10 @@ theorem rows_local {C P : Type} [Code C P] {c : C} {env : Env} (places : RowsNam
 /-- Where an overlap site's members run in order, the site's own steps are
 those of the activation that reached it. -/
 theorem _root_.Kernel.siteStepsTaken : SiteStepsTaken := by
-  intro formed parts R w permits src env start received h free m prior so
+  intro formed parts R w permits src env start received h sites free m prior so
   have code := formed R src h.accepts h.reads
   have rows := rows_local (P := SourcePt) h.contexts.places free
-  have known := sourceRows h free
+  have known := sourceRows h sites
   have wf := accepted_wellFormed R src h.accepts h.reads h.laws
   exact {
     launches := fun s f ready launch =>

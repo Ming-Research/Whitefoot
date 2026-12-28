@@ -63,7 +63,7 @@ theorem placed_origin {w : Witness R} {permits : HostPermits} (h : DescribePremi
       a = f.readAct → a.1 ∈ m.originsRun s := by
   intro _ _ _ a _ _ _ same
   obtain ⟨_, st, found, _, _, _, callers, frames⟩ := ready
-  have run := read_origin (siteFramesStand R w permits src env entryStart received h free m prior so)
+  have run := read_origin (siteFramesStand R w permits src env entryStart received h.toSitePremises (.inr h.unlaunched) free m prior so)
     (List.mem_of_find?_eq_some found) (f := f) (by rw [frames]; exact List.mem_cons_self)
   rw [same, ← beq_iff_eq.1 (List.find?_some (p := fun z : Strand SourcePt => z.id == s) found)]
   exact run

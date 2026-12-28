@@ -481,7 +481,7 @@ theorem edgesReachArrivals : EdgesReachArrivals := by
         obtain rfl := Option.some.inj (running.symm.trans found)
         exact ⟨reachMade, live, running, pending, mode, rest⟩
       have bare := MemberStacks.uncalled_of_plain (ready_plain h free reachMade left.2.1)
-      rcases (sourceRows h free).plain run bare row with ⟨settled, _⟩ | ⟨_, _, _, _, _, _, _, eq, _⟩
+      rcases (sourceRows h.toSitePremises (.inr h.unlaunched)).plain run bare row with ⟨settled, _⟩ | ⟨_, _, _, _, _, _, _, eq, _⟩
       · exact False.elim settled
       · cases eq
     | input => exact absurd True.intro once

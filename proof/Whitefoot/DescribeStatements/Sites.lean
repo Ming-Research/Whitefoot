@@ -48,6 +48,6 @@ structure SiteStepsTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryS
 can leave the return of a site's last member, so the versions over it take
 `HeaderPartsFollow`. -/
 def SiteStepsTaken : Prop :=
-  AcceptedCodeFormed → HeaderPartsFollow → EveryDescribed SiteStepsTake
+  AcceptedCodeFormed → HeaderPartsFollow → EverySited SiteStepsTake
 
 end Kernel
