@@ -43,6 +43,17 @@ private theorem unchanged_node (laid : DiffersAt N R w m)
       intro diff
       exact off (.inr ⟨by simpa [placesBelow] using room, Ne.symm diff⟩)
 
+/-- With no listed changes, even versions with different names have
+the same content. The two versions must both be present. -/
+theorem unchanged_header {σ : StateSetting} {pj : Bool} {ty : σ.Ty}
+    (laid : DiffersAt (HeaderPlaces.namedAt σ [] pj ty) (HeaderPlaces.roomsAt σ [] pj ty) w m) :
+    m = w := by
+  apply Option.some.inj
+  apply content_ext
+  intro p
+  exact unchanged_node laid (HeaderPlaces.named_closed _ _ _) p
+    (by simp [HeaderChange, HeaderPlaces.namedAt, HeaderPlaces.roomsAt])
+
 theorem FilledSlots.mixed (before : FilledSlots h (some w))
     (input : FilledSlots h (some x)) (mix : Mix w x m) : FilledSlots h (some m) := by
   intro base es ks cap i p slot v eq
