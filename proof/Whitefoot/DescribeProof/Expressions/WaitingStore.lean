@@ -53,7 +53,7 @@ private theorem next_whole {st : State σ} {v : SValuation} {a b : ArrivalAt σ}
     by_cases eq : r = root
     · subst r
       cases Option.some.inj (placed.symm.trans at_)
-      exact .inr path
+      exact .inr path.1
     · exact .inl (other r eq)
   | branch => rw [took.2.2]; exact .inl rfl
   | _ => rw [took.1]; exact .inl rfl
