@@ -190,7 +190,7 @@ theorem Here.scrutinee_returned (h : Here R src m prior s f strand fn s0 st0 inp
       (R.stateParams src).exprTy fn f.point.pos (dispatchedExpr e) = some ty ∧
       valueTy st0 (takenName f.point.pos) = some ty := by
   obtain ⟨_, sig, entry, counts, P, _⟩ := part_placed R src accepts reads laws h.mem
-  obtain ⟨_, _, map⟩ := map_read reads h.mem
+  obtain ⟨_, _, map⟩ := RootTypes.map_read reads h.mem
   have walk := walk_ok (c := R.symbolic src) (derives := R.derives src) reads laws h.mem map entry
     (entry_formed P entry) counts
   have state := h.state

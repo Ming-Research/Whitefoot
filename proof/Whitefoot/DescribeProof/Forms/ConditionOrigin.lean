@@ -294,7 +294,7 @@ theorem Here.condition_type (h : Here R src m prior s f strand fn s0 st0 inputs)
   rw [pos] at first found name
   refine ⟨pos, first, passed, k, called, name, ty.trans ?_⟩
   obtain ⟨test0, expr0⟩ := condition_restored back test found
-  obtain ⟨_, _, map⟩ := map_read reads h.mem
+  obtain ⟨_, _, map⟩ := RootTypes.map_read reads h.mem
   have row : RowReads (R.params src) (R.stateParams src) (R.source src) fn f.point.pos pm False
       (heldReads pm f.point.pos (scopeReads (R.params src) (R.stateParams src) (R.source src) fn f.point.pos)) :=
     ⟨fun _ => rfl, back.atoms, fun bad => bad.elim⟩
