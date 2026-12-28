@@ -48,7 +48,7 @@ theorem of_withAtom {n : Tree} {k : Held → Row P} (hk : ∀ h, CallsUnwritten 
     CallsUnwritten (withAtom prm src act scope fuel n k) :=
   (rel.operands prm src act scope fuel).1 n k k hk
 
-theorem of_withPlace {n : Tree} {k : Place → Row P} (hk : ∀ q, CallsUnwritten (k q)) :
+theorem of_withPlace {n : Tree} {k : KeyedPlace → Row P} (hk : ∀ q, CallsUnwritten (k q)) :
     CallsUnwritten (withPlace prm src act scope fuel n k) :=
   (rel.operands prm src act scope fuel).2.1 n k k hk
 
