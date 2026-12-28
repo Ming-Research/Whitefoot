@@ -32,7 +32,7 @@ variable {σ : StateSetting}
 /-- `MeasureSelects` at the values `ws`. -/
 def measureOk (σ : StateSetting) (t : σ.Ty) (m : String) (ws : List Owned) : MeasureRead → Bool
   | .constant n => σ.hasMeasure t m && ws.all fun w => !σ.typed w t || σ.measure t m w == some (n : Int)
-  | .word _ => σ.hasMeasure t m && ws.all fun w => !σ.typed w t || (σ.measure t m w).isSome
+  | .word path => !path.isEmpty && σ.hasMeasure t m && ws.all fun w => !σ.typed w t || (σ.measure t m w).isSome
   | .elements | .entries => true
 
 theorem measureOk_of {t : σ.Ty} {m : String} {how : MeasureRead} (ws : List Owned) (h : MeasureSelects σ t m how) :
@@ -45,11 +45,13 @@ theorem measureOk_of {t : σ.Ty} {m : String} {how : MeasureRead} (ws : List Own
     | false => rfl
     | true => simp [h.2 w ht]
   | word path =>
-    refine Bool.and_eq_true_iff.mpr ⟨h.1, List.all_eq_true.mpr fun w _ => ?_⟩
+    obtain ⟨below, has, each⟩ := h
+    refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨by simpa using below, has⟩,
+      List.all_eq_true.mpr fun w _ => ?_⟩
     cases ht : σ.typed w t with
     | false => rfl
     | true =>
-      obtain ⟨z, _, hz⟩ := h.2 w ht
+      obtain ⟨z, _, hz⟩ := each w ht
       simp [hz]
 
 /-- `SlotSelects` at the values `ws` and the offset `z`, for a cell that reads

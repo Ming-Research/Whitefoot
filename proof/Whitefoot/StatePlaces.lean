@@ -29,11 +29,12 @@ variable {σ : StateSetting}
 /-! ## A step -/
 
 /-- The setting reads a measure of a type as the rows do: a constant, or the
-word stored at a path. The length of a run or of selected entries is a value
-of the reference to it, and no part of a place. -/
+word stored at a path below the value, which is not the value itself. The
+length of a run or of selected entries is a value of the reference to it, and
+no part of a place. -/
 def MeasureSelects (σ : StateSetting) (t : σ.Ty) (m : String) : MeasureRead → Prop
   | .constant n => σ.hasMeasure t m = true ∧ ∀ w, σ.typed w t = true → σ.measure t m w = some (n : Int)
-  | .word path => σ.hasMeasure t m = true ∧ ∀ w, σ.typed w t = true →
+  | .word path => path ≠ [] ∧ σ.hasMeasure t m = true ∧ ∀ w, σ.typed w t = true →
       ∃ z, w.at? path = some (.int 64 false z) ∧ σ.measure t m w = some z
   | .elements | .entries => True
 

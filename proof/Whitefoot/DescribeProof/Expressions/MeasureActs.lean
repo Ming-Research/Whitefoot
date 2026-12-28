@@ -112,6 +112,37 @@ theorem _root_.Kernel.PlaceAt.TypeAt.leads {ty : σ.Ty} (h : at_.TypeAt st ty) (
   cases refers'
   exact leads
 
+/-- The act that reads a measure is formed only where the place has a type. -/
+theorem measuring_typeAt (measuring : at_.measuring name m = some act) (formed : act.formedIn st = true) :
+    ∃ ty, at_.TypeAt st ty := by
+  cases root : at_.root with
+  | some r =>
+    simp only [PlaceAt.measuring, root, Option.some.injEq] at measuring
+    subst measuring
+    simp only [Act.formedIn, Bool.and_eq_true] at formed
+    have capture := formed.1.2
+    unfold State.capturePath at capture
+    rw [Bool.and_eq_true] at capture
+    obtain ⟨ty, type⟩ := Option.isSome_iff_exists.1 capture.1
+    refine ⟨ty, fun r' is => ?_, fun none_ => ?_⟩
+    · rw [root] at is
+      cases is
+      exact type
+    · rw [root] at none_
+      cases none_
+  | none =>
+    cases through : at_.through with
+    | none => simp [PlaceAt.measuring, root, through] at measuring
+    | some ref =>
+      simp only [PlaceAt.measuring, root, through, Option.map_some, Option.some.injEq] at measuring
+      subst measuring
+      simp only [Act.formedIn, Bool.and_eq_true] at formed
+      obtain ⟨⟨ty, selection, found⟩, is⟩ := Option.isSome_iff_exists.1 formed.1.2
+      obtain ⟨⟨rty, refers, leads⟩, _⟩ := refReads_parts is
+      refine ⟨ty, fun r is => ?_, fun _ => ⟨ref, rty, through, refers, leads⟩⟩
+      rw [root] at is
+      cases is
+
 /-- What the store has at a place whose measure is read is of the type its path leads to. -/
 theorem measure_fits (laws : StateLaws σ) (measuring : at_.measuring name m = some act)
     (formed : act.formedIn st = true) {a : ArrivalAt σ} {v : SValuation} (covers : CoversUnder σ st a v) {p : Place}

@@ -9,7 +9,7 @@ parts of the step together from what the cuts have (`CutFacts`, `MeasureFacts`).
 
 `MeasureFacts` is what a measure takes besides:
 
-- `selects`, `words`: the setting's measure is the one the row reads, at the type the path of
+- `selects`: the setting's measure is the one the row reads, at the type the path of
   the base leads to; a stored word is below the base.
 - `present`: the base of a constant measure, which the row does not read, is there.
 - `based`: the versions of the state hold values of their types.
@@ -32,7 +32,6 @@ structure MeasureFacts (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     (q, written (placeExpr (.node "place" ps))) ∈ typedExprs fn → (Tree.node "place" ps).tokens.getLast? = some t →
     FoundCut R src m prior s f fn rd q written b at_ (act :: later) st c out → at_.measuring name t.text = some act →
     ∀ ty, at_.TypeAt st ty → MeasureSelects (R.setting src) ty t.text how
-  words : ∀ {p b path}, measured? (R.params src) (R.source src) p = some (b, .word path) → path ≠ []
   present : ∀ {p b z at_ later st c out}, measured? (R.params src) (R.source src) p = some (b, .constant z) →
     (q, written (placeExpr p)) ∈ typedExprs fn → FoundCut R src m prior s f fn rd q written b at_ later st c out →
     at_.InUse st later → ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ kp : KeyedPlace,
@@ -178,9 +177,12 @@ theorem stored_evaluated (given : OperandPremises env start received m prior s f
     show Evaluated K (fun k => .read (y.below path).place k) k [act] _ _ _ _ _ _ _
     refine .read_there beside (measuring_roots prem.laws well measuring formed) fun h got there _ => ?_
     rw [K.stays] at got there
-    obtain ⟨u, whole, front⟩ := exists_front (p := y.place) (measures.words measure) there
+    obtain ⟨ty, type⟩ := measuring_typeAt measuring formed
+    have below : path ≠ [] := (measures.selects measure mem last
+      (foundCut_of given rfl walked found edge_ placed taken beside) measuring ty type).1
+    obtain ⟨u, whole, front⟩ := exists_front (p := y.place) below there
     refine (named h fun _ _ _ _ _ => ⟨u, whole, front, fun ty fits selects => ?_⟩).2
-    obtain ⟨measured, each⟩ := selects
+    obtain ⟨_, measured, each⟩ := selects
     obtain ⟨z, at_z, value'⟩ := each u fits
     exact ⟨measured, z, value', Option.some.inj (got.symm.trans (get_part whole at_z))⟩
 
