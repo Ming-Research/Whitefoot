@@ -1781,6 +1781,7 @@ import Whitefoot.DescribeProof.Expressions.RunsFormed
 import Whitefoot.DescribeProof.Expressions.RunStops
 import Whitefoot.DescribeProof.Expressions.ElementStops
 import Whitefoot.DescribeProof.Expressions.WildNames
+import Whitefoot.DescribeProof.Expressions.PlaceIs
 import Whitefoot.StateProof.JudgedViews
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations
