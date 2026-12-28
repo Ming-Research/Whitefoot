@@ -38,7 +38,8 @@ theorem start_begun (reach : R.Reached (Machine.start R.code : Machine P)) (body
       (Code.entryStart (P := P) R.code).args := by
   have point : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.1
   refine ⟨⟨body, ⟨within_writes, ?_, ?_⟩, rfl,
-    ?_⟩, reach, ⟨_, _, running R, rfl⟩, store_eq R.code, (Code.entryStart_formed (P := P) R.code).args, ?_⟩
+    ?_⟩, reach, ⟨_, _, ⟨reach.2.2.1, (running (R := R) reach.2.2.1).2⟩, rfl⟩,
+    store_eq R.code, (Code.entryStart_formed (P := P) R.code).args, ?_⟩
   · exact ⟨{ id := [], frames := [frame R.code] }, rfl, [], frame R.code, [], rfl, rfl,
       fun _ h => (by cases h), fun _ h => (by cases h), rfl, 0, point⟩
   · intro y hy ne

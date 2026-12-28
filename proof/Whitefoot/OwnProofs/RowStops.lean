@@ -118,8 +118,6 @@ theorem rowStopsExcluded_of (boundaries : PartBoundariesHold) (later : LaterAcce
             row.StartsDefined st.reach u := fun row u acc path =>
           part_goes boundaries later
             (RowPart.ofPrefix reach attempt run point body atNode state path) headers named states
-        simp only [hm, hf] at hsite
-        simp only [hm, rowStep, hf] at step
         cases hr : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck w =>
           have same : w = why := by
