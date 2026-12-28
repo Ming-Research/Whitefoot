@@ -64,30 +64,36 @@ theorem run_cases {rd : ActReads σ} {name : String} {fuel : Nat} {run : RunBorr
   obtain ⟨⟨us, hi⟩, upper, found⟩ := Option.bind_eq_some_iff.1 found
   obtain ⟨ty, type, found⟩ := Option.bind_eq_some_iff.1 found
   obtain ⟨src, source, found⟩ := Option.bind_eq_some_iff.1 found
-  obtain ⟨form, forms, found⟩ := Option.bind_eq_some_iff.1 found
-  cases found
-  refine ⟨bs, q, ls, lo, us, hi, ty, form, ⟨base, lower, upper, type, source, ?_⟩, rfl⟩
-  cases place : made.place with
+  cases place : src.place with
   | some rp =>
     obtain ⟨root, path⟩ := rp
-    simp only [place, Option.some.injEq] at forms
-    subst forms
-    exact .known root path place
+    simp only [place] at found
+    obtain ⟨form, forms, found⟩ := Option.bind_eq_some_iff.1 found
+    cases forms
+    cases found
+    exact ⟨bs, q, ls, lo, us, hi, ty, _, ⟨base, lower, upper, type, source, .known root path place⟩, rfl⟩
   | none =>
-    cases parent : made.parent with
+    cases parent : src.parent with
     | none =>
-      simp only [place, parent] at forms
+      simp only [place, parent] at found
+      obtain ⟨form, forms, found⟩ := Option.bind_eq_some_iff.1 found
       cases forms
     | some ref =>
-      simp only [place, parent] at forms
-      by_cases empty : made.below.isEmpty = true
-      · rw [ite_eq_left empty] at forms
+      simp only [place, parent] at found
+      by_cases empty : src.below.isEmpty = true
+      · rw [ite_eq_left empty] at found
+        obtain ⟨form, forms, found⟩ := Option.bind_eq_some_iff.1 found
         cases forms
-        exact .part ref place parent (List.isEmpty_iff.1 empty)
-      · rw [ite_eq_right empty] at forms
+        cases found
+        exact ⟨bs, q, ls, lo, us, hi, ty, _, ⟨base, lower, upper, type, source,
+          .part ref place parent (List.isEmpty_iff.1 empty)⟩, rfl⟩
+      · rw [ite_eq_right empty] at found
+        obtain ⟨form, forms, found⟩ := Option.bind_eq_some_iff.1 found
         obtain ⟨baseTy, typed, forms⟩ := Option.map_eq_some_iff.1 forms
-        subst forms
-        exact .below ref baseTy place parent (fun none_ => empty (List.isEmpty_iff.2 none_)) typed
+        cases forms
+        cases found
+        exact ⟨bs, q, ls, lo, us, hi, ty, _, ⟨base, lower, upper, type, source,
+          .below ref baseTy place parent (fun none_ => empty (List.isEmpty_iff.2 none_)) typed⟩, rfl⟩
 
 /-! ## Where a run's walk may stop -/
 
