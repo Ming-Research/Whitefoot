@@ -245,6 +245,11 @@ def handedBack (h : Held) : Bool :=
 #guard !handedBack (.ref (Place.binding ([], 0) "x") [own])
 #guard !handedBack (.range own.run [])
 
+-- The base and first element alone cannot authorize the second element.
+def visibleBase := Place.binding ([], 0) "x"
+#guard handedBack (.range visibleBase.run [visibleBase])
+#guard !handedBack (.range visibleBase.run [visibleBase, own])
+
 def base := Place.binding ([], 0) "array"
 def first : Place := { base with path := [0] }
 def second : Place := { base with path := [1] }
