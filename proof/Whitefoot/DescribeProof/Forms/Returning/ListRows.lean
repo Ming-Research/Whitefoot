@@ -1,0 +1,74 @@
+import Whitefoot.DescribeProof.Forms.Returning.Ordinary
+import Whitefoot.DescribeProof.Forms.Returning.ListTypes
+
+/-!
+# Returning multiple values in one row or from saved slots (#2124)
+
+The field equations come from the original expressions. At phase 17 the
+row uses only the count of expressions, since earlier rows saved the values.
+-/
+
+namespace Kernel.FormsProof
+
+open DescribeProof
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+  {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+  {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree}
+  {st0 : State (R.setting src)} {inputs : SValuation → Prop}
+
+theorem Here.several_step (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (premises : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (expressions : ExpressionsTake R src env start m prior) (writes : WritesTake R src env start m prior)
+    {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree}
+    (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written)
+    (statement : RootTypes.rowStmt fn f.point.pos s0 = pi.stmt)
+    (phase : f.point.phase = 0) (first : rd = actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
+    (kind : pi.stmt.prod = "return_stmt") {es : List Tree} (listed : pi.stmt.kids.filter (·.prod == "expr") = es)
+    (many : es.length ≠ 1) (owned : StoredResults R src m f strand fn f.point.pos)
+    (jumps : PlainJump R src m f strand) : ReturningStep R src m prior s f strand fn st0 inputs := by
+  have original := read.kind.symm.trans kind
+  obtain ⟨same, eq⟩ := read.whole phase
+  have exprs : s0.stmt.kids.filter (·.prod == "expr") = es := by rw [← same, listed]
+  refine h.ordinary_step premises free ex expressions writes read statement phase (.inl rfl)
+    (.inl original) jumps fun _ ret row begun => several_takes ret row kind listed
+      (fun e is => many (by rw [is]; rfl)) ?_ ?_ owned begun
+  · intro e mem
+    rw [eq, id_eq]
+    exact h.return_typed premises.accepts premises.reads original (by rw [exprs]; exact mem)
+  · intro count d decl
+    rw [first]
+    exact return_fields premises.reads.types premises.reads.places h.mem
+      (h.listed premises.accepts premises.reads).2.2 h.stands original exprs many count decl
+
+theorem Here.listed_step (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (premises : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (expressions : ExpressionsTake R src env start m prior) (writes : WritesTake R src env start m prior)
+    {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree}
+    (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written)
+    (statement : RootTypes.rowStmt fn f.point.pos s0 = pi.stmt)
+    (phase : f.point.phase = 17) (kind : pi.stmt.prod = "return_stmt")
+    {es : List Tree} (exprs : s0.stmt.kids.filter (·.prod == "expr") = es) (many : es.length ≠ 1)
+    (same : (pi.stmt.kids.filter (·.prod == "expr")).length = es.length)
+    (nodes : ∀ (i : Nat) e, es[i]? = some e → ∃ x, (listNames (R.params src) (R.source src) fn f.point.pos)[i]? = some x ∧
+      SlotValue st0 inputs x ∧ st0.tyOf (st0.canon x) = (R.stateParams src).exprTy fn f.point.pos e)
+    (owned : StoredResults R src m f strand fn f.point.pos)
+    (jumps : PlainJump R src m f strand) : ReturningStep R src m prior s f strand fn st0 inputs := by
+  have original := read.kind.symm.trans kind
+  have plain := machine_plain premises free (newest_reached ex)
+  refine h.ordinary_step premises free ex expressions writes read statement phase (.inr (.inr rfl))
+    (.inl original) jumps fun _ ret row begun => listed_takes ret row kind rfl
+      (fun e is => many (by rw [← same, is]; rfl)) ?_
+      (fun i => return_slot_free premises plain (list_reserved i)) (h.list_off premises)
+      (fun _ _ at_ _ got => h.list_content phase original at_ got) owned ?_ begun
+  · rw [same]
+    simp [listNames, h.stands, exprs, listedValues]
+  · intro ws len count got ty decl
+    exact h.list_packed premises.accepts premises.reads phase original exprs many nodes
+      (len.trans same) count got decl
+
+end Kernel.FormsProof

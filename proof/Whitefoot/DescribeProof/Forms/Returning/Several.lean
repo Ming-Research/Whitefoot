@@ -173,24 +173,48 @@ theorem field_values {σ : StateSetting} (rd : ActReads σ) (ty : σ.Ty) :
   | _, [], _ :: _, _, count, _, _ => by cases count
   | _, _ :: _, [], _, count, _, _ => by cases count
 
+/-- For a delayed return the machine first writes the individual
+results. Only this case needs ownership before the final return row. -/
+def StoredResults (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (f : Frame SourcePt)
+    (strand : Strand SourcePt) (fn : SourceFn) (pos : SPos) : Prop :=
+  ∀ (hs : List Held) t acc next, hs.length = fn.results.length → fn.results.length ≠ 1 →
+    RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
+      (writeAll (((List.range fn.results.length).map (returnedSlot f.readAct pos)).zip hs) next) t acc →
+    ∃ ws : List Owned, hs = ws.map Held.owned
+
+theorem return_components {pt : SourcePt} {stmt : Tree} {hs : List Held} {t : Store}
+    (owned : StoredResults R src m f strand fn pt.pos)
+    (count : hs.length = fn.results.length) (many : fn.results.length ≠ 1)
+    (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
+      (returningRow (R.params src) (R.source src) fn pt f.readAct stmt hs) t acc) :
+    (∃ ws : List Owned, hs = ws.map Held.owned) ∨
+    returningRow (R.params src) (R.source src) fn pt f.readAct stmt hs = .outside whyReturnRef := by
+  unfold returningRow at path ⊢
+  rw [ite_eq_right (by simp [count])] at path ⊢
+  split at path
+  · exact .inl (owned hs t acc _ count many path)
+  · next atomic =>
+    rw [ite_eq_right atomic]
+    split at path
+    · exact .inl (owned hs t acc _ count many path)
+    · next starts =>
+      rw [ite_eq_right starts]
+      split at path
+      · next empty =>
+        rw [ite_eq_left empty]
+        cases values : ownedAll hs with
+        | some ws => exact .inl ⟨ws, ownedAll_eq values⟩
+        | none => exact .inr rfl
+      · exact .inl (owned hs t acc _ count many path)
+
 /-- **A return of several expressions, each evaluated where it stands.** -/
 theorem several_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos 0 s0)
     (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, none⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "return_stmt") {es : List Tree} (listed : pi.stmt.kids.filter (·.prod == "expr") = es)
     (several : ∀ e, es ≠ [e]) (inside : ∀ e ∈ es, (f.point.pos, written e) ∈ typedExprs fn)
-    (fields : ∀ d, (R.stateParams src).declared fn.name = some d → ∀ p ∈ es.zip fn.results,
+    (fields : fn.results.length ≠ 1 → ∀ d, (R.stateParams src).declared fn.name = some d → ∀ p ∈ es.zip fn.results,
       ∃ t, fieldTyOf (σ := R.setting src) (some d.resultTy) p.2 = some t ∧ rd.exprTy p.1 = some t)
-    (owned : ∀ (parts : List (List (Act (R.setting src)) × String)) (hs : List Held) (b : ArrivalAt (R.setting src))
-      (out : SValuation → Prop),
-      (es.zipIdx.mapM fun (e, i) => exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth
-        fuel s!"{pos}.{0} {s!"value {i}"}" e) = some parts →
-      hs.length = es.length → hs.length = fn.results.length →
-      Along R src m prior s f st0 inputs (parts.flatMap (·.1)) b out →
-      (∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (parts.flatMap (·.1))) b v →
-        ∀ (i : Nat) (p : List (Act (R.setting src)) × String) (h : Held), parts[i]? = some p → hs[i]? = some h →
-          contentIn (evalAll (R.setting src) v (st0.applyAll (parts.flatMap (·.1))))
-            ((st0.applyAll (parts.flatMap (·.1))).canon p.2) = some h) →
-      ∃ ws : List Owned, hs = ws.map Held.owned)
+    (owned : StoredResults R src m f strand fn pos)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, none⟩ pi acc a held) :
     Does strand.reach
       (Reached R src m prior s f st0 inputs strand.reach
@@ -268,15 +292,18 @@ theorem several_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd 
     | some ty =>
       rw [declared] at isPacked edges
       obtain rfl : [packing fn s!"{pos}.{0} {"values"}" parts ty] = packed := isPacked
-      obtain ⟨ws, values⟩ := owned parts hs b out gives len results along says
-      have sizes : ws.length = hs.length := by rw [values, List.length_map]
       have many : es.length ≠ 1 := fun eq => by
         obtain ⟨e, is⟩ := List.length_eq_one_iff.1 eq
         exact several e is
+      rcases return_components owned results (by omega) stood.path with ⟨ws, values⟩ | outside
+      case inr =>
+        rw [outside]
+        exact does_outside fun owner => absurd owner reference_apart
+      have sizes : ws.length = hs.length := by rw [values, List.length_map]
       obtain ⟨d, decl, eq⟩ := Option.map_eq_some_iff.1 declared
       rw [firsts, values] at fits
       obtain ⟨ts, types, each⟩ := field_values rd d.resultTy es fn.results ws (sizes.trans len)
-        (sizes.trans results) (fields d decl) fits
+        (sizes.trans results) (fields (by omega) d decl) fits
       have typed := h.reads.types.lists fn h.here.mem (by omega) d ts ws decl types each
       rw [pack_many (ws := ws) (by omega), show d.resultTy = ty from eq] at typed
       have wf := (StateProof.Identities.acts_ok row.laws _ st0 row.wellFormed formed.1).2

@@ -220,7 +220,7 @@ theorem does_takes (plain : strand.reach.redirect = []) {Site : Prop}
 - `free`, `off`: no reference selects a place of a slot, and the state has none
   as a root.
 - `slot`: each slot holds what the acts of its expression's edge named [EXEC].
-- `whole`: the slots hold values, and one value of them is of the type the
+- `whole`: one value of the owned components is of the type the
   function returns. -/
 theorem listed_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos 17 s0)
     (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 17, none⟩ pi rd fuel written)
@@ -230,11 +230,11 @@ theorem listed_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd f
     (slot : ∀ (i : Nat) (x : String), (listNames (R.params src) (R.source src) fn pos)[i]? = some x →
       ∀ h, a.store.get? (Place.binding f.readAct s!"#list{i}") = some h → ∀ v, held v →
         CoversUnder (R.setting src) st0 a v → contentIn (evalAll (R.setting src) v st0) (st0.canon x) = some h)
-    (whole : ∀ hs : List Held, hs.length = es.length → hs.length = fn.results.length →
-      (∀ (i : Nat) (h : Held), hs[i]? = some h → a.store.get? (Place.binding f.readAct s!"#list{i}") = some h) →
-      ∃ ws : List Owned, hs = ws.map Held.owned ∧
-        ∀ ty, ((R.stateParams src).declared fn.name).map (·.resultTy) = some ty →
-          (R.setting src).typed (.agg false 0 (Parts.ofList (ws.map some))) ty = true)
+    (owned : StoredResults R src m f strand fn pos)
+    (whole : ∀ ws : List Owned, ws.length = es.length → ws.length = fn.results.length →
+      (∀ (i : Nat) w, ws[i]? = some w → a.store.get? (listSlot f.readAct i) = some (.owned w)) →
+      ∀ ty, ((R.stateParams src).declared fn.name).map (·.resultTy) = some ty →
+        (R.setting src).typed (.agg false 0 (Parts.ofList (ws.map some))) ty = true)
     {acc : List RowEvent} (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 17, none⟩ pi acc a held) :
     Does strand.reach
       (Reached R src m prior s f st0 inputs strand.reach
@@ -262,8 +262,6 @@ theorem listed_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd f
     each i _ h (listSlots_at (by
       obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.1 at_
       omega)) at_
-  obtain ⟨ws, values, typed⟩ := whole hs len results inside
-  have sizes : ws.length = hs.length := by rw [values, List.length_map]
   -- The bindings the statement keeps values in.
   obtain ⟨names, isNames⟩ : ∃ names, (listSlots (R.params src) fn es.length).map (·.1) = names := ⟨_, rfl⟩
   have ofList : ∀ x ∈ names, ∃ i : Nat, x = s!"#list{i}" := by
@@ -302,6 +300,17 @@ theorem listed_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd f
     obtain ⟨after, there⟩ := edge
     have one := row.formed _ after there
     simp only [State.actsFormed, Bool.and_true] at one
+    have severalResults : fn.results.length ≠ 1 := by
+      intro single
+      obtain ⟨e, eq⟩ := List.length_eq_one_iff.1 (show es.length = 1 by omega)
+      exact several e eq
+    rcases return_components owned results severalResults path with ⟨ws, values⟩ | outside
+    case inr =>
+      rw [outside]
+      exact does_outside fun owner => absurd owner reference_apart
+    have sizes : ws.length = hs.length := by rw [values, List.length_map]
+    have typed := whole ws (sizes.trans len) (sizes.trans results) fun i w atw =>
+      inside i (.owned w) (by rw [values, List.getElem?_map, atw]; rfl)
     obtain ⟨taken, content⟩ := construct_taken (a := a) (prior := held) row.laws row.wellFormed one (typed ty declared)
       fun v holds covers => listed_values _ _ fn.results _ ws (by omega) (by omega) fun i x w atx atw =>
         slot i x atx _ (inside i (.owned w) (by rw [values, List.getElem?_map, atw]; rfl)) v holds covers
