@@ -226,6 +226,75 @@ theorem typed_put (laws : StateLaws σ) {S T : State σ} (wf : S.WellFormed = tr
     exact referent_put laws al.aligned settled.places there led put spared (part tg g el settled there spared)
   · exact new h t ty
 
+/-- A direct write can give its new version a known reference only
+by assigning a whole binding. The assigned value comes from the earlier
+acts and the write is outside every place it refers to. -/
+theorem typed_write (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = true)
+    {made : List String} {root ver : String} {path : SPath} {wk : WriteKind}
+    (formed : (Act.write root path wk ver).formedIn S = true) (coded : wk ≠ .effect)
+    (kept : ActKept S made (.write root path wk ver))
+    {v w : SValuation} {a b : ArrivalAt σ} (cover : CoversUnder σ S a v)
+    {A : Place → σ.Ty → Prop} (al : Alive σ S v a A)
+    (tracked : ∀ x ∈ made, Tracked σ S v a.store A x) (was : TypedWith S v a made)
+    (taken : ActTaken σ S v a b (.write root path wk ver))
+    (output : ActOutput S (.write root path wk ver) v w)
+    (part : ∀ p y tp, placeUnder σ S v root path = some p → WriteGives S (evalAll σ v S) y wk →
+      a.store.put p y = some b.store → Reached σ a.store A p tp →
+      ∀ tg h ty, Settled σ S v a.store A tg h ty → ReferentThere σ a.store ty h →
+        Spares p y (some h) → Replaces (σ := σ) a.store p y tp h ty) :
+    TypedWith (S.perform (.write root path wk ver)) w b (madeNext S made (.write root path wk ver)) := by
+  have well := wellFormed_iff.1 wf
+  obtain ⟨adds, after⟩ := perform_addsWF laws well _ formed
+  obtain ⟨p, y, valid, under, gives, put, same, attr, apart, _, hist, alike⟩ := taken
+  obtain ⟨tp, led⟩ := write_led wf al cover formed valid under attr alike
+  refine ⟨typed_put laws wf after.wellFormed adds.nodes output.1 cover same al was.1 led put apart
+    (gone_of_gives coded gives) hist (part p y tp under gives put led) ?_, fun _ h => nomatch h⟩
+  simp only [Act.formedIn, Bool.and_eq_true] at formed
+  obtain ⟨⟨⟨⟨⟨fresh, project⟩, reads⟩, types⟩, _⟩, _⟩ := formed
+  obtain ⟨old, hr⟩ : ∃ old, S.rootVer root = some old := by
+    cases hr : S.rootVer root with
+    | some old => exact ⟨old, rfl⟩
+    | none => simp [State.capturePath, State.versionType, hr] at project
+  obtain ⟨ty, ht⟩ := Writes.version_typed well hr
+  obtain ⟨k, shape, kind⟩ := write_kind (ver := ver) hr ht (path.canonical S.canon) (S.canonWrite wk)
+  have shape : S.perform (.write root path wk ver) = (S.addNode ver (.ver k) ty).setRoot root ver := shape
+  have node : (S.perform (.write root path wk ver)).node? ver = some ⟨ver, .ver k, ty⟩ := by
+    rw [shape]
+    exact addNode_node?_self S ver _ ty (fresh_name fresh).new
+  intro r name mem
+  rw [shape] at mem
+  have roots := Iterations.setRoot_mem mem
+  rw [addNode_roots] at roots
+  rcases roots with eq | other
+  · obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+    right
+    intro h t el content typed ref known
+    have eqType : ty = t := Option.some.inj ((Extend.tyOf_of_node? node).symm.trans typed)
+    subst t
+    rcases kind with ⟨nil, z, value, rfl⟩ | nothing
+    · have empty := canonical_nil nil
+      subst path
+      cases wk with
+      | effect | consumed => cases value
+      | value x =>
+        obtain rfl : S.canon x = z := WriteKind.value.inj value
+        have has := has_of_isVal (canonWrite_reads reads (S.canon x) rfl)
+        have typeX := write_value_type laws wf (x := x) hr ht types
+        have refers : (σ.referent ty).isSome = true := by rw [ref]; rfl
+        have asks := kept.puts tracked typeX refers
+        have before := kept.binds x rfl (by rw [typeX]; exact refers)
+        rw [Writes.content_node after w node rfl, content_kept wf after.wellFormed adds.nodes output.1 has] at content
+        rw [(passes_on after.wellFormed (node?_mem node).1 (.inr (.inl rfl))).2,
+          known_in wf after.wellFormed adds.nodes has] at known
+        obtain ⟨tg, one, settled⟩ := asks.tracked h ty el content typeX ref known
+        have outside := asks.outside wf cover al hr ht refers under apart has one settled
+        refine referent_move (was.2 _ before h ty el content typeX ref known) ?_
+        intro q mem z at_ ok
+        have off := FormalsApart.apart_of_root (outside q.1 (.inr (places_held mem))).symm
+        exact ⟨z, (ownedAt_put put off).trans at_, ok⟩
+    · exact Bool.noConfusion (known.symm.trans (unknown_of_kind after.wellFormed (node?_mem node).1 nothing))
+  · exact .inl other
+
 /-- Through a reference every changed version is conditional and hence
 has no known place. The remaining bindings use the same history argument
 as for direct writes. -/

@@ -60,6 +60,23 @@ theorem divided (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) 
   · exact tracked_ref laws wS cover al (valid held) held h t ty content typed refers known
   · exact tracked _ mem h t ty content typed refers known
 
+theorem ActKept.puts {S : State σ} {made : List String} {root x ver : String} {place : SPath}
+    (kept : ActKept S made (.write root place (.value x) ver)) {u : SValuation} {s : Store}
+    {A : Place → σ.Ty → Prop} (tracked : ∀ y ∈ made, Tracked σ S u s A y)
+    {t : σ.Ty} (typed : S.tyOf (S.canon x) = some t) (refers : (σ.referent t).isSome = true) :
+    Puts σ S u s A root place x := by
+  have isRef : ((S.tyOf (S.canon x)).bind σ.referent).isSome = true := by rw [typed]; exact refers
+  have whole : (((S.tyOf (S.canon x)).bind σ.referent).isNone ||
+      place.isEmpty && ((S.formal? root).isNone && (referentBinding root).isNone) &&
+        (S.targetsOf S.nodes.length x).all (·.root != root)) = true := kept.whole
+  have whole := (Bool.or_eq_true_iff.1 whole).resolve_left fun no => by
+    rw [Option.isNone_iff_eq_none.1 no] at isRef
+    cases isRef
+  rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at whole
+  exact ⟨List.isEmpty_iff.1 whole.1.1, Option.isNone_iff_eq_none.1 whole.1.2.1,
+    Option.isNone_iff_eq_none.1 whole.1.2.2,
+    fun t mem => bne_iff_ne.1 (List.all_eq_true.1 whole.2 t mem), tracked _ (kept.binds x rfl isRef)⟩
+
 /-- An act leaves the references it does not end settled, and settles the one it makes. -/
 theorem act_alive (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {made : List String} {act : Act σ}
     (formed : act.formedIn S = true) (coded : Coded S act) (kept : ActKept S made act) {u w : SValuation}
@@ -90,17 +107,7 @@ theorem act_alive (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true
   | write root place wk ver =>
     refine none_ rfl (alive_write laws wS formed coded cover al taken output coverT fun x t eq typed refers => ?_)
     subst eq
-    have isRef : ((S.tyOf (S.canon x)).bind σ.referent).isSome = true := by rw [typed]; exact refers
-    have whole : (((S.tyOf (S.canon x)).bind σ.referent).isNone ||
-        place.isEmpty && ((S.formal? root).isNone && (referentBinding root).isNone) &&
-          (S.targetsOf S.nodes.length x).all (·.root != root)) = true := kept.whole
-    have whole := (Bool.or_eq_true_iff.1 whole).resolve_left fun no => by
-      rw [Option.isNone_iff_eq_none.1 no] at isRef
-      cases isRef
-    rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at whole
-    exact ⟨List.isEmpty_iff.1 whole.1.1, Option.isNone_iff_eq_none.1 whole.1.2.1,
-      Option.isNone_iff_eq_none.1 whole.1.2.2,
-      fun t mem => bne_iff_ne.1 (List.all_eq_true.1 whole.2 t mem), tracked _ (kept.binds x rfl isRef)⟩
+    exact kept.puts tracked typed refers
   | through ref place wk ver => exact none_ rfl (alive_through laws wS formed coded cover al taken output coverT)
   | declare x root y ver =>
     exact none_ rfl (alive_declare laws wS formed cover al taken output coverT
