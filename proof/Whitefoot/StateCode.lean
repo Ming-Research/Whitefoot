@@ -458,14 +458,15 @@ def selectorPlaces {Ty : Type} (tc : TypeCells Ty) (s : Store) (base : Place) (t
   | _ => none
 
 /-- The run a single selector captures. Its indices are local to that
-formation. -/
+formation. It depends on the key sets of the run it is a part of, and
+otherwise on `keys`, those the place itself is reached with. -/
 def selectionAt {Ty : Type} (tc : TypeCells Ty) (s : Store) (base : Place)
-    (ty : Ty) (get : String → Option Held) (selector : Capture) : Option Held :=
+    (ty : Ty) (get : String → Option Held) (selector : Capture) (keys : List Place := []) : Option Held :=
   match selectorPlaces tc s base ty get selector with
   | some (.elems b es) =>
     some (.range b es (match selector with
       | .interval _ _ _ (some parent) => ((get parent).map Held.selectors).getD []
-      | _ => []))
+      | _ => keys))
   | _ => none
 
 /-- The run of the elements from the offset `lo` up to `hi` of what the
@@ -603,6 +604,12 @@ def rootSource {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (root : St
     guard (σ.refValid a.history binding.root)
     a.capture d
 
+/-- The key sets a reference formed of a root's place depends on: those of the
+reference the root's paths are selected through, and none for an ordinary root,
+which no reference leads to [REF-2]. -/
+def rootKeys {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (root : String) : List Place :=
+  ((rootSource st a root).map Held.selectors).getD []
+
 /-- The place a run's selector applies to at an arrival: the root's, or the one
 the path selects from what the root's paths are selected through. -/
 def runBase (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (ver : String) (p : Place)
@@ -629,7 +636,7 @@ def rangeAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt 
   if !selector.parent?.all (validReferenceSource st a memo · true) then return false
   let some source := rootSource st a root | return false
   let some b := runBase σ st v a ver p source path | return false
-  let some h := selectionAt tc a.store b baseTy (contentIn memo) selector
+  let some h := selectionAt tc a.store b baseTy (contentIn memo) selector source.selectors
     | return false
   let some (.inr n) := derefStep h .len | return false
   let f := frameOf σ st memo a.entry a.store a.history
@@ -918,12 +925,16 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
     a' = a ∧ NewNodesTaken σ st v (.form name root path ty extent) ∧
       formalValid st a root = true ∧ extentAt σ st v a root path ty extent = true ∧
       (extent.isNone || st.versionRead root path ||
-        independentRead σ st v a (st.formationTarget name) root path) = true
+        independentRead σ st v a (st.formationTarget name) root path) = true ∧
+      (contentIn (evalAll σ v (st.perform (.form name root path ty extent))) name).map Held.selectors =
+        some (rootKeys st a root)
   | .refPart name ref path ty =>
     a' = a ∧ NewNodesTaken σ st v (.refPart name ref path ty) ∧
       referenceValid st a v ref = true ∧
       ∃ t p, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
-        throughPlace σ st v a.store ref t path = some p
+        throughPlace σ st v a.store ref t path = some p ∧
+        (contentIn (evalAll σ v (st.perform (.refPart name ref path ty))) name).map Held.selectors =
+          (contentIn (evalAll σ v st) (st.canon ref)).map Held.selectors
   | .slice name len ref mode lo hi ty e =>
     a' = a ∧ NewNodesTaken σ st v (.slice name len ref mode lo hi ty e) ∧
       sliceAt σ st v a name ref mode lo hi ty (st.canonTerm e) = true ∧
