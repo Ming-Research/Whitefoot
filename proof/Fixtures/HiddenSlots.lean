@@ -29,8 +29,10 @@ structure Found where
 
 /-- The machines of a run whose point has hidden slots, with the content of
 each slot as `change` gives it, and the number of results a slot comes with as
-`count` gives it. -/
-def found (prm : RowParams) (text : String) (change : Held → Held) (count : Nat → Nat := id) : List Found :=
+`count` gives it. The slots and the state are those of the point `as` gives for
+the machine's. -/
+def found (prm : RowParams) (text : String) (change : Held → Held) (count : Nat → Nat := id)
+    (as : SourcePt → SourcePt := id) : List Found :=
   (treeOf text).toList.flatMap fun tree =>
     let c := symOf tree none prm
     let code : SourceCode := { source := readSource tree, params := prm }
@@ -38,10 +40,11 @@ def found (prm : RowParams) (text : String) (change : Held → Held) (count : Na
       { src := readSource tree, sym := c, derives := srcDerives, hist := fun _ => (), referent := referentBinding }
     (RowActsInstances.Destructuring.carried code F).filterMap fun k => do
       let f ← StatementInstances.atPoint k.prev
-      let slots := (hiddenSlots prm (declaredParams tree none) (readSource tree) c (Code.rowAt code f.point f.act) f.point f.act).map
+      let point := as f.point
+      let slots := (hiddenSlots prm (declaredParams tree none) (readSource tree) c (Code.rowAt code point f.act) point f.act).map
         fun (slot, x, part) => (slot, x, part.map fun (i, n) => (i, count n))
       guard (!slots.isEmpty)
-      let st ← stateAt c srcDerives (SPt.of f.point)
+      let st ← stateAt c srcDerives (SPt.of point)
       let a := arrivalRead (sourceStateSettingOf (typeDeclsOf tree)) F.hist F.referent (some k.records) [] f k.prev
       let v := witnessValuation F.src a f.act f.point ((k.wits.lookup f.act).getD { last := f.point })
       let place := fun (slot : String) => Place.binding f.act slot
@@ -51,7 +54,7 @@ def found (prm : RowParams) (text : String) (change : Held → Held) (count : Na
         | none => s) a.store
       let a' := { a with store }
       return {
-        pos := f.point.pos, phase := f.point.phase, slots
+        pos := point.pos, phase := point.phase, slots
         full := (slots.map (·.1)).filter fun slot => (store.get? (place slot)).isSome
         covered := StatementInstances.coversB st a' v
         agree := slotsAgree (sourceStateSettingOf (typeDeclsOf tree)) st v a' f.act slots }
