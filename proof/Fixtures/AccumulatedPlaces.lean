@@ -512,10 +512,4 @@ def joinsAbsent : Bool :=
   unless seesCopy true do throw <| IO.userError "a disjoint read sees the member's copy"
   unless joinsAbsent do throw <| IO.userError "the join of a nonexistent single cell must stop"
 
-#eval show IO Unit from do
-  let problems := accepted.filterMap Accepted.problem ++ refused.filterMap Refused.problem ++
-    accepted.flatMap Accepted.runs ++
-    (if binderChanged then [] else ["a temporary kept across a change of the loop binder"])
-  unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
-
 end AccumulatedPlaces

@@ -90,6 +90,7 @@ import Fixtures.OverlapArguments
 import Fixtures.MemberProbe
 import Fixtures.AccumulatedForms
 import Fixtures.AccumulatedPlaces
+import Fixtures.AccumulatedPlacesTesting
 import Fixtures.CalleeCover
 import Fixtures.CellControls
 import Fixtures.StatementCover
