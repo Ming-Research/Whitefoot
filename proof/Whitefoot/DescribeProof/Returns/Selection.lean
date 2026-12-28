@@ -233,6 +233,7 @@ theorem supplied_table {R : Reader} {w : Witness R} {permits : HostPermits} {src
       live, ret.running, pending, mode, stack⟩
   obtain ⟨m₀, s₀, st₀, f₀, fn, sig, ty, written, inst⟩ := entry.entries s under f runs outside
   obtain ⟨store, evs, ran, rfl⟩ := ret.row
+  rw [Machine.afterRow_store]
   exact ⟨m₀, s₀, st₀, f₀, fn, sig, ty, written,
     inst, h.tableRows _ _ _ _ _ _ _ _ _ _ _ _ inst store evs rs ran⟩
 
