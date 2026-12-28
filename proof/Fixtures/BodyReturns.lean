@@ -94,6 +94,15 @@ def leadAlike (held : List Held) (t u : Store) : Bool :=
 def namedB (info : CallInfo σ) (result : RootEntry σ.toRelSetting) : Bool :=
   result.name == info.contract.result && σ.sameTy result.ty info.resultTy
 
+/-- `StoreKept.call`, decided where its clauses read names alone: a clause that
+reads a name the frame of the return does not have leaves its premise false,
+and else `CallReturned` holds. -/
+def callB (st : State σ) (info : CallInfo σ) (v : SValuation) (a a' : ArrivalAt σ)
+    (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting) : Bool :=
+  (info.returnClauses.any fun c => c.1.readUses.any fun u => u.selection.isNone &&
+      !readHolds σ.toRelSetting (returnFrame σ params result a.store a'.store a'.history) (.name u.root)) ||
+    EntryReturnInstances.returnedB st info v a a' params result
+
 /-- The frame's entries of the parameters of a call that activation `act` of the
 callee runs, each with what its argument evaluates to. -/
 def paramsOf (st : State σ) (info : CallInfo σ) (v : SValuation) (act : ActId) : List (RootEntry σ.toRelSetting) :=
@@ -119,8 +128,8 @@ end Checks
   and `through` where those lead that a clause reads through, `clauses` being
   their names.
 - `kept`: `BodyKept.kept`.
-- `stored`: what `StoreKept.call` asks of the result and the two stores, by
-  `CallReturned`.
+- `stored`: `StoreKept.call`, by `callB`, which refuses a clause that reads
+  through a reference.
 - `named`: `BodyKept.named`. -/
 structure Seen where
   pos : SPos
@@ -203,7 +212,7 @@ def seen (text : String) (after : ActId → Store → Store := fun _ s => s)
         reads := leadAlike (held refs) s2 atEnd.store
         through := leadAlike (held through) s2 atEnd.store
         kept := keptB [] strand.holding h.act atEnd.store (s2.emptied (emptied empty))
-        stored := EntryReturnInstances.returnedB st info v1 a1 a2 (paramsOf st info v1 h.act) result
+        stored := callB st info v1 a1 a2 (paramsOf st info v1 h.act) result
         named := namedB info result }
 
 def tokenDecl := "nocopy struct Token {\n  number: u64;\n  mark: u64;\n}\n\n" ++
@@ -239,7 +248,7 @@ def movedField : String := program holderDecl ["  let k = 7_u64;",
 
 #eval StartedArguments.expect "`movedField`" (seen movedField) [
   { pos := [3], empty := [⟨other (binderName "p" [2]), [1]⟩], slots := [], clauses := ["q"], settled := false,
-    reads := false, through := true, kept := true }]
+    reads := false, through := true, kept := true, stored := false }]
 
 /-! ### A copied target, and one behind a reference -/
 
@@ -294,7 +303,7 @@ def altered (x : String) (act : ActId) (s : Store) : Store :=
 
 /-- What is seen of the join of a started call that a binding takes.
 
-- `kept`: the store and the history of `StoreKept`, by `CallReturned`.
+- `kept`: the store and the history of `StoreKept`, by `callB`.
 - `child`, `alone`, `into`, `returned`: what `JoinKept` adds: the strand waited
   for is a child of the caller's frame, it returned from its only frame, its
   result goes to the join's destination, and the result is what it returned.
@@ -368,7 +377,7 @@ def joins (text : String) (value : Owned → Owned := id) (rename : String → S
         { name := rename info.contract.result, root := .binding g.act info.contract.result,
           held := .owned (value (packResults rs)), ty := if retype then σ.truth else info.resultTy }
       return {
-        kept := EntryReturnInstances.returnedB st info v a a params result
+        kept := callB st info v a a params result
         child := g.children.contains t
         alone := under.frames.length == 1
         into := under.resultTo == some dest
@@ -389,7 +398,7 @@ def joins (text : String) (value : Owned → Owned := id) (rename : String → S
 -- Another value than the one returned: `StoreKept` does not tell it, and `JoinKept` does.
 #eval StartedArguments.expect "the join of `assigned`, another result"
   (joins StartedArguments.assigned (value := fun _ => .int 8 false 9)) [{ Joined.all with returned := false }]
--- Another name or another type of the result, which no clause of the callee reads.
+-- Another type of the result, and another name, which leaves the clause that reads the result nothing to read.
 #eval StartedArguments.expect "the join of `assigned`, a result of another name"
   (joins StartedArguments.assigned (rename := (· ++ "_"))) [{ Joined.all with declared := false }]
 #eval StartedArguments.expect "the join of `assigned`, a result of another type"
