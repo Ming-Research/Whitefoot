@@ -24,7 +24,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : 
 
 /-- A root a lower part of a reached stack types has that type in the whole
 stack. -/
-theorem taller_types (reach : R.Reached m) (mem : st ∈ m.strands) (suf : frames <:+ st.frames) {r : Root}
+theorem taller_types {K : Machine P → Prop} (reach : R.ReachedWith K m) (mem : st ∈ m.strands) (suf : frames <:+ st.frames) {r : Root}
     (typed : ∃ T, R.rootTy frames m.store r = some T) :
     R.rootTy st.frames m.store r = R.rootTy frames m.store r := by
   obtain ⟨T, typed⟩ := typed
@@ -32,7 +32,7 @@ theorem taller_types (reach : R.Reached m) (mem : st ∈ m.strands) (suf : frame
   exact WaitingKept.root_suffix reach mem suf typed
 
 /-- A frame keeps its shared targets in a taller reached stack. -/
-theorem taller (reach : R.Reached m) (mem : st ∈ m.strands) (suf : frames <:+ st.frames)
+theorem taller {K : Machine P → Prop} (reach : R.ReachedWith K m) (mem : st ∈ m.strands) (suf : frames <:+ st.frames)
     (wf : rangesWellFormed m.store = true) (keeps : Keeps R v m.store frames g) :
     Keeps R v m.store st.frames g :=
   keeps.kept reach wf (.of_same fun _ => rfl) (fun _ _ => rfl) fun _ _ typed => taller_types reach mem suf typed

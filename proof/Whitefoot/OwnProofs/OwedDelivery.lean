@@ -116,7 +116,7 @@ theorem lands {d : Place} {tail : List Pending} (h : R.StepFrom m s st m')
     | frozen => exact id
     | word => exact id
     | shared =>
-      refine ConsumeKeeps.life_unheld h.next_reached.statementsLive ends (by rw [eq]; rfl) strands (fun same => ?_)
+      refine ConsumeKeeps.life_unheld h.next_live ends (by rw [eq]; rfl) strands (fun same => ?_)
         (List.mem_of_find?_eq_some hy)
       have here : y = st := Hold.strand_eq_of_id reach (List.mem_of_find?_eq_some hy) mem same
       subst here

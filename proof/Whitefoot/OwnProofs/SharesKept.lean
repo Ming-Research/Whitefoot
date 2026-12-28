@@ -552,7 +552,7 @@ theorem rootTy_same (same : ∀ g ∈ frames, ∀ n, w.root? (.binding g.act n) 
 
 /-- A frame keeps its shared targets where the store changes at no root its
 references name, and the root types at no typed one. -/
-theorem Keeps.kept (reach : R.Reached m) (wf : rangesWellFormed u = true) (refs : RefsKept u w g.act)
+theorem Keeps.kept {K : Machine P → Prop} (reach : R.ReachedWith K m) (wf : rangesWellFormed u = true) (refs : RefsKept u w g.act)
     (same : ∀ r, Named R u g r → w.root? r = u.root? r)
     (types : ∀ r, Named R u g r → (∃ T, R.rootTy frames u r = some T) → R.rootTy frames' w r = R.rootTy frames u r)
     (keeps : Keeps R v u frames g) : Keeps R v w frames' g := by

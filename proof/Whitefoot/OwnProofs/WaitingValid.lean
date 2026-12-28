@@ -239,7 +239,7 @@ private theorem owed_keeps (h : R.StepFrom m s st m') {p : Pending} {tail : List
       have sid : st.id = s := ExitOthers.strand_id found
       have apart : o' ≠ o := by
         rintro rfl
-        refine ConsumeKeeps.life_untouched h.next_reached.statementsLive ended (by rw [eq]; rfl)
+        refine ConsumeKeeps.life_untouched h.next_live ended (by rw [eq]; rfl)
           (st' := { st with steps := st.steps + 1, pending := pend ++ tail }) (by rw [eq, ← strands]; rfl)
           (fun same => ?_) mem (.inr (by rw [mode]; simp [Mode.begun, Atomic.held]))
         obtain rfl := self (by rw [own]; exact same.trans sid)
@@ -665,7 +665,7 @@ private theorem run_valid (reach : R.Reached m) (run : R.AgreedRun m) : Valid R 
       have taken : stepBy R.code R.env m s = some m' := step
       obtain ⟨_, _, next, _⟩ := ConsumeKeeps.stepBy_commit taken
       obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape next
-      exact step_valid ⟨here, run.agree, found, taken, run.share, run, reach.entryNodes, reach.2.2.2.2⟩ (old here)
+      exact step_valid ⟨here, run.agree, found, taken, run.share, run, reach.entryNodes, reach.statementsLive⟩ (old here)
     | host s => exact production_valid here run.agree.1 step (old here)
     | terminate =>
       obtain ⟨status, _, _, strands, _, _, _, grows⟩ := stepAt_terminate step

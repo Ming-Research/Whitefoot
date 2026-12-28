@@ -1253,21 +1253,24 @@ theorem AgreedRun.fits {R : Realized C P Ty} {m : Machine P} (h : R.AgreedRun m)
   | step _ _ _ _ _ fits => exact fits.1
 
 /-- A step of strand `s`, which is `st`, from a reached machine at which both
-invariants hold, as at every machine before it (`AgreedRun`), to `m'`, on the
-way to which the machines have the facts about shared objects (`PassedFacts`),
-as on the way to `m`. -/
+invariants hold, as at every machine before it (`AgreedRun`). The destination
+needs only its entry witnesses and liveness, independent of its outgoing row. -/
 def StepFrom (R : Realized C P Ty) (m : Machine P) (s : StrandId) (st : Strand P) (m' : Machine P) : Prop :=
   R.Reached m ∧ R.AllAgree m ∧ m.strand? s = some st ∧ stepBy R.code R.env m s = some m' ∧ R.AllShare m ∧
-    R.AgreedRun m ∧ R.EntryNodes m' ∧ PassedFacts R.code R.env R.tc R.pr R.prog R.nodeOf m'
+    R.AgreedRun m ∧ R.EntryNodes m' ∧ m'.statementsLive
 
 theorem StepFrom.entryNodes {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
     (h : R.StepFrom m s st m') : R.EntryNodes m' :=
   h.2.2.2.2.2.2.1
 
-/-- A step leads to a reached machine. -/
+theorem StepFrom.next_live {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+    (h : R.StepFrom m s st m') : m'.statementsLive :=
+  h.2.2.2.2.2.2.2
+
+/-- Structural facts do not need the next row's machine facts. -/
 theorem StepFrom.next_reached {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
-    (h : R.StepFrom m s st m') : R.Reached m' :=
-  ⟨h.1.1, h.1.2.1, Reaches.tail (s := StepSource.strand s) h.1.2.2.1 h.2.2.2.1, h.1.2.2.2.1, h.2.2.2.2.2.2.2⟩
+    (h : R.StepFrom m s st m') : R.ReachedWith (fun _ => True) m' :=
+  ⟨h.1.1, h.1.2.1, Reaches.tail (s := StepSource.strand s) h.1.2.2.1 h.2.2.2.1, h.1.2.2.2.1, fun _ _ _ => trivial⟩
 
 /-- The running frame of a machine at which `AllShare` holds has a map under
 which it and the state on entry to its node share what they name. -/
@@ -3302,7 +3305,7 @@ caller with the types it gave (`Realized.CallerFit`). -/
 def StepsKeepStates : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P)
     (src : StepSource),
-    R.Reached m → R.Reached m' → R.AgreedRun m → stepAt R.code R.env m src = some m' →
+    R.Reached m → (R.EntryNodes m' ∧ m'.statementsLive) → R.AgreedRun m → stepAt R.code R.env m src = some m' →
     R.OpenFit m' ∧ R.CallerFit m'
 
 /-! ## The obligations of the second invariant, one per kind of step
@@ -3495,16 +3498,9 @@ def AtomicEndStepShares : Prop :=
 
 /-! ## The induction -/
 
-/-- Both invariants hold of every machine of a realized run and of every
-machine before it (`Realized.AgreedRun`), by induction on the run from its
-start: each step is of one kind, and that kind's two
-obligations keep them, each strand step's given both at the step's machine
-(`Realized.StepFrom`), with the run so far. A step of the host is `HostStepsAgree`'s and
-`HostStepsShare`'s, and the resume of a strand that waited on the host
-`HostResumeAgrees`'s and `HostResumeShares`'s. A row step's control is one a
-realized step ends with, or one that starts or joins a strand, shares or closes a
-handle, or begins or completes an atomic statement (`stepRealizes_controls`). -/
-theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
+/-- Preserve both invariants on one transition. The destination supplies
+only the structural entry witnesses and liveness of held objects. -/
+theorem agreedRun_step_of_obligations (hOwed : OwedStepAgrees)
     (hGoto : GotoStepAgrees) (hExit : ScopeExitStepAgrees) (hCreate : CreateStepAgrees)
     (hCall : CallEntryAgrees) (hTail : TailStepAgrees) (hRet : ReturnAgrees) (hOther : OtherStepsAgree)
     (hStartStep : StartStepAgrees) (hJoinStep : JoinStepAgrees) (hShareStep : ShareStepAgrees)
@@ -3512,19 +3508,16 @@ theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
     (hBeginStep : AtomicBeginStepAgrees) (hEndStep : AtomicEndStepAgrees) (hHost : HostStepsAgree)
     (hInput : InputStepAgrees) (hEnd : EndExecutionStepAgrees) (hCallHost : HostCallStepAgrees)
     (hResume : HostResumeAgrees)
-    (sStart : StartShares) (sOwed : OwedStepShares) (sGoto : GotoStepShares)
+    (sOwed : OwedStepShares) (sGoto : GotoStepShares)
     (sExit : ScopeExitStepShares) (sCreate : CreateStepShares) (sCall : CallEntryShares)
     (sTail : TailStepShares) (sRet : ReturnShares) (sOther : OtherStepsShare) (sStartStep : StartStepShares)
     (sJoinStep : JoinStepShares) (sShareStep : ShareStepShares) (sCloseStep : CloseStepShares) (sBeginStep : AtomicBeginStepShares)
     (sEndStep : AtomicEndStepShares) (sHost : HostStepsShare)
     (sInput : InputStepShares) (sEnd : EndExecutionStepShares) (sCallHost : HostCallStepShares)
     (sResume : HostResumeShares) (hStates : StepsKeepStates)
-    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P)
-    (hp : R.Reached m) : R.AgreedRun m := by
-  have hreal := hp.1
-  have first : R.Reached (Machine.start R.code) := hp.earlier (.refl _) hp.2.2.1
-  refine hp.invariant (fun m => R.AgreedRun m) (.start (hStart C P Ty R first) (sStart C P Ty R first)) ?_
-  intro m₁ m₂ src hreached hafter history hstep
+    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m₁ m₂ : Machine P) (src : StepSource)
+    (hreached : R.Reached m₁) (hafter : R.EntryNodes m₂ ∧ m₂.statementsLive) (history : R.AgreedRun m₁)
+    (hstep : stepAt R.code R.env m₁ src = some m₂) : R.AgreedRun m₂ := by
   have hr := hreached.2.2.1
   have hq : R.AllAgree m₁ ∧ R.AllShare m₁ := ⟨history.agree, history.share⟩
   suffices both : R.AllAgree m₂ ∧ R.AllShare m₂ from
@@ -3542,7 +3535,7 @@ theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
     obtain ⟨hend, ⟨st, hs, _⟩, _⟩ := stepStrand_next_shape hn
     have hfrom : R.StepFrom m₁ s st m₂ := by
       unfold Realized.StepFrom
-      exact ⟨hreached, hq.1, hs, hstep, hq.2, history, hafter.entryNodes, hafter.2.2.2.2⟩
+      exact ⟨hreached, hq.1, hs, hstep, hq.2, history, hafter⟩
     by_cases hpend : st.pending = []
     · by_cases hrow : st.mode = .run ∧ ∃ f callers store evs ctl, st.frames = f :: callers ∧
           R.result m₁ st f = .ok store evs ctl
@@ -3550,7 +3543,7 @@ theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
         have hrun : RunningFrame R.code R.env m₁ s st f := by
           unfold RunningFrame
           exact ⟨hr, hend, hs, hpend, hmode, callers, hfr⟩
-        obtain ⟨fn, j, _, hrz⟩ := realizes_at hreal hrun
+        obtain ⟨fn, j, _, hrz⟩ := realizes_at hreached.1 hrun
         have hres' := hres
         unfold Realized.result at hres'
         rw [hres'] at hrz
@@ -3612,6 +3605,43 @@ theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
         · exact ⟨hOther C P Ty R m₁ m₂ s st hfrom hpend hrow host,
             sOther C P Ty R m₁ m₂ s st hfrom hpend hrow host⟩
     · exact ⟨hOwed C P Ty R m₁ m₂ s st hfrom hpend, sOwed C P Ty R m₁ m₂ s st hfrom hpend⟩
+
+/-- Both invariants hold of every machine of a realized run and of every
+machine before it (`Realized.AgreedRun`), by induction on the run from its
+start: each step is of one kind, and that kind's two
+obligations keep them, each strand step's given both at the step's machine
+(`Realized.StepFrom`), with the run so far. A step of the host is `HostStepsAgree`'s and
+`HostStepsShare`'s, and the resume of a strand that waited on the host
+`HostResumeAgrees`'s and `HostResumeShares`'s. A row step's control is one a
+realized step ends with, or one that starts or joins a strand, shares or closes a
+handle, or begins or completes an atomic statement (`stepRealizes_controls`). -/
+theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
+    (hGoto : GotoStepAgrees) (hExit : ScopeExitStepAgrees) (hCreate : CreateStepAgrees)
+    (hCall : CallEntryAgrees) (hTail : TailStepAgrees) (hRet : ReturnAgrees) (hOther : OtherStepsAgree)
+    (hStartStep : StartStepAgrees) (hJoinStep : JoinStepAgrees) (hShareStep : ShareStepAgrees)
+    (hCloseStep : CloseStepAgrees)
+    (hBeginStep : AtomicBeginStepAgrees) (hEndStep : AtomicEndStepAgrees) (hHost : HostStepsAgree)
+    (hInput : InputStepAgrees) (hEnd : EndExecutionStepAgrees) (hCallHost : HostCallStepAgrees)
+    (hResume : HostResumeAgrees)
+    (sStart : StartShares) (sOwed : OwedStepShares) (sGoto : GotoStepShares)
+    (sExit : ScopeExitStepShares) (sCreate : CreateStepShares) (sCall : CallEntryShares)
+    (sTail : TailStepShares) (sRet : ReturnShares) (sOther : OtherStepsShare) (sStartStep : StartStepShares)
+    (sJoinStep : JoinStepShares) (sShareStep : ShareStepShares) (sCloseStep : CloseStepShares) (sBeginStep : AtomicBeginStepShares)
+    (sEndStep : AtomicEndStepShares) (sHost : HostStepsShare)
+    (sInput : InputStepShares) (sEnd : EndExecutionStepShares) (sCallHost : HostCallStepShares)
+    (sResume : HostResumeShares) (hStates : StepsKeepStates)
+    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P)
+    (hp : R.Reached m) : R.AgreedRun m := by
+  have first : R.Reached (Machine.start R.code) := hp.earlier (.refl _) hp.2.2.1
+  refine hp.invariant (fun m => R.AgreedRun m) (.start (hStart C P Ty R first) (sStart C P Ty R first)) ?_
+  intro m₁ m₂ src hreached hafter history hstep
+  exact agreedRun_step_of_obligations
+    hOwed hGoto hExit hCreate hCall hTail hRet hOther
+    hStartStep hJoinStep hShareStep hCloseStep hBeginStep hEndStep hHost hInput
+    hEnd hCallHost hResume sOwed sGoto sExit sCreate sCall
+    sTail sRet sOther sStartStep sJoinStep sShareStep sCloseStep sBeginStep
+    sEndStep sHost sInput sEnd sCallHost sResume hStates
+    R m₁ m₂ src hreached ⟨hafter.entryNodes, hafter.statementsLive⟩ history hstep
 
 /-- The reachable-machine result also gives the statement over runs,
 whose extra trace premises the induction does not need. -/

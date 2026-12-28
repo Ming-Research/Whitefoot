@@ -644,7 +644,7 @@ theorem binder_type (reach : R.Reached m) (mem : st ∈ m.strands) (hfr : st.fra
 /-- A guard that takes effect opens the statement at the block it goes on to,
 whose binding names the object the strand then holds. -/
 theorem effect_saved (reach : R.Reached m) (live : m.ended = none) (hs : m.strand? s = some st) {g : Frame P}
-    {rest : List (Frame P)} (hfr : st.frames = g :: rest) (reached : R.Reached m') (ended : m'.ended = none)
+    {rest : List (Frame P)} (hfr : st.frames = g :: rest) (reached : R.ReachedWith (fun _ => True) m') (ended : m'.ended = none)
     {X : Strand P} (own : m'.strand? s = some X) {next : P} (stack : X.frames = { g with point := next } :: rest)
     {o : ObjId} (holding : X.holding = [o]) (stored : m'.store = m.store) {fn j k : Nat} {b : Body Ty}
     {node : Node Ty} (point : R.nodeOf g.point = some (fn, j)) (body : R.prog[fn]? = some b)

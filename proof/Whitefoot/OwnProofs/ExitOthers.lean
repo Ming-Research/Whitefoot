@@ -215,7 +215,7 @@ open StrandLocal ExitSeparate
 
 /-- A strand reads each place a frame of it saved for its return. -/
 theorem ExitOthers.dests_readable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
-    {m : Machine P} {t : StrandId} {other : Strand P} (states : StateRootsHeld) (reach : R.Reached m)
+    {m : Machine P} {t : StrandId} {other : Strand P} (states : StateRootsHeld) {K : Machine P → Prop} (reach : R.ReachedWith K m)
     (live : m.ended = none) (found : m.strand? t = some other) :
     ∀ above ∈ other.frames, ∀ d ∈ above.dests, Readable t other.holding d.root := by
   intro above here d saved

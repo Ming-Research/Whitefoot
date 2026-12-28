@@ -100,8 +100,42 @@ private def beforeBegin := firstCaseAfter 5 (Machine.start firstCaseCode)
 example : ((beforeBegin.strand? []).bind (beginCapture firstCaseCode beforeBegin)).isSome = true := by
   decide +kernel
 
-example : (firstCaseRun firstCaseEnv).AgreedRun beforeBegin := by
-  apply allAgree_of_agreeing returnAgrees
+private abbrev full := firstCaseRun firstCaseEnv
+
+private def beforeStart := firstCaseAfter 4 (Machine.start firstCaseCode)
+
+private theorem reachedStart : Reaches full.code full.env (Machine.start full.code) beforeStart := by
+  let atStep := fun n => firstCaseAfter n (Machine.start firstCaseCode)
+  have one : Reaches full.code full.env (Machine.start full.code) (atStep 1) :=
+    Reaches.tail (s := .strand []) (.refl _) (by rfl)
+  have two : Reaches full.code full.env (Machine.start full.code) (atStep 2) :=
+    one.tail (s := .strand []) (by rfl)
+  have three : Reaches full.code full.env (Machine.start full.code) (atStep 3) :=
+    two.tail (s := .strand []) (by rfl)
+  exact three.tail (s := .strand []) (by rfl)
+
+private theorem firstEntries (R : Realized SourceCodeK SourcePt String) (same : R.prog = firstCaseBodies)
+    (m : Machine SourcePt) : R.EntryNodes m := by
+  intro _ _ _ _ b _ _ body
+  rw [same] at body
+  have mem := List.mem_of_getElem? body
+  simp only [firstCaseBodies, List.mem_cons, List.not_mem_nil, or_false] at mem
+  rcases mem with rfl | rfl <;> decide
+
+-- The start creates a second running frame. Neither frame needs its own
+-- outgoing facts to obtain agreement, even though the parent is at a begin.
+private theorem startArrives (source : full.Reached beforeStart) :
+    full.AgreedRun beforeBegin ∧
+      ∀ s st f rest, RunningFrame full.code full.env beforeBegin s st f → st.frames = f :: rest →
+        full.FrameAgreesAt beforeBegin st.frames f [] [] := by
+  have live := (statementObjectsLiveB_iff beforeBegin).mp (by decide +kernel)
+  have run := agreedRun_step returnAgrees full beforeStart beforeBegin (.strand []) source
+    (firstEntries full rfl _) live (allAgree_of_agreeing returnAgrees full beforeStart source) (by rfl)
+  exact ⟨run, fun _ _ _ _ running stack => (OpenStates.running_agrees run running stack).1⟩
+
+example : full.AgreedRun beforeBegin :=
+  (startArrives (Realized.reached_of_premises (R := full)
+    (firstCase_premises firstCaseEnv beforeStart reachedStart))).1
 
 example {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
     (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
