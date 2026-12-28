@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Expressions.AtomShapes
 import Whitefoot.DescribeProof.Forms.Returning.Group
 import Whitefoot.DescribeProof.Forms.Returning.HeldLeave
 import Whitefoot.DescribeProof.Forms.Returning.ListRows
