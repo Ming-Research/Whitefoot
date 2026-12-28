@@ -117,6 +117,11 @@ references select, since the machine did it in another activation.
   Nor does the call change the tag of a value above a place the reference holds
   (`tagAt`), for a write of a whole variant ends what refers into it. So steps lead
   still to the place, and to each place above it.
+  The target and the values are said of a version whose places the state knows
+  (`State.placesKnown`). Of another the state does not know on every
+  path to the point which place it names, so nothing says by which types a target
+  of it was reached. The tags come from the
+  events alone, and are said of every version.
   It asks nothing of the acts after the call. A write through a reference among them
   takes the way the reference has there (`ActTaken`), which this gives.
 
@@ -139,11 +144,13 @@ structure KeepsWays (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart
       a1.store.get? (.binding act root) = some h → (R.setting src).refValid a1.history (.binding act root) = true →
       (R.setting src).refValid a2.history (.binding act root) = true →
       contentIn (evalAll (R.setting src) v (st.applyAll before)) ver = some h →
-      (∀ t ∈ (st.applyAll before).targetsOf (st.applyAll before).nodes.length ver,
+      ((st.applyAll before).placesKnown ver = true →
+        ∀ t ∈ (st.applyAll before).targetsOf (st.applyAll before).nodes.length ver,
         t.selected v (evalAll (R.setting src) v (st.applyAll before)) = true →
         ∀ ty, targetAt (R.setting src) (st.applyAll before) v a1.store t h ty = true →
           targetAt (R.setting src) (st.applyAll before) v a2.store t h ty = true) ∧
-      (∀ t ty, (st.applyAll before).tyOf ver = some t → (R.setting src).referent t = some ty →
+      ((st.applyAll before).placesKnown ver = true →
+        ∀ t ty, (st.applyAll before).tyOf ver = some t → (R.setting src).referent t = some ty →
         ReferentThere (R.setting src) a1.store ty h → ReferentThere (R.setting src) a2.store ty h) ∧
       ∀ p ∈ heldPlaces h, ∀ d : Place, d.covers p = true → d ≠ p → tagAt a2.store d = tagAt a1.store d
 
@@ -161,11 +168,13 @@ theorem KeepsWays.returned {R : Reader} {src : SourceProgram} {env : Env} {start
       a1.store.get? (.binding act root) = some h → (R.setting src).refValid a1.history (.binding act root) = true →
       (R.setting src).refValid a2.history (.binding act root) = true →
       contentIn (evalAll (R.setting src) v (st.applyAll before)) ver = some h →
-      (∀ t ∈ (st.applyAll before).targetsOf (st.applyAll before).nodes.length ver,
+      ((st.applyAll before).placesKnown ver = true →
+        ∀ t ∈ (st.applyAll before).targetsOf (st.applyAll before).nodes.length ver,
         t.selected v (evalAll (R.setting src) v (st.applyAll before)) = true →
         ∀ ty, targetAt (R.setting src) (st.applyAll before) v a1.store t h ty = true →
           targetAt (R.setting src) (st.applyAll before) v a2.store t h ty = true) ∧
-      (∀ t ty, (st.applyAll before).tyOf ver = some t → (R.setting src).referent t = some ty →
+      ((st.applyAll before).placesKnown ver = true →
+        ∀ t ty, (st.applyAll before).tyOf ver = some t → (R.setting src).referent t = some ty →
         ReferentThere (R.setting src) a1.store ty h → ReferentThere (R.setting src) a2.store ty h) ∧
       ∀ p ∈ heldPlaces h, ∀ d : Place, d.covers p = true → d ≠ p → tagAt a2.store d = tagAt a1.store d := by
   intro s act p q a a1 a2 b inputs args out traced back ended before info after st into at_

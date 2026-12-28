@@ -362,8 +362,8 @@ theorem survives_call (ways : KeepsWays R src env start m prior)
     pre info post S into state v hv cv r ver g root place holds valid still content
   have mem := List.mem_filter.1 (show tg ∈ ((S.applyAll pre).targetsOf (S.applyAll pre).nodes.length ver).filter
     (RefTarget.selected v (evalAll (R.setting src) v (S.applyAll pre))) by rw [one]; exact List.mem_cons_self)
-  exact ⟨⟨tg, one, settled, target tg mem.1 mem.2 ty settled.at_⟩,
-    fun hp => there t ty type ref (typed hp r ver _ g t ty root place valid content type ref known), tags⟩
+  exact ⟨⟨tg, one, settled, target known tg mem.1 mem.2 ty settled.at_⟩,
+    fun hp => there known t ty type ref (typed hp r ver _ g t ty root place valid content type ref known), tags⟩
 
 theorem continuation_listed {p q : SPt} {pre post : List (Act (R.setting src))}
     {info : CallInfo (R.setting src)} {S : State (R.setting src)}
