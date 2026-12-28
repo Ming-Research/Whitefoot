@@ -140,15 +140,20 @@ theorem header_prior (laws : StateLaws σ) (derives : State σ → Obligation �
   rw [known_in H.wfs final.wf final.sub has] at known
   exact summary_prior laws A formed described retained old typed ref known
 
-theorem typed_header (laws : StateLaws σ) (derives : State σ → Obligation → Bool)
+/-- The two versions have the same content even when validity has
+ended. Both read the same ordinary binding in the arrival's store. -/
+theorem header_binding (laws : StateLaws σ) (derives : State σ → Obligation → Bool)
     (A : Arrived E I h) (formed : h.formedIn E nexts = true)
     (own : h.binderOwn E (HeaderInvariants.clauseNames h) = true)
     (described : h.describesInput I = true) (retained : I = E ∨ h.keptBy E I = true)
     {v w : SValuation} {a : ArrivalAt σ} {P : Place → σ.Ty → Prop}
-    (cover : CoversUnder σ I a v) (al : Alive σ I v a P) (was : TypedAt I v a)
-    (after : CoversUnder σ (header σ derives E h).readMeasures a w) :
-    TypedAt (header σ derives E h).readMeasures w a := by
-  intro r x p g t ty mem place valid content typed ref known
+    (cover : CoversUnder σ I a v) (al : Alive σ I v a P)
+    (after : CoversUnder σ (header σ derives E h).readMeasures a w)
+    {r x : String} {t ty : σ.Ty} (mem : (r, x) ∈ (header σ derives E h).readMeasures.roots)
+    (typed : (header σ derives E h).readMeasures.tyOf x = some t) (ref : σ.referent t = some ty)
+    (known : (header σ derives E h).readMeasures.placesKnown x = true) :
+    ∃ y, (r, y) ∈ I.roots ∧ I.tyOf y = some t ∧ I.placesKnown y = true ∧
+      contentIn (evalAll σ w (header σ derives E h).readMeasures) x = contentIn (evalAll σ v I) y := by
   obtain ⟨y, old, yt, ky⟩ := header_prior laws derives A formed own described retained mem typed ref known
   have ordinary : I.formal? r = none := by
     cases eq : I.formal? r with
@@ -158,8 +163,22 @@ theorem typed_header (laws : StateLaws σ) (derives : State σ → Obligation �
       exact absurd ky (by rw [no]; decide)
   have final := FormsProof.header_made laws derives A.wE formed
   have same := JoinCovered.formal_same A.wI final.wf (final.known.trans A.known.symm) r
-  have held := (ordinary_held after mem (same.trans ordinary) place).1.trans content
-  exact was r y p g t ty old place valid ((ordinary_held cover old ordinary place).1.symm.trans held) yt ref ky
+  obtain ⟨p, place, _⟩ := cover.2.2.2.1 (r, y) old
+  exact ⟨y, old, yt, ky, (ordinary_held after mem (same.trans ordinary) place).1.symm.trans
+    (ordinary_held cover old ordinary place).1⟩
+
+theorem typed_header (laws : StateLaws σ) (derives : State σ → Obligation → Bool)
+    (A : Arrived E I h) (formed : h.formedIn E nexts = true)
+    (own : h.binderOwn E (HeaderInvariants.clauseNames h) = true)
+    (described : h.describesInput I = true) (retained : I = E ∨ h.keptBy E I = true)
+    {v w : SValuation} {a : ArrivalAt σ} {P : Place → σ.Ty → Prop}
+    (cover : CoversUnder σ I a v) (al : Alive σ I v a P) (was : TypedAt I v a)
+    (after : CoversUnder σ (header σ derives E h).readMeasures a w) :
+    TypedAt (header σ derives E h).readMeasures w a := by
+  intro r x p g t ty mem place valid content typed ref known
+  obtain ⟨y, old, yt, ky, same⟩ := header_binding laws derives A formed own described retained cover al after
+    mem typed ref known
+  exact was r y p g t ty old place valid (same.symm.trans content) yt ref ky
 
 /-- An unchanged binding has the same selection on entering and on
 the back edge. Only the entering nodes need to be shared by the two

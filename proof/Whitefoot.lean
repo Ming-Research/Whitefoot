@@ -1564,6 +1564,7 @@ import Whitefoot.DescribeProof.HeldReferences.Entry
 import Whitefoot.DescribeProof.HeldReferences.Join
 import Whitefoot.DescribeProof.HeldReferences.Header
 import Whitefoot.DescribeProof.HeldReferences.HeaderPaths
+import Whitefoot.DescribeProof.HeldReferences.HeaderRoots
 import Whitefoot.DescribeProof.HeldReferences.Continuation
 import Whitefoot.DescribeProof.HeldReferences.Typed
 import Whitefoot.DescribeProof.HeldReferences.TypedRuns
