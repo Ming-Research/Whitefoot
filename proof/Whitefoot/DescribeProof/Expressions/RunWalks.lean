@@ -331,7 +331,7 @@ theorem element_taken (given : OperandPremises env start received m prior s f K 
     (stands : K.Stands (withElement (R.params src) (R.source src) f.readAct rd.names fuel (.range base es keys) steps k)
       acc st b)
     (past : ∀ ak name' fuel'' as bs i tail z c out, atomActs rd name' fuel'' (.node "atom" ak) = some (as, i) →
-      acts = as ++ bs → path = .index i :: tail → ActsTaken (R.setting src) st as b c held out →
+      (q, written (atomExpr (.node "atom" ak))) ∈ typedExprs fn → acts = as ++ bs → path = .index i :: tail → ActsTaken (R.setting src) st as b c held out →
       (∀ v, out v → CoversUnder (R.setting src) (st.applyAll as) c v →
         StandsFor rd (st.applyAll as) (atomExpr (.node "atom" ak)) i v (.owned (.int 64 false z))) →
       es.length ≤ z.toNat →
@@ -398,7 +398,8 @@ theorem element_taken (given : OperandPremises env start received m prior s f K 
           unfold afterElement
           simp only [derefStep, selected, Option.map_none]
         refine .inl ⟨_, by rw [out_]; exact K.outside _ _, ?_⟩
-        exact past ak _ fuel' as bs i tail z b1 out one rfl rfl taken value (List.getElem?_eq_none_iff.1 selected)
+        exact past ak _ fuel' as bs i tail z b1 out one
+          (typed t List.mem_cons_self _ (by rw [kids]; exact List.mem_cons_of_mem _ List.mem_cons_self) rfl) rfl rfl taken value (List.getElem?_eq_none_iff.1 selected)
       | some el =>
         have walk : (afterElement (R.params src) (R.source src) f.readAct rd.names fuel (.range base es keys) rest
             (.owned (.int 64 false z)) : (KeyedPlace → Row Q) → Row Q) =

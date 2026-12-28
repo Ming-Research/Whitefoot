@@ -150,7 +150,8 @@ theorem formed_run (given : OperandPremises env start received m prior s f K fn 
 
 /-- What the walk of a base needs where a step takes an element past the run its binding
 refers to (`base_taken`). -/
-def BasePast (K : Walking (R.setting src) Q f.readAct E) (rd : ActReads (R.setting src)) (name r : String)
+def BasePast (K : Walking (R.setting src) Q f.readAct E) (rd : ActReads (R.setting src))
+    (T : Tree → Prop) (name r : String)
     (acts later : List (Act (R.setting src))) (at_ : PlaceAt) (target : List ActPath) (st : State (R.setting src))
     (b : ArrivalAt (R.setting src)) (held : SValuation → Prop) : Prop :=
   ∀ as base es ks c out, acts = .read (name ++ " reference") r [] :: as →
@@ -160,7 +161,7 @@ def BasePast (K : Walking (R.setting src) Q f.readAct E) (rd : ActReads (R.setti
     (∀ v, out v → CoversUnder (R.setting src) (st.applyAll [.read (name ++ " reference") r []]) c v →
       contentIn (evalAll (R.setting src) v (st.applyAll [.read (name ++ " reference") r []]))
         ((st.applyAll [.read (name ++ " reference") r []]).canon (name ++ " reference")) = some (.range base es ks)) →
-    ElementPast rd es as at_.path (st.applyAll [.read (name ++ " reference") r []]) c out target
+    ElementPast rd T es as at_.path (st.applyAll [.read (name ++ " reference") r []]) c out target
 
 /-- What the walk of a run needs where its endpoints are evaluated, after a base
 `BaseSays` describes. -/
@@ -183,19 +184,21 @@ def EndsApart (form mid : List (Act (R.setting src))) : Prop :=
 
 /-- What the walk of a place needs of its acts, `target` being the places a later act
 uses where the walk stops before it finds the place. -/
-structure PlaceNeeds (K : Walking (R.setting src) Q f.readAct E) (rd : ActReads (R.setting src)) (name : String)
-    (p : Tree) (acts later : List (Act (R.setting src))) (at_ : PlaceAt) (target : List ActPath)
+structure PlaceNeeds (K : Walking (R.setting src) Q f.readAct E) (rd : ActReads (R.setting src))
+    (T : Tree → Prop) (name : String) (p : Tree) (acts later : List (Act (R.setting src))) (at_ : PlaceAt) (target : List ActPath)
     (st : State (R.setting src)) (b : ArrivalAt (R.setting src)) (held : SValuation → Prop) : Prop where
   /-- A subscript of the run a reference refers to is past it. -/
-  past : ∀ r, BasePast K rd name r acts later at_ target st b held
+  past : ∀ r, BasePast K rd T name r acts later at_ target st b held
   /-- The same of the base of the run a range step forms, that run, and its elements. -/
   run : ∀ x above step rest r run fuel bs q ls lo us hi ty made form tail,
     p.kids = .node "pbase" [.leaf x] :: (above ++ step :: rest) → List.lookup x.text rd.names = some r →
     runBorrow? (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [step])) = some run →
     RunActsOf rd (name ++ " run") fuel run (borrowOf (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [step])))
       bs q ls lo us hi ty made form →
+    T (.node "atom" [.node "borrow_expr" [wordLeaf "&",
+      .node p.prod ((.node "pbase" [.leaf x] :: above) ++ [step])]]) →
     acts = bs ++ ((ls ++ us) ++ (form ++ tail)) → at_.root = none → at_.through = some (name ++ " run") →
-    BasePast K rd (name ++ " run") r bs ((ls ++ us) ++ ((form ++ tail) ++ later)) q (formTarget form) st b held ∧
+    BasePast K rd T (name ++ " run") r bs ((ls ++ us) ++ ((form ++ tail) ++ later)) q (formTarget form) st b held ∧
       EndsApart form (ls ++ us) ∧
       RunCut K rd (name ++ " run") run above q bs ls lo us hi form (tail ++ later) st b held ∧
       ∀ rb es ks c0 out0 c out, ActsTaken (R.setting src) st bs b c0 held out0 →
@@ -204,7 +207,7 @@ structure PlaceNeeds (K : Walking (R.setting src) Q f.readAct E) (rd : ActReads 
         (∀ v, out v → CoversUnder (R.setting src) ((st.applyAll bs).applyAll ((ls ++ us) ++ form)) c v →
           contentIn (evalAll (R.setting src) v ((st.applyAll bs).applyAll ((ls ++ us) ++ form)))
             (((st.applyAll bs).applyAll ((ls ++ us) ++ form)).canon (name ++ " run")) = some (.range rb es ks)) →
-        ElementPast rd es tail at_.path ((st.applyAll bs).applyAll ((ls ++ us) ++ form)) c out target
+        ElementPast rd T es tail at_.path ((st.applyAll bs).applyAll ((ls ++ us) ++ form)) c out target
 
 /-! ## Places -/
 
@@ -218,7 +221,7 @@ theorem referent_taken (given : OperandPremises env start received m prior s f K
     {later st b held acc} {k : KeyedPlace → Row Q} {target : List ActPath}
     (edge : K.Edge ((.read (name ++ " reference") r [] :: as) ++ later) st b held)
     (placed : NamesPlaced rd.names f.readAct st b held)
-    (past : BasePast K rd name r (.read (name ++ " reference") r [] :: as) later at_ target st b held)
+    (past : BasePast K rd (TypedAt fn q written) name r (.read (name ++ " reference") r [] :: as) later at_ target st b held)
     (stands : K.Stands (withSteps (R.params src) (R.source src) f.readAct rd.names fuel
       { place := Place.binding f.readAct r } (k0 :: mid) k) acc st b) :
     Evaluated K (withSteps (R.params src) (R.source src) f.readAct rd.names fuel
@@ -284,7 +287,7 @@ theorem place_taken (given : OperandPremises env start received m prior s f K fn
     (walked : Walked fn q written p) {fuel' : Nat} {name : String} {acts : List (Act (R.setting src))} {at_ : PlaceAt}
     (found : placeActs rd name fuel' p = some (acts, at_)) {later st b held acc} {k : KeyedPlace → Row Q}
     {target : List ActPath} (edge : K.Edge (acts ++ later) st b held) (placed : NamesPlaced rd.names f.readAct st b held)
-    (needs : PlaceNeeds K rd name p acts later at_ target st b held)
+    (needs : PlaceNeeds K rd (TypedAt fn q written) name p acts later at_ target st b held)
     (stands : K.Stands (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k) acc st b) :
     Evaluated K (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p) k acts
       (Reached (R.params src) (R.source src) f.readAct at_ (reachedSteps (p.kids.drop 1))) Eq target acc st b held := by
@@ -352,7 +355,7 @@ theorem place_taken (given : OperandPremises env start received m prior s f K fn
       exact List.dropLast_concat
     have split_ : as ++ tail = bs ++ ((ls ++ us) ++ (form ++ tail)) := by rw [whole]; simp only [List.append_assoc]
     obtain ⟨past, apart, cut, elements⟩ := needs.run x above run.step rest r run fuel' bs at1 ls lo us hi ty made form tail
-      kids scope borrows parts split_ root through
+      kids scope borrows parts mem split_ root through
     have baseParts : BaseActs rd (name ++ " run") r above bs at1 := by
       have base := parts.base
       cases fuel' with
@@ -453,14 +456,18 @@ theorem place_taken (given : OperandPremises env start received m prior s f K fn
 
 /-- What the walk of a run that an expression borrows needs of its acts. Its base may go
 on from a run of its own. -/
-structure RunNeeds (K : Walking (R.setting src) Q f.readAct E) (rd : ActReads (R.setting src)) (name : String)
-    (run : RunBorrow) (bs : List (Act (R.setting src))) (q : PlaceAt) (ls : List (Act (R.setting src))) (lo : String)
+structure RunNeeds (K : Walking (R.setting src) Q f.readAct E) (rd : ActReads (R.setting src))
+    (T : Tree → Prop) (name : String) (run : RunBorrow) (bs : List (Act (R.setting src))) (q : PlaceAt) (ls : List (Act (R.setting src))) (lo : String)
     (us : List (Act (R.setting src))) (hi : String) (form later : List (Act (R.setting src))) (st : State (R.setting src))
     (b : ArrivalAt (R.setting src)) (held : SValuation → Prop) : Prop where
-  base : PlaceNeeds K rd name run.base bs ((ls ++ us) ++ ((form ++ []) ++ later)) q (formTarget form) st b held
+  base : PlaceNeeds K rd T name run.base bs ((ls ++ us) ++ ((form ++ []) ++ later)) q (formTarget form) st b held
   apart : EndsApart form (ls ++ us)
   cut : ∀ above, (above = run.base.kids.drop 1 ∨ above = reachedSteps (run.base.kids.drop 1)) →
     RunCut K rd name run above q bs ls lo us hi form ([] ++ later) st b held
+
+/-- The name stands for the run found. -/
+def RunHeld {σ : StateSetting} (name : String) : Says σ Held := fun st _ v h =>
+  (∃ b es ks, h = .range b es ks) ∧ contentIn (evalAll σ v st) (st.canon name) = some h
 
 /-- A run that a typed expression borrows is the one its acts name. -/
 theorem run_taken (given : OperandPremises env start received m prior s f K fn rd q written) {n : Nat}
@@ -469,10 +476,11 @@ theorem run_taken (given : OperandPremises env start received m prior s f K fn r
     {name : String} {bs ls us form : List (Act (R.setting src))} {at1 : PlaceAt} {lo hi : String} {ty : (R.setting src).Ty}
     {made : RunSource} (parts : RunActsOf rd name fuel' run e bs at1 ls lo us hi ty made form) {later st b held acc}
     {k : Held → Row Q} {target : List ActPath} (edge : K.Edge ((bs ++ ls ++ us ++ form) ++ later) st b held)
-    (placed : NamesPlaced rd.names f.readAct st b held) (needs : RunNeeds K rd name run bs at1 ls lo us hi form later st b held)
+    (placed : NamesPlaced rd.names f.readAct st b held)
+    (needs : RunNeeds K rd (TypedAt fn q written) name run bs at1 ls lo us hi form later st b held)
     (stands : K.Stands (withRunOf (R.params src) (R.source src) f.readAct rd.names fuel run k) acc st b) :
     Evaluated K (withRunOf (R.params src) (R.source src) f.readAct rd.names fuel run) k (bs ++ ls ++ us ++ form)
-      (fun st1 _ v h => contentIn (evalAll (R.setting src) v st1) (st1.canon name) = some h) Eq target acc st b held := by
+      (RunHeld name) Eq target acc st b held := by
   obtain ⟨w, permits, prem⟩ := given.premises
   have split_ : bs ++ ls ++ us ++ form = bs ++ ((ls ++ us) ++ (form ++ [])) := by simp only [List.append_assoc, List.append_nil]
   rw [split_] at edge ⊢
@@ -491,7 +499,7 @@ theorem run_taken (given : OperandPremises env start received m prior s f K fn r
         (st.applyAll bs) c0 →
       Evaluated K (fun k => withEnds (R.params src) (R.source src) f.readAct rd.names left run.step run.lo run.hi k h) k
         ((ls ++ us) ++ (form ++ []))
-        (fun st1 _ v h => contentIn (evalAll (R.setting src) v st1) (st1.canon name) = some h) Eq target (acc ++ evs)
+        (RunHeld name) Eq target (acc ++ evs)
         (st.applyAll bs) c0 out0 := by
     intro left small above of_ evs h h' c0 out0 taken0 alike value0 stands0
     have stands0 : K.Stands (withEnds (R.params src) (R.source src) f.readAct rd.names left run.step run.lo run.hi k h)
@@ -517,8 +525,9 @@ theorem run_taken (given : OperandPremises env start received m prior s f K fn r
     refine formed_run given lower upper parts.lower parts.upper parts.forms.rootless
       (V := fun r k => k r) edge1 placed1 stands0 (fun z u c out row evs taken edge2 stands2 stand =>
         needs.cut above of_ h c0 out0 z u c out row evs taken0 value0 taken edge2 stands2 stand) ?_
-    intro evs1 r c out taken1 _ named edge2 stands2
-    exact .here (x := r) (y := r) stands2 rfl (.nil _ _ _) rfl named
+    intro evs1 r c out taken1 range named edge2 stands2
+    exact .here (x := r) (y := r) stands2 rfl (.nil _ _ _) rfl fun v holds covers =>
+      ⟨range.imp fun _ => Exists.imp fun _ is_ => ⟨_, is_⟩, named v holds covers⟩
   obtain ⟨o, p, shape, found⟩ := borrowed_shape borrowed
   obtain ⟨last, ends, base_, holds⟩ := run_borrow_parts found
   have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
@@ -557,7 +566,7 @@ theorem run_taken (given : OperandPremises env start received m prior s f K fn r
     have simple : BaseActs rd name r steps bs at1 →
         Evaluated K (withRunOf (R.params src) (R.source src) f.readAct rd.names (fuel + 2) run) k
           (bs ++ ((ls ++ us) ++ (form ++ [])))
-          (fun st1 _ v h => contentIn (evalAll (R.setting src) v st1) (st1.canon name) = some h) Eq target acc st b held := by
+          (RunHeld name) Eq target acc st b held := by
       intro baseParts
       have borrows : runBorrow? (.node p.prod ((.node "pbase" [.leaf x] :: steps) ++ [run.step])) = some run := by
         have whole : p = .node p.prod ((.node "pbase" [.leaf x] :: steps) ++ [run.step]) := by

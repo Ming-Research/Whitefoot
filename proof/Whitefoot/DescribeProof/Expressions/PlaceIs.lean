@@ -56,7 +56,7 @@ variable {prm : RowParams} {source : Source} {st : State σ} {b : ArrivalAt σ} 
 
 /-- The place the row's steps lead to from a typed value is the one the acts' path selects
 there, and has a typed value. -/
-theorem steps_select (laws : StateLaws σ) (measures : ∀ s how, prm.measure source s = some how → prm.step source s = none)
+theorem steps_select (laws : StateLaws σ)
     {base kp : KeyedPlace} {steps : List Tree} {path : SPath} {w : Owned} {ty : σ.Ty} {ks : List Place}
     (says : StepsSay prm source base steps path st b v kp) (here : ownedAt b.store base.place = some w)
     (typed : σ.typed w ty = true) (selects : StepsSelect prm source σ ty steps) (leads : (pathTy σ ty path).isSome = true)
@@ -65,7 +65,7 @@ theorem steps_select (laws : StateLaws σ) (measures : ∀ s how, prm.measure so
         some kp.place ∧ ∃ c, ownedAt b.store kp.place = some c := by
   obtain ⟨_, more, place, row⟩ := says
   have got := ownedAt_get here
-  obtain ⟨t, c, walk, at_, _⟩ := walk_of_row laws measures steps typed selects (row w got) leads holds
+  obtain ⟨t, c, walk, at_, _⟩ := walk_of_row laws steps typed selects (row w got) leads holds
   rw [place]
   exact ⟨selected_of_walk here ((walk_renamed path w ty).trans walk), c, owned_of_get (get_part got at_)⟩
 
@@ -199,8 +199,7 @@ structure RefBase (σ : StateSetting) (prm : RowParams) (source : Source) (at_ :
 
 /-- What a walk from a reference finds is what the acts' path selects from the
 reference's content. -/
-theorem RefBase.found {σ : StateSetting} (laws : StateLaws σ) {prm : RowParams} {source : Source}
-    (measures : ∀ s how, prm.measure source s = some how → prm.step source s = none) {at_ : PlaceAt} {ref : String}
+theorem RefBase.found {σ : StateSetting} (laws : StateLaws σ) {prm : RowParams} {source : Source} {at_ : PlaceAt} {ref : String}
     {steps : List Tree} {st : State σ} {a : ArrivalAt σ} {v : SValuation} {h : Held} {refTy ty : σ.Ty}
     (base : RefBase σ prm source at_ ref steps st a v h refTy ty) {kp : KeyedPlace}
     (says : (∃ p ks, h = .ref p ks ∧ StepsSay prm source { place := p, keys := ks } steps at_.path st a v kp) ∨
@@ -213,7 +212,7 @@ theorem RefBase.found {σ : StateSetting} (laws : StateLaws σ) {prm : RowParams
   · obtain ⟨w, here, typed⟩ := base.there
     have here : ownedAt a.store p = some w := here
     obtain ⟨selects, holds⟩ := base.one p ks w rfl here
-    exact steps_select laws measures says here (typedHeld_owned (show typedHeld σ (.owned w) ty = true from typed)) selects base.leads holds
+    exact steps_select laws says here (typedHeld_owned (show typedHeld σ (.owned w) ty = true from typed)) selects base.leads holds
   · obtain ⟨_, _, _, _, el, element, each⟩ := base.there
     obtain ⟨w, here, typed⟩ := each e (List.mem_of_getElem? at_e)
     have index : offsetAt σ st v i = some z := by
@@ -224,12 +223,12 @@ theorem RefBase.found {σ : StateSetting} (laws : StateLaws σ) {prm : RowParams
     have leads := base.leads
     rw [path] at leads ⊢
     simp only [pathTy, element, Option.bind_some] at leads
-    obtain ⟨found, value⟩ := steps_select laws measures (ks := ks) says here (typedHeld_owned typed) selects leads holds
+    obtain ⟨found, value⟩ := steps_select laws (ks := ks) says here (typedHeld_owned typed) selects leads holds
     exact ⟨selected_element index low element at_e found, value⟩
 
 /-- The place a walk finds is the one its acts name. -/
 theorem Reached.is (laws : StateLaws (R.setting src)) (inside : PartsInside (R.setting src)) {prm : RowParams}
-    {source : Source} (measures : ∀ s how, prm.measure source s = some how → prm.step source s = none) {act : ActId}
+    {source : Source} {act : ActId}
     {at_ : PlaceAt} {steps : List Tree} {st : State (R.setting src)} (well : st.WellFormed = true)
     {a : ArrivalAt (R.setting src)} {v : SValuation} (covers : CoversUnder (R.setting src) st a v) {kp : KeyedPlace}
     (says : Reached prm source act at_ steps st a v kp)
@@ -243,7 +242,7 @@ theorem Reached.is (laws : StateLaws (R.setting src)) (inside : PartsInside (R.s
       at_.Is st a v kp.place := by
     intro ref h goes content says
     obtain ⟨refTy, ty, base⟩ := through ref h goes content
-    obtain ⟨selected, u, got⟩ := base.found laws measures says
+    obtain ⟨selected, u, got⟩ := base.found laws says
     refine ⟨fun r root => ⟨base.root r _ u root selected got, fun none_ => ?_⟩, fun ref' goes' => ?_⟩
     · rw [goes] at none_
       cases none_
@@ -253,7 +252,7 @@ theorem Reached.is (laws : StateLaws (R.setting src)) (inside : PartsInside (R.s
         base.alike fun t one other => ⟨base.address t _ u one other selected got, base.within t one other⟩
   rcases says with ⟨r, none_, root, says⟩ | ⟨ref, goes, ⟨p, ks, content, says⟩ | ⟨b, es, ks, content, says⟩⟩
   · obtain ⟨ver, base, w, own⟩ := direct none_ r root
-    obtain ⟨selected, u, got⟩ := steps_select laws measures (ks := []) says own.here own.typed own.selects own.leads own.holds
+    obtain ⟨selected, u, got⟩ := steps_select laws (ks := []) says own.here own.typed own.selects own.leads own.holds
     refine ⟨fun r' root' => ?_, fun ref goes => ?_⟩
     · rw [root] at root'
       cases root'

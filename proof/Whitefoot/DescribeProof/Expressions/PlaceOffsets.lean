@@ -378,6 +378,26 @@ theorem run_ends {e : Tree} {run : RunBorrow} (is : e.prod = "expr") (borrowed :
   · rw [written_expr, ← hi']
     exact plain _ (List.mem_cons_of_mem _ List.mem_cons_self)
 
+/-- The type the reading gives a run's borrow is a reference's. -/
+theorem run_referent {e : Tree} {run : RunBorrow} {ty : σ.Ty} (is : e.prod = "expr") (borrowed : borrowedRun e = some run)
+    (mem : (q, m.written e) ∈ typedExprs f) (type : sp.exprTy f q (m.written e) = some ty) :
+    ∃ target, σ.referent ty = some target := by
+  obtain ⟨_, _, prod, _⟩ := run_seen reads hf atoms is borrowed mem
+  obtain ⟨o, p, kids, found⟩ := borrowed_shape borrowed
+  clear borrowed
+  obtain ⟨ks, rfl⟩ := node_of is (by decide)
+  have kids : ks = _ := kids
+  subst kids
+  have place : p.prod = "place" := (borrow_back reads hf atoms (o := o) mem).1
+  obtain ⟨run', found', _⟩ := run_written atoms place found prod
+  have inner : m.written (.node "borrow_expr" [o, p]) = .node "borrow_expr" [m.written o, m.written p] :=
+    written_node (by decide) (by decide)
+  have mem : (q, m.written (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))) ∈ typedExprs f := mem
+  have type : sp.exprTy f q (m.written (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))) = some ty := type
+  rw [written_expr, written_single, inner] at mem type
+  obtain ⟨target, _, refers, _⟩ := reads.types.runs f hf _ mem run' ty found' type
+  exact ⟨target, refers⟩
+
 end Reading
 
 end DescribeProof

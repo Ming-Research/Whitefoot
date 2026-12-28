@@ -302,13 +302,17 @@ theorem binding_read (given : OperandPremises env start received m prior s f K f
         (valid r [] (K.own r) ⟨ver, StateProof.mem_of_lookup _ at_⟩ (placed v before first x r scope))
     exact ⟨_, taken, fun u out _ => (holds u out).1⟩
 
+/-- The source types the expression the atom is at the position. -/
+abbrev TypedAt (fn : SourceFn) (q : SPos) (written : Tree → Tree) (a : Tree) : Prop :=
+  (q, written (atomExpr a)) ∈ typedExprs fn
+
 /-- What a walk that stops at an offset past the elements `es` of a run needs of its acts
-(`element_taken`). -/
-def ElementPast (rd : ActReads (R.setting src)) (es : List Place) (acts : List (Act (R.setting src))) (path : SPath)
-    (st : State (R.setting src)) (b : ArrivalAt (R.setting src)) (held : SValuation → Prop) (target : List ActPath) :
-    Prop :=
+(`element_taken`), `T` being the atoms the source types. -/
+def ElementPast (rd : ActReads (R.setting src)) (T : Tree → Prop) (es : List Place) (acts : List (Act (R.setting src)))
+    (path : SPath) (st : State (R.setting src)) (b : ArrivalAt (R.setting src)) (held : SValuation → Prop)
+    (target : List ActPath) : Prop :=
   ∀ ak name' fuel'' as bs i tail z c out, atomActs rd name' fuel'' (.node "atom" ak) = some (as, i) →
-    acts = as ++ bs → path = .index i :: tail → ActsTaken (R.setting src) st as b c held out →
+    T (.node "atom" ak) → acts = as ++ bs → path = .index i :: tail → ActsTaken (R.setting src) st as b c held out →
     (∀ v, out v → CoversUnder (R.setting src) (st.applyAll as) c v →
       StandsFor rd (st.applyAll as) (atomExpr (.node "atom" ak)) i v (.owned (.int 64 false z))) →
     es.length ≤ z.toNat →
@@ -359,7 +363,7 @@ theorem base_taken (given : OperandPremises env start received m prior s f K fn 
         contentIn (evalAll (R.setting src) v (st.applyAll [.read (name ++ " reference") r []]))
           ((st.applyAll [.read (name ++ " reference") r []]).canon (name ++ " reference")) =
             some (.range base es ks)) →
-      ElementPast rd es as at_.path (st.applyAll [.read (name ++ " reference") r []]) c out target)
+      ElementPast rd (TypedAt fn q written) es as at_.path (st.applyAll [.read (name ++ " reference") r []]) c out target)
     (stands : K.Stands (withBase (R.params src) (R.source src) f.readAct rd.names (Place.binding f.readAct r) fuel above J)
       acc st b) :
     Evaluated K (withBase (R.params src) (R.source src) f.readAct rd.names (Place.binding f.readAct r) fuel above) J acts

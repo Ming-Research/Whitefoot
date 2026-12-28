@@ -166,17 +166,13 @@ theorem element_past (given : OperandPremises env start received m prior s f K f
     {es : List Place} {before acts later : List (Act (R.setting src))} {path : SPath} {st : State (R.setting src)}
     {b0 b : ArrivalAt (R.setting src)} {held0 held : SValuation → Prop} {target : List ActPath}
     (edge : K.Edge (before ++ (acts ++ later)) st b0 held0) (each : EmptiesAll rd.names acts)
-    (atoms : ∀ ak name' fuel'' as i, atomActs rd name' fuel'' (.node "atom" ak) = some (as, i) →
-      (∃ bs, acts = as ++ bs) → (∃ tail, path = .index i :: tail) →
-      (q, written (atomExpr (.node "atom" ak))) ∈ typedExprs fn)
     (some_ : target ≠ []) (paths : ∀ p ∈ target, ∃ more, p.path = path ++ more)
     (bases : ∀ p ∈ target, BaseKnown (st.applyAll before) p.base)
     (runs : ∀ p ∈ target, RunsAt (st.applyAll before) acts b held es p.base) :
-    ElementPast rd es acts path (st.applyAll before) b held target := by
-  intro ak name' fuel'' as bs i tail z c out gives split_ is taken value past
+    ElementPast rd (TypedAt fn q written) es acts path (st.applyAll before) b held target := by
+  intro ak name' fuel'' as bs i tail z c out gives typed split_ is taken value past
   obtain ⟨w, permits, h⟩ := given.premises
   obtain ⟨tree, top, listed⟩ := given.reads
-  have typed := atoms ak name' fuel'' as i gives ⟨bs, split_⟩ ⟨tail, is⟩
   subst split_
   have edge1 := given.edge edge
   obtain ⟨wf, formed⟩ := edge1.formed h.accepts h.reads h.laws

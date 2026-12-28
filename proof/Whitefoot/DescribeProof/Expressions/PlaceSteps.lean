@@ -77,9 +77,9 @@ theorem walk_one {w c : Owned} {ty el : σ.Ty} {s : SStep} {o : ObservationStep}
   simp only [there, walkPath, Option.map_some, List.append_nil]
 
 /-- The setting takes a step the row takes to the same part, of the type the rest of the
-place's steps are read at. A name the rows read as a measure is no step of theirs
-(`measures`). -/
-theorem row_step (measures : ∀ s how, prm.measure src s = some how → prm.step src s = none) {w : Owned} {ty : σ.Ty}
+place's steps are read at. A name the rows read as a measure is no field of the type, so
+no path leads on by it. -/
+theorem row_step {w : Owned} {ty : σ.Ty}
     {s : Tree} {rest : List Tree} {step : SStep} {p : Path} (typed : σ.typed w ty = true)
     (selects : StepsSelect prm src σ ty (s :: rest)) (row : TakesPart prm src idx w s step p)
     (leads : (pathTy σ ty [step]).isSome = true) (holds : StepHolds σ idx w ty step) :
@@ -121,11 +121,14 @@ theorem row_step (measures : ∀ s how, prm.measure src s = some how → prm.ste
       · cases wild
     have none_ : (if rest.isEmpty = true then prm.measure src s else none) = none := by
       split
-      · cases how : prm.measure src s with
+      · next last =>
+        cases how : prm.measure src s with
         | none => rfl
         | some how_ =>
-          rw [measures s how_ how] at stepped
-          cases stepped
+          rw [ite_eq_left last, how] at here
+          have no : σ.field ty t.text = none := here.1
+          rw [name] at no
+          simp [pathTy, no] at leads
       · rfl
     rw [none_] at here
     obtain ⟨⟨j, el⟩, field, same⟩ := Option.map_eq_some_iff.1 (here i stepped)
@@ -215,7 +218,7 @@ theorem row_step (measures : ∀ s how, prm.measure src s = some how → prm.ste
 
 /-- A row and an act take a place's steps from a typed value to one part, which has a
 value of the type the path leads to. -/
-theorem walk_of_row (laws : StateLaws σ) (measures : ∀ s how, prm.measure src s = some how → prm.step src s = none) :
+theorem walk_of_row (laws : StateLaws σ) :
     ∀ (steps : List Tree) {w : Owned} {ty : σ.Ty} {path : SPath} {q : Path}, σ.typed w ty = true →
       StepsSelect prm src σ ty steps → RowLeads prm src idx w steps path q → (pathTy σ ty path).isSome = true →
       StepsHold σ idx w ty path →
@@ -242,7 +245,7 @@ theorem walk_of_row (laws : StateLaws σ) (measures : ∀ s how, prm.measure src
         cases element : σ.element ty with
         | none => simp [element] at leads
         | some e => exact ⟨e, by simp, by simpa [element] using leads⟩
-    obtain ⟨o, el, at_, part, next⟩ := row_step measures typed selects one (by rw [first]; rfl) holds.first
+    obtain ⟨o, el, at_, part, next⟩ := row_step typed selects one (by rw [first]; rfl) holds.first
     obtain ⟨c, there⟩ := Option.isSome_iff_exists.1 (laws.part_present ty el w o p typed part)
     have walk := walk_one at_ part there
     have same := walk_type walk
@@ -250,7 +253,7 @@ theorem walk_of_row (laws : StateLaws σ) (measures : ∀ s how, prm.measure src
     cases same
     have typed' := laws.parts idx w ty [step] p u c typed walk there
     obtain ⟨t, d, walk', there', typed''⟩ :=
-      walk_of_row laws measures rest typed' next (row c there) leads (holds.rest walk there)
+      walk_of_row laws rest typed' next (row c there) leads (holds.rest walk there)
     refine ⟨t, d, ?_, ?_, typed''⟩
     · exact walk_join (a := [step]) walk there walk'
     · rw [rel_at?_append, there, Option.bind_some]
