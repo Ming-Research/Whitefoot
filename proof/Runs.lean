@@ -131,7 +131,8 @@ transcribed cases of chapters 12 and 7 (parts L12 and L4).
   the case's rejection. A run's script must
   reach the case's exit.
 
-The record of each case transcribed for part L4 is then checked
+The record of each case transcribed for part L4 is then checked, and the
+bodies read from the case's own file are judged
 (`RunChecks/Ownership.lean`), and a last pass judges every case of the
 fragment by chapter 9's judgments (`RunChecks/Chapter9.lean`).
 -/
@@ -2275,7 +2276,10 @@ def main : IO UInt32 := do
   let (ownProblems, agree) := checkOwnershipCases cases
   let transcribed := OwnFixture.cases.filter (·.id.isSome)
   IO.println s!"runs: {agree} of {transcribed.length} cases transcribed for part L4 agree with the specification's verdicts"
-  problems := problems ++ ownProblems
+  let (readProblems, readAgree) ← checkReadCases cases
+  IO.println (s!"runs: {readAgree} of {Kernel.ReadBodies.Fixtures.ownCases.length} cases of chapter 7 read from " ++
+    "their own files agree with the specification's verdicts")
+  problems := problems ++ ownProblems ++ readProblems
   IO.println (s!"states: the state monitor ran {monitored} cases of the {runCases + acceptCases} run and " ++
     s!"accept cases run; STATE-1 decided at {arrivals} arrivals, {again} of them the same roots' contents " ++
     s!"and witness as the arrival last decided at their point")

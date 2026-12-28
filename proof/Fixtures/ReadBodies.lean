@@ -131,35 +131,50 @@ def withResults (tc : TypeCells Ty) (sigs : List (String × Body Ty)) (prm : Row
     discarded := fun _ g => some ((results g).map (releaseWalk tc)) }
 
 /-- What the bodies of a whole source text are read from, `main` first. A text
-that does not parse has no `main`. -/
-def inputsFrom (whole : String) : Option (Inputs Ty) := do
-  let p := Modules.Fixtures.bundleProgram file (Modules.Fixtures.Forms.recordOf whole)
+that does not parse has no function. `stands` declares a function in place of
+each function of the prelude the text calls that has no source body, under
+its name with `_at` after it, at the types the text calls it with. `actuals`
+gives the types a generic function of the text is called with. -/
+def inputsWith (whole stands : String) (actuals : List (String × List Modules.TyRef)) : Option (Inputs Ty) := do
+  let all := whole ++ "\n" ++ stands
+  let p := Modules.Fixtures.bundleProgram file (Modules.Fixtures.Forms.recordOf all)
   let I := cellsOf p
-  let src := readSource (.node "program" (itemsOf whole))
-  guard (src.fns.any (·.name == "main"))
-  let inst := fun (n : String) => (⟨.decl rootMod n, [], []⟩ : Modules.Inst)
+  let src := readSource (.node "program" (itemsOf all))
+  guard (!src.fns.isEmpty)
+  let inst := fun (n : String) => (⟨.decl rootMod n, (actuals.lookup n).getD [], []⟩ : Modules.Inst)
+  let standing : RowParams := { params with
+    callee := fun src path => match path with
+      | [n] => if (src.fn? (n ++ "_at")).isSome then .function (n ++ "_at") else params.callee src path
+      | _ => params.callee src path }
   let fns := src.fns.filter (·.name == "main") ++ src.fns.filter (·.name != "main")
   let sigs ← fns.mapM fun f => do
     let d ← src.fnDecl? f.name
     let b ← signatureOf fixtureParams l3Fixture p I (inst f.name) d
     return (f.name, b)
-  return { prm := withResults I.cells sigs params, src, tc := I.cells, sigs
+  return { prm := withResults I.cells sigs standing, src, tc := I.cells, sigs
            types := fun n => (src.fn? n).bind fun f => BodyTypes.ofRecords fixtureParams l3Fixture p I (inst n) f.body }
+
+/-- What the bodies of a whole program that calls no such function are read
+from. -/
+def inputsFrom (whole : String) : Option (Inputs Ty) :=
+  (inputsWith whole "" []).filter fun inp => (inp.src.fn? "main").isSome
 
 /-- What the bodies of a text beside the plain `main` are read from. -/
 def inputsOf (text : String) : Option (Inputs Ty) := inputsFrom (headText ++ text ++ mainText)
 
-/-- What reading a program gives: the rules of its rejections, or what keeps
-it from a verdict. -/
-def verdictOf (text : String) : List String :=
-  match inputsOf text with
+/-- What reading a program gives where every question chapter 7 asks has the
+`answer`: the rules of its rejections, or what keeps it from a verdict. -/
+def judged (inp : Option (Inputs Ty)) (answer : Bool := true) : List String :=
+  match inp with
   | none => ["no program"]
   | some inp =>
     match readBodies inp with
     | .error us => [showUnread us]
     | .ok r =>
-      let rules := (checkOwnership inp.tc (fun _ _ _ => true) r.prog).map (·.rule)
+      let rules := (checkOwnership inp.tc (fun _ _ _ => answer) r.prog).map (·.rule)
       if rules.isEmpty then (unformed inp.tc r.prog).map ("form: " ++ ·) else rules.eraseDups
+
+def verdictOf (text : String) : List String := judged (inputsOf text)
 
 /-- A program by what it shows, its text and the rules that reject it. -/
 abbrev Program := String × String × List String

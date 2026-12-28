@@ -87,7 +87,7 @@ reading. -/
 def reachedGo (read : BodyPt → Except Unread (List (Draft Ty))) :
     Nat → List BodyPt → List BodyPt → List (BodyPt × Unread) → List BodyPt × List (BodyPt × Unread)
   | _, [], seen, bad => (seen, bad)
-  | 0, _, seen, bad => (seen, bad)
+  | 0, p :: _, seen, bad => (seen, bad ++ [(p, .form "more edges than the body's points give")])
   | fuel + 1, p :: todo, seen, bad =>
     if seen.contains p then reachedGo read fuel todo seen bad
     else match read p with
@@ -270,13 +270,16 @@ structure ReadBodies (Ty : Type) where
   prog : OwnProgram Ty
   parts : List (String × Option (ReadBody Ty))
 
-/-- Read every function a program's signatures hold. -/
+/-- Read every function a program's signatures hold. A function of the source
+that they do not hold leaves the program without bodies. -/
 def readBodies (inp : Inputs Ty) (place : Placing Ty := fun _ ds => .ok ds) : Except (List UnreadPoint) (ReadBodies Ty) :=
   let rs := inp.sigs.map fun (name, sig) =>
     (name, sig, (inp.src.fn? name).map (readBody inp · place))
-  let bad := rs.flatMap fun (_, _, r) => match r with
-    | some (.error us) => us
-    | _ => []
+  let unsigned := inp.src.fns.filter fun f => (inp.index f.name).isNone
+  let bad := (unsigned.map fun f => ({ fn := f.name, pos := [], phase := 0, why := .callee f.name } : UnreadPoint)) ++
+    rs.flatMap fun (_, _, r) => match r with
+      | some (.error us) => us
+      | _ => []
   if bad.isEmpty then
     .ok { prog := rs.map fun (_, sig, r) => match r with
             | some (.ok b) => b.body
