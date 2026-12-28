@@ -1305,7 +1305,7 @@ theorem steps_fit (reach : R.Reached m) {m' : Machine P} {src : StepSource} (aft
     (resume : ∀ s st, R.StepFrom m s st m' → st.pending = [] → st.atHost → FitsAs R (R.StateNamed m) m')
     (produce : ∀ s, src = .host s → FitsAs R (R.StateNamed m) m') : OpenFit R m' := by
   cases reach.2.2.1.steps goes with
-  | shift sh => exact fits_named reach after (StatementBindings.shift_back reach.2.2.1 sh) (shift_fits run.fits sh)
+  | shift sh => exact fits_named reach after.arrived (StatementBindings.shift_back reach.2.2.1 sh) (shift_fits run.fits sh)
   | honest step =>
   have carry : ∀ {x y : Machine P}, y.strands = x.strands → y.store = x.store → FitsAs R (R.StateNamed m) x →
       FitsAs R (R.StateNamed m) y := by

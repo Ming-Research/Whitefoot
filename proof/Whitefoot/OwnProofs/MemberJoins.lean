@@ -178,7 +178,7 @@ theorem simulateRows (limit : NoneTaken last)
     (rows : ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u last → NoneTaken u → RowsAt R u)
     (waiting : ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u last → NoneTaken u →
       u.ended = none → ∀ t ∈ u.strands, t.completed = false → WaitsInFrame t)
-    (part : ∀ a src b, pieces a src b → (S).Steps a src b ∧ Position R sizes last b)
+    (part : ∀ a src b, pieces a src b → (S).Steps a src b ∧ Position R sizes last b ∧ Follows R sizes a b)
     (row : ∀ u s v, startTo u → Timed R.code R.env sizes u (.strand s) v →
       Reaches R.code R.env v last → NoneTaken v → RowsAt R u →
       ∀ t f rest, RunningFrame R.code R.env u s t f → t.frames = f :: rest →

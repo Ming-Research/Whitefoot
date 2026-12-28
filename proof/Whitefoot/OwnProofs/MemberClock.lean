@@ -251,6 +251,7 @@ two boundaries, so the machine cannot take a scheduled step here. -/
 theorem between_steps (extra : Extra) (u : Machine P) (v : Machine (Point P))
     (path : (run R (ofExtra extra) ord goes).Passes (Machine.start (Program.mk R.code))
       (project (ofExtra extra) R.nodeOf u))
+    (led : (run R (ofExtra extra) ord goes).Passes (project (ofExtra extra) R.nodeOf u) v)
     (live : u.ended = none) (s : StrandId) (st : Strand (Point P)) (f : Frame (Point P))
     (rest : List (Frame (Point P))) (found : v.strand? s = some st) (active : st.completed = false)
     (top : st.frames = f :: rest) (waits : idle R f.point = true)
@@ -270,7 +271,7 @@ theorem between_steps (extra : Extra) (u : Machine P) (v : Machine (Point P))
       have head := (List.cons.inj (frames.symm.trans top)).1
       subst g
       exact False.elim (Bool.false_ne_true (busy.symm.trans waits))
-    · exact ⟨_, path, calm_project R ord goes _ _, live, (others t eq).symm.trans look⟩
+    · exact ⟨_, path, led, calm_project R ord goes _ _, live, (others t eq).symm.trans look⟩
 
 end
 

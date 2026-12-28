@@ -81,7 +81,7 @@ local notation "S" => run R (ofExtra sizes) (order last) (scheduled)
 /-- Only a scheduled strand with no pending work needs a simulation of
 its current mode. -/
 theorem simulate
-    (part : ∀ a src b, pieces a src b → (S).Steps a src b ∧ Position R sizes last b)
+    (part : ∀ a src b, pieces a src b → (S).Steps a src b ∧ Position R sizes last b ∧ Follows R sizes a b)
     (modeStep : ∀ u s v, startTo u → Timed R.code R.env sizes u (.strand s) v →
       Reaches R.code R.env v last → u.ended = none → ∀ t, u.strand? s = some t →
       t.completed = false → u.exhausted R.env = false → t.pending = [] →
@@ -115,7 +115,7 @@ theorem simulate
               | cons => exact single (pending_scheduled R.nodeOf timed live found active ready work)
   · intro a src b h
     rcases h with ⟨u, v, start, timed, finish, _, target, ok⟩ | other
-    · exact ⟨.honest ok, v, start.tail timed, finish, .inl target⟩
+    · exact ⟨.honest ok, ⟨v, start.tail timed, finish, .inl target⟩, .inl ⟨v, target⟩⟩
     · exact part a src b other
 
 end Kernel.InOrder

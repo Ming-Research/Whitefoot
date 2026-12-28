@@ -82,7 +82,7 @@ theorem simulateGroups (limit : NoneTaken last)
     (waiting : ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u last → NoneTaken u →
       u.ended = none → ∀ t ∈ u.strands, t.completed = false → WaitsInFrame t)
     (readings : ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u last → NoneTaken u → FrameReadings R u)
-    (part : ∀ a src b, pieces a src b → (S).Steps a src b ∧ Position R sizes last b)
+    (part : ∀ a src b, pieces a src b → (S).Steps a src b ∧ Position R sizes last b ∧ Follows R sizes a b)
     (launch : ∀ u (t : Strand P) v, startTo u → Timed R.code R.env sizes u (.strand t.id) v →
       Reaches R.code R.env v last → NoneTaken v →
       ∀ f rest ms cells next,

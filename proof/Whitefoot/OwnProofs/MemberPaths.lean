@@ -35,7 +35,12 @@ def Inside (u : Machine P) (v : Machine (Point P)) : Prop :=
     ∀ t, t ≠ s → v.strand? t = (view u).strand? t
 
 def Position (v : Machine (Point P)) : Prop :=
-  ∃ u, prefixOf u ∧ Reaches R.code R.env u last ∧ (v = view u ∨ Inside R extra u v)
+  ∃ u, prefixOf u ∧ Reaches R.code R.env u last ∧
+    (v = view u ∨ (Inside R extra u v ∧ base (ofExtra extra) v = u))
+
+/-- A step reaches a boundary or stays after the one it left (`base`). -/
+def Follows (a b : Machine (Point P)) : Prop :=
+  (∃ u, b = view u) ∨ base (ofExtra extra) b = base (ofExtra extra) a
 
 /-- Each strand has as many frames at `b` as in the reading of `u`. -/
 def Level (u : Machine P) (b : Machine (Point P)) : Prop :=
@@ -62,7 +67,7 @@ of its expansion. -/
 structure Simulation : Prop where
   lift : ∀ u src w, prefixOf u → Timed R.code R.env extra u src w →
     Reaches R.code R.env w last → Turns R extra goes u src w
-  edge : ∀ v src w, goes v src w → (S).Steps v src w ∧ Position R extra last w
+  edge : ∀ v src w, goes v src w → (S).Steps v src w ∧ Position R extra last w ∧ Follows R extra v w
 
 theorem originalPath {a b : Machine P} (p : StepPath (Timed R.code R.env extra) a b) :
     Reaches R.code R.env a b := by
@@ -110,8 +115,30 @@ theorem Simulation.position (sim : Simulation R extra last goes) (reach : prefix
     intro a b h
     induction h with
     | refl => exact id
-    | step _ _ _ _ first _ ih => exact fun _ => ih (sim.edge _ _ _ first).2
+    | step _ _ _ _ first _ ih => exact fun _ => ih (sim.edge _ _ _ first).2.1
   exact walk path ⟨_, .refl _, originalPath R extra reach, .inl (project_start _ _ _).symm⟩
+
+/-- The run passes the boundary a machine of it was last at. -/
+theorem Simulation.led (sim : Simulation R extra last goes) {v : Machine (Point P)}
+    (path : (S).Passes (Machine.start (S).code) v) : (S).Passes (view (base (ofExtra extra) v)) v := by
+  have walk : ∀ {a b}, StepPath goes a b → (S).Passes (view (base (ofExtra extra) a)) a →
+      (S).Passes (view (base (ofExtra extra) b)) b := by
+    intro a b h
+    induction h with
+    | refl => exact id
+    | step _ _ _ _ first _ ih =>
+      intro old
+      refine ih ?_
+      rcases (sim.edge _ _ _ first).2.2 with ⟨u, rfl⟩ | same
+      · rw [base_project]
+        exact .refl _
+      · rw [same]
+        exact StepPath.tail old first
+  have first : (S).Passes (view (base (ofExtra extra) (Machine.start (S).code))) (Machine.start (S).code) := by
+    have start : Machine.start (S).code = view (Machine.start R.code) := (project_start _ _ _).symm
+    rw [start, base_project]
+    exact .refl _
+  exact walk path first
 
 omit [Code C P] [PointReading P] in
 private theorem presentOfMem {v : Machine (Point P)} {x : Strand (Point P)}
@@ -147,7 +174,7 @@ theorem Simulation.boundaryAt (sim : Simulation R extra last goes) (reach : pref
     ∃ u, v = view u ∧ prefixOf u ∧ Reaches R.code R.env u last := by
   obtain ⟨u, start, finish, eq | inside⟩ := sim.position reach path
   · exact ⟨u, eq, start, finish⟩
-  obtain ⟨_, _, st, f, rest, _, _, found, _, top, moves, _⟩ := inside
+  obtain ⟨⟨_, _, st, f, rest, _, _, found, _, top, moves, _⟩, _⟩ := inside
   exact False.elim (Bool.false_ne_true
     ((calm st (List.mem_of_find?_eq_some found) f rest top).symm.trans moves))
 
@@ -162,10 +189,12 @@ theorem Simulation.sound [DecidableEq Ty] (sim : Simulation R extra last goes)
     exact ⟨u, eq, real, rows u real finish (limit.before real finish)⟩
   · intro v path
     obtain ⟨u, start, finish, pos⟩ := sim.position reach path
-    refine ⟨⟨homes start finish pos, ?_⟩, fun src w h => (sim.edge v src w h).1⟩
-    rcases pos with rfl | ⟨live, s, st, f, rest, i, _, found, active, top, moves, lo, hi, others⟩
+    refine ⟨⟨homes start finish (pos.imp_right And.left), ?_⟩, fun src w h => (sim.edge v src w h).1⟩
+    rcases pos with rfl | ⟨⟨live, s, st, f, rest, i, _, found, active, top, moves, lo, hi, others⟩, from_⟩
     · exact .inl (calm_project R _ _ _ _)
-    · exact .inr (between_steps R _ _ extra u v (sim.passes start finish) live s st f rest
+    · have led := sim.led path
+      rw [from_] at led
+      exact .inr (between_steps R _ _ extra u v (sim.passes start finish) led live s st f rest
         found active top ((idles R (ofExtra extra) (order last) goes).moves _ moves) i lo hi others)
 
 /-- The last machine itself is included, even when its next row

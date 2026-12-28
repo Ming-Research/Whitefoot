@@ -215,12 +215,16 @@ theorem pieces_turns {u w : Machine P} {t : Strand P}
 /-- What the simulation asks of each piece. -/
 theorem piece_part {goes : Machine (Point P) → StepSource → Machine (Point P) → Prop} (a : Machine (Point P))
     (src : StepSource) (b : Machine (Point P)) (piece : Piece R sizes last a src b) :
-    (run R (ofExtra sizes) (order last) goes).Steps a src b ∧ Position R sizes last b := by
-  obtain ⟨u, t, w, start, timed, finish, rfl, _, after, _, step, _⟩ := piece
+    (run R (ofExtra sizes) (order last) goes).Steps a src b ∧ Position R sizes last b ∧
+      Follows R sizes a b := by
+  obtain ⟨u, t, w, start, timed, finish, rfl, before, after, _, step, _⟩ := piece
   refine ⟨steps_free R step, ?_⟩
   rcases after with rfl | mid
-  · exact ⟨w, start.tail timed, finish, .inl rfl⟩
-  · exact ⟨u, start, .step _ _ _ _ timed.1 finish, .inr (mid.inside R sizes)⟩
+  · exact ⟨⟨w, start.tail timed, finish, .inl rfl⟩, .inl ⟨w, rfl⟩⟩
+  · refine ⟨⟨u, start, .step _ _ _ _ timed.1 finish, .inr ⟨mid.inside R sizes, mid.from_⟩⟩, .inr (mid.from_.trans ?_)⟩
+    rcases before with rfl | old
+    · exact (base_project _ _ _).symm
+    · exact old.from_.symm
 
 omit [Code C P] in
 /-- A machine that differs from the boundary in its record and in its store,
