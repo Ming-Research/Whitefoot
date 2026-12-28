@@ -1,3 +1,6 @@
+import Whitefoot.DescribeProof.BodyWrites
+import Whitefoot.DescribeProof.JoinDelivery
+import Whitefoot.DescribeProof.Forms.Hidden
 import Whitefoot.DescribeProof.Others.Places
 import Whitefoot.DescribeProof.BodyEdges
 import Whitefoot.DescribeProof.ReturnTrace
@@ -428,6 +431,21 @@ theorem single_result_away {u t : Store} {callee : ActId} {dest p : Place} {rs :
   rw [rest, FrameStep.get?_put_apart put (ov_overlaps_of_root (Ne.symm apart))]
   exact FrameStep.get?_of_root (FrameStep.root?_drop_other _ _ old)
 
+/-- Off the hidden destination the arrival still holds exactly the
+store seen when the caller resumes. -/
+theorem result_beside {Z : Root → Prop} {u t : Store} {d : Root} {v : Held}
+    (written : StrandLocal.SameOn Z (u.setRoot d (some v)) t) :
+    StrandLocal.SameOn (fun r => Z r ∧ r ≠ d) u t :=
+  ⟨fun r hr => (written.root r hr.1).trans (Store.root?_setRoot_other _ _ hr.2),
+    fun a x hx => written.act a x hx.1⟩
+
+theorem list_name_reserved (i : Nat) : ¬ OpenName s!"#list{i}" := by
+  intro name
+  apply name.apart "#list" (by decide)
+  show "#list".toList <+: ("#list" ++ toString i).toList
+  rw [String.toList_append]
+  exact List.prefix_append _ _
+
 /-- On a list edge the result needs no declaration. The only acts after
 the call end the operands held for this expression. In particular the
 same output valuations give the versions and all of the slot values. -/
@@ -461,6 +479,7 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
     (here : Here R src made earlier s g strand fn t st inputs)
     (land : CallLanding.ListLanding fn g.point xs i ed c)
     (reads : ReadsThere R src m prior)
+    (valid : ∀ x, refValid atEnd.trace (.binding g.act x) = refValid m.trace (.binding g.act x))
     (quietCaller : FrameSteps.Quiet g.act made.trace atEnd.trace)
     (spent : ∀ x (move : PartMove) (name : String × String), xs[i]? = some x →
       partMove? (scopeAt fn g.point.pos) (.node "return_stmt" [x]) = some move →
@@ -476,11 +495,7 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
     (walkLeaves ed c.after).1 = [] ∧
     ∃ out, ActsTaken (R.setting src) S (walkLeaves ed c.after).2 a2 a2
         (FromCall (st.applyAll ed.acts) c.info a1 a2 result.held args) out ∧
-      ∀ v, out v → CoversUnder (R.setting src) T a2 v →
-        versionsFollow (R.setting src) T v a2 = true ∧
-        slotsAgree (R.setting src) T v (R.reading src m prior s f) f.readAct
-          (hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
-            (Code.rowAt (R.code src) f.point f.act) f.point f.readAct) = true := by
+      Arrivals.TakenResult R src m prior s f T [] a2 out := by
   have ex := so.execution
   obtain ⟨none, all, leaves⟩ := land.after here.stands
     (RootTypes.stmt_derived h.reads here.mem here.stands).self stage
@@ -507,7 +522,10 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
   have beforeCall := soFar_before so row.before
   have references := caller_reference h covered free beforeCall row.running stack (newest_reached ex)
     ready found resumed here.state
-  obtain ⟨_, _, _, puts, size, _⟩ := returned_writes h free ex ready arrives row kept.ends
+  obtain ⟨_, _, _, puts, size, under', now', endFound, nowFound, holding, _⟩ :=
+    returned_writes h free ex ready arrives row kept.ends
+  obtain rfl := Option.some.inj (running.symm.trans endFound)
+  obtain rfl := Option.some.inj (found.symm.trans nowFound)
   have original := caller_roots h.laws land.arguments.rootless before.wellFormed formed
   have readable := caller_kept_root h free beforeCall.execution others here higher held
   have refs : RefsLast (callContinuation (R.setting src) (st.applyAll ed.acts) c.info) g.act atEnd.trace a2 := by
@@ -540,8 +558,59 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
         exact reading_place (binder_own _ _)
       exact ⟨y, g.point.pos, rfl, held_history_after_call (made := made) (s := s) (events := events)
         h.validity place (show a2.history = R.history src atEnd.trace from kept.history) refs quietCaller off trace⟩) follow
-  refine ⟨none, out, taken, fun v hv cover => ⟨versions v hv cover, ?_⟩⟩
-  exact body_list_slots h known free ex ready arrives stage point row live source listed at_ kept post
-    argued others here land.arguments.rootless reads taken hv
+  refine ⟨none, out, taken, ?_⟩
+  have own := row.own.symm.trans here.own
+  have reach := newest_reached ex
+  have mine : f.readAct.1 = s := by
+    rw [Others.read_ready h free reach ready]
+    exact ready_own h free reach ready
+  have same := result_beside (u := a2.store) (d := (listSlot g.act i).root)
+    (one_binding_written (d := listSlot g.act i) rfl (fun _ mem => (List.mem_filter.1 mem).1)
+      (kept.kept under running) size puts)
+  let S := callContinuation (R.setting src) (st.applyAll ed.acts) c.info
+  let T := (S.applyAll (walkLeaves ed c.after).2).readMeasures
+  have gone : AllLeave (walkLeaves ed c.after).2 := by
+    rw [all]
+    intro a mem
+    obtain ⟨_, _, name, _, _, _, eq⟩ := leaves a mem
+    exact ⟨name.2, eq⟩
+  have old : RootsFrom st T := by
+    intro r mem
+    unfold T at mem
+    rw [(readMeasures_kept _).roots] at mem
+    exact original r (Formed.leaves_roots gone r mem)
+  refine Arrivals.taken_result (S := T) (gone := []) (out := out) (b := a2) h.validity ?_
+    (ExitHistory.recordedAt (Others.owned_reached h free reach).1) same
+    (fun _ => ⟨⟨trivial, fun _ eq => nomatch eq⟩, fun eq => nomatch eq⟩) ?_ ?_ ?_
+    (fun _ mem => absurd mem List.not_mem_nil) versions ?_
+  · intro r _
+    rw [show a2.history = R.history src atEnd.trace from kept.history, (h.validity _ _).1, own]
+    exact valid _
+  · intro r mem p loc
+    obtain ⟨r', prev, name⟩ := old r mem
+    rw [kept.same.2.1, at_.place, ← name] at loc
+    have off := ListStage.slot_unplaced h others here i r' prev p loc
+    rw [here.own] at off
+    exact ⟨readable r' prev p loc, off⟩
+  · intro r mem p loc v get ref
+    obtain ⟨r', prev, name⟩ := old r mem
+    rw [kept.same.2.1, at_.place, ← name] at loc
+    rw [← row.own, ← name]
+    exact references r' prev p loc v get ref
+  · intro x v get ok q mem
+    have member : q ∈ v.places := List.mem_append_left _ (by cases v <;> exact mem)
+    have near := Arrivals.stores_within h free ex m List.mem_cons_self f.readAct x v get q member
+    have obj := ready_held h free reach ready found x v get ok q member
+    rw [holding] at obj
+    refine ⟨⟨StrandLocal.readable_of_accessible mine q.root near obj, ?_⟩, ?_⟩
+    · intro y eq
+      rw [own, eq] at near
+      change k.act.1 = g.act.1 ∧ k.act.2 ≤ g.act.2 at near
+      exact Nat.not_le_of_lt higher near.2
+    · have plain := (machine_plain h free reach).store (.binding f.readAct x) v get q member
+      exact fun eq => list_name_reserved i (plain.named g.act _ eq)
+  · intro v hv _
+    exact body_list_slots h known free ex ready arrives stage point row live source listed at_ kept post
+      argued others here land.arguments.rootless reads taken hv
 
 end Kernel.DescribeProof

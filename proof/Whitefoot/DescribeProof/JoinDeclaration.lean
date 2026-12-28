@@ -163,7 +163,7 @@ theorem join_declaration (accepts : R.Accepts src) (reads : R.Reads src) (known 
       exact mine
     · exact places.placed r (List.mem_filter.1 old).1 z hz
   refine taken_result (S := (S.perform d).readMeasures) (gone := []) (out := out) (b := b)
-    trace rfl logged same (fun _ => trivial) placed ?_ ?_ (fun _ h => absurd h List.not_mem_nil) ?_ ?_
+    trace (fun _ _ => (trace _ _).1) logged same (fun _ => trivial) placed ?_ ?_ (fun _ h => absurd h List.not_mem_nil) ?_ ?_
   · intro r mem z hz h there refers
     have old := previous_ref same (placed r mem z hz) there refers
     rw [roots] at mem

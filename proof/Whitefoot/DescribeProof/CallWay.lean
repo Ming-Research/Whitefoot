@@ -69,7 +69,9 @@ accounts for the last binding of each remaining reference. A leaving
 postponed to the walk is of a name no reference selected. -/
 theorem taken_result {S : State (R.setting src)} {gone : List (Act (R.setting src))}
     {b : ArrivalAt (R.setting src)} {out : SValuation → Prop} {Z : Root → Prop}
-    (reads : ReadsTrace (R.setting src) (R.history src)) (history : b.history = R.history src m.trace)
+    (reads : ReadsTrace (R.setting src) (R.history src))
+    (history : ∀ r ∈ S.roots, (R.setting src).refValid b.history (.binding f.readAct r.1) =
+      refValid m.trace (.binding f.readAct r.1))
     (logged : ExitHistory.Logged m.store m.trace)
     (same : SameOn Z b.store m.store) (constants : ∀ k, Z (.constant k))
     (placed : ∀ r ∈ S.roots, ∀ p, b.place r.1 = some p → Z p.root)
@@ -88,7 +90,7 @@ theorem taken_result {S : State (R.setting src)} {gone : List (Act (R.setting sr
     TakenResult R src m prior s f S gone b out := by
   have refs : RefsLast S f.readAct m.trace b := placed_refs logged same placed whole
   have valid : Reader.validAt S f.readAct m.trace [] b = true :=
-    leaves_first (fun _ _ => by rw [history]; exact (reads _ _).1)
+    leaves_first history
       fun _ mem => absurd (mem_ended.mp mem).1 List.not_mem_nil
   have all : AllLeave gone := fun a mem => (left a mem).imp fun _ h => h.1
   refine ⟨fun rest perm => leaves_chain reads rest valid refs ?_, ?_, sameOn_fewer same ?_, versions, slots⟩
@@ -103,7 +105,7 @@ theorem taken_result {S : State (R.setting src)} {gone : List (Act (R.setting sr
       | owned _ => cases hq
       | ref | range => rfl
     obtain rfl := whole r mem p place h there refers
-    rw [history, (reads _ _).1] at ok
+    rw [history r mem] at ok
     exact within r.1 h there ok q hq
   · rintro _ (⟨k, rfl⟩ | ⟨r, mem, p, place, rfl⟩)
     · exact constants k
