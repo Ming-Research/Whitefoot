@@ -304,7 +304,7 @@ theorem positions (reads : StateReading src prm sp bound) : GuardPositions src :
     rw [equal, stmt_same (s := parent) (by rw [name]; decide), name] at kind
     contradiction
 
-private theorem body_not_place {a p : Tree} (D : Each Derived a)
+private theorem body_not_place {a p : Tree} (D : Each RootTypes.Derived a)
     (kind : a.prod = "atomic_stmt") {b : List Tree} (hb : b ∈ bracedBlocks a.kids)
     (hp : p ∈ b) : p.prod ≠ "place" := by
   intro place
