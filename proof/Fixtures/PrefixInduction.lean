@@ -113,8 +113,14 @@ theorem orderStep {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q}
 
 open SecondCaseRuns SecondCaseRuns.LoweredWalk OwnFixture
 
+/-- Replay only the supplied history, oldest step first. -/
+def snapshot (m : M) : List M → Snapshot
+  | [] => initial
+  | u :: us => advance (snapshot u us) m
+
 def follows (m : M) (xs : List M) : Prop :=
-  ∃ n k, walk secondCaseLowered inputs node advance leaf n k m = true ∧ k.current = m ∧
+  ∃ n, walk secondCaseLowered inputs node advance leaf n (snapshot m xs) m = true ∧
+    (snapshot m xs).current = m ∧
     ∃ ms, RunTo secondCaseLowered inputs ms xs.length ∧ ms xs.length = m ∧ prior ms xs.length = xs
 
 theorem second {m : M} {xs : List M} (ex : Execution secondCaseLowered inputs (m :: xs)) (none : NoneTaken m) :
@@ -126,14 +132,14 @@ theorem second {m : M} {xs : List M} (ex : Execution secondCaseLowered inputs (m
   | nil =>
     have eq : z = start := run
     subst z
-    exact ⟨128, initial, walked, rfl, history⟩
+    exact ⟨128, walked, rfl, history⟩
   | cons u us =>
     obtain ⟨⟨s, step⟩, past⟩ : (∃ s, stepAt secondCaseLowered inputs u s = some z) ∧
         Execution secondCaseLowered inputs (u :: us) := run
-    obtain ⟨n, k, ok, _⟩ := ih u z s step (.refl _) us past
+    obtain ⟨n, ok, _⟩ := ih u z s step (.refl _) us past
     cases n with
     | zero => rw [walk_zero] at ok; cases ok
-    | succ n => exact ⟨n, advance k z, walk_step ok step, rfl, history⟩
+    | succ n => exact ⟨n, walk_step ok step, rfl, history⟩
 
 def visits (ms : List M) : Option (List Pt) := do
   let points ← ms.zipIdx.mapM fun (m, i) => do
