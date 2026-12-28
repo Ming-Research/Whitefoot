@@ -25,7 +25,7 @@ open ReadRecords (Unread child? children leaf? writes nodeSpan)
 /-! ## A selection's type -/
 
 /-- What a step of a place or of an effect path selects. -/
-inductive Selected where
+inductive AccessStep where
   | field (variant : Option String) (name : String)
   | index
   | range
@@ -33,7 +33,7 @@ inductive Selected where
   | other
 
 /-- A `psuffix` or an `epsuffix`. -/
-def accessStep (n : Tree) : Selected :=
+def accessStep (n : Tree) : AccessStep :=
   if (child? n "range_tail").isSome || (child? n "erange").isSome then .range
   else if writes n "[" then .index
   else match leaf? n .ident with
@@ -50,7 +50,7 @@ def selectorType (inv : Inventory) (t : Ty) (x : String) : Option Ty :=
     else none
 
 /-- The type of a place one step on. -/
-def stepType (inv : Inventory) : MT → Selected → Option MT
+def stepType (inv : Inventory) : MT → AccessStep → Option MT
   | .ref k, .referent => (referentOf (.ref k)).map .owned
   | .owned t, .index => (l3Step inv t (.index "")).map .owned
   | .owned t, .range => (l3Step inv t (.range "" "")).map .owned
