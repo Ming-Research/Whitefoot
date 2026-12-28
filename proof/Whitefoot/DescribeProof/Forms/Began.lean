@@ -233,10 +233,9 @@ theorem begin_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n
     · subst mine
       obtain ⟨N, es, raw, rfl⟩ := ConsumeKeeps.stepBy_commit step
       obtain ⟨_, _, room⟩ := stepStrand_next_shape raw
-      have alone := (reached_strands owned.1 owned.2.2.1).held_alone found mode1
       obtain ⟨X, strands, id_, _, _, _, open_, _, which⟩ :=
-        Strands.atomic_strands live0 found going room pend1 mode1 frames1 alone raw
-      obtain ⟨X', strands', id', pend', _⟩ := Hold.atomic_out live0 found going room pend1 mode1 frames1 alone raw
+        Strands.atomic_strands live0 found going room pend1 mode1 frames1 raw
+      obtain ⟨X', strands', id', pend', _⟩ := Hold.atomic_out live0 found going room pend1 mode1 frames1 raw
       have there : (commit N es).strand? s = some X := by
         show Strands.strandAt N.strands s = some X
         rw [strands]

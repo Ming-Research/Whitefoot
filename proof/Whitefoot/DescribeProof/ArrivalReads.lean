@@ -16,8 +16,8 @@ The machine at a strand's next arrival gives it by the activation's record:
 - `placed_readable`: each root of the state there is placed at one the strand can
   read, as every reference a store holds selects only what its binding's
   activation may read (`StackOrder.targetsAt`);
-- `opens_same`, `places_opened`: each root is where it was at the row, but the
-  one an atomic statement opens, which is where the statement's binding points;
+- `opens_same`, `places_opened`: each opened root is where its binding points,
+  and each other root stays where it was at the row;
 - `took_there`: the join there took the edge from the row's point;
 - `header_slots`, `slots_back`: no hidden slot is listed at a point past a loop's
   header, and at another what the slots hold is what it was.
@@ -258,31 +258,21 @@ section Opened
 
 variable {R : Reader} {src : SourceProgram}
 
-/-- The row at this point, if it begins an atomic statement, names a
-single handle. This follows from the realization of the executed row. -/
-def SingleAt (src : Source) (p : SourcePt) : Prop :=
-  ∀ fn, src.fn? p.fn = some fn → ∀ s0, stmtAt fn.body p.pos = some s0 →
-    s0.stmt.prod = "atomic_stmt" → p.phase = 0 → ∃ x target, atomicTargets s0.stmt = [(x, target)]
-
-/-- The code records at a point the roots each edge of the point opens, and those
-are none, or the root of the object of the atomic statement whose first row is
-there. -/
+/-- The point and its edge record the same roots, each paired with its binding. -/
 theorem opens_same (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
     {st : State (R.setting src)} (state : R.stateAt src (SPt.of p) = some st) {f : SourceFn}
     (hf : f ∈ (R.source src).fns) (named : p.fn = f.name) {s0 : Tree} (stands : stmtAt f.body p.pos = some s0)
-    (single : SingleAt (R.source src) p) {e : SymEdge (R.setting src)}
+    {e : SymEdge (R.setting src)}
     (edge : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) f p) :
-    (R.symbolic src).opens p = e.opens ∧
-      (e.opens = [] ∨ s0.stmt.prod = "atomic_stmt" ∧ p.phase = 0 ∧
-        ∃ x target, atomicTargets s0.stmt = [(x, target)] ∧ e.opens = [Opening.openedAt p.pos x]) := by
+    (R.symbolic src).opens p = e.opens ∧ ∀ r ∈ e.opens, referentBinding r.1 = some r.2 := by
   by_cases first : s0.stmt.prod = "atomic_stmt" ∧ p.phase = 0
   · obtain ⟨kind, phase⟩ := first
-    have one := single f (by rw [named]; exact Formed.found_fn reads hf) s0 stands kind phase
-    obtain ⟨x, target, targets, opens⟩ := Opening.opens_at accepts reads caller state hf named stands phase kind one
-    obtain ⟨⟨x', target', targets', opens'⟩, _⟩ := Opening.atomic_opens stands phase kind one e edge
-    obtain ⟨same, _⟩ := Prod.mk.inj (List.cons.inj (targets.symm.trans targets')).1
-    subst same
-    exact ⟨opens.trans opens'.symm, .inr ⟨kind, phase, x, target, targets, opens'⟩⟩
+    have opens := Opening.opens_at accepts reads caller state hf named stands phase kind
+    have eq := (Opening.atomic_opens stands phase kind e edge).1
+    refine ⟨opens.trans eq.symm, fun r mem => ?_⟩
+    rw [eq] at mem
+    obtain ⟨t, _, rfl⟩ := List.mem_map.1 mem
+    exact referentBinding_referentName _
   · have away : Formed.prodAt f.body p.pos = some "atomic_stmt" → p.phase ≠ 0 := by
       intro kind phase
       refine first ⟨?_, phase⟩
@@ -290,43 +280,51 @@ theorem opens_same (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt
       rw [stands] at kind
       exact Option.some.inj kind
     have none_ : e.opens = [] := Opening.opens_closed (Opening.symEdges_shut _ _ _ away e edge)
-    exact ⟨(Opening.opens_away reads hf named away).trans none_.symm, .inl none_⟩
+    rw [none_]
+    exact ⟨Opening.opens_away reads hf named away, fun _ mem => absurd mem List.not_mem_nil⟩
 
-/-- At the arrival after a row each root is where it was at the row, but the one
-the row's edge opens, which is where the statement's binding points in the new
-machine. -/
+/-- Updating the record once per binding preserves earlier updates at other
+names. Repeated names agree because each is checked against the same place map. -/
+private theorem opened_many {store : Store} {act : ActId} {place : String → Option Place}
+    {pairs : List (String × String)}
+    (bound : ∀ r ∈ pairs, ∃ q, referredPlace store act r.2 = some q ∧ place r.1 = some q)
+    (os : List (String × Place)) (y : String) :
+    (openedAfter store act pairs os).lookup y = if pairs.any (·.1 == y) then place y else os.lookup y := by
+  induction pairs generalizing os with
+  | nil => rfl
+  | cons r rs ih =>
+    obtain ⟨q, at_, eq⟩ := bound r List.mem_cons_self
+    change (openedAfter store act rs (openedAfter store act [r] os)).lookup y = _
+    rw [ih (fun t mem => bound t (List.mem_cons_of_mem _ mem)), opened_one at_, List.any_cons]
+    by_cases same : y = r.1
+    · subst y
+      simp [eq]
+    · simp [same, Ne.symm same]
+
+/-- At the arrival, each opened root names the place selected by its own
+binding. All other roots retain their places. -/
 theorem places_opened {m n : Machine SourcePt} {prior later : List (Machine SourcePt)} {s : StrandId}
     {f g : Frame SourcePt} (own : g.readAct = f.readAct) {r r' : ArrivalRecord SourcePt}
     (before : recordOf R src (n :: later) s g.readAct = some r)
     (after : recordOf R src (m :: prior) s f.readAct = some r') (entry : r'.entry = r.entry)
-    {opens : List (String × String)} (opened : r'.opened = openedAfter m.store f.readAct opens r.opened) {q : Place}
-    (kind : opens = [] ∨ ∃ (c : SPos) (x : String), opens = [Opening.openedAt c x] ∧
-      referredPlace m.store f.readAct (Opening.openedAt c x).2 = some q) :
+    {opens : List (String × String)} (opened : r'.opened = openedAfter m.store f.readAct opens r.opened)
+    {place : String → Option Place} (names : ∀ r ∈ opens, referentBinding r.1 = some r.2)
+    (bound : ∀ r ∈ opens, ∃ q, referredPlace m.store f.readAct r.2 = some q ∧ place r.1 = some q) :
     (R.reading src m prior s f).entry = (R.reading src n later s g).entry ∧
       ∀ y, (R.reading src m prior s f).place y =
-        if opens.any (·.1 == y) then some q else (R.reading src n later s g).place y := by
+        if opens.any (·.1 == y) then place y else (R.reading src n later s g).place y := by
   obtain ⟨entry0, place0, _⟩ := reading_record before
   obtain ⟨entry1, place1, _⟩ := reading_record after
   refine ⟨entry1.trans (entry.trans entry0.symm), fun y => ?_⟩
-  rw [place1, place0, entry, own]
-  rcases kind with rfl | ⟨c, x, rfl, refers⟩
-  · rw [opened]
-    rfl
-  · have look := opened_one (r := (Opening.openedAt c x).1) refers r.opened y
-    have here : r'.opened.lookup y = if y = (Opening.openedAt c x).1 then some q else r.opened.lookup y := by
-      rw [opened]
-      exact look
-    by_cases same : y = (Opening.openedAt c x).1
-    · subst same
-      rw [ite_eq_left rfl] at here
-      have binding : referentBinding (Opening.openedAt c x).1 = some (binderName x (c ++ [0])) :=
-        referentBinding_referentName _
-      simp [placesAt, here, binding]
-    · rw [ite_eq_right same] at here
-      have other : ([Opening.openedAt c x].any (·.1 == y)) = false := by
-        simp [Ne.symm same]
-      rw [other]
-      simp only [placesAt, here, Bool.false_eq_true, ↓reduceIte]
+  rw [place1, place0, entry, own, opened]
+  have look := opened_many bound r.opened y
+  by_cases hit : opens.any (·.1 == y) = true
+  · obtain ⟨t, mem, hy⟩ := List.any_eq_true.1 hit
+    obtain rfl := eq_of_beq hy
+    obtain ⟨q, _, eq⟩ := bound t mem
+    simp [placesAt, names t mem, look, hit, eq]
+  · simp only [placesAt, look, if_neg hit]
+
 
 end Opened
 
