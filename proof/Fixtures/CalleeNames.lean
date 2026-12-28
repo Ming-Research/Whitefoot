@@ -162,6 +162,9 @@ def missed (w : Walk) (later called : Bool) : List String :=
     FirstCaseCorners.problem (!w.hosts.isEmpty) "no call of the host" ++
     (w.names.filter fun n => w.hosts.contains n.2).map fun n => s!"the host's {n.2} has an activation"
 
+-- A run that reaches nothing misses each kind.
+#guard (missed {} true true).length == 5
+
 private def runOf (what : String) (later called : Bool) : List String :=
   match forms.filter (·.what == what) with
   | [p] => let w := walk p; (w.problems ++ missed w later called).eraseDups
