@@ -557,22 +557,6 @@ theorem held_lookup (pos : SPos) {z : String × Tree} (mem : z ∈ move.held) :
     · rw [beq_eq_false_iff_ne.2 same]
       exact ih ((List.mem_cons.1 mem).resolve_left fun eq => same (congrArg Prod.fst eq))
 
-/-- After evaluating these operands, including references, the trace has
-no valid reference into a held binding. -/
-theorem second_unselected {P : Type} {m : Machine P} {strand : StrandId} {r : StrandReach}
-    {prm : RowParams} {src : Source} {act : ActId} {pos : SPos} {fuel : Nat} {ops : List Tree}
-    (slots : ∀ z ∈ move.held, ∃ a ∈ ops, UsesSlot z.1 a) (straight : r.redirect = [])
-    (recording : m.record = true) {k : List Held → Row P} (rest : ∀ hs, Quiet r (k hs))
-    {store t : Store} {acc events : List RowEvent} {c : Control P}
-    (ran : execRow r (withAtoms prm src act (move.names pos ++ scope) fuel ops k) store acc = .ok t events c) :
-    ∀ z ∈ move.held, Unselected (m.emit strand (events.map RowEvent.toEvKind)).trace
-      (.binding act (binderName z.1 pos)) := by
-  intro z mem
-  have spent := spends_slots (prm := prm) (src := src) (act := act) (fuel := fuel) straight
-    (held_lookup (scope := scope) pos mem) (slots z mem) rest
-  obtain ⟨pre, v, more, rfl, quiet⟩ := spent _ _ _ _ _ ran
-  exact unselected_emit recording rfl rfl rfl quiet
-
 end Second
 
 end Kernel.FormsProof

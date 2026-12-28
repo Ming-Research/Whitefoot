@@ -304,14 +304,6 @@ def walkLeaves (e : SymEdge σ) (acts : List (Act σ)) : List (Act σ) × List (
     | .leave _ => !e.passed.isEmpty
     | _ => false
 
-/-- What a call's continuation leaves to the walk lets roots leave scope. -/
-theorem walkLeaves_all (e : SymEdge σ) (acts : List (Act σ)) : ∀ x ∈ (walkLeaves e acts).1, ∃ root, x = .leave root := by
-  intro x mem
-  unfold walkLeaves at mem
-  rw [List.partition_eq_filter_filter] at mem
-  have kept := (List.mem_filter.1 mem).2
-  cases x <;> first | exact ⟨_, rfl⟩ | exact absurd kept Bool.false_ne_true
-
 /-- The code has a way along each edge with a call that a function reaches, from
 the call's continuation: it takes there the acts after the call, but for the
 leavings the walk takes (`walkLeaves`). -/

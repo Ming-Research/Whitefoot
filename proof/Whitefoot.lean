@@ -1843,7 +1843,6 @@ import Whitefoot.DescribeProof.CallerBack
 import Whitefoot.DescribeProof.ReturnLeaves
 import Whitefoot.DescribeProof.ReturnTrace
 import Whitefoot.DescribeProof.ReturnVersions
-import Whitefoot.DescribeProof.ReturnSelection
 import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.UnheldStates
 import Whitefoot.DescribeProof.LeftStates
