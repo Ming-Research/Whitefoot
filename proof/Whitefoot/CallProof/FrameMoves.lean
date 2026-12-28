@@ -209,7 +209,7 @@ theorem control_moves {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl :
       rw [run]
       exact .ret ends
   | tail entry args rel =>
-    refine one (ReplaySteps.tail_strands ok) (.inl ⟨?_, rfl⟩)
+    refine one (Strands.tail_strands ok) (.inl ⟨?_, rfl⟩)
     rw [frames]
     show Move c new (f :: fs) st.mode _ st.mode
     rw [run]
