@@ -130,4 +130,67 @@ theorem window_kept {σ : StateSetting} {placeTy : σ.Ty → Option T} (laws : S
   · exact capacity
   · exact start
 
+/-- A stored window has its type's shape and its words at both ends, and starts at
+the same slot. Its length may differ. -/
+def WindowStands {σ : StateSetting} (tc : TypeCells T) (placeTy : σ.Ty → Option T) (t : σ.Ty) (a b : Owned) : Prop :=
+  ∃ u h c l h' c' l', placeTy t = some u ∧ tc.window u = true ∧ (tc.elem u).isSome = true ∧
+    windowShaped tc u a = true ∧ windowShaped tc u b = true ∧
+    (a.wordAt Layout.head = some h ∧ a.wordAt Layout.cap = some c ∧ a.wordAt Layout.len = some l) ∧
+    (b.wordAt Layout.head = some h' ∧ b.wordAt Layout.cap = some c' ∧ b.wordAt Layout.len = some l') ∧
+    a.at? [Layout.head] = b.at? [Layout.head]
+
+/-- Along a path whose heads are kept and which still ends at a value, each slot
+is the one the first value selected: the words of its lookup are the same, or it
+is a slot of a window that stands. -/
+theorem slots_standing {σ : StateSetting} {placeTy : σ.Ty → Option T} (laws : StateLaws σ) (cells : LawfulCells tc)
+    (layout : WindowSteps σ tc placeTy) {ty : σ.Ty} {a b : Owned} {r : Path} (heads : HeadsAbove a b r)
+    (full : (b.at? r).isSome = true)
+    (words : ∀ (u : Path) (el : σ.Ty) (c d : Owned) (z : Int) (k : Nat),
+      TypeLeads σ (tagsIn a) ty u el → a.at? u = some c → b.at? u = some d →
+      (σ.element el).isSome = true → σ.slot el c z = some k → (u ++ σ.toRelSetting.slotPath el k) <+: r →
+      (∀ path ∈ layoutPaths σ el c (.slot z), c.at? path = d.at? path) ∨
+        WindowStands (σ := σ) tc placeTy el c d) :
+    SlotsAbove σ ty a b r := by
+  intro u el c d z k leads left right element selected pre
+  have strict : u ≠ r := by
+    have le := pre.length_le
+    simp only [RelSetting.slotPath, List.length_append, List.length_singleton] at le
+    intro eq
+    rw [eq] at le
+    omega
+  obtain ⟨d', at_, tag, count⟩ := headIn_some (heads u ((List.prefix_append _ _).trans pre) strict) left
+  obtain rfl := Option.some.inj (at_.symm.trans right)
+  rcases words u el c d' z k leads left right element selected pre with same | stands
+  · exact (laws.layout_stable el c d' (.slot z) tag.symm count.symm same).2.symm.trans selected
+  obtain ⟨t, h, n, l, h', n', l', known, window, elem, before, after, ⟨head, cap, len⟩, ⟨head', cap', len'⟩, start⟩ :=
+    stands
+  have path := (layout.physical el t c z k known selected).1
+  have base : u ++ [Layout.slots] <+: r := by
+    refine List.IsPrefix.trans ⟨[k], ?_⟩ pre
+    rw [path, List.append_assoc]
+    rfl
+  have diff : u ++ [Layout.slots] ≠ r := by
+    have le := pre.length_le
+    rw [path] at le
+    simp only [List.length_append, List.length_cons, List.length_nil] at le
+    intro eq
+    have size := congrArg List.length eq
+    simp only [List.length_append, List.length_cons, List.length_nil] at size
+    omega
+  have slots : (d'.at? [Layout.slots]).map Owned.partCount = (c.at? [Layout.slots]).map Owned.partCount := by
+    have eq := congrArg (Option.map Prod.snd) (heads _ base diff)
+    unfold headIn at eq
+    rw [rel_at?_append, rel_at?_append, left, right, Option.bind_some, Option.bind_some, Option.map_map,
+      Option.map_map] at eq
+    exact eq
+  refine window_kept laws cells layout known window elem selected before after head cap len head' cap' len'
+    tag.symm count.symm slots start ?_
+  obtain ⟨rest, eq⟩ := pre
+  rw [← eq, List.append_assoc, rel_at?_append, right, Option.bind_some, rel_at?_append] at full
+  cases found : d'.at? (σ.toRelSetting.slotPath el k) with
+  | some => rfl
+  | none =>
+    rw [found] at full
+    cases full
+
 end Kernel.WaysKept
