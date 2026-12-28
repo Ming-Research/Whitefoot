@@ -756,7 +756,8 @@ theorem propagates (h : Returns R src m prior s f st0 inputs strand fn pi rd fue
     (read : ∀ w, (R.setting src).typed w ty = true → OutcomeRead (R.setting src) (R.params src) (R.source src) ty
       (((R.stateParams src).declared fn.name).map (·.resultTy)) w)
     (spares : ∀ acts b out, OnEdge R src f st0 acts → Rootless acts → Along R src m prior s f st0 inputs acts b out →
-      Spares (st0.applyAll acts) f.readAct b (outcomeName pos))
+      (∀ next acc, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store next b.store acc →
+        Spares (st0.applyAll acts) f.readAct b (outcomeName pos)))
     (late : ∀ pos', outcomeName pos ∉ rootsBefore fn pos')
     (fresh : ∀ y ∈ takenNames (R.params src) (R.source src) name pi.stmt pos,
       y ≠ binderName x.text pos ∧ y ≠ outcomeName pos)
@@ -811,7 +812,7 @@ theorem propagates (h : Returns R src m prior s f st0 inputs strand fn pi rd fue
       exact settles h row (.inl rfl) kind (by rw [passed]; rfl) edges rootless edge along (aside := []) (fun _ mem => by cases mem) stood.path
         (.refl _) stood.valid typed
         (fun u holds covers => (says u holds covers).1) fits (read w (Bool.and_eq_true_iff.1 fits).2)
-        (spares acts b out edge rootless along) late
+        (spares acts b out edge rootless along _ _ stood.path) late
         (fun _ mem => by cases mem) fresh
     | _ => exact does_outside fun owner => absurd owner forwarded_apart
 
