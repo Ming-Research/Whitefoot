@@ -39,7 +39,7 @@ def readyAt (F : FactsSpec σ) (s : StrandId) (k : FactsCarry) :
 /-- What one step comes to: the point it leaves and the one it goes on at; the
 hidden slots of that point that hold something, and how many releases the
 strand owes; whether the state after the acts covers what they leave; and the
-clauses of `EdgeTaken`: the roots' places, what the state reads, the versions
+clauses of `EdgeTaken`: the roots' places, the roots the state is read under, the versions
 and the hidden slots. -/
 structure Step where
   from_ : SPos × Nat
@@ -52,6 +52,17 @@ structure Step where
   versions : Bool
   slots : Bool
   deriving BEq, Repr
+
+/-- Whether a store holds what the arrival's does at each root the state is read
+under (`ReadUnder`), and has the same activations there. -/
+def sameUnder (st : State σ) (b : ArrivalAt σ) (t : Store) : Bool :=
+  let named := ((b.store.roots ++ t.roots).map (·.1)).filter fun
+    | .constant _ => true
+    | _ => false
+  ((st.roots.filterMap fun r => (b.place r.1).map (·.root)) ++ named).all fun x =>
+    sameHeld (b.store.root? x) (t.root? x) && match x with
+      | .binding act _ => b.store.acts.contains act == t.acts.contains act
+      | _ => true
 
 variable [DecidableEq σ.Ty]
 
@@ -85,7 +96,7 @@ def step {C : Type} [Code C SourcePt] (code : C) (prm : RowParams) (sp : SourceS
     places := ((StatementInstances.namesOf after ++ StatementInstances.namesOf st0).all fun r =>
         e.opens.any (·.1 == r) || b.place r == a.place r) &&
       e.opens.all fun r => st1.holding.any fun o => b.place r.1 == some { root := .state o, path := [] }
-    state := untouchedB σ after w b b1 && constantsKept σ.toRelSetting b.store b1.store
+    state := sameUnder after b b1.store
     versions := versionsFollow σ after w b1
     slots := slotsAgree σ after w b1 g.act slots }
 
@@ -144,6 +155,33 @@ def assigned : Step :=
 -- So is the edge without its write.
 #guard stepsOf DeclaredPlaces.params HiddenSlots.assigned "main" [1] 1 (acts := unwritten) ==
   [some { assigned with state := false, versions := false }]
+
+/-! ## A reference parameter to a part of a caller's value -/
+
+/-- `bump` writes through a reference to one field of `main`'s pair. -/
+def partPassed : String := program (pairDecl ++ "fn bump(slot: &u64) -> made: u64 writes(slot) {\n" ++
+    "  set slot^ = 9_u64;\n  return 4_u64;\n}\n\n")
+  ["  let s = Pair(left: 1_u64, right: 2_u64);", "  let x = bump(slot: &s.left);", "  let y = x;"]
+
+/-- The store with `main`'s pair holding these fields. -/
+def paired (left right : Int) (s : Store) : Store :=
+  { s with roots := s.roots.map fun (r, h) => match r with
+    | .binding _ x => (r, if x == binderName "s" [0] then
+        .owned (.agg false 0 (.full (.int 64 false left) (.full (.int 64 false right) .nil))) else h)
+    | _ => (r, h) }
+
+def bumped : Step := { assigned with from_ := ([0], 0), to_ := ([1], 0) }
+
+#guard stepsOf DeclaredPlaces.params partPassed "bump" [0] 0 == [some bumped]
+#guard stepsOf DeclaredPlaces.params partPassed "bump" [0] 0 (store := fun _ => paired 9 2) == [some bumped]
+-- The parameter's root is placed below the whole pair, and the clause on the
+-- roots the state is read under is of that pair. Another value of the field the
+-- reference does not select is refused by it, and the versions do not see it.
+#guard stepsOf DeclaredPlaces.params partPassed "bump" [0] 0 (store := fun _ => paired 9 3) ==
+  [some { bumped with state := false }]
+-- Another value of the field it selects is refused by both.
+#guard stepsOf DeclaredPlaces.params partPassed "bump" [0] 0 (store := fun _ => paired 8 2) ==
+  [some { bumped with state := false, versions := false }]
 
 /-! ## A displaced value -/
 

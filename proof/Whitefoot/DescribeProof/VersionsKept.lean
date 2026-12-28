@@ -762,36 +762,6 @@ def PartsFollow (c : SrcCode σ) (derives : State σ → Obligation → Bool) (p
       CoversUnder σ T a w →
       rootFollows σ T a (evalAll σ w T) (capturesOf T (evalAll σ w T)) r ver = true
 
-/-- What the transfer from `p` into a point makes of the arrival `a'` and the
-valuations `out` that the acts `acts` of its edge leave, from the state `st` at
-`p`: `SymStep` without those acts taken. -/
-inductive Arriving (c : SrcCode σ) (derives : State σ → Obligation → Bool) (p : SPt) (acts : List (Act σ))
-    (st : State σ) (a' : ArrivalAt σ) (out : SValuation → Prop) (q : SPt) : ArrivalAt σ → (SValuation → Prop) → Prop
-  | step : SymCode.into c q = .step p acts → Arriving c derives p acts st a' out q a' out
-  | join (j : String) (fork : SPt) (inputs : List (SPt × List (Act σ))) (i : Nat) :
-      SymCode.into c q = .join j fork inputs → inputs[i]? = some (p, acts) →
-      Arriving c derives p acts st a' out q { a' with took := fun x => if x == j then some i else a'.took x }
-        (fun w => ∃ v, out v ∧ CoversUnder σ (st.applyAll acts) a' v ∧ w = v.atJoin (st.applyAll acts) a' j i)
-  | headerEnter (h : HeaderInfo) : SymCode.into c q = .header p acts h →
-      Arriving c derives p acts st a' out q a' (FromHeader (st.applyAll acts) (st.applyAll acts) h a' out)
-  | headerNext (e : SPt) (eacts : List (Act σ)) (h : HeaderInfo) (est : State σ) :
-      SymCode.into c q = .header e eacts h → (p, acts) ∈ SymCode.nextInputs c q → stateAt c derives e = some est →
-      Arriving c derives p acts st a' out q a' (FromHeader (est.applyAll eacts) (st.applyAll acts) h a' out)
-  | invariant (inv : LocalInvariant) (site : String) : SymCode.into c q = .invariant p acts inv site →
-      Arriving c derives p acts st a' out q a' (FromInput (st.applyAll acts) a' out)
-
-theorem Arriving.transfer {p q : SPt} {acts : List (Act σ)} {st : State σ} {a a' b : ArrivalAt σ}
-    {prior out after : SValuation → Prop} (at_ : stateAt c derives p = some st)
-    (taken : ActsTaken σ st acts a a' prior out) (goes : Arriving c derives p acts st a' out q b after) :
-    SymStep c derives p a prior q b after := by
-  cases goes with
-  | step into => exact .step _ _ _ _ _ _ _ _ into at_ taken
-  | join j fork inputs i into input => exact .join _ j fork inputs i _ _ _ _ _ _ _ into input at_ taken
-  | headerEnter h into => exact .headerEnter _ _ _ h _ _ _ _ _ into at_ taken
-  | headerNext e eacts h est into next entering =>
-    exact .headerNext _ _ e _ eacts h _ est _ _ _ _ into next entering at_ taken
-  | invariant inv site into => exact .invariant _ _ _ inv site _ _ _ _ _ into at_ taken
-
 /-- Where the versions follow the store after the acts of the edge a transfer
 takes, they follow it at the point it leads to. -/
 theorem versions_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
@@ -825,7 +795,9 @@ theorem versions_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     case h_2 => cases made
     case h_1 fs sts hf hs =>
       rw [hf, hs] at joined
-      replace joined : (joinFormed j fs sts && sts.all (·.knownRooted)) = true := joined
+      replace joined : (joinFormed j fs sts && sts.all (·.knownRooted) &&
+        sts.all (·.hasRootsOf (join σ j fs sts))) = true := joined
+      replace joined := ((Bool.and_eq_true _ _).mp joined).1
       rw [Bool.and_eq_true] at joined
       rw [Option.some.injEq] at made
       subst made
@@ -861,7 +833,8 @@ theorem versions_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     obtain ⟨u, hu, covers, kept, _, own⟩ := from_
     have two := (Grows.acts laws (wf _ _ at_) formedIn.1.1.1).two
     have follows := acted u hu covers
-    have rooted : (st.applyAll acts).knownRooted = true := ((Bool.and_eq_true _ _).mp formedIn.2.2).1
+    have rooted : (st.applyAll acts).knownRooted = true :=
+      ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp formedIn.2.2).1).1
     exact follows_header laws derives two formedIn.1.1.2
       ⟨two, rfl, fun rv hrv => ⟨rv.2, hrv, rfl⟩, fun _ _ _ _ => rfl⟩ rooted (fun _ h => h) (fun _ _ h _ _ => h) covers
       follows kept own cover fun r d ver formal written inPart mem value =>
@@ -877,7 +850,8 @@ theorem versions_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     have enters := (Grows.acts laws (wf _ _ entering) formedIn.1.1.1).two
     have follows := acted u hu covers
     have member := among p acts st next at_
-    obtain ⟨rooted, keeps⟩ := (Bool.and_eq_true _ _).mp formedIn.2.2
+    obtain ⟨entered, keeps⟩ := (Bool.and_eq_true _ _).mp formedIn.2.2
+    have rooted := ((Bool.and_eq_true _ _).mp entered).1
     obtain ⟨unwritten, nodes⟩ := (Bool.and_eq_true _ _).mp (List.all_eq_true.1 keeps _ member)
     have headed := Iterations.headerParts_of laws formedIn.1.1.2
     refine follows_header laws derives enters formedIn.1.1.2
