@@ -81,6 +81,7 @@ theorem premises (h : DescribePremises w permits src env start received) (only :
   regions := h.regions
   ends := h.ends
   entries := h.entries
+  parameterClauses := h.parameterClauses
   entered := h.entered
   runs := h.runs
   declarations := by
@@ -185,9 +186,10 @@ private theorem traced (only : SourceOnly R src env start) (h : R.Traced src s a
     | body _ _ _ _ f rs returned bound =>
       obtain ⟨under, n, later, below, callers, fr, rest⟩ := returned.returns
       exact .body _ _ _ _ f rs ⟨under, n, later, below, callers,
-        ⟨fr.before, fr.ready, fr.running, fr.row⟩, rest⟩ bound
+        ⟨fr.before, fr.ready, fr.last, fr.running, fr.row⟩, rest⟩ bound
     | joined _ _ _ under n later f rs child fr frames dest bound =>
-      exact .joined _ _ _ under n later f rs child ⟨fr.before, fr.ready, fr.running, fr.row⟩ frames dest bound
+      exact .joined _ _ _ under n later f rs child
+        ⟨fr.before, fr.ready, fr.last, fr.running, fr.row⟩ frames dest bound
     | host name _ _ _ _ _ _ _ _ _ gave _ =>
       obtain ⟨_, _, _, _, declared, _⟩ := gave
       cases (only.empty name).symm.trans declared
