@@ -271,6 +271,7 @@ theorem joinsReachTheirStarts : JoinsReachTheirStarts := by
   rw [at1] at at_
   rw [samePos] at next0' unmoved0
   obtain ⟨_, traced, _⟩ := (so.before _ (sub0.trans row.before)).1 s g0 ready0
+    (SiteCode.has_of_ran h.contexts.sites plain0 run0)
   obtain ⟨_, state⟩ := SiteSteps.run_stated h.accepts h.reads (traced_run traced)
   obtain ⟨acts, info0, listed, callee, values, refs⟩ := JoinEdges.join_start h.accepts h.reads h.laws fn1 plain1 five
     at_ binds plain0 sameFn samePos begins next0' (fun zero => unmoved0 zero tree at_) state into

@@ -103,7 +103,7 @@ theorem join_goes_on (h : DescribePremises w permits src env start received)
   subst nextEq
   obtain ⟨_, refs, actuals, started⟩ := JoinStore.declared read
   have body := starts caller expr c.info.callee actuals started
-  obtain ⟨params, kept⟩ := JoinStore.kept h covered so calls joins ready arrives row at_ body read child ends alone to_
+  obtain ⟨params, kept⟩ := JoinStore.kept h covered free so calls joins ready arrives row at_ body read child ends alone to_
   let a := R.reading src made earlier s g
   let result : RootEntry (R.setting src).toRelSetting :=
     ⟨c.info.contract.result, .binding g.readAct c.info.contract.result, .owned (packResults rs), c.info.resultTy⟩

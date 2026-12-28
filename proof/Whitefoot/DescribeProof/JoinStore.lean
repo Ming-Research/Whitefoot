@@ -1,5 +1,7 @@
 import Whitefoot.ConcurrencyProof.OwedRows
 import Whitefoot.DescribeProof.InPlaceCalls
+import Whitefoot.DescribeProof.Others
+import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.StartsPrecede
 
 /-!
@@ -66,6 +68,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 /-- Use the start's row once, in the description of the machine where it ran.
 Its parameters work for every valuation admitted at the join. -/
 theorem parameters (h : DescribePremises w permits src env entryStart received) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
     (so : DescribedSoFar (R := R) src env entryStart received m prior)
     (calls : ∀ n later, (n :: later) <:+ prior → CallsTake R src env entryStart n later)
     (within : (made :: earlier) <:+ prior) (state : R.stateAt src (SPt.of g.point) = some st)
@@ -82,10 +85,12 @@ theorem parameters (h : DescribePremises w permits src env entryStart received) 
   obtain ⟨_, sub, _⟩ := start.before
   have sub0 := ((List.suffix_cons _ _).trans sub).trans within
   have described := so.before _ sub0
-  obtain ⟨inputs0, traced, _⟩ := described.1 s g0 start.ready
+  obtain ⟨strand, store, events, entry, dest, next, rel, found, ran⟩ := start.row
+  have ex := execution_suffix _ _ _ so.execution (sub0.trans (List.suffix_cons _ _))
+  have plain := Others.ready_plain h free (newest_reached ex) start.ready
+  obtain ⟨inputs0, traced, _⟩ := described.1 s g0 start.ready (SiteCode.has_of_ran h.contexts.sites plain ran)
   obtain ⟨st0, state0, formed0⟩ := StartsPrecede.start_formed h.accepts start.given
   have state0 : R.stateAt src (SPt.of g0.point) = some st0 := state0
-  obtain ⟨strand, store, events, entry, dest, next, rel, found, ran⟩ := start.row
   obtain ⟨a0, out, taken⟩ := ((calls _ _ sub0).starts described s g0 strand start.ready found acts0 info0 st0
     inputs0 start.given state0 traced store events entry args0 (some dest) next rel ran).2
   have owed : (SPt.of g0.point, acts0, info0) ∈ (R.symbolic src).owedCalls := List.mem_append_right _ start.given
@@ -121,6 +126,7 @@ theorem parameters (h : DescribePremises w permits src env entryStart received) 
 There is no store comparison with the child's exit through a reference, and
 no write in the callee's row that can reach the caller. -/
 theorem kept (h : DescribePremises w permits src env entryStart received) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
     (so : DescribedSoFar (R := R) src env entryStart received m prior)
     (calls : ∀ n later, (n :: later) <:+ prior → CallsTake R src env entryStart n later)
     (joins : JoinReachesStart R src env entryStart m prior)
@@ -154,7 +160,7 @@ theorem kept (h : DescribePremises w permits src env entryStart received) (cover
   have formed : info.argumentsFormed st = true :=
     EntryRows.listed_formed h.accepts (List.mem_append_left _ listed) at_.state
   obtain ⟨given, refs, _⟩ := declared read
-  obtain ⟨params, owned, args⟩ := parameters h covered so calls row.before at_.state formed given at_.started
+  obtain ⟨params, owned, args⟩ := parameters h covered free so calls row.before at_.state formed given at_.started
     start reach callee values
   have entry : ParametersAtEntry k.act params := by
     intro e he ref
