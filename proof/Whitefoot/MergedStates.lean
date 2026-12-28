@@ -40,7 +40,7 @@ def cond (c : Cond) : Cond := c.map fun t => { t with join := g.join t.join }
 def path (p : SPath) : SPath := p.canonical g.node
 
 def target (t : RefTarget) : RefTarget :=
-  { cond := g.cond t.cond, root := g.root t.root, ver := g.node t.ver, path := g.path t.path,
+  { t with cond := g.cond t.cond, root := g.root t.root, ver := g.node t.ver, path := g.path t.path,
     capture := t.capture.canonical g.node, projection := t.projection.map g.node, choice := t.choice.map g.node }
 
 def source (s : RangeSource) : RangeSource :=

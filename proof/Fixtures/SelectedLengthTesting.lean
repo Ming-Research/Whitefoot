@@ -1,5 +1,6 @@
 import Fixtures.MapMeasures
 import Fixtures.ChapterSetting
+import Whitefoot.MergedStates
 
 /-!
 # The length of selected entries, saved where a loop rebinds what it was taken of [REF-1, MSR-1, PRE-1]
@@ -311,6 +312,10 @@ private def userTarget : RefTarget :=
 #guard joinLoc [lengths] { root := "s", steps := [.place (.field "hits")] } == [lengths]
 #guard !fields.describes userTarget && lengths.describes userTarget
 #guard !fields.takesIn userLength && lengths.takesIn userLength && lengths.takesIn lengths && !fields.takesIn lengths
+
+-- The state two parallel members share renames a target and keeps what it says of lengths.
+#guard [userTarget, { userTarget with entriesLength := false, lengths := true }].all fun t =>
+  !t.writable && ({ node := id, join := id, root := id } : SideNames).target t == t
 
 /-- The locations of what lies at `path` below a selection of entries that a
 header saved by a cover. -/
