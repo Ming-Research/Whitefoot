@@ -216,12 +216,12 @@ no release returns at once, as its row does [STOR-3]. The point that would
 take the values back is left out. -/
 def ReadBody.returnsAtOnce (b : ReadBody Ty) (pts : List (BodyPt × List (Draft Ty))) : List (BodyPt × List (Draft Ty)) :=
   let done := b.direct.filter fun (j, _) => (b.leaving j).any fun (s, scopes) => (edgeReleases b.body s scopes).isEmpty
-  let out := pts.map fun (p, ds) =>
+  let out : List (BodyPt × List (Draft Ty × Bool)) := pts.map fun (p, ds) =>
     let n := (b.points.lookup p).getD 0
-    (p, ds.zipIdx.map fun (d, i) => match done.lookup (n + i) with
+    (p, ds.zipIdx.map fun ((d, i) : Draft Ty × Nat) => match done.lookup (n + i) with
       | some evs => (({ evs, rowCall := d.rowCall } : Draft Ty), true)
       | none => (d, false))
-  let gone := out.filterMap fun (p, ds) => if ds.any (·.2) then some (p.1, 4) else none
+  let gone : List BodyPt := out.filterMap fun (p, ds) => if ds.any (·.2) then some (p.1, 4) else none
   (out.filter fun x => !gone.contains x.1).map fun (p, ds) => (p, ds.map (·.1))
 
 /-- Read the body of a function of the source, or the points of it that have
