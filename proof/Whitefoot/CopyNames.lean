@@ -9,7 +9,8 @@ The machine binds a taken member's copy of a cell to a name with the reserved
 start `copyPrefix`, and `CopyNamesApart` says that a row names no such
 binding. The construct table keeps some values in bindings of its own, whose
 names have reserved starts too (`temporaryStarts`): a row names those, but no
-reference selects a place in one. A row is `RowPlain` where it names no copy,
+reference selects a place in one. Nor does one select a binding under the name
+the symbolic code gives a statement's state (`namesOpened`). A row is `RowPlain` where it names no copy,
 and gives no reference to a copy or a temporary, whatever it reads, as long as
 no reference it reads selects one. Executed from a store that holds no such
 reference (`StorePlain`), it is defined as its check against the copies' names
@@ -64,33 +65,60 @@ of a call, the values a return gives, and the slots of a result list. With them
 go the roots an edge's acts keep such a value in, which no row has. -/
 def temporaryStarts : List String := ["$old", "#result", "#ret", "#list", "%scrutinee", "%outcome", "%results"]
 
+/-- Whether a name is of the form the symbolic code gives the state a
+statement opens: the key of a binding, which has the mark of a position,
+followed by a referent step. No word of a source has both and no row binds
+such a name. -/
+def namesOpened (x : String) : Bool := x.toList.contains '@' && x.toList.getLast? == some '^'
+
 /-- A name that starts neither as the machine's copies do nor as a temporary
-that no reference is formed of. It is a structure, so that comparing two such
-claims compares the names and never the lists of their characters. -/
+that no reference is formed of, and is not the one kept for an opened state.
+It is a structure, so that comparing two such claims compares the names and
+never the lists of their characters. -/
 structure OpenName (x : String) : Prop where
   apart : ∀ w ∈ copyPrefix :: temporaryStarts, ¬ w.toList <+: x.toList
+  bound : namesOpened x = false
 
-theorem openName_of {x : String} (h : ∀ w ∈ copyPrefix :: temporaryStarts, ¬ w.toList <+: x.toList) : OpenName x := ⟨h⟩
+theorem openName_of {x : String} (h : ∀ w ∈ copyPrefix :: temporaryStarts, ¬ w.toList <+: x.toList)
+    (bound : namesOpened x = false := by decide +kernel) : OpenName x := ⟨h, bound⟩
 
-instance (x : String) : Decidable (OpenName x) := decidable_of_iff _ ⟨openName_of, OpenName.apart⟩
+instance (x : String) : Decidable (OpenName x) :=
+  decidable_of_iff ((∀ w ∈ copyPrefix :: temporaryStarts, ¬ w.toList <+: x.toList) ∧ namesOpened x = false)
+    ⟨fun h => ⟨h.1, h.2⟩, fun h => ⟨h.apart, h.bound⟩⟩
 
 theorem OpenName.plain {x : String} (h : OpenName x) : PlainName x :=
   plainName_of (h.apart copyPrefix List.mem_cons_self)
 
 /-- A name that differs from each reserved start within its own first bytes
-stays open however it goes on. -/
+stays open however it goes on, unless it becomes an opened state's. -/
 theorem openName_append {w : String} (h : OpenName w)
-    (k : ∀ r ∈ copyPrefix :: temporaryStarts, ¬ w.toList <+: r.toList) (s : String) : OpenName (w ++ s) := by
-  refine ⟨fun r mem p => ?_⟩
+    (k : ∀ r ∈ copyPrefix :: temporaryStarts, ¬ w.toList <+: r.toList) (s : String)
+    (bound : namesOpened (w ++ s) = false) : OpenName (w ++ s) := by
+  refine ⟨fun r mem p => ?_, bound⟩
   rw [String.toList_append] at p
   rcases List.prefix_or_prefix_of_prefix p (List.prefix_append w.toList s.toList) with a | a
   · exact h.apart r mem a
   · exact k r mem a
 
+theorem position_closed (pos : SPos) : ∃ u : List Char, (toString pos).toList = u ++ [']'] := by
+  show ∃ u : List Char, (List.toString pos).toList = u ++ [']']
+  match pos with
+  | [] => exact ⟨['['], by simp [List.toString]⟩
+  | [x] => exact ⟨("[" ++ toString x).toList, by simp [List.toString, String.toList_append]⟩
+  | x :: y :: rest =>
+    refine ⟨(List.foldl (fun l r => l ++ ", " ++ toString r) ("[" ++ toString x) (y :: rest)).toList, ?_⟩
+    simp only [List.toString, String.toList_push]
+
 /-- The binding an open name stands for at a position has an open name. -/
 theorem binder_open {x : String} (h : OpenName x) (pos : SPos) : OpenName (binderName x pos) := by
   have no : ∀ w ∈ copyPrefix :: temporaryStarts, '@' ∉ w.toList := by decide +kernel
-  exact ⟨fun w mem => binder_start (no w mem) (h.apart w mem) pos⟩
+  obtain ⟨u, closed⟩ := position_closed pos
+  have last : (binderName x pos).toList.getLast? = some ']' := by
+    rw [binderName, String.toList_append, closed, ← List.append_assoc,
+      List.getLast?_concat]
+  refine ⟨fun w mem => binder_start (no w mem) (h.apart w mem) pos, ?_⟩
+  unfold namesOpened
+  rw [last, show (some ']' == some '^') = false by decide, Bool.and_false]
 
 /-! ## Places and values -/
 
@@ -106,7 +134,8 @@ theorem binding_plain {act : ActId} {x : String} (h : PlainName x) :
   rw [show x.startsWith copyPrefix = false from h]
   rfl
 
-/-- A place whose root is no binding of a copy or of a temporary. -/
+/-- A place whose root is no binding of a copy, of a temporary or of an
+opened state's name. -/
 structure Place.Open (p : Place) : Prop where
   named : ∀ act x, p.root = .binding act x → OpenName x
 
@@ -140,8 +169,8 @@ theorem binding_open {act : ActId} {x : String} (h : OpenName x) : (Place.bindin
 
 theorem state_open {o : ObjId} {path : Path} : (⟨.state o, path⟩ : Place).Open := ⟨fun _ _ is => by cases is⟩
 
-/-- No binding of the entry's caller has the name of a member's copy or of a
-temporary. -/
+/-- No binding of the entry's caller has the name of a member's copy, of a
+temporary or of an opened state. -/
 def EntryStart.CallerPlain (s : EntryStart) : Prop := ∀ x ∈ s.caller.map (·.1), OpenName x
 
 /-- So a root a reference argument may reach is none of these. -/

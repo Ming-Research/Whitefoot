@@ -108,12 +108,14 @@ theorem unlisted_texts (src : Source) : ¬ ReaderTexts overlapCaseParams src := 
 /-- `FnNames` decided. -/
 def namesPlain (f : SourceFn) : Bool :=
   (f.params ++ (f.body.flatMap Tree.tokens).map (·.text)).all fun x =>
-    (copyPrefix :: temporaryStarts).all fun w => !w.toList.isPrefixOf x.toList
+    ((copyPrefix :: temporaryStarts).all fun w => !w.toList.isPrefixOf x.toList) && !namesOpened x
 
 theorem fnNames_of {f : SourceFn} (h : namesPlain f = true) : FnNames f := by
   have plain : ∀ x ∈ f.params ++ (f.body.flatMap Tree.tokens).map (·.text), OpenName x := by
-    refine fun x hx => openName_of fun w mem p => ?_
-    have free : (!w.toList.isPrefixOf x.toList) = true := List.all_eq_true.mp (List.all_eq_true.mp h x hx) w mem
+    intro x hx
+    obtain ⟨starts, bound⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp h x hx)
+    refine openName_of (fun w mem p => ?_) (by simpa using bound)
+    have free : (!w.toList.isPrefixOf x.toList) = true := List.all_eq_true.mp starts w mem
     rw [List.isPrefixOf_iff_prefix.mpr p] at free
     cases free
   exact
@@ -154,6 +156,17 @@ def temporaryNamed : Source :=
 
 theorem temporary_names : ¬ ReaderNames overlapCaseParams temporaryNamed := fun h =>
   displaced_reserved ((h.source _ (List.mem_singleton.mpr rfl)).params displacedName (List.mem_singleton.mpr rfl))
+
+/-- A source with a function whose parameter has the name the symbolic code
+gives the state of a statement's binding. -/
+def openedNamed : Source :=
+  { overlapCaseSource with fns := [{ name := "f", params := ["x@[0]^"], results := [], body := [] }] }
+
+#guard "x@[0]^" == referentName (binderName "x" [0])
+
+theorem opened_names : ¬ ReaderNames overlapCaseParams openedNamed := fun h =>
+  absurd ((h.source _ (List.mem_singleton.mpr rfl)).params "x@[0]^" (List.mem_singleton.mpr rfl)).bound
+    (by decide +kernel)
 
 /-! ## The views -/
 

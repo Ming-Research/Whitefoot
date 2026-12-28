@@ -1,3 +1,4 @@
+import Whitefoot.SyntaxProof.DeliveryTrees
 import Whitefoot.DescribeProof.Expressions.Guards
 import Whitefoot.DescribeProof.KnownReferents.AtomicSyntax
 
@@ -303,6 +304,94 @@ theorem positions (reads : StateReading src prm sp bound) : GuardPositions src :
     rw [equal, stmt_same (s := parent) (by rw [name]; decide), name] at kind
     contradiction
 
+private theorem body_not_place {a p : Tree} (D : Each RootTypes.Derived a)
+    (kind : a.prod = "atomic_stmt") {b : List Tree} (hb : b ∈ bracedBlocks a.kids)
+    (hp : p ∈ b) : p.prod ≠ "place" := by
+  intro place
+  obtain ⟨ks, rfl⟩ := node_of kind (by decide)
+  obtain ⟨pr, hpr, shape⟩ := D.self
+  rw [DeliveryProof.rhs_of DeliveryProof.chk_atomic hpr] at shape
+  obtain ⟨head, body, rfl, pre, tail⟩ := DeliveryProof.inv_seqApp shape
+  have skip : DeliveryProof.NoOpen head := by
+    intro k hk t eq
+    subst k
+    exact shapes_spell DeliveryProof.sat_brace pre (by decide) t hk
+      (D.kid (k := .leaf t) (List.mem_append_left _ hk)).self
+  change b ∈ bracedBlocks (head ++ body) at hb
+  rw [DeliveryProof.bracedBlocks_eq, DeliveryProof.bbFrom_skip _ _ skip,
+    ← DeliveryProof.bracedBlocks_eq] at hb
+  obtain ⟨_, rfl⟩ := node_of place (by decide)
+  exact absurd (DeliveryProof.kid_ref tail (DeliveryProof.mem_bracedBlocks hb hp)) (by decide)
+
+/-- The inner position includes the first statement as well as the guard.
+Neither can contribute a typed expression for the original handle. -/
+theorem target_not_inner (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
+    (hs : stmtAt f.body q = some s) (kind : s.stmt.prod = "atomic_stmt")
+    {p : Tree} (target : p ∈ (atomicTargets s.stmt).map (·.2)) :
+    (q ++ [0, 0], placeExpr p) ∉ typedExprs f := by
+  obtain ⟨inside, place⟩ := KnownReferents.target_place target
+  rw [stmt_same (s := s.stmt) (by rw [kind]; decide)] at inside
+  have seen := (KnownReferents.handle_seen reads hf hs kind target).1
+  have nonempty : p.tokens ≠ [] := by
+    obtain ⟨ks, rfl⟩ := node_of place (by decide)
+    obtain ⟨pr, hp, shape⟩ := seen.derived.self
+    intro nil
+    have empty := DeliveryProof.null_of (.ref hp shape) (by
+      change Tree.tokens _ ++ [] = []
+      rw [nil, List.append_nil])
+    exact absurd empty (by decide)
+  obtain ⟨t, ht⟩ := List.exists_mem_of_ne_nil _ nonempty
+  have nd := unique reads hf hs
+  have positive := (down _ _ nd inside).2 t ht
+  have hit : t ∈ (placeExpr p).tokens := by simp [placeExpr, Tree.tokens, Tree.tokensList, ht]
+  have nodup : (Tree.tokensList s.stmt.kids).Nodup := by
+    have all := nd.1
+    obtain ⟨ks, k⟩ := node_of kind (by decide)
+    rw [k] at all ⊢
+    exact all
+  intro inner
+  unfold typedExprs statementsOf at inner
+  obtain ⟨⟨pos, child⟩, mem, expr⟩ := List.mem_flatMap.mp inner
+  obtain ⟨_, _, at_⟩ := List.mem_filterMap.mp mem
+  obtain ⟨_, at_, eq⟩ := Option.map_eq_some_iff.mp at_
+  cases eq
+  rcases List.mem_append.mp expr with expr | expr
+  · obtain ⟨_, typed, same⟩ := List.mem_map.mp expr
+    cases same
+    obtain ⟨b, hb, member⟩ := firstChild _ _ hs at_
+    have block : b ∈ bracedBlocks s.stmt.kids := by
+      have one : blocksOf s = [(bracedBlocks s.stmt.kids).headD []] := by
+        simp [blocksOf, valueForm?, formBlocks, kind]
+      rw [one] at hb
+      cases List.mem_singleton.mp hb
+      cases eq : bracedBlocks s.stmt.kids with
+      | nil => rw [eq] at member; cases member
+      | cons l ls => exact List.mem_cons_self
+    have tok : t ∈ child.stmt.tokens :=
+      subset (List.takeWhile_sublist _).subset (original typed positive hit)
+    have token : t ∈ child.tokens :=
+      down_stmt (C := fun a => ∀ x ∈ a.tokens, x ∈ child.tokens)
+        (fun a k h hk x hx => h x (subset (p := a) (ks := [k]) (by simpa using hk)
+          (DeliveryProof.mem_tokensList.mpr ⟨_, List.mem_cons_self, hx⟩))) (n := child) (fun _ h => h) t tok
+    have equal := siblings nodup inside (DeliveryProof.mem_bracedBlocks block member) ht token
+    exact body_not_place (stmt_derived reads hf hs) kind block member (equal ▸ place)
+  · obtain ⟨g, hg, expr⟩ := List.mem_flatMap.mp expr
+    obtain ⟨_, typed, same⟩ := List.mem_map.mp expr
+    have guard := Option.mem_toList.mp hg
+    have posEq : pos = q := List.append_cancel_right (congrArg Prod.fst same)
+    subst pos
+    have eq := Option.some.inj (at_.symm.trans hs)
+    subst child
+    have other : atomicGuard? s.stmt = some g := by
+      unfold atomicGuard? at guard ⊢
+      rw [stmt_same (s := s.stmt) (by rw [kind]; decide)]
+      exact guard
+    have name := (KnownReferents.guard_seen reads hf hs kind other).2
+    cases same
+    have equal := siblings nodup inside (guard_kid guard) ht (original typed positive hit)
+    rw [equal, name] at place
+    contradiction
+
 end GuardTokens
 
 theorem guardPositions_of_reads (R : Reader) (src : SourceProgram) (reads : R.Reads src) :
@@ -315,8 +404,5 @@ theorem guards_of_reads (places : PlacesStep) (forms : ReferencesForm)
     (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (others : OthersAndAtomic) :
     EveryDescribed GuardsTake :=
   guards_taken places forms covered formed typed ways selects refs led keys others guardPositions_of_reads
-
-#print axioms guardPositions_of_reads
-#print axioms guards_of_reads
 
 end Kernel.DescribeProof
