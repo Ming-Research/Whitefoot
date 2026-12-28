@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Forms.CounterStep
+import Whitefoot.DescribeProof.Forms.Formals
 import Whitefoot.DescribeProof.Forms.Hidden
 import Whitefoot.DescribeProof.Forms.Plain
 import Whitefoot.DescribeProof.Forms.PlainTrees
@@ -36,25 +37,25 @@ theorem counted_shape {t : Tree} (derived : Each RootTypes.Derived t) (kind : t.
     rw [rhs_of (e := .seq [Ebnf.k "for", .opt (.term .label), Ebnf.k "(", Ebnf.r "for_binding",
       .star (.seq [Ebnf.k ",", Ebnf.r "header_invariant"]), .opt (.seq [Ebnf.k ",", Ebnf.r "apart_clause"]),
       Ebnf.k ")", Ebnf.k "{", .star (Ebnf.r "stmt"), Ebnf.k "}"]) (by decide +kernel) hp] at shape
-    obtain ⟨_, _, rfl, _, shape⟩ := seq_term shape
-    rcases seq_opt shape with shape | ⟨_, _, rfl, label, shape⟩
-    · obtain ⟨_, _, rfl, _, shape⟩ := seq_term shape
-      obtain ⟨fs, _, rfl, _⟩ := seq_ref shape
+    obtain ⟨_, _, rfl, _, named⟩ := seq_term shape
+    rcases seq_opt named with opened | ⟨_, _, rfl, label, opened⟩
+    · obtain ⟨_, _, rfl, _, binding⟩ := seq_term opened
+      obtain ⟨fs, _, rfl, _⟩ := seq_ref binding
       exact ⟨fs, by simp [Tree.kids, Tree.prod]⟩
     · obtain ⟨_, rfl, _⟩ := inv_term label
-      obtain ⟨_, _, rfl, _, shape⟩ := seq_term shape
-      obtain ⟨fs, _, rfl, _⟩ := seq_ref shape
+      obtain ⟨_, _, rfl, _, binding⟩ := seq_term opened
+      obtain ⟨fs, _, rfl, _⟩ := seq_ref binding
       exact ⟨fs, by simp [Tree.kids, Tree.prod]⟩
   obtain ⟨fs, found⟩ := found
   obtain ⟨pr, hp, shape⟩ := (derived.kid (List.mem_of_find?_eq_some found)).self
   rw [rhs_of (e := .seq [.term .ident, Ebnf.k "in", Ebnf.r "atom", Ebnf.k "..", Ebnf.r "atom"]) (by decide +kernel)
     hp] at shape
-  obtain ⟨x, _, rfl, _, shape⟩ := seq_term shape
-  obtain ⟨_, _, rfl, _, shape⟩ := seq_term shape
-  obtain ⟨lo, _, rfl, shape⟩ := seq_ref shape
-  obtain ⟨_, _, rfl, _, shape⟩ := seq_term shape
-  obtain ⟨hi, _, rfl, shape⟩ := seq_ref shape
-  obtain rfl := inv_seqNil shape
+  obtain ⟨x, _, rfl, _, afterName⟩ := seq_term shape
+  obtain ⟨_, _, rfl, _, afterIn⟩ := seq_term afterName
+  obtain ⟨lo, _, rfl, afterLow⟩ := seq_ref afterIn
+  obtain ⟨_, _, rfl, _, afterDots⟩ := seq_term afterLow
+  obtain ⟨hi, _, rfl, afterHigh⟩ := seq_ref afterDots
+  obtain rfl := inv_seqNil afterHigh
   refine ⟨_, .node "atom" lo, .node "atom" hi, x.text, found, by simp [Tree.kids, Tree.prod], ?_⟩
   unfold bindsIn
   simp only [stmt_same (s := t) (by rw [kind]; decide), kind, found, BEq.rfl, ↓reduceIte]
@@ -109,7 +110,7 @@ theorem counted_binder (reads : StateReading src prm sp bound) (hf : f ∈ src.f
     unfold bindsIn
     dsimp only
     rw [stmt_same (s := s0.stmt) (by rw [kind]; decide)]
-  obtain ⟨_, _, map⟩ := map_read reads hf
+  obtain ⟨_, _, map⟩ := RootTypes.map_read reads hf
   have blocks : 0 < (blocksOf s0).length := by simp [blocksOf, valueForm?, formBlocks, kind]
   refine ⟨introduced_root (e := (x, binderName x (pos ++ [0]))) here stands
     (.inr ⟨0, blocks, by rw [one0]; exact List.mem_cons_self, rfl⟩), ?_⟩
@@ -163,7 +164,7 @@ theorem Here.counter_typed (h : Here R src m prior s f strand fn s0 st0 inputs) 
     {ver : String} (at_ : st0.rootVer root = some ver) : st0.tyOf ver = some ((R.setting src).int 64 false) := by
   obtain ⟨wf, typed⟩ := (coded R src accepts reads laws h.mem).rows f.point h.named st0 h.state h.caller
   obtain ⟨ty, has⟩ := StateProof.Writes.version_typed wf at_
-  obtain ⟨_, _, map⟩ := map_read reads h.mem
+  obtain ⟨_, _, map⟩ := RootTypes.map_read reads h.mem
   have own := (typed _ ty (rootTyOf_some at_ has)).binding mem
   exact has.trans ((own _ _ map.toMapGiven).symm.trans (fixed _ _ map.toMapGiven))
 
