@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.AfterReturn
+import Whitefoot.DescribeProof.CallWay
 import Whitefoot.DescribeProof.EntryCalls
 import Whitefoot.DescribeProof.RootTypes.Arrive
 import Whitefoot.DescribeProof.Forms.Carrying
@@ -169,8 +170,60 @@ theorem list_slot_names {fn : SourceFn} {t : Tree} {xs : List Tree} {i : Nat} {s
     exact List.mem_map.2 ⟨(x, j), List.mk_mem_zipIdx_iff_getElem?.2 (by rw [List.getElem?_take_of_lt lt]; exact at_), rfl⟩
   · unfold hiddenSlots
     simp only [found, Option.bind_some, stands, Option.map_some, kind, beq_self_eq_true, ↓reduceIte, ← exprs,
-      late, List.append_nil]
+      late, Bool.false_eq_true, List.append_nil]
     rw [made]
-    cases next <;> first | rfl | (rw [ite_eq_right (fun e => begins (congrArg Place.root e))]; rfl)
+    cases next <;> first | rfl | (dsimp only; rw [ite_eq_right (fun e => begins (congrArg Place.root e))]; rfl)
+
+/-- Read the old slots under the same inputs as the argument acts.
+The interval through the callee ends at `atEnd`. The one remaining
+step writes the new slot and resumes the caller. -/
+theorem body_list_slots {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed}
+    (h : DescribePremises w permits src env start received) (known : CodeKnown R src)
+    (free : RaceFreeRuns (R.started src start received) env) {m made atEnd : Machine SourcePt}
+    {prior earlier : List (Machine SourcePt)} {s : StrandId} {f g k : Frame SourcePt}
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {fn : SourceFn} {t : Tree} {xs : List Tree} {i : Nat} {second : Bool}
+    (plain : g.point.caller = none) (found : (R.source src).fn? g.point.fn = some fn)
+    (stands : stmtAt fn.body g.point.pos = some t)
+    (stage : listStage? (R.params src) (R.source src) fn.name t.stmt g.point.phase = some (xs, i, second))
+    (point : f.point = { g.point with phase := afterListed xs.length i })
+    (begins : FirstReads.Begins (fun r => r ≠ .binding f.readAct (hiddenName "result" g.point.pos))
+      (Code.rowAt (R.code src) f.point f.act))
+    {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {entry resume : SourcePt}
+    {given : List (String × Held)}
+    (row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry given [listSlot g.act i] resume))
+    {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {st : State (R.setting src)} {inputs args out : SValuation → Prop} {a1 a2 b : ArrivalAt (R.setting src)}
+    (at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 args)
+    (slots : R.SlotsHold src g (R.reading src made earlier s g) inputs)
+    {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
+    {rs : List Owned}
+    (kept : BodyKept R src (m :: prior) s made earlier g store events (.call entry given [listSlot g.act i] resume)
+      (st.applyAll before) info a1 args a2 params result atEnd k rs)
+    (post : ResultGiven R src info a1 a2 params result)
+    (name : (listedValues (R.params src) (R.stateParams src) (R.source src) fn.name g.point.pos
+      (scopeAt fn g.point.pos) xs)[i]? = some info.result)
+    (old : ∀ j < i, atEnd.store.get? (listSlot f.readAct j) = made.store.get? (listSlot f.readAct j))
+    (taken : ActsTaken (R.setting src) (callContinuation (R.setting src) (st.applyAll before) info) after a2 b
+      (FromCall (st.applyAll before) info a1 a2 result.held args) out)
+    {v : SValuation} (admitted : out v) :
+    slotsAgree (R.setting src) ((callContinuation (R.setting src) (st.applyAll before) info).applyAll after).readMeasures
+      v (R.reading src m prior s f) f.readAct
+      (hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
+        (Code.rowAt (R.code src) f.point f.act) f.point f.readAct) = true := by
+  obtain ⟨_, pre, formed, afterOk⟩ := Arrivals.continuation_formed h.accepts h.reads known at_
+  obtain ⟨written, same⟩ := returned_list_slot h free ex ready arrives plain row kept.ends
+  have bound := (List.getElem?_eq_some_iff.1 name).1
+  simp only [listedValues, List.length_map, List.length_zipIdx] at bound
+  obtain ⟨mem, next⟩ := list_slot_names (sp := R.stateParams src) (c := R.symbolic src)
+    (row := Code.rowAt (R.code src) g.point g.act) found stands stage bound begins
+  rw [← point] at next
+  rw [next]
+  have earlierSlots := slots st at_.state
+  rw [row.own] at earlierSlots
+  exact listed_slots (now := R.reading src m prior s f) h.laws (known.states _ _ at_.state) pre formed afterOk at_.taken post.typed taken
+    earlierSlots mem name (fun j lt => (same j lt).trans (old j lt)) (written.trans (congrArg some kept.returned.symm)) admitted
 
 end Kernel.DescribeProof
