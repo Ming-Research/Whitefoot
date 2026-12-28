@@ -215,7 +215,9 @@ def HostReturn (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt))
       (.host fn inputs waits dest writes next) ∧ SPt.of g.point = p ∧ a = R.reading src made earlier s g ∧
     HostGives R src made g strand store fn inputs writes params result values ∧
     HostWrote (now :: prior) s made earlier g strand store events fn inputs waits dest writes next result values atEnd ∧
-    ReturnArgs (R.setting src) st info v params ∧ R.CallLeaves src atEnd atEnd p q a1 args a2
+    ReturnArgs (R.setting src) st info v params ∧ R.CallLeaves src atEnd atEnd p q a1 args a2 ∧
+    (∀ z : Place, (store.get? dest = none → dest.overlaps z = false) → a1.store.get? z = store.get? z) ∧
+    fn = info.callee
 
 /-- Separate host writes from body returns and the cases with no
 reference argument. The body case retains the row and the return in
@@ -247,7 +249,7 @@ theorem return_cases (h : DescribePremises w permits src env start received)
         CalleeEnds R src prior s act earlier top rs atEnd ∧ R.CallLeaves src atEnd atEnd p q a1 args a2 ∧
         R.BodyArguments src p q a1 args store passed dests) := by
   obtain ⟨now, prior, made, earlier, g, strand, store, events, c, atEnd, passedArgs, within, row, rfl, rfl,
-    ends, given, leaves, body⟩ := ended
+    ends, given, leaves, body, hostArgs⟩ := ended
   have sub := (List.suffix_cons now prior).trans within
   have know := FormalsApart.runsKnown covered formed h
   cases ends with
@@ -265,8 +267,10 @@ theorem return_cases (h : DescribePremises w permits src env start received)
       mem place holds valid1 valid2 above hz
   | host fn inputs waits dest writes next running result values found host wrote =>
     obtain rfl := Option.some.inj (row.running.symm.trans found)
+    have actual := hostArgs _ _ _ _ _ _ rfl
     exact .inl ⟨now, prior, made, earlier, g, strand, store, events, fn, inputs, waits, dest, writes, next,
-      passedArgs, result, values, atEnd, within, row, rfl, rfl, host, wrote, given _ _ _ _ into state v admits covers, leaves⟩
+      passedArgs, result, values, atEnd, within, row, rfl, rfl, host, wrote, given _ _ _ _ into state v admits covers,
+      leaves, actual.1, actual.2 _ _ _ _ into state v admits covers⟩
   | joined =>
     right
     obtain ⟨targets, typed, heads⟩ := joined_keeps (held := held) h.reads into row returned

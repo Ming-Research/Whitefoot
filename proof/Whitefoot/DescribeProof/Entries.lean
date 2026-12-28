@@ -107,7 +107,7 @@ theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (
   have ended : R.CallEnded src s f.readAct (m :: prior) (SPt.of g.point) start (R.reading src made earlier s g) a1 args
       a2 := by
     refine ⟨m, prior, made, earlier, g, strand, store, events, c, atEnd, params, List.suffix_refl _, row, rfl, rfl,
-      kept.ended, ?_, leaves, ?_⟩
+      kept.ended, ?_, leaves, ?_, ?_⟩
     · intro before' info' after' st' into state
       rw [at_.into] at into
       rw [at_.state] at state
@@ -123,6 +123,17 @@ theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (
       cases into
       cases state
       exact given.2.2.2.2.2
+    · rintro fn actual waits dest writes next rfl
+      have given := argued fun _ _ eq => by cases eq
+      refine ⟨given.2.2.2.2.1, ?_⟩
+      intro before' info' after' st' into state
+      rw [at_.into] at into
+      rw [at_.state] at state
+      cases into
+      cases state
+      intro v admits covers
+      obtain ⟨_, _, name, _⟩ := given.2.2.2.2.2 v admits covers
+      exact name
   have begins : R.Begins src m prior s f start b out :=
     .returned made earlier g strand store events c atEnd start a1 a2 b inputs args out row ⟨params, kept.ended⟩
       traced back leaves

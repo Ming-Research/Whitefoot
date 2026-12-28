@@ -301,7 +301,7 @@ theorem return_heads (h : DescribePremises w permits src env start received)
   rcases return_cases h covered formed free ex ended into state taken admits covers returned
     mem place holds valid1 valid2 with host | ⟨heads, _⟩
   · obtain ⟨now, prior, made, earlier, g, strand, store, events, fn, actual, waits, dest, writes, next,
-      sent, value, values, last, within, row, _, rfl, given, wrote, _, leaves⟩ := host
+      sent, value, values, last, within, row, _, rfl, given, wrote, _, leaves, _⟩ := host
     have know := FormalsApart.runsKnown covered formed h
     obtain ⟨_, acts, _⟩ := call_continues know h.accepts into state
     have still : refValid last.trace (.binding act root) = true := by
