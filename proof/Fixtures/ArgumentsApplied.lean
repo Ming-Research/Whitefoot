@@ -945,4 +945,45 @@ theorem element_kept (twice : Bool) : ∃ ch,
   rw [act] at named still
   exact ⟨ch, named, refers, (still false (par "v") "v" _ (by decide +kernel) rfl refers).2.2 (.inr (in_order twice))⟩
 
+-- The return restores the original caller with the extended window.
+#guard (head (ms false 4)).point == (1, 2) && (head (ms false 4)).act == ([], 1) &&
+  (head (ms false 5)).point == (0, 2) && (head (ms false 5)).act == ([], 0) &&
+  descriptor (ms false 5).store (v ([], 0) "a") == some (5, 0, 6)
+
+/-- The entry and callee paths use the supplied sequence.
+Only the static projection of the call realization is available here. -/
+theorem prefix_rows (twice : Bool) :
+    CallProof.PathsKept prog (code twice) real {} entryCall (ms twice) 3 ∧
+    ArgumentsStillSelectAt (code twice) {} prog real entryCall (ms twice) 3 ∧
+    OwnEntriesApartHoldsAt (code twice) {} prog real (ms twice 3) := by
+  have result := CallProof.rowsOnPrefix
+    (J := judge) (R := reading) (run_to twice) (in_order twice)
+    ⟨accepted, (realizes twice).1, structural twice, members twice, supplied twice⟩
+    consts resolved (fun _ _ => lawful) no_summary (values twice) (made twice)
+    (stay_local twice) (references twice) (runs_read twice) (passed_stand twice)
+    (states_held twice) (changes twice) (fun q le => frames_held twice q (Nat.lt_succ_of_le le))
+    (fun n _ => positions_kept twice n)
+    (fun n passed => by
+      obtain ⟨k, lt, rfl⟩ := turn_of (twice := twice) passed.1
+        passed.2
+      exact CallProof.missOpened (states_held twice k (Nat.le_of_lt_succ lt)))
+    (fun n _ _ _ _ _ => CallProof.callsJudgedTruly (answers twice n))
+  exact ⟨result.1, result.2.1, result.2.2.own⟩
+
+-- Both writes come from w. After one append its next slot is slot 5.
+example : ((v ([], 0) "a").below [Layout.len]).overlaps (slot 5) = false := by
+  obtain ⟨st, run⟩ := running (twice := false) (k := 3) (by decide +kernel)
+  have own := (prefix_rows false).2.2 [] st _ "f" 1 fFn run (by decide +kernel) f_fn
+  have pair : (real.states "f" 1).OwnEntries fFn.boundary "w" true true
+      [.measure Layout.len] [.part .u64 .next] := by
+    refine ⟨ent .writes "w" [.measure "len"], ?_, ent .writes "w" [.part .next], ?_,
+      rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_⟩
+    all_goals first | rfl | decide +kernel
+  refine (own "w" true true _ _ pair rfl (.one ((v ([], 0) "a").below [Layout.len]))
+    (.inl ⟨?_, Entry.one_of ?_⟩) _ (List.mem_singleton_self _)).1 (.one (slot 5))
+    (.inl ⟨?_, Entry.one_of ?_⟩) _ (List.mem_singleton_self _)
+  all_goals decide +kernel
+
+#guard (slot 5).overlaps (slot 5)
+
 end ArgumentPathCases.Applied
