@@ -359,6 +359,31 @@ def rowControl (code : SiteCode) (m : Machine SourcePt) (s : StrandId) (f : Fram
     | .ok _ _ c => some c
     | _ => none
 
+/-- On the actual first taken edge the source still has the in-order
+guarantee. Its row is the launch itself. -/
+def firstPermission (steps : List (Machine SourcePt)) : Bool :=
+  (steps.zip (steps.drop 1)).any fun (m, n) =>
+    noneTaken [m] && !noneTaken [n] && (readyOf m).any fun (s, f) =>
+      match rowControl overlapCaseCode m s f with
+      | some (.overlap ..) => true
+      | _ => false
+
+#guard firstPermission (fromStart (machines overlapCaseCode overlapTaken 60 [Machine.start overlapCaseCode]))
+#guard !firstPermission (inOrder overlapCaseCode)
+
+/-- The member reads the activation still on the stack under its own frame.
+Reading its own activation must fail even at the first call. -/
+def memberReads (read : Frame SourcePt → ActId) : List (SPos × Nat) :=
+  (inOrder overlapCaseCode).flatMap fun m =>
+    (readyOf m).filterMap fun (s, f) => do
+      let caller ← f.point.callAct?
+      let st ← m.strand? s
+      guard (caller != f.act && read f == caller && st.frames.tail.any fun g => g.act == caller)
+      return (f.point.pos, f.point.phase)
+
+#guard memberReads (·.readAct) == [([2], 0), ([2], 3), ([3], 0), ([3], 3)]
+#guard (memberReads (·.act)).isEmpty
+
 /-- What `CallsTake` asks at the points a site adds: before a launch the row
 begins the site and evaluates no argument, and at a member's entry the row
 calls and evaluates them. -/

@@ -209,6 +209,14 @@ theorem reached_traced {m : Machine SourcePt} {prior : List (Machine SourcePt)}
 
 /-! ## The newest machine -/
 
+/-- The incoming row evidence used before the newest description can
+justify anything about a row leaving the machine. -/
+structure IncomingRow (R : Reader) (src : SourceProgram)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
+  arrives : ∀ s f, Ready m s f → R.InSource src f.point → Reader.Arrives (m :: prior) s f →
+    ∀ p, R.lastPoint src prior s f = some p → p.returnsMember = false → ¬ PassesCall (R.symbolic src) (SPt.of p) →
+      R.ReachedFrom src m prior s f (SPt.of p)
+
 /-- What the pieces say of one machine of an execution, and that a reference
 valid there was valid at the moment the way to an arrival reads. -/
 structure PiecesAt (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
@@ -329,6 +337,18 @@ theorem newest_described {m : Machine SourcePt} {prior : List (Machine SourcePt)
           exact reached_traced so.execution known pieces.reads pieces.joins ready arrives
             (pieces.since s f ready arrives) from_
             (pieces.rows.arrives s f ready source arrives p point site call)
+
+/-- The newest arrival needs no proof of a call, return or stop from it. -/
+theorem describe_incoming {m : Machine SourcePt} {prior : List (Machine SourcePt)} (known : CodeKnown R src)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (others : OthersKeep R src env m prior) (incoming : IncomingRow R src m prior)
+    (objects : R.ObjectStatesHold src env start (m :: prior)) (reads : ReadsThere R src m prior)
+    (enters : EntersAndReturns R src env start m prior) (joins : JoinsTake R src m prior)
+    (since : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ t ends, R.Moment src m prior s f t ends →
+      ∀ a, R.ValidIn src f.readAct t ends (SPt.of f.point) a →
+        R.ValidFrom src f.readAct (SPt.of f.point) a (R.reading src m prior s f))
+    (sites : SiteStepsTake R src env start m prior) : R.Described src env start (m :: prior) :=
+  newest_described known so ⟨others, incoming, objects, reads, enters, joins, since, sites⟩
 
 /-! ## Every machine -/
 
