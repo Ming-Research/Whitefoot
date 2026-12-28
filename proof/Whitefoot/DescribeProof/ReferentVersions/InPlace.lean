@@ -87,7 +87,7 @@ theorem at_origin {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
   cases origin with
   | point _ _ state stands => exact point _ _ state stands w given cover
   | called q before after info S inputs args a1 targs own r into state stands taken _ _ refs =>
-    obtain ⟨edge, formed, call⟩ := call_transfer know accepts into state
+    obtain ⟨edge, formed, call⟩ := call_transfer accepts know.reads into state
     obtain ⟨⟨u, hu, cov, keeps⟩, _⟩ := given
     have old := along S inputs state stands before edge a1 args taken u hu cov
     have well := (Identities.acts_ok know.laws before S (know.states _ _ state) formed).2

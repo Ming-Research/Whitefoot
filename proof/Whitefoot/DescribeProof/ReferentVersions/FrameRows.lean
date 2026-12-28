@@ -37,7 +37,7 @@ theorem frame_rows (h : DescribePremises w permits src env start received)
   have atBody : (R.bodies src)[i]? = some body' := code
   obtain rfl := Option.some.inj (node.code.symm.trans atBody)
   constructor
-  · exact .of_frame (SharesKept.agrees_top (owned_reached h free reach).2.agree running frames point code state).1
+  · exact .of_frame (SharesKept.agrees_top (Others.owned_reached h free reach).2.agree running frames point code state).1
   · obtain ⟨atFn, _, rfl, rfl⟩ := ViewsProof.viewAt_some node.view
     have here := ViewsProof.functionsAll_at (ViewsProof.clauses h.ownership.views.agree.program).rows node.code atFn
     exact List.all_eq_true.mp here j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp inBody).1)
