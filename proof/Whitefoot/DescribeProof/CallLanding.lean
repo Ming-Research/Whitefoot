@@ -27,11 +27,11 @@ from (`updated`), or keeps it in slots no source name spells (`held`). -/
 inductive Landing
   | bound (x root : String) (next : Option Arrival)
   | listed (g : SourceFn) (next : Option Arrival)
-  | updated (u : UpdateCall) (next : Option Arrival)
+  | updated (param : String) (place : Tree) (next : Option Arrival)
   | held (slots : List String) (next : Option Arrival)
 
 def Landing.next : Landing → Option Arrival
-  | .bound _ _ q | .listed _ q | .updated _ q | .held _ q => q
+  | .bound _ _ q | .listed _ q | .updated _ _ q | .held _ q => q
 
 /-- The name a `let` of one name binds. -/
 def boundWord (s : Tree) : String :=
@@ -52,6 +52,9 @@ inductive Landed (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (s
   | tuple {c : Tree} {g : SourceFn} {as : List (String × Tree)} (kind : s.prod = "let_stmt")
       (form : (formOf s).map (·.2) = some "tuple") (call : s.kids.find? (·.prod == "call") = some c)
       (calls : callOf prm src (.node "expr" [c]) = some (g, as)) : Landed prm src f pos s (.listed g (onward f pos))
+  | packed {c : Tree} (kind : s.prod = "let_stmt")
+      (form : (formOf s).map (·.2) = some "tuple") (call : s.kids.find? (·.prod == "call") = some c)
+      (outside : callOf prm src (.node "expr" [c]) = none) : Landed prm src f pos s (again pos)
   | value {v : Tree} (kind : s.prod = "let_stmt") (form : valueForm? s = some v) :
       Landed prm src f pos s (again pos)
   | bound {rhs : Tree} (kind : s.prod = "let_stmt")
@@ -63,9 +66,10 @@ inductive Landed (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (s
   | tested (kind : s.prod = "if_stmt" ∨ s.prod = "match_stmt" ∨ s.prod = "value_if" ∨ s.prod = "value_match") :
       Landed prm src f pos s (again pos)
   | returned (kind : s.prod = "return_stmt") : Landed prm src f pos s (again pos)
-  | assigned (kind : s.prod = "set_stmt") (update : updateOf prm src s = none) : Landed prm src f pos s (again pos)
-  | updated {u : UpdateCall} (kind : s.prod = "set_stmt") (update : updateOf prm src s = some u) :
-      Landed prm src f pos s (.updated u (onward f pos))
+  | assigned (kind : s.prod = "set_stmt") (update : updatedBy? prm src f.name s = none) : Landed prm src f pos s (again pos)
+  | updated {param : String} {place : Tree} (kind : s.prod = "set_stmt")
+      (update : updatedBy? prm src f.name s = some (param, place)) :
+      Landed prm src f pos s (.updated param place (onward f pos))
   | given {q : SPos} {x : String} (kind : s.prod = "give_stmt") (init : enclosingInit f.body pos = some (q, x)) :
       Landed prm src f pos s
         (.bound x (binderName x q) ((followingWith f.body q).map (stmtContinuation posInfo f pos)))
@@ -75,6 +79,9 @@ inductive Landed (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (s
       (walk : prm.discarded { fn := f.name, pos := pos } g = some walks) :
       Landed prm src f pos s (.held ((List.range g.results.length).map fun i => hiddenName s!"result{i}" pos)
         ((followingWith f.body pos).map fun _ => ((pos, discardPhase), [])))
+  | discarded {c : Tree} {rest : List Tree} (kind : s.prod = "expr_stmt") (kids : s.kids = c :: rest)
+      (outside : callOf prm src (.node "expr" [c]) = none) :
+      Landed prm src f pos s (.held [hiddenName "result" pos] (some ((pos, 15), [])))
   | alone {c : Tree} {rest : List Tree} {g : SourceFn} {as : List (String × Tree)}
       (kind : s.prod = "expr_stmt") (kids : s.kids = c :: rest)
       (calls : callOf prm src (.node "expr" [c]) = some (g, as))
@@ -88,13 +95,18 @@ variable {prm : RowParams} {src : Source} {f : SourceFn} {pos : SPos} {s : Tree}
 /-- What stands in a `let` for its landing: the child its call is read from. -/
 theorem Landed.side {l : Landing} (kind : s.prod = "let_stmt") (h : Landed prm src f pos s l) :
     ∃ k ∈ s.kids, letParts.contains k.prod = true ∧
-      ((k.prod = "call" ∧ ∃ g as, callOf prm src (.node "expr" [k]) = some (g, as) ∧ l = .listed g (onward f pos)) ∨
+      ((k.prod = "call" ∧ l = (match callOf prm src (.node "expr" [k]) with
+          | some (g, _) => .listed g (onward f pos)
+          | none => again pos)) ∨
         (k.prod = "ordinary_let_rhs" ∧ l = .bound (boundWord s) (binderName (boundWord s) pos) (onward f pos)) ∨
         (k.prod ≠ "call" ∧ k.prod ≠ "ordinary_let_rhs" ∧ l = again pos)) := by
   cases h with
-  | @tuple c g as _ _ call calls =>
+  | @tuple c _ _ _ _ call calls =>
     have is := found_prod call
-    exact ⟨c, List.mem_of_find?_eq_some call, by rw [is]; decide, .inl ⟨is, g, as, calls, rfl⟩⟩
+    exact ⟨c, List.mem_of_find?_eq_some call, by rw [is]; decide, .inl ⟨is, by rw [calls]⟩⟩
+  | @packed c _ _ call outside =>
+    have is := found_prod call
+    exact ⟨c, List.mem_of_find?_eq_some call, by rw [is]; decide, .inl ⟨is, by rw [outside]⟩⟩
   | @value v _ form =>
     obtain ⟨mem, is⟩ := value_side form
     refine ⟨v, mem, ?_, .inr (.inr ⟨?_, ?_, rfl⟩)⟩ <;> rcases is with is | is <;> rw [is] <;> decide
@@ -110,6 +122,7 @@ theorem Landed.side {l : Landing} (kind : s.prod = "let_stmt") (h : Landed prm s
   | assigned other => simp [kind] at other
   | updated other => simp [kind] at other
   | given other => simp [kind] at other
+  | discarded other => simp [kind] at other
   | released other => simp [kind] at other
   | alone other => simp [kind] at other
 
@@ -120,11 +133,9 @@ theorem landed_same {l l' : Landing} (one : s.prod = "let_stmt" → (among letPa
   · obtain ⟨k, mem, side, is⟩ := h.side kind
     obtain ⟨k', mem', side', is'⟩ := h'.side kind
     obtain rfl := one_among (one kind) mem mem' side side'
-    rcases is with ⟨a, g, as, calls, rfl⟩ | ⟨a, rfl⟩ | ⟨a, b, rfl⟩ <;>
-      rcases is' with ⟨a', g', as', calls', rfl⟩ | ⟨a', rfl⟩ | ⟨a', b', rfl⟩
-    · rw [calls] at calls'
-      cases calls'
-      rfl
+    rcases is with ⟨a, rfl⟩ | ⟨a, rfl⟩ | ⟨a, b, rfl⟩ <;>
+      rcases is' with ⟨a', rfl⟩ | ⟨a', rfl⟩ | ⟨a', b', rfl⟩
+    · rfl
     · rw [a] at a'
       exact absurd a' (by decide)
     · exact absurd a a'
@@ -157,7 +168,7 @@ def Landing.Dests (act : ActId) (pos : SPos) (s : Tree) : Landing → List Place
   | .bound _ root _, ds => ds = [Place.binding act root]
   | .listed g _, ds => ds = (bindsAfter s).map (fun x => Place.binding act (binderName x pos)) ∧
       (bindsAfter s).length = g.results.length
-  | .updated _ _, ds => ∃ q, ds = [q]
+  | .updated _ _ _, ds => ∃ q, ds = [q]
   | .held slots _, ds => ds = slots.map (Place.binding act)
 
 /-- What a control that enters a function says of its call's result: it lands
@@ -186,7 +197,7 @@ theorem lands_updateRow {u : UpdateCall} (kind : s.prod = "set_stmt") (update : 
     RowFinishes (RowLands prm src f act pos s) (updateRow (fun q _ => q) prm src act scope fuel u resume) := by
   have ends : ∀ q args dest r, resume = some r →
       RowFinishes (RowLands prm src f act pos s) (.finish (.call q args [dest] r)) := fun q args dest r is =>
-    .finish _ (.inl ⟨_, .updated kind update, ⟨dest, rfl⟩, next.trans is⟩)
+    .finish _ (.inl ⟨_, .updated (param := u.param) (place := u.place) kind (by simp [updatedBy?, update]), ⟨dest, rfl⟩, next.trans is⟩)
   cases entry : entryWith u.fn with
   | mk q ps =>
     unfold updateRow takeUpdated
@@ -370,7 +381,7 @@ theorem stmtRow_lands (named : pt.fn = f.name) (caller : pt.caller = none)
          | exact lands_callRow (.tested (.inl (by assumption))) rfl rfl
          | exact lands_callRow (.tested (.inr (.inl (by assumption)))) rfl rfl
          | exact lands_callRow (.tested (.inr (.inr (.inl (by assumption))))) rfl rfl
-         | exact lands_callRow (.assigned (by assumption) (by assumption)) rfl rfl
+         | exact lands_callRow (.assigned (by assumption) (by simp [updatedBy?, *])) rfl rfl
          | exact lands_callRow (.given (by assumption) (by assumption)) rfl (givenOnto _)
          | exact lands_released (by assumption) (by assumption) (by assumption) (by assumption) (by rw [following])
          | exact lands_callRow (.alone (by assumption) (by assumption) (by assumption) (by assumption)) rfl onto
@@ -424,8 +435,8 @@ def Landing.Takes (rd : ActReads σ) (fuel : Nat) (pos : SPos) (s : Tree) (info 
         ((g.results.zip (bindsAfter s)).flatMap fun (r, x) =>
           [Act.read (σ := σ) (val x) (binderName "%results" pos) [.field r],
            .declare x (binderName x pos) (val x) (new x)]) ++ [.leave (binderName "%results" pos)]
-  | .updated u _, acts => ∃ dc nm result site ver before put,
-      updateActs rd fuel dc u.param u.place nm result site ver = some (before, info, put) ∧ acts = [put]
+  | .updated param place _, acts => ∃ dc nm result site ver before put,
+      updateActs rd fuel dc param place nm result site ver = some (before, info, put) ∧ acts = [put]
   | .held _ _, acts => acts = []
 
 /-- The second row after a part move also ends the bindings holding
@@ -484,9 +495,9 @@ theorem info_result {value : String → Tree → Option (List (Act σ) × String
   cases eq
   rfl
 
-theorem update_result {rd : ActReads σ} {fuel : Nat} {u : UpdateCall} {nm : String → String}
+theorem update_result {rd : ActReads σ} {fuel : Nat} {param : String} {place : Tree} {nm : String → String}
     {result site ver : String} {acts : List (Act σ)} {info : CallInfo σ} {put : Act σ}
-    (h : updateActs rd fuel dc u.param u.place nm result site ver = some (acts, info, put)) : info.result = result := by
+    (h : updateActs rd fuel dc param place nm result site ver = some (acts, info, put)) : info.result = result := by
   unfold updateActs at h
   dsimp only at h
   obtain ⟨⟨as, q⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
@@ -557,7 +568,7 @@ theorem land_passed (kind : (testKind? s).getD s.prod = "let_stmt") (pass : prop
 theorem land_returned (kind : (testKind? s).getD s.prod = "return_stmt") : Landed prm src f pt.pos s (again pt.pos) :=
   .returned (kind_of kind (by decide) (by decide)).1
 
-theorem land_assigned (kind : (testKind? s).getD s.prod = "set_stmt") (update : updateOf prm src s = none) :
+theorem land_assigned (kind : (testKind? s).getD s.prod = "set_stmt") (update : updatedBy? prm src f.name s = none) :
     Landed prm src f pt.pos s (again pt.pos) :=
   .assigned (kind_of kind (by decide) (by decide)).1 update
 
@@ -570,25 +581,19 @@ theorem land_bound {x : Tok} {k : Tree} {rest : List Tree} (kind : (testKind? s)
   exact word ▸ Landed.bound (prm := prm) (src := src) (f := f) (pos := pt.pos)
     (kind_of kind (by decide) (by decide)).1 right
 
-/-- The function a declared call enters is the one the row calls. -/
-theorem enters_called (h : declaredCall? prm sp src f.name e = some dc) (enters : dc.endsRow = true) :
+/-- Only a source body writes a tuple to separate bindings. -/
+theorem enters_called (h : declaredCall? prm sp src f.name e = some dc) (body : dc.way = .body) :
     ∃ g as, callOf prm src e = some (g, as) := by
-  unfold declaredCall? at h
-  split at h
-  · exact ⟨_, _, by assumption⟩
-  · split at h
-    · split at h
-      · cases h
-      · split at h
-        · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 h
-          cases enters
-        · cases h
-    · cases h
+  rcases declared_cases h with ⟨g, as, _, call, _⟩ | ⟨_, _, _, _, _, _, rfl⟩ |
+    ⟨_, _, _, _, _, _, _, _, _, _, rfl⟩
+  · exact ⟨g, as, call⟩
+  · cases body
+  · cases body
 
 /-- A call statement's result, released where a walk is given for it. -/
 theorem land_alone {c : Tree} {rest : List Tree} {next : Option Arrival} (named : pt.fn = f.name)
     (caller : pt.caller = none) (zero : pt.phase = 0) (kind : (testKind? s).getD s.prod = "expr_stmt")
-    (kids : s.kids = c :: rest) (h : declaredCall? prm sp src f.name (.node "expr" [c]) = some dc) (enters : dc.endsRow = true)
+    (kids : s.kids = c :: rest) (h : declaredCall? prm sp src f.name (.node "expr" [c]) = some dc) (enters : dc.way = .body)
     (goes : next = (((callOf prm src (.node "expr" [c])).bind fun (g, _) => (prm.discarded pt g).bind fun _ =>
       (followingWith f.body pt.pos).map fun _ => ((pt.pos, discardPhase), ([] : List Passed))).orElse
         fun _ => onward f pt.pos)) :
@@ -623,7 +628,7 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
-    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
+    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
     form i moved fields apart values
   have resultName : nm0 "result" = s!"{pt.pos}.0 result" := by
     change (toString pt.pos ++ ".0 ") ++ "result" = toString pt.pos ++ ".0 result"
@@ -722,41 +727,76 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
   have hJoins : ∀ (k : Nat) q acts call owns, pt.phase = 5 →
       LandsAs prm sp src rd fuel f pt s (edge k q acts call owns) :=
     fun _ _ _ _ _ five _ _ _ _ => .inl five
-  have hUpdate : ∀ (k : Nat) (dc : DeclaredCall σ) (u : UpdateCall) acts info put owns, Making prm sp src f.name s dc →
-      (testKind? s).getD s.prod = "set_stmt" → updateOf prm src s = some u →
-      updateActs rd fuel dc u.param u.place nm (nm0 "result") (nm0 "call") (nm "written") = some (acts, info, put) →
+  have hUpdate : ∀ (k : Nat) (dc : DeclaredCall σ) (param : String) (place : Tree) acts info put owns, Making prm sp src f.name s dc →
+      (testKind? s).getD s.prod = "set_stmt" → updatedBy? prm src f.name s = some (param, place) →
+      updateActs rd fuel dc param place nm (nm0 "result") (nm0 "call") (nm "written") = some (acts, info, put) →
       LandsAs prm sp src rd fuel f pt s (edge k resume acts (some { info, after := [put] }) owns) :=
-    fun _ _ _ _ _ _ _ made kind update given =>
+    fun _ _ _ _ _ _ _ _ made kind update given =>
       as_made made ((update_result given).trans resultName)
         (RootTypes.update_arguments given).1 (fun _ => rfl) fun _ =>
       ⟨_, .updated (kind_of kind (by decide) (by decide)).1 update, rfl, _, _, _, _, _, _, _, given, rfl⟩
-  have hListed : ∀ (k : Nat) (dc : DeclaredCall σ) acts, Making prm sp src f.name s dc →
-      (testKind? s).getD s.prod = "let_stmt" → (formOf s).any (·.2 == "tuple") = true → listed = some acts →
+  have tupleForm : (formOf s).any (·.2 == "tuple") = true → (formOf s).map (·.2) = some "tuple" := by
+    intro tuple
+    cases form : formOf s with
+    | none => simp [form] at tuple
+    | some x =>
+      rw [form] at tuple
+      exact congrArg some (eq_of_beq (show (x.2 == "tuple") = true from tuple))
+  have hListed : ∀ (k : Nat) (dc : DeclaredCall σ) acts,
+      (testKind? s).getD s.prod = "let_stmt" → (formOf s).any (·.2 == "tuple") = true →
+      ((s.kids.find? (·.prod == "call")).bind fun c => declaredCall? prm sp src f.name (.node "expr" [c])) = some dc →
+      dc.way = .body → listed = some acts →
       LandsAs prm sp src rd fuel f pt s (callEdge k resume dc acts) := by
-    intro k dc acts made kind tuple is
-    refine hCall _ _ _ _ made fun _ => ?_
-    simp only [listed] at is
-    obtain ⟨c, call, is⟩ := Option.bind_eq_some_iff.1 is
-    obtain ⟨⟨g, as⟩, calls, is⟩ := Option.bind_eq_some_iff.1 is
+    intro k dc acts kind tuple given body is
+    refine hCall _ _ _ _ (make_tuple kind tuple given) fun _ => ?_
+    obtain ⟨c, call, decl⟩ := Option.bind_eq_some_iff.1 given
+    obtain ⟨g, as, calls⟩ := enters_called decl body
+    simp only [listed, call, Option.bind_some, listResults, calls] at is
     obtain ⟨_, _, is⟩ := Option.bind_eq_some_iff.1 is
     cases is
-    have form : (formOf s).map (·.2) = some "tuple" := by
-      cases form : formOf s with
-      | none =>
-        rw [form] at tuple
-        exact absurd tuple (by simp)
-      | some x =>
-        rw [form] at tuple
-        exact congrArg some (eq_of_beq (show (x.2 == "tuple") = true from tuple))
+    have form := tupleForm tuple
     exact ⟨_, .tuple (kind_of kind (by decide) (by decide)).1 form call calls, rfl, fun info is =>
       ⟨nm "results", fun x => nm s!"result {x}", fun x => nm s!"version {x}", by rw [is]⟩⟩
+  have hPacked : ∀ (k : Nat) (dc : DeclaredCall σ) t,
+      (testKind? s).getD s.prod = "let_stmt" → (formOf s).any (·.2 == "tuple") = true →
+      ((s.kids.find? (·.prod == "call")).bind fun c => declaredCall? prm sp src f.name (.node "expr" [c])) = some dc →
+      dc.way = .target t → LandsAs prm sp src rd fuel f pt s (callEdge k again dc []) := by
+    intro k dc t kind tuple given target
+    refine hAgain k dc (make_tuple kind tuple given) ?_
+    obtain ⟨c, call, decl⟩ := Option.bind_eq_some_iff.1 given
+    have form := tupleForm tuple
+    refine .packed (kind_of kind (by decide) (by decide)).1 form call ?_
+    rcases declared_cases decl with ⟨_, _, _, _, _, rfl⟩ | ⟨_, _, _, no, _⟩ | ⟨_, _, _, _, no, _⟩
+    · cases target
+    · exact no
+    · exact no
+  have hAlone : ∀ (dc : DeclaredCall σ) c rest,
+      pt.phase = 0 → (testKind? s).getD s.prod = "expr_stmt" → s.kids = c :: rest →
+      declaredCall? prm sp src f.name (.node "expr" [c]) = some dc →
+      LandsAs prm sp src rd fuel f pt s (callEdge 0 (alone dc c) dc []) := by
+    intro dc c rest zero kind kids given
+    refine hCall _ _ _ _ (make_alone kind kids given) fun ends => ?_
+    simp only [alone]
+    cases way : dc.way with
+    | body =>
+      obtain ⟨l, landed, goes, takes⟩ := land_alone (rd := rd) (fuel := fuel) (f := f) (pt := pt)
+        named caller zero kind kids given way rfl
+      exact ⟨l, landed, goes, fun info _ => takes info⟩
+    | target t =>
+      have no : callOf prm src (.node "expr" [c]) = none := by
+        rcases declared_cases given with ⟨_, _, _, _, _, rfl⟩ | ⟨_, _, _, no, _⟩ | ⟨_, _, _, _, no, _⟩
+        · cases way
+        · exact no
+        · exact no
+      exact ⟨_, .discarded (kind_of kind (by decide) (by decide)).1 kids no, rfl, fun _ _ => rfl⟩
+    | inPlace key => simp [DeclaredCall.endsRow, DeclaredCall.applies, way] at ends
   have hBound : ∀ (k : Nat) (dc : DeclaredCall σ) q x root (ver : String), Making prm sp src f.name s dc →
       (dc.endsRow = true → Landed prm src f pt.pos s (.bound x root q)) →
       LandsAs prm sp src rd fuel f pt s (callEdge k q dc [Act.declare x root (nm0 "result") ver]) :=
     fun _ _ _ _ _ ver made landed => hCall _ _ _ _ made fun enters =>
       ⟨_, landed enters, rfl, fun info is => ⟨ver, by rw [is]⟩⟩
   clear_value callEdgeWith callEdge onEdge branches armEdges ending returning returningCall objectEdge
-    startEdge edge apart site listed
+    startEdge edge apart site listed discarding alone
   by_cases leaving : leavePhase 0 ≤ pt.phase
   · rw [ite_eq_left leaving]
     exact hEdge _ _ _ _
@@ -776,8 +816,9 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
       | exact hApart _ rfl
       | exact hApart _ (by assumption)
       | exact hJoins _ _ _ _ _ (by assumption)
-      | exact hListed _ _ _ (by call_made) (by assumption) (by assumption) rfl
-      | exact hUpdate _ _ _ _ _ _ _ (by call_made) (by assumption) (by assumption) (by assumption)
+      | exact hListed _ _ _ (by assumption) (by assumption) (by assumption) (by assumption) (by assumption)
+      | exact hPacked _ _ _ (by assumption) (by assumption) (by assumption) (by assumption)
+      | exact hUpdate _ _ _ _ _ _ _ _ (by call_made) (by assumption) (by assumption) (by assumption)
       | exact hAgain _ _ (by call_made) (by first
           | exact land_passed (by assumption) (by assumption)
           | exact land_returned (by assumption)
@@ -791,13 +832,7 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
          with_unfolding_all first
            | exact land_bound (by assumption) (by assumption) (by assumption)
            | exact .given (kind_of (by assumption) (by decide) (by decide)).1 (by assumption))
-      | (refine hCall _ _ _ _ (by call_made) fun enters => ?_
-         rw [ite_eq_left enters]
-         with_unfolding_all
-           obtain ⟨l, landed, goes, takes⟩ := land_alone (prm := prm) (sp := sp) (src := src) (rd := rd) (fuel := fuel)
-             (f := f) (pt := pt) (s := s) named caller (by assumption) (by assumption) (by assumption) (by assumption)
-             enters rfl
-           exact ⟨l, landed, goes, fun info _ => takes info⟩)
+      | exact hAlone _ _ _ (by assumption) (by assumption) (by assumption) (by assumption)
       | (refine as_append ?_ ?_)
       | (refine as_flat ?_
          rintro ⟨⟨_, _⟩, _⟩)

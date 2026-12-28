@@ -35,7 +35,9 @@ theorem join_arguments (h : DescribePremises w permits src env start received)
         ∃ caller rd fuel expr launch r site acts,
           startCall (R.params src) (R.stateParams src) (R.source src) caller rd fuel expr launch r site = some (acts, c.info) := by
   have before := soFar_before so row.before
+  have plain := Others.ready_plain h free (newest_reached before.execution) row.ready
   obtain ⟨st, fn, t, state, inputs, here⟩ := here_of h covered free before (so.before _ row.before) row.ready
+    (SiteCode.has_of_ran h.contexts.sites plain row.row)
   have eqSt : st = strand := Option.some.inj (here.at_.symm.trans row.running)
   subst st
   obtain ⟨kept, settle⟩ := JoinStarts.code_kept h
