@@ -97,6 +97,7 @@ theorem run_realizes : R.run.realizes ↔ RealizesProgram R.code R.env R.tc R.pr
   rw [running_eq, run_capturesKept]
   exact Iff.rfl
 
+omit [DecidableEq Ty] in
 /-- What the relation says of the objects the execution creates. -/
 theorem run_creationsWalk :
     R.run.creationsWalk ↔ CreationsWalkTheirType R.code R.env R.tc R.prog R.nodeOf := by
