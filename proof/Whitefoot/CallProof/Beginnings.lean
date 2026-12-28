@@ -272,7 +272,7 @@ theorem Laid.move_known (h : Laid prog c r env)
   | inOrder ends points =>
     refine run fun g hg => ?_
     rcases List.mem_append.mp hg with new | hg
-    · obtain ⟨mem, _, opened⟩ := points g new
+    · obtain ⟨mem, _, opened, _⟩ := points g new
       obtain ⟨s, x, b⟩ := begins _ _ _ rfl opened ⟨g, List.mem_append_left _ new, rfl⟩
       exact h.member_known (head rfl) ends mem b
     · rcases List.mem_cons.mp hg with rfl | hg

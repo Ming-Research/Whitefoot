@@ -74,10 +74,12 @@ inductive Move [Code C P] (c : C) (new : ActId → Prop) :
       Ends c f (.call entry args dests resume) → new act →
       Move c new (f :: fs) .run
         ({ point := entry, act, dests, origin := f.origin } :: { f with point := resume } :: fs) .run
-  /-- The members of an overlap site run in order. -/
+  /-- The members of an overlap site run in order, each in the first activation
+  of an origin of its own. -/
   | inOrder {f : Frame P} {fs : List (Frame P)} {members : List (P × List (String × Held))} {cells : List Cell}
       {n : P} {gs : List (Frame P)} :
-      Ends c f (.overlap members cells n) → (∀ g ∈ gs, g.point ∈ members.map (·.1) ∧ g.dests = [] ∧ new g.act) →
+      Ends c f (.overlap members cells n) → (∀ g ∈ gs, g.point ∈ members.map (·.1) ∧ g.dests = [] ∧ new g.act ∧
+        ∃ j, g.act = (f.origin ++ [j], 0)) →
       Move c new (f :: fs) .run (gs ++ { f with point := n } :: fs) .run
   | ret {f : Frame P} {fs : List (Frame P)} {results : List Owned} :
       Ends c f (.ret results) → Move c new (f :: fs) .run fs .run
@@ -111,7 +113,8 @@ inductive RowMove (new : ActId → Prop) (ctl : Control P) (f : Frame P) (fs : L
       RowMove new ctl f fs
         ({ point := entry, act, dests, origin := f.origin } :: { f with point := resume } :: fs) .run
   | inOrder {members : List (P × List (String × Held))} {cells : List Cell} {n : P} {gs : List (Frame P)} :
-      ctl = .overlap members cells n → (∀ g ∈ gs, g.point ∈ members.map (·.1) ∧ g.dests = [] ∧ new g.act) →
+      ctl = .overlap members cells n → (∀ g ∈ gs, g.point ∈ members.map (·.1) ∧ g.dests = [] ∧ new g.act ∧
+        ∃ j, g.act = (f.origin ++ [j], 0)) →
       RowMove new ctl f fs (gs ++ { f with point := n } :: fs) .run
   | ret {results : List Owned} : ctl = .ret results → RowMove new ctl f fs fs .run
   | tail {entry : P} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))} {act : ActId} :
@@ -169,16 +172,16 @@ theorem members_born (y o : StrandId) (site : Nat) (cells : List Cell) (r : Stra
 theorem inOrder_points (o : StrandId) (site : Nat) :
     ∀ (entries : List (P × List (String × Held))) (m : Machine P) (i : Nat),
       ∀ g ∈ (inOrderMembers m o site i entries).2, g.point ∈ entries.map (·.1) ∧ g.dests = [] ∧
-        ¬ Lineage.Reserved m g.act.1
+        ¬ Lineage.Reserved m g.act.1 ∧ ∃ j, g.act = (o ++ [j], 0)
   | [], _, _ => by simp [inOrderMembers]
   | (entry, args) :: rest, m, i => by
     intro g hg
     rw [inOrderMembers_cons] at hg
     rcases List.mem_cons.mp hg with rfl | later
-    · exact ⟨List.mem_cons_self, rfl, FrameReach.notReserved m o⟩
-    · obtain ⟨mem, d, fresh⟩ := inOrder_points o site rest _ _ g later
+    · exact ⟨List.mem_cons_self, rfl, FrameReach.notReserved m o, _, rfl⟩
+    · obtain ⟨mem, d, fresh, act⟩ := inOrder_points o site rest _ _ g later
       exact ⟨List.mem_cons_of_mem _ mem, d, fun h =>
-        fresh (FrameReach.grown (FrameReach.inOrderNext_counts m o site i args) h)⟩
+        fresh (FrameReach.grown (FrameReach.inOrderNext_counts m o site i args) h), act⟩
 
 /-- A strand after the control `ctl` of a row of the strand `st`, whose frames are
 `f :: fs`: `st` moved as the control says, or one the control began. -/
@@ -277,8 +280,8 @@ theorem control_ran {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : C
       show RowMove new _ f fs _ st.mode
       rw [run]
       refine .inOrder rfl fun g hg => ?_
-      obtain ⟨mem, d, no⟩ := inOrder_points _ _ _ _ _ g hg
-      exact ⟨mem, d, site no⟩
+      obtain ⟨mem, d, no, act⟩ := inOrder_points _ _ _ _ _ g hg
+      exact ⟨mem, d, site no, act⟩
     | true =>
       simp only [applyControl, choice, ↓reduceIte] at ok
       cases ok

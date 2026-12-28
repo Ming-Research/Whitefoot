@@ -71,7 +71,7 @@ theorem move_within [Code C P] {c : C} {new : ActId → Prop} {gs : List (Frame 
   | inOrder _ all =>
     intro g mem
     rcases List.mem_append.mp mem with member | below
-    · exact (none_ _ (all g member).2.2).elim
+    · exact (none_ _ (all g member).2.2.1).elim
     · rcases List.mem_cons.1 below with rfl | rest
       · exact ⟨_, List.mem_cons_self, rfl⟩
       · exact ⟨g, List.mem_cons_of_mem _ rest, rfl⟩

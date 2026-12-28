@@ -106,7 +106,7 @@ theorem move_acts (move : Move c new fs md gs md') : ∀ k ∈ gs, (∃ f ∈ fs
   | inOrder _ all =>
     intro k mem
     rcases List.mem_append.1 mem with mem | mem
-    · exact .inr (all k mem).2.2
+    · exact .inr (all k mem).2.2.1
     · rcases List.mem_cons.1 mem with rfl | mem
       · exact head rfl
       · exact below mem
