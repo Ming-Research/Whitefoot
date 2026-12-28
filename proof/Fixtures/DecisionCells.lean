@@ -359,6 +359,13 @@ def decidesOn (t : T) : List Bool :=
   (["DecisionCell", "Frozen<DecisionState>", "Shared<DecisionState>", "u64"].map decidesOn)
   [[true, true], [false, false], [false, false], [false, false]]
 
+-- The views' agreement compares the handle by name, as it does the one a
+-- further handle shares (`accessesAt`).
+#eval expectEq "the places a read, a claim and a further handle read by name"
+  ([.decide (via "cell") false, .decide (via "cell") true, .handle "d" (via "cell")].map fun (e : Ev T) =>
+    e.readPlaces == [via "cell"])
+  [true, true, true]
+
 /-- Whether the claim of `claimsTwice` for the value `wish`, the first or the
 one after it, leaves a value of the word's type (`writesHeld`). -/
 def claimLeaves (wish : Owned) (second : Bool) : Option Bool := do
