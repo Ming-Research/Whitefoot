@@ -860,6 +860,10 @@ Part L8 reads a call launched outside any overlap member as an arrival, at its s
 At an overlap site the Lean model reads the outer reference variables its members use one step before the launch and hands each member their values, overlapped or run in order.
 - rejected: an agent proposed letting a member's row follow one more reference, through the launching activation's variable; the architect rejected it for the owner, because the deep proofs that a member's rows stay local would change, and with them the statement another item is proving.
 
+### decision lean-members-hand-back-the-references-they-bind
+In Lean, overlapped or in order, a member's last step writes back each reference variable it binds that outlives it, unless the reference names a place in the member's own activation.
+- rejected: an agent proposed the starter taking the reference back at the join as it does an accumulated variable; the architect rejected it for the owner, because it changes the join step all groups share and its proofs, and a group run in order has no join.
+
 ### decision lean-state-headers-save-a-rebound-reference
 At a loop's header part L8 keeps a rebound run, or a place known only by a prefix, as the iteration's saved reference; it names no endpoint of its own.
 - replaced: giving a rebound run's endpoints and parent opaque identities was on main; the architect changed it for the owner, because a prefix would still need the saved reference, two representations would need two proofs, and no fact names an endpoint.
@@ -1015,7 +1019,7 @@ The Lean model's type laws include that a value with a part replaced by a value 
 - rejected: an agent proposed saying it only at the points used today; the architect rejected it for the owner, because a later use at another point would have no ground.
 
 ### decision lean-invariant-formation-is-judged-by-acceptance
-The Lean model's acceptance judges that the relation of each loop invariant and invariant statement is formed in the state it is read in.
+The Lean model's acceptance judges that the relation of each loop invariant, invariant statement and type invariant is formed where it is judged.
 - rejected: an agent proposed to take formation as a premise of the proof that what invariants read is there; the architect rejected it for the owner, because every use of that statement would have to prove it, and the model would accept relations the draft refuses.
 - rejected: an agent proposed to ask it in the model's formation of a step, as a header's other conditions are; the architect rejected it for the owner, because that formation says the model cannot express a step, while an unformed relation is one the draft refuses.
 

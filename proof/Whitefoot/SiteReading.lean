@@ -34,7 +34,9 @@ not read here is refused, never permitted.
 
 Where the reading is given bindings that a site's members may accumulate
 (`MemberCtx.cells`), each access of one is told as [PAR-4] judges it: a write
-that accumulates it (`cellWrite?`), with the read of its old value, and any
+that accumulates it, with the read of its old value, which may come through the
+member's temporaries (`CellValue`), a write that a called function's body
+makes (`bodyUses`), and any
 other access as one that does not. Forming a reference to such a binding is an
 access too, and so is what may reach it unseen: an access with no place, and a
 reference variable of the function that the member names (`outerRefs`), but for
@@ -92,7 +94,10 @@ def SitePlace.binding (r : String) : SitePlace := { place := ⟨.binding r, []�
 
 /-- What the reading of a member's accesses takes besides its function's: the
 member, those it lies in, the outermost first, and what each reference variable
-may refer to with offsets read at this member's boundary. -/
+may refer to with offsets read at this member's boundary.
+Cells are bindings, or in a callee's whole body (`through`), the referents of
+reference parameters. `kept` lists the temporaries followed and `held` their
+values relative to each cell at each statement (`heldOf`). -/
 structure MemberCtx extends FnReads where
   outer : List SoloMember
   member : SoloMember
@@ -104,12 +109,9 @@ structure MemberCtx extends FnReads where
   withheld : Withheld := {}
   /-- The bindings the site may accumulate, in cell order. -/
   cells : List String := []
-
-def MemberCtx.of (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (m : SoloMember)
-    (cells : List String := []) (within : List (List SoloMember) := []) (withheld : Withheld := {}) : MemberCtx :=
-  let fn := FnReads.of prm src f
-  let c := { fn with inner := declaredInside m f }
-  { toFnReads := c, outer, cells, within, withheld, member := m, flow := .of fn, innerFlow := .mk fun _ => .of c }
+  through : Bool := false
+  kept : List String := []
+  held : List (Option HeldStates) := []
 
 /-- The members the statement at a position lies in, the outermost first: the
 longest of the paths granted inside the member that lead to it, and the member's
@@ -203,11 +205,27 @@ def name (p : SPos) (q : ResolvedPlace) : SitePlace :=
   { toTargetPlace := q.toTargetPlace, fn := c.f.name, path := c.pathAt p, depth := c.outer.length,
     here := p, mayHold := !q.ty.any (handleFree c.src), withheld := c.withheld }
 
+/-- The root of the cell of name `r`. -/
+def cellRoot (r : String) : SRoot := if c.through then .refParam r else .binding r
+
 /-- The number of the cell a place is of, if any. -/
 def cellOf (q : ResolvedPlace) : Option Nat :=
   match q.place.root with
-  | .binding r => c.cells.findIdx? (· == r)
+  | .binding r => if c.through then none else c.cells.findIdx? (· == r)
+  | .refParam r => if c.through then c.cells.findIdx? (· == r) else none
   | _ => none
+
+/-- The cell of name `r` as a place. -/
+def cellPlace (r : String) : ResolvedPlace := { place := ⟨c.cellRoot r, []⟩, ty := c.tys.lookup r }
+
+/-- The root a `place` node names whole, if it names one whole. -/
+def wholeAt (p : SPos) (t : Tree) : Option SRoot :=
+  match c.placesAt p t with
+  | [some q] => if q.current.isNone && q.place.steps.isEmpty then some q.place.root else none
+  | _ => none
+
+/-- The cell a whole root is, if any. -/
+def isCell (r : SRoot) : Option Nat := c.cellOf { place := ⟨r, []⟩ }
 
 /-- An access of use `u` as one of cell `i` that does not accumulate it. -/
 def otherUse (i : Nat) (u : Use) : Use := if u.writes then .markWrite i "" false else .cellRead i false
@@ -311,7 +329,8 @@ def throughRead (p : SPos) (t : Tree) : List (FootAccess SitePlace) :=
 /-- What the evaluation of a borrowed place reads besides its offsets: the
 variable it goes through [GRAM-13], and a read with no place for one this file
 does not resolve. A borrow of a cell counts as a read of it, since what the
-reference reaches is not followed. -/
+reference reaches is not followed; one that a call passes on directly is not
+asked for here (`evaluatedKids`). -/
 def borrowAccess (p : SPos) (entry : Bool) (t : Tree) : List (FootAccess SitePlace) :=
   (c.placesAt p t entry).flatMap fun
     | some q => if (c.cellOf q).isSome then [c.access p .read q] else []
@@ -325,9 +344,33 @@ def referredPlaces (p : SPos) (entry : Bool) (a : Tree) : List (Option ResolvedP
   | [.node "place" [.node "pbase" [.leaf x]]] => c.placesAt p (referentPlaceOf x) entry
   | _ => [none]
 
+/-- Whether an argument passes a whole cell on: it borrows one, or in a
+callee's body it is the reference parameter that leads to one. A reference
+variable formed from a cell is no such argument. -/
+def passes (p : SPos) (a : Tree) : Bool :=
+  match a.kids with
+  | [.node "borrow_expr" [_, t]] => ((c.wholeAt p t).bind c.isCell).isSome
+  | [.node "place" [.node "pbase" [.leaf x]]] =>
+    c.through && (List.lookup x.text (scopeAt c.f p)).any fun r =>
+      c.cells.contains r && !rebindsRoot c.f (fnPositions c.f) r
+  | _ => false
+
+/-- The parts of a call of a function of the source that are evaluated for a
+value: all but the arguments that pass a cell on, of which the callee's row
+tells what is reached [EFF-5], since a function returns no reference
+[REF-3]. -/
+def evaluatedKids (p : SPos) (kids : List Tree) : List Tree :=
+  kids.map fun
+    | .node "fieldinit_list" fs => .node "fieldinit_list" (fs.filter fun
+      | .node _ [_, _, a] => !c.passes p a
+      | _ => true)
+    | k => k
+
 /-- The callee's effect row with each entry's reference parameter replaced by
 each place its actual may refer to [EFF-5]; an entry whose actual refers to no
-resolved place, or whose path selects below the parameter, has no place. -/
+resolved place, or whose path selects below the parameter, has no place. A
+write of a cell the call passes on is one the callee's body makes, which says
+whether it accumulates (`bodyUses`). -/
 def calleeRow (p : SPos) (entry : Bool) (name : String) (args : List (String × Tree)) : List (FootAccess SitePlace) :=
   match c.src.fnDecl? name with
   | none => [unresolvedWrite]
@@ -336,7 +379,13 @@ def calleeRow (p : SPos) (entry : Bool) (name : String) (args : List (String × 
       let u : Use := if e.writes then .write else .read
       let places := if e.below then [none] else ((args.lookup e.param).map (c.referredPlaces p entry)).getD [none]
       places.map fun
-        | some q => c.access p u q
+        | some q =>
+          match c.cellOf q with
+          | some i =>
+            if e.writes && (args.lookup e.param).any (c.passes p) then
+              { c.access p u q with use := .callWrite i name e.param }
+            else c.access p u q
+          | none => c.access p u q
         | none => { use := u, place := none }
 
 -- spec PAR-1 6fac68b2e90805a0
@@ -355,50 +404,6 @@ def declares (p : SPos) (k : AccessKind) : List (FootAccess SitePlace) :=
   | rs => rs.map fun r =>
     { c.access p (footUse k) { place := ⟨.binding r, []⟩, ty := c.tys.lookup r } with
       defines := !c.inner.contains r }
-
-/-- A write of a cell that accumulates it [PAR-4]: the cell's number, how, and
-whether the statement reads the old value once and its other operand names no
-cell. -/
-structure Accumulation where
-  cell : Nat
-  how : CellBy
-  old : Bool
-  clean : Bool
-
-/-- The binding, by its name on the machine, that a statement at a position
-writes by a form that accumulates it, how, and the operand beside its old
-value. -/
-def cellWriteAt (p : SPos) (n : Tree) : Option (String × CellBy × Option Tree) :=
-  (wholeSet? n).bind fun (x, e) =>
-    (List.lookup x (scopeAt c.f p)).bind fun r =>
-      ((c.tys.lookup r).bind cellTy?).bind fun t =>
-        (cellWrite? c.prm c.src t x e).map fun (how, operand) => (r, how, operand)
-
-/-- The bindings a tree at a position names. -/
-def namedIn (p : SPos) (t : Tree) : List String :=
-  t.subtrees.filterMap fun
-    | .node "pbase" [.leaf y] => List.lookup y.text (scopeAt c.f p)
-    | _ => none
-
-/-- The accumulation a statement makes of one of the cells, if it makes one. -/
-def accumulates (p : SPos) (n : Tree) : Option Accumulation :=
-  (c.cellWriteAt p n).bind fun (r, how, operand) =>
-    (c.cells.findIdx? (· == r)).map fun i =>
-      let named := operand.toList.flatMap (c.namedIn p)
-      { cell := i, how, old := operand.isSome && !named.contains r, clean := !named.any c.cells.contains }
-
-/-- An access of a statement that accumulates a cell, told as such: its write of
-the cell, and its read of the old value, which reaches that write alone. -/
-def Accumulation.tell (x : Accumulation) (a : FootAccess SitePlace) : FootAccess SitePlace :=
-  match a.use with
-  | .markWrite i _ _ =>
-    if i == x.cell then
-      { a with use := match x.how with
-          | .op _ _ => .opWrite i x.how.key true x.clean
-          | .mark _ => .markWrite i x.how.key true }
-    else a
-  | .cellRead i _ => if i == x.cell && x.old then { a with use := .cellRead i true } else a
-  | _ => a
 
 /-- The accesses of the nodes of a statement's tree that no statement it nests
 holds, through the construct table's parallel-footprint column [GRAM-13,
@@ -455,7 +460,10 @@ def treeAccesses (p : SPos) : Nat → Bool → Tree → List (FootAccess SitePla
           | some g => c.calleeRow p entry name (namedArgs g kids) ++ c.dependencyReads p entry g (namedArgs g kids)
           | none => [unresolvedWrite]
         | _ => []
-      own ++ row ++ visit entry kids
+      let evaluated := match callee with
+        | .function _ => c.evaluatedKids p kids
+        | _ => kids
+      own ++ row ++ visit entry evaluated
     else if prod == "set_stmt" then
       match kids with
       | s :: t :: rest =>
@@ -476,10 +484,336 @@ def treeAccesses (p : SPos) : Nat → Bool → Tree → List (FootAccess SitePla
       | none => children
       | some _ => kindsAt (ownKinds .function n) unplaced ++ children
 
-/-! ## The view of a member -/
-
 /-- The statement at a position. -/
 def stmt? (p : SPos) : Option Tree := (stmtAt c.f.body p).map (·.stmt)
+
+/-- The accesses of the statement at a position, those of the statements it
+nests apart, each access of a cell told as one that does not accumulate it but a
+write a callee's body makes. -/
+def plainAccesses (p : SPos) (s : Tree) : List (FootAccess SitePlace) :=
+  c.treeAccesses p ((s.tokens.length + 1) * 128) true s
+
+/-! ## What a member's temporaries hold of a cell
+
+The judgment asks whether a value read from a cell reaches only the member's
+accumulating writes, as their old value [PAR-4]. So for each cell this file
+follows, along the member's control flow, what each of the member's own
+temporaries holds of it (`CellValue`), by one forward pass that a check on every
+control edge confirms (`holdsAlong`). What a statement does with such a value is
+then read at that statement alone. -/
+
+/-- The bindings a tree's nodes name where they run, by their names on the
+machine: a proof form's names are erased. -/
+def namedIn (p : SPos) (t : Tree) : List String :=
+  (ownBases t true).filterMap fun x => List.lookup x (scopeAt c.f p)
+
+/-- The type of the cell numbered `i`. -/
+def cellType (i : Nat) : Option CellTy :=
+  (c.cells[i]?).bind fun r =>
+    match c.through, c.tys.lookup r with
+    | true, some (.ref (.one u)) => cellTy? (.owned u)
+    | false, some t => cellTy? t
+    | _, _ => none
+
+/-- What a whole place holds of cell `i`. -/
+def heldBy (i : Nat) (σ : HeldState) (r : SRoot) : CellValue :=
+  if c.isCell r == some i then .old
+  else
+    match r with
+    | .binding x => σ.held x
+    | _ => .clean
+
+/-- What an atom that reads a whole place reads of cell `i`; none for any other
+atom. -/
+def atomHolds (i : Nat) (σ : HeldState) (p : SPos) (a : Tree) : Option CellValue :=
+  match a.kids with
+  | [.node "place" ks] => (c.wholeAt p (.node "place" ks)).map (c.heldBy i σ)
+  | _ => none
+
+/-- Check the evaluated places, including those in offsets. Copying a reference
+reads its binding, dereferencing a copy reads the resolved target. For a call,
+the substituted row separately accounts for the referents passed on.
+These are operands of an assignment or initializer, evaluated before any
+call on its right side can change an offset. -/
+def independent (i : Nat) (σ : HeldState) (p : SPos) (e : Tree) : Bool :=
+  let evaluated := match e with
+    | .node "expr" [.node "call" ck] =>
+      match resolveCall c.prm c.src (.node "call" ck) with
+      | .function _ => c.evaluatedKids p ck
+      | _ => [e]
+    | _ => [e]
+  evaluated.all fun t =>
+    (c.namedIn p t).all (fun x => σ.held x == .clean && (c.through || c.cells[i]? != some x)) &&
+    (ownNodes true ((t.tokens.length + 1) * 128) t).all fun n =>
+      n.prod != "place" ||
+        let places := c.placesAt p n true
+        !places.isEmpty && places.all fun target => target.any fun q => c.heldBy i σ q.place.root == .clean
+
+/-- An expression that is a row with an accumulation identity over the present
+value of a cell and an operand that names nothing of the cell: the atom that
+reads the value, whether it comes first, and the operand. -/
+structure RowOver where
+  row : String
+  how : CellBy
+  left : Bool
+  value : Tree
+  operand : Tree
+
+/-- The row over the present value of cell `i` that an expression is, if it is
+one, where the temporaries hold `σ`. -/
+def rowOver? (i : Nat) (σ : HeldState) (p : SPos) (e : Tree) : Option RowOver :=
+  (binaryRow? c.prm c.src e).bind fun (row, a, b) =>
+    match OpFamily.ofSpelling? row, c.cellType i with
+    | some (.op o), some t =>
+      let over := fun (value operand : Tree) => c.atomHolds i σ p value == some .old && c.independent i σ p operand
+      if (CellBy.op o t).family?.isNone then none
+      else if over a b then some { row, how := .op o t, left := true, value := a, operand := b }
+      else if over b a then some { row, how := .op o t, left := false, value := b, operand := a }
+      else none
+    | _, _ => none
+
+/-- What the value of an expression is of cell `i`, where the temporaries hold
+`σ`: clean where it names nothing of the cell, what a whole place holds, or the
+result of a row with an accumulation identity over the present value and an
+operand that names nothing of the cell, in either order. None for any other
+use. -/
+def valueAt (i : Nat) (σ : HeldState) (p : SPos) (e : Tree) : Option CellValue :=
+  if c.independent i σ p e then some .clean
+  else
+    match e.kids with
+    | [.node "atom" ks] => c.atomHolds i σ p (.node "atom" ks)
+    | _ => (c.rowOver? i σ p e).map fun over => .result over.how
+
+/-- The whole place a statement gives the value of an expression, an assignment
+its target and a `let` its binding, and the expression. -/
+def assigned? (p : SPos) (n : Tree) : Option (SRoot × Tree) :=
+  match n with
+  | .node "set_stmt" (.leaf _ :: t :: rest) =>
+    (rest.find? (·.prod == "expr")).bind fun e => (c.wholeAt p t).map (·, e)
+  | .node "let_stmt" [.leaf _, .leaf _, .leaf _, .node "ordinary_let_rhs" [e, .leaf _]] =>
+    match declaredBy c.f p with
+    | [r] => if e.prod == "expr" then some (.binding r, e) else none
+    | _ => none
+  | _ => none
+
+/-- Whether a statement writes cell `i`, itself or by a call. -/
+def writesCell (i : Nat) (p : SPos) : Bool :=
+  (c.stmt? p).any fun s => (c.plainAccesses p s).any fun a => a.use.writes && a.use.cell? == some i
+
+/-- What the temporaries hold of cell `i` after the statement at a position,
+where they held `σ` before it and it writes the cell or not (`written`): the
+write leaves nothing equal to the present value, what the statement declares is
+new, and the temporary it assigns holds the value, which is evaluated before the
+write. -/
+def after (i : Nat) (written : Bool) (p : SPos) (σ : HeldState) : HeldState :=
+  let rest : HeldState := (if written then σ.spoil else σ).filter fun x => !(declaredBy c.f p).contains x.1
+  match (c.stmt? p).bind (c.assigned? p) with
+  | some (.binding x, e) => if c.kept.contains x then rest.put x ((c.valueAt i σ p e).getD .varied) else rest
+  | _ => rest
+
+/-- Where control may go from the statement at a position, by the edges of the
+construct table [GRAM-13]: into each of its blocks, and past it where it may
+run none; a break past its loop, a continue back to its loop, and a delivery
+past its initializer. -/
+def goesTo (p : SPos) : List (Option (SPos × Nat)) :=
+  match c.stmt? p with
+  | none => []
+  | some s =>
+    let blocks := (blocksOf s).length
+    if s.prod == "return_stmt" then []
+    else if s.prod == "break_stmt" then [(enclosingLoop c.f.body p (labelOf s.kids)).bind (following c.f.body)]
+    else if s.prod == "continue_stmt" then
+      [(enclosingLoop c.f.body p (labelOf s.kids)).bind fun q =>
+        if (c.stmt? q).any (·.prod == "loop_stmt") then enter c.f.body q 0 else some (q, 3)]
+    else if s.prod == "give_stmt" then [(enclosingInit c.f.body p).bind fun q => following c.f.body q.1]
+    else (List.range blocks).map (enter c.f.body p) ++
+      if s.prod == "loop_stmt" || 2 ≤ blocks then [] else [following c.f.body p]
+
+/-- The statement of the member that control reaches at a point: none outside
+the member, and `some none` at a point this pass does not follow, where a
+starting call is joined or an atomic statement ends. -/
+def reaches (t : Option (SPos × Nat)) : Option (Option SPos) :=
+  t.bind fun (q, phase) =>
+    if !c.member.region.isPrefixOf q then none
+    else if phase == 0 then some (some q)
+    else if (phase == 3 && (c.stmt? q).any (·.prod == "for_stmt")) ||
+        (phase == emptyBodyPhase && (c.stmt? q).any (·.prod == "loop_stmt")) then some (some q)
+    else some none
+
+/-- Where the member begins. -/
+def entry : Option (SPos × Nat) :=
+  match c.member with
+  | .iteration l => enter c.f.body l 0
+  | .statement _ [] => resumeAt c.f.body 8 [] 0
+  | .statement _ here => some (here, 0)
+
+/-- The states after one more pass over the member's statements in order, each
+statement's state met with what the statements before it on an edge leave. -/
+def holdsOnce (i : Nat) (written : List SPos) (states : HeldStates) : HeldStates :=
+  (c.member.positions c.f).foldl (init := states) fun states p =>
+    match states.lookup p with
+    | none => states
+    | some σ =>
+      let τ := c.after i (written.contains p) p σ
+      ((c.goesTo p).filterMap c.reaches).foldl (init := states) fun states q =>
+        match q with
+        | none => states
+        | some q =>
+          (q, match states.lookup q with
+            | some ρ => HeldState.meet ρ τ
+            | none => τ) :: states.filter (·.1 != q)
+
+/-- `holdsOnce` until nothing changes. A temporary's state changes at most
+once, to varied, so `fuel` of one pass for each and each statement is enough;
+nothing rests on that, since `holdsAlong` checks the result. -/
+def holdsFrom (i : Nat) (written : List SPos) : Nat → HeldStates → HeldStates
+  | 0, states => states
+  | fuel + 1, states =>
+    let next := c.holdsOnce i written states
+    if next.all fun (p, σ) => states.lookup p == some σ then states else holdsFrom i written fuel next
+
+/-- Whether the states hold along the member's control flow: where it begins
+nothing is held, and each edge from a statement with a state arrives at one whose
+state claims no more than what the first leaves. -/
+def holdsAlong (i : Nat) (states : HeldStates) : Bool :=
+  let arrives := fun (t : Option (SPos × Nat)) (τ : HeldState) =>
+    match c.reaches t with
+    | none => true
+    | some q => (q.bind fun q => states.lookup q).any fun (ρ : HeldState) => c.kept.all fun x => ρ.held x == τ.held x || ρ.held x == .varied
+  arrives c.entry [] && states.all fun (p, σ) =>
+    states.lookup p != some σ || (c.goesTo p).all fun t => arrives t (c.after i (c.writesCell i p) p σ)
+
+/-- What the member's temporaries hold of cell `i` at each of its statements
+that control reaches; none where that does not hold along every edge. A member
+with no temporary has one state everywhere. -/
+def heldOf (i : Nat) : Option HeldStates :=
+  let positions := c.member.positions c.f
+  if c.kept.isEmpty then some (positions.map (·, []))
+  else
+    let written := positions.filter (c.writesCell i)
+    let start : HeldStates := match c.reaches c.entry with
+      | some (some q) => [(q, [])]
+      | _ => []
+    let states := c.holdsFrom i written (positions.length * (c.kept.length + 1) + 1) start
+    if c.holdsAlong i states then some states else none
+
+/-- The temporaries whose values are followed: the bindings of an integer type
+or of `Bool` that a `let` inside the member declares and nothing in it borrows,
+since a reference could read one later. -/
+def temporaries : List String :=
+  let positions := c.member.positions c.f
+  let borrowed := positions.flatMap fun p =>
+    match c.stmt? p with
+    | none => []
+    | some s => s.own.flatMap fun
+      | .node "borrow_expr" [_, t] => c.namedIn p t
+      | _ => []
+  ((positions.filter (· != c.member.region)).flatMap (declaredBy c.f)).filter fun x =>
+    ((c.tys.lookup x).bind cellTy?).isSome && !borrowed.contains x
+
+/-- The reading with these cells, their temporaries followed. -/
+def withCells (cells : List String) : MemberCtx :=
+  let c := { c with cells, kept := if cells.isEmpty then [] else c.temporaries, held := [] }
+  { c with held := (List.range cells.length).map c.heldOf }
+
+/-- The reading of a member of a site, whose members may accumulate the
+bindings `cells`. -/
+def of (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (m : SoloMember)
+    (cells : List String := []) (within : List (List SoloMember) := []) (withheld : Withheld := {}) : MemberCtx :=
+  let fn := FnReads.of prm src f
+  let c := { fn with inner := declaredInside m f }
+  withCells { toFnReads := c, outer, within, withheld, member := m, flow := .of fn, innerFlow := .mk fun _ => .of c } cells
+
+/-- The reading of a function's whole body, whose cell is what its reference
+parameter `x` leads to. -/
+def body (prm : RowParams) (src : Source) (f : SourceFn) (x : String) : MemberCtx :=
+  let c := MemberCtx.of prm src f [] (.statement [] [])
+  withCells { c with through := true } [x]
+
+/-- What the temporaries hold of cell `i` before the statement at a position;
+none where that is not known. -/
+def stateAt (i : Nat) (p : SPos) : Option HeldState := ((c.held[i]?).bind id).bind (·.lookup p)
+
+/-! ## The view of a member -/
+
+/-- What a statement does with the value of a cell [PAR-4]: `how` it
+accumulates the cell, or none where it takes the present value or a result over
+it into a temporary; and whether the value it gives names nothing of another
+cell. -/
+structure Accumulation where
+  cell : Nat
+  how : Option CellBy
+  clean : Bool
+
+/-- What a statement that gives a whole place a value does with cell `i`:
+accumulates it, by a row or a constant, or takes its value into a temporary. -/
+def accumulatesCell (p : SPos) (n : Tree) (i : Nat) : Option Accumulation :=
+  (c.stateAt i p).bind fun σ =>
+    (c.assigned? p n).bind fun (r, e) =>
+      let clean := (List.range c.cells.length).all fun j =>
+        j == i || (c.stateAt j p).any fun τ => c.independent j τ p e
+      if c.isCell r == some i then
+        if n.prod != "set_stmt" then none
+        else
+          match constant? c.prm c.src e, c.valueAt i σ p e with
+          | some v, _ => (c.cellType i).map fun _ => { cell := i, how := some (.mark v), clean }
+          | none, some (.result how) => some { cell := i, how := some how, clean }
+          | _, _ => none
+      else
+        match r, c.valueAt i σ p e with
+        | .binding x, some .old => if c.kept.contains x then some { cell := i, how := none, clean } else none
+        | .binding x, some (.result _) => if c.kept.contains x then some { cell := i, how := none, clean } else none
+        | _, _ => none
+
+/-- What a statement does with the value of each of the cells. -/
+def accumulates (p : SPos) (n : Tree) : List Accumulation :=
+  (List.range c.cells.length).filterMap (c.accumulatesCell p n)
+
+/-- The operands beside the present value of a cell in the statements that
+accumulate it or keep a result over it. -/
+def operandsAt (p : SPos) (n : Tree) : List Tree :=
+  (List.range c.cells.length).filterMap fun i =>
+    (c.accumulatesCell p n i).bind fun _ => (c.stateAt i p).bind fun σ =>
+      (c.assigned? p n).bind fun (_, e) => (c.rowOver? i σ p e).map (·.operand)
+
+/-- Whether a statement uses what a temporary holds of cell `i` otherwise than
+[PAR-4] lets it: it names one, and neither accumulates the cell by its value nor
+only keeps the value in a temporary, which may copy one that a write of the cell
+has left behind. -/
+def misuses (p : SPos) (n : Tree) (i : Nat) : Bool :=
+  (c.stateAt i p).any fun σ =>
+    match c.assigned? p n with
+    | none => (c.namedIn p n).any fun x => σ.held x != .clean
+    | some (r, e) =>
+      let kept := match r with
+        | .binding x => c.kept.contains x
+        | _ => false
+      match c.valueAt i σ p e with
+      | some .clean => false
+      | some (.result _) =>
+        !(kept || c.isCell r == some i) || !(c.accumulatesCell p n i).any (·.clean)
+      | some _ => !kept
+      | none => true
+
+/-- An access of a statement that accumulates a cell or keeps its value, told as
+such: its write of the cell, and its read of the present value, which reaches
+that write or that temporary alone. -/
+def Accumulation.tell (x : Accumulation) (a : FootAccess SitePlace) : FootAccess SitePlace :=
+  match a.use with
+  | .markWrite i _ _ =>
+    match x.how with
+    | none => a
+    | some how =>
+      if i == x.cell then
+        { a with use := match how with
+            | .op _ _ => .opWrite i how.key true x.clean
+            | .mark _ => .markWrite i how.key true }
+      else a
+  | .cellRead i _ => if i == x.cell then { a with use := .cellRead i true } else a
+  | _ => a
+
+/-- A read of the cell of name `r` whose value may reach anything. -/
+def otherRead (r : String) : FootAccess SitePlace := c.access c.member.region .read (c.cellPlace r)
 
 /-- The nodes of each of the member's statements of its own, each with the
 statement's position. -/
@@ -496,15 +830,14 @@ def outerRefs : List String :=
         !(c.f.refParams.contains r && !rebindsRoot c.f (fnPositions c.f) r)
 
 /-- The accesses of the statement at a position, those of the statements it
-nests apart. One that accumulates a cell tells its accesses of it so
-(`Accumulation.tell`), and it alone. -/
+nests apart, those of a cell told as the statement accumulates it or keeps its
+value (`Accumulation.tell`), and a read of each cell whose value the statement
+takes from a temporary for another use (`misuses`), which it alone tells. -/
 def statementAccesses (p : SPos) : List (FootAccess SitePlace) :=
   match c.stmt? p with
   | some s =>
-    let own := c.treeAccesses p ((s.tokens.length + 1) * 128) true s
-    match c.accumulates p s with
-    | some x => own.map x.tell
-    | none => own
+    (c.accumulates p s).foldl (fun l x => l.map x.tell) (c.plainAccesses p s) ++
+      (c.cells.zipIdx.filter fun (_, i) => c.misuses p s i).map fun (r, _) => c.otherRead r
   | none => [unresolvedWrite]
 
 /-- Every access of the member's statements. -/
@@ -619,9 +952,9 @@ def proved : Bool :=
 
 /-- Whether a statement of a run binds a reference variable that outlives it:
 it declares one, or assigns or delivers to one declared outside, or a variable whose type is
-not known. The machine takes a reference a member forms to be of its own
-activation (`RowEvent.validOrigin`), so such a statement is no member here;
-#2116 admits it. A reference declared inside the member is its own. -/
+not known. Explicit sites can hand a reference back. Derived
+sites still preserve outer bindings for the reference history proof
+(`FnReads.keepsReferences`). A reference declared inside the member is its own. -/
 def bindsReference : Bool :=
   let outlives := fun (r : String) => !c.inner.contains r &&
     match c.tys.lookup r with
@@ -636,19 +969,45 @@ def bindsReference : Bool :=
         (c.formsAt p).any fun (r, _) => p == c.member.region || !c.inner.contains r
 
 /-- A read of each cell, where the member may reach one unseen: through an
-access with no place, or through a reference variable declared outside it. -/
+access with no place, or through a reference variable declared outside it; and of
+a cell whose temporaries are not followed. -/
 def unseen : List (FootAccess SitePlace) :=
   if c.cells.isEmpty then []
-  else if c.accesses.any (·.place.isNone) || !c.outerRefs.isEmpty then
-    c.cells.map fun r => c.access c.member.region .read { place := ⟨.binding r, []⟩, ty := c.tys.lookup r }
-  else []
+  else if c.accesses.any (·.place.isNone) || !c.outerRefs.isEmpty then c.cells.map c.otherRead
+  else (c.cells.zipIdx.filter fun (_, i) => ((c.held[i]?).bind id).isNone).map fun (r, _) => c.otherRead r
 
-/-- The bindings declared outside the member that a statement of it writes by a
-form that accumulates one, each with how. -/
-def cellWrites : List (String × CellBy) :=
+/-- The bindings a node of the member names whole where it may accumulate one:
+an assignment's target, and what a call of a function of the source borrows for
+an argument. -/
+def mayCell (n : Tree) : List String :=
+  match n with
+  | .node "set_stmt" (_ :: .node "place" [.node "pbase" [.leaf x]] :: _) => [x.text]
+  | .node "call" ck =>
+    match resolveCall c.prm c.src n with
+    | .function _ => (callArgs ck).filterMap fun (_, a) =>
+      match a.kids with
+      | [.node "borrow_expr" [_, .node "place" [.node "pbase" [.leaf x]]]] => some x.text
+      | _ => none
+    | _ => []
+  | _ => []
+
+/-- The bindings of a cell's type declared outside the member that it may
+accumulate, by their names on the machine. -/
+def candidates : List String :=
+  c.nodes.flatMap fun (p, n) => (mayCell c n).filterMap fun x =>
+    (List.lookup x (scopeAt c.f p)).bind fun r =>
+      if c.inner.contains r || ((c.tys.lookup r).bind cellTy?).isNone then none else some r
+
+/-- The binding an assignment gives a constant, with the constant. -/
+def markAt (p : SPos) (n : Tree) : Option (String × Owned) :=
+  (wholeSet? n).bind fun (x, e) =>
+    (List.lookup x (scopeAt c.f p)).bind fun r =>
+      ((c.tys.lookup r).bind cellTy?).bind fun _ => (constant? c.prm c.src e).map (r, ·)
+
+/-- The constants the member's statements give the binding `r`. -/
+def marksOf (r : String) : List Owned :=
   (c.member.positions c.f).filterMap fun p =>
-    (c.stmt? p).bind fun s => (c.cellWriteAt p s).bind fun (r, how, _) =>
-      if c.inner.contains r then none else some (r, how)
+    ((c.stmt? p).bind (c.markAt p)).bind fun (x, v) => if x == r then some v else none
 
 /-- The member's view. -/
 def view : Member SitePlace :=
@@ -675,5 +1034,47 @@ def memberOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloM
       if (partMove? pi.scope pi.stmt).isSome || (c.bindsReference || pi.stmt.prod == "invariant_stmt") then none
       else some (c.view, c.proved)
   | .iteration _ => if c.bindsReference then none else some (c.view, c.proved)
+
+/-! ## What a callee does with a reference parameter's referent -/
+
+/-- A parameter summary cannot know which other writable scalar parameters
+also receive cells. Check its operations against all of them together. -/
+def MemberCtx.mixedOperands (c : MemberCtx) (x : String) : Bool :=
+  match c.src.fnDecl? c.f.name with
+  | none => true
+  | some d =>
+    let others := c.f.refParams.filter fun y =>
+      y != x && (rowEntries d).any (fun e => e.param == y && e.writes) &&
+      match c.tys.lookup y with
+      | some (.ref (.one u)) => (cellTy? (.owned u)).isSome
+      | _ => false
+    if others.isEmpty then false else
+      let together := c.withCells (x :: others)
+      (c.member.positions c.f).any fun p =>
+        (c.stmt? p).any fun n => (together.accumulatesCell p n 0).any fun a => !a.clean
+
+/-- What the body of the function named `g` does with what its reference
+parameter `x` leads to [PAR-4]. Its other parameters hold nothing of it: a call
+that also gives a reference to the cell under another one tells that one's
+entries of the row as reads or writes of the cell. A write of a constant counts
+as another use (#2157), and so does everything of a body that this file does not
+follow: one with an access of no place, one that gives `x` another referent, and
+one that a tail transfer leaves. -/
+def bodyUses (prm : RowParams) (src : Source) (g x : String) : List BodyUse :=
+  match src.fn? g with
+  | none => [.other]
+  | some f =>
+    let c := MemberCtx.body prm src f x
+    if !f.refParams.contains x || c.mixedOperands x || rebindsRoot f (fnPositions f) x ||
+        c.nodes.any (fun (_, n) => n.prod == "call" && hasLeaf n.kids "musttail") then [.other]
+    else
+      c.view.accesses.filterMap fun a =>
+        match a.place, a.use with
+        | none, _ => some .other
+        | _, .opWrite _ row old clean => some (.op row old clean)
+        | _, .cellRead _ old => some (.oldRead old)
+        | _, .callWrite _ h y => some (.call h y)
+        | _, .markWrite .. => some .other
+        | _, _ => none
 
 end Kernel

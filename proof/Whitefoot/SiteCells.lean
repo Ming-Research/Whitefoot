@@ -8,17 +8,17 @@ import Whitefoot.SiteStates
 [PAR-4] lets the members of an overlap site write one cell where each write
 accumulates it: by one row of the operation table that has an accumulation
 identity at the cell's type, applied to the cell's old value and to a value
-that reads no cell, or by one value that reads no storage. This file reads that
-form from a statement (`cellWrite?`): an assignment to a whole binding of an
-integer type or of `Bool` whose right side is one operation over the binding
-itself and another atom, in either order, or a constant.
+that reads no cell, or by one value that reads no storage. This file names the
+types such a cell has, an integer type or `Bool`, the ways it is accumulated
+(`CellBy`), the forms of an expression that is one operation over two atoms or a
+constant, and what a member's temporary may hold of a cell (`CellValue`).
 
 It names, too, the reference variables a function's statements use
 (`isReference`), since what one leads to may be such a binding.
 
-An accumulation of a part of a binding or through a reference, and one a call
-makes of its argument's referent, are not read, so members that make them are
-refused (`research/investigations/spec-redesign/LEAN-L12/2115.md`).
+An accumulation of a part of a binding, and one through a reference variable, are
+not read, so members that make them are refused (#2150,
+`research/investigations/spec-redesign/LEAN-L12/2115.md`).
 -/
 
 namespace Kernel
@@ -76,11 +76,6 @@ which the key holds [OP-17]. -/
 def rowHasIdentity (key : String) : Bool :=
   Op.all.any fun o => cellTys.any fun t => (CellBy.op o t).key == key && (CellBy.op o t).family?.isSome
 
-/-- The binding an atom reads whole, by its source name. -/
-def wholeName? : Tree → Option String
-  | .node "atom" [.node "place" [.node "pbase" [.leaf x]]] => some x.text
-  | _ => none
-
 /-- The binding an assignment writes whole, by its source name, and the
 expression it writes. -/
 def wholeSet? : Tree → Option (String × Tree)
@@ -114,19 +109,45 @@ def constant? (prm : RowParams) (src : Source) (e : Tree) : Option Owned :=
     | _, _ => none
   | _ => none
 
-/-- How an expression written to the binding `x`, of type `t`, accumulates it:
-the row or the mark, and for a row the operand beside the old value. -/
-def cellWrite? (prm : RowParams) (src : Source) (t : CellTy) (x : String) (e : Tree) : Option (CellBy × Option Tree) :=
-  match constant? prm src e with
-  | some v => some (.mark v, none)
-  | none =>
-    (binaryRow? prm src e).bind fun (row, a, b) =>
-      match OpFamily.ofSpelling? row with
-      | some (.op o) =>
-        if wholeName? a == some x then some (.op o t, some b)
-        else if wholeName? b == some x then some (.op o t, some a)
-        else none
-      | _ => none
+/-! ## What a temporary holds of a cell -/
+
+/-- What a binding of a member holds of one cell: nothing that depends on it,
+the cell's present value, the result of a row over the present value and an
+operand that does not depend on the cell, or a value that depends on it in
+another way, as the present value does once the cell is written. -/
+inductive CellValue where
+  | clean
+  | old
+  | result (how : CellBy)
+  | varied
+  deriving DecidableEq
+
+/-- What each binding holds of one cell, those that hold nothing of it left
+out. -/
+abbrev HeldState := List (String × CellValue)
+
+/-- What the bindings hold of one cell at each position of a member. -/
+abbrev HeldStates := List (SPos × HeldState)
+
+namespace HeldState
+
+def held (σ : HeldState) (x : String) : CellValue := (σ.lookup x).getD .clean
+
+/-- The state once `x` is given `v`. -/
+def put (σ : HeldState) (x : String) (v : CellValue) : HeldState :=
+  let rest := σ.filter (·.1 != x)
+  if v == .clean then rest else (x, v) :: rest
+
+/-- The state once the cell is written. -/
+def spoil (σ : HeldState) : HeldState := σ.map fun (x, _) => (x, .varied)
+
+/-- The state where two paths arrive. -/
+def meet (σ τ : HeldState) : HeldState :=
+  ((σ ++ τ).map (·.1)).eraseDups.filterMap fun x =>
+    let v := if σ.held x == τ.held x then σ.held x else .varied
+    if v == .clean then none else some (x, v)
+
+end HeldState
 
 /-- A cell of a site: the binding, by its name on the machine, how the site's
 members accumulate it, and the family the machine reduces it by. -/
@@ -137,14 +158,13 @@ structure SiteCell where
 
 /-! ## Reference variables -/
 
-/-- The expressions whose value a binding statement binds: its own, or those
-the conditional or match on its right side delivers [GIVE-1]. -/
-def boundValues (s : Tree) : List Tree :=
-  match (s.kids.find? (·.prod == "ordinary_let_rhs")).bind fun r => r.kids.find? (·.prod == "expr") with
-  | some e => [e]
-  | none =>
-    (((valueForm? s).toList.flatMap Tree.subtrees).filter (·.prod == "give_stmt")).filterMap fun g =>
-      g.kids.find? (·.prod == "expr")
+/-- Only the deliveries for this declaration, each in its own scope.
+An assignment supplies no evidence of the variable's type. -/
+def initialValues (f : SourceFn) (r : String) : List (SPos × Option Tree) :=
+  (fnPositions f).filterMap fun q => do
+    let b ← sourceBindingAt f q
+    guard (b.declaration.isSome && b.name == r)
+    return (q, b.value)
 
 /-- Whether a binding of a function is a reference variable: a reference
 parameter, a `let` whose every value is a borrow or another reference variable,
@@ -157,13 +177,14 @@ def isReference (f : SourceFn) : Nat → String → Bool
     match stmtAt f.body p with
     | none => false
     | some s =>
-      ((bindsAfter s).any (fun x => binderName x p == r) && !(boundValues s.stmt).isEmpty &&
-        (boundValues s.stmt).all fun e =>
+      ((bindsAfter s).any (fun x => binderName x p == r) &&
+        (let values := initialValues f r
+         !values.isEmpty && values.all fun (q, value) => value.any fun e =>
           match e.kids with
           | [.node "atom" [.node "borrow_expr" _]] => true
           | [.node "atom" [.node "place" [.node "pbase" [.leaf y]]]] =>
-            ((scopeAt f p).lookup y.text).any fun n => isReference f fuel n
-          | _ => false) ||
+            ((scopeAt f q).lookup y.text).any fun n => isReference f fuel n
+          | _ => false)) ||
       ((s.stmt.prod == "atomic_stmt" ||
           ((((valueForm? s.stmt).getD s.stmt).kids.find? (·.prod == "expr")).bind scrutineeThrough?).isSome) &&
         (List.range (blocksOf s).length).any fun k => (bindsIn s k).any fun x => binderName x (p ++ [k]) == r)

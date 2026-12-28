@@ -1420,18 +1420,17 @@ private theorem readRefs_plain (home : String → ActId) {k : List (String × He
   | n :: names, _, plain => .read (binding_plain (plain n List.mem_cons_self)) fun _ _ =>
       readRefs_plain home rest names _ fun x hx => plain x (List.mem_cons_of_mem _ hx)
 
-/-- The binding a statement writes by a form that accumulates it is one of its
-scope. -/
-private theorem cellWriteAt_plain {c : MemberCtx} (hf : FnNames c.f) {p : SPos} {n : Tree}
-    {r : String} {how : CellBy} {operand : Option Tree} (h : c.cellWriteAt p n = some (r, how, operand)) :
+/-- A binding a member may accumulate is one of its scope. -/
+private theorem candidates_plain {c : MemberCtx} (hf : FnNames c.f) {r : String} (h : r ∈ c.candidates) :
     PlainName r := by
-  unfold MemberCtx.cellWriteAt at h
-  obtain ⟨⟨x, e⟩, _, h⟩ := Option.bind_eq_some_iff.mp h
+  unfold MemberCtx.candidates at h
+  obtain ⟨⟨p, n⟩, _, h⟩ := List.mem_flatMap.mp h
+  obtain ⟨x, _, h⟩ := List.mem_filterMap.mp h
   obtain ⟨r', named, h⟩ := Option.bind_eq_some_iff.mp h
-  obtain ⟨t, _, h⟩ := Option.bind_eq_some_iff.mp h
-  obtain ⟨⟨how', operand'⟩, _, eq⟩ := Option.map_eq_some_iff.mp h
-  cases eq
-  exact ((SourceNames.scopeAt hf _).lookup named).plain
+  split at h
+  · cases h
+  · cases h
+    exact ((SourceNames.scopeAt hf _).lookup named).plain
 
 /-- The cells a site's launch lists are bindings of the source. -/
 private theorem launchCells_plain (rd : ReaderNames prm src) (s : SourceSite) (pt : SourcePt) (act : ActId) :
@@ -1447,28 +1446,13 @@ private theorem launchCells_plain (rd : ReaderNames prm src) (s : SourceSite) (p
   have hf := fnOf rd.source fn
   unfold cellsOf at hy
   dsimp only at hy
-  split at hy
-  · cases hy
-  obtain ⟨⟨r, i⟩, mem, hy⟩ := List.mem_filterMap.mp hy
-  have root := List.mem_eraseDups.mp (List.mem_of_getElem? (List.mem_zipIdx_iff_getElem?.mp mem))
-  obtain ⟨⟨r', how⟩, wrote, rfl⟩ := List.mem_map.mp root
-  obtain ⟨m, _, wrote⟩ := List.mem_flatMap.mp wrote
-  have plain : PlainName r' := by
-    unfold MemberCtx.cellWrites at wrote
-    obtain ⟨p, _, wrote⟩ := List.mem_filterMap.mp wrote
-    obtain ⟨t, _, wrote⟩ := Option.bind_eq_some_iff.mp wrote
-    obtain ⟨⟨r₂, how₂, operand⟩, written, wrote⟩ := Option.bind_eq_some_iff.mp wrote
-    dsimp only at wrote
-    split at wrote
-    · cases wrote
-    · cases wrote
-      exact cellWriteAt_plain (c := MemberCtx.of prm src f s.outer m) hf written
-  obtain ⟨how₂, _, hy⟩ := Option.bind_eq_some_iff.mp hy
-  dsimp only at hy
-  split at hy
-  · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hy
-    exact plain
-  · cases hy
+  obtain ⟨r, mem, hy⟩ := List.mem_filterMap.mp hy
+  obtain ⟨c, member, named⟩ := List.mem_flatMap.mp (List.mem_eraseDups.mp mem)
+  obtain ⟨m, _, rfl⟩ := List.mem_map.mp member
+  have plain : PlainName r := candidates_plain (c := MemberCtx.of prm src f s.outer m) hf named
+  obtain ⟨how, _, hy⟩ := Option.bind_eq_some_iff.mp hy
+  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hy
+  exact plain
 
 private theorem siteRow_plain (rd : ReaderNames prm src) (s : SourceSite) (pt : SourcePt) (act : ActId) :
     RowPlain (siteRow prm src s pt act) := by
@@ -1564,7 +1548,7 @@ open SourceCopies
 theorem SiteCode.rowAt_plain {c : SiteCode} (names : ReaderNames c.base.params c.base.source) (pt : SourcePt)
     (act : ActId) : RowPlain (Code.rowAt c pt act) := by
   exact c.rowAt_cases pt act (fun _ _ => siteRow_plain names _ _ _) (sourceRowWith_plain names pt act)
-    (fun _ => plainRow_plain names pt act) finishRet (fun _ _ _ _ => memberCallRow_plain names pt _)
+    (fun _ => plainRow_plain names pt act) finishRet (fun w => w.handBack_plain act) (fun _ _ _ _ => memberCallRow_plain names pt _)
     fun w _ _ => w.row_plain act (plainRow_plain (c := c.marking)
       ⟨names.source, names.target, names.release, names.remaining⟩ _ act)
 
