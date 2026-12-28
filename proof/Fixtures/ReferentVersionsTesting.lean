@@ -5,6 +5,7 @@ import Fixtures.Calls
 import Fixtures.OwnershipCases
 import Whitefoot.ViewsAgree
 import Whitefoot.DescribeProof.ReferentVersions.Apart
+import Whitefoot.DescribeProof.ReferentVersions.CutTransfers
 
 /-!
 # A parameter's window over a table row's call, and the programs refused (#2199)
@@ -309,3 +310,8 @@ example : ThroughElementsHeld stSetting via (valuation filled) [edit [.field "lo
     rfl
 
 end ReferentVersionsTesting.Through
+
+#print axioms Kernel.ReferentVersions.replacements_typed
+#print axioms Kernel.ReferentVersions.AgreesAt.call_cut
+#print axioms Kernel.ReferentVersions.AgreesAt.header_cut
+#print axioms Kernel.ReferentVersions.AgreesAt.projected_cut

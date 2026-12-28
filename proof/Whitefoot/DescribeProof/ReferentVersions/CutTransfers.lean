@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.ReferentVersions.Replacements
 import Whitefoot.DescribeProof.ReferentVersions.Values
+import Whitefoot.StateProof.Header.Written
 
 /-!
 # Restrict a call or a header to one row cut (#2199, #2240)
