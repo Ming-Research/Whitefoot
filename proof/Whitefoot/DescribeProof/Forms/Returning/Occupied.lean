@@ -2,6 +2,7 @@ import Whitefoot.DescribeProof.Forms.Returning.CallSlots
 import Whitefoot.DescribeProof.Forms.Returning.ListOrigin
 import Whitefoot.DescribeProof.Forms.Returning.Group
 import Whitefoot.DescribeProof.Forms.ListTypes
+import Whitefoot.DescribeProof.Forms.ListValues
 import Whitefoot.DescribeProof.AfterReturn
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.Others
@@ -34,7 +35,7 @@ def ListPredecessor {σ : StateSetting} (sp : SourceStateParams σ) (fn : Source
     let i := count es.length g.point.phase
     (f.point.phase = 20 + 2 * i + 1 ∧ Earlier f.readAct i n.store m.store) ∨
     (f.point.phase = afterListed es.length i ∧ ∃ e, es[i]? = some e ∧
-      Filled σ f.readAct i n.store m.store (sp.exprTy fn pos e))
+      ValueFilled σ f.readAct i n.store m.store (sp.exprTy fn pos e))
 
 /-- Transport the holding or completing step across the actual cleanup
 interval. The previous ready frame rules out every intervening turn of
@@ -55,7 +56,7 @@ theorem predecessor_after_cleanup
     (delivery :
       (f.point.phase = 20 + 2 * i + 1 ∧ Earlier g.readAct i n.store (n1.store.emptied st.owedPlaces)) ∨
       (f.point.phase = afterListed es.length i ∧ ∃ e, es[i]? = some e ∧
-        Filled (R.setting src) g.readAct i n.store (n1.store.emptied st.owedPlaces)
+        ValueFilled (R.setting src) g.readAct i n.store (n1.store.emptied st.owedPlaces)
           ((R.stateParams src).exprTy fn pos e))) :
     ListPredecessor (R.stateParams src) fn pos es s f m prior := by
   have kept := slots_since h free ex sub found mode frames cleanup ready fun x rest before size =>
@@ -82,7 +83,7 @@ theorem predecessor_filled
     (once : Arrivals.GoesAtOnce ctl)
     (name : g.point.fn = fn.name) (plain : g.point.caller = none)
     (index : count es.length g.point.phase = i) (item : es[i]? = some e)
-    (fills : Fills R src env n s g strand i es.length ((R.stateParams src).exprTy fn g.point.pos e)) :
+    (fills : WritesValue R src env n s g strand i es.length ((R.stateParams src).exprTy fn g.point.pos e)) :
     ListPredecessor (R.stateParams src) fn g.point.pos es s f m prior := by
   obtain ⟨n1, sub, step, _, _⟩ := left_by h free ex ready arrives row
   obtain ⟨st1, g1, callers, found, mode, frames, _, cleanup⟩ :=
@@ -128,7 +129,38 @@ theorem predecessor_object
     ListPredecessor (R.stateParams src) fn g.point.pos es s f m prior :=
   predecessor_filled h free so.execution ready arrives row once here.named here.caller
     (stage (pt := g.point) (s0 := s0) stageAt).2.2.1 item
-    (object_filled h free (soFar_before so row.before) others here expressions writes stageAt item form object)
+    (by
+      intro t evs control ran m1 st1 step found
+      obtain ⟨on, filled⟩ := object_filled h free (soFar_before so row.before) others here expressions writes
+        stageAt item form object t evs control ran m1 st1 step found
+      exact ⟨on, filled.value⟩)
+
+/-- An ordinary direct expression writes a Held. The later read of the
+slot supplies ownership when the return packs its components. -/
+theorem predecessor_value
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {n : Machine SourcePt} {earlier : List (Machine SourcePt)}
+    {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
+    {ctl : Control SourcePt} {i : Nat} {second : Bool} {s0 e : Tree}
+    {st0 : State (R.setting src)} {inputs : SValuation → Prop}
+    (row : CallRow R src prior s f.readAct n earlier g strand store events ctl)
+    (once : Arrivals.GoesAtOnce ctl)
+    (here : Here R src n earlier s g strand fn s0 st0 inputs)
+    (others : OthersKeep R src env n earlier)
+    (expressions : ExpressionsTake R src env start n earlier) (writes : WritesTake R src env start n earlier)
+    (stageAt : listStage? (R.params src) (R.source src) g.point.fn s0.stmt g.point.phase = some (es, i, second))
+    (item : es[i]? = some e)
+    (undeclared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = none)
+    (whole : partMove? (scopeAt fn g.point.pos) (.node "return_stmt" [e]) = none)
+    (object : objectOf (R.params src) (R.source src) e = none) :
+    ListPredecessor (R.stateParams src) fn g.point.pos es s f m prior :=
+  predecessor_filled h free so.execution ready arrives row once here.named here.caller
+    (stage (pt := g.point) (s0 := s0) stageAt).2.2.1 item
+    (value_filled h free (newest_reached (soFar_before so row.before).execution) others here expressions
+      writes stageAt item undeclared whole object)
 
 /-- At the first ready point after the call, use the continuation's
 result and the slot comparison at the same covered valuation. -/
@@ -223,7 +255,7 @@ theorem predecessor_after_call
   refine ⟨made, earlier, g, row.before, row.ready, name, place, plain, row.own, ?_⟩
   dsimp only
   rw [index]
-  refine .inr ⟨phase, e, item, ?_, _, got, typed _ got⟩
+  refine .inr ⟨phase, e, item, Filled.value ⟨?_, _, got, typed _ got⟩⟩
   exact fun j lt => (kept j lt).trans ((body j lt).trans (arguments j lt))
 
 private theorem other_step (h : DescribePremises w permits src env start received)
@@ -285,12 +317,13 @@ theorem occupied_of_arrivals (h : DescribePremises w permits src env start recei
       have old := ih earlier.length (by have := sub.length_le; simp only [List.length_cons] at this; omega)
         (soFar_before so sub) (so.before _ sub) was called atPos caller rfl
       rw [act] at old
-      rcases delivery with ⟨phase, same⟩ | ⟨phase, e, item, same, value, got, typed⟩
+      rcases delivery with ⟨phase, same⟩ | ⟨phase, e, item, filled⟩
       · rw [phase, held_count]
         exact old.keep same
       · rw [phase]
-        refine old.finish same item ?_
+        refine old.finish filled.1 item ?_
         intro v stored
+        obtain ⟨_, value, got, typed⟩ := filled.owned stored
         obtain rfl := Held.owned.inj (Option.some.inj (stored.symm.trans got))
         exact typed
 

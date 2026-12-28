@@ -57,7 +57,7 @@ private theorem entry_names (h : Here R src m prior s f strand fn s0 st0 inputs)
   rw [table] at mem
   have own : ∀ x ∈ settled, HeaderCounters.OwnCounter x.2 := by
     intro x hx b counted
-    obtain ⟨_, _, _, _, _, root⟩ := counts x hx b counted
+    obtain ⟨_, _, _, _, _, root, _⟩ := counts x hx b counted
     rw [root]
     exact (own_binder _ _).1
   rcases HeaderCounters.table_own own entry mem with plain | eq | ⟨_, _, _, eq, _⟩
