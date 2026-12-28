@@ -459,7 +459,7 @@ theorem start_pointed (reach : R.Reached (Machine.start R.code)) {held : List Ob
       rw [none_] at lent
       cases lent
     · have real := reach.1
-      obtain ⟨b, body, _⟩ := StartState.entry_body real
+      obtain ⟨b, body, _⟩ := reach.2.2.2.2.2
       have args := (StartState.realized real).args b body
       obtain ⟨y, t, param, is⟩ := StartState.reference_names real body arg (by rw [targets]; rfl)
       obtain ⟨w, one, two, _⟩ := entry_pair args.names args.copies param

@@ -77,7 +77,6 @@ theorem moved (h : R.StepFrom m s st m') (frames : st.frames = f :: callers)
         (R.rootTy st.frames m'.store) b f.act holes releasing a = true)
     (waits : (R.valuedAt m).SuspendedAgree m' st.frames holes f callers) :
     R.StackAgrees m' holes releasing X.frames := by
-  have real := h.1.1
   have reach := h.1.2.2.1
   have step := h.2.2.2.1
   have mem : f ∈ st.frames := by
@@ -85,7 +84,7 @@ theorem moved (h : R.StepFrom m s st m') (frames : st.frames = f :: callers)
     exact List.mem_cons_self
   have carried : CapturesCarried R.tc (reboundAt b k) a (R.val m f)
       (R.val m' { f with point := n, children := cs }) m'.store f.act :=
-    ((capturesKept_step real m m' s s s st X f
+    ((capturesKept_step m m' s h.carries s s st X f
       { f with point := n, children := cs } reach step h.2.2.1 mem found rfl).1 callers now fn k b a there
       body (Realized.ins_of_stateAt body state)).1
   have types : R.rootTy ({ f with point := n, children := cs } :: callers) = R.rootTy st.frames := by
@@ -100,7 +99,7 @@ theorem moved (h : R.StepFrom m s st m') (frames : st.frames = f :: callers)
   · refine ⟨fn, k, b, a, there, body, state, ?_⟩
     rw [types]
     exact agree carried
-  · apply (suspendedAgree_after (R := R) real reach step h.2.2.1 frames found now
+  · apply (suspendedAgree_after (R := R) h.carries reach step h.2.2.1 frames found now
       ({ f with point := n, children := cs } :: callers) holes).mp
     have above := (suspendedAgree_point (R := R.valuedAt m) (m := m') (frames := st.frames)
       (f := { f with children := cs }) here there holes callers).mpr (suspendedAgree_children waits)

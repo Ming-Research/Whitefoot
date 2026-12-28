@@ -57,7 +57,7 @@ def rootTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tra
   initial reach := by
     have point : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.1
     have entry : Entry R (Code.entry R.code) (Code.entryStart (P := P) R.code).args :=
-      ⟨0, point, StartState.names reach.1⟩
+      ⟨0, point, StartState.names reach.1 reach.2.2.2.2.2⟩
     rw [StartState.store_eq R.code]
     refine Entry.aligned (f := { point := Code.entry R.code, act := (Code.entryStart (P := P) R.code).act, origin := [] })
       entry reach ?_
@@ -116,13 +116,13 @@ private theorem ready_of {K : Machine P → Prop} {t : History}
     simp only [mode] at k ⊢
     exact ⟨k.1, frames_of k.2⟩
 
-private theorem ready_at {K : Machine P → Prop} (reach : R.ReachedWith K m) (live : m.ended = none) (mem : st ∈ m.strands) :
+private theorem ready_at {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) (live : m.ended = none) (mem : st ∈ m.strands) :
     FrameSteps.Ready (rootTracking (K := K) R) m.store m.trace st :=
   FrameSteps.ready (rootTracking R) reach live mem
 
 /-- At every machine that has run, a strand that goes on is tracked at the
 point where it goes on, for every root its valid references select. -/
-theorem rootAligned_ready {K : Machine P → Prop} (reach : R.ReachedWith K m) (live : m.ended = none) (mem : st ∈ m.strands) :
+theorem rootAligned_ready {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) (live : m.ended = none) (mem : st ∈ m.strands) :
     Ready R m.store st :=
   ready_of (ready_at reach live mem)
 
@@ -149,7 +149,7 @@ theorem aligned_pending (reach : R.Reached m) (live : m.ended = none)
 
 /-- Every frame of a strand of a machine a realized run reaches is an
 activation of that strand. -/
-theorem frame_ids {K : Machine P → Prop} (reach : R.ReachedWith K m) (live : m.ended = none) (mem : st ∈ m.strands) :
+theorem frame_ids {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) (live : m.ended = none) (mem : st ∈ m.strands) :
     ∀ g ∈ st.frames, g.act.1 = st.id :=
   (ready_at reach live mem).ids
 

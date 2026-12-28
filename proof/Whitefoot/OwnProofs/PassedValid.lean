@@ -96,7 +96,7 @@ theorem callee_act {callers others : List (Frame P)} {fn' j' : Nat} {store₀ : 
     (reach : R.Reached n) (found : n.strand? s = some under) (frames : under.frames = k :: below :: others)
     (waits : below.act = g₀.act) : k.act = (g₀.origin, (m₀.counts g₀.origin).acts) := by
   have run₀ := SharesKept.running_of made pending mode stack
-  have after : R.Reached m₁ := made.next_reached
+  have after := reach.earlier made.next_reached.2.2.1 (CallScope.reaches_of_above path.above)
   obtain ⟨_, _, _, at₁⟩ := calling_at run₀ point row caller node last called made.2.2.2.1 after stack
   obtain ⟨atEnd, _⟩ := at₁.steps after.2.2.1 path reach fun empty =>
     (List.cons_ne_nil _ _ empty).elim
@@ -190,7 +190,7 @@ theorem call_entered {callers : List (Frame P)} {store₀ : Store} {evs₀ : Lis
 theorem call_begun {callers : List (Frame P)} {fn' j' : Nat} {store₀ : Store} {evs₀ : List RowEvent}
     {entry resume : P} {args : List (String × Held)} {dests : List Place} {b' b : Body Ty} {node' : Node Ty}
     {e : Ev Ty} {callee : Nat} {writes : List (RPlace Ty)}
-    (made : R.StepFrom m₀ s st₀ m₁) (pending : st₀.pending = []) (mode : st₀.mode = .run)
+    (made : R.StepFrom m₀ s st₀ m₁) (after : R.Reached m₁) (pending : st₀.pending = []) (mode : st₀.mode = .run)
     (stack : st₀.frames = g₀ :: callers)
     (row : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.call entry args dests resume))
     (point : R.nodeOf g₀.point = some (fn', j')) (caller : R.prog[fn']? = some b')
@@ -199,7 +199,6 @@ theorem call_begun {callers : List (Frame P)} {fn' j' : Nat} {store₀ : Store} 
     ∃ pos : 0 < (m₀.counts g₀.origin).acts,
       Begun (calling R m₀ s st₀ g₀ callers store₀ resume args writes callee b pos) m₁ store₀ args := by
   have run₀ := SharesKept.running_of made pending mode stack
-  have after : R.Reached m₁ := made.next_reached
   obtain ⟨b₁, pos, body', at₁⟩ := calling_at run₀ point row caller node last called made.2.2.2.1 after stack
   obtain rfl := Option.some.inj (body.symm.trans body')
   obtain ⟨stored, y, g₁, run₁, act⟩ := call_entered made pending mode stack row
@@ -235,7 +234,8 @@ theorem passed_valid {callers : List (Frame P)} {fn' j' : Nat} {store₀ store :
         (.binding (g₀.origin, (m₀.counts g₀.origin).acts) (entryName x)) = some (i, ts, v.support)) ∧
       refValid (n.afterRow s store evs).trace
         (.binding (g₀.origin, (m₀.counts g₀.origin).acts) (entryName x)) = true := by
-  obtain ⟨pos, begun⟩ := call_begun made pending mode stack row point caller node last called body
+  have after := reach.earlier made.next_reached.2.2.1 (CallScope.reaches_of_above path.above)
+  obtain ⟨pos, begun⟩ := call_begun made after pending mode stack row point caller node last called body
   exact begun.kept path reach run res passed ht targets support
 
 end CallWrites

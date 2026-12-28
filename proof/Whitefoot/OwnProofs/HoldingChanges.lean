@@ -211,10 +211,12 @@ theorem hasAtomic_of_end {b : Body Ty} {j : Nat} {node : Node Ty} {x : String}
 holding of strands only as `HoldingStep` says. -/
 theorem step_holds {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat → Query Ty → Bool}
     {tc : TypeCells Ty} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
-    {val : Machine P → Frame P → Valuation} (hreal : RealizesProgram c env tc pr prog nodeOf val)
+    {val : Machine P → Frame P → Valuation} {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : RealizesOn on over c env tc pr prog nodeOf val)
     {m m₂ : Machine P} {s : StrandId} {e : List Effect}
     (hrm : Reaches c env (Machine.start c) m) (hsh : StrandsShape tc prog nodeOf m)
-    (hss : stepStrand c env m s = .next m₂ e) :
+    (hss : stepStrand c env m s = .next m₂ e)
+    (here : Reaches c env (Machine.start c) m → on m := by realized_here) :
     ∃ st, m.strand? s = some st ∧ HoldingStep prog nodeOf m.strands m₂.strands st := by
   obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
   refine ⟨st, hs, ?_⟩

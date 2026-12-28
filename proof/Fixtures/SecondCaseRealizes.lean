@@ -180,8 +180,9 @@ theorem realizes (env : Env) :
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩ := h
   refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, rfl,
     ⟨.empty rfl (fun _ => rfl) (by decide +kernel) (by decide +kernel), h10⟩, ?_,
-    ⟨no_create env, hostValuesFit_of_walk walked free env _⟩, kept env, lawful⟩
-  intro m s st f run
+    ⟨fun m _ => no_create env m, fun m _ => hostValuesFit_of_walk walked free env _ m⟩, fun m m' src _ => kept env m m' src,
+    lawful⟩
+  intro m _ s st f run
   obtain ⟨fn, j, hp, hstep, hjoin⟩ := frameRealizedB_spec ins_eq (row_ok run).1
   exact ⟨fn, j, hp, hstep, hjoin, fun _ _ hyes => False.elim (no_apart hyes)⟩
 

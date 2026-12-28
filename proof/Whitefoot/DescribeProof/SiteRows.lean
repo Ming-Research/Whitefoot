@@ -389,7 +389,7 @@ theorem SourceRows.of_real (accepts : sourceRejections b.code.base.params b.code
   · exact settled_mono (fun _ => uncalled_of_bare) (PlainPoints.rows_plain accepts formed follow texts once real
       m s st f store events ctl run (.inl (plainPoints_running accepts formed follow texts once real run)) row)
   · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, steps, _⟩ := real
-    obtain ⟨fn, j, _, step, _⟩ := steps m s st f run
+    obtain ⟨fn, j, _, step, _⟩ := steps m trivial s st f run
     rw [row] at step
     cases ctl with
     | overlap _ _ _ => exact (PlainPoints.overlap_unrealized step).elim

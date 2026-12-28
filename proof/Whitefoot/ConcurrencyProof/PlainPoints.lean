@@ -51,7 +51,7 @@ theorem rows_plain {c : Started SiteCode} {env : Env} (accepts : sourceRejection
     SourceStops.RowsRunSettled c env (RowReasons.Bare c.code) := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, steps, _⟩ := real
   intro m s st f store events k run point row
-  obtain ⟨fn, j, _, step, _⟩ := steps m s st f run
+  obtain ⟨fn, j, _, step, _⟩ := steps m trivial s st f run
   have good : c.code.Good f.point := by
     obtain ⟨reach, _, found, _, _, _, frames⟩ := run
     exact (SourceStops.settled (siteCode_rowsSettle accepts formed follow texts once) reach st
@@ -140,7 +140,7 @@ theorem plainPoints_running {Ty : Type} [DecidableEq Ty] {ty : SourceTyping} {c 
   · exfalso
     obtain ⟨at_, site⟩ := Option.isSome_iff_exists.mp launched
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, steps, _⟩ := real
-    obtain ⟨fn, j, _, step, _⟩ := steps m s st f run
+    obtain ⟨fn, j, _, step, _⟩ := steps m trivial s st f run
     obtain ⟨ms, cells, next, row⟩ := RowReasons.siteRow_launched formed site role f.act
     have begins : (Code.rowAt c f.point f.act : Row SourcePt) = .finish (.overlap ms cells next) := by
       show c.code.rowAt f.point f.act = _

@@ -822,10 +822,11 @@ theorem typed_start : BindersTyped R (Machine.start R.code : Machine P) := by
     exact StartState.no_state hr rfl (.inl (List.mem_singleton_self _)) o rfl
   exact ⟨fun o d h => (none o d h).elim, fun o d d' h => (none o d h).elim⟩
 
-/-- A step from a reached machine whose statement bindings are typed by the objects they name
-leads to such a machine. -/
-theorem typed_step {m₁ m₂ : Machine P} {src : StepSource} (hr : R.Reached m₁) (inv : BindersTyped R m₁)
-    (step : stepAt R.code R.env m₁ src = some m₂) : BindersTyped R m₂ := by
+/-- The source's begin type suffices to transport statement binder types
+over the actual edge. No type from the next row is used. -/
+theorem bindersTyped_step {m₁ m₂ : Machine P} {src : StepSource} (hr : R.Reached m₁)
+    (inv : BindersTyped R m₁) (step : stepAt R.code R.env m₁ src = some m₂) : BindersTyped R m₂ := by
+  have hrm := hr.2.2.1
   have carry : ∀ o t, CreatedAs R.code R.env R.prog R.nodeOf m₁ o t →
       CreatedAs R.code R.env R.prog R.nodeOf m₂ o t := by
     intro o t c
@@ -850,7 +851,7 @@ theorem typed_step {m₁ m₂ : Machine P} {src : StepSource} (hr : R.Reached m�
 /-- Every machine a realized run reaches types its statement bindings by the objects they
 name. -/
 theorem bindersTyped_reached (h : R.Reached m) : BindersTyped R m :=
-  h.invariant (fun m => BindersTyped R m) typed_start fun _ _ _ hr _ inv step => typed_step hr inv step
+  h.invariant (fun m => BindersTyped R m) typed_start fun _ _ _ hr _ inv step => bindersTyped_step hr inv step
 
 omit [DecidableEq Ty] in
 /-- An object a statement binding names keeps its declared type across what `Back` relates. -/

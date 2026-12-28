@@ -1,5 +1,7 @@
 import Whitefoot.SecondCaseOwnership
 import Whitefoot.SecondCaseProof.Acceptance
+import Whitefoot.OwnProofs.ReturnStep
+import Whitefoot.OwnProofs.SharesReached
 import Fixtures.SecondCaseAnswers
 import Fixtures.SecondCaseRealizes
 
@@ -61,5 +63,72 @@ theorem ownership (holes : NoHoleObserved)
   exact secondCaseOwnership Lowered Pt secondCaseLowered env { node := some } valuation secondCaseAccepted
     holes live refs provesHoldsOfCover (realizes env) (covered env) (sound env) (agrees env)
     m s st f f.point.1 f.point.2 run.1 (fun _ passed _ => facts passed) record.1.1.1.2 (clean reach) run rfl
+
+/-! ## The call of `fill`, entered before anything is known of its row -/
+
+private abbrev lowered (env : Env) := secondCaseRealized secondCaseLowered env { node := some } valuation
+
+private def callsHere (m : M) : Bool :=
+  match m.strand? [] with
+  | none => false
+  | some s =>
+    match s.pending, s.mode, s.frames with
+    | [], .run, f :: _ =>
+      match rowResult m s f with
+      | .ok _ _ (.call ..) => m.ended.isNone
+      | _ => false
+    | _, _, _ => false
+
+private def untilCall : Nat → M → M
+  | 0, m => m
+  | k + 1, m =>
+    if callsHere m then m else
+      match stepAt secondCaseLowered {} m (.strand []) with
+      | some n => untilCall k n
+      | none => m
+
+private theorem untilCall_reaches : ∀ (k : Nat) (m : M), Reaches secondCaseLowered {} m (untilCall k m)
+  | 0, m => .refl m
+  | k + 1, m => by
+    unfold untilCall
+    split
+    · exact .refl m
+    · split
+      · rename_i n step
+        exact .step m n _ _ step (untilCall_reaches k n)
+      · exact .refl m
+
+private def atCall : M := untilCall 16 start
+private def entered : M := (stepAt secondCaseLowered {} atCall (.strand [])).getD atCall
+
+private theorem calls : callsHere atCall = true ∧
+    ((entered.strand? []).map fun s => (s.frames.length, s.frames.head?.map (·.point))) = some (2, some (1, 0)) := by
+  decide +kernel
+
+private theorem callStep : stepAt secondCaseLowered {} atCall (.strand []) = some entered := by
+  have some_ : (stepAt secondCaseLowered {} atCall (.strand [])).isSome = true := by decide +kernel
+  unfold entered
+  cases h : stepAt secondCaseLowered {} atCall (.strand []) with
+  | none => rw [h] at some_; cases some_
+  | some _ => rfl
+
+/-- The callee agrees with the state on entry to its body and shares its
+target identities, from the caller's row and the edge alone: of the callee the
+edge gives a first node, and no row. -/
+example : (lowered {}).AgreedRun entered ∧ (lowered {}).AllShare entered ∧
+    ∀ s st f rest, RunningFrame secondCaseLowered {} entered s st f → st.frames = f :: rest →
+      (lowered {}).FrameAgreesAt entered st.frames f [] [] := by
+  have reach : Reaches secondCaseLowered {} start atCall := untilCall_reaches 16 start
+  have after : Reaches secondCaseLowered {} start entered := reach.tail (s := .strand []) callStep
+  have parts := Realized.realization_iff (R := lowered {}) |>.mp (realizes {})
+  have source : (lowered {}).Reached atCall := Realized.ReachedWith.of_all
+    ((realizes {}).mono (fun _ _ => trivial) (fun _ _ _ _ => trivial)) reach rfl
+    fun u first _ => ⟨facts first, answers {} u⟩
+  have arrived : (lowered {}).Arrived entered :=
+    .of_past parts.1 after rfl (fun u _ => parts.2.1 u) fun u src v _ => parts.2.2 u src v
+  have run := agreedRun_step returnAgrees (lowered {}) _ _ _ source
+    ⟨parts.2.2 _ _ _, arrived, .of_bodies (by decide +kernel) _, statements_live {} _ after⟩
+    (allAgree_of_agreeing returnAgrees _ _ source) callStep
+  exact ⟨run, run.share, fun _ _ _ _ running stack => (OpenStates.running_agrees run running stack).1⟩
 
 end SecondCaseRuns.LoweredWalk

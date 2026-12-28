@@ -1,3 +1,4 @@
+import Whitefoot.ConcurrencyProof.MemberRestrict
 import Whitefoot.ConcurrencyProof.HeldLive
 import Whitefoot.ConcurrencyProof.StrandSteps
 import Whitefoot.OwnProofs.CountSteps
@@ -35,6 +36,14 @@ machinery over part L4's relation and part L1's machine.
 -/
 
 namespace Kernel
+/-- The source of the first taken launch still has all its answers.
+The destination of that launch is outside this restriction. -/
+theorem Realized.answersBefore {C P Ty : Type} [Code C P] {R : Realized C P Ty} {m : Machine P}
+    (holds : ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val) (ordered : NoneTaken m) :
+    R.Before R.AnswersAt m := by
+  intro u v src reach step rest
+  exact holds u fun x hx => ordered x (members_of_reaches reach (.step u v m src step rest) hx)
+
 namespace CountedRuns
 
 open Strands
@@ -42,12 +51,18 @@ open Strands
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 
 omit [DecidableEq Ty] in
-private theorem grows {u v : Machine P} (path : Reaches R.code R.env u v)
+theorem grows {u v : Machine P} (path : Reaches R.code R.env u v)
     (reach : Reaches R.code R.env (Machine.start R.code) u) : u.taken ≤ v.taken := by
   induction path with
   | refl => exact Nat.le_refl _
   | step a b d src first _ ih =>
     exact Nat.le_trans (Nat.le_of_lt (StrandSteps.taken_lt reach first)) (ih (reach.tail first))
+
+omit [DecidableEq Ty] in
+/-- A machine stepped from before another is reached has taken fewer steps. -/
+theorem before_taken {u m : Machine P} (h : StrictlyBefore R.code R.env m u) : u.taken < m.taken := by
+  obtain ⟨reach, v, src, step, rest⟩ := h
+  exact Nat.lt_of_lt_of_le (StrandSteps.taken_lt reach step) (grows rest (reach.tail step))
 
 /-- What `Realized.Reached` of a machine gives there: both invariants and the
 count. -/
@@ -71,7 +86,8 @@ private theorem begins (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHa
       ∃ u, (o, u) ∈ H ∧ beginAtType R.tc R.prog R.nodeOf st.frames f after o u = true := fun trail =>
     have count := CountSteps.trailed rows plain keeps quiet exits starts (allAgree_of_agreeing returnAgrees R) bare
       trail passed live
-    HandleTypes.begin_typed rows bare count.registry (trail.once bare.1) (count.typed _ rfl) mem live cap ho
+    HandleTypes.begin_typed rows bare count.registry (fun _ _ _ a b => trail.once bare.1 _ _ _ a b) (count.typed _ rfl)
+      mem live cap ho
   refine ⟨?_, fun t created => ?_⟩
   · obtain ⟨H, trail⟩ := HandleTypes.Trail.of_reaches bare.2.2.1
     obtain ⟨u, listed, _⟩ := typed trail
@@ -95,7 +111,8 @@ private theorem alike (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHan
   obtain ⟨H, trail⟩ := HandleTypes.Trail.of_reaches bare.2.2.1
   have count := CountSteps.trailed rows plain keeps quiet exits starts (allAgree_of_agreeing returnAgrees R) bare
     trail passed running.2.1
-  exact HandleTypes.names_alike rows bare count.registry (trail.once bare.1) (count.typed _ rfl) running point
+  exact HandleTypes.names_alike rows bare count.registry (fun _ _ _ a b => trail.once bare.1 _ _ _ a b) (count.typed _ rfl)
+    running point
 
 private theorem facts (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
     (holds : FrameAnswersThroughout R.code R.env R.tc R.pr R.nodeOf R.val)
@@ -111,13 +128,15 @@ private theorem facts (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.no
   | zero => exact fun _ _ below => absurd below (Nat.not_lt_zero _)
   | succ n ih =>
     intro m reach below
-    have bare : R.ReachedWith (fun _ => True) m := ⟨real, holds, reach, constants, fun _ _ _ => trivial⟩
+    have bare : R.ReachedWith (fun _ => True) m := .of_all
+      (real.mono (fun _ _ => trivial) (fun _ _ _ _ => trivial)) reach constants fun _ _ _ => trivial
     have outside := outsideState_of_unheld (beginsUnheld_of_waits waiting bare) bare
     have passed : ∀ (u : Machine P) (src : StepSource), Reaches R.code R.env (Machine.start R.code) u →
         stepAt R.code R.env u src = some m → u.taken < n ∧ R.Reached u := fun u src before last =>
       have less : u.taken < n := Nat.lt_of_lt_of_le (StrandSteps.taken_lt before last) (Nat.le_of_lt_succ below)
-      ⟨less, real, holds, before, constants, fun w start path =>
-        ih w start (Nat.lt_of_le_of_lt (grows path start) less)⟩
+      ⟨less, Realized.ReachedWith.of_all
+        (real.mono (fun _ _ => trivial) (fun _ _ _ _ => trivial)) before constants fun w start path =>
+        ⟨ih w start (Nat.lt_of_le_of_lt (grows path start) less), holds w⟩⟩
     have before_ := fun u src before last => (passed u src before last).2
     refine ⟨?_, outside, ⟨contents m reach, begins rows plain keeps quiet exits starts bare before_⟩,
       alike rows plain keeps quiet exits starts bare before_⟩
@@ -150,9 +169,10 @@ theorem reached_of_realizes (real : RealizesProgram R.code R.env R.tc R.pr R.pro
     (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true)
     (m : Machine P) (reach : Reaches R.code R.env (Machine.start R.code) m) :
     R.Reached m ∧ BeginsUnheld R m ∧ R.AgreedRun m ∧ HandlesCountedIn m := by
-  have here : R.Reached m := ⟨real, holds, reach, constants, fun w start _ =>
-    CountedRuns.facts real holds constants keeps bare exits starts waiting contents rows plain _ w start
-      (Nat.lt_succ_self _)⟩
+  have here : R.Reached m := Realized.ReachedWith.of_all
+    (real.mono (fun _ _ => trivial) (fun _ _ _ _ => trivial)) reach constants fun w start _ =>
+    ⟨CountedRuns.facts real holds constants keeps bare exits starts waiting contents rows plain _ w start
+      (Nat.lt_succ_self _), holds w⟩
   exact ⟨here, beginsUnheld_of_waits waiting here, CountedRuns.agreed keeps bare exits starts here⟩
 
 /-- The objects atomic statements hold or have begun on live at every machine
@@ -182,7 +202,7 @@ theorem premises_of_realizes (real : RealizesProgram R.code R.env R.tc R.pr R.pr
     R.premises m := by
   obtain ⟨here, _, run, _⟩ :=
     reached_of_realizes real holds constants keeps bare exits starts waiting contents rows plain m reach
-  exact ⟨real, holds, reach, run.agree.1, clean, constants, here.2.2.2.2⟩
+  exact .of_realizes real holds reach run.agree.1 clean constants here.passedFacts
 
 end
 

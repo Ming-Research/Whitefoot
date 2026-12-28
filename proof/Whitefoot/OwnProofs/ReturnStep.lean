@@ -503,11 +503,11 @@ private theorem resumed (h : R.StepFrom m s st m') (hs : st.frames = f :: g :: f
   constructor
   · obtain ⟨fn, j, b, a, hn, hb, hu, agree⟩ := head
     have mem : g ∈ st.frames := by rw [hs]; exact List.mem_cons_of_mem _ List.mem_cons_self
-    exact ⟨fn, j, b, a, hn, hb, hu, frameAgrees_of_capturesKept (R := R) h.1.1 h.1.2.2.1 h.2.2.2.1 h.2.2.1 mem found
+    exact ⟨fn, j, b, a, hn, hb, hu, frameAgrees_of_capturesKept (R := R) h.carries h.1.2.2.1 h.2.2.2.1 h.2.2.1 mem found
       frames rfl hn hb hu agree⟩
   · refine (Realized.suspendedAgree_valuedAt (R := R) (x := m') (y := m') rfl rfl [] g fs fun x hx => ?_).mp older
     have mem : x ∈ g :: fs := List.mem_cons_of_mem _ hx
-    exact (capturesKept_step h.1.1 m m' s s s st X x x h.1.2.2.1 h.2.2.2.1 h.2.2.1
+    exact (capturesKept_step m m' s h.carries s s st X x x h.1.2.2.1 h.2.2.2.1 h.2.2.1
       (by rw [hs]; exact List.mem_cons_of_mem _ mem) found rfl).2.2 f (g :: fs) g fs hs mem frames hx
 
 /-- The last return of a strand leaves it no frame. -/

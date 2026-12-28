@@ -604,7 +604,8 @@ private theorem call_kept (readOnly : readOnlyStatesKept R.tc R.pr R.prog = true
     {args : List (String × Held)} {dests : List Place} (reach : R.Reached m)
     (run : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok u es (.call entry args dests n)) (input : Kept R m.store m.trace f callers)
-    (reachN : R.Reached N) (hN : N.store = bindArgs u (f.origin, (m.counts f.origin).acts) args)
+    (reachN : R.ReachedOver False R.SourceFacts N)
+    (hN : N.store = bindArgs u (f.origin, (m.counts f.origin).acts) args)
     (quiet : ∀ x ∈ f :: callers, Quiet x.act (m.afterRow s u es).trace N.trace) :
     Kept R N.store N.trace
       { point := entry, act := (f.origin, (m.counts f.origin).acts), dests, origin := f.origin }
@@ -645,7 +646,8 @@ private theorem tail_kept (readOnly : readOnlyStatesKept R.tc R.pr R.prog = true
     {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))} (reach : R.Reached m)
     (run : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok u es (.tail entry args rel)) (input : Kept R m.store m.trace f callers)
-    (reachN : R.Reached N) (hN : N.store = bindArgs u (f.origin, (m.counts f.origin).acts) args)
+    (reachN : R.ReachedOver False R.SourceFacts N)
+    (hN : N.store = bindArgs u (f.origin, (m.counts f.origin).acts) args)
     (kept : ∀ g ∈ callers, FrameSteps.Holds m.store m.trace N.store N.trace g.act) :
     Kept R N.store N.trace
       { point := entry, act := (f.origin, (m.counts f.origin).acts), dests := f.dests, origin := f.origin }
@@ -679,7 +681,7 @@ private theorem tail_kept (readOnly : readOnlyStatesKept R.tc R.pr R.prog = true
 /-- The fact as one of the induction over a run. It reads the points of the
 frames below and no holding. -/
 def writableTracking (R : Realized C P Ty) (readOnly : readOnlyStatesKept R.tc R.pr R.prog = true) :
-    FrameSteps.Tracking R R.facts where
+    FrameSteps.Tracking R R.SourceFacts where
   At u t _ g rest := Kept R u t g rest
   Wait _ _ _ _ _ := True
   Closed _ := True

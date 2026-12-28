@@ -116,7 +116,7 @@ theorem lands {d : Place} {tail : List Pending} (h : R.StepFrom m s st m')
     | frozen => exact id
     | word => exact id
     | shared =>
-      refine ConsumeKeeps.life_unheld h.next_reached.statementsLive ends (by rw [eq]; rfl) strands (fun same => ?_)
+      refine ConsumeKeeps.life_unheld h.next_live ends (by rw [eq]; rfl) strands (fun same => ?_)
         (List.mem_of_find?_eq_some hy)
       have here : y = st := Hold.strand_eq_of_id reach (List.mem_of_find?_eq_some hy) mem same
       subst here
@@ -290,10 +290,10 @@ theorem stack_agrees (h : R.StepFrom m s st m') : R.StackAgrees m' [] [] st.fram
     exact ⟨i, last⟩
   rw [L.frames] at running types waits ⊢
   refine ⟨?_, ?_⟩
-  · refine frameAgreesAt_of_valued reach.1 reach.2.2.1 step found L.frames (L.own h) L.frames rfl L.point L.body state ?_
+  · refine frameAgreesAt_of_valued h.carries reach.2.2.1 step found L.frames (L.own h) L.frames rfl L.point L.body state ?_
     rw [types]
     exact running
-  · exact (suspendedAgree_after reach.1 reach.2.2.1 step found L.frames (L.own h) L.frames _ _).mp waits
+  · exact (suspendedAgree_after h.carries reach.2.2.1 step found L.frames (L.own h) L.frames _ _).mp waits
 
 /-! ## The shared targets -/
 
@@ -390,7 +390,7 @@ theorem delivery_agrees {d : Place} {tail : List Pending} (h : R.StepFrom m s st
       have wf : rangesWellFormed m.store = true :=
         ranges_at L.live agree before (g := g) (by rw [frames]; exact List.mem_cons_self)
       rw [← frames]
-      refine ExitOthers.stackAgrees_of_unread stateRootsHeld reach L.live step before hy rfl
+      refine ExitOthers.stackAgrees_of_unread stateRootsHeld reach h.carries L.live step before hy rfl
         (OtherStrands.other_reads_kept h ne before (by rw [frames]; simp)) wf ((L.ranges wf).trans wf.symm)
         ⟨evs, [⟨s, Creation.written (Place.binding f.act x), a, false⟩], ?_, fun e he => ?_, fun e he => ?_⟩ old
       · rw [L.trace]
@@ -415,13 +415,13 @@ theorem delivery_shares {d : Place} {tail : List Pending} (h : R.StepFrom m s st
     ranges_at L.live agree found (g := f) (by rw [L.frames]; exact List.mem_cons_self)
   rcases strand_after L.strands (show st.id = s from ExitOthers.strand_id found) hy with ⟨rfl, rfl⟩ | ⟨ne, before⟩
   · refine (L.stack_shares h g mem).land reach (L.ranges wf)
-      (SharesKept.carried reach step found hy L.frames L.frames rfl ?_)
+      (SharesKept.carried reach h.carries step found hy L.frames L.frames rfl ?_)
     have mem : g ∈ st.frames := mem
     rw [L.frames] at mem
     rcases List.mem_cons.mp mem with rfl | hg
     · exact .inl ⟨rfl, rfl⟩
     · exact .inr ⟨hg, hg⟩
-  · exact others_keep reach step L.live agree shares before hy rfl (L.ranges wf)
+  · exact others_keep reach h.carries step L.live agree shares before hy rfl (L.ranges wf)
       (OtherStrands.other_reads_kept h ne before (List.ne_nil_of_mem mem)).root g mem
 
 end Delivery

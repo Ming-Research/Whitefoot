@@ -109,7 +109,7 @@ theorem entered (d : RowPart C P Ty) (runs : String → Option Bool)
   shared := d.shared
 
 theorem answered (d : RowPart C P Ty) (runs : String → Option Bool) : (site d runs).Judged where
-  answers := d.reached.2.1 _ _ _ _ _ _ d.running d.point
+  answers := d.reached.known.answers _ _ _ _ _ d.running d.point
   grounds := by
     intro p q yes
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, steps, _⟩ := d.reached.1

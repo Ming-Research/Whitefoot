@@ -252,7 +252,7 @@ theorem joining_same {c : C} {env : Env} {m₂ : Machine P} {s : StrandId} {st :
 
 /-- The result of a joined strand goes to an own-mode binding of the joining frame, which
 no atomic statement binds. -/
-theorem result_ne {K : Machine P → Prop} (reach : R.ReachedWith K m) {st : Strand P} (hmem : st ∈ m.strands) {g : Frame P}
+theorem result_ne {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) {st : Strand P} (hmem : st ∈ m.strands) {g : Frame P}
     (hg : g ∈ st.frames) {i : StrandId} {y : Strand P}
     (hchild : ChildOf R.tc R.prog R.nodeOf m.strands g i) (hy : strandAt m.strands i = some y)
     {name : String} (hres : y.resultTo = some (Place.binding g.act name)) {a : ActId} {x : String}

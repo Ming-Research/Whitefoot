@@ -887,13 +887,15 @@ has the balance and the free predecessor property.
 Well-formedness supplies freshness at creation. -/
 theorem of_reaches (hWF : ReachableWellFormed) {C Ty : Type} [Code C P] [DecidableEq Ty]
     {R : Realized C P Ty}
-    (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    (hr : Reaches R.code R.env (Machine.start R.code) m) : ReleaseTrace m := by
-  refine reaches_invariant ReleaseTrace ?_ ?_ hr
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : RealizesOn on over R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    (hr : Reaches R.code R.env (Machine.start R.code) m)
+    (past : ∀ u, StrictlyBefore R.code R.env m u → on u := by realized_past) : ReleaseTrace m := by
+  refine reaches_invariant_past (on := on) ReleaseTrace ?_ ?_ hr past
   · refine ⟨rfl, fun o => ?_, no_free fun e he n => ?_⟩
     · rw [start_ended, start_given, Nat.zero_add]
     · obtain ⟨_, _, _, ⟨_, _, _, k | k⟩ | ⟨_, _, _, _, _, k⟩⟩ := Machine.start_event he <;> rw [k] <;> simp
-  · intro m m' src hrm hm hstep
+  · intro m m' src hrm here past hm hstep
     have shape := reached_strands hreal hrm
     cases src with
     | host s =>
