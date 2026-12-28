@@ -96,7 +96,7 @@ def second : StrandId := lit% ((started.members.find? (·.2.index == 1)).map (·
 /-- The place the view of an iteration names. -/
 def element : SitePlace :=
   { place := ⟨.binding (binderName "a" [0]), [.index arrayCell (.at 0)]⟩
-    offsets := [.value (binderName "k" [1, 0, 0]) [1, 0, 1]], fn := "main", path := [.iteration [1]] }
+    offsets := [.value (binderName "k" [1, 0, 0]) [1, 0, 1]], fn := "main", path := [.iteration [1]], here := [1, 0, 1] }
 
 /-- A strand's run alone, with what it read last of the offset. -/
 def alone : Nat → Machine SourcePt → List (Option Nat) → Machine SourcePt × List (Option Nat)
@@ -119,7 +119,7 @@ theorem alone_seen : ∀ (n : Nat) (m : Machine SourcePt) (seen : List (Option N
 def firstSeen : List (Option Nat) := seenAt second element.fn element.offsets started []
 
 def toWrite : Nat := lit%
-  ((List.range 20).find? fun n => lastRead second element.fn element.offsets (alone n started firstSeen).1).getD 0
+  ((List.range 20).find? fun n => standsAt second element.fn element.here (alone n started firstSeen).1).getD 0
 
 def writing : Machine SourcePt × List (Option Nat) := alone toWrite started firstSeen
 
@@ -171,15 +171,21 @@ theorem starts : MemberStarts code env atLaunch (frameOf atLaunch) 1 second star
 iteration writes when it reaches the statement: the array's last. -/
 theorem second_element : launchDenotes reading atLaunch (frameOf atLaunch) 1 element (slot 2) ∧
     written = [slot 2] := by
-  refine ⟨⟨?_, element.loc, two, rfl, .inr ⟨second, started, writing.1, writing.2, starts, alone_seen _ _ _ .start, ?_, ?_⟩,
+  refine ⟨⟨?_, element.loc, two, rfl, ⟨?_, second, started, writing.1, writing.2, starts, alone_seen _ _ _ .start, ?_, ?_⟩,
     ⟨by decide +kernel, by decide +kernel⟩, ?_⟩, by decide +kernel⟩
   · have listed : (((reading.views (frameOf atLaunch).point).member 1).accesses.any (·.place == some element)) = true := by
       decide +kernel
     obtain ⟨u, mem, same⟩ := List.any_eq_true.mp listed
     exact ⟨u, mem, beq_iff_eq.mp same⟩
+  · intro i o at_ given
+    have read : element.offsets.all SiteOffset.isRead = true := by decide +kernel
+    have own := List.all_eq_true.mp read o (List.mem_of_getElem? at_)
+    rw [given] at own
+    cases own
   · decide +kernel
-  · intro i hi
-    have only : i = 0 := Nat.lt_one_iff.mp hi
+  · intro i o at_ _
+    have within : i < element.offsets.length := (List.getElem?_eq_some_iff.mp at_).1
+    have only : i = 0 := Nat.lt_one_iff.mp within
     subst only
     decide +kernel
   · have selected : ((element.loc.duringCall.select (reading.cells (frameOf atLaunch).point) two

@@ -10,13 +10,12 @@ use crate::{
 };
 
 use super::super::super::super::goal::{
-    EvaluatedValueOccurrence, GoalAdmission, GoalDatum, GoalExpression, GoalOperation,
+    EvaluatedValueOccurrence, GoalDatum, GoalExpression, GoalOperation,
     GoalProjection,
 };
 use super::super::super::super::model::{
     BindingId, CheckedCallAccess, CheckedCallContract, CheckedEffectStep, CheckedEffects, CheckedExpression, CheckedMode, CheckedNominalKind,
-    CheckedRangeSource, CheckedReferenceEvent, CheckedSegmentSelect, CheckedSegmentSource,
-    CheckedSetTarget, CheckedStatePath, CheckedType,
+    CheckedReferenceEvent, CheckedStatePath, CheckedType,
 };
 use super::super::super::super::places::{
     CaptureId, CapturedTerm, CapturedValue, Listing, PlaceRoot, PlaceStep, Places, ResolvedPlace,
@@ -28,7 +27,7 @@ use super::super::super::super::places::compare::{
 };
 use super::super::super::separations::{ComparedEntry, EventSite, OpenPairs, OpenRule, call_comparison};
 use super::super::super::boundary_names::{BoundaryNames, Naming};
-use super::super::super::contract_reads::{ContractReadStep, range_term_goal, row_call_steps};
+use super::super::super::contract_reads::{ContractReadStep, position_goal, row_call_steps};
 use super::super::super::generics::{
     GenericArgument, GenericParameterKey, HEAP_ALLOCATING_PRELUDE_FUNCTIONS,
 };
@@ -243,7 +242,6 @@ impl<'unit> Checker<'_, 'unit> {
         let (effective, formal_effects, formal_contract) = self.behavior_call_signature(
             check_context,
             binding_site,
-            Some(function.id),
             &formal,
             &actual,
         )?;
@@ -329,7 +327,7 @@ impl<'unit> Checker<'_, 'unit> {
             || fields.len() != signature.parameters.len()
         {
             return self.types.declarations.issue_node(
-                self.types.declarations.cited(SemanticRule::Gram11, SemanticRule::Gram8),
+                SemanticRule::Gram8,
                 node,
                 self.invalid_named_arguments(signature, node)?,
             );
@@ -361,8 +359,8 @@ impl<'unit> Checker<'_, 'unit> {
         {
             if self.types.declarations.identifier(field)? != parameter.name {
                 return self.types.declarations.issue_node(
-                    self.types.declarations.cited(SemanticRule::Gram11, SemanticRule::Gram8),
-                    field,
+                    SemanticRule::Gram8,
+                    node,
                     self.invalid_named_arguments(signature, node)?,
                 );
             }
@@ -668,9 +666,6 @@ impl<'unit> Checker<'_, 'unit> {
                         )?);
                     }
                     ContractReadStep::Captured(step) => suffix.push(*step),
-                    ContractReadStep::FormalPath(place) => {
-                        suffix.extend(self.types.captured_places.formal(*place));
-                    }
                     ContractReadStep::Projected(projection) => {
                         let (ordinal, place, ty, page) = match projection {
                             GoalProjection::FormalPlaceSubscript { ordinal, place, ty } => {
@@ -718,17 +713,10 @@ impl<'unit> Checker<'_, 'unit> {
                         });
                         contract_indices.push((captured, goal));
                     }
-                    ContractReadStep::Computed(term, definitions) => {
+                    ContractReadStep::Computed(at) => {
                         let mut pending = Vec::new();
-                        let goal = range_term_goal(
-                            term,
-                            signature,
-                            definitions,
-                            node,
-                            &mut contract_position,
-                            &mut pending,
-                        )
-                        .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+                        let goal = position_goal(at, signature, node, &mut contract_position, &mut pending)
+                            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
                         for (capture, template) in pending {
                             let image = self.instantiate_goal_expression(
                                 check_context,
@@ -834,12 +822,8 @@ impl<'unit> Checker<'_, 'unit> {
             &compared,
             bindings,
         )?;
-        self.check_held_call(node, function, signature, &actual_paths, bindings)?;
-        let selected = self.types.signatures.get(target.0 as usize)
-            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        self.qualify_snapshot_selection(node, selected.declaration, &selected.substitution)?;
         for entry in substituted.iter().filter(|entry| entry.access.writes()) {
-            self.record_held_write(node, &entry.place);
+            self.body.note_atomic_write(node, &entry.place);
         }
         let taken_from = self
             .body
@@ -919,8 +903,6 @@ impl<'unit> Checker<'_, 'unit> {
                 argument_nodes,
                 arguments,
                 actual_captures,
-                goal_arguments,
-                goal_regions: Vec::new(),
                 requirements: Vec::new(),
                 routed_requirements: Vec::new(),
                 result,
@@ -1078,12 +1060,10 @@ impl<'unit> Checker<'_, 'unit> {
     /// [EFF-5] clause 1: two compared effects on overlapping paths where at
     /// least one is a write must be proved disjoint.
     ///
-    /// The checker holds the actual spellings and the live reference state,
-    /// so it owns this comparison; what it cannot do is discharge the index
-    /// or range goal the fixed [ENT-6] families own, so a pair the syntax
-    /// leaves open is recorded for the entailment fragment and refused there
-    /// if it stays undischarged. `swap` is the one operation whose two
-    /// arguments may name the same place [OP-11].
+    /// The checker holds the actual spellings and the live reference state, so it owns this
+    /// comparison; what it cannot do is discharge the index or range goal, so a pair the syntax
+    /// leaves open is recorded for the derivation and refused there if it stays undischarged.
+    /// `swap` is the one operation whose two arguments may name the same place [OP-11].
     ///
     /// Two effects one argument supplies are compared only when their
     /// declared paths may be separated by the values of their positions: a
@@ -1092,7 +1072,7 @@ impl<'unit> Checker<'_, 'unit> {
     /// call has nothing to prove about it. A key set an argument depends on
     /// is compared with every effect, its own argument's included: an entry
     /// it reaches may hold the set that selects it. The caller's kills and reference
-    /// invalidations still take every substituted write [REF-2, ENT-5].
+    /// invalidations still take every substituted write [REF-2, STATE-3].
     ///
     /// A contract read that ends above a position the footprint cannot state
     /// is separated by its root and the fields above that position alone:
@@ -1107,7 +1087,7 @@ impl<'unit> Checker<'_, 'unit> {
     ) -> Result<(), CheckStop> {
         let exchange = Checker::is_swap_row(signature);
         let formal = Checker::formal_row_places(signature)?;
-        let (comparison, met) = call_comparison(exchange, self.types.declarations.rule_set());
+        let (comparison, met) = call_comparison(exchange);
         let mut unstated = None;
         for (index, left) in entries.iter().enumerate() {
             let mut open = Vec::new();
@@ -1363,7 +1343,7 @@ impl<'unit> Checker<'_, 'unit> {
         formal: &[ResolvedPlace],
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<(), CheckStop> {
-        let (comparison, met) = call_comparison(exchange, self.types.declarations.rule_set());
+        let (comparison, met) = call_comparison(exchange);
         let refused = |meeting: Meeting| met(meeting) && !meeting.admitted();
         let first = rights
             .iter()
@@ -1724,7 +1704,7 @@ impl<'unit> TypeContext<'unit> {
         bindings: &HashMap<DeclarationId, LocalBinding>,
         exactness: super::super::super::references::Exactness<'_>,
     ) -> Result<GoalExpression, CheckStop> {
-        // [ENT-2] the actual is identified by the proof path of the place it
+        // [STATE-1] the actual is identified by the proof path of the place it
         // names: the resolved path where that path is exact and the place is
         // not written through a reference variable that is not exact, and
         // otherwise the place as written through that variable, or through
@@ -1768,13 +1748,12 @@ impl<'unit> TypeContext<'unit> {
             // whose captured endpoints are what [REF-4] makes the range's
             // `len`.
             return Ok(match &argument.expression {
-                // A range alias names its source's term [ENT-2].
+                // A range alias names its source's term [STATE-1].
                 CheckedExpression::Binding { binding, .. } => {
                     GoalExpression::Datum(GoalDatum::Place {
                         root: exactness.proof_binding(*binding),
                         projections: Vec::new(),
                         ty: expected_type,
-                        admission: GoalAdmission::plain_range(expected_type),
                     })
                 }
                 _ => match passed_place {
@@ -1782,7 +1761,6 @@ impl<'unit> TypeContext<'unit> {
                         place,
                         expected_type,
                         atom,
-                        self.call_goal_admission(&argument.expression),
                     )?,
                     None => GoalExpression::Datum(GoalDatum::EvaluatedValue {
                         function: caller,
@@ -1803,12 +1781,11 @@ impl<'unit> TypeContext<'unit> {
                     place,
                     expected_type,
                     atom,
-                    self.call_goal_admission(&argument.expression),
                 );
             }
             // FN-1's candidate protects every mutable origin a returned
             // borrow may reach, including when the delivered value is a
-            // different immutable constant. ENT-2's value identity is the
+            // different immutable constant. STATE-1's value identity is the
             // actual holder, never that conservative loan ceiling.
             let place_parent = self
                 .declarations
@@ -1843,7 +1820,7 @@ impl<'unit> TypeContext<'unit> {
             return Ok(image);
         }
 
-        // [MSR-6, ENT-2] a const generic read is already the canonical
+        // [MSR-6, STATE-1] a const generic read is already the canonical
         // symbolic constant, or its supplied concrete integer. Preserve that
         // checked value just as for a written literal; re-reading the source
         // place would lose both its value class and its substitution.
@@ -1872,7 +1849,7 @@ impl<'unit> TypeContext<'unit> {
                 ty: expected_type,
             }));
         }
-        // [MSR-1, FN-8] a measure actual has already been checked as a
+        // [MSR-1, REL-3] a measure actual has already been checked as a
         // scalar read. Its suffix is a measure operation, not a struct field;
         // retain that checked operation and its exact storage projection.
         let measure = match &argument.expression {
@@ -1889,7 +1866,6 @@ impl<'unit> TypeContext<'unit> {
                     &root.proof_place(),
                     root.ty,
                     atom,
-                    GoalAdmission::written(CheckedSetTarget::Storage(root.clone())),
                 )?,
             )),
             CheckedExpression::RangeMeasure { measure, root } => Some((
@@ -1903,7 +1879,6 @@ impl<'unit> TypeContext<'unit> {
                     &root.proof_place(),
                     root.element_type,
                     atom,
-                    GoalAdmission::plain_range(root.element_type),
                 )?,
             )),
             CheckedExpression::RangeElementMeasure { measure, place, .. } => Some((
@@ -1919,7 +1894,6 @@ impl<'unit> TypeContext<'unit> {
                     &place.proof_place(),
                     place.ty,
                     atom,
-                    GoalAdmission::written(CheckedSetTarget::RangeIndex(place.clone())),
                 )?,
             )),
             _ => None,
@@ -1940,64 +1914,6 @@ impl<'unit> TypeContext<'unit> {
         }
         Ok(image)
     }
-    /// [ENT-2] admission follows the actual's written place, before an exact
-    /// reference description replaces its proof path.
-    fn call_goal_admission(&self, expression: &CheckedExpression) -> GoalAdmission {
-        match expression {
-            CheckedExpression::Binding { ty, .. }
-            | CheckedExpression::DerefAddressed { ty, .. }
-            | CheckedExpression::Project { ty, .. } => GoalAdmission::plain(*ty),
-            CheckedExpression::BoxTake { referent, .. } => GoalAdmission::plain(*referent),
-            CheckedExpression::BorrowAddressed { root, .. }
-            | CheckedExpression::ReadStorage { root, .. }
-            | CheckedExpression::ContainerMeasure { root, .. } => {
-                GoalAdmission::written(CheckedSetTarget::Storage(root.clone()))
-            }
-            CheckedExpression::BorrowRangeIndex { place, .. }
-            | CheckedExpression::RangeIndex { place, .. }
-            | CheckedExpression::RangeElementMeasure { place, .. } => {
-                GoalAdmission::written(CheckedSetTarget::RangeIndex(place.clone()))
-            }
-            CheckedExpression::BorrowSegment { root, segment, .. } => {
-                let mut admission = GoalAdmission::written(match root {
-                    CheckedSegmentSource::Storage(root) => CheckedSetTarget::Storage(root.clone()),
-                    CheckedSegmentSource::Element(place) => {
-                        CheckedSetTarget::RangeIndex(place.clone())
-                    }
-                });
-                admission.projections.push(match segment {
-                    CheckedSegmentSelect::One(index) => {
-                        GoalProjection::Subscript(index.captured.goal_identity())
-                    }
-                    CheckedSegmentSelect::Page(index) => GoalProjection::Page(index.captured),
-                    CheckedSegmentSelect::All(range) => GoalProjection::Range(range.goal_identity()),
-                });
-                admission
-            }
-            CheckedExpression::RangeOf {
-                source, captured, ..
-            } => {
-                let mut admission = match source {
-                    CheckedRangeSource::Storage(root) => {
-                        GoalAdmission::written(CheckedSetTarget::Storage(root.clone()))
-                    }
-                    CheckedRangeSource::Element(place) => {
-                        GoalAdmission::written(CheckedSetTarget::RangeIndex(place.clone()))
-                    }
-                    CheckedRangeSource::Range(root) => root
-                        .formation
-                        .as_deref()
-                        .map(|formation| self.call_goal_admission(formation))
-                        .unwrap_or_else(|| GoalAdmission::plain_range(root.element_type)),
-                };
-                admission.projections.push(GoalProjection::Range(*captured));
-                admission
-            }
-            // These forms write no subscript, including a holder whose
-            // exact referent identity resolves into indexed storage.
-            _ => GoalAdmission::default(),
-        }
-    }
     /// Forms a caller-visible referent datum. A root that is itself one of the
     /// caller's borrow parameters remains opaque and therefore retains one
     /// `Deref`; a local borrow/reborrow has already resolved through its holder
@@ -2010,7 +1926,6 @@ impl<'unit> TypeContext<'unit> {
         place: &ResolvedPlace,
         ty: CheckedType,
         node: NodeId,
-        admission: GoalAdmission,
     ) -> Result<GoalExpression, CheckStop> {
         let mut projections = Vec::new();
         for step in place.proof_steps() {
@@ -2032,7 +1947,7 @@ impl<'unit> TypeContext<'unit> {
                 PlaceStep::Range(range) => {
                     projections.push(GoalProjection::Range(range));
                 }
-                // [ENT-2, REF-4] proof_steps preserves a terminal page
+                // [STATE-1, REF-4] proof_steps preserves a terminal page
                 // borrow's capture and canonicalizes a selector above a
                 // borrowed descendant, such as `&p.pages[k][i].inner`.
                 PlaceStep::Page(page) => {
@@ -2060,13 +1975,11 @@ impl<'unit> TypeContext<'unit> {
                     .ok_or(SemanticCompilerFailure::InvalidResolution)?,
                 projections,
                 ty,
-                admission,
             },
             PlaceRoot::Binding(binding) => GoalDatum::Place {
                 root: binding,
                 projections,
                 ty,
-                admission,
             },
         };
         Ok(GoalExpression::Datum(datum))
@@ -2099,11 +2012,6 @@ impl<'unit> TypeContext<'unit> {
                     let local = bindings
                         .get(&declaration)
                         .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                    let admission = if local.mode.is_range() {
-                        GoalAdmission::plain_range(local.ty)
-                    } else {
-                        GoalAdmission::plain(local.ty)
-                    };
                     if local.reference.is_some() {
                         (
                             match exactness.exact_path(local) {
@@ -2111,9 +2019,8 @@ impl<'unit> TypeContext<'unit> {
                                     &path,
                                     local.ty,
                                     place,
-                                    admission.clone(),
                                 )?,
-                                // [REF-1, ENT-2] a joined reference still
+                                // [REF-1, STATE-1] a joined reference still
                                 // denotes one selected referent, but no member
                                 // of its possible-target set is its
                                 // unconditional value, and a description that
@@ -2124,7 +2031,6 @@ impl<'unit> TypeContext<'unit> {
                                     root: exactness.proof_binding(local.binding),
                                     projections: Vec::new(),
                                     ty: local.ty,
-                                    admission,
                                 }),
                             },
                             true,
@@ -2135,7 +2041,6 @@ impl<'unit> TypeContext<'unit> {
                                 root: local.binding,
                                 projections: Vec::new(),
                                 ty: local.ty,
-                                admission,
                             }),
                             false,
                         )
@@ -2152,7 +2057,6 @@ impl<'unit> TypeContext<'unit> {
                             declaration,
                             projections: Vec::new(),
                             ty: self.constant(constant)?.ty,
-                            admission: GoalAdmission::plain(self.constant(constant)?.ty),
                         }),
                         false,
                     )
@@ -2211,7 +2115,7 @@ impl<'unit> TypeContext<'unit> {
                     .ok_or(SemanticCompilerFailure::InvalidResolution)?;
                 continue;
             }
-            // [REF-1, ENT-2] a payload is a step of its own, which names both
+            // [REF-1, STATE-1] a payload is a step of its own, which names both
             // the variant and the field.
             if let crate::syntax::views::PlaceSuffix::Member(member) =
                 self.declarations.tree.place_suffix(suffix)?
@@ -2328,7 +2232,7 @@ impl<'unit> TypeContext<'unit> {
             return Ok(());
         }
         self.declarations.issue_node(
-            self.declarations.cited(SemanticRule::Stor8, SemanticRule::Prog5),
+            SemanticRule::Prog5,
             node,
             SemanticIssueKind::HeapTypeUnderNoHeap {
                 spelling: self.render_called_function(signature, node)?,

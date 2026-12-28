@@ -6,7 +6,7 @@ import Fixtures.CleanupTransfer
 
 `StatementsOnSeveral.lean` follows one statement on two objects step by step.
 The scripts here are judged at every final state of every interleaving
-(`everyFinal`), against what `spec/next/kernel-spec.md` gives of them:
+(`everyFinal`), against what `spec/kernel-spec.md` gives of them:
 
 - statements that name the same objects in opposite orders end as one of the
   two orders of the whole statements does, and their accesses do not race

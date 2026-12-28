@@ -9,21 +9,21 @@ The specification's soundness is evidenced by Lean 4 proofs over an executable m
 - rejected: an agent proposed an executable model tested with no proof, as the end state; the owner rejected it, because testing finds counterexamples but cannot show there are none.
 
 ### decision soundness-proof-is-checked-in-the-same-work
-`proof.yml` gates each change to the specification, its draft or the models: every covered rule line is marked or listed with its hash, and every theorem uses only Lean's three standard axioms.
+`proof.yml` gates each change to the specification or its model: every covered rule line is marked or listed with its hash, and every theorem uses only Lean's three standard axioms.
 - rejected: an agent proposed bringing the model and proofs up to date before each release; the owner rejected it, because a defect admitted by a changed rule would reach downstream pins before the proof saw it, and the catch-up is a separate cadence of its own.
 - rejected: an agent proposed bringing the model and proofs up to date from time to time; the owner rejected it, because every formal model in the specification-representation study's precedents that was kept on its own cadence drifted and then froze.
 
 ### decision open-lean-statements-have-files-of-their-own
-`lake exe theorems` derives which statements of the draft model are proved from the built library, and each open statement has a file of its own under `proof/Whitefoot/open/`.
+`lake exe theorems` derives which statements of the model are proved from the built library, and each open statement has a file of its own under `proof/Whitefoot/open/`.
 - replaced: One table listing every statement as proved or open was on main; the architect changed it for the owner, because works that each proved their own statements conflicted on it at merge (data: `research/investigations/merge-conflicts/README.md`).
 - rejected: an agent proposed keeping the table sorted by name with a blank line between entries; the architect rejected it for the owner, because progress would stay readable in the repository, but 5 of 60 replayed conflicts would remain (data: `research/investigations/merge-conflicts/README.md`).
 
 ### decision lean-models-and-fixtures-share-a-precompiled-library
-The active model, draft model and fixtures share one precompiled Lean library and each have a root that lists every module.
+The model and its fixtures share one precompiled Lean library, and each has a root that lists every module.
 - replaced: A separate Lake library for each model and for the fixtures was on main; the architect changed it for the owner, because even with direct imports, a draft definition edit rebuilt unrelated fixtures (data: `research/investigations/test-economy/lean-rebuilds.md`).
 
 ### decision the-host-layer-is-modeled-once
-The draft's model has one host call layer; appendix B's host functions and the outcomes and histories it permits are outside, a parameter of each theorem that depends on them.
+The model has one host call layer; appendix B's host functions and the outcomes and histories it permits are outside, a parameter of each theorem that depends on them.
 - rejected: an agent proposed each host function's permitted outcomes as Lean predicates over an abstract host world; the architect rejected it for the owner, because thousands of lines restating POSIX and Windows behaviour would aid no safety theorem and need edits for every host function change.
 - rejected: an agent proposed the host declarations hand-copied into Lean as instance data; the architect rejected it for the owner, because the copy duplicates the appendix's interface text, drift shows only through line hashes, and the grammar part reads the same text.
 
@@ -37,11 +37,11 @@ The Lean model's chapter 9 judgments take paths under two reference parameters a
 - rejected: an agent proposed keeping L4's judgment that any two reference parameters overlap until the draft states the rule; the architect rejected it for the owner, because the model would refuse every call passing two reference parameters to a helper that writes both, against the verdict table.
 
 ### decision syntax-attribution-is-outside-the-lean-model
-The draft's Lean model leaves out which rule, place, expected terminals and first defect a lexical or grammar rejection reports, and compares such a case by the class of the judgment that fails.
+The Lean model leaves out which rule, place, expected terminals and first defect a lexical or grammar rejection reports, and compares such a case by the class of the judgment that fails.
 - rejected: an agent proposed modeling the syntax-error attribution of the lexical and grammar chapters and comparing each rejecting case's cited rule and place; the owner rejected it, because it grows that part by a third and its proof must face it, while attribution changes no verdict or run.
 
 ### decision construct-rows-run-on-the-lean-machine
-The construct table's rows run on the draft model's machine, with operation values, callee resolution, releases and field steps as parameters that later parts of the model give.
+The construct table's rows run on the model's machine, with operation values, callee resolution, releases and field steps as parameters that later parts of the model give.
 - rejected: an agent proposed describing each row as data alone (accesses, control, obligations) until the parts that give operation values and releases exist; the owner rejected it, because the rows would have no evidence from running, and the older parser's provisional rows would stay longer.
 
 ### decision source-starts-pass-only-values
@@ -220,7 +220,7 @@ For a reachable layout cycle L3 requires a report or, only outside `Regular`, an
 - rejected: an agent proposed requiring completeness only for well-formed source records with valid generic recursion; the architect rejected it for the owner, because a missed cycle on incomplete records would need no explanation and every consumer would first have to establish source formation.
 
 ### decision l3-layout-reports-keep-the-whole-cycle
-L3 checks the draft's full ordered layout cycle even when its length grows exponentially, leaving structural limits on expansion and the cost proof to the work on generics.
+L3 checks the specification's full ordered layout cycle even when its length grows exponentially, leaving structural limits on expansion and the cost proof to the work on generics.
 - rejected: an agent proposed waiting for structural limits before correcting the layout model; the architect rejected it for the owner, because that would delay the fixes for missed cycles and wrong sites and the proofs will still apply to programs within those limits.
 
 ### decision l3-module-checks-share-a-restricted-input
@@ -278,7 +278,7 @@ In an L4 body with an atomic begin or end, every backedge from a node labelled b
 - rejected: an agent proposed propagating atomic labels over all edges to a fixed point; the architect rejected it for the owner, because keeping more irregular graphs would require another propagation procedure, a termination proof and changes to the proofs that use the labels.
 
 ### decision l4-exit-history-bounds-reference-roots
-Part L4's exit history admits constants, shared state and bindings on the same strand up to the current activation, with a strict bound for entry copies and prepared arguments.
+Part L4's exit history admits constants, shared state and bindings on the same strand up to the current activation, with a strict bound for entry copies.
 - rejected: an agent proposed also relating every valid state reference to an unfinished atomic statement; the architect rejected it for the owner, because this would add tracking through calls and widen the interface of the parallel exit proofs.
 
 ### decision call-aliasing-covers-by-the-selection-at-the-call
@@ -292,8 +292,10 @@ At the entry's return with a handle-free status, L4 says the handles given are t
 - rejected: an agent proposed forbidding droppable shared types that can hold their own handle; the overseer rejected it for the owner, because shared lists and graphs accepted today would be refused, with a separate change to the specification and its verdicts.
 
 ### decision l4-assignments-release-the-old-value-of-every-type
-In the Lean model, an assignment over a target that holds a value reads the old value, writes the new one and releases the old one, by one rule for all types.
+In the Lean model, an assignment over a held value reads it, writes the new one and releases the old, by one rule for all types, but a member's constant accumulation of a cell only writes.
 - rejected: an agent proposed that the realization relation neither read nor release an old value with copy; the architect rejected it for the owner, because the relation would split by type and many merged ownership proofs would be redone, for fewer steps in the model.
+- replaced: one rule for every assignment, a member's marks included, was on main; the architect changed it for the owner, because a member's copy starts unwritten, so there is no old value to read, and releasing an integer or a `Bool` does nothing.
+- rejected: an agent proposed changing the machine so that only an overlapped member's row differs; the architect rejected it for the owner, because it goes beyond this change and the proofs of other parts rest on the machine.
 
 ### decision l4-first-concurrent-instance-is-the-generated-code
 Part L4's first concurrent case of realization is the code the construct table generates for `tests/programs/bound_context_block_end.wf`, judged against chapter 7 bodies written by hand.
@@ -523,7 +525,7 @@ The check of the two trees' general statements on the first overlap case has thr
 - rejected: an agent proposed only the deciders and the tables, with the premises left to native runs; the architect rejected it for the owner, because the forms only approximate their propositions, so the premises would not be shown satisfiable, and proving them would need another item.
 
 ### decision lean-proofs-use-merged-results-as-they-are
-A proof in the draft model may use a merged lemma or theorem as it is; only a statement not yet proved has to be taken as a premise.
+A proof in the model may use a merged lemma or theorem as it is; only a statement not yet proved has to be taken as a premise.
 - replaced: Reading another L12 statement only as a premise, a proved one included, was on main; the architect changed it for the owner, because a proved statement left as a premise has to be passed on by every user and by the final composition.
 - replaced: Reading every other L9 statement only as a premise, merged or not, was on main; the owner changed it, because a proof written after those it reads have merged proves its statements outright, with no new shared statement and the least code.
 - replaced: Reading another L3 statement only as a premise was on main; the architect changed it for the owner, because using merged lemmas avoids rewriting 500 to 600 lines of congruence proofs and proves a statement outright.
@@ -532,13 +534,13 @@ A proof in the draft model may use a merged lemma or theorem as it is; only a st
 L3's facts about the sources of module tables are a statement of their own, apart from the expansion statement.
 - rejected: an agent proposed stating the field parameter bound and elaboration provenance as new clauses of the expansion statement; the architect rejected it for the owner, because it adds those obligations to the expansion part's proof while that part is in progress.
 
-### decision draft-lines-before-a-rule-form-a-lead-block
-The draft's coverage list counts the lines under a heading before its first rule as a block of its own, except a chapter's or an appendix's opening ownership sentence.
+### decision lines-before-a-rule-form-a-lead-block
+The coverage list counts the lines under a heading before its first rule as a block of its own, except a chapter's or an appendix's opening ownership sentence.
 - rejected: an agent proposed cutting only appendix B's row of the type property table into a block of its own by its heading; the owner rejected it, because chapter 12's normative paragraph would stay in no block, and the next sentence written outside a rule would again go unseen.
 - rejected: an agent proposed moving those sentences into the neighbouring rules, appendix B's row into PRE-2 and chapter 12's paragraph into PAR-1; the owner rejected it, because it edits two chapters that other works own, and the moved sentences would not belong to those rules' judgments.
 
 ### decision machine-records-what-ownership-reads
-The draft's machine carries each release's type walk, holds a range reference as its base place and its element places in order, and records reference bindings and scope ends in its trace.
+The model's machine carries each release's type walk, holds a range reference as its base place and its element places in order, and records reference bindings and scope ends in its trace.
 - rejected: an agent proposed leaving the machine unchanged and stating part L4's theorems over a record kept beside it; the owner rejected it, because the machine would still release in the wrong order and hold no range reference, and reference validity could not be computed from its runs.
 
 ### decision lean-map-entries-have-stable-sparse-places
@@ -563,13 +565,10 @@ An update's take is marked on its access, which realization matches to the desti
 L4's shared call checks compare a copied target with each substituted write and match the first read, value and destination, with separation required from entry through the wait.
 - rejected: an agent proposed taking separation and agreement on the selected place as premises of the waiting proofs alone; the architect rejected it for the owner, because shared checks would still admit both counterexamples and joining the proofs could require redoing the call proof.
 
-### decision l4-only-tail-call-nodes-leave-prepared-references
-L4's node form lets only scope exits follow a self-tail call, and realization checks after each step of a node making none, and while waiting, that the frame holds no prepared reference.
-- replaced: the check at suspension alone, the node's shape after a self-tail call only a release premise, was on main; the architect changed it for the owner, because `RowEntriesTyped` is false after a write that follows a self-tail call's preparation, in its node or a node between.
-- rejected: an agent proposed only a premise of `RowEntriesTyped` that each self-tail call is followed by its transfer; the architect rejected it for the owner, because it would pass through `RowEventsAgree` to the statements reading it, and an induction over runs by step kind is still needed.
-- rejected: an agent proposed moving the whole of `tailCallsTransfer` into the shared program form, with no check of the references a step leaves; the architect rejected it for the owner, because it still needs that induction over runs, and the release block's reading of the rule would change.
-- rejected: an agent proposed requiring the full transfer order in all run proofs; the architect rejected it for the owner, because other proofs would change and the waiting proofs would still need to locate the prepared references in the transferring frame.
-- rejected: an agent proposed protecting each prepared reference across intervening calls; the architect rejected it for the owner, because protecting targets and range bases at each change of writes would serve calls outside the specified handoff order.
+### decision l4-self-tail-calls-are-one-node-ending-in-the-transfer
+Part L4 gives a self-tail call and the scope exit after it one node with no successor, whose step ends in the machine's transfer to a new activation of the function.
+- replaced: two nodes and a jump within one activation, the arguments carried by temporaries, was on main; the architect changed it for the owner, because the machine never runs that form and the theorems said nothing of a program whose code has a self-tail call.
+- rejected: an agent proposed accepting both forms; the architect rejected it for the owner, because every statement and proof about self-tail calls would be kept twice for a form no code has.
 
 ### decision l4-remaining-owner-keeps-its-type
 Part L4 records a field move's remaining owner last with its original type, and `NodropNeverReleased` requires drop for every other release and excludes declared `nodrop` for all releases.
@@ -603,7 +602,7 @@ Beside `RealizesProgram`, `RowsKeepHandleTypes` says that each handle a row hand
 - rejected: an agent proposed adding the comparison to the realization relation; the architect rejected it for the owner, because merged definitions and proofs would change and collide with the works changing the same definition.
 
 ### decision l4-frame-invariant-says-only-live-bindings-own
-Part L4's frame invariant says a frame holds a value whose release does work only in a live own-mode binding, an argument temporary or a place owed a release, and none where a control writes later.
+Part L4's frame invariant says a frame holds a value whose release does work only in a live own-mode binding or a place owed a release, and none where a control writes later.
 - rejected: an agent proposed an invariant of the release block's own, proved for each kind of step, leaving the shared invariant unchanged; the owner rejected it, because that block would redo the three frame blocks' case proofs for one fact, a second similar structure to maintain.
 
 ### decision l4-invariant-types-what-references-select
@@ -640,7 +639,7 @@ Part L4's premise `rowsCover` asks that a written path of a non-primitive declar
 - rejected: an agent proposed checking only the layout of a call's written paths and proving that a reference's targets have its declared type; the architect rejected it for the owner, because that needs a new induction of unknown size, delaying every proof of the waiting frames.
 
 ### decision l4-program-form-closes-scopes-and-lands-results-on-empty-places
-L4's program form: scopes agree at joins, updates move or copy their target, other results land on dead or primitive places, transfers, joins, atomic begins and ends stand alone, rows name ref params.
+L4's program form: scopes agree at joins, updates move or copy their target, other results land on dead or primitive places, joins, atomic begins and ends stand alone, rows name ref params.
 - replaced: allowing an update to overwrite a value it does not move only where its type is primitive was on main; the architect changed it for the owner, because the draft allows it for every type with copy, and the theorems said nothing of a program updating such a value.
 - rejected: an agent proposed allowing other operations before a transfer in its node and checking the old parameter targets just before handoff; the architect rejected it for the owner, because this adds an intermediate store check and a preservation proof that the modeled transfers do not need.
 - rejected: an agent proposed having the checker reject such graphs, extending the draft's rule that liveness agrees at a join; the owner rejected it, because it changes the specification and the checker while no real source program can write these graphs.
@@ -649,10 +648,6 @@ L4's program form: scopes agree at joins, updates move or copy their target, oth
 ### decision l4-releases-before-reusing-a-field-owner
 Part L4's graph keeps a field move's owner free of whole writes until the row's releases finish, carrying a rebuilding assignment's result in a fresh binding to the next row.
 - rejected: an agent proposed moving the remainder to a temporary in the same row; the architect rejected it for the owner, because field moves need extra accesses and handle checks must recognize partial values (data: `research/investigations/spec-redesign/LEAN-L4.md`).
-
-### decision l4-self-transfers-record-reference-bindings
-Part L4's self-tail call captures each reference argument and hands it to its parameter with ordinary writes that record both bindings, allowing claims at unrelated places.
-- rejected: an agent proposed checking the trace for matching new bindings after each transfer; the architect rejected it for the owner, because ordinary writes already record them and a separate check would need its own proof relating the trace to writes and validity.
 
 ### decision l4-atomic-entry-excludes-live-state-references
 L4 proves from which functions wait that a strand beginning an atomic statement holds no object, so no frame of the strand has a usable reference into state and no reference parameter names one there.
@@ -690,12 +685,12 @@ L4's program form requires projections from a reference variable to start with a
 - rejected: an agent proposed requiring the location witnessing frame agreement to have no referent step in its known path; the architect rejected it for the owner, because that changes the shared invariant and requires checking again which runs meet its premises.
 
 ### decision header-summary-naming-a-dead-local-invalidates
-The draft's REF-1, and the Lean checker with it, hold a reference invalid at a loop header where its settled summary has a location rooted at a local binding not live there.
+REF-1, and the Lean checker with it, hold a reference invalid at a loop header where its settled summary has a location rooted at a local binding not live there.
 - rejected: an agent proposed binding a refused formation's reference to its intended place, marked invalid, with one variant question for a path and a cover; the architect rejected it for the owner, because passes still differ otherwise, so the header fact still needs the analysis proved monotone.
 - rejected: an agent proposed building the header summary from the last pass's contributions only; the architect rejected it for the owner, because the summary would no longer only grow, the draft's argument that the analysis completes would be rewritten, and the analysis might not stop.
 
 ### decision l4-frame-invariant-holds-entry-targets-outside-and-range-slots-distinct
-Part L4's frame invariant says what entry bindings and argument temporaries pass, and a passed range's base, lie outside the activation, and each range holds distinct slots (`heldWellFormed`).
+Part L4's frame invariant says what entry bindings hold, and a passed range's base, lie outside the activation, and each range holds distinct slots (`heldWellFormed`).
 - rejected: an agent proposed that the overlap block prove where entry targets and range elements lie by its own induction over every kind of step, with only distinctness in the invariant; the owner rejected it, because that repeats the joining item's reasoning, and the invariant still changes.
 - rejected: an agent proposed leaving temporaries and bases out of this, and rows on other parameters out of the program form, for the step item's own induction over each step kind; the architect rejected it for the owner, because it repeats the joining item's reasoning, an estimated 500 more lines.
 
@@ -810,7 +805,7 @@ Part L4's `RowAccess.Keeps` says an access writes neither the holder's binding, 
 - rejected: an agent proposed that part 6 prove that clause from the checker's judgment, part 5's conclusion left as it was; the architect rejected it for the owner, because the merged skeleton would first follow every reference valid so far, and parts 4 and 5 would be restated with it.
 
 ### decision l4-target-identities-are-a-second-invariant
-Part L4's second invariant, with step obligations of its own, maps each frame's target identities, anew at loop heads, and checks what argument temporaries hold, a range's base and key sets included.
+Part L4's second invariant, with step obligations of its own, maps each frame's target identities, anew at loop heads, a range's base and key sets included.
 - rejected: an agent proposed adding the fact and its map to the frame invariant's meaning; the owner rejected it, because the conclusions of the merged start, goto and creation blocks and of the scope exit, call and waiting frame blocks in progress would change, the calls' 6,000 lines included.
 - rejected: an agent proposed a separate fact for the temporaries' types, by its own induction; the architect rejected it for the owner, because every kind of step is split again, a change of the machine's steps then changes both, and the last such induction took about 1,000 lines.
 
@@ -909,7 +904,7 @@ The Lean model gives an overlap site's view by its place in the program, and rea
 - rejected: an agent proposed recording every step in place of every launch; the architect rejected it for the owner, because each statement about a machine after a step, here and in later proofs, would have to carry the record.
 
 ### decision a-views-places-are-read-in-the-launchs-store
-A Lean view's place is what it selects in its launch's store, map entries with the map's numbers, a last `next` as `free` and `last` as `filled`, with offsets valued by its member's run alone.
+A Lean view's place is selected in its launch's store, map entries by number, a last `next` as `free` and `last` as `filled`; offsets are its member's run's or what an outer reference holds there.
 - replaced: reading every offset in the launch's store too was on main; the architect changed it for the owner, because an offset that a loop's body computes has no value there, so the theorems would say nothing of such a loop and the reading would have to change again.
 - rejected: an agent proposed reading each place in the store before the access it covers, under a premise that the site is permitted; the architect rejected it for the owner, because the statement would change, and members' places from two stores need an induction over both members' steps.
 
@@ -948,7 +943,7 @@ An execution's faithfulness in the Lean model includes that no step names a memb
 - rejected: an agent proposed asking only that a site's listed cells are no copies; the architect rejected it for the owner, because it saves almost nothing of what is proved in the end.
 
 ### decision joins-and-guards-are-defined-by-acceptance
-The Lean proof that no join or guard is stuck takes WAIT-3's and SHARE-2's judgments and that the reader's sites are formed, which leaves no join between two members and no start in one.
+The Lean proof that no join or guard is stuck takes WAIT-3's and SHARE-2's judgments, that the reader's sites are formed, and that a site's join finds a value in each cell and copy it reduces.
 - rejected: an agent proposed that the reader also give, as conditions of its own, that a start calls a function of the source and a guard only reads; the architect rejected it for the owner, because acceptance already judges both.
 
 ### decision lean-warnings-fail-the-proof-check
@@ -1009,3 +1004,8 @@ The Lean model's formation of a loop header judges that each further iteration k
 The Lean model's ownership check judges what an invariant or a separation certificate's step reads by the rule for any other access: each node lists the places read and where among its events.
 - rejected: an agent proposed a separate judgment in the definition of acceptance, the ownership check unchanged; the architect rejected it for the owner, because whether a reference is valid would be judged in two places, which could come to disagree.
 - rejected: an agent proposed no judgment and a premise that what invariants read is live and valid; the architect rejected it for the owner, because the model would accept programs the draft refuses, and the safety proof would say nothing of them.
+
+### decision lean-two-members-are-compared-by-their-whole-states
+The Lean model compares members using all values and facts each has at its access, keeping common inputs under shared names and giving each member's own values distinct names.
+- replaced: copying integer values and selected unconditional relations from the points used to compute offsets was on main; the architect changed it for the owner, because branch equalities and call guarantees can determine whether two offsets coincide.
+- rejected: an agent proposed extending the partial copy with a filter for each kind of fact; the architect rejected it for the owner, because each new kind could be missed, even though copying all facts costs more and requires renaming each kind correctly.

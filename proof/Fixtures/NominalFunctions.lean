@@ -3,7 +3,7 @@ import Fixtures.Chapter6Testing
 /-!
 # Function arguments in a nominal type's identity
 
-FN-2 and FN-3 of `spec/next/kernel-spec.md` make two applications of one
+FN-2 and FN-3 of `spec/kernel-spec.md` make two applications of one
 nominal the same instance only at one expanded type, const and function
 list. A value of one application is therefore no argument for a parameter
 of the other, which TYPE-5 condition 4 refuses. Each program is accepted

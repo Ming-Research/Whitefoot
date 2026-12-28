@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.EntryCalls
+import Whitefoot.DescribeProof.EntryRecords
 import Whitefoot.DescribeProof.EntrySteps
-import Whitefoot.DescribeProof.EntryWay
+import Whitefoot.DescribeProof.Runs
 import Whitefoot.DescribeProof.Transfers
 
 /-!
@@ -256,6 +257,44 @@ theorem row_bound {w : Witness R} {permits : HostPermits} (h : DescribePremises 
       (Others.owned_reached h free reach).1 row.ran new x,
     valid (PlaceFrame.reached reach).1⟩
 
+/-- At a described machine, a strand that executes a row next has a traced
+arrival and a state of the symbolic code at its point. -/
+theorem ready_state {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
+    (covered : StepStaysCovered) {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
+    (described : R.Described src env entryStart (made :: earlier)) {s : StrandId} {f : Frame SourcePt}
+    (ready : Ready made s f) : ∃ inputs st,
+      R.Traced src s f.readAct (made :: earlier) (SPt.of f.point) (R.reading src made earlier s f) inputs ∧
+        R.stateAt src (SPt.of f.point) = some st := by
+  obtain ⟨inputs, traced, _⟩ := described.1 s f ready
+  obtain ⟨st, _, state, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) _ _
+    inputs h.laws h.sound h.accepts.headers (acceptedCodeFormed R src h.accepts h.reads) (traced_run traced)
+  exact ⟨inputs, st, traced, state⟩
+
+/-- No row at a described machine ends in a self-tail transfer: the arrival has
+a state, and acceptance leaves no such call at a point with one
+(`EntryCalls.no_transfer`). -/
+theorem never_tails {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) {made : Machine SourcePt}
+    {earlier : List (Machine SourcePt)} (ex : Execution (R.started src entryStart received) env (made :: earlier))
+    (described : R.Described src env entryStart (made :: earlier)) {s : StrandId} {st0 : Strand SourcePt}
+    {f : Frame SourcePt} {callers : List (Frame SourcePt)} {store : Store} {events : List RowEvent}
+    {entry : SourcePt} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))} :
+    ¬ RanRow (R.started src entryStart received) made s st0 f callers store events (.tail entry args rel) := by
+  intro row
+  have caller := Others.ready_plain h free (newest_reached ex) row.ready
+  obtain ⟨_, _, _, state⟩ := ready_state h covered described row.ready
+  exact EntryCalls.row_begins h.accepts h.reads caller state
+    (source_begins (ph := 0) caller (by exact fun no => no) row.ran)
+
+theorem noTransfer_before {w : Witness R} {permits : HostPermits}
+    (h : DescribePremises w permits src env entryStart received) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (so : DescribedSoFar (R := R) src env entryStart received m prior) :
+    EntryRecords.NoTransfer R src entryStart received prior :=
+  fun n later sub => never_tails h covered free
+    (execution_suffix (m :: prior) n later so.execution (sub.trans (List.suffix_cons _ _))) (so.before _ sub)
+
 theorem row_passed {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) {made : Machine SourcePt}
     {earlier : List (Machine SourcePt)} (ex : Execution (R.started src entryStart received) env (made :: earlier))
@@ -268,10 +307,7 @@ theorem row_passed {w : Witness R} {permits : HostPermits} (h : DescribePremises
     ∃ g st before info inputs a1 values, entry = entryOf g ∧
       Passed R src made earlier s f st0 store events c g args st before info inputs a1 values := by
   have caller := Others.ready_plain h free (newest_reached ex) row.ready
-  obtain ⟨inputs, traced, _⟩ := described.1 s f row.ready
-  obtain ⟨st, _, state, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) _ _
-    inputs h.laws h.sound h.accepts.headers (acceptedCodeFormed R src h.accepts h.reads) (traced_run traced)
-  have state : R.stateAt src (SPt.of f.point) = some st := state
+  obtain ⟨inputs, st, traced, state⟩ := ready_state h covered described row.ready
   suffices given : ∃ marked, EntryCalls.Gives R src f.point marked entry ∧
       ∀ before info,
         ((marked = false ∧ ∃ q after,
@@ -315,7 +351,8 @@ theorem entered {w : Witness R} {permits : HostPermits} (h : DescribePremises w 
         Passed R src made earlier caller g st0 store events c fn args st before info inputs a1 values := by
   have ex := (execution_tail so.execution).2
   have described : R.Described src env entryStart (made :: earlier) := so.before _ (List.suffix_refl _)
-  have began := first_began h free so.execution ready first
+  have began := first_began h free so.execution ready
+    (fun n later sub => never_tails h covered free (execution_suffix _ n later ex sub) (so.before _ sub)) first
   have bounds := (PlaceFrame.reached (newest_reached ex)).2.2
   cases began with
   | call row stored valid =>

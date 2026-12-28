@@ -23,22 +23,22 @@ fn ordinary_prelude_calls_are_named_in_declared_order() {
     };
     assert_rule(
         b"fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(value: 0_u8);\n}\n",
-        SemanticRule::Gram11,
+        SemanticRule::Gram8,
         declared("std::process::exit_status", &["code"]),
     );
     assert_rule(
         b"fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(0_u8);\n}\n",
-        SemanticRule::Gram11,
+        SemanticRule::Gram8,
         declared("std::process::exit_status", &["code"]),
     );
     assert_rule(
         b"fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status();\n}\n",
-        SemanticRule::Gram11,
+        SemanticRule::Gram8,
         declared("std::process::exit_status", &["code"]),
     );
     assert_rule(
         b"fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8, extra: 0_u8);\n}\n",
-        SemanticRule::Gram11,
+        SemanticRule::Gram8,
         declared("std::process::exit_status", &["code"]),
     );
     with_semantics(
@@ -60,12 +60,12 @@ fn arg_get_calls_are_checked_by_the_same_general_rule() {
     };
     assert_rule(
         b"fn probe(args: &std::text::Args) -> result: unit reads(args) {\n  let value = std::text::arg_get(args: args);\n  return unit;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n",
-        SemanticRule::Gram11,
+        SemanticRule::Gram8,
         declared.clone(),
     );
     assert_rule(
         b"fn probe(args: &std::text::Args) -> result: unit reads(args) {\n  let value = std::text::arg_get(args: args, offset: 0_u64);\n  return unit;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n",
-        SemanticRule::Gram11,
+        SemanticRule::Gram8,
         declared,
     );
 }
@@ -99,7 +99,7 @@ fn a_main_requirement_is_an_ordinary_contract_not_a_launcher_promise() {
         "../../../../tests/conformance/cases/fn8-neg-entry-contract.wf"
     ));
     let source = b"fn main(value: u64) -> result: u64 pure contract {\n  requires value < 4_u64;\n} {\n  return value;\n}\n\nfn call() -> result: u64 pure {\n  return main(value: 4_u64);\n}\n";
-    assert_rule_kind(source, SemanticRule::Fn8, |_| true);
+    assert_rule_kind(source, SemanticRule::Rel6, |_| true);
 }
 
 #[test]

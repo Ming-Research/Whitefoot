@@ -11,7 +11,7 @@ its place's type, over a value, keeps each of them whole (`put_keeps`), and a
 write of a whole binding keeps the others (`Here.binds`). An event that only
 reads and writes whole bindings therefore keeps the boundary shaped
 (`Here.shaped_binds`): an initialization, a selection, a destructuring, a
-formation, a read, and the argument temporaries of a self-tail call.
+formation, a read and a self-tail call, which writes nothing.
 -/
 
 namespace Kernel.RowShape
@@ -186,7 +186,7 @@ theorem bind_place {x : RowAccess d.toRowRun} {sa : SAccess Ty} {n : String} (ev
   obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc matched
   rw [locs] at hl
   obtain rfl : l = bindingLoc n := List.mem_singleton.mp hl
-  exact RowTail.bindingLoc_place conc
+  exact RowOperands.bindingLoc_place conc
 
 /-- A run of writes of whole bindings leaves every other root, and in each
 binding, where they are distinct, what its entry says. -/
@@ -217,7 +217,7 @@ theorem Here.binds (H : Here d pre e post s prior) :
       obtain ⟨u', at2, roots, held2, vals⟩ := H.binds ns (u := x.after) (left := left ++ [bindWrite n])
         (right := right) (ws := ws) (rest := rest) (by simpa using inside) held1 (by simpa using len) next
       refine ⟨u', by simpa using at2, fun R hR => ?_, by simpa using held2, fun nd => ?_⟩
-      · have first := RowTail.advance_root x.advance R fun _ eq =>
+      · have first := RowOperands.advance_root x.advance R fun _ eq =>
           hR n (List.mem_cons_self ..) (eq.symm.trans (congrArg Place.root place))
         rw [roots R fun m hm => hR m (List.mem_cons_of_mem _ hm), first, bef]
       · obtain ⟨notin, nd'⟩ := List.nodup_cons.mp nd
@@ -228,7 +228,7 @@ theorem Here.binds (H : Here d pre e post s prior) :
           subst hm
           subst hw
           have same : u'.get? (Place.binding d.f.act n) = x.after.get? (Place.binding d.f.act n) :=
-            RowTail.get_congr (roots _ fun k hk eq => notin (by
+            RowOperands.get_congr (roots _ fun k hk eq => notin (by
               obtain rfl : n = k := (Root.binding.inj eq).2
               exact hk))
           rw [same]
@@ -278,8 +278,8 @@ theorem Here.whole_entry (H : Here d pre e post s prior) {p : String} {tp : Ty}
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hp
   have ok := List.all_eq_true.mp (EntriesTyped.inputFacts d).2.1 i
     (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
-  simp only [hi, row, Bool.not_true, Bool.false_or, Bool.and_eq_true] at ok
-  have bt := ok.1
+  simp only [hi, row, Bool.not_true, Bool.false_or] at ok
+  have bt := ok
   have start : placeTyped d.R.tc d.m.store (RowKept.startTy d) v l = true := by
     rcases Bool.or_eq_true_iff.mp bt with bt | word
     case inr =>
@@ -417,7 +417,7 @@ theorem Here.shaped_of (H : Here d pre e post s prior) (next : InnerBoundary d (
             refine RowFormedStep.selFits_iff.mpr ⟨v, hv, fun l hl => ?_⟩
             by_cases constant : ∃ c, l.root = .constant c
             · obtain ⟨c, hc⟩ := constant
-              refine FitEdit.fit_of_same (RowTail.get_congr ?_) (each l hl)
+              refine FitEdit.fit_of_same (RowOperands.get_congr ?_) (each l hl)
               rw [hc]
               exact (consts c).trans (H.before.consts c).symm
             · have hole := EntryOccupancy.target_hole d row (EntryOccupancy.rootSel_targets hs l hl)
@@ -483,7 +483,7 @@ theorem Here.live_from (H : Here d pre e post s prior) {n : String}
 theorem machine_none {n : String} (h : machineName n = true) {t : Ty} {m : BindMode} :
     d.b.decl? n ≠ some (t, m) := by
   intro hd
-  rw [RowTail.decl_not_machine d.toRowRun hd] at h
+  rw [RowOperands.decl_not_machine d.toRowRun hd] at h
   cases h
 
 /-! ## Events that write only whole bindings -/
@@ -611,7 +611,7 @@ theorem Here.arm {l : Leaf Ty} {v : Option Nat} {bs : List (String × Nat)} {cov
       have val := vals nodup k x (.value (heldPart operand i)) (by simp [hk])
         (by simp [hk])
       have same : u3.get? (Place.binding d.f.act x) = u2.get? (Place.binding d.f.act x) := by
-        refine RowTail.get_congr (roots' _ fun n hn eq => ?_)
+        refine RowOperands.get_congr (roots' _ fun n hn eq => ?_)
         obtain rfl : x = n := (Root.binding.inj eq).2
         exact machine_none (machine x hn) hd
       simp only [Written.leaves, Bool.and_eq_true, beq_iff_eq] at val
@@ -698,7 +698,7 @@ theorem Here.refs (H : Here d pre e post s prior) (next : InnerBoundary d (pre +
     · rw [writes] at h
       cases h
     · exact .inr h
-  · obtain ⟨t', hd'⟩ := RowTail.isRef_decl (refs n hn)
+  · obtain ⟨t', hd'⟩ := RowOperands.isRef_decl (refs n hn)
     rw [hd] at hd'
     cases hd'
 
@@ -822,11 +822,9 @@ theorem Here.tailCall {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace T
     {prior' : List RowEvent} (cut' : d.boundary (pre ++ [.call fn args writes dest true]) u prior') :
     BoundaryShaped d (pre ++ [.call fn args writes dest true]) u := by
   have inside : evAccesses d.widths d.context (d.captures pre).input pre.length (.call fn args writes dest true) =
-      args.flatMap (RowTail.argAccesses d.widths d.context (d.captures pre).input) ++
-        (((List.range args.length).map (tempName "arg")).map bindWrite ++ []) := by
-    rw [RowTail.call_accesses, List.append_nil, List.map_map]
-    rfl
-  have clean := RowTail.args_clean d H.split
+      args.flatMap (RowOperands.argAccesses d.widths d.context (d.captures pre).input) ++ [] := by
+    rw [RowOperands.call_accesses, List.append_nil]
+  have clean := RowOperands.args_clean d H.split
   rw [← (d.capturePositions pre).2.2.1] at clean
   obtain ⟨u1, M1, at1⟩ := H.args_step args H.mid (left := []) (rs := []) (fun l hl p m eq => by
       subst eq
@@ -839,32 +837,13 @@ theorem Here.tailCall {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace T
       simpa using h
     · cases h
   subst noDest
-  have held := H.held
-  have skip : RowOwners.NoWrites (args.flatMap (RowTail.argAccesses d.widths d.context (d.captures pre).input)) :=
-    RowOwners.noWrites_args _ _ args
-  rw [inside, RowWrites.held_skip skip] at held
-  have len : (evWrites d.widths d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events) pre.length
-      (d.captures pre).accesses (.call fn args writes [] true)).length =
-      ((List.range args.length).map (tempName "arg")).length := by
-    rw [RowWrites.evWrites_length, inside, List.filter_append, RowWrites.filter_none skip, List.append_nil,
-      List.nil_append, List.filter_eq_self.mpr]
-    · simp
-    · intro a ha
-      obtain ⟨n, _, rfl⟩ := List.mem_map.mp ha
-      rfl
-  generalize evWrites d.widths d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events) pre.length
-    (d.captures pre).accesses (.call fn args writes [] true) = W at held len
-  obtain ⟨u2, at2, roots, _, _⟩ := H.binds _ (right := []) (ws := W) (rest := []) inside (by simpa using held) len
-    (by simpa using at1)
-  obtain rfl := finish cut' (inside.trans (by simp)) at2
-  refine H.shaped_binds next cut' M1 _ roots (fun n hn => ?_) (fun n hn t hd => ?_)
-  · rcases H.live_from hn with h | ⟨h, moved⟩
-    · cases h
-    · rcases args_keep d.context args _ [] h with h | ⟨p, hp, ho⟩
-      · exact .inr h
-      · exact absurd ho (moved p hp)
-  · obtain ⟨i, _, rfl⟩ := List.mem_map.mp hn
-    exact absurd hd (machine_none (WholeNames.machineName_tempName _ _))
+  obtain rfl := finish cut' (inside.trans (List.append_nil _)) (by simpa using at1)
+  refine H.shaped_binds next cut' M1 [] (fun _ _ => rfl) (fun n hn => ?_) (fun n hn => by cases hn)
+  rcases H.live_from hn with h | ⟨h, moved⟩
+  · cases h
+  · rcases args_keep d.context args _ [] h with h | ⟨p, hp, ho⟩
+    · exact .inr h
+    · exact absurd ho (moved p hp)
 
 end Row
 

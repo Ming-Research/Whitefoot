@@ -3,7 +3,7 @@ import Fixtures.Chapter6Testing
 
 /-! # A value initializer's binder in its own block, and an operation's operand diagnostics (#1320)
 
-TYPE-6's visibility table (`spec/next/kernel-spec.md`, after line 994)
+TYPE-6's visibility table (`spec/kernel-spec.md`, after line 994)
 makes a local binding visible "after the complete statement that declares
 it, through the end of its block", so a value initializer's binder is not
 visible in the block it opens, at any depth of nesting and wherever that
