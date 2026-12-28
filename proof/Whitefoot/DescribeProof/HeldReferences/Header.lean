@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.ClauseReads.AtHeader
 import Whitefoot.DescribeProof.HeldReferences.Join
+import Whitefoot.StateProof.Header.SummaryInputs
 
 /-!
 # The referent of a binding at a loop header
@@ -187,5 +188,92 @@ theorem tracked_unchanged (laws : StateLaws σ) (A : Arrived E I h) (formed : h.
     (JoinCovered.formal_same A.wE A.wI A.known) (JoinCovered.formal_same A.wE wf made.rooted.known)
     keeps took (fun _ => by rw [place]) has same one settled.at_
   exact ⟨tg, selected, settled_move alike settled⟩
+
+/-- The choice key, rather than equality of places, identifies the incoming
+root. Distinct parameters may have captured the same place. -/
+theorem choice_root (formed : h.formedIn E nexts = true)
+    (wf : (headerSummaries E h).WellFormed = true)
+    {r : String} {ls : List HeaderLoc} (hr : (r, ls) ∈ h.summaries) {l : HeaderLoc} (hl : l ∈ ls)
+    {a : ArrivalAt σ} {v w : SValuation} (from_ : SummaryFrom σ E I h v w a)
+    {p : Place} (at_ : a.place r = some p) (valid : σ.refValid a.history p.root = true)
+    {tg : RefTarget} (one : incomingTargets I v r = [tg])
+    (selected : (h.target (headerBases E h) r l).selected w (evalAll σ w (headerSummaries E h)) = true) :
+    l.root = tg.root := by
+  have ok := HeaderSummary.headerFormed_of formed
+  obtain ⟨t, ht⟩ := (ok.typed r ls hr).1
+  have key : h.choiceName r l.root ∈ h.choiceNames r ls := List.mem_map.2 ⟨l, hl, rfl⟩
+  have node := (HeaderSummary.summariesShape ok).choices r ls hr _ key t ht
+  have live : ((a.place r).any fun q => σ.refValid a.history q.root) = true := by
+    rw [at_]
+    exact valid
+  rw [HeaderArrived.Arrived.target_selected, HeaderArrived.own_content wf w node,
+    from_.2 r ls hr _ key, HeaderArrived.withSummaries_choice ok.apart hr hl,
+    HeaderArrived.Arrived.choice_taken one live] at selected
+  by_cases eq : tg.root = l.root
+  · exact eq.symm
+  rw [if_neg eq] at selected
+  cases selected
+
+/-- Pair the unique target selected by the summary with the settled
+input target it describes. The incoming binding supplies the location
+facts even if the header has shortened its path. -/
+theorem summary_pair (laws : StateLaws σ) (A : Arrived E I h) (formed : h.formedIn E nexts = true)
+    (described : h.describesInput I = true) {a : ArrivalAt σ} {v w : SValuation}
+    (from_ : SummaryFrom σ E I h v w a) (cover : CoversUnder σ I a v)
+    {P : Place → σ.Ty → Prop} (al : Alive σ I v a P)
+    {r x : String} {ls : List HeaderLoc} (hr : (r, ls) ∈ h.summaries)
+    (mem : (r, x) ∈ (headerSummaries E h).roots)
+    {p : Place} (at_ : a.place r = some p) (valid : σ.refValid a.history p.root = true)
+    {g : Held} (held : a.store.get? p = some g)
+    {t ty : σ.Ty} (typed : (headerSummaries E h).tyOf x = some t) (ref : σ.referent t = some ty) :
+    ∃ l ∈ ls, ∃ tg, l.describes tg = true ∧ Settled σ I v a.store P tg g ty ∧
+      ((headerSummaries E h).targetsOf (headerSummaries E h).nodes.length x).filter
+        (RefTarget.selected w (evalAll σ w (headerSummaries E h))) = [h.target (headerBases E h) r l] ∧
+      targetAt σ (headerSummaries E h) w a.store (h.target (headerBases E h) r l) g ty = true := by
+  have ok := HeaderSummary.headerFormed_of formed
+  have wf := (headerSummaries_made laws (wellFormed_iff.1 A.wE) (headerOk_of formed)).wf.wellFormed
+  obtain ⟨_, _, D⟩ := (HeaderSummary.summariesShape ok).done r ls hr
+  have existsVer : (headerSummaries E h).rootVer r ≠ none := lookup_ne_none (x := r) (b := x) _ mem
+  obtain ⟨z, hz⟩ := Option.ne_none_iff_exists'.1 existsVer
+  have same : z = x := (D.root (r, z) (mem_of_lookup _ hz) rfl).trans (D.root (r, x) mem rfl).symm
+  subst z
+  obtain ⟨e, u, he, hu, ht⟩ := summary_root laws A.wE formed hz
+  obtain rfl := Option.some.inj (typed.symm.trans ht)
+  obtain ⟨y, hy, yt⟩ := A.typed _ _ _ he hu
+  have old : (r, y) ∈ I.roots := mem_of_lookup _ hy
+  have ordinary := (JoinCovered.formal_same A.wE A.wI A.known r).trans (ok.typed r ls hr).2
+  have content := (ordinary_held cover old ordinary at_).1.symm.trans held
+  unfold HeaderInfo.describesInput at described
+  have input := List.all_eq_true.1 described (r, ls) hr
+  dsimp only at input
+  simp only [hy, Option.any_some, Bool.and_eq_true] at input
+  obtain ⟨tg, one, settled⟩ := al.held r y p old at_ valid g _ ty content yt ref input.1.1.1
+  have member : tg ∈ I.targetsOf I.nodes.length y :=
+    (List.mem_filter.1 (show tg ∈ (I.targetsOf I.nodes.length y).filter (RefTarget.selected v (evalAll σ v I))
+      by rw [one]; exact List.mem_cons_self)).1
+  obtain ⟨l, hl, fits⟩ := List.any_eq_true.1 (List.all_eq_true.1 input.1.2 tg member)
+  have root : l.root = tg.root := by
+    unfold HeaderLoc.describes at fits
+    exact beq_iff_eq.1 ((Bool.and_eq_true _ _).mp fits).1
+  have summed : h.summaries.any (·.1 == r) = true := List.any_eq_true.2 ⟨(r, ls), hr, by simp⟩
+  obtain ⟨target, selected, good⟩ := summary_selected wf formed from_.1 hz summed typed ref at_ held valid
+  have targets : (headerSummaries E h).targetsOf (headerSummaries E h).nodes.length x =
+      ls.map (h.target (headerBases E h) r) := by
+    have name : x = HeaderSummary.versionName h r := D.root (r, x) mem rfl
+    rw [name]
+    exact (show (headerSummaries E h).targetsOf (headerSummaries E h).nodes.length
+      (HeaderSummary.versionName h r) =
+      (headerSummaries E h).targetsOf (headerSummaries E h).nodes.length (h.summaryName r)
+      from ReadKey.targetsOf_node wf (node?_mem D.version).1).trans
+        (ReadKey.targetsOf_node wf (node?_mem D.value).1)
+  have hit : target ∈ ((headerSummaries E h).targetsOf (headerSummaries E h).nodes.length x).filter
+      (RefTarget.selected w (evalAll σ w (headerSummaries E h))) := by rw [selected]; exact List.mem_cons_self
+  rw [targets] at hit
+  obtain ⟨listed, chosen⟩ := List.mem_filter.1 hit
+  obtain ⟨l', hl', rfl⟩ := List.mem_map.1 listed
+  have root' := choice_root formed wf hr hl' from_ at_ valid (HeaderArrived.incoming_one hy one) chosen
+  have equal := SavedPaths.one_location ok hr hl' hl (root'.trans root.symm)
+  subst l'
+  exact ⟨l, hl, tg, fits, settled, selected, good⟩
 
 end Kernel.DescribeProof.HeldReferences
