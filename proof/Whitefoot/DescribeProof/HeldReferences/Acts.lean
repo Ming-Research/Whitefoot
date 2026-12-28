@@ -243,6 +243,64 @@ def StepAt (P : State σ → SValuation → ArrivalAt σ → List String → Pro
       FromAct S act a b (fun u => u = v) w → CoversUnder σ (S.perform act) b w →
       P (S.perform act) w b (madeNext S made act)
 
+/-- A name is new, or its value survives the event on every compatible
+predecessor of this valuation. Unlike madeNext, this tests the event
+even when the act may end some other reference. -/
+def savedNext (S : State σ) (saved : SValuation → String → Held → Prop) (act : Act σ)
+    (w : SValuation) (x : String) (h : Held) : Prop :=
+  (act.givesReference = true ∧ S.has x = false ∧ (S.perform act).has x = true) ∨
+  (S.has x = true ∧ ∀ v a b, FromAct S act a b (fun u => u = v) w →
+    CoversUnder σ (S.perform act) b w → saved v x h ∧
+      ∀ ev, act.ends S v a = some ev → h.endedBy ev = false)
+
+def savedAfter : State σ → (SValuation → String → Held → Prop) → List (Act σ) →
+    SValuation → String → Held → Prop
+  | _, saved, [] => saved
+  | S, saved, act :: acts => savedAfter (S.perform act) (savedNext S saved act) acts
+
+def Carrying (S : State σ) (v : SValuation) (a : ArrivalAt σ) (made : List String)
+    (saved : SValuation → String → Held → Prop) : Prop :=
+  ∃ A, Alive σ S v a A ∧ (∀ x ∈ made, Follows σ S v a.store A x) ∧
+    ∀ x h, saved v x h → contentIn (evalAll σ v S) x = some h → Follows σ S v a.store A x
+
+/-- Carry a property of the bindings and temporaries alongside selection.
+Both conclusions use the same incoming valuation, even at a join. -/
+theorem acts_carry (laws : StateLaws σ) (P : State σ → SValuation → ArrivalAt σ → List String → Prop)
+    {S : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ}
+    {prior out : SValuation → Prop} (taken : ActsTaken σ S acts a b prior out) {made : List String}
+    (wS : S.WellFormed = true) (ok : ActsKept S made acts)
+    (stepP : ∀ pre act post, acts = pre ++ act :: post → StepAt P (S.applyAll pre) act)
+    (saved : SValuation → String → Held → Prop)
+    (here : ∀ v, prior v → CoversUnder σ S a v → Carrying S v a made saved ∧ P S v a made) :
+    ∀ w, out w → CoversUnder σ (S.applyAll acts) b w →
+      Carrying (S.applyAll acts) w b (madeAfter S made acts) (savedAfter S saved acts) ∧
+      P (S.applyAll acts) w b (madeAfter S made acts) := by
+  induction taken generalizing made saved with
+  | nil => exact here
+  | cons S act acts a a' b prior out _ rest ih =>
+    obtain ⟨formed, coded, kept, ok⟩ := ok
+    refine ih (saved := savedNext S saved act)
+      (perform_addsWF laws (wellFormed_iff.1 wS) act formed).2.wellFormed ok ?_ fun w from_ coverT => ?_
+    · intro pre x post eq
+      exact stepP (act :: pre) x post (congrArg (List.cons act) eq)
+    obtain ⟨v, batch, holds, cover, more⟩ := from_
+    have one : FromAct S act a a' (fun u => u = v) w := ⟨v, batch, rfl, cover, more⟩
+    obtain ⟨⟨A, al, follows, extra⟩, prop⟩ := here v holds cover
+    refine ⟨?_, stepP [] act acts rfl made wS formed coded kept a a' v w cover ⟨A, al, follows⟩ prop one coverT⟩
+    obtain ⟨u, same, _, contents, step⟩ := act_follows laws wS formed coded kept one coverT
+    change u = v at same
+    subst u
+    obtain ⟨B, alT, stay, makes, fresh⟩ := step A al follows
+    refine ⟨B, alT, next_follows follows stay makes, ?_⟩
+    intro x h savedHere content
+    rcases savedHere with ⟨gives, old, new⟩ | ⟨has, before⟩
+    · exact ⟨new, fresh gives x old new⟩
+    obtain ⟨was, spared⟩ := before v a a' one coverT
+    have earlier := (contents x has).symm.trans content
+    refine stay x has (fun g eq ev ends => ?_) (extra x h was earlier).2
+    obtain rfl := Option.some.inj (earlier.symm.trans eq)
+    exact spared ev ends
+
 /-- Carry a property of the bindings and temporaries alongside selection.
 Both conclusions use the same incoming valuation, even at a join. -/
 theorem acts_with (laws : StateLaws σ) (P : State σ → SValuation → ArrivalAt σ → List String → Prop)
@@ -253,21 +311,12 @@ theorem acts_with (laws : StateLaws σ) (P : State σ → SValuation → Arrival
     (here : ∀ v, prior v → CoversUnder σ S a v → Lasts σ S v a made ∧ P S v a made) :
     ∀ w, out w → CoversUnder σ (S.applyAll acts) b w →
       Lasts σ (S.applyAll acts) w b (madeAfter S made acts) ∧ P (S.applyAll acts) w b (madeAfter S made acts) := by
-  induction taken generalizing made with
-  | nil => exact here
-  | cons S act acts a a' b prior out _ rest ih =>
-    obtain ⟨formed, coded, kept, ok⟩ := ok
-    refine ih (perform_addsWF laws (wellFormed_iff.1 wS) act formed).2.wellFormed ok ?_ fun w from_ coverT => ?_
-    · intro pre x post eq
-      exact stepP (act :: pre) x post (congrArg (List.cons act) eq)
-    obtain ⟨v, batch, holds, cover, more⟩ := from_
-    have one : FromAct S act a a' (fun u => u = v) w := ⟨v, batch, rfl, cover, more⟩
-    obtain ⟨lasts, prop⟩ := here v holds cover
-    refine ⟨?_, stepP [] act acts rfl made wS formed coded kept a a' v w cover lasts prop one coverT⟩
-    obtain ⟨_, rfl, _, _, step⟩ := act_follows laws wS formed coded kept one coverT
-    obtain ⟨A, al, follows⟩ := lasts
-    obtain ⟨B, alT, stay, makes, _⟩ := step A al follows
-    exact ⟨B, alT, next_follows follows stay makes⟩
+  intro w hw cw
+  obtain ⟨⟨A, al, follows, _⟩, prop⟩ := acts_carry laws P taken wS ok stepP
+    (fun _ _ _ => False) (fun v hv cv => by
+      obtain ⟨⟨A, al, follows⟩, prop⟩ := here v hv cv
+      exact ⟨⟨A, al, follows, fun _ _ no => no.elim⟩, prop⟩) w hw cw
+  exact ⟨⟨A, al, follows⟩, prop⟩
 
 /-- Along the acts of an edge every reference that is not ended keeps its target, and those
 the acts make have one. -/
