@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.Closed
 import Whitefoot.DescribeProof.HeldCalls
 import Whitefoot.DescribeProof.Others.Proved
 import Whitefoot.DescribeProof.ResumedSlots
@@ -199,6 +200,8 @@ theorem part_unselected (h : DescribePremises w permits src env start received)
   cases eq
   exact ⟨_, _, rfl, off⟩
 
+-- One statement covers the four forms a statement can give a result.
+set_option maxHeartbeats 1000000 in
 /-- A result a statement declares, takes apart into its names, writes back at the
 place it updates, or leaves in its own slots. -/
 theorem statement_result (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
@@ -370,6 +373,7 @@ theorem statement_result (h : DescribePremises w permits src env start received)
     subst is
     have takes : first = [] := takes
     subst takes
+    rw [List.nil_append] at acted ⊢
     have places : dests = names.map (Place.binding g.act) := places
     subst places
     have original := caller_roots h.laws rootless before.wellFormed formed
@@ -395,7 +399,7 @@ theorem statement_result (h : DescribePremises w permits src env start received)
           obtain ⟨n, hn, rfl⟩ := List.mem_map.1 hp
           exact BoundRoots.returned_unreferred h free ex ready arrives row kept.ends (hidden n hn).reserved last sel))
       (fun x v get q mem n hn eq =>
-        (hidden n hn).reserved (((machine_plain h free reach).store (.binding g.act x) v get q member).named g.act _ eq))
+        (hidden n hn).reserved (((machine_plain h free reach).store (.binding g.act x) v get q mem).named g.act _ eq))
       each follow (fun out took v hv => by
         rw [back.own, act, point]
         rcases resumed with again | none_
