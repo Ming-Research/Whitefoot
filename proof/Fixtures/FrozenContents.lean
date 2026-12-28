@@ -1,3 +1,4 @@
+import Whitefoot.StateCode
 import Fixtures.Examples
 import Fixtures.Lowering
 import Whitefoot.OwnProofs.Common
@@ -205,5 +206,44 @@ private def slotTypes : Root → Option String
 #guard formedSelectors aliases slotBody (fun _ => 0) sharedSlots act atHead == [firstSlot]
 #guard formedSelectors aliases slotBody (fun _ => 1) sharedSlots act atHead ==
   [(Place.binding act "a").below (Layout.slotPath 1)]
+
+
+private def secondSlot := (Place.binding act "a").below (Layout.slotPath 1)
+private def slot (i : Sym) : Loc String := .path ⟨.binding "a", [.index "Links" i]⟩
+private def indexed : Holder String :=
+  { name := "r", targets := [.path ⟨.binding "a", [.index "Links" 0, .content]⟩] }
+private def slotCtx : Ctx String :=
+  { ctx with tc := aliases, body := slotBody, pr := fun _ q => q == .ne 0 1 }
+
+-- Replacing the other slot preserves the recorded dependency. Static
+-- separation also needs the inequality, lost at an opaque loop index.
+#guard (Held.ref (byte child) [firstSlot]).endedBy (.write firstSlot)
+#guard !(Held.ref (byte child) [firstSlot]).endedBy (.write secondSlot)
+#guard indexed.endedBy slotCtx (.write (slot 0))
+#guard !indexed.endedBy slotCtx (.write (slot 1))
+#guard rebound.endedBy slotCtx (.write (slot 1))
+#guard ({ rebound with targets := [.cover (wholeOf "a") (1, "r") [] { content := true }] }).endedBy
+  slotCtx (.write (slot 1))
+
+private def arrives (s : Store) (g : Holder String) (v : Valuation) :=
+  HeaderLayouts aliases ["r"] { holders := [g] } v s slotTypes act
+
+example : ¬ arrives sharedSlots rebound (fun _ => 1) := by
+  intro h
+  have hit := h rebound (by simp) rfl (by simp) ⟨fun _ => 0, by decide⟩
+  change holderLocated aliases (fun _ => 1) sharedSlots slotTypes act rebound = true at hit
+  exact absurd hit (by decide)
+
+private def retained : Holder String :=
+  { rebound with targets := [.cover atHead (1, "r") [] { content := true }] }
+private def hidden : Holder String :=
+  { rebound with targets := [.cover (wholeOf "a") (1, "r") [] { content := true }] }
+private def reboundStore := sharedSlots.setRoot (.binding act "r") (some (.ref (byte child) [secondSlot]))
+
+#guard [rebound, retained].all fun g =>
+  holderLocated aliases (fun _ => 0) sharedSlots slotTypes act g &&
+    !holderLocated aliases (fun _ => 1) sharedSlots slotTypes act g &&
+    holderLocated aliases (fun _ => 1) reboundStore slotTypes act g
+#guard holderLocated aliases (fun _ => 1) sharedSlots slotTypes act hidden
 
 end Probe.FrozenContents
