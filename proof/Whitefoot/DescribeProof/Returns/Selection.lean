@@ -228,6 +228,21 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
   rw [eq, h.reads.rows.source fn mem] at hop
   cases hop
 
+/-- Only return turns in the already executed prefix need a supplied
+entry. The current arrival and its return conclusions play no role. -/
+theorem earlier_entries {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)}
+    (entered : BeforeReads fun R src env start n _ => SuppliedEntered (R := R) src env start n)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
+    (others : OthersAndAtomic) (rows : RowTakesActs) (ways : EveryDescribed KeepsWays)
+    (refs : ReferencesSelect) (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior) :
+    ∀ n later, (n :: later) <:+ prior → SuppliedEntered (R := R) src env start n :=
+  fun n later before => entered covered formed typed others rows ways refs R w permits src env start received
+    h free n later (soFar_before so before)
+
 /-- Read the table equation at the turn that executes the return.
 The first store is the supplied activation's actual entry store. -/
 theorem supplied_table {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
@@ -235,9 +250,8 @@ theorem supplied_table {R : Reader} {w : Witness R} {permits : HostPermits} {src
     {prior later : List (Machine SourcePt)} {s : StrandId} {under : Strand SourcePt}
     {f : Frame SourcePt} {rs : List Owned}
     (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
-    (entered : EveryDescribed fun R src env start m _ => SuppliedEntered (R := R) src env start m)
+    (entry : SuppliedEntered (R := R) src env start n)
     (ret : FrameReturns R src prior s under n later f rs atEnd) (outside : ¬ R.InSource src f.point) :
     ∃ m₀ s₀ st₀ f₀ fn sig ty written,
       SuppliedRuns (R := R) src env start m₀ s₀ st₀ f₀ n s under f fn sig ty written ∧
@@ -245,7 +259,6 @@ theorem supplied_table {R : Reader} {w : Witness R} {permits : HostPermits} {src
         { name := sig.contract.result, root := .binding f.act sig.contract.result, held := .owned (packResults rs), ty }
         m₀.store atEnd.store = true := by
   have prev := soFar_before so ret.before
-  have entry := entered R w permits src env start received h free n later prev
   obtain ⟨live, y, found, _, pending, mode, stack⟩ := ret.ready
   obtain rfl := Option.some.inj (ret.running.symm.trans found)
   have runs : RunningFrom (R.code src) env (R.startOf src start) n s under f :=

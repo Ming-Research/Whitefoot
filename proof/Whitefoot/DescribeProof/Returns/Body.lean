@@ -90,20 +90,23 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     (edits : CallProof.KeptOutside (KeptRoot s under.holding k.act) D
       (a1.store.emptied ((Control.call entry passed dests resume).vacated store)) atEnd.store)
     (listed : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      (∀ x ∈ callWrites (R.setting src) info (st.applyAll before).canon,
+        ∃ t qs, chosenTargets (st.applyAll before) v x = [t] ∧
+          rowPlaces (R.setting src) (st.applyAll before) v a1.store x.1 t x.2 = some qs) →
       ListedAt D (st.applyAll before) info a1 v)
     (typed : ∀ a2, Restored R src (m :: prior) s made earlier g store events (.call entry passed dests resume)
       k.act D (st.applyAll before) info passed args a1 a2 atEnd →
       StoreTyped (R.setting src) (st.applyAll before) a2)
     (resolve : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ∀ x ∈ callWrites (R.setting src) info (st.applyAll before).canon,
-        ∀ e ∈ parameters k.act info passed, ∀ t ty,
+        ∀ w ∈ (R.setting src).rowWrites info.callee, info.actualWrite (st.applyAll before).canon w = some x →
+        ∀ e ∈ parameters k.act info passed, e.name = w.1 → ∀ t ty, (R.setting src).referent e.ty = some ty →
           chosenTargets (st.applyAll before) v x = [t] →
           targetAt (R.setting src) (st.applyAll before) v a1.store t e.held ty = true →
-          contentIn (evalAll (R.setting src) v (st.applyAll before))
-            ((st.applyAll before).rangeSource t.root x.1).ref = some e.held →
-          ((st.applyAll before).tyOf ((st.applyAll before).rangeSource t.root x.1).ref).bind
-            (R.setting src).referent = some ty →
-          ∃ qs, rowPlaces (R.setting src) (st.applyAll before) v a1.store x.1 t x.2 = some qs)
+          ∀ sig, R.SignatureOf src info.callee sig → ∀ p,
+          captureTyped (R.setting src) ty (sig.ranges.lookup e.name) a1.store p e.held = true →
+          ∀ actual, captureContents a1.store e.held = some actual → captureContents store e.held = some actual →
+          WriteParts (st.applyAll before) v a1.store x t e.held ty actual)
     (shown : ∀ a2, Restored R src (m :: prior) s made earlier g store events (.call entry passed dests resume)
       k.act D (st.applyAll before) info passed args a1 a2 atEnd →
       ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
@@ -132,7 +135,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
               (∀ path ∈ (R.setting src).layoutSupport storage c (.slot z), c.at? path = d.at? path) ∧
               WaysKept.LengthChange (R.setting src) atEnd.trace i
                 (p.below (u ++ (R.setting src).toRelSetting.slotPath storage n)) storage c d z)
-    (entered : EveryDescribed fun R src env start m _ => SuppliedEntered (R := R) src env start m)
+    (entered : ∀ n later, (n :: later) <:+ prior → SuppliedEntered (R := R) src env start n)
     (transfer : SuppliedTableTransfer) :
     ∃ a2, BodyKept R src (m :: prior) s made earlier g store events (.call entry passed dests resume) (st.applyAll before)
       info a1 args a2 (parameters k.act info passed) (bodyResult info k.act rs) atEnd k rs := by
@@ -144,6 +147,21 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   obtain ⟨accesses, well, folds, ⟨u, hu, cu⟩, sameComparison, initial⟩ :=
     selected_at_call h covered free so passes selects row at_ given values
   have formed := ClauseReads.continuation_formed (acceptedCodeFormed R src h.accepts h.reads) at_.into at_.state
+  have one : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      ∀ x ∈ callWrites (R.setting src) info (st.applyAll before).canon,
+      ∃ t qs, chosenTargets (st.applyAll before) v x = [t] ∧
+        rowPlaces (R.setting src) (st.applyAll before) v a1.store x.1 t x.2 = some qs := by
+    intro v hv cov x hx
+    obtain ⟨w, hw, act, e, he, name, r, ref, eq, t, ty, refers, tp, held, only, target, content, type⟩ :=
+      write_target well formed (values v hv cov) hx (initial v hv cov)
+    rw [eq] at held tp
+    obtain ⟨_, captured, same⟩ := gives.references v hv cov e.name r e.held e.ty ty ref held tp refers
+    obtain ⟨p, typedCapture⟩ := captured sig signature
+    obtain ⟨typedAt, actual, here, there⟩ := write_capture typedCapture same
+    have parts := resolve v hv cov x hx w hw act e he name t ty refers only target sig signature p typedAt
+      actual here there
+    obtain ⟨qs, resolved⟩ := parts.resolve only content type here
+    exact ⟨t, qs, only, resolved⟩
   have parents : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ∀ w ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
         KeptRoot s under.holding k.act w.2.root ∧
@@ -182,7 +200,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   obtain ⟨away, a2, restored⟩ := arrival (m := m) (made := made) (events := events) (g := g) (args := args)
     (st := st.applyAll before) (a1 := a1) (info := info) (entry := entry) (resume := resume) (passed := passed)
     (dests := dests) (store := store) ends running inside mutableRoot
-    ⟨u, hu, cu⟩ edits separate parents listed
+    ⟨u, hu, cu⟩ edits separate parents (fun v hv cov => listed v hv cov (one v hv cov))
   refine ⟨a2, ?_⟩
   have table : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ∀ op, (R.setting src).rowOp info.callee = some op →
@@ -192,7 +210,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     intro v hv cov op hop
     obtain ⟨y, n, later, _, _, ret, _⟩ := ends.returns
     obtain ⟨m₀, s₀, st₀, f₀, fn, sig, ty, written, inst, ran⟩ :=
-      supplied_table h free so entered ret (outside op hop)
+      supplied_table h so (entered n later ret.before) ret (outside op hop)
     exact transfer R w permits src env start received h free m prior so s f.readAct made earlier g strand store
       events entry passed dests resume row q before info after st inputs a1 args at_ given k rs atEnd ends
       y n later ret m₀ s₀ st₀ f₀ fn sig ty written inst ran v hv cov (values v hv cov) a2
@@ -225,16 +243,8 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     unfold callCompared
     rw [accesses]
     exact (sameComparison _).trans compared
-  have one : ∀ x ∈ callWrites (R.setting src) info (st.applyAll before).canon,
-      ∃ t qs, chosenTargets (st.applyAll before) v x = [t] ∧
-        rowPlaces (R.setting src) (st.applyAll before) v a1.store x.1 t x.2 = some qs := by
-    intro x hx
-    obtain ⟨e, he, t, ty, only, target, held, tp⟩ :=
-      write_target well formed (values v hv cov) hx (initial v hv cov)
-    obtain ⟨qs, places⟩ := resolve v hv cov x hx e he t ty only target held tp
-    exact ⟨t, qs, only, places⟩
   refine returned apart ready arrived row at_ hv cov (table v hv cov) (taken v hv cov)
-    checked one (shown_alike h.laws cov (CallWriteApart.formed_roots formed) (shown a2 restored v hv cov)) (typed a2 restored)
+    checked (one v hv cov) (shown_alike h.laws cov (CallWriteApart.formed_roots formed) (shown a2 restored v hv cov)) (typed a2 restored)
     (fun x ty z hz => (folds x ty z hz).1) ?_ available
   intro cl tag hc use mem
   refine selection (a := a1) (b := a2) (result := bodyResult info k.act rs) (value := packResults rs) rfl (initial v hv cov) ?_ hc mem (available cl tag hc use mem)

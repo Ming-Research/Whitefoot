@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.EntryArrivals
 import Whitefoot.StateCallsAgree
+import Whitefoot.StateProof.Untouched
 import Whitefoot.StateProof.CallWrites
 import Whitefoot.StateProof.Extend.Call
 
@@ -173,14 +174,17 @@ theorem write_target (well : st.WellFormed = true) (formed : info.formedIn st = 
     (args : ReturnArgs σ st info v params) (mem : x ∈ callWrites σ info st.canon)
     (source : ∀ e ∈ params, ∀ r ty, info.refs.lookup e.name = some r → σ.referent e.ty = some ty →
       SelectedSource σ st v s r e.held ty ∧ TargetKept σ st v r) :
-    ∃ e ∈ params, ∃ t ty, chosenTargets st v x = [t] ∧
+    ∃ w ∈ σ.rowWrites info.callee, info.actualWrite st.canon w = some x ∧
+      ∃ e ∈ params, e.name = w.1 ∧ ∃ r, info.refs.lookup e.name = some r ∧ x.1 = st.canon r ∧
+      ∃ t ty, σ.referent e.ty = some ty ∧ st.tyOf x.1 = some e.ty ∧
+      contentIn (evalAll σ v st) x.1 = some e.held ∧ chosenTargets st v x = [t] ∧
       targetAt σ st v s t e.held ty = true ∧
       contentIn (evalAll σ v st) (st.rangeSource t.root x.1).ref = some e.held ∧
       (st.tyOf (st.rangeSource t.root x.1).ref).bind σ.referent = some ty := by
-  obtain ⟨_, _, _, e, he, _, r, ty, ref, eq, refers, tp, held⟩ := write_argument formed args mem
+  obtain ⟨w, hw, actual, e, he, name, r, ty, ref, eq, refers, tp, held⟩ := write_argument formed args mem
   obtain ⟨t, only, at_⟩ := (source e he r ty ref refers).1
   have canon := Growing.canon_of_has well (has_of_tyOf tp)
-  refine ⟨e, he, t, ty, ?_, at_, ?_, ?_⟩
+  refine ⟨w, hw, actual, e, he, name, r, ref, eq, t, ty, refers, tp, held, ?_, at_, ?_, ?_⟩
   · rw [eq] at canon
     unfold chosenTargets
     rw [eq, CallReads.targetsOf_canon canon]
@@ -190,6 +194,22 @@ theorem write_target (well : st.WellFormed = true) (formed : info.formedIn st = 
   · change (st.tyOf (st.canon x.1)).bind σ.referent = _
     rw [canon, tp]
     exact refers
+
+/-- Passing a reference preserves the complete capture, including
+the projection of an empty range. -/
+theorem write_capture {before : Store} {h : Held} {ty : σ.Ty} {mode : Option RangeMode} {p : Place}
+    (typed : captureTyped σ ty mode before p h = true)
+    (same : ∀ q ∈ heldPlaces h, s.get? q = before.get? q) :
+    captureTyped σ ty mode s p h = true ∧
+      ∃ a, captureContents s h = some a ∧ captureContents before h = some a := by
+  refine ⟨EntryFrame.captured_agree (fun q hq => (same q hq).symm) typed, ?_⟩
+  rw [captureContents_agree h same]
+  cases h with
+  | ref q ks =>
+    obtain ⟨a, found⟩ := EntryFrame.captured_present typed q (List.mem_singleton.mpr rfl)
+    exact ⟨a, by simp [captureContents, ownedAt, found], by simp [captureContents, ownedAt, found]⟩
+  | range => exact ⟨_, rfl, rfl⟩
+  | _ => cases typed
 
 /-- Transfer the room for the last slot from the physical aggregate to
 the version. There need not yet be a value in the slot. -/
@@ -254,5 +274,39 @@ theorem resolve_write {t : RefTarget} {h : Held} {ty : σ.Ty} {w stored target :
   refine Option.bind_eq_some_iff.mpr ⟨(), checked places.2, ?_⟩
   refine Option.bind_eq_some_iff.mpr ⟨(), checked ok, ?_⟩
   exact Option.bind_eq_some_iff.mpr ⟨(), checked within, rfl⟩
+
+/-- The physical capture is already known. It remains to compare
+the row on that value to the row on the selected part of the version. -/
+def WriteParts (st : State σ) (v : SValuation) (s : Store) (x : String × RowRegion)
+    (t : RefTarget) (h : Held) (ty : σ.Ty) (actual : Owned) : Prop :=
+  let memo := evalAll σ v st
+  let parent := (st.projectionOf t.root).bind (contentIn memo)
+  let src := st.rangeSource t.root x.1
+  let idx := fun y => ((x.2.positions.map fun z => (z, contentIndex memo z)).lookup y).join
+  ∃ w stored target ps,
+    (st.rootVer t.root).bind (contentValue memo) = some w ∧
+    src.stored (v.place t.root) parent s = some stored ∧
+    src.selected (v.place t.root) parent h w = some target ∧
+    x.2.places σ idx ty h (some actual) = some ps ∧
+    x.2.places σ idx ty h (some target) = some ps ∧
+    ((st.writeSource (st.locationsOf t) t.root x.1).locs ≠ [] → heldWithin σ st v t x.1 = true) ∧
+    ∀ z ∈ ps, ∃ q, pathOf st v t.root x.1 z = some q ∧ StateProof.CallWrites.Takes stored stored q ∧
+      ∀ y : Path, y <+: q → y ≠ q → shapeAt (some w) y = shapeAt (some stored) y
+
+theorem WriteParts.resolve {t : RefTarget} {h : Held} {ty : σ.Ty} {actual : Owned}
+    (parts : WriteParts st v s x t h ty actual)
+    (only : chosenTargets st v x = [t])
+    (held : contentIn (evalAll σ v st) (st.rangeSource t.root x.1).ref = some h)
+    (type : (st.tyOf (st.rangeSource t.root x.1).ref).bind σ.referent = some ty)
+    (captured : captureContents s h = some actual) :
+    ∃ ps, rowPlaces σ st v s x.1 t x.2 = some ps := by
+  obtain ⟨w, stored, target, ps, ver, data, sel, physical, symbolic, within, room⟩ := parts
+  refine ⟨ps, resolve_write only held type ver data sel ⟨?_, symbolic⟩ ?_ room⟩
+  · rw [captured]
+    exact physical
+  by_cases empty : (st.writeSource (st.locationsOf t) t.root x.1).locs = []
+  · obtain ⟨root, found, _⟩ := Option.bind_eq_some_iff.mp ver
+    simp only [heldWithin, found, Option.any_some, RangeSource.within, empty, List.isEmpty_nil, Bool.true_or]
+  exact within empty
 
 end Kernel.DescribeProof.Returns
