@@ -468,7 +468,7 @@ def arrayCall (text : String) (reading : (tree : Tree) → SourceStateParams (tr
 
 def mismatched (a : ArrayCall) := !a.actualArray && !a.same && !a.formed && a.rejected
 
-#eval expectRun "first.run in both readings" (fun (a, b) =>
+#eval expectRun "first.run in both readings" (fun ((a, b) : ArrayCall × ArrayCall) =>
     a.point == b.point && mismatched a && b.actualArray && b.same && b.formed && !b.rejected)
   (do return (← arrayCall arrayFormal tracedParams, ← arrayCall arrayFormal arrayReading))
 
@@ -476,7 +476,7 @@ def unrelated := program (pairDecl ++ seeDecl ++
   "fn first(run: &Array<u64, 2>) -> made: u64 pure {\n  return 4_u64;\n}\n\n")
   [cells, "  let a = first(run: &v[1_u64..3_u64]);", pair, "  let b = see(slot: &s);", "  let e = a;"]
 
-#eval expectRun "unrelated error at see" (fun errors => errors.any (·.startsWith "call see at main"))
+#eval expectRun "unrelated error at see" (fun (errors : List String) => errors.any (·.startsWith "call see at main"))
   (formation DeclaredPlaces.params unrelated "first" "run" arrayReading)
 #eval expectRun "trial: an unrelated error should suffice" mismatched (arrayCall unrelated arrayReading)
 
