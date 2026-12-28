@@ -428,6 +428,20 @@ def filled : Held := held 2 0 [some 7, some 8]
 #guard pairsApart false (realization true 0 2) (machine filled) (site "w" "w") (callee row)
 #guard !pairsApart true (realization true 0 2) (machine filled) (site "w" "w") (callee row)
 
+/-- The callee sees the same window through both entry references. -/
+def enteredStore : Store :=
+  storeOf [("w", filled), (entryName "a", .ref (pl "w")), (entryName "b", .ref (pl "w"))]
+
+def leftPath : RPlace FTy := ⟨.refParam "a", [stepOf (.index "i")]⟩
+def rightPath : RPlace FTy := ⟨.refParam "b", [stepOf (.index "j")]⟩
+def offsetsAtEntry : Valuation := (realization true 0 2).val (machine filled) frame
+
+#guard ((answers true).withRow (callee row)).pr (.apart leftPath rightPath)
+#guard leftPath.heldAt (answers true).tc offsetsAtEntry enteredStore act0
+#guard !rightPath.heldAt (answers true).tc offsetsAtEntry enteredStore act0
+-- The row's separation concerns positions that stand. Here j is past the end.
+#guard (Query.apart leftPath rightPath).holds (answers true).tc offsetsAtEntry enteredStore act0
+
 theorem views : CallViewsAgree "grow" (sig reads writes) typeOf (callee row) where
   params := by decide +kernel
   modes := by decide +kernel
