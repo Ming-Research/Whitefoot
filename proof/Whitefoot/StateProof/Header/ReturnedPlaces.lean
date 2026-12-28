@@ -49,6 +49,11 @@ theorem ShapesAbove.ancestor (h : ShapesAbove o y q) (st : Stands (some o) q)
       (show SameHeader (.agg hp t ps) v from shape_parts shape.symm)
     exact ⟨k, t, ys, rfl, len ▸ lt, rfl⟩
 
+theorem ShapesAbove.tags (h : ShapesAbove o y q) (st : Stands (some o) q) : TagsKept (some o) (some y) q := by
+  intro r i s eq
+  obtain ⟨_, _, _, _, _, tag⟩ := h.ancestor st eq
+  exact tag
+
 /-- A location names the place still where the shapes above it are kept. -/
 theorem NamedPlaces.Named.of_above {l : HeaderLoc} {projected : Bool} {ty el : σ.Ty} {T : SPath}
     (n : Named σ l projected o ty T el q) (h : ShapesAbove o y q) :
@@ -57,11 +62,7 @@ theorem NamedPlaces.Named.of_above {l : HeaderLoc} {projected : Bool} {ty el : �
     intro r i s eq
     obtain ⟨hp, t, ps, found, lt, _⟩ := h.ancestor n.stands eq
     exact ⟨hp, t, ps, found, lt⟩
-  have tags : TagsKept (some o) (some y) q := by
-    intro r i s eq
-    obtain ⟨_, _, _, _, _, tag⟩ := h.ancestor n.stands eq
-    exact tag
-  exact ⟨wild_kept _ tags st n.along, st⟩
+  exact ⟨wild_kept _ (h.tags n.stands) st n.along, st⟩
 
 theorem NamedPlaces.Named.of_shapes {l : HeaderLoc} {projected : Bool} {ty el : σ.Ty} {T : SPath}
     (n : Named σ l projected o ty T el q) (h : ShapesOn o y q) :
@@ -98,8 +99,21 @@ theorem NamesHeld.written {input old new : Option Held} {Q : Path → Prop}
     (became : Became Q Q input new old) :
     NamesHeld σ locs root projection base parent ty refTy g (ownedOf new :: cs) := by
   intro p hp
-  obtain ⟨d, hd, hr, mode, r, T, u, el, path, hty, type, all⟩ := n p hp
-  refine ⟨d, hd, hr, mode, r, T, u, el, path, hty, type, fun c hc => ?_⟩
+  obtain ⟨d, hd, hr, mode, r, T, u, el, path, hty, type, agree, all⟩ := n p hp
+  have from_ : ∃ d ∈ cs, TagsKept d (ownedOf new) r := by
+    rcases became with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨w, z, m, rfl, returned, rfl, mixed, due⟩
+    · exact ⟨_, before, .refl _ _⟩
+    · exact ⟨_, post, .refl _ _⟩
+    · rcases call_shapes mixed due r with same | same
+      · obtain ⟨_, eq, named⟩ := all _ before
+        cases eq
+        exact ⟨_, before, same.above.tags named.stands⟩
+      · rw [returned] at post
+        obtain ⟨_, eq, named⟩ := all _ post
+        cases eq
+        exact ⟨_, post, same.above.tags named.stands⟩
+  obtain ⟨_, mem, tags⟩ := from_
+  refine ⟨d, hd, hr, mode, r, T, u, el, path, hty, type, agree.cons mem tags, fun c hc => ?_⟩
   rcases List.mem_cons.1 hc with rfl | h
   · rcases became with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨w, z, m, rfl, returned, rfl, mixed, due⟩
     · exact all _ before

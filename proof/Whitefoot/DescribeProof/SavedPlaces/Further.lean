@@ -101,18 +101,6 @@ theorem counter_plain (formed : h.formedIn E nexts = true) {b : Counted} (hb : h
   | some d =>
     exact ((Extend.headerOk_of formed).binder b hb (b.root, d) (known_of_formal hf) rfl).elim
 
-/-- Only a formal with a nonempty row and a listed measure can
-require agreement of slot kinds and tags at a growth. -/
-def GrowthAt (E I : State σ) (h : HeaderInfo) (a : ArrivalAt σ) (v : SValuation) : Prop :=
-  ∀ r old ty, E.rootVer r = some old → E.tyOf old = some ty → h.takesPart r = true →
-    ∀ d, I.formal? r = some d → d.rows ≠ [] → (∃ c ∈ h.placesOf r, c.word ≠ none) →
-    ∀ x g, NamedReference I v a x r g (I.allLocations x) → ∀ p ∈ heldPlaces g, ∀ q,
-    RangeSource.versionPath ⟨r, "", E.projectionOf r, []⟩ (v.place r)
-      ((E.projectionOf r).bind (contentIn (evalAll σ v I))) p = some q →
-    ∀ o u, contentValue (evalAll σ v E) old = some o → rootContent I a r = some (.owned u) →
-      NamedPlaces.GrowthFits (namedAt σ (h.placesOf r) (E.projectionOf r).isSome ty)
-        (roomsAt σ (h.placesOf r) (E.projectionOf r).isSome ty) o u q
-
 theorem named_base (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.WellFormed = true)
     (formed : h.formedIn E nexts = true) (next : I ∈ nexts) (cover : CoversUnder σ I a v)
     {root x ev bv : String} {g : Held} {locs : List HeaderLoc} {p : Place}
@@ -138,9 +126,9 @@ a previously covered header. Its version is then supplied by coverage.
 A formal uses the same comparison on both kinds of visit. -/
 theorem next_named (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.WellFormed = true)
     (formed : h.formedIn E nexts = true) (kept : h.keptByNexts E nexts = true) (next : I ∈ nexts)
-    (cover : CoversUnder σ I a v) (inputs : HeaderInputs σ E h a v w) (growth : GrowthAt E I h a v)
+    (cover : CoversUnder σ I a v) (inputs : HeaderInputs σ E h a v w)
     {root x ev : String} {g : Held} {locs : List HeaderLoc} {z : Option Owned}
-    (first : E.rootVer root = some ev) (subset : locs ⊆ I.allLocations x)
+    (first : E.rootVer root = some ev)
     (ref : NamedReference I v a x root g locs)
     (ordinary : ∀ bv, (headerSummaries E h).rootVer root = some bv → E.formal? root = none →
       h.summaries.any (·.1 == root) = false → z = ownedOf (rootContent I a root))
@@ -160,8 +148,6 @@ theorem next_named (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.Well
   have eq : ver = now := Option.some.inj (at_.symm.trans last)
   subst ver
   have ip := projection_known wf wi ((headerParts_of laws formed).known I next) root
-  have original : NamedReference I v a x root g (I.allLocations x) :=
-    ⟨now, last, named.weaken subset (fun _ hm => hm)⟩
   rw [ip, current] at named
   rw [ip, first, Option.bind_some, typed]
   cases formal : E.formal? root with
@@ -178,25 +164,13 @@ theorem next_named (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.Well
     rcases next_value laws wf wi formed next inputs first typed unsummed away base summed with whole | ⟨part, made⟩
     · rw [whole]
       exact named.weaken (fun _ hm => hm) (by simp)
-    have hd := (formal_known wf wi ((headerParts_of laws formed).known I next) root).trans formal
-    refine partial_held laws wf wi formed kept next cover part first last typed ?_ named made
-    by_cases measure : ∃ c ∈ h.placesOf root, c.word ≠ none
-    · have nonempty : (h.placesOf root).isEmpty = false := by
-        obtain ⟨c, hc, _⟩ := measure
-        cases he : (h.placesOf root).isEmpty with
-        | false => rfl
-        | true => rw [List.isEmpty_iff.1 he] at hc; cases hc
-      have rows := (backedge_listed kept next part first last).2.1 nonempty d formal
-      exact growth root ev ty first typed part d hd rows measure x g original
-    intro _ _ q _ o u _ _
-    exact NamedPlaces.GrowthFits.noMeasures
-      (fun c hc => Classical.byContradiction fun ne => measure ⟨c, hc, ne⟩) o u q
+    exact partial_held laws wf wi formed kept next cover part first last typed named made
 
 theorem further_placed (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.WellFormed = true)
     (formed : h.formedIn E nexts = true) (kept : h.keptByNexts E nexts = true) (next : I ∈ nexts)
     (empty : NoSuffix h) (describes : h.describesInput I = true) (cover : CoversUnder σ I a v)
     {a0 : ArrivalAt σ} {v0 : SValuation} (from_ : FromFirst E h a0 v0 a v)
-    (n : PlacesNamed I v a) (growth : GrowthAt E I h a v) : HeaderPlaced σ E I h v a := by
+    (n : PlacesNamed I v a) : HeaderPlaced σ E I h v a := by
   apply placed_of_named laws wf wi formed empty describes (next_types laws formed next) n
   rintro x root g ⟨ev, first⟩ ref
   obtain ⟨ty, typed⟩ := HeaderInvariants.root_typed (Extend.wellFormed_iff.1 wf) first
@@ -221,8 +195,7 @@ theorem further_placed (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.
       exact (FormsProof.content_carried wf ext.2.1 ext.1.1.1 inputs.1 known).trans
         (content_cases v wf wi (backedge_nodes laws kept next) (.inl known)).symm
   have place : w.place = v.place := inputs.2.2.1.trans cover.2.1.symm
-  have moved := next_named laws wf wi formed kept next cover inputs growth first
-    (fun _ h => h) ref
+  have moved := next_named laws wf wi formed kept next cover inputs first ref
     (z := contentValue (evalAll σ w (headerSummaries E h)) bv)
     (fun other found formal unsummed => by
       have eq := Option.some.inj (summed.symm.trans found)

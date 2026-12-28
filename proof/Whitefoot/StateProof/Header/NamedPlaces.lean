@@ -115,6 +115,61 @@ theorem TagsFrom.here {a b c : Option Owned} {i : Nat} {q : Path} (m : TagsFrom 
   have at_ := m [] i q rfl
   cases a <;> cases b <;> cases c <;> exact at_
 
+/-- The tag at each proper prefix, including the root for a nonempty path. -/
+def TagsKept (a b : Option Owned) (q : Path) : Prop :=
+  ∀ r i s, q = r ++ i :: s →
+    (b.bind (·.at? r)).bind Owned.tag? = (a.bind (·.at? r)).bind Owned.tag?
+
+theorem TagsKept.refl (a : Option Owned) (q : Path) : TagsKept a a q := fun _ _ _ _ => rfl
+
+theorem TagsKept.symm {a b : Option Owned} {q : Path} (h : TagsKept a b q) : TagsKept b a q :=
+  fun r i s eq => (h r i s eq).symm
+
+theorem TagsKept.trans {a b c : Option Owned} {q : Path} (h : TagsKept a b q) (h' : TagsKept b c q) :
+    TagsKept a c q :=
+  fun r i s eq => (h' r i s eq).trans (h r i s eq)
+
+theorem TagsKept.part {hp k : Bool} {t u i : Nat} {ys xs : Parts} {q : Path}
+    (h : TagsKept (some (.agg hp t ys)) (some (.agg k u xs)) (i :: q)) :
+    TagsKept (ys.get? i).join (xs.get? i).join q := by
+  intro r j s eq
+  have at_ := h (i :: r) j s (by rw [eq]; rfl)
+  simp only [Option.bind_some] at at_
+  rw [at_cons, at_part, at_cons, at_part] at at_
+  exact at_
+
+/-- A content whose tags come from two that agree with a third agrees with it. -/
+theorem TagsFrom.agree {a b c d : Option Owned} {q : Path} (m : TagsFrom a b c q) (ha : TagsKept d a q)
+    (hb : TagsKept d b q) : TagsKept d c q :=
+  fun r i s eq => (m r i s eq).elim (fun e => e.trans (ha r i s eq)) fun e => e.trans (hb r i s eq)
+
+/-- All the contents have the same tags above the place. -/
+def TagsAgree (cs : List (Option Owned)) (q : Path) : Prop :=
+  ∀ c ∈ cs, ∀ d ∈ cs, TagsKept c d q
+
+theorem TagsAgree.nil (cs : List (Option Owned)) : TagsAgree cs [] := by
+  intro _ _ _ _ r i s eq
+  cases r <;> cases eq
+
+theorem TagsAgree.same {cs : List (Option Owned)} {c : Option Owned} (h : ∀ d ∈ cs, d = c) (q : Path) :
+    TagsAgree cs q := by
+  intro x hx y hy
+  rw [h x hx, h y hy]
+  exact .refl _ _
+
+theorem TagsAgree.mono {cs ds : List (Option Owned)} {q : Path} (h : TagsAgree cs q) (sub : ds ⊆ cs) :
+    TagsAgree ds q := fun c hc d hd => h c (sub hc) d (sub hd)
+
+theorem TagsAgree.cons {cs : List (Option Owned)} {c d : Option Owned} {q : Path} (h : TagsAgree cs q)
+    (hd : d ∈ cs) (same : TagsKept d c q) : TagsAgree (c :: cs) q := by
+  have each : ∀ e ∈ c :: cs, TagsKept d e q := by
+    intro e he
+    rcases List.mem_cons.1 he with eq | he
+    · rw [eq]
+      exact same
+    · exact h d hd e he
+  exact fun x hx y hy => (each x hx).symm.trans (each y hy)
+
 theorem tags_mixed {a b c : Option Owned} (m : OMix a b c) (q : Path) : TagsFrom a b c q := by
   intro r _ _ _
   rcases omix_at m r with e | e | ⟨u, v, w, ha, hb, hc, mix⟩

@@ -208,7 +208,7 @@ theorem form_names (laws : StateLaws σ) (params : FormalTypes S) (name root : S
   obtain rfl := laws.same_ty _ _ same
   have hty : S.tyOf ver = some baseTy := tyOf_of_node? hnode
   have typed : pathTy σ baseTy (path.canonical S.canon) = some s := by rw [pathTy_canonical]; exact hs
-  obtain ⟨_, _, valid, extent_, _⟩ := id taken
+  obtain ⟨_, _, valid, extent_, _, _, tagged⟩ := id taken
   let tg : RefTarget := ⟨[], root, ver, path.canonical S.canon, .plain, S.projectionOf root, none⟩
   have added := formRef_added laws wf' (fresh_name fresh) pathOk (extent := extent) (fun e eq => by
     subst eq
@@ -230,7 +230,8 @@ theorem form_names (laws : StateLaws σ) (params : FormalTypes S) (name root : S
   have place : v.place root = some p := by rw [cover.2.1]; exact at_
   have value : S.projectionOf root = none → ∃ y, contentValue (evalAll σ v S) ver = some y := fun none_ =>
     given_value (t := tg) rfl none_ place hty given
-  obtain ⟨z, ks, rfl, walked⟩ : ∃ z ks, g = .ref z ks ∧ ∃ q1,
+  obtain ⟨z, ks, rfl, led, walked⟩ : ∃ z ks, g = .ref z ks ∧
+      (S.formal? root = none ∨ placeUnder σ S v root path = some z) ∧ ∃ q1,
       LandsFrom (S.projectionOf root) (v.place root) ((S.projectionOf root).bind (contentIn (evalAll σ v S))) z q1 ∧
         ∀ c ∈ [contentValue (evalAll σ v S) ver, ownedOf (rootContent S a root)],
           ∃ y, c = some y ∧
@@ -243,7 +244,7 @@ theorem form_names (laws : StateLaws σ) (params : FormalTypes S) (name root : S
         rw [formal]
         rfl
       obtain ⟨z, ks, eq, ⟨x, get⟩, sel⟩ := given_ordinary (t := tg) cover rfl formal proj hr at_ hty given
-      exact ⟨z, ks, eq, direct_walk laws wf cover was.captured hr hty (.inl ⟨proj, p, ks, place, rfl⟩)
+      exact ⟨z, ks, eq, .inl rfl, direct_walk laws wf cover was.captured hr hty (.inl ⟨proj, p, ks, place, rfl⟩)
         (.inl (ordinary_content cover hr formal)) (sel ks)
         ⟨x, ownedAt_some get, OwnWriteTyped.held_typed cover (mem_of_lookup _ hr) formal at_ hty _ get⟩ value typed⟩
     | some d =>
@@ -268,12 +269,20 @@ theorem form_names (laws : StateLaws σ) (params : FormalTypes S) (name root : S
       obtain ⟨ks, eq⟩ := given_place (t := tg) wf rfl rfl hr under given
       obtain ⟨g1, captured, there⟩ := typed_capture wf cover al params was.typed.1 hr formal hty valid kept
       simp only [formalPlace, formal, hr, hty, captured, Option.bind_eq_bind, Option.bind_some] at form
-      exact ⟨z, ks, eq, direct_walk laws wf cover was.captured hr hty (formal_starts cover was.captured hr formal captured)
+      exact ⟨z, ks, eq, .inr under, direct_walk laws wf cover was.captured hr hty (formal_starts cover was.captured hr formal captured)
         (.inr under) form there value typed⟩
   obtain ⟨q1, lands, walk⟩ := walked
+  have tags : tagsAlike σ S v a root (some (.ref z [])) = true := by
+    rcases led with none_ | under
+    · unfold tagsAlike
+      rw [none_]
+      rfl
+    · rw [under] at tagged
+      exact tagged
   refine NamedReference.after wf wt q output.1 (after.2.1.trans cover.2.1.symm) (root := root) hr ?_
   rw [hty, tyOf_of_mem (wf_parts wt).1 mem]
-  refine NamesHeld.direct (t := tg) (q := q1) (el := s) ?_ refers (capture_apart laws cover hr) lands walk
+  refine NamesHeld.direct (t := tg) (q := q1) (el := s) ?_ refers (capture_apart laws cover hr) lands
+    (tags_alike laws cover hr tags List.mem_cons_self lands) walk
   have loc := locations_direct wt (has_of_mem mem) (t := tg) (by
     rw [ReadKey.targetsOf_node wt mem]
     exact List.mem_cons_self) rfl (fun _ eq => by cases eq)

@@ -22,10 +22,10 @@ theorem covered_reference (laws : StateLaws σ) (derives : State σ → Obligati
     (wf : E.WellFormed = true) (wi : I.WellFormed = true)
     (formed : h.formedIn E nexts = true)
     (cover : CoversUnder σ I a v) (inputs : HeaderInputs σ E h a v w)
-    (visit : I = E ∨ (h.keptByNexts E nexts = true ∧ I ∈ nexts ∧ GrowthAt E I h a v))
+    (visit : I = E ∨ (h.keptByNexts E nexts = true ∧ I ∈ nexts))
     (after : CoversUnder σ (header σ derives E h).readMeasures a w)
     {root x y ev : String} {g : Held} {locs : List HeaderLoc}
-    (first : E.rootVer root = some ev) (subset : locs ⊆ I.allLocations x)
+    (first : E.rootVer root = some ev)
     (type : (header σ derives E h).readMeasures.tyOf y = I.tyOf x)
     (ref : NamedReference I v a x root g locs) :
     NamedReference (header σ derives E h).readMeasures w a y root g locs := by
@@ -33,7 +33,7 @@ theorem covered_reference (laws : StateLaws σ) (derives : State σ → Obligati
   have made := FormsProof.header_made laws derives wf formed
   have reads := ClauseReads.headerReads laws derives wf formed
   have known : I.known = E.known ∧ ∀ k ∈ E.nodes, k ∈ I.nodes := by
-    rcases visit with rfl | ⟨kept, next, _⟩
+    rcases visit with rfl | ⟨kept, next⟩
     · exact ⟨rfl, fun _ h => h⟩
     exact ⟨(headerParts_of laws formed).known I next, backedge_nodes laws kept next⟩
   obtain ⟨ty, typed⟩ := HeaderInvariants.root_typed (wellFormed_iff.1 wf) first
@@ -70,7 +70,7 @@ theorem covered_reference (laws : StateLaws σ) (derives : State σ → Obligati
         (wf_rootVer reads.wfs (root, z) (mem_of_lookup _ found))))]
   refine ⟨z, ver, ?_⟩
   rw [type, zt, proj, parent, store, inputs.2.2.1.trans cover.2.1.symm]
-  rcases visit with entry | ⟨kept, next, growth⟩
+  rcases visit with entry | ⟨kept, next⟩
   · subst I
     obtain ⟨old, found, names⟩ := ref
     have eq := Option.some.inj (found.symm.trans first)
@@ -100,7 +100,7 @@ theorem covered_reference (laws : StateLaws σ) (derives : State σ → Obligati
       rcases List.mem_cons.1 hc with eq | tail
       · exact List.mem_cons.2 (.inl eq)
       exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ tail)
-  · have moved := next_named laws wf wi formed kept next cover inputs growth first subset ref
+  · have moved := next_named laws wf wi formed kept next cover inputs first ref
       (z := contentValue (evalAll σ w T) z)
       (fun _ _ ordinary _ => (ordinary_content after ver (same.trans ordinary)).trans (congrArg ownedOf store))
       shared_value
@@ -113,7 +113,7 @@ theorem covered_unchanged (laws : StateLaws σ) (derives : State σ → Obligati
     (A : ClauseReads.Arrived E I h) (formed : h.formedIn E nexts = true)
     (retained : I = E ∨ h.keptBy E I = true)
     (cover : CoversUnder σ I a v) (inputs : HeaderInputs σ E h a v w)
-    (visit : I = E ∨ (h.keptByNexts E nexts = true ∧ I ∈ nexts ∧ GrowthAt E I h a v))
+    (visit : I = E ∨ (h.keptByNexts E nexts = true ∧ I ∈ nexts))
     (after : CoversUnder σ (header σ derives E h).readMeasures a w)
     (named : PlacesNamed I v a)
     {r x : String} {ty el : σ.Ty} {p : Place} {t : RefTarget} {g : Held}
@@ -149,7 +149,6 @@ theorem covered_unchanged (laws : StateLaws σ) (derives : State σ → Obligati
   obtain ⟨ev, first⟩ := roots t among k hk
   rw [Locations.locations_in t A.wE made.wf made.enters has, ← Locations.locations_in t A.wE A.wI A.sub has]
   exact covered_reference laws derives A.wE A.wI formed cover inputs visit after first
-    (Locations.target_all A.wI (has_of_isVer (wf_rootVer A.wI (r, x) old)) t)
     ((tyOf_cases A.wE made.wf made.enters (.inl has)).trans
       (tyOf_cases A.wE A.wI A.sub (.inl has)).symm) ⟨k, hk, names⟩
 
@@ -162,7 +161,7 @@ theorem covered_header (laws : StateLaws σ) (derives : State σ → Obligation 
     (empty : NoSuffix h) (described : h.describesInput I = true)
     (retained : I = E ∨ h.keptBy E I = true)
     (cover : CoversUnder σ I a v) (inputs : HeaderInputs σ E h a v w)
-    (visit : I = E ∨ (h.keptByNexts E nexts = true ∧ I ∈ nexts ∧ GrowthAt E I h a v))
+    (visit : I = E ∨ (h.keptByNexts E nexts = true ∧ I ∈ nexts))
     (from_ : SummaryFrom σ E I h v w a)
     (after : CoversUnder σ (header σ derives E h).readMeasures a w)
     {P : Place → σ.Ty → Prop} (alive : HeldReferences.Alive σ I v a P)
@@ -225,7 +224,7 @@ theorem covered_header (laws : StateLaws σ) (derives : State σ → Obligation 
     obtain ⟨ev, first⟩ := ok.located r ls hr l hl
     have hy' := has_of_isVer (wf_rootVer A.wI (r, y) member)
     obtain ⟨z, ver, moved⟩ := covered_reference laws derives A.wE A.wI formed cover inputs visit after
-      first (x := y) (locs := I.allLocations y) (fun _ h => h) (eq.trans (typed.trans yt.symm))
+      first (x := y) (locs := I.allLocations y) (eq.trans (typed.trans yt.symm))
       (g := g) ⟨k, hk, names.weaken (Locations.target_all A.wI hy' tg) (fun _ h => h)⟩
     exact ⟨z, ver, moved.summary ok described hr hl hy (empty r ls hr l hl) made.wf
       (has_of_isVer (wf_rootVer made.wf (r, x) mem)) hit.1⟩

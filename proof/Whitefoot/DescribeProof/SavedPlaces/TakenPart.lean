@@ -242,7 +242,7 @@ theorem refPart_names (laws : StateLaws σ) (name ref : String) (path : SPath) (
     rw [addValue_new_nodes _ _ _ _ (fresh_name fresh).new]
     exact List.mem_cons_self
   have node := node?_of_mem (wf_parts wt).1 mem
-  obtain ⟨_, _, valid, tg, p, one, through, _⟩ := id taken
+  obtain ⟨_, _, valid, tg, p, one, through, _, tagged⟩ := id taken
   have source := was.named.divided laws wf kept lasts (ref := ref) rfl valid
   obtain ⟨A, al, follows⟩ := lasts
   have tracked := HeldReferences.divided laws wf kept cover al (fun x hx => (follows x hx).2) (ref := ref) rfl
@@ -293,7 +293,7 @@ theorem refPart_names (laws : StateLaws σ) (name ref : String) (path : SPath) (
   rw [root, eq]
   refine NamedReference.after wf wt q output.1 (after.2.1.trans cover.2.1.symm) ver ?_
   refine NamesHeld.child (way := path.canonical S.canon) (rest := rest) (e := s) ?_ names mem0 ?_ (capture_apart laws cover ver)
-    ?_ ?_
+    ?_ ?_ fun q1 lands => tags_alike laws cover ver tagged List.mem_cons_self (by rw [eq]; exact lands.append r)
   · intro d hd eq
     have hd : d ∈ (S.perform (.refPart name ref path ty)).locationsOf u (S.canon ref) := by
       rw [Locations.locations_in u wf wt q.adds.nodes hasC]

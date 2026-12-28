@@ -64,11 +64,11 @@ theorem NamesHeld.summary {B : State σ} {nexts : List (State σ)} {ls : List He
     (n : NamesHeld σ (I.allLocations ver) l.root projection base parent ty refTy g cs) :
     NamesHeld σ (S.locationsOf (h.target B r l) x) l.root projection base parent ty refTy g cs := by
   intro p hp
-  obtain ⟨d, hd, root, mode, q, T, t, el, path, typed, ref, all⟩ := n p hp
+  obtain ⟨d, hd, root, mode, q, T, t, el, path, typed, ref, tags, all⟩ := n p hp
   obtain ⟨same, U, eq⟩ := trail_of_takes (takes_location ok describes hr hl hv hd root) empty T
   obtain ⟨f, hf, fr, fm, wild⟩ := summary_location wf hx ht U
   have modes := fm.trans same
-  refine ⟨f, hf, fr, by rw [modes]; exact mode, q, U, t, el, path, typed, ref, ?_⟩
+  refine ⟨f, hf, fr, by rw [modes]; exact mode, q, U, t, el, path, typed, ref, tags, ?_⟩
   intro c hc
   obtain ⟨w, value, named⟩ := all c hc
   exact ⟨w, value, by rw [wild, eq]; exact named.along, named.stands⟩

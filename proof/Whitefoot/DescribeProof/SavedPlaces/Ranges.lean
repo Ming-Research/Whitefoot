@@ -27,10 +27,14 @@ def RunInVersion (S : State σ) (v : SValuation) (root : String) (es : List Plac
     y.unmapped (q ++ [k]) = true ∧ y.at? q = some s ∧ k < s.partCount
 
 theorem run_in_version {root : String} {b : RunBase} {es ks : List Place}
-    (h : runInVersion σ S v root (some (.range b es ks)) = true) : RunInVersion S v root es := by
-  intro d formal e mem
+    (h : runInVersion σ S v a root (some (.range b es ks)) = true) :
+    RunInVersion S v root es ∧ tagsAlike σ S v a root (some (.range b es ks)) = true := by
   unfold runInVersion at h
   dsimp only at h
+  rw [Bool.and_eq_true] at h
+  refine ⟨?_, h.2⟩
+  have h := h.1
+  intro d formal e mem
   rw [formal] at h
   simp only [Option.isNone_some, Bool.false_or] at h
   have h := List.all_eq_true.1 h e (List.mem_flatMap.2 ⟨_, List.mem_cons_self, mem⟩)
@@ -71,20 +75,22 @@ theorem quiet_root (wf : S.WellFormed = true) (wt : T.WellFormed = true) (q : Qu
 theorem SlotsPresent.quiet (wf : S.WellFormed = true) (wt : T.WellFormed = true) (q : Quiet S T)
     (keeps : KeepsInputs S v w) (place : w.place = v.place) {root : String} {base : RunBase} {es : List Place} {ty : σ.Ty}
     (was : SlotsPresent S v a root base es ty) : SlotsPresent T w a root base es ty := by
-  intro x ver p lands k mem y hy
+  intro x ver p lands k mem
   have old : S.rootVer root = some x := (q.rootVer root).symm.trans ver
   obtain ⟨value, proj, parent, store⟩ := quiet_root (a := a) wf wt q keeps old
   rw [proj, parent, congrFun place root] at lands
-  rw [value, store] at hy
-  exact was x old p lands k mem y hy
+  rw [value, store]
+  exact was x old p lands k mem
 
 /-- The contents of a root have the slots of a run whose capture is typed. -/
 theorem run_present (laws : StateLaws σ) (cover : CoversUnder σ S a v) (caps : Captured S v a) {root : String}
     {base : RunBase} {es ks ks' : List Place} {u el target : σ.Ty} {mode : RangeMode}
     (typed : captureTyped σ target (some mode) a.store base.toPlace (.range base es ks) = true)
     (there : ReferentThere σ a.store u (.ref base.toPlace ks')) (element : σ.element u = some el)
-    (inside : RunInVersion S v root es) : SlotsPresent S v a root base es u := by
+    (inside : RunInVersion S v root es) (tags : tagsAlike σ S v a root (some (.range base es ks)) = true) :
+    SlotsPresent S v a root base es u := by
   refine slotsPresent_of_store cover caps (physical_slots typed fun k _ x at_ => ?_) ?_
+    fun x ver q lands k mem => tags_alike laws cover ver tags mem (lands.append (σ.toRelSetting.slotPath u k))
   · obtain ⟨x', at', ok⟩ := there
     obtain rfl := Option.some.inj (at_.symm.trans (show ownedAt a.store base.toPlace = some x' from at'))
     exact (laws.parts_unmapped u _ (Bool.and_eq_true_iff.1 ok).2).2 el k element
@@ -134,10 +140,10 @@ theorem slice_names (laws : StateLaws σ) (name len ref : String) (mode : RangeM
   · next target b0 slots keys _ _ =>
     simp only [Bool.and_eq_true] at sliced
     obtain ⟨rfl, rfl, rfl⟩ := Held.range.inj (Option.some.inj (own.symm.trans (sameHeld_eq sliced.1.2)))
-    exact run_present laws cover was.captured sliced.1.1.2 there element (run_in_version (by
-      have h := within t one
-      rw [own] at h
-      exact h))
+    have h := within t one
+    rw [own] at h
+    obtain ⟨inside, tags⟩ := run_in_version h
+    exact run_present laws cover was.captured sliced.1.1.2 there element inside tags
   · cases sliced
 
 /-- The value at a root's place, and its type, where the store has something there. -/
@@ -297,7 +303,7 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
       rw [noParent] at some_
       cases some_
     rw [own] at fits
-    have fits := run_in_version fits
+    obtain ⟨fits, tags⟩ := run_in_version fits
     obtain ⟨rfl, rfl, rfl⟩ := Held.range.inj (Option.some.inj (own.symm.trans own'))
     obtain ⟨ver', baseTy', hr', hty', typed'⟩ := versionType_spec eq1
     obtain rfl := Option.some.inj (hr.symm.trans hr')
@@ -359,11 +365,11 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
         exact ⟨y, hy⟩
     obtain ⟨q1, lands, walk⟩ := direct_walk laws wf cover was.captured hr hty starts named sel1 there value typed1
     have present := run_present laws cover was.captured captured
-      (typed_selection laws ks sel1 typed1 there) elem0 fits
+      (typed_selection laws ks sel1 typed1 there) elem0 fits tags
     refine NamedReference.after wf wt q output.1 placeKept (root := root) hr ?_
     rw [hty, tyOf_of_mem (wf_parts wt).1 mem]
     refine NamesHeld.direct_run (t := tg) (mode := mode) (steps := tg.capture.steps) ?_ (capture_apart laws cover hr) lands
-      walk elem0 newType below fun k hk y hy => present ver hr q1 lands k hk y hy
+      walk elem0 newType below (fun k hk => (present ver hr q1 lands k hk).2) fun k hk => (present ver hr q1 lands k hk).1
     have loc := locations_direct wt hasT member noParent fun l eq => by
       rw [show sel.canonical S.canon = .saved l from eq] at isRun noParent
       cases sel <;> first

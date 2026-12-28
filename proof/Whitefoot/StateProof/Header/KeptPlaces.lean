@@ -15,11 +15,6 @@ open HeaderPlaces
 
 variable {σ : StateSetting} {a b : Option Owned} {q : Path}
 
-/-- The tag at each proper prefix, including the root for a nonempty path. -/
-def TagsKept (a b : Option Owned) (q : Path) : Prop :=
-  ∀ r i s, q = r ++ i :: s →
-    (b.bind (·.at? r)).bind Owned.tag? = (a.bind (·.at? r)).bind Owned.tag?
-
 /-- In particular no sequence above the place was replaced by a map. -/
 theorem Stands.kept (st : Stands a q) (same : TagsKept a b q)
     (present : (b.bind (·.at? q)).isSome = true) : Stands b q := by
@@ -150,8 +145,9 @@ theorem NamesHeld.kept {locs : List HeaderLoc} {root : String} {ty refTy : Optio
     (same : ∀ p ∈ heldPlaces g, Above s t p) :
     NamesHeld σ locs root projection base parent ty refTy g (storeView projection base parent t :: cs) := by
   intro p hp
-  obtain ⟨d, hd, hr, mode, q, T, u, el, path, hty, type, all⟩ := n p hp
-  refine ⟨d, hd, hr, mode, q, T, u, el, path, hty, type, fun v hv => ?_⟩
+  obtain ⟨d, hd, hr, mode, q, T, u, el, path, hty, type, agree, all⟩ := n p hp
+  refine ⟨d, hd, hr, mode, q, T, u, el, path, hty, type,
+    agree.cons old (landed_tags (versionPath_lands path) (same p hp)), fun v hv => ?_⟩
   rcases List.mem_cons.1 hv with rfl | mem
   · obtain ⟨w, hw, named⟩ := all _ old
     have lands : LandsFrom projection base parent p q := versionPath_lands path

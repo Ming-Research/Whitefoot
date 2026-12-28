@@ -83,13 +83,13 @@ theorem locations_direct (wf : S.WellFormed = true) (hx : S.has x = true)
 for taking a run without an intermediate reference. -/
 theorem NamesHeld.direct {locs : List HeaderLoc} (loc : directLoc t ∈ locs)
     {p : Place} {q : Path} {u el : σ.Ty} (type : refTy.bind σ.referent = some el)
-    (apart : Apart projection parent) (lands : LandsFrom projection base parent p q)
+    (apart : Apart projection parent) (lands : LandsFrom projection base parent p q) (tags : TagsAgree cs q)
     (walk : ∀ v ∈ cs, ∃ w, v = some w ∧ (q, el) ∈ wildParts σ projection.isSome (some w) u t.path ∧
       Stands (some w) q) :
     NamesHeld σ locs t.root projection base parent (some u) refTy (.ref p ks) cs := by
   intro z hz
   obtain rfl := List.mem_singleton.1 (show z ∈ [p] from hz)
-  refine ⟨_, loc, rfl, rfl, q, [], u, el, path_of_lands apart lands, rfl, type, ?_⟩
+  refine ⟨_, loc, rfl, rfl, q, [], u, el, path_of_lands apart lands, rfl, type, tags, ?_⟩
   intro v hv
   obtain ⟨w, rfl, steps, stands⟩ := walk v hv
   refine ⟨w, rfl, ?_, stands⟩
@@ -111,7 +111,13 @@ theorem NamesHeld.formal (wf : S.WellFormed = true) (hx : S.has x = true)
   have loc : d ∈ S.locationsOf t x := by
     refine target_mem wf hx ht ?_
     simp [one, cap, empty, Capture.parent?, Capture.steps, Capture.mode?, runLoc, SPath.shape, d]
-  refine ⟨d, loc, rfl, rfl, [i], [], u, el, versionPath_projected rfl base apart hi, rfl, type, ?_⟩
+  refine ⟨d, loc, rfl, rfl, [i], [], u, el, versionPath_projected rfl base apart hi, rfl, type, ?_, ?_⟩
+  · intro v hv w hw r j s eq
+    obtain ⟨_, rfl⟩ := contents v hv
+    obtain ⟨_, rfl⟩ := contents w hw
+    cases r with
+    | nil => rfl
+    | cons _ _ => simp at eq
   intro v hv
   obtain ⟨s, rfl⟩ := contents v hv
   have lt : i < (projectSlots s es).length := by
@@ -140,8 +146,8 @@ theorem NamesHeld.sliced (wf : S.WellFormed = true) (hx : S.has x = true)
   intro p hp
   have mem : p ∈ es := List.mem_of_mem_drop (List.mem_of_mem_take
     (show p ∈ (es.drop l).take k from hp))
-  obtain ⟨d, hd, root, run, q, T, u, el, path, hty, type, all⟩ := n p mem
-  refine ⟨_, locations_slice wf hx ht cap hd root, ?_, ?_, q, T, u, el, path, hty, same.trans type, ?_⟩
+  obtain ⟨d, hd, root, run, q, T, u, el, path, hty, type, tags, all⟩ := n p mem
+  refine ⟨_, locations_slice wf hx ht cap hd root, ?_, ?_, q, T, u, el, path, hty, same.trans type, tags, ?_⟩
   · unfold runLoc
     split <;> exact root
   · unfold runLoc
@@ -230,17 +236,18 @@ theorem NamesHeld.child {locs more : List HeaderLoc} {rootName : String} {way re
       | _ => way = rest)
     (apart : Apart projection parent) {r : Path} {e : σ.Ty} (type : newTy.bind σ.referent = some e)
     (walk : ∀ q el, LandsFrom projection base parent p q → placeType σ refTy g = some el →
-      Below σ projection q el rest r e cs) :
+      Below σ projection q el rest r e cs)
+    (tags : ∀ q, LandsFrom projection base parent p q → TagsAgree cs (q ++ r)) :
     NamesHeld σ more rootName projection base parent ty newTy (.ref (p.below r) keys) cs := by
   intro z hz
   obtain rfl := List.mem_singleton.1 (show z ∈ [p.below r] from hz)
-  obtain ⟨d, hd, root, kind, q, T, u, el, path, hty, old, all⟩ := n p mem
+  obtain ⟨d, hd, root, kind, q, T, u, el, path, hty, old, _, all⟩ := n p mem
   have h : Way d way rest := by
     cases g with
     | range _ _ _ => exact .inl ⟨kind, step⟩
     | _ => exact .inr ⟨Option.isNone_iff_eq_none.1 (Option.isSome_eq_false_iff.1 kind), step⟩
   refine ⟨_, extend d hd root, ?_, ?_, q ++ r, T, u, e,
-    path_below apart path r, hty, type, ?_⟩
+    path_below apart path r, hty, type, tags q (versionPath_lands path), ?_⟩
   · unfold childLoc
     split <;> exact root
   · unfold childLoc
@@ -290,17 +297,19 @@ theorem NamesHeld.taken {locs more : List HeaderLoc} {root : String} {steps : Li
     (slots : ∀ p ∈ es, ∃ k, p = b.below (σ.toRelSetting.slotPath u k))
     (size : ∀ q, LandsFrom projection base parent b.toPlace q →
       ∀ k, b.below (σ.toRelSetting.slotPath u k) ∈ es →
-        ∀ w, some w ∈ cs → Stands (w.at? q) (σ.toRelSetting.slotPath u k)) :
+        ∀ w, some w ∈ cs → Stands (w.at? q) (σ.toRelSetting.slotPath u k))
+    (tags : ∀ q, LandsFrom projection base parent b.toPlace q →
+      ∀ k, b.below (σ.toRelSetting.slotPath u k) ∈ es → TagsAgree cs (q ++ σ.toRelSetting.slotPath u k)) :
     NamesHeld σ more root projection base parent ty newTy (.range b es keys) cs := by
   intro p hp
   obtain ⟨k, rfl⟩ := slots p hp
-  obtain ⟨d, hd, hr, kind, q, T, bt, e, path, hty, he, all⟩ := n b.toPlace List.mem_cons_self
+  obtain ⟨d, hd, hr, kind, q, T, bt, e, path, hty, he, _, all⟩ := n b.toPlace List.mem_cons_self
   have one : d.mode = none := Option.isNone_iff_eq_none.1 (Option.isSome_eq_false_iff.1 kind)
   have eq : e = u := Option.some.inj (he.symm.trans referent)
   subst e
   have lands : LandsFrom projection base parent b.toPlace q := versionPath_lands path
   refine ⟨_, loc d hd hr, ?_, ?_, _, T, bt, el, path_below apart path (σ.toRelSetting.slotPath u k),
-    hty, type, ?_⟩
+    hty, type, tags q lands k hp, ?_⟩
   · unfold runLoc
     split <;> exact hr
   · unfold runLoc
@@ -319,12 +328,13 @@ theorem NamesHeld.direct_run {locs : List HeaderLoc} {steps : List RangeStep}
     (element : σ.element u = some el) (type : (newTy.bind σ.referent).bind σ.element = some el)
     (slots : ∀ p ∈ es, ∃ k, p = b.below (σ.toRelSetting.slotPath u k))
     (size : ∀ k, b.below (σ.toRelSetting.slotPath u k) ∈ es →
-      ∀ w, some w ∈ cs → Stands (w.at? q) (σ.toRelSetting.slotPath u k)) :
+      ∀ w, some w ∈ cs → Stands (w.at? q) (σ.toRelSetting.slotPath u k))
+    (tags : ∀ k, b.below (σ.toRelSetting.slotPath u k) ∈ es → TagsAgree cs (q ++ σ.toRelSetting.slotPath u k)) :
     NamesHeld σ locs t.root projection base parent (some bt) newTy (.range b es keys) cs := by
   intro p hp
   obtain ⟨k, rfl⟩ := slots p hp
   refine ⟨_, loc, ?_, ?_, _, [], bt, el, path_below apart (path_of_lands apart lands) (σ.toRelSetting.slotPath u k),
-    rfl, type, ?_⟩
+    rfl, type, tags k hp, ?_⟩
   · unfold runLoc
     split <;> rfl
   · unfold runLoc

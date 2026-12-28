@@ -168,6 +168,34 @@ theorem physical_slots {base : RunBase} {es ks : List Place} {ty target : σ.Ty}
   rw [← ownedAt_suffix]
   exact Option.isSome_iff_exists.2 ⟨y, value⟩
 
+/-- What the check of the tags says of a path in the two contents of a root. -/
+theorem tags_alike (laws : StateLaws σ) (cover : CoversUnder σ S a v) (ver : S.rootVer root = some ev) {g : Held}
+    (alike : tagsAlike σ S v a root (some g) = true) {p : Place} (mem : p ∈ heldPlaces g) {q : Path}
+    (lands : LandsFrom (S.projectionOf root) (v.place root)
+      ((S.projectionOf root).bind (contentIn (evalAll σ v S))) p q) :
+    TagsAgree [contentValue (evalAll σ v S) ev, ownedOf (rootContent S a root)] q := by
+  cases formal : S.formal? root with
+  | none =>
+    refine .same (c := ownedOf (rootContent S a root)) (fun d hd => ?_) q
+    rcases List.mem_cons.1 hd with eq | hd
+    · exact eq.trans (ordinary_content cover ver formal)
+    · exact List.mem_singleton.1 hd
+  | some d =>
+    unfold tagsAlike at alike
+    dsimp only at alike
+    rw [formal, ver] at alike
+    simp only [Option.isNone_some, Bool.false_or, Option.bind_some] at alike
+    have one := List.all_eq_true.1 alike p (List.mem_flatMap.2 ⟨g, List.mem_cons_self, mem⟩)
+    have path := path_of_lands (src := ⟨root, "", S.projectionOf root, []⟩) (capture_apart laws cover ver) lands
+    rw [path, Option.all_some] at one
+    have same : TagsKept (ownedOf (rootContent S a root)) (contentValue (evalAll σ v S) ev) q := by
+      intro r i s eq
+      have at_ := List.all_eq_true.1 one r.length (List.mem_range.2 (by rw [eq]; simp))
+      rw [eq, List.take_left] at at_
+      exact beq_iff_eq.1 at_
+    exact (TagsAgree.same (c := ownedOf (rootContent S a root)) (fun d hd => List.mem_singleton.1 hd) q).cons
+      List.mem_cons_self same
+
 theorem slotsPresent_of_store (cover : CoversUnder σ S a v) (caps : Captured S v a)
     {base : RunBase} {es : List Place} {ty : σ.Ty}
     (physical : ∀ k, base.below (σ.toRelSetting.slotPath ty k) ∈ es →
@@ -177,9 +205,16 @@ theorem slotsPresent_of_store (cover : CoversUnder σ S a v) (caps : Captured S 
         ((S.projectionOf root).bind (contentIn (evalAll σ v S))) base.toPlace q →
       ∀ k, base.below (σ.toRelSetting.slotPath ty k) ∈ es →
       ∀ y, contentValue (evalAll σ v S) x = some y →
-        Stands (y.at? q) (σ.toRelSetting.slotPath ty k)) :
+        Stands (y.at? q) (σ.toRelSetting.slotPath ty k))
+    (tags : ∀ x, S.rootVer root = some x → ∀ q,
+      LandsFrom (S.projectionOf root) (v.place root)
+        ((S.projectionOf root).bind (contentIn (evalAll σ v S))) base.toPlace q →
+      ∀ k, base.below (σ.toRelSetting.slotPath ty k) ∈ es →
+        TagsAgree [contentValue (evalAll σ v S) x, ownedOf (rootContent S a root)]
+          (q ++ σ.toRelSetting.slotPath ty k)) :
     SlotsPresent S v a root base es ty := by
-  intro x ver q lands k mem y hy
+  intro x ver q lands k mem
+  refine ⟨tags x ver q lands k mem, fun y hy => ?_⟩
   have store : some y = ownedOf (rootContent S a root) → Stands (y.at? q) (σ.toRelSetting.slotPath ty k) := by
     intro same
     have h := landed_content lands a.store

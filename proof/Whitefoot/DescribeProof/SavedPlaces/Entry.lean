@@ -75,7 +75,7 @@ theorem parameter_named (laws : StateLaws σ) (ha : EntryArrival σ sig a)
     rw [plain] at loc
     rw [hm]
     refine NamesHeld.direct (t := paramTarget σ sig x) (q := []) (el := ty) loc ref
-      (fun _ eq => by cases eq) ⟨q, rfl, by simp⟩ ?_
+      (fun _ eq => by cases eq) ⟨q, rfl, by simp⟩ (.nil _) ?_
     cases hw : ownedAt a.store q with
     | none => rw [hw] at value; cases value
     | some w =>

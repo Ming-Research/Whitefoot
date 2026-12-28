@@ -104,7 +104,7 @@ theorem capture_apart (laws : StateLaws σ) (cover : CoversUnder σ S a v)
   exact versionOf_apart (versionOf_of_agreement laws agree) formal value
 
 /-- Only taking a run of a single place requires a bound on its
-storage. Taking a subrange inherits its parent's witnesses. -/
+storage, and the same tags above each slot in both contents. Taking a subrange inherits its parent's witnesses. -/
 def SlotsPresent (S : State σ) (v : SValuation) (a : ArrivalAt σ) (root : String)
     (base : RunBase) (es : List Place) (ty : σ.Ty) : Prop :=
   let memo := evalAll σ v S
@@ -112,6 +112,7 @@ def SlotsPresent (S : State σ) (v : SValuation) (a : ArrivalAt σ) (root : Stri
   ∀ ev, S.rootVer root = some ev → ∀ q,
     LandsFrom proj (v.place root) (proj.bind (contentIn memo)) base.toPlace q →
     ∀ k, base.below (σ.toRelSetting.slotPath ty k) ∈ es →
+      TagsAgree [contentValue memo ev, ownedOf (rootContent S a root)] (q ++ σ.toRelSetting.slotPath ty k) ∧
       ∀ y, some y ∈ [contentValue memo ev, ownedOf (rootContent S a root)] →
         Stands (y.at? q) (σ.toRelSetting.slotPath ty k)
 
@@ -210,7 +211,8 @@ theorem NamedWith.slice (laws : StateLaws σ) (wf : S.WellFormed = true)
         (after.2.1.trans cover.2.1.symm) has
       refine ⟨ev, root, NamesHeld.taken (steps := [.range]) (mode := mode) names
         (fun _ hd hr => Locations.locations_slice wt.wellFormed (has_of_mem (node?_mem node).1) member rfl hd hr)
-        (capture_apart laws after root) ?_ element ?_ below (fits ev root)⟩
+        (capture_apart laws after root) ?_ element ?_ below
+        (fun q lands k mem => (fits ev root q lands k mem).2) fun q lands k mem => (fits ev root q lands k mem).1⟩
       · rw [tyOf_cases wf wt.wellFormed q.adds.nodes (.inl has)]
         exact baseType
       · rw [tyOf_of_mem (wf_parts wt.wellFormed).1 (node?_mem node).1]

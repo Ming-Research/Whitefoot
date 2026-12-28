@@ -84,10 +84,10 @@ theorem NamesHeld.put {old new h : Option Held}
     (beside : ∀ z ∈ heldPlaces g, p.covers z = true → p = z ∧ (ownedOf h).isSome = true) :
     NamesHeld σ locs root projection base parent ty refTy g (ownedOf new :: cs) := by
   intro z hz
-  obtain ⟨d, hd, hr, mode, r, T, u, el, path, hty, type, all⟩ := n z hz
-  refine ⟨d, hd, hr, mode, r, T, u, el, path, hty, type, fun c hc => ?_⟩
-  rcases List.mem_cons.1 hc with rfl | mem
-  · have way : LandsFrom projection base parent z r := versionPath_lands path
+  obtain ⟨d, hd, hr, mode, r, T, u, el, path, hty, type, agree, all⟩ := n z hz
+  have after : (∃ w, ownedOf new = some w ∧ Named σ d projection.isSome w u T el r) ∧
+      TagsKept (ownedOf old) (ownedOf new) r := by
+    have way : LandsFrom projection base parent z r := versionPath_lands path
     have off : q <+: r → q = r ∧ (ownedOf h).isSome = true := by
       rintro ⟨s, eq⟩
       rw [← eq] at way
@@ -101,11 +101,14 @@ theorem NamesHeld.put {old new h : Option Held}
       obtain ⟨here, some_⟩ := off List.nil_prefix
       subst r
       obtain ⟨b, eq⟩ := Option.isSome_iff_exists.1 some_
-      refine ⟨b, (congrArg ownedOf whole).trans eq, named.of_above ?_⟩
-      intro r i s none_
-      exact absurd none_.symm (by simp)
+      refine ⟨⟨b, (congrArg ownedOf whole).trans eq, named.of_above ?_⟩, ?_⟩ <;>
+        exact fun r i s none_ => absurd none_.symm (by simp)
     · cases value
-      exact ⟨b, rfl, named.of_above (put_shapes set fun over => (off over).1)⟩
+      have shapes := put_shapes set fun over => (off over).1
+      exact ⟨⟨b, rfl, named.of_above shapes⟩, shapes.tags named.stands⟩
+  refine ⟨d, hd, hr, mode, r, T, u, el, path, hty, type, agree.cons before after.2, fun c hc => ?_⟩
+  rcases List.mem_cons.1 hc with rfl | mem
+  · exact after.1
   · exact all c mem
 
 end SavedInput
