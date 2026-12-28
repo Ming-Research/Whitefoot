@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.LedCuts
+import Whitefoot.StateProof.Header.Binder
 
 /-!
 # Computed entry positions (part L8, #2191)
@@ -61,8 +62,10 @@ theorem OldReads.bind {st V : State σ} {bs prev : Bindings} (old : OldReads st 
     · rw [eq]
       dsimp only
       unfold State.declare
+      dsimp only
       split
-      · unfold State.setRoot State.addNode
+      · dsimp only [State.setRoot]
+        unfold State.addNode
         split
         · exact fun _ h => .inl h
         · intro n mem
@@ -117,7 +120,7 @@ theorem at_entry {st later : State σ} {v w : SValuation} (a : ArrivalAt σ) (en
     simp only [Term.atEntry, guard, Bool.and_eq_true, Option.bind_eq_bind] at made
     split at made
     · rename_i allowed
-      simp only [Option.bind_some, Option.bind_eq_some_iff, Option.some.injEq] at made
+      simp only [Option.pure_def, Option.bind_some, Option.bind_eq_some_iff, Option.some.injEq] at made
       obtain ⟨n, found, eq⟩ := made
       have both := List.find?_some found
       simp only [Bool.and_eq_true] at both
@@ -162,7 +165,7 @@ theorem at_entry {st later : State σ} {v w : SValuation} (a : ArrivalAt σ) (en
           rcases List.mem_append.1 (show use ∈ q.readUses [] ++ u.readUses [] from h) with h | h
           · exact one.uses use h
           · exact two.uses use h
-  | flt .. | entry .. | field .. | payload .. | deref .. | index .. | measure .. | row .. => cases made
+  | _ => cases made
 termination_by sizeOf t
 
 
@@ -231,5 +234,76 @@ theorem position (laws : StateLaws σ) {derives : State σ → Obligation → Bo
       rw [frozen]
       exact offset
     · cases derived
+
+
+/-- The entry frame may omit parameters that have no content. A
+parameter with content and type is found under its own name. -/
+theorem find_parameter {τ : RelSetting} (make : String → Option (RootEntry τ))
+    (named : ∀ y e, make y = some e → e.name = y) {x : String} {e : RootEntry τ}
+    (made : make x = some e) (xs : List String) (mem : x ∈ xs) :
+    (xs.filterMap make).find? (·.name == x) = some e := by
+  induction xs with
+  | nil => cases mem
+  | cons y ys ih =>
+    by_cases eq : y = x
+    · subst y
+      simp [made, named _ _ made]
+    · have rest := ih ((List.mem_cons.1 mem).resolve_left (Ne.symm eq))
+      cases h : make y with
+      | none => simp [h, rest]
+      | some r => simp [h, List.find?_cons, named _ _ h, eq, rest]
+
+theorem frozen_of_content {st : State σ} {v : SValuation} {d : FormalReads} {x : String}
+    {b : Nat} {g : Bool} {z : Int} (entry : Store) (param : x ∈ d.params)
+    (content : contentIn (evalAll σ v st) (entryVerName x) = some (.owned (.int b g z))) :
+    frozenIndex st entry (evalAll σ v st) d (.name x) = some z := by
+  obtain ⟨ty, type⟩ := tyOf_of_has (has_of_content content)
+  let τ : RelSetting := { σ.toRelSetting with History := Unit, refValid := fun _ _ => true }
+  let make := fun y => match st.tyOf (entryVerName y), contentIn (evalAll σ v st) (entryVerName y) with
+    | some t, some h => some (⟨y, .binding ([], 0) y, h, t⟩ : RootEntry τ)
+    | _, _ => none
+  have named : ∀ y e, make y = some e → e.name = y := by
+    intro y e eq
+    unfold make at eq
+    split at eq <;> cases eq
+    rfl
+  have made : make x = some ⟨x, .binding ([], 0) x, .owned (.int b g z), ty⟩ := by
+    simp [make, type, content]
+  have found := find_parameter make named made d.params param
+  let f : RelFrame τ := { entry, now := entry, history := (), roots := d.params.filterMap make }
+  change evalInt τ f (.name x) = some z
+  change f.lookup x = _ at found
+  simp only [evalInt, evalVal, show f.bound = [] from rfl, List.lookup_nil, found]
+  rfl
+
+/-- A typed read of a whole entry version still denotes that integer
+in the later frame, even if the current binding has changed. -/
+theorem entry_reads {st later : State σ} {v w : SValuation} (entry : Store)
+    (d : FormalReads) (well : st.WellFormed = true) (past : Earlier st v later w)
+    (typed : ∀ n ∈ st.nodes, ∀ x ∈ d.params, n.kind = .val (.read (entryVerName x) []) →
+      (σ.range n.ty).isSome = true →
+      ∃ h, contentIn (evalAll σ v st) n.name = some h ∧ typedHeld σ h n.ty = true) :
+    EntryReads st v d (frozenIndex later entry (evalAll σ w later) d) := by
+  intro x param n mem range same
+  have fixed := canon_of_has well (has_of_mem mem)
+  unfold State.positionMatches at same
+  rw [fixed, node?_of_mem (wf_parts well).1 mem] at same
+  have kind : n.kind = .val (.read (entryVerName x) []) := by
+    split at same
+    · next eq =>
+      rw [beq_iff_eq.1 (Bool.and_eq_true _ _ ▸ same).1] at eq
+      cases eq
+      rfl
+    · cases same
+  obtain ⟨h, value, fits⟩ := typed n mem x param kind range
+  obtain ⟨b, g, z, rfl⟩ := HeaderBinder.int_of_range range fits
+  have from_ := val_content well mem kind value
+  have original : contentIn (evalAll σ v st) (entryVerName x) = some (.owned (.int b g z)) := by
+    unfold nodeContent at from_
+    rw [kind] at from_
+    exact from_
+  refine ⟨b, g, z, frozen_of_content entry param ((past.value (has_of_content original)).symm.trans original), ?_⟩
+  rw [OperandHolds, fixed]
+  exact ⟨value, n.ty, tyOf_of_mem (wf_parts well).1 mem, fits⟩
 
 end Kernel.LedAlike
