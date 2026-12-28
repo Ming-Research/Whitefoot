@@ -96,7 +96,7 @@ theorem listed_texts (src : Source) : ReaderTexts listedParams src where
 call start, so no reader gives one. -/
 theorem started_host (src : Source) : ¬ ReaderTexts
     { listedParams with
-      target := fun _ _ => some { params := [], waits := true, copy := true, kind := .host "f" [] false } }
+      target := fun _ _ => some { name := "f", params := [], waits := true, copy := true, kind := .host "f" [] false } }
     src := fun h => h.host "" 0 _ "f" [] false rfl rfl rfl rfl
 
 /-- The case's own parameters give a reason that is not listed. -/
@@ -107,13 +107,13 @@ theorem unlisted_texts (src : Source) : ¬ ReaderTexts overlapCaseParams src := 
 
 /-- `FnNames` decided. -/
 def namesPlain (f : SourceFn) : Bool :=
-  (f.params ++ (f.body.flatMap Tree.tokens).map (·.text)).all fun x => !copyPrefix.toList.isPrefixOf x.toList
+  (f.params ++ (f.body.flatMap Tree.tokens).map (·.text)).all fun x =>
+    (copyPrefix :: temporaryStarts).all fun w => !w.toList.isPrefixOf x.toList
 
 theorem fnNames_of {f : SourceFn} (h : namesPlain f = true) : FnNames f := by
-  have plain : ∀ x ∈ f.params ++ (f.body.flatMap Tree.tokens).map (·.text), PlainName x := by
-    intro x hx
-    have free : (!copyPrefix.toList.isPrefixOf x.toList) = true := List.all_eq_true.mp h x hx
-    refine plainName_of fun p => ?_
+  have plain : ∀ x ∈ f.params ++ (f.body.flatMap Tree.tokens).map (·.text), OpenName x := by
+    refine fun x hx => openName_of fun w mem p => ?_
+    have free : (!w.toList.isPrefixOf x.toList) = true := List.all_eq_true.mp (List.all_eq_true.mp h x hx) w mem
     rw [List.isPrefixOf_iff_prefix.mpr p] at free
     cases free
   exact
@@ -144,8 +144,16 @@ def copyNamed : Source :=
   { overlapCaseSource with fns := [{ name := "f", params := [copyPrefix], results := [], body := [] }] }
 
 theorem copy_names : ¬ ReaderNames overlapCaseParams copyNamed := fun h =>
-  PlainName.apart ((h.source _ (List.mem_singleton.mpr rfl)).params copyPrefix (List.mem_singleton.mpr rfl))
-    (List.prefix_refl _)
+  ((h.source _ (List.mem_singleton.mpr rfl)).params copyPrefix (List.mem_singleton.mpr rfl)).apart copyPrefix
+    List.mem_cons_self (List.prefix_refl _)
+
+/-- A source with a function whose parameter has the name of the temporary an
+assignment's row keeps the value it displaces in. -/
+def temporaryNamed : Source :=
+  { overlapCaseSource with fns := [{ name := "f", params := [displacedName], results := [], body := [] }] }
+
+theorem temporary_names : ¬ ReaderNames overlapCaseParams temporaryNamed := fun h =>
+  displaced_reserved ((h.source _ (List.mem_singleton.mpr rfl)).params displacedName (List.mem_singleton.mpr rfl))
 
 /-! ## The views -/
 

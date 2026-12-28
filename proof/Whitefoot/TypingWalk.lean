@@ -972,7 +972,7 @@ def sourceOperand (code : SiteCode) (pt : SourcePt) (act : ActId)
     | some (isMatch, e) =>
       if pt'.phase = 0 then
         match if isMatch then scrutineeThrough? e else none with
-        | some p => withPlace prm src act pi.scope pi.fuel p fun q => .read q fun h => k (some q, h)
+        | some p => withPlace prm src act pi.scope pi.fuel p fun q => .read q.place fun h => k (some q.place, h)
         | none => withExpr prm src act pi.scope pi.fuel e fun h => k (none, h)
       else takeOne (Place.binding act (hiddenName "result" pt'.pos)) (resultCopy prm src pt'.fn pi.stmt) fun h => k (none, h)
 

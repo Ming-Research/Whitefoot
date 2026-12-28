@@ -220,6 +220,21 @@ theorem table_stated (accepts : R.Accepts src) (reads : R.Reads src) :
   show x.1 ∈ topo (R.symbolic src).table
   exact (topo_spec _ (table_nodup R src reads)).2.2.2 x hx fun d hd => table_fed R src accepts reads x hx d hd
 
+/-- A point of an accepted program's code has a state, or the code enters it
+from itself alone. -/
+theorem stated_or_stays (accepts : R.Accepts src) (reads : R.Reads src) (q : SPt) :
+    (∃ st, R.stateAt src q = some st) ∨ SymCode.into (R.symbolic src) q = .step q [] := by
+  cases found : (R.symbolic src).table.find? (·.1 == q) with
+  | none =>
+    right
+    show (((R.symbolic src).table.find? (·.1 == q)).map (·.2)).getD (.step q []) = _
+    rw [found]
+    rfl
+  | some x =>
+    left
+    obtain rfl : x.1 = q := beq_iff_eq.1 (List.find?_some (p := fun y : SPt × Into (R.setting src) SPt => y.1 == q) found)
+    exact table_stated accepts reads x (List.mem_of_find?_eq_some found)
+
 /-- A join of the code is at a point its function's edges arrive at past no
 header. -/
 theorem join_named (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src).fns) {d : SourcePt} {j : String}
@@ -289,6 +304,80 @@ theorem preds_named (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source s
     subst here
     exact ⟨r, made, eq⟩
 
+/-- Where one edge alone arrives at a point past no header, the code has no join
+there. -/
+theorem join_absent (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src).fns) {d : SourcePt}
+    (named : d.fn = f.name) {r} (is : joinedOf (R.params src) (R.source src) f
+      (fnChains (R.params src) (R.stateParams src) (R.source src) f) d = some r) (alone : r.2.2 = none) :
+    (R.symbolic src).joinOf d = none := by
+  refine SiteEdges.lookup_absent d _ fun x hx same => ?_
+  obtain ⟨x, j⟩ := x
+  have same : x = d := same
+  subst same
+  obtain ⟨r', es, made, some_, _⟩ := join_named reads hf named hx
+  rw [is] at made
+  cases made
+  rw [alone] at some_
+  cases some_
+
+/-- Where more than one do, the code has the join of the point's entry, and
+lists as the point's predecessors the sources of the join's inputs, each once. -/
+theorem join_listed (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src).fns) {e : SymEdge (R.setting src)}
+    (he : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f) (headed : headerOf e.passed = none) {r}
+    (is : joinedOf (R.params src) (R.source src) f
+      (fnChains (R.params src) (R.stateParams src) (R.source src) f) e.dst = some r) {j : String}
+    {es : List (SymEdge (R.setting src))} (named : r.2.2 = some (e.dst, j, es)) :
+    (R.symbolic src).joinOf e.dst = some j ∧ (R.symbolic src).preds e.dst = r.2.1.2 ∧
+      ((R.symbolic src).preds e.dst).Nodup := by
+  obtain ⟨sig, entry, _⟩ := reads.entry f hf
+  obtain ⟨good, dfn, _, later⟩ := live_arrives _ _ _ f e he
+  have notFirst : e.dst ≠ entryOf f := entry_later (g := f) rfl good.2 later
+  have first := congrArg Prod.fst (joined_inputs _ _ _ _ is).1
+  have inputs : r.2.1 = (e.dst, r.2.1.2) := Prod.ext first rfl
+  have hr := joined_mem _ _ _ f he headed notFirst is
+  have joinIn : (e.dst, j) ∈ (R.symbolic src).joins := by
+    have joins : (R.symbolic src).joins = (R.source src).fns.flatMap fun f => (partOf R src f).joins := by
+      change ((R.source src).fns.map (partOf R src)).flatMap (·.joins) = _
+      rw [List.flatMap_map]
+    rw [joins]
+    refine List.mem_flatMap.2 ⟨f, hf, ?_⟩
+    show _ ∈ (partOf R src f).joins
+    rw [(SiteEdges.part_opened R src reads hf).2]
+    exact List.mem_map.2 ⟨(e.dst, j, es), List.mem_filterMap.2 ⟨r, hr, named⟩, rfl⟩
+  have predsIn : (e.dst, r.2.1.2) ∈ (R.symbolic src).predecessors := by
+    have preds : (R.symbolic src).predecessors =
+        (R.source src).fns.flatMap fun f => (partOf R src f).preds := by
+      change ((R.source src).fns.map (partOf R src)).flatMap (·.preds) = _
+      rw [List.flatMap_map]
+    obtain ⟨settled', _, listed⟩ :=
+      settledFn_inputs (R.params src) (R.stateParams src) (R.source src) (stepBound f) f
+    rw [preds]
+    refine List.mem_flatMap.2 ⟨f, hf, ?_⟩
+    show _ ∈ (settledFn (R.params src) (R.stateParams src) (R.source src) (stepBound f) f).preds
+    rw [listed, (buildFn_inputs _ _ _ f settled' entry).2]
+    exact List.mem_append_right _ (List.mem_map.2 ⟨r, hr, inputs⟩)
+  have joinOf : (R.symbolic src).joinOf e.dst = some j :=
+    lookup_unique joinIn fun w hw => by
+      obtain ⟨r', es', made, some_, _⟩ := join_named reads hf dfn hw
+      rw [is] at made
+      cases made
+      rw [named] at some_
+      cases some_
+      rfl
+  have predsOf : (R.symbolic src).preds e.dst = r.2.1.2 := by
+    have found : (R.symbolic src).predecessors.lookup e.dst = some r.2.1.2 :=
+      lookup_unique predsIn fun w hw => by
+        obtain ⟨r', made, eq'⟩ := preds_named reads hf he rfl headed hw
+        rw [is] at made
+        cases made
+        exact (congrArg Prod.snd eq').symm
+    unfold SrcCode.preds
+    rw [found]
+    rfl
+  have distinct : ((R.symbolic src).preds e.dst).Nodup :=
+    joinInputs_distinct (R.params src) (R.stateParams src) (R.source src) stepBound reads.functionKeys _ joinIn
+  exact ⟨joinOf, predsOf, distinct⟩
+
 /-- An arrival goes on from the point `p` to the point `d` past transfers that
 make no act: by a step, where no join is there, or as the input of its join that
 the point `from_` leads to. -/
@@ -298,6 +387,53 @@ def GoesOn (c : SrcCode σ) (derives : State σ → Obligation → Bool) (p : SP
       ∃ (j : String) (fk : SPt) (inputs : List (SPt × List (Act σ))) (i : Nat),
         SymCode.into c (SPt.of d) = .join j fk inputs ∧ inputs[i]? = some (p', []) ∧ c.joinOf d = some j ∧
           (c.preds d).findIdx? (· == from_) = some i)
+
+/-- No join is at the point an edge past a loop's header leads to. -/
+theorem header_unjoined (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src).fns)
+    {e : SymEdge (R.setting src)} (he : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f) {q : SPos}
+    (headed : headerOf e.passed = some q) : (R.symbolic src).joinOf e.dst = none := by
+  have dfn := (live_arrives _ _ _ f e he).2.1
+  refine SiteEdges.lookup_absent e.dst _ fun x hx same => ?_
+  obtain ⟨x, j⟩ := x
+  have same : x = e.dst := same
+  subst same
+  obtain ⟨_, _, _, _, e2, he2, to_, none_⟩ := join_named reads hf dfn hx
+  have := alike_header he he2 to_
+  rw [headed, none_] at this
+  cases this
+
+/-- The point an edge past no header leads to is entered by a step from the end
+of the edge's walk, where no join is there, or that end is the input of its join
+that the edge's source has. -/
+theorem edge_joined (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src).fns)
+    {e : SymEdge (R.setting src)} (he : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f)
+    (headed : headerOf e.passed = none) (_notFirst : e.dst ≠ entryOf f) {sig : EntrySig (R.setting src)}
+    (_entry : (R.stateParams src).entry f = some sig) {r}
+    (is : joinedOf (R.params src) (R.source src) f
+      (fnChains (R.params src) (R.stateParams src) (R.source src) f) e.dst = some r) :
+    (r.1.2 = .step (chainOf f ((R.stateParams src).localInvariant f) e).2.2.1.1
+        (chainOf f ((R.stateParams src).localInvariant f) e).2.2.1.2 ∧ (R.symbolic src).joinOf e.dst = none) ∨
+      ∃ (j : String) (fk : SPt) (inputs : List (SPt × List (Act (R.setting src)))) (i : Nat),
+        r.1.2 = .join j fk inputs ∧
+          inputs[i]? = some (chainOf f ((R.stateParams src).localInvariant f) e).2.2.1 ∧
+          (R.symbolic src).joinOf e.dst = some j ∧ ((R.symbolic src).preds e.dst).findIdx? (· == e.src) = some i := by
+  have dfn := (live_arrives _ _ _ f e he).2.1
+  have hdr := (chain_facts f ((R.stateParams src).localInvariant f) e).2.2.1
+  rw [headed, Option.map_eq_none_iff] at hdr
+  have goes : ((chainOf f ((R.stateParams src).localInvariant f) e).1.dst == e.dst &&
+      (chainOf f ((R.stateParams src).localInvariant f) e).2.2.2.isNone) = true := by
+    rw [hdr, chainOf_edge]
+    simp
+  rcases joined_cases (R.params src) (R.source src) f _ is (List.mem_map.2 ⟨e, he, rfl⟩) goes with
+    ⟨step, alone⟩ | ⟨j, fk, ins, n, es, join, at_, named, inputs⟩
+  · exact .inl ⟨step, join_absent reads hf dfn is alone⟩
+  · right
+    obtain ⟨joinOf, predsOf, distinct⟩ := join_listed reads hf he headed is named
+    have predsOf : (R.symbolic src).preds e.dst = ins.map (·.1.src) := predsOf.trans (congrArg Prod.snd inputs)
+    refine ⟨j, fk, ins.map (·.2.2.1), n, join, by rw [List.getElem?_map, at_, Option.map_some], joinOf, ?_⟩
+    rw [predsOf] at distinct ⊢
+    refine find_index _ _ _ distinct ?_
+    rw [List.getElem?_map, at_, Option.map_some, chainOf_edge]
 
 /-- An edge whose chain starts at `p` with no act to make goes on from there to
 its target. -/
@@ -398,88 +534,16 @@ theorem edge_way (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn} 
         exact eq
     refine ⟨stated, p'', on.trans (.header _ _ _ _ _ _ T head nextIn headState
       (show "header" ≠ "" by decide) on'),
-      .inl ⟨here.trans step, ?_⟩⟩
-    refine SiteEdges.lookup_absent e.dst _ fun x hx same => ?_
-    obtain ⟨x, j⟩ := x
-    have same : x = e.dst := same
-    subst same
-    obtain ⟨_, _, _, _, e2, he2, to_, none_⟩ := join_named reads hf dfn hx
-    have := alike_header he he2 to_
-    rw [headed, none_] at this
-    cases this
+      .inl ⟨here.trans step, header_unjoined reads hf he headed⟩⟩
   · -- No header is passed.
     have headed := (alike_header he he' dst).trans headed
     have into : i = r.1.2 := (congrArg Prod.snd eq).symm
-    have hdr := (chain_facts f ((R.stateParams src).localInvariant f) e).2.2.1
-    rw [headed, Option.map_eq_none_iff] at hdr
-    have goes : ((chainOf f ((R.stateParams src).localInvariant f) e).1.dst == e.dst &&
-        (chainOf f ((R.stateParams src).localInvariant f) e).2.2.2.isNone) = true := by
-      rw [hdr, chainOf_edge]
-      simp
     refine ⟨stated, p', on, ?_⟩
-    rcases joined_cases (R.params src) (R.source src) f _ is (List.mem_map.2 ⟨e, he, rfl⟩) goes with
-      ⟨step, alone⟩ | ⟨j, fk, ins, n, es, join, at_, named, inputs⟩
-    · left
-      rw [last] at step
-      refine ⟨here.trans (into.trans step), ?_⟩
-      refine SiteEdges.lookup_absent e.dst _ fun x hx same => ?_
-      obtain ⟨x, j⟩ := x
-      have same : x = e.dst := same
-      subst same
-      obtain ⟨r', es, made, some_, _⟩ := join_named reads hf dfn hx
-      rw [is] at made
-      cases made
-      rw [alone] at some_
-      cases some_
-    · right
-      have hr := joined_mem _ _ _ f he headed notFirst is
-      have joinIn : (e.dst, j) ∈ (R.symbolic src).joins := by
-        have joins : (R.symbolic src).joins = (R.source src).fns.flatMap fun f => (partOf R src f).joins := by
-          change ((R.source src).fns.map (partOf R src)).flatMap (·.joins) = _
-          rw [List.flatMap_map]
-        rw [joins]
-        refine List.mem_flatMap.2 ⟨f, hf, ?_⟩
-        show _ ∈ (partOf R src f).joins
-        rw [(SiteEdges.part_opened R src reads hf).2]
-        exact List.mem_map.2 ⟨(e.dst, j, es), List.mem_filterMap.2 ⟨r, hr, named⟩, rfl⟩
-      have predsIn : (e.dst, ins.map (·.1.src)) ∈ (R.symbolic src).predecessors := by
-        have preds : (R.symbolic src).predecessors =
-            (R.source src).fns.flatMap fun f => (partOf R src f).preds := by
-          change ((R.source src).fns.map (partOf R src)).flatMap (·.preds) = _
-          rw [List.flatMap_map]
-        obtain ⟨settled', _, listed⟩ :=
-          settledFn_inputs (R.params src) (R.stateParams src) (R.source src) (stepBound f) f
-        rw [preds]
-        refine List.mem_flatMap.2 ⟨f, hf, ?_⟩
-        show _ ∈ (settledFn (R.params src) (R.stateParams src) (R.source src) (stepBound f) f).preds
-        rw [listed, (buildFn_inputs _ _ _ f settled' entry).2]
-        exact List.mem_append_right _ (List.mem_map.2 ⟨r, hr, inputs⟩)
-      have joinOf : (R.symbolic src).joinOf e.dst = some j :=
-        lookup_unique joinIn fun w hw => by
-          obtain ⟨r', es', made, some_, _⟩ := join_named reads hf dfn hw
-          rw [is] at made
-          cases made
-          rw [named] at some_
-          cases some_
-          rfl
-      have predsOf : (R.symbolic src).preds e.dst = ins.map (·.1.src) := by
-        have found : (R.symbolic src).predecessors.lookup e.dst = some (ins.map (·.1.src)) :=
-          lookup_unique predsIn fun w hw => by
-            obtain ⟨r', made, eq'⟩ := preds_named reads hf he rfl headed hw
-            rw [is] at made
-            cases made
-            rw [inputs] at eq'
-            exact (congrArg Prod.snd eq').symm
-        unfold SrcCode.preds
-        rw [found]
-        rfl
-      have distinct : ((R.symbolic src).preds e.dst).Nodup :=
-        joinInputs_distinct (R.params src) (R.stateParams src) (R.source src) stepBound reads.functionKeys _ joinIn
-      refine ⟨j, fk, ins.map (·.2.2.1), n, here.trans (into.trans join), ?_, joinOf, ?_⟩
-      · rw [List.getElem?_map, at_, Option.map_some, last]
-      · rw [predsOf] at distinct ⊢
-        refine find_index _ _ _ distinct ?_
-        rw [List.getElem?_map, at_, Option.map_some, chainOf_edge]
+    rcases edge_joined reads hf he headed notFirst entry is with ⟨step, alone⟩ | ⟨j, fk, ins, n, join, at_, named, index⟩
+    · rw [last] at step
+      exact .inl ⟨here.trans (into.trans step), alone⟩
+    · rw [last] at at_
+      exact .inr ⟨j, fk, ins, n, here.trans (into.trans join), at_, named, index⟩
 
 end Whole
 

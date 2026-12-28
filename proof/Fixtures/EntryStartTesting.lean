@@ -171,10 +171,10 @@ def segmentsValue (v : Owned) : Bool :=
 #guard segmentsValue (L3.segmentsMake [2, 0, 3] (u 5))
 #guard segmentsValue (segmentRunOf 1 [0, 2] [u 5, u 6])
 
-/-- Whether the fit admits the value and the start's typing refuses
-it, in its cell too. -/
+/-- Whether the fit refuses the value, and with it the start's typing, in its
+cell too. -/
 def refusedSegments (v : Owned) : Bool :=
-  fitsTy actual segments v && !value segments v && !value (.prelude "Box" [segments]) (boxed v)
+  !fitsTy actual segments v && !value segments v && !value (.prelude "Box" [segments]) (boxed v)
 
 -- Boundaries that end past the elements or before their end, and too few of
 -- them: the count gives a segment that the machine does not select.
@@ -319,7 +319,8 @@ added there has to be added here. -/
 def startCheck (tc : TypeCells T) (b : Body T) (s : EntryStart) (callerTy : String → T) (objectTy : Nat → T) : Bool :=
   formedCheck s && keptCheck b s &&
     s.objects.zipIdx.all (fun x => startValue tc s.objects objectTy (objectTy x.2) x.1.value) &&
-    s.caller.all (fun x => startValue tc s.objects objectTy (callerTy x.1) x.2 && !machineName x.1) &&
+    s.caller.all (fun x => startValue tc s.objects objectTy (callerTy x.1) x.2 && (!machineName x.1 &&
+      (copyPrefix :: temporaryStarts).all fun w => !w.toList.isPrefixOf x.1.toList)) &&
     (b.params.all fun p => decide (p.2.2 = .ref) || passedValue tc s objectTy p.1 p.2.1) &&
     b.params.all fun p => decide (p.2.2 = .own) ||
       s.args.all fun a => a.1 != p.1 || startSelects tc s callerTy objectTy b p.1 p.2.1 a.2
@@ -338,7 +339,10 @@ theorem startFormed_of_check {tc : TypeCells T} {b : Body T} {s : EntryStart} {c
   · intro x v mem
     have here := List.all_eq_true.mp caller (x, v) mem
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at here
-    exact here
+    refine ⟨here.1, here.2.1, openName_of fun w reserved is => ?_⟩
+    have no := List.all_eq_true.mp here.2.2 w reserved
+    rw [List.isPrefixOf_iff_prefix.mpr is] at no
+    cases no
   · intro b' eq x t param
     obtain rfl := Option.some.inj eq
     have here := List.all_eq_true.mp args (x, t, .own) param
@@ -446,8 +450,7 @@ def readsAfterRelease : Lowered :=
 /-- The cells where `Shared` stands for a handle of a frozen `u64`. -/
 def frozenCells : TypeCells T :=
   { cells with
-    state := fun _ => none
-    content := fun t => if t == "Shared" then some (.frozen, "u64") else none }
+    object := fun t => if t == "Shared" then some (.frozen, "u64") else none }
 
 /-- The value of the frozen object. -/
 def frozenValue : Place := ⟨.frozen ([], 0), []⟩

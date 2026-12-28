@@ -2511,7 +2511,6 @@ theorem plain_landing (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun)
       exact ⟨follow n last.2, start_args_origin d ctl heq⟩
     · contradiction
   case create kind walk value dest n =>
-    cases kind <;> try contradiction
     have last := (Bool.and_eq_true_iff.mp control).2
     split at last
     · exact follow _ (Bool.and_eq_true_iff.mp last).2

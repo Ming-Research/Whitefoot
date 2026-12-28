@@ -260,14 +260,13 @@ theorem kept_reading {Z : Root → Prop} {a a' : ArrivalAt σ} {inputs : SValuat
     (formed : ∀ state, stateAt c derives q = some state → state.WellFormed = true) (entry : a'.entry = a.entry)
     (place : a'.place = a.place) (took : a'.took = a.took) (kept : SameOn Z a.store a'.store)
     (constants : ConstantsKept σ.toRelSetting a.store a'.store)
-    (placed : ∀ r p, a.place r = some p → Z p.root) :
+    (placed : ∀ state, stateAt c derives q = some state → ∀ r ∈ state.roots, ∀ p, a.place r.1 = some p → Z p.root) :
     Settles c derives q inputs a a' ∧ a'.took = a.took ∧
       (VersionsFollowStore c derives q a inputs → VersionsFollowStore c derives q a' inputs) := by
   refine ⟨⟨entry, place, fun state at_ v _ cover => ?_⟩, took, fun follow state at_ v admitted cover => ?_⟩
-  · exact Others.untouched_of_kept (Z := Z) kept constants cover fun r _ p h => placed r.1 p h
-  · have cover' := Others.covers_back (Z := Z) (formed state at_) entry place took kept constants cover
-      fun r _ p h => placed r.1 p h
-    rw [Others.versionsFollow_same (Z := Z) entry place kept cover' fun r _ p h => placed r.1 p h]
+  · exact Others.untouched_of_kept (Z := Z) kept constants cover (placed state at_)
+  · have cover' := Others.covers_back (Z := Z) (formed state at_) entry place took kept constants cover (placed state at_)
+    rw [Others.versionsFollow_same (Z := Z) entry place kept cover' (placed state at_)]
     exact follow state at_ v admitted cover'
 
 end Reading
@@ -278,10 +277,10 @@ open FirstReads in
 /-- A row at a phase no value of the statement is kept to, but for a call's
 result, lists no slot of an earlier row where it does not begin by taking
 that result. -/
-theorem no_slots {σ : StateSetting} {prm : RowParams} {source : Source} {c : SrcCode σ} {row : Row SourcePt}
+theorem no_slots {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source} {c : SrcCode σ} {row : Row SourcePt}
     {pt : SourcePt} {act : ActId} (early : pt.phase < 4 ∨ pt.phase = 5 ∨ pt.phase = 7)
     (begins : Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) row) :
-    hiddenSlots prm source c row pt act = [] := by
+    hiddenSlots prm sp source c row pt act = [] := by
   unfold hiddenSlots
   dsimp only
   have first : (match row with
