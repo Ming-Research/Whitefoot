@@ -70,4 +70,25 @@ def earlierBorrow (element remove : Bool) : Option (Bool × String) := do
 #guard earlierBorrow true false == some (true, Subscripts.past)
 #guard earlierBorrow true true == some (false, Subscripts.past)
 
+/-- A local instance with too few parameters loses the stopping operand
+in the symbolic zip. This compares row inputs, without assuming that
+the source and the instance together form an accepted program. -/
+def instanceStop (short : Bool) : Option (Nat × Nat × String × String) := do
+  let (src, rd, s, q) ← reading false "f(a: c, b: p^[i][q^]);"
+  let (_, a, _) ← third 5 false q
+  let call ← s.stmt.own.find? (·.prod == "call")
+  let t : CallTarget := { name := "f", copy := true, kind := .host "f" [] false,
+    params := if short then [("a", .owned)] else [("a", .owned), ("b", .owned)] }
+  let prm := { Fixture.params with callee := fun _ _ => .external "f", target := fun _ _ => some t }
+  let (target, actual) ← instanceOf? prm src "pick" none (.node "expr" [call])
+  let paired := (target.params.map (·.1)).zip actual
+  let row := targetRow (fun p _ => p) prm src act rd.names 60 target actual (.binding act "result") none
+  let .stuck why := execRow {} row a.store [] | none
+  let zipped : Row SourcePt := withArgs prm src act rd.names 60 paired fun _ => .outside "finished"
+  let .stuck cut := execRow {} zipped a.store [] | none
+  return (actual.length, paired.length, why, cut)
+
+#guard instanceStop false == some (2, 2, Subscripts.past, Subscripts.past)
+#guard instanceStop true == some (2, 1, Subscripts.past, "finished")
+
 end ArgumentStops
