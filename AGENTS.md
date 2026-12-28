@@ -447,9 +447,7 @@ are recorded, use the latest 50 or all available if fewer. Add 1.1 times the
 maximum to its distance above the median, round up to 5 s, and apply a 10 s floor.
 Models with fewer than 20 eligible runs have no column unless the owner adds
 one. Unknown models use the stage's largest Linux budget, with a note.
-macOS overruns and the stages named in `WHITEFOOT_BUDGET_REPORT_ONLY`
-(comma-separated labels, for a stage whose time a change of the runner's image
-moves) are report-only. Windows rows keep their rule.
+No overrun fails a job. Windows rows keep their rule.
 CI lists overruns in the budget step log. Gate also includes them in its job
 summary. A missing row, an unreadable table or a timing collection error
 fails the job. In a check requested by the engine, each stage job uploads
