@@ -12,7 +12,7 @@ fix [TYPE-5, CALL-6], and where its form fixes none (an operation row's
 result, a construction, an object's creation) one that holds each value the
 rows give it. `TypesRead` says so, and that the source is well typed by these
 types, where the acts of an edge pass a value on: at a return, an argument,
-an assignment and a counted loop's endpoints.
+an assignment, an exchange and a counted loop's endpoints.
 
 A type the source fixes and the reading does not give is refused, and not
 passed over: a place whose steps the setting does not know, for one, or a
@@ -396,9 +396,18 @@ def conditionOf (pos : SPos) (s : Tree) : Option (SPos × Tree) :=
   if testKind? s = some "if_stmt" then (((valueForm? s).getD s).kids.find? (·.prod == "expr")).map (pos, ·)
   else (atomicGuard? s).map (pos ++ [0, 0], ·)
 
+/-- The type of the place an exchange argument names [OP-11]. A borrow
+writes the place itself. A reference binding supplies its referent type
+without inventing a dereference expression for the reader to type. -/
+def exchangedTy (sp : SourceStateParams σ) (f : SourceFn) (pos : SPos) (a : Tree) : Option σ.Ty :=
+  match borrowedOutright (atomExpr a) with
+  | some p => sp.exprTy f pos (placeExpr p)
+  | none => (operandTy sp f pos a).bind σ.referent
+
 /-- Where a value is passed on, the type of where it goes, and its own: a
 returned value's the declared result, or the field of its result [REL-6];
-an argument's the parameter's [CALL-6]; an assigned value's its target's
+an argument's the parameter's [CALL-6]; each exchanged place's the
+other's [OP-11], since each is a destination; an assigned value's its target's
 [TYPE-5]; a counted loop's endpoints' that of the 1 its update adds
 [GRAM-13]; and a condition's `Bool` (`conditionOf`). A type of where it goes that is none asks nothing: of an undeclared
 function's result, which acceptance refuses at the function's end
@@ -428,9 +437,18 @@ def passedEquations (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
   (typedExprs f).flatMap fun (pos, e) =>
     match e.kids with
     | [.node "call" ck] =>
-      match calledDecl prm sp src (.node "call" ck) with
-      | some d => ((callArgs ck).zip d.params).map fun ((n, a), p) => (d.ctx.params.lookup (n.getD p), operandTy sp f pos a)
-      | none => []
+      match resolveCall prm src (.node "call" ck) with
+      | .exchange =>
+        match callArgs ck with
+        | [(_, a), (_, b)] =>
+          let x := exchangedTy sp f pos a
+          let y := exchangedTy sp f pos b
+          [(x, y), (y, x)]
+        | _ => []
+      | _ =>
+        match calledDecl prm sp src (.node "call" ck) with
+        | some d => ((callArgs ck).zip d.params).map fun ((n, a), p) => (d.ctx.params.lookup (n.getD p), operandTy sp f pos a)
+        | none => []
     | _ => []
 
 /-! ## Values the rows give -/
@@ -527,6 +545,27 @@ structure TypesRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ)
   one : ∀ ty, sp.litTy (.int 64 false 1) = some ty → σ.typed (.int 64 false 1) ty = true
   next : ∀ ty (w z : Owned), sp.litTy (.int 64 false 1) = some ty → σ.typed w ty = true →
     σ.apply (rowKeyOf "+" []) [w, .int 64 false 1] = some z → σ.typed z ty = true
+
+/-- Either exchange destination determines the type of the other operand. -/
+theorem TypesRead.exchange {src : Source} {prm : RowParams} {sp : SourceStateParams σ} {f : SourceFn}
+    (types : TypesRead src prm sp) (hf : f ∈ src.fns) {pos : SPos} {e : Tree} (mem : (pos, e) ∈ typedExprs f)
+    {ck : List Tree} (kids : e.kids = [.node "call" ck]) (swap : resolveCall prm src (.node "call" ck) = .exchange)
+    {n m : Option String} {a b : Tree} (args : callArgs ck = [(n, a), (m, b)]) :
+    exchangedTy sp f pos a = exchangedTy sp f pos b := by
+  have both : Fixes [(exchangedTy sp f pos a, exchangedTy sp f pos b),
+      (exchangedTy sp f pos b, exchangedTy sp f pos a)] := by
+    intro x hx
+    apply types.passed f hf x
+    unfold passedEquations
+    refine List.mem_append_right _ (List.mem_flatMap.mpr ⟨(pos, e), mem, ?_⟩)
+    simp only [kids, swap, args]
+    exact hx
+  cases left : exchangedTy sp f pos a with
+  | some t => exact (both _ List.mem_cons_self t left).symm
+  | none =>
+    cases right : exchangedTy sp f pos b with
+    | none => rfl
+    | some t => exact left.symm.trans (both _ (List.mem_cons_of_mem _ List.mem_cons_self) t right)
 
 /-- The types a function's equations give a parameter are its entry's. -/
 theorem AllGiven.parameter {src : Source} {prm : RowParams} {sp : SourceStateParams σ} {f : SourceFn}

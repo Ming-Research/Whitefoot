@@ -109,7 +109,7 @@ def passes (c : Tree) (left right : Option T) : Bool :=
     entry := fun _ => none, declared := fun _ => none, litTy := fun _ => none
     exprTy := fun _ _ e =>
       let ty := if e.tokens.any (fun t => t.text == "b" || t.text == "j") then right else left
-      if (borrowedOutright e).isSome || e.kids.any (fun a => a.kids.any (fun p => barePlace p))
+      if (borrowedOutright e).isSome || (c.tokens.all fun t => t.text != "&")
         then ty.map T.ref else ty
     refOf := fun t => some (T.ref t), stateOf := fun _ => none
     headerInvariants := fun _ _ => [], localInvariant := fun _ _ => none
