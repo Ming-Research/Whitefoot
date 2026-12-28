@@ -62,6 +62,33 @@ private def wrongViews (ks : Prelude.KeySet) : Bool :=
 
 #guard sets.all wrongViews
 
+/-- The old scalar remains at its number even after the selecting
+binding changes. An update cannot use the same address. -/
+private def fromMap (ks : Prelude.KeySet) : Bool :=
+  let value := Owned.emptyMap 0
+  let n := ks.keys.length
+  let word := Held.ref (m.below [Layout.lengths, n]) [first]
+  let before := (Sel.entries m ks).capture [first]
+  let later := (Sel.entries m MapMeasures.oneKey).capture [other]
+  let types := fun x => if x == "map" then some (MT.owned table)
+    else if x == "saved" then some (.ref (.one Ty.u64)) else some (.ref (.one view))
+  let v : SValuation := { place := fun _ => some m, own := fun _ => none,
+                          base := fun _ => none, took := fun _ => none }
+  let initial := [("map", some (.owned value : Held)), ("before", some before)]
+  let changed := [("saved", some word), ("before", some later)] ++ initial
+  let t : RefTarget := { cond := [], root := "m", ver := "map", path := [],
+                         capture := .element "before" [.field "len"], entriesLength := true }
+  let src : RangeSource := ⟨"m", "saved", none⟩
+  t.given setting v initial types "made" == some word &&
+    t.given setting v changed types "next" == some (.ref (m.below [Layout.lengths, 1]) [other]) &&
+    src.read setting v changed types "map" [] == some (.owned (.int 64 false n)) &&
+    (src.address setting (fun _ => none) (some m) none (some word) (types "saved") (some value) []).isNone &&
+    !value.partAt [Layout.lengths, n] &&
+    (src.number setting (some m) none (some before) (types "before") (some (.owned view))
+      (some value) [.field "len"]).isNone
+
+#guard sets.all fromMap
+
 /-- The only observation of the referent is its length. -/
 private def ctx (observes : Bool) : StateSetting :=
   { setting with rowPaths := fun _ _ =>
@@ -117,6 +144,12 @@ private def loopCheck (observes : Bool) (ks : Prelude.KeySet) : Option String :=
   if !activeChoice v memo ts || activeChoice v memo [t, t] then return "choice"
   if contentIn memo root != some word then return "saved reference"
   if !targetAt (ctx observes) st v store t word (.owned Ty.u64) then return "target"
+  for wrong in [Held.ref (other.below [Layout.lengths, ks.keys.length]) [first],
+                .ref (m.below [Layout.slots, ks.keys.length]) [first],
+                .ref (m.below [Layout.lengths, ks.keys.length + 1]) [first],
+                .ref (m.below [Layout.lengths, ks.keys.length]) [other]] do
+    if targetAt (ctx observes) st v store t wrong (.owned Ty.u64) ||
+        t.fits (ctx observes) v memo st.tyOf wrong then return "wrong target"
   if st.versionRead "es^" [] then return "whole"
   let read := st.perform (.read "held" "r" [])
   let act : Act (ctx observes) := .readThrough "count" "held" []

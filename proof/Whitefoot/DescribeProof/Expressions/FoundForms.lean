@@ -375,7 +375,7 @@ theorem refPart_taken (laws : StateLaws σ) {st : State σ} (well : st.WellForme
       · unfold State.partTarget at made
         obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 made
         cases x.capture <;> rfl)
-  exact ⟨⟨rfl, nodes, valid, t, p, one, place⟩, ks, content, isVal⟩
+  exact ⟨⟨rfl, nodes, valid, t, p, one, throughReadPlace_of place⟩, ks, content, isVal⟩
 
 end FormsProof
 

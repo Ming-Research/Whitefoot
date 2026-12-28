@@ -475,7 +475,7 @@ theorem through_read_taken (laws : StateLaws σ) {st : State σ} (well : st.Well
       contentIn (evalAll σ v (st.readThrough name ref path)) m.name = some (.owned u) by
     obtain ⟨m, mem, called, rfl, value, holds⟩ := found
     obtain ⟨nodes, content', isVal⟩ := reading_done laws next named mem called value holds fits
-    exact ⟨⟨rfl, nodes, valid, t, q, _, one, place, got, content'⟩, content', isVal⟩
+    exact ⟨⟨rfl, nodes, valid, t, q, _, one, throughReadPlace_of place, got, content'⟩, content', isVal⟩
   have many : ∀ T : State σ, st.readThrough name ref path = T → T = st.addValue name (.refRead reads selection) ty →
       ∃ m ∈ T.nodes, m.name = T.canon name ∧ m.ty = ty ∧ (∃ sv, m.kind = .val sv) ∧
         contentIn (evalAll σ v T) m.name = some (.owned u) := by
