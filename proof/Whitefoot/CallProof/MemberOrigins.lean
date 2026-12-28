@@ -18,10 +18,11 @@ omit [TypeSys T] [ContractReads K] in
 /-- The prefix relation alone would allow a started context. Each strand
 below this launch is a member, so the chain reaches the initial activation
 even for a pending step that has already removed its frame. -/
-theorem MemberEndpoint.actor (end_ : MemberEndpoint c env J view (ms p))
+theorem MemberEndpoint.actor_active (end_ : MemberEndpoint c env J view (ms p))
     (run : RunTo c env ms p) (L : MemberLaunch c env ms p j st g members cells next y k)
     (early : j < t) (lt : t < p) (below : y <+: s) (made : MadeAt ms t n s x a) :
-    BegunFrom c env ms p (y, 0) x := by
+    BegunFrom c env ms p (y, 0) x ∧
+      ∃ u, (ms t).strand? y = some u ∧ u.completed = false := by
   obtain ⟨b, occurs, starts, first, _⟩ := L.occurs run L.begins.lt (Nat.le_refl _)
   have le := Nat.le_of_lt lt
   have reach := run.started le
@@ -37,12 +38,21 @@ theorem MemberEndpoint.actor (end_ : MemberEndpoint c env J view (ms p))
   obtain ⟨src, step⟩ := run.2 t lt
   obtain ⟨same, live, _⟩ := cause reach step made.listed
   obtain ⟨_, _, move⟩ := StrandTrace.moves reach step live
+  refine ⟨?_, under_active (Invariants.Tree.reached reach) under actor look
+    (move.adds.active _ _ same.symm look)⟩
   have ran := ran_actor run le (List.mem_of_find?_eq_some look) act
   rw [Lineage.foundId look] at ran
   have h := (under_first (run.before le) under actor look
     (move.adds.active _ _ same.symm look)).trans ran.begun
   rw [firstAct_of_ne (show y ≠ [] by rw [L.id]; simp)] at h
   exact h.mono le
+
+omit [TypeSys T] [ContractReads K] in
+theorem MemberEndpoint.actor (end_ : MemberEndpoint c env J view (ms p))
+    (run : RunTo c env ms p) (L : MemberLaunch c env ms p j st g members cells next y k)
+    (early : j < t) (lt : t < p) (below : y <+: s) (made : MadeAt ms t n s x a) :
+    BegunFrom c env ms p (y, 0) x :=
+  (end_.actor_active run L early lt below made).1
 
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- A member starts with no result destination. The starter's results
