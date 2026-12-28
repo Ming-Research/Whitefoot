@@ -1,3 +1,4 @@
+import Whitefoot.StateProof.Bounds.Contents
 import Whitefoot.StateProof.Entry
 import Whitefoot.StateProof.Extend
 import Whitefoot.StateProof.ReadMap
@@ -50,8 +51,11 @@ theorem entry_single_bases (entry : EntryArrival σ sig a)
   | range => simp [captureTyped, single] at capture
   | ref q ks =>
     change some w = ownedAt a.entry q at same
-    simp only [captureTyped, Bool.and_eq_true, ← same, Option.any_some, typedHeld] at capture
-    exact capture.2.2
+    simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at capture
+    rw [← capture.1.2] at same
+    have actual := capture.2
+    simp only [← same, Option.any_some, typedHeld, Bool.and_eq_true] at actual
+    exact actual.2
 
 /-- A projected element is addressed by its ordinal in the original
 capture. An empty capture has no such ordinal. -/
@@ -83,7 +87,7 @@ theorem entry_element_at (entry : EntryArrival σ sig a)
     | none => rw [hw] at atSlot; cases atSlot.2
     | some w =>
       rw [hw] at atSlot
-      refine ⟨el, w, rfl, hw, ?_, atSlot.2⟩
+      refine ⟨el, w, rfl, rfl, ?_, atSlot.2⟩
       rw [same, captureContents, Option.bind_some, projectRange_get, slot, Option.bind_some, hw]
 
 /-- Entry before measure closure, with the clause inputs and the
@@ -112,5 +116,55 @@ theorem entry_inputs (laws : StateLaws σ) (entry : EntryArrival σ sig a) :
   let pair := (entryRoots σ sig).valuesFor (entryNames σ sig) (entryRoots σ sig).rootVer (some (entryUses σ sig))
   exact (covered_with_selections laws wf ev roots held (entryRoots_sources laws entry _ roots)
     (t := pair.1) (m := pair.2) rfl own).2.2.2.2 u member b y sel mapped len bases
+
+section Read
+
+variable {st t : State σ} {ver y : String} {path : SPath} {ty : σ.Ty} {w : Owned}
+
+/-- A path into a complete value has the type the symbolic walk names.
+The empty path also covers reuse of the value of a whole write. -/
+theorem read_content_typed (laws : StateLaws σ) (type : st.tyOf ver = some ty)
+    (base : ∀ x, contentValue (evalAll σ v st) ver = some x → σ.typed x ty = true)
+    {target : σ.Ty} (result : pathTy σ ty path = some target)
+    (read : readContent σ (evalAll σ v st) st.tyOf ver path = some (.owned w)) :
+    σ.typed w target = true := by
+  by_cases empty : path = []
+  · subst path
+    have eq : ty = target := Option.some.inj result
+    rw [← eq]
+    exact base w (Growing.contentValue_of read)
+  rw [Growing.readContent_look empty type] at read
+  obtain ⟨x, hx, eq⟩ := Option.map_eq_some_iff.1 read
+  cases eq
+  obtain ⟨b, hb, look⟩ := Option.bind_eq_some_iff.1 hx
+  obtain ⟨⟨q, el⟩, walk, atPart⟩ := Option.bind_eq_some_iff.1 look
+  have eq := Option.some.inj (result.symm.trans (Writes.walk_type walk))
+  rw [eq]
+  exact laws.parts _ _ _ _ _ _ _ (base b hb) walk atPart
+
+/-- The read can name a canonical value already present in the state.
+The filter proves the range check and the completed base proves the type. -/
+theorem reads_at_typed (laws : StateLaws σ) (wf : st.WellFormed = true)
+    (read : Bounds.ReadsAt st ver path y) (type : st.tyOf ver = some ty)
+    (base : ∀ x, contentValue (evalAll σ v st) ver = some x → σ.typed x ty = true)
+    (value : contentIn (evalAll σ v st) y = some (.owned w)) :
+    ∃ target, Holds1 st v y w target ∧ typedHeld σ (.owned w) target = true := by
+  obtain ⟨n, member, name, kind, result, filtered⟩ := Bounds.reads_value laws v wf read type
+  obtain ⟨content, ranged⟩ := Option.filter_eq_some_iff.1 (filtered.symm.trans value)
+  refine ⟨n.ty, ⟨⟨n, member, name, rfl, kind⟩, value⟩, ?_⟩
+  simp only [typedHeld, Bool.and_eq_true]
+  exact ⟨ranged, read_content_typed laws type base result content⟩
+
+/-- Keep an earlier value across a change of inputs and node growth.
+No property of the other nodes of the larger state is required. -/
+theorem Holds1.kept_in {u : SValuation} (held : Holds1 st v y w ty)
+    (wf : st.WellFormed = true) (next : t.WellFormed = true)
+    (sub : ∀ n ∈ st.nodes, n ∈ t.nodes) (keep : KeepsInputs st v u) :
+    Holds1 t u y w ty := by
+  obtain ⟨⟨n, member, rfl, type, kind⟩, value⟩ := held
+  refine ⟨⟨n, sub _ member, rfl, type, kind⟩, ?_⟩
+  rw [Growing.content_cases u wf next sub (Or.inl (has_of_mem member)), ← keep _ member, value]
+
+end Read
 
 end Kernel.StateProof
