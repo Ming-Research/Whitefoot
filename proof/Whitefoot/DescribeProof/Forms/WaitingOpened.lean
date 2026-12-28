@@ -202,9 +202,10 @@ theorem waiting_opened (h : DescribePremises w permits src env start received)
     rcases H.shape with row | ⟨_, prep⟩ | ⟨header, _⟩
     · rw [row] at ran
       have only_begins : RowFinishes (fun ctl => ∃ o hd n, ctl = .atomicBegin o hd n)
-          (sourceRowOf (R.params src) (R.source src) posInfo f.point f.act) := begins_only (Began.atomicRow_binds H.fn_ H.caller H.stands kind first) (by
+          (sourceRowOf (R.params src) (R.source src) posInfo f.point f.act) := by
+        refine begins_only (Began.atomicRow_binds H.fn_ H.caller H.stands kind first) ?_
         rintro p v ctl ⟨_, _, _, _, o, hd, n, eq, _⟩
-        exact ⟨o, hd, n, eq⟩)
+        exact ⟨o, hd, n, eq⟩
       obtain ⟨_, _, _, no⟩ := own_execRow_finishes reach only_begins ran
       cases no
     · obtain ⟨_, no⟩ := (prep reach t).1 _ _ _ ran

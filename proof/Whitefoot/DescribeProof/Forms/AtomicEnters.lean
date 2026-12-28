@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Expressions.GuardSite
 import Whitefoot.DescribeProof.Forms.Landing
 import Whitefoot.DescribeProof.Forms.ObjectGoes
 import Whitefoot.DescribeProof.Forms.StartScope
