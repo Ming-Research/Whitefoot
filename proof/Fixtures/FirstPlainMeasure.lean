@@ -7,6 +7,8 @@ import Whitefoot.StateProof.ReadMap.Measured
 import Whitefoot.StateProof.ReturnMeasures
 import Whitefoot.StateProof.HeaderMeasures
 import Whitefoot.StateProof.ActMeasures
+import Whitefoot.StateProof.AtomicMeasures
+import Whitefoot.DescribeProof.MeasureCells
 
 /-! A local invariant first measures the value of an earlier binding [STATE-2, STATE-3].
 The control changes only what the invariant reads. -/
@@ -221,10 +223,9 @@ example {s : State σ} {a b : ArrivalAt σ} {prior out : SValuation → Prop}
 -- A source range includes evaluation of its base and both endpoints.
 example {rd : ActReads secondCaseStateSetting} {name : String} {fuel : Nat}
     {run : RunBorrow} {e : Tree} {acts : List (Act secondCaseStateSetting)} {src : RunSource}
-    (read : runActs rd name fuel run e = some (acts, src))
-    (laws : StateLaws secondCaseStateSetting) :
+    (read : runActs rd name fuel run e = some (acts, src)) :
     ∀ act ∈ acts, ActDemands act :=
-  StateProof.run_demands laws StateProof.secondCaseCells read
+  StateProof.run_demands StateProof.secondCaseCells read
 
 example (laws : StateLaws secondCaseStateSetting) (x ver site : String)
     (ty : secondCaseStateSetting.Ty) :
