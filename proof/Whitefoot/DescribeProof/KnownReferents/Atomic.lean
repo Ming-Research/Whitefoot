@@ -17,7 +17,7 @@ variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateP
 
 /-- All the roots that have a formal capture are referents of parameters. -/
 def FormalRoots (sp : SourceStateParams σ) (f : SourceFn) : Prop :=
-  ∀ e ∈ (sourceFixes sp f).known, e.2.parameter ∈ f.params ∧ e.1 = referentName e.2.parameter
+  ∀ e ∈ (sourceFixes sp f).known, e.2.parameter ∈ f.params ∧ e.1 = referentName e.2.parameter ∧ e.2.params = f.params
 
 theorem local_keys {α β : Type} {g : α → List β} {a : α} :
     ∀ {l : List α}, (l.flatMap g).Nodup → a ∈ l → (g a).Nodup
@@ -74,17 +74,27 @@ include reads hf formal
 theorem state_apart (x : String) (p : SPos) :
     ∀ e ∈ (sourceFixes sp f).known, e.1 ≠ referentName (binderName x p) := by
   intro e he eq
-  obtain ⟨param, is⟩ := formal e he
+  obtain ⟨param, is, _⟩ := formal e he
   exact RootTypes.param_binder reads hf param x p (referentName_inj (is.symm.trans eq))
 
 theorem local_leave (x : String) (p : SPos) : Calm (sourceFixes sp f) (Act.leave (σ := σ) (binderName x p)) := by
-  refine ⟨fun pass => RootTypes.param_binder reads hf pass.1 x p rfl, fun e he eq => ?_⟩
-  exact RootTypes.binder_no_referent x _ p (eq.symm.trans (formal e he).2)
+  refine ⟨fun pass => RootTypes.param_binder reads hf pass.1 x p rfl, fun e he eq => ?_, ?_⟩
+  · exact RootTypes.binder_no_referent x _ p (eq.symm.trans (formal e he).2.1)
+  · intro e he mem
+    obtain ⟨param, _, params⟩ := formal e he
+    rw [params] at mem
+    exact RootTypes.param_binder reads hf (List.mem_cons.1 mem |>.elim (fun eq => eq.symm ▸ param) id) x p rfl
 
 theorem state_leave (x : String) (p : SPos) :
     Calm (sourceFixes sp f) (Act.leave (σ := σ) (referentName (binderName x p))) := by
-  refine ⟨fun pass => ?_, state_apart reads hf formal x p⟩
-  exact RootTypes.binding_no_referent reads hf (List.mem_append_left _ pass.1) _ rfl
+  refine ⟨fun pass => ?_, state_apart reads hf formal x p, ?_⟩
+  · exact RootTypes.binding_no_referent reads hf (List.mem_append_left _ pass.1) _ rfl
+  · intro e he mem
+    obtain ⟨param, _, params⟩ := formal e he
+    rw [params] at mem
+    have root : referentName (binderName x p) ∈ f.params :=
+      (List.mem_cons.1 mem).elim (fun eq => eq.symm ▸ param) id
+    exact RootTypes.binding_no_referent reads hf (List.mem_append_left _ root) _ rfl
 
 theorem state_capture (x : String) (p : SPos) :
     (sourceFixes sp f).capture (referentName (binderName x p)) = .plain := by

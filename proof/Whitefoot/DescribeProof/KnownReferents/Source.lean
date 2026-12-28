@@ -414,22 +414,22 @@ theorem source_entry {sig : EntrySig σ} (entry : sp.entry f = some sig) : Enter
 
 include reads hf in
 theorem known_param {sig : EntrySig σ} (entry : sp.entry f = some sig) (formed : sig.formed = true) :
-    ∀ e ∈ (sourceFixes sp f).known, e.2.parameter ∈ f.params ∧ e.1 = referentName e.2.parameter := by
+    ∀ e ∈ (sourceFixes sp f).known, e.2.parameter ∈ f.params ∧ e.1 = referentName e.2.parameter ∧ e.2.params = f.params := by
   obtain ⟨sig', entry', _, params, _⟩ := reads.entry f hf
   cases entry.symm.trans entry'
   intro e he
   rw [(source_entry reads hf entry).known, (entryRoots_shape formed).known] at he
   obtain ⟨p, hp, rfl⟩ := List.mem_map.1 he
-  exact ⟨params ▸ List.mem_map.2 ⟨p, List.mem_reverse.1 (List.mem_filter.1 hp).1, rfl⟩, rfl⟩
+  exact ⟨params ▸ List.mem_map.2 ⟨p, List.mem_reverse.1 (List.mem_filter.1 hp).1, rfl⟩, rfl, params⟩
 
 include reads hf in
 theorem fixes_sound {sig : EntrySig σ} (entry : sp.entry f = some sig) (formed : sig.formed = true) :
     (sourceFixes sp f).Sound := by
   have names := known_param reads hf entry formed
   refine ⟨fun _ => version_one reads hf, fun y hy => ⟨referentName y, hy.2⟩, fun e he => ?_, fun r R d hr hd => ?_⟩
-  · rw [(names e he).2]
+  · rw [(names e he).2.1]
     exact no_referent reads hf _
-  · obtain ⟨mem, eq⟩ := names (R, d) hd
+  · obtain ⟨mem, eq, _⟩ := names (R, d) hd
     have eq : R = referentName d.parameter := eq
     refine ⟨mem, ?_⟩
     rcases (origin hr).2 with root | ⟨y, hy, point⟩
