@@ -1,0 +1,258 @@
+import Whitefoot.DescribeProof.BodyKept
+import Whitefoot.DescribeProof.ClauseReads.PassedTyped
+import Whitefoot.DescribeProof.Returns.Arrival
+import Whitefoot.DescribeProof.Returns.Covering
+import Whitefoot.DescribeProof.Returns.TypedStore
+import Whitefoot.DescribeProof.Returns.Written
+import Whitefoot.DescribeProof.Returns.WrittenArguments
+import Whitefoot.StateProof.Follows
+
+/-!
+# The store a body call leaves holds values of its types
+
+Each place a call writes lies under one an argument selects. That holds a value of
+the parameter's referent type at the call and at the callee's end
+(`written_passed`), and the caller's two stores hold there what the machine does
+(`passed_part`). `CallLed` says steps of types lead to it from the root the
+argument's target names, so the whole root holds a value of its type
+(`store_typed`).
+-/
+
+namespace Kernel.DescribeProof.Returns
+
+open StateProof StateProof.CallWrites RootsMade OwnWriteApart
+
+variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart}
+  {received : start.Formed}
+
+/-- Each place a reference holds is of its type, where what it names is there. -/
+theorem named_typed {σ : StateSetting} {s : Store} {ty : σ.Ty} {c : Held} (there : ReferentThere σ s ty c) :
+    (∀ p ∈ heldPlaces c, ∃ el, (p, el) ∈ c.typedPlaces ty) ∧
+      ∀ x ∈ c.typedPlaces ty, x.1 ∈ heldPlaces c ∧ ∃ a, s.get? x.1 = some (.owned a) ∧ σ.typed a x.2 = true := by
+  obtain ⟨u, content, there⟩ := there
+  cases c with
+  | owned _ => exact False.elim there
+  | ref z ks =>
+    refine ⟨fun p hp => ⟨ty, ?_⟩, fun x hx => ?_⟩
+    · rw [List.mem_singleton.1 hp]
+      exact List.mem_singleton.2 rfl
+    · obtain rfl := List.mem_singleton.1 hx
+      exact ⟨List.mem_singleton.2 rfl, u, ownedAt_get content, typed_of_typedHeld there⟩
+  | range b es ks =>
+    obtain ⟨_, _, el, he, each⟩ := there
+    refine ⟨fun p hp => ⟨el, List.mem_flatMap.2 ⟨el, ?_, List.mem_map.2 ⟨p, hp, rfl⟩⟩⟩, fun x hx => ?_⟩
+    · rw [he]
+      exact List.mem_singleton.2 rfl
+    · obtain ⟨el', hel, mem⟩ := List.mem_flatMap.1 hx
+      obtain ⟨p, hp, rfl⟩ := List.mem_map.1 mem
+      rw [Option.mem_toList, he] at hel
+      obtain rfl := Option.some.inj hel
+      obtain ⟨v, at_, typed⟩ := each p hp
+      exact ⟨hp, v, ownedAt_get at_, typed_of_typedHeld typed⟩
+
+/-- What a reference selects is there in a store that holds at its places what one does
+in which it fits its type. -/
+theorem fits_there (h : DescribePremises w permits src env start received) {s s' : Store}
+    {rty : (R.setting src).Ty} {t : R.BodyTy} {v : Held} (own : R.ownType src rty = some t)
+    (same : ∀ p ∈ heldPlaces v, s'.get? p = s.get? p) (fit : selFitsExcept (R.cells src) s [] t v.sel? = true)
+    (whole : ∃ r : Root, rangeHeldOk (r, v) = true) (counted : v.counted) :
+    ReferentThere (R.setting src) s' rty v := by
+  rcases ClauseReads.named_there h own same fit whole counted with
+    ⟨p, ks, u, rfl, at_, typed⟩ | ⟨b, es, ks, rfl, nodup, under, held, _⟩
+  · exact ⟨u, at_, typedHeld_of_typed h.laws typed⟩
+  · exact ⟨_, rfl, nodup, under, held⟩
+
+variable {m made : Machine SourcePt} {prior earlier : List (Machine SourcePt)} {s : StrandId} {f g k : Frame SourcePt}
+  {strand under : Strand SourcePt} {store : Store} {events : List RowEvent} {entry resume : SourcePt}
+  {passed : List (String × Held)} {dests : List Place} {q : SPt} {before after : List (Act (R.setting src))}
+  {info : CallInfo (R.setting src)} {st : State (R.setting src)} {rs : List Owned} {atEnd : Machine SourcePt}
+  {inputs args : SValuation → Prop} {a1 a2 : ArrivalAt (R.setting src)} {D : Place → Prop}
+
+/-- What an argument the callee's row writes through selects is a part of its type in the
+caller's store before the call and after it. -/
+theorem passed_part (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry passed dests resume))
+    (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after)
+    (stores : ArgumentStoresAgree a1.store store events (.call entry passed dests resume))
+    (ends : CalleeEnds R src prior s g.act earlier k rs atEnd)
+    (kept : StrandLocal.SameOn (KeptRoot s under.holding k.act) atEnd.store
+      (a2.store.emptied ((Control.call entry passed dests resume).vacated store)))
+    {x : String} {region : RowRegion} (writes : (x, region) ∈ (R.setting src).rowWrites info.callee)
+    {ty rty : (R.setting src).Ty} (param : (x, ty) ∈ info.ctx.params) (referent : (R.setting src).referent ty = some rty)
+    {v : Held} (given : (x, v) ∈ passed)
+    (roots : ∀ p ∈ heldPlaces v, KeptRoot s under.holding k.act p.root ∧
+      ∀ d ∈ dests, store.get? d = none → d.overlaps p = false) :
+    ReferentThere (R.setting src) a1.store rty v ∧ ∀ y ∈ v.typedPlaces rty, Part a1.store a2.store y := by
+  letI := R.bodyTypes src
+  obtain ⟨counted, t, ts, own, targets, fits, shapes⟩ :=
+    written_passed h (acceptedCodeFormed R src h.accepts h.reads) free so.execution
+      (ClauseReads.direct_before h covered free so) row into ends writes param referent given
+  have places : heldPlaces v = ts := by
+    cases v with
+    | owned _ => cases targets
+    | ref => cases targets; rfl
+    | range => cases targets; rfl
+  have clear : ∀ d ∈ (Control.call entry passed dests resume).vacated store, d ∈ dests ∧ store.get? d = none := by
+    intro d hd
+    change d ∈ dests.filter (fun x => (store.get? x).isNone) at hd
+    obtain ⟨dest, empty⟩ := List.mem_filter.mp hd
+    exact ⟨dest, Option.isNone_iff_eq_none.mp empty⟩
+  have first := fits_there h (s' := a1.store) own
+    (fun p hp => stores.1 p fun d hd gone => (roots p hp).2 d hd gone) fits.atCall fits.whole counted
+  have last := fits_there h (s' := a2.store) own
+    (fun p hp => place_of_emptied kept (roots p hp).1 fun d hd => (roots p hp).2 d (clear d hd).1 (clear d hd).2)
+    fits.atEnd fits.whole counted
+  refine ⟨first, fun y hy => ?_⟩
+  obtain ⟨mem, a, here, _⟩ := (named_typed first).2 y hy
+  obtain ⟨_, b, there, typed⟩ := (named_typed last).2 y hy
+  refine ⟨⟨a, here⟩, ⟨b, there, typed⟩, fun z above strict => ?_⟩
+  have out : ∀ d ∈ dests, store.get? d = none → d.covers z = false := by
+    intro d hd gone
+    refine Bool.eq_false_iff.2 fun over => ?_
+    have meet := meets (ov_covers_trans over above) (ov_covers_refl y.1)
+    rw [(roots y.1 mem).2 d hd gone] at meet
+    cases meet
+  have root : KeptRoot s under.holding k.act z.root := (ov_covers_iff.mp above).1 ▸ (roots y.1 mem).1
+  have start_ : (a1.store.get? z).map Held.shape = (store.get? z).map Held.shape :=
+    stores.2.2 z fun d hd gone => Bool.eq_false_iff.1 (out d hd gone)
+  have run := shapes y.1 (places ▸ mem) z above strict
+  have end_ : (a2.store.get? z).map Held.shape = (atEnd.store.get? z).map Held.shape := by
+    have eq : ((a2.store.emptied ((Control.call entry passed dests resume).vacated store)).get? z).map Held.shape =
+        (atEnd.store.get? z).map Held.shape := congrArg _ (kept.get? z.path root)
+    have none_ : ((Control.call entry passed dests resume).vacated store).any (fun d => d.covers z) = false := by
+      rw [List.any_eq_false]
+      intro d hd
+      rw [out d (clear d hd).1 (clear d hd).2]
+      exact Bool.false_ne_true
+    rw [shape_emptied, none_] at eq
+    exact eq
+  exact start_.trans (run.symm.trans end_.symm)
+
+/-- The acts that evaluate a call's arguments are formed in the state they start from. -/
+theorem arguments_formed (h : DescribePremises w permits src env start received)
+    (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after)
+    (state : stateAt (R.symbolic src) (R.derives src) (SPt.of g.point) = some st) : st.actsFormed before = true := by
+  have mem := HeaderCounters.into_mem into fun e => by cases e
+  have here := (acceptedCodeFormed R src h.accepts h.reads).2 q (RootsLive.listed_order h.accepts h.reads mem)
+  unfold SymCode.formedAt at here
+  dsimp only at here
+  rw [into, Bool.and_eq_true] at here
+  have formed := here.2
+  simp only [Into.formedIn, state, Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
+  exact formed.1.1
+
+/-- After a body call the state observes values of their types in the store restored for
+the caller. -/
+theorem restored_typed (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (frames : FramesAgree) (reach : ParametersReachStorage) (led : CallLed R src env start made earlier)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry passed dests resume))
+    (at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 args)
+    (stores : ArgumentStoresAgree a1.store store events (.call entry passed dests resume))
+    (gives : ArgumentsPassed R src st before info (R.reading src made earlier s g) inputs store entry passed a1 args)
+    (ends : CalleeEnds R src prior s g.act earlier k rs atEnd) (running : atEnd.strand? s = some under)
+    (roots : ∀ x v, (x, v) ∈ passed → ∀ p ∈ heldPlaces v, KeptRoot s under.holding k.act p.root ∧
+      ∀ d ∈ dests, store.get? d = none → d.overlaps p = false)
+    (well : (st.applyAll before).WellFormed = true)
+    (restored : Restored R src (m :: prior) s made earlier g store events (.call entry passed dests resume)
+      k.act D (st.applyAll before) info passed args a1 a2 atEnd)
+    {v : SValuation} (hv : args v) (cov : CoversUnder (R.setting src) (st.applyAll before) a1 v)
+    (values : ReturnArgs (R.setting src) (st.applyAll before) info v (parameters k.act info passed))
+    (one : ∀ x ∈ callWrites (R.setting src) info (st.applyAll before).canon, ∃ t,
+      chosenTargets (st.applyAll before) v x = [t])
+    (listed : ListedAt D (st.applyAll before) info a1 v)
+    (separate : let ws := callPlaces (R.setting src) (st.applyAll before) info v a1.store
+      ∀ x ∈ ws, ∀ y ∈ ws, y.2.covers x.2 = true → y.1 = x.1)
+    (apart : ∀ z ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
+      PlaceApart (st.applyAll before) a2 z.1 z.2 (atCall := true))
+    (lookups : lookupsKept (st.applyAll before) a1 a2
+      (callPlaces (R.setting src) (st.applyAll before) info v a1.store) = true) :
+    StoreTyped (R.setting src) (st.applyAll before) a2 := by
+  letI := R.bodyTypes src
+  have laws := h.laws
+  have formed := (CallWriteApart.call_formed h.accepts h.reads at_.into at_.state).1
+  have rooted := CallWriteApart.formed_roots formed
+  have taken := restored.taken v hv cov
+  have kept := restored.kept under running
+  have once : OneEach (st.applyAll before) := by
+    have state : stateAt (R.symbolic src) (R.derives src) (SPt.of g.point) = some st := at_.state
+    have wf := Formed.accepted_wellFormed R src h.accepts h.reads laws _ _ state
+    exact acts_once laws (StateProof.Extend.wellFormed_iff.1 wf) (arguments_formed h at_.into state)
+      (states_once h.accepts h.reads laws _ _ at_.state)
+  -- What the call writes lies under a place an argument selects.
+  have source : ∀ z ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
+      ∃ c rty, (∃ p ∈ heldPlaces c, p.covers z.2 = true) ∧ ReferentThere (R.setting src) a1.store rty c ∧
+        (∀ y ∈ c.typedPlaces rty, Part a1.store a2.store y) ∧
+        (∀ y ∈ c.typedPlaces rty, ∃ u ∈ rootPlaces (st.applyAll before) a1 z.1, ∃ q, y.1 = u.1.below q ∧
+          TypeLeads (R.setting src) (tagsAt a1.store u.1) u.2 q y.2) ∧
+        ∀ d c ty, (st.applyAll before).formal? z.1 = some d → a1.capture d = some c →
+          ((st.applyAll before).rootVer z.1).bind (st.applyAll before).tyOf = some ty →
+          ReferentThere (R.setting src) a1.store ty c := by
+    rintro ⟨r, z⟩ hz
+    obtain ⟨x, hx, t, chosen, rfl, among⟩ := mem_callPlaces.mp hz
+    obtain ⟨t', only⟩ := one x hx
+    obtain rfl : t = t' := by
+      rw [only] at chosen
+      exact List.mem_singleton.1 chosen
+    obtain ⟨⟨name, region⟩, writes, _, e, he, eqn, ref, rty, looked, eq, refers, tp, held⟩ := write_argument formed values hx
+    have eqn : e.name = name := eqn
+    subst eqn
+    have canon := Growing.canon_of_has well (has_of_tyOf tp)
+    have mem := (at_entry (info := info) (passed := passed) k.act).2 e he
+    have param : (e.name, e.ty) ∈ info.ctx.params := by
+      rw [← values.1]
+      exact List.mem_map.2 ⟨e, he, rfl⟩
+    obtain ⟨there, parts⟩ := passed_part h covered free so row at_.into stores ends kept writes param refers mem
+      (roots e.name e.held mem)
+    have held' : contentIn (evalAll (R.setting src) v (st.applyAll before)) ((st.applyAll before).canon ref) = some e.held := by
+      rw [← eq]
+      exact held
+    have tp' : (st.applyAll before).tyOf ((st.applyAll before).canon ref) = some e.ty := by
+      rw [← eq]
+      exact tp
+    obtain ⟨live, _, _⟩ := gives.references v hv cov e.name ref e.held e.ty rty looked held' tp' refers
+    have selected : ((st.applyAll before).targetsOf (st.applyAll before).nodes.length ref).filter
+        (RefTarget.selected v (evalAll (R.setting src) v (st.applyAll before))) = [t] := by
+      have only := only
+      unfold chosenTargets at only
+      rw [eq, CallReads.targetsOf_canon (by rw [eq] at canon; exact canon)] at only
+      exact only
+    obtain ⟨leads, captured⟩ := led s g row.ready q before info after st inputs a1 args at_ v hv cov e.name region ref
+      writes looked live t selected e.held rty held' (by rw [tp', Option.bind_some]; exact refers)
+    refine ⟨e.held, rty, ?_, there, parts, leads, captured⟩
+    cases hp : rowPlaces (R.setting src) (st.applyAll before) v a1.store x.1 t x.2 with
+    | none => rw [hp] at among; cases among
+    | some ps =>
+      rw [hp] at among
+      obtain ⟨c, _, _, _, _, hc, _, _, _, _, places, _⟩ := rowPlaces_spec hp
+      replace hc : contentIn (evalAll (R.setting src) v (st.applyAll before)) ((st.applyAll before).canon x.1) = some c := hc
+      rw [canon, held] at hc
+      obtain rfl := Option.some.inj hc
+      unfold RowRegion.places at places
+      dsimp only at places
+      obtain ⟨_, _, mapped⟩ := Option.bind_eq_some_iff.mp places
+      obtain ⟨_, _, physical⟩ := Extend.mapM_mem _ mapped z among
+      exact FollowsProof.physical_held physical
+  obtain ⟨_, on, _, _, _, _, _, _, _, _, K⟩ := facts_at_call h frames reach covered free so row at_
+  refine store_typed laws cov well once rooted restored.same ⟨fun z off => ?_, fun p ⟨r, hp⟩ z above ne none_ => ?_⟩
+    (fun z off => ?_) separate lookups apart (fun z hz => ?_) fun z hz d c ty hd cap hty => ?_
+  · exact taken.outside z fun y hy => Bool.eq_false_iff.1 (off y.2 ⟨y.1, hy⟩)
+  · exact ancestors_agg (taken.around (r, p) hp) above ne fun y hy => none_ y ⟨r, hy⟩
+  · refine (WritesUnder.shape_after (restored.replayed z.root trivial) rfl fun d hd over => ?_).symm
+    obtain ⟨y, hy, cover⟩ := listed d hd
+    exact Bool.false_ne_true ((off y hy).symm.trans (ov_covers_trans cover over))
+  · obtain ⟨c, rty, ⟨p, hp, over⟩, there, parts, leads, _⟩ := source z hz
+    obtain ⟨el, mem⟩ := (named_typed there).1 p hp
+    exact ⟨(p, el), over, parts _ mem, leads _ mem⟩
+  · obtain ⟨_, _, _, _, _, _, captured⟩ := source z hz
+    refine ⟨captured d c ty hd cap hty, ?_⟩
+    obtain ⟨ver, hold, tyVer⟩ := Option.bind_eq_some_iff.1 hty
+    obtain ⟨_, _, _, _, _, ty2, G, _, _⟩ := formal_at K on cov rooted (mem_of_lookup _ hold) hd (t := a1.store) fun _ _ => rfl
+    obtain rfl := Option.some.inj (tyVer.symm.trans ty2)
+    obtain ⟨numbers, positioned⟩ := K.reach.evaluated _ _ a1 args on _ d hd
+    exact WholeTyped.region_selecting G.listed.selects numbers positioned
+
+end Kernel.DescribeProof.Returns

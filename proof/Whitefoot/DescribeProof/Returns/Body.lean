@@ -6,6 +6,7 @@ import Whitefoot.DescribeProof.Returns.Reads
 import Whitefoot.DescribeProof.Returns.Selection
 import Whitefoot.DescribeProof.Returns.Shown
 import Whitefoot.DescribeProof.Returns.Source
+import Whitefoot.DescribeProof.Returns.Typed
 import Whitefoot.DescribeProof.Returns.Written
 import Whitefoot.DescribeProof.WaysKept.Slots
 
@@ -117,9 +118,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
             ∃ t qs, chosenTargets (st.applyAll before) v x = [t] ∧
               rowPlaces (R.setting src) (st.applyAll before) v a1.store x.1 t x.2 = some qs) →
           ListedAt D (st.applyAll before) info a1 v)
-    (typed : ∀ {D : Place → Prop} a2, Restored R src (m :: prior) s made earlier g store events (.call entry passed dests resume)
-      k.act D (st.applyAll before) info passed args a1 a2 atEnd →
-      StoreTyped (R.setting src) (st.applyAll before) a2)
+    (led : CallLed R src env start made earlier)
     (resolve : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ∀ x ∈ callWrites (R.setting src) info (st.applyAll before).canon,
         ∀ w ∈ (R.setting src).rowWrites info.callee, info.actualWrite (st.applyAll before).canon w = some x →
@@ -261,6 +260,14 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     exact move actualSig executed v hv cov (values v hv cov) a2 (restored.taken v hv cov) restored.kept
   have taken := restored.taken
   have kept := restored.kept
+  have typed : StoreTyped (R.setting src) (st.applyAll before) a2 := by
+    obtain ⟨last, lookups, _⟩ := (apart s f ready arrived made earlier g strand store events _ row q before info after
+      st inputs a1 args at_ u hu cu).2 a2 _ _ (taken u hu cu)
+    refine restored_typed h covered free so frames reach led row at_ given.2.2.2.2.1 gives ends running
+      (roots under running) well restored hu cu (values u hu cu) (fun x hx => ?_) (listed u hu cu) (separate u hu cu)
+      last lookups
+    obtain ⟨t, _, only, _⟩ := one u hu cu x hx
+    exact ⟨t, only⟩
   have places := read_places h (acceptedCodeFormed R src h.accepts h.reads) free so.execution
     (ClauseReads.direct_before h covered free so) row at_.into
     at_.state ends running
@@ -288,7 +295,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     rw [accesses]
     exact (sameComparison _).trans compared
   refine returned apart ready arrived row at_ hv cov (table v hv cov) (taken v hv cov)
-    checked (one v hv cov) (shown_alike h.laws cov (CallWriteApart.formed_roots formed) (shown a2 restored v hv cov)) (typed a2 restored)
+    checked (one v hv cov) (shown_alike h.laws cov (CallWriteApart.formed_roots formed) (shown a2 restored v hv cov)) typed
     (fun x ty z hz => (folds x ty z hz).1) ?_ available
   intro cl tag hc use mem
   refine selection (a := a1) (b := a2) (result := bodyResult info k.act rs) (value := packResults rs) rfl (initial v hv cov) ?_ hc mem (available cl tag hc use mem)

@@ -1715,6 +1715,8 @@ import Whitefoot.DescribeProof.Returns.Signature
 import Whitefoot.DescribeProof.Returns.Source
 import Whitefoot.DescribeProof.Returns.Taken
 import Whitefoot.DescribeProof.Returns.Turns
+import Whitefoot.DescribeProof.Returns.Typed
+import Whitefoot.DescribeProof.Returns.TypedStore
 import Whitefoot.DescribeProof.Returns.Physical
 import Whitefoot.DescribeProof.Returns.Written
 import Whitefoot.DescribeProof.Returns.WrittenArguments

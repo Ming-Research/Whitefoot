@@ -37,7 +37,7 @@ private theorem cleared (a : Store) (p : Place) : ((a.put p none).getD a).get? p
       rw [put] at h
       cases h
 
-private theorem shape_emptied (q : Place) : ∀ (ps : List Place) (a : Store),
+theorem shape_emptied (q : Place) : ∀ (ps : List Place) (a : Store),
     ((a.emptied ps).get? q).map Held.shape =
       if ps.any (fun d => d.covers q) then none else (a.get? q).map Held.shape
   | [], _ => rfl
