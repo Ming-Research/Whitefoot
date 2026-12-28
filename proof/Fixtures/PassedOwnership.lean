@@ -69,8 +69,9 @@ def run (lo hi : Sym) (slice move : Bool) : Lowered :=
   let callee : Body T := if move then
     { params := [ref "run" "Range<u64>", ("purse", "Purse", .own)], locals := parts, results := ["u64"],
       nodes := nodes (unpack ++ [[.scopeExit [["run", "purse", "t", "n", "m"]]], [.ret [.leaf (bare (B "c"))] none]]) }
-    else { params := [ref "run" "Range<u64>"], results := ["u64"],
-      nodes := nodes [[.scopeExit [["run"]]], [.ret [.leaf (lit (u 4))] none]] }
+    else
+      { params := [ref "run" "Range<u64>"], results := ["u64"],
+        nodes := nodes [[.scopeExit [["run"]]], [.ret [.leaf (lit (u 4))] none]] }
   caller locals ([init "v" (full (List.replicate 4 (u 1)))] ++ setup ++
     (if move then [init "s" (purse 6)] else []) ++ [[.call 1 args [] ["a"] false]]) callee
     ([.le lo hi, .leLen hi base] ++ (if slice then [.le 0 3, .leLen 3 (B "v")] else []))
@@ -103,7 +104,8 @@ def refill : Lowered :=
       nodes := nodes [readSlot, [.scopeExit [["n", "slot"]]], [.ret [.leaf (mv (B "purse"))] none]] }
 
 def opened : Lowered :=
-  { prog := [{ locals := [num "a", ref "p", ("cell", "Shared", .own), ref "value", num "b"],
+  { prog := [{
+    locals := [num "a", ref "p", ("cell", "Shared", .own), ref "value", num "b"],
     nodes := nodes [init "a" (u 1), [.formRef "p" (B "a")], [.share "cell" (.leaf (lit (u 3))) "u64"],
       [.atomicBegin "value" (B "cell") []], call (via "value") "b",
       [.assign (via "value") (.leaf (bare (B "b"))), .scopeExit []], [.atomicEnd "value"],
