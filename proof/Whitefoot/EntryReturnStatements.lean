@@ -19,8 +19,8 @@ proved.
   apart where one is written (`EntryArgumentsApart`, #2165).
   `SuppliedEntriesMeet` (#2176) says of the first arrival in a definition the
   build supplies what the trusted base asks of it (`EntryMeets`).
-- `ReturnsKeepStore` (#2179): what a call that ran a body did to the store
-  (`StoreKept`).
+- `ReturnsKeepStore` (`DescribeProof/Returns/Statements.lean`, #2179): what a
+  call that ran a body did to the store (`StoreKept`).
 - `ReturnsGiveGuarantees`: what its callee guarantees, and the way on
   from the return (`GoesOn`); and the same of a started call that is joined.
   It takes that the references a postcondition reads through are valid when
@@ -335,7 +335,8 @@ def CallLed (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
         ReferentThere (R.setting src) a1.store ty c
 
 /-- `CallLed` at each call of an execution whose machines so far are described. The
-way to a reference's target is kept as `ReferencesSelect` keeps it (#2161). -/
+way to a reference's target is kept as `ReferencesSelect` keeps it (#2161). #2203
+proves it. -/
 def CallPlacesLed : Prop :=
   StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → ReferencesSelect → EveryDescribed CallLed
 
@@ -517,14 +518,6 @@ def ReturnKeepsStore (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStar
       ∃ a2 params result atEnd h rs,
         BodyKept R src (m :: prior) s made earlier g store events (.call entry given dests resume) (st.applyAll before) info
           a1 args a2 params result atEnd h rs
-
-/-- The arguments and their separation are used at the first turn of the
-callee. For a supplied body, read its entry witness at the earlier turn
-that executed the return row. -/
-def ReturnsKeepStore : Prop :=
-  RowsPassArguments → EntryArgumentsApart →
-    (BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m) →
-    OfCalls ReturnKeepsStore
 
 /-! ## The references a function's postconditions read (#2030) -/
 

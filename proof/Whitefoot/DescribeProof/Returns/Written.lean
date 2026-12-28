@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Returns.Physical
+import Whitefoot.DescribeProof.Returns.Statements
 import Whitefoot.DescribeProof.EntryArrivals
 import Whitefoot.StateCallsAgree
 import Whitefoot.StateProof.Selections
@@ -277,24 +278,6 @@ theorem resolve_write {t : RefTarget} {h : Held} {ty : σ.Ty} {w stored target :
   refine Option.bind_eq_some_iff.mpr ⟨(), checked ok, ?_⟩
   exact Option.bind_eq_some_iff.mpr ⟨(), checked within, rfl⟩
 
-/-- The physical capture is already known. It remains to compare
-the row on that value to the row on the selected part of the version. -/
-def WriteParts (st : State σ) (v : SValuation) (s : Store) (x : String × RowRegion)
-    (t : RefTarget) (h : Held) (ty : σ.Ty) (actual : Owned) : Prop :=
-  let memo := evalAll σ v st
-  let parent := (st.projectionOf t.root).bind (contentIn memo)
-  let src := st.rangeSource t.root x.1
-  let idx := fun y => ((x.2.positions.map fun z => (z, contentIndex memo z)).lookup y).join
-  ∃ w stored target ps,
-    (st.rootVer t.root).bind (contentValue memo) = some w ∧
-    src.stored (v.place t.root) parent s = some stored ∧
-    src.selected (v.place t.root) parent h w = some target ∧
-    x.2.places σ idx ty h (some actual) = some ps ∧
-    x.2.places σ idx ty h (some target) = some ps ∧
-    ((st.writeSource (st.locationsOf t) t.root x.1).locs ≠ [] → heldWithin σ st v t x.1 = true) ∧
-    ∀ z ∈ ps, ∃ q, pathOf st v t.root x.1 z = some q ∧ StateProof.CallWrites.Takes stored stored q ∧
-      ∀ y : Path, y <+: q → y ≠ q → shapeAt (some w) y = shapeAt (some stored) y
-
 /-- A write below the capture uses the shape of each ancestor of the
 capture and then the path selected by the row. The last slot may be
 empty, including when it is the next slot of a window. -/
@@ -448,20 +431,6 @@ private theorem whole_places {q p : Place} {ks : List Place} {ty : σ.Ty} {mode 
   rw [parts]
   change some [Place.mk q.root (q.path ++ [])] = some [q]
   rw [List.append_nil]
-
-/-- For ordinary direct references, check the argument's ancestors
-and the physical row separately. Projected and saved captures still
-need their version coordinates. -/
-def ResolveParts (st : State σ) (v : SValuation) (s : Store) (x : String × RowRegion)
-    (t : RefTarget) (h : Held) (ty : σ.Ty) (actual : Owned) : Prop :=
-  match h, st.formal? t.root, t.capture with
-  | .ref q _, none, .plain =>
-    let idx := fun y => ((x.2.positions.map fun z => (z, contentIndex (evalAll σ v st) z)).lookup y).join
-    ((st.writeSource (st.locationsOf t) t.root x.1).locs = [] → t.path ≠ [] →
-      ∀ p w r, v.place t.root = some p → ownedAt s p = some w → q = ⟨p.root, p.path ++ r⟩ → w.unmapped r = true) ∧
-    ((st.writeSource (st.locationsOf t) t.root x.1).locs ≠ [] → heldWithin σ st v t x.1 = true) ∧
-    (x.2 ≠ { path := [] } → PhysicalRow σ x.2 idx ty actual)
-  | _, _, _ => WriteParts st v s x t h ty actual
 
 theorem ResolveParts.written {a : ArrivalAt σ} {p : Place} {mode : Option RangeMode}
     {t : RefTarget} {ty : σ.Ty} {h : Held} {actual : Owned}

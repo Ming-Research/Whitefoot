@@ -23,48 +23,6 @@ namespace Kernel.DescribeProof.Returns
 
 open StateProof.CallWrites (chosenTargets)
 
-/-- The exit frame reads the returned values under the contract binder. -/
-def bodyResult {σ : StateSetting} (info : CallInfo σ) (act : ActId) (rs : List Owned) :
-    RootEntry σ.toRelSetting :=
-  ⟨info.contract.result, .binding act info.contract.result, .owned (packResults rs), info.resultTy⟩
-
-/-- The operation-table transport needed from #2176. The actual entry
-and exit stores come from the supplied run. The caller's stores come
-from evaluating the arguments and replaying the listed writes. -/
-def SuppliedTableTransfer : Prop :=
-  ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram)
-    (env : Env) (start : EntryStart) (received : start.Formed),
-    DescribePremises w permits src env start received → RaceFreeRuns (R.started src start received) env →
-    ∀ m prior, DescribedSoFar (R := R) src env start received m prior →
-    ∀ s act made earlier g strand store events entry passed dests resume,
-      CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume) →
-    ∀ q before info after st inputs a1 args,
-      ArgumentsAt R src made earlier s g q before info after st inputs a1 args →
-      ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
-        (.call entry passed dests resume) a1 args →
-    ∀ k rs atEnd, CalleeEnds R src prior s g.act earlier k rs atEnd →
-    ∀ under n later, FrameReturns R src prior s under n later k rs atEnd →
-    ∀ next y f, CallInterval R src env start received s made earlier strand store entry passed n later k next y f →
-      ArgumentsPassed R src st before info (R.reading src made earlier s g) inputs store entry passed a1 args →
-      EntryComparedApart R src env start next (made :: earlier) →
-      SuppliedEntered (R := R) src env start n → ¬ R.InSource src k.point →
-    ∀ op, (R.setting src).rowOp info.callee = some op →
-    ∃ sig ty written,
-      SuppliedRuns (R := R) src env start next s y f n s under k info.callee sig ty written ∧
-      (R.SignatureOf src entry info.callee sig →
-       rowExecuted (R.setting src) info.callee (R.enteredWith src sig next s f)
-        { name := sig.contract.result, root := .binding k.act sig.contract.result, held := .owned (packResults rs), ty }
-        (bindArgs store f.act passed) atEnd.store = true →
-    ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-      ReturnArgs (R.setting src) (st.applyAll before) info v (parameters k.act info passed) →
-    ∀ a2, TakenAfter R src (m :: prior) s made earlier g store events (.call entry passed dests resume)
-        (callPlaces (R.setting src) (st.applyAll before) info v a1.store) a1 a2 (parameters k.act info passed) atEnd →
-      (∀ y, atEnd.strand? s = some y → StrandLocal.SameOn (KeptRoot s y.holding k.act) atEnd.store
-        (a2.store.emptied ((Control.call entry passed dests resume).vacated store))) →
-      rowExecuted (R.setting src) info.callee (parameters k.act info passed)
-        (bodyResult info k.act rs) a1.store a2.store = true ∧
-      rowAgrees (R.setting src) (st.applyAll before) info v a1 a2 (parameters k.act info passed) = true)
-
 theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed} {m made : Machine SourcePt}
     {prior earlier : List (Machine SourcePt)} {s : StrandId} {f g k : Frame SourcePt}

@@ -1,0 +1,288 @@
+import Whitefoot.DescribeProof.EntryCalls
+import Whitefoot.DescribeProof.EntryRows
+import Whitefoot.DescribeProof.Returns.Arrival
+import Whitefoot.DescribeProof.Returns.Physical
+import Whitefoot.DescribeProof.Returns.Shown
+import Whitefoot.DescribeProof.WaysKept.Slots
+import Whitefoot.EntryReturnStatements
+import Whitefoot.OwnProofs.CallWrites
+
+/-!
+# What the store after a call takes (#2179)
+
+`ReturnsKeepStore` and the statements it takes that no work has proved.
+Each speaks of one call that ran a body and returned (`BodyReturn`).
+
+- `SuppliedCallsKept` and `SuppliedTableTransfer` (#2176): a call of a
+  definition the build supplies.
+- `WrittenPartsResolve`: each entry the call writes selects places in the
+  store and in the version, and the two lists are the same.
+- `ShownPartsAlike`: a part the caller observes after the call, which the
+  call did not write, is in the version as it is in the store.
+- `LengthsFollowed`: a slot that a reference passed goes through is lost
+  only by an event that ends the reference.
+-/
+
+namespace Kernel.DescribeProof.Returns
+
+open StateProof
+open StateProof.CallWrites (chosenTargets pathOf)
+
+/-- A supplied entry is identified by the target at the actual call site.
+Keep the declaration and its layout together for the comparison at entry. -/
+def SuppliedAt (R : Reader) (src : SourceProgram) (caller entry : SourcePt) : Prop :=
+  ∃ offset t sig ty written d, (R.params src).target caller.fn offset = some t ∧
+    t.kind = .supplied entry ∧ EntryCalls.Gives R src caller false t.name ∧
+    R.declaration src t.name = some (sig, ty, written) ∧
+    (R.stateParams src).declared t.name = some d ∧ DeclarationAgrees R src t sig ty written d ∧
+    R.EntersWith src entry sig ∧ ¬ R.InSource src entry
+
+/-- The entry immediately after this call and the path from there
+to its return row. An activation number alone does not identify the
+arguments in an execution from the initial machine. -/
+structure CallInterval (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (received : start.Formed) (s : StrandId) (made : Machine SourcePt) (earlier : List (Machine SourcePt))
+    (strand : Strand SourcePt) (store : Store) (entry : SourcePt) (passed : List (String × Held))
+    (n : Machine SourcePt) (later : List (Machine SourcePt)) (k : Frame SourcePt)
+    (next : Machine SourcePt) (y : Strand SourcePt) (f : Frame SourcePt) : Prop where
+  prefixOfReturn : (next :: made :: earlier) <:+ (n :: later)
+  step : stepBy (R.started src start received) env made s = some next
+  running : RunningFrame (R.started src start received) env next s y f
+  point : f.point = entry
+  act : k.act = f.act
+  bound : EntryRows.Bound next store f.act passed
+  fresh : ¬ FrameStep.Allocated made f.act
+  path : CallWrites.DirectPath (R.started src start received) env s strand.frames.length next n
+
+/-- The exit frame reads the returned values under the contract binder. -/
+def bodyResult {σ : StateSetting} (info : CallInfo σ) (act : ActId) (rs : List Owned) :
+    RootEntry σ.toRelSetting :=
+  ⟨info.contract.result, .binding act info.contract.result, .owned (packResults rs), info.resultTy⟩
+
+/-- The operation-table transport needed from #2176. The actual entry
+and exit stores come from the supplied run. The caller's stores come
+from evaluating the arguments and replaying the listed writes. -/
+def SuppliedTableTransfer : Prop :=
+  ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram)
+    (env : Env) (start : EntryStart) (received : start.Formed),
+    DescribePremises w permits src env start received → RaceFreeRuns (R.started src start received) env →
+    ∀ m prior, DescribedSoFar (R := R) src env start received m prior →
+    ∀ s act made earlier g strand store events entry passed dests resume,
+      CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume) →
+    ∀ q before info after st inputs a1 args,
+      ArgumentsAt R src made earlier s g q before info after st inputs a1 args →
+      ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
+        (.call entry passed dests resume) a1 args →
+    ∀ k rs atEnd, CalleeEnds R src prior s g.act earlier k rs atEnd →
+    ∀ under n later, FrameReturns R src prior s under n later k rs atEnd →
+    ∀ next y f, CallInterval R src env start received s made earlier strand store entry passed n later k next y f →
+      ArgumentsPassed R src st before info (R.reading src made earlier s g) inputs store entry passed a1 args →
+      EntryComparedApart R src env start next (made :: earlier) →
+      SuppliedEntered (R := R) src env start n → ¬ R.InSource src k.point →
+    ∀ op, (R.setting src).rowOp info.callee = some op →
+    ∃ sig ty written,
+      SuppliedRuns (R := R) src env start next s y f n s under k info.callee sig ty written ∧
+      (R.SignatureOf src entry info.callee sig →
+       rowExecuted (R.setting src) info.callee (R.enteredWith src sig next s f)
+        { name := sig.contract.result, root := .binding k.act sig.contract.result, held := .owned (packResults rs), ty }
+        (bindArgs store f.act passed) atEnd.store = true →
+    ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      ReturnArgs (R.setting src) (st.applyAll before) info v (parameters k.act info passed) →
+    ∀ a2, TakenAfter R src (m :: prior) s made earlier g store events (.call entry passed dests resume)
+        (callPlaces (R.setting src) (st.applyAll before) info v a1.store) a1 a2 (parameters k.act info passed) atEnd →
+      (∀ y, atEnd.strand? s = some y → StrandLocal.SameOn (KeptRoot s y.holding k.act) atEnd.store
+        (a2.store.emptied ((Control.call entry passed dests resume).vacated store))) →
+      rowExecuted (R.setting src) info.callee (parameters k.act info passed)
+        (bodyResult info k.act rs) a1.store a2.store = true ∧
+      rowAgrees (R.setting src) (st.applyAll before) info v a1 a2 (parameters k.act info passed) = true)
+
+section
+
+variable {σ : StateSetting}
+
+/-- The physical capture is already known. It remains to compare
+the row on that value to the row on the selected part of the version. -/
+def WriteParts (st : State σ) (v : SValuation) (s : Store) (x : String × RowRegion)
+    (t : RefTarget) (h : Held) (ty : σ.Ty) (actual : Owned) : Prop :=
+  let memo := evalAll σ v st
+  let parent := (st.projectionOf t.root).bind (contentIn memo)
+  let src := st.rangeSource t.root x.1
+  let idx := fun y => ((x.2.positions.map fun z => (z, contentIndex memo z)).lookup y).join
+  ∃ w stored target ps,
+    (st.rootVer t.root).bind (contentValue memo) = some w ∧
+    src.stored (v.place t.root) parent s = some stored ∧
+    src.selected (v.place t.root) parent h w = some target ∧
+    x.2.places σ idx ty h (some actual) = some ps ∧
+    x.2.places σ idx ty h (some target) = some ps ∧
+    ((st.writeSource (st.locationsOf t) t.root x.1).locs ≠ [] → heldWithin σ st v t x.1 = true) ∧
+    ∀ z ∈ ps, ∃ q, pathOf st v t.root x.1 z = some q ∧ StateProof.CallWrites.Takes stored stored q ∧
+      ∀ y : Path, y <+: q → y ≠ q → shapeAt (some w) y = shapeAt (some stored) y
+
+/-- For ordinary direct references, check the argument's ancestors
+and the physical row separately. Projected and saved captures still
+need their version coordinates. -/
+def ResolveParts (st : State σ) (v : SValuation) (s : Store) (x : String × RowRegion)
+    (t : RefTarget) (h : Held) (ty : σ.Ty) (actual : Owned) : Prop :=
+  match h, st.formal? t.root, t.capture with
+  | .ref q _, none, .plain =>
+    let idx := fun y => ((x.2.positions.map fun z => (z, contentIndex (evalAll σ v st) z)).lookup y).join
+    ((st.writeSource (st.locationsOf t) t.root x.1).locs = [] → t.path ≠ [] →
+      ∀ p w r, v.place t.root = some p → ownedAt s p = some w → q = ⟨p.root, p.path ++ r⟩ → w.unmapped r = true) ∧
+    ((st.writeSource (st.locationsOf t) t.root x.1).locs ≠ [] → heldWithin σ st v t x.1 = true) ∧
+    (x.2 ≠ { path := [] } → PhysicalRow σ x.2 idx ty actual)
+  | _, _, _ => WriteParts st v s x t h ty actual
+
+end
+
+/-- A call that ran a body and returned: the row that made it, the arrival
+its arguments were evaluated at, and the callee's frame `k` at its end. -/
+structure BodyReturn (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) where
+  s : StrandId
+  f : Frame SourcePt
+  made : Machine SourcePt
+  earlier : List (Machine SourcePt)
+  g : Frame SourcePt
+  strand : Strand SourcePt
+  store : Store
+  events : List RowEvent
+  entry : SourcePt
+  passed : List (String × Held)
+  dests : List Place
+  resume : SourcePt
+  q : SPt
+  before : List (Act (R.setting src))
+  info : CallInfo (R.setting src)
+  after : List (Act (R.setting src))
+  st : State (R.setting src)
+  inputs : SValuation → Prop
+  a1 : ArrivalAt (R.setting src)
+  args : SValuation → Prop
+  k : Frame SourcePt
+  under : Strand SourcePt
+  rs : List Owned
+  atEnd : Machine SourcePt
+  ready : Ready m s f
+  arrived : Reader.Arrives (m :: prior) s f
+  row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry passed dests resume)
+  at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 args
+  given : ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
+    (.call entry passed dests resume) a1 args
+  ends : CalleeEnds R src prior s g.act earlier k rs atEnd
+  running : atEnd.strand? s = some under
+
+namespace BodyReturn
+
+variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+
+/-- The control of the row that made the call. -/
+def control (b : BodyReturn R src m prior) : Control SourcePt := .call b.entry b.passed b.dests b.resume
+
+/-- The callee's parameters, at the bindings that keep what it was passed. -/
+def params (b : BodyReturn R src m prior) : List (RootEntry (R.setting src).toRelSetting) :=
+  parameters b.k.act b.info b.passed
+
+/-- The state at which the arguments are evaluated. -/
+def state (b : BodyReturn R src m prior) : State (R.setting src) := b.st.applyAll b.before
+
+/-- The arrival after the call, its store built from edits at the places `D`. -/
+def Restores (b : BodyReturn R src m prior) (D : Place → Prop) (a2 : ArrivalAt (R.setting src)) : Prop :=
+  Restored R src (m :: prior) b.s b.made b.earlier b.g b.store b.events b.control b.k.act D b.state b.info
+    b.passed b.args b.a1 a2 b.atEnd
+
+/-- What the call of a definition the build supplies owes: its declaration
+is the one the symbolic call names, the arguments are apart where its row
+writes one, and what it changed lies under the places the call lists. -/
+def SuppliedKept (b : BodyReturn R src m prior) : Prop :=
+  SuppliedAt R src b.g.point b.entry →
+    ((∃ sig, R.SignatureOf src b.entry b.info.callee sig) ∧
+      comparedApart (R.setting src) b.info.sig b.store b.params = true) ∧
+    ∃ D : Place → Prop, (∀ d, D d → KeptRoot b.s b.under.holding b.k.act d.root) ∧
+      (∀ d, D d → ∀ x, d.root ≠ .constant x) ∧
+      CallProof.KeptOutside (KeptRoot b.s b.under.holding b.k.act) D
+        (b.a1.store.emptied (b.control.vacated b.store)) b.atEnd.store ∧
+      ∀ v, b.args v → CoversUnder (R.setting src) b.state b.a1 v →
+        (∀ x ∈ callWrites (R.setting src) b.info b.state.canon,
+          ∃ t qs, chosenTargets b.state v x = [t] ∧
+            rowPlaces (R.setting src) b.state v b.a1.store x.1 t x.2 = some qs) →
+        ListedAt D b.state b.info b.a1 v
+
+/-- Each entry the call writes resolves (`ResolveParts`), given the target
+its reference selects and that the row passed a typed capture. -/
+def Resolves (b : BodyReturn R src m prior) : Prop :=
+  ∀ v, b.args v → CoversUnder (R.setting src) b.state b.a1 v →
+    ∀ x ∈ callWrites (R.setting src) b.info b.state.canon,
+      ∀ w ∈ (R.setting src).rowWrites b.info.callee, b.info.actualWrite b.state.canon w = some x →
+      ∀ e ∈ b.params, e.name = w.1 → ∀ t ty, (R.setting src).referent e.ty = some ty →
+        chosenTargets b.state v x = [t] →
+        targetAt (R.setting src) b.state v b.a1.store t e.held ty = true →
+        ∀ sig, R.SignatureOf src b.entry b.info.callee sig → ∀ p,
+        captureTyped (R.setting src) ty (sig.ranges.lookup e.name) b.a1.store p e.held = true →
+        ∀ actual, captureContents b.a1.store e.held = some actual → captureContents b.store e.held = some actual →
+        ResolveParts b.state v b.a1.store x t e.held ty actual
+
+/-- The parts the caller observes only after the call agree with its
+versions (`PartialObservations`). -/
+def ShownAlike (b : BodyReturn R src m prior) : Prop :=
+  ∀ D a2, b.Restores D a2 → ∀ v, b.args v → CoversUnder (R.setting src) b.state b.a1 v →
+    PartialObservations b.state v b.a1 a2 (callPlaces (R.setting src) b.state b.info v b.a1.store)
+
+/-- For a reference a clause of the return reads through, still valid at the
+callee's end, each slot on its way has the layout words it had, and a
+shorter length lost the slot by a consumption (`WaysKept.LengthChange`). -/
+def Lengths (b : BodyReturn R src m prior) : Prop :=
+  ∀ D a2, b.Restores D a2 → ∀ v, b.args v → CoversUnder (R.setting src) b.state b.a1 v →
+    ∀ e ∈ b.params, b.info.readsThrough e.name → (R.setting src).refValid a2.history e.root = true →
+      ∀ ty, (R.setting src).referent e.ty = some ty → (∀ p ∈ heldPlaces e.held, (ownedAt a2.store p).isSome = true) →
+      ∀ r, b.info.refs.lookup e.name = some r → b.state.readsTarget r = true →
+      ∀ t, (b.state.targetsOf b.state.nodes.length r).filter
+        (RefTarget.selected v (evalAll (R.setting src) v b.state)) = [t] →
+        targetAt (R.setting src) b.state v b.a1.store t e.held ty = true →
+        ∀ (p : Place) (a c : Owned) (el tp : (R.setting src).Ty) (path : SPath) (r : Path),
+          WaysKept.WalkOrigin b.state v t p el path →
+          ownedAt b.a1.store p = some a → ownedAt a2.store p = some c → WaysKept.LiesAlong e.held (p.below r) →
+          walkPath (R.setting src) (contentIndex (evalAll (R.setting src) v b.state)) a el path = some (r, tp) →
+          ∀ i, lastBind b.atEnd.trace (.binding b.k.act (entryName e.name)) =
+            some (i, heldPlaces e.held, e.held.support) →
+          ∀ (u : Path) (storage : (R.setting src).Ty) (x y : Owned) (z : Int) (n : Nat),
+            TypeLeads (R.setting src) (tagsIn a) el u storage → a.at? u = some x → c.at? u = some y →
+            ((R.setting src).element storage).isSome = true → (R.setting src).slot storage x z = some n →
+            (u ++ (R.setting src).toRelSetting.slotPath storage n) <+: r →
+            (∀ path ∈ (R.setting src).layoutSupport storage x (.slot z), x.at? path = y.at? path) ∧
+            WaysKept.LengthChange (R.setting src) b.atEnd.trace i
+              (p.below (u ++ (R.setting src).toRelSetting.slotPath storage n)) storage x y z
+
+end BodyReturn
+
+/-- What a statement of a returned call takes: what `ReturnsKeepStore` takes
+of the entry and of the writes of a call, and what every part takes. -/
+def AtBodyReturns (S : ∀ {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)},
+    BodyReturn R src m prior → Prop) : Prop :=
+  FramesAgree → ParametersReachStorage → CallPlacesLed → RowsPassArguments → EntryArgumentsApart →
+    (BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m) → CallWritesApart →
+    BeforeReads fun R src _ _ m prior => ∀ b : BodyReturn R src m prior, S b
+
+def SuppliedCallsKept : Prop := AtBodyReturns BodyReturn.SuppliedKept
+
+def WrittenPartsResolve : Prop := AtBodyReturns BodyReturn.Resolves
+
+def ShownPartsAlike : Prop := AtBodyReturns BodyReturn.ShownAlike
+
+def LengthsFollowed : Prop := AtBodyReturns BodyReturn.Lengths
+
+end Kernel.DescribeProof.Returns
+
+namespace Kernel
+
+open DescribeProof.Returns in
+/-- The arguments and their separation are used at the first turn of the
+callee. For a supplied body, read its entry witness at the earlier turn
+that executed the return row. The statements before those are what the
+proof takes that no work has proved. -/
+def ReturnsKeepStore : Prop :=
+  FramesAgree → ParametersReachStorage → CallPlacesLed →
+  SuppliedTableTransfer → SuppliedCallsKept → WrittenPartsResolve → ShownPartsAlike → LengthsFollowed →
+  RowsPassArguments → EntryArgumentsApart →
+    (BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m) →
+    OfCalls ReturnKeepsStore
+
+end Kernel

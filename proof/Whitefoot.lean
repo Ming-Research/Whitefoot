@@ -1704,6 +1704,7 @@ import Whitefoot.DescribeProof.Returns.End
 import Whitefoot.DescribeProof.Returns.EntryCopies
 import Whitefoot.DescribeProof.Returns.EntryNode
 import Whitefoot.DescribeProof.Returns.Interval
+import Whitefoot.DescribeProof.Returns.Kept
 import Whitefoot.DescribeProof.Returns.Listed
 import Whitefoot.DescribeProof.Returns.Parameters
 import Whitefoot.DescribeProof.Returns.PartsReplaced
@@ -1714,6 +1715,7 @@ import Whitefoot.DescribeProof.Returns.Selection
 import Whitefoot.DescribeProof.Returns.Shown
 import Whitefoot.DescribeProof.Returns.Signature
 import Whitefoot.DescribeProof.Returns.Source
+import Whitefoot.DescribeProof.Returns.Statements
 import Whitefoot.DescribeProof.Returns.Taken
 import Whitefoot.DescribeProof.Returns.Turns
 import Whitefoot.DescribeProof.Returns.Typed

@@ -3,6 +3,7 @@ import Whitefoot.DescribeProof.Compose
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.StartedCalls
 import Whitefoot.DescribeProof.ClauseReads.ReturnedValid
+import Whitefoot.DescribeProof.Returns.Statements
 
 /-!
 # The parts give what entries and returns are (part L8)
@@ -11,7 +12,8 @@ import Whitefoot.DescribeProof.ClauseReads.ReturnedValid
 `EntryReturnStatements.lean` states, `CallWritesApart`, which three of them
 take, `WaysKept`, `ReferencesSelect`, `RowsPassArguments`,
 `EntryArgumentsApart`, `SuppliedReturnsReadThere`, `ClosedStatesHold`,
-and `StartedCallsPrecede`. It uses `returnedReferencesValid`
+`StartedCallsPrecede`, and the open statements `ReturnsKeepStore` takes
+(`Returns/Statements.lean`). It uses `returnedReferencesValid`
 for the references a return reads through.
 `entriesAndReturns_of_passed` (`EntryArguments.lean`) gives it the proofs of
 `EntriesDescribed` and `EntryArgumentsApart`, which import this file. The
@@ -301,11 +303,15 @@ open DescribeProof in
 from what other roots read, that the ways to what references select are kept,
 the target each reference selects, what a row passes the function it enters and
 that those arguments are apart, what the definitions the build supplies are given
-and give back, and what the code has of the calls that are started. -/
+and give back, what the code has of the calls that are started, and the open
+statements the store after a call takes. -/
 theorem entriesAndReturns (ways : WaysKept) (references : ReferencesSelect) (passed : RowsPassArguments)
     (apart : EntryArgumentsApart) (entered : SuppliedEntriesMeet)
     (suppliedReads : SuppliedReturnsReadThere) (closed : ClosedStatesHold)
     (entries : EntriesDescribed) (writes : CallWritesApart)
+    (frames : FramesAgree) (reach : ParametersReachStorage)
+    (led : CallPlacesLed) (transfer : Returns.SuppliedTableTransfer) (supplied : Returns.SuppliedCallsKept)
+    (resolve : Returns.WrittenPartsResolve) (shown : Returns.ShownPartsAlike) (lengths : Returns.LengthsFollowed)
     (store : ReturnsKeepStore)
     (guarantees : ReturnsGiveGuarantees) (inPlace : InPlaceCallsDescribed) (started : StartedCallsPrecede) :
     EntriesAndReturns := by
@@ -320,8 +326,8 @@ theorem entriesAndReturns (ways : WaysKept) (references : ReferencesSelect) (pas
     (fun n later sub => (rows covered formed typed others R w permits src env start received h free n later (soFar_before so sub)).calls)
     (entries passed apart covered formed typed others rows ways references reads R w permits src env start received h free m prior
       so)
-    (store passed apart (entered passed apart) writes covered formed typed others rows ways references reads
-      R w permits src env start received h free m prior so)
+    (store frames reach led transfer supplied resolve shown lengths passed apart (entered passed apart) writes covered
+      formed typed others rows ways references reads R w permits src env start received h free m prior so)
     (guarantees returnedReferencesValid suppliedReads closed inPlace parts writes covered formed typed others rows ways
       references reads R w permits src env start received h free m prior so)
     (inPlace suppliedReads writes covered formed typed others rows ways references reads R w permits src env start received h

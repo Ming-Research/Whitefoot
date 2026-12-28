@@ -92,7 +92,7 @@ theorem entry_readings {R : Reader} {w : Witness R} {permits : HostPermits} {src
   rw [roots] at found E
   rw [index_rebind] at E
   rw [List.find?_map] at found
-  obtain ⟨a, found, rfl⟩ := Option.map_eq_some_iff.mp found
-  exact ⟨a, ty, t, u, x, found, refers, E⟩
+  obtain ⟨a, given, rfl⟩ := Option.map_eq_some_iff.mp found
+  exact ⟨a, ty, t, u, x, given, refers, E⟩
 
 end Kernel.DescribeProof.Returns

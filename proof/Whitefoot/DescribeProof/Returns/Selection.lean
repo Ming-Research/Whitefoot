@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.EntryRecords
 import Whitefoot.DescribeProof.Entries
+import Whitefoot.DescribeProof.Returns.Statements
 import Whitefoot.DescribeProof.Returns.Signature
 import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
 import Whitefoot.OwnProofs.ConstantsKept
@@ -86,32 +87,6 @@ theorem fresh_arrival {R : Reader} {w : Witness R} {permits : HostPermits} {src 
   · change (recordOf R src (made :: earlier) s f.readAct).map (·.last) = none
     rw [missing]
     rfl
-
-/-- A supplied entry is identified by the target at the actual call site.
-Keep the declaration and its layout together for the comparison at entry. -/
-def SuppliedAt (R : Reader) (src : SourceProgram) (caller entry : SourcePt) : Prop :=
-  ∃ offset t sig ty written d, (R.params src).target caller.fn offset = some t ∧
-    t.kind = .supplied entry ∧ EntryCalls.Gives R src caller false t.name ∧
-    R.declaration src t.name = some (sig, ty, written) ∧
-    (R.stateParams src).declared t.name = some d ∧ DeclarationAgrees R src t sig ty written d ∧
-    R.EntersWith src entry sig ∧ ¬ R.InSource src entry
-
-/-- The entry immediately after this call and the path from there
-to its return row. An activation number alone does not identify the
-arguments in an execution from the initial machine. -/
-structure CallInterval (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
-    (received : start.Formed) (s : StrandId) (made : Machine SourcePt) (earlier : List (Machine SourcePt))
-    (strand : Strand SourcePt) (store : Store) (entry : SourcePt) (passed : List (String × Held))
-    (n : Machine SourcePt) (later : List (Machine SourcePt)) (k : Frame SourcePt)
-    (next : Machine SourcePt) (y : Strand SourcePt) (f : Frame SourcePt) : Prop where
-  prefixOfReturn : (next :: made :: earlier) <:+ (n :: later)
-  step : stepBy (R.started src start received) env made s = some next
-  running : RunningFrame (R.started src start received) env next s y f
-  point : f.point = entry
-  act : k.act = f.act
-  bound : EntryRows.Bound next store f.act passed
-  fresh : ¬ FrameStep.Allocated made f.act
-  path : CallWrites.DirectPath (R.started src start received) env s strand.frames.length next n
 
 theorem CallInterval.stored {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
     {received : start.Formed} {s : StrandId} {made n next : Machine SourcePt} {earlier later : List (Machine SourcePt)}
