@@ -20,27 +20,6 @@ open StateProof StateProof.Growing StateProof.ValueActs StateProof.Extend StateP
 
 variable {σ : StateSetting}
 
-/-- The place a target leads to does not depend on which conditions select it. -/
-theorem throughPlace_under {st : State σ} {v : SValuation} {S : Store} {ref : String} {t : RefTarget} {path : SPath}
-    {q : Place} (place : throughPlace σ st v S ref t path = some q) {c : Cond} (holds : v.holds c = true) :
-    throughPlace σ st v S ref { t with cond := c } path = some q := by
-  unfold throughPlace at place ⊢
-  dsimp only at place ⊢
-  obtain ⟨_, chosen, rest⟩ := Option.bind_eq_some_iff.1 place
-  have chosen : RefTarget.selected v (evalAll σ v st) t = true := of_guard_some chosen
-  have same : RefTarget.selected v (evalAll σ v st) { t with cond := c } = true := by
-    unfold RefTarget.selected at chosen ⊢
-    rw [Bool.and_eq_true] at chosen
-    dsimp only
-    rw [holds, chosen.2]
-    rfl
-  refine Option.bind_eq_some_iff.2 ⟨(), ?_, rest⟩
-  rw [same]
-  rfl
-
-theorem targetAt_under {st : State σ} {v : SValuation} {S : Store} {t : RefTarget} {h : Held} {ty : σ.Ty} (c : Cond) :
-    targetAt σ st v S { t with cond := c } h ty = targetAt σ st v S t h ty := rfl
-
 /-- What a read through a reference reads is one of its reads' targets, of the type
 its path leads to. -/
 theorem refReads_parts {st : State σ} {ref : String} {path : SPath} {ty : σ.Ty} {selection : RefSelection}
@@ -85,8 +64,7 @@ theorem found_through_read (laws : StateLaws σ) {st : State σ} (well : st.Well
     rw [one]
     exact List.mem_singleton_self t
   have ok := targetsOf_ok (wellFormed_iff.1 well) _ _ t (List.mem_filter.1 inside).1
-  have leads' := throughPlace_under leads holds
-  refine through_read_taken laws well formed valid reads leads' got (fun ty selection rs all_ => ?_)
+  refine through_read_taken laws well formed valid one holds reads leads got (fun ty selection rs all_ => ?_)
     (fun ty selection rs all_ r listed target => ?_)
   · obtain ⟨⟨rty', refers', type⟩, _⟩ := refReads_parts all_
     rw [refers] at refers'
@@ -95,8 +73,8 @@ theorem found_through_read (laws : StateLaws σ) {st : State σ} (well : st.Well
   · obtain ⟨_, each⟩ := refReads_parts all_
     obtain ⟨origin, read⟩ := each r listed
     rw [target] at read
-    refine target_content laws well runs covers (t := { t with cond := c }) (fun y listed => ?_) held refers
-      (by rw [targetAt_under]; exact resolves) leads' got read
+    refine target_content laws well runs covers (t := t) (c := c) (fun y listed => ?_) held refers
+      resolves leads got read
     rcases List.mem_append.1 listed with listed | listed
     · exact ok.path y listed
     · exact ok.operands y listed
@@ -131,12 +109,8 @@ theorem _root_.Kernel.PlaceAt.Is.names {q : PlaceAt} {st : State σ} {a : Arriva
 
 theorem throughPlace_supply {st : State σ} {v : SValuation} {batch : List (String × Option Held)}
     (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none) (s : Store) (ref : String) (t : RefTarget) (path : SPath) :
-    throughPlace σ st (v.supply batch) s ref t path = throughPlace σ st v s ref t path := by
-  have same := evalAll_supply v st batch fresh
-  have places : (v.supply batch).place = v.place := rfl
-  have holds : ∀ memo, RefTarget.selected (v.supply batch) memo t = RefTarget.selected v memo t := fun _ => rfl
-  unfold throughPlace placeAtPath
-  simp only [rangeAddress, same, places, holds]
+    throughPlace σ st (v.supply batch) s ref t path = throughPlace σ st v s ref t path :=
+  Writes.throughPlace_val (u := v.supply batch) (v := v) rfl rfl (evalAll_supply v st batch fresh) s ref t path
 
 theorem throughReadPlace_supply {st : State σ} {v : SValuation} {batch : List (String × Option Held)}
     (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none) (s : Store) (ref : String) (t : RefTarget) (path : SPath) :
@@ -185,9 +159,9 @@ theorem place_read (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
         found_through_read laws well runs covers formed valid held refers selected kept (is_.2 root ref through) got fits
       refine ⟨_, taken_one fun v holds covers => ⟨[], fun _ _ => rfl, (all_ v holds covers).1⟩, fun w from_ => ?_⟩
       obtain ⟨v, batch, holds, covers, fresh, taken, _, same⟩ := from_
-      obtain ⟨⟨_, _, _, t, p1, h, one, place, there, content⟩, value, isVal⟩ := all_ v holds covers
-      obtain ⟨_, _, _, t', p2, h', one', place', there', content'⟩ := taken
-      have one' : st.selectedReadTargets ref v (evalAll σ v st) = [t'] := by
+      obtain ⟨⟨_, _, _, t, p1, h, ⟨one, _⟩, place, there, content⟩, value, isVal⟩ := all_ v holds covers
+      obtain ⟨_, _, _, t', p2, h', ⟨one', _⟩, place', there', content'⟩ := taken
+      have one' : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t'] := by
         rw [evalAll_supply v st batch fresh] at one'
         exact one'
       rw [one] at one'

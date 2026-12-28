@@ -78,7 +78,7 @@ private def fromMap (ks : Prelude.KeySet) : Bool :=
   let changed := [("saved", some word), ("before", some later)] ++ initial
   let t : RefTarget := { cond := [], root := "m", ver := "map", path := [],
                          capture := .element "before" [.field "len"], entriesLength := true }
-  let src : RangeSource := ⟨"m", "saved", none⟩
+  let src : RangeSource := ⟨"m", "saved", none, []⟩
   t.given setting v initial types "made" == some word &&
     t.given setting v changed types "next" == some (.ref (m.below [Layout.lengths, 1]) [other]) &&
     src.read setting v changed types "map" [] == some (.owned (.int 64 false n)) &&

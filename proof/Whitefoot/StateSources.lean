@@ -1527,6 +1527,7 @@ def perform (st : State σ) : Act σ → State σ
   | .write root place w ver => st.write root (place.canonical st.canon) (st.canonWrite w) ver
   | .through ref place w ver =>
     st.writeThrough ref (st.targetsOf st.nodes.length ref) (place.canonical st.canon) (st.canonWrite w) ver
+      { locs := st.locationsOf }
   | .branch c truth site => st.branch c truth site
   | .arm s arms k site => st.arm s arms k site
   | .atomic root ver ty site => st.atomicEntry root ver ty site

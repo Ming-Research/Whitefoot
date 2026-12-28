@@ -1299,16 +1299,6 @@ when the write list also records the rebinding. -/
 def HeaderInfo.overlayRoots (h : HeaderInfo) : List String :=
   (h.writes.map (·.1)).eraseDups.filter fun r => !h.summaries.any (·.1 == r)
 
-/-- The step a run's selection adds to a location's shape. A formal's run
-starts at its own referent root, and a saved reference's shape is its
-header's (`HeaderInfo.locOf`). -/
-def Capture.steps : Capture → List RangeStep
-  | .interval .. => [.range]
-  | .page .. => [.page]
-  | .segment .. => [.segment]
-  | .all => [.segAll]
-  | .formal _ | .plain | .element .. | .saved _ => []
-
 /-- REF-1 keys an opaque subscript by the shape above it.
 Field and payload steps distinguish positions, subscripts do not. -/
 def HeaderInfo.indexPath (h : HeaderInfo) (r root : String) (path : SPath) : SPath :=
@@ -1337,11 +1327,10 @@ def HeaderInfo.target {σ : StateSetting} (h : HeaderInfo) (bases : State σ) (r
     root := l.root
     ver := (bases.rootVer l.root).getD ""
     path := h.indexPath r l.root l.path
-    capture := if l.plain then .plain else .saved l.mode
+    capture := if l.plain then .plain else .saved l
     projection := bases.projectionOf l.root
     choice := some (h.choiceName r l.root)
-    entriesLength := !l.cover && l.mode.isNone &&
-      l.steps == (l.path.map ShapeStep.place) ++ [.run .entries, .place (.field "len")] }
+    entriesLength := l.entriesLength }
 
 def HeaderInfo.targets {σ : StateSetting} (h : HeaderInfo) (bases : State σ)
     (r : String) (ls : List HeaderLoc) : List RefTarget :=

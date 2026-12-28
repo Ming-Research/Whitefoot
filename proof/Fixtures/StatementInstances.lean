@@ -193,15 +193,17 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
         ((st.perform (.read name root path)).canon name)).isSome
     then some a else none
   | .readThrough name ref path =>
-    match st.selectedReadTargets ref v (evalAll σ v st) with
-    | [t] =>
+    match (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)),
+        st.selectedReadTargets ref v (evalAll σ v st) with
+    | [t], [read] =>
       (throughReadPlace σ st v a.store ref t path).bind fun p =>
         (a.store.get? p).bind fun h =>
-          if newNodesB st v (.readThrough name ref path) && referenceValid st a v ref &&
+          if v.holds read.cond && decide (read = { t with cond := read.cond }) &&
+            newNodesB st v (.readThrough name ref path) && referenceValid st a v ref &&
             sameHeld (contentIn (evalAll σ v (st.readThrough name ref path))
               ((st.readThrough name ref path).canon name)) (some h)
           then some a else none
-    | _ => none
+    | _, _ => none
   | .form name root path ty extent =>
     if newNodesB st v (.form name root path ty extent) && formalValid st a root &&
       extentAt σ st v a root path ty extent &&
@@ -319,14 +321,16 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {history : Histo
   | readThrough name ref path =>
     simp only [takeAct] at h
     split at h
-    · rename_i t ht
+    · rename_i t read ht hr
       simp only [Option.bind_eq_some_iff] at h
       obtain ⟨p, hp, x, hx, h⟩ := h
       split at h
       · rename_i e
         cases h
         simp only [Bool.and_eq_true] at e
-        exact ⟨rfl, newNodesB_sound e.1.1, e.1.2, t, p, x, ht, hp, hx, sameHeld_eq e.2⟩
+        obtain ⟨⟨⟨⟨holds, same⟩, nodes⟩, valid⟩, content⟩ := e
+        refine ⟨rfl, newNodesB_sound nodes, valid, t, p, x, ⟨ht, read.cond, holds, ?_⟩, hp, hx, sameHeld_eq content⟩
+        exact hr.trans (congrArg (fun r => [r]) (of_decide_eq_true same))
       · cases h
     · cases h
   | form name root path ty extent =>

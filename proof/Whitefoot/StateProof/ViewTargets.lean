@@ -60,9 +60,17 @@ theorem targetAt_same {t s : State σ} {v v' : SValuation} {S : Store} {tg : Ref
   have hsel : ∀ (T : σ.Ty) (H : Held), selectedPlace σ S (contentIndex (evalAll σ v' s)) T H tg.path =
       selectedPlace σ S (contentIndex (evalAll σ v t)) T H tg.path := fun T H =>
     selectedPlace_congr fun y hy => index y (reads y (List.mem_append_left _ hy))
+  have projected : (t.projectionOf tg.root).bind (contentIn (evalAll σ v' s)) =
+      (t.projectionOf tg.root).bind (contentIn (evalAll σ v t)) := by
+    cases hc : t.projectionOf tg.root with
+    | none => rfl
+    | some c => exact contents c (captured c hc)
+  have version : contentValue (evalAll σ v' s) ver = contentValue (evalAll σ v t) ver := by
+    unfold contentValue
+    rw [contents ver hver]
   have same : targetAt σ s v' S tg h ty = targetAt σ t v S tg h ty := by
     unfold targetAt
-    simp only [hp, hp', hr, hr', hv, hv', hty, hty', hproj, hsrc, hpar, hsel]
+    simp only [hp, hp', hr, hr', hv, hv', hty, hty', hproj, hsrc, hpar, hsel, projected, version]
     cases hc : tg.capture with
     | element par below =>
       have held : t.has par = true := reads par (List.mem_append_right _ (by
