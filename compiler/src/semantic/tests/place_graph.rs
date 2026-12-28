@@ -11,6 +11,7 @@ use std::hash::{Hash, Hasher};
 
 use super::with_semantics;
 use crate::ir::IrRootId;
+use crate::semantic::kernel;
 use crate::semantic::kernel::meeting::{Found, Question, found};
 use crate::semantic::kernel::state::Point;
 use crate::semantic::kernel::state::compare::{Answer, position, stored};
@@ -810,6 +811,31 @@ fn the_walk_agrees_with_the_elements_the_places_select() {
         apart >= 100 && by_value >= 100 && sure >= 100,
         "{apart}, {by_value}, {sure}"
     );
+}
+
+/// The checker judges a function on whichever thread takes it, so the pairs a
+/// worker meets count as those the calling thread meets.
+#[test]
+fn the_pairs_met_on_a_worker_are_counted() {
+    let meet = || {
+        let mut graph = Graph::default();
+        let root = graph.root(IrRootId(0));
+        let arms = [0, 1].map(|arm| graph.step(root, Step::Index(ValueId(4 + arm))));
+        let at = graph.join(arms).expect("two arms");
+        assert!(walked(&mut graph, at, at, false).overlap, "a place meets itself");
+    };
+    counted::take();
+    meet();
+    let caller = counted::take().pairs;
+    assert!(caller > 0, "the pairs are counted");
+    let recordings = kernel::recordings();
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            kernel::join(recordings);
+            meet();
+        });
+    });
+    assert_eq!(counted::take().pairs, caller, "counting follows the walk onto a worker");
 }
 
 /// [OWN-7] a descent that may stop at any level names places of every length,
