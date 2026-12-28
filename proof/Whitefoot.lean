@@ -1554,6 +1554,7 @@ import Whitefoot.DescribeProof.LedSources
 import Whitefoot.DescribeProof.LedProduced
 import Whitefoot.DescribeProof.LedReused
 import Whitefoot.DescribeProof.LedIndirect
+import Whitefoot.DescribeProof.LedHolders
 import Whitefoot.DescribeProof.LedWild
 import Whitefoot.DescribeProof.LedEvaluation
 import Whitefoot.DescribeProof.LedExpressions
