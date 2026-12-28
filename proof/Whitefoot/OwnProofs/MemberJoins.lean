@@ -148,6 +148,12 @@ theorem waiting_scheduled (timed : Timed c env extra m (.strand s) w)
     rw [md] at plain
     exact atomic_scheduled n timed live found active ready empty md plain
 
+theorem running_at {Q D : Type} [Code D Q] {code : D} {u : Machine Q} {t : Strand Q}
+    (live : u.ended = none) (found : u.strand? s = some t) (active : t.completed = false)
+    (ready : u.exhausted env = false) (empty : t.pending = []) (md : t.mode = .run) :
+    stepStrand code env u s = rowStep code env u { t with steps := t.steps + 1 } := by
+  simp [stepStrand, live, found, active, ready, empty, md]
+
 section Rows
 
 variable [DecidableEq Ty] (R : Realized C P Ty) (sizes : Extra) (last : Machine P)
@@ -185,10 +191,13 @@ theorem simulateRows (limit : NoneTaken last)
     | cons f rest =>
       have runs : RunningFrame R.code R.env u s t f := ⟨reach, live, found, empty, md, rest, frames⟩
       cases ran : R.result u t f with
-      | stuck =>
+      | stuck why =>
         unfold Realized.result at ran
         have tick : ({ t with steps := t.steps + 1 } : Strand P).reach = t.reach := rfl
-        simp [stepBy, stepStrand, live, found, active, ready, empty, md, rowStep, frames, tick, ran] at step
+        have stopped : rowStep R.code R.env u { t with steps := t.steps + 1 } = .stop (.stuck why) := by
+          simp only [rowStep, frames, tick, ran]
+        rw [stepBy, running_at live found active ready empty md, stopped] at step
+        cases step
       | ok store events ctl =>
         exact row u s v start timed finish after (rows u reach before) t f rest runs frames active ready
           store events ctl ran
