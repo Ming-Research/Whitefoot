@@ -10,7 +10,7 @@ abbrev T := secondCaseStateSetting
 def repeatLoose (history : HistoryOf T) (later : SValuation) (body : Body String) (id : ActId)
     (z : Stand T) (q : SPt) : Option (Stand T) :=
   match SymCode.into secondCaseSym q, z.visit with
-  | .header e eacts h, some (last, prev) =>
+  | .header e eacts h, some (last, _) =>
     if last = q then
       ((SymCode.nextInputs secondCaseSym q).find? fun x => decide (x.1 = z.point)).bind fun input =>
       (stateAt secondCaseSym secondCaseDerives z.point).bind fun st => (stateAt secondCaseSym secondCaseDerives e).bind fun est => (stateAt secondCaseSym secondCaseDerives q).bind fun t =>

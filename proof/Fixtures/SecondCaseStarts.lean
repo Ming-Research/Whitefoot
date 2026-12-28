@@ -68,12 +68,12 @@ private theorem evsRow_dull (L : Lowered) (c : Ctx String) (b : Body String) (fn
     ∀ (k : Nat) (st : AState String) (evs : List (Ev String)), (∀ e ∈ evs, eventStarts e = false) →
       Dull (evsRow L c b fn act node rel ends k st evs)
   | _, _, [], _ => .finish _ rfl
-  | i, st, [e], none => lastRow_dull L c b fn act node st rel ends i e (none e List.mem_cons_self)
-  | i, st, e :: e' :: es, none => by
+  | i, st, [e], dull => lastRow_dull L c b fn act node st rel ends i e (dull e List.mem_cons_self)
+  | i, st, e :: e' :: es, dull => by
     have other : Dull (evRow c b act st i e
         (evsRow L c b fn act node rel ends (i + 1) (evStep c st e).1 (e' :: es))) :=
       fin_evRow (evsRow_dull L c b fn act node rel ends (i + 1) (evStep c st e).1 (e' :: es)
-        fun x hx => none x (List.mem_cons_of_mem _ hx))
+        fun x hx => dull x (List.mem_cons_of_mem _ hx))
     unfold evsRow
     split
     · refine (fin_decisionRow _ _ _).mono fun _ hc => ?_
