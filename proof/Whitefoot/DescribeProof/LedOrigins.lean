@@ -129,7 +129,8 @@ theorem place_inputs {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {
   have hf : f ∈ (R.source src).fns := List.mem_of_find?_eq_some fn
   have nameEq : (SPt.of frame.point).fn = f.name := (RootTypes.named_fn fn).symm
   have along := good_along (G := sourceFixes (R.stateParams src)) accepts reads laws
-    (source_sound accepts reads laws) (source_walks R src accepts reads laws) hf (SPt.of frame.point) initial _
+    (source_sound accepts reads laws) (source_walks R src accepts reads laws) hf (SPt.of frame.point) initial
+    (done ++ (walked ++ uses) ++ rest)
   obtain ⟨wf, _⟩ := along done ((walked ++ uses) ++ rest) transfer nameEq (List.append_assoc _ _ _)
   obtain ⟨after, good⟩ := along (done ++ walked) (uses ++ rest) transfer nameEq (by simp only [List.append_assoc])
   rw [← State.applyAll_append, formal_known after, good.known] at formal
