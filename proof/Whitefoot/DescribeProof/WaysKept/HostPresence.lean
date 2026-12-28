@@ -80,7 +80,7 @@ theorem host_production_present (h : DescribePremises w permits src env start re
     obtain ⟨_, _, b, _, rfl, _⟩ := host_pair_typed fit hx
     exact ⟨b, rfl⟩
   · intro pair hx over
-    by_contra ne
+    refine Classical.byContradiction fun ne => ?_
     exact host_spares (h := held) wrote valid ((quiet x).trans bound) (OtherSteps.last_below priorBound)
       over (.inl ⟨mem, ne⟩) pair hx (ov_covers_refl _)
   · rcases timing with rfl | ⟨later, st, suffix, lt, delayed, running, mode, origin⟩
