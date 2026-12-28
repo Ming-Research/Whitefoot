@@ -182,16 +182,19 @@ theorem ends_of_upTo {W : (α → Row P) → Row P} (names : ∀ a b, mark a = m
 /-- The control that names a held value. -/
 def heldMark (h : Held) : Control P := .endExecution "" [] h
 
-/-- The control that names a place. -/
-def placeMark (p : Place) : Control P := .endExecution "" [] (.ref p)
+/-- The control that names a place an expression names. -/
+def placeMark (p : KeyedPlace) : Control P := .endExecution "" [] p.borrowed
 
 theorem heldMark_names (a b : Held) (h : heldMark (P := P) a = heldMark b) : a = b := by
   simp only [heldMark, Control.endExecution.injEq, true_and, and_true] at h
   exact h
 
-theorem placeMark_names (a b : Place) (h : placeMark (P := P) a = placeMark b) : a = b := by
-  simp only [placeMark, Control.endExecution.injEq, true_and, Held.ref.injEq, and_true] at h
-  exact h
+theorem placeMark_names (a b : KeyedPlace) (h : placeMark (P := P) a = placeMark b) : a = b := by
+  obtain ⟨p, ks⟩ := a
+  obtain ⟨q, js⟩ := b
+  have same : Held.ref p ks = Held.ref q js := heldMark_names _ _ h
+  cases same
+  rfl
 
 /-! ## The walks of a source's rows -/
 
