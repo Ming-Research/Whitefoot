@@ -53,18 +53,10 @@ open Strands
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 
 omit [DecidableEq Ty] in
-theorem grows {u v : Machine P} (path : Reaches R.code R.env u v)
-    (reach : Reaches R.code R.env (Machine.start R.code) u) : u.taken ≤ v.taken := by
-  induction path with
-  | refl => exact Nat.le_refl _
-  | step a b d src first _ ih =>
-    exact Nat.le_trans (Nat.le_of_lt (StrandSteps.taken_lt reach first)) (ih (reach.tail first))
-
-omit [DecidableEq Ty] in
 /-- A machine stepped from before another is reached has taken fewer steps. -/
 theorem before_taken {u m : Machine P} (h : StrictlyBefore R.code R.env m u) : u.taken < m.taken := by
   obtain ⟨reach, v, src, step, rest⟩ := h
-  exact Nat.lt_of_lt_of_le (StrandSteps.taken_lt reach step) (grows rest (reach.tail step))
+  exact Nat.lt_of_lt_of_le (StrandSteps.taken_lt reach step) (StrandSteps.taken_le (reach.tail step) rest)
 
 /-- What `Realized.Reached` of a machine gives there: both invariants and the
 count. -/
@@ -138,7 +130,7 @@ private theorem facts (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.no
       have less : u.taken < n := Nat.lt_of_lt_of_le (StrandSteps.taken_lt before last) (Nat.le_of_lt_succ below)
       ⟨less, Realized.ReachedWith.of_all
         (real.mono (fun _ _ => trivial) (fun _ _ _ _ => trivial)) before constants fun w start path =>
-        ⟨ih w start (Nat.lt_of_le_of_lt (grows path start) less), holds w⟩⟩
+        ⟨ih w start (Nat.lt_of_le_of_lt (StrandSteps.taken_le start path) less), holds w⟩⟩
     have before_ := fun u src before last => (passed u src before last).2
     refine ⟨?_, outside, ⟨contents m reach, begins rows plain keeps quiet exits starts bare before_⟩,
       fun live => ?_, alike rows plain keeps quiet exits starts bare before_⟩
