@@ -1665,6 +1665,7 @@ import Whitefoot.DescribeProof.ReferentVersions.Cuts
 import Whitefoot.DescribeProof.ReferentVersions.Agreement
 import Whitefoot.DescribeProof.ReferentVersions.Values
 import Whitefoot.DescribeProof.ReferentVersions.Separation
+import Whitefoot.DescribeProof.ReferentVersions.Acts
 import Whitefoot.DescribeProof.Expressions.ObservedMeasures
 import Whitefoot.DescribeProof.Expressions.Operands
 import Whitefoot.StateProof.JudgedViews
