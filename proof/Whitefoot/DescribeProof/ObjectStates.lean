@@ -97,7 +97,7 @@ theorem objectStatesKept_of_parts (ways : WaysKept) (references : ReferencesSele
   · subst eq
     exact (so.before _ (List.suffix_refl _)).2
   · subst eq
-    exact objectStep (h.runsAt free (newest_reached so.execution)).toLandsAt covered
+    exact objectStep (h.runsAt free (DescribeProof.newest_reached so.execution)).toLandsAt covered
       (values R w permits src env start received h free _ _ (DescribeProof.soFar_before so (List.suffix_refl _))) so
 
 end Kernel

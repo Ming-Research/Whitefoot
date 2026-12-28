@@ -480,7 +480,7 @@ theorem return_edge (last : Bool) : ∃ b n, Reaches subject {} (Machine.start s
 
 /-- So no arrival of chapter 7's holds at such a machine. -/
 example {Ty : Type} [DecidableEq Ty] {Q : Realized (Started SiteCode) SourcePt Ty} (code_ : Q.code = subject)
-    (env_ : Q.env = {}) {b n : Machine SourcePt} (h : ¬ PlainPoints.LaunchFree subject {} n) : ¬ Q.Arrived n := by
+    (env_ : Q.env = {}) {n : Machine SourcePt} (h : ¬ PlainPoints.LaunchFree subject {} n) : ¬ Q.Arrived n := by
   intro arrived
   have free := launchFree_of_arrived arrived
   rw [code_, env_] at free
@@ -555,6 +555,7 @@ example {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {prog
 #print axioms Kernel.DescribeProof.prefixes_described
 #print axioms Kernel.DescribeProof.ObjectPrefix.guarded_at
 #print axioms Kernel.DescribeProof.local_of_prefix
+#print axioms Kernel.DescribeProof.landed_guards
 #print axioms launch_edge
 #print axioms return_edge
 #print axioms member_returns

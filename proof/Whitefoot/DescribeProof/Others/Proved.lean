@@ -154,7 +154,7 @@ theorem waited_since {m : Machine SourcePt} (h : LandsAt w permits src env entry
     begun h so.execution sub ready look mode frames idle H.fn_ H.caller H.stands
       (fun _ _ _ _ _ _ ran => H.source_of_non_goto ran (by rintro _ eq; cases eq))
       fun r store evs ctl ran o hd n eq =>
-        ((ready_turns ranAt covered before described ready staged ctl ⟨r, made.store, store, evs, ran⟩).first o hd n eq).imp_right
+        ((ready_turns ranAt covered described ready staged ctl ⟨r, made.store, store, evs, ran⟩).first o hd n eq).imp_right
           fun all => all fn H.fn_
   obtain ⟨q, at_⟩ := placed_at ranAt.toLandsAt (plainReady ranAt) covered before running stack
   have readable := at_.readable H.state
@@ -238,7 +238,7 @@ end DescribeProof.Others
 from the objects it does not hold. -/
 theorem othersAndAtomic : OthersAndAtomic :=
   fun covered _ _ _ _ _ _ _ _ premises free _ _ so =>
-    have runs := premises.runsAt free (newest_reached so.execution)
+    have runs := premises.runsAt free (DescribeProof.newest_reached so.execution)
     DescribeProof.Others.keeps_arrivals runs.toLandsAt (DescribeProof.Others.plainReady runs) covered so
 
 end Kernel

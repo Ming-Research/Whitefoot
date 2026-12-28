@@ -94,7 +94,7 @@ theorem row_type {w : Witness R} {permits : HostPermits} {n : Machine SourcePt} 
     have tops := (keeps covered later n h.toLandsAt so x (List.mem_of_find?_eq_some look)).tops
     rw [run, stack, targets_run] at tops
     exact tops.staged _ List.mem_cons_self
-  obtain ⟨phase, atomic⟩ := (ready_turns h covered so described ready staged _ ⟨x.reach, n.store, store, evs, row⟩).first
+  obtain ⟨phase, atomic⟩ := (ready_turns h covered described ready staged _ ⟨x.reach, n.store, store, evs, row⟩).first
     o hd next rfl
   have atomic := atomic fn H.fn_
   have kind : s0.stmt.prod = "atomic_stmt" := by
@@ -311,6 +311,65 @@ theorem all_live {w : Witness R} {permits : HostPermits} :
     have ran := (h.from_ reach step).toLandsAt
     exact (all_live before m0 ran earlier).step (OtherStep.Inv.path reach (OtherStep.Inv.start _))
       (counted ran (running_of_stepAt step)).counted step
+
+/-- Each object a statement names is a shared one at the row that began the
+statement. Chapter 7's evidence of that row gives a declared type for each object
+(`ContentsFit.beginType`) and not its kind, which it asks only where a guard is
+evaluated (`guardStateFit`). So this is an input here, of rows already executed. -/
+def BeginsShared (src : SourceProgram) (start : EntryStart) (received : start.Formed)
+    (prior : List (Machine SourcePt)) : Prop :=
+  ∀ made earlier, (made :: earlier) <:+ prior → ∀ x g callers store evs o hd next,
+    StepUses.Ran (R.started src start received) made x g callers store evs (.atomicBegin o hd next) →
+      ∀ i ∈ hd.held o, HandleMoves.Shared made i
+
+/-- What a guard's wait knows of the objects it names, from the executed prefix.
+Neither the guard's fit nor its answer is among the inputs. -/
+theorem guard_opens {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
+    (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
+    (kinds : BeginsShared (R := R) src start received prior) {s : StrandId} {f : Frame SourcePt} {st : Strand SourcePt}
+    {callers : List (Frame SourcePt)} {primary : ObjId} {header : Atomic} {seen : List (Held × Nat)} {next : SourcePt}
+    (look : m.strand? s = some st) (mode : st.mode = .atomic primary header seen next) (frames : st.frames = f :: callers) :
+    GuardOpens R src env start m prior f st (header.held primary) where
+  holds := by
+    have shapes := (reached_inv1 h.landed.arrived.1 h.reaches).1
+    rcases (shapes.2.2 st (List.mem_of_find?_eq_some look)).mode with run | ⟨_, _, _, _, _, other, _⟩ |
+        ⟨_, _, _, _, _, _, _, _, none_, _⟩ | ⟨_, _, _, _, _, _, _, other⟩
+    · rw [mode] at run
+      cases run
+    · rw [mode] at other
+      cases other
+    · exact none_
+    · rw [mode] at other
+      cases other
+  opens := by
+    intro st0 acts root ver ty site transfer act
+    obtain ⟨o, made, earlier, own, held, bound, sub, one, type⟩ := begun_type h covered so look mode frames transfer act
+    obtain ⟨n, rest, x, g, callers', store, evs, within, _, _, ran, _⟩ := waited prior m so.execution st seen look mode
+    exact ⟨o, held, bound, recorded h covered so (sub.trans (List.suffix_cons _ _)) one type, n, rest,
+      within.trans (List.suffix_cons _ _), kinds n rest within x g callers' store evs primary header next ran o held⟩
+
+/-- A machine an execution stepped from counts its handles. -/
+theorem counts_before {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
+    {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior)) :
+    ∀ n ∈ prior, HandlesCountedIn n := by
+  intro n mem
+  obtain ⟨before, later, eq⟩ := List.append_of_mem mem
+  have sub : (n :: later) <:+ prior := ⟨before, eq.symm⟩
+  have longer : later.length + 1 < (m :: prior).length := by
+    have := sub.length_le
+    simp only [List.length_cons] at this ⊢
+    omega
+  obtain ⟨_, _, _, step⟩ := next_machine (m :: prior) n later ex (sub.trans (List.suffix_cons _ _)) longer
+  exact (counted (h.earlier ex sub).toLandsAt (running_of_stepAt step)).counted
+
+/-- **The guards' reads at a landed machine**, from the object states there. The
+machine may have ended. -/
+theorem guarded_landed {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
+    (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
+    (objects : R.ObjectStatesHold src env start (m :: prior)) (kinds : BeginsShared (R := R) src start received prior) :
+    GuardedStates R src m :=
+  guarded_at so.execution objects (counts_before h so.execution)
+    fun _ _ _ _ _ _ _ _ look _ mode frames => guard_opens h covered so kinds look mode frames
 
 end GuardedStates
 end DescribeProof

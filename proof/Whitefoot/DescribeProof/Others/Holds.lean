@@ -652,7 +652,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 
 /-- Where the controls of the row a strand executes next lead. -/
 theorem ready_turns {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : RunsAt w permits src env entryStart received m)
-    (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
+    (covered : StepStaysCovered) {prior : List (Machine SourcePt)}
     (described : R.Described src env entryStart (m :: prior)) {s : StrandId} {g : Frame SourcePt} (ready : Ready m s g)
     (staged : Staged (R.source src) g.point) (ctl : Control SourcePt) (ends : Ends (R.code src) g ctl) :
     Turns (R.source src) g.point ctl := by
@@ -818,7 +818,7 @@ theorem keeps {w : Witness R} {permits : HostPermits} (covered : StepStaysCovere
           exact hz
       rcases strand_keeps (c := R.started src entryStart received) hz live
           (old z zmem) (linked z zmem)
-          (fun g ready ctl ends => ready_turns h0 covered so0 described0 ready (start g ready) ctl ends)
+          (fun g ready ctl ends => ready_turns h0 covered described0 ready (start g ready) ctl ends)
           began raw y hy with same | keeps
       · exact old y same
       · exact keeps

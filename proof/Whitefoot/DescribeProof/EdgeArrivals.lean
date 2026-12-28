@@ -470,7 +470,7 @@ theorem arrivals_reached (covered : StepStaysCovered) (known : CodeKnown R src)
         obtain ⟨live, st, found, _, pending, mode, rest⟩ := left.2.1
         obtain rfl := Option.some.inj (running.symm.trans found)
         exact ⟨ran.reaches, live, running, pending, mode, rest⟩
-      exact False.elim (PlainPoints.rows_plain (sourceJudged h.accepts) h.contexts.sites
+      exact False.elim (PlainPoints.rows_plain (c := R.started src start received) (sourceJudged h.accepts) h.contexts.sites
         (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once ran.noLaunch s strand g _ _ _ run
         (.inl (ready_plain ran left.2.1)) row)
     | input => exact absurd True.intro once

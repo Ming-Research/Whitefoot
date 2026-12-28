@@ -268,7 +268,7 @@ private theorem header_continues {fn : SourceFn} {p : SourcePt} (phase : p.phase
 
 /-- The controls of the row a strand executes next lead where `Leads` says. -/
 theorem ready_leads {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : RunsAt w permits src env entryStart received m)
-    (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
+    (covered : StepStaysCovered) {prior : List (Machine SourcePt)}
     (described : R.Described src env entryStart (m :: prior)) {s : StrandId} {g : Frame SourcePt} (ready : Ready m s g)
     (source : R.InSource src g.point) (fit : ∀ f, (R.source src).fn? g.point.fn = some f → Fit f.body (g.point.pos, g.point.phase)) :
     Leads (R.code src) (R.source src) g ∧ ∃ fn, (R.source src).fn? g.point.fn = some fn ∧ g.point.caller = none ∧
@@ -360,7 +360,7 @@ theorem came {w : Witness R} {permits : HostPermits} (covered : StepStaysCovered
           intro ctl ends
           obtain ⟨_, _, _, _, ran⟩ := id ends
           have source := SiteCode.has_of_ran h.contexts.sites (ready_plain h0 ready) ran
-          exact (ready_leads h0 covered so0 described0 ready source
+          exact (ready_leads h0 covered described0 ready source
             (old0 _ (mem_targets List.mem_cons_self)).1).1 ctl ends
         rcases moved with ⟨move, _⟩ | born
         · rw [frames, mode] at move

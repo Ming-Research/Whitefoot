@@ -413,7 +413,7 @@ open DescribeProof.RootsLive in
 /-- The roots the invariants of a program read are live where they are read. -/
 theorem invariantRootsLive : InvariantRootsLive := by
   intro covered formed typed _ _ ways references referents _ R w permits src env start received h free m prior so
-  have runs := h.runsAt free (newest_reached so.execution)
+  have runs := h.runsAt free (DescribeProof.newest_reached so.execution)
   exact invariant_roots covered runs.toLandsAt (Others.plainReady runs) so
     (referents covered formed typed ways references R w permits src env start received h free m prior so)
 

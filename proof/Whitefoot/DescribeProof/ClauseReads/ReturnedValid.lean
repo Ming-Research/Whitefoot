@@ -199,7 +199,7 @@ theorem returned_valid {m : Machine SourcePt} (h : LandsAt w permits src env sta
     refine ⟨_, entry_begins runsₙ.toLandsAt ex' returns.ready begins, fun root => ?_⟩
     rw [depth] at path
     obtain ⟨fn, j, b, node, e, fa, ws, cb, boundary, point, caller, atNode, last, called, _, body, _, of_name, params,
-      compared⟩ := call_sides h from_.1 from_.2.2.2.2.2.1 (SharesKept.running_of from_ pending₀ mode₀ stack) stack row
+      compared⟩ := call_sides h.static from_.1 from_.2.2.2.2.2.1 (SharesKept.running_of from_ pending₀ mode₀ stack) stack row
     obtain ⟨pos, begun, checked, clear⟩ :=
       CallWrites.call_checked from_ (ownedₙ.earlier from_.next_reached.2.2.1 (CallScope.reaches_of_above path.above))
         pending₀ mode₀ stack row point caller atNode last called body

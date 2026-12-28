@@ -58,7 +58,7 @@ theorem counted {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
 /-- Where the statement at `b` began on an object, the edge of its first row gave
 the state the root of the object at the statement's one state type. -/
 theorem began_type {w : Witness R} {permits : HostPermits} {n : Machine SourcePt} (h : RunsAt w permits src env start received n)
-    (covered : StepStaysCovered) {later : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received n later)
+    (covered : StepStaysCovered) {later : List (Machine SourcePt)}
     (described : R.Described src env start (n :: later)) {s : StrandId} {g : Frame SourcePt} (ready : Ready n s g)
     {fn : SourceFn} (hf : fn ∈ (R.source src).fns) (named : g.point.fn = fn.name) {t target : Tree} {x : String}
     (stands : stmtAt fn.body g.point.pos = some t) (kind : t.stmt.prod = "atomic_stmt")
@@ -142,7 +142,7 @@ theorem one_function {w : Witness R} {permits : HostPermits} (covered : StepStay
           exact mem_targets List.mem_cons_self
         have source := SiteCode.has_of_ran h.contexts.sites
           (Others.ready_plain ranMade left.2.1) row
-        obtain ⟨_, _, _, _, follows⟩ := ready_leads ranMade covered soMade describedMade left.2.1 source cameG.1
+        obtain ⟨_, _, _, _, follows⟩ := ready_leads ranMade covered describedMade left.2.1 source cameG.1
         have named : f.point.fn = g.point.fn := ((follows ctl ⟨strand1.reach, made.store, store, events, row⟩).1 f.point
           mem).1
         have ownG : g.act = f.act := by
@@ -175,7 +175,7 @@ theorem began_act {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
   rw [ready_id h.toLandsAt ready] at there
   have fn1 := (one_function covered prior.length prior m (Nat.le_refl _) h so s f ready n later g
     (sub.trans (List.suffix_cons _ _)) there own).trans named
-  obtain ⟨st0, acts, v, ty, site, transfer, mem, typed⟩ := began_type (h.earlier so.execution sub) covered (soFar_before so sub)
+  obtain ⟨st0, acts, v, ty, site, transfer, mem, typed⟩ := began_type (h.earlier so.execution sub) covered
     (so.before _ sub) there hf fn1 stands kind targets zero
   exact ⟨n, later, g, st0, acts, v, ty, site, sub, ⟨store, begins⟩, there, fn1, rfl, zero, transfer, mem, typed⟩
 
@@ -452,7 +452,7 @@ theorem Ended.waited {w : Witness R} {permits : HostPermits} {m : Machine Source
   have named := (one_function covered prior.length prior m (Nat.le_refl _) h so s f ready a earlier g
     within first act).trans E.named
   subst b
-  obtain ⟨st0, acts, ver, u, site, transfer, atomic, type⟩ := began_type (h.earlier so.execution sub) covered so0 (so.before _ sub)
+  obtain ⟨st0, acts, ver, u, site, transfer, atomic, type⟩ := began_type (h.earlier so.execution sub) covered (so.before _ sub)
     first E.mem named E.stands E.kind E.targets zero
   obtain rfl := StateTy.one h.reads E.mem E.type type
   refine ⟨n, _, g, st0, acts, ver, site, sub', ⟨st, callers, primary, hd, [], next, look, pending, mode, frames, held⟩,

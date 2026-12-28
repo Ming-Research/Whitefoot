@@ -297,7 +297,7 @@ theorem local_of_prefix {w : Witness R} {permits : HostPermits} (facts : Program
   objects := by
     rintro n rest rfl
     exact ObjectStates.objectStep h covered (parts.expressions n rest rfl) so
-  rows := .of_launchFree (sourceJudged h.accepts) h.contexts.sites h.rows.texts h.rows.once h.launchFree
+  rows := .of_launchFree (b := R.started src start received) (sourceJudged h.accepts) h.contexts.sites h.rows.texts h.rows.once h.launchFree
   local_ := parts.local_
 
 /-- The description of a machine from its executed prefix, before any launch. -/
@@ -317,5 +317,12 @@ theorem landed_pieces {w : Witness R} {permits : HostPermits} (facts : ProgramFa
     (outgoing : R.Described src env start (m :: prior) → ArrivalsReached R src env start m prior →
       RowsTake R src env start m prior) : PiecesAt R src env start m prior :=
   prefix_pieces facts so calls (local_of_prefix facts covered h so parts) outgoing
+
+/-- The reads of the guards at such a machine, whose object states come first. -/
+theorem landed_guards {w : Witness R} {permits : HostPermits} (facts : ProgramFacts R src) (covered : StepStaysCovered)
+    (h : LandsAt w permits src env start received m)
+    (so : DescribedSoFar (R := R) src env start received m prior) (parts : PartsAt R src env start received m prior)
+    (kinds : GuardedStates.BeginsShared (R := R) src start received prior) : GuardedStates R src m :=
+  GuardedStates.guarded_landed h covered so (objects_field facts so (local_of_prefix facts covered h so parts)) kinds
 
 end Kernel.DescribeProof

@@ -169,7 +169,7 @@ theorem passed_to_end {m : Machine SourcePt} (h : LandsAt w permits src env star
   obtain ⟨owned₀, run₀⟩ := runs₀.owned
   have ownedₙ := (h.earlier ex returns.before).source
   have at₁ : UpTo (R.started src start received) env m n₁ := .of_path (reach₀.tail (s := .strand s) step)
-    ((CallScope.reaches_of_above path.above).trans
+    ((CallScope.reaches_of_above (R := w.realized src env start received) path.above).trans
       (reaches_newest ex (returns.before.trans (List.suffix_cons m prior))))
   have from_ : (w.realized src env start received).StepFrom made s strand n₁ :=
     ⟨owned₀, run₀.agree, row.running, step, run₀.share, run₀, (h.landed.upTo at₁).edge reach₀ (src := .strand s) step⟩

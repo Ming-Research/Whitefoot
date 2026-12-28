@@ -289,7 +289,7 @@ theorem noTransfer_before {w : Witness R} {permits : HostPermits}
     {prior : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env entryStart received m prior) :
     EntryRecords.NoTransfer R src entryStart received prior :=
-  fun n later sub => never_tails (h.earlier so.execution sub) covered
+  fun _ _ sub => never_tails (h.earlier so.execution sub) covered
     (so.before _ sub)
 
 theorem row_passed {w : Witness R} {permits : HostPermits} {made : Machine SourcePt} (h : RunsAt w permits src env entryStart received made)

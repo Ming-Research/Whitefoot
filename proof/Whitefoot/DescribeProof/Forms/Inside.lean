@@ -234,7 +234,7 @@ theorem opened_inside {w : Witness R} {permits : HostPermits} (covered : StepSta
         refine came covered earlier made ran.toLandsAt soMade live z (List.mem_of_find?_eq_some hz) _ ?_
         rw [mode, frames]
         exact mem_targets List.mem_cons_self
-      obtain ⟨_, fn1, found1, _, follows⟩ := ready_leads ran covered soMade describedMade left.2.1 sourceG cameG.1
+      obtain ⟨_, fn1, found1, _, follows⟩ := ready_leads ran covered describedMade left.2.1 sourceG cameG.1
       obtain ⟨sameFn, goes⟩ := (follows ctl ⟨strand1.reach, made.store, store, events, row⟩).1 f.point mem
       obtain rfl := Option.some.inj (found1.symm.trans G.fn_)
       obtain rfl : fn1 = fn := by

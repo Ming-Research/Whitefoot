@@ -680,7 +680,7 @@ theorem _root_.Kernel.writesTakeActs : WritesTakeActs := by
   have ex := so.execution
   have led := led covered formed ways select R w permits src env start received h free m prior so
   have runs := h.runsAt free (newest_reached ex)
-  have noTail := EntryRows.noTransfer_before runs covered so
+  have noTail := EntryRows.noTransfer_before runs.toLandsAt covered so
   refine ⟨fun s f strand ready found act st a held acc row known p g store written makes put => ?_,
     fun s f ready act changes =>
       writes_follow covered formed h.static (EntryRecords.reading_outside runs noTail ex ready) changes⟩
