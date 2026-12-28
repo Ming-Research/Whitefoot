@@ -1982,6 +1982,7 @@ import Whitefoot.ReadRecords.ItemsProof
 import Whitefoot.ReadRecords.GraphsProof
 import Whitefoot.ReadRecords.ProgramProof
 import Whitefoot.ReadRecords.InstanceNamesProof
+import Whitefoot.ReadBodies.Types
 
 /-!
 The model of the specification
