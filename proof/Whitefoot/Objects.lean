@@ -62,6 +62,12 @@ structure Machine (P : Type) where
   step reads it. -/
   launches : List ((StrandId × Nat) × P) := []
 
+/-- No parallel group's permission was taken in the execution up to the
+machine: each member ran in order on the strand that reached its group, or no
+group was reached [PAR-1]. A machine keeps every member its execution began,
+so this says it of the whole execution so far. -/
+def NoneTaken {P : Type} (m : Machine P) : Prop := ∀ x ∈ m.members, x.2.taken = false
+
 namespace Machine
 
 variable {P : Type}
