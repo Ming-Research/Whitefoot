@@ -773,6 +773,7 @@ theorem exists_iff (s : Store) (p : Place) :
     have dl : (l ++ [j]).dropLast = l := by simp
     change hasPart s ⟨r, (l ++ [j]).dropLast⟩ j = true ↔ _
     rw [dl]
+    exact ⟨fun h l' j' e => by obtain ⟨rfl, rfl⟩ := snoc_inj e; exact h, fun h => h l j rfl⟩
 
 /-- `Store.borrowedThere` asks that the place exists, and of a whole root that
 it holds a value. -/
@@ -796,7 +797,6 @@ theorem borrowed_of_steps {s : Store} {p : Place} (steps : p.path ≠ []) :
     s.borrowedThere p = s.placeExists p :=
   Bool.eq_iff_iff.mpr ⟨fun h => ((borrowed_iff s p).mp h).1,
     fun h => (borrowed_iff s p).mpr ⟨h, fun empty => absurd empty steps⟩⟩
-    exact ⟨fun h l' j' e => by obtain ⟨rfl, rfl⟩ := snoc_inj e; exact h, fun h => h l j rfl⟩
 
 /-- The place one step below another exists where that one exists and holds
 an aggregate with the part. -/
