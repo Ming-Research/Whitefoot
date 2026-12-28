@@ -130,7 +130,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     cases hc
     rw [eq] at held tp
     obtain ⟨_, captured, same⟩ := gives.references v hv cov e.name r e.held e.ty ty ref held tp refers
-    obtain ⟨_, typedCapture⟩ := captured fn mem name sig entrySig
+    obtain ⟨_, typedCapture⟩ := captured sig (.inl ⟨fn, mem, name, entrySig⟩)
     obtain ⟨_, found⟩ := EntryFrame.captured_present typedCapture p hp
     obtain ⟨root, clear⟩ := roots under running e.name e.held
       ((at_entry (info := info) (passed := passed) k.act).2 e he) p hp

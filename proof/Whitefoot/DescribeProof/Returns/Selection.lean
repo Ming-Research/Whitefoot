@@ -130,10 +130,10 @@ theorem source_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
   have ex := firstSo.execution
   have apart := entries R w permits src env start received h free next (made :: earlier) firstSo
   have plain := Others.ready_plain h free reach row.ready
-  have begins : EntryCalls.Gives R src g.point false entry :=
+  have begins : ∃ name, EntryOf (R.params src) (R.source src) g.point.fn entry name ∧
+      EntryCalls.Gives R src g.point false name :=
     EntryCalls.row_begins h.accepts h.reads plain at_.state
       (EntryRows.source_begins (ph := 0) plain (by exact fun no => no) row.row)
-  obtain ⟨fn, mem, atEntry, _⟩ := begins
   obtain ⟨owned, run⟩ := Others.owned_reached h free reach
   obtain ⟨live, _, found, _, pending, mode, rest, stack⟩ := row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans found)
@@ -141,7 +141,15 @@ theorem source_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
       made s strand g := ⟨reach, live, row.running, pending, mode, rest, stack⟩
   obtain ⟨i, j, b, node, ev, fa, ws, cb, _, here, body, atNode, last, called, enter, calleeBody, _⟩ :=
     ClauseReads.call_sides h owned run running stack row.row
-  obtain ⟨_, _, name, entryNameEq⟩ := h.callees.functions entry fa 0 enter
+  obtain ⟨source, sourceMem, name, entryNameEq⟩ := h.callees.functions entry fa 0 enter
+  obtain ⟨_, origin, _⟩ := begins
+  obtain ⟨fn, mem, atEntry⟩ : ∃ fn ∈ (R.source src).fns, entry = entryOf fn := by
+    rcases origin with ⟨fn, mem, point, _⟩ | ⟨_, _, there, kind, _⟩
+    · exact ⟨fn, mem, point⟩
+    · obtain ⟨_, _, _, _, _, _, agrees⟩ := h.declarations _ _ _ there
+      have missing := (agrees.entered entry kind).2.2
+      rw [entryNameEq, CallEdges.found_fn h.reads sourceMem] at missing
+      cases missing
   have callee : info.callee = fn.name := by
     have actual := h.callees.calls g.point i j b node ev fa ws here body atNode last called k before info after at_.into
     exact actual.trans (name.symm.trans (entryNameEq.symm.trans
