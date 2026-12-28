@@ -675,7 +675,7 @@ theorem value_not_trusted (permits : HostPermits) (env : Env) :
 def frozenCells : TypeCells String :=
   { secondCaseCells with
     handle := fun t => t == "Frozen"
-    content := fun t => if t == "Frozen" then some (.frozen, "u8") else none }
+    object := fun t => if t == "Frozen" then some (.frozen, "u8") else none }
 
 /-- The reader of the same program over those cells. -/
 def frozenReader : Reader := { lendingReader with cells := fun _ => frozenCells }
@@ -827,7 +827,7 @@ theorem carriedType_byte {ty : MT} {s : String} (h : carriedType ty = some s) : 
 def sharedCells : TypeCells String :=
   { secondCaseCells with
     handle := fun t => t == "Shared"
-    state := fun t => if t == "Shared" then some "u8" else none }
+    object := fun t => if t == "Shared" then some (.shared, "u8") else none }
 
 /-- The entry's caller holds the handle of an object whose state is `n`. -/
 def sharedStart (n : Int) : EntryStart :=
@@ -894,10 +894,9 @@ example : ¬ StartFormed sharedCells none (sharedStart 5) (sharedMeets 5) := by
   have names := startValue_shared (typed.caller "k" _ List.mem_cons_self).1
     (x := ⟨.shared, 1, .int 8 false 5, releaseWalk sharedCells "u8"⟩) rfl rfl
   have type : objectTy 0 = "u8" := by
-    have names : (if callerTy "k" == "Shared" then some "u8" else none) = some (objectTy 0) := names
-    split at names
-    · exact (Option.some.inj names).symm
-    · cases names
+    by_cases shared : callerTy "k" = "Shared"
+    · simpa [TypeCells.state, sharedCells, shared] using names.symm
+    · simp [TypeCells.state, sharedCells, shared] at names
   have meets : StatesMeet (σ := carryingSetting) carriedType #[] {} (sharedStart 5) objectTy := meets
   have same : carriedType (MT.owned (.int 8 false)) = some (objectTy 0) := congrArg some type.symm
   exact absurd (holds_rel ((meets 0 _ rfl rfl (MT.owned (.int 8 false)) same).2 () List.mem_cons_self))
@@ -921,7 +920,7 @@ example : StartFormed sharedCells none (sharedStart 5) where
 
 /-- Cells that take any scalar at any type, so the state of a shared `u8` may
 be a wider integer. The condition on the states still refuses it, for it is no
-value of the type an atomic statement reads it at (`OthersKeep.guarded`). -/
+value of the type an atomic statement reads it at (`GuardedStates`). -/
 def looseCells : TypeCells String := { sharedCells with scalar := fun _ _ => true }
 
 #guard startValue looseCells [] (fun _ => "u8") "u8" (.int 16 false 4)

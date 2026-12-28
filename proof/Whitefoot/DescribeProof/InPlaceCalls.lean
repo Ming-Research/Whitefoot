@@ -504,7 +504,7 @@ theorem before_rootless (reads : R.Reads src) {q p : SPt} {before after : List (
     {info : CallInfo (R.setting src)} (into : SymCode.into (R.symbolic src) q = .continuation p before info after) :
     Rootless before := by
   obtain ⟨_, _, e, he, _, rfl, c, called, _⟩ := continuation_edge reads into
-  have here := (CallEdges.edge_from he).1
+  have here := (edge_from he).1
   obtain ⟨_, stands⟩ := edge_stands here
   have call : e.call ≠ none := by rw [called]; exact Option.some_ne_none _
   rcases CallEdges.symEdges_sited stands here (.inl call) with ⟨_, _, empty⟩ | ⟨_, _, _, x, sited, _, same, acts⟩ |
@@ -527,7 +527,7 @@ theorem continuation_given (accepts : R.Accepts src) (reads : R.Reads src) {q p 
     (five : p.phase ≠ 5) :
     CallEdges.Given (R.stateParams src) before info ∧ (p, before, info) ∈ (R.symbolic src).owedCalls := by
   obtain ⟨f, hf, e, he, at_, acts, c, called, given⟩ := continuation_edge reads into
-  obtain ⟨here, _, caller⟩ := CallEdges.edge_from he
+  obtain ⟨here, _, caller⟩ := edge_from he
   rw [SPt.of_plain caller] at at_
   obtain ⟨s0, stands⟩ := edge_stands here
   constructor

@@ -104,17 +104,13 @@ def fieldIndex (src : Source) (x : String) : Option Nat :=
 /-- The place a reference variable of the source refers to, as a place. -/
 def referentPlaceOf (x : Tok) : Tree := .node "place" [.node "pbase" [.leaf x], .node "psuffix" [wordLeaf "^"]]
 
-/-- Whether a call in the statement at a position may change a binding before
-the statement's offsets are evaluated: any call but one of an operation or a
-construction. The offsets of such a statement are then not read, though nothing
-a call is given may change most of them (#2167). -/
-def callsOut (prm : RowParams) (src : Source) (f : SourceFn) (p : SPos) : Bool :=
-  match stmtAt f.body p with
-  | some s => s.stmt.own.any fun n => n.prod == "call" &&
-      match resolveCall prm src n with
-      | .operation _ | .construction _ _ => false
-      | _ => true
-  | none => true
+/-- A call that can change a binding before another operand is evaluated.
+Operation and construction rows have no such effect. -/
+def callsOut (prm : RowParams) (src : Source) (s : Tree) : Bool :=
+  s.own.any fun n => n.prod == "call" &&
+    match resolveCall prm src n with
+    | .operation _ | .construction _ _ => false
+    | _ => true
 
 /-- The type of what a reference variable refers to, by its own. -/
 def referentTy (tys : List (String × MT)) (r : String) : Option MT :=
@@ -131,7 +127,7 @@ structure FnReads where
   inner : List String := []
 
 def FnReads.of (prm : RowParams) (src : Source) (f : SourceFn) : FnReads :=
-  { prm, src, f, tys := secondCaseBindings src f prm }
+  { prm, src, f, tys := siteBindings src f prm }
 
 /-- The reference variable a place written at a position goes through. -/
 def through? (f : SourceFn) (p : SPos) (t : Tree) : Option String :=
@@ -143,8 +139,9 @@ namespace FnReads
 
 variable (c : FnReads)
 
-/-- The offset an atom gives, a `u64`: a literal or a binding by its name. -/
-def offsetOf (p : SPos) (a : Tree) : Option SiteOffset :=
+/-- The offset an atom gives, a `u64`: a literal, or a binding's
+statement-entry value if no intervening call could have changed it. -/
+def offsetOf (p : SPos) (entry : Bool) (a : Tree) : Option SiteOffset :=
   match a.kids with
   | [.leaf t] =>
     match literalValue t with
@@ -152,35 +149,44 @@ def offsetOf (p : SPos) (a : Tree) : Option SiteOffset :=
     | _ => none
   | [.node "place" [.node "pbase" [.leaf y]]] =>
     (List.lookup y.text (scopeAt c.f p)).bind fun r =>
-      if (c.tys.lookup r).any (fun t => t.isInt 64 false) && !callsOut c.prm c.src c.f p then some (.value r p)
+      if entry && (c.tys.lookup r).any (fun t => t.isInt 64 false) then some (.value r p)
       else none
   | _ => none
 
 /-- A place with the steps a tree writes after it, evaluated at a position. -/
-def selectSteps (p : SPos) : ResolvedPlace → List Tree → Option ResolvedPlace
+def selectSteps (p : SPos) (entry : Bool) : ResolvedPlace → List Tree → Option ResolvedPlace
   | q, [] => some q
   | q, s :: rest =>
     match s.kids with
     | [.leaf _, .leaf x] =>
-      (fieldIndex c.src x.text).bind fun i => selectSteps p (q.step (.field i) [] none) rest
+      let field : Option (Nat × Option MT) := match q.ty with
+        | some t => ((siteRelSetting c.src).field t x.text).map fun e => (e.1, some e.2)
+        | none => (fieldIndex c.src x.text).map (·, none)
+      field.bind fun (i, ty) => selectSteps p entry (q.step (.field i) [] ty) rest
     | [.leaf _, a, .leaf _] =>
-      match q.ty.bind elementOf?, c.offsetOf p a with
+      match q.ty.bind elementOf?, c.offsetOf p entry a with
       | some e, some o =>
-        selectSteps p (q.step (.index (sequenceCell q.ty) (.at q.offsets.length)) [o] (some (.owned e))) rest
+        selectSteps p entry (q.step (.index (sequenceCell q.ty) (.at q.offsets.length)) [o] (some (.owned e))) rest
       | _, _ => none
     | _ =>
       match q.ty.bind sliceOf?, rangeEnds? s with
       | some run, some (lo, hi) =>
-        match c.offsetOf p lo, c.offsetOf p hi with
+        match c.offsetOf p entry lo, c.offsetOf p entry hi with
         | some l, some h =>
           let n := q.offsets.length
-          selectSteps p (q.step (.range (sequenceCell q.ty) (.at n) (.at (n + 1))) [l, h] (some run)) rest
+          selectSteps p entry (q.step (.range (sequenceCell q.ty) (.at n) (.at (n + 1))) [l, h] (some run)) rest
         | _, _ => none
       | _, _ => none
 
+/-- Without an operand's evaluation order (as in the reference flow),
+require the whole statement to be free of calls that could change a binding. -/
+def entryOffsets (p : SPos) : Bool :=
+  (stmtAt c.f.body p).any fun s => !callsOut c.prm c.src s.stmt
+
 /-- The place a `place` node at a position names, `target` being what the
 variable it goes through refers to there. -/
-def readFrom (p : SPos) (t : Tree) (target : Option TargetPlace) : Option ResolvedPlace :=
+def readFrom (p : SPos) (t : Tree) (target : Option TargetPlace)
+    (entry : Bool := c.entryOffsets p) : Option ResolvedPlace :=
   match t.kids with
   | .node "pbase" [.leaf x] :: steps =>
     (List.lookup x.text (scopeAt c.f p)).bind fun r =>
@@ -188,11 +194,11 @@ def readFrom (p : SPos) (t : Tree) (target : Option TargetPlace) : Option Resolv
       | [] => some { place := ⟨.binding r, []⟩, ty := c.tys.lookup r }
       | s :: rest =>
         if isReferentStep s then
-          target.bind fun q => c.selectSteps p { toTargetPlace := q, ty := referentTy c.tys r } rest
+          target.bind fun q => c.selectSteps p entry { toTargetPlace := q, ty := referentTy c.tys r } rest
         else
           match c.tys.lookup r with
           | some (.ref _) | some (.unread _) => none
-          | ty => c.selectSteps p { place := ⟨.binding r, []⟩, ty } steps
+          | ty => c.selectSteps p entry { place := ⟨.binding r, []⟩, ty } steps
   | _ => none
 
 end FnReads
