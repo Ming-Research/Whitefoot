@@ -12,7 +12,7 @@ needed after formation.
 namespace Kernel.DescribeProof.SavedPlaces
 
 open StateProof StateProof.Growing StateProof.Extend StateProof.ValueActs
-open StateProof.SavedInput HeldReferences ClauseReads ReferencesSelect
+open StateProof.NamedPlaces StateProof.SavedInput HeldReferences ClauseReads ReferencesSelect
 
 variable {σ : StateSetting} {S : State σ} {a b : ArrivalAt σ} {v w : SValuation}
   {made : List String}
@@ -92,7 +92,30 @@ theorem slice_type (laws : StateLaws σ) (wf : S.WellFormed = true)
     cases run
 
 
-theorem NamedWith.slice_run (laws : StateLaws σ) (wf : S.WellFormed = true)
+/-- Where a projected root starts in an entry capture, its slots are
+disjoint. This also applies to a reference below one of those slots. -/
+theorem capture_apart (laws : StateLaws σ) (cover : CoversUnder σ S a v)
+    {root ev : String} (ver : S.rootVer root = some ev) :
+    Apart (S.projectionOf root) ((S.projectionOf root).bind (contentIn (evalAll σ v S))) := by
+  intro c hp b es ks value
+  obtain ⟨d, formal, _, rfl⟩ := projection_formal hp
+  rw [hp] at value
+  obtain ⟨_, _, agree⟩ := cover.2.2.2.1 (root, ev) (mem_of_lookup _ ver)
+  exact versionOf_apart (versionOf_of_agreement laws agree) formal value
+
+/-- Only taking a run of a single place requires a bound on its
+storage. Taking a subrange inherits its parent's witnesses. -/
+def SlotsPresent (S : State σ) (v : SValuation) (a : ArrivalAt σ) (root : String)
+    (base : RunBase) (es : List Place) (ty : σ.Ty) : Prop :=
+  let memo := evalAll σ v S
+  let proj := S.projectionOf root
+  ∀ ev, S.rootVer root = some ev → ∀ q,
+    LandsFrom proj (v.place root) (proj.bind (contentIn memo)) base.toPlace q →
+    ∀ k, base.below (σ.toRelSetting.slotPath ty k) ∈ es →
+      ∀ y, some y ∈ [contentValue memo ev, ownedOf (rootContent S a root)] →
+        Stands (y.at? q) (σ.toRelSetting.slotPath ty k)
+
+theorem NamedWith.slice (laws : StateLaws σ) (wf : S.WellFormed = true)
     {name len ref lo hi : String} {mode : RangeMode} {ty : σ.Ty} {e : Term}
     (formed : (Act.slice name len ref mode lo hi ty e : Act σ).formedIn S = true)
     (kept : ActKept S made (.slice name len ref mode lo hi ty e))
@@ -100,8 +123,11 @@ theorem NamedWith.slice_run (laws : StateLaws σ) (wf : S.WellFormed = true)
     (taken : ActTaken σ S v a b (.slice name len ref mode lo hi ty e))
     (output : ActOutput S (.slice name len ref mode lo hi ty e) v w)
     (after : CoversUnder σ (S.perform (.slice name len ref mode lo hi ty e)) b w)
-    {base : RunBase} {es ks : List Place}
-    (content : contentIn (evalAll σ v S) (S.canon ref) = some (.range base es ks)) :
+    (size : ∀ (base : RunBase) es ks u (t : RefTarget),
+      contentIn (evalAll σ v S) (S.canon ref) = some (.ref base.toPlace ks) →
+      v.own name = some (.range base es ks) → (S.tyOf (S.canon ref)).bind σ.referent = some u →
+      (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [t] →
+      SlotsPresent (S.perform (.slice name len ref mode lo hi ty e)) w a t.root base es u) :
     NamedWith (S.perform (.slice name len ref mode lo hi ty e)) w b
       (madeNext S made (.slice name len ref mode lo hi ty e)) := by
   have same := quiet_same (by rfl) taken
@@ -138,11 +164,12 @@ theorem NamedWith.slice_run (laws : StateLaws σ) (wf : S.WellFormed = true)
   · next el b0 slots keys refers run =>
     obtain ⟨tc, cells, run⟩ := Option.bind_eq_some_iff.1 run
     simp only [Bool.and_eq_true] at sliced
-    obtain rfl := given_run rfl (sameHeld_eq sliced.1.2) given
+    have own := sameHeld_eq sliced.1.2
+    obtain rfl := given_run rfl own given
     obtain ⟨_, _, _, l, h, eq, _, _, _, _, from_⟩ := runPartOf_parts laws cells run
     obtain ⟨rfl, rfl, rfl⟩ := Held.range.inj eq
     rcases from_ with ⟨prev, old, _, part⟩ | ⟨old, _⟩
-    · obtain ⟨rfl, rfl, rfl⟩ := Held.range.inj (Option.some.inj (old.symm.trans content))
+    · have content := old
       rw [part]
       have checked := (Bool.and_eq_true_iff.1 (List.all_eq_true.1 each u hu)).1
       obtain ⟨typed, one⟩ := slice_type (a := a) laws wf isRef known checked refers tracked content hu sel
@@ -160,8 +187,51 @@ theorem NamedWith.slice_run (laws : StateLaws σ) (wf : S.WellFormed = true)
       refine ⟨ev, root, NamesHeld.sliced wt.wellFormed (has_of_mem (node?_mem node).1) member rfl names ?_ _ _⟩
       rw [tyOf_of_mem (wf_parts wt.wellFormed).1 (node?_mem node).1,
         tyOf_cases wf wt.wellFormed q.adds.nodes (.inl has), typed]
-    · rw [content] at old
-      cases old
+    · obtain ⟨baseTy, elem, b1, es1, ks1, baseType, element, newType, own', below⟩ :=
+        taken.2.2.2 fun _ _ _ eq => by rw [old] at eq; cases eq
+      obtain ⟨rfl, rfl, rfl⟩ := Held.range.inj (Option.some.inj (own.symm.trans own'))
+      obtain ⟨tr, typed, refersBase⟩ := Option.bind_eq_some_iff.1 baseType
+      obtain ⟨tg, _, chosen, _⟩ := tracked_target wf isRef known tracked old typed refersBase
+      have hit : u ∈ (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) :=
+        List.mem_filter.2 ⟨hu, sel⟩
+      rw [chosen] at hit
+      obtain rfl := List.mem_singleton.1 hit
+      have fits := size _ _ _ _ _ old own baseType chosen
+      have has := has_of_tyOf typed
+      have canon := canon_of_has wf has
+      have known' : S.placesKnown (S.canon ref) = true := by
+        unfold State.placesKnown
+        rw [known_canon S _ canon]
+        exact known
+      rw [← targetsOf_canon _ canon] at chosen
+      have parent := source known' (by rw [baseType]; rfl) _ chosen _ old
+      obtain ⟨q, wt⟩ := perform_quiet laws (wellFormed_iff.1 wf) _ formed rfl
+      obtain ⟨ev, root, names⟩ := parent.quiet wf wt.wellFormed q output.1
+        (after.2.1.trans cover.2.1.symm) has
+      refine ⟨ev, root, NamesHeld.taken (steps := [.range]) (mode := mode) names
+        (fun _ hd hr => Locations.locations_slice wt.wellFormed (has_of_mem (node?_mem node).1) member rfl hd hr)
+        (capture_apart laws after root) ?_ element ?_ below (fits ev root)⟩
+      · rw [tyOf_cases wf wt.wellFormed q.adds.nodes (.inl has)]
+        exact baseType
+      · rw [tyOf_of_mem (wf_parts wt.wellFormed).1 (node?_mem node).1]
+        exact newType
   · cases sliced
+
+theorem NamedWith.slice_run (laws : StateLaws σ) (wf : S.WellFormed = true)
+    {name len ref lo hi : String} {mode : RangeMode} {ty : σ.Ty} {e : Term}
+    (formed : (Act.slice name len ref mode lo hi ty e : Act σ).formedIn S = true)
+    (kept : ActKept S made (.slice name len ref mode lo hi ty e))
+    (cover : CoversUnder σ S a v) (lasts : Lasts σ S v a made) (was : NamedWith S v a made)
+    (taken : ActTaken σ S v a b (.slice name len ref mode lo hi ty e))
+    (output : ActOutput S (.slice name len ref mode lo hi ty e) v w)
+    (after : CoversUnder σ (S.perform (.slice name len ref mode lo hi ty e)) b w)
+    {base : RunBase} {es ks : List Place}
+    (content : contentIn (evalAll σ v S) (S.canon ref) = some (.range base es ks)) :
+    NamedWith (S.perform (.slice name len ref mode lo hi ty e)) w b
+      (madeNext S made (.slice name len ref mode lo hi ty e)) := by
+  refine was.slice laws wf formed kept cover lasts taken output after ?_
+  intro _ _ _ _ _ single
+  rw [content] at single
+  cases single
 
 end Kernel.DescribeProof.SavedPlaces
