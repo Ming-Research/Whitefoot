@@ -44,13 +44,13 @@ place, and a reference variable of the function that the member names
 (`outerRefs`), but for a parameter no assignment rebinds, whose referent is of
 another activation.
 
-What the parts of the model this reads that are not built yet would give stands
-in here, each on the side that refuses more: a call's boundary reaches a
-one-word cell [TYPE-12] unless the values of every parameter and result type of
-its callee hold integers, `Bool`s and `unit`s alone; element steps are read on arrays and runs; a field of a place whose type is not
-known is found by its name alone, where one struct of the source declares it;
-and a place holds a shared handle unless its type is known to hold none (all
-part L3, #762).
+A call boundary excludes one-word cells [TYPE-12] for known scalars and
+fixed arrays of scalars, or when the instantiated signature and its type
+arguments pass the cell checks in `boundaryNodesOf`. A typed field selection
+uses the declaration at the base's actual type. Effect paths and selections
+with no base type use a field name only where one struct declares it and
+it names no measure. Unresolved handle containment bars overlap.
+Element steps cover arrays, contiguous ranges and runs that may cross pages.
 -/
 
 namespace Kernel
@@ -145,10 +145,9 @@ def MemberCtx.pathAt (c : MemberCtx) (p : SPos) : List SoloMember :=
     (fun best path => if best.length < path.length then path else best) (c.outer ++ [c.member])
 
 /-- Whether a type is known to hold no shared handle. -/
-def handleFree : MT → Bool
+def handleFree (src : Source) : MT → Bool
   | .owned (.int ..) | .owned .unit => true
-  | .owned t => t == Ty.bool || t == exitStatusTy || (elementOf? (.owned t)).isSome ||
-    (structOf? (.owned t)).isSome
+  | .owned t => t == Ty.bool || t == exitStatusTy || (SiteTypes.read src).sharedFree t
   | _ => false
 
 /-- Whether a step is a field's or one element's. -/
@@ -237,7 +236,7 @@ def placeAt (p : SPos) (t : Tree) : Option ResolvedPlace := uniquePlace (c.place
 position. -/
 def name (p : SPos) (q : ResolvedPlace) : SitePlace :=
   { toTargetPlace := q.toTargetPlace, fn := c.f.name, path := c.pathAt p, depth := c.outer.length,
-    here := p, mayHold := !q.ty.any handleFree, withheld := c.withheld }
+    here := p, mayHold := !q.ty.any (handleFree c.src), withheld := c.withheld }
 
 /-- The number of the cell a place may lie in, or hold a place of, if any. -/
 def cellOf (q : ResolvedPlace) : Option Nat := c.cells.findIdx? (·.meets q.shape)
@@ -900,6 +899,15 @@ def of (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember)
   let c := { fn with inner := declaredInside m f }
   withCells { toFnReads := c, outer, within, withheld, member := m, flow := .of fn, innerFlow := .mk fun _ => .of c } cells
 
+/-- Follow the parameter projection in the same instantiated field order
+as the member's ordinary accesses. Only fixed arrays have reduction keys. -/
+def siteTyBelow (src : Source) : MT → List CellStep → Option MT
+  | t, [] => some t
+  | .owned u, .field i :: rest =>
+    (((SiteTypes.read src).cellsOf.cells.fields u)[i]?).bind fun v => siteTyBelow src (.owned v) rest
+  | t, .field _ :: _ => none
+  | t, _ :: rest => (arrayOf? t).bind fun x => siteTyBelow src (.owned x.1) rest
+
 /-- The reading of a function's whole body, whose cell is the part `x` of what a
 reference parameter leads to. -/
 def body (prm : RowParams) (src : Source) (f : SourceFn) (x : ParamPart) : MemberCtx :=
@@ -1057,17 +1065,32 @@ def declTypes (d : Tree) : List (List String) :=
     | none => []
   (params ++ d.kids.filter (·.prod == "result_binding")).map typeTokens
 
-/-- Only a fully read type with no shared component clears the boundary. -/
+/-- A scalar, or a fixed array whose elements are scalars, reaches no
+one-word cell [TYPE-12]. An unread type gives no such assurance. -/
 def boundaryFree (src : Source) (ts : List String) : Bool :=
-  (plainTyOf src (typeFuel src) ts).isSome
+  (secondCaseTyOf src ts).any fun t =>
+    scalar t || (arrayOf? (.owned t)).any fun a => scalar a.1
+where
+  scalar : Ty → Bool
+    | .int .. | .unit => true
+    | t => t == Ty.bool
 
 /-- The boundary nodes of a call of function `name` that part L3's
 shared-access cell would judge [TYPE-12], standing in: one type node unless
-every parameter and result type of its declaration is one whose values hold
-integers, `Bool`s and `unit`s alone (`plainTyOf`). -/
+every parameter and result is known to reach no one-word cell. -/
 def boundaryNodesOf (src : Source) (name : String) : List BNode :=
   match src.fnDecl? name with
-  | some d => if (declTypes d).all (boundaryFree src) then [] else [.type 0]
+  | some decl =>
+    if (declTypes decl).all (boundaryFree src) then [] else
+      let d := SiteTypes.read src
+      let safe := (d.signatures.lookup name).any fun sig =>
+        (sig.params ++ sig.results).all fun (_, t) =>
+          t.referent?.any fun u => d.freeOf .oneWordCell u && u.withArgs.all fun v =>
+            match v with
+            | .named _ _ _ fs => fs.isEmpty && d.freeOf .oneWordCell v
+            | .param _ => false
+            | _ => true
+      if safe then [] else [.type 0]
   | none => [.type 0]
 
 namespace MemberCtx
@@ -1110,7 +1133,9 @@ derivation derives each in the state [PAR-1] and [PAR-2] give it. An obligation
 inside a site granted in the member is asked again of that site's own member,
 which knows less there. -/
 def proved : Bool :=
-  c.owesNothing || c.member.owesNothing c.prm c.src c.f (soloCode c.prm c.src c.f (c.outer ++ [c.member]))
+  let d := SiteTypes.read c.src
+  d.ready c.f.name && ((d.signatures.isEmpty && c.owesNothing) ||
+    c.member.owesNothing c.prm c.src c.f (soloCode c.prm c.src c.f (c.outer ++ [c.member])))
 
 /-- Whether a statement of a run binds a reference variable that outlives it:
 it declares one, or assigns or delivers to one declared outside, or a variable whose type is

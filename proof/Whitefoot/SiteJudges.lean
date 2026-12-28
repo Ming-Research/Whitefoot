@@ -1,4 +1,5 @@
 import Whitefoot.SiteReading
+import Whitefoot.SiteHeld
 import Whitefoot.MergedStates
 import Whitefoot.SideSymbols
 import Whitefoot.Permission
@@ -258,12 +259,21 @@ def heldRange {σ : StateSetting} (st : State σ) (name fact : String) : Option 
 /-- The name of product `i` at one of the two iterations. -/
 def productName (second : Bool) (i : Nat) : String := s!"{sideTag second}product {i}"
 
+/-- A copy of an element can still read an offset whose binding has
+changed. Save the value under its own name in each consuming state. -/
+def copiedOffsets {σ : StateSetting} (st : State σ) (captured : List LaunchRange) : List String :=
+  if captured.any (fun h => h.origin.lifted.subscripts != 0) then
+    st.nodes.flatMap fun n => match n.kind with
+      | .val (.read _ path) => path.subscripts.filter fun x => (st.litIndex x).isNone && st.isVal x
+      | _ => []
+  else []
+
 /-- A state of two iterations with the certificate's names reading their
 binders, the first name the lower, each of the body's `products`
 (`CertifiedAt.products`) at both, and each value a range fact that a step may name
 reads (`heldName`) [PAR-3, PRF-1]. -/
-def named (products : List (String × List (String × Bool))) (binder : String) (st : State (siteStateSetting src)) :
-    Option (State (siteStateSetting src)) := do
+def named (captured : List LaunchRange) (products : List (String × List (String × Bool))) (binder : String)
+    (st : State (siteStateSetting src)) : Option (State (siteStateSetting src)) := do
   let (a, b) ← l.names
   let ty ← st.tyOf (sideTag false ++ binder)
   let st := [false, true].foldl (init := st) fun st second =>
@@ -272,8 +282,11 @@ def named (products : List (String × List (String × Bool))) (binder : String) 
       let at_ := fun (x : String × Bool) => if x.2 then sideTag second ++ x.1 else x.1
       boundTo (st.applyRow (name ++ " value") r (args.map at_) ty) name (name ++ " value")
   let read := (l.ranges prm src).flatMap fun (c, fact) => ((heldRange st c.name fact).map (·.2)).getD []
+  let read := read ++ captured.flatMap (·.fact.stated.names)
+  let read := read ++ copiedOffsets st captured
   let st := read.eraseDups.foldl (init := st) fun st v => boundTo st (heldName v) v
-  return boundTo (boundTo st a (sideTag false ++ binder)) b (sideTag true ++ binder)
+  let st := boundTo (boundTo st a (sideTag false ++ binder)) b (sideTag true ++ binder)
+  if captured.all (fun h => h.present st) then some st else none
 
 end CertifiedAt
 
@@ -296,6 +309,7 @@ products its body forms (`CertifiedAt.products`). -/
 structure SoloReads (src : Source) where
   prm : RowParams
   launch : Thunk (Option (State (siteStateSetting src) × Option (String × String)))
+  captured : Thunk (Option (List LaunchRange))
   states : Thunk (List (SPt × State (siteStateSetting src)))
   results : List (SPt × Thunk SitePair.Results)
   products : Thunk (List (String × List (String × Bool)))
@@ -314,7 +328,14 @@ def resultsAt {src : Source} (states : List (SPt × State (siteStateSetting src)
 def SoloKey.of (prm : RowParams) (src : Source) (k : SoloKey) (f : SourceFn) : SoloReads src :=
   let s : SitePair := { f, outer := k.outer, first := k.path, second := k.path, withheld := k.withheld }
   let states : Thunk (List (SPt × State (siteStateSetting src))) := .mk fun _ => s.states prm src false
-  { prm, launch := .mk fun _ => s.launch prm src
+  let launch := Thunk.mk fun _ => s.launch prm src
+  { prm, launch
+    captured := .mk fun _ => do
+      let some (.iteration loop) := k.path.head? | return []
+      let l : CertifiedAt := { f, loop, outer := k.outer, withheld := k.withheld }
+      if !(l.steps.getD []).any (fun | .named _ (_ :: _) => true | _ => false) then return []
+      let (st, _) ← launch.get
+      LaunchRange.atLaunch src f (soloCode prm src f l.path) st
     states
     results := ((fnPositions f).map fun p => ({ fn := f.name, pos := p } : SPt)).map fun pt =>
       (pt, .mk fun _ => resultsAt states.get pt)
@@ -580,7 +601,9 @@ def pairMerged {src : Source} (R : SoloReader src) (certified : Bool) (p q : Sit
   match certified, m.binder, s.first.head? with
   | true, some v, some (.iteration loop) =>
     let l : CertifiedAt := { f := s.f, loop, outer := s.outer, withheld := s.withheld }
-    (l.named first.prm src first.products.get v st).map ({ m with state := · })
+    let reads ← R (l.pair.key false)
+    let captured ← reads.captured.get
+    (l.named reads.prm src captured reads.products.get v st).map ({ m with state := · })
   | _, _, _ => some { m with state := st }
 
 /-- The orders of two iterations the questions about two places are asked in:
@@ -710,44 +733,22 @@ variable (l : CertifiedAt) (prm : RowParams) (src : Source)
 endpoints, at two iterations where each begins, with its binder in the range, the
 first the lower, with what the certificate
 names (`named`) [PAR-3, PRF-1]. -/
-def state : Option (State (siteStateSetting src)) := do
-  let r := (l.pair.key false).of prm src l.f
+def stateWith (r : SoloReads src) : Option (State (siteStateSetting src)) := do
   let launch ← r.launch.get
   let (binder, _) ← launch.2
   let begins ← l.begins prm src r.states.get
   let results := resultsAt r.states.get { fn := l.f.name, pos := l.loop, phase := 2 }
-  l.named prm src r.products.get binder ((SitePair.merge launch (fun _ => results) begins begins).ordered false)
+  let captured ← r.captured.get
+  l.named prm src captured r.products.get binder ((SitePair.merge launch (fun _ => results) begins begins).ordered false)
 
-/-- What part L10 reads at a certificate of a source: the products of `state`,
-one value two names of it read, and the instance a range fact has where the state
-holds it, at the versions at which it does (`heldRange`). It has no invariant that
-a type declares, so a step that may name one is given no verdict
-(`CertifiedAt.namesType`). -/
-def setting : CertSetting (siteStateSetting src).toRelSetting
-    (stateDerivation (siteStateSetting src) (siteDerives src)) where
-  basis := fun st s => basisDecides st s
-  outcome := fun _ _ => (.unproved, "")
-  products := fun _ => [false, true].flatMap fun second => (l.products prm src).zipIdx.filterMap fun ((_, args), i) =>
-    match args.map (fun (x, isBinder) => Term.name (if isBinder then sideTag second ++ x else x)) with
-    | [x, y] => some (x, y, .name (productName second i))
-    | _ => none
-  same := fun (st : State (siteStateSetting src)) s t => sameValue st s t
-  declared := fun _ => []
-  held := fun (st : State (siteStateSetting src)) fact vals =>
-    match fact with
-    | .range c => do
-      let (_, id) ← (l.ranges prm src).find? (·.1.name == c.name)
-      let (c, xs) ← heldRange st c.name id
-      match (Stated.range c).substMany (xs.map fun x => (x, .name (heldName x))) with
-      | .range c => (NamedFact.range c).instanceAt? vals
-      | .rel _ => none
-    | _ => none
+def state : Option (State (siteStateSetting src)) :=
+  l.stateWith prm src ((l.pair.key false).of prm src l.f)
 
 /-- What the certificate's place gives its steps: the bindings live at the
 loop and its two names, of the binder's type, and the range clauses a step may
 name there. -/
 def scope : Scope (siteStateSetting src).toRelSetting :=
-  let tys := siteBindings prm src l.f
+  let tys := siteBindings src l.f prm
   let live : List (String × MT) := (scopeAt l.f l.loop).filterMap fun (x, r) => (tys.lookup r).map (x, ·)
   let named : List (String × MT) := match l.names, tys.lookup (hiddenName "lower" l.loop) with
     | some (a, b), some t => [(a, t), (b, t)]
@@ -756,10 +757,58 @@ def scope : Scope (siteStateSetting src).toRelSetting :=
     requires := (((siteStateParams src prm).entry l.f).map (·.contract.requires)).getD []
     headers := (enclosing l.loop).flatMap fun q => (siteHeaderInvariants prm src l.f q).filterMap id }
 
-/-- The judgment of the certificate's steps; none where its state is not
-formed. -/
-def judge : Option StepJudge :=
-  (l.state prm src).map fun st => StepJudge.at (l.setting prm src) (l.scope prm src) st
+/-- What part L10 reads at a certificate of a source: the products of `state`,
+one value two names of it read, the declarations of the first value's type
+and the instances of range facts held at their captured versions. -/
+def settingWith (r : SoloReads src) : CertSetting (siteStateSetting src).toRelSetting
+    (stateDerivation (siteStateSetting src) (siteDerives src)) where
+  basis := fun st s => basisDecides st s
+  outcome := fun _ _ => (.unproved, "")
+  products := fun _ => [false, true].flatMap fun second => r.products.get.zipIdx.filterMap fun ((_, args), i) =>
+    match args.map (fun (x, isBinder) => Term.name (if isBinder then sideTag second ++ x else x)) with
+    | [x, y] => some (x, y, .name (productName second i))
+    | _ => none
+  same := fun (st : State (siteStateSetting src)) s t => sameValue st s t
+  declared := (SiteTypes.read src).declared
+  held := fun (st : State (siteStateSetting src)) fact vals =>
+    match fact with
+    | .range c => do
+      let (_, id) ← (l.ranges prm src).find? (·.1.name == c.name)
+      let (c, xs) ← heldRange st c.name id
+      match (Stated.range c).substMany (xs.map fun x => (x, .name (heldName x))) with
+      | .range c => (NamedFact.range c).instanceAt? vals
+      | .rel _ => none
+    | .typeRange binder c => do
+      let v :: args := vals | none
+      let t ← typeOf (siteStateSetting src).toRelSetting ((l.scope prm src).ctx.rootTy .localInvariant []) v
+      let candidates ← r.captured.get
+      candidates.findSome? fun h => h.instanceOf st t binder c v args
+    | .typeRel .. => none
+
+def setting := l.settingWith prm src ((l.pair.key false).of prm src l.f)
+
+/-- An inactive invariant of a concrete type states nothing [REL-3].
+Determine this after formation, so both lookups and arity still apply.
+This does not change whether the enclosing function is judged as written. -/
+def inactiveStep (d : SiteTypes) (sc : Scope (siteStateSetting src).toRelSetting) (s : FormedStep) : Bool :=
+  match s.named with
+  | some (fact, v :: _) =>
+    (typeOf (siteStateSetting src).toRelSetting (sc.ctx.rootTy .localInvariant []) v).any fun t =>
+      match fact with
+      | .typeRel n b r => d.inactive t (.rel n b r)
+      | .typeRange b c => d.inactive t (.range b c)
+      | .range _ => false
+  | _ => false
+
+/-- The judgment of the certificate's steps, where its state forms. -/
+def judge (R : SoloReader src := memberReads prm src) : Option StepJudge := do
+  let r ← R (l.pair.key false)
+  let st ← l.stateWith prm src r
+  let sc := l.scope prm src
+  let d := SiteTypes.read src
+  let j := StepJudge.at (l.settingWith prm src r) sc st
+  let form := fun steps => (j.form steps).map fun ss => ss.filter fun s => !inactiveStep src d sc s
+  return { j with form }
 
 end CertifiedAt
 
@@ -791,7 +840,7 @@ def siteJudges (prm : RowParams) (src : Source) (unproved : List (Member SitePla
   separate := siteSeparate R none
   obligations := fun m => if unproved.contains m then .unproved else .proved
   separateWith := fun rels => siteSeparate R (some rels)
-  steps := fun l => ((loops.find? (·.location == l.location)).bind (·.judge prm src)).getD noSteps
+  steps := fun l => ((loops.find? (·.location == l.location)).bind (·.judge prm src R)).getD noSteps
   basis := siteBasis R
   identity := fun _ => rowHasIdentity
   body := bodyUses prm src
@@ -817,7 +866,7 @@ def viewKeys (ms : List (Member SitePlace)) : List SoloKey :=
 every two accesses. -/
 def judgesOfTable (prm : RowParams) (src : Source) (ms : List (Member SitePlace × Bool))
     (loops : List CertifiedAt := []) : Judges SitePlace :=
-  let table := readTable prm src (viewKeys (ms.map (·.1)))
+  let table := readTable prm src (loops.map (·.pair.key false) ++ viewKeys (ms.map (·.1)))
   siteJudges prm src ((ms.filter fun x => !x.2).map (·.1)) loops (table.look prm src)
 
 @[csimp] theorem judgesOf_eq_table : @judgesOf = @judgesOfTable := by
@@ -1037,14 +1086,15 @@ def unfollowed : List String :=
       | some i => if inside p then named i && refused c states p else refused order ordered.get p).map
       (s!"an invariant at {·.1}")
 
-/-- Whether a step may name an invariant of a type, which this reading does not
-look up (#2207): a named step, but where the type of its first value is an
-integer's, which declares none [PRF-2]. -/
+/-- Only an unread first type or missing declaration reading leaves
+the type lookup open. A known type with no declaration is a lookup miss. -/
 def namesType (steps : List ProofUse) : Bool :=
+  let d := SiteTypes.read src
+  let sc := l.scope prm src
   steps.any fun
     | .named _ (v :: _) =>
-      !(typeOf (siteStateSetting src).toRelSetting ((l.scope prm src).ctx.rootTy .localInvariant []) v).any
-        (siteStateSetting src).toRelSetting.isInteger
+      d.table.isNone || !(typeOf (siteStateSetting src).toRelSetting
+        (sc.ctx.rootTy .localInvariant []) v).any MT.reads
     | _ => false
 
 /-- Whether an assignment of the loop's body may accumulate the place `w`
@@ -1065,7 +1115,7 @@ def mayAccumulate (w : SitePlace) : Bool :=
     | _ => true
 
 /-- Whether something the draft judges a certificate by is left out where it
-could change the verdict: a step may name a type's invariant (`namesType`), or of
+could change the verdict: a step lacks a type reading (`namesType`), or of
 two accesses that the reading leaves overlapping, without the steps where there
 are any, the pair may accumulate one cell in a form not yet read (#2152) or was compared in part
 (`pairPartial`). -/
@@ -1118,7 +1168,7 @@ gives is one the draft gives:
   resolves to no place;
 - a part of the source it does not follow that may give the draft a fact
   (`CertifiedAt.unfollowed`);
-- a step that may name a type's invariant (#2207);
+- a step whose first argument has no type reading;
 - two accesses left overlapping that may accumulate one cell in a form not yet read (#2152), or whose
   comparison is not formed or lacks something the operation table says of a row's
   result (`pairPartial`, #2190);
@@ -1142,17 +1192,18 @@ members of its view. -/
 def CertifiedAt.verdictBy (l : CertifiedAt) (prm : RowParams) (src : Source)
     (table : List SoloKey → ReadTable src) : CertificateVerdict :=
   let l := l.alone prm src
-  match l.view prm src, l.judge prm src with
-  | some v, some _ =>
-    let t := table (viewKeys [v.iteration])
-    if v.iteration.accesses.any (·.place.isNone) || !(l.unfollowed prm src).isEmpty ||
+  match l.view prm src with
+  | some v =>
+    let t := table (l.pair.key false :: viewKeys [v.iteration])
+    if (l.judge prm src (t.look prm src)).isNone || v.iteration.accesses.any (·.place.isNone) ||
+        !(l.unfollowed prm src).isEmpty ||
         l.leavesOut prm src v (t.look prm src) then
       .unread
     else
       match (siteJudges prm src [] [l] (t.look prm src)).certificate v with
       | none => .holds
       | some r => .rejected r
-  | _, _ => .unread
+  | none => .unread
 
 /-- The verdict on one certified loop [PAR-3]. -/
 def CertifiedAt.verdict (l : CertifiedAt) (prm : RowParams) (src : Source) : CertificateVerdict :=

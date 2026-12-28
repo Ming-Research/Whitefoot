@@ -127,7 +127,7 @@ structure FnReads where
   inner : List String := []
 
 def FnReads.of (prm : RowParams) (src : Source) (f : SourceFn) : FnReads :=
-  { prm, src, f, tys := siteBindings prm src f }
+  { prm, src, f, tys := siteBindings src f prm }
 
 /-- The reference variable a place written at a position goes through. -/
 def through? (f : SourceFn) (p : SPos) (t : Tree) : Option String :=
@@ -153,20 +153,16 @@ def offsetOf (p : SPos) (entry : Bool) (a : Tree) : Option SiteOffset :=
       else none
   | _ => none
 
-/-- The position of a field in a place of a type, and the field's type: of the
-struct the type is, or where it is not known by the field's name alone. -/
-def fieldStep (ty : Option MT) (x : String) : Option (Nat × Option MT) :=
-  match ty.bind fun t => fieldTy? c.src t x with
-  | some (i, t) => some (i, some t)
-  | none => (fieldIndex c.src x).map (·, none)
-
 /-- A place with the steps a tree writes after it, evaluated at a position. -/
 def selectSteps (p : SPos) (entry : Bool) : ResolvedPlace → List Tree → Option ResolvedPlace
   | q, [] => some q
   | q, s :: rest =>
     match s.kids with
     | [.leaf _, .leaf x] =>
-      (c.fieldStep q.ty x.text).bind fun (i, ty) => selectSteps p entry (q.step (.field i) [] ty) rest
+      let field : Option (Nat × Option MT) := match q.ty with
+        | some t => ((siteRelSetting c.src).field t x.text).map fun e => (e.1, some e.2)
+        | none => (fieldIndex c.src x.text).map (·, none)
+      field.bind fun (i, ty) => selectSteps p entry (q.step (.field i) [] ty) rest
     | [.leaf _, a, .leaf _] =>
       match q.ty.bind elementOf?, c.offsetOf p entry a with
       | some e, some o =>
