@@ -1168,6 +1168,10 @@ PAYLOAD
             print "  sleep 0.02"
             print "done"
             print "test \"$attempt\" -lt 3000"
+            # A second of grace holds back the END line of the stage until the owner,
+            # already signalled, has stopped the group, as in a real run: with none
+            # the line mostly reaches the log first, and a `tee` the signal ends
+            # passes in most runs.
             sub(/WHITEFOOT_CHECK_TIMEOUT=480/, "WHITEFOOT_CHECK_KILL_AFTER=1 WHITEFOOT_CHECK_TIMEOUT=1")
         }
         mode == "interrupt" && $2 == "stage" && $3 == "windows-corpus-build" {
