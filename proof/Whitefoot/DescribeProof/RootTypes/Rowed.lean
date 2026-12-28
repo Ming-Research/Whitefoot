@@ -60,8 +60,8 @@ theorem returned_of (h : Taking s → Returned prm sp src s pos st) : Returned p
 theorem Returned.keeps {T : State σ} (h : Returned prm sp src s pos st) (k : Keeps st T) :
     Returned prm sp src s pos T := by
   refine ⟨fun kind e he => ?_, fun kind => ?_⟩
-  · obtain ⟨dc, called, val⟩ := h.outcome kind e he
-    exact ⟨dc, called, k.value val⟩
+  · obtain ⟨dc, called, enters, val⟩ := h.outcome kind e he
+    exact ⟨dc, called, enters, k.value val⟩
   · obtain ⟨c, dc, found, called, val⟩ := h.scrutinee kind
     exact ⟨c, dc, found, called, k.value val⟩
 

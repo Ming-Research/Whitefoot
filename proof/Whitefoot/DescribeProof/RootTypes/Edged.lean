@@ -347,7 +347,7 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
     split
     · next some_ =>
       obtain ⟨e, he⟩ := Option.isSome_iff_exists.1 some_
-      obtain ⟨dc, called, val⟩ := (X.returned at_).outcome dispatched e he
+      obtain ⟨dc, called, _, val⟩ := (X.returned at_).outcome dispatched e he
       refine good_both (hEdge _ _ _ _ ?_) (hReturning _ _ (good_still fun _ => hFailed _ _))
       exact hSucceeded is e he st [] _ X.wf rootless_nil
         (fun ty ev _ => val.trans (congrArg some (ev.decl called))) _

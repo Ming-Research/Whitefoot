@@ -274,9 +274,10 @@ theorem stmtEdges_back (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
             split
             · next dc called =>
               split
-              · refine hAgain dc fun t val => ⟨fun _ e' he' => ?_, fun other => ?_⟩
+              · rename_i enters
+                refine hAgain dc fun t val => ⟨fun _ e' he' => ?_, fun other => ?_⟩
                 · cases he.symm.trans he'
-                  exact ⟨dc, called, val⟩
+                  exact ⟨dc, called, enters, val⟩
                 · exact absurd (kind.symm.trans other) (by decide)
               · exact backs_append (off_back (hCall _ _ _ _ hNext)) (off_back (hReturningCall _ _ _))
             · split
