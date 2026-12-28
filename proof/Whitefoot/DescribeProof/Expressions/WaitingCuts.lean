@@ -109,7 +109,7 @@ theorem atomic_edge (stands : stmtAt fn.body pt.pos = some stmt) (phase : pt.pha
   simp only [stmtEdges, Formed.early0, test, kind, Option.getD_none, ↓reduceIte] at edge
   split at edge
   · rename_i b bs handles binds gs entry _ read _ _ _
-    refine ⟨Formed.quiet_mk e edge, fun x p mem => ?_⟩
+    refine ⟨CallEdges.quiet_mk e edge, fun x p mem => ?_⟩
     have target : p ∈ (atomicTargets stmt.stmt).map Prod.snd := List.mem_map.mpr ⟨(x, p), mem, rfl⟩
     obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp target
     exact direct_of_reads read (p, i) (List.mk_mem_zipIdx_iff_getElem?.mpr hi)
