@@ -1,6 +1,6 @@
 import Whitefoot.DescribeProof.Forms.Returning.ListOrigin
 import Whitefoot.DescribeProof.Forms.Returning.Ordinary
-import Whitefoot.DescribeProof.Forms.Returning.ListTypes
+import Whitefoot.DescribeProof.Forms.Returning.Occupied
 
 /-!
 # Returning multiple values in one row or from saved slots (#2124)
@@ -60,17 +60,21 @@ private theorem return_count (reads : R.Reads src) (hf : fn ∈ (R.source src).f
 theorem Here.listed_step (h : Here R src m prior s f strand fn s0 st0 inputs)
     (premises : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
-    (ex : Execution (R.started src start received) env (m :: prior))
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (now : R.Described src env start (m :: prior))
     (expressions : ExpressionsTake R src env start m prior) (writes : WritesTake R src env start m prior)
     {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree}
     (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written)
     (statement : RootTypes.rowStmt fn f.point.pos s0 = pi.stmt)
     (phase : f.point.phase = 17)
     {es : List Tree} (exprs : s0.stmt.kids.filter (·.prod == "expr") = es)
-    (occupied : ListStage.Occupied (R.stateParams src) fn f.point.pos es f.readAct
-      (R.reading src m prior s f).store es.length)
+    (arrivals : ListStage.ListArrivals R src env start received fn f.point.pos es s)
     (owned : StoredResults R src m f strand fn f.point.pos)
     (jumps : PlainJump R src m f strand) : ReturningStep R src m prior s f strand fn st0 inputs := by
+  have ex := so.execution
+  have occupied := ListStage.occupied_of_arrivals premises free arrivals so now h.ready h.named rfl h.caller
+  rw [phase] at occupied
+  simp only [ListStage.count, ↓reduceIte] at occupied
   obtain ⟨original, count⟩ := h.packing_return premises.accepts premises.reads premises.laws phase
   have kind := read.kind.trans original
   rw [exprs] at count

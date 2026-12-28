@@ -129,11 +129,11 @@ theorem Here.first_list (h : Here R src m prior s f strand fn s0 st0 inputs)
     rw [atPoint] at passes
     exact ⟨fun is => by simp [prodAt, h.stands, kind] at is,
       fun _ _ _ _ no => (no passes).elim, stops es e dc rfl at_ whole ordinary⟩
-  | none => skip
-  have takes := stage_opens h premises expressions first stage at_ whole object inside ordinary
-    (return_unselected (pos := f.point.pos) premises plain fun _ mem =>
-      .inr (.inr (.inr ⟨0, List.mem_singleton.1 mem⟩))) (h.list_off premises 0) jumps
-  exact ⟨fun is => by simp [prodAt, h.stands, kind] at is, fun _ _ _ ran _ => .inl (takes.1 _ _ _ ran), takes.2⟩
+  | none =>
+    have takes := stage_opens h premises expressions first stage at_ whole object inside ordinary
+      (return_unselected (pos := f.point.pos) premises plain fun _ mem =>
+        .inr (.inr (.inr ⟨0, List.mem_singleton.1 mem⟩))) (h.list_off premises 0) jumps
+    exact ⟨fun is => by simp [prodAt, h.stands, kind] at is, fun _ _ _ ran _ => .inl (takes.1 _ _ _ ran), takes.2⟩
 
 /-- At phase 4 and at a join with nothing left to release, the row gives
 back the saved values. -/

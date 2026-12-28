@@ -183,13 +183,19 @@ private theorem other_step (h : DescribePremises w permits src env start receive
     exact List.mem_cons_self
   exact fun _ => StrandLocal.get?_same kept own
 
-theorem occupied_of_arrivals (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env)
-    (arrivals : ∀ n earlier g, DescribedSoFar (R := R) src env start received n earlier →
+/-- The local predecessor obligation for arrivals at one return.
+An unchanged strand is handled by the execution induction itself. -/
+def ListArrivals (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (received : start.Formed) (fn : SourceFn) (pos : SPos) (es : List Tree) (s : StrandId) : Prop :=
+  ∀ n earlier g, DescribedSoFar (R := R) src env start received n earlier →
       R.Described src env start (n :: earlier) → Ready n s g →
       g.point.fn = fn.name → g.point.pos = pos → g.point.caller = none →
       count es.length g.point.phase ≠ 0 → Reader.Arrives (n :: earlier) s g →
-      ListPredecessor (R.stateParams src) fn pos es s g n earlier)
+      ListPredecessor (R.stateParams src) fn pos es s g n earlier
+
+theorem occupied_of_arrivals (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (arrivals : ListArrivals R src env start received fn pos es s)
     {m : Machine SourcePt} {prior : List (Machine SourcePt)} {f : Frame SourcePt}
     (so : DescribedSoFar (R := R) src env start received m prior)
     (now : R.Described src env start (m :: prior)) (ready : Ready m s f)
@@ -203,7 +209,7 @@ theorem occupied_of_arrivals (h : DescribePremises w permits src env start recei
       exact Occupied.start
     rcases same_or_arrives so.execution ready with ⟨n, earlier, rfl, was, same⟩ | launch | arrives
     · have sub := List.suffix_refl (n :: earlier)
-      have old := ih earlier.length (by omega) (m := n) (prior := earlier) (f := f)
+      have old := ih earlier.length (by omega)
         (soFar_before so sub) (so.before _ sub) was name place plain rfl
       exact old.keep fun j _ => other_step h free so.execution ready was same j
     · obtain ⟨_, _, _, _, _, launched⟩ := launch
@@ -211,7 +217,6 @@ theorem occupied_of_arrivals (h : DescribePremises w permits src env start recei
     · obtain ⟨n, earlier, g, sub, was, called, atPos, caller, act, delivery⟩ :=
         arrivals m prior f so now ready name place plain zero arrives
       have old := ih earlier.length (by have := sub.length_le; simp only [List.length_cons] at this; omega)
-        (m := n) (prior := earlier) (f := g)
         (soFar_before so sub) (so.before _ sub) was called atPos caller rfl
       rw [act] at old
       rcases delivery with ⟨phase, same⟩ | ⟨phase, e, item, same, value, got, typed⟩
