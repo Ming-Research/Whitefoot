@@ -346,7 +346,7 @@ theorem refs_along (tops : ∀ (u u' : Machine P) (src : StepSource), R.At u →
         have above := tops m m' _ here.2.2.1 goes step a zero member
         subst eq
         have fewer : Fewer (.binding a x) m.store n.store :=
-          step_fewer here run next (fun z mem => after.home (st := z) mem) above zero member
+          step_fewer here run next (fun z mem => after.home (x := z) mem) above zero member
         exact keep fewer
       | host s =>
         exact keep (.of_same (host_same here step (tops m m' _ here.2.2.1 goes step a zero member)))

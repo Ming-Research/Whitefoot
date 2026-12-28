@@ -661,17 +661,17 @@ private theorem run_valid (reach : R.Reached m) (run : R.AgreedRun m) : Valid R 
     | shift sh =>
       intro y mem o g x waits
       rcases sh.mem mem with rfl | ⟨before, ne⟩
-      · obtain ⟨⟨_, _, _, mode⟩, _⟩ := waits
+      · obtain ⟨⟨_, _, _, _, mode, _⟩, _⟩ := waits
         have mode : sh.st.mode = _ := mode
         rw [sh.mode] at mode
         cases mode
-      · obtain ⟨_, last⟩ := bound here before waits
+      · obtain ⟨_, waits, _, last⟩ := bound here before waits
         obtain ⟨_, ⟨_, frames⟩, _⟩ := id waits
         have own : R.order.home g.act.1 = y.id :=
           ExitHistory.frame_ids here sh.live before g (by rw [frames]; exact List.mem_cons_self)
         obtain ⟨new, grows, apart⟩ := (OtherStrands.shift_quiet here.2.2.1 sh ne y.holding).events
         rw [grows]
-        exact extend new last (old here y before o g x waits) fun e he => keeps_of_quiet (apart e he) own
+        exact extend new last (old here y before _ g x waits) fun e he => keeps_of_quiet (apart e he) own
     | honest step => ?_
     cases src with
     | strand s =>
