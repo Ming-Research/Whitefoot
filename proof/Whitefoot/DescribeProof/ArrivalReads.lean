@@ -407,6 +407,7 @@ theorem header_slots (reads : R.Reads src) {fn : SourceFn} (hf : fn ∈ (R.sourc
   · exact launch_begins names _ _ _
   · rw [plain]
     show Begins _ ((R.code src).plainRow pt act)
+    have resume : (pt.phase == loopLaunchPhase) = false := beq_eq_false_iff_ne.2 (by unfold loopLaunchPhase; omega)
     have leave : (pt.phase == runLeavePhase) = false := beq_eq_false_iff_ne.2 (by unfold runLeavePhase; omega)
     unfold SiteCode.plainRow
     split
@@ -418,7 +419,7 @@ theorem header_slots (reads : R.Reads src) {fn : SourceFn} (hf : fn ∈ (R.sourc
         · exact True.intro
         · rename_i pi info
           exact counter_apart (pt := pt) (names k (List.mem_of_find?_eq_some found)) info act
-      · simp only [leave, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+      · simp only [resume, leave, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
         exact fresh_begins names plain fresh _
 
 /-- The slots agree at an arrival where they agreed at one whose store has what

@@ -485,7 +485,7 @@ theorem described_on (formed : ∀ p st, R.stateAt src p = some st → st.WellFo
       (R.reading src m0 before arr.strand g) inputs := by
     rw [act, spt]
     exact traced
-  refine ⟨inputs, .settles m _ arr.frame _ inputs (.later m _ _ _ inputs traced) ready rfl
+  refine ⟨inputs, .settles m _ arr.frame _ inputs (.later m _ _ _ inputs traced) (.inl ready) rfl
     (by rw [spt]; exact settles) valid took, by rw [spt]; exact keeps follow, ?_, ?_⟩
   · intro st _ v _ _
     rw [empty]
