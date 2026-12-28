@@ -36,7 +36,7 @@ theorem word_length (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (nr : x.a
     have apart := RowEditAccess.word_apart storage word typed
     rw [place, ov_covers_refl] at apart
     cases apart
-  rcases RowEditAccess.access_place x nr with
+  rcases RowEditAccess.access_place x nr (Access.off_below (by rw [place]; simp [Place.below])) with
     ⟨_, _, ⟨t, typed⟩ | ⟨y, whole, _⟩⟩ | ⟨pre, op, dest, post, sa, events, atEvent, nonread, written⟩
   · exact (untyped typed).elim
   · have path := congrArg Place.path (place.symm.trans whole)
@@ -75,7 +75,7 @@ private theorem kept_off (d : RowContext C P Ty) {p : Place} {T : Ty} {i : Nat}
     obtain ⟨e, mem, isBegin⟩ := List.any_eq_true.mp begins
     cases e with
     | atomicBegin n h guard =>
-      obtain ⟨⟨_, _, whole, _⟩, _⟩ := RowShares.begin_write d (d.toRowRun.atomic_only mem) x read
+      obtain ⟨_, _, whole, _⟩ := (RowShares.begin_write d (d.toRowRun.atomic_only mem) x read).1
       have path := congrArg Place.path (place.symm.trans whole)
       simp [Place.below, Place.binding] at path
     | _ => simp at isBegin

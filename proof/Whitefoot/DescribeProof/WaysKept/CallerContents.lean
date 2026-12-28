@@ -73,7 +73,8 @@ theorem written_at_end (h : DescribePremises w permits src env start received)
     ∃ el u b, (p, el) ∈ v.typedPlaces rty ∧ R.ownType src el = some u ∧
       ownedAt atEnd.store p = some b ∧ (R.setting src).typed b el = true := by
   obtain ⟨_, _, t, _, own, _, fits⟩ :=
-    ClauseReads.compared_passed h code free ex direct row into state ends (.inl ⟨region, writes⟩) param referent given
+    ClauseReads.compared_passed h code free ex direct row into
+      (fun _ _ node => CalleeNames.source_of_node h node) state ends (.inl ⟨region, writes⟩) param referent given
   have located : ∃ el, (p, el) ∈ v.typedPlaces rty := by
     have atEnd := fits.atEnd
     cases v with

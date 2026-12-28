@@ -153,14 +153,6 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   tableRows : TableRowsFollowed R src env start
   closes : ClosesHandBackState R src env start
 
-/-- A point belongs to the function that chapter 9 names for its body. -/
-theorem DescribePremises.points {w : Witness R} {permits : HostPermits} {src : SourceProgram}
-    {env : Env} {start : EntryStart} {received : start.Formed}
-    (h : DescribePremises w permits src env start received) (p : SourcePt) (k n : Nat)
-    (node : w.nodeOf.node p = some (k, n)) : w.views.name k = p.fn := by
-  obtain ⟨_, _, name, fn⟩ := h.callees.functions p k n node
-  exact name.symm.trans fn.symm
-
 /-- What a piece takes of one execution in which no overlap site's permission is
 taken: every machine before the newest is described. -/
 structure DescribedSoFar (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
