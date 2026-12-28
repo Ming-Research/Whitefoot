@@ -110,13 +110,15 @@ theorem ReadsLike.flag {o1 o2 : Option (ReadSoFar σ)} (h : ReadsLike P o1 o2) :
 
 theorem value_like {c1 c2 : Cursor} (h : CursorsLike P c1 c2) : c1.value? = c2.value? := by
   cases h with
-  | held | value | through => rfl
+  | held r r' h => cases h <;> rfl
+  | value | through => rfl
   | place s1 s2 p same => simp only [Cursor.value?, same]
 
 theorem measure_like {c1 c2 : Cursor} (h : CursorsLike P c1 c2) (ty : σ.Ty) (m : String) :
     c1.measure σ ty m = c2.measure σ ty m := by
   cases h with
-  | held | value | through => rfl
+  | held r r' h => cases h <;> rfl
+  | value | through => rfl
   | place s1 s2 p same =>
     rw [measure_plain _ ty m (by intro s h e; cases e), measure_plain _ ty m (by intro s h e; cases e)]
     simp only [Cursor.value?, same]
@@ -301,6 +303,8 @@ theorem constRead_like {x : String} (h : (σ.constant x).isSome = true →
       cases a
       · exact both.2
       · exact both.1
+    generalize (if a = true then f.entry else f.now) = s1 at same ⊢
+    generalize (if a = true then g.entry else g.now) = s2 at same ⊢
     simp only [same]
     split
     · exact .some _ _ _ _ (.place _ _ _ same)
@@ -342,12 +346,12 @@ theorem names_like {N T : String → Prop} (h : Like f g N T) {y : String} (hy :
         | some _ => some (σ.int 64 true)
         | none => match f.lookup y with
           | some e => some e.ty
-          | none => (σ.constant y).map (·.1)) =
+          | none => (σ.constant y).map Prod.fst) =
       (match List.lookup y g.bound with
         | some _ => some (σ.int 64 true)
         | none => match g.lookup y with
           | some e => some e.ty
-          | none => (σ.constant y).map (·.1))
+          | none => (σ.constant y).map Prod.fst)
     rw [← h.bound]
     cases free : List.lookup y f.bound with
     | some => rfl
