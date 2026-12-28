@@ -1,5 +1,5 @@
 import Whitefoot.DescribeProof.MeasuredJoin
-import Whitefoot.DescribeProof.MeasureCuts
+import Whitefoot.DescribeProof.MeasurePrefixes
 import Whitefoot.StateProof.MeasuredHeader
 
 /-! # Measured symbolic points of a single activation
@@ -9,7 +9,7 @@ including the last machine, even when that machine can launch the first
 overlapping iteration. -/
 
 namespace Kernel.StateProof
-open Extend DescribeProof
+open Extend DescribeProof ReferentVersions
 
 structure MeasureHistory (R : Reader) (src : SourceProgram) where
   start : EntryStart
@@ -83,9 +83,12 @@ theorem entry (rules : MeasureRules R src) {sig : EntrySig (R.setting src)}
     let initial := entryValuation (R.setting src) sig a
     let u := initial.supply (pair.2.batch (R.setting src) (pointFrame (R.setting src) st initial a))
     let raw := stateAtEntry (R.setting src) sig
-    Measured raw a (fun _ => True) u ∧ MeasuredPoint x p a (fun _ => True) raw.readMeasures u := by
+    Measured raw a (fun _ => True) u ∧ MeasuredPoint x p a (fun _ => True) raw.readMeasures u ∧
+      ∀ row, AtFormals raw.readMeasures u (ValueAt (R.setting src) row a.store) := by
   have m := Measured.entry rules.laws arr
-  exact ⟨m,finish rules (.entry _ _ _ _ edge arr atMachine begins) (by rw [edge]; rfl) m⟩
+  exact ⟨m,finish rules (.entry _ _ _ _ edge arr atMachine begins) (by rw [edge]; rfl) m,
+    fun _ => (values_entry rules.laws arr (raw_entry_state rules.laws arr.1) m.covered).measures
+      rules.laws m.wf.wellFormed⟩
 
 theorem step (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R src)
     (edge : SymCode.into (R.symbolic src) q = .step p acts)

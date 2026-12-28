@@ -94,6 +94,17 @@ theorem invariant (h : Measured s a prior v) (laws : StateLaws σ)
   exact ⟨u,h.advance (wellFormed_iff.mp wf) ext.1.1 (invariant_carried laws h.wf derive inv site)
     keep rfl (fun _ _ _ _ => rfl) done cov typed,keep⟩
 
+def ReturnSupply (s : State σ) (info : CallInfo σ) (a b : ArrivalAt σ)
+    (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting) (v w : SValuation) : Prop :=
+  ∃ before, KeepsInputs s v before ∧ CallInputs s info b before ∧
+        CoversUnder σ (callValued σ s info) b before ∧ KeepsInputs (callValued σ s info) before w ∧
+        w = before.supply ((info.result, some result.held) :: (callReadMap σ s info).2.batch σ
+          (returnFrame σ params result a.store b.store b.history)) ∧
+        before = v.supply (CallWrites.newInputs s (callWritten σ s info) (rootContent s b)) ∧
+        CallWrites.Reached s before (rootContent s b) (CallWrites.PathAt s info before a.store)
+          (CallWrites.PathAt s info before a.store) (callWritten σ s info) ∧
+        CallWrites.Storing s (callWritten σ s info) info a b before (callValued σ s info)
+
 /-- The valuation before result placement still identifies the region
 writes and the stored table windows of this return. -/
 theorem returned (h : Measured s a prior v) (laws : StateLaws σ) {info : CallInfo σ}
@@ -103,14 +114,7 @@ theorem returned (h : Measured s a prior v) (laws : StateLaws σ) {info : CallIn
     (posts : PostconditionsAtReturn σ info (returnFrame σ params result a.store b.store b.history))
     (invs : InvariantsAtReturn σ info (returnFrame σ params result a.store b.store b.history)) :
     ∃ w,
-      (∃ before, KeepsInputs s v before ∧ CallInputs s info b before ∧
-        CoversUnder σ (callValued σ s info) b before ∧ KeepsInputs (callValued σ s info) before w ∧
-        w = before.supply ((info.result, some result.held) :: (callReadMap σ s info).2.batch σ
-          (returnFrame σ params result a.store b.store b.history)) ∧
-        before = v.supply (CallWrites.newInputs s (callWritten σ s info) (rootContent s b)) ∧
-        CallWrites.Reached s before (rootContent s b) (CallWrites.PathAt s info before a.store)
-          (CallWrites.PathAt s info before a.store) (callWritten σ s info) ∧
-        CallWrites.Storing s (callWritten σ s info) info a b before (callValued σ s info)) ∧
+      ReturnSupply s info a b params result v w ∧
       Measured (callContinuation σ s info) b (FromCall s info a b result.held prior) w ∧ KeepsInputs s v w := by
   obtain ⟨u,writes,origin,keep,cov,typed⟩ := call_measure_inputs laws h.wf.wellFormed formed h.input
     h.covered done args res posts invs h.typed
