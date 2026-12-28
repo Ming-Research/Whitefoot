@@ -64,6 +64,8 @@ def rootText : Root → String
   | .binding _ x => RootKeys.bare x
   | .state _ => "state"
   | .constant x => x
+  | .frozen _ => "frozen"
+  | .word _ => "word"
 
 /-- The place an act forms a reference to, the name it gives, the place as the walk finds
 it and the key sets the act gives. -/
@@ -181,13 +183,15 @@ def called : String := program (pairDecl ++
     { fn := "f", binding := "b", through := false, root := "s", path := [1], keyed := true }])
   (along ["f"] called)
 
-/-- The whole state an atomic statement opened under a guard. -/
+/-- The whole state an atomic statement opens under a guard: the reference the statement
+binds to it, and one its block forms. -/
 def guarded : String := SelectedReferences.waiting ""
   ["  let a = 1_u64;", "  let p = &a;", "  let cell = shared_new::<u64>(value: 3_u64);",
    "  atomic value = &cell when value^ == 3_u64 {", "    let w = &value^;", "    let u = w^;", "  }", "  let e = p^;"]
 
 #eval expectRun "guarded" (· == [
     { fn := "main", binding := "p", through := false, root := "a", path := [], keyed := false },
+    { fn := "main", binding := "value", through := false, root := "state", path := [], keyed := false },
     { fn := "main", binding := "w", through := false, root := "state", path := [], keyed := false }])
   (along [] guarded atomicParams)
 
@@ -201,13 +205,15 @@ def forms {σ : StateSetting} (acts : List (Act σ)) : List String := acts.filte
   | .form name .. | .refPart name .. => some name
   | _ => none
 
-/-- Whether the edges of the waiting statement of `guarded` read its state, and what they form. -/
+/-- Whether the guard of `guarded` reads the state, by the acts after those that bind it,
+and what these form. -/
 def guardForms : Option (Bool × List String) := do
   let tree ← treeOf guarded
   let src := readSource tree
   let f ← src.fn? "main"
   let acts := (symEdgesOf atomicParams (tracedParams tree) src f { fn := "main", pos := [3] }).flatMap (·.acts)
-  return (acts.any fun | .read _ root _ => RootKeys.bare root == "value^" | _ => false, forms acts)
+  let guard := (acts.dropWhile fun | .declare .. => false | _ => true).drop 1
+  return (guard.any fun | .read _ root _ => RootKeys.bare root == "value^" | _ => false, forms guard)
 
 #guard guardForms == some (true, [])
 
