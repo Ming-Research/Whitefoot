@@ -1831,6 +1831,7 @@ import Whitefoot.DescribeProof.Forms.CallStops
 import Whitefoot.DescribeProof.Others.Places
 import Whitefoot.DescribeProof.Others.Origins
 import Whitefoot.DescribeProof.Forms.PlainGroup
+import Whitefoot.DescribeProof.Forms.TakingLanding
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.CallPath
 import Whitefoot.DescribeProof.PassedArguments

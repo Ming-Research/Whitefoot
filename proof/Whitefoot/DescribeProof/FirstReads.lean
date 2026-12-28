@@ -907,6 +907,75 @@ theorem later_begins {prm : RowParams} {src : Source} {pt : SourcePt} (plain : p
         simp only [sourceRowWith, plain, hf, hi, none_, moves, ite_eq_right zero, ite_eq_right other]
         exact stmt { fn := pt.fn, pos := pt.pos, phase := pt.phase } rfl _ _
 
+/-- Neither does the row a statement goes to after its own first row: the
+second row of a part move, or the row of a call statement whose results the
+row before has released. What an earlier row holds has an open name. -/
+theorem second_begins {prm : RowParams} {src : Source} (names : SourceNames.Fns src) {pt : SourcePt}
+    (plain : pt.caller = none)
+    (next : ∀ f pi, src.fn? pt.fn = some f → posInfo f pt.pos = some pi →
+      (pt.phase = afterPartMove ∧ ∃ m, partMove? pi.scope pi.stmt = some m) ∨
+        (pt.phase = 1 ∧ pi.stmt.prod = "expr_stmt" ∧
+          ∀ m, partMove? pi.scope pi.stmt = some m → m.stmt.prod = "expr_stmt")) (act : ActId) :
+    Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) (sourceRowOf prm src posInfo pt act) := by
+  unfold sourceRowOf
+  cases hf : src.fn? pt.fn with
+  | none =>
+    simp only [sourceRowWith, plain, hf]
+    exact begins_outside _
+  | some f =>
+    cases hi : posInfo f pt.pos with
+    | none =>
+      simp only [sourceRowWith, plain, hf, hi]
+      exact begins_outside _
+    | some pi =>
+      have fine := next f pi hf hi
+      have own : FnNames f := names f (List.mem_of_find?_eq_some hf)
+      have hidden : ¬ OpenName (hiddenName "result" pt.pos) :=
+        hidden_reserved (w := "#result") (by decide +kernel) (by decide +kernel) pt.pos
+      obtain ⟨_, at_, eq⟩ := Option.map_eq_some_iff.mp hi
+      have clean : pi.stmt.Clean := by
+        rw [← eq]
+        exact SourceNames.stmt (SourceNames.stmtAt own.body at_)
+      have scopes : ScopePlain pi.scope := by
+        rw [← eq]
+        exact SourceNames.scopeAt own pt.pos
+      have apart : ∀ {scope : List (String × String)}, ScopePlain scope →
+          ScopeAt (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) act scope := by
+        intro scope open_ y r found_ same
+        cases same
+        exact hidden (ScopeOf.lookup open_ found_)
+      have counter : ∀ {s : Tree}, s.Clean →
+          (Place.binding act (binderName ((bindsIn s 0).headD "") (pt.pos ++ [0]))).root ≠
+            .binding act (hiddenName "result" pt.pos) := by
+        intro s cleaned same
+        have same : Root.binding act (binderName ((bindsIn s 0).headD "") (pt.pos ++ [0])) =
+          .binding act (hiddenName "result" pt.pos) := same
+        injection same with _ same
+        refine hidden ?_
+        rw [← same]
+        exact binder_open (SourceNames.binder cleaned 0) _
+      have phases : pt.phase = 11 ∨ pt.phase = 1 := fine.imp (·.1) (·.1)
+      have zero : pt.phase ≠ 0 := by omega
+      have stage : listStage? prm src pt.fn pi.stmt pt.phase = none := stage_none zero (by omega)
+      cases moves : partMove? pi.scope pi.stmt with
+      | none =>
+        rcases fine with ⟨_, m, some_⟩ | ⟨one, kind, _⟩
+        · rw [moves] at some_
+          cases some_
+        · simp only [sourceRowWith, plain, hf, hi, stage, moves]
+          exact stmt_begins (.inr (.inl ⟨one, .inr kind⟩)) (apart scopes) (counter clean)
+      | some m =>
+        obtain ⟨cleaned, held, _⟩ := SourceNames.partMove_plain scopes clean moves
+        simp only [sourceRowWith, plain, hf, hi, stage, moves, ite_eq_right zero]
+        have evaluates : Evaluates (if pt.phase = afterPartMove then 0 else pt.phase)
+            { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope } := by
+          rcases fine with ⟨second, _⟩ | ⟨one, _, kind⟩
+          · exact .inl (ite_eq_left second)
+          · refine .inr (.inl ⟨(ite_eq_right ?_).trans one, .inr (kind m moves)⟩)
+            rw [one]
+            decide
+        exact stmt_begins evaluates (apart ((SourceNames.heldNames held pt.pos).append scopes)) (counter cleaned)
+
 end FirstReads
 end DescribeProof
 end Kernel
