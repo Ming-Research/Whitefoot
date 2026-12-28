@@ -91,7 +91,7 @@ fn reinterpret_shape_pair_and_operand_failures_keep_their_rule_owners() {
     ] {
         assert_rule(
             source,
-            SemanticRule::Op1,
+            SemanticRule::Op7,
             SemanticIssueKind::invalid_operation(),
         );
     }

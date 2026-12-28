@@ -3,7 +3,7 @@ import Whitefoot.DescribeProof.FormalsApart
 import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.ConcurrencyProof.SerialJoins
-import Whitefoot.OwnProofs.RowTailSelections
+import Whitefoot.OwnProofs.RowOperands
 import Whitefoot.RowActsStatements
 import Whitefoot.SafetyProof
 import Whitefoot.StateProof.CallWrites.Roots
@@ -42,7 +42,7 @@ open StateProof.Extend (fresh_name wellFormed_iff)
 /-- What chapters 7 and 9 say at the node of the row of the frame `f`, which stands at
 the node `j` of the body `i`: chapter 9's function `fn` with its body `b`, node `n` and
 answers `o` there, each pair of places the function's row holds apart being apart in
-the machine's store. -/
+the machine's store, and the entries of one parameter that EFF-5 compares. -/
 structure NodeRow (R : Reader) (w : Witness R) (src : SourceProgram) (m : Machine SourcePt) (f : Frame SourcePt)
     (i j : Nat) (body : Body R.BodyTy) (fn : Fn R.BodyTy R.Clause) (b : BodyView R.BodyTy) (n : Nat)
     (o : OverlapAt R.BodyTy) : Prop where
@@ -53,6 +53,7 @@ structure NodeRow (R : Reader) (w : Witness R) (src : SourceProgram) (m : Machin
   lawful : LawfulCells (R.cells src)
   whole : letI := R.bodyTypes src; RowApartOn (fun _ => True) fn.boundary o (w.callVal m f) m.store f.act
   below : letI := R.bodyTypes src; RowRangesApartOn fn.boundary o (w.callVal m f) m.store f.act
+  own : letI := R.bodyTypes src; OwnEntriesApart fn.boundary o (w.callVal m f) m.store f.act
   params : body.params = fn.boundary.bodyParams
   eff2 : eff2Check (R.functions src) fn.boundary b = none
   bound : n < b.nodes.length
@@ -106,7 +107,7 @@ theorem nodeRow_of (h : DescribePremises w permits src env start received) (free
   obtain ⟨_, _, _, _, _, _, _, _, lawful⟩ := h.ownership.realizes free
   exact ⟨i, j, body, fn, b, _, _, point, hb, view, at_.cells, lawful,
     h.apart free m inOrder s st f _ _ fn running site hf, h.ranges free m inOrder s st f _ _ fn running site hf,
-    params, eff2, at_.bound⟩
+    h.own free m inOrder s st f _ _ fn running site hf, params, eff2, at_.bound⟩
 
 /-- A reference parameter of chapter 7's body is one of chapter 9's boundary. -/
 theorem refParam_of {T K : Type} {b : Boundary T K} {y : String} {t : T} (h : (y, t, BindMode.ref) ∈ b.bodyParams) :
@@ -157,7 +158,8 @@ theorem formal_at (K : RowFacts R w permits src env start received m prior s f i
       FormalAt (R.setting src) (R.cells src) rt (w.callVal m f) fn.boundary o m.store f.act st
         { a with store := t } d ty t' u c x ∧
       captureContents t c = captureContents a.store c ∧
-      ∀ e ∈ heldPlaces c, ∀ q, a.place r = some q → e.root = q.root := by
+      (∀ e ∈ heldPlaces c, ∀ q, a.place r = some q → e.root = q.root) ∧
+      (d.parameter, t', BindMode.ref) ∈ body.params := by
   letI := R.bodyTypes src
   obtain ⟨q, place, agree⟩ := cover.2.2.2.1 (r, ver) mem
   dsimp only at place agree
@@ -193,7 +195,7 @@ theorem formal_at (K : RowFacts R w permits src env start received m prior s f i
     | range b es ks => exact ⟨_, rfl, by simp only [rootSel, entry]⟩
   obtain ⟨u, shape, places⟩ := K.reach.referents d.parameter t' param x root
   refine ⟨ty, t', u, c, x, F.verTy, ⟨refParam_of (by rw [← K.node.params]; exact param), listed, read, cap, sel, root,
-    mode, ?_, ?_, fun q hq => (places q hq).2, fun q hq => ?_, fun y hy => ?_⟩, content, fun e he q' hq' => ?_⟩
+    mode, ?_, ?_, fun q hq => (places q hq).2, fun q hq => ?_, fun y hy => ?_⟩, content, fun e he q' hq' => ?_, param⟩
   · cases c with
     | owned => cases sel
     | ref q ks =>
@@ -243,8 +245,9 @@ theorem attributed_at {a b : ArrivalAt σ} {r : String} {d : FormalReads} (hd : 
 
 theorem protected_at {a b : ArrivalAt σ} {d : FormalReads} {c : Held} (capA : a.capture d = some c)
     (capB : b.capture d = some c) (inputs : b.inputs d = a.inputs d) (entry : b.entry = a.entry)
-    (content : captureContents b.store c = captureContents a.store c) (ver : String) (p : Place) :
-    protectedApart S b d ver p = protectedApart S a d ver p := by
+    (content : captureContents b.store c = captureContents a.store c) (ver : String) (p : Place)
+    (atCall : Bool := false) :
+    protectedApart S b d ver p (atCall := atCall) = protectedApart S a d ver p (atCall := atCall) := by
   unfold protectedApart
   rw [capA, capB]
   cases S.tyOf ver with
@@ -584,11 +587,11 @@ theorem written_placed (K : RowFacts R w permits src env start received m prior 
   obtain ⟨ty, _, _, c0, _, hty, F, content, _⟩ := formal_at K on cover rooted mem hd same
   have typed : (RowEdit.addressTy (R.cells src) t rt p).isSome = true := by
     have alike : RowEdit.addressTy (R.cells src) t rt p = RowEdit.addressTy (R.cells src) a.store rt p :=
-      RowTail.addressTy_congr (by rw [root]; exact same p0 place) rfl
+      RowOperands.addressTy_congr (by rw [root]; exact same p0 place) rfl
     rw [alike]
     exact K.reach.placed act st a held on v hv cover p c at_
-  refine ⟨typed, placed_of_attributed K.node.lawful K.node.cells T.wrote F K.node.whole K.node.below T.since hd hver
-    hty typed ?_⟩
+  refine ⟨typed, placed_of_attributed (step := true) K.node.lawful K.node.cells T.wrote F K.node.whole K.node.below T.since hd hver
+    hty ?_⟩
   rw [attributed_at (a := a) (b := { a with store := t }) hd F.held F.held rfl rfl content]
   exact attributed
 
@@ -864,7 +867,7 @@ theorem write_apart (K : RowFacts R w permits src env start received m prior s f
     dsimp only
     cases hd0 : st.formal? r0 with
     | none =>
-      obtain ⟨ty, _, _, h, _, hty, F, _, under⟩ := formal_at K on cover rooted mem hd (t := a.store) fun _ _ => rfl
+      obtain ⟨ty, _, _, h, _, hty, F, _, under, _⟩ := formal_at K on cover rooted mem hd (t := a.store) fun _ _ => rfl
       obtain ⟨q, hq, _⟩ := cover.2.2.2.1 (r, ver) mem
       have hq : a.place r = some q := hq
       have ne : p0.root ≠ q.root := sep.roots r0 ⟨ver0, mem0⟩ ((Iterations.formal?_known wf r0).symm.trans hd0) p0 hp0 r

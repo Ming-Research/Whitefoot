@@ -10,7 +10,7 @@ local reference, an element and a length of a range step outside a borrow, and
 a reference parameter bound again. Each run is compared with its symbolic code at every step, and each
 point's transfer is formed and goes on.
 
-What each program gives is read off the draft: the length of a run is the
+What each program gives is read off the specification: the length of a run is the
 difference of the endpoints its formation captured [REF-4], an array's its
 `N` [TYPE-12]; a reference through a reference names the place that one's
 path extends to [REF-1]; `v[lo..hi][i]` is the element `v[lo + i]` [OP-4,
@@ -324,7 +324,7 @@ private def placedProblems (current : Bool) : List String :=
 
 /-! ## Corners of the same forms
 
-Each value is worked out from the text by the draft: endpoints and offsets are
+Each value is worked out from the text by the specification: endpoints and offsets are
 captured once, where the reference is formed [REF-1, REF-4], an assignment
 evaluates its right side before its target [SET-1], and a referent root keeps
 the place the caller passed [STATE-6]. -/

@@ -28,7 +28,7 @@ use crate::semantic::{
 use super::*;
 use split::{Synthesis, SynthesisCell};
 pub(super) use split::{
-    accumulator_decline_detail, chunk_symbol, frame_decline_detail, frame_estimate, identity,
+    accumulator_decline_detail, chunk_symbol, entered_map_decline_detail, frame_decline_detail, frame_estimate, identity,
     keep_captures, operation, payload_family_decline_detail, split_detail, split_line, splitter,
     undescribed_split_decline_detail, used_captures,
 };
@@ -354,25 +354,9 @@ pub(super) fn lower_program_with(
         .iter()
         .map(|variant| {
             let function = &checked.data.functions[variant.source.0 as usize];
-            if function.body.is_none() && function.symbol == "std.snapshot.capture_export" {
-                let map = function
-                    .parameters
-                    .get(1)
-                    .ok_or(LoweringFailure::InvalidCheckedProgram)?;
-                let IrType::Nominal(id) = lower_type(types, map.ty)? else {
-                    return Err(LoweringFailure::InvalidCheckedProgram);
-                };
-                Ok(format!(
-                    "{}.typed.{}",
-                    function.symbol,
-                    nominals[id.index()].link_name()
-                ))
-            } else {
-                Ok(function.symbol.clone())
-            }
+            function.symbol.clone()
         })
-        .collect::<Result<Vec<_>, LoweringFailure>>()?;
-    let map_values = checked.data.rule_set == crate::RuleSet::Draft;
+        .collect::<Vec<_>>();
     let setup = ProgramSetup {
         data: &checked.data,
         variants: &physical.variants,
@@ -393,12 +377,10 @@ pub(super) fn lower_program_with(
             lock_ledger_sources: &checked.data.lock_ledger_sources,
             target_ledger_sources: &checked.data.target_ledger_sources,
             wait_report_sources: &checked.data.wait_report_sources,
-            map_values,
-            clears_maps: map_values
-                && emitted().any(|source| {
-                    let function = &checked.data.functions[source.0 as usize];
-                    function.body.is_none() && function.name == "map_clear"
-                }),
+            clears_maps: emitted().any(|source| {
+                let function = &checked.data.functions[source.0 as usize];
+                function.body.is_none() && function.name == "map_clear"
+            }),
         },
     };
     let mut functions = lower(&setup)?;
@@ -434,16 +416,15 @@ pub(super) fn lower_program_with(
                 .ok_or(LoweringFailure::InvalidCheckedProgram)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let uses_map_values = map_values
-        && nominals.iter().any(|nominal| {
-            matches!(
-                nominal.kind,
-                IrNominalKind::Shared {
-                    shape: IrShared::Map { .. },
-                    ..
-                }
-            )
-        });
+    let map_values = nominals.iter().any(|nominal| {
+        matches!(
+            nominal.kind,
+            IrNominalKind::Shared {
+                shape: IrShared::Map { .. },
+                ..
+            }
+        )
+    });
     Ok(IrProgram {
         nominal_ceilings,
         nominals,
@@ -453,7 +434,7 @@ pub(super) fn lower_program_with(
         actualization,
         sequential_compute_refusal,
         recursion_budget,
-        map_values: uses_map_values,
+        map_values,
         #[cfg(test)]
         loop_candidate_constructions,
     })
@@ -487,11 +468,8 @@ pub(super) struct LoweringContext<'program> {
     pub(super) lock_ledger_sources: &'program HashMap<NodePath, crate::SourceDescription>,
     pub(super) target_ledger_sources: &'program HashMap<NodePath, crate::SourceDescription>,
     pub(super) wait_report_sources: &'program HashMap<NodePath, crate::SourceDescription>,
-    /// Whether maps are ordinary values, as under the draft's rules: one its
-    /// owner alone reaches is written without a lock.
-    pub(super) map_values: bool,
     /// Whether the program clears a map, whose values a statement releases
-    /// when it ends; only asked where maps are ordinary values.
+    /// when it ends.
     pub(super) clears_maps: bool,
 }
 
@@ -689,32 +667,6 @@ fn lower_nominals(
         .collect()
 }
 
-/// What a body of `function`, whose symbol is `symbol`, actualizes of
-/// `overlap`, noting the narrowing in `context`'s ledger when it is less.
-///
-/// Held calls share their caller's native executor preparation and deferred
-/// activation. Keep both their ordinary forwarding bodies and atomic owners
-/// on that executor, including conditional calls and nested counted loops.
-/// The checked inventory includes calls through function-kind formals; this
-/// chooses a sequential actualization without changing PAR permission.
-pub(super) fn function_overlap(
-    function: &crate::semantic::CheckedFunction,
-    symbol: &str,
-    context: &LoweringContext<'_>,
-    overlap: OverlapLowering,
-) -> OverlapLowering {
-    if overlap == OverlapLowering::On
-        && (!function.held_parameters.is_empty() || !function.held_calls.is_empty())
-    {
-        context.synthesis.borrow_mut().note_narrowing(format!(
-            "PAR actualization  {symbol}  narrowed: held contracts retain the caller's native executor"
-        ));
-        OverlapLowering::Off
-    } else {
-        overlap
-    }
-}
-
 pub(super) fn lower_function<'program>(
     function: &crate::semantic::CheckedFunction,
     physical_index: usize,
@@ -729,7 +681,7 @@ pub(super) fn lower_function<'program>(
     let compiler_owned = function.body.is_none() && prelude::compiler_owned_row(&function.name);
     let uninhabited = matches!(
         function.body_disposition,
-        crate::semantic::CheckedBodyDisposition::Uninhabited { .. }
+        crate::semantic::CheckedBodyDisposition::Uninhabited
     );
     if function.body.is_some() && !uninhabited {
         // A body with statements is rewritten from its analysis phase.
@@ -789,7 +741,7 @@ pub(super) fn lower_function<'program>(
 /// its IR function lists by the parameter's value.
 pub(super) struct ParameterFacts {
     /// A reference of any kind, ranges and runs included, that the declared
-    /// effects never write through [CALL-1, REF-4].
+    /// effects never write through [STATE-3, REF-4].
     pub(super) readonly: bool,
     /// A reference whose bare root the declared effects read: a bare effect
     /// root covers every descendant [EFF-1]. This stronger fact is kept apart
@@ -963,8 +915,6 @@ struct IrBuilder<'program> {
     erasure: TypeLowering<'program>,
     nominals: &'program [IrNominal],
     elements: &'program [IrType],
-    /// [`LoweringContext::map_values`].
-    map_values: bool,
     parameters: Vec<(IrValueId, IrType)>,
     readonly_reference_parameters: Vec<IrValueId>,
     whole_read_reference_parameters: Vec<IrValueId>,
@@ -983,7 +933,6 @@ impl<'program> IrBuilder<'program> {
             erasure: context.erasure,
             nominals: context.nominals,
             elements: context.elements,
-            map_values: context.map_values,
             parameters: Vec::new(),
             readonly_reference_parameters: Vec::new(),
             whole_read_reference_parameters: Vec::new(),

@@ -759,7 +759,7 @@ def RefTarget.fits (t : RefTarget) (σ : StateSetting) (v : SValuation) (memo : 
       decide (b = b' ∧ 0 ≤ l ∧ l ≤ u ∧ u ≤ Int.ofNat es'.length ∧
         es = (es'.drop l.toNat).take (u.toNat - l.toNat))
     | some (.ref p _), some l, some u =>
-      decide (b = p ∧ 0 ≤ l ∧ l ≤ u ∧ es = (offsets l.toNat u.toNat).map fun k => p.below [Layout.slots, k])
+      decide (b.toPlace = p ∧ 0 ≤ l ∧ l ≤ u ∧ es = (offsets l.toNat u.toNat).map fun k => p.below [Layout.slots, k])
     | _, _, _ => false
   | .interval _ lo hi none, .range _ es _ =>
     match idx lo, idx hi with
@@ -1460,11 +1460,25 @@ def Term.observation (pos : Term → ObservationStep) : Term → ObservationPath
   | .measure t m => t.observation pos ++ [.measure m]
   | _ => [.missing]
 
+/-- A position that is a name or a literal has a value at every call. -/
+def Term.direct : Term → Bool
+  | .name _ | .lit .. => true
+  | _ => false
+
+/-- The step of a kept position. One that a read gives may have no value, in the
+form formation gives it: a range clause owes no definedness of what its guards
+and conclusions read, and states nothing where such a read selects no slot [REL-4].
+No element is then read at the position, and the step is one below every offset. The
+rule is the same for a read outside a range clause, whose definedness is owed apart
+from this. -/
+def keptStep (eval : Term → Option Int) (t : Term) : ObservationStep :=
+  match eval t.norm with
+  | some z => .index z
+  | none => if t.direct then .missing else .index (-1)
+
 def ReadUse.region (σ : StateSetting) (d : FormalReads) (req : Bool)
     (eval : Term → Option Int) (u : ReadUse) : ObservationPath :=
-  u.term.observation fun t =>
-    if u.keepPosition σ d req t then ((eval t).map ObservationStep.index).getD .missing
-    else .every
+  u.term.observation fun t => if u.keepPosition σ d req t then keptStep eval t else .every
 
 /-- Entry-only selections participate in the contract footprint. They
 do not impose equality on the current version. -/

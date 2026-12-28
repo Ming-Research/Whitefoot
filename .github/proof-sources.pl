@@ -616,7 +616,7 @@ sub choose {
 # precompiled library, so a machine given one would build every module. The
 # roots only import others.
 sub left_to_last {
-    my @roots = grep { exists $sha{$_} } qw(Whitefoot.lean WhitefootProof.lean Fixtures.lean);
+    my @roots = grep { exists $sha{$_} } qw(Whitefoot.lean Fixtures.lean);
     my %shared;
     my @queue = @roots;
     while (defined(my $name = shift @queue)) {
