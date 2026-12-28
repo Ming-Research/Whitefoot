@@ -1,0 +1,130 @@
+import Whitefoot.CallProof.MemberStart
+import Whitefoot.CallProof.MemberTrace
+import Whitefoot.ConcurrencyProof.LaunchAccesses
+import Whitefoot.ConcurrencyProof.JoinSiblingsApart
+import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
+
+/-! # Where an earlier member write went [PAR-4, WAIT-2] -/
+
+namespace Kernel.CallProof
+
+variable {Q T : Type} [DecidableEq T] {c : Started SiteCode} {env : Env}
+  {J : Judges Q} {r : LaunchReading SourcePt Q T} {ms : Nat → Machine SourcePt}
+  {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt}
+  {members : List (SourcePt × List (String × Held))} {cells : List Cell} {next : SourcePt}
+  {z : StrandId} {l : MemberKey} {d : Access}
+
+/-- Reader correspondence (#762) for the actual launch on this path.
+The endpoint's choice of a launch need not give this store. -/
+def CellsAtLaunch (c : Started SiteCode) (env : Env) (r : LaunchReading SourcePt Q T) : Prop :=
+  ∀ m st g members cells next, Reaches c env (Machine.start c) m → ¬ Race m.trace →
+    AtSite c m st g members cells next → env.overlap g.origin (m.counts g.origin).sites = true →
+    ∀ (i : Nat) (cl : Cell), cells[i]? = some cl → ∀ k u, u ∈ ((r.views g.point).member k).accesses →
+      u.use.cell? = some i → ∀ q, u.place = some q → ∀ x, launchDenotes r m g k q x → x = cl.cell
+
+structure RedirectInputs (c : Started SiteCode) (env : Env) (J : Judges Q)
+    (r : LaunchReading SourcePt Q T) : Prop where
+  fits : LaunchesFitTheirViews c env J r.views (launchDenotes r)
+  waits : WaitsAreInTheView c env J r.views
+  copies : CopiesAreUnnamed c env
+  permitted : PermittedLaunches c env J r.views (Machine.start c)
+  cells : CellsAtLaunch c env r
+
+/-- Both comparisons use the same facts of the right-hand access.
+The left-hand location need not yet have been accessed. -/
+structure WriterFacts (J : Judges Q) (r : LaunchReading SourcePt Q T) (m : Machine SourcePt)
+    (g : Frame SourcePt) (count : Nat) (cells : List Cell) (z : StrandId) (l : MemberKey) (d : Access) : Prop where
+  fits : (r.views g.point).fitsLaunch true count = true
+  permits : (r.views g.point).permits J = true
+  active : ∀ i, ((r.views g.point).acc J i).isSome = decide (i < cells.length)
+  resolved : ∀ (i : Nat) (cl : Cell), cells[i]? = some cl → ∀ u, u ∈ ((r.views g.point).member l.index).accesses →
+    u.use.cell? = some i → ∃ q, u.place = some q ∧
+      ∀ x, launchDenotes r m g l.index q x → cl.places.Part x []
+  far : OwnRoot z d.place.root ∨ ∀ cl ∈ cells, cl.places.covers d.place ≠ true
+
+private theorem binding_cell (L : MemberLaunch c env ms p j st g members cells next z l)
+    {cl : Cell} (mem : cl ∈ cells) :
+    (∃ act name, cl.cell.root = .binding act name) ∧ cl.elements = none := by
+  obtain ⟨_, _, _, _, _, _, row⟩ := L.site
+  obtain ⟨_, _, _, listed, _⟩ := SiteCode.launch_row (c := c.code) row
+  rw [listed] at mem
+  obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem
+  exact ⟨⟨_, _, rfl⟩, rfl⟩
+
+theorem RedirectInputs.writer (D : RedirectInputs c env J r) (run : RunTo c env ms p)
+    (L : MemberLaunch c env ms p j st g members cells next z l)
+    {u i : Nat} {e : Event} (earlier : j < u) (lt : u < p) (free : ¬ Race (ms u).trace)
+    (event : AtTurn ms u i e) (kind : e.kind = .access d) (below : z <+: e.strand) :
+    WriterFacts J r (ms j) g members.length cells z l d := by
+  obtain ⟨src, step⟩ := run.2 u lt
+  have reach := run.started (Nat.le_of_lt lt)
+  have path := run.before lt
+  have sites : SitesFaithfulIn c J (viewsAt c r.views (ms (u + 1)))
+      (denotesAt c env (launchDenotes r) (ms (u + 1))) env (ms (u + 1)) :=
+    ⟨D.fits _ _ src reach free step, D.waits _ _ src reach free step⟩
+  have permitted := LaunchViews.permittedChoice_viewsAt D.permitted (reach.tail step)
+  have names := D.copies _ _ src reach free step
+  have start := L.begins.begins.running.1
+  have clear : ¬ Race (ms j).trace :=
+    fun h => free (race_of_prefix h (prefix_of_reaches start (run.reaches (Nat.le_of_lt earlier) (Nat.le_of_lt lt))))
+  obtain ⟨look, pending, mode, frames, store, evs, row⟩ := L.site
+  let b : MemberSite SourcePt := ⟨ms j, st, g, members, cells, next, store, ms (j + 1)⟩
+  have occurs : b.Occurs c env (ms (u + 1)) :=
+    ⟨start, look, mode, pending, frames, ⟨evs, row⟩, L.choice, L.begins.begins.step,
+      run.reaches (Nat.le_succ_of_le earlier) lt⟩
+  have starts : b.Starts z l := by
+    refine ⟨L.origin, ?_, L.begins.taken, L.index, ?_, ?_, L.begins.listed⟩
+    · rw [L.origin]; exact L.count
+    · rw [L.origin]; exact L.id
+    · intro old
+      obtain ⟨_, _, _, _, _, _, was⟩ := member_launched (run.before (Nat.le_of_lt L.begins.lt)) old L.begins.taken
+      have eq := (L.same run (was.within (Nat.lt_trans was.begins.lt L.begins.lt))).1
+      exact Nat.ne_of_lt was.begins.lt eq
+  obtain ⟨fits, ok, active, named⟩ := JoinSiblingsApart.siteFacts sites permitted occurs starts
+  have atView := launch_view (views := r.views) path L.site L.begins.begins.step (Nat.lt_succ_of_lt earlier)
+  rw [L.origin, L.count, atView] at fits ok active named
+  refine ⟨fits, ok, active, ?_, ?_⟩
+  · intro index cl found v mem use
+    obtain ⟨q, place, _⟩ := named index cl found l.index v mem use
+    refine ⟨q, place, fun x selected => ?_⟩
+    have whole := (binding_cell L (List.mem_of_getElem? found)).2
+    have same := D.cells _ _ _ _ _ _ start clear L.site L.choice index cl found l.index v mem use q place x selected
+    simp [CellPlaces.Part, Cell.places, whole, same]
+  · by_cases own : OwnRoot z d.place.root
+    · exact .inl own
+    right
+    intro cl mem covered
+    obtain ⟨q, sub, part, over⟩ := (CellPlaces.covers_iff _ _).mp covered
+    obtain ⟨act, name, eq⟩ := (binding_cell L mem).1
+    have root : d.place.root = .binding act name := (ov_covers_iff.mp over).1.trans (part.root.trans eq)
+    have program := Ordinary.notCleanup event.seen kind (by rw [root]; trivial)
+      (fun _ state => by rw [root] at state; cases state)
+    have owner := (StrandTrace.logged (reach.tail step)).homes i e event.seen
+      (fun _ h => by rw [kind] at h; cases h)
+    have far := LaunchAccesses.accessFar sites permitted names occurs starts event.seen kind
+      (ov_prefix_trans below owner.under) program
+    exact (far.resolve_left own) cl mem covered
+
+theorem WriterFacts.ordinary {m : Machine SourcePt} {count : Nat}
+    (W : WriterFacts J r m g count cells z l d) (outside : ¬ OwnRoot z d.place.root)
+    {v : FootAccess Q} (mem : v ∈ ((r.views g.point).member l.index).accesses)
+    (vc : v.place = none ∨ ∃ q x, v.place = some q ∧ launchDenotes r m g l.index q x ∧ x.covers d.place = true)
+    (use : Use) : accumulatingPair ((r.views g.point).acc J) use v.use = false := by
+  unfold accumulatingPair
+  split
+  · rename_i i h left right
+    apply Bool.eq_false_iff.mpr
+    intro both
+    obtain ⟨eq, on⟩ := Bool.and_eq_true_iff.mp both
+    obtain rfl := beq_iff_eq.mp eq
+    rw [W.active] at on
+    have bound := of_decide_eq_true on
+    have found := List.getElem?_eq_getElem bound
+    obtain ⟨q, place, selects⟩ := W.resolved _ _ found v mem right
+    obtain ⟨q', x, named, selected, over⟩ := vc.resolve_left (by simp [place])
+    cases Option.some.inj (named.symm.trans place)
+    exact (W.far.resolve_left outside) _ (List.mem_of_getElem? found)
+      ((CellPlaces.covers_iff _ _).mpr ⟨x, [], selects x selected, over⟩)
+  · rfl
+
+end Kernel.CallProof

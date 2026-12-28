@@ -1,4 +1,4 @@
-import Whitefoot.CallProof.MemberTrace
+import Whitefoot.CallProof.MemberRedirect
 import Whitefoot.ConcurrencyProof.LaunchAccesses
 import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
 import Whitefoot.ConcurrencyProof.MemberRestrict
@@ -14,43 +14,10 @@ variable {Q T : Type} [DecidableEq T] {c : Started SiteCode} {env : Env}
   {members : List (SourcePt × List (String × Held))} {cells : List Cell} {next : SourcePt}
   {y z : StrandId} {k l : MemberKey} {a d : Access}
 
-/-- Two different indices suffice to rule out a singleton run. Nothing
-about the form of another launch on this path is needed. -/
-theorem pair_view {views : SourcePt → SiteView Q}
-    (read : ViewsHaveTheirMembers c.code J views)
-    (L : MemberLaunch c env ms p j st g members cells next y k)
-    (R : MemberLaunch c env ms p j st g members cells next z l)
-    (ne : k.index ≠ l.index) :
-    (views g.point).fitsLaunch true members.length = true ∧
-      ∀ i, (views g.point).acc J i = none := by
-  obtain ⟨_, _, _, _, _, _, row⟩ := L.site
-  obtain ⟨s, here, ⟨_, _, entries⟩, _, _⟩ := SiteCode.launch_row (c := c.code) row
-  obtain ⟨view, plain⟩ := read g.point s here
-  refine ⟨?_, plain⟩
-  unfold SourceSite.HasView at view
-  cases form : s.form with
-  | run =>
-    simp only [form] at view entries
-    obtain ⟨vs, view, length⟩ := view
-    have count : members.length = s.count := by
-      rw [mapM_ok_length entries]
-      simp [SourceSite.positions]
-    have hi := L.index
-    have hj := R.index
-    have more : s.count ≠ 1 := by omega
-    rw [view]
-    simp [SiteView.fitsLaunch, length, count, more]
-  | loop | certified =>
-    simp only [form] at view
-    obtain ⟨_, view⟩ := view
-    rw [view]
-    rfl
-
 /-- The writer need not be a call. Its actual mode forces resolution of
 both external places, even when the left access only reads a position word. -/
 theorem listed_apart (run : RunTo c env ms p)
-    (read : ViewsHaveTheirMembers c.code J r.views)
-    (permitted : PermittedLaunches c env J r.views (Machine.start c))
+    (W : WriterFacts J r (ms j) g members.length cells z l d)
     (grounds : LaunchGroundsAt J r (ms j) g) (spared : WritesSpareWordsAt r (ms j) g)
     (L : MemberLaunch c env ms p j st g members cells next y k)
     (R : MemberLaunch c env ms p j st g members cells next z l)
@@ -72,15 +39,11 @@ theorem listed_apart (run : RunTo c env ms p)
   rw [← root] at notLeft
   obtain ⟨u, hu, un, _, uc⟩ := prospect.listed notLeft (root.symm ▸ actual.notImmutable notRight writing)
   obtain ⟨_, v, hv, vn, vw, vc⟩ := (actual.ofWrite writing).resolve_left notRight
-  obtain ⟨fits, plain⟩ := pair_view read L R ne
-  have ok := permitted _ _ _ _ _ _ (run.started (Nat.le_of_lt L.begins.lt)) L.site L.choice
-  obtain ⟨sep, valid, pairs, backs⟩ := Ordinary.permittedPairs _ fits ok L.index R.index ne
+  obtain ⟨sep, valid, pairs, backs⟩ := Ordinary.permittedPairs _ W.fits W.permits L.index R.index ne
   have pair := pairs u hu v hv
   have back := backs u hu v hv
   have hw := vw writing
-  have ordinary : accumulatingPair ((r.views g.point).acc J) u.use v.use = false := by
-    unfold accumulatingPair
-    split <;> simp [plain]
+  have ordinary := W.ordinary notRight hv vc u.use
   rcases uc with ua | ⟨q, x, ua, hx, ca⟩ | ⟨_, q, x, ua, hx, ca, _⟩ <;>
     rcases vc with vb | ⟨b, t, vb, ht, cd⟩ <;>
     simp [pairOk, un, vn, hw, ordinary, ua, vb] at pair

@@ -92,8 +92,7 @@ structure MemberInputs (c : Started SiteCode) (env : Env) (r : Realization T Sou
   rows : RowsStayLocalIn c env (ms p)
   states : ∀ q, q ≤ p → PassedStatesHeldAt c env r ms q
   counted : ∀ m, PassesThrough c env (ms p) m → HandlesCountedIn m
-  read : ViewsHaveTheirMembers c.code J view.views
-  permitted : PermittedLaunches c env J view.views (Machine.start c)
+  redirects : RedirectInputs c env J view
   grounds : ∀ m g, LaunchingAt c env m g → LaunchGroundsAt J view m g
   spared : WritesSpareWords c env view
   other : OtherLayers c env view ms p
@@ -111,6 +110,7 @@ theorem MemberInputs.common_write (I : MemberInputs c env r J view ms p)
     ∃ j st g members cells next k l, MemberLaunch c env ms p j st g members cells next y k ∧
       MemberLaunch c env ms p j st g members cells next v l ∧ k.index ≠ l.index ∧ j < u ∧
       ¬ Race (ms j).trace ∧ ListedAt view.views (launchDenotes view) (ms p) (ms j) g v l d ∧
+      WriterFacts J view (ms j) g members.length cells v l d ∧
       ¬ ReadLayer view (ms p) (ms j) g y k a := by
   obtain ⟨l, k, mv, my, tl, tk, origin, site, ne⟩ := siblings
   have bound := Nat.lt_trans less lt
@@ -128,18 +128,21 @@ theorem MemberInputs.common_write (I : MemberInputs c env r J view ms p)
     rw [same] at vz
     have len : v.length = y.length := by rw [L.id, R.id]; simp
     exact diff (Lineage.equal (Lineage.shorter vz ys (Nat.le_of_eq len)) (Nat.le_of_eq len.symm))
+  have beforeWrite := cut.before_other run lt less made prior distinct (Nat.le_refl u)
   have free := cut.before_other run lt less made prior distinct (Nat.le_of_lt L.begins.lt)
   have early := Nat.lt_trans L.begins.lt less
   have left := L.within (Nat.lt_trans early lt)
   have right := R.within (Nat.lt_trans early lt)
   have actual := (history u m (.inl less) z w d prior writes program).2 j st g members cells next v l right
     R.begins.lt free vz
-  refine ⟨j, st, g, members, cells, next, k, l, left, right, ne.symm, L.begins.lt, free, actual, ?_⟩
+  obtain ⟨_, _, event, kind, strand⟩ := turn_of_made prior
+  have W := I.redirects.writer run right R.begins.lt bound beforeWrite event kind (by rw [strand]; exact vz)
+  refine ⟨j, st, g, members, cells, next, k, l, left, right, ne.symm, L.begins.lt, free, actual, W, ?_⟩
   intro read
   obtain ⟨b, covers, listed⟩ := read
   have launch : LaunchingAt c env (ms j) g :=
     ⟨run.started (Nat.le_of_lt left.begins.lt), free, _, _, _, _, L.site⟩
-  have apart := listed_apart run I.read I.permitted (I.grounds _ _ launch) (I.spared _ _ launch)
+  have apart := listed_apart run W (I.grounds _ _ launch) (I.spared _ _ launch)
     left right ne.symm listed actual writes
   have impossible := ov_apart_of_covers apart covers cov
   simp [Place.overlaps, ov_covers_refl] at impossible
@@ -157,7 +160,7 @@ theorem MemberInputs.outside (I : MemberInputs c env r J view ms p)
     touch_source run I.values I.rows I.states I.counted begins first lt made from_ passed refers named
       after pre prior writes cov
   · exact ⟨mine, program⟩
-  obtain ⟨j, st, g, members, cells, next, k, _, left, _, _, before_, free, _, excluded⟩ :=
+  obtain ⟨j, st, g, members, cells, next, k, _, left, _, _, before_, free, _, _, excluded⟩ :=
     I.common_write run cut lt made history less prior writes program cov diff siblings vz ys
   have early := Nat.lt_trans before_ less
   exfalso

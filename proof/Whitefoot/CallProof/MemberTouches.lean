@@ -29,7 +29,8 @@ theorem MemberInputs.sibling_write (I : MemberInputs c env r J view ms p)
     {u m z w d} (after : j < u) (less : u < t) (prior : MadeAt ms u m z w d)
     (writes : d.writes = true) (cov : d.place.covers a.place = true) :
     ¬ OwnRelease (ms u) z d ∧ ∃ v l, MemberLaunch c env ms p j st g members cells next v l ∧
-      k.index ≠ l.index ∧ v <+: z ∧ ListedAt view.views (launchDenotes view) (ms p) (ms j) g v l d := by
+      k.index ≠ l.index ∧ v <+: z ∧ ListedAt view.views (launchDenotes view) (ms p) (ms j) g v l d ∧
+      WriterFacts J view (ms j) g members.length cells v l d := by
   have first := L.first run (Nat.lt_of_le_of_lt after (Nat.lt_trans less lt))
   obtain ⟨program, source⟩ := touch_source run I.values I.rows I.states I.counted L.begins.begins first
     lt made from_ passed refers named after (.inl less) prior writes cov
@@ -43,7 +44,7 @@ theorem MemberInputs.sibling_write (I : MemberInputs c env r J view ms p)
     have here := (StrandTrace.growth (run.started L.begins.lt) (run.reaches after bound)).present y L.child
     exact (fresh ⟨u, m, z, w, d, after, .inl less, prior, writes, program,
       owner.longest y here (begun_prefix mine), cov⟩).elim
-  obtain ⟨i, starter, frame, entries, copies, pc, key, l, B, V, ne, early, free, listed, excluded⟩ :=
+  obtain ⟨i, starter, frame, entries, copies, pc, key, l, B, V, ne, early, free, listed, W, excluded⟩ :=
     I.common_write run cut lt made history less prior writes program cov diff siblings vz bs
   have above : b <+: y := by
     have h := begun_prefix parent
@@ -53,7 +54,7 @@ theorem MemberInputs.sibling_write (I : MemberInputs c env r J view ms p)
   · subst b
     obtain ⟨time, strand, frameEq, entriesEq, copiesEq, pcEq, keyEq⟩ := L.same run B
     subst i starter frame entries copies pc key
-    exact ⟨v, l, V, ne, vz, listed⟩
+    exact ⟨v, l, V, ne, vz, listed, W⟩
   · exact (excluded (outer _ _ _ _ _ _ _ _ B (Nat.lt_trans early less) free above same)).elim
 
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in
@@ -85,12 +86,12 @@ theorem MemberInputs.base_untouched (I : MemberInputs c env r J view ms p)
   intro touched
   obtain ⟨m, z, act, d, prior, writes, over⟩ := single_touch touched
   have cov := ov_covers_trans over covers
-  obtain ⟨_, v, l, V, ne, _, listed⟩ := I.sibling_write run cut lt made named history L fresh outer
+  obtain ⟨_, v, l, V, ne, _, listed, W⟩ := I.sibling_write run cut lt made named history L fresh outer
     from_ passed refers after less prior writes cov
   have launch : LaunchingAt c env (ms j) g := ⟨L.begins.begins.running.1, free, _, _, _, _, L.site⟩
   have outside := external v l V ne
   rw [(ov_covers_iff.mp cov).1] at outside
-  exact Bool.eq_false_iff.mp (base_spared I.read I.permitted (I.grounds _ _ launch)
+  exact Bool.eq_false_iff.mp (base_spared W (I.grounds _ _ launch)
     L V ne base listed outside writes) over
 
 end Kernel.CallProof

@@ -84,8 +84,7 @@ theorem ListedBase.of_cut {m : Machine SourcePt} {i index : Nat} {w : Place}
   ⟨u, mem, external, q, loc, v, sel, place, named, value, stands, selected,
     same.symm ▸ cut_storage nd cut walk⟩
 
-theorem base_spared (read : ViewsHaveTheirMembers c.code J r.views)
-    (permitted : PermittedLaunches c env J r.views (Machine.start c))
+theorem base_spared (W : WriterFacts J r (ms j) g members.length cells z l d)
     (grounds : LaunchGroundsAt J r (ms j) g)
     (L : MemberLaunch c env ms p j st g members cells next y k)
     (R : MemberLaunch c env ms p j st g members cells next z l)
@@ -95,14 +94,10 @@ theorem base_spared (read : ViewsHaveTheirMembers c.code J r.views)
     d.place.covers w = false := by
   obtain ⟨u, hu, un, q, loc, val, x, uq, named, value, stands, selected, under⟩ := base
   obtain ⟨_, v, hv, vn, vw, vc⟩ := (actual.ofWrite writing).resolve_left outside
-  obtain ⟨fits, plain⟩ := pair_view read L R ne
-  have ok := permitted _ _ _ _ _ _ L.begins.begins.running.1 L.site L.choice
-  obtain ⟨sep, valid, pairs, backs⟩ := Ordinary.permittedPairs _ fits ok L.index R.index ne
+  obtain ⟨sep, valid, pairs, backs⟩ := Ordinary.permittedPairs _ W.fits W.permits L.index R.index ne
   have pair := pairs u hu v hv
   have hw := vw writing
-  have ordinary : accumulatingPair ((r.views g.point).acc J) u.use v.use = false := by
-    unfold accumulatingPair
-    split <;> simp [plain]
+  have ordinary := W.ordinary outside hv vc u.use
   rcases vc with unknown | ⟨b, t, vb, ht, cd⟩
   · simp [pairOk, un, vn, hw, ordinary, uq, unknown] at pair
   simp [pairOk, un, vn, hw, ordinary, uq, vb] at pair
