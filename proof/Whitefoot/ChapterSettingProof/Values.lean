@@ -747,7 +747,7 @@ theorem part_inside (ty el : MT) (a : Owned) (s : ObservationStep) (p : Path)
         | named id ts cs fs =>
           obtain ⟨hp, tag, ps, rfl⟩ := named_aggregate typed
             (parts_no_handle (by rw [elements, Bool.or_true]))
-          have fit := proper_of_typed typed
+          have fit := proper_of_typed (I := I) (w := .agg hp tag ps) (t := .named id ts cs fs) typed
           unfold proper at fit
           simp only [elem, unkeyed, Bool.false_and, Bool.and_eq_true] at fit
           have fit := fit.2
@@ -756,7 +756,7 @@ theorem part_inside (ty el : MT) (a : Owned) (s : ObservationStep) (p : Path)
           · show Owned.partAt _ [Layout.slots, k] = true
             rfl
           · cases fit
-        | run _ _ => cases typed
+        | run paged _ => cases paged <;> cases a <;> cases typed
         | int b s =>
           have none_ : L3.slotType I.inv (.int b s) = none :=
             scalar_elem (fun _ _ _ _ is_ => by cases is_) fun _ _ is_ => by cases is_
