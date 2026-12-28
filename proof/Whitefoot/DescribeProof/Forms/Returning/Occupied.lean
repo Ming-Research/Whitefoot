@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.ListTypes
 import Whitefoot.DescribeProof.AfterReturn
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.Others
@@ -63,6 +64,68 @@ theorem predecessor_after_cleanup
   rcases delivery with ⟨phase, same⟩ | ⟨phase, e, item, made⟩
   · exact .inl ⟨phase, same.kept fun j _ => kept j⟩
   · exact .inr ⟨phase, e, item, made.kept fun j _ => kept j⟩
+
+/-- A completed item followed only by cleanup and steps of other strands.
+Use the actual successor to identify the frame at the new arrival. -/
+theorem predecessor_filled
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {n : Machine SourcePt} {earlier : List (Machine SourcePt)}
+    {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
+    {ctl : Control SourcePt} {i : Nat} {e : Tree}
+    (row : CallRow R src prior s f.readAct n earlier g strand store events ctl)
+    (once : Arrivals.GoesAtOnce ctl)
+    (name : g.point.fn = fn.name) (plain : g.point.caller = none)
+    (index : count es.length g.point.phase = i) (item : es[i]? = some e)
+    (fills : Fills R src env n s g strand i es.length ((R.stateParams src).exprTy fn g.point.pos e)) :
+    ListPredecessor (R.stateParams src) fn g.point.pos es s f m prior := by
+  obtain ⟨n1, sub, step, _, _⟩ := left_by h free ex ready arrives row
+  obtain ⟨st1, g1, callers, found, mode, frames, _, cleanup⟩ :=
+    Arrivals.runs_after (c := R.started src start received) row.ready row.running row.row step once
+  obtain ⟨on, filled⟩ := fills _ _ _ row.row n1 st1
+    ((stepBy_started (R.started src start received) env n s).symm.trans step) found
+  simp only [Strand.goesOn, mode, frames, List.head?_cons, Option.some.injEq] at on
+  subst g1
+  obtain ⟨st, seen, _, stack, _⟩ :=
+    Arrivals.store_since (R := w.realized src env start received)
+      (fun _ reach => Others.owned_reached h free reach) found mode frames cleanup prior m ex sub ready.1
+      fun x rest before size => row.last x rest before (by simp only [List.length_cons] at size; omega) _ row.own
+  obtain ⟨_, actual, there, _, _, _, _, top⟩ := id ready
+  obtain rfl := Option.some.inj (there.symm.trans seen)
+  have resumed := (List.cons.inj (top.symm.trans stack)).1
+  rw [← resumed] at frames
+  exact predecessor_after_cleanup h free ex ready
+    ⟨row.before, row.ready, row.own, row.last⟩ name rfl plain sub found mode frames cleanup index
+    (.inr ⟨by rw [resumed] <;> rfl, e, item, filled⟩)
+
+/-- Both creation and sharing use the type of the source item even when
+a previous holding row rewrote its operand. -/
+theorem predecessor_object
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {n : Machine SourcePt} {earlier : List (Machine SourcePt)}
+    {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
+    {ctl : Control SourcePt} {i : Nat} {second : Bool} {s0 e stmt value a : Tree}
+    {st0 : State (R.setting src)} {inputs : SValuation → Prop} {rd : ActReads (R.setting src)}
+    {written : Tree → Tree} {gone : List String} {op : ObjectOp}
+    (row : CallRow R src prior s f.readAct n earlier g strand store events ctl)
+    (once : Arrivals.GoesAtOnce ctl)
+    (here : Here R src n earlier s g strand fn s0 st0 inputs)
+    (others : OthersKeep R src env n earlier)
+    (expressions : ExpressionsTake R src env start n earlier) (writes : WritesTake R src env start n earlier)
+    (stageAt : listStage? (R.params src) (R.source src) g.point.fn s0.stmt g.point.phase = some (es, i, second))
+    (item : es[i]? = some e)
+    (form : ValueRow (actReads (R.params src) (R.stateParams src) (R.source src) fn g.point)
+      g.point.pos s0.stmt e second stmt rd written value gone)
+    (object : objectOf (R.params src) (R.source src) value = some (op, [a])) :
+    ListPredecessor (R.stateParams src) fn g.point.pos es s f m prior :=
+  predecessor_filled h free so.execution ready arrives row once here.named here.caller
+    (stage (pt := g.point) (s0 := s0) stageAt).2.2.1 item
+    (object_filled h free (soFar_before so row.before) others here expressions writes stageAt item form object)
 
 /-- A source or supplied body returns to the saved list stage. The
 argument walk and the callee each preserve the older slots in their own
@@ -132,31 +195,32 @@ theorem occupied_of_arrivals (h : DescribePremises w permits src env start recei
     (now : R.Described src env start (m :: prior)) (ready : Ready m s f)
     (name : f.point.fn = fn.name) (place : f.point.pos = pos) (plain : f.point.caller = none) :
     Occupied (R.stateParams src) fn pos es f.readAct m.store (count es.length f.point.phase) := by
-  by_cases zero : count es.length f.point.phase = 0
-  · rw [zero]
-    exact Occupied.start
-  rcases same_or_arrives so.execution ready with ⟨n, earlier, rfl, was, same⟩ | launch | arrives
-  · have sub := List.suffix_refl (n :: earlier)
-    have old := occupied_of_arrivals h free arrivals (m := n) (prior := earlier)
-      (soFar_before so sub) (so.before _ sub) was name place plain
-    exact old.keep fun j _ => other_step h free so.execution ready was same j
-  · obtain ⟨_, _, _, _, _, launched⟩ := launch
-    simp [SourcePt.callAct?, plain] at launched
-  · obtain ⟨n, earlier, g, sub, was, called, atPos, caller, act, delivery⟩ :=
-      arrivals m prior f so now ready name place plain zero arrives
-    have old := occupied_of_arrivals h free arrivals (m := n) (prior := earlier)
-      (soFar_before so sub) (so.before _ sub) was called atPos caller
-    rw [act] at old
-    rcases delivery with ⟨phase, same⟩ | ⟨phase, e, item, same, value, got, typed⟩
-    · rw [phase, held_count]
-      exact old.keep same
-    · rw [phase]
-      refine old.finish same item ?_
-      intro v stored
-      obtain rfl := Held.owned.inj (Option.some.inj (stored.symm.trans got))
-      exact typed
-termination_by prior.length
-decreasing_by
-  all_goals first | exact Nat.lt_succ_self _ | (have := sub.length_le; simp only [List.length_cons] at this; omega)
+  generalize size : prior.length = len
+  induction len using Nat.strongRecOn generalizing m prior f with
+  | _ len ih =>
+    by_cases zero : count es.length f.point.phase = 0
+    · rw [zero]
+      exact Occupied.start
+    rcases same_or_arrives so.execution ready with ⟨n, earlier, rfl, was, same⟩ | launch | arrives
+    · have sub := List.suffix_refl (n :: earlier)
+      have old := ih earlier.length (by omega) (m := n) (prior := earlier) (f := f)
+        (soFar_before so sub) (so.before _ sub) was name place plain rfl
+      exact old.keep fun j _ => other_step h free so.execution ready was same j
+    · obtain ⟨_, _, _, _, _, launched⟩ := launch
+      simp [SourcePt.callAct?, plain] at launched
+    · obtain ⟨n, earlier, g, sub, was, called, atPos, caller, act, delivery⟩ :=
+        arrivals m prior f so now ready name place plain zero arrives
+      have old := ih earlier.length (by have := sub.length_le; simp only [List.length_cons] at this; omega)
+        (m := n) (prior := earlier) (f := g)
+        (soFar_before so sub) (so.before _ sub) was called atPos caller rfl
+      rw [act] at old
+      rcases delivery with ⟨phase, same⟩ | ⟨phase, e, item, same, value, got, typed⟩
+      · rw [phase, held_count]
+        exact old.keep same
+      · rw [phase]
+        refine old.finish same item ?_
+        intro v stored
+        obtain rfl := Held.owned.inj (Option.some.inj (stored.symm.trans got))
+        exact typed
 
 end Kernel.FormsProof.ListStage

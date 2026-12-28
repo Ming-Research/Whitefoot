@@ -69,7 +69,15 @@ theorem waits_kept (h : DescribePremises w permits src env entryStart received) 
     exact tops.staged _ List.mem_cons_self
   obtain ⟨x, z, target, running, holds, stack, _, _, phase, kind, targets, kept, new, trace, binds⟩ :=
     begun h free so.execution sub ready look mode frames idle H.fn_ H.caller H.stands
-      (fun _ _ _ _ _ _ ran => H.source_of_non_goto ran (by rintro _ eq; cases eq))
+      (fun r _ _ _ _ _ ran => by
+        rcases H.shape h free before with sourceRow | ⟨_, prep⟩ | ⟨_, header⟩
+        · exact sourceRow
+        · obtain ⟨_, eq⟩ := (prep _ _).1 _ _ _ ran
+          cases eq
+        · rw [header] at ran
+          obtain ⟨_, eq⟩ := own_execRow_finishes r
+            (loopHeaderRow_finishes (Q := fun c => ∃ q, c = .goto q) (fun q => ⟨q, rfl⟩) _ _ _) ran
+          cases eq)
       fun r store evs ctl ran o hd n eq =>
         ((ready_turns h covered free before described ready staged ctl ⟨r, made.store, store, evs, ran⟩).first o hd n eq).imp_right
           fun all => all fn H.fn_

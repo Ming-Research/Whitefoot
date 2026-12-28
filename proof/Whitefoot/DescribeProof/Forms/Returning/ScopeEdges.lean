@@ -612,10 +612,9 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
           · next made =>
             obtain ⟨off, binds⟩ := hListed _ (by first | rfl | assumption)
             exact hCall _ _ _ _ _ onResume off binds
-          · next t _ way _ =>
-            refine hCallQuiet _ _ _ _ ((aAgain at_).more ?_) off_nil
+          · refine hCallQuiet _ _ _ _ ((aAgain at_).more ?_) off_nil
             rintro (taken | given)
-            · exact taken.2.2.2.2.2.2 ⟨by assumption, _, by assumption, t, way⟩
+            · exact taken.2.2.2.2.2.2 ⟨by assumption, _, by assumption, _, by assumption⟩
             · exact absurd (is.symm.trans given.2.1) (by decide)
           · exact kept_nil
         · exact kept_nil
