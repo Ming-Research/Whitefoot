@@ -549,7 +549,7 @@ structure Unread (Z : Root → Prop) (m : Machine P) (f : Frame P) (callers : Li
   state : ∀ kind : ObjKind, ¬ Z (kind.root (f.origin, (m.counts f.origin).creations))
   created : ∀ kind w v d n, ctl = .create kind w v d n → ¬ Z d.root
   shared : ∀ o d n, ctl = .share o d n → ¬ Z d.root
-  closed : ∀ handle d n, ctl = .close handle d n → ∃ x, handle = .binding f.act x
+  closed : ∀ handle d n, ctl = .close handle d n → ∃ x, handle = .binding f.act x ∧ ¬ Z (.binding f.act x)
   saved : ∀ r, ctl = .ret r → callers ≠ [] → ∀ d ∈ f.dests, (∀ c, d.root ≠ .constant c) → ¬ Z d.root
   passed : ∀ entry args dests n, ctl = .call entry args dests n →
     ∀ z ∈ args, ∀ r : Root, rangeHeldOk (r, z.2) = true
@@ -709,13 +709,13 @@ theorem control (h : Quiet Z a m) {ctl : Control P} (kind : (ctl.realizable || c
       exact (h.shared made (un.shared _ _ _ rfl)).installed _
     · cases ok
   case close handle dest next =>
-    obtain ⟨x, place⟩ := un.closed _ _ _ rfl
+    obtain ⟨x, place, unread⟩ := un.closed _ _ _ rfl
     simp only [applyControl] at ok
     split at ok
     · rename_i ends
       cases ok
       rw [Strand.reached_nil straight, place] at ends
-      exact (h.closed ends (un.own x) (by simp [Place.binding])).installed _
+      exact (h.closed ends unread (by simp [Place.binding])).installed _
     · cases ok
   case atomicBegin =>
     simp only [applyControl] at ok
@@ -1106,7 +1106,7 @@ private theorem unread (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code
     exact own f head x
   · rintro handle d n rfl
     obtain ⟨_, y, _, eq, _⟩ := controlMatches_close matched
-    exact ⟨y, eq⟩
+    exact ⟨y, eq, own f head y⟩
   · intro _ _ waits d hd plain
     cases callers with
     | nil => exact (waits rfl).elim

@@ -303,7 +303,7 @@ open RowControl
 theorem closeStepAgrees_of_obligations (row : RowEventsAgreeShared) (others : OtherStrandsAgree) :
     CloseStepAgrees := by
   intro C P Ty _ _ R m m' s st f callers store evs handle dest n h hp hm hfr hres
-  exact ofRow (Q := fun R _ => R.AllAgree m') h hp hm hfr hres (fun _ e => by cases e) fun d h frames waits ctl =>
+  exact ofRow (Q := fun R _ => R.AllAgree m') h hp hm hfr hres fun d h frames waits ctl =>
     (close_agrees d row others h frames waits ctl).1
 
 end Kernel
