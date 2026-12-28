@@ -104,7 +104,7 @@ theorem targetAt_same {A B : State σ} {u w : SValuation} {s : Store} {t : RefTa
     simp only [place, hk, hk', vk, vk', tk, tk', proj, hpar, hsel, hver, h1.1, h1.2, h2, projected]
     simp only [RangeSource.number, RangeSource.stored, State.rangeSource, proj]
     rfl
-  | _ => simp only [place, hk, hk', vk, vk', tk, tk', proj, hpar, hsel, hver, projected]
+  | _ => simp only [place, hk, hk', vk, vk', tk, tk', proj, hpar, hsel, hver]
 
 /-- A reference selects one target in two states that have the nodes of a third,
 its version there among them, where each of its paths' roots has a version of

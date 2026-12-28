@@ -115,7 +115,6 @@ private def nested (ks : Prelude.KeySet) : Bool :=
 
 #guard sets.all nested
 
-
 /-- The only observation of the referent is its length. -/
 private def ctx (observes : Bool) : StateSetting :=
   { setting with rowPaths := fun _ _ =>

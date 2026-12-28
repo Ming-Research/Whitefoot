@@ -319,7 +319,8 @@ theorem saved_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
     · cases same
       exact run _ _ _ source.2 mem
   | ref q0 ks =>
-    rcases source with ⟨plain, _⟩ | ⟨saved, _, below'⟩ | ⟨number, _⟩ | ⟨par, below_, g', ty', capture, content, _, _, _, either⟩
+    rcases source with ⟨plain, _⟩ | ⟨saved, _, _, below'⟩ | ⟨number, _⟩ |
+      ⟨par, below_, g', ty', capture, _, content, _, _, _, either⟩
     · exact absurd plain other
     · have isSource : t.capture.source ref = ref := by
         cases capture : t.capture <;> first
@@ -501,7 +502,7 @@ theorem target_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
     obtain ⟨_, known⟩ := checks
     refine ⟨u, ?_, .inl rfl⟩
     show (st.rangeSource t.root (t.capture.source ref)).read σ v (evalAll σ v st) st.tyOf ver
-      (t.capture.below ++ path.canonical st.canon) = some (.owned u)
+      (t.capture.below ++ path.canonical st.canon) t.path = some (.owned u)
     rcases Writes.throughPlace_at place with ⟨plain, _⟩ | ⟨_, inside, k, address⟩
     · exact absurd (by simpa using plain) other
     rw [source_canon well held] at address
