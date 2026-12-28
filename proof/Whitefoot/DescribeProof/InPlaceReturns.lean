@@ -128,7 +128,7 @@ variable {w : Witness R} {permits : HostPermits} {env : Env}
     (given : ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events c a1
       args)
 
-include h covered free so row noCall noJoin at_ given
+include h covered free so row noCall noJoin noHost noEnd at_ given
 
 /-- The remaining acts can start at this return, using the very same
 result and history as the caller's store guarantee. -/
@@ -163,7 +163,7 @@ theorem returned :
           (made.afterRow s a1.store own) ∧
         result.held = .owned r ∧ ResultGiven R src info a1 a2 params result := by
   obtain ⟨_, own, r, targs, here, valid, _, rest⟩ :=
-    returned_with_edge h covered free so row noCall noJoin at_ given
+    returned_with_edge h covered free so row noCall noJoin noHost noEnd at_ given
   exact ⟨own, r, targs, here, valid, rest⟩
 
 end Return

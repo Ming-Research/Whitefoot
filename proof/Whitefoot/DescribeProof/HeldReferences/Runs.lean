@@ -56,8 +56,8 @@ theorem beginsAt_later {s : StrandId} {act : ActId} {ms more : List (Machine Sou
 theorem callEnded_later {s : StrandId} {act : ActId} {ms more : List (Machine SourcePt)} {p q : SPt}
     {a a1 a2 : ArrivalAt (R.setting src)} {args : SValuation → Prop} (suffix : ms <:+ more)
     (h : R.CallEnded src s act ms p q a a1 args a2) : R.CallEnded src s act more p q a a1 args a2 := by
-  obtain ⟨prior, made, earlier, g, strand, store, events, c, atEnd, at_, rest⟩ := h
-  exact ⟨prior, made, earlier, g, strand, store, events, c, atEnd, at_.trans suffix, rest⟩
+  obtain ⟨now, prior, made, earlier, g, strand, store, events, c, atEnd, params, at_, rest⟩ := h
+  exact ⟨now, prior, made, earlier, g, strand, store, events, c, atEnd, params, at_.trans suffix, rest⟩
 
 theorem traced_longer {s : StrandId} {act : ActId} {p : SPt} {a : ArrivalAt (R.setting src)}
     {inputs : SValuation → Prop} {ms more : List (Machine SourcePt)} (suffix : ms <:+ more)
