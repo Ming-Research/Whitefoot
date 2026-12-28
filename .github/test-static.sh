@@ -24,6 +24,7 @@ esac
 RUNNER
 cat > .github/merge-base.sh <<'BASE'
 echo resolve >> bases
+if [ "$mode" = empty ]; then exit 0; fi
 echo resolved
 # Even if a failed command wrote a plausible base, nobody may use it.
 test "$mode" != missing
@@ -55,7 +56,7 @@ check() {
     actual=$(paste -sd ' ' stages)
     [ "$actual" = "$expected" ] || bad "ran [$actual], expected [$expected]"
     summary=$failures
-    if [ "$mode" = missing ]; then
+    if [ "$mode" = missing ] || [ "$mode" = empty ]; then
         summary='spec-archives readme-translation'
         for label in $summary; do
             grep -i "$label.*skip.*REVIEW_BASE" output >/dev/null || bad "missing skip reason for $label"
@@ -76,7 +77,7 @@ check() {
         echo '.github/spec-version.sh --self-test'
         for script in check-spec-archives check-readme-translation; do
             echo ".github/$script.sh --self-test"
-            if [ "$mode" != missing ]; then echo ".github/$script.sh ${base:-resolved}"; fi
+            if [ "$mode" != missing ] && [ "$mode" != empty ]; then echo ".github/$script.sh ${base:-resolved}"; fi
         done
     } > expected
     diff -u expected bases || bad 'wrong base acquisition or comparison'
@@ -89,4 +90,5 @@ check static pinned ''
 check check-group pinned compiler/lint
 check static resolved safety-claims
 check check-group missing ''
+check static empty ''
 exit "$errors"
