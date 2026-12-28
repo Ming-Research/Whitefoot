@@ -8,9 +8,9 @@ import Whitefoot.StateProof.JudgedViews
 # The variant a payload step selects in (part L8, #2200)
 
 Acceptance asks at each payload step of a place that the enum before it holds the
-step's variant [REF-1], once the enum has been evaluated (`judgePayloads`). The enum
-the store has there then has the variant (`root_variant`), which is what a walk along
-the place takes of the step (`StepHolds`).
+step's variant [REF-1], once the enum has been evaluated (`judgePayloads`,
+`payload_at`). A value named in the state then has the variant that is derived of it
+(`asked_variant`), which is what a walk along the place takes of the step (`StepHolds`).
 -/
 
 namespace Kernel
@@ -138,87 +138,6 @@ theorem asked_variant (laws : StateLaws σ) {derives : State σ → Obligation �
       exact ⟨vs, listed, by rw [tagged]; rfl, by rw [index, tagged, eq]⟩
     · cases is_
   · cases is_
-
-/-! ## An enum below a root -/
-
-/-- The name the base of a judged step is read by is new to the state. -/
-theorem base_fresh (laws : StateLaws σ) (st : State σ) : st.fresh (st.unused "the base read") = true := by
-  have new := versionName_unused laws st (base := "the base read") [] ⟨by decide, by decide⟩
-  obtain ⟨s, starts⟩ := unused_begins st "the base read" []
-  have starts : (st.unused "the base read").toList = "the base read".toList ++ s := starts
-  rw [show "the base read".toList = 't' :: ['h', 'e', ' ', 'b', 'a', 's', 'e', ' ', 'r', 'e', 'a', 'd'] by decide,
-    List.cons_append] at starts
-  unfold State.fresh State.madeByTransfer
-  rw [new.new, new.free, new.noConst,
-    startsWith_apart starts (show "entry ".toList = 'e' :: ['n', 't', 'r', 'y', ' '] by decide) (by decide),
-    startsWith_apart starts (show "v ".toList = 'v' :: [' '] by decide) (by decide),
-    startsWith_apart starts (show "&".toList = '&' :: [] by decide) (by decide),
-    startsWith_apart starts (show "K ".toList = 'K' :: [' '] by decide) (by decide),
-    startsWith_apart starts (show "exit ".toList = 'e' :: ['x', 'i', 't', ' '] by decide) (by decide),
-    startsWith_apart starts
-      (show (State.alternateReadName "v ").toList = 'r' :: ['e', 'a', 'd', ' ', 'v', ' '] by decide) (by decide)]
-  rfl
-
-/-- The enum the store has where a root's path leads has the variant that is derived of
-the place. Where no contract names the place, the state has a new value for it, of
-which the variant is derived whatever the value is, so of the one the store has. -/
-theorem root_variant (laws : StateLaws σ) {derives : State σ → Obligation → Bool} (sound : DerivesSound σ derives)
-    {st : State σ} (well : st.WellFormed = true) {a : ArrivalAt σ} {v : SValuation} (covers : CoversUnder σ st a v)
-    (folds : StoresFold a) {root variant f : String} {path : SPath} {q : Place} {U : Owned} {ty : σ.Ty}
-    {idx : String → Option Int}
-    (formed : ∀ name, st.fresh name = true → (Act.read name root path : Act σ).formedIn st = true)
-    (place : placeUnder σ st v root path = some q) (got : a.store.get? q = some (.owned U))
-    (type : st.versionType root path = some ty) (typed : σ.typed U ty = true)
-    (below : ∀ d, st.formal? root = some d → FormalReadAt σ st v a root path q U d) {view : State σ} {enum : Term} {t : σ.Ty}
-    (bound : st.bindPlace ⟨.root root, path⟩ = some (view, enum, t))
-    (asked : askRel derives view (.isV enum false variant) = []) : StepHolds σ idx U ty (.payload variant f) := by
-  obtain ⟨name, called⟩ : ∃ name, st.unused "the base read" = name := ⟨_, rfl⟩
-  have fresh := base_fresh laws st
-  rw [called] at fresh
-  have formed := formed name fresh
-  obtain ⟨⟨batch, new, taken⟩, after⟩ := root_read_taken laws well formed covers place got type below
-  obtain ⟨content, _⟩ := after batch new taken
-  have next : (st.readPlace name root path).WellFormed = true :=
-    wellFormed_iff.2 (perform_addsWF laws (wellFormed_iff.1 well) _ formed).2
-  have content : contentIn (evalAll σ (v.supply batch) (st.readPlace name root path))
-      ((st.readPlace name root path).canon name) = some (.owned U) := content
-  have named := readPlace_named laws (readable_of_wf well) (fresh_parts fresh).1 (fresh_alias fresh)
-    (fresh_ne_entry fresh) root path
-  have covers := readSpec_covers laws well next named.spec (by rw [content]; rfl) (coversUnder_supply batch new covers)
-  obtain ⟨ver, at_, typeVer⟩ : ∃ ver, st.rootVer root = some ver ∧ (st.tyOf ver).bind (fun t => pathTy σ t path) = some ty := by
-    unfold State.versionType at type
-    cases at_ : st.rootVer root with
-    | none => rw [at_] at type; simp at type
-    | some ver =>
-      rw [at_, Option.bind_some] at type
-      cases node : st.node? ver with
-      | none => rw [node] at type; simp at type
-      | some n =>
-        obtain ⟨_, kind, base⟩ := n
-        rw [node] at type
-        cases kind with
-        | val _ => simp at type
-        | ver _ =>
-          refine ⟨ver, rfl, ?_⟩
-          unfold State.tyOf
-          rw [node]
-          exact type
-  obtain ⟨m, mem, is_, ofType, _⟩ := readPlace_found laws (readable_of_wf well) (fresh_parts fresh).1 (fresh_alias fresh)
-    at_ typeVer
-  have typeName : (st.readPlace name root path).tyOf ((st.readPlace name root path).canon name) = some ty := by
-    rw [← is_, ← ofType]
-    exact tyOf_of_mem (wf_parts next).1 mem
-  have view_ : st.bindPlace ⟨.root root, path⟩ =
-      some (((st.readPlace name root path).bindOperand "the base" "the base's version" name).1,
-        ((st.readPlace name root path).bindOperand "the base" "the base's version" name).2, ty) := by
-    unfold State.bindPlace
-    rw [called]
-    show ((st.readPlace name root path).tyOf ((st.readPlace name root path).canon name)).map _ = _
-    rw [typeName]
-    rfl
-  rw [view_] at bound
-  cases bound
-  exact asked_variant laws sound next covers folds content typeName typed asked
 
 end FormsProof
 
