@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Expressions.Taken
+import Whitefoot.StateProof.DomainAtom
 
 /-!
 # The two saved values of an exchange [OP-11]
@@ -11,6 +12,55 @@ comes from that intermediate store.
 namespace Kernel.DescribeProof
 
 variable {σ : StateSetting} {Q : Type}
+
+/-- Recover the same two arguments, in source order, for both walkers. -/
+theorem exchange_arguments {prm : RowParams} {src : Source} {sp : SourceStateParams σ}
+    {rd : ActReads σ} {truth : σ.Ty} {fuel : Nat} {name x : String} {e : Tree} {ck : List Tree}
+    {acts : List (Act σ)} (kids : e.kids = [.node "call" ck])
+    (swap : resolveCall prm src (.node "call" ck) = .exchange)
+    (gives : exprActs prm sp src rd truth fuel name e = some (acts, x)) :
+    ∃ n k l r p q, callArgs ck = [(n, l), (k, r)] ∧ referredPlace? l = some p ∧
+      referredPlace? r = some q ∧ exchangeActs rd fuel name p q = some (acts, x) := by
+  simp only [exprActs, kids, swap] at gives
+  obtain ⟨⟨p, q⟩, pair, made⟩ := Option.bind_eq_some_iff.mp gives
+  unfold exchangedPlaces at pair
+  split at pair
+  · next a b found =>
+    cases pair
+    have len := DomainAtom.mapM_length found
+    cases args : callArgs ck with
+    | nil => rw [args] at len; cases len
+    | cons left more =>
+      obtain ⟨n, l⟩ := left
+      rw [args] at found
+      obtain ⟨_, _, eq, first, tail⟩ := DomainAtom.mapM_cons_some found
+      cases eq
+      cases more with
+      | nil => cases tail
+      | cons right rest =>
+        obtain ⟨k, r⟩ := right
+        obtain ⟨_, _, eq, second, last⟩ := DomainAtom.mapM_cons_some tail
+        cases eq
+        have empty := List.length_eq_zero_iff.mp (DomainAtom.mapM_length last).symm
+        subst rest
+        exact ⟨n, k, l, r, _, _, rfl, first, second, made⟩
+  · cases pair
+
+theorem withExpr_exchange {prm : RowParams} {src : Source} {act : ActId} {names : List (String × String)}
+    {fuel : Nat} {e : Tree} {ck : List Tree} {n m : Option String} {l r : Tree}
+    (kids : e.kids = [.node "call" ck]) (swap : resolveCall prm src (.node "call" ck) = .exchange)
+    (args : callArgs ck = [(n, l), (m, r)]) (k : Held → Row Q) :
+    withExpr prm src act names fuel e k =
+      withAtom prm src act names fuel l fun a => withAtom prm src act names fuel r fun b =>
+        match a, b with
+        | .ref p _, .ref q _ => Row.exchange p q (k (.owned .unit))
+        | _, _ => .outside "the exchange takes two references" := by
+  simp only [withExpr, kids, swap, args, List.map_cons, List.map_nil, withAtoms]
+  congr 1
+  funext a
+  congr 1
+  funext b
+  cases a <;> cases b <;> rfl
 
 /-- The names of the values read are used in reverse order by the writes. -/
 theorem exchange_acts {rd : ActReads σ} {fuel : Nat} {name x : String} {first second : Tree}
