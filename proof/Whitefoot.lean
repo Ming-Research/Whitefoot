@@ -1619,6 +1619,9 @@ import Whitefoot.DescribeProof.Others.Open
 import Whitefoot.DescribeProof.Others.Nesting
 import Whitefoot.DescribeProof.Others.Stages
 import Whitefoot.DescribeProof.Forms.Began
+import Whitefoot.DescribeProof.Forms.BeginApart
+import Whitefoot.DescribeProof.Forms.BeginBinding
+import Whitefoot.DescribeProof.Forms.BeginReads
 import Whitefoot.DescribeProof.Forms.Came
 import Whitefoot.DescribeProof.Others.LastBegan
 import Whitefoot.DescribeProof.Forms.Inside
@@ -1764,6 +1767,7 @@ import Whitefoot.DescribeProof.Expressions.GuardPositions
 import Whitefoot.DescribeProof.Expressions.Handles
 import Whitefoot.DescribeProof.Expressions.BeginResolution
 import Whitefoot.DescribeProof.Expressions.ResolutionWalk
+import Whitefoot.DescribeProof.Expressions.WaitingLookup
 import Whitefoot.DescribeProof.Expressions.WaitingCuts
 import Whitefoot.StateProof.JudgedViews
 import Whitefoot.DescribeProof.Transfers
