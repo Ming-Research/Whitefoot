@@ -742,11 +742,12 @@ change, or nothing where the rounds do not suffice. Without a holder the
 source alone gives them.
 
 A round that changes something adds a location of one holder below one root,
-makes it a known prefix, or shortens the prefix, and none is taken back. With
+makes it a known prefix, shortens the prefix or marks that a length may lie
+below it (`HeaderLoc.lengths`), and none is taken back. With
 `k` holders of all headers and `s` steps written in the function and its
 roots, a static shape comes from at most one written step after another
 without passing the same holder and root twice, so it has at most
-`s * (k * s + 1)` steps, and `k * s * (s * (k * s + 1) + 2) + 1` rounds
+`s * (k * s + 1)` steps, and `k * s * (s * (k * s + 1) + 3) + 1` rounds
 suffice, the last changing nothing. Holders without a description leave, at
 least one each time, and the others begin again. -/
 def settle (c : FnCode σ) (s : Nat) : Option (List (SPt × HeaderInfo)) :=
@@ -754,7 +755,7 @@ def settle (c : FnCode σ) (s : Nat) : Option (List (SPt × HeaderInfo)) :=
   let k := (c.headers.map (·.2.holders.length)).sum
   if k == 0 then some start
   else
-    let enough := k * s * (s * (k * s + 1) + 2) + 1
+    let enough := k * s * (s * (k * s + 1) + 3) + 1
     let rec go : Nat → List (SPt × String) → Option (List (SPt × HeaderInfo))
       | 0, _ => none
       | n + 1, gone => do

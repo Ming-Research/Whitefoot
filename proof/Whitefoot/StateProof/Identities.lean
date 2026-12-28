@@ -296,7 +296,7 @@ theorem target_held [DecidableEq T] {tc : TypeCells T} {heads : Nat → Option S
   cases x with
   | owned w => exact hsrc.elim
   | ref q ks =>
-    rcases hsrc with ⟨_, _, parent, hpar, hsel⟩ | ⟨hsaved, _⟩ | ⟨par, below, _, _, hcap, _⟩
+    rcases hsrc with ⟨_, _, parent, hpar, hsel⟩ | ⟨hsaved, _⟩ | ⟨_, hn, _⟩ | ⟨par, below, _, _, hcap, _⟩
     · have hparent : (match st.projectionOf t.root with
           | none => some (.ref p)
           | some c => contentIn (evalAll σ v st) c) = some parent := by
@@ -316,6 +316,7 @@ theorem target_held [DecidableEq T] {tc : TypeCells T} {heads : Nat → Option S
       simp [Sel.matchesCapture, Held.base]
     · rw [hplain] at hsaved
       cases hsaved
+    · exact absurd hplain hn
     · rw [hplain] at hcap
       cases hcap
   | range b es ks =>

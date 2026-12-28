@@ -215,6 +215,11 @@ theorem Alike.throughPlace (s : Store) (ref : String) (t : RefTarget) (path : SP
   unfold Kernel.throughPlace heldWithin rangeAddress
   simp only [h.placeAtPath, h.selected, h.same, h.place]
 
+theorem Alike.throughReadPlace (s : Store) (ref : String) (t : RefTarget) (path : SPath) :
+    Kernel.throughReadPlace σ st v s ref t path = Kernel.throughReadPlace σ st w s ref t path := by
+  unfold Kernel.throughReadPlace
+  simp only [h.throughPlace, h.selected, h.same, h.place]
+
 theorem Alike.formalPlace (a : ArrivalAt σ) (root : String) (path : SPath) :
     Kernel.formalPlace σ st v a root path = Kernel.formalPlace σ st w a root path := by
   unfold Kernel.formalPlace
@@ -309,7 +314,7 @@ theorem Alike.taken {st : State σ} {v w : SValuation} {act : Act σ} {a b : Arr
   | readThrough name ref path =>
     obtain ⟨same, nodes, valid, t, p, c, ⟨one, k, holds, read⟩, at_, there, content⟩ := taken
     refine ⟨same, fresh nodes, (h.reference _ _).symm.trans valid, t, p, c, ⟨?_, k, ?_, ?_⟩,
-      (h.throughPlace _ _ _ _).symm.trans at_, there, ?_⟩
+      (h.throughReadPlace _ _ _ _).symm.trans at_, there, ?_⟩
     · rw [← h.selected, ← h.same]
       exact one
     · unfold SValuation.holds at holds ⊢
@@ -342,7 +347,7 @@ theorem Alike.taken {st : State σ} {v w : SValuation} {act : Act σ} {a b : Arr
       exact keys
   | refPart name ref path ty =>
     obtain ⟨same, nodes, valid, t, p, one, at_, keys⟩ := taken
-    refine ⟨same, fresh nodes, (h.reference _ _).symm.trans valid, t, p, ?_, (h.throughPlace _ _ _
+    refine ⟨same, fresh nodes, (h.reference _ _).symm.trans valid, t, p, ?_, (h.throughReadPlace _ _ _
       _).symm.trans at_, ?_⟩
     · rw [← h.selected, ← h.same]
       exact one

@@ -392,7 +392,7 @@ theorem ref_good (hl : StateLaws σ) (hw : st.WellFormed = true) (D : FrameOf st
     · rw [hq] at hcapt h1 h2
       unfold captureTyped at hcapt
       simp only [Bool.and_eq_true] at hcapt
-      obtain ⟨⟨⟨hm, _⟩, _⟩, ho⟩ := hcapt
+      obtain ⟨⟨⟨⟨hm, _⟩, _⟩, _⟩, ho⟩ := hcapt
       rw [hm] at h1 h2
       cases hel : σ.element ty with
       | none => rw [hel] at ho; cases ho
@@ -886,9 +886,10 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (D : FrameOf st a 
     have hSA : tg.capture = .plain ∧ ∃ ty', pathTy σ baseTy tg.path = some ty' ∧ σ.sameTy target ty' = true := by
       have hrun := hSA.ref_kind
       rw [hrun, Bool.or_false, beq_iff_eq] at hkind
-      rcases hSA with ⟨h1, h2, _⟩ | ⟨h1, _⟩ | ⟨_, _, _, _, h1, _⟩
+      rcases hSA with ⟨h1, h2, _⟩ | ⟨h1, _⟩ | ⟨_, hn, _⟩ | ⟨_, _, _, _, h1, _⟩
       · exact ⟨h1, h2⟩
       · rw [hkind] at h1; cases h1
+      · exact absurd hkind hn
       · rw [hkind] at h1; cases h1
     obtain ⟨hplaincap, ty1, hpt, hsty⟩ := hSA
     rw [hpath] at hpt
@@ -938,7 +939,7 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (D : FrameOf st a 
     have hmode : d.mode.isSome = true := by
       unfold captureTyped at hcapt
       simp only [Bool.and_eq_true] at hcapt
-      exact hcapt.1.1.1
+      exact hcapt.1.1.1.1
     have hproj : st.projectionOf tg.root = some d.capture := by
       rw [projection_of_formal hf0, ite_eq_left hmode]
     obtain ⟨hhas, hcty⟩ := C.base _ _ _ _ hr hb hproj
@@ -960,7 +961,7 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (D : FrameOf st a 
       refine contents_self rfl _ ?_ V
       unfold captureTyped at hcapt
       simp only [Bool.and_eq_true] at hcapt
-      exact hcapt.1.2
+      exact hcapt.1.1.2
 
 /-- The same, with what the root is. -/
 theorem own_formal (hl : StateLaws σ) (C : AroundPoint st s v a) (D : FrameOf st a v rs)
