@@ -360,9 +360,9 @@ def rowsAgree : Bool :=
 
 /-- Whether node `n` of chapter 9 is one an event of function `fn` makes: a
 call of the same function, begun as a start where the event starts it, with
-as many destinations; a marked transfer to the enclosing function; or a
-return of as many values as chapter 9's writes, or of at most one where that
-writes none. A failure exit returns one value [ERR-3]. -/
+as many destinations, a marked call to the enclosing function ending in a
+transfer; or a return of as many values as chapter 9's writes, or of at most
+one where that writes none. A failure exit returns one value [ERR-3]. -/
 def sameNode (fn : Nat) (n : NodeView T) : Ev T → Bool
   | .call f _ _ ds tail =>
     match n with
@@ -378,11 +378,6 @@ def sameNode (fn : Nat) (n : NodeView T) : Ev T → Bool
     match n with
     | .call site dests => site.callee == vm.name f && site.starts && dests == dest.toList.length
     | _ => false
-  | .transfer f k =>
-    match n with
-    | .tail site facts =>
-      site.callee == vm.name f && (!facts.directSelf || site.callee == vm.name fn) && k == site.args.length
-    | _ => false
   | .ret ss _ =>
     match n with
     | .ret written => (written.isEmpty && decide (ss.length ≤ 1)) || ss.length == written.length
@@ -392,7 +387,7 @@ def sameNode (fn : Nat) (n : NodeView T) : Ev T → Bool
 
 /-- The function an event passes control or arguments to. -/
 def Ev.callee? : Ev T → Option Nat
-  | .call f .. | .update _ f .. | .start f .. | .transfer f _ => some f
+  | .call f .. | .update _ f .. | .start f .. => some f
   | _ => none
 
 /-- Each event stands at the node it is one of (`sameNode`), and its callee is

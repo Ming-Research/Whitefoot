@@ -159,7 +159,9 @@ omit [Code C P] in
 theorem prefix_store {r : StrandReach} {point : P} {row : Row P} {s s' : Store} {evs : List RowEvent} {ctl : Control P}
     (ok : execRow r row s [] = .ok s' evs ctl) {k : Nat} (lt : k < (RowEvent.accesses evs).length) :
     ∃ now, row.storeBefore r point s k = some now := by
-  obtain ⟨_, path⟩ := AttemptsRealized.finishes ok
+  obtain ⟨_, path⟩ := execRow_induction r row s s' evs ctl ok
+    (fun t acc => ∃ next, RowPrefix r row s next t acc)
+    ⟨_, .entry⟩ (fun pre move _ _ => ⟨_, .step pre move⟩)
   obtain ⟨_, now, _, _, _, _, _, _, pre, _, len, _⟩ := CutRow.cut_at path lt
   refine ⟨now, ?_⟩
   rw [← len]
