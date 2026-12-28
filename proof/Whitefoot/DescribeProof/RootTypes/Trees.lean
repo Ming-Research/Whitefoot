@@ -500,7 +500,8 @@ theorem mem_runsWithin {p w : Tree} : w ∈ runsWithin p ↔ ∃ k, k < p.kids.l
 theorem first_within {p w : Tree} (within : runWithin? p = some w) : w ∈ runsWithin p := by
   unfold runWithin? at within
   obtain ⟨k, found, rfl⟩ := Option.map_eq_some_iff.1 within
-  exact mem_runsWithin.2 ⟨k, List.mem_range.1 (List.mem_of_find?_eq_some found), List.find?_some found, rfl⟩
+  have here := List.find?_some found
+  exact mem_runsWithin.2 ⟨k, List.mem_range.1 (List.mem_of_find?_eq_some found), here, rfl⟩
 
 /-- What a statement types is fit where the statement is. -/
 theorem trees_fit {s : Tree} (h : Each Fit s) : ∀ e ∈ typedTrees s, Each Fit e := by
