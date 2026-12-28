@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.TakenFrom
 import Whitefoot.EntryReturnStatements
 
 /-!
@@ -94,6 +95,42 @@ theorem premises (h : DescribePremises w permits src env start received) (only :
     intro _ _ _ f _ _ _ _ _ _ _ _ _ run
     cases (only.points f.point).symm.trans run.first
 
+-- The former public statement, retained for the conditional counterexample.
+def OldSignatureOf (R : Reader) (src : SourceProgram) (fn : String) (sig : EntrySig (R.setting src)) : Prop :=
+  (∃ g ∈ (R.source src).fns, g.name = fn ∧ (R.stateParams src).entry g = some sig) ∨
+    ∃ ty written, R.declaration src fn = some (sig, ty, written)
+
+structure OldArgumentsPassed (R : Reader) (src : SourceProgram) (st : State (R.setting src))
+    (before : List (Act (R.setting src))) (info : CallInfo (R.setting src)) (a : ArrivalAt (R.setting src))
+    (inputs : SValuation → Prop) (store : Store) (args : List (String × Held)) (a1 : ArrivalAt (R.setting src))
+    (values : SValuation → Prop) : Prop where
+  names : ∀ b ∈ args, ∃ x ∈ info.contract.params, b.1 = x ∨ b.1 = entryName x
+  references : ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+    ∀ x r h ty rty, info.refs.lookup x = some r →
+      contentIn (evalAll (R.setting src) v (st.applyAll before)) ((st.applyAll before).canon r) = some h →
+      (st.applyAll before).tyOf ((st.applyAll before).canon r) = some ty → (R.setting src).referent ty = some rty →
+      LiveReference st a inputs before a1 values v r ∧
+      (∀ sig, OldSignatureOf R src info.callee sig →
+        ∃ q, captureTyped (R.setting src) rty (sig.ranges.lookup x) store q h = true) ∧
+      ∀ q ∈ heldPlaces h, a1.store.get? q = store.get? q
+
+/-- Each row that enters a function passes it what `OldArgumentsPassed` says. -/
+def OldRowPassesArguments (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  R.Described src env start (m :: prior) → ∀ s f strand, Ready m s f → m.strand? s = some strand →
+    ∀ st before info inputs, R.stateAt src (SPt.of f.point) = some st →
+      (SPt.of f.point, before, info) ∈ (R.symbolic src).owedCalls →
+      R.Traced src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs →
+    ∀ store events c args,
+      execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c →
+      c.passed = some args →
+    ∀ a1 values, ArgumentsGiven R src m s f st before info (R.reading src m prior s f) inputs store events c a1 values →
+      OldArgumentsPassed R src st before info (R.reading src m prior s f) inputs store args a1 values
+
+def OldRowsPassArguments : Prop :=
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
+    EveryDescribed OldRowPassesArguments
+
 /-- At an ordinary place argument the second signature makes the conclusion
 false, independently of what the store holds. -/
 theorem fails {st : State (R.setting src)} {before : List (Act (R.setting src))}
@@ -107,10 +144,10 @@ theorem fails {st : State (R.setting src)} {before : List (Act (R.setting src))}
       some (.ref p ks))
     (type : (st.applyAll before).tyOf ((st.applyAll before).canon r) = some ty)
     (referent : (R.setting src).referent ty = some rty) :
-    ¬ ArgumentsPassed (shadow R info.callee x) src st before info a inputs store args a1 values := by
+    ¬ OldArgumentsPassed (shadow R info.callee x) src st before info a inputs store args a1 values := by
   intro passed
   let sig := { d.sig info.callee with ranges := [(x, .contiguous)] }
-  have other : (shadow R info.callee x).SignatureOf src info.callee sig := by
+  have other : OldSignatureOf (shadow R info.callee x) src info.callee sig := by
     right
     exact ⟨d.resultTy, [], by simp [shadow, declared, sig]⟩
   obtain ⟨q, capture⟩ := (passed.references v hv cover x r _ ty rty lookup content type referent).2.1 sig other
@@ -175,9 +212,9 @@ theorem history (only : SourceOnly R src env start) {m : Machine SourcePt} {prio
   ⟨so.execution, so.inOrder, fun ms suffix => described only (so.before ms suffix)⟩
 
 /-- The same described execution and the same calling row witness failure
-of RowsPassArguments after changing the unused table. This needs a source
+of OldRowsPassArguments after changing the unused table. This needs a source
 reader satisfying the program premises and a covered single-place argument,
-as well as the five general statements that RowsPassArguments assumes. -/
+as well as the five general statements that OldRowsPassArguments assumes. -/
 theorem counterexample (only : SourceOnly R src env start) {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (desc : R.Described src env start (m :: prior))
     {f : Frame SourcePt} {strand : Strand SourcePt} (ready : Ready m s f) (found : m.strand? s = some strand)
@@ -203,7 +240,7 @@ theorem counterexample (only : SourceOnly R src env start) {m : Machine SourcePt
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (roots : SourceRootsTyped)
-    (others : OthersAndAtomic) (acts : RowTakesActs) : ¬ RowsPassArguments := by
+    (others : OthersAndAtomic) (acts : RowTakesActs) : ¬ OldRowsPassArguments := by
   intro rows
   have all := rows covered formed roots others acts (shadow R info.callee x) (copied w info.callee x)
     permits src env start received (premises h only info.callee x) free m prior
@@ -213,5 +250,57 @@ theorem counterexample (only : SourceOnly R src env start) {m : Machine SourcePt
       store events _ args row rfl a1 values given)
 
 #print axioms counterexample
+
+
+/-- Only the source mode survives at a source entry. The declaration
+table is unrestricted, including a declaration for another entry. -/
+theorem source_mode (reads : R.Reads src) {g : SourceFn} (mem : g ∈ (R.source src).fns)
+    (point : (R.layout src).supplied (entryOf g) ≠ some g.name ∨
+      (R.layout src).entry g.name ≠ some (entryOf g))
+    {sig : EntrySig (R.setting src)} (lookup : (R.stateParams src).entry g = some sig)
+    (other : EntrySig (R.setting src)) :
+    R.SignatureOf src (entryOf g) g.name other ↔ other = sig := by
+  constructor
+  · rintro (⟨f, hf, _, name, entry⟩ | ⟨_, _, at_, marker, _⟩)
+    · obtain rfl := DescribeProof.Formed.function_same reads hf mem name
+      exact Option.some.inj (entry.symm.trans lookup)
+    · exact (point.elim (fun no => no marker) (fun no => no at_)).elim
+  · rintro rfl
+    exact .inl ⟨g, mem, rfl, rfl, lookup⟩
+
+theorem unused_mode (only : SourceOnly R src env start) (reads : R.Reads src)
+    {g : SourceFn} (mem : g ∈ (R.source src).fns) {sig : EntrySig (R.setting src)}
+    (lookup : (R.stateParams src).entry g = some sig) (ordinary : sig.ranges.lookup x = none)
+    {d : DeclaredFn (R.setting src)} (declared : (R.stateParams src).declared g.name = some d) :
+    let extra := { d.sig g.name with ranges := [(x, .contiguous)] }
+    OldSignatureOf (shadow R g.name x) src g.name extra ∧
+      ¬ (shadow R g.name x).SignatureOf src (entryOf g) g.name extra := by
+  intro extra
+  refine ⟨.inr ⟨d.resultTy, [], by simp [shadow, declared, extra]⟩, ?_⟩
+  intro wrong
+  have eq := (source_mode (R := shadow R g.name x) (src := src) reads mem
+    (.inl (by rw [show ((shadow R g.name x).layout src).supplied (entryOf g) = none from
+      only.points (entryOf g)]; simp)) lookup extra).mp wrong
+  rw [← eq] at ordinary
+  simp [extra] at ordinary
+
+/-- Even without an execution of the supplied body, its resolved entry
+requires a range where the target lists a range parameter. -/
+theorem supplied_mode (agree : DeclarationsAgree R src) {caller : String} {call : Tree}
+    {t : CallTarget} {pt : SourcePt} (found : instanceAt (R.params src) caller call = some t)
+    (kind : t.kind = .supplied pt) (param : (x, .rangeRef) ∈ t.params)
+    {ty el : (R.setting src).Ty} (element : (R.setting src).element ty = some el)
+    (store : Store) (base : Place) :
+    ∃ sig, R.SignatureOf src pt t.name sig ∧
+      (∀ q, captureTyped (R.setting src) ty (sig.ranges.lookup x) store q (.ref base []) = false) ∧
+      captureTyped (R.setting src) ty (sig.ranges.lookup x) store base (.range base [] []) = true := by
+  obtain ⟨sig, result, written, decl, actual⟩ := Reader.signatureOf_instance agree found kind rfl
+  obtain ⟨tok, _, target⟩ := Option.bind_eq_some_iff.1 found
+  obtain ⟨sig2, _, _, _, other, _, agrees⟩ := agree caller tok.start t target
+  have eq : sig2 = sig := (Prod.mk.inj (Option.some.inj (other.symm.trans decl))).1
+  subst sig2
+  have mode : (sig.ranges.lookup x).isSome = true := agrees.ranges _ param
+  obtain ⟨m, hm⟩ := Option.isSome_iff_exists.1 mode
+  exact ⟨sig, actual, by simp [captureTyped, hm], by simp [captureTyped, hm, element, placesApart]⟩
 
 end PassedSignatures

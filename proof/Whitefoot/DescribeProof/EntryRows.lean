@@ -1,3 +1,4 @@
+import Whitefoot.EntryReturnStatements
 import Whitefoot.DescribeProof.EntryCalls
 import Whitefoot.DescribeProof.EntryRecords
 import Whitefoot.DescribeProof.EntrySteps
@@ -146,11 +147,6 @@ end Owed
 
 /-! ## The caller's row -/
 
-/-- The control `c` enters the function at `entry` with the arguments `args`:
-a call's, or a start's. -/
-def Entering (c : Control SourcePt) (entry : SourcePt) (args : List (String × Held)) : Prop :=
-  (∃ dests resume, c = .call entry args dests resume) ∨ ∃ dest next walk, c = .start entry args dest next walk
-
 /-- What the row of the frame `h`, which the strand `caller` ran in the machine
 `made`, passes the function `g` it enters with the arguments `args`. The call
 of the symbolic code at the row's point is of `g`, given `info` by the acts
@@ -176,10 +172,6 @@ structure Passed (R : Reader) (src : SourceProgram) (made : Machine SourcePt) (e
   wellFormed : (st.applyAll before).WellFormed = true
   folds : StoresFold a1
   covers : ∃ v, values v ∧ CoversUnder (R.setting src) (st.applyAll before) a1 v
-
-theorem Entering.passes {c : Control SourcePt} {entry : SourcePt} {args : List (String × Held)}
-    (h : Entering c entry args) : c.passed = some args := by
-  rcases h with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> rfl
 
 /-- The activation `act` begins at the machine `m` with the arguments `args`
 bound over the store `store` of its caller's row: each name once, in an

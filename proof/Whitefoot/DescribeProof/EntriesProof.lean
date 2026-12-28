@@ -213,7 +213,7 @@ theorem entriesDescribed : EntriesDescribed := by
       entered h covered free so calls ready source first
     have gives := passes covered formed typed others rows R w permits src env entryStart received h free made earlier
       before (so.before _ (List.suffix_refl _)) caller g st0 passed.ready passed.found st acts info inputs passed.state
-      passed.owed passed.traced store events c args passed.ran passed.enters.passes a1 values passed.taken
+      passed.owed passed.traced store events c (entryOf fn) args passed.ran passed.enters a1 values passed.taken
     obtain ⟨sig, entry, -⟩ := h.reads.entry fn passed.mem
     obtain ⟨given, requires, invariants⟩ := passed_meets h free so.execution
       (references covered formed ways R w permits src env entryStart received h free made earlier before) bound passed
