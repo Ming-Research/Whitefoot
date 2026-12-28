@@ -301,7 +301,7 @@ private theorem begin_writes {d : RowDone C P Ty} {x : String} {h : RPlace Ty} {
     have after : Sound d.toRowRun H z.after :=
       write_sound typed once z (by rw [bef]; exact sound) kind there
         (.inr (.inl ⟨y.1, bind_place (d := d.toRowContext) ev rfl, fun T named => by
-          cases (named.decl d.runs d.body hd).2⟩))
+          cases (named.decl d.body hd).2⟩))
     have next := z.snapshot_after
     rw [count] at next
     obtain ⟨u', at', sound'⟩ := begin_writes only typed once ys (left ++ [bindWrite y.1])
