@@ -1766,6 +1766,7 @@ import Whitefoot.DescribeProof.OwnWriteTyped
 import Whitefoot.DescribeProof.EdgeBegins
 import Whitefoot.DescribeProof.WritesFollow
 import Whitefoot.DescribeProof.EntrySteps
+import Whitefoot.DescribeProof.PointsLaid
 import Whitefoot.DescribeProof.EntryWay
 import Whitefoot.DescribeProof.DeclaredCalls
 import Whitefoot.DescribeProof.RowCalls

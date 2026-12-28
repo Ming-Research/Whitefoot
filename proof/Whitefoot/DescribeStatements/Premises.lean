@@ -74,6 +74,17 @@ def EntryReadsApart (w : Witness R) (src : SourceProgram) (start : EntryStart) (
   ∀ b, (R.bodies src)[0]? = some b → ∀ callee, boundaryOf (R.functions src) (w.views.name 0) = some callee →
     ReadsKeptApart callee b start.args (Machine.start (R.started src start received)).store start.act
 
+/-- Which points stand in a function of the source.
+
+- `source`: a point at a node of a body does, and so does a point where a member
+  of an overlapped run ends.
+- `supplied`: a point of a definition the build supplies does not.
+- `entries`: the layout enters each function of the source at its first point. -/
+structure PointsPlaced {R : Reader} (w : Witness R) (src : SourceProgram) : Prop where
+  source : ∀ p, ((R.layout src).site p).isSome = true ∨ (w.memberEnd p).isSome = true → R.InSource src p
+  supplied : ∀ p, ((R.layout src).supplied p).isSome = true → ¬ R.InSource src p
+  entries : ∀ g ∈ (R.source src).fns, (R.layout src).entry g.name = some (entryOf g)
+
 /-- What each piece takes of a program, and the composition with them: that
 it is accepted, by a reading that is true of its records and under a trusted
 base that is correct; the laws of the setting and the soundness of the
@@ -101,6 +112,8 @@ does of the regions a caller compares at a function's entry (`EntryRegionsListed
 #2170), and `entered` what an activation finds of them there (`EntriesRead`; #814).
 `runs` says that a point is one node in the views of chapters 7 and 9, which read one
 value for a symbol there (`RunsAgree`; #762 for the nodes and #2088 for the values).
+`placed` says which points the source's functions have and which the library
+definitions (`PointsPlaced`; #762, and #1872 for the definitions it links).
 
 `paths` and `summaries` say of chapter 9's view what the reading of a program
 gives (#2170, #762): place resolution takes a path step by step
@@ -190,6 +203,7 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
       w.nodeOf.node (R.bodies src) (R.functions src) (R.nodeStates src) w.views
   entered : RaceFreeRuns (R.started src start received) env → EntriesRead w src env start received
   runs : RunsAgree w.views w.nodeOf.node (w.realization src) w.ownVal
+  placed : PointsPlaced w src
   declarations : DeclarationsAgree R src
   hostArguments : HostArgumentsAgree R src env start
   tableRows : TableRowsFollowed R src env start

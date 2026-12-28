@@ -49,6 +49,11 @@ contract. The caller's contract has beside it only the type invariants of the
 state a close hands back (`Prelude.closedInvariants`), which no definition
 promises (`ClosedStatesHold`).
 
+- `formed`, `plain`: the declaration is formed as acceptance asks of a source
+  function's (`EntrySig.formed`), and no parameter is spelled as a reserved
+  name: a referent's root (`x^`), a binding of a body (`x@p`) or what a reference
+  parameter held at entry (`$inx`). A source parameter is none by its spelling
+  [LEX-5].
 - `result`: a declaration of one result gives it the type `ty`, and `ty` has a
   field for each of several, in their order [FN-1].
 - `entered`: a call of a library function enters it at the point the layout
@@ -61,6 +66,8 @@ promises (`ClosedStatesHold`).
   reference [PRE-2], since the machine binds no parameter of a host call. -/
 structure DeclarationAgrees (t : CallTarget) (sig : EntrySig (R.setting src)) (ty : (R.setting src).Ty)
     (written : List (R.setting src).Ty) (d : DeclaredFn (R.setting src)) : Prop where
+  formed : sig.formed = true
+  plain : ∀ x ∈ t.params.map (·.1), referentBinding x = none ∧ declaredInBody x = false ∧ isEntryName x = false
   name : sig.fn = t.name
   params : sig.params.map (·.1) = t.params.map (·.1) ∧ d.params = t.params.map (·.1)
   modes : sig.params.map (·.2.2) = t.params.map (·.2 != .owned)

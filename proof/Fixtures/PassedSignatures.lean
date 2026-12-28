@@ -90,6 +90,7 @@ theorem premises (h : DescribePremises w permits src env start received) (only :
   entries := h.entries
   entered := h.entered
   runs := h.runs
+  placed := ⟨h.placed.source, h.placed.supplied, h.placed.entries⟩
   declarations := by
     intro caller offset t target
     cases (only.targets caller offset).symm.trans target

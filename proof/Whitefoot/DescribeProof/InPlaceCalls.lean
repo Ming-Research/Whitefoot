@@ -387,7 +387,7 @@ theorem supplied_holds {src : Source} {prm : RowParams} {sp : SourceStateParams 
   have owned := values_owned helds
   have entry : ResultEntry σ info result := ⟨rfl, rfl, r, rfl, by rw [resultTy]; exact typed⟩
   have entered : EntryFrame.Entered (d.sig info.callee) info := by
-    refine ⟨signature, ?_, contract, fun x c mem => by rw [ctx]; exact mem⟩
+    refine ⟨signature, ?_, by rw [contract], by rw [contract], fun x c mem => by rw [ctx]; exact mem⟩
     show (d.ctx.params.map fun (x, ty) => (x, ty, (σ.referent ty).isSome)).map _ = _
     rw [List.map_map, ctx]
     exact List.map_id _

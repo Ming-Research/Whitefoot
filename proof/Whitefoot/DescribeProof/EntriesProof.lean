@@ -215,17 +215,18 @@ theorem entriesDescribed : EntriesDescribed := by
       before (so.before _ (List.suffix_refl _)) caller g st0 passed.ready passed.found st acts info inputs passed.state
       passed.owed passed.traced store events c (entryOf fn) args passed.ran passed.enters a1 values passed.taken
     obtain ⟨sig, entry, -⟩ := h.reads.entry fn passed.mem
+    have signed := source_signed h.accepts h.reads passed.mem entry passed.given passed.callee
     obtain ⟨given, requires, invariants⟩ := passed_meets h free so.execution
-      (references covered formed ways R w permits src env entryStart received h free made earlier before) bound passed
-      gives ready arrives first entry
+      (references covered formed ways R w permits src env entryStart received h free made earlier before) bound
+      passed.toPassedTo gives ready arrives first signed
     have compared := apart passes covered formed typed others rows ways references R w permits src env
       entryStart received h free m (made :: earlier) so (List.cons_ne_nil _ _) s f ready arrives first sig
       (.inl ⟨fn, passed.mem, point, entry⟩)
-    have signature := entered_signature h.accepts h.reads passed.mem entry passed.given passed.callee
+    have signature := signed.entered
     refine described_first h free so.execution arrives first passed.mem point entry
       ⟨given, compared, requires, invariants⟩ ?_
     rw [Others.read_ready h free (newest_reached so.execution) ready]
     exact hidden_empty h.reads bound passed.mem entry signature.formed
-      (fun b hb => by rw [← signature.contract]; exact gives.names b hb) _ _
+      (fun b hb => by rw [← signature.named]; exact gives.names b hb) _ _
 
 end Kernel
