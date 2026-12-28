@@ -58,7 +58,7 @@ theorem arguments_stop (H : Known w permits src env start received m prior) (rea
       (fun _ _ => True) (fun _ _ _ => True) [] (.stops why) := by
     rcases stop with walk | ⟨u, resume, q, old, t, eq, path, off, ran⟩
     · obtain ⟨fin, actual, result⟩ := taken.taken
-      rw [Walks.unique walk actual]
+      rw [← Walks.unique walk actual] at result
       exact result
     · have replay : execRow strand.reach
           (withArgs (R.params src) (R.source src) f.readAct rd.names n as k) b.store acc = .stuck why := by
