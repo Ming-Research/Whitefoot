@@ -1,0 +1,116 @@
+import Whitefoot.DescribeProof.HeldReferences.Standing
+
+/-!
+# References that survive a call
+
+Only bindings cross the call. Both lists of acts are transfers of the
+program, but the second starts with the result name alone. The store
+and the valuation for that transfer come from the actual return.
+-/
+
+namespace Kernel.DescribeProof.HeldReferences
+
+open StateProof StateProof.Extend
+
+variable {σ : StateSetting} {P : Prop}
+
+/-- The selected target of the old version resolves in the returned
+store. Its original witness is available for comparing the paths. -/
+def Survives (P : Prop) (S : State σ) (v : SValuation) (a b : ArrivalAt σ)
+    (A : Place → σ.Ty → Prop) : Prop :=
+  ∀ r ver p h t ty, (r, ver) ∈ S.roots → a.place r = some p →
+    σ.refValid a.history p.root = true → σ.refValid b.history p.root = true →
+    contentIn (evalAll σ v S) ver = some h → S.tyOf ver = some t → σ.referent t = some ty →
+    S.placesKnown ver = true →
+    (∃ tg, (S.targetsOf S.nodes.length ver).filter (RefTarget.selected v (evalAll σ v S)) = [tg] ∧
+      Settled σ S v a.store A tg h ty ∧ targetAt σ S v b.store tg h ty = true) ∧
+    (P → ReferentThere σ b.store ty h) ∧
+    ∀ x ∈ heldPlaces h, ∀ d : Place, d.covers x = true → d ≠ x → tagAt b.store d = tagAt a.store d
+
+variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+  {env : Env} {start : EntryStart}
+
+theorem survives_call (ways : KeepsWays R src env start m prior)
+    {s : StrandId} {act : ActId} {p q : SPt} {a b a1 a2 : ArrivalAt (R.setting src)}
+    {inputs args out : SValuation → Prop} (trace : R.Traced src s act (m :: prior) p a inputs)
+    (back : SymReturn (R.symbolic src) (R.derives src) p a inputs a1 args a2 q b out)
+    (ended : R.CallEnded src s act (m :: prior) p q a a1 args a2)
+    {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {S : State (R.setting src)}
+    (into : SymCode.into (R.symbolic src) q = .continuation p pre info post) (state : R.stateAt src p = some S)
+    {v : SValuation} (hv : args v) (cv : CoversUnder (R.setting src) (S.applyAll pre) a1 v)
+    (point : AtPoint P (S.applyAll pre) v a1) :
+    ∃ A, Alive (R.setting src) (S.applyAll pre) v a1 A ∧ Survives P (S.applyAll pre) v a1 a2 A := by
+  obtain ⟨⟨A, al⟩, typed⟩ := point
+  refine ⟨A, al, ?_⟩
+  intro r ver x g t ty root place valid still content type ref known
+  obtain ⟨target, there, tags⟩ := ways.returns s act p q a a1 a2 b inputs args out trace back ended
+    pre info post S into state v hv cv r ver x g root place valid still content
+  obtain ⟨tg, one, settled⟩ := al.held r ver x root place valid g t ty content type ref known
+  have mem := List.mem_filter.1 (show tg ∈ ((S.applyAll pre).targetsOf (S.applyAll pre).nodes.length ver).filter
+    (RefTarget.selected v (evalAll (R.setting src) v (S.applyAll pre))) by rw [one]; exact List.mem_cons_self)
+  exact ⟨⟨tg, one, settled, target tg mem.1 mem.2 ty settled.at_⟩,
+    fun hp => there t ty type ref (typed hp r ver x g t ty root place valid content type ref known), tags⟩
+
+theorem continuation_listed {p q : SPt} {pre post : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)} {S : State (R.setting src)}
+    (into : SymCode.into (R.symbolic src) q = .continuation p pre info post) (state : R.stateAt src p = some S) :
+    (p, some (callContinuation (R.setting src) (S.applyAll pre) info), post) ∈
+      (R.symbolic src).transfers (R.derives src) := by
+  have mem := HeaderCounters.into_mem into (by intro is; cases is)
+  have found : (statesOf (R.symbolic src) (R.derives src)).lookup p = some S := state
+  unfold SrcCode.transfers
+  dsimp only
+  refine List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨_, mem, ?_⟩))
+  dsimp only
+  rw [found]
+  exact List.mem_cons_of_mem _ List.mem_cons_self
+
+/-- The part between the two transfers. The continuation can change
+versions of written roots, so its bindings are judged in the new state. -/
+def Resume (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt)) (P : Prop) : Prop :=
+  ∀ s act p q a a1 args a2, R.CallEnded src s act ms p q a a1 args a2 →
+    ∀ pre info post S, SymCode.into (R.symbolic src) q = .continuation p pre info post →
+    R.stateAt src p = some S → ∀ inputs, R.Traced src s act ms p a inputs →
+    ActsTaken (R.setting src) S pre a a1 inputs args →
+    let T := S.applyAll pre
+    ∀ params result v w A, args v → CallReturned (R.setting src) T info v a1 a2 params result →
+    ReturnArgs (R.setting src) T info v params → ResultEntry (R.setting src) info result →
+    CoversUnder (R.setting src) T a1 v → Alive (R.setting src) T v a1 A → Survives P T v a1 a2 A →
+    KeepsInputs T v w → FromCall T info a1 a2 result.held args w →
+    CoversUnder (R.setting src) (callContinuation (R.setting src) T info) a2 w →
+    AtPoint P (callContinuation (R.setting src) T info) w a2
+
+theorem return_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+    (ways : KeepsWays R src env start m prior) (types : P → TypesStep R src)
+    (resume : Resume R src (m :: prior) P) : ReturnPoints R src (m :: prior) P := by
+  intro s act p q a b a1 a2 inputs args out trace back ended ih T state w hw cw
+  have laws := know.laws
+  have actual := back
+  obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.1 (FormsProof.state_made know.formed.1 state)
+  have formed := FormalsApart.formed_nexts know.formed state
+  subst eq
+  cases back with
+  | mk _ _ pre post info S _ _ _ _ _ _ _ params result into at_ taken returned entry _ _ rest =>
+    rw [into] at made formed
+    simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
+    simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
+    subst made
+    obtain ⟨⟨ok, call⟩, after⟩ := formed
+    have wf := know.states p S at_
+    have grown := (Identities.acts_ok laws pre S wf ok).2
+    have called := ((transfersExtend _ (R.derives src) laws).2.2.2.2.1 _ info grown call).2
+    have well := (Identities.acts_ok laws post _ called after).2
+    have more := readMeasures_more laws (wellFormed_iff.1 well)
+    have before := FormsProof.covers_down laws well cw
+    refine AtPoint.quiet well more.wf.wellFormed more.quiet (fun _ _ => rfl) before cw
+      (transfer_points know accepts types (continuation_listed into at_) called rest ?_ w hw before)
+    intro u hu cu
+    obtain ⟨v, hv, cv, keeps⟩ := hu.1
+    have startAt := transfer_points know accepts types (call_transfer know accepts into at_).1 wf taken
+      (ih S at_) v hv cv
+    obtain ⟨A, al, kept⟩ := survives_call ways trace actual ended into at_ hv cv startAt
+    obtain ⟨callBack, given⟩ := returned v hv cv
+    exact resume s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken params result v u A
+      hv callBack given entry cv al kept keeps hu cu
+
+end Kernel.DescribeProof.HeldReferences
