@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.LedIndirect
+import Whitefoot.DescribeProof.LedHolders
 
 /-!
 # Types of offsets supplied by the taken prefix (#2191)
@@ -99,7 +99,8 @@ can hide the version from which it obtained its value. -/
 def NeedsRead (st : State σ) (v : SValuation) (a : ArrivalAt σ) : Act σ → Prop
   | .read _ r path => path ≠ [] ∧ ∃ ver, st.rootVer r = some ver ∧ MaySkip st ver ∧
       contentValue (evalAll σ v st) ver = none
-  | .readThrough _ ref _ => ¬ OffsetReferent st v a ref
+  | .readThrough _ ref _ => ¬ OffsetReferent st v a ref ∧
+      (TypesAt st v a → st.holdersOf ref = [] ∨ IntermediateHolder st ref)
   | _ => False
 
 theorem reused_read (laws : StateLaws σ) (well : st.WellFormed = true)
@@ -128,7 +129,7 @@ theorem reused_read (laws : StateLaws σ) (well : st.WellFormed = true)
     cases result
     by_cases there : OffsetReferent st v a ref
     · exact .inr (through_reused laws well formed fresh taken there old content type)
-    · exact .inl there
+    · exact .inl ⟨there, fun types => taken_offset laws well types formed fresh taken there⟩
   | _ => cases kind
 
 /-- The only remaining case at the producer is an old canonical node.

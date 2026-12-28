@@ -157,7 +157,7 @@ theorem taken_offset (laws : StateLaws σ) (well : st.WellFormed = true)
     (show (st.fresh i && (st.refReads ref path).isSome && st.placesKnown ref) = true from formed)).2
   rcases Bool.or_eq_true_iff.1 taken.2.2.1 with held | temp
   · unfold heldReferenceValid validReferenceSource at held
-    simp only [evalAll_supply v st batch fresh, List.isEmpty_iff, empty, if_false,
+    simp only [evalAll_supply v st batch fresh, List.isEmpty_iff, empty, ite_false,
       List.any_eq_true, Option.any_eq_true, Bool.and_eq_true] at held
     obtain ⟨⟨r, y⟩, holder, q, here, ⟨valid, _⟩, _⟩ := held
     exact .inr ((holder_offset laws well types holder here valid known).resolve_right missing)
