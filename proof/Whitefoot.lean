@@ -1926,6 +1926,7 @@ import Whitefoot.HostMeetsFit
 import Whitefoot.ChapterSettingProof.Windows
 import Whitefoot.ChapterSettingLaws
 import Whitefoot.WholeCaseSettings
+import Whitefoot.SecondCaseLaws
 import Whitefoot.ReadRecords.Core
 import Whitefoot.ReadRecords.Types
 import Whitefoot.ReadRecords.Values

@@ -99,6 +99,27 @@ theorem MT.same_iff (a b : MT) : a.same b = true ↔ a = b := by
     | _ => cases k <;> simp [MT.same]
   | unread r => cases b <;> simp [MT.same]
 
+/-- The least value of a type's range is at most its greatest. -/
+theorem MT.range_ordered {ty : MT} {lo hi : Int} (h' : MT.range ty = some (lo, hi)) : lo ≤ hi := by
+  cases ty with
+  | owned t =>
+    cases t with
+    | int b s =>
+      have pos (n : Nat) : (0 : Int) < 2 ^ n := Int.pow_pos (by decide)
+      cases s with
+      | true =>
+        have eq : (-((2 : Int) ^ (b - 1)), (2 : Int) ^ (b - 1) - 1) = (lo, hi) := Option.some.inj h'
+        cases eq
+        have := pos (b - 1)
+        omega
+      | false =>
+        have eq : ((0 : Int), (2 : Int) ^ b - 1) = (lo, hi) := Option.some.inj h'
+        cases eq
+        have := pos b
+        omega
+    | _ => cases h'
+  | _ => cases h'
+
 namespace ChapterInput
 
 open StateProof.Parts (indexIn_get)
@@ -275,26 +296,8 @@ theorem referent_plain (ty u : MT) (h : I.chapterSetting.referent ty = some u) :
   | ref r => exact ⟨rfl, rfl⟩
   | _ => cases h
 
-theorem range_ordered (ty : MT) (lo hi : Int) (h : I.chapterSetting.range ty = some (lo, hi)) : lo ≤ hi := by
-  have h' : MT.range ty = some (lo, hi) := h
-  cases ty with
-  | owned t =>
-    cases t with
-    | int b s =>
-      have pos (n : Nat) : (0 : Int) < 2 ^ n := Int.pow_pos (by decide)
-      cases s with
-      | true =>
-        have eq : (-((2 : Int) ^ (b - 1)), (2 : Int) ^ (b - 1) - 1) = (lo, hi) := Option.some.inj h'
-        cases eq
-        have := pos (b - 1)
-        omega
-      | false =>
-        have eq : ((0 : Int), (2 : Int) ^ b - 1) = (lo, hi) := Option.some.inj h'
-        cases eq
-        have := pos b
-        omega
-    | _ => cases h'
-  | _ => cases h'
+theorem range_ordered (ty : MT) (lo hi : Int) (h : I.chapterSetting.range ty = some (lo, hi)) : lo ≤ hi :=
+  MT.range_ordered h
 
 /-- A constant's bounds are the integer it folds to. -/
 theorem const_bounds (k : String) (lo hi : Int) (h : I.chapterSetting.constBounds k = some (lo, hi)) :

@@ -40,14 +40,23 @@ namespace Kernel
 /-- `Array<T, N>` at a literal length. -/
 def arrayTy (t : Ty) (n : Nat) : Ty := Ty.prelude "Array" [t] [.lit n]
 
-/-- The element type and the length of an `Array` at a literal length. -/
+/-- Whether a type is the plain sequence a range's private projection is. No
+storage holds one as an element [TYPE-12]. -/
+def isRunTy : Ty → Bool
+  | .run .. => true
+  | _ => false
+
+/-- The element type and the length of an `Array` at a literal length. The
+length is a `u64` [MSR-1], and no element is itself the sequence a range's
+projection is, whose slots would have no words beside them. -/
 def arrayOf? : MT → Option (Ty × Nat)
-  | .owned (.named (.prelude "Array") [t] [.lit n] _) => some (t, n)
+  | .owned (.named (.prelude "Array") [t] [.lit n] _) =>
+    if !isRunTy t && decide (n < 18446744073709551616) then some (t, n) else none
   | _ => none
 
 /-- The element type of the plain sequence a range's private projection is. -/
 def runOf? : MT → Option Ty
-  | .owned (.run _ e) => some e
+  | .owned (.run _ e) => if isRunTy e then none else some e
   | _ => none
 
 /-- The element type of a type a subscript or a range selects elements of. -/

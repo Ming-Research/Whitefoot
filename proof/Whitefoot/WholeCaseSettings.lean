@@ -8,7 +8,8 @@ The settings of `FirstCaseState.lean` and `SecondCaseState.lean` are smaller
 than the chapters' own (`ChapterSetting.lean`), and the kernel's walks run in
 them. These are the laws of `StateLaws` and `ReadsTrace` they have to meet for
 what the walks prove to be about valid references [REF-2] and about one type
-at a time; `Fixtures/SettingLaws.lean` holds the forms that fail them.
+at a time, and `SecondCaseLaws.lean` proves more of the second's;
+`Fixtures/SettingLaws.lean` holds the forms that fail them.
 -/
 
 namespace Kernel
@@ -34,12 +35,32 @@ theorem secondCase_same_ty (t u : secondCaseStateSetting.Ty) (h : secondCaseStat
 
 /-! ## The second program's arrays -/
 
-theorem runOf?_spec {t : MT} {e : Ty} (h : runOf? t = some e) : ∃ paged, t = .owned (.run paged e) := by
+theorem runOf?_spec {t : MT} {e : Ty} (h : runOf? t = some e) :
+    ∃ paged, t = .owned (.run paged e) ∧ isRunTy e = false := by
   unfold runOf? at h
   split at h
+  · split at h
+    · cases h
+    · rename_i plain
+      cases h
+      exact ⟨_, rfl, by simpa using plain⟩
   · cases h
-    exact ⟨_, rfl⟩
+
+theorem arrayOf?_spec {t : MT} {e : Ty} {n : Nat} (h : arrayOf? t = some (e, n)) :
+    isRunTy e = false ∧ n < 18446744073709551616 := by
+  unfold arrayOf? at h
+  split at h
+  · split at h
+    · rename_i fits
+      cases h
+      simpa using fits
+    · cases h
   · cases h
+
+theorem runOf?_run {paged : Bool} {e : Ty} (plain : isRunTy e = false) : runOf? (.owned (.run paged e)) = some e := by
+  show (if isRunTy e then none else some e) = some e
+  rw [plain]
+  rfl
 
 theorem lengthOf?_eq {t : MT} {a b : Owned} (count : a.partCount = b.partCount) : lengthOf? t a = lengthOf? t b := by
   unfold lengthOf?
@@ -64,15 +85,16 @@ theorem secondCase_layout_stable (ty : secondCaseStateSetting.Ty) (a b : Owned) 
 
 /-- A range's projection is the plain sequence of the array's elements. -/
 theorem secondCase_projection {ty el : MT} (h : secondCaseStateSetting.element ty = some el) :
-    ∃ paged e, el = .owned e ∧ secondCaseStateSetting.projectionTy ty = .owned (.run paged e) := by
+    ∃ paged e, el = .owned e ∧ isRunTy e = false ∧
+      secondCaseStateSetting.projectionTy ty = .owned (.run paged e) := by
   have h' : (match runOf? ty with
     | some e => some (MT.owned e)
     | none => (arrayOf? ty).map fun (e, _) => MT.owned e) = some el := h
   cases hr : runOf? ty with
   | some e =>
     rw [hr] at h'
-    obtain ⟨paged, rfl⟩ := runOf?_spec hr
-    exact ⟨paged, e, (Option.some.inj h').symm, rfl⟩
+    obtain ⟨paged, rfl, plain⟩ := runOf?_spec hr
+    exact ⟨paged, e, (Option.some.inj h').symm, plain, rfl⟩
   | none =>
     rw [hr] at h'
     cases ha : arrayOf? ty with
@@ -81,7 +103,7 @@ theorem secondCase_projection {ty el : MT} (h : secondCaseStateSetting.element t
       cases h'
     | some x =>
       rw [ha] at h'
-      refine ⟨false, x.1, (Option.some.inj h').symm, ?_⟩
+      refine ⟨false, x.1, (Option.some.inj h').symm, (arrayOf?_spec (e := x.1) (n := x.2) ha).1, ?_⟩
       show (match arrayOf? ty with
         | some (e, _) => MT.owned (.run false e)
         | none => ty) = _
@@ -97,10 +119,21 @@ theorem secondCase_projection_slots (ty el : secondCaseStateSetting.Ty)
         (secondCaseStateSetting.slot (secondCaseStateSetting.projectionTy ty) (.agg false 0 ps) z).map
             (secondCaseStateSetting.toRelSetting.slotPath (secondCaseStateSetting.projectionTy ty)) =
           if 0 ≤ z ∧ z.toNat < ps.length then some [z.toNat] else none := by
-  obtain ⟨paged, e, rfl, proj⟩ := secondCase_projection h
+  obtain ⟨paged, e, rfl, plain, proj⟩ := secondCase_projection h
+  have run := runOf?_run (paged := paged) plain
   rw [proj]
-  refine ⟨rfl, rfl, rfl, fun ps z => ?_⟩
-  show (if 0 ≤ z ∧ z.toNat < ps.length then some z.toNat else none).map _ = _
-  split <;> rfl
+  refine ⟨?_, rfl, rfl, fun ps z => ?_⟩
+  · show (match runOf? (.owned (.run paged e)) with
+      | some e => some (MT.owned e)
+      | none => (arrayOf? (.owned (.run paged e))).map fun (e, _) => MT.owned e) = _
+    rw [run]
+  · show ((match runOf? (.owned (.run paged e)) with
+        | some _ => (Owned.agg false 0 ps).partCount
+        | none => (arrayOf? (.owned (.run paged e))).map Prod.snd).bind fun n =>
+          if 0 ≤ z ∧ z.toNat < n then some z.toNat else none).map
+        (fun k => (if (runOf? (.owned (.run paged e))).isSome then [] else [Layout.slots]) ++ [k]) = _
+    rw [run]
+    show (if 0 ≤ z ∧ z.toNat < ps.length then some z.toNat else none).map _ = _
+    split <;> rfl
 
 end Kernel
