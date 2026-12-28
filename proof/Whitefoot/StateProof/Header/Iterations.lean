@@ -432,10 +432,11 @@ theorem OwnedKept.eq {over : Owned → Owned → Owned} {replaced : Bool} {x y :
     rw [h1, h2, h3]
 
 /-- `UnwrittenKept` for the contents of one formal's referent, compared by
-the observations `see` makes of them. -/
+the observations `see` makes of them. Where it makes none, their presence is
+not compared. -/
 def ObservedKept (see : Option Owned → List (List ObservedPart)) (over : Owned → Owned → Owned) (replaced : Bool)
     (x y : Option Owned) : Prop :=
-  (x.isSome = y.isSome ∨ replaced = true) ∧
+  (x.isSome = y.isSome ∨ replaced = true ∨ see y = []) ∧
   ∀ o o', x = some o → y = some o' → ∀ o0, see (some (over o0 o)) = see (some o) →
     see (some (over o0 o')) = see (some o')
 
@@ -448,43 +449,44 @@ theorem ObservedKept.refl (see : Option Owned → List (List ObservedPart)) (ove
 
 theorem ObservedKept.trans {see : Option Owned → List (List ObservedPart)} {over : Owned → Owned → Owned}
     {replaced : Bool} {x y z : Option Owned} (hr : replaced = true → ∀ o o', over o o' = o')
-    (h : ObservedKept see over replaced x y) (h' : ObservedKept see over replaced y z) :
-    ObservedKept see over replaced x z := by
+    (hn : ∀ x y, see x = [] → see y = []) (h : ObservedKept see over replaced x y)
+    (h' : ObservedKept see over replaced y z) : ObservedKept see over replaced x z := by
+  have nothing : ∀ w, see w = [] → ObservedKept see over replaced x z := fun w hw =>
+    ⟨Or.inr (Or.inr (hn w z hw)), fun o o' _ _ o0 _ => (hn w _ hw).trans (hn w _ hw).symm⟩
   cases hc : replaced with
-  | true => exact ⟨Or.inr rfl, fun o o' _ _ o0 _ => by rw [hr hc]⟩
+  | true => exact ⟨Or.inr (Or.inl rfl), fun o o' _ _ o0 _ => by rw [hr hc]⟩
   | false =>
-    have h1 : x.isSome = y.isSome := by
-      rcases h.1 with h1 | h1
-      · exact h1
-      · rw [hc] at h1; cases h1
-    have h2 : y.isSome = z.isSome := by
-      rcases h'.1 with h2 | h2
-      · exact h2
-      · rw [hc] at h2; cases h2
-    refine ⟨Or.inl (h1.trans h2), fun o o' hx hz o0 ho => ?_⟩
-    rw [hx] at h1
-    obtain ⟨o1, hy⟩ := Option.isSome_iff_exists.1 h1.symm
-    exact h'.2 o1 o' hy hz o0 (h.2 o o1 hx hy o0 ho)
+    subst hc
+    rcases h.1 with h1 | h1 | h1
+    · rcases h'.1 with h2 | h2 | h2
+      · refine ⟨Or.inl (h1.trans h2), fun o o' hx hz o0 ho => ?_⟩
+        rw [hx] at h1
+        obtain ⟨o1, hy⟩ := Option.isSome_iff_exists.1 h1.symm
+        exact h'.2 o1 o' hy hz o0 (h.2 o o1 hx hy o0 ho)
+      · cases h2
+      · exact nothing z h2
+    · cases h1
+    · exact nothing y h1
 
 theorem ObservedKept.eq {see : Option Owned → List (List ObservedPart)} {over : Owned → Owned → Owned}
     {replaced : Bool} {x y : Option Owned} (hr : replaced = false) (ho : ∀ o o', over o o' = o)
-    (h : ObservedKept see over replaced x y) : see x = see y := by
-  have h1 : x.isSome = y.isSome := by
-    rcases h.1 with h1 | h1
-    · exact h1
-    · rw [hr] at h1; cases h1
-  cases hx : x with
-  | none =>
-    cases hy : y with
-    | none => rfl
-    | some _ => rw [hx, hy] at h1; cases h1
-  | some o =>
-    cases hy : y with
-    | none => rw [hx, hy] at h1; cases h1
-    | some o' =>
-      have h2 := h.2 o o' hx hy o (by rw [ho])
-      rw [ho] at h2
-      exact h2
+    (hn : ∀ x y, see x = [] → see y = []) (h : ObservedKept see over replaced x y) : see x = see y := by
+  rcases h.1 with h1 | h1 | h1
+  · cases hx : x with
+    | none =>
+      cases hy : y with
+      | none => rfl
+      | some _ => rw [hx, hy] at h1; cases h1
+    | some o =>
+      cases hy : y with
+      | none => rw [hx, hy] at h1; cases h1
+      | some o' =>
+        have h2 := h.2 o o' hx hy o (by rw [ho])
+        rw [ho] at h2
+        exact h2
+  · rw [hr] at h1
+    cases h1
+  · exact (hn y x h1).trans h1.symm
 
 /-- The overlay of a root's changed places. -/
 def over (entering : State σ) (h : HeaderInfo) (r : String) (ty : σ.Ty) (o o' : Owned) : Owned :=
@@ -508,6 +510,10 @@ arguments give. -/
 def seen (entering : State σ) (a0 : ArrivalAt σ) (d : FormalReads) (ty : σ.Ty) (w : Option Owned) :
     List (List ObservedPart) :=
   observedEach entering d (a0.inputs d) a0.entry ty w
+
+/-- What makes no observation of one content makes none of another. -/
+theorem seen_nil (entering : State σ) (a0 : ArrivalAt σ) (d : FormalReads) (ty : σ.Ty) (w w' : Option Owned)
+    (h : seen entering a0 d ty w = []) : seen entering a0 d ty w' = [] := observedEach_nil h
 
 /-- What an arrival keeps of the arrival on entering the loop. -/
 structure FromFirst (entering : State σ) (h : HeaderInfo) (a0 : ArrivalAt σ) (v0 : SValuation) (a : ArrivalAt σ)
@@ -559,7 +565,7 @@ theorem FromFirst.next {entering : State σ} {h : HeaderInfo} {a0 prev a : Arriv
           first
             | (cases e; done)
             | (cases e'; done)⟩
-  · refine (F.formal r hr hs d hf p ty c hp ht hc).trans (over_replaced entering ty hs) ?_
+  · refine (F.formal r hr hs d hf p ty c hp ht hc).trans (over_replaced entering ty hs) (seen_nil entering a0 d ty) ?_
     have h2 := hun.2.2.2 r hr p ((F.place r.1 ⟨r.2, hr⟩).trans hp)
     simp only [hf] at h2
     obtain ⟨ref, ty', hcap, hty, h3⟩ := h2
@@ -1140,11 +1146,12 @@ theorem StateProof.Iterations.kept_from (hextends : HeaderExtends) (hobserved : 
         exact ⟨_, rfl, projectSlots_length a.store es⟩
       rcases hcase with ⟨he, hpat⟩ | ⟨he, hover, hrv, ty', ht', hn⟩
       · rw [he, hvalue ev (Or.inl hevHas)]
-        refine ⟨(hkept.eq (hempty hpat) (hfst hpat)).symm.trans hagree0, FE.count, fun hnr hne => ?_⟩
+        refine ⟨(hkept.eq (hempty hpat) (hfst hpat) (seen_nil entering a0 d tyI)).symm.trans hagree0, FE.count, fun hnr hne => ?_⟩
         have hpresent : (captureContents a0.store c').isSome = (captureContents a.store c').isSome := by
-          rcases hkept.1 with h1 | h1
+          rcases hkept.1 with h1 | h1 | h1
           · exact h1
           · rw [hempty hpat] at h1; cases h1
+          · exact absurd h1 hne
         obtain ⟨h1, h2, _⟩ := hfirst hnr hne
         exact ⟨h1.trans hpresent, h2, hactual hnr hne⟩
       · have hown : w.own (versionName h r.1) = (captureContents a.store c').map Held.owned := by
@@ -1157,10 +1164,16 @@ theorem StateProof.Iterations.kept_from (hextends : HeaderExtends) (hobserved : 
         by_cases hany : (patterns h r.1).any (·.whole) = true
         · rw [contentValue_map ((header_own hwS w hn hany).trans hown)]
           exact ⟨rfl, hnowCount, fun hnr hne => ⟨rfl, hactual hnr hne, hactual hnr hne⟩⟩
-        · have hpresent : (captureContents a0.store c').isSome = (captureContents a.store c').isSome := by
-            rcases hkept.1 with h1 | h1
+        · by_cases hsee : seen entering a0 d tyI (captureContents a.store c') = [] ∧ ∀ b es ks, c' ≠ .range b es ks
+          · exact ⟨hsee.1.trans (seen_nil entering a0 d tyI _ _ hsee.1).symm,
+              fun b es ks he' => absurd he' (hsee.2 b es ks), fun _ hne => absurd hsee.1 hne⟩
+          have hpresent : (captureContents a0.store c').isSome = (captureContents a.store c').isSome := by
+            rcases hkept.1 with h1 | h1 | h1
             · exact h1
             · rw [hplain hany] at h1; cases h1
+            · refine Classical.byContradiction fun hdiffers => hsee ⟨h1, fun b es ks he' => hdiffers ?_⟩
+              rw [he']
+              rfl
           cases hc : contentValue (evalAll σ w (headerSummaries entering h)) ev with
           | none =>
             have hc0 : contentValue (evalAll σ v0 entering) ev = none := by

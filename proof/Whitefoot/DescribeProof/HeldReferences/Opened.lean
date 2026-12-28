@@ -196,7 +196,7 @@ theorem alive_declare (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
     Opening S a T b root ver ∧ (∃ t, S.tyOf (S.canon y) = some t ∧ T.node? ver = some ⟨ver, .ver (.value (S.canon y)), t⟩) := by
   have wf := wellFormed_iff.1 wS
   have wT := (perform_addsWF laws wf _ formed).2.wellFormed
-  obtain ⟨p, at_, put, entry, took, places, _, beside, _, hist, empty⟩ := taken
+  obtain ⟨p, at_, put, entry, took, places, _, beside, _, hist, empty, _⟩ := taken
   simp only [Act.formedIn, Bool.and_eq_true] at formed
   obtain ⟨⟨h1, h2⟩, h3⟩ := formed
   have fresh := fresh_name h1

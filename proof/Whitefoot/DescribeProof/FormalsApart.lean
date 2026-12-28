@@ -172,7 +172,7 @@ theorem act_apart (laws : StateLaws σ) {st : State σ} {act : Act σ} {a b : Ar
   have wf' := (Identities.perform_ok laws wf formed).2
   cases act with
   | declare x root y ver =>
-    obtain ⟨p, place, _, _, _, _, _, fresh, _, _, whole⟩ := taken
+    obtain ⟨p, place, _, _, _, _, _, fresh, _, _, whole, _⟩ := taken
     obtain ⟨_, _, _, hroots, _, _, hknown, hnames⟩ := declare_state formed
     have none_ : (st.perform (.declare x root y ver)).formal? root = none := by
       unfold State.formal?
