@@ -178,14 +178,14 @@ theorem began_act {w : Witness R} {permits : HostPermits} (h : DescribePremises 
       g.point.fn = fn.name ∧ g.point.pos = b ∧ g.point.phase = 0 ∧
       (SPt.of g.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) ∧
       Act.atomic (rootOf b x) v ty site ∈ acts ∧ StateTy R src fn b x ty := by
-  obtain ⟨n, later, sub, begins, _⟩ := began
+  obtain ⟨store, n, later, sub, begins, _⟩ := began
   obtain ⟨g, there, own, rfl, zero⟩ := begins.at_
   rw [ready_id h free (newest_reached so.execution) ready] at there
   have fn1 := (one_function h covered free prior.length prior m (Nat.le_refl _) so s f ready n later g
     (sub.trans (List.suffix_cons _ _)) there own).trans named
   obtain ⟨st0, acts, v, ty, site, transfer, mem, typed⟩ := began_type h covered free (soFar_before so sub)
     (so.before _ sub) there hf fn1 stands kind targets zero
-  exact ⟨n, later, g, st0, acts, v, ty, site, sub, begins, there, fn1, rfl, zero, transfer, mem, typed⟩
+  exact ⟨n, later, g, st0, acts, v, ty, site, sub, ⟨store, begins⟩, there, fn1, rfl, zero, transfer, mem, typed⟩
 
 /-- Recover a source binding for this particular member of the holding
 list. Its row wrote the binding, even if another binding names it too. -/
@@ -195,11 +195,10 @@ theorem target_for {w : Witness R} {permits : HostPermits} (h : DescribePremises
     {f : Frame SourcePt} (ready : Ready m s f) {b : SPos} {os : List ObjId} (began : LastBegan (R.code src) prior f.act b os)
     {i : ObjId} (held : i ∈ os) {fn : SourceFn} (hf : fn ∈ (R.source src).fns) (named : f.point.fn = fn.name) {t : Tree}
     (stands : stmtAt fn.body b = some t) (kind : t.stmt.prod = "atomic_stmt") :
-    ∃ x target store, (x, target) ∈ atomicTargets t.stmt ∧ LastStored (R.code src) prior f.act b store ∧
+    ∃ x target store, (x, target) ∈ atomicTargets t.stmt ∧ LastBeganWith (R.code src) prior f.act b os store ∧
       store.get? (Place.binding f.act (binderName x (b ++ [0]))) = some (.ref ⟨.state i, []⟩) := by
-  obtain ⟨n, later, sub, ⟨g, z, store, evs, primary, hd, next, there, act, rfl, zero, found, row, rfl⟩, last⟩ := began
-  have latest : LastStored (R.code src) prior f.act g.point.pos store :=
-    ⟨n, later, sub, ⟨g, z, evs, primary, hd, next, there, act, rfl, zero, found, row⟩, last⟩
+  obtain ⟨store, latest⟩ := began
+  obtain ⟨n, later, sub, ⟨g, z, evs, primary, hd, next, there, act, rfl, zero, found, row, rfl⟩, _⟩ := id latest
   rw [ready_id h free (newest_reached so.execution) ready] at there found
   have fn1 := (one_function h covered free prior.length prior m (Nat.le_refl _) so s f ready n later g
     (sub.trans (List.suffix_cons _ _)) there act).trans named
@@ -320,8 +319,8 @@ theorem ended_state {w : Witness R} {permits : HostPermits} (h : DescribePremise
   obtain ⟨o', place, began⟩ := placed_inside h covered free so ready H.fn_ stands kind targets inside
   have place : (R.reading src m prior s f).place (rootOf b x) = some ⟨.state o', []⟩ := place
   obtain rfl : o = o' := by
-    obtain ⟨other, last, get⟩ := began.2
-    obtain rfl := latest.one last
+    obtain ⟨_, other, last, _, get⟩ := began
+    obtain rfl := (latest.one last).1
     cases bound.symm.trans get
     rfl
   have here : b ∈ fnPositions fn := mem_bodyPositions stands
@@ -422,10 +421,8 @@ theorem Ended.waited {w : Witness R} {permits : HostPermits} (h : DescribePremis
       Reader.BoundObject n.store g.act o (rootOf b x) ∧
       (SPt.of g.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) ∧
       Act.atomic (rootOf b x) ver ty site ∈ acts := by
-  obtain ⟨⟨os, lastBegin, held⟩, store0, latest, bound⟩ := E.began
-  obtain ⟨a, earlier, sub, ⟨g, strand, store, evs, primary, hd, next, first, act, pos, zero, found, row, rfl⟩, last⟩ := lastBegin
-  obtain rfl : store0 = store := latest.one ⟨a, earlier, sub, ⟨g, strand, evs, primary, hd, next,
-    first, act, pos, zero, found, row⟩, last⟩
+  obtain ⟨os, store, lastBegin, held, bound⟩ := E.began
+  obtain ⟨a, earlier, sub, ⟨g, strand, evs, primary, hd, next, first, act, pos, zero, found, row, rfl⟩, last⟩ := lastBegin
   have sid := ready_id h free (newest_reached so.execution) ready
   rw [sid] at first found
   have within := sub.trans (List.suffix_cons m prior)

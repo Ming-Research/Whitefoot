@@ -813,7 +813,7 @@ theorem keeps {w : Witness R} {permits : HostPermits} (h : DescribePremises w pe
           g.point.phase = 0 → LastBegan (R.code src) (m0 :: before) g.act g.point.pos (hd.held o) := by
         intro g store evs o hd q ready row zero
         have own := ready_id h free reached ready
-        refine .now ⟨g, z, store, evs, o, hd, q, ?_, rfl, rfl, zero, ?_, row, rfl⟩
+        refine .now ⟨store, g, z, evs, o, hd, q, ?_, rfl, rfl, zero, ?_, row, rfl⟩
         · rw [own]
           exact ready
         · rw [own]
@@ -906,7 +906,7 @@ theorem open_held {w : Witness R} {permits : HostPermits} (h : DescribePremises 
     suffices inside : AtomicInside.Inside b (g.point.pos, g.point.phase) by
       obtain ⟨r, i, record, place, bound⟩ := opened_inside h covered free later.length later n (Nat.le_refl _)
         soN s g ready fn b t x target (by rw [same]; exact found) stands kind targets_ inside
-      exact ⟨r, i, record, place, bound.1⟩
+      exact ⟨r, i, record, place, bound.named⟩
     rcases o'.2 with around | ⟨eq, seven, _⟩
     · exact .inl ((around.inBlock at').trans (List.dropLast_prefix _))
     · exact .inr ⟨eq.symm, .inl seven⟩

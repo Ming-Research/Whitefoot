@@ -32,22 +32,26 @@ open AtomicInside CallProof Home Others StrandLocal Opening DescribeProof.Formed
 /-- Keep the actual row store as well as membership in the deduplicated
 holding list. The binding may be reassigned inside the block. -/
 def Bound (c : SiteCode) (ms : List (Machine SourcePt)) (a : ActId) (b : SPos) (x : String) (i : ObjId) : Prop :=
-  Named c ms a b i ∧ ∃ store, LastStored c ms a b store ∧
+  ∃ os store, LastBeganWith c ms a b os store ∧ i ∈ os ∧
     store.get? (Place.binding a (binderName x (b ++ [0]))) = some (.ref ⟨.state i, []⟩)
 
 section
 variable {c : SiteCode} {ms : List (Machine SourcePt)} {a : ActId} {b : SPos} {x : String} {i : ObjId}
 
+theorem Bound.named (h : Bound c ms a b x i) : Named c ms a b i := by
+  obtain ⟨os, store, last, held, _⟩ := h
+  exact ⟨os, ⟨store, last⟩, held⟩
+
 theorem Bound.more {m : Machine SourcePt} (h : Bound c ms a b x i) (away : ¬ AtBegin m a b) :
     Bound c (m :: ms) a b x i := by
-  obtain ⟨named, store, last, get⟩ := h
-  exact ⟨named.more away, store, last.more away, get⟩
+  obtain ⟨os, store, last, held, get⟩ := h
+  exact ⟨os, store, last.more away, held, get⟩
 
 theorem Bound.over {later : List (Machine SourcePt)} (h : Bound c ms a b x i) (sub : ms <:+ later)
     (away : ∀ n rest, (n :: rest) <:+ later → ms.length ≤ rest.length → ¬ AtBegin n a b) :
     Bound c later a b x i := by
-  obtain ⟨named, store, last, get⟩ := h
-  exact ⟨named.over sub away, store, last.over sub away, get⟩
+  obtain ⟨os, store, last, held, get⟩ := h
+  exact ⟨os, store, last.over sub away, held, get⟩
 end
 
 /-! ## Lists of opened places -/
@@ -339,9 +343,8 @@ theorem opened_inside {w : Witness R} {permits : HostPermits} (h : DescribePremi
         have there : Ready made g.act.1 g := by rw [idG]; exact left.2.1
         have found0 : made.strand? g.act.1 = some strand1 := by rw [idG]; exact running
         refine Bound.over (ms := made :: earlier) ?_ left.1 (by rw [actG]; exact after)
-        exact ⟨⟨hd.held o, LastBegan.now ⟨g, strand1, store, events, o, hd, next, there, rfl, rfl,
-          first.2, found0, row, rfl⟩, held⟩, store, LastStored.now ⟨g, strand1, events, o, hd, next,
-          there, rfl, rfl, first.2, found0, row⟩, value⟩
+        exact ⟨hd.held o, store, LastBeganWith.now ⟨g, strand1, events, o, hd, next,
+          there, rfl, rfl, first.2, found0, row, rfl⟩, held, value⟩
       · have away : prodAt fn1.body g.point.pos = some "atomic_stmt" → g.point.phase ≠ 0 :=
           fun at' zero => first ⟨at', zero⟩
         rw [opens_away h.reads G.mem G.named away] at opened
