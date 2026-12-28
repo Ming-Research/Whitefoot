@@ -367,7 +367,8 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
       (typed_selection laws ks sel1 typed1 there) elem0 fits tags
     refine NamedReference.after wf wt q output.1 placeKept (root := root) hr ?_
     rw [hty, tyOf_of_mem (wf_parts wt).1 mem]
-    refine NamesHeld.direct_run (t := tg) (mode := mode) (steps := tg.capture.steps) ?_ (capture_apart laws cover hr) lands
+    refine NamesHeld.direct_run (t := tg) (mode := mode) (steps := tg.capture.steps)
+      (keyed := Locations.keyedRef (S.perform (.formRange name len root path ty sel e)) name) ?_ (capture_apart laws cover hr) lands
       walk elem0 newType below (fun k hk => (present ver hr q1 lands k hk).2) fun k hk => (present ver hr q1 lands k hk).1
     have loc := locations_direct wt hasT member noParent fun l eq => by
       rw [show sel.canonical S.canon = .saved l from eq] at isRun noParent
