@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.AfterReturn
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.Forms.ListReady
@@ -62,6 +63,39 @@ theorem predecessor_after_cleanup
   rcases delivery with ⟨phase, same⟩ | ⟨phase, e, item, made⟩
   · exact .inl ⟨phase, same.kept fun j _ => kept j⟩
   · exact .inr ⟨phase, e, item, made.kept fun j _ => kept j⟩
+
+/-- A source or supplied body returns to the saved list stage. The
+argument walk and the callee each preserve the older slots in their own
+interval. The continuation types the value actually written back. -/
+theorem predecessor_after_call
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {made atEnd : Machine SourcePt} {earlier : List (Machine SourcePt)}
+    {g k : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
+    {entry resume : SourcePt} {given : List (String × Held)} {rs : List Owned}
+    {i : Nat} {e : Tree}
+    (name : g.point.fn = fn.name) (place : g.point.pos = pos) (plain : g.point.caller = none)
+    (index : count es.length g.point.phase = i) (item : es[i]? = some e)
+    (next : resume.phase = afterListed es.length i)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events
+      (.call entry given [listSlot g.act i] resume))
+    (ends : CalleeEnds R src prior s g.act earlier k rs atEnd)
+    (arguments : Earlier g.act i made.store store)
+    (body : Earlier g.act i store atEnd.store)
+    (typed : ∀ value, m.store.get? (listSlot f.readAct i) = some (.owned value) →
+      ∀ t, (R.stateParams src).exprTy fn pos e = some t → typedHeld (R.setting src) (.owned value) t = true) :
+    ListPredecessor (R.stateParams src) fn pos es s f m prior := by
+  obtain ⟨got, kept⟩ := returned_list_slot h free ex ready arrives plain row ends
+  have resumed := (returned_writes h free ex ready arrives row ends).1
+  have own : g.act = f.readAct := ((SourcePt.reading_plain plain).1 _).symm.trans row.own
+  rw [own] at arguments body
+  refine ⟨made, earlier, g, row.before, row.ready, name, place, plain, row.own, ?_⟩
+  dsimp only
+  rw [index]
+  refine .inr ⟨by rw [resumed]; exact next, e, item, ?_, _, got, typed _ got⟩
+  exact fun j lt => (kept j lt).trans ((body j lt).trans (arguments j lt))
 
 private theorem other_step (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)

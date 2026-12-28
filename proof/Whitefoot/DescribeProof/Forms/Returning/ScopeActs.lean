@@ -527,7 +527,8 @@ theorem started_binds {ty : SourceTyping} (accepts : sourceRejections prm src ty
   have marked : ∃ ck, spawnCall? e = some ck := by
     unfold startedCall? at call
     split at call
-    · exact SourceStarts.spawnOf_marked (by assumption)
+    · rename_i spawned
+      exact SourceStarts.spawnOf_marked spawned
     · obtain ⟨⟨t, args⟩, found, _⟩ := Option.map_eq_some_iff.1 call
       exact SourceStarts.instance_call found
   obtain ⟨ck, started⟩ := marked

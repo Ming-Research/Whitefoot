@@ -1718,6 +1718,7 @@ import Whitefoot.DescribeProof.Others.Edges
 import Whitefoot.DescribeProof.Others.Roots
 import Whitefoot.DescribeProof.Others.Parameters
 import Whitefoot.DescribeProof.Arrivals
+import Whitefoot.DescribeProof.AfterReturn
 import Whitefoot.DescribeProof.Moments
 import Whitefoot.DescribeProof.ArrivalReads
 import Whitefoot.DescribeProof.GuardPassed
