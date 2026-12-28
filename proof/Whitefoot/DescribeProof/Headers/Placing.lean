@@ -82,7 +82,7 @@ theorem each_cons {x : SPt × Into σ SPt} {xs : List (SPt × Into σ SPt)} (h :
 theorem each_nil : Each (σ := σ) f [] := fun _ h => by cases h
 
 theorem opens_entry {sig : EntrySig σ} : OpensFrom f (.entry sig : Into σ SPt) :=
-  ⟨fun _ h => by cases h, fun _ _ _ _ h => by cases h⟩
+  ⟨fun _ h => (by cases h), fun _ _ _ _ h => (by cases h)⟩
 
 theorem opens_step {p : SPt} {acts : List (Act σ)} (h : OpensAt f p.pos acts) : OpensFrom f (.step p acts) :=
   ⟨fun x mem => by rw [List.mem_singleton.1 mem]; exact h, fun _ _ _ _ eq => by cases eq⟩
