@@ -41,7 +41,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
       (.call entry passed dests resume) a1 args)
     (ends : CalleeEnds R src prior s g.act earlier k rs atEnd)
     (running : atEnd.strand? s = some under)
-    (distinct : (passed.map Prod.fst).Nodup)
+    (entries : EveryDescribed EntryComparedApart)
     (owned : result.held = .owned (packResults rs))
     (history : a2.history = R.history src atEnd.trace)
     (kept : ∀ y, atEnd.strand? s = some y → StrandLocal.SameOn (KeptRoot s y.holding k.act) atEnd.store
@@ -53,10 +53,6 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
       TakenAfter R src prior s made earlier g store events (.call entry passed dests resume)
         (callPlaces (R.setting src) (st.applyAll before) info v a1.store) a1 a2 (parameters k.act info passed) atEnd)
     (typed : StoreTyped (R.setting src) (st.applyAll before) a2)
-    (compared : comparedApart (R.setting src)
-      { fn := info.callee, contract := info.contract, ctx := info.ctx,
-        params := info.ctx.params.map fun (x, ty) => (x, ty, ((R.setting src).referent ty).isSome) }
-      store (parameters k.act info passed) = true)
     (resolve : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ∀ x ∈ callWrites (R.setting src) info (st.applyAll before).canon,
         ∀ e ∈ parameters k.act info passed, ∀ t ty,
@@ -97,6 +93,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
         rowAgrees (R.setting src) (st.applyAll before) info v a1 a2 (parameters k.act info passed) = true) :
     BodyKept R src prior s made earlier g store events (.call entry passed dests resume) (st.applyAll before)
       info a1 args a2 (parameters k.act info passed) result atEnd k rs := by
+  obtain ⟨distinct, compared⟩ := source_row_compared h covered free so passes row at_ given ends entries
   have values : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ReturnArgs (R.setting src) (st.applyAll before) info v (parameters k.act info passed) :=
     fun v hv cov => return_args k.act distinct (given.2.2.2.2.2 v hv cov)

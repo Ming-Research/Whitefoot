@@ -104,19 +104,26 @@ theorem source_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
     (at_ : ArgumentsAt R src made earlier s g k before info after st inputs a1 args)
     (given : ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
       (.call entry passed dests resume) a1 args)
-    {next : Machine SourcePt} {f : Frame SourcePt}
-    (sub : (next :: made :: earlier) <:+ prior) (entries : EveryDescribed EntryComparedApart)
-    (bound : EntryRows.Bound next store f.act passed)
-    (ready : Ready next s f) (fresh : ¬ FrameStep.Allocated made f.act) (point : f.point = entry) :
-    comparedApart (R.setting src) info.sig store (parameters f.act info passed) = true := by
+    {lastFrame : Frame SourcePt} {rs : List Owned} {atEnd : Machine SourcePt}
+    (ends : CalleeEnds R src prior s g.act earlier lastFrame rs atEnd)
+    (entries : EveryDescribed EntryComparedApart) :
+    (passed.map Prod.fst).Nodup ∧
+      comparedApart (R.setting src) info.sig store (parameters lastFrame.act info passed) = true := by
   letI := R.bodyTypes src
   obtain ⟨declared, owed, gives, well, folds, someValue⟩ :=
     continuation_arguments h covered free so passes row at_ given
-  have firstSo := soFar_before so sub
+  obtain ⟨under, n, later, below, callers, returns, afterRow, frames, waits⟩ := ends.returns
+  have reach := newest_reached (soFar_before so row.before).execution
+  have same : ∀ y l, (y :: l) <:+ prior → ∀ g' : Frame SourcePt, Ready y s g' → g'.act = g.act →
+      g'.readAct = g.readAct := by
+    intro y l there g' now eq
+    rw [Others.read_ready h free (newest_reached (soFar_before so there).execution) now,
+      Others.read_ready h free reach row.ready, eq]
+  obtain ⟨next, step, path, segment⟩ := callee_segment so.execution (ClauseReads.direct_before h covered free so)
+    row returns afterRow frames waits same
+  have firstSo := soFar_before so (segment.starts.trans returns.before)
   have ex := firstSo.execution
-  obtain ⟨arrives, first⟩ := fresh_arrival h free ex ready fresh
   have apart := entries R w permits src env start received h free next (made :: earlier) firstSo
-  have reach := newest_reached (execution_tail ex).2
   have plain := Others.ready_plain h free reach row.ready
   have begins : EntryCalls.Gives R src g.point false entry :=
     EntryCalls.row_begins h.accepts h.reads plain at_.state
@@ -127,18 +134,41 @@ theorem source_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
   obtain rfl := Option.some.inj (row.running.symm.trans found)
   have running : RunningFrame (w.realized src env start received).code (w.realized src env start received).env
       made s strand g := ⟨reach, live, row.running, pending, mode, rest, stack⟩
-  obtain ⟨i, j, b, node, ev, fa, ws, _, _, here, body, atNode, last, called, enter, _⟩ :=
+  obtain ⟨i, j, b, node, ev, fa, ws, cb, _, here, body, atNode, last, called, enter, calleeBody, _⟩ :=
     ClauseReads.call_sides h owned run running stack row.row
   obtain ⟨_, _, name, entryNameEq⟩ := h.callees.functions entry fa 0 enter
   have callee : info.callee = fn.name := by
     have actual := h.callees.calls g.point i j b node ev fa ws here body atNode last called k before info after at_.into
     exact actual.trans (name.symm.trans (entryNameEq.symm.trans
       ((congrArg SourcePt.fn atEntry).trans (Formed.entry_point fn).1)))
+  have nextOwned := (Others.owned_reached h free (newest_reached ex)).1
+  have lastOwned := (Others.owned_reached h free (newest_reached (soFar_before so returns.before).execution)).1
+  have from_ : (w.realized src env start received).StepFrom made s strand next :=
+    ⟨owned, run.agree, row.running, step, run.share, run, nextOwned.2.2.2.2⟩
+  have lastAct := CallWrites.callee_act from_ pending mode stack row.row here body atNode last called path
+    lastOwned returns.running frames waits
+  obtain ⟨_, begun⟩ := CallWrites.call_begun from_ pending mode stack row.row here body atNode last called calleeBody
+  let id : ActId := (g.origin, (made.counts g.origin).acts)
+  let f : Frame SourcePt := { point := entry, act := id, dests, origin := g.origin }
+  obtain ⟨⟨_, y, found, still, going, stack'⟩, _⟩ := from_.callControl pending mode stack row.row
+  simp only [Machine.afterRow_counts] at stack'
+  have firstRun : RunningFrame (R.started src start received) env next s y f :=
+    ⟨newest_reached ex, from_.callEnded pending mode stack row.row, found, still, going, _, stack'⟩
+  have ready := ClauseReads.ready_of_running firstRun
+  have fresh : ¬ FrameStep.Allocated made f.act := fun old => Nat.lt_irrefl _ old.1
+  have absent : f.act ∉ made.store.acts := fun mem =>
+    fresh ((FrameStep.inv_reaches reach (FrameStep.inv_start _)).acts _ mem)
+  have bound : EntryRows.Bound next store f.act passed :=
+    ⟨begun.stored, begun.distinct, StatementBindings.fresh_root (R := w.realized src env start received)
+      owned row.row absent, begun.valid⟩
+  obtain ⟨arrives, first⟩ := fresh_arrival h free ex ready fresh
+  refine ⟨bound.distinct, ?_⟩
+  rw [lastAct]
   exact source_compared (fn := fn) (strand := strand) (g := g) (events := events)
     (c := .call entry passed dests resume) (inputs := inputs) h free ex apart bound
     ⟨row.ready, row.running, row.row, mem, .inl ⟨dests, resume, by rw [atEntry]⟩,
       at_.state, at_.traced, owed, declared, callee, given, well, folds, someValue⟩
-    gives ready arrives first (point.trans atEntry)
+    gives ready arrives first atEntry
 
 /-- Use the calling row, even when the callee has no source entry point. -/
 theorem selected_at_call {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
