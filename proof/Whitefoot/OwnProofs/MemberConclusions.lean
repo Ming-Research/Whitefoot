@@ -390,7 +390,7 @@ theorem hostStopsExcluded (given : Reading.RunPremises R.code R.env R.tc R.pr R.
     have look : (InOrder.project (ofExtra sizes) R.nodeOf m).strand? s =
         some (strand Point.own (stack R.nodeOf) (boundary sizes) st) := by
       unfold InOrder.project
-      rw [lookup, found]
+      rw [InOrder.lookup, found]
       rfl
     have md : (strand Point.own (stack R.nodeOf) (boundary sizes) st).mode = .host k dest writes (.own n) none := by
       change mode Point.own st.mode = _
