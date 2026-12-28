@@ -55,7 +55,8 @@ private theorem list_edge_lands {rd : ActReads σ} {fuel : Nat} {e : Tree} {dc :
       rw [Option.map_some, stays_here stands] at eq
       cases eq
       have resultName : nm "result" = s!"{pt.pos}.{pt.phase} result" := by
-        change (toString pt.pos ++ "." ++ toString pt.phase ++ " ") ++ "result" = _
+        change (toString pt.pos ++ "." ++ toString pt.phase ++ " ") ++ "result" =
+          toString pt.pos ++ "." ++ toString pt.phase ++ " result"
         rw [String.append_assoc, show " " ++ "result" = " result" by decide]
       refine ⟨(info_result given).trans resultName, RootTypes.info_each (P := fun a => argumentAct a = true)
         (walks_arguments reads fuel).atom given, rfl, ?_, rfl, held, parts, rfl⟩
