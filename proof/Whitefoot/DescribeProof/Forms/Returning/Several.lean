@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.Holding
 import Whitefoot.DescribeProof.Forms.Returning.Packing
 import Whitefoot.DescribeProof.Forms.Returning.Single
 
@@ -173,39 +174,96 @@ theorem field_values {σ : StateSetting} (rd : ActReads σ) (ty : σ.Ty) :
   | _, [], _ :: _, _, count, _, _ => by cases count
   | _, _ :: _, [], _, count, _, _ => by cases count
 
-/-- For a delayed return the machine first writes the individual
-results. Only this case needs ownership before the final return row. -/
+/-- For delayed returns inspect only the slots of an actual successful
+row, after all the writes have run. -/
 def StoredResults (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (f : Frame SourcePt)
     (strand : Strand SourcePt) (fn : SourceFn) (pos : SPos) : Prop :=
-  ∀ (hs : List Held) t acc next, hs.length = fn.results.length → fn.results.length ≠ 1 →
-    RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
-      (writeAll (((List.range fn.results.length).map (returnedSlot f.readAct pos)).zip hs) next) t acc →
-    ∃ ws : List Owned, hs = ws.map Held.owned
+  ∀ u events ctl, execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok u events ctl →
+    fn.results.length ≠ 1 → ∀ i, i < fn.results.length → ∀ v,
+    u.get? (returnedSlot f.readAct pos i) = some v → ∃ w, v = .owned w
+
+private theorem owned_parts : ∀ hs : List Held,
+    (∀ v ∈ hs, ∃ w, v = .owned w) → ∃ ws : List Owned, hs = ws.map Held.owned
+  | [], _ => ⟨[], rfl⟩
+  | v :: vs, each => by
+    obtain ⟨w, rfl⟩ := each v List.mem_cons_self
+    obtain ⟨ws, rfl⟩ := owned_parts vs (fun x mem => each x (List.mem_cons_of_mem _ mem))
+    exact ⟨w :: ws, rfl⟩
+
+private theorem delayed_components {hs : List Held} {t : Store} {next : Row SourcePt}
+    {Post : Store → List RowEvent → Control SourcePt → Prop} {Site : Prop}
+    (plain : strand.reach.redirect = [])
+    (apart : ReturnSlotsUnselected m strand.reach (Code.rowAt (R.code src) f.point f.act) f.readAct (slotNames fn pos))
+    (owned : StoredResults R src m f strand fn pos)
+    (count : hs.length = fn.results.length) (many : fn.results.length ≠ 1)
+    (bad : ¬ ∃ ws : List Owned, hs = ws.map Held.owned)
+    (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
+      (writeAll (((List.range fn.results.length).map (returnedSlot f.readAct pos)).zip hs) next) t acc)
+    (ends : ∃ ctl, next = .finish ctl) :
+    Does strand.reach Post Site
+      (writeAll (((List.range fn.results.length).map (returnedSlot f.readAct pos)).zip hs) next) t acc := by
+  obtain ⟨ctl, rfl⟩ := ends
+  have pairs := slots_pairs f.readAct (fun i => hiddenName s!"ret{i}" pos) (List.range fn.results.length) hs
+  rw [show ((List.range fn.results.length).map (returnedSlot f.readAct pos)).zip hs = _ from pairs] at path ⊢
+  refine does_slots (s := s) plain apart _ (slots_inside fn pos hs) path fun u more finished _ writes _ => ?_
+  have ran := prefix_runs finished
+  simp only [execRow] at ran
+  apply False.elim
+  apply bad
+  apply owned_parts
+  intro v mem
+  obtain ⟨i, at_⟩ := List.getElem?_of_mem mem
+  have lt := (List.getElem?_eq_some_iff.mp at_).1
+  rw [count] at lt
+  exact owned _ _ _ ran many i lt v (writes.returned lt at_)
+
+private theorem atomic_finish (prm : RowParams) (a : ActId) (ph : Nat) (taken : List String) :
+    ∃ ctl, edge (fun q _ => q) prm posInfo fn a pos ph taken (some ((pos, 12), [])) = .finish ctl := by
+  unfold edge
+  simp only [Option.map_some]
+  obtain ⟨⟨q, p⟩, passed, eq⟩ : ∃ x y, throughCompletion fn.body pos ph ((pos, 12), []) = (x, y) :=
+    ⟨_, _, rfl⟩
+  rw [eq]
+  dsimp only
+  split <;> exact ⟨_, rfl⟩
 
 theorem return_components {pt : SourcePt} {stmt : Tree} {hs : List Held} {t : Store}
+    {Post : Store → List RowEvent → Control SourcePt → Prop} {Site : Prop}
+    (plain : strand.reach.redirect = [])
+    (apart : ReturnSlotsUnselected m strand.reach (Code.rowAt (R.code src) f.point f.act) f.readAct (slotNames fn pt.pos))
     (owned : StoredResults R src m f strand fn pt.pos)
     (count : hs.length = fn.results.length) (many : fn.results.length ≠ 1)
     (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
-      (returningRow (R.params src) (R.source src) fn pt f.readAct stmt hs) t acc) :
-    (∃ ws : List Owned, hs = ws.map Held.owned) ∨
-    returningRow (R.params src) (R.source src) fn pt f.readAct stmt hs = .outside whyReturnRef := by
+      (returningRow (R.params src) (R.source src) fn pt f.readAct stmt hs) t acc)
+    (parts : ∀ ws : List Owned, hs = ws.map Held.owned →
+      Does strand.reach Post Site (returningRow (R.params src) (R.source src) fn pt f.readAct stmt hs) t acc) :
+    Does strand.reach Post Site (returningRow (R.params src) (R.source src) fn pt f.readAct stmt hs) t acc := by
+  by_cases ok : ∃ ws : List Owned, hs = ws.map Held.owned
+  · exact ok.elim parts
   unfold returningRow at path ⊢
   rw [ite_eq_right (by simp [count])] at path ⊢
   split at path
-  · exact .inl (owned hs t acc _ count many path)
+  · next atomic =>
+      rw [ite_eq_left atomic]
+      refine delayed_components (s := s) plain apart owned count many ok path ?_
+      split <;> exact atomic_finish _ _ _ _
   · next atomic =>
     rw [ite_eq_right atomic]
     split at path
-    · exact .inl (owned hs t acc _ count many path)
+    · next starts =>
+      rw [ite_eq_left starts]
+      exact delayed_components (s := s) plain apart owned count many ok path ⟨_, rfl⟩
     · next starts =>
       rw [ite_eq_right starts]
       split at path
       · next empty =>
         rw [ite_eq_left empty]
         cases values : ownedAll hs with
-        | some ws => exact .inl ⟨ws, ownedAll_eq values⟩
-        | none => exact .inr rfl
-      · exact .inl (owned hs t acc _ count many path)
+        | some ws => exact (ok ⟨ws, ownedAll_eq values⟩).elim
+        | none => exact does_outside fun owner => absurd owner reference_apart
+      · next owes =>
+        rw [ite_eq_right owes]
+        exact delayed_components (s := s) plain apart owned count many ok path ⟨_, rfl⟩
 
 /-- **A return of several expressions, each evaluated where it stands.** -/
 theorem several_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos 0 s0)
@@ -295,10 +353,8 @@ theorem several_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd 
       have many : es.length ≠ 1 := fun eq => by
         obtain ⟨e, is⟩ := List.length_eq_one_iff.1 eq
         exact several e is
-      rcases return_components owned results (by omega) stood.path with ⟨ws, values⟩ | outside
-      case inr =>
-        rw [outside]
-        exact does_outside fun owner => absurd owner reference_apart
+      refine return_components (s := s) row.plain (h.apart.fewer fun _ mem => List.mem_append_left _ mem)
+        owned results (by omega) stood.path fun ws values => ?_
       have sizes : ws.length = hs.length := by rw [values, List.length_map]
       obtain ⟨d, decl, eq⟩ := Option.map_eq_some_iff.1 declared
       rw [firsts, values] at fits
