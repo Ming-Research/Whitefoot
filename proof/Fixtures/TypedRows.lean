@@ -198,8 +198,8 @@ def atMark (m : Machine SourcePt) : Bool :=
 -- [PAR-4] The same literal marks the shared cell and overwrites a live
 -- iteration local. Only the latter must supply the displaced word.
 def mixedMarks : SiteCode :=
-  siteCodeOf { params := secondCaseParams, source := DerivedSites.summing []
-    ["    let x = 0_u64;", "    set x = 7_u64;", "    set s = 7_u64;"] }
+  let body := ["    let x = 0_u64;", "    set x = 7_u64;", "    set s = 7_u64;"]
+  siteCodeOf { params := secondCaseParams, source := DerivedSites.summing [] body }
 
 def seesOverwrite (index : Nat) (mark : Bool) (m : Machine SourcePt) : Bool :=
   m.strands.any fun st =>
