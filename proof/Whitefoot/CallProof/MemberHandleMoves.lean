@@ -88,51 +88,85 @@ def HoldersUnder (ms : Nat → Machine SourcePt) (j t : Nat) (v : StrandId) : Pr
   ∀ o : ObjId, v <+: o.1 → (ms t).liveAt o = true →
     ∀ h, (ms t).heldAt o h = true → HolderUnder ms j t v h
 
+/-- The strand that took the last handle retains responsibility
+for the object's cleanup across intervening turns. -/
+def OwedUnder (m : Machine SourcePt) (v : StrandId) : Prop :=
+  ∀ z ∈ m.strands, ∀ i : ObjId, v <+: i.1 → MemberHolders.OfShared m i →
+    MemberSharedHandles.Owes m z i → v <+: z.id
+
 theorem MemberLaunch.holders (V : MemberLaunch c env ms p j st g members cells next v l)
     (run : RunTo c env ms p) (jt : j < t) (lt : t < p)
     (counted : ∀ m, PassesThrough c env (ms p) m → HandlesCountedIn m)
-    (gain : ∀ u, j < u → u < t → HoldersUnder ms j u v →
+    (gain : ∀ u, j < u → u < t → HoldersUnder ms j u v → OwedUnder (ms u) v →
       ∀ src, stepAt c env (ms u) src = some (ms (u + 1)) →
       ∀ i : ObjId, v <+: i.1 → (ms u).liveAt i = true →
-      GainsHandle (ms u) (ms (u + 1)) src i →
-      ∀ h, (ms (u + 1)).heldAt i h = true → (ms u).puts (ms (u + 1)) src i h = true →
-      v <+: src.concerns) : HoldersUnder ms j t v := by
-  have counts (u : Nat) (le : u ≤ p) := counted _ ⟨run.started le, run.reaches le (Nat.le_refl _)⟩
-  suffices ∀ u, j < u → u ≤ t → HoldersUnder ms j u v from this t jt (Nat.le_refl _)
+      GainsHandle (ms u) (ms (u + 1)) src i → v <+: src.concerns) :
+    HoldersUnder ms j t v ∧ OwedUnder (ms t) v := by
+  have good (u : Nat) (le : u ≤ p) : MemberStands.Good c env (ms u) :=
+    have pass : PassesThrough c env (ms p) (ms u) := ⟨run.started le, run.reaches le (Nat.le_refl _)⟩
+    ⟨pass.1, counted _ pass, HeldLive.All.passed counted pass⟩
+  have counts (u : Nat) (le : u ≤ p) := (good u le).counted
+  suffices ∀ u, j < u → u ≤ t → HoldersUnder ms j u v ∧ OwedUnder (ms u) v from this t jt (Nat.le_refl _)
   intro u
   induction u with
   | zero => intro h; omega
   | succ u ih =>
-    intro early bound i own live holder held
+    intro early bound
     by_cases first : u = j
     · subst u
-      obtain ⟨_, found, _⟩ := HandleOrder.there_of_live live
-      rw [V.no_object run own] at found
-      cases found
+      constructor
+      · intro i own live
+        obtain ⟨_, found, _⟩ := HandleOrder.there_of_live live
+        rw [V.no_object run own] at found
+        cases found
+      · rintro z _ i own ⟨_, found, _⟩
+        rw [V.no_object run own] at found
+        cases found
     have ju : j < u := by omega
     have up : u < p := by omega
     have reach := run.started (Nat.le_of_lt up)
     obtain ⟨src, step⟩ := run.2 u up
     obtain ⟨_, later⟩ := run.2 (u + 1) (by omega)
     have going := LateSteps.goingBefore later
-    by_cases absent : (ms u).obj? i = none
-    · exact V.first_holder run ju up step (counts _ up) going own absent live held
-    have old := HandleOrder.live_before reach step live absent
     have past := ih ju (by omega)
-    rcases HandleSteps.holders_gain reach step holder held with kept | put
-    · exact (past i own old holder kept).later
-    have from_ : GainsHandle (ms u) (ms (u + 1)) src i := by
-      by_cases took : ∃ h, (ms u).heldAt i h = true ∧ (ms u).takes (ms (u + 1)) src i h = true
-      · exact .inl took
-      obtain ⟨e, mem, kind⟩ := HandleSteps.put_makes reach step (counts _ (Nat.le_of_lt up))
-        (counts _ up) live holder held put (fun h has => Bool.eq_false_iff.mpr fun takes => took ⟨h, has, takes⟩)
-      rcases kind with created | more
-      · obtain ⟨_, low, seen⟩ := HandleOrder.step_index mem
-        exact absurd (HandleOrder.create_new reach step low seen created).1 absent
-      exact .inr ⟨e, mem, more⟩
-    have under := gain u ju bound past src step i own old from_ holder held put
-    obtain ⟨_, _, move⟩ := StrandTrace.moves reach step (MemberSharedHandles.not_terminate reach step going)
-    exact HolderUnder.put run ju up step move.before under going held put
+    have moving := MemberSharedHandles.not_terminate reach step going
+    constructor
+    · intro i own live holder held
+      by_cases absent : (ms u).obj? i = none
+      · exact V.first_holder run ju up step (counts _ up) going own absent live held
+      have old := HandleOrder.live_before reach step live absent
+      rcases HandleSteps.holders_gain reach step holder held with kept | put
+      · exact (past.1 i own old holder kept).later
+      have from_ : GainsHandle (ms u) (ms (u + 1)) src i := by
+        by_cases took : ∃ h, (ms u).heldAt i h = true ∧ (ms u).takes (ms (u + 1)) src i h = true
+        · exact .inl took
+        obtain ⟨e, mem, kind⟩ := HandleSteps.put_makes reach step (counts _ (Nat.le_of_lt up))
+          (counts _ up) live holder held put (fun h has => Bool.eq_false_iff.mpr fun takes => took ⟨h, has, takes⟩)
+        rcases kind with created | more
+        · obtain ⟨_, low, seen⟩ := HandleOrder.step_index mem
+          exact absurd (HandleOrder.create_new reach step low seen created).1 absent
+        exact .inr ⟨e, mem, more⟩
+      have under := gain u ju bound past.1 past.2 src step i own old from_
+      obtain ⟨_, _, move⟩ := StrandTrace.moves reach step (MemberSharedHandles.not_terminate reach step going)
+      exact HolderUnder.put run ju up step move.before under going held put
+    · intro z mem i own shared owes
+      rcases MemberSharedHandles.owed_before_of_counts reach step (good _ (Nat.le_of_lt up))
+          (good _ up) moving shared mem owes with ⟨y, hy, eq, before, was⟩ | ⟨eq, zero, nz⟩
+      · rw [← eq]
+        exact past.2 y hy i own before was
+      rw [eq]
+      by_cases absent : (ms u).obj? i = none
+      · obtain ⟨_, _, move⟩ := StrandTrace.moves reach step moving
+        obtain ⟨_, found, _⟩ := shared
+        rw [MemberHolders.born reach step absent (by rw [found]; simp)] at own
+        have present := (StrandTrace.growth (run.started V.begins.lt)
+          (run.reaches ju (Nat.le_of_lt up))).present v V.child
+        exact (MemberBeside.ownerOf reach move.before).longest v present own
+      obtain ⟨live, ⟨holder, held⟩, gone⟩ := MemberSharedHandles.none_left_of_counts reach step
+        (counts _ (Nat.le_of_lt up)) (counts _ up) going zero nz absent
+      rcases HandleSteps.holders_lose reach step holder held with kept | taken
+      · cases kept.symm.trans (gone holder)
+      exact gain u ju bound past.1 past.2 src step i own live (.inl ⟨holder, held, taken⟩)
 
 #print axioms MemberLaunch.holders
 

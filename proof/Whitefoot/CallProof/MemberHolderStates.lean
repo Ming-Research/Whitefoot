@@ -112,6 +112,77 @@ theorem StoredBy.state {q : Place} (stored : StoredBy ms j t v q)
   have empty : z.holding = [] := (kept.records y z look (List.prefix_refl _)).good.holding
   simpa [Strand.reach, empty] using held
 
+/-- A state reached outside the member can only be an inherited
+holding. Its accessor must be on the same side of every context. -/
+theorem MemberInputs.state_side {r : Realization T SourcePt} (I : MemberInputs c env r J view ms p)
+    (end_ : MemberEndpoint c env J view (ms p)) (run : RunTo c env ms p)
+    (L : MemberLaunch c env ms p j st g members cells next y k)
+    (V : MemberLaunch c env ms p j st g members cells next v l)
+    (jt : j < t) (lt : t < p) {z} (look : (ms t).strand? y = some z) (busy : z.completed = false)
+    (holders : HoldersUnder ms j t v) (owed : OwedUnder (ms t) v)
+    (made : MadeAt ms t n s x a) (root : a.place.root = .state o)
+    {q} (over : a.place.covers q = true) (stored : StoredBy ms j t v q)
+    (out : ¬ v <+: s) {d} (ctx : IsContext (ms t) d) : d <+: v ↔ d <+: s := by
+  have le := Nat.le_of_lt lt
+  have reach := run.started le
+  have pass : PassesThrough c env (ms p) (ms t) := ⟨reach, run.reaches le (Nat.le_refl _)⟩
+  have good : MemberStands.Good c env (ms t) :=
+    ⟨reach, I.counted _ pass, HeldLive.All.passed I.counted pass⟩
+  have log := StrandTrace.logged reach
+  obtain ⟨src, step⟩ := run.2 t lt
+  obtain ⟨same, live, actor, here, _⟩ := cause reach step made.listed
+  obtain ⟨e, mem, kind, _⟩ := made_event made
+  have use := MemberObjects.stateUse reach step (OwedReceivers.receives_reached reach) mem kind root
+  have my := List.mem_of_find?_eq_some look
+  have group := (V.context_at run jt lt ctx).trans (L.context_at run jt lt ctx).symm
+  rcases stored.state end_ run L V jt lt look ((ov_covers_iff.mp over).1.trans root) with own | held
+  · exfalso
+    apply out
+    have via : ∀ w h, (ms t).strand? w = some h → HeldLive.Holds h o → v <+: w := by
+      intro w h found holds
+      obtain ⟨_, has, alive⟩ := good.all h (List.mem_of_find?_eq_some found) o holds
+      exact holders o own (HandleOrder.live_of_there has alive) (.statement w)
+        (HandleSteps.statement_iff.mpr ⟨h, found, holds⟩)
+    cases use with
+    | made absent there =>
+      rw [MemberHolders.born reach step absent there, same] at own
+      have present := (StrandTrace.growth (run.started V.begins.lt) (run.reaches jt le)).present v V.child
+      exact (MemberBeside.ownerOf reach here).longest v present own
+    | held found holds =>
+      obtain ⟨_, _, move⟩ := StrandTrace.moves reach step live
+      obtain ⟨h, hh, has, under⟩ := MemberStands.holderUnder reach _ _ (Nat.lt_succ_self _)
+        (List.mem_of_find?_eq_some found) (move.adds.active _ _ rfl found) o holds
+      have pre := under.pre log
+      rw [Lineage.foundId found, same] at pre
+      exact ov_prefix_trans (via _ h (strand?_of_nodup (FrameReach.struct_reaches reach).nd hh) (.inl has)) pre
+    | test found mode named _ _ =>
+      rw [← same]
+      exact via _ _ found (MemberStands.begun_holds mode named)
+    | over owes shared =>
+      obtain ⟨w, h, eq, found, due⟩ := owes
+      have pre := owed h (List.mem_of_find?_eq_some found) o own shared (MemberSharedHandles.over_owes due)
+      rw [Lineage.foundId found] at pre
+      rw [← same, eq]
+      exact pre
+  have count := good.reached look busy held
+  cases use with
+  | made absent _ => exact absurd absent (MemberStands.counted_there count)
+  | held found holds =>
+    obtain ⟨_, _, move⟩ := StrandTrace.moves reach step live
+    have side := holders_beside reach my (List.mem_of_find?_eq_some found) busy
+      (move.adds.active _ _ rfl found) held holds ctx
+    rw [Lineage.foundId look, Lineage.foundId found, same] at side
+    exact group.trans side
+  | test _ _ _ _ alone =>
+    obtain ⟨h, hh, has, under⟩ := MemberStands.holderUnder reach _ z (Nat.lt_succ_self _) my busy o held
+    have eq : h.id = src.concerns := Classical.byContradiction fun ne => alone h hh ne has
+    rw [Lineage.foundId look, eq, same] at under
+    exact group.trans ⟨under.above log ctx, fun ds => ov_prefix_trans ds (under.pre log)⟩
+  | over owes _ =>
+    obtain ⟨_, _, _, found, due⟩ := owes
+    exact absurd (due.zero reach (List.mem_of_find?_eq_some found)) (MemberObjects.not_zero count)
+
 #print axioms StoredBy.state
+#print axioms MemberInputs.state_side
 
 end Kernel.CallProof
