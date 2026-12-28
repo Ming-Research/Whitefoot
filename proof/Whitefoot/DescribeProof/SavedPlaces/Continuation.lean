@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.SavedPlaces.Covered
 import Whitefoot.DescribeProof.SavedPlaces.Rows
 import Whitefoot.DescribeProof.SavedPlaces.Runs
 
@@ -102,16 +103,65 @@ theorem return_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts 
       exact windows _ info a1 a2 v u params result A row grown call cv callBack given entry cu keeps hu.2.2
         al valid kept named
 
+/-- A previously visited header has coverage. Recover the live input
+from the transfer ending there and use the actual summary choices.
+Only the returning case needs the capacity comparison. -/
+theorem header_names (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+    (types : TypesStep R src) (growth : GrowthInputs R src (m :: prior))
+    (live : ∀ s act, RunKeeps R src s act (m :: prior) (fun _ => AtActivation act True)) :
+    HeaderNames R src (m :: prior) := by
+  intro s act q e eacts h est p acts st a b before out into entering input state trace taken named
+    T target w from_ covers
+  have laws := know.laws
+  have listed := RootsLive.into_listed know.reads into fun eq => by cases eq
+  have empty := (RootsLive.header_shape know.reads listed).2
+  obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.1 (FormsProof.state_made know.formed.1 target)
+  obtain ⟨back, _⟩ := FormsProof.formed_into know.formed target
+  obtain ⟨nexts, among, formedIn⟩ := FormsProof.formed_nexts know.formed target
+  subst eq
+  rw [into] at made formedIn
+  have atE : stateAt (R.symbolic src) (R.derives src) e = some est := entering
+  simp only [transferRule, atE, Option.map_some, Option.some.injEq] at made
+  simp only [Into.formedIn, atE, Option.map_some, Option.getD_some, Bool.and_eq_true] at formedIn
+  subst made
+  obtain ⟨⟨⟨ok, formedH⟩, _⟩, ⟨_, own, kept, describes⟩, stay⟩ := formedIn
+  have wf := (Identities.acts_ok laws eacts est (know.states e est entering) ok).2
+  obtain ⟨v, hv, cover, keeps, summary, values⟩ := from_
+  have inputs : HeaderInputs (R.setting src) (est.applyAll eacts) h b v w :=
+    ⟨keeps, covers.1, covers.2.1, values⟩
+  have transfer : Formed.TransfersInto (R.symbolic src) p acts q := by
+    rcases input with eq | next
+    · obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+      exact .headerEnter h into
+    exact .headerNext e eacts h into next
+  have start : HoldsInState R src (AtPoint True) p a before :=
+    fun S hs u hu cu => (traced_keeps (live s act) trace (List.suffix_refl _) S hs u hu cu).2
+  obtain ⟨A, alive⟩ := (incoming_points know accepts (fun _ => types) transfer state taken start v hv cover).1
+  rcases input with eq | next
+  · obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+    obtain rfl := Option.some.inj (state.symm.trans entering)
+    exact covered_header laws (R.derives src) (ClauseReads.Arrived.self wf h) formedH own empty
+      (List.all_eq_true.1 describes _ List.mem_cons_self) (.inl rfl) cover inputs (.inl rfl)
+      summary covers alive (named v hv cover)
+  · have mem := among p acts st next state
+    have stays := List.all_eq_true.1 kept _ mem
+    have wi := (Identities.acts_ok laws acts st (know.states p st state) (back _ _ next st state)).2
+    have arrived := ClauseReads.Arrived.next laws wf wi formedH mem stays stay
+    have room := growth s act q p e acts eacts h st est a b before out into next entering state trace taken v hv cover
+    exact covered_header laws (R.derives src) arrived formedH own empty
+      (List.all_eq_true.1 describes _ (List.mem_cons_of_mem _ mem)) (.inr stays) cover inputs
+      (.inr ⟨stay, mem, room⟩) summary covers alive (named v hv cover)
+
 /-- Supply both visits with the invariant at the end of the actual
 transfer, before choosing any valuation for the new header. -/
 theorem inputs_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
     (ways : KeepsWays R src env start m prior) (types : TypesStep R src) (step : NamesStep R src)
     (validity : ReturningValidity R src (m :: prior)) (resume : ReturningEmptyTags R src (m :: prior))
-    (windows : WindowNames R src) (common : JoinRoots R src) (headers : HeaderNames R src (m :: prior))
+    (windows : WindowNames R src) (common : JoinRoots R src) (growth : GrowthInputs R src (m :: prior))
     (live : ∀ s act, RunKeeps R src s act (m :: prior) (fun _ => AtActivation act True)) :
     NamedInputs R src m prior := by
   have keep := actsKeep_of know accepts live step
-  refine namedInputs_of keep fun s act => run_named know keep (live s act) common headers ?_
+  refine namedInputs_of keep fun s act => run_named know keep (live s act) common (header_names know accepts types growth live) ?_
   exact return_named know accepts ways types step validity resume windows (live s act)
 
 end Kernel.DescribeProof.SavedPlaces
