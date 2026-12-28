@@ -191,8 +191,8 @@ theorem wholeName_some {a : Tree} {x : String} (h : wholeName? a = some x) :
   · cases h
 
 /-- The place that is a whole binding. -/
-theorem withPlace_whole {t : Tok} {r : String} (n : Nat) (found : scope.lookup t.text = some r) (k : Place → Row Q) :
-    withPlace prm src act scope (n + 2) (.node "place" [.node "pbase" [.leaf t]]) k = k (.binding act r) := by
+theorem withPlace_whole {t : Tok} {r : String} (n : Nat) (found : scope.lookup t.text = some r) (k : KeyedPlace → Row Q) :
+    withPlace prm src act scope (n + 2) (.node "place" [.node "pbase" [.leaf t]]) k = k { place := Place.binding act r } := by
   rw [withPlace]
   simp only [Tree.kids, found]
   rw [withSteps]
@@ -204,7 +204,7 @@ theorem withAtom_whole {a : Tree} {x r : String} (n : Nat) (h : wholeName? a = s
   obtain ⟨t, rfl, rfl⟩ := wholeName_some h
   rw [withAtom]
   simp only [Tree.kids]
-  exact withPlace_whole n found _
+  exact withPlace_whole n found (fun q => .read q.place k)
 
 /-- An expression that is one operation over two atoms enters no function and
 makes no object. -/
