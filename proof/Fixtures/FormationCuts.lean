@@ -13,8 +13,7 @@ with what the binding holds in the store the row left. `failing` decides the cla
 `FormationFacts` at the same cut. The function's references are entered under a key set
 (`RootKeys.entering`), so that the key sets compared are not all empty.
 
-The controls at the end change one thing each and fail the clause it belongs to. That the
-clause on tags can fail is shown in `Fixtures/OlderVersionRuns.lean`.
+The controls at the end change one thing each and fail the clause it belongs to.
 -/
 
 namespace FormationCuts
@@ -186,6 +185,37 @@ def called : String := program (pairDecl ++
     { fn := "f", binding := "b", through := false, root := "s", path := [1], keyed := true }])
   (along ["f"] called)
 
+/-- Two parameters at one array [EFF-5]. The row names only `x`, so after the write
+through it the version of `r^` keeps the element the store no longer has, and each
+reference is formed below that version: of an element, of an element of a run taken
+before the write, and of a field of either. -/
+def behind : String := program (pairDecl ++
+  "fn f(x: &Pair, r: &Array<Pair, 2>) -> made: u64 writes(x) {\n  let s = &r^[0_u64..2_u64];\n" ++
+  "  let t = Pair(left: 9_u64, right: 9_u64);\n  set x^ = t;\n  let a = &r^[1_u64];\n  let b = &a^.right;\n" ++
+  "  let c = &s^[1_u64];\n  let d = &c^.left;\n  return 3_u64;\n}\n\n")
+  ["  let s = Pair(left: 1_u64, right: 2_u64);", "  let v = array_filled::<Pair, 2>(value: s);",
+   "  let e = f(x: &v[1_u64], r: &v);", "  let k = e;"]
+
+#eval expectRun "behind" (fun fs => fs.all (·.wrong.isEmpty) && fs.map (fun x => (x.binding, x.root, x.path)) ==
+    [("a", "v", slot 1), ("b", "v", slot 1 ++ [1]), ("c", "v", slot 1), ("d", "v", slot 1 ++ [0])])
+  (along ["f"] behind)
+
+/-- A payload below a parameter, and one of the variant a write through it puts there.
+The tag above the place is the one the match read [REF-2]. -/
+def payloads : String := program (pairDecl ++ "enum Choice {\n  Low(one: Pair);\n  High(two: Pair);\n}\n\n" ++
+  "fn pick(count: u64) -> made: Choice pure {\n  let t = Pair(left: count, right: 3_u64);\n" ++
+  "  if count == 0_u64 {\n    return Low(one: t);\n  }\n  return High(two: t);\n}\n\n" ++
+  "fn f(p: &Choice) -> made: u64 writes(p) {\n" ++
+  "  match p^ {\n    Low(one: a) => {\n      let b = &a^.right;\n    }\n    High(two: m) => {\n    }\n  }\n" ++
+  "  set p^ = pick(count: 1_u64);\n" ++
+  "  match p^ {\n    Low(one: n) => {\n    }\n    High(two: c) => {\n      let d = &c^.left;\n    }\n  }\n" ++
+  "  return 3_u64;\n}\n\n")
+  ["  let s = pick(count: 0_u64);", "  let e = f(p: &s);", "  let k = e;"]
+
+#eval expectRun "payloads" (fun fs => fs.all (·.wrong.isEmpty) && fs.map (fun x => (x.binding, x.root, x.path)) ==
+    [("a", "s", [0]), ("b", "s", [0, 1]), ("c", "s", [0]), ("d", "s", [0, 0])])
+  (along ["f"] payloads)
+
 /-- The whole state an atomic statement opens under a guard: the reference the statement
 binds to it, and one its block forms. -/
 def guarded : String := SelectedReferences.waiting ""
@@ -262,6 +292,32 @@ def ofElement : PlaceAt := { root := none, path := [.field "lo"], through := som
 #guard failing Slice.selected Slice.start Slice.selected Slice.start (Slice.input keys) ofElement keys == []
 -- The run the element was taken of holds no key set.
 #guard failing Slice.selected Slice.start Slice.selected Slice.start (Slice.input []) ofElement keys == ["keys"]
+
+/-- The same parts under another tag. -/
+def otherTag : Owned → Owned
+  | .agg hp t ps => .agg hp (t + 1) ps
+  | w => w
+
+/-- An arrival whose store has `w` at `d`, where the version of `p^` is as before. -/
+def storing (b : ArrivalAt cx) (w : Owned) : ArrivalAt cx :=
+  { b with store := b.store.setRoot (rootOf "d") (some (.owned w)) }
+
+-- The store has another tag at the referent than the version. A field is below it. The
+-- referent itself is not, and other numbers under the same tag change nothing.
+def retagged : ArrivalAt cx := storing arrival (otherTag (pairV 3 7 9))
+def fieldOf (root : String) : PlaceAt := { root := some root, path := [.field "lo"] }
+#guard failing entry arrival entry arrival valuation (fieldOf (referentName "p")) keys == []
+#guard failing entry retagged entry retagged valuation (fieldOf (referentName "p")) keys == ["tags"]
+#guard failing entry retagged entry retagged valuation (wholeOf (referentName "p")) keys == []
+#guard failing entry (storing arrival (pairV 4 8 1)) entry (storing arrival (pairV 4 8 1)) valuation
+  (fieldOf (referentName "p")) keys == []
+
+-- The same through `e`, element 1 of the array: its own tag counts, not its neighbour's.
+def elementsAre (x y : Owned) : ArrivalAt cx := storing Slice.start (.fullArray [x, y])
+#guard failing Slice.selected (elementsAre (pairV 1 2 3) (otherTag (pairV 4 5 6))) Slice.selected
+  (elementsAre (pairV 1 2 3) (otherTag (pairV 4 5 6))) (Slice.input keys) ofElement keys == ["tags"]
+#guard failing Slice.selected (elementsAre (otherTag (pairV 1 2 3)) (pairV 4 5 6)) Slice.selected
+  (elementsAre (otherTag (pairV 1 2 3)) (pairV 4 5 6)) (Slice.input keys) ofElement keys == []
 
 /-- The target of `e` with the projection of another root. -/
 def misprojected : Cx :=
