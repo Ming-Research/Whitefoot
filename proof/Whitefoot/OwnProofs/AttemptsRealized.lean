@@ -644,7 +644,6 @@ theorem word_owned {tc : TypeCells Ty} {t : Option Ty} {v : Held} (stores : (Wri
   | owned => rfl
   | _ => simp [Written.stores, Written.leaves] at stores
 
-omit [DecidableEq Ty] in
 /-- Which access of an event writes a reference: the one of a binder of a
 formation or a selection, or an atomic statement's last. -/
 theorem reference_event {st : AState Ty} {k n i : Nat} {e : Ev Ty}
