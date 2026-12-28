@@ -50,7 +50,8 @@ theorem Here.direct_outcome (h : Here R src m prior s f strand fn s0 st0 inputs)
     rfl
   obtain ⟨same, written_eq⟩ := read.whole phase
   have prop : propagated? s0.stmt = some e := by rw [← same]; exact passed
-  have binds0 : bindsAfter s0.stmt = [x.text] := by rw [← same]; exact binds
+  have binds0 : bindsAfter s0 = [x.text] := by
+    rw [← (Scope.row_binds premises.reads h.mem h.stands).after, statement, binds]
   have mem : rhs ∈ s0.stmt.kids := by rw [← same, kids]; simp
   have root := root_of (stmt_derived premises.reads h.mem h.stands)
   have own := (right_own root original.1 mem (by rw [right]; decide)).kid root
