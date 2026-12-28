@@ -300,7 +300,7 @@ theorem pointed_owned (reach : R.run.Reached m) (run : R.run.Running m s st f) (
           cases user
     | constant c =>
       obtain ⟨u, t, ty⟩ := pt.constants c rfl
-      have fits := constantsHeld_fit (s := m.store) (constantsHeld_reached reach.2.2.2.1 reach.2.2.1) ty
+      have fits := constantsHeld_fit (s := m.store) (reach.2.2.1.constantsHeld reach.2.2.2.1) ty
       obtain ⟨w, there, _⟩ := holdsFit_get fits (by simp [exemptUnder])
       rw [there] at get
       cases get

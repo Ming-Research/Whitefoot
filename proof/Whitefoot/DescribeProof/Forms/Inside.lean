@@ -77,8 +77,10 @@ theorem ready_id {w : Witness R} {permits : HostPermits} (h : DescribePremises w
     (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m) {s : StrandId} {f : Frame SourcePt}
     (ready : Ready m s f) : f.act.1 = s := by
   obtain ⟨live, z, hz, _, _, _, callers, frames⟩ := id ready
-  rw [ExitHistory.frame_ids (owned_reached h free reach).1 live (List.mem_of_find?_eq_some hz) f
-    (by rw [frames]; exact List.mem_cons_self), ExitOthers.strand_id hz]
+  refine (ExitHistory.frame_ids (owned_reached h free reach).1 live (List.mem_of_find?_eq_some hz) f ?_).trans
+    (ExitOthers.strand_id hz)
+  rw [frames]
+  exact List.mem_cons_self
 
 /-- At the first point of a statement's block, the store of the newest machine
 holds the reference the statement's row bound to the state of the object it began
@@ -101,7 +103,7 @@ theorem binding_since {w : Witness R} {permits : HostPermits} (h : DescribePremi
       ∃ o hd n, ctl = .atomicBegin o hd n ∧
       referredPlace m.store g.act (openedAt g.point.pos x).2 = some ⟨.state o, []⟩ := by
   have good : ∀ n, Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) n →
-      (w.realized src env entryStart received).Reached n ∧ (w.realized src env entryStart received).AgreedRun n := fun n reach => owned_reached h free reach
+      (w.realized src env entryStart received).run.Reached n ∧ (w.realized src env entryStart received).run.AgreedRun n := fun n reach => owned_reached h free reach
   have made_ := newest_reached (execution_suffix (m :: prior) made earlier ex (left.1.trans (List.suffix_cons m prior)))
   have reach1 := newest_reached (execution_suffix (m :: prior) n1 (made :: earlier) ex sub)
   have alone := ran_alone (R := w.realized src env entryStart received) left.2.1 running
@@ -110,11 +112,7 @@ theorem binding_since {w : Witness R} {permits : HostPermits} (h : DescribePremi
   obtain ⟨p, v, ⟨x, target, targets, rfl, o, hd, n, rfl, rfl⟩, s1, put⟩ :=
     binds_ran plain (atomicRow_binds found caller stands kind phase) row alone
   refine ⟨x, target, targets, o, hd, n, rfl, ?_⟩
-  have own : g.act.1 = s := by
-    obtain ⟨_, z, hz, _, _, _, callers, frames⟩ := id left.2.1
-    have ids := ExitHistory.frame_ids (good made made_).1 left.2.1.1 (List.mem_of_find?_eq_some hz) g
-      (by rw [frames]; exact List.mem_cons_self)
-    rw [ids, ExitOthers.strand_id hz]
+  have own := ready_id h free made_ left.2.1
   rw [← code] at row
   obtain ⟨stored, st1, callers, found1, going1, pend1, mode1, frames1⟩ := begins_after left.2.1 running row step
   have kept := (begin_since (R := w.realized src env entryStart received) good found1 going1 pend1 mode1 frames1 prior m ex sub live
@@ -152,9 +150,7 @@ theorem recorded_inside {w : Witness R} {permits : HostPermits} (h : DescribePre
     exact mem_targets List.mem_cons_self
   rcases camePoint.2 with aside | ⟨n, rest, g, sub, there, own⟩
   · exact absurd inside ((aside fn found).1 c atomic)
-  have ids : f.act.1 = s := by
-    rw [ExitHistory.frame_ids (owned_reached h free reach).1 live (List.mem_of_find?_eq_some hz) f
-      (by rw [frames]; exact List.mem_cons_self), ExitOthers.strand_id hz]
+  have ids := ready_id h free reach ready
   have there : Ready n f.act.1 g := there
   have own : g.act = f.act := own
   rw [ids] at there

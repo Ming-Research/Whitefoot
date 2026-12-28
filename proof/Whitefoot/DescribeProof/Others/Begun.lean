@@ -415,7 +415,7 @@ theorem begun {w : Witness R} {permits : HostPermits} (h : DescribePremises w pe
       ∃ new : List Event, m.trace = made.trace ++ new.toArray ∧ ∀ e ∈ new, ∀ q ts b, e.kind = .refBind q ts b →
         ∀ a : ActId, a.1 = s → ∀ y, q = .binding a y → q = .binding f.act (binderName z (f.point.pos ++ [0])) := by
   have good : ∀ n, Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) n →
-      (w.realized src env entryStart received).Reached n ∧ (w.realized src env entryStart received).AgreedRun n :=
+      (w.realized src env entryStart received).run.Reached n ∧ (w.realized src env entryStart received).run.AgreedRun n :=
     fun n reach => owned_reached h free reach
   -- The row that began the wait is the one the strand executed at `made`.
   obtain ⟨made', earlier', x, f', callers', store, evs, sub', ready', running, ran, eq, _, idle'⟩ :=
