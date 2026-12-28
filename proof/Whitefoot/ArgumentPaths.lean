@@ -199,13 +199,39 @@ def OverlapAt.CoverAt [TypeSys T] [ContractReads K] (o : OverlapAt T) (self : Bo
     (ts : List (StepR T)) : Prop :=
   ∃ c, (w, c) ∈ comparedCovers self ∧ c.root = .refParam x ∧ o.resolve c = some (.path ⟨.refParam x, ts⟩)
 
+/-- What a range from `lo` up to `hi` of a selection holds below the
+selection's present length, whether `hi` is at or below that length or past it.
+Where a window lost elements since the range was accepted, the range no longer
+meets its bound (`Sel.stepBound`), and these are the elements of it that are
+still there. -/
+def Sel.rangeBelow (tc : TypeCells T) (st : Store) (t : T) (lo hi : Nat) : Sel → Option Sel
+  | .one q => (descriptor st q).bind fun (n, h, c) =>
+      if !tc.segmented t && decide (n ≤ c) then
+        some (.elems q.run (slotPlaces (tc.subscript t) q h c (offsets lo (min hi n))))
+      else none
+  | .elems b es => if b.keyed then none else some (.elems b ((es.drop lo).take (hi - lo)))
+
+/-- A place that ends in a range selects `x` below the present length: the
+steps before the range meet their bounds and shapes (`RPlace.Stands`), and `x`
+is what the range holds there (`Sel.rangeBelow`). -/
+def RPlace.StandsBelow [DecidableEq T] (tc : TypeCells T) (val : Valuation) (st : Store) (act : ActId)
+    (p : RPlace T) (x : Sel) : Prop :=
+  ∃ front t lo hi z, p.steps = front ++ [.range t lo hi] ∧ (⟨p.root, front⟩ : RPlace T).Stands tc val st act z ∧
+    z.rangeBelow tc st t (val lo) (val hi) = some x
+
+/-- A standing selection or the part of a terminal range still present. -/
+def RPlace.Present [DecidableEq T] (tc : TypeCells T) (val : Valuation) (st : Store) (act : ActId)
+    (p : RPlace T) (x : Sel) : Prop :=
+  p.Stands tc val st act x ∨ p.StandsBelow tc val st act x
+
 /-- The covers a caller of `bnd` compares keep apart in a store, for
 activation `act`, as they resolve at a point (`o`): the caller compared
 exactly these across two arguments [EFF-5]. The first two speak of the
 parameters `ok` holds of.
 
 - `reached`: two covers at different reference parameters, one a write, that
-  meet their bounds and shapes select storage apart, bases of ranges and the
+  select storage, including the part of a range below the current length,
+  select it apart, bases of ranges and the
   numbers of selected entries included (`Sel.Apart`). Where one of the two ends
   sooner, what the other selects clears the storage it ends at (`Sel.clears`).
   Each may be read as a call reaches it, a last `next` as `free` and a last
@@ -220,8 +246,8 @@ structure CoversApart [DecidableEq T] [TypeSys T] [ContractReads K] (ok : String
     (o : OverlapAt T) (val : Valuation) (now : Store) (act : ActId) : Prop where
   reached : ∀ v w x y xs ys xs' ys', o.CoverAt bnd v x xs → o.CoverAt bnd w y ys → StepsReached xs xs' →
     StepsReached ys ys' → x ≠ y → ok x → ok y → (v || w) = true → ∀ Y,
-    (⟨.refParam y, ys'⟩ : RPlace T).Stands o.tc val now act Y →
-    (∀ X, (⟨.refParam x, xs'⟩ : RPlace T).Stands o.tc val now act X → X.Apart Y) ∧
+    (⟨.refParam y, ys'⟩ : RPlace T).Present o.tc val now act Y →
+    (∀ X, (⟨.refParam x, xs'⟩ : RPlace T).Present o.tc val now act X → X.Apart Y) ∧
       ∀ k Z, (⟨.refParam x, xs'.take k⟩ : RPlace T).Stands o.tc val now act Z → Y.clears Z
   removed : ∀ v w x y xs ys t a, o.CoverAt bnd v x xs → o.CoverAt bnd w y (ys ++ [.part t a]) → x ≠ y →
     ok x → ok y → (v || w) = true → a.holdsLast = true → ∀ W, (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val now act (.one W) →
@@ -245,26 +271,6 @@ def RowApartOn [DecidableEq T] [TypeSys T] [ContractReads K] (ok : String → Pr
     (⟨q.root, qs⟩ : RPlace T).Stands o.tc val now act y →
     (∀ x, (⟨p.root, ps⟩ : RPlace T).Stands o.tc val now act x → x.Apart y) ∧
       ∀ k z, (⟨p.root, ps.take k⟩ : RPlace T).Stands o.tc val now act z → y.clears z
-
-/-- What a range from `lo` up to `hi` of a selection holds below the
-selection's present length, whether `hi` is at or below that length or past it.
-Where a window lost elements since the range was accepted, the range no longer
-meets its bound (`Sel.stepBound`), and these are the elements of it that are
-still there. -/
-def Sel.rangeBelow (tc : TypeCells T) (st : Store) (t : T) (lo hi : Nat) : Sel → Option Sel
-  | .one q => (descriptor st q).bind fun (n, h, c) =>
-      if !tc.segmented t && decide (n ≤ c) then
-        some (.elems q.run (slotPlaces (tc.subscript t) q h c (offsets lo (min hi n))))
-      else none
-  | .elems b es => if b.keyed then none else some (.elems b ((es.drop lo).take (hi - lo)))
-
-/-- A place that ends in a range selects `x` below the present length: the
-steps before the range meet their bounds and shapes (`RPlace.Stands`), and `x`
-is what the range holds there (`Sel.rangeBelow`). -/
-def RPlace.StandsBelow [DecidableEq T] (tc : TypeCells T) (val : Valuation) (st : Store) (act : ActId)
-    (p : RPlace T) (x : Sel) : Prop :=
-  ∃ front t lo hi z, p.steps = front ++ [.range t lo hi] ∧ (⟨p.root, front⟩ : RPlace T).Stands tc val st act z ∧
-    z.rangeBelow tc st t (val lo) (val hi) = some x
 
 /-- What a node's answer that two places of different roots are apart
 (`rowApart`) says of a range whose upper end the window's length may have

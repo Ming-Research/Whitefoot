@@ -460,7 +460,7 @@ example : SamePositions changedKeys offsetsAtEntry leftPath.steps leftPath.steps
     (Query.apart leftPath rightPath).answerHolds (answers true).tc changedKeys enteredStore act0 = true := by
   have keys : KeyVals offsetsAtEntry changedKeys := by
     intro i plain
-    simp only [changedKeys, plain, Bool.false_eq_true, if_false]
+    simp only [changedKeys, plain, Bool.false_eq_true, ite_false]
   exact ⟨CallProof.samePositionsOfKeys keys (by decide +kernel), by decide +kernel⟩
 
 -- Live indices still have to select different slots.

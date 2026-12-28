@@ -24,118 +24,7 @@ variable {T K C P : Type}
 section
 variable {tc : TypeCells T} {v w : Valuation} {s u : Store}
 
-/-! ## A range below the length, read alike in two stores -/
-
-/-- Steps read alike from one selection, the first ending in a range: what
-stands before the range is one selection, and the ends have the same values. -/
-theorem below_alike {many : Bool} {ss us : List (StepR T)} {t : T} {lo hi : Sym} {z y : Sel}
-    (shapes : SameFrom many (ss ++ [.range t lo hi]) us) (vals : SamePositions v w (ss ++ [.range t lo hi]) us)
-    (elems : many = true → ∃ b es, z = .elems b es) (nd : .deref ∉ ss)
-    (hz : z.RootsIn fun R => s.root? R = u.root? R) (h : stepsFrom tc v s z ss = some y) :
-    ∃ us' t' lo' hi', us = us' ++ [.range t' lo' hi'] ∧ us'.length = ss.length ∧ v lo = w lo' ∧ v hi = w hi' ∧
-      (t = t' ∨ ∃ b es, y = .elems b es) ∧ y.RootsIn fun R => s.root? R = u.root? R := by
-  unfold SamePositions at vals
-  induction ss generalizing us z many with
-  | nil =>
-    rw [List.nil_append] at shapes vals
-    obtain rfl : z = y := Option.some.inj h
-    cases us with
-    | nil => cases shapes
-    | cons b us =>
-      obtain ⟨here, after⟩ := shapes
-      cases us with
-      | cons => cases after
-      | nil =>
-        simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at vals
-        cases b with
-        | range t' lo' hi' =>
-          simp only [StepR.syms, List.map_cons, List.map_nil, List.cons.injEq, and_true] at vals
-          refine ⟨[], t', lo', hi', rfl, rfl, vals.1, vals.2, ?_, hz⟩
-          rcases here with shape | ⟨many, _⟩
-          · simp only [StepR.shape, StepR.range.injEq, and_true] at shape
-            exact .inl shape
-          · exact .inr (elems many)
-        | _ =>
-          exfalso
-          rcases here with shape | ⟨_, both⟩
-          · simp only [StepR.shape, reduceCtorEq] at shape
-          · cases both
-  | cons a ss ih =>
-    rw [List.cons_append] at shapes vals
-    cases us with
-    | nil => cases shapes
-    | cons b us =>
-      obtain ⟨here, after⟩ := shapes
-      simp only [List.map_cons, List.cons.injEq] at vals
-      obtain ⟨x, formed, rest⟩ := from_cons h
-      have ne : a ≠ .deref := fun e => nd (e ▸ List.mem_cons_self)
-      obtain ⟨us', t', lo', hi', eq, len, more⟩ := ih after vals.2
-        (fun many => many_elems many (formation_sel formed)) (fun mem => nd (List.mem_cons_of_mem _ mem))
-        (step_roots hz ne (formation_sel formed)) rest
-      exact ⟨b :: us', t', lo', hi', congrArg (b :: ·) eq, congrArg Nat.succ len, more⟩
-
-/-- What a range holds below the length, taken of a selection or of one that
-begins with it, in two stores that agree at its roots. -/
-theorem rangeBelow_alike {y y' x : Sel} {t t' : T} {lo hi : Nat} (same : t = t' ∨ ∃ b es, y = .elems b es)
-    (roots : y.RootsIn fun R => s.root? R = u.root? R) (pre : y.IsPrefix y')
-    (h : y.rangeBelow tc s t lo hi = some x) :
-    ∃ x', y'.rangeBelow tc u t' lo hi = some x' ∧ x.places ⊆ x'.places := by
-  cases y with
-  | one q =>
-    cases y' with
-    | elems => exact pre.elim
-    | one q' =>
-      obtain rfl : q = q' := pre
-      obtain rfl : t = t' := same.resolve_right fun ⟨_, _, e⟩ => by cases e
-      have root := roots.1 q List.mem_cons_self
-      have words : ∀ i, wordAt s q i = wordAt u q i := fun i => by
-        unfold wordAt
-        rw [get_congr (p := q.below [i]) root]
-      have desc : descriptor s q = descriptor u q := by simp only [descriptor, words]
-      refine ⟨x, ?_, fun _ h => h⟩
-      simp only [Sel.rangeBelow] at h ⊢
-      rw [← desc]
-      exact h
-  | elems b es =>
-    cases y' with
-    | one => exact pre.elim
-    | elems b' es' =>
-      obtain ⟨rfl, ⟨rest, rfl⟩, _⟩ := pre
-      simp only [Sel.rangeBelow] at h ⊢
-      split at h
-      · cases h
-      · rename_i plain
-        cases h
-        refine ⟨_, ite_eq_right plain, ?_⟩
-        show (es.drop lo).take (hi - lo) ⊆ ((es ++ rest).drop lo).take (hi - lo)
-        rw [List.drop_append, List.take_append]
-        exact List.subset_append_left _ _
-
-/-! ## Two locations of one root -/
-
 variable [DecidableEq T]
-
-/-- A path that ends in a range past the length holds the same below it, read
-by steps of the same shapes and values in a store that agrees at its root. -/
-theorem standsBelow_alike {a b : ActId} {r r' : SRoot} {ts us : List (StepR T)} {x : Sel}
-    (h : (⟨r, ts⟩ : RPlace T).StandsBelow tc v s a x) (shapes : SameShapes ts us) (vals : SamePositions v w ts us)
-    (root : ∀ z, rootSel s a r = some z → rootSel u b r' = some z ∧ z.RootsIn fun R => s.root? R = u.root? R) :
-    ∃ x', (⟨r', us⟩ : RPlace T).StandsBelow tc w u b x' ∧ x.places ⊆ x'.places := by
-  obtain ⟨front, t, lo, hi, z, eq, hz, cut⟩ := h
-  have eq : ts = front ++ [.range t lo hi] := eq
-  subst eq
-  obtain ⟨nd, y, hy, steps⟩ := steps_of_stands hz
-  obtain ⟨_, agree⟩ := root y hy
-  obtain ⟨us', t', lo', hi', rfl, len, eLo, eHi, same, roots⟩ :=
-    below_alike (from_shapes shapes false) vals (fun no => by cases no) nd agree steps
-  have front_ := shapes_take shapes front.length
-  have vals_ := positions_take vals front.length
-  rw [List.take_left, ← len, List.take_left] at front_ vals_
-  have there := stands_alike hz front_ vals_ root
-  obtain ⟨x', hx', sub⟩ := rangeBelow_alike same roots (Sel.IsPrefix.refl z) cut
-  rw [eLo, eHi] at hx'
-  exact ⟨x', ⟨us', t', lo', hi', z, rfl, there, hx'⟩, sub⟩
-
 variable {val : Valuation} {entry st : Store} {act : ActId} {targets : Nat × String → Option Sel}
   {pr : Query T → Bool}
 
@@ -207,29 +96,6 @@ theorem separated_alone {self : Boundary T K} {o : OverlapAt T} {val : Valuation
 variable {ok : String → Prop} {og o : OverlapAt T} {vg v : Valuation} {S s : Store} {ga a : ActId}
   {tg : Nat × String → Option Sel} {callee : Boundary T K} {ch : String → CodePath}
 
-omit [DecidableEq T] [TypeSys T] in
-theorem extend_root (l : Loc T) (us : List (StepR T)) : (l.extend us).known.root = l.known.root := by
-  cases l <;> rfl
-
-omit [DecidableEq T] [TypeSys T] in
-theorem extend_inj {l : Loc T} {us vs : List (StepR T)} (h : l.extend us = l.extend vs) : us = vs := by
-  have h := congrArg Loc.allSteps h
-  rw [extend_steps, extend_steps] at h
-  exact List.append_cancel_left h
-
-/-- What the callee's path at parameter `x` selects lies among what the
-caller's location `l` does: whole, a range past the length included, and at
-each cut of it. -/
-structure Shown (og : OverlapAt T) (vg : Valuation) (S : Store) (ga : ActId) (tg : Nat × String → Option Sel)
-    (o : OverlapAt T) (v : Valuation) (s : Store) (a : ActId) (x : String) (ts : List (StepR T)) (l : Loc T) : Prop where
-  known : l.known.hasDeref = false
-  target : l.targetHeld og.tc vg S ga tg = true
-  whole : ∀ X, ((⟨.refParam x, ts⟩ : RPlace T).Stands o.tc v s a X ∨
-      (⟨.refParam x, ts⟩ : RPlace T).StandsBelow o.tc v s a X) →
-    ∃ X', (LocStands og.tc vg S ga tg l X' ∨ l.belowLength og.tc vg S ga tg = some X') ∧ X.places ⊆ X'.places
-  parts : ∀ k z, (⟨.refParam x, ts.take k⟩ : RPlace T).Stands o.tc v s a z →
-    ∃ c z', c.CutOf l ∧ LocStands og.tc vg S ga tg c z' ∧ z.storage = z'.storage
-
 /-- The path the call compares for an entry of the callee's row shows what the
 entry's own path selects, and goes on from the argument's location. -/
 theorem Linked.shown {args : List CallArg} (L : Linked ok og vg S ga tg callee args o v s a ch) {e : Entry}
@@ -258,30 +124,7 @@ theorem Linked.shown {args : List CallArg} (L : Linked ok og vg S ga tg callee a
   obtain rfl : l = l₀ := Option.some.inj (hl.symm.trans hl₀)
   obtain rfl : us = us₀ := extend_inj (eq.symm.trans eq₀)
   subst eq
-  refine ⟨⟨extend_known held nd, (ViewsProof.targetHeld_extend l us).trans target, fun X hX => ?_, fun k z hz => ?_⟩,
-    extend_root l us⟩
-  · rcases hX with hX | ⟨front, t, lo, hi, z, eq, hz, cut⟩
-    · obtain ⟨X', held', target', sel', pX⟩ := go ts.length X (by rw [List.take_length]; exact hX)
-      rw [from_length shapes, List.take_length] at held' target' sel'
-      exact ⟨X', .inl ⟨held', target', sel'⟩, pX.places_subset⟩
-    · have eq : ts = front ++ [.range t lo hi] := eq
-      subst eq
-      obtain ⟨z', held', target', sel', pz⟩ := go front.length z (by rw [List.take_left]; exact hz)
-      obtain ⟨nd', y, hy, steps⟩ := steps_of_stands hz
-      obtain rfl : u = y := Option.some.inj (hu.symm.trans hy)
-      have elems : l.endsMany = true → ∃ b es, u = .elems b es := fun many => by
-        obtain ⟨b, es, rfl⟩ := location_many many sel
-        cases u with
-        | one => cases pre
-        | elems b' es' => exact ⟨b', es', rfl⟩
-      obtain ⟨us', t', lo', hi', rfl, len, eLo, eHi, same, rootsz⟩ := below_alike shapes vals elems nd' roots steps
-      obtain ⟨X', hX', sub⟩ := rangeBelow_alike same rootsz pz cut
-      rw [eLo, eHi, L.cells] at hX'
-      rw [← len, List.take_left] at held' target' sel'
-      rw [← extend_append]
-      exact ⟨X', .inr (below_of ⟨held', target', sel'⟩ hX'), sub⟩
-  · obtain ⟨z', held', target', sel', pz⟩ := go k z hz
-    exact ⟨_, z', cut_extend l us k, ⟨held', target', sel'⟩, (prefix_base pz).2⟩
+  exact ⟨shown_along L.cells roots shapes vals nd hu held target sel pre go, extend_root l us⟩
 
 /-- The judgment of the call that began an activation keeps the entries of its
 row at one parameter apart in the store in question. -/
@@ -328,10 +171,10 @@ theorem Linked.ownEntries {self : Boundary T K} {E : Store} {site : CallSite}
       · obtain ⟨ans, yes, judged⟩ := separated_alone sep roots.symm
         exact ⟨ans, yes, .inr judged⟩
     obtain ⟨X', hX', sub⟩ := shown.whole X hX
-    obtain ⟨others, parts⟩ := locations_beside cells held yes judged hX' (sub hp)
+    obtain ⟨others, parts⟩ := locations_beside cells held yes judged hX' (sub.places_subset hp)
     refine ⟨fun Y hY q hq => ?_, fun k z hz => ?_⟩
     · obtain ⟨Y', hY', sub'⟩ := shown'.whole Y hY
-      exact others Y' hY' q (sub' hq)
+      exact others Y' hY' q (sub'.places_subset hq)
     · obtain ⟨c, z', cut, stands, same⟩ := shown'.parts k z hz
       rw [same]
       exact parts c z' cut shown'.known shown'.target stands
@@ -378,7 +221,7 @@ theorem own_transfer {self : Boundary T K} {o₀ : OverlapAt T} {v₀ : Valuatio
     rcases hZ with hZ | hZ
     · exact ⟨Z, .inl (stands_alike hZ shapes vals root), fun _ h => h⟩
     · obtain ⟨Z', hZ', sub⟩ := standsBelow_alike hZ shapes vals root
-      exact ⟨Z', .inr hZ', sub⟩
+      exact ⟨Z', .inr hZ', sub.places_subset⟩
   obtain ⟨X', hX', sub⟩ := whole shapes vals X hX
   obtain ⟨others, parts⟩ :=
     H e.root v' w' xs' ys' ⟨e, he, e', he', rfl, root', hv, hw, no, no', hxs', hys'⟩ write X' hX' p (sub hp)
