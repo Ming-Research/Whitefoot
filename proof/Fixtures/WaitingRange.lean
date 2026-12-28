@@ -111,13 +111,17 @@ private def diagnose : Option (List OwnRejection × List Bool) := do
   let (c, a, node) ← nodeAt? tc L.prog L.pr 0 5
   let val : Valuation := fun i => i.own
   let before := stepStoreBefore L m
-  let rt := stackRootTy L.prog { node := some } st.frames m.store
+  let rt := stackRootTy L.prog { node := some } st.frames
   let acts := nodeAccesses (keyWidths val) c a node.evs
+  let caps := nodeCaptures c val f.act before a node.evs
   return (checkOwnership tc L.pr L.prog, [
     accessesHeld c val m.store before rt f.act evs acts,
     accessesMatch tc val m.store before f.act ctl.pendingDest (RowEvent.accesses evs) acts,
     controlMatches c 0 L.prog { node := some } val a node.evs store f.act ctl,
     stepLeaves c L.prog val m.store f.act before a node store evs ctl,
+    fitsAfter c store f.act a node.evs ctl.pendingDest,
+    refBindsMatch c val m.store store f.act a node.evs evs caps,
+    writesMatchSources (keyWidths val) c before (RowEvent.accesses evs) a node.evs ctl,
     rowSources c L.prog val m.store rt f.act before ⟨a, 0, 0, []⟩ node.evs])
 #eval diagnose
 #eval check 1
