@@ -117,7 +117,7 @@ theorem run_walks (ih : Evaluations F rd A fuel) (name : String) (run : RunBorro
     obtain ⟨_, form, h⟩ := Option.bind_eq_some_iff.1 h
     cases form
     cases h
-    exact ⟨first.append (walks_one (source root path hr)), source⟩
+    exact ⟨first.append (walks_one ⟨source root path hr, trivial⟩), source⟩
   · split at h
     · obtain ⟨_, form, h⟩ := Option.bind_eq_some_iff.1 h
       cases form

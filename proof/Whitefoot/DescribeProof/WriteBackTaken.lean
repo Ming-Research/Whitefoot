@@ -1,0 +1,86 @@
+import Whitefoot.DescribeProof.ResultDeclaration
+import Whitefoot.DescribeProof.WriteBackStore
+
+/-!
+# Taking the write of a returned value (part L8, #2187)
+
+The destination saved by the machine is common to all valuations. For
+each one, separation and the type of the value suffice for a direct
+write. A write through a reference also needs the target's observations
+typed, since the root can be a parameter's referent.
+-/
+
+namespace Kernel.DescribeProof.WriteBack
+
+open FormsProof StateProof StateProof.Extend OwnWriteTyped ResultDeclaration
+
+variable {σ : StateSetting} {st : State σ} {info : CallInfo σ}
+  {a1 a b : ArrivalAt σ} {args : SValuation → Prop} {result : RootEntry σ.toRelSetting}
+  {p : Place} {ver : String} {path : SPath}
+
+theorem direct (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : info.formedIn st = true)
+    (typed : ResultEntry σ info result) (put : a.store.put p (some result.held) = some b.store)
+    (same : a.sameBut b) {root : String} :
+    let S := callContinuation σ st info
+    let d : Act σ := .write root path (.value info.result) ver
+    let prior := FromCall st info a1 a result.held args
+    d.formedIn S = true → d.WritesTyped S →
+    historyAfter S a b p (some result.held) (.write p) = true →
+    (∀ v, prior v → CoversUnder σ S a v →
+      S.formal? root = none ∧ placeUnder σ S v root path = some p ∧ WriteBackApart S v a d) →
+    ActsTaken σ S [d] a b prior (FromAct S d a b prior) := by
+  intro S d prior ok known history resolves
+  apply taken_here
+  intro v hv cov
+  obtain ⟨own, goes, check⟩ := resolves v hv cov
+  obtain ⟨attributed, apart⟩ := check p goes
+  obtain ⟨content, value⟩ := result_value laws wf formed typed hv
+  have gives : WriteGives S (evalAll σ v S) (some result.held) (.value info.result) := ⟨content.symm, rfl⟩
+  have at_ : WrittenAt S v a p (some result.held) d := ⟨goes, gives⟩
+  have well := (callContinuation_wf laws (wellFormed_iff.mp wf) formed).2.wellFormed
+  have stored := write_typed_of_apart laws well (call_rooted laws wf formed) ok cov at_ (r0 := root) rfl
+    (a1 := b) put apart same.1 same.2.1
+    (direct_typed laws well cov own known at_ (by intro eq; cases eq) (by rintro _ eq; cases eq; exact value)
+      put same.2.1)
+  exact ⟨p, some result.held, by simp [formalValid, own], goes, gives, put, same, attributed, apart, stored,
+    history, by simp [leadsAlike, own]⟩
+
+/-- The write uses the single target selected in the returned store.
+When it is a formal, the parameter's own observations are checked at
+their entry positions. -/
+theorem through (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : info.formedIn st = true)
+    (typed : ResultEntry σ info result) (put : a.store.put p (some result.held) = some b.store)
+    (same : a.sameBut b) {ref : String} :
+    let S := callContinuation σ st info
+    let d : Act σ := .through ref path (.value info.result) ver
+    let prior := FromCall st info a1 a result.held args
+    d.formedIn S = true → d.WritesTyped S →
+    historyAfter S a b p (some result.held) (.write p) = true →
+    (∀ v, prior v → CoversUnder σ S a v →
+      WriteBackApart S v a d ∧ referenceValid S a v ref = true ∧ TemporaryResolves σ S v a ref ∧
+      ∃ t, (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [t] ∧
+        throughPlace σ S v a.store ref t path = some p ∧
+        TargetStorage S a v ref t.root ∧ TargetRegions S a t.root) →
+    ActsTaken σ S [d] a b prior (FromAct S d a b prior) := by
+  intro S d prior ok known history resolves
+  apply taken_here
+  intro v hv cov
+  obtain ⟨check, valid, temp, t, only, goes, storage, regions⟩ := resolves v hv cov
+  obtain ⟨attributed, apart⟩ := check t p only goes
+  obtain ⟨content, value⟩ := result_value laws wf formed typed hv
+  have owned : ∃ w, result.held = .owned w := by
+    obtain ⟨_, _, w, eq, _⟩ := typed
+    exact ⟨w, eq⟩
+  have gives : WriteGives S (evalAll σ v S) (some result.held) (.value info.result) := ⟨content.symm, rfl⟩
+  have at_ : WrittenAt S v a p (some result.held) d := ⟨⟨t, only, goes⟩, gives⟩
+  have well := (callContinuation_wf laws (wellFormed_iff.mp wf) formed).2.wellFormed
+  have rooted := call_rooted laws wf formed
+  have stored := write_typed_of_apart laws well rooted ok cov at_ (r0 := t.root) ⟨t, only, rfl⟩
+    (a1 := b) put apart same.1 same.2.1
+    (through_typed laws well cov rooted goes known content.symm value owned storage regions put same.1 same.2.1)
+  have picked := List.mem_filter.mp (only.symm ▸ List.mem_singleton_self t :
+    t ∈ (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)))
+  exact ⟨t, p, some result.held, picked.1, picked.2, only, valid, goes, gives, put, same, attributed,
+    apart, stored, history, temp⟩
+
+end Kernel.DescribeProof.WriteBack

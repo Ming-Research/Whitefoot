@@ -14,7 +14,8 @@ reference into it or to it, replace the array (`set x^ = z;`) and use the refere
 `State.temporariesKept`, which acceptance has (`SymCode.formedAt`), refuses to bind it
 and to take a part or a run of it. Of a write through it `ActTaken` asks that it
 resolves still (`TemporaryResolves`), which fails where `z` has no such element. Each
-use without that write, or before it, is accepted.
+use without that write, or before it, is accepted. What else that condition asks is shown in
+`TemporaryWays.lean`.
 
 Two more checks of acceptance are shown on the same function. Once `x` is given another
 reference, no act writes or refers below `x^` (`State.passedKept`). No act puts a
@@ -27,24 +28,23 @@ open Kernel RelProbe StateProbe StateCounter StatementInstances
 
 /-- Whether a write through a reference is refused for the reference alone: no binding
 holds it, it has a content and refers to a type, and it does not resolve. -/
-def refusesB {σ : StateSetting} (st : State σ) (v : SValuation) (s : Store) (ref : String) : Bool :=
+def refusesB {σ : StateSetting} (st : State σ) (v : SValuation) (a : ArrivalAt σ) (ref : String) : Bool :=
   (st.holdersOf ref).isEmpty && (contentIn (evalAll σ v st) (st.canon ref)).isSome &&
-    ((st.tyOf (st.canon ref)).bind σ.referent).isSome && !resolvesB st v s ref
+    ((st.tyOf (st.canon ref)).bind σ.referent).isSome && !selectsB st v a.store ref
 
-theorem refusesB_sound {σ : StateSetting} {st : State σ} {v : SValuation} {s : Store} {ref : String}
-    (refused : refusesB st v s ref = true) : ¬ TemporaryResolves σ st v s ref := by
+theorem refusesB_sound {σ : StateSetting} {st : State σ} {v : SValuation} {a : ArrivalAt σ} {ref : String}
+    (refused : refusesB st v a ref = true) : ¬ TemporaryResolves σ st v a ref := by
   intro holds
   simp only [refusesB, Bool.and_eq_true, Bool.not_eq_true'] at refused
   obtain ⟨⟨⟨none_, content⟩, type⟩, no⟩ := refused
   obtain ⟨h, content⟩ := Option.isSome_iff_exists.1 content
   obtain ⟨ty, type⟩ := Option.isSome_iff_exists.1 type
   obtain ⟨t, type, referent⟩ := Option.bind_eq_some_iff.1 type
-  obtain ⟨⟨target, one, leads⟩, kept⟩ := holds (List.isEmpty_iff.1 none_) h t ty content type referent
-  have yes : resolvesB st v s ref = true := by
-    unfold resolvesB
+  obtain ⟨target, one, leads, _⟩ := holds (List.isEmpty_iff.1 none_) h t ty content type referent
+  have yes : selectsB st v a.store ref = true := by
+    unfold selectsB
     rw [content, type, Option.bind_some, referent, one]
-    show (_ || (targetAt σ st v s target h ty && decide (InputsKept st target.cond))) = true
-    rw [leads, decide_eq_true (kept target one), Bool.and_true, Bool.or_true]
+    exact leads
   rw [yes] at no
   cases no
 
@@ -149,7 +149,7 @@ None where an act is not taken. -/
 def resolved (again : Bool) (zs : List Int) : Option (Bool × Bool × Bool) :=
   (takeActs (values zs) start (before again zs) entered (values zs)).map fun (a, v) =>
     let st := start.applyAll (before again zs)
-    (referenceValid st a v "b", resolvesB st v a.store "b", refusesB st v a.store "b")
+    (referenceValid st a v "b", selectsB st v a.store "b", refusesB st v a "b")
 
 /-- `set b^ = w;` after them. -/
 def through (again : Bool) (zs : List Int) : Bool :=

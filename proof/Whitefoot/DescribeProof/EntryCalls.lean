@@ -49,30 +49,39 @@ theorem value_side {s v : Tree} (form : valueForm? s = some v) :
     exact ⟨List.mem_of_find?_eq_some form, (Bool.or_eq_true_iff.1 is).imp eq_of_beq eq_of_beq⟩
   · cases form
 
-theorem let_evaluates {s e : Tree} (kind : s.prod = "let_stmt") (h : RowCall s e) :
-    ∃ k ∈ s.kids, letParts.contains k.prod = true ∧ sideExpr k = some e := by
+/-- The child of a `let` statement its row's expression is read from. -/
+theorem let_side {s e : Tree} (kind : s.prod = "let_stmt") (h : RowCall s e) :
+    ∃ k ∈ s.kids, k.prod ≠ "place" ∧ letParts.contains k.prod = true ∧ sideExpr k = some e := by
   cases h with
   | @tuple c _ _ call =>
     have is := found_prod call
-    exact ⟨c, List.mem_of_find?_eq_some call, by rw [is]; decide, by simp [sideExpr, is]⟩
+    exact ⟨c, List.mem_of_find?_eq_some call, by rw [is]; decide, by rw [is]; decide, by simp [sideExpr, is]⟩
   | @value v e _ form expr =>
     obtain ⟨mem, is⟩ := value_side form
-    refine ⟨v, mem, ?_, ?_⟩
+    refine ⟨v, mem, ?_, ?_, ?_⟩
+    · rcases is with is | is <;>
+        · rw [is]
+          decide
     · rcases is with is | is <;>
         · rw [is]
           decide
     · rcases is with is | is <;> simp [sideExpr, is, expr]
   | @bound rhs e _ _ right expr =>
     have is := found_prod right
-    exact ⟨rhs, List.mem_of_find?_eq_some right, by rw [is]; decide, by simp [sideExpr, is, expr]⟩
+    exact ⟨rhs, List.mem_of_find?_eq_some right, by rw [is]; decide, by rw [is]; decide, by simp [sideExpr, is, expr]⟩
   | @passed rhs e _ _ right expr =>
     have is := found_prod right
-    exact ⟨rhs, List.mem_of_find?_eq_some right, by rw [is]; decide, by simp [sideExpr, is, expr]⟩
+    exact ⟨rhs, List.mem_of_find?_eq_some right, by rw [is]; decide, by rw [is]; decide, by simp [sideExpr, is, expr]⟩
   | tested other => rcases other with other | other | other | other <;> simp [kind] at other
   | assigned other => simp [kind] at other
   | given other => simp [kind] at other
   | alone other => simp [kind] at other
   | returned other => simp [kind] at other
+
+theorem let_evaluates {s e : Tree} (kind : s.prod = "let_stmt") (h : RowCall s e) :
+    ∃ k ∈ s.kids, letParts.contains k.prod = true ∧ sideExpr k = some e :=
+  let ⟨k, mem, _, side, is⟩ := let_side kind h
+  ⟨k, mem, side, is⟩
 
 theorem other_evaluates {s e : Tree} (kind : s.prod ≠ "let_stmt") (h : RowCall s e) : otherExpr s = some e := by
   cases h with
@@ -152,18 +161,19 @@ theorem stage_facts {prm : RowParams} {src : Source} {caller : String} {s : Tree
     · cases h
   · cases h
 
-/-- The call an expression of a result list is, is one the return holds of its
-own. -/
-theorem listed_own {scope : List (String × String)} {s e : Tree} {i : Nat} {second : Bool} {ck : List Tree}
+/-- Replacing moved operands keeps the callee and both call markers
+of the original expression at the same list index. -/
+theorem listed_original {scope : List (String × String)} {s e : Tree} {i : Nat} {second : Bool} {ck : List Tree}
     (h : listedExpr scope (s.kids.filter (·.prod == "expr")) i second = some e)
-    (kids : e.kids = [.node "call" ck]) : ∃ ck0, Tree.node "call" ck0 ∈ s.own ∧ SameCall ck ck0 := by
+    (kids : e.kids = [.node "call" ck]) : ∃ x ck0, (s.kids.filter (·.prod == "expr"))[i]? = some x ∧
+      x.kids = [.node "call" ck0] ∧ SameCall ck ck0 ∧ hasLeaf ck "musttail" = hasLeaf ck0 "musttail" := by
   unfold listedExpr at h
   obtain ⟨e0, there, h⟩ := Option.bind_eq_some_iff.1 h
-  obtain ⟨mem, kind⟩ := List.mem_filter.1 (List.mem_of_getElem? there)
+  obtain ⟨_, kind⟩ := List.mem_filter.1 (List.mem_of_getElem? there)
   have kind : e0.prod = "expr" := by simpa using kind
   split at h
   · cases h
-    exact ⟨ck, expr_own mem kind kids, rfl, rfl⟩
+    exact ⟨_, ck, there, kids, ⟨rfl, rfl⟩, rfl⟩
   · rename_i m moved
     split at h
     · have rows : rowExprs (.node "return_stmt" [e0]) = [e0] := by
@@ -179,9 +189,18 @@ theorem listed_own {scope : List (String × String)} {s e : Tree} {i : Nat} {sec
       rw [again] at h
       have is : withOperands e0 ops = e := Option.some.inj h
       rw [← is] at kids
-      obtain ⟨ck0, inner, alike⟩ := operands_call from' kids
-      exact ⟨ck0, expr_own mem kind inner, alike⟩
+      obtain ⟨ck0, inner, alike, tail⟩ := operands_call_marks from' kids
+      exact ⟨_, ck0, there, inner, alike, tail⟩
     · cases h
+
+/-- The call an expression of a result list is, is one the return holds of its
+own. -/
+theorem listed_own {scope : List (String × String)} {s e : Tree} {i : Nat} {second : Bool} {ck : List Tree}
+    (h : listedExpr scope (s.kids.filter (·.prod == "expr")) i second = some e)
+    (kids : e.kids = [.node "call" ck]) : ∃ ck0, Tree.node "call" ck0 ∈ s.own ∧ SameCall ck ck0 := by
+  obtain ⟨x, ck0, there, inner, alike, _⟩ := listed_original h kids
+  obtain ⟨mem, kind⟩ := List.mem_filter.1 (List.mem_of_getElem? there)
+  exact ⟨ck0, expr_own mem (eq_of_beq kind) inner, alike⟩
 
 /-! ## The row at a point -/
 
@@ -270,7 +289,7 @@ theorem sourceRow_fired {act : ActId} (caller : p.caller = none) (fn_ : src.fn? 
     rw [named] at h
     cases c with
     | call entry args dests resume =>
-      obtain ⟨e, listed, enters⟩ := h
+      obtain ⟨e, listed, enters, _⟩ := h
       rw [sc] at listed
       rw [st, named] at stage
       exact ⟨e, enters, .inr ⟨es, i, second, stage, listed⟩⟩
@@ -441,6 +460,33 @@ theorem declared_unmarked {ck : List Tree} (kids : e.kids = [.node "call" ck]) {
   | false => rfl
   | true => simp [declaredCall?, callOf, instanceOf?, kids, mark] at h
 
+/-- The original list element names a declared call even when the row
+uses temporary bindings for moved operands. -/
+theorem listed_declared {scope : List (String × String)} {s : Tree} {i : Nat} {second : Bool}
+    {entry : SourcePt} {dc : DeclaredCall σ}
+    (listed : listedExpr scope (s.kids.filter (·.prod == "expr")) i second = some e)
+    (enters : Enters prm src caller false e entry)
+    (decl : declaredCall? prm sp src caller e = some dc) :
+    ∃ x, (s.kids.filter (·.prod == "expr"))[i]? = some x ∧ (declaredCall? prm sp src caller x).isSome = true := by
+  obtain ⟨ck, kids, spawn, resolved⟩ := enters
+  obtain ⟨x, ck0, there, original, same, tail⟩ := listed_original listed kids
+  refine ⟨x, there, ?_⟩
+  have ordinary := tail.symm.trans (declared_unmarked kids decl)
+  have unmarked := same.1.symm.trans spawn
+  have path : resolveCall prm src (.node "call" ck0) = resolveCall prm src (.node "call" ck) := by
+    simp only [resolveCall, Tree.kids, same.2]
+  have declared := declared_of decl
+  rcases resolved with ⟨n, g, callee, found, _⟩ | ⟨n, t, callee, inst, _⟩
+  · have names : Names prm src caller false e n := ⟨ck, kids, spawn, .inl callee⟩
+    have named : g.name = n := by simpa using List.find?_some found
+    rw [(names_declared names decl).2] at declared
+    simp [declaredCall?, callOf, original, ordinary, unmarked, path, callee, found, named, declared]
+  · have names : Names prm src caller false e t.name :=
+      ⟨ck, kids, spawn, .inr ⟨n, t, callee, inst, rfl⟩⟩
+    have target : instanceAt prm caller (.node "call" ck0) = some t := same.target.symm.trans inst
+    rw [(names_declared names decl).2] at declared
+    simp [declaredCall?, callOf, instanceOf?, original, ordinary, unmarked, path, callee, target, declared]
+
 /-- An expression that starts a call starts one of the function or the instance
 it names. -/
 theorem names_started (names : Names prm src caller marked e name) {callee : String} {as : List (String × Tree)}
@@ -578,7 +624,7 @@ theorem placed_listed (reads : R.Reads src) {p : SourcePt} (caller : p.caller = 
       intro c called
       rw [called] at callEq
       obtain ⟨c', called', infoEq⟩ := Option.map_eq_some_iff.1 callEq
-      rcases sited.1 c' called' with five | ⟨_, dc, making, given⟩
+      rcases sited.1 c' called' with ⟨five, _⟩ | ⟨_, dc, making, given⟩
       · cases five
       · rw [actsEq (by rw [called]; exact Option.some_ne_none _), infoEq] at given
         exact ⟨dc, making, given⟩

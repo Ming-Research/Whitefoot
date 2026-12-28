@@ -24,19 +24,32 @@ open DescribeProof
 /-! ## The roots that leave, one by one -/
 
 /-- Each of these acts lets a binding leave whose end the row has on this way, or
-which the trace refers to nowhere. So all are taken, in the order given. -/
-theorem leaves_chain {σ : StateSetting} {act : ActId} {t : History} {ends : List Root} {hist : Array Event → σ.History}
+of which no valid reference of the activation selects a place. So all are taken, in the
+order given. -/
+theorem leaves_chain_own {σ : StateSetting} {act : ActId} {t : History} {ends : List Root} {hist : Array Event → σ.History}
     (reads : ReadsTrace σ hist) : ∀ (gone : List (Act σ)) {st : State σ} {a : ArrivalAt σ},
     Reader.validAt st act t ends a = true → RefsLast st act t a →
     (∀ x ∈ gone, ∃ root, x = .leave root ∧ a.place root = some (.binding act root) ∧
-      (Root.binding act root ∈ ends ∨ Unreferred t (.binding act root))) →
+      (Root.binding act root ∈ ends ∨ OwnUnselected t act (.binding act root))) →
     ∃ b, LeavesIn act t ends st gone a b
   | [], st, a, valid, _, _ => ⟨a, .nil st a valid⟩
   | x :: gone, st, a, valid, refs, each => by
     obtain ⟨root, rfl, place, known⟩ := each x List.mem_cons_self
-    obtain ⟨h, left, valid', refs'⟩ := leave_step reads valid refs place known
-    obtain ⟨b, rest⟩ := leaves_chain reads gone valid' refs' fun y hy => each y (List.mem_cons_of_mem _ hy)
+    obtain ⟨h, left, valid', refs'⟩ := leave_step_own reads valid refs place known
+    obtain ⟨b, rest⟩ := leaves_chain_own reads gone valid' refs' fun y hy => each y (List.mem_cons_of_mem _ hy)
     exact ⟨b, .cons st root gone a h b valid left rest⟩
+
+/-- `leaves_chain_own` where no valid reference of any activation selects a place of
+the bindings. -/
+theorem leaves_chain {σ : StateSetting} {act : ActId} {t : History} {ends : List Root} {hist : Array Event → σ.History}
+    (reads : ReadsTrace σ hist) (gone : List (Act σ)) {st : State σ} {a : ArrivalAt σ}
+    (valid : Reader.validAt st act t ends a = true) (refs : RefsLast st act t a)
+    (each : ∀ x ∈ gone, ∃ root, x = .leave root ∧ a.place root = some (.binding act root) ∧
+      (Root.binding act root ∈ ends ∨ Unselected t (.binding act root))) :
+    ∃ b, LeavesIn act t ends st gone a b :=
+  leaves_chain_own reads gone valid refs fun x mem =>
+    let ⟨root, eq, place, known⟩ := each x mem
+    ⟨root, eq, place, known.imp_right fun un => un.own⟩
 
 /-! ## The edge -/
 
@@ -140,13 +153,13 @@ theorem going_taken (reads : ReadsTrace (R.setting src) (R.history src)) (record
   have ofGone : ∀ x ∈ (extra ++ roots).map (Act.leave (σ := R.setting src)), ∃ root, x = .leave root ∧
       a.place root = some (.binding f.readAct root) ∧ (Root.binding f.readAct root ∈
         (own ++ roots).map (Root.binding f.readAct) ∨
-          Unreferred (rowTrace m s t events (leftOwed strand.reach (st0.applyAll e.acts) f.readAct c))
+          Unselected (rowTrace m s t events (leftOwed strand.reach (st0.applyAll e.acts) f.readAct c))
             (.binding f.readAct root)) := by
     intro x mem
     obtain ⟨root, hr, rfl⟩ := List.mem_map.1 mem
     refine ⟨root, rfl, (going.places root).trans (reading_place (going.bound root hr)), ?_⟩
     rcases List.mem_append.1 hr with hr | hr
-    · exact .inr (closes.extras root hr)
+    · exact .inr (closes.extras root hr).unselected
     · exact .inl (List.mem_map_of_mem (List.mem_append_right _ hr))
   unfold Reader.EdgeTakenBy
   rw [near, dst, same]

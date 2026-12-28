@@ -127,7 +127,7 @@ theorem table_cases {sig : EntrySig σ} (entry : sp.entry f = some sig) {y : SPt
     (∃ q part, q ∈ fnLoops prm sp src f ∧ fnHeaderPart prm sp src f settled q = some part ∧ (y, i) ∈ part.1) ∨
     (∃ t r, joinedOf prm src f (fnChains prm sp src f) t = some r ∧ r.1 = (y, i)) ∨
     ∃ e ∈ exitEdges prm sp src f,
-      (y = e.callPoint ∧ ∃ acts info after, i = .continuation (SPt.of e.src) acts info after) ∨
+      (y = e.callPoint ∧ ∃ c after, e.call = some c ∧ i = .continuation (SPt.of e.src) e.acts c.info after) ∨
       (tagClass y.tag = 5 ∧ ∃ p acts, i = .step p acts) := by
   rw [buildFn_table prm sp src f settled entry] at mem
   rcases List.mem_append.1 mem with mem | mem
@@ -167,7 +167,7 @@ theorem table_cases {sig : EntrySig σ} (entry : sp.entry f = some sig) {y : SPt
       | some c =>
         simp only [called, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at mem
         rcases mem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-        · exact .inl ⟨rfl, _, _, _, rfl⟩
+        · exact .inl ⟨rfl, c, _, by first | rfl | exact called, rfl⟩
         · exact .inr ⟨tagClass_exit _, _, _, rfl⟩
 
 /-- What a point some edge arrives at past no header is. -/

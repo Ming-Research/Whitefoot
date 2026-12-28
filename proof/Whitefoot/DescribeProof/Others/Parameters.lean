@@ -80,7 +80,7 @@ theorem move_kept {C : Type} [Code C P] {c : C} {new : ActId → Prop} {fs gs : 
   | @inOrder f fs members cells n gs _ all =>
     cases gs with
     | nil => exact .head rfl
-    | cons g gs => exact absurd (all g List.mem_cons_self).2.2 (none_ _)
+    | cons g gs => exact absurd (all g List.mem_cons_self).2.2.1 (none_ _)
   | ret => exact .below _ _
   | tail _ opened => exact absurd opened (none_ _)
 

@@ -20,9 +20,9 @@ theorem referencesSelect_of_halves (targets : SelectedTargetsKept) (sources : Re
   obtain ⟨values, versions, rest⟩ :=
     source s act p a inputs stands st acts pre post transfer state split a1 out taken v hv cover
   have kept := kept s act p a inputs stands st acts pre post transfer state split a1 out taken v hv cover
-  exact ⟨fun ref h t ty content typed referent reads known live =>
-      ⟨values ref h t ty content typed referent reads known live, kept ref⟩,
-    (fun root ver p h t ty mem place valid content typed referent known reads =>
-      ⟨versions root ver p h t ty mem place valid content typed referent known reads, kept ver⟩), rest⟩
+  exact ⟨fun ref h t ty content typed referent known live =>
+      ⟨values ref h t ty content typed referent known live, kept ref⟩,
+    (fun root ver p h t ty mem place valid content typed referent known =>
+      ⟨versions root ver p h t ty mem place valid content typed referent known, kept ver⟩), rest⟩
 
 end Kernel

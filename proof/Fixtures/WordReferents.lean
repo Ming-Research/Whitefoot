@@ -106,7 +106,7 @@ theorem not_to_length {tags : Path → Option Nat} : ¬ TypeLeads σ tags (T.arr
   · cases step with
     | field f i _ found => exact nomatch (show (none : Option (Nat × σ.Ty)) = some (i, mid) from found)
     | payload vn f vs i _ _ found _ _ => exact nomatch (show (none : Option (Nat × σ.Ty)) = some (i, mid) from found)
-    | slot k _ _ =>
+    | slot k _ _ | entry k _ _ =>
       have short := congrArg List.length path
       have two : (σ.toRelSetting.slotPath (T.arr u64) k).length = 2 := rfl
       rw [List.length_append, two] at short
@@ -125,17 +125,17 @@ theorem word_ne_nil {ty : σ.Ty} {w : Owned} {m : String} {z : Path} (word : σ.
 
 /-- The entry with `p` at the length is not one an activation begins with. -/
 theorem not_led : ¬ ArgumentsLed σ sig entered := by
-  rintro ⟨types, _, led⟩
+  rintro ⟨⟨types, _, led⟩, _⟩
   have array := led "r" (T.ref (T.arr u64)) (pl "r") (.ref (pl "obj")) (T.arr u64) (.tail _ (.head _))
     (by decide +kernel) (by decide +kernel) rfl (pl "obj", T.arr u64) (.head _)
   have root : types (pl "obj").root = some (T.arr u64) := by
-    rcases array with ⟨ty, typed, way⟩ | ⟨_, d, el, w, m, z, _, _, word, eq⟩
+    rcases array with ⟨ty, typed, way⟩ | ⟨_, d, el, w, z, _, _, word, eq⟩
     · rcases DescribeProof.ReferencesSelect.leads_first way with ⟨_, same⟩ | ⟨t, u, mid, path, step, _⟩
       · exact typed.trans (congrArg some same)
       · have none_ : t ++ u = [] := Eq.symm path
         exact absurd (List.append_eq_nil_iff.1 none_).1 (DescribeProof.ReferencesSelect.typeStep_ne_nil step)
     · have none_ : d.path ++ z = [] := (congrArg Place.path eq).symm
-      exact absurd (List.append_eq_nil_iff.1 none_).2 (word_ne_nil word)
+      exact absurd (List.append_eq_nil_iff.1 none_).2 (word.elim (fun ⟨_, h⟩ => word_ne_nil h) (nomatch ·))
   rcases led "p" (T.ref u64) (pl "p") (.ref len) u64 (.head _) (by decide +kernel) (by decide +kernel) rfl
     (len, u64) (.head _) with ⟨ty, typed, way⟩ | ⟨unwritten, _⟩
   · have same : ty = T.arr u64 := Option.some.inj (typed.symm.trans root)
@@ -148,5 +148,27 @@ theorem element_led : PlaceLed σ (fun _ => some (T.arr u64)) entered.store ((pl
   have way : TypeLeads σ (tagsAt entered.store ⟨(pl "obj").root, []⟩) (T.arr u64)
       (σ.toRelSetting.slotPath (T.arr u64) 0 ++ []) u64 := .cons _ _ _ _ (.slot 0 u64 rfl) (.nil _ _)
   exact ⟨T.arr u64, rfl, way⟩
+
+/-! ## A run passed for a parameter -/
+
+def runSig : EntrySig σ :=
+  { fn := "f", params := ([("r", T.ref (T.projection u64), true)] : List (String × T × Bool)),
+    ctx := { params := ([("r", T.ref (T.projection u64))] : List (String × T)) },
+    contract := { params := ["r"], result := "result", requires := [], ensures := [] } }
+
+/-- An entry whose parameter was passed the elements `es` of an array. -/
+def passed (es : List Place) : ArrivalAt σ :=
+  let s := storeOf [("r", .range (pl "obj").run es), ("obj", .owned (arrV [1, 2]))]
+  { store := s, entry := s, history := ([rootOf "r"] : List Root), took := fun _ => none,
+    place := fun x => some (if x == "r^" then pl "obj" else pl x) }
+
+/-- The array is no element of a run of its own elements. -/
+theorem whole_not_led : ¬ ArgumentsLed σ runSig (passed [pl "obj"]) := fun led =>
+  absurd (led.2 "r" (T.ref (T.projection u64)) (pl "r") (pl "obj").run [pl "obj"] [] (T.projection u64) (.head _)
+    (by decide +kernel) (by decide +kernel) rfl (pl "obj") (.head _)).2 (by decide +kernel)
+
+-- Each of its slots is one.
+#guard [0, 1].all fun k => (slotUnder σ (T.projection u64) (((pl "obj").below [Layout.slots, k]).path.drop
+  (pl "obj").path.length)).isSome
 
 end WordReferents

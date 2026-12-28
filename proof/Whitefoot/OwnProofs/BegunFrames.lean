@@ -71,7 +71,7 @@ theorem move_within [Code C P] {c : C} {new : ActId → Prop} {gs : List (Frame 
   | inOrder _ all =>
     intro g mem
     rcases List.mem_append.mp mem with member | below
-    · exact (none_ _ (all g member).2.2).elim
+    · exact (none_ _ (all g member).2.2.1).elim
     · rcases List.mem_cons.1 below with rfl | rest
       · exact ⟨_, List.mem_cons_self, rfl⟩
       · exact ⟨g, List.mem_cons_of_mem _ rest, rfl⟩
@@ -255,8 +255,8 @@ theorem begun_outside {now : Prop} (reach : R.ReachedWith K m) (after : R.Reache
   | strand s =>
     obtain ⟨z, eff, raw⟩ := stepBy_next step
     obtain rfl := ReplaySteps.commitOf step raw
-    rcases FrameSteps.step_quiet reach raw a with quiet | ⟨_, _, _, _, _, _, _, run, res, passes, passed⟩ |
-        ⟨y, mem, g, here, eq⟩
+    rcases FrameSteps.step_quiet_running reach raw a with quiet | ⟨_, _, _, _, _, _, _, run, res, passes, passed⟩ |
+        ⟨old, _⟩
     · have none_ := (quiet x).trans (before x)
       rw [show lastBind z.trace (.binding a x) = _ from last] at none_
       cases none_
@@ -270,10 +270,6 @@ theorem begun_outside {now : Prop} (reach : R.ReachedWith K m) (after : R.Reache
         cases targets
       · rw [← support]
         exact outside _ mem ts targets
-    · refine absurd ⟨?_, ?_⟩ new
-      · rw [eq]
-        exact StackOrder.counted reach mem here
-      · rw [eq, ← StackOrder.frameOrigin reach mem g here]
-        exact (FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)).frames y mem g here
+    · exact absurd old new
 
 end Kernel.BegunFrames

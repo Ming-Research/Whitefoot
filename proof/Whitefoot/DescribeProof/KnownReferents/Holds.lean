@@ -178,7 +178,8 @@ theorem Good.whole (S : F.Sound) {st : State σ} (w : WF st) (g : Good F st) {r 
 no reference to one, and lets neither a kept parameter nor a parameter's referent leave. -/
 def Calm (F : Fixes) : Act σ → Prop
   | .constant .. => False
-  | .form _ root .. | .formRange _ _ root .. | .write root .. | .declare _ root .. => ¬ F.Whole root
+  | .formRange _ _ root _ _ sel _ => ¬ F.Whole root ∧ CaptureClear (fun r => ¬ F.Whole r) sel
+  | .form _ root .. | .write root .. | .declare _ root .. => ¬ F.Whole root
   | .atomic root .. => ¬ F.Whole root ∧ ∀ e ∈ F.known, e.1 ≠ root
   | .leave root => ¬ F.passed root ∧ ∀ e ∈ F.known, e.1 ≠ root
   | _ => True

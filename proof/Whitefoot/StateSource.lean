@@ -755,14 +755,6 @@ def knownReference (f : SourceFn) (r : String) : Bool :=
     s.stmt.prod == "atomic_stmt" && (atomicTargets s).any fun (x, _) => binderName x (q ++ [0]) == r
   (atomic && !rebindsRoot f positions r) || (referentPlaceAt f [] r).isSome
 
-/-- The binding a root reached through a reference is the referent of: the
-binding `x` of a root `x^` (`referentName`), a reference parameter or an
-atomic statement's binding, which holds the reference. -/
-def referentBinding (r : String) : Option String :=
-  match r.toList.reverse with
-  | '^' :: rest => some (String.ofList rest.reverse)
-  | _ => none
-
 /-- The bindings whose values an edge from a point releases [STOR-3], by
 their roots: those of the places part L4 gives (`RowParams.release`) that are
 whole bindings. -/
