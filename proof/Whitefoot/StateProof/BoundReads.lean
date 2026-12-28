@@ -280,11 +280,12 @@ theorem parts_typed {v : SValuation} (laws : StateLaws σ) (theory : σ.theorySu
     have inc : ∀ n ∈ s.nodes, n ∈ placed.1.nodes := fun n hn => wp.1.adds.nodes n (sub n hn)
     have same := partEnds_same laws wf.wellFormed wp.2.wellFormed inc node took data
     rcases foldl_addPart_facts ver.1 _ _ hf with prior | ⟨b,hb,_,_,route,body⟩
-    · rw [(foldl_placed_facts ver.1 _ (T, [])).1] at prior
+    · have eqFacts : (verPlaced rem T ver).1.facts = T.facts := (foldl_placed_facts ver.1 _ (T, [])).1
+      rw [eqFacts] at prior
       exact False.elim (new prior)
     have none : b.1.1.route = none := by
       rw [← route]
-      exact Option.isNone_iff_eq_none.mp (Bool.and_eq_true.mp plain).2
+      exact Option.isNone_iff_eq_none.mp (Bool.and_eq_true_iff.mp plain).2
     have bound : b.1 ∈ verBounds σ fork rem ver placed := mem_of_mem_zipIdx (x := b.1) (k := b.2) hb
     obtain ⟨_,ok,_⟩ := selectedPartSup bound mem (by simp [partInput,none])
     rw [body] at eq

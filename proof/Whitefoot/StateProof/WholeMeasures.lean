@@ -82,7 +82,7 @@ private theorem state_supported (facts : fork.facts ⊆ st.facts) (forms : fork.
       · rw [e] at read
         simp [Term.reads,Term.norm,Term.normAt,Term.formedReads] at read
       rw [e] at read
-      exact .inl ⟨g,facts mem,(Bool.and_eq_true.mp plain).2,r,eq,
+      exact .inl ⟨g,facts mem,(Bool.and_eq_true_iff.mp plain).2,r,eq,
         measure_mem (rel_reads (r := r) (b := true) hl q hq read)⟩
   · obtain ⟨c,hc,hf⟩ := List.mem_flatMap.mp hf
     obtain ⟨l,hl,hf⟩ := List.mem_flatMap.mp hf
@@ -196,5 +196,81 @@ theorem form_supported (theory : σ.theorySup = sup σ.toRelSetting)
       cases on
     obtain ⟨_,hs,_⟩ := greatest_ge ok mem
     exact input_supported theory empty hs
+
+private theorem add_supported {T : State σ} (j : String) (n : Nat) (c k : Option Int)
+    (h : c ≠ none ∨ k ≠ none → Supported st f.F) (prior : ∀ p, Demand T p → Demand st p) :
+    let S := match c with
+      | some z => T.addFact s!"{j} bound {n}" [] (.rel (.cmp .le f.F.toTerm (.lit 128 true z))) .join
+      | none => T
+    let U := match k with
+      | some z => S.carry s!"{j} carries {n}" (.cmp .le f.F.toTerm (.lit 128 true z))
+      | none => S
+    ∀ p, Demand U p → Demand st p := by
+  have support : ∀ z, Supported st f.F → ∀ p ∈ (Rel.cmp .le f.F.toTerm (.lit 128 true z)).valueMeasures,
+      Demand st p := by
+    rintro z good ⟨x,m⟩ hp
+    exact good x m (term_reads.mpr (bound_atom hp))
+  dsimp only
+  have extendCarry : ∀ (S : State σ) (z : Int), Supported st f.F →
+      (∀ p, Demand S p → Demand st p) →
+      ∀ p, Demand (S.carry s!"{j} carries {n}" (.cmp .le f.F.toTerm (.lit 128 true z))) p → Demand st p := by
+    intro S z good old
+    unfold State.carry
+    split
+    · exact old
+    rintro p (plain | ⟨d,hd,read⟩)
+    · exact old p (.inl plain)
+    rcases List.mem_append.mp hd with hd | hd
+    · exact old p (.inr ⟨d,hd,read⟩)
+    obtain rfl := List.mem_singleton.mp hd
+    exact support z good p read
+  cases k
+  case some z => apply extendCarry _ z (h (.inr (by simp)))
+  all_goals
+    cases c with
+    | none => exact prior
+    | some z =>
+      unfold State.addFact
+      split
+      · exact prior
+      rintro p (⟨g,hg,plain,r,eq,hm⟩ | old)
+      · rcases List.mem_append.mp hg with hg | hg
+        · exact prior p (.inl ⟨g,hg,plain,r,eq,hm⟩)
+        obtain rfl := List.mem_singleton.mp hg
+        cases eq
+        exact support z (h (.inl (by simp))) p hm
+      · exact prior p (.inr old)
+
+theorem bounds_supported (theory : σ.theorySup = sup σ.toRelSetting)
+    (facts : fork.facts ⊆ st.facts) (forms : fork.carried ⊆ st.carried)
+    {i : Nat} (mem : (i,st) ∈ rem) (j : String) (bs : List Bounded) (barred : List String)
+    (T : State σ) (prior : ∀ p, Demand T p → Demand st p) :
+    ∀ p, Demand (joinBounds σ j fork rem bs barred T) p → Demand st p := by
+  unfold joinBounds
+  dsimp only
+  refine foldl_inv (fun S => ∀ p, Demand S p → Demand st p) _ ?_ T prior
+  rintro S ⟨⟨g,c,k⟩,n⟩ hm old
+  apply add_supported (f := g) j n c k _ old
+  intro active
+  have hit := List.mem_of_getElem? (List.mk_mem_zipIdx_iff_getElem?.mp hm)
+  rcases List.mem_append.mp hit with hit | hit
+  · obtain ⟨a,ha,eq⟩ := List.mem_map.mp hit
+    obtain ⟨inside,on⟩ := List.mem_filter.mp ha
+    have same : a = g := by
+      split at eq
+      · split at eq <;> exact (Prod.mk.inj eq).1
+      · exact (Prod.mk.inj eq).1
+    subst g
+    exact form_supported theory facts forms mem inside (.inl on)
+  · obtain ⟨a,ha,eq⟩ := List.mem_map.mp hit
+    have same := (Prod.mk.inj eq).1
+    subst g
+    refine form_supported theory facts forms mem (List.mem_filter.mp ha).1 (.inr ?_)
+    cases hs : greatestSup σ rem bs a with
+    | some d => exact ⟨d,rfl⟩
+    | none =>
+      rw [hs] at eq
+      cases eq
+      simp at active
 
 end Kernel.StateProof.BoundReads
