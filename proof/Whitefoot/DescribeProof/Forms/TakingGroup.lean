@@ -66,7 +66,10 @@ theorem taking_later {caller k : String} {s : Tree} {phase : Nat}
     · exact .inr (.inr ⟨rfl, by simpa [laterAt] using later⟩)
     all_goals first
       | (cases group; done)
-      | (dsimp only at group; split at group <;> cases group; done)
+      | (change (if (s.prod == "return_stmt" || s.prod == "let_stmt") = true then RowGroup.returning
+            else RowGroup.sharing) = RowGroup.taking at group
+         split at group <;> cases group
+         done)
       | (exfalso; simp [laterAt] at later; done)
 
 /-- The first row of a part move has one edge, to the second row. -/
