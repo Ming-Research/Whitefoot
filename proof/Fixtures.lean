@@ -418,6 +418,8 @@ import Fixtures.JoinInputs
 import Fixtures.TemporaryBases
 import Fixtures.TemporaryReferences
 import Fixtures.RowActsInstances
+import Fixtures.EntriesBorrow
+import Fixtures.NumberChecks
 import Fixtures.ReferenceKeys
 import Fixtures.ClauseReadCounterexamples
 import Fixtures.ClauseReadInstances

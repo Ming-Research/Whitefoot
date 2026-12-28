@@ -1,5 +1,6 @@
 import Fixtures.MapMeasures
 import Fixtures.ChapterSetting
+import Fixtures.NumberChecks
 import Whitefoot.MergedStates
 
 /-!
@@ -55,7 +56,8 @@ private def savedAs {σ : StateSetting} (enter : State σ) (h : HeaderInfo) (v :
       (match g with | .range .. => referent.bind σ.element | _ => referent) q) (r ++ " placed")
 
 /-- What fails of a read of all of `r^`, whose holder is to have `g` and whose
-value is to be `n`. A length is no place a write reaches [TYPE-2]. -/
+value is to be `n`. A length is no place a write reaches [TYPE-2]: it is the number
+`NumberAt` finds, also where the header names it by a cover alone. -/
 private def readAs {σ : StateSetting} (st : State σ) (v : SValuation) (s : Store) (u64 : σ.Ty) (r : String) (g : Held)
     (n : Nat) (readonly : Bool) : List String :=
   let held := st.perform (.read "probe" r [])
@@ -65,7 +67,10 @@ private def readAs {σ : StateSetting} (st : State σ) (v : SValuation) (s : Sto
   | [t] => check (targetAt σ held v s t g u64) (r ++ " target") ++
       check (throughReadPlace σ held v s "probe" t [] == g.targets.bind (·.head?)) (r ++ " address") ++
       check (act.formedIn held && contentIn (evalAll σ v after) (after.canon "probed") == some (number n)) (r ++ " value") ++
-      check (!readonly || (throughPlace σ held v s "probe" t []).isNone) (r ++ " write")
+      check (!readonly || (throughPlace σ held v s "probe" t []).isNone) (r ++ " write") ++
+      check (!readonly || (g.targets.bind (·.head?)).any fun p => (held.rootVer t.root).any fun ver =>
+        NumberChecks.at_ held v s "probe" t [] ver ⟨⟨p.root, p.path.take (p.path.length - 2)⟩, n, g.selectors⟩)
+        (r ++ " number")
   | _ => [r ++ " targets"]
 
 /-! ## Two parameters, of which only the lengths are read
