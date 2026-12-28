@@ -139,7 +139,7 @@ theorem LaunchFactsHoldAt.grounds {r : LaunchReading P Q T} {m₀ : Machine P} {
   obtain ⟨k, k', pair, _⟩ := id compared
   refine ⟨left, right, ⟨r.answers f.point ask p q,
     fun x yes => ⟨yes, fun no => F.answers _ _ _ _ _ _ _ compared x no yes⟩,
-    own7 k k' p q ask l l' pair⟩, ?_⟩
+    (own7 k k' p q ask l l' pair).resolve_left (Bool.eq_false_iff.mp (F.made _ _ _ _ _ _ _ compared))⟩, ?_⟩
   intro answered
   by_cases same :
       comparedPaths (l.mapSyms (r.side p q false)).duringCall (l'.mapSyms (r.side p q true)).duringCall =
