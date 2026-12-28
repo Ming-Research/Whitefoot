@@ -35,7 +35,7 @@ private theorem slot_address {st : State σ} {v : SValuation} {root ver cap ref 
   simp only [rangeAddress, show (st.rangeSource root ref).root = root from rfl,
     show (st.rangeSource root ref).ref = st.canon ref from rfl,
     show (st.rangeSource root ref).projection = some cap from projection,
-    at_, Option.bind_eq_bind, Option.bind_some, saved, held, value]
+    at_, Option.bind_some, saved, held, value]
   simp [RangeSource.address, RangeSource.elementAddress, offset, low, guard, derefStep,
     picked, loc, refers, element, slot, inside]
 
