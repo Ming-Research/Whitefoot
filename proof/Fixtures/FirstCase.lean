@@ -418,7 +418,7 @@ def controlText : Control SourcePt → String
   | .tail e _ _ => s!"tail {reprStr e}"
   | .host _ _ waits _ _ n => s!"host {waits} {reprStr n}"
   | .input _ n => s!"input {reprStr n}"
-  | .endExecution _ _ _ => "endExecution"
+  | .endExecution _ _ _ _ => "endExecution"
 
 /-- Whether two rows begin alike: the same first step on the same place, or
 the same control to the same point. -/

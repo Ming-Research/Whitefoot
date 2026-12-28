@@ -1,0 +1,81 @@
+struct Cell {
+  f: Box<u64>;
+  n: u64;
+}
+
+fn renew(old: Cell) -> result: Cell pure {
+  let made = box_new::<u64>(value: old.n);
+  return Cell(f: move made, n: 1_u64);
+}
+
+fn refresh(cell: &Cell) -> result: unit writes(cell) {
+  let made = box_new::<u64>(value: 1_u64);
+  set cell^ = Cell(f: move made, n: 1_u64);
+  return unit;
+}
+
+interface Stage {
+  fn touch(cell: &Cell) -> result: unit writes(cell);
+}
+
+fn field_after_its_owner_is_assigned(start: Cell, fresh: Cell) -> result: u64 pure {
+  let w = move start;
+  let r = &w.n;
+  let seen = r^;
+  set w = move fresh;
+  return seen;
+}
+
+fn field_after_its_owner_is_updated(start: Cell, fresh: Cell) -> result: u64 pure {
+  let w = move start;
+  let r = &w.n;
+  let seen = r^;
+  set w = renew(old: move w);
+  return seen;
+}
+
+fn field_after_a_call_writes_its_owner(start: Cell, fresh: Cell) -> result: u64 pure {
+  let w = move start;
+  let r = &w.n;
+  let seen = r^;
+  refresh(cell: &w);
+  return seen;
+}
+
+fn field_after_its_owner_is_exchanged_as_the_first_place(start: Cell, fresh: Cell) -> result: u64 pure {
+  let w = move start;
+  let r = &w.n;
+  let seen = r^;
+  let z = move fresh;
+  swap(first: &w, second: &z);
+  return seen;
+}
+
+fn field_after_its_owner_is_exchanged_as_the_second_place(start: Cell, fresh: Cell) -> result: u64 pure {
+  let w = move start;
+  let r = &w.n;
+  let seen = r^;
+  let z = move fresh;
+  swap(first: &z, second: &w);
+  return seen;
+}
+
+fn field_after_an_interface_call_writes_its_owner<interface Stage>(start: Cell, fresh: Cell) -> result: u64 pure {
+  let w = move start;
+  let r = &w.n;
+  let seen = r^;
+  Stage::touch(cell: &w);
+  return seen;
+}
+
+fn field_after_a_function_parameter_writes_its_owner<fn touch(cell: &Cell) -> result: unit writes(cell)>(start: Cell, fresh: Cell) -> result: u64 pure {
+  let w = move start;
+  let r = &w.n;
+  let seen = r^;
+  touch(cell: &w);
+  return seen;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

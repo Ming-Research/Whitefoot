@@ -88,9 +88,9 @@ pub(super) const LOST_HEADER_RELATIONS: &[RepairPair] = &[
         rejected: REJECTED,
         rule: "OP-4",
         sentences: &[
-            "\n  residual: fp < stack^.inner.len\n",
+            "]: UnprovedObligation\n",
             "\n  disposition: Unproved\n",
-            "\n  mechanical_fix: header invariant `fb` (`(fp + 4_u64) <= stack^.inner.len`) was not kept at the join: the path through `touch` at line 15 did not prove `(fp + 4_u64) <= stack^.inner.len`; make that path preserve the relation: where `touch` preserves that measure, state `ensures stack^.inner.len == entry(stack)^.inner.len;` in its contract\n",
+            "\n  mechanical_fix: header invariant `fb` (`fp + 4_u64 <= stack^.inner.len`) was not kept at the join: the path through `touch` at line 15 did not prove `fp + 4_u64 <= stack^.inner.len`; make that path preserve the relation: where `touch` preserves that measure, state `ensures stack^.inner.len == entry(stack)^.inner.len;` in its contract\n",
         ],
         repaired: &[REPAIRED],
     },
@@ -102,10 +102,12 @@ pub(super) const LOST_HEADER_RELATIONS: &[RepairPair] = &[
             "    let value = read_at(stack: stack, fp: fp);\n",
             "    if c == 0_u64 {\n      break;\n    }\n"
         ),
-        rule: "FN-8",
+        rule: "REL-6",
         sentences: &[
-            "\n  instantiated_goal: fp < stack^.inner.len\n",
-            "\n  mechanical_fix: header invariant `fb` (`(fp + 4_u64) <= stack^.inner.len`) was not kept at the join: the path through `touch` at line 15 did not prove `(fp + 4_u64) <= stack^.inner.len`; make that path preserve the relation: where `touch` preserves that measure, state `ensures stack^.inner.len == entry(stack)^.inner.len;` in its contract\n",
+            "]: UndischargedRelation\n",
+            "\n  place: Requirement\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: header invariant `fb` (`fp + 4_u64 <= stack^.inner.len`) was not kept at the join: the path through `touch` at line 15 did not prove `fp + 4_u64 <= stack^.inner.len`; make that path preserve the relation: where `touch` preserves that measure, state `ensures stack^.inner.len == entry(stack)^.inner.len;` in its contract\n",
         ],
         repaired: &[proof_source!(
             " contract {\n  ensures stack^.inner.len == entry(stack)^.inner.len;\n}",
@@ -122,10 +124,12 @@ pub(super) const LOST_HEADER_RELATIONS: &[RepairPair] = &[
             "    invariant bound: fp < stack^.inner.len;\n",
             "    if c == 0_u64 {\n      break;\n    }\n"
         ),
-        rule: "INV-1",
+        rule: "REL-6",
         sentences: &[
-            "\n  name: bound\n",
-            "\n  mechanical_fix: header invariant `fb` (`(fp + 4_u64) <= stack^.inner.len`) was not kept at the join: the path through `touch` at line 15 did not prove `(fp + 4_u64) <= stack^.inner.len`; make that path preserve the relation: where `touch` preserves that measure, state `ensures stack^.inner.len == entry(stack)^.inner.len;` in its contract\n",
+            "]: UndischargedRelation\n",
+            "\n  place: LocalInvariant\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: header invariant `fb` (`fp + 4_u64 <= stack^.inner.len`) was not kept at the join: the path through `touch` at line 15 did not prove `fp + 4_u64 <= stack^.inner.len`; make that path preserve the relation: where `touch` preserves that measure, state `ensures stack^.inner.len == entry(stack)^.inner.len;` in its contract\n",
         ],
         repaired: &[proof_source!(
             " contract {\n  ensures stack^.inner.len == entry(stack)^.inner.len;\n}",
@@ -142,9 +146,12 @@ pub(super) const LOST_HEADER_RELATIONS: &[RepairPair] = &[
             "    break;\n",
             ""
         ),
-        rule: "FN-9",
+        rule: "REL-6",
         sentences: &[
-            "\n  mechanical_fix: header invariant `fb` (`(fp + 4_u64) <= stack^.inner.len`) was not kept at the join: the path through `touch` at line 16 did not prove `(fp + 4_u64) <= stack^.inner.len`; make that path preserve the relation: where `touch` preserves that measure, state `ensures stack^.inner.len == entry(stack)^.inner.len;` in its contract\n",
+            "]: UndischargedRelation\n",
+            "\n  place: Postcondition\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: header invariant `fb` (`fp + 4_u64 <= stack^.inner.len`) was not kept at the join: the path through `touch` at line 16 did not prove `fp + 4_u64 <= stack^.inner.len`; make that path preserve the relation: where `touch` preserves that measure, state `ensures stack^.inner.len == entry(stack)^.inner.len;` in its contract\n",
         ],
         repaired: &[proof_source!(
             " contract {\n  ensures stack^.inner.len == entry(stack)^.inner.len;\n}",
@@ -183,7 +190,7 @@ fn exit_header_explanation_survives_only_while_its_support_does() {
             CompilerLimits::default(),
         )
         .expect_err("the postcondition still lacks the lost length bound");
-        assert_eq!(failure.rule_id(), Some("FN-9"), "{name}: {failure}");
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{name}: {failure}");
         assert_eq!(
             failure.to_string().contains("header invariant `fb`"),
             explains,
@@ -218,7 +225,7 @@ fn exit_header_explanation_requires_a_consistent_proof_of_the_goal() {
             CompilerLimits::default(),
         )
         .expect_err("the header relation gives no bound on c");
-        assert_eq!(failure.rule_id(), Some("FN-9"), "{name}: {failure}");
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{name}: {failure}");
         assert!(
             !failure.to_string().contains("was not kept at the join"),
             "{name}: {failure}",
@@ -246,7 +253,7 @@ fn a_later_write_does_not_reuse_the_old_join_explanation() {
         .expect("source is text")
         .replace(
             "    set stack^.inner[fp]",
-            "    set fp = 0_u64;\n    set stack^.inner[fp]",
+            "    set fp = c;\n    set stack^.inner[fp]",
         );
     let failure = compile(
         &[SourceInput::new("write-after-join.wf", source.as_bytes())],
@@ -263,7 +270,7 @@ fn an_unrelated_write_keeps_the_header_explanation() {
         .expect("source is text")
         .replace(
             "    set stack^.inner[fp]",
-            "    set c = 0_u64;\n    set stack^.inner[fp]",
+            "    set c = fp;\n    set stack^.inner[fp]",
         );
     let failure = compile(
         &[SourceInput::new("unrelated-write.wf", source.as_bytes())],

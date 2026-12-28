@@ -278,7 +278,7 @@ pub(crate) enum Node {
     OverCeiling(Unread),
     /// The integer `constant + sum coefficient * value`, exact whatever its
     /// size: an element's slot in the base of a slice [REF-4], the slot a
-    /// storage row's Result value cell names, or a range clause's subscript.
+    /// storage row's Result value cell names, or a relation's subscript.
     /// It is no value of the program, so nothing is owed for it and no type
     /// bounds it. [`super::State::sum`] alone builds one: its terms are
     /// sorted, none is a sum or an integer constant, and a sum that is one
@@ -286,9 +286,18 @@ pub(crate) enum Node {
     Sum { terms: Vec<(ValueId, Num)>, constant: Num },
     /// An integer constant a storage row's Result value cell names.
     Constant(i128),
+    /// The product of two or more values, one of them a constant expression
+    /// over const generics, exact whatever its size and no value of the
+    /// program, as a sum is none [REL-2]. [`super::State::product`] alone
+    /// builds one: its factors are sorted, and none is a product, an integer
+    /// constant or, but for a product of two sums, a sum.
+    Product(Vec<ValueId>),
     /// The symbolic constant a const generic is at the symbolic instance,
     /// one value at every read of it [MSR-6, REL-2].
     ConstGeneric(DeclarationId),
+    /// The 0 or the 1 of an integer type parameter, that integer whatever type
+    /// the parameter stands for, one value for one parameter [FORM-5].
+    Identity { parameter: DeclarationId, one: bool },
     /// The value of a const expression over const generics, one value for one
     /// expression [CONST-1, MSR-6]; the derivation reads what it computes.
     DerivedConst(DerivedConstId),

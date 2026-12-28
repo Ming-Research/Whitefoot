@@ -55,7 +55,7 @@ made their correction.
 | `memberEnds` | `NonCompletingIteration` | `Control.waits` does not list the step that ends the execution, so `SitesFaithful` lets a permitted member take it; after a member that does not complete it ends an execution that in order never ends | `Control.waits` lists `Control.endExecution`, the end being a waiting host call [HOST-2]; item 494's branch makes the same edit |
 | `lateRelease` | `NonCompletingIteration` as this table proposes to correct it at `laterMemberState` | A later member that received an object's one handle ends it, and the object's state is released, though no strand holds the object and no late member created it | The states compared are those of objects no strand holds, that no late origin created and none of whose handles a late origin ended |
 | `shortOrder` | `PermissionKeepsInOrder` (b), `HostEffectsFollowSharedState` | An order of the inputs with no entry left gives every strand its turn, so an execution may take more ordered effects than the order names; `MemberReordering` exchanges entries and adds none, and under the one-entry order no execution that overlaps nothing takes the first member's host effect | The three simulation statements and the reordering piece take `OrdersCover env m`, which EXEC-7 gives (the inputs of an execution are exactly these orders) and `InputsDetermineContexts` already takes |
-| `terminatedLocal` | `PermissionKeepsInOrder` (b), `SerialMatchesInOrder` (b) | The host terminates the execution once a count of host effects has taken effect, whatever the strands hold; taken, both members of `localWrite` complete and the host terminates before the starter's join, which would drop their activations, while executed in order each member's activation goes at its return, so no final that overlaps nothing holds the same store | The statements that start from an execution of the permitted choice, and the pieces, take `¬ HostTerminated m`; no statement yet says what overlap permission promises of an execution the host terminates, and an observation of part L6 asks part L12's owner for one, with this case and `terminatedHosts` as its witnesses |
+| `terminatedLocal` | `PermissionKeepsInOrder` (b), `SerialMatchesInOrder` (b) | The host terminates the execution once a count of host effects has taken effect, whatever the strands hold; taken, both members of `localWrite` complete and the host terminates before the starter's join, which would drop their activations, while executed in order each member's activation goes at its return, so no final that overlaps nothing holds the same store | The statements that start from an execution of the permitted choice, and the pieces, take `¬ HostTerminated m`; of an execution the host terminated `TerminatedFollowsInOrder` speaks, which compares only the history and the end, and `Fixtures/HostTermination.lean` checks this case and `terminatedHosts` against it (`LEAN-L12/2091.md`) |
 | `terminatedHosts` | `NonCompletingIteration`, `HostEffectsFollowSharedState`, `TakenReordersToSerial` | The termination's count includes the second member's host effect, taken while the first member, which the termination then cuts short, has not taken its own; executed in order the first member executes first, so every execution that overlaps nothing and has ended holds the first member's host event, which no history of the taken execution merged with late host events holds | the same |
 | `divergentCell` | `SerialMatchesInOrder` (b), `HostEffectsFollowSharedState`, `NonCompletingIteration` | A member branches on its cell's value and never returns, so `CellsAccumulate`, which compares runs that return, asks nothing of it; taken, its copy starts at the identity and it makes another host call than in order | The statements take `MemberSite.Contributions`, which compares the two runs alone at every prefix, through `ChoiceFaithful` (section 3) |
 | `copyRead` | `SerialMatchesInOrder` (b), `PermissionKeepsInOrder` (b) | A member reads the reserved name of its copy, a binding that exists only when the site is taken | `CopyNamesApart`, through `ChoiceFaithful` |
@@ -207,14 +207,17 @@ reach every block that uses them.
 
 ## 3. The corrected premises
 
-Block A made these corrections. `StepsFaithful` gathers the six facts an
-execution gives of its own steps (`CoveredIn`, `SitesFaithfulIn`,
-`RowsStayLocalIn`, `HandlesCountedIn` at every machine it passed,
-`FirstFrameTailsIn` and `CopiesUnnamedIn`), and `LEAN-L12.md`'s table of premises lists each premise with the part that gives
-it. Each has a decidable form, now in `proof/Whitefoot/PremiseForms.lean`
-with a soundness lemma in `PremiseFormsProof.lean`, that
-`proof/Fixtures/ConcurrencyPremises.lean` checks true of the accurate scripts
-at every machine an execution passes through, under both choices.
+Block A made these corrections. `StepsFaithful` gathers the seven facts an
+execution gives of its own steps (`CoveredIn`, `PositionReadsApart`,
+`SitesFaithfulIn`, `RowsStayLocalIn`, `HandlesCountedIn` at every machine it
+passed, `FirstFrameTailsIn` and `CopiesUnnamedIn`), and `LEAN-L12.md`'s table
+of premises lists each premise with the part that gives it. Each but
+`PositionReadsApart` has a decidable form, now in
+`proof/Whitefoot/PremiseForms.lean` with a soundness lemma in
+`PremiseFormsProof.lean`, that `proof/Fixtures/ConcurrencyPremises.lean` checks
+true of the accurate scripts at every machine an execution passes through,
+under both choices. `PositionReadsApart` holds of every view there
+(`SitesOf.positionsApart`): the forms' places have no position words.
 
 **The cover is a fact of one execution.** A premise over every execution of
 one choice cannot be discharged by an induction on the length of an
@@ -225,7 +228,9 @@ hand. Its `AccessCovered` also applies to prospective accesses (section 4).
 `OwnRoot` uses the actual root's origin. For a root outside this member,
 the check first excludes every sibling's roots, then looks for a non-private
 view access with sufficient write strength. An unresolved path still
-passes that last path test. A resolved path must cover the concrete place.
+passes that last path test. A resolved path must cover the concrete place,
+or, for a read, one of the words that say where that place is
+(`FootAccess.Covers`, [1920.md](S5-PREMISES/1920.md)).
 
 The view covers program accesses. EXEC-2 also gives the machine a
 separate step to release the object after the last handle ends. STOR-8
@@ -352,7 +357,10 @@ with the second invariant (`Realized.AgreedRun`) at every reached machine,
 and L2's `RowsKeepHandles`, `ExitsWalkTheirType` and `StartsWalkTheirType`.
 A reachable machine there is one with the facts of the machines passed
 (`Realized.Reached`), which `reached_of_realizes` gives together with the count,
-from which functions wait and the fit of the states' contents besides.
+from which functions wait, the fit of the states' contents, that the rows keep
+the types of the handles they hand on (`RowsKeepHandleTypes`) and that no literal
+holds a handle (`literalsWithoutHandles`) besides
+([#1952](LEAN-L4/1952.md)).
 
 **Separation at a certified loop.** Part L10 merged after this note was
 first written (PR693): `SeparationSound` now takes the views and admits the
@@ -377,6 +385,7 @@ that take it are as they were. `SoloAccessesApart.lean` proves what this
 gives of the machine (`SoloAccessesApart`): accesses of two different
 members' runs alone from a taken launch, one of them a write, do not overlap
 where no cell of the site covers both. It takes `SeparationSound`,
+`PositionReadsApart`,
 `ObligationsSound`, `PermittedChoice` and `SitesFaithfulIn`, and no fact of
 a member before either. `Fixtures/SoloMembers.lean` shows, for members apart
 from the machine, that an interleaving then makes no other accesses, so that
@@ -1066,7 +1075,9 @@ has a cell number. The launch fixes its place and every denotation of
 that place. Its concrete cover would put the access under that cell.
 An unresolved access cannot supply that cover. For the ordinary pair
 the two covers descend from disjoint denotations
-(`ov_apart_of_covers` in `OwnProofs/Overlap.lean`).
+(`ov_apart_of_covers` in `OwnProofs/Overlap.lean`), or a read's from a
+word of its place, which the other's written place does not overlap
+(`PositionReadsApart`).
 
 `redirected_away` proves the required exclusion for any operand passed
 through a redirect list containing that cell, provided the original
@@ -2002,7 +2013,7 @@ statement before block A's correction; section 1 gives each correction.
 | `FrozenNeverChanges` | true; proved (#1130) | the instance of `FrozenRootKept`, which `MemberObjectPlaces.lean` proves from its step law: a strand's step changes a frozen root only by the object's death, a creation of an absent object or a claim of a word, and a host step keeps it | nothing | 50, as written |
 | `AtomicExclusive` | true | invariant: a member that has not completed has a starter that is joining it and whose reach it copied; a holder's id prefixes its members' | `ReachableWellFormed` | 500 |
 | `StartedStrandIsolated` | false (`foreignBinding`) | the reference invariant of section 3, which the walk of an ordinary run carries (`Ordinary.logged`) | proved (#830) from its own premises, `StartArgsAreValues` and `RowsStayLocalIn` | 700; the walk was there, and the theorem is about 25 |
-| `PermissionSeparates` | false (`coverGap`, `ownGap`, `copyListed`) | For program accesses, separate own storage by origin, own from non-private storage by the concrete root check, and view places by `SeparationSound` and permission. Accumulating accesses reach private copies. The object release in `frozenMembers` needs the order argument in the next row. | proved (#830) from its own premises, `CopiesUnnamedIn` among them; it takes no open statement | 700; about 1,200 in `LaunchAccesses.lean` and `StepEvents.lean` |
+| `PermissionSeparates` | false (`coverGap`, `ownGap`, `copyListed`) | For program accesses, separate own storage by origin, own from non-private storage by the concrete root check, and view places by `SeparationSound`, `PositionReadsApart` and permission. Accumulating accesses reach private copies. The object release in `frozenMembers` needs the order argument in the next row. | proved (#830) from its own premises, `CopiesUnnamedIn` among them; it takes no open statement | 700; about 1,200 in `LaunchAccesses.lean` and `StepEvents.lean` |
 | `ChapterTwelveRaceFree` | false (the same, `foreignBinding`, handles, `wordWitness`, `wordContext`) | By four statements of one step, two of which rest on three more ([section 7](#the-three-parts-of-race-freedom)). Bindings use isolation, `PermissionSeparates` and the start and join orders. States use `AtomicExclusive` and the order from completion to the next point. For frozen values and words use handle sources, counts and the order from each handle end to the end of life. Word reads and claims also have the shared order and the PAR-1 boundary check. | `HappensBeforeStrict` (proved), `ReachableWellFormed`, L4's two premises | 130 for the composition; about 3,700 for #1931 with its fixtures; the rest a guess: 1,700 to 2,500 for #1949 and #1950, and #1932 |
 | `PermissionKeepsInOrder` | (a) false (`markRelease`, `copyWrite`, `frozenTarget`), (b) false (`hostBetween`, `shortOrder`, `terminatedLocal`, `copyRead`, `copyWrite`, `nestedRelease`, `cutBeforeJoin`) | section 6 | `ReachableWellFormed`; the commuting lemma, which `StepsCommute` also needs | 5,000 with the two below |
 | `HostEffectsFollowSharedState` | false (`shortOrder`, `terminatedHosts`, `divergentCell`) | the same simulation, on every prefix | the same | |
@@ -2443,7 +2454,7 @@ effects. Each premise is to come from:
 | --- | --- | --- |
 | No race in any order of effects | `ChoiceFaithful` | `ChapterTwelveRaceFree`: #831 fixes the statements its proof shares, #1930, #1931, #1932, #1949 and #1950 (delivery #1929) prove them, and #822 joins them |
 | Handles counted | `ChoiceFaithful` | `countHandles` of part L4 (#1798), proved |
-| Steps name places of their frame | `ChoiceFaithful` | `RowsStayLocalIn` from part L4 (#1882) |
+| Steps name places of their frame | `ChoiceFaithful` | `RowsStayLocalIn` from part L4 (#1921) |
 | No shared handle in a frozen or one-word object | `HandleFacts.frozen` | [SHARE-1, TYPE-12]: `frozenHandlesFollow` (#1933), proved from the premises in [`LEAN-L12/1933.md`](LEAN-L12/1933.md) |
 | Each cleanup of a frozen or one-word object ends the handles its value holds (`CleanupOwned`); with the counts, an owed cleanup step is defined (`CleanupPremises.defined`) | `HandleFacts.owed` | the release walk of the object's type [STOR-3], for every such object and every strand: `cleanupHandlesFollow` (#1933), proved from the premises in [`LEAN-L12/1933.md`](LEAN-L12/1933.md) |
 
@@ -2544,8 +2555,9 @@ matter. For one site (`LevelSite.lower`):
   into its cell (`LevelSite.Open`), which `refInCell` shows is a condition.
 
 Seven statements between adjacent levels give the piece
-(`serialMatchesInOrder_of`, `ConcurrencyProof/Serial.lean`); section 7 lists
-them. A step of the level above is matched by one of the level below, except
+(`serialMatchesInOrder_of`, `ConcurrencyProof/Serial.lean`). All seven are
+proved, and with them the piece (`serialMatchesInOrder`,
+`ConcurrencyProof/SerialBackProof.lean`); section 7 lists them. A step of the level above is matched by one of the level below, except
 that a ready join of a differing site is matched by no step, its reduction
 being done below already. The statements name the source below
 (`StepSource.under`): the starter for a member of a differing site, and the same
@@ -2606,11 +2618,11 @@ names and leaves `X` open (section 8).
 | R2b | 1932 | `ConcurrencyProof/StateOrder.lean`, `StateAccesses.lean` | `StatementUsesOrdered`, `StatesOrdered`, both proved. `StateOrder.lean` orders the uses in the statements on one object from what a trace says of them; `StateAccesses.lean` proves that of every execution and says which statement, creation or cleanup each access to a state belongs to | nothing; it uses `strandsOrdered`, `permissionSeparates` and `atomicExclusive`, and `StepUses.lean` for the source of each access; `StatesOrdered` is the first half of `StatementUsesOrdered` (`statesOrdered_of_statementUses`) | the completion and the point of a statement, in `StateAccesses.lean`; the rest in `StepUses.lean` |
 | R2c | 1931 | `ConcurrencyLemmas.lean`, `ConcurrencyProof/HandleOrder.lean`, `HandleWitness.lean`, `HandlePlaces.lean`, `StepHistory.lean`, `StepUses.lean` | the statements `StatementUsesOrdered`, `HandlesMove` and `HoldersKeepOrder`; `HandlesOrdered` and `FrozenWordsOrdered` as `handlesOrdered_of` and `frozenWordsOrdered_of`. `StepUses.lean` gives each use of an object in a step its source | `StatementUsesOrdered`, `HandlesMove`, `HoldersKeepOrder`; `HandlesOrdered` for the second; it uses the first two theorems of R2a | yes, in `StepUses.lean` |
 | R2d | 1949 | `ConcurrencyProof/HandleMoves.lean` | `HandlesMove` | nothing | through `StepWalk.lean` (inferred) |
-| R2e | 1950 | `ConcurrencyProof/HolderOrder.lean` | `HoldersKeepOrder` | `StatementUsesOrdered`, `HandlesMove`; it uses the theorems of R1 and R2a | no (inferred) |
+| R2e | 1950 | `ConcurrencyProof/HolderOrder.lean` | `HoldersKeepOrder`, proved | nothing; it uses the theorems of R1, R2a, R2b and R2d | no (inferred) |
 | E | 1873 | `ConcurrencyLemmas.lean`, `ConcurrencyProof/StrandOrigins.lean`, `StepActs.lean`, `StepCounts.lean`, `StepSquare.lean`, `FrameSample.lean` | `FrameActivationsExist`, `StepCountsFromEvents`, both proved; `StepSquare.commute`; and, in `FrameSample.lean`, two steps built side by side (`Pair`), on which F1 and F3 build, the whole conclusion of `FrameRepeatsFor` for a start, which F3 uses, and, as a trial, that for a share, which F2 deletes where it does not use it | `FrameRepeats`, `EventsStayWithTheirStrand` | yes, once, in `StrandOrigins.lean`, and in `StepCounts.lean` for the ordered effects |
 | X | 832 | `ConcurrencyProof/Exchange.lean`, `IndependentReads.lean`, `StepKeeps.lean`, `WordAccess.lean`, `StepOrders.lean`, `StepCounts.lean` | `OrdersReadBack`, proved; `StepsExchange` and `StepsExchangeDiamond` as `stepsExchange_of` and `stepsExchangeDiamond_of`; the clause of `StepLabel.Independent` on the words a step claims | for the two exchanges alone, `FrameRepeats` and `EventsStayWithTheirStrand`; it uses the theorems of E, I and W and `FrameFromEvents` | yes, in `StepKeeps.lean` for what a strand's record keeps, in `WordAccess.lean` for the accesses at an empty word, and in `StepCounts.lean` for the ordered effects, the split E shares |
 | Y | 778 | set by item #778 | `AlikeRespectsSteps`, `EventsStayWithTheirStrand` | nothing | yes (inferred) |
-| M1 | 833 | `ConcurrencyProof/SerialLevels.lean`, `ConcurrencyProof/Serial.lean` | the relation between adjacent levels, the seven statements [below](#the-seven-parts-of-piece-1), and `SerialMatchesInOrder` (piece 1) from them (`serialMatchesInOrder_of`) | the seven statements | only where a step reads the choice |
+| M1 | 833 | `ConcurrencyProof/SerialLevels.lean`, `ConcurrencyProof/Serial.lean` | the relation between adjacent levels, the seven statements [below](#the-seven-parts-of-piece-1), and `SerialMatchesInOrder` (piece 1) from them (`serialMatchesInOrder_of`); proved outright by `serialMatchesInOrder` in `SerialBackProof.lean` (#1861) | nothing; it uses the theorems of the seven parts | only where a step reads the choice |
 | M2 | 834 | `CleanupTransfers.lean`, `ConcurrencyProof/CleanupSteps.lean`, `ConcurrencyProof/Reorder.lean` | the statements of the three blocks below, each decided on the fixtures; `drainedExchanges_of`; `CleanupPremises.defined`; and `cleanupPremises_of` | the statements of `CleanupTransfers`, for `drainedExchanges_of`; `ChapterTwelveRaceFree`, for `cleanupPremises_of` | no |
 | M2a | 1869 | `CleanupTransfers.lean`, `ConcurrencyProof/CleanupMachines.lean`, `ConcurrencyProof/MemberSteps.lean` | the corrected statements of `CleanupTransfers`, those of its parts and those of a member's step, each decided on the fixtures; `distinct_of_reaches`, `drain_distinct`; `cleanupTransfers_of`, which gives `CleanupTransfers` (#1960); `MemberPair.mayPass` | the statements of M2a1 to M2a4, for `cleanupTransfers_of`; those of M2b1 and M2b2, for `MemberPair.mayPass` | no |
 | M2a1 | 1961 | `ConcurrencyProof/CleanupOrder.lean`, `CleanupReached.lean`, `CleanupSettle.lean`; states in `CleanupMachines.lean` | `CleanupsSettle`, proved, and `CleanupFinishes` from it; `Machine.SameButOwners.drained`; `cleanable_of_reaches` | the invariants, `ReachableWellFormed` | yes, in `CleanupReached.lean`, for what a strand owes |
@@ -2674,8 +2686,8 @@ proposals.
 | `BindingsOrdered` | a step leaves no race on a binding or a named constant | proved. `StrandsOrdered` leaves two cases. A context that separates the strands: `StartedStrandIsolated` puts the binding on one side. Two taken members: `PermissionSeparates`; the exception for an object's release is of no binding. No access writes a constant: `reaches_spares_constants`. |
 | `StatementUsesOrdered` | a step leaves no race on a shared object's state (`StatesOrdered`), and each leading use of the step that made the earlier access happens before the later access | proved. Each access to a state is made by a strand that reaches it, or is the write of its creation, or follows the end of the object's life on its strand (`StateOrder.accesses`). A strand that reaches the state is under the one that holds it with no context between, so each leading use of its step is in that one statement (`reached_in`). Within one statement: `StrandsOrdered` and `PermissionSeparates`. Two statements: a statement takes effect only where no strand holds the object, so the earlier one's `atomicEnd` comes before the later `atomicEffect` (`history`). The creation before a statement's begin, or before the last handle's end, both of earlier steps: the assumed `HandlesInOrder`. The last end of a handle, the end of life and the release: the direct order of the first two, and one strand for the last two. |
 | `HandlesMove` | a handle a step leaves somewhere new was taken elsewhere, or the step creates or shares the object or begins a statement on it; a handle taken and put nowhere is ended; a handle ended or closed was held | [below](#the-proofs-of-the-two-layers-of-the-handle-part) |
-| `HoldersKeepOrder` | the creation of a live object comes before whoever reads a holder of its handle, and each leading use of a step that used the object before whoever takes some holder's handle, or before a handle's end | [below](#the-proofs-of-the-two-layers-of-the-handle-part) |
-| `HandlesOrdered` | a step keeps `HandlesInOrder` | A use of the program reaches the object through a handle the step read or took, or through the strand's statement: `HoldersKeepOrder` puts the creation before it. A handle under a frozen value leads to that value's creation, by induction on `SelectsHandle`. When an object's life ends its count is 0, so no holder is left and `HoldersKeepOrder` puts each leading use before a `handleEnd`, which the direct order puts before the end of life. |
+| `HoldersKeepOrder` | the creation of a live object, where a step made it, comes before whoever reads a holder of its handle, and each leading use of a step that used the object before whoever takes some holder's handle, or before a handle's end | [below](#the-proofs-of-the-two-layers-of-the-handle-part) |
+| `HandlesOrdered` | a step keeps `HandlesInOrder` | An object the start brings was created before every later event (`start_first`). For any other, a use of the program reaches the object through a handle the step read or took, or through the strand's statement: `HoldersKeepOrder` puts the creation before it. A handle under a frozen value leads to that value's creation, by induction on `SelectsHandle`. When an object's life ends its count is 0, so no holder is left and `HoldersKeepOrder` puts each leading use before a `handleEnd`, which the direct order puts before the end of life. |
 | `FrozenWordsOrdered` | a step leaves no race on a frozen object's value or a word | the only write of a frozen value after its creation is its release: the creation and the end of life are ordered with every read by `HandlesOrdered`, and the release follows the end of life on its strand. No read comes between those two: `HandleSources`, in `StepsFaithful`, asks a live object with a positive count at each read. `HandlesInOrder` does not say it (`lateGuardRace`). Two accesses of a word that are both shared effects have the shared order; a word's creation and release are as for a frozen value. |
 
 `StrandTrace.Log` holds at every machine an execution reaches (`logged`), and
@@ -2722,7 +2734,9 @@ and the next statement on the object is ordered after the first alone. The
 form without the restriction is false of `frozenThroughState`
 (`Fixtures/RacePartCases.lean`).
 
-What follows is a proposal for the two open statements; sizes are guesses.
+What follows is the proposal made for the two statements before their proofs;
+sizes are guesses. How the proofs go is in [1949.md](LEAN-L12/1949.md) and
+[1950.md](LEAN-L12/1950.md).
 
 `HandlesMove` (#1949, 900 to 1,300 lines) takes no premise.
 
@@ -2741,7 +2755,10 @@ What follows is a proposal for the two open statements; sizes are guesses.
 `HoldersKeepOrder` (#1950, 800 to 1,200 lines) is an induction on the
 execution. The absence of a race and `HandlesInOrder` at the last machine give
 those of each earlier one. (A) names its half on the creation and (B) its half
-on the uses.
+on the uses. Both speak only of what steps did: a handle the start holds in an
+argument, in the caller's storage or in an object's value was put there by no
+step, and (A) would fail of its object's creation. `HandlePlaces.start_first`
+puts each event of the start before every later one.
 
 - A step that takes or shares a holder and puts one passes on what was settled
   or seen: its uses are one strand's, in one step, and it wrote the new place.
@@ -3356,7 +3373,7 @@ along the run), which `z`'s activation is not. Two accesses that lie outside
 both members' own storage are covered by the views of the two members
 (`ObligationsSound`, taken at the key `JoinAvailable.children` gives, since a
 solo run from the launch does not depend on the key that names its position)
-and kept apart by `SeparationSound` under the site's pair judgment, as
+and kept apart by `SeparationSound` and `PositionReadsApart` under the site's pair judgment, as
 `Ordinary.differentRuns` does for an actual write (`viewsApart`, which
 `SoloAccessesApart.lean` also uses); its `permittedPairs`,
 `differentRoots`, `sameView` and `notOtherRoot` are no longer private for it.
@@ -4259,9 +4276,9 @@ that excludes a waiting step from a member.
 The source-derived code has no member whose first frame is a function body: a
 member's entry is its call statement's row (`memberCallRow`, which gives a
 call), so a callee's transfer is from the callee's frame, ending that frame's
-activation and not the member's. The source rows give no transfer at all yet
-(`Rows.lean`: a `musttail` call waits for the machine's transfer), so the
-hand-written `tailMarkNested` is the positive control: the member calls a
+activation and not the member's. The source rows give that transfer for
+`return musttail f(..)` (`tailRow`, `Rows.lean`). The hand-written
+`tailMarkNested` is the positive control: the member calls a
 function that transfers, the premise holds, and the two choices end alike.
 `tailMark`, `tailNoTouch` and `tailMembers` fail it (`firstFramesHold`) while
 every other premise holds (`proof` run

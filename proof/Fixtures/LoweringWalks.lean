@@ -61,17 +61,38 @@ theorem fin_mapEntry {m bytes : Held} {k : Held → Row Pt} (hk : ∀ h, RowFini
   · exact fin_readKeyBytes _ _ fun _ => hk _
   · exact .outside _
 
+theorem fin_mapEntries {m keys : Held} {k : Held → Row Pt} (hk : ∀ h, RowFinishes Q (k h)) :
+    RowFinishes Q (Row.mapEntries m keys k) := by
+  unfold Row.mapEntries
+  split
+  · refine .read _ _ fun h => ?_
+    cases h with
+    | owned v =>
+      dsimp only
+      split
+      · exact hk _
+      · exact .outside _
+    | _ => exact .outside _
+  · exact .outside _
+
 theorem fin_stepRow {b : Body T} {act : ActId} {sel : Sel} {s : StepR T} {k : Sel → Row Pt}
     (hk : ∀ sel, RowFinishes Q (k sel)) : RowFinishes Q (stepRow b act sel s k) := by
   unfold stepRow
   split <;> first
     | exact hk _
     | exact .outside _
+    | exact fin_withSym fun _ => hk _
     | exact fin_withSym fun _ => fin_withShape fun _ _ => hk _
     | exact fin_withSym fun _ => fin_withSym fun _ => fin_withShape fun _ _ => hk _
     | exact fin_withSym fun _ => fin_withSym fun _ => hk _
     | exact fin_withSym fun _ => fin_withWords _ _ _ fun _ => fin_withShape fun _ _ => hk _
     | exact fin_withSym fun _ => by split <;> first | exact hk _ | exact .outside _
+    | (split
+       · exact .outside _
+       · exact fin_withSym fun _ => fin_withSym fun _ => hk _)
+    | (split
+       · exact hk _
+       · exact .outside _)
     | (split
        · exact .read _ _ fun _ => fin_mapEntry fun _ => by split <;> first | exact hk _ | exact .outside _
        · exact .outside _)
@@ -103,13 +124,23 @@ theorem fin_onePlace {sel : Sel} {k : Place → Row Pt} (hk : ∀ q, RowFinishes
   | one q => exact hk q
   | elems _ _ => exact .outside _
 
+theorem fin_readRow {b : Body T} {act : ActId} {p : RPlace T} {k : Held → Row Pt}
+    (hk : ∀ h, RowFinishes Q (k h)) : RowFinishes Q (readRow b act p k) := by
+  unfold readRow
+  split
+  · exact .read _ _ fun h => by
+      cases h with
+      | range base es ks => exact hk _
+      | _ => exact .outside _
+  · exact fin_resolveRow fun _ => fin_onePlace fun _ => .read _ _ hk
+
 theorem fin_leafRow {b : Body T} {act : ActId} (l : Leaf T) {k : Held → Row Pt}
     (hk : ∀ h, RowFinishes Q (k h)) : RowFinishes Q (leafRow b act l k) := by
   cases l with
   | lit v => exact hk _
   | use p sp =>
     cases sp with
-    | bare => exact fin_resolveRow fun _ => fin_onePlace fun _ => .read _ _ hk
+    | bare => exact fin_readRow hk
     | move => exact fin_resolveRow fun _ => fin_onePlace fun _ => .consume _ _ hk
 
 theorem fin_leavesRow {b : Body T} {act : ActId} :
@@ -130,6 +161,15 @@ theorem fin_writesRow {act : ActId} :
   | [], _, h => h
   | _ :: rest, _, h => .write _ _ _ (fin_writesRow rest _ h)
 
+theorem fin_handlesRow {b : Body T} {act : ActId} :
+    ∀ (ps : List (RPlace T)) (k : List ObjId → Row Pt), (∀ os, RowFinishes Q (k os)) →
+      RowFinishes Q (handlesRow b act ps k)
+  | [], _, hk => hk []
+  | p :: ps, k, hk => fin_resolveRow fun _ => fin_onePlace fun _ => .read _ _ fun _ => by
+      split
+      · exact fin_handlesRow ps _ fun _ => hk _
+      · exact .outside _
+
 /-- An event that is not its node's last finishes only as the row after it
 does. -/
 theorem fin_evRow {c : Ctx T} {b : Body T} {act : ActId} {st : AState T} {k : Nat} {e : Ev T} {next : Row Pt}
@@ -142,8 +182,11 @@ theorem fin_evRow {c : Ctx T} {b : Body T} {act : ActId} {st : AState T} {k : Na
         split <;> first
           | exact .read _ _ fun _ => .write _ _ _ (.write _ _ _ h)
           | exact .write _ _ _ h
+    | exact fin_readRow fun _ => h
     | exact fin_resolveRow fun _ => fin_onePlace fun _ => .read _ _ fun _ => h
     | exact fin_captureRow fun _ _ => .write _ _ _ h
+    | exact fin_captureRow fun _ _ => fin_onePlace fun _ => fin_captureRow fun _ _ => fin_onePlace fun _ =>
+        fin_mapEntries fun _ => .write _ _ _ h
     | (split <;> first
         | exact fin_resolveRow fun _ => fin_onePlace fun _ =>
             fin_resolveRow fun _ => fin_onePlace fun _ =>
@@ -151,7 +194,6 @@ theorem fin_evRow {c : Ctx T} {b : Body T} {act : ActId} {st : AState T} {k : Na
         | exact fin_captureRow fun _ _ => .write _ _ _ h
         | exact .outside _)
     | exact fin_leafRow _ fun _ => fin_writesRow _ _ h
-    | exact fin_argsRow _ _ fun _ => fin_writesRow _ _ h
     | (split <;> first
         | exact fin_resolveRow fun _ => fin_onePlace fun _ => fin_withWords _ _ _ fun _ =>
             .consume _ _ fun _ => .write _ _ _ (.write _ _ _ h)
@@ -175,24 +217,34 @@ def WalkAt (L : Lowered) (fn j : Nat) (c : Control Pt) : Prop :=
   (∀ k w v d n, c = .create k w v d n →
     ∃ (b : Body T) (node : Node T) (x : String) (s : Src T) (t : T),
       L.prog[fn]? = some b ∧ b.nodes[j]? = some node ∧ node.evs.getLast? = some (.share x s t) ∧
-        w = releaseWalk cells t) ∧ StartWalkAgrees cells L.prog (fun p : Pt => some p) c
+        w = releaseWalk cells t) ∧ StartWalkAgrees cells L.prog { node := fun p : Pt => some p } c
+
+/-- A call's control creates nothing and starts nothing. -/
+theorem callControl_plain (L : Lowered) (f : Nat) (hs : List Held) (dest : List Place) (next : Pt) (e : Ev T) :
+    CreatesFrom e (callControl L f hs dest next) ∧
+      StartWalkAgrees cells L.prog (fun p : Pt => some p) (callControl L f hs dest next) := by
+  unfold callControl
+  split
+  · exact ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
+  · dsimp only
+    split <;> exact ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
 
 /-- The row of a node's last event creates only at a `share` event, with the
 derived walk of the type it names. -/
 theorem fin_lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (node : Node T)
     (st : AState T) (rel : List (Place × (Owned → List ObjId))) (ends : List String) (k : Nat) (e : Ev T) :
-    RowFinishes (fun ctl => CreatesFrom e ctl ∧ StartWalkAgrees cells L.prog (fun p : Pt => some p) ctl)
+    RowFinishes (fun ctl => CreatesFrom e ctl ∧ StartWalkAgrees cells L.prog { node := fun p : Pt => some p } ctl)
       (lastRow L c b fn act node st rel ends k e) := by
   unfold lastRow
   dsimp only
   split <;> first
     | exact .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
-    | exact fin_argsRow _ _ fun _ => .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
+    | exact fin_argsRow _ _ fun _ => .finish _ (callControl_plain _ _ _ _ _ _)
     | exact fin_resolveRow fun _ => fin_onePlace fun _ => by
         try dsimp only
         split <;> first
-          | exact .consume _ _ fun _ => fin_argsRow _ _ fun _ => .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
-          | exact .read _ _ fun _ => fin_argsRow _ _ fun _ => .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
+          | exact .consume _ _ fun _ => fin_argsRow _ _ fun _ => .finish _ (callControl_plain _ _ _ _ _ _)
+          | exact .read _ _ fun _ => fin_argsRow _ _ fun _ => .finish _ (callControl_plain _ _ _ _ _ _)
     | exact fin_leavesRow _ _ fun _ => by
         split <;> first
           | exact .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
@@ -203,44 +255,48 @@ theorem fin_lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : Act
        exact fin_leavesRow _ _ fun _ =>
          .finish _ ⟨(by intro _ _ _ _ _ h; cases h), by intro g hg; cases hg; cases dest <;> rfl⟩)
     | exact fin_leavesRow _ _ fun _ => .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
+    | exact .write _ _ _ (.finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩)
     | exact fin_resolveRow fun _ => fin_onePlace fun _ =>
         .read _ _ fun _ => .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
     | exact fin_evRow (.finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩)
-    | (rename_i f n
-       generalize List.range n = l
-       induction l with
-       | nil => exact .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
-       | cons _ _ ih => exact .consume _ _ fun _ => fin_writesRow _ _ ih)
     | exact fin_resolveRow fun _ => fin_onePlace fun _ => .read _ _ fun _ => by
         split <;> first
           | exact .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
           | exact .outside _
-          | (split <;> first
-              | exact .write _ _ _ (.finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩)
-              | exact .outside _)
+    | exact fin_handlesRow _ _ fun _ => by
+        split <;> first
+          | exact fin_writesRow _ _ (.finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩)
+          | exact .outside _
 
 /-- A node's events create only at their last, a `share` event, with the
 derived walk of the type it names. -/
 theorem fin_evsRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (node : Node T)
     (rel : List (Place × (Owned → List ObjId))) (ends : List String) :
     ∀ (k : Nat) (st : AState T) (evs : List (Ev T)),
-      RowFinishes (fun ctl => CreatesLast evs ctl ∧ StartWalkAgrees cells L.prog (fun p : Pt => some p) ctl)
+      RowFinishes (fun ctl => CreatesLast evs ctl ∧ StartWalkAgrees cells L.prog { node := fun p : Pt => some p } ctl)
         (evsRow L c b fn act node rel ends k st evs)
   | _, _, [] => .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
   | i, st, [e] => (fin_lastRow L c b fn act node st rel ends i e).mono fun _ hc =>
       ⟨fun k w v d n h =>
         let ⟨x, s, t, he, hw⟩ := hc.1 k w v d n h
         ⟨x, s, t, by simp [he], hw⟩, hc.2⟩
-  | i, st, e :: e' :: es =>
-    fin_evRow ((fin_evsRow L c b fn act node rel ends (i + 1) (evStep c st e).1 (e' :: es)).mono
-      fun _ hc => ⟨fun k w v d n h =>
-        let ⟨x, s, t, he, hw⟩ := hc.1 k w v d n h
-        ⟨x, s, t, by first | exact he | simpa using he, hw⟩, hc.2⟩)
+  | i, st, e :: e' :: es => by
+    have other : RowFinishes
+        (fun ctl => CreatesLast (e :: e' :: es) ctl ∧ StartWalkAgrees cells L.prog (fun p : Pt => some p) ctl)
+        (evRow c b act st i e (evsRow L c b fn act node rel ends (i + 1) (evStep c st e).1 (e' :: es))) :=
+      fin_evRow ((fin_evsRow L c b fn act node rel ends (i + 1) (evStep c st e).1 (e' :: es)).mono
+        fun _ hc => ⟨fun k w v d n h =>
+          let ⟨x, s, t, he, hw⟩ := hc.1 k w v d n h
+          ⟨x, s, t, by first | exact he | simpa using he, hw⟩, hc.2⟩)
+    unfold evsRow
+    split
+    · exact fin_argsRow _ _ fun _ => .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
+    · exact other
 
 /-- What a creation or start at a node's row carries, from its events' last. -/
 theorem walkAt_of_last (L : Lowered) (fn j : Nat) {b : Body T} {node : Node T}
     (hb : L.prog[fn]? = some b) (hn : b.nodes[j]? = some node) :
-    ∀ ctl, CreatesLast node.evs ctl ∧ StartWalkAgrees cells L.prog (fun p : Pt => some p) ctl →
+    ∀ ctl, CreatesLast node.evs ctl ∧ StartWalkAgrees cells L.prog { node := fun p : Pt => some p } ctl →
       WalkAt L fn j ctl :=
   fun _ hc => ⟨fun k w v d n h =>
     let ⟨x, s, t, he, hw⟩ := hc.1 k w v d n h
@@ -270,7 +326,7 @@ theorem lowering_walkAt (L : Lowered) (hL : L.patch = []) (pt : Pt) (act : ActId
 /-- The lowering, with no row patched, carries at every creation the derived
 walk of the type its node's sharing names. -/
 theorem lowering_creationsWalkTheirType (L : Lowered) (hL : L.patch = []) (env : Env) :
-    CreationsWalkTheirType L env cells L.prog (fun p => some p) := by
+    CreationsWalkTheirType L env cells L.prog { node := fun p => some p } := by
   intro m s st f store evs k w v d n _ hx
   obtain ⟨b, node, x, src, t, hb, hn, he, hw⟩ :=
     (own_execRow_finishes st.reach (lowering_walkAt L hL f.point f.act) hx).1 k w v d n rfl

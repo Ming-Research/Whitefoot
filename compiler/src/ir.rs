@@ -646,9 +646,9 @@ pub enum IrConversionMode {
     Checked,
     Defined,
     Wrap,
-    /// Total rounding into a float destination [OP-6]. It shares the exact
+    /// Total rounding into a float destination [OP-17]. It shares the exact
     /// conversion's instruction sequence, which rounds to nearest, ties to
-    /// even, in the default floating-point environment [OP-8].
+    /// even, in the default floating-point environment [OP-17].
     Nearest,
 }
 
@@ -695,6 +695,9 @@ pub enum IrGlobalValue {
     /// One struct-typed rodata constant [CONST-2 candidate]: complete field
     /// values in declared order.
     Struct(Vec<IrGlobalValue>),
+    /// One enum-typed constant [CONST-2]: the tag of its variant and that
+    /// variant's complete payload in declared order.
+    Enum { tag: u32, fields: Vec<IrGlobalValue> },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -808,7 +811,7 @@ pub enum IrMeasure {
 
 impl IrMeasure {
     /// A declared [PRE-1, MSR-1] measure fixed by the source type.
-    /// Its readonly reference may share immutable target storage [STOR-7].
+    /// Its readonly reference may share immutable target storage [EXEC-1].
     pub(crate) const fn type_constant(self, ty: IrType) -> Option<u64> {
         match (self, ty) {
             (Self::Length, IrType::Array { length, .. }) => Some(length),
@@ -823,7 +826,7 @@ impl IrMeasure {
         }
     }
 
-    /// The actual descriptor word of a declared [PRE-1, MSR-2] measure.
+    /// The actual descriptor word of a declared [PRE-1, STATE-1] measure.
     /// Type-constant fields use immutable target storage instead, and
     /// [MSR-1] derived observations never name addressable descriptor storage.
     pub(crate) const fn descriptor_field(self, ty: IrType) -> Option<u32> {
@@ -880,7 +883,7 @@ impl IrBoundary {
 pub enum IrPlaceStep {
     /// A field of directly stored nominal content.
     Field { nominal: IrNominalId, field: u32 },
-    /// A declared readonly [PRE-1, MSR-2] field, using immutable target
+    /// A declared readonly [PRE-1, STATE-1] field, using immutable target
     /// storage when its value is fixed by the source type.
     Measure { measure: IrMeasure },
     /// The allocation payload reached through a stored Box owner slot.
@@ -1199,7 +1202,7 @@ pub enum IrOperation {
     /// pages are kept, and nothing is allocated. An element type whose release
     /// action is empty visits no element, so the operation is the boundary
     /// store alone; an already empty window, the shared empty header among
-    /// them [STOR-1], is not written at all.
+    /// them [TYPE-12], is not written at all.
     RunClear {
         run: IrValueId,
     },
@@ -1367,11 +1370,6 @@ pub enum IrOperation {
     SharedFree {
         object: IrValueId,
     },
-    /// Native snapshot signal preparation before any atomic acquisition.
-    /// Erased when the composition uses no snapshot export.
-    SnapshotAtomicBegin,
-    /// Activates prepared captures after all atomic targets are released.
-    SnapshotAtomicEnd,
     /// [SHARE-2, SHARE-3] waits until this context holds the object alone.
     /// Defines `Unit`.
     SharedAcquire {
@@ -1399,13 +1397,6 @@ pub enum IrOperation {
     SharedUnlock {
         object: IrValueId,
         wrote: bool,
-    },
-    /// [SHARE-1] a new shared map object of `nominal`, whose entries are
-    /// `Option<V>`, sized for `capacity` keys and holding none. Defines its
-    /// owned `Shared<ConcurrentHashMap<V>>` handle.
-    ConcurrentHashMapNew {
-        nominal: IrNominalId,
-        capacity: IrValueId,
     },
     /// Fills target `index` of a type group's record: its object, its
     /// table hold when it is a map, and whether the statement's block or
@@ -1470,12 +1461,6 @@ pub enum IrOperation {
         count: IrValueId,
         limit: IrValueId,
         set: IrValueId,
-    },
-    /// [SHARE-1] makes every entry of the table `table` `None`; the values
-    /// they held are released once the statement holding the table gives
-    /// its hold up. Defines `Unit`.
-    ConcurrentHashMapClear {
-        table: IrValueId,
     },
     /// [SHARE-3] locks the entry under the bytes the range `key` names in the
     /// table `table`, creating it holding `None` when absent only if `inserts`, and keeps the
@@ -1582,14 +1567,6 @@ pub enum IrOperation {
         write: bool,
         element: IrElement,
     },
-    /// The entries a statement's header takes under the key set `set`
-    /// addresses, whose keys are the only ones its hold `hold` is given: its
-    /// first key is at position 0. Defines an [`IrType::EntriesReference`].
-    EntriesOfHold {
-        hold: IrRecord,
-        set: IrValueId,
-        element: IrElement,
-    },
     /// [OP-4] the address of entry `offset`, below their count, of
     /// `entries`.
     EntriesSlot {
@@ -1610,19 +1587,6 @@ pub enum IrOperation {
         record: IrRecord,
         table: IrValueId,
     },
-    /// Adds the key the range `key` names to a hold. Defines its position in
-    /// the hold, a `u64`.
-    TableHoldKey {
-        record: IrRecord,
-        key: IrValueId,
-    },
-    /// Adds every key of the key set `set` addresses to a hold, in the set's
-    /// order. Defines the position of the set's first key, a `u64`; key i is
-    /// at that position plus i.
-    TableHoldKeys {
-        record: IrRecord,
-        set: IrValueId,
-    },
     /// Makes a hold's take hold the table whole. Defines `Unit`.
     TableHoldWhole {
         record: IrRecord,
@@ -1634,13 +1598,6 @@ pub enum IrOperation {
     TableHoldTake {
         record: IrRecord,
         first: bool,
-    },
-    /// The address of the entry added at `position` to the taken hold
-    /// `record`, an `Option<V>` of the table nominal `nominal`.
-    TableHoldSlot {
-        nominal: IrNominalId,
-        record: IrRecord,
-        position: IrValueId,
     },
     /// [SHARE-3] gives up a hold, each entry kept when it holds `Some` and
     /// removed when it holds `None`. It wakes the guards on the map exactly
@@ -1873,13 +1830,10 @@ impl IrOperation {
             | Self::SharedRetain { .. }
             | Self::SharedCountOut { .. }
             | Self::SharedFree { .. }
-            | Self::SnapshotAtomicBegin
-            | Self::SnapshotAtomicEnd
             | Self::SharedAcquire { .. }
             | Self::SharedTake { .. }
             | Self::SharedWatch { .. }
             | Self::SharedUnlock { .. }
-            | Self::ConcurrentHashMapNew { .. }
             | Self::AtomicGroupTarget { .. }
             | Self::AtomicGroupTake { .. }
             | Self::AtomicGroupAcquire { .. }
@@ -1889,7 +1843,6 @@ impl IrOperation {
             | Self::ConcurrentHashMapSwap { .. }
             | Self::ConcurrentHashMapScan { .. }
             | Self::ConcurrentHashMapScanWithin { .. }
-            | Self::ConcurrentHashMapClear { .. }
             | Self::TableLockEntry { .. }
             | Self::TableEntrySlot { .. }
             | Self::TableUnlockEntry { .. }
@@ -1904,16 +1857,12 @@ impl IrOperation {
             | Self::StatementEnd { .. }
             | Self::TableHeldEntry { .. }
             | Self::TableHeldEntries { .. }
-            | Self::EntriesOfHold { .. }
             | Self::EntriesSlot { .. }
             | Self::EntriesCount { .. }
             | Self::EntriesSet { .. }
             | Self::TableHoldBegin { .. }
-            | Self::TableHoldKey { .. }
-            | Self::TableHoldKeys { .. }
             | Self::TableHoldWhole { .. }
             | Self::TableHoldTake { .. }
-            | Self::TableHoldSlot { .. }
             | Self::TableHoldRelease { .. }
             | Self::KeySetNew { .. }
             | Self::KeySetInsert { .. }
@@ -2573,7 +2522,7 @@ pub struct IrProgram {
     pub(crate) actualization: Vec<String>,
     pub(crate) sequential_compute_refusal: bool,
     pub(crate) recursion_budget: Option<RecursionBudget>,
-    /// Whether maps are ordinary values, as under the draft's rules.
+    /// Whether the program holds a map.
     pub(crate) map_values: bool,
     /// Construction work is not recoverable from final IR after a refusal.
     #[cfg(test)]
@@ -2588,7 +2537,7 @@ impl IrProgram {
         self.recursion_budget
     }
 
-    /// Whether maps are ordinary values, as under the draft's rules.
+    /// Whether the program holds a map.
     pub(crate) const fn map_values(&self) -> bool {
         self.map_values
     }

@@ -33,12 +33,15 @@ fn starts_segment(line: &[u8], graph: bool) -> bool {
         &[Production::Item]
     };
     productions.iter().any(|production| {
-        grammar_prefixes(production.root(), false).any(|row| {
+        let mut words = grammar_prefixes(production.root(), false);
+        words.any(|row| {
             row[0].is_some_and(|atom| match atom.predicate() {
                 LookaheadPredicate::Terminal(TerminalPredicate::Fixed(terminal)) => {
                     word == terminal.spelling_bytes()
                 }
-                LookaheadPredicate::Terminal(TerminalPredicate::Identifier) => is_identifier(word),
+                LookaheadPredicate::Terminal(TerminalPredicate::Identifier) => {
+                    is_identifier(word)
+                }
                 _ => false,
             })
         })
@@ -104,8 +107,9 @@ pub(super) fn check(
                 file.display_path(),
                 &file.bytes()[range.clone()],
             );
-            let segment = SourceBundle::with_limits(&[input], limits.source)
-                .map_err(CompilationFailure::source_envelope)?;
+            let segment =
+                SourceBundle::with_limits(&[input], limits.source)
+                    .map_err(CompilationFailure::source_envelope)?;
             if let Err(mut failure) = derive_syntax(&segment, limits, graph, graph) {
                 if failure.kind() != CompilationFailureKind::Source {
                     return Err(failure);
@@ -318,26 +322,53 @@ mod tests {
                 starts_segment(format!("{keyword} ").as_bytes(), false),
                 "{keyword}"
             );
-            assert!(!starts_segment(format!(" {keyword} ").as_bytes(), false));
-            assert!(!starts_segment(format!("{keyword}_extra ").as_bytes(), false));
+            assert!(!starts_segment(
+                format!(" {keyword} ").as_bytes(),
+                false
+            ));
+            assert!(!starts_segment(
+                format!("{keyword}_extra ").as_bytes(),
+                false
+            ));
         }
         for text in ["doc ", "return ", "let ", "entry ", "package ", "fn0 "] {
-            assert!(!starts_segment(text.as_bytes(), false), "{text}");
+            assert!(
+                !starts_segment(text.as_bytes(), false),
+                "{text}"
+            );
         }
     }
 
     #[test]
     fn prefix_empty_source_and_unfinished_quotes_keep_raw_boundaries() {
         assert_eq!(ranges(b"", false), vec![0..0]);
-        assert_eq!(ranges(b"\nfn a\nfn b\n", false), vec![0..1, 1..6, 6..11]);
-        assert_eq!(ranges(b"doc \"unfinished\nfn b\n", false), vec![0..16, 16..21]);
-        assert_eq!(ranges(b"fn a\n  fn b\nfn c", false), vec![0..12, 12..16]);
+        assert_eq!(
+            ranges(b"\nfn a\nfn b\n", false),
+            vec![0..1, 1..6, 6..11]
+        );
+        assert_eq!(
+            ranges(b"doc \"unfinished\nfn b\n", false),
+            vec![0..16, 16..21]
+        );
+        assert_eq!(
+            ranges(b"fn a\n  fn b\nfn c", false),
+            vec![0..12, 12..16]
+        );
     }
 
     #[test]
     fn graph_boundaries_use_identifier_membership_and_row_keywords() {
-        for text in ["package x", "entry run", "pkg:", "std::io:", "other::child:"] {
-            assert!(starts_segment(text.as_bytes(), true), "{text}");
+        for text in [
+            "package x",
+            "entry run",
+            "pkg:",
+            "std::io:",
+            "other::child:",
+        ] {
+            assert!(
+                starts_segment(text.as_bytes(), true),
+                "{text}"
+            );
         }
         for text in [" fn", "fn", "Upper", "0_name", "pkg_extra:"] {
             assert_eq!(
@@ -347,7 +378,10 @@ mod tests {
             );
         }
         assert_eq!(
-            ranges(b"pkg: []; other: [];\nentry run = pkg;\n", true),
+            ranges(
+                b"pkg: []; other: [];\nentry run = pkg;\n",
+                true
+            ),
             vec![0..20, 20..37]
         );
     }

@@ -168,7 +168,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn float_bound_rejects_a_non_float_explicit_argument_under_fn3() {
+fn float_bound_rejects_a_non_float_explicit_argument_under_fn2() {
     let source = br#"fn identity<T: Float>(value: T) -> result: T pure {
   return value;
 }
@@ -178,7 +178,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(source, SemanticRule::Fn3, |kind| {
+    assert_rule_kind(source, SemanticRule::Fn2, |kind| {
         matches!(kind, SemanticIssueKind::TypeMismatch { .. })
     });
 }
@@ -219,7 +219,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 #[test]
 fn unused_generic_exact_conversion_requires_the_complete_bound_domain() {
-    // Numeric generics now have ordinary OP-6 obligations. A safe concrete
+    // Numeric generics now have ordinary OP-17 obligations. A safe concrete
     // call cannot authorize the unused or canonical symbolic body's cast.
     for call in ["", "  let result = convert::<u8>(value: 7_u8);\n"] {
         let source = format!(
@@ -232,10 +232,10 @@ fn main() -> status: std::process::ExitStatus pure {{
 }}
 "
         );
-        assert_rule_kind(source.as_bytes(), SemanticRule::Op6, |kind| {
+        assert_rule_kind(source.as_bytes(), SemanticRule::Op17, |kind| {
             matches!(
                 kind,
-                SemanticIssueKind::UndischargedConversionDomainObligation { .. }
+                SemanticIssueKind::UnprovedObligation { .. }
             )
         });
     }
@@ -410,11 +410,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(exact, SemanticRule::Op6, |kind| {
+    assert_rule_kind(exact, SemanticRule::Op17, |kind| {
         matches!(
             kind,
-            SemanticIssueKind::UndischargedConversionDomainObligation {
-                disposition: crate::StaticObligationDisposition::Unproved,
+            SemanticIssueKind::UnprovedObligation {
+                disposition: crate::DerivedDisposition::Unproved,
                 ..
             }
         )
@@ -429,10 +429,10 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(positive_requirement, SemanticRule::Op6, |kind| {
+    assert_rule_kind(positive_requirement, SemanticRule::Op17, |kind| {
         matches!(
             kind,
-            SemanticIssueKind::UndischargedConversionDomainObligation { .. }
+            SemanticIssueKind::UnprovedObligation { .. }
         )
     });
     let negative_requirement = br#"fn require_inexact<D: Float>() -> result: unit pure contract {
@@ -450,8 +450,8 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(negative_requirement, SemanticRule::Fn8, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedCallRequirement { .. })
+    assert_rule_kind(negative_requirement, SemanticRule::Rel6, |kind| {
+        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
     });
 }
 
@@ -472,10 +472,10 @@ fn main() -> status: std::process::ExitStatus pure {{
 }}
 "
         );
-        assert_rule_kind(source.as_bytes(), SemanticRule::Op6, |kind| {
+        assert_rule_kind(source.as_bytes(), SemanticRule::Op17, |kind| {
             matches!(
                 kind,
-                SemanticIssueKind::UndischargedConversionDomainObligation { residual, .. }
+                SemanticIssueKind::UnprovedObligation { obligation: residual, .. }
                     if residual == "cvt.defined::<S, D>(value)"
             )
         });
@@ -495,7 +495,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     assert_rule(
         source,
-        SemanticRule::Op1,
+        SemanticRule::Op7,
         SemanticIssueKind::invalid_operation(),
     );
 }
@@ -541,8 +541,8 @@ fn main() -> status: std::process::ExitStatus pure {
     let out_of_range = std::str::from_utf8(source)
         .unwrap()
         .replace("forward::<7>", "forward::<256>");
-    assert_rule_kind(out_of_range.as_bytes(), SemanticRule::Fn8, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedCallRequirement(_))
+    assert_rule_kind(out_of_range.as_bytes(), SemanticRule::Rel6, |kind| {
+        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
     });
 }
 
@@ -593,17 +593,18 @@ fn main() -> status: std::process::ExitStatus pure {{
 }}
 "
         );
-        assert_rule(
-            source.as_bytes(),
-            SemanticRule::Fn8,
-            SemanticIssueKind::InvalidRequires,
-        );
+        assert_rule_kind(source.as_bytes(), SemanticRule::Rel5, |kind| {
+            matches!(
+                kind,
+                SemanticIssueKind::RelationNotFormed { reason: crate::RelationRefusal::NotAValue, .. }
+            )
+        });
     }
 }
 
 #[test]
-fn conversion_defined_does_not_extend_the_postcondition_relation_fragment() {
-    let source = br#"fn invalid<T: Float>(value: T) -> result: u8 pure contract {
+fn a_postcondition_states_a_conversions_domain() {
+    let source = br#"fn stated<T: Float>(value: T) -> result: u8 pure contract {
   ensures cvt.defined::<T, T>(value);
 } {
   return 0_u8;
@@ -613,15 +614,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule(
-        source,
-        SemanticRule::Fn9,
-        SemanticIssueKind::InvalidPostconditionRelation,
-    );
+    super::assert_accepts(source);
 }
 
 #[test]
-fn int_bound_rejects_a_non_integer_explicit_argument_under_fn3() {
+fn int_bound_rejects_a_non_integer_explicit_argument_under_fn2() {
     let source = br#"fn identity<T: Int>(value: T) -> result: T pure {
   return value;
 }
@@ -632,7 +629,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(source, SemanticRule::Fn3, |kind| {
+    assert_rule_kind(source, SemanticRule::Fn2, |kind| {
         matches!(kind, SemanticIssueKind::TypeMismatch { .. })
     });
 }
@@ -876,7 +873,7 @@ fn main() -> status: std::process::ExitStatus pure {
     });
 }
 
-/// [FN-9] symbolic validation of a generic body analyzes the callees whose
+/// [REL-3] symbolic validation of a generic body analyzes the callees whose
 /// summaries it reads, transitively: `seven`'s postcondition is proved only
 /// through `base`'s, and the generic body's subtraction is proved only
 /// through `seven`'s. `noise` publishes no summary, which the verdict does
@@ -919,7 +916,7 @@ fn main() -> status: std::process::ExitStatus pure {
     });
 }
 
-/// [FN-2, FN-9] `seven_of::<T>` inside `pick` renames `seven_of`'s own
+/// [FN-2, REL-3] `seven_of::<T>` inside `pick` renames `seven_of`'s own
 /// symbolic instance, so its body is not checked again: it takes that
 /// instance's outcomes, and its published summary is what proves the generic
 /// caller's subtraction.
@@ -1126,7 +1123,7 @@ fn the_canonical_generic_body_still_rejects_copy_moves_and_repeated_consumes() {
         let source = format!(
             "fn invalid<{parameters}>(value: {value_type}) -> result: {value_type} pure {{\n  return move value;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
         );
-        assert_rule_kind(source.as_bytes(), SemanticRule::Own1, |kind| {
+        assert_rule_kind(source.as_bytes(), SemanticRule::Own16, |kind| {
             matches!(kind, SemanticIssueKind::MoveOfCopy { .. })
         });
     }
@@ -1144,7 +1141,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(source, SemanticRule::Own1, |kind| {
+    assert_rule_kind(source, SemanticRule::Own17, |kind| {
         matches!(kind, SemanticIssueKind::UseAfterMove { .. })
     });
 }
@@ -1219,7 +1216,7 @@ const CONST_GENERIC_INTEGER_DOMAINS: [(&str, i128, i128); 8] = [
     ("i64", -9_223_372_036_854_775_808, 9_223_372_036_854_775_807),
 ];
 
-/// [ENT-2, MSR-6] the branch relates the runtime value to the const parameter,
+/// [STATE-1, MSR-6] the branch relates the runtime value to the const parameter,
 /// whose own written type closes the arithmetic domain. An alias or an extra
 /// invariant must not be needed to introduce that standing bound.
 #[test]
@@ -1342,8 +1339,8 @@ fn main() -> status: std::process::ExitStatus pure {{
 }}
 "
                 );
-                assert_rule_kind(source.as_bytes(), SemanticRule::Inv1, |kind| {
-                    matches!(kind, SemanticIssueKind::UndischargedLocalInvariant { .. })
+                assert_rule_kind(source.as_bytes(), SemanticRule::Rel6, |kind| {
+                    matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::LocalInvariant, .. })
                 });
             }
         }
@@ -1367,10 +1364,10 @@ fn main() -> status: std::process::ExitStatus pure {{
 }}
 "
             );
-            assert_rule_kind(source.as_bytes(), SemanticRule::Op2, |kind| {
+            assert_rule_kind(source.as_bytes(), SemanticRule::Op17, |kind| {
                 matches!(
                     kind,
-                    SemanticIssueKind::UndischargedIntegerDomainObligation { .. }
+                    SemanticIssueKind::UnprovedObligation { .. }
                 )
             });
         }
@@ -1650,7 +1647,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 #[test]
 fn recursive_generic_nominal_layouts_stop_before_concrete_enumeration() {
-    assert_unsupported(
+    assert_rule_kind(
         br#"struct Recursive<T: drop> {
   next: Recursive<T>;
 }
@@ -1659,7 +1656,8 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        UnsupportedSemanticFeature::RecursiveNominalLayout,
+        SemanticRule::Type2,
+        |kind| matches!(kind, SemanticIssueKind::NominalContainsItself { .. }),
     );
 }
 
@@ -2007,11 +2005,11 @@ fn nominal_physical_families_keep_result_list_ordinal_names() {
   value: T;
 }
 
-fn general(value: Wrapped<Box<u64>>, spare: Box<u64>) -> (back: Wrapped<Box<u64>>, spare: Box<u64>) pure {
+fn general(value: Wrapped<Box<u64>>, spare: Box<u64>) -> (back: Wrapped<Box<u64>>, rest: Box<u64>) pure {
   return move value, move spare;
 }
 
-fn renamed(value: Wrapped<Box<u64>>, spare: Box<u64>) -> (other: Wrapped<Box<u64>>, spare: Box<u64>) pure {
+fn renamed(value: Wrapped<Box<u64>>, spare: Box<u64>) -> (other: Wrapped<Box<u64>>, rest: Box<u64>) pure {
   return move value, move spare;
 }
 
@@ -2418,36 +2416,15 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    // The ordinary path checks the symbolic body as well as the concrete
-    // instance; the dark hook below exposes only the latter's retained proof.
+    // This checks the symbolic body as well as the concrete instance; the
+    // goals below are the latter's.
     with_semantics(source, |outcome| {
         assert!(
             matches!(outcome, SemanticOutcome::Complete(_)),
             "{outcome:?}"
         );
     });
-    super::with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("boxed window source must form: {outcome:?}");
-        };
-        let functions = checked
-            .data
-            .functions
-            .iter()
-            .filter(|function| function.name == "build")
-            .collect::<Vec<_>>();
-        assert!(!functions.is_empty());
-        for function in functions {
-            assert_eq!(function.entailment.loop_invariants.len(), 3);
-            assert!(
-                function
-                    .entailment
-                    .loop_invariants
-                    .iter()
-                    .all(|invariant| invariant.proof.base && invariant.proof.step == Some(true)),
-                "constructor and invariant descriptor identities must agree: {:?}",
-                function.entailment
-            );
-        }
-    });
+    let judged = super::judged::judgment(source, "build").invariants;
+    assert_eq!(judged.len(), 3);
+    assert!(judged.iter().all(|goal| goal.discharged), "{judged:?}");
 }

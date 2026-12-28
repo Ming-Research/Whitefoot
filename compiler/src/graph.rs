@@ -288,7 +288,7 @@ pub struct GraphIssue {
 impl GraphIssue {
     /// Returns the numbered rule owning the rejection.
     #[must_use]
-    pub const fn rule_id(&self) -> &'static str {
+    pub fn rule_id(&self) -> &'static str {
         match self.kind {
             GraphIssueKind::StandardPath { .. }
             | GraphIssueKind::UnknownStandardModule { .. }
@@ -296,9 +296,13 @@ impl GraphIssue {
             GraphIssueKind::InvalidLocation { .. }
             | GraphIssueKind::DuplicateBindingName { .. }
             | GraphIssueKind::DuplicatePackage { .. }
-            | GraphIssueKind::BindingCycle { .. }
-            | GraphIssueKind::UnboundPackage { .. }
-            | GraphIssueKind::UnknownBoundModule { .. } => "MOD-11",
+            | GraphIssueKind::BindingCycle { .. } => "MOD-11",
+            // A dependency rooted at a bound name.
+            GraphIssueKind::UnboundPackage { .. }
+            | GraphIssueKind::UnknownBoundModule { .. } => "MOD-16",
+            // An entry's fresh name and registered module.
+            GraphIssueKind::DuplicateEntry { .. }
+            | GraphIssueKind::UnregisteredEntryModule { .. } => "MOD-9",
             _ => "MOD-1",
         }
     }
@@ -693,9 +697,11 @@ pub(crate) fn form_package_graph(
                 kind: GraphIssueKind::DuplicateEntry { name },
             }));
         }
+        // [MOD-9] rejects at the entry.
+        let refused_at = view.coordinate(entry)?;
         let unregistered = || {
             Ok(Err(GraphIssue {
-                coordinate: target.coordinate,
+                coordinate: refused_at,
                 kind: GraphIssueKind::UnregisteredEntryModule {
                     target: target.qualified(),
                 },

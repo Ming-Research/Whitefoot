@@ -114,7 +114,7 @@ include step
 /-- A step that ends a handle shares none and begins no statement. -/
 theorem noShare (ends : 0 < ended m n o) (he : e ∈ stepEvents m n) :
     e.kind ≠ .share i ∧ e.kind ≠ .atomicBegin i := by
-  obtain ⟨j, low, hj⟩ := MemberObjects.index he
+  obtain ⟨j, low, hj⟩ := HandleOrder.step_index he
   constructor
   · intro kind
     obtain ⟨s, x, prior, source, look, here, _⟩ := HandleOrder.origin reach step low hj
@@ -162,7 +162,7 @@ theorem endsRunning (live : src ≠ .terminate) (ends : 0 < ended m n o) : n.end
     · subst eq
       obtain ⟨b, es, raw, _, _, mem⟩ := endsRaw reach step ends
       rcases ranControl look ⟨owes, mode, frames, row⟩ raw mem with ⟨_, _, _, is⟩ | ⟨_, is, _⟩ <;>
-        rcases how with ⟨_, _, _, is'⟩ | ⟨_, _, _, is'⟩ <;>
+        rcases how with ⟨_, _, _, is'⟩ | ⟨_, _, _, _, is'⟩ <;>
         · rw [is] at is'
           cases is'
 

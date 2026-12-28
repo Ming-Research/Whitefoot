@@ -157,11 +157,11 @@ theorem machine_view {ring : Bool} {w : Owned} {v : View} (h : (WindowLayout.mac
     next => simp at h
   next => simp at h
 
-/-- Whether a window's length and capacity are stored as `u64` numbers, as
-every window of a type is [WIN-1]. A row reads the numbers alone and stores
-them as `u64`. -/
+/-- Whether a window's length and capacity are stored as `u64` numbers, and the
+window is no map, as every window of a type is [WIN-1]. A row reads the numbers
+alone and stores them as `u64`. -/
 def StoredWords (w : Owned) : Prop :=
-  (∃ n, w.at? [Layout.len] = some (u64V n)) ∧ ∃ n, w.at? [Layout.cap] = some (u64V n)
+  (∃ n, w.at? [Layout.len] = some (u64V n)) ∧ (∃ n, w.at? [Layout.cap] = some (u64V n)) ∧ ∀ m, w ≠ .keyed m
 
 theorem word_at {w : Owned} {p : Path} {n : Nat} (h : natAt? w p = some n)
     (hu : ∃ k, w.at? p = some (u64V k)) : w.at? p = some (u64V n) := by
@@ -212,6 +212,26 @@ theorem at_other {w w' : Owned} {i j : Nat} {x : Option Owned} (h : w.setAt [i] 
 theorem at_set {w w' : Owned} {i : Nat} {x : Option Owned} (h : w.setAt [i] x = some w') : w'.at? [i] = x :=
   (setAt_reads [] i w w' x h).1
 
+/-- No map comes of a part set in a value that is none. -/
+theorem still_unkeyed {w w' : Owned} {i : Nat} {rest : Path} {x : Option Owned} (h : w.setAt (i :: rest) x = some w')
+    (hw : ∀ m, w ≠ .keyed m) : ∀ m, w' ≠ .keyed m := by
+  intro m e
+  rcases setAt_tag h with ⟨t, _, ht⟩ | ⟨n, _, hn, _⟩
+  · rw [e] at ht
+    simp [Owned.tag?] at ht
+  · exact hw n hn
+
+theorem unmapped_one {w : Owned} (hw : ∀ m, w ≠ .keyed m) (i : Nat) : w.unmapped [i] = true := by
+  refine unmapped_iff.2 fun x r e hr m => ?_
+  cases x with
+  | nil =>
+    intro h
+    rw [show w.at? [] = some w by simp [Owned.at?]] at h
+    exact hw m (Option.some.inj h)
+  | cons a x =>
+    obtain ⟨_, e⟩ := List.cons.inj (e : i :: [] = a :: (x ++ r))
+    exact absurd (List.append_eq_nil_iff.1 e.symm).2 hr
+
 theorem set?_length {ps ps' : Parts} {i : Nat} {x : Option Owned} (h : ps.set? i x = some ps') :
     ps.length = ps'.length :=
   (setAt_shape (a := .agg false 0 ps) (b := .agg false 0 ps') (i := i) (rest := []) (x := x)
@@ -221,28 +241,51 @@ theorem set?_length {ps ps' : Parts} {i : Nat} {x : Option Owned} (h : ps.set? i
 theorem setAt_comm {w w1 w2 : Owned} {i j n : Nat} {y : Option Owned} (hij : i ≠ j)
     (h1 : w.setAt [i] (some (u64V n)) = some w1) (h2 : w1.setAt [j] y = some w2) :
     ∃ u, w.setAt [j] y = some u ∧ u.setAt [i] (some (u64V n)) = some w2 := by
-  obtain ⟨hp, tg, ps, _, rfl, _, _⟩ := setAt_word h1
-  generalize some (u64V n) = x at h1 ⊢
-  obtain ⟨p1, s1, rfl⟩ := setAt_one_agg h1
-  obtain ⟨p2, s2, rfl⟩ := setAt_one_agg h2
-  have hj : j < p1.length := (set?_isSome p1 j y).1 (by rw [s2]; rfl)
-  have hi : i < ps.length := (set?_isSome ps i x).1 (by rw [s1]; rfl)
-  obtain ⟨q, hq⟩ := Option.isSome_iff_exists.1 ((set?_isSome ps j y).2 (by rw [set?_length s1]; exact hj))
-  obtain ⟨r, hr⟩ := Option.isSome_iff_exists.1 ((set?_isSome q i x).2 (by rw [← set?_length hq]; exact hi))
-  have he : r = p2 := by
-    refine parts_ext r p2 ?_ fun k => congrArg Option.join ?_
-    · rw [← set?_length hr, ← set?_length hq, ← set?_length s2, set?_length s1]
-    · by_cases hki : k = i
-      · rw [hki, get?_set?_self q i x r hr, get?_set?_ne p1 j y p2 i s2 hij, get?_set?_self ps i x p1 s1]
-      · rw [get?_set?_ne q i x r k hr hki]
-        by_cases hkj : k = j
-        · rw [hkj, get?_set?_self ps j y q hq, get?_set?_self p1 j y p2 s2]
-        · rw [get?_set?_ne ps j y q k hq hkj, get?_set?_ne p1 j y p2 k s2 hkj, get?_set?_ne ps i x p1 k s1 hki]
-  refine ⟨.agg hp tg q, ?_, ?_⟩
-  · rw [setAt_single, hq]
-    rfl
-  · rw [setAt_single, hr, he]
-    rfl
+  cases w
+  case agg hp tg ps =>
+    generalize some (u64V n) = x at h1 ⊢
+    obtain ⟨p1, s1, rfl⟩ := setAt_one_agg h1
+    obtain ⟨p2, s2, rfl⟩ := setAt_one_agg h2
+    have hj : j < p1.length := (set?_isSome p1 j y).1 (by rw [s2]; rfl)
+    have hi : i < ps.length := (set?_isSome ps i x).1 (by rw [s1]; rfl)
+    obtain ⟨q, hq⟩ := Option.isSome_iff_exists.1 ((set?_isSome ps j y).2 (by rw [set?_length s1]; exact hj))
+    obtain ⟨r, hr⟩ := Option.isSome_iff_exists.1 ((set?_isSome q i x).2 (by rw [← set?_length hq]; exact hi))
+    have he : r = p2 := by
+      refine parts_ext r p2 ?_ fun k => congrArg Option.join ?_
+      · rw [← set?_length hr, ← set?_length hq, ← set?_length s2, set?_length s1]
+      · by_cases hki : k = i
+        · rw [hki, get?_set?_self q i x r hr, get?_set?_ne p1 j y p2 i s2 hij, get?_set?_self ps i x p1 s1]
+        · rw [get?_set?_ne q i x r k hr hki]
+          by_cases hkj : k = j
+          · rw [hkj, get?_set?_self ps j y q hq, get?_set?_self p1 j y p2 s2]
+          · rw [get?_set?_ne ps j y q k hq hkj, get?_set?_ne p1 j y p2 k s2 hkj, get?_set?_ne ps i x p1 k s1 hki]
+    refine ⟨.agg hp tg q, ?_, ?_⟩
+    · rw [setAt_single, hq]
+      rfl
+    · rw [setAt_single, hr, he]
+      rfl
+  case keyed s =>
+    obtain ⟨p1, k1, rfl⟩ := Option.map_eq_some_iff.mp
+      (show (Sparse.pack s.numbers i (some (u64V n))).map (fun ps => Owned.keyed (s.put i ps)) = some w1 from h1)
+    obtain ⟨p2, k2, rfl⟩ := Option.map_eq_some_iff.mp
+      (show (Sparse.pack (s.put i p1).numbers j y).map (fun ps => Owned.keyed ((s.put i p1).put j ps)) =
+        some w2 from h2)
+    rw [Sparse.numbers_put] at k2
+    refine ⟨.keyed (s.put j p2), ?_, ?_⟩
+    · show (Sparse.pack s.numbers j y).map (fun ps => Owned.keyed (s.put j ps)) = _
+      rw [k2]
+      rfl
+    · show (Sparse.pack (s.put j p2).numbers i (some (u64V n))).map
+        (fun ps => Owned.keyed ((s.put j p2).put i ps)) = _
+      rw [Sparse.numbers_put, k1]
+      refine congrArg (fun z => some (Owned.keyed z))
+        (Sparse.find_ext _ _ (by simp only [Sparse.numbers_put]) fun k => ?_)
+      simp only [Sparse.find_put]
+      by_cases a : k = i
+      · have b : k ≠ j := fun b => hij (a.symm.trans b)
+        rw [ite_eq_left a, ite_eq_right b, ite_eq_left a]
+      · rw [ite_eq_right a, ite_eq_right a]
+  all_goals simp [Owned.setAt] at h1
 
 /-! ## The overlay of a window stored by the machine's layout -/
 
@@ -254,16 +297,16 @@ structure MachineWindow (σ : StateSetting) (t : σ.Ty) : Prop where
   len : ∀ w, σ.measurePath t w "len" = some [Layout.len]
   cap : ∀ w, σ.measurePath t w "cap" = some [Layout.cap]
 
-theorem takeFrom_of {o h z x : Owned} {i : Nat} (hx : h.at? [i] = some x) (hz : o.setAt [i] (some x) = some z) :
+theorem takeFrom_of {o h z x : Owned} {i : Nat} (ho : ∀ m, o ≠ .keyed m) (hx : h.at? [i] = some x) (hz : o.setAt [i] (some x) = some z) :
     takeFrom h o [i] = z := by
-  simp [takeFrom, Owned.takePart, Owned.at?, hx, hz]
+  simp [takeFrom, Owned.takePart, Owned.at?, hx, hz, unmapped_one ho i]
 
 theorem roomFrom_same {o h : Owned} {q : Path} {a c : Bool} {b d : Nat} {ps qs : Parts}
     (ho : o.at? q = some (.agg a b ps)) (hh : h.at? q = some (.agg c d qs)) (hl : ps.length = qs.length) :
     roomFrom h o q = o := by
   unfold roomFrom
   rw [ho, hh]
-  exact ite_eq_right fun h => absurd h.2.2 (by omega)
+  exact ite_eq_right fun h => absurd h.2.2.1 (by omega)
 
 /-- The overlay of a window's measure takes its word, the window's slot
 sequence as long as the later one's. -/
@@ -291,6 +334,20 @@ theorem rebox_set (w : Owned) (i : Nat) (q : Path) (x : Option Owned) :
   simp only [rebox, Owned.setAt, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, Parts.get?]
   cases w.setAt (i :: q) x <;> rfl
 
+theorem rebox_unmapped (w : Owned) (q : Path) : (rebox w).unmapped (0 :: q) = w.unmapped q := by
+  rw [Bool.eq_iff_iff, unmapped_iff, unmapped_iff]
+  constructor
+  · intro h x r e hr m
+    have one := h (0 :: x) r (by rw [e]; rfl) hr m
+    rwa [rebox_at] at one
+  · intro h x r e hr m
+    cases x with
+    | nil => simp [Owned.at?, rebox]
+    | cons a x =>
+      obtain ⟨rfl, e⟩ := List.cons.inj (e : 0 :: q = a :: (x ++ r))
+      rw [rebox_at]
+      exact h x r (List.cons.inj e).2 hr m
+
 theorem rebox_room (h w : Owned) (i : Nat) (q : Path) :
     roomFrom (rebox h) (rebox w) (0 :: i :: q) = rebox (roomFrom h w (i :: q)) := by
   unfold roomFrom
@@ -306,7 +363,8 @@ theorem rebox_room (h w : Owned) (i : Nat) (q : Path) :
         cases d
         case agg hp' t' qs =>
           dsimp only
-          by_cases hc : hp = hp' ∧ t = t' ∧ ps.length < qs.length
+          rw [rebox_unmapped]
+          by_cases hc : hp = hp' ∧ t = t' ∧ ps.length < qs.length ∧ w.unmapped (i :: q) = true
           · rw [ite_eq_left hc, ite_eq_left hc, rebox_set]
             cases w.setAt (i :: q) (some (.agg hp t (ps.withRoom (qs.length - ps.length)))) <;> rfl
           · rw [ite_eq_right hc, ite_eq_right hc]
@@ -315,11 +373,12 @@ theorem rebox_room (h w : Owned) (i : Nat) (q : Path) :
 
 theorem rebox_take (h w : Owned) (i : Nat) (q : Path) :
     takeFrom (rebox h) (rebox w) (0 :: i :: q) = rebox (takeFrom h w (i :: q)) := by
-  show (if ((rebox h).at? (0 :: (i :: q).dropLast)).isSome = true then
+  show (if (((rebox h).at? (0 :: (i :: q).dropLast)).isSome && (rebox w).unmapped (0 :: i :: q)) = true then
       ((rebox w).setAt (0 :: i :: q) ((rebox h).at? (0 :: i :: q))).getD (rebox w) else rebox w) =
-    rebox (if (h.at? (i :: q).dropLast).isSome = true then (w.setAt (i :: q) (h.at? (i :: q))).getD w else w)
-  rw [rebox_at, rebox_at, rebox_set]
-  by_cases hc : (h.at? (i :: q).dropLast).isSome = true
+    rebox (if ((h.at? (i :: q).dropLast).isSome && w.unmapped (i :: q)) = true then
+      (w.setAt (i :: q) (h.at? (i :: q))).getD w else w)
+  rw [rebox_at, rebox_at, rebox_unmapped, rebox_set]
+  by_cases hc : ((h.at? (i :: q).dropLast).isSome && w.unmapped (i :: q)) = true
   · rw [ite_eq_left hc, ite_eq_left hc]
     cases w.setAt (i :: q) (h.at? (i :: q)) <;> rfl
   · rw [ite_eq_right hc, ite_eq_right hc]
@@ -386,7 +445,7 @@ theorem grown_overlay {t : σ.Ty} (hσ : MachineWindow σ t) {w w' : Owned} {v :
     have e : w2 = w' := by
       rw [hpq] at h4
       exact Option.some.inj ((Owned.setAt_of_at? [] w2 _ _ h4).symm.trans h5)
-    rw [roomFrom_same s0 s' hl, takeFrom_of c' h2, e]
+    rw [roomFrom_same s0 s' hl, takeFrom_of hw.2.2 c' h2, e]
   · have hlt : ps.length < qs.length := by omega
     have hm : ps.withRoom (qs.length - ps.length) = qs :=
       parts_ext _ _ (by rw [withRoom_length]; omega) fun i => by
@@ -395,8 +454,8 @@ theorem grown_overlay {t : σ.Ty} (hσ : MachineWindow σ t) {w w' : Owned} {v :
     have e : roomFrom w' w [Layout.slots] = u := by
       unfold roomFrom
       rw [s0, s']
-      simp [hlt, hm, hu]
-    rw [e, takeFrom_of c' hz]
+      simp [hlt, hm, hu, unmapped_one hw.2.2 Layout.slots]
+    rw [e, takeFrom_of (still_unkeyed hu hw.2.2) c' hz]
 
 /-- The ring a front row stores is the ring before it with the length, the
 head and every slot taken from the new one: its capacity is the old one. -/
@@ -412,7 +471,7 @@ theorem front_overlay {t : σ.Ty} (hσ : MachineWindow σ t)
   have hw2 : w2 = w1 := by
     have e : w1.at? [Layout.cap] = some (u64V v'.cap) := by
       rw [at_other h1 (by decide), hcap]
-      exact word_at hc0 hw.2
+      exact word_at hc0 hw.2.1
     exact Option.some.inj (h2.symm.trans (Owned.setAt_of_at? [] w1 _ _ e))
   rw [hw2] at h3
   have s1 : w1.at? [Layout.slots] = some (.agg heap tag ps) := (at_other h3 (by decide)).symm.trans h4
@@ -428,12 +487,12 @@ theorem front_overlay {t : σ.Ty} (hσ : MachineWindow σ t)
     (at_other h5 (by decide)).trans ((at_other h3 (by decide)).trans (at_set h1))
   have d' : w'.at? [Layout.head] = some (u64V v'.head) := (at_other h5 (by decide)).trans (at_set h3)
   have a1 : overlayPlace σ false w w' t { path := [], word := some "len" } = w1 := by
-    rw [word_overlay hσ.slots hσ.element hσ.len, roomFrom_same s0 s' hl, takeFrom_of l' h1]
+    rw [word_overlay hσ.slots hσ.element hσ.len, roomFrom_same s0 s' hl, takeFrom_of hw.2.2 l' h1]
   have a2 : overlayPlace σ false w1 w' t { path := [], word := some "head" } = w3 := by
-    rw [word_overlay hσ.slots hσ.element hhead, roomFrom_same s1 s' hl, takeFrom_of d' h3]
+    rw [word_overlay hσ.slots hσ.element hhead, roomFrom_same s1 s' hl, takeFrom_of (still_unkeyed h1 hw.2.2) d' h3]
   show overlayPlace σ false (overlayPlace σ false (overlayPlace σ false w w' t { path := [], word := some "len" }) w' t
     { path := [], word := some "head" }) w' t { path := [.index "*"] } = w'
-  rw [a1, a2, slots_overlay hσ.slots hσ.element, takeFrom_of s' h5]
+  rw [a1, a2, slots_overlay hσ.slots hσ.element, takeFrom_of (still_unkeyed h3 (still_unkeyed h1 hw.2.2)) s' h5]
 
 /-! ## The rows -/
 

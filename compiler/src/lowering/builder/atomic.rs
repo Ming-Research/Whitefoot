@@ -175,14 +175,9 @@ pub(in crate::lowering) fn expression_bindings(expression: &CheckedExpression, r
         CheckedExpression::NumericConversion { value, .. }
         | CheckedExpression::Reinterpret { value, .. }
         | CheckedExpression::BoxDeref { value, .. } => expression_bindings(value, roots),
-        CheckedExpression::ArrayMeasure { root, .. } => array_roots(root, roots),
         CheckedExpression::ArrayIndex { root, offset, .. } => {
             array_roots(root, roots);
             expression_bindings(offset, roots);
-        }
-        CheckedExpression::BufferMeasure { root, .. } => {
-            roots.push(Root::path(root.binding, &root.path));
-            steps_roots(&root.path, roots);
         }
         CheckedExpression::BufferIndex { root, offset, .. } => {
             roots.push(Root::path(root.binding, &root.path));

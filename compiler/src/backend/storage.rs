@@ -1716,7 +1716,7 @@ fn main() -> status: std::process::ExitStatus pure {
             panic!("lex")
         };
         let TerminalOutcome::Complete(classified) =
-            classify_terminals(&lexed, ACTIVE_KERNEL_SPEC_HASH, limits.terminals)
+            classify_terminals(&lexed, crate::ACTIVE_KERNEL_SPEC_HASH, limits.terminals)
         else {
             panic!("terminals")
         };
@@ -1734,7 +1734,7 @@ fn main() -> status: std::process::ExitStatus pure {
         let ResolutionOutcome::Complete(resolved) = resolve(canonical) else {
             panic!("resolve")
         };
-        let checked = match check_semantics(&resolved, crate::VerdictScope::BUNDLE) {
+        let checked = match check_semantics(&resolved, crate::VerdictScope::Bundle) {
             SemanticOutcome::Complete(checked) => checked,
             other => panic!("semantics: {other:?}"),
         };

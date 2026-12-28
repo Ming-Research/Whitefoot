@@ -29,7 +29,7 @@ theorem RowPrefix.last {P : Type} {r : StrandReach} {start row : Row P} {initial
 namespace PartRows
 
 section Static
-variable {Ty : Type} [DecidableEq Ty] {kw : KeyWidths} {c : Ctx Ty} {a : AState Ty}
+variable {Ty : Type} [DecidableEq Ty] {kw : ReadWidths} {c : Ctx Ty} {a : AState Ty}
 
 /-- A write ends references and forms none. -/
 theorem write_restricts (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
@@ -63,7 +63,7 @@ theorem literal_values {before : Nat → Option Store} {accs : List Access} : �
 
 /-- A selection that takes a whole binding and binds one field makes two
 accesses. -/
-theorem select_accesses (kw : KeyWidths) (c : Ctx Ty) (a : AState Ty) (k : Nat) (y : String) (v : Nat) (x : String) (i : Nat) :
+theorem select_accesses (kw : ReadWidths) (c : Ctx Ty) (a : AState Ty) (k : Nat) (y : String) (v : Nat) (x : String) (i : Nat) :
     evAccesses kw c a k (.select (.use (wholeOf y) .move) v [(x, i)] []) =
       [⟨.consume, [bindingLoc y], false, some (wholeOf y), none⟩, ⟨.write, [bindingLoc x], false, none, none⟩] := by
   simp [evAccesses, leafAccesses, resolveAccesses, holderOf, writtenSteps, wholeOf, resolve, bindingLoc,
@@ -121,21 +121,11 @@ theorem ended (all : (nodeAccesses d.widths d.context d.input d.node.evs).length
     rw [List.getElem?_eq_none all] at index
     cases index
 
-/-- A node of more than one event is no transfer's. -/
-theorem ordinary {e e' : Ev Ty} {post : List (Ev Ty)} (form : d.node.evs = e :: e' :: post) :
-    d.node.transfers = false := by
-  cases kind : d.node.transfers with
-  | false => rfl
-  | true =>
-    have one := SelfTransfer.singleton d.reached.1.2.2.2.1 d.body d.atNode d.formed kind
-    rw [form] at one
-    cases one
-
 theorem start_live : liveFit d.R.tc d.m.store d.b d.f.act [] d.input = true := by
   have h := d.agrees
   unfold frameAgrees fitsIn at h
   simp only [Bool.and_eq_true] at h
-  exact h.1.1.1.1.1
+  exact h.1.1.1.1
 
 theorem live_nodup : d.input.live.Nodup := by
   obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
@@ -149,16 +139,16 @@ theorem live_nodup : d.input.live.Nodup := by
 /-- The store after a node's first event readies the next, where the event's
 accesses changed own-mode bindings alone, each of which the event writes or
 moves, and left in each it writes a value of its type's shape. -/
-theorem ready_after {e : Ev Ty} {rest : List (Ev Ty)} (transfers : transfersFollowTailCalls d.R.prog = true)
-    (ordinary : d.node.transfers = false) (form : d.node.evs = e :: rest) (names : List String)
+theorem ready_after {e : Ev Ty} {rest : List (Ev Ty)}
+    (form : d.node.evs = e :: rest) (names : List String)
     (kept : ∀ R, (∀ n ∈ names, R ≠ .binding d.f.act n) → d.store.root? R = d.m.store.root? R)
     (changed : ∀ n ∈ names, d.b.isOwn n = true ∧
       (n ∈ e.valueWrites ∨ ∃ p, Leaf.use p .move ∈ e.operands ∧ ownRoot d.context p = some n))
     (valid : ∀ n, FirstEvent.Valid (evStep d.context d.input e).1.holders n → FirstEvent.Valid d.input.holders n)
     (new : ∀ n ∈ e.valueWrites, ∀ t, d.b.decl? n = some (t, .own) →
       holdsFitExcept d.R.tc d.store t (Place.binding d.f.act n) [] = true) : d.Ready (d.after [e]) where
-  active := d.active transfers
-  own := (d.inv ordinary (pre := [e]) ⟨rest, form.symm⟩).own
+  active := d.active
+  own := (d.inv (pre := [e]) ⟨rest, form.symm⟩).own
   live := by
     unfold liveFit
     refine List.all_eq_true.mpr fun n hn => ?_
@@ -176,7 +166,7 @@ theorem ready_after {e : Ev Ty} {rest : List (Ev Ty)} (transfers : transfersFoll
           · rcases (changed n mem).2 with wrote | ⟨p, moved, root⟩
             · exact new n wrote t decl
             · exact absurd root (still p moved)
-          · refine FitEdit.fit_of_same (RowTail.get_congr (kept _ fun k hk eq => mem ?_)) (live_fit d.start_live old decl)
+          · refine FitEdit.fit_of_same (RowOperands.get_congr (kept _ fun k hk eq => mem ?_)) (live_fit d.start_live old decl)
             exact (Root.binding.inj eq).2 ▸ hk
   held := fun n ok => by
     have before := valid n ok
@@ -185,7 +175,7 @@ theorem ready_after {e : Ev Ty} {rest : List (Ev Ty)} (transfers : transfersFoll
     · rfl
     · obtain rfl : n = k := (Root.binding.inj eq).2
       obtain ⟨g, found, _⟩ := before
-      have ref := (d.inv ordinary (pre := []) (List.nil_prefix)).declared g (List.mem_of_find?_eq_some found)
+      have ref := (d.inv (pre := []) (List.nil_prefix)).declared g (List.mem_of_find?_eq_some found)
       have name : g.name = n := by simpa using List.find?_some found
       rw [name] at ref
       have own := (changed n hk).1
@@ -197,7 +187,6 @@ theorem ready_after {e : Ev Ty} {rest : List (Ev Ty)} (transfers : transfersFoll
 
 /-- What an initialization with literals leaves readies the event after it. -/
 theorem ready_after_init {x : String} {src : Src Ty} {rest : List (Ev Ty)}
-    (transfers : transfersFollowTailCalls d.R.prog = true) (ordinary : d.node.transfers = false)
     (form : d.node.evs = .init x src :: rest) (quiet : src.leaves.flatMap (leafAccesses d.widths d.context d.input) = [])
     (one : d.made = 1) : d.Ready (d.after [.init x src]) := by
   have mem : Ev.init x src ∈ d.node.evs := by rw [form]; exact List.mem_cons_self
@@ -222,13 +211,12 @@ theorem ready_after_init {x : String} {src : Src Ty} {rest : List (Ev Ty)}
     writeEntryAt, evWrites, beq_self_eq_true, List.head?_cons, Option.any_some, Written.stores, Written.leaves] at stores
   rw [there] at put
   have holds := StateProof.get?_put_self put
-  refine d.ready_after transfers ordinary form [x] (fun R other => ?_) (fun n hn => ?_) ?_ (fun n hn t decl => ?_)
-  · rw [RowTail.advance_root move R fun _ eq => ?_, first]
+  refine d.ready_after form [x] (fun R other => ?_) (fun n hn => ?_) ?_ (fun n hn t decl => ?_)
+  · rw [RowOperands.advance_root move R fun _ eq => ?_, first]
     exact other x (List.mem_singleton_self x) (by rw [← eq, there]; rfl)
   · obtain rfl := List.mem_singleton.mp hn
     refine ⟨?_, .inl (List.mem_singleton_self _)⟩
-    exact ((RowOwners.node_facts d.reached.1 d.body d.atNode d.state).2 _ mem
-      (Bool.eq_false_iff.mpr (List.any_eq_false.mp ordinary _ mem))).values _
+    exact ((RowOwners.node_facts d.reached.1 d.body d.atNode d.state).2 _ mem).values _
       (List.mem_singleton_self _)
   · have step := (FirstEvent.leaves d.context d.input src.leaves).1.trans
       (write_restricts d.context (useLeaves d.context d.input src.leaves).1 (wholeOf x))
@@ -253,23 +241,19 @@ theorem ready_after_init {x : String} {src : Src Ty} {rest : List (Ev Ty)}
 /-- A row of an initialization with literals and an event of one access goes
 on at each of its cuts. -/
 theorem literal_init_goes {x : String} {src : Src Ty} {e : Ev Ty}
-    (transfers : transfersFollowTailCalls d.R.prog = true)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) (form : d.node.evs = [.init x src, e])
     (quiet : src.leaves.flatMap (leafAccesses d.widths d.context d.input) = [])
     (single : (evAccesses d.widths d.context (d.after [.init x src]) 1 e).length = 1) :
     d.row.StartsDefined d.st.reach d.store := by
-  have ordinary := d.ordinary form
   have first : nodeAccesses d.widths d.context d.input [.init x src] = [⟨.write, [bindingLoc x], false, none, none⟩] := by
     simp only [nodeAccesses, nodeAccessesFrom, evAccesses, quiet, List.nil_append, List.append_nil]
   rcases (by omega : d.made = 0 ∨ d.made = 1 ∨ 2 ≤ d.made) with none_ | one | more
-  · exact d.start_defined transfers named none_
-  · refine first_defined named (pre := [.init x src]) (post := []) form ⟨⟨[e], form.symm⟩, by rw [first, one]; rfl⟩ ?_ ?_
-      (d.ready_after_init transfers ordinary form quiet one)
-    · unfold Node.transfers at ordinary
-      simpa using List.any_eq_false.mp ordinary e (by rw [form]; simp)
-    · intro none_
-      rw [show evAccesses d.widths d.context (d.after [.init x src]) 1 e = [] from none_] at single
-      cases single
+  · exact d.start_defined named none_
+  · refine first_defined named (pre := [.init x src]) (post := []) form ⟨⟨[e], form.symm⟩, by rw [first, one]; rfl⟩ ?_
+      (d.ready_after_init form quiet one)
+    intro none_
+    rw [show evAccesses d.widths d.context (d.after [.init x src]) 1 e = [] from none_] at single
+    cases single
   · refine d.ended ?_
     have all : (nodeAccesses d.widths d.context d.input d.node.evs).length = 1 + 1 := by
       rw [form, show [Ev.init x src, e] = [.init x src] ++ [e] from rfl]
@@ -284,7 +268,6 @@ theorem literal_init_goes {x : String} {src : Src Ty} {e : Ev Ty}
 /-- What a selection leaves that took a whole binding and bound one field
 readies the event after it. -/
 theorem ready_after_select {y x : String} {v i : Nat} {rest : List (Ev Ty)}
-    (transfers : transfersFollowTailCalls d.R.prog = true) (ordinary : d.node.transfers = false)
     (form : d.node.evs = .select (.use (wholeOf y) .move) v [(x, i)] [] :: rest) (two : d.made = 2) :
     d.Ready (d.after [.select (.use (wholeOf y) .move) v [(x, i)] []]) := by
   have mem : Ev.select (.use (wholeOf y) .move) v [(x, i)] [] ∈ d.node.evs := by
@@ -336,8 +319,10 @@ theorem ready_after_select {y x : String} {v i : Nat} {rest : List (Ev Ty)}
       (.use (wholeOf y) .move) = some (.owned o) := by
     have len : (leafAccesses d.widths d.context d.input (.use (wholeOf y) .move)).length = 1 := by
       simp [leafAccesses, resolveAccesses, holderOf, writtenSteps, wholeOf]
-    simp only [leafValue, len, foundAt]
-    simp [rowStoreBefore, thereY, getY]
+    have found : foundAt (rowStoreBefore d.R.code d.m d.st d.f) [a₁] 0 = some (.owned o) := by
+      simp [foundAt, rowStoreBefore, thereY, getY]
+    simp only [leafValue, len]
+    exact found
   have variant : ∃ hp ps, o = .agg hp v ps := by
     have h := (d.cut path₁).variants
     have h : variantsHeldTo d.widths d.context (rowStoreBefore d.R.code d.m d.st d.f) (RowEvent.accesses acc₁) 0 0 d.input
@@ -367,8 +352,8 @@ theorem ready_after_select {y x : String} {v i : Nat} {rest : List (Ev Ty)}
     simp [Body.placeTy, wholeOf, declY, stepsTy]
   obtain ⟨t, declX, part⟩ := FitEdit.arm_fit typed tyY ⟨_, fitO⟩ (fun n eq => by cases eq; exact variant)
     (List.mem_singleton_self (x, i))
-  refine d.ready_after transfers ordinary form [y, x] (fun R other => ?_) (fun n hn => ?_) ?_ (fun n hn t' decl => ?_)
-  · rw [RowTail.advance_root move₂ R fun _ eq => ?_, RowTail.advance_root move₁ R fun _ eq => ?_, start]
+  refine d.ready_after form [y, x] (fun R other => ?_) (fun n hn => ?_) ?_ (fun n hn t' decl => ?_)
+  · rw [RowOperands.advance_root move₂ R fun _ eq => ?_, RowOperands.advance_root move₁ R fun _ eq => ?_, start]
     · exact other y (by simp) (by rw [← eq, thereY]; rfl)
     · exact other x (by simp) (by rw [← eq, thereX]; rfl)
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at hn
@@ -391,12 +376,10 @@ theorem ready_after_select {y x : String} {v i : Nat} {rest : List (Ev Ty)}
 /-- A row of a selection that takes a whole binding and binds one field, and
 an event of one access, goes on at each of its cuts. -/
 theorem selection_goes {y x : String} {v i : Nat} {e : Ev Ty}
-    (transfers : transfersFollowTailCalls d.R.prog = true)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (form : d.node.evs = [.select (.use (wholeOf y) .move) v [(x, i)] [], e])
     (single : (evAccesses d.widths d.context (d.after [.select (.use (wholeOf y) .move) v [(x, i)] []]) 1 e).length = 1) :
     d.row.StartsDefined d.st.reach d.store := by
-  have ordinary := d.ordinary form
   have first : nodeAccesses d.widths d.context d.input [.select (.use (wholeOf y) .move) v [(x, i)] []] =
       [⟨.consume, [bindingLoc y], false, some (wholeOf y), none⟩, ⟨.write, [bindingLoc x], false, none, none⟩] := by
     simp only [nodeAccesses, nodeAccessesFrom, select_accesses, List.append_nil]
@@ -410,7 +393,7 @@ theorem selection_goes {y x : String} {v i : Nat} {e : Ev Ty}
     simp only [nodeAccessesFrom, List.append_nil]
     rfl
   rcases (by omega : d.made = 0 ∨ d.made = 1 ∨ d.made = 2 ∨ 3 ≤ d.made) with none_ | one | two | more
-  · exact d.start_defined transfers named none_
+  · exact d.start_defined named none_
   · cases starts : d.row.attempt d.st.reach with
     | finish => simp only [Row.StartsDefined, starts]
     | outside why => simpa only [Row.StartsDefined, starts] using d.outside starts
@@ -424,15 +407,13 @@ theorem selection_goes {y x : String} {v i : Nat} {e : Ev Ty}
         simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at h
         exact h.1.1.1
       simp only [Row.StartsDefined, starts]
-      exact binding_defined (d.active transfers) starts plain (at_binding matched rfl) fun nw => absurd kind nw
+      exact binding_defined d.active starts plain (at_binding matched rfl) fun nw => absurd kind nw
   · refine first_defined named (pre := [.select (.use (wholeOf y) .move) v [(x, i)] []]) (post := []) form
-      ⟨⟨[e], form.symm⟩, by rw [first, two]; rfl⟩ ?_ ?_ (d.ready_after_select transfers ordinary form two)
-    · unfold Node.transfers at ordinary
-      simpa using List.any_eq_false.mp ordinary e (by rw [form]; simp)
-    · intro none_
-      rw [show evAccesses d.widths d.context (d.after [.select (.use (wholeOf y) .move) v [(x, i)] []]) 1 e = [] from none_]
-        at single
-      cases single
+      ⟨⟨[e], form.symm⟩, by rw [first, two]; rfl⟩ ?_ (d.ready_after_select form two)
+    intro none_
+    rw [show evAccesses d.widths d.context (d.after [.select (.use (wholeOf y) .move) v [(x, i)] []]) 1 e = [] from none_]
+      at single
+    cases single
   · refine d.ended ?_
     rw [split, first, List.length_append, single]
     exact more
@@ -449,7 +430,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : 
 do, a row of an initialization with literals and an event of one access is
 stuck for no reason of chapter 7's. -/
 theorem literal_init_not_stuck {x : String} {src : Src Ty} {e : Ev Ty} (reached : R.Reached m)
-    (attempt : RowsAttemptTheirNode R) (transfers : transfersFollowTailCalls R.prog = true)
+    (attempt : RowsAttemptTheirNode R)
     (named : programPlacesNamed R.tc R.pr R.prog = true) (run : RunningFrame R.code R.env m s st f)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
     (state : R.stateAt fn j = some input) (form : node.evs = [.init x src, e])
@@ -459,12 +440,12 @@ theorem literal_init_not_stuck {x : String} {src : Src Ty} {e : Ev Ty} (reached 
     ∀ why, execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .stuck why →
       stuckOwner why ≠ some .ownership :=
   Row.not_stuck (fun _ _ _ path => (RowPart.ofPrefix reached attempt run point body atNode state path).literal_init_goes
-    transfers named form quiet single) _ _ _ .entry
+    named form quiet single) _ _ _ .entry
 
 /-- OWN-1, OWN-17 and STATE-2: the same of a row of a selection that takes a
 whole binding and binds one field, and an event of one access. -/
 theorem selection_not_stuck {y x : String} {v i : Nat} {e : Ev Ty} (reached : R.Reached m)
-    (attempt : RowsAttemptTheirNode R) (transfers : transfersFollowTailCalls R.prog = true)
+    (attempt : RowsAttemptTheirNode R)
     (named : programPlacesNamed R.tc R.pr R.prog = true) (run : RunningFrame R.code R.env m s st f)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
     (state : R.stateAt fn j = some input)
@@ -474,7 +455,7 @@ theorem selection_not_stuck {y x : String} {v i : Nat} {e : Ev Ty} (reached : R.
     ∀ why, execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .stuck why →
       stuckOwner why ≠ some .ownership :=
   Row.not_stuck (fun _ _ _ path => (RowPart.ofPrefix reached attempt run point body atNode state path).selection_goes
-    transfers named form single) _ _ _ .entry
+    named form single) _ _ _ .entry
 
 end
 

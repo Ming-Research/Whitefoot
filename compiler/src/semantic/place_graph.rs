@@ -18,12 +18,15 @@
 //! stand, and poses a question of its own at a position ([`Inquiry`]). It
 //! gives one pair of paths for a state the reader asks about.
 //!
+//! [`PlaceGraph::each_meets`] asks of each path of one node whether some path
+//! of another meets it ([`Meets`]).
+//!
 //! [`Pairing`] is the same walk for a reader that keeps more than one answer
 //! of a pair of paths ([`Fold`]): it finds every state some pair of paths ends
 //! in, and gives the pairs that end in the ones a reader asks for, in the
 //! order the listed paths have, without listing any other.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::Hash;
 use std::ops::ControlFlow;
 use std::rc::Rc;
@@ -186,7 +189,12 @@ impl<R: Copy + Eq + Hash, S: Copy + Eq + Hash> PlaceGraph<R, S> {
 
     /// The roots and steps a path of `node` passes, each once.
     pub(crate) fn along(&self, node: PlaceId) -> Vec<PlaceId> {
-        let mut found = self.arms(node);
+        self.along_arms(self.arms(node))
+    }
+
+    /// The roots and steps the paths to each of `arms` pass, each once.
+    fn along_arms(&self, arms: Vec<PlaceId>) -> Vec<PlaceId> {
+        let mut found = arms;
         let mut kept = found.iter().copied().collect::<HashSet<_>>();
         let mut at = 0;
         while let Some(one) = found.get(at).copied() {
@@ -731,6 +739,145 @@ impl<R: Copy + Eq + Hash, S: Copy + Eq + Hash> PlaceGraph<R, S> {
         )
     }
 
+    /// The nodes of `along` one step below each of its nodes.
+    fn below(&self, along: &[PlaceId]) -> HashMap<PlaceId, Vec<PlaceId>> {
+        let mut below: HashMap<PlaceId, Vec<PlaceId>> = HashMap::new();
+        for one in along {
+            if let Some((parent, _)) = self.last(*one) {
+                for above in self.arms(parent) {
+                    below.entry(above).or_default().push(*one);
+                }
+            }
+        }
+        below
+    }
+
+    /// Whether each path of `left` below a root `judge` asks about meets some
+    /// path of `right`, and how many pairs of nodes the answer compared.
+    ///
+    /// A node of `left` that lies on `right`'s paths, or below a node some of
+    /// them end at, is answered at once, so a set asked beside one that
+    /// extends it costs one pass of both graphs. Elsewhere the walk goes down
+    /// `left` from the roots with the nodes of `right` that no step has
+    /// separated yet, and takes each node with one such set once. Each time
+    /// costs the steps below that node with the steps below those. The sets a
+    /// node is reached with are no more than the paths to it, so the walk
+    /// never compares more than the listed paths would; and they are one for
+    /// each node where what `right` still admits there does not depend on the
+    /// choices made above. They grow with the paths only where several paths
+    /// of `right` each fix other choices far above: whether such paths admit
+    /// every choice is the question whether a formula in disjunctive normal
+    /// form always holds, which no known walk answers in the graph's size.
+    pub(crate) fn each_meets<M: Meets<Root = R, Step = S>>(
+        &self,
+        judge: &M,
+        left: PlaceId,
+        right: PlaceId,
+    ) -> (bool, usize) {
+        let mut compared = 0;
+        let rights = self.along(right);
+        let right_ends = self.arms(right).into_iter().collect::<HashSet<_>>();
+        let on_right = rights.iter().copied().collect::<HashSet<_>>();
+        let mut answered = HashMap::new();
+        let open = self
+            .arms(left)
+            .into_iter()
+            .filter(|end| {
+                let (itself, below) = self.answered(judge, *end, &right_ends, &mut answered);
+                !(below || itself && on_right.contains(end))
+            })
+            .collect::<Vec<_>>();
+        compared += answered.len() + rights.len();
+        let lefts = self.along_arms(open.clone());
+        let left_ends = open.into_iter().collect::<HashSet<_>>();
+        let (left_below, right_below) = (self.below(&lefts), self.below(&rights));
+        let root = |node: &PlaceId| match &self.nodes[node.index()] {
+            Node::Root(root) => Some((*node, *root)),
+            Node::Step { .. } | Node::Join(_) => None,
+        };
+        let right_roots = rights.iter().filter_map(root).collect::<Vec<_>>();
+        let mut pending = Vec::new();
+        for (at, asked) in lefts.iter().filter_map(root).filter(|(_, one)| judge.asks(*one)) {
+            compared += right_roots.len();
+            let meeting = right_roots.iter();
+            let meeting = meeting.filter_map(|(other, one)| Some((*other, judge.roots(asked, *one)?)));
+            pending.push((at, meeting.collect::<Vec<_>>()));
+        }
+        let steps = |at: PlaceId, ends: &HashSet<PlaceId>, below: &HashMap<PlaceId, Vec<PlaceId>>| {
+            let below = below.get(&at).into_iter().flatten();
+            let below = below.filter_map(|one| self.last(*one).map(|(_, step)| Some((*one, step))));
+            ends.contains(&at).then_some(None).into_iter().chain(below).collect::<Vec<_>>()
+        };
+        let mut taken = pending.iter().cloned().collect::<HashSet<_>>();
+        while let Some((at, meeting)) = pending.pop() {
+            if meeting.is_empty() {
+                return (false, compared);
+            }
+            let beside = meeting
+                .iter()
+                .flat_map(|(one, state)| {
+                    let steps = steps(*one, &right_ends, &right_below).into_iter();
+                    steps.map(|step| (*state, step))
+                })
+                .collect::<Vec<_>>();
+            for next in steps(at, &left_ends, &left_below) {
+                let mut further = BTreeSet::new();
+                let mut met = false;
+                for (state, other) in &beside {
+                    compared += 1;
+                    match (judge.next(*state, next.map(|(_, step)| step), other.map(|(_, step)| step)), other) {
+                        (Next::Meet, _) => {
+                            met = true;
+                            break;
+                        }
+                        (Next::Below(state), Some((below, _))) => {
+                            further.insert((*below, state));
+                        }
+                        (Next::Apart | Next::Below(_), _) => {}
+                    }
+                }
+                if met {
+                    continue;
+                }
+                let Some((below, _)) = next else {
+                    return (false, compared);
+                };
+                let below = (below, further.into_iter().collect::<Vec<_>>());
+                if taken.insert(below.clone()) {
+                    pending.push(below);
+                }
+            }
+        }
+        (true, compared)
+    }
+
+    /// Whether every path to `node` meets itself, and whether every one goes
+    /// through a node of `ends` it meets itself down to.
+    fn answered<M: Meets<Root = R, Step = S>>(
+        &self,
+        judge: &M,
+        node: PlaceId,
+        ends: &HashSet<PlaceId>,
+        known: &mut HashMap<PlaceId, (bool, bool)>,
+    ) -> (bool, bool) {
+        if let Some(done) = known.get(&node) {
+            return *done;
+        }
+        let (mut itself, mut below) = (true, false);
+        if let Some((parent, step)) = self.last(node) {
+            below = true;
+            for above in self.arms(parent) {
+                let (one, other) = self.answered(judge, above, ends, known);
+                itself &= one;
+                below &= other;
+            }
+            itself &= judge.itself(step);
+        }
+        let done = (itself, below || itself && ends.contains(&node));
+        known.insert(node, done);
+        done
+    }
+
     /// Whether a path of `node` may have `steps` steps.
     pub(crate) fn fits(&self, node: PlaceId, steps: usize) -> bool {
         let (least, most) = self.lengths[node.index()];
@@ -949,6 +1096,40 @@ impl<J: Judge> Walk<'_, J> {
                 on,
             ),
         })
+    }
+}
+
+/// What one more position makes of a pair of paths.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Next<T> {
+    /// It separates them.
+    Apart,
+    /// They meet, whatever follows.
+    Meet,
+    /// The next position is compared, where both paths go on.
+    Below(T),
+}
+
+/// The rules by which a path of one set meets one of another, step by step
+/// from their roots.
+pub(crate) trait Meets {
+    type Root: Copy + Eq + Hash;
+    type Step: Copy + Eq + Hash;
+    type State: Copy + Ord + Hash + Default;
+
+    /// Whether the left paths below `root` are asked about.
+    fn asks(&self, root: Self::Root) -> bool;
+
+    /// The state at two roots; `None` where they separate the paths below.
+    fn roots(&self, left: Self::Root, right: Self::Root) -> Option<Self::State>;
+
+    /// What the next step of each path makes of the pair, `None` for a path
+    /// that has ended.
+    fn next(&self, above: Self::State, left: Option<Self::Step>, right: Option<Self::Step>) -> Next<Self::State>;
+
+    /// Whether a path meets itself at `step`, below a part it does.
+    fn itself(&self, step: Self::Step) -> bool {
+        self.next(Self::State::default(), Some(step), Some(step)) != Next::Apart
     }
 }
 

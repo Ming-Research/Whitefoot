@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use super::super::model::{BindingId, CheckedFunction, CheckedSetTarget, CheckedStatement, CheckedType};
-use super::super::places::Places;
+use super::super::places::{PlaceStep, Places};
 use super::super::{CheckedPlaceRoot, CheckedResolvedPlace, SemanticCompilerFailure};
 use super::Builder;
 use crate::ir::{IrNodeId, IrPlace, IrPlaceId, IrRoot, IrRootId, IrRootKey, IrStep, IrValueId};
@@ -89,7 +89,7 @@ pub(super) fn binding_types(function: &CheckedFunction) -> Vec<Option<CheckedTyp
                 }
                 CheckedStatement::Atomic { targets, body, .. } => {
                     for target in targets {
-                        record(target.binding, target.referent);
+                        record(target.binding, target.state);
                     }
                     pending.push(body);
                 }
@@ -251,6 +251,27 @@ impl Builder<'_> {
             .into_iter()
             .map(|root| self.root(IrRootKey::Storage(root)))
             .collect()
+    }
+
+    /// The places `steps` below `root` a write here may reach: below every
+    /// place a reference variable names anywhere in the function [REF-1], or
+    /// below the root itself.
+    pub(super) fn reached(&self, root: CheckedPlaceRoot, steps: impl IntoIterator<Item = PlaceStep>) -> Places {
+        let origins = match root {
+            CheckedPlaceRoot::Binding(binding) => self.function.reference_origins.get(binding.0 as usize),
+            CheckedPlaceRoot::Constant(_) => None,
+        };
+        match origins.filter(|origins| !origins.is_empty()) {
+            Some(origins) => origins.below(steps),
+            None => {
+                let whole = CheckedResolvedPlace {
+                    root,
+                    path: Vec::new(),
+                    atomic_aliases: Vec::new(),
+                };
+                self.function.place_sets.one(&whole).below(steps)
+            }
+        }
     }
 
     /// The roots of the given exact paths.

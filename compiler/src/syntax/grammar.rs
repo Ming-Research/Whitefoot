@@ -1,10 +1,10 @@
-//! Immutable active-specification grammar and strong-LL(2) production data.
+//! Immutable grammar and strong-LL(2) production data of the active
+//! specification.
 //!
-//! This crate contains no parser and grants no syntax or semantic authority.
-//! Cargo derives its arrays from the active specification's normative EBNF.
+//! This module contains no parser and grants no syntax or semantic authority.
+//! Cargo derives its arrays from the specification's normative EBNF.
 
 use crate::syntax::terminal::{ALL_TERMINAL_PREDICATES, FixedTerminal, TerminalPredicate};
-use crate::{ACTIVE_KERNEL_SPEC_HASH, SpecHash};
 
 mod generated {
     include!(concat!(env!("OUT_DIR"), "/grammar_tables.rs"));
@@ -12,8 +12,11 @@ mod generated {
 
 pub use generated::Production;
 
-/// Exact specification identity owning all data in this crate.
-pub const SYNTAX_DATA_SPEC_HASH: SpecHash = ACTIVE_KERNEL_SPEC_HASH;
+/// The grammar's decisions, in source order.
+#[cfg(test)]
+pub(crate) fn decisions() -> &'static [Decision] {
+    &generated::DECISIONS
+}
 
 /// The numbered rule containing a production's unique definition.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -32,6 +35,8 @@ pub enum RuleOwner {
     Const2,
     /// EFF-1 effect-row grammar.
     Eff1,
+    /// REL-1's contract, invariant and relation grammar.
+    Rel1,
 }
 
 /// One of the four name predicates used by DIAG-1 name-slot attribution.
@@ -69,7 +74,7 @@ pub enum LookaheadPredicate {
     SourceEnd,
 }
 
-/// Dense stable identity of one source-EBNF node in active specification.
+/// Dense identity of one source-EBNF node.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GrammarNodeId(u16);
 
@@ -112,7 +117,7 @@ pub struct GrammarNode {
     kind: GrammarNodeKind,
     range_start: u16,
     range_len: u8,
-    decision: Option<u8>,
+    decision: Option<u16>,
     atom_only_reference: bool,
 }
 
@@ -121,7 +126,7 @@ impl GrammarNode {
         kind: GrammarNodeKind,
         range_start: u16,
         range_len: u8,
-        decision: Option<u8>,
+        decision: Option<u16>,
         atom_only_reference: bool,
     ) -> Self {
         Self {
@@ -389,13 +394,13 @@ impl Production {
     /// Returns the root source-EBNF node for this production.
     #[must_use]
     pub fn root(self) -> GrammarNodeId {
-        generated::PRODUCTION_ROOTS[self.index()]
+        generated::ROOTS[self.index()]
     }
 
     /// Returns the numbered rule containing this production.
     #[must_use]
     pub fn owner(self) -> RuleOwner {
-        generated::PRODUCTION_OWNERS[self.index()]
+        generated::OWNERS[self.index()]
     }
 
     /// Reports whether this production is a grammar start: `program` for
@@ -408,9 +413,9 @@ impl Production {
     }
 }
 
-/// Returns every production in specification-definition order.
+/// Returns every production, in specification-definition order.
 #[must_use]
-pub const fn productions() -> &'static [Production] {
+pub fn productions() -> &'static [Production] {
     &generated::PRODUCTIONS
 }
 
@@ -442,9 +447,9 @@ fn select_atom(index: u16) -> Option<SelectAtom> {
     generated::SELECT_ATOMS.get(usize::from(index)).copied()
 }
 
-/// Returns all terminal predicates in first source-grammar occurrence order.
+/// Returns all terminal predicates, in first source-grammar occurrence order.
 #[must_use]
-pub const fn diagnostic_terminal_order() -> &'static [LookaheadPredicate] {
+pub fn diagnostic_terminal_order() -> &'static [LookaheadPredicate] {
     &generated::DIAGNOSTIC_ORDER
 }
 

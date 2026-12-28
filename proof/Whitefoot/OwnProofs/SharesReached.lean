@@ -1,14 +1,17 @@
-import Whitefoot.OwnProofs.Calls
+import Whitefoot.OwnProofs.HostSteps
 import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.OtherSteps
 import Whitefoot.OwnProofs.Owed
 import Whitefoot.OwnProofs.RowStepsAgree
+import Whitefoot.OwnProofs.StartAgrees
 import Whitefoot.OwnProofs.StepShares
 import Whitefoot.OwnProofs.StepSharesBinds
 import Whitefoot.OwnProofs.StepSharesCalls
+import Whitefoot.OwnProofs.StepSharesClose
 import Whitefoot.OwnProofs.StepSharesOwed
 import Whitefoot.OwnProofs.StepSharesReturns
 import Whitefoot.OwnProofs.StepSharesWaits
+import Whitefoot.OwnProofs.TailSteps
 import Whitefoot.OwnProofs.TargetIdentities
 
 /-!
@@ -29,11 +32,12 @@ theorem allAgree_of_agreeing (hRet : ReturnAgrees)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P)
     (hp : R.Reached m) : R.AgreedRun m :=
   allAgree_of_reached startAgrees owedStepAgrees gotoStepAgrees scopeExitStepAgrees createStepAgrees
-    callEntryAgrees hRet otherStepsAgree startStepAgrees joinStepAgrees shareStepAgrees
-    atomicBeginStepAgrees atomicEndStepAgrees hostStepsAgree startShares owedStepShares
-    gotoStepShares scopeExitStepShares createStepShares callEntryShares returnShares
-    otherStepsShare startStepShares joinStepShares shareStepShares atomicBeginStepShares
-    atomicEndStepShares hostStepsShare R m hp
+    callEntryAgrees tailStepAgrees hRet otherStepsAgree startStepAgrees joinStepAgrees shareStepAgrees closeStepAgrees
+    atomicBeginStepAgrees atomicEndStepAgrees hostStepsAgree inputStepAgrees
+    endExecutionStepAgrees hostCallStepAgrees hostResumeAgrees startShares owedStepShares gotoStepShares scopeExitStepShares
+    createStepShares callEntryShares tailStepShares returnShares otherStepsShare startStepShares joinStepShares shareStepShares closeStepShares
+    atomicBeginStepShares atomicEndStepShares hostStepsShare inputStepShares endExecutionStepShares hostCallStepShares
+    hostResumeShares stepsKeepStates R m hp
 
 /-- The frame invariant of every realized run, where returns keep it. -/
 theorem framesAgree_of_agreeing (hRet : ReturnAgrees) : FramesAgree := by

@@ -251,7 +251,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        SemanticRule::Prov6,
+        SemanticRule::Prov7,
         |kind| matches!(kind, SemanticIssueKind::LinearValuePartiallyConsumed { .. }),
     );
 }
@@ -413,7 +413,7 @@ fn a_full_window_conversion_keeps_its_inherent_capacity() {
     // v0.59 froze a always-full `FixedVector` into an `array` through the
     // kernel row `array_from_fixed`, whose fullness demand was a [BLK-0]
     // requirement. [OP-13]'s `slots_into_array` is an ordinary [PRE-1] record
-    // carrying `requires values.len == n`, discharged under [FN-8].
+    // carrying `requires values.len == n`, discharged under [REL-6].
     assert_complete(
         br#"fn convert(values: Slots<u64, 0>) -> result: Array<u64, 0> pure {
   return slots_into_array::<u64, 0>(values: move values);
@@ -433,8 +433,8 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        SemanticRule::Fn8,
-        |kind| matches!(kind, SemanticIssueKind::UndischargedCallRequirement(_)),
+        SemanticRule::Rel6,
+        |kind| matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. }),
     );
     assert_complete(
         br#"fn convert(values: Slots<u64, 1>) -> result: Array<u64, 1> pure contract {
@@ -758,7 +758,7 @@ fn field_effects_reject_missing_selected_access_and_extra_siblings() {
         "reads(holder.value)",
         "pure",
         "writes(holder.before), writes(holder.value)",
-        "writes(holder.value), writes(holder.after)",
+        "writes(holder.after), writes(holder.value)",
         "writes(holder.after)",
     ] {
         let source = FIELD_ASSIGNMENT.replace("writes(holder.value)", row);
@@ -773,7 +773,7 @@ fn a_linear_field_refuses_the_assignment_and_takes_the_exchange_instead() {
     // Assigning over an owned place releases the old value when it is affine;
     // a linear value has no release, so [WIN-3] refuses the write outright.
     let refused = FIELD_ASSIGNMENT.replace("Box<u64>", "std::fs::ReadFile");
-    assert_rule_kind(refused.as_bytes(), SemanticRule::Win3, |kind| {
+    assert_rule_kind(refused.as_bytes(), SemanticRule::Win4, |kind| {
         matches!(kind, SemanticIssueKind::LinearAssignmentTarget { .. })
     });
     assert_complete(

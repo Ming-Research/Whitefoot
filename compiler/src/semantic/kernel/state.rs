@@ -18,8 +18,7 @@
 //! another is a new value, which is always sound, so the state answers every
 //! form.
 //!
-//! The new checker is built beside the active one; until it reads the state,
-//! the compiler's tests are its only consumer.
+//! The checker reads the state to judge.
 
 pub(crate) mod accesses;
 pub(crate) mod compare;
@@ -29,8 +28,10 @@ mod dependencies;
 pub(crate) mod fact_chain;
 pub(crate) mod facts;
 mod graph;
+mod killed;
 pub(crate) mod loops;
 mod point;
+mod products;
 #[cfg(test)]
 pub(crate) mod recording;
 mod reading;
@@ -52,7 +53,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
-pub(crate) use point::{Below, Evaluated, ReadBase};
+pub(crate) use point::{Below, Evaluated, Member, Members, ReadBase, SumOf};
 #[cfg(test)]
 pub(crate) use reading::Trial;
 pub(crate) use rows::{GivenResult, StorageRow};
@@ -63,9 +64,10 @@ use facts::Fact;
 use values::{Node, Path, Step, ValueId};
 
 use super::truth::Stated;
-use super::super::entailment::EntailmentCallee;
+use super::super::calls::EntailmentCallee;
 use super::super::model::{
-    CheckedConst, CheckedMode, CheckedNominalKind, CheckedType, CheckedValue, DerivedConstId, FunctionId, IntegerType,
+    CheckedConst, CheckedMode, CheckedNominalKind, CheckedType, CheckedValue, DerivedConstId,
+    FloatType, FunctionId, IntegerType,
 };
 use crate::DeclarationId;
 use crate::ir::{
@@ -114,6 +116,11 @@ impl Point {
         })
     }
 }
+
+/// Where a relation's read of a measure states its bound [STATE-2]: the
+/// point, the measure and the one that bounds it, and the variant some value
+/// holds where the bound is stated.
+type BoundedAt = (Point, ValueId, ValueId, Option<(ValueId, u32)>);
 
 /// The state of one analysis-phase function under its program's callee
 /// rows and type declarations.
@@ -213,8 +220,9 @@ pub(crate) struct State<'f> {
     /// the instruction it holds before.
     added: Vec<Vec<(usize, Arc<Fact>)>>,
     /// The measures relations read, each with the point and the measure that
-    /// bounds it there [`State::first_bounded`].
-    bounded: HashSet<(Point, ValueId, ValueId)>,
+    /// bounds it there, and the variant some value holds where the bound is
+    /// stated [`State::first_bounded`].
+    bounded: HashSet<BoundedAt>,
     /// Where the facts that flow into a point are others than those the
     /// code before it gives (`facts::Bridge`), by block, in the order they
     /// apply.
@@ -248,6 +256,8 @@ pub(crate) struct State<'f> {
     pub(crate) left_out_late: usize,
     /// What each truth value a rule asked for states.
     truths: HashMap<ValueId, Rc<Stated>>,
+    /// What each const expression over const generics computes [CONST-1].
+    const_expressions: HashMap<ValueId, ValueId>,
     /// Whether the fact sources publish into this state [`State::note_sources`].
     sourced: bool,
     /// The one constant each value a literal gives is,
@@ -352,6 +362,7 @@ impl<'f> State<'f> {
             #[cfg(test)]
             left_out_late: 0,
             truths: HashMap::new(),
+            const_expressions: HashMap::new(),
             sourced: false,
             constants: HashMap::new(),
             declared_bounds: HashMap::new(),
@@ -472,7 +483,6 @@ impl<'f> State<'f> {
     /// The backedges into the loop header `block`, from reachable blocks,
     /// in the order of `block`'s incoming edges. A counted loop's shared
     /// update has one such edge for all its next-header inputs.
-    #[cfg(test)]
     pub(crate) fn back_edges(&self, block: IrBlockId) -> Vec<EdgeId> {
         self.graph
             .incoming
@@ -603,8 +613,15 @@ impl<'f> State<'f> {
     /// The value of `row` applied to `operands` [OP-17]: a row applied to
     /// equal operands gives one value [EXEC-1], so it is the value of the
     /// program's own application of the row to those operands, wherever the
-    /// program applies it.
-    pub(crate) fn apply_row(&mut self, row: &IrOperation, operands: Vec<ValueId>) -> Result<ValueId, StateFailure> {
+    /// program applies it. A named constant's integer is that integer as an
+    /// operand [REL-2, CONST-2], so a row applied to the constant's name and
+    /// to its literal is one value.
+    pub(crate) fn apply_row(&mut self, row: &IrOperation, mut operands: Vec<ValueId>) -> Result<ValueId, StateFailure> {
+        for operand in &mut operands {
+            if let Some(constant) = self.declared_integer(*operand)? {
+                *operand = constant;
+            }
+        }
         if let IrOperation::Integer {
             operation: IrIntegerOperation::ShiftRightExact,
             operand_type,
@@ -704,6 +721,25 @@ impl<'f> State<'f> {
         let mask = if width == 64 { u64::MAX } else { (1_u64 << width) - 1 };
         let bits = (value as u64) & mask;
         let constant = self.interned_row(&IrOperation::Constant(IrConstant::Integer { ty: ir, bits }), Vec::new());
+        self.values.note_type(constant, checked)?;
+        Ok(Some(constant))
+    }
+
+    /// The float constant of type `ty` whose bits are `bits`, the value the
+    /// program's own constant of that type and those bits is.
+    pub(crate) fn float_constant(
+        &mut self,
+        ty: FloatType,
+        bits: u64,
+    ) -> Result<Option<ValueId>, StateFailure> {
+        let checked = CheckedType::Float(ty);
+        let Some(ir) = self.ir_type(checked) else {
+            return Ok(None);
+        };
+        let constant = self.interned_row(
+            &IrOperation::Constant(IrConstant::Float { ty: ir, bits }),
+            Vec::new(),
+        );
         self.values.note_type(constant, checked)?;
         Ok(Some(constant))
     }
@@ -878,6 +914,12 @@ impl<'f> State<'f> {
     /// Whether `dominator` dominates `block`, both reached.
     pub(crate) fn dominates(&self, dominator: IrBlockId, block: IrBlockId) -> bool {
         self.graph.dominates(dominator.index(), block.index())
+    }
+
+    /// The last block every path to `block` passes before it; `None` for the
+    /// entry and for a block no path reaches.
+    pub(crate) fn immediate_dominator(&self, block: IrBlockId) -> Option<IrBlockId> {
+        self.graph.idom_of(block.index()).and_then(IrBlockId::from_index)
     }
 
     /// The source block of each arm of the join at `block`, in arm order.

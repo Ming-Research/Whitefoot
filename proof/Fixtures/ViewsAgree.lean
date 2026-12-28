@@ -20,7 +20,6 @@ open Probe.Calls (Clause ent)
 /-- What chapter 9 reads of the fixtures' types: the steps `cells` gives them,
 a field written by its number. -/
 instance fixtureTypes : TypeSys T where
-  values _ _ := True
   intRange _ := none
   variants _ := none
   resultParts _ := none
@@ -32,6 +31,7 @@ instance fixtureTypes : TypeSys T where
     | .part _ | .index _ => cells.elem t
     | .range _ _ | .page _ => some t
     | .below _ _ => none
+  invariantReads _ _ _ := []
 
 /-- The names positions take, value parameters, loop binders and the literals
 at calls, each with the symbol it stands for. -/
@@ -45,6 +45,7 @@ def stepIn (t : T) : RStep → Option (StepR T)
   | .field n => n.toNat?.map .field
   | .payload v n => v.toNat?.bind fun k => n.toNat?.map (.payload k)
   | .measure "len" => some (.measure Layout.len)
+  | .measure "cap" => some (.measure Layout.cap)
   | .measure _ => none
   | .part w => some (.part t w)
   | .index i => (positionSym i).map (.index t)
@@ -52,16 +53,31 @@ def stepIn (t : T) : RStep → Option (StepR T)
   | .page k => (positionSym k).map (.page t)
   | .below _ _ => none
 
+/-- `stepIn`, an index into a run of segments selecting a segment [REF-4] and
+the position `keys` of a map the entries the key set `keys` selects, at the
+symbol 9 [PRE-1]. -/
+def stepOf (tc : TypeCells T) (t : T) (s : RStep) : Option (StepR T) :=
+  match s, tc.segmented t with
+  | .index "keys", _ => if tc.keyed t then some (.keys 9) else none
+  | .index i, true => (positionSym i).map (.segment t)
+  | s, _ => stepIn t s
+
 /-- The resolved steps of a place of type `t`, each of a type that has it. -/
 def stepsIn (tc : TypeCells T) : T → List RStep → Option (List (StepR T))
   | _, [] => some []
   | t, s :: rest =>
-    (stepIn t s).bind fun x => (stepTy tc t x).bind fun u => (stepsIn tc u rest).map (x :: ·)
+    (stepOf tc t s).bind fun x => (stepTy tc t x).bind fun u => (stepsIn tc u rest).map (x :: ·)
+
+/-- The type of a path's root, an open state's the one its statement's binding
+declares [SHARE-2]. -/
+def rootIn (tc : TypeCells T) (b : Body T) : SRoot → Option T
+  | .state x => (b.decl? x).map (·.1)
+  | root => b.placeTy tc ⟨root, []⟩
 
 /-- The location a path of a body names. `crossed` lists the loop-header
 summaries that stand for a reference to a measure (`Loc.cover`). -/
 def resolveIn (tc : TypeCells T) (b : Body T) (crossed : List (Nat × String)) (p : CodePath) : Option (Loc T) :=
-  (b.placeTy tc ⟨p.root, []⟩).bind fun t =>
+  (rootIn tc b p.root).bind fun t =>
     match p.steps.span (!·.isBelow) with
     | (anchor, .below h x :: suffix) =>
       (stepsIn tc t anchor).bind fun a => (b.decl? x).bind fun d => (stepsIn tc d.1 suffix).map fun s =>
@@ -95,7 +111,9 @@ def Both.states (x : Both) (name : String) (i : Nat) : OverlapAt T :=
         | .apart _ _ => false
         | q => x.answers k i q
       resolve := resolveIn x.tc ((x.low.prog[k]?).getD {}) ((x.crossed[k]?).getD []),
-      opened := ((x.low.prog[k]?).getD {}).atomicBinders }
+      opened :=
+        let b := (x.low.prog[k]?).getD {}
+        b.atomicBinders.filterMap fun y => (b.decl? y).map fun (t, _) => (y, t) }
   | none => { tc := x.tc, pr := fun _ => false, resolve := fun _ => none, opened := [] }
 
 /-- The answers at a node of chapter 7's, chapter 9's own (`ViewsAgree`). -/
@@ -111,7 +129,8 @@ def Both.clauses (x : Both) : List (String × Bool) :=
     ("nodes", nodesAgree x.low.prog x.prog x.map),
     ("accesses", accessesAgree x.tc x.pr x.low.prog x.prog x.states x.map),
     ("arguments", argumentsAgree x.tc x.pr x.low.prog x.prog x.states x.map),
-    ("writes", writesFromRows x.low.prog)]
+    ("writes", writesFromRows x.low.prog),
+    ("formations", formationsAgree x.tc x.pr x.low.prog x.prog x.states x.map)]
 
 /-- The clauses that refuse a program. -/
 def Both.refusedBy (x : Both) : List String := (x.clauses.filter (!·.2)).map (·.1)
@@ -208,7 +227,7 @@ def twoArrays : Both where
       nodes := [
         nd [.init "a" (.leaf (lit (full [u 1, u 2])))] [1],
         nd [.init "b" (.leaf (lit (full [u 3, u 4])))] [2],
-        nd [.call 1 [.ref (B "a"), .ref (B "b"), .own (lit (u 0)), .own (lit (u 1))] [B "a"] none false] [3],
+        nd [.call 1 [.ref (B "a"), .ref (B "b"), .own (lit (u 0)), .own (lit (u 1))] [B "a"] [] false] [3],
         nd [.scopeExit [["a", "b"]]] [4],
         nd [retStatus 0] []] }, elementBody],
            facts := [(1, .ltLen (.at 100) (via "v")), (1, .ltLen (.at 101) (via "w"))] }
@@ -247,7 +266,7 @@ def exchanged : Both where
     fn 1 (bnd [valP "more" "bool", refP "src" "Pair", refP "dst" "Pair"] [ent .writes "src" [], ent .writes "dst" []])
       [(.other, [1, 4], []), step 2 [rd (par "src" [.field "0"])], step 3 [wr (par "dst" [.field "0"])],
         (tailTo 1 [litArg, .ref [par "dst"], .ref [par "src"]], [], []), step 5, done]]
-  nodes := [[0, 1, 2, 3, 4], [0, 1, 2, 3, 3, 4, 5]]
+  nodes := [[0, 1, 2, 3, 4], [0, 1, 2, 3, 4, 5]]
 
 def positives : List (String × Both) :=
   [("twoArrays", twoArrays), ("updateParam", updateParam), ("updateCopied", updateCopied), ("exchanged", exchanged)]

@@ -1,23 +1,22 @@
-import Overlay
+import Cases
 import Whitefoot.Delivery
 import Whitefoot.Example
+import Whitefoot.Prelude.Cancellation
 import Whitefoot.Prelude.Records
 
 /-!
 `lake exe syntax`, run from this directory, checks the model of the
-lexical structure and the grammar of `spec/next/` (part L2) three ways.
+lexical structure and the grammar of `spec/` (part L2) three ways.
 
-1. It reads the `wf-ebnf` fences of `../spec/next/kernel-spec.md` and
+1. It reads the `wf-ebnf` fences of `../spec/kernel-spec.md` and
    compares each production, in document order, with the grammar data of
    `Whitefoot/Grammar.lean`: its name, its owning rule and the structure of
    its right-hand side. It compares the worked example and PRE-1 in
-   `../spec/next/kernel-appendix.md` with the library's literals, including
+   `../spec/kernel-appendix.md` with the library's literals, including
    the ordered declaration records and their parsed contract trees.
 2. It checks that the grammar data is strong LL(2) (`strongLL2`), and prints
    each decision whose arms share a `SELECT_2` row.
-3. It judges every conformance case of the overlay, which `Overlay.load`
-   has `.github/check-spec-next.py --overlay` write from the manifest and the
-   draft's verdict ledger and ready lines and reads, by the syntactic stages,
+3. It judges every conformance case of the manifest by the syntactic stages,
    and compares the result with the case's expected verdict. An accept or run case, and a reject case
    whose rule a later stage judges, passes every syntactic stage. A reject
    case whose rule is a lexical or grammar rule fails, in some segment or
@@ -300,7 +299,7 @@ def judgeCase (records : List (String × RecordKind × Bytes)) : CaseJudgment :=
 def unitClasses (fs : List SyntaxFailure) : List SyntaxClass := (fs.map (·.cls)).eraseDups
 
 /-- The comparison of one case: a difference, or none. -/
-def compareCase (expect : String) (rejections : List (List String)) (j : CaseJudgment) : Option String :=
+def compareCase (expect : String) (rejections : List String) (j : CaseJudgment) : Option String :=
   let units := j.units
   let model : List CaseOutcome :=
     if units.isEmpty then [.later] else (units.flatMap fun (_, fs) => unitClasses fs).eraseDups.map .fails
@@ -311,11 +310,11 @@ def compareCase (expect : String) (rejections : List (List String)) (j : CaseJud
   if expect == "accept" || expect == "run" then
     if units.isEmpty && j.give.isEmpty then none else some s!"expected {expect}, the model {shown}"
   else
-    let allowed := rejections.map fun rs => (rs.flatMap ruleOutcomes).eraseDups
+    let allowed := rejections.map fun r => (ruleOutcomes r).eraseDups
     let eachMet := allowed.all fun a => a.any model.contains
     let eachUnit := units.all fun (_, fs) =>
       (unitClasses fs).any fun c => allowed.any fun a => a.contains (.fails c)
-    let giveOnly := !rejections.isEmpty && rejections.all (· == ["GIVE-1"])
+    let giveOnly := !rejections.isEmpty && rejections.all (· == "GIVE-1")
     if eachMet && eachUnit && (!giveOnly || !j.give.isEmpty) then none
     else some s!"expected a rejection by {rejections}, the model {shown}"
 
@@ -361,10 +360,20 @@ private def preludeMatches (lines : List String) : Bool := Id.run do
       x.name == y.name && x.header == y.header && x.rangeNames == y.rangeNames &&
         Tree.sameList x.contract.toList y.contract.toList
 
+/-- Whether the cancellation functions' lines in the model
+(`Prelude/Cancellation.lean`) are appendix B's: the three structs lie in the
+record of `std::time`, and the bodies are the module's one other fence. -/
+private def cancellationMatches (lines : List String) : Bool := Id.run do
+  let marker := "`std::time`, the record `time/module.wfm`:"
+  let section_ := ((lines.dropWhile (· != marker)).drop 1).takeWhile fun l => !(l.startsWith "`std::")
+  let [_, record, _, bodies, _] := ("\n".intercalate section_).splitOn "```" | return false
+  return bodies == "\n" ++ "\n".intercalate Prelude.cancellationLines ++ "\n" &&
+    (record.splitOn ("\n".intercalate Prelude.cancellationTypeLines)).length == 2
+
 def main : IO UInt32 := do
   let mut problems : Array String := #[]
   -- 1. The fences.
-  let doc ← IO.FS.readFile "../spec/next/kernel-spec.md"
+  let doc ← IO.FS.readFile "../spec/kernel-spec.md"
   match fenceProductions doc with
   | .error e => problems := problems.push s!"fences: the EBNF reader fails: {e}"
   | .ok ps =>
@@ -372,13 +381,15 @@ def main : IO UInt32 := do
     for d in diffs do problems := problems.push s!"fences: {d}"
     IO.println s!"syntax: {ps.length} productions in the fences, {grammar.length} in the data, {diffs.length} differences"
   -- The worked example: the lines of `Example.lean` are the appendix's fence.
-  let appendix := (← IO.FS.readFile "../spec/next/kernel-appendix.md").splitOn "\n"
+  let appendix := (← IO.FS.readFile "../spec/kernel-appendix.md").splitOn "\n"
   let fence := ((appendix.dropWhile (!·.startsWith "[EX-1]")).dropWhile (· != "```")).drop 1
     |>.takeWhile (· != "```")
   if fence != workedExampleLines then
     problems := problems.push "EX-1: the lines of Whitefoot/Example.lean are not the appendix's fence"
   if !preludeMatches appendix then
     problems := problems.push "PRE-1: the appendix and the modeled declarations differ"
+  if !cancellationMatches appendix then
+    problems := problems.push "PRE-2: the appendix and the modeled bodies of the cancellation functions differ"
   -- 2. Strong LL(2).
   IO.println s!"syntax: {ntNames.length} nonterminals, {bnf.length} lowered rules, {grammarTerms.length} terminal predicates"
   if first2?.isNone then problems := problems.push "grammar: FIRST_2 does not settle"
@@ -391,8 +402,8 @@ def main : IO UInt32 := do
         if !ntNames.contains m then problems := problems.push s!"grammar: {r.lhs} refers to {m}, which no production defines"
   IO.println s!"syntax: strongLL2 = {strongLL2}"
   -- 3. The cases.
-  match ← Overlay.load with
-  | .error why => problems := problems.push s!"overlay: {why}"
+  match ← Conformance.load with
+  | .error why => problems := problems.push s!"cases: {why}"
   | .ok cases =>
     let mut compared := 0
     let mut uncompared : Array String := #[]
@@ -406,14 +417,14 @@ def main : IO UInt32 := do
       let records ← caseRecords source
       let judged := judgeCase records
       compared := compared + 1
-      if rejections.any (fun rs => rs.any contextRules.contains) && judged.units.isEmpty then
+      if rejections.any contextRules.contains && judged.units.isEmpty then
         uncompared := uncompared.push id
       let difference := compareCase expect rejections judged
       match difference with
       | some d => differences := differences.push s!"{id}: {d}"
       | none => pure ()
       let k := if expect == "reject" then
-          (if rejections.all (fun rs => (rs.flatMap ruleOutcomes).contains .later) then "reject-later" else "reject-syntax")
+          (if rejections.all (fun r => (ruleOutcomes r).contains .later) then "reject-later" else "reject-syntax")
         else expect
       let (seen, differs) := (byKind.find? (·.1 == k)).map (·.2) |>.getD (0, 0)
       let differs' := if difference.isSome then differs + 1 else differs

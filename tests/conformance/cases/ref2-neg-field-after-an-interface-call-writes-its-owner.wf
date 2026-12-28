@@ -1,0 +1,20 @@
+struct Cell {
+  f: Box<u64>;
+  n: u64;
+}
+
+interface Stage {
+  fn touch(cell: &Cell) -> result: unit writes(cell);
+}
+
+fn probe<interface Stage>(start: Cell, fresh: Cell) -> result: u64 pure {
+  doc "REF-2: A call through an interface writes the owner.";
+  let w = move start;
+  let r = &w.n;
+  Stage::touch(cell: &w);
+  return r^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1,6 +1,7 @@
 import Whitefoot.ConcurrencyProof.HeldApart
 import Whitefoot.OwnProofs.Strands
 import Whitefoot.OwnProofs.Interface
+import Whitefoot.OwnProofs.HostCalls
 
 /-!
 # The objects strands hold are disjoint (#1584)
@@ -91,7 +92,7 @@ theorem own_head {i : StrandId} {f f' : Frame P} {callers : List (Frame P)}
 theorem start_framesOwn {C : Type} [Code C P] {c : C} :
     FramesOwn (Machine.start c : Machine P).strands := by
   intro y hy g hg
-  simp only [Machine.start, List.mem_singleton] at hy
+  simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
   subst hy
   simp only [List.mem_singleton] at hg
   subst hg
@@ -134,7 +135,7 @@ theorem atomic_frames {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Machin
 /-- A step of any strand from a machine a realized run reaches keeps each
 strand's frames its own. -/
 theorem step_framesOwn {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat → Query Ty → Bool}
-    {tc : TypeCells Ty} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+    {tc : TypeCells Ty} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {val : Machine P → Frame P → Valuation} (hreal : RealizesProgram c env tc pr prog nodeOf val)
     {m m' : Machine P} {s : StrandId} (hrm : Reaches c env (Machine.start c) m)
     (hsh : StrandsShape tc prog nodeOf m) (hinv : FramesOwn m.strands)
@@ -184,7 +185,8 @@ theorem step_framesOwn {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → N
         exact hinv.set (st := st) rfl hF
   | nil =>
     rcases hshape.mode with hmode | ⟨g, rest, ids, next, hfr, hmode, hjoin⟩ |
-        ⟨g, rest, o, hd, seen, next, hfr, hmode, hh0, hwait⟩
+        ⟨g, rest, o, hd, seen, next, hfr, hmode, hh0, hwait⟩ |
+        ⟨g, rest, k, dest, writes, produced, hfr, hmode⟩
     · rw [stepStrand_row hend hs hcomp hexh hp hmode] at hss
       have hreach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
       unfold rowStep at hss
@@ -212,13 +214,7 @@ theorem step_framesOwn {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → N
           unfold stepActs at hacts
           simp only [Bool.and_eq_true] at hacts
           have hcm := hacts.2
-          have hct : callsTyped tc prog = true := hreal.2.2.2.1
-          have typed : ∀ f' k, node.evs.getLast? = some (.transfer f' k) → f' = fn := by
-            intro f' k hl
-            have hty := (callsTyped_at hct hb (List.mem_of_getElem? hnd) (Ev.mem_of_getLast? hl)).1
-            simp only [evTyped, Bool.and_eq_true, beq_iff_eq] at hty
-            exact hty.1
-          have stays := controlMatches_stays hnd typed hcm
+          have stays := controlMatches_stays hnd hcm
           cases ctl with
           | goto n =>
             have h2 := goto_strands hss
@@ -237,6 +233,13 @@ theorem step_framesOwn {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → N
             · rw [hgn]
               exact ⟨hf.2, hf.2⟩
             · exact own_head (f' := { f with point := resume }) hFf rfl rfl g hg
+          | tail entry args rel =>
+            rw [tail_strands hss, hM1s]
+            refine hinv.set (st := st) rfl fun g hg => ?_
+            rcases List.mem_cons.mp hg with hgn | hg
+            · rw [hgn]
+              exact ⟨hf.2, hf.2⟩
+            · exact hFf g (List.mem_cons_of_mem _ hg)
           | ret r =>
             rcases ret_strands hss with h2 | ⟨hcn, res, hres, h2⟩ | ⟨_, unbound, _, h2⟩ | ⟨g, rest, hcn, h2⟩
             · rw [h2, hM1s]
@@ -251,12 +254,9 @@ theorem step_framesOwn {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → N
               intro g' hg'
               exact hF g' (by rw [hfr]; exact List.mem_cons_of_mem _ hg')
           | create kind w v dest n =>
-            cases kind with
-            | shared =>
-              have h2 := ctlCreate_strands hss
-              rw [h2, hM1s]
-              exact hinv.set (st := st) rfl (own_head hFf rfl rfl)
-            | _ => exact False.elim stays
+            have h2 := ctlCreate_strands hss
+            rw [h2, hM1s]
+            exact hinv.set (st := st) rfl (own_head hFf rfl rfl)
           | start entry args dest n walk =>
             obtain ⟨S, h2, hSid, hSfr, hSres, hSmode, hScomp, hSresult, hSred, hSwit, hShold⟩ :=
               start_strands hss
@@ -282,6 +282,10 @@ theorem step_framesOwn {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → N
             have h2 := ctlShare_strands hss
             rw [h2, hM1s]
             exact hinv.set (st := st) rfl (own_head hFf rfl rfl)
+          | close handle dest n =>
+            obtain ⟨_, _, _, _, h2⟩ := ctlClose_strands hss
+            rw [h2, hM1s]
+            exact hinv.set (st := st) rfl (own_head hFf rfl rfl)
           | atomicBegin o hd n =>
             obtain ⟨hh0, h2⟩ := ctlAtomicBegin_strands hss
             rw [h2, hM1s]
@@ -290,6 +294,16 @@ theorem step_framesOwn {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → N
             obtain ⟨ps, h2⟩ := ctlAtomicEnd_strands hss
             rw [h2, hM1s]
             exact hinv.set (st := st) rfl (own_head hFf rfl rfl)
+          | input dest n =>
+            rw [ctlInput_strands hss, hM1s]
+            exact hinv.set (st := st) rfl (own_head hFf rfl rfl)
+          | host name args waits dest writes n =>
+            obtain ⟨mode, h2, _⟩ := ctlHost_strands hss
+            rw [h2, hM1s]
+            exact hinv.set (st := st) rfl (own_head hFf rfl rfl)
+          | endExecution name args status dest =>
+            rw [ctlEnd_strands hss, hM1s]
+            exact hinv
           | _ => exact False.elim stays
     · obtain ⟨st', h2, hid, hres, hred, hwit, hhold, hcp, hrs, hmd, hfr'⟩ :=
         joining_strands hend hs hcomp hexh hp hmode hfr hss
@@ -302,6 +316,8 @@ theorem step_framesOwn {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → N
       rcases hcase with hf' | hf'
       · exact hinv.set hid (by rw [hf']; exact hF)
       · exact hinv.set hid (by rw [hf']; exact own_head hFg rfl rfl)
+    · rw [resumed_strands hend hs hcomp hexh hp hfr hmode hss]
+      exact hinv.set (st := st) rfl hF
 
 end Strands
 
@@ -310,7 +326,7 @@ open Strands in
 each strand's frames are its own. -/
 theorem reached_inv1 {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {c : C} {env : Env}
     {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Machine P → Frame P → Valuation}
+    {nodeOf : NodeMap P Ty} {val : Machine P → Frame P → Valuation}
     (hreal : RealizesProgram c env tc pr prog nodeOf val) {m : Machine P}
     (hr : Reaches c env (Machine.start c) m) :
     StrandsShape tc prog nodeOf m ∧ FramesOwn m.strands := by
@@ -321,7 +337,11 @@ theorem reached_inv1 {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {c : C
   | strand s =>
     have hs : stepBy c env m₁ s = some m₂ := hstep
     exact ⟨step_shape hreal hrm hq.1 hs, step_framesOwn hreal hrm hq.1 hq.2 hs⟩
-  | host s => exact (StrandsShape.no_production hq.1 hstep).elim
+  | host s =>
+    obtain ⟨st, k, dest, writes, next, _, _, mem, _, _, _, eq⟩ := HostCalls.produced_strands hstep
+    refine ⟨StrandsShape.produce hq.1 hstep, ?_⟩
+    rw [eq]
+    exact hq.2.set (st := st) rfl (hq.2 st mem)
   | terminate =>
     obtain ⟨_, _, _, hs, _⟩ := stepAt_terminate hstep
     exact ⟨StrandsShape.of_strands hs hq.1, by rw [hs]; exact hq.2⟩
@@ -336,12 +356,14 @@ theorem atomicModeHoldsNothing {m : Machine P} {K : Machine P → Prop} (hr : R.
     (hm : st.mode = .atomic o h seen next) : st.holding = [] := by
   have hshape := ((reached_inv1 hr.1 hr.2.2.1).1.2.2 st hst).mode
   rcases hshape with h0 | ⟨g, rest, ids, next', hfr, h0, _⟩ |
-      ⟨g, rest, o', hd, seen', next', hfr, h0, hh0, _⟩
+      ⟨g, rest, o', hd, seen', next', hfr, h0, hh0, _⟩ | ⟨_, _, _, _, _, _, _, h0⟩
   · rw [hm] at h0
     cases h0
   · rw [hm] at h0
     cases h0
   · exact hh0
+  · rw [hm] at h0
+    cases h0
 
 open Strands in
 /-- The objects held by two strands of different identities are disjoint. -/

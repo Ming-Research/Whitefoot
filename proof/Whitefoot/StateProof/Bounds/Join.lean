@@ -98,7 +98,7 @@ theorem fork_value {j : String} {fork : State σ} {inputs : List (State σ)} (F 
   have hold : readsOlder fork.nodes = true := by
     rw [hn]
     exact readsOlder_drop _ _ (wf_parts hw).2.1
-  obtain ⟨r, _ | ⟨p, m⟩⟩ := k
+  obtain ⟨r, _ | _ | ⟨p, m⟩⟩ := k
   · obtain ⟨u, _, hu⟩ := Option.bind_eq_some_iff.1 h
     rcases valueOf_cases hu with ⟨y, t, hm, e⟩ | ⟨t, hm⟩
     · obtain ⟨n, hnm, hny⟩ := readsOlder_mem fork.nodes hold _ hm y List.mem_cons_self
@@ -114,6 +114,9 @@ theorem fork_value {j : String} {fork : State σ} {inputs : List (State σ)} (F 
       rw [Bool.and_eq_true] at hk
       exact hk.1
     · exact isVal_of_node (wf_parts hw).1 (hsub _ hm) rfl
+  · obtain ⟨u, _, hu⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨y, t, hm, _⟩ := extentOf_node hu
+    exact isVal_of_node (wf_parts hw).1 (hsub _ hm) rfl
   · obtain ⟨u, _, hu⟩ := Option.bind_eq_some_iff.1 h
     obtain ⟨y, t, hm, _⟩ := measureAt_node hu
     exact isVal_of_node (wf_parts hw).1 (hsub _ hm) rfl
@@ -250,9 +253,16 @@ theorem joinPlaces_of (laws : StateLaws σ) {j : String} {fork : State σ} {inpu
         | some u =>
           obtain ⟨h1, h2⟩ := F.projected s (hinp hs) (r', u) (mem_of_lookup _ hu) hp
           cases kk with
-          | none => simp only [valueAt, hu, Option.bind_some]; exact h1
-          | some pm =>
-            obtain ⟨p, m⟩ := pm
+          | value => simp only [valueAt, hu, Option.bind_some]; exact h1
+          | length =>
+            simp only [valueAt, hu, Option.bind_some]
+            cases hm : s.extentOf? u with
+            | none => rfl
+            | some e =>
+              obtain ⟨y, _, _, hy, _⟩ := extentOf_node hm
+              rw [h1] at hy
+              cases hy
+          | measure p m =>
             simp only [valueAt, hu, Option.bind_some]
             cases hm : s.measureAt? u p m with
             | none => rfl
@@ -277,6 +287,22 @@ theorem joinPlaces_of (laws : StateLaws σ) {j : String} {fork : State σ} {inpu
       obtain ⟨m, hm, hmn⟩ := readsOlder_mem st.nodes (wf_parts hw).2.1 _ hns (j ++ " " ++ r) List.mem_cons_self
       have h := F.fresh st (hinp hst) m hm
       rw [hmn, jv_starts] at h
+      cases h
+  -- Nor is one that reads such a node.
+  have hbelow : ∀ {r y x : String} {p : SPath} {t t' : σ.Ty} {sv : SVal},
+      (⟨y, .val (.read (j ++ " " ++ r) p), t⟩ : SNode σ) ∈ (joinWhole σ j fork inputs).nodes →
+      (⟨x, .val sv, t'⟩ : SNode σ) ∈ (joinWhole σ j fork inputs).nodes →
+      y ∈ (⟨x, .val sv, t'⟩ : SNode σ).reads → st.has x = false := by
+    intro r y x p t t' sv h1 h2 hy
+    cases hh : st.has x
+    · rfl
+    · exfalso
+      obtain ⟨n, hns, hny⟩ := node_of_has hh
+      have e := node_unique hJ (hsub n hns) h2 hny
+      subst e
+      obtain ⟨k, hk, hky⟩ := readsOlder_mem st.nodes (wf_parts hw).2.1 _ hns y hy
+      have h := hnew h1
+      rw [← hky, has_of_mem hk] at h
       cases h
   -- The content and the type of a joined version at an arrival of the input.
   have hver : ∀ {r ver u : String}, (r, ver) ∈ R → st.rootVer r = some u → ∃ ty, st.tyOf u = some ty ∧
@@ -327,23 +353,15 @@ theorem joinPlaces_of (laws : StateLaws σ) {j : String} {fork : State σ} {inpu
     obtain ⟨⟨r, k⟩, _, hp⟩ := hrec.each b hb
     have hj := hp.joined.grow hPJ
     cases k with
-    | none =>
+    | value =>
       obtain ⟨t, h⟩ := hj
       exact ⟨has_of_mem h, hnew h⟩
-    | some pm =>
-      obtain ⟨p, m⟩ := pm
+    | length =>
       obtain ⟨y, t, h1, h2⟩ := hj
-      refine ⟨has_of_mem h2, ?_⟩
-      cases hh : st.has b.v
-      · rfl
-      · exfalso
-        obtain ⟨n, hns, hny⟩ := node_of_has hh
-        have e := node_unique hJ (hsub n hns) h2 hny
-        subst e
-        obtain ⟨k, hk, hky⟩ := readsOlder_mem st.nodes (wf_parts hw).2.1 _ hns y List.mem_cons_self
-        have h := hnew h1
-        rw [← hky, has_of_mem hk] at h
-        cases h
+      exact ⟨has_of_mem h2, hbelow h1 h2 List.mem_cons_self⟩
+    | measure p m =>
+      obtain ⟨y, t, h1, h2⟩ := hj
+      exact ⟨has_of_mem h2, hbelow h1 h2 List.mem_cons_self⟩
   · intro b hb
     obtain ⟨⟨r, k⟩, _, hp⟩ := hrec.each b hb
     have hj := hp.joined.grow hPJ
@@ -351,13 +369,21 @@ theorem joinPlaces_of (laws : StateLaws σ) {j : String} {fork : State σ} {inpu
     obtain ⟨e, he, hre, hle⟩ := hp.ends i st hst
     refine ⟨e, hle, hre, ?_⟩
     cases k with
-    | none =>
+    | value =>
       obtain ⟨t, h⟩ := hj
       obtain ⟨u, hu, hv⟩ := Option.bind_eq_some_iff.1 he
       obtain ⟨ty, h1, h2, h3⟩ := hver hr hu
       exact same_read laws v hw hJ (Or.inl ⟨rfl, hv⟩) (Or.inr ⟨t, h⟩) h1 h2 h3 fun z hz => by cases hz
-    | some pm =>
-      obtain ⟨p, m⟩ := pm
+    | length =>
+      obtain ⟨y, t, h1, h2⟩ := hj
+      obtain ⟨u, hu, hv⟩ := Option.bind_eq_some_iff.1 he
+      obtain ⟨ty, k1, k2, k3⟩ := hver hr hu
+      obtain ⟨y', t', hn, hy, ht⟩ := extentOf_node hv
+      have ht := laws.same_ty _ _ ht
+      subst ht
+      exact same_extent v hw hJ (same_read laws v hw hJ (Or.inl ⟨rfl, hy⟩) (Or.inr ⟨t, h1⟩) k1 k2 k3
+        fun z hz => by cases hz) hn h2
+    | measure p m =>
       obtain ⟨y, t, h1, h2⟩ := hj
       obtain ⟨u, hu, hv⟩ := Option.bind_eq_some_iff.1 he
       obtain ⟨ty, k1, k2, k3⟩ := hver hr hu

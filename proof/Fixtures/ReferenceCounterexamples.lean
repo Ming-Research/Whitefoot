@@ -61,8 +61,7 @@ def nothing : SValuation :=
 
 /-! ## A setting whose `refValid` does not read the trace -/
 
-/-- The probes' setting with the `refValid` of the two whole programs'
-settings. -/
+/-- The probes' setting with a `refValid` that is always true. -/
 def unread : StateSetting := { cx with refValid := fun _ _ => true }
 
 instance : DecidableEq unread.Ty := inferInstanceAs (DecidableEq T)
@@ -151,8 +150,8 @@ def consumed : History := atForming.push ⟨[], .access { kind := .consume, plac
 #guard keepsValid formed act0 atForming (start traced atForming)
 -- An arrival under which no reference is valid is refused.
 #guard !keepsValid formed act0 atForming (start traced #[])
--- A row that consumes first has ended the reference, and its acts, which
--- consume last, have not: this holds, and the converse does not.
+-- Inside one evaluation the row may have ended the reference where the acts so
+-- far have not: this holds, and the converse does not.
 #guard keepsValid formed act0 consumed (start traced atForming)
 #guard refValid atForming (rootOf "r") && !refValid consumed (rootOf "r")
 

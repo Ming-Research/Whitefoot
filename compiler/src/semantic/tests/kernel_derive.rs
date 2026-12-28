@@ -1,18 +1,17 @@
-//! [DER-1, DER-3, OP-18, STATE-4] the one derivation over the new checker's
-//! state: each local invariant of a fixture, as the new formation forms it,
-//! judged at its point, with the facts the state holds there, the type
-//! ranges of its values, the definitions of its literals, and the bounds
-//! each join records.
+//! [DER-1, DER-3, OP-18, STATE-4] the one derivation over the checker's state: each local invariant
+//! of a fixture, as the formation forms it, judged at its point, with the facts the state holds
+//! there, the type ranges of its values, the definitions of its literals, and the bounds each join
+//! records.
 //!
-//! Each fixture is checked by the ordinary checker, which stays the
-//! acceptance path; a recording keeps the function's analysis-phase form and
-//! the relations the new formation formed, and the test asks the state.
+//! Each fixture is checked by the ordinary checker; a recording keeps the function's analysis-phase
+//! form and the relations the formation formed, and the test asks the state.
 
 mod adversarial;
 mod combinations;
 mod executed_exits;
 mod held_values;
 mod invariants;
+mod join_choices;
 mod joined_values;
 mod left_out;
 mod listed_reads;
@@ -27,6 +26,7 @@ mod read_growth;
 mod read_values;
 mod reads;
 pub(crate) mod redundancy;
+mod reference_lengths;
 mod search_growth;
 mod shared_facts;
 mod stopped_joins;
@@ -42,7 +42,8 @@ use crate::semantic::kernel::derive::instances::Ceiling;
 use crate::semantic::kernel::derive::join::{Joined, bounded_places, bounds, contradictory_inputs};
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::derive::{Outcome, Shortcuts, basis, interval, judge, judge_with};
-use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as Relations, Site};
+use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as Relations};
+use crate::semantic::kernel::relation::Site;
 use crate::semantic::kernel::relation::{Atom, CompareOp, Formed, Linear, Read, Relation, Sum, Written, compare};
 use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording};
@@ -55,7 +56,7 @@ use super::with_semantics;
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
 
 /// The analysis-phase form of the function `name` of `items`, and every
-/// relation the new formation formed in checking them.
+/// relation the formation formed in checking them.
 fn checked(items: &str, name: &str) -> (KeptForm, Vec<FormationRecord>) {
     let source = format!("{items}{MAIN}");
     let states = Recording::keeping(&[name]);
@@ -69,7 +70,7 @@ fn checked(items: &str, name: &str) -> (KeptForm, Vec<FormationRecord>) {
     (kept, records)
 }
 
-/// The plain relation the new formation last formed at `site` at a node at
+/// The plain relation the formation last formed at `site` at a node at
 /// or below `node`.
 fn formed<'r>(records: &'r [FormationRecord], site: Site, node: &NodePath) -> &'r Relation<Read> {
     let record = records
@@ -651,6 +652,36 @@ fn an_arm_form_is_over_fork_values_as_the_input_states_it() {
     assert_eq!(judge(&mut state, point, &goal).expect("judged").outcome, Outcome::Proved);
 }
 
+/// [STATE-2, STATE-4] a measure a relation reads is at most the one beside it
+/// as one a statement reads is: with the length of a window read in one arm,
+/// by an invariant alone or by a statement, the join has the arm form
+/// `len - cap`, and with none read there it has not.
+#[test]
+fn a_relation_s_read_of_a_measure_gives_an_arm_form() {
+    for (read, recorded) in [("invariant seen: 0_u64 <= a^.len;", true), ("let seen = a^.len;", true), ("set x = 2_u64;", false)] {
+        let effects = if read.starts_with("let") { "reads(a.len)" } else { "pure" };
+        let items = format!(
+            "fn chosen(a: &Slots<u64>, flag: Bool) -> r: u64 {effects} {{\n  let x = 0_u64;\n  if flag {{\n    {read}\n  }} else {{\n    set x = 1_u64;\n  }}\n  invariant below: a^.len <= a^.cap;\n  return x;\n}}\n"
+        );
+        let (kept, records) = checked(&items, "chosen");
+        let mut state = kept.state().expect("the state forms");
+        invariants::walk(&kept, &mut state, Shortcuts::On);
+        let (point, node) = invariant_point(&kept, "below");
+        let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
+        let Relation::Atom(Atom::Compare(atom)) = &goal else {
+            panic!("one comparison: {goal:?}");
+        };
+        let terms = atom
+            .terms()
+            .iter()
+            .map(|(value, coefficient)| (*value, if coefficient.is_positive() { 1 } else { -1 }))
+            .collect::<Vec<_>>();
+        let join = the_join(&kept.form, &state);
+        let facts = state.facts(Point { block: join, index: 0 }).expect("facts");
+        assert_eq!(facts.iter().any(|fact| states(fact, &terms, 0)), recorded, "{read}: {facts:?}");
+    }
+}
+
 /// [STATE-2, STATE-4] an integer selection states that its scrutinee equals
 /// the arm's literal, a comparison of each input: the arms `3` and `4` give
 /// the join `t <= 4` and `t >= 3`, which the basis reads.
@@ -926,12 +957,10 @@ fn a_nested_struct_a_loop_replaces_grows_with_its_declarations() {
     );
 }
 
-/// [STATE-4, decision `checking-work-never-grows-exponentially`] each struct
-/// built here holds the one before twice, so the `2^n` integers of the value
-/// each input passes are one constant, and those of the joined value one
-/// joined value, which is resolved once. Five-fold for a doubling is three-fold
-/// from 3 declarations to 5, where the paths grow more than four-fold; 10 would
-/// take the active checker minutes.
+/// [STATE-4, decision `checking-work-never-grows-exponentially`] each struct built here holds the
+/// one before twice, so the `2^n` integers of the value each input passes are one constant, and
+/// those of the joined value one joined value, which is resolved once. Five-fold for a doubling is
+/// three-fold from 3 declarations to 5, where the paths grow more than four-fold.
 #[test]
 fn a_nested_struct_that_shares_its_fields_grows_with_its_declarations() {
     let work = [3, 5].map(|depth| {

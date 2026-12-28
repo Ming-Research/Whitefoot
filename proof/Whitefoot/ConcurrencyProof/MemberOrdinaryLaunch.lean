@@ -114,6 +114,12 @@ private theorem extendIndex (idx : Index v) (origin : Known v o)
       exact lt
     · exact lt
 
+theorem Stage.noteLaunch (stage : Stage m u a v) (o : StrandId) (site : Nat) (pt : P) :
+    Stage m u a (v.noteLaunch o site pt) :=
+  ⟨⟨stage.index.lookup, stage.index.ids, stage.index.frames, stage.index.members, stage.index.apart,
+    stage.index.objects⟩, stage.refs, stage.keep, stage.members, stage.log, stage.zero,
+    stage.acts⟩
+
 /-- Presentations of the three updates as one birth. The list equalities
 allow the unchanged table to be used directly when no record is added. -/
 theorem Stage.birth (stage : Stage m u a v) (origin : u.originOf a.id = o) (known : Known v o)
@@ -244,18 +250,17 @@ theorem Current.spawn (cur : Current m u a) (stage : Stage m u a v)
 
 private theorem initialValues (pairs : List (Nat × Cell)) :
     ∀ arg ∈ pairs.filterMap (fun (i, cl) =>
-      cl.family.initialCopy.map fun h => (copyName i, h)), arg.2.places = [] := by
+      cl.initialCopy.map fun h => (copyName i, h)), arg.2.places = [] := by
   intro arg mem
   obtain ⟨⟨i, cl⟩, _, eq⟩ := List.mem_filterMap.mp mem
   obtain ⟨h, value, rfl⟩ := Option.map_eq_some_iff.mp eq
-  cases family : cl.family <;> simp [family, Family.initialCopy] at value
-  subst h
+  obtain ⟨v, rfl⟩ := Cell.initial_owned value
   rfl
 
 private theorem memberCopies (child : StrandId) (pairs : List (Nat × Cell))
     (r : StrandReach) (prior : Copies m child r) :
     Copies m child { redirect := (pairs.map fun (i, cl) =>
-      (cl.cell, copyPlace (child, 0) i)) ++ r.redirect } := by
+      (cl.places, copyPlace (child, 0) i)) ++ r.redirect } := by
   intro e he
   rcases List.mem_append.mp he with fresh | old
   · obtain ⟨⟨i, cl⟩, _, rfl⟩ := List.mem_map.mp fresh
@@ -284,7 +289,7 @@ private theorem underJoin (cur : Current m u a) (pending : a.pending = [])
     let member : Strand P :=
       { id := x, frames := [{ point := entry, act := (x, 0), origin := x }], member := true,
         starter := a.id, redirect := (pairs.map fun (i, cl) =>
-          (cl.cell, copyPlace (x, 0) i)) ++ a.reach.redirect,
+          (cl.places, copyPlace (x, 0) i)) ++ a.reach.redirect,
         within := a.reach.holding, withinReadOnly := a.reach.readOnly }
     UnderJoin m a member cells next ids := by
   intro x member all sub
@@ -323,11 +328,11 @@ theorem Current.taken (cur : Current m u a) (pending : a.pending = [])
     let child := childId v o
     let pairs := (List.range cells.length).zip cells
     let initial : List (String × Held) := pairs.filterMap fun (i, cl) =>
-      cl.family.initialCopy.map fun h => (copyName i, h)
+      cl.initialCopy.map fun h => (copyName i, h)
     let member : Strand P :=
       { id := child, frames := [{ point := entry, act := (child, 0), origin := child }], member := true,
         starter := a.id, redirect := (pairs.map fun (i, cl) =>
-          (cl.cell, copyPlace (child, 0) i)) ++ a.reach.redirect,
+          (cl.places, copyPlace (child, 0) i)) ++ a.reach.redirect,
         within := a.reach.holding, withinReadOnly := a.reach.readOnly }
     let key : MemberKey := { origin := o, site, index := k, taken := true }
     let born := { v with

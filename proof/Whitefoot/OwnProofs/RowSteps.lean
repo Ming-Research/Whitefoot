@@ -16,16 +16,13 @@ of the invariant, the shape of what a holder selects among them
 
 namespace Kernel
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 
 /-- The bindings an event writes a reference to: the reference variables it
-binds and an atomic statement's binding, which its begin binds to the
-object's state [SHARE-2]. -/
+binds and an atomic statement's bindings, each of which its begin binds to
+its object's state [SHARE-2]. -/
 def refWrites {Ty : Type} (e : Ev Ty) : List String :=
-  e.boundRefs ++
-    match e with
-    | .atomicBegin x _ _ => [x]
-    | _ => []
+  e.boundRefs ++ e.begun
 
 section
 variable {P : Type}
@@ -477,7 +474,7 @@ theorem sparse_mono {fit : Owned → List Path → Bool} {ps ps' : List Path}
     (mono : ∀ v qs qs', (∀ y ∈ qs, y ∈ qs') → fit v qs = true → fit v qs' = true)
     (hps : ∀ y ∈ ps, y ∈ ps') : ∀ (s : Sparse) (start : Nat),
     Sparse.fits fit ps s start = true → Sparse.fits fit ps' s start = true
-  | .nil, _, _ => rfl
+  | .nil _, _, h => h
   | .cell k parts tail, start, h => by
     simp only [Sparse.fits, Bool.and_eq_true] at h ⊢
     refine ⟨?_, sparse_mono mono hps tail (start + k + 1) h.2⟩
@@ -553,8 +550,8 @@ theorem fitsF_mono : ∀ (n : Nat) (t : Ty) (v : Owned) (ps ps' : List Path),
           exact Bool.and_eq_true_iff.mpr ⟨hb.1, sparse_mono (mono e) sl _ 0 hb.2⟩
         | false =>
           simp only [he, hk, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at body ⊢
-          refine ⟨window_mono (fun j hj => sub_contains (sub_pathsUnder sl j) hj) body.1, ?_⟩
-          have slots := body.2
+          refine ⟨window_mono (fun j hj => sub_contains (sub_pathsUnder sl j) hj) body.1, ?_, body.2.2⟩
+          have slots := body.2.1
           split at slots
           · exact slots_point 0 _ (fun i w _ hc => by
               simp only [Bool.or_eq_true] at hc ⊢
@@ -946,13 +943,6 @@ theorem RowWhole.stepChecks (d : RowWhole C P Ty) :
   obtain ⟨rfl, rfl, rfl⟩ := atNode
   exact ⟨acts, leaves⟩
 
-/-- The check of the selections the node's events were given. -/
-theorem RowWhole.savedSelections (d : RowWhole C P Ty) :
-    (!d.node.evs.any Ev.checksSavedSelections ||
-      eventSelectionsMatch d.context (d.R.val d.m d.f) d.f.act d.snapshot (RowEvent.accesses d.events)
-        d.input 0 0 d.node.evs) = true :=
-  (stepLeaves_parts d.stepChecks.2).eventSelections
-
 /-- The analysis's state after the row's node. -/
 theorem RowWhole.out (d : RowWhole C P Ty) : d.R.outAt d.fn d.j = some d.output := by
   obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
@@ -968,7 +958,7 @@ theorem RowWhole.out (d : RowWhole C P Ty) : d.R.outAt d.fn d.j = some d.output 
 key set included, begins no statement. -/
 theorem RowContext.no_begin_of_state (d : RowContext C P Ty) {x : String} {t : Ty} {v : Held} {q : Place} {o : ObjId}
     (param : (x, t, .ref) ∈ d.b.params) (saved : d.m.store.root? (.binding d.f.act (entryName x)) = some v)
-    (mem : (q ∈ v.targets.getD [] ∨ v.base = some q) ∨ q ∈ v.selectors) (root : q.root = .state o) :
+    (mem : (q ∈ v.targets.getD [] ∨ v.basePlace = some q) ∨ q ∈ v.selectors) (root : q.root = .state o) :
     d.node.beginsAtomic = false := by
   cases begins : d.node.beginsAtomic with
   | false => rfl
@@ -1057,12 +1047,9 @@ private theorem StepRow.compared :
     (stepLeaves_parts s.checks.2).writesMatchSources⟩
 
 private theorem StepRow.records :
-    atomicBindingRecorded s.f.act s.node.evs s.events = true ∧
+    atomicBindingRecorded s.f.act s.node.evs s.store s.events = true ∧
     matchRefRecords s.R.tc (s.R.val s.m s.f) s.m.store s.f.act
-      (fun r ts support =>
-        transferBindMatches (ctxAt s.R.tc (s.R.pr s.fn) s.b s.j) (s.R.val s.m s.f) s.m.store s.store s.f.act s.input
-          s.node.evs (RowEvent.accesses s.events) r ts support ||
-        atomicBindMatches s.f.act s.node.evs r ts support)
+      (atomicBindMatches s.f.act s.node.evs)
       (nodeCaptures (ctxAt s.R.tc (s.R.pr s.fn) s.b s.j) (s.R.val s.m s.f) s.f.act
         (rowStoreBefore s.R.code s.m s.st s.f) s.input s.node.evs) s.events = true := by
   have h := (stepLeaves_parts s.checks.2).refBindsMatch
@@ -1101,14 +1088,12 @@ private theorem StepRow.claims (a : Access) (value : Option Held) (mem : RowEven
   body := s.body
   atWhole := s.atNode
   within := List.prefix_refl _
-  ordinary := s.ordinary
   state := s.state
   leaves := s.output_after
   result := s.result
   compared := s.compared
   records := s.records
   claims := s.claims
-  prepared := fun _ _ _ _ => (stepLeaves_parts s.checks.2).eventSelections
   begun := fun _ => ⟨rfl, rfl⟩
   full := rfl
   starts := rfl
@@ -1120,7 +1105,7 @@ parameters was passed (`MachineFacts.outsideState`). -/
 private theorem StepRowContext.apart (s : StepRowContext C P Ty) (x : String) (t : Ty) (mode : BindMode) (v : Held)
     (q : Place) (o : ObjId) (param : (x, t, mode) ∈ s.b.params)
     (saved : s.m.store.root? (.binding s.f.act (entryName x)) = some v)
-    (mem : (mode = .ref ∧ (q ∈ v.targets.getD [] ∨ v.base = some q)) ∨ q ∈ v.selectors) (root : q.root = .state o) :
+    (mem : (mode = .ref ∧ (q ∈ v.targets.getD [] ∨ v.basePlace = some q)) ∨ q ∈ v.selectors) (root : q.root = .state o) :
     s.b.stateApart s.f.act s.m.store o = true := by
   have facts := s.toStepRow.whole.outside_state s.reached
   rcases mem with ⟨rfl, target⟩ | key
@@ -1291,7 +1276,7 @@ theorem rowSelected_at_finish (entry : RowEntryHolder) (bound : RowLastBinding)
 
 end
 
-/-- The complete row conclusion, from the thirteen statements of block D
+/-- The complete row conclusion, from the twelve statements of block D
 it takes, some of them still to prove. In particular, no invariant of all reached machines
 is assumed: the running frame's map of its target identities is a
 hypothesis of the statement, as are both invariants at the machines before
@@ -1299,21 +1284,21 @@ the row, and `Realized.StepFrom` supplies them. The typed
 position of each valid holder at the row's end is `RowSelected`'s, and the
 shape of what it selects `RowHeldFit`'s. -/
 theorem rowEventsAgree_of_obligations (live : RowLiveFit) (entries : RowEntryTargetsFit)
-    (temps : RowTemporariesFit) (owners : RowOwnersLive) (apart : RowEntriesApart)
+    (owners : RowOwnersLive) (apart : RowEntriesApart)
     (typed : RowEntriesTyped) (wellFormed : RowHeldWellFormed)
     (entry : RowEntryHolder) (bound : RowLastBinding)
     (sound : RowInvalidationSound) (keysApart : RowSelectorsApart) (kept : RowSelectionKept)
     (heldFit : RowHeldFit) :
     RowEventsAgreeShared := by
   intro C P Ty _ _ R m s st f fn j b node a o store evs ctl
-    hr hrun hp hb hn ht ha ho hag hsh hist hok
+    hr hrun hp hb hn ha ho hag hsh hist hok
   let given : StepRowContext C P Ty :=
-    ⟨⟨R, m, s, st, f, fn, j, b, node, a, o, store, evs, ctl, hr.bare, hrun, hp, hb, hn, ht, ha, ho, hok⟩, hr,
+    ⟨⟨R, m, s, st, f, fn, j, b, node, a, o, store, evs, ctl, hr.bare, hrun, hp, hb, hn, ha, ho, hok⟩, hr,
       hag, hsh, hist⟩
   let d : RowDone C P Ty := given.done
   have fit : fitsIn R.tc store b f.act ctl.pendingDest o = true := by
     simp only [fitsIn, Bool.and_eq_true]
-    exact ⟨⟨live C P Ty d, entries C P Ty d⟩, temps C P Ty d⟩
+    exact ⟨live C P Ty d, entries C P Ty d⟩
   have selected := rowSelected_at_finish entry bound sound keysApart kept d
   unfold frameAgrees refsTyped
   simp only [Bool.and_eq_true, List.all_eq_true]

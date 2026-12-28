@@ -1,6 +1,7 @@
 import Whitefoot.StateTypes
 import Whitefoot.StateCode
 import Whitefoot.Places
+import Whitefoot.Interfaces
 
 /-!
 # The effect rows and calls a reading gives are those the source writes
@@ -26,6 +27,29 @@ namespace Kernel
 
 variable {σ : StateSetting}
 
+/-! ## The row of a statement -/
+
+/-- What the row of a statement evaluates at a point (`sourceRowWith`): the
+statement, restricted to the current expression at a result list's stage
+(`listRow`), over held values where it moved a part first. The scope and fuel
+are those the row gives its walks. -/
+def statementRead (prm : RowParams) (src : Source) (f : SourceFn) (pt : SourcePt) :
+    Option (Tree × List (String × String) × Nat) := do
+  let pi ← posInfo f pt.pos
+  let stmt ← match listStage? prm src pt.fn pi.stmt pt.phase with
+    | some (es, i, _) => es[i]?.map fun e => Tree.node "return_stmt" [e]
+    | none => some pi.stmt
+  match partMove? pi.scope stmt with
+  | none => return (stmt, pi.scope, pi.fuel)
+  | some m => return (m.stmt, m.names pt.pos ++ pi.scope, pi.fuel)
+
+/-- The signature of a declared function, as a call of it reads it
+(`CallInfo.sig`) and is compared by (`callCompared`): a parameter is a
+reference where its type has a referent. -/
+def DeclaredFn.sig (d : DeclaredFn σ) (fn : String) : EntrySig σ :=
+  { fn, contract := d.contract, ctx := d.ctx,
+    params := d.ctx.params.map fun (x, ty) => (x, ty, (σ.referent ty).isSome) }
+
 /-! ## An effect row -/
 
 /-- The tokens that write a step of an effect path [EFF-1]. -/
@@ -48,6 +72,81 @@ def SRowSelection.rowTokens : SRowSelection → Option (List String)
 /-- The tokens that write a region after its parameter. -/
 def RowRegion.rowTokens (r : RowRegion) : Option (List String) :=
   r.selection.rowTokens.map fun s => r.path.flatMap SStep.rowTokens ++ s ++ r.suffix.flatMap SStep.rowTokens
+
+/-! ### A region as chapter 9 writes it -/
+
+/-- The number a part of a value holds, as `wordAt` reads it in the store. -/
+def wordIn (a : Owned) (i : Nat) : Option Nat :=
+  match a.at? [i] with
+  | some (.int _ _ n) => some n.toNat
+  | _ => none
+
+/-- The word that writes a window part [WIN-2]. -/
+def partWord : WinPart → String
+  | .next => "next"
+  | .last => "last"
+  | .filled => "filled"
+  | .free => "free"
+
+/-- A step of chapter 9's as the states declare it; none for the unknown
+descendant of a loop-header summary, which no source writes [EFF-1]. -/
+def declaredStep : RStep → Option DeclaredStep
+  | .field f => some (.inl (.field f))
+  | .payload v f => some (.inl (.payload v f))
+  | .index i => some (.inl (.index i))
+  | .measure m => some (.inr (.measure m))
+  | .part w => some (.inr (.window (partWord w)))
+  | .page k => some (.inr (.page k))
+  | .range lo hi => some (.inr (.interval lo hi))
+  | .below _ _ => none
+
+theorem partWord_injective {v w : WinPart} (h : partWord v = partWord w) : v = w := by
+  cases v <;> cases w <;> first | rfl | (exact absurd h (by decide))
+
+theorem declaredStep_injective {a b : RStep} (written : (declaredStep a).isSome = true)
+    (h : declaredStep a = declaredStep b) : a = b := by
+  cases a <;> cases b <;> simp_all [declaredStep]
+  exact partWord_injective h
+
+/-- Whether a region is the declared path `p`. Tokens do not tell a field from a
+measure or a part of a window, nor an element from a run of them. The steps of
+`p` do, and the region with this path selects as they say. A segment is the one
+selection a path writes as another: as an element (`SRowSelection.declared`). -/
+def writtenAs (d : RowRegion) (p : List RStep) : Bool := decide (p.map declaredStep = d.declared.map some)
+
+/-- Whether regions, each with its parameter, are these paths, each with its
+own, in order. -/
+def regionsWritten : List (String × RowRegion) → List (String × List RStep) → Bool
+  | [], [] => true
+  | (x, d) :: ds, (y, p) :: ps => x == y && writtenAs d p && regionsWritten ds ps
+  | _, _ => false
+
+theorem regionsWritten_left : ∀ {ds : List (String × RowRegion)} {ps : List (String × List RStep)},
+    regionsWritten ds ps = true → ∀ {x : String} {d : RowRegion}, (x, d) ∈ ds → ∃ p, (x, p) ∈ ps ∧ writtenAs d p = true
+  | [], _, _, _, _, h => absurd h List.not_mem_nil
+  | _ :: _, [], h, _, _, _ => by simp [regionsWritten] at h
+  | (y, e) :: ds, (z, q) :: ps, h, x, d, hd => by
+    simp only [regionsWritten, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨same, here⟩, rest⟩ := h
+    rcases List.mem_cons.mp hd with e' | hd
+    · cases e'
+      exact ⟨q, by rw [same]; exact List.mem_cons_self, here⟩
+    · obtain ⟨p, hp, hw⟩ := regionsWritten_left rest hd
+      exact ⟨p, List.mem_cons_of_mem _ hp, hw⟩
+
+theorem regionsWritten_right : ∀ {ds : List (String × RowRegion)} {ps : List (String × List RStep)},
+    regionsWritten ds ps = true → ∀ {x : String} {p : List RStep}, (x, p) ∈ ps →
+      ∃ d, (x, d) ∈ ds ∧ writtenAs d p = true
+  | _, [], _, _, _, h => absurd h List.not_mem_nil
+  | [], _ :: _, h, _, _, _ => by simp [regionsWritten] at h
+  | (y, e) :: ds, (z, q) :: ps, h, x, p, hp => by
+    simp only [regionsWritten, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨same, here⟩, rest⟩ := h
+    rcases List.mem_cons.mp hp with e' | hp
+    · cases e'
+      exact ⟨e, by rw [← same]; exact List.mem_cons_self, here⟩
+    · obtain ⟨d, hd, hw⟩ := regionsWritten_right rest hp
+      exact ⟨d, List.mem_cons_of_mem _ hd, hw⟩
 
 /-- The entries of one category that a declaration's effect row writes, in
 order, each its parameter and the tokens after it [EFF-1]. -/
@@ -186,7 +285,11 @@ source's.
   referent [REL-3].
 - `supplied`: where the rows carry out a declared function that is no
   function of the source, what its contract and its types promise holds of the
-  result they return, wherever its requirements hold [CALL-6, HOST-1]. -/
+  result they return, wherever its requirements hold [CALL-6, HOST-1].
+- `inPlace`: a declared function whose call a statement's row carries out where
+  it stands is no function of the source, its signature is formed as a source
+  function's is [REL-1], and at operands of its parameters' types the call gives
+  a value of the declared result's type [TYPE-5]. -/
 structure RowsRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop where
   writes : ∀ d ∈ src.decls, d.prod = "fn_decl" →
     (σ.rowWrites (readFn d).name).map (fun w => (w.1, w.2.rowTokens)) =
@@ -234,5 +337,12 @@ structure RowsRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ) 
       PostconditionsAtReturn σ info (returnFrame σ params result store store history) ∧
         InvariantsAtReturn σ info (returnFrame σ params result store store history) ∧
         rowExecuted σ info.callee params result store store = true
+  inPlace : ∀ f ∈ src.fns, ∀ (pt : SourcePt) (stmt : Tree) (scope : List (String × String)) (fuel : Nat) (e : Tree)
+      (dc : DeclaredCall σ) (ck : List Tree),
+    statementRead prm src f pt = some (stmt, scope, fuel) → (rowExprs stmt).head? = some e →
+    declaredCall? prm sp src pt.fn e = some dc → dc.endsRow = false → e.kids = [.node "call" ck] →
+    src.fn? dc.callee = none ∧ (dc.decl.sig dc.callee).formed = true ∧
+      ∀ (ws : List Owned) (r : Owned), TypedAs σ (dc.decl.ctx.params.map (·.2)) ws →
+        prm.operation dc.callee (callTargs ck) ws = .ok r → σ.typed r dc.decl.resultTy = true
 
 end Kernel

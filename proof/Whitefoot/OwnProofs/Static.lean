@@ -228,12 +228,12 @@ def argStep (c : Ctx Ty) (z : Acc Ty) : Arg Ty → Acc Ty
   | .own l => leafStep c z l
   | .ref q => (z.1, z.2 ++ (formationRejection c z.1 q).toList)
 
-theorem checked_args {args : List (Arg Ty)} {ws : List (RPlace Ty)} {d : Option String}
+theorem checked_args {args : List (Arg Ty)} {ws : List (RPlace Ty)} {d : List String}
     (h : (callStep c a args ws d).2 = []) :
     ∀ l, Arg.own l ∈ args → Checked c l := by
   have ok : (args.foldl (argStep c) (a, [])).2 = [] := by
     unfold callStep at h
-    cases d <;> exact (List.append_eq_nil_iff.mp h).1
+    exact (List.append_eq_nil_iff.mp h).1
   have each := clean_fold (argStep c) (fun x => ∀ l, x = .own l → Checked c l)
     (by
       intro z x hx
@@ -258,7 +258,7 @@ theorem from_leaves {ls : List (Leaf Ty)} (ok : (useLeaves c a ls).2 = [])
   obtain ⟨l, hl, h⟩ := List.mem_flatMap.mp hm
   exact checked_siblings hl (checked_leaves ok _ hl) h
 
-theorem from_args {args : List (Arg Ty)} {ws : List (RPlace Ty)} {d : Option String}
+theorem from_args {args : List (Arg Ty)} {ws : List (RPlace Ty)} {d : List String}
     (ok : (callStep c a args ws d).2 = [])
     (hm : lt ∈ args.flatMap fun x => match x with
       | .own l => leafSiblings c l
@@ -308,7 +308,7 @@ theorem temporary (k : Nat) (e : Ev Ty) (ok : (evStep c a e).2 = [])
   case start => exact from_leaves ok hm
   case ret src r =>
     cases r <;> simp only [evStep, List.append_eq_nil_iff, List.cons_ne_nil, and_false] at ok
-    · cases src <;> exact from_leaves ok hm
+    · exact from_leaves ok hm
   case select l v bs cov => exact selection k l (coveredTypes c l (some v)) cov ok hm
   case destructure l bs cov => exact selection k l (coveredTypes c l none) cov ok hm
   case call => exact from_args ok hm
@@ -318,7 +318,7 @@ theorem temporary (k : Nat) (e : Ev Ty) (ok : (evStep c a e).2 = [])
     · contradiction
     split at ok
     · simp at ok
-    · exact from_args ok hm
+    · exact from_args (d := []) ok hm
   case assign p src =>
     have hs : (useLeaves c a src.leaves).2 = [] := by
       simp only [evStep] at ok
@@ -777,7 +777,7 @@ theorem Holds.window (ha : Holds b m a) (c : Ctx Ty) (p : RPlace Ty) (w : Ty)
   Joins.fold_inv (Holds b m) ha (fun _ h _ _ => h.invalidate _ _ _)
 
 theorem Holds.call (ha : Holds b m a) (c : Ctx Ty) (args : List (Arg Ty)) (ws : List (RPlace Ty))
-    (d : Option String) : Holds b m (callStep c a args ws d).1 := by
+    (d : List String) : Holds b m (callStep c a args ws d).1 := by
   have h : Holds b m (args.foldl (argStep c) (a, [])).1 := by
     apply Joins.fold_inv (fun z : Acc Ty => Holds b m z.1) ha
     intro z hz arg _
@@ -787,11 +787,8 @@ theorem Holds.call (ha : Holds b m a) (c : Ctx Ty) (args : List (Arg Ty)) (ws : 
   have hw : Holds b m (ws.foldl (writeEffect c) (args.foldl (argStep c) (a, [])).1) :=
     Joins.fold_inv (Holds b m) h (fun _ hs _ _ => hs.write _ _)
   unfold callStep
-  cases d <;> simp only
-  · exact Joins.fold_inv (Holds b m) hw (fun _ hs _ _ => hs.window _ _ _ _)
-  · apply Holds.bind
-    apply Holds.write
-    exact Joins.fold_inv (Holds b m) hw (fun _ hs _ _ => hs.window _ _ _ _)
+  exact Joins.fold_inv (Holds b m) (Joins.fold_inv (Holds b m) hw (fun _ hs _ _ => hs.window _ _ _ _))
+    (fun _ hs _ _ => (hs.write _ _).bind _)
 
 theorem Holds.form (ha : Holds b m a) (c : Ctx Ty) (x : String) (p : RPlace Ty)
     (hx : x ∈ vars b) (hp : p.root ∈ roots b) : Holds b (m + p.steps.length) (formRef c a x p).1 := by
@@ -849,12 +846,15 @@ theorem Holds.event (ha : Holds b m a) (c : Ctx Ty) (e : Ev Ty)
     fun _ h => List.mem_append_right _ (List.mem_flatMap.mpr ⟨_, he, h⟩)
   cases e with
   | init | share => exact ((ha.leaves _ _).write _ _).bind _
-  | joinOne | handle => exact (ha.write _ _).bind _
-  | atomicBegin x _ _ =>
-    apply Fits.bindRef ha (vn List.mem_cons_self)
+  | close x y => exact ((ha.leaves c [.use (wholeOf y) .move]).write _ _).bind _
+  | joinOne | input | handle => exact (ha.write _ _).bind _
+  | atomicBegin x h g =>
+    show Holds b m (a.bindStates (g.named x h))
+    refine AState.bindStates_keeps (I := Holds b m) ha fun s hs y hy => ?_
+    apply Fits.bindRef hs (vn (List.mem_map.mpr ⟨y, hy, rfl⟩))
     intro l hl
     rw [List.mem_singleton.mp hl]
-    exact ⟨vr List.mem_cons_self, Nat.zero_le _⟩
+    exact ⟨vr (List.mem_map.mpr ⟨y, hy, rfl⟩), Nat.zero_le _⟩
   | atomicEnd => exact ha.invalidate _ _ _
   | assign p s =>
     have h := ha.leaves c s.leaves
@@ -862,13 +862,13 @@ theorem Holds.event (ha : Holds b m a) (c : Ctx Ty) (e : Ev Ty)
     split <;> try exact h
     split <;> first | exact h | exact h.write _ _ | exact (h.bind _).write _ _
   | update p f args ws =>
-    have h := ha.call c args ws none
+    have h := ha.call c args ws []
     simp only [evStep]
     split
     · exact ha
     · split <;> first | exact h | exact h.write _ _
   | swap => simp only [evStep]; split <;> first | exact ha | exact (ha.write _ _).write _ _
-  | read | test | storeRef | branch | transfer | join => exact ha
+  | read | test | storeRef | branch | join => exact ha
   | start _ args _ => exact ha.leaves c args
   | formRef x p => exact ha.form c x p (vn List.mem_cons_self) (vr List.mem_cons_self)
   | formEntries x p keys i =>
@@ -894,7 +894,7 @@ theorem Holds.event (ha : Holds b m a) (c : Ctx Ty) (e : Ev Ty)
     exact Joins.fold_inv (Holds b m) (ha.leaf c l) (fun _ h _ _ => (h.write _ _).bind _)
   | call => exact ha.call _ _ _ _
   | ret s r =>
-    cases r <;> exact ha.leaves c ((s.map Src.leaves).getD [])
+    cases r <;> exact ha.leaves c (s.flatMap Src.leaves)
   | pop p _ =>
     simp only [evStep, popStep]
     split

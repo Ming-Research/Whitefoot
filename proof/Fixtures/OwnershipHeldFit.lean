@@ -22,8 +22,8 @@ def stateOverField (n : Nat) (asWindow : Bool) : Lowered :=
     { locals := [("h", "Shared<WindowRecord>", .own), ("v", "WindowRecord", .ref)],
       nodes := [
         nd [.share "h" (.leaf (lit (storage n 1 0 [some (u 7)]))) "WindowRecord"] [1],
-        nd [.atomicBegin "v" (B "h") []] [2],
-        nd [.call 1 [.ref (via "v" [.field Layout.slots, .field 0]), .own (mv (B "h"))] [] none false] [3],
+        nd [.atomicBegin "v" (B "h") {}] [2],
+        nd [.call 1 [.ref (via "v" [.field Layout.slots, .field 0]), .own (mv (B "h"))] [] [] false] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
         nd [.scopeExit [["h"]]] [6],
@@ -31,7 +31,7 @@ def stateOverField (n : Nat) (asWindow : Bool) : Lowered :=
     { params := [("p", "u64", .ref), ("h", handle, .own)], row := [rowReads "p"],
       locals := [("w", ty, .ref)],
       nodes := [
-        nd [.atomicBegin "w" (B "h") []] [1],
+        nd [.atomicBegin "w" (B "h") {}] [1],
         nd [.read (via "p")] [2],
         nd [.atomicEnd "w"] [3],
         nd [.scopeExit [["w"]]] [4],
@@ -107,8 +107,8 @@ def stateOverSlot : Lowered :=
     { locals := [("h", "Shared<Slots<u64>>", .own), ("v", "Slots<u64>", .ref)],
       nodes := [
         nd [.share "h" (.leaf (lit (full [u 1, u 2]))) "Slots<u64>"] [1],
-        nd [.atomicBegin "v" (B "h") []] [2],
-        nd [.call 1 [.ref (via "v"), .ref slot] [slot] none false] [3],
+        nd [.atomicBegin "v" (B "h") {}] [2],
+        nd [.call 1 [.ref (via "v"), .ref slot] [slot] [] false] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
         nd [.scopeExit [["h"]]] [6],
@@ -146,7 +146,7 @@ def stateBegin (ring : Bool) : Lowered :=
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.init "k" (.leaf (mv (B "h")))] [2],
-      nd [.atomicBegin "v" (B "k") []] [3],
+      nd [.atomicBegin "v" (B "k") {}] [3],
       nd [.atomicEnd "v"] [4],
       nd [.scopeExit [["v"]]] [5],
       nd [.scopeExit [["h", "k"]]] [6],
@@ -160,12 +160,12 @@ def stateReopen (ring : Bool) : Lowered :=
       locals := ("earlier", "u64", .ref) :: b.locals
       nodes := [
         nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-        nd [.atomicBegin "earlier" (B "h") []] [2],
+        nd [.atomicBegin "earlier" (B "h") {}] [2],
         nd [.read (via "earlier")] [3],
         nd [.atomicEnd "earlier"] [4],
         nd [.scopeExit [["earlier"]]] [5],
         nd [.init "k" (.leaf (mv (B "h")))] [6],
-        nd [.atomicBegin "v" (B "k") []] [7],
+        nd [.atomicBegin "v" (B "k") {}] [7],
         nd [.atomicEnd "v"] [8],
         nd [.scopeExit [["v"]]] [9],
         nd [.scopeExit [["h", "k"]]] [10],
@@ -195,7 +195,7 @@ private def conflicts (l : Lowered) : List Pt :=
     let (c, a, node) ← nodeAt? cells l.prog l.pr f.point.1 f.point.2
     let .ok s _ _ := execRow st.reach (l.rowAt f.point f.act) m.store [] | none
     guard (!atomicSources c m.store s f.act a node
-      (callersOutsideState (nodeAt? cells l.prog l.pr) some (st.frames.drop 1) m.store))
+      (callersOutsideState (nodeAt? cells l.prog l.pr) { node := some } (st.frames.drop 1) m.store))
     return f.point
 
 private def nested : List Lowered :=
@@ -212,7 +212,7 @@ private def beginChecks (l : Lowered) : Option (Bool × Bool × Bool × List Boo
   guard (c.body.inRow "p" && q.root == .state o)
   let val := valOf [] f.act
   let before := rowStoreBefore l m st f
-  return (stepActs c 1 l.prog some st.frames val m.store f.act before a node s evs ctl,
+  return (stepActs c 1 l.prog { node := some } st.frames val m.store f.act before a node s evs ctl,
     stepLeaves c l.prog val m.store f.act before a node s evs ctl,
     rowSources c l.prog val m.store (frameTypes l st.frames) f.act before ⟨a, 0, 0, []⟩ node.evs,
     [!node.beginsAtomic, c.body.stateApart f.act m.store o, c.body.stateApart f.act s o])
@@ -241,7 +241,7 @@ private def readAtBoundary : Option (List Bool) := do
   let row := evsRow l c c.body 1 f.act read [] [] 0 a read.evs
   let .ok _ evs ctl := execRow st.reach row m.store [] | none
   let check := fun entry after =>
-    rowPassesAt (some (c, a, read)) (nodeAt? cells l.prog l.pr) (valOf [] f.act) l.prog some 1 entry f.act
+    rowPassesAt (some (c, a, read)) (nodeAt? cells l.prog l.pr) (valOf [] f.act) l.prog { node := some } 1 entry f.act
       (fun _ => some entry) st.frames (.ok after evs ctl)
   return [check m.store m.store, check s m.store, check m.store s, check s s]
 
@@ -288,7 +288,7 @@ private def isolate : Option (List Bool) := do
   let here := Root.binding f.act "w"
   let q : Place := ⟨.state o, []⟩
   let other : Place := ⟨.state (o.1, o.2 + 1), []⟩
-  let e := m.store.setRoot incoming (some (.range q []))
+  let e := m.store.setRoot incoming (some (.range q.run []))
   let u := m.store.setRoot here (some (.ref other))
   let v := m.store.setRoot (.binding (f.act.1, f.act.2 + 1) "w") (some (.ref q))
   let noRow := { c with body := { c.body with row := [] } }
@@ -320,8 +320,8 @@ private def rangeOrigins : List Bool :=
   let body : Body T := {
     params := [("p", "Range<u64>", .ref), ("r", "Range<u64>", .ref)]
     row := [rowReads "p", rowWrites "r"]
-    nodes := [node, nd [.atomicBegin "x" (B "h") []] [2], nd [.atomicEnd "x"] [3],
-      nd [.atomicBegin "y" (B "k") []] [4], nd [.atomicEnd "y"] []] }
+    nodes := [node, nd [.atomicBegin "x" (B "h") {}] [2], nd [.atomicEnd "x"] [3],
+      nd [.atomicBegin "y" (B "k") {}] [4], nd [.atomicEnd "y"] []] }
   let c : Ctx T := { tc := cells, pr := fun _ _ => false, body, node := 0 }
   let base := Place.binding ([], 0) "buffer"
   let first : Place := ⟨.state ([], 0), []⟩
@@ -329,12 +329,12 @@ private def rangeOrigins : List Bool :=
   let other : Place := ⟨.state ([2], 0), []⟩
   let ranges := fun (p r : Held) => ({ roots := [
     (.binding act (entryName "p"), p), (.binding act (entryName "r"), r)] } : Store)
-  let saved := ranges (.range first []) (.range base [base.below [0], last.below [1]])
-  let empty := ranges (.range base []) (.range base [])
+  let saved := ranges (.range first.run []) (.range base.run [base.below [0], last.below [1]])
+  let empty := ranges (.range base.run []) (.range base.run [])
   let bind := fun (s : Store) (x : String) (q : Place) =>
     s.setRoot (.binding act x) (some (.ref q))
   let check := fun (s : Store) (res : RowResult Pt) =>
-    rowPassesAt (some (c, {}, node)) (fun _ _ => none) (valOf [] act) [body] some 0 s act (fun _ => some s) [] res
+    rowPassesAt (some (c, {}, node)) (fun _ _ => none) (valOf [] act) [body] { node := some } 0 s act (fun _ => some s) [] res
   let finish := fun (s : Store) => RowResult.ok s [] (.goto (0, 1))
   let after := bind empty "x" other
   [check saved (finish after),
@@ -359,7 +359,7 @@ private def holderOrigins : Option (List Bool) := do
   let (st, _) ← rootFrame m
   let (c, a, node) ← nodeAt? cells l.prog l.pr 1 0
   let ctx := { c with body := { c.body with row := [] } }
-  let entry := m.store.setRoot (.binding f.act "r") (some (.range ⟨.state o, []⟩ []))
+  let entry := m.store.setRoot (.binding f.act "r") (some (.range ⟨⟨.state o, []⟩, false⟩ []))
   let unpassed := entry.setRoot (.binding f.act (entryName "p")) none
   let input := fun (invalid : Option String) =>
     { a with holders := [{ name := "p", targets := [], invalid := some "ended" },
@@ -368,7 +368,7 @@ private def holderOrigins : Option (List Bool) := do
     atomicSources ctx unpassed s f.act (input invalid) node true
   return [check (some "ended"), check none,
     rowPassesAt (some (ctx, input (some "ended"), node)) (nodeAt? cells l.prog l.pr) (valOf [] f.act)
-      l.prog some 1 entry f.act (rowStoreBefore l m st f) st.frames res]
+      l.prog { node := some } 1 entry f.act (rowStoreBefore l m st f) st.frames res]
 
 #eval expectEq "invalid state holder followed by an invalid or valid empty state range"
   holderOrigins (some [true, false, false])
@@ -386,7 +386,7 @@ include mem valid sel fit target
 
 -- In an open statement a missing value leaves the descriptor obligation.
 example (occupied : RowSelectedOccupied) (t : Place)
-    (opened : d.b.openState d.j d.m.store d.f.act = some t) (under : t.covers q = true) (strict : t ≠ q)
+    (opened : t ∈ d.b.openState d.j d.m.store d.f.act) (under : t.covers q = true) (strict : t ≠ q)
     (other : q ∉ rowEntryTargets d.m.store d.b d.f.act d.j)
     (clear : ∀ p ∈ d.ctl.pendingDest, p.covers q = false) (absent : d.store.holds q = false) :
     slotFilled d.R.tc d.store (d.R.rootTy d.st.frames d.store) q = true :=
@@ -409,7 +409,7 @@ end
 
 The same nesting as `shadowStateType`, with the reference into the state
 held by a frame that waits below the one that begins: a helper's entry,
-or the first statement's own binding. The draft excludes the second
+or the first statement's own binding. The specification excludes the second
 begin: an atomic statement counts as a waiting call, and the first
 statement's block reaches it [SHARE-2, WAIT-1]. A statement that has
 ended before the call is no such nesting. -/
@@ -424,8 +424,8 @@ def deeperShadow (mismatch : Bool) : Lowered :=
     { locals := [("h", "Shared", .own), ("v", "u64", .ref)],
       nodes := [
         nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-        nd [.atomicBegin "v" (B "h") []] [2],
-        nd [.call 1 [.own (mv (B "h")), .ref (via "v")] [] none false] [3],
+        nd [.atomicBegin "v" (B "h") {}] [2],
+        nd [.call 1 [.own (mv (B "h")), .ref (via "v")] [] [] false] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
         nd [.scopeExit [["h"]]] [6],
@@ -434,13 +434,13 @@ def deeperShadow (mismatch : Bool) : Lowered :=
       row := [rowReads "p"],
       nodes := [
         nd [.read (via "p")] [1],
-        nd [.call 2 [.own (mv (B "cell"))] [] none false] [2],
+        nd [.call 2 [.own (mv (B "cell"))] [] [] false] [2],
         nd [.scopeExit [["cell", "p"]]] [3],
         nd [retUnit] []] },
     { params := [("cell", handle, .own)],
       locals := [("w", state, .ref)],
       nodes := [
-        nd [.atomicBegin "w" (B "cell") []] [1],
+        nd [.atomicBegin "w" (B "cell") {}] [1],
         nd [.atomicEnd "w"] [2],
         nd [.scopeExit [["w"]]] [3],
         nd [.scopeExit [["cell"]]] [4],
@@ -452,7 +452,7 @@ reference into the state. -/
 def handleOnlyShadow (mismatch : Bool) : Lowered :=
   let l := deeperShadow mismatch
   let caller := l.prog.getD 0 {}
-  let caller := { caller with nodes := caller.nodes.set 2 (nd [.call 2 [.own (mv (B "h"))] [] none false] [3]) }
+  let caller := { caller with nodes := caller.nodes.set 2 (nd [.call 2 [.own (mv (B "h"))] [] [] false] [3]) }
   { l with prog := l.prog.set 0 caller }
 
 /-- At function 2's begin: the type of what binding `x` of the frame at
@@ -469,7 +469,7 @@ private def waitingAtBegin (l : Lowered) (k : Nat) (x : String) :
 
 #eval expectEq "second begin below a held state, program premises"
   ([deeperShadow false, deeperShadow true, handleOnlyShadow false, handleOnlyShadow true].map fun l =>
-    (rejectionsOf l, unformedNodes l, judgedPremisesHold l, premisesMissed l, entryTakesNothing l.prog))
+    (rejectionsOf l, unformedNodes l, judgedPremisesHold l, premisesMissed l, entryHasNoParameter l.prog))
   (List.replicate 4 ([], [], true, [], true))
 
 -- The waiting frame's entry type, or that of its statement binding,
@@ -492,10 +492,10 @@ def statementsInTurn : Lowered :=
     locals := [("h", "Shared", .own), ("v", "u64", .ref)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       nd [.atomicEnd "v"] [3],
       nd [.scopeExit [["v"]]] [4],
-      nd [.call 2 [.own (mv (B "h"))] [] none false] [5],
+      nd [.call 2 [.own (mv (B "h"))] [] [] false] [5],
       nd [.scopeExit [["h"]]] [6],
       nd [retStatus 0] []] }
   { l with prog := l.prog.set 0 first }
@@ -606,7 +606,7 @@ private def formedHole : Lowered :=
     { locals := [("a", "Array<u64>", .own)],
       nodes := [
         nd [.init "a" (.leaf (lit (storage 1 1 0 [none])))] [1],
-        nd [.call 1 [.ref (at_ "a" [.index "Array<u64>" 0])] [] none false] [2],
+        nd [.call 1 [.ref (at_ "a" [.index "Array<u64>" 0])] [] [] false] [2],
         nd [.scopeExit [["a"]]] [3],
         nd [retStatus 0] []] },
     { params := [("p", "u64", .ref)], row := [rowReads "p"],
@@ -688,7 +688,7 @@ def popBeside (row : List RowEntry) (ws : List (RPlace T) := [B "v"]) : Lowered 
       locals := [("v", "Slots<u64>", .own)],
       nodes := [
         nd [.init "v" (.leaf (lit (full [u 1, u 2])))] [1],
-        nd [.call 1 [.ref (B "v"), .ref (at_ "v" [.index "Slots<u64>" 1])] ws none false] [2],
+        nd [.call 1 [.ref (B "v"), .ref (at_ "v" [.index "Slots<u64>" 1])] ws [] false] [2],
         nd [.scopeExit [["v"]]] [3],
         nd [retStatus 0] []] },
     { params := [("p", "Slots<u64>", .ref), ("r", "u64", .ref)], locals := [("y", "u64", .own)],
@@ -721,7 +721,7 @@ private def entryInnerAround : Option (List Bool × List Bool) := do
   let (m, f, .ok s _ _) ← stepAt popBesideUnreached (1, 0) | none
   let (st, _) ← rootFrame m
   let b ← popBesideUnreached.prog[1]?
-  let rt := fun (x : Store) => stackRootTy popBesideUnreached.prog (fun p => some p) st.frames x
+  let rt := fun (x : Store) => stackRootTy popBesideUnreached.prog { node := fun p => some p } st.frames x
   let all := b.params.map (·.1)
   let reached := all.filter b.inRow
   return ([m.store, s].map fun x => entryInnerIn b f.act 0 m.store x (rt x) all,
@@ -740,7 +740,7 @@ private def entrySlotAround : Option (List Bool × List Bool) := do
   let (m, f, .ok s _ _) ← stepAt popBesideUnreached (1, 0) | none
   let (st, _) ← rootFrame m
   let b ← popBesideUnreached.prog[1]?
-  let rt := fun (x : Store) => stackRootTy popBesideUnreached.prog (fun p => some p) st.frames x
+  let rt := fun (x : Store) => stackRootTy popBesideUnreached.prog { node := fun p => some p } st.frames x
   let entered := rowEntryTargets m.store b f.act 0
   let slot : Place := (Place.binding (st.frames.getLastD f).act "v").below [Layout.slots, 1]
   let judged := fun (under : Bool) (x : Store) =>
@@ -806,7 +806,7 @@ def popBesideNested : Lowered :=
         nd [.init "v" (.leaf (lit (strct
           [storage 2 2 0 [some (u 1), some (u 2)], storage 2 2 0 [some (u 3), some (u 4)]])))] [1],
         nd [.call 1 [.ref (B "v"), .ref (at_ "v" [.field 1, .index "Ring<u64>" 0])]
-          [at_ "v" [.field 0]] none false] [2],
+          [at_ "v" [.field 0]] [] false] [2],
         nd [.scopeExit [["v"]]] [3],
         nd [retStatus 0] []] },
     { params := [("p", "RingPair", .ref), ("r", "u64", .ref)], locals := [("y", "u64", .own)],
@@ -822,7 +822,7 @@ private def nestedTarget : Option Bool := do
   let (m, f, _) ← stepAt popBesideNested (1, 0)
   let (st, _) ← rootFrame m
   let b ← popBesideNested.prog[1]?
-  let rt := stackRootTy popBesideNested.prog (fun p => some p) st.frames m.store
+  let rt := stackRootTy popBesideNested.prog { node := fun p => some p } st.frames m.store
   let v := Place.binding (st.frames.getLastD f).act "v"
   let slot := v.below [1, Layout.slots, 0]
   let entered := rowEntryTargets m.store b f.act 0
@@ -839,7 +839,7 @@ def stateFieldMoved : Lowered :=
       locals := [("h", "Shared<Outer>", .own), ("v", "Outer", .ref), ("x", "Inner", .own)],
       nodes := [
         nd [.share "h" (.leaf (lit (strct [strct [u 1], u 2]))) "Outer"] [1],
-        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.atomicBegin "v" (B "h") {}] [2],
         nd [.init "x" (.leaf (mv (via "v" [.field 0]))), .scopeExit [["x"]]] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
@@ -876,7 +876,7 @@ def stateRewrittenWith (written : Owned) : Lowered :=
       locals := [("h", "Shared<Outer>", .own), ("v", "Outer", .ref), ("y", "Inner", .ref), ("seen", "u64", .own)],
       nodes := [
         nd [.share "h" (.leaf (lit (strct [strct [u 1], u 2]))) "Outer"] [1],
-        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.atomicBegin "v" (B "h") {}] [2],
         nd [.assign (via "v" [.field 0]) (.leaf (lit written)), .formRef "y" (via "v" [.field 0]),
             .assign (via "v" [.field 0]) (.leaf (lit (strct [u 3]))), .scopeExit []] [3],
         nd [.init "seen" (.leaf (bare (via "y" [.field 0]))), .scopeExit [["y", "seen"]]] [4],
@@ -1067,8 +1067,8 @@ def formedInUpdateTarget (emptied : Bool) : Lowered :=
         nd [.formRef "r" (at_ "x" [.field 0]), .update (B "x") 1 [] []] [2],
         nd [.scopeExit [["x", "r"]]] [3],
         nd [retStatus 0] []] },
-    { params := [("v", "Outer", .own)], result := some "Outer",
-      nodes := [nd [.ret (some (.leaf (mv (B "v")))) none] []] }],
+    { params := [("v", "Outer", .own)], results := ["Outer"],
+      nodes := [nd [.ret [.leaf (mv (B "v"))] none] []] }],
     patch := if emptied then [((0, 0), patchRow (fun p h =>
       match p.root, p.path, h with
       | .binding _ "x", [], .owned _ => .owned (strct [])
@@ -1177,9 +1177,7 @@ def takeKeepsLength : Lowered :=
 /-! ### What a node writes into its temporaries (#1637)
 
 An assignment keeps the value it displaces in a temporary, a consuming arm or
-destructuring each field `..` covers, a self-tail call each argument, and the
-self transfer moves each argument from its temporary into the parameter. The
-control releases the first two, and the next activation owns the last. Each
+destructuring each field `..` covers, which the control releases. Each
 program below is patched so that its code writes another value of the same
 type there. -/
 
@@ -1212,16 +1210,6 @@ def coveredByCode (patched : Bool) : Lowered :=
         nd [retStatus 0] []] }],
     patch := if patched then [((0, 1), otherBoxAt (coverName 0 0) (boxed (u 1)))] else [] }
 
-/-- `releasingTransfer`, whose self-tail call passes the box of 3. -/
-def preparedByCode (patched : Bool) : Lowered :=
-  { releasingTransfer with
-    patch := if patched then [((1, 2), otherBoxAt (tempName "arg" 1) (boxed (u 3)))] else [] }
-
-/-- `releasingTransfer`, whose transfer moves the box of 3 into `left`. -/
-def transferredByCode (patched : Bool) : Lowered :=
-  { releasingTransfer with
-    patch := if patched then [((1, 3), otherBoxAt "left" (boxed (u 3)))] else [] }
-
 /-- An owned selection of variant `variant` of an `Either` that holds `v`,
 its arm covering the field with `..`, or binding it as `w` where `bound`. -/
 def selectedByCode (variant : Nat) (v : Owned) (bound : Bool := false) : Lowered :=
@@ -1243,13 +1231,11 @@ def binderByCode : Lowered :=
       | _, _, _ => h) id)] }
 
 #eval expectEq "values a node writes into its temporaries: premises, first unrealized step, exit, findings"
-  ([displacedByCode, coveredByCode, preparedByCode, transferredByCode].flatMap fun L => [false, true].map fun k =>
+  ([displacedByCode, coveredByCode].flatMap fun L => [false, true].map fun k =>
     let r := checkRun (L k)
     (premisesHold (L k), firstUnrealized (L k), r.exit, r.rowStatements))
   [(true, none, some 0, []), (true, some "function 0 node 1: what it writes", some 0, []),
-   (true, none, some 0, []), (true, some "function 0 node 1: what it writes", some 0, []),
-   (true, none, some 0, []), (true, some "function 1 node 2: what it writes", some 0, []),
-   (true, none, some 0, []), (true, some "function 1 node 3: what it writes", some 0, [])]
+   (true, none, some 0, []), (true, some "function 0 node 1: what it writes", some 0, [])]
 
 -- An arm that binds nothing writes the part it covers, which no check of
 -- what the step leaves reads, so only the operand's tag tells the variant.
@@ -1304,9 +1290,9 @@ def rangeReadActs (element : Bool) : Option (Bool × Bool × Bool) := do
   let val := valOf [] f.act
   let before := stepStoreBefore l m
   let ss := nodeAccesses (keyWidths val) c a node.evs
-  return (accessesHeld c val m.store before (stackRootTy l.prog some st.frames) f.act rows ss,
+  return (accessesHeld c val m.store before (stackRootTy l.prog { node := some } st.frames) f.act rows ss,
     accessesMatch cells val m.store before f.act ctl.pendingDest (RowEvent.accesses rows) ss,
-    controlMatches c 0 l.prog some val a node.evs s f.act ctl)
+    controlMatches c 0 l.prog { node := some } val a node.evs s f.act ctl)
 
 #eval expectEq "a bare use of a range's element, and of the range: addresses, accesses, control"
   ([true, false].map rangeReadActs) [some (true, true, true), some (false, true, true)]

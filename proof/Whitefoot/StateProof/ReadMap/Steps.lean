@@ -169,7 +169,8 @@ abbrev OP (σ : StateSetting) (L : ObservationPath) (path : Path) (ty : σ.Ty) (
 /-- The descriptor parts an observation lists ahead of a selection. -/
 theorem deps_desc (path : Path) (ty : σ.Ty) (a : Owned) (q : LayoutQuery) :
     ∀ p ∈ (layoutPaths σ ty a q).map (fun r =>
-      ({ path := path ++ r, value := a.at? r, support := true, descriptor := true } : ObservedPart)),
+      ({ path := path ++ r, value := listedValue σ ty a q r, support := true, descriptor := true,
+         lookup := lookupOf σ ty a q r } : ObservedPart)),
       p.descriptor = true := by
   intro p hp
   obtain ⟨r, -, rfl⟩ := List.mem_map.1 hp
@@ -543,7 +544,7 @@ theorem op_index_proj {z : Int} {rest : ObservationPath} {ty el : σ.Ty} {a b : 
 vector at the rewrite, whose projected observations along `L` agree: the
 elements the store holds at the range's places are owned values or nothing. -/
 def RangeRel (L : ObservationPath) (ty : σ.Ty) (o1 o2 : Option (ReadSoFar σ.toRelSetting)) : Prop :=
-  ∃ (s : Store) (b : Place) (es ks : List Place) (ps : Parts) (r : Root) (e1 e2 : Bool) (el : σ.Ty),
+  ∃ (s : Store) (b : RunBase) (es ks : List Place) (ps : Parts) (r : Root) (e1 e2 : Bool) (el : σ.Ty),
     o1 = some (.through s (.range b es ks), ty, e1) ∧
     o2 = some (.held r (.owned (.agg false 0 ps)), σ.projectionTy ty, e2) ∧
     σ.element ty = some el ∧ ps.length = es.length ∧

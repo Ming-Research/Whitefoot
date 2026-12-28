@@ -186,14 +186,11 @@ def run_cases(cases):
 RULE_ID = r"[A-Z]+-[0-9]+[a-z]?(?:\.S[0-9]+)?"
 
 
-def specification_rules(text, reserved=frozenset()):
+def specification_rules(text):
     """Check Markdown definition/reference integrity without a compiler build.
 
     Sub-rule anchors are checked individually, but coverage counts their parent.
     This checks citations, not semantic uniqueness or a change's selection ground.
-    A reference also resolves when its id is in `reserved`: the draft
-    specification under spec/next/ cites rules another chapter has reserved but
-    not yet written (spec/next/README.md). The active specification passes none.
     """
     definitions = {}
     for number, line in enumerate(text.splitlines(), 1):
@@ -208,7 +205,7 @@ def specification_rules(text, reserved=frozenset()):
             definitions[rule] = number
     for number, line in enumerate(text.splitlines(), 1):
         for match in re.finditer(rf"\[({RULE_ID})\]", line):
-            if match[1] not in definitions and match[1] not in reserved:
+            if match[1] not in definitions:
                 raise ValueError(
                     f"specification line {number}: unresolved rule reference [{match[1]}]"
                 )
@@ -429,9 +426,7 @@ def expectation_errors(case_id, expect, case_rules, known, source_names=frozense
     """A case's cited rules and its EXPECT, checked against the rule ids `known`.
 
     `source_names` are the case source names in `cases_dir` (case_source_names),
-    which the span checks read. The draft specification's ledger check
-    (.github/check-spec-next.py) calls this on each overlaid case, so the
-    manifest and the ledger share one definition of a well-formed verdict.
+    which the span checks read.
     """
     errors = []
     if not isinstance(case_rules, list) or not case_rules:

@@ -399,7 +399,7 @@ def localSort : Modules.LocalSort → DeclSort
   | .label => .label
 
 -- spec TYPE-6 2f3a20a34c97cd47
--- spec TYPE-6 5dec13dfc54bfa4b
+-- spec TYPE-6 52d881413ea6fc1a
 /-- A local name as TYPE-6's declaration, in the scope and region its sort
 gives. In a header: its generic list, a group introduction's binders taking
 the class of the parameter each is written for; the parameters of each
@@ -512,10 +512,11 @@ def preludeConflicts (pr : Modules.Params) (l3 : L3Params) (name : String) (cs :
   (cs.flatMap fun c => (ps.filter fun q => competes c q false).map fun q => (q, s!"prelude::{name}")).mergeSort
     fun a b => decide (a.1.domain.rank ≤ b.1.domain.rank)
 
--- spec TYPE-6 e13f0cf968d3443b
-/-- Condition 2: a field binder that is not fresh: its spelling is its
+-- spec TYPE-6 5b096756c6e2fb38
+/-- Condition 2: an arm's field binder that is not fresh: its spelling is its
 paired field's, an earlier binder's of its list, or that of a competing
-lexical declaration live where its arm or statement begins. -/
+lexical declaration live where its arm begins. A struct destructuring's
+binder is a local binding, which conditions 4 and 5 judge. -/
 def cond2 (live : List (DeclClass × String)) (l : LocalDecl) : Option Rejection :=
   match l.field with
   | none => none
@@ -573,10 +574,10 @@ def DeclSort.text : DeclSort → String
 
 -- spec TYPE-6 b4453b9f9f8325f6
 -- spec TYPE-6 2f3a20a34c97cd47
--- spec TYPE-6 5dec13dfc54bfa4b
+-- spec TYPE-6 52d881413ea6fc1a
 /-- The first of conditions 1 to 5 a local declaration meets, the
 declarations before it in its owner given. A result binder is a result
-reservation that conditions 1 and 4 judge. -/
+reservation that conditions 1, 4 and 5 judge. -/
 def localCondition (pr : Modules.Params) (l3 : L3Params) (stmts : List StmtW) (inv : List DeclView)
     (all : List LocalDecl) (k : Nat) (l : LocalDecl) : Option Rejection :=
   let earlier := all.take k
@@ -589,7 +590,12 @@ def localCondition (pr : Modules.Params) (l3 : L3Params) (stmts : List StmtW) (i
     | some r => some r
     | none =>
       if l.sort == .result then
-        (redeclaredLocal earlier l).map fun x => type6Rej 4 l.site ([l.name] ++ conflictText x.cls x.name)
+        match redeclaredLocal earlier l with
+        | some x => some (type6Rej 4 l.site ([l.name] ++ conflictText x.cls x.name))
+        | none =>
+          match live with
+          | (c, o) :: _ => some (type6Rej 5 l.site ([l.name] ++ conflictText c o))
+          | [] => none
       else
         match preludeConflicts pr l3 l.name [l.cls] with
         | (c, o) :: _ => some (type6Rej 3 l.site ([l.name] ++ conflictText c o))

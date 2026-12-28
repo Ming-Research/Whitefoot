@@ -201,7 +201,7 @@ theorem alias_shadow (aliases : Modules.mod4 pr p m = []) {file : FileId} {d : D
   have hloc : (x.name, Modules.Domain.typeName) ∈ (p.view file).locals := by
     unfold Modules.RecordView.locals
     refine List.mem_flatMap.mpr ⟨d, hdv, List.mem_filterMap.mpr ⟨x, hx, ?_⟩⟩
-    rw [param_domain hx sort, sort]
+    rw [param_domain hx sort]
     all_goals rfl
   have any : ((p.view file).locals.any fun (n, dom) => n == a'.name && t.domains.contains dom) = true :=
     List.any_eq_true.mpr ⟨_, hloc, by simp [name, dom]⟩

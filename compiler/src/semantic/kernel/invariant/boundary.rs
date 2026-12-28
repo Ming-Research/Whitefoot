@@ -11,16 +11,13 @@
 //! At a boundary they are in parameter or result order, then in
 //! the carried set's order.
 //!
-//! One list drives every goal: [`super::positions`] gives a site's positions,
-//! and each invariant the type at one carries is a member ([`Owed`]) with an
-//! identity of its own ([`super::identity`]), judged where the site is
-//! reached and kept as a draft-only goal ([`DraftKind::CarriedInvariant`]).
-//! The active checker forms a record for some of the members: a struct's own
-//! plain invariants, and an enum's payload struct's at a call and an exit.
-//! Such a record poses no goal; the member of its identity gives its answer,
-//! and a record no member answers stops the compile.
-//!
-//! [`DraftKind::CarriedInvariant`]: super::super::sources::obligations::DraftKind::CarriedInvariant
+//! One list drives every goal: [`super::positions`] gives a site's positions, and each invariant
+//! the type at one carries is a member ([`Owed`]) with an identity of its own
+//! ([`super::identity`]), judged where the site is reached as a record of the checker's own
+//! ([`super::super::sources::own`]), which is formed from the positions apart from the walk. The
+//! front end forms a shared record for some of the members: a struct's own plain invariants, and an
+//! enum's payload struct's at a call and an exit. Such a record poses no goal; the member of its
+//! identity gives its answer, and a record no member answers stops the compile.
 
 use std::sync::Arc;
 
@@ -28,8 +25,9 @@ use super::super::relation::{Formed as FormedRelation, Read, Relation, Root, Ste
 use super::super::sources::branches::where_variant;
 use super::super::sources::contracts::{Binder, Results, clause_roots, may_hold, next_call};
 use super::super::sources::derivation::Derivation;
-use super::super::sources::obligations::{Formed, RecordKind, Stated};
+use super::super::sources::obligations::{Formed, RecordKind, Stated, exit_statement};
 use super::super::sources::{Answer, CarriedAt, Claim, ExitAnswer, Goal, Slot, Unsupported, Walk};
+use super::super::sources::own::{OwnKey, OwnSlot};
 use super::super::sources::payloads;
 use super::super::state::facts::{ClauseName, Fact, Selected};
 use super::super::state::values::ValueId;
@@ -45,7 +43,7 @@ use crate::ir::{
     IrAnalysisCall, IrAnalysisInstruction, IrBlock, IrInstruction, IrProof, IrRegionId, IrRootId, IrValueId,
 };
 use crate::lowering::{WaitSiteKind, wait_sites};
-use crate::semantic::entailment::EntailmentCallee;
+use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::model::{CheckedFunction, CheckedNominalKind, CheckedType, FunctionId, NominalId};
 
 /// One carried invariant a site owes or gives: the value it is read of, and
@@ -124,11 +122,15 @@ fn owed_of_parameter(
     owed_of(walk, state, taken.owner, &subject, position, &[])
 }
 
-/// The invariants the referents `row` writes carry at their exit versions, in
+/// The invariants the referents `written` carry at their exit versions, in
 /// parameter order.
-fn owed_of_written(walk: &Walk<'_>, state: &State<'_>, row: &EntailmentCallee) -> Result<Vec<Owed>, StateFailure> {
+fn owed_of_written(
+    walk: &Walk<'_>,
+    state: &State<'_>,
+    written: impl Iterator<Item = positions::Taken>,
+) -> Result<Vec<Owed>, StateFailure> {
     let mut owed = Vec::new();
-    for taken in positions::written(row) {
+    for taken in written {
         owed.extend(owed_of_parameter(walk, state, taken, Version::Exit, Position::Parameter(taken.ordinal))?);
     }
     Ok(owed)
@@ -165,7 +167,7 @@ pub(crate) fn leaving(state: &State<'_>, end: Point) -> Option<NodePath> {
 
 /// Whether one of two nodes is at or below the other: a record names a
 /// construct by its carrier.
-pub(super) fn nested(node: &NodePath, other: &NodePath) -> bool {
+fn nested(node: &NodePath, other: &NodePath) -> bool {
     node.components().starts_with(other.components()) || other.components().starts_with(node.components())
 }
 
@@ -299,7 +301,6 @@ fn formed(
         site,
         clause: Some(owed.carried.invariant.spelling.clone()),
         relation: Some(owed.carried.invariant.node.clone()),
-        drafts: Vec::new(),
         stated: None,
     }))
 }
@@ -381,6 +382,7 @@ fn formation(walk: &Walk<'_>, state: &State<'_>, point: Point, site: &NodePath, 
 /// Lists each record kept for `point` as unanswered for `why`, where the site
 /// there is not judged.
 pub(crate) fn unjudged(walk: &mut Walk<'_>, point: Point, why: &Unsupported) {
+    walk.settle_at(point, &OwnSlot::Unanswered(why.clone()));
     for pending in walk.pending.remove(&(point.block.index(), point.index, None)).unwrap_or_default() {
         walk.stop(pending.record, why.clone());
     }
@@ -462,6 +464,10 @@ fn judge(
         let (records, others) = kept.into_iter().partition::<Vec<_>, _>(|pending| pending.identity == owed.identity);
         kept = others;
         let guarded = (kind == RecordKind::CarriedRequirement).then_some(at);
+        let key = OwnKey {
+            carried: Some((owed.identity.clone(), site.atomic)),
+            ..OwnKey::clause(point, &owed.carried.invariant.node)
+        };
         let judged = match formed(state, owed, binder, kind, site.node.clone(), guarded)? {
             Ok(mut formed) => {
                 let mut held = true;
@@ -482,7 +488,7 @@ fn judge(
                     position: owed.identity.position,
                     exit: site.leaves.clone(),
                 };
-                walk.draft_carried(state, derivation, point, formed, (carried, &|walk, state| stated(walk, state, site, owed)))?
+                walk.own_carried(state, derivation, &key, formed, (carried, &|walk, state| stated(walk, state, site, owed)))?
                     .map(|answer| (held, answer))
                     .ok_or(Unsupported::RangeClause)
             }
@@ -491,11 +497,12 @@ fn judge(
         match judged {
             Ok((held, answer)) => {
                 for pending in records {
-                    answer_record(walk, &pending, held, &answer);
+                    answer_record(walk, state, &pending, held, &answer);
                 }
             }
-            Err(why) if records.is_empty() => walk.open(point, why),
+            Err(why) if records.is_empty() => walk.open_own(&key, why),
             Err(why) => {
+                walk.settle(point, &key.clause, &OwnSlot::Unanswered(why.clone()));
                 for pending in records {
                     walk.stop(pending.record, why.clone());
                 }
@@ -509,11 +516,13 @@ fn judge(
 /// Gives the record `pending` the answer of its member. A record routed to a
 /// variant the exit does not return is not selected there [REL-6]: `held` says
 /// whether the returned value may hold it.
-fn answer_record(walk: &mut Walk<'_>, pending: &Pending, held: bool, answer: &Answer) {
+fn answer_record(walk: &mut Walk<'_>, state: &State<'_>, pending: &Pending, held: bool, answer: &Answer) {
     let point = pending.point;
     let answer = Box::new(answer.clone());
     match walk.sources.answers.get_mut(pending.record as usize) {
-        Some(Slot::Exits(exits)) if held => exits.push(ExitAnswer::Judged { point, answer }),
+        Some(Slot::Exits(exits)) if held => {
+            exits.push(ExitAnswer::Judged { point, exit: exit_statement(state, point).cloned(), answer });
+        }
         Some(Slot::Exits(exits)) => exits.push(ExitAnswer::NotSelected { point }),
         Some(slot) => *slot = Slot::One(answer),
         None => {}
@@ -546,7 +555,7 @@ pub(crate) fn entry(walk: &mut Walk<'_>, state: &mut State<'_>, at: Point) -> Re
         for owed in owed {
             match fact(state, &owed, &binder, at)? {
                 Ok(fact) => state.add(at, fact),
-                Err(unsupported) => walk.sources.unformed.push(unsupported),
+                Err(unsupported) => walk.unformed(unsupported, Some(&owed.carried.invariant.node)),
             }
         }
     }
@@ -582,7 +591,7 @@ fn call_postconditions(
         None => positions::results(state.types(), type_at(state, result)?),
     };
     let mut owed = owed_of_results(walk, state, handed)?;
-    owed.extend(owed_of_written(walk, state, row_of(state, call.callee)?)?);
+    owed.extend(owed_of_written(walk, state, positions::written_by(row_of(state, call.callee)?, call))?);
     Ok(owed)
 }
 
@@ -688,7 +697,7 @@ fn closed_state(
 /// The carried invariants that hold after `call`, whose result is `result`:
 /// its postconditions, or, where the build supplies the callee's definition,
 /// only those of the state a close hands back.
-fn given_after(
+pub(crate) fn given_after(
     walk: &Walk<'_>,
     state: &State<'_>,
     call: &IrAnalysisCall,
@@ -721,17 +730,13 @@ pub(crate) fn deliver(
         call,
         before,
         after,
-        results: Some(Results {
-            value,
-            list: false,
-            route: None,
-        }),
+        results: Some(Results { value, list: false }),
     };
     let mut facts = Vec::new();
     for owed in owed {
         match fact(state, &owed, &binder, after)? {
             Ok(fact) => facts.push(fact),
-            Err(unsupported) => walk.sources.unformed.push(unsupported),
+            Err(unsupported) => walk.unformed(unsupported, Some(&owed.carried.invariant.node)),
         }
     }
     Walk::publish(state, after, facts);
@@ -748,7 +753,7 @@ fn exit_postconditions(walk: &Walk<'_>, state: &State<'_>) -> Result<Vec<Owed>, 
         return Ok(Vec::new());
     }
     let mut owed = owed_of_results(walk, state, positions::own_results(state.types(), function))?;
-    owed.extend(owed_of_written(walk, state, row_of(state, function.id)?)?);
+    owed.extend(owed_of_written(walk, state, positions::written(row_of(state, function.id)?))?);
     Ok(owed)
 }
 
@@ -778,7 +783,6 @@ pub(crate) fn exit(
         results: Some(Results {
             value: returned,
             list: false,
-            route: None,
         }),
     };
     let leaves = leaving(state, end);
@@ -890,11 +894,7 @@ fn content_of<'b>(state: &mut State<'_>, hold: &Hold, at: Point) -> Result<Binde
     let value = state.class(content)?;
     Ok(Binder::Body {
         at,
-        results: Some(Results {
-            value,
-            list: false,
-            route: None,
-        }),
+        results: Some(Results { value, list: false }),
     })
 }
 
@@ -940,7 +940,7 @@ pub(crate) fn hold(
     for owed in owed_of_hold(walk, state, &hold)? {
         match fact(state, &owed, &binder, after)? {
             Ok(fact) => facts.push(fact),
-            Err(unsupported) => walk.sources.unformed.push(unsupported),
+            Err(unsupported) => walk.unformed(unsupported, Some(&owed.carried.invariant.node)),
         }
     }
     Walk::publish(state, after, facts);
@@ -991,11 +991,7 @@ pub(crate) fn construction(
     let value = state.class(result)?;
     let binder = Binder::Body {
         at: point,
-        results: Some(Results {
-            value,
-            list: false,
-            route: None,
-        }),
+        results: Some(Results { value, list: false }),
     };
     let node = state.site(point);
     let site = Site {

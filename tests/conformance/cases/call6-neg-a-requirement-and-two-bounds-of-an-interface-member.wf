@@ -1,0 +1,11 @@
+interface Bound {
+  fn bound(x: u64) -> r: u64 pure contract {
+    requires 5_u64 <= x;
+    ensures r <= 3_u64;
+    ensures x <= r;
+  };
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

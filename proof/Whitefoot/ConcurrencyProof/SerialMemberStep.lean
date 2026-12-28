@@ -18,7 +18,7 @@ namespace Kernel.SerialMemberStep
 open SerialSites SerialMember SerialMemberStart SerialMemberPlaces SerialMemberTwin
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
-  {m n : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y st : Strand P} {later : List (Strand P)}
+  {m n n' : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y st : Strand P} {later : List (Strand P)}
   {k : MemberKey}
 
 /-- A strand that runs a member's owed steps alone owes nothing where the
@@ -59,7 +59,7 @@ theorem row_runs (faithful : ChoiceFaithful (P := P) c env J T)
 member's place stands for. -/
 theorem names_below (h : Runner c env J T L n os o x st k)
     (layer : x.redirect = (((List.range o.site.cells.length).zip o.site.cells).map fun (i, cl) =>
-      (cl.cell, copyPlace (x.id, 0) i)) ++ o.site.starter.reach.redirect)
+      (cl.places, copyPlace (x.id, 0) i)) ++ o.site.starter.reach.redirect)
     (below : y.reach.redirect = o.site.starter.reach.redirect) {p : Place} (plain : p.outsideCopies = true) :
     p.redirectBy y.reach.redirect = o.site.onStack x.id (p.redirectBy x.reach.redirect) := by
   obtain ⟨_, _, mf⟩ := SerialMemberStart.facts h
@@ -90,27 +90,29 @@ word as often. The row of the run from the launch is the member's. -/
 theorem row_known (h : Runner c env J T L n os o x st k) (b : Between c env J T L m n n os) (mem : o ∈ os)
     (first : (o.split n).2 = x :: later)
     (layer : x.redirect = (((List.range o.site.cells.length).zip o.site.cells).map fun (i, cl) =>
-      (cl.cell, copyPlace (x.id, 0) i)) ++ o.site.starter.reach.redirect)
+      (cl.places, copyPlace (x.id, 0) i)) ++ o.site.starter.reach.redirect)
     {f : Frame P} {fs : List (Frame P)} (empty : x.pending = []) (frames : x.frames = f :: fs)
     {above : Store} {evs : List RowEvent} {ctl : Control P}
-    (row : execRow x.reach (Code.rowAt c f.point f.act) n.store [] = .ok above evs ctl) :
+    (row : execRow x.reach (Code.rowAt c f.point f.act) n.store [] = .ok above evs ctl)
+    {eN : List Effect} (raw : stepStrand c (env.below (L + 1)) n x.id = .next n' eN)
+    (held : o.Holds c env n'.touches) :
     ∃ (v : Strand P) (alone : Store) (evs' : List RowEvent) (ctl' : Control P),
       o.varied.strand? x.id = some v ∧ v.pending = [] ∧ v.frames = x.frames ∧ v.reach = x.reach ∧
       execRow v.reach (Code.rowAt c f.point f.act) o.varied.store [] = .ok alone evs' ctl' ∧
       execRow v.reach (Code.rowAt c f.point f.act).checkCopyNames o.varied.store [] = .ok alone evs' ctl' ∧
       ctl'.serialKind = ctl.serialKind ∧
-      ((∀ i, ctl' ≠ .atomicEnd i) → (∀ a b i, ctl' ≠ .close a b i) ∧ (∀ fn args s, ctl' ≠ .endExecution fn args s) ∧
+      ((∀ i, ctl' ≠ .atomicEnd i) → (∀ a b i, ctl' ≠ .close a b i) ∧ (∀ fn args s d, ctl' ≠ .endExecution fn args s d) ∧
         SerialEffects.ofRow evs' ++ SerialEffects.added ctl' =
           SerialEffects.ofRow evs ++ SerialEffects.added ctl ∧
         ∀ i, SerialEffects.claimed (RowEvent.accesses evs') i = SerialEffects.claimed (RowEvent.accesses evs) i) ∧
       (ctl.waits = false ∧ ∀ i, ctl ≠ .atomicEnd i) ∧
-      (∀ a ∈ RowEvent.accesses evs', ReplayKeep.OnSite o.site x.id a.place ∧
+      (∀ a ∈ RowEvent.accesses evs', ReplayKeep.OnSite o.site (· ∈ o.parts) x.id a.place ∧
         PlaceProjects m.store (o.site.onStack x.id a.place) o.varied.store a.place) ∧
       RowTwins c (env.below (L + 1)).solo x.id o.actual o.varied v f fs alone evs evs' ctl ctl' := by
   obtain ⟨_, _, mf⟩ := SerialMemberStart.facts h
   obtain ⟨t, lookA, control, _⟩ := h.position.control
   obtain ⟨valid, unended, _, _, safe, rows⟩ := Launch.pause mf h.position h.stage.live
-  obtain ⟨framesE, completed, reach, _, _, _, modeT, _, _, memberT, _⟩ := id control
+  obtain ⟨framesE, completed, reach, _, _, modeX, modeT, _, _, memberT, _⟩ := id control
   have emptyT := none_owed control empty
   have framesT : t.frames = f :: fs := framesE.symm.trans frames
   have active : t.completed = false := completed.symm.trans h.live
@@ -133,7 +135,7 @@ theorem row_known (h : Runner c env J T L n os o x st k) (b : Between c env J T 
       execRow t.reach (Code.rowAt c f.point f.act) S [] = .ok S' es ct →
       (∀ a ∈ RowEvent.accesses es, ∃ i ev, o.actual.trace.size ≤ i ∧ a₁.trace[i]? = some ev ∧
         ev.kind = .access a) → ∀ a ∈ RowEvent.accesses es,
-      ReplayKeep.OnSite o.site x.id a.place ∧ Ordinary.Local n x.id a.place ∧
+      ReplayKeep.OnSite o.site (o.site.Uses c (env.below (L + 1))) x.id a.place ∧ Ordinary.Local n x.id a.place ∧
         (∀ act name, a.place.root = .binding act name → ¬ x.id <+: act.1 → ∀ z ∈ o.ids, ¬ z <+: act.1) ∧
         PlaceAgrees n.store o.actual.store a.place := by
     intro S S' es ct ran seen a ha
@@ -168,11 +170,20 @@ theorem row_known (h : Runner c env J T L n os o x st k) (b : Between c env J T 
     solo.frame.record invV.record h.twin.trace after memberT named quiet stays
   rw [ctlN, evsN] at effects ctlTA
   rw [ctlN] at quiet stays
+  obtain ⟨hend, _, full⟩ := stepStrand_next_shape raw
+  rw [MemberRows.rowThen hend h.look h.live full empty modeX frames row] at raw
+  have touched := row_touches h frames raw lookA control ctlTA quiet stays
   refine ⟨t, storeV, evsV, ctlV, lookV, emptyT, framesE.symm, reach.symm, rowV, checkedV, ?_, effects,
     ⟨quiet, stays⟩, fun a ha => ?_, storeA, a₁, v₁, mA, mV, eA, eV, step, stepV, ctlTA, doneA, ctlTV, doneV, tw⟩
   · rw [← ctlN, kindV, kindA]
     exact SerialControl.kind_same (counts h.twin.origins) (counts tw.origins)
   · obtain ⟨site, loc, apart, agree⟩ := knownV a ha
+    obtain ⟨i, ev, le, found, kind⟩ := seenV a ha
+    have site := held_at h held site (touched ev (List.mem_iff_getElem?.mpr ⟨i - o.actual.trace.size, by
+      unfold stepEvents
+      rw [← doneA, ← tw.trace, List.getElem?_drop, Nat.add_sub_cancel' (by rw [← h.twin.trace]; exact le),
+        Array.getElem?_toList]
+      exact found⟩) a kind)
     obtain ⟨p, plain, eq⟩ := row_plain _ _ _ _ _ _ checkedV (fun a ha => by simp [RowEvent.accesses] at ha) a ha
     obtain ⟨s₀, _, defined, acts⟩ := row_defined rowV a ha
     refine ⟨site, same_at h b mem first site ?_ ?_ loc
@@ -190,7 +201,9 @@ the starter's row beside it. -/
 theorem row_lowers (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running c env T L n os o x later y)
     {f : Frame P} {fs : List (Frame P)} (empty : x.pending = []) (mode : x.mode = .run) (frames : x.frames = f :: fs)
     {above : Store} {evs : List RowEvent} {ctl : Control P}
-    (row : execRow x.reach (Code.rowAt c f.point f.act) n.store [] = .ok above evs ctl) :
+    (row : execRow x.reach (Code.rowAt c f.point f.act) n.store [] = .ok above evs ctl)
+    {eN : List Effect} (raw : stepStrand c (env.below (L + 1)) n x.id = .next n' eN)
+    (held : o.Holds c env n'.touches) :
     ∃ (v : Strand P) (alone below : Store) (evs' : List RowEvent) (ctl' : Control P),
       (o.varied.strand? x.id = some v ∧ v.pending = [] ∧ v.frames = x.frames ∧ v.reach = x.reach) ∧
       execRow v.reach (Code.rowAt c f.point f.act) o.varied.store [] = .ok alone evs' ctl' ∧
@@ -198,8 +211,8 @@ theorem row_lowers (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Runni
       execRow y.reach (Code.rowAt c f.point f.act) m.store [] =
         .ok below (evs'.map (RowEvent.onStack o.site x.id)) ctl' ∧
       ctl'.serialKind = ctl.serialKind ∧
-      o.site.Beside x.id m.store (· ∈ x.activations) (RowEvent.accesses evs') (fun _ => False) below alone ∧
-      (∀ a ∈ RowEvent.accesses evs', ReplayKeep.OnSite o.site x.id a.place) ∧
+      o.site.Beside o.parts x.id m.store (· ∈ x.activations) (RowEvent.accesses evs') (fun _ => False) below alone ∧
+      (∀ a ∈ RowEvent.accesses evs', ReplayKeep.OnSite o.site (· ∈ o.parts) x.id a.place) ∧
       ((∀ i, ctl' ≠ .atomicEnd i) →
         ∀ i, SerialEffects.claimed (RowEvent.accesses evs') i = SerialEffects.claimed (RowEvent.accesses evs) i) ∧
       RowTwins c (env.below (L + 1)).solo x.id o.actual o.varied v f fs alone evs evs' ctl ctl' := by
@@ -208,8 +221,8 @@ theorem row_lowers (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Runni
   obtain ⟨⟨_, _, _, _, layer⟩, framesY, ⟨modeY, pendingY, liveY⟩, ⟨_, _, redirectY⟩, _⟩ :=
     memberStands C P Q c env J T L m n os o x later y faithful run
   obtain ⟨v, alone, evs', ctl', lookV, emptyV, framesV, reachV, rowV, checked, kind, same, _, known, twins⟩ :=
-    row_known h b run.listed run.first layer empty frames row
-  have live : m.ended = none := run.pair.related.1.ended.1.trans run.unended
+    row_known h b run.listed run.first layer empty frames row raw held
+  have live : m.ended = none := run.pair.related.shared.ended.1.trans run.unended
   obtain ⟨below, evs₂, ctl₂, rowM⟩ := row_runs faithful run.pair.inside.reaches live run.starter liveY
     (by rw [pendingY, empty]; rfl) (modeY.trans mode)
     (f := f) (fs := fs ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames)
@@ -228,9 +241,9 @@ namespace Kernel
 
 open SerialMemberStep in
 theorem memberRowLowers : MemberRowLowers := by
-  intro C P Q _ c env J T L m n os o x later y f fs above evs ctl faithful run empty mode frames row
+  intro C P Q _ c env J T L m n n' os o x later y f fs above evs ctl e faithful run empty mode frames row raw held
   obtain ⟨v, alone, below, evs', ctl', ⟨lookV, emptyV, framesV, reachV⟩, rowV, _, rowM, kind, beside, _⟩ :=
-    row_lowers faithful run empty mode frames row
+    row_lowers faithful run empty mode frames row raw held
   exact ⟨v, alone, below, evs', ctl', lookV, emptyV, framesV, reachV, rowV, rowM, kind, beside⟩
 
 end Kernel

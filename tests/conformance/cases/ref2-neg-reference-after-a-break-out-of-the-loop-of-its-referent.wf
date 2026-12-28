@@ -1,0 +1,15 @@
+fn probe(start: u64) -> result: u64 pure {
+  doc "REF-2: break leaves the body that declares the referent.";
+  let spare = start;
+  let last = &spare;
+  loop {
+    let y = 5_u64;
+    set last = &y;
+    break;
+  }
+  return last^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

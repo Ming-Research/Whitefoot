@@ -1,7 +1,7 @@
 //! Statements: each checked statement is one region of the statement tree,
 //! built into the current block and the blocks it opens.
 
-use super::super::places::Places;
+use super::super::places::{PlaceStep, Places};
 use super::super::{CheckedPlaceRoot, SemanticCompilerFailure};
 use super::super::model::{
     BindingId, CheckedDrop, CheckedEnumType, CheckedExpression, CheckedLoopId,
@@ -211,6 +211,17 @@ impl Builder<'_> {
                     releases_displaced_storage: *releases_displaced_storage,
                     atomic_read_out: *atomic_read_out,
                 };
+                // [SET-1] the place the statement writes, as its target names it.
+                let written_places = match target {
+                    CheckedSetTarget::Place(place) => self.reached(
+                        CheckedPlaceRoot::Binding(place.binding),
+                        place.fields.iter().copied().map(PlaceStep::Field),
+                    ),
+                    CheckedSetTarget::RangeIndex(element) => {
+                        self.reached(CheckedPlaceRoot::Binding(element.root.binding), element.place_path())
+                    }
+                    CheckedSetTarget::Storage(root) => self.reached(root.root, root.place_path()),
+                };
                 match target {
                     CheckedSetTarget::Place(place)
                         if place.mode.is_reference() && place.fields.is_empty() =>
@@ -226,21 +237,21 @@ impl Builder<'_> {
                         self.offer(node_path)?;
                         self.separate_before(node_path)?;
                         let place = self.place(parts)?;
-                        self.write(place, value, node, commit)?;
+                        self.write(place, value, node, commit, written_places)?;
                     }
                     CheckedSetTarget::RangeIndex(element) => {
                         let parts = self.range_element_parts(element, node)?;
                         self.offer(node_path)?;
                         self.separate_before(node_path)?;
                         let place = self.place(parts)?;
-                        self.write(place, value, node, commit)?;
+                        self.write(place, value, node, commit, written_places)?;
                     }
                     CheckedSetTarget::Storage(root) => {
                         let parts = self.container_parts(root, node)?;
                         self.offer(node_path)?;
                         self.separate_before(node_path)?;
                         let place = self.place(parts)?;
-                        self.write(place, value, node, commit)?;
+                        self.write(place, value, node, commit, written_places)?;
                     }
                 }
                 self.leave(outer)
@@ -440,6 +451,7 @@ impl Builder<'_> {
                     declares: true,
                     ..Commit::default()
                 },
+                Places::default(),
             )
         }
     }
@@ -466,7 +478,16 @@ impl Builder<'_> {
     }
 
     /// A commit into a place, giving every root it may reach a new content.
-    fn write(&mut self, place: IrPlaceId, value: IrValueId, node: IrNodeId, commit: Commit) -> Built<()> {
+    /// `written_places` are what a `set` writes; a binding's own
+    /// initialization and a counted loop's update name none.
+    fn write(
+        &mut self,
+        place: IrPlaceId,
+        value: IrValueId,
+        node: IrNodeId,
+        commit: Commit,
+        written_places: Places,
+    ) -> Built<()> {
         let roots = self.tables.places[place.index()].possible_roots.clone();
         let mut new_contents = Vec::with_capacity(roots.len());
         for root in roots {
@@ -484,6 +505,7 @@ impl Builder<'_> {
                 displaces_live_value: commit.displaces_live_value,
                 releases_displaced_storage: commit.releases_displaced_storage,
                 atomic_read_out: commit.atomic_read_out,
+                written_places,
             },
         );
         for write in new_contents {
@@ -686,7 +708,9 @@ impl Builder<'_> {
                             variant: tag,
                             field: binder.field,
                         });
-                        let path = self.borrow(parts, binder.ty, binder_node, true, mode, None, Places::default())?;
+                        // The dispatch read the whole scrutinee.
+                        let path =
+                            self.borrow(parts, binder.ty, binder_node, true, mode, false, None, Places::default())?;
                         self.bind(binder.binding, path, binder_node)?;
                     }
                     _ => {
@@ -730,7 +754,7 @@ impl Builder<'_> {
     /// The invariants a loop owes at its header.
     fn loop_invariants(&mut self, loop_id: CheckedLoopId, invariants: &[CheckedLoopInvariant]) -> Built<()> {
         for (ordinal, invariant) in invariants.iter().enumerate() {
-            let site = &invariant.relation.node_path;
+            let site = &invariant.node;
             let node = self.node(site)?;
             self.offer(site)?;
             let ordinal = u32::try_from(ordinal).map_err(|_| self.failure)?;
@@ -870,7 +894,7 @@ impl Builder<'_> {
                 },
             );
             let place = self.place(binder_place)?;
-            self.write(place, next, node, Commit::default())?;
+            self.write(place, next, node, Commit::default(), Places::default())?;
             self.backedge(header, &carried)?;
         }
         let mut edges = vec![super::Edge {
@@ -909,14 +933,6 @@ impl Builder<'_> {
         for (ordinal, target) in targets.iter().enumerate() {
             let target_node = self.node(&target.node_path)?;
             let handle = self.expression(&target.handle, target_node)?;
-            let key = match &target.kind {
-                super::super::model::CheckedTargetKind::MapEntry(key)
-                | super::super::model::CheckedTargetKind::MapSet(key) => {
-                    Some(self.expression(key, target_node)?)
-                }
-                super::super::model::CheckedTargetKind::Object
-                | super::super::model::CheckedTargetKind::MapWhole => None,
-            };
             self.offer(&target.node_path)?;
             let root = self.root(IrRootKey::Storage(CheckedPlaceRoot::Binding(target.binding)))?;
             self.introduce(root, target_node);
@@ -926,7 +942,6 @@ impl Builder<'_> {
                 IrAnalysisInstruction::Hold {
                     root,
                     handle,
-                    key,
                     new_content,
                     target: u32::try_from(ordinal).map_err(|_| self.failure)?,
                     kept_by_place: target.kept_by_place,
@@ -939,10 +954,11 @@ impl Builder<'_> {
                     steps: Vec::new(),
                     possible: vec![root],
                 },
-                target.referent,
+                target.state,
                 target_node,
                 false,
                 CheckedMode::Reference,
+                false,
                 None,
                 Places::default(),
             )?;

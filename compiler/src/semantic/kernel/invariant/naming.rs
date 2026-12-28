@@ -86,9 +86,7 @@ pub(super) fn formed(types: Types<'_>, owed: &Owed, owner: Owner, construct: &st
     let operand = |field: &str| operands.iter().find(|(label, _)| *label == field).map(|(_, text)| *text);
     let invariant = &owed.carried.invariant;
     let Some((first, rest)) = owed.identity.path.split_first() else {
-        let declared = invariant.reads.iter().find(|(read, _)| read.root == Root::Parameter(0))?;
-        let binder = *range_text::free_names(&declared.1).first()?;
-        return range_text::over_fields(&invariant.spelling, &invariant.names, binder, &operand);
+        return own(invariant, &operands);
     };
     let step = owned(first)?;
     // `V.f` for a payload field, which the construction labels `f`.
@@ -98,6 +96,16 @@ pub(super) fn formed(types: Types<'_>, owed: &Owed, owner: Owner, construct: &st
     let carrier = path(given.strip_prefix("move ").unwrap_or(given))?;
     let part = owned_parts(owner, types).into_iter().find(|(own, _)| *own == step)?.1;
     instance(types, invariant, rest, part, &carrier)
+}
+
+/// `invariant`, declared by the type a construction with `operands`, each with
+/// its label, forms a value of: with each field it reads as the operand
+/// written for it; `None` where it reads the value whole.
+pub(super) fn own(invariant: &Contract, operands: &[(&str, &str)]) -> Option<String> {
+    let declared = invariant.reads.iter().find(|(read, _)| read.root == Root::Parameter(0))?;
+    let binder = *range_text::free_names(&declared.1).first()?;
+    let operand = |field: &str| operands.iter().find(|(label, _)| *label == field).map(|(_, text)| *text);
+    range_text::over_fields(&invariant.spelling, &invariant.names, binder, &operand)
 }
 
 /// The owned-part step a carried invariant's path takes.

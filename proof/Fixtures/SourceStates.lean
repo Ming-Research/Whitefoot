@@ -7,7 +7,7 @@ import Whitefoot.ObligationProblem.Derives
 # The fragment's states over part L2's rows, by part L8's rules
 
 The library's symbolic code of a source (`Whitefoot/StateSourceCode.lean`),
-instantiated for the older model's fragment, so that `Runs.lean` can decide
+instantiated for the fragment reader's fragment, so that `Runs.lean` can decide
 STATE-1 at every arrival of the runs of its cases. What the library reads of
 typing, declarations and relations comes from the fragment's readers:
 `FnInfo`'s types, `exprTy`, and `fnRelations` for each function's contract,
@@ -64,10 +64,12 @@ def srcTypedIn (d : TypeDecls) : Nat → Owned → Whitefoot.Ty → Bool
     | .unit, .unit => true
     | w, .array t n => w.arraySlots.any fun ps =>
       ps.length == n && ps.toList.all fun p => p.any (integerTyped t)
-    | w, .named ["[]", e] =>
-      match w, List.lookup e intTyNames with
-      | .agg false 0 ps, some t => ps.toList.all fun p => p.any (integerTyped t)
-      | _, _ => false
+    | w, .named ("[]" :: p) =>
+      match w with
+      | .agg false 0 ps => ps.toList.all fun x => x.any fun x => srcTypedIn d fuel x (namedType p)
+      | _ => false
+    | w, .named ("Array" :: n :: e :: p) => w.arraySlots.any fun ps =>
+      some ps.length == n.toNat? && ps.toList.all fun x => x.any fun x => srcTypedIn d fuel x (namedType (e :: p))
     | .handle _, .named ["Shared", e] => (List.lookup e intTyNames).isSome
     | _, .named ["Shared", _] => false
     | w, .named [n] =>
@@ -84,6 +86,7 @@ def srcTyped (w : Owned) (ty : Whitefoot.Ty) (d : TypeDecls := {}) : Bool := src
 /-- An array's `len` is its length, a constant measure. -/
 def srcMeasureFacts : Whitefoot.Ty → String → Term → Term → List Rel
   | .array _ n, "len", _, res => [.cmp .eq res (.lit 64 false n)]
+  | ty, "len", _, res => ((namedArray ty).map fun (n, _) => Rel.cmp .eq res (.lit 64 false n)).toList
   | _, _, _, _ => []
 
 /-- An operation row's Result value at machine values: the provisional row
@@ -99,7 +102,7 @@ def arrayCells : TypeCells Whitefoot.Ty where
   dropStatus _ := .unavailable
   fields _ := []
   variants _ := []
-  elem ty := (elementTy ty).map Whitefoot.Ty.int
+  elem := elementTy
   window _ := false
   subscript _ := directSubscript
   rangeKind ty := (elementTy ty).map fun _ => .contiguous
@@ -108,8 +111,11 @@ def arrayCells : TypeCells Whitefoot.Ty where
   segmented _ := false
   handle _ := false
   primitive _ := false
+  scalar _ v := v.isInt 64 false
   releaseAction _ := false
   word := .int .u64
+  size _ := none
+  noValue _ := false
 
 /-- What chapter 11 reads of the fragment and of the types a source declares,
 beside part L7's `fragmentSettingOf`. -/
@@ -136,6 +142,8 @@ def sourceStateSettingOf (d : TypeDecls) : StateSetting :=
     partSteps := d.partSteps
     -- The nesting `srcTyped` admits.
     partDepth := 16 }
+
+instance (d : TypeDecls) : DecidableEq (sourceStateSettingOf d).Ty := inferInstanceAs (DecidableEq Whitefoot.Ty)
 
 /-- The setting of the fragment's cases. -/
 abbrev sourceStateSetting : StateSetting := sourceStateSettingOf {}
@@ -193,6 +201,20 @@ def localInv (rels : List Written) (pos : SPos) : Option LocalInvariant :=
     | some (.rel r) => some { name := w.name, rel := r, certificate := none }
     | _ => none
 
+/-- A loop's separation certificate, its measures read: its two names and the
+loop's binder are `u64`s, and another name has its type in scope at the loop. -/
+def separationOf (fi : FnInfo) (pos : SPos) (d : TypeDecls) : Option SeparationCertificate := do
+  let s ← stmtAt fi.fn.body pos
+  let c ← RelRead.separation s.stmt
+  let counted := [c.lower, c.higher] ++ bindsIn s.stmt 0
+  let tyOf : String → Option Whitefoot.Ty := fun x =>
+    if counted.contains x then some (Whitefoot.Ty.int .u64) else (fi.scopeTys pos).lookup x
+  let read := Term.measures (fragmentSettingOf d) tyOf
+  return { c with steps := c.steps.map fun
+    | .cmp op a b => .cmp op (read a) (read b)
+    | .named n args => .named n (args.map read)
+    | .scaled m op a b => .scaled m op (read a) (read b) }
+
 /-- What the library's symbolic code reads of a fragment source, each
 function's relations read once: its entry, its declared functions, typing
 by `FnInfo`'s binding types and `exprTy`, and its relations. The fragment's
@@ -221,6 +243,7 @@ def sourceParams (src : Source) (fis : List FnInfo) (d : TypeDecls := {}) :
     stateOf := sharedState,
     headerInvariants := fun f q => headerInvs (relsOf f) q,
     localInvariant := fun f pos => localInv (relsOf f) pos,
+    separation := fun f pos => (rels.lookup f.name).bind fun (fi, _) => separationOf fi pos d,
     rowReading := fun st r args =>
       if (rowKeyParts r).1 == "array_filled" then some .always
       else (readOccurrence kernelTy? st r args).map (.occurrence (Inventory.of []) []) }
@@ -248,6 +271,39 @@ def summaryGaps {σ : StateSetting} (c : SrcCode σ) (states : SPt → Option (S
         let given := (st.rootVer r).toList.flatMap (st.locations known)
         if !given.isEmpty && given.foldl joinLoc ls == ls then none
         else some s!"{q.fn} at {q.pos}: the header does not describe an input's {r}"
+
+/-- Each loop header with one of its next-header inputs: the points, and the
+states on entering the loop and over the back edge. -/
+def headerInputs {σ : StateSetting} (c : SrcCode σ) (states : SPt → Option (State σ)) :
+    List (SPt × SPt × HeaderInfo × State σ × State σ) :=
+  c.table.flatMap fun (q, i) => match i with
+    | .header e acts h => ((c.nexts.lookup q).getD []).filterMap fun (p, back) => do
+        return (q, p, h, (← states e).applyAll acts, (← states p).applyAll back)
+    | _ => []
+
+/-- The roots of which a header does not list every place that an input
+writes [STATE-5]. -/
+def listGaps {σ : StateSetting} (c : SrcCode σ) (states : SPt → Option (State σ)) : List String :=
+  (headerInputs c states).flatMap fun (q, p, h, entering, input) => (h.unlisted entering input).map fun r =>
+    s!"{q.fn} at {q.pos}: the header does not list every place of {r} that the input from {p.pos} writes"
+
+/-- Omit each place no other entry covers. Test the shortened header:
+when the original lists a root whole, removing that entry makes the root
+one whose version must now be accounted for. -/
+def withoutPlace (h : HeaderInfo) : List (String × ChangedPlace × HeaderInfo) :=
+  h.writes.eraseDups.filterMap fun (r, c) =>
+    let less := { h with writes := h.writes.filter (· != (r, c)) }
+    if less.takesPart r && !(less.placesOf r).any (·.takesIn c) then some (r, c, less) else none
+
+/-- Replay the body from each header. Using an input built with the original
+list would test the header node itself, even if the body did nothing. -/
+def listsExactly {σ : StateSetting} (h : HeaderInfo) (entering : State σ) (body : State σ → State σ) : Bool :=
+  let build := header σ (fun _ _ => false) entering
+  let omissions := withoutPlace h
+  (h.unlisted entering (body (build h))).isEmpty && !omissions.isEmpty &&
+    omissions.all fun (r, _, less) =>
+      let base := build less
+      (less.unlisted entering base).isEmpty && (less.unlisted entering (body base)).contains r
 
 instance : Hashable SourcePt := ⟨fun p => hash (SPt.of p)⟩
 

@@ -136,6 +136,7 @@ theorem movesWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
   reduce := fun h ok _ => h.same (OwnStep.reduceCells_strands _ ok)
   results := fun h ok _ => h.same (OwnStep.joinResults_strands _ ok)
   commit := fun h => h.same rfl
+  note := fun h => h.same rfl
 
 theorem movesHost (s : StrandId) : HostWalk s (Moves (P := P) s) where
   mark := fun h => h.same rfl
@@ -178,7 +179,7 @@ theorem heldApart {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine P}
     (reach : Reaches c env (Machine.start c) m) : HeldApart.Apart m := by
   refine reaches_invariant HeldApart.Apart ?_ (fun a b src _ old step => ?_) reach
   · intro x _ y hy _ o _ held
-    simp only [Machine.start, List.mem_singleton] at hy
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
     subst hy
     cases held
   · exact (StepWalk.source (HeldApart.movesWalk c env src.concerns) (HeldApart.movesHost src.concerns)

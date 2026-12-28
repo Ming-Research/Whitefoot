@@ -1,0 +1,24 @@
+struct Part {
+  x: u64;
+  y: u64;
+}
+
+struct Whole {
+  p: Part;
+  xs: Array<u64, 4>;
+  opt: Option<u64>;
+}
+
+fn probe(start: Whole) -> result: u64 pure {
+  doc "REF-2: The owner is replaced and the ended reference is then used as the value a destructuring takes apart.";
+  let w = start;
+  let n = 0_u64;
+  let r = &w.p;
+  set w = start;
+  let Part(x: a, y: b) = r^;
+  return n;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

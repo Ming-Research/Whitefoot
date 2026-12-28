@@ -29,7 +29,6 @@ pub(crate) mod census;
 pub(crate) mod instances;
 pub(crate) mod join;
 pub(crate) mod literal;
-pub(crate) mod phases;
 pub(crate) mod problem;
 #[cfg(test)]
 pub(crate) mod recording;
@@ -88,7 +87,7 @@ fn take_facts(state: &mut State<'_>, point: Point) -> Result<(), StateFailure> {
     if state.judged.at == at && state.judged.formed.is_some() {
         return Ok(());
     }
-    let facts = phases::time(phases::Phase::Facts, || state.facts_at(point))?;
+    let facts = state.facts_at(point)?;
     let mut former = Former::new(state, point);
     for fact in &facts {
         former.fact(fact)?;
@@ -273,7 +272,7 @@ pub(crate) fn contradictory(state: &mut State<'_>, point: Point) -> Result<(bool
     if let Some(contradictory) = state.judged.contradictory {
         return Ok((contradictory, Work::default()));
     }
-    let (contradictory, work) = contradictory_from(state, point, &[])?;
+    let (contradictory, work) = contradictory_from(state, point, &[])?.unwrap_or_default();
     #[cfg(test)]
     {
         state.judged.asked += 1;
@@ -282,20 +281,38 @@ pub(crate) fn contradictory(state: &mut State<'_>, point: Point) -> Result<(bool
     Ok((contradictory, work))
 }
 
-#[cfg(test)]
+/// [`contradictory`] with the facts `extra` beside those that hold there.
 pub(crate) fn contradictory_with(state: &mut State<'_>, point: Point, extra: &[Fact]) -> Result<bool, StateFailure> {
-    Ok(contradictory_from(state, point, extra)?.0)
+    Ok(expressed_contradiction(state, point, extra)?.unwrap_or_default())
 }
 
-/// Whether the state's facts at `point` and `extra` are contradictory.
-fn contradictory_from(state: &mut State<'_>, point: Point, extra: &[Fact]) -> Result<(bool, Work), StateFailure> {
+/// [`contradictory_with`]; `None` where the problem cannot express a fact, so
+/// that the state may be contradictory without its being found.
+pub(crate) fn expressed_contradiction(state: &mut State<'_>, point: Point, extra: &[Fact]) -> Result<Option<bool>, StateFailure> {
+    Ok(contradictory_from(state, point, extra)?.map(|(contradictory, _)| contradictory))
+}
+
+/// Whether the state's facts at `point` and `extra` are contradictory; `None`
+/// where the problem cannot express one of them.
+fn contradictory_from(state: &mut State<'_>, point: Point, extra: &[Fact]) -> Result<Option<(bool, Work)>, StateFailure> {
     match form(state, point, None, extra, None)? {
-        None | Some(Formed::Over(_)) => Ok((false, Work::default())),
+        None => Ok(None),
+        Some(Formed::Over(_)) => Ok(Some((false, Work::default()))),
         Some(Formed::Problems(problems)) => {
             #[cfg(test)]
-            census::problem("contradiction", &problems.negation);
-            Ok(problems.negation.contradictory())
+            census::problem(false, problems.negation.size());
+            Ok(Some(problems.negation.contradictory()))
         }
+    }
+}
+
+/// The problem of the negation of `goal` at `point`, as the derivation
+/// decides it.
+#[cfg(test)]
+pub(crate) fn negated_problem(state: &mut State<'_>, point: Point, goal: &Relation<ValueId>) -> Result<Problem, StateFailure> {
+    match form(state, point, None, &[], Some(Posed::Relation(goal)))? {
+        Some(Formed::Problems(problems)) => Ok(problems.negation),
+        _ => Err(StateFailure("the goal has no problem within the ceilings".to_owned())),
     }
 }
 
@@ -403,7 +420,7 @@ impl Closing<'_> {
 #[cfg_attr(not(test), expect(unused_variables, reason = "only the test counts read the problem"))]
 fn formed_over(negation: &Problem, ceiling: Ceiling) -> Formed {
     #[cfg(test)]
-    census::over_ceiling(ceiling, negation.size());
+    census::problem(true, negation.size());
     Formed::Over(ceiling)
 }
 
@@ -559,7 +576,7 @@ fn hold_written(former: &mut Former<'_, '_>, instances: &[(Clause, Vec<Lin>)]) -
     former.open_values()?;
     for (clause, tuple) in instances {
         let rules = former.instance(clause, tuple)?;
-        former.problem.rules.extend(rules);
+        former.problem.rules.extend(rules.into_iter().map(|(_, rule)| rule));
     }
     Ok(())
 }
@@ -586,7 +603,7 @@ fn decide_with(
     // where no tuple of its ranges meets its guards: each other tuple's
     // problem names every conclusion [DER-2].
     if let Some(Posed::Clause(clause, at, roots)) = goal
-        && clause.conclusions.len() > ATOMS
+        && (clause.conclusions.len() > ATOMS || clause.conclusions.iter().any(Relation::names_unlisted))
     {
         let empty = RangeClause {
             conclusions: vec![compare(&Sum::constant(Num::ONE), Written::LessEqual, &Sum::constant(Num::from(0)))],
@@ -598,12 +615,12 @@ fn decide_with(
             Outcome::Proved => (outcome, work),
             _ => {
                 #[cfg(test)]
-                census::over_ceiling(Ceiling::Atoms, clause.conclusions.len());
+                census::problem(true, clause.conclusions.len());
                 (Outcome::OverCeiling(Ceiling::Atoms), work)
             }
         }));
     }
-    let Some(formed) = phases::time(phases::Phase::Formed, || form(state, point, iterations, extra, goal))? else {
+    let Some(formed) = form(state, point, iterations, extra, goal)? else {
         return Ok(None);
     };
     decide_formed(formed, shortcuts == Shortcuts::On && goal.is_some(), || {
@@ -631,7 +648,7 @@ fn decide_formed(
         Formed::Problems(problems) => *problems,
     };
     #[cfg(test)]
-    census::problem(kind_of(&goal()), &negation);
+    census::problem(false, negation.size());
     let mut work = Work::default();
     if try_shortcut && let Some((proved, more)) = shortcut::decide(&negation, &negated) {
         work = add(work, more);
@@ -646,21 +663,19 @@ fn decide_formed(
             return Ok((Outcome::Proved, work));
         }
     }
-    let (proved, more) = phases::time(phases::Phase::Search, || negation.contradictory());
+    let (proved, more) = negation.contradictory();
     work = add(work, more);
-    #[cfg(test)]
-    let proved = proved || census::proved_nesting_joins(&negation);
     if proved {
         return Ok((Outcome::Proved, work));
     }
     if let Some(affirmed) = affirmed {
-        let (refuted, more) = phases::time(phases::Phase::Search, || affirmed.contradictory());
+        let (refuted, more) = affirmed.contradictory();
         work = add(work, more);
         if refuted {
             return Ok((Outcome::Refuted, work));
         }
     }
-    let (undecided, more) = phases::time(phases::Phase::Search, || negation.undecided());
+    let (undecided, more) = negation.undecided();
     work = add(work, more);
     Ok((
         Outcome::Open {
@@ -853,25 +868,27 @@ pub(crate) fn meeting_basis(
 /// Whether the facts two accesses are judged with are contradictory, so that
 /// no two iterations of `iterations` make both [PAR-1, DER-1]: with the facts
 /// of `steps` as [`meeting_with`] forms them, and with none by the basis as
-/// [`meeting_basis`] asks it. Facts over a ceiling, or with a
-/// range clause no problem expresses, are not [DER-2].
+/// [`meeting_basis`] asks it. Facts over a ceiling, which is given beside the
+/// answer, or with a range clause no problem expresses, are not [DER-2].
 pub(crate) fn never_together(
     state: &mut State<'_>,
     iterations: &CountedLoop,
     reached: &[(u8, Point)],
     steps: Option<&[Fact]>,
-) -> Result<bool, StateFailure> {
+) -> Result<(bool, Option<Ceiling>), StateFailure> {
     let (_, mut former) = meeting_former(state, iterations.entry, Some(iterations), reached, steps.unwrap_or_default())?;
     if steps.is_none() {
         former.ranges()?;
         let theory = Theory {
             atoms: &former.problem.atoms,
         };
-        return Ok(theory.contradiction(&units(&former.problem), &mut TheoryWork::default()).is_some());
+        let contradiction = theory.contradiction(&units(&former.problem), &mut TheoryWork::default());
+        return Ok((contradiction.is_some(), None));
     }
     Ok(match close(former, Closing::Alone)? {
-        None | Some(Formed::Over(_)) => false,
-        Some(Formed::Problems(problems)) => problems.negation.contradictory().0,
+        None => (false, None),
+        Some(Formed::Over(ceiling)) => (false, Some(ceiling)),
+        Some(Formed::Problems(problems)) => (problems.negation.contradictory().0, None),
     })
 }
 
@@ -1001,22 +1018,12 @@ pub(crate) fn basis_with<'x>(
 ) -> Result<(bool, TheoryWork), StateFailure> {
     let facts = facts.into_iter().collect::<Vec<_>>();
     let asked = relation.map(Asked::Relation);
-    let Some((mut basis, ids)) = Basis::new(state, point, &facts, asked.as_slice(), &mut |_, _, _| Ok(None))? else {
-        return Ok((false, TheoryWork::default()));
-    };
+    let (mut basis, ids) = Basis::new(state, point, &facts, asked.as_slice(), &mut |_, _, _| Ok(None))?;
     let decided = match ids.as_slice() {
         [id] => basis.decides(*id),
         _ => basis.contradictory(),
     };
     Ok((decided, basis.work))
-}
-
-/// What posed a goal, from its description: the variant of the relation or
-/// range judgment, or the meeting of two steps.
-#[cfg(test)]
-fn kind_of(goal: &str) -> &str {
-    let goal = goal.strip_prefix("Some(").unwrap_or(goal);
-    goal.split(['(', ' ']).next().map_or("goal", |kind| if kind == "the" { "meeting" } else { kind })
 }
 
 /// The literals a problem gives with no case.

@@ -42,17 +42,13 @@ JUnit; this script reads what libtest and cargo print and writes it.
     listed of them in each binary before the run
     (`--listed`, a log of `cargo test -- --list`), and the log of its run of
     named conformance cases (`--cases-log`). That run is the corpus test
-    walking only the cases named, and the ledger test judging only the
-    entries named; each case is a testcase named `conformance/<id>`, and each
-    entry one named `ledger/<id>`, from the lines the adapter prints for it
-    (compiler/tests/conformance/adapter.rs and adapter/ledger.rs), and the
-    corpus test's own and the ledger test's own result there is not one.
-    The adapter ends the result line of a case or entry that did its work
+    walking only the cases named. Each case gives one testcase named
+    `conformance/<id>` from the lines compiler/tests/conformance/adapter.rs
+    prints for it. The harness's result gives no extra testcase.
+    The adapter ends the result line of each completed case
     with the seconds the work took, as libtest does
     (`test conformance/<id> ... ok <0.842s>`), which the testcase's `time`
-    holds; one that did none (an entry with no target), one with no such id,
-    one refused, one stopped for time and one not started has no time, never
-    zero.
+    holds. An unknown, refused, interrupted or unstarted case has no time.
     `--budget-out SECONDS` says the run's time for its tests, that many seconds, was used up and the test running then was
     stopped. Each named test that was running then, its binary stopped
     before it gave a result, is a testcase with an error whose message
@@ -105,6 +101,16 @@ JUnit; this script reads what libtest and cargo print and writes it.
     download, since a second run may pass those. A full workflow's job gives
     the line to the job that writes its results.
 
+  junit.py lean-part --job NAME --proof DIR --out FILE --log FILE...
+
+    The result of one machine's part of a divided Lean build (proof.yml).
+    Where the logs show that Lean rejected the code, as `recurs` reads them, it
+    writes one testsuite with no testcase and an error of `type="recurs"` for
+    each error or warning Lake put at a line and column of a `.lean` file,
+    named by the job and that place, its first line the place, the declaration
+    of DIR's file it falls in and Lean's message, and prints `rejected=true`.
+    Otherwise it writes a file with no testsuite and prints nothing.
+
   junit.py --self-test
 
     The script's own tests.
@@ -149,14 +155,13 @@ SUMMARY = re.compile(r"^test result: (ok|FAILED)\.")
 COMPILE_ERROR = re.compile(r"^error(\[E\d+\])?: (?!test failed|\d+ targets? failed)")
 EXITED = re.compile(r"process didn't exit successfully")
 LIST_ENTRY = re.compile(r"^(\S+): test$")
-# The lines the conformance adapter prints of a case, and the ledger test of an
-# entry, it was asked for by name: `conformance/<id>` and `ledger/<id>`.
-CASE_PREFIXES = ("conformance/", "ledger/")
-CASE_NAME = r"((?:conformance|ledger)/\S+)"
+# The lines the conformance adapter prints for a named case.
+CASE_PREFIX = "conformance/"
+CASE_NAME = r"(conformance/\S+)"
 CASE_STARTED = re.compile(r"(?:^|\s)case " + CASE_NAME + r" started$")
 CASE_SAID = re.compile(r"(?:^|\s)case " + CASE_NAME + r" said (.*)$")
 CASE_UNKNOWN = re.compile(
-    r"(?:^|\s)case " + CASE_NAME + r": no (?:case of the manifest|entry of the ledger) has this id$")
+    r"(?:^|\s)case " + CASE_NAME + r": no case of the manifest has this id$")
 # What a compiler or Lean says when it rejects the code, and what a failure
 # that a second run may pass says beside it (`recurs`).
 RUST_LOCATION = re.compile(r"^\s*--> \S+\.rs:\d+:\d+")
@@ -197,6 +202,73 @@ def recurs(lines):
         lean_warning = lean_warning or bool(LEAN_WARNING.match(line))
         lean_failed = lean_failed or bool(LEAN_FAILED.match(line))
     return (rust_location and rust_gave_up) or c_error or lean_error or (lean_warning and lean_failed)
+
+
+# A diagnostic of Lake's at a place in a source, and the lines that end its
+# message.
+LEAN_LOCATED = re.compile(r"^(?:error|warning): ([^:\s]+\.lean):(\d+):(\d+):? ?(.*)$")
+LEAN_NEXT = re.compile(r"^(?:(?:error|warning|info|trace): |[✔✖⚠ℹ] |Some required |== |proof-check: )")
+# A word at the start of a line, after attributes and modifiers: a command,
+# which ends the declaration above it, and the name it declares where it has one.
+# Any word counts, the project's own commands among them, so that a command not
+# foreseen here gives no name and never the name above it.
+LEAN_COMMAND = re.compile(
+    r"^(?:@\[[^\]]*\]\s*)*(?:(?:private|protected|noncomputable|partial|unsafe|nonrec|scoped|local)\s+)*"
+    r"(#?[A-Za-z_]\w*)(?![\w'])(?:\s+([^\s:({\[⦃]+))?")
+# The words at the start of a line that go on with the declaration above.
+LEAN_CONTINUING = ("where", "termination_by", "decreasing_by")
+# How a line begins that belongs to the declaration below it.
+LEAN_AHEAD = ("@[", "/--", "/-!")
+LEAN_NAMING = ("theorem", "lemma", "def", "abbrev", "instance")
+# The most lines kept of one Lean message.
+LEAN_MESSAGE_LINES = 40
+
+
+def lean_declaration(path, line):
+    """The name of the declaration that line `line` of the source falls in, or
+    None where the command above it names none or the source cannot be read."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            source = handle.read().split("\n")
+    except OSError:
+        return None
+    for text in reversed(source[:line]):
+        command = LEAN_COMMAND.match(text)
+        if command and command.group(1) not in LEAN_CONTINUING:
+            if command.group(1) in LEAN_NAMING and command.group(2):
+                return command.group(2).rstrip(".")
+            return None
+        if not command and text.startswith(LEAN_AHEAD):
+            return None
+    return None
+
+
+def lean_part_suites(job, lines, proof):
+    """One unit not built for each diagnostic of Lake's at a place in a source,
+    where the lines show code Lean rejects; none otherwise."""
+    if not recurs(lines):
+        return []
+    found, message = [], None
+    for line in lines:
+        located = LEAN_LOCATED.match(line)
+        if located:
+            path, row, column, said = located.groups()
+            message = [said]
+            found.append((path, int(row), int(column), message))
+        elif LEAN_NEXT.match(line):
+            message = None
+        elif message is not None and len(message) < LEAN_MESSAGE_LINES:
+            message.append(line)
+    suites, named = [], {}
+    for path, row, column, message in found:
+        place = f"{path}:{row}:{column}"
+        named[place] = named.get(place, 0) + 1
+        again = f" #{named[place]}" if named[place] > 1 else ""
+        declaration = lean_declaration(os.path.join(proof, path), row)
+        inside = f" ({declaration})" if declaration else ""
+        said = "\n".join(message).strip()
+        suites.append(suite(f"{job}: {place}{again}", error=f"{place}{inside}: {said}", error_type="recurs"))
+    return suites
 
 
 STOPPED = "stopped: the fast check's time ran out"
@@ -377,7 +449,7 @@ def job_results(job, logs, stamped, steps, tests_step,
         for binary in case_ran:
             # The corpus test walked only the named cases: its own result is
             # theirs, said case by case.
-            binary.cases = {k: v for k, v in binary.cases.items() if k.startswith(CASE_PREFIXES)}
+            binary.cases = {k: v for k, v in binary.cases.items() if k.startswith(CASE_PREFIX)}
         case_run = case_ran[-1] if case_ran else None
         ran = ran + case_ran
     held = held or {}
@@ -396,7 +468,7 @@ def job_results(job, logs, stamped, steps, tests_step,
     for name in named:
         if name in reported:
             continue
-        if name.startswith(CASE_PREFIXES):
+        if name.startswith(CASE_PREFIX):
             if case_run is None:
                 if budget_out is not None:
                     added.setdefault(None, []).append((name, "not run", not_run_message))
@@ -433,9 +505,7 @@ def job_results(job, logs, stamped, steps, tests_step,
                 said = "\n".join(binary.outputs.get(case, [])).strip()[-KEPT:]
                 said = said or "the test failed; libtest printed nothing for it"
             elif outcome in ("passed", "skipped"):
-                # What the adapter said of a case that passed, or why it
-                # skipped one, such as an entry the draft's rules cannot yet
-                # judge.
+                # Keep the adapter's output for successful and skipped cases too.
                 said = "\n".join(binary.outputs.get(case, [])).strip()[-KEPT:]
             cases.append((case, outcome, said))
         for case in added.get(binary.key, []):
@@ -632,6 +702,11 @@ def main(argv):
     again = commands.add_parser("recurs")
     again.add_argument("--log", action="extend", nargs="+", default=[], required=True)
     again.add_argument("--stamped", action="store_true")
+    part = commands.add_parser("lean-part")
+    part.add_argument("--job", required=True)
+    part.add_argument("--proof", required=True)
+    part.add_argument("--out", required=True)
+    part.add_argument("--log", action="extend", nargs="+", default=[], required=True)
     job = commands.add_parser("job")
     job.add_argument("--job", required=True)
     job.add_argument("--out", required=True)
@@ -670,6 +745,12 @@ def main(argv):
     if args.command == "recurs":
         if recurs(lines_of(args.log, args.stamped)):
             print("recurs=true")
+        return 0
+    if args.command == "lean-part":
+        lines = list(lines_of(args.log, False))
+        write(args.out, lean_part_suites(args.job, lines, args.proof))
+        if recurs(lines):
+            print("rejected=true")
         return 0
     named = [name for name in lines_of([args.named], False) if name] if args.named else []
     refused = [tuple(line.split("\t", 1)) for line in lines_of([args.refused], False)
@@ -1745,6 +1826,154 @@ class Tests(unittest.TestCase):
         (earlier than the default creation time of `stage_tools`' artifacts)."""
         return [{"name": name, "started_at": started, "conclusion": "success"} for name in names]
 
+    def proof_jobs(self):
+        with open(os.path.join(WORKFLOWS, "proof.yml"), encoding="utf-8") as handle:
+            body = handle.read().split("\njobs:\n", 1)[1]
+        parts = re.split(r"^  ([A-Za-z0-9_-]+):\n", body, flags=re.M)
+        return dict(zip(parts[1::2], parts[2::2]))
+
+    LEAN_LOG = ("✖ [3/9] Building Whitefoot.Value (2.1s)\n"
+                "trace: .> LEAN_PATH=x lean Value.lean\n"
+                "error: Whitefoot/Value.lean:6:2: type mismatch\n"
+                "  rfl\n"
+                "warning: Whitefoot/Value.lean:9:0: unused variable `x`\n"
+                "error: Whitefoot/Value.lean:9:0: unknown identifier 'y'\n"
+                "error: Lean exited with code 1\n"
+                "Some required targets logged failures:\n"
+                "- Whitefoot.Value\n"
+                "error: build failed\n")
+    LEAN_SOURCE = ("import Whitefoot.Base\n\ndef first : Nat := 0\n\n"
+                   "@[simp] theorem Value.same (x : Nat) : x = x := by\n  rfl\n\n"
+                   "-- an instance with no name\n"
+                   "instance : Inhabited Nat := y\n")
+
+    def test_a_line_of_another_command_is_given_no_declaration(self):
+        source = ("theorem first : True := trivial\n\n"
+                  "open Missing\n"
+                  "variable {a : Missing}\n"
+                  "set_option maxHeartbeats 0\n"
+                  "kernel_rfl second : True\n"
+                  "/-- Missing. -/\n"
+                  "@[simp]\n"
+                  "def third : Nat → Nat\n"
+                  "| 0 => missing\n"
+                  "| n+1 => third n\n"
+                  "termination_by n => n\n"
+                  "decreasing_by missing\n"
+                  "where\n"
+                  "  helper := missing\n")
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory)
+        path = os.path.join(directory, "Value.lean")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(source)
+        self.assertEqual([lean_declaration(path, line) for line in (1, 3, 4, 5, 6, 7, 8)], ["first"] + [None] * 6)
+        self.assertEqual([lean_declaration(path, line) for line in (10, 12, 13, 15)], ["third"] * 4)
+
+    def lean_part(self, log, out=None):
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory)
+        os.makedirs(os.path.join(directory, "proof", "Whitefoot"))
+        with open(os.path.join(directory, "proof", "Whitefoot", "Value.lean"), "w", encoding="utf-8") as handle:
+            handle.write(self.LEAN_SOURCE)
+        out = os.path.join(directory, "out", "Lean part (3).xml")
+        said = subprocess.run([sys.executable, "-B", os.path.abspath(__file__), "lean-part", "--job", "Lean part (3)",
+                               "--proof", os.path.join(directory, "proof"), "--out", out, "--log", self.log(log)],
+                              check=True, capture_output=True, text=True).stdout
+        return said, list(ET.parse(out).getroot())
+
+    def test_a_part_lean_rejected_lists_each_error_as_a_unit_that_recurs(self):
+        said, suites = self.lean_part(self.LEAN_LOG)
+        self.assertEqual(said, "rejected=true\n")
+        self.assertEqual([each.get("name") for each in suites], [
+            "Lean part (3): Whitefoot/Value.lean:6:2",
+            "Lean part (3): Whitefoot/Value.lean:9:0",
+            "Lean part (3): Whitefoot/Value.lean:9:0 #2",
+        ])
+        self.assertTrue(all(each.find("testcase") is None for each in suites))
+        self.assertEqual([each.find("error").get("type") for each in suites], ["recurs"] * 3)
+        self.assertEqual([each.find("error").text for each in suites], [
+            "Whitefoot/Value.lean:6:2 (Value.same): type mismatch\n  rfl",
+            "Whitefoot/Value.lean:9:0: unused variable `x`",
+            "Whitefoot/Value.lean:9:0: unknown identifier 'y'",
+        ])
+
+    def test_a_part_that_failed_for_another_reason_says_nothing_recurs(self):
+        for log in ("", "error: build failed\n",
+                    self.LEAN_LOG + "== END proof-build-part: 900.00 s, exit 124 ==\n",
+                    self.LEAN_LOG + "proof-check: proof-build-part reached its memory limit of 13935 MiB: x\n",
+                    self.LEAN_LOG + "error: failed to download x\n"):
+            self.assertEqual(self.lean_part(log), ("", []), log)
+
+    def test_a_failed_part_writes_its_result_with_the_workflows_script(self):
+        [steps] = results_job_steps("\n  part:\n" + self.proof_jobs()["part"], "part")
+        [step] = [step for step in steps if step[0].strip() == "- name: Say what Lean rejected"]
+        self.assertIn("        if: ${{ failure() && inputs.call }}", step)
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory)
+        os.makedirs(os.path.join(directory, ".github"))
+        shutil.copy(os.path.abspath(__file__), os.path.join(directory, ".github", "junit.py"))
+        logs = os.path.join(directory, "temp", "proof-logs")
+        os.makedirs(logs)
+        with open(os.path.join(logs, "proof-build-part.log"), "w", encoding="utf-8") as handle:
+            handle.write(self.LEAN_LOG)
+        git = ["git", "-C", directory, "-c", "user.name=test", "-c", "user.email=test@example.invalid",
+               "-c", "commit.gpgsign=false"]
+        for arguments in (["init", "-q"], ["add", ".github"], ["commit", "-q", "-m", "script"]):
+            subprocess.run(git + arguments, check=True)
+        head = subprocess.run(git + ["rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+        output = os.path.join(directory, "output")
+        subprocess.run(["bash", "-e", "-c", step_run(step)], check=True, cwd=directory,
+                       env={**os.environ, "PART": "3", "GITHUB_SHA": head, "GITHUB_OUTPUT": output,
+                            "RUNNER_TEMP": os.path.join(directory, "temp")})
+        with open(output, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "rejected=true\n")
+        written = os.path.join(directory, "temp", "stages", "Lean part (3)", "Lean part (3).xml")
+        self.assertEqual(len(list(ET.parse(written).getroot())), 3)
+
+    def test_the_results_wait_for_the_file_of_each_failed_lean_part(self):
+        judge = stage_judge(self.stage_check(("proof",)))
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory)
+        os.makedirs(os.path.join(directory, "junit", "Lean part (1)"))
+        jobs = [{"name": "Lean part (0)", "conclusion": "success"},
+                {"name": "Lean part (1)", "conclusion": "failure"},
+                {"name": "Lean part (2)", "conclusion": "cancelled"},
+                {"name": "Cache cleanup self-test", "conclusion": "failure"}]
+        written = os.path.join(directory, "junit", "Lean part (1)", "Lean part (1).xml")
+
+        def run(listed, prefix):
+            with open(os.path.join(directory, "stage-jobs.json"), "w", encoding="utf-8") as handle:
+                json.dump([{"jobs": listed}], handle)
+            env = {**os.environ, "RUNNER_TEMP": directory, "STAGE_COMMAND": "proof", "STAGE_JOBS": "{}"}
+            env.pop("STAGE_FAILED_JOB_FILES", None)
+            if prefix:
+                env["STAGE_FAILED_JOB_FILES"] = prefix
+            return subprocess.run([sys.executable, "-B", "-"], input=judge, env=env, capture_output=True, text=True)
+
+        missed = run(jobs, "Lean part (")
+        self.assertEqual(missed.returncode, 1, missed.stderr)
+        self.assertIn("missing Lean part (1)/Lean part (1).xml\n", missed.stderr)
+        self.assertEqual(run(jobs, None).returncode, 0)
+        with open(written, "w", encoding="utf-8") as handle:
+            handle.write("<testsuites/>\n")
+        self.assertEqual(run(jobs, "Lean part (").returncode, 0)
+        unlisted = run(jobs + [{"name": "Lean part (3)", "conclusion": None}], "Lean part (")
+        self.assertIn("the conclusion of Lean part (3)", unlisted.stderr)
+        results = self.proof_jobs()["results"]
+        self.assertIn("\n          STAGE_FAILED_JOB_FILES: 'Lean part ('\n", results)
+
+    def test_a_rejected_part_ends_an_engines_check_without_the_last_job(self):
+        # What GitHub evaluates cannot run here; a trial run showed it, and the
+        # lines are held as they are.
+        jobs = self.proof_jobs()
+        self.assertIn("\n      rejected: ${{ steps.verdict.outputs.rejected }}\n", jobs["part"])
+        self.assertIn("\n    if: ${{ !cancelled() && needs.scope.outputs.run == 'true'"
+                      " && !(inputs.call && needs.part.outputs.rejected == 'true') }}\n", jobs["proof"])
+        self.assertIn("\n            needs.proof.outputs.recurs || needs.part.outputs.rejected,\n", jobs["results"])
+        self.assertIn("(needs.part.outputs.rejected == 'true' && '{\"result\": \"skipped\"}'"
+                      " || '{\"result\": \"no run\"}')", jobs["results"])
+
     def stage_check(self, workflows):
         scripts = []
         for workflow in workflows:
@@ -2433,7 +2662,7 @@ class Tests(unittest.TestCase):
         parts = re.split(r"^  ([A-Za-z0-9_-]+):\n", body, flags=re.M)
         jobs = dict(zip(parts[1::2], parts[2::2]))
         testers = [name for name, job in jobs.items() if "- name: Check cache cleanup with Lake artifacts\n" in job]
-        builders = [name for name, job in jobs.items() if "- name: Lean models and proofs\n" in job]
+        builders = [name for name, job in jobs.items() if "- name: Lean model and proofs\n" in job]
         self.assertEqual((len(testers), len(builders)), (1, 1), (testers, builders))
         self.assertNotEqual(testers, builders, "the self-test holds up the build")
         # It runs the checked commit's scripts, so its token may only read.
@@ -2673,47 +2902,7 @@ programs::a: test
         cases = self.cases(job_results("unit", [log], True, [], None))
         self.assertEqual(cases["a::b"].get("time"), "2.5")
 
-    def test_named_ledger_entries_are_tests_of_their_own(self):
-        cases_log = self.log("     Running tests/corpus.rs (target/gate/deps/corpus-4e5f)\n"
-                             "case ledger/nope: no entry of the ledger has this id\n"
-                             "case ledger/good started\ntest ledger/good ... ok\n"
-                             "case ledger/gap started\n"
-                             "case ledger/gap said unsupported: a capability the draft lacks\n"
-                             "test ledger/gap ... ignored <0.100s>\n"
-                             "case ledger/bad started\ncase ledger/bad said   bad want Accept\n"
-                             "test ledger/bad ... FAILED\n"
-                             "case conformance/one started\ntest conformance/one ... ok\n"
-                             "test conformance::adapter::ledger::the_ledger_reaches ... FAILED\n"
-                             "test result: FAILED. 0 passed; 1 failed\n")
-        build = self.log("  Executable tests/corpus.rs (target/gate/deps/corpus-4e5f)\n")
-        names = ["ledger/good", "ledger/gap", "ledger/bad", "ledger/nope", "conformance/one"]
-        result = job_results("tests", [build], False, [("failure", "Run the named tests")],
-                             "Run the named tests", names, {}, cases_log, None)
-        cases = self.cases(result)
-        self.assertEqual(set(cases), {"ledger/good", "ledger/gap", "ledger/bad", "conformance/one"})
-        self.assertIsNone(cases["ledger/good"].find("*"))
-        # An entry the draft's rules cannot judge yet is skipped, and says why.
-        self.assertIsNone(cases["ledger/gap"].find("failure"))
-        self.assertIn("unsupported", self.skipped_message(cases["ledger/gap"]))
-        self.assertIn("want Accept", cases["ledger/bad"].find("failure").text)
-        self.assertNotIn("<error", "\n".join(result))
-
-    def test_a_stop_in_the_entries_stops_the_entry_running_and_not_runs_the_rest(self):
-        cases_log = self.log("     Running tests/corpus.rs (target/gate/deps/corpus-4e5f)\n"
-                             "case ledger/one started\ntest ledger/one ... ok <0.250s>\n"
-                             "case ledger/two started\n")
-        result = job_results("tests", [], False, [("failure", "Run the named tests")], "Run the named tests",
-                             ["ledger/one", "ledger/two", "ledger/three"], {}, cases_log, 60)
-        cases = self.cases(result)
-        self.assertIsNone(cases["ledger/one"].find("*"))
-        # The time of the entry that finished stands beside the two that did not.
-        self.assertEqual(cases["ledger/one"].get("time"), "0.250")
-        self.assertIsNone(cases["ledger/two"].get("time"))
-        self.assertIsNone(cases["ledger/three"].get("time"))
-        self.assertTrue(cases["ledger/two"].find("error").get("message").startswith(STOPPED))
-        self.assertTrue(self.skipped_message(cases["ledger/three"]).startswith(NOT_RUN))
-
-    def test_named_cases_and_entries_beside_an_ordinary_test_each_have_their_own_time(self):
+    def test_named_cases_beside_an_ordinary_test_each_have_their_own_time(self):
         ordinary = self.log("     Running unittests src/lib.rs (target/gate/deps/whitefoot-0a1b)\n"
                             "test a::b ... ok <0.500s>\ntest result: ok. 1 passed\n")
         cases_log = self.log("     Running tests/corpus.rs (target/gate/deps/corpus-4e5f)\n"
@@ -2721,33 +2910,23 @@ programs::a: test
                              "case conformance/good started\ntest conformance/good ... ok <0.842s>\n"
                              "case conformance/bad started\ncase conformance/bad said   Fail bad want Accept\n"
                              "test conformance/bad ... FAILED <0.031s>\n"
-                             "case ledger/quick started\ntest ledger/quick ... ok <0.000s>\n"
-                             "case ledger/gap started\n"
-                             "case ledger/gap said unsupported under the draft's rules: a capability\n"
-                             "test ledger/gap ... ok <0.120s>\n"
-                             "case ledger/gone started\n"
-                             "case ledger/gone said has no target: a removed case runs nothing\n"
-                             "test ledger/gone ... ok\n"
+                             "case conformance/quick started\ntest conformance/quick ... ok <0.000s>\n"
                              "test conformance::adapter::the_corpus ... FAILED <1.100s>\n"
                              "test result: FAILED. 0 passed; 1 failed\n")
         names = ["a::b", "conformance/good", "conformance/bad", "conformance/nope",
-                 "ledger/quick", "ledger/gap", "ledger/gone"]
+                 "conformance/quick"]
         result = job_results("tests", [ordinary], False, [("failure", "Run the named tests")],
                              "Run the named tests", names, {}, cases_log, None,
                              [("m::walk", "walks every case")])
         cases = self.cases(result)
-        self.assertEqual(set(cases), {"a::b", "conformance/good", "conformance/bad", "ledger/quick",
-                                      "ledger/gap", "ledger/gone", "m::walk"})
+        self.assertEqual(set(cases), {"a::b", "conformance/good", "conformance/bad", "conformance/quick", "m::walk"})
         self.assertEqual(cases["a::b"].get("time"), "0.500")
         self.assertEqual(cases["conformance/good"].get("time"), "0.842")
         # A failed case keeps its detail and its time.
         self.assertEqual(cases["conformance/bad"].get("time"), "0.031")
         self.assertIn("want Accept", cases["conformance/bad"].find("failure").text)
-        # A run that took under a millisecond is a time; an entry that ran nothing has none.
-        self.assertEqual(cases["ledger/quick"].get("time"), "0.000")
-        self.assertEqual(cases["ledger/gap"].get("time"), "0.120")
-        self.assertIsNone(cases["ledger/gone"].get("time"))
-        self.assertIn("no target", cases["ledger/gone"].find("system-out").text)
+        # A run that took under a millisecond still has a time.
+        self.assertEqual(cases["conformance/quick"].get("time"), "0.000")
         # A refused name did no work, and the corpus test's own seconds are no case's.
         self.assertIsNone(cases["m::walk"].get("time"))
         self.assertNotIn("conformance::adapter::the_corpus", cases)
@@ -2755,15 +2934,15 @@ programs::a: test
     def test_a_log_whose_cases_have_no_seconds_still_reads_with_no_time(self):
         cases_log = self.log("     Running tests/corpus.rs (target/gate/deps/corpus-4e5f)\n"
                              "case conformance/old started\ntest conformance/old ... ok\n"
-                             "case ledger/old started\ntest ledger/old ... FAILED\n"
+                             "case conformance/old-failure started\ntest conformance/old-failure ... FAILED\n"
                              "test result: FAILED. 0 passed; 1 failed\n")
         result = job_results("tests", [], False, [("failure", "Run the named tests")], "Run the named tests",
-                             ["conformance/old", "ledger/old"], {}, cases_log, None)
+                             ["conformance/old", "conformance/old-failure"], {}, cases_log, None)
         cases = self.cases(result)
-        self.assertEqual(set(cases), {"conformance/old", "ledger/old"})
+        self.assertEqual(set(cases), {"conformance/old", "conformance/old-failure"})
         self.assertIsNone(cases["conformance/old"].get("time"))
-        self.assertIsNone(cases["ledger/old"].get("time"))
-        self.assertIsNotNone(cases["ledger/old"].find("failure"))
+        self.assertIsNone(cases["conformance/old-failure"].get("time"))
+        self.assertIsNotNone(cases["conformance/old-failure"].find("failure"))
 
     def test_a_refused_name_is_a_failed_test_that_says_what_to_name(self):
         why = "m::walk walks every case; name conformance/<id> for the part you changed"
