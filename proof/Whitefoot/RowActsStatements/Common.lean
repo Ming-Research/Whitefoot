@@ -165,9 +165,11 @@ def PlaceAt.InUse (q : PlaceAt) (st : State σ) (later : List (Act σ)) : Prop :
 /-- What the walks of a statement read names by, as `symEdgesOf` gives it to
 the edges: the statement's own trees and the reads of the point; the trees
 over held values, where the statement or the expression its stage evaluates
-moves a part (`heldMoves`); and an atomic statement's guard, which reads the
-bindings of its block. With each are the position its types are read at and the
-tree the source wrote for one of its trees, by which the reading types it. -/
+moves a part (`heldMoves`), at the phase the symbolic code has the point at;
+and the guard at the entry of an atomic statement, which
+reads the bindings of its block before the block can reassign them. With each
+are the position its types are read at and the tree the source wrote for one of
+its trees, by which the reading types it. -/
 def rowReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pt : SourcePt) :
     List (Tree × ActReads σ × Nat × SPos × (Tree → Tree)) :=
   match stmtAt f.body pt.pos with
@@ -182,7 +184,7 @@ def rowReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : S
       ((heldMoves prm src f pt.pos (SPt.of pt).phase).map fun m =>
         (m.stmt, { rd with names := m.names pt.pos ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) },
           fuel, pt.pos, m.written)) ++
-      if s.prod == "atomic_stmt" && !(atomicTargets s).isEmpty then
+      if pt.phase == 0 && s.prod == "atomic_stmt" && !(atomicTargets s).isEmpty then
         [(s, guardReadsAt sp f pt.pos s rd, fuel, pt.pos ++ [0, 0], id)]
       else []
 
