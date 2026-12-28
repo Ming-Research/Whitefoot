@@ -1987,6 +1987,7 @@ import Whitefoot.ReadBodies.Types
 import Whitefoot.ReadProgram.Applications
 import Whitefoot.ReadProgram.Callables
 import Whitefoot.ReadProgram.Carries
+import Whitefoot.ReadProgram.ClauseAccess
 import Whitefoot.ReadProgram.Constants
 import Whitefoot.ReadProgram.Instances
 import Whitefoot.ReadProgram.InstancesProof

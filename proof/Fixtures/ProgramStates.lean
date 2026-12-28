@@ -1,4 +1,5 @@
 import Fixtures.ProgramSource
+import Whitefoot.ReadProgram.ClauseAccess
 import Whitefoot.ReadProgram.StateInputs
 import Whitefoot.StateJudgments
 
@@ -31,7 +32,8 @@ def refusalsOf (src : SourceProgram) (change : ChapterInput → ChapterInput := 
   let states := statesOf c derives
   let site (fn : String) (pos : SPos) : Option Modules.Site :=
     (b.source.fn? fn).bind fun f => (stmtAt f.body pos).bind b.siteOf
-  let unread := unreadSource given src ++ b.unreadCallables ++ o.unread ++ sel.unread ++ b.unreadInvariants ++ b.unreadClauses
+  let unread := unreadSource given src ++ b.unreadCallables ++ o.unread ++ sel.unread ++ b.unreadInvariants ++ b.unreadClauses ++
+    b.clauseAccess
   unread.map (fun u => (s!"unread {reprStr u.form}", some u.site)) ++
     (b.overCarried prm sp id).map (("over the carrying limit", some ·)) ++
     (incompleteFlow prm b.source c states).map (fun p => ("flow", site p.fn p.pos)) ++
@@ -79,7 +81,7 @@ def requiring (argument : String) : SourceProgram := bundle
   ("fn need(n: u64) -> result: u64 pure contract {\n  requires n < 5_u64;\n  ensures result == n;\n} {\n  return n;\n}\n\nfn unused() -> result: u64 pure {\n  let x = need(n: " ++ argument ++ ");\n  let y = need(n: x);\n  return y;\n}\n\nfn main() -> result: unit pure {\n  return unit;\n}\n")
 
 #eval judged "a requirement met" (requiring "3_u64") []
-#eval judged "a requirement not met" (requiring "9_u64") 
+#eval judged "a requirement not met" (requiring "9_u64")
   [("requirement", "let x = need(n: 9_u64);"), ("requirement", "let y = need(n: x);")]
 
 /-! ## Invariants of a loop and of a point [REL-1, STATE-5] -/
@@ -97,7 +99,7 @@ def carrying (value : String) : SourceProgram := bundle
   ("const most: u64 = 9_u64;\n\nstruct Cell {\n  value: u64;\n  invariant small(c): c.value <= most;\n}\n\nfn get(c: &Cell) -> result: u64 reads(c) contract {\n  ensures result <= most;\n} {\n  let v = c^.value;\n  return v;\n}\n\nfn main() -> result: u64 pure {\n  let c = Cell(value: " ++ value ++ ");\n  let v = get(c: &c);\n  return v;\n}\n")
 
 #eval judged "a type's invariant that holds" (carrying "4_u64") []
-#eval judged "a type's invariant that fails" (carrying "10_u64") 
+#eval judged "a type's invariant that fails" (carrying "10_u64")
   [("requirement", "let v = get(c: &c);"), ("state", "let c = Cell(value: 10_u64);")]
 
 /-! ## The call graph [CALL-6] -/

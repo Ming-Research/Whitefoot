@@ -464,6 +464,7 @@ import Fixtures.ReadPrograms
 import Fixtures.ReadRecordsTesting
 import Fixtures.ReadRecordsRoundTesting
 import Fixtures.ReadBodyTypes
+import Fixtures.ProgramAccess
 import Fixtures.ProgramCallables
 import Fixtures.ProgramRows
 import Fixtures.ProgramStates
