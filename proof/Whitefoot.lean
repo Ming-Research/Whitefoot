@@ -1540,6 +1540,7 @@ import Whitefoot.DescribeProof.LedOne
 import Whitefoot.DescribeProof.LedSupplied
 import Whitefoot.DescribeProof.LedOrigins
 import Whitefoot.DescribeProof.LedSources
+import Whitefoot.DescribeProof.LedProduced
 import Whitefoot.DescribeProof.LedWild
 import Whitefoot.DescribeProof.LedEvaluation
 import Whitefoot.DescribeProof.LedExpressions
