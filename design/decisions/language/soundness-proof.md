@@ -286,7 +286,7 @@ Part L4's `CallAliasing` covers each write during a call by a place its written 
 - replaced: selecting the call's written paths again in the store before each write was on main; the overseer changed it for the owner, because EFF-5 fixes their indices at the call, and no fact about descriptor words is then needed (data: `research/investigations/spec-redesign/LEAN-L4.md`).
 
 ### decision l4-terminal-clause-counts-handles-left-in-states
-At the entry's return with a handle-free status, L4 says the handles given are those ended and those left in the storage of the entry's caller or in the states and values of objects not released.
+At entry return with a handle-free status, L4 counts handles given as those ended plus those left in the entry caller's storage and in the states or values of surviving objects.
 - replaced: requiring that every handle has ended was on main; the overseer changed it for the owner, because an accepted program can store an object's handle in its own state, where it never ends, and the count still shows that only such cycles leak.
 - rejected: an agent proposed promising full release only for programs with no cycle at the end; the overseer rejected it for the owner, because one cycle would leave a program with no promise at all, not even for its other handles.
 - rejected: an agent proposed forbidding droppable shared types that can hold their own handle; the overseer rejected it for the owner, because shared lists and graphs accepted today would be refused, with a separate change to the specification and its verdicts.

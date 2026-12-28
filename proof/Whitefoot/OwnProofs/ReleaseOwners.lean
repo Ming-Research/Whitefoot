@@ -1119,7 +1119,7 @@ private theorem event_targets {prog : OwnProgram Ty} (hn : namesFormed prog = tr
   | atomicEnd =>
     simp [evAccesses]
   | close x y =>
-    simp [evAccesses, Destination.source (b := c.body) (hs x (by simp [Ev.names]))]
+    simp [evAccesses, Destination.source (hs x (by simp [Ev.names]))]
 
 end
 
@@ -1804,7 +1804,7 @@ end
 private def Route (R : Realized C P Ty) (fn : Nat) : Control P → Prop
   | .goto p | .scopeExit _ _ p | .atomicEnd p => Continues R fn p
   | .call entry args dest resume => Continues R fn resume ∧ Callee R entry args ∧ SafeDest dest
-  | .create _ _ _ d p | .close _ d p | .share _ d p | .input d p => Continues R fn p ∧ Ordinary d.root
+  | .create _ _ _ d p | .share _ d p | .close _ d p | .input d p => Continues R fn p ∧ Ordinary d.root
   | .start entry args dest p _ => Continues R fn p ∧ Callee R entry args ∧ SafeDest dest.toList
   | .host _ _ _ d ws p => Continues R fn p ∧ SafeDest (d :: ws)
   | .tail entry args _ => Callee R entry args
@@ -1916,12 +1916,6 @@ private theorem route (hr : R.Reached m)
     refine ⟨goes on, ?_⟩
     intro act z hz
     exact (Root.binding.inj hz).2 ▸ hw
-  case atomicBegin o hd p =>
-    have h := (Bool.and_eq_true_iff.mp hc).2
-    split at h
-    · rename_i x q gd hl
-      exact not_tail tails hl rfl
-    · contradiction
   case atomicEnd p =>
     have h := (Bool.and_eq_true_iff.mp hc).2
     split at h
@@ -1983,7 +1977,8 @@ private theorem row_facts (row : RowEventsAgree)
 
 /-! ## Pending releases and lifecycle writes -/
 
--- Scope exits and self-tail transfers queue releases. A close may deliver its state.
+-- Scope exits and self-tail transfers queue releases, and those can end objects without a receiver. An
+-- end of life a close owes delivers to a binding of a written name.
 private def SafePending (ps : List Pending) : Prop :=
   ∀ p ∈ ps, match p with
     | .release .. => True
@@ -2598,7 +2593,7 @@ private theorem control_keeps (inv : FrameStep.Inv m) (own : Strands.FramesOwn m
       have he := OwnStep.close_strands hc
       rw [reached_dest hd, reached_dest hd] at hc
       obtain ⟨kept, clean⟩ := close_keeps ordinary hc
-      have stack := (ha.advance hn hb row (g := {f with point := p}) rfl rfl next).keep (kept.away _)
+      have stack := (advance (g := {f with point := p}) rfl rfl next).keep (kept.away _)
       cases h
       exact hset _ _ he rfl (kept.away _) rfl (owes (clean.append hp)) stack
     · cases h

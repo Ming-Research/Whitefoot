@@ -894,10 +894,9 @@ example : ¬ StartFormed sharedCells none (sharedStart 5) (sharedMeets 5) := by
   have names := startValue_shared (typed.caller "k" _ List.mem_cons_self).1
     (x := ⟨.shared, 1, .int 8 false 5, releaseWalk sharedCells "u8"⟩) rfl rfl
   have type : objectTy 0 = "u8" := by
-    simp only [TypeCells.state, sharedCells] at names
-    cases h : (callerTy "k" == "Shared") <;> rw [h] at names
-    · cases names
-    · exact (Option.some.inj names).symm
+    by_cases shared : callerTy "k" = "Shared"
+    · simpa [TypeCells.state, sharedCells, shared] using names.symm
+    · simp [TypeCells.state, sharedCells, shared] at names
   have meets : StatesMeet (σ := carryingSetting) carriedType #[] {} (sharedStart 5) objectTy := meets
   have same : carriedType (MT.owned (.int 8 false)) = some (objectTy 0) := congrArg some type.symm
   exact absurd (holds_rel ((meets 0 _ rfl rfl (MT.owned (.int 8 false)) same).2 () List.mem_cons_self))

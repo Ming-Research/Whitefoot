@@ -745,7 +745,7 @@ theorem machineFacts_of_walk {node : Machine P → Bool} {leaf : Created Ty → 
     ⟨⟨fun live st mem => (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (states live st mem)).1).1,
       fun s st f fn j run point => (rows s st f fn j run point).2,
       fun live st mem => (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (states live st mem)).1).2⟩,
-      fun live st mem f after o beginAt => ⟨?_, fun t ht => begin_typed_of_walk hw hfree hok reach live ht mem beginAt⟩⟩,
+    fun live st mem f after o beginAt => ⟨?_, fun t ht => begin_typed_of_walk hw hfree hok reach live ht mem beginAt⟩⟩,
     frozen_of_walk hw hfree fit reach⟩
   have capture := (Bool.and_eq_true_iff.mp (states live st mem)).2
   rw [beginAt] at capture

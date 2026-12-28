@@ -304,7 +304,7 @@ def HostStopsExcluded : Prop :=
         ∃ m', produce m s st.writes k (R.env.inputs.hostOutcome st.origin k)
           ((writes.map st.reached).zip (R.env.inputs.hostWrites st.origin k)) = .ok m'
 
-/-- A realized run never reduces a cell, since the control is not admitted. -/
+/-- No step of a realized run performs an undefined write by a reduction. -/
 def UnadmittedStopsExcluded : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (why : String), R.premises m → ¬ StopsAt R.code R.env m s why .unadmitted

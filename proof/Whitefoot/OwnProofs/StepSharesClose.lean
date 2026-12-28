@@ -30,7 +30,7 @@ theorem _root_.Kernel.closeStepShares : CloseStepShares := by
   have fid : f.act.1 = s :=
     (ExitHistory.frame_ids reach live mem f (by rw [hfr]; exact List.mem_cons_self)).trans sid
   obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of reach run hres
-  obtain ⟨x, y, last, rfl, rfl, dead, _⟩ := RowControl.close_names reach hfrom.2.2.2.2.2.1 run hfr hres at'
+  obtain ⟨x, y, _, rfl, rfl, dead, _⟩ := RowControl.close_names reach hfrom.2.2.2.2.2.1 run hfr hres at'
   have other : ∀ o hd k, Control.close (P := P) (Place.binding f.act y) (Place.binding f.act x) n ≠
       .atomicBegin o hd k := fun _ _ _ eq => by cases eq
   have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' (at'.unbegun other)
@@ -57,13 +57,12 @@ theorem _root_.Kernel.closeStepShares : CloseStepShares := by
   have order := StackOrder.activationOrder reach mem
   rw [hfr] at order
   have older : ∀ g ∈ callers, g.act.2 < f.act.2 := fun g hg => ((List.pairwise_cons.mp order).1 g hg).2
-  have quiet := quiet_of at'.formed last rfl rfl
   obtain ⟨k, next, edge⟩ : Strands.EdgeTo R.nodeOf fn node n := (RowControl.control_edge d).2
   obtain ⟨G, shared⟩ := after.frame (at'.no_begin other)
   refine allShare_step hfrom strands sid wf (fun t o' ne ho _ r reads => ?_)
     (moved_lands (G := G) hfrom hfr own rfl rfl at'.point at'.body at'.atNode at'.left next
       (RowControl.edge_cases edge) wf (fun z hz valid _ => ?_)
-      (apart_kept (released_refs release plain f.act) shared.2.2) ?_ fun g hg => ?_)
+      (apart_kept (released_refs release plain f.act) shared.2.2) fun g hg => ?_)
   · refine (release.root r ?_).trans ((row_unread reach hfrom.2.1 run hfr hres ne ho).root r reads)
     rintro rfl
     have mine : f.act.1 = t := reads
@@ -74,8 +73,6 @@ theorem _root_.Kernel.closeStepShares : CloseStepShares := by
     refine release.root r fun same => ?_
     obtain ⟨one, base⟩ := ConsumeKeeps.heldAvoids_roots (RowControl.dead_away d dead z hz valid held root) targets
     exact of_points (Z := fun r => r ≠ .binding f.act y) ⟨one, base⟩ sel same
-  · have empty : Idle store f.act := .of_empty (d.noPreparedRefs_of_noTail quiet)
-    exact (empty.kept (released_refs release plain f.act)).prepared
   · have sub : g ∈ st.frames := by rw [hfr]; exact List.mem_cons_of_mem _ hg
     refine Keeps.kept reach after.ranges (released_refs release plain g.act) (fun r named => ?_)
       (fun r _ _ => congrFun types r) (after.keeps g hg)

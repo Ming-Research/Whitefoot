@@ -121,7 +121,7 @@ theorem row_facts {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es :
   refine ⟨fn, j, b, node, ⟨point, hb, hnd, Guards.steps_of_formed formed, edge,
     fun lp => plain_of_formed formed lp,
     fun x hl => Guards.open_label closed hnd hl formed, ?_, closed, edges_of_form reach.1.2.1 hb,
-    ?_, ?_, ?_, ?_⟩⟩
+    ?_, ?_, ?_, ?_, ?_⟩⟩
   · intro o hd n hctl
     subst hctl
     exact begin_ctl hcm

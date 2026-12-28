@@ -52,7 +52,7 @@ def handlesNotMadeAt (c : C) (env : Env) (m : Machine P) : Bool :=
 
 /-- `CreationsListHandles` of the objects of the start and at the steps the
 strands of one machine may take, the walk listing the handles in the value's
-own order. A word's walk is read at its initial value, which holds no handle. -/
+own order. -/
 def creationsListAt (c : C) (m : Machine P) : Bool :=
   ((Code.entryStart (P := P) c).objects.all fun x =>
     match x.kind with

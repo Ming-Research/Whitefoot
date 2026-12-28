@@ -18,7 +18,7 @@ That is `HandlesEndedOrKept` (`terminalHandles`), and with the trace, the
 count and the scope and return part it gives release exactly once
 (`releasedExactlyOnce_of_obligations`).
 
-A chain of objects, each with a handle in the state or value of the next, ends only in
+A chain of objects, each with a handle in the state of the next, ends only in
 the caller's storage, so elsewhere a handle is left only where an object's
 state leads back to the object (`HandlesEndedOrKept.fromCaller`), and where the
 caller lent no storage none is left (`HandlesEndedOrKept.allEnded`). A
@@ -63,13 +63,13 @@ theorem object_root {r : Root} {o : ObjId} (h : r.object? = some o) : ∃ k : Ob
 
 theorem root_object (k : ObjKind) (o : ObjId) : (k.root o).object? = some o := by cases k <;> rfl
 
-/-- Where only object roots and the caller's bindings have handles, the store's are
+/-- Where only states and the caller's bindings have handles, the store's are
 theirs. -/
 theorem kept_handles {s : Store} {start : EntryStart} (unique : Unique s)
-    (h : ∀ r v, s.root? r = some v → r.object?.isSome = true ∨
+    (h : ∀ r v, s.root? r = some v → (∃ k : ObjKind, ∃ o, r = k.root o) ∨
       (start.caller.isEmpty = false ∧ ∃ x, r = .binding ([], 0) x) ∨ v.handleList = []) (o : ObjId) :
     (storeHandles s).count o = (stateHandles s).count o + (start.callerHandles s).count o := by
-  have each : ∀ x ∈ s.roots, x.1.object?.isSome = true ∨
+  have each : ∀ x ∈ s.roots, (∃ k : ObjKind, ∃ o, x.1 = k.root o) ∨
       (start.caller.isEmpty = false ∧ ∃ n, x.1 = .binding ([], 0) n) ∨ x.2.handleList = [] :=
     fun x hx => h x.1 x.2 (Store.root?_of_mem unique hx)
   unfold storeHandles stateHandles EntryStart.callerHandles
@@ -81,22 +81,23 @@ theorem kept_handles {s : Store} {start : EntryStart} (unique : Unique s)
     obtain ⟨r, v⟩ := x
     rw [List.flatMap_cons, List.flatMap_cons, List.flatMap_cons, List.count_append, List.count_append,
       List.count_append, rest]
-    rcases each (r, v) List.mem_cons_self with obj | ⟨some_, n, eq⟩ | none_
-    · have obj : r.object?.isSome = true := obj
-      cases r <;> simp [Root.object?] at obj ⊢ <;> omega
+    rcases each (r, v) List.mem_cons_self with ⟨k, q, eq⟩ | ⟨some_, n, eq⟩ | none_
+    · have eq : r = k.root q := eq
+      subst eq
+      cases k <;> simp [ObjKind.root, Root.object?] <;> omega
     · have eq : r = .binding ([], 0) n := eq
       subst eq
-      simp only [some_, and_self, ↓reduceIte, List.count_nil]
+      simp only [Root.object?, Option.isSome_none, Bool.false_eq_true, some_, and_self, ↓reduceIte, List.count_nil]
       omega
     · have none_ : v.handleList = [] := none_
-      simp [none_, ite_self]
+      cases r <;> simp [Root.object?, none_]
 
 end Lists
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
 
 /-- After the entry's return with a handle-free status, each object has as many
-handles as the states, frozen values and the caller's bindings hold of it, and each state still there belongs to an
+handles as the states and the caller's bindings hold of it, and each state still there belongs to an
 object with a handle. -/
 theorem settled (row : RowEventsAgree) (frames : R.ReachableFrames) (starts : StartsWalkTheirType R)
     (graph : programReleasesOwners R.tc R.pr R.prog = true) (copies : ReturnedCopiesOwnNothing R)
@@ -156,7 +157,7 @@ theorem settled (row : RowEventsAgree) (frames : R.ReachableFrames) (starts : St
       cases owed
     · exact clean
   have kept := kept_handles (start := Code.entryStart (P := P) R.code) unique fun r v root => by
-    rcases count.registry.plain r v root with ⟨a, x, rfl⟩ | ⟨k, o, rfl⟩ | none_
+    rcases count.registry.plain r v root with ⟨a, x, rfl⟩ | state | none_
     · by_cases outer : CallerAct R a
       · obtain ⟨rfl, some_⟩ := outer
         exact .inr (.inl ⟨by simpa using some_, x, rfl⟩)
@@ -164,7 +165,7 @@ theorem settled (row : RowEventsAgree) (frames : R.ReachableFrames) (starts : St
         cases v with
         | owned v => exact no_handles (clean a (count.active a x _ root) outer x _ root)
         | _ => rfl
-    · exact .inl (by simp [root_object])
+    · exact .inl state
     · exact .inr (.inr none_)
   have free : ∀ o, heldCount o m.ended = 0 := by
     intro o

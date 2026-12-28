@@ -9,10 +9,11 @@ After a scope exit or a close a strand owes releases, ends of life and the retir
 its last activation, each a step of its own (`pendingHeadOrigin`). A release
 consumes a root that holds no reference and that no reference a frame reads
 selects (`ConsumeKeeps.RootUnheld`), so every frame keeps its targets
-(`released_keep`). The end of an object's life changes no store, or delivers the
-object's state to a close's binding (`Delivery.delivery_shares`). The release of
-a result no binding receives and the retirement run where the strand has no
-frame, and change only its own bindings (`frameless_keep`).
+(`released_keep`), and so does the end of an activation a self-tail transfer
+replaced (`replaced_keep`). The end of an object's life changes no store or delivers the state to a close's binding (`Delivery.delivery_shares`). The
+release of a result no binding receives and the retirement of the last
+activation run where the strand has no frame, and change only its own bindings
+(`frameless_keep`).
 -/
 
 namespace Kernel

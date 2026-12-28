@@ -921,6 +921,8 @@ private theorem event_direct_name (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev
     rw [evAccesses, direct_append, direct_resolve, List.nil_append] at h
     simp [directWrites, wordRead] at h
     exact ⟨x, h, .value (by simp [Ev.valueWrites])⟩
+  | close x _ =>
+    exact ⟨x, List.mem_singleton.mp h, .value (by simp [Ev.valueWrites])⟩
   | atomicBegin x p g =>
     rw [evAccesses, direct_append, direct_resolve, List.nil_append] at h
     exact ⟨x, List.mem_singleton.mp h, .atomic rfl⟩
@@ -1711,10 +1713,10 @@ private theorem RowRun.lookup_captured (d : RowRun C P Ty) {pre : List (Ev Ty)} 
 
 private theorem RowRun.selectors_captured (d : RowRun C P Ty) {pre : List (Ev Ty)} {s : Store}
     {prior : List RowEvent} (h : d.boundary pre s prior) {x : String}
-    (notAtomic : ∀ r ts base, atomicBindMatches d.f.act d.node.evs r ts base = false) (hx : machineName x = false) :
+    (notAtomic : ∀ r ts base, atomicBindMatches d.f.act d.node.evs r ts base = false) :
     boundSelectors d.f.act prior x = (d.captures pre).selectors x := by
   have keep (ts : List Place) (base : RefSupport) : d.otherBinding (.binding d.f.act x) ts base = false := by
-    simp [RowRun.otherBinding, d.source_not_transfer hx, notAtomic]
+    simp [RowRun.otherBinding, notAtomic]
   rw [boundSelectors_entries, lookup_filtered_entries _ _ _ _ keep, d.prefix_source_entries h (agrees_selectors d),
     CaptureState.selectors, selectors_entries]
   simp only [List.map_reverse, List.reverse_reverse, nodeCaptures, RowRun.captures]
@@ -1727,9 +1729,9 @@ theorem RowRun.written_lookup (d : RowRun C P Ty) {pre : List (Ev Ty)} {s : Stor
 
 theorem RowRun.written_selectors (d : RowRun C P Ty) {pre : List (Ev Ty)} {s : Store}
     {prior : List RowEvent} (h : d.boundary pre s prior) {x source : String}
-    (hs : source ∈ d.node.evs.flatMap Ev.boundRefs) (hx : machineName x = false) :
+    (hs : source ∈ d.node.evs.flatMap Ev.boundRefs) (_hx : machineName x = false) :
     boundSelectors d.f.act prior x = (d.captures pre).selectors x :=
-  d.selectors_captured h (d.source_not_atomic hs) hx
+  d.selectors_captured h (d.source_not_atomic hs)
 
 end CutLookup
 
@@ -1897,7 +1899,7 @@ theorem RowRun.types_agree (d : RowRun C P Ty) {pre : List (Ev Ty)} {s : Store} 
     | some ss =>
       simp only [Option.bind_some]
       rw [resolve_lookup_congr (p := ⟨p.root, ss⟩) (ys := (d.captures pre).refs)
-        fun x root => d.written_lookup boundary hs (user x root)]
+        fun _ _ => d.written_lookup boundary hs]
   unfold RowRun.typesAfter RowRun.typesIn RowEdit.writtenTy
   simp only [paths, crossed]
 

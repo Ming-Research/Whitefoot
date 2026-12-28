@@ -1722,7 +1722,7 @@ private theorem event_step {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {val :
     (hm : accessesMatch c.tc val s bf act dests as (evAccesses kw c a k e) = true)
     {x : String} {b : Bool} {Q : Prop} (ht : as.foldl (track (.binding act x)) b = true)
     (hb0 : b = true → x ∈ a.live ∨ Q) :
-    x ∈ (evStep c a e).1.live ∨ Owed (evTempReleases c a k e) x ∨ Q ∨ x ∈ refWrites e := by
+    x ∈ (evStep c a e).1.live ∨ Owed (evTempReleases c a k e) x ∨ Q ∨ x ∈ handsOff e := by
   rcases track_cases _ as b ht with ⟨w, hw, hwk, hwr⟩ | ⟨hbt, hnc⟩
   · obtain ⟨sa, hsa, _, hma⟩ := match_back hm w hw
     obtain ⟨hk, l, hl, hc⟩ := match_loc hma
@@ -1731,7 +1731,7 @@ private theorem event_step {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {val :
     rcases writes_owned hinv hok hcl htt hsa (hk.symm.trans hwk) hl hnd' hlr with h | h | h
     · exact .inl h
     · exact .inr (.inl h)
-    · exact .inr (.inr (.inr h))
+    · exact .inr (.inr (.inr (List.mem_append_left _ h)))
   · rcases hb0 hbt with hx | hq
     · rcases (event_live c a e hse hok.values x).2 hx with h | ⟨p, hp, ho⟩
       · exact .inl h
@@ -1740,7 +1740,7 @@ private theorem event_step {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {val :
         · obtain ⟨z, hz, eq⟩ := List.mem_map.mp closed
           cases eq
           obtain rfl : z = x := SRoot.binding.inj hroot
-          exact .inr (.inr (.inr (.inl (List.mem_append_right _ hz))))
+          exact .inr (.inr (.inr (List.mem_append_right _ hz)))
         cases hs : p.steps with
         | nil =>
           exfalso
@@ -1811,7 +1811,7 @@ private theorem walk {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {val : Valua
       (∃ bf, accessesMatch c.tc val s bf act dests as (nodeAccessesFrom kw c k a evs) = true) →
       as.foldl (track (.binding act x)) b = true → (b = true → x ∈ a.live ∨ Q) →
       x ∈ (evs.foldl (fun u e => (evStep c u e).1) a).live ∨ Owed (nodeReleasesFrom c k a evs).1 x ∨ Q ∨
-        x ∈ evs.flatMap refWrites := by
+        x ∈ evs.flatMap handsOff := by
   intro evs
   induction evs with
   | nil =>
@@ -1871,7 +1871,7 @@ private theorem walk {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {val : Valua
         intro pre e' post he
         exact hclean (e :: pre) e' post (by rw [he]; rfl)
       have hrec := ih (k + 1) (evStep c a e).1 right (left.foldl (track (.binding act x)) b)
-        (Owed (evTempReleases c a k e) x ∨ Q ∨ x ∈ refWrites e)
+        (Owed (evTempReleases c a k e) x ∨ Q ∨ x ∈ handsOff e)
         (hinv.event hoke) (fun e' h => hok e' (List.mem_cons_of_mem _ h)) hmid' hclean' htt2.2 hndr hr ht
         (fun hb' => by
           rcases event_step hpass hinv hoke hns hcl htt2.1 hndl hl hb' hb0 with h | h
@@ -1949,7 +1949,7 @@ private theorem walk_prefix {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {val 
     {b : Bool} {Q : Prop} (ht : as.foldl (track (.binding act x)) b = true)
     (hb0 : b = true → x ∈ a.live ∨ Q) :
     x ∈ (pre.foldl (fun u e => (evStep c u e).1) a).live ∨ Owed (nodeReleasesFrom c 0 a pre).1 x ∨ Q ∨
-      x ∈ pre.flatMap refWrites := by
+      x ∈ pre.flatMap handsOff := by
   subst hsplit
   obtain ⟨bf, hm⟩ := F.matched
   have hnd := F.plain
@@ -2268,7 +2268,7 @@ theorem atomic_held {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
 /-- A close, a node's last event, leaves its handle to the step's control
 [EXEC-2]. -/
 theorem closed_released {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) {x y : String}
     (hl : evs.getLast? = some (.close x y)) : Place.binding act y ∈ ctl.releasedPlaces := by
@@ -2662,10 +2662,21 @@ private theorem live {C P : Type} [Code C P] (d : RowDone C P Ty) :
       subst hqx
       rfl
     · exact ha.elim
-    · cases h with
-      | owned v => exact (refs_quiet hbr hc F.mid x hbx v hx).elim
-      | ref _ => simp [Held.releaseWork] at hw
-      | range _ _ => simp [Held.releaseWork] at hw
+    · obtain ⟨e, he, hxe⟩ := List.mem_flatMap.mp hbx
+      rcases List.mem_append.mp hxe with hbx | closed
+      · cases h with
+        | owned v => exact (refs_quiet hbr hc F.mid x (List.mem_flatMap.mpr ⟨e, he, hbx⟩) v hx).elim
+        | ref _ => simp [Held.releaseWork] at hw
+        | range _ _ => simp [Held.releaseWork] at hw
+      · rcases last_of_mem he with before | last
+        · have ends := F.mid e before
+          rw [closes_ends closed] at ends
+          cases ends
+        · cases e with
+          | close z y =>
+            obtain rfl := List.mem_singleton.mp closed
+            exact .inr ⟨_, closed_released hc last, rfl⟩
+          | _ => simp [Ev.closes] at closed
   -- The pending destinations after the step.
   have hholes : ∀ q ∈ d.ctl.pendingDest, ∀ h, d.store.get? q = some h → h.releaseWork = false := by
     intro q hq h hh

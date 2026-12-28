@@ -682,7 +682,7 @@ def EndsByHost (t : History) : Prop :=
 status: the handles a trace gives, those of the objects that exist before the
 entry starts among them, are those it ends, those the states and values of objects
 still hold and those the bindings of the entry's caller hold, each as often as
-they hold it, and an object whose state is still there to hold one has itself
+they hold it, and an object whose state or value is still there to hold one has itself
 a handle that has not ended.
 
 The entry's caller keeps what it lent: a handle in its storage is its own to

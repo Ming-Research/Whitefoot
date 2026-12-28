@@ -201,7 +201,7 @@ theorem bound_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st
     rcases roots z hz with old | ⟨kind, o, v, rfl⟩
     · exact List.all_eq_true.mp held.1 z old
     · cases kind <;> rfl
-  obtain ⟨G, tops, apart, keeps, below⟩ := across_row (k := k) (k := k) hfrom hp hm hfr hres at' other own holding
+  obtain ⟨G, tops, apart, keeps, below⟩ := across_row (k := k) hfrom hp hm hfr hres at' other own holding
     (f' := { f with point := n }) (by rw [stack]; exact List.mem_cons_self) rfl next ended
     (fun r acc held => same s st hs r (StrandLocal.readable_of_accessible fid r sorry acc held)) (by
       intro y held ts root targets

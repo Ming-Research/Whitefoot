@@ -464,7 +464,7 @@ private theorem crossed_keys {entry now : Store} {act : ActId} {q : Place} {l : 
     (hc : Closed a entry) (ha : Le act a) (h : selectorCrossed tc val entry now act q l = true) :
     Before a q.root := by
   obtain ⟨k, _, holds⟩ := any_witness h
-  exact (tail_targets hc ha holds).1 q List.mem_cons_self
+  exact (plain_targets hc ha holds).1 q List.mem_cons_self
 
 /-- Each key set an argument depends on is inherited from an entry copy or
 selected without a referent step, so it lies at most as new as the
@@ -2349,9 +2349,11 @@ private theorem control {low : Nat} {env : Env} {m M1 u : Machine P} {x : Strand
     split at hc
     · rename_i m₃ pend he
       cases hc
-      refine ⟨by simp only [setStrand_store]; exact refs.after (Plain.close .refl he), ?_⟩
-      rw [Strands.setStrand_strands, OwnStep.close_strands he]
-      exact stacks_set hM1s old (sx'.top hx rfl rfl rfl rfl rfl)
+      have none : ∀ a, Pending.drop a ∈ pend ++ x.pending → Pending.drop a ∈ x.pending := fun a mem =>
+        (List.mem_append.mp mem).resolve_left (ReplaySteps.close_noDrop he a)
+      exact inv_set (Strands.setStrand_strands _ _) ((OwnStep.close_strands he).trans hM1s)
+        (by simp only [setStrand_store]; exact refs.after (Plain.close .refl he)) old
+        (sx'.top hx rfl rfl rfl rfl rfl none) fun a _ _ mem _ => (idle a (none a mem)).elim
     · cases hc
   case atomicBegin target header next =>
     simp only [applyControl] at hc
@@ -2689,12 +2691,13 @@ parameter's position, reads a selection outside this activation. -/
 theorem passedOutsideAt {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) (act : ActId) :
     passedRefsOutside m.store act = true := (reached h).1.passed act
 
+omit [DecidableEq Ty] in
 /-- The entry copies cannot point into their activation. This holds
 independently of the body, also while another strand is running. -/
-theorem parameterRoots {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) (act : ActId) (b : Body Ty) :
-    ExitFacts.parameterRoots m.store act b := by
+private theorem Refs.parameterRoots {s : Store} (refs : Refs old s) (act : ActId) (b : Body Ty) :
+    ExitFacts.parameterRoots s act b := by
   intro x t _ v ts hv ht
-  obtain ⟨a, y, eq, lim⟩ := (reached h).1 _ _ (ov_root?_mem hv) ts ht
+  obtain ⟨a, y, eq, lim⟩ := refs _ _ (ov_root?_mem hv) ts ht
   obtain ⟨ea, ey⟩ := Root.binding.inj eq
   subst a y
   obtain ⟨places, sup⟩ := lim.2.2.1 (ov_isEntryName x)
@@ -2713,7 +2716,7 @@ theorem parameterRoots {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWi
 theorem parameterRootsAfterRow {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P}
     {t : Store} {evs : List RowEvent} {ctl : Control P} (h : R.Reached m)
     (run : RunningFrame R.code R.env m sid st f) (res : R.result m st f = .ok t evs ctl) (act : ActId) (b : Body Ty) :
-    ExitFacts.parameterRoots t act b := (rowRefs h run (reached h).1 res).parameterRoots act b
+    ExitFacts.parameterRoots t act b := (rowRefs h run (idle h run) (reached h).1 res).parameterRoots act b
 
 /-- What a row's control passes and saves, after the row. -/
 private theorem pushed_at {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P} {t : Store}

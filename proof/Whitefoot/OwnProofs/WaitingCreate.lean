@@ -281,7 +281,7 @@ theorem after_state {o : ObjId} (hfrom : R.StepFrom m s st m')
         exact h held ts hr ht
       exact ⟨fun z hz hv => back _ (before.1 z hz hv),
         fun x t hi row => back _ (before.2 x t hi row)⟩
-    · refine ⟨[⟨s, .create o, a, false⟩, ⟨s, Creation.written ⟨.state o, []⟩, a, false⟩], [], ?_,
+    · refine ⟨[⟨s, .create o, a, false⟩, ⟨s, Creation.written ⟨k.root o, []⟩, a, false⟩], [], ?_,
         state_apart fresh s s a, by simp⟩
       simp [stateWritten, Creation.appendEvents]
   · intro g hg above habove
@@ -308,7 +308,7 @@ theorem running_state {o : ObjId} {fn j : Nat} {b : Body Ty} {node : Node Ty} {i
       (R.rootTy st.frames (store.setRoot (k.root o) (some (.owned v)))) b f.act holes [] out = true := by
   let r : RowWhole C P Ty := StepRow.whole
     { R, m, strand := s, st, f, fn, j, b, node, input, output := out, store, events := evs
-      ctl := .create k w v d n, runs := reach.bare, running := run, point, body, atNode, ordinary
+      ctl := .create k w v d n, runs := reach.bare, running := run, point, body, atNode
       state, out := after, result := hres }
   have states : ExitFacts.frameStatesHeld store st.holding f.act b out := by
     refine output_states_held r hfr ?_ ?_

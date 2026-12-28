@@ -155,7 +155,7 @@ store is asked of each write by itself, and of a sole one at the store it
 finds. -/
 theorem writes_into {hs held : List ObjId} {Θ : Says} (sub : ∀ o ∈ held, o ∈ hs) :
     ∀ (ws : List (Place × Held)) {M M' : Machine P}, Unique M.store → writePairs M s held ws = .ok M' →
-      (∀ o ∈ hs, M.outstanding o ≠ 0) → (∀ w ∈ ws, ∀ a x, w.1.root = .binding a x → a.1 = s) →
+      StatesHeld M hs → (∀ w ∈ ws, ∀ a x, w.1.root = .binding a x → a.1 = s) →
       ws.Pairwise (fun w z => w.1.overlaps z.1 = false) → (∀ w ∈ ws, ∀ o, heldCount o (M.store.get? w.1) = 0) →
       (∀ w ∈ ws, ∀ s t : Store, (ws = [w] → s = M.store) → s.put w.1 (some w.2) = some t → Θ.holds s → Θ.holds t) →
       Moves s hs [] [] [] (fun o => (ws.flatMap (·.2.handleList)).count o) (fun _ => 0) M M' Θ
@@ -171,13 +171,15 @@ theorem writes_into {hs held : List ObjId} {Θ : Says} (sub : ∀ o ∈ held, o 
       have first := Moves.write unique put out sub (fun a x root _ => mine _ List.mem_cons_self a x root)
         (typed (d, v) List.mem_cons_self M.store · fun _ => rfl)
       have stored := StoreSame.lifecycleWrite_put put
-      have still : ∀ o ∈ hs, N.outstanding o ≠ 0 := by
-        intro o ho zero
+      have still : StatesHeld N hs := by
+        intro o ho
+        refine ⟨?_, first.shared (out o ho).2⟩
+        intro zero
         have eq : N.outstanding o + (storeHandles M.store).count o + v.handleList.count o =
           M.outstanding o + (storeHandles N.store).count o + heldCount o (M.store.get? d) := first.balance o
         have count : (storeHandles N.store).count o + heldCount o (M.store.get? d) =
           (storeHandles M.store).count o + v.handleList.count o := put_count unique stored o
-        have := out o ho
+        have := (out o ho).1
         omega
       have rest := writes_into sub ws (first.unique unique) ok still
         (fun w hw => mine w (List.mem_cons_of_mem _ hw)) apart (fun w hw o => by
@@ -675,7 +677,7 @@ theorem last (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hist' m�
       (fun x _ _ c => ?_) (fun i hi => ?_) (.none rfl) back
       (T.linked (congrArg awaited T.row.hmode) fun _ hg => by cases hg) (fun _ _ _ h => .inl h)
       (fun _ _ _ _ due => by
-        have due : _ ∈ [Pending.release (discardedResultPlace f.act) walk, .drop f.act] := due
+        have due : _ ∈ [Pending.release (discardedResultPlace f.act) (releaseWalk R.tc t), .drop f.act] := due
         simp at due)
     · rw [hands_plain T.nodup T.row.hmem (by exact rfl)
         (by rw [childless]; simp [kids, awaited, T.row.hmode]) (by exact rfl) (by exact fun _ => rfl) q]
@@ -831,6 +833,7 @@ theorem control {ctl : Control P} (exits : ExitsWalkTheirType R)
   | goto n => exact goto T hss back
   | scopeExit es rs n => exact scopeExit exits T hss back
   | call entry args dests resume => exact call T hss back
+  | tail entry args rel => exact tail exits T hss back
   | ret r =>
     cases callers with
     | cons g rest => exact caller T hss back
@@ -840,7 +843,6 @@ theorem control {ctl : Control P} (exits : ExitsWalkTheirType R)
       · exact last T outer hss back
   | create kind w v dest n =>
     exact create T hss back
-  | tail entry args rel => exact tail exits T hss back
   | start entry args dest n walk => exact start T hss back
   | join n => exact join T hss back
   | joinOne dest n => exact joinOne T hss back

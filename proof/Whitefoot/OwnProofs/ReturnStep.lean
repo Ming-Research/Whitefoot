@@ -1,4 +1,3 @@
-import Whitefoot.OwnProofs.OtherStrandsAgree
 import Whitefoot.OwnProofs.HostSites
 import Whitefoot.OwnProofs.HostWrites
 import Whitefoot.OwnProofs.OtherStrands

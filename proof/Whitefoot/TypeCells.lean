@@ -64,7 +64,8 @@ type is such a run, whose Subscript value is `segment offset`, so that a segment
 index and the selector `all` go over it [REF-4]; a type is paged, so that a page
 selection goes over it, where its `pageSize` is positive. `object` is
 the kind of object a handle of the type names, with the type of its state or
-value, and `none` for a type that names no object [SHARE-1, PRE-1]. `size` is the const argument that a
+value, and `none` for a type that names no object [SHARE-1, PRE-1].
+`size` is the const argument that a
 type's constant `len` or `cap` equals in every state [TYPE-12], and `none` for
 a type whose storage has no constant measure. `noValue` says whether the type
 is an enum that declares no variant, which has no value: its `fields` and

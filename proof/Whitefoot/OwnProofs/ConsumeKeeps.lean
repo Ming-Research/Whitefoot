@@ -1366,12 +1366,11 @@ omit [Code C P] in
 /-- The frames that wait still agree after a release of a root they do not
 read: the places the frames above them may write are not under it, and no
 waiting activation has a binding at it. Of the frame above them only its entry
-and temporary bindings matter. -/
+bindings matter. -/
 theorem suspendedAgree_release {R : Realized C P Ty} {m m' : Machine P} {d : Root}
     (h : Released d m.store m'.store) (hnr : NoRef d m.store)
     (hev : ∃ evs : List Event, m'.trace = m.trace ++ evs.toArray ∧ ∀ e ∈ evs, Harmless d e)
-    {frames : List (Frame P)} (hnames : ∀ g ∈ frames, (∀ y, Root.binding g.act (entryName y) ≠ d) ∧
-      ∀ i, Root.binding g.act (tempName "arg" i) ≠ d)
+    {frames : List (Frame P)} (hnames : ∀ g ∈ frames, ∀ y, Root.binding g.act (entryName y) ≠ d)
     (hdest : ∀ g ∈ frames, ∀ q ∈ g.dests, q.root ≠ d) :
     ∀ (callers : List (Frame P)) (holes : List Place) (above : Frame P),
       (∀ g ∈ callers, g ∈ frames) → (∀ g ∈ callers, FrameUnread R m d g) → (∀ g ∈ callers, ∀ n, Root.binding g.act n ≠ d) →
@@ -1394,8 +1393,7 @@ theorem suspendedAgree_release {R : Realized C P Ty} {m m' : Machine P} {d : Roo
     refine ⟨?_, ?_, pendingHeld_release h hnr (hoff g List.mem_cons_self) (hdest above hab) hp, ?_⟩
     · exact frameAgreesAt_release h hnr hev (hun g List.mem_cons_self) hholes' (fun q hq => by simp at hq)
         (fun n hn _ => absurd hn (hoff g List.mem_cons_self n)) hf
-    · exact waitsHeldAt_release (R := R.valuedAt m) h (hnames g hg).1 (hnames g hg).2 (hnames above hab).1
-        (hnames above hab).2 hw
+    · exact waitsHeldAt_release (R := R.valuedAt m) h (hnames g hg) (hnames above hab) hw
     · exact ih (holes ++ above.dests) g (fun x hx => hmem x (List.mem_cons_of_mem _ hx))
         (fun x hx => hun x (List.mem_cons_of_mem _ hx))
         (fun x hx => hoff x (List.mem_cons_of_mem _ hx)) hholes' hg hrest
@@ -1422,7 +1420,7 @@ theorem stackAgrees_release {R : Realized C P Ty} {m m' : Machine P} {d : Root}
     obtain ⟨hf, hrest⟩ := hs
     refine ⟨frameAgreesAt_release h hnr hev (hun f List.mem_cons_self) hholes hrel
       (hpart f rest rfl) hf, ?_⟩
-    exact suspendedAgree_release h hnr hev (fun g hg => ⟨(hun g hg).1, (hun g hg).2.1⟩) hdest rest holes f
+    exact suspendedAgree_release h hnr hev (fun g hg => (hun g hg).1) hdest rest holes f
       (fun g hg => List.mem_cons_of_mem _ hg) (fun g hg => hun g (List.mem_cons_of_mem _ hg)) hoff hholes List.mem_cons_self hrest
 
 end Stacks
