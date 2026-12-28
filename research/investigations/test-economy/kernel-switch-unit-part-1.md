@@ -284,3 +284,53 @@ ceiling and the REL-6 rejection beyond it. The whole-Gate comparison
 above covers the prior base; the newer main adds static-check and Lean
 changes outside the unit recipe. This unit 1 result supplies the
 evidence for item #2164's unit 1 investigation.
+
+## Complete Linux Gate on the read-pair tally base
+
+The replay pair on [`5e8f0b6b0a`](https://github.com/Ming-Research/Whitefoot/actions/runs/52209530824)
+and [`86e7cf4d83`](https://github.com/Ming-Research/Whitefoot/actions/runs/52209530831)
+includes main's new read-pair tally on both sides. All 14 jobs
+passed in both replays, including the full native adapter and the
+six unit 1 readers. The CPU models and successful command times
+below are from the job logs. Durations are in seconds. For jobs with
+a separate Rust build, the command columns give build and test
+stage times. Static and runtime give the whole group command.
+
+| Matrix job | Control CPU | Candidate CPU | Control commands | Candidate commands | Control job | Candidate job |
+|---|---|---|---:|---:|---:|---:|
+| Unit 1 | EPYC 7763 | EPYC 9V45 | 168.86 + 903.33 | 108.63 + 89.01 | 1,101 | 221 |
+| Unit 2 | EPYC 9V45 | EPYC 7763 | 125.42 + 87.23 | 195.80 + 161.76 | 235 | 384 |
+| Unit 3 | EPYC 7763 | EPYC 7763 | 198.76 + 131.71 | 199.83 + 133.32 | 355 | 358 |
+| Unit 4 | Xeon 6975P-C | EPYC 7763 | 163.95 + 90.45 | 193.46 + 130.39 | 284 | 351 |
+| Unit 5 | EPYC 9V74 | Xeon 6975P-C | 156.43 + 314.65 | 150.32 + 134.08 | 495 | 309 |
+| Corpus walk 1 | EPYC 7763 | EPYC 9V45 | 103.93 + 133.03 | 84.52 + 90.40 | 263 | 199 |
+| Corpus walk 2 | EPYC 9V74 | Xeon 8573C | 91.53 + 106.46 | 110.34 + 123.26 | 223 | 260 |
+| Corpus receipts | EPYC 9V74 | EPYC 9V45 | 90.51 + 146.04 | 73.16 + 107.81 | 265 | 206 |
+| Corpus rest | Xeon 6973P-C | EPYC 9V45 | 99.25 + 81.85 | 101.65 + 90.70 | 208 | 220 |
+| Static | EPYC 9V45 | Xeon 6975P-C | 81.20 | 70.41 | 126 | 146 |
+| Runtime | Xeon 6973P-C | EPYC 7763 | 25.91 | 32.39 | 59 | 70 |
+
+The longest job fell from 1,101 seconds (unit 1) to 384 seconds
+(unit 2). The Jobs API gives elapsed including queues of 1,179
+and 452 seconds, occupancy of 3,680 and 2,780 seconds, and summed
+queues of 32 and 40 seconds. The maximum queue was 3 seconds on
+each side. Unit 2 checkout took 11 and 10 seconds, respectively.
+Unit 3 matched CPU model and its commands took about 3 seconds
+more. The remaining matrix jobs used different CPU models. These
+observations give no causal estimate for individual jobs outside
+unit 1.
+
+To check whether the whole-Gate result depends on faster hosts for
+other jobs, charge each of the 13 jobs outside unit 1 its slower
+observed duration in each replay pair, keeping checkout in those
+durations. For unit 1 keep all of the control job's overhead and
+subtract only the 484.56-second recipe saving measured on the same
+Xeon 6973P-C in run 52205665208. On the earlier replay pair this
+gives about 3,487 runner-seconds versus the observed control's
+3,568 and a longest job of 656 versus 870 seconds, even with the
+355-second checkout. On the replay pair with read-pair tallies the
+same calculation gives about 3,494 versus 3,680 runner-seconds and
+a longest job of about 616 versus 1,101 seconds. These are
+sensitivity calculations using the measured same-host saving on
+the earlier base. The elapsed times above are the measured
+workflow results, including actual scheduling.
