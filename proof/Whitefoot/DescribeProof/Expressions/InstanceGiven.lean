@@ -45,8 +45,8 @@ theorem mode_once {ps : List (String × PassMode)} (once : (ps.map (·.1)).Nodup
     obtain ⟨fresh, more⟩ := List.nodup_cons.1 once
     rcases List.mem_cons.1 left with eq | left <;> rcases List.mem_cons.1 right with eq' | right
     · exact congrArg Prod.snd (eq.trans eq'.symm)
-    · exact absurd (List.mem_map.2 ⟨_, right, congrArg Prod.fst eq⟩) fresh
-    · exact absurd (List.mem_map.2 ⟨_, left, congrArg Prod.fst eq'⟩) fresh
+    · exact absurd (List.mem_map.2 ⟨_, right, by have same := congrArg Prod.fst eq; exact same⟩) fresh
+    · exact absurd (List.mem_map.2 ⟨_, left, by have same := congrArg Prod.fst eq'; exact same⟩) fresh
     · exact ih more left right
 
 theorem references_mode {ps : List (String × PassMode)} (once : (ps.map (·.1)).Nodup) {x : String} {mode : PassMode}
@@ -156,7 +156,8 @@ theorem targetUpdateRow_walk {act : ActId} {names : List (String × String)} {fu
   have snd : (((param, y) :: (others.map (·.1)).zip hs).map (·.2)) = y :: hs := by
     rw [List.map_cons, List.map_snd_zip (Nat.le_of_eq size.symm)]
   unfold finishTarget
-  rw [if_pos fst, snd]
+  beta_reduce
+  rw [ite_eq_left fst, snd]
 
 end Trees
 
@@ -167,7 +168,9 @@ theorem finish_agrees {r : StrandReach} {t : CallTarget} {dest : Place} {resume 
     (ran : execRow r (finishTarget t dest resume args) u acc = .ok v events c) (off : SameOff dest v store)
     (took : DescribeProof.Took dest events) : ArgumentStoresAgree v store events c := by
   unfold finishTarget enterTarget withPassed at ran
-  repeat' split at ran
+  repeat' first
+    | split at ran
+    | dsimp only at ran
   all_goals first
     | (cases ran; done)
     | (cases ran; exact agrees_of_take off)
@@ -393,7 +396,7 @@ theorem instance_updated (borrows : HostArgumentBorrowsPresent) (H : Known w per
   have done : ∀ {q : Place} {args : List (String × Held)} {t v : Store} {acc : List RowEvent},
       execRow strand.reach (finishTarget u.target q resume args) t acc = .ok v events c →
         t = v ∧ TargetPassed u.target args c := by
-    intro q args t acc v ended
+    intro q args t v acc ended
     obtain ⟨eq, _, passed⟩ := (finish_target (R := R) (src := src) u.target q resume args t acc).ok ended
     exact ⟨eq.symm, passed⟩
   have ends := update_evaluated (Q := TargetPassed u.target) H ready found at_ state stands listed args read names
@@ -414,7 +417,7 @@ theorem instance_updated (borrows : HostArgumentBorrowsPresent) (H : Known w per
         · exact there
         · exact apart.places p there
       · intro xs t' records ended
-        obtain ⟨eq, _, given⟩ := done ended
+        obtain ⟨eq, given⟩ := done ended
         refine ⟨eq, (target_rest given).imp id ?_⟩
         rintro ⟨entry, bindings, dests, next, is, all⟩
         exact ⟨entry, bindings, dests, next, is, fun x hx => all x (List.mem_cons_of_mem _ hx)⟩)
