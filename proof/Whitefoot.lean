@@ -1716,6 +1716,7 @@ import Whitefoot.DescribeProof.Forms.Returning.ResumedReturn
 import Whitefoot.DescribeProof.Forms.Returning.Resuming
 import Whitefoot.DescribeProof.Forms.Returning.DirectOutcome
 import Whitefoot.DescribeProof.Forms.Returning.SpentReturn
+import Whitefoot.DescribeProof.Forms.Returning.SpentForms
 import Whitefoot.DescribeProof.Forms.Returning.SpentValues
 import Whitefoot.DescribeProof.Forms.Returning.ArgumentSlots
 import Whitefoot.DescribeProof.Forms.Returning.SecondOutcome

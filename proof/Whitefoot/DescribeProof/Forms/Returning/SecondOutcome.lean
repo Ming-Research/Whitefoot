@@ -101,7 +101,7 @@ theorem Here.second_passed (h : Here R src m prior s f strand fn s0 st0 inputs) 
     have p := shaped_text paren_formed shaped eq
     rw [low] at p
     cases p
-  refine row_kids (statement_grown reads h.mem h.stands) (by simp [shape, formOf, low, paren]) ?_
+  refine row_kids (statement_grown reads h.mem h.stands) (fun _ => by simp [shape, formOf, low, paren]) ?_
     fun ret => absurd (kind.symm.trans ret) (by decide)
   obtain ⟨ks, rfl⟩ := node_of prod (by decide)
   have expr0 : ks.find? (·.prod == "expr") = some (move.written e) := by
