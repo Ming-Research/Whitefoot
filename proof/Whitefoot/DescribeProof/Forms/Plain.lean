@@ -231,8 +231,8 @@ theorem plain_phase {caller : String} {s : Tree} {phase : Nat} (group : stmtGrou
 and makes no object, and the statement is one of these. -/
 theorem plain_opening {caller : String} {s : Tree} (group : openingGroup prm sp src caller s = .plain) :
     (∀ e ∈ rowExprs s, callOf prm src e = none ∧ declaredCall? prm sp src caller e = none ∧
-      startedCall? prm src caller e = none ∧ instanceOf? prm src caller none e = none ∧
-      objectOf prm src e = none) ∧ propagated? s = none ∧
+      spawnOf prm src e = none ∧ objectOf prm src e = none ∧ instanceOf? prm src caller none e = none ∧
+      instanceOf? prm src caller (some "spawn") e = none) ∧ propagated? s = none ∧
       (s.prod ∈ ["loop_stmt", "invariant_stmt", "break_stmt", "continue_stmt", "expr_stmt", "give_stmt", "if_stmt",
           "set_stmt"] ∨
         (s.prod = "let_stmt" ∧ formOf s = none ∧ ∀ v, valueForm? s = some v → v.prod = "value_if")) := by
