@@ -3,7 +3,7 @@ import Fixtures.OwnershipCounterexamples
 /-!
 # Tests of references to a storage's measures [TYPE-2, REF-1, MSR-1]
 
-The reference is the draft: a measure is never the target of an assignment
+The reference is the specification: a measure is never the target of an assignment
 nor an argument at a parameter whose row writes it (TYPE-2, condition 3; the
 measures' section of WIN-1), a loop head's description retains every readonly
 restriction crossed at formation (REF-1), and a reference to a measure is read
@@ -74,10 +74,10 @@ def writesReads : Body T :=
 
 /-- Returns `old`, and reads `p`, or writes it. -/
 def updater (writes : Bool) : Body T :=
-  { params := [("old", "u64", .own), ("p", "u64", .ref)], result := some "u64",
+  { params := [("old", "u64", .own), ("p", "u64", .ref)], results := ["u64"],
     row := [if writes then rowWrites "p" else rowReads "p"],
     nodes := [nd [if writes then .assign (via "p") (.leaf (lit (u 9))) else .read (via "p"), .scopeExit []] [1],
-      nd [.ret (some (.leaf (bare (B "old")))) none] []] }
+      nd [.ret [.leaf (bare (B "old"))] none] []] }
 
 /-! ## Self-tail calls -/
 
@@ -90,7 +90,7 @@ def tail (first next : RPlace T) (writes : Bool := false) (named : Bool := false
       locals := [("w", "Ring<u64>", .own), ("x", "u64", .own)],
       nodes := [
         nd [ring, seven] [1],
-        nd [.call 1 [.own (lit (bool true)), .ref (B "w"), .ref first] (wr first) none false] [2],
+        nd [.call 1 [.own (lit (bool true)), .ref (B "w"), .ref first] (wr first) [] false] [2],
         nd [.scopeExit [["w", "x"]]] [3],
         nd [retStatus 0] []] },
     { params := [("more", "bool", .own), ("p", "Ring<u64>", .ref), ("q", "u64", .ref)],
@@ -98,12 +98,11 @@ def tail (first next : RPlace T) (writes : Bool := false) (named : Bool := false
       row := [rowReads "p", if writes then rowWrites "q" else rowReads "q"],
       nodes := [
         nd (if writes then [.assign (via "q") (.leaf (lit (u 1))), .scopeExit []] else [.read (via "q")]) [1],
-        nd [.branch (B "more")] [2, 5],
+        nd [.branch (B "more")] [2, 4],
         nd (if named then [.formRef "r" next] else []) [3],
         nd [.call 1 [.own (lit (bool false)), .ref (via "p"), .ref (if named then via "r" else next)]
-          (wr next) none true, exit] [4],
-        nd [.transfer 1 3] [],
-        nd [exit] [6],
+          (wr next) [] true, exit] [],
+        nd [exit] [5],
         nd [retUnit] []] }] }
 
 def belowP : RPlace T := via "p" [.measure Layout.len]
@@ -117,9 +116,9 @@ def belowP : RPlace T := via "p" [.measure Layout.len]
 /-! ## Calls and updates -/
 
 #eval expectCovered "a measure at the parameter that is read, an ordinary place at the one that is written"
-  (mainOf "Slots<u64>" window [[.call 1 [.ref (B "x"), .ref length] [B "x"] none false]] [writesReads])
+  (mainOf "Slots<u64>" window [[.call 1 [.ref (B "x"), .ref length] [B "x"] [] false]] [writesReads])
 #eval expectWritten "a measure at the parameter that is written, an ordinary place at the one that is read" 1
-  (mainOf "Slots<u64>" window [[.call 1 [.ref length, .ref (B "x")] [length] none false]] [writesReads])
+  (mainOf "Slots<u64>" window [[.call 1 [.ref length, .ref (B "x")] [length] [] false]] [writesReads])
 #eval expectCovered "an update of a local that reads a measure"
   (mainOf "Slots<u64>" window [[.formRef "r" length], [.update (B "x") 1 [.ref (via "r")] []], [readR]] [updater false])
 #eval expectCovered "an update of an element that reads the length of its window"
@@ -132,7 +131,7 @@ def belowP : RPlace T := via "p" [.measure Layout.len]
 
 #eval expectCovered "an alias of a measure reference, read by a callee"
   (mainOf "Slots<u64>" window [[.formRef "s" length], [.formRef "r" (via "s")], [.formRef "s" (B "x")],
-    [.call 1 [.ref (via "r")] [] none false], [.assign (via "s") (.leaf (lit (u 3))), .scopeExit []]] [reader])
+    [.call 1 [.ref (via "r")] [] [] false], [.assign (via "s") (.leaf (lit (u 3))), .scopeExit []]] [reader])
 #eval expectWritten "a write through an alias of a measure reference" 3
   (mainOf "Slots<u64>" window [[.formRef "s" capacity], [.formRef "r" (via "s")], [writeR]])
 #eval expectWritten "an exchange whose first operand is a measure reference" 2
@@ -153,14 +152,14 @@ def belowP : RPlace T := via "p" [.measure Layout.len]
 /-- `f(&w)`, where `f` writes its parameter: it holds `r = &p^.len` across an
 end take, reads it, passes it to a reader and then runs `last`. -/
 def takesBelow (last : Ev T) : Lowered :=
-  mainOf "Ring<u64>" ring [[.call 1 [.ref (B "w")] [B "w"] none false]]
+  mainOf "Ring<u64>" ring [[.call 1 [.ref (B "w")] [B "w"] [] false]]
     [{ params := [("p", "Ring<u64>", .ref)], locals := [("r", "u64", .ref), ("t", "u64", .own)],
        row := [rowWrites "p"],
        nodes := [
          nd [.formRef "r" belowP] [1],
          nd [.pop (via "p") "t"] [2],
          nd [readR] [3],
-         nd [.call 2 [.ref (via "r")] [] none false] [4],
+         nd [.call 2 [.ref (via "r")] [] [] false] [4],
          nd [last] [5],
          nd [.scopeExit [["r", "t"]]] [6],
          nd [retUnit] []] }, reader]
@@ -201,7 +200,7 @@ def choiceFacts : List (Nat × Query T) := [(0, .variant (B "b") 0)]
 def ofConstant : Lowered :=
   { prog := [{ consts := [("K", "Array<u64>")], locals := [("r", "u64", .ref)],
                nodes := [nd [.formRef "r" ⟨.constant "K", [.measure Layout.len]⟩] [1], nd [readR] [2],
-                 nd [.call 1 [.ref (via "r")] [] none false] [3], nd [.scopeExit [["r"]]] [4],
+                 nd [.call 1 [.ref (via "r")] [] [] false] [3], nd [.scopeExit [["r"]]] [4],
                  nd [retStatus 0] []] }, reader],
     consts := [("K", full [u 1, u 2])] }
 
@@ -224,7 +223,7 @@ def ofState (e : Ev T) : Lowered :=
         nd [.scopeExit [["h", "r", "t"]]] [9],
         nd [retStatus 0] []] }, reader] }
 
-#eval expectCovered "a shared object's window" (ofState (.call 1 [.ref (via "r")] [] none false))
+#eval expectCovered "a shared object's window" (ofState (.call 1 [.ref (via "r")] [] [] false))
 #eval expectWritten "a write, the storage a shared object's window" 3 (ofState writeR)
 
 /-! ## Loops -/
@@ -254,7 +253,7 @@ def element : RPlace T := slot "Ring<u64>"
 #eval expectCovered "an element, then a measure in the loop, read" (looped element [.formRef "r" length] readR)
 #eval expectCovered "a measure, then an element in the loop, read" (looped length [.formRef "r" element] readR)
 #eval expectCovered "a loop's description passed to a reader"
-  (looped length [.formRef "r" head] (.call 1 [.ref (via "r")] [] none false))
+  (looped length [.formRef "r" head] (.call 1 [.ref (via "r")] [] [] false))
 #eval expectWritten "an element, then a measure in the loop, written" 6 (looped element [.formRef "r" length] writeR)
 #eval expectWritten "a measure, then an element in the loop, written" 6 (looped length [.formRef "r" element] writeR)
 #eval expectWritten "a write in the loop before the measure is bound for the next round" 4
@@ -276,7 +275,7 @@ def element : RPlace T := slot "Ring<u64>"
 
 /-- `f(&w, q)`: `r = &q^`, a loop that binds `r = &p^.head`, then `r^` read. -/
 def loopedParam (q : RPlace T) : Lowered :=
-  mainOf "Ring<u64>" ring [[.call 1 [.ref (B "w"), .ref q] [] none false]]
+  mainOf "Ring<u64>" ring [[.call 1 [.ref (B "w"), .ref q] [] [] false]]
     [{ params := [("p", "Ring<u64>", .ref), ("q", "u64", .ref)], locals := [("r", "u64", .ref), ("more", "bool", .own)],
        row := [rowReads "p", rowReads "q"],
        nodes := [

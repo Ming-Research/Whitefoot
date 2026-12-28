@@ -273,14 +273,6 @@ theorem Own.kid (R : Root t) (h : Own t x) (hy : y ∈ x.kids) (is : y.prod ∈ 
 theorem Own.self (live : Listed.erased true t.prod = false) : Own t t :=
   Listed.own_near (Listed.own_self (n := 0) live) (by omega)
 
-theorem node_of {q : String} (is : x.prod = q) (some_ : q ≠ "") : ∃ ks, x = .node q ks := by
-  cases x with
-  | leaf _ => exact absurd is.symm some_
-  | node p ks =>
-    have is : p = q := is
-    rw [is]
-    exact ⟨ks, rfl⟩
-
 /-! ## The expressions a row evaluates -/
 
 /-- The nodes of an expression are the statement's own, and the operands of an
@@ -438,8 +430,11 @@ theorem operands_own (R : Root t) {e : Tree} (S : Sourced t e) : ∀ a ∈ opera
 /-! ## The atoms the first row evaluates -/
 
 /-- An atom whose value, as the first row reads it, the reading types with the
-statement. -/
-def Reads (t a : Tree) : Prop := (∃ ks, a = .node "atom" ks) ∧ atomExpr (heldAtom a) ∈ typedTrees t
+statement. Retain the source node too: a moved part is evaluated as
+a read of the place, even when a destructuring writes no atom. -/
+def Reads (t a : Tree) : Prop :=
+  (∃ ks, a = .node "atom" ks) ∧ atomExpr (heldAtom a) ∈ typedTrees t ∧
+    (Own t (heldAtom a) ∨ ∃ p, heldAtom a = .node "atom" [p] ∧ Own t p ∧ p.prod = "place")
 
 /-- An operand such that it and each offset of a place it borrows are atoms the
 reading types with the statement. -/
@@ -462,7 +457,7 @@ theorem own_reads (R : Root t) {ks : List Tree} (h : Own t (.node "atom" ks)) : 
   cases hm : (movedPart? (.node "atom" ks)).isSome with
   | false =>
     rw [ite_eq_right (by decide)]
-    exact Listed.trees_atom h (.inl rfl)
+    exact ⟨Listed.trees_atom h (.inl rfl), .inl h⟩
   | true =>
     rw [ite_eq_left rfl]
     obtain ⟨w, q, x, steps, hk⟩ := moved_shape hm
@@ -470,7 +465,7 @@ theorem own_reads (R : Root t) {ks : List Tree} (h : Own t (.node "atom" ks)) : 
     subst hk
     obtain ⟨own, is⟩ := List.mem_filter.1 (atom_place (R.derived.imp fun _ h => h.fit) R.small h
       (List.mem_cons_of_mem _ List.mem_cons_self) rfl)
-    exact Listed.trees_place own (eq_of_beq is)
+    exact ⟨Listed.trees_place own (eq_of_beq is), .inr ⟨_, rfl, own, eq_of_beq is⟩⟩
 
 theorem own_operand (R : Root t) {a : Tree} (h : Own t a) (is : a.prod = "atom") : Operand t a := by
   obtain ⟨ak, rfl⟩ := node_of is (by decide)
@@ -497,7 +492,7 @@ theorem taken_operand {k : Tree} {w : Tok} (h : Own t k) (is : k.prod = "place")
   refine ⟨⟨⟨_, rfl⟩, ?_⟩, fun _ _ _ hk => by cases hk⟩
   unfold heldAtom
   rw [moved, ite_eq_left rfl]
-  exact Listed.trees_place h is
+  exact ⟨Listed.trees_place h is, .inr ⟨k, rfl, h, is⟩⟩
 
 /-! ## The held values -/
 
@@ -850,7 +845,7 @@ theorem held_read (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) (
       cases hm
   have all := held_reads (body_derived reads hf) hs hm
   have typed : ∀ x ∈ m.held, (pos, atomExpr (heldAtom x.2)) ∈ typedExprs f := fun x hx =>
-    Listed.typed_at here hs (all x hx).2.2
+    Listed.typed_at here hs (all x hx).2.2.1
   refine ⟨fun x hx => ⟨(all x hx).1, (all x hx).2.1⟩, typed, fun x a held mem => ?_⟩
   have hx : (x, a) ∈ m.held := StateProof.mem_of_lookup _ held
   have is : heldAtom a = if (movedPart? a).isSome then Tree.node a.prod (a.kids.drop 1) else a := rfl

@@ -56,11 +56,11 @@ namespace Kernel
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- The decidable premises of `RealizesProgram` that judge the program
-alone, with `entryTakesNothing`. -/
+alone, with `entryReturnsOne`. -/
 def staticPremises (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
   accepted tc pr prog && programFormed tc pr prog && programArgsApart tc pr prog && callsTyped tc prog &&
     tailArgsFromParams tc pr prog && rowsCover tc pr prog && writesFromRows prog && refArgsApart tc pr prog &&
-    namesFormed prog && entryTakesNothing prog
+    namesFormed prog && entryReturnsOne prog
 
 /-- `nodeAt?` with the states on entry to a function's nodes read from
 `ins` in place of the analysis: where `ins` gives the analysis's states
@@ -80,7 +80,7 @@ gives its point (`stepRealizes`, with the states on entry read from `ins`)
 and, where it joins every strand the frame started, joins none a binding
 statement started (`joinsTakeUnboundStarts`), under the valuation `v`. -/
 def frameRealizedB (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat → Nat → Query Ty → Bool)
-    (nodeOf : P → Option (Nat × Nat)) (v : Valuation) (ins : Nat → Body Ty → List (Option (AState Ty)))
+    (nodeOf : NodeMap P Ty) (v : Valuation) (ins : Nat → Body Ty → List (Option (AState Ty)))
     (m : Machine P) (st : Strand P) (f : Frame P) : Bool :=
   match nodeOf f.point with
   | some (fn, j) =>
@@ -94,7 +94,7 @@ frame of the strand names state (`rowOutsideState`) and leaves the state its
 statement has open whole (`rowStateFit`), with the states on entry read from
 `ins`: the facts of `MachineFacts` a row shows. -/
 def frameFactsB (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat → Nat → Query Ty → Bool)
-    (nodeOf : P → Option (Nat × Nat)) (ins : Nat → Body Ty → List (Option (AState Ty)))
+    (nodeOf : NodeMap P Ty) (ins : Nat → Body Ty → List (Option (AState Ty)))
     (m : Machine P) (st : Strand P) (f : Frame P) : Bool :=
   match nodeOf f.point with
   | some (fn, j) =>
@@ -109,7 +109,7 @@ can be evaluated and when a close is about to receive them, and that the object
 of a begin has a record. It needs no
 contents to begin waiting. The types a begin names are judged against the
 creations on the walked path (`beginsTyped`). -/
-def strandStatesB (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
+def strandStatesB (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (m : Machine P) (st : Strand P) : Bool :=
   guardStateFit tc prog nodeOf m st && deliveredStateFit tc prog nodeOf m st &&
     match beginCapture c m st with
@@ -119,7 +119,7 @@ def strandStatesB (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : P
 /-- Realization at running frames, and what a machine passed owes of the
 shared states there and at all guard attempts (`MachineFacts`). -/
 def strandRealizedB (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat → Nat → Query Ty → Bool)
-    (nodeOf : P → Option (Nat × Nat)) (v : Valuation) (ins : Nat → Body Ty → List (Option (AState Ty)))
+    (nodeOf : NodeMap P Ty) (v : Valuation) (ins : Nat → Body Ty → List (Option (AState Ty)))
     (m : Machine P) (st : Strand P) : Bool :=
   strandStatesB c tc prog nodeOf m st &&
     match st.pending, st.mode, st.frames with
@@ -130,7 +130,7 @@ def strandRealizedB (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat
 node under the valuation `v`, with the states on entry read from `ins`, and
 the shared states are as `strandRealizedB` asks; a machine whose execution has ended runs none. -/
 def realizedAt (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat → Nat → Query Ty → Bool)
-    (nodeOf : P → Option (Nat × Nat)) (v : Valuation) (ins : Nat → Body Ty → List (Option (AState Ty)))
+    (nodeOf : NodeMap P Ty) (v : Valuation) (ins : Nat → Body Ty → List (Option (AState Ty)))
     (m : Machine P) : Bool :=
   m.ended.isSome || m.strands.all fun st => strandRealizedB c tc prog pr nodeOf v ins m st
 
@@ -141,14 +141,14 @@ create one object, by its origin and count, at two types. So a walk carries
 the creations its path ran, and judges each begin against those alone. -/
 
 /-- The node at a frame's point. -/
-def nodeAtFrame (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat)) (f : Frame P) : Option (Node Ty) :=
+def nodeAtFrame (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) (f : Frame P) : Option (Node Ty) :=
   match nodeOf f.point with
   | some (fn, j) => (prog[fn]?).bind fun b => b.nodes[j]?
   | none => none
 
 /-- The object a strand's next step creates, with the type its node's sharing
 names, if its running frame's row ends with a creation. -/
-def strandCreation (c : C) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat)) (m : Machine P)
+def strandCreation (c : C) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) (m : Machine P)
     (st : Strand P) : Option (ObjId × Ty) :=
   match st.pending, st.mode, st.frames with
   | [], .run, f :: _ =>
@@ -167,7 +167,7 @@ structure Created (Ty : Type) where
 
 /-- Whether each begin a strand's next step makes is on an object `made`
 holds and at every type `made` gives it (`beginAtType`). -/
-def beginsTyped (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
+def beginsTyped (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (made : List (ObjId × Ty)) (m : Machine P) : Bool :=
   m.strands.all fun st =>
     match beginCapture c m st with
@@ -176,15 +176,22 @@ def beginsTyped (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : P �
       made.any (·.1 == o) && made.all fun x => x.1 != o || beginAtType tc prog nodeOf st.frames f after o x.2
 
 /-- The carried value at the next machine of a path. -/
-def Created.next (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
+def Created.next (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (a : Created Ty) (m : Machine P) : Created Ty :=
   let made := (m.strands.filterMap (strandCreation c prog nodeOf m)).filter (!a.made.contains ·) ++ a.made
   { made, ok := a.ok && beginsTyped c tc prog nodeOf made m }
 
-/-- The carried value at the machine an execution starts with. -/
-def Created.start (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat)) :
+/-- The objects that exist before the entry starts, each with the type
+`nodeOf` gives its state. -/
+def startCreations (c : C) (nodeOf : NodeMap P Ty) : List (ObjId × Ty) :=
+  (List.range (Code.entryStart (P := P) c).objects.length).filterMap fun i =>
+    (nodeOf.object i).map fun t => (([], i), t)
+
+/-- The carried value at the machine an execution starts with. It holds the
+objects that exist there. -/
+def Created.start (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) :
     Created Ty :=
-  Created.next c tc prog nodeOf {} (Machine.start c : Machine P)
+  Created.next c tc prog nodeOf { made := startCreations c nodeOf } (Machine.start c : Machine P)
 
 /-- Whether no reference variable the analysis holds valid on entry to a
 node is one the loop whose head the node is may rebind (`reboundAt`): then a
@@ -204,7 +211,7 @@ def noReboundHolders (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool
 
 variable {α : Type}
 variable {c : C} {tc : TypeCells Ty} {prog : OwnProgram Ty} {pr : Nat → Nat → Query Ty → Bool}
-  {nodeOf : P → Option (Nat × Nat)} {v : Valuation}
+  {nodeOf : NodeMap P Ty} {v : Valuation}
 
 /-- Where `ins` gives the analysis's states, `nodeAtIns` is `nodeAt?`. -/
 theorem nodeAtIns_eq {ins : Nat → Body Ty → List (Option (AState Ty))}
@@ -369,7 +376,7 @@ theorem hostValuesFit_of_walk {node : Machine P → Bool} {carry : α → Machin
 passing the walk's test, supply the covering comparisons of the positive
 answers at its running frames. An empty oracle has none to supply. -/
 def answersGroundedAt (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat → Nat → Query Ty → Bool)
-    (nodeOf : P → Option (Nat × Nat)) (v : Valuation) (m : Machine P) : Prop :=
+    (nodeOf : NodeMap P Ty) (v : Valuation) (m : Machine P) : Prop :=
   ∀ env s st f, RunningFrame c env m s st f → ∀ fn j, nodeOf f.point = some (fn, j) →
     ∀ p q, pr fn j (.apart p q) = true → ∃ b, prog[fn]? = some b ∧
       apartGround tc (pr fn j) b v m.store f.act p q = true
@@ -429,10 +436,17 @@ theorem Created.next_creation {a : Created Ty} {m : Machine P} {st : Strand P} {
   · refine List.mem_append_left _ (List.mem_filter.mpr ⟨List.mem_filterMap.mpr ⟨st, mem, h⟩, ?_⟩)
     simpa using old
 
+omit [DecidableEq Ty] in
+theorem startCreations_mem {i : Nat} {x : StartObject} {t : Ty}
+    (found : (Code.entryStart (P := P) c).objects[i]? = some x) (typed : nodeOf.object i = some t) :
+    ((([], i) : ObjId), t) ∈ startCreations c nodeOf := by
+  obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp found
+  exact List.mem_filterMap.mpr ⟨i, List.mem_range.mpr lt, by simp [typed]⟩
+
 /-- What the value carried to a machine satisfies there: it holds the
 creations the machine's next steps run, and where it is still true, each
 begin the machine's next steps make is at the types it holds. -/
-def Created.At (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
+def Created.At (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (a : Created Ty) (m : Machine P) : Prop :=
   (∀ st ∈ m.strands, ∀ x, strandCreation c prog nodeOf m st = some x → x ∈ a.made) ∧
     (a.ok = true → beginsTyped c tc prog nodeOf a.made m = true)
@@ -473,51 +487,69 @@ theorem strandCreation_of_row {m : Machine P} {st : Strand P} {f : Frame P} {res
 
 /-- A walk that carries the creations of its path and checks at each end that
 its begins were typed gives, under every environment, that a begin is at each
-type its object was created with on some path to it. The path the creation ran
-on is one the walk took, so the value carried along it holds the creation. -/
+type its object was created with on some path to it, or that the object had
+before the entry started. The path the creation ran on is one the walk took,
+so the value carried along it holds the creation; it holds the objects of the
+start from the first machine on. -/
 theorem begin_typed_of_walk {node : Machine P → Bool} {leaf : Created Ty → Machine P → Bool} {n : Nat}
     (hw : walk c ({} : Env).unordered node (Created.next c tc prog nodeOf) leaf n
       (Created.start c tc prog nodeOf) (Machine.start c) = true)
     (hfree : ∀ x, node x = true → envFree c x = true)
-    (hok : ∀ a x, leaf a x = true → a.ok = true) {env : Env} {m : Machine P} (live : m.ended = none)
+    (hok : ∀ a x, leaf a x = true → a.ok = true) {env : Env} {m : Machine P}
+    (reached : Reaches c env (Machine.start c) m) (live : m.ended = none)
     {o : ObjId} {t : Ty} (created : CreatedAs c env prog nodeOf m o t) {st : Strand P} (mem : st ∈ m.strands)
     {f : Frame P} {after : Store} (beginAt : beginCapture c m st = some (f, after, o)) :
     beginAtType tc prog nodeOf st.frames f after o t = true := by
-  obtain ⟨before, next, s, z, g, store, es, k, w, value, d, p, fn, j, b, nd, x, src, run, row, point, body,
-    atNode, share, rfl, stepped, onward⟩ := created
-  obtain ⟨reach, beforeLive, found, pending, mode, rest, frames⟩ := run
-  -- The path to the creation, its step and the path on are the walk's.
-  have walked : Reaches c ({} : Env).unordered (Machine.start c) before := by
-    rcases reaches_empty hw hfree (reaches_unordered reach) with here | ⟨_, _, ended⟩
-    · exact here
-    · have := (terminate_shape ended).1
-      rw [beforeLive] at this
-      cases this
-  obtain ⟨w₁, p₁⟩ := reaches_iff_path.mp walked
-  have free := hfree before (walk_reaches hw walked)
-  have step : stepAt c ({} : Env).unordered before (.strand s) = some next :=
-    stepBy_empty (readsEnv_free free s) (openOrdersAllowEveryStep _ _ c env before next (.strand s) stepped)
-  have p₂ := Confluence.Path.append p₁ (Confluence.Path.cons _ _ _ _ _ step (Confluence.Path.nil _))
-  obtain ⟨w₂, on⟩ := reaches_iff_path.mp (reaches_unordered onward)
-  have p₃ : Confluence.Path (stepAt c ({} : Env).unordered) (Machine.start c) ((w₁ ++ [.strand s]) ++ w₂) m := by
-    rcases path_empty hw hfree p₂ on with here | ⟨_, _, _, _, ended⟩
-    · exact here
-    · have := (terminate_shape ended).1
-      rw [live] at this
-      cases this
-  have p₄ : Confluence.Path (stepAt c ({} : Env).unordered) before ([.strand s] ++ w₂) m := by
-    rw [List.append_assoc] at p₃
-    obtain ⟨y, left, right⟩ := Confluence.Path.split _ _ _ _ p₃
-    rwa [path_unique p₁ left]
-  rw [List.append_assoc] at p₃
-  -- The value at `before` holds the creation, and the one at `m` keeps it.
   have start : (Created.start c tc prog nodeOf).At c tc prog nodeOf (Machine.start c : Machine P) :=
     Created.at_next _ _
-  have made := ((Created.along (tc := tc) (nodeOf := nodeOf) (prog := prog) p₁ _).2.2 start).1 z
-    (List.mem_of_find?_eq_some found) _
-    (strandCreation_of_row pending mode frames row point body atNode share)
-  have kept := (Created.along (tc := tc) (nodeOf := nodeOf) (prog := prog) p₄ _).1 _ made
-  rw [← carryAlong_append p₁] at kept
+  -- The value the walk carries to `m` holds the object at its type.
+  obtain ⟨along, p₃, kept⟩ : ∃ w, Confluence.Path (stepAt c ({} : Env).unordered) (Machine.start c) w m ∧
+      (o, t) ∈ (carryAlong c ({} : Env).unordered (Created.next c tc prog nodeOf) (Created.start c tc prog nodeOf)
+        (Machine.start c) w).made := by
+    rcases created with ⟨i, x, rfl, found, typed⟩ | ⟨before, next, s, z, g, store, es, k, w, value, d, p, fn, j,
+      b, nd, x, src, run, row, point, body, atNode, share, rfl, stepped, onward⟩
+    · have walked : Reaches c ({} : Env).unordered (Machine.start c) m := by
+        rcases reaches_empty hw hfree (reaches_unordered reached) with here | ⟨_, _, ended⟩
+        · exact here
+        · have := (terminate_shape ended).1
+          rw [live] at this
+          cases this
+      obtain ⟨w, path⟩ := reaches_iff_path.mp walked
+      exact ⟨w, path, (Created.along (tc := tc) (nodeOf := nodeOf) (prog := prog) path _).1 _
+        (Created.next_made (startCreations_mem found typed))⟩
+    · obtain ⟨reach, beforeLive, found, pending, mode, rest, frames⟩ := run
+      -- The path to the creation, its step and the path on are the walk's.
+      have walked : Reaches c ({} : Env).unordered (Machine.start c) before := by
+        rcases reaches_empty hw hfree (reaches_unordered reach) with here | ⟨_, _, ended⟩
+        · exact here
+        · have := (terminate_shape ended).1
+          rw [beforeLive] at this
+          cases this
+      obtain ⟨w₁, p₁⟩ := reaches_iff_path.mp walked
+      have free := hfree before (walk_reaches hw walked)
+      have step : stepAt c ({} : Env).unordered before (.strand s) = some next :=
+        stepBy_empty (readsEnv_free free s) (openOrdersAllowEveryStep _ _ c env before next (.strand s) stepped)
+      have p₂ := Confluence.Path.append p₁ (Confluence.Path.cons _ _ _ _ _ step (Confluence.Path.nil _))
+      obtain ⟨w₂, on⟩ := reaches_iff_path.mp (reaches_unordered onward)
+      have p₃ : Confluence.Path (stepAt c ({} : Env).unordered) (Machine.start c)
+          ((w₁ ++ [.strand s]) ++ w₂) m := by
+        rcases path_empty hw hfree p₂ on with here | ⟨_, _, _, _, ended⟩
+        · exact here
+        · have := (terminate_shape ended).1
+          rw [live] at this
+          cases this
+      have p₄ : Confluence.Path (stepAt c ({} : Env).unordered) before ([.strand s] ++ w₂) m := by
+        rw [List.append_assoc] at p₃
+        obtain ⟨y, left, right⟩ := Confluence.Path.split _ _ _ _ p₃
+        rwa [path_unique p₁ left]
+      rw [List.append_assoc] at p₃
+      -- The value at `before` holds the creation, and the one at `m` keeps it.
+      have made := ((Created.along (tc := tc) (nodeOf := nodeOf) (prog := prog) p₁ _).2.2 start).1 z
+        (List.mem_of_find?_eq_some found) _
+        (strandCreation_of_row pending mode frames row point body atNode share)
+      have kept := (Created.along (tc := tc) (nodeOf := nodeOf) (prog := prog) p₄ _).1 _ made
+      rw [← carryAlong_append p₁] at kept
+      exact ⟨_, p₃, kept⟩
   -- An end the walk reaches from `m` says every begin on the way was typed.
   obtain ⟨last, further, final⟩ := walk_ends hw (reaches_iff_path.mpr ⟨_, p₃⟩)
   obtain ⟨w₃, p₅⟩ := reaches_iff_path.mp further
@@ -533,7 +565,7 @@ theorem begin_typed_of_walk {node : Machine P → Bool} {leaf : Created Ty → M
 /-- Whether the values environment `env` gives the row of `st`'s running frame
 are of their declared types' shapes (`controlValuesFit`). -/
 def strandValuesFit (c : C) (env : Env) (tc : TypeCells Ty) (prog : OwnProgram Ty)
-    (pr : Nat → Nat → Query Ty → Bool) (nodeOf : P → Option (Nat × Nat)) (v : Valuation) (m : Machine P)
+    (pr : Nat → Nat → Query Ty → Bool) (nodeOf : NodeMap P Ty) (v : Valuation) (m : Machine P)
     (st : Strand P) : Bool :=
   match st.pending, st.mode, st.frames with
   | [], .run, f :: _ =>
@@ -572,13 +604,14 @@ theorem hostValuesFit_of_tested {env : Env}
   exact fits
 
 /-- A code realizes its program under an environment where its program
-meets the decidable premises, its entry is node 0 of function 0, its
-creations carry their types' walks, its cells are lawful, no valid reference
+meets the decidable premises, its entry is node 0 of function 0 and receives
+what a caller establishes, its creations carry their types' walks, its cells are lawful, no valid reference
 variable is one a loop may rebind, every machine an execution reaches before
 its end passes `realizedAt` with grounded separation answers, and the values
 the environment gives fit. -/
 theorem realizes_of_tested {env : Env}
     (hstatic : staticPremises tc pr prog = true) (hentry : nodeOf (Code.entry c) = some (0, 0))
+    (hreceived : EntryRealized c tc prog nodeOf)
     (hcreate : CreationsWalkTheirType c env tc prog nodeOf) (hcells : LawfulCells tc)
     (hcap : noReboundHolders tc pr prog = true) {ins : Nat → Body Ty → List (Option (AState Ty))}
     (hins : ∀ fn b, prog[fn]? = some b → ins fn b = (analyzeBody tc (pr fn) b).pass.ins)
@@ -591,7 +624,7 @@ theorem realizes_of_tested {env : Env}
   unfold staticPremises at hstatic
   simp only [Bool.and_eq_true] at hstatic
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩ := hstatic
-  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, hentry, h10, ?_, ⟨hcreate, hvalues⟩,
+  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, hentry, ⟨hreceived, h10⟩, ?_, ⟨hcreate, hvalues⟩,
     capturesKept_const hcap, hcells⟩
   intro m s st f hrun
   obtain ⟨fn, j, hp, hstep, hjoin⟩ := realizedAt_running hins (tested m hrun.1 hrun.2.1) hrun
@@ -603,6 +636,7 @@ interleaving, none of whose steps reads the environment, tests what
 theorem realizes_of_walk {node : Machine P → Bool} {carry : α → Machine P → α}
     {leaf : α → Machine P → Bool} {n : Nat} {a : α}
     (hstatic : staticPremises tc pr prog = true) (hentry : nodeOf (Code.entry c) = some (0, 0))
+    (hreceived : EntryRealized c tc prog nodeOf)
     (hcreate : ∀ env, CreationsWalkTheirType c env tc prog nodeOf) (hcells : LawfulCells tc)
     (hcap : noReboundHolders tc pr prog = true) {ins : Nat → Body Ty → List (Option (AState Ty))}
     (hins : ∀ fn b, prog[fn]? = some b → ins fn b = (analyzeBody tc (pr fn) b).pass.ins)
@@ -613,7 +647,7 @@ theorem realizes_of_walk {node : Machine P → Bool} {carry : α → Machine P �
     (env : Env) : RealizesProgram c env tc pr prog nodeOf (fun _ _ => v) :=
   have at_ : ∀ m : Machine P, Reaches c env (Machine.start c) m → m.ended = none → node m = true :=
     fun _ reach live => walk_live_node hw (fun x h => (hnode x h).1) (reaches_unordered reach) live
-  realizes_of_tested hstatic hentry (hcreate env) hcells hcap hins
+  realizes_of_tested hstatic hentry hreceived (hcreate env) hcells hcap hins
     (fun m reach live => (hnode m (at_ m reach live)).2.2) (fun m reach live => hground m (at_ m reach live))
     (hostValuesFit_of_walk hw (fun x h => (hnode x h).1) env _)
 
@@ -624,6 +658,7 @@ environment, and the walk tests that what they read fits
 theorem realizes_of_walk_under {env : Env} {node : Machine P → Bool} {carry : α → Machine P → α}
     {leaf : α → Machine P → Bool} {n : Nat} {a : α}
     (hstatic : staticPremises tc pr prog = true) (hentry : nodeOf (Code.entry c) = some (0, 0))
+    (hreceived : EntryRealized c tc prog nodeOf)
     (hcreate : CreationsWalkTheirType c env tc prog nodeOf) (hcells : LawfulCells tc)
     (hcap : noReboundHolders tc pr prog = true) {ins : Nat → Body Ty → List (Option (AState Ty))}
     (hins : ∀ fn b, prog[fn]? = some b → ins fn b = (analyzeBody tc (pr fn) b).pass.ins)
@@ -632,7 +667,7 @@ theorem realizes_of_walk_under {env : Env} {node : Machine P → Bool} {carry : 
       (x.strands.all (strandValuesFit c env tc prog pr nodeOf v x)) = true)
     (hground : ∀ x, node x = true → answersGroundedAt c tc prog pr nodeOf v x) :
     RealizesProgram c env tc pr prog nodeOf (fun _ _ => v) :=
-  realizes_of_tested hstatic hentry hcreate hcells hcap hins
+  realizes_of_tested hstatic hentry hreceived hcreate hcells hcap hins
     (fun m reach _ => (hnode m (walk_reaches hw reach)).1) (fun m reach _ => hground m (walk_reaches hw reach))
     (hostValuesFit_of_tested fun m reach _ => (hnode m (walk_reaches hw reach)).2)
 
@@ -673,7 +708,7 @@ theorem machineFacts_of_walk {node : Machine P → Bool} {leaf : Created Ty → 
     ⟨fun live st mem => (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (states live st mem)).1).1,
       fun s st f fn j run point => (rows s st f fn j run point).2,
       fun live st mem => (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (states live st mem)).1).2⟩,
-    fun live st mem f after o beginAt => ⟨?_, fun t ht => begin_typed_of_walk hw hfree hok live ht mem beginAt⟩⟩
+    fun live st mem f after o beginAt => ⟨?_, fun t ht => begin_typed_of_walk hw hfree hok reach live ht mem beginAt⟩⟩
   have capture := (Bool.and_eq_true_iff.mp (states live st mem)).2
   rw [beginAt] at capture
   exact capture

@@ -11,7 +11,7 @@ judged each read in the state on entry to the node. The machine of the arrival
 is ready there, so what the judgment says holds at it (`stands_ready`), and so
 it held at the moment the way agrees with (`moment_back`, `before_stands`). The
 arrival at the relation's point has it from the moment (`shown_of_stands`), and
-what the reference refers to is of its type (`SelectsReferences`): the root is
+what the reference refers to is of its type (`TypesReferents`): the root is
 live (`root_live`).
 
 That the machine stands at the node the relation is listed at is `stands_at`:
@@ -24,7 +24,7 @@ namespace DescribeProof.RootsLive
 
 open ReadyArrivalsProof _root_.Kernel.DescribeProof.Formed
 
-variable {R : Reader} {src : SourceProgram} {env : Env}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 
 /-! ## The point the way ends at -/
 
@@ -40,9 +40,9 @@ theorem symStep_state {p q : SPt} {a b : ArrivalAt (R.setting src)} {before afte
 
 /-- Where what is left of a way begins at a point that goes on to `d`, that
 point has a state and the frame stands at `d`. -/
-theorem stands_at {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) {g : SourceFn}
+theorem stands_at {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) {g : SourceFn}
     (hg : g ∈ (R.source src).fns) {q : SPt} {d : SourcePt} (named : q.fn = g.name)
     (toward : Formed.Toward (R.params src) (R.stateParams src) (R.source src) g q d)
     {passes : SPt → ArrivalAt (R.setting src) → Prop} {b last : ArrivalAt (R.setting src)}
@@ -67,9 +67,9 @@ theorem stands_at {w : Witness R} {permits : HostPermits} (h : DescribePremises 
 /-- What chapter 7 judged a read by before the node's events, at the moment the
 way to the arrival agrees with, the bindings of `ends` that the state `S` has no
 more ended: the binding is declared as the read takes it, and stands. -/
-theorem before_stands {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
+theorem before_stands {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
     (arrives : Reader.Arrives (m :: prior) s f) {t : MomentView} {ends : List Root}
     (moment : R.Moment src m prior s f t ends) (S : State (R.setting src)) {p : RPlace R.BodyTy} {mode : BindMode}
     {x : String} (listed : ReadBefore (R.bodies src) (w.nodeOf f.point) p (some mode)) (root : p.root = .binding x) :
@@ -79,26 +79,26 @@ theorem before_stands {w : Witness R} {permits : HostPermits} (h : DescribePremi
       ∀ held, t.store.root? (.binding f.readAct x) = some held → held.counted := by
   obtain ⟨i, j, b, node, point, body, here, mem, declared⟩ := listed
   have reach := newest_reached ex
-  obtain ⟨st, running⟩ : ∃ st, RunningFrame (R.code src) env m s st f := by
+  obtain ⟨st, running⟩ : ∃ st, RunningFrame (R.started src start received) env m s st f := by
     obtain ⟨live, st, found, _, pend, mode, rest⟩ := ready
     exact ⟨st, reach, live, found, pend, mode, rest⟩
   obtain ⟨_, run⟩ := Others.owned_reached h free reach
   obtain ⟨fn, k, b', a, node', point', body', state, here'⟩ :=
-    stateAt_running (R := w.realized src env) (codeRealizes h.accepts h.ownership free) running
+    stateAt_running (R := w.realized src env start received) (codeRealizes h.accepts h.ownership free) running
   have same : some (i, j) = some (fn, k) := point.symm.trans point'
   cases same
   obtain rfl : b = b' := Option.some.inj (body.symm.trans body')
   obtain rfl : node = node' := Option.some.inj (here.symm.trans here')
   have at_ : nodeAt? (R.cells src) (R.bodies src) (R.answers src) i j =
       some (ctxAt (R.cells src) (R.answers src i) b j, a, node) := by
-    have ins := Realized.ins_of_stateAt (R := w.realized src env) body' state
+    have ins := Realized.ins_of_stateAt (R := w.realized src env start received) body' state
     change (analyzeBody (R.cells src) (R.answers src i) b).pass.ins[j]? = some (some a) at ins
     simp [nodeAt?, body, ins, here, ctxAt]
   have clean := clause_not_rejected h.accepts.ownership at_ mem
   have before := usable_before (usable_of_clean clean root declared)
   have usable : Usable b a x := before
   have read : f.readAct = f.act := Others.read_ready h free reach ready
-  have stands := stands_ready (R := w.realized src env) run running point' body' state usable
+  have stands := stands_ready (R := w.realized src env start received) run running point' body' state usable
   rw [← read] at stands
   have back := moment_back h free ex ready arrives moment S x
   refine ⟨b, declared mode rfl x root, ?_⟩
@@ -127,9 +127,9 @@ theorem before_stands {w : Witness R} {permits : HostPermits} (h : DescribePremi
 the state they give is well formed and covers the arrival, and each reference
 root whose places are known there refers to values of its type where its binding
 is valid. -/
-theorem acts_cover {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
+theorem acts_cover {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (selects : SelectsReferences R src env m prior) {s : StrandId} {act : ActId} {p : SPt}
+    (typed : TypesReferents R src env start m prior) {s : StrandId} {act : ActId} {p : SPt}
     {st : State (R.setting src)} {acts : List (Act (R.setting src))} {a a' : ArrivalAt (R.setting src)}
     {inputs out : SValuation → Prop} (traced : R.Traced src s act (m :: prior) p a inputs)
     (state : R.stateAt src p = some st) (transfer : (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src))
@@ -143,9 +143,9 @@ theorem acts_cover {w : Witness R} {permits : HostPermits} (h : DescribePremises
   have whole : acts = acts ++ [] := (List.append_nil _).symm
   obtain ⟨wf, _, v, admits, covers⟩ := transfer_covers covered R src h.accepts h.reads h.laws h.sound (post := [])
     (by rw [← whole]; exact transfer) state (traced_run traced) taken
-  refine ⟨wf, v, covers, fun root ver q held ty rty mem place valid content typed ref known => ?_⟩
-  exact ((selects s act p a inputs ⟨a, traced, .inl rfl⟩ st acts acts [] transfer state whole a' out taken v admits
-    covers).2 root ver q held ty rty mem place valid content typed ref known).2
+  refine ⟨wf, v, covers, fun root ver q held ty rty mem place valid content is ref known => ?_⟩
+  exact typed s act p a inputs ⟨a, traced, .inl rfl⟩ st acts acts [] transfer state whole a' out taken v admits
+    covers root ver q held ty rty mem place valid content is ref known
 
 /-- A root whose binding stands at the moment a way agrees with is live at the
 arrival on the way. `T` is the state the root is read in, and `S` the state at

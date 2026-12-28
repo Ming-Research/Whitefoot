@@ -7,10 +7,10 @@ import Whitefoot.StateRows
 `Fixtures/Calls.lean` gives single rows with the answer each has. Here every
 row of one entry and of two over the paths of a type, and every row of three in
 canonical order, is judged twice: by `eff1Check` over part L3's types, and by a
-reading of EFF-1's conditions 1 to 8 (`spec/next/kernel-spec.md`) that sees a
+reading of EFF-1's conditions 1 to 8 (`spec/kernel-spec.md`) that sees a
 path as the words that write it and takes from a table which paths a type
 supplies and which places are windows [WIN-1, MSR-1, REF-4]. So a row refused
-though the draft accepts it is found, as one accepted though the draft refuses
+though the specification accepts it is found, as one accepted though the specification refuses
 it, and the entry, the condition and what the condition names are compared.
 
 The second part compares `writtenAs` with the equality of paths, for each path
@@ -64,7 +64,7 @@ def shapes : List Shape := [
   { name := "Box<Segments<u8>>", ty := box segmentsU8, fields := ["inner"], windows := [],
     supplied := [[], ["inner"], ["inner", "len"]], unsupplied := [["inner", "cap"]] }]
 
-/-! ## The draft's conditions on words -/
+/-! ## The specification's conditions on words -/
 
 abbrev Row := List (Cat × Words)
 
@@ -102,7 +102,7 @@ def lengthOwed (row : Row) (p : Words) : Option Nat :=
     (["filled", "last", "next", "free", "pages[k]"].contains (p.getD k "")) &&
       !row.any fun o => word o.2 == p.take k ++ ["len"] || o.2.isPrefixOf (p.take k)
 
-def draft (s : Shape) (row : Row) : Answer :=
+def specified (s : Shape) (row : Row) : Answer :=
   let at_ := row.zipIdx
   (at_.findSome? fun (e, i) => (formed s (row.take i) e).map (i, ·)).or
     ((at_.findSome? fun (e, i) => (at_.find? fun (o, j) => i != j && covers o e).map fun (_, j) => (i, 7, j)).or
@@ -161,8 +161,8 @@ def written (row : Row) : String :=
 /-- The rows of a type the two judge differently. -/
 def differing (s : Shape) : List String :=
   (rows s).filterMap fun row =>
-    if model s row == draft s row then none
-    else some s!"{written row} over {s.name}: {model s row}, by the draft {draft s row}"
+    if model s row == specified s row then none
+    else some s!"{written row} over {s.name}: {model s row}, by the specification {specified s row}"
 
 def report (bad : List String) : IO Unit :=
   unless bad.isEmpty do throw (IO.userError (s!"{bad.length} differ:\n" ++ "\n".intercalate (bad.take 40)))
@@ -171,9 +171,9 @@ def report (bad : List String) : IO Unit :=
 
 -- The rows reach every condition compared, and rows accepted with a part, a
 -- page and a written length.
-#guard [1, 3, 5, 6, 7, 8].all fun c => shapes.any fun s => (rows s).any fun r => (draft s r).any (·.2.1 == c)
+#guard [1, 3, 5, 6, 7, 8].all fun c => shapes.any fun s => (rows s).any fun r => (specified s r).any (·.2.1 == c)
 #guard ["last", "pages[k]", "len"].all fun t => shapes.any fun s => (rows s).any fun r =>
-  draft s r == none && r.any fun e => e.1 == .writes && e.2.contains t
+  specified s r == none && r.any fun e => e.1 == .writes && e.2.contains t
 
 -- A field that only shares a spelling with a part or a measure is a field.
 #guard eff1Check [refP "w"] [ent .writes "w" [.field "cap"], ent .writes "w" [.field "next"]] == none

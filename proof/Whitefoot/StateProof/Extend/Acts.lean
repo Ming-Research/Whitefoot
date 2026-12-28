@@ -394,7 +394,7 @@ theorem readMeasured_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name ro
           dsimp only
           split
           · exact alias_wf w name _
-          · refine addNode_wf w fun _ => hn.node (fun y hy => ?_) ?_
+          · refine addVal_wf w fun _ => hn.node (fun y hy => ?_) ?_
             · have hy' : y ∈ ver :: (path.canonical st.canon).subscripts := hy
               rcases List.mem_cons.1 hy' with hy' | hy'
               · rw [hy']
@@ -413,7 +413,7 @@ theorem readMeasured_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name ro
               have := has_of_isVal (projectionOf_isVal w hc)
               rw [w.canon this]
               exact this
-            refine addNode_wf w fun _ => hn.node (fun y hy => ?_) rfl
+            refine addVal_wf w fun _ => hn.node (fun y hy => ?_) rfl
             have hy' : y ∈ ver :: (st.rangeSource root ref).ref :: ((st.rangeSource root ref).projection.toList ++
                 (path.canonical st.canon).subscripts) := hy
             rcases List.mem_cons.1 hy' with hy' | hy'
@@ -519,7 +519,7 @@ theorem readMeasuredThrough_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {
     · next h =>
       split
       · exact alias_wf w name _
-      · exact addNode_wf w fun _ => refReadValue_node hl hn (refReads_ok hl w h)
+      · exact addVal_wf w fun _ => refReadValue_node hl hn (refReads_ok hl w h)
 
 /-! ## A row's application -/
 
@@ -578,7 +578,7 @@ theorem constRoot_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {k : String
         rw [h'] at h
         cases h
       · exact isVer_iff.2 ⟨_, .base, h', rfl⟩
-    exact h1.addsWF.trans (setRoot_wf h1.2 _ hv)
+    exact AddsWF.trans h1 (setRoot_wf h1.2 _ hv)
   · exact ⟨Adds.refl st, w⟩
 
 theorem constRead_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name k : String} (hfr : st.fresh name = true)
@@ -1208,7 +1208,7 @@ theorem perform_quiet (hl : StateLaws σ) {st : State σ} (w : WF st) (act : Act
   | form name root path ty extent =>
     simp only [Act.formedIn, Bool.and_eq_true] at hf
     refine formRef_wf hl w (fresh_name hf.1.1) hf.1.2 fun e he => ?_
-    have h := hf.2
+    have h := hf.2.1
     subst he
     exact termReads_ok h
   | formRange name len root path ty sel e =>

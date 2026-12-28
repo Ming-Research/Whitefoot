@@ -1,4 +1,4 @@
-import Whitefoot.OwnProofs.BindingEvents
+import Whitefoot.OwnProofs.EventAccesses
 
 /-!
 # A write of a place inside an event goes on (part L4)
@@ -91,7 +91,7 @@ theorem source_value {s : Src Ty} {vs : List (Option Held)} {v : Held} (typed : 
           have none_ : parts.length = 0 := by simpa using shape
           obtain rfl := List.length_eq_zero_iff.mp (size.trans none_)
           obtain rfl : os = [] := by simpa using all.symm
-          exact ⟨none, ite_eq_left rfl⟩
+          exact ⟨none, by simp [Sparse.pack, Sparse.packOther, Sparse.absent, Parts.ofList]⟩
         | 1, shape =>
           have some_ : parts.length = l.length + 1 := by
             have h := shape
@@ -110,13 +110,6 @@ theorem leafValues_length {kw : ReadWidths} {c : Ctx Ty} {a : AState Ty} {before
     {as : List Access} : ∀ (ls : List (Leaf Ty)) (n : Nat), (leafValues kw c a before as n ls).length = ls.length
   | [], _ => rfl
   | _ :: ls, _ => congrArg Nat.succ (leafValues_length ls _)
-
-omit [DecidableEq Ty] in
-/-- A place resolves alike in states whose variables name the same locations. -/
-theorem resolve_same {kw : ReadWidths} {c : Ctx Ty} {a a' : AState Ty} (same : ∀ q, resolve a' q = resolve a q)
-    (p : RPlace Ty) : resolveAccesses kw c a' p = resolveAccesses kw c a p := by
-  unfold resolveAccesses keyAccesses
-  simp only [same]
 
 end Values
 
@@ -219,7 +212,7 @@ theorem part_entry (I : Inside d pre post e) {p : RPlace Ty}
   · rcases origin with ⟨x, at_⟩ | ⟨x, _, at_⟩ | ⟨x, z, through, hz, q, hq, at_⟩
     · cases at_.symm.trans root
     · cases at_.symm.trans root
-    · obtain ⟨_, src⟩ := state_src I.ordinary I.path₁ I.S I.B refs (valid x through) hz hq
+    · obtain ⟨_, src⟩ := state_src I.path₁ I.S I.B refs (valid x through) hz hq
       obtain ⟨g, _, src⟩ := src o (at_.symm.trans root)
       exact ⟨g.targets, src⟩
 
@@ -286,10 +279,10 @@ theorem place_goes (U : Usable I b gone left' [] p) (plain : ∀ y ∈ left', d.
     (fun y hy => U.operands.restricts.live y (U.ready.2 y hy)) hl (U.located hl direct).2 direct (under l hl) stores origin
     ?_ ?_ deep ?_
   · rw [← address]
-    exact RowTail.addressTy_congr root.symm (congrFun types.symm _)
+    exact RowOperands.addressTy_congr root.symm (congrFun types.symm _)
   · obtain ⟨w, get⟩ := full
-    exact ⟨w, (RowTail.get_congr root.symm).trans get⟩
-  · exact (RowTail.get_congr (p := ⟨acc.place.root, acc.place.path.dropLast⟩) root.symm).trans parent
+    exact ⟨w, (RowOperands.get_congr root.symm).trans get⟩
+  · exact (RowOperands.get_congr (p := ⟨acc.place.root, acc.place.path.dropLast⟩) root.symm).trans parent
 
 end Usable
 
@@ -300,7 +293,7 @@ theorem temp_undeclared (I : Inside d pre post e) (kind : String) (k : Nat) : d.
   cases found : d.b.decl? (tempName kind k) with
   | none => rfl
   | some m =>
-    have no := RowTail.decl_not_machine I.S.row.toRowRun found
+    have no := RowOperands.decl_not_machine I.S.row.toRowRun found
     rw [RowEditEvents.machine_tempName] at no
     cases no
 
@@ -308,12 +301,12 @@ theorem temp_undeclared (I : Inside d pre post e) (kind : String) (k : Nat) : d.
 but for the bindings those took and the undeclared ones written since. -/
 theorem after_usable (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : ReadWidths → Nat → List (SAccess Ty)}
     (made : ∀ kw k, evAccesses kw d.context (d.after pre) k e =
-      xs.flatMap (RowTail.argAccesses kw d.context (d.after pre)) ++ rest kw k)
+      xs.flatMap (RowOperands.argAccesses kw d.context (d.after pre)) ++ rest kw k)
     (clean : (RowEditEvents.argsFrom d.context xs (d.after pre) []).2 = [])
     (places : ∀ x ∈ xs, ∀ p, FirstEvent.argPlace x = some p → p ∈ e.places)
     (eq : accs d pre e = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) {left' : List (SAccess Ty)}
-    (before : left = xs.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) ++ left') {more : List String}
+    (before : left = xs.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left') {more : List String}
     (writes : ∀ s ∈ left', s.kind ≠ .read → ∃ y ∈ more, Strikes s y) (undeclared : ∀ y ∈ more, d.b.decl? y = none)
     {p : RPlace Ty} (mem : p ∈ e.places)
     (ready : FirstEvent.Ready d.context (RowEditEvents.argsFrom d.context xs (d.after pre) []).1 p)
@@ -325,12 +318,8 @@ theorem after_usable (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : Read
         (xs.flatMap (takes d.context) ++ more) [] p ∧
       (∀ y ∈ xs.flatMap (takes d.context) ++ more, d.b.isRef y = false) ∧
       ∀ R, Off d (xs.flatMap (takes d.context) ++ more) R → d.store.root? R = I.s₁.root? R := by
-  have rooted : ∀ y ∈ xs, Rooted y := by
-    rintro y hy q m rfl z hz
-    rcases (I.typed.2 q (places _ hy q rfl)).root with ⟨w, hw⟩ | ⟨w, hw⟩ <;> rw [hw] at hz <;> cases hz
-  obtain ⟨O, owns⟩ := operands_all xs (.start I.inv I.good.liveNodup) rooted clean
-  rw [List.nil_append] at O
-  have named := I.typed.2 p mem
+  obtain ⟨J, struck⟩ := I.judged.after made clean places mem ready keys later d.widths
+  have O := J.operands
   have le : (RowEvent.accesses I.acc₁).length ≤ (RowEvent.accesses d.events).length := by
     have : (RowEvent.accesses d.events).length = _ := count
     rw [this, I.count₁]
@@ -340,34 +329,28 @@ theorem after_usable (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : Read
       have hs := I.since eq count low high at_
       rw [before] at hs
       rcases List.mem_append.mp hs with hs | hs
-      · obtain ⟨y, hy, hs⟩ := List.mem_flatMap.mp hs
-        obtain ⟨z, taken, strikes⟩ := operand_strikes hs nonread (owns y hy)
-        exact ⟨z, List.mem_append_left _ (List.mem_flatMap.mpr ⟨y, hy, taken⟩), strikes⟩
+      · obtain ⟨_, y, hy, strikes⟩ := struck s hs nonread
+        exact ⟨y, List.mem_append_left _ hy, strikes⟩
       · obtain ⟨y, hy, strikes⟩ := writes s hs nonread
         exact ⟨y, List.mem_append_right _ hy, strikes⟩) d.path le (Nat.le_refl _)
   have plain : ∀ y ∈ xs.flatMap (takes d.context) ++ more, d.b.isRef y = false := by
     intro y hy
     rcases List.mem_append.mp hy with hy | hy
-    · obtain ⟨t, decl⟩ := own_decl (O.dead y hy).1
-      have decl : d.b.decl? y = some (t, .own) := decl
-      simp [Body.isRef, decl]
+    · exact O.plain hy
     · simp [Body.isRef, undeclared y hy]
   have unowned : ∀ y ∈ more, d.context.body.isOwn y = true → False := by
     intro y hy own
     have decl : d.context.body.decl? y = none := undeclared y hy
     simp [Body.isOwn, decl] at own
-  refine ⟨⟨O, fun y hy live => ?_, .of_roots plain (d.acts.trans (d.cut I.path₁).acts.symm) roots, ready, keys, named,
+  refine ⟨⟨O, fun y hy live => ?_, .of_roots plain (d.acts.trans (d.cut I.path₁).acts.symm) roots, ready, keys, J.named,
     parts, fun y cap => ?_⟩, plain, roots⟩
   · rcases List.mem_append.mp hy with hy | hy
     · exact (O.dead y hy).2 live
     · exact unowned y hy (O.inv.own y live)
-  · have readable : (d.after pre).readable y = true := by
-      obtain ⟨s, hs, i, hi, z, found, rfl⟩ := cap
-      exact named.syms s hs i hi z found
+  · obtain ⟨readable, untaken⟩ := J.captured y cap
     refine ⟨readable, fun taken => ?_, by simp⟩
     rcases List.mem_append.mp taken with taken | hy
-    · obtain ⟨sb, sits, consumes, strikes⟩ := taken_access (kw := oneRead) (a := d.after pre) taken
-      exact I.captured (made oneRead 0) mem later sits consumes strikes.hit cap
+    · exact untaken taken
     · rcases Bool.or_eq_true_iff.mp readable with alive | valid
       · exact unowned y hy (I.inv.own y (List.contains_iff_mem.mp alive))
       · obtain ⟨g, found, _⟩ := any_witness valid
@@ -383,50 +366,6 @@ theorem after_usable (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : Read
 theorem Inside.unmeasured (I : Inside d pre post e) : writesMeasure d.R.prog (d.after pre) e = false :=
   measuresUnwritten_of_accepted d.reached.1.1 d.body d.atNode (Realized.ins_of_stateAt d.body d.state) I.split
 
-/-- An accepted assignment's target has its keys read through references that
-are valid after the operands. -/
-theorem assign_keys {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} {s : Src Ty} (clean : (evStep c a (.assign p s)).2 = []) :
-    ∀ x, KeyRef c p x → FirstEvent.Valid (useLeaves c a s.leaves).1.holders x := by
-  have ok : keyRejection c (useLeaves c a s.leaves).1 p = none := by
-    simp only [evStep] at clean
-    split at clean
-    · simp at clean
-    · rename_i held
-      split at held
-      · exact (Option.or_eq_none_iff.mp held).2
-      · exact held
-  exact keys_valid ok
-
-/-- The operands of an accepted assignment: none is rejected, their places are
-the event's, and the state after them, in which its target is judged, resolves
-each place as the one before them. -/
-theorem assign_operands {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assign p s)) :
-    (RowEditEvents.argsFrom d.context (s.leaves.map .own) (d.after pre) []).2 = [] ∧
-      (∀ x ∈ s.leaves.map Arg.own, ∀ q, FirstEvent.argPlace x = some q → q ∈ (Ev.assign p s).places) ∧
-      (useLeaves d.context (d.after pre) s.leaves).1 =
-        (RowEditEvents.argsFrom d.context (s.leaves.map .own) (d.after pre) []).1 ∧
-      ∀ q, resolve (useLeaves d.context (d.after pre) s.leaves).1 q = resolve (d.after pre) q := by
-  have args := leaves_args (c := d.context) s.leaves (d.after pre) []
-  have clean : (RowEditEvents.argsFrom d.context (s.leaves.map .own) (d.after pre) []).2 = [] := by
-    rw [← args]
-    exact (FirstEvent.assigned (d.clean I.split)).1
-  have places : ∀ x ∈ s.leaves.map Arg.own, ∀ q, FirstEvent.argPlace x = some q → q ∈ (Ev.assign p s).places := by
-    intro x hx q hq
-    obtain ⟨l, hl, rfl⟩ := List.mem_map.mp hx
-    cases l with
-    | lit v => cases hq
-    | use r m =>
-      obtain rfl := Option.some.inj hq
-      exact List.mem_cons_of_mem _ (source_place hl)
-  have after : (useLeaves d.context (d.after pre) s.leaves).1 =
-      (RowEditEvents.argsFrom d.context (s.leaves.map .own) (d.after pre) []).1 := congrArg Prod.fst args
-  have O := (operands_all (s.leaves.map .own) (.start I.inv I.good.liveNodup) (by
-    rintro y hy q m rfl z hz
-    rcases (I.typed.2 q (places _ hy q rfl)).root with ⟨w, hw⟩ | ⟨w, hw⟩ <;> rw [hw] at hz <;> cases hz) clean).1
-  refine ⟨clean, places, after, ?_⟩
-  rw [after]
-  exact O.res
-
 /-- Each access of an assignment goes on. -/
 theorem assign_goes {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assign p s))
     (eq : accs d pre (.assign p s) = left ++ sa :: right)
@@ -440,7 +379,7 @@ theorem assign_goes {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assign
   have typed := I.typed.1
   simp only [evTyped, Bool.and_eq_true, Bool.not_eq_true'] at typed
   obtain ⟨parts, typed⟩ := typed
-  obtain ⟨clean', places', after, same⟩ := assign_operands I
+  obtain ⟨clean', places', after, same⟩ := assign_operands I.judged
   have H := T.handles I eq count
   cases judged : targetJudgment d.context (useLeaves d.context (d.after pre) s.leaves).1 p with
   | rejected r => exact absurd judged (accepted r)
@@ -454,7 +393,7 @@ theorem assign_goes {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assign
     have quiet : ∀ kw, resolveAccesses kw d.context (d.after pre) (wholeOf x) = [] := by
       intro kw
       simp [resolveAccesses, writtenSteps, holderOf, wholeOf]
-    rcases leaves_split I s.leaves (fun _ _ => [⟨.write, [bindingLoc x], false, some (wholeOf x), none⟩])
+    rcases leaves_split s.leaves (fun _ _ => [⟨.write, [bindingLoc x], false, some (wholeOf x), none⟩])
       (fun kw k => by
         simp only [evAccesses, judged, same, resolve_same same, quiet, List.append_assoc, List.nil_append]
         rfl) ok places eq H with go | ⟨l, _, rest⟩
@@ -471,10 +410,10 @@ theorem assign_goes {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assign
               ⟨.write, resolve (d.after pre) p, false, some p, none⟩]) := by
       intro kw k
       simp only [evAccesses, judged, same, resolve_same same, List.append_assoc, List.cons_append, List.nil_append]
-    rcases leaves_split I s.leaves _ made ok places eq H with go | ⟨l, before, tail⟩
+    rcases leaves_split s.leaves _ made ok places eq H with go | ⟨l, before, tail⟩
     · exact go
     have made' : ∀ kw k, evAccesses kw d.context (d.after pre) k (.assign p s) =
-        (s.leaves.map Arg.own).flatMap (RowTail.argAccesses kw d.context (d.after pre)) ++
+        (s.leaves.map Arg.own).flatMap (RowOperands.argAccesses kw d.context (d.after pre)) ++
           (resolveAccesses kw d.context (d.after pre) p ++
             [⟨.read, resolve (d.after pre) p, false, some p, none⟩,
               ⟨.write, [bindingLoc (tempName "old" k)], false, none, none⟩,

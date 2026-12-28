@@ -1,0 +1,143 @@
+import Whitefoot.SafetyPremises.Common
+
+namespace Kernel
+
+variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
+  (received : start.Formed)
+
+/-! ## Chapter 7 -/
+
+/-- The steps of each certified loop that acceptance judges are those of a
+separation certificate the source writes, as the symbolic code reads it
+[PAR-3]. A reader gives the loops apart from its source, so without this it
+could judge a step whose reads no body lists. Which of the source's loops it is
+stays open, since a certified loop names its place by a text alone. -/
+def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams σ) (fns : List SourceFn)
+    (loops : List (CertifiedLoop Q)) : Prop :=
+  ∀ l ∈ loops, ∃ f ∈ fns, ∃ x ∈ statementsOf f, ∃ c, sp.separation f x.1 = some c ∧ l.steps = c.steps
+
+/-- What chapter 7's statements take (part L4).
+
+- `views`: chapter 7's bodies and chapter 9's functions describe one program,
+  read as typing judged it, within the limit of what is proved
+  (`ViewPremises`, whose fields name the items that owe them).
+- `realizes`: the code realizes what no judgment of the two views gives,
+  `RealizesRest`. The construct table's rows owe its steps for every program
+  (part L2, #1225). They meet the whole `RealizesProgram` for the first
+  concurrent case (`firstCase_realizes`, `FirstCaseRealizes.lean`). That the
+  objects atomic statements hold live, and that a statement begins where its
+  strand holds nothing and names no state, are no fields:
+  `reached_of_realizes` proves them with the count of handles, from the
+  rebuilt `RealizesProgram`, `holds`, `constants`, `handles`, `quiet`,
+  `walks`, `starts`, `waits`, `contents`, `types` and `literals`, and with it
+  that a begin names its object at the type it was created with. In
+  `CutEntriesApart`, #814 owes that the compared paths' places
+  do not overlap, and #2018 that both select and neither covers the other's
+  range base. The relation excludes overlapped runs (#1890)
+  and atomic statements that name a state beside their target (#2125).
+  It is false of a program that reaches any of them. `RealizesProgram` follows from the
+  two fields and acceptance (`viewsRealize`). Of `CapturesKept`,
+  `HeadDescriptionSelects` and `HeadIdentitiesKept` prove what it asks of the
+  identities of loop heads, read from the state (`identityVal`), where chapter
+  7's descriptions and the state's summaries have the same targets (#2088),
+  the state at each head covers its arrivals (`StepStaysCovered`, open, #893)
+  and the holder holds one place. It is still owed for the symbols a formation
+  captures (`Sym.at`), which need that the lowering gives each formation its
+  own (#1225); for the paths a summary holds no separate offsets of, a run's
+  two ends, a cover's anchor and those below a captured range, a captured
+  element or a whole parameter (#2088); and as a function of the machine and
+  the frame, where those statements speak of a run (#2088). #762 reads both
+  views from one source.
+- `holds`: what the state answers of a body's paths is true (parts L8 and
+  L9). For an execution that takes no parallel group's permission,
+  `ProvesHoldsOfCover` gives it where the answers are the states', which #762
+  reads; #2088 owes its premises, and one of them, `RunningCovered`, asks that
+  the states cover every running frame. The states need not cover a member of an
+  overlapped execution, so there `holds` needs another ground, which #2118
+  owes.
+- `counted`: each range a machine holds has a count that is a `u64`, whether
+  or not a frame runs there (`RangesCounted`; part L4, #814).
+- `constants`: the code gives each named constant a value of its declared
+  type (part L3, #762) [CONST-2].
+- `attempts`: each access a row attempts, whether or not it completes, is its
+  node's next (`RowsAttemptTheirNode`). `RealizesProgram` says so of the rows
+  that complete (`attempts_of_realized`) and nothing of a stuck one. The
+  construct table's rows owe it as they owe `realizes` (part L2, #1225).
+- `headers`: an atomic statement's header is read-only as its handle is, and
+  each read its guard attempts is its statement's next
+  (`HeadersMatchTheirStatements`; part L2, #1225).
+- `named`, `states`, `results`, `owners` and `literals`: the bodies'
+  places and their guards' name bindings the state holds, their statements on
+  a read-only handle write nothing of its state, a result no binding receives
+  owns nothing, their edges leave no owner to a return or a scope's end, and
+  no literal they write holds a handle (`literalsWithoutHandles`). Each is
+  decided on the bodies and is of the form the construct table gives them (part L2,
+  #762), but for two: `states` also needs chapter 12's judgment of those
+  statements read on these bodies (#762), and `results` needs the releases
+  of a call statement's results: the table's `expr_stmt` row gives them
+  bindings and releases only where its parameters give the releases
+  (`RowParams.discarded`; #1872 for releases that do work).
+- `quiet`: no value that passes between the program and the host holds a
+  handle (`HostValuesHoldNoHandle`; #1225, from the declared types of the
+  host functions, none of which holds one).
+- `invariantReads`: the bodies list what the loops' invariants and the local
+  invariants read, their certificates' steps and those of the loops'
+  separation certificates included, which chapter 7 judges there
+  (`InvariantReadsListed`; #2169).
+- `certifiedSteps`: the steps of the certified loops acceptance judges are
+  steps the source writes, whose reads `invariantReads` lists
+  (`CertifiedStepsWritten`; #762, for whose loops `certifiedOf_written` says
+  also which loop of the source each is).
+- `copies`: what a return leaves in a binding of a copied type owns nothing
+  (`ReturnedCopiesOwnNothing`; part L2, #1225). `owners` lets such a binding be
+  live at a return, since a returned copy is read and not moved.
+- `handles`, `walks`, `starts` and `edges`: a row neither makes nor drops a
+  handle, a scope exit and a start carry the derived walks, and a node's moves
+  out of a part leave what its releases need (`RowsKeepHandles`,
+  `ExitsWalkTheirType`, `StartsWalkTheirType`, `EdgeInputs`; part L2, #1225).
+- `types`: a row writes and hands on a handle only at a type it found it at
+  (`RowsKeepHandleTypes`; part L2, #1225). No realization says it, since a
+  step's realization judges the shapes of the values it moves, and every
+  handle has one shape.
+- `waits`: the source says which of its functions wait, and its bodies begin
+  statements and call such functions only where WAIT-1 and SHARE-2 let them
+  (`WaitsFormed`). The source reading owes it (#762), from the declarations
+  and the judgments of those rules (`wait1Check`, `atomicInWaitingFunction`).
+- `contents`: the states of the shared objects fit their statements' types
+  where a guard reads them and where a row leaves them, and a close delivers a state
+  of the type its result expects (`StatesFit` carries `guardFit`, `openFit` and
+  `closeFit`, #1953).
+
+`OwnershipStepsProgress` gives from these that no row is stuck for a reason
+of chapter 7's. -/
+structure OwnershipPremises : Prop where
+  views : letI := R.bodyTypes src; ViewPremises (R.cells src) (R.answers src) (R.bodies src) (R.functions src)
+    (R.nodeStates src) w.views
+  realizes : RaceFreeRuns (R.started src start received) env →
+    RealizesRest (R.started src start received) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.ownVal
+  holds : RaceFreeRuns (R.started src start received) env →
+    ProvesHolds (R.started src start received) env (R.cells src) (R.answers src) w.nodeOf w.ownVal
+  counted : RaceFreeRuns (R.started src start received) env →
+    RangesCounted (P := SourcePt) (R.started src start received) env
+  constants : constantsHeld (R.cells src) (R.bodies src)
+    (Machine.start (R.started src start received) : Machine SourcePt).store = true
+  attempts : RaceFreeRuns (R.started src start received) env → RowsAttemptTheirNode (w.realized src env start received)
+  headers : RaceFreeRuns (R.started src start received) env → HeadersMatchTheirStatements (w.realized src env start received)
+  named : programPlacesNamed (R.cells src) (R.answers src) (R.bodies src) = true
+  invariantReads : InvariantReadsListed (R.symbolic src) (R.stateAt src) (R.source src).fns w.nodeOf (R.bodies src)
+  certifiedSteps : CertifiedStepsWritten (R.stateParams src) (R.source src).fns (R.certified src)
+  states : readOnlyStatesKept (R.cells src) (R.answers src) (R.bodies src) = true
+  results : resultsReceived (R.cells src) (R.bodies src) = true
+  owners : programReleasesOwners (R.cells src) (R.answers src) (R.bodies src) = true
+  copies : RaceFreeRuns (R.started src start received) env → ReturnedCopiesOwnNothing (w.realized src env start received)
+  handles : RaceFreeRuns (R.started src start received) env → RowsKeepHandles (w.realized src env start received)
+  quiet : RaceFreeRuns (R.started src start received) env → HostValuesHoldNoHandle (w.realized src env start received)
+  walks : RaceFreeRuns (R.started src start received) env → ExitsWalkTheirType (w.realized src env start received)
+  starts : RaceFreeRuns (R.started src start received) env → StartsWalkTheirType (w.realized src env start received)
+  edges : RaceFreeRuns (R.started src start received) env → EdgeInputs (w.realized src env start received)
+  waits : ∃ waits, WaitsFormed waits (R.bodies src)
+  contents : RaceFreeRuns (R.started src start received) env → StateContentsFit (w.realized src env start received)
+  types : RaceFreeRuns (R.started src start received) env → RowsKeepHandleTypes (w.realized src env start received)
+  literals : literalsWithoutHandles (R.bodies src) = true
+
+end Kernel

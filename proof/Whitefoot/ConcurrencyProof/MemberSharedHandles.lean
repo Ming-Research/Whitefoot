@@ -87,19 +87,6 @@ section
 variable (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some n)
 include reach step
 
-theorem live_before (live : n.liveAt o = true) (there : u.obj? o ≠ none) : u.liveAt o = true := by
-  cases found : u.obj? o with
-  | none => exact absurd found there
-  | some ob =>
-    cases lives : ob.live with
-    | true => exact HandleOrder.live_of_there found lives
-    | false =>
-      obtain ⟨ob', later, dead⟩ := OtherStep.deadStays_step reach step o ob found lives
-      obtain ⟨ob'', later', alive⟩ := HandleOrder.there_of_live live
-      cases Option.some.inj (later.symm.trans later')
-      rw [dead] at alive
-      cases alive
-
 /-- An object that is dead after a step had no handle before it. -/
 theorem zero_before (there : u.obj? o ≠ none) {ob : Obj} (found : n.obj? o = some ob) (dead : ob.live = false) :
     OtherStep.Zero u o := by
@@ -137,7 +124,7 @@ theorem fresh_holder (L : Law (P := P) c env J R) (running : n.ended = none) (ab
       obtain ⟨ob, found, _⟩ := HandleOrder.there_of_live live
       obtain ⟨_, e, he, made⟩ := (objectRootSteps C P c env env u u n src o reach (.refl _) step).2.2.1 absent
         (by rw [found]; simp)
-      obtain ⟨j, low, hj⟩ := MemberObjects.index he
+      obtain ⟨j, low, hj⟩ := HandleOrder.step_index he
       obtain ⟨ob, p, found, one, alive, stored⟩ := (HandleOrder.create_born reach step low hj made).2
       have count := L.counted next o ob found alive
       obtain ⟨v, at_, has⟩ := Store.handleAtRoot stored
@@ -465,7 +452,7 @@ theorem usesPlace (shared : OfShared n o) (outer : ¬ z <+: o.1) (he : e ∈ ste
     OfShared u o ∧ ∃ q, u.heldAt o (.place q) = true ∧ ¬ OwnRoot z q.root ∧
       (Near u z (fun _ => True) q ∨
         ∃ d ∈ stepEvents u n, ∃ b, d.kind = .access b ∧ b.place.covers q = true) := by
-  obtain ⟨j, low, hj⟩ := MemberObjects.index he
+  obtain ⟨j, low, hj⟩ := HandleOrder.step_index he
   have uses : e.kind.usesObject o = true := by
     unfold EvKind.usesObject
     split
@@ -535,16 +522,16 @@ theorem usesPlace (shared : OfShared n o) (outer : ¬ z <+: o.1) (he : e ∈ ste
     have eq := named rfl
     have sel := (rows _ _ _ _ _ taken mem ran.mode ran.owes ran.frames ran.row).2.2.2.1
     exact selects all (eq ▸ sel)
-  | begin ran all =>
+  | begin ran selected all =>
     have eq := named rfl
-    have sel := (rows _ _ _ _ _ taken mem ran.mode ran.owes ran.frames ran.row).2.2.2.1.1
+    have sel := ((rows _ _ _ _ _ taken mem ran.mode ran.owes ran.frames ran.row).2.2.2.1 _ selected).1
     exact selects all (eq ▸ sel)
   | create absent =>
     have eq := named rfl
     exact absurd (eq ▸ absent) there
-  | effect mode =>
+  | effect mode selected =>
     have eq := named rfl
-    exact absurd (.inr (by rw [mode, eq]; simp [Mode.begun])) (I.noStatement (o := o) look')
+    exact absurd (.inr (by rw [mode, ← eq]; exact List.contains_iff_mem.mpr selected)) (I.noStatement (o := o) look')
   | complete held =>
     have eq := named rfl
     exact absurd (.inl (eq ▸ held)) (I.noStatement (o := o) look')
@@ -580,7 +567,7 @@ theorem after (running : n.ended = none) : SharedHandlesKept n z where
       rw [born I.reach I.step absent there]
       exact I.origin
     | held look holds => exact .inr (I.within look holds)
-    | test look mode => exact absurd (begun_holds mode) (I.noStatement look)
+    | test look mode named => exact absurd (begun_holds mode named) (I.noStatement look)
     | over owes shared =>
       obtain ⟨s, x, eq, look, over⟩ := owes
       refine .inl ((K.owed x (List.mem_of_find?_eq_some look) i shared (over_owes over)).mpr ?_)
@@ -593,7 +580,7 @@ theorem after (running : n.ended = none) : SharedHandlesKept n z where
     by_cases absent : u.obj? o = none
     · exact I.putNear running held (fresh_holder I.reach I.step I.law running absent live held)
     · rcases moved.1 live h held with old | put
-      · rcases K.known o (sharedBefore I.reach I.step shared absent) (live_before I.reach I.step live absent) own h
+      · rcases K.known o (sharedBefore I.reach I.step shared absent) (HandleOrder.live_before I.reach I.step live absent) own h
           old with inside | ⟨p, eq, near⟩
         · exact .inl inside
         · exact .inr ⟨p, eq, near_grow near I.keeps⟩
@@ -609,7 +596,7 @@ theorem after (running : n.ended = none) : SharedHandlesKept n z where
       rw [born I.reach I.step absent (by rw [found]; simp)]
       exact I.origin
     have before := sharedBefore I.reach I.step shared there
-    have live' := live_before I.reach I.step live there
+    have live' := HandleOrder.live_before I.reach I.step live there
     by_cases kept : KeptOutside u z o
     · exact I.keptStays before kept
     · have none : ∀ h', u.heldAt o h' = true → ¬ Inside z h' := fun h' held' at_ =>
@@ -710,7 +697,7 @@ theorem outerAfter (K : SharedHandlesKept u z) (running : n.ended = none) : Shar
   · intro o shared live own h held
     have there := fresh shared own
     have before := sharedBefore O.reach O.step shared there
-    have near := K.known o before (live_before O.reach O.step live there) own
+    have near := K.known o before (HandleOrder.live_before O.reach O.step live there) own
     rcases (moved o).1 live h held with old | put
     · exact (near h old).imp id fun ⟨p, eq, near⟩ => ⟨p, eq, near_grow near (keepsStep O.reach O.step O.live)⟩
     · exfalso
@@ -724,7 +711,7 @@ theorem outerAfter (K : SharedHandlesKept u z) (running : n.ended = none) : Shar
     · have before := sharedBefore O.reach O.step shared absent
       rcases (moved o).1 live h held with old | put
       · exact outerKept O before
-          (K.kept o before (live_before O.reach O.step live absent) outer h old inside)
+          (K.kept o before (HandleOrder.live_before O.reach O.step live absent) outer h old inside)
       · exact absurd inside (O.noPut shared held put)
   · intro x mem o shared owes
     rcases owed_before O.reach O.step O.law O.live shared mem owes with
@@ -898,7 +885,7 @@ theorem sharedHandlesKept (L : Law (P := P) c env J R) (reach : Reaches c env (M
   refine reaches_invariant (fun m : Machine P => m.ended = none → ∀ z k, (z, k) ∈ m.members → k.taken = true →
     (∃ st, m.strand? z = some st ∧ st.completed = false) → SharedHandlesKept m z) ?_ ?_ reach
   · intro _ z k mem
-    simp [Machine.start] at mem
+    simp [Machine.start, Machine.startAt] at mem
   · intro a b src before ih step running z k mem taken busy
     have live := not_terminate before step running
     by_cases old : (z, k) ∈ a.members

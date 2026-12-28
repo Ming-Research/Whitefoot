@@ -1,37 +1,34 @@
-//! [FN-4, REL-6] A function supplied for a formal meets the formal's contract
-//! where one call of it does: the new checker judges the body that takes the
-//! formal's parameters, calls the supplied function on them and returns its
-//! result ([`crate::semantic::analysis_form::self_call::judge_supplied`]).
-//! The formal's requirements hold where that body is entered, each
-//! requirement of the supplied function is owed at the call, and each
-//! postcondition of the formal is owed at the exit, where the supplied
-//! function's postconditions hold and every place its row does not write has
-//! its entry value, each after the bounds of the subscripts it reads.
+//! [FN-4, REL-6] A function supplied for a formal meets the formal's contract where one call of it
+//! does: the checker judges the body that takes the formal's parameters, calls the supplied
+//! function on them and returns its result
+//! ([`crate::semantic::analysis_form::self_call::judge_supplied`]). The formal's requirements hold
+//! where that body is entered, each requirement of the supplied function is owed at the call, and
+//! each postcondition of the formal is owed at the exit, where the supplied function's
+//! postconditions hold and every place its row does not write has its entry value, each after the
+//! bounds of the subscripts it reads.
 //!
 //! No pair of the call's effects is compared here: each call through the
 //! formal compares every path the formal names [EFF-5], which cover those the
 //! supplied function's contract reads [FN-4]. What the formal's requirements
-//! read is judged at the formal's declaration, which has their entry state and
-//! no exit.
+//! read is owed at the formal's declaration, which has their entry state and
+//! no exit, so no record of it is formed here.
 //!
-//! The active rules judge the binding by [`super::contracts`] instead.
 
 use std::sync::PoisonError;
 
-use super::contracts::InterfaceContracts;
 use crate::diagnostic_repairs::DESCRIBED_OPEN;
-use crate::{NodePath, RuleSet};
+use crate::NodePath;
 use crate::semantic::analysis_form::self_call::judge_supplied;
 use crate::semantic::analysis_form::{AnalysisInputs, SourceNames, Taken};
 use crate::semantic::check::contradictory_contracts::declared_parameters;
 use crate::semantic::check::generics::{GenericParameterKey, GenericSubstitution};
-use crate::semantic::check::schedule::CheckerNames;
+use crate::semantic::check::analysis_inputs::CheckerNames;
 use crate::semantic::check::{CheckStop, FunctionSignature, TypeContext, repairs};
-use crate::semantic::entailment::EntailmentCallee;
+use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::sources::Sources;
 use crate::semantic::kernel::sources::contracts::{ContractTable, DeclaredContract, FormalContractId};
-use crate::semantic::kernel::sources::obligations::DraftKind;
+use crate::semantic::kernel::sources::obligations::OwnKind;
 use crate::semantic::model::{CheckedFunction, FunctionId};
 use crate::semantic::{
     RelationPlace, SemanticCompilerFailure, SemanticIssueKind, SemanticRule, UnsupportedSemanticFeature,
@@ -65,25 +62,20 @@ impl Bound {
 
 impl TypeContext<'_> {
     /// Keeps `formed`, the contract of `formal` at the function `actual`
-    /// supplied for it, in the unit's table. Under the draft's rules `actual`
+    /// supplied for it, in the unit's table. `actual`
     /// is judged to meet it first, and a failure is rejected at `node`, the
-    /// binding entry or the written argument. `written` are the formal's
-    /// clauses as the active formation has them.
+    /// binding entry or the written argument.
     pub(super) fn bound_contract(
         &self,
         formal: &FunctionSignature,
         actual: &FunctionSignature,
         node: NodeId,
         formed: DeclaredContract,
-        written: &InterfaceContracts,
     ) -> Result<FormalContractId, CheckStop> {
         // A symbolic template's own parameter stands for whatever is supplied
         // for it, and each binding judges that.
         let itself = actual.formal_parameter == formal.formal_parameter && actual.substitution == formal.substitution;
-        if self.declarations.rule_set() == RuleSet::Draft && !itself {
-            if !holds(&formed, written, self.declarations.tree.path(formal.node)?) {
-                return self.declarations.unsupported(UnsupportedSemanticFeature::UnjudgedBinding, node);
-            }
+        if !itself {
             self.judge_binding(formal, actual, node, formed.clone())?;
         }
         self.contracts
@@ -102,7 +94,7 @@ impl TypeContext<'_> {
     ) -> Result<(), CheckStop> {
         let contracts = {
             let unit = self.contracts.lock().unwrap_or_else(PoisonError::into_inner);
-            ContractTable::of_declarations([
+            ContractTable::of_binding([
                 (SUPPLIED, unrecorded(unit.declared(actual.id))),
                 (DECLARED, unrecorded(contract)),
             ])
@@ -128,11 +120,10 @@ impl TypeContext<'_> {
         };
         let function = |id: FunctionId| Some(if id == SUPPLIED { actual.name.clone() } else { formal.name.clone() });
         let module = |id: crate::ModuleId| names.module(id);
-        let const_generics = self.const_generic_names();
+        let generics = self.generic_names();
         let inputs = AnalysisInputs {
             callees: &callees,
             contracts: &contracts,
-            rule_set: RuleSet::Draft,
             constants: &self.checked_constants,
             #[cfg(test)]
             cancel_state: None,
@@ -148,16 +139,14 @@ impl TypeContext<'_> {
                 module: &module,
                 supplied: &|id: FunctionId| supplied && id == SUPPLIED,
                 judged_at_template: &|_: FunctionId| false,
-                const_generics: &const_generics,
+                generics: &generics,
             },
         };
-        let sources = judge_supplied(&declared, SUPPLIED, self.declarations.tree.path(node)?, &inputs)?;
+        let sources = judge_supplied(&declared, SUPPLIED, self.declarations.tree.path(node)?, &inputs)
+            .map_err(|stop| self.form_stop(&stop))?;
         #[cfg(test)]
         judged::note(&formal.name, &actual.name);
-        match sources {
-            Some(sources) => self.binding_verdict(node, formal, actual, &sources),
-            None => self.declarations.unsupported(UnsupportedSemanticFeature::UnjudgedBinding, node),
-        }
+        self.binding_verdict(node, formal, actual, &sources)
     }
 
     fn callee_of(&self, signature: &FunctionSignature) -> Result<EntailmentCallee, CheckStop> {
@@ -185,18 +174,15 @@ impl TypeContext<'_> {
         sources: &Sources,
     ) -> Result<(), CheckStop> {
         let failed = sources
-            .draft_only
-            .iter()
-            .chain(&sources.unrecorded)
-            .filter(|drafted| drafted.answer.outcome != Outcome::Proved)
-            // What a requirement reads is judged at its declaration, the
-            // formal's or the supplied function's, where the requirements
-            // written before it hold, each of which is owed here.
-            .filter(|drafted| !matches!(drafted.kind, DraftKind::MovedRequirementReads | DraftKind::RangeEndpoints))
-            .min_by_key(|drafted| drafted.answer.order);
+            .own_goals()
+            .filter(|own_goal| own_goal.answer.outcome != Outcome::Proved)
+            .min_by_key(|own_goal| own_goal.answer.order);
         let unjudged = || self.declarations.unsupported(UnsupportedSemanticFeature::UnjudgedBinding, node);
         if !sources.unformed.is_empty() {
             return unjudged();
+        }
+        if sources.unanswered_own().next().is_some() {
+            return Err(SemanticCompilerFailure::ObligationContract.into());
         }
         let Some(failed) = failed else {
             return Ok(());
@@ -214,7 +200,7 @@ impl TypeContext<'_> {
             }
         };
         let (place, clause, instance, mechanical_fix) = match failed.kind {
-            DraftKind::MovedRequirement | DraftKind::RangeRequirement => {
+            OwnKind::SuppliedRequirement | OwnKind::RangeRequirement => {
                 let clause = self.requires_clause(&by.clause)?;
                 let instance = named(&payload.obligation, &clause);
                 let repair = repairs::unmet_supplied_requirement(
@@ -226,7 +212,7 @@ impl TypeContext<'_> {
                 (RelationPlace::Requirement, clause, instance, repair)
             }
             // A read in the clause's ranges is owed before what it concludes.
-            DraftKind::RangePostcondition if let Some(read) = &payload.range_read => (
+            OwnKind::RangePostcondition if let Some(read) = &payload.range_read => (
                 RelationPlace::Postcondition,
                 by.clause.clone(),
                 read.bound.clone(),
@@ -236,13 +222,13 @@ impl TypeContext<'_> {
                     repairs::unbounded_bound_read(&read.bound, &formal.name, &actual.name, &self.declarations.quoted(&by.clause))
                 },
             ),
-            DraftKind::MovedPostcondition | DraftKind::RangePostcondition => (
+            OwnKind::SuppliedPostcondition | OwnKind::RangePostcondition => (
                 RelationPlace::Postcondition,
                 by.clause.clone(),
                 self.stated(&by.clause),
                 repairs::unmet_formal_promise(&formal.name, &actual.name, &self.declarations.quoted(&by.clause)),
             ),
-            DraftKind::MovedPostconditionReads => (
+            OwnKind::PostconditionReads => (
                 RelationPlace::Postcondition,
                 by.clause.clone(),
                 payload.obligation.clone(),
@@ -269,7 +255,7 @@ impl TypeContext<'_> {
                 clause: self.declarations.node_location(&clause)?,
                 atom,
                 instance,
-                disposition: crate::semantic::check::draft_acceptance::derived(payload),
+                disposition: crate::semantic::check::verdict::derived(payload),
                 mechanical_fix,
             },
         )
@@ -306,27 +292,9 @@ impl TypeContext<'_> {
 /// none, so the walk owes and gives every clause itself.
 fn unrecorded(mut contract: DeclaredContract) -> DeclaredContract {
     for clause in contract.requires.iter_mut().chain(&mut contract.ensures) {
-        clause.moved = !clause.range;
+        clause.unrecorded = !clause.range;
     }
     contract
-}
-
-/// Whether `formed` has each clause of `written` the contract below `formal`
-/// writes: one missing would be compared by nothing. A clause only the new
-/// formation has is taken from there. The walk reads those a
-/// type gives from the types.
-fn holds(formed: &DeclaredContract, written: &InterfaceContracts, formal: &NodePath) -> bool {
-    let states = |clause: &NodePath| clause.components().starts_with(formal.components());
-    written.requires.iter().filter(|requirement| states(&requirement.clause)).all(|requirement| {
-        formed
-            .requires
-            .iter()
-            .any(|contract| contract.node.components().starts_with(requirement.clause.components()))
-    }) && written
-        .ensures
-        .iter()
-        .filter(|ensures| states(&ensures.clause))
-        .all(|ensures| formed.ensures.iter().any(|contract| contract.node == ensures.clause))
 }
 
 /// The bindings judged, kept for a test that counts them.

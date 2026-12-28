@@ -236,7 +236,7 @@ them, and for a window part; `cap`, the element total, for the selector `all`;
 and the boundaries of a run for one of its segments [REF-4]. The length a
 measure step names, as a location's last step, is with a run's element total,
 which only a write of the whole storage changes. A step's own read of `len`,
-a part's or a page's, is not one of these: the draft attributes that read to
+a part's or a page's, is not one of these: the specification attributes that read to
 the path that names it. -/
 def StepR.positionWords (tc : TypeCells Ty) (last : Bool) : StepR Ty → List Nat
   | .index t _ | .range t _ _ | .page t _ => if (tc.subscript t).reads then [Layout.head, Layout.cap] else []
@@ -1419,8 +1419,11 @@ def Parts.size : Parts → Nat
   | .vacant r => Parts.size r + 1
   | .full v r => Owned.size v + Parts.size r + 1
 
+/-- The nodes of the stored entries. A filled default counts as the largest,
+so that an absent entry is smaller than what holds it. -/
 def Sparse.size : Sparse → Nat
-  | .nil _ => 0
+  | .nil (.map _) => 0
+  | .nil (.filled _) => 4
   | .cell _ ps r => Parts.size ps + Sparse.size r + 1
 end
 
@@ -1445,7 +1448,7 @@ def slotsFitF (fit : Owned → List Path → Bool) (ps : List Path) : Nat → Pa
 /-- The implicit default is None, which the map case of fitsF checks once.
 Only a pending destination can exempt a stored entry or its payload. -/
 def Sparse.fits (fit : Owned → List Path → Bool) (holes : List Path) : Sparse → Nat → Bool
-  | .nil numbers, _ => !numbers
+  | .nil numbers, _ => decide (numbers = .map false)
   | .cell gap ps tail, start =>
     let below := pathsUnder holes (start + gap)
     (below.contains [] || (match ps with
@@ -1540,7 +1543,7 @@ def fitsF (tc : TypeCells Ty) : Nat → Ty → Owned → List Path → Bool
          let sl := pathsUnder ps Layout.slots
          if tc.keyed t then
            match parts with
-           | .full .unit (.full (.int 64 false cap) (.full .unit (.full (.keyed s) (.full (.keyed (.nil true)) .nil)))) =>
+           | .full .unit (.full (.int 64 false cap) (.full .unit (.full (.keyed s) (.full (.keyed (.nil (.map true))) .nil)))) =>
              decide (0 ≤ cap) && tc.entryType e && fitsF tc n e (.agg false 0 .nil) [] &&
                Sparse.fits (fitsF tc n e) sl s 0
            | _ => false

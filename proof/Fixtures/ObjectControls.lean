@@ -80,43 +80,44 @@ def closes : Lowered :=
 
 /-- A lowering with no patch, no fact and a true walk realizes its program. -/
 theorem realizes_of_true_walk {L : Lowered} {n : Nat} (patch : L.patch = [])
+    (params : L.prog[0]?.all (·.params.isEmpty) = true) (rows : rowsOnRefParams L.prog = true)
     (static : staticPremises cells L.pr L.prog = true) (cap : noReboundHolders cells L.pr L.prog = true)
     (agree : L.insAgree = true) (silent : ∀ fn j q, L.pr fn j q = false)
     (walked : walk L ({} : Env).unordered (realizedTest L) (createdAlong L) typedEnd n (createdStart L)
       (Machine.start L) = true) (env : Env) :
-    RealizesProgram L env cells L.pr L.prog (fun p => some p) (fun _ _ => Sym.own) := by
-  refine realizes_of_walk static rfl (lowering_creationsWalkTheirType L patch) cells_lawful cap (insOf_eq L agree)
+    RealizesProgram L env cells L.pr L.prog { node := some } (fun _ _ => Sym.own) := by
+  refine realizes_of_walk static rfl (.empty rfl (fun _ => rfl) params rows) (lowering_creationsWalkTheirType L patch) cells_lawful cap (insOf_eq L agree)
     walked (realizedTest_parts L) ?_ env
   intro m _ _ _ _ _ _ fn j _ p q h
   rw [silent] at h
   cases h
 
 theorem freezes_realizes (env : Env) :
-    RealizesProgram freezes env cells freezes.pr freezes.prog (fun p => some p) (fun _ _ => Sym.own) :=
-  realizes_of_true_walk (n := 12) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)
-    (fun _ _ _ => rfl) (by decide +kernel) env
+    RealizesProgram freezes env cells freezes.pr freezes.prog { node := some } (fun _ _ => Sym.own) :=
+  realizes_of_true_walk (n := 12) rfl (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (fun _ _ _ => rfl) (by decide +kernel) env
 
 theorem sharesFrozen_realizes (env : Env) :
-    RealizesProgram sharesFrozen env cells sharesFrozen.pr sharesFrozen.prog (fun p => some p)
+    RealizesProgram sharesFrozen env cells sharesFrozen.pr sharesFrozen.prog { node := some }
       (fun _ _ => Sym.own) :=
-  realizes_of_true_walk (n := 14) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)
-    (fun _ _ _ => rfl) (by decide +kernel) env
+  realizes_of_true_walk (n := 14) rfl (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (fun _ _ _ => rfl) (by decide +kernel) env
 
 theorem decides_realizes (env : Env) :
-    RealizesProgram decides env cells decides.pr decides.prog (fun p => some p) (fun _ _ => Sym.own) :=
-  realizes_of_true_walk (n := 12) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)
-    (fun _ _ _ => rfl) (by decide +kernel) env
+    RealizesProgram decides env cells decides.pr decides.prog { node := some } (fun _ _ => Sym.own) :=
+  realizes_of_true_walk (n := 12) rfl (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (fun _ _ _ => rfl) (by decide +kernel) env
 
 theorem closes_realizes (env : Env) :
-    RealizesProgram closes env cells closes.pr closes.prog (fun p => some p) (fun _ _ => Sym.own) :=
-  realizes_of_true_walk (n := 16) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)
-    (fun _ _ _ => rfl) (by decide +kernel) env
+    RealizesProgram closes env cells closes.pr closes.prog { node := some } (fun _ _ => Sym.own) :=
+  realizes_of_true_walk (n := 16) rfl (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (fun _ _ _ => rfl) (by decide +kernel) env
 
 /-- Every machine the closing program reaches meets the premises of the
 statements about runs, the fit of the state a close is about to receive among
 them (`StatesFit.closeFit`). -/
 theorem closes_premises (env : Env) (m : Machine Pt) (hr : Reaches closes env (Machine.start closes) m) :
-    RunPremises closes env cells closes.pr closes.prog (fun p => some p) (fun _ _ => Sym.own) m :=
+    RunPremises closes env cells closes.pr closes.prog { node := some } (fun _ _ => Sym.own) m :=
   runPremises_of_walk (n := 16) closes_realizes (insOf_eq closes (by decide +kernel)) (by decide +kernel)
     (realizedTest_parts closes) (realizedTest_live closes) typedEnd_ok typedEnd_raceFree (fun _ _ _ => rfl)
     (by decide +kernel) env m hr
@@ -161,7 +162,7 @@ def bindingAt (L : Lowered) (pt : Pt) (x : String) : Option Held :=
 def controlAt (L : Lowered) (pt : Pt) : Option Bool := do
   let (_, f, .ok store _ ctl) ← OwnCounter.stepAt L pt | none
   let (c, a, node) ← nodeAt? cells L.prog L.pr pt.1 pt.2
-  return controlMatches c pt.1 L.prog (fun p : Pt => some p) Sym.own a node.evs store f.act ctl
+  return controlMatches c pt.1 L.prog { node := some } Sym.own a node.evs store f.act ctl
 
 #guard [controlAt freezes (0, 0), controlAt sharesFrozen (0, 1), controlAt decides (0, 0), controlAt closes (0, 2),
   controlAt closes (0, 3)].all (· == some true)

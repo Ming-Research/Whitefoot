@@ -16,7 +16,7 @@ use super::{CheckStop, GenericParameterKey};
 use crate::semantic::check::repairs::expansion_limit_repair;
 use crate::semantic::check::{CheckContext, TypeContext};
 use crate::semantic::model::{ConstOperation, evaluate_const_operation};
-use crate::semantic::{ExpansionApplication, ExpansionRoutes, VerdictScope};
+use crate::semantic::{ExpansionApplication, ExpansionRoutes};
 use crate::syntax::NodeId;
 use crate::syntax::terminal::TerminalPredicate;
 use crate::{
@@ -359,22 +359,14 @@ fn search(
 type Home = (ModuleId, SourceRole);
 
 impl<'unit> TypeContext<'unit> {
-    /// [FN-6, FN-12] what is judged of the written applications before any
-    /// instance is formed. The limit is a judgment of one module's verdict
-    /// under the draft's rules; a composition makes none.
+    /// [FN-6, FN-12] what is judged of the written applications before any instance is formed. The
+    /// limit is a judgment of one module's verdict; a composition makes none.
     pub(in crate::semantic::check) fn reject_unbounded_expansion(
         &self,
         check_context: &CheckContext<'_>,
         items: &[NodeId],
     ) -> Result<(), CheckStop> {
-        let judged = match self.verdict_scope {
-            VerdictScope::Module(module)
-                if self.declarations.rule_set() == crate::RuleSet::Draft =>
-            {
-                Some(module)
-            }
-            VerdictScope::Module(_) | VerdictScope::Composition => None,
-        };
+        let judged = self.verdict_scope.module();
         let written = self.written_uses(check_context, items, judged.is_some())?;
         self.reject_instantiation_cycles(check_context, &written)?;
         match judged {

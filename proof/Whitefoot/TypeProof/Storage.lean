@@ -157,6 +157,16 @@ def objectType (inv : Inventory) (t : Ty) : Option (ObjKind × Ty) :=
   | .handle, .noStep, .oneWordCell, _ => some (.word, Ty.prelude "DecisionState" [])
   | _, _, _, _ => none
 
+/-- The const argument that a type's `len` or `cap` equals in every state,
+where its Measures cell gives a constant one: `Array<T, N>`, `Slots<T, N>` and
+`Ring<T, N>` [TYPE-12]. -/
+def constantSize (inv : Inventory) (t : Ty) : Option Nat :=
+  if (rowOf inv t).measures.any fun c => c == .lenConstant || c == .capConstant then
+    match t with
+    | .named _ _ [.lit n] _ => some n
+    | _ => none
+  else none
+
 /-- Whether a type is a read-only handle, a `SharedRead<T>` [SHARE-1]. -/
 def readOnlyHandle : Ty → Bool
   | .named (.prelude "SharedRead") .. => true
@@ -186,6 +196,8 @@ def actualCells (inv : Inventory) (lengths : Owned → Option (List Nat)) : Type
     window := fun t => rowWindow (rowOf inv t)
     handle := rowHandle inv
     object := objectType inv
+    size := constantSize inv
+    noValue := fun t => (rowOf inv t).parts == .payloadFieldsOwned && (payloadTypes inv t).isEmpty
     readOnly := readOnlyHandle
     run := fun t => match t with
       | .run .. => true

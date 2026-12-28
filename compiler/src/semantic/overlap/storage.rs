@@ -30,15 +30,12 @@ use crate::semantic::places::{
 #[derive(Clone, Debug, Default)]
 pub(crate) struct CalleeBoundary {
     pub(crate) name: String,
-    /// [SHARE-3] a signature that may observe or decide an independent cell.
-    pub(crate) decision_cell: bool,
     pub(crate) parameter_declarations: Vec<crate::DeclarationId>,
     pub(crate) parameter_modes: Vec<CheckedMode>,
     /// Whether consuming each owned parameter, or writing through each
     /// reference parameter (including view elements), can release storage.
     /// Used only by the lowering boundary, never by the permission verdict.
     pub(crate) parameter_releases: Vec<bool>,
-    pub(crate) reads: Vec<CheckedStatePath>,
     pub(crate) writes: Vec<CheckedStatePath>,
 }
 
@@ -99,8 +96,30 @@ pub(crate) enum EndKind {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CallStorageConflict {
     pub(crate) releasing: PairSide,
-    pub(crate) released: StoragePlace,
-    pub(crate) borrowed: StoragePlace,
+    pub(crate) released: ConflictEnd,
+    pub(crate) borrowed: ConflictEnd,
+}
+
+/// One end of a conflict, as the report names it: a [`StoragePlace`] with
+/// only whether its place is known.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ConflictEnd {
+    pub(crate) known: bool,
+    pub(crate) source: NodePath,
+    pub(crate) owner: bool,
+    pub(crate) end: End,
+}
+
+impl From<&StoragePlace> for ConflictEnd {
+    fn from(end: &StoragePlace) -> Self {
+        let StoragePlace { place, source, owner, end } = end;
+        Self {
+            known: place.is_some(),
+            source: source.clone(),
+            owner: *owner,
+            end: end.clone(),
+        }
+    }
 }
 
 /// The answer a checker gives: whether the storage of an end that one of two
@@ -146,12 +165,6 @@ impl CallStorageEffects {
         self.released.extend(other.released);
     }
 
-    /// Whether reference formation here loads an owner slot.
-    #[cfg(test)]
-    pub(crate) fn has_owner_slot_borrow(&self) -> bool {
-        self.borrowed.iter().any(|place| place.owner)
-    }
-
     /// The first two ends, one released and one borrowed, of this earlier
     /// statement and the later `other` that `answers` does not say are apart.
     pub(crate) fn conflict(
@@ -183,8 +196,8 @@ impl CallStorageEffects {
                     if meet {
                         return Some(CallStorageConflict {
                             releasing,
-                            released: release.clone(),
-                            borrowed: borrow.clone(),
+                            released: release.into(),
+                            borrowed: borrow.into(),
                         });
                     }
                 }
@@ -290,11 +303,11 @@ pub(crate) fn prepare_storage_ledger<Source: LedgerSource>(
 }
 
 fn storage_place<Source: LedgerSource>(
-    place: &StoragePlace,
+    place: &ConflictEnd,
     source: &Source,
 ) -> Result<String, Source::Error> {
     let spelling = source.spelling(&place.source)?;
-    Ok(if place.place.is_none() {
+    Ok(if !place.known {
         format!("unknown storage at {spelling}")
     } else if place.owner {
         format!("owner storage at {spelling}")

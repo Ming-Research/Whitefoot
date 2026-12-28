@@ -1,16 +1,14 @@
-import Overlay
+import Cases
 import Fixtures.CallFragment
-import WhitefootProof.Parser
+import Fixtures.Fragment.Parser
 
 /-!
 The pass of `lake exe runs` (`Runs.lean`) that judges every case of the
 fragment by chapter 9's judgments (part L6), through
-`Fixtures/CallFragment.lean`, against its verdict as the draft reads it, the
-overlay `check-spec-next.py --overlay` writes. A `run` or `accept` case must
-pass chapter 9; a `reject` case whose rule becomes a rule of chapter 9 must be
-rejected by one of the rules it may become; and any other `reject` case must
-not be rejected by chapter 9, since another part's rule rejects it. A case the
-ledger removes is not judged. Every body view the reading gives a judged case
+`Fixtures/CallFragment.lean`, against its verdict in the manifest. A `run` or `accept` case must
+pass chapter 9; a `reject` case whose rule is of chapter 9 must be rejected by
+that rule; and any other `reject` case must
+not be rejected by chapter 9, since another part's rule rejects it. Every body view the reading gives a judged case
 must be numbered (`BodyView.numbered`), so the search of FN-11 closes within
 its count of vertices on each.
 -/
@@ -23,12 +21,9 @@ def l6Rules : List String :=
     "ERR-3", "HOST-2", "HOST-3"]
 
 /-- Judge every case of the fragment by chapter 9 against its verdict in the
-overlay; the problems found, and a line of counts. -/
-def l6Pass (listed : List String) (overlay : Except String (List Overlay.Case)) :
+manifest; the problems found, and a line of counts. -/
+def l6Pass (listed : List String) (cases : List Conformance.Case) :
     IO (Array String × String) := do
-  let cases ← match overlay with
-    | .ok cs => pure cs
-    | .error why => return (#[why], "runs (chapter 9): no overlay")
   let mut problems : Array String := #[]
   let mut judged := 0
   let mut passed := 0
@@ -52,21 +47,21 @@ def l6Pass (listed : List String) (overlay : Except String (List Overlay.Case)) 
         | none => passed := passed + 1
         | some (f, r) => problems := problems.push s!"{id} ({kind}): chapter 9 rejects {f} by {r}"
       else if kind == "reject" then
-        let dests := o.rejections.flatMap fun rs => rs
-        if dests.any l6Rules.contains then
+        let rules := o.rejections
+        if rules.any l6Rules.contains then
           match v with
           | some (_, r) =>
-            if dests.contains r then rejectedByL6 := rejectedByL6 + 1
-            else problems := problems.push s!"{id} (reject {dests}): chapter 9 rejects it by {r}"
-          | none => problems := problems.push s!"{id} (reject {dests}): chapter 9 does not reject it"
+            if rules.contains r then rejectedByL6 := rejectedByL6 + 1
+            else problems := problems.push s!"{id} (reject {rules}): chapter 9 rejects it by {r}"
+          | none => problems := problems.push s!"{id} (reject {rules}): chapter 9 does not reject it"
         else
           match v with
           | none => leftToOthers := leftToOthers + 1
           | some (f, r) =>
-            problems := problems.push s!"{id} (reject {dests}): chapter 9 rejects {f} by {r}, but no rule of it is among {dests}"
-      else problems := problems.push s!"{id}: the overlay gives the kind {kind}"
+            problems := problems.push s!"{id} (reject {rules}): chapter 9 rejects {f} by {r}, but no rule of it is among {rules}"
+      else problems := problems.push s!"{id}: the manifest gives the kind {kind}"
   return (problems, s!"runs (chapter 9): {judged} fragment cases judged by L6: {passed} run or accept cases " ++
     s!"pass, {rejectedByL6} reject cases rejected by their chapter 9 rule, {leftToOthers} reject cases of " ++
-    s!"other rules not rejected; {unread} cases the older parser does not read")
+    s!"other rules not rejected; {unread} cases the fragment's parser does not read")
 
 end Kernel.CallRuns

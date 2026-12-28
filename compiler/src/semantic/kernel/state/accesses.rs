@@ -17,7 +17,7 @@ use super::targets::{Offset, Placed, Raw, RawPath, Target};
 use super::types::Named;
 use super::values::{Path, Step};
 use super::{Point, State, StateFailure};
-use crate::semantic::entailment::Entries;
+use crate::semantic::calls::Entries;
 use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrPlaceId, IrRootId, IrStep, IrValueId};
 use crate::semantic::model::{CheckedEffectStep, CheckedMeasure, CheckedType, IntegerType};
 use crate::semantic::place_graph::PlaceId;
@@ -30,10 +30,6 @@ pub(crate) enum AccessKind {
     /// A consumption, which the parallel footprint counts as a write
     /// [PAR-1].
     Consume,
-    /// A read of the length a run reference captured where it was formed or
-    /// passed in, a value of the reference and no access of its storage
-    /// [REF-4, MSR-1, EFF-1].
-    CapturedLength,
 }
 
 impl AccessKind {
@@ -102,20 +98,6 @@ impl State<'_> {
     /// The accesses of the instruction at `point`, its subscripts as
     /// `subscripts` gives them.
     pub(super) fn accesses_with(&mut self, point: Point, subscripts: Subscripts) -> Result<Vec<Access>, StateFailure> {
-        let mut accesses = self.noted_accesses(point, subscripts)?;
-        accesses.retain(|access| access.kind != AccessKind::CapturedLength);
-        Ok(accesses)
-    }
-
-    /// [`Self::noted_accesses`], each subscript the value it captures.
-    #[cfg(test)]
-    pub(crate) fn every_access(&mut self, point: Point) -> Result<Vec<Access>, StateFailure> {
-        self.noted_accesses(point, Subscripts::Classes)
-    }
-
-    /// The accesses at `point` with the reads of a captured length, which
-    /// the active checker's footprints count as reads of the storage.
-    pub(super) fn noted_accesses(&mut self, point: Point, subscripts: Subscripts) -> Result<Vec<Access>, StateFailure> {
         let form = self.form;
         let instruction = form
             .blocks
@@ -140,11 +122,6 @@ impl State<'_> {
                 self.place_accesses(AccessKind::Write, *place, point, subscripts, &written, &mut accesses)?;
             }
             IrAnalysisInstruction::Rebind { root, .. } | IrAnalysisInstruction::Hold { root, .. } => {
-                // An atomic statement on an entry of a shared map finds the
-                // entry by what its key names [TYPE-12].
-                if let IrAnalysisInstruction::Hold { key: Some(key), .. } = instruction {
-                    self.key_accesses(*key, subscripts, &mut accesses)?;
-                }
                 accesses.push(Access {
                     kind: AccessKind::Write,
                     place: self.accessed(*root, &[]),
@@ -309,7 +286,7 @@ impl State<'_> {
     /// Whether the subscript `offset` is a key of a shared map or its key
     /// set: every other subscript is a `u64` offset [OP-4]. A key's value
     /// has the type of the bytes it names.
-    pub(super) fn is_key(&self, offset: IrValueId) -> bool {
+    pub(crate) fn is_key(&self, offset: IrValueId) -> bool {
         self.value_type(offset) != Some(CheckedType::Integer(IntegerType::U64))
     }
 
@@ -367,11 +344,12 @@ impl State<'_> {
         accesses: &mut Vec<Access>,
     ) -> Result<(), StateFailure> {
         self.selecting_accesses(place, point, subscripts, accesses)?;
-        let kind = if captures(kind, subscripts) && self.referent_measure_read(point, place)?.is_some() {
-            AccessKind::CapturedLength
-        } else {
-            kind
-        };
+        // The length a run reference captured where it was formed or passed in
+        // is a value of the reference, and reading it accesses no storage
+        // [REF-4, MSR-1, EFF-1].
+        if captures(kind, subscripts) && self.referent_measure_read(point, place)?.is_some() {
+            return Ok(());
+        }
         let Some(placed) = self.resolve_place(place, point, subscripts)? else {
             let mut within = self.reachable_roots(place);
             within.extend(reached.iter().copied());
@@ -578,10 +556,11 @@ impl State<'_> {
         for below in &substituted {
             let entry = self.below_node(placed.clone(), below, subscripts)?;
             // A run parameter's `len` is its argument's own [EFF-1, REF-4].
-            let kind = if captured && matches!(below.as_slice(), [Raw::Measure(CheckedMeasure::Length)]) {
-                AccessKind::CapturedLength
+            let mut none = Vec::new();
+            let accesses = if captured && matches!(below.as_slice(), [Raw::Measure(CheckedMeasure::Length)]) {
+                &mut none
             } else {
-                kind
+                &mut *accesses
             };
             named = self.placed_accesses(kind, &entry, reached, accesses);
         }

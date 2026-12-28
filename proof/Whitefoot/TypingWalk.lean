@@ -1,4 +1,5 @@
 import Whitefoot.StopStatements
+import Whitefoot.SourceSites
 import Whitefoot.CellTypes
 
 /-!
@@ -62,21 +63,15 @@ def Kind.admitsAt (tc : TypeCells T) : Option (Kind T) → Held → Prop
 abbrev Tape (T : Type) := List (Option (Kind T))
 
 /-- What a binding of a body holds whole: a value of its declared type, a
-reference, or a reference to a run where `runs` says of its name which; the
-temporary of a self-tail call's argument holds what the parameter does
-[FN-10]. -/
+reference, or a reference to a run where `runs` says of its name which. -/
 def bindingKind (b : Body T) (runs : String → Option Bool) (x : String) : Option (Kind T) :=
-  let held : String → T × BindMode → Kind T := fun y d =>
+  (b.decl? x).map fun d =>
     match d.2 with
     | .own => .value d.1
     | .ref =>
-      match runs y with
+      match runs x with
       | some entries => .run entries
       | none => .ref
-  if isArgName x then
-    ((List.range b.params.length).find? fun i => tempName "arg" i == x).bind fun i =>
-      b.params[i]?.map fun p => held p.1 p.2
-  else (b.decl? x).map (held x)
 
 /-- The type of a place, its root's by the root's kind: the state an atomic
 statement's binding names has the binding's declared type [SHARE-2]. -/
@@ -389,6 +384,19 @@ def atoms (fuel : Nat) : List Tree → Walk T (List (Kind T))
     let κ ← atom x tc prm src scope fuel a
     let κs ← atoms fuel as
     pure (κ :: κs)
+
+/-- The reads of an atomic statement's handles, each a value of a handle's
+type, in order (`withHandles`). -/
+def handles (fuel : Nat) : List Tree → Walk T Unit
+  | [] => pure ()
+  | p :: ps => do
+    place x tc prm src scope fuel p
+    let κ ← next
+    match κ with
+    | .value t =>
+      if tc.handle t then handles fuel ps
+      else outside "an atomic statement's handle place that holds no handle"
+    | _ => outside "an atomic statement's handle place that holds no handle"
 
 /-- The types of owned operands, or none when one is a reference
 (`ownedAll`). -/
@@ -789,15 +797,10 @@ def stmt (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) : Walk T Un
   | "continue_stmt", _ =>
     if (enclosingLoop f.body pt.pos (labelOf s.kids)).isSome then pure () else outside "a continue outside its loop"
   | "atomic_stmt", _ =>
-    match atomicTargets s, prm.readOnlyTarget src pt 0 with
-    | [(_, target)], some _ => do
-      place x tc prm src scope fuel target
-      let κ ← next
-      match κ with
-      | .value t => if tc.handle t then pure () else outside "an atomic statement's handle place that holds no handle"
-      | _ => outside "an atomic statement's handle place that holds no handle"
-    | [_], none => outside "whether an atomic statement's handle is read-only waits for part L3"
-    | _, _ => outside "an atomic statement naming other than one handle"
+    let targets := atomicTargets s
+    match atomicChoice prm src pt targets.length with
+    | .error why => outside why
+    | .ok _ => handles x tc prm src scope fuel (targets.map (·.2))
   | _, _ => outside "no row at this point"
 
 /-- The first row of a statement that moves a part (`holdRow`), which the
@@ -871,14 +874,57 @@ def memberWalk (prm : RowParams) (src : Source) (pt : SourcePt) : Walk T Unit :=
         | none => .outside "a member with no call of a function of the source"
     else .outside "a member that is no expression statement"
 
-/-- The walk of the row at a point of a source's code (`SiteCode.rowAt`). The
-launch of a site and a member's return read nothing. -/
-def codeWalk (code : SiteCode) (pt : SourcePt) (act : ActId) : Walk T Unit :=
-  match code.siteAt pt with
+/-- The reads of the reference variables a site's members are given
+(`readRefs`), whose values the row does not look at. -/
+def refsWalk : List String → Walk T Unit
+  | [] => pure ()
+  | _ :: names => do Walk.skip; refsWalk names
+
+/-- The walk of the row that launches a site (`siteRow`). Only the step before
+the launch of a run, which reads the reference variables its members name,
+reads anything. -/
+def siteWalk (src : Source) (s : SourceSite) (pt : SourcePt) : Walk T Unit :=
+  match src.fn? s.fn, s.form with
+  | some f, .run => if s.ready f pt then pure () else refsWalk (usedRefs f s.positions)
+  | _, _ => pure ()
+
+/-- The walk of the header of a counted loop that is a site (`loopHeaderRow`):
+its binder, its bound and the reference variables its iterations name. -/
+def loopHeaderWalk (f : SourceFn) (pt : SourcePt) : Walk T Unit := do
+  if (posInfo f pt.pos).isNone then .outside whyNormalExit
+  else
+    Walk.word tc "a counted loop binder that is no u64"
+    Walk.word tc "a counted loop binder that is no u64"
+    refsWalk (usedRefs f [pt.pos])
+
+/-- The walk of the row at a point outside any member (`SiteCode.plainRow`).
+The edge out of a run reads nothing. -/
+def plainWalk (code : SiteCode) (pt : SourcePt) (act : ActId) : Walk T Unit :=
+  match code.base.source.fn? pt.fn with
   | none => sourceWalk x tc code.base.params code.base.source pt act
-  | some _ =>
-    if pt.caller.isSome && !pt.returnsMember then memberWalk x tc code.base.params code.base.source pt
-    else pure ()
+  | some f =>
+    if pt.phase == 2 && code.isLoop pt.fn pt.pos then loopHeaderWalk tc f pt
+    else if pt.phase == runLeavePhase && code.inRun pt.fn pt.pos then pure ()
+    else sourceWalk x tc code.base.params code.base.source pt act
+
+/-- The walk of the row at a point of a source's code (`SiteCode.rowAt`). A
+member's own row reads what the source's row reads there, in another activation
+(`MemberAt.row`), and a member's return reads nothing. -/
+def codeWalk (code : SiteCode) (pt : SourcePt) (act : ActId) : Walk T Unit :=
+  match code.siteAt pt, pt.caller with
+  | some s, _ => siteWalk code.base.source s pt
+  | none, none => plainWalk x tc code pt act
+  | none, some (.call _) =>
+    if code.inRun pt.fn pt.pos then
+      if pt.returnsMember then pure ()
+      else if pt.phase == 0 then memberWalk x tc code.base.params code.base.source pt
+      else sourceWalk x tc code.base.params code.base.source pt act
+    else sourceWalk x tc code.base.params code.base.source pt act
+  | none, some (.member w) =>
+    if code.hasMember w then
+      if pt.phase == memberReturnPhase then pure () else plainWalk x tc code { pt with caller := none } act
+    else sourceWalk x tc code.base.params code.base.source pt act
+  | none, some (.launch _ _ _) => sourceWalk x tc code.base.params code.base.source pt act
 
 /-- The walk of the guard of the atomic statement at a point
 (`atomicHeader`). -/
@@ -888,11 +934,12 @@ def headerWalk (code : SiteCode) (pt : SourcePt) : Walk T Unit :=
   match (src.fn? pt.fn).bind (fun f => posInfo f pt.pos) with
   | none => pure ()
   | some pi =>
-    match atomicTargets pi.stmt, atomicGuard? pi.stmt with
-    | [(y, _)], some g => do
-      let κ ← Walk.expr x tc prm src ((y, binderName y (pt.pos ++ [0])) :: pi.scope) pi.fuel g
+    match atomicGuard? pi.stmt with
+    | some g => do
+      let bound := boundIn pi.stmt 0 (pt.pos ++ [0])
+      let κ ← Walk.expr x tc prm src (bound ++ pi.scope) pi.fuel g
       if κ = .value x.truth then pure () else .outside "a guard that is no Bool"
-    | _, _ => pure ()
+    | none => pure ()
 
 end
 

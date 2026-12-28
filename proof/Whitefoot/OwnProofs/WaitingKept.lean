@@ -24,8 +24,7 @@ later (`Here.agrees`), and those places stay ready for their results
 (`Here.pending`).
 
 A binding of the frame that is not live holds what it held (`Here.same`):
-the entry copies, the argument temporaries and every reference variable are
-such bindings.
+the entry copies and every reference variable are such bindings.
 
 `protectHeld` says that no place a structural entry of the frame above selects
 is a proper ancestor of what a valid reference selects or covers a key set it
@@ -50,32 +49,14 @@ section Names
 variable {Ty : Type} [DecidableEq Ty] {s t : Store} {b : Body Ty} {act : ActId}
 
 omit [DecidableEq Ty] in
-/-- Where no argument temporary holds a reference, each place the activation
-may write is one an entry selects below its parameter's target. -/
-theorem written_entry {q : Place} (empty : noPreparedRefs s act = true) (hq : q ∈ writeEntryPlaces s b act) :
+/-- Each place the activation may write is one an entry selects below its
+parameter's target. -/
+theorem written_entry {q : Place} (hq : q ∈ writeEntryPlaces s b act) :
     ∃ e ∈ b.row, e.cat = .writes ∧ q ∈ heldRowPlaces e.path (s.root? (.binding act (entryName e.path.param))) := by
   obtain ⟨e, he, hm⟩ := List.mem_flatMap.mp hq
   by_cases hw : e.cat = .writes
   · simp only [hw, beq_self_eq_true, ↓reduceIte] at hm
-    obtain ⟨n, hn, hp⟩ := List.mem_flatMap.mp hm
-    rcases List.mem_cons.mp hn with rfl | hn
-    · exact ⟨e, he, hw, hp⟩
-    · exfalso
-      obtain ⟨i, rfl⟩ : ∃ i, n = tempName "arg" i := by
-        cases hf : b.params.findIdx? (·.1 == e.path.param) with
-        | none => simp [hf] at hn
-        | some i =>
-          simp only [hf, Option.map_some, Option.toList_some, List.mem_singleton] at hn
-          exact ⟨i, hn⟩
-      cases hr : s.root? (.binding act (tempName "arg" i)) with
-      | none => simp [hr] at hp
-      | some v =>
-        have ok := List.all_eq_true.mp empty _ (ov_root?_mem hr)
-        rw [hr] at hp
-        cases v with
-        | owned o => simp at hp
-        | ref q => simp [Held.targets, Creation.argument_name] at ok
-        | range o es => simp [Held.targets, Creation.argument_name] at ok
+    exact ⟨e, he, hw, hm⟩
   · simp [hw] at hm
 
 omit [DecidableEq Ty] in
@@ -119,7 +100,7 @@ bindings that hold references are the same and the frame above may write less. -
 theorem waits_same {prog : OwnProgram Ty} {pr : Nat → Nat → Query Ty → Bool} {tc : TypeCells Ty} {fn r fa : Nat}
     {upper : ActId} {dests : List Place} {ba : Body Ty} {a : AState Ty} (body : prog[fn]? = some b)
     (above : prog[fa]? = some ba) (state : (analyzeBody tc (pr fn) b).pass.ins[r]? = some (some a))
-    (same : SameMachine s t act) (nd : (t.roots.map (·.1)).Nodup)
+    (same : SameMachine s t act)
     (holders : ∀ z ∈ a.holders, z.invalid = none → t.root? (.binding act z.name) = s.root? (.binding act z.name))
     (narrow : WritesNarrow (writeEntryPlaces s ba upper) (writeEntryPlaces t ba upper))
     (narrowParts : WritesNarrow (writeEntryPlaces s (ba.structuralRow tc) upper)
@@ -147,8 +128,8 @@ theorem waits_same {prog : OwnProgram Ty} {pr : Nat → Nat → Query Ty → Boo
     exact all a.holders holders
   unfold waitsHeld at old ⊢
   simp only [body, above, state, Option.bind_some, id, Bool.and_eq_true] at old ⊢
-  obtain ⟨⟨calls, empty⟩, view, viewParts⟩ := old
-  refine ⟨⟨calls, unprepared_same same nd empty⟩, ?_⟩
+  obtain ⟨calls, view, viewParts⟩ := old
+  refine ⟨calls, ?_⟩
   rw [refs, writes_same (b := b) same, writes_same (b := b.structuralRow tc) same]
   exact ⟨narrow.keeps view, narrowParts.keepsStructural viewParts⟩
 
@@ -167,19 +148,12 @@ private theorem find?_mem_congr {α : Type} {l : List α} {p q : α → Bool} (h
   | cons x xs ih =>
     simp only [List.find?_cons, h x List.mem_cons_self, ih fun y hy => h y (List.mem_cons_of_mem _ hy)]
 
-/-- A row keeps the declared types the frames `gs` of its stack give, where the
-running frame is not one of them or its node begins no statement. -/
-theorem types_kept {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat} {b : Body Ty} {node : Node Ty}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl)
-    (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
-    (sub : ∀ k ∈ gs, k ∈ st.frames)
-    (quiet : ∀ k ∈ gs, k.act = f.act → ∀ y p q, Ev.atomicBegin y p q ∉ node.evs) :
-    R.rootTy gs u = R.rootTy gs m.store := by
-  have mem : st ∈ m.strands := List.mem_of_find?_eq_some run.2.2.1
-  have top : f ∈ st.frames := by
-    obtain ⟨_, _, _, _, _, callers, stack⟩ := run
-    rw [stack]
-    exact List.mem_cons_self
+omit [Code C P] [DecidableEq Ty] in
+/-- Frames give the same declared types in two stores where their statement
+bindings are the same. -/
+theorem rootTy_same {t u : Store} (same : ∀ k ∈ gs, ∀ fk jk bk, R.nodeOf k.point = some (fk, jk) →
+    R.prog[fk]? = some bk → ∀ x ∈ bk.atomicBinders, u.root? (.binding k.act x) = t.root? (.binding k.act x)) :
+    R.rootTy gs u = R.rootTy gs t := by
   funext r
   cases r with
   | state o =>
@@ -195,57 +169,49 @@ theorem types_kept {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Na
         simp only [Option.bind_some, hb]
         congr 1
         refine find?_mem_congr fun x hx => ?_
-        have same : RootKept.Same (.binding k.act x) m.store u := by
-          refine BinderSet.row_keeps reach run res point body atNode ?_ ?_ ?_
-          · obtain ⟨t, decl⟩ := Guards.binder_ref reach.1.2.2.2.1 hb hx
-            intro s'
-            simp only [Realized.rootTy, stackRootTy]
-            cases hf : st.frames.find? (·.act == k.act) with
-            | none => rfl
-            | some y =>
-              have act : y.act = k.act := by simpa using List.find?_some hf
-              have same := (ExitActs.frames_unique reach mem mem (List.mem_of_find?_eq_some hf) (sub k hk) act).2
-              simp [same, hp, hb, decl]
-          · intro y eq
-            obtain ⟨act, name⟩ := Root.binding.inj eq
-            have same := (ExitActs.frames_unique reach mem mem (sub k hk) top act).2
-            rw [same, point] at hp
-            obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hp)
-            rw [body] at hb
-            obtain rfl := Option.some.inj hb
-            exact name ▸ hx
-          · intro y eq e he p q begins
-            exact quiet k hk (Root.binding.inj eq).1 y p q (begins ▸ he)
-        have eq : u.root? (.binding k.act x) = m.store.root? (.binding k.act x) := same
-        simp only [eq]
+        simp only [same k hk fk jk bk hp hb x hx]
   | _ => rfl
 
-/-- What the entries, or the structural ones, of a frame of the running strand
-select only narrows at the strand's row. -/
-theorem above_narrow {u : Store} {es : List RowEvent} {ctl : Control P} {above : Frame P} {fa ja : Nat}
-    {b part : Body Ty} (of : CallScope.Part R.tc b part) (reach : R.Reached m)
-    (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl)
-    (mem : above ∈ st.frames) (point : R.nodeOf above.point = some (fa, ja)) (body : R.prog[fa]? = some b) :
-    WritesNarrow (writeEntryPlaces m.store part above.act) (writeEntryPlaces u part above.act) := by
-  have strand : st ∈ m.strands := List.mem_of_find?_eq_some run.2.2.1
+/-- A row keeps the declared types the frames `gs` of its stack give, where the
+running frame is not one of them or its node begins no statement. -/
+theorem types_kept {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat} {b : Body Ty} {node : Node Ty}
+    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl)
+    (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
+    (sub : ∀ k ∈ gs, k ∈ st.frames)
+    (quiet : ∀ k ∈ gs, k.act = f.act → ∀ y p q, Ev.atomicBegin y p q ∉ node.evs) :
+    R.rootTy gs u = R.rootTy gs m.store := by
+  have mem : st ∈ m.strands := List.mem_of_find?_eq_some run.2.2.1
   have top : f ∈ st.frames := by
     obtain ⟨_, _, _, _, _, callers, stack⟩ := run
     rw [stack]
     exact List.mem_cons_self
-  have rows := reached_rows reach
-  have hb := List.mem_of_getElem? body
-  have names := reached_names reach hb
-  refine narrow_of_within of rows hb names ((within_writes of rows hb names).row of body reach run ?_ res)
-  intro act
-  rw [(ExitActs.frames_unique reach strand strand top mem act).2]
-  exact ⟨ja, point⟩
+  refine rootTy_same fun k hk fk jk bk hp hb x hx => ?_
+  refine BinderSet.row_keeps reach run res point body atNode ?_ ?_ ?_
+  · obtain ⟨t, decl⟩ := Guards.binder_ref reach.1.2.2.2.1 hb hx
+    intro s'
+    simp only [Realized.rootTy, stackRootTy]
+    cases hf : st.frames.find? (·.act == k.act) with
+    | none => exact absurd (beq_self_eq_true _) (List.find?_eq_none.mp hf k (sub k hk))
+    | some y =>
+      have act : y.act = k.act := by simpa using List.find?_some hf
+      have same := (ExitActs.frames_unique reach mem mem (List.mem_of_find?_eq_some hf) (sub k hk) act).2
+      simp [same, hp, hb, decl]
+  · intro y eq
+    obtain ⟨act, name⟩ := Root.binding.inj eq
+    have same := (ExitActs.frames_unique reach mem mem (sub k hk) top act).2
+    rw [same, point] at hp
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hp)
+    rw [body] at hb
+    obtain rfl := Option.some.inj hb
+    exact name ▸ hx
+  · intro y eq e he p q begins
+    exact quiet k hk (Root.binding.inj eq).1 y p q (begins ▸ he)
 
 /-- A frame still waits as it must after the strand's row, where the row
-leaves its entry copies, its argument temporaries and what its valid
-references hold as they were. -/
+leaves its entry copies and what its valid references hold as they were. -/
 theorem waitsAt_kept {u : Store} {es : List RowEvent} {ctl : Control P} {g above : Frame P}
     (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl)
-    (mem : above ∈ st.frames) (same : SameMachine m.store u g.act) (nd : (u.roots.map (·.1)).Nodup)
+    (same : SameMachine m.store u g.act)
     (holders : ∀ fn r b a, Waits R m g above fn r b a → ∀ z ∈ a.holders, z.invalid = none →
       u.root? (.binding g.act z.name) = m.store.root? (.binding g.act z.name))
     (old : R.WaitsHeldAt m g above) : (R.valuedAt m).WaitsHeldAt (m.afterRow s u es) g above := by
@@ -258,9 +224,9 @@ theorem waitsAt_kept {u : Store} {es : List RowEvent} {ctl : Control P} {g above
   | some ba =>
     refine ⟨fn, r, fa, ja, w.point, pointA, ?_⟩
     rw [Machine.afterRow_store]
-    have whole := above_narrow (R := R) .whole reach run res mem pointA body
-    have parts := above_narrow (R := R) .structural reach run res mem pointA body
-    exact waits_same w.body body (Realized.ins_of_stateAt w.body w.state) same nd (holders fn r b a w) whole parts held
+    have whole := row_narrow (R := R) ba above.act reach run res
+    have parts := row_narrow (R := R) (ba.structuralRow R.tc) above.act reach run res
+    exact waits_same w.body body (Realized.ins_of_stateAt w.body w.state) same (holders fn r b a w) whole parts held
 
 omit [Code C P] [DecidableEq Ty] in
 /-- The type a stack gives an object's state is the declared type of a
@@ -297,7 +263,15 @@ theorem root_suffix (reach : R.Reached m) (mem : st ∈ m.strands) (suf : gs <:+
   | binding a x =>
     simp only [Realized.rootTy, stackRootTy] at h ⊢
     cases hf : gs.find? (·.act == a) with
-    | none => simp [hf] at h
+    | none =>
+      simp only [hf] at h
+      cases full : st.frames.find? (·.act == a) with
+      | none => exact h
+      | some y =>
+        have act : y.act = a := by simpa using List.find?_some full
+        have away := StackOrder.callerTy_none reach mem (List.mem_of_find?_eq_some full) x
+        rw [act, h] at away
+        cases away
     | some k =>
       have order := StackOrder.activationOrder reach mem
       rw [← eq] at order
@@ -410,7 +384,7 @@ theorem entry_protects {fn r : Nat} {b : Body Ty} {a : AState Ty} (reach : R.Rea
         | frozen o => rw [← wroot, hr] at foot; exact foot
         | word o => rw [← wroot, hr] at foot; exact foot
       · obtain ⟨q, hq, hc⟩ := List.any_eq_true.mp covered
-        obtain ⟨e, he, writes, selected⟩ := written_entry waits.unprepared hq
+        obtain ⟨e, he, writes, selected⟩ := written_entry hq
         exact EntriesTyped.entry_protected apart wf row root hz he writes selected (ov_covers_trans hc cover)
     · exact (off (by rw [same]; exact foot)).elim
   · exact EntriesTyped.protect_apart same
@@ -558,13 +532,12 @@ theorem machine_dead {x : String} (machine : machineName x = true) : x ∉ a.liv
   cases no
 
 theorem ref_dead {x : String} (ref : ReferenceNames.MayHoldRef b x) : x ∉ a.live := by
-  rcases ref with ⟨t, decl⟩ | ⟨y, rfl⟩ | ⟨i, rfl⟩
+  rcases ref with ⟨t, decl⟩ | ⟨y, rfl⟩
   · intro live
     obtain ⟨u, own⟩ := h.live_own live
     rw [decl] at own
     cases own
   · exact h.machine_dead (Creation.entry_machine y)
-  · exact h.machine_dead (Creation.argument_machine i)
 
 /-- No edit of the row is in a binding of the frame that is not live. -/
 theorem still {x : String} (dead : x ∉ a.live) : (limits d).still (.binding g.act x) := by
@@ -681,7 +654,7 @@ theorem entry_key_apart {y : Place} (entry : EntryKey d.m.store b g.act y) (pass
       | frozen o => rw [wroot, hr] at foot; exact foot
       | word o => rw [wroot, hr] at foot; exact foot
     · obtain ⟨q, hq, hc⟩ := List.any_eq_true.mp under
-      obtain ⟨e, he, writes, selected⟩ := written_entry h.waits.unprepared hq
+      obtain ⟨e, he, writes, selected⟩ := written_entry hq
       have no := clear e he writes q selected
       rw [ov_covers_trans hc wy] at no
       cases no
@@ -855,8 +828,8 @@ theorem entry_no_begin {k : Nat} {x : String} {t : Ty} (param : b.params[k]? = s
   refine Bool.eq_false_iff.mpr fun begins => ?_
   have all := (Bool.and_eq_true_iff.mp (h.outside_state begins)).1
   have one := List.all_eq_true.mp all k (List.mem_range.mpr (List.getElem?_eq_some_iff.mp param).1)
-  simp only [param, root, Option.all_some, Bool.and_eq_true] at one
-  have no : false = true := Held.allStates_at one.1 (.inl hq) state
+  simp only [param, root, Option.all_some] at one
+  have no : false = true := Held.allStates_at one (.inl hq) state
   cases no
 
 theorem holder_no_begin {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) {v : Held}
@@ -919,7 +892,6 @@ theorem carries (left : ∀ q ∈ L, Left d q)
     chain := chain d
     nd
     ranges := (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d)).2
-    unprepared := h.waits.unprepared
     own := fun x live => h.live_own live
     machine := fun x machine => h.machine_dead machine
     declared := fun x u decl => h.own_type decl
@@ -952,7 +924,6 @@ theorem carries (left : ∀ q ∈ L, Left d q)
         (fun _ hy => h.key_kept mem valid known.1 known.2.1 full hy) last ref
     fit := fun z u kept typed fits => kept_fit (respects d) (fun _ mem => mem) kept typed fits holes
     word := fun z u kept word fits => kept_word (respects d) (fun _ mem => mem) kept word fits
-    temps := fun n u _ fits => holdsFit_mono (fun _ mem => List.mem_append_right _ mem) fits
     quiet := by
       intro q hq x root v value
       have out : ∀ y, q ≠ Place.binding d.f.act y := fun y eq =>
@@ -1069,8 +1040,8 @@ theorem pending {holes : List Place}
     (old : d.R.PendingHeld d.m g rest (holes ++ above.dests) above) :
     (d.R.valuedAt d.m).PendingHeld (d.m.afterRow d.strand d.store d.events) g rest
       (d.ctl.pendingDest ++ holes ++ above.dests) above := by
-  obtain ⟨inner, ready⟩ := old
-  constructor
+  obtain ⟨inner, ready, distinct⟩ := old
+  refine ⟨?_, ?_, distinct⟩
   · refine ⟨fn, r, b, a, h.waits.point, h.waits.body, h.waits.state, fun z mem valid v root => ?_⟩
     rw [Machine.afterRow_store] at root
     obtain ⟨fn', r', b', a', point, body, state, all⟩ := inner
@@ -1090,11 +1061,11 @@ theorem pending {holes : List Place}
       rw [h.selects_no_dest mem valid known later]
       rfl
     · exact List.all_eq_true.mp (all z mem valid v root) q hole
-  · intro q hq
-    obtain ⟨fa, ja, ba, t, point, body, result, position⟩ := ready q hq
+  · intro i q hq
+    obtain ⟨fa, ja, ba, t, point, body, result, position⟩ := ready i q hq
     refine ⟨fa, ja, ba, t, point, body, result, ?_⟩
     rw [Machine.afterRow_store]
-    exact h.position hq position
+    exact h.position (List.mem_of_getElem? hq) position
 
 end Here
 

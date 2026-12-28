@@ -881,7 +881,7 @@ def EntryChange (tc : TypeCells Ty) (e : Ty) (below : List Path) (old new : Opti
 
 theorem map_edit {holes : List Path} {e : Ty} {hp tag} {cap : Int} {s : Sparse} {y : Owned}
     (rel : Under tc ty holes (.agg hp tag (mapParts cap s)) y)
-    (no : holes.contains [] = false) (elem : tc.elem ty = some e) :
+    (no : holes.contains [] = false) (elem : tc.elem ty = some e) (plain : s.numbers = .map false) :
     ∃ s', y = .agg hp tag (mapParts cap s') ∧ s'.numbers = s.numbers ∧
       ∀ j, EntryChange tc e (pathsUnder (pathsUnder holes Layout.slots) j) (s.find? j) (s'.find? j) := by
   rcases rel with rfl | ⟨l, mem, rest, w, u, ht, edit⟩
@@ -937,17 +937,16 @@ theorem map_edit {holes : List Path} {e : Ty} {hp tag} {cap : Int} {s : Sparse} 
         | nil => exact empty (List.append_eq_nil_iff.mp hl).1
         | cons k ks =>
           rw [hl] at edit'
-          cases kind : s.numbers <;> cases ks <;>
-            simp [kind, Sparse.absent, Owned.setAt, Parts.set?, Parts.get?] at edit'
+          cases ks <;> simp [plain, Sparse.absent, Owned.setAt, Parts.set?, Parts.get?] at edit'
       | some ps =>
         rw [hf] at get
         cases ps with
         | nil => simp [Sparse.unpack] at get
         | vacant r =>
-          simp only [Sparse.unpack, Option.some.injEq] at get
+          simp only [Sparse.unpack, plain, Sparse.present, Option.some.injEq] at get
           exact ⟨_, rfl, get.symm⟩
         | full v r =>
-          simp only [Sparse.unpack, Option.some.injEq] at get
+          simp only [Sparse.unpack, plain, Sparse.present, Option.some.injEq] at get
           exact ⟨_, rfl, get.symm⟩
     obtain ⟨ps, hps, rfl⟩ := entry
     have shape : ∃ qs, b = .agg false 1 qs := by
@@ -961,12 +960,12 @@ theorem map_edit {holes : List Path} {e : Ty} {hp tag} {cap : Int} {s : Sparse} 
     obtain ⟨qs, rfl⟩ := shape
     have packed : pw = some qs ∧ qs ≠ .nil := by
       cases qs with
-      | nil => cases kind : s.numbers <;> simp [Sparse.pack, Sparse.absent, kind] at hpw
+      | nil => simp [Sparse.pack, Sparse.packOther, Sparse.absent, plain] at hpw
       | vacant r =>
-        simp only [Sparse.pack, Option.some.injEq] at hpw
+        simp only [Sparse.pack, plain, Sparse.stored, Option.some.injEq] at hpw
         exact ⟨hpw.symm, by simp⟩
       | full v r =>
-        simp only [Sparse.pack, Option.some.injEq] at hpw
+        simp only [Sparse.pack, plain, Sparse.stored, Option.some.injEq] at hpw
         exact ⟨hpw.symm, by simp⟩
     obtain ⟨rfl, nn⟩ := packed
     exact .inr (.inr (.inr ⟨ps, qs, hps, rfl, nn, .inr ⟨l, down (down mem), rest, w, u, ht', edit'⟩⟩))
@@ -1039,7 +1038,10 @@ theorem transport (tc : TypeCells Ty) (n : Nat) : Transport tc n := by
               split at body
               · first | exact ⟨_, _, rfl⟩ | (refine ⟨_, _, ?_⟩; assumption)
               · contradiction
-            obtain ⟨s', hy, kind, children⟩ := map_edit (hp := hp) (tag := tag) (cap := cap) (s := s) rel no he
+            have plain : s.numbers = .map false := by
+              simp only [mapParts, Bool.and_eq_true] at body
+              exact Sparse.fits_numbers s 0 body.2
+            obtain ⟨s', hy, kind, children⟩ := map_edit (hp := hp) (tag := tag) (cap := cap) (s := s) rel no he plain
             cases hy
             simp only [mapParts, Bool.and_eq_true, decide_eq_true_eq] at body ⊢
             simp [Owned.size, Parts.size, mapParts] at fuel
@@ -1121,8 +1123,8 @@ theorem entry_placed {b : Body Ty} {act : ActId} {name : String} {u : Ty}
     ∃ ty, typedAt tc s rt ty q = true ∨ (b.writesParam name = false ∧ wordTyped tc s rt ty q = true) := by
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp param
   have ok := List.all_eq_true.mp entries i (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
-  simp only [hi, row, Bool.not_true, Bool.false_or, Bool.and_eq_true] at ok
-  rcases Bool.or_eq_true_iff.mp ok.1 with typed | word
+  simp only [hi, row, Bool.not_true, Bool.false_or] at ok
+  rcases Bool.or_eq_true_iff.mp ok with typed | word
   case inr =>
     obtain ⟨unwritten, word⟩ := Bool.and_eq_true_iff.mp word
     obtain ⟨p, ks, root, word⟩ := bindingWord_iff.mp word

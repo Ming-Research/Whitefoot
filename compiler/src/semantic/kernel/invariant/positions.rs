@@ -8,31 +8,30 @@
 //! INV-2 counts as a type of its own; a `&Entries<V>` carries nothing.
 //!
 //! The limit is judged at the parameters and the results of a function whose
-//! body the build checks, at a call of a function whose definition the build
-//! supplies, at a close of a shared object, whose state carries its type's
+//! body the build checks, which each call of it reports at the same written
+//! types, at a call of a function whose definition the build supplies, at a close of a shared object, whose state carries its type's
 //! invariants though the call owes none of them, at a formation and at an
 //! atomic statement's hold, for every such function before its fact sources
 //! are formed, since they list the invariants.
 //!
 //! The parameters and the results are asked first, then the body's
 //! constructs in the order the analysis phase reaches them, and the first
-//! type over the limit is the function's refusal. A construction a `const`
+//! type over the limit is the function's refusal; where none is, the first at
+//! a call of a function whose body the build checks is. A construction a `const`
 //! item writes is in no function; `judge_constant_limit` judges it.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::boundary::nested;
-use super::identity::{self, CarriedIdentity, Position};
+use super::identity::Position;
 pub(crate) use super::limit::Owner;
 use super::limit::{CarriedSet, Excess};
 use crate::NodePath;
 use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrFunction, IrInstruction, IrType, IrValueId};
 use crate::semantic::analysis_form::AnalysisInputs;
-use crate::semantic::entailment::{EntailmentCallee, Entries};
+use crate::semantic::calls::{EntailmentCallee, Entries};
 use crate::semantic::kernel::relation::Step;
 use crate::semantic::kernel::state::{GivenResult, StorageRow, Types};
-use crate::semantic::model::{CheckedFunction, CheckedMode, CheckedNominalKind, CheckedType, NominalId};
+use crate::semantic::model::{CheckedFunction, CheckedMode, CheckedNominalKind, CheckedType, FunctionId, NominalId};
 
 /// A parameter whose type, or whose referent, may carry invariants.
 #[derive(Clone, Copy, Debug)]
@@ -131,7 +130,7 @@ pub(crate) struct Handed {
 }
 
 /// The results a function hands back as one value of `ty`, in result order:
-/// each field where that value is a result list [CALL-4], and otherwise the
+/// each field where that value is a result list [REL-3], and otherwise the
 /// value itself.
 pub(crate) fn results(types: Types<'_>, ty: CheckedType) -> Vec<Handed> {
     match listed_results(types, ty) {
@@ -216,6 +215,11 @@ pub(crate) enum LimitSite {
     Parameter(NodePath),
     /// The written type of a result, this node.
     Result(NodePath),
+    /// The written type of a parameter of a function the body calls, whose
+    /// own body the build checks.
+    CalleeParameter { callee: FunctionId, ordinal: u32 },
+    /// The written type of a result of such a function.
+    CalleeResult { callee: FunctionId, ordinal: u32 },
     /// The call, the formation or the atomic statement's target at this node.
     Construct(NodePath),
 }
@@ -232,13 +236,14 @@ fn types_of<'i>(inputs: &AnalysisInputs<'i>) -> Types<'i> {
 /// The positions the construct `instruction` of `form` has, each with its
 /// type: a call's arguments, a formed value or the state an atomic statement
 /// holds.
-fn at_construct(
+pub(crate) fn at_construct<'f>(
     form: &IrFunction,
-    inputs: &AnalysisInputs<'_>,
+    types: Types<'_>,
+    row: &dyn Fn(FunctionId) -> Option<&'f EntailmentCallee>,
     instruction: &IrAnalysisInstruction,
 ) -> Vec<(Position, Owner, CheckedMode)> {
     match instruction {
-        IrAnalysisInstruction::Construct { nominal, .. } => formed(types_of(inputs), *nominal)
+        IrAnalysisInstruction::Construct { nominal, .. } => formed(types, *nominal)
             .map(|ty| (Position::Formed, ty.into(), CheckedMode::Own))
             .into_iter()
             .collect(),
@@ -246,9 +251,7 @@ fn at_construct(
             .map(|ty| (Position::Target(*target), ty.into(), CheckedMode::Own))
             .into_iter()
             .collect(),
-        IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. } => inputs
-            .callees
-            .get(call.callee.0 as usize)
+        IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. } => row(call.callee)
             .into_iter()
             .flat_map(arguments)
             .map(|taken| {
@@ -263,86 +266,43 @@ fn at_construct(
     }
 }
 
-/// A carried invariant a function owes that the active checker forms no
-/// record for.
-#[derive(Clone, Debug)]
-pub(crate) struct Unrecorded {
-    /// The call, the formation or the atomic statement that owes it, or for
-    /// an exit's the node that declares its result or parameter.
-    pub(crate) site: NodePath,
-    /// The invariant's declaration.
-    pub(crate) clause: NodePath,
-    /// Whether the type at the position declares it, and no part of it does.
-    pub(crate) own: bool,
+/// The positions an exit of `function`, whose own row is `row`, owes as
+/// postconditions, each with its type: each own result, then the referent of
+/// each reference parameter it writes [REL-3].
+pub(crate) fn at_exit(types: Types<'_>, function: &CheckedFunction, row: Option<&EntailmentCallee>) -> Vec<(Position, Owner)> {
+    let results = own_results(types, function)
+        .into_iter()
+        .map(|result| (Position::Result(result.ordinal), Owner::from(result.ty)));
+    let referents = row
+        .into_iter()
+        .flat_map(written)
+        .map(|taken| (Position::Parameter(taken.ordinal), taken.owner));
+    results.chain(referents).collect()
 }
 
-/// Each invariant `function`, whose analysis phase is `form`, owes at one of
-/// its positions [REL-3] with no record of it there.
-pub(crate) fn unrecorded(function: &CheckedFunction, form: &IrFunction, inputs: &AnalysisInputs<'_>) -> Vec<Unrecorded> {
-    let types = types_of(inputs);
-    let mut owed = Vec::new();
-    if !(inputs.names.supplied)(function.id) {
-        let results = own_results(types, function).into_iter().map(|result| (Position::Result(result.ordinal), Owner::from(result.ty)));
-        let referents = inputs
-            .callees
-            .get(function.id.0 as usize)
-            .into_iter()
-            .flat_map(written)
-            .map(|taken| (Position::Parameter(taken.ordinal), taken.owner));
-        owed.extend(results.chain(referents).map(|(position, owner)| (position, owner, None)));
-    }
-    for block in &form.blocks {
-        for (instruction, origin) in block.instructions.iter().zip(&block.origins) {
-            if let IrInstruction::Analysis(instruction) = instruction {
-                let node = form.analysis.nodes.get(origin.node.index());
-                owed.extend(at_construct(form, inputs, instruction).into_iter().map(|(position, owner, _)| (position, owner, node)));
-            }
+/// The function `instruction` calls or whose started call it awaits, with the
+/// type of the value it hands back there, where that is no reference.
+fn checked_call(form: &IrFunction, instruction: &IrAnalysisInstruction) -> Option<(FunctionId, Option<CheckedType>)> {
+    let handed = |call: &IrAnalysisCall, result: IrValueId| {
+        call.returned_borrow_argument.is_none().then(|| content_type(form, result)).flatten()
+    };
+    match instruction {
+        IrAnalysisInstruction::Call { call, result } => Some((call.callee, handed(call, *result))),
+        IrAnalysisInstruction::ContextStart { call, .. } => Some((call.callee, None)),
+        IrAnalysisInstruction::ContextAwait { result, start: awaited, .. } => {
+            let instructions = form.blocks.iter().flat_map(|block| &block.instructions);
+            instructions
+                .filter_map(|instruction| match instruction {
+                    IrInstruction::Analysis(IrAnalysisInstruction::ContextStart { start, call, .. }) => {
+                        (start == awaited).then_some(call)
+                    }
+                    _ => None,
+                })
+                .map(|call| (call.callee, handed(call, *result)))
+                .next()
         }
+        _ => None,
     }
-    let mut unrecorded = Vec::new();
-    let mut recorded = None;
-    for (position, owner, node) in owed {
-        let set = inputs.contracts.carried(owner, types);
-        let CarriedSet::Within(carried) = &*set else {
-            continue;
-        };
-        for carried in carried {
-            let recorded = recorded.get_or_insert_with(|| {
-                function
-                    .obligations
-                    .iter()
-                    .filter_map(|record| {
-                        let (node, identity) = identity::of_record(function, inputs.contracts, record)?;
-                        Some((identity, (node, identity::clause_of(function, record)?)))
-                    })
-                    .fold(HashMap::<_, Vec<_>>::new(), |mut recorded, (identity, record)| {
-                        recorded.entry(identity).or_default().push(record);
-                        recorded
-                    })
-            });
-            let identity = CarriedIdentity {
-                position,
-                path: carried.path.clone(),
-                ordinal: carried.ordinal,
-            };
-            let Some(site) = node.or_else(|| identity.declared_node(function)) else {
-                continue;
-            };
-            // Two sites, and two types' first invariants at one position, have
-            // equal identities, so the node and the declaration tell them apart.
-            let answers = |(node, clause): &(NodePath, &NodePath)| {
-                nested(node, site) && carried.invariant.node.components().starts_with(clause.components())
-            };
-            if !recorded.get(&identity).is_some_and(|records| records.iter().any(answers)) {
-                unrecorded.push(Unrecorded {
-                    site: site.clone(),
-                    clause: carried.invariant.node.clone(),
-                    own: carried.path.is_empty(),
-                });
-            }
-        }
-    }
-    unrecorded
 }
 
 /// The first position of `function`, whose analysis phase is `form`, whose
@@ -371,15 +331,25 @@ pub(crate) fn over_limit(
             }
         }
     }
+    let mut called = None;
     for block in &form.blocks {
         for (instruction, origin) in block.instructions.iter().zip(&block.origins) {
             let IrInstruction::Analysis(instruction) = instruction else {
                 continue;
             };
-            // A callee whose body the build checks reports its own parameters.
-            if let IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. } = instruction
-                && !(inputs.names.supplied)(call.callee)
-            {
+            // A callee whose body the build checks is refused at its own
+            // written types: this function's state has no form of what the
+            // call owes and gives.
+            if let Some((callee, result)) = checked_call(form, instruction).filter(|(callee, _)| !(inputs.names.supplied)(*callee)) {
+                let taken = inputs.callees.get(callee.0 as usize).into_iter().flat_map(arguments).map(|taken| {
+                    let site = LimitSite::CalleeParameter { callee, ordinal: taken.ordinal };
+                    ((taken.owner, taken.mode), site)
+                });
+                let given = result.into_iter().flat_map(|ty| results(types, ty)).map(|given| {
+                    let site = LimitSite::CalleeResult { callee, ordinal: given.ordinal };
+                    ((given.ty.into(), CheckedMode::Own), site)
+                });
+                called = called.or_else(|| taken.chain(given).find_map(|(position, site)| judge(position, site)));
                 continue;
             }
             let closed = match instruction {
@@ -390,7 +360,8 @@ pub(crate) fn over_limit(
                     .map(|state| (Owner::Value(state), CheckedMode::Own)),
                 _ => None,
             };
-            let positions = at_construct(form, inputs, instruction).into_iter().map(|(_, owner, mode)| (owner, mode));
+            let row = |callee: FunctionId| inputs.callees.get(callee.0 as usize);
+            let positions = at_construct(form, types, &row, instruction).into_iter().map(|(_, owner, mode)| (owner, mode));
             for (owner, mode) in positions.chain(closed) {
                 let Some(node) = form.analysis.nodes.get(origin.node.index()) else {
                     continue;
@@ -401,5 +372,5 @@ pub(crate) fn over_limit(
             }
         }
     }
-    None
+    called
 }

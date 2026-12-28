@@ -156,6 +156,11 @@ theorem begin_extends {s : StrandId} {o : ObjId} {m n : Machine P} (h : beginSta
        rw [List.mem_singleton.mp hk]
        exact trivial)
 
+theorem begins_extends {s : StrandId} {os : List ObjId} {m n : Machine P} (h : beginStatements m s os = .ok n) :
+    ConsumeKeeps.Extends ConsumeKeeps.InertKind m n :=
+  beginStatements_keeps (R := ConsumeKeeps.Extends ConsumeKeeps.InertKind m)
+    (fun _ kept one => kept.trans (begin_extends one)) (.refl _ _) h
+
 /-! ## A row that accesses nothing -/
 
 /-- A row that records no access changes nothing. -/
@@ -209,15 +214,15 @@ frames that wait below the running one in agreement. -/
 theorem ofRowAt {Q : Realized C P Ty → StrandId → Frame P → Prop} {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
     {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P}
     (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run) (hfr : st.frames = f :: callers)
-    (hres : R.result m st f = .ok store evs ctl) (plain : ∀ n, ctl ≠ .goto n)
+    (hres : R.result m st f = .ok store evs ctl)
     (use : ∀ d : RowDone C P Ty, d.R.StepFrom d.m d.strand d.st m' → d.st.frames = d.f :: callers →
       d.R.SuspendedAgree d.m d.st.frames [] d.f callers → d.ctl = ctl → Q d.R d.strand d.f) : Q R s f := by
   obtain ⟨run, both⟩ := StackNext.before h hp hm hfr
   obtain ⟨fn, j, b, a, point, body, state, agrees⟩ := both.1
-  obtain ⟨node, a', o, atNode, ordinary, state', out⟩ := ExitOthers.row_node h.1 run hres plain point body
+  obtain ⟨node, a', o, atNode, state', out⟩ := ExitOthers.row_node h.1 run hres point body
   exact use (StepRowContext.done
     { R, m, strand := s, st, f, fn, j, b, node, input := a, output := o, store, events := evs, ctl
-      reached := h.1, running := run, point, body, atNode, ordinary, state, out, result := hres
+      reached := h.1, running := run, point, body, atNode, state, out, result := hres
       agrees, shared := Realized.shares_of_running h.2.2.2.2.1 run point body state
       history := h.2.2.2.2.2.1 })
     h hfr both.2 rfl
@@ -226,10 +231,10 @@ theorem ofRowAt {Q : Realized C P Ty → StrandId → Frame P → Prop} {R : Rea
 theorem ofRow {Q : Realized C P Ty → Frame P → Prop} {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
     {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P}
     (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run) (hfr : st.frames = f :: callers)
-    (hres : R.result m st f = .ok store evs ctl) (plain : ∀ n, ctl ≠ .goto n)
+    (hres : R.result m st f = .ok store evs ctl)
     (use : ∀ d : RowDone C P Ty, d.R.StepFrom d.m d.strand d.st m' → d.st.frames = d.f :: callers →
       d.R.SuspendedAgree d.m d.st.frames [] d.f callers → d.ctl = ctl → Q d.R d.f) : Q R f :=
-  ofRowAt (Q := fun R _ f => Q R f) h hp hm hfr hres plain use
+  ofRowAt (Q := fun R _ f => Q R f) h hp hm hfr hres use
 
 variable (d : RowDone C P Ty) {callers : List (Frame P)} {m' : Machine P} {X : Strand P}
 
@@ -242,7 +247,7 @@ theorem after_row (row : RowEventsAgreeShared) :
     frameAgrees d.R.tc (d.R.val d.m d.f) d.store (rowMachine d).trace (d.R.rootTy d.st.frames d.store) d.b d.f.act
       d.ctl.pendingDest d.ctl.releasedPlaces d.output (d.ctl.waitingBinder d.node) = true :=
   row C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.node d.input d.output d.store d.events d.ctl d.reached
-    d.running d.point d.body d.atNode d.ordinary d.state d.out d.agrees d.shared d.history d.ran
+    d.running d.point d.body d.atNode d.state d.out d.agrees d.shared d.history d.ran
 
 /-- A machine in which the row's frame agrees with the state after its node. -/
 theorem left_with {n : Machine P} {val : Valuation} {rt : Root → Option Ty} {releasing : List Place}
@@ -261,9 +266,7 @@ theorem waits_after_row (frames : d.st.frames = d.f :: callers)
 theorem control_edge : Strands.ControlEdge d.R.nodeOf d.fn d.node d.ctl := by
   have acts := d.toRowWhole.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
-  refine Strands.controlMatches_edge (cx := d.context) d.atNode ?_ acts.2
-  intro g k last
-  exact absurd rfl (List.any_eq_false.mp d.ordinary (.transfer g k) (Ev.mem_of_getLast? last))
+  exact Strands.controlMatches_edge (cx := d.context) d.atNode acts.2
 
 omit [DecidableEq Ty] in
 theorem edge_cases {node : Node Ty} {k : Nat} (h : (node.succ.contains k || node.back == some k) = true) :
