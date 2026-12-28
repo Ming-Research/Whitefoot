@@ -251,7 +251,10 @@ theorem body_list_slots {R : Reader} {w : Witness R} {permits : HostPermits} {sr
     (kept : BodyKept R src (m :: prior) s made earlier g store events (.call entry given [listSlot g.act i] resume)
       (st.applyAll before) c.info a1 args a2 params result atEnd k rs)
     (post : ResultGiven R src c.info a1 a2 params result)
-    (old : ∀ j < i, atEnd.store.get? (listSlot f.readAct j) = made.store.get? (listSlot f.readAct j))
+    (argued : ArgumentsGiven R src made s g st before c.info (R.reading src made earlier s g) inputs store events
+      (.call entry given [listSlot g.act i] resume) a1 args)
+    (operand : ∀ j < i, a1.store.get? (listSlot g.readAct j) = made.store.get? (listSlot g.readAct j))
+    (interval : ∀ j < i, atEnd.store.get? (listSlot g.act j) = store.get? (listSlot g.act j))
     (taken : ActsTaken (R.setting src) (callContinuation (R.setting src) (st.applyAll before) c.info) after a2 b
       (FromCall (st.applyAll before) c.info a1 a2 result.held args) out)
     {v : SValuation} (admitted : out v) :
@@ -261,6 +264,16 @@ theorem body_list_slots {R : Reader} {w : Witness R} {permits : HostPermits} {sr
         (Code.rowAt (R.code src) f.point f.act) f.point f.readAct) = true := by
   obtain ⟨_, pre, formed, afterOk⟩ := Arrivals.continuation_formed h.accepts h.reads known at_
   obtain ⟨written, same⟩ := returned_list_slot h free ex ready arrives plain row kept.ends
+  have old : ∀ j < i, m.store.get? (listSlot f.readAct j) = made.store.get? (listSlot f.readAct j) := by
+    intro j lt
+    have compared := argued.2.2.2.2.1 (listSlot g.act j) (by
+      intro d mem _
+      rw [List.mem_singleton.mp mem]
+      exact list_slot_apart lt)
+    have own : g.readAct = g.act := (SourcePt.reading_plain plain).1 _
+    have initial := operand j lt
+    rw [own] at initial
+    rw [same j lt, ← row.own, own, interval j lt, ← compared, initial]
   have name := listed live source
   have bound := (List.getElem?_eq_some_iff.1 name).1
   simp only [listedValues, List.length_map, List.length_zipIdx] at bound
@@ -276,6 +289,6 @@ theorem body_list_slots {R : Reader} {w : Witness R} {permits : HostPermits} {sr
   have earlierSlots := slots st at_.state
   rw [row.own] at earlierSlots
   exact listed_slots (now := R.reading src m prior s f) h.laws (known.states _ _ at_.state) pre formed afterOk at_.taken post.typed taken
-    earlierSlots mem name (fun j lt => (same j lt).trans (old j lt)) (written.trans (congrArg some kept.returned.symm)) admitted
+    earlierSlots mem name old (written.trans (congrArg some kept.returned.symm)) admitted
 
 end Kernel.DescribeProof

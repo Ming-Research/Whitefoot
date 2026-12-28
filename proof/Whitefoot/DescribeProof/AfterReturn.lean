@@ -511,6 +511,13 @@ theorem returned_writes {w : Witness R} {permits : HostPermits} (h : DescribePre
   · rw [Machine.afterRow_store]
     exact stored
 
+theorem list_slot_apart {act : ActId} {i j : Nat} (lt : j < i) :
+    (listSlot act i).overlaps (listSlot act j) = false := by
+  apply ov_overlaps_of_root
+  intro eq
+  have names := (Root.binding.inj eq).2
+  exact (Nat.ne_of_lt lt).symm (Nat.repr_inj.mp (Formed.append_cancel "#list" names))
+
 /-- At the first arrival after a result-list call the machine has written
 just its own slot. Compare earlier slots with the store after the final
 row's events, before dropping the callee. No symbolic step is needed. -/
@@ -533,11 +540,7 @@ theorem returned_list_slot {w : Witness R} {permits : HostPermits} (h : Describe
   rw [own, rest]
   refine ⟨StateProof.get?_put_self put, ?_⟩
   intro j lt
-  have apart : (listSlot g.act i).root ≠ (listSlot g.act j).root := by
-    intro eq
-    have names := (Root.binding.inj eq).2
-    exact (Nat.ne_of_lt lt).symm (Nat.repr_inj.mp (Formed.append_cancel "#list" names))
-  rw [FrameStep.get?_put_apart put (ov_overlaps_of_root apart)]
+  rw [FrameStep.get?_put_apart put (list_slot_apart lt)]
   apply FrameStep.get?_of_root
   apply FrameStep.root?_drop_other
   intro name eq
