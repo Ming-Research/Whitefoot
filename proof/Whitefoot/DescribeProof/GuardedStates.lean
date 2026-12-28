@@ -7,6 +7,7 @@ import Whitefoot.DescribeProof.ObjectSites
 import Whitefoot.DescribeProof.Others.Begun
 import Whitefoot.DescribeProof.UnheldStates
 import Whitefoot.OwnProofs.AtomicBegins
+import Whitefoot.OwnProofs.WholeRuns
 import Whitefoot.DescribeProof.ObjectsMade
 
 /-!

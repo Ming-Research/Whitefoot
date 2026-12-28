@@ -181,7 +181,7 @@ local notation "startTo" => StepPath (Timed R.code R.env sizes) (Machine.start R
 local notation "S" => inOrder R sizes last
 
 omit [Code C P] [DecidableEq Ty] in
-private theorem view_strand {u : Machine P} {t : Strand P} (found : u.strand? s = some t) :
+private theorem mapped_strand {u : Machine P} {t : Strand P} (found : u.strand? s = some t) :
     (view u).strand? s = some (mapped t) := by
   unfold project
   rw [lookup, found]
@@ -196,7 +196,7 @@ theorem Ordered.deep (h : Ordered R sizes last) {u : Machine P} (p : Passed R si
     rw [lookup, there] at found
     cases found
   | some x =>
-    obtain rfl := Option.some.inj ((view_strand there).symm.trans found)
+    obtain rfl := Option.some.inj ((mapped_strand there).symm.trans found)
     obtain ⟨above, k, shape, pos⟩ := under x there
     have stand := (h.stood p x (List.mem_of_find?_eq_some there)).1
     rw [shape] at stand
@@ -261,11 +261,6 @@ theorem Ordered.calls (h : Ordered R sizes last) {u w : Machine P} {t : Strand P
       have same : st₁.frames.length = (mapped t).frames.length := Option.some.inj same
       omega
 
-end Kernel.InOrder
-
-namespace Kernel
-
-open InOrder InOrder.Numbering in
 /-- OWN-9 and EFF-5. Each write of the callee outside its activation, a member's
 of a group it launched among them, is covered by a declared path selected in
 the store and valuation of the original call. -/
@@ -386,4 +381,6 @@ theorem callAliasing : CallAliasing := by
       store evs _ (l.runs (last := m) res) a ha hw (by rw [l.act]; exact ho)
   exact all _ _ (k.val_eq (last := m)) k.act
 
-end Kernel
+end Kernel.InOrder
+
+theorem Kernel.callAliasing : Kernel.CallAliasing := InOrder.callAliasing

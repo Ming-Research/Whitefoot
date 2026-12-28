@@ -235,7 +235,7 @@ import Fixtures.RowsAgainstRealization
 import Fixtures.RealizationControls
 import Fixtures.InOrderRuns
 import Fixtures.MembersRealize
-import Fixtures.ParallelDump
+import Fixtures.ParallelCaseRealizes
 import Fixtures.SecondCaseRows
 import Fixtures.OwnershipAtomicRealizes
 import Fixtures.StatesBeside

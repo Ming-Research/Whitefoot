@@ -140,7 +140,9 @@ theorem guardReadsCovered : GuardReadsCovered := by
   -- the read is the next one the statement's guard makes
   have header := Realized.run_headers free headers m s st f callers o h seen next k j (ctxAt R.tc (R.pr k) b j) a node
     reach.2.2.1 Realized.run_calm live hs hp hm words others hf point
-    (by simp [nodeAt?, body, input, atNode, ctxAt])
+    (by
+      show nodeAt? R.tc R.prog R.pr k j = some (ctxAt R.tc (R.pr k) b j, a, node)
+      simp [nodeAt?, body, input, atNode, ctxAt])
   obtain ⟨_, acc, ok⟩ := attempt_checked _ [] header.2 attempts
   simp only [guardRealizes] at ok
   obtain ⟨w, index, ok⟩ := any_witness ok

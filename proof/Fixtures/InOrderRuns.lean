@@ -286,7 +286,7 @@ theorem realizes (h : Tests R v ins known steps) :
     (hostValuesFit_of_tested fun m reach _ none_ => (h.parts reach none_).2.1)
   · intro m s st f store evs k w value d n run ran
     exact absurd (h.quietly run ran).1 (by simp [quiet])
-  · intro m _ _ _ _ _ _ _ fn j _ p q yes
+  · intro m _ _ _ _ _ _ _ _ fn j _ p q yes
     rw [h.separate fn j p q] at yes
     cases yes
 
@@ -372,13 +372,14 @@ theorem copies (h : Tests R v ins known steps) : ReturnedCopiesOwnNothing R := b
   intro m s st f fn j b store evs values run at_ body ran x t value declared holds
   obtain ⟨k, a, node, found, same, cells, _⟩ := h.known_node run at_ body
   have test := ((h.attempted run at_ found).2 store evs _ ran).2.2.2.1
-  obtain ⟨y, there, eq⟩ := Option.map_eq_some_iff.mp declared
-  have named : y.1 = x := by simpa using List.find?_some there
+  obtain ⟨⟨z, u, mode⟩, there, eq⟩ := Option.map_eq_some_iff.mp declared
+  have named : z = x := by simpa using List.find?_some there
+  obtain ⟨rfl, _⟩ := Prod.mk.inj eq
+  subst named
   unfold copiesOwnNothing at test
   rw [same, cells] at test
-  have one := List.all_eq_true.mp test y (List.mem_of_find?_eq_some there)
-  rw [eq, named, holds] at one
-  exact one
+  have one := List.all_eq_true.mp test _ (List.mem_of_find?_eq_some there)
+  simpa only [holds] using one
 
 theorem contents (h : Tests R v ins known steps) : StateContentsFit R := by
   intro m at_

@@ -106,9 +106,11 @@ theorem nodeRow_of (h : DescribePremises w permits src env start received) (free
   have eff2 : eff2Check (R.functions src) fn.boundary b = none :=
     (ViewsProof.accepted_function h.accepts.calls (ViewsProof.fn_name hf).1 hv).2.2
   obtain ⟨_, _, _, _, _, _, _, _, lawful⟩ := h.ownership.realizes free
-  exact ⟨i, j, body, fn, b, _, _, point, hb, view, at_.cells, lawful,
-    h.apart free m inOrder s st f _ _ fn running site hf, h.ranges free m inOrder s st f _ _ fn running site hf,
-    h.own free m inOrder s st f _ _ fn running site hf, params, eff2, at_.bound⟩
+  have apart := h.apart free m inOrder s st f _ _ fn running site hf
+  have ranges := h.ranges free m inOrder s st f _ _ fn running site hf
+  have entries := h.own free m inOrder s st f _ _ fn running site hf
+  rw [Others.read_ready h free reach ready] at apart ranges entries
+  exact ⟨i, j, body, fn, b, _, _, point, hb, view, at_.cells, lawful, apart, ranges, entries, params, eff2, at_.bound⟩
 
 /-- A reference parameter of chapter 7's body is one of chapter 9's boundary. -/
 theorem refParam_of {T K : Type} {b : Boundary T K} {y : String} {t : T} (h : (y, t, BindMode.ref) ∈ b.bodyParams) :

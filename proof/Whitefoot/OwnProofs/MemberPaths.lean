@@ -47,6 +47,7 @@ def Turns (u : Machine P) (src : StepSource) (w : Machine P) : Prop :=
   StepPath (fun a src' b => src' = src ∧ goes a src' b ∧ (b = view w ∨ Level R extra u b)) (view u) (view w)
 
 variable {R extra goes} in
+omit [Code C P] in
 theorem Turns.one {u w : Machine P} {src : StepSource} (h : goes (view u) src (view w)) : Turns R extra goes u src w :=
   .step _ _ _ src ⟨rfl, h, .inl rfl⟩ (.refl _)
 
