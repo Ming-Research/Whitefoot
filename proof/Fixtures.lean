@@ -376,6 +376,7 @@ import Fixtures.ChapterRowsTesting
 import Fixtures.ArrivalMoments
 import Fixtures.AtomicArrivals
 import Fixtures.SelectedReferencesTesting
+import Fixtures.HeaderLookup
 import Fixtures.SelectedReferences
 import Fixtures.JoinInputs
 import Fixtures.TemporaryBases
