@@ -6,7 +6,7 @@ import Whitefoot.DescribeProof.WaysKept.Heads
 /-!
 # What the evaluation of a call's arguments keeps for a reference (#2136)
 
-The acts before a call read values and move values out (`Operands`). A move out
+The acts before a call read values and move values out (`AtomActs`). A move out
 is a consumption, which ends every reference to the place it empties or below it
 [REF-2]. So a reference that is valid after such acts was held and valid before
 them, and each value at a place it refers to or above has the head it had
@@ -20,8 +20,8 @@ open RowKept (SameHead Edit)
 
 variable {σ : StateSetting} {st : State σ} {v : SValuation} {a b : ArrivalAt σ} {act : Act σ}
 
-theorem operand_gives (is : operand act = true) {r : String} {ty : σ.Ty} : ¬ DescribeProof.RootTypes.Gives st act r ty := by
-  cases act <;> first | exact fun h => h | exact absurd is (by simp [operand])
+theorem operand_gives (is : atomAct act = true) {r : String} {ty : σ.Ty} : ¬ DescribeProof.RootTypes.Gives st act r ty := by
+  cases act <;> first | exact fun h => h | exact absurd is (by simp [atomAct])
 
 /-- A place that holds a reference is a whole root. -/
 theorem refers_whole {s : Store} {q : Place} {held : Held} {ts : List Place} (at_ : s.get? q = some held)
@@ -89,7 +89,7 @@ theorem consumed_keeps {p q : Place} {root ver : String} {held : Held} {ts : Lis
   exact absurd open_ (by decide)
 
 /-- What one act of an operand's evaluation keeps so. -/
-theorem operand_keeps (is : operand act = true) (taken : ActTaken σ st v a b act) {q : Place} {root ver : String}
+theorem operand_keeps (is : atomAct act = true) (taken : ActTaken σ st v a b act) {q : Place} {root ver : String}
     {held : Held} {ts : List Place} (mem : (root, ver) ∈ st.roots) (place : a.place root = some q)
     (holds : b.store.get? q = some held) (refers : held.targets = some ts)
     (valid : σ.refValid b.history q.root = true) :
@@ -107,7 +107,7 @@ theorem operand_keeps (is : operand act = true) (taken : ActTaken σ st v a b ac
       have gives : h = none := gives
       subst gives
       exact consumed_keeps mem place put history holds refers valid
-    | _ => exact absurd is (by simp [operand])
+    | _ => exact absurd is (by simp [atomAct])
   | through r at_ w name =>
     cases w with
     | consumed =>
@@ -115,18 +115,18 @@ theorem operand_keeps (is : operand act = true) (taken : ActTaken σ st v a b ac
       have gives : h = none := gives
       subst gives
       exact consumed_keeps mem place put history holds refers valid
-    | _ => exact absurd is (by simp [operand])
+    | _ => exact absurd is (by simp [atomAct])
   | branch c truth site => exact same taken.2.2
-  | declare => exact absurd is (by simp [operand])
-  | atomic => exact absurd is (by simp [operand])
-  | leave => exact absurd is (by simp [operand])
+  | declare => exact absurd is (by simp [atomAct])
+  | atomic => exact absurd is (by simp [atomAct])
+  | leave => exact absurd is (by simp [atomAct])
   | _ => exact same taken.1
 
 /-- What the evaluation of a call's arguments keeps for the references the roots
 hold after it. -/
 theorem operands_kept (laws : StateLaws σ) {acts : List (Act σ)} {prior out : SValuation → Prop}
     (taken : ActsTaken σ st acts a b prior out) (w : WF st) (formed : st.actsFormed acts = true)
-    (reads : Operands acts) (some_ : ∃ v, out v ∧ CoversUnder σ (st.applyAll acts) b v) :
+    (reads : AtomActs acts) (some_ : ∃ v, out v ∧ CoversUnder σ (st.applyAll acts) b v) :
     (∀ r, b.place r = a.place r) ∧ ∀ root ver, (st.applyAll acts).rootVer root = some ver →
       (∃ old, st.rootVer root = some old) ∧ ∀ q held ts, a.place root = some q → b.store.get? q = some held →
         held.targets = some ts → σ.refValid b.history q.root = true →
@@ -143,7 +143,7 @@ theorem operands_kept (laws : StateLaws σ) {acts : List (Act σ)} {prior out : 
     obtain ⟨u0, batch, _, _, _, one, _⟩ := from_
     obtain ⟨places, kept⟩ := ih (perform_wf laws w first) later (fun x mem => reads x (List.mem_cons_of_mem _ mem)) some_
     have place : ∀ r, a'.place r = a.place r := fun r => (FormsProof.act_keeps one).2.2 r
-      (FormsProof.unplaced (operands_one is).rootless r act List.mem_cons_self)
+      (FormsProof.unplaced reads.rootless r act List.mem_cons_self)
     refine ⟨fun r => (places r).trans (place r), fun root ver at_ => ?_⟩
     obtain ⟨⟨mid, atMid⟩, back⟩ := kept root ver at_
     have wf' := perform_wf laws w first
@@ -171,7 +171,7 @@ theorem binding_before (laws : StateLaws σ) {acts : List (Act σ)} {prior out :
       have none_ : (st.applyAll acts).roots.lookup root = none := found
       have other := List.lookup_eq_none_iff.1 none_ _ mem
       simp at other
-  obtain ⟨places, kept⟩ := operands_kept laws taken wf formed reads inputs
+  obtain ⟨places, kept⟩ := operands_kept laws taken wf formed reads.acts inputs
   obtain ⟨_, back⟩ := kept root ver' found
   exact back _ held _ ((places root).symm.trans place) holds refers valid
 
