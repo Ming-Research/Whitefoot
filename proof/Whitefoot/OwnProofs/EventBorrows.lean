@@ -781,7 +781,7 @@ theorem follows_present (d : RowPart C P Ty) (headers : HeadersMatchTheirStateme
     rw [passes, Option.bind_some] at here
     by_cases fits : left ≤ args.length
     case neg => simp [fits] at here
-    rw [if_pos fits] at here
+    simp only [fits, ↓reduceIte] at here
     generalize args.length - left = i at here
     cases at_ : args[i]? with
     | none => simp [at_] at here
