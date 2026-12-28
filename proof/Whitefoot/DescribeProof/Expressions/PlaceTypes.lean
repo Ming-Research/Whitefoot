@@ -336,8 +336,9 @@ theorem _root_.Kernel.OnEdge.own_selects (accepts : R.Accepts src) (reads : R.Re
         | cons k rest =>
           have first : (isReferentStep k || false) = false := first
           rw [Bool.or_false] at first
-          unfold belowSteps
-          rw [ite_eq_right (by rw [first]; decide)]
+          show (if isReferentStep k = true then rest else k :: rest) = k :: rest
+          rw [first]
+          rfl
       have selects := selects base (by
         rw [first]
         show rootTy r = some base

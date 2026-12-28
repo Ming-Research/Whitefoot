@@ -72,14 +72,16 @@ def brackets (src : Source) : List Nat :=
 
 /-- A reading that looks a step up by its bracket. -/
 def byBracket : RowParams :=
-  { DeclaredPlaces.params with subscript := fun src s => do
+  { DeclaredPlaces.params with
+    subscript := fun src s => do
       let t ← s.tokens.head?
       let k ← (brackets src).findIdx? (· == t.start)
       return cell k }
 
 /-- A reading that looks at the offset too, and takes a held one for another place's. -/
 def byOffset : RowParams :=
-  { DeclaredPlaces.params with subscript := fun src s =>
+  { DeclaredPlaces.params with
+    subscript := fun src s =>
       if s.tokens.any (·.text == "#held0") then some (cell 5) else byBracket.subscript src s }
 
 /-- The slot of the first element by the cells of a place's steps. -/
