@@ -133,7 +133,7 @@ def walked (i k : Nat) : Option Walked := do
     | [t] => throughPlace nested (st.applyAll acts) v a.store ref t q.path
     | _ => none
   let row : Row SourcePt := withPlace Fixture.params src act rd.names 60 p fun place =>
-    .outside (if named == some place && through == some place then "found" else "elsewhere")
+    .outside (if named == some place.place && through == some place.place then "found" else "elsewhere")
   return {
     covered := StatementInstances.coversB st a v
     row := (match execRow {} row a.store [] with | .stuck why => why | _ => "goes on")

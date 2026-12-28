@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.KnownReferents.Proved
 import Whitefoot.DescribeProof.OwnWriteTyped
 import Whitefoot.DescribeProof.CreatedStates
 
@@ -85,7 +86,7 @@ open DescribeProof.ObjectStates DescribeProof.ObjectPrefix in
 parts of the row proof. The description of every earlier machine is available
 even when the strand has pending work after the creating row. -/
 theorem objectStatesKept_of_parts (ways : WaysKept) (references : ReferencesSelect)
-    (referents : ReferentsTyped) (alike : ReferentsLedAlike)
+    (referents : ReferentsTyped) (alike : ReferentsLedAlike) (keys : RootKeysKept)
     (frames : FramesAgree) (reach : ParametersReachStorage) (led : WrittenPlacesLed)
     (expressions : ExpressionsTakeActs) : ObjectStatesKept := by
   intro covered formed typed others _ R w permits src env start received h free m prior so

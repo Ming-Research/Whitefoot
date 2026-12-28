@@ -112,7 +112,7 @@ theorem binding_fresh {R : Reader} {src : SourceProgram} (accepts : R.Accepts sr
   rw [esrc] at at_
   obtain ⟨pre, v, ver, more, acts, roots⟩ :=
     (AtomicPoints.symEdges_first stands phase kind e at_).2.2.2 x target targets
-  obtain ⟨acts', begins, mem⟩ := Formed.edge_coded accepts reads hf he
+  obtain ⟨acts', begins, _, mem⟩ := Formed.edge_coded accepts reads hf he
   rw [esrc, state] at mem
   obtain ⟨after, eq⟩ := begins.1 (pre ++ [.declare x (binderName x (p.pos ++ [0])) v ver]) more (by rw [acts]; simp)
     (Formed.plain_append (fun a mem => by

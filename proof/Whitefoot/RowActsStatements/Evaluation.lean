@@ -8,44 +8,16 @@ namespace Kernel
 
 /-! ## Evaluation (#2200, #2182, #2154) -/
 
-/-- Each walk takes its acts. A walk of a strand's row is one the row came to
-stand before, with the records `acc` (`RowPrefix`), and the complete values the
-row can read there are in the arrival's store (`KeepsComplete`). Otherwise the
-row could stop at an index whose value in the arrival is another, and the walk
-from the arrival go on to a reference the row never reads. After a walk of a
-row that gives its result, the arrival has the validity its events leave
-(`ValidOn`), as `InRow` asks of the next. The names of a statement are those of
-the activation it belongs to, for an overlap member the one that reached the
-site.
+/-- Only a direct borrow of a single place needs its target at the end
+of this walk. A stopped walk or a borrow of a run needs no such evidence. -/
+def BorrowAtEnd (e : Tree) (fin : WalkEnd Held) : Prop :=
+  borrowedOutright e ≠ none → ∀ t events p keys, fin = .gives t events (.ref p keys) → t.placeExists p = true
 
-- `values`: an expression that enters no function, whose value the name
-  `exprActs` gives it has, a value of the expression's type (`StandsFor`).
-  However the walk ends, the acts give that name a node of the type the reading
-  gives the expression (`TypedAfter`), which is what a condition, a scrutinee,
-  an argument and an operation are formed by.
-- `places`: a place, found where the store has one there and the edge still
-  uses it (`PlaceAt.InUse`), `later` being acts of the edge after the walk's.
-  It is walked with the fuel of the reading or less, as the place inside an
-  atom is: the row of a statement that moves a part takes such a place.
-- `guards`: the guard of an atomic statement, tested under the objects it
-  takes, in the store the acts before it leave. They begin at the machine that
-  tests it, whose row has bound the statement's reference already: the act
-  that binds it can put there what is there, and it is asked that it did, so
-  that the two stores hold the same at every root, though not as one list
-  (`Fixtures/RowActsInstances.lean`). What chapter 7 says of a guard's reads is
-  said of the machine's store, while no other strand holds one of them
-  (`HeadersMatchTheirStatements`), as where a statement is tested
-  (`atomicStep`). The execution has not ended there, as chapter 7 asks too.
-  The test is not part of a row, so its records are none.
-- `handles`: the place of an atomic statement's handle, found again for a
-  strand that waits at the statement, from an arrival with no record of a row
-  (`InRow`). The edge into the block finds it before it binds the statement's
-  reference, at the machine that tests the guard, where the row that found it
-  is over. What it says is what `places` does.
-- `calls`: the arguments of a call the row makes or starts (`CallsTake`). -/
-structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
-    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
-  values : ∀ s f strand, Ready m s f → m.strand? s = some strand →
+/-- The value clause separately, so the proof of a call can use it before
+all the clauses of `ExpressionsTake` have been assembled. -/
+def ValuesTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s f strand, Ready m s f → m.strand? s = some strand →
     ∀ fn, (R.source src).fn? f.point.fn = some fn →
     ∀ tree rd fuel q w,
       (tree, rd, fuel, q, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point →
@@ -56,24 +28,15 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (start 
     ((∃ k s0, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
         (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k) s0 acc ∧ KeepsComplete s0 a.store) →
       ∀ fin : WalkEnd Held, Walks (Q := SourcePt) strand.reach a.store
-          (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e) fin →
+          (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e) fin → BorrowAtEnd e fin →
         WalkTaken st acts a held (fun events a1 => ValidOn m s f.readAct acc events st a (st.applyAll acts) a1)
           (fun _ v h => StandsFor rd (st.applyAll acts) e x v h) [] fin)
-  places : ∀ s f strand, Ready m s f → m.strand? s = some strand →
-    ∀ fn, (R.source src).fn? f.point.fn = some fn →
-    ∀ tree rd fuel q w,
-      (tree, rd, fuel, q, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point →
-    ∀ n ≤ fuel, ∀ p, p.prod = "place" → Walked fn q w p →
-    ∀ name acts at_, placeActs rd name n p = some (acts, at_) →
-    ∀ later st a held acc, InRow R src m prior s f acc (acts ++ later) st a held →
-    (∃ k s0, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
-      (withPlace (R.params src) (R.source src) f.readAct rd.names n p k) s0 acc ∧ KeepsComplete s0 a.store) →
-    ∀ fin : WalkEnd Place, Walks (Q := SourcePt) strand.reach a.store
-        (withPlace (R.params src) (R.source src) f.readAct rd.names n p) fin →
-      WalkTaken st acts a held (fun events a1 => ValidOn m s f.readAct acc events st a (st.applyAll acts) a1)
-        (fun a1 v place => a1.store.placeExists place = true → at_.InUse (st.applyAll acts) later →
-          at_.Is (st.applyAll acts) a1 v place) at_.paths fin
-  guards : m.ended = none →
+
+/-- The test of the guard at a waiting frame. It can be checked again
+at this same point after another strand has changed the object. -/
+def GuardsTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  m.ended = none →
     ∀ s f strand callers o header seen next, m.strand? s = some strand → strand.pending = [] →
     strand.mode = .atomic o header seen next → strand.frames = f :: callers →
     (header.held o).any (fun i => m.strands.any fun y => y.id != strand.id && y.holding.contains i) = false →
@@ -88,7 +51,12 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (start 
       ∀ fin : WalkEnd Held, TestWalks (header.held o) a.store
           (withExpr (R.params src) (R.source src) f.readAct rd.names fuel g) fin →
         WalkTaken st acts a held (fun _ _ => True) (fun _ v h => StandsFor rd (st.applyAll acts) g x v h) [] fin)
-  handles : m.ended = none →
+
+/-- Resolution of a handle while the strand waits. The object can still
+be held by another strand. -/
+def HandlesTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  m.ended = none →
     ∀ s f strand callers o header seen next, m.strand? s = some strand → strand.pending = [] →
     strand.mode = .atomic o header seen next → strand.frames = f :: callers →
     ∀ fn, (R.source src).fn? f.point.fn = some fn →
@@ -97,11 +65,66 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (start 
     ∀ x p, (x, p) ∈ atomicTargets tree → Walked fn q w p →
     ∀ name acts at_, placeActs rd name fuel p = some (acts, at_) →
     ∀ later st a held, InRow R src m prior s f [] (acts ++ later) st a held →
-    ∀ fin : WalkEnd Place, Walks (Q := SourcePt) strand.reach a.store
+    ∀ fin : WalkEnd KeyedPlace, Walks (Q := SourcePt) strand.reach a.store
         (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p) fin →
       WalkTaken st acts a held (fun events a1 => ValidOn m s f.readAct [] events st a (st.applyAll acts) a1)
-        (fun a1 v place => a1.store.placeExists place = true → at_.InUse (st.applyAll acts) later →
-          at_.Is (st.applyAll acts) a1 v place) at_.paths fin
+        (fun a1 v place => a1.store.placeExists place.place = true → at_.InUse (st.applyAll acts) later →
+          at_.Is (st.applyAll acts) a1 v place.place) at_.paths fin
+
+/-- Each walk takes its acts. A walk of a strand's row is one the row came to
+stand before, with the records `acc` (`RowPrefix`), and the complete values the
+row can read there are in the arrival's store (`KeepsComplete`). Otherwise the
+row could stop at an index whose value in the arrival is another, and the walk
+from the arrival go on to a reference the row never reads. After a walk of a
+row that gives its result, the arrival has the validity its events leave
+(`ValidOn`), as `InRow` asks of the next. The names of a statement are those of
+the activation it belongs to, for an overlap member the one that reached the
+site.
+
+- `values`: an expression that enters no function, whose value the name
+  `exprActs` gives it has, a value of the expression's type (`StandsFor`).
+  However the walk ends, the acts give that name a node of the type the reading
+  gives the expression (`TypedAfter`), which is what a condition, a scrutinee,
+  an argument and an operation are formed by. Only execution asks the
+  consumer of a direct borrow for the target's existence (`BorrowAtEnd`).
+- `places`: a place, found where the store has one there and the edge still
+  uses it (`PlaceAt.InUse`), `later` being acts of the edge after the walk's.
+  It is walked with the fuel of the reading or less, as the place inside an
+  atom is: the row of a statement that moves a part takes such a place.
+- `guards`: `atomicStep` evaluates the guard over all required objects
+  (`header.held o`) only when no other strand holds any of them [SHARE-2].
+  Even with the target free, the strand waits if another strand holds a
+  cancellation object named beside it. The row has already bound each
+  handle's reference. The preceding acts must leave a store that agrees
+  with the machine's at every root and on which activations are present
+  (`Fixtures/RowActsInstances.lean`). This lets the walk use chapter 7's
+  facts about guard reads in the live machine (`HeadersMatchTheirStatements`).
+  The test takes place outside the row and has no row records.
+- `handles`: the place of an atomic statement's handle, found again for a
+  strand that waits at the statement, from an arrival with no record of a row
+  (`InRow`). The edge into the block finds it before it binds the statement's
+  reference, at the machine that tests the guard, where the row that found it
+  is over. What it says is what `places` does.
+- `calls`: the arguments of a call the row makes or starts (`CallsTake`). -/
+structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
+  values : ValuesTake R src env start m prior
+  places : ∀ s f strand, Ready m s f → m.strand? s = some strand →
+    ∀ fn, (R.source src).fn? f.point.fn = some fn →
+    ∀ tree rd fuel q w,
+      (tree, rd, fuel, q, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point →
+    ∀ n ≤ fuel, ∀ p, p.prod = "place" → Walked fn q w p →
+    ∀ name acts at_, placeActs rd name n p = some (acts, at_) →
+    ∀ later st a held acc, InRow R src m prior s f acc (acts ++ later) st a held →
+    (∃ k s0, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
+      (withPlace (R.params src) (R.source src) f.readAct rd.names n p k) s0 acc ∧ KeepsComplete s0 a.store) →
+    ∀ fin : WalkEnd KeyedPlace, Walks (Q := SourcePt) strand.reach a.store
+        (withPlace (R.params src) (R.source src) f.readAct rd.names n p) fin →
+      WalkTaken st acts a held (fun events a1 => ValidOn m s f.readAct acc events st a (st.applyAll acts) a1)
+        (fun a1 v place => a1.store.placeExists place.place = true → at_.InUse (st.applyAll acts) later →
+          at_.Is (st.applyAll acts) a1 v place.place) at_.paths fin
+  guards : GuardsTake R src env start m prior
+  handles : HandlesTake R src env start m prior
   calls : CallsTake R src env start m prior
 
 /-! ## Where a parameter's referent is led to -/
@@ -159,14 +182,50 @@ def ReferentsLedAlike : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     EveryDescribed LeadsAlike
 
+/-! ## The key sets of a reference whose root the source knows -/
+
+/-- Where the source knows the root a reference binding refers to (`ActReads.referent`), and
+the binding is valid, the reference it holds depends on the key sets the root is reached
+under and on no others (`rootKeys`): those of what a parameter was passed, and none for a
+root no reference leads to. Such a binding refers to the whole of the root, by a chain of
+references formed of whole places, none of which the source assigns again
+(`referentWithin`), and a reference that a key set chose is of a part [PRE-1, REF-2]. The
+acts form a reference below the root without the binding, and the row forms it through
+the binding, with the key sets the binding holds.
+
+The prefix ends just before the binding read, where its version is present
+and the parameter supplying a formal root is valid. For a target evaluated
+after a call in this row, the prefix starts at the continuation (`EdgeFrom.called`)
+with the inputs and history left by the call. -/
+def KeepsRootKeys (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s f st a inputs, EdgeFrom R src m prior s f st a inputs →
+    ∀ acts pre post, (SPt.of f.point, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) →
+      acts = pre ++ post →
+    ∀ a1 out, ActsTaken (R.setting src) st pre a a1 inputs out →
+    ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
+    ∀ fn, (R.source src).fn? f.point.fn = some fn → ∀ tree rd fuel q w,
+      (tree, rd, fuel, q, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point →
+    ∀ r root p h, rd.referent r = some root → a1.place r = some p →
+      (R.setting src).refValid a1.history p.root = true → a1.store.get? p = some h →
+      ((st.applyAll pre).rootVer r).isSome = true → formalValid (st.applyAll pre) a1 root = true →
+      h.selectors = rootKeys (st.applyAll pre) a1 root
+
+/-- #2201 proves the equality at both origins using the known referents of #2193. -/
+def RootKeysKept : Prop :=
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+    ReferentsKnown → EveryDescribed KeepsRootKeys
+
 /-- An expression that moves a binding or exchanges two places writes, and one
 that reads through a reference reads at its target. A read has the type of its
 root's version, which is the source's (`SourceRootsTyped`), and where the code
 does not know the root, the type of the reference's referent, which is what the
 store has there (`ReferentsTyped`). A subscript below a parameter's referent leads to
-one slot in the version and in the store (`ReferentsLedAlike`). -/
+one slot in the version and in the store (`ReferentsLedAlike`). A reference formed below
+one whose root the source knows has the key sets of that one (`KeepsRootKeys`). -/
 def ExpressionsTakeActs : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    ReferentsTyped → ReferentsLedAlike → EveryDescribed WritesTake → OthersAndAtomic → EveryDescribed ExpressionsTake
+    ReferentsTyped → ReferentsLedAlike → EveryDescribed KeepsRootKeys → EveryDescribed WritesTake →
+      OthersAndAtomic → EveryDescribed ExpressionsTake
 
 end Kernel

@@ -208,18 +208,6 @@ theorem part_coded (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) 
     · exact inNexts n (nexts ▸ hn) y hy
     · exact inStarts s (starts ▸ hs)
 
-/-- The state of a row has what its phase came with (`Reached`). -/
-theorem point_reached (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (reads : R.Reads src)
-    (laws : StateLaws (R.setting src)) {f : SourceFn} (hf : f ∈ (R.source src).fns) {pt : SourcePt}
-    (fn : pt.fn = f.name) (own : pt.caller = none) {st : State (R.setting src)}
-    (h : stateAt (R.symbolic src) (R.derives src) (SPt.of pt) = some st) :
-    Reached (R.params src) (R.stateParams src) (R.source src) f pt.pos pt.phase st := by
-  obtain ⟨settled, sig, entry, counts, P, _⟩ := part_placed R src accepts reads laws hf
-  obtain ⟨rootTy, pageTy, map⟩ := map_read reads hf
-  have O := walk_ok (c := R.symbolic src) (derives := R.derives src) reads laws hf map entry (entry_formed P entry) counts
-  rw [SPt.of_plain own] at h
-  exact ((base_all laws P entry O _ st h fn).1 (.inl tagClass_empty) st h).res
-
 theorem coded (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (reads : R.Reads src)
     (laws : StateLaws (R.setting src)) {f : SourceFn} (hf : f ∈ (R.source src).fns) : Coded R src f := by
   refine ⟨(part_coded R src accepts reads laws hf).1, fun p st acts pre post mem fn eq => ?_⟩
