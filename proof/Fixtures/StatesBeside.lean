@@ -172,28 +172,39 @@ theorem cancelled_premises (env : Env) (m : Machine Pt)
 
 /-! ## A state beside is only read -/
 
-/-- Whether a program is accepted, formed and typed, and refused because a
-state beside its target is written; its machine stops there. -/
-def writesBeside (n : String) (L : Lowered) : List String :=
-  let r := checkWalk L
+/-- The checks other than read-only authority pass. The row at the assignment
+must be reached and stop on the write. -/
+def writesBeside (n : String) (L : Lowered) (pt : Pt) : List String :=
+  let stop := match stepAt L pt with
+    | some (_, _, .stuck why) => some why
+    | _ => none
   problem (accepted cells L.pr L.prog && programFormed cells L.pr L.prog && callsTyped cells L.prog)
       s!"{n}: refused otherwise, {((checkOwnership cells L.pr L.prog).map (·.rule)).take 2}" ++
     problem (!readOnlyStatesKept cells L.pr L.prog) s!"{n}: the write is not seen" ++
-    problem (!(r.findings.isEmpty && r.exits.all (· == some 0))) s!"{n}: the walk is clean"
+    problem (stop == some whyWriteUndefined) s!"{n}: expected an undefined write at {pt}, got {stop}"
 
 /-- The block writes `c^.fired`. -/
 def writesHere : Lowered :=
   guarded (stating head [writeTarget, [.assign (fired "c") (.leaf (lit (bool true))), .scopeExit []]])
 
-/-- The block passes `&c^.fired` to a function that writes its parameter. -/
-def writesBelow : Lowered :=
-  let L := guarded (stating head [writeTarget, [.call 1 [.ref (fired "c")] [fired "c"] [] false]])
+/-- Both calls pass `&c^.fired`. The callee either reads or writes through `p`. -/
+def callBelow (writes : Bool) : Lowered :=
+  let L := guarded (stating head [writeTarget,
+    [.call 1 [.ref (fired "c")] (if writes then [fired "c"] else []) [] false]])
+  let use : Ev T := if writes then .assign (via "p") (.leaf (lit (bool false))) else .read (via "p")
   { L with prog := L.prog ++ [
-      { params := [("p", "bool", .ref)], row := [rowWrites "p"]
-        nodes := [nd [.assign (via "p") (.leaf (lit (bool false))), .scopeExit []] [1], nd [retUnit] []] }] }
+      { params := [("p", "bool", .ref)], row := [if writes then rowWrites "p" else rowReads "p"]
+        nodes := [nd [use, .scopeExit []] [1], nd [retUnit] []] }] }
+
+def writesBelow : Lowered := callBelow true
+def readsBelow : Lowered := callBelow false
+
+#eval expectNone "a read of a state beside the target by a callee"
+  (walksClean "read by a callee" readsBelow ++
+    problem (readOnlyStatesKept cells readsBelow.pr readsBelow.prog) "the read is refused")
 
 #eval expectNone "a write of a state beside the target"
-  (writesBeside "in the block" writesHere ++ writesBeside "by a callee" writesBelow)
+  (writesBeside "in the block" writesHere (0, 5) ++ writesBeside "by a callee" writesBelow (1, 0))
 
 /-! ## The begin names the objects of the bindings -/
 
