@@ -1737,7 +1737,6 @@ import Whitefoot.DescribeProof.EdgeArrivals
 import Whitefoot.DescribeProof.Forms.Binding
 import Whitefoot.DescribeProof.Forms.BorrowTarget
 import Whitefoot.DescribeProof.Forms.Simple
-import Whitefoot.DescribeProof.Forms.ValuesGiven
 import Whitefoot.DescribeProof.Forms.Waiting
 import Whitefoot.DescribeProof.Forms.Owned
 import Whitefoot.DescribeProof.Forms.Placed

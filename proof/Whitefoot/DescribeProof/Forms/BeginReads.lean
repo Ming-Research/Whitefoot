@@ -15,25 +15,6 @@ namespace Kernel.FormsProof
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {n : String} {p : RPlace Ty} {guard : AtomicHead Ty}
 
-/-- An atomic begin takes no value out of its place. -/
-theorem begin_kinds (d : RowRun C P Ty) (only : d.node.evs = [.atomicBegin n p guard]) {a : Access}
-    (mem : a ∈ RowEvent.accesses d.events) : a.kind = .read ∨ a.kind = .write := by
-  obtain ⟨x, rfl⟩ := SelectionKept.access_of d mem
-  obtain ⟨lead, shape, reads⟩ := RowBegins.begin_shape (kw := d.widths) d.context d.input 0 n p guard
-  have whole : nodeAccesses d.widths d.context d.input d.node.evs =
-      lead ++ (Ev.atomicBegin n p guard).begun.map (fun y => ⟨.write, [bindingLoc y], false, none, none⟩) := by
-    rw [only]
-    simp only [nodeAccesses, nodeAccessesFrom, List.append_nil]
-    exact shape
-  obtain ⟨_, _, sa, at'⟩ := x.positions.1
-  have inside := List.mem_of_getElem? (RowAccess.static_at at')
-  rw [(matched_kind (x.positions.2 _ _ _ at').2.1).1]
-  rw [whole] at inside
-  rcases List.mem_append.mp inside with early | late
-  · exact .inl (reads sa early)
-  · obtain ⟨_, _, rfl⟩ := List.mem_map.mp late
-    exact .inr rfl
-
 /-- Each read of the row either resolves the place of one of the
 statement's handles or fetches the handle there. -/
 theorem begin_read_at (d : RowRun C P Ty) (only : d.node.evs = [.atomicBegin n p guard]) {a : Access}

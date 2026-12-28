@@ -41,15 +41,6 @@ theorem absent_before {n m : Machine P} (path : Reaches c env n m) :
     · rw [(quiet valid).live] at gone
       exact life_ gone
 
-/-- The next object of an origin has no record yet. -/
-theorem next_unmade {m : Machine P} (reach : Reaches c env (Machine.start c) m) (origin : StrandId) :
-    m.obj? (origin, (m.counts origin).creations) = none := by
-  cases found : m.obj? (origin, (m.counts origin).creations) with
-  | none => rfl
-  | some ob =>
-    have bound := (reachableWellFormed C P c env m reach).2.2.2.2.1 _ ob (Machine.mem_of_obj? found)
-    exact absurd bound (Nat.lt_irrefl _)
-
 end
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {o : ObjId}
