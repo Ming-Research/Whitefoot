@@ -104,7 +104,7 @@ private theorem statement_changes (outer : Ordinary rd) (silent : guardWritesOf 
     rw [List.zipIdx_map_fst, atomicBindings, List.zip_map'] at bound
     have all := ((handles_quiet outer read).changes.append bound).append guard_ok.changes
     rw [List.nil_append, List.append_nil] at all
-    apply edge_changes _ he
+    refine edge_changes ?_ he
     simpa only [namesAt, atomicBindings, List.flatMap_map, Function.comp_def] using all
   · cases he
 
