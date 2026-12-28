@@ -61,6 +61,7 @@ private def parts : List Decl := [num "c", ("t", "Token", .own), num "n", num "m
 def run (lo hi : Sym) (slice move : Bool) : Lowered :=
   let base := if slice then via "r" else B "v"
   let ty := if slice then "Range<u64>" else "Array<u64>"
+  let subject := if slice then at_ "v" [.range "Array<u64>" 0 3] else base
   let setup := if slice then [[Ev.formRange "r" (B "v") 0 3]] else []
   let locals : List Decl := [("v", "Array<u64>", .own), num "a"] ++
     (if slice then [ref "r" "Range<u64>"] else []) ++ (if move then [("s", "Purse", .own)] else [])
@@ -74,7 +75,7 @@ def run (lo hi : Sym) (slice move : Bool) : Lowered :=
         nodes := nodes [[.scopeExit [["run"]]], [.ret [.leaf (lit (u 4))] none]] }
   caller locals ([init "v" (full (List.replicate 4 (u 1)))] ++ setup ++
     (if move then [init "s" (purse 6)] else []) ++ [[.call 1 args [] ["a"] false]]) callee
-    ([.le lo hi, .leLen hi base] ++ (if slice then [.le 0 3, .leLen 3 (B "v")] else []))
+    ([.le lo hi, .leLen hi subject] ++ (if slice then [.le 0 3, .leLen 3 (B "v")] else []))
 
 def beside (part : Bool) : Lowered :=
   let from_ := if part then at_ "o" [.field 1] else B "o"

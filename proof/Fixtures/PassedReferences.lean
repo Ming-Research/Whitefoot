@@ -306,7 +306,8 @@ def formed (low : OwnFixture.Lowered) (what text callee : String) (param := "slo
 #eval formed (PassedOwnership.run 0 0 false true) "empty beside" emptyBeside "drain" "run"
 #eval formed (PassedOwnership.run 0 0 false false) "empty" emptyRun "first" "run"
 #eval formed (PassedOwnership.pair false false true) "assigned" assigned "see"
-#eval formed (TakenParts.updateBeside [.field 0] []) "overlapping update" TakenParts.partTaken "renew" "r"
+#guard let low := TakenParts.updateBeside [.field 0] []
+       !accepted PassedOwnership.types low.pr low.prog
 #eval formed PassedOwnership.rebound "again" again "see"
 #eval formed (PassedOwnership.beside false) "beside" (beside "o") "take"
 #eval formed (PassedOwnership.beside true) "part beside" partBeside "keep"
