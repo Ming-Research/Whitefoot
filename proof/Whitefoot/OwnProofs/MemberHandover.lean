@@ -90,8 +90,8 @@ theorem handover_steps
   dsimp only at final
   rw [final, frames]
   unfold mid betweenReturn
-  rw [setStrand_twice _ (v := betweenStrand R sizes t f g gs below.point)
-    (w := { st with frames := g :: gs, pending := [], steps := st.steps + 1 }) rfl]
-  simp only [st, betweenStrand, movingFrame, strand, running.empty]
+  refine Eq.trans ?_ (setStrand_twice (retireBase (view m) t.id f.act) (v := betweenStrand R sizes t f g gs below.point)
+    (w := { st with frames := g :: gs, pending := [], steps := st.steps + 1 }) rfl).symm
+  simp only [st, betweenStrand, strand, running.empty]
 
 end Kernel.InOrder
