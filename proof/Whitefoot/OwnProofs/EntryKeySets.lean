@@ -1383,7 +1383,8 @@ theorem RowContext.formedPlacesPresent {C P Ty : Type} [Code C P] [DecidableEq T
     (entry_keys d (EntryKeys.entryKeySetsHeld d) cut)
     (B.fits (EntryKeys.entryKeySetsHeld d) events cut) B.occupied x (by omega) (by omega)
 
-/-- The places a formation selects exist, and fit outside the activation. -/
+/-- A reference can be formed to each place a formation selects, and these
+places fit outside the activation. -/
 theorem rowFormedPlacesPresent : RowFormedPlacesPresent := by
   intro C P Ty _ _ d x
   exact d.toRowContext.formedPlacesPresent (RowShape.endShaped d) x
