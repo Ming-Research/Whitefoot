@@ -463,6 +463,7 @@ import Fixtures.ReadPrograms
 import Fixtures.ReadRecordsTesting
 import Fixtures.ReadRecordsRoundTesting
 import Fixtures.ReadBodies
+import Fixtures.ReadBodyRows
 import Fixtures.ReadBodyTypes
 import Fixtures.RecordSites
 import Fixtures.CallRowCover

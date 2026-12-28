@@ -16,7 +16,7 @@ namespace Kernel.ReadBodies.Fixtures
 
 open Kernel
 open Kernel.Modules.Fixtures (fixtureParams l3Fixture rootMod)
-open Kernel.Modules.Fixtures.Forms (programOf itemsOf headText mainText)
+open Kernel.Modules.Fixtures.Forms (recordOf file itemsOf headText mainText)
 open OwnFixture (expectEq expectNone)
 
 local instance : DecidableEq Ty := Ty.decEq
@@ -126,20 +126,22 @@ def params : RowParams :=
       | p => .operation ("::".intercalate p)
     discarded := fun _ g => some (g.results.map fun _ => secondCaseWalk) }
 
-/-- What a source's bodies are read from, `main` first. -/
-def inputsOf (text : String) : Option (Inputs Ty) := do
-  let p := programOf text
+/-- What the bodies of a whole source text are read from, `main` first. -/
+def inputsFrom (prm : RowParams) (whole : String) : Option (Inputs Ty) := do
+  let p := Modules.bundleProgram file (recordOf whole)
   let I := cellsOf p
-  let items := itemsOf (headText ++ text ++ mainText)
-  let src := readSource (.node "program" items)
+  let src := readSource (.node "program" (itemsOf whole))
   let inst := fun (n : String) => (⟨.decl rootMod n, [], []⟩ : Modules.Inst)
   let fns := src.fns.filter (·.name == "main") ++ src.fns.filter (·.name != "main")
   let sigs ← fns.mapM fun f => do
     let d ← src.fnDecl? f.name
     let b ← signatureOf fixtureParams l3Fixture p I (inst f.name) d
     return (f.name, b)
-  return { prm := params, src, tc := I.cells, sigs
+  return { prm, src, tc := I.cells, sigs
            types := fun n => (src.fn? n).bind fun f => BodyTypes.ofRecords fixtureParams l3Fixture p I (inst n) f.body }
+
+/-- What the bodies of a text beside the plain `main` are read from. -/
+def inputsOf (text : String) : Option (Inputs Ty) := inputsFrom params (headText ++ text ++ mainText)
 
 /-- What reading a program gives: the rules of its rejections, or what keeps
 it from a verdict. -/

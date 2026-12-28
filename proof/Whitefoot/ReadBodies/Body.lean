@@ -1,4 +1,5 @@
 import Whitefoot.ReadBodies.Stmts
+import Whitefoot.ReadBodies.Life
 import Whitefoot.RelRead
 import Whitefoot.StateJoin
 import Whitefoot.StateSources
@@ -21,7 +22,7 @@ of a block, at the node that leaves the block, after its events.
 
 namespace Kernel.ReadBodies
 
-variable {Ty : Type}
+variable {Ty : Type} [DecidableEq Ty]
 
 /-- A point of a function. -/
 abbrev BodyPt := SPos × Nat
@@ -148,13 +149,14 @@ def readsAfter (f : SourceFn) (evs : List (Ev Ty)) (p : SPos) (places : List (RP
 
 /-- A body with what was read to make it: the first node of each point, the
 atom each symbol captures, and the events of each return that would owe no
-release. -/
+release, with the scope and liveness at each node. -/
 structure ReadBody (Ty : Type) where
   body : Body Ty := {}
   points : List (BodyPt × Nat) := []
   captures : List (Sym × SPos × Nat × Tree) := []
   selections : List (Sym × RPlace Ty) := []
   direct : List (Nat × List (Ev Ty)) := []
+  life : LifePass := { ins := [], outs := [] }
 
 /-- The bodies' nodes from their drafts, point by point. -/
 def number (f : SourceFn) (sig : Body Ty) (pts : List (BodyPt × List (Draft Ty))) (m : Made Ty) :
@@ -189,12 +191,38 @@ def number (f : SourceFn) (sig : Body Ty) (pts : List (BodyPt × List (Draft Ty)
       | .header _ => return []).mapError (p, ·)
     nodes := nodes ++ [{ evs := d.evs, succ := edges.filter (j < ·), back := backs.head?, counted := d.counted,
                          reads := ins.flatten.map (fun place => { place }) ++ outs.flatten }]
+  let body : Body Ty := { sig with
+    locals := m.locals, consts := m.consts, syms := m.syms, nodes
+    rowCalls := (all.zipIdx.filter fun ((_, _, d), _) => d.rowCall).map (·.2) }
   return {
-    body := { sig with
-      locals := m.locals, consts := m.consts, syms := m.syms, nodes
-      rowCalls := (all.zipIdx.filter fun ((_, _, d), _) => d.rowCall).map (·.2) }
+    body, life := lifeOf body
     points := starts, captures := m.captures, selections := m.selections
     direct := all.zipIdx.filterMap fun ((_, _, d), j) => d.direct.map (j, ·) }
+
+/-- Scope and liveness where a node's scope exit stands, as a state of the
+analysis that holds nothing else, and the scopes the exit leaves; at the
+node's end where it has none. -/
+def ReadBody.leaving (b : ReadBody Ty) (j : Nat) : Option (AState Ty × List (List String)) := do
+  let node ← b.body.nodes[j]?
+  let s ← (b.life.ins[j]?).bind id
+  let s := (node.evs.takeWhile (!·.isScopeExit)).foldl (Life.step b.body) s
+  let scopes := (node.evs.findSome? fun
+    | .scopeExit ss => some ss
+    | _ => none).getD []
+  return ({ scope := s.scope, live := s.live }, scopes)
+
+/-- The points of a body in which each return that keeps its values and owes
+no release returns at once, as its row does [STOR-3]. The point that would
+take the values back is left out. -/
+def ReadBody.returnsAtOnce (b : ReadBody Ty) (pts : List (BodyPt × List (Draft Ty))) : List (BodyPt × List (Draft Ty)) :=
+  let done := b.direct.filter fun (j, _) => (b.leaving j).any fun (s, scopes) => (edgeReleases b.body s scopes).isEmpty
+  let out := pts.map fun (p, ds) =>
+    let n := (b.points.lookup p).getD 0
+    (p, ds.zipIdx.map fun (d, i) => match done.lookup (n + i) with
+      | some evs => (({ evs, rowCall := d.rowCall } : Draft Ty), true)
+      | none => (d, false))
+  let gone := out.filterMap fun (p, ds) => if ds.any (·.2) then some (p.1, 4) else none
+  (out.filter fun x => !gone.contains x.1).map fun (p, ds) => (p, ds.map (·.1))
 
 /-- Read the body of a function of the source, or the points of it that have
 no reading. -/
@@ -216,7 +244,8 @@ def readBody (inp : Inputs Ty) (f : SourceFn) : Except (List UnreadPoint) (ReadB
   for p in order.filter seen.contains do
     m ← (readPoint inp f types p m).mapError fun why => [unread (p, why)]
     pts := pts ++ [(p, m.done)]
-  (number f sig pts m).mapError fun x => [unread x]
+  let kept ← (number f sig pts m).mapError fun x => [unread x]
+  (number f sig (kept.returnsAtOnce pts) m).mapError fun x => [unread x]
 
 /-- The bodies of a program with their points, or the points without a
 reading. A function with no source body keeps the one its signature has. -/

@@ -35,7 +35,7 @@ def exit (s : Life) (names : List String) : Life :=
 
 end Life
 
-variable {Ty : Type}
+variable {Ty : Type} [DecidableEq Ty]
 
 /-- The own-mode binding a written place lies in, if it lies in one. -/
 def rootOf (b : Body Ty) (p : RPlace Ty) : Option String :=
@@ -110,8 +110,6 @@ def lifeOf (b : Body Ty) : LifePass :=
 /-- The scope and liveness of a state of the analysis. -/
 def lifeIn (s : AState Ty) : Life := { scope := s.scope, live := s.live }
 
-variable [DecidableEq Ty]
-
 omit [DecidableEq Ty] in
 private theorem fold_keep {α : Type} {f : AState Ty → α → AState Ty} {g : Life → α → Life}
     (h : ∀ s a, lifeIn (f s a) = g (lifeIn s) a) : ∀ (xs : List α) (s : AState Ty),
@@ -127,6 +125,7 @@ private theorem fold_same {α : Type} {f : AState Ty → α → AState Ty} (h : 
   | a :: xs, s => by
     rw [List.foldl_cons, fold_same h xs, h]
 
+omit [DecidableEq Ty] in
 /-- A fold that collects rejections and ends with none met none, and each of
 its steps changed scope and liveness as `g` does. -/
 private theorem fold_clean {α : Type} {F : AState Ty × List OwnRejection → α → AState Ty × List OwnRejection}
@@ -148,7 +147,16 @@ private theorem write_life (c : Ctx Ty) (s : AState Ty) (p : RPlace Ty) : lifeIn
   show lifeIn (ite _ _ _) = _
   split
   · rfl
-  · exact fold_same (fun _ _ => rfl) _ _
+  · refine fold_same (fun _ _ => ?_) _ _
+    rfl
+
+/-- A window operation ends references only. -/
+private theorem window_life (c : Ctx Ty) (s : AState Ty) (x : RPlace Ty) (w : Ty) (keeps : Loc Ty → Loc Ty → Bool) :
+    lifeIn (endWindowRefs c s x w keeps) = lifeIn s := by
+  show lifeIn ((resolve s x).foldl (fun s xl =>
+    s.invalidate c (.other fun t => intoWindow c w xl t && !keeps xl t) "a window operation ended its bound") s) = _
+  refine fold_same (fun _ _ => ?_) _ _
+  rfl
 
 private theorem consume_life (c : Ctx Ty) (s : AState Ty) (p : RPlace Ty) :
     lifeIn (consumeEffect c s p) = (lifeIn s).use c.body (.use p .move) := by
@@ -157,7 +165,11 @@ private theorem consume_life (c : Ctx Ty) (s : AState Ty) (p : RPlace Ty) :
   rw [root]
   cases rootOf c.body p with
   | some x => rfl
-  | none => exact fold_same (fun _ _ => rfl) _ _
+  | none =>
+    show lifeIn ((resolve s p).foldl (fun s l =>
+      s.invalidate c (.consume l) "a consumption of a prefix of its path") s) = _
+    refine fold_same (fun _ _ => ?_) _ _
+    rfl
 
 private theorem leaf_life (c : Ctx Ty) (s : AState Ty) (l : Leaf Ty) (h : (useLeaf c s l).2 = []) :
     lifeIn (useLeaf c s l).1 = (lifeIn s).use c.body l := by
@@ -169,14 +181,18 @@ private theorem leaf_life (c : Ctx Ty) (s : AState Ty) (l : Leaf Ty) (h : (useLe
     | some r => simp [ha] at h
     | none =>
       cases sp with
-      | bare => rfl
+      | bare =>
+        simp only [ha]
+        rfl
       | move =>
         cases hb : consumeRejection c p with
         | some r => simp [ha, hb] at h
         | none =>
           cases hd : countedRejection c c.counted ((resolve s p).map Loc.root) with
           | some r => simp [ha, hb, hd] at h
-          | none => exact consume_life c s p
+          | none =>
+            simp only [ha, hb, hd]
+            exact consume_life c s p
 
 private theorem leaves_life (c : Ctx Ty) (s : AState Ty) (ls : List (Leaf Ty)) (h : (useLeaves c s ls).2 = []) :
     lifeIn (useLeaves c s ls).1 = ls.foldl (Life.use c.body) (lifeIn s) :=
@@ -213,9 +229,11 @@ private theorem call_life (c : Ctx Ty) (s : AState Ty) (args : List (Arg Ty)) (w
       | own l => exact leaf_life c s l ha
       | ref p => rfl) args (s, []) (by rw [hr]; exact clean)).2
   rw [hr] at used
-  refine (fold_keep (fun s x => bind_life c s x) dests _).trans (congrArg _ ?_)
+  refine (fold_keep (fun s x => bind_life c s x) dests _).trans
+    (congrArg (fun l => dests.foldl Life.bind l) ?_)
   refine (fold_same (fun s x => ?_) _ _).trans ((fold_same (fun s p => write_life c s p) _ _).trans used)
-  exact fold_same (fun _ _ => rfl) _ _
+  obtain ⟨x, w, k⟩ := x
+  exact window_life c s x w _
 
 private theorem target_life {c : Ctx Ty} {s : AState Ty} {p : RPlace Ty} :
     match targetJudgment c s p with
@@ -253,6 +271,34 @@ private theorem ref_life (c : Ctx Ty) (s : AState Ty) (r : String) (p : RPlace T
   unfold formRef
   split <;> rfl
 
+/-- The end of an assignment to `p`: `held` refuses the place, `j` judges the
+target. -/
+private def assignEnd (c : Ctx Ty) (p : RPlace Ty) (s : AState Ty) (rs : List OwnRejection)
+    (held : Option OwnRejection) (j : AssignTarget) : AState Ty × List OwnRejection :=
+  match held with
+  | some r => (s, rs ++ [r])
+  | none =>
+    match j with
+    | .rejected r => (s, rs ++ [r])
+    | .reinit x => (writeEffect c (s.bind x) p, rs)
+    | .displaces => (writeEffect c s p, rs)
+
+private theorem assignEnd_life {c : Ctx Ty} {p : RPlace Ty} {s : AState Ty} {rs : List OwnRejection}
+    {held : Option OwnRejection} {j : AssignTarget}
+    (target : match j with
+      | .rejected _ => True
+      | .reinit x => (lifeIn s).assign c.body p = (lifeIn s).bind x
+      | .displaces => (lifeIn s).assign c.body p = lifeIn s)
+    (h : (assignEnd c p s rs held j).2 = []) :
+    rs = [] ∧ lifeIn (assignEnd c p s rs held j).1 = (lifeIn s).assign c.body p := by
+  cases held with
+  | some r => exact (List.cons_ne_nil _ _ (List.append_eq_nil_iff.mp h).2).elim
+  | none =>
+    cases j with
+    | rejected r => exact (List.cons_ne_nil _ _ (List.append_eq_nil_iff.mp h).2).elim
+    | reinit x => exact ⟨h, (write_life c (s.bind x) p).trans target.symm⟩
+    | displaces => exact ⟨h, (write_life c s p).trans target.symm⟩
+
 /-- One event that nothing refuses. -/
 theorem evStep_life (c : Ctx Ty) (s : AState Ty) (e : Ev Ty) (h : (evStep c s e).2 = []) :
     lifeIn (evStep c s e).1 = (lifeIn s).step c.body e := by
@@ -260,27 +306,12 @@ theorem evStep_life (c : Ctx Ty) (s : AState Ty) (e : Ev Ty) (h : (evStep c s e)
   | init x v => exact (bind_life c _ x).trans (congrArg (Life.bind · x) (leaves_life c s _ h))
   | share x v t => exact (bind_life c _ x).trans (congrArg (Life.bind · x) (leaves_life c s _ h))
   | assign p v =>
-    have used := leaves_life c s v.leaves
-    unfold evStep at h ⊢
-    generalize useLeaves c s v.leaves = r at h used ⊢
-    obtain ⟨s1, rs⟩ := r
-    dsimp only at h used ⊢
-    generalize (if (holderOf c p).isSome then accessRejection c s1 p else keyRejection c s1 p) = held at h ⊢
-    cases held with
-    | some r => simp at h
-    | none =>
-      have target := target_life (c := c) (s := s1) (p := p)
-      dsimp only at h ⊢
-      show _ = Life.assign c.body (v.leaves.foldl (Life.use c.body) (lifeIn s)) p
-      cases ht : targetJudgment c s1 p with
-      | rejected r => simp [ht] at h
-      | reinit x =>
-        simp only [ht] at h target ⊢
-        rw [write_life, ← used h, target]
-        rfl
-      | displaces =>
-        simp only [ht] at h target ⊢
-        rw [write_life, ← used h, target]
+    obtain ⟨clean, done⟩ := assignEnd_life (c := c) (p := p) (s := (useLeaves c s v.leaves).1)
+      (rs := (useLeaves c s v.leaves).2)
+      (held := if (holderOf c p).isSome then accessRejection c (useLeaves c s v.leaves).1 p
+        else keyRejection c (useLeaves c s v.leaves).1 p)
+      (j := targetJudgment c (useLeaves c s v.leaves).1 p) target_life h
+    exact done.trans (congrArg (fun l => Life.assign c.body l p) (leaves_life c s v.leaves clean))
   | update p f args writes =>
     have called := call_life c s args writes []
     unfold evStep at h ⊢
@@ -325,22 +356,22 @@ theorem evStep_life (c : Ctx Ty) (s : AState Ty) (e : Ev Ty) (h : (evStep c s e)
     | some r => simp [ha] at h
     | none =>
       simp only [ha]
-      exact fold_same (fun _ _ => rfl) _ _
+      unfold selectRef
+      refine fold_same (fun _ _ => ?_) _ _
+      rfl
   | select l v bs cov =>
     have used := leaf_life c s l (List.append_eq_nil_iff.mp h).1
-    exact (fold_keep (g := fun s x => s.bind x.1) (fun s x => bind_life c s x.1) bs _).trans (congrArg _ used)
+    exact (fold_keep (g := fun s x => s.bind x.1) (fun s x => bind_life c s x.1) bs _).trans
+      (congrArg (fun l => bs.foldl (fun s x => s.bind x.1) l) used)
   | destructure l bs cov =>
     have used := leaf_life c s l (List.append_eq_nil_iff.mp h).1
-    exact (fold_keep (g := fun s x => s.bind x.1) (fun s x => bind_life c s x.1) bs _).trans (congrArg _ used)
+    exact (fold_keep (g := fun s x => s.bind x.1) (fun s x => bind_life c s x.1) bs _).trans
+      (congrArg (fun l => bs.foldl (fun s x => s.bind x.1) l) used)
   | call f args writes dests tail => exact call_life c s args writes dests h
   | ret vs r =>
-    have used := leaves_life c s (vs.flatMap Src.leaves)
-    unfold evStep at h ⊢
-    generalize useLeaves c s (vs.flatMap Src.leaves) = u at h used ⊢
-    obtain ⟨s1, rs⟩ := u
     cases r with
-    | some p => simp at h
-    | none => exact used h
+    | some p => exact (List.cons_ne_nil _ _ (List.append_eq_nil_iff.mp h).2).elim
+    | none => exact leaves_life c s _ h
   | storeRef r into => rfl
   | pop b x =>
     unfold evStep popStep at h ⊢
@@ -350,7 +381,7 @@ theorem evStep_life (c : Ctx Ty) (s : AState Ty) (e : Ev Ty) (h : (evStep c s e)
       simp only [ha]
       split
       · refine (bind_life c _ x).trans (congrArg (Life.bind · x) ?_)
-        exact fold_same (fun _ _ => rfl) _ _
+        exact window_life c s b _ _
       · exact (bind_life c _ x).trans rfl
   | scopeExit scopes => rfl
   | branch p => rfl
@@ -362,15 +393,21 @@ theorem evStep_life (c : Ctx Ty) (s : AState Ty) (e : Ev Ty) (h : (evStep c s e)
   | close x y =>
     have used := leaves_life c s [.use (wholeOf y) .move] h
     exact (bind_life c _ x).trans (congrArg (Life.bind · x) used)
-  | atomicBegin x p g => exact fold_same (fun _ _ => rfl) _ _
+  | atomicBegin x p g =>
+    show lifeIn ((g.named x p).foldl (fun s y => s.bindRef y.1 [.path ⟨.state y.1, []⟩]) s) = _
+    refine fold_same (fun _ _ => ?_) _ _
+    rfl
   | atomicEnd x => rfl
   | decide p claim => rfl
 
 omit [DecidableEq Ty] in
-private theorem entry_life (b : Body Ty) : lifeIn (entryState b) = Life.entry b :=
-  fold_keep (g := fun s x => match x.2.2 with
+private theorem entry_life (b : Body Ty) : lifeIn (entryState b) = Life.entry b := by
+  unfold entryState Life.entry
+  refine fold_keep (g := fun s x => match x.2.2 with
     | .own => s.bind x.1
-    | .ref => s) (fun s x => by obtain ⟨x, t, m⟩ := x; cases m <;> rfl) b.params {}
+    | .ref => s) (fun s x => ?_) b.params {}
+  obtain ⟨x, t, m⟩ := x
+  cases m <;> rfl
 
 omit [DecidableEq Ty] in
 private theorem join_life (c : Ctx Ty) (ps : List (AState Ty)) :

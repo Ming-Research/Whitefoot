@@ -75,6 +75,16 @@ def declareSource (at_ : At Ty) (at' : SPos) (x : String) : Rd Ty BindMode := do
 def takeWhole (at_ : At Ty) (x : String) (t : Ty) : Leaf Ty :=
   .use (wholeOf x) (if at_.inp.tc.copy t then .bare else .move)
 
+/-- A value that is written after others are evaluated: its operands are read
+by events of their own, and what is written later is a value of the type `t`. -/
+def ready (t : Ty) (s : Src Ty) : Rd Ty (Src Ty) := do
+  let given := fun (l : Leaf Ty) => match l with
+    | .lit _ => true
+    | .use .. => false
+  if s.leaves.all given then return s
+  s.leaves.forM fun l => spend (.val l)
+  return .op t []
+
 /-- The type a declared binding has. -/
 def declared (x : String) : Rd Ty Ty := do
   let d ← need ((← get).locals.find? (·.1 == x)) (.untyped s!"the binding {x}")
@@ -327,7 +337,8 @@ def returnWith (at_ : At Ty) (values : List (Src Ty)) (established : List String
   if values.length != at_.kept.length || ts.length != values.length then
     throw (.form "a return of another number of values than its function declares")
   let before := (← get).evs
-  for ((x, t), s) in (at_.kept.zip ts).zip values do
+  let written ← (values.zip ts).mapM fun (s, t) => if values.length == 1 then pure s else ready t s
+  for ((x, t), s) in (at_.kept.zip ts).zip written do
     declare x t .own
     emit (.init x s)
   if (atomicAround at_.f.body at_.pos).isSome then go at_ (some ((at_.pos, 12), [])) established
@@ -594,8 +605,10 @@ def countedNodes (at_ : At Ty) : Rd Ty Unit := do
     let b ← need (at_.stmt.kids.find? (·.prod == "for_binding")) (.form "a counted loop without a binding")
     let [lo, hi] := b.kids.filter (·.prod == "atom") | throw (.form "a counted loop without two endpoints")
     for y in [lower, upper, binder] do declare y t .own
-    emit (.init lower (.leaf (← (← atomOf at_ (fuelOf lo) lo).leaf)))
-    emit (.init upper (.leaf (← (← atomOf at_ (fuelOf hi) hi).leaf)))
+    let l ← ready t (.leaf (← (← atomOf at_ (fuelOf lo) lo).leaf))
+    let h ← ready t (.leaf (← (← atomOf at_ (fuelOf hi) hi).leaf))
+    emit (.init lower l)
+    emit (.init upper h)
     emit (.init binder (.leaf (.use (wholeOf lower) .bare)))
     goAt at_.pos 2 [.header at_.pos]
   | 2 =>
