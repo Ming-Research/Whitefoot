@@ -1979,6 +1979,7 @@ import Whitefoot.DescribeProof.KnownReferents.Headers
 import Whitefoot.DescribeProof.KnownReferents.Functions
 import Whitefoot.DescribeProof.KnownReferents.Statements
 import Whitefoot.DescribeProof.KnownReferents.Proved
+import Whitefoot.DescribeProof.CalleeEnds.EntryRecord
 import Whitefoot.DescribeProof.HeldReferences.Runs
 import Whitefoot.DescribeProof.RootKeys.Acts
 import Whitefoot.DescribeProof.RootKeys.Transfers
