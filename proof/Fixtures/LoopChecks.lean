@@ -245,6 +245,7 @@ theorem headerCutsB_sound {row : List RowEntry} {enter input : State σ} {h : He
     cases x with
     | ref p ks =>
       change ownedAt a.store p = some w at now
+      dsimp only at held
       rw [root, Option.all_some, type, Option.all_some, now, Option.all_some] at held
       obtain ⟨e, he, ok⟩ := List.any_eq_true.1 some_
       simp only [Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at ok

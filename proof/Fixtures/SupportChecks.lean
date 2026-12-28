@@ -62,7 +62,8 @@ theorem still_pinned [DecidableEq σ.Ty] (constants : ∀ x, σ.constant x = non
       obtain ⟨_, _, computed⟩ := each z holds covers
       have same := still_same quiet.1 computed
       subst m
-      exact still_pinned constants laws wf' formed.2 quiet.2 next rest tail ⟨w, hw⟩
+      exact still_pinned (acts := acts) (st := st.perform act)
+        constants laws wf' formed.2 quiet.2 next rest tail ⟨w, hw⟩
 
 /-! ## The one act that writes -/
 
@@ -129,9 +130,13 @@ theorem chosenPlace_of {st : State σ} {v : SValuation} {s : Store} {ref : Strin
   obtain ⟨x, content, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨ty, type, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨q, place, h⟩ := Option.bind_eq_some_iff.1 h
-  obtain ⟨z, _, h⟩ := Option.bind_eq_some_iff.1 h
-  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-  cases h
+  have eq : q = p := by
+    split at h <;>
+      (obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+       obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+       obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+       exact Option.some.inj h)
+  subst eq
   unfold chosenPlace
   rw [content, Option.bind_some, type, Option.bind_some, place]
 
@@ -155,7 +160,7 @@ theorem filledB_sound {st : State σ} {v w : SValuation} {a : ArrivalAt σ} {act
     cases wk with
     | value x =>
       obtain ⟨owned, held⟩ := Bool.and_eq_true_iff.1 h
-      refine ⟨fun e => by cases e, fun t p c goes gives => ?_⟩
+      refine ⟨fun e => (by cases e), fun t p c goes gives => ?_⟩
       have at_ := chosenPlace_of goes
       unfold chosenPlace at at_
       rw [same] at at_
@@ -298,7 +303,7 @@ theorem othersB_sound (constants : ∀ x, σ.constant x = none) (rules : CodeRul
   have every : ∀ u, prior u → CoversUnder σ st a u → Untouched σ st u a b := fun u given cover =>
     (pinned.alike wf given cover).untouched same
   refine ⟨.others inside p a b prior path entry place took fun s at_ u given cover => ?_, ⟨?_, ?_, ?_⟩,
-    separate.along (RootsMade.RootsFrom.refl st) place⟩
+    separate.along (DescribeProof.RootsMade.RootsFrom.refl st) place⟩
   · obtain rfl := Option.some.inj (state.symm.trans at_)
     exact every u given cover
   · exact pinned.place.trans place.symm
