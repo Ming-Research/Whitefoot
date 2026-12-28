@@ -466,6 +466,7 @@ private theorem locations_later (h : Later S T v w) (keep : RefTarget → Bool) 
           have short : after.length < older.length := by rw [split_, List.length_append, List.length_cons]; omega
           exact ih m (pre ++ node :: before) k after (by simp [nodes, split_]) (by omega) (by omega) cache
         dsimp only
+        rw [h.type has_]
         cases cap : t.capture with
         | element p path =>
           have eq := recurse p (by rw [cap]; rfl)

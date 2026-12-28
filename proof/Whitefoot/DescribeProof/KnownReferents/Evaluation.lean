@@ -60,7 +60,6 @@ theorem atom_walks (I : Inputs F rd A) (ih : Evaluations F rd A fuel) (name : St
     · next run hr => exact gives_map (ih.run _ _ _ (path.of_run hr)) fun _ h => h.1
     · refine gives_bind (ih.place _ _ path) fun ⟨as, q⟩ h => ?_
       refine gives_bind (gives_any _) fun _ _ => ?_
-      dsimp only
       unfold PlaceAt.forming
       split
       · next r hr =>

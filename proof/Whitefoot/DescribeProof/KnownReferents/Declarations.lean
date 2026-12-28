@@ -107,7 +107,6 @@ theorem form_walks {amp : Tree} {x ver : String} (h : Takes f q p R)
     obtain ⟨⟨before, at_⟩, got, made⟩ := Option.bind_eq_some_iff.1 made
     obtain ⟨walk, root, path⟩ := takes_place h got
     obtain ⟨ty, _, made⟩ := Option.bind_eq_some_iff.1 made
-    dsimp only at made
     have direct : ∀ how, at_.formationRoot how = some R := by
       intro how
       unfold PlaceAt.formationRoot

@@ -121,14 +121,16 @@ def text : String :=
   "fn walk(m: &ConcurrentHashMap<u8>, first: &KeySet) -> result: u64 reads(m), reads(first) {\n" ++
   "  let before = &m^[first^];\n  let length = &before^.len;\n  return length^;\n}\n"
 
-/-- A field below a run cannot be formed by the ordinary part act. -/
+/-- A run without the declared Entries length still requires an offset. -/
 theorem no_length_part {σ : StateSetting} (st : State σ) (name ref : String) (ty : σ.Ty)
     (t : RefTarget) (mem : t ∈ st.targetsOf st.nodes.length ref) (run : t.capture.isRun = true) :
+    (ordinary : ((st.tyOf (st.canon ref)).bind σ.referent).any
+      (fun base => σ.entriesLength base [.field "len"]) = false) :
     ¬ (Act.refPart name ref [.field "len"] ty : Act σ).formedIn st = true := by
   intro formed
   simp only [Act.formedIn, Bool.and_eq_true, List.all_eq_true] at formed
   have offset := (formed.2 t mem).1
-  simp [run, State.startsAtOffset] at offset
+  simp [run, State.startsAtOffset, ordinary] at offset
 
 /-- Check the actual expression in the reading, the row and the generated acts.
 The selector and the table location both matter, even though the value is just 2. -/
@@ -157,8 +159,7 @@ def observed : Option (Bool × Bool × Bool) := do
   let (acts, _) ← atomActs rd "length" 60 atom
   let [.read x b [], .refPart n y [.field "len"] ty] := acts | none
   guard (b == r && x == y)
-  -- Give the binding a run target. The offset requirement proved above
-  -- is independent of the element type and how the binding got that run.
+  -- The same syntax on an ordinary run must still fail formation.
   let sig := { sigOf [(r, T.ref (.projection u64), true)] with ranges := [(r, .run)] }
   let st := entryRoots cx sig
   let after := st.perform (.read x b [])

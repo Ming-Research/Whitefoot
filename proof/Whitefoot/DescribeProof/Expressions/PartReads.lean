@@ -433,7 +433,7 @@ the reference's referent. -/
 theorem source_type (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {v : SValuation} {S : Store}
     {ref : String} {t : RefTarget} {h : Held} {rty : σ.Ty} (operands : ∀ y ∈ t.operands, st.has y = true)
     (refers : (st.tyOf (st.canon ref)).bind σ.referent = some rty) (resolves : targetAt σ st v S t h rty = true)
-    (other : t.capture ≠ .plain) :
+    (other : t.capture ≠ .plain) (ordinary : t.entriesLength = false) :
     (((st.tyOf (st.canon (t.capture.source ref))).bind σ.referent).bind fun u => pathTy σ u t.capture.below) =
       some rty := by
   obtain ⟨_, _, _, _, _, _, _, source⟩ := sourceAt_of_targetAt (v' := v) (memo := evalAll σ v st)
@@ -447,10 +447,11 @@ theorem source_type (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
       rw [capture] at run
       simp [Capture.isRun, Capture.mode?] at run
     | ref q ks =>
-      rcases source with ⟨plain, _⟩ | ⟨saved, _⟩ | ⟨par', below', _, ty', same, _, refers', ⟨ty'', leads, sameTy⟩, _⟩
+      rcases source with ⟨plain, _⟩ | ⟨saved, _⟩ | ⟨number, _⟩ | ⟨par', below', _, ty', same, _, refers', ⟨ty'', leads, sameTy⟩, _⟩
       · exact absurd plain other
       · rw [capture] at saved
         simp [Capture.isSaved] at saved
+      · rw [ordinary] at number; cases number
       · rw [capture] at same
         cases same
         have eq := laws.same_ty _ _ sameTy
@@ -484,7 +485,7 @@ theorem through_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
     (refers : (st.tyOf (st.canon ref)).bind σ.referent = some rty) (resolves : targetAt σ st v a.store t h rty = true)
     (place : throughPlace σ st v a.store ref t path = some p) (held : ownedAt a.store p = some W)
     (leads : pathTy σ rty (path.canonical st.canon) = some ty) (part : PartOf σ st v W ty more r x last)
-    (known : t.capture ≠ .plain → st.versionRead t.root t.path = true) (alike : PlainAlike σ st v a t (path ++ more)) :
+    (known : t.capture ≠ .plain → t.entriesLength = false → st.versionRead t.root t.path = true) (alike : PlainAlike σ st v a t (path ++ more)) :
     throughPlace σ st v a.store ref t (path ++ more) = some ⟨p.root, p.path ++ r⟩ := by
   have operands : ∀ y ∈ t.path.subscripts ++ t.operands, st.has y = true := fun y listed =>
     (List.mem_append.1 listed).elim (ok.path y) (ok.operands y)
@@ -510,10 +511,11 @@ theorem through_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
         rw [plain] at run
         simp [Capture.isRun, Capture.mode?] at run
       | ref q0 ks =>
-        rcases source with ⟨_, ⟨ty', leads0, sameTy⟩, parent, isParent, first⟩ | ⟨saved, _⟩ | ⟨_, _, _, _, element, _⟩
+        rcases source with ⟨_, ⟨ty', leads0, sameTy⟩, parent, isParent, first⟩ | ⟨saved, _⟩ | ⟨_, notPlain, _⟩ | ⟨_, _, _, _, element, _⟩
         rotate_left
         · rw [plain] at saved
           simp [Capture.isSaved] at saved
+        · exact absurd plain notPlain
         · rw [plain] at element
           cases element
         have eq := laws.same_ty _ _ sameTy
@@ -555,12 +557,12 @@ theorem through_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
           exact placed
     · next other =>
       have other : t.capture ≠ .plain := by simpa using other
-      rcases Writes.throughPlace_at place with ⟨plain, _⟩ | ⟨_, _, k, address⟩
+      rcases Writes.throughPlace_at place with ⟨plain, _⟩ | ⟨_, inside, k, address⟩
       · exact absurd (by simpa using plain) other
       rw [source_canon well content] at address ⊢
       have short := (rangeAddress_spec address).1
-      obtain ⟨V, value, here⟩ := saved_held laws well covers operands content resolves other (known other) held short
-      have source := source_type laws well ok.operands refers resolves other
+      obtain ⟨V, value, here⟩ := saved_held laws well covers operands content resolves other (heldWithin_ordinary inside) (known other (heldWithin_ordinary inside)) held short
+      have source := source_type laws well ok.operands refers resolves other (heldWithin_ordinary inside)
       obtain ⟨u, from_, below⟩ := Option.bind_eq_some_iff.1 source
       have version : (st.rootVer (st.rangeSource t.root (t.capture.source ref)).root).bind
           (contentValue (evalAll σ v st)) = some V := value
@@ -600,10 +602,10 @@ theorem through_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
 /-! ## The read -/
 
 /-- A read through a reference that the state forms may read, for a target that is not a
-plain place, the target's version along the target's path. -/
+plain place or an Entries length, the target's version along the target's path. -/
 theorem target_known {st : State σ} {ref : String} {path : SPath} {v : SValuation} {memo : List (String × Option Held)}
     {t : RefTarget} (formed : (st.refReads ref path).isSome = true) (one : st.selectedReadTargets ref v memo = [t])
-    (other : t.capture ≠ .plain) : st.versionRead t.root t.path = true := by
+    (other : t.capture ≠ .plain) (ordinary : t.entriesLength = false) : st.versionRead t.root t.path = true := by
   obtain ⟨⟨ty, selection, reads⟩, all_⟩ := Option.isSome_iff_exists.1 formed
   have parts := (refReads_parts all_).2
   have targets : (reads.filter (RefRead.selected (selection.origin v.took) v memo)).map RefRead.target = [t] := by
@@ -629,7 +631,7 @@ theorem target_known {st : State σ} {ref : String} {path : SPath} {v : SValuati
   · obtain ⟨_, checks, _⟩ := Option.bind_eq_some_iff.1 read
     have checks := of_guard_some checks
     simp only [Bool.and_eq_true] at checks
-    exact checks.2
+    simpa only [ordinary, Bool.and_false, Bool.or_false] using checks.2
 
 /-- The place `q` with the steps `more` after it. -/
 def _root_.Kernel.PlaceAt.goOn (q : PlaceAt) (more : SPath) : PlaceAt := { q with path := q.path ++ more }

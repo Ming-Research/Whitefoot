@@ -138,6 +138,7 @@ import Whitefoot.StateProof.Basics
 import Whitefoot.StateProof.Beside
 import Whitefoot.StateProof.Growing
 import Whitefoot.StateProof.Selections
+import Whitefoot.StateProof.EntriesWord
 import Whitefoot.StateProof.Fits
 import Whitefoot.StateProof.Values
 import Whitefoot.StateProof.Edges
