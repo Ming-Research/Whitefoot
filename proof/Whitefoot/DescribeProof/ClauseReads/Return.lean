@@ -77,7 +77,8 @@ theorem constants_after (reads : R.Reads src) {env : Env} {start : EntryStart} {
 /-- Each reference parameter that a clause of a return reads through is there
 in the machine in which the callee's body ended (`PassedThere`): the reference
 the callee was passed is still valid, and what it names holds what its type
-says, in the store before the call and in the one after it. -/
+says, in the store before the call and in the one after it. It speaks of a
+callee without a supplied declaration, which is a function of the source. -/
 def PassedAtReturn (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) :
     Prop :=
   ∀ s act made earlier g strand store events entry passed dests resume,
@@ -85,6 +86,7 @@ def PassedAtReturn (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (pr
     ∀ q before after (info : CallInfo (R.setting src)) st (a1 a2 : ArrivalAt (R.setting src))
     inputs args params v,
     SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after →
+    R.declaration src info.callee = none →
     R.stateAt src (SPt.of g.point) = some st →
     R.Traced src s act (m :: prior) (SPt.of g.point) (R.reading src made earlier s g) inputs →
     ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
@@ -137,7 +139,7 @@ theorem returnReads_of_passed (reads : R.Reads src) (laws : StateLaws (R.setting
     refine return_available laws plain shape passed.1 passed.2.1 named ⟨w, held⟩ stand
       (fun e he none_ => (parameter_held formed passed he).1 none_) ?_
     exact there s act made earlier g strand store events entry given_ dests resume row q before after info st a1 a2
-      inputs args params v into state traced (given fun _ _ h => by cases h) hv covers passed h rs atEnd callee
+      inputs args params v into source state traced (given fun _ _ h => by cases h) hv covers passed h rs atEnd callee
       atEntry history same
 
 end ClauseReads

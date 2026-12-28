@@ -27,6 +27,11 @@ private def reading (pt : SourcePt) : Option (List (Bool × Bool)) := do
 
 #guard reading entry == some [(false, false), (true, true)]
 
+-- On the way out only the statement's own reading is left, and it does not
+-- find the block's binding (#2201).
+#guard reading { entry with phase := 7 } == some [(false, false)]
+#guard reading { entry with phase := 8 } == some [(false, false)]
+
 private def testAt (m : Machine SourcePt) (answer : Bool) : Bool :=
   match m.strand? [0] with
   | some st =>
