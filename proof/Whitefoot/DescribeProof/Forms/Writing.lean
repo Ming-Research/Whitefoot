@@ -242,7 +242,7 @@ theorem replace_borrow (bindings : BindingRows R src m f strand) (plain : strand
   have cut := RowPrefix.step path step
   unfold read at step
   cases step with
-  | read _ _ _ =>
+  | read _access _defined _holds =>
     rename_i o
     obtain ⟨saved, row, u, move⟩ : ∃ saved row u, RowAdvance strand.reach (.write old o last) t
         { kind := .write, place := old.redirectBy strand.reach.redirect } saved row u := bindings.goes cut
@@ -475,20 +475,14 @@ theorem set_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
           (R.params src) (R.source src) f.readAct
         simp only [bare] at cut ⊢
         by_cases short : fuel = 1
-        · rw [if_pos short]
+        · rw [ite_eq_left short]
           exact .inr (does_outside fun owner => absurd owner (by decide +kernel))
-        rw [if_neg short] at cut ⊢
+        rw [ite_eq_right short] at cut ⊢
         split at cut
-        · rename_i mode
-          rw [mode]
-          exact .inr (does_outside fun owner => absurd owner (by decide +kernel))
-        · rename_i mode
-          rw [mode]
-          exact (bindings.written x place keys _ t es binding_edge cut).imp
+        · exact .inr (does_outside fun owner => absurd owner (by decide +kernel))
+        · exact (bindings.written x place keys _ t es binding_edge cut).imp
             DescribeProof.BoundBorrow.present (fun done => done _ _)
-        · rename_i mode
-          rw [mode]
-          exact replace_borrow bindings row.plain spare binding_edge cut
+        · exact replace_borrow bindings row.plain spare binding_edge cut
       refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along
         edge_.before stood present ?_
       intro h b out acc along _ stood value
