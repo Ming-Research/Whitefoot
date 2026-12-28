@@ -135,11 +135,11 @@ theorem join_input (laws : StateLaws σ) (formed : joinFormed j fork inputs = tr
     (cov : CoversUnder σ st a v) (car : CarriedHold σ st v a.entry a.store a.history)
     (constants : ConstantsInStore σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history))
     (cells : SourceCells σ) (theory : σ.theorySup = ObligationProblem.sup σ.toRelSetting)
-    (typed : MeasuresTyped σ st v) (ct : CarriedTyped st v) (versions : VersionsTyped st v) :
+    (typed : MeasuresTyped σ st v) (ct : CarriedTyped st v) :
     let u := v.atJoin st a j i
     let raw := join σ j fork inputs
     KeepsInputs st v u ∧ CoversUnder σ raw (joinArrival a j i) u ∧
-      CarriedHold σ raw u a.entry a.store a.history ∧ VersionsTyped raw u ∧
+      CarriedHold σ raw u a.entry a.store a.history ∧ (VersionsTyped st v → VersionsTyped raw u) ∧
       MeasuresTyped σ raw u ∧ CarriedTyped raw u ∧
       ∃ k first, Take j fork inputs i k st first (joinWhole σ j fork inputs) u := by
   let b := joinArrival a j i
@@ -194,7 +194,7 @@ theorem join_input (laws : StateLaws σ) (formed : joinFormed j fork inputs = tr
     fun c hc p hp => names p (.inr ⟨c,hc,hp⟩)
   have pretyped : MeasuresTyped σ st u :=
     fun p hp => typed.inherited source source (fun _ h => h) kept (p := p) hp
-  refine ⟨kept, covered, holds, (take.versions kept versions).quiet whole q.2 q.1, ?_,
+  refine ⟨kept, covered, holds, (fun versions => (take.versions kept versions).quiet whole q.2 q.1), ?_,
     next.inherited whole q.2 q.1.adds.nodes (fun _ _ => rfl) q.1.carried, k, first, take⟩
   exact parts_typed (fork := fork) laws theory source pretyped take.took rem
     (joinedVers j (joinWhole σ j fork inputs)) _ whole take.sub

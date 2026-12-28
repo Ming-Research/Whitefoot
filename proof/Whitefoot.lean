@@ -184,6 +184,8 @@ import Whitefoot.StateProof.Bounds.Join
 import Whitefoot.StateProof.Bounds
 import Whitefoot.StateProof.JoinParts
 import Whitefoot.StateProof.JoinMeasures
+import Whitefoot.StateProof.CarriedMeasures
+import Whitefoot.StateProof.MeasuredArrival
 import Whitefoot.StateProof.BoundReads
 import Whitefoot.StateProof.WholeMeasures
 import Whitefoot.StateProof.Header
