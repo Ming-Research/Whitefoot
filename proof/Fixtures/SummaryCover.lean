@@ -8,7 +8,9 @@ formation asks that they describe the references of the states it is formed
 from (`HeaderInfo.describesInput`). Four loops rebind a reference: through
 another reference, in the inner of two loops, at an offset a call returned,
 since no call returns a reference [REF-3], and by exchanging two references.
-Each is formed, and none is with a location taken from a summary.
+Each is formed, and none is with a location taken from a summary. A loop that
+binds a run again shows that the locations are asked to take in those of what the
+reference was taken of too, which the target of a run does not have.
 -/
 
 namespace DeclaredPlaces.SummaryCover
@@ -32,6 +34,8 @@ private def exchanged := program "" (lines (words ++ ["let x = &a;", "let y = &b
   twice ["set x^ = 9_u64;", "let t = &x^;", "set x = &y^;", "set y = &t^;"] ++ reads))
 private def fields := program pairDecl (lines (["let p = Pair(left: 1_u64, right: 2_u64);", "let x = &p.left;"] ++
   twice ["set x^ = 9_u64;", "set x = &p.right;"] ++ ["let e = p.left;", "let g = e;"]))
+private def runs := program "" (lines (["let v = array_filled::<u64, 4>(value: 1_u64);", "let x = &v[0_u64..2_u64];"] ++
+  twice ["set x^[0_u64] = 9_u64;", "set x = &v[1_u64..3_u64];"] ++ ["let e = v[2_u64];", "let g = e;"]))
 
 /-- What `ask` answers of each header that has a summary, with the state on
 entering the loop and its next-header inputs. -/
@@ -62,7 +66,7 @@ private def lessOne (h : HeaderInfo) : List HeaderInfo :=
 
 #eval show IO Unit from do
   let bad := [("through a reference", throughAlias), ("nested loops", nested), ("an offset a call returned", offsetReturned),
-      ("two references exchanged", exchanged), ("two fields", fields)].flatMap fun (what, text) =>
+      ("two references exchanged", exchanged), ("two fields", fields), ("a run", runs)].flatMap fun (what, text) =>
     problems what text ++ unfinished what text
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
@@ -72,7 +76,7 @@ private def lessOne (h : HeaderInfo) : List HeaderInfo :=
 #guard atHeaders offsetReturned (fun h _ _ => h.summaries.map (·.2.length)) == [[2]]
 #guard atHeaders exchanged (fun h _ _ => h.summaries.map (·.2.length)) == [[2, 2]]
 
-#guard [throughAlias, nested, offsetReturned, exchanged, fields].all fun text => (atHeaders text describes).all id
+#guard [throughAlias, nested, offsetReturned, exchanged, fields, runs].all fun text => (atHeaders text describes).all id
 
 -- A location taken from a summary leaves an input's reference undescribed, and
 -- nothing else the formation of a header asks of its summaries.
@@ -86,7 +90,15 @@ private def lessOne (h : HeaderInfo) : List HeaderInfo :=
     fun l => { l with mode := some .contiguous }].all fun f =>
   atHeaders fields (fun h entering nexts => describes (changed h 0 (·.map f)) entering nexts) == [false]
 
--- The transfer into the header is then not formed.
+-- The target of a run ends at the place the run lies in, so a location with
+-- another step after the run describes it, and does not take in the run's own.
+#guard atHeaders runs (fun h entering nexts =>
+  let further := changed h 0 (·.map fun l => { l with steps := l.steps ++ [.run .range] })
+  ((entering :: nexts).all fun s => further.summaries.all fun (r, ls) => (s.rootVer r).any fun ver =>
+      (s.targetsOf s.nodes.length ver).all fun t => ls.any (·.describes t),
+    describes further entering nexts)) == [(true, false)]
+
+-- The transfer into a header with a location less is not formed.
 #guard (treeOf exchanged).any fun tree =>
   let c := symOf tree
   let less := { c with table := c.table.map fun (q, i) => (q, match i with

@@ -64,6 +64,7 @@ import Fixtures.FirstCase
 import Fixtures.FirstCaseExecution
 import Fixtures.FirstCaseStates
 import Fixtures.SecondCase
+import Fixtures.MeasureArrival
 import Fixtures.SecondCaseRebinding
 import Fixtures.SecondCaseWalk
 import Fixtures.StatementInstances
@@ -264,6 +265,7 @@ import Fixtures.ExchangeUnsafe
 import Fixtures.OverlapCaseTrees
 import Fixtures.OverlapStates
 import Fixtures.OwnPlaces
+import Fixtures.OpenObjects
 import Fixtures.ReturnReads
 import Fixtures.OverlapStatesTesting
 import Fixtures.OverlapFacts
@@ -388,6 +390,10 @@ import Fixtures.ArrivalMoments
 import Fixtures.AtomicArrivals
 import Fixtures.HeaderPlaces
 import Fixtures.SummaryCover
+import Fixtures.SummaryCoverTesting
+import Fixtures.SelectedReferencesTesting
+import Fixtures.SelectedReferences
+import Fixtures.RunSlots
 import Fixtures.WaitingArrivals
 import Fixtures.JoinRootsTesting
 import Fixtures.SelectedReferencesTesting

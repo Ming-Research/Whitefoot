@@ -402,6 +402,12 @@ def HeaderLoc.describes (l : HeaderLoc) (t : RefTarget) : Bool :=
     if l.plain then t.capture == .plain && t.path.shape == l.path.shape
     else t.capture.mode? == l.mode && l.path.shape.isPrefixOf t.path.shape
 
+/-- Whether a header's location takes in another one: the same places, or, below
+its known prefix, that one's among others. -/
+def HeaderLoc.takesIn (l d : HeaderLoc) : Bool :=
+  l.root == d.root && l.mode == d.mode &&
+    if l.cover then l.steps.isPrefixOf d.steps else !d.cover && l.steps == d.steps
+
 def RefTarget.operands (t : RefTarget) : List String :=
   t.capture.operands ++ t.projection.toList ++ choiceReads t.choice
 
@@ -775,14 +781,28 @@ entered above. -/
 def StateSetting.partsBelow (σ : StateSetting) (entered : Bool) (ty : σ.Ty) : List (SStep × σ.Ty) :=
   (σ.partSteps ty).filter fun s => !(entered && s.1.isPayload)
 
+/-- Count each distinct subproblem once within a traversal. Two fields of
+the same type contribute twice to the position, but share the count of
+their descendants. Depth and the payload restriction both affect it. -/
+def StateSetting.countParts (σ : StateSetting) (depth : Nat) (entered : Bool) (ty : σ.Ty)
+    (seen : List (Nat × Bool × σ.Ty × Nat)) : Nat × List (Nat × Bool × σ.Ty × Nat) :=
+  match seen.find? fun (d, e, t, _) => d == depth && e == entered && σ.sameTy t ty with
+  | some (_, _, _, n) => (n, seen)
+  | none =>
+    let (n, seen) := if σ.isInteger ty then (1, seen) else
+      let start := ((σ.partMeasures ty).length, seen)
+      match depth with
+      | 0 => start
+      | d + 1 =>
+        (σ.partsBelow entered ty).foldl (init := start) fun (k, acc) (s, t) =>
+          let (m, acc) := σ.countParts d (entered || s.isPayload) t acc
+          (k + m, acc)
+    (n, (depth, entered, ty, n) :: seen)
+
 /-- How many integers and measures a type has along at most `depth` steps, an
 integer type itself. -/
-def StateSetting.partCount (σ : StateSetting) : Nat → Bool → σ.Ty → Nat
-  | 0, _, ty => if σ.isInteger ty then 1 else (σ.partMeasures ty).length
-  | depth + 1, entered, ty =>
-    if σ.isInteger ty then 1
-    else (σ.partsBelow entered ty).foldl (fun k s => k + σ.partCount depth (entered || s.1.isPayload) s.2)
-      (σ.partMeasures ty).length
+def StateSetting.partCount (σ : StateSetting) (depth : Nat) (entered : Bool) (ty : σ.Ty) : Nat :=
+  (σ.countParts depth entered ty []).1
 
 /-- How many integers and measures a joined value's type has before the first
 at or below a path, and a measure there, in STATE-4's order; none for a path

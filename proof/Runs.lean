@@ -533,8 +533,7 @@ structure Case (σ : StateSetting) where
   (`edgesTogether`), each input a header's summary does not describe,
   and the number of points decided. -/
   premises : Unit → List String × Nat
-  /-- The loop headers of the symbolic code whose formation the premises judge,
-  and those of them with a summary of a rebound reference. -/
+  /-- Headers judged at formation and those with rebound reference summaries. -/
   formedHeaders : Nat × Nat
   /-- The headers whose lists of writes the premises judged, each with one of
   its next-header inputs. -/
@@ -2156,11 +2155,11 @@ def main : IO UInt32 := do
   -- The points at which the premises of `StepStaysCovered` were decided,
   -- and how long deciding them took.
   let mut premisePoints := 0
+  let mut formedHeaders := 0
+  let mut summarized := 0
   let mut headers := 0
   let mut listings := 0
   let mut premiseMs := 0
-  let mut formedHeaders := 0
-  let mut summarized := 0
   let mut formationJudged := 0
   let mut formationMs := 0
   for id in listed do
@@ -2290,12 +2289,11 @@ def main : IO UInt32 := do
     s!"{runCases + acceptCases} cases' symbolic codes in {premiseMs} ms: each code's order, each point's " ++
     "transfer formed in the states before it, and each point's state well formed; " ++
     s!"{listings} inputs of {headers} loop headers judged against their lists of writes")
-  IO.println (s!"states: {headerPartChecks.length} header probes, {(headerPartChecks.map (·.2.1)).sum} loop headers, " ++
-    s!"{(headerPartChecks.map (·.2.2.1)).sum} inputs, {(headerPartChecks.map (·.2.2.2)).sum} single omissions checked with rebuilt inputs")
-  IO.println (s!"states: of those, {formedHeaders} are loop headers, {summarized} of them with a summary of a rebound " ++
-    "reference, which describes what each input brings")
+  IO.println (s!"states: formation judged at {formedHeaders} loop headers, {summarized} with a rebound reference summary")
   if formedHeaders == 0 then
     problems := problems.push "no loop header's formation was judged"
+  IO.println (s!"states: {headerPartChecks.length} header probes, {(headerPartChecks.map (·.2.1)).sum} loop headers, " ++
+    s!"{(headerPartChecks.map (·.2.2.1)).sum} inputs, {(headerPartChecks.map (·.2.2.2)).sum} single omissions checked with rebuilt inputs")
   IO.println (s!"states: the formation of {formationJudged} invariants' relations judged in the states they " ++
     s!"are read in, in {formationMs} ms")
   if formationJudged == 0 then

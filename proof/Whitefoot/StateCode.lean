@@ -1705,7 +1705,7 @@ def summaryAgreement (σ : StateSetting) (st : State σ) (h : HeaderInfo) (v : S
     if !sameHeld (some actual) (contentIn memo name) then return false
     let selected := (s.targetsOf s.nodes.length name).filter (RefTarget.selected v memo)
     if !σ.refValid a.history p.root then
-      return selected.isEmpty && (match actual with | .ref _ | .range .. => true | _ => false)
+      return selected.isEmpty && (match actual with | .ref .. | .range .. => true | _ => false)
     let [t] := selected | return false
     let some key := t.choice | return false
     let some saved := contentIn memo key | return false
@@ -2183,6 +2183,8 @@ structure StateLaws (σ : StateSetting) : Prop where
   /-- A reference type has no owned value: what a binding of it holds is a
   reference or a run (L3). -/
   referent_no_value : ∀ (ty u : σ.Ty) (w : Owned), σ.referent ty = some u → σ.typed w ty = false
+  /-- What a reference refers to is no reference: its referent has a value (L3). -/
+  referent_single : ∀ (ty u : σ.Ty), σ.referent ty = some u → σ.referent u = none
   /-- An integer type, a range clause's bound variable's among them, has no
   referent (L3). -/
   int_no_referent : ∀ (b : Nat) (s : Bool), σ.referent (σ.int b s) = none
@@ -2329,16 +2331,24 @@ def HeaderInfo.keptBy {σ : StateSetting} (h : HeaderInfo) (entering input : Sta
     (input.rootVer r == some ver && (entering.targetsOf entering.nodes.length ver).all fun t =>
       (input.rootVer t.root).isNone || (entering.rootVer t.root).isSome)
 
+/-- Every location of an incoming reference, including alternatives a particular
+write does not select. A saved reference carries its location. -/
+def State.allLocations {σ : StateSetting} (st : State σ) (x : String) : List HeaderLoc :=
+  (st.locationsIn (fun _ => true) (fun _ l => some l) (st.nodes.length + 1) x []).1
+
 /-- Whether a header's summaries describe what an input brings [REF-1]: each
 summarized root has a version there whose places are known and read through
-the targets, and a location of the header describes each of those targets.
-The summaries are settled over the states of an earlier pass, under a
-derivation that derives nothing, so this asks it of the states the header is
+the targets, a location of the header describes each of those targets, and one
+takes in each location the reference has there (`HeaderLoc.takesIn`). A target
+has only the path to what it was taken of, so the first does not give the
+second. The summaries are settled over the states of an earlier pass, under a
+derivation that derives nothing, so this asks both of the states the header is
 formed from. -/
 def HeaderInfo.describesInput {σ : StateSetting} (h : HeaderInfo) (input : State σ) : Bool :=
   h.summaries.all fun (r, ls) => (input.rootVer r).any fun ver =>
     input.placesKnown ver && input.readsTarget ver &&
-      (input.targetsOf input.nodes.length ver).all fun t => ls.any (·.describes t)
+      ((input.targetsOf input.nodes.length ver).all fun t => ls.any (·.describes t)) &&
+      (input.allLocations ver).all fun d => ls.any (·.takesIn d)
 
 /-- Whether the counted binder's root is its own: no name the invariants read
 but the binder's names it in the state on entering the loop. The binder is a
