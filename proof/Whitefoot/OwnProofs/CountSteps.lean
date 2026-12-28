@@ -270,7 +270,7 @@ theorem delivery (reach : R.Reached m) (run : R.AgreedRun m) (count : Count R (f
           (back.typed H listed).delivers st mem o _ first_
         obtain rfl := (List.cons.inj (frames.symm.trans frames')).1
         obtain ⟨_, rfl⟩ := Root.binding.inj (congrArg Place.root place)
-        rw [((root_named reach back.names.1 mem top point named).decl reach body decl).1]
+        rw [((root_named reach back.names.1 mem top point named).decl body decl).1]
         rw [kind] at root
         exact received_good result ((back.before H listed (.state o) u there).root root)
       generalize says R hist' (m₃.setStrand { st with steps := st.steps + 1, pending := [] ++ [] }).strands = Θ
@@ -774,12 +774,12 @@ theorem atomic (reach : R.Reached m) (count : Count R (fun _ => 0) m hist)
       rw [← strands', strands]
       exact List.mem_map.mpr ⟨st, mem, by rw [id]; simp⟩
     rcases Strands.mem_setL here with ⟨rfl, _⟩ | ⟨_, ne⟩
-    · rcases kinds with ⟨_, _, ⟨_, waits, _⟩⟩ | ⟨_, _, _, words, alone, _⟩
+    · rcases kinds with ⟨_, _, ⟨_, waits, _⟩⟩ | ⟨_, _, _, words, free, _⟩
       · rw [run] at waits
         cases waits
       · have fit := reach.known.contents.guardFit live st mem
         unfold guardStateFit at fit
-        simp only [idle, mode, words, Option.isSome_none, alone, Bool.or_self, Bool.false_or] at fit
+        simp only [idle, mode, words, Option.isSome_none, alone, List.any_cons, List.any_nil, free, Bool.false_or] at fit
         split at fit
         · split at fit
           · obtain ⟨v, root⟩ := Option.isSome_iff_exists.mp (CountControls.state_there fit)

@@ -405,14 +405,30 @@ private theorem Safe.ends (h : Safe m fs) {os : List ObjId} {more : List Pending
     (he : endHandles m [] os = .ok (m', more)) : Safe m' fs :=
   h.same (endHandles_strands he) (HandleCount.many_ends he).store (ends_counts he)
 
-private theorem Safe.life (h : Safe m fs) {o : ObjId} {more : List Pending}
-    (he : endOfLife m [] o none = .ok (m', more)) : Safe m' fs := by
-  refine h.same (endOfLife_strands he) (StoreSame.endOfLife_none_store he) ?_
-  simp only [endOfLife] at he
-  repeat' split at he
-  all_goals first
-    | (cases he; done)
-    | (cases he; rw [emit_counts]; rfl)
+private theorem Safe.life (h : Safe m fs) {o : ObjId} {more : List Pending} {r : Option Place}
+    (dest : ∀ d, r = some d → ∃ a x, d = Place.binding a x)
+    (he : endOfLife m [] o r = .ok (m', more)) : Safe m' fs := by
+  have counts : m'.counts [] = m.counts [] := by
+    cases r <;> simp only [endOfLife] at he
+    all_goals repeat' split at he
+    all_goals first
+      | (cases he; done)
+      | (cases he; rw [emit_counts]; rfl)
+  cases r with
+  | none => exact h.same (endOfLife_strands he) (StoreSame.endOfLife_none_store he) counts
+  | some d =>
+    obtain ⟨a, x, rfl⟩ := dest d rfl
+    obtain ⟨ob, v, _, _, _, get, put, _⟩ := life_put he
+    have root : m.store.root? (ob.kind.root o) = some v := get
+    refine ⟨by rw [endOfLife_strands he]; exact h.one, h.origins, fun k => ?_, ?_⟩
+    · exact older_put (older_set (h.older k) (by simp))
+        (.inr fun q => by cases k <;> intro eq <;> cases eq) put
+    · rw [counts]
+      refine below_put (below_set h.below _ none (by simp)) ?_ put
+      intro w eq
+      cases eq
+      rw [Held.received_handleList]
+      exact below_entry h.below (root_mem root)
 
 private theorem Safe.release {p : Place} {walk : Owned → List ObjId} {more : List Pending}
     (h : Safe m fs) (he : release walk m [] p = .ok (m', more)) : Safe m' fs := by
@@ -447,7 +463,7 @@ private theorem Safe.install {st : Strand P} (h : Safe m st.frames) (hc : Clean 
   exact ⟨h.older, fun _ => ⟨st, hs, hc, ⟨st, hs, hc⟩, h.origins, h.older, h.below⟩⟩
 
 private theorem pending {st : Strand P} {p : Pending} {eff : List Effect} (hc : Clean st)
-    (h : Safe m st.frames) (unreceived : ∀ o r, p = .endOfLife o r → r = none)
+    (h : Safe m st.frames) (dest : ∀ o d, p = .endOfLife o (some d) → ∃ a x, d = Place.binding a x)
     (he : pendingStep m st p = .next m' eff) : Inv m' := by
   cases p with
   | drop act =>
@@ -467,15 +483,14 @@ private theorem pending {st : Strand P} {p : Pending} {eff : List Effect} (hc : 
       exact Safe.install (st := {st with pending := pend ++ st.pending}) (h.release hr)
         ⟨hc.id, hc.mode, hc.holding, hc.within⟩
   | endOfLife o r =>
-    obtain rfl := unreceived o r rfl
-    cases hr : endOfLife m st.id o none with
+    cases hr : endOfLife m st.id o r with
     | error err => simp [pendingStep, hr] at he
     | ok res =>
       obtain ⟨m₂, pend⟩ := res
       simp only [pendingStep, hr] at he
       cases he
       rw [hc.id] at hr
-      exact Safe.install (st := {st with pending := pend ++ st.pending}) (h.life hr)
+      exact Safe.install (st := {st with pending := pend ++ st.pending}) (h.life (fun d eq => dest o d (by rw [eq])) hr)
         ⟨hc.id, hc.mode, hc.holding, hc.within⟩
 
 /-! ## Controls and rows -/
@@ -713,18 +728,19 @@ private theorem row {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P 
     let x : Machine P := {m with store}
     have older : StatesOlder store := by
       intro k
-      cases k
-      · exact older_row st.reach hc.writes _ (h.older .shared) hx
-      all_goals
-        intro q v mem
-        obtain ⟨_, _, _, _, rf⟩ := Hold.row_facts reach run hx
-        have wf := reachableWellFormed C P R.code R.env m run.1
-        have root := Store.root?_of_mem
-          (Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup run.1⟩ hx).1 mem
-        apply h.older _ q v
-        apply root_mem
-        exact (BinderSet.row_keeps reach run hx rf.point rf.body rf.hn
-          (r := _) (fun _ => rfl) (fun _ eq => nomatch eq) fun _ eq => nomatch eq).symm.trans root
+      by_cases shared : k = .shared
+      · subst k
+        exact older_row st.reach hc.writes _ (h.older .shared) hx
+      intro q v mem
+      obtain ⟨_, _, _, _, rf⟩ := Hold.row_facts reach run hx
+      have wf := reachableWellFormed C P R.code R.env m run.1
+      have root := Store.root?_of_mem
+        (Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup run.1⟩ hx).1 mem
+      have off : ∀ y, k.root q ≠ .binding f.act y := by cases k <;> simp [ObjKind.root]
+      have kept := BinderSet.row_keeps reach run hx rf.point rf.body rf.hn (r := k.root q)
+        (fun _ => by cases k <;> first | contradiction | rfl)
+        (fun y eq => (off y eq).elim) fun y eq => (off y eq).elim
+      exact h.older k q v (root_mem (kept.symm.trans root))
     have hx' : Safe x (f :: fs) := ⟨h.one, h.origins, older, hb₁⟩
     let ks := evs.map RowEvent.toEvKind
     let y := (x.emit [] ks).noteClaims (RowEvent.accesses evs)
@@ -820,8 +836,12 @@ theorem statesOlder {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P 
       rw [stepStrand_pending hend hst comp exh hp] at hs
       refine pending (st := {st with steps := st.steps + 1, pending := rest})
         ⟨hc.id, hc.mode, hc.holding, hc.within⟩ h ?_ hs
-      rintro o r rfl
-      exact pendingHeadOrigin C P Ty R x s st _ rest here hend hst hp
+      rintro o d rfl
+      have due : ExitFacts.lifeReceiver R st.frames (some d) rest :=
+        pendingHeadOrigin C P Ty R x s st _ rest here hend hst hp
+      rcases due with no | ⟨f, _, _, same, _, _, y, _, _, _, _, _, place, _⟩
+      · cases no
+      exact ⟨f.act, y, (Option.some.inj same).trans place⟩
     | nil =>
       rcases hc.mode with mode | ⟨k, dest, writes, next, produced, mode⟩
       · rw [stepStrand_row hend hst comp exh hp mode] at hs
