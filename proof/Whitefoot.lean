@@ -1455,6 +1455,7 @@ import Whitefoot.OwnProofs.MemberCalls
 import Whitefoot.OwnProofs.MemberObjects
 import Whitefoot.OwnProofs.MemberReturns
 import Whitefoot.OwnProofs.MemberDispatch
+import Whitefoot.OwnProofs.MemberRetire
 import Whitefoot.OwnProofs.CloseStep
 import Whitefoot.OwnProofs.OpenedBinding
 import Whitefoot.OwnProofs.OtherStrandsAgree
