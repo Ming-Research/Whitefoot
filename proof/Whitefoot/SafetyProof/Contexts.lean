@@ -99,7 +99,7 @@ theorem guardsDefined (accepts : R.Accepts src) (own : OwnershipPremises w src e
     (siteCode_rowsSettle (c := R.started src start received) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts once)
     (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.quiet free)
     (own.walks free) (own.starts free) own.waits (own.contents free) (own.types free) own.literals (own.headers free)
-    own.transfers own.named
+    own.named
     (SiteCode.rowAt_guardReads (c := R.code src) (sourceJudged accepts) texts) reach stuck
 
 /-- No strand is stuck for a reason of chapter 12's: at a join or for what the
