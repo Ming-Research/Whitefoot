@@ -394,7 +394,8 @@ theorem written_clear {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R
   intro z hz valid w root
   obtain ⟨t, _, type, _, _, address⟩ := h.address mem
   cases prim : d.R.tc.primitive t with
-  | true => exact (d.qualifiedAfter z hz valid w root).elim
+  | true =>
+    exact (d.qualifiedAfter z hz valid w root).elim
       (fun inside => WaitingKept.frozen_clear inside (RowEdit.ClosedTypes.outside (fun _ => rfl) address))
       (RowEditAccess.primitive_clear address prim)
   | false =>

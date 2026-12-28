@@ -89,7 +89,7 @@ theorem claims_objects : ∀ (as : List Access) (m : Machine P) {o : ObjId} {ob 
 end Parts
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m₂ : Machine P}
-  {s : StrandId} {st : Strand P} {e : List Effect} {hist hist' : Option (List (ObjId × Ty))}
+  {s : StrandId} {st : Strand P} {e : List Effect} {hist hist' : Option (List (ObjId × ObjKind × Ty))}
 
 /-- A strand that owes a step runs. -/
 theorem due_runs (reach : R.Reached m) (live : m.ended = none) (mem : st ∈ m.strands) (due : st.pending ≠ []) :
@@ -185,7 +185,7 @@ theorem release_visits (count : Count R (fun _ => 0) m hist) (mem : st ∈ m.str
 omit [Code C P] in
 /-- The value a close delivers holds what the state holds, at the state's type
 in the type of the close's result. -/
-theorem received_good {H : List (ObjId × Ty)} {tc : TypeCells Ty} {tx t : Ty} {v : Held}
+theorem received_good {H : List (ObjId × ObjKind × Ty)} {tc : TypeCells Ty} {tx t : Ty} {v : Held}
     (result : closeResult tc tx t = true) (good : GoodHeld tc H t v) : GoodHeld tc H tx v.received := by
   cases v with
   | owned w =>
@@ -809,7 +809,7 @@ theorem atomic (reach : R.Reached m) (count : Count R (fun _ => 0) m hist)
 /-- What a list of the machine a step leaves takes: it goes on from the list of
 the machine before, the rows keep the types of the handles they hand on, and no
 literal of the program holds a handle. -/
-def Listed (R : Realized C P Ty) (hist hist' : Option (List (ObjId × Ty))) (m : Machine P) (s : StrandId) : Prop :=
+def Listed (R : Realized C P Ty) (hist hist' : Option (List (ObjId × ObjKind × Ty))) (m : Machine P) (s : StrandId) : Prop :=
   ∀ H', hist' = some H' → RowsKeepHandleTypes R ∧ literalsWithoutHandles R.prog = true ∧
     ∃ H, hist = some H ∧ Grows R H H' m s
 
@@ -879,7 +879,7 @@ theorem row_taken (keeps : RowsKeepHandles R) (starts : StartsWalkTheirType R) (
     have active := moves.active count.active
     have registry := moves.registry count.registry
     rw [Machine.afterRow_store] at active
-    rcases root.before grows names.1 with old | ⟨a, x, rfl, new⟩ | ⟨o, t', rfl, new⟩
+    rcases root.before grows names.1 with old | ⟨a, x, rfl, new⟩ | ⟨k, o, t', rfl, new⟩
     · have once := fun o t t' h h' => grows.once o t t' (grows.keeps _ h) (grows.keeps _ h')
       exact ((row_typed rows plain reach run count.registry once (count.typed H before) running res).1 r t old).mono
         grows.keeps
@@ -889,14 +889,14 @@ theorem row_taken (keeps : RowsKeepHandles R) (starts : StartsWalkTheirType R) (
       rw [(row_kept _ ⟨(reachableWellFormed C P R.code R.env m reach.2.2.1).2.1, count.active, rfl⟩ exec).acts]
       exact new
     · refine good_root fun v here => ?_
-      obtain ⟨ob, found, _⟩ := registry.state .shared o v (by rw [Machine.afterRow_store]; exact here)
+      obtain ⟨ob, found, _⟩ := registry.state k o v (by rw [Machine.afterRow_store]; exact here)
       have mem : ∃ ob, (o, ob) ∈ (m.afterRow st.id store evs).objects := by
         obtain ⟨⟨q, w⟩, first, _⟩ := Option.map_eq_some_iff.mp found
         have key : q = o := by simpa using List.find?_some first
         exact ⟨w, key ▸ List.mem_of_find?_eq_some first⟩
       obtain ⟨ob', mem⟩ := mem
       have there := fresh_ o ob' mem
-      obtain ⟨_, g, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, key⟩ := new
+      obtain ⟨_, g, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, key⟩ := new
       rw [key] at there
       exact absurd there (Nat.lt_irrefl _)
   refine ⟨fn, j, b, node, reach, run, count, reached_joins starts reach, running, res, row,
@@ -975,6 +975,14 @@ theorem typed_start {K : Machine P → Prop} (reach : R.ReachedWith K m) :
       rw [some_] at mem
       cases mem
     | cons _ _ => simp
+  have object : ∀ (k : ObjKind) (o : ObjId) (t : Ty) (v : Held),
+      (Code.entryStart (P := P) R.code).Holds (k.root o) v → (∃ k', (o, k', t) ∈ startCreations R) →
+      GoodHeld R.tc (startCreations R) t v := by
+    intro k o t v held ⟨k', root⟩
+    obtain ⟨i, x, eq, get, _, rfl⟩ := held.objectRoot (k := k) rfl
+    obtain ⟨j, _, eq', _, _, type⟩ := mem_startCreations.mp root
+    obtain rfl := (Prod.mk.inj (eq.symm.trans eq')).2
+    exact fun o u here => mem_startCreations.mpr (entry.heldByObjects i t x type get o u here)
   refine ⟨fun r t root => good_root fun v here => ?_, fun o d h => ?_, fun y hy v result => ?_, fun y hy => .empty (by rw [List.mem_singleton.mp (show y ∈ [_] from hy)])⟩
   · rcases Machine.start_root?_some here with held | ⟨c, _, _, eq, _⟩
     rotate_left
@@ -999,12 +1007,10 @@ theorem typed_start {K : Machine P → Prop} (reach : R.ReachedWith K m) :
           · exact absurd (eq.symm.trans first) (apart lent)
           · exact fun o u here => mem_startCreations.mpr (entry.heldByCaller x t w outer mem o u here)
         · cases outer
-    | state o =>
-      obtain ⟨i, x, eq, get, _, rfl⟩ := held.objectRoot (k := .shared) rfl
-      obtain ⟨j, _, eq', _, type⟩ := mem_startCreations.mp (show (o, t) ∈ startCreations R from root)
-      obtain rfl := (Prod.mk.inj (eq.symm.trans eq')).2
-      exact fun o u here => mem_startCreations.mpr (entry.heldByObjects i t x type get o u here)
-    | _ => exact root.elim
+    | state o => exact object .shared o t v held root
+    | frozen o => exact object .frozen o t v held root
+    | word o => exact object .word o t v held root
+    | constant _ => exact root.elim
   · obtain ⟨g, b, x, _, ⟨_, root⟩, _⟩ := h
     exact (StartState.no_state root rfl (.inl (List.mem_singleton_self _)) o rfl).elim
   · rw [List.mem_singleton.mp (show y ∈ [_] from hy)] at result
@@ -1123,10 +1129,10 @@ is reached (`base`), which says what the start is. -/
 theorem trailed (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true)
     (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R) (exits : ExitsWalkTheirType R)
     (starts : StartsWalkTheirType R) (runs : ∀ m, R.Reached m → R.AgreedRun m) {z : Machine P} {K : Machine P → Prop}
-    (base : R.ReachedWith K z) {H : List (ObjId × Ty)} (trail : Trail R m H) :
+    (base : R.ReachedWith K z) {H : List (ObjId × ObjKind × Ty)} (trail : Trail R m H) :
     (∀ u src, Reaches R.code R.env (Machine.start R.code) u → stepAt R.code R.env u src = some m → R.Reached u) →
       m.ended = none → Count R (fun _ => 0) m (some H) := by
-  have goes : ∀ {m m' : Machine P} {s : StrandId} {H H' : List (ObjId × Ty)}, R.Reached m → Grows R H H' m s →
+  have goes : ∀ {m m' : Machine P} {s : StrandId} {H H' : List (ObjId × ObjKind × Ty)}, R.Reached m → Grows R H H' m s →
       stepAt R.code R.env m (.strand s) = some m' → Count R (fun _ => 0) m (some H) →
       m'.ended = none → Count R (fun _ => 0) m' (some H') := fun reach grows taken old live =>
     (strand_step keeps bare exits starts reach (runs _ reach) old
@@ -1155,7 +1161,7 @@ theorem trailed (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R
     | host s =>
       obtain ⟨_, _, _, _, _, alive, found, _, _, _, mode, _⟩ := HostCalls.produced_strands taken
       -- the strand waits, so its row creates nothing
-      have still : ∀ o t, ¬ Creates R m s o t := fun o t ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, running, _⟩ => by
+      have still : ∀ o t, ¬ Creates R m s o t := fun o t ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, running, _⟩ => by
         have runs := running.2.2.2.2.1
         rw [← Option.some.inj (found.symm.trans running.2.2.1), mode] at runs
         cases runs

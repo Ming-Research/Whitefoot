@@ -385,6 +385,73 @@ theorem crossed_backed {p : RPlace Ty} {sel : Sel} (nd : .deref ∉ (writtenStep
             rfl
           · cases next
 
+omit [DecidableEq Ty] in
+theorem written_mem {p : RPlace Ty} {x : StepR Ty} (h : x ∈ (writtenSteps c p).2) : x ∈ p.steps := by
+  unfold writtenSteps at h
+  split at h
+  · rename_i eq
+    rw [eq]
+    exact List.mem_cons_of_mem _ h
+  · exact h
+
+/-- Each handle a formation crosses lies in a frozen value or is the one the
+reference records. -/
+theorem crossings {p : RPlace Ty} {R : Root} {x z mid : Sel} (nd : .deref ∉ (writtenSteps c p).2)
+    (start : startSel c s act [] p = some x) (below : under R x)
+    (formed : (writtenSteps c p).2.foldl
+      (fun (acc : Option Sel) a => acc.bind fun sel => formationStep c.tc val s sel a) (some x) = some z)
+    {n : Nat} (here : (writtenSteps c p).2[n]? = some .content)
+    (reach : ((writtenSteps c p).2.take n).foldl
+      (fun (acc : Option Sel) a => acc.bind fun sel => formationStep c.tc val s sel a) (some x) = some mid) :
+    (anchor mid).root.isFrozen = true ∨ anchor mid ∈ crossedHandle c.tc c.body val s s act [] p := by
+  by_cases first : .content ∈ (writtenSteps c p).2.take n
+  · rcases fold_inside _ x mid below (fun m => nd (List.mem_of_mem_take m)) reach with ⟨no, _⟩ | ⟨_, o, frozen⟩
+    · exact absurd first no
+    · left
+      rw [under_anchor frozen]
+      rfl
+  rcases p with ⟨r, steps⟩
+  cases cut : beforeContent steps with
+  | none => exact absurd (written_mem (List.mem_of_getElem? here)) (content_of_before cut)
+  | some front =>
+    obtain ⟨rest, rfl⟩ := beforeContent_split cut
+    obtain ⟨_, holder, written⟩ := cut_steps nd
+    have free : .content ∉ (writtenSteps c ⟨r, front⟩).2 := fun m => before_free cut (written_mem m)
+    have len : n = (writtenSteps c ⟨r, front⟩).2.length := by
+      rcases Nat.lt_trichotomy n (writtenSteps c ⟨r, front⟩).2.length with lt | eq | gt
+      · rw [written, List.getElem?_append_left lt] at here
+        exact absurd (List.mem_of_getElem? here) free
+      · exact eq
+      · refine absurd (List.mem_iff_getElem?.mpr ⟨(writtenSteps c ⟨r, front⟩).2.length, ?_⟩) first
+        rw [List.getElem?_take_of_lt gt, written, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
+        rfl
+    subst len
+    rw [written, List.take_left' rfl] at reach
+    have same : startSel c s act [] ⟨r, front⟩ = some x := by
+      rw [← start]
+      unfold startSel
+      rw [holder]
+    have raw : resolvePlaceWith (selStep c.tc val s) c.body s act [] ⟨r, front⟩ = some mid := by
+      rw [resolve_split, same]
+      exact formation_raw _ _ reach
+    rw [written, List.foldl_append, List.foldl_cons, reach, Option.bind_some] at formed
+    cases next : formationStep c.tc val s mid .content with
+    | none =>
+      rw [next, foldl_none (formationStep c.tc val s)] at formed
+      cases formed
+    | some y =>
+      have entered := formation_sel next
+      cases mid with
+      | elems b es => simp [selStep] at entered
+      | one q =>
+        show q.root.isFrozen = true ∨ q ∈ _
+        cases nf : q.root.isFrozen with
+        | true => exact .inl rfl
+        | false =>
+          refine .inr ?_
+          unfold crossedHandle
+          simp [cut, raw, nf]
+
 /-- The handle a written place crosses is selected by the part of one of its
 locations that leads to it, and the places the location selects lie in the
 values the handle leads to. -/
@@ -538,7 +605,6 @@ theorem anchored_reaches {held : Held} {z : Sel} {r : Root} (wf : rangesWellForm
       obtain rfl : b.toPlace = w := Option.some.inj base
       exact start b.toPlace (baseOf b es rfl) frozen _ (.inl (ov_covers_refl _))
 
-omit [DecidableEq Ty] in
 /-- What a formed place selects in a frozen value is reached from the handle
 the place crosses, or lies in or below a frozen value its start selects. -/
 theorem formed_reached {p : RPlace Ty} (nd : .deref ∉ (writtenSteps c p).2)
@@ -718,7 +784,7 @@ theorem frozen_starts {p : RPlace Ty} {z : Sel} (start : startSel c s act [] p =
       | none => simp [rootSel, stored] at start
       | some held =>
         refine ⟨held, .inr ⟨n, hr, stored⟩, ?_, _, stored⟩
-        cases held <;> simpa [rootSel, stored, Held.sel?] using start
+        cases held <;> simp [rootSel, stored, Held.sel?] at start ⊢ <;> exact start
     | binding n =>
       rw [hr] at start
       cases (show some (Sel.one (Place.binding act n)) = some z from start)
@@ -735,7 +801,6 @@ theorem frozen_starts {p : RPlace Ty} {z : Sel} (start : startSel c s act [] p =
         cases frozen
       · cases start
 
-omit [DecidableEq Ty] in
 /-- A reference formed in the store records a handle for each place of a
 frozen value it names, where the reference it starts from does. -/
 theorem formed_anchored {p : RPlace Ty} {v : Held} (wf : rangesWellFormed s = true)
@@ -745,18 +810,18 @@ theorem formed_anchored {p : RPlace Ty} {v : Held} (wf : rangesWellFormed s = tr
     (known : ∀ held, StartsAt c s act p held → held.anchored s = true) : v.anchored s = true := by
   have sibs : ∀ z, startSel c s act [] p = some z → SibsO (some z) := by
     intro z start
-    refine start_sibs (entry := s) (refs := []) (c := c) (p := p) wf ?_ (fun _ _ => rfl) (fun _ _ _ => .inl rfl) ?_
+    refine start_sibs (entry := s) (act := act) (refs := []) (c := c) (p := p) wf ?_ (fun _ _ => rfl) (fun _ _ _ => .inl rfl) ?_
     · intro name hh
       unfold startSel at start
       rw [hh] at start
       exact ⟨z, start⟩
-    · rw [start_formed (entry := s) (p := p) fun _ _ => rfl]
+    · rw [start_formed (entry := s) (p := p) (fun _ _ => rfl)]
       exact start
   refine Anchors.anchored_iff.mpr fun w hw inside => ?_
   rcases List.mem_append.mp hw with named | own
   · have hw : w ∈ sel.places ∨ sel.base?.map RunBase.toPlace = some w := by
       cases v <;> simp [Held.sel?] at hs <;> subst hs
-      · exact .inl (by simpa [Held.targets, Held.basePlace, Held.base] using named)
+      · exact .inl (List.mem_singleton.mpr (by simpa [Held.targets, Held.basePlace, Held.base] using named))
       · rcases List.mem_append.mp named with target | base
         · exact .inl target
         · exact .inr (congrArg some (List.mem_singleton.mp base).symm)

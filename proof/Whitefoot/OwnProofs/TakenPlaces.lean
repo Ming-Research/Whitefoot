@@ -377,19 +377,29 @@ theorem word_beside {b : RPlace Ty} (root : (∃ x, b.root = .binding x) ∨ ∃
   case h_2 => cases held
   rename_i sel fresh
   have mem := List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).1
+  -- both places are of no frozen value, where the types are the declared ones
+  obtain ⟨rt, agree, fresh⟩ : ∃ rt : Root → Option Ty,
+      (∀ r, r.isFrozen = false → rt r = d.R.rootTy d.st.frames d.store r) ∧
+        RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store d.store rt d.f.act (boundSoFar d.f.act d.events)
+          (b.extend [.measure w]) = some sel := ⟨_, fun _ nf => RowEdit.writtenTy_of nf, fresh⟩
+  have now : RowEdit.addressTy d.R.tc d.store rt T = some E.type :=
+    (RowEdit.address_root (agree _ E.unfrozen)).trans now
+  obtain ⟨T₀, top⟩ := E.rooted
+  have nf : acc.place.root.isFrozen = false := by rw [same]; exact E.unfrozen
   rcases word_base fresh mem with ⟨q, base, at_, parent⟩ | ⟨len, _⟩
-  · rw [at_] at same off ⊢
+  · rw [at_] at same off nf ⊢
     have above : T.covers (q.below [w]) = false := by
       refine Bool.eq_false_iff.mpr fun cover => ?_
       obtain ⟨G, entry⟩ : ∃ G, targetsShared d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store) d.b
         d.f.act G d.input = true := I.S.row.shares
-      have hx := target.chosen entry validp
-      have reach := E.reaches root valid base (List.mem_singleton_self q) off
-      have hy := reach.chosen entry valid
+      have hx := target.chosen entry validp hT (Option.isSome_iff_exists.mpr ⟨T₀, top⟩)
+      have reach := E.reaches root valid agree base (List.mem_singleton_self q) nf off
+      have hy := reach.chosen entry valid (List.mem_singleton_self q)
+        (Option.isSome_iff_exists.mpr ⟨T₀, by rw [show q.root = T.root from same]; exact top⟩)
       rcases cover_one cover with above | eq
-      · rw [chosen_misses I hx hy target.1 reach.1 slot apart hT] at above
+      · rw [ov_unfrozen E.unfrozen (chosen_misses I hx hy target.1 reach.1 slot apart hT)] at above
         cases above
-      · have none_ : RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) (q.below [w]) = none :=
+      · have none_ : RowEdit.addressTy d.R.tc d.store rt (q.below [w]) = none :=
           RowEdit.measure_untyped parent
         rw [← eq, now] at none_
         cases none_

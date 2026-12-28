@@ -167,9 +167,17 @@ private theorem take_above {n : Nat} (lt : n < z.path.length) :
       (⟨z.root, z.path.take n⟩ : Place).path.length < z.path.length :=
   ⟨ov_covers_iff.mpr ⟨rfl, List.take_prefix _ _⟩, by simp only [List.length_take]; omega⟩
 
+/-- The type of a typed place outside the constants and the frozen values is
+the one its address gives. -/
+private theorem typed_address (fixed : ∀ c, r ≠ .constant c) (nf : r.isFrozen = false) (root : q.root = r) {ty : Ty}
+    (typed : typedAt tc s rt ty q = true) : RowEdit.addressTy tc s rt q = some ty := by
+  have nc : ∀ c, q.root ≠ .constant c := fun c eq => fixed c (root.symm.trans eq)
+  exact CallFill.address_of_typed nc (RowEdit.typedAt_some nc (by rw [root]; exact nf) typed) typed
+
 /-- A hole no other hole lies above counts as filled after the writes where it
 did before: they reach no word of the storage it is a slot of. -/
-private theorem filled_after (h : Holes tc rt chosen r holes s t) (fixed : ∀ c, r ≠ .constant c) {u : Store}
+private theorem filled_after (h : Holes tc rt chosen r holes s t) (fixed : ∀ c, r ≠ .constant c)
+    (nf : r.isFrozen = false) {u : Store}
     (ed : Edits (Under chosen) r s u) {x : Place} (hx : x ∈ holes)
     (top : ∀ a ∈ holes, a.covers x = true → a = x) : slotFilled tc u rt x = slotFilled tc s rt x := by
   rcases EntryOccupancy.slot_cases (tc := tc) x with always | ⟨w, j, rfl⟩
@@ -197,7 +205,7 @@ private theorem filled_after (h : Holes tc rt chosen r holes s t) (fixed : ∀ c
           simp only [Place.below, List.length_append, List.length_cons] at le
           omega
         · obtain ⟨A, typed, _⟩ := h.typed a ha
-          have address := CallFill.address_of_typed (fun c eq => fixed c ((h.root a ha).symm.trans eq)) typed
+          have address := typed_address fixed nf (h.root a ha) typed
           rw [storage_after before root spared] at storage
           have no := RowEditAccess.word_apart storage word address
           rw [← same, ov_covers_refl] at no
@@ -216,14 +224,16 @@ private theorem filled_after (h : Holes tc rt chosen r holes s t) (fixed : ∀ c
       simp only [descriptor, words]
 
 /-- The part of a type a spared place names keeps its shape but at the holes. -/
-private theorem open_after (h : Holes tc rt chosen r holes s t) (fixed : ∀ c, r ≠ .constant c) {u : Store}
+private theorem open_after (h : Holes tc rt chosen r holes s t) (fixed : ∀ c, r ≠ .constant c)
+    (nf : r.isFrozen = false) {u : Store}
     (ed : Edits (Under chosen) r s u) (root : q.root = r) (spared : Spared chosen q) {ty : Ty}
     (typed : typedAt tc s rt ty q = true) (old : holdsFitExcept tc s ty q holes = true) :
     holdsFitExcept tc u ty q holes = true := by
   induction ed with
   | refl => exact old
   | put before under inside put ih =>
-    refine RowKept.Edit.fit (.inr ⟨_, put⟩) (fun c eq => fixed c (inside.symm.trans eq)) (fun _ => ?_)
+    refine RowKept.Edit.fit (.inr ⟨_, put⟩) (fun c eq => fixed c (inside.symm.trans eq)) (by rw [inside]; exact nf)
+      (fun _ => ?_)
       (placeTyped_of_typed (typed_after before root spared typed)) ih
     obtain ⟨c, hc, over⟩ := under
     obtain ⟨a, ha, above⟩ := h.over c hc ((ov_covers_iff.mp over).1.symm.trans inside)
@@ -233,18 +243,18 @@ private theorem open_after (h : Holes tc rt chosen r holes s t) (fixed : ∀ c, 
 
 /-- **What a spared place holds after the writes is of its type**, where it was
 before them and the place holds a value. -/
-theorem fits_after (law : LawfulCells tc) (fixed : ∀ c, r ≠ .constant c) (ed : Edits (Under chosen) r s t)
+theorem fits_after (law : LawfulCells tc) (fixed : ∀ c, r ≠ .constant c) (nf : r.isFrozen = false) (ed : Edits (Under chosen) r s t)
     (h : Holes tc rt chosen r holes s t) (root : q.root = r) (spared : Spared chosen q) {ty : Ty}
     (typed : typedAt tc s rt ty q = true) (old : holdsFitExcept tc s ty q [] = true) (there : t.holds q = true) :
     holdsFitExcept tc t ty q [] = true := by
   have nc : ∀ c, q.root ≠ .constant c := fun c eq => fixed c (root.symm.trans eq)
-  have before := CallFill.address_of_typed nc typed
+  have before := typed_address fixed nf root typed
   have after : RowEdit.addressTy tc t rt q = some ty := (address_after ed root spared).trans before
   have placed : ∀ a ∈ holes, ∃ T, RowEdit.addressTy tc s rt a = some T ∧ RowEdit.addressTy tc t rt a = some T ∧
       holdsFitExcept tc s T a [] = true ∧ holdsFitExcept tc t T a [] = true := by
     intro a ha
     obtain ⟨T, typedA, first, last⟩ := h.typed a ha
-    have address := CallFill.address_of_typed (fun c eq => fixed c ((h.root a ha).symm.trans eq)) typedA
+    have address := typed_address fixed nf (h.root a ha) typedA
     exact ⟨T, address, (address_after ed (h.root a ha) (h.spared a ha)).trans address, first, last⟩
   obtain ⟨v, value⟩ := EntriesTyped.occupied old
   by_cases over : ∃ a ∈ holes, a.covers q = true
@@ -256,13 +266,13 @@ theorem fits_after (law : LawfulCells tc) (fixed : ∀ c, r ≠ .constant c) (ed
     exact ancestors value above less
   have off : ∀ a ∈ holes, a.covers q = false := fun a ha =>
     Bool.eq_false_iff.mpr fun cover => over ⟨a, ha, cover⟩
-  have fit := open_after h fixed ed root spared typed (holdsFit_mono (L := []) (fun _ no => by cases no) old)
+  have fit := open_after h fixed nf ed root spared typed (holdsFit_mono (L := []) (fun _ no => by cases no) old)
   refine RowHeldFit.restore (H := []) (X := holes) law ?_ ?_ ?_ (fun _ hd => hd) off fit after
   · intro x hx cover top _ T address
     obtain ⟨T', _, address', first, last⟩ := placed x hx
     obtain rfl := Option.some.inj (address'.symm.trans address)
     refine ⟨last, ?_⟩
-    rw [filled_after h fixed ed hx top]
+    rw [filled_after h fixed nf ed hx top]
     exact EntryOccupancy.filled_of_fit before old (fun _ no => by cases no) cover
       (fun same => by have no := off x hx; rw [same, ov_covers_refl] at no; cases no) (EntriesTyped.occupied first)
   · intro x hx c T _ eq address _
@@ -277,7 +287,7 @@ theorem fits_after (law : LawfulCells tc) (fixed : ∀ c, r ≠ .constant c) (ed
     cases hd
 
 /-- A descriptor word a spared place names holds a word after the writes. -/
-theorem word_after (law : LawfulCells tc) (fixed : ∀ c, r ≠ .constant c) (ed : Edits (Under chosen) r s t)
+theorem word_after (law : LawfulCells tc) (fixed : ∀ c, r ≠ .constant c) (nf : r.isFrozen = false) (ed : Edits (Under chosen) r s t)
     (h : Holes tc rt chosen r holes s t) (root : q.root = r) (spared : Spared chosen q) {ty : Ty}
     (typed : wordTyped tc s rt ty q = true) (old : holdsFitExcept tc s ty q [] = true) :
     holdsFitExcept tc t ty q [] = true := by
@@ -287,7 +297,7 @@ theorem word_after (law : LawfulCells tc) (fixed : ∀ c, r ≠ .constant c) (ed
   · obtain ⟨a, ha, cover⟩ := over
     obtain ⟨z, ws, T, rfl, path, base⟩ := wordPos_iff.mp (RowHeldFit.wordPos_of_typed nc typed)
     obtain ⟨A, typedA, _, last⟩ := h.typed a ha
-    have address := CallFill.address_of_typed (fun c eq => fixed c ((h.root a ha).symm.trans eq)) typedA
+    have address := typed_address fixed nf (h.root a ha) typedA
     obtain ⟨same, pre⟩ := ov_covers_iff.mp cover
     have high : a.covers z = true := by
       rcases List.prefix_or_prefix_of_prefix pre ⟨ws, rfl⟩ with up | ⟨l, down⟩

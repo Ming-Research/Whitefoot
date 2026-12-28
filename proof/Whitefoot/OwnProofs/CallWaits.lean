@@ -1816,7 +1816,7 @@ private theorem CheckedCall.evaluation
 
 /-- The values of the frozen objects fit what their handles name at each cut of
 the row (`RowContext.contents`). -/
-private theorem RowDone.contentsAt {n : Nat} {now : Store} (snapshot : d.snapshot n = some now)
+theorem RowDone.contentsAt {n : Nat} {now : Store} (snapshot : d.snapshot n = some now)
     (within : n ≤ (RowEvent.accesses d.events).length) : FrozenFits d.R.tc (d.R.rootTy d.st.frames now) now := by
   rcases Nat.lt_or_eq_of_le within with lt | rfl
   · obtain ⟨a, at_⟩ := d.toRowRun.access_at n lt
@@ -1990,7 +1990,7 @@ theorem PlacedAt.of_word {tc : TypeCells Ty} {rt : Root → Option Ty} {q : Plac
 
 /-- What tells the length of selected entries outside every frozen value places it
 for an argument. -/
-private theorem LengthsPlaced.of_held {pre : List (Ev Ty)} {p : RPlace Ty} (cut : d.boundary pre before prior)
+theorem LengthsPlaced.of_held {p : RPlace Ty} (bound : FrameStep.Bound before)
     {rt : Root → Option Ty} (agree : ∀ r : Root, r.isFrozen = false → rt r = d.R.rootTy d.st.frames before r)
     (h : CallReplay.LengthsHeld d.R.tc (d.R.val d.m d.f) before rt d.f.act p) :
     LengthsPlaced d.context (d.R.val d.m d.f) before (d.R.rootTy d.st.frames before) d.f.act p := by
@@ -1999,8 +1999,6 @@ private theorem LengthsPlaced.of_held {pre : List (Ev Ty)} {p : RPlace Ty} (cut 
   rw [RowEdit.lengthPlace_root (q := b.below [Layout.lengths, es.length]) (agree _ nf)] at len
   obtain ⟨_, m, _, _, _, ⟨_, small⟩, value⟩ := lengthPlace_iff.mp len
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
-  obtain ⟨_, path, _⟩ := cut.2.2
-  have bound := path.boundAt (FrameStep.inv_reaches d.running.1 (FrameStep.inv_start d.R.code)).bound
   refine PlacedAt.of_word (lengthPlace_word len) (rel_placeExists_of_get ?_ value).1
     (RowHeldFit.holdsFit_mk (k := 1) value (number_fits law small _))
   intro r hr
@@ -2563,19 +2561,23 @@ theorem CheckedCall.argumentPlaced {G : TargetMap}
 /-- An argument that selects in a frozen object's value: the value fits the type
 its object was created at, and so does what the argument's steps select there
 from a place the value has. A reference it starts at selects such places. -/
-private theorem ArgumentAt.frozenReference {p : RPlace Ty} {v : Held} {t : Ty} {rt : Root → Option Ty} {z : Sel}
-    (found : ArgumentAt d before p v t rt z) (side : z.inFrozen = true)
-    (cut : d.boundary d.node.evs.dropLast before prior) (parts : namesPart p = false)
+theorem frozen_reference {pre : List (Ev Ty)} {st : AState Ty} {p : RPlace Ty} {v : Held} {t : Ty}
+    {rt : Root → Option Ty} {z : Sel} (held : v.sel? = some z)
+    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) before before rt d.f.act [] p = some z)
+    (content : ∀ o T, rt (.frozen o) = some T →
+      ∃ w, before.root? (.frozen o) = some (.owned w) ∧ fitsTy d.R.tc T w = true)
+    (placed : RowEdit.selectionPlaced d.R.tc before rt t z = true) (side : z.inFrozen = true)
+    (cut : d.boundary pre before prior) (parts : namesPart p = false)
     (starts : ∀ x, RowOperands.startSel d.context before d.f.act [] p = some x →
       (∀ q ∈ x.places, q.root.isFrozen = false) ∨
-        ∃ g ∈ (stateBeforeLast d.context d.input d.node.evs).holders, g.invalid = none ∧
+        ∃ g ∈ st.holders, g.invalid = none ∧
           (before.root? (.binding d.f.act g.name)).bind Held.sel? = some x)
-    (selected : ∀ g ∈ (stateBeforeLast d.context d.input d.node.evs).holders, g.invalid = none →
+    (selected : ∀ g ∈ st.holders, g.invalid = none →
       ∃ w, RowHolds d.toRowRun g before prior w ∧
         (w.held.intoFrozen = true → heldFits d.R.tc before [] d.b g.name w.held = true)) :
     ReferenceAt d.R.tc before (d.R.rootTy d.st.frames before) t v := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
-  have sibsZ := RowBinding.placed_sibs (found.placed side)
+  have sibsZ := RowBinding.placed_sibs placed
   obtain ⟨_, path, _⟩ := cut.2.2
   have bound := path.boundAt (FrameStep.inv_reaches d.running.1 (FrameStep.inv_start d.R.code)).bound
   have present : ∀ {q : Place} {w : Owned}, before.get? q = some (.owned w) → before.placeExists q = true := by
@@ -2597,7 +2599,6 @@ private theorem ArgumentAt.frozenReference {p : RPlace Ty} {v : Held} {t : Ty} {
     have bad : namesPart p = true := List.any_eq_true.mpr ⟨_, whole, rfl⟩
     rw [parts] at bad
     cases bad
-  have fresh := found.fresh
   unfold RowEdit.fresh at fresh
   rw [RowOperands.resolve_split, RowOperands.start_same] at fresh
   cases begin_ : RowOperands.startSel d.context before d.f.act [] p with
@@ -2615,7 +2616,7 @@ private theorem ArgumentAt.frozenReference {p : RPlace Ty} {v : Held} {t : Ty} {
       exact ⟨_, rfl⟩
     obtain ⟨T, hT⟩ := typed.rooted
     rw [root] at hT
-    obtain ⟨w, value, fit⟩ := found.content o T hT
+    obtain ⟨w, value, fit⟩ := content o T hT
     have good : ∀ y : Place, y.root = .frozen o → before.placeExists y = true → before.holds y = true →
         FormedFit.Good d.R.tc before rt [] y := fun y hy there held => .within law hT value fit hy there held
     have whole : before.get? ⟨.frozen o, []⟩ = some (.owned w) := by simpa [Store.get?] using value
@@ -2633,8 +2634,8 @@ private theorem ArgumentAt.frozenReference {p : RPlace Ty} {v : Held} {t : Ty} {
       have sibs := RowComparison.stored_sibs (RowBinding.boundary_ranges cut) stored
       have into : w.held.intoFrozen = true := by
         have side : w.held.intoFrozen = x.inFrozen := by
-          generalize w.held = held at hx
-          cases held <;> simp [Held.sel?] at hx <;> subst hx <;> rfl
+          generalize w.held = saved at hx
+          cases saved <;> simp [Held.sel?] at hx <;> subst hx <;> rfl
         rw [side, ← ov_place_frozen sibs hy, hr]
         rfl
       have fitw := fits into
@@ -2657,8 +2658,7 @@ private theorem ArgumentAt.frozenReference {p : RPlace Ty} {v : Held} {t : Ty} {
         exact ⟨trivial, good _ rfl (present whole) (by simp [Store.holds, whole])⟩)
       (fun _ _ _ _ _ _ _ ex => by simp [exemptUnder] at ex) _ x fresh noPart begin0 q hq root).elim (·.2) there) typed
     exact ⟨exists_, fits, RowEdit.typedAt_frozen (fun _ => rfl) inside⟩
-  refine PlacedAt.reference (sel := z) (.inl ?_) found.held
-  have placed := found.placed side
+  refine PlacedAt.reference (sel := z) (.inl ?_) held
   cases z with
   | one q => exact target q List.mem_cons_self t (selectionPlaced_one.mp placed)
   | elems b es =>
@@ -2714,15 +2714,17 @@ theorem CheckedCall.valuesAtCall {G : TargetMap} {fresh : ActId}
   have ref : ReferenceAt d.R.tc before (d.R.rootTy d.st.frames before) t v := by
     cases side : x.inFrozen with
     | true =>
-      refine found.frozenReference (d := d) side cut (h.formation actual).1
+      refine frozen_reference (d := d) found.held found.fresh found.content (found.placed side) side cut (h.formation actual).1
         (fun _ start => (h.origin actual typed arg).starts start) fun g hg hv => ?_
       obtain ⟨w, sel, _, _, _, fits⟩ := (selectedAt C P Ty d _ _ _ cut).2 g
         (by rw [(d.toRowRun.capturePositions _).2.2.1]; exact hg) hv
       exact ⟨w, sel, fits⟩
     | false =>
+      obtain ⟨_, path, _⟩ := cut.2.2
+      have bound := path.boundAt (FrameStep.inv_reaches d.running.1 (FrameStep.inv_start d.R.code)).bound
       exact h.reference facts.cells roots
         (RowDone.constantsBefore (d := d) cut (List.mem_of_getElem? d.body)) actual actual typed arg found.walk
-        (LengthsPlaced.of_held (d := d) cut found.agree found.lengths) (RowBinding.boundary_ranges cut)
+        (LengthsPlaced.of_held (d := d) bound found.agree found.lengths) (RowBinding.boundary_ranges cut)
         fun y hy => by
           rw [← Option.some.inj (hx.symm.trans hy)]
           exact side

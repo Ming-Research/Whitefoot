@@ -204,18 +204,6 @@ theorem second_goes (I : Inside d pre post (.swap p q))
     intro i s h
     rw [exchange_shape, List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
     exact h
-  -- the read of the second place
-  obtain ⟨Y, Q, hY, hQ⟩ : ∃ Y Q, Chosen I G q Y ∧ Q ∈ Y.places := by
-    obtain ⟨row, s, acc, path, a, size, _, held⟩ := located_at I (n := (lead d pre p q).length + 1)
-      (by omega) (at_ (i := 1) rfl)
-    have same := reads_roots (I.recut path) (left := lead d pre p q ++ [itsAccess (d.after pre) .read p])
-      (right := [itsAccess (d.after pre) .write p, itsAccess (d.after pre) .write q]) (sa := itsAccess (d.after pre) .read q)
-      (by rw [List.append_assoc]; rfl) (by rw [List.length_append]; exact size) (fun s hs => by
-        rcases List.mem_append.mp hs with hs | hs
-        · exact lead_reads s hs
-        · rw [List.mem_singleton.mp hs])
-    obtain ⟨Y, hY, hQ⟩ := access_chosen (I.recut path) entry same namedq validq held
-    exact ⟨Y, _, hY, hQ⟩
   -- the first write
   obtain ⟨row₂, s₂, acc₂, a, added, next, u, _, path₂, move, size, _⟩ :=
     CutRow.cut_at d.path (i := (nodeAccesses d.widths d.context d.input pre).length + ((lead d pre p q).length + 2))
@@ -289,8 +277,8 @@ theorem second_goes (I : Inside d pre post (.swap p q))
     obtain ⟨row, s, acc', path, a', size, matched, held⟩ := located_at I (n := (lead d pre p q).length + 1)
       (by omega) (at_ (i := 1) rfl)
     obtain ⟨_, l, hl, _⟩ := RowOwners.match_loc matched
-    have same := reads_roots (I.recut path) (left := lead d pre p q ++ [itsAccess d pre .read p])
-      (right := [itsAccess d pre .write p, itsAccess d pre .write q]) (sa := itsAccess d pre .read q)
+    have same := reads_roots (I.recut path) (left := lead d pre p q ++ [itsAccess (d.after pre) .read p])
+      (right := [itsAccess (d.after pre) .write p, itsAccess (d.after pre) .write q]) (sa := itsAccess (d.after pre) .read q)
       (by rw [List.append_assoc]; rfl) (by rw [List.length_append]; exact size) (fun s hs => by
         rcases List.mem_append.mp hs with hs | hs
         · exact lead_reads s hs

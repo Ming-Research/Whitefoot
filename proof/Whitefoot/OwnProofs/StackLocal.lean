@@ -287,8 +287,9 @@ theorem live_of_agrees {tc : TypeCells Ty} {val : Valuation} {s : Store} {trace 
     simp only [ht, Bool.and_eq_true] at here
     have fits := here.2
     unfold heldFits at fits
-    simp only [Bool.and_eq_true] at fits
-    exact fits.2
+    split at fits
+    · exact (Bool.and_eq_true_iff.mp fits).2
+    · cases fits
 
 /-- A frame whose entry copies and valid holders select, outside frozen values,
 under the roots `Z` names agrees after a step that leaves these roots as they

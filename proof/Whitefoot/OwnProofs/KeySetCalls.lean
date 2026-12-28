@@ -105,7 +105,7 @@ theorem argument_keyed
     (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) s s rt d.f.act [] a = some x)
     {z : Place} (key : z ∈ formedSelectors d.R.tc d.b (d.R.val d.m d.f) s d.f.act a) :
     z.root.isFrozen = true ∨ EntryKey d.m.store d.b d.f.act z ∨
-      ∃ k ∈ supportsOf (d.captures pre).input a, Selects d.toRowContext G s z k := by
+      ∃ k ∈ supportsOf (d.captures pre).input a, RowKeySets.Selects d.toRowContext G s z k := by
   have mem : e ∈ d.node.evs := by rw [events]; simp
   have hp : pre <+: d.node.evs := ⟨_, events.symm⟩
   obtain ⟨ready, parts⟩ := FirstEvent.ref_ready (RowBinding.event_clean (d := d.toRowContext) events) passed

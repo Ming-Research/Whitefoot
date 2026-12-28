@@ -127,7 +127,7 @@ for m in order:
     print(f'===== {src[m].relative_to(root)}')
     parts = re.split(r'(?m)^(?=\S+\.lean:\d+:\d+: )', text)
     real = [q for q in parts if q.strip() and "declaration uses `sorry`" not in q and "declaration uses 'sorry'" not in q]
-    for q in real[:40]: print(q[:2600].rstrip() + (' ...CUT' if len(q) > 2600 else ''))
+    for q in real[:40]: print(q[:4000].rstrip() + (' ...CUT' if len(q) > 4000 else ''))
     if len(real) > 40: print(f'... {len(real) - 40} more messages')
 print(f'===== {compiled} modules compiled, {reused} reused, {bad} with messages, {len(todo)} not reached, {len(failed)} without an olean: ' + ' '.join(sorted(todo)[:40]))
 for f in state.iterdir():

@@ -212,8 +212,9 @@ theorem length_goes (eq : accs d pre (.pop b x) =
     ⟨q₁, first, at_, _⟩ | ⟨_, base, es, first, at_⟩
   rotate_left
   · -- the element taken was in one window, not in a range
-    cases reach₂.same (E.reaches_under named.root valid agree first (R := base.root)
-      (fun _ h => (RowOperands.under_anchor h).symm) (by rw [← at_]; exact nf) (off _))
+    have eq : Sel.one q = Sel.elems base es := reach₂.same (E.reaches_under named.root valid agree first
+      (R := base.root) (fun _ h => (RowOperands.under_anchor h).symm) (by rw [at_] at nf; exact nf) (off _))
+    cases eq
   obtain rfl : q = q₁ := Sel.one.inj
     (reach₂.same (E.reaches named.root valid agree first (List.mem_singleton_self _)
       (by rw [at_] at nf; exact nf) (off _)))

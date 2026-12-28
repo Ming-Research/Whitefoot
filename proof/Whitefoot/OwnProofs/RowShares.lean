@@ -2167,9 +2167,9 @@ theorem reference_kept {pre post : List (Ev Ty)} {e : Ev Ty} (events : d.node.ev
   · rw [whole]
     intro eq
     obtain rfl : y = n := (Root.binding.inj eq).2
-    rcases write with bound | ⟨p, guard, rfl⟩ | ⟨u, own⟩ | ⟨none, _⟩
+    rcases write with bound | begun | ⟨u, own⟩ | ⟨none, _⟩
     · exact free (List.mem_append_left _ bound)
-    · exact free (List.mem_append_right _ (List.mem_singleton_self y))
+    · exact free (List.mem_append_right _ begun)
     · exact nonown u own
     · rw [decl] at none
       cases none

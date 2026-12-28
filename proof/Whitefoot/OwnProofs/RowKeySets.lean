@@ -638,36 +638,22 @@ theorem boundaries_keyed (d : RowContext C P Ty) {G : TargetMap}
 
 /-! ## A row that begins a statement -/
 
-/-- A row that begins an atomic statement writes only the statement's binding. -/
-theorem begin_roots {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
+/-- A row that begins an atomic statement writes only the statement's bindings. -/
+theorem begin_roots {n : String} {p : RPlace Ty} {guard : AtomicHead Ty}
     (only : d.node.evs = [.atomicBegin n p guard]) {pre : List (Ev Ty)} {u : Store} {prior : List RowEvent}
-    (boundary : d.boundary pre u prior) : ∀ r, r ≠ .binding d.f.act n → u.root? r = d.m.store.root? r := by
+    (boundary : d.boundary pre u prior) : ∀ r, (∀ y ∈ (Ev.atomicBegin n p guard).begun, r ≠ .binding d.f.act y) → u.root? r = d.m.store.root? r := by
   intro r ne
-  have first : d.snapshot 0 = some d.m.store :=
-    (RowPrefix.entry (r := d.st.reach) (start := d.start) (initial := d.m.store)).storeBefore
+  have snap := ((rowPrefixCorrespondence C P Ty d).2.1 pre u prior boundary).2.2.2.1
   have le : (d.captures pre).accesses ≤ (RowEvent.accesses d.events).length := by
     obtain ⟨tail, whole⟩ := boundary.1
     rw [d.toRowRun.access_count, ← whole, (d.capturePositions pre).2.2.2 tail, List.length_append,
       ← (d.capturePositions pre).2.1]
     exact Nat.le_add_right _ _
-  have result := RowBinding.root_interval d (root := r) first (by rw [Nat.zero_add]; exact le) (fun y _ _ => by
-    by_cases read : y.access.kind = .read
-    · rw [y.advance.read_store read]
-    · obtain ⟨place, _⟩ := begin_write d only y read
-      rcases RowKept.edit_of_advance y.advance with same | ⟨_, edit, _⟩
-      · rw [same]
-      · rcases edit with same | ⟨v, put⟩
-        · rw [same]
-        · rw [place] at put
-          have eq := (Store.put_root y.before (.binding d.f.act n) v).symm.trans put
-          rw [← Option.some.inj eq, Store.root?_setRoot_other _ _ ne])
-  rw [Nat.zero_add, ((rowPrefixCorrespondence C P Ty d).2.1 pre u prior boundary).2.2.2.1, Option.map_some,
-    Option.some.injEq] at result
-  exact result
+  exact RowBegins.begin_outside (d := d) only ne le snap
 
 /-- On entry to a begin no valid reference depends on a key set in state
 (`atomicSelectors`) [PRE-1, WAIT-1]. -/
-theorem begin_stateless {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
+theorem begin_stateless {n : String} {p : RPlace Ty} {guard : AtomicHead Ty}
     (only : d.node.evs = [.atomicBegin n p guard]) {h : Holder Ty} (mem : h ∈ d.input.holders)
     (valid : h.invalid = none) {held : Held} (root : d.m.store.root? (.binding d.f.act h.name) = some held) {q : Place}
     (hq : q ∈ held.selectors) (o : ObjId) : q.root ≠ .state o := by
@@ -682,21 +668,21 @@ theorem begin_stateless {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
   have each := List.all_eq_true.mp (show held.selectors.all _ = true from one) q hq
   simp [inState] at each
 
-/-- The binding of a statement a row begins is the program's, not an entry
+/-- A binding of a statement a row begins is the program's, not an entry
 value's. -/
-theorem begin_entry {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
+theorem begin_entry {n : String} {p : RPlace Ty} {guard : AtomicHead Ty}
     (only : d.node.evs = [.atomicBegin n p guard]) (y : String) :
-    Root.binding d.f.act (entryName y) ≠ .binding d.f.act n := by
-  intro eq
-  have user := binder_user (d := d.toRowRun) only
+    ∀ z ∈ (Ev.atomicBegin n p guard).begun, Root.binding d.f.act (entryName y) ≠ .binding d.f.act z := by
+  intro z begun eq
+  have user := binder_user (d := d.toRowRun) only begun
   rw [← (Root.binding.inj eq).2, Creation.entry_machine] at user
   cases user
 
 /-- A begin keeps what each location selects a key set or a handle of a valid
-reference by: none lies in state, and only the statement's binding changes. -/
-theorem begin_reads {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
+reference by: none lies in state, and only the statement's bindings change. -/
+theorem begin_reads {n : String} {p : RPlace Ty} {guard : AtomicHead Ty}
     (only : d.node.evs = [.atomicBegin n p guard]) (wf : rangesWellFormed d.m.store = true) {u : Store}
-    (roots : ∀ r, r ≠ .binding d.f.act n → u.root? r = d.m.store.root? r) {h : Holder Ty}
+    (roots : ∀ r, (∀ y ∈ (Ev.atomicBegin n p guard).begun, r ≠ .binding d.f.act y) → u.root? r = d.m.store.root? r) {h : Holder Ty}
     (mem : h ∈ d.input.holders) (valid : h.invalid = none) {held : Held}
     (root : d.m.store.root? (.binding d.f.act h.name) = some held) {q : Place} (hq : q ∈ held.selectors)
     {v : Valuation} {k : Loc Ty}
@@ -709,9 +695,9 @@ theorem begin_reads {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
   obtain ⟨T, address, _⟩ := RowKeyEdits.reads_typed reads
   have nf : q.root.isFrozen = false := RowEdit.ClosedTypes.outside (fun _ => rfl) address
   obtain ⟨T0, typed, _⟩ := Option.bind_eq_some_iff.mp address
-  have ne : q.root ≠ .binding d.f.act n := by
-    intro eq
-    rw [eq, binder_untyped (d := d.toRowRun) (binder_mem (d := d.toRowRun) only)] at typed
+  have ne : ∀ y ∈ (Ev.atomicBegin n p guard).begun, q.root ≠ .binding d.f.act y := by
+    intro y begun eq
+    rw [eq, binder_untyped (d := d.toRowRun) (binder_mem (d := d.toRowRun) only begun)] at typed
     cases typed
   have types := rootTy_off_state d.R d.st.frames d.m.store u stateless
   obtain ⟨z, start, lies⟩ := known_start (RowKeyEdits.deref_free reads.known) (fun _ hz => start_rooted wf hz)
@@ -734,9 +720,9 @@ theorem begin_reads {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
 
 /-- A begin keeps the location that leads a valid reference into a frozen
 value. -/
-theorem begin_frozen {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
+theorem begin_frozen {n : String} {p : RPlace Ty} {guard : AtomicHead Ty}
     (only : d.node.evs = [.atomicBegin n p guard]) (wf : rangesWellFormed d.m.store = true) {u : Store}
-    (roots : ∀ r, r ≠ .binding d.f.act n → u.root? r = d.m.store.root? r) {h : Holder Ty}
+    (roots : ∀ r, (∀ y ∈ (Ev.atomicBegin n p guard).begun, r ≠ .binding d.f.act y) → u.root? r = d.m.store.root? r) {h : Holder Ty}
     (mem : h ∈ d.input.holders) (valid : h.invalid = none) {held : Held}
     (root : d.m.store.root? (.binding d.f.act h.name) = some held)
     (old : FrozenAt d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store) d.b d.f.act G h held) :
@@ -990,15 +976,15 @@ theorem rowFrozenLocated : RowFrozenLocated := by
           have here := ((rowPrefixCorrespondence C P Ty d).2.1 _ _ _ boundary).2.2.2.1
           have last := ((rowPrefixCorrespondence C P Ty d).2.1 _ _ _ d.toRowRun.finalBoundary).2.2.2.1
           exact Option.some.inj (here.symm.trans last)
-        by_cases named : h.name = n
-        · obtain ⟨o, _, stored, _⟩ := begin_state_type d only
-          rw [named, same, stored] at root
+        by_cases named : h.name ∈ (Ev.atomicBegin n p g).begun
+        · obtain ⟨o, _, stored⟩ := (RowBegins.begin_waits (d := d) only).2 h.name named
+          rw [same, stored] at root
           cases root
           cases inside
-        · refine ⟨?_, (roots _ fun eq => named (Root.binding.inj eq).2).symm.trans root⟩
+        · refine ⟨?_, (roots _ fun y begun eq => named (by rw [(Root.binding.inj eq).2]; exact begun)).symm.trans root⟩
           rw [(d.capturePositions d.node.evs).2.2.1, only] at member
           exact EntryHolder.earlier_of_unbound (h := h) (input := d.input) d.context [.atomicBegin n p g]
-            (by simpa [refWrites, Ev.boundRefs] using named) valid member
+            (by simpa [refWrites, Ev.boundRefs, Ev.begun] using named) valid member
     exact strip (begin_frozen only wf roots earlier.1 valid earlier.2
       ((shared.2.1 h earlier.1 valid held earlier.2).2 inside ref))
   · have noBegin : ∀ e ∈ d.node.evs, ∀ n p guard, e ≠ .atomicBegin n p guard :=

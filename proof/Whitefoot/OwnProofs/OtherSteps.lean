@@ -208,7 +208,7 @@ theorem bound_object {o : ObjId} (old : frameAgrees tc val store trace rt b act 
     · exact holders h hm
     · simp [saved, valid, present, fit, decl, heldFits, selFitsExcept, selectorRootsLive, Held.selectors, Held.sel?,
         Held.targets, locHolds, locSelects, concretize, rootSel, Sel.matchesCapture, Held.base, Loc.boundedAt,
-        boundedIn, shapedAlong, Loc.known]
+        Held.anchored, Held.named, Held.basePlace, Root.isFrozen, boundedIn, shapedAlong, Loc.known]
 
 /-- The binding a joined strand's result lands in holds nothing whose release
 does work: the analysis holds it dead, or its type is primitive. -/
@@ -329,7 +329,8 @@ theorem atomic_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {o :
       obtain ⟨⟨_, _, _, _, _, _, _, agrees⟩, _⟩ := before
       exact ExitOthers.rangesWellFormed_of_frameAgrees agrees
     rw [stack]
-    refine ExitOthers.stackAgrees_of_unread stateRootsHeld reach live taken hs own stack ?_ ranges (by rw [stored])
+    refine ExitOthers.stackAgrees_of_unread stateRootsHeld reach live taken hs own stack
+      (FrozenFrames.still_step hfrom hs fun r _ => by rw [stored]) ?_ ranges (by rw [stored])
       ⟨new, [], ?_, fun e he => (apart e he).1, fun _ h => by cases h⟩ before
     · rw [stored]
       exact ⟨fun _ _ => rfl, fun _ _ _ => Iff.rfl⟩
@@ -496,8 +497,21 @@ theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {id
     obtain ⟨i, hi, rfl⟩ := List.mem_map.mp ended
     have eq : i = s := reads
     exact notMine (eq ▸ hi)
+  have still : StrandLocal.FrozenStill R (R.val m) m x st.frames := by
+    refine FrozenFrames.still_of (m' := x) reach run live hs same.root
+      (.of_all fun y => SharesKept.dropped_frozen _ m.store y) ⟨J ++ E, by
+        show (m.trace ++ J.toArray) ++ E.toArray = _
+        apply Array.ext'
+        simp, fun e he => ?_⟩
+    rcases List.mem_append.mp he with he | he
+    · exact apart_of_inert (inert e he)
+    · obtain ⟨i, _, roots, kind, all⟩ := ends e he
+      refine ExitOthers.evApart_scopeEnd kind fun r hr => ?_
+      obtain ⟨y, rfl⟩ := all r hr
+      exact fun ⟨_, _, eq, _⟩ => nomatch eq
   have after : (R.valuedAt m).StackAgrees x [] [] st.frames :=
     ExitOthers.stackAgrees_unread (v := fun _ g => R.val m g) stateRootsHeld reach live hs
+      ⟨still.kept, still.lands, still.apart⟩
       (dropped_single _ _ (reachableWellFormed C P R.code R.env m reach.2.2.1).2.1) same ranges
       (ranges'.trans ranges.symm)
       ⟨J, E, rfl, fun e he => apart_of_inert (inert e he), endsApart⟩ (fun _ _ _ _ _ _ _ _ _ => .inl rfl) before

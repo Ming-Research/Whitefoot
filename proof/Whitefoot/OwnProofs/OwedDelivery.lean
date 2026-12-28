@@ -170,7 +170,9 @@ theorem unread (h : R.StepFrom m s st m') : ConsumeKeeps.RootUnheld R m s (k.roo
   have away := L.away
   cases k with
   | shared => exact ConsumeKeeps.rootUnheld_state exitStackOrigins stateRootsHeld awaitedStatesHeld h.1 L.live away
-  | frozen => exact ConsumeKeeps.rootUnheld_inaccessible exitStackOrigins h.1 L.live (fun a h => h) (fun a n h => nomatch h)
+  | frozen =>
+    exact FrozenFrames.unhandled_unheld h.1 h.2.2.2.2.2.1 L.live (FrozenFrames.owed_unhandled h.1 L.live
+      (List.mem_of_find?_eq_some h.2.2.1) (by rw [L.pending]; exact List.mem_cons_self))
   | word => exact ConsumeKeeps.rootUnheld_inaccessible exitStackOrigins h.1 L.live (fun a h => h) (fun a n h => nomatch h)
 
 omit [Code C P] in
@@ -186,6 +188,14 @@ theorem ranges (wf : rangesWellFormed m.store = true) : rangesWellFormed m'.stor
   rcases List.mem_cons.mp hz with rfl | hz
   · rfl
   · exact List.all_eq_true.mp (L.midRanges wf) z (List.mem_filter.mp hz).1
+
+/-- The write changes no frozen value. -/
+theorem midFrozen (q : ObjId) : mid.root? (.frozen q) = m'.store.root? (.frozen q) := by
+  rw [L.set, Store.root?_setRoot_other _ _ fun eq => nomatch eq]
+
+/-- The consumption keeps what the frames name of frozen values. -/
+theorem midKept (h : R.StepFrom m s st m') : ∀ g ∈ st.frames, FrozenBindings.FrozenKept m.store mid g.act :=
+  fun g hg => (FrozenFrames.step_kept h s st h.2.2.1 g hg).back L.midFrozen
 
 theorem own (h : R.StepFrom m s st m') :
     m'.strand? s = some { st with steps := st.steps + 1, pending := [] } :=
@@ -207,7 +217,7 @@ theorem types (h : R.StepFrom m s st m') : R.rootTy st.frames m'.store = R.rootT
 
 /-- The frames of the closing strand agree after the step. -/
 theorem stack_agrees (h : R.StepFrom m s st m') : R.StackAgrees m' [] [] st.frames := by
-  obtain ⟨reach, agree, found, step, _⟩ := id h
+  obtain ⟨reach, agree, found, step, shares, _⟩ := id h
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
   let took : Machine P := { m with store := mid, trace := m.trace ++ evs.toArray }
   have before : (R.valuedAt m).StackAgrees m [] [] st.frames := by
@@ -215,8 +225,13 @@ theorem stack_agrees (h : R.StepFrom m s st m') : R.StackAgrees m' [] [] st.fram
     rw [L.quiet, L.pending] at all
     exact all
   have unread := L.unread h
+  have stays : ConsumeKeeps.FrozenStays R m took st.frames := by
+    refine ⟨fun r v ts root targets => StackOrder.refsAt reach root targets, L.midKept h, fun g hg => ?_⟩
+    exact ConsumeKeeps.lands_release (m' := took) reach L.released (Lands.plain h)
+      (ranges_at L.live agree found hg) (unread.unread s st found g hg) (L.midKept h g hg)
+      (shares L.live s st found g hg)
   have after : (R.valuedAt m).StackAgrees took [] [] st.frames :=
-    ConsumeKeeps.stackAgrees_release (m' := took) L.released (Lands.plain h) ⟨evs, rfl, L.harmless⟩
+    ConsumeKeeps.stackAgrees_release (m' := took) L.released (Lands.plain h) ⟨evs, rfl, L.harmless⟩ stays
       (unread.unread s st found) (unread.dests s st found) (fun _ no => by cases no) (fun _ no => by cases no)
       (fun g _ _ n same => (L.apart g.act n same).elim) (fun g _ n => L.apart g.act n) before
   have fresh : ∀ r z ts, mid.root? r = some z → z.targets = some ts →
@@ -306,17 +321,12 @@ theorem stack_shares (h : R.StepFrom m s st m') :
   have wfMid := L.midRanges wf
   have free : ∀ g ∈ st.frames, ∀ r, Named R m.store g r → ExitFacts.accessible g.act r ∧ r ≠ k.root o := by
     intro g hg r named
-    obtain ⟨acc, held⟩ := named_at reach L.live found hg named
-    refine ⟨acc, fun same => ?_⟩
-    have away := L.away s st found
-    subst same
-    cases k with
-    | shared => exact away held
-    | frozen => exact acc
-    | word => exact acc
+    exact ⟨(named_at reach L.live found hg named).1,
+      ConsumeKeeps.unread_ne ((L.unread h).unread s st found g hg) named⟩
   have typesMid : R.rootTy st.frames mid = R.rootTy st.frames m.store := rootTy_same fun g _ n => L.binding g.act n
   have between : ∀ g ∈ st.frames, Keeps R (R.val m g) mid st.frames g := fun g hg =>
-    Keeps.kept reach wf (.of_same fun n => L.binding g.act n) (fun r named => L.released.root r (free g hg r named).2)
+    Keeps.kept reach wf (.of_same fun n => L.binding g.act n) (L.midKept h g hg)
+      (fun r _ named => L.released.root r (free g hg r named).2)
       (fun r _ _ => congrFun typesMid r) (shares L.live s st found g hg)
   have back : ∀ g ∈ st.frames, ∀ r, Named R mid g r → ExitFacts.accessible g.act r := by
     rintro g hg r ⟨y, held, ts, root, rest⟩
@@ -356,8 +366,8 @@ theorem stack_shares (h : R.StepFrom m s st m') :
     refine ⟨fn, j, b, a', G, L.point, L.body, state, frame_of_holders (fun z hz valid => ?_)
       (apart_kept refs shared.2.2)⟩
     · rw [types]
-      exact (holder_of_frame shared hz valid).put law (WaitingKept.state_paths reach L.body state z hz) wfMid L.put plain
-        (fun c eq => by cases eq) place (fun held root => (clears z hz valid held root).1)
+      exact (holder_of_frame shared hz valid).put (fun _ => rfl) law (WaitingKept.state_paths reach L.body state z hz)
+        wfMid L.put plain (fun c eq => by cases eq) rfl place (fun held root => (clears z hz valid held root).1)
         (fun held root q hq _ => (clears z hz valid held root).2 q hq) off
   · -- a frame that waits below it reads no binding of it
     have mem : g ∈ st.frames := by rw [L.frames]; exact List.mem_cons_of_mem _ hg
@@ -368,7 +378,7 @@ theorem stack_shares (h : R.StepFrom m s st m') :
       rintro rfl
       exact Nat.lt_irrefl _ (Nat.lt_of_lt_of_le (L.older h g hg) reached.2)
     exact Keeps.kept reach wfMid (.of_same fun n => same _ ⟨rfl, Nat.le_refl _⟩)
-      (fun r named => same r (back g mem r named)) (fun r _ _ => congrFun types r) (between g mem)
+      (.of_all fun q => (L.midFrozen q).symm) (fun r _ named => same r (back g mem r named)) (fun r _ _ => congrFun types r) (between g mem)
 
 end Lands
 
@@ -390,8 +400,9 @@ theorem delivery_agrees {d : Place} {tail : List Pending} (h : R.StepFrom m s st
       have wf : rangesWellFormed m.store = true :=
         ranges_at L.live agree before (g := g) (by rw [frames]; exact List.mem_cons_self)
       rw [← frames]
+      have same := OtherStrands.other_reads_kept h ne before (by rw [frames]; simp)
       refine ExitOthers.stackAgrees_of_unread stateRootsHeld reach L.live step before hy rfl
-        (OtherStrands.other_reads_kept h ne before (by rw [frames]; simp)) wf ((L.ranges wf).trans wf.symm)
+        (FrozenFrames.still_step h before same.root) same wf ((L.ranges wf).trans wf.symm)
         ⟨evs, [⟨s, Creation.written (Place.binding f.act x), a, false⟩], ?_, fun e he => ?_, fun e he => ?_⟩ old
       · rw [L.trace]
         apply Array.ext'
@@ -422,7 +433,8 @@ theorem delivery_shares {d : Place} {tail : List Pending} (h : R.StepFrom m s st
     · exact .inl ⟨rfl, rfl⟩
     · exact .inr ⟨hg, hg⟩
   · exact others_keep reach step L.live agree shares before hy rfl (L.ranges wf)
-      (OtherStrands.other_reads_kept h ne before (List.ne_nil_of_mem mem)).root g mem
+      (OtherStrands.other_reads_kept h ne before (List.ne_nil_of_mem mem)).root
+      (FrozenFrames.step_kept h t y before) g mem
 
 end Delivery
 end Kernel

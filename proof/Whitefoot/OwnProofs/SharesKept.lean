@@ -366,7 +366,7 @@ theorem here_below {d : RowDone C P Ty} {callers rest : List (Frame P)} {above g
   have mem : g ∈ d.st.frames := h.suf.subset List.mem_cons_self
   have refs : RefsKept d.m.store d.store g.act :=
     ⟨fun n v ts root targets => (h.same (h.ref_dead (WaitingWrites.reference_name d.reached d.running h.suf
-      h.waits.point h.waits.body root targets))).trans root,
+      h.waits.point h.waits.body root targets).read)).trans root,
       fun n _ _ machine root _ => (h.same (h.machine_dead machine)).symm.trans root⟩
   refine ⟨?_, refs⟩
   obtain ⟨fn', r', b', a', G, point, body, state, held⟩ :=
@@ -395,7 +395,7 @@ theorem here_below {d : RowDone C P Ty} {callers rest : List (Frame P)} {above g
       have quiet := h.holder_no_begin hz valid hw.1.1 (by rw [hw.1.2.1]; exact hq) root
       exact congrFun (boundary_types d.toRowContext quiet d.finalBoundary) _
     · exact rootTy_off_state d.R d.st.frames d.m.store d.store fun o eq => stateful ⟨o, eq⟩
-  · refine keys.moved root targets refs h.start_ranges
+  · refine HolderKeys.moved keys root targets refs h.start_ranges
       (.of_all (RowEdit.frozen_root (KeySets.chain_frozen (WaitingKept.chain d))))
       (fun l hl m => (h.paths hz hl).1 _ m rfl) fun k _ inside q hq v _ reads => ?_
     have moved := KeySets.chain_reads (RowEdits.lawful d.toRowWhole) (WaitingKept.chain d)

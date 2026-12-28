@@ -590,14 +590,15 @@ theorem Grounded.step {d : RowContext C P Ty} {s : Store} {q : Place} {a : StepR
 grounded places, by one of the four starts. -/
 theorem selected_start (d : RowContext C P Ty) {pre post : List (Ev Ty)}
     {e : Ev Ty} {s : Store} {prior : List RowEvent} {name : String} {p : RPlace Ty} {sel : Sel}
+    {rt : Root → Option Ty}
     (split : d.node.evs = pre ++ e :: post) (cut : d.boundary pre s prior) (F : Before d pre s)
     (selected : BoundarySelected d pre s prior) (occupied : RowOccupied.BoundaryOccupied d pre s)
     (bound : name ∈ e.boundRefs) (place : e.formedPlace d.context name = some p)
-    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act
+    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s rt d.f.act
       (boundSoFar d.f.act prior) p = some sel) :
     ∃ (ss : List (StepR Ty)) (x : Sel), (∀ t w, StepR.part t w ∉ ss) ∧
       ss.foldl (fun o b => o.bind fun y =>
-        RowEdit.freshStep d.context.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) y b) (some x) = some sel ∧
+        RowEdit.freshStep d.context.tc (d.R.val d.m d.f) s rt y b) (some x) = some sel ∧
       Origin d s (d.captures pre).input p x ∧ ss = (writtenSteps d.context p).2 ∧ ∀ z ∈ x.places, Grounded d s z := by
   have law := RowEditAccess.lawful d
   have he : e ∈ d.node.evs := by simp [split]
@@ -1190,7 +1191,7 @@ theorem place_anchored (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} 
         | none => simp [rootSel, stored] at start
         | some held =>
           refine ⟨held, ⟨_, stored⟩, ?_, entryKeys x hx held stored, fun q hq => ?_⟩
-          · cases held <;> simpa [rootSel, stored, Held.sel?] using start
+          · cases held <;> simp [rootSel, stored, Held.sel?] at start ⊢ <;> exact start
           · unfold pathSelectors
             rw [hr]
             simp only [stored, Option.map_some, Option.getD_some]

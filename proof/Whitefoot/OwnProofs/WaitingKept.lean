@@ -534,7 +534,7 @@ theorem machine_dead {x : String} (machine : machineName x = true) : x ∉ a.liv
   rw [machine] at no
   cases no
 
-theorem ref_dead {x : String} (ref : ReferenceNames.MayHoldRef b x) : x ∉ a.live := by
+theorem ref_dead {x : String} (ref : ReferenceNames.ReadUnder b x) : x ∉ a.live := by
   rcases ref with ⟨t, decl⟩ | ⟨y, rfl⟩
   · intro live
     obtain ⟨u, own⟩ := h.live_own live
@@ -625,7 +625,7 @@ theorem holder_kept {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid =
 frame may write [PRE-1], and so from each place under one the frame above it
 writes. -/
 theorem entry_key_apart {y : Place} (entry : EntryKey d.m.store b g.act y) (passed : entryKeysApart d.m.store b g.act)
-    (foot : Foot d.R (g :: rest) y.root) (nf : q.root.isFrozen = false)
+    (foot : Foot d.R (g :: rest) y.root)
     (place : WaitingWrites.Apart d.R d.m id above (g :: rest) q) : q.covers y = false := by
   obtain ⟨away, clear⟩ := passed y entry
   refine Bool.eq_false_iff.mpr fun top => ?_
@@ -654,9 +654,7 @@ theorem entry_key_apart {y : Place} (entry : EntryKey d.m.store b g.act y) (pass
         exact (List.pairwise_cons.mp h.order.opened).1 u hu
           ⟨fn, r, b, n, h.waits.point, h.waits.body, label⟩ opened
       | constant c => simp [hr] at own
-      | frozen o =>
-        rw [← wroot, (ov_covers_iff.mp top).1.symm, hr] at nf
-        cases nf
+      | frozen o => simp [hr] at own
       | word o => rw [wroot, hr] at foot; exact foot
     · obtain ⟨q, hq, hc⟩ := List.any_eq_true.mp under
       obtain ⟨e, he, writes, selected⟩ := written_entry hq
@@ -669,7 +667,7 @@ theorem entry_key_apart {y : Place} (entry : EntryKey d.m.store b g.act y) (pass
 theorem entry_key_kept {y : Place} (entry : EntryKey d.m.store b g.act y) (passed : entryKeysApart d.m.store b g.act)
     (foot : Foot d.R (g :: rest) y.root) : (limits d).kept (y.below [Layout.slots]) := by
   refine ⟨h.outside foot, .inl fun p covered _ x cover lt hit => ?_⟩
-  have no := h.entry_key_apart entry passed foot (entry_unfrozen covered) (h.apart p covered)
+  have no := h.entry_key_apart entry passed foot (h.apart p covered)
   rw [ov_covers_trans hit (above_slots cover lt)] at no
   cases no
 
@@ -876,7 +874,7 @@ theorem still_read {z : Holder Ty} (mem : z ∈ a.holders) {w : RowSelection Ty}
     (known : w.Known d.R.tc (d.R.val d.m g) g.act d.m.store (startTy d.toRowContext) b z) :
     ∀ n ∈ readThrough z.name w.loc.root, (limits d).still (.binding g.act n) :=
   WaitingKept.still_read (fun _ ref => h.still (h.ref_dead ref))
-    (fun _ q _ root => reference_name d.reached d.running h.suf h.waits.point h.waits.body (ts := [q]) root rfl)
+    (fun _ q _ root => (reference_name d.reached d.running h.suf h.waits.point h.waits.body (ts := [q]) root rfl).read)
     (h.paths mem known.2.2.1).1 known
 
 /-- No location of a reference of the frame reads through a reference. -/
@@ -884,7 +882,7 @@ theorem resolved : ∀ z ∈ a.holders, ∀ l ∈ z.targets, Joins.Resolved l :=
   fun _ mem _ hl => (h.paths mem hl).1
 
 /-- Each binding of an atomic statement of the frame may hold a reference. -/
-theorem binders : ∀ n ∈ b.atomicBinders, ReferenceNames.MayHoldRef b n :=
+theorem binders : ∀ n ∈ b.atomicBinders, ReferenceNames.ReadUnder b n :=
   fun _ mem => .inl (Guards.binder_ref d.reached.1.2.2.2.1 h.waits.body mem)
 
 /-- The range references of the store before the row hold distinct slots of their bases. -/
@@ -913,7 +911,7 @@ theorem known_after (share : ∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store
       (fun _ hy => h.key_kept mem valid root targets full hy) ((full.2.1 z mem valid v root).2 inside ref)⟩
   · obtain ⟨keptTargets, keptBase⟩ := h.holder_kept mem valid known
     exact .inl ⟨w, known, WaitingKept.known_after (lawful d.toRowWhole) (chain d) (fun x ref => h.still (h.ref_dead ref))
-      (fun x q _ root => reference_name d.reached d.running h.suf h.waits.point h.waits.body (ts := [q]) root rfl)
+      (fun x q _ root => (reference_name d.reached d.running h.suf h.waits.point h.waits.body (ts := [q]) root rfl).read)
       (h.resolved z mem) known keptTargets keptBase⟩
 
 /-- A valid reference of the frame and one of its locations, which selects after
@@ -963,8 +961,8 @@ theorem carries (left : ∀ q ∈ L, Left d q)
     entryTypes := fun i x u param v root z hz =>
       end_types fun o state => h.entry_no_begin param root hz state
     resolved := h.resolved
-    named := fun x q _ root => reference_name d.reached d.running h.suf h.waits.point h.waits.body
-      (ts := [q]) root rfl
+    named := fun x q _ root => (reference_name d.reached d.running h.suf h.waits.point h.waits.body
+      (ts := [q]) root rfl).read
     holders := by
       intro z mem valid
       obtain ⟨v, ts, u, root, _, targets, decl, kept, _, l, hl, holds⟩ := after z mem valid
@@ -979,7 +977,8 @@ theorem carries (left : ∀ q ∈ L, Left d q)
       intro z mem valid ref
       obtain ⟨_, _, u, root, _, targets, decl, keptTargets, keptBase, _⟩ := after z mem valid
       obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt d.reached _ _ _ root targets
-      exact row_valid (respects d) (h.still (h.ref_dead (.inl ⟨u, decl⟩))) keptTargets keptBase
+      exact row_valid (w := ⟨v, ts, .path ⟨.constant "", []⟩⟩) (respects d) (h.still (h.ref_dead (.inl ⟨u, decl⟩)))
+        keptTargets keptBase
         (fun _ hy => h.key_kept mem valid root targets full hy) last ref
     fit := fun z u kept typed fits => kept_fit (respects d) (fun _ mem => mem) kept typed fits holes
     word := fun z u kept word fits => kept_word (respects d) (fun _ mem => mem) kept word fits

@@ -421,7 +421,7 @@ theorem close_clears {m' : Machine P} {f : Frame P} {callers : List (Frame P)} {
   have root := kept _ _ root
   rw [← name] at root
   refine ⟨SharesKept.surviving_held (c := ctxAt R.tc (R.pr fn) b j) decl written good holder.1
-    (fun l hl => (StepShares.output_paths d at'.output w hw l hl).1) after.ranges rooted outside root, SharesKept.surviving_missed (c := ctxAt R.tc (R.pr fn) b j) (RowEditAccess.lawful d.toRowContext) decl written good holder.2 shared.2.2
+    (fun l hl => (SharesKept.output_paths d at'.output w hw l hl).1) after.ranges rooted outside root, SharesKept.surviving_missed (c := ctxAt R.tc (R.pr fn) b j) (RowEditAccess.lawful d.toRowContext) decl written good holder.2 shared.2.2
     after.ranges rooted outside root⟩
 
 /-! ## Every machine of an agreed run -/

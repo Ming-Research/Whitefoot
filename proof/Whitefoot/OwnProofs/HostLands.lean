@@ -105,11 +105,12 @@ omit [Code C P] in
 write leaves alone, and exists. -/
 theorem root_fits (at' : Level R T N L) (place : Lands R T N.store q ty)
     (acts : Alive R T N.store) (enters : Enters R T hs q) :
-    ∃ u holes, walk R.tc N.store ⟨q.root, []⟩ u q.path = some ty ∧
+    ∃ u holes, RowKept.walk R.tc N.store ⟨q.root, []⟩ u q.path = some ty ∧
       holdsFitExcept R.tc N.store u ⟨q.root, []⟩ holes = true ∧
       (∀ p ∈ holes, p ∈ L ∨ UpdateReturn.Aside R.tc ty q p) ∧ N.store.rootExists q.root = true ∧
       ({ kind := .write, place := q } : Access).admitted hs = true := by
   obtain ⟨u, declared, walk⟩ := typed_walk (Bool.and_eq_true_iff.mp place.position).1 place.fixed
+    (RowEdit.typedAt_some place.fixed (pending_unfrozen place.position) (Bool.and_eq_true_iff.mp place.position).1)
   cases root : q.root with
   | constant c => exact (place.fixed c root).elim
   | word o =>
@@ -192,7 +193,7 @@ omit [DecidableEq Ty] in
 /-- A place whose root fits its type but at places that do not cover it takes
 each value of the place's type, a map's entry too [PRE-1, MAP-1]. -/
 theorem takes_at {tc : TypeCells Ty} {st : Store} {u : Ty} {holes : List Place}
-    (type : walk tc st ⟨q.root, []⟩ u q.path = some ty)
+    (type : RowKept.walk tc st ⟨q.root, []⟩ u q.path = some ty)
     (fits : holdsFitExcept tc st u ⟨q.root, []⟩ holes = true) (off : ∀ p ∈ holes, p.covers q = true → p = q)
     (fit : fitsTy tc ty v = true) : st.takesAt q v = true := by
   obtain ⟨r, path⟩ := q

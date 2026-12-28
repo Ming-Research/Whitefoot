@@ -82,7 +82,6 @@ theorem dests_unfrozen (run : R.AgreedRun m) (running : RunningFrame R.code R.en
 /-- The object `o` of machine `m` lives and counts a handle. -/
 def Lives (m : Machine P) (o : ObjId) : Prop := ∃ ob, m.obj? o = some ob ∧ ob.live = true ∧ ob.handles ≠ 0
 
-omit [DecidableEq Ty] in
 theorem lives {p : Place} (reach : R.Reached m) (live : m.ended = none) (held : HandleIn m.store p o) : Lives m o := by
   obtain ⟨v, get, has⟩ := held
   obtain ⟨_, _, leaf⟩ := HandleLeaves.below get has
@@ -313,7 +312,8 @@ theorem handles_step (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStra
 theorem handles_by {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m)
     (step : stepBy R.code R.env m s = some m') : HandlesKept m.store m'.store := by
   obtain ⟨n, e, taken, rfl⟩ := ConsumeKeeps.stepBy_commit step
-  exact handles_step reach run taken
+  have kept : HandlesKept m.store n.store := handles_step reach run taken
+  exact kept
 
 /-- The host's production of an outcome leaves each frozen value as it was. -/
 theorem production_frozen {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m)

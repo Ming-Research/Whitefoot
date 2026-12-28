@@ -35,8 +35,8 @@ structure RowRead (d : RowSite P T) (κ : Kind T) (taken : Bool) : Prop where
     (holding : List ObjId) (h : Held),
     d.node.evs = pre ++ e :: post ∧ BoundaryFacts d pre s trace prior ∧
     evAccesses (keyWidths d.val) d.context (d.after pre) pre.length e = left ++ sa :: right ∧ sa.kind ≠ .write ∧
-    EventMoves d r row s prior left row' u acc ∧ Makes d u acc a sa ∧ a.defined u holding = true ∧
-    u.get? a.place = some h ∧ (taken = true → ∃ x ∈ left, x.kind = .consume) ∧
+    EventMoves d r row s prior left row' u acc ∧ Makes d u acc a sa ∧ FrozenFits d.tc (d.types u) u ∧
+    a.defined u holding = true ∧ u.get? a.place = some h ∧ (taken = true → ∃ x ∈ left, x.kind = .consume) ∧
     accessKind d.context d.runs sa = some κ ∧ κ.admits d.tc h
 
 /-- `EventReadsTyped` at one read of the guard of the statement a node begins. -/
@@ -47,6 +47,7 @@ structure GuardRead (d : RowSite P T) (κ : Kind T) : Prop where
     d.node.evs = [.atomicBegin x p guard] ∧ (∀ y ∈ (Ev.atomicBegin x p guard).begun, d.NamesState holding y) ∧
     RefsKinded d.tc d.b d.runs d.entry d.f.act ∧
     sa ∈ guardReads (keyWidths d.val) d.context d.input d.node ∧ Makes d d.entry [] { kind := .read, place := q } sa ∧
+    FrozenFits d.tc (d.types d.entry) d.entry ∧
     ({ kind := .read, place := q } : Access).defined d.entry holding = true ∧ d.entry.get? q = some h ∧
     accessKind d.context d.runs sa = some κ ∧ κ.admits d.tc h
 
@@ -418,7 +419,7 @@ theorem row_read {R : Realized C P T} {m : Machine P} {at_ : Nat × Nat} {s : St
     event_stands d partBoundariesHold named refs index'
   refine ⟨site d (fun _ => none), rfl, rfl, entered d _ named, answered d _, pre, post, e, left, right, sa,
     st.reach, row₀, row', s₀, u, trace, acc₀, acc, x, st.reach.holding, h, split, facts, inside, reads, moves,
-    ⟨claims, matched, held⟩, defined, got, fun yes => ?_, kind, admitsB_sound ok⟩
+    ⟨claims, matched, held⟩, d.contents, defined, got, fun yes => ?_, kind, admitsB_sound ok⟩
   -- the event is the node's only one, so its accesses before the read are the node's
   subst yes
   simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true] at took
@@ -546,7 +547,7 @@ theorem guard_read {R : Realized C P T} {m : Machine P} {at_ : Nat × Nat} {s : 
       agrees := agree
       shared := ⟨G, shared⟩ },
     x, p, guard, h.held o, sa, q, v, only, bound, plainRefs_kinded plain, List.mem_of_getElem? index,
-    ⟨rfl, matched, held⟩, defined, got, of_decide_eq_true kind, admitsB_sound ok⟩
+    ⟨rfl, matched, held⟩, reached.known.frozen.1 s st look, defined, got, of_decide_eq_true kind, admitsB_sound ok⟩
 
 end
 

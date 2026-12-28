@@ -178,6 +178,7 @@ private theorem entry_key_off (reach : R.Reached m) (run : RunningFrame R.code R
     (order : WaitingWrites.Order R (g :: rest))
     {fn r : Nat} {b : Body Ty} {a : AState Ty} (waits : WaitingWrites.Waits R m g above fn r b a) {y c : Place}
     (entry : EntryKey m.store b g.act y) (passed : entryKeysApart m.store b g.act) (nf : y.root.isFrozen = false)
+    (nw : ∀ o, y.root ≠ .word o)
     (hc : WaitingWrites.Writes R m id above c) : c.covers y = false := by
   obtain ⟨away, clear⟩ := passed y entry
   refine Bool.eq_false_iff.mpr fun top => ?_
@@ -206,7 +207,7 @@ private theorem entry_key_off (reach : R.Reached m) (run : RunningFrame R.code R
     | frozen o =>
       rw [wroot, hr] at nf
       cases nf
-    | word o => simp [hr] at own
+    | word o => exact absurd (wroot.trans hr) (nw o)
   · obtain ⟨q, hq, over⟩ := List.any_eq_true.mp under
     obtain ⟨e, he, writes, selected⟩ := WaitingKept.written_entry hq
     have no := clear e he writes q selected
@@ -322,7 +323,7 @@ theorem call_begins (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.m
   -- Its places outside the frozen values have positions in the declared types,
   -- and a place written off them is off a frozen value.
   obtain ⟨ts, targets, ⟨_, declared⟩, placed, bases, spared⟩ : ∃ ts, v.targets = some ts ∧
-      (∃ t, b.decl? z.name = some (t, .ref)) ∧
+      (∃ t, b₂.decl? z.name = some (t, .ref)) ∧
       (∀ q ∈ ts, q.root.isFrozen = false → RowEdit.Placed R.tc store (R.rootTy st.frames store) q) ∧
       (∀ c ∈ v.base, c.root.isFrozen = false →
         ∃ t, RowEdit.storageAt R.tc store (R.rootTy st.frames store) c = some t) ∧
@@ -452,7 +453,11 @@ theorem call_begins (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.m
           · obtain ⟨u, there⟩ := backed_present back
             exact present_standing (r := y'.root) reach' ((view _ (off _ foot)).trans there)
           · exact entry_key_off reach' run' suffix order.tail waits ⟨x, hx, e', (entrySame x.1).trans at', he⟩
-              (SharesKept.apart_same entrySame entries) nf (writes c hc)
+              (SharesKept.apart_same entrySame entries) nf (fun o eq => by
+                have near := foot
+                change Foot R w.below y'.root at near
+                rw [eq] at near
+                exact near) (writes c hc)
         · obtain ⟨t, typed, key⟩ := RowKeyEdits.reads_typed (KeySets.reads_iff.mp reads)
           exact formed (.inr (.inr (.inl ⟨y', t, rfl, typed, key, back⟩)))
   -- The places that wait for the callee's result.

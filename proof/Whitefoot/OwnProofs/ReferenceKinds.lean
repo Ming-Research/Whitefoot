@@ -35,6 +35,9 @@ theorem step_run {tc : TypeCells Ty} {val : Valuation} {s : Store} {z y : Sel} {
   | one q =>
     cases a with
     | deref => exact (no rfl).elim
+    | content =>
+      obtain ⟨_, rfl⟩ := RowOperands.selStep_enters h
+      rfl
     | field i | payload _ i | measure i =>
       obtain rfl := Option.some.inj h
       rfl
@@ -301,6 +304,9 @@ theorem step_small {tc : TypeCells Ty} {val : Valuation} {s : Store} {rt : Root 
     | deref => simp [RowEdit.parentFits] at parent
     | keys k => exact (keys k rfl).elim
     | part t w => exact (part t w rfl).elim
+    | content =>
+      obtain ⟨_, rfl⟩ := RowOperands.selStep_enters h
+      trivial
     | field i | payload _ i | measure i =>
       obtain rfl := Option.some.inj h
       trivial
@@ -430,6 +436,72 @@ theorem grounded_words (d : RowContext C P Ty) {s : Store} {q : Place} {t : Ty} 
   obtain ⟨L, _, no, fit⟩ := FormedFit.clear again rfl there good.occ ta fit
   exact desc_small (RowEditAccess.lawful d) fit no base desc
 
+/-- A place a formation steps from is of a frozen value, or grounded. -/
+private def Based (d : RowContext C P Ty) (s : Store) (q : Place) : Prop :=
+  q.root.isFrozen = true ∨ RowFormedStep.Grounded d s q
+
+/-- A step from such a place selects such places, at types that agree with the
+declared ones outside the frozen values. -/
+private theorem based_step {d : RowContext C P Ty} {s : Store} {rt : Root → Option Ty}
+    (agree : ∀ r : Root, r.isFrozen = false → rt r = d.R.rootTy d.st.frames s r) {q : Place} {a : StepR Ty} {z : Sel}
+    (parent : RowEdit.parentFits d.R.tc s rt (.one q) a = true)
+    (bound : (Sel.one q).stepBound d.R.tc (d.R.val d.m d.f) s a = true)
+    (shape : (Sel.one q).stepShaped d.R.tc (d.R.val d.m d.f) s a = true)
+    (sel : selStep d.R.tc (d.R.val d.m d.f) s (.one q) a = some z) (part : ∀ t w, a ≠ .part t w)
+    (start : Based d s q) : ∀ y ∈ z.places, Based d s y := by
+  intro y hy
+  by_cases inside : a = .content
+  · subst inside
+    simp only [selStep] at sel
+    split at sel
+    · obtain rfl := Option.some.inj sel
+      obtain rfl := List.mem_singleton.mp hy
+      exact .inl rfl
+    · cases sel
+  have root : y.root = q.root := by
+    rcases FormedFit.child parent shape sel hy part inside with
+      ⟨_, _, _, rfl, _⟩ | ⟨_, _, _, rfl, _⟩ | ⟨_, _, rfl, _⟩ <;> rfl
+  cases nf : q.root.isFrozen with
+  | true => exact .inl (by rw [root]; exact nf)
+  | false =>
+    refine .inr (RowFormedStep.Grounded.step ?_ bound shape sel part
+      (start.resolve_left (by rw [nf]; exact Bool.false_ne_true)) y hy)
+    rw [← parent]
+    exact (RowEdit.parentFits_root (agree _ nf)).symm
+
+/-- The storage words of such a place are words: the value of a frozen object
+fits the type its handles name (`RowContext.contents`). -/
+private theorem based_words {d : RowContext C P Ty} {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
+    (cut : d.boundary pre s prior) (roots : RootsExist s) {p : RPlace Ty} {q : Place} {t : Ty} {n h c : Nat}
+    (start : Based d s q) (base : RowEdit.storageAt d.R.tc s (d.typesIn s (d.captures pre) p) q = some t)
+    (desc : descriptor s q = some (n, h, c)) : n < 2 ^ 64 ∧ c < 2 ^ 64 := by
+  cases nf : q.root.isFrozen with
+  | false =>
+    exact grounded_words d (start.resolve_left (by rw [nf]; exact Bool.false_ne_true))
+      ((RowEdit.storage_root (d.typesIn_of nf)).symm.trans base) desc
+  | true =>
+    have law := RowEditAccess.lawful d
+    obtain ⟨o, root⟩ : ∃ o, q.root = .frozen o := by
+      cases hr : q.root <;> simp [hr, Root.isFrozen] at nf
+      exact ⟨_, rfl⟩
+    have ta := (RowEdit.storage_facts base).1
+    obtain ⟨T, hT⟩ := RowHeldFit.root_typed ta
+    rw [root] at hT
+    obtain ⟨_, path, _⟩ := cut.2.2
+    obtain ⟨w, value, fit⟩ := d.contents path _ o T hT
+    have held := FormedFit.desc_holds desc
+    obtain ⟨v, get⟩ : ∃ v, s.get? q = some (.owned v) := by
+      obtain ⟨r, l⟩ := q
+      obtain rfl : r = .frozen o := root
+      cases l with
+      | nil => exact ⟨w, value⟩
+      | cons i l =>
+        simp only [Store.holds, Store.get?, value, Option.isSome_map] at held
+        obtain ⟨u, hu⟩ := Option.isSome_iff_exists.mp held
+        exact ⟨u, by simp [Store.get?, value, hu]⟩
+    have good := FormedFit.Good.within law hT value fit root (RowFormedStep.value_exists roots get) held
+    exact desc_small law (good.part t ta).2 (by simp [exemptUnder]) base desc
+
 /-- Each declared reference variable holds in a store of a row a run exactly
 where the table says so, of as many elements as a word counts. -/
 def Kinds (d : RowContext C P Ty) (runs : Nat → String → Option Bool) (u : Store) : Prop :=
@@ -484,7 +556,7 @@ theorem formed_ok (d : RowContext C P Ty) (last : EndShaped d)
     (place : e.formedPlace d.context name = some p)
     (capture : captureSelection d.context (d.R.val d.m d.f) d.f.act (d.captures pre) (some s) e name =
       some (s, sel, reads))
-    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act
+    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.typesIn s (d.captures pre) p) d.f.act
       (boundSoFar d.f.act prior) p = some sel) : sel.run? = runs d.fn name ∧ Small sel := by
   have keys := EntryKeys.entryKeySetsHeld d
   have B := RowBoundary.boundary_sound d keys last _ pre s prior rfl cut
@@ -493,7 +565,7 @@ theorem formed_ok (d : RowContext C P Ty) (last : EndShaped d)
     d.reached.1.2.2.2.2.2.2.2.2.1 named d.body d.atWhole (Realized.ins_of_stateAt d.body d.state)
     (d.whole_split split)
   obtain ⟨ss, x, part, fold, origin, rfl, grounded⟩ :=
-    RowFormedStep.selected_start d split cut F (B.fits keys split cut) B.occupied bound place fresh
+    RowFormedStep.selected_start d split cut F (B.fits keys split cut) (B.occupied cut) bound place fresh
   have direct : .deref ∉ (writtenSteps d.context p).2 := RowOperands.fresh_noDeref fresh
   obtain ⟨q, mem, root, steps⟩ := formed_base place
   have start : (∀ r, holderOf d.context p = some r → x.run? = runs d.fn r) ∧
@@ -592,9 +664,9 @@ theorem formed_ok (d : RowContext C P Ty) (last : EndShaped d)
         split at step
         · exact entries_small holds step
         · cases step
-    · exact fold_small (G := RowFormedStep.Grounded d s)
-        (fun parent bound shape sel no => RowFormedStep.Grounded.step parent bound shape sel no)
-        (grounded_words d) _ x fold part (fun k mem => some_ ⟨k, mem⟩) (fun z hz => .inl (grounded z hz)) start.2.2
+    · exact fold_small (G := Based d s) (based_step fun _ => d.typesIn_of)
+        (based_words cut F.roots) _ x fold part (fun k mem => some_ ⟨k, mem⟩)
+        (fun z hz => .inl (.inr (grounded z hz))) start.2.2
 
 /-- An atomic statement's binding is given the state it holds, one place. -/
 theorem begun_ok (d : RowContext C P Ty) {runs : Nat → String → Option Bool} (checked : Checked d runs) {x : String}

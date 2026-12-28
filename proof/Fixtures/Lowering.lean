@@ -898,7 +898,8 @@ return of a started context meets a walk that ends other handles of the
 result than the walk of the function's result type (`StartsWalkTheirType`,
 read at the one value the walk is applied to); or a value that passes between
 it and the host holds a handle (`HostValuesHoldNoHandle`). And whether the row
-hands on a handle no access of its event found at that type
+hands on a handle no access of its event found at that type, or leaves one
+after some of its accesses at a type the store before it held it at nowhere
 (`RowsKeepHandleTypes`). Beside them, a value the environment gives the step
 that is not of its declared type's shape (`HostValuesFit`, a premise of the
 relation that reads the environment). -/
@@ -906,8 +907,12 @@ def premiseFindings (cells : TypeCells T) (env : Env) (L : Lowered) (vals : Vals
     (f : Frame Pt) (here : String) (res : RowResult Pt) : List Finding :=
   match nodeAt? cells L.prog L.pr f.point.1 f.point.2, res with
   | some (c, st0, node), .ok store evs ctl =>
+    let rootTy := stackRootTy L.prog { node := fun p => some p } st.frames
     let typed := handleTypesKeptFrom (keyWidths (valOf vals f.act)) c L.prog (rowStoreBefore L m st f)
-      (RowEvent.accesses evs) ctl 0 0 st0 node.evs
+        (RowEvent.accesses evs) ctl 0 0 st0 node.evs &&
+      (List.range ((RowEvent.accesses evs).length + 1)).all fun n =>
+        (rowStoreBefore L m st f n).all fun u =>
+          u.roots.all fun x => rootKeepsTypes cells (rootTy m.store) (rootTy u) m.store u x.1
     let rels := (nodeReleases c st0 node.evs).1
     let kept := sameHandles (storeHandles m.store) (storeHandles store ++ ctl.carriedHandles)
     let tempsFit := rels.all fun (l, t) =>

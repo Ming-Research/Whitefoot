@@ -1103,7 +1103,7 @@ theorem share_own {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : NodeM
 activations `Z` names and its records are apart from the roots it names. -/
 theorem row_apart (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.env m s st f)
     (frames : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl) {Z : Root → Prop}
-    (acts : ∀ b x, Z (.binding b x) → (b ∈ store.acts ↔ b ∈ m.store.acts)) (records : ∀ ev ∈ evs, RowApart Z ev) :
+    (acts : ∀ b x, Z (.binding b x) → (b ∈ store.acts ↔ b ∈ m.store.acts)) (records : ∀ ev ∈ evs, ExitSeparate.RowApart Z ev) :
     Quiet Z m (m.afterRow st.id store evs) := by
   obtain ⟨ranges, _, _, _, spares⟩ := row_keeps hfrom run frames res
   have recording := ExitHistory.recording hfrom.1

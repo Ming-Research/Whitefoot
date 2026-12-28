@@ -23,13 +23,8 @@ def Off (d : RowPart C P Ty) (gone : List String) (R : Root) : Prop := ∀ y ∈
 
 /-- An atomic statement's binding is a reference variable. -/
 theorem binder_ref (d : RowPart C P Ty) {x : String} (atomic : x ∈ d.b.atomicBinders) : d.b.isRef x = true := by
-  obtain ⟨node, hn, p, g, mem⟩ := Guards.mem_atomicBinders atomic
-  have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body hn mem).1
-  simp only [evTyped] at typed
-  split at typed
-  · rename_i _ _ found _
-    simp [Body.isRef, found]
-  · cases typed
+  obtain ⟨_, found⟩ := Guards.binder_ref d.reached.1.2.2.2.1 d.body atomic
+  simp [Body.isRef, found]
 
 /-- The declared types of the stack's roots are the same in two stores that
 agree but at bindings of the running activation that are no reference

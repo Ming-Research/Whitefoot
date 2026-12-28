@@ -1586,20 +1586,23 @@ theorem valid_over {r : Root} {ts : List Place} {base : RefSupport} :
     exact ih (same.trans bound) still fun x hx => all x (List.mem_cons_of_mem _ hx)
 
 omit [Code C P] [DecidableEq Ty] in
-/-- An event that spares what was there before the call ends no reference to
-old places that no selected place lies above. -/
+/-- An event that spares what was there before the call, and the roots `F` names,
+ends no reference to old places that no selected place lies above and to places
+in those roots. -/
 private theorem Ongoing.Spares.preservesRef {e : Event} (spares : w.Spares e) {r : Root} (kept : w.Kept r) {ts : List Place}
-    {base : RefSupport} (roots : ∀ q ∈ ts, w.Old q.root) (places : ∀ q ∈ base.places, w.Old q.root)
+    {base : RefSupport} {F : Root → Prop} (calm : EvApart F e) (roots : ∀ q ∈ ts, F q.root ∨ w.Old q.root)
+    (places : ∀ q ∈ base.places, F q.root ∨ w.Old q.root)
     (targets : ∀ c, w.chosen c → ∀ q ∈ ts, machineRel.properPrefix c q = false)
     (support : ∀ c, w.chosen c → ∀ q ∈ base.places, c.covers q = false) : PreservesRef r ts base e where
   binds q us b kind same := spares.binds q us b kind (by rw [same]; exact kept)
   ends rs kind x hx := ⟨fun same => spares.ends rs kind x hx (by rw [same]; exact kept), fun q hq same =>
-    spares.ends rs kind x hx (.inl (by
-      rw [← same]
-      exact (List.mem_append.mp hq).elim (roots q) (places q)))⟩
-  completes o kind q hq same := spares.completes o kind (.inl (by
-    rw [← same]
-    exact (List.mem_append.mp hq).elim (roots q) (places q)))
+    ((List.mem_append.mp hq).elim (roots q) (places q)).elim
+      (fun inside => calm.2.2.1 rs kind x hx (by rw [← same]; exact inside))
+      fun old => spares.ends rs kind x hx (.inl (by rw [← same]; exact old))⟩
+  completes o kind q hq same :=
+    ((List.mem_append.mp hq).elim (roots q) (places q)).elim
+      (fun inside => calm.2.2.2 o kind (by rw [← same]; exact inside))
+      fun old => spares.completes o kind (.inl (by rw [← same]; exact old))
   written a kind ne := by
     refine ⟨fun q hq => ?_, fun q hq => ?_⟩
     · cases over : machineRel.properPrefix a.place q with
@@ -1608,7 +1611,8 @@ private theorem Ongoing.Spares.preservesRef {e : Event} (spares : w.Spares e) {r
         have same : a.place.root = q.root := by
           simp only [machineRel, Bool.and_eq_true, beq_iff_eq] at over
           exact over.1.1
-        obtain ⟨c, hc, above, _⟩ := spares.changes a kind ne (by rw [same]; exact roots q hq)
+        have old := (roots q hq).resolve_left fun inside => calm.2.1 a kind ne (by rw [same]; exact inside)
+        obtain ⟨c, hc, above, _⟩ := spares.changes a kind ne (by rw [same]; exact old)
         have no := targets c hc q hq
         rw [properPrefix_of_cover above over] at no
         cases no
@@ -1616,7 +1620,8 @@ private theorem Ongoing.Spares.preservesRef {e : Event} (spares : w.Spares e) {r
       | false => rfl
       | true =>
         have same := (ov_covers_iff.mp over).1
-        obtain ⟨c, hc, above, _⟩ := spares.changes a kind ne (by rw [← same]; exact places q hq)
+        have old := (places q hq).resolve_left fun inside => calm.2.1 a kind ne (by rw [← same]; exact inside)
+        obtain ⟨c, hc, above, _⟩ := spares.changes a kind ne (by rw [← same]; exact old)
         have no := support c hc q hq
         rw [ov_covers_trans above over] at no
         cases no
@@ -1625,8 +1630,9 @@ private theorem Ongoing.Spares.preservesRef {e : Event} (spares : w.Spares e) {r
     | false => rfl
     | true =>
       obtain ⟨same, front⟩ := ov_covers_iff.mp over
-      obtain ⟨c, hc, above, strict⟩ :=
-        spares.changes a kind (by rw [takes]; decide) (by rw [← same]; exact roots q hq)
+      have changes : a.kind ≠ .read := by rw [takes]; decide
+      have old := (roots q hq).resolve_left fun inside => calm.2.1 a kind changes (by rw [← same]; exact inside)
+      obtain ⟨c, hc, above, strict⟩ := spares.changes a kind changes (by rw [← same]; exact old)
       have less := strict takes mark
       obtain ⟨root, path⟩ := ov_covers_iff.mp (ov_covers_trans above over)
       have no := targets c hc q hq
@@ -1639,16 +1645,16 @@ private theorem Ongoing.Spares.preservesRef {e : Event} (spares : w.Spares e) {r
 omit [Code C P] [DecidableEq Ty] in
 /-- A valid reference in a kept root stays there and valid over events of the
 call, where the places it selects, its range's base and its key sets lie in old
-roots, no place the call's written paths select lies strictly above one it
+roots or in ones `F` names, which the events spare, no place the call's written paths select lies strictly above one it
 selects, and none lies at or above its base or a key set. -/
-theorem Ongoing.valid_through {r : Root} (kept : w.Kept r) {ts : List Place} {base : RefSupport}
-    (roots : ∀ q ∈ ts, w.Old q.root) (places : ∀ q ∈ base.places, w.Old q.root)
+theorem Ongoing.valid_through {r : Root} (kept : w.Kept r) {ts : List Place} {base : RefSupport} {F : Root → Prop}
+    (roots : ∀ q ∈ ts, F q.root ∨ w.Old q.root) (places : ∀ q ∈ base.places, F q.root ∨ w.Old q.root)
     (targets : ∀ c, w.chosen c → ∀ q ∈ ts, machineRel.properPrefix c q = false)
     (support : ∀ c, w.chosen c → ∀ q ∈ base.places, c.covers q = false)
     (new : List Event) {t : History} {i : Nat} (bound : lastBind t r = some (i, ts, base)) (valid : refValid t r = true)
-    (all : ∀ e ∈ new, w.Spares e) :
+    (all : ∀ e ∈ new, w.Spares e) (calm : ∀ e ∈ new, EvApart F e) :
     lastBind (t ++ new.toArray) r = some (i, ts, base) ∧ refValid (t ++ new.toArray) r = true :=
-  valid_over new bound valid fun e he => (all e he).preservesRef kept roots places targets support
+  valid_over new bound valid fun e he => (all e he).preservesRef kept (calm e he) roots places targets support
 
 end CallWrites
 end Kernel

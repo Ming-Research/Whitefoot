@@ -154,7 +154,8 @@ theorem caller_unread (frames : d.st.frames = d.f :: callers) {g : Frame P} (hg 
 /-- The consumption of a dead binding of the running frame, after the row, and
 events that end no reference keep the running frame's agreement and that of
 the frames that wait. -/
-theorem consumed_agrees (row : RowEventsAgreeShared) (frames : d.st.frames = d.f :: callers)
+theorem consumed_agrees (row : RowEventsAgreeShared) (h : d.R.StepFrom d.m d.strand d.st m')
+    (ends : ∀ o hd n, d.ctl ≠ .atomicBegin o hd n) (frames : d.st.frames = d.f :: callers)
     (waits : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) {y : String}
     (pending : d.ctl.pendingDest = []) (released : d.ctl.releasedPlaces = [Place.binding d.f.act y])
     (binder : d.ctl.waitingBinder d.node = []) (entry : ∀ z, y ≠ entryName z)
@@ -180,11 +181,41 @@ theorem consumed_agrees (row : RowEventsAgreeShared) (frames : d.st.frames = d.f
   have avoid : ConsumeKeeps.ParamAvoid (.binding d.f.act y) d.store d.f.act d.b :=
     ConsumeKeeps.paramAvoid_of_parameterRoots params fun _ hr eq => hr.2 y eq
   have away := dead_away d dead
+  -- the handle's end leaves each frozen value the frames name
+  have keptOf : ∀ g ∈ d.st.frames, FrozenBindings.FrozenKept d.store m'.store g.act := fun g hg =>
+    FrozenFrames.control_kept h d.running frames d.ran hg
+  have refs : ∀ r v ts, d.store.root? r = some v → v.targets = some ts → ∃ a n, r = .binding a n := by
+    intro r v ts root targets
+    obtain ⟨a, n, eq, _⟩ := StackOrder.refsAfterRow d.reached d.running d.ran (StrandLocal.mem_of_root? root) targets
+    exact ⟨a, n, eq⟩
+  obtain ⟨fn', j', b', node', a', out', at'⟩ := SharesKept.at_of d.reached d.running d.ran
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (at'.point.symm.trans d.point))
+  obtain rfl := Option.some.inj (at'.body.symm.trans d.body)
+  obtain rfl := Option.some.inj (at'.left.symm.trans d.out)
+  have done := SharesKept.after_row d.reached d.history d.running frames d.ran at' (at'.unbegun ends)
+  have top : d.f ∈ d.st.frames := by rw [frames]; exact List.mem_cons_self
   constructor
   · have types : d.R.rootTy d.st.frames m'.store = d.R.rootTy d.st.frames d.store :=
       StrandLocal.stackRootTy_congr release.sameOn d.st.frames fun g _ => release.bindRead noRef g.act
     rw [types]
-    refine ConsumeKeeps.frameAgrees_release release noRef ?_ ?_ avoid away (fun _ h => nomatch h) ?_ ?_ ?_ events after
+    refine ConsumeKeeps.frameAgrees_release release noRef refs (keptOf _ top).1 ?_ ?_ ?_ avoid away
+      (fun _ h => nomatch h) ?_ ?_ ?_ events after
+    · intro g hg valid held root inside
+      obtain ⟨G, shared⟩ := done.frame (at'.no_begin ends)
+      have paths := SharesKept.output_paths
+        (SharesKept.contextOf d.reached d.history d.running frames d.ran at') at'.output
+      have moved := (SharesKept.holder_of_frame shared hg valid).kept (rt' := d.R.rootTy d.st.frames d.store)
+        (fun _ => rfl) (paths g hg) done.ranges (release.refs noRef d.f.act) (keptOf _ top)
+        (fun r _ points => release.root r ?_) fun _ _ _ => rfl
+      · refine moved.lands (fun _ => rfl) ((release.root _ fun same => ?_).trans root) inside
+        rw [same] at root
+        have plain := noRef held root
+        cases held with
+        | owned => cases inside
+        | ref | range => cases plain
+      · obtain ⟨held, ts, root, targets, sel⟩ := points
+        obtain ⟨one, base⟩ := ConsumeKeeps.heldAvoids_roots (away g hg valid held root) targets
+        exact SharesKept.of_points (Z := fun r => r ≠ .binding d.f.act y) ⟨one, base⟩ sel
     · intro x live eq
       rw [(Root.binding.inj eq).2] at live
       exact dead live
@@ -205,8 +236,15 @@ theorem consumed_agrees (row : RowEventsAgreeShared) (frames : d.st.frames = d.f
       rw [(Root.binding.inj eq).1] at lt
       exact Nat.lt_irrefl _ lt
     refine ConsumeKeeps.suspendedAgree_release (R := d.R.valuedAt d.m) (m := rowMachine d) (d := .binding d.f.act y)
-      (by rw [store]; exact release) (by rw [store]; exact noRef) events ?_ ?_ callers [] d.f ?_ ?_ off
+      (by rw [store]; exact release) (by rw [store]; exact noRef) (all := callers) ?_ events ?_ ?_ callers [] d.f ?_
+      (fun _ hg => hg) ?_ off
       (fun _ h => nomatch h) (by rw [frames]; exact List.mem_cons_self) below
+    · have under : ∀ g ∈ callers, g ∈ d.st.frames := fun g hg => by rw [frames]; exact List.mem_cons_of_mem _ hg
+      refine ⟨by rw [store]; exact refs, fun g hg => by rw [store]; exact keptOf g (under g hg), fun g hg => ?_⟩
+      exact ConsumeKeeps.lands_release (R := d.R) (m := rowMachine d) (frames := d.st.frames) d.reached
+        (by rw [store]; exact release) (by rw [store]; exact noRef) (by rw [store]; exact done.ranges)
+        (caller_unread d frames hg y) (by rw [store]; exact keptOf g (under g hg))
+        (by rw [store]; exact done.keeps g hg)
     · intro g hg
       rw [frames] at hg
       rcases List.mem_cons.mp hg with rfl | hg
@@ -286,7 +324,8 @@ theorem close_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     rw [hv] at same
     cases same
     rfl
-  obtain ⟨running, below⟩ := consumed_agrees d row frames waits (by rw [ctl]; rfl) (by rw [ctl]; rfl) (by rw [ctl]; rfl)
+  obtain ⟨running, below⟩ := consumed_agrees d row h (fun _ _ _ eq => by rw [ctl] at eq; cases eq)
+    frames waits (by rw [ctl]; rfl) (by rw [ctl]; rfl) (by rw [ctl]; rfl)
     entry dead noRef put events
   refine ⟨allAgree_of_others others h (acting_found h eq strands rfl) (fun _ => ?_)
     (fun _ t x old new => none_started h eq strands rfl t x old new), left_with d running⟩

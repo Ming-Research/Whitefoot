@@ -274,7 +274,7 @@ theorem ExitOthers.stackAgrees_unread {C P Ty : Type} [Code C P] [DecidableEq Ty
   refine stackAgrees_local (R := { R with val := v }) other.frames ?_ ?_ hP old
   · intro g hg holed rel ha
     exact frameAgreesAt_local (R := { R with val := v }) (holding := other.holding) hSame
-      ⟨still.kept, still.lands, still.apart⟩ wf0.2.1 single hwalk
+      ⟨still.kept, still.lands, still.apart⟩ hg wf0.2.1 single hwalk
       hframes hg (readable_of_accessible (hids g hg)) hrange (origins g hg) (stateF g hg).2 hnew (hval g hg) ha
   · intro g hg above habove hw
     exact waitsHeldAt_local (R := { R with val := v }) hSame (hframes g hg) (hframes above habove) hw

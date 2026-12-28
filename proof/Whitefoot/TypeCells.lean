@@ -125,6 +125,15 @@ def TypeCells.state {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Option Ty :=
   | some (.shared, u) => some u
   | _ => none
 
+/-- A handle type with a state type names a shared object of that type. -/
+theorem TypeCells.object_of_state {Ty : Type} {tc : TypeCells Ty} {t u : Ty} (state : tc.state t = some u) :
+    tc.object t = some (.shared, u) := by
+  unfold TypeCells.state at state
+  split at state
+  · rename_i found
+    rw [found, Option.some.inj state]
+  · cases state
+
 /-- A handle type's state type is its object's type. -/
 theorem TypeCells.state_type {Ty : Type} {tc : TypeCells Ty} {t u v : Ty} (object : (tc.object t).map (·.2) = some u)
     (state : tc.state t = some v) : v = u := by

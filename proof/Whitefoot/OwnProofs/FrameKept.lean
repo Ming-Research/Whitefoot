@@ -102,8 +102,8 @@ variable {Ty : Type} [DecidableEq Ty] {k : Limits} {tc : TypeCells Ty} {val : Va
 
 /-- Edits in no binding that may hold a reference are in none a reference is
 read through: its own, an entry copy or an open statement's. -/
-theorem still_read (still : ∀ x, ReferenceNames.MayHoldRef b x → k.still (.binding act x))
-    (named : ∀ x q ks, s.root? (.binding act x) = some (.ref q ks) → ReferenceNames.MayHoldRef b x)
+theorem still_read (still : ∀ x, ReferenceNames.ReadUnder b x → k.still (.binding act x))
+    (named : ∀ x q ks, s.root? (.binding act x) = some (.ref q ks) → ReferenceNames.ReadUnder b x)
     {z : Holder Ty} {w : RowSelection Ty} (resolved : Joins.Resolved w.loc)
     (known : w.Known tc val act s rt b z) : ∀ n ∈ readThrough z.name w.loc.root, k.still (.binding act n) := by
   obtain ⟨u, decl⟩ := RowEditClass.qualified_ref known.2.2.2.2.1
@@ -134,8 +134,8 @@ theorem still_read (still : ∀ x, ReferenceNames.MayHoldRef b x → k.still (.b
 /-- What a valid reference selected in the first store it selects in the
 second, where the edits are in no binding that may hold a reference. -/
 theorem known_after (law : LawfulCells tc) (chain : Chain k tc rt s t)
-    (still : ∀ x, ReferenceNames.MayHoldRef b x → k.still (.binding act x))
-    (named : ∀ x q ks, s.root? (.binding act x) = some (.ref q ks) → ReferenceNames.MayHoldRef b x)
+    (still : ∀ x, ReferenceNames.ReadUnder b x → k.still (.binding act x))
+    (named : ∀ x q ks, s.root? (.binding act x) = some (.ref q ks) → ReferenceNames.ReadUnder b x)
     {z : Holder Ty} (resolved : ∀ l ∈ z.targets, Joins.Resolved l) {w : RowSelection Ty}
     (known : w.Known tc val act s rt b z) (targets : ∀ q ∈ w.targets, k.kept q)
     (base : ∀ q ∈ w.held.base, k.kept (q.below [Layout.slots])) : w.Known tc val act t rt b z := by
@@ -208,8 +208,8 @@ theorem frozen_clear {held : Held} {q : Place} (inside : held.intoFrozen = true)
 frozen value depends on leaves it standing in that value: no edit writes a
 frozen value [SHARE-1]. -/
 theorem frozen_after (law : LawfulCells tc) (chain : Chain k tc rt s t) (wf : rangesWellFormed s = true)
-    (still : ∀ x, ReferenceNames.MayHoldRef b x → k.still (.binding act x))
-    (binders : ∀ n ∈ b.atomicBinders, ReferenceNames.MayHoldRef b n) {G : TargetMap} {z : Holder Ty} {v : Held}
+    (still : ∀ x, ReferenceNames.ReadUnder b x → k.still (.binding act x))
+    (binders : ∀ n ∈ b.atomicBinders, ReferenceNames.ReadUnder b n) {G : TargetMap} {z : Holder Ty} {v : Held}
     (resolved : ∀ l ∈ z.targets, Joins.Resolved l) (keys : ∀ y ∈ v.selectors, k.kept (y.below [Layout.slots]))
     (old : FrozenAt tc val s rt b act G z v) : FrozenAt tc val t rt b act G z v := by
   refine FrozenBindings.frozenAt_kept wf (.of_all (RowEdit.frozen_root (KeySets.chain_frozen chain)))
@@ -239,7 +239,7 @@ structure Carries (k : Limits) (tc : TypeCells Ty) (val : Valuation) (rt rt' : R
   entryTypes : ∀ (i : Nat) (x : String) (u : Ty), b.params[i]? = some (x, u, .ref) →
     ∀ v, s.root? (.binding act (entryName x)) = some v → ∀ z ∈ v.targets.getD [], rt' z.root = rt z.root
   resolved : ∀ z ∈ a.holders, ∀ l ∈ z.targets, Joins.Resolved l
-  named : ∀ x q ks, s.root? (.binding act x) = some (.ref q ks) → ReferenceNames.MayHoldRef b x
+  named : ∀ x q ks, s.root? (.binding act x) = some (.ref q ks) → ReferenceNames.ReadUnder b x
   holders : ∀ z ∈ a.holders, z.invalid = none → ∃ v ts u, s.root? (.binding act z.name) = some v ∧
     v.targets = some ts ∧ b.decl? z.name = some (u, .ref) ∧ (∀ q ∈ ts, k.kept q ∧ rt' q.root = rt q.root) ∧
     ∃ l ∈ z.targets, locHolds tc val t act l ts v.base = true
@@ -258,7 +258,7 @@ namespace Carries
 variable (h : Carries k tc val rt rt' s t tr tr' b act a L L')
 include h
 
-theorem ref_dead {x : String} (ref : ReferenceNames.MayHoldRef b x) : x ∉ a.live := by
+theorem ref_dead {x : String} (ref : ReferenceNames.ReadUnder b x) : x ∉ a.live := by
   rcases ref with ⟨u, decl⟩ | ⟨y, rfl⟩
   · intro live
     obtain ⟨v, own⟩ := h.own _ live

@@ -4430,22 +4430,23 @@ structure EntryArguments (tc : TypeCells Ty) (s : Store) (rt : Root → Option T
 /-! ## The types of the objects handles name -/
 
 /-- The object of each handle a value of type `t` is or holds at a part of a
-handle type, with the type of the state that type names. Where the handle
-names an object of another type, its own creation says so and not this list. -/
-def typedHandles {Ty : Type} (tc : TypeCells Ty) (t : Ty) (v : Owned) : List (ObjId × Ty) :=
+handle type, with the kind of object and the type of its value that type names.
+Where the handle names an object of another kind or type, its own creation says
+so and not this list. -/
+def typedHandles {Ty : Type} (tc : TypeCells Ty) (t : Ty) (v : Owned) : List (ObjId × ObjKind × Ty) :=
   v.handlePaths.filterMap fun l =>
     match v.at? l, typeAtPath tc t v l with
-    | some (.handle o), some e => if tc.handle e then (tc.state e).map (o, ·) else none
+    | some (.handle o), some e => if tc.handle e then (tc.object e).map (o, ·) else none
     | _, _ => none
 
 /-- `typedHandles` of a value a place holds. A reference holds none. -/
-def Held.typedHandles {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Held → List (ObjId × Ty)
+def Held.typedHandles {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Held → List (ObjId × ObjKind × Ty)
   | .owned v => Kernel.typedHandles tc t v
   | _ => []
 
 /-- The typed handles of a call's arguments, each at its parameter's type. -/
 def handlesPassed (tc : TypeCells Ty) (prog : OwnProgram Ty) (f : Nat) (args : List (String × Held)) :
-    List (ObjId × Ty) :=
+    List (ObjId × ObjKind × Ty) :=
   ((paramTys prog f).zip args).flatMap fun (t, _, h) => h.typedHandles tc t
 
 /-- Object `o` exists before the entry starts, and `nodeOf` gives its state
@@ -4453,13 +4454,18 @@ type `t`. -/
 abbrev StartedAs {C P : Type} [Code C P] (c : C) (nodeOf : NodeMap P Ty) (o : ObjId) (t : Ty) : Prop :=
   ∃ i x, o = ([], i) ∧ (Code.entryStart (P := P) c).objects[i]? = some x ∧ nodeOf.object i = some t
 
+/-- Object `o` exists before the entry starts, is of kind `t.1`, and `nodeOf`
+gives its value type `t.2`. -/
+abbrev StartedOf {C P : Type} [Code C P] (c : C) (nodeOf : NodeMap P Ty) (o : ObjId) (t : ObjKind × Ty) : Prop :=
+  ∃ i x, o = ([], i) ∧ (Code.entryStart (P := P) c).objects[i]? = some x ∧ x.kind = t.1 ∧ nodeOf.object i = some t.2
+
 /-- What the implementation establishes as it calls the entry, as every
 caller does [PROG-3]: each binding of the entry's caller has a type and a
 value of it; each object is a shared one, the only kind of object the
 statements of this part speak of, with a state of its type and the walk of
 that type [STOR-3]; each handle the caller's bindings, the objects' states and
-the arguments hold names one of these objects, whose state has the type the
-handle's type names (`StartedAs`) [OWN-13]; the binding's name is none the
+the arguments hold names one of these objects, of the kind and the type the
+handle's type names (`StartedOf`) [OWN-13]; the binding's name is none the
 machine gives a binding of its own (`machineName`), which the implementation
 is free to choose, since no rule observes it; and the arguments meet what a
 call of the entry's function checks (`EntryArguments`). -/
@@ -4471,10 +4477,10 @@ structure EntryRealized {C P : Type} [Code C P] (c : C) (tc : TypeCells Ty) (pro
   objects : ∀ i x, (Code.entryStart c).objects[i]? = some x →
     x.kind = .shared ∧ ∃ t, nodeOf.object i = some t ∧ fitsTy tc t x.value = true ∧ x.walk = releaseWalk tc t
   heldByCaller : ∀ x t v, nodeOf.caller x = some t → (x, v) ∈ (Code.entryStart c).caller →
-    ∀ o u, (o, u) ∈ typedHandles tc t v → StartedAs c nodeOf o u
+    ∀ o u, (o, u) ∈ typedHandles tc t v → StartedOf c nodeOf o u
   heldByObjects : ∀ i t x, nodeOf.object i = some t → (Code.entryStart c).objects[i]? = some x →
-    ∀ o u, (o, u) ∈ typedHandles tc t x.value → StartedAs c nodeOf o u
-  heldByArgs : ∀ o u, (o, u) ∈ handlesPassed tc prog 0 (Code.entryStart c).args → StartedAs c nodeOf o u
+    ∀ o u, (o, u) ∈ typedHandles tc t x.value → StartedOf c nodeOf o u
+  heldByArgs : ∀ o u, (o, u) ∈ handlesPassed tc prog 0 (Code.entryStart c).args → StartedOf c nodeOf o u
   args : ∀ b, prog[0]? = some b → EntryArguments tc (Machine.start c).store
     (stackRootTy prog nodeOf [] (Machine.start c).store) b (Code.entryStart c).act (Code.entryStart c).args
 

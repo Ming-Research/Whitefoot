@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.CallKeeps
 import Whitefoot.OwnProofs.CallReturn
 import Whitefoot.OwnProofs.CallWrites
 
@@ -6,13 +7,15 @@ import Whitefoot.OwnProofs.CallWrites
 
 A call binds each reference it passes a second time, under the parameter's
 entry name (`entryName`), and a postcondition reads the reference there [MSR-3].
-What that binding selects, its range's base and the key sets it depends on lie
-in roots there before the call (`Ongoing.At.passed_old`). So the binding is
+What that binding selects, its range's base and what it depends on lie in roots
+there before the call or in frozen values (`Ongoing.At.passed_old`). A frozen
+value stays while the handle the reference records does, which no write of the
+call replaces (`Begun.frozen`) [SHARE-1]. So the binding is
 still valid in the machine in which the callee's last row has run, where
 
 * no place the call's written paths select lies strictly above a place the
   reference selects;
-* none lies at or above its range's base or a key set it depends on;
+* none lies at or above its range's base, or a key set or handle it depends on;
 * the callee makes no self-tail transfer, which binds the entry names again.
 
 `passed_valid` states it for one reference and for a range, an empty one
@@ -24,19 +27,22 @@ namespace Kernel
 namespace CallWrites
 
 open StateHeld
+open StrandLocal (EvApart Handled)
+open FrameStep (Edits get?_of_root get?_of_root?_none)
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 variable {R : Realized C P Ty} {m m₀ m₁ n : Machine P} {s : StrandId} {st st₀ : Strand P} {f g₀ : Frame P}
 
 /-- While the callee's own frame runs, what a reference it was passed selects,
-its range's base and its key sets lie in roots there before the call: no
-binding of the callee, no object the callee created, and no binding of another
+its range's base and what it depends on lie in frozen values or in roots there
+before the call: no binding of the callee, no object the callee created, and no binding of another
 strand. -/
 theorem Ongoing.At.passed_old {w : Ongoing R} (at' : w.At m) (reach : R.Reached m)
     (run : RunningFrame R.code R.env m w.call.strand st f) (here : f.act = w.call.act) {x : String} {v : Held}
     {ts : List Place} (root : m.store.root? (.binding w.call.act (entryName x)) = some v)
     (ht : v.targets = some ts) :
-    (∀ q ∈ ts, w.Old q.root) ∧ ∀ q ∈ v.support.places, w.Old q.root := by
+    (∀ q ∈ ts, q.root.isFrozen = true ∨ w.Old q.root) ∧
+      ∀ q ∈ v.support.places, q.root.isFrozen = true ∨ w.Old q.root := by
   obtain ⟨callers, stack⟩ := run.2.2.2.2.2
   obtain ⟨above, g, shape, act, _, _, holding⟩ := at'.parts run.2.2.1
   have order := StackOrder.activationOrder reach (List.mem_of_find?_eq_some run.2.2.1)
@@ -52,8 +58,10 @@ theorem Ongoing.At.passed_old {w : Ongoing R} (at' : w.At m) (reach : R.Reached 
     Option.getD_some, Bool.and_eq_true] at outside
   obtain ⟨k, _, last, _⟩ := ExitHistory.recordedAt reach _ v ts root ht
   have old : ∀ q : Place, ExitFacts.accessible f.act q.root → outsideAct f.act q = true →
-      (∀ o, q.root = .state o → ExitFacts.UsesState ts v.support o) → w.Old q.root := by
+      (∀ o, q.root = .state o → ExitFacts.UsesState ts v.support o) →
+      q.root.isFrozen = true ∨ w.Old q.root := by
     intro q may out used
+    refine (Bool.eq_false_or_eq_true q.root.isFrozen).imp id fun nf => ?_
     cases hr : q.root with
     | binding a y =>
       rw [hr] at may
@@ -72,7 +80,7 @@ theorem Ongoing.At.passed_old {w : Ongoing R} (at' : w.At m) (reach : R.Reached 
         (by rw [stack]; exact List.mem_cons_self) o named
       exact ⟨by rw [← holding opened]; exact held, opened⟩
     | constant c => exact True.intro
-    | frozen o => rw [hr] at may; exact may
+    | frozen o => rw [hr] at nf; cases nf
     | word o => rw [hr] at may; exact may
   refine ⟨fun q hq => old q (reachable.1 q hq) (List.all_eq_true.mp outside.1 q hq)
     fun o eq => .inl (.inl ⟨q, hq, eq⟩), fun q hq => old q (reachable.2 q hq)
@@ -130,6 +138,157 @@ theorem Ongoing.At.through {w : Ongoing R} {store : Store} {evs : List RowEvent}
   · obtain ⟨ev, mem, kind⟩ := rows e he
     exact atEnd.row reach (allAgree_of_agreeing returnAgrees R n reach) run res mem kind
 
+/-! ## The frozen values a reference names -/
+
+/-- The root of a frozen value the reference names. -/
+def FrozenNamed (v : Held) (r : Root) : Prop := r.isFrozen = true ∧ ∃ q ∈ v.named, q.root = r
+
+/-- A place a reference depends on, or its range's base, is one it names. -/
+theorem support_named {v : Held} {q : Place} (hq : q ∈ v.support.places) : ∃ y ∈ v.named, y.root = q.root := by
+  obtain ⟨y, hy, eq⟩ := CallKeeps.names_named (z := q.below [Layout.slots]) (.inr ⟨q, hq, rfl⟩)
+  exact ⟨y, hy, eq.symm⟩
+
+/-- An event apart from more roots is apart from fewer. -/
+theorem apart_sub {Z Z' : Root → Prop} {e : Event} (sub : ∀ r, Z' r → Z r) (apart : EvApart Z e) : EvApart Z' e :=
+  ⟨fun q ts b kind z => apart.1 q ts b kind (sub _ z), fun a kind ne z => apart.2.1 a kind ne (sub _ z),
+    fun rs kind x hx z => apart.2.2.1 rs kind x hx (sub _ z), fun o kind z => apart.2.2.2 o kind (sub _ z)⟩
+
+/-- A place that does not cover `q` replaces no proper ancestor of its slots. -/
+theorem spared_slots {c q : Place} (no : c.covers q = false) : RowKept.Protected c (q.below [Layout.slots]) := by
+  intro r hr lt he
+  rcases RowKept.cover_one hr with up | rfl
+  · rw [ov_covers_trans he up] at no
+    cases no
+  · exact Nat.lt_irrefl _ lt
+
+/-- A step leaves each frozen value a stored handle names, and records no event
+there. -/
+theorem step_calm (here : R.Reached m) {src : StepSource} (step : stepAt R.code R.env m src = some n)
+    (next : R.Reached n) : HandlesKept m.store n.store ∧
+      ∃ new : List Event, n.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Handled m.store) e := by
+  have run := allAgree_of_agreeing returnAgrees R m here
+  cases src with
+  | strand s =>
+    have byStep : stepBy R.code R.env m s = some n := step
+    obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit byStep
+    obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape taken
+    exact ⟨FrozenSteps.handles_by here run byStep,
+      FrozenFrames.step_events ⟨here, run.agree, found, byStep, run.share, run, next.2.2.2.2⟩⟩
+  | host s =>
+    exact ⟨FrozenSteps.handles_production here run step,
+      FrozenFrames.production_events here run (ExitHistory.recording here) step⟩
+  | terminate =>
+    obtain ⟨status, _, _, _, _, _, store, trace⟩ := stepAt_terminate step
+    refine ⟨.of_all fun _ => by rw [store], _, trace (ExitHistory.recording here), fun e he => ?_⟩
+    rw [List.mem_singleton.mp he]
+    refine ⟨?_, ?_, ?_, ?_⟩ <;> intros <;> contradiction
+
+/-- **A call keeps the frozen values a live reference names**, where no place
+the call writes covers a key set or handle the reference depends on: it stays
+live, each such value stays as it is, and no event names one [SHARE-1]. -/
+theorem frozen_through {w : Ongoing R} {v : Held}
+    (old : ∀ q ∈ v.selectors, q.root.isFrozen = false → w.Old q.root)
+    (support : ∀ c, w.chosen c → ∀ q ∈ v.selectors, c.covers q = false) (at' : w.At m)
+    (start : Reaches R.code R.env (Machine.start R.code) m)
+    (path : DirectPath R.code R.env w.call.strand w.call.depth m n) (reach : R.Reached n)
+    (goes : w.below = [] → n.ended = none) (live : selectorRootsLive m.store v = true) :
+    selectorRootsLive n.store v = true ∧
+      (∀ q ∈ v.named, q.root.isFrozen = true → n.store.root? q.root = m.store.root? q.root) ∧
+      ∃ new : List Event, n.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (FrozenNamed v) e := by
+  induction path with
+  | refl => exact ⟨live, fun _ _ _ => rfl, [], by simp, fun _ he => by cases he⟩
+  | step m m' n src step deep direct rest ih =>
+    have here : R.Reached m := reach.earlier start (CallScope.reaches_of_above (.step _ _ _ src step deep rest.above))
+    have next : R.Reached m' := reach.earlier (start.tail step) (CallScope.reaches_of_above rest.above)
+    have goes' : w.below = [] → m'.ended = none := fun empty => goes_before rest (goes empty)
+    have one : DirectPath R.code R.env w.call.strand w.call.depth m m' := .step _ _ _ src step deep direct (.refl _)
+    obtain ⟨handles, new, grows, calm⟩ := step_calm here step next
+    have handled : ∀ q ∈ v.named, q.root.isFrozen = true → Handled m.store q.root := by
+      intro q hq inside
+      cases eq : q.root with
+      | frozen o =>
+        obtain ⟨p, held⟩ := Anchors.object_held live hq eq
+        exact ⟨o, p, rfl, held⟩
+      | _ => rw [eq] at inside; cases inside
+    have same : ∀ q ∈ v.named, q.root.isFrozen = true → m'.store.root? q.root = m.store.root? q.root := by
+      intro q hq inside
+      obtain ⟨o, p, eq, held⟩ := handled q hq inside
+      rw [eq]
+      exact handles p o held
+    have slots : ∀ q ∈ v.selectors, q.root.isFrozen = false → m.store.get? q ≠ none →
+        Edits (fun p _ => RowKept.Protected p (q.below [Layout.slots])) q.root m.store m'.store := by
+      intro q hq nf some_
+      have there : Standing q.root m.store := by
+        intro act name eq
+        refine (FrameStep.inv_reaches here.2.2.1 (FrameStep.inv_start R.code)).bound act name ?_
+        rw [← eq]
+        cases held : m.store.root? q.root with
+        | some _ => rfl
+        | none => exact absurd (get?_of_root?_none held) some_
+      refine (at'.moves start one next goes' (old q hq nf) there).2.1.mono ?_
+      rintro p u ⟨c, hc, over⟩
+      exact CallKeeps.protected_under (spared_slots (support c hc q hq)) over
+    have still : selectorRootsLive m'.store v = true := by
+      refine Anchors.live_moved (fun q hq back => ?_) (fun q hq nf o get => ?_) (.of_handles handles) live
+      · by_cases inside : q.root.isFrozen = true
+        · rw [get?_of_root (same q (List.mem_append_right _ hq) inside)]
+          exact back
+        · exact CallKeeps.heads_kept (Q := fun h => selectorBacked h = true)
+            (fun _ _ same old => same.backed_eq.trans old)
+            (slots q hq (Bool.eq_false_iff.mpr inside) fun no => by rw [no] at back; cases back) back
+      · refine CallKeeps.heads_kept (Q := fun h => h = some (.owned (.handle o))) (fun _ _ same old => ?_)
+          (slots q hq nf fun no => by rw [no] at get; cases get) get
+        subst old
+        cases same
+        rfl
+    obtain ⟨last, kept, more, grows', calm'⟩ := ih (at'.steps start one next goes').1 (start.tail step) reach goes still
+    refine ⟨last, fun q hq inside => (kept q hq inside).trans (same q hq inside), new ++ more,
+      by rw [grows', grows]; simp, fun e he => ?_⟩
+    rcases List.mem_append.mp he with he | he
+    · refine apart_sub ?_ (calm e he)
+      rintro r ⟨inside, q, hq, rfl⟩
+      exact handled q hq inside
+    · exact calm' e he
+
+/-- A row leaves every frozen value and records no event there. -/
+theorem row_calm {store : Store} {evs : List RowEvent} {ctl : Control P} (reach : R.Reached n)
+    (res : R.result n st f = .ok store evs ctl) (s : StrandId) :
+    (∀ o, store.root? (.frozen o) = n.store.root? (.frozen o)) ∧
+      ∃ new : List Event, (n.afterRow s store evs).trace = n.trace ++ new.toArray ∧
+        ∀ e ∈ new, EvApart (fun r => r.isFrozen = true) e := by
+  have exec : execRow st.reach (Code.rowAt R.code f.point f.act) n.store [] = .ok store evs ctl := res
+  refine ⟨RowEdit.frozen_root (execRow_frozen exec), ?_⟩
+  have writes : ∀ a ∈ RowEvent.accesses evs, a.kind ≠ .read → ¬ a.place.root.isFrozen = true := by
+    intro a mem kind inside
+    have adm := row_admitted exec a mem kind
+    cases eq : a.place.root with
+    | frozen o => simp [Access.admitted, eq, kind] at adm
+    | _ => rw [eq] at inside; cases inside
+  obtain ⟨_, records⟩ := ExitSeparate.row_apart (Z := fun r => r.isFrozen = true) exec writes
+  obtain ⟨new, grows, made⟩ := ExitSeparate.afterRow_new n s store evs (ExitHistory.recording reach)
+  refine ⟨new, grows, fun e he => ?_⟩
+  obtain ⟨ev, mem, kind⟩ := made e he
+  have apart := records ev mem
+  cases ev with
+  | access a u =>
+    have kind : e.kind = .access a := kind
+    refine ⟨fun _ _ _ no => ?_, fun b is ne => ?_, fun _ no => ?_, fun _ no => ?_⟩
+    · rw [kind] at no; cases no
+    · rw [kind] at is
+      cases is
+      exact apart ne
+    · rw [kind] at no; cases no
+    · rw [kind] at no; cases no
+  | refBind r ts base =>
+    have kind : e.kind = .refBind r ts base := kind
+    refine ⟨fun _ _ _ is => ?_, fun _ no => ?_, fun _ no => ?_, fun _ no => ?_⟩
+    · rw [kind] at is
+      cases is
+      exact apart
+    · rw [kind] at no; cases no
+    · rw [kind] at no; cases no
+    · rw [kind] at no; cases no
+
 /-- An activation that has begun at `m₁` and runs its first row: one a call
 makes, or the one the program starts with. The machine's store is `before`
 with the arguments bound, and each reference among them is valid. -/
@@ -147,6 +306,41 @@ theorem Begun.root {w : Ongoing R} {before : Store} {args : List (String × Held
     {x : String} {v : Held} (mem : (x, v) ∈ args) : m₁.store.root? (.binding w.call.act x) = some v := by
   rw [h.stored]
   exact bindArgs_lookup _ _ _ h.distinct mem
+
+/-- Each reference among them is live. -/
+theorem Begun.live {w : Ongoing R} {before : Store} {args : List (String × Held)} (h : Begun w m₁ before args)
+    {x : String} {v : Held} {ts : List Place} (passed : (entryName x, v) ∈ args) (ht : v.targets = some ts) :
+    selectorRootsLive m₁.store v = true := by
+  obtain ⟨y, g, run, act⟩ := h.running
+  obtain ⟨callers, stack⟩ := run.2.2.2.2.2
+  exact FrozenFrames.argument_live h.reached (allAgree_of_agreeing returnAgrees R m₁ h.reached) run.2.1
+    (List.mem_of_find?_eq_some run.2.2.1) (g := g) (by rw [stack]; exact List.mem_cons_self)
+    (by rw [act]; exact h.root passed) ht
+
+/-- **The frozen values a reference the activation was passed names stay to its
+return**, and no event names one, where no place its written paths select covers
+a key set or handle the reference depends on. -/
+theorem Begun.frozen {w : Ongoing R} {before store : Store} {args : List (String × Held)} {evs : List RowEvent}
+    {ctl : Control P} (h : Begun w m₁ before args)
+    (path : DirectPath R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
+    (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs ctl)
+    {x : String} {v : Held} {ts : List Place} (passed : (entryName x, v) ∈ args) (ht : v.targets = some ts)
+    (support : ∀ c, w.chosen c → ∀ q ∈ v.support.places, c.covers q = false) :
+    (∀ q ∈ v.named, q.root.isFrozen = true → store.root? q.root = m₁.store.root? q.root) ∧
+      ∃ new : List Event, (n.afterRow w.call.strand store evs).trace = m₁.trace ++ new.toArray ∧
+        ∀ e ∈ new, EvApart (FrozenNamed v) e := by
+  obtain ⟨_, _, run₁, act⟩ := h.running
+  obtain ⟨_, places⟩ := h.under.passed_old h.reached run₁ act (h.root passed) ht
+  obtain ⟨_, kept, new, grows, calm⟩ := frozen_through
+    (fun q hq nf => (places q (List.mem_append_right _ hq)).resolve_left (by rw [nf]; decide))
+    (fun c hc q hq => support c hc q (List.mem_append_right _ hq)) h.under h.reached.2.2.1 path reach
+    (fun _ => run.2.1) (h.live passed ht)
+  obtain ⟨same, more, longer, quiet⟩ := row_calm reach res w.call.strand
+  refine ⟨fun q hq inside => Eq.trans ?_ (kept q hq inside), new ++ more, by rw [longer, grows]; simp, fun e he => ?_⟩
+  · cases eq : q.root with
+    | frozen o => exact same o
+    | _ => rw [eq] at inside; cases inside
+  · exact (List.mem_append.mp he).elim (calm e) fun he => apart_sub (fun _ inside => inside.1) (quiet e he)
 
 /-- **A reference an activation was passed is valid at its return.** The entry
 binding is the one the activation began with, once its last row has run, where
@@ -166,8 +360,15 @@ theorem Begun.kept {w : Ongoing R} {before store : Store} {args : List (String �
   obtain ⟨_, _, run₁, act⟩ := h.running
   obtain ⟨roots, places⟩ := h.under.passed_old h.reached run₁ act (h.root passed) ht
   obtain ⟨i, _, bound, _⟩ := ExitHistory.recordedAt h.reached _ v ts (h.root passed) ht
-  have through := Ongoing.valid_through (w := w) (.inr ⟨x, rfl⟩) roots places targets support events bound
-    (h.valid _ v ts passed ht) spared
+  obtain ⟨_, events', whole', calm⟩ := h.frozen path reach run res passed ht support
+  obtain rfl : events' = events := by
+    have eq := congrArg Array.toList (whole'.symm.trans whole)
+    simpa using eq
+  have through := Ongoing.valid_through (w := w) (F := FrozenNamed v) (.inr ⟨x, rfl⟩)
+    (fun q hq => (roots q hq).imp_left fun inside =>
+      ⟨inside, q, List.mem_append_left _ (List.mem_append_left _ (by rw [ht]; exact hq)), rfl⟩)
+    (fun q hq => (places q hq).imp_left fun inside => ⟨inside, support_named hq⟩) targets support events' bound
+    (h.valid _ v ts passed ht) spared calm
   rw [whole]
   exact ⟨⟨i, through.1⟩, through.2⟩
 

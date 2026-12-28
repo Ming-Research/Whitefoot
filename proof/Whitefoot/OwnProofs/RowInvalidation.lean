@@ -394,8 +394,11 @@ theorem binding_kept {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Hol
   by_cases opens : ∃ n q g, e = .atomicBegin n q g
   · obtain ⟨n, q, g, rfl⟩ := opens
     obtain ⟨rfl, rfl, only⟩ := begin_alone (d := d.toRowRun) events
-    rw [(begin_write d only x read).1]
-    exact fun eq => begin_binder_named only survives free (Root.binding.inj eq).2
+    obtain ⟨y, _, place, binds⟩ := (begin_write d only x read).1
+    rw [place]
+    intro eq
+    have name : y = h.name := (Root.binding.inj eq).2
+    exact free (name ▸ binds)
   · obtain ⟨y0, _, place, named⟩ := bound_access free atEvent facts nonread (bound_of_writes writes opens)
     rw [place]
     exact fun eq => named (Root.binding.inj eq).2

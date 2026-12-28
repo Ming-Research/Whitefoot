@@ -125,14 +125,10 @@ theorem argument_located (d : RowDone C P Ty) {entry resume : P} {bindings : Lis
         rw [p] at here
         cases here
       | ref => exact ⟨x, t, rfl⟩
-  obtain ⟨v, _, k, a', eq, actual', typed, arg, _⟩ := call.atParam bound param
+  obtain ⟨_, _, k, a', eq, actual', _, arg, _⟩ := call.atParam bound param
   obtain rfl : i = k := by omega
   obtain rfl : a = a' := Arg.ref.inj (Option.some.inj (actual.symm.trans actual'))
-  obtain ⟨G, u, prior, _, cut, good, shared, _⟩ := d.sharedBeforeLast last
-  obtain ⟨formed, _⟩ := call.argumentBefore (d := d) last callee body cut actual param typed arg
-  obtain ⟨nd, valid⟩ := (call.origin actual typed arg).ready good
-  obtain ⟨z, hz, _⟩ := arg.walk.concrete
-  obtain ⟨r, hr, _⟩ := RowComparison.operand (c := d.context) good shared nd valid (formed.trans hz)
+  obtain ⟨_, r, _, hr, _⟩ := arg.location
   exact ⟨r, hr⟩
 
 /-- No place the call writes at (`CallScope.CallWritten`) lies strictly above a
@@ -170,10 +166,10 @@ theorem passed_apart (d : RowDone C P Ty) {entry resume : P} {bindings : List (S
   obtain ⟨formed, _⟩ := call.argumentBefore (d := d) last callee body cut actual param typed arg
   obtain ⟨nd, valid⟩ := (call.origin actual typed arg).ready good
   obtain ⟨z, hz, _⟩ := arg.walk.concrete
-  obtain ⟨r, hr, right⟩ := RowComparison.operand (c := d.context) good shared nd valid (formed.trans hz)
-  have dr := RowComparison.argumentSuffix (c := d.context) good nd hr
+  have wf := RowBinding.boundary_ranges cut
+  obtain ⟨sibs, located⟩ := RowComparison.operand (c := d.context) good shared wf nd valid (formed.trans hz)
   have sel : ts = z.places ∧ v.base = z.base? := by
-    clear right hr formed
+    clear located sibs formed
     cases v with
     | owned => cases ht
     | ref => cases hz; cases ht; exact ⟨rfl, rfl⟩
@@ -201,8 +197,18 @@ theorem passed_apart (d : RowDone C P Ty) {entry resume : P} {bindings : List (S
     have same : w₀ = v := Option.some.inj (copy.symm.trans (bind.lookup passed))
     rw [same] at hc
     exact below_passed (fun r => whole _ passed r) ht hc
-  · obtain ⟨l, hl, y, hy, left⟩ := row.operand call good shared
-      (call.rowBefore (d := d) last callee body cut f k a' w₀ row) hc
+  · have plain := RowDone.calleeWriteUnfrozen (d := d) last callee body inRow cat row hc
+    cases side : z.inFrozen with
+    | true =>
+      -- What the callee writes lies in no frozen value.
+      have proper := RowComparison.noProper (RowComparison.beside_frozen plain sibs side)
+      exact ⟨fun q hq => proper.1 c (List.mem_singleton_self _) q (sel.1 ▸ hq),
+        fun b hb => proper.2 c (List.mem_singleton_self _) b (sel.2.symm.trans hb)⟩
+    | false =>
+    obtain ⟨r, hr, right⟩ := located side
+    have dr := RowComparison.argumentSuffix (c := d.context) good nd hr
+    obtain ⟨l, hl, y, hy, left⟩ := row.operand call good shared wf
+      (call.rowBefore (d := d) last callee body cut f k a' w₀ row) hc plain
     obtain ⟨nd', _⟩ := (call.origin row.actual typed₂ row.selection).ready good
     have dl := RowComparison.extendSuffix (RowComparison.argumentSuffix (c := d.context) good nd' hl) f.path.steps
     obtain ⟨extra, judged⟩ := read.judged k _ a written eq actual (l.extend (f.path.steps.map RowStep.toStepR))
@@ -262,13 +268,23 @@ theorem dest_apart (d : RowDone C P Ty) {entry resume : P} {bindings : List (Str
   obtain ⟨formed, _⟩ := call.argumentBefore (d := d) last callee body cut actual' param typed arg
   obtain ⟨nd, valid⟩ := (call.origin actual' typed arg).ready good
   obtain ⟨z, hz, _⟩ := arg.walk.concrete
-  obtain ⟨r, hr, right⟩ := RowComparison.operand (c := d.context) good shared nd valid (formed.trans hz)
+  obtain ⟨sibs, located⟩ := RowComparison.operand (c := d.context) good shared (RowBinding.boundary_ranges cut) nd valid
+    (formed.trans hz)
   have sel : ts = z.places := by
-    clear right hr formed
+    clear located sibs formed
     cases v with
     | owned => cases ht
     | ref => cases hz; cases ht; rfl
     | range => cases hz; cases ht; rfl
+  have plain : dest.root.isFrozen = false := d.pendingUnfrozen mem
+  cases side : z.inFrozen with
+  | true =>
+    intro q hq
+    refine ov_overlaps_of_root fun same => ?_
+    rw [same, ov_place_frozen sibs (sel ▸ hq), side] at plain
+    cases plain
+  | false =>
+  obtain ⟨r, hr, right⟩ := located side
   -- The row took the target's value, since the target is empty.
   obtain ⟨_, _, _, _, _, took⟩ :=
     CallAccess.target (r := d.toRowRun) (split_last last) cut alone selected matched
@@ -282,7 +298,7 @@ theorem dest_apart (d : RowDone C P Ty) {entry resume : P} {bindings : List (Str
     simp [nodeAt?, d.body, Realized.ins_of_stateAt d.body d.state, d.atNode, RowRun.context, ctxAt]
   have ready := updateReady (accepted_last_event d.reached.1.1 atNode last)
   obtain ⟨l, hl, s, inside, left⟩ := CallAccess.selectedTarget (d := d.toRowContext) (split_last last) cut good shared
-    ready alone selected matched
+    ready alone plain selected matched
   have consume : (true, p) ∈ (Ev.update p g actual ws').argPlaces d.context := by
     simp [Ev.argPlaces, take]
   have pass : (false, a) ∈ (Ev.update p g actual ws').argPlaces d.context :=
@@ -291,7 +307,7 @@ theorem dest_apart (d : RowDone C P Ty) {entry resume : P} {bindings : List (Str
   obtain ⟨pairs, _⟩ := lastCallChecks node (d.reached.comparedArguments d.body d.atNode d.state) last callee
   have sep := moveApart (c := d.context) pairs consume pass l hl r hr
   have clear := (RowComparison.compare facts left right).2.2 (by simp [overlapsLoc]; exact sep)
-  exact fun q hq => clear.1 dest inside q (sel ▸ hq)
+  exact fun q hq => ov_unfrozen plain (clear.1 dest inside q (sel ▸ hq))
 
 variable {R : Realized C P Ty} {m₀ m₁ n : Machine P} {s : StrandId} {st st₀ : Strand P} {f g₀ : Frame P}
 

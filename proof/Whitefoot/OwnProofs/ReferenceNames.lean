@@ -33,6 +33,14 @@ open ExitHistory
 def MayHoldRef {Ty : Type} (b : Body Ty) (x : String) : Prop :=
   (∃ t, b.decl? x = some (t, .ref)) ∨ ∃ p ∈ b.params, x = entryName p.1
 
+/-- The names an activation of `b` reads a reference under: a reference
+variable's, or an entry copy's of any name a path may be rooted at. -/
+def ReadUnder {Ty : Type} (b : Body Ty) (x : String) : Prop :=
+  (∃ t, b.decl? x = some (t, .ref)) ∨ ∃ y, x = entryName y
+
+theorem MayHoldRef.read {Ty : Type} {b : Body Ty} {x : String} (h : MayHoldRef b x) : ReadUnder b x :=
+  h.imp id fun ⟨p, _, eq⟩ => ⟨p.1, eq⟩
+
 /-- Every reference the activation holds is under such a name. -/
 def Names {Ty : Type} (u : Store) (act : ActId) (b : Body Ty) : Prop :=
   ∀ x r, RootPoints u act x r → MayHoldRef b x

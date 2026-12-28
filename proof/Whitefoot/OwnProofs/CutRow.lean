@@ -292,7 +292,7 @@ theorem start_clean : Clean d d.m.store := by
         exfalso
         have user := Creation.declared_name (names_formed (d := d)) body decl
         rcases WaitingWrites.reference_name d.reached d.running (rest := below) ⟨above, frames.symm⟩ point body root
-            targets with ⟨t', ref⟩ | ⟨y, rfl⟩
+            targets with ⟨t', ref⟩ | ⟨y, _, rfl⟩
         · rw [decl] at ref
           cases ref
         · rw [Creation.entry_machine] at user

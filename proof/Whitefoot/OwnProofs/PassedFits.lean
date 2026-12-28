@@ -193,7 +193,8 @@ omit [Code C P] in
 reference whose parameter its row writes. -/
 theorem Checked.written_apart {w : Ongoing R} {before : Store} {args : List (String × Held)} {rt : Root → Option Ty}
     (h : Checked w before args rt) {y : String} {u : Held} {us : List Place} (passed : (entryName y, u) ∈ args)
-    (hu : u.targets = some us) (writes : w.body.writesParam y = true) :
+    (hu : u.targets = some us) (writes : w.body.writesParam y = true)
+    (plain : ∀ c, w.chosen c → c.root.isFrozen = false) :
     ∀ c, w.chosen c → ∀ q ∈ us, Protected c q := by
   intro c chosen q hq
   obtain ⟨f, inRow, cat, v, copied, hc⟩ := h.writes c chosen
@@ -212,7 +213,7 @@ theorem Checked.written_apart {w : Ongoing R} {before : Store} {args : List (Str
     simp only [ne, Bool.false_or] at two
     have three := List.all_eq_true.mp two c (by rw [h.bind.lookup copied]; exact hc)
     rw [eq.1, h.bind.lookup passed] at three
-    exact rowApartFrom_protected three (ov_covers_refl c) (by rw [hu]; exact hq)
+    exact rowApartFrom_protected three (ov_covers_refl c) (plain c chosen) (by rw [hu]; exact hq)
 
 /-- The callee's last row leaves what each reference its row reaches selects of
 its parameter's type. -/
@@ -276,6 +277,27 @@ theorem Begun.point {w : Ongoing R} {before store : Store} {args : List (String 
   obtain ⟨_, rfl⟩ := (front_order shape order).2.2.2 (ours.trans act.symm)
   exact here
 
+/-- What the activation may write lies in no frozen value. -/
+theorem Begun.plain {w : Ongoing R} {before : Store} {args : List (String × Held)} {rt : Root → Option Ty}
+    (h : Begun w m₁ before args) (checked : Checked w before args rt) : ∀ c, w.chosen c → c.root.isFrozen = false := by
+  intro c chosen
+  obtain ⟨e, inRow, cat, v, copied, hc⟩ := checked.writes c chosen
+  obtain ⟨y, g, run, act⟩ := h.running
+  obtain ⟨callers, stack⟩ := run.2.2.2.2.2
+  have found := run.2.2.1
+  obtain ⟨above, g', shape, act', point, _⟩ := h.under.parts found
+  have order := StackOrder.activationOrder h.reached (List.mem_of_find?_eq_some found)
+  have below := h.reached.stack run.2.1 found
+  have all := (allAgree_of_agreeing returnAgrees R m₁ h.reached).agree.2 run.2.1 _ y found
+  rw [stack] at shape order below
+  rw [run.2.2.2.1, stack] at all
+  obtain ⟨_, eq⟩ := (front_order shape order).2.2.2 (act.trans act'.symm)
+  subst eq
+  obtain ⟨j, point⟩ := point
+  refine writesNotFrozen callers y.awaited _ _ all.2 below _ j w.body point h.under.body c ?_
+  rw [act]
+  exact WriteSource.entry_place inRow cat (by rw [h.root copied]; exact hc)
+
 /-- **What a reference an activation was passed selects is of its parameter's
 type**, as the activation begins and once its last row has run. -/
 theorem Begun.fits {w : Ongoing R} {before store : Store} {args : List (String × Held)} {rt : Root → Option Ty}
@@ -284,7 +306,8 @@ theorem Begun.fits {w : Ongoing R} {before store : Store} {args : List (String �
     (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs (.ret out))
     (ours : f.act = w.call.act) {x : String} {t : Ty} {v : Held} {ts : List Place}
     (param : (x, t, BindMode.ref) ∈ w.body.params) (passed : (entryName x, v) ∈ args) (ht : v.targets = some ts)
-    (targets : ∀ c, w.chosen c → ∀ q ∈ ts, machineRel.properPrefix c q = false) :
+    (targets : ∀ c, w.chosen c → ∀ q ∈ ts, machineRel.properPrefix c q = false)
+    (support : ∀ c, w.chosen c → ∀ q ∈ v.support.places, c.covers q = false) :
     selFitsExcept R.tc before [] t v.sel? = true ∧ selFitsExcept R.tc store [] t v.sel? = true := by
   -- What an argument is as its entry copy is what it is as its parameter.
   have both : ∀ {y T}, (y, T, BindMode.ref) ∈ w.body.params → ∀ {u}, (entryName y, u) ∈ args → (y, u) ∈ args := by
@@ -333,7 +356,16 @@ theorem Begun.fits {w : Ongoing R} {before store : Store} {args : List (String �
     · obtain ⟨c, eq⟩ := constant
       exact FitEdit.fit_of_same (FrameStep.get?_of_root (by rw [eq]; exact consts c)) fit
     have fixed : ∀ c, q.root ≠ .constant c := fun c eq => constant ⟨c, eq⟩
-    have older := old q hq
+    by_cases inside : q.root.isFrozen = true
+    · have kept := (h.frozen path reach run res passed ht support).1 q
+        (List.mem_append_left _ (List.mem_append_left _ (by rw [ht]; exact hq))) inside
+      refine FitEdit.fit_of_same (FrameStep.get?_of_root (kept.trans ?_)) fit
+      rw [h.stored]
+      refine bindArgs_other _ _ _ _ fun z eq => ?_
+      rw [eq] at inside
+      cases inside
+    have older := (old q hq).resolve_left inside
+    have nf : q.root.isFrozen = false := Bool.eq_false_iff.mpr inside
     obtain ⟨value, there⟩ := EntriesTyped.occupied fit
     have same : m₁.store.root? q.root = before.root? q.root := by
       rw [h.stored]
@@ -383,15 +415,15 @@ theorem Begun.fits {w : Ongoing R} {before store : Store} {args : List (String �
           rw [h.root copied]
           exact hz
       · obtain ⟨y, _, u, us, _, writes, copy, hu, hz⟩ := parts z hz
-        exact fun c hc => checked.written_apart copy hu writes c hc z hz
+        exact fun c hc => checked.written_apart copy hu writes (h.plain checked) c hc z hz
       · obtain ⟨y, T, u, us, mem, writes, copy, hu, hz⟩ := parts z hz
         have direct := both mem copy
         exact hole_typed (checked.values.reference y T mem u direct).1
           (fun p ks eq => checked.values.parts y T mem writes p ks (by rw [← eq]; exact direct))
           (ends y T mem writes u copy) (by rw [hu]; exact hz)
     rcases kind with typed | word
-    · exact WritesUnder.fits_after law fixed whole' holes rfl spared typed fit holds
-    · exact WritesUnder.word_after law fixed whole' holes rfl spared word fit
+    · exact WritesUnder.fits_after law fixed nf whole' holes rfl spared typed fit holds
+    · exact WritesUnder.word_after law fixed nf whole' holes rfl spared word fit
   cases v with
   | owned => cases ht
   | ref q ks =>
@@ -429,7 +461,8 @@ theorem Begun.returned {w : Ongoing R} {before store : Store} {args : List (Stri
   refine ⟨?_, fun q ks eq => ?_⟩
   · rw [ours]
     exact (h.kept path reach run res two ht (fun c hc => (clear c hc).1) fun c hc => (clear c hc).2).2
-  obtain ⟨first, last⟩ := h.fits checked path reach run res ours param two ht fun c hc => (clear c hc).1
+  obtain ⟨first, last⟩ := h.fits checked path reach run res ours param two ht (fun c hc => (clear c hc).1)
+    fun c hc => (clear c hc).2
   obtain ⟨y₁, g₁, run₁, act₁⟩ := h.running
   have older := (h.under.passed_old h.reached run₁ act₁ (h.root two) ht).1
   subst eq
@@ -442,7 +475,7 @@ theorem Begun.returned {w : Ongoing R} {before store : Store} {args : List (Stri
     refine bindArgs_other _ _ _ _ fun z eq => ?_
     have old := older q (List.mem_singleton_self q)
     rw [eq] at old
-    exact Ongoing.young (w := w) (a := w.call.act) (x := z) (Nat.le_refl _) old
+    exact Ongoing.young (w := w) (a := w.call.act) (x := z) (Nat.le_refl _) (old.resolve_left (by decide))
   rw [FrameStep.get?_of_root same, there, after]
   exact ⟨rfl, rfl⟩
 

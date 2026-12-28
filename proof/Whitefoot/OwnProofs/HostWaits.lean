@@ -461,6 +461,9 @@ theorem production_agrees (reach : R.Reached m) (run : R.AgreedRun m) {s : Stran
     obtain ⟨new, after, apart⟩ := quiet.events
     rw [← frames]
     exact ExitOthers.stackAgrees_kept (src := .host s) stateRootsHeld reach live (fun h => nomatch h) step before found rfl
+      (FrozenFrames.still_of reach run live before (OtherStrands.same_of_quiet reach.2.2.1 step quiet).root
+        (FrozenSteps.handles_production reach run step)
+        (FrozenFrames.production_events reach run (ExitHistory.recording reach) step))
       (OtherStrands.same_of_quiet reach.2.2.1 step quiet) ranges ((quiet.ranges ranges).trans ranges.symm)
       ⟨new, [], by rw [after]; simp, fun e he => (apart e he).1, fun _ h => by cases h⟩ old
 
@@ -474,7 +477,8 @@ theorem production_shares (reach : R.Reached m) (run : R.AgreedRun m) {s : Stran
   intro g hg
   have ranges : rangesWellFormed m.store = true := ranges_at live run.agree before hg
   exact others_keep_at reach (src := .host s) (fun h => nomatch h) step live run.agree run.share before found rfl (quiet.ranges ranges)
-    (OtherStrands.same_of_quiet reach.2.2.1 step quiet).root g hg
+    (OtherStrands.same_of_quiet reach.2.2.1 step quiet).root
+    (FrozenFrames.kept_of reach run live (FrozenSteps.handles_production reach run step) t o before) g hg
 
 theorem production_fits (reach : R.Reached m) (run : R.AgreedRun m) {s : StrandId}
     (step : stepAt R.code R.env m (.host s) = some m') : OpenStates.FitsAs R (R.StateNamed m) m' := by
@@ -557,7 +561,7 @@ theorem resume_shares {s : StrandId} (from_ : R.StepFrom m s x m') (owes : x.pen
   have id : x.id = s := ExitOthers.strand_id from_.2.2.1
   have found := own_strand from_ strands id
   refine allShare_step from_ strands id (by rw [store]; exact level.rests.ranges) (fun t o ne ho busy r reads => ?_)
-    fun g hg => ?_
+    (fun t o _ ho g hg => FrozenFrames.step_kept from_ t o ho g hg) fun g hg => ?_
   · exact (OtherStrands.same_of_quiet (src := .strand s) from_.1.2.2.1 from_.2.2.2.1
       (OtherStrands.step_quiet from_ owes ne ho busy)).root r reads
   · exact (level.arrives stands from_.1 (src := .strand s) (fun h => nomatch h) from_.2.2.2.1 from_.2.2.1 found rfl

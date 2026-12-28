@@ -60,7 +60,6 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m'
   {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store}
   {evs : List RowEvent} {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {d : Place} {n : P}
 
-omit [DecidableEq Ty] in
 /-- The next object a strand creates is not recorded. -/
 theorem unmade_next (reach : R.Reached m) (o : StrandId) : m.obj? (o, (m.counts o).creations) = none := by
   cases found : m.obj? (o, (m.counts o).creations) with
@@ -357,7 +356,7 @@ theorem after_state {o : ObjId} (hfrom : R.StepFrom m s st m')
           StackOrder.targetsAfterRow reach run hres hr ht⟩
     · rw [rowStore]
       exact holds g hg
-    · refine ⟨_, [], ?_, state_apart (new_unread fresh s) s a, by simp⟩
+    · refine ⟨_, [], ?_, state_apart (k := k) (new_unread fresh s) s a, by simp⟩
       rw [appended]
       simp
   · intro g hg above habove
@@ -433,7 +432,7 @@ theorem running_state {o : ObjId} {fn j : Nat} {b : Body Ty} {node : Node Ty} {i
   rw [types]
   refine frameAgrees_named write.same kept ?_ ⟨_, appended, state_apart (new_unhandled reach run hres unmade) s a⟩
     write.unique write.uniqueAfter write.walk (fun _ => id) (write.rangesAfter.trans write.ranges.symm) ?_ ?_
-    ⟨_, [], by rw [appended]; simp, state_apart (new_unread fresh s) s a, by simp⟩ (.inl rfl) old
+    ⟨_, [], by rw [appended]; simp, state_apart (k := k) (new_unread fresh s) s a, by simp⟩ (.inl rfl) old
   · intro g hg valid held root inside
     have reads := (SharesKept.holder_of_frame shared hg valid).kept (rt' := R.rootTy st.frames store) (fun _ => rfl)
       (paths g hg) write.ranges (.of_same (bindings f top)) kept (fun r nf points => ?_) fun _ _ _ => rfl

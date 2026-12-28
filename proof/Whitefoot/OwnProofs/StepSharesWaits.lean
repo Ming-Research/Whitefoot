@@ -313,9 +313,9 @@ theorem _root_.Kernel.atomicBeginStepShares : AtomicBeginStepShares := by
       (begin_unheld reach run hfr at'.point at'.body at'.atNode at'.state only member valid)
       (shared.2.1 h member valid)⟩) after.apart
     rcases witness_of_shared shared.1 member valid with ⟨v, hv, inside, ref⟩ | ⟨w, hw⟩
-    · exact .inl ⟨v, (roots _ fun eq =>
+    · exact .inl ⟨v, (roots _ fun y begun eq =>
         begin_unheld reach run hfr at'.point at'.body at'.atNode at'.state only member valid
-          (Root.binding.inj eq).2).trans hv, inside, ref⟩
+          (by rw [(Root.binding.inj eq).2]; exact begun)).trans hv, inside, ref⟩
     apply Or.inr
     obtain ⟨resolved, suffix⟩ := paths h member w.loc hw.1.2.2.1
     refine ⟨w, witness_moved hw (RowEdit.known_outside hw.1 fun _ => rfl) resolved suffix ranges ?_ ?_ roots

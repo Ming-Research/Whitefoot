@@ -40,20 +40,30 @@ structure Reads (Z : Root → Prop) (store store' : Store) (frames : List (Frame
   own : ∀ g ∈ frames, ∀ n, Z (.binding g.act n)
   named : ∀ g ∈ frames, ∀ n, NamedIn Z store g.act n
   ranges : rangesWellFormed store' = rangesWellFormed store
+  kept : ∀ g ∈ frames, FrozenBindings.FrozenKept store store' g.act
 
 variable {C Ty : Type} [DecidableEq Ty] {R : Realized C P Ty} {x y : Machine P}
 
 theorem Reads.agrees (h : Reads Z store store' frames) {g : Frame P} (mem : g ∈ frames) {tc : TypeCells Ty}
     {val : Valuation} {trace : History} {rt : Root → Option Ty} {b : Body Ty} {holes releasing : List Place}
     {a : AState Ty} {waiting : List (String × Place)}
+    (lands : ∀ z ∈ a.holders, z.invalid = none → ∀ held, store.root? (.binding g.act z.name) = some held →
+      held.intoFrozen = true →
+      ∃ l ∈ z.targets, locHolds tc val store' g.act l (held.targets.getD []) held.base = true)
     (old : frameAgrees tc val store trace rt b g.act holes releasing a waiting = true) :
     frameAgrees tc val store' trace rt b g.act holes releasing a waiting = true :=
-  frameAgrees_local h.same h.distinct h.distinct' (h.own g mem) (fun _ _ _ _ => h.named g mem _)
-    (fun _ _ _ _ => h.named g mem _) (fun z _ _ => h.named g mem z.name) h.ranges
+  frameAgrees_local h.same (h.kept g mem).1 h.distinct h.distinct' (h.own g mem) (fun _ _ _ _ => h.named g mem _)
+    (fun z _ _ => h.named g mem z.name) h.ranges
     (fun z hz valid held ts root targets hit => by
-      obtain ⟨l, hl, here⟩ := List.any_eq_true.mp hit
-      exact List.any_eq_true.mpr ⟨l, hl, hloc_of_same h.walk h.same (h.own g mem) (fun z _ _ => h.named g mem z.name)
-        (fun _ _ _ => sorry) z hz valid held ts root targets l hl here⟩)
+      cases into : held.intoFrozen with
+      | false =>
+        obtain ⟨l, hl, here⟩ := List.any_eq_true.mp hit
+        exact List.any_eq_true.mpr
+          ⟨l, hl, hloc_of_same h.walk h.same (h.own g mem) root targets (h.named g mem z.name held root) into l here⟩
+      | true =>
+        obtain ⟨l, hl, here⟩ := lands z hz valid held root into
+        rw [targets] at here
+        exact List.any_eq_true.mpr ⟨l, hl, here⟩)
     (fun _ _ _ _ _ _ _ valid => valid) old
 
 omit [DecidableEq Ty] in
@@ -63,13 +73,15 @@ theorem Reads.types (h : Reads Z store store' frames) : R.rootTy frames store' =
 
 theorem Reads.suspended (h : Reads Z x.store y.store frames) (trace : y.trace = x.trace)
     (val : ∀ g, R.val y g = R.val x g) (sub : ∀ g ∈ callers, g ∈ frames)
-    (dests : ∀ g ∈ frames, ∀ p ∈ g.dests, Z p.root) {f : Frame P} (mem : f ∈ frames) {holes : List Place}
+    (dests : ∀ g ∈ frames, ∀ p ∈ g.dests, Z p.root)
+    (lands : ∀ g ∈ callers, SharesKept.FrozenLands R (R.val x g) x.store y.store g)
+    {f : Frame P} (mem : f ∈ frames) {holes : List Place}
     (old : R.SuspendedAgree x frames holes f callers) : R.SuspendedAgree y frames holes f callers := by
   refine suspendedAgree_local (R := R) (older := callers) sub ?_ ?_ ?_ callers holes f mem (fun _ hg => hg) old
   · rintro g hg hs rel ⟨fn, j, b, a, hn, hb, ha, agree⟩
     refine ⟨fn, j, b, a, hn, hb, ha, ?_⟩
     rw [val g, trace, h.types (R := R)]
-    exact h.agrees (sub g hg) agree
+    exact h.agrees (sub g hg) (lands g hg fn j b a hn hb ha) agree
   · intro g hg above ha
     exact waitsHeldAt_local (R := R) h.same (h.own g (sub g hg)) (h.own above ha)
   · rintro g hg above ha rest hs more ⟨⟨fn, j, b, a, hn, hb, hst, free⟩, ready, distinct⟩
@@ -425,7 +437,8 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     rw [ids g hg]
     exact apart
   have reads : Reads (Elsewhere (child d)) d.store m'.store d.st.frames := by
-    refine ⟨?_, clean.1, ?_, ?_, fun g hg _ => apart_frames g hg, ?_, ranged.trans ranges.symm⟩
+    refine ⟨?_, clean.1, ?_, ?_, fun g hg _ => apart_frames g hg, ?_, ranged.trans ranges.symm,
+      fun g hg => FrozenFrames.control_kept h d.running frames d.ran hg⟩
     · rw [store]
       constructor
       · intro r hr
@@ -458,10 +471,40 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
   have top : d.f ∈ d.st.frames := by
     rw [frames]
     exact List.mem_cons_self
+  -- its references into frozen values lead where they did
+  obtain ⟨fn', j', b', node', a', out', at'⟩ := SharesKept.at_of d.reached d.running d.ran
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (at'.point.symm.trans d.point))
+  obtain rfl := Option.some.inj (at'.body.symm.trans d.body)
+  obtain rfl := Option.some.inj (at'.left.symm.trans d.out)
+  have ends : ∀ o hd n, d.ctl ≠ .atomicBegin o hd n := fun _ _ _ eq => by rw [ctl] at eq; cases eq
+  have done := SharesKept.after_row d.reached d.history d.running frames d.ran at' (at'.unbegun ends)
+  have refs : ∀ g ∈ d.st.frames, SharesKept.RefsKept d.store m'.store g.act := fun g hg =>
+    .of_same fun n => reads.same.root _ (reads.own g hg n)
+  have outside : ∀ g ∈ d.st.frames, ∀ x r, ExitHistory.RootPoints d.store g.act x r →
+      m'.store.root? r = d.store.root? r := by
+    rintro g hg x r ⟨held, ts, root, targets, sel⟩
+    exact reads.same.root _ (SharesKept.of_points (rootsOf_of_heldIn (reads.named g hg _ held root) targets) sel)
+  have lands : ∀ g ∈ callers, SharesKept.FrozenLands d.R (d.R.val d.m g) d.store m'.store g := by
+    intro g hg
+    have mem : g ∈ d.st.frames := by
+      rw [frames]
+      exact List.mem_cons_of_mem _ hg
+    refine SharesKept.Keeps.lands (frames := d.st.frames) (frames' := d.st.frames) d.reached done.ranges (refs g mem)
+      (reads.kept g mem) (fun r _ named => ?_) (fun r _ _ => congrFun (reads.types (R := d.R)) r) (done.keeps g hg)
+    obtain ⟨x, held, ts, root, targets, sel, _⟩ := named
+    exact outside g mem x r ⟨held, ts, root, targets, sel⟩
   have left : frameAgrees d.R.tc (d.R.val d.m d.f) m'.store m'.trace (d.R.rootTy d.st.frames m'.store) d.b d.f.act
       [] [] d.output = true := by
     rw [reads.types (R := d.R)]
-    exact reads.agrees top (ConsumeKeeps.frameAgrees_inert (fun _ hq => hq) events after)
+    refine reads.agrees top ?_ (ConsumeKeeps.frameAgrees_inert (fun _ hq => hq) events after)
+    intro z hz valid held root inside
+    obtain ⟨G, shared⟩ := done.frame (at'.no_begin ends)
+    have paths := SharesKept.output_paths
+      (SharesKept.contextOf d.reached d.history d.running frames d.ran at') at'.output
+    have moved := (SharesKept.holder_of_frame shared hz valid).kept (rt' := d.R.rootTy d.st.frames d.store)
+      (fun _ => rfl) (paths z hz) done.ranges (refs _ top) (reads.kept _ top) (fun r _ points => outside _ top _ r points)
+      fun _ _ _ => rfl
+    exact moved.lands (fun _ => rfl) ((reads.same.root _ (reads.own _ top z.name)).trans root) inside
   refine ⟨allAgree_of_others others h found (fun _ => ?_) (fun live' t x old now => ?_), left_with d left⟩
   · -- the starting strand
     rw [Strand.awaited_run (xmode.trans d.running.2.2.2.2.1), xpend, pend]
@@ -473,11 +516,15 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
         rw [Machine.afterRow_store]
         exact reads
       refine Reads.suspended (R := d.R.valuedAt d.m)
-        (x := ({ rowMachine d with trace := m'.trace } : Machine P)) (y := m') reads' rfl (fun _ => rfl) ?_ dests top
+        (x := ({ rowMachine d with trace := m'.trace } : Machine P)) (y := m') reads' rfl (fun _ => rfl) ?_ dests ?_ top
         between
-      intro g hg
-      rw [frames]
-      exact List.mem_cons_of_mem _ hg
+      · intro g hg
+        rw [frames]
+        exact List.mem_cons_of_mem _ hg
+      · intro g hg
+        show SharesKept.FrozenLands d.R (d.R.val d.m g) (rowMachine d).store m'.store g
+        rw [Machine.afterRow_store]
+        exact lands g hg
   · -- the new strand
     rw [only t x old now, Strand.awaited_run smode, spend, sframes]
     refine ⟨?_, by simp [Realized.SuspendedAgree]⟩

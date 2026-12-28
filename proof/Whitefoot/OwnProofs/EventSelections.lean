@@ -304,12 +304,14 @@ theorem declared (I : Inside d pre post e) {p : RPlace Ty}
   (RowEdit.fresh_closed agree (fun _ start => (begins I root valid refs start).sibs)
     (by rw [← ov_place_frozen (fresh_side I root valid refs fresh hW).1 hW]; exact nf) fresh).1
 
-/-- What a place reaches at the boundary, one of its locations selects there. -/
+/-- What a place reaches at the boundary, where a place it selects has a declared
+type and so is of no frozen value, one of its locations selects there. -/
 theorem Reaches.chosen {I : Inside d pre post e} {G : TargetMap}
     (entry : targetsShared d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store) d.b d.f.act G
       d.input = true) {p : RPlace Ty}
     (valid : ∀ x, holderOf d.context p = some x → FirstEvent.Valid (d.after pre).holders x) {x : Sel}
-    (reach : Reaches I p x) : Chosen I G p x := by
+    (reach : Reaches I p x) {W : Place} (hW : W ∈ x.places)
+    (typed : (d.R.rootTy d.st.frames I.s₁ W.root).isSome = true) : Chosen I G p x := by
   obtain ⟨plain, z, start, walk⟩ := reach
   have sibs := start.sibs
   have good : Joins.Good (fun _ => True) (d.after pre) := by
@@ -323,16 +325,6 @@ theorem Reaches.chosen {I : Inside d pre post e} {G : TargetMap}
     have inside := (walk_side sibs plain walk hW).mpr (.inr inside)
     rw [nf] at inside
     cases inside
-  have walk : stepsFrom d.R.tc (d.R.val d.m d.f) I.S.store z (writtenSteps d.context p).2 = some x := by
-    unfold stepsFrom at walk ⊢
-    have stays : .content ∉ (writtenSteps d.context p).2 := fun mem => by
-      have inside := (walk_side sibs plain walk hW).mpr (.inl mem)
-      rw [nf] at inside
-      cases inside
-    have under := RowOperands.fold_under _ _ _ (sibs_under sibs) plain stays walk
-    refine RowOperands.fold_congr _ _ _ plain walk (fun _ at_ => absurd (List.mem_of_getElem? at_) stays) ?_
-    rw [RowOperands.under_anchor under, ← RowOperands.under_places under hW]
-    exact (I.S.typed_same typed).symm
   unfold Chosen
   rcases start with ⟨r, held, through, root, sel⟩ | ⟨none_, R, rfl, hR⟩
   · refine ⟨?_, fun y eq => ?_⟩
@@ -340,14 +332,11 @@ theorem Reaches.chosen {I : Inside d pre post e} {G : TargetMap}
       have name : h.name = r := by simpa using List.find?_some found
       subst name
       have mem := List.mem_of_find?_eq_some found
-      obtain ⟨ref, at_, steps, shape⟩ := RowOperands.holder_some through
-      obtain ⟨t, decl⟩ := RowOperands.isRef_decl ref
-      have user : machineName h.name = false := RowOperands.decl_not_machine I.S.row.toRowRun decl
-      rcases RowShares.rowBoundaryWitnesses C P Ty I.S.row G entry pre I.S.store I.S.events
+      obtain ⟨_, at_, steps, shape⟩ := RowOperands.holder_some through
+      rcases RowShares.rowBoundaryWitnesses C P Ty I.S.row G entry pre I.s₁ I.acc₁
         I.S.row.finalBoundary h (by rw [I.S.state]; exact mem) live with ⟨held', stored, inside, _⟩ | ⟨w, hw⟩
       · -- the reference starts outside every frozen value
-        have here : I.s₁.root? (.binding d.f.act h.name) = some held' :=
-          (I.S.kept.stores.root _ (CutRow.Standing.named_lasting d user)).symm.trans stored
+        have here : I.s₁.root? (.binding d.f.act h.name) = some held' := stored
         obtain rfl := Option.some.inj (here.symm.trans root)
         have bad : (RowOperands.anchor z).root.isFrozen = true := by
           cases held' <;> simp only [Held.sel?, Option.some.injEq, reduceCtorEq] at sel
@@ -357,8 +346,7 @@ theorem Reaches.chosen {I : Inside d pre post e} {G : TargetMap}
         rw [started] at bad
         cases bad
       obtain ⟨old, ks, stored, oldSel, selected, _⟩ := RowShares.holder_selected good mem hw
-      have here : I.s₁.root? (.binding d.f.act h.name) = some (old.capture ks) :=
-        (I.S.kept.stores.root _ (CutRow.Standing.named_lasting d user)).symm.trans stored
+      have here : I.s₁.root? (.binding d.f.act h.name) = some (old.capture ks) := stored
       obtain rfl := Option.some.inj (here.symm.trans root)
       obtain rfl := Option.some.inj (oldSel.symm.trans sel)
       refine ⟨w.loc.extend (writtenSteps d.context p).2, ?_, selected.extend plain walk⟩
@@ -382,8 +370,8 @@ theorem Reaches.chosen {I : Inside d pre post e} {G : TargetMap}
     exact walk
 
 /-- The type at the address of a write or a consumption of a place itself. -/
-theorem access_address {p : RPlace Ty} (nonread : acc.kind ≠ .read) (nf : acc.place.root.isFrozen = false) (nm : ∀ i, p.steps.getLast? ≠ some (.measure i)) {t : Ty}
-    (ty : d.b.placeTy d.R.tc p = some t) {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {key : Option KeyRead}
+theorem access_address {p : RPlace Ty} (nonread : acc.kind ≠ .read) (nf : acc.place.root.isFrozen = false)
+    (nm : ∀ i, p.steps.getLast? ≠ some (.measure i)) {t : Ty} (ty : d.b.placeTy d.R.tc p = some t) {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {key : Option KeyRead}
     (held : accessHeld d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act d.events
       acc ⟨kind, locs, mark, some p, key⟩ = true) :
     RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) acc.place = some t := by

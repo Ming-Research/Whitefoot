@@ -823,8 +823,6 @@ theorem waiting_off {m : Machine P} (reach : R.Reached m) (run : R.AgreedRun m) 
     exact StackOrder.Plain.production .refl step fun y k d w n found eq =>
       (HostCalls.supplied_waiting here.1 here.2.2.1 (List.mem_of_find?_eq_some found) eq).1
 
-/-- Writes of values at places strand `st` reads, which cover no key set its
-stack's arguments depend on, keep the key sets of every frame's arguments. -/
 /-- Writes at places a strand reads leave every frozen value. -/
 theorem written_values {ps : List Place} {s t : Store} (wrote : HostPlaces.Written ps s t)
     (nf : ∀ p ∈ ps, p.root.isFrozen = false) : Anchors.ValuesKept s t :=
@@ -839,6 +837,8 @@ theorem written_stays {ps : List Place} {s t : Store} (wrote : HostPlaces.Writte
   ⟨wrote.heads away (Q := fun x => selectorBacked x = true) fun same back => same.backed back,
     fun o => wrote.heads away (Q := fun x => x = some (.owned (.handle o))) fun same held => same.handle held⟩
 
+/-- Writes of values at places strand `st` reads, which cover no key set its
+stack's arguments depend on, keep the key sets of every frame's arguments. -/
 theorem written_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m) (live : m.ended = none)
     (mem : st ∈ m.strands) {ps : List Place} {t : Store} (plain : StackOrder.Plain m.store t)
     (wrote : HostPlaces.Written ps m.store t)

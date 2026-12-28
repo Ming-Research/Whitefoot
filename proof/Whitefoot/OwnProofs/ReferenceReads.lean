@@ -34,23 +34,14 @@ theorem word_not_binding {b : RPlace Ty} {w : Nat} (at_ : acc.place = Place.bind
   simp only [accessHeld, placed] at held
   split at held
   · rename_i sel fresh
-    obtain ⟨within, typed⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1
-    have mem := List.contains_iff_mem.mp within
-    by_cases last : ∃ i, p.steps.getLast? = some (.measure i)
-    · obtain ⟨i, last⟩ := last
-      obtain ⟨q, _, _, eq, there, _⟩ := RowShape.fresh_measure last fresh mem
-      rw [at_] at eq
-      have root : q.root = .binding act r := (congrArg Place.root eq).symm
-      rw [RowEdit.address_root (RowEdit.writtenTy_of (by rw [root]; rfl))] at there
-      simp [RowEdit.addressTy, root, untyped] at there
-    · unfold RowEdit.editTyped at typed
-      rw [ite_eq_left (by rw [read]; rfl)] at typed
-      split at typed
-      · exact last ⟨_, ‹_›⟩
-      · obtain ⟨t, _, there⟩ := any_witness typed
-        rw [at_, RowEdit.selectionPlaced_root (z := .one (Place.binding act r)) (RowEdit.writtenTy_of rfl)] at there
-        simp [RowEdit.selectionPlaced, RowEdit.selectionTyped, RowEdit.addressTy, RowEdit.wordPos, Place.binding,
-          untyped] at there
+    have mem := List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).1
+    rcases RowKept.fresh_measure (root := b.root) (ys := b.steps) fresh with ⟨q, _, rfl⟩ | ⟨q, len, rfl⟩
+    · have here : acc.place = q.below [w] := List.mem_singleton.mp mem
+      have path := congrArg Place.path (at_.symm.trans here)
+      simp [Place.below, Place.binding] at path
+    · have here : acc.place = q := List.mem_singleton.mp mem
+      rw [← here, at_] at len
+      simp [RowEdit.lengthPlace, Place.binding] at len
   · cases held
 
 /-- A read at a binding that matches a read of the resolution of `p` is of a

@@ -122,7 +122,8 @@ node, whose records are `prior`; `trace` is the trace then.
   passed, and each state the statement open on entry names, each at a place of
   that type.
 - `held`: each reference variable the analysis holds valid holds what one of
-  its locations selects, of its declared type (`selectedIn`), by live key sets.
+  its locations selects, of its declared type (`selectedIn`), by live key sets,
+  or places in a frozen value that exist and fit that type [SHARE-1].
 - `shared`: it reads below its target under one map of the target identities.
 - `params`: each reference parameter names what the row's start names.
 - `wellFormed`, `apart`: the places a parameter was passed lie outside the
@@ -138,10 +139,13 @@ structure BoundaryFacts (d : RowSite P T) (pre : List (Ev T)) (s : Store) (trace
     placeTyped d.tc s (d.types s) t l = true
   opened : ∀ l ∈ d.b.openState d.j d.entry d.f.act, ∃ t o, l = ⟨.state o, []⟩ ∧
     d.types s l.root = some t ∧ holdsFitExcept d.tc s t l [] = true
-  held : ∀ h ∈ (d.after pre).holders, h.invalid = none → ∃ w : RowSelection T,
+  held : ∀ h ∈ (d.after pre).holders, h.invalid = none → (∃ w : RowSelection T,
     selectedIn d.tc d.val s trace (d.types s) d.b d.f.act (rowEntryTargets d.entry d.b d.f.act d.j) h w = true ∧
     w.held.qualified d.tc s (d.types s) d.b h = true ∧
-    w.loc.knownTyped d.tc d.val s (d.types s) d.f.act = true ∧ selectorRootsLive s w.held = true
+    w.loc.knownTyped d.tc d.val s (d.types s) d.f.act = true ∧ selectorRootsLive s w.held = true) ∨
+    ∃ held, s.root? (.binding d.f.act h.name) = some held ∧ held.intoFrozen = true ∧ d.b.isRef h.name = true ∧
+      (∀ q ∈ held.targets.getD [], q.root.isFrozen = true ∧ s.placeExists q = true) ∧
+      heldFits d.tc s [] d.b h.name held = true ∧ selectorRootsLive s held = true
   shared : ∃ G, targetsShared d.tc d.val s (d.types s) d.b d.f.act G (d.after pre) = true
   params : ∀ x, rootSel s d.f.act (.refParam x) = rootSel d.entry d.f.act (.refParam x)
   wellFormed : heldWellFormed s d.f.act = true
@@ -181,7 +185,9 @@ end
 event makes gives a value of the kind chapter 7's view gives its place, where
 the store holds before the event what the analysis says there, whatever the
 event has read and consumed since; and so does each read of a guard, in the
-store its statement's bindings name the states of its objects in [SHARE-2]. -/
+store its statement's bindings name the states of its objects in [SHARE-2]. In
+the store read, each frozen value fits the types handles name for it
+(`FrozenFits`): no declaration of the activation types it [SHARE-1]. -/
 def EventReadsTyped : Prop :=
   ∀ (P T : Type) [DecidableEq T] (d : RowSite P T), d.Entered →
     (d.Judged →
@@ -190,12 +196,14 @@ def EventReadsTyped : Prop :=
         (holding : List ObjId) (h : Held),
         d.node.evs = pre ++ e :: post → BoundaryFacts d pre s trace prior →
         evAccesses (keyWidths d.val) d.context (d.after pre) pre.length e = left ++ sa :: right → sa.kind ≠ .write →
-        EventMoves d r row s prior left row' u acc → Makes d u acc a sa → a.defined u holding = true →
+        EventMoves d r row s prior left row' u acc → Makes d u acc a sa →
+        FrozenFits d.tc (d.types u) u → a.defined u holding = true →
         u.get? a.place = some h → Kind.admitsAt d.tc (accessKind d.context d.runs sa) h) ∧
     ∀ (x : String) (p : RPlace T) (guard : AtomicHead T) (holding : List ObjId) (sa : SAccess T) (q : Place) (h : Held),
       d.node.evs = [.atomicBegin x p guard] → (∀ y ∈ (Ev.atomicBegin x p guard).begun, d.NamesState holding y) →
       RefsKinded d.tc d.b d.runs d.entry d.f.act →
       sa ∈ guardReads (keyWidths d.val) d.context d.input d.node → Makes d d.entry [] { kind := .read, place := q } sa →
+      FrozenFits d.tc (d.types d.entry) d.entry →
       ({ kind := .read, place := q } : Access).defined d.entry holding = true → d.entry.get? q = some h →
       Kind.admitsAt d.tc (accessKind d.context d.runs sa) h
 
@@ -248,7 +256,7 @@ which `placeRun` reads from the table. -/
 def StepR.run? : StepR T → Option Bool
   | .keys _ => some true
   | .segment .. | .range .. | .segAll _ | .page .. | .part .. => some false
-  | .deref | .field _ | .payload .. | .index .. | .key _ | .measure _ => none
+  | .deref | .content | .field _ | .payload .. | .index .. | .key _ | .measure _ => none
 
 /-- Whether a written place selects a run: its last step says so, or, for a
 bare referent `r^`, the table of `r` [REF-1]. -/

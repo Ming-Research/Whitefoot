@@ -197,8 +197,8 @@ structure Facts (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root →
   machine : ∀ x, machineName x = true → x ∉ a.live
   declared : ∀ x u, b.decl? x = some (u, .own) → rt (.binding act x) = some u
   resolved : ∀ z ∈ a.holders, ∀ l ∈ z.targets, Joins.Resolved l
-  named : ∀ x p ks, s.root? (.binding act x) = some (.ref p ks) → ReferenceNames.MayHoldRef b x
-  binders : ∀ n ∈ b.atomicBinders, ReferenceNames.MayHoldRef b n
+  named : ∀ x p ks, s.root? (.binding act x) = some (.ref p ks) → ReferenceNames.ReadUnder b x
+  binders : ∀ n ∈ b.atomicBinders, ReferenceNames.ReadUnder b n
   stands : ∀ z ∈ a.holders, z.invalid = none → Stands tc val s rt b act z
 
 /-- What a frame asks of a place a value is written to: it is in none of the
@@ -217,14 +217,14 @@ structure Site (s : Store) (b : Body Ty) (act : ActId) (a : AState Ty) (q : Plac
 section Facts
 variable {val : Valuation} {b : Body Ty} {act : ActId} {a : AState Ty}
 
-theorem Facts.ref_dead (facts : Facts tc val s rt b act a) {x : String} (ref : ReferenceNames.MayHoldRef b x) :
+theorem Facts.ref_dead (facts : Facts tc val s rt b act a) {x : String} (ref : ReferenceNames.ReadUnder b x) :
     x ∉ a.live := by
-  rcases ref with ⟨u, decl⟩ | ⟨y, _, rfl⟩
+  rcases ref with ⟨u, decl⟩ | ⟨y, rfl⟩
   · intro live
     obtain ⟨v, own⟩ := facts.own _ live
     rw [decl] at own
     cases own
-  · exact facts.machine _ (Creation.entry_machine y.1)
+  · exact facts.machine _ (Creation.entry_machine y)
 
 /-- A valid reference is held by a binding that is not live. -/
 theorem Facts.holder_dead (facts : Facts tc val s rt b act a) {z : Holder Ty} (mem : z ∈ a.holders)
@@ -366,6 +366,7 @@ theorem valid {r : Root} {w : Held} {ts : List Place} (held : s.root? r = some w
 
 variable {val : Valuation} {b : Body Ty} {act : ActId} {a : AState Ty}
 
+omit [DecidableEq Ty] h in
 /-- The write keeps each key set and handle a valid reference of the frame depends on. -/
 theorem keys_kept (site : Site s b act a q) {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none)
     {w : Held} (root : s.root? (.binding act z.name) = some w) :
@@ -385,7 +386,7 @@ theorem stands (facts : Facts tc val s rt b act a) (site : Site s b act a q) {z 
       facts.named (facts.resolved z mem) known kept base⟩
   · exact .inr ⟨G, v, (h.root_kept (site.dead _ (facts.holder_dead mem valid))).trans root, inside, ref,
       frozen_after h.law h.chain h.ranges (fun x may => still_around (site.dead x (facts.ref_dead may))) facts.binders
-        (facts.resolved z mem) (h.keys_kept site mem valid root) frozen⟩
+        (facts.resolved z mem) (keys_kept site mem valid root) frozen⟩
 
 /-- The write is no proper ancestor of what such a reference selects, and covers no base of one. -/
 theorem targets_kept (facts : Facts tc val s rt b act a) (site : Site s b act a q) {z : Holder Ty}
@@ -403,8 +404,8 @@ theorem targets_kept (facts : Facts tc val s rt b act a) (site : Site s b act a 
       rw [← eq, h.unfrozen] at frozen
       cases frozen
     refine ⟨fun x hx => protect fun cover => ?_, fun o ho => Bool.eq_false_iff.mpr fun cover => ?_⟩
-    · exact absurd (ov_covers_iff.mp cover).1 (ne (places x (by rw [targets]; exact hx)))
-    · exact absurd (ov_covers_iff.mp cover).1 (ne (bases o ho))
+    · exact absurd (ov_covers_iff.mp cover).1.symm (ne (places x (by rw [targets]; exact hx)))
+    · exact absurd (ov_covers_iff.mp cover).1.symm (ne (bases o ho))
 
 /-- What a frame keeps across the write, where it bears it (`Site`). -/
 theorem carries (facts : Facts tc val s rt b act a) (site : Site s b act a q) {L₀ L : List Place}
@@ -429,7 +430,7 @@ theorem carries (facts : Facts tc val s rt b act a) (site : Site s b act a q) {L
     have root := (h.root_kept (site.dead _ (facts.holder_dead mem valid))).symm.trans now
     exact ⟨v, ts, u, root, targets, decl, fun x hx => ⟨(h.targets_kept facts site mem valid root targets).1 x hx, rfl⟩,
       l, hl, holds⟩
-  keys z mem valid w root := h.keys_kept site mem valid root
+  keys z mem valid w root := keys_kept site mem valid root
   valid z mem valid ref := by
     obtain ⟨v, ts, _, root, targets, _⟩ := (facts.stands z mem valid).holds
     obtain ⟨kept, base⟩ := h.targets_kept facts site mem valid root targets

@@ -187,6 +187,7 @@ structure Tracked (w : Ongoing R) (S : Place → Prop) (r₀ : Root) (v : Held) 
   hosts : ∀ y, m.strand? w.call.strand = some y → ∀ k d ws p u, y.mode = .host k d ws p u → ∀ q ∈ d :: ws,
     q.root ≠ r₀ ∧ ∀ z, Names v z → Protected q z
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A frozen value the reference names is one a stored handle names. -/
 theorem Tracked.handled (t : Tracked w S r₀ v m) (named : Names v z) (inside : z.root.isFrozen = true) :
     Handled m.store z.root := by

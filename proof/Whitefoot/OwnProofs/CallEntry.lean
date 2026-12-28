@@ -538,10 +538,10 @@ private theorem ArgumentValues.bind (h : ArgumentValues tc store rt b args)
   rotate_left
   · intro x t hp v hv
     have live := h.selectors x t hp v hv
-    refine List.all_eq_true.mpr fun q hq => ?_
+    refine Anchors.live_kept (fun q hq => ?_)
+      (.of_all fun x => bindArgs_other store act args (.frozen x) (by simp)) live
     obtain ⟨w, hw⟩ := key_held live hq
-    rw [bindArgs_get store act args (held_outside fresh hw)]
-    exact List.all_eq_true.mp live q hq
+    exact bindArgs_get store act args (held_outside fresh hw)
   intro x t hp v hv
   obtain ⟨hr, hk⟩ := h.reference x t hp v hv
   refine ⟨?_, hk⟩
@@ -592,10 +592,9 @@ theorem ArgumentValues.unbind (h : ArgumentValues tc (bindArgs store act args) r
       obtain ⟨hw, e, he, hs⟩ := hr
       exact ⟨hw, e, he, fun q hq => (hs q hq).unbind (out x _ hv q (.inl hq))⟩
   · intro x t hp v hv
-    refine List.all_eq_true.mpr fun q hq => ?_
-    have live := List.all_eq_true.mp (h.selectors x t hp v hv) q hq
-    rw [bindArgs_get store act args (out x v hv q (.inr (List.mem_append_right _ hq)))] at live
-    exact live
+    exact Anchors.live_kept
+      (fun q hq => (bindArgs_get store act args (out x v hv q (.inr (List.mem_append_right _ hq)))).symm)
+      (.of_all fun x => (bindArgs_other store act args (.frozen x) (by simp)).symm) (h.selectors x t hp v hv)
 
 private theorem ReferenceAt.present (h : ReferenceAt tc store rt t v) :
     (v.targets.getD []).all store.placeExists = true := by
@@ -2822,8 +2821,7 @@ theorem ArgumentOrigin.replay [Code C P] {d : RowDone C P Ty}
     intro name ys eq
     cases origin with
     | own _ _ _ _ _ plain | constant _ _ _ _ plain =>
-      cases eq
-      exact absurd List.mem_cons_self plain
+      cases eq <;> exact absurd List.mem_cons_self plain
     | holder g _ xs hd _ _ _ _ =>
       cases eq
       have hh : holderOf d.context ⟨.binding g.name, .deref :: ys⟩ = some g.name := by

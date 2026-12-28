@@ -231,7 +231,7 @@ theorem called (d : RowDone C P Ty) (h : d.R.StepFrom d.m d.strand d.st m') (sta
   refine ⟨_, { d.f with point := n }, callers, (d.m.counts d.f.origin).hostCalls, dest, writes, n, none, d.b, d.output,
     d.R.val d.m d.f, found, rfl, rfl, rfl, ⟨d.fn, j, point, d.body⟩,
     ⟨⟨d.fn, d.j, d.point, d.body, d.out⟩, fun _ live => live_own call live,
-      StepShares.output_paths d (d.output_after.trans (Joins.passEvents_fst _ _ _).symm)⟩,
+      SharesKept.output_paths d (d.output_after.trans (Joins.passEvents_fst _ _ _).symm)⟩,
     ⟨?_, ⟨G, ?_⟩, fun z hz valid i ts base last => ?_⟩, ?_⟩
   · rw [types]
     rw [stack] at top
@@ -280,7 +280,9 @@ theorem _root_.Kernel.Realized.LeftAtHost.others (left : R.LeftAtHost m s f) (re
     (live' : m'.ended = none) (kept : m'.strand? s = m.strand? s)
     (same : ∀ x, m.strand? s = some x → x.frames ≠ [] → SameOn (Readable s x.holding) m.store m'.store)
     (events : ∀ x, m.strand? s = some x → x.frames ≠ [] →
-      ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Readable s x.holding) e) :
+      ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Readable s x.holding) e)
+    (calm : HandlesKept m.store m'.store ∧
+      ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Handled m.store) e) :
     R.LeftAtHost m' s f := by
   obtain ⟨x, g, callers, k, dest, writes, resume, produced, b, o, v, found, mode, frames, act, body, leaves, holds, takes⟩ :=
     left
@@ -304,30 +306,20 @@ theorem _root_.Kernel.Realized.LeftAtHost.others (left : R.LeftAtHost m s f) (re
   have ranges : rangesWellFormed m.store = true := ranges_at live run.agree found first
   have ranges' : rangesWellFormed m'.store = true := ranges_at live' run'.agree found' first
   have near := readable_of_accessible (holding := x.holding) (ids g List.mem_cons_self)
-  -- what the frame's references select is among the roots the strand reads
+  have frozen := FrozenFrames.kept_of reach run live calm.1 s x found g first
+  -- what the frame's references select outside frozen values is among the roots the strand reads
   have held : ∀ z ∈ o.holders, z.invalid = none → ExitFacts.selectionHeld m.store x.holding g.act z.name :=
     fun z hz valid w ts root targets => by
       obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt reach _ w ts root targets
       exact holds.states z hz valid i ts _ last
   have reads : ∀ {n : String}, ExitFacts.selectionHeld m.store x.holding g.act n → ∀ w ts,
       m.store.root? (.binding g.act n) = some w → w.targets = some ts →
-        ExitFacts.rootsOf ts w.support (Readable s x.holding) := fun inside w ts root targets =>
-    rootsOf_and (StackOrder.targetsAt reach root targets) (inside w ts root targets) near
+        ExitFacts.rootsOf ts w.support (fun r => r.isFrozen = false → Readable s x.holding r) :=
+    fun inside w ts root targets => rootsOf_and (StackOrder.targetsAt reach root targets) (inside w ts root targets)
+      fun r reached ok nf => near r nf reached ok
   have named : ∀ {n : String}, ExitFacts.selectionHeld m.store x.holding g.act n →
-      NamedIn (Readable s x.holding) m.store g.act n := fun inside w root =>
+      NamedIn (fun r => r.isFrozen = false → Readable s x.holding r) m.store g.act n := fun inside w root =>
     heldIn_of_rootsOf fun ts targets => reads inside w ts root targets
-  -- nor do the step's events touch them
-  have binds : ∀ z ∈ o.holders, z.invalid = none → ∃ i ts base,
-      lastBind m.trace (.binding g.act z.name) = some (i, ts, base) ∧
-      lastBind m'.trace (.binding g.act z.name) = some (i, ts, base) ∧
-      refValid m'.trace (.binding g.act z.name) = true := by
-    intro z hz valid
-    obtain ⟨w, ts, root, targets, _, _, ok, _⟩ := holder_of_frameAgrees holds.top hz valid
-    obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt reach _ w ts root targets
-    have inside := reads (held z hz valid) w ts root targets
-    have later := valid_extend inside.1 inside.2 (mine z.name) new last ok apart
-    rw [← trace] at later
-    exact ⟨i, ts, _, last, later.1, later.2⟩
   obtain ⟨g', callers', _, a, stands, _⟩ := stands_waiting reach run live mem mode
   obtain ⟨rfl, rfl⟩ := List.cons.inj (frames.symm.trans stands.frames)
   obtain ⟨fn, r, point, prog⟩ := body
@@ -343,22 +335,29 @@ theorem _root_.Kernel.Realized.LeftAtHost.others (left : R.LeftAtHost m s f) (re
   have nd' := (reachableWellFormed C P R.code R.env m' after.2.2.1).2.1
   have refs : RefsKept m.store m'.store g.act := .of_same (own g List.mem_cons_self)
   obtain ⟨G, shared⟩ := holds.shares
-  refine ⟨x, g, callers, k, dest, writes, resume, produced, b, o, v, found', mode, frames, act, ⟨fn, r, point, prog⟩,
-    leaves, ⟨?_, ⟨G, ?_⟩, fun z hz valid i ts base last => ?_⟩, takes.map fun q hq ty lands => ?_⟩
-  · rw [types]
-    exact frameAgrees_local same nd nd' mine
-      (fun y t param inRow => named (params y t param inRow)) (fun z hz valid => named (held z hz valid))
-      (ranges'.trans ranges.symm)
-      (hloc_of_eq (walkFacts_readable reach s x.holding ranges) same mine fun z hz valid => named (held z hz valid))
-      (fun z hz valid _ _ _ _ _ => by
-        obtain ⟨_, _, _, _, _, ok⟩ := binds z hz valid
-        exact ok) holds.top
-  · rw [types]
+  have shared' : frameShared R.tc v m'.store (R.rootTy (g :: callers) m'.store) b g.act G o := by
+    rw [types]
     refine frame_of_holders (fun z hz valid => ?_) (apart_kept refs shared.2.2)
-    refine (holder_of_frame shared hz valid).kept (leaves.paths z hz) ranges refs (fun r points => ?_) fun _ _ _ => rfl
+    refine (holder_of_frame shared hz valid).kept (fun _ => rfl) (leaves.paths z hz) ranges refs frozen
+      (fun r nf points => ?_) fun _ _ _ => rfl
     obtain ⟨w, ts, root, targets, sel⟩ := points
-    exact same.root r (of_points (reads (held z hz valid) w ts root targets) sel)
-  · obtain ⟨_, _, _, old, now, _⟩ := binds z hz valid
+    exact same.root r (of_points (reads (held z hz valid) w ts root targets) sel nf)
+  refine ⟨x, g, callers, k, dest, writes, resume, produced, b, o, v, found', mode, frames, act, ⟨fn, r, point, prog⟩,
+    leaves, ⟨?_, ⟨G, shared'⟩, fun z hz valid i ts base last => ?_⟩, takes.map fun q hq ty lands => ?_⟩
+  · rw [types]
+    refine frameAgrees_named same frozen (fun z hz valid w root inside => ?_) calm.2 nd nd'
+      (walkFacts_readable reach s x.holding ranges) mine (ranges'.trans ranges.symm)
+      (fun y t param inRow => named (params y t param inRow))
+      (fun z hz valid => ⟨named (held z hz valid), fun w ts root targets => ExitHistory.recordedAt reach _ w ts root targets⟩)
+      ⟨new, [], by rw [trace]; simp, apart, fun _ no => by cases no⟩ (.inl rfl) holds.top
+    obtain ⟨ts, targets⟩ : ∃ ts, w.targets = some ts := by
+      cases w with
+      | owned => cases inside
+      | ref | range => exact ⟨_, rfl⟩
+    exact (holder_of_frame shared' hz valid).lands (fun _ => rfl) (refs.keep _ _ ts root targets) inside
+  · obtain ⟨w, us, root, targets, _⟩ := holder_of_frameAgrees holds.top hz valid
+    obtain ⟨_, _, old, _⟩ := ExitHistory.recordedAt reach _ w us root targets
+    obtain ⟨_, _, now, _⟩ := ExitHistory.recordedAt after _ w us (refs.keep _ _ us root targets) targets
     cases now.symm.trans last
     exact holds.states z hz valid _ _ _ old
   · refine lands.move types (same.root q.root (by rw [← sid]; exact OtherRoots.host_readable reach mem mode q hq (pending_unfrozen lands.position)))

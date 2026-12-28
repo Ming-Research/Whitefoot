@@ -90,7 +90,7 @@ theorem facts_of (reach : R.Reached m) {fs : List (Frame P)} (order : fs.Pairwis
     have found := StackOrder.find_frame order g here
     simp [Realized.rootTy, stackRootTy, found, point, body, decl]
   resolved z hz l hl := (paths z hz l hl).1
-  named x p ks held := names x p.root ⟨_, [p], held, rfl, .inl (.inl ⟨p, List.mem_singleton_self _, rfl⟩)⟩
+  named x p ks held := (names x p.root ⟨_, [p], held, rfl, .inl (.inl ⟨p, List.mem_singleton_self _, rfl⟩)⟩).read
   binders := fun _ mem => .inl (Guards.binder_ref reach.1.2.2.2.1 body mem)
   stands z mem valid := by
     rcases RowShares.witness_of_shared shared mem valid with ⟨held, root, inside, ref⟩ | ⟨w, hw⟩
@@ -269,7 +269,7 @@ include stack below h in
 theorem rests_row : Rests d.R (rowFrames d callers) d.store := by
   have kept := after stack h
   have types' := all_types stack h
-  have paths := StepShares.output_paths d (d.output_after.trans (Joins.passEvents_fst _ _ _).symm)
+  have paths := SharesKept.output_paths d (d.output_after.trans (Joins.passEvents_fst _ _ _).symm)
   refine { ranges := kept.ranges, nd := nodup d, facts := ?_, names := ?_, shares := ?_, keeps := fun g hg => ?_
            roots := fun above g rest suf p hp => ?_, opened := fun g hg opened o ho t named => ?_
            lent := fun x t typed => ?_
@@ -381,7 +381,7 @@ theorem top_parts (d : RowDone C P Ty) :
 include stack in
 /-- The calling frame bears a write at a place it may write. -/
 theorem top_site {ty : Ty} (src : UpdateReturn.Source d.b d.f.act d.output.live (StateHeld.Opened d.R d.f) d.m.store q)
-    (typed : typedAt d.R.tc d.store (d.R.rootTy (d.f :: callers) d.store) ty q = true)
+    (nf : q.root.isFrozen = false) (typed : typedAt d.R.tc d.store (d.R.rootTy (d.f :: callers) d.store) ty q = true)
     (clear : ∀ z ∈ d.output.holders, z.invalid = none → ∀ w, d.store.root? (.binding d.f.act z.name) = some w →
       w.selectsInside q = false)
     (keys : ∀ z ∈ d.output.holders, z.invalid = none → ∀ w, d.store.root? (.binding d.f.act z.name) = some w →
@@ -411,7 +411,7 @@ theorem top_site {ty : Ty} (src : UpdateReturn.Source d.b d.f.act d.output.live 
   · intro x row w root z hz
     have root := (KeySetCalls.entries_same d x).symm.trans root
     rcases src with ⟨e, he, cat, t, ht, cover⟩ | ⟨x', root', _⟩ | ⟨o, root', opened⟩
-    · exact EntriesTyped.entry_protected apart wf row root hz he cat ht cover
+    · exact EntriesTyped.entry_protected apart wf row root hz he cat ht cover nf
     · exact EntriesTyped.protect_apart fun same =>
         ov_entry_outside (Bool.and_eq_true_iff.mp wf).1 x root z hz x' (same.symm.trans root')
     · by_cases same : q.root = z.root
@@ -449,7 +449,7 @@ theorem lands_of {ty : Ty} (src : UpdateReturn.Source d.b d.f.act d.output.live 
       (by rw [stack]; exact List.suffix_refl _) (HostPlaces.source_apart d stack src) suf
   refine { fixed, position, site := ?_, aside := fun above g rest suf p hp => ?_ }
   · rintro g b a (⟨rfl, rfl, rfl⟩ | ⟨mem, fn, r, point, body, state⟩)
-    · exact top_site stack src typed clear keys
+    · exact top_site stack src (pending_unfrozen position) typed clear keys
     · obtain ⟨above, rest, suf⟩ := suffix_of (x := d.f) mem
       obtain ⟨here, L, agree⟩ := caller stack below suf point body state
       have parts : rowsApartHeld d.m.store b g.act = true ∧ heldWellFormed d.m.store g.act = true := by
@@ -485,7 +485,7 @@ theorem top_live : ∀ z ∈ d.output.holders, z.invalid = none → ∀ w, d.sto
   obtain rfl := Option.some.inj (root.symm.trans root')
   unfold heldFits at fits
   split at fits
-  · exact List.all_eq_true.mp (Bool.and_eq_true_iff.mp fits).2 o ho
+  · exact List.all_eq_true.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp fits).2).1 o ho
   · cases fits
 
 include stack below h in
@@ -728,7 +728,7 @@ theorem dest_ready : ∃ td, h.cb.results = [td] ∧
       obtain ⟨G, shared⟩ := d.shared
       have known := RowShares.witness_of_shared (RowShares.rowKeepsSharing C P Ty d G shared.1) hz valid
       have resolved := fun l hl =>
-        (StepShares.output_paths d (d.output_after.trans (Joins.passEvents_fst _ _ _).symm) z hz l hl).1
+        (SharesKept.output_paths d (d.output_after.trans (Joins.passEvents_fst _ _ _).symm) z hz l hl).1
       obtain ⟨u, shape⟩ := out
       rw [shape] at hz
       exact SharesKept.surviving_held (c := d.context) decl hz valid known resolved held.2 receives.stack held.1 root

@@ -32,11 +32,12 @@ theorem frame_names (reach : R.Reached m) (live : m.ended = none) (mem : y ∈ m
     {fn j : Nat} {b : Body Ty} (point : R.nodeOf g.point = some (fn, j)) (body : R.prog[fn]? = some b) :
     ReferenceNames.Names m.store g.act b := by
   have ready := FrameSteps.ready (ReferenceNames.nameTracking R) reach live mem
-  have resumed : ∀ {f0 : Frame P} {rest : List (Frame P)} {next : P} {fn' j' k : Nat} {h : List ObjId},
+  have resumed : ∀ {K : Machine P → Prop} {f0 : Frame P} {rest : List (Frame P)} {next : P} {fn' j' k : Nat} {h : List ObjId},
       y.frames = f0 :: rest → R.nodeOf f0.point = some (fn', j') → R.nodeOf next = some (fn', k) →
-      FrameSteps.Stack (ReferenceNames.nameTracking R) m.store m.trace h y.id (FrameSteps.resume next y.frames) →
+      FrameSteps.Stack (ReferenceNames.nameTracking (K := K) R) m.store m.trace h y.id
+        (FrameSteps.resume next y.frames) →
       ReferenceNames.Names m.store g.act b := by
-    intro f0 rest next fn' j' k h frames at_ nextAt stack
+    intro K f0 rest next fn' j' k h frames at_ nextAt stack
     rw [frames] at stack hg
     rcases List.mem_cons.mp hg with rfl | below
     · obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (at_.symm.trans point))
@@ -44,10 +45,10 @@ theorem frame_names (reach : R.Reached m) (live : m.ended = none) (mem : y ∈ m
       exact (show ReferenceNames.NamesAt R m.store { g with point := next } from names) _ _ b nextAt body
     · obtain ⟨_, names⟩ := stack.mem g (List.mem_cons_of_mem _ below)
       exact (show ReferenceNames.NamesAt R m.store g from names) fn j b point body
-  have plain : ∀ {h : List ObjId},
-      FrameSteps.Stack (ReferenceNames.nameTracking R) m.store m.trace h y.id y.frames →
+  have plain : ∀ {K : Machine P → Prop} {h : List ObjId},
+      FrameSteps.Stack (ReferenceNames.nameTracking (K := K) R) m.store m.trace h y.id y.frames →
       ReferenceNames.Names m.store g.act b := by
-    intro h stack
+    intro K h stack
     obtain ⟨_, names⟩ := stack.mem g hg
     exact (show ReferenceNames.NamesAt R m.store g from names) fn j b point body
   rcases ((reached_strands reach.1 reach.2.2.1).2.2 y mem).mode with
@@ -64,16 +65,11 @@ theorem frame_names (reach : R.Reached m) (live : m.ended = none) (mem : y ∈ m
   · simp only [FrameSteps.Ready, mode] at ready
     exact plain ready.2
 
-/-- A frozen value an argument of a frame names is one a stored handle names. -/
-theorem argument_held (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = none) (mem : y ∈ m.strands)
+/-- A reference a frame was passed is live. -/
+theorem argument_live (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = none) (mem : y ∈ m.strands)
     (hg : g ∈ y.frames) {name : String} {e : Held} (root : m.store.root? (.binding g.act (entryName name)) = some e)
-    {q : Place} (hq : q ∈ e.named) (inside : q.root.isFrozen = true) : Handled m.store q.root := by
+    {ts : List Place} (targets : e.targets = some ts) : selectorRootsLive m.store e = true := by
   obtain ⟨fn, j, b, _, _, point, body, _, _⟩ := run.share live y.id y (OtherRoots.strand_of reach mem) g hg
-  have targets : ∃ ts, e.targets = some ts := by
-    cases e with
-    | owned v => cases hq
-    | ref | range => exact ⟨_, rfl⟩
-  obtain ⟨ts, targets⟩ := targets
   obtain ⟨r, sel⟩ := ReferenceNames.selects_some targets
   have passed : EntryKeys.Passed R m.store g e := by
     refine ⟨fn, j, b, point, body, ?_⟩
@@ -86,7 +82,18 @@ theorem argument_held (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ende
       rw [Creation.entry_machine] at source
       cases source
     · exact ⟨p, hp, by rw [← eq]; exact root⟩
-  have sound := (EntryKeys.keysHeld reach run y mem).sound hg passed
+  exact (EntryKeys.keysHeld reach run y mem).sound hg passed
+
+/-- A frozen value an argument of a frame names is one a stored handle names. -/
+theorem argument_held (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = none) (mem : y ∈ m.strands)
+    (hg : g ∈ y.frames) {name : String} {e : Held} (root : m.store.root? (.binding g.act (entryName name)) = some e)
+    {q : Place} (hq : q ∈ e.named) (inside : q.root.isFrozen = true) : Handled m.store q.root := by
+  have targets : ∃ ts, e.targets = some ts := by
+    cases e with
+    | owned v => cases hq
+    | ref | range => exact ⟨_, rfl⟩
+  obtain ⟨ts, targets⟩ := targets
+  have sound := argument_live reach run live mem hg root targets
   cases eq : q.root with
   | frozen o =>
     obtain ⟨p, held⟩ := Anchors.object_held sound hq eq
@@ -104,6 +111,7 @@ private theorem suspended_agrees {frames : List (Frame P)} : ∀ {rest : List (F
     · exact ⟨_, _, here⟩
     · exact suspended_agrees below mem
 
+omit [Code C P] in
 /-- Each frame of a strand agrees, at the places it lacks. -/
 theorem frame_agrees (agree : R.AllAgree m) (live : m.ended = none) (found : m.strand? t = some y)
     (hg : g ∈ y.frames) : ∃ holes releasing, R.FrameAgreesAt m y.frames g holes releasing := by
@@ -136,7 +144,7 @@ theorem named_held (agree : R.AllAgree m) (live : m.ended = none) (found : m.str
       | owned | ref => cases base
       | range w es ks =>
         obtain rfl : w = q := Option.some.inj base
-        simp [Held.basePlace]
+        simp [Held.basePlace, Held.base]
     · exact ⟨q, by simp [mem], eq⟩
   obtain ⟨q, mem, rfl⟩ := place
   cases eq : q.root with
@@ -206,8 +214,9 @@ theorem control_kept (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R
   have other : ∀ x, FrozenSteps.Lives m x → m'.store.root? (.frozen x) = store.root? (.frozen x) := by
     intro x lives
     have whole : m'.store.root? (.frozen x) = m.store.root? (.frozen x) := by
+      have kept := FrozenSteps.step_frozen reach agreed next lives
       rw [eq]
-      exact FrozenSteps.step_frozen reach agreed next lives
+      exact kept
     exact whole.trans (RowEdit.frozen_root (row_frozen reach agreed run hfr res) x).symm
   refine ⟨fun p x held => other x (row_lives reach run res held), fun name e root q hq inside => ?_⟩
   obtain ⟨x, eq, lives⟩ := row_argument reach agreed run res hg root hq inside
@@ -352,14 +361,14 @@ theorem production_events (reach : R.Reached m) (run : R.AgreedRun m) (record : 
   obtain ⟨vals, _⟩ := HostCalls.supplied_waiting reach.1 reach.2.2.1 mem mode
   have whole : Quiet (Handled m.store) m u := by
     refine Quiet.pairs ((Quiet.refl record).emit s _
-      (Quiet.plain_one (Quiet.plain_kind (by simp) (by simp) (by simp)))) written (fun z hz => ?_) fun z hz => ?_
+      (Quiet.plain_one (plain_kind (by simp) (by simp) (by simp)))) written (fun z hz => ?_) fun z hz => ?_
     · exact Quiet.owned_of_plain ((HostCalls.host_pairs (at' := st.reached) vals).2 z hz)
     · obtain ⟨p, hp, eq⟩ := List.mem_map.mp (List.of_mem_zip (a := z.1) (b := z.2) hz).1
       rw [← eq, Strand.reached_nil shape.redirect]
       exact fun _ => unfrozen_not
         (FrozenSteps.waiting_unfrozen reach run mem mode p (List.mem_cons_of_mem _ hp))
   obtain ⟨new, trace, apart⟩ := ((whole.marked.installed
-    { st with mode := .host k dest writes next (some (R.env.inputs.hostOutcome st.origin k)) }).same (m' := _)
+    { st with mode := .host k dest writes next (some (R.env.inputs.hostOutcome st.origin k)) }).same
       rfl rfl rfl).events
   exact ⟨new, trace, fun e he => (apart e he).1⟩
 
@@ -432,12 +441,9 @@ theorem awaited_unfrozen (reach : R.Reached m) (run : R.AgreedRun m) (mem : y �
     exact FrozenSteps.waiting_unfrozen reach run mem mode _ List.mem_cons_self
   · cases hq
 
-/-- No frame reads the root of a frozen object whose release a strand owes
-first. -/
-theorem frozen_unheld (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = none)
-    (found : m.strand? s = some st) {o : ObjId} {walk : Owned → List ObjId} {tail : List Pending}
-    (due : st.pending = .release ⟨.frozen o, []⟩ walk :: tail) : ConsumeKeeps.RootUnheld R m s (.frozen o) := by
-  have none_ := released_unhandled reach live (List.mem_of_find?_eq_some found) due
+/-- No frame reads the root of a frozen object no handle names. -/
+theorem unhandled_unheld (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = none) {o : ObjId}
+    (none_ : ¬ Handled m.store (.frozen o)) : ConsumeKeeps.RootUnheld R m s (.frozen o) := by
   have avoids : ∀ {e : Held}, (∀ q ∈ e.named, q.root ≠ .frozen o) → ConsumeKeeps.HeldAvoids (.frozen o) e := by
     intro e apart
     refine ConsumeKeeps.heldAvoids_of_rootsOf (Q := fun r => r ≠ .frozen o) (fun _ ne => ne) fun ts targets => ?_
@@ -452,7 +458,7 @@ theorem frozen_unheld (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ende
       have hq : q ∈ [b.toPlace] ++ ks := by
         simpa [RefSupport.places, Held.support, Held.selectors, Held.base] using hq
       rw [List.append_assoc]
-      exact List.mem_append_right _ (by simpa [Held.basePlace, Held.selectors] using hq)
+      exact List.mem_append_right _ (by simpa [Held.basePlace, Held.base, Held.selectors] using hq)
   constructor
   · intro t y hy g hg
     have mem := List.mem_of_find?_eq_some hy
@@ -478,6 +484,20 @@ theorem frozen_unheld (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ende
     cases nf
   · intro _ _ _ _ _ _ h
     cases h
+
+/-- No frame reads the root of a frozen object whose release a strand owes
+first. -/
+theorem frozen_unheld (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = none)
+    (found : m.strand? s = some st) {o : ObjId} {walk : Owned → List ObjId} {tail : List Pending}
+    (due : st.pending = .release ⟨.frozen o, []⟩ walk :: tail) : ConsumeKeeps.RootUnheld R m s (.frozen o) :=
+  unhandled_unheld reach run live (released_unhandled reach live (List.mem_of_find?_eq_some found) due)
+
+/-- No handle names an object whose end of life a strand owes. -/
+theorem owed_unhandled (reach : R.Reached m) (live : m.ended = none) (mem : st ∈ m.strands) {o : ObjId}
+    {recv : Option Place} (due : .endOfLife o recv ∈ st.pending) : ¬ Handled m.store (.frozen o) := by
+  rintro ⟨o', p, eq, held⟩
+  obtain rfl := Root.frozen.inj eq
+  exact (FrozenSteps.lives reach live held).owes_none reach.2.2.1 mem due
 
 end FrozenFrames
 end Kernel
