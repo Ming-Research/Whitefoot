@@ -586,18 +586,12 @@ of the state comes to be with it. No scope ends a parameter's referent, which is
 from the function's entry [STATE-6] to its end [STATE-3], and no binding that comes to
 exist has the name of a referent's root (`referentName`). A consumption takes a binding of
 the function's own whole: a part is moved by a write of what is left, and nothing is moved
-out through a reference but in an update in place [OWN-1]. No edge refers to the length of
-selected entries, or to a part of a reference that may name one (`RefTarget.writable`): the
-source's reading forms no such reference (`ReadingFacts.borrows`), and no proof says yet
-which target one selects (`ReferencesSelect`). -/
+out through a reference but in an update in place [OWN-1]. -/
 def State.edgeAct {σ : StateSetting} (st : State σ) : Act σ → Bool
   | .write _ _ .effect _ | .through _ _ .effect _ | .through _ _ .consumed _ | .constant .. => false
   | .write root path .consumed _ => path.isEmpty && (st.formal? root).isNone
   | .leave root => (st.formal? root).isNone
   | .declare _ root .. => (referentBinding root).isNone
-  | .refPart _ ref path _ => (st.targetsOf st.nodes.length ref).all fun t =>
-    t.writable && !(t.capture.isRun && ((st.tyOf (st.canon ref)).bind σ.referent).any fun ty =>
-      σ.entriesLength ty (path.canonical st.canon))
   | _ => true
 
 /-- Whether each reference value the acts bind is one of `made`: those the acts before

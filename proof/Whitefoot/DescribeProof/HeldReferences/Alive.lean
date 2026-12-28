@@ -140,8 +140,8 @@ theorem CountedPath.append {st : State σ} {v : SValuation} {p q : SPath} (hp : 
 - `slots`: the elements of a run lie in slots of the storage the target's path names.
 - `sunk`: so does the one place held, unless it is the place the path names.
 - `counted`: the subscripts of the target's path are values of `u64`.
-- `noLength`: the target names no length of selected entries, which no edge refers to
-  (`State.edgeAct`). -/
+- `noLength`: the target names no length of selected entries, which
+  `Reader.NoLengthReferences` leaves out. -/
 structure Fixed (σ : StateSetting) (st : State σ) (v : SValuation) (tg : RefTarget) (h : Held) (ty : σ.Ty) : Prop where
   proj : ((∃ m, tg.capture = .formal m) ∧ tg.path = [] ∧ (st.projectionOf tg.root).isSome = true) ∨
     tg.projection = st.projectionOf tg.root
