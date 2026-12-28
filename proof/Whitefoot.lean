@@ -642,6 +642,12 @@ import Whitefoot.ReferenceFlow
 import Whitefoot.ReferenceLedger
 import Whitefoot.SiteReading
 import Whitefoot.SiteStates
+import Whitefoot.SiteTypes
+import Whitefoot.SiteTypesProof
+import Whitefoot.SiteHeld
+import Whitefoot.SiteHeldProof
+import Whitefoot.SiteJudgesProof
+import Whitefoot.SiteCallProof
 import Whitefoot.SourceSites
 import Whitefoot.OverlapCase
 import Whitefoot.OverlapCaseWalk
