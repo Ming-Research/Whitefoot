@@ -64,9 +64,6 @@ theorem covered_storage {x : Sel} {w : Place} (h : ¬ x.Outside w) : w.covers x.
 theorem extend_nil (l : Loc T) : l.extend [] = l := by
   cases l <;> simp [Loc.extend, RPlace.extend]
 
-theorem extend_root (l : Loc T) (us : List (StepR T)) : (l.extend us).known.root = l.known.root := by
-  cases l <;> rfl
-
 theorem known_steps {l : Loc T} {b : StepR T} (h : b ∈ l.known.steps) : b ∈ l.allSteps := by
   cases l with
   | path p => exact h
