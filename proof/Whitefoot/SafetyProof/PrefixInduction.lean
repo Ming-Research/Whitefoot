@@ -111,9 +111,9 @@ theorem indexedPrefixes (X : (Nat → Machine P) → Nat → Prop)
   intro m xs _ order past seq i taken last _
   subst m
   apply prove seq i taken order
-  intro u v src reach step path other j prefix eq
+  intro u v src reach step path other j earlierRun eq
   subst u
-  exact past _ v src reach step path _ (actual prefix) other j prefix rfl rfl
+  exact past _ v src reach step path _ (actual earlierRun) other j earlierRun rfl rfl
 
 theorem orderStep {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q}
     {u m : Machine P} {s : StepSource}
