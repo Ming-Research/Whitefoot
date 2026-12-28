@@ -439,6 +439,7 @@ landing `l` does, and the acts after the call take the result as `l` has it,
 before the roots the edge ends. -/
 structure EdgeLands (rd : ActReads σ) (fuel : Nat) (f : SourceFn) (pt : SourcePt) (s : Tree) (l : Landing)
     (ed : SymEdge σ) (c : SymCall σ) : Prop where
+  result : c.info.result = s!"{pt.pos}.0 result"
   arguments : ArgumentActs ed.acts
   continues : ed.exit = none
   goes : ∃ q, l.next = some q ∧ ed.dst = pointOf pt.fn (throughCompletion f.body pt.pos pt.phase q) ∧
@@ -483,9 +484,25 @@ theorem info_result {value : String → Tree → Option (List (Act σ) × String
   cases eq
   rfl
 
+theorem update_result {rd : ActReads σ} {fuel : Nat} {u : UpdateCall} {nm : String → String}
+    {result site ver : String} {acts : List (Act σ)} {info : CallInfo σ} {put : Act σ}
+    (h : updateActs rd fuel dc u nm result site ver = some (acts, info, put)) : info.result = result := by
+  unfold updateActs at h
+  dsimp only at h
+  obtain ⟨⟨as, q⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
+  dsimp only at h
+  split at h
+  all_goals
+    obtain ⟨⟨take, put'⟩, made, h⟩ := Option.bind_eq_some_iff.1 h
+    cases made
+  all_goals
+    obtain ⟨⟨acts', info'⟩, called, h⟩ := Option.bind_eq_some_iff.1 h
+    cases h
+    exact info_result called
+
 theorem as_made {est : List String} {k : Nat} {q : Option Arrival} {acts after : List (Act σ)} {info : CallInfo σ}
     {applies : Option String} {owns : List (String × String)} (made : Making prm sp src s dc)
-    (args : ArgumentActs acts) (empty : dc.enters = true → est = [])
+    (result : info.result = s!"{pt.pos}.0 result") (args : ArgumentActs acts) (empty : dc.enters = true → est = [])
     (lands : dc.enters = true → ∃ l, Landed prm src f pt.pos s l ∧ l.next = q ∧ l.Takes rd fuel pt.pos s info after) :
     LandsAs prm sp src rd fuel f pt s (mkEdge f pt est k q acts (some { info, after, applies }) owns) := by
   intro ed mem c is
@@ -495,7 +512,7 @@ theorem as_made {est : List String} {k : Nat} {q : Option Arrival} {acts after :
   refine .inr ⟨dc, made, fun enters => ?_⟩
   obtain ⟨l, landed, next, takes⟩ := lands enters
   obtain ⟨a, at_, eq⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 there)
-  refine ⟨l, landed, args, rfl, ⟨a, next.trans at_, ?_, ?_⟩, _, _, rfl, fun x hx => ?_, takes⟩
+  refine ⟨l, landed, result, args, rfl, ⟨a, next.trans at_, ?_, ?_⟩, _, _, rfl, fun x hx => ?_, takes⟩
   · show ({ fn := pt.fn, pos := pos, phase := phase } : SourcePt) = _
     rw [eq]
   · show passed = _
@@ -619,7 +636,7 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
     simp only [callEdgeWith]
     split
     · rename_i given
-      refine as_made made (RootTypes.info_each (P := fun a => argumentAct a = true)
+      refine as_made made (info_result given) (RootTypes.info_each (P := fun a => argumentAct a = true)
         (walks_arguments rd fuel).atom given) empty fun enters => ?_
       obtain ⟨l, landed, next, takes⟩ := lands enters
       exact ⟨l, landed, next, takes _ (info_result given)⟩
@@ -705,7 +722,8 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
       (testKind? s).getD s.prod = "set_stmt" → updateOf prm src s = some u →
       updateActs rd fuel dc u nm (nm0 "result") (nm0 "call") (nm "written") = some (acts, info, put) →
       LandsAs prm sp src rd fuel f pt s (edge k resume acts (some { info, after := [put] }) owns) :=
-    fun _ _ _ _ _ _ _ made kind update given => as_made made (RootTypes.update_arguments given).1 (fun _ => rfl) fun _ =>
+    fun _ _ _ _ _ _ _ made kind update given =>
+      as_made made (update_result given) (RootTypes.update_arguments given).1 (fun _ => rfl) fun _ =>
       ⟨_, .updated (kind_of kind (by decide) (by decide)).1 update, rfl, _, _, _, _, _, _, _, given, rfl⟩
   have hListed : ∀ (k : Nat) (dc : DeclaredCall σ) acts, Making prm sp src s dc →
       (testKind? s).getD s.prod = "let_stmt" → (formOf s).any (·.2 == "tuple") = true → listed = some acts →

@@ -1627,6 +1627,7 @@ import Whitefoot.DescribeProof.WriteBackTaken
 import Whitefoot.DescribeProof.ReturnApart
 import Whitefoot.DescribeProof.ArgumentVersions
 import Whitefoot.DescribeProof.BodyDelivery
+import Whitefoot.DescribeProof.ReturnSlots
 import Whitefoot.DescribeProof.ReturnVersions
 import Whitefoot.DescribeProof.ReturnSelection
 import Whitefoot.DescribeProof.Others

@@ -271,7 +271,36 @@ theorem kept_reading {Z : Root → Prop} {a a' : ArrivalAt σ} {inputs : SValuat
 
 end Reading
 
-/-! ## The slots of a row that takes none -/
+/-! ## Slots before a statement returns -/
+
+/-- At these phases only the first read or move can ask for a slot,
+and that slot holds the whole result of the preceding call. -/
+theorem early_slots {σ : StateSetting} {prm : RowParams} {source : Source} {c : SrcCode σ} {row : Row SourcePt}
+    {pt : SourcePt} {act : ActId} (early : pt.phase < 4 ∨ 5 ≤ pt.phase ∧ pt.phase ≤ 7) :
+    hiddenSlots prm source c row pt act =
+      (match row with
+      | .read p _ => if p = Place.binding act (hiddenName "result" pt.pos) then
+          [(hiddenName "result" pt.pos, s!"{pt.pos}.0 result", (none : Option Nat))] else []
+      | .consume p _ _ => if p = Place.binding act (hiddenName "result" pt.pos) then
+          [(hiddenName "result" pt.pos, s!"{pt.pos}.0 result", (none : Option Nat))] else []
+      | _ => []) := by
+  unfold hiddenSlots
+  dsimp only
+  have kept : ¬ [4, 9, 12, 13, 14].contains pt.phase = true := by
+    simp only [List.contains_iff_mem, List.mem_cons, List.not_mem_nil, or_false]
+    omega
+  rw [ite_eq_right kept, List.append_nil]
+  have drop : ∀ xs ys : List (String × String × Option Nat), ys = [] → xs ++ ys = xs := by
+    intro xs ys eq
+    rw [eq, List.append_nil]
+  apply drop
+  split
+  · split
+    · have made : (pt.phase - 20) / 2 = 0 := by omega
+      rw [ite_eq_right (show ¬ pt.phase = 17 by omega), made]
+      rfl
+    · rfl
+  · rfl
 
 open FirstReads in
 /-- A row at a phase no value of the statement is kept to, but for a call's
@@ -281,26 +310,8 @@ theorem no_slots_early {σ : StateSetting} {prm : RowParams} {source : Source} {
     {pt : SourcePt} {act : ActId} (early : pt.phase < 4 ∨ 5 ≤ pt.phase ∧ pt.phase ≤ 7)
     (begins : Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) row) :
     hiddenSlots prm source c row pt act = [] := by
-  unfold hiddenSlots
-  dsimp only
-  have first : (match row with
-      | .read p _ => if p = Place.binding act (hiddenName "result" pt.pos) then
-          [(hiddenName "result" pt.pos, s!"{pt.pos}.0 result", (none : Option Nat))] else []
-      | .consume p _ _ => if p = Place.binding act (hiddenName "result" pt.pos) then
-          [(hiddenName "result" pt.pos, s!"{pt.pos}.0 result", (none : Option Nat))] else []
-      | _ => []) = [] := by
-    cases row <;> first | rfl | exact ite_eq_right fun e => begins (congrArg Place.root e)
-  have kept : ¬ [4, 9, 12, 13, 14].contains pt.phase = true := by
-    simp only [List.contains_iff_mem, List.mem_cons, List.not_mem_nil, or_false]
-    omega
-  refine List.append_eq_nil_iff.mpr ⟨List.append_eq_nil_iff.mpr ⟨first, ite_eq_right kept⟩, ?_⟩
-  split
-  · split
-    · have made : (pt.phase - 20) / 2 = 0 := by omega
-      rw [ite_eq_right (show ¬ pt.phase = 17 by omega), made]
-      rfl
-    · rfl
-  · rfl
+  rw [early_slots early]
+  cases row <;> first | rfl | exact ite_eq_right fun e => begins (congrArg Place.root e)
 
 theorem no_slots {σ : StateSetting} {prm : RowParams} {source : Source} {c : SrcCode σ} {row : Row SourcePt}
     {pt : SourcePt} {act : ActId} (early : pt.phase < 4 ∨ pt.phase = 5 ∨ pt.phase = 7)
