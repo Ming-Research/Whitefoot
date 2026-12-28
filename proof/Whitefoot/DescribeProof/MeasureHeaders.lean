@@ -28,7 +28,7 @@ theorem projected_cut_at {r : String} {d : FormalReads} {ty : σ.Ty} {b : RunBas
     (filled_there there b es ks rfl i p slot (projectRange a.store es) rfl)
   exact ⟨⟨⟨e, member, writes, param, p, whole, i, rfl, slot⟩, by simp [projected]⟩,
     reaches_cut (WindowChanges.unmapped_one plain i) hx,
-    reaches_cut (WindowChanges.unmapped_one (fun _ eq => nomatch eq) i) hy⟩
+    reaches_cut (WindowChanges.unmapped_one (w := projectRange a.store es) (by simp [projectRange]) i) hy⟩
 
 /-- Restrict only version nodes and captures. No coverage or measure
 typing of the extended state is involved. -/
