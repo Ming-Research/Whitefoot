@@ -163,7 +163,7 @@ theorem says_bare {t t' : Store} {q : Place} {v : Held} (bare : v.handleList = [
 omit [Code C P] [DecidableEq Ty] in
 /-- A write of a value without a handle over a place that has none. -/
 theorem write_none {M M' : Machine P} {hs held : List ObjId} {d : Place} {v : Held} (unique : Unique M.store)
-    (ok : lifecycleWrite M s held d v = .ok M') (out : ∀ o ∈ hs, M.outstanding o ≠ 0) (sub : ∀ o ∈ held, o ∈ hs)
+    (ok : lifecycleWrite M s held d v = .ok M') (out : StatesHeld M hs) (sub : ∀ o ∈ held, o ∈ hs)
     (mine : ∀ a x, d.root = .binding a x → R.order.home a.1 = s) (bare : v.handleList = [])
     (empty : ∀ o, heldCount o (M.store.get? d) = 0) :
     Moves R.order.home s hs [] [] [] (fun _ => 0) (fun _ => 0) M M' (says R hist xs) := by
