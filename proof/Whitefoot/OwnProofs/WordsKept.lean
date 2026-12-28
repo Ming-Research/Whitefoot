@@ -137,7 +137,7 @@ theorem row_words {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat
   obtain ⟨h1, h2⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
   rw [← h1, ← h2] at hz
   have exec := res
-  unfold SeqRun.result at exec
+  unfold Realized.result at exec
   rw [exec] at hz
   obtain ⟨c, a0, node', hat, _, _⟩ := stepRealizes_ok hz
   obtain ⟨b', body', hi, _, _⟩ := nodeAt?_some hat
@@ -147,7 +147,7 @@ theorem row_words {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat
   exact whole_words (StepRow.whole
     { R, m, strand := s, st, f, fn, j, b, node, input := a0, output := _
       store := u, events := es, ctl, runs := reach.bare, running := run, point, body
-      atNode := hn, state := SeqRun.stateAt_of body hi
+      atNode := hn, state := Realized.stateAt_of body hi
       out := SeqRun.outAt_of (R := R) body (pass.atNode lt).after, result := res }) o
 
 end WordsKept

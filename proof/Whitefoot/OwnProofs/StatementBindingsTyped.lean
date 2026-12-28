@@ -827,9 +827,18 @@ theorem typed_start : BindersTyped R (Machine.start R.code : Machine P) := by
   exact ⟨fun o d h => (none o d h).elim, fun o d d' h => (none o d h).elim⟩
 
 omit [DecidableEq Ty] in
-/-- A shift leaves the bindings of every frame. -/
-theorem shift_back (here : R.At m) {s : StrandId} {m' : Machine P} (sh : R.Shift m s m') : Back R m m' := by
-  refine back_of (fun y hy c hc => .inl ?_) fun g b x q ks hB held => ?_
+/-- A shift leaves the bindings of every frame, and names what was named. -/
+theorem shift_names (here : R.At m) {s : StrandId} {m' : Machine P} (sh : R.Shift m s m') :
+    Frames R m m' ∧ ∀ o d, BinderNames R m' o d → BinderNames R m o d := by
+  suffices parts : Frames R m m' ∧ ∀ g b x q ks, BinderSet.Binder R m g b x →
+      m'.store.root? (.binding g.act x) = some (.ref q ks) →
+        m.store.root? (.binding g.act x) = some (.ref q ks) by
+    refine ⟨parts.1, fun o d h => ?_⟩
+    rcases names_back (E := fun _ _ => False) parts.1 (fun g b x q ks hB hr => .inl (parts.2 g b x q ks hB hr)) h
+      with old | ⟨_, _, _, _, ex, _⟩
+    · exact old
+    · exact ex.elim
+  refine ⟨fun y hy c hc => .inl ?_, fun g b x q ks hB held => ?_⟩
   · rcases sh.mem hy with rfl | ⟨before, _⟩
     · have mem : sh.st ∈ m.strands := List.mem_of_find?_eq_some sh.found
       rcases List.mem_cons.mp hc with rfl | hc
@@ -839,6 +848,10 @@ theorem shift_back (here : R.At m) {s : StrandId} {m' : Machine P} (sh : R.Shift
     · exact Old.self before hc
   · obtain ⟨y, hy, hg, _⟩ := hB
     rwa [sh.bindings here hy hg x] at held
+
+omit [DecidableEq Ty] in
+theorem shift_back (here : R.At m) {s : StrandId} {m' : Machine P} (sh : R.Shift m s m') : Back R m m' :=
+  ⟨(shift_names here sh).1, fun o d h => .inl ((shift_names here sh).2 o d h)⟩
 
 /-- A step from a reached machine whose statement bindings are typed by the objects they name
 leads to such a machine. -/

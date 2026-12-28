@@ -174,8 +174,8 @@ theorem TypedRoot.before {y : StrandId} (grows : Grows R H H' m y) (frames : Fra
 /-- The step passes on what its machine holds. -/
 theorem Typed.passed {K : Machine P → Prop} (typed : Typed R H m) (reach : R.ReachedWith K m) (registry : Registry m)
     (active : Active m.store) {y : StrandId} (grows : Grows R H H' m y) (back : Back R m m₂)
-    (begun : ∀ st ∈ m.strands, ∀ f s os, beginCapture R.code m st = some (f, s, os) → ∀ o ∈ os,
-      ∃ t, (o, .shared, t) ∈ H) :
+    (begun : (∀ o d, BinderNames R m₂ o d → BinderNames R m o d) ∨
+      ∀ st ∈ m.strands, ∀ f s os, beginCapture R.code m st = some (f, s, os) → ∀ o ∈ os, ∃ t, (o, .shared, t) ∈ H) :
     Passed R H' m m₂ := by
   obtain ⟨frames, names⟩ := back
   refine ⟨fun r t root => ?_, fun o d h => ?_, fun y hy v result a x to linked t root => ?_, fun y hy =>
@@ -190,7 +190,10 @@ theorem Typed.passed {K : Machine P → Prop} (typed : Typed R H m) (reach : R.R
   · rcases names o d h with old | ⟨t, eq, _, _, _, one, capture⟩
     · obtain ⟨t, eq, mem⟩ := typed.binders o d old
       exact ⟨t, eq, grows.keeps _ mem⟩
-    · obtain ⟨st, hst, f, s, os, cap, ho⟩ := capture
+    · rcases begun with same | begun
+      · obtain ⟨t, eq, mem⟩ := typed.binders o d (same o d h)
+        exact ⟨t, eq, grows.keeps _ mem⟩
+      obtain ⟨st, hst, f, s, os, cap, ho⟩ := capture
       obtain ⟨u, mem⟩ := begun st hst f s os cap o ho
       have same : u = t := one u (grows.created o _ mem)
       rw [same] at mem

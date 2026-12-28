@@ -847,8 +847,9 @@ theorem whole_step (reach : R.Reached m) (joins : Joins R m.strands) (found : m.
   · obtain ⟨rows, _, H, before, grows⟩ := listed H' eq
     have live := (stepStrand_next_shape hss).1
     have once := fun o t t' h h' => grows.once o t t' (grows.keeps _ h) (grows.keeps _ h')
-    exact (count.typed H before).passed reach count.registry count.active grows names fun st hst f s os cap o ho =>
-      (begin_typed rows reach.bare count.registry once (count.typed H before) hst live cap ho).imp fun _ h => h.1
+    exact (count.typed H before).passed reach count.registry count.active grows names (.inr fun st hst f s os cap o ho =>
+      (begin_typed rows reach.bare count.registry once (count.typed H before) hst live
+        (reach.2.2.1.calm (stepStrand_next_shape hss).2.2) cap ho).imp fun _ h => h.1)
   have record := reach.2.2.1.everyone st.id st found
   obtain ⟨_, moved⟩ := StrandOrigins.own inv record found hss
   have nd := (reached_inv1 reach.1 reach.2.2.1).1.1
@@ -1312,6 +1313,7 @@ theorem trailed (rows : R.RowsKeepHandleTypes) (plain : literalsWithoutHandles R
       rw [← Option.some.inj eq]
       exact (old.typed _ rfl).passed here old.registry old.active
         (before.grows_kept here.1 fun o t => none_ _ o t rfl) (StatementBindings.shift_back here.2.2.1 sh)
+        (.inl (StatementBindings.shift_names here.2.2.1 sh).2)
     | honest taken => ?_
     cases src with
     | strand s =>
@@ -1324,13 +1326,17 @@ theorem trailed (rows : R.RowsKeepHandleTypes) (plain : literalsWithoutHandles R
         have runs := running.2.2.2.2.1
         rw [← Option.some.inj (found.symm.trans running.2.2.1), mode] at runs
         cases runs
+      have room : m.exhausted R.env = false := by
+        cases full : m.exhausted R.env with
+        | false => rfl
+        | true => simp [stepAt, Machine.hostMay, full] at taken
       have old := ih (fun _ _ path next => here.before path next) alive
       exact CountHost.production bare here (runs _ here) old (fun _ eq => by
         rw [← Option.some.inj eq]
         exact (old.typed _ rfl).passed here old.registry old.active (before.grows_kept here.1 still)
-          (StatementBindings.production_back here taken) fun st hst f s os cap o ho =>
+          (StatementBindings.production_back here taken) (.inr fun st hst f s os cap o ho =>
             (begin_typed rows here.bare old.registry (before.once here.1) (old.typed _ rfl) hst
-              alive cap ho).imp fun _ h => h.1) homes taken
+              alive (here.2.2.1.calm room) cap ho).imp fun _ h => h.1)) homes taken
     | terminate =>
       obtain ⟨_, ended, _⟩ := stepAt_terminate taken
       rw [ended] at live
