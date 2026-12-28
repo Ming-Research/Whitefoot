@@ -110,7 +110,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
           ∀ sig, R.SignatureOf src info.callee sig → ∀ p,
           captureTyped (R.setting src) ty (sig.ranges.lookup e.name) a1.store p e.held = true →
           ∀ actual, captureContents a1.store e.held = some actual → captureContents store e.held = some actual →
-          WriteParts (st.applyAll before) v a1.store x t e.held ty actual)
+          ResolveParts (st.applyAll before) v a1.store x t e.held ty actual)
     (shown : ∀ a2, Restored R src (m :: prior) s made earlier g store events (.call entry passed dests resume)
       k.act D (st.applyAll before) info passed args a1 a2 atEnd →
       ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
@@ -164,7 +164,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     obtain ⟨typedAt, actual, here, there⟩ := write_capture typedCapture same
     have parts := resolve v hv cov x hx w hw act e he name t ty refers only target sig signature p typedAt
       actual here there
-    obtain ⟨qs, resolved⟩ := parts.resolve only content type here
+    obtain ⟨qs, resolved⟩ := (parts.written cov target here).resolve only content type here
     exact ⟨t, qs, only, resolved⟩
   have parents : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ∀ w ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,

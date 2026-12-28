@@ -294,6 +294,30 @@ def WriteParts (st : State σ) (v : SValuation) (s : Store) (x : String × RowRe
     ∀ z ∈ ps, ∃ q, pathOf st v t.root x.1 z = some q ∧ StateProof.CallWrites.Takes stored stored q ∧
       ∀ y : Path, y <+: q → y ≠ q → shapeAt (some w) y = shapeAt (some stored) y
 
+/-- A write below the capture uses the shape of each ancestor of the
+capture and then the path selected by the row. The last slot may be
+empty, including when it is the next slot of a window. -/
+private theorem takes_through {w a : Owned} {r tail : Path} (part : w.at? r = some a)
+    (above : ∀ y : Path, y <+: r → y ≠ r → (shapeAt (some w) y).join.isSome = true)
+    (below : Takes a a tail) : Takes w w (r ++ tail) := by
+  constructor
+  · intro y hy ne
+    refine ⟨rfl, ?_⟩
+    by_cases under : r <+: y
+    · obtain ⟨u, rfl⟩ := under
+      have sub := (List.prefix_append_right_inj r).1 hy
+      have present := (below.above u sub (fun eq => ne (by rw [eq]))).2
+      rw [shapeAt_some, rel_at?_append, part]
+      exact present
+    · exact above y ((List.prefix_or_prefix_of_prefix hy (List.prefix_append r tail)).resolve_right under)
+        (fun eq => under (by rw [eq]; exact List.prefix_refl _))
+  · intro ne
+    by_cases empty : tail = []
+    · subst tail
+      rw [List.append_nil] at ne ⊢
+      exact setAt_of_at ne part
+    exact setAt_below part (below.part empty)
+
 /-- For a plain capture from an ordinary root, the physical walk
 also selects the version's value. Only the physical row needs to be
 resolved, even if the argument points inside the root. -/
@@ -306,8 +330,9 @@ theorem WriteParts.plain {a : ArrivalAt σ} {t : RefTarget} {ty : σ.Ty}
       let idx := fun y => ((x.2.positions.map fun z => (z, contentIndex (evalAll σ v st) z)).lookup y).join
       x.2.places σ idx ty (.ref q ks) (some actual) = some ps)
     (within : (st.writeSource (st.locationsOf t) t.root x.1).locs ≠ [] → heldWithin σ st v t x.1 = true)
-    (room : ∀ p w, v.place t.root = some p → ownedAt a.store p = some w →
-      ∀ z ∈ ps, ∃ r, z = ⟨p.root, p.path ++ r⟩ ∧ StateProof.CallWrites.Takes w w r) :
+    (above : ∀ p w r, v.place t.root = some p → ownedAt a.store p = some w → q = ⟨p.root, p.path ++ r⟩ →
+      ∀ y : Path, y <+: r → y ≠ r → (shapeAt (some w) y).join.isSome = true)
+    (below : ∀ z ∈ ps, ∃ tail, z = ⟨q.root, q.path ++ tail⟩ ∧ Takes actual actual tail) :
     WriteParts st v a.store x t (.ref q ks) ty actual := by
   obtain ⟨p, ver, baseTy, hp, root, _, _, src⟩ := sourceAt_of_targetAt
     (v' := v) (memo := evalAll σ v st) (tyOf := st.tyOf) target
@@ -346,9 +371,44 @@ theorem WriteParts.plain {a : ArrivalAt σ} {t : RefTarget} {ty : σ.Ty}
   · rw [RangeSource.selected, hp, versionPath_plain projection]
     exact part
   · intro z hz
-    obtain ⟨tail, rfl, takes⟩ := room p w hp stored z hz
-    refine ⟨tail, ?_, takes, fun _ _ _ => rfl⟩
-    rw [pathOf, hp, versionPath_plain projection]
+    obtain ⟨tail, rfl, takes⟩ := below z hz
+    refine ⟨r ++ tail, ?_, takes_through part (above p w r hp stored rfl) takes, fun _ _ _ => rfl⟩
+    change pathOf st v t.root x.1 ⟨p.root, (p.path ++ r) ++ tail⟩ = some (r ++ tail)
+    rw [List.append_assoc, pathOf, hp, versionPath_plain projection]
+
+/-- For ordinary direct references, check the argument's ancestors
+and the physical row separately. Projected and saved captures still
+need their version coordinates. -/
+def ResolveParts (st : State σ) (v : SValuation) (s : Store) (x : String × RowRegion)
+    (t : RefTarget) (h : Held) (ty : σ.Ty) (actual : Owned) : Prop :=
+  match h, st.formal? t.root, t.capture with
+  | .ref q ks, none, .plain =>
+    let idx := fun y => ((x.2.positions.map fun z => (z, contentIndex (evalAll σ v st) z)).lookup y).join
+    (∀ p w r, v.place t.root = some p → ownedAt s p = some w → q = ⟨p.root, p.path ++ r⟩ →
+      ∀ y : Path, y <+: r → y ≠ r → (shapeAt (some w) y).join.isSome = true) ∧
+    ((st.writeSource (st.locationsOf t) t.root x.1).locs ≠ [] → heldWithin σ st v t x.1 = true) ∧
+    ∃ ps, x.2.places σ idx ty (.ref q ks) (some actual) = some ps ∧
+      ∀ z ∈ ps, ∃ tail, z = ⟨q.root, q.path ++ tail⟩ ∧ Takes actual actual tail
+  | _, _, _ => WriteParts st v s x t h ty actual
+
+theorem ResolveParts.written {a : ArrivalAt σ} {t : RefTarget} {ty : σ.Ty} {h : Held} {actual : Owned}
+    (parts : ResolveParts st v a.store x t h ty actual)
+    (cover : CoversUnder σ st a v) (target : targetAt σ st v a.store t h ty = true)
+    (here : captureContents a.store h = some actual) :
+    WriteParts st v a.store x t h ty actual := by
+  unfold ResolveParts at parts
+  cases h with
+  | ref q ks =>
+    cases ordinary : st.formal? t.root with
+    | some d => rw [ordinary] at parts; exact parts
+    | none =>
+      rw [ordinary] at parts
+      cases plain : t.capture <;> rw [plain] at parts
+      case plain =>
+        obtain ⟨above, within, ps, physical, below⟩ := parts
+        exact WriteParts.plain cover ordinary plain target here physical within above below
+      all_goals exact parts
+  | _ => exact parts
 
 theorem WriteParts.resolve {t : RefTarget} {h : Held} {ty : σ.Ty} {actual : Owned}
     (parts : WriteParts st v s x t h ty actual)
