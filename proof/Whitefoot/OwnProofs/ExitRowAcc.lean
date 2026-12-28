@@ -74,8 +74,7 @@ theorem accesses_avoid {u : Store} {es : List RowEvent} {ctl : Control P} {fn j 
     (hn : b.nodes[j]? = some node)
     (hnone : ∀ s', R.rootTy st.frames s' r = none)
     (hbin : ∀ y, r = Root.binding f.act y → y ∈ b.atomicBinders)
-    (nb : ∀ y, r = Root.binding f.act y → ∀ e ∈ node.evs, ∀ (h : RPlace Ty) (g : List (RPlace Ty)),
-      e ≠ Ev.atomicBegin y h g) :
+    (nb : ∀ y, r = Root.binding f.act y → ∀ e ∈ node.evs, y ∉ e.begun) :
     RootKept.Same r m.store u ∧ ∀ a ∈ RowEvent.accesses es, a.kind ≠ .read → a.place.root ≠ r := by
   obtain ⟨fn', j', point', hz⟩ := realizes_at reach.1 run
   have pair := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
@@ -107,9 +106,8 @@ theorem accesses_avoid {u : Store} {es : List RowEvent} {ctl : Control P} {fn j 
   have hyb := hbin y heq
   have own := Guards.own_of_formed formed
   rw [hcb] at own
-  obtain ⟨h1, g1, heq'⟩ := Guards.wholeName_binder fm reach.1.2.2.2.2.2.2.2.2.1 reach.1.2.2.2.1 body
-    (own e he) (List.mem_of_getElem? hn) he hyb hy
-  exact nb y heq e he h1 g1 heq'
+  exact nb y heq e he (Guards.wholeName_binder fm reach.1.2.2.2.2.2.2.2.2.1 reach.1.2.2.2.1 body
+    (own e he) (List.mem_of_getElem? hn) he hyb hy)
 
 end BinderSet
 end Kernel

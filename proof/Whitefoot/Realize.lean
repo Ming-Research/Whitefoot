@@ -880,7 +880,7 @@ def RowKindCovered [DecidableEq T] [Code C P] (write : Bool) (c : C) (env : Env)
     f.body = some b → execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
     ∀ (n : Nat) (a : Access) (now : Store), (RowEvent.accesses evs)[n]? = some a →
       rowStoreBefore c m st fr n = some now → a.writes = write →
-        PassedIn (r.states fn i).opened now fr.act a.place →
+        PassedIn (r.states fn i).openedNames now fr.act a.place →
       ∃ e ∈ exhibited prog f.boundary b, (write = true → e.write = true) ∧
         r.underEachCut m now fr fn i write e.path a.place
 
@@ -921,7 +921,7 @@ def WrittenBackCoveredAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : 
     (store : Store) (evs : List RowEvent) (ctl : Control P),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
     f.body = some b → execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
-    ∀ d ∈ ctl.callWrites, PassedIn (r.states fn i).opened m.store fr.act d →
+    ∀ d ∈ ctl.callWrites, PassedIn (r.states fn i).openedNames m.store fr.act d →
       ∃ e ∈ exhibited prog f.boundary b, e.write = true ∧ ∀ n ≤ e.path.steps.length,
         ∃ q ∈ r.placesAt m fr fn i { e.path with steps := e.path.steps.take n }, q.covers d = true
 

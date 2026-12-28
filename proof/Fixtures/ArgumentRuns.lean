@@ -59,8 +59,8 @@ structure Case where
   roots : List (List (SRoot × T))
   /-- What the state at a node answers. -/
   facts : List (Pt × Query T) := []
-  /-- The bindings of the atomic statements of a function. -/
-  opened : List (Nat × String) := []
+  /-- The bindings of the atomic statements of a function, each with its state's type. -/
+  opened : List (Nat × String × T) := []
   /-- The points members of an overlapped run execute, and those they end at. -/
   inRun : List Pt := []
   ends : List Pt := []
@@ -373,7 +373,7 @@ def keepsStorage (st st' : Store) (w : Place) : Bool :=
 /-- `OverlapAt.NamesStorage`, of an exact path. -/
 def namesStorage (o : OverlapAt T) (st : Store) (act : ActId) (a : CodePath) (w : Place) : Bool :=
   let opened := match a.root with
-    | .state s => o.opened.contains s
+    | .state s => o.openedNames.contains s
     | _ => true
   opened && match o.resolve a with
   | some (.path q) =>
@@ -480,7 +480,7 @@ def Case.statesHeld (x : Case) (ms : List (Machine Pt)) (bs : List Beginning) (p
             | .state o => t.reach.holding.contains o
             | _ => true) &&
           (!(running m).any (fun r => r.2.act == h.act) || (x.site h.point).all fun (fn, i) =>
-            (x.states fn i).opened.all fun a => (rootSel m.store h.act (.state a)).all fun w =>
+            (x.states fn i).openedNames.all fun a => (rootSel m.store h.act (.state a)).all fun w =>
               rootsIn u fun r => rootsIn w fun r' => r != r'))
 
 /-- The argument paths take no part and no measure, and a state one starts at
@@ -491,7 +491,7 @@ def Case.pathsPlain (x : Case) : Bool :=
       | .ref paths => paths.all fun a =>
           (((x.states f.name i).resolve a).all fun l => l.allSteps.all fun t => !t.isNamed) &&
             match a.root with
-            | .state o => (x.states f.name i).opened.contains o
+            | .state o => (x.states f.name i).openedNames.contains o
             | _ => true
       | _ => true
 
@@ -692,8 +692,16 @@ def Case.coversPlain (x : Case) : Bool :=
 /-- `ParametersMissOpenedStatesAt`. -/
 def Case.parametersMiss (x : Case) (m : Machine Pt) : Bool :=
   (running m).all fun (_, fr) => (x.nodeAt fr.point).all fun (fn, i, f, _) => f.boundary.refParams.all fun y =>
-    (x.states fn i).opened.all fun a => (rootSel m.store fr.act (.refParam y)).all fun u =>
+    (x.states fn i).openedNames.all fun a => (rootSel m.store fr.act (.refParam y)).all fun u =>
       (rootSel m.store fr.act (.state a)).all fun w => rootsIn u fun r => rootsIn w fun r' => r != r'
+
+/-- `OpenedStatesApartAt`. -/
+def Case.openedApart (x : Case) (m : Machine Pt) : Bool :=
+  (running m).all fun (_, fr) => (x.nodeAt fr.point).all fun (fn, i, _, _) =>
+    let opened := (x.states fn i).opened
+    opened.all fun (a, t) => opened.all fun (a', t') => t == t' ||
+      (rootSel m.store fr.act (.state a)).all fun u => (rootSel m.store fr.act (.state a')).all fun w =>
+        rootsIn u fun r => rootsIn w fun r' => r != r'
 
 /-- `LawfulCells` of every node of every case. -/
 theorem states_lawful (x : Case) (fn : String) (i : Nat) : LawfulCells (x.states fn i).tc := OwnFixture.cells_lawful
@@ -859,6 +867,7 @@ def Case.refused (x : Case) (h : List Taken) : List String :=
     ("NamesNoSummary", x.namesNoSummary),
     ("CoverPositionsKeptAt", x.coversPlain),
     ("ParametersMissOpenedStatesAt", ms.all x.parametersMiss),
+    ("OpenedStatesApartAt", ms.all x.openedApart),
     ("StorageChangesNamedAt", steps.all fun (t, p) => x.changesNamed ms bs t p),
     ("StartArgsAreValues", h.all x.startsPassValues),
     ("RowsStayLocalIn", h.all (·.staysLocal x.rows)),
@@ -1093,7 +1102,7 @@ def inState (shape : T) (a : Shown) (others : List Owned) (written : EffRow) (ca
       fun _ => .finish (.atomicEnd (0, 4)), exit], callee]
     roots := [[(.state "s", shape), (.binding "h", "Shared")], [(.refParam "x", "u64"), (.refParam "w", a.ty)]]
     facts := [((0, 2), .ltLen (.at 100) ⟨.state "s", [.field 0]⟩)]
-    opened := [(0, "s")] } : Case).waiting [0]
+    opened := [(0, "s", shape)] } : Case).waiting [0]
 
 def appendInState : Case := inState "Shelf" slots4 [] appendRow (appending 1)
 
@@ -1147,7 +1156,7 @@ def opensAfterRun : Case :=
         fun _ => .finish (.atomicEnd (1, 6)),
         fun act => .finish (.scopeExit ["s", "h"] [(v act "h", Owned.handles)] (1, 7)), leave, leave]
     ends := [(1, 8), (3, 3)]
-    opened := [(1, "s")] }
+    opened := [(1, "s", "Shelf")] }
 
 /-- The cases whose paths stay, with every premise met. -/
 def kept : List (String × Case) :=
@@ -1329,23 +1338,24 @@ def membersInState : Case := ({
         fun _ => into "s" (fun s => call 1 [("w", .ref (s.below [1]))] (0, 7)) ([], 0),
         fun _ => .finish (.atomicEnd (0, 6)), exit, leave], appending 1]
     roots := [[(.state "s", "RingPair"), (.binding "h", "Shared")], [(.refParam "w", "Ring<u64>")]]
-    opened := [(0, "s")]
+    opened := [(0, "s", "RingPair")]
     inRun := [(0, 3), (0, 4)]
     ends := [(0, 7)]
     launches := [((0, 2), [3, 4])] } : Case).waiting [0]
 
 /-- `memberAppends` whose second member calls a function that has a state open
 and waits. -/
-def memberWaits : Case := { memberAppends.waiting [0, 1, 3] with opened := [(3, "s")] }
+def memberWaits : Case := { memberAppends.waiting [0, 1, 3] with opened := [(3, "s", "Shelf")] }
 
 /-- Cases that break a premise no case above does: a callee that goes on where
 its body does not, a member that starts at no member point, supplied code that
 goes on in its caller, a cover that resolves nowhere, a row that names an unknown
 descendant, one that names a position, a callee that opens again the state it was
-passed, a call and a launch judged by a bound that is not true, a view with a
-member too few, a member that launches a run itself, one that calls a function
-that waits of which the view says nothing, a function that has a state open and
-does not wait, and members that name a state their starter opened. -/
+passed, a state opened as two types, a call and a launch judged by a bound that
+is not true, a view with a member too few, a member that launches a run itself,
+one that calls a function that waits of which the view says nothing, a function
+that has a state open and does not wait, and members that name a state their
+starter opened. -/
 def broken : List (String × Case) :=
   [("ControlCellsStructural", pairWith slots4
       { pairFn 1 "Slots<u64>" appendRow with
@@ -1357,13 +1367,14 @@ def broken : List (String × Case) :=
     ("CoverPositionsKeptAt", pairOn slots4 (ent .reads "w" [.index "i"] :: appendRow) (appending 1)),
     ("ParametersMissOpenedStatesAt", { inState "Shelf" slots4 [] appendRow
       [fun a => into "w" (fun w => .write (v a "s") (.ref ⟨w.root, []⟩) (goTo (1, 1))) a, leave] with
-        opened := [(0, "s"), (1, "s")] }),
+        opened := [(0, "s", "Shelf"), (1, "s", "Shelf")] }),
+    ("OpenedStatesApartAt", { appendInState with opened := [(0, "s", "Shelf"), (0, "s", "Slots<u64>")] }),
     ("CallsJudgedTrulyAt", pairOn { slots4 with held := window 3 8 } appendRow (appending 1)),
     ("LaunchesJudgedTrulyAt", shortAtLaunch),
     ("RunsViewedAt", { memberAppends with launches := [((1, 0), [1]), ((3, 0), [1])] }),
     ("MembersCallAt", launchesItself),
     ("MembersWaitAsViewedAt", { memberWaits with unlisted := [2] }),
-    ("OpensOnlyWhereWaiting", { memberAppends with opened := [(3, "s")] }),
+    ("OpensOnlyWhereWaiting", { memberAppends with opened := [(3, "s", "Shelf")] }),
     ("MembersPassNoStateAt", membersInState)]
 
 #eval expectNone "premises that do not refuse the case that breaks them"
@@ -1378,8 +1389,8 @@ member. A callee that has one either waits, and then the judgment refuses its
 member, or is read as one that does not. -/
 #eval expectEq "states open below a member"
   ((kept.filter fun x => x.2.opensBelow).map (·.1), memberWaits.opensBelow, memberWaits.failures,
-    { memberAppends with opened := [(3, "s")] }.opensBelow,
-    { memberAppends with opened := [(3, "s")] }.failures)
+    { memberAppends with opened := [(3, "s", "Shelf")] }.opensBelow,
+    { memberAppends with opened := [(3, "s", "Shelf")] }.failures)
   ([], true, ["PermittedChoice"], true, ["OpensOnlyWhereWaiting"])
 
 /- A group inside an atomic statement. Its members' activations hold no binding
