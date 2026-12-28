@@ -140,7 +140,7 @@ private theorem MeasureSteps.path_at (steps : MeasureSteps x row) (rules : Measu
       have stay := loops.stay rules atQ
       cases goes with
       | step into =>
-        exact ⟨_, .acts inside _ p q a mid mid before out out acts st t path found atQ taken support
+        exact ⟨_, .acts inside _ p q a _ _ before _ _ acts st t path found atQ taken support
             (.inl ⟨into, rfl, rfl⟩) stay,
           loops.plain around fun _ _ _ is => by rw [into] at is; cases is⟩
       | join j fork inputs i into input =>
@@ -151,7 +151,7 @@ private theorem MeasureSteps.path_at (steps : MeasureSteps x row) (rules : Measu
         have apart := (steps.joins k le).apart _ _ _ inv site _ into found
         obtain ⟨available, held⟩ := (steps.reads k le).invariants _ f ready arrives _ _ _ inv site _ _ _ _ _ into found
           taken way
-        exact ⟨_, .invariant inside _ p q a mid before out acts st t inv site path found atQ taken support into apart
+        exact ⟨_, .invariant inside _ p q a _ before out acts st t inv site path found atQ taken support into apart
             available held stay,
           loops.plain around fun _ _ _ is => by rw [into] at is; cases is⟩
       | headerEnter info into =>
@@ -159,7 +159,7 @@ private theorem MeasureSteps.path_at (steps : MeasureSteps x row) (rules : Measu
           taken way
         obtain ⟨available, ends, batch, sources⟩ := (steps.reads k le).enters _ f ready arrives _ _ _ info _ _ _ _ _
           into found taken way
-        exact ⟨_, .enters inside _ p q a mid before out acts st t info path found atQ taken support into
+        exact ⟨_, .enters inside _ p q a _ before out acts st t info path found atQ taken support into
             ⟨binder, summary, ends, batch, sources, available, fun u input covered =>
               steps.enterCuts k le f ready arrives same _ _ _ _ found _ _ _ taken _ info into way u input covered⟩ stay,
           loops.header around into found⟩
@@ -174,11 +174,11 @@ private theorem MeasureSteps.path_at (steps : MeasureSteps x row) (rules : Measu
           _ _ into next entering found taken way).2 visited prev last since
         obtain ⟨available, batch, sources⟩ := (steps.reads k le).goesOn _ f ready arrives _ _ _ _ _ info _ _ _ _ _ _ into
           next entering found taken way
-        exact ⟨_, .repeats inside _ p q e a mid prev before out last acts eacts st t est info path
+        exact ⟨_, .repeats inside _ p q e a _ prev before out last acts eacts st t est info path
             (seen _ _ _ _ into entering) found atQ entering taken support into next
             ⟨unchanged, binder, counts, took, fun y input covered =>
               (steps.joins k le).describes _ f ready arrives _ _ _ _ _ info _ _ _ _ _ _ into next entering found taken way
-                prev last (traced_run (Headers.since_visit since)) unchanged y input covered (keeps y input covered),
+                prev last (traced_run (since_visit since)) unchanged y input covered (keeps y input covered),
               batch, sources, available, fun u input covered =>
               steps.nextCuts k le f ready arrives same _ _ _ _ found _ _ _ taken _ _ _ info _ into next entering way u
                 input covered⟩
