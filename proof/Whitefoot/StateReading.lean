@@ -311,7 +311,6 @@ named constants hold at the start of an execution.
 - `rowKeys`: where an expression the source types calls a row, the key the acts
   name the row by reads back as the row and the type arguments the call writes,
   so the setting applies the row the call runs [CALL-6].
-- `instanceArguments`: a supplied instance takes all the written operands.
 - `instanceResults`: the results a supplied instance declares are the fields of
   its one value, in order.
 - `parts`: a statement moves a part of a binding only as an operand of its own,
@@ -391,7 +390,6 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
   rowKeys : ∀ f ∈ src.fns, ∀ p ∈ typedExprs f, ∀ (ck : List Tree) (row : String), p.2.kids = [.node "call" ck] →
     resolveCall prm src (.node "call" ck) = .operation row →
       rowKeyParts (rowKeyOf row (callTargs ck)) = (row, callTargs ck)
-  instanceArguments : InstanceArgumentsWritten src prm
   instanceResults : InstanceResultsRead src prm sp
   parts : PartsMovedDirectly src
   borrows : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f,
