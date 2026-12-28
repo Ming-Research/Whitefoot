@@ -538,8 +538,8 @@ neither makes nor drops a handle; and each owned value it leaves in a
 temporary that a release of its node takes, a binding the body does not
 declare (an assignment's displaced value, a `..`'s covered field), is of the
 shape of that release's type. -/
-def RowsKeepHandles (R : Realized C P Ty) : Prop :=
-  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (store : Store)
+def RowsKeepHandlesAt (R : Realized C P Ty) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (store : Store)
     (evs : List RowEvent) (ctl : Control P),
     RunningFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) →
     R.result m st f = .ok store evs ctl →
@@ -548,6 +548,8 @@ def RowsKeepHandles (R : Realized C P Ty) : Prop :=
       R.stateAt fn j = some a →
       ∀ (x : String) (t : Ty), ((bindingLoc x : Loc Ty), t) ∈ (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1 →
         b.decl? x = none → ∀ v, store.root? (.binding f.act x) = some (.owned v) → fitsTy R.tc t v = true
+
+def RowsKeepHandles (R : Realized C P Ty) : Prop := ∀ m, RowsKeepHandlesAt R m
 
 /-- No value that passes between the program and the host holds a handle of an
 object (`Control.hostHandles`): the count of handles knows of the store, the
@@ -558,10 +560,12 @@ premise of the statements that count handles alone. What the host promises
 or writes a value that holds a handle of a shared object [PRE-2]. The
 functions of `std::time` that do have bodies and make no host call
 (`Prelude/Cancellation.lean`). -/
-def HostValuesHoldNoHandle (R : Realized C P Ty) : Prop :=
-  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
+def HostValuesHoldNoHandleAt (R : Realized C P Ty) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
     (ctl : Control P), RunningFrame R.code R.env m s st f → R.result m st f = .ok store evs ctl →
     ctl.hostHandles R.env f.origin (m.counts f.origin) store = []
+
+def HostValuesHoldNoHandle (R : Realized C P Ty) : Prop := ∀ m, HostValuesHoldNoHandleAt R m
 
 /-- Every row step of a running frame hands on only handles its events' own
 accesses found, each at the type it was found at (`handleTypesKeptFrom`): in
@@ -574,14 +578,16 @@ selection and an aggregate write, realization follows to what the row found
 (`evWrites`). It speaks of one row and of no frame's agreement. The operation
 table's rows owe it for the operations, and the construct table for the rest,
 in #1225. -/
-def RowsKeepHandleTypes (R : Realized C P Ty) : Prop :=
-  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (c : Ctx Ty) (a : AState Ty)
+def RowsKeepHandleTypesAt (R : Realized C P Ty) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (c : Ctx Ty) (a : AState Ty)
     (node : Node Ty) (store : Store) (evs : List RowEvent) (ctl : Control P),
     RunningFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) →
     nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) →
     R.result m st f = .ok store evs ctl →
     handleTypesKeptFrom (keyWidths (R.val m f)) c R.prog (rowStoreBefore R.code m st f) (RowEvent.accesses evs) ctl
       0 0 a node.evs = true
+
+def RowsKeepHandleTypes (R : Realized C P Ty) : Prop := ∀ m, RowsKeepHandleTypesAt R m
 
 /-- The store a scope exit's `k`th release meets: the row's, each place an
 earlier release of the exit names consumed. -/
@@ -597,8 +603,8 @@ holds when the release runs, as a creation's is (`CreationsWalkTheirType`),
 and `releasesMatch` compares it at the value the row leaves only; and a value
 the row leaves at a place it releases is of no type's shape that realization
 judges, the binding having left scope. -/
-def ExitsWalkTheirType (R : Realized C P Ty) : Prop :=
-  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (b : Body Ty) (node : Node Ty)
+def ExitsWalkTheirTypeAt (R : Realized C P Ty) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (b : Body Ty) (node : Node Ty)
     (a : AState Ty) (store : Store) (evs : List RowEvent) (ctl : Control P)
     (rel : List (Place × (Owned → List ObjId))),
     RunningFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
@@ -607,6 +613,8 @@ def ExitsWalkTheirType (R : Realized C P Ty) : Prop :=
     ∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
       (∃ l t, (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1[k]? = some (l, t) ∧ w = releaseWalk R.tc t) ∧
       ∀ v, (store.releasedBefore rel k).get? q = some (.owned v) → (w v).Perm v.handles
+
+def ExitsWalkTheirType (R : Realized C P Ty) : Prop := ∀ m, ExitsWalkTheirTypeAt R m
 
 /-- What a binding still holds when its activation returns owns nothing where
 its type is copied, which part L2's construct table owes: a returned value of
@@ -627,10 +635,12 @@ def ReturnedCopiesOwnNothing (R : Realized C P Ty) : Prop :=
 started context releases a result no binding receives by its derived walk
 [WAIT-3], which part L2's construct table owes. `controlMatches` checks only
 that the walk is there, since no value of the result exists at the start. -/
-def StartsWalkTheirType (R : Realized C P Ty) : Prop :=
-  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
+def StartsWalkTheirTypeAt (R : Realized C P Ty) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
     (ctl : Control P), RunningFrame R.code R.env m s st f → R.result m st f = .ok store evs ctl →
     StartWalkAgrees R.tc R.prog R.nodeOf ctl
+
+def StartsWalkTheirType (R : Realized C P Ty) : Prop := ∀ m, StartsWalkTheirTypeAt R m
 
 end
 

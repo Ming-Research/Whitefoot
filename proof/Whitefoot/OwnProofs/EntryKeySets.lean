@@ -659,7 +659,7 @@ theorem waiting_off {m : Machine P} (reach : R.Reached m) (run : R.AgreedRun m) 
     (Q := fun m x => ∀ k dest writes next produced, x.mode = .host k dest writes next produced →
       ∀ p ∈ dest :: writes, ∀ g ∈ x.frames, ∀ q, Key R m.store g q → p.covers q = false) ?_ ?_ ?_ reach run x hx
     ⟨_, _, _, _, _, mode⟩ k dest writes next produced mode
-  · intro m m₁ s st f callers store evs name args dest writes next here now after step made k' dest' writes' next' p' eq
+  · intro m m₁ s st f callers store evs name args dest writes next here now after step made _ k' dest' writes' next' p' eq
     have same : (Mode.host (m.counts f.origin).hostCalls dest writes next none : Mode P) =
         .host k' dest' writes' next' p' := eq
     cases same

@@ -341,7 +341,7 @@ variable {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f
 
 /-- The store a row leaves and the values its control carries hold only
 handles of the list, at their types. -/
-theorem row_typed (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true) (reach : R.Reached m)
+theorem row_typed (rows : RowsKeepHandleTypesAt R m) (plain : literalsWithoutHandles R.prog = true) (reach : R.Reached m)
     (run : R.AgreedRun m) (registry : HandleMoves.Registry m)
     (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (typed : Typed R H m)
     (running : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok store evs ctl) :
@@ -354,7 +354,7 @@ theorem row_typed (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles
   unfold Realized.result at exec
   rw [exec] at hz
   obtain ⟨c, a, node, at_, _, _⟩ := stepRealizes_ok hz
-  have kept := rows m s st f fn j c a node store evs ctl running point at_ res
+  have kept := rows s st f fn j c a node store evs ctl running point at_ res
   obtain ⟨b, body, input, atNode, context⟩ := nodeAt?_some at_
   have state := Realized.stateAt_of (R := R) body input
   suffices main : (∀ r t, TypedRoot R H m.strands r t → Good R.tc H store r t) ∧
@@ -386,7 +386,7 @@ the list at their types begins it on an object of the list, whose type is that
 of the handle, of the statement's binding and of each binding of the strand
 that names the object. Of the machine this asks no frame's agreement and no
 fact but that the run reaches it. -/
-theorem begin_typed (rows : RowsKeepHandleTypes R) (reach : R.ReachedWith (fun _ => True) m)
+theorem begin_typed (rows : RowsKeepHandleTypesAt R m) (reach : R.ReachedWith (fun _ => True) m)
     (registry : HandleMoves.Registry m) (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (typed : Typed R H m)
     (mem : st ∈ m.strands) (live : m.ended = none) {after : Store} {o : ObjId}
     (cap : beginCapture R.code m st = some (f, after, o)) :
@@ -409,7 +409,7 @@ theorem begin_typed (rows : RowsKeepHandleTypes R) (reach : R.ReachedWith (fun _
   obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 running
   rw [ran] at hz
   obtain ⟨c, a, node, at_, _, _⟩ := stepRealizes_ok hz
-  have kept := rows m st.id st f fn j c a node after evs _ running point at_ res
+  have kept := rows st.id st f fn j c a node after evs _ running point at_ res
   obtain ⟨b, body, input, atNode, context⟩ := nodeAt?_some at_
   obtain ⟨fn', j', b', node', rf⟩ := Hold.row_facts reach running res
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans rf.point))

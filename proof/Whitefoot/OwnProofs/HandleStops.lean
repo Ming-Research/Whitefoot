@@ -289,7 +289,8 @@ theorem handleStopsExcluded : HandleStopsExcluded := by
             ⟨reach.2.2.1, live, found, due, mode, callers, frames⟩
           have same : StatementBindings.Back R m m :=
             ⟨fun y hy c hc => .inl (.self hy hc), none, fun _ _ h => .inl h⟩
-          obtain ⟨fn, j, b, node, T⟩ := CountSteps.row_taken (hist' := none) keeps starts reach run count
+          obtain ⟨fn, j, b, node, T⟩ := CountSteps.row_taken (hist' := none) (keeps m)
+            (StrandJoins.reached_joins starts reach) reach run count
             (fun _ h => by cases h) same running frames ran
           have reach_ : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
           unfold rowStep at step

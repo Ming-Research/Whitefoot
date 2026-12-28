@@ -716,7 +716,7 @@ theorem close {handle dest : Place} {n : P}
         mem_typed.mpr ⟨[], th, by simp [Owned.at?], by simp [typeAtPath], names, state⟩)
 
 theorem scopeExit {es : List String} {rs : List (Place × (Owned → List ObjId))} {n : P}
-    (exits : ExitsWalkTheirType R) (T : Taken R m st f callers u evs (.scopeExit es rs n) M1 fn j b node hist hist' m₂)
+    (exits : ExitsWalkTheirTypeAt R m) (T : Taken R m st f callers u evs (.scopeExit es rs n) M1 fn j b node hist hist' m₂)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.scopeExit es rs n) accs eff = .next m₂ e) (back : Whole R st.id m m₂ hist') :
     Count R (fun _ => 0) m₂ hist' := by
@@ -768,7 +768,7 @@ theorem scopeExit {es : List String} {rs : List (Place × (Owned → List ObjId)
           free, T.reach.2.2.2⟩, ⟨st.id, T.running⟩, J.point⟩
         exact ⟨occupiedReleases_of_framesAgree frames C P Ty R m st f fn' j' runs inputs u evs _ rs T.res rfl,
           releasesOrdered C P Ty R m st f fn' j' runs inputs u evs _ rs T.res rfl⟩
-      · exact (exits m st.id st f fn' j' b' node' a u evs _ rs T.running J.point J.body J.atNode J.state T.res rfl
+      · exact (exits st.id st f fn' j' b' node' a u evs _ rs T.running J.point J.body J.atNode J.state T.res rfl
           k q w hk).2 v hv
     rw [← owes, ← store] at ready
     exact ready
@@ -943,7 +943,7 @@ theorem call {entry resume : P} {args : List (String × Held)} {dests : List Pla
 /-- A self-tail transfer hands the handles of its arguments to the activation
 it enters, and owes the releases and the drop of the one it replaces. -/
 theorem tail {entry : P} {args : List (String × Held)} {rs : List (Place × (Owned → List ObjId))}
-    (exits : ExitsWalkTheirType R) (T : Taken R m st f callers u evs (.tail entry args rs) M1 fn j b node hist hist' m₂)
+    (exits : ExitsWalkTheirTypeAt R m) (T : Taken R m st f callers u evs (.tail entry args rs) M1 fn j b node hist hist' m₂)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.tail entry args rs) accs eff = .next m₂ e) (back : Whole R st.id m m₂ hist') :
     Count R (fun _ => 0) m₂ hist' := by
@@ -1020,7 +1020,7 @@ theorem tail {entry : P} {args : List (String × Held)} {rs : List (Place × (Ow
     · obtain ⟨frames, inputs, _⟩ := back.early edge
       exact ⟨occupiedReleases_of_framesAgree frames C P Ty R m st f fn' j' (runs edge) inputs u evs _ rs T.res rfl,
         releasesOrdered C P Ty R m st f fn' j' (runs edge) inputs u evs _ rs T.res rfl⟩
-    · exact (exits m st.id st f fn' j' b' node' a u evs _ rs T.running J.point J.body J.atNode J.state T.res rfl
+    · exact (exits st.id st f fn' j' b' node' a u evs _ rs T.running J.point J.body J.atNode J.state T.res rfl
         k q w hk).2 v hv
     · cases v with
       | owned v =>

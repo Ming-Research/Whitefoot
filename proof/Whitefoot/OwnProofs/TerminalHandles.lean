@@ -806,7 +806,7 @@ theorem statesOlder {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P 
       subst eq sid
       have reach : R.Reached x := here
       obtain ⟨ks, u, wrote, rfl⟩ := OtherRoots.produced_writes reach mem mode step
-      obtain ⟨_, written, _⟩ := CountHost.waiting_bare bare reach (agreed x reach) mem mode
+      obtain ⟨_, written, _⟩ := CountHost.waiting_bare (fun u _ => bare u) reach (agreed x reach) mem mode
       rw [hc.id, hc.writes] at wrote
       have done := Safe.writes _ (h.emit ks)
         (fun w hw => written _ (List.of_mem_zip (a := w.1) (b := w.2) hw).2) wrote
@@ -853,7 +853,7 @@ theorem statesOlder {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P 
       · have mem : st ∈ x.strands := List.mem_of_find?_eq_some hst
         have reach : R.Reached x := here
         obtain ⟨g, rest, frames, _⟩ := StackOrder.waitingPlaces reach mem mode
-        obtain ⟨outcome, _, _⟩ := CountHost.waiting_bare bare reach (agreed x reach) mem mode
+        obtain ⟨outcome, _, _⟩ := CountHost.waiting_bare (fun u _ => bare u) reach (agreed x reach) mem mode
         obtain ⟨v, m₁, given, wrote, rfl⟩ := HostCalls.resume_step hend hst comp exh hp mode hs
         have none_ : v.handleList = [] := by
           rcases (HostCalls.supplied_waiting reach.1 pathx mem mode).2 with none' | some'

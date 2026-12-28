@@ -421,7 +421,7 @@ theorem return_dest_quiet (reach : R.Reached m) (run : R.AgreedRun m)
 
 /-- A row takes the handles its control carries from the store. -/
 theorem row_moves {Θ : Says} {hist : Option (List (ObjId × Ty))} (reach : R.Reached m) (run : R.AgreedRun m)
-    (keeps : RowsKeepHandles R)
+    (keeps : RowsKeepHandlesAt R m)
     (count : Count R (fun _ => 0) m hist) (running : RunningFrame R.code R.env m s st f)
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl)
     (typed : Θ.holds m.store → Θ.holds store) :
@@ -433,7 +433,7 @@ theorem row_moves {Θ : Says} {hist : Option (List (ObjId × Ty))} (reach : R.Re
   have within : st.within = [] := ((reached_strands reach.1 reach.2.2.1).2.2 st mem).within
   have wf := reachableWellFormed C P R.code R.env m reach.2.2.1
   obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
-  have perm := (keeps m s st f fn j store evs ctl running rf.point res).1
+  have perm := (keeps s st f fn j store evs ctl running rf.point res).1
   have agrees := (running_agrees run running stack).1
   have exec := res
   unfold Realized.result at exec

@@ -34,12 +34,13 @@ example : StrandCount.Count onlyEntry (fun _ => 0) (Machine.start onlyEntry.code
 -- The count needed for ordering is available before the next row is read.
 example {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
     {u m : Machine P} {src : StepSource}
-    (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
-    (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
-    (source : R.Reached u) (run : R.AgreedRun u)
+    (keeps : RowsKeepHandlesAt R u) (exits : ExitsWalkTheirTypeAt R u)
+    (bare : ∀ v, PassesThrough R.code R.env u v → HostValuesHoldNoHandleAt R v)
+    (starts : ∀ v, PassesThrough R.code R.env u v → StartsWalkTheirTypeAt R v)
+    (source : R.Reached u) (run : R.AgreedRun u) (old : CountSteps.Balance R u none)
     (step : stepAt R.code R.env u src = some m) : HandlesCountedIn m := by
-  have result := CountSteps.advance_untyped keeps bare exits starts source run step
-    (CountSteps.counted keeps bare exits starts source run)
+  have result := CountSteps.advance_untyped keeps bare exits (StrandJoins.joins_before starts source)
+    source run step old
   exact result.elim StrandCount.Count.counted fun done => done.2.1
 
 example {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)

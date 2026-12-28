@@ -359,7 +359,7 @@ theorem awaits_waiting (reach : R.Reached m) (run : R.AgreedRun m) (mem : x ∈ 
   refine OtherRoots.waiting (R := R) (Q := fun m x => ∀ k dest writes next produced,
     x.mode = .host k dest writes next produced → Awaits R m x k dest writes produced) ?_ ?_ ?_ reach run x mem
     ⟨_, _, _, _, _, mode⟩ k dest writes next produced mode
-  · intro m m₁ s st f callers store evs name args dest writes next here agreed _ step made k d ws n p mode
+  · intro m m₁ s st f callers store evs name args dest writes next here agreed _ step made _ k d ws n p mode
     cases (show (Mode.host (m.counts f.origin).hostCalls dest writes next none : Mode P) = .host k d ws n p from mode)
     have res : R.result m st f = .ok store evs (.host name args true dest writes next) := made.row
     exact with_control (Q := fun R m f st store => st.completed = false → m₁.store = store →

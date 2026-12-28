@@ -386,7 +386,7 @@ theorem atomic_full {c : C} {m m₂ : Machine P} {s : StrandId} {o : ObjId} {hd 
 end Steps
 
 /-- The strands a step leaves keep what a run keeps of the strands to join. -/
-theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old : Joins R m.strands)
+theorem step_joins (starts : StartsWalkTheirTypeAt R m) (reach : R.Reached m) (old : Joins R m.strands)
     {s : StrandId} {m₂ : Machine P} {e : List Effect} (hss : stepStrand R.code R.env m s = .next m₂ e) :
     Joins R m₂.strands := by
   obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
@@ -559,7 +559,7 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
             have origin : f.origin = st.id := (own f (by rw [hfr]; exact List.mem_cons_self)).2
             have fresh : ∀ y ∈ m.strands, y.id ≠ f.origin ++ [(m.counts f.origin).started] := fun y hy =>
               id_ne_started reach hy f.origin
-            have agrees := starts m s st f store evs _ running res f' hentry
+            have agrees := starts s st f store evs _ running res f' hentry
             rw [h2]
             refine old.replace (gone := []) (st' := _) ?_ mem rfl ?_ (fun _ hi => by cases hi) ?_ ?_ hcomp
               (fun c => by
@@ -735,11 +735,15 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
         rfl rfl rfl rfl
 
 /-- Every machine a realized run reaches keeps what `Joins` says. -/
-theorem reached_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) : Joins R m.strands := by
-  refine reach.invariant (fun x => Joins R x.strands) ?_ ?_
-  · have point : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.1
+theorem joins_before (starts : ∀ u, PassesThrough R.code R.env m u → StartsWalkTheirTypeAt R u)
+    (reach : R.Reached m) : Joins R m.strands := by
+  refine reach.invariant (fun x => Reaches R.code R.env x m → Joins R x.strands) ?_ ?_ (.refl _)
+  · intro _
+    have point : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.1
     constructor <;> simp [Machine.start, Machine.startAt, claimed, kids, awaited, lastFn, point]
-  · intro m₁ m₂ src here _ old step
+  · intro m₁ m₂ src here _ old step rest
+    have path := Reaches.step m₁ m₂ m src step rest
+    have old := old path
     cases src with
     | strand s =>
       have taken : stepBy R.code R.env m₁ s = some m₂ := step
@@ -752,7 +756,7 @@ theorem reached_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) : J
         · exact (Option.some.inj next).symm
         · cases next
       rw [eq]
-      have next : Joins R u.strands := step_joins starts here old hu
+      have next : Joins R u.strands := step_joins (starts m₁ ⟨here.2.2.1, path⟩) here old hu
       exact next
     | host s =>
       obtain ⟨st, k, dest, writes, next, _, _, mem, _, open_, mode, same⟩ := HostCalls.produced_strands step
@@ -764,6 +768,9 @@ theorem reached_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) : J
       obtain ⟨_, _, _, hs, _⟩ := stepAt_terminate step
       rw [hs]
       exact old
+
+theorem reached_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) : Joins R m.strands :=
+  joins_before (fun u _ => starts u) reach
 
 /-! ## A machine whose root has nothing left to join -/
 
