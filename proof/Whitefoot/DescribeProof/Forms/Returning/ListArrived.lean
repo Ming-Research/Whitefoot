@@ -191,8 +191,8 @@ theorem arrival_stage (h : DescribePremises w permits src env start received)
             · refine .read _ _ fun _ => .read _ _ fun _ => ?_
               split
               · split
-                · exact readRefs_finishes _ (fun _ => .finish _ (one _ ⟨rfl, rfl, by decide⟩)) _ _
-                · exact .finish _ (one _ ⟨rfl, rfl, by decide⟩)
+                · exact readRefs_finishes _ (fun _ => .finish _ (one _ ⟨rfl, rfl, (by decide : loopLaunchPhase ≠ 17)⟩)) _ _
+                · exact .finish _ (one _ ⟨rfl, rfl, (by decide : leavePhase 1 ≠ 17)⟩)
               · exact .outside _
           obtain ⟨name, pos, phase⟩ := onLoop _ goes
           rcases at_ with bad | ⟨_, ret⟩
