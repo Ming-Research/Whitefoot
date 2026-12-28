@@ -1,4 +1,5 @@
 import Whitefoot.ChapterSettingProof.Values
+import Whitefoot.TypeProof.Storage
 
 /-!
 # A count as a value of its type
@@ -50,8 +51,8 @@ theorem ChapterInput.count_words (I : ChapterInput) : CountWords I.chapterSettin
       have fit := ChapterInput.proper_of_typed (I := I) (w := .int b g z) (t := t) typed
       unfold ChapterInput.proper at fit
       dsimp only at fit
-      simp only [Bool.and_eq_true, beq_iff_eq] at fit
-      obtain ⟨rfl, _⟩ := fit
+      have same : t = .int b g := (Ty.beq_iff t (.int b g)).1 (Bool.and_eq_true_iff.1 fit).1
+      subst same
       have none_ : measuresOf I.inv (.int b g) = [] := by
         unfold measuresOf rowOf
         split <;> first | rfl | (rename_i no; cases no)
@@ -68,6 +69,7 @@ theorem ChapterInput.count_words (I : ChapterInput) : CountWords I.chapterSettin
       have h : I.slot (.owned t) w z = some k := h
       show (I.element (.owned t)).isSome = true
       unfold ChapterInput.slot at h
+      dsimp only at h
       cases element : I.element (.owned t) with
       | some _ => rfl
       | none =>
