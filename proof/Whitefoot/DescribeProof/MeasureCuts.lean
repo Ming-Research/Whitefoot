@@ -8,7 +8,7 @@ import Whitefoot.DescribeProof.ReferentVersions.Separation
 
 namespace Kernel.StateProof
 
-open CallWrites ReferentVersions Growing Writes
+open Kernel.StateProof.CallWrites ReferentVersions Growing Writes
 
 variable {σ : StateSetting} {st : State σ} {v u : SValuation} {a b : ArrivalAt σ}
   {r : String} {d : FormalReads} {ty : σ.Ty} {e : RowEntry} {h : Held} {cut : Path} {z : Place}
@@ -57,15 +57,19 @@ theorem call_fold_at (wf : st.WellFormed = true)
   have sel : RefTarget.selected u = RefTarget.selected v := by
     subst u
     rfl
+  have rows : ∀ ref t row, rowPlaces σ st u a.store ref t row = rowPlaces σ st v a.store ref t row := by
+    intro ref t row
+    unfold rowPlaces
+    simp only [heldWithin, same, place, sel]
   have paths : PathAt st info u a.store r = PathAt st info v a.store r := by
     funext q
-    simp only [PathAt, PathsOf, pathOf, chosenTargets, rowPlaces, heldWithin, same, place, sel]
+    simp only [PathAt, PathsOf, pathOf, chosenTargets, rows, same, place, sel]
   have has := has_of_isVer ((Extend.wellFormed_iff.1 wf).rootsVer _ (mem_of_lookup _ root))
   have C := Same.of_kept wf folded.inv.wf.wellFormed folded.inv.rooted.adds.nodes u
   rw [paths, C.content _ has, same] at mix
   refine ⟨mix, ?_⟩
   funext p
-  simp only [OtherAt, chosenTargets, rowPlaces, heldWithin, same, place, sel]
+  simp only [OtherAt, chosenTargets, rows, same, sel]
 
 theorem call_region_at {info : CallInfo σ} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
     {old new : String} (laws : StateLaws σ) (wf : st.WellFormed = true)
