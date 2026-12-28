@@ -127,6 +127,14 @@ theorem joined_since {w : Witness R} {permits : HostPermits} (h : DescribePremis
   obtain rfl := Option.some.inj (found.symm.trans found')
   exact absurd run no
 
+/-- The two facts transported back to the moment of a clause read. -/
+def BindingBack {σ : StateSetting} (m : Machine SourcePt) (f : Frame SourcePt) (t : MomentView)
+    (ends : List Root) (state : State σ) (x : String) : Prop :=
+    (Kernel.refValid m.trace (.binding f.readAct x) = true →
+      Kernel.refValid (t.trace.push ⟨[], .scopeEnd (endedIn state f.readAct ends), [], false⟩) (.binding f.readAct x) = true) ∧
+    ∀ held, m.store.root? (.binding f.readAct x) = some held →
+      RootAlike (t.store.root? (.binding f.readAct x)) (some held)
+
 /-- A binding of the activation at an arrival's machine and at its moment.
 
 - A reference valid at the machine was valid at the moment, with the ends of
@@ -138,10 +146,7 @@ theorem moment_back {w : Witness R} {permits : HostPermits} (h : DescribePremise
     (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
     (arrives : Reader.Arrives (m :: prior) s f) {t : MomentView} {ends : List Root}
     (moment : R.Moment src m prior s f t ends) (state : State (R.setting src)) (x : String) :
-    (Kernel.refValid m.trace (.binding f.readAct x) = true →
-      Kernel.refValid (t.trace.push ⟨[], .scopeEnd (endedIn state f.readAct ends), [], false⟩) (.binding f.readAct x) = true) ∧
-    ∀ held, m.store.root? (.binding f.readAct x) = some held →
-      RootAlike (t.store.root? (.binding f.readAct x)) (some held) := by
+    BindingBack m f t ends state x := by
   have good : ∀ n, Reaches (R.started src start received) env (Machine.start (R.started src start received)) n →
       (w.realized src env start received).Reached n ∧ (w.realized src env start received).AgreedRun n := fun n reach => owned_reached h free reach
   -- A row of the activation is of its own frame.
@@ -284,6 +289,23 @@ theorem moment_back {w : Witness R} {permits : HostPermits} (h : DescribePremise
     rw [there] at alike
     exact alike
 
+/-- Validity at the earlier moment needs only the binding transport
+for this arrival and the reading of validity from the trace. -/
+theorem moment_from_at (validity : ReadsTrace (R.setting src) (R.history src))
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
+    {t : MomentView} {ends : List Root} {a : ArrivalAt (R.setting src)}
+    (back : ∀ state : State (R.setting src), ∀ x, BindingBack m f t ends state x)
+    (valid : R.ValidIn src f.readAct t ends (SPt.of f.point) a) :
+    R.ValidFrom src f.readAct (SPt.of f.point) a (R.reading src m prior s f) := by
+  intro state at_ x hx now
+  have here : (R.setting src).refValid a.history (.binding f.readAct x.1) =
+      Kernel.refValid (t.trace.push ⟨[], .scopeEnd (endedIn state f.readAct ends), [], false⟩) (.binding f.readAct x.1) :=
+    beq_iff_eq.mp (List.all_eq_true.mp (valid state at_).2.1 x hx)
+  rw [here]
+  have now : (R.setting src).refValid (R.history src m.trace) (.binding f.readAct x.1) = true := now
+  rw [(validity m.trace (.binding f.readAct x.1)).1] at now
+  exact (back state x.1).1 now
+
 /-- A reference of the state's roots that is valid at an arrival's machine is
 valid at each arrival that counts references as its moment does. -/
 theorem moment_from {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
@@ -293,14 +315,7 @@ theorem moment_from {w : Witness R} {permits : HostPermits} (h : DescribePremise
     (moment : R.Moment src m prior s f t ends) {a : ArrivalAt (R.setting src)}
     (valid : R.ValidIn src f.readAct t ends (SPt.of f.point) a) :
     R.ValidFrom src f.readAct (SPt.of f.point) a (R.reading src m prior s f) := by
-  intro state at_ x hx now
-  have here : (R.setting src).refValid a.history (.binding f.readAct x.1) =
-      Kernel.refValid (t.trace.push ⟨[], .scopeEnd (endedIn state f.readAct ends), [], false⟩) (.binding f.readAct x.1) :=
-    beq_iff_eq.mp (List.all_eq_true.mp (valid state at_).2.1 x hx)
-  rw [here]
-  have now : (R.setting src).refValid (R.history src m.trace) (.binding f.readAct x.1) = true := now
-  rw [(h.validity m.trace (.binding f.readAct x.1)).1] at now
-  exact (moment_back h free ex ready arrives moment state x.1).1 now
+  exact moment_from_at h.validity (moment_back h free ex ready arrives moment) valid
 
 end DescribeProof
 end Kernel

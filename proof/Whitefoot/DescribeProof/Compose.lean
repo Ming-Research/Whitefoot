@@ -1,3 +1,4 @@
+import Whitefoot.RowActsStatements.Arrivals
 import Whitefoot.DescribeProof.Moments
 import Whitefoot.DescribeProof.StartedCalls
 
@@ -209,14 +210,6 @@ theorem reached_traced {m : Machine SourcePt} {prior : List (Machine SourcePt)}
 
 /-! ## The newest machine -/
 
-/-- The incoming row evidence used before the newest description can
-justify anything about a row leaving the machine. -/
-structure IncomingRow (R : Reader) (src : SourceProgram)
-    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
-  arrives : ∀ s f, Ready m s f → R.InSource src f.point → Reader.Arrives (m :: prior) s f →
-    ∀ p, R.lastPoint src prior s f = some p → p.returnsMember = false → ¬ PassesCall (R.symbolic src) (SPt.of p) →
-      R.ReachedFrom src m prior s f (SPt.of p)
-
 /-- What the pieces say of one machine of an execution, and that a reference
 valid there was valid at the moment the way to an arrival reads. -/
 structure PiecesAt (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
@@ -277,19 +270,26 @@ theorem same_or_arrives {m : Machine SourcePt} {prior : List (Machine SourcePt)}
       rw [arrivalsAt_succ h0 h1]
       exact ha
 
-/-- The newest machine is described where every one before it is. -/
-theorem newest_described {m : Machine SourcePt} {prior : List (Machine SourcePt)} (known : CodeKnown R src)
-    (so : DescribedSoFar (R := R) src env start received m prior) (pieces : PiecesAt R src env start m prior) :
-    R.Described src env start (m :: prior) := by
-  refine ⟨fun s f ready source => ?_, pieces.objects⟩
+/-- The newest arrival needs no proof of a call, return or stop from it. -/
+theorem describe_incoming {m : Machine SourcePt} {prior : List (Machine SourcePt)} (known : CodeKnown R src)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (others : OthersKeep R src env m prior) (incoming : ArrivalsReached R src env start m prior)
+    (objects : R.ObjectStatesHold src env start (m :: prior)) (reads : ReadsThere R src m prior)
+    (enters : EntersAndReturns R src env start m prior) (joins : JoinsTake R src m prior)
+    (since : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ t ends, R.Moment src m prior s f t ends →
+      ∀ a, R.ValidIn src f.readAct t ends (SPt.of f.point) a →
+        R.ValidFrom src f.readAct (SPt.of f.point) a (R.reading src m prior s f))
+    (sites : SiteStepsTake R src env start m prior) : R.Described src env start (m :: prior) :=
+by
+  refine ⟨fun s f ready source => ?_, objects⟩
   rcases same_or_arrives so.execution ready with ⟨m0, before, eq, ready0, same⟩ | launch | arrives
   · have described : R.Described src env start (m0 :: before) := so.before _ (by rw [eq]; exact List.suffix_refl _)
     obtain ⟨inputs, traced, follow, slots, started⟩ := described.1 s f ready0 source
-    obtain ⟨settles, valid, took, keeps, held⟩ := pieces.others.others m0 before eq s f ready same inputs traced
+    obtain ⟨settles, valid, took, keeps, held⟩ := others.others m0 before eq s f ready same inputs traced
     subst eq
     exact ⟨inputs, .settles m _ f _ inputs (.later m (m0 :: before) _ _ inputs traced) (.inl ready) rfl settles
       valid took, keeps follow, held slots, started_same same started⟩
-  · obtain ⟨m0, before, f0, eq, ready0, act, point, keeps⟩ := pieces.sites.launches s f ready launch
+  · obtain ⟨m0, before, f0, eq, ready0, act, point, keeps⟩ := sites.launches s f ready launch
     have described : R.Described src env start (m0 :: before) := so.before _ (by rw [eq]; exact List.suffix_refl _)
     have source0 : R.InSource src f0.point := by
       have fn : f0.point.fn = f.point.fn := congrArg SPt.fn point
@@ -308,47 +308,42 @@ theorem newest_described {m : Machine SourcePt} {prior : List (Machine SourcePt)
     exact .later m (m0 :: before) _ _ inputs traced
   · cases point : R.lastPoint src prior s f with
     | none =>
-      obtain ⟨start, sig, into, reached⟩ := pieces.enters.enters s f ready source arrives point
+      obtain ⟨start, sig, into, reached⟩ := enters.enters s f ready source arrives point
       have from_ : R.StartsFrom src prior s f start := by
         unfold Reader.StartsFrom
         rw [point]
         exact ⟨sig, into⟩
-      exact reached_traced so.execution known pieces.reads pieces.joins ready arrives
-        (pieces.since s f ready arrives) from_ reached
+      exact reached_traced so.execution known reads joins ready arrives
+        (since s f ready arrives) from_ reached
     | some p =>
       by_cases call : PassesCall (R.symbolic src) (SPt.of p)
-      · obtain ⟨start, before, info, after, into, reached⟩ := pieces.enters.returns s f ready arrives p point call
+      · obtain ⟨start, before, info, after, into, reached⟩ := enters.returns s f ready arrives p point call
         have from_ : R.StartsFrom src prior s f start := by
           unfold Reader.StartsFrom
           rw [point]
           exact .inr ⟨before, info, after, into⟩
-        exact reached_traced so.execution known pieces.reads pieces.joins ready arrives
-          (pieces.since s f ready arrives) from_ reached
+        exact reached_traced so.execution known reads joins ready arrives
+          (since s f ready arrives) from_ reached
       · have from_ : R.StartsFrom src prior s f (SPt.of p) := by
           unfold Reader.StartsFrom
           rw [point]
           exact .inl rfl
         cases site : p.returnsMember with
         | true =>
-          exact reached_traced so.execution known pieces.reads pieces.joins ready arrives
-            (pieces.since s f ready arrives) from_
-            (pieces.sites.returns s f ready arrives p point site)
+          exact reached_traced so.execution known reads joins ready arrives
+            (since s f ready arrives) from_
+            (sites.returns s f ready arrives p point site)
         | false =>
-          exact reached_traced so.execution known pieces.reads pieces.joins ready arrives
-            (pieces.since s f ready arrives) from_
-            (pieces.rows.arrives s f ready source arrives p point site call)
+          exact reached_traced so.execution known reads joins ready arrives
+            (since s f ready arrives) from_
+            (incoming s f ready source arrives p point site call)
 
-/-- The newest arrival needs no proof of a call, return or stop from it. -/
-theorem describe_incoming {m : Machine SourcePt} {prior : List (Machine SourcePt)} (known : CodeKnown R src)
-    (so : DescribedSoFar (R := R) src env start received m prior)
-    (others : OthersKeep R src env m prior) (incoming : IncomingRow R src m prior)
-    (objects : R.ObjectStatesHold src env start (m :: prior)) (reads : ReadsThere R src m prior)
-    (enters : EntersAndReturns R src env start m prior) (joins : JoinsTake R src m prior)
-    (since : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ t ends, R.Moment src m prior s f t ends →
-      ∀ a, R.ValidIn src f.readAct t ends (SPt.of f.point) a →
-        R.ValidFrom src f.readAct (SPt.of f.point) a (R.reading src m prior s f))
-    (sites : SiteStepsTake R src env start m prior) : R.Described src env start (m :: prior) :=
-  newest_described known so ⟨others, incoming, objects, reads, enters, joins, since, sites⟩
+/-- The newest machine is described where every one before it is. -/
+theorem newest_described {m : Machine SourcePt} {prior : List (Machine SourcePt)} (known : CodeKnown R src)
+    (so : DescribedSoFar (R := R) src env start received m prior) (pieces : PiecesAt R src env start m prior) :
+    R.Described src env start (m :: prior) := by
+  exact describe_incoming known so pieces.others pieces.rows.arrives pieces.objects pieces.reads
+    pieces.enters pieces.joins pieces.since pieces.sites
 
 /-! ## Every machine -/
 

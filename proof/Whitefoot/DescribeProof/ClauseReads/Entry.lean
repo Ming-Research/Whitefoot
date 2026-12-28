@@ -287,10 +287,10 @@ theorem reaches_of_mem {C P : Type} [Code C P] {c : C} {env : Env} {ms : List (M
   exact ReadyArrivalsProof.execution_reaches ex i m hi
 
 /-- The field `ReadsThere.entry` of an execution whose ranges are counted. -/
-theorem reads_at_entry {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+theorem reads_at_entry_prefix {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
     {m : Machine SourcePt} {prior : List (Machine SourcePt)} (reads : R.Reads src) (laws : StateLaws (R.setting src))
     (ex : Execution (R.started src start received) env (m :: prior))
-    (counted : RangesCounted (P := SourcePt) (R.started src start received) env)
+    (counted : ∀ n ∈ m :: prior, ∀ p h, n.store.get? p = some h → h.counted)
     {act : ActId} {sig : EntrySig (R.setting src)} {a : ArrivalAt (R.setting src)}
     (here : R.AtMachine src (m :: prior) act a) (formed : sig.formed = true) (same : a.entry = a.store)
     (meets : EntryMeets (R.setting src) sig a) :
@@ -298,11 +298,22 @@ theorem reads_at_entry {R : Reader} {src : SourceProgram} {env : Env} {start : E
   obtain ⟨n, hn, store, -, -⟩ := here
   have reach := reaches_of_mem ex hn
   refine entry_available laws (fun x ty k h => (reads.constants x ty k h).1) reads.counts (fun x hx => ?_)
-    (fun p h hp => counted n reach p h (by rw [← store]; exact hp)) formed same meets.1
+    (fun p h hp => counted n hn p h (by rw [← store]; exact hp)) formed same meets.1
   obtain ⟨⟨ty, k⟩, hk⟩ := Option.isSome_iff_exists.1 hx
   obtain ⟨w, hw, -⟩ := (reads.constants x ty k hk).2
   rw [store, constants_stand reach hw]
   rfl
+
+/-- The field `ReadsThere.entry` of an execution whose ranges are counted. -/
+theorem reads_at_entry {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (counted : RangesCounted (P := SourcePt) (R.started src start received) env)
+    {act : ActId} {sig : EntrySig (R.setting src)} {a : ArrivalAt (R.setting src)}
+    (here : R.AtMachine src (m :: prior) act a) (formed : sig.formed = true) (same : a.entry = a.store)
+    (meets : EntryMeets (R.setting src) sig a) :
+    ∀ u ∈ entryUses (R.setting src) sig, u.available (R.setting src) (entryFrame (R.setting src) sig a) :=
+  reads_at_entry_prefix reads laws ex (fun n hn => counted n (reaches_of_mem ex hn)) here formed same meets
 
 end ClauseReads
 end Kernel

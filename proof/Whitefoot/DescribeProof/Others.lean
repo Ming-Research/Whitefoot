@@ -736,6 +736,63 @@ theorem constants_kept {τ : RelSetting} {m m' : Machine SourcePt}
     ConstantsKept τ m.store m'.store :=
   fun x _ _ _ => ((reaches_keeps_constants reach).1 x).trans ((reaches_keeps_constants reach').1 x).symm
 
+/-- A step preserving the readable roots and introducing no binding in the
+activation being read preserves the arrival, including a saved caller's slots. -/
+theorem others_kept_at (wf : ∀ p state, R.stateAt src p = some state → state.WellFormed = true)
+    (validity : ReadsTrace (R.setting src) (R.history src)) {m m0 : Machine SourcePt} {before : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: m0 :: before)) {s : StrandId} {f : Frame SourcePt}
+    (ready : Ready m s f) (same : m.strand? s = m0.strand? s)
+    {Z : Root → Prop} (kept : SameOn Z m0.store m.store) (slotsAt : ∀ x, Z (.binding f.readAct x))
+    (quiet : ∃ new : List Event, m.trace = m0.trace ++ new.toArray ∧ ∀ e ∈ new, Elsewhere f.readAct e)
+    (placed : ∀ state, R.stateAt src (SPt.of f.point) = some state →
+      ∀ x ∈ state.roots, ∀ p, (R.reading src m0 before s f).place x.1 = some p → Z p.root)
+    (inputs : SValuation → Prop) :
+    Settles (R.symbolic src) (R.derives src) (SPt.of f.point) inputs (R.reading src m0 before s f)
+        (R.reading src m (m0 :: before) s f) ∧
+      R.ValidFrom src f.readAct (SPt.of f.point) (R.reading src m0 before s f) (R.reading src m (m0 :: before) s f) ∧
+      (R.reading src m (m0 :: before) s f).took = (R.reading src m0 before s f).took ∧
+      (VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m0 before s f) inputs →
+        VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m (m0 :: before) s f)
+          inputs) ∧
+      (R.SlotsHold src f (R.reading src m0 before s f) inputs →
+        R.SlotsHold src f (R.reading src m (m0 :: before) s f) inputs) := by
+  have both : (∃ from_, stepAt (R.started src start received) env m0 from_ = some m) ∧
+      Execution (R.started src start received) env (m0 :: before) := ex
+  obtain ⟨⟨from_, step⟩, earlier⟩ := both
+  have reach' := execution_reaches ex _ _ (fromStart_last m (m0 :: before))
+  have reach := execution_reaches earlier _ _ (fromStart_last m0 before)
+  have ready0 : Ready m0 s f := ready_of_same (running_of_stepAt step) ready same
+  obtain ⟨r, record⟩ := Option.isSome_iff_exists.mp (ready_recorded (R := R) (src := src) earlier ready0)
+  obtain ⟨settles, took, follows⟩ := arrival_kept (Z := Z) (inputs := inputs)
+    (fun state at_ => wf _ state at_) record
+    ((recordOf_same ex same f.readAct).trans record) kept (constants_kept reach reach') placed
+  refine ⟨settles, fun state _ x _ valid => ?_, took, follows, fun slots state at_ v admitted cover => ?_⟩
+  rotate_left
+  · obtain ⟨entry, place, _⟩ :=
+      reading_same (R := R) (src := src) record ((recordOf_same ex same f.readAct).trans record)
+    have cover0 := covers_back (Z := Z)
+      (wf _ state at_) entry place took kept
+      (constants_kept reach reach') cover (placed state at_)
+    have held := slots state at_ v admitted cover0
+    unfold slotsAgree at held ⊢
+    dsimp only at held ⊢
+    refine (all_same fun z _ => ?_).trans held
+    obtain ⟨slot, _, _⟩ := z
+    have stored : m.store.get? (Place.binding f.readAct slot) = m0.store.get? (Place.binding f.readAct slot) :=
+      kept.get? [] (r := .binding f.readAct slot) (slotsAt slot)
+    have now : (R.reading src m (m0 :: before) s f).store = m.store := rfl
+    have then_ : (R.reading src m0 before s f).store = m0.store := rfl
+    simp only [now, then_, stored]
+  obtain ⟨new, trace, apart⟩ := quiet
+  have valid : (R.setting src).refValid (R.history src m.trace) (.binding f.readAct x.1) = true := valid
+  rw [(validity m.trace (.binding f.readAct x.1)).1] at valid
+  show (R.setting src).refValid (R.history src m0.trace) (.binding f.readAct x.1) = true
+  rw [(validity m0.trace (.binding f.readAct x.1)).1]
+  have valid : refValid (m0.trace ++ new.toArray) (.binding f.readAct x.1) = true := by
+    rw [← show m.trace = m0.trace ++ new.toArray from trace]
+    exact valid
+  exact (valid_since new _ (fun e he q ts b kind => apart e he q ts b kind x.1) valid).1
+
 /-- A step of an accepted program's execution that leaves a ready strand's
 record as it was, so one of another strand or of the host, leaves what the
 state at its point reads as it was, the versions follow the store still, and the
@@ -765,7 +822,6 @@ theorem others_kept {w : Witness R} {permits : HostPermits}
   have reach' := execution_reaches ex _ _ (fromStart_last m (m0 :: before))
   have reach := execution_reaches earlier _ _ (fromStart_last m0 before)
   have ready0 : Ready m0 s f := ready_of_same (running_of_stepAt step) ready same
-  obtain ⟨r, record⟩ := Option.isSome_iff_exists.mp (ready_recorded (R := R) (src := src) earlier ready0)
   obtain ⟨live0, st', found', _, _, _, rest, frames⟩ := ready0
   have busy : st.frames ≠ [] := by
     rw [Option.some.inj (found.symm.trans found'), frames]
@@ -773,35 +829,11 @@ theorem others_kept {w : Witness R} {permits : HostPermits}
   obtain ⟨owned, run⟩ := owned_reached h free reach
   have kept : SameOn (Readable s st.holding) m0.store m.store :=
     unread_kept owned run (owned_reached h free reach').1 step ready.1 found same busy
-  obtain ⟨settles, took, follows⟩ := arrival_kept (Z := Readable s st.holding) (inputs := inputs)
-    (fun state at_ => Formed.accepted_wellFormed R src h.accepts h.reads h.laws _ state at_) record
-    ((recordOf_same ex same f.readAct).trans record) kept (constants_kept reach reach') placed
   have own : f.act.1 = s := by
     refine (ExitHistory.frame_ids owned live0 (List.mem_of_find?_eq_some found') f ?_).trans
       (ExitOthers.strand_id found')
     rw [frames]
     exact List.mem_cons_self
-  refine ⟨settles, fun state _ x _ valid => ?_, took, follows, fun slots state at_ v admitted cover => ?_⟩
-  rotate_left
-  · obtain ⟨entry, place, _⟩ :=
-      reading_same (R := R) (src := src) record ((recordOf_same ex same f.readAct).trans record)
-    have cover0 := covers_back (Z := Readable s st.holding)
-      (Formed.accepted_wellFormed R src h.accepts h.reads h.laws _ state at_) entry place took kept
-      (constants_kept reach reach') cover (placed state at_)
-    have held := slots state at_ v admitted cover0
-    unfold slotsAgree at held ⊢
-    dsimp only at held ⊢
-    refine (all_same fun z _ => ?_).trans held
-    obtain ⟨slot, _, _⟩ := z
-    have stored : m.store.get? (Place.binding f.readAct slot) = m0.store.get? (Place.binding f.readAct slot) :=
-      kept.get? [] (r := .binding f.readAct slot) (by
-        show f.readAct.1 = s
-        rw [read_ready h free reach' ready]
-        exact own)
-    have now : (R.reading src m (m0 :: before) s f).store = m.store := rfl
-    have then_ : (R.reading src m0 before s f).store = m0.store := rfl
-    simp only [now, then_, stored]
-  rw [read_ready h free reach' ready] at valid ⊢
   have other : from_ ≠ .strand s := by
     rintro rfl
     rcases StrandSteps.ownCount reach step found with ended | ⟨z, now, count⟩
@@ -811,14 +843,9 @@ theorem others_kept {w : Witness R} {permits : HostPermits}
       cases now
       exact absurd count (by omega)
   obtain ⟨new, trace, apart⟩ := source_elsewhere owned run (owned_reached h free reach').1 step other found busy
-  have valid : (R.setting src).refValid (R.history src m.trace) (.binding f.act x.1) = true := valid
-  rw [(h.validity m.trace (.binding f.act x.1)).1] at valid
-  show (R.setting src).refValid (R.history src m0.trace) (.binding f.act x.1) = true
-  rw [(h.validity m0.trace (.binding f.act x.1)).1]
-  have valid : refValid (m0.trace ++ new.toArray) (.binding f.act x.1) = true := by
-    rw [← show m.trace = m0.trace ++ new.toArray from trace]
-    exact valid
-  exact (valid_since new _ (fun e he q ts b kind => apart e he f.act own q ts b kind x.1) valid).1
+  have read : f.readAct.1 = s := by rw [read_ready h free reach' ready]; exact own
+  exact others_kept_at (Formed.accepted_wellFormed R src h.accepts h.reads h.laws) h.validity ex ready same
+    kept (fun _ => read) ⟨new, trace, fun e he => apart e he f.readAct read⟩ placed inputs
 
 end Others
 end DescribeProof
