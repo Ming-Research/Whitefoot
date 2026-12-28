@@ -508,14 +508,8 @@ theorem row_gave (h : DescribePremises w permits src env start received)
       have res : (w.realized src env start received).result made st g =
           .ok store events (.call entry args dests resume) := row.ran
       obtain ⟨fn, j, b', node, a, out, at'⟩ := SharesKept.at_of owned.1 run res
-      obtain ⟨_, _, ev, _, _, _, _, last, calls, _⟩ :=
-        callEdge (R := w.realized src env start received) (m := made) (f := g) at'.atNode at'.control
-      have ordinary := SharesKept.ordinary_of owned.1 at' fun callee i eq => by
-        rw [last] at eq
-        rw [Option.some.inj eq] at calls
-        simp [Ev.callee] at calls
       obtain ⟨_, fa, cb, _, _, enter, callee, _, _, _, _, refs⟩ :=
-        rowCallArguments (SharesKept.contextOf owned.1 owned.2 run row.frames res at' ordinary) rfl
+        rowCallArguments (SharesKept.contextOf owned.1 owned.2 run row.frames res at') rfl
       have enter : w.nodeOf.node entry = some (fa, 0) := enter
       have callee : (R.bodies src)[fa]? = some cb := callee
       have point : w.nodeOf.node entry = some (k, n) := point
@@ -543,12 +537,8 @@ theorem row_gave (h : DescribePremises w permits src env start received)
       have res : (w.realized src env start received).result made st g =
           .ok store events (.start entry args dest next walk) := row.ran
       obtain ⟨fn, j, b', node, a, out, at'⟩ := SharesKept.at_of owned.1 run res
-      obtain ⟨_, _, _, last, _⟩ := Strands.controlMatches_start at'.control
-      have ordinary := SharesKept.ordinary_of owned.1 at' fun callee i eq => by
-        rw [last] at eq
-        cases eq
       obtain ⟨fa, cb, given⟩ := RowControl.start_args
-        (SharesKept.contextOf owned.1 owned.2 run row.frames res at' ordinary) rfl
+        (SharesKept.contextOf owned.1 owned.2 run row.frames res at') rfl
       have enter : w.nodeOf.node entry = some (fa, 0) := given.point
       have callee : (R.bodies src)[fa]? = some cb := given.body
       have point : w.nodeOf.node entry = some (k, n) := point

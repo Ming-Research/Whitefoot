@@ -1,6 +1,7 @@
 import Whitefoot.PlaceTypes
 import Whitefoot.ChapterSettingProof.Windows
 import Whitefoot.ObligationProblem.WindowProof
+import Whitefoot.OwnProofs.EntryOccupancy
 import Whitefoot.DescribeProof.WaysKept.Slots
 
 /-!
@@ -16,6 +17,27 @@ namespace Kernel
 variable {T : Type}
 
 namespace WaysKept
+
+/-- Recover a logical bound from the occupied physical slot at the
+return. This also applies when the argument only names a part of the
+element. A temporary vacancy elsewhere is immaterial. -/
+theorem occupied_offset {tc : TypeCells T} (laws : LawfulCells tc)
+    {s : Store} {rt : Root → Option T} {p : Place} {u : T} {n h c j : Nat}
+    (base : RowEdit.storageAt tc s rt p = some u) (ordinary : tc.keyed u = false)
+    (single : tc.segmented u = false) (words : descriptor s p = some (n, h, c))
+    (length : n ≤ c) (inside : j < c)
+    (filled : slotFilled tc s rt (p.below [Layout.slots, (tc.subscript u).slot h c j]) = true) :
+    j < n := by
+  have self : (⟨p.root, p.path⟩ : Place) = p := by cases p; rfl
+  simp only [slotFilled, Place.below, List.reverse_append, List.reverse_cons, List.reverse_nil,
+    List.nil_append, List.cons_append, List.reverse_reverse,
+    show (Layout.slots != Layout.slots) = false from rfl, Bool.false_eq_true, ↓reduceIte, self, base,
+    ordinary, Bool.false_or, words, filledEnd, single] at filled
+  obtain ⟨i, mem, same⟩ := List.mem_map.mp (List.contains_iff_mem.mp filled)
+  have lt := (mem_offsets.mp mem).2
+  obtain ⟨_, _, e, elem⟩ := RowEdit.storage_facts base
+  have eq := laws.slot_inj u (by rw [elem]; rfl) h c i j (Nat.lt_of_lt_of_le lt length) inside same
+  exact eq ▸ lt
 
 /-- The original physical slot is the one a shortening would have to
 consume. Even where the symbolic length is capped, the machine length
