@@ -75,6 +75,57 @@ theorem header_input_type (laws : StateLaws σ) (derives : State σ → Obligati
     rw [tyOf_cases H.wfs final.wf final.sub (.inl has)] at typed
     exact summary_input_type laws A formed shares old typed
 
+/-- At a header, a whole value comes from a counter, a summary, or
+the entering version. An overlay has its own version kind. -/
+theorem header_plain (laws : StateLaws σ) (derives : State σ → Obligation → Bool)
+    (wE : E.WellFormed = true) (formed : h.formedIn E nexts = true)
+    (plain : ∀ r ver n old y, (r, ver) ∈ E.roots →
+      E.node? ver = some n → n.kind ≠ .ver (.write old [] (.value y))) :
+    ∀ r ver n old y, (r, ver) ∈ (header σ derives E h).readMeasures.roots →
+      (header σ derives E h).readMeasures.node? ver = some n → n.kind ≠ .ver (.write old [] (.value y)) := by
+  intro r x n old y mem found kind
+  have H := headerReads laws derives wE formed
+  have final := FormsProof.header_made laws derives wE formed
+  have quiet := FormsProof.header_quiet laws derives (wellFormed_iff.1 H.wf)
+  have more := readMeasures_more laws (header_wf laws derives (wellFormed_iff.1 H.wf)).2
+  rw [more.quiet.roots, quiet.roots] at mem
+  rcases Classical.em (∃ b, h.counted = some b ∧ r = b.root) with ⟨b, hc, eq⟩ | no
+  · subst r
+    obtain ⟨tl, C, _⟩ := H.counter b hc
+    have same := C.unique x mem
+    subst x
+    have has := has_of_isVer (wf_rootVer H.wf (b.root, b.ver) mem)
+    rw [node?_cases H.wf final.wf (quiet.trans more.quiet).adds.nodes (.inl has), C.node] at found
+    cases Option.some.inj found
+    cases kind
+  have prior := ((FormsProof.headerValues_kept laws derives (wellFormed_iff.1 H.wfs) (r := r)
+    (other := True) fun _ b hc eq => no ⟨b, hc, eq⟩).2 trivial x).1 mem
+  have has := has_of_isVer (wf_rootVer H.wfs (r, x) prior)
+  rw [node?_cases H.wfs final.wf final.sub (.inl has)] at found
+  cases hs : h.summaries.any (·.1 == r) with
+  | true =>
+    obtain ⟨⟨r', ls⟩, hr, eq⟩ := List.any_eq_true.1 hs
+    have same : r' = r := beq_iff_eq.1 eq
+    subst r'
+    obtain ⟨_, _, D⟩ := (HeaderSummary.summariesShape (HeaderSummary.headerFormed_of formed)).done r ls hr
+    have name : x = HeaderSummary.versionName h r := D.root (r, x) prior rfl
+    rw [name, D.version] at found
+    cases Option.some.inj found
+    cases kind
+  | false =>
+    rcases Iterations.root_cases wE (Iterations.headerParts_of laws formed) prior hs with
+      ⟨orig, _⟩ | ⟨_, e, u, _, _, eq, node⟩
+    · have made := headerSummaries_made laws (wellFormed_iff.1 wE) (headerOk_of formed)
+      have base := has_of_isVer (wf_rootVer wE (r, x) orig)
+      rw [node?_cases wE H.wfs made.rooted.adds.nodes (.inl base)] at found
+      exact plain r x n old y orig found kind
+    · have name : x = HeaderSummary.versionName h r := eq
+      have atName := node?_of_mem (wf_parts H.wfs).1 node
+      dsimp only at atName
+      rw [name, atName] at found
+      cases Option.some.inj found
+      cases kind
+
 /-- Selection uses the input binding even if a summary has replaced
 its version. Root coverage also needs the surviving roots, and the
 entry version of each parameter still used as a place. -/
@@ -90,12 +141,12 @@ theorem alive_header (laws : StateLaws σ) (derives : State σ → Obligation �
     (entered : ∀ r d, I.formal? r = some d →
       (header σ derives E h).readMeasures.rootVer d.parameter = some (entryVerName d.parameter) →
       I.rootVer d.parameter = some (entryVerName d.parameter))
-    (plain : ∀ r ver n old y, (r, ver) ∈ (header σ derives E h).readMeasures.roots →
-      (header σ derives E h).readMeasures.node? ver = some n → n.kind ≠ .ver (.write old [] (.value y))) :
+    (plain : ∀ r ver n old y, (r, ver) ∈ E.roots →
+      E.node? ver = some n → n.kind ≠ .ver (.write old [] (.value y))) :
     Alive σ (header σ derives E h).readMeasures w a P := by
   have final := FormsProof.header_made laws derives A.wE formed
   have formal := JoinCovered.formal_same A.wI final.wf (final.known.trans A.known.symm)
-  refine ⟨al.aligned, inside, ?_, ?_, ?_, ?_, ?_, plain, ?_, ?_⟩
+  refine ⟨al.aligned, inside, ?_, ?_, ?_, ?_, ?_, header_plain laws derives A.wE formed plain, ?_, ?_⟩
   · intro r x p t mem ordinary place typed
     obtain ⟨y, old, yt⟩ := header_input_type laws derives A formed shares binder mem typed
     exact al.root r y p t old ((formal r).symm.trans ordinary) place yt
