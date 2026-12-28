@@ -516,7 +516,7 @@ private theorem stackBelow {now : Store} {fs : List (Frame P)} : ∀ {n : Nat},
 
 /-- Each strand of a machine a realized run reaches keeps the calls that began
 its frames, in every program. -/
-theorem Realized.ReachedWith.stack (h : R.ReachedWith R.facts m) (live : m.ended = none) (hs : m.strand? s = some st) :
+theorem Realized.ReachedWith.stack (h : R.ReachedWith R.SourceFacts m) (live : m.ended = none) (hs : m.strand? s = some st) :
     StackBelow R m.store (m.counts st.id).acts st.frames := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   refine stackBelow (StackOrder.activationOrder h mem) (StackOrder.frameOrigin h mem) (fun g hg => ?_)

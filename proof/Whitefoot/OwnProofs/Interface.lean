@@ -1064,18 +1064,12 @@ theorem Before.inclusive {R : Realized C P Ty} {K : Machine P → Prop} {m : Mac
   | refl => exact now
   | step u v _ src step rest => exact past u v src reach step rest
 
-/-- What every machine of a realized run has, with `K` for what is known
-beside it: the code realizes the program, the state's facts hold where proved,
-the run reaches the machine, the store the execution started with holds the
-program's named constants (`constantsHeld`), so the machine's store does
-(`constantsHeld_reached`), and `K` holds of each machine passed on the way to
-this one, itself included. A lemma that reads no such fact is stated for any
-`K`, so it serves a proof of the facts themselves. -/
+/-- Keep the endpoint separate from strict predecessors. Structural
+lemmas can forget both by taking `K` to be true. -/
 def ReachedWith (R : Realized C P Ty) (K : Machine P → Prop) (m : Machine P) : Prop :=
   RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val ∧
-    FrameAnswersThroughout R.code R.env R.tc R.pr R.nodeOf R.val ∧ Reaches R.code R.env (Machine.start R.code) m ∧
-    constantsHeld R.tc R.prog (Machine.start R.code).store = true ∧
-    ∀ m₀ : Machine P, Reaches R.code R.env (Machine.start R.code) m₀ → Reaches R.code R.env m₀ m → K m₀
+    K m ∧ Reaches R.code R.env (Machine.start R.code) m ∧
+    constantsHeld R.tc R.prog (Machine.start R.code).store = true ∧ R.Before K m
 
 /-- The facts about shared objects at a machine of the run (`MachineFacts`). -/
 abbrev facts (R : Realized C P Ty) (m : Machine P) : Prop :=
@@ -1086,12 +1080,26 @@ theorem Before.passedFacts {R : Realized C P Ty} {m : Machine P}
     PassedFacts R.code R.env R.tc R.pr R.prog R.nodeOf m :=
   past.inclusive now
 
-/-- What the statements about a machine of a realized run take: the facts
-about shared objects hold at each machine passed on the way to it
-(`PassedFacts`). Of a later machine it says nothing, so a step to one is given
-`Reached` of the machine it leads to as well (`StepFrom`).
-`reached_of_realizes` proves it of every machine a realized run reaches. -/
-abbrev Reached (R : Realized C P Ty) (m : Machine P) : Prop := R.ReachedWith R.facts m
+/-- Answers at a source belong with its local facts. Neither is needed
+to project frame agreement on arrival. -/
+structure SourceFacts (R : Realized C P Ty) (m : Machine P) : Prop extends
+    MachineFacts R.code R.env R.tc R.pr R.prog R.nodeOf m where
+  answers : R.AnswersAt m
+
+abbrev Reached (R : Realized C P Ty) (m : Machine P) : Prop := R.ReachedWith R.SourceFacts m
+
+theorem ReachedWith.of_all {R : Realized C P Ty} {K : Machine P → Prop} {m : Machine P}
+    (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    (reach : Reaches R.code R.env (Machine.start R.code) m)
+    (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)
+    (all : ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u m → K u) :
+    R.ReachedWith K m :=
+  ⟨real, all m reach (.refl _), reach, constants,
+    fun u v src start step rest => all u start (.step u v m src step rest)⟩
+
+theorem ReachedWith.passedFacts {R : Realized C P Ty} {m : Machine P} (h : R.Reached m) :
+    PassedFacts R.code R.env R.tc R.pr R.prog R.nodeOf m :=
+  fun u start rest => (h.2.2.2.2.inclusive h.2.1 u start rest).toMachineFacts
 
 /-- The whole-run adapter can extract an entry witness from the row.
 A local step instead supplies it directly from the incoming control edge. -/
@@ -1111,28 +1119,28 @@ theorem ReachedWith.entryNodes {R : Realized C P Ty} {K : Machine P → Prop} {m
 /-- The part of the run premises used before reasoning about the trace. -/
 theorem reached_of_premises {R : Realized C P Ty} {m : Machine P} (h : R.premises m) : R.Reached m := by
   obtain ⟨hreal, hproves, hreach, _, _, hconst, hfacts⟩ := h
-  exact ⟨hreal, hproves, hreach, hconst, hfacts⟩
+  exact ReachedWith.of_all hreal hreach hconst fun u start rest => ⟨hfacts u start rest, hproves u⟩
 
 /-- What is known of the machines passed holds at the one reached. -/
 theorem ReachedWith.known {R : Realized C P Ty} {K : Machine P → Prop} {m : Machine P}
     (h : R.ReachedWith K m) : K m :=
-  h.2.2.2.2 m h.2.2.1 (.refl _)
+  h.2.1
 
 /-- A reached machine with nothing said of the machines passed. -/
 theorem ReachedWith.bare {R : Realized C P Ty} {K : Machine P → Prop} {m : Machine P}
     (h : R.ReachedWith K m) : R.ReachedWith (fun _ => True) m :=
-  ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, fun _ _ _ => trivial⟩
+  ⟨h.1, trivial, h.2.2.1, h.2.2.2.1, fun _ _ _ _ _ _ => trivial⟩
 
 /-- At a reached machine the objects atomic statements hold or have begun on
 live. -/
-theorem ReachedWith.statementsLive {R : Realized C P Ty} {m : Machine P} (h : R.ReachedWith R.facts m) : m.statementsLive :=
+theorem ReachedWith.statementsLive {R : Realized C P Ty} {m : Machine P} (h : R.ReachedWith R.SourceFacts m) : m.statementsLive :=
   h.known.statementsLive
 
 /-- A machine passed on the way to a reached one is reached. -/
 theorem ReachedWith.earlier {R : Realized C P Ty} {K : Machine P → Prop} {m₀ m : Machine P}
     (h : R.ReachedWith K m) (reach : Reaches R.code R.env (Machine.start R.code) m₀)
     (path : Reaches R.code R.env m₀ m) : R.ReachedWith K m₀ := by
-  refine ⟨h.1, h.2.1, reach, h.2.2.2.1, fun m₁ start before => h.2.2.2.2 m₁ start ?_⟩
+  refine ReachedWith.of_all h.1 reach h.2.2.2.1 fun m₁ start before => h.2.2.2.2.inclusive h.2.1 m₁ start ?_
   clear reach start
   induction before with
   | refl => exact path
@@ -1270,7 +1278,7 @@ theorem StepFrom.next_live {R : Realized C P Ty} {m m' : Machine P} {s : StrandI
 /-- Structural facts do not need the next row's machine facts. -/
 theorem StepFrom.next_reached {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
     (h : R.StepFrom m s st m') : R.ReachedWith (fun _ => True) m' :=
-  ⟨h.1.1, h.1.2.1, Reaches.tail (s := StepSource.strand s) h.1.2.2.1 h.2.2.2.1, h.1.2.2.2.1, fun _ _ _ => trivial⟩
+  ⟨h.1.1, trivial, Reaches.tail (s := StepSource.strand s) h.1.2.2.1 h.2.2.2.1, h.1.2.2.2.1, fun _ _ _ _ _ _ => trivial⟩
 
 /-- The running frame of a machine at which `AllShare` holds has a map under
 which it and the state on entry to its node share what they name. -/

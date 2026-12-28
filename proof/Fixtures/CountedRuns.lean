@@ -1,5 +1,4 @@
 import Whitefoot.FirstCaseRealizes
-import Whitefoot.FirstCaseProbe
 import Whitefoot.OwnProofs.CountedRuns
 
 /-!
@@ -95,24 +94,32 @@ example : rowAtRoot creation.nodeOf (Machine.start firstCaseCode) = true ∧
 example : creation.AgreedRun afterCreation := by
   apply allAgree_of_agreeing returnAgrees
 
-private def beforeBegin := firstCaseAfter 5 (Machine.start firstCaseCode)
+private abbrev full := firstCaseRun firstCaseEnv
+
+private def atStep : Nat → Machine SourcePt
+  | 0 => Machine.start firstCaseCode
+  | k + 1 => (stepBy firstCaseCode firstCaseEnv (atStep k) []).getD (atStep k)
+
+private theorem rootStep (k : Nat) (ok : (stepBy firstCaseCode firstCaseEnv (atStep k) []).isSome = true) :
+    stepAt full.code full.env (atStep k) (.strand []) = some (atStep (k + 1)) := by
+  change stepBy firstCaseCode firstCaseEnv (atStep k) [] = _
+  rw [atStep]
+  cases h : stepBy firstCaseCode firstCaseEnv (atStep k) [] with
+  | none => rw [h] at ok; cases ok
+  | some _ => rfl
+
+private abbrev beforeStart := atStep 4
+private abbrev beforeBegin := atStep 5
 
 example : ((beforeBegin.strand? []).bind (beginCapture firstCaseCode beforeBegin)).isSome = true := by
   decide +kernel
 
-private abbrev full := firstCaseRun firstCaseEnv
-
-private def beforeStart := firstCaseAfter 4 (Machine.start firstCaseCode)
-
 private theorem reachedStart : Reaches full.code full.env (Machine.start full.code) beforeStart := by
-  let atStep := fun n => firstCaseAfter n (Machine.start firstCaseCode)
   have one : Reaches full.code full.env (Machine.start full.code) (atStep 1) :=
-    Reaches.tail (s := .strand []) (.refl _) (by rfl)
-  have two : Reaches full.code full.env (Machine.start full.code) (atStep 2) :=
-    one.tail (s := .strand []) (by rfl)
-  have three : Reaches full.code full.env (Machine.start full.code) (atStep 3) :=
-    two.tail (s := .strand []) (by rfl)
-  exact three.tail (s := .strand []) (by rfl)
+    Reaches.tail (.refl _) (rootStep 0 (by decide +kernel))
+  have two := one.tail (rootStep 1 (by decide +kernel))
+  have three := two.tail (rootStep 2 (by decide +kernel))
+  exact three.tail (rootStep 3 (by decide +kernel))
 
 private theorem firstEntries (R : Realized SourceCodeK SourcePt String) (same : R.prog = firstCaseBodies)
     (m : Machine SourcePt) : R.EntryNodes m := by
@@ -130,7 +137,8 @@ private theorem startArrives (source : full.Reached beforeStart) :
         full.FrameAgreesAt beforeBegin st.frames f [] [] := by
   have live := (statementObjectsLiveB_iff beforeBegin).mp (by decide +kernel)
   have run := agreedRun_step returnAgrees full beforeStart beforeBegin (.strand []) source
-    (firstEntries full rfl _) live (allAgree_of_agreeing returnAgrees full beforeStart source) (by rfl)
+    (firstEntries full rfl _) live (allAgree_of_agreeing returnAgrees full beforeStart source)
+    (rootStep 4 (by decide +kernel))
   exact ⟨run, fun _ _ _ _ running stack => (OpenStates.running_agrees run running stack).1⟩
 
 example : full.AgreedRun beforeBegin :=

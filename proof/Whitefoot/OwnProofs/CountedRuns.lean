@@ -103,13 +103,13 @@ private theorem facts (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.no
   | zero => exact fun _ _ below => absurd below (Nat.not_lt_zero _)
   | succ n ih =>
     intro m reach below
-    have bare : R.ReachedWith (fun _ => True) m := ⟨real, holds, reach, constants, fun _ _ _ => trivial⟩
+    have bare : R.ReachedWith (fun _ => True) m := ⟨real, trivial, reach, constants, fun _ _ _ _ _ _ => trivial⟩
     have outside := outsideState_of_unheld (beginsUnheld_of_waits waiting bare) bare
     have passed : ∀ (u : Machine P) (src : StepSource), Reaches R.code R.env (Machine.start R.code) u →
         stepAt R.code R.env u src = some m → u.taken < n ∧ R.Reached u := fun u src before last =>
       have less : u.taken < n := Nat.lt_of_lt_of_le (StrandSteps.taken_lt before last) (Nat.le_of_lt_succ below)
-      ⟨less, real, holds, before, constants, fun w start path =>
-        ih w start (Nat.lt_of_le_of_lt (grows path start) less)⟩
+      ⟨less, Realized.ReachedWith.of_all real before constants fun w start path =>
+        ⟨ih w start (Nat.lt_of_le_of_lt (grows path start) less), holds w⟩⟩
     refine ⟨?_, outside, contents m reach,
       begins rows plain keeps quiet exits starts bare fun u src before last => (passed u src before last).2⟩
     rcases reach.last with rfl | ⟨u, src, before, last⟩
@@ -141,9 +141,9 @@ theorem reached_of_realizes (real : RealizesProgram R.code R.env R.tc R.pr R.pro
     (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true)
     (m : Machine P) (reach : Reaches R.code R.env (Machine.start R.code) m) :
     R.Reached m ∧ BeginsUnheld R m ∧ R.AgreedRun m ∧ HandlesCountedIn m := by
-  have here : R.Reached m := ⟨real, holds, reach, constants, fun w start _ =>
-    CountedRuns.facts real holds constants keeps bare exits starts waiting contents rows plain _ w start
-      (Nat.lt_succ_self _)⟩
+  have here : R.Reached m := Realized.ReachedWith.of_all real reach constants fun w start _ =>
+    ⟨CountedRuns.facts real holds constants keeps bare exits starts waiting contents rows plain _ w start
+      (Nat.lt_succ_self _), holds w⟩
   exact ⟨here, beginsUnheld_of_waits waiting here, CountedRuns.agreed keeps bare exits starts here⟩
 
 /-- The objects atomic statements hold or have begun on live at every machine
@@ -173,7 +173,7 @@ theorem premises_of_realizes (real : RealizesProgram R.code R.env R.tc R.pr R.pr
     R.premises m := by
   obtain ⟨here, _, run, _⟩ :=
     reached_of_realizes real holds constants keeps bare exits starts waiting contents rows plain m reach
-  exact ⟨real, holds, reach, run.agree.1, clean, constants, here.2.2.2.2⟩
+  exact ⟨real, holds, reach, run.agree.1, clean, constants, here.passedFacts⟩
 
 end
 
