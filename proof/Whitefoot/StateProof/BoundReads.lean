@@ -51,7 +51,7 @@ private theorem linear : ∀ (t : Term) (l : Lin), Term.lin τ t = some l →
     simp only [Term.lin, Option.some.injEq] at h
     subst l
     simp only [List.mem_singleton, List.not_mem_nil] at hp
-    first | contradiction | (subst p; exact fun _ m => m)
+    all_goals subst p; exact fun _ m => m
 termination_by t => sizeOf t
 
 private theorem memberReads (b : Bool) {p : Bool × Rel} (h : p ∈ r.parts b) :
@@ -89,7 +89,7 @@ private theorem integerReads {p : Bool × Rel} {c : Cmp × Term × Term}
 
 private theorem leaf (h : u ∈ t.reads) : ∃ x ∈ leaves t, u ∈ x.reads := by
   cases t with
-  | lit .. => cases h
+  | lit _ _ _ => cases h
   | add a b | sub a b | mul a b =>
     change u ∈ a.reads ++ b.reads at h
     rcases List.mem_append.mp h with h | h
@@ -125,5 +125,73 @@ theorem not_range {σ : StateSetting} {st : State σ} {xs : List String} {p : St
       rw [type_no_measure hs] at hp
       cases hp
   · cases h
+
+theorem term_reads {l : Lin} :
+    u ∈ l.toTerm.reads ↔ ∃ p ∈ l.terms, u ∈ p.1.reads := by
+  have go : ∀ (ps : List (Term × Int)) (acc : Term),
+      u ∈ (ps.foldl termStep acc).reads ↔ u ∈ acc.reads ∨ ∃ p ∈ ps, u ∈ p.1.reads := by
+    intro ps
+    induction ps with
+    | nil => simp
+    | cons p ps ih =>
+      intro acc
+      rw [List.foldl_cons, ih]
+      have step : (termStep acc p).reads = acc.reads ++ p.1.reads := by
+        unfold termStep
+        split <;> rfl
+      rw [step, List.mem_append, or_assoc]
+      simp
+  rw [toTerm_eq, go]
+  exact or_iff_right (by intro h; cases h)
+
+variable {σ : StateSetting} {s : State σ} {x m : String}
+
+theorem bound_atom {l : Lin} {z : Int}
+    (h : (x,m) ∈ (Rel.cmp .le l.toTerm (.lit 128 true z)).valueMeasures) :
+    ∃ p ∈ l.terms, Term.measure (.name x) m ∈ p.1.reads := by
+  rcases List.mem_append.mp (valueMeasures_mem h) with h | h
+  · exact term_reads.mp h
+  · cases h
+
+theorem reroot_measure {e uName : String} (root : t.partOf = some x)
+    (h : Term.measure (.name uName) m ∈ t.reads) :
+    uName = x ∧ Term.measure (.name e) m ∈ (t.reroot e).reads := by
+  cases t with
+  | name _ => simp [Term.reads, Term.norm, Term.normAt, Term.formedReads] at h
+  | field a f =>
+    change Term.measure (.name uName) m ∈ a.reads ++ [.field a.norm f] at h
+    simp only [List.mem_append, List.mem_singleton, reduceCtorEq, or_false] at h
+    obtain ⟨eq, mem⟩ := reroot_measure (e := e) (t := a) root h
+    exact ⟨eq, List.mem_append_left _ mem⟩
+  | payload a v f =>
+    change Term.measure (.name uName) m ∈ a.reads ++ [.payload a.norm v f] at h
+    simp only [List.mem_append, List.mem_singleton, reduceCtorEq, or_false] at h
+    obtain ⟨eq, mem⟩ := reroot_measure (e := e) (t := a) root h
+    exact ⟨eq, List.mem_append_left _ mem⟩
+  | measure a n =>
+    change Term.measure (.name uName) m ∈ a.reads ++ [.measure a.norm n] at h
+    rcases List.mem_append.mp h with mem | mem
+    · obtain ⟨eq, hm⟩ := reroot_measure (e := e) (t := a) root mem
+      exact ⟨eq, List.mem_append_left _ hm⟩
+    · obtain ⟨eq,rfl⟩ := Term.measure.inj (List.mem_singleton.mp mem)
+      change a.partOf = some x at root
+      cases a <;> simp_all [Term.partOf, Term.reroot, Term.reads, Term.norm, Term.normAt, Term.formedReads]
+  | _ => cases root
+termination_by sizeOf t
+
+theorem passed_measure (s : State σ) (ends : List (String × String))
+    (h : Term.measure (.name x) m ∈ t.reads) :
+    ∃ e, Term.measure (.name e) m ∈ (partPassed s ends t).reads ∧ (e = x ∨ (e,x) ∈ ends) := by
+  unfold partPassed
+  split
+  · rename_i e y found
+    obtain ⟨z,root,look⟩ := Option.bind_eq_some_iff.mp found
+    have yz : y = z := beq_iff_eq.mp (List.find?_some look)
+    obtain ⟨eq,mem⟩ := reroot_measure (e := e) root h
+    refine ⟨e, ?_, .inr (by rw [eq, ← yz]; exact List.mem_of_find?_eq_some look)⟩
+    split
+    · simp [Term.reads, Term.norm, Term.normAt, Term.formedReads] at h
+    · exact mem
+  · exact ⟨x,h,.inl rfl⟩
 
 end Kernel.StateProof.BoundReads
