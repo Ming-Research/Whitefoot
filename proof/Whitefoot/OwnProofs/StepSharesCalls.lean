@@ -24,18 +24,20 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : 
 
 /-- A root a lower part of a reached stack types has that type in the whole
 stack. -/
-theorem taller_types {K : Machine P → Prop} (reach : R.ReachedWith K m) (mem : st ∈ m.strands) (suf : frames <:+ st.frames) {r : Root}
+theorem taller_types {K : Machine P → Prop} (reach : R.ReachedWith K m)
+    (binders : StatementBindings.BindersTyped R m) (mem : st ∈ m.strands) (suf : frames <:+ st.frames) {r : Root}
     (typed : ∃ T, R.rootTy frames m.store r = some T) :
     R.rootTy st.frames m.store r = R.rootTy frames m.store r := by
   obtain ⟨T, typed⟩ := typed
   rw [typed]
-  exact WaitingKept.root_suffix reach mem suf typed
+  exact WaitingKept.root_suffix_of_typed reach binders mem suf typed
 
 /-- A frame keeps its shared targets in a taller reached stack. -/
-theorem taller {K : Machine P → Prop} (reach : R.ReachedWith K m) (mem : st ∈ m.strands) (suf : frames <:+ st.frames)
+theorem taller {K : Machine P → Prop} (reach : R.ReachedWith K m)
+    (binders : StatementBindings.BindersTyped R m) (mem : st ∈ m.strands) (suf : frames <:+ st.frames)
     (wf : rangesWellFormed m.store = true) (keeps : Keeps R v m.store frames g) :
     Keeps R v m.store st.frames g :=
-  keeps.kept reach wf (.of_same fun _ => rfl) (fun _ _ => rfl) fun _ _ typed => taller_types reach mem suf typed
+  keeps.kept reach wf (.of_same fun _ => rfl) (fun _ _ => rfl) fun _ _ typed => taller_types reach binders mem suf typed
 
 end Named
 
@@ -50,6 +52,8 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
   have run := running_of hfrom hp hm hfr
   have sid := ExitOthers.strand_id hs
   have reached := hfrom.next_reached
+  have binders := StatementBindings.bindersTyped_step (src := .strand s) reach
+    (StatementBindings.bindersTyped_reached reach) hfrom.2.2.2.1
   obtain ⟨m1, e, step, rfl⟩ := rowStep_of_stepFrom hfrom hp hm hfr hres
   have stored := call_store step
   have strands := Strands.call_strands step
@@ -121,7 +125,7 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
       R.rootTy X.frames (commit m1 e).store r = R.rootTy st.frames (commit m1 e).store r := by
     intro r typed
     rw [← low] at typed ⊢
-    exact taller_types reached memX suf typed
+    exact taller_types reached binders memX suf typed
   refine allShare_step hfrom strands id wf (fun t o ne ho _ r reads => ?_) fun g mem => ?_
   · refine (unread r fun x eq => ?_).trans ((row_unread reach hfrom.2.1 run hfr hres ne ho).root r reads)
     subst eq
@@ -189,7 +193,7 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
   · refine waiting_lands hfrom hfr own stack hg (List.mem_cons_of_mem _ hg) wf ?_
     have small : Keeps R (R.val m g) (commit m1 e).store (caller :: callers) g :=
       (keeps g hg).types (congrFun low _)
-    exact taller reached memX suf wf small
+    exact taller reached binders memX suf wf small
 
 end StepShares
 end Kernel

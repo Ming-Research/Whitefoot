@@ -256,7 +256,8 @@ theorem named_binder (mem : st ∈ m.strands) (sub : ∀ k ∈ gs, k ∈ st.fram
 
 /-- A declared type the lower frames of a stack give a root is the one the
 whole stack gives it. -/
-theorem root_suffix {K : Machine P → Prop} (reach : R.ReachedWith K m) (mem : st ∈ m.strands) (suf : gs <:+ st.frames) {r : Root} {u : Ty}
+theorem root_suffix_of_typed {K : Machine P → Prop} (reach : R.ReachedWith K m)
+    (binders : StatementBindings.BindersTyped R m) (mem : st ∈ m.strands) (suf : gs <:+ st.frames) {r : Root} {u : Ty}
     (h : R.rootTy gs m.store r = some u) : R.rootTy st.frames m.store r = some u := by
   obtain ⟨pre, eq⟩ := suf
   cases r with
@@ -294,11 +295,15 @@ theorem root_suffix {K : Machine P → Prop} (reach : R.ReachedWith K m) (mem : 
       simp at full
     | some v =>
       have other := named_binder mem (fun _ hk => hk) full
-      cases (StatementBindings.bindersTyped_reached reach).agree _ _ _ other bound
+      cases binders.agree _ _ _ other bound
       rfl
   | constant c => exact h
   | frozen o => simp [Realized.rootTy, stackRootTy] at h
   | word o => simp [Realized.rootTy, stackRootTy] at h
+
+theorem root_suffix (reach : R.Reached m) (mem : st ∈ m.strands) (suf : gs <:+ st.frames) {r : Root} {u : Ty}
+    (h : R.rootTy gs m.store r = some u) : R.rootTy st.frames m.store r = some u :=
+  root_suffix_of_typed reach (StatementBindings.bindersTyped_reached reach) mem suf h
 
 /-- Of a place typed by the lower frames the whole stack gives the same type
 of its root. -/
