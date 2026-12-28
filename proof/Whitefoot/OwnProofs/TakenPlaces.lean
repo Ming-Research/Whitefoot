@@ -197,7 +197,7 @@ theorem carries : Carries d I.s₁ d.store gone [T] where
     have good₂ : Sound d.R.tc E.before (d.R.rootTy d.st.frames E.before) [] q := by
       refine Sound.congr ?_ (E.same _) (by rw [E.types₁]) good
       cases q.root <;> simp only [Store.rootExists, E.acts₁]
-    have after := good₂.after E.put E.typed E.occupied
+    have after := good₂.after E.put E.typed (.inr E.occupied)
     refine Sound.congr ?_ (E.rest _ off) (by rw [E.types₃, E.types₂]) after
     cases q.root <;> simp only [Store.rootExists, E.acts₂]
   place q v off beside at_ := by
