@@ -225,6 +225,17 @@ structure QueriesRead (σ : RelSetting) (ownTy : σ.Ty → Option Ty) : Prop whe
   value : ∀ {q : String} {ts tys : List σ.Ty} {vs : List Val} {v : Val}, σ.rowValue q ts tys vs = some v →
     ∃ ts' tys', ts.mapM ownTy = some ts' ∧ tys.mapM ownTy = some tys' ∧ opRowValue q ts' tys' vs = some v
 
+/-! ## A range parameter's elements -/
+
+/-- The referent of each parameter an entry takes as a range is of a type
+whose value lists the range's elements themselves: an offset below their
+number selects the element of that number, with no step to a storage's slots
+before it [REF-4]. -/
+def EntrySig.ListsRuns (sig : EntrySig σ) : Prop :=
+  ∀ x t ty, (x, t, true) ∈ sig.params → (sig.ranges.lookup x).isSome = true → σ.referent t = some ty →
+    ∀ (V : Owned) (z : Int), 0 ≤ z → z.toNat < V.partCount →
+      (σ.slot ty V z).map (σ.toRelSetting.slotPath ty) = some [z.toNat]
+
 /-! ## The condition -/
 
 /-- The parameters and the setting of a symbolic code are read from the
@@ -265,6 +276,9 @@ named constants hold at the start of an execution.
   constants (`readContract`) [TYPE-12]; a function of one result is declared,
   which gives the result's type; and a call of it reads the same [FN-1, REL-3,
   CALL-6].
+- `listed`: of an entry that is formed, the type a range parameter refers to
+  is that of a run of elements and not of the storage they lie in
+  (`EntrySig.ListsRuns`) [REF-4].
 - `literals`: a literal is a value of the type it is given.
 - `types`: the types of the parameters, the results, the bindings, the
   expressions and the objects' states are those the source writes
@@ -341,6 +355,7 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
   declared : ∀ f ∈ src.fns, ∀ d, sp.declared f.name = some d → ∃ sig, sp.entry f = some sig ∧
     d.params = f.params ∧ d.contract = sig.contract ∧
     d.ctx.params = sig.params.map (fun (x, ty, _) => (x, ty)) ∧ d.ctx.results.map (·.2) = [d.resultTy]
+  listed : ∀ f ∈ src.fns, ∀ sig, sp.entry f = some sig → sig.formed = true → sig.ListsRuns
   literals : ∀ d ∈ src.decls, ∀ t ∈ d.tokens, ∀ (v : Owned) (ty : σ.Ty),
     literalValue t = .ok v → sp.litTy v = some ty → σ.typed v ty = true
   types : TypesRead src prm sp

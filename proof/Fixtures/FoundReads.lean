@@ -1,6 +1,7 @@
 import Fixtures.ChapterSetting
 import Fixtures.EndedTemporaries
 import Fixtures.StoreWays
+import Whitefoot.DescribeProof.Expressions.ListedRuns
 
 /-!
 # What a read at a found place takes
@@ -175,5 +176,39 @@ theorem plain_parent_slots {st : State σ} {v : SValuation} {a b : ArrivalAt σ}
   rw [plain]
   intro eq
   cases eq
+
+/-! ## The entry of a range parameter
+
+`StateReading.listed` asks that the type the parameter refers to be a run's.
+With the type of the array the elements lie in, the entry is formed too and
+its state well formed, but the version's elements are below the array's
+slots. These are signatures alone, of no accepted program. -/
+
+def signature (t : MT) : EntrySig σ :=
+  { fn := "take"
+    params := [("part", t, true)]
+    ranges := [("part", .contiguous)]
+    ctx := { params := [("part", t)] }
+    contract := { params := ["part"], result := "out", requires := [], ensures := [] } }
+
+theorem run_lists : (signature refTy).ListsRuns := by
+  intro x t ty mem _ refers V z lo hi
+  cases List.mem_singleton.1 mem
+  have same : some partTy = some ty := refers
+  cases same
+  exact ChapterInput.listed_slot (I := input) false Ty.u8 rfl V z lo hi
+
+def storageTy : MT := .ref (.one arrayT)
+
+#guard (signature refTy).formed && (signature storageTy).formed
+#guard (entryRoots σ (signature storageTy)).WellFormed
+#guard decide ((entryRoots σ (signature storageTy)).projectionOf "part^" = some "&part")
+#guard decide ((σ.slot (.owned arrayT) array 0).map (σ.toRelSetting.slotPath (.owned arrayT)) = some [Layout.slots, 0])
+
+theorem storage_not_listed : ¬ (signature storageTy).ListsRuns := by
+  intro lists
+  have impossible := lists "part" storageTy (.owned arrayT) (.head _) rfl rfl array 0 (by decide) (by decide)
+  change some [Layout.slots, 0] = some [0] at impossible
+  cases impossible
 
 end FoundReads.RangeParameter
