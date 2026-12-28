@@ -1624,6 +1624,7 @@ import Whitefoot.DescribeProof.Forms.HandleSlot
 import Whitefoot.DescribeProof.Forms.ObjectRows
 import Whitefoot.DescribeProof.Forms.StartArgs
 import Whitefoot.DescribeProof.Forms.StartEnd
+import Whitefoot.DescribeProof.Forms.LaunchFinish
 import Whitefoot.DescribeProof.Forms.StartGoes
 import Whitefoot.DescribeProof.Forms.StartScope
 import Whitefoot.DescribeProof.Forms.ObjectArgs
