@@ -1039,7 +1039,7 @@ The Lean proof for paths below a reference parameter assumes the row or contract
 
 ### decision lean-parameter-contents-are-claimed-while-the-parameter-is-valid
 The Lean proof claims content for the version of a parameter's referent only while the parameter is valid, by an invariant of its own beside coverage, and the version's type at every point.
-- rejected: the architect proposed that every parameter's version has content at every point; the architect rejected it for the owner, because a parameter the row does not name can end in the function's own write, and a loop then takes its version from a store that holds nothing there.
+- rejected: an agent proposed that every parameter's version has content at every point; the architect rejected it for the owner, because a parameter the row does not name can end in the function's own write, and a loop then takes its version from a store that holds nothing there.
 
 ### decision lean-header-formation-checks-the-list-of-writes
 When a loop header keeps any part of a root, the Lean model checks at formation that each back edge's version can differ from the entering version only where the header lists a write.
