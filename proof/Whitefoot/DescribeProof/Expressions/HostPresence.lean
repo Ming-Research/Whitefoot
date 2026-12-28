@@ -85,4 +85,15 @@ theorem instance_present (borrows : HostArgumentBorrowsPresent)
   exact call_targets (A := w.realized src env start received) reach history
     ⟨H.reach, live, found, owes, mode, callers, frames⟩ ran x p keys (passed _ mem)
 
+/-- Apply the same test to the whole argument list or just the suffix
+after an update. Only the supplied entry retains all the bindings. -/
+theorem target_rest {t : CallTarget} {xs : List (String × Held)}
+    (given : TargetPassed t xs c) :
+    HostArgumentControl c ∨ ∃ entry bindings dests next,
+      c = .call entry bindings dests next ∧ ∀ x ∈ xs, x ∈ bindings := by
+  cases given.2 with
+  | supplied => exact .inr ⟨_, _, _, _, rfl, fun _ h => List.mem_append_left _ h⟩
+  | host => exact .inl trivial
+  | ends => exact .inl trivial
+
 end Kernel.DescribeProof.CallTaken
