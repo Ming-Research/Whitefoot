@@ -428,6 +428,12 @@ def Landing.Takes (rd : ActReads σ) (fuel : Nat) (pos : SPos) (s : Tree) (info 
       updateActs rd fuel dc u nm result site ver = some (before, info, put) ∧ acts = [put]
   | .held _ _, acts => acts = []
 
+/-- The second row after a part move also ends the bindings holding
+the parts that the first row moved. -/
+def HeldPart (f : SourceFn) (pos : SPos) (root : String) : Prop :=
+  ∃ t m, stmtAt f.body pos = some t ∧ partMove? (scopeAt f pos) t.stmt = some m ∧
+    ∃ name, (name, root) ∈ m.names pos
+
 /-- What an edge with the call `c` says of its result: the edge goes where the
 landing `l` does, and the acts after the call take the result as `l` has it,
 before the roots the edge ends. -/
@@ -437,7 +443,9 @@ structure EdgeLands (rd : ActReads σ) (fuel : Nat) (f : SourceFn) (pt : SourceP
   continues : ed.exit = none
   goes : ∃ q, l.next = some q ∧ ed.dst = pointOf pt.fn (throughCompletion f.body pt.pos pt.phase q) ∧
     ed.passed = (throughCompletion f.body pt.pos pt.phase q).2
-  takes : ∃ first gone, c.after = first ++ gone ∧ (∀ x ∈ gone, ∃ root, x = .leave root) ∧
+  takes : ∃ first gone, c.after = first ++ gone ∧
+    (∀ x ∈ gone, ∃ root, x = .leave root ∧
+      (root ∈ leavingRootsBy posInfo f pt.pos pt.phase ed.dst.pos ed.dst.phase [] ∨ HeldPart f pt.pos root)) ∧
     l.Takes rd fuel pt.pos s c.info first
 
 /-- The edge's call is one of the statement's, and lands as the statement's
@@ -477,7 +485,7 @@ theorem info_result {value : String → Tree → Option (List (Act σ) × String
 
 theorem as_made {est : List String} {k : Nat} {q : Option Arrival} {acts after : List (Act σ)} {info : CallInfo σ}
     {applies : Option String} {owns : List (String × String)} (made : Making prm sp src s dc)
-    (args : ArgumentActs acts)
+    (args : ArgumentActs acts) (empty : dc.enters = true → est = [])
     (lands : dc.enters = true → ∃ l, Landed prm src f pt.pos s l ∧ l.next = q ∧ l.Takes rd fuel pt.pos s info after) :
     LandsAs prm sp src rd fuel f pt s (mkEdge f pt est k q acts (some { info, after, applies }) owns) := by
   intro ed mem c is
@@ -492,8 +500,9 @@ theorem as_made {est : List String} {k : Nat} {q : Option Arrival} {acts after :
     rw [eq]
   · show passed = _
     rw [eq]
-  · obtain ⟨root, _, eq⟩ := List.mem_map.1 hx
-    exact ⟨root, eq.symm⟩
+  · obtain ⟨root, mem, eq⟩ := List.mem_map.1 hx
+    rw [empty enters] at mem
+    exact ⟨root, eq.symm, .inl mem⟩
 
 /-! What the dispatch of the edges leaves says how the result lands. -/
 
@@ -602,15 +611,16 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
   have hEdge : ∀ (k : Nat) q acts owns, LandsAs prm sp src rd fuel f pt s (edge k q acts none owns) :=
     fun _ _ _ _ => as_quiet fun ed mem => (quiet_mk ed mem).1
   have hWith : ∀ est (k : Nat) q (dc : DeclaredCall σ) after, Making prm sp src s dc →
+      (dc.enters = true → est = []) →
       (dc.enters = true → ∃ l, Landed prm src f pt.pos s l ∧ l.next = q ∧
         ∀ info : CallInfo σ, info.result = nm0 "result" → l.Takes rd fuel pt.pos s info after) →
       LandsAs prm sp src rd fuel f pt s (callEdgeWith est k q dc after) := by
-    intro est k q dc after made lands
+    intro est k q dc after made empty lands
     simp only [callEdgeWith]
     split
     · rename_i given
       refine as_made made (RootTypes.info_each (P := fun a => argumentAct a = true)
-        (walks_arguments rd fuel).atom given) fun enters => ?_
+        (walks_arguments rd fuel).atom given) empty fun enters => ?_
       obtain ⟨l, landed, next, takes⟩ := lands enters
       exact ⟨l, landed, next, takes _ (info_result given)⟩
     · exact as_nil
@@ -618,7 +628,7 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
       (dc.enters = true → ∃ l, Landed prm src f pt.pos s l ∧ l.next = q ∧
         ∀ info : CallInfo σ, info.result = nm0 "result" → l.Takes rd fuel pt.pos s info after) →
       LandsAs prm sp src rd fuel f pt s (callEdge k q dc after) :=
-    fun k q dc after => hWith [] k q dc after
+    fun k q dc after made => hWith [] k q dc after made (fun _ => rfl)
   have hAgain : ∀ (k : Nat) (dc : DeclaredCall σ), Making prm sp src s dc →
       Landed prm src f pt.pos s (CallLanding.again pt.pos) →
       LandsAs prm sp src rd fuel f pt s (callEdge k again dc []) :=
@@ -695,7 +705,7 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
       (testKind? s).getD s.prod = "set_stmt" → updateOf prm src s = some u →
       updateActs rd fuel dc u nm (nm0 "result") (nm0 "call") (nm "written") = some (acts, info, put) →
       LandsAs prm sp src rd fuel f pt s (edge k resume acts (some { info, after := [put] }) owns) :=
-    fun _ _ _ _ _ _ _ made kind update given => as_made made (RootTypes.update_arguments given).1 fun _ =>
+    fun _ _ _ _ _ _ _ made kind update given => as_made made (RootTypes.update_arguments given).1 (fun _ => rfl) fun _ =>
       ⟨_, .updated (kind_of kind (by decide) (by decide)).1 update, rfl, _, _, _, _, _, _, _, given, rfl⟩
   have hListed : ∀ (k : Nat) (dc : DeclaredCall σ) acts, Making prm sp src s dc →
       (testKind? s).getD s.prod = "let_stmt" → (formOf s).any (·.2 == "tuple") = true → listed = some acts →
@@ -752,7 +762,7 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
           | exact land_again_tested (by assumption) (by decide))
       | exact hReturningCall _ _ _ (by call_made) (by assumption)
       | exact hCall _ _ _ _ (by call_made) fun h => absurd h (by assumption)
-      | exact hWith _ _ _ _ _ (by call_made) fun h => absurd h (by assumption)
+      | exact hWith _ _ _ _ _ (by call_made) (fun h => absurd h (by assumption)) fun h => absurd h (by assumption)
       | (refine hBound _ _ _ _ _ _ (by call_made) fun enters => ?_
          rw [ite_eq_left enters]
          with_unfolding_all first

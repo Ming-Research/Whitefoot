@@ -82,7 +82,8 @@ def Delivered (prm : RowParams) (src : Source) (f : SourceFn) (pt : SourcePt) (t
     l.next.map (pointOf f.name) = some resume ∧ EdgeLands rd fuel f { pt with phase := 0 } s l ed c
 
 private theorem more_leaves {rd : ActReads σ} {fuel : Nat} {l : Landing}
-    (h : EdgeLands rd fuel f { pt with phase := 0 } s l ed c) (held : List (String × String)) :
+    (h : EdgeLands rd fuel f { pt with phase := 0 } s l ed c) (held : List (String × String))
+    (parts : ∀ x ∈ held, HeldPart f pt.pos x.2) :
     EdgeLands rd fuel f { pt with phase := 0 } s l
       { ed with src := pt, call := some { c with after := c.after ++ held.map fun x => .leave x.2 } }
       { c with after := c.after ++ held.map fun x => .leave x.2 } := by
@@ -93,8 +94,8 @@ private theorem more_leaves {rd : ActReads σ} {fuel : Nat} {l : Landing}
   · intro x hx
     rcases List.mem_append.mp hx with old | new
     · exact leaves x old
-    obtain ⟨_, _, rfl⟩ := List.mem_map.mp new
-    exact ⟨_, rfl⟩
+    obtain ⟨x, mem, rfl⟩ := List.mem_map.mp new
+    exact ⟨_, rfl, .inr (parts x mem)⟩
 
 theorem source_lands (found : src.fn? pt.fn = some f) (named : pt.fn = f.name) (caller : pt.caller = none)
     (stands : stmtAt f.body pt.pos = some t) (derived : RootTypes.Each RootTypes.Derived t.stmt)
@@ -145,7 +146,8 @@ theorem source_lands (found : src.fn? pt.fn = some f) (named : pt.fn = f.name) (
       obtain ⟨body, l, landed, places, next, result⟩ := statement_lands (pt := { pt with phase := 0 })
         (pi := { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope })
         named caller rfl following one ran hx cx
-      exact ⟨body, _, _, _, l, .inr ⟨second, m, moved, rfl⟩, landed, places, next, more_leaves result (m.names pt.pos)⟩
+      exact ⟨body, _, _, _, l, .inr ⟨second, m, moved, rfl⟩, landed, places, next, more_leaves result (m.names pt.pos)
+        (fun x mem => ⟨t, m, stands, moved, x.1, mem⟩)⟩
 
 private theorem partition_tail {α : Type} (p : α → Bool) (xs ys : List α) (b : Bool)
     (first : ∀ x ∈ xs, p x = false) (last : ∀ y ∈ ys, p y = b) :
@@ -173,7 +175,7 @@ theorem EdgeLands.order {rd : ActReads σ} {fuel : Nat} {l : Landing}
     | _ => false
   have last : ∀ y ∈ gone, p y = !ed.passed.isEmpty := by
     intro y hy
-    obtain ⟨_, rfl⟩ := leaves y hy
+    obtain ⟨_, rfl, _⟩ := leaves y hy
     rfl
   change (c.after.partition p).2 ++ (c.after.partition p).1 = c.after
   rw [split]
@@ -268,6 +270,47 @@ theorem Delivered.destination (named : pt.fn = f.name) (stands : stmtAt f.body p
         simp [throughCompletion, leaves]
       | true => exact .inr ⟨pos, x, a, init, followed, List.isEmpty_iff.mp empty, leaves⟩
     · exact .inl (here 1 (congrArg some eq))
+
+/-- The machine waits for a separate row to release the caller's
+bindings. Even when a result is discarded, the row that discards it
+still runs inside the scope of the call. -/
+theorem Delivered.inside (stands : stmtAt f.body pt.pos = some t)
+    (h : Delivered prm src f pt t act dests resume ed c) :
+    leavingRootsBy posInfo f pt.pos 0 resume.pos resume.phase [] = [] := by
+  obtain ⟨s, _, _, l, rowed, landed, _, next, _⟩ := h.2
+  have same : s.prod = t.stmt.prod := by
+    rcases rowed with ⟨_, _, rfl⟩ | ⟨_, _, moved, rfl⟩
+    · rfl
+    · exact partMove_prod moved
+  have one : leavingRootsBy posInfo f pt.pos 0 pt.pos 1 [] = [] := by
+    simp [leavingRootsBy]
+  have onward_ (q : Option Arrival)
+      (at_ : (q.map (stmtContinuation posInfo f pt.pos)).map (pointOf f.name) = some resume) :
+      leavingRootsBy posInfo f pt.pos 0 resume.pos resume.phase [] = [] := by
+    obtain ⟨u, some_, rfl⟩ := Option.map_eq_some_iff.mp at_
+    obtain ⟨a, _, rfl⟩ := Option.map_eq_some_iff.mp some_
+    unfold stmtContinuation
+    split
+    · rename_i empty
+      exact List.isEmpty_iff.mp empty
+    · exact one
+  cases landed with
+  | tuple | bound | updated | alone => exact onward_ (followingWith f.body pt.pos) next
+  | @given pos _ _ _ => exact onward_ (followingWith f.body pos) next
+  | value | passed | tested | returned | assigned =>
+    change some (pointOf f.name ((pt.pos, 1), [])) = some resume at next
+    cases next
+    exact one
+  | released kind =>
+    obtain ⟨u, some_, rfl⟩ := Option.map_eq_some_iff.mp next
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp some_
+    have expr := same.symm.trans kind
+    change leavingRootsBy posInfo f pt.pos 0 pt.pos 3 [] = []
+    rw [SiteResume.leaving_call stands expr (.inl rfl)]
+    have own : SiteResume.arriving f pt.pos 3 = rootsBefore f pt.pos :=
+      SiteResume.point_scope stands expr (.inr (.inr rfl))
+    rw [own]
+    exact List.filter_eq_nil_iff.mpr fun b hb => by simp [hb]
 
 /-- The continuation of a call that enters a body comes from a live
 edge of the caller. An exit's in-place call cannot supply this row. -/
