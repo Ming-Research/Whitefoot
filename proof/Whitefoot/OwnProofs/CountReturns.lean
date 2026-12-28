@@ -58,7 +58,7 @@ theorem ret_done (h : applyControl env m1 st f [] (.ret r) accs eff = .next m₂
       lifecycleWrite m1 st.id st.writes (discardedResultPlace f.act) (.owned (packResults r)) = .ok M ∧
       m₂ = M.setStrand { st with
         frames := [], resultRelease := none
-        pending := [.release (discardedResultPlace f.act) (releaseWalk R.tc t), .drop f.act] } := by
+        pending := [.release (discardedResultPlace f.act) walk, .drop f.act] } := by
   have alone := ret_children h
   have named : st.id.isEmpty = false := by
     cases hi : st.id with
