@@ -134,13 +134,18 @@ theorem same_joinOne (dest : Place) (next : P) (here : f.readAct = f.act) :
     rw [lookup]
     cases m.strand? i <;> rfl
   have child := congrArg (fun p => f.children.find? p) test
-  dsimp only [resultChild] at child
-  simp only [control, applyControl, show (own f).children = f.children from rfl, child]
-  split
-  · rename_i i _
+  simp only [control, applyControl, own]
+  split <;> split
+  · rename_i i hi j hj
+    have eq := Option.some.inj (hi.symm.trans (child.trans hj))
+    subst j
     have new := ordinary_head n { f with children := f.children.filter (· != i) } rest here
     simp only [projectStep, project_set, strand, new]
     rfl
+  · rename_i i hi hj
+    cases hi.symm.trans (child.trans hj)
+  · rename_i hi j hj
+    cases hi.symm.trans (child.trans hj)
   · rfl
 
 theorem same_tail (entry : P) (args : List (String × Held)) (rel : List (Place × (Owned → List ObjId)))
@@ -154,7 +159,7 @@ theorem same_tail (entry : P) (args : List (String × Held)) (rel : List (Place 
   have new := ordinary_head n { point := entry, act := a, dests := f.dests, origin := f.origin } rest callee
   have emit := project_emit clock n { m with store := bindArgs m.store a args } st.id (bindEvents a args)
   unfold a at new emit
-  simp only [control, applyControl, own, strand, Strand.reached, Strand.writes, Strand.reach]
+  simp only [control, applyControl, own, Strand.reached, Strand.writes, strand_reach]
   split
   · rfl
   · split
@@ -169,7 +174,7 @@ theorem same_scopeExit (ends : List String) (rel : List (Place × (Owned → Lis
   intro g gs shape
   obtain ⟨rfl, rfl⟩ := List.cons.inj (shape.symm.trans (ordinary_head n f rest here))
   have new := ordinary_head n { f with point := next } rest there
-  simp only [control, applyControl, own, strand, Strand.reached, Strand.writes, Strand.reach]
+  simp only [control, applyControl, own, Strand.reached, Strand.writes, strand_reach]
   split
   · split
     · simp only [projectStep, project_set, strand, new]
@@ -177,6 +182,39 @@ theorem same_scopeExit (ends : List String) (rel : List (Place × (Owned → Lis
     · simp only [projectStep, project_set, project_emit, strand, new]
       rfl
   · rfl
+
+local notation "mapped" => strand Point.own (stack n) clock.number
+
+theorem same_input (dest : Place) (next : P)
+    (here : f.readAct = f.act) (there : ({ f with point := next } : Frame P).readAct = f.act) :
+    SameControl clock n env m st f rest (.input dest next) accs eff := by
+  intro g gs shape
+  obtain ⟨rfl, rfl⟩ := List.cons.inj (shape.symm.trans (ordinary_head n f rest here))
+  have new := ordinary_head n { f with point := next } rest there
+  simp only [control, applyControl, own, show (mapped st).id = st.id from rfl,
+    show (mapped st).writes = st.writes from rfl, show (mapped st).reached = st.reached from rfl,
+    show (projected m).counts = m.counts from rfl, show (environment clock env).inputs = env.inputs from rfl,
+    project_write]
+  cases lifecycleWrite m st.id st.writes (st.reached dest) (env.inputs.inputValue f.origin (m.counts f.origin).inputs) with
+  | error => rfl
+  | ok u =>
+    simp only [Except.map, projectStep, project_set, project_counts, strand, new]
+    rfl
+
+theorem same_endExecution (fn : HostFn) (args : List Owned) (status : Held) (dest : Option Place)
+    (here : f.readAct = f.act) :
+    SameControl clock n env m st f rest (.endExecution fn args status dest) accs eff := by
+  intro g gs shape
+  obtain ⟨rfl, rfl⟩ := List.cons.inj (shape.symm.trans (ordinary_head n f rest here))
+  simp only [control, applyControl, own, show (mapped st).member = st.member from rfl]
+  cases st.member with
+  | true => rfl
+  | false =>
+    have emit := project_emit clock n { m with ended := some status } st.id
+      [.hostCall fn args (m.counts f.origin).hostCalls, .ended]
+    simp only [Bool.false_eq_true, ↓reduceIte, projectStep, project_counts]
+    rw [← emit]
+    rfl
 
 end Ordinary
 
