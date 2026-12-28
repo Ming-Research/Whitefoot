@@ -9,7 +9,7 @@ import Whitefoot.DescribeProof.KnownReferents.Source
 `IterationKeeps` asks, for each valuation a further iteration admits, for one
 the header's last visit admitted. `since_back` finds it back along the stretch
 of the run since that visit: each edge gives the valuation it came from
-(`step_back`, `return_back`), and what other sources did at a point is taken
+(`edge_back`, `return_back`), and what other sources did at a point is taken
 back by what the state reads there (`settles_back`): a parameter's referent is
 read where the parameter pointed at the entry, the same under every valuation
 the run admits (`entering_captures`).
@@ -67,7 +67,7 @@ private theorem acted {p : SPt} {st : State (R.setting src)} {acts : List (Act (
   exact ⟨v, hv, Identities.keeps_trans first (Identities.keeps_down wf grown sub keep), cov covers⟩
 
 /-- Each valuation an edge leaves comes from one it was reached with. -/
-theorem step_back {p r : SPt} {a b : ArrivalAt (R.setting src)} {before after : SValuation → Prop}
+theorem edge_back {p r : SPt} {a b : ArrivalAt (R.setting src)} {before after : SValuation → Prop}
     (step : SymStep (R.symbolic src) (R.derives src) p a before r b after) (run : R.Run src r b after)
     {w : SValuation} (hw : after w) :
     ∃ v, before v ∧ StepKeeps R src p r v w ∧ (CoversAt R src r b w → CoversAt R src p a v) := by
@@ -226,7 +226,7 @@ theorem since_back (covered : StepStaysCovered) {w0 : Witness R} {permits : Host
   | visit _ => exact fun w hw => ⟨w, hw, fun _ _ => rfl, fun f => f⟩
   | along ms p r a b before after past step run within ih =>
     intro w hw
-    obtain ⟨v, hv, keeps, cov⟩ := step_back h.accepts h.reads h.laws step run hw
+    obtain ⟨v, hv, keeps, cov⟩ := edge_back h.accepts h.reads h.laws step run hw
     obtain ⟨u, hu, first, covU⟩ := ih v hv
     exact ⟨u, hu, Identities.keeps_trans first
       (body_keeps h.accepts h.reads h.laws into stateE (since_ends past) (.inr within) wfE keeps),
