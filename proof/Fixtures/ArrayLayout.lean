@@ -336,7 +336,7 @@ def cell (i j : Int) : Term :=
 def projection (a b : Owned) : Owned := .agg false 0 (.full a (.full b .nil))
 
 #guard
-  let src : RangeSource := ⟨"p^", "q", some "p"⟩
+  let src : RangeSource := ⟨"p^", "q", some "p", []⟩
   let sub := Held.range base.run [base.below [Layout.slots, 0]]
   let row : RowRegion := { path := [.index "i", .index "j"] }
   let old := projection (bytes 195 169) (bytes 11 12)
