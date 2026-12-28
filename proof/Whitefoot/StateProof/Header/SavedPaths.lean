@@ -521,7 +521,7 @@ theorem sourceAt_below (hpar : ParentAt proj p parent) (hin : parentIn memo proj
     Option.some.inj (h1.symm.trans hin)
   rcases h with ⟨_, _, g, h1, h2⟩ | ⟨_, _, h2⟩ | ⟨par, below, held, srcTy, _, _, _, _, h3, h4⟩
   · obtain rfl := same_parent h1
-    refine ⟨_, hin, ⟨q, ?_, covers_refl _⟩, fun r => selected_version (src := ⟨t.root, r, proj⟩) hpar h2⟩
+    refine ⟨_, hin, ⟨q, ?_, covers_refl _⟩, fun r => selected_version (src := ⟨t.root, r, proj, []⟩) hpar h2⟩
     by_cases he : t.path = []
     · rw [he] at h2 ⊢
       rcases hpar with ⟨_, rfl⟩ | ⟨_, _, _, _, _, rfl, _⟩
