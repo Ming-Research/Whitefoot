@@ -48,22 +48,6 @@ section
 variable {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
   {accs : List Access} {eff e : List Effect}
 
-theorem tail_strands {entry : P} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
-    (h : applyControl env m1 st f callers (.tail entry args rel) accs eff = .next m₂ e) :
-    m₂.strands = setL m1.strands { st with
-      frames :=
-        { point := entry, act := (f.origin, (m1.counts f.origin).acts), dests := f.dests,
-          origin := f.origin } :: callers,
-      pending := st.pending ++ (rel.map fun x => (st.reached x.1, x.2)).map
-        (fun x => Pending.release x.1 x.2) ++ [Pending.drop f.act] } := by
-  simp only [applyControl] at h
-  split at h
-  · cases h
-  split at h
-  · cases h
-  cases h
-  (rw [Strands.setStrand_strands, Strands.setCounts_strands, Machine.emit_strands]) <;> rfl
-
 /-- An overlap site whose members run in order puts their frames above
 the site's successor. -/
 theorem inOrder_strands {members : List (P × List (String × Held))} {cells : List Cell} {next : P}
@@ -203,7 +187,7 @@ theorem controlKeeps {ctl : Control P} (now : ctl.waits = false) (notEnd : ∀ n
     · exact .inr ⟨_, eq, rfl, rfl, rfl, rfl⟩
     · exact .inr ⟨_, eq, rfl, rfl, rfl, rfl⟩
     · exact .inr ⟨_, eq, rfl, rfl, rfl, rfl⟩
-  case tail entry args rel => exact .inr ⟨_, tail_strands h, rfl, rfl, rfl, rfl⟩
+  case tail entry args rel => exact .inr ⟨_, Strands.tail_strands h, rfl, rfl, rfl, rfl⟩
   case start => simp [Control.waits] at now
   case join => simp [Control.waits] at now
   case joinOne => simp [Control.waits] at now

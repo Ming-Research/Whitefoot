@@ -168,8 +168,8 @@ theorem call_parts (d : RowDone C P Ty) {entry resume : P} {bindings : List (Str
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (callee.symm.trans callee'))
   obtain ⟨⟨_, bound⟩, call⟩ := d.checkedCall ctl last callee body
   have bind : EntryBindings cb d.store act bindings :=
-    ⟨fresh, bound.distinct, bound.names, bound.copies, bound.noArgs⟩
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, whole, _⟩ := rowCallArguments d ctl
+    ⟨fresh, bound.distinct, bound.names, bound.copies⟩
+  obtain ⟨_, _, _, _, _, _, _, _, _, whole, _⟩ := rowCallArguments d ctl
   exact ⟨enter, bind, whole, CheckedCall.entryApart (d := d) call last callee body (called_row callee body) bind⟩
 
 variable {R : Realized C P Ty} {m₀ m₁ n : Machine P} {s : StrandId} {st st₀ : Strand P} {f g₀ : Frame P}
@@ -209,8 +209,8 @@ theorem Checked.written_apart {w : Ongoing R} {before : Store} {args : List (Str
     simp only [cat, bne_self_eq_false, Bool.false_or] at one
     have two := List.all_eq_true.mp one f' inRow'
     have ne : (f'.path.param == f.path.param) = false := beq_false_of_ne fun h => same (h.symm.trans eq.1)
-    simp only [ne, Bool.false_or, List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at two
-    have three := List.all_eq_true.mp two.1 c (by rw [h.bind.lookup copied]; exact hc)
+    simp only [ne, Bool.false_or] at two
+    have three := List.all_eq_true.mp two c (by rw [h.bind.lookup copied]; exact hc)
     rw [eq.1, h.bind.lookup passed] at three
     exact rowApartFrom_protected three (ov_covers_refl c) (by rw [hu]; exact hq)
 
@@ -219,7 +219,7 @@ its parameter's type. -/
 private theorem last_fits {fn : Nat} {store : Store} {evs : List RowEvent} {out : List Owned} {b : Body Ty}
     (reach : R.Reached n) (run : RunningFrame R.code R.env n s st f)
     (res : R.result n st f = .ok store evs (.ret out)) (point : ∃ j, R.nodeOf f.point = some (fn, j))
-    (body : R.prog[fn]? = some b) (plain : ∀ node ∈ b.nodes, node.transfers = false) {y : String} {T : Ty}
+    (body : R.prog[fn]? = some b) {y : String} {T : Ty}
     (param : (y, T, BindMode.ref) ∈ b.params) (inRow : b.inRow y = true) :
     selFitsExcept R.tc store [] T (rootSel store f.act (.refParam y)) = true := by
   obtain ⟨callers, stack⟩ := run.2.2.2.2.2
@@ -228,7 +228,6 @@ private theorem last_fits {fn : Nat} {store : Store} {evs : List RowEvent} {out 
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans at'.point))
   obtain rfl := Option.some.inj (body.symm.trans at'.body)
   let d : RowDone C P Ty := SharesKept.contextOf reach (allAgree_of_agreeing returnAgrees R n reach) run stack res at'
-    (plain node (List.mem_of_getElem? at'.atNode))
   have fits : entryTargetsFit R.tc store b f.act [] = true := rowEntryTargetsFit C P Ty d
   have one := List.all_eq_true.mp fits _ param
   simpa [inRow] using one
@@ -265,7 +264,7 @@ private theorem occupied_of {tc : TypeCells Ty} {store : Store} {rt : Root → O
 
 /-- The frame of the activation's last row is at a point of its body. -/
 theorem Begun.point {w : Ongoing R} {before store : Store} {args : List (String × Held)} {evs : List RowEvent}
-    {ctl : Control P} (h : Begun w m₁ before args) (path : ReachesAbove R.code R.env w.call.strand w.call.depth m₁ n)
+    {ctl : Control P} (h : Begun w m₁ before args) (path : DirectPath R.code R.env w.call.strand w.call.depth m₁ n)
     (reach : R.Reached n) (run : RunningFrame R.code R.env n w.call.strand st f)
     (res : R.result n st f = .ok store evs ctl) (ours : f.act = w.call.act) :
     ∃ j, R.nodeOf f.point = some (w.call.fn, j) := by
@@ -281,8 +280,7 @@ theorem Begun.point {w : Ongoing R} {before store : Store} {args : List (String 
 type**, as the activation begins and once its last row has run. -/
 theorem Begun.fits {w : Ongoing R} {before store : Store} {args : List (String × Held)} {rt : Root → Option Ty}
     {evs : List RowEvent} {out : List Owned} (h : Begun w m₁ before args) (checked : Checked w before args rt)
-    (plain : ∀ node ∈ w.body.nodes, node.transfers = false)
-    (path : ReachesAbove R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
+    (path : DirectPath R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
     (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs (.ret out))
     (ours : f.act = w.call.act) {x : String} {t : Ty} {v : Held} {ts : List Place}
     (param : (x, t, BindMode.ref) ∈ w.body.params) (passed : (entryName x, v) ∈ args) (ht : v.targets = some ts)
@@ -311,9 +309,9 @@ theorem Begun.fits {w : Ongoing R} {before store : Store} {args : List (String �
     have still : lastBind (n.afterRow w.call.strand store evs).trace (.binding f.act (entryName y)) =
         some (k, us, u.support) := by
       rw [trace, ours]
-      exact Ongoing.bound_through (w := w) (.inr ⟨plain, y, rfl⟩) events bound spares
+      exact Ongoing.bound_through (w := w) (.inr ⟨y, rfl⟩) events bound spares
     refine entry_selection (ExitHistory.recordedAfter reach run res) still hu ?_
-    refine last_fits reach run res (h.point path reach run res ours) h.under.body plain mem ?_
+    refine last_fits reach run res (h.point path reach run res ours) h.under.body mem ?_
     obtain ⟨f', inRow, eq⟩ := List.any_eq_true.mp writes
     simp only [Bool.and_eq_true] at eq
     exact List.any_eq_true.mpr ⟨f', inRow, eq.1⟩
@@ -322,7 +320,7 @@ theorem Begun.fits {w : Ongoing R} {before store : Store} {args : List (String �
     have first : ConstantsKept.ConstsSame before m₁.store := by
       rw [h.stored]
       exact ConstantsKept.bindArgs_consts _ _ _
-    refine (first.trans (reaches_kept (CallScope.reaches_of_above path)
+    refine (first.trans (reaches_kept (CallScope.reaches_of_above path.above)
       (reaches_keeps_constants h.reached.2.2.1).2).consts).trans ?_
     unfold Realized.result at res
     exact ConstantsKept.execRow_consts _ _ res
@@ -416,8 +414,7 @@ returns**, and a place it names holds a value as the activation begins and at
 its return, where no written place is above what the reference needs. -/
 theorem Begun.returned {w : Ongoing R} {before store : Store} {args : List (String × Held)} {rt : Root → Option Ty}
     {evs : List RowEvent} {out : List Owned} (h : Begun w m₁ before args) (checked : Checked w before args rt)
-    (plain : ∀ node ∈ w.body.nodes, node.transfers = false)
-    (path : ReachesAbove R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
+    (path : DirectPath R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
     (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs (.ret out))
     (ours : f.act = w.call.act) {x : String} {t : Ty} {v : Held} (param : (x, t, BindMode.ref) ∈ w.body.params)
     (held : m₁.store.root? (.binding w.call.act x) = some v)
@@ -431,8 +428,8 @@ theorem Begun.returned {w : Ongoing R} {before store : Store} {args : List (Stri
   have clear := apart u ts two ht
   refine ⟨?_, fun q ks eq => ?_⟩
   · rw [ours]
-    exact (h.kept plain path reach run res two ht (fun c hc => (clear c hc).1) fun c hc => (clear c hc).2).2
-  obtain ⟨first, last⟩ := h.fits checked plain path reach run res ours param two ht fun c hc => (clear c hc).1
+    exact (h.kept path reach run res two ht (fun c hc => (clear c hc).1) fun c hc => (clear c hc).2).2
+  obtain ⟨first, last⟩ := h.fits checked path reach run res ours param two ht fun c hc => (clear c hc).1
   obtain ⟨y₁, g₁, run₁, act₁⟩ := h.running
   have older := (h.under.passed_old h.reached run₁ act₁ (h.root two) ht).1
   subst eq
@@ -492,11 +489,7 @@ theorem call_checked {callers : List (Frame P)} {fn' j' : Nat} {store₀ : Store
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans at'.point))
   obtain rfl := Option.some.inj (caller.symm.trans at'.body)
   obtain rfl := Option.some.inj (node.symm.trans at'.atNode)
-  have ordinary := SharesKept.ordinary_of made.1 at' fun callee i eq => by
-    rw [last] at eq
-    rw [Option.some.inj eq] at called
-    simp [Ev.callee] at called
-  let d : RowDone C P Ty := SharesKept.contextOf made.1 made.2.2.2.2.2.1 run₀ stack row at' ordinary
+  let d : RowDone C P Ty := SharesKept.contextOf made.1 made.2.2.2.2.2.1 run₀ stack row at'
   have outside : StackOrder.ArgumentsOutside (g₀.origin, (m₀.counts g₀.origin).acts) args :=
     StackOrder.arguments d.toRowWhole
   have fresh : ∀ y u, (Root.binding (g₀.origin, (m₀.counts g₀.origin).acts) y, u) ∉ store₀.roots := by
@@ -537,8 +530,7 @@ theorem passed_fits {callers : List (Frame P)} {fn' j' : Nat} {store₀ store : 
     (point : R.nodeOf g₀.point = some (fn', j')) (caller : R.prog[fn']? = some b')
     (node : b'.nodes[j']? = some node') (last : node'.evs.getLast? = some e)
     (called : e.callee = some (callee, writes)) (body : R.prog[callee]? = some b)
-    (plain : ∀ node ∈ b.nodes, node.transfers = false)
-    (path : ReachesAbove R.code R.env s st₀.frames.length m₁ n) (reach : R.Reached n)
+    (path : DirectPath R.code R.env s st₀.frames.length m₁ n) (reach : R.Reached n)
     (run : RunningFrame R.code R.env n s st f) (res : R.result n st f = .ok store evs (.ret out))
     (ours : f.act = (g₀.origin, (m₀.counts g₀.origin).acts))
     {j : Nat} {x : String} {t : Ty} {v : Held} {ts : List Place}
@@ -550,7 +542,7 @@ theorem passed_fits {callers : List (Frame P)} {fn' j' : Nat} {store₀ store : 
     (∃ r, m₁.store.root? r = some v) ∧ FitsAcross R.tc store₀ store dests t v ts := by
   obtain ⟨pos, begun, checked, clear⟩ := call_checked made pending mode stack row point caller node last called body
   obtain ⟨taken, targets⟩ := clear param passed ht read
-  have fits := begun.fits checked plain path reach run res ours (List.mem_of_getElem? param) passed ht
+  have fits := begun.fits checked path reach run res ours (List.mem_of_getElem? param) passed ht
     fun c hc => (targets c hc).1
   exact ⟨⟨_, begun.root passed⟩, taken, ⟨.binding g₀.act x, checked.whole _ passed _⟩, fits.1, fits.2⟩
 
