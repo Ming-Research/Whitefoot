@@ -112,15 +112,16 @@ theorem origin_trace (edge : EdgeFrom R src m prior s f st a inputs) :
       into, state, empty, rfl, call, rfl⟩, ?_⟩
     exact congrArg (R.history src) (afterRow_events m s first.store own)
 
-/-- Separate the source use, the machine test at the start of its
-transfer, and the physical edits in the prefix. The same tests apply
+/-- Separate the source use of a referent, the machine test at the start of
+its transfer, and the physical edits in the prefix. The fixed holder behind the
+use keeps the version the parameter was entered with. The same tests apply
 when a waiting strand evaluates a handle or guard. -/
 def UseChecks (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) : Prop :=
   ∀ st a inputs, EdgeFrom R src m prior s f st a inputs →
     ∀ pre post : List (Act (R.setting src)), (SPt.of f.point, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src) →
     ∀ act ∈ post, ∀ r path, act.place? = some ⟨.root r, path⟩ →
-    ∀ d, (st.applyAll pre).formal? r = some d →
+    ∀ d, (st.applyAll pre).formal? r = some d → SourceDestination R src (SPt.of f.point) r ∧
       (∀ t, OriginTrace R src m s f st t → Kernel.refValid t (.binding f.readAct d.parameter) = true) ∧
       EventsSpare (R := R) (src := src) st a inputs pre d (Place.binding f.readAct d.parameter)
 
@@ -135,13 +136,9 @@ theorem UseChecks.frame (checks : UseChecks R src m prior s f)
   | none => simp only [formalValid, formal, Option.all_none]
   | some param =>
     rw [List.append_assoc] at listed
-    obtain ⟨live, spare⟩ := checks initial first admitted edge before (later ++ after) listed
+    obtain ⟨fixed, live, spare⟩ := checks initial first admitted edge before (later ++ after) listed
       act (List.mem_append_left _ mem) root path place param formal
     obtain ⟨t, origin, same⟩ := origin_trace edge
-    have start : Origin R src m prior s f.readAct (SPt.of f.point) initial first admitted :=
-      .inr ⟨f, rfl, rfl, edge⟩
-    have fixed := cases_.source _ _ _ _ start rfl before (later ++ after) listed act
-      (List.mem_append_left _ mem) root path place param formal
     have use := (fixed.use know accepts listed formal).fixed know accepts listed formal
     refine use.valid accepts know cases_ edge listed taken ⟨w, given, cover⟩ (locations w given cover) formal ?_ spare
     rw [same, (history t _).1]

@@ -151,9 +151,8 @@ theorem SourceUse.fixed {r : String} {d : FormalReads} {pre : List (Act (R.setti
   | none => rfl
   | some other => exact absurd (S.whole _ passed) (S.apart _ (StateProof.mem_of_lookup _ found))
 
-/-- Source evidence for the edits of the current row, and the fixed
-holder behind each direct use of a formal root. A parameter that
-was rebound need not keep its entry version. -/
+/-- Source evidence for the points of the run so far and for the acts of the
+current row. A parameter that was rebound need not keep its entry version. -/
 structure OriginCases (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) (s : StrandId) (id : ActId) (fn : String)
     (row : List RowEntry) : Prop where
@@ -161,10 +160,6 @@ structure OriginCases (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
   edits : ∀ p st a inputs, Origin R src m prior s id p st a inputs → p.fn = fn → (∃ v, inputs v) →
     ∀ acts, (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) →
     ActsSupport row id st acts a inputs
-  source : ∀ p st a inputs, Origin R src m prior s id p st a inputs → p.fn = fn →
-    ∀ pre post, (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src) →
-    ∀ act ∈ post, ∀ r path, act.place? = some ⟨.root r, path⟩ →
-      ∀ d, (st.applyAll pre).formal? r = some d → SourceDestination R src p r
 
 theorem OriginCases.start (cases_ : OriginCases R src m prior s id p.fn row)
     (know : RunsKnown R src) (accepts : R.Accepts src) (origin : Origin R src m prior s id p st a inputs) :
@@ -205,22 +200,7 @@ theorem OriginCases.values (cases_ : OriginCases R src m prior s id p.fn row)
   have support := cases_.edits _ _ _ _ origin rfl ⟨u, first⟩ _ listed
   exact support.prefixOf.apply know.laws well formed.1 taken initial v given cover
 
-theorem versions_from_origins (know : RunsKnown R src) (accepts : R.Accepts src)
-    (localCases : ∀ s id p st a inputs, Origin R src m prior s id p st a inputs →
-      ∃ row, OriginCases R src m prior s id p.fn row)
-    (env : Env) (start : EntryStart) : ReferentVersionsHeld R src env start m prior := by
-  rintro p st a inputs from_ _ pre post listed rfl b out taken v given cover
-  obtain ⟨s, id, origin⟩ := origin_of_start from_
-  obtain ⟨row, cases_⟩ := localCases _ _ _ _ _ _ origin
-  have values := cases_.values know accepts origin listed taken v given cover
-  refine values_at_cut values know.laws cover post ?_
-  intro act mem r path place d formal
-  have source := cases_.source _ _ _ _ origin rfl pre post listed act mem r path place d formal
-  have fixed := (source.use know accepts listed formal).fixed know accepts listed formal
-  obtain ⟨_, binding, plain⟩ := fixed.roots pre [] (List.append_nil _).symm
-  exact ⟨⟨_, StateProof.mem_of_lookup _ binding⟩, plain⟩
-
-/-- The same cases give each parameter's referent its content at every cut,
+/-- The cases give each parameter's referent its content at every cut,
 where nothing of it is walked too, as where the referent itself is borrowed. -/
 theorem contents_from_origins (know : RunsKnown R src) (accepts : R.Accepts src)
     (localCases : ∀ s id p st a inputs, Origin R src m prior s id p st a inputs →
