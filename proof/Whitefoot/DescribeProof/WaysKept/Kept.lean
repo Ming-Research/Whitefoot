@@ -1,5 +1,5 @@
 import Whitefoot.DescribeProof.ClauseReads.PassedReferences
-import Whitefoot.DescribeProof.HeldReferences.ReturnedValid
+import Whitefoot.DescribeProof.HeldReferences.ArgumentsHeld
 import Whitefoot.DescribeProof.WaysKept.Enters
 import Whitefoot.DescribeProof.WaysKept.ReturnKept
 import Whitefoot.StateProof.Header.Binder
@@ -12,6 +12,8 @@ that leads the caller's references before the call (`returns_keep`). That set co
 from the run up to the call, whose own calls ended before it (`return_points`,
 `run_points`), so no part of the proof takes `KeepsWays` itself. With the references an
 activation begins with (`enters`), both parts of `KeepsWays` follow (`keeps_ways`).
+The references a call writes through are live at the call (`arguments_held`), so
+`WaysKept` holds (`waysKept`).
 -/
 
 namespace Kernel.WaysKept
@@ -143,5 +145,11 @@ theorem keeps_ways (h : DescribePremises w permits src env start received)
     exact List.mem_filter.2 ⟨listed, chosen⟩
   have same := List.mem_singleton.1 among
   exact target_retyped at_ ((kept t ty0 known typed refers).1 tg listed chosen (by rw [same]; exact settled.at_))
+
+/-- **Each write of an execution keeps the ways to what the valid references select.** -/
+theorem _root_.Kernel.waysKept : WaysKept := by
+  intro covered formed _ R w permits src env start received h free m prior so
+  exact keeps_ways h covered formed free so
+    (DescribeProof.HeldReferences.arguments_held h covered formed free so.execution)
 
 end Kernel.WaysKept

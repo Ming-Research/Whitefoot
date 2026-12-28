@@ -674,13 +674,18 @@ def BodyStore (src : SourceProgram) (prior : List (Machine SourcePt)) (s : Stran
 
 /-- At a host call the row store precedes the host's writes. Only a vacant
 result destination can interrupt the store comparison. The call name
-is read at the same valuation as the arguments. -/
-def HostArguments (src : SourceProgram) (p q : SPt) (a1 : ArrivalAt (R.setting src))
+is read at the same valuation as the arguments. No binding of the caller
+`act` that the row left empty holds a place, a range's base or a key set of
+a reference the call passes: a move among the arguments that ended one of
+them is refused at the call [PRE-1, EFF-5]. The control of the row names the
+places the host writes alone, so this is said of the arguments themselves. -/
+def HostArguments (src : SourceProgram) (p q : SPt) (act : ActId) (a1 : ArrivalAt (R.setting src))
     (args : SValuation → Prop) (store : Store) (fn : HostFn) (dest : Place) : Prop :=
   (∀ z : Place, (store.get? dest = none → dest.overlaps z = false) → a1.store.get? z = store.get? z) ∧
   ∀ before info after st, SymCode.into (R.symbolic src) q = .continuation p before info after →
     R.stateAt src p = some st → ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-      fn = info.callee
+      fn = info.callee ∧ ∀ sent, ReturnArgs (R.setting src) (st.applyAll before) info v sent → ∀ e ∈ sent, ∀ y,
+        store.root? (.binding act y) = none → e.held.endedBy (.consume (Place.binding act y)) = false
 
 /-- A call that activation `act` of strand `s` made at the point `p`, and that
 goes on at `q`, ended. The arrival `a` before it is the reading of the machine
@@ -707,7 +712,7 @@ def CallEnded (src : SourceProgram) (s : StrandId) (act : ActId) (ms : List (Mac
     (∀ entry passed dests resume, c = .call entry passed dests resume →
       R.BodyArguments src p q a1 args store passed dests ∧ R.BodyStore src prior s earlier g c store atEnd a2) ∧
     ∀ fn inputs waits dest writes next, c = .host fn inputs waits dest writes next →
-      R.HostArguments src p q a1 args store fn dest
+      R.HostArguments src p q g.act a1 args store fn dest
 
 /-- Each reference of the roots of the state at `p` that is valid at `a'` was
 valid at `a`, an earlier arrival of activation `act` there. What other sources

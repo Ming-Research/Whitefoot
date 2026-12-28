@@ -1694,7 +1694,7 @@ import Whitefoot.DescribeProof.HeldReferences.Standing
 import Whitefoot.DescribeProof.HeldReferences.ReturnTags
 import Whitefoot.DescribeProof.HeldReferences.CallVersions
 import Whitefoot.DescribeProof.PassedLive
-import Whitefoot.DescribeProof.HeldReferences.Arguments
+import Whitefoot.DescribeProof.HeldReferences.ArgumentsHeld
 import Whitefoot.DescribeProof.HeldReferences.Returns
 import Whitefoot.DescribeProof.HeldReferences.ReturnedValid
 import Whitefoot.DescribeProof.HeldReferences.CallTakes

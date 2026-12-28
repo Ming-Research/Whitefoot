@@ -44,7 +44,7 @@ theorem body_names (h : DescribePremises w permits src env start received)
 theorem passed_entry (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (so : DescribedSoFar (R := R) src env start received m prior)
+    (ex : Execution (R.started src start received) env (m :: prior))
     {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
     (ready : Ready m s f) (found : m.strand? s = some strand)
     {st : State (R.setting src)} {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
@@ -58,7 +58,7 @@ theorem passed_entry (h : DescribePremises w permits src env start received)
     ∃ i g sig, w.nodeOf pt = some (i, 0) ∧ g ∈ (R.source src).fns ∧ pt = entryOf g ∧
       g.name = info.callee ∧ g.name = w.views.name i ∧ (R.stateParams src).entry g = some sig ∧
       EntryFrame.Entered sig info ∧ ∀ other, R.SignatureOf src pt info.callee other ↔ other = sig := by
-  have reach := newest_reached so.execution
+  have reach := newest_reached ex
   have plain := Others.ready_plain h free reach ready
   obtain ⟨pt', enters', at_, given, _⟩ := owed_row h.accepts h.reads plain state listed ran enters.passes
   have eq := enters'.unique enters

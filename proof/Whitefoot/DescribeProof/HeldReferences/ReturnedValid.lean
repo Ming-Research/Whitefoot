@@ -1,8 +1,9 @@
 import Whitefoot.ConcurrencyProof.FrameRows
 import Whitefoot.DescribeProof.Forms.Scopes
-import Whitefoot.DescribeProof.HeldReferences.Arguments
 import Whitefoot.DescribeProof.HeldReferences.ConsumedRows
 import Whitefoot.DescribeProof.HeldReferences.InPlaceTakes
+import Whitefoot.DescribeProof.HeldReferences.Returns
+import Whitefoot.DescribeProof.PassedLive
 
 /-!
 # A reference valid after a call was valid before it

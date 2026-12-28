@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.HeldReferences.ReturnedValid
+import Whitefoot.DescribeProof.HeldReferences.ArgumentsHeld
 import Whitefoot.DescribeProof.ReferencesSelect.Halves
 import Whitefoot.DescribeProof.ReferencesSelect.InputsKept
 
@@ -60,8 +60,8 @@ theorem referencesSelectSources : ReferencesSelectSources := by
   have know := FormalsApart.runsKnown covered formed h
   have keeps := ways R w permits src env start received h free m prior so
   have none_ : False → TypesStep R src := fun no => no.elim
-  have returns := return_points h covered formed free so.execution keeps none_
-    (returning_validity h covered formed free so.execution)
+  have returns := return_points h covered formed free so.execution (.of_ways keeps)
+    (arguments_held h covered formed free so.execution) none_ (returning_validity h covered formed free so.execution)
   intro s act p a inputs stands st acts pre post transfer state split a1 out taken v hv cover
   subst split
   have points := standing_points h covered free so know keeps none_ returns stands
@@ -94,8 +94,8 @@ theorem referentsTyped : ReferentsTyped := by
   have know := FormalsApart.runsKnown covered formed h
   have keeps := ways R w permits src env start received h free m prior so
   have types : True → TypesStep R src := fun _ => typed_steps know h.accepts
-  have returns := return_points h covered formed free so.execution keeps types
-    (returning_validity h covered formed free so.execution)
+  have returns := return_points h covered formed free so.execution (.of_ways keeps)
+    (arguments_held h covered formed free so.execution) types (returning_validity h covered formed free so.execution)
   intro s act p a inputs stands st acts pre post transfer state split a1 out taken v hv cover
   subst split
   have points := standing_points h covered free so know keeps types returns stands

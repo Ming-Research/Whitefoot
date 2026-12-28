@@ -12,7 +12,7 @@ import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
 
 The entry node and the parameter declaration are read at the caller.
 Agreement of the mode with the actual value is used only for the capture.
-A binding the row consumed holds no reference (`moved_owned`), and the one the
+A binding the row consumed holds no reference (`consumed_owned`), and the one the
 base of a passed range lies in still holds a value.
 -/
 
@@ -94,10 +94,36 @@ private theorem moved_owned {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : Row
   | none => rfl
   | some ts => exact absurd rfl (SharesKept.own_free d.reached d.body decl names y held ts root targets)
 
+/-- `moved_owned`, of the row a frame executes, however that row ends. -/
+theorem consumed_owned (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
+    (ready : Ready m s f) (found : m.strand? s = some strand)
+    {store : Store} {events : List RowEvent} {c : Control SourcePt}
+    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
+    {y : String} (moved : ∃ a ∈ RowEvent.accesses events, a.kind = .consume ∧ a.place = Place.binding f.act y)
+    {held : Held} (root : m.store.root? (.binding f.act y) = some held) : held.targets = none := by
+  obtain ⟨owned, agreed⟩ := Others.owned_reached h free reach
+  obtain ⟨live, strand', there, _, pending, mode, rest, stack⟩ := ready
+  obtain rfl : strand' = strand := Option.some.inj (there.symm.trans found)
+  have running : RunningFrame (w.realized src env start received).code (w.realized src env start received).env
+      m s strand' f := ⟨reach, live, found, pending, mode, rest, stack⟩
+  have row : (w.realized src env start received).result m strand' f = .ok store events c := ran
+  obtain ⟨_, _, _, _, _, _, at'⟩ := SharesKept.at_of owned running row
+  let d : RowDone (Started SiteCode) SourcePt R.BodyTy := SharesKept.contextOf owned agreed running stack row at'
+  have names : ReferenceNames.NamesAt (w.realized src env start received) m.store f := by
+    have held := FrameSteps.ready (ReferenceNames.nameTracking (w.realized src env start received)) owned live
+      (List.mem_of_find?_eq_some found)
+    unfold FrameSteps.Ready at held
+    simp only [mode, stack] at held
+    exact held.1.2.2
+  exact moved_owned d (names d.fn d.j d.b d.point d.body) moved root
+
 theorem passed_store (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (so : DescribedSoFar (R := R) src env start received m prior)
+    (ex : Execution (R.started src start received) env (m :: prior))
     {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
     (ready : Ready m s f) (found : m.strand? s = some strand)
     {st : State (R.setting src)} {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
@@ -116,21 +142,19 @@ theorem passed_store (h : DescribePremises w permits src env start received)
     (referent : (R.setting src).referent ty = some rty) :
     u.targets = some (heldPlaces u) ∧ selectorRootsLive store u = true ∧
     (∀ q ∈ heldPlaces u, a1.store.get? q = store.get? q) ∧
-    (∀ y, (∃ a ∈ RowEvent.accesses events, a.kind = .consume ∧ a.place = Place.binding f.act y) →
-      ∀ held, m.store.root? (.binding f.act y) = some held → held.targets = none) ∧
     (∀ b, u.base = some b → ∀ y, b.toPlace.root = .binding f.act y → store.root? (.binding f.act y) ≠ none) ∧
     ∃ boundary p, boundaryOf (R.functions src) info.callee = some boundary ∧ p ∈ boundary.params ∧
       p.name = x ∧ (∃ rt, ReferenceAt (R.cells src) store rt p.type u) ∧
       (∀ sig, R.SignatureOf src pt info.callee sig →
         ∃ q, captureTyped (R.setting src) rty (sig.ranges.lookup x) store q u = true) := by
   obtain ⟨_, _, i, g, sig, node, mem, point, name, key, lookup, entered, unique⟩ :=
-    passed_entry h free so ready found state listed ran enters
+    passed_entry h free ex ready found state listed ran enters
   obtain ⟨param, passed, target, entry, dests, resume, ctl⟩ :=
     reference_call ran enters.passes given (owed_formed h.accepts listed state) hv cover ref content type
   subst c
   have same : entry = pt := Entering.unique (.inl ⟨dests, resume, rfl⟩) enters
   subst entry
-  have reach := newest_reached so.execution
+  have reach := newest_reached ex
   obtain ⟨owned, agreed⟩ := Others.owned_reached h free reach
   obtain ⟨live, strand', there, _, pending, mode, rest, stack⟩ := ready
   have sameStrand : strand' = strand := Option.some.inj (there.symm.trans found)
@@ -153,15 +177,7 @@ theorem passed_store (h : DescribePremises w permits src env start received)
   obtain ⟨targets, fit, kind, selectors, kept⟩ :=
     passed_contents d rfl enter body inBody passed given.2.2.2.2.1
   rw [name] at of_g
-  have names : ReferenceNames.NamesAt (w.realized src env start received) m.store f := by
-    have held := FrameSteps.ready (ReferenceNames.nameTracking (w.realized src env start received)) owned live
-      (List.mem_of_find?_eq_some found)
-    unfold FrameSteps.Ready at held
-    simp only [mode, stack] at held
-    exact held.1.2.2
-  refine ⟨targets, selectors, kept, fun y moved held root =>
-      moved_owned d (names d.fn d.j d.b d.point d.body) moved root,
-    fun b base y root => ?_, boundary, p, of_g, hp, pname, ⟨_, fit⟩, ?_⟩
+  refine ⟨targets, selectors, kept, fun b base y root => ?_, boundary, p, of_g, hp, pname, ⟨_, fit⟩, ?_⟩
   · obtain ⟨v', one, two, _⟩ := entry_pair bind.names bind.copies inBody
     have eq : u = v' := Option.some.inj ((bind.lookup passed).symm.trans (bind.lookup one))
     rw [← eq] at two

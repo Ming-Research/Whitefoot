@@ -272,7 +272,7 @@ theorem return_cases (h : DescribePremises w permits src env start received)
     have actual := hostArgs _ _ _ _ _ _ rfl
     exact .inl ⟨now, prior, made, earlier, g, strand, store, events, fn, inputs, waits, dest, writes, next,
       passedArgs, result, values, atEnd, within, row, rfl, rfl, host, wrote, given _ _ _ _ into state v admits covers,
-      leaves, actual.1, actual.2 _ _ _ _ into state v admits covers⟩
+      leaves, actual.1, (actual.2 _ _ _ _ into state v admits covers).1⟩
   | joined =>
     right
     obtain ⟨targets, typed, heads⟩ := joined_keeps (held := held) h.reads into row returned
