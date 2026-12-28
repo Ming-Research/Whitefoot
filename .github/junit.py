@@ -40,7 +40,8 @@ JUnit; this script reads what libtest and cargo print and writes it.
     error names each stopped stage and why (`stopped: LABEL (deadline
     exceeded), ...`), ahead of the failed steps, or after them where it carries
     `type="recurs"`; it is said even beside failed tests, and a binary with no
-    result is said as stopped. The record never changes what recurs here.
+    result for which cargo gave no reason is said as stopped, one with a
+    reason keeps it. The record never changes what recurs here.
 
     The fast workflow also gives the names it was asked for, one a line
     (`--named`), the names it skipped with the reason, a name and the reason
@@ -767,14 +768,17 @@ def job_results(job, logs, stamped, steps, tests_step,
         suites.append(suite(binary.name, cases, times=binary.times))
         if not binary.ended and binary.key != stopped_key:
             problems = True
-            why = binary.why or "cargo printed no reason"
-            error = ("the test binary was stopped before libtest printed its result" if stops
-                     else f"the test binary ended before libtest printed its result: {why}")
+            # A stop record names a stage, not a binary: cargo's own reason stays.
+            if stops and not binary.why:
+                error = "the test binary was stopped before libtest printed its result"
+            else:
+                why = binary.why or "cargo printed no reason"
+                error = f"the test binary ended before libtest printed its result: {why}"
             suites.append(suite(binary.name, error=error))
     for name, key in built:
         if key not in started_keys and budget_out is None and ordinary_ran:
             problems = True
-            why = "run-check stopped the step" if stops else "cargo stopped"
+            why = "run-check stopped the step" if stops and not any(each.why for each in ran) else "cargo stopped"
             suites.append(suite(name, error=f"the test binary was built but did not run: {why} before it"))
     if added.get(None):
         suites.append(suite(job, added[None]))
@@ -1001,6 +1005,13 @@ def main(argv):
         except (OSError, ValueError) as error:
             print(f"stage timing collection failed: {error}", file=sys.stderr)
             return 1
+        # For a job that writes its results from no log: its stops as a result
+        # file of its own beside the stage files, so that no matrix job's
+        # replaces another's.
+        stops = stops_of(args.record) if os.environ.get("WHITEFOOT_STAGES_STOPS") else []
+        if stops:
+            write(os.path.join(args.out_dir, args.job, "stopped.xml"),
+                  [suite(args.job, error=stopped_text(stops))])
         if directory and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted":
             try:
                 write_machine(directory)
