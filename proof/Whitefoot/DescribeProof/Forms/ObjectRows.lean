@@ -152,14 +152,6 @@ theorem does_object (row : Evaluates R src env entryStart m prior s f st0 strand
 
 /-! ## The hidden slot -/
 
-/-- Acts that place no root give none the slot's name. -/
-theorem unnamed_slot (rootless : DescribeProof.Formed.Rootless done) (apart : SlotsApart st0) (pos : SPos) :
-    ∀ r ∈ (st0.applyAll done).roots, r.1 ≠ hiddenName "result" pos := by
-  intro r mem
-  obtain ⟨r', mem', same⟩ := rootless_roots rootless st0 r mem
-  rw [← same]
-  exact (apart r' mem').2 pos
-
 theorem slot_reserved (pos : SPos) : ¬ OpenName (hiddenName "result" pos) :=
   hidden_reserved (w := "#result") (by decide +kernel) (by decide +kernel) pos
 
@@ -169,11 +161,10 @@ theorem slot_apart {w : Witness R} {permits : HostPermits}
     (h : DescribePremises w permits src env entryStart received) (plain : m.Plain)
     {events : List RowEvent} {c : Control SourcePt}
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok a.store events c)
-    (rootless : DescribeProof.Formed.Rootless done) (apart : SlotsApart st0)
-    (places : OwnPlaces f.act (st0.applyAll done) a) (pos : SPos) :
+    (rootless : DescribeProof.Formed.Rootless done) {slot : String} (reserved : ¬ OpenName slot)
+    (apart : ∀ r ∈ st0.roots, r.1 ≠ slot) (places : OwnPlaces f.act (st0.applyAll done) a) :
     SlotApart (st0.applyAll done) (m.emit s (events.map RowEvent.toEvKind)).trace a
-      (.binding f.act (hiddenName "result" pos)) := by
-  have reserved := slot_reserved pos
+      (.binding f.act slot) := by
   have records := (SiteCode.rowAt_plain h.contexts.names f.point f.act).checked _ _ _ _ _ plain.store
     (fun _ none_ => by cases none_) row
   refine ⟨fun r v ts there targets => ?_, ?_, fun r mem p at_ is => ?_⟩
@@ -185,7 +176,8 @@ theorem slot_apart {w : Witness R} {permits : HostPermits}
     · exact List.mem_append_right _ mem
   · have un := row_unreferred h plain row reserved (s := s) (act := f.act)
     rwa [afterRow_events] at un
-  · exact unnamed_slot rootless apart pos r mem (places r mem p at_ _ is)
+  · obtain ⟨r', mem', same⟩ := rootless_roots rootless st0 r mem
+    exact apart r' mem' (same.trans (places r mem p at_ _ is))
 
 end Object
 

@@ -326,7 +326,7 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
         rw [actsFormed_append, Bool.and_eq_true] at all
         exact all.1
       obtain ⟨_, _, operands, held⟩ := start_restated h H open_ kids mem spawn
-      have row := H.evaluates h.laws expressions open_
+      have row := H.evaluates h.laws expressions open_.reads
       have begun := H.opened h.validity source open_
       have shape := launches.row f.readAct callee as q spawn there
       rw [open_.scope, open_.fuels] at shape

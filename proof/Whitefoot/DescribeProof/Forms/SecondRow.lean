@@ -314,8 +314,9 @@ theorem Evaluates.places (row : Evaluates R src env entryStart m prior s f st0 s
 
 theorem Here.evaluates (H : Here R src m prior s f strand fn s0 st0 inputs) (laws : StateLaws (R.setting src))
     (expressions : ExpressionsTake R src env entryStart m prior)
-    (open_ : OpenAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written gone) :
-    Evaluates R src env entryStart m prior s f st0 strand fn pi.stmt rd fuel written where
+    {tree : Tree} (listed : (tree, rd, fuel, f.point.pos, written) ∈
+      rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) :
+    Evaluates R src env entryStart m prior s f st0 strand fn tree rd fuel written where
   ready := H.ready
   at_ := H.at_
   fn_ := H.fn_
@@ -326,7 +327,7 @@ theorem Here.evaluates (H : Here R src m prior s f strand fn s0 st0 inputs) (law
     rw [actsFormed_append, Bool.and_eq_true] at all
     exact all.1
   expressions := expressions
-  reads := open_.reads
+  reads := listed
 
 /-- The strand stands at the start of the statement's row. -/
 theorem Here.opened (H : Here R src m prior s f strand fn s0 st0 inputs)
