@@ -1737,11 +1737,14 @@ class Tests(unittest.TestCase):
         report = named("Name the results")
         self.assertEqual([steps.index(step) for step in (recorder, build, run, publisher, budget, report)],
                          sorted(steps.index(step) for step in (recorder, build, run, publisher, budget, report)))
-        # run-check.pl writes a stage line wherever it is given the record: the build step alone.
+        # run-check.pl writes a stage line wherever it is given the record: of the steps that run
+        # it, the build step alone. The report is given it too, to read what run-check.pl stopped.
         self.assertEqual([step[0].strip() for step in steps
                           if any("WHITEFOOT_TIME_BUDGET_RECORD" in line for line in step)],
-                         ["- name: Build the tests"])
-        self.assertIn("          WHITEFOOT_TIME_BUDGET_RECORD: ${{ env.BUILD_BUDGET_RECORD }}", build)
+                         ["- name: Build the tests", "- name: Name the results"])
+        self.assertNotIn("run-check", step_run(report))
+        for step in (build, report):
+            self.assertIn("          WHITEFOOT_TIME_BUDGET_RECORD: ${{ env.BUILD_BUDGET_RECORD }}", step)
         condition = "\n".join(publisher)
         for part in ("!cancelled()", "env.BUILD_BUDGET_RECORD != ''", "steps.build.outputs.timed == 'true'"):
             self.assertIn(part, condition)
