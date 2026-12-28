@@ -1,7 +1,6 @@
 import Fixtures.ArgumentRuns
 import Whitefoot.SecondCaseState
-import Whitefoot.StateProof.Entry
-import Whitefoot.StateProof.ValuesFor
+import Whitefoot.StateProof.MeasureInputs
 
 /-!
 # The content behind a length observation
@@ -68,5 +67,23 @@ example {σ : StateSetting} {s : State σ} {v : SValuation} {S : Bool → Store}
     (version : (∀ p es ks, h ≠ .range p es ks) → ∀ x, P b x → typedHeld σ (.owned x) target = true) :
     ∃ x, Holds1 s v y x target ∧ typedHeld σ (.owned x) target = true :=
   PointValues.mapped_typed_of_version sel mapped legs single capture physical version
+
+-- The caller retains the supplied valuation as it resumes, before
+-- extending the facts with the next round of measure reads.
+example {σ : StateSetting} {st : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ}
+    {v : SValuation} {prior : SValuation → Prop} {params : List (RootEntry σ.toRelSetting)}
+    {result : RootEntry σ.toRelSetting} (laws : StateLaws σ) (wf : st.WellFormed = true)
+    (formed : info.formedIn st = true) (input : prior v) (covered : CoversUnder σ st a v)
+    (returned : CallReturned σ st info v a a' params result)
+    (args : ReturnArgs σ st info v params) (res : ResultEntry σ info result)
+    (posts : PostconditionsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history))
+    (invs : InvariantsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history)) :
+    ∃ w, FromCall st info a a' result.held prior w ∧ CoversUnder σ (callContinuation σ st info) a' w ∧
+      ∀ c ∈ info.returnClauses, ∀ u ∈ c.1.readUses, ∀ b y, u.selection = some b →
+        u.mapped (callReadMap σ st info).2 = some y → (callReadMap σ st info).2.length u.root = none →
+        ∃ x ty, Holds1 (callContinuation σ st info) w y x ty ∧ typedHeld σ (.owned x) ty = true := by
+  obtain ⟨w, fromCall, raw, _, selections⟩ :=
+    call_inputs laws wf formed input covered returned args res posts invs
+  exact ⟨w, fromCall, raw, selections⟩
 
 end MeasureContents
