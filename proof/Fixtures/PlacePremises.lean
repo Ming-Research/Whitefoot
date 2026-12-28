@@ -310,7 +310,7 @@ def passed : String := program (pairDecl ++
   "  let g = r^;\n  let h = q^.right;\n  let k = part^[2_u64];\n  return h;\n}\n\n")
   ["  let v = array_filled::<u64, 4>(value: 2_u64);", "  let p = make_pair(first: 5_u64);",
    "  let e = work(part: &v[0_u64..4_u64], pair: &p);", "  let w = &v[1_u64..4_u64];", "  let u = &w^[2_u64];",
-   "  let h = u^;", "  let a = v[1_u64..3_u64][0_u64];", "  let b = v[1_u64..4_u64][1_u64..3_u64].len;", "  let c = b;"]
+   "  let h = u^;", "  let a = v[1_u64..3_u64][0_u64];", "  let b = v[1_u64..4_u64].len;", "  let c = b;"]
 
 /-- A part of an array below an element whose root the acts do not know. -/
 def below : String := program
@@ -375,7 +375,8 @@ def unaltered (texts : List String) : Except String (List (String × Nat)) := do
   some [("v [ move #held0 .. move #held1 ] [ move #held2 ]", "v [ s . lo .. s . hi ] [ s . index ]")]
 
 /-- What the premises say of the reference to the run where a held value was taken since,
-and under the controls, one with the run the place starts in taken for another. -/
+and under the controls, one with the run the place starts in taken for another. The reference
+then has no content in the state, so nothing says there that it is a run. -/
 def sinceTaken (text : String) : Except String (List (String × List (Option Bool))) := do
   let ⟨_, cuts, stops⟩ ← cutsAlong text
   unless stops.isEmpty do throw s!"not taken: {stops}"
@@ -385,7 +386,7 @@ def sinceTaken (text : String) : Except String (List (String × List (Option Boo
 
 #eval expectRun "a subscript taken after its run is formed"
   (· == [("as it was", [some true, some true, some true]), ("emptied", [some false, some true, some true]),
-    ("moved", [some false, some false, some true])]) (sinceTaken beside)
+    ("moved", [some false, some false, none])]) (sinceTaken beside)
 
 end PlacePremises
 
@@ -399,8 +400,8 @@ open Kernel RelProbe StateProbe StateCounter DescribeProof FormsProof
 example : (cx.referent (T.ref u64)).isSome = true ∧ cx.referent u64 = none := ⟨rfl, rfl⟩
 
 /-- A target that is the number of a map's selected entries is no place [TYPE-2]. -/
-example : ({ cond := [], root := "s", ver := "state", path := [], capture := .element "before" [.field "len"],
-    entriesLength := true } : RefTarget).entriesLength ≠ false := by decide
+example : ({ cond := [], root := "s", ver := "state", path := [], entriesLength := true } : RefTarget).entriesLength ≠ false := by
+  decide
 
 /-- A run with more elements than a `u64` counts. -/
 theorem uncounted : ¬ (Held.range (Place.run (pl "obj")) (List.replicate (2 ^ 64) (pl "obj")) []).counted := by
@@ -435,7 +436,7 @@ theorem parts_outside : ¬ PartsInside loose := fun inside =>
 theorem counts_nothing : ¬ CountWords loose := fun words =>
   absurd (words.counts (-1) (u64 : T) rfl) (by decide)
 
-/-- Each part of an array lies inside it. -/
+-- Each part of an array lies inside it.
 #guard [0, 1].all fun i => (arrV [1, 2]).partAt (cx.toRelSetting.slotPath (T.arr u64) i)
 
 /-! ### Where a payload step's variant is settled
