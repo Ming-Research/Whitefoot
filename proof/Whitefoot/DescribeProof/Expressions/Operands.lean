@@ -167,6 +167,24 @@ def BorrowPresent {σ : StateSetting} {act : ActId} (K : Walking σ Q act E) (e 
   borrowedOutright e ≠ none →
     ∀ t events p keys, K.Ends initial W (.gives t events (.ref p keys)) → t.placeExists p = true
 
+/-- One atom, with the continuation that will use its value. -/
+theorem atom_evaluated (atoms : ∀ n, AtomsTo K fn rd q written n)
+    {a : Tree} (is : a.prod = "atom") (typed : (q, written (atomExpr a)) ∈ typedExprs fn)
+    {fuel fuel' : Nat} {name x : String} {acts : List (Act (R.setting src))}
+    (gives : atomActs rd name fuel' a = some (acts, x))
+    {later : List (Act (R.setting src))} {st : State (R.setting src)} {b : ArrivalAt (R.setting src)}
+    {held : SValuation → Prop} {acc : List RowEvent} {k : Held → Row Q} (edge : K.Edge (acts ++ later) st b held)
+    (placed : NamesPlaced rd.names f.readAct st b held)
+    (row : K.Stands (withAtom (R.params src) (R.source src) f.readAct rd.names fuel a k) acc st b)
+    (present : BorrowPresent K (atomExpr a)
+      (withAtom (R.params src) (R.source src) f.readAct rd.names fuel a) b.store) :
+    Evaluated K (withAtom (R.params src) (R.source src) f.readAct rd.names fuel a) k acts
+      (fun st _ v h => StandsFor rd st (atomExpr a) x v h) (Alike E) [] acc st b held := by
+  refine (atoms fuel fuel (Nat.le_refl _) a is typed fuel' name acts x gives later st b held acc k edge placed
+    row).resolve_left ?_
+  rintro ⟨borrow, t, events, p, keys, walk, missing⟩
+  cases missing.symm.trans (present borrow t events p keys walk)
+
 /-- Without fuel every walk stops, for a reason that is none of an
 operation's. -/
 theorem placesTo_zero : PlacesTo K fn rd q written 0 := by
