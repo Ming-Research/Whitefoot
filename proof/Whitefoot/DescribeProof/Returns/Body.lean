@@ -133,11 +133,10 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
               WaysKept.LengthChange (R.setting src) atEnd.trace i
                 (p.below (u ++ (R.setting src).toRelSetting.slotPath storage n)) storage c d z)
     (entered : EveryDescribed fun R src env start m _ => SuppliedEntered (R := R) src env start m)
-    (outside : ∀ op, (R.setting src).rowOp info.callee = some op → ¬ R.InSource src k.point)
     (transfer : SuppliedTableTransfer) :
     ∃ a2, BodyKept R src (m :: prior) s made earlier g store events (.call entry passed dests resume) (st.applyAll before)
       info a1 args a2 (parameters k.act info passed) (bodyResult info k.act rs) atEnd k rs := by
-  obtain ⟨gives, ⟨sig, signature⟩, roots, distinct, compared⟩ :=
+  obtain ⟨gives, ⟨sig, signature⟩, roots, distinct, outside, compared⟩ :=
     row_compared h covered free so passes row at_ given ends entries supplied
   have values : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ReturnArgs (R.setting src) (st.applyAll before) info v (parameters k.act info passed) :=

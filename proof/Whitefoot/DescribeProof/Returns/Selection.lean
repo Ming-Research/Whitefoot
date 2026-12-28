@@ -125,6 +125,7 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
       ∀ p ∈ heldPlaces v, KeptRoot s y.holding lastFrame.act p.root ∧
         ∀ d ∈ dests, store.get? d = none → d.overlaps p = false) ∧
     (passed.map Prod.fst).Nodup ∧
+    (∀ op, (R.setting src).rowOp info.callee = some op → ¬ R.InSource src lastFrame.point) ∧
       comparedApart (R.setting src) info.sig store (parameters lastFrame.act info passed) = true := by
   letI := R.bodyTypes src
   obtain ⟨declared, owed, gives, well, folds, someValue⟩ :=
@@ -201,12 +202,31 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
     unfold Reader.InSource Source.has
     rw [missing]
     decide
-  refine ⟨gives, comparison.1, ?_, bound.distinct, comparison.2⟩
+  refine ⟨gives, comparison.1, ?_, bound.distinct, ?_, comparison.2⟩
   · intro y hy x v hx
     obtain ⟨_, _, _, endEq⟩ := returns.row
     rw [endEq, ExitOthers.afterRow_strand?] at hy
     rw [lastAct]
     exact passed_roots begun checked path lastOwned returns.ready.1 hy clear hx
+
+  -- Use the node only for its chapter 9 name. Source membership comes
+  -- from the lookup at the returning frame, never from the node.
+  intro op hop source
+  obtain ⟨fn, foundFn⟩ := Option.isSome_iff_exists.mp source
+  have mem : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some foundFn
+  have named : fn.name = lastFrame.point.fn := by
+    simpa using List.find?_some (p := fun k : SourceFn => k.name == lastFrame.point.fn) foundFn
+  obtain ⟨alive, y', hy, _, noPending, mode', tailFrames⟩ := returns.ready
+  obtain rfl := Option.some.inj (returns.running.symm.trans hy)
+  have lastRun : RunningFrame (R.started src start received) env n s under lastFrame :=
+    ⟨newest_reached (soFar_before so returns.before).execution, alive, returns.running, noPending, mode', tailFrames⟩
+  obtain ⟨endStore, endEvents, ran, _⟩ := returns.row
+  obtain ⟨offset, point⟩ := begun.point path lastOwned lastRun ran lastAct
+  obtain ⟨_, _, view, atPoint⟩ := h.callees.functions lastFrame.point fa offset point
+  have actual := h.callees.calls g.point i j b node ev fa ws here body atNode last called k before info after at_.into
+  have eq : info.callee = fn.name := actual.trans (named.trans (atPoint.trans view)).symm
+  rw [eq, h.reads.rows.source fn mem] at hop
+  cases hop
 
 /-- Read the table equation at the turn that executes the return.
 The first store is the supplied activation's actual entry store. -/
