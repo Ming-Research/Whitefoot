@@ -177,7 +177,7 @@ theorem Realized.realization_iff {C P Ty : Type} [Code C P] [DecidableEq Ty] {R 
     exact ⟨⟨entry, apart, calls, tails, cover, writes, refs, results, cells⟩,
       fun m => ⟨rows m trivial, walks m trivial, values m trivial⟩, fun m src n => edges m n src trivial⟩
   · rintro ⟨checks, rows, edges⟩
-    exact checks.realizes rows edges
+    exact checks.realizes (fun m _ => rows m) fun m src n _ => edges m src n
 
 theorem startAgrees : StartAgrees := fun _ _ _ _ _ _ reach =>
   (Realized.EntryChecks.of_realizes reach.1 (Or.inr ⟨trivial, rfl⟩)).agrees
