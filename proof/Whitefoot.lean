@@ -1983,6 +1983,7 @@ import Whitefoot.ReadRecords.ProgramProof
 import Whitefoot.ReadRecords.InstanceNamesProof
 import Whitefoot.ReadBodies.Body
 import Whitefoot.ReadBodies.Exprs
+import Whitefoot.ReadBodies.Launches
 import Whitefoot.ReadBodies.Life
 import Whitefoot.ReadBodies.Releases
 import Whitefoot.ReadBodies.Stmts

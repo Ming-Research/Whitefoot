@@ -73,6 +73,9 @@ structure UnreadPoint where
   why : Unread
   deriving Repr, DecidableEq, Inhabited
 
+/-- The nodes of a body in the making: its points in order, each with its own. -/
+abbrev Drafts (Ty : Type) := List (BodyPt × List (Draft Ty))
+
 /-- The points an edge of a node goes to. -/
 def Draft.points (d : Draft Ty) : List BodyPt :=
   d.next.filterMap fun
@@ -159,7 +162,7 @@ structure ReadBody (Ty : Type) where
   life : LifePass := { ins := [], outs := [] }
 
 /-- The bodies' nodes from their drafts, point by point. -/
-def number (f : SourceFn) (sig : Body Ty) (pts : List (BodyPt × List (Draft Ty))) (m : Made Ty) :
+def number (f : SourceFn) (sig : Body Ty) (pts : Drafts Ty) (m : Made Ty) :
     Except (BodyPt × Unread) (ReadBody Ty) := do
   let starts := (pts.foldl (init := (([] : List (BodyPt × Nat)), 0)) fun (acc, n) (p, ds) =>
     (acc ++ [(p, n)], n + ds.length)).1
@@ -224,9 +227,13 @@ def ReadBody.returnsAtOnce (b : ReadBody Ty) (pts : List (BodyPt × List (Draft 
   let gone : List BodyPt := out.filterMap fun (p, ds) => if ds.any (·.2) then some (p.1, 4) else none
   (out.filter fun x => !gone.contains x.1).map fun (p, ds) => (p, ds.map (·.1))
 
+/-- What adds nodes between those read from a function: nothing, or the
+launches of its overlap sites (`placeLaunches`, `Launches.lean`). -/
+abbrev Placing (Ty : Type) := SourceFn → Drafts Ty → Except (BodyPt × Unread) (Drafts Ty)
+
 /-- Read the body of a function of the source, or the points of it that have
 no reading. -/
-def readBody (inp : Inputs Ty) (f : SourceFn) : Except (List UnreadPoint) (ReadBody Ty) := do
+def readBody (inp : Inputs Ty) (f : SourceFn) (place : Placing Ty := fun _ ds => .ok ds) : Except (List UnreadPoint) (ReadBody Ty) := do
   let entry : BodyPt := ((entryWith f).1.pos, 0)
   let entry : BodyPt := (entry.1, (entryWith f).1.phase)
   let unread := fun (x : BodyPt × Unread) => ({ fn := f.name, pos := x.1.1, phase := x.1.2, why := x.2 } : UnreadPoint)
@@ -240,10 +247,11 @@ def readBody (inp : Inputs Ty) (f : SourceFn) : Except (List UnreadPoint) (ReadB
   | some p => throw [unread (p, .form "a point outside the body's order")]
   | none => pure ()
   let mut m : Made Ty := {}
-  let mut pts : List (BodyPt × List (Draft Ty)) := []
+  let mut pts : Drafts Ty := []
   for p in order.filter seen.contains do
     m ← (readPoint inp f types p m).mapError fun why => [unread (p, why)]
     pts := pts ++ [(p, m.done)]
+  pts ← (place f pts).mapError fun x => [unread x]
   let kept ← (number f sig pts m).mapError fun x => [unread x]
   (number f sig (kept.returnsAtOnce pts) m).mapError fun x => [unread x]
 
@@ -254,9 +262,9 @@ structure ReadBodies (Ty : Type) where
   parts : List (String × Option (ReadBody Ty))
 
 /-- Read every function a program's signatures hold. -/
-def readBodies (inp : Inputs Ty) : Except (List UnreadPoint) (ReadBodies Ty) :=
+def readBodies (inp : Inputs Ty) (place : Placing Ty := fun _ ds => .ok ds) : Except (List UnreadPoint) (ReadBodies Ty) :=
   let rs := inp.sigs.map fun (name, sig) =>
-    (name, sig, (inp.src.fn? name).map (readBody inp))
+    (name, sig, (inp.src.fn? name).map (readBody inp · place))
   let bad := rs.flatMap fun (_, _, r) => match r with
     | some (.error us) => us
     | _ => []
@@ -267,10 +275,13 @@ def readBodies (inp : Inputs Ty) : Except (List UnreadPoint) (ReadBodies Ty) :=
           parts := rs.map fun (name, _, r) => (name, r.bind (·.toOption)) }
   else .error bad
 
+/-- The first node at a point of a function's body. -/
+def ReadBodies.nodeAt (r : ReadBodies Ty) (fn : String) (p : BodyPt) : Option (Nat × Nat) :=
+  (r.parts.findIdx? (·.1 == fn)).bind fun i =>
+    ((r.parts[i]?).bind (·.2)).bind fun b => (b.points.lookup p).map (i, ·)
+
 /-- The node of a point of the source's own rows. -/
-def ReadBodies.bodyNode (r : ReadBodies Ty) (pt : SourcePt) : Option (Nat × Nat) :=
-  (r.parts.findIdx? (·.1 == pt.fn)).bind fun i =>
-    ((r.parts[i]?).bind (·.2)).bind fun b => (b.points.lookup (pt.pos, pt.phase)).map (i, ·)
+def ReadBodies.bodyNode (r : ReadBodies Ty) (pt : SourcePt) : Option (Nat × Nat) := r.nodeAt pt.fn (pt.pos, pt.phase)
 
 /-! ## Signatures -/
 
