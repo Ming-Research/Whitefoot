@@ -91,7 +91,7 @@ private def seen (src : Source) (sym : SrcCode secondCaseStateSetting) (k : Fact
     | "main", [3], 0 => some ("return", binderName "values" [0])
     | _, _, _ => none
   let st ← stateAt sym secondCaseDerives (SPt.of f.point)
-  let a := arrivalRead secondCaseStateSetting ValidityDigest.ofTrace referentBinding (some k.records) s f k.prev
+  let a := arrivalRead secondCaseStateSetting ValidityDigest.ofTrace referentBinding (some k.records) s.id f k.prev
   let memo := evalAll secondCaseStateSetting (witnessValuation src a f.act f.point (← k.wits.lookup f.act)) st
   let value := contentIn memo (← st.rootVer root)
   guard (sameHeld value (a.store.get? (← a.place root)))
@@ -112,6 +112,13 @@ private def composed (base : Nat) (kept : Bool) : Option (List Seen) := do
   guard (last.problems.isEmpty && last.prev.ended == some (.owned (exitStatusValue 0)))
   return found
 
+private def shown (x : Option (List Seen)) : Option (List (String × List Nat × List Nat)) :=
+  let digits := fun (o : Owned) => (List.range 12).filter fun n => o == u64V n
+  x.map (·.map fun y => (y.place, digits y.now, digits y.measured))
+#eval shown (composed 3 true)
+#eval shown (composed 4 true)
+#eval shown (composed 3 false)
+
 -- In `fill` the measured array stays the one at entry while the loop and the
 -- taken arm change slot zero. After the return, main measures the new version.
 -- Every length read is four, so the length alone tells none of them apart.
@@ -124,7 +131,7 @@ private def path (written atJoin : Nat) : List Seen :=
 -- Without the clause nothing measures main's array.
 #guard composed 3 false == some (path 3 9)
 
-open StateProof in
+open StateProof StateProof.Extend in
 -- Only facts of edges already taken are supplied for the trace up to the cut.
 example {R : Reader} {src : SourceProgram} {x : MeasureHistory R src} {row : List RowEntry} {p : SPt}
     {a : ArrivalAt (R.setting src)} {prior : SValuation → Prop} (steps : MeasureSteps x row)
