@@ -740,7 +740,9 @@ theorem own_base (given : OperandPremises env start received m prior s f K fn rd
       exact ⟨more, row w (ownedAt_get here), offsets⟩
     · rw [direct] at goes
       cases goes
-  have selects := edge1.own_selects h.accepts h.reads h.laws given.fn_ listed cut.walked found direct root at_ver type
+  obtain ⟨_, walked⟩ := cut.walked
+  obtain ⟨_, _, selects⟩ := edge1.own_selects h.accepts h.reads h.laws given.fn_ listed walked found direct root at_ver type
+  have selects : StepsSelected _ _ _ _ _ := ⟨_, selects⟩
   have settled := own_holds given inside counts settles found root edge is taken placed1 used own.1 holds covers offsets
     (by rw [covers.2.1]; exact place) here at_ver type typed
   exact ⟨ver, base, {

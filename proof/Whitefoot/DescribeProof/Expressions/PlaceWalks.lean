@@ -45,7 +45,7 @@ theorem place_run_typed {σ : StateSetting} {src : Source} {prm : RowParams} {sp
       exact no a' ha') (by
       rw [suffix_kids (is s (List.mem_append_right _ List.mem_cons_self)), has_written atoms]
       exact range)
-  have typed := all _ (run_typed fit0 le he kids' within).1
+  have typed := all _ (run_typed fit0 le he kids' (first_within within)).1
   have prod : p.prod = "place" := by rw [whole] <;> rfl
   have prod' : (m.written p).prod = "place" := (written_prod atoms p).trans prod
   have formed : m.written (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [s])) =

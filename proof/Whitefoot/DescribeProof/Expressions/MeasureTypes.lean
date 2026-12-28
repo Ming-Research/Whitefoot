@@ -1,0 +1,252 @@
+import Whitefoot.DescribeProof.Expressions.PlaceCuts
+import Whitefoot.DescribeProof.Expressions.MeasureActs
+
+/-!
+# What the source types of a measure a place ends in (part L8, #2200)
+
+A place that ends in a measure names it by its last step, and its acts read the place of
+the steps before it. `measure_selects` says that the setting has that measure as the row
+reads it, at the type the place's own steps lead to from its root or its reference.
+`length_typed` says that the reading types the borrow of a run whose length is read, one
+taken of another run included.
+-/
+
+namespace Kernel
+namespace DescribeProof
+
+open RootTypes StateProof StateProof.Extend StateProof.Growing StateProof.ValueActs FormsProof
+
+/-- A place that ends in a measure is its base and the step that names the measure. -/
+theorem measured_parts {prm : RowParams} {source : Source} {p b : Tree} {how : MeasureRead}
+    (h : measured? prm source p = some (b, how)) :
+    ∃ e o g, p.kids = b.kids ++ [e] ∧ e.kids = [.leaf o, .leaf g] ∧ prm.measure source e = some how := by
+  unfold measured? at h
+  obtain ⟨⟨base, s⟩, last, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, reads, eq⟩ := Option.map_eq_some_iff.1 h
+  cases eq
+  unfold namedLast? at last
+  split at last
+  · next l hl =>
+    split at last
+    · next u v hk =>
+      cases last
+      obtain ⟨ks, e⟩ := List.getLast?_eq_some_iff.1 hl
+      refine ⟨s, u, v, ?_, hk, reads⟩
+      rw [Tree.kids, e, List.dropLast_concat]
+    · cases last
+  · cases last
+
+/-- The last token of such a place is the measure's name. -/
+theorem last_token {pr : String} {ks : List Tree} {e : Tree} {o g : Tok} (kids : e.kids = [.leaf o, .leaf g]) :
+    (Tree.node pr (ks ++ [e])).tokens.getLast? = some g := by
+  cases e with
+  | leaf t => cases kids
+  | node q l =>
+    have kids : l = [.leaf o, .leaf g] := kids
+    subst kids
+    show (Tree.tokensList (ks ++ [.node q [.leaf o, .leaf g]])).getLast? = _
+    rw [Tree.tokensList_append]
+    show (Tree.tokensList ks ++ [o, g]).getLast? = _
+    rw [List.getLast?_append]
+    rfl
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop}
+  {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos}
+  {written : Tree → Tree}
+
+/-- The setting has the measure the row reads at the type the base's steps lead to. -/
+theorem measure_selects (given : OperandPremises env start received m prior s f K fn rd q written) {ps : List Tree}
+    {b : Tree} {how : MeasureRead} {t : Tok}
+    (measure : measured? (R.params src) (R.source src) (.node "place" ps) = some (b, how))
+    (mem : (q, written (placeExpr (.node "place" ps))) ∈ typedExprs fn)
+    (last : (Tree.node "place" ps).tokens.getLast? = some t) {name : String} {act : Act (R.setting src)} {at_ : PlaceAt}
+    {later : List (Act (R.setting src))} {st : State (R.setting src)} {c : ArrivalAt (R.setting src)}
+    {out : SValuation → Prop} (cut : FoundCut R src m prior s f fn rd q written b at_ (act :: later) st c out)
+    (measuring : at_.measuring name t.text = some act) {ty : (R.setting src).Ty} (type : at_.TypeAt st ty) :
+    MeasureSelects (R.setting src) ty t.text how := by
+  obtain ⟨_, _, prem⟩ := given.premises
+  obtain ⟨tree, top, listed⟩ := given.reads
+  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
+  obtain ⟨e, o, g, split_, kids, reads⟩ := measured_parts measure
+  have split_ : ps = b.kids ++ [e] := split_
+  subst split_
+  have same : g = t := Option.some.inj ((last_token kids).symm.trans last)
+  subst same
+  have typedPlace : (q, written (placeExpr (.node b.prod (b.kids ++ [e])))) ∈ typedExprs fn := by
+    rw [cut.is]
+    exact mem
+  have self_ : [e].map written = [e] := by
+    obtain ⟨mv, _, is, _⟩ := reading_scope prem.reads hf listed
+    have own : mv.written e = e := written_words fun k mem => by
+      rw [kids] at mem
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+      rcases mem with rfl | rfl <;> exact ⟨_, rfl⟩
+    rw [is, List.map_cons, List.map_nil, own]
+  have plain : ([e].take 1).any isReferentStep = false := by
+    have no : isReferentStep e = false := by
+      unfold isReferentStep
+      rw [kids]
+    show (isReferentStep e || false) = false
+    rw [no]
+    rfl
+  obtain ⟨name', fuel, acts, st0, b0, held, found, edge, placed, taken, is⟩ := cut.acts
+  have edge1 := onEdge_after edge taken
+  rw [← is] at edge1
+  have as_ := reached_as found
+  obtain ⟨wf, formed⟩ := edge1.formed prem.accepts prem.reads prem.laws
+  have formed : act.formedIn st = true := by
+    simp only [State.actsFormed, Bool.and_eq_true] at formed
+    exact formed.1
+  cases root : at_.root with
+  | some u =>
+    have type := type.1 u root
+    obtain ⟨ver, at_ver⟩ : ∃ ver, st.rootVer u = some ver := by
+      unfold State.versionType at type
+      cases at_ver : st.rootVer u with
+      | none =>
+        rw [at_ver] at type
+        cases type
+      | some ver => exact ⟨ver, rfl⟩
+    obtain ⟨base, typed⟩ := Writes.version_typed (wellFormed_iff.1 wf) at_ver
+    rw [versionType_at wf at_ver typed] at type
+    cases through : at_.through with
+    | none =>
+      obtain ⟨on, is_, selects⟩ := edge1.own_selects prem.accepts prem.reads prem.laws given.fn_ listed (.inl typedPlace)
+        found through root at_ver typed
+      cases is_ plain
+      rw [self_] at selects
+      exact selects.measure as_ type kids reads
+    | some ref =>
+      cases fuel with
+      | zero =>
+        unfold placeActs at found
+        cases found
+      | succ fuel =>
+      obtain ⟨x, r, steps, kids', scope, ⟨_, _, _, none_, _⟩ | ⟨w, s1, rest, as, rfl, word, walk, _, root', _⟩ |
+        ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, none_, _⟩⟩ := place_cases found
+      · rw [through] at none_
+        cases none_
+      · obtain ⟨rootTy, _, known, _, selects⟩ := edge1.root_selects prem.accepts prem.reads prem.laws given.fn_ listed
+          (.inl typedPlace) kids' scope
+        have held_ := steps_as _ _ _ _ _ walk
+        have first := (reached_held word held_).1
+        have start_ : baseTy (R.setting src) rootTy r true = some base :=
+          (known typedPlace u (root'.symm.trans root) ver at_ver).symm.trans typed
+        rw [first] at selects
+        obtain ⟨on, is_, selects⟩ := selects base start_
+        cases is_ (fun no => by cases no)
+        rw [ite_eq_left rfl, self_] at selects
+        exact selects.measure held_ type kids reads
+      · rw [root] at none_
+        cases none_
+  | none =>
+    obtain ⟨ref, rty, through, refers, leads⟩ := type.2 root
+    rw [pathTy_canonical] at leads
+    obtain ⟨refTy, selects⟩ : ∃ refTy, RefSelects (R.params src) (R.source src) (R.setting src) st ref
+        (reachedSteps (b.kids.drop 1)) [e] at_.path refTy := by
+      have selects := edge.ref_selects prem.accepts prem.reads prem.laws given.fn_ listed (.inl typedPlace) found through
+      rw [self_, ← is] at selects
+      exact selects
+    rw [selects.type, Option.bind_some] at refers
+    rcases selects.one with one | run
+    · exact (one rty refers).measure as_ leads kids reads
+    · -- The measure of an element of a run: a run has no measure read by a path of its own.
+      obtain ⟨_, ts, ty', node, some_, each⟩ := run
+      simp only [PlaceAt.measuring, root, through, Option.map_some, Option.some.injEq] at measuring
+      subst measuring
+      simp only [Act.formedIn, Bool.and_eq_true] at formed
+      obtain ⟨_, reads_⟩ := Option.isSome_iff_exists.1 formed.1.2
+      have starts := run_offset (wellFormed_iff.1 wf) node some_ each reads_
+      cases path : at_.path with
+      | nil =>
+        rw [path] at starts
+        cases starts
+      | cons step tail =>
+        rw [path] at starts leads as_
+        cases step with
+        | field _ => cases starts
+        | payload _ _ => cases starts
+        | index i =>
+          rw [pathTy_cons] at leads
+          obtain ⟨el, element, leads⟩ := Option.bind_eq_some_iff.1 leads
+          have element : (R.setting src).element rty = some el := by simpa [pathTy] using element
+          obtain ⟨_, rest, steps, _⟩ := steps_indexed as_
+          have next := selects.element rty el i tail refers element path
+          rw [steps] at next as_
+          exact StepsSelectedOn.measure next as_.2 leads kids reads
+
+/-- The reading types the borrow of a run whose length a typed place reads. -/
+theorem length_typed (given : OperandPremises env start received m prior s f K fn rd q written) {ps : List Tree}
+    {b : Tree} {how : MeasureRead}
+    (measure : measured? (R.params src) (R.source src) (.node "place" ps) = some (b, how))
+    (mem : (q, written (placeExpr (.node "place" ps))) ∈ typedExprs fn) {run : RunBorrow} (borrow : runBorrow? b = some run)
+    {name : String} {fuel : Nat} {e : Tree} {acts : List (Act (R.setting src))} {made : RunSource}
+    (ran : runActs rd name fuel run e = some (acts, made)) : (q, written (borrowOf b)) ∈ typedExprs fn := by
+  obtain ⟨_, _, prem⟩ := given.premises
+  obtain ⟨tree, top, listed⟩ := given.reads
+  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
+  obtain ⟨mv, held_, back, _, _⟩ := reading_written prem.reads hf listed
+  obtain ⟨bs, last, rfl, split_⟩ := measured_base measure
+  subst split_
+  obtain ⟨ends, _, base, _⟩ := run_borrow_parts borrow
+  obtain ⟨front, whole⟩ := List.getLast?_eq_some_iff.1 ends
+  have whole : bs = front ++ [run.step] := whole
+  subst whole
+  -- The run's base starts with a binding, as its acts say.
+  obtain ⟨x, steps, rfl⟩ : ∃ x steps, front = .node "pbase" [.leaf x] :: steps := by
+    cases fuel with
+    | zero =>
+      unfold runActs at ran
+      cases ran
+    | succ fuel =>
+    obtain ⟨_, _, _, _, _, _, _, _, parts, _⟩ := run_cases ran
+    have found := parts.base
+    cases fuel with
+    | zero =>
+      unfold placeActs at found
+      cases found
+    | succ fuel =>
+    obtain ⟨x, _, steps, kids, _⟩ := place_cases found
+    rw [base] at kids
+    have kids : (front ++ [run.step]).dropLast = .node "pbase" [.leaf x] :: steps := kids
+    rw [List.dropLast_concat] at kids
+    exact ⟨x, steps, kids⟩
+  have ranged : hasNode run.step.kids "range_tail" = true := by
+    obtain ⟨_, _, _, _, step, tail⟩ := run_step borrow
+    unfold hasNode
+    rw [step]
+    exact List.any_eq_true.2 ⟨_, List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_of_find?_eq_some tail)), rfl⟩
+  have source : mv.written (placeExpr (.node "place" (.node "pbase" [.leaf x] :: steps ++ [run.step] ++ [last]))) =
+      placeExpr (mv.written (.node "place" (.node "pbase" [.leaf x] :: steps ++ [run.step] ++ [last]))) :=
+    (written_expr (.node "atom" [.node "place" (.node "pbase" [.leaf x] :: steps ++ [run.step] ++ [last])])).trans
+      (congrArg atomExpr (written_single _))
+  rw [back, source] at mem
+  have fit : Each Fit (mv.written (.node "place" (.node "pbase" [.leaf x] :: steps ++ [run.step] ++ [last]))) :=
+    ((typed_fit prem.reads hf _ mem).kid
+      (k := .node "atom" [mv.written (.node "place" (.node "pbase" [.leaf x] :: steps ++ [run.step] ++ [last]))])
+      List.mem_cons_self).kid List.mem_cons_self
+  obtain ⟨_, suffix, shape, _⟩ := place_shape (x := x) (steps := steps ++ [run.step] ++ [last]) held_ fit rfl
+  obtain ⟨s0, fit0, le, he, all⟩ := typed_root prem.reads hf _ mem
+  have within : mv.written (.node "place" (.node "pbase" [.leaf x] :: steps ++ [run.step])) ∈
+      runsWithin (mv.written (.node "place" (.node "pbase" [.leaf x] :: steps ++ [run.step] ++ [last]))) := by
+    rw [written_node (p := "place") (by decide) (by decide), written_node (p := "place") (by decide) (by decide)]
+    refine mem_runsWithin.2 ⟨(Tree.node "pbase" [.leaf x] :: steps).length, ?_, ?_, ?_⟩
+    · show _ < (List.map mv.written _).length
+      rw [List.length_map, List.length_append, List.length_append]
+      simp only [List.length_cons, List.length_nil]
+      omega
+    · show ((List.map mv.written ((Tree.node "pbase" [.leaf x] :: steps) ++ [run.step] ++ [last]))[(Tree.node "pbase" [.leaf x] :: steps).length]?).any _ = true
+      rw [List.getElem?_map, List.append_assoc, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
+      show hasNode (mv.written run.step).kids "range_tail" = true
+      rw [suffix_kids (suffix run.step (List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self))),
+        has_written held_]
+      exact ranged
+    · show Tree.node "place" _ = .node "place" ((List.map mv.written _).take _)
+      rw [← List.map_take, List.take_left' (by simp)]
+  rw [back, written_borrow]
+  exact all _ (run_typed fit0 le he (x := x) (steps := (steps ++ [run.step] ++ [last]).map mv.written)
+    (by rw [shape] <;> rfl) within).1
+
+end DescribeProof
+end Kernel

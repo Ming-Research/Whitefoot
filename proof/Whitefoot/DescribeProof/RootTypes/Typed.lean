@@ -301,7 +301,7 @@ theorem run_refers (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) 
     (borrow : sp.exprTy f q (borrowOf (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s])))) = some ty) :
     (σ.referent ty).isSome = true := by
   obtain ⟨_, fit, le, he, all⟩ := typed_root reads hf _ typed
-  obtain ⟨t1, _⟩ := run_typed fit le he hk (run_within hk no range)
+  obtain ⟨t1, _⟩ := run_typed fit le he hk (first_within (run_within hk no range))
   obtain ⟨_, _, h1, _⟩ := reads.types.runs f hf _ (all _ t1) run ty forms borrow
   rw [h1]
   rfl
@@ -325,7 +325,7 @@ theorem run_steps (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
     rw [hk]
     exact List.mem_cons_of_mem _ (List.mem_append_right _ List.mem_cons_self))).self
   obtain ⟨_, notRef⟩ := range_many fs range
-  obtain ⟨t1, t2⟩ := run_typed fit le he hk within
+  obtain ⟨t1, t2⟩ := run_typed fit le he hk (first_within within)
   have borrowed := all _ t1
   have based := all _ (t2 run forms)
   have base : run.base = .node p.prod (.node "pbase" [.leaf x] :: above) := by

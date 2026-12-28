@@ -92,10 +92,11 @@ theorem ref_base (given : OperandPremises env start received m prior s f K fn rd
   have offsets := reached.offsets
   obtain ⟨name, fuel, acts, st0, b, held, found, edge, placed, taken, is⟩ := cut.acts
   have wf := (thr.stands.edge.formed prem.accepts prem.reads prem.laws).1
+  obtain ⟨next, onward⟩ := cut.walked
   obtain ⟨refTy, selects⟩ : ∃ refTy, RefSelects (R.params src) (R.source src) (R.setting src) T ref
-      (reachedSteps (p.kids.drop 1)) at_.path refTy := by
+      (reachedSteps (p.kids.drop 1)) (next.map written) at_.path refTy := by
     rw [is]
-    exact edge.ref_selects prem.accepts prem.reads prem.laws given.fn_ listed cut.walked found goes
+    exact edge.ref_selects prem.accepts prem.reads prem.laws given.fn_ listed onward found goes
   have type := selects.type
   obtain ⟨ty, refers⟩ : ∃ ty, (R.setting src).referent refTy = some ty := by
     rcases selects.refers with empty | some_
@@ -147,7 +148,7 @@ theorem ref_base (given : OperandPremises env start received m prior s f K fn rd
         ⟨p0, List.mem_singleton_self _, owned_root here⟩
       have single : StepsSelected (R.params src) (R.source src) (R.setting src) ty (reachedSteps (p.kids.drop 1)) := by
         rcases selects.one with one | run
-        · exact one ty refers
+        · exact ⟨_, one ty refers⟩
         · exact (run_holds_run wf run (through_known given P thr holds covers content type refers still).selected).elim
       obtain ⟨_, more, _, _, row, _⟩ := says
       refine ⟨still, single.leads prem.laws measured counts.slotted typed (row w (ownedAt_get here)) settled,
@@ -175,7 +176,7 @@ theorem ref_base (given : OperandPremises env start received m prior s f K fn rd
           show selectedPlace _ _ _ _ _ (.index (T.canon i) :: front.canonical T.canon) = _
           refine selected_element index low element at_e ?_
           exact selected_of_walk (ks := ks) here ((walk_renamed front w el).trans walk)
-      have after := selects.element ty el i tail refers element path
+      have after : StepsSelected _ _ _ _ _ := ⟨_, selects.element ty el i tail refers element path⟩
       obtain ⟨_, more, _, _, row, _⟩ := says
       have leads : (pathTy (R.setting src) el tail).isSome = true := by
         rw [split_] at after

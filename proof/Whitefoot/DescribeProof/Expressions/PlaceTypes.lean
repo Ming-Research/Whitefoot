@@ -190,6 +190,79 @@ theorem step_no_referent {k : Tree} {step : SStep} (as_ : StepAs k step) : isRef
   · next t one => exact absurd one (no t)
   · rfl
 
+/-- The steps of a place reached with no reference are the ones below it. -/
+theorem reached_own {steps : List Tree} {path : SPath} (as_ : StepsAs steps path) :
+    (steps.take 1).any isReferentStep = false ∧ reachedSteps steps = steps := by
+  have first : (steps.take 1).any isReferentStep = false := by
+    cases steps with
+    | nil => rfl
+    | cons k rest =>
+      cases path with
+      | nil => exact False.elim as_
+      | cons step tail =>
+        show (isReferentStep k || false) = false
+        rw [Bool.or_false, step_no_referent as_.1]
+  have plain : ∀ k ∈ steps, hasNode k.kids "range_tail" = false := fun k mem => by
+    have none_ := (StepsAs.wildPath as_).2.2
+    rw [List.any_eq_false] at none_
+    simpa using none_ k mem
+  refine ⟨first, ?_⟩
+  rw [reached_plain plain]
+  cases steps with
+  | nil => rfl
+  | cons k rest =>
+    have first : (isReferentStep k || false) = false := first
+    rw [Bool.or_false] at first
+    show (if isReferentStep k = true then rest else k :: rest) = k :: rest
+    rw [first]
+    rfl
+
+/-- The steps after a referent step are the ones below what a binding refers to. -/
+theorem reached_held {s : Tree} {t : Tok} {rest : List Tree} {path : SPath} (word : s.kids = [.leaf t])
+    (as_ : StepsAs rest path) :
+    ((s :: rest).take 1).any isReferentStep = true ∧ reachedSteps (s :: rest) = rest := by
+  have referent : isReferentStep s = true := by
+    unfold isReferentStep
+    rw [word]
+  have plain : ∀ k ∈ s :: rest, hasNode k.kids "range_tail" = false := fun k mem => by
+    rcases List.mem_cons.1 mem with rfl | mem
+    · rw [word]
+      rfl
+    · have none_ := (StepsAs.wildPath as_).2.2
+      rw [List.any_eq_false] at none_
+      simpa using none_ k mem
+  refine ⟨?_, ?_⟩
+  · show (isReferentStep s || false) = true
+    rw [referent]
+    rfl
+  · rw [reached_plain plain]
+    show (if isReferentStep s = true then rest else s :: rest) = rest
+    rw [ite_eq_left referent]
+
+/-- The steps the acts of a place write are those it is reached by. -/
+theorem reached_as {σ : StateSetting} {rd : ActReads σ} {name : String} {fuel : Nat} {p : Tree} {acts : List (Act σ)}
+    {at_ : PlaceAt} (gives : placeActs rd name fuel p = some (acts, at_)) :
+    StepsAs (reachedSteps (p.kids.drop 1)) at_.path := by
+  cases fuel with
+  | zero =>
+    unfold placeActs at gives
+    cases gives
+  | succ fuel =>
+    obtain ⟨x, r, steps, kids, _, ⟨_, walk, _⟩ | ⟨t, s1, rest, as, rfl, word, walk, _⟩ |
+      ⟨above, s1, rest, run, as, made, bs, rfl, each, range, _, _, walk, _⟩⟩ := place_cases gives
+    all_goals
+      have as_ := steps_as _ _ _ _ _ walk
+      rw [kids]
+    · show StepsAs (reachedSteps steps) _
+      rw [(reached_own as_).2]
+      exact as_
+    · show StepsAs (reachedSteps (s1 :: rest)) _
+      rw [(reached_held word as_).2]
+      exact as_
+    · show StepsAs (reachedSteps (above ++ s1 :: rest)) _
+      rw [reached_ranged each range]
+      exact as_
+
 /-- The steps of a place that the source writes nowhere select no part. -/
 theorem bare_steps {p : Tree} {x : Tok} {steps more : List Tree} (kids : p.kids = .node "pbase" [.leaf x] :: steps)
     (bare : barePlace (.node p.prod (p.kids ++ more)) = true) :
@@ -214,31 +287,99 @@ theorem bare_steps {p : Tree} {x : Tok} {steps more : List Tree} (kids : p.kids 
         rw [first]
         rfl
 
+/-- A walk knows the referent of a binding from the source, at the statement's own
+position; a guard knows an atomic statement's binding to refer to its state. -/
+theorem reading_referent {σ : StateSetting} {source : Source} {prm : RowParams} {sp : SourceStateParams σ}
+    {fn : SourceFn} {pt : SourcePt} {tree : Tree} {rd : ActReads σ} {fuel : Nat} {q : SPos} {written : Tree → Tree}
+    (listed : (tree, rd, fuel, q, written) ∈ rowReads prm sp source fn pt) {r u : String} (known : rd.referent r = some u) :
+    u = referentName r ∨ referentAt fn pt.pos r = some u := by
+  unfold rowReads at listed
+  split at listed
+  · cases listed
+  · dsimp only at listed
+    rcases List.mem_cons.1 listed with is | listed
+    · cases is
+      exact .inr known
+    · rcases List.mem_append.1 listed with listed | listed
+      · obtain ⟨mv, _, is⟩ := List.mem_map.1 listed
+        cases is
+        exact .inr known
+      · split at listed
+        · cases List.mem_singleton.1 listed
+          unfold guardReadsAt at known
+          dsimp only at known
+          split at known
+          · exact .inl (Option.some.inj known).symm
+          · exact .inr known
+        · cases listed
+
+/-- A step that selects a referent selects no part. -/
+theorem referent_selects {σ : StateSetting} {prm : RowParams} {source : Source} {ty : σ.Ty} {k : Tree}
+    (first : isReferentStep k = true) : StepsSelect prm source σ ty [k] := by
+  obtain ⟨t, one⟩ : ∃ t, k.kids = [.leaf t] := by
+    unfold isReferentStep at first
+    split at first
+    · next t one => exact ⟨t, one⟩
+    · cases first
+  have unpaged : pageStep σ ty k = false := by
+    unfold pageStep wildStep
+    rw [one]
+    dsimp only
+    split <;> rfl
+  rw [stepsSelect_cons unpaged]
+  refine ⟨?_, fun range => ?_, fun _ no => absurd rfl no⟩
+  · unfold StepSelects
+    rw [one]
+    trivial
+  · rw [one] at range
+    cases range
+
 /-- On an edge, the binding a walked place starts from has a type, which its root's
 version has, and the setting takes the place's steps from that type, or from that of its
-referent, as the rows do. -/
+referent, as the rows do. The steps `more` the source writes after the place's follow, unless
+the first of all is among them and goes to the binding's referent. A root the walk knows to be
+the binding's referent has the referent's type. -/
 theorem _root_.Kernel.OnEdge.root_selects (accepts : R.Accepts src) (reads : R.Reads src)
     (laws : StateLaws (R.setting src)) (found : (R.source src).fn? f.point.fn = some fn)
     (edge : OnEdge R src m prior s f acts st a held) {tree : Tree} {rd : ActReads (R.setting src)} {fuel : Nat}
     {q : SPos} {written : Tree → Tree}
     (listed : (tree, rd, fuel, q, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
-    {p : Tree} {x : Tok} {steps : List Tree} {r : String}
-    (on : WalkedOn fn q written p) (kids : p.kids = .node "pbase" [.leaf x] :: steps)
+    {p : Tree} {x : Tok} {steps more : List Tree} {r : String}
+    (on : Walked fn q written (.node p.prod (p.kids ++ more))) (kids : p.kids = .node "pbase" [.leaf x] :: steps)
     (scope : List.lookup x.text rd.names = some r) :
     ∃ rootTy : String → Option (R.setting src).Ty, (∀ ver, st.rootVer r = some ver → st.tyOf ver = rootTy r) ∧
+      ((q, written (placeExpr (.node p.prod (p.kids ++ more)))) ∈ typedExprs fn → ∀ u, rd.referent r = some u →
+        ∀ ver, st.rootVer u = some ver → st.tyOf ver = baseTy (R.setting src) rootTy r true) ∧
       ((if (steps.take 1).any isReferentStep = true then steps.drop 1 else steps) = [] ∨
         (baseTy (R.setting src) rootTy r ((steps.take 1).any isReferentStep)).isSome = true) ∧
       ∀ t, baseTy (R.setting src) rootTy r ((steps.take 1).any isReferentStep) = some t →
-        StepsSelected (R.params src) (R.source src) (R.setting src) t
-          (if (steps.take 1).any isReferentStep = true then steps.drop 1 else steps) := by
+        ∃ on, ((steps = [] → (more.take 1).any isReferentStep = false) → on = more.map written) ∧
+          StepsSelectedOn (R.params src) (R.source src) (R.setting src) t
+            (if (steps.take 1).any isReferentStep = true then steps.drop 1 else steps) on := by
   have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some found
-  obtain ⟨more, typed | bare⟩ := on
+  rcases Classical.em ((q, written (placeExpr (.node p.prod (p.kids ++ more)))) ∈ typedExprs fn) with typed | untyped
   case inr =>
-    refine ⟨fun _ => (st.rootVer r).bind st.tyOf, fun ver at_ => by rw [at_, Option.bind_some], .inl (bare_steps kids bare),
-      fun t _ => ?_⟩
-    rw [bare_steps kids bare]
-    exact .nil
+    have bare := on.resolve_left untyped
+    refine ⟨fun _ => (st.rootVer r).bind st.tyOf, fun ver at_ => by rw [at_, Option.bind_some],
+      fun typed => absurd typed untyped, .inl (bare_steps kids bare), fun t _ => ⟨[], fun plain => ?_, ?_⟩⟩
+    · unfold barePlace at bare
+      rw [kids] at bare
+      cases more with
+      | nil => rfl
+      | cons k more =>
+        cases steps with
+        | cons _ rest => cases rest <;> cases (show false = true from bare)
+        | nil =>
+          cases more with
+          | cons _ _ => cases (show false = true from bare)
+          | nil =>
+            have first : isReferentStep k = true := bare
+            have no : (isReferentStep k || false) = false := plain rfl
+            rw [first] at no
+            cases no
+    · rw [bare_steps kids bare]
+      exact .nil
   case inl =>
     obtain ⟨mv, atoms, rfl, namesBound, cells⟩ := reading_scope reads hf listed
     have whole : (Tree.node p.prod (p.kids ++ more)).kids = .node "pbase" [.leaf x] :: (steps ++ more) := by
@@ -268,13 +409,16 @@ theorem _root_.Kernel.OnEdge.root_selects (accepts : R.Accepts src) (reads : R.R
           ∀ step, StepAs k step → StepAs (mv.written k) step := fun k mem =>
       ⟨fun _ _ _ _ row => row.written atoms (cells k (List.mem_append_left _ mem)) (own k mem),
         fun _ as_ => as_.written atoms (own k mem)⟩
-    refine ⟨rootTy, fun ver at_ => ?_, ?_, fun t base => ?_⟩
-    · obtain ⟨st0, _, before, after, _, transfer, rfl, _⟩ := edge
+    have roots : ∃ phase, RootsTyped (R.params src) (R.stateParams src) (R.source src) fn rootTy f.point.pos phase st := by
+      obtain ⟨st0, _, before, after, _, transfer, rfl, _⟩ := edge
       have named : (SPt.of f.point).fn = fn.name :=
         (eq_of_beq (by have is := List.find?_some found; exact is)).symm
       obtain ⟨wf, wanted⟩ := (coded R src accepts reads laws hf).along _ st0 _ before (acts ++ after) transfer named
         (List.append_assoc _ _ _)
-      exact (roots_typed reads hf map.toMapGiven wf wanted).bindings r bound ver at_
+      exact ⟨_, roots_typed reads hf map.toMapGiven wf wanted⟩
+    obtain ⟨_, roots⟩ := roots
+    refine ⟨rootTy, fun ver at_ => roots.bindings r bound ver at_, fun _ u known ver at_ =>
+      roots.referents r bound u (reading_referent listed known) ver at_, ?_, fun t base => ?_⟩
     · cases steps with
       | nil => exact .inl rfl
       | cons k rest =>
@@ -286,7 +430,29 @@ theorem _root_.Kernel.OnEdge.root_selects (accepts : R.Accepts src) (reads : R.R
         obtain ⟨t', base', _⟩ := selects
         exact .inr (by rw [base'] <;> rfl)
     · cases steps with
-      | nil => exact .nil
+      | nil =>
+        have base : baseTy (R.setting src) rootTy r false = some t := base
+        show ∃ on, _ ∧ StepsSelectedOn _ _ _ t [] on
+        cases more with
+        | nil => exact ⟨[], fun _ => rfl, .nil⟩
+        | cons k more =>
+          have first : (((([] : List Tree) ++ k :: more).map mv.written).take 1).any isReferentStep = isReferentStep k := by
+            show (isReferentStep (mv.written k) || false) = _
+            rw [referent_written atoms (suffix k (List.mem_append_right _ List.mem_cons_self)), Bool.or_false]
+          rw [first] at selects
+          cases referent : isReferentStep k with
+          | true =>
+            refine ⟨[], fun plain => ?_, .nil⟩
+            have no : (isReferentStep k || false) = false := plain rfl
+            rw [referent] at no
+            cases no
+          | false =>
+            rw [referent] at selects
+            obtain ⟨t', base', selects⟩ := selects
+            rw [base] at base'
+            cases base'
+            rw [ite_eq_right (by decide)] at selects
+            exact ⟨_, fun _ => rfl, id, fun _ mem => (by cases mem), selects⟩
       | cons k rest =>
         have first : (((k :: rest) ++ more).map mv.written |>.take 1).any isReferentStep =
             ((k :: rest).take 1).any isReferentStep := by
@@ -299,13 +465,13 @@ theorem _root_.Kernel.OnEdge.root_selects (accepts : R.Accepts src) (reads : R.R
         split at selects
         · next is =>
           rw [ite_eq_left is]
-          refine ⟨mv.written, fun k' mem => same k' (List.mem_cons_of_mem _ mem), more.map mv.written, ?_⟩
+          refine ⟨more.map mv.written, fun _ => rfl, mv.written, fun k' mem => same k' (List.mem_cons_of_mem _ mem), ?_⟩
           show StepsSelect _ _ _ _ (rest.map mv.written ++ more.map mv.written)
           rw [← List.map_append]
           exact selects
         · next is =>
           rw [ite_eq_right is]
-          refine ⟨mv.written, same, more.map mv.written, ?_⟩
+          refine ⟨more.map mv.written, fun _ => rfl, mv.written, same, ?_⟩
           rw [← List.map_append]
           exact selects
 
@@ -317,12 +483,13 @@ theorem _root_.Kernel.OnEdge.own_selects (accepts : R.Accepts src) (reads : R.Re
     {q : SPos} {written : Tree → Tree}
     (listed : (tree, rd, fuel, q, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
-    {p : Tree} (on : WalkedOn fn q written p)
+    {p : Tree} {more : List Tree} (on : Walked fn q written (.node p.prod (p.kids ++ more)))
     {name : String} {fuel' : Nat} {as : List (Act (R.setting src))} {at_ : PlaceAt}
     (gives : placeActs rd name fuel' p = some (as, at_)) (direct : at_.through = none) {r : String}
     (root : at_.root = some r) {ver : String} (at_ver : st.rootVer r = some ver) {base : (R.setting src).Ty}
     (type : st.tyOf ver = some base) :
-    StepsSelected (R.params src) (R.source src) (R.setting src) base (reachedSteps (p.kids.drop 1)) := by
+    ∃ on, ((more.take 1).any isReferentStep = false → on = more.map written) ∧
+      StepsSelectedOn (R.params src) (R.source src) (R.setting src) base (reachedSteps (p.kids.drop 1)) on := by
   cases fuel' with
   | zero =>
     unfold placeActs at gives
@@ -332,43 +499,19 @@ theorem _root_.Kernel.OnEdge.own_selects (accepts : R.Accepts src) (reads : R.Re
       ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, goes, _⟩⟩ := place_cases gives
     · rw [root] at root'
       cases root'
-      obtain ⟨rootTy, same, _, selects⟩ := edge.root_selects accepts reads laws found listed on kids scope
+      obtain ⟨rootTy, same, _, _, selects⟩ := edge.root_selects accepts reads laws found listed on kids scope
       have as_ := steps_as _ _ _ _ _ walk
-      have ranged : ∀ k ∈ steps, hasNode k.kids "range_tail" = false := fun k mem => by
-        have none_ := (StepsAs.wildPath as_).2.2
-        rw [List.any_eq_false] at none_
-        simpa using none_ k mem
-      have first : (steps.take 1).any isReferentStep = false := by
-        cases steps with
-        | nil => rfl
-        | cons k rest =>
-          cases path : at_.path with
-          | nil =>
-            rw [path] at as_
-            exact False.elim as_
-          | cons step tail =>
-            rw [path] at as_
-            show (isReferentStep k || false) = false
-            rw [Bool.or_false, step_no_referent as_.1]
+      obtain ⟨first, steps_⟩ := reached_own as_
       have below : reachedSteps (p.kids.drop 1) = steps := by
         rw [kids]
-        show reachedSteps steps = steps
-        rw [reached_plain ranged]
-        cases steps with
-        | nil => rfl
-        | cons k rest =>
-          have first : (isReferentStep k || false) = false := first
-          rw [Bool.or_false] at first
-          show (if isReferentStep k = true then rest else k :: rest) = k :: rest
-          rw [first]
-          rfl
-      have selects := selects base (by
+        exact steps_
+      obtain ⟨on, is, selects⟩ := selects base (by
         rw [first]
         show rootTy r = some base
         rw [← same ver at_ver, type])
       rw [first, ite_eq_right (by decide)] at selects
       rw [below]
-      exact selects
+      exact ⟨on, fun plain => is fun _ => plain, selects⟩
     · rw [direct] at goes
       cases goes
     · rw [direct] at goes
@@ -377,14 +520,15 @@ theorem _root_.Kernel.OnEdge.own_selects (accepts : R.Accepts src) (reads : R.Re
 /-- What acceptance and the source give of the type of a reference the acts of a place go
 through: the reference refers to values of a type, unless the place is all it refers to and
 the source types it nowhere, and the setting takes the place's steps as the rows do, from
-that type where the reference is a binding's, and after a subscript from an element. -/
+that type where the reference is a binding's, and after a subscript from an element. The
+steps `on` are those the source writes after the place's. -/
 structure RefSelects (prm : RowParams) (source : Source) (σ : StateSetting) (st : State σ) (ref : String)
-    (steps : List Tree) (path : SPath) (refTy : σ.Ty) : Prop where
+    (steps on : List Tree) (path : SPath) (refTy : σ.Ty) : Prop where
   type : st.tyOf (st.canon ref) = some refTy
   refers : path = [] ∨ (σ.referent refTy).isSome = true
-  one : (∀ ty, σ.referent refTy = some ty → StepsSelected prm source σ ty steps) ∨ HasRun st ref refTy
+  one : (∀ ty, σ.referent refTy = some ty → StepsSelectedOn prm source σ ty steps on) ∨ HasRun st ref refTy
   element : ∀ ty el i tail, σ.referent refTy = some ty → σ.element ty = some el → path = .index i :: tail →
-    StepsSelected prm source σ el (steps.drop 1)
+    StepsSelectedOn prm source σ el (steps.drop 1) on
 
 /-- The first step of a path that starts with a subscript. -/
 theorem steps_indexed {steps : List Tree} {i : String} {tail : SPath} (as_ : StepsAs steps (.index i :: tail)) :
@@ -399,12 +543,12 @@ theorem _root_.Kernel.OnEdge.ref_selects (accepts : R.Accepts src) (reads : R.Re
     {q : SPos} {written : Tree → Tree}
     (listed : (tree, rd, fuel, q, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
-    {p : Tree} (on : WalkedOn fn q written p)
+    {p : Tree} {more : List Tree} (on : Walked fn q written (.node p.prod (p.kids ++ more)))
     {name : String} {fuel' : Nat} {at_ : PlaceAt}
     (gives : placeActs rd name fuel' p = some (acts, at_)) {later : List (Act (R.setting src))}
     (edge : OnEdge R src m prior s f (acts ++ later) st a held) {ref : String} (goes : at_.through = some ref) :
     ∃ refTy, RefSelects (R.params src) (R.source src) (R.setting src) (st.applyAll acts) ref
-      (reachedSteps (p.kids.drop 1)) at_.path refTy := by
+      (reachedSteps (p.kids.drop 1)) (more.map written) at_.path refTy := by
   have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some found
   obtain ⟨wf, formed⟩ := edge.next.formed accepts reads laws
   have wf := wellFormed_iff.1 wf
@@ -427,41 +571,26 @@ theorem _root_.Kernel.OnEdge.ref_selects (accepts : R.Accepts src) (reads : R.Re
       cases here
       have val : valueTy (st.applyAll (.read (name ++ " reference") r [] :: as)) (name ++ " reference") = some t0 :=
         (keeps_acts laws (perform_wf laws wf started.1) started.2).value val
-      obtain ⟨rootTy, same, some_, selects⟩ := edge.root_selects accepts reads laws found listed on kids scope
+      obtain ⟨rootTy, same, _, some_, selects⟩ := edge.root_selects accepts reads laws found listed on kids scope
       have root : rootTy r = some t0 := by
         unfold State.rootTyOf at rooted
         obtain ⟨ver, at_ver, type⟩ := Option.bind_eq_some_iff.1 rooted
         rw [← same ver at_ver]
         exact type
-      have referent : isReferentStep s1 = true := by
-        unfold isReferentStep
-        rw [word]
-      have first : ((s1 :: rest).take 1).any isReferentStep = true := by
-        show (isReferentStep s1 || false) = true
-        rw [referent]
-        rfl
       have as_ := steps_as _ _ _ _ _ walk
-      have ranged : ∀ k ∈ s1 :: rest, hasNode k.kids "range_tail" = false := fun k mem => by
-        rcases List.mem_cons.1 mem with rfl | mem
-        · rw [word]
-          rfl
-        · have none_ := (StepsAs.wildPath as_).2.2
-          rw [List.any_eq_false] at none_
-          simpa using none_ k mem
+      obtain ⟨first, steps_⟩ := reached_held word as_
       have below : reachedSteps (p.kids.drop 1) = rest := by
         rw [kids]
-        show reachedSteps (s1 :: rest) = rest
-        rw [reached_plain ranged]
-        show (if isReferentStep s1 = true then rest else s1 :: rest) = rest
-        rw [ite_eq_left referent]
+        exact steps_
       rw [first] at some_ selects
       have base : baseTy (R.setting src) rootTy r true = (R.setting src).referent t0 := by
         show (rootTy r).bind _ = _
         rw [root, Option.bind_some]
       rw [base] at some_
       have one : ∀ ty, (R.setting src).referent t0 = some ty →
-          StepsSelected (R.params src) (R.source src) (R.setting src) ty rest := fun ty refers => by
-        have selects := selects ty (base.trans refers)
+          StepsSelectedOn (R.params src) (R.source src) (R.setting src) ty rest (more.map written) := fun ty refers => by
+        obtain ⟨on, is, selects⟩ := selects ty (base.trans refers)
+        cases is (fun no => by cases no)
         rw [ite_eq_left rfl] at selects
         exact selects
       rw [below]
@@ -491,7 +620,7 @@ theorem _root_.Kernel.OnEdge.ref_selects (accepts : R.Accepts src) (reads : R.Re
       have as_ := steps_as _ _ _ _ _ walk
       rw [below]
       -- A place a statement walks without the source typing it has no range step.
-      obtain ⟨more, typed | bare⟩ := on
+      rcases on with typed | bare
       case inr =>
         exfalso
         unfold barePlace at bare
@@ -593,8 +722,7 @@ theorem _root_.Kernel.OnEdge.ref_selects (accepts : R.Accepts src) (reads : R.Re
         cases element'
         subst split_
         exact ⟨mv.written, fun k' mem => ⟨fun _ _ _ _ row => row.written atoms (cells k' (List.mem_cons_of_mem _ mem))
-            (isRest k' (List.mem_cons_of_mem _ mem)), fun _ as' => as'.written atoms (isRest k' (List.mem_cons_of_mem _ mem))⟩,
-          more.map mv.written, selects⟩
+            (isRest k' (List.mem_cons_of_mem _ mem)), fun _ as' => as'.written atoms (isRest k' (List.mem_cons_of_mem _ mem))⟩, selects⟩
 
 end DescribeProof
 end Kernel

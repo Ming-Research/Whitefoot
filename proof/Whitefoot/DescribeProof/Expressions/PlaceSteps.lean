@@ -380,26 +380,31 @@ theorem RowLeads.mapped {g : Tree → Tree} : ∀ (steps : List Tree) {w : Owned
       RowLeads.mapped rest (fun x hx => same x (List.mem_cons_of_mem _ hx)) (row c there)⟩
 
 /-- The setting takes, from a base of the type `ty`, each step the row takes of `steps`
-as the row does. The source may write the steps otherwise, over the atoms a part move
-holds, and may go on by further ones, as a place does whose last step is a measure. -/
-def StepsSelected (prm : RowParams) (src : Source) (σ : StateSetting) (ty : σ.Ty) (steps : List Tree) : Prop :=
+as the row does, and goes on by the steps `on`. The source may write the steps otherwise,
+over the atoms a part move holds. -/
+def StepsSelectedOn (prm : RowParams) (src : Source) (σ : StateSetting) (ty : σ.Ty) (steps on : List Tree) : Prop :=
   ∃ g : Tree → Tree, (∀ s ∈ steps,
       (∀ idx w step p, TakesPart prm src idx w s step p → TakesPart prm src idx w (g s) step p) ∧
         ∀ step, DescribeProof.RootTypes.StepAs s step → DescribeProof.RootTypes.StepAs (g s) step) ∧
-    ∃ on, StepsSelect prm src σ ty (steps.map g ++ on)
+    StepsSelect prm src σ ty (steps.map g ++ on)
 
-theorem StepsSelected.nil {ty : σ.Ty} : StepsSelected prm src σ ty [] :=
-  ⟨id, fun _ mem => (by cases mem), [], by
+/-- The same where the source may go on by further steps, as a place does whose last step
+is a measure. -/
+def StepsSelected (prm : RowParams) (src : Source) (σ : StateSetting) (ty : σ.Ty) (steps : List Tree) : Prop :=
+  ∃ on, StepsSelectedOn prm src σ ty steps on
+
+theorem StepsSelectedOn.nil {ty : σ.Ty} : StepsSelectedOn prm src σ ty [] [] :=
+  ⟨id, fun _ mem => (by cases mem), by
     show StepsSelect prm src σ ty []
     rw [StepsSelect]
     trivial⟩
 
 /-- After a subscript, the setting takes the steps from an element. -/
-theorem StepsSelected.tail {s : Tree} {rest : List Tree} {ty el : σ.Ty} {i : String}
-    (selects : StepsSelected prm src σ ty (s :: rest)) (as_ : DescribeProof.RootTypes.StepAs s (.index i))
-    (element : σ.element ty = some el) : StepsSelected prm src σ el rest := by
-  obtain ⟨g, same, on, selects⟩ := selects
-  refine ⟨g, fun x mem => same x (List.mem_cons_of_mem _ mem), on, ?_⟩
+theorem StepsSelectedOn.tail {s : Tree} {rest on : List Tree} {ty el : σ.Ty} {i : String}
+    (selects : StepsSelectedOn prm src σ ty (s :: rest) on) (as_ : DescribeProof.RootTypes.StepAs s (.index i))
+    (element : σ.element ty = some el) : StepsSelectedOn prm src σ el rest on := by
+  obtain ⟨g, same, selects⟩ := selects
+  refine ⟨g, fun x mem => same x (List.mem_cons_of_mem _ mem), ?_⟩
   obtain ⟨plain, _, wild, _⟩ := (same s List.mem_cons_self).2 _ as_
   have unpaged : pageStep σ ty (g s) = false := by
     unfold pageStep
@@ -415,11 +420,90 @@ theorem StepsSelected.tail {s : Tree} {rest : List Tree} {ty el : σ.Ty} {i : St
     cases reach
     exact selects
 
+/-- A measure that ends a place is read as the row reads it, at the type the steps before
+it lead to. A place that ends in a page selector has no type by that path. -/
+theorem steps_measure {s : Tree} {o m : Tok} {how : MeasureRead} (kids : s.kids = [.leaf o, .leaf m])
+    (measure : prm.measure src s = some how) : ∀ (steps : List Tree) {path : SPath} {ty t : σ.Ty},
+      StepsSelect prm src σ ty (steps ++ [s]) → DescribeProof.RootTypes.StepsAs steps path →
+        pathTy σ ty path = some t → MeasureSelects σ t m.text how
+  | [], [], ty, t, selects, _, leads => by
+    have same : some ty = some t := leads
+    cases same
+    have selects : StepsSelect prm src σ ty [s] := selects
+    cases paged : pageStep σ ty s with
+    | true =>
+      rw [StepsSelect, ite_eq_left paged, PagesSelect] at selects
+      exact selects.2.2.elim
+    | false =>
+      rw [stepsSelect_cons paged] at selects
+      have here := selects.1
+      unfold StepSelects at here
+      rw [kids] at here
+      dsimp only at here
+      rw [show (if ([] : List Tree).isEmpty = true then prm.measure src s else none) = prm.measure src s from rfl,
+        measure] at here
+      exact here.2
+  | [], _ :: _, _, _, _, as_, _ => as_.elim
+  | _ :: _, [], _, _, _, as_, _ => as_.elim
+  | k :: rest, step :: path, ty, t, selects, ⟨as_, more⟩, leads => by
+    obtain ⟨step', wild, same⟩ : ∃ step', wildStep k = some step' ∧ pathTy σ ty [step] = pathTy σ ty [step'] := by
+      cases step with
+      | field f => exact ⟨_, as_.2.2, rfl⟩
+      | payload v f => exact ⟨_, as_.2.2, rfl⟩
+      | index i => exact ⟨_, as_.2.2.1, rfl⟩
+    rw [pathTy_cons] at leads
+    obtain ⟨u, first, leads⟩ := Option.bind_eq_some_iff.1 leads
+    rw [same] at first
+    have selects : StepsSelect prm src σ ty (k :: (rest ++ [s])) := selects
+    cases paged : pageStep σ ty k with
+    | true =>
+      exfalso
+      rw [StepsSelect, ite_eq_left paged] at selects
+      unfold pageStep at paged
+      rw [wild] at paged
+      have paged : selectsPage σ ty step' = true := paged
+      cases step' with
+      | field f =>
+        have is : f = "pages" := by
+          have both : (f == "pages" && pagedAt σ ty) = true := paged
+          exact eq_of_beq (Bool.and_eq_true_iff.1 both).1
+        subst is
+        simp only [pathTy, selects.1, Option.bind_none] at first
+        cases first
+      | payload _ _ => cases paged
+      | index _ => cases paged
+    | false =>
+      rw [stepsSelect_cons paged] at selects
+      obtain ⟨u', reach, next⟩ := selects.2.2 as_.1 (by simp) _ wild
+      rw [first] at reach
+      cases reach
+      exact steps_measure kids measure rest next more leads
+
+/-- So is one that ends a place whose steps the source may write otherwise. -/
+theorem StepsSelectedOn.measure {s : Tree} {o m : Tok} {how : MeasureRead} {steps : List Tree} {path : SPath}
+    {ty t : σ.Ty} (selects : StepsSelectedOn prm src σ ty steps [s]) (as_ : DescribeProof.RootTypes.StepsAs steps path)
+    (leads : pathTy σ ty path = some t) (kids : s.kids = [.leaf o, .leaf m]) (measure : prm.measure src s = some how) :
+    MeasureSelects σ t m.text how := by
+  obtain ⟨g, same, selects⟩ := selects
+  have all : ∀ (steps : List Tree) (path : SPath), (∀ s ∈ steps, ∀ step, DescribeProof.RootTypes.StepAs s step →
+      DescribeProof.RootTypes.StepAs (g s) step) → DescribeProof.RootTypes.StepsAs steps path →
+        DescribeProof.RootTypes.StepsAs (steps.map g) path := by
+    intro steps
+    induction steps with
+    | nil => exact fun _ _ as_ => as_
+    | cons k rest ih =>
+      intro path same as_
+      cases path with
+      | nil => exact as_.elim
+      | cons step path =>
+        exact ⟨same k List.mem_cons_self _ as_.1, ih path (fun x mem => same x (List.mem_cons_of_mem _ mem)) as_.2⟩
+  exact steps_measure kids measure _ selects (all _ _ (fun s mem => (same s mem).2) as_) leads
+
 theorem StepsSelected.walk (laws : StateLaws σ) {steps : List Tree} {w : Owned} {ty : σ.Ty} {path : SPath} {q : Path}
     (selects : StepsSelected prm src σ ty steps) (typed : σ.typed w ty = true) (row : RowLeads prm src idx w steps path q)
     (leads : (pathTy σ ty path).isSome = true) (holds : StepsHold σ idx w ty path) :
     ∃ t c, walkPath σ idx w ty path = some (q, t) ∧ w.at? q = some c ∧ σ.typed c t = true := by
-  obtain ⟨g, same, on, selects⟩ := selects
+  obtain ⟨on, g, same, selects⟩ := selects
   exact walk_of_row laws (steps.map g) typed selects (row.mapped steps fun s mem => (same s mem).1) leads holds
 
 theorem StepsSelected.leads (laws : StateLaws σ) (measured : ∀ s how, prm.measure src s = some how → prm.step src s = none)
@@ -427,7 +511,7 @@ theorem StepsSelected.leads (laws : StateLaws σ) (measured : ∀ s how, prm.mea
     {steps : List Tree} {w : Owned} {ty : σ.Ty} {path : SPath} {q : Path}
     (selects : StepsSelected prm src σ ty steps) (typed : σ.typed w ty = true) (row : RowLeads prm src idx w steps path q)
     (holds : StepsHold σ idx w ty path) : (pathTy σ ty path).isSome = true := by
-  obtain ⟨g, same, on, selects⟩ := selects
+  obtain ⟨on, g, same, selects⟩ := selects
   exact row_leads laws measured slotted (steps.map g) typed selects (row.mapped steps fun s mem => (same s mem).1) holds
 
 end FormsProof

@@ -122,7 +122,7 @@ def AtomsTo (n : Nat) : Prop :=
   where the store has one there and the acts `later` still use it, and is found
   with the key sets of the reference it is reached through (`PlaceAt.Keys`).
 - `runs`: a run of elements that a typed expression borrows, or that a place
-  goes on from (`runWithin?`), is what the name given it stands for.
+  goes on from (`runsWithin`), is what the name given it stands for.
 - `reads`: an atom that is a place reads it, or the measure it ends in. -/
 structure PlacesTo (n : Nat) : Prop where
   places : ∀ fuel ≤ n, ∀ p, p.prod = "place" → Walked fn q written p →

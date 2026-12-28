@@ -9,8 +9,8 @@ subscript selects one of its elements, whose type is the run's element type
 [OP-4, REF-4]. A reading that gives the element another type is refused, and
 so is one that gives the run no type or one of other elements. The programs
 here go on after a range step in each form the code gives acts to, a second
-range over the first run among them. A place that goes on after a second range
-step has no acts, and nothing is asked of its type.
+range over the first run and its length among them. A place that goes on after a
+second range step has no acts, and nothing is asked of its type.
 -/
 
 namespace RangeElements
@@ -19,13 +19,14 @@ open Kernel Fixture TypedWalks.Roots
 
 def read (e : Tree) : String := String.join (e.tokens.map (·.text))
 
-/-- Whether each typed place that goes on from a run has the borrow of that
-run among the typed expressions, where `TypesRead.runs` speaks of it. -/
+/-- Whether each typed place that goes on from a run, or from a run taken of
+another, has the borrow of that run among the typed expressions, where
+`TypesRead.runs` speaks of it. -/
 def runsListed (src : Source) : Bool :=
   src.fns.all fun f => (typedExprs f).all fun x =>
     match x.2 with
     | .node "expr" [.node "atom" [p]] =>
-      (runWithin? p).all fun formed => (typedExprs f).any fun y => y.1 == x.1 && y.2.same (borrowOf formed)
+      (runsWithin p).all fun formed => (typedExprs f).any fun y => y.1 == x.1 && y.2.same (borrowOf formed)
     | _ => true
 
 /-! ## Elements of an array's run -/
@@ -34,7 +35,7 @@ def text : String := DeclaredPlaces.program "struct Row {\n  used: u64;\n  cells
   "  let v = array_filled::<u64, 3>(value: 1_u64);", "  let a = v[1_u64..3_u64][0_u64];", "  let b = a;",
   "  set v[1_u64..3_u64][0_u64] = b;", "  let r = &v[1_u64..3_u64][0_u64];", "  let n = v[1_u64..3_u64].len;",
   "  let w = Row(used: 2_u64, cells: v);", "  let q = &w;", "  let c = q^.cells[0_u64..2_u64][1_u64];",
-  "  let s = &v[0_u64..3_u64][1_u64..3_u64];", "  let t = s^[0_u64];"]
+  "  let s = &v[0_u64..3_u64][1_u64..3_u64];", "  let t = s^[0_u64];", "  let m = v[0_u64..3_u64][1_u64..3_u64].len;"]
 
 /-- Whether the equations of `text` hold, and whether each borrowed run is of
 its base's elements, where the reading gives the expressions `alter` names

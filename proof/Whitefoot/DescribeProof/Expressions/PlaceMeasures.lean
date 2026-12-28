@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.Expressions.MeasureActs
+import Whitefoot.DescribeProof.Expressions.MeasureTypes
 
 /-!
 # The measures of a place, and the step for places (part L8, #2200)
@@ -7,13 +7,12 @@ import Whitefoot.DescribeProof.Expressions.MeasureActs
 induction's step (`PlacesTo`) for an atom that is a measure, and `places_next` puts the three
 parts of the step together from what the cuts have (`CutFacts`, `MeasureFacts`).
 
-`MeasureFacts` is what a measure takes besides:
+The setting has the measure the row reads (`measure_selects`), and the source types the
+borrow of a run whose length is read (`length_typed`). `MeasureFacts` is what a measure
+takes besides:
 
-- `selects`: the setting's measure is the one the row reads, at the type the path of
-  the base leads to; a stored word is below the base.
 - `present`: the base of a constant measure, which the row does not read, is there.
 - `based`: the version a measure is read of holds a value of its type (`PlaceAt.Based`).
-- `bases`: the source types the borrow of a run whose length is read.
 - `counted`: a reference whose length is read is valid, and its number of elements is a value
   of the type a length is read at; a map stores the number of the entries selected.
 -/
@@ -27,11 +26,6 @@ open FormsProof StateProof StateProof.Growing StateProof.ValueActs
 structure MeasureFacts (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
     (s : StrandId) (f : Frame SourcePt) (fn : SourceFn) (rd : ActReads (R.setting src)) (q : SPos)
     (written : Tree → Tree) : Prop where
-  selects : ∀ {ps b how t name act at_ later st c out},
-    measured? (R.params src) (R.source src) (.node "place" ps) = some (b, how) →
-    (q, written (placeExpr (.node "place" ps))) ∈ typedExprs fn → (Tree.node "place" ps).tokens.getLast? = some t →
-    FoundCut R src m prior s f fn rd q written b at_ (act :: later) st c out → at_.measuring name t.text = some act →
-    ∀ ty, at_.TypeAt st ty → MeasureSelects (R.setting src) ty t.text how
   present : ∀ {p b z at_ later st c out}, measured? (R.params src) (R.source src) p = some (b, .constant z) →
     (q, written (placeExpr p)) ∈ typedExprs fn → FoundCut R src m prior s f fn rd q written b at_ later st c out →
     at_.InUse st later → ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ kp : KeyedPlace,
@@ -40,8 +34,6 @@ structure MeasureFacts (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
   based : ∀ {p at_ name k act later st c out}, FoundCut R src m prior s f fn rd q written p at_ (act :: later) st c out →
     at_.measuring name k = some act → at_.InUse st (act :: later) →
     ∀ v, out v → CoversUnder (R.setting src) st c v → at_.Based st v
-  bases : ∀ {p b how run}, measured? (R.params src) (R.source src) p = some (b, how) →
-    (q, written (placeExpr p)) ∈ typedExprs fn → runBorrow? b = some run → (q, written (borrowOf b)) ∈ typedExprs fn
   counted : ∀ {recorded name ref later st c out}, InRow R src m prior s f recorded (.lengthOf name ref :: later) st c out →
     ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ rb es ks,
       contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.range rb es ks) →
@@ -103,7 +95,7 @@ theorem stored_named (given : OperandPremises env start received m prior s f K f
     ⟨act, List.mem_cons_self, measuring_root measuring root⟩
   obtain ⟨last', taken', named⟩ := measure_names (h := h) prem.laws sized well
     ((given.edge edge1).runs_listed prem.accepts prem.reads prem.laws given.fn_) measuring formed
-    (measures.selects measure mem last cut measuring) fun v holds covers => by
+    (fun _ type => measure_selects given measure mem last cut measuring type) fun v holds covers => by
       obtain ⟨u, got, there, says⟩ := has cut use v holds covers
       obtain ⟨reached, is_, _⟩ := value v holds covers
       exact ⟨is_ there use, fun u got => facts.reads prem.laws cut use goes ordinary holds covers reached (is_ there use)
@@ -180,8 +172,8 @@ theorem stored_evaluated (given : OperandPremises env start received m prior s f
     refine .read_there beside (measuring_roots prem.laws well measuring formed) fun h got there _ => ?_
     rw [K.stays] at got there
     obtain ⟨ty, type⟩ := measuring_typeAt measuring formed
-    have below : path ≠ [] := (measures.selects measure mem last
-      (foundCut_of given rfl walked found edge_ placed taken beside) measuring ty type).1
+    have below : path ≠ [] := (measure_selects given measure mem last
+      (foundCut_of given rfl walked found edge_ placed taken beside) measuring type).1
     obtain ⟨u, whole, front⟩ := exists_front (p := y.place) below there
     refine (named h fun _ _ _ _ _ => ⟨u, whole, front, fun ty fits selects => ?_⟩).2
     obtain ⟨_, measured, each⟩ := selects
@@ -319,7 +311,7 @@ theorem length_evaluated (given : OperandPremises env start received m prior s f
           (Held → Row Q) → Row Q) = fun k => withRunOf (R.params src) (R.source src) f.readAct rd.names fuel run
             fun h => withCount k h := funext fun k => (withAtom_elements measure k).trans (by rw [borrow] <;> rfl)
       rw [walk] at stands ⊢
-      refine (runs_found given facts counts atoms le (e := borrowOf base) borrow (measures.bases measure mem borrow) ran edge
+      refine (runs_found given facts counts atoms le (e := borrowOf base) borrow (length_typed given measure mem borrow ran) ran edge
         placed stands).bind (V := fun h (k : Held → Row Q) => withCount k h) ?_
       intro events h h' c out taken left value alike beside
       exact count_evaluated given measures (K.edge_after ((Formed.walks_rootless rd fl).run _ _ _ _ ran) edge taken)

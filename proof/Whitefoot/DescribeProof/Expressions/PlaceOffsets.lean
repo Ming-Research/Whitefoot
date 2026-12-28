@@ -57,10 +57,9 @@ theorem StepsOwn.sub {p p' : Tree} (own : StepsOwn t p) (sub : ∀ k ∈ p'.kids
   fun k hk step => own k (sub k hk) step
 
 omit W in
-/-- The part of a place up to its first range step has its steps. -/
-theorem within_sub {p w : Tree} (h : runWithin? p = some w) : w.prod = p.prod ∧ ∀ k ∈ w.kids, k ∈ p.kids := by
-  unfold runWithin? at h
-  obtain ⟨n, _, rfl⟩ := Option.map_eq_some_iff.1 h
+/-- The part of a place up to a range step has its steps. -/
+theorem within_sub {p w : Tree} (h : w ∈ runsWithin p) : w.prod = p.prod ∧ ∀ k ∈ w.kids, k ∈ p.kids := by
+  obtain ⟨n, _, _, rfl⟩ := RootTypes.mem_runsWithin.1 h
   exact ⟨rfl, fun k hk => List.mem_of_mem_take hk⟩
 
 /-- What a run typed for the statement is taken of: its place has the steps of a place
@@ -68,7 +67,7 @@ of the statement's own. -/
 theorem borrowed_own {a : Tree}
     (ha : a ∈ ((ownNodes true ((t.tokens.length + 1) * 128) t).filter fun n => n.prod == "atom" || n.prod == "call").map
         atomExpr ∨
-      a ∈ (((ownNodes true ((t.tokens.length + 1) * 128) t).filter (·.prod == "place")).filterMap runWithin?).map borrowOf)
+      a ∈ (((ownNodes true ((t.tokens.length + 1) * 128) t).filter (·.prod == "place")).flatMap runsWithin).map borrowOf)
     {o p : Tree} (kids : a.kids = [.node "atom" [.node "borrow_expr" [o, p]]]) :
     p.prod = "place" ∧ StepsOwn t p := by
   rcases ha with ha | ha
@@ -81,7 +80,7 @@ theorem borrowed_own {a : Tree}
     cases e
     exact ⟨rfl, .of_own W (W.kid borrow (List.mem_cons_of_mem _ List.mem_cons_self) (show "place" ∈ exprNames by decide))⟩
   · obtain ⟨w, hw, rfl⟩ := List.mem_map.1 ha
-    obtain ⟨p', hp, hw⟩ := List.mem_filterMap.1 hw
+    obtain ⟨p', hp, hw⟩ := List.mem_flatMap.1 hw
     have kids : [Tree.node "atom" [.node "borrow_expr" [wordLeaf "&", w]]] =
         [Tree.node "atom" [.node "borrow_expr" [o, p]]] := kids
     cases kids
@@ -131,7 +130,7 @@ theorem run_own {o p : Tree} {run : RunBorrow} (found : runBorrow? p = some run)
   have done : ∀ {a : Tree}, a.kids = [.node "atom" [.node "borrow_expr" [o, p]]] →
       (a ∈ ((ownNodes true ((t.tokens.length + 1) * 128) t).filter fun n => n.prod == "atom" || n.prod == "call").map
           atomExpr ∨
-        a ∈ (((ownNodes true ((t.tokens.length + 1) * 128) t).filter (·.prod == "place")).filterMap runWithin?).map
+        a ∈ (((ownNodes true ((t.tokens.length + 1) * 128) t).filter (·.prod == "place")).flatMap runsWithin).map
           borrowOf) → p.prod = "place" ∧ StepsOwn t p ∧ placeExpr run.base ∈ typedTrees t := by
     intro a kids ha
     obtain ⟨is, own⟩ := borrowed_own W ha kids
