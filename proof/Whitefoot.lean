@@ -1796,6 +1796,7 @@ import Whitefoot.DescribeProof.Expressions.FoundPlaces
 import Whitefoot.DescribeProof.Expressions.ReadRoutes
 import Whitefoot.DescribeProof.Expressions.TargetReads
 import Whitefoot.DescribeProof.Expressions.FoundForms
+import Whitefoot.DescribeProof.Expressions.FormedTargets
 import Whitefoot.DescribeProof.Expressions.FoundMeasures
 import Whitefoot.DescribeProof.Expressions.KnownMeasures
 import Whitefoot.DescribeProof.Expressions.FoundReads
