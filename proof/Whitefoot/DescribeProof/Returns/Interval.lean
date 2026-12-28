@@ -44,7 +44,8 @@ theorem row_facts (h : DescribePremises w permits src env start received)
   have F := h.callRuns free ms p run none_
   exact {
     run
-    laid := ⟨h.accepts.calls, h.calls.realizes free, h.calls.structural, h.calls.members, h.base.supplied⟩
+    laid := ⟨h.accepts.calls, (h.calls.realizes free).1, h.calls.structural, h.calls.members, h.base.supplied⟩
+    destinations := fun q _ => (h.calls.realizes free).2.1 (ms q)
     paths := h.paths
     unnamed := h.summaries
     refs := F.refs

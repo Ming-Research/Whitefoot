@@ -31,7 +31,7 @@ variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T
   {env : Env} {ms : Nat → Machine P} {n : Nat} {J : Judges Q} {R : RunReading P Q T}
 
 /-- The function a member of a taken run calls does not wait. -/
-theorem member_calls_calm (laid : Laid prog c r env)
+theorem member_calls_calm (laid : Laid prog c r)
     (self : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
       facts.directSelf = true → site.callee = gn) (run : RunTo c env ms n)
     (launched : ∀ j st g members cells next, j < n → AtSite c (ms j) st g members cells next →
@@ -77,7 +77,7 @@ def DoesNotWait (prog : Prog T K) (r : Realization T P) (c : C) (env : Env) (ms 
 
 /-- A call propagates the declaration by WAIT-1, a direct tail transfer
 and a newly launched member keep the same function. -/
-private theorem calm_step (laid : Laid prog c r env)
+private theorem calm_step (laid : Laid prog c r)
     (self : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
       facts.directSelf = true → site.callee = gn) (run : RunTo c env ms n)
     {j : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {next : ActId}
@@ -120,7 +120,7 @@ private theorem calm_step (laid : Laid prog c r env)
       (laid.began self (run.before (Nat.le_of_lt lt)) begins₁.running at₀.site).1 found
 
 /-- No descendant of a nonwaiting activation waits. -/
-theorem calm_below (laid : Laid prog c r env)
+theorem calm_below (laid : Laid prog c r)
     (self : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
       facts.directSelf = true → site.callee = gn) (run : RunTo c env ms n)
     {A a : ActId} (h : BegunFrom c env ms n A a) (initial : DoesNotWait prog r c env ms n A) :
@@ -131,7 +131,7 @@ theorem calm_below (laid : Laid prog c r env)
 
 /-- No activation begun below a member of a taken run is of a function that
 waits. -/
-theorem callee_waits_not (laid : Laid prog c r env)
+theorem callee_waits_not (laid : Laid prog c r)
     (self : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
       facts.directSelf = true → site.callee = gn) (run : RunTo c env ms n)
     (launched : ∀ j st g members cells next, j < n → AtSite c (ms j) st g members cells next →
@@ -157,7 +157,7 @@ theorem callee_waits_not (laid : Laid prog c r env)
 
 /-- No activation begun below a member of a taken run runs a node at which its
 function has a state open. -/
-theorem calleesOpenNoState (laid : Laid prog c r env)
+theorem calleesOpenNoState (laid : Laid prog c r)
     (self : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
       facts.directSelf = true → site.callee = gn) (run : RunTo c env ms n)
     (launched : ∀ j st g members cells next, j < n → AtSite c (ms j) st g members cells next →
