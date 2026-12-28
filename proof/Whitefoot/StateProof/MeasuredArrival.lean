@@ -105,7 +105,7 @@ theorem afterActs (h : Measured s a prior v) (laws : StateLaws σ) (cells : Sour
         exact supplied.kept h.wf.wellFormed wf q.adds.nodes q.roots q.known output.1
       | false =>
         exact values_change laws h.wf.wellFormed sep apart ok.1 quiet cov supplied one output raw fun edit =>
-          edits [] act rest rfl edit a b prior (.nil t a prior) v batch h.input fresh cov supplied u one output raw
+          edits [] act rest rfl edit a b prior (.nil t a prior) v batch h.input fresh cov u one output raw
     · intro pre next post eq edit d e inputs earlier
       exact edits (act :: pre) next post (congrArg (List.cons act) eq) edit d e inputs
         (.cons t act pre a b d prior inputs here earlier)
