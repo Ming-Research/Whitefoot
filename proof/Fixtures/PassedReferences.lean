@@ -366,6 +366,12 @@ def wrongType := program (pairDecl ++ seeDecl) [pair, "  let a = see(slot: &s);"
 #eval expectPassed "other contents" [("see", [{ made "slot" with same := false }])]
   (passed DeclaredPlaces.params temporary { store := fun _ => none })
 
+#eval expectPassed "trial: temporary held" [("see", [held "slot"])] (here temporary)
+#eval expectPassed "trial: contents unchanged after erasure" [("see", [made "slot"])]
+  (passed DeclaredPlaces.params temporary { store := fun _ => none })
+#eval expectPassed "trial: ordinary place observed as range" [("see", [made "slot"])]
+  (passed DeclaredPlaces.params temporary { mode := fun _ => some .contiguous })
+
 /-! ## Probe of the shape of a reference at a source call
 
 The source is deliberately ill-typed. Try a reading of the range expression
@@ -463,8 +469,12 @@ def arrayCall (text : String) (reading : (tree : Tree) → SourceStateParams (tr
     unless some formal == array do throw "wrong array formal"
     unless some actual == array || some actual == refTy (runTy (.int .u64)) do
       throw "unexpected actual type"
-    return { point := p, actualArray := some actual == array, same := σ.sameTy formal actual,
-      formed := info.argumentsFormed here, rejected := (unformedCalls c states).contains (p, "first") }
+    return {
+      point := p
+      actualArray := some actual == array
+      same := σ.sameTy formal actual
+      formed := info.argumentsFormed here
+      rejected := (unformedCalls c states).contains (p, "first") }
 
 def mismatched (a : ArrayCall) := !a.actualArray && !a.same && !a.formed && a.rejected
 
