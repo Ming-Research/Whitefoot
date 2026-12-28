@@ -13,29 +13,14 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       R: repos/${{ github.repository }}/actions
     steps:
-      - name: Seconds of each step of the proof job of failed divided checks
-        run: |
-          created=$(date -u -d '@1798429320' +%FT%TZ)
-          gh api --paginate "$R/workflows/fast.yml/runs?status=failure&created=%3E%3D$created&per_page=100" --jq '.workflow_runs[].id' > ids
-          wc -l ids
-          mkdir jobs
-          xargs -P 8 -I{} sh -c 'gh api "$R/runs/{}/jobs?per_page=100" > jobs/{}.json' < ids
-          for f in jobs/*.json; do
-            jq -r --arg run "$(basename "$f" .json)" '[.jobs[] | select(.name|startswith("Lean part"))] as $p
-              | select(any($p[]; .conclusion=="failure"))
-              | def t: sub("\\.[0-9]+";"")|fromdate;
-              (.jobs[]|select(.name=="proof" and .completed_at!=null)) as $j
-              | ([$p[]|select(.conclusion=="failure")|.completed_at|t]|min) as $first
-              | "RUN \($run) parts=\($p|length) bad=\([$p[]|select(.conclusion=="failure")]|length) first_to_last=\(([$p[]|.completed_at|t]|max)-$first) first_to_proof_end=\(($j.completed_at|t)-$first) proof=\(($j.completed_at|t)-($j.started_at|t)) steps=\([$j.steps[]|select(.started_at and .completed_at)|{n:.name[0:22],s:((.completed_at|t)-(.started_at|t))}|select(.s>1)|"\(.n):\(.s)"]|join(";")) partfail=\([$p[]|.steps[]|select(.conclusion=="failure")|.name]|unique)"' "$f"
-          done
       - name: Logs of two runs
         run: |
           for run in 52231251222 52335048937; do
             gh api "$R/runs/$run/jobs?per_page=100" --jq '.jobs[]|select(.name=="proof" or (.name|startswith("Lean part")))|"\(.id)\t\(.name)\t\(.conclusion)"' > list
             while IFS=$'\t' read -r id name conclusion; do
               echo "######## $run $name $conclusion"
-              gh api "$R/jobs/$id/logs" > log < /dev/null || { echo 'no log'; continue; }
+              gh api --allow-escape-sequences "$R/jobs/$id/logs" > log < /dev/null || { echo 'no log'; continue; }
               wc -c log
-              cut -d' ' -f2- log | sed -n '/proof-check: /,$p' | grep -Ev '^(✔|ℹ|trace: )|^\s*$' | cut -c1-400 | head -260
+              cut -d' ' -f2- log | sed -n '/proof-check: /,$p' | grep -Ev '^(✔|ℹ|trace: )|^\s*$' | cut -c1-400 | head -400
             done < list
           done
