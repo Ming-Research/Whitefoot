@@ -1,6 +1,7 @@
 import Fixtures.ReaderConditions
 import Whitefoot.SourceSitesFormed
 import Whitefoot.DescribeProof.Prefix
+import Whitefoot.SafetyProof.PrefixInduction
 
 /-!
 # One execution prefix, applied
@@ -65,6 +66,21 @@ example {later : Machine SourcePt} {from_ : StepSource} (facts : ProgramFacts R 
     (here : DescribedSoFar (R := R) src env start received m prior → LocalAt R src env start received m prior) :
     R.Described src env start (m :: prior) :=
   description_step facts ex order past here _ (List.suffix_refl _)
+
+/-- `description_step` is the step of #2237's induction over execution prefixes:
+its hypothesis is `Before` of the histories of each strict predecessor. A machine's
+calls are supplied once it is described. -/
+example (facts : ProgramFacts R src)
+    (inputs : ∀ m prior, DescribedSoFar (R := R) src env start received m prior → LocalAt R src env start received m prior)
+    (outgoing : ∀ m prior, DescribedSoFar (R := R) src env start received m prior →
+      R.DescribedBefore src env start (m :: prior) → CallsTake R src env start m prior)
+    (ex : Execution (R.started src start received) env (m :: prior)) (order : NoneTaken m) :
+    R.Described src env start (m :: prior) :=
+  (Kernel.PrefixInduction.prefixes
+    (fun m prior => R.Described src env start (m :: prior) ∧ CallsTake R src env start m prior)
+    (fun m prior ex order past => by
+      have all := description_step facts ex order past (inputs m prior)
+      exact ⟨all _ (List.suffix_refl _), outgoing m prior (prefix_inputs ex order past).1 all⟩) ex order).1
 
 variable (facts : ProgramFacts R src) (so : DescribedSoFar (R := R) src env start received m prior)
   (calls : ∀ n later, (n :: later) <:+ prior → CallsTake R src env start n later)
