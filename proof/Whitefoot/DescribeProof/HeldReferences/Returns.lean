@@ -277,6 +277,56 @@ theorem written_argument {S : State σ} {info : CallInfo σ} {v : SValuation}
 variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {env : Env} {start : EntryStart}
 
+/-- Evidence available at the end of argument evaluation. A temporary
+may have fallen off the list because a later operand moved a binding. -/
+def ArgumentSource (S : State σ) (pre : List (Act σ)) (a : ArrivalAt σ)
+    (v : SValuation) (ref : String) (h : Held) : Prop :=
+  let T := S.applyAll pre
+  (heldReferenceValid T a v ref = true ∧ T.holdersOf ref ≠ []) ∨
+  T.canon ref ∈ madeAfter S [] pre ∨
+  ∃ (before : List (Act σ)) (act : Act σ) (since : List (Act σ)), pre = before ++ act :: since ∧ act.givesReference = true ∧
+    (S.applyAll before).has (T.canon ref) = false ∧ ((S.applyAll before).perform act).has (T.canon ref) = true ∧
+    (∀ z ∈ since, z.quiet = true ∨ ∃ r ver, z = .write r [] .consumed ver) ∧
+    ∀ r ver p, Act.write r [] .consumed ver ∈ since → a.place r = some p → h.endedBy (.consume p) = false
+
+/-- Recover the argument places in the very set used to interpret the
+caller's bindings. The set is chosen before the argument and its row. -/
+theorem call_arguments (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+    {p q : SPt} {pre post : List (Act (R.setting src))} {S : State (R.setting src)}
+    {info : CallInfo (R.setting src)} {a b c : ArrivalAt (R.setting src)} {inputs args : SValuation → Prop}
+    (into : SymCode.into (R.symbolic src) q = .continuation p pre info post) (state : R.stateAt src p = some S)
+    (taken : ActsTaken (R.setting src) S pre a b inputs args)
+    (here : ∀ u, inputs u → CoversUnder (R.setting src) S a u → ∃ A, Alive (R.setting src) S u a A)
+    {v : SValuation} (holds : args v) (cover : CoversUnder (R.setting src) (S.applyAll pre) b v)
+    {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
+    (back : CallReturned (R.setting src) (S.applyAll pre) info v b c params result) :
+    let T := S.applyAll pre
+    ∃ A, Alive (R.setting src) T v b A ∧
+      ∀ ref row h t ty, (T.canon ref, row) ∈ callWrites (R.setting src) info T.canon →
+        ArgumentSource S pre b v ref h → contentIn (evalAll (R.setting src) v T) (T.canon ref) = some h →
+        T.tyOf (T.canon ref) = some t → (R.setting src).referent t = some ty →
+        T.placesKnown (T.canon ref) = true →
+        ∃ tg qs, (T.targetsOf T.nodes.length (T.canon ref)).filter
+            (RefTarget.selected v (evalAll (R.setting src) v T)) = [tg] ∧
+          Settled (R.setting src) T v b.store A tg h ty ∧
+          rowPlaces (R.setting src) T v b.store (T.canon ref) tg row = some qs ∧
+          ∀ d ∈ qs, ∀ x ∈ h.typedPlaces ty, A x.1 x.2 := by
+  have listed := (call_transfer know accepts into state).1
+  have wf := know.states p S state
+  obtain ⟨A, al, tracked⟩ := transfer_tracked know accepts (p := p) (pre := pre) (post := [])
+    (by rw [List.append_nil]; exact listed) wf taken here holds cover
+  refine ⟨A, al, ?_⟩
+  intro ref row h t ty mem source content typed refers known
+  refine written_argument back mem (tracked ref ?_) content typed refers known
+  rcases source with held | made | ⟨before, act, since, eq, gives, old, new, operands, spare⟩
+  · exact .inl held
+  · exact .inr (.inl made)
+  refine .inr (.inr ⟨h, ?_, content⟩)
+  subst pre
+  obtain ⟨_, ok, _⟩ := transfer_kept know accepts listed
+  exact saved_argument know.laws (before := before) (since := since) (act := act) wf ok gives old new operands
+    (fun r ver x hx place => spare r ver x hx (by rw [← cover.2.1]; exact place))
+
 theorem survives_call (ways : KeepsWays R src env start m prior)
     {s : StrandId} {act : ActId} {p q : SPt} {a b a1 a2 : ArrivalAt (R.setting src)}
     {inputs args out : SValuation → Prop} (trace : R.Traced src s act (m :: prior) p a inputs)
