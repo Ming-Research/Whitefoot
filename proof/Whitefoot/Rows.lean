@@ -2236,13 +2236,6 @@ theorem atomicHeaderBy_words (info : PosLookup) (prm : RowParams) (src : Source)
   repeat' split
   all_goals rfl
 
-/-- Nor does it name an object beside the target: the row adds those. -/
-theorem atomicHeaderBy_beside (info : PosLookup) (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId) :
-    { atomicHeaderBy info prm src pt act with beside := [] } = atomicHeaderBy info prm src pt act := by
-  unfold atomicHeaderBy
-  repeat' split
-  all_goals rfl
-
 /-- The lookup used by the code the kernel runs directly from a source. -/
 abbrev atomicHeaderAt := atomicHeaderBy posInfo
 

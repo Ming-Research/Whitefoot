@@ -117,7 +117,8 @@ theorem bound_source (d : RowDone C P Ty) (x : RowAccess d.toRowRun) {r : Root} 
       r = .binding d.f.act name ∧ x.sourceAt pre e i name ts support ∧
       ∃ g ∈ (d.captures (pre ++ [e])).input.holders, g.name = name ∧ g.invalid = none := by
   rcases d.toRowRun.source_records.2 x _ _ _ record with atomic | ⟨pre, e, post, i, name, split, slot, eq, source⟩
-  · obtain ⟨_, _, _, last, _⟩ := atomicBindMatches_root atomic
+  · obtain ⟨_, _, last, begun, _⟩ := atomicBindMatches_root atomic
+    obtain ⟨_, _, _, _, rfl, _⟩ := Ev.begin_of_begun begun
     exact (noBegin _ (Ev.mem_of_getLast? last) _ _ _ rfl).elim
   · refine ⟨pre, e, post, i, name, split, slot, eq, source, ?_⟩
     have state : (d.captures (pre ++ [e])).input = (evStep d.context (d.captures pre).input e).1 :=
@@ -412,7 +413,7 @@ theorem spent_by_write {env : Env} {start : EntryStart} {received : start.Formed
     {y : String} {q : Place} {v : Held} {ctl c : Control SourcePt} {u store : Store} {acc events : List RowEvent}
     (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store (.write q v (.finish ctl)) u acc)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
-    (ordinary : ∀ {Ty : Type} (n : Node Ty), ctl.waitingBinder n = none) (holes : ctl.pendingDest = [])
+    (ordinary : ∀ {Ty : Type} (n : Node Ty), ctl.waitingBinder n = []) (holes : ctl.pendingDest = [])
     {pre more : List RowEvent} {a : Access} {z : Option Held} (split : acc = pre ++ RowEvent.access a z :: more)
     (taken : a.kind = .consume) (unmarked : a.updateTarget = false)
     (whole : a.place = ⟨.binding f.readAct y, []⟩)
@@ -446,9 +447,10 @@ theorem spent_by_write {env : Env} {start : EntryStart} {received : start.Formed
   have noBegin : ∀ e ∈ d.node.evs, ∀ n p guard, e ≠ .atomicBegin n p guard := by
     rintro e mem n p guard rfl
     have only := d.toRowRun.atomic_only mem
-    obtain ⟨_, waits, _⟩ := Kernel.atomic_control (node := node) at_.control only
+    obtain ⟨_, waits, _⟩ := (RowBegins.control_waits (node := node) at_.control only).2 n
+      (List.mem_map.mpr ⟨(n, p), List.mem_append_right _ List.mem_cons_self, rfl⟩)
     rw [ordinary] at waits
-    cases waits
+    exact False.elim (List.not_mem_nil waits)
   exact spent_done d noBegin holes path change put rfl split taken unmarked whole away aside
 
 end Spent

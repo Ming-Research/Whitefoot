@@ -33,8 +33,7 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   that a begin names its object at the type it was created with. In
   `CutEntriesApart`, #814 owes that the compared paths' places
   do not overlap, and #2018 that both select and neither covers the other's
-  range base. The relation excludes overlapped runs (#1890)
-  and atomic statements that name a state beside their target (#2125).
+  range base. The relation excludes overlapped runs (#1890).
   It is false of a program that reaches any of them. `RealizesProgram` follows from the
   two fields and acceptance (`viewsRealize`). Of `CapturesKept`,
   `HeadDescriptionSelects` and `HeadIdentitiesKept` prove what it asks of the

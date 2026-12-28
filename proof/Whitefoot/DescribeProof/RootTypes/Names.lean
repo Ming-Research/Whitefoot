@@ -608,7 +608,7 @@ theorem row_walks (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {
               cases hv) (fun _ => rfl) rfl⟩
       · split at mem
         · next guard =>
-          have is : s0.stmt.prod = "atomic_stmt" := eq_of_beq (Bool.and_eq_true_iff.mp guard).1
+          have is : s0.stmt.prod = "atomic_stmt" := eq_of_beq (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp guard).1).2
           cases List.mem_singleton.1 mem
           refine ⟨⟨[], [], s0⟩, _, funext fun e => (own e).symm, WalkReads.types
             ⟨fun z => ?_, fun e => (congrArg (sp.exprTy f _) (own e)).symm, rfl, rfl, plain.atoms,

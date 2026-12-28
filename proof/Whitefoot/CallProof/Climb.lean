@@ -381,7 +381,7 @@ theorem Setting.unnamed (H : Setting prog c r env e ms n) (states : ∀ q, q ≤
     (from_ : BegunFrom c env ms n act g.act) (spared : Spared prog r c env ms n w g.act) (le : t ≤ n)
     (run : RunningFrame c env (ms t) s st g) (at₀ : AtNode prog r g.point gn k gf gb) (bound : k < gb.nodes.length)
     (mem : a ∈ nodeContributes prog gb k) (write : a.write = true)
-    (opened : ∀ o, a.path.root = .state o → (r.states gn k).opened.contains o = true) :
+    (opened : ∀ o, a.path.root = .state o → (r.states gn k).openedNames.contains o = true) :
     ¬ (r.states gn k).ReachesStorage (r.val (ms t) g) ((ms t).store.recall (ms n).store g.act) g.act
       (r.targets (ms t) g) a.path w := by
   intro reaches

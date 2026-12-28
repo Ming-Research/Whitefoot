@@ -281,7 +281,7 @@ theorem held_borrows {w : Witness R} {permits : HostPermits} (borrows : Argument
       pi.scope = names ∧ pi.fuel = fuel ∧ move.held = ops)
     (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
       (holdAll (R.params src) (R.source src) f.readAct names fuel f.point.pos ops next) m.store [])
-    (ends : RowEnds (fun ctl => ∀ (Ty : Type) (n : Node Ty), ctl.waitingBinder n = none) RowFine next) :
+    (ends : RowEnds (fun ctl => ∀ (Ty : Type) (n : Node Ty), ctl.waitingBinder n = []) RowFine next) :
     HeldBorrows R src m f strand names fuel f.point.pos ops next := by
   intro before x a rest p keys u acc split direct cut
   have same := (CutRow.path_runs path).symm.trans (CutRow.path_runs cut)

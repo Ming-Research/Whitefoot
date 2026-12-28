@@ -2662,8 +2662,7 @@ private theorem strandStep [Named] {low : Nat} {m u : Machine P} {sid : StrandId
       · simp only [Strand.goto, hfr, hp, List.not_mem_nil] at mem
       · simp only [Strand.goto, hfr, hp, List.not_mem_nil] at mem
     · obtain ⟨st', h2, _, _, _, _, _, hres, owes, hcase⟩ :=
-        Strands.atomic_record hend hs hc hex hp hmode hfr
-          ((reached_strands h.1 h.2.2.1).held_alone hs hmode) hu
+        Strands.atomic_record hend hs hc hex hp hmode hfr hu
       have none : ∀ a, Pending.drop a ∉ st'.pending := fun a mem => by rw [owes] at mem; cases mem
       refine inv_set h2 rfl (by rw [atomic_store hend hs hc hex hp hmode hu]; exact inv.1) old ?_
         fun a _ _ mem _ => (none a mem).elim
