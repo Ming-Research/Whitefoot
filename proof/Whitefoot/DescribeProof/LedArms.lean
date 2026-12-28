@@ -107,4 +107,67 @@ theorem arm_sources (old : PathSources f (pre ++ after))
       exact .inr (fun _ _ h => by cases h)
     · exact .inr (src.drop a h)
 
+/-- The matched place uses the evaluation of the scrutinee, including
+the case where a move consumes its root after the read. A measure cannot
+supply a payload and is treated separately by the typing of the arm. -/
+theorem matched_sources {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
+    {rd : ActReads σ} {name : String} {fuel : Nat} {c : Tree}
+    (source : EvaluationSources f rd)
+    (made : exprActs prm sp src rd σ.truth fuel name (dispatchedExpr c) = some (as, v))
+    (plain : ∀ p, (dispatchedExpr c).kids = [.node "atom" [p]] → (rd.measure p).isSome ≠ true)
+    (selected : matchedOf rd sp.refOf fuel (binderName "%scrutinee" pos) v c = some m) :
+    MatchSources f as m := by
+  unfold matchedOf at selected
+  extract_lets byRef place at selected
+  have fromPlace : ∀ p, ((∃ w, (dispatchedExpr c).kids = [.node "atom" [.leaf w, p]]) ∨
+      (dispatchedExpr c).kids = [.node "atom" [p]] ∧ p.prod = "place") →
+      place p = some m → MatchSources f as m := by
+    intro p shape h
+    obtain ⟨same, how⟩ := RootTypes.scrutinee_acts made shape
+    rcases how with ⟨xs, q, hp, _, _, rest⟩ | ⟨one, measured⟩
+    · have sub : ∀ a ∈ xs, a ∈ as := by
+        intro a mem
+        rcases rest with ⟨_, eq⟩ | ⟨_, _, eq⟩ <;> rw [eq] <;> exact List.mem_append_left _ mem
+      have direct : ∀ r, q.root = some r → FromPath f as r q.path :=
+        fun _ root => (source.direct hp root).extend sub
+      have hp' : placeActs rd v fuel p = some (xs, q) := by rw [same]; exact hp
+      simp only [place, hp', Option.bind_some] at h
+      split at h
+      · next root eq _ =>
+        cases h
+        exact ⟨fun _ he => direct _ (eq.trans he), fun _ he => nomatch he, fun _ he => nomatch he⟩
+      · next root ref eq _ =>
+        cases h
+        exact ⟨fun _ he => direct _ (eq.trans he), fun _ he => nomatch he, fun _ he => nomatch he⟩
+      · cases h
+    · exact absurd measured (plain p one)
+  split at selected
+  · next w p hk => exact fromPlace p (.inl ⟨w, hk⟩) selected
+  · next p hk =>
+    split at selected
+    · next is => exact fromPlace p (.inr ⟨hk, eq_of_beq is⟩) selected
+    · cases selected
+      exact value_sources _ _ _
+  · cases selected
+    exact value_sources _ _ _
+
+theorem evaluated_arm_sources {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
+    {rd : ActReads σ} {name : String} {fuel : Nat} {c : Tree}
+    (source : EvaluationSources f rd)
+    (made : exprActs prm sp src rd σ.truth fuel name (dispatchedExpr c) = some (as, v))
+    (plain : ∀ p, (dispatchedExpr c).kids = [.node "atom" [p]] → (rd.measure p).isSome ≠ true)
+    (last : after = (as.drop (as.length - 1)).filter RootTypes.writesRoot)
+    (arm : RootTypes.ArmStep s pos v after (matchedOf rd sp.refOf fuel (binderName "%scrutinee" pos) v c) steps) :
+    PathSources f (as.take (as.length - after.length) ++ steps) := by
+  have whole : as.take (as.length - after.length) ++ after = as := by
+    rcases RootTypes.cut_last as after last with ⟨e, t⟩ | ⟨_, _, e, _, e', t⟩
+    · rw [t, e, List.append_nil]
+    · rw [t, e', ← e]
+  refine arm_sources ?_ ?_ arm
+  · rw [whole]
+    exact expr_sources source made
+  · intro m h
+    rw [whole]
+    exact matched_sources source made plain h
+
 end Kernel.LedAlike
