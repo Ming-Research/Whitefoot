@@ -1835,6 +1835,7 @@ import Whitefoot.DescribeProof.WaysKept.CallerTarget
 import Whitefoot.DescribeProof.WaysKept.Enters
 import Whitefoot.DescribeProof.WaysKept.Heads
 import Whitefoot.DescribeProof.WaysKept.HostEvents
+import Whitefoot.DescribeProof.WaysKept.HostPresence
 import Whitefoot.DescribeProof.WaysKept.KeptFits
 import Whitefoot.DescribeProof.WaysKept.Occupancy
 import Whitefoot.DescribeProof.WaysKept.Operands

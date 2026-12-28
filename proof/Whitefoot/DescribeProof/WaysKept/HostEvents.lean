@@ -65,13 +65,17 @@ theorem host_writes {ms : List (Machine SourcePt)} {made last : Machine SourcePt
     (recorded : ∀ before later, (last :: before :: later) <:+ ms.tail → before.record = true)
     (ok : HostWrote ms s made earlier g strand store events fn args waits dest writes next v values last) :
     ∃ before, (before = made.afterRow s store events ∨
-      ∃ later, (last :: before :: later) <:+ ms.tail ∧ earlier.length < later.length) ∧
+      ∃ later st, (last :: before :: later) <:+ ms.tail ∧ earlier.length < later.length ∧
+        waits = true ∧ before.strand? s = some st ∧
+        st.mode = .host (made.counts g.origin).hostCalls dest writes next none ∧ st.origin = g.origin) ∧
       SerialRowStore.Wrote before last ((writes.map strand.reached).zip values) := by
   unfold HostWrote at ok
   dsimp only at ok
   split at ok
-  · obtain ⟨before, later, st, produced, sub, lt, _, _, _, run, rfl, _⟩ := ok
-    exact ⟨before, .inr ⟨later, sub, lt⟩, (produced_writes (recorded before later sub) run).keep rfl rfl rfl⟩
+  · rename_i delayed
+    obtain ⟨before, later, st, produced, sub, lt, running, mode, origin, run, rfl, _⟩ := ok
+    exact ⟨before, .inr ⟨later, st, sub, lt, delayed, running, mode, origin⟩,
+      (produced_writes (recorded before later sub) run).keep rfl rfl rfl⟩
   · obtain ⟨_, _, run⟩ := ok
     exact ⟨made.afterRow s store events, .inl rfl, immediate_writes ((Machine.afterRow_record _ _ _ _).trans record) run⟩
 
@@ -87,14 +91,12 @@ private theorem puts_head {a b : Store} {d : Place} (puts : Puts a pairs b)
     exact (RowKept.Edit.head (.inr ⟨_, put⟩) (off x List.mem_cons_self)).trans
       (ih rest fun y hy => off y (List.mem_cons_of_mem _ hy))
 
-/-- Only writes in the actual outcome need to spare the reference. A write
-to the target itself is allowed, but a range base is protected even for
-an empty range. -/
-theorem host_heads {r : Root} {i : Nat} {h : Held} (wrote : SerialRowStore.Wrote m n pairs)
+theorem host_spares {r : Root} {i : Nat} {h : Held} (wrote : SerialRowStore.Wrote m n pairs)
     (valid : refValid n.trace r = true) (bound : lastBind n.trace r = some (i, heldPlaces h, h.support))
-    (old : i < m.trace.size) : HeadsKept m.store n.store h := by
-  intro z d above hz
-  refine puts_head wrote.puts ?_
+    (old : i < m.trace.size)
+    {z d : Place} (above : d.covers z = true)
+    (hz : (z ∈ heldPlaces h ∧ d ≠ z) ∨ z ∈ h.support.places) :
+    ∀ x ∈ pairs, x.1.covers d ≠ true := by
   intro x hx covers
   obtain ⟨e, he, kind⟩ := (wrote.logs.events (writeAt x.1)).mp (List.mem_map.mpr ⟨x, hx, rfl⟩)
   rcases hz with ⟨mem, ne⟩ | mem
@@ -102,6 +104,15 @@ theorem host_heads {r : Root} {i : Nat} {h : Held} (wrote : SerialRowStore.Wrote
     rw [StepHeads.spared_since valid bound old mem e he ev is] at ends
     cases ends
   · exact StepHeads.spared_support valid bound old mem he kind rfl (ov_covers_trans covers above)
+
+/-- Only writes in the actual outcome need to spare the reference. A write
+to the target itself is allowed, but a range base is protected even for
+an empty range. -/
+theorem host_heads {r : Root} {i : Nat} {h : Held} (wrote : SerialRowStore.Wrote m n pairs)
+    (valid : refValid n.trace r = true) (bound : lastBind n.trace r = some (i, heldPlaces h, h.support))
+    (old : i < m.trace.size) : HeadsKept m.store n.store h := by
+  intro z d above hz
+  exact puts_head wrote.puts (host_spares (h := h) wrote valid bound old above hz)
 
 open FrameSteps DescribeProof Others
 
