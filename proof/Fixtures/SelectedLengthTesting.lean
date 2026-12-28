@@ -62,6 +62,7 @@ private def readAs {σ : StateSetting} (st : State σ) (v : SValuation) (s : Sto
   let after := held.perform act
   match (held.targetsOf held.nodes.length "probe").filter (RefTarget.selected v (evalAll σ v held)) with
   | [t] => check (targetAt σ held v s t g u64) (r ++ " target") ++
+      check (throughReadPlace σ held v s "probe" t [] == g.targets.bind (·.head?)) (r ++ " address") ++
       check (act.formedIn held && contentIn (evalAll σ v after) (after.canon "probed") == some (number n)) (r ++ " value") ++
       check (!readonly || (throughPlace σ held v s "probe" t []).isNone) (r ++ " write")
   | _ => [r ++ " targets"]

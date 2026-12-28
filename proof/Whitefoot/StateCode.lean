@@ -784,12 +784,19 @@ def parentIn (memo : List (String × Option Held)) (proj : Option String) (p : P
   | some r => contentIn memo r
   | none => some (.ref p)
 
-/-- A number belongs to the map selected by the known path. For a projected
-Entries parameter the selection starts at the parameter itself. -/
+/-- A number belongs to the map the known path selects, or, where the
+selection was one a header's cover saved, to a map below that path. For a
+projected Entries parameter the selection starts at the parameter itself. -/
 def numberAt (σ : StateSetting) (s : Store) (projected empty : Bool) (parent : Held)
     (mapTy : Option σ.Ty) (h : Held) (q m : Place) : Bool :=
-  (!projected || empty) && m.covers q && (EntriesWord.saved σ (some m) (if projected then some parent else none) mapTy h).any fun w =>
-    w.held == h && (ownedAt s w.map).any w.inMap
+  let holds := fun (w : EntriesWord) => w.held == h && (ownedAt s w.map).any w.inMap
+  (!projected || empty) && m.covers q && match projected with
+    | true => (EntriesWord.saved σ (some m) (some parent) mapTy h).any holds
+    | false => (EntriesWord.saved σ (some m) none mapTy h).any holds ||
+      match mapTy, ownedAt s m with
+      | some ty, some v => (valuesBelow σ false v ty []).any fun (r, _, el) =>
+          (EntriesWord.saved σ (some (m.below r)) none (some el) h).any holds
+      | _, _ => false
 
 /-- Resolve the captured path to physical storage. For a range, the
 array is the one the path names, and each logical slot must be in it and in
@@ -2306,7 +2313,9 @@ def State.allLocations {σ : StateSetting} (st : State σ) (x : String) : List H
 /-- Whether a header's summaries describe what an input brings [REF-1]: each
 summarized root has a version there whose places are known and read through
 the targets, a location of the header describes each of those targets, and one
-takes in each location the reference has there (`HeaderLoc.takesIn`). A target
+takes in each location the reference has there (`HeaderLoc.takesIn`). The
+version of a range formal holds the entries and not their number, so a cover
+there describes no length. A target
 has only the path to what it was taken of, so the first does not give the
 second. The summaries are settled over the states of an earlier pass, under a
 derivation that derives nothing, so this asks both of the states the header is
@@ -2314,7 +2323,8 @@ formed from. -/
 def HeaderInfo.describesInput {σ : StateSetting} (h : HeaderInfo) (input : State σ) : Bool :=
   h.summaries.all fun (r, ls) => (input.rootVer r).any fun ver =>
     input.placesKnown ver && input.readsTarget ver &&
-      ((input.targetsOf input.nodes.length ver).all fun t => ls.any (·.describes t)) &&
+      ((input.targetsOf input.nodes.length ver).all fun t => ls.any fun l =>
+        l.describes t && (!l.cover || !t.entriesLength || (input.projectionOf t.root).isNone)) &&
       (input.allLocations ver).all fun d => ls.any (·.takesIn d)
 
 /-- Whether the counted binder's root is its own: no name the invariants read

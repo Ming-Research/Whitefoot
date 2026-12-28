@@ -125,10 +125,11 @@ private def nested (ks : Prelude.KeySet) : Bool :=
 /-- The uses of a length whose map is `path` below the owned root, at the
 place `map`: a length borrowed from the supplied selection, and one a header
 saved. Each has to pass the target check, find the word in the store and read
-the number of entries. `rival` is another map of the root. The names of the
-checks that fail are given. -/
+the number of entries. `rival` is another map of the root. With `cover` the
+path is only a known prefix of the map's, as a header saves a holder of several
+shapes. The names of the checks that fail are given. -/
 private def ownedUses (σ : StateSetting) (root : σ.Ty) (ref one : σ.Ty) (num : σ.Ty) (value : Owned)
-    (path : SPath) (map : Place) (rival : Option (SPath × Place)) (ks : Prelude.KeySet) : List String :=
+    (path : SPath) (map : Place) (rival : Option (SPath × Place)) (cover : Bool) (ks : Prelude.KeySet) : List String :=
   let q := map.below [Layout.lengths, ks.keys.length]
   let word := Held.ref q [first]
   let s : Store := { acts := [([], 0)], roots := [(m.root, .owned value)] }
@@ -138,7 +139,8 @@ private def ownedUses (σ : StateSetting) (root : σ.Ty) (ref one : σ.Ty) (num 
       own := fun x => if x == "before" then some ((Sel.entries map ks).capture [first])
         else if x == "holder" || x == "kept" then some word else none }
   let run : RefTarget := { cond := [], root := "s", ver := "state", path, capture := .formal .run }
-  let saved := { run with capture := .saved (savedAt path), choice := some "holder", entriesLength := true }
+  let loc : HeaderLoc := if cover then { root := "s", steps := path.shape, cover := true } else savedAt path
+  let saved := { run with capture := .saved loc, choice := some "holder", entriesLength := !cover }
   let st : State σ := ((({} : State σ).addNode "state" (.ver .base) root).setRoot "s" "state").addNode
     "before" (.val (.ref [run])) ref
   let borrow : Act σ := .refPart "length" "before" [.field "len"] one
@@ -163,11 +165,14 @@ private def ownedUses (σ : StateSetting) (root : σ.Ty) (ref one : σ.Ty) (num 
 
 #eval OwnFixture.expectEq "length of an owned map"
   (sets.map (ownedUses setting (.owned table) (.ref (.one view)) (.ref (.one Ty.u64)) (.owned Ty.u64)
-    (.emptyMap 0) [] m none)) [[], [], []]
+    (.emptyMap 0) [] m none false)) [[], [], []]
 #eval OwnFixture.expectEq "length of a map in a field"
   (sets.map (ownedUses twoMaps (.owned (ChapterSettingCases.ownTy "State")) (.ref (.one view))
     (.ref (.one Ty.u64)) (.owned Ty.u64) stateValue [.field "users"] (m.below [0])
-    (some ([.field "other"], m.below [1])))) [[], [], []]
+    (some ([.field "other"], m.below [1])) false)) [[], [], []]
+#eval OwnFixture.expectEq "length below a known prefix"
+  (sets.map (ownedUses twoMaps (.owned (ChapterSettingCases.ownTy "State")) (.ref (.one view))
+    (.ref (.one Ty.u64)) (.owned Ty.u64) stateValue [] (m.below [1]) none true)) [[], [], []]
 
 /-- The only observation of the referent is its length. -/
 private def ctx (observes : Bool) : StateSetting :=
