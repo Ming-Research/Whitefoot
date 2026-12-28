@@ -168,7 +168,7 @@ theorem ends_supply {S : State σ} {v : SValuation} {batch : List (String × Opt
   | write root place w ver =>
     simp only [Act.ends, placeUnder, placeAtPath, rangeAddress, same] <;> rfl
   | through ref place w ver =>
-    simp only [Act.ends, throughPlace, placeAtPath, rangeAddress, same] <;> rfl
+    simp only [Act.ends, Writes.throughPlace_val rfl rfl same, same] <;> rfl
   | _ => rfl
 
 /-- An act that may not end a reference ends none. -/

@@ -48,7 +48,7 @@ theorem summary_input_type (laws : StateLaws σ) (A : Arrived E I h) (formed : h
 
 theorem header_input_type (laws : StateLaws σ) (derives : State σ → Obligation → Bool)
     (A : Arrived E I h) (formed : h.formedIn E nexts = true)
-    (shares : Iterations.SharesRoots E I) (binder : ∀ b, h.counted = some b → (E.rootVer b.root).isSome = true)
+    (shares : Iterations.SharesRoots E I) (stay : h.keptByNexts E nexts = true)
     {r x : String} {t : σ.Ty} (mem : (r, x) ∈ (header σ derives E h).readMeasures.roots)
     (typed : (header σ derives E h).readMeasures.tyOf x = some t) :
     ∃ y, (r, y) ∈ I.roots ∧ I.tyOf y = some t := by
@@ -64,7 +64,10 @@ theorem header_input_type (laws : StateLaws σ) (derives : State σ → Obligati
     subst x
     have has := has_of_isVer (wf_rootVer H.wf (b.root, b.ver) mem)
     rw [tyOf_cases H.wf final.wf (quiet.trans more.quiet).adds.nodes (.inl has), C.type] at typed
-    obtain ⟨e, he⟩ := Option.isSome_iff_exists.1 (binder b hc)
+    unfold HeaderInfo.keptByNexts at stay
+    have binder := (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 stay).1).2
+    rw [hc, Option.all_some] at binder
+    obtain ⟨e, he⟩ := Option.isSome_iff_exists.1 binder
     obtain ⟨u, hu⟩ := HeaderInvariants.root_typed (wellFormed_iff.1 A.wE) he
     have eq := ok.root u (HeaderBinder.type_of_version (wellFormed_iff.1 A.wE) he hu)
     obtain ⟨y, hy, yt⟩ := A.typed _ _ _ he hu
@@ -133,7 +136,7 @@ theorem alive_header (laws : StateLaws σ) (derives : State σ → Obligation �
     (A : Arrived E I h) (formed : h.formedIn E nexts = true)
     (own : h.binderOwn E (HeaderInvariants.clauseNames h) = true)
     (described : h.describesInput I = true) (retained : I = E ∨ h.keptBy E I = true)
-    (shares : Iterations.SharesRoots E I) (binder : ∀ b, h.counted = some b → (E.rootVer b.root).isSome = true)
+    (shares : Iterations.SharesRoots E I) (stay : h.keptByNexts E nexts = true)
     {v w : SValuation} {a : ArrivalAt σ} {P : Place → σ.Ty → Prop}
     (cover : CoversUnder σ I a v) (al : Alive σ I v a P) (keeps : KeepsInputs E v w)
     (from_ : SummaryFrom σ E I h v w a) (after : CoversUnder σ (header σ derives E h).readMeasures a w)
@@ -148,10 +151,10 @@ theorem alive_header (laws : StateLaws σ) (derives : State σ → Obligation �
   have formal := JoinCovered.formal_same A.wI final.wf (final.known.trans A.known.symm)
   refine ⟨al.aligned, inside, ?_, ?_, ?_, ?_, ?_, header_plain laws derives A.wE formed plain, ?_, ?_⟩
   · intro r x p t mem ordinary place typed
-    obtain ⟨y, old, yt⟩ := header_input_type laws derives A formed shares binder mem typed
+    obtain ⟨y, old, yt⟩ := header_input_type laws derives A formed shares stay mem typed
     exact al.root r y p t old ((formal r).symm.trans ordinary) place yt
   · intro r x d p g t mem projection entry place valid capture typed
-    obtain ⟨y, old, yt⟩ := header_input_type laws derives A formed shares binder mem typed
+    obtain ⟨y, old, yt⟩ := header_input_type laws derives A formed shares stay mem typed
     rw [formal] at projection
     exact al.passed r y d p g t old projection (entered r d projection entry) place valid capture yt
   · intro r x p mem place valid
@@ -172,11 +175,11 @@ theorem alive_header (laws : StateLaws σ) (derives : State σ → Obligation �
     rw [formal] at projection ⊢
     exact al.own r d projection
   · intro r x t r' x' p p' mem ordinary typed ref mem' other place place'
-    obtain ⟨y, old, yt⟩ := header_input_type laws derives A formed shares binder mem typed
+    obtain ⟨y, old, yt⟩ := header_input_type laws derives A formed shares stay mem typed
     obtain ⟨n, hn, name⟩ := node_of_has (has_of_isVer (wf_rootVer final.wf (r', x') mem'))
     have typed' := tyOf_of_mem (wf_parts final.wf).1 hn
     rw [name] at typed'
-    obtain ⟨z, old', _⟩ := header_input_type laws derives A formed shares binder mem' typed'
+    obtain ⟨z, old', _⟩ := header_input_type laws derives A formed shares stay mem' typed'
     rw [formal] at ordinary other
     exact al.apart r y t r' z p p' old ordinary yt ref old' other place place'
 
