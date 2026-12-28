@@ -17,7 +17,7 @@ open Kernel
 open Kernel.Modules.Fixtures.Forms (headText)
 open OwnFixture (expectEq expectNone rowDifferences RowNodes)
 
-local instance : DecidableEq Ty := Ty.decEq
+attribute [local instance] Ty.decEq
 
 /-- The answers to the bodies' questions: the runs stay in bounds, and no two
 places are asked to be apart. -/
@@ -206,6 +206,22 @@ def startInputs : Option (Inputs String) := (FirstCaseProbe.sourceOf FirstCasePr
 
 #eval expectNone "two starting calls joined before a later statement" <|
   startInputs.elim ["no program"] (comparedAt "u64" ·)
+
+/-- A start that is a whole statement is joined as `main` returns. The table's
+row stores the returned value and joins in one step, where chapter 7 has a
+node for each, so the bodies alone are judged. -/
+def wholeStart : String :=
+  "fn give_back(x: u8) -> result: u8 pure waits {\n  return x;\n}\n\n" ++
+  "fn main() -> status: std::process::ExitStatus pure waits {\n" ++
+  "  let a = 1_u8;\n  let b = 2_u8;\n  spawn give_back(x: a);\n  return std::process::exit_status(code: b);\n}\n"
+
+#eval expectEq "a start that is a whole statement"
+  ((startInputs.bind fun inp => (FirstCaseProbe.sourceOf wholeStart).map fun src => { inp with src }).map fun inp =>
+    match readBodies inp with
+    | .error us => showUnread us
+    | .ok r => if staticPremises inp.tc inRange r.prog then "accepted" else
+        toString (unformed inp.tc r.prog ++ (checkOwnership inp.tc inRange r.prog).map (·.rule)))
+  (some "accepted")
 
 /-! ## Controls: other orders of the nodes
 

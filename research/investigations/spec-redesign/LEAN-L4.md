@@ -16489,3 +16489,44 @@ in the other order, reads another word, or takes another segment does not
 realize the node. The list for `run[i][j]`, `run[i][lo..hi]` and `run[i].len`
 holds no length read. No row of the construct table forms a segment reference
 yet, so these rows are the fixtures' own.
+
+## The bodies read from a source (#2174)
+
+`proof/Whitefoot/ReadBodies/` gives chapter 7's bodies of a program. It takes
+events, their order and the edges from the parse tree the rows read
+(`Source`), and types from the declarations' records. The node of a point has
+to match the row at that point under the row's own names for bindings, and the
+records hold neither those points nor starts and atomic statements.
+[S5-PREMISES/2174.md](S5-PREMISES/2174.md) lists what the reading gives, the
+forms it leaves out and those the relation does not accept yet.
+
+**The nodes and their order.** Each point a function's rows can take gives its
+nodes, one or, where a statement chooses an arm, one more in each arm.
+Successors come from the functions the rows take theirs from. Chapter 7
+judges the nodes in one pass in the order of their numbers, so a statement's
+points come before its blocks, joins due at a statement come before that
+statement, and the end of a loop follows its body. An edge back to any point
+but a loop's head leaves the body unread. The fixtures reorder the points and
+the joins, and each such body is refused.
+
+**Releases without the derivation's answers.** The rows ask chapter 7 what an
+edge releases, what a part move leaves and whether an assignment's target
+holds a value. These follow from scope and liveness, which `lifeOf` computes
+from the events alone. `analyzeBody_life` proves that where the analysis
+rejects nothing, its scope and liveness at every node are the same. The
+analysis run without answers would not do: it stops at a reference it cannot
+show valid and never reaches the owner that event consumes
+(`liveAtReturn`, `proof/Fixtures/ReadBodyWrites.lean`).
+
+**Launches.** An overlap site's launch is a node of its own, without events,
+directly before its first member. A run whose members use outer references has
+one more before it, for the step that reads them. A counted loop's launch
+stands between its header and its body.
+
+**What the checks compare.** `proof/Fixtures/ReadBodies.lean` compares the
+first case's bodies, read from its source, with the hand-written ones, node by
+node. `ReadBodyRows.lean` runs small programs and compares each step with the
+node read for its point. `ReadBodyLaunches.lean` runs each site in order and
+overlapped. `lake exe runs` reads each manifest case that
+`OwnershipCases.lean` transcribes from the case's own file and asks for the
+manifest's verdict.

@@ -20,7 +20,7 @@ open Kernel.Modules.Fixtures (fixtureParams l3Fixture rootMod)
 open Kernel.Modules.Fixtures.Forms (file itemsOf headText mainText)
 open OwnFixture (expectEq expectNone)
 
-local instance : DecidableEq Ty := Ty.decEq
+attribute [local instance] Ty.decEq
 local instance : Repr Owned where
   reprPrec
     | .int bits _ v, _ => s!"{v}_{bits}"

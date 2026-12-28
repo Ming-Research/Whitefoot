@@ -17,7 +17,7 @@ open Kernel
 open Kernel.Modules.Fixtures.Forms (headText)
 open OwnFixture (expectEq expectNone)
 
-local instance : DecidableEq Ty := Ty.decEq
+attribute [local instance] Ty.decEq
 
 /-- The machines of one schedule: at each step the next that `pick` takes. -/
 def schedule (c : SiteCode) (env : Env) (pick : Nat → Nat → Nat) :
