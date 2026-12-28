@@ -214,8 +214,7 @@ abbrev SPos := List Nat
 function, the statement it is or the loop body it is one iteration of, the
 activation whose statement that is, which reached the outermost site the
 member stands in, the activation each binding declared outside it belongs to,
-those of them that are reference variables whose value the launch gave the
-member, which it reads in its own activation, and the activation each binding
+the reference variables it reads from its launch arguments, and the activation each binding
 the function declares outside the member is read in where it is launched. The
 last are the bindings out of scope there too: a reference may still name one
 after its scope has ended [REF-2]. The member keeps the reference variables

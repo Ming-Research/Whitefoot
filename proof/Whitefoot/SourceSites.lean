@@ -352,10 +352,13 @@ def namesOutside (f : SourceFn) (region : SPos) (scope : List String) : List Str
 /-- The member the statement at `p` is, launched by activation `act` from
 inside `inside`. The bindings declared outside it are those in scope at the
 statement, with what it declares itself: a statement after the site names
-them. `refs` are the reference variables it is given the values of. -/
+them. The launch passes the same `refs` to every member. Only a reference
+named in this statement is read from its copy. An unused copy can still
+hold the value from before a sibling handed back a new binding. -/
 def runMember (fn : String) (f : SourceFn) (inside : Option MemberAt) (act : ActId) (p : SPos) (pi : PosInfo)
     (refs : List String) : MemberAt :=
-  ⟨fn, p, reaching inside act, outerNames inside act pi.here, refs,
+  ⟨fn, p, reaching inside act, outerNames inside act pi.here,
+    refs.filter (usedRefs f [p]).contains,
     seenNames inside act (namesOutside f p pi.here),
     boundRefs f p pi.here⟩
 

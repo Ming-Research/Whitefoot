@@ -1,3 +1,4 @@
+import Fixtures.ArrivalMoments
 import Fixtures.StatementInstances
 import Fixtures.DeclaredPlaces
 import Whitefoot.OverlapCase
@@ -157,6 +158,7 @@ def betweenStatements (pt : SourcePt) : Bool :=
 and how a machine of the run is read. -/
 structure Subject (σ : StateSetting) where
   code : SiteCode
+  history : StatementInstances.HistoryOf σ := fun _ _ _ h => h
   view : Machine SourcePt → Machine SourcePt := Machine.asSource
   /-- The points at which a strand stands between two statements of the source,
   where no arrival is read. -/
@@ -307,7 +309,7 @@ def Subject.reach (S : Subject σ) (later : SValuation) (called : Option (Store 
   | n + 1, q =>
     if q = p then some (a0, v0) else
     let along := fun (r : SPt) (acts : List (Act σ)) =>
-      (S.reach later called p a0 v0 n r).bind fun x => (S.state r).bind fun st => takeActs later st acts x.1 x.2
+      (S.reach later called p a0 v0 n r).bind fun x => (S.state r).bind fun st => takeActsWith S.history later st acts x.1 x.2
     let covered := fun (x : ArrivalAt σ × SValuation) =>
       (S.state q).bind fun st => if coversB st x.1 x.2 then some (x.1, placed x.2 x.1) else none
     match SymCode.into S.F.sym q with
@@ -334,7 +336,7 @@ def Subject.reach (S : Subject σ) (later : SValuation) (called : Option (Store 
           let a := { x.1 with store }
           let v := placed ((renewed st x.2 later).supply [(info.result, some (.owned result))]) a
           let back := callContinuation σ st info
-          if keepsB st x.2 v && coversB back a v then (takeActs later back after a v).bind covered else none
+          if keepsB st x.2 v && coversB back a v then (takeActsWith S.history later back after a v).bind covered else none
     | .entry _ => none
 
 /-- Whether an arrival is another at every root of a state, and at the name of
@@ -966,14 +968,27 @@ each item. Keep the parsed declaration trees, including function bodies. -/
 def declarationTree (decls : List Tree) : Tree :=
   .node "program" (decls.map fun d => .node "item" [d])
 
-/-- The hand-back examples specify their groups directly. Check the same
+/-- Hand-back can follow a replacement that ended a reference. Use the
+machine's event history at arrivals and the acts' events between them. -/
+def tracedSubject (tree : Tree) (sites : List SourceSite) :
+    Subject (ArrivalMoments.tracedOf (typeDeclsOf tree)) :=
+  let src := readSource tree
+  let sym := Kernel.srcCode DeclaredPlaces.params (ArrivalMoments.tracedParams tree) src
+  let derives : State (ArrivalMoments.tracedOf (typeDeclsOf tree)) → Obligation → Bool :=
+    ObligationProblem.derives
+  { code := ⟨{ source := src, params := DeclaredPlaces.params }, sites⟩
+    history := ArrivalMoments.recorded
+    F := { src, sym, derives, hist := fun t => t, referent := referentBinding }
+    states := Kernel.statesOf sym derives }
+
+/- The hand-back examples specify their groups directly. Check the same
 groups in order, including both levels of a nested run. The moved-reference
 probe is a reading control below and makes no state claim. -/
 #eval show IO Unit from do
   let cases := MemberProbe.programs.filter fun p =>
     p.sites.isSome && p.name != (MemberProbe.moved 1).name
   let bad := cases.flatMap fun p =>
-    let S := subject (declarationTree p.source.decls) p.sites
+    let S := tracedSubject (declarationTree p.source.decls) (p.sites.getD [])
     checkRun p.name S fun visits => entersMember visits ++ S.code.sites.flatMap fun site =>
       let parent := match site.first with
         | [i, 0, 0] => some [i]
@@ -1167,7 +1182,7 @@ def nestedValidity (c : SiteCode) : List (String × Bool) :=
     let f ← (m.strand? []).bind (·.frames.head?)
     let w ← f.point.inside
     let where_ ←
-      if w.region == [3] && w.given.contains r then
+      if w.region == [3] && (m.store.root? (.binding f.act r)).isSome then
         if c.launchesRun f.point then some "before"
         else if m.members.length == 4 then some "after" else none
       else if f.point.phase == 0 && w.given.isEmpty then
