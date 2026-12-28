@@ -10858,16 +10858,20 @@ whole run before the other.
   `Realized.ReachedWith.statementsLive` (`ConsumeKeeps.lean`, `EntryKeySets.lean`,
   `OpenStateShaped.lean`, `ExitHolding.lean`, `WaitingValid.lean`).
 - **Earlier and later machines.** `Realized.ReachedWith.earlier` gives
-  `Reached` of a machine passed, and `Realized.ReachedWith.invariant` is the
-  induction over a run whose step has `Reached` of both its machines. Since
-  #1943 both hold of `ReachedWith` for any facts `K` of the machines passed. A later machine needs
-  the fact of itself, so `Realized.StepFrom` carries it of the machine the
-  step leads to (`Realized.StepFrom.next_reached`), and
-  `HoldingChangesAreLabelled` takes `Reached` of that machine. A call's
+  `Reached` of a machine passed. `Realized.ReachedOver.invariant` is the
+  induction over a run whose step has `ReachedWith` of its source and, of the
+  machine it leads to, only the history (`ReachedOver False`).
+  `Realized.ReachedWith.along` has `ReachedWith` of both. All hold for any
+  facts `K` of the machines passed. `Realized.StepFrom` carries an `Edge`,
+  which says nothing of the later machine's row or `PassedFacts`:
+  `Realized.StepFrom.next_reached` gives its arrival and
+  `Realized.StepFrom.next_live` that the statements' objects live there
+  ([the order of the premises](S5-PREMISES/2233.md)).
+  `HoldingChangesAreLabelled` still takes `Reached` of that machine. A call's
   history keeps `Reached` of the machine its row ran at (`CallHistory.lean`).
 - **The joint theorem.** `reached_of_realizes` (`CountedRuns.lean`) gives
   `Reached`, the agreed run and the count at every machine a realized run
-  reaches, from the realization, `ProvesHolds`, the constants, the three
+  reaches, from the realization, `FrameAnswersThroughout`, the constants, the three
   facts of the rows `countHandles` takes, that no value passed to or from the
   host holds a handle (`HostValuesHoldNoHandle`) and, since #1943, which
   functions wait and the fit of the states' contents. Since #1952 it also takes
