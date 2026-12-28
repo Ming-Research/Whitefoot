@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.ClauseReads.InPlace
+import Whitefoot.DescribeProof.Forms.LaunchFinish
 import Whitefoot.DescribeProof.Forms.ObjectGoes
 import Whitefoot.DescribeProof.Forms.PlainTrees
 import Whitefoot.DescribeProof.Forms.StartArgs
@@ -303,7 +304,9 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
       exact absurd rfl some_
     | some q =>
       obtain ⟨stays, quiet, slots⟩ := goes q there
-      obtain ⟨ps, argued, rfl, values⟩ := start_argued made spawn
+      have started : startedCall? (R.params src) (R.source src) fn.name e' = some (callee.name, as) := by
+        simp only [startedCall?, spawn]
+      obtain ⟨ps, argued, rfl, values⟩ := start_argued made started
       rw [there, launch_edges (pt := opening f.point) stays quiet] at edges
       have only : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point =
           [leaving f.point gone (launchEdge (opening f.point) q (argumentActs ps) info)] :=

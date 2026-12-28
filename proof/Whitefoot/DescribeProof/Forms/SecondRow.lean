@@ -54,11 +54,28 @@ structure OpenAt (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
   reads : (pi.stmt, rd, fuel, pt.pos, written) ∈ rowReads prm sp src fn pt
   types : ∀ e, rd.exprTy e = sp.exprTy fn pt.pos (written e)
   kind : pi.stmt.prod = s0.stmt.prod
+  listed : listStage? prm src pt.fn s0.stmt pt.phase = none
   either : (pt.phase = 0 ∧ gone = [] ∧ written = id ∧ pi.stmt = s0.stmt ∧
       partMove? (scopeAt fn pt.pos) s0.stmt = none) ∨
     ∃ m, pt.phase = afterPartMove ∧ partMove? (scopeAt fn pt.pos) s0.stmt = some m ∧
       gone = m.held.map (fun x => binderName x.1 pt.pos) ∧ written = m.written ∧ pi.stmt = m.stmt ∧
       rd.names = m.names pt.pos ++ scopeAt fn pt.pos
+
+/-- The start that this row evaluates is also the one counted by the
+instance reading, including after the first row moves a part. -/
+theorem OpenAt.start_site (row : OpenAt prm sp src fn pt s0 pi rd fuel written gone)
+    (stands : stmtAt fn.body pt.pos = some s0) {e : Tree} (starts : RowStart pi.stmt e) :
+    ∃ orig, posInfo fn pt.pos = some orig ∧ InstanceExpression prm src pt orig (some "spawn") e := by
+  obtain ⟨orig, info, stmt, scope, _⟩ := position_info (pt := pt) stands
+  refine ⟨orig, info, ?_⟩
+  unfold InstanceExpression
+  rw [stmt, row.listed]
+  dsimp only
+  refine ⟨pi.stmt, ?_, .inr ⟨rfl, starts⟩⟩
+  rw [scope]
+  rcases row.either with ⟨phase, _, _, same, none_⟩ | ⟨mv, phase, moved, _, _, same, _⟩
+  · exact .inl ⟨phase, none_, same⟩
+  · exact .inr ⟨phase, mv, moved, same⟩
 
 theorem OpenAt.classify {R : Reader} {source : SourceProgram} {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
@@ -98,6 +115,7 @@ theorem open_first (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
     reads := read.reads
     types := fun _ => rfl
     kind := read.kind
+    listed := listed
     either := .inl ⟨first, rfl, rfl, (read.whole first).1, moved⟩ }⟩
   have eq : stmtEdges prm sp src fn pt pi.stmt (actReads prm sp src fn pt) (s0.stmt.tokens.length * 4 + 8) = es := by
     rw [at_] at eq
@@ -154,6 +172,7 @@ theorem open_second (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
     reads := ?_
     types := fun _ => rfl
     kind := Formed.partMove_prod moved
+    listed := listed
     either := .inr ⟨m, second, moved, rfl, rfl, rfl, rfl⟩ }⟩
   · unfold sourceRowOf sourceRowWith opening
     rw [second] at listed
@@ -247,6 +266,38 @@ theorem Restated.object (same : Restated prm src written s t e e' ck ck')
     · cases object
       rfl
     · cases object
+
+/-- Both ways of resolving a start require the same marker. -/
+theorem started_marked {caller callee : String} {as : List (String × Tree)}
+    (h : startedCall? prm src caller e = some (callee, as)) : ∃ ck, spawnCall? e = some ck := by
+  unfold startedCall? at h
+  split at h
+  · rename_i g args body
+    exact SourceStarts.spawnOf_marked body
+  · obtain ⟨⟨t, args⟩, inst, _⟩ := Option.map_eq_some_iff.1 h
+    exact SourceStarts.instance_call inst
+
+/-- An instance start evaluates all the operands of its external call. -/
+theorem instance_start_call {caller : String} {t : CallTarget} {as : List Tree}
+    (h : instanceOf? prm src caller (some "spawn") e = some (t, as)) :
+    ∃ ck g, spawnCall? e = some ck ∧ resolveCall prm src (.node "call" ck) = .external g ∧
+      as = (callArgs ck).map (·.2) := by
+  unfold instanceOf? at h
+  split at h
+  · rename_i ck kids
+    split at h
+    · cases h
+    · rename_i marks
+      split at h
+      · rename_i g callee
+        obtain ⟨t', _, eq⟩ := Option.map_eq_some_iff.1 h
+        cases eq
+        refine ⟨ck, g, SourceStarts.spawnCall_of kids ?_, callee, rfl⟩
+        cases m : hasLeaf ck "spawn" with
+        | true => rfl
+        | false => exact absurd (by simp [m]) marks
+      · cases h
+  · cases h
 
 /-- A call that starts a function gives each of its parameters an argument. -/
 theorem start_call {g : SourceFn} {as : List (String × Tree)} (spawn : spawnOf prm src e = some (g, as)) :
