@@ -271,7 +271,7 @@ theorem entryArgumentsApart : EntryArgumentsApart := by
   have source : R.InSource src f.point := by
     show ((R.source src).fn? f.point.fn).isSome = true
     rw [point, (Formed.entry_point g).1]
-    exact Option.isSome_iff_exists.2 ⟨g, CallEdges.found_fn h.reads hg⟩
+    exact Option.isSome_iff_exists.2 ⟨g, DescribeProof.Formed.found_fn h.reads hg⟩
   cases prior with
   | nil => exact absurd rfl more
   | cons made earlier =>

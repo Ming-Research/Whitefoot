@@ -182,6 +182,7 @@ theorem control_refs (reach : R.Reached m) (S : Hold.RowStep R m st f callers u 
     exact RefsFrom.bind (by rw [S.hM1c]; exact act_ne_started reach hy hg _) args
   | ret r => exact plain (StackOrder.ret_store .refl hss)
   | share o dest n => exact plain (StatementBindings.share_plain hss)
+  | close handle dest n => exact plain (close_ctl_plain hss)
   | create kind w v dest n => exact plain (StatementBindings.create_plain hss)
   | input dest n => exact plain (StackOrder.Plain.input .refl vals hss)
   | host name args waits dest writes n => exact plain (StackOrder.Plain.host .refl vals hss)
@@ -246,6 +247,10 @@ theorem control_clear (reach : R.Reached m) (run : R.AgreedRun m) (reach' : R.Re
     exact set_clear_one (st := st) h2 rfl others (low.head (f' := { f with point := n }) rfl)
   | share o dest n =>
     have h2 := ctlShare_strands hss
+    rw [S.hM1s] at h2
+    exact set_clear_one (st := st) h2 rfl others (low.head (f' := { f with point := n }) rfl)
+  | close handle dest n =>
+    obtain ⟨_, _, _, _, h2⟩ := ctlClose_strands hss
     rw [S.hM1s] at h2
     exact set_clear_one (st := st) h2 rfl others (low.head (f' := { f with point := n }) rfl)
   | join n =>
@@ -398,8 +403,7 @@ theorem pending_clear (reach : R.Reached m) (old : ∀ y ∈ m.strands, Clear R 
         rw [setStrand_store]
         exact StackOrder.Plain.release .refl hr) fun h => h
   | endOfLife o recv =>
-    obtain rfl : recv = none := origin
-    cases hr : endOfLife m st.id o none with
+    cases hr : endOfLife m st.id o recv with
     | error err => simp [pendingStep, hr] at hss
     | ok res =>
       obtain ⟨m₃, pend⟩ := res
