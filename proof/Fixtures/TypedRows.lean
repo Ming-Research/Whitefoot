@@ -195,25 +195,31 @@ def atMark (m : Machine SourcePt) : Bool :=
 
 #guard anyWithin markingLoop ({} : Env) atMark 30 (Machine.start markingLoop)
 
--- [PAR-4] The same literal marks the shared cell and overwrites a live
--- iteration local. Only the latter must supply the displaced word.
-def mixedMarks : SiteCode :=
-  let body := ["    let x = 0_u64;", "    set x = 7_u64;", "    set s = 7_u64;"]
+-- [PAR-4] With adjacent writes, the inner run can mark x too. Reading
+-- x immediately after its overwrite keeps that write out of the run,
+-- so only the assignment to s marks a cell of the iteration.
+def mixedMarks (between : List String) : SiteCode :=
+  let body := ["    let x = 0_u64;", "    set x = 7_u64;"] ++ between ++ ["    set s = 7_u64;"]
   siteCodeOf { params := secondCaseParams, source := DerivedSites.summing [] body }
 
-def seesOverwrite (index : Nat) (mark : Bool) (m : Machine SourcePt) : Bool :=
+def seesOverwrite (code : SiteCode) (index : Nat) (mark : Bool) (m : Machine SourcePt) : Bool :=
   m.strands.any fun st =>
     match st.frames with
     | f :: _ =>
       let p := f.point
-      let walk := codeWalk types cells mixedMarks p f.act
-      p.inside.isSome && p.pos == [1, 0, index] && p.phase == 0 &&
-        mixedMarks.marks p.fn p.pos == mark && walk.sound [] == mark &&
+      let walk := codeWalk types cells code p f.act
+      p.inside.isSome && (code.siteAt p).isNone && p.pos == [1, 0, index] && p.phase == 0 &&
+        code.marks p.fn p.pos == mark && walk.sound [] == mark &&
         (mark || walk.sound endpoint)
     | [] => false
 
-#guard anyWithin mixedMarks ({} : Env) (seesOverwrite 1 false) 40 (Machine.start mixedMarks)
-#guard anyWithin mixedMarks ({} : Env) (seesOverwrite 2 true) 40 (Machine.start mixedMarks)
+def overwriteReached (code : SiteCode) (index : Nat) (mark : Bool) : Bool :=
+  anyWithin code ({} : Env) (seesOverwrite code index mark) 40 (Machine.start code)
+
+#guard overwriteReached (mixedMarks []) 1 true
+#guard overwriteReached (mixedMarks []) 2 true
+#guard overwriteReached (mixedMarks ["    let y = x;"]) 1 false
+#guard overwriteReached (mixedMarks ["    let y = x;"]) 3 true
 
 /-! ## The sources are formed -/
 
