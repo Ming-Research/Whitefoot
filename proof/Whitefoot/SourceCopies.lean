@@ -1289,7 +1289,12 @@ private theorem selectSteps_root {c : MemberCtx} {p : SPos} : ∀ (steps : List 
       · have same := selectSteps_root rest _ z h
         exact same
       · cases h
-    · cases h
+    · split at h
+      · split at h
+        · have same := selectSteps_root rest _ z h
+          exact same
+        · cases h
+      · cases h
 
 /-- A place the reading resolves is below a name in scope. -/
 private theorem readPlace_plain {c : MemberCtx} (hf : FnNames c.f) : ∀ (fuel : Nat) (p : SPos) (t : Tree)
@@ -1313,12 +1318,18 @@ private theorem readPlace_plain {c : MemberCtx} (hf : FnNames c.f) : ∀ (fuel :
             · split at h
               · rw [selectSteps_root _ _ _ h]
                 exact plain
-              · split at h
-                · obtain ⟨⟨q, borrowed⟩, _, h⟩ := Option.bind_eq_some_iff.mp h
-                  obtain ⟨from_, got, h⟩ := Option.bind_eq_some_iff.mp h
-                  rw [selectSteps_root _ _ _ h]
-                  exact readPlace_plain hf fuel _ _ _ got
-                · cases h
+              · obtain ⟨⟨q, borrowed⟩, _, h⟩ := Option.bind_eq_some_iff.mp h
+                obtain ⟨from_, got, h⟩ := Option.bind_eq_some_iff.mp h
+                obtain ⟨saved, kept, h⟩ := Option.bind_eq_some_iff.mp h
+                rw [selectSteps_root _ _ _ h]
+                have root := readPlace_plain hf fuel _ _ _ got
+                split at kept
+                · cases kept
+                  exact root
+                · unfold ResolvedPlace.heldBy at kept
+                  dsimp only at kept
+                  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp kept
+                  exact root
           · split at h
             · cases h
             · cases h

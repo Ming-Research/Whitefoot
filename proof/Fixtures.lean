@@ -3,6 +3,7 @@ import Fixtures.Prelude
 import Fixtures.PreludeCalls
 import Fixtures.PreludeCallsTesting
 import Fixtures.PreludeRealization
+import Fixtures.IndexedExecutions
 import Fixtures.IndexedMembers
 import Fixtures.IndexedInventory
 import Fixtures.MapPlaces

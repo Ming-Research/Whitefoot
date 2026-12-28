@@ -34,6 +34,9 @@ def params : RowParams :=
       match src.expand path with
       | ["box_array_filled"] => .operation "box_array_filled"
       | ["ior"] => .operation "ior"
+      | ["iand"] => .operation "iand"
+      | ["ixor"] => .operation "ixor"
+      | ["imax"] => .operation "imax"
       | ["imin"] => .operation "imin"
       | ["bxor"] => .operation "bxor"
       | ["True"] => .construction 1 []

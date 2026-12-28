@@ -63,16 +63,21 @@ def last (ps : List Place) (old : List (Option Held)) (m : Machine SourcePt) : L
 /-- Where an execution under one schedule ended, with the last values of some
 places, and whether each machine on the way passed `node`: `pick` chooses among
 the next machines by the steps left. -/
-def along {C : Type} [Code C SourcePt] (c : C) (env : Env) (pick : Nat → Nat → Nat) (node : Machine SourcePt → Bool)
-    (ps : List Place) : Nat → Bool → List (Option Held) → Machine SourcePt →
+def alongChecking {C : Type} [Code C SourcePt] (c : C) (env : Env) (pick : Nat → Nat → Nat) (node : Machine SourcePt → Bool)
+    (ps : List Place) : Nat → List (Machine SourcePt → Bool) → Bool → List (Option Held) → Machine SourcePt →
     Option (Bool × List (Option Held) × Machine SourcePt)
-  | 0, _, _, _ => none
-  | n + 1, ok, vs, m =>
+  | 0, _, _, _, _ => none
+  | n + 1, pending, ok, vs, m =>
+    let pending := pending.filter fun seen => !seen m
     let ok := ok && node m
     let ms := nextMachines c env m
     match ms[pick n ms.length]? with
-    | some m' => along c env pick node ps n ok (last ps vs m') m'
-    | none => some (ok, vs, m)
+    | some m' => alongChecking c env pick node ps n pending ok (last ps vs m') m'
+    | none => some (ok && pending.isEmpty, vs, m)
+
+def along {C : Type} [Code C SourcePt] (c : C) (env : Env) (pick : Nat → Nat → Nat)
+    (node : Machine SourcePt → Bool) (ps : List Place) (n : Nat) :=
+  alongChecking c env pick node ps n []
 
 def picks : List (Nat → Nat → Nat) := [fun _ _ => 0, fun _ k => k - 1, fun n k => if n % 2 == 0 then 0 else k - 1]
 
@@ -86,7 +91,8 @@ structure LoopCheck where
   fn : String
   pos : SPos
   count : Nat
-  cells : List Cell → Bool
+  cells : ActId → List Cell → Bool
+  atExit : ActId → Store → Bool := fun _ _ => true
 
 def LoopCheck.matches (l : LoopCheck) (pt : SourcePt) : Bool :=
   pt.fn == l.fn && pt.pos == l.pos && pt.phase == loopLaunchPhase
@@ -95,8 +101,26 @@ def LoopCheck.atLaunch {C : Type} [Code C SourcePt] (l : LoopCheck) (c : C) (m :
   m.strands.all fun st => st.frames.head?.all fun f =>
     !l.matches f.point ||
       match Code.rowAt c f.point f.act with
-      | .finish (.overlap ms cs _) => ms.length == l.count && l.cells cs
+      | .finish (.overlap ms cs _) => ms.length == l.count && l.cells f.act cs
       | _ => false
+
+/-- A completed launch has reached its own continuation. A taken one
+has also waited for those children. An empty loop visits the header and
+leaves without passing the launch point. -/
+def LoopCheck.checkpoints (l : LoopCheck) (taken : Bool) : List (Machine SourcePt → Bool) :=
+  let atPhase := fun (phase : Nat) (test : ActId → Store → Bool) (m : Machine SourcePt) =>
+    m.strands.any fun st => st.frames.head?.any fun f =>
+      f.point.fn == l.fn && f.point.pos == l.pos && f.point.phase == phase && test f.act m.store
+  let exitCheck := atPhase (leavePhase 1) l.atExit
+  if l.count == 0 then [atPhase 2 (fun _ _ => true), exitCheck]
+  else
+    let joined := fun (m : Machine SourcePt) => m.strands.any fun st =>
+      (st.frames.head?.any fun f => l.matches f.point) &&
+        match st.mode with
+        | .joining ids _ next => ids.length == l.count && next.fn == l.fn &&
+            next.pos == l.pos && next.phase == leavePhase 1
+        | _ => false
+    [atPhase loopLaunchPhase (fun _ _ => true), exitCheck] ++ (if taken then [joined] else [])
 
 def LoopCheck.recorded (l : LoopCheck) (taken : Bool) (m : Machine SourcePt) : Bool :=
   match (m.launches.filter fun (_, pt) => l.matches pt) with
@@ -198,13 +222,14 @@ def wrong (p : Program) : List String :=
       ([("in order", ({} : Env), false), ("taken", taking, true)].flatMap fun (what, env, takes) =>
         picks.zipIdx.flatMap fun (pick, i) =>
           let check := fun m => staysLocal c env.unordered m && p.loopCheck.all (·.atLaunch c m)
-          match along c env.unordered pick check ps fuel true first start with
+          let pending := p.loopCheck.toList.flatMap (·.checkpoints takes)
+          match alongChecking c env.unordered pick check ps fuel pending true first start with
           | none => [s!"{p.name}, {what}, schedule {i}: out of steps"]
           | some (ok, vs, m) =>
             (if ok then [] else [s!"{p.name}, {what}, schedule {i}: wrong row or launch cells"]) ++
               (if p.loopCheck.all (·.recorded takes m) then []
                 else [s!"{p.name}, {what}, schedule {i}: wrong loop members"]) ++
-              (if alike vs m && m.members.any (·.2.taken) == takes then []
+              (if alike vs m && m.members.any (·.2.taken) == (takes && !p.loopCheck.any (·.count == 0)) then []
                 else
                   let diff := fun (s t : Store) => s.roots.filter fun x => t.root? x.1 != some x.2
                   let stopped := m.strands.map fun st => (st.id, st.frames.map (·.point))

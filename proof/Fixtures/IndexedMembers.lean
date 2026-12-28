@@ -57,7 +57,7 @@ def operandRuns : List String :=
     fn := a.fn
     pos := a.first
     count := 4
-    cells := fun cs => a.listed ([], 0) cs && cs.all fun c => c.elements.any fun e =>
+    cells := fun act cs => a.listed act cs && cs.all fun c => c.elements.any fun e =>
       !e.takes 0 && e.takes 1 && e.takes 2 && e.takes 3 }
   let p : MemberProbe.Program := { name := a.name, source := a.source, watch := [a.watch], loopCheck := some check }
   let rest := p.code.sites.filter fun s => !(s.fn == a.fn && s.first == a.first && s.form == .loop)
