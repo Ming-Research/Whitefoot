@@ -74,15 +74,15 @@ theorem partial_held (laws : StateLaws σ) {E I : State σ} {h : HeaderInfo} {ne
       [contentValue (evalAll σ v I) now, ownedOf (rootContent I a r)])
     (value : ∀ o x, contentValue (evalAll σ v E) old = some o → rootContent I a r = some (.owned x) →
       z = some (headerOverlay σ (E.projectionOf r).isSome o x ty (h.placesOf r))) :
-    NamesHeld σ locs r (E.projectionOf r) base parent (some ty) refTy g [z] := by
+    NamesHeld σ locs r (E.projectionOf r) base parent (some ty) refTy g [z, ownedOf (rootContent I a r)] := by
   intro p hp
   obtain ⟨d, hd, root, mode, q, T, t, el, path, ht, he, all⟩ := n p hp
   have eq : t = ty := (Option.some.inj ht).symm
   subst t
   refine ⟨d, hd, root, mode, q, T, ty, el, path, rfl, he, ?_⟩
   intro c hc
-  rw [List.mem_singleton] at hc
-  subst c
+  rcases List.mem_cons.1 hc with rfl | rest
+  case inr => exact all c (List.mem_cons_of_mem _ rest)
   obtain ⟨x, finish, named⟩ := all _ List.mem_cons_self
   obtain ⟨w, view, stored⟩ := all _ (List.mem_cons_of_mem _ List.mem_cons_self)
   have present := CallWrites.owned_of_some view
