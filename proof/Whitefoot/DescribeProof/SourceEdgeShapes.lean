@@ -270,10 +270,13 @@ theorem put_shape {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {param 
   unfold updateActs at h
   obtain ⟨⟨_,_⟩,_,h⟩ := Option.bind_eq_some_iff.mp h
   dsimp only at h
-  obtain ⟨⟨_,_⟩,take,h⟩ := Option.bind_eq_some_iff.mp h
-  obtain ⟨⟨_,_⟩,_,h⟩ := Option.bind_eq_some_iff.mp h
-  cases h
-  split at take <;> cases take <;> rfl
+  split at h
+  all_goals
+    obtain ⟨⟨_,_⟩,take,h⟩ := Option.bind_eq_some_iff.mp h
+    cases take
+    obtain ⟨⟨_,_⟩,_,h⟩ := Option.bind_eq_some_iff.mp h
+    cases h
+    rfl
 
 theorem afterPut {info : CallInfo σ} {put : Act σ} (h : EdgeShape put) :
     After (some { info, after := [put] }) := batch_cons h batch_nil
@@ -445,7 +448,7 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
       | exact trivial
       | with_reducible exact handles (by assumption)
       | with_reducible exact binds (by assumption)
-      | with_reducible exact guardBatch _ (by assumption)
+      | with_reducible exact guardBatch _ rfl
       | with_reducible exact afterPut (put_shape (by assumption))
       | with_reducible refine hWith _ _ _ _ _ ?_
       | with_reducible refine hCall _ _ _ _ ?_
