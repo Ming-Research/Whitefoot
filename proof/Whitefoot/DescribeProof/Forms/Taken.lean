@@ -44,6 +44,22 @@ theorem taken_split {st : State σ} (xs : List (Act σ)) {ys : List (Act σ)} {a
       obtain ⟨b, mid, one, two⟩ := ih rest
       exact ⟨b, mid, .known st x xs a a' b prior y h mid value here one, two⟩
 
+/-- The first act apart from the others. The run past it admits only valuations
+that the act leads to, whether or not it knows the content of a value the act made. -/
+theorem taken_cons {st : State σ} {act : Act σ} {acts : List (Act σ)} {a c : ArrivalAt σ}
+    {prior out : SValuation → Prop} (h : ActsTaken σ st (act :: acts) a c prior out) :
+    ∃ b mid, (∀ w, mid w → FromAct st act a b prior w) ∧ ActsTaken σ (st.perform act) acts b c mid out := by
+  cases h with
+  | cons _ _ _ _ _ _ _ _ _ rest => exact ⟨_, _, fun _ from_ => from_, rest⟩
+  | known _ _ _ _ _ _ _ _ _ _ _ _ rest => exact ⟨_, _, fun _ from_ => from_.1, rest⟩
+
+/-- What an act leads to from fewer valuations it leads to from more. -/
+theorem fromAct_mono {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {prior prior' : SValuation → Prop}
+    (more : ∀ v, prior v → prior' v) {w : SValuation} (h : FromAct st act a b prior w) :
+    FromAct st act a b prior' w := by
+  obtain ⟨v, batch, holds, rest⟩ := h
+  exact ⟨v, batch, more v holds, rest⟩
+
 /-- One act, taken under every valuation admitted so far. -/
 theorem taken_one {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {prior : SValuation → Prop}
     (here : ∀ v, prior v → CoversUnder σ st a v → ∃ batch : List (String × Option Held),

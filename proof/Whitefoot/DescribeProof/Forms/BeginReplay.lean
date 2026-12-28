@@ -78,24 +78,24 @@ private theorem prefix_reads {r : StrandReach} {start row : Row P} {u t : Store}
       exact read
     | consume eq _ _ _ | write eq _ _ | claim eq _ _ _ _ => rw [eq] at read; cases read
 
-/-- The frame can repeat each original handle walk at the guard test
+/-- The frame can repeat the walk to any handle of the statement at the guard test
 given agreement since the end of the row on the strand's local roots. -/
 theorem begin_replay {D : Type} [Code D SourcePt] {R : Realized D SourcePt Ty} {m m' : Machine SourcePt}
     {st : Strand SourcePt} {f : Frame SourcePt} {callers : List (Frame SourcePt)}
     {n : SourcePt} {r : StrandReach} {t : Store} {events : List RowEvent}
-    {W : (KeyedPlace → Row SourcePt) → Row SourcePt} {p : KeyedPlace}
+    {W : (KeyedPlace → Row SourcePt) → Row SourcePt} {p : KeyedPlace} {i : ObjId}
     (hfrom : R.StepFrom m s st m')
     (named : programPlacesNamed R.tc R.pr R.prog = true) (unheld : BeginsUnheld R m)
     (hp : st.pending = []) (hm : st.mode = .run) (hfr : st.frames = f :: callers)
     (hres : R.result m st f = .ok store evs (.atomicBegin o hd n))
     (passes : Passes st.reach m.store W (.gives m.store events p))
     (defined : ({kind := .read, place := p.place} : Access).defined m.store st.reach.holding = true)
-    (got : m.store.get? p.place = some (.owned (.handle o)))
+    (got : m.store.get? p.place = some (.owned (.handle i)))
     (inside : ∀ a ∈ RowEvent.accesses events ++ [{kind := .read, place := p.place}],
       a.kind = .read ∧ a ∈ RowEvent.accesses evs)
     (since : SameOn (Readable s []) store t) (redirect : r.redirect = st.reach.redirect) :
     (∀ e ∈ events, e.IsRead) ∧ Walks r t W (.gives t events p) ∧ t.placeExists p.place = true ∧
-      t.get? p.place = some (.owned (.handle o)) := by
+      t.get? p.place = some (.owned (.handle i)) := by
   have apart := begin_prefix hfrom named unheld hp hm hfr hres
   let Z := fun root => Readable s [] root ∧ ∀ w ∈ RowEvent.accesses evs, w.kind ≠ .read → root ≠ w.place.root
   have row : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] =

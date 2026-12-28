@@ -179,7 +179,7 @@ theorem opened_test (h : DescribePremises w permits src env start received)
   obtain ⟨name, place, guard⟩ := O.guard_
   have valid : ValidAs m s f.readAct [] (state.applyAll pre) b := fun r mem =>
     (O.valid r mem).trans (valid_emit_quiet m s (ks := []) (fun _ no => absurd no List.not_mem_nil) _).symm
-  have both := header_takes expressions h.reads live look owes mode frames clear O.fn_ O.mem O.here O.stands O.kind
+  have both := header_takes expressions h.reads live look owes mode frames clear O.fn_ O.mem O.here O.stands O.first O.kind
     (List.isEmpty_eq_false_iff.2 O.targets) stmt scope fuel source (by rw [fuel]; exact guard) O.along O.edge
     valid.validWith O.same
   refine ⟨fun reads ok => ?_, both.2⟩

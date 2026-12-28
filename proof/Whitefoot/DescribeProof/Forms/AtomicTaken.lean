@@ -29,7 +29,7 @@ theorem referents_kept (laws : StateLaws σ) : ∀ {acts : List (Act σ)} {S : S
     S.actsFormed acts = true → ∀ {r : String} {d : FormalReads}, DescribeProof.RootsMade.HasRoot (S.applyAll acts) r →
       (S.applyAll acts).formal? r = some d →
         (∀ act ∈ acts, placed act ≠ some r) ∧ DescribeProof.RootsMade.HasRoot S r ∧ S.formal? r = some d
-  | [], _, _, _, _, _, has, found => ⟨fun _ mem => by cases mem, has, found⟩
+  | [], _, _, _, _, _, has, found => ⟨fun _ mem => (nomatch mem), has, found⟩
   | act :: acts, S, well, formed, r, d, has, found => by
     have both : (act.formedIn S && (S.perform act).actsFormed acts) = true := formed
     rw [Bool.and_eq_true] at both

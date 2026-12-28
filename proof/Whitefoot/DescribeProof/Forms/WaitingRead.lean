@@ -23,11 +23,11 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {o : ObjId} {hd : Atomic} {next : SourcePt}
 
 private theorem handles_eat {σ : StateSetting} {rd : ActReads σ} {fuel : Nat} {tag : Nat → String → String} :
-    ∀ (ps : List (Tree × Nat)) {acts : List (Act σ)}, handleReads rd fuel tag ps = some acts → Formed.Eating acts
+    ∀ (ps : List (Tree × Nat)) {acts : List (Act σ)}, handleReads rd fuel tag ps = some acts → Formed.OperandActs acts
   | [], _, h => by
     rw [handleReads] at h
     obtain rfl := Option.some.inj h
-    exact Formed.eating_nil
+    exact Formed.operand_nil
   | (p, i) :: ps, _, h => by
     rw [handleReads] at h
     obtain ⟨⟨walk, q⟩, gives, h⟩ := Option.bind_eq_some_iff.1 h
@@ -35,8 +35,8 @@ private theorem handles_eat {σ : StateSetting} {rd : ActReads σ} {fuel : Nat} 
     split at h
     · obtain ⟨tail, rest, eq⟩ := Option.bind_eq_some_iff.1 h
       obtain rfl := Option.some.inj eq
-      exact Formed.eating_append ((Formed.walks_eat _ _).place _ p _ gives)
-        (Formed.eating_cons rfl (handles_eat ps rest))
+      exact Formed.operand_append ((Formed.operand_walks _ _).place _ p _ gives)
+        (Formed.operand_cons rfl (handles_eat ps rest))
     · cases h
 
 /-- The acts that read the handles still to come are taken one handle after
@@ -131,7 +131,7 @@ theorem waiting_read (h : DescribePremises w permits src env start received)
       (tree.stmt.tokens.length * 4 + 8) tag ((atomicTargets tree.stmt).map (·.2)).zipIdx = some walks)
     (along : Along R src m prior s f state inputs [] (R.reading src m prior s f) inputs)
     (edge : OnEdge R src f state walks) :
-    Formed.Eating walks ∧ ∃ a out, Along R src m prior s f state inputs walks a out ∧ a.store = m.store ∧
+    Formed.OperandActs walks ∧ ∃ a out, Along R src m prior s f state inputs walks a out ∧ a.store = m.store ∧
       (state.applyAll walks).formalsRooted = true ∧ ValidAs m s f.readAct [] (state.applyAll walks) a := by
   have eaten := handles_eat _ read
   obtain ⟨after, transfer⟩ := id edge

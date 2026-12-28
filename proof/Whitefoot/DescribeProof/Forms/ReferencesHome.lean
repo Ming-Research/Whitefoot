@@ -6,7 +6,7 @@ import Whitefoot.DescribeProof.Forms.Made
 # Where the references stand once an operand has its value (part L8, #2123)
 
 An operand reads, forms or constructs values, and it takes whole owners
-(`Eating`). So a reference the arrival after its acts holds stood at that place
+(`OperandActs`). So a reference the arrival after its acts holds stood at that place
 before them (`eaten_references`). A reference that a root of the state held at the
 row stood in the whole of the root's own binding, so one does after them
 (`references_home`).
@@ -67,7 +67,7 @@ private theorem emptied_references {s t : Store} {p : Place} (put : s.put p none
     simp [Place.overlaps, Place.covers, there, back]
   exact (StateProof.get?_put_apart put off).symm.trans got
 
-theorem act_references {st : State σ} {v : SValuation} {a b : ArrivalAt σ} {act : Act σ} (eaten : eats act = true)
+theorem act_references {st : State σ} {v : SValuation} {a b : ArrivalAt σ} {act : Act σ} (eaten : outsideOperand act = false)
     (taken : ActTaken σ st v a b act) : ReferencesFrom a b := by
   intro q held got refers
   by_cases still : leavesStore act = true
@@ -75,21 +75,20 @@ theorem act_references {st : State σ} {v : SValuation} {a b : ArrivalAt σ} {ac
     rw [act_store taken still within] at got
     exact got
   · cases act with
-    | write root place w ver =>
+    | write root path w ver =>
       cases w with
       | consumed =>
         obtain ⟨p, h, _, _, gives, put, _⟩ := taken
         obtain rfl : h = none := gives
         exact emptied_references put got refers
-      | value => cases eaten
-      | effect => cases eaten
+      | value | effect => cases path <;> cases eaten
     | through => cases eaten
     | declare => cases eaten
     | _ => exact absurd rfl still
 
 /-- An operand's acts put no reference anywhere. -/
 theorem eaten_references {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ} {prior out : SValuation → Prop}
-    (taken : ActsTaken σ st acts a b prior out) (eaten : Eating acts)
+    (taken : ActsTaken σ st acts a b prior out) (eaten : OperandActs acts)
     (some_ : ∃ v, out v ∧ CoversUnder σ (st.applyAll acts) b v) : ReferencesFrom a b := by
   induction taken with
   | nil => exact fun _ _ got _ => got
@@ -118,7 +117,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {
 /-- After an operand's acts a reference that a root of the state holds stands in
 the whole of the root's own binding. -/
 theorem references_home (H : Here R src m prior s f strand fn s0 st0 inputs) (others : OthersKeep R src env m prior)
-    (laws : StateLaws (R.setting src)) (along : Along R src m prior s f st0 inputs acts a out) (eaten : Eating acts)
+    (laws : StateLaws (R.setting src)) (along : Along R src m prior s f st0 inputs acts a out) (eaten : OperandActs acts)
     (formed : st0.actsFormed acts = true) :
     ∀ r ∈ (st0.applyAll acts).roots, ∀ p, a.place r.1 = some p → ∀ held, a.store.get? p = some held →
       held.targets.isNone = false → p = .binding f.readAct r.1 := by

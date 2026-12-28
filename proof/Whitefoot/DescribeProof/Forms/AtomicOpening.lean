@@ -172,7 +172,7 @@ theorem opening_taken (laws : StateLaws σ) {hist : Array Event → σ.History} 
   have rooted1 := atomic_rooted well.wellFormed entry rooted
   have well2 := RootTypes.perform_wf laws well1 form
   have rooted2 := operands_rooted laws (acts := [.form (tag "reference") (referentName binder) [] rty none]) well1
-    (by simp only [State.actsFormed, Bool.and_true]; exact form) (Formed.eating_one rfl) rooted1
+    (by simp only [State.actsFormed, Bool.and_true]; exact form) (Formed.operand_one rfl) rooted1
   have rooted2 : ((S.perform (.atomic (referentName binder) (tag "state") sty (tag "atomic"))).perform
       (.form (tag "reference") (referentName binder) [] rty none)).formalsRooted = true := rooted2
   have version : (S.perform (.atomic (referentName binder) (tag "state") sty (tag "atomic"))).rootVer

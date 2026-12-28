@@ -187,7 +187,7 @@ theorem making_ran (free : RaceFreeRuns (R.started src entryStart received) env)
     rw [actsFormed_append, Bool.and_eq_true] at all
     exact all.1
   refine ⟨a, out, along, rfl, valid,
-    refs_last logged (references_home H others h.laws along (atom_eats making.gives) before),
+    refs_last logged (references_home H others h.laws along (atom_operands making.gives) before),
     row.places along edge rootless, control⟩
 
 omit making in

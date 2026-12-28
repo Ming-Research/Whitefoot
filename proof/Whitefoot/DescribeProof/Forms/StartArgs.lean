@@ -127,10 +127,10 @@ theorem Argued.rootless {rd : ActReads σ} {fuel : Nat} {nm : String → String}
   | cons gives _ ih => exact rootless_append (atom_rootless gives) ih
 
 theorem Argued.eating {rd : ActReads σ} {fuel : Nat} {nm : String → String} {as : List (String × Tree)}
-    {ps : List (String × List (Act σ) × String)} (h : Argued rd fuel nm as ps) : Eating (argumentActs ps) := by
+    {ps : List (String × List (Act σ) × String)} (h : Argued rd fuel nm as ps) : OperandActs (argumentActs ps) := by
   induction h with
-  | nil => exact eating_nil
-  | cons gives _ ih => exact eating_append (atom_eats gives) ih
+  | nil => exact operand_nil
+  | cons gives _ ih => exact operand_append (atom_operands gives) ih
 
 theorem Argued.names {rd : ActReads σ} {fuel : Nat} {nm : String → String} {as : List (String × Tree)}
     {ps : List (String × List (Act σ) × String)} (h : Argued rd fuel nm as ps) :

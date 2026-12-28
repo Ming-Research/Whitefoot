@@ -18,7 +18,7 @@ open DescribeProof.Formed DescribeProof.RootTypes StateProof StateProof.Extend
 variable {σ : StateSetting} {st : State σ}
 
 private theorem operand_keeps (laws : StateLaws σ) (well : WF st) {act : Act σ}
-    (formed : act.formedIn st = true) (operand : eats act = true) :
+    (formed : act.formedIn st = true) (operand : outsideOperand act = false) :
     (st.perform act).known = st.known ∧
       ∀ x, (st.perform act).rootTyOf x = st.rootTyOf x := by
   by_cases quiet : act.quiet = true
@@ -35,14 +35,14 @@ private theorem operand_keeps (laws : StateLaws σ) (well : WF st) {act : Act σ
   | _ => first | exact absurd rfl quiet | cases operand
 
 private theorem operand_rooted (laws : StateLaws σ) (well : WF st) {act : Act σ}
-    (formed : act.formedIn st = true) (operand : eats act = true) (rooted : st.formalsRooted = true) :
+    (formed : act.formedIn st = true) (operand : outsideOperand act = false) (rooted : st.formalsRooted = true) :
     (st.perform act).formalsRooted = true := by
   obtain ⟨adds, wf⟩ := perform_addsWF laws well act formed
   obtain ⟨known, types⟩ := operand_keeps laws well formed operand
   have formals : ∀ x, (st.perform act).formal? x = st.formal? x := by
     intro x
     rw [Iterations.formal?_known wf.wellFormed, Iterations.formal?_known well.wellFormed, known]
-  have roots := act_roots ((eating_one operand).rootless act List.mem_cons_self) st
+  have roots := act_roots ((operand_one operand).rootless act List.mem_cons_self) st
   unfold State.formalsRooted at rooted ⊢
   refine List.all_eq_true.2 fun ⟨r, u⟩ mem => ?_
   obtain ⟨⟨r', old⟩, before, eq⟩ := roots (r, u) mem
@@ -67,25 +67,25 @@ private theorem operand_rooted (laws : StateLaws σ) (well : WF st) {act : Act �
 
 /-- The walk makes no formal and ends none. -/
 theorem operands_known (laws : StateLaws σ) : ∀ {acts : List (Act σ)} {s : State σ},
-    WF s → s.actsFormed acts = true → Eating acts → (s.applyAll acts).known = s.known
+    WF s → s.actsFormed acts = true → OperandActs acts → (s.applyAll acts).known = s.known
   | [], _, _, _, _ => rfl
-  | act :: acts, s, well, formed, eatsAll => by
+  | act :: acts, s, well, formed, operands => by
     have both : (act.formedIn s && (s.perform act).actsFormed acts) = true := formed
     obtain ⟨one, rest⟩ := Bool.and_eq_true_iff.1 both
     exact (operands_known laws (acts := acts) (perform_wf laws well one) rest
-      (fun a mem => eatsAll a (List.mem_cons_of_mem _ mem))).trans
-        (operand_keeps laws well one (eatsAll act List.mem_cons_self)).1
+      (fun a mem => operands a (List.mem_cons_of_mem _ mem))).trans
+        (operand_keeps laws well one (operands act List.mem_cons_self)).1
 
 /-- Apply this to the walk of the handle and its final read. -/
 theorem operands_rooted (laws : StateLaws σ) : ∀ {acts : List (Act σ)} {s : State σ},
-    WF s → s.actsFormed acts = true → Eating acts → s.formalsRooted = true →
+    WF s → s.actsFormed acts = true → OperandActs acts → s.formalsRooted = true →
       (s.applyAll acts).formalsRooted = true
   | [], _, _, _, _, rooted => rooted
-  | act :: acts, s, well, formed, eatsAll, rooted => by
+  | act :: acts, s, well, formed, operands, rooted => by
     have both : (act.formedIn s && (s.perform act).actsFormed acts) = true := formed
     obtain ⟨one, rest⟩ := Bool.and_eq_true_iff.1 both
     exact operands_rooted laws (acts := acts) (perform_wf laws well one) rest
-      (fun a mem => eatsAll a (List.mem_cons_of_mem _ mem))
-      (operand_rooted laws well one (eatsAll act List.mem_cons_self) rooted)
+      (fun a mem => operands a (List.mem_cons_of_mem _ mem))
+      (operand_rooted laws well one (operands act List.mem_cons_self) rooted)
 
 end Kernel.FormsProof

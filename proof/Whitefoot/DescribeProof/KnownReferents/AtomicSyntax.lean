@@ -125,7 +125,8 @@ theorem handle_named : atomicTargets s.stmt ≠ [] := by
   have there : (x.text, Tree.node "place" ps) ∈ atomicTargets (.node "atomic_stmt"
       ([.leaf t] ++ ([.leaf x] ++ ([.leaf is_] ++ ([.leaf amp] ++ ([.node "place" ps] ++ rest)))))) := by
     unfold atomicTargets
-    rw [RootTypes.stmt_same (show "atomic_stmt" ≠ "stmt" by decide)]
+    dsimp only
+    rw [RootTypes.stmt_same (s := .node "atomic_stmt" _) (show "atomic_stmt" ≠ "stmt" by decide)]
     refine List.mem_filterMap.2 ⟨1, List.mem_range.2 (by simp [Tree.kids]), ?_⟩
     show (if is_.text == "=" && amp.text == "&" && (Tree.node "place" ps).prod == "place" then
       some (x.text, Tree.node "place" ps) else none) = _

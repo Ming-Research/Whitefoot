@@ -238,7 +238,7 @@ theorem header_takes {start : EntryStart} {env : Env} (expressions : Expressions
     (alone : (header.held o).any (fun i => m.strands.any fun y => y.id != strand.id && y.holding.contains i) = false)
     {fn : SourceFn} (fn_ : (R.source src).fn? f.point.fn = some fn) (mem : fn ∈ (R.source src).fns)
     {s0 : Tree} (here : f.point.pos ∈ fnPositions fn) (stands : stmtAt fn.body f.point.pos = some s0)
-    (kind : s0.stmt.prod = "atomic_stmt") (targets : (atomicTargets s0.stmt).isEmpty = false)
+    (first : f.point.phase = 0) (kind : s0.stmt.prod = "atomic_stmt") (targets : (atomicTargets s0.stmt).isEmpty = false)
     {pi : PosInfo} (stmt : pi.stmt = s0.stmt) (scope : pi.scope = scopeAt fn f.point.pos)
     (fuel : pi.fuel = s0.stmt.tokens.length * 4 + 8) {readOnly : Bool}
     (source : header.test = (atomicHeader (R.params src) (R.source src) f.point f.readAct pi readOnly).test)
@@ -279,7 +279,7 @@ theorem header_takes {start : EntryStart} {env : Env} (expressions : Expressions
       unfold rowReads
       rw [stands, fuel]
       refine List.mem_append_right _ ?_
-      simp only [kind, targets, BEq.rfl, Bool.not_false, Bool.and_self, ↓reduceIte]
+      simp only [first, kind, targets, BEq.rfl, Bool.not_false, Bool.and_self, ↓reduceIte]
       exact List.mem_singleton.2 rfl
     have inside := Listed.guard_typed here stands (original.trans guard_)
       (KnownReferents.guard_seen reads mem stands kind guard_).2
