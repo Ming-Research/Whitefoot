@@ -287,6 +287,37 @@ def constantText : String :=
 #eval expectEq "the return's first row" (firstAt 0) (some "joins, then phase 16")
 #eval expectEq "the return's row after the join" (firstAt 16) (some "reads a")
 
+/-- The same return where it also moves a part: the rows after the part move
+are the join and then the arguments, over the bindings that hold what the first
+row evaluated [WIN-3, FN-10]. -/
+def startMoveText : String :=
+  "struct Pair {\n  a: Box<u64>;\n  b: u64;\n}\n" ++
+  "fn g(b: u64) -> result: u64 pure waits {\n  return b;\n}\n" ++
+  "fn f(a: &u64, b: Box<u64>) -> result: u64 reads(a) waits {\n  spawn g(b: 0_u64);\n" ++
+  "  let p = Pair(a: move b, b: 0_u64);\n  return musttail f(a: &a^, b: move p.a);\n}\n"
+
+/-- What the row of the return does first at a phase, whether `statementRead`,
+by which `BorrowsFollowTheirNode` names the arguments, adds a held name to the
+scope there, and which of the arguments it gives are direct borrows. -/
+def movedAt (phase : Nat) : Option (String × Bool × List Bool) := do
+  let .derived tree _ := judgeRecord .source (bytesOf startMoveText) | none
+  let src := readSource tree
+  let f ← src.fn? "f"
+  let pt : SourcePt := { fn := "f", pos := [2], phase }
+  let (stmt, names, _) ← statementRead prm src f pt
+  let args ← tailArgs prm src f (← (rowExprs stmt).head?)
+  let first := match sourceRowOf prm src posInfo pt ([], 0) with
+    | .finish (.join next) => s!"joins, then phase {next.phase}"
+    | .read p _ => if p == Place.binding ([], 0) "a" then "reads a" else "reads another"
+    | .outside why => why
+    | _ => "another row"
+  return (first, names.length == (scopeAt f [2]).length + 1, args.map fun x => (borrowedOutright (atomExpr x)).isSome)
+
+#eval expectEq "the row after a part move joins"
+  (movedAt afterPartMove) (some ("joins, then phase 16", true, [true, false]))
+#eval expectEq "the row after that join evaluates the borrow"
+  (movedAt 16) (some ("reads a", true, [true, false]))
+
 /-- `ArgumentPhase` has the row at phase 16, as it has the row of a self-tail
 call in a function that starts nothing. Without it `ArgumentBorrowsPresent` and
 `BorrowsFollowTheirNode` say nothing of the borrow `&a^` above. -/
