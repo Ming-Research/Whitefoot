@@ -27,8 +27,8 @@ instance (body : List Tree) (a pos : SPos) (phase : Nat) : Decidable (AtomicPoin
   unfold AtomicPoints.Open AtomicPoints.Around AtomicPoints.AtomicAt
   infer_instance
 
-instance (id : StrandId) (held : List ObjId) : (r : Root) → Decidable (StrandLocal.Readable id held r)
-  | .binding a _ => inferInstanceAs (Decidable (a.1 = id))
+instance (s : StrandId) (held : List ObjId) : (r : Root) → Decidable (StrandLocal.Readable id s held r)
+  | .binding a _ => inferInstanceAs (Decidable (a.1 = s))
   | .constant _ => inferInstanceAs (Decidable True)
   | .state o => inferInstanceAs (Decidable (o ∈ held))
   | .frozen _ => inferInstanceAs (Decidable False)
@@ -65,7 +65,7 @@ def objectsRead (c : SrcCode σ1) (ms : List (Machine SourcePt)) : List (SourceP
       roots.filterMap fun x => do
         let p ← place x
         let .state _ := p.root | none
-        return (f.point, decide (StrandLocal.Readable s held p.root))
+        return (f.point, decide (StrandLocal.Readable id s held p.root))
 
 #guard (objectsRead firstCaseSym firstMachines).all (·.2) &&
   statements.all fun s => (objectsRead firstCaseSym firstMachines).any (·.1.fn == s.1)

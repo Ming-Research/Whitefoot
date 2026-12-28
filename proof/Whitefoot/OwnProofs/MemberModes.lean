@@ -114,6 +114,7 @@ private theorem host_at {Q D : Type} [Code D Q] {code : D} {u : Machine Q} {t : 
     {k dest writes next produced} (md : t.mode = .host k dest writes next produced) :
     stepStrand code env u s = resumeAt u s { t with steps := t.steps + 1 } k dest next produced := by
   simp [stepStrand, resumeAt, live, found, active, ready, empty, md]
+  cases produced <;> first | rfl | split <;> rfl
 
 private theorem project_resume (u : Machine P) (t : Strand P) (k : Nat) (dest : Place)
     (next : P) (produced : Option Held) (plain : Continues t next) :

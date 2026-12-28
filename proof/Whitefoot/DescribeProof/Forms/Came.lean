@@ -368,7 +368,7 @@ theorem came {w : Witness R} {permits : HostPermits} (h : DescribePremises w per
         rcases moved with ⟨move, _⟩ | born
         · rw [frames, mode] at move
           refine move_came move leads ⟨m0, before, g, List.suffix_refl _, ?_, rfl⟩ old0 x there
-          rw [ExitHistory.frame_ids reach0 live0 zmem g own, zid]
+          rw [show g.act.1 = z.id from ExitHistory.frame_ids reach0 live0 zmem g own, zid]
           exact ready
         · rw [frames] at born
           exact born_came born leads x there
@@ -391,7 +391,7 @@ theorem came {w : Witness R} {permits : HostPermits} (h : DescribePremises w per
           cases there
         | cons g rest =>
           obtain ⟨X, here, mode', frames', _⟩ :=
-            own_step (R := w.realized src env entryStart received) reach0 (owned_reached h free (newest_reached earlier)).2 hz run frames
+            own_step (R := (w.realized src env entryStart received).run) reach0 (owned_reached h free (newest_reached earlier)).2 hz run frames
               (fun r => hr ⟨g, rest, frames, r⟩) step
           obtain ⟨k, kmem, kact⟩ := targets_frame there
           have yid : y.id = t := by
@@ -400,7 +400,7 @@ theorem came {w : Witness R} {permits : HostPermits} (h : DescribePremises w per
             · rw [← same, ExitHistory.frame_ids reach0 live0 zmem f fmem, zid]
             · exact (none_ frames fresh).elim
           obtain rfl := Option.some.inj
-            ((strand_listed (R := w.realized src env entryStart received) reach.2.2.1 mem yid).symm.trans here)
+            ((strand_listed (R := w.realized src env entryStart received) (Realized.run_at.mp reach.2.2.1) mem yid).symm.trans here)
           refine came_later (old z zmem x ?_)
           rw [run, frames]
           rw [mode', frames'] at there
