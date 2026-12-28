@@ -197,7 +197,7 @@ theorem header_overlay_at {h : HeaderInfo} {nexts : List (State σ)} {s : State 
     obtain ⟨n, hn, rfl⟩ := node_of_has has
     unfold contentValue at start ⊢
     rw [← inputs.1 n hn, start]
-  have actual : u.own (versionName h r) = rootContent st a r := own_value inputs overlay first
+  have actual : u.own (versionName h r) = rootContent st a r := own_value inputs.2.2.2 overlay first
   have value := header_over ok u node (Bool.eq_false_iff.1 part) before
     ((tyOf_cases wf ok sub (.inl has)).trans type) (actual.trans physical)
   obtain ⟨takes, room⟩ := overlay_takes laws listed (st.projectionOf r).isSome x z ty
