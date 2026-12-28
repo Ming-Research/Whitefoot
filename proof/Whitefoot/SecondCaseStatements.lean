@@ -122,7 +122,8 @@ def secondCaseRealized {C P : Type} (c : C) (env : Env) (nodeOf : NodeMap P Stri
   { code := c, env, tc := secondCaseCells, pr := secondCasePr, prog := secondCaseProg, nodeOf, val }
 
 /-- W has no named constants. At a reached, recorded and race-free machine
-of a realization, acceptance supplies the written bounds, variant checks,
+of a realization, up to the first launch that takes a site's permission,
+acceptance supplies the written bounds, variant checks,
 step types and absence of window parts for the first events. The named
 ownership statements and the answers proved on the same recorded arrivals
 give values in the places a subscript selects [WIN-1], values for live
@@ -137,17 +138,17 @@ def SecondCaseOwnership : Prop :=
       secondCaseDerives →
     QueryAgrees secondCaseReading c env nodeOf secondCaseStateAt secondCaseProg secondCasePr secondCaseCells val →
     ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat),
-      Reaches c env (Machine.start c) m →
+      Reaches c env (Machine.start c) m → NoneTaken m →
       PassedFacts c env secondCaseCells secondCasePr secondCaseProg nodeOf m → m.record = true →
       ¬ Race m.trace → RunningFrame c env m s st f → nodeOf f.point = some (fn, j) →
       (∀ (b : Body String) (nd : Node String), secondCaseProg[fn]? = some b → b.nodes[j]? = some nd →
         ∀ e ∈ nd.evs.head?.toList, ∀ p ∈ e.places, ∀ (base : RPlace String) (t : String) (i : Sym),
           p = base.extend [.index t i] →
-          ∀ sel, resolvePlace secondCaseCells b (val m f) m.store f.act p = some sel →
+          ∀ sel, resolvePlace secondCaseCells b (val m f) m.store f.readAct p = some sel →
             ∀ q ∈ sel.places, m.store.holds q = true) ∧
       (∀ (a : AState String) (x : String), (secondCaseRealized c env nodeOf val).stateAt fn j = some a →
-        x ∈ a.live → m.store.holds (Place.binding f.act x) = true) ∧
+        x ∈ a.live → m.store.holds (Place.binding f.readAct x) = true) ∧
       (∀ (an : Analysis String) (r : String), (secondCaseRealized c env nodeOf val).analysis fn = some an →
-        staticValid an j r = true → ∀ q ∈ heldTargets m.store (.binding f.act r), m.store.placeExists q = true)
+        staticValid an j r = true → ∀ q ∈ heldTargets m.store (.binding f.readAct r), m.store.placeExists q = true)
 
 end Kernel

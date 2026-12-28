@@ -20,6 +20,7 @@ for the statements of `RowCover.lean`.
 
 namespace Kernel
 attribute [local instance] PointReading.own
+set_option allowUnsafeReducibility true
 attribute [local reducible] Frame.readAct
 
 namespace CallProof

@@ -1,5 +1,6 @@
 import Whitefoot.SecondCaseOwnership
 import Fixtures.SecondCasePrefixes
+import Whitefoot.OwnProofs.MemberReading
 
 /-!
 # Realization of the second transcription
@@ -81,7 +82,8 @@ private theorem waiting {m : M} {t : StrandId} {st : Strand Pt} {f g : F} {rest 
 
 private theorem kept (env : Env) :
     CapturesKept secondCaseLowered env secondCaseCells secondCasePr secondCaseProg { node := some } valuation := by
-  intro m m' src t t' st st' g g' reach ne hs ht _ ht' _
+  intro m m' src t t' st st' g g' reach _ ne hs ht _ ht' _
+  rw [speakers_plain (fs := st.frames) (fun _ _ => rfl), speakers_plain (fs := st'.frames) (fun _ _ => rfl)]
   refine ⟨fun _ _ fn j b a _ hb ha => carry fn j b a hb ha _ _ _ _ _,
     fun _ _ _ _ _ _ fn j b a _ hb ha => carry fn j b a hb ha _ _ _ _ _, ?_⟩
   intro g0 rest g1 rest' hf hg hf' hg'
@@ -125,7 +127,7 @@ private theorem no_create (env : Env) :
 private theorem no_statements {env : Env} {m : M} (reach : Reaches secondCaseLowered env start m)
     (live : m.ended = none) {st : Strand Pt} (mem : st ∈ m.strands) :
     guardStateFit secondCaseCells secondCaseProg { node := some } m st = true ∧
-      deliveredStateFit secondCaseCells secondCaseProg some m st = true ∧
+      deliveredStateFit secondCaseCells secondCaseProg ({ node := some } : NodeMap Pt String).stateNode m st = true ∧
       beginCapture secondCaseLowered m st = none := by
   have ok := live_node reach live
   simp only [node, Bool.and_eq_true] at ok
@@ -146,7 +148,17 @@ private theorem no_statements {env : Env} {m : M} (reach : Reaches secondCaseLow
 private theorem objects_live (x : M) (h : node x = true) : statementObjectsLiveB x = true := by
   unfold node at h
   simp only [Bool.and_eq_true] at h
-  exact h.1.2
+  exact h.1.2.1
+
+/-- No execution of the transcription has a member. -/
+theorem noneTaken {env : Env} {m : M} (reach : Reaches secondCaseLowered env start m) (live : m.ended = none) :
+    NoneTaken m := by
+  have ok := live_node reach live
+  unfold node at ok
+  simp only [Bool.and_eq_true] at ok
+  intro x mem
+  rw [List.isEmpty_iff.mp ok.1.2.2] at mem
+  cases mem
 
 /-- No strand has an atomic statement, so every object one holds lives. -/
 theorem statements_live (env : Env) : StatementObjectsLive (P := Pt) secondCaseLowered env :=
@@ -179,11 +191,10 @@ theorem realizes (env : Env) :
   unfold staticPremises at h
   simp only [Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩ := h
-  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, rfl,
-    ⟨.empty rfl (fun _ => rfl) (by decide +kernel) (by decide +kernel), h10⟩, ?_,
+  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, ⟨rfl, fun _ => rfl⟩,
+    ⟨.empty rfl (fun _ => rfl) (by decide +kernel) (by decide +kernel), h10⟩,
+    ⟨fun _ _ _ _ _ _ run frames => frameRealizedB_spec ins_eq frames (row_ok run).1,
+      fun _ _ _ _ _ _ _ _ _ _ yes => (no_apart yes).elim⟩,
     ⟨no_create env, hostValuesFit_of_walk walked free env _⟩, kept env, lawful⟩
-  intro m s st f run
-  obtain ⟨fn, j, hp, hstep, hjoin⟩ := frameRealizedB_spec ins_eq (row_ok run).1
-  exact ⟨fn, j, hp, hstep, hjoin, fun _ _ hyes => False.elim (no_apart hyes)⟩
 
 end SecondCaseRuns.LoweredWalk

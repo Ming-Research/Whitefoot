@@ -28,6 +28,7 @@ judgment of the run keeps their accesses apart (`SiblingsKeepArguments`).
 namespace Kernel
 
 attribute [local instance] PointReading.own
+set_option allowUnsafeReducibility true
 attribute [local reducible] Frame.readAct
 
 variable {T K C P : Type}

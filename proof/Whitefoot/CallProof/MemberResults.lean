@@ -6,6 +6,7 @@ import Whitefoot.CallProof.MemberLive
 namespace Kernel.CallProof
 
 attribute [local instance] PointReading.own
+set_option allowUnsafeReducibility true
 attribute [local reducible] Frame.readAct
 
 open Joins RowComparison StrandLocal

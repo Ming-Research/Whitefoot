@@ -328,15 +328,15 @@ def StateContentsFit {C P Ty : Type} [Code C P] [PointReading P] [DecidableEq Ty
   ∀ m : Machine P, OrderedAt R.code R.env m →
     StatesFit R.code R.env R.tc R.pr R.prog R.nodeOf m
 
-/-- In a race-free realization, chapter 7 excludes its own stuck steps at
-each machine through the first launch that takes a site's permission.
+/-- In a realization with no race through the first launch that takes a site's
+permission, chapter 7 excludes its own stuck steps at each machine up to it.
 Part L14 takes the remaining steps separately from #2118. -/
 def OwnershipStepsProgress : Prop :=
   ∀ (C P Ty : Type) [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty),
     RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val →
     ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val →
     constantsHeld R.tc R.prog (Machine.start R.code : Machine P).store = true →
-    RaceFreeRuns R.code R.env →
+    (∀ m : Machine P, OrderedAt R.code R.env m → ¬ Race m.trace) →
     RowsAttemptTheirNode R → HeadersMatchTheirStatements R →
     programPlacesNamed R.tc R.pr R.prog = true → readOnlyStatesKept R.tc R.pr R.prog = true →
     resultsReceived R.tc R.prog = true → RowsKeepHandles R → HostValuesHoldNoHandle R →

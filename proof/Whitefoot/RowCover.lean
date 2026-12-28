@@ -30,6 +30,7 @@ and no row names it [EXEC-2, EXEC-6].
 namespace Kernel
 
 attribute [local instance] PointReading.own
+set_option allowUnsafeReducibility true
 attribute [local reducible] Frame.readAct
 
 variable {T K C P : Type}

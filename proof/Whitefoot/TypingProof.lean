@@ -282,7 +282,7 @@ theorem Kind.admits_value {t : T} {h : Held} (admits : (Kind.value t).admits tc 
 
 /-- TYPE rules: the value a match or a forwarding construct dispatches on is
 of its operand's type, where the code realizes chapter 9's nodes. -/
-theorem valuesWellTyped_of [PointReading P] {r : Realization T SourcePt} (rows : TypedRowsEnd)
+theorem valuesWellTyped_of {r : Realization T SourcePt} (rows : TypedRowsEnd)
     (typed : SourceTyped x b.code tc pr bodies nodeOf fns r.site)
     (reads : ReadsTyped b env tc pr bodies nodeOf x.runs) (realizes : RealizesCalls b env fns r)
     (operand : r.operand = sourceOperand b.code) : ValuesWellTyped tc b fns r env := by

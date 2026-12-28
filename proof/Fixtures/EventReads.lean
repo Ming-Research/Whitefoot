@@ -41,7 +41,7 @@ theorem header_reads_endpoint :
     decide +kernel
   obtain ⟨m, reach, test⟩ := anyWithin_reaches found
   exact ⟨m, reach, row_read (R := firstRun) (SeqRun.reached_of_premises (R := firstRun.run)
-    (Realized.run_premises.mpr (firstCase_premises _ m reach))) first_named test⟩
+    (Realized.run_premises (firstCase_memberFree _) (firstCase_premises _ m reach))) first_named test⟩
 
 /-- `main` begins its atomic statement on the handle its binding `cell`
 holds. -/
@@ -53,7 +53,7 @@ theorem begin_reads_handle :
     decide +kernel
   obtain ⟨m, reach, test⟩ := anyWithin_reaches found
   exact ⟨m, reach, row_read (R := firstRun) (SeqRun.reached_of_premises (R := firstRun.run)
-    (Realized.run_premises.mpr (firstCase_premises _ m reach)))
+    (Realized.run_premises (firstCase_memberFree _) (firstCase_premises _ m reach)))
     first_named test⟩
 
 /-- The guard reads the statement's binding, then the state. -/
@@ -67,7 +67,7 @@ theorem guard_reads_state :
     decide +kernel
   obtain ⟨m, reach, test⟩ := anyWithin_reaches found
   obtain ⟨binding, state⟩ := Bool.and_eq_true_iff.mp test
-  have reached := SeqRun.reached_of_premises (R := firstRun.run) (Realized.run_premises.mpr (firstCase_premises _ m reach))
+  have reached := SeqRun.reached_of_premises (R := firstRun.run) (Realized.run_premises (firstCase_memberFree _) (firstCase_premises _ m reach))
   exact ⟨m, reach, guard_read reached first_named binding,
     guard_read reached first_named state⟩
 
@@ -115,7 +115,9 @@ def takenRun : Realized Lowered Pt T :=
 
 theorem taken_reached {m : Machine Pt} (reach : Reaches taken ({} : Env).unordered (Machine.start taken) m) :
     takenRun.run.Reached m :=
-  SeqRun.reached_of_premises (R := takenRun.run) (Realized.run_premises.mpr <|
+  SeqRun.reached_of_premises (R := takenRun.run) (Realized.run_premises
+    (Realized.memberFree_of_walk (R := takenRun) taken_walk (fun x h => (realizedTest_parts taken x h).1)
+      fun _ _ _ _ _ _ => rfl) <|
     (runPremises_of_walk taken_realizes (insOf_eq taken taken_agree) taken_walk (realizedTest_parts taken)
       (realizedTest_live taken) typedEnd_ok typedEnd_raceFree (fun _ _ _ => rfl) (by decide +kernel)
       (realizedTest_words taken) _ m reach))

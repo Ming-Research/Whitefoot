@@ -359,6 +359,7 @@ def CallsJudgedTrulyAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] 
 start and a launch each begin one, and what it was passed is read from there. -/
 
 attribute [local instance] PointReading.own
+set_option allowUnsafeReducibility true
 attribute [local reducible] Frame.readAct
 
 /-- The step of strand `s` at machine `m₀` runs a row of frame `g` and gives

@@ -758,7 +758,7 @@ theorem realizes_of_tested {env : Env}
   simp only [Bool.and_eq_true] at hstatic
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩ := hstatic
   have plain := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp
-    (tested (Machine.start c) (.refl _) rfl (fun _ mem => by simp [Machine.start] at mem))).1).1
+    (tested (Machine.start c) (.refl _) rfl (fun _ mem => nomatch mem))).1).1
   refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, ⟨hentry, fun a => PointReading.plain_act _ a plain⟩, ⟨hreceived, h10⟩,
     ⟨fun m none_ s st f rest hrun frames =>
       realizedAt_running hins (tested m hrun.1 hrun.2.1 none_) hrun frames,

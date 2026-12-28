@@ -1,5 +1,5 @@
 import Whitefoot.FirstCaseRealizes
-import Whitefoot.OwnProofs.WholeRuns
+import Whitefoot.OwnProofs.MemberConclusions
 
 /-!
 # The joint count takes no liveness premise
@@ -18,20 +18,28 @@ namespace OwnFixture
 
 open Kernel
 
-example {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+section
+variable {C P Ty : Type} [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty)
     (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    (holds : FrameAnswersThroughout R.code R.env R.tc R.pr R.nodeOf R.val)
+    (holds : ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val)
     (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)
     (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
     (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
     (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : StateContentsFit R)
-    (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true) :
-    StatementObjectsLive (P := P) R.code R.env ∧
-      ∀ m, Reaches R.code R.env (Machine.start R.code) m → BeginsUnheld R.run m ∧ R.run.Reached m ∧ HandlesCountedIn m :=
-  ⟨statementObjectsLive_of_realizes real holds constants keeps bare exits starts waiting contents rows plain,
-    fun m reach =>
-    have all := reached_of_realizes real holds constants keeps bare exits starts waiting contents rows plain m reach
-    ⟨all.2.1, all.1, all.2.2.2⟩⟩
+    (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true)
+include real holds constants keeps bare exits starts waiting contents rows plain
+
+/-- With members run in order. -/
+example : ∀ m, OrderedAt R.code R.env m → m.statementsLive :=
+  statementObjectsLive_of_realizes real holds constants keeps bare exits starts waiting contents rows plain
+
+example (free : R.MemberFree) :
+    ∀ m, Reaches R.code R.env (Machine.start R.code) m → BeginsUnheld R.run m ∧ R.run.Reached m ∧ HandlesCountedIn m :=
+  fun m reach =>
+    have all := reached_of_realizes free real holds constants keeps bare exits starts waiting contents rows plain m reach
+    ⟨all.2.1, all.1, all.2.2.2⟩
+
+end
 
 /-- Both functions of the first case wait. -/
 theorem firstCase_waits : WaitsFormed (fun _ => true) firstCaseBodies := by
@@ -47,7 +55,8 @@ theorem firstCase_beginsUnheld (env : Env) (m : Machine SourcePt)
     (reach : Reaches firstCaseCode env (Machine.start firstCaseCode) m) : BeginsUnheld (firstCaseRun env).run m :=
   have met := firstCase_premises env m reach
   beginsUnheld_of_waits (K := fun _ => True) ⟨_, firstCase_waits⟩
-    ⟨Realized.run_realizes.mpr met.1, Realized.run_provesHolds.mpr met.2.1, Realized.run_at.mpr reach, firstCase_consts,
+    ⟨Realized.run_realizes (firstCase_memberFree env) met.1, Realized.run_provesHolds (firstCase_memberFree env) met.2.1,
+      Realized.run_at.mpr reach, firstCase_consts,
       fun _ _ _ => trivial⟩
 
 example (env : Env) (keeps : RowsKeepHandles (firstCaseRun env))
@@ -57,9 +66,9 @@ example (env : Env) (keeps : RowsKeepHandles (firstCaseRun env))
     (firstCaseRun env).run.Reached m ∧ BeginsUnheld (firstCaseRun env).run m ∧ (firstCaseRun env).run.AgreedRun m ∧
       HandlesCountedIn m :=
   have met := firstCase_premises env (Machine.start firstCaseCode) (.refl _)
-  reached_of_realizes (R := firstCaseRun env) met.1 met.2.1 firstCase_consts keeps bare exits starts
+  reached_of_realizes (R := firstCaseRun env) (firstCase_memberFree env) met.1 met.2.1 firstCase_consts keeps bare exits starts
     ⟨_, firstCase_waits⟩
-    (fun x hx => ((firstCase_premises env x hx).2.2.2.2.2.2 x hx (.refl _)).contents.toStatesFit)
+    (fun x here => ((firstCase_premises env x here.1).2.2.2.2.2.2 x here.1 (.refl _)).contents.toStatesFit)
     rows firstCase_literals m reach
 
 end OwnFixture

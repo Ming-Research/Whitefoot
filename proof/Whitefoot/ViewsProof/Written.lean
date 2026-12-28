@@ -49,7 +49,7 @@ theorem fold_first {ok : AState T → Ev T → Bool} {next : AState T → Ev T �
 /-- Where a location of chapter 7's that chapter 9's node contributes selects a
 place the activation was passed, some contributed path has the place under one that
 each cut of the path reaches in the same store. -/
-theorem contributed_covers {P : Type} {tc : TypeCells T} {pr : Nat → Nat → Query T → Bool} {bodies : OwnProgram T}
+theorem contributed_covers {P : Type} [PointReading P] {tc : TypeCells T} {pr : Nat → Nat → Query T → Bool} {bodies : OwnProgram T}
     {prog : Prog T K} {r : Realization T P} {vm : ViewMap} (va : ViewsAgree tc pr bodies prog r.states vm) {k j : Nat}
     {contributed : List PathAccess} {write total : Bool} {l : Loc T}
     (same : (r.states (vm.name k) (vm.node k j)).sameAccess contributed write total l = true)

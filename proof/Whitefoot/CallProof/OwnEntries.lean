@@ -16,6 +16,7 @@ and the caller's row separates neither from the other (`separated_alone`).
 
 namespace Kernel
 attribute [local instance] PointReading.own
+set_option allowUnsafeReducibility true
 attribute [local reducible] Frame.readAct
 
 namespace CallProof

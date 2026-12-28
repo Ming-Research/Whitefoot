@@ -8,154 +8,23 @@ import Whitefoot.OwnProofs.MemberControls
 import Whitefoot.WalkTests
 
 /-!
-# The controls no node of a realized program ends with
+# The controls of parallel groups, of the host and of self-tail transfers
 
-The overlap site derived for `par1-pos-two-calls-write-two-bindings`
-prevents realization under every node map, whether taken or skipped.
-The scripts also run to completion and encounter no refused control.
-`Fixtures/ObjectControls.lean` proves realization for a close with the
-result binding initialized by the row.
+The conformance case `par1-pos-two-calls-write-two-bindings` launches its two
+calls as a parallel group. Here the control test of the realization relation
+is read at the launch, at both members' calls and at both members' ends, in
+order and at the launch of the taken group, and each change of one of them
+fails it. `Fixtures/MembersRealize.lean` proves the relation of whole runs.
+The rest judges a host call that ends an execution holding a handle, callees
+with no body, and the transfer of a self-tail call.
 -/
 
 namespace Probe.RealizationControls
 
 open Kernel Probe
 
-section
-variable {C P : Type} [Code C P]
-
-/-- The name of a control this fixture is about. -/
-def refusedName : Control P → Option String
-  | .overlap .. => some "overlap"
-  | _ => none
-
-/-- The control of that kind the root context's row ends with at a machine. -/
-def refusedAt (c : C) (m : Machine P) : Option String :=
-  if m.ended.isSome then none else
-  match m.strand? [] with
-  | some st =>
-    match st.pending, st.mode, st.frames with
-    | [], .run, f :: _ =>
-      match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
-      | .ok _ _ ctl => refusedName ctl
-      | .stuck _ => none
-    | _, _, _ => none
-  | none => none
-
-/-- The first such control on the root context's steps from `m`. -/
-def firstRefused (c : C) (env : Env) : Nat → Machine P → Option String
-  | 0, _ => none
-  | k + 1, m =>
-    match refusedAt c m with
-    | some name => some name
-    | none =>
-      match stepAt c env m (.strand []) with
-      | some m' => firstRefused c env k m'
-      | none => none
-
-theorem firstRefused_reaches {c : C} {env : Env} {name : String} :
-    ∀ (k : Nat) (m : Machine P), firstRefused c env k m = some name →
-      ∃ m', Reaches c env m m' ∧ refusedAt c m' = some name
-  | 0, _, h => by simp [firstRefused] at h
-  | k + 1, m, h => by
-    unfold firstRefused at h
-    split at h
-    · rename_i n hn
-      cases h
-      exact ⟨m, .refl m, hn⟩
-    · split at h
-      · rename_i m' hs
-        obtain ⟨n, hr, hn⟩ := firstRefused_reaches k m' h
-        exact ⟨n, .step m m' n _ hs hr, hn⟩
-      · cases h
-
-/-- Code that reaches such a step realizes no program, under no type cells,
-derivation, node map or valuation. -/
-theorem realizes_nothing {Ty : Type} [DecidableEq Ty] {c : C} {env : Env} {name : String} {k : Nat}
-    (h : firstRefused c env k (Machine.start c) = some name) (tc : TypeCells Ty)
-    (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
-    (val : Machine P → Frame P → Valuation) : ¬ RealizesProgram c env tc pr prog nodeOf val := by
-  intro hreal
-  obtain ⟨m, hr, hm⟩ := firstRefused_reaches k _ h
-  unfold refusedAt at hm
-  split at hm
-  · cases hm
-  · rename_i hend
-    split at hm
-    · rename_i st hs
-      split at hm
-      · rename_i f rest hp hmode hf
-        have hrun : RunningFrame c env m [] st f :=
-          ⟨hr, by simpa using hend, hs, hp, hmode, rest, hf⟩
-        obtain ⟨fn, j, _, hz⟩ := hreal.running hrun
-        split at hm
-        · rename_i store evs ctl hrow
-          rw [hrow] at hz
-          have hk := stepRealizes_controls hz
-          cases ctl <;> simp [refusedName, Control.realizable, Control.concurrent] at hm hk
-        · cases hm
-      · cases hm
-    · cases hm
-
-end
-
-/-- A loop that transfers to its own entry once, then returns. -/
-def tails : Script := ⟨[
-  [ fun a => .finish (.call (1, 0) [("n", .owned (u8 1))] [v a "r"] (0, 1)),
-    fun _ => .finish (.ret [statusOwned 0]) ],
-  [ fun a => .read (v a "n") fun x =>
-      match x with
-      | .owned (.int _ _ 0) => .finish (.ret [u8 7])
-      | _ => .finish (.tail (1, 0) [("n", .owned (u8 0))] []) ]
-]⟩
-
-/-- An object is created and its one handle closed, which takes its state. -/
-def closes : Script := ⟨[
-  [ fun a => .finish (.create .shared Owned.handles (u8 1) (v a "cell") (0, 1)),
-    fun a => .finish (.close (v a "cell") (v a "got") (0, 2)),
-    fun _ => .finish (.ret [statusOwned 0]) ]
-]⟩
-
-/-- A host call, which waits or does not, then a return. -/
-def calls (waits : Bool) : Script := ⟨[
-  [ fun a => .finish (.host "read" [] waits (v a "x") [] (0, 1)),
-    fun _ => .finish (.ret [statusOwned 0]) ]
-]⟩
-
-/-- A host input, then a return. -/
-def takesInput : Script := ⟨[
-  [ fun a => .finish (.input (v a "x") (0, 1)),
-    fun _ => .finish (.ret [statusOwned 0]) ]
-]⟩
-
-/-- A host call that ends the execution. -/
-def ends : Script := ⟨[[ fun _ => .finish (.endExecution "exit_now" [u8 0] (status 0)) ]]⟩
-
-/-- No such control. -/
-def plain : Script := ⟨[
-  [ fun a => .write (v a "x") (.owned (u8 1)) (.finish (.goto (0, 1))),
-    fun _ => .finish (.ret [statusOwned 0]) ]
-]⟩
-
+/-- An environment whose host calls and inputs give 3. -/
 def three : Env := { inputs := { hostOutcome := fun _ _ => .owned (u8 3), inputValue := fun _ _ => .owned (u8 3) } }
-
--- Each program runs to its end.
-#guard [tails, closes, calls true, calls false, takesInput, ends, plain].all fun c => exitOf (run c three) == some 0
-
-section
-variable {Ty : Type} [DecidableEq Ty]
-
-/-- The conformance case's site, where no member overlaps and where each
-does. -/
-theorem overlap_refused (taken : Bool) (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty)
-    (nodeOf : NodeMap SourcePt Ty) (val : Machine SourcePt → Frame SourcePt → Valuation) :
-    ¬ RealizesProgram overlapCaseCode { overlap := fun _ _ => taken } tc pr prog nodeOf val :=
-  realizes_nothing (name := "overlap") (k := 8) (by cases taken <;> decide +kernel) tc pr prog nodeOf val
-
-end
-
-#guard (firstRefused plain three 8 (Machine.start plain)).isNone
-#guard [tails, closes, calls true, calls false, takesInput, ends].all fun c => (firstRefused c three 8 (Machine.start c)).isNone
 
 /-! ## The boundary of the in-order ownership statements -/
 

@@ -11,6 +11,7 @@ import Whitefoot.OwnProofs.Resolution
 import Whitefoot.OwnProofs.RowStops
 import Whitefoot.LaunchViewsProof
 import Whitefoot.Unlaunched
+import Whitefoot.WalkRealizes
 
 /-!
 # The statements of part L4 about the machine's own runs
@@ -127,6 +128,33 @@ theorem noneTaken_of_launchesNone {C P : Type} [Code C P] {c : C} {env : Env} (n
   obtain ⟨pt, there⟩ := LaunchViews.members_recorded reach x mem
   rw [noLaunch_of never reach] at there
   cases there
+
+/-- A true walk whose test at each machine includes `envFree` meets no launch,
+which reads the implementation's choice, under any environment. -/
+theorem launchesNone_of_walk {C P α : Type} [Code C P] {c : C} {node : Machine P → Bool} {carry : α → Machine P → α}
+    {leaf : α → Machine P → Bool} {n : Nat} {a : α}
+    (walked : walk c ({} : Env).unordered node carry leaf n a (Machine.start c) = true)
+    (free : ∀ x, node x = true → envFree c x = true) (env : Env) : LaunchesNone c env := by
+  intro m s st f ⟨reach, live, found, pending, mode, rest, frames⟩ store evs ms cells next ran
+  have quiet := readsEnv_free (free m (walk_live_node walked free (reaches_unordered reach) live)) s
+  have goes : st.completed = false := by
+    cases done : st.completed with
+    | false => rfl
+    | true =>
+      have none_ := (StrandOrigins.everyone reach s st found).done done
+      rw [frames] at none_
+      cases none_
+  simp [readsEnv, live, found, goes, mode, pending, rowReadsEnv, frames, ran, Control.readsEnv] at quiet
+
+/-- Such a walk of a code whose points each read their frame's own activation
+gives that no frame of the execution is a member's. -/
+theorem memberFree_of_walk {C P Ty α : Type} [Code C P] [PointReading P] {R : Realized C P Ty}
+    {node : Machine P → Bool} {carry : α → Machine P → α} {leaf : α → Machine P → Bool} {n : Nat} {a : α}
+    (walked : walk R.code ({} : Env).unordered node carry leaf n a (Machine.start R.code) = true)
+    (free : ∀ x, node x = true → envFree R.code x = true)
+    (own : ∀ m, Reaches R.code R.env (Machine.start R.code) m → ∀ st ∈ m.strands, ∀ f ∈ st.frames, f.readAct = f.act) :
+    R.MemberFree :=
+  ⟨own, launchesNone_of_walk walked free R.env⟩
 
 namespace MemberFree
 

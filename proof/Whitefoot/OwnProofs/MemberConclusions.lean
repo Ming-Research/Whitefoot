@@ -422,7 +422,7 @@ activation that reached its group. -/
 theorem ownershipStepsProgress (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
     (holds : ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val)
     (constants : constantsHeld R.tc R.prog (Machine.start R.code : Machine P).store = true)
-    (free : ∀ u : Machine P, Reaches R.code R.env (Machine.start R.code) u → ¬ Race u.trace)
+    (free : ∀ u : Machine P, OrderedAt R.code R.env u → ¬ Race u.trace)
     (attempt : RowsAttemptTheirNode R) (headers : HeadersMatchTheirStatements R)
     (named : programPlacesNamed R.tc R.pr R.prog = true) (states : readOnlyStatesKept R.tc R.pr R.prog = true)
     (results : resultsReceived R.tc R.prog = true)
@@ -434,7 +434,7 @@ theorem ownershipStepsProgress (real : RealizesProgram R.code R.env R.tc R.pr R.
     OwnershipStopsIn R.code R.env NoneTaken := by
   intro m s why reach limit step owned
   have given := premises_of_realizes real holds constants keeps bare exits starts waiting contents rows plain
-    reach limit (free m reach)
+    reach limit (free m ⟨reach, limit⟩)
   obtain ⟨site, here⟩ := Stops.site_of_stop step owned
   have stop : ∀ g, siteGroup site why = g → StopsAt R.code R.env m s why g := fun g same =>
     ⟨step, owned, site, here, same⟩

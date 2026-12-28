@@ -147,6 +147,18 @@ theorem firstCase_premises (env : Env) (m : Machine SourcePt)
 def firstCaseRun (env : Env) : Realized SourceCodeK SourcePt String :=
   ⟨firstCaseCode, env, firstCaseCells, firstCaseNoFacts, firstCaseBodies, firstCaseNodeOf, fun _ _ => firstCaseValues⟩
 
+/-- No execution of the first case launches a parallel group, and each of its
+frames is read in its own activation. -/
+theorem firstCase_memberFree (env : Env) : (firstCaseRun env).MemberFree := by
+  have free : ∀ x, firstCaseNode x = true → envFree firstCaseCode x = true := fun x h => (firstCaseNode_realized x h).1
+  refine Realized.memberFree_of_walk (R := firstCaseRun env) firstCase_walk free fun m reach st mem f frame => ?_
+  have plain : f.point.caller = none := by
+    rcases reaches_empty firstCase_walk free (reaches_unordered reach) with here | ⟨x, here, ended⟩
+    · exact firstCaseNode_plain m (walk_reaches firstCase_walk here) st mem f frame
+    · rw [(terminate_shape ended).2.2.1] at mem
+      exact firstCaseNode_plain x (walk_reaches firstCase_walk here) st mem f frame
+  exact (SourcePt.reading_plain plain).1 f.act
+
 /-- `ReleaseWalkOrder` of the first case: at every machine an execution
 reaches, under every environment, every object's walk is the derived walk of
 a type, and every release a scope exit or a self-tail transfer makes applies the derived walk of the

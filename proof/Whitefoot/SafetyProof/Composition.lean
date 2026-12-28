@@ -44,7 +44,7 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
       ∀ s why, stepStrand (R.started src start received) env m s ≠ .stop (.stuck why) := by
   have inOrder : OwnershipStopsIn (R.started src start received) env NoneTaken :=
     owned (Started SiteCode) SourcePt R.BodyTy (w.realized src env start received) (codeRealizes accepts h.ownership free)
-      (h.ownership.holds free) h.ownership.constants free (h.ownership.attempts free) (h.ownership.headers free)
+      (h.ownership.holds free) h.ownership.constants (fun m at_ => free m at_.1) (h.ownership.attempts free) (h.ownership.headers free)
       h.ownership.named h.ownership.states h.ownership.results
       (h.ownership.handles free) (h.ownership.quiet free)
       (h.ownership.walks free) (h.ownership.starts free) (h.ownership.edges free)

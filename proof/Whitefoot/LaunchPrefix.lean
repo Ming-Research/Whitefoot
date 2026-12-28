@@ -13,6 +13,7 @@ The rest of each path is evaluated in the launch store. -/
 namespace Kernel.LaunchFrame
 
 attribute [local instance] PointReading.own
+set_option allowUnsafeReducibility true
 attribute [local reducible] Frame.readAct
 
 variable {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]

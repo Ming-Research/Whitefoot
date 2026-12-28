@@ -7,6 +7,7 @@ import Whitefoot.ConcurrencyProof.MemberHolders
 namespace Kernel.CallProof
 
 attribute [local instance] PointReading.own
+set_option allowUnsafeReducibility true
 attribute [local reducible] Frame.readAct
 
 variable {Q T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
