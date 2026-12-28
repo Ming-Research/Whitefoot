@@ -404,6 +404,7 @@ import Fixtures.TemporaryBases
 import Fixtures.TemporaryReferences
 import Fixtures.RowActsInstances
 import Fixtures.ReferenceKeys
+import Fixtures.KeySelections
 import Fixtures.ClauseReadCounterexamples
 import Fixtures.ClauseReadInstances
 import Fixtures.ClauseReadTesting
