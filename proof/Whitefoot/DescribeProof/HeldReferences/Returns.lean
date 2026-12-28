@@ -49,24 +49,46 @@ theorem Survives.typed {S : State σ} {v : SValuation} {a b : ArrivalAt σ} {A :
     have before := prior r ver p mem own at_ valid
     exact (kept r ver p g t ty mem at_ before valid content typed ref known).2.1 hp
 
+/-- A call's new versions cannot provide a known target. Every binding
+that needs a referent type therefore has its old name and content. -/
+theorem typed_call (laws : StateLaws σ) {S : State σ} {info : CallInfo σ} {v w : SValuation}
+    {b : ArrivalAt σ} (wf : S.WellFormed = true) (formed : info.formedIn S = true)
+    (inputs : KeepsInputs S v w) (was : TypedAt S v b) :
+    TypedAt (callContinuation σ S info) w b := by
+  have more := callContinuation_wf laws (wellFormed_iff.1 wf) formed
+  intro r x p h t ty mem at_ valid content typed ref known
+  rcases call_root_version laws wf formed mem with old | ⟨_, unknown, _⟩
+  · have name : TypedName S v b.store x := fun g tr el => was r x p g tr el old at_ valid
+    exact typed_name_move wf more.2.wellFormed more.1.nodes inputs (has_of_isVer (wf_rootVer wf _ old))
+      name h t ty content typed ref known
+  rw [unknown] at known
+  cases known
+
+/-- The choice of a witness for the returned store uses only targets
+and tags. It is independent of the proof of referent types. -/
+theorem Survives.selection {S : State σ} {v : SValuation} {a b : ArrivalAt σ} {A : Place → σ.Ty → Prop}
+    (kept : Survives P S v a b A) : Survives False S v a b A := by
+  intro r ver p h t ty mem at_ before still content typed ref known
+  obtain ⟨target, _, tags⟩ := kept r ver p h t ty mem at_ before still content typed ref known
+  exact ⟨target, False.elim, tags⟩
+
 /-- Calls with no reference arguments preserve the caller's places.
 The return may nevertheless have a different history. -/
 theorem resume_values (laws : StateLaws σ) {S : State σ} {info : CallInfo σ} {v w : SValuation}
     {a b : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
     {A : Place → σ.Ty → Prop} (wf : S.WellFormed = true) (formed : info.formedIn S = true)
     (refs : info.refs = []) (back : CallReturned σ S info v a b params result)
-    (cover : CoversUnder σ S a v) (al : Alive σ S v a A) (kept : Survives P S v a b A)
+    (cover : CoversUnder σ S a v) (al : Alive σ S v a A)
     (valid : ValidBefore S a b) (inputs : KeepsInputs S v w)
     (after : CoversUnder σ (callContinuation σ S info) b w) :
-    AtPoint P (callContinuation σ S info) w b := by
+    Alive σ (callContinuation σ S info) w b A := by
   have quiet := callContinuation_quiet laws (wellFormed_iff.1 wf) formed
   rw [callValued_values refs] at quiet
   have well := quiet.2.wellFormed
   obtain ⟨⟨entry, place, took, _⟩, _, unchanged, _⟩ := back
   have old := alive_same wf well quiet.1.adds.nodes quiet.1.roots quiet.1.formal? inputs
     (after.1.trans (took.trans cover.1.symm)) (after.2.1.trans (place.trans cover.2.1.symm)) cover al
-  refine ⟨⟨A, alive_settled after entry place (shared_of_get ?_) ?_ old⟩,
-    fun hp => typed_quiet_state wf well quiet.1 inputs (kept.typed al place valid hp)⟩
+  refine alive_settled after entry place (shared_of_get ?_) ?_ old
   · intro y _
     exact (unchanged y (by rw [InPlaceCalls.writes_none refs]; intro x hx; cases hx)).symm
   · intro r ver p mem
@@ -121,7 +143,7 @@ def ReturningValidity (R : Reader) (src : SourceProgram) (ms : List (Machine Sou
 
 /-- The part between the two transfers. The continuation can change
 versions of written roots, so its bindings are judged in the new state. -/
-def ResumeReferences (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt)) (P : Prop) : Prop :=
+def ResumeReferences (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt)) : Prop :=
   ∀ s act p q a a1 args a2, R.CallEnded src s act ms p q a a1 args a2 →
     ∀ pre info post S, SymCode.into (R.symbolic src) q = .continuation p pre info post →
     R.stateAt src p = some S → ∀ inputs, R.Traced src s act ms p a inputs →
@@ -130,15 +152,15 @@ def ResumeReferences (R : Reader) (src : SourceProgram) (ms : List (Machine Sour
     info.refs ≠ [] → ValidBefore T a1 a2 →
     ∀ params result v w A, args v → CallReturned (R.setting src) T info v a1 a2 params result →
     ReturnArgs (R.setting src) T info v params → ResultEntry (R.setting src) info result →
-    CoversUnder (R.setting src) T a1 v → Alive (R.setting src) T v a1 A → Survives P T v a1 a2 A →
+    CoversUnder (R.setting src) T a1 v → Alive (R.setting src) T v a1 A → Survives False T v a1 a2 A →
     KeepsInputs T v w → FromCall T info a1 a2 result.held args w →
     CoversUnder (R.setting src) (callContinuation (R.setting src) T info) a2 w →
-    AtPoint P (callContinuation (R.setting src) T info) w a2
+    ∃ B, Alive (R.setting src) (callContinuation (R.setting src) T info) w a2 B
 
 theorem return_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
     (ways : KeepsWays R src env start m prior) (types : P → TypesStep R src)
     (validity : ReturningValidity R src (m :: prior))
-    (resume : ResumeReferences R src (m :: prior) P) : ReturnPoints R src (m :: prior) P := by
+    (resume : ResumeReferences R src (m :: prior)) : ReturnPoints R src (m :: prior) P := by
   intro s act p q a b a1 a2 inputs args out trace back ended ih T state w hw cw
   have laws := know.laws
   have actual := back
@@ -167,9 +189,10 @@ theorem return_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts
     obtain ⟨A, al, kept⟩ := survives_call ways trace actual ended into at_ hv cv startAt
     obtain ⟨callBack, given⟩ := returned v hv cv
     have valid := validity s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken v hv cv
+    refine ⟨?_, fun hp => typed_call laws grown call keeps (kept.typed al callBack.1.2.1 valid hp)⟩
     by_cases refs : info.refs = []
-    · exact resume_values laws grown call refs callBack cv al kept valid keeps cu
+    · exact ⟨A, resume_values laws grown call refs callBack cv al valid keeps cu⟩
     exact resume s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken refs valid
-      params result v u A hv callBack given entry cv al kept keeps hu cu
+      params result v u A hv callBack given entry cv al kept.selection keeps hu cu
 
 end Kernel.DescribeProof.HeldReferences
