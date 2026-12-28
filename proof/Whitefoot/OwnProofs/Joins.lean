@@ -617,7 +617,7 @@ def Allowed (allow : String → Prop) (r : SRoot) := ∀ x, r = .binding x → a
 a formation. Joins and loop summaries retain those roots. -/
 def FormationRoot (allow : SRoot → Prop) : Ev Ty → Prop
   | .formRef _ p | .formRange _ p .. | .formEntries _ p .. | .selectRef p .. => allow p.root
-  | .atomicBegin x .. => allow (.state x)
+  | .atomicBegin x h g => ∀ y ∈ (Ev.atomicBegin x h g).begun, allow (.state y)
   | _ => True
 
 def PartFree (steps : List (StepR Ty)) : Prop :=
@@ -974,9 +974,10 @@ theorem Good.event (ha : Good allow a) (c : Ctx Ty) (e : Ev Ty)
   | handle => exact (ha.write _ _).bind _
   | atomicBegin x hp gd =>
     simp only [evStep]
-    refine ha.bindRef x fun l hl => ?_
+    refine AState.bindStates_keeps ha fun s hs y hy => hs.bindRef y.1 fun l hl => ?_
     rw [List.mem_singleton.mp hl]
-    exact ⟨fun s hs => by simp [Loc.known] at hs, he.2, trivial, by simp [PartFree, Loc.known], trivial⟩
+    exact ⟨fun s hs => by simp [Loc.known] at hs, he.2 y.1 (List.mem_map.mpr ⟨y, hy, rfl⟩), trivial,
+      by simp [PartFree, Loc.known], trivial⟩
   | atomicEnd => exact ha.invalidate _ _ _
   | formRef x p =>
     exact ha.form x he.1 he.2
@@ -1471,7 +1472,7 @@ theorem final_pass {prog : OwnProgram Ty} {ask : Nat → Nat → Query Ty → Bo
     ∃ ex, FinalPass (fun _ => True) tc (ask fn) b (analyzeBody tc (ask fn) b).pass ex :=
   final_pass_for hc hf hb (fun _ => trivial) (by
     intro n _ e _
-    cases e <;> exact True.intro)
+    cases e <;> first | exact True.intro | exact fun _ _ => True.intro)
 
 theorem FinalPass.atNode (h : FinalPass allow tc pr b po extra) {j : Nat} (hj : j < b.nodes.length) :
     Recorded tc pr b extra po j := by rw [h.run]; exact recorded tc pr b extra hj

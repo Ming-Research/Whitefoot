@@ -1,0 +1,347 @@
+import Whitefoot.CallProof.MemberPairs
+import Whitefoot.CallProof.RowCovered
+import Whitefoot.CallProof.RowOutside
+import Whitefoot.SourceSiblings
+
+/-! # Earlier writes in the member induction [PAR-1, EFF-5] -/
+
+namespace Kernel.CallProof
+
+section
+variable {C P : Type} [Code C P] {c : C} {env : Env} {ms : Nat → Machine P}
+  {p t n : Nat} {s : StrandId} {x : ActId} {a : Access}
+
+omit [Code C P] in
+theorem turn_of_made (made : MadeAt ms t n s x a) :
+    ∃ i e, AtTurn ms t i e ∧ e.kind = .access a ∧ e.strand = s := by
+  obtain ⟨e, mem, kind, strand⟩ := made_event made
+  obtain ⟨i, seen⟩ := List.getElem?_of_mem mem
+  rw [stepEvents, List.getElem?_drop, Array.getElem?_toList] at seen
+  exact ⟨_, e, ⟨Nat.le_add_right _ i, seen⟩, kind, strand⟩
+
+/-- A different strand acts later, so this step began within the original
+race-free prefix, even on the path chosen by the launch reading. -/
+theorem TraceCut.before_other {before : Array Event} {last : StrandId}
+    (cut : TraceCut (ms p) before last) (run : RunTo c env ms p)
+    {t' n' : Nat} {s' : StrandId} {x' : ActId} {d : Access}
+    (lt : t < p) (less : t' < t) (made : MadeAt ms t n s x a)
+    (prior : MadeAt ms t' n' s' x' d) (ne : s' ≠ s) {j : Nat} (le : j ≤ t') :
+    ¬ Race (ms j).trace := by
+  obtain ⟨i, e, old, one, rfl⟩ := turn_of_made prior
+  obtain ⟨k, f, now, two, rfl⟩ := turn_of_made made
+  have sizes : ∀ u v, u ≤ v → v ≤ p → (ms u).trace.size ≤ (ms v).trace.size := by
+    intro u v h bound
+    simpa using (prefix_of_reaches (run.started (Nat.le_trans h bound)) (run.reaches h bound)).length_le
+  have h := sizes _ _ less (Nat.le_of_lt lt)
+  have inside := StrandTrace.inside old.seen
+  have atLeast := now.fresh
+  have early := cut.earlier (old.endpoint run (Nat.lt_trans less lt)) (now.endpoint run lt) one two
+    (Nat.lt_of_lt_of_le inside (Nat.le_trans h atLeast)) ne
+  have limit := StrandTrace.inside early
+  have pre := prefix_of_reaches (run.started (show j ≤ p by omega))
+    (run.reaches (show j ≤ p by omega) (Nat.le_refl _))
+  have h' := sizes _ _ le (by omega)
+  have low := old.fresh
+  have small : (ms j).trace.toList <+: before.toList := by
+    apply List.prefix_iff_eq_take.mpr
+    rw [List.prefix_iff_eq_take.mp cut.initial, List.take_take, Nat.min_eq_left
+      (by simp only [Array.length_toList]; omega)]
+    exact List.prefix_iff_eq_take.mp pre
+  exact fun race => cut.free (race_of_prefix race small)
+end
+
+variable {Q T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+  {prog : Prog T K} {c : Started SiteCode} {env : Env} {r : Realization T SourcePt}
+  {J : Judges Q} {view : LaunchReading SourcePt Q T} {ms : Nat → Machine SourcePt}
+  {p t n : Nat} {s : StrandId} {x : ActId} {a : Access}
+
+/-- What the induction retains at each layer. The launch must precede the
+access. It need only be race-free up to that launch. -/
+def Layers (c : Started SiteCode) (env : Env) (view : LaunchReading SourcePt Q T)
+    (ms : Nat → Machine SourcePt) (p t _n : Nat) (s : StrandId) (_x : ActId) (a : Access) : Prop :=
+  ∀ j st g members cells next y k, MemberLaunch c env ms p j st g members cells next y k →
+    j < t → ¬ Race (ms j).trace → y <+: s →
+    ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a
+
+/-- At a non-call layer, the separate member proof supplies this access
+only. An inner call still has to establish its own layer. -/
+def OtherLayers (c : Started SiteCode) (env : Env) (view : LaunchReading SourcePt Q T)
+    (ms : Nat → Machine SourcePt) (p : Nat) : Prop :=
+  ∀ t n s x a, t < p → MadeAt ms t n s x a → ¬ OwnRelease (ms t) s a →
+    ∀ j st g members cells next y k, ∀ L : MemberLaunch c env ms p j st g members cells next y k,
+    j < t → ¬ Race (ms j).trace → y <+: s →
+    SourceMember c.code g members k.index L.index false →
+    ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a
+
+/-- To exclude an earlier sibling write, a read suffices. A previous
+write of an ancestor by this member is also a witness. -/
+def ReadLayer (view : LaunchReading SourcePt Q T) (end_ start : Machine SourcePt)
+    (g : Frame SourcePt) (y : StrandId) (k : MemberKey) (a : Access) : Prop :=
+  ∃ b : Access, b.place.covers a.place = true ∧ ListedAt view.views (launchDenotes view) end_ start g y k b
+
+/-- Only the strict outer layers of this same access are available when
+checking an inner launch. -/
+def OuterReads (c : Started SiteCode) (env : Env) (view : LaunchReading SourcePt Q T)
+    (ms : Nat → Machine SourcePt) (p t : Nat) (y : StrandId) (a : Access) : Prop :=
+  ∀ j st g members cells next v k, MemberLaunch c env ms p j st g members cells next v k →
+    j < t → ¬ Race (ms j).trace → v <+: y → v ≠ y → ReadLayer view (ms p) (ms j) g v k a
+
+structure MemberInputs (c : Started SiteCode) (env : Env) (r : Realization T SourcePt)
+    (J : Judges Q) (view : LaunchReading SourcePt Q T) (ms : Nat → Machine SourcePt) (p : Nat) : Prop where
+  values : StartArgsAreValues (P := SourcePt) c
+  rows : RowsStayLocalIn c env (ms p)
+  states : ∀ q, q ≤ p → PassedStatesHeldAt c env r ms q
+  counted : ∀ m, PassesThrough c env (ms p) m → HandlesCountedIn m
+  redirects : RedirectInputs c env J view
+  grounds : ∀ m g, LaunchingAt c env m g → LaunchGroundsAt J view m g
+  spared : WritesSpareWords c env view
+
+/-- Locate the sibling pair even if the writer is a loop iteration or
+an assignment. A covering write rules out every prospective read of this
+place at the common launch. -/
+theorem MemberInputs.common_write (I : MemberInputs c env r J view ms p)
+    (run : RunTo c env ms p) {before last} (cut : TraceCut (ms p) before last)
+    (lt : t < p) (made : MadeAt ms t n s x a)
+    (history : EarlierWrites prog c r env ms p t n (Layers c env view ms p))
+    {u m z w d v y} (less : u < t) (prior : MadeAt ms u m z w d)
+    (writes : d.writes = true) (program : ¬ OwnRelease (ms u) z d) (cov : d.place.covers a.place = true)
+    (diff : v ≠ y) (siblings : HeldLive.Siblings (ms u) v y) (vz : v <+: z) (ys : y <+: s) :
+    ∃ j st g members cells next k l, MemberLaunch c env ms p j st g members cells next y k ∧
+      MemberLaunch c env ms p j st g members cells next v l ∧ k.index ≠ l.index ∧ j < u ∧
+      ¬ Race (ms j).trace ∧ ListedAt view.views (launchDenotes view) (ms p) (ms j) g v l d ∧
+      WriterFacts J view (ms j) g members.length cells v l d ∧
+      ¬ ReadLayer view (ms p) (ms j) g y k a := by
+  obtain ⟨l, k, mv, my, tl, tk, origin, site, ne⟩ := siblings
+  have bound := Nat.lt_trans less lt
+  have path := run.before (Nat.le_of_lt bound)
+  obtain ⟨j, st, g, members, cells, next, L⟩ := member_launched path my tk
+  obtain ⟨j', st', g', members', cells', next', R⟩ := member_launched path mv tl
+  obtain ⟨sameTime, sameStrand, sameFrame⟩ := launched_together path R L origin site
+  subst j' st' g'
+  obtain ⟨_, _, _, _, _, _, row⟩ := L.site
+  obtain ⟨_, _, _, _, _, _, row'⟩ := R.site
+  rw [row] at row'
+  cases row'
+  have distinct : z ≠ s := by
+    intro same
+    rw [same] at vz
+    have len : v.length = y.length := by rw [L.id, R.id]; simp
+    exact diff (Lineage.equal (Lineage.shorter vz ys (Nat.le_of_eq len)) (Nat.le_of_eq len.symm))
+  have beforeWrite := cut.before_other run lt less made prior distinct (Nat.le_refl u)
+  have free := cut.before_other run lt less made prior distinct (Nat.le_of_lt L.begins.lt)
+  have early := Nat.lt_trans L.begins.lt less
+  have left := L.within (Nat.lt_trans early lt)
+  have right := R.within (Nat.lt_trans early lt)
+  have actual := (history u m (.inl less) z w d prior writes program).2 j st g members cells next v l right
+    R.begins.lt free vz
+  obtain ⟨_, _, event, kind, strand⟩ := turn_of_made prior
+  have W := I.redirects.writer run right R.begins.lt bound beforeWrite event kind (by rw [strand]; exact vz)
+  refine ⟨j, st, g, members, cells, next, k, l, left, right, ne.symm, L.begins.lt, free, actual, W, ?_⟩
+  intro read
+  obtain ⟨b, covers, listed⟩ := read
+  have launch : LaunchingAt c env (ms j) g :=
+    ⟨run.started (Nat.le_of_lt left.begins.lt), free, _, _, _, _, L.site⟩
+  have apart := listed_apart run W (I.grounds _ _ launch) (I.spared _ _ launch)
+    left right ne.symm listed actual writes
+  have impossible := ov_apart_of_covers apart covers cov
+  simp [Place.overlaps, ov_covers_refl] at impossible
+
+/-- The exclusion also holds for supplied activations. Only the row
+proof needs to distinguish functions with bodies. -/
+def AllOutsideAt (c : Started SiteCode) (env : Env) (r : Realization T SourcePt) (ms : Nat → Machine SourcePt) (p t n : Nat)
+    (x : ActId) (a : Access) : Prop :=
+  ∀ j s₀ st₀ g A, BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A →
+    ∀ e t' n' s' x' a', FirstRuns c env ms j A e → BegunFrom c env ms p A x →
+      PassedTo c env r ms p A t a.place → RefersTo (ms e).store A a.place.root → e ≤ t' →
+      Precedes t' n' t n → MadeAt ms t' n' s' x' a' → a'.writes = true → a'.place.covers a.place = true →
+      BegunFrom c env ms p A x' ∧ ¬ OwnRelease (ms t') s' a'
+
+theorem MemberInputs.outside (I : MemberInputs c env r J view ms p)
+    (run : RunTo c env ms p) {before last} (cut : TraceCut (ms p) before last)
+    (lt : t < p) (made : MadeAt ms t n s x a) (named : ¬ OwnRelease (ms t) s a)
+    (history : EarlierWrites prog c r env ms p t n (Layers c env view ms p))
+    (prospect : ∀ j st g members cells next y k, MemberLaunch c env ms p j st g members cells next y k →
+      j < t → ¬ Race (ms j).trace → y <+: s →
+      ReadLayer view (ms p) (ms j) g y k a) :
+    AllOutsideAt c env r ms p t n x a := by
+  intro i s₀ st₀ f A begins e u m z w d first from_ passed refers after pre prior writes cov
+  obtain ⟨program, mine | ⟨less, v, y, diff, siblings, vz, ys, _⟩⟩ :=
+    touch_source run I.values I.rows I.states I.counted begins first lt made from_ passed refers named
+      after pre prior writes cov
+  · exact ⟨mine, program⟩
+  obtain ⟨j, st, g, members, cells, next, k, _, left, _, _, before_, free, _, _, excluded⟩ :=
+    I.common_write run cut lt made history less prior writes program cov diff siblings vz ys
+  have early := Nat.lt_trans before_ less
+  exfalso
+  apply excluded
+  exact prospect _ _ _ _ _ _ _ _ left early free ys
+
+/-- An earlier write already accounts for every later access below it,
+including a consumption. A position-word read cannot witness that write. -/
+theorem _root_.Kernel.AccessCovered.below_write {P : Type} {V : Views Q} {den : Denotes Q}
+    {m : Machine P} {y : StrandId} {k : MemberKey} {d : Access}
+    (listed : AccessCovered V den m y k d) (writing : d.writes = true) (covers : d.place.covers a.place = true) :
+    AccessCovered V den m y k a := by
+  have root := (ov_covers_iff.mp covers).1
+  by_cases own : OwnRoot y d.place.root
+  · exact .inl (root.symm ▸ own)
+  have writable := listed.notImmutable own writing
+  obtain ⟨others, u, mem, external, mode, hit⟩ := (listed.ofWrite writing).resolve_left own
+  refine .inr ⟨by rw [root]; exact others, ?_⟩
+  rw [root, writable]
+  refine ⟨u, mem, external, fun _ => mode writing, ?_⟩
+  rcases hit with unknown | ⟨q, x, place, selected, over⟩
+  · exact .inl unknown
+  · exact .inr (.inl ⟨q, x, place, selected, ov_covers_trans over covers⟩)
+
+/-- No program write by this member has already accounted for the place. -/
+def FreshIn (ms : Nat → Machine SourcePt) (j t n : Nat) (y : StrandId) (a : Access) : Prop :=
+  ¬ ∃ u m z w d, j < u ∧ Precedes u m t n ∧ MadeAt ms u m z w d ∧ d.writes = true ∧
+    ¬ OwnRelease (ms u) z d ∧ y <+: z ∧ d.place.covers a.place = true
+
+theorem EarlierWrites.fresh_or_listed
+    (history : EarlierWrites prog c r env ms p t n (Layers c env view ms p))
+    {j st g members cells next y k} (L : MemberLaunch c env ms p j st g members cells next y k)
+    (free : ¬ Race (ms j).trace) :
+    FreshIn ms j t n y a ∨ ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a := by
+  by_cases old : FreshIn ms j t n y a
+  · exact .inl old
+  right
+  unfold FreshIn at old
+  obtain ⟨u, m, z, w, d, after, pre, made, write, named, under, covers⟩ := Classical.byContradiction old
+  exact ((history u m pre z w d made write named).2 _ _ _ _ _ _ _ _ L after free under).below_write write covers
+
+/-- Both source cases first supply a read witness. The actual mode
+can wait until the common exclusion proof has produced a Reading. -/
+def LayerStepAt (call : Bool) (prog : Prog T K) (c : Started SiteCode) (env : Env) (r : Realization T SourcePt)
+    (view : LaunchReading SourcePt Q T) (ms : Nat → Machine SourcePt) (p t n : Nat)
+    (s : StrandId) (x : ActId) (a : Access) : Prop :=
+      ∀ j st g members cells next y k, ∀ L : MemberLaunch c env ms p j st g members cells next y k,
+        j < t → ¬ Race (ms j).trace → y <+: s → SourceMember c.code g members k.index L.index call →
+        FreshIn ms j t n y a → OuterReads c env view ms p t y a →
+        ReadLayer view (ms p) (ms j) g y k a ∧
+          (Reading prog c r env ms p t n s x a → ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a)
+
+abbrev CallStepAt (prog : Prog T K) (c : Started SiteCode) (env : Env) (r : Realization T SourcePt)
+    (view : LaunchReading SourcePt Q T) (ms : Nat → Machine SourcePt) (p t n : Nat)
+    (s : StrandId) (x : ActId) (a : Access) : Prop :=
+  LayerStepAt true prog c env r view ms p t n s x a
+
+def LayerStep (call : Bool) (prog : Prog T K) (c : Started SiteCode) (env : Env) (r : Realization T SourcePt)
+    (view : LaunchReading SourcePt Q T) (ms : Nat → Machine SourcePt) (p : Nat) : Prop :=
+  ∀ t n s x a, t < p → MadeAt ms t n s x a → ¬ OwnRelease (ms t) s a →
+      EarlierWrites prog c r env ms p t n (Layers c env view ms p) →
+      LayerStepAt call prog c env r view ms p t n s x a
+
+abbrev CallStep (prog : Prog T K) (c : Started SiteCode) (env : Env) (r : Realization T SourcePt)
+    (view : LaunchReading SourcePt Q T) (ms : Nat → Machine SourcePt) (p : Nat) : Prop :=
+  LayerStep true prog c env r view ms p
+
+/-- A previously proved non-call cover also suffices for the local step. -/
+theorem OtherLayers.step (all : OtherLayers c env view ms p) :
+    LayerStep false prog c env r view ms p := by
+  intro t n s x a lt made named _ j st g xs cs next y k L early free under form _ _
+  have listed := all t n s x a lt made named j st g xs cs next y k L early free under form
+  exact ⟨⟨a, ov_covers_refl _, listed⟩, fun _ => listed⟩
+
+/-- One step available to the statement proofs. The outer induction
+provides only strictly earlier program writes. -/
+theorem MemberInputs.stepAtAccess (I : MemberInputs c env r J view ms p)
+    (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
+    (step : CallStepAt prog c env r view ms p t n s x a)
+    (other : LayerStepAt false prog c env r view ms p t n s x a)
+    (lt : t < p) (made : MadeAt ms t n s x a) (named : ¬ OwnRelease (ms t) s a)
+    (history : EarlierWrites prog c r env ms p t n (Layers c env view ms p)) :
+    AllOutsideAt c env r ms p t n x a ∧
+      (Reading prog c r env ms p t n s x a → Layers c env view ms p t n s x a) := by
+  have layers : ∀ depth, ∀ j st g members cells next (y : StrandId) k, y.length = depth →
+      MemberLaunch c env ms p j st g members cells next y k →
+      j < t → ¬ Race (ms j).trace → y <+: s →
+      ReadLayer view (ms p) (ms j) g y k a ∧
+        (Reading prog c r env ms p t n s x a → ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a) := by
+    intro depth
+    induction depth using Nat.strongRecOn with
+    | _ depth earlier =>
+      intro j st g members cells next y k length L early free under
+      rcases history.fresh_or_listed (a := a) L free with fresh | listed
+      · obtain ⟨call, form⟩ := sourceMemberAt L.site L.index
+        have outer : OuterReads c env view ms p t y a := by
+          intro j' st' g' entries cells' next' v k' V before clear above diff
+          have less : v.length < depth := by
+            rw [← length]
+            exact Nat.lt_of_not_ge (fun le => diff (Lineage.equal above le))
+          exact (earlier v.length less _ _ _ _ _ _ _ _ rfl V before clear (ov_prefix_trans above under)).1
+        cases call with
+        | false => exact other _ _ _ _ _ _ _ _ L early free under form fresh outer
+        | true => exact step _ _ _ _ _ _ _ _ L early free under form fresh outer
+      · exact ⟨⟨a, ov_covers_refl _, listed⟩, fun _ => listed⟩
+  constructor
+  · apply I.outside R.run cut lt made named history
+    intro j st g members cells next y k L early free under
+    exact (layers _ _ _ _ _ _ _ _ _ rfl L early free under).1
+  · intro F j st g members cells next y k L early free under
+    exact (layers _ _ _ _ _ _ _ _ _ rfl L early free under).2 F
+
+/-- One step available to the statement proofs. The outer induction
+provides only strictly earlier program writes. -/
+theorem MemberInputs.step (I : MemberInputs c env r J view ms p)
+    (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
+    (callStep : CallStep prog c env r view ms p)
+    (other : LayerStep false prog c env r view ms p)
+    (lt : t < p) (made : MadeAt ms t n s x a) (named : ¬ OwnRelease (ms t) s a)
+    (history : EarlierWrites prog c r env ms p t n (Layers c env view ms p)) :
+    AllOutsideAt c env r ms p t n x a ∧
+      (Reading prog c r env ms p t n s x a → Layers c env view ms p t n s x a) := by
+  exact I.stepAtAccess R cut (callStep t n s x a lt made named history)
+    (other t n s x a lt made named history) lt made named history
+
+/-- Reconstruct a source read from the writes strictly preceding it.
+The induction hypothesis never needs to store the read itself. -/
+theorem MemberInputs.read_before (I : MemberInputs c env r J view ms p)
+    (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
+    (lt : t < p) (history : EarlierWrites prog c r env ms p t n (Layers c env view ms p))
+    {u m : Nat} (pre : Precedes u m t n)
+    (made : MadeAt ms u m s x a) (named : ¬ OwnRelease (ms u) s a)
+    (localStep : EarlierWrites prog c r env ms p u m (Layers c env view ms p) →
+      CallStepAt prog c env r view ms p u m s x a ∧ LayerStepAt false prog c env r view ms p u m s x a) :
+    Layers c env view ms p u m s x a := by
+  have bound : u < p := by unfold Precedes at pre; omega
+  have earlier : EarlierWrites prog c r env ms p u m (Layers c env view ms p) := by
+    intro v i old
+    exact history v i (by unfold Precedes at pre old ⊢; omega)
+  obtain ⟨call, other⟩ := localStep earlier
+  obtain ⟨outside, finish⟩ := I.stepAtAccess R cut call other bound made named earlier
+  exact finish ⟨R, bound, made, named, fun j z st g A begins _ _ => outside j z st g A begins,
+    fun v i h z b d prior write program => (earlier v i h z b d prior write program).1⟩
+
+/-- What the induction gives at every access, including the first
+conflicting step if there is one. -/
+structure MemberResult (prog : Prog T K) (c : Started SiteCode) (env : Env) (r : Realization T SourcePt)
+    (view : LaunchReading SourcePt Q T) (ms : Nat → Machine SourcePt) (p : Nat) : Prop where
+  accesses : ∀ t, t < p → ∀ n s x a, MadeAt ms t n s x a → ¬ OwnRelease (ms t) s a →
+    Reading prog c r env ms p t n s x a ∧ Layers c env view ms p t n s x a
+  outside : ∀ j s st g A, BeginsAt c env (ms j) s st g (ms (j + 1)) A →
+    RowUntouchedFromOutside c env r ms p j A
+
+theorem MemberInputs.induct (I : MemberInputs c env r J view ms p)
+    (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
+    (callStep : CallStep prog c env r view ms p)
+    (other : LayerStep false prog c env r view ms p) :
+    MemberResult prog c env r view ms p := by
+  have all := R.induct (Layers c env view ms p) (by
+    intro t n s x a lt made named history
+    obtain ⟨outside, finish⟩ := I.step R cut callStep other lt made named history
+    exact ⟨fun j s st g A begins _ _ => outside j s st g A begins, finish⟩)
+  refine ⟨all, ?_⟩
+  intro j s st g A begins e t n z x a u m z' w d first lt made from_ passed refers named
+  have history : EarlierWrites prog c r env ms p t n (Layers c env view ms p) := by
+    intro i h pre v b acc prior _ program
+    have bound : i < p := by rcases pre with less | ⟨rfl, _⟩ <;> omega
+    obtain ⟨reading, layers⟩ := all i bound h v b acc prior program
+    exact ⟨reading.row, layers⟩
+  have outside := I.outside R.run cut lt made named history (by
+    intro i starter frame entries copies pc y key L early free below
+    exact ⟨a, ov_covers_refl _, (all t lt n z x a made named).2 _ _ _ _ _ _ _ _ L early free below⟩)
+  exact outside j s st g A begins e u m z' w d first from_ passed refers
+
+end Kernel.CallProof

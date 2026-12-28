@@ -161,6 +161,15 @@ theorem fin_writesRow {act : ActId} :
   | [], _, h => h
   | _ :: rest, _, h => .write _ _ _ (fin_writesRow rest _ h)
 
+theorem fin_handlesRow {b : Body T} {act : ActId} :
+    ∀ (ps : List (RPlace T)) (k : List ObjId → Row Pt), (∀ os, RowFinishes Q (k os)) →
+      RowFinishes Q (handlesRow b act ps k)
+  | [], _, hk => hk []
+  | p :: ps, k, hk => fin_resolveRow fun _ => fin_onePlace fun _ => .read _ _ fun _ => by
+      split
+      · exact fin_handlesRow ps _ fun _ => hk _
+      · exact .outside _
+
 /-- An event that is not its node's last finishes only as the row after it
 does. -/
 theorem fin_evRow {c : Ctx T} {b : Body T} {act : ActId} {st : AState T} {k : Nat} {e : Ev T} {next : Row Pt}
@@ -254,9 +263,10 @@ theorem fin_lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : Act
         split <;> first
           | exact .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
           | exact .outside _
-          | (split <;> first
-              | exact .write _ _ _ (.finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩)
-              | exact .outside _)
+    | exact fin_handlesRow _ _ fun _ => by
+        split <;> first
+          | exact fin_writesRow _ _ (.finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩)
+          | exact .outside _
 
 /-- A node's events create only at their last, a `share` event, with the
 derived walk of the type it names. -/

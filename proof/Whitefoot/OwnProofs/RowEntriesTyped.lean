@@ -346,7 +346,7 @@ theorem protected_write (d : RowContext C P Ty) {x : String} (row : d.b.inRow x 
         have binder := WriteSource.written_state d events (show sa ∈ _ by rw [inside]; simp) nonread loc root
         obtain rfl : o' = o := Root.state.inj (proot.symm.trans (same.trans hr))
         rw [root] at bound
-        exact absurd hr (StatesApart.at_access d w x t y o' ks v z param binder bound saved (.inl hz))
+        exact absurd hr ((StatesApart.at_access d w).1 x t y o' ks v z param binder bound saved (.inl hz))
     | constant c => exact absurd (same.trans hr) (nc c)
     | frozen o => simp [placeTyped, wordTyped, typedAt, hr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed
     | word o => simp [placeTyped, wordTyped, typedAt, hr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed

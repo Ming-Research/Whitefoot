@@ -95,7 +95,7 @@ theorem holding_opened {o : ObjId} : ∀ (gs : List (Frame P)) (objs : List ObjI
     cases mem
   | g :: rest, objs, holds, mem => by
     obtain ⟨fn, j, b, point, body, cases'⟩ := HoldingChanges.stackHolding_cons holds
-    rcases cases' with ⟨_, below⟩ | ⟨_, _, below⟩ | ⟨x, _, _, label, _⟩
+    rcases cases' with ⟨_, below⟩ | ⟨_, _, below⟩ | ⟨x, _, label, _⟩
     · obtain ⟨x, hx, opened⟩ := holding_opened rest objs below mem
       exact ⟨x, List.mem_cons_of_mem _ hx, opened⟩
     · obtain ⟨x, hx, opened⟩ := holding_opened rest objs below mem

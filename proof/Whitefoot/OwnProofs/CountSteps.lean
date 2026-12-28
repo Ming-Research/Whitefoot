@@ -728,14 +728,6 @@ theorem joining (reach : R.Reached m) (joins : Joins R m.strands) (count : Count
         cases c
   · cases step
 
-theorem contains_one (o q : ObjId) : (if ([o] : List ObjId).contains q || false then 1 else 0 : Nat) =
-    if ([] : List ObjId).contains q || o == q then 1 else 0 := by
-  by_cases h : o = q
-  · subst h
-    simp
-  · have h' : q ≠ o := fun e => h e.symm
-    simp [h, h']
-
 theorem atomic (reach : R.Reached m) (count : Count R (fun _ => 0) m hist)
     (live : m.ended = none) (found : m.strand? st.id = some st) (open_ : st.completed = false)
     (more : m.exhausted R.env = false) (idle : st.pending = []) {o : ObjId} {hd : Atomic}
@@ -745,7 +737,6 @@ theorem atomic (reach : R.Reached m) (count : Count R (fun _ => 0) m hist)
     Count R (fun _ => 0) m₂ hist' := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
   have nd := (reached_inv1 reach.1 reach.2.2.1).1.1
-  have alone : hd.held o = [o] := (reached_inv1 reach.1 reach.2.2.1).1.held_alone found mode
   have mv : Moves st.id st.holding [] [] [] (fun _ => 0) (fun _ => 0) m m₂ (says R hist' m₂.strands) := by
     have step := hss
     simp only [stepStrand, live, found, open_, more, idle, mode, Bool.false_eq_true, ↓reduceIte] at step
@@ -765,11 +756,11 @@ theorem atomic (reach : R.Reached m) (count : Count R (fun _ => 0) m hist)
           · cases step
             exact .setStrand _ _
           · cases step
-  -- the guard of a statement that takes effect found the state of its object
+  -- the guard of a statement that takes effect found each held state
   have effect : ∀ {st' : Strand P}, m₂.strands = setL m.strands st' → st'.id = st.id → st'.mode = .run →
-      Shared m o := by
-    intro st' strands id run
-    obtain ⟨x, strands', id', _, kinds⟩ := atomic_out live found open_ more idle mode frames alone hss
+      ∀ q ∈ hd.held o, Shared m q := by
+    intro st' strands id run q hq
+    obtain ⟨x, strands', id', _, kinds⟩ := atomic_out live found open_ more idle mode frames hss
     have here : st' ∈ setL m.strands x := by
       rw [← strands', strands]
       exact List.mem_map.mpr ⟨st, mem, by rw [id]; simp⟩
@@ -779,15 +770,17 @@ theorem atomic (reach : R.Reached m) (count : Count R (fun _ => 0) m hist)
         cases waits
       · have fit := reach.known.contents.guardFit live st mem
         unfold guardStateFit at fit
-        simp only [idle, mode, words, Option.isSome_none, alone, List.any_cons, List.any_nil, free, Bool.false_or] at fit
+        simp only [idle, mode, words, Option.isSome_none, free, Bool.false_or] at fit
         split at fit
-        · split at fit
-          · obtain ⟨v, root⟩ := Option.isSome_iff_exists.mp (CountControls.state_there fit)
-            exact count.registry.state .shared o v root
-          · cases fit
+        · obtain ⟨⟨x, _⟩, _, both⟩ := List.any_eq_true.mp (List.all_eq_true.mp fit q hq)
+          have typed := (Bool.and_eq_true_iff.mp both).2
+          split at typed
+          · obtain ⟨v, root⟩ := Option.isSome_iff_exists.mp (CountControls.state_there typed)
+            exact count.registry.state .shared q v root
+          · cases typed
         · cases fit
     · exact (ne (id.trans id'.symm)).elim
-  rcases atomic_full live found open_ more idle mode frames alone hss with ⟨seen', strands⟩ | strands
+  rcases atomic_full live found open_ more idle mode frames hss with ⟨seen', strands⟩ | strands
   · refine count.same live nd mv mem rfl (by exact rfl) strands rfl rfl (by simp [kids, awaited, mode]) (fun q => ?_)
       (fun _ h => h) idle idle open_ (fun k hk => ⟨k, hk, rfl⟩) (fun i hi => by cases hi) back
       (fun a i link => by
@@ -806,19 +799,8 @@ theorem atomic (reach : R.Reached m) (count : Count R (fun _ => 0) m hist)
         rcases List.mem_cons.mp hk with rfl | hk
         · exact ⟨g, List.mem_cons_self, rfl, hj⟩
         · exact ⟨k, List.mem_cons_of_mem _ hk, rfl, hj⟩)
-      (fun q hq => .inr (mv.shared (by
-        rw [List.mem_singleton.mp hq]
-        exact effect strands rfl rfl)))
-    · have marks := contains_one o q
-      have here : mark st q = if ([] : List ObjId).contains q || o == q then 1 else 0 := by
-        simp only [mark, free, mode, Mode.begun, alone]
-        by_cases same : o = q
-        · subst same
-          simp
-        · have other : q ≠ o := fun e => same e.symm
-          simp [same, other]
-      rw [here, ← marks]
-      rfl
+      (fun q hq => .inr (mv.shared (effect strands rfl rfl q hq)))
+    · simp [mark, free, mode, Mode.begun]
     · rw [frames] at hk
       rcases List.mem_cons.mp hk with rfl | hk
       · exact ⟨_, List.mem_cons_self, rfl⟩
@@ -1023,7 +1005,7 @@ theorem typed_start {K : Machine P → Prop} (reach : R.ReachedWith K m) :
       obtain rfl := (Prod.mk.inj (eq.symm.trans eq')).2
       exact fun o u here => mem_startCreations.mpr (entry.heldByObjects i t x type get o u here)
     | _ => exact root.elim
-  · obtain ⟨g, b, x, _, root, _⟩ := h
+  · obtain ⟨g, b, x, _, ⟨_, root⟩, _⟩ := h
     exact (StartState.no_state root rfl (.inl (List.mem_singleton_self _)) o rfl).elim
   · rw [List.mem_singleton.mp (show y ∈ [_] from hy)] at result
     cases result
@@ -1102,7 +1084,7 @@ theorem start {K : Machine P → Prop} (reach : R.ReachedWith K m) (first : ∀ 
         · exact .inl ⟨List.mem_singleton.mp ha, none_⟩
   · rw [List.mem_singleton.mp (show y ∈ [_] from hy)] at hi
     cases hi
-  · obtain ⟨g, b, x, _, root, _⟩ := h
+  · obtain ⟨g, b, x, _, ⟨_, root⟩, _⟩ := h
     exact (StartState.no_state root rfl (.inl (List.mem_singleton_self _)) o rfl).elim
   · cases h
   · obtain ⟨ob, found, _⟩ := Option.map_eq_some_iff.mp h
