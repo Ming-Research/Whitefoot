@@ -1,9 +1,9 @@
 # Whitefoot
 
-> **`main` is changing to a redesigned specification.** The redesign is made
-> directly on `main`. The state of `main` before it, with specification v0.176,
-> is the git tag `pre-spec-redesign`; `main` can be reset to that tag. The text
-> below describes the language as that tag has it.
+> **[Specification v1.0](spec/log.md) marks the switch to the new checker.**
+> Whitefoot is still a research language. Future versions may change which
+> programs the compiler accepts. The tag `pre-spec-redesign` preserves v0.176
+> and its compiler.
 
 Whitefoot is a research systems programming language built around three
 properties:
@@ -24,7 +24,7 @@ The compiler finds most proofs itself, with a fixed procedure rather than an
 SMT solver, the automatic theorem prover behind tools such as SPARK, Dafny and
 Verus. No timeout or work budget takes part in the decision, so two machines
 never disagree about whether a program is accepted
-([ENT-1](spec/kernel-spec.md#15-obligation-discharge-deterministic-facts-invariants-and-local-certificates-normative)).
+([DER-1](spec/kernel-spec.md#the-one-derivation)).
 You write the rest as loop invariants and, now and then, a short proof step,
 and the compiler checks them.
 
@@ -58,7 +58,7 @@ It still can:
 - be miscompiled. The trusted base is the Whitefoot compiler and its checker,
   LLVM and clang, the runtime and allocator, C functions linked in as trusted
   definitions, libc and the operating system
-  ([SCOPE-3](spec/kernel-spec.md#1-scope-and-conformance)).
+  ([SCOPE-3](spec/kernel-spec.md#1-scope-trusted-base-and-safety-statement)).
 
 [Safety claims](docs/safety-claims.md) states each claim above with the
 specification rules and conformance cases it rests on, quotes what the
@@ -84,7 +84,7 @@ Today:
 - **The heap is optional.** A program that begins with `program no_heap;`,
   or an entry that a module program declares with `no_heap`, cannot allocate:
   the compiler rejects every heap type and every allocating call in the code
-  that program or entry runs ([STOR-8](spec/kernel-spec.md#6-storage)).
+  that program or entry runs ([PROG-5, MOD-17](spec/kernel-spec.md#5-modules-packages-and-programs)).
 - **Resources that must be released are linear.** A linear value cannot be
   copied, and the compiler never discards it on its own: the program has to
   pass it on or hand it to a function that consumes it. The standard
@@ -241,13 +241,13 @@ Whitefoot asks you to write out:
   argument to a function or a constructor;
 - one operation per expression, with a `let` for each step of a longer
   computation, so there is no operator precedence
-  ([GRAM-6](spec/kernel-spec.md#3-grammar)).
+  ([GRAM-6](spec/kernel-spec.md#4-grammar-and-the-construct-table)).
 
 Code comes out longer than the same C, and each construct has one spelling.
 
 There are no lifetimes. A reference can be bound to a local or passed to a
 call, but it is never stored in a struct or returned
-([REF-3](spec/kernel-spec.md#5-ownership-and-references)), so it cannot
+([REF-3](spec/kernel-spec.md#references)), so it cannot
 outlive what it points to. That is why `Cursor` holds a position rather than
 the buffer, and why a function that finds something returns an index, not a
 reference. Rust code written this way needs no lifetime annotations either.
@@ -262,7 +262,7 @@ references.
 Generics are explicit: a generic function takes its type arguments at every
 call, as in `array_filled::<u8, 4>(value: 0_u8)`, and is compiled once for
 each set of arguments
-([FN-2](spec/kernel-spec.md#8-functions-generics-contracts)).
+([FN-2](spec/kernel-spec.md#generics)).
 
 The language leaves out:
 
@@ -417,6 +417,8 @@ start from the examples above:
 11. I/O without async — ordinary calls, and when they may overlap.
 12. A layout engine — the first large program.
 13. How this project is built with agents.
+14. [Why Whitefoot rejects conditions it can already
+    decide](docs/articles/redundant-conditions.md).
 
 The other articles are being written; each title becomes a link when its
 article is published.
@@ -445,12 +447,12 @@ rule and its kind, the marked source line, and every payload field under a
 stable label.
 
 ```text
-tests/conformance/cases/op4-neg-index-undischarged.wf:6:12: error[OP-4]: UndischargedBoundsObligation
+tests/conformance/cases/op4-neg-index-undischarged.wf:6:12: error[OP-4]: UnprovedObligation
   source:   return b^[i];
   marker:            ^^^
-  residual: i < b^.len
+  obligation: i < b^.len
   disposition: Unproved
-  mechanical_fix: add `requires i < b^.len;` to the `contract` of `get`, which each caller then establishes; or guard the access with `if i < b^.len` where skipping it is the intended behavior, adding to the effect row any read that condition makes which the row does not yet declare
+  mechanical_fix: add `requires i < b^.len;` to the function, so that each caller establishes it; or guard `b^[i]` with `if i < b^.len { ... }`, so that it is reached only where `i < b^.len` holds
 ```
 
 Other options:

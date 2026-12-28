@@ -207,13 +207,13 @@ The last command prints `4` here too.
 Copy the source exactly. Whitefoot requires canonical spacing, two spaces
 per indentation level, and a final newline. It has no comments. These
 rules are specified by FORM-1 and FORM-2 in the
-[specification](../../spec/kernel-spec.md#2-canonical-form).
+[specification](../../spec/kernel-spec.md#3-lexical-structure-and-canonical-form).
 
 ## A rejection
 
 Replace only `+wrap` with `+` and save the program as `rejected.wf`:
 
-```whitefoot reject OP-2 file=rejected.wf
+```whitefoot reject OP-17 file=rejected.wf
 alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
 
@@ -229,12 +229,12 @@ fn main() -> status: ExitStatus pure {
 ```
 
 ```whitefoot-output
-rejected.wf:9:17: error[OP-2]: UndischargedIntegerDomainObligation
+rejected.wf:9:17: error[OP-17]: UnprovedObligation
   source:     set total = total + bytes[i];
   marker:                 ^^^^^^^^^^^^^^^^
-  residual: total +defined bytes[i]
+  obligation: total +defined bytes[i]
   disposition: Unproved
-  mechanical_fix: `total +defined bytes[i]` is not proved here: when facts that reach the operation imply it, prove it with an `invariant` whose `use` steps name them (a loop's header `invariant` for a value the loop computes); or guard the operation with `if total +defined bytes[i]` where skipping it is the intended behavior; or write the `+wrap`, `+checked` or `+sat` form
+  mechanical_fix: add an invariant that gives `total +defined bytes[i]` to the enclosing loop, so that each iteration establishes it; or guard `total + bytes[i]` with `if total +defined bytes[i] { ... }`, so that it is reached only where `total +defined bytes[i]` holds
 ```
 
 You can request just the compiler's check:
@@ -250,11 +250,11 @@ fits in a `u8`, whose maximum is 255. This loop supplies no such proof. In
 fact, the second addition would produce 260.
 
 - `rejected.wf:9:17` locates the operation by file, line and column.
-  `error[OP-2]` names the violated specification rule.
-- `UndischargedIntegerDomainObligation` is the kind of rejection: the
-  compiler could not establish the integer operation's domain.
+  `error[OP-17]` names the violated specification rule.
+- `UnprovedObligation` is the kind of rejection: the compiler could not
+  establish what the operation requires.
 - `source` repeats the source line. `marker` underlines the operation.
-- `residual` states the goal left open. `+defined` asks whether this exact
+- `obligation` states the goal left open. `+defined` asks whether this exact
   addition fits; it does not compute the sum.
 - `disposition: Unproved` means the facts available to the checker do not
   settle that goal. It does not mean the program would be safe to run.

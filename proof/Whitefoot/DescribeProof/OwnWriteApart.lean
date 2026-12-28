@@ -3,7 +3,7 @@ import Whitefoot.DescribeProof.FormalsApart
 import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.ConcurrencyProof.SerialJoins
-import Whitefoot.OwnProofs.RowTailSelections
+import Whitefoot.OwnProofs.RowOperands
 import Whitefoot.RowActsStatements
 import Whitefoot.SafetyProof
 import Whitefoot.StateProof.CallWrites.Roots
@@ -158,7 +158,8 @@ theorem formal_at (K : RowFacts R w permits src env start received m prior s f i
       FormalAt (R.setting src) (R.cells src) rt (w.callVal m f) fn.boundary o m.store f.act st
         { a with store := t } d ty t' u c x ∧
       captureContents t c = captureContents a.store c ∧
-      ∀ e ∈ heldPlaces c, ∀ q, a.place r = some q → e.root = q.root := by
+      (∀ e ∈ heldPlaces c, ∀ q, a.place r = some q → e.root = q.root) ∧
+      (d.parameter, t', BindMode.ref) ∈ body.params := by
   letI := R.bodyTypes src
   obtain ⟨q, place, agree⟩ := cover.2.2.2.1 (r, ver) mem
   dsimp only at place agree
@@ -194,7 +195,7 @@ theorem formal_at (K : RowFacts R w permits src env start received m prior s f i
     | range b es ks => exact ⟨_, rfl, by simp only [rootSel, entry]⟩
   obtain ⟨u, shape, places⟩ := K.reach.referents d.parameter t' param x root
   refine ⟨ty, t', u, c, x, F.verTy, ⟨refParam_of (by rw [← K.node.params]; exact param), listed, read, cap, sel, root,
-    mode, ?_, ?_, fun q hq => (places q hq).2, fun q hq => ?_, fun y hy => ?_⟩, content, fun e he q' hq' => ?_⟩
+    mode, ?_, ?_, fun q hq => (places q hq).2, fun q hq => ?_, fun y hy => ?_⟩, content, fun e he q' hq' => ?_, param⟩
   · cases c with
     | owned => cases sel
     | ref q ks =>
@@ -244,8 +245,9 @@ theorem attributed_at {a b : ArrivalAt σ} {r : String} {d : FormalReads} (hd : 
 
 theorem protected_at {a b : ArrivalAt σ} {d : FormalReads} {c : Held} (capA : a.capture d = some c)
     (capB : b.capture d = some c) (inputs : b.inputs d = a.inputs d) (entry : b.entry = a.entry)
-    (content : captureContents b.store c = captureContents a.store c) (ver : String) (p : Place) :
-    protectedApart S b d ver p = protectedApart S a d ver p := by
+    (content : captureContents b.store c = captureContents a.store c) (ver : String) (p : Place)
+    (atCall : Bool := false) :
+    protectedApart S b d ver p (atCall := atCall) = protectedApart S a d ver p (atCall := atCall) := by
   unfold protectedApart
   rw [capA, capB]
   cases S.tyOf ver with
@@ -377,19 +379,6 @@ theorem written_root (laws : StateLaws σ) (wf : S.WellFormed = true) {v : SValu
   obtain ⟨u, old, _, p0, _, _, _, cover', W⟩ := written_wrote laws wf cover formed at_ into put
   exact ⟨old, p0, mem_of_lookup _ W.rootVer, W.rootVer, W.place, wrote_root laws W cover'⟩
 
-theorem selected_val {u v : SValuation} (holds : u.holds = v.holds) (memo : List (String × Option Held)) (t : RefTarget) :
-    t.selected u memo = t.selected v memo := by
-  unfold RefTarget.selected
-  rw [holds]
-
-theorem throughPlace_val {u v : SValuation} (place : u.place = v.place) (holds : u.holds = v.holds)
-    (same : evalAll σ u S = evalAll σ v S) (s : Store) (ref : String) (t : RefTarget) (path : SPath) :
-    throughPlace σ S u s ref t path = throughPlace σ S v s ref t path := by
-  unfold throughPlace
-  dsimp only
-  rw [same, selected_val holds]
-  simp only [Writes.placeAtPath_val place same, Writes.rangeAddress_val place same]
-
 /-- A write that a run takes with inputs of its own: the place and the content are
 those the valuation before them gives, and the write is attributed to the row. -/
 theorem taken_write {v : SValuation} {batch : List (String × Option Held)}
@@ -409,9 +398,9 @@ theorem taken_write {v : SValuation} {batch : List (String × Option Held)}
     obtain ⟨t, p, c, _, _, only, _, goes, gives, put, _, attributed, _⟩ := one
     rw [same] at gives only
     have alike : RefTarget.selected (v.supply batch) (evalAll σ v S) = RefTarget.selected v (evalAll σ v S) :=
-      funext (selected_val rfl _)
+      funext (Writes.selected_val rfl _)
     rw [alike] at only
-    rw [throughPlace_val (u := v.supply batch) (v := v) rfl rfl same] at goes
+    rw [Writes.throughPlace_val (u := v.supply batch) (v := v) rfl rfl same] at goes
     exact ⟨t.root, p, c, ⟨t, only, rfl⟩, ⟨⟨t, only, goes⟩, gives⟩, put, attributed⟩
   | _ => cases own
 
@@ -585,11 +574,11 @@ theorem written_placed (K : RowFacts R w permits src env start received m prior 
   obtain ⟨ty, _, _, c0, _, hty, F, content, _⟩ := formal_at K on cover rooted mem hd same
   have typed : (RowEdit.addressTy (R.cells src) t rt p).isSome = true := by
     have alike : RowEdit.addressTy (R.cells src) t rt p = RowEdit.addressTy (R.cells src) a.store rt p :=
-      RowTail.addressTy_congr (by rw [root]; exact same p0 place) rfl
+      RowOperands.addressTy_congr (by rw [root]; exact same p0 place) rfl
     rw [alike]
     exact K.reach.placed act st a held on v hv cover p c at_
-  refine ⟨typed, placed_of_attributed K.node.lawful K.node.cells T.wrote F K.node.whole K.node.below T.since hd hver
-    hty typed ?_⟩
+  refine ⟨typed, placed_of_attributed (step := true) K.node.lawful K.node.cells T.wrote F K.node.whole K.node.below T.since hd hver
+    hty ?_⟩
   rw [attributed_at (a := a) (b := { a with store := t }) hd F.held F.held rfl rfl content]
   exact attributed
 
@@ -865,7 +854,7 @@ theorem write_apart (K : RowFacts R w permits src env start received m prior s f
     dsimp only
     cases hd0 : st.formal? r0 with
     | none =>
-      obtain ⟨ty, _, _, h, _, hty, F, _, under⟩ := formal_at K on cover rooted mem hd (t := a.store) fun _ _ => rfl
+      obtain ⟨ty, _, _, h, _, hty, F, _, under, _⟩ := formal_at K on cover rooted mem hd (t := a.store) fun _ _ => rfl
       obtain ⟨q, hq, _⟩ := cover.2.2.2.1 (r, ver) mem
       have hq : a.place r = some q := hq
       have ne : p0.root ≠ q.root := sep.roots r0 ⟨ver0, mem0⟩ ((Iterations.formal?_known wf r0).symm.trans hd0) p0 hp0 r

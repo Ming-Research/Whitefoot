@@ -234,7 +234,7 @@ fn the_unnamed_length_of_a_formed_range_is_not_repaired_by_a_clause_no_one_can_w
     };
     let stated = source(" contract {\n  requires v^[0_u64..4_u64].len <= 4_u64;\n}");
     let detail = rejection("stated.wf", stated.as_bytes());
-    assert!(detail.contains("[TYPE-5]"), "no clause names a formed range's length: {detail}");
+    assert!(detail.contains("[REL-5]"), "no clause names a formed range's length: {detail}");
     let bare = source("");
     if let Err(failure) = compile(&[SourceInput::new("bare.wf", bare.as_bytes())], CompilerLimits::default()) {
         let detail = failure.to_string();

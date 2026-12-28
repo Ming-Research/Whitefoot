@@ -61,7 +61,7 @@ theorem target_source (d : RowWhole C P Ty) {p : RPlace Ty} {fa : Nat} {args : L
     have h := under
     unfold underRow at h
     simpa using (Bool.and_eq_true_iff.mp h).1
-  have entries := WritableStates.entry_selection d kept nd stored
+  have entries := CallScope.entry_selection d kept nd stored
   rcases WriteSource.location_source d.toRowRun under stored entries with
     ⟨e, mem, writes, z, hz, cover⟩ | ⟨y, known, root⟩ | ⟨y, o, known, root, ks, bound⟩
   · exact .inl ⟨e, mem, writes, z, hz, cover⟩
@@ -76,7 +76,7 @@ theorem target_source (d : RowWhole C P Ty) {p : RPlace Ty} {fa : Nat} {args : L
     have good := RowBinding.state_good (d := d.toRowRun) (pre := d.node.evs.dropLast) (List.dropLast_prefix _)
     rw [(d.capturePositions d.node.evs.dropLast).2.2.1] at good
     have state : RowBinding.StateRoot d.b l.root := good.resolve_root (p := p)
-      (fun name eq => (RowTail.place_not_state d.toRowRun mem (p := p) (by simp [Ev.places]) name eq).elim) hl
+      (fun name eq => (RowOperands.place_not_state d.toRowRun mem (p := p) (by simp [Ev.places]) name eq).elim) hl
     have binder : y ∈ d.b.atomicBinders := state y ((Joins.known_root l).symm.trans known)
     have start := WriteSource.binder_start d.toRowRun binder (fun z g begins => by
       rw [d.atomic_only begins] at last
@@ -95,7 +95,7 @@ theorem row_source (d : RowWhole C P Ty) {p : RPlace Ty} {fa : Nat} {args : List
       (StateHeld.Opened d.R { d.f with point := resume }) d.m.store q := by
   obtain ⟨_, stack⟩ := d.running.2.2.2.2.2
   refine target_source d last (by rw [ctl]; exact List.mem_singleton_self _)
-    (CallScope.EntriesFrom.calls d.reached d.running (by rw [← ctl]; exact d.ran)) fun o root => ?_
+    (CallScope.EntriesFrom.row d.reached d.running d.ran _) fun o root => ?_
   exact ((StateHeld.row_leaves atomicStackHolds d.reached d.running stack d.ran).calls entry actual [q] resume
     ctl o (.inr ⟨q, List.mem_singleton_self _, root⟩)).imp_left And.right
 
@@ -110,7 +110,7 @@ theorem entry_reference {tc : TypeCells Ty} {val : Valuation} {s : Store} {tr : 
     ∃ v ts, s.root? (.binding act (entryName x)) = some v ∧ v.targets = some ts := by
   unfold frameAgrees fitsIn at agree
   simp only [Bool.and_eq_true] at agree
-  have one := List.all_eq_true.mp agree.1.1.1.1.2 _ param
+  have one := List.all_eq_true.mp agree.1.1.1.2 _ param
   cases held : s.root? (.binding act (entryName x)) with
   | none => simp [row, rootSel, held, selFitsExcept] at one
   | some v =>
@@ -137,14 +137,14 @@ theorem site_source {g site : Frame P} {prev : Machine P} (before : R.Reached pr
     (entries : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true →
       ∃ v ts, m.store.root? (.binding g.act (entryName x)) = some v ∧ v.targets = some ts) :
     Source b g.act a.live (StateHeld.Opened R g) m.store q := by
-  obtain ⟨node', input, output, atNode', ordinary, start, out⟩ :=
-    ExitOthers.row_node before run res (fun _ h => by cases h) point body
+  obtain ⟨node', input, output, atNode', start, out⟩ :=
+    ExitOthers.row_node before run res point body
   rw [atNode] at atNode'
   obtain rfl := Option.some.inj atNode'
   let d : RowWhole C P Ty := StepRow.whole
     { R, m := prev, strand := sid, st := caller, f := site, fn := fi, j := k, b, node, input, output
       store := post, events, ctl := .call entry actual [q] g.point, runs := before.bare, running := run, point, body
-      atNode, ordinary, state := start, out, result := res }
+      atNode, state := start, out, result := res }
   have source := row_source d last (resume := g.point) rfl
   change Source b site.act _ (StateHeld.Opened R g) prev.store q at source
   rw [act] at source

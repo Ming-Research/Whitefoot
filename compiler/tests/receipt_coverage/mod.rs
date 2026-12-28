@@ -121,7 +121,7 @@ fn check_module_case(id: &str, root: &Path, cache: &BuildCache, limits: Compiler
 }
 
 /// Copies the proof receipts of the cache at `from` into `to`.
-pub(crate) fn copy_receipts(from: &Path, to: &Path) {
+fn copy_receipts(from: &Path, to: &Path) {
     let source = from.join(PROOF_RECEIPTS);
     let target = to.join(PROOF_RECEIPTS);
     std::fs::create_dir_all(&target).expect("the receipt family directory is created");

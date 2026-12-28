@@ -440,7 +440,7 @@ theorem TrackedLive.event {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty
     · exact ha
     · split <;> first | exact h | exact h.write _ _
   | swap => simp only [evStep]; split <;> first | exact ha | exact (ha.write _ _).write _ _
-  | read | test | storeRef | branch | transfer => exact ha
+  | read | test | storeRef | branch => exact ha
   | formRef x p =>
     apply ha.form x hf.1
     intro y hy ht
@@ -506,6 +506,7 @@ theorem TrackedLive.event {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty
   | ret s r => cases r <;> exact ha.leaves c (s.flatMap Src.leaves)
   | pop => exact ha.pop _ _ _
   | share => exact ((ha.leaves _ _).write _ _).bind _
+  | close x y => exact ((ha.leaves c [.use (wholeOf y) .move]).write _ _).bind _
   | scopeExit => exact ha.scopeExit _ _ _
   | start => exact ha.leaves _ _
   | join => exact ha

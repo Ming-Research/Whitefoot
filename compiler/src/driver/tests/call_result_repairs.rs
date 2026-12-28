@@ -4,8 +4,7 @@
 
 use super::{CompilationFailureKind, CompilerLimits, SourceInput, compile, module_inputs};
 
-const CALLEE_ROUTE: &str =
-    "when the callee whose result it reads can prove the bound, state it in that callee's `ensures`";
+const CALLEE_ROUTE: &str = "add an `ensures` to `clamp` that gives what";
 
 #[test]
 fn a_write_stops_call_result_provenance_through_a_loop_bound() {
@@ -40,9 +39,9 @@ fn a_write_stops_call_result_provenance_through_a_loop_bound() {
     assert_eq!(failure.rule_id(), Some("OP-4"));
     let rendered = failure.to_string();
     assert!(rendered.contains("disposition: Unproved"), "{rendered}");
-    assert!(!rendered.contains(CALLEE_ROUTE), "{rendered}");
+    assert!(!rendered.contains("add an `ensures`"), "{rendered}");
     assert!(
-        rendered.contains("or guard the access with `if c < cells.len` where skipping it is the intended behavior"),
+        rendered.contains("or guard `cells[c]` with `if c < cells.len { ... }`"),
         "{rendered}"
     );
 
@@ -87,7 +86,7 @@ fn repair_for_body(body: &str) -> String {
         CompilerLimits::default(),
     )
     .expect_err("small still requires the unproved bound");
-    assert_eq!(failure.rule_id(), Some("FN-8"), "{failure}");
+    assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
     failure.to_string()
 }
 
@@ -109,7 +108,7 @@ fn a_write_on_an_incoming_arm_removes_the_callee_route_after_the_join() {
     );
     assert!(!rendered.contains(CALLEE_ROUTE), "{rendered}");
     assert!(
-        rendered.contains("or guard the call with `if z < 10_u64`"),
+        rendered.contains("mechanical_fix: guard `small(x: z)` with `if z <= 9_u64 { ... }`"),
         "{rendered}"
     );
 }

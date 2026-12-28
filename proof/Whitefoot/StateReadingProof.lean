@@ -96,6 +96,36 @@ def literalRead (sp : SourceStateParams σ) (t : Tok) : Bool :=
   | .ok v => (sp.litTy v).all fun ty => σ.typed v ty
   | .error _ => true
 
+/-- Whether the key of the row an expression calls, if it calls one, reads back
+as the row and the call's type arguments. -/
+def rowKeyRead (prm : RowParams) (src : Source) (e : Tree) : Bool :=
+  match e.kids with
+  | [.node "call" ck] =>
+    match resolveCall prm src (.node "call" ck) with
+    | .operation row => rowKeyParts (rowKeyOf row (callTargs ck)) == (row, callTargs ck)
+    | _ => true
+  | _ => true
+
+/-- Whether an expression takes the value of no borrow of a place, and borrows no
+length of selected entries. -/
+def borrowsPlain (prm : RowParams) (src : Source) (e : Tree) : Bool :=
+  (valueOperands prm src e).all (fun a => (borrowedOutright (atomExpr a)).isNone) &&
+    match borrowedOutright e with
+    | none => true
+    | some p =>
+      match measured? prm src p with
+      | some (_, .entries) => false
+      | _ => true
+
+/-- Whether an expression that constructs a value without a field writes none. -/
+def nullaryRead (prm : RowParams) (src : Source) (e : Tree) : Bool :=
+  match e.kids with
+  | [.node "call" ck] =>
+    match resolveCall prm src (.node "call" ck) with
+    | .construction _ [] => (callArgs ck).isEmpty
+    | _ => true
+  | _ => true
+
 /-- What the kernel decides of a source that writes no invariant and no
 separation certificate, and its reading. -/
 structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop where
@@ -104,6 +134,10 @@ structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams 
   entries : (src.fns.all (entryRead sp)) = true
   calls : (src.fns.all (declaredRead sp)) = true
   literals : (src.decls.all fun d => d.tokens.all (literalRead sp)) = true
+  rowKeys : (src.fns.all fun f => (typedExprs f).all fun p => rowKeyRead prm src p.2) = true
+  borrows : (src.fns.all fun f => (typedExprs f).all fun p => borrowsPlain prm src p.2) = true
+  nullary : (src.fns.all fun f => (typedExprs f).all fun p => nullaryRead prm src p.2) = true
+  copied : src.fns.all referencesCopied = true
   noHeader : (src.fns.all fun f => (statementsOf f).all fun x =>
     (x.2.stmt.kids.filter (·.prod == "header_invariant")).isEmpty) = true
   noLocal : (src.fns.all fun f => (statementsOf f).all fun x => x.2.stmt.prod != "invariant_stmt") = true
@@ -143,6 +177,8 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
       d.params = f.params → d.contract = sig.contract)
     (types : TypesRead (readSource tree) prm sp) (places : PlacesRead (readSource tree) prm sp)
     (rows : RowsRead (readSource tree) prm sp)
+    (released : ∀ f ∈ (readSource tree).fns, ∀ (pt : SourcePt) (gone : List String), pt.fn = f.name →
+      ∀ r ∈ releasedRoots prm pt gone, knownReference f r = false)
     (references : ∀ t u : σ.Ty, sp.refOf t = some u → σ.referent u = some t)
     (states : ∀ t u : σ.Ty, sp.stateOf t = some u → ∀ w, σ.typed w t = true → ∃ o, w = .handle o)
     (carries : ∀ t : σ.Ty, σ.carries t = []) (headers : ∀ f pos, sp.headerInvariants f pos = [])
@@ -156,6 +192,37 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     StateReading (readSource tree) prm sp bound where
   table := table
   operation := operation
+  rowKeys := by
+    intro f hf p hp ck row kids target
+    have h := List.all_eq_true.mp (List.all_eq_true.mp facts.rowKeys f hf) p hp
+    unfold rowKeyRead at h
+    rw [kids] at h
+    have h : (match resolveCall prm (readSource tree) (.node "call" ck) with
+        | .operation row => rowKeyParts (rowKeyOf row (callTargs ck)) == (row, callTargs ck)
+        | _ => true) = true := h
+    rw [target] at h
+    exact eq_of_beq h
+  borrows := by
+    intro f hf x hx
+    have h := List.all_eq_true.mp (List.all_eq_true.mp facts.borrows f hf) x hx
+    unfold borrowsPlain at h
+    rw [Bool.and_eq_true, List.all_eq_true] at h
+    refine ⟨fun a ha => Option.isNone_iff_eq_none.1 (h.1 a ha), fun p borrowed b is => ?_⟩
+    have refused := h.2
+    rw [borrowed] at refused
+    dsimp only at refused
+    rw [is] at refused
+    cases refused
+  nullary := by
+    intro f hf x hx ck tag kids target
+    have h := List.all_eq_true.mp (List.all_eq_true.mp facts.nullary f hf) x hx
+    unfold nullaryRead at h
+    rw [kids] at h
+    have h : (match resolveCall prm (readSource tree) (.node "call" ck) with
+        | .construction _ [] => (callArgs ck).isEmpty
+        | _ => true) = true := h
+    rw [target] at h
+    exact List.isEmpty_iff.1 h
   total := total
   occurrence := occurrence
   always := always
@@ -197,6 +264,7 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
   types := types
   places := places
   rows := rows
+  known := ⟨List.all_eq_true.mp facts.copied, released⟩
   references := references
   states := states
   carried := by
@@ -504,6 +572,20 @@ theorem arrayFilled_total {targs : List String} {ws : List Owned} {why : String}
     · injection h with h; subst h; decide +kernel
   · injection h with h; subst h; decide +kernel
 
+/-! ## The bindings an edge releases -/
+
+theorem released_place {prm : RowParams} {pt : SourcePt} {gone : List String} {r : String}
+    (h : r ∈ releasedRoots prm pt gone) :
+    ∃ act w, (Place.binding act r, w) ∈ prm.release pt ([], 0) gone := by
+  unfold releasedRoots at h
+  obtain ⟨⟨⟨root, path⟩, w⟩, mem, e⟩ := List.mem_filterMap.1 h
+  dsimp only at e
+  split at e
+  · next a r' =>
+    cases e
+    exact ⟨a, w, mem⟩
+  · cases e
+
 /-! ## The first case -/
 
 private theorem firstCase_total (path : List String) (row : String)
@@ -530,6 +612,10 @@ theorem firstCaseReadingFacts :
   entries := by decide +kernel
   calls := by decide +kernel
   literals := by decide +kernel
+  rowKeys := by decide +kernel
+  borrows := by decide +kernel
+  nullary := by decide +kernel
+  copied := by decide +kernel
   noHeader := by decide +kernel
   noLocal := by decide +kernel
   noSeparation := by decide +kernel
@@ -549,11 +635,30 @@ private theorem firstCase_called : ∀ d ∈ firstCaseSource.decls, d.prod = "fn
     (firstCaseDeclared firstCaseSource (readFn d).name).isSome = true := by
   decide +kernel
 
+/-- An edge releases no reference of the first case that the source fixes the
+referent of. -/
+private theorem firstCase_released : ∀ f ∈ firstCaseSource.fns, ∀ (pt : SourcePt) (gone : List String),
+    pt.fn = f.name → ∀ r ∈ releasedRoots firstCaseParams pt gone, knownReference f r = false := by
+  intro f hf pt gone here r hr
+  obtain ⟨act, w, hp⟩ := released_place hr
+  have hp : (Place.binding act r, w) ∈ releasesOf firstCaseLive pt ([], 0) gone := hp
+  unfold releasesOf at hp
+  obtain ⟨b, _, h⟩ := List.mem_filterMap.1 hp
+  obtain ⟨⟨k, t⟩, found, e⟩ := Option.map_eq_some_iff.1 h
+  have same : Root.binding ([], 0) b = Root.binding act r := congrArg (fun x => x.1.root) e
+  cases same
+  have key : k = (pt.fn, r) := eq_of_beq (by have is := List.find?_some found; exact is)
+  subst key
+  have all : (firstCaseSource.fns.all fun f => firstCaseLive.all fun x =>
+      x.1.1 != f.name || !knownReference f x.1.2) = true := by decide +kernel
+  have h := List.all_eq_true.1 (List.all_eq_true.1 all f hf) _ (List.mem_of_find?_eq_some found)
+  simpa [here] using h
+
 /-- The reading of the first case is true of it. -/
 theorem firstCaseReading (bound : List (String × Owned)) :
     StateReading firstCaseSource firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) bound := by
   refine StateReading.of_facts (tree := firstCaseTree) firstCaseReadingFacts ?_ firstCase_table (fun _ _ => rfl)
-    (fun path row hc _ => firstCase_total path row hc) ?_ ?_ firstCase_lengths ?_ ?_ firstCaseTypes_read firstCasePlaces_read firstCaseRows_read ?_ ?_
+    (fun path row hc _ => firstCase_total path row hc) ?_ ?_ firstCase_lengths ?_ ?_ firstCaseTypes_read firstCasePlaces_read firstCaseRows_read firstCase_released ?_ ?_
     (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64)
     (fun _ _ _ _ => mtTyped_integer) (fun _ _ _ _ => rfl)
   · obtain ⟨toks, h⟩ := firstCaseParses
@@ -623,6 +728,10 @@ theorem secondCaseReadingFacts :
   entries := by decide +kernel
   calls := by decide +kernel
   literals := by decide +kernel
+  rowKeys := by decide +kernel
+  borrows := by decide +kernel
+  nullary := by decide +kernel
+  copied := by decide +kernel
   noHeader := by decide +kernel
   noLocal := by decide +kernel
   noSeparation := by decide +kernel
@@ -666,12 +775,29 @@ private theorem secondCase_entryContract (f : SourceFn) :
   | none => rfl
   | some _ => rfl
 
+/-- An edge releases no reference of the second case that the source fixes the
+referent of. -/
+private theorem secondCase_released : ∀ f ∈ secondCaseSource.fns, ∀ (pt : SourcePt) (gone : List String),
+    pt.fn = f.name → ∀ r ∈ releasedRoots secondCaseParams pt gone, knownReference f r = false := by
+  intro f hf pt gone here r hr
+  obtain ⟨act, w, hp⟩ := released_place hr
+  have hp : (Place.binding act r, w) ∈ (gone.filter fun b => secondCaseLive.contains (pt.fn, b)).map fun b =>
+    (Place.binding ([], 0) b, secondCaseWalk) := hp
+  obtain ⟨b, hb, e⟩ := List.mem_map.1 hp
+  have same : Root.binding ([], 0) b = Root.binding act r := congrArg (fun x => x.1.root) e
+  cases same
+  have live : (pt.fn, r) ∈ secondCaseLive := List.contains_iff_mem.1 (List.mem_filter.1 hb).2
+  have all : (secondCaseSource.fns.all fun f => secondCaseLive.all fun x =>
+      x.1 != f.name || !knownReference f x.2) = true := by decide +kernel
+  have h := List.all_eq_true.1 (List.all_eq_true.1 all f hf) _ live
+  simpa [here] using h
+
 /-- The reading of the second case is true of it. -/
 theorem secondCaseReadingTrue (bound : List (String × Owned)) :
     StateReading secondCaseSource secondCaseParams (secondCaseStateParams secondCaseSource) bound := by
   refine StateReading.of_facts (tree := secondCaseTree) secondCaseReadingFacts ?_ secondCase_table
     (fun _ _ => rfl) (fun path row hc _ => secondCase_total path row hc) ?_ ?_
-    secondCase_lengths ?_ ?_ secondCaseTypes_read secondCasePlaces_read secondCaseRows_read ?_ ?_
+    secondCase_lengths ?_ ?_ secondCaseTypes_read secondCasePlaces_read secondCaseRows_read secondCase_released ?_ ?_
     (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64)
     (fun _ _ _ _ => secondCaseTyped_integer) (fun _ _ _ _ => secondCase_unmeasured)
   · obtain ⟨toks, h⟩ := secondCaseParses

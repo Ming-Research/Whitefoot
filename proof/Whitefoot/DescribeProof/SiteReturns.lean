@@ -85,7 +85,7 @@ theorem reading_holds {σ : StateSetting} (st : State σ) {o : StrandId} {a : Ar
 /-- `SiteStepsTake.returns`: a member's return leads on by its statement's
 edge, which makes no act. -/
 theorem returns (accepts : R.Accepts src) (reads : R.Reads src)
-    (known : MemberStacks.SourceRows (R.started src start received)) (sites : SitesFormed (R.code src))
+    (known : MemberStacks.SourceRows (R.started src start received) env)
     (rows : ∀ last : Machine SourcePt, RowsStayLocalIn (R.started src start received) env last) (laws : StateLaws (R.setting src))
     (formed : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
     (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
@@ -98,7 +98,7 @@ theorem returns (accepts : R.Accepts src) (reads : R.Reads src)
   obtain ⟨made, earlier, g, rfl, left, rfl, called, below, frame, stored, valid⟩ :=
     MemberStacks.returned known rows ex so.inOrder ready arrives point member
   have own : g.readAct = f.readAct := left.2.2.1
-  have resumed := SiteTargets.resumes accepts reads sites called member below frame
+  have resumed := SiteTargets.resumes accepts reads called member below frame
   -- The record before the step, which is that of the machine the return left.
   obtain ⟨r, record, last⟩ : ∃ r, recordOf R src (made :: earlier) s f.readAct = some r ∧ r.last = g.point :=
     Option.map_eq_some_iff.mp point
@@ -106,7 +106,8 @@ theorem returns (accepts : R.Accepts src) (reads : R.Reads src)
   obtain ⟨place, entry⟩ := places_kept ex arrives point resumed.closed made earlier left fun _ h => h
   have tookBefore := took_left (R := R) (src := src) (g := g) own record record
   -- The run where the member returned.
-  obtain ⟨inputs, traced, follow, _, started⟩ := (so.before (made :: earlier) (List.suffix_refl _)).1 s g left.2.1
+  obtain ⟨inputs, traced, follow, _, started⟩ :=
+    (so.before (made :: earlier) (List.suffix_refl _)).1 s g left.2.1 resumed.source
   rw [own] at traced
   have state := run_stated accepts reads (traced_run traced)
   obtain ⟨st, at_⟩ := state
@@ -149,7 +150,7 @@ theorem returns (accepts : R.Accepts src) (reads : R.Reads src)
     (derives := R.derives src) (q := SPt.of f.point) (a := { R.reading src made earlier s g with took := took })
     (a' := R.reading src m (made :: earlier) s f) (inputs := to_) (fun state found => wf _ state found) entry place
     tookOne stored (constants_kept (newest_reached earlierRun) (newest_reached ex))
-    fun x q found => by
+    fun _ _ _ _ q found => by
       have near := placed_local (R := R) (src := src) (stores_local rows earlierRun) s g found
       rw [own] at near
       exact near
@@ -223,14 +224,13 @@ theorem _root_.Kernel.siteStepsTaken : SiteStepsTaken := by
   intro formed parts R w permits src env start received h free m prior so
   have code := formed R src h.accepts h.reads
   have rows := rows_local (P := SourcePt) h.contexts.places free
-  have known : MemberStacks.SourceRows (R.started src start received) := .of h.accepts.contexts h.contexts.sites h.rows.texts
-    h.rows.once
+  have known := sourceRows h free
   have wf := accepted_wellFormed R src h.accepts h.reads h.laws
   exact {
     launches := fun s f ready launch =>
       launches h.reads known h.contexts.sites rows wf h.validity so.execution so.inOrder ready launch
     returns := fun s f ready arrives p point member =>
-      returns h.accepts h.reads known h.contexts.sites rows h.laws code
+      returns h.accepts h.reads known rows h.laws code
         (fun p q e eacts acts info est st T => parts formed R src h.accepts h.reads h.laws q e p eacts acts info est st T)
         h.validity so ready arrives point member }
 

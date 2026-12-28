@@ -1,8 +1,7 @@
-//! [PAR-1, PAR-2] the table lowering reads, formed from what a checker
-//! permits and handed in here directly: how a loop splits by the writes that
-//! two iterations may make to one cell, which storage two statements of a run
-//! keep in order, and the statement forms and loops only another checker than
-//! the active one permits.
+//! [PAR-1, PAR-2] the table lowering reads, formed from what a checker permits and handed in here
+//! directly: how a loop splits by the writes that two iterations may make to one cell, which
+//! storage two statements of a run keep in order, and the statement forms and loops the checker
+//! itself never permits.
 
 use super::super::model::{CheckedFunction, CheckedStatement};
 use super::super::overlap::recognize::{call_projection, nested_bodies, statement_value};
@@ -80,6 +79,7 @@ fn split(items: &str, shared: &[usize], outlives: bool) -> Split {
                 statement: statement.clone(),
                 shared: shared.iter().map(|write| written[*write].clone()).collect(),
                 outlives,
+                entered: Vec::new(),
             }],
             ..Permitted::default()
         };
@@ -301,8 +301,7 @@ fn between(statement: &str) -> String {
     )
 }
 
-/// A destructuring `let` that takes the owner apart: only a checker other
-/// than the active one has it in a run.
+/// A destructuring `let` that takes the owner apart: the checker itself never has it in a run.
 pub(crate) const TAKEN_BETWEEN: &str = "let Pair(first: kept, ..) = move owner;";
 
 /// The source of [`between`] with a `main`.

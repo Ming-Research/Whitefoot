@@ -28,7 +28,7 @@ theorem run_calm {J : Judges Q} {xs : List (Member Q)} {i : Nat} (permits : (Sit
 
 section
 variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T K} {c : C} {r : Realization T P}
-  {env : Env} {ms : Nat → Machine P} {n : Nat} {J : Judges Q} {R : LaunchReading P Q T}
+  {env : Env} {ms : Nat → Machine P} {n : Nat} {J : Judges Q} {R : RunReading P Q T}
 
 /-- The function a member of a taken run calls does not wait. -/
 theorem member_calls_calm (laid : Laid prog c r env)
@@ -60,7 +60,7 @@ theorem member_calls_calm (laid : Laid prog c r env)
     obtain ⟨_, _, _, _, store, evs, ran⟩ := id launch.site
     obtain ⟨k, gf, gb, at₀, _⟩ := laid.overlaps there ⟨_, _, _, _, ran⟩
       (List.mem_map.mpr ⟨members[key.index]'launch.index, List.getElem_mem launch.index, rfl⟩)
-    obtain ⟨⟨xs', view', length, _⟩, _⟩ :=
+    obtain ⟨⟨xs', view', length⟩, _⟩ :=
       reads.viewed j' upto st'.id st' g' members cells next gn k gf gb running launch.site launch.choice at₀
     obtain rfl : xs = xs' := SiteView.run.inj (view.symm.trans view')
     have permits := launched j' st' g' members cells next upto launch.site launch.choice launch.begins.begins.step

@@ -172,7 +172,7 @@ void wf_paged_unexpected_release(void *p, uint64_t bytes) {
 }
 
 /// Capacity 1 to 2 replaces page zero. The checker keeps the filled-element
-/// range fact across that relocation write [ENT-5], whose normative coverage is
+/// range fact across that relocation write [STATE-3], whose normative coverage is
 /// the `ent5-pos-grow-*` conformance cases; this case checks that the copied
 /// page still holds the value the fact states.
 #[test]

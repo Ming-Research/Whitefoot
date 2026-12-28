@@ -42,13 +42,13 @@ its statement: at its entry the statement's point, and at its return the point
 after the statement's call, which is the call of its one edge
 (`SymEdge.callPoint`). -/
 def SPt.of (pt : SourcePt) : SPt :=
-  { fn := pt.fn, pos := pt.pos, phase := if pt.caller.isSome && pt.phase == memberReturnPhase then 0 else pt.phase,
-    tag := if pt.caller.isSome && pt.phase == memberReturnPhase then "call 0" else "" }
+  { fn := pt.fn, pos := pt.pos, phase := if pt.callAct?.isSome && pt.phase == memberReturnPhase then 0 else pt.phase,
+    tag := if pt.callAct?.isSome && pt.phase == memberReturnPhase then "call 0" else "" }
 
 /-- A point that is no member's is its own. -/
 theorem SPt.of_plain {pt : SourcePt} (h : pt.caller = none) :
     SPt.of pt = { fn := pt.fn, pos := pt.pos, phase := pt.phase } := by
-  simp [SPt.of, h]
+  simp [SPt.of, SourcePt.callAct?, h]
 
 /-- The point after an edge's call, from which the edge's walk goes on. -/
 def SymEdge.callPoint {σ : StateSetting} (e : SymEdge σ) : SPt := { SPt.of e.src with tag := s!"call {e.k}" }
@@ -409,17 +409,19 @@ private def continuingCallChanges {σ : StateSetting} (f : SourceFn) (q : SPos) 
 
 /-- The roots a write through a reference may reach, whichever it is: each
 in scope at the loop but those that hold references, whose bindings only an
-assignment to them changes [REF-1]. -/
+assignment to them changes [REF-1]. A binding whose referent the source fixes
+holds one whatever type the reading gives its name. -/
 private def referentRoots {σ : StateSetting} (sp : SourceStateParams σ) (f : SourceFn) (q : SPos) : List String :=
   ((scopeAt f q).filterMap fun (x, r) =>
     let named := Tree.node "expr" [.node "atom" [.node "place" [.node "pbase" [wordLeaf x]]]]
-    if ((sp.exprTy f q named).bind σ.referent).isSome then none else some r) ++
+    if knownReference f r || ((sp.exprTy f q named).bind σ.referent).isSome then none else some r) ++
     (staticRefs f q).map (·.2)
 
 /-- What the source alone gives a loop's header: its information with no
 summary, the reference variables a path to its next header rebinds
-(`holders`), the changes on such paths, the roots in scope at the loop, and
-the places a change of an unknown place may be to. -/
+(`holders`), the changes on such paths, the roots in scope at the loop that a
+step of the body may change, and the places a change of an unknown place may be
+to. -/
 structure OpenHeader (σ : StateSetting) where
   info : HeaderInfo
   holders : List String
@@ -442,7 +444,8 @@ def OpenHeader.header {σ : StateSetting} (o : OpenHeader σ)
   { o.info with writes := places.eraseDups.filter fun p => o.scope.contains p.1 }
 
 /-- A header lists the places assignments, exchanges and calls change on a path to a
-next-header input, restricted to roots in scope at the loop. A write whose
+next-header input, restricted to roots in scope at the loop. A binding whose
+referent the source fixes is none of them (`knownReference`). A write whose
 place the code does not know may be to any of `referentRoots`. A counted
 binder starts at the lower capture and takes the update's sum on each
 next-header input [STATE-5]. A reference variable such a path rebinds is one
@@ -453,9 +456,10 @@ def headerOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (
   | some s0 =>
     let s := s0.stmt
     let written := writesIn prm src f q head edges ++ continuingCallChanges f q head edges
-    let scope := (scopeAt f q).map (·.2) ++ (staticRefs f q).map (·.2)
+    let bound := ((scopeAt f q).map (·.2)).filter fun r => !knownReference f r
+    let scope := bound ++ (staticRefs f q).map (·.2)
     let anywhere := (referentRoots sp f q).map fun r => (r, ({ path := [] } : ChangedPlace))
-    let holders := ((scopeAt f q).map (·.2)).filter fun r => !(anywhere.any (·.1 == r)) && written.any fun
+    let holders := bound.filter fun r => !(anywhere.any (·.1 == r)) && written.any fun
       | .known root place => root == r && place.whole
       | _ => false
     let base : HeaderInfo := { name := s!"L{q}", writes := [], invariants := sp.headerInvariants f q }
