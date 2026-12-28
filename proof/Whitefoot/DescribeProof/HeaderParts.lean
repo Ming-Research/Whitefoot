@@ -104,7 +104,7 @@ theorem backedge_follow (laws : StateLaws σ) {entering input T : State σ}
   have inputFormal := (same r).trans formal
   have nodes := backedge_nodes laws kept next
   have carries : Carries input T (evalAll σ v input) (evalAll σ w T) := by
-    refine header_carries wf made (Bool.and_eq_true_iff.1 kept).1 same ?_
+    refine header_carries wf made (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 kept).1).1 same ?_
     intro y has
     rw [content_carried wf made.wf made.enters keeps has, content_cases v wf wi nodes (.inl has)]
   have unsummarized : h.summaries.any (·.1 == r) = false := by
