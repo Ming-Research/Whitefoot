@@ -1095,6 +1095,7 @@ import Whitefoot.CallProof.MemberHandleJoins
 import Whitefoot.CallProof.MemberBesideCall
 import Whitefoot.CallProof.MemberHolderLayers
 import Whitefoot.CallProof.MemberHolderStates
+import Whitefoot.CallProof.MemberHolderAccess
 import Whitefoot.CallProof.MemberBases
 import Whitefoot.CallProof.OtherAccesses
 import Whitefoot.CallProof.RowOutside

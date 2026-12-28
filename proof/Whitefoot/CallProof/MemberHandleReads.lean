@@ -55,13 +55,10 @@ theorem StoredBy.put (run : RunTo c env ms p) (jt : j < t) (lt : t < p)
 
 /-- An external write cannot account for a handle stored inside a
 frozen value. Such a write would require a mutable root. -/
-theorem StoredBy.frozen (h : StoredBy ms j t v q)
+theorem StoredBy.immutable (h : StoredBy ms j t v q)
     (history : EarlierWrites prog c r env ms p t n (Layers c env view ms p))
     (V : MemberLaunch c env ms p j st g members cells next v l) (free : ¬ Race (ms j).trace)
-    {o : ObjId} (root : q.root = .frozen o) : v <+: o.1 := by
-  suffices OwnRoot v q.root by
-    rw [root] at this
-    exact List.isPrefixOf_iff_prefix.mp this
+    (root : q.root.immutableB = true) : OwnRoot v q.root := by
   rcases h with own | ⟨u, m, z, w, d, ju, ut, vz, made, kind, cov⟩
   · exact own
   have write : d.writes = true := by simp [Access.writes, kind]
@@ -74,6 +71,15 @@ theorem StoredBy.frozen (h : StoredBy ms j t v q)
   have changeable := layer.notImmutable outside write
   rw [← same, root] at changeable
   cases changeable
+
+theorem StoredBy.frozen (h : StoredBy ms j t v q)
+    (history : EarlierWrites prog c r env ms p t n (Layers c env view ms p))
+    (V : MemberLaunch c env ms p j st g members cells next v l) (free : ¬ Race (ms j).trace)
+    {o : ObjId} (root : q.root = .frozen o) : v <+: o.1 := by
+  suffices OwnRoot v q.root by
+    rw [root] at this
+    exact List.isPrefixOf_iff_prefix.mp this
+  exact h.immutable history V free (by rw [root]; rfl)
 
 theorem MemberInputs.holder_apart (I : MemberInputs c env r J view ms p)
     (run : RunTo c env ms p) {before last} (cut : TraceCut (ms p) before last)

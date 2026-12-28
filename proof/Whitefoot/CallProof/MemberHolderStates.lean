@@ -122,7 +122,8 @@ theorem MemberInputs.state_side {r : Realization T SourcePt} (I : MemberInputs c
     (holders : HoldersUnder ms j t v) (owed : OwedUnder (ms t) v)
     (made : MadeAt ms t n s x a) (root : a.place.root = .state o)
     {q} (over : a.place.covers q = true) (stored : StoredBy ms j t v q)
-    (out : ¬ v <+: s) {d} (ctx : IsContext (ms t) d) : d <+: v ↔ d <+: s := by
+    (out : ¬ v <+: s) : ¬ OwnRelease (ms t) s a ∧
+      ∀ d, IsContext (ms t) d → (d <+: v ↔ d <+: s) := by
   have le := Nat.le_of_lt lt
   have reach := run.started le
   have pass : PassesThrough c env (ms p) (ms t) := ⟨reach, run.reaches le (Nat.le_refl _)⟩
@@ -134,7 +135,6 @@ theorem MemberInputs.state_side {r : Realization T SourcePt} (I : MemberInputs c
   obtain ⟨e, mem, kind, _⟩ := made_event made
   have use := MemberObjects.stateUse reach step (OwedReceivers.receives_reached reach) mem kind root
   have my := List.mem_of_find?_eq_some look
-  have group := (V.context_at run jt lt ctx).trans (L.context_at run jt lt ctx).symm
   rcases stored.state end_ run L V jt lt look ((ov_covers_iff.mp over).1.trans root) with own | held
   · exfalso
     apply out
@@ -165,6 +165,14 @@ theorem MemberInputs.state_side {r : Realization T SourcePt} (I : MemberInputs c
       rw [← same, eq]
       exact pre
   have count := good.reached look busy held
+  constructor
+  · rintro ⟨_, ⟨k, i, eq, zero⟩, _⟩
+    rw [eq] at root
+    have same : i = o := by cases k <;> simp [ObjKind.root] at root; exact root
+    subst i
+    exact MemberObjects.not_zero count zero
+  intro d ctx
+  have group := (V.context_at run jt lt ctx).trans (L.context_at run jt lt ctx).symm
   cases use with
   | made absent _ => exact absurd absent (MemberStands.counted_there count)
   | held found holds =>
