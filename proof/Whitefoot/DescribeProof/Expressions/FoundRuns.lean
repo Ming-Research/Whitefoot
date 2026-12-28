@@ -291,7 +291,7 @@ theorem formRange_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
   cases own'
   obtain ⟨nodes, content, isVal⟩ := run_formed laws well (e := st.canonTerm (.sub (.name hi) (.name lo)))
     (ts := [⟨[], root, ver, path.canonical st.canon, (Capture.interval mode lo hi parent).canonical st.canon,
-      st.projectionOf root, none⟩]) (by
+      st.projectionOf root, none, false, false⟩]) (by
       show st.formRange name len root path ty _ _ = _
       unfold State.formRange
       rw [atVer]) formed fresh freshLen (bne_iff_ne.1 apart) refers (List.find?_cons_of_pos rfl) rfl own fits counted
