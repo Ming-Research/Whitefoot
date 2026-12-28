@@ -27,10 +27,10 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
   above that no member writes what another reads to find a place.
 - `launchCells`: the binding denoted at the actual launch on each path
   (#762). The endpoint reading in `cells` alone cannot identify its store.
-- `members`: local row, state and call inputs on paths to the endpoint.
-  The non-call step (#2144) uses the shared induction. The call layer
-  still needs the inherited target separation and opened-state conditions of
-  `CallProof.CallLocal` and the frame facts recorded in #2204.
+- `members`: local row, state and call inputs on paths to the endpoint
+  (`CallProof.MemberLocals`). The section on remaining inputs in
+  `S5-PREMISES/2204.md` lists each with its owner and grounds, and those
+  that no item owns yet.
 - `places`: rows name places of their frames (#1921).
 - `waits`: a member waits, or reads a one-word cell of others, only where its
   view says so (#1922).
