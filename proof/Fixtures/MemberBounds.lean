@@ -1,3 +1,4 @@
+import Whitefoot.CallProof.MemberCompanion
 import Fixtures.LaunchCover
 import Fixtures.RowCover
 import Whitefoot.SourceSiblings
