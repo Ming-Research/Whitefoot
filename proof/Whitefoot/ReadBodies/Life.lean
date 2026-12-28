@@ -161,7 +161,10 @@ private theorem window_life (c : Ctx Ty) (s : AState Ty) (x : RPlace Ty) (w : Ty
 private theorem consume_life (c : Ctx Ty) (s : AState Ty) (p : RPlace Ty) :
     lifeIn (consumeEffect c s p) = (lifeIn s).use c.body (.use p .move) := by
   have root : ownRoot c p = rootOf c.body p := rfl
-  unfold consumeEffect Life.use
+  show _ = match rootOf c.body p with
+    | some x => (lifeIn s).kill x
+    | none => lifeIn s
+  unfold consumeEffect
   rw [root]
   cases rootOf c.body p with
   | some x => rfl
@@ -235,36 +238,48 @@ private theorem call_life (c : Ctx Ty) (s : AState Ty) (args : List (Arg Ty)) (w
   obtain ⟨x, w, k⟩ := x
   exact window_life c s x w _
 
-private theorem target_life {c : Ctx Ty} {s : AState Ty} {p : RPlace Ty} :
-    match targetJudgment c s p with
-    | .rejected _ => True
-    | .reinit x => (lifeIn s).assign c.body p = (lifeIn s).bind x
-    | .displaces => (lifeIn s).assign c.body p = lifeIn s := by
+private theorem target_life {c : Ctx Ty} {s : AState Ty} {p : RPlace Ty} {j : AssignTarget}
+    (h : targetJudgment c s p = j) :
+    (∀ x, j = .reinit x → (lifeIn s).assign c.body p = (lifeIn s).bind x) ∧
+      (j = .displaces → (lifeIn s).assign c.body p = lifeIn s) := by
   have root : ownRoot c p = rootOf c.body p := rfl
-  unfold targetJudgment Life.assign
-  rw [root]
-  show match (match rootOf c.body p with | some x => _ | none => _ : AssignTarget) with
-    | .rejected _ => True
-    | .reinit x => _
-    | .displaces => _
-  cases rootOf c.body p with
+  unfold targetJudgment at h
+  unfold Life.assign
+  dsimp only at h
+  rw [root] at h
+  generalize rootOf c.body p = o at h ⊢
+  cases o with
   | none =>
-    dsimp only
-    split <;> simp_all
+    refine ⟨fun x e => ?_, fun _ => rfl⟩
+    subst e
+    dsimp only at h
+    repeat' split at h
+    all_goals cases h
   | some x =>
-    dsimp only
-    show match (if s.live.contains x then _ else _ : AssignTarget) with
-      | .rejected _ => True
-      | .reinit y => (if s.live.contains x then _ else _) = _
-      | .displaces => (if s.live.contains x then _ else _) = _
+    dsimp only at h ⊢
     cases hl : s.live.contains x with
     | true =>
-      simp only [if_true]
-      split <;> simp_all
+      have e : (lifeIn s).live.contains x = true := hl
+      rw [if_pos hl] at h
+      rw [if_pos e]
+      refine ⟨fun x e => ?_, fun _ => rfl⟩
+      subst e
+      repeat' split at h
+      all_goals cases h
     | false =>
+      have e : (lifeIn s).live.contains x = false := hl
+      rw [if_neg (Bool.eq_false_iff.mp hl)] at h
+      rw [if_neg (Bool.eq_false_iff.mp e)]
       cases he : p.steps.isEmpty with
-      | true => simp
-      | false => simp
+      | true =>
+        rw [if_pos he] at h
+        subst h
+        rw [if_pos rfl]
+        exact ⟨fun y e => by cases e; rfl, fun e => by cases e⟩
+      | false =>
+        rw [if_neg (Bool.eq_false_iff.mp he)] at h
+        subst h
+        exact ⟨fun y e => by cases e, fun e => by cases e⟩
 
 private theorem ref_life (c : Ctx Ty) (s : AState Ty) (r : String) (p : RPlace Ty) :
     lifeIn (formRef c s r p).1 = lifeIn s := by
@@ -285,10 +300,7 @@ private def assignEnd (c : Ctx Ty) (p : RPlace Ty) (s : AState Ty) (rs : List Ow
 
 private theorem assignEnd_life {c : Ctx Ty} {p : RPlace Ty} {s : AState Ty} {rs : List OwnRejection}
     {held : Option OwnRejection} {j : AssignTarget}
-    (target : match j with
-      | .rejected _ => True
-      | .reinit x => (lifeIn s).assign c.body p = (lifeIn s).bind x
-      | .displaces => (lifeIn s).assign c.body p = lifeIn s)
+    (target : targetJudgment c s p = j)
     (h : (assignEnd c p s rs held j).2 = []) :
     rs = [] ∧ lifeIn (assignEnd c p s rs held j).1 = (lifeIn s).assign c.body p := by
   cases held with
@@ -296,8 +308,24 @@ private theorem assignEnd_life {c : Ctx Ty} {p : RPlace Ty} {s : AState Ty} {rs 
   | none =>
     cases j with
     | rejected r => exact (List.cons_ne_nil _ _ (List.append_eq_nil_iff.mp h).2).elim
-    | reinit x => exact ⟨h, (write_life c (s.bind x) p).trans target.symm⟩
-    | displaces => exact ⟨h, (write_life c s p).trans target.symm⟩
+    | reinit x => exact ⟨h, (write_life c (s.bind x) p).trans ((target_life target).1 x rfl).symm⟩
+    | displaces => exact ⟨h, (write_life c s p).trans ((target_life target).2 rfl).symm⟩
+
+private theorem assign_eq (c : Ctx Ty) (s : AState Ty) (p : RPlace Ty) (v : Src Ty) :
+    evStep c s (.assign p v) =
+      assignEnd c p (useLeaves c s v.leaves).1 (useLeaves c s v.leaves).2
+        (if (holderOf c p).isSome then accessRejection c (useLeaves c s v.leaves).1 p
+          else keyRejection c (useLeaves c s v.leaves).1 p)
+        (targetJudgment c (useLeaves c s v.leaves).1 p) := by
+  simp only [evStep, assignEnd]
+  generalize useLeaves c s v.leaves = u
+  obtain ⟨s1, rs⟩ := u
+  dsimp only
+  generalize (if (holderOf c p).isSome then accessRejection c s1 p else keyRejection c s1 p) = held
+  generalize targetJudgment c s1 p = j
+  cases held with
+  | some r => rfl
+  | none => cases j <;> rfl
 
 /-- One event that nothing refuses. -/
 theorem evStep_life (c : Ctx Ty) (s : AState Ty) (e : Ev Ty) (h : (evStep c s e).2 = []) :
@@ -306,11 +334,8 @@ theorem evStep_life (c : Ctx Ty) (s : AState Ty) (e : Ev Ty) (h : (evStep c s e)
   | init x v => exact (bind_life c _ x).trans (congrArg (Life.bind · x) (leaves_life c s _ h))
   | share x v t => exact (bind_life c _ x).trans (congrArg (Life.bind · x) (leaves_life c s _ h))
   | assign p v =>
-    obtain ⟨clean, done⟩ := assignEnd_life (c := c) (p := p) (s := (useLeaves c s v.leaves).1)
-      (rs := (useLeaves c s v.leaves).2)
-      (held := if (holderOf c p).isSome then accessRejection c (useLeaves c s v.leaves).1 p
-        else keyRejection c (useLeaves c s v.leaves).1 p)
-      (j := targetJudgment c (useLeaves c s v.leaves).1 p) target_life h
+    rw [assign_eq] at h ⊢
+    obtain ⟨clean, done⟩ := assignEnd_life rfl h
     exact done.trans (congrArg (fun l => Life.assign c.body l p) (leaves_life c s v.leaves clean))
   | update p f args writes =>
     have called := call_life c s args writes []
@@ -456,7 +481,7 @@ private theorem step_life (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (
     | some o => cases o <;> rfl
   have same : ps.map lifeIn = (preds b j).filterMap fun i => (l.outs[i]?).bind id := by
     rw [List.map_filterMap]
-    exact congrArg (fun f => (preds b j).filterMap f) (funext lookup)
+    exact congrArg (fun f : Nat → Option Life => (preds b j).filterMap f) (funext lookup)
   have start : lifeIn (passInput c ps (summaryAt extra j)).1 =
       if j == 0 then Life.entry b
       else Life.join ((preds b j).filterMap fun i => (l.outs[i]?).bind id) := by
