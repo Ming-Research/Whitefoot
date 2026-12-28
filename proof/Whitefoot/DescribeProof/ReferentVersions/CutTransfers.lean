@@ -34,6 +34,44 @@ theorem ValueAt.range_cut {σ : StateSetting} {row : List RowEntry} {root : Stri
     (whole : e.path.steps = []) (slot : es[i]? = some z) : old.at? [i] = ownedAt s z :=
   value.agrees e member writes param [i] z ⟨whole, i, rfl, slot⟩
 
+/-- A selected subrange has its own numbering. Identify the two slots
+by their common place, without assuming that either slot is occupied. -/
+theorem AgreesAt.projected_cut {src : RangeSource} {base : Option Place} {c : String}
+    {b d : RunBase} {es ks ps qs : List Place} {i j : Nat} {selected : Owned}
+    (agree : AgreesAt s e (.range b es ks) (some old)) (whole : e.path.steps = [])
+    (projected : src.projection = some c) (apart : placesApart es = true)
+    (parent : es[j]? = some z) (child : ps[i]? = some z)
+    (contents : src.contents base (some (.range b es ks)) (some (.range d ps qs)) (some old) = some selected) :
+    selected.at? [i] = ownedAt s z := by
+  obtain ⟨xs, rfl, slots⟩ := HeaderPlaces.contents_slots contents
+  obtain ⟨path, atRoot, value⟩ := slots i z child
+  have original := versionPath_projected (b := b) (ks := ks) projected base apart parent
+  obtain rfl := Option.some.inj (atRoot.symm.trans original)
+  rw [at_part, get?_ofList, value]
+  exact agree [j] z ⟨whole, j, rfl, parent⟩
+
+/-- For a complete cut, its presence and the absence of map steps
+supply the layout witness required by the header. -/
+theorem reaches_cut {w x : Owned} (clear : w.unmapped cut = true)
+    (present : w.at? cut = some x) : StateProof.Reaches w cut := by
+  rintro p i ⟨rest, eq⟩
+  have split : cut = p ++ (i :: rest) := by
+    simpa only [List.append_assoc, List.singleton_append] using eq.symm
+  have plain := unmapped_iff.1 clear p (i :: rest) split (List.cons_ne_nil _ _)
+  rw [split, rel_at?_append] at present
+  obtain ⟨u, atParent, found⟩ := Option.bind_eq_some_iff.1 present
+  rw [at_cons u i rest] at found
+  obtain ⟨v, atSlot, _⟩ := Option.bind_eq_some_iff.1 found
+  cases u with
+  | keyed m => exact absurd atParent (plain m)
+  | agg hp tag ps =>
+    refine ⟨hp, tag, ps, atParent, ?_⟩
+    rw [at_part] at atSlot
+    cases get : ps.get? i with
+    | none => rw [get] at atSlot; cases atSlot
+    | some y => exact get?_lt ps i y get
+  | _ => simp [Owned.at?] at atSlot
+
 /-- Any suffix of the version cut selects the same content at the
 physical place, including a vacant slot. -/
 theorem AgreesAt.suffix (agree : AgreesAt s e h (some old))
@@ -59,8 +97,8 @@ theorem AgreesAt.call_cut {Q : Path → Prop} (before : AgreesAt s e h (some old
 /-- Descend into an existing subvalue without any assumption about
 occupancy at the end of the suffix. -/
 private theorem reach_more {a b : Owned} {q r : Path}
-    (first : Reaches a q) (atCut : a.at? q = some b) (rest : Reaches b r) :
-    Reaches a (q ++ r) := by
+    (first : StateProof.Reaches a q) (atCut : a.at? q = some b) (rest : StateProof.Reaches b r) :
+    StateProof.Reaches a (q ++ r) := by
   induction q generalizing a with
   | nil =>
     rw [Writes.at_nil] at atCut
@@ -72,14 +110,14 @@ private theorem reach_more {a b : Owned} {q r : Path}
     cases head
     obtain ⟨u, slot, last⟩ := Option.bind_eq_some_iff.1
       ((rel_at?_append (.agg hp tag ps) [i] q).symm.trans atCut)
-    have tail := Reaches.below (x := [i]) (y := q) first slot
+    have tail := StateProof.Reaches.below (x := [i]) (y := q) first slot
     rw [at_part] at slot
     exact (ih tail last).cons slot
 
 /-- Both sets are restricted by the tagged path of the overlay.
 The actual operand may have different siblings above the cut. -/
 theorem restrict_overlay {a b : Owned} (takes : TakesAt N final input) (room : Roomy R final input)
-    (left : Reaches final cut) (right : Reaches input cut)
+    (left : StateProof.Reaches final cut) (right : StateProof.Reaches input cut)
     (held : final.at? cut = some a) (actual : input.at? cut = some b) :
     TakesAt (placesBelow N (tagsTo (some final) cut)) a b ∧
     Roomy (placesBelow R (tagsTo (some final) cut)) a b := by
@@ -129,7 +167,7 @@ theorem AgreesAt.header_cut (agree : AgreesAt t e h (some incoming))
     (closed : ∀ r s, N r → N (r ++ s))
     (change : DiffersAt N R old incoming) (laid : DiffersAt N R old final)
     (takes : TakesAt N final input) (room : Roomy R final input) (mix : Mix old input final)
-    (left : Reaches final cut) (right : Reaches input cut) :
+    (left : StateProof.Reaches final cut) (right : StateProof.Reaches input cut) :
     final.at? cut = ownedAt t z := by
   have same : incoming.at? cut = input.at? cut := (agree cut z path).trans actual.symm
   refine Eq.trans ?_ actual
