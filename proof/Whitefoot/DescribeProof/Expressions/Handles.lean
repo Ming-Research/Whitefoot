@@ -84,7 +84,7 @@ theorem waiting_resolution {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Real
       · have fits : liveFit R.tc m.store b f.act [] a = true := by
           unfold frameAgrees fitsIn at agree
           simp only [Bool.and_eq_true] at agree
-          exact agree.1.1.1.1.1
+          exact agree.1.1.1.1
         obtain ⟨_, formed⟩ := StepShares.out_of reach body atNode state
         unfold nodeFormed at formed
         have mem := List.contains_iff_mem.mp alive

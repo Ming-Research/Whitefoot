@@ -61,12 +61,10 @@ private theorem ref_dead (reach : R.Reached m) {fn r : Nat} {b : Body Ty} (point
       | ref => simp [Body.isOwn, decl] at own
       | own => exact ⟨t, rfl⟩
   have user := Creation.declared_name reach.1.2.2.2.2.2.2.2.2.1 body decl
-  rcases ref with ⟨u, other⟩ | ⟨y, rfl⟩ | ⟨i, rfl⟩
+  rcases ref with ⟨u, other⟩ | ⟨y, rfl⟩
   · rw [decl] at other
     cases other
   · rw [Creation.entry_machine] at user
-    cases user
-  · rw [Creation.argument_machine] at user
     cases user
 
 /-- A place under one the frame above may write, or in a root no frame below it
@@ -212,7 +210,7 @@ private theorem entry_key_off (reach : R.Reached m) (run : RunningFrame R.code R
       rw [wroot, hr] at foot
       exact foot
   · obtain ⟨q, hq, over⟩ := List.any_eq_true.mp under
-    obtain ⟨e, he, writes, selected⟩ := WaitingKept.written_entry waits.unprepared hq
+    obtain ⟨e, he, writes, selected⟩ := WaitingKept.written_entry hq
     have no := clear e he writes q selected
     rw [ov_covers_trans over top] at no
     cases no
@@ -241,17 +239,15 @@ theorem call_begins (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.m
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (here.point.symm.trans point))
   obtain rfl := Option.some.inj (here.body.symm.trans body)
   obtain rfl := Option.some.inj (here.left.symm.trans out)
-  obtain ⟨node₁, _, _, atNode, ordinary, _⟩ :=
-    ExitOthers.row_node reach run hr (fun _ no => by cases no) here.point here.body
-  obtain rfl := Option.some.inj (atNode.symm.trans here.atNode)
+  have atNode := here.atNode
   obtain ⟨fn₁, j₁, b₁, node₁, _, k, _, fa, e, ws, point₁, body₁, atNode₁, _, again, _, _, enter, last, called, _⟩ :=
     h.callResume rowEventsAgreeShared hp hm hs hr
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point₁.symm.trans point))
   obtain rfl := Option.some.inj (body₁.symm.trans body)
   obtain rfl := Option.some.inj (atNode₁.symm.trans atNode)
-  let D : RowDone C P Ty := SharesKept.contextOf reach history run hs hr here ordinary
+  let D : RowDone C P Ty := SharesKept.contextOf reach history run hs hr here
   have quiet : node₁.beginsAtomic = false := here.no_begin fun _ _ _ no => by cases no
-  have after := SharesKept.after_row reach history run hs hr here ordinary fun begins => by
+  have after := SharesKept.after_row reach history run hs hr here fun begins => by
     rw [quiet] at begins
     cases begins
   -- The machine it enters.
@@ -297,14 +293,10 @@ theorem call_begins (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.m
       { point := entry, act, dests, origin := f.origin } c := fun c hc => ⟨fa, 0, cb, enter, callee, hc⟩
   have dead : ∀ c, w.chosen c → ∀ g ∈ w.below, ∀ x, NotLive R g x → c.root ≠ .binding g.act x := fun c hc =>
     writes_dead reach' _ _ _ waiting order.tail (.inl ⟨c, writes c hc, ov_covers_refl c⟩)
-  have within : ∀ {part : Body Ty}, CallScope.Part R.tc cb part →
-      CallScope.Within (fun c => c ∈ writeEntryPlaces m'.store part act) part act m'.store :=
-    fun of e he hw x slot held at' q hq => ⟨q, (writeEntry_iff of (reached_rows reach') (List.mem_of_getElem? callee)
-      (reached_names reach' (List.mem_of_getElem? callee))).mpr ⟨e, he, hw, x, slot, held, at', hq⟩, ov_covers_refl q⟩
   have during : w.At m' := by
     obtain ⟨y₀, _, _, there, _, _, _, kept, _⟩ := at₀.stack
     obtain rfl := Option.some.inj (found.symm.trans there)
-    exact ⟨callee, ⟨within .whole, at₀.live.2⟩, at₀.depth, y, [], _, found, frames, rfl,
+    exact ⟨callee, ⟨within_writes, at₀.live.2⟩, at₀.depth, y, [], _, found, frames, rfl,
       (fun _ hk => by cases hk), kept, fun k d ws p v mode => by
         rw [going] at mode
         cases mode⟩
@@ -462,7 +454,7 @@ theorem call_begins (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.m
       rw [at'] at type
       simp [Realized.rootTy, stackRootTy, again, body, declared] at type
     · have address : RowEdit.addressTy R.tc store (R.rootTy st.frames store) d = some t :=
-        (RowTail.addressTy_congr (view _ (off _ foot)).symm (types _).symm).trans (CallFill.address_of_typed nc typed)
+        (RowOperands.addressTy_congr (view _ (off _ foot)).symm (types _).symm).trans (CallFill.address_of_typed nc typed)
       obtain ⟨above, base, _⟩ := UpdateReturn.clear_targets after.ranges known address
         (by rw [same]; exact (clear d hd).1)
       rintro q (hq | ⟨y', hy, rfl⟩)
@@ -472,7 +464,7 @@ theorem call_begins (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.m
         · obtain ⟨ob, hob, rfl⟩ := List.mem_map.mp hy
           exact base ob (by rw [same]; exact Option.mem_toList.mp hob)
         · exact protected_slots ((clear d hd).2 y' hy)
-  refine ⟨w, S, W.targets, rfl, rfl, rfl, fixed, during, within .structural, root', ?_, fun q named =>
+  refine ⟨w, S, W.targets, rfl, rfl, rfl, fixed, during, within_writes, root', ?_, fun q named =>
     (places q named).1, fun q named => (places q named).2, fun y₁ there up shape k₁ hk d hd => ?_,
     fun y₁ there k₁ d ws p u mode => ?_⟩
   · rw [traced]
