@@ -345,4 +345,46 @@ def problems : List String :=
   let wrongs := accepted.flatMap fun a => wrong a.program
   unless wrongs.isEmpty do throw <| IO.userError ("\n".intercalate wrongs)
 
+
+/- [PAR-4] requires the old value on every incoming path. Only the arm
+that calls add needs a fresh read. -/
+private def acrossCall (refresh : Bool) : Source :=
+  calling (adder ++ over "step" (["  let t = p^;", "  if v == 1_u64 {", "    add(p: p, v: v);"] ++
+    (if refresh then ["    set t = p^;"] else []) ++ ["  }", "  set p^ = t +wrap 1_u64;"]))
+    ["    step(p: &s, v: i);"]
+
+/- The first trip takes the continue edge after a write. The second
+trip uses the saved sum. Only a new sum on the edge can include the write. -/
+private def acrossContinue (refresh : Bool) : Source :=
+  calling adder (["    let t = s +wrap i;", "    for (j in 0_u64..2_u64) {", "      if j == 0_u64 {",
+    "        add(p: &s, v: 1_u64);"] ++ (if refresh then ["        set t = s +wrap i;"] else []) ++
+    ["        continue;", "      }", "      set s = t;", "      break;", "    }"])
+
+/- [REF-1] Both copies lead to p's referent. It may supply the old
+value but cannot also supply the amount, even via a value argument. -/
+private def throughCopies (body : List String) : Source :=
+  calling (adder ++ over "step" (["  let q = p;", "  let r = q;"] ++ body)) ["    step(p: &s, v: i);"]
+
+private def freshCases : List Accepted := [
+  { name := "refresh after the conditional call", source := acrossCall true, watch := sumTo 15 },
+  { name := "refresh the sum before continue", source := acrossContinue true, watch := sumTo 20 },
+  { name := "old value through two reference copies",
+    source := throughCopies ["  let t = r^;", "  set p^ = v +wrap t;"], watch := sumTo 16 }]
+
+private def dependentCases : List Refused := [
+  { name := "one arm invalidates the old value", source := acrossCall false },
+  { name := "continue carries a stale sum", source := acrossContinue false },
+  { name := "two copies also supply the amount",
+    source := throughCopies ["  let t = r^;", "  set p^ = q^ +wrap t;"] },
+  { name := "the forwarded cell also supplies a value argument",
+    source := throughCopies ["  let t = r^;", "  add(p: p, v: t);"] }]
+
+#eval show IO Unit from do
+  let errors := dependentCases.filterMap Refused.problem
+  unless errors.isEmpty do throw <| IO.userError ("\n".intercalate errors)
+
+#eval show IO Unit from do
+  let errors := freshCases.filterMap Accepted.problem ++ freshCases.flatMap fun a => wrong a.program
+  unless errors.isEmpty do throw <| IO.userError ("\n".intercalate errors)
+
 end AccumulatedForms
