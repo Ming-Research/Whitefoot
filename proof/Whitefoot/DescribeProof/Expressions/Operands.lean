@@ -61,8 +61,7 @@ structure OperandPremises (env : Env) (start : EntryStart) (received : start.For
     (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt)
     (K : Walking (R.setting src) Q f.readAct E) (fn : SourceFn) (rd : ActReads (R.setting src))
     (q : SPos) (written : Tree → Tree) : Prop where
-  premises : ∃ (w : Witness R) (permits : HostPermits), DescribePremises w permits src env start received
-  free : RaceFreeRuns (R.started src start received) env
+  premises : ∃ (w : Witness R) (permits : HostPermits), StaticPremises w permits src env start received
   so : DescribedSoFar (R := R) src env start received m prior
   covered : StepStaysCovered
   formed : AcceptedCodeFormed

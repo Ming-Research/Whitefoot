@@ -504,5 +504,6 @@ import Fixtures.KeptWays
 import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
 import Fixtures.KnownReferents
+import Fixtures.PrefixDescription
 import Fixtures.RootKeys
 import Fixtures.FormationCuts

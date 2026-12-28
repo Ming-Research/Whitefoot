@@ -163,7 +163,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 
 /-- A strand that stands at a statement's row stands as a form is read by. -/
 theorem Here.atPoint (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
-    (premises : DescribePremises w permits src env entryStart received)
+    (premises : StaticPremises w permits src env entryStart received)
     (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written) :
     AtPoint R src m s f st0 strand fn f.point pi rd fuel := by
   obtain ⟨some_, listed, _⟩ := h.listed premises.accepts premises.reads
@@ -202,12 +202,12 @@ theorem Here.begun (h : Here R src m prior s f strand fn s0 st0 inputs)
 
 /-- What a form of the plain group is read by. -/
 theorem Here.atRow (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
-    (premises : DescribePremises w permits src env entryStart received)
+    (premises : StaticPremises w permits src env entryStart received)
     (expressions : ExpressionsTake R src env entryStart m prior)
     (writes : WritesTake R src env entryStart m prior)
     (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written) :
     AtRow R src env entryStart m prior s f st0 strand fn f.point pi rd fuel written :=
-  { h.atPoint premises read with expressions, writes, reads := read.reads }
+  { h.atPoint premises.static read with expressions, writes, reads := read.reads }
 
 end Begins
 
