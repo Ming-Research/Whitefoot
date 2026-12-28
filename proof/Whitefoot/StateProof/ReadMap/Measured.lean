@@ -1,4 +1,4 @@
-import Whitefoot.StateProof.ReadMap.Clause
+import Whitefoot.StateProof.ReadMap
 import Whitefoot.StateProof.Measures
 
 /-! # Bare names measured after rewriting a relation -/
@@ -103,9 +103,150 @@ private theorem argument {k y : String} (g : Good [] t)
           cases hs
     · have h := tv_measure_other (m := m) (bd := []) identityRename j b (fun u e => ref ⟨u,e⟩)
       simp only [tv, mapT_name] at h
-      rw [Term.toValues, h] at eq
-      cases eq
+      simp [Term.toValues, h] at eq
   | _ => simp [Term.toValues] at eq
 
+def Accept (P : String → Prop) (t : Term) : Prop :=
+  ∀ y k, t = .measure (.name y) k → P y
+
+def Safe (P : String → Prop) (ts : List Term) : Prop := ∀ t ∈ ts, Accept P t
+
+mutual
+theorem term : ∀ t whole : Term, Good [] t → PrefixOf whole t →
+    (∀ u ∈ Term.usesIn [] whole t, Use m P u) →
+    Safe P (Term.toValues m [] t).formedReads
+  | .lit .., _, _, _, _ | .flt .., _, _, _, _ => by simp [Term.toValues, Term.formedReads, Safe]
+  | .name x, _, _, _, _ => by
+    cases h : m.name x <;> simp [Term.toValues, h, Term.formedReads, Safe, Accept]
+  | .entry t, _, _, _, _ => by simp [Term.toValues, Term.formedReads, Safe, Accept]
+  | .deref u, _, g, _, _ => by
+    obtain ⟨x, a, _, e⟩ := sel_cases g
+    rw [e]
+    cases a
+    · cases h : m.deref x <;> simp [selTerm, Term.toValues, h, Term.formedReads, Safe, Accept]
+    · cases h : m.entryDeref x <;> simp [selTerm, Term.toValues, h, Term.formedReads, Safe, Accept]
+  | .field t f, whole, g, pre, uses => by
+    rw [Term.usesIn] at uses
+    simp only [Term.toValues, Term.formedReads, Safe, forall_append]
+    exact ⟨term t whole g (pre.down (by simp) (fun h _ => h) (by simp)) uses, by simp [Accept]⟩
+  | .payload t v f, whole, g, pre, uses => by
+    rw [Term.usesIn] at uses
+    simp only [Term.toValues, Term.formedReads, Safe, forall_append]
+    exact ⟨term t whole g (pre.down (by simp) (fun h _ => h) (by simp)) uses, by simp [Accept]⟩
+  | .index t i, whole, g, pre, uses => by
+    rw [Term.usesIn, forall_append] at uses
+    have hp : PrefixOf whole t := pre.down (by simp) (by
+      intro h no
+      cases t <;> first | exact h | exact (no _ rfl).elim) (by simp)
+    simp only [Term.toValues, Term.formedReads, Safe, forall_append]
+    exact ⟨⟨term t whole g.1 hp uses.1, term i i g.2 (self _) uses.2⟩, by simp [Accept]⟩
+  | .measure t k, whole, g, pre, uses => by
+    rw [Term.usesIn] at uses
+    change Good [] t at g
+    have hm := tv_measure (m := m) (bd := []) identityRename g k
+    simp only [tv, mapT_name] at hm
+    rcases hm with ⟨y, h⟩ | h
+    · simp [h, Term.formedReads, Safe, Accept]
+    · have hp : PrefixOf whole t := pre.down (by simp) (fun a _ => a) (by
+        intro u e
+        exact ⟨u, (Term.measure.inj e).1⟩)
+      rw [h, Term.formedReads, Safe, forall_append]
+      refine ⟨term t whole g hp uses, ?_⟩
+      intro x hx y j eq
+      obtain rfl := List.mem_singleton.mp hx
+      exact argument g pre uses (h.trans (congrArg (fun z => Term.measure z k) (Term.measure.inj eq).1))
+  | .row _ _ ts, _, g, _, uses => by
+    rw [Term.usesIn] at uses
+    rw [Term.toValues, Term.formedReads]
+    exact terms ts g uses
+  | .add a b, _, g, _, uses => by
+    rw [Term.usesIn, forall_append] at uses
+    simp only [Term.toValues, Term.formedReads, Safe, forall_append]
+    exact ⟨term a a g.1 (self _) uses.1, term b b g.2 (self _) uses.2⟩
+  | .sub a b, _, g, _, uses => by
+    rw [Term.usesIn, forall_append] at uses
+    simp only [Term.toValues, Term.formedReads, Safe, forall_append]
+    exact ⟨term a a g.1 (self _) uses.1, term b b g.2 (self _) uses.2⟩
+  | .mul a b, _, g, _, uses => by
+    rw [Term.usesIn, forall_append] at uses
+    simp only [Term.toValues, Term.formedReads, Safe, forall_append]
+    exact ⟨term a a g.1 (self _) uses.1, term b b g.2 (self _) uses.2⟩
+
+theorem terms : ∀ ts : Terms, GoodTs [] ts → (∀ u ∈ Terms.usesIn [] ts, Use m P u) →
+    Safe P (Terms.toValues m [] ts).formedReads
+  | .nil, _, _ => by simp [Terms.toValues, Terms.formedReads, Safe]
+  | .cons t ts, g, uses => by
+    rw [Terms.usesIn, forall_append] at uses
+    rw [Terms.toValues, Terms.formedReads, Safe, forall_append]
+    exact ⟨term t t g.1 (self _) uses.1, terms ts g.2 uses.2⟩
+end
+
+theorem normalized (t : Term) (a : Bool) (g : Shaped [] t)
+    (stable : (Term.toValues m [] (t.normAt a)).stable = true)
+    (uses : ∀ u ∈ Term.usesIn [] (t.normAt a) (t.normAt a), Use m P u) :
+    Safe P (Term.toValues m [] (t.normAt a)).reads := by
+  have good := good_of (m := m) (bd := []) identityRename _ (normal_normAt a t) (shaped_norm t a g)
+    (by simpa only [tv, mapT_name] using stable)
+  have norm := norm_of_normal _ (tv_normal (m := m) (bd := []) identityRename _ good)
+  simp only [tv, mapT_name] at norm
+  rw [Term.reads, Term.norm, norm]
+  exact term _ _ good (self _) uses
+
+theorem relation (r : Rel) (g : RelShaped [] r) (stable : (r.toValues m []).stable = true)
+    (uses : ∀ u ∈ r.readUses [], Use m P u) : Safe P (r.toValues m []).reads := by
+  induction r with
+  | truth1 _ _ ih => exact ih g stable uses
+  | truth2 _ _ _ iha ihb =>
+    simp only [Rel.toValues, Rel.stable, Bool.and_eq_true, Rel.readUses, forall_append, Rel.reads,
+      Safe] at stable uses ⊢
+    exact ⟨iha g.1 stable.1 uses.1, ihb g.2 stable.2 uses.2⟩
+  | cmp _ a b =>
+    simp only [Rel.toValues, Rel.stable, Bool.and_eq_true, Rel.readUses, forall_append, Rel.reads,
+      Safe] at stable uses ⊢
+    exact ⟨normalized a false g.1 stable.1 uses.1, normalized b false g.2 stable.2 uses.2⟩
+  | defined _ a b =>
+    simp only [Rel.toValues, Rel.stable, Bool.and_eq_true, Rel.readUses, forall_append, Rel.reads,
+      Safe] at stable uses ⊢
+    exact ⟨normalized a false g.1 stable.1 uses.1, normalized b false g.2 stable.2 uses.2⟩
+  | paired a b =>
+    simp only [Rel.toValues, Rel.stable, Bool.and_eq_true, Rel.readUses, forall_append, Rel.reads,
+      Safe] at stable uses ⊢
+    exact ⟨normalized a false g.1 stable.1 uses.1, normalized b false g.2 stable.2 uses.2⟩
+  | unchanged t =>
+    simp only [Rel.toValues, Rel.stable, Bool.and_eq_true, Rel.readUses, forall_append, Rel.reads,
+      Safe] at stable uses ⊢
+    exact ⟨normalized t false g.2.2 stable.1 uses.1, normalized t true g.2.2 stable.2 uses.2⟩
+  | bare t | isV t _ _ => exact normalized t false g stable uses
+
 end Measured
+
+theorem measured_names {σ : StateSetting} {m : ReadMap} {r out : Rel} {avoid : List String} (P : String → Prop)
+    (shape : RelShaped [] r)
+    (checked : (Stated.rel r).checkedValues σ m avoid = some (.rel out))
+    (names : ∀ u ∈ r.readUses [], u.selection = none → P ((u.mapped m).getD u.root))
+    (selected : ∀ u ∈ r.readUses [], u.selection.isSome = true → m.length u.root = none →
+      ∀ y, u.mapped m = some y → P y) :
+    ∀ p ∈ out.valueMeasures, P p.1 := by
+  obtain ⟨eq, stable⟩ := checkedValues_stable checked
+  change Stated.rel _ = _ at eq
+  cases eq
+  have uses : ∀ u ∈ r.readUses [], Measured.Use m P u := by
+    intro u hu
+    refine ⟨names u hu, fun hs => ?_⟩
+    cases hy : u.mapped m with
+    | some y => exact ⟨y, rfl, fun hl => selected u hu hs hl y hy⟩
+    | none =>
+      unfold Stated.checkedValues at checked
+      obtain ⟨_, _, checked⟩ := rel_bind_some checked
+      obtain ⟨_, guardOk, _⟩ := rel_bind_some checked
+      have hn : u.selection.isNone = false := by cases h : u.selection <;> simp_all
+      have bad : ((Stated.rel r).readUses.all fun x => (x.mapped m).isSome ||
+          (x.selection.isNone && !m.shadowed x.root && (σ.constant x.root).isSome)) ≠ true := by
+        intro ok
+        have hx := List.all_eq_true.mp ok u hu
+        simp [hy, hn] at hx
+      simp [guard, bad] at guardOk
+  intro p hp
+  exact Measured.relation r shape stable uses _ (StateProof.Extend.valueMeasures_mem hp) _ _ rfl
+
 end Kernel.ReadMapProof
