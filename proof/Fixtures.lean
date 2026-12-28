@@ -488,3 +488,4 @@ import Fixtures.KnownReferents
 import Fixtures.ReferentVersions
 import Fixtures.ParameterReads
 import Fixtures.ReferentVersionsTesting
+import Fixtures.VersionCutsTesting

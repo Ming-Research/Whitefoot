@@ -96,6 +96,7 @@ theorem CutSelects.reached {row : RowRegion} {eval : Term → Option Int}
 variable [DecidableEq T] [TypeSys T] [ContractReads K] {own : Boundary T K}
   {o : OverlapAt T} {d : FormalReads} {t : T} {body : Body T}
 
+omit [TypeSys T] [ContractReads K] in
 /-- A written entry of the boundary whose path the region goes the way of is
 one of the body's cut entries. -/
 theorem row_cut {eval : Term → Option Int} {row : RowRegion} {store : Store} {p : Place}

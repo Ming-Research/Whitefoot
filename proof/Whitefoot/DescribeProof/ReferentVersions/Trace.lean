@@ -105,7 +105,7 @@ inductive TracedOver (R : Reader) (src : SourceProgram) (s : StrandId) (act : Ac
       TracedOver R src s act (⟨m :: ms, p, a, inputs⟩ :: L) (m :: ms) p a inputs
   | settles (L : List (Passage (R.setting src))) (m : Machine SourcePt) (prior : List (Machine SourcePt))
       (f : Frame SourcePt) (a : ArrivalAt (R.setting src)) (inputs : SValuation → Prop) :
-      TracedOver R src s act L (m :: prior) (SPt.of f.point) a inputs → Ready m s f ∨ WaitsAtGuard m s f →
+      TracedOver R src s act L (m :: prior) (SPt.of f.point) a inputs → Ready m s f ∨ Reader.WaitsAtGuard m s f →
       f.readAct = act →
       Settles (R.symbolic src) (R.derives src) (SPt.of f.point) inputs a (R.reading src m prior s f) →
       R.ValidFrom src act (SPt.of f.point) a (R.reading src m prior s f) →
