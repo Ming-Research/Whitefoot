@@ -1143,7 +1143,7 @@ theorem selector_roots {x : Held}
   have free := List.all_eq_true.mp (Bool.and_eq_true_iff.mp own).2 _ List.mem_cons_self
   have away : ∀ q ∈ x.selectors, Untouched o act name q.root := by
     intro q hq
-    have work := RowOwners.selector_owner (s := u) (q := q) (List.all_eq_true.mp live q hq)
+    have work := RowOwners.selector_owner (s := u) (q := q) (Anchors.backed_of live hq)
     constructor
     · intro eq
       rw [eq, h.tracked.empty] at work
@@ -1155,10 +1155,8 @@ theorem selector_roots {x : Held}
       | some val =>
         simp [hr] at work
         simp [Store.get?, Place.binding, hr, work] at free
-  refine ⟨away, List.all_eq_true.mpr ?_⟩
-  intro q hq
-  rw [h.get (away q hq)]
-  exact List.all_eq_true.mp live q hq
+  exact ⟨away, Anchors.live_kept (fun q hq => h.get (away q hq))
+    (.of_all fun i => h.root (untouched_frozen i)) live⟩
 
 omit [DecidableEq Ty] in
 theorem apart (b : Body Ty) : rowsApartHeld v b act = rowsApartHeld u b act := by

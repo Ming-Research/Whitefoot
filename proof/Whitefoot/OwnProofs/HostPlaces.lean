@@ -556,15 +556,17 @@ theorem same {r : Root} (h : Written ps s t) (away : ∀ p ∈ ps, (∀ c, p.roo
   | refl => exact .refl _ _
   | put mem plain wrote _ ih => exact (StoreSame.put_spare wrote (.other (away _ mem plain))).trans ih
 
-/-- A live key set that no written place covers stays live. -/
-theorem backed (h : Written ps s t) (away : ∀ p ∈ ps, (∀ c, p.root ≠ .constant c) → p.covers q = false)
-    (live : selectorBacked (s.get? q) = true) : selectorBacked (t.get? q) = true := by
+/-- What the head of a value says of a place that no written place covers
+stays. -/
+theorem heads (h : Written ps s t) (away : ∀ p ∈ ps, (∀ c, p.root ≠ .constant c) → p.covers q = false)
+    {Q : Option Held → Prop} (same : ∀ {a b}, RowKept.SameHead a b → Q a → Q b) (old : Q (s.get? q)) :
+    Q (t.get? q) := by
   induction h with
-  | refl => exact live
+  | refl => exact old
   | put mem plain wrote _ ih =>
     refine ih ?_
     have edit : RowKept.Edit _ _ _ := .inr ⟨_, wrote⟩
-    exact (edit.head (by rw [away _ mem plain]; exact Bool.false_ne_true)).backed live
+    exact same (edit.head (by rw [away _ mem plain]; exact Bool.false_ne_true)) old
 
 /-- The writes begin and end no activation. -/
 theorem acts (h : Written ps s t) : t.acts = s.acts := by

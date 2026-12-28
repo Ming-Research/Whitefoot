@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.Anchors
 import Whitefoot.OwnProofs.FrozenLocations
 import Whitefoot.OwnProofs.KeySetEdges
 import Whitefoot.OwnProofs.SelectorIdentities
@@ -482,6 +483,302 @@ theorem steps_outside {tc : TypeCells Ty} {ss : List (StepR Ty)} {x y : Sel} (si
   rw [root]
   exact nf
 
+omit [DecidableEq Ty] in
+/-- A handle that leads to each place of a live reference in a frozen value
+leads to what those places lead to: the reference's record names a handle for
+each place its selection covers there or reaches through further handles. -/
+theorem anchored_reaches {held : Held} {z : Sel} {r : Root} (wf : rangesWellFormed s = true)
+    (anchored : held.anchored s = true) (hz : held.sel? = some z) (stored : s.root? r = some held)
+    (frozen : z.inFrozen = true) {w : Place}
+    (below : Covered s (some z) w ∨ z.base?.map RunBase.toPlace = some w) :
+    ∃ q ∈ held.selectors, q.root.isFrozen = false ∧ (∃ o, s.get? q = some (.owned (.handle o))) ∧
+      EnteredFrom s q w := by
+  have anchored := Anchors.anchored_iff.mp anchored
+  have eq : held = z.capture held.selectors := by
+    cases held <;> simp [Held.sel?] at hz <;> subst hz <;> rfl
+  have sibs := stored_sibs wf (by rw [← eq]; exact stored)
+  have places : ∀ q ∈ z.places, q ∈ held.named := by
+    intro q hq
+    refine List.mem_append_left _ (List.mem_append_left _ ?_)
+    cases held <;> simp [Held.sel?] at hz <;> subst hz <;> exact hq
+  have baseOf : ∀ b es, z = .elems b es → b.toPlace ∈ held.named := by
+    intro b es e
+    refine List.mem_append_left _ (List.mem_append_right _ ?_)
+    subst e
+    cases held <;> simp [Held.sel?] at hz
+    rw [hz.1]
+    exact List.mem_singleton_self _
+  have start : ∀ q, q ∈ held.named → q.root.isFrozen = true → ∀ v, (q.covers v = true ∨ EnteredFrom s q v) →
+      ∃ q' ∈ held.selectors, q'.root.isFrozen = false ∧ (∃ o, s.get? q' = some (.owned (.handle o))) ∧
+        EnteredFrom s q' v := by
+    intro q hq inner v on
+    obtain ⟨q', mem, nf, handle, enters⟩ := anchored q hq inner
+    exact ⟨q', mem, nf, handle, on.elim (fun c => enters.under c) (fun e => enters.trans e)⟩
+  have reach : ∀ r ∈ ovReach (some z), ∀ v, (r.covers v = true ∨ EnteredFrom s r v) →
+      ∃ q' ∈ held.selectors, q'.root.isFrozen = false ∧ (∃ o, s.get? q' = some (.owned (.handle o))) ∧
+        EnteredFrom s q' v := by
+    intro r hr v on
+    cases z with
+    | one x =>
+      rw [ov_reach_one.mp hr] at on
+      exact start x (places x (List.mem_singleton_self x)) frozen v on
+    | elems b es =>
+      rcases ov_reach_elems.mp hr with mem | ⟨_, rfl⟩
+      · exact start r (places r mem) ((ov_place_frozen sibs mem).trans frozen) v on
+      · refine start b.toPlace (baseOf b es rfl) frozen v ?_
+        exact on.imp (fun c => ov_covers_trans (ov_covers_below b.toPlace [Layout.lengths]) c)
+          (fun h => h.above (ov_covers_below b.toPlace [Layout.lengths]))
+  rcases below with (under | ⟨r, hr, inner⟩) | base
+  · obtain ⟨r, hr, le⟩ := under.reach
+    exact reach r hr w (.inl le)
+  · exact reach r hr w (.inr inner)
+  · cases z with
+    | one => cases base
+    | elems b es =>
+      obtain rfl : b.toPlace = w := Option.some.inj base
+      exact start b.toPlace (baseOf b es rfl) frozen _ (.inl (ov_covers_refl _))
+
+omit [DecidableEq Ty] in
+/-- What a formed place selects in a frozen value is reached from the handle
+the place crosses, or lies in or below a frozen value its start selects. -/
+theorem formed_reached {p : RPlace Ty} (nd : .deref ∉ (writtenSteps c p).2)
+    (sibs : ∀ z, startSel c s act refs p = some z → SibsO (some z))
+    (formed : resolvePlaceWith (formationStep c.tc val s) c.body s act refs p = some sel) {w : Place}
+    (hw : w ∈ sel.places ∨ sel.base?.map RunBase.toPlace = some w) (inside : w.root.isFrozen = true) :
+    (∃ q ∈ crossedHandle c.tc c.body val s s act refs p, q.root.isFrozen = false ∧
+        (∃ o, s.get? q = some (.owned (.handle o))) ∧ EnteredFrom s q w) ∨
+      ∃ z, startSel c s act refs p = some z ∧ z.inFrozen = true ∧
+        (Covered s (some z) w ∨ z.base?.map RunBase.toPlace = some w) := by
+  rw [resolve_split] at formed
+  cases start : startSel c s act refs p with
+  | none =>
+    rw [start, foldl_none] at formed
+    cases formed
+  | some z =>
+  rw [start] at formed
+  have walk : stepsFrom c.tc val s z (writtenSteps c p).2 = some sel := formed
+  cases nf : z.inFrozen with
+  | true =>
+    refine .inr ⟨z, rfl, nf, ?_⟩
+    have enc := RowComparison.encloses_steps nd walk (RowComparison.encloses_self (st := s) z)
+    rcases hw with hw | hw
+    · exact .inl (enc.1 w hw)
+    · obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp hw
+      rcases enc.2 b hb with cover | ⟨es, eq⟩
+      · exact .inl cover
+      · cases eq
+        exact .inr rfl
+  | false =>
+    refine .inl ?_
+    rcases p with ⟨r, steps⟩
+    have free {ss : List (StepR Ty)} (no : .content ∉ ss) : .content ∉ (writtenSteps c ⟨r, ss⟩).2 := by
+      intro m
+      refine no ?_
+      unfold writtenSteps at m
+      split at m
+      · rename_i eq
+        rw [show ss = _ from eq]
+        exact List.mem_cons_of_mem _ m
+      · exact m
+    cases cut : beforeContent steps with
+    | none =>
+      have inner := fold_under _ z sel (under_of_sibs (sibs z start)) nd (free (content_of_before cut)) walk
+      have root : w.root = z.storage.root := by
+        rcases hw with hw | hw
+        · cases sel with
+          | one q => rw [List.mem_singleton.mp hw]; exact inner
+          | elems b es => exact inner.2 w hw
+        · cases sel with
+          | one q => cases hw
+          | elems b es =>
+            obtain rfl : b.toPlace = w := Option.some.inj hw
+            exact inner.1
+      rw [root] at inside
+      rw [show z.inFrozen = z.storage.root.isFrozen from rfl, inside] at nf
+      cases nf
+    | some front =>
+      obtain ⟨rest, rfl⟩ := beforeContent_split cut
+      obtain ⟨tail, holder, written⟩ := cut_steps nd
+      have start0 : startSel c s act refs ⟨r, front⟩ = some z := by
+        rw [← start]
+        unfold startSel
+        rw [holder]
+      have nd0 : .deref ∉ (writtenSteps c ⟨r, front⟩).2 := fun m =>
+        nd (by rw [written]; exact List.mem_append_left _ m)
+      rw [written, List.foldl_append, List.foldl_cons] at formed
+      cases mid : (writtenSteps c ⟨r, front⟩).2.foldl
+          (fun (acc : Option Sel) a => acc.bind fun sel => formationStep c.tc val s sel a) (some z) with
+      | none =>
+        rw [mid, Option.bind_none, foldl_none] at formed
+        cases formed
+      | some m =>
+        rw [mid, Option.bind_some] at formed
+        cases next : formationStep c.tc val s m .content with
+        | none =>
+          rw [next, foldl_none] at formed
+          cases formed
+        | some y =>
+          rw [next] at formed
+          have step := formation_sel next
+          rcases ov_content_shape (tc := c.tc) (val := val) (st := s) m with bad | ⟨q, o, rfl, get, enter⟩
+          · rw [bad] at step
+            cases step
+          rw [enter] at step
+          obtain rfl := Option.some.inj step
+          have out : (Sel.one q).inFrozen = false :=
+            steps_outside (sibs z start) nf nd0 (free (before_free cut)) mid
+          have out : q.root.isFrozen = false := out
+          have raw : resolvePlaceWith (selStep c.tc val s) c.body s act refs ⟨r, front⟩ = some (.one q) := by
+            rw [resolve_split, start0]
+            exact formation_raw _ _ mid
+          refine ⟨q, by simp [crossedHandle, cut, raw, out], out, ⟨o, get⟩, ?_⟩
+          have enc := RowComparison.encloses_steps (fun m => tail (List.mem_cons_of_mem _ m)) formed
+            (RowComparison.encloses_self (st := s) (.one ⟨.frozen o, []⟩))
+          rcases hw with hw | hw
+          · exact entered_iff.mp (enters_from get (enc.1 w hw))
+          · obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp hw
+            rcases enc.2 b hb with cover | ⟨es, eq⟩
+            · exact entered_iff.mp (enters_from get cover)
+            · cases eq
+
+/-- `held` is the reference a written place starts from: the one its reference
+variable holds, or the one its parameter was passed. -/
+def StartsAt (c : Ctx Ty) (s : Store) (act : ActId) (p : RPlace Ty) (held : Held) : Prop :=
+  (∃ r, holderOf c p = some r ∧ s.root? (.binding act r) = some held) ∨
+    ∃ n, p.root = .refParam n ∧ s.root? (.binding act (entryName n)) = some held
+
+omit [DecidableEq Ty] in
+/-- The records a place inherits are those of the reference it starts from. -/
+theorem inherited_start {p : RPlace Ty} (nd : .deref ∉ (writtenSteps c p).2) {q : Place}
+    (hq : q ∈ pathSelectors s act (fun _ => none) p) :
+    ∃ held, StartsAt c s act p held ∧ q ∈ held.selectors := by
+  rcases p with ⟨root, steps⟩
+  cases root with
+  | binding r =>
+    cases steps with
+    | nil => cases hq
+    | cons a rest =>
+      cases a with
+      | deref =>
+        have hh : holderOf c ⟨.binding r, .deref :: rest⟩ = some r := by
+          cases hr : c.body.isRef r with
+          | true => simp [holderOf, hr]
+          | false => exact (nd (by simp [writtenSteps, holderOf, hr])).elim
+        change q ∈ ((s.root? (.binding act r)).map Held.selectors).getD [] at hq
+        cases stored : s.root? (.binding act r) with
+        | none => rw [stored] at hq; cases hq
+        | some held =>
+          rw [stored] at hq
+          exact ⟨held, .inl ⟨r, hh, stored⟩, hq⟩
+      | _ => cases hq
+  | refParam n =>
+    have hq : q ∈ ((s.root? (.binding act (entryName n))).map Held.selectors).getD [] := by
+      cases steps <;> exact hq
+    cases stored : s.root? (.binding act (entryName n)) with
+    | none => rw [stored] at hq; cases hq
+    | some held =>
+      rw [stored] at hq
+      exact ⟨held, .inr ⟨n, rfl, stored⟩, hq⟩
+  | _ => cases steps <;> cases hq
+
+omit [DecidableEq Ty] in
+/-- And the place inherits all of them. -/
+theorem start_inherited {p : RPlace Ty} {held : Held} (start : StartsAt c s act p held) {q : Place}
+    (hq : q ∈ held.selectors) : q ∈ pathSelectors s act (fun _ => none) p := by
+  rcases start with ⟨r, hr, stored⟩ | ⟨n, root, stored⟩
+  · obtain ⟨steps, rfl, _⟩ := holder_shape hr
+    change q ∈ ((s.root? (.binding act r)).map Held.selectors).getD []
+    rw [stored]
+    exact hq
+  · rcases p with ⟨_, steps⟩
+    subst root
+    have goal : q ∈ ((s.root? (.binding act (entryName n))).map Held.selectors).getD [] := by
+      rw [stored]
+      exact hq
+    cases steps <;> exact goal
+
+omit [DecidableEq Ty] in
+/-- A start in a frozen value is that of a reference. -/
+theorem frozen_starts {p : RPlace Ty} {z : Sel} (start : startSel c s act [] p = some z) (frozen : z.inFrozen = true) :
+    ∃ held, StartsAt c s act p held ∧ held.sel? = some z ∧ ∃ r, s.root? r = some held := by
+  unfold startSel at start
+  cases hh : holderOf c p with
+  | some r =>
+    rw [hh] at start
+    change (s.root? (.binding act r)).bind Held.sel? = some z at start
+    obtain ⟨held, stored, sel⟩ := Option.bind_eq_some_iff.mp start
+    exact ⟨held, .inl ⟨r, hh, stored⟩, sel, _, stored⟩
+  | none =>
+    rw [hh] at start
+    change rootSel s act p.root = some z at start
+    cases hr : p.root with
+    | refParam n =>
+      rw [hr] at start
+      cases stored : s.root? (.binding act (entryName n)) with
+      | none => simp [rootSel, stored] at start
+      | some held =>
+        refine ⟨held, .inr ⟨n, hr, stored⟩, ?_, _, stored⟩
+        cases held <;> simpa [rootSel, stored, Held.sel?] using start
+    | binding n =>
+      rw [hr] at start
+      cases (show some (Sel.one (Place.binding act n)) = some z from start)
+      cases frozen
+    | constant n =>
+      rw [hr] at start
+      cases (show some (Sel.one ⟨.constant n, []⟩) = some z from start)
+      cases frozen
+    | state n =>
+      rw [hr] at start
+      simp only [rootSel] at start
+      split at start
+      · cases start
+        cases frozen
+      · cases start
+
+omit [DecidableEq Ty] in
+/-- A reference formed in the store records a handle for each place of a
+frozen value it names, where the reference it starts from does. -/
+theorem formed_anchored {p : RPlace Ty} {v : Held} (wf : rangesWellFormed s = true)
+    (nd : .deref ∉ (writtenSteps c p).2)
+    (formed : resolvePlaceWith (formationStep c.tc val s) c.body s act [] p = some sel) (hs : v.sel? = some sel)
+    (keys : v.selectors = formedSelectors c.tc c.body val s act p)
+    (known : ∀ held, StartsAt c s act p held → held.anchored s = true) : v.anchored s = true := by
+  have sibs : ∀ z, startSel c s act [] p = some z → SibsO (some z) := by
+    intro z start
+    refine start_sibs (entry := s) (refs := []) (c := c) (p := p) wf ?_ (fun _ _ => rfl) (fun _ _ _ => .inl rfl) ?_
+    · intro name hh
+      unfold startSel at start
+      rw [hh] at start
+      exact ⟨z, start⟩
+    · rw [start_formed (entry := s) (p := p) fun _ _ => rfl]
+      exact start
+  refine Anchors.anchored_iff.mpr fun w hw inside => ?_
+  rcases List.mem_append.mp hw with named | own
+  · have hw : w ∈ sel.places ∨ sel.base?.map RunBase.toPlace = some w := by
+      cases v <;> simp [Held.sel?] at hs <;> subst hs
+      · exact .inl (by simpa [Held.targets, Held.basePlace, Held.base] using named)
+      · rcases List.mem_append.mp named with target | base
+        · exact .inl target
+        · exact .inr (congrArg some (List.mem_singleton.mp base).symm)
+    rcases formed_reached nd sibs formed hw inside with ⟨q, cross, rest⟩ | ⟨z, start, frozen, below⟩
+    · exact ⟨q, by rw [keys]; exact List.mem_append_right _ cross, rest⟩
+    · obtain ⟨held, starts, hz, r, stored⟩ := frozen_starts start frozen
+      obtain ⟨q, hq, rest⟩ := anchored_reaches wf (known held starts) hz stored frozen below
+      exact ⟨q, by rw [keys]; exact List.mem_append_left _ (start_inherited starts hq), rest⟩
+  · rw [keys] at own
+    rcases List.mem_append.mp own with own | cross
+    · obtain ⟨held, starts, mem⟩ := inherited_start nd own
+      obtain ⟨q, hq, rest⟩ := Anchors.anchored_iff.mp (known held starts) w (List.mem_append_right _ mem) inside
+      exact ⟨q, by rw [keys]; exact List.mem_append_left _ (start_inherited starts hq), rest⟩
+    · unfold crossedHandle at cross
+      split at cross
+      · split at cross
+        · cases cross
+        · rename_i nf
+          rw [List.mem_singleton.mp cross] at inside
+          exact absurd inside nf
+      · cases cross
+
 /-- A place that leads into a frozen value has a location that holds there,
 and the location starts in a frozen value or leads through a handle the
 formed reference depends on: the one the place crosses, or one its reference
@@ -653,13 +950,38 @@ theorem frozen_same (same : ∀ x, u.root? (.frozen x) = s.root? (.frozen x)) {r
   | _ => cases h
 
 /-- Store `u` has the frozen values the handles in `s` name and those the
-arguments of activation `act` select places in. -/
+arguments of activation `act` name. -/
 def FrozenKept (s u : Store) (act : ActId) : Prop :=
-  HandlesKept s u ∧ ∀ name z, rootSel s act (.refParam name) = some z → z.storage.root.isFrozen = true →
-    u.root? z.storage.root = s.root? z.storage.root
+  HandlesKept s u ∧ ∀ name e, s.root? (.binding act (entryName name)) = some e → ∀ q ∈ e.named,
+    q.root.isFrozen = true → u.root? q.root = s.root? q.root
+
+/-- What a store keeps of frozen values, one with the same frozen values keeps. -/
+theorem FrozenKept.back {w : Store} (kept : FrozenKept s u act)
+    (same : ∀ x, w.root? (.frozen x) = u.root? (.frozen x)) : FrozenKept s w act := by
+  refine ⟨fun p x held => (same x).trans (kept.1 p x held), fun name e root q hq inside => ?_⟩
+  have old := kept.2 name e root q hq inside
+  cases eq : q.root with
+  | frozen x =>
+    rw [eq] at old
+    exact (same x).trans old
+  | _ => rw [eq] at inside; cases inside
 
 theorem FrozenKept.of_all (same : ∀ x, u.root? (.frozen x) = s.root? (.frozen x)) : FrozenKept s u act :=
-  ⟨.of_all same, fun _ _ _ at_ => frozen_same same at_⟩
+  ⟨.of_all same, fun _ _ _ _ _ at_ => frozen_same same at_⟩
+
+/-- The value an argument selects places in is one it names. -/
+theorem FrozenKept.argument (kept : FrozenKept s u act) {name : String} {z : Sel}
+    (root : rootSel s act (.refParam name) = some z) (inside : z.storage.root.isFrozen = true) :
+    u.root? z.storage.root = s.root? z.storage.root := by
+  simp only [rootSel] at root
+  split at root
+  · rename_i p ks at_
+    cases root
+    exact kept.2 name _ at_ p (by simp [Held.named, Held.targets]) inside
+  · rename_i b es ks at_
+    cases root
+    exact kept.2 name _ at_ b.toPlace (by simp [Held.named, Held.basePlace, Held.base]) inside
+  · cases root
 
 /-- A location leads a reference to the same places of a frozen value in
 another store with the same parameters and the frozen values handles and
@@ -695,7 +1017,7 @@ theorem crosses_kept (wf : rangesWellFormed s = true) (kept : FrozenKept s u act
         cases start : l.known.root with
         | refParam name =>
           rw [← hr]
-          exact kept.2 name z (start ▸ root) at_
+          exact kept.argument (start ▸ root) at_
         | binding | constant =>
           rw [start] at root
           cases root
@@ -727,7 +1049,7 @@ theorem frozenAt_kept (wf : rangesWellFormed s = true) (kept : FrozenKept s u ac
     (old : FrozenAt tc val s rt b act G h held) : FrozenAt tc val u rt' b act G h held := by
   obtain ⟨l, hl, holds, cross⟩ := old
   have now := crosses_kept wf kept param (fun k hk => keys k (List.mem_append_right _
-    (List.mem_filterMap.mpr ⟨l, List.mem_append_left _ hl, hk⟩))) ⟨⟨fun x hx eq => nd l hl (eq ▸ hx), holds⟩, cross⟩
+    (List.mem_filterMap.mpr ⟨l, List.mem_append_left _ hl, hk⟩))) ⟨⟨fun _ hx eq => nd l hl (by rw [eq] at hx; exact hx), holds⟩, cross⟩
   exact ⟨l, hl, now.1.2, now.2⟩
 
 /-- What the invariant says of the reference `held` of one reference variable

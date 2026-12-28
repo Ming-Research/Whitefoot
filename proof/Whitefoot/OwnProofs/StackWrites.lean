@@ -219,12 +219,12 @@ variable {val : Valuation} {b : Body Ty} {act : ActId} {a : AState Ty}
 
 theorem Facts.ref_dead (facts : Facts tc val s rt b act a) {x : String} (ref : ReferenceNames.MayHoldRef b x) :
     x ∉ a.live := by
-  rcases ref with ⟨u, decl⟩ | ⟨y, rfl⟩
+  rcases ref with ⟨u, decl⟩ | ⟨y, _, rfl⟩
   · intro live
     obtain ⟨v, own⟩ := facts.own _ live
     rw [decl] at own
     cases own
-  · exact facts.machine _ (Creation.entry_machine y)
+  · exact facts.machine _ (Creation.entry_machine y.1)
 
 /-- A valid reference is held by a binding that is not live. -/
 theorem Facts.holder_dead (facts : Facts tc val s rt b act a) {z : Holder Ty} (mem : z ∈ a.holders)

@@ -3533,8 +3533,29 @@ def selectorBacked : Option Held → Bool
   | some (.owned (.agg true 0 _)) | some (.owned (.handle _)) => true
   | _ => false
 
+/-- Whether a binding or a part of a value holds a handle. -/
+def holdsHandle : Option Held → Bool
+  | some (.owned (.handle _)) => true
+  | _ => false
+
+/-- The places a reference names: those it selects, the base of its range and
+those it depends on. -/
+def Held.named (h : Held) : List Place :=
+  h.targets.getD [] ++ h.basePlace.toList ++ h.selectors
+
+/-- Whether each place of a frozen value a reference names is in one that a
+handle leads to which the reference records, and which lies outside every such
+value [SHARE-1]. That handle keeps the values alive, whichever path the
+reference was formed by. -/
+def Held.anchored (store : Store) (h : Held) : Bool :=
+  h.named.all fun z =>
+    !z.root.isFrozen ||
+      h.selectors.any fun q => !q.root.isFrozen && (holdsHandle (store.get? q) && q.enters store z)
+
+/-- Whether each key set and handle a reference depends on is held in the store,
+and they hold each frozen value the reference is into. -/
 def selectorRootsLive (store : Store) (h : Held) : Bool :=
-  h.selectors.all fun q => selectorBacked (store.get? q)
+  (h.selectors.all fun q => selectorBacked (store.get? q)) && h.anchored store
 
 /-- Live own-mode bindings have their declared shapes. -/
 def liveFit (tc : TypeCells Ty) (store : Store) (b : Body Ty) (act : ActId) (holes : List Place) (a : AState Ty) :
@@ -4705,7 +4726,7 @@ was passed, or one the arrival's values select: through such a location, or as
 a part of a key set's dependency, which has values of its own (`KeyVals`). A
 reference can record a key set's handle beside its own, and an assignment can
 take the one for the other. -/
-def handlesCarried (tc : TypeCells Ty) (b : Body Ty) (v : Valuation) (s : Store) (rt : Root → Option Ty)
+def recordedCarried (tc : TypeCells Ty) (b : Body Ty) (v : Valuation) (s : Store) (rt : Root → Option Ty)
     (act : ActId) (g : Holder Ty) : Prop :=
   ∀ held, s.root? (.binding act g.name) = some held → ∀ q ∈ held.selectors, q.root.isFrozen = false →
     (∃ w, ∃ l ∈ g.targets, ∃ k, l.handlePart = some k ∧ k.standsAt tc b w s rt act q = true) →
@@ -4716,13 +4737,13 @@ of body `b` that the loop may rebind, beside `CapturesCarried`: where some
 assignment selects what the variable holds through typed storage
 (`holderLocated`), or a frozen value together with the handle recorded for it
 (`holderWithHandle`), the arrival's values do too, and they keep each recorded
-handle (`handlesCarried`) [REF-1, SHARE-1]. -/
+handle (`recordedCarried`) [REF-1, SHARE-1]. -/
 def HeaderLayouts (tc : TypeCells Ty) (b : Body Ty) (rb : List String) (a : AState Ty) (v : Valuation)
     (s : Store) (rt : Root → Option Ty) (act : ActId) : Prop :=
   ∀ g ∈ a.holders, g.invalid = none → g.name ∈ rb →
     ((∃ w, holderLocated tc w s rt act g = true) → holderLocated tc v s rt act g = true) ∧
     ((∃ w, holderWithHandle tc b w s rt act g = true) → holderWithHandle tc b v s rt act g = true) ∧
-      handlesCarried tc b v s rt act g
+      recordedCarried tc b v s rt act g
 
 /-- A step of a run carries the values of the captured symbols a frame's
 valid references name (`CapturesCarried`), against the frame of the same activation
@@ -4901,6 +4922,14 @@ theorem handlesLiveB_iff {P : Type} {m : Machine P} : handlesLiveB m = true ↔ 
   refine forall_congr' fun _ => forall_congr' fun _ => forall_congr' fun o => forall_congr' fun _ => ?_
   cases m.obj? o <;> simp
 
+/-- Whether the row of frame `f` leaves no handle but those the store held
+before it: a row moves handles, and only the control after it makes one
+[EXEC-2]. -/
+def rowHandlesHeld {P C : Type} [Code C P] (c : C) (m : Machine P) (st : Strand P) (f : Frame P) : Bool :=
+  match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
+  | .ok store _ _ => store.roots.all fun h => h.2.handleList.all fun o => m.store.roots.any (·.2.handleList.contains o)
+  | .stuck _ => true
+
 /-- `Machine.statementsLive` decided at one machine
 (`statementObjectsLiveB_iff`). -/
 def statementObjectsLiveB {P : Type} (m : Machine P) : Bool :=
@@ -5054,6 +5083,9 @@ structure MachineFacts {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCel
   frozen : FrozenContentsFit c env tc prog nodeOf m
   /-- The objects the stored handles name live, and count a handle. -/
   handles : m.ended = none → m.handlesLive
+  /-- A row makes no handle. -/
+  rowHandles : ∀ (s : StrandId) (st : Strand P) (f : Frame P), RunningFrame c env m s st f →
+    rowHandlesHeld c m st f = true
 
 /-- Every machine an execution passes on its way to `m`, by whatever path and
 `m` included, has the facts of `MachineFacts`. It says nothing of a later

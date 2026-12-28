@@ -334,31 +334,37 @@ theorem entry_keys_kept {pre' : List (Ev Ty)} {u : Store} {prior' : List RowEven
       (∀ name, v.root? (.binding d.f.act (entryName name)) =
         d.m.store.root? (.binding d.f.act (entryName name))) ∧
       ∀ q, EntryKey d.m.store d.b d.f.act q →
-        selectorBacked (v.get? q) = selectorBacked (d.m.store.get? q) := by
+        selectorBacked (v.get? q) = selectorBacked (d.m.store.get? q) ∧
+          (∀ i, v.get? q = some (.owned (.handle i)) ↔ d.m.store.get? q = some (.owned (.handle i))) := by
     refine d.toRowRun.boundary_invariant (Q := fun v =>
       (∀ name, v.root? (.binding d.f.act (entryName name)) =
         d.m.store.root? (.binding d.f.act (entryName name))) ∧
       ∀ q, EntryKey d.m.store d.b d.f.act q →
-        selectorBacked (v.get? q) = selectorBacked (d.m.store.get? q))
-      ⟨fun _ => rfl, fun _ _ => rfl⟩
+        selectorBacked (v.get? q) = selectorBacked (d.m.store.get? q) ∧
+          (∀ i, v.get? q = some (.owned (.handle i)) ↔ d.m.store.get? q = some (.owned (.handle i))))
+      ⟨fun _ => rfl, fun _ _ => ⟨rfl, fun _ => .rfl⟩⟩
       (fun x before => ⟨fun name => (RowPrefixReferencesProof.entry_binding d x name).trans (before.1 name),
         fun q entry => ?_⟩) c
-    refine Eq.trans ?_ (before.2 q entry)
+    obtain ⟨back, handle⟩ := before.2 q entry
     rcases RowKept.edit_of_advance x.advance with eq | ⟨wr, edit, _⟩
-    · rw [eq]
+    · rw [← eq]
+      exact ⟨back, handle⟩
     · have apart := RowKeySets.entry_apart d shared.2.2 x wr entry
-      exact (edit.head (by rw [apart]; exact Bool.false_ne_true)).backed_eq
+      have head := edit.head (q := q) (by rw [apart]; exact Bool.false_ne_true)
+      exact ⟨head.backed_eq.trans back, fun i => ⟨fun get => (handle i).mp (head.handle_back get),
+        fun get => RowKept.SameHead.handle head ((handle i).mpr get)⟩⟩
   obtain ⟨rootsS, backS⟩ := fixed cut
   obtain ⟨rootsU, backU⟩ := fixed cut'
   intro p hp held root
   have start := (rootsU p.1).symm.trans root
   have here := keys p hp held ((rootsS p.1).trans start)
-  refine ⟨?_, here.2⟩
-  show (held.selectors.all fun q => selectorBacked (u.get? q)) = true
-  refine List.all_eq_true.mpr fun q hq => ?_
-  have entry : EntryKey d.m.store d.b d.f.act q := ⟨p, hp, held, start, hq⟩
-  rw [backU q entry, ← backS q entry]
-  exact List.all_eq_true.mp here.1 q hq
+  obtain ⟨_, pathS, _⟩ := cut.2.2
+  obtain ⟨_, pathU, _⟩ := cut'.2.2
+  have entry : ∀ q ∈ held.selectors, EntryKey d.m.store d.b d.f.act q := fun q hq => ⟨p, hp, held, start, hq⟩
+  exact ⟨Anchors.live_moved
+    (fun q hq back => by rw [(backU q (entry q hq)).1, ← (backS q (entry q hq)).1]; exact back)
+    (fun q hq _ i get => ((backU q (entry q hq)).2 i).mpr (((backS q (entry q hq)).2 i).mp get))
+    (.of_roots ((RowEdit.prefix_frozen pathU).trans (RowEdit.prefix_frozen pathS).symm)) here.1, here.2⟩
 
 /-- The boundary after an event that is not the node's last is shaped where
 each binding live there fits or was whole before, and the event keeps the

@@ -108,11 +108,12 @@ private theorem row_ok {env : Env} {m : M} {s : StrandId} {st : Strand Pt} {f : 
     (run : RunningFrame secondCaseLowered env m s st f) :
     frameRealizedB secondCaseLowered secondCaseCells secondCaseProg secondCasePr { node := some }
       (valuation m f) ins m st f = true ∧ noCreation (rowResult m st f) = true ∧
-    frameFactsB secondCaseLowered secondCaseCells secondCaseProg secondCasePr { node := some } ins m st f = true := by
+    frameFactsB secondCaseLowered secondCaseCells secondCaseProg secondCasePr { node := some } ins m st f = true ∧
+    rowHandlesHeld secondCaseLowered m st f = true := by
   have h := live_node run.1 run.2.1
   unfold node at h
   have both := Bool.and_eq_true_iff.mp (runningAll_at (Bool.and_eq_true_iff.mp h).2 run)
-  exact ⟨(Bool.and_eq_true_iff.mp both.1).1, (Bool.and_eq_true_iff.mp both.1).2, both.2⟩
+  exact ⟨(Bool.and_eq_true_iff.mp both.1).1, (Bool.and_eq_true_iff.mp both.1).2, Bool.and_eq_true_iff.mp both.2⟩
 
 private theorem no_create (env : Env) :
     CreationsWalkTheirType secondCaseLowered env secondCaseCells secondCaseProg { node := some } := by
@@ -165,9 +166,10 @@ theorem facts {env : Env} {m : M} (reach : Reaches secondCaseLowered env start m
     ⟨⟨fun live st mem => (no_statements reach live mem).1, fun s st f fn j run point => ?_,
         fun live st mem => (no_statements reach live mem).2.1⟩,
       fun live st mem f after o capture => ?_⟩,
-    FrozenContentsFit.of_no_handles fun _ => rfl, fun live => handles_live m (live_node reach live)⟩
-  · exact (frameFactsB_spec ins_eq point (row_ok run).2.2).1
-  · exact (frameFactsB_spec ins_eq point (row_ok run).2.2).2
+    FrozenContentsFit.of_no_handles fun _ => rfl, fun live => handles_live m (live_node reach live),
+    fun _ _ _ run => (row_ok run).2.2.2⟩
+  · exact (frameFactsB_spec ins_eq point (row_ok run).2.2.1).1
+  · exact (frameFactsB_spec ins_eq point (row_ok run).2.2.1).2
   · rw [(no_statements reach live mem).2.2] at capture
     cases capture
 

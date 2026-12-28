@@ -245,58 +245,18 @@ theorem begins_nothing : ({ d.node with evs := pre } : Node Ty).beginsAtomic = f
   cases x <;> first | (simp at begins; done) | simp [Ev.endsStep] at goes
 
 /-- Between the accesses of the row that stands for the cut the values of the
-frozen objects fit the types their handles name: up to `N` it has the stores of
-the row itself, and later accesses write argument temporaries. -/
+frozen objects fit the types their handles name: it has the stores of the row
+itself. -/
 theorem contents {row : Row P} {s : Store} {es : List RowEvent}
     (path : RowPrefix d.st.reach h.start d.m.store row s es) :
     FrozenFits d.R.tc (d.R.rootTy d.st.frames s) s := by
-  have early : ∀ {row : Row P} {s : Store} {es : List RowEvent}, RowPrefix d.st.reach h.start d.m.store row s es →
-      (RowEvent.accesses es).length ≤ h.N → FrozenFits d.R.tc (d.R.rootTy d.st.frames s) s :=
-    fun path le => d.reached.known.frozen.2 _ _ _ d.running _ _
-      ((h.kept.same _ le).symm.trans patd.storeBefore)
-  have within : ∀ {row : Row P} {s : Store} {es : List RowEvent}, RowPrefix d.st.reach h.start d.m.store row s es →
-      (RowEvent.accesses es).length ≤ (RowEvent.accesses h.events).length →
-      FrozenFits d.R.tc (d.R.rootTy d.st.frames s) s := by
-    intro row s es path
-    induction path with
-    | entry => exact fun _ => early .entry (Nat.zero_le _)
-    | @step row s acc a added next t path move ih =>
-      intro le
-      have count := count_step acc move
-      by_cases low : (RowEvent.accesses (acc ++ added)).length ≤ h.N
-      · exact early (.step path move) low
-      obtain ⟨rest, eq⟩ := RowPrefix.prefix_of_le d.f.point (.step path move) h.path le
-      obtain ⟨v, tail, starts⟩ := move.starts
-      rw [starts, List.append_assoc, List.cons_append] at eq
-      obtain ⟨sa, u, static, _, matched, _⟩ := h.access eq.symm
-      obtain ⟨j, rfl⟩ := h.late _ sa (by omega) static
-      have at_ : a.place = Place.binding d.f.act (tempName "arg" j) := PlaceReads.at_binding matched rfl
-      have machine : machineName (tempName "arg" j) = true := Creation.argument_machine j
-      have plain : ∀ y ∈ [tempName "arg" j], d.b.isRef y = false := by
-        intro y hy
-        rw [List.mem_singleton.mp hy]
-        cases ref : d.b.isRef (tempName "arg" j) with
-        | false => rfl
-        | true =>
-          obtain ⟨t, decl⟩ := RowOperands.isRef_decl ref
-          have user := Creation.declared_name (names_formed (d := d)) d.body decl
-          rw [machine] at user
-          cases user
-      have same : ∀ R, EventCut.Off d [tempName "arg" j] R → t.root? R = s.root? R := fun R off =>
-        RowOperands.advance_root move R fun _ eq =>
-          off _ (List.mem_singleton_self _) (eq.symm.trans (congrArg Place.root at_))
-      refine RowEdit.fits_moved (RowEdit.advance_frozen move) (fun r typed => same r fun y hy eq => ?_)
-        (EventCut.types_since plain same) (ih (by omega))
-      rw [eq, List.mem_singleton.mp hy] at typed
-      obtain ⟨T, ty⟩ := Option.isSome_iff_exists.mp typed
-      have user := Creation.declared_name (names_formed (d := d)) d.body (own_of_type ty)
-      rw [machine] at user
-      cases user
-  by_cases le : (RowEvent.accesses es).length ≤ (RowEvent.accesses h.events).length
-  · exact within path le
+  by_cases le : (RowEvent.accesses es).length ≤ (RowEvent.accesses d.events).length
+  · rw [h.count] at le
+    exact d.reached.known.frozen.2 _ _ _ d.running _ _
+      ((h.kept.same _ le).symm.trans (path.storeBefore (point := d.f.point)))
   exfalso
-  obtain ⟨k, more⟩ : ∃ k, (RowEvent.accesses es).length = (RowEvent.accesses h.events).length + (k + 1) :=
-    ⟨(RowEvent.accesses es).length - (RowEvent.accesses h.events).length - 1, by omega⟩
+  obtain ⟨k, more⟩ : ∃ k, (RowEvent.accesses es).length = (RowEvent.accesses d.events).length + (k + 1) :=
+    ⟨(RowEvent.accesses es).length - (RowEvent.accesses d.events).length - 1, by omega⟩
   have there := h.path.beforeAccess d.f.point (k + 1)
   have here := path.beforeAccess d.f.point 0
   rw [Nat.add_zero, more, there] at here

@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.Anchors
 import Whitefoot.OwnProofs.ReachRoots
 import Whitefoot.OwnProofs.Interface
 import Whitefoot.OwnProofs.Store
@@ -618,22 +619,12 @@ theorem selFitsExcept_same {u s : Store} {t : Ty} {holes : List Place} {sel : Se
       exact ⟨fun h q hq => by rw [← each q hq]; exact h q hq,
         fun h q hq => by rw [each q hq]; exact h q hq⟩
 
-/-- Whether a held selection's key roots are live reads the store only at
-those keys. -/
-theorem selectorRootsLive_same {u s : Store} {held : Held}
-    (same : ∀ q ∈ held.selectors, u.get? q = s.get? q) :
-    selectorRootsLive u held = selectorRootsLive s held := by
-  unfold selectorRootsLive
-  rw [Bool.eq_iff_iff]
-  simp only [List.all_eq_true]
-  exact ⟨fun h q hq => by rw [← same q hq]; exact h q hq,
-    fun h q hq => by rw [same q hq]; exact h q hq⟩
-
 /-- The fit of what a binding holds reads only the values at the places it
-selects and at the key sets it depends on. -/
+selects and at the key sets and handles it depends on, and the frozen values
+stored handles name. -/
 theorem heldFits_same {u s : Store} {holes : List Place} {b : Body Ty} {x : String} {held : Held}
     (same : ∀ sel, held.sel? = some sel → ∀ q ∈ sel.places, u.get? q = s.get? q)
-    (sameKeys : ∀ q ∈ held.selectors, u.get? q = s.get? q) :
+    (sameKeys : ∀ q ∈ held.selectors, u.get? q = s.get? q) (kept : HandlesKept s u) :
     heldFits tc u holes b x held = heldFits tc s holes b x held := by
   have fit : ∀ t, selFitsExcept tc u holes t held.sel? = selFitsExcept tc s holes t held.sel? := by
     intro t
@@ -649,16 +640,16 @@ theorem heldFits_same {u s : Store} {holes : List Place} {b : Body Ty} {x : Stri
     · rfl
     · show (selFitsExcept tc u holes t held.sel? && selectorRootsLive u held) =
         (selFitsExcept tc s holes t held.sel? && selectorRootsLive s held)
-      rw [fit t, selectorRootsLive_same sameKeys]
+      rw [fit t, Anchors.live_same sameKeys kept]
 
 /-- `heldFits_same` at a captured selection. -/
 theorem heldFits_capture_same {u s : Store} {holes : List Place} {b : Body Ty} {x : String} {sel : Sel}
     {ks : List Place} (same : ∀ q ∈ sel.places, u.get? q = s.get? q)
-    (sameKeys : ∀ q ∈ ks, u.get? q = s.get? q) :
+    (sameKeys : ∀ q ∈ ks, u.get? q = s.get? q) (kept : HandlesKept s u) :
     heldFits tc u holes b x (sel.capture ks) = heldFits tc s holes b x (sel.capture ks) := by
   have hs : (sel.capture ks).sel? = some sel := by cases sel <;> rfl
   have hk : (sel.capture ks).selectors = ks := by cases sel <;> rfl
-  refine heldFits_same (fun other h => ?_) (by rw [hk]; exact sameKeys)
+  refine heldFits_same (fun other h => ?_) (by rw [hk]; exact sameKeys) kept
   obtain rfl := Option.some.inj (hs.symm.trans h)
   exact same
 

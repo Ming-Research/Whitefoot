@@ -667,7 +667,7 @@ private theorem bindingType (tc : TypeCells Ty) (t : Ty) (x : String) :
 omit [DecidableEq Ty] in
 private theorem keysLive (hk : KeysBelow n u) {r : Root} (below : RootBelow n r) {w : Held}
     (hw : u.root? r = some w) : selectorRootsLive v w = selectorRootsLive u w :=
-  own_all_congr fun q hq => by rw [h.get (hk r w below hw q hq)]
+  Anchors.live_same (fun q hq => h.get (hk r w below hw q hq)) (.of_all fun o => h.root (.frozen o) trivial)
 
 include ha hr ht in
 private theorem bindingWords (tc : TypeCells Ty) (t : Ty) (x : String) :

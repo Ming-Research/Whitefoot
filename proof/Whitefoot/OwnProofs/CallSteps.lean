@@ -303,9 +303,7 @@ private theorem Realized.StepFrom.pendingCall {fn j k fa : Nat} {b cb : Body Ty}
     (ctrl : controlMatches (ctxAt R.tc (R.pr fn) b j) fn R.prog R.nodeOf (R.val m f) a
       node.evs store f.act (.call entry args dests resume) = true)
     (clear : ∀ y ∈ o.holders, y.invalid = none → ∀ v, store.root? (.binding f.act y.name) = some v →
-      ∀ d ∈ dests, v.selectsInside d = false)
-    (hag : frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace
-      (R.rootTy st.frames store) b f.act dests [] o = true) :
+      ∀ d ∈ dests, v.selectsInside d = false) :
     let row := m.afterRow st.id store evs
     let act : ActId := (f.origin, (row.counts f.origin).acts)
     R.PendingHeld m' { f with point := resume } fs dests

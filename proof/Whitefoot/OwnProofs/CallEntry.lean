@@ -424,7 +424,7 @@ private theorem held_outside {store : Store} {act : ActId} {q : Place} {v : Held
 /-- Each key set a reference depends on holds a value where they are live. -/
 private theorem key_held {store : Store} {v : Held} (live : selectorRootsLive store v = true)
     {q : Place} (hq : q ∈ v.selectors) : ∃ w, store.get? q = some w := by
-  have one := List.all_eq_true.mp live q hq
+  have one := Anchors.backed_of live hq
   cases hg : store.get? q with
   | none => simp [selectorBacked, hg] at one
   | some w => exact ⟨w, rfl⟩
@@ -2799,7 +2799,9 @@ theorem ArgumentOrigin.replay [Code C P] {d : RowDone C P Ty}
     v.sel? = some z ∧ resolveFormation d.context val s d.f.act [] p = v.sel? ∧
       ArgumentWalk d.context val s d.f.act p v ∧ CallReplay.LengthsHeld d.R.tc val s rt d.f.act p ∧
       RowEdit.fresh d.context val s s rt d.f.act [] p = some z ∧
-      ∀ k ∈ v.selectors, k ∈ formedSelectors d.R.tc d.b val s d.f.act p := by
+      (∀ k ∈ v.selectors, k ∈ formedSelectors d.R.tc d.b val s d.f.act p) ∧
+      ∀ name xs, p = ⟨.binding name, .deref :: xs⟩ →
+        s.root? (.binding d.f.act name) = store.root? (.binding d.f.act name) := by
   have suffix := RowBinding.fresh_suffix fresh
   obtain ⟨y, held, _⟩ := arg.walk.concrete
   have last := arg.formed.trans held
@@ -2815,7 +2817,31 @@ theorem ArgumentOrigin.replay [Code C P] {d : RowDone C P Ty}
     | holder g _ xs hd _ _ nd _ =>
       exact eval.through (name := g.name) law cut (by simp [Body.isRef, hd]) nd fresh last
   obtain ⟨rfl, formed, checked, x, atCall, atCut, walk, back⟩ := result
-  refine ⟨held, formed.trans held.symm, ArgumentWalk.of_checked checked held, checked.lengths, ?_, fun k hk => ?_⟩
+  have starts : ∀ name xs, p = ⟨.binding name, .deref :: xs⟩ →
+      s.root? (.binding d.f.act name) = store.root? (.binding d.f.act name) := by
+    intro name ys eq
+    cases origin with
+    | own _ _ _ _ _ plain | constant _ _ _ _ plain =>
+      cases eq
+      exact absurd List.mem_cons_self plain
+    | holder g _ xs hd _ _ _ _ =>
+      cases eq
+      have hh : holderOf d.context ⟨.binding g.name, .deref :: ys⟩ = some g.name := by
+        have hr : d.context.body.isRef g.name = true := by
+          show d.b.isRef g.name = true
+          simp [Body.isRef, hd]
+        simp [holderOf, hr]
+      unfold RowOperands.startSel at atCall
+      rw [hh] at atCall
+      change (store.root? (.binding d.f.act g.name)).bind Held.sel? = some x at atCall
+      obtain ⟨h, stored, sel⟩ := Option.bind_eq_some_iff.mp atCall
+      have ref : h.sel? ≠ none := by rw [sel]; simp
+      have middle := eval.last.reference (fun a lo hi => (eval.following a lo hi).imp_right And.right) stored ref
+      have before := eval.first.reference (fun a lo hi => (eval.preceding a lo hi).imp_right CallReplay.Clear.put)
+        middle ref
+      exact before.trans stored.symm
+  refine ⟨held, formed.trans held.symm, ArgumentWalk.of_checked checked held, checked.lengths, ?_, fun k hk => ?_,
+    starts⟩
   · unfold RowEdit.fresh
     rw [RowOperands.resolve_split, RowOperands.start_same, atCut]
     exact walk
@@ -2827,22 +2853,9 @@ theorem ArgumentOrigin.replay [Code C P] {d : RowDone C P Ty}
       rw [direct_selectors plain (fun _ eq => by cases eq)] at own
       cases own
     | holder g _ xs _ _ _ _ _ =>
-      change k ∈ ((store.root? (.binding d.f.act g.name)).map Held.selectors).getD [] at own
-      cases stored : store.root? (.binding d.f.act g.name) with
-      | none =>
-        simp [stored] at own
-      | some h =>
-        rw [stored] at own
-        have ref : h.sel? ≠ none := by
-          cases h with
-          | owned => simp [Held.selectors] at own
-          | ref | range => simp [Held.sel?]
-        have middle := eval.last.reference (fun a lo hi => (eval.following a lo hi).imp_right And.right) stored ref
-        have before := eval.first.reference (fun a lo hi => (eval.preceding a lo hi).imp_right CallReplay.Clear.put)
-          middle ref
-        show k ∈ ((s.root? (.binding d.f.act g.name)).map Held.selectors).getD []
-        rw [before]
-        exact own
+      show k ∈ ((s.root? (.binding d.f.act g.name)).map Held.selectors).getD []
+      rw [starts _ _ rfl]
+      exact own
   · exact List.mem_append_right _ (RowOperands.crossed_back suffix atCall atCut
       (fun front rest q cut => back front (.content :: rest) q cut) crossed)
 

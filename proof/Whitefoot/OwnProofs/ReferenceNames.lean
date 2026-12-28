@@ -31,7 +31,7 @@ open ExitHistory
 
 /-- The names under which an activation of `b` can hold a reference. -/
 def MayHoldRef {Ty : Type} (b : Body Ty) (x : String) : Prop :=
-  (∃ t, b.decl? x = some (t, .ref)) ∨ ∃ y, x = entryName y
+  (∃ t, b.decl? x = some (t, .ref)) ∨ ∃ p ∈ b.params, x = entryName p.1
 
 /-- Every reference the activation holds is under such a name. -/
 def Names {Ty : Type} (u : Store) (act : ActId) (b : Body Ty) : Prop :=
@@ -146,7 +146,7 @@ omit [DecidableEq Ty] in
 of a reference parameter. -/
 theorem bound_at {b : Body Ty} {args : List (String × Held)} (names : args.map Prod.fst = b.boundNames) {k : Nat}
     {x : String} {h : Held} (hk : args[k]? = some (x, h)) :
-    (k < b.params.length ∧ ∃ t mode, b.params[k]? = some (x, t, mode)) ∨ ∃ y, x = entryName y := by
+    (k < b.params.length ∧ ∃ t mode, b.params[k]? = some (x, t, mode)) ∨ ∃ p ∈ b.params, x = entryName p.1 := by
   have hname : b.boundNames[k]? = some x := by
     rw [← names, List.getElem?_map, hk]
     rfl
@@ -158,8 +158,8 @@ theorem bound_at {b : Body Ty} {args : List (String × Held)} (names : args.map 
     subst same
     exact .inl ⟨lt, t, mode, hp⟩
   · rw [List.getElem?_append_right (by simpa using lt)] at hname
-    obtain ⟨q, _, hq⟩ := List.mem_map.mp (List.mem_of_getElem? hname)
-    exact .inr ⟨q.1, hq.symm⟩
+    obtain ⟨q, inside, hq⟩ := List.mem_map.mp (List.mem_of_getElem? hname)
+    exact .inr ⟨q, (List.mem_filter.mp inside).1, hq.symm⟩
 
 /-- Of the values a realized call binds, only those of reference parameters
 and their entry copies are references. -/
@@ -169,7 +169,7 @@ theorem call_refs {entry resume : P} {args : List (String × Held)} {dests : Lis
     ∃ callee cb, R.prog[callee]? = some cb ∧ R.nodeOf entry = some (callee, 0) ∧ (args.map Prod.fst).Nodup ∧
       cb.boundNames.Nodup ∧
       ∀ x h, (x, h) ∈ args → h.targets.isSome = true →
-        (∃ t, (x, t, BindMode.ref) ∈ cb.params) ∨ ∃ y, x = entryName y := by
+        (∃ t, (x, t, BindMode.ref) ∈ cb.params) ∨ ∃ p ∈ cb.params, x = entryName p.1 := by
   obtain ⟨callee, cb, hcb, hentry, names, nodup, _⟩ := call_entries reach.1 run res
   refine ⟨callee, cb, hcb, hentry, nodup, names ▸ nodup, fun x h hmem ref => ?_⟩
   obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hmem
@@ -187,7 +187,7 @@ theorem tail_refs {entry : P} {args : List (String × Held)} {rel : List (Place 
     ∃ callee cb, R.prog[callee]? = some cb ∧ R.nodeOf entry = some (callee, 0) ∧ (args.map Prod.fst).Nodup ∧
       cb.boundNames.Nodup ∧
       ∀ x h, (x, h) ∈ args → h.targets.isSome = true →
-        (∃ t, (x, t, BindMode.ref) ∈ cb.params) ∨ ∃ y, x = entryName y := by
+        (∃ t, (x, t, BindMode.ref) ∈ cb.params) ∨ ∃ p ∈ cb.params, x = entryName p.1 := by
   obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
   have exec := res
   unfold Realized.result at exec
@@ -231,8 +231,8 @@ theorem tail_refs {entry : P} {args : List (String × Held)} {rel : List (Place 
     exact ⟨t, List.mem_of_getElem? hp⟩
   · right
     rw [List.getElem?_append_right (by simpa using lt)] at hname
-    obtain ⟨q, _, hq⟩ := List.mem_map.mp (List.mem_of_getElem? hname)
-    exact ⟨q.1, hq.symm⟩
+    obtain ⟨q, inside, hq⟩ := List.mem_map.mp (List.mem_of_getElem? hname)
+    exact ⟨q, (List.mem_filter.mp inside).1, hq.symm⟩
 
 /-! ## One row -/
 
@@ -338,7 +338,7 @@ private theorem entered_names {ctl : Control P} {entry : P} {args : List (String
     (refs : ∃ callee cb, R.prog[callee]? = some cb ∧ R.nodeOf entry = some (callee, 0) ∧
       (args.map Prod.fst).Nodup ∧ cb.boundNames.Nodup ∧
       ∀ x h, (x, h) ∈ args → h.targets.isSome = true →
-        (∃ t, (x, t, BindMode.ref) ∈ cb.params) ∨ ∃ y, x = entryName y) :
+        (∃ t, (x, t, BindMode.ref) ∈ cb.params) ∨ ∃ p ∈ cb.params, x = entryName p.1) :
     NamesAt R (bindArgs u (f.origin, (m.counts f.origin).acts) args)
       { point := entry, act := (f.origin, (m.counts f.origin).acts), dests, origin := f.origin } := by
   intro fn j b pt hb
@@ -446,7 +446,7 @@ def nameTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tra
       unfold Body.boundNames at nodup
       have look := (NodeEntry.lookup_param _ b.locals (List.nodup_append.mp nodup).1 par).1
       exact .inl ⟨t, by rw [Body.decl?, look]; rfl⟩
-    · exact .inr ⟨y, rfl⟩
+    · exact .inr ⟨_, par, rfl⟩
   landing reach run _ res _ input := by
     obtain ⟨_, _, _, body, names, stays⟩ := row_names reach run res input
     exact lands_of body names stays
@@ -481,9 +481,9 @@ private theorem no_ref {R : Realized C P Ty} {g : Frame P} {u : Store} {fn j : N
   | some ts =>
     exfalso
     obtain ⟨r, sel⟩ := selects_some ht
-    rcases names fn j b pt hb x r ⟨v, ts, hv, ht, .inl sel⟩ with ⟨t, decl⟩ | ⟨y, eq⟩
+    rcases names fn j b pt hb x r ⟨v, ts, hv, ht, .inl sel⟩ with ⟨t, decl⟩ | ⟨y, _, eq⟩
     · exact own t decl
-    · exact entry y eq
+    · exact entry y.1 eq
 
 end ReferenceNames
 

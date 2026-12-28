@@ -81,7 +81,8 @@ def node (m : M) : Bool :=
     runningAll m fun s f =>
       frameRealizedB secondCaseLowered secondCaseCells secondCaseProg secondCasePr { node := some } (valuation m f)
         ins m s f && noCreation (rowResult m s f) &&
-        frameFactsB secondCaseLowered secondCaseCells secondCaseProg secondCasePr { node := some } ins m s f
+        (frameFactsB secondCaseLowered secondCaseCells secondCaseProg secondCasePr { node := some } ins m s f &&
+          rowHandlesHeld secondCaseLowered m s f)
 
 /-- Only the generated bound is used. Check the shape of the translation
 before using its decision, since a general obligation can also be scoped. -/

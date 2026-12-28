@@ -6,6 +6,7 @@ import Whitefoot.OwnProofs.FrameKept
 import Whitefoot.OwnProofs.RowDests
 import Whitefoot.OwnProofs.RowEstablished
 import Whitefoot.OwnProofs.RowFits
+import Whitefoot.OwnProofs.SharedHolders
 import Whitefoot.OwnProofs.StatementBindingsTyped
 import Whitefoot.OwnProofs.TargetIdentities
 import Whitefoot.OwnProofs.WaitingWrites
@@ -461,19 +462,6 @@ theorem end_types {x : Root} (state : ∀ o, x = .state o → d.node.beginsAtomi
   | _ => exact RowShares.rootTy_off_state d.R d.st.frames d.m.store d.store (fun _ h => by cases h)
 
 /-! ## A frame that waits below the running one -/
-
-/-- The locations of the state on entry to a node have no referent step in
-their known paths or below their targets. -/
-theorem state_paths {R : Realized C P Ty} {m : Machine P} {fn j : Nat} {b : Body Ty} {a : AState Ty}
-    (reach : R.Reached m) (body : R.prog[fn]? = some b) (state : R.stateAt fn j = some a) :
-    ∀ z ∈ a.holders, ∀ l ∈ z.targets, Joins.Resolved l ∧ l.suffixResolved := by
-  obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
-  have ins := Realized.ins_of_stateAt body state
-  have inside := (TargetIdentities.analysis_input ins).1
-  rw [(pass.atNode inside).before] at ins
-  have here := (pass.goodAt inside).1
-  rw [Option.some.inj (Option.some.inj ins)] at here
-  exact fun z mem l hl => ⟨(here.holders.paths z mem l hl).known, (here.holders.paths z mem l hl).suffix⟩
 
 /-- Frame `g`, at node `r` of body `b` in state `a`, waits below the frame
 `above`, and each place an entry of the running row covers is under one

@@ -79,6 +79,23 @@ private theorem counted_live (rows : RowsKeepHandleTypes R) (plain : literalsWit
     simp only [Reachability.positive, Reachability.live, alive, some_, ↓reduceIte, Bool.false_eq_true] at bound
     omega
 
+omit [DecidableEq Ty] in
+/-- A row that keeps the handles makes none. -/
+private theorem row_handles (keeps : RowsKeepHandles R)
+    (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) (s : StrandId) (st : Strand P) (f : Frame P)
+    {m : Machine P} (running : RunningFrame R.code R.env m s st f) : rowHandlesHeld R.code m st f = true := by
+  unfold rowHandlesHeld
+  split
+  · rename_i store evs ctl res
+    obtain ⟨fn, j, point, _⟩ := realizes_at real running
+    have kept := (keeps m s st f fn j store evs ctl running point res).1
+    refine List.all_eq_true.mpr fun h mem => List.all_eq_true.mpr fun o named => ?_
+    have old : o ∈ storeHandles m.store :=
+      kept.mem_iff.mp (List.mem_append_left _ (List.mem_flatMap.mpr ⟨h, mem, named⟩))
+    obtain ⟨h', mem', named'⟩ := List.mem_flatMap.mp old
+    exact List.any_eq_true.mpr ⟨h', mem', List.contains_iff_mem.mpr named'⟩
+  · rfl
+
 /-- At a machine each before which is reached, a begin names an object some
 creation made, at each type a creation on a path to the machine made it with. -/
 private theorem begins (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true)
@@ -127,7 +144,8 @@ private theorem facts (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.no
         ih w start (Nat.lt_of_le_of_lt (grows path start) less)⟩
     refine ⟨?_, outside, ⟨contents m reach,
       begins rows plain keeps quiet exits starts bare fun u src before last => (passed u src before last).2⟩, sorry,
-      counted_live rows plain keeps quiet exits starts bare fun u src before last => (passed u src before last).2⟩
+      counted_live rows plain keeps quiet exits starts bare fun u src before last => (passed u src before last).2,
+      fun s st f running => row_handles keeps real s st f running⟩
     rcases reach.last with rfl | ⟨u, src, before, last⟩
     · exact HeldLive.All.initial R.code
     · obtain ⟨less, here⟩ := passed u src before last

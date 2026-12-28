@@ -59,22 +59,25 @@ theorem _root_.Kernel.closeStepShares : CloseStepShares := by
   have older : ∀ g ∈ callers, g.act.2 < f.act.2 := fun g hg => ((List.pairwise_cons.mp order).1 g hg).2
   obtain ⟨k, next, edge⟩ : Strands.EdgeTo R.nodeOf fn node n := (RowControl.control_edge d).2
   obtain ⟨G, shared⟩ := after.frame (at'.no_begin other)
+  have stays : ∀ g ∈ st.frames, FrozenBindings.FrozenKept store m'.store g.act := fun g hg =>
+    FrozenFrames.control_kept hfrom run hfr hres hg
   refine allShare_step hfrom strands sid wf (fun t o' ne ho _ r reads => ?_)
+    (fun t o _ before => FrozenFrames.step_kept hfrom t o before)
     (moved_lands (G := G) hfrom hfr own rfl rfl at'.point at'.body at'.atNode at'.left next
       (RowControl.edge_cases edge) wf (fun z hz valid _ => ?_)
-      (apart_kept (released_refs release plain f.act) shared.2.2) fun g hg => ?_)
+      (apart_kept (release.refs plain f.act) shared.2.2) fun g hg => ?_)
   · refine (release.root r ?_).trans ((row_unread reach hfrom.2.1 run hfr hres ne ho).root r reads)
     rintro rfl
     have mine : f.act.1 = t := reads
     exact ne (mine.symm.trans fid)
-  · refine (holder_of_frame shared hz valid).kept (output_paths d at'.output z hz) after.ranges
-      (released_refs release plain f.act) ?_ fun r _ _ => congrFun types r
-    rintro r ⟨held, ts, root, targets, sel⟩
+  · refine (holder_of_frame shared hz valid).kept (fun _ => rfl) (output_paths d at'.output z hz) after.ranges
+      (release.refs plain f.act) (stays f (by rw [hfr]; exact List.mem_cons_self)) ?_ fun r _ _ => congrFun types r
+    rintro r _ ⟨held, ts, root, targets, sel⟩
     refine release.root r fun same => ?_
     obtain ⟨one, base⟩ := ConsumeKeeps.heldAvoids_roots (RowControl.dead_away d dead z hz valid held root) targets
     exact of_points (Z := fun r => r ≠ .binding f.act y) ⟨one, base⟩ sel same
   · have sub : g ∈ st.frames := by rw [hfr]; exact List.mem_cons_of_mem _ hg
-    refine Keeps.kept reach after.ranges (released_refs release plain g.act) (fun r named => ?_)
+    refine Keeps.kept reach after.ranges (release.refs plain g.act) (stays g sub) (fun r _ named => ?_)
       (fun r _ _ => congrFun types r) (after.keeps g hg)
     obtain ⟨acc, _⟩ := named_at reach live hs sub (named_back live hfrom.2.2.2.2.1 hs hfr after hg named)
     refine release.root r ?_

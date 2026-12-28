@@ -303,6 +303,14 @@ theorem RowDone.updateApart (d : RowDone C P Ty) {p : RPlace Ty} {fa : Nat}
   obtain ⟨l, hl, target, includes, left⟩ := CallAccess.selectedTarget (d := d.toRowContext) (old := old)
     (split_last last) cut good shared ready pending
     (d.pendingUnfrozen (by rw [pending]; exact List.mem_singleton_self _)) selected matched
+  have wf := RowBinding.boundary_ranges cut
+  have plain := d.pendingUnfrozen (by rw [pending]; exact List.mem_singleton_self dest)
+  cases side : w.root.isFrozen with
+  | true =>
+    refine ov_overlaps_of_root fun eq => ?_
+    rw [← eq, plain] at side
+    cases side
+  | false =>
   have formed := call.rowBefore (d := d) (e := .update p fa actuals ws) last (fa := fa) (ws := ws) rfl body cut
     _ _ _ _ a
   have entry := a.substituted hr
@@ -314,15 +322,16 @@ theorem RowDone.updateApart (d : RowDone C P Ty) {p : RPlace Ty} {fa : Nat}
   cases take : targetConsumed d.context p with
   | true =>
     obtain ⟨z, hz, rfl⟩ := heldRowPlaces_target written
-    obtain ⟨l', hl', x, hx, right⟩ := a.baseOperand call good shared formed
+    obtain ⟨x, hx, sibs, located⟩ := a.baseOperand call good shared wf formed
+    obtain ⟨l', hl', right⟩ := located ((RowComparison.row_side hx sibs written).symm.trans side)
     have targets : v.targets = some x.places := by
       cases v <;> simp [Held.sel?] at hx <;> subst x <;> rfl
     rw [targets, Option.getD_some] at hz
     have sep := consumedApart ha take (List.mem_of_getElem? a.actual) hl hl'
-    exact ov_apart_of_covers (((RowComparison.compare facts left right).2.2 sep).1 dest includes z hz)
+    exact ov_apart_of_covers (ov_unfrozen plain (((RowComparison.compare facts left right).2.2 sep).1 dest includes z hz))
       (ov_covers_refl _) (ov_covers_below z _)
   | false =>
-    obtain ⟨l', hl', x, hx, right⟩ := a.operand call good shared formed written
+    obtain ⟨l', hl', x, hx, right⟩ := a.operand call good shared wf formed written side
     have h := checked.1.2
     simp only [copyTargetApart, Bool.or_eq_true] at h
     have cmp := List.all_eq_true.mp (List.all_eq_true.mp (h.resolve_left (by simp [take])) l hl)
@@ -333,7 +342,7 @@ theorem RowDone.updateApart (d : RowDone C P Ty) {p : RPlace Ty} {fa : Nat}
       simpa using List.all_eq_true.mp cmp _ (by
         rw [RowComparison.resolve_row_subst]
         exact List.mem_map_of_mem hl')
-    exact ((RowComparison.compare facts left right).2.2 sep).1 dest includes w hx
+    exact ov_unfrozen plain (((RowComparison.compare facts left right).2.2 sep).1 dest includes w hx)
 
 /-- Strict separation at each update push (`RowDone.updateApart`). -/
 theorem updateEntryApart : UpdateEntryApart := by

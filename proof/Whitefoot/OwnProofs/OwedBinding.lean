@@ -137,6 +137,7 @@ theorem owedReplacedStepAgrees (hO : ExitStackOrigins) (hN : ReplacedReleaseHold
     exact List.mem_cons_of_mem _ (List.mem_of_getLast? last)
   exact allAgree_of_valuedAt_kept hfrom' (release_keeps_frames hfrom' hp)
     (ConsumeKeeps.allAgree_release hfrom' hp hnr part
-      (ConsumeKeeps.rootUnheld_replaced hO hreach hend hst (by rw [hp]; simp) replaced own owed root))
+      (ConsumeKeeps.rootUnheld_replaced hO hreach hend hst (by rw [hp]; simp) replaced own owed root)
+      (ConsumeKeeps.frozen_kept_release hstep hst hp (by rw [root]; rfl)))
 
 end Kernel

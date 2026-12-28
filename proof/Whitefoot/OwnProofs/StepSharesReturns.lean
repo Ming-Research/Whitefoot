@@ -273,11 +273,12 @@ structure Low (R : Realized C P Ty) (m : Machine P) (gs : List (Frame P)) (u w :
     u.root? (.binding h.act y) = some held
   keeps : ∀ h ∈ gs, Keeps R (R.val m h) w gs h
 
-/-- The place `d` may take a result in store `u`: it has a type, no reference a
-frame of `gs` reads selects something strictly inside it, and it covers no key
-set such a reference depends on. -/
+/-- The place `d` may take a result in store `u`: it has a type and lies in no
+frozen value, no reference a frame of `gs` reads selects something strictly
+inside it, and it covers no key set such a reference depends on. -/
 structure Takes (R : Realized C P Ty) (gs : List (Frame P)) (u : Store) (d : Place) : Prop where
   typed : ∃ T, typedAt R.tc u (R.rootTy gs u) T d = true
+  unfrozen : d.root.isFrozen = false
   clear : ∀ h ∈ gs, ∀ y held, Reads R h y → u.root? (.binding h.act y) = some held → held.selectsInside d = false
   missed : ∀ h ∈ gs, ∀ y held, Reads R h y → u.root? (.binding h.act y) = some held →
     ∀ key ∈ held.selectors, d.covers key = false
@@ -296,7 +297,7 @@ theorem low_put {d : Place} {v : Owned} (old : Low R m gs u w) (put : w.put d (s
   have typed : typedAt R.tc w (R.rootTy gs w) T d = true := by
     rw [old.types, CallFill.typed_root same]
     exact typed
-  obtain ⟨D, declared⟩ := typed_some fixed typed
+  obtain ⟨D, declared⟩ := typed_some fixed takes.unfrozen typed
   have types : R.rootTy gs w' = R.rootTy gs w := by
     refine RowShares.stackRootTy_put put ?_
     intro _ h hh c hc n hn same
@@ -320,7 +321,7 @@ theorem low_put {d : Place} {v : Owned} (old : Low R m gs u w) (put : w.put d (s
       rw [set, Store.root?_setRoot_other _ _ (Ne.symm there)] at root
       exact old.refs h hh y held ts root targets
   obtain ⟨i, k, c, x, _, point, body, state, _⟩ := old.keeps h hh
-  refine (old.keeps h hh).put reach law old.ranges put (fun y eq => by cases eq; rfl) fixed typed types ?_ ?_ ?_
+  refine (old.keeps h hh).put reach law old.ranges put (fun y eq => by cases eq; rfl) fixed takes.unfrozen typed types ?_ ?_ ?_
   · intro n held ts root targets eq
     rw [eq] at declared
     have own := StackOrder.own_declared order hh declared point body
@@ -412,7 +413,8 @@ theorem ended_low (reach : R.Reached m) (history : R.AgreedRun m) (shares : R.Al
   have wf : rangesWellFormed u = true := by rw [dropEq]; exact RootKept.dropActivation_ranges f.act after.ranges
   refine ⟨⟨wf, rfl, fun _ _ _ _ _ root _ => root, fun h hh => ?_⟩, fun h hh i k c point body => ?_⟩
   · have back : ∀ q, Named R store h q → Named R m.store h q := fun _ => named_back live shares hs hfr after hh
-    refine Keeps.kept reach after.ranges (.of_same (bindings h hh)) (fun q named => ?_) (fun q named _ => ?_)
+    refine Keeps.kept reach after.ranges (.of_same (bindings h hh))
+      (.of_all fun x => other _ fun _ eq => by cases eq) (fun q _ named => ?_) (fun q named _ => ?_)
       (after.keeps h hh)
     · exact other q (below h hh q (named_at reach live hs (sub h hh) (back q named)).1)
     · rw [typesDrop, typesLow, typesTop]
@@ -463,7 +465,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
     have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at'
       (at'.unbegun fun _ _ _ eq => by cases eq)
     refine allShare_step hfrom strands (id.trans sid) (own.ranges after.ranges) (fun t o ne ho _ q reads => ?_)
-      fun g hg => ?_
+      (fun t o _ before => FrozenFrames.step_kept hfrom t o before) fun g hg => ?_
     · exact (own.other q (away t o ne q reads)).trans ((row_unread reach hfrom.2.1 run hfr hres ne ho).root q reads)
     · rw [stack] at hg
       cases hg
@@ -505,7 +507,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
       obtain ⟨_, _, _, T, _, _, _, position⟩ := pending.ready d saved
       rw [Machine.afterRow_store] at position
       have far := StackOrder.destsBelow reach mem f top d saved
-      refine ⟨⟨T, ?_⟩, ?_, ?_⟩
+      refine ⟨⟨T, ?_⟩, pending_unfrozen position, ?_, ?_⟩
       · rw [rowTypes, CallFill.typed_root (other d.root far.2)]
         exact (Bool.and_eq_true_iff.mp position).1
       · intro h hh y held reads root
@@ -544,7 +546,8 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
         obtain ⟨v, _, eq⟩ := List.mem_map.mp (List.of_mem_zip hp).2
         exact ⟨v, eq.symm⟩) (fun p hp => takes p.1 (at' p hp)) fun _ _ => rfl
     have own := own_strand hfrom strands id
-    refine allShare_step hfrom strands id final.ranges (fun t o ne ho _ q reads => ?_) fun h hh => ?_
+    refine allShare_step hfrom strands id final.ranges (fun t o ne ho _ q reads => ?_)
+      (fun t o _ before => FrozenFrames.step_kept hfrom t o before) fun h hh => ?_
     · have before := (row_unread reach hfrom.2.1 run hfr hres ne ho).root q reads
       refine (rest_ q fun p hp eq => ?_).trans ((other q (away t o ne q reads)).trans before)
       have saved := at' p hp
@@ -560,7 +563,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
         exact apart t o ne ho i held reads
       | constant c =>
         exact puts_fixed _ puts p hp c eq.symm
-      | frozen _ => exact acc
+      | frozen _ => exact reads
       | word _ => exact acc
     · rw [stack] at hh ⊢
       have keep := final.keeps h hh

@@ -416,15 +416,15 @@ theorem bound_sound (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty
       simp [outsideAct, root] at o
     refine ⟨?_, fun _ out => ?_, fun into => ?_⟩
     · rw [heldEq]
-      unfold KeySetsHeld selectorRootsLive at keys ⊢
+      unfold KeySetsHeld at keys ⊢
       rw [selectors] at keys ⊢
-      refine ⟨List.all_eq_true.mpr fun q hq => ?_, keys.2⟩
-      rw [sameKeys q hq]
-      exact List.all_eq_true.mp keys.1 q hq
+      exact ⟨Anchors.live_kept (h := sel.capture support.selectors) (by rw [selectors]; exact sameKeys)
+        (.of_roots (RowEdit.advance_frozen x.advance)) keys.1, keys.2⟩
     · have outs : sel.places.all (outsideAct d.f.act) = true := by
         rw [← same]
         exact out
-      rw [heldEq, heldFits_capture_same (untouched outs) sameKeys]
+      rw [heldEq, heldFits_capture_same (untouched outs) sameKeys
+        (.of_all (RowEdit.frozen_root (RowEdit.advance_frozen x.advance)))]
       exact fits (by rw [← recorded]; exact outs)
     · rw [heldEq] at into ⊢
       have sibs := RowBinding.stored_sibs (ks := support.selectors) (after_ranges d x) stored
@@ -432,7 +432,8 @@ theorem bound_sound (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty
         cases sel <;> exact into
       have outs : sel.places.all (outsideAct d.f.act) = true := List.all_eq_true.mpr fun q hq =>
         RowEdit.outside_frozen ((ov_place_frozen sibs hq).trans inside)
-      rw [heldFits_capture_same (untouched outs) sameKeys]
+      rw [heldFits_capture_same (untouched outs) sameKeys
+        (.of_all (RowEdit.frozen_root (RowEdit.advance_frozen x.advance)))]
       exact whole into
 
 end Selection

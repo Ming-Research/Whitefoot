@@ -264,7 +264,7 @@ step carries it to and the map renewed there. -/
 theorem stay_keys {tc : TypeCells Ty} {val val' : Valuation} {s : Store} {rt : Root → Option Ty} {act : ActId}
     {G : TargetMap} {k : Nat} {a : AState Ty} {b : Body Ty} (keyed : HeadKeyed rb a.holders)
     (own : OnEntry k rb a.holders) (sep : AllSeparate (k + 1) k a.holders)
-    (resolved : ∀ x ∈ a.holders, ∀ l ∈ x.targets, Resolved l) (hc : CapturesCarried tc rb a val val' s act)
+    (resolved : ∀ x ∈ a.holders, ∀ l ∈ x.targets, Joins.Resolved l) (hc : CapturesCarried tc rb a val val' s act)
     (layouts : HeaderLayouts tc b rb a val' s rt act)
     (hs : keysShared tc val s rt b act G a) : keysShared tc val' s rt b act (renew k s act G) a := by
   intro x hx hv

@@ -210,7 +210,7 @@ theorem own_free (reach : R.Reached m) {fn : Nat} {b : Body Ty} (body : R.prog[f
   have eq : x = n := (Root.binding.inj same).2
   subst eq
   obtain ⟨r, sel⟩ := ReferenceNames.selects_some targets
-  rcases names x r ⟨held, ts, root, targets, .inl sel⟩ with ⟨t, ref⟩ | ⟨y, rfl⟩
+  rcases names x r ⟨held, ts, root, targets, .inl sel⟩ with ⟨t, ref⟩ | ⟨y, _, rfl⟩
   · rw [decl] at ref
     cases ref
   · rw [Creation.entry_machine] at user
@@ -306,8 +306,8 @@ theorem bound_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
     have same : ∀ r, ExitFacts.accessible g.act r → m'.store.root? r = u.root? r := fun r reached => by
       rw [set]
       exact Store.root?_setRoot_other _ _ (other r reached)
-    exact Keeps.kept reach wf (.of_same fun n => same _ ⟨rfl, Nat.le_refl _⟩)
-      (fun r named => same r (below g hg r named)) (fun r _ _ => congrFun types r) (keeps g hg)
+    exact Keeps.kept reach wf (.of_same fun n => same _ ⟨rfl, Nat.le_refl _⟩) (.of_all fun x => same (.frozen x) True.intro)
+      (fun r _ named => same r (below g hg r named)) (fun r _ _ => congrFun types r) (keeps g hg)
 
 end Step
 

@@ -774,8 +774,8 @@ theorem rowLastBinding_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (induct : 
       first
       | simp only [ex, Bool.true_or]
       | simp [ex]
-    simp only [heldFits, decl, Held.sel?, selFitsExcept, selectorRootsLive, Held.selectors, List.all_nil,
-      Bool.and_true]
+    have live : selectorRootsLive x.after (.ref ⟨.state o, []⟩) = true := rfl
+    simp only [heldFits, decl, Held.sel?, selFitsExcept, live, Bool.and_true]
     exact fit
   · have eqn : h.name = name := by simpa using root
     subst eqn
@@ -878,7 +878,8 @@ theorem rowLastBinding_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (induct : 
         intro q hq
         rw [write]
         exact get?_setRoot_other _ _ _ (pres.2.1 q hq)
-      exact (heldFits_capture_same same sameKeys).trans (pres.2.2 outside')
+      exact (heldFits_capture_same same sameKeys
+        (.of_all (RowEdit.frozen_root (RowEdit.advance_frozen x.advance)))).trans (pres.2.2 outside')
     rcases wit with ⟨held, stored, inside, ref⟩ | ⟨l, mem, wit⟩
     · have root : x.after.root? (.binding d.f.act h.name) = some (sel.capture base.selectors) := by
         rw [write, Store.root?_setRoot_self]

@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.ReachRoots
+import Whitefoot.OwnProofs.SharedHolders
 import Whitefoot.OwnProofs.StrandLocal
 import Whitefoot.OwnProofs.ExitStacks
 import Whitefoot.OwnProofs.StackOrder
@@ -46,18 +47,57 @@ theorem heldIn_of_rootsOf {held : Held}
       fun q hq => (h es rfl).2 q (by simp [Held.support, RefSupport.places, Held.base, Held.selectors, hq])⟩
 
 /-- A binding whose selection is accessible from its activation and lies in
-held states selects under the roots `Z` names, where `Z` holds of what is both. -/
+held states selects under the roots `Z` names, where `Z` holds of what is both
+and of the frozen values the binding names. -/
 theorem namedIn_of {A : Root → Prop} {store : Store} {act : ActId} {x : String} {objects : List ObjId}
     (hz : ∀ r, r.isFrozen = false → A r → ExitFacts.stateHeld objects r → Z r)
-    (hout : ∀ held ts, store.root? (.binding act x) = some held → held.targets = some ts →
-      ExitFacts.rootsOf ts held.support (·.isFrozen = false))
     (hacc : ∀ held ts, store.root? (.binding act x) = some held → held.targets = some ts →
       ExitFacts.rootsOf ts held.support A)
-    (hheld : ExitFacts.selectionHeld store objects act x) : NamedIn Z store act x := by
+    (hheld : ExitFacts.selectionHeld store objects act x) :
+    NamedIn (fun r => r.isFrozen = false → Z r) store act x := by
   intro held hr
-  exact heldIn_of_rootsOf fun ts ht => rootsOf_and (hacc held ts hr ht)
-    (rootsOf_and (hout held ts hr ht) (hheld held ts hr ht) fun r out held => And.intro out held)
-    fun r reach ok => hz r ok.1 reach ok.2
+  exact heldIn_of_rootsOf fun ts ht => rootsOf_and (hacc held ts hr ht) (hheld held ts hr ht)
+    fun r reach ok out => hz r out reach ok
+
+/-- What a held value names is what its selection and its dependencies are. -/
+theorem heldIn_named {held : Held} (h : ∀ q ∈ held.named, Z q.root) : HeldIn Z held := by
+  cases held with
+  | owned v => exact trivial
+  | ref p ks =>
+    exact ⟨h p (by simp [Held.named, Held.targets]), fun q hq => h q (by simp [Held.named, Held.selectors, hq])⟩
+  | range b es ks =>
+    exact ⟨⟨h b.toPlace (by simp [Held.named, Held.basePlace, Held.base]),
+      fun q hq => h q (by simp [Held.named, Held.targets, hq])⟩,
+      fun q hq => h q (by simp [Held.named, Held.selectors, hq])⟩
+
+theorem named_of_heldIn {held : Held} (h : HeldIn Z held) : ∀ q ∈ held.named, Z q.root := by
+  intro q hq
+  simp only [Held.named, List.mem_append] at hq
+  cases held with
+  | owned v => simp [Held.targets, Held.basePlace, Held.base, Held.selectors] at hq
+  | ref p ks =>
+    rcases hq with (hq | hq) | hq
+    · obtain rfl : q = p := by simpa [Held.targets] using hq
+      exact h.1
+    · simp [Held.basePlace, Held.base] at hq
+    · exact h.2 q hq
+  | range b es ks =>
+    rcases hq with (hq | hq) | hq
+    · exact h.1.2 q (by simpa [Held.targets] using hq)
+    · obtain rfl : q = b.toPlace := by simpa [Held.basePlace, Held.base] using hq
+      exact h.1.1
+    · exact h.2 q hq
+
+/-- Frozen values a binding names join the roots it selects under elsewhere. -/
+theorem namedIn_frozen {W : Root → Prop} {store : Store} {act : ActId} {x : String}
+    (plain : NamedIn (fun r => r.isFrozen = false → Z r) store act x) (sub : ∀ r, Z r → W r)
+    (frozen : ∀ held, store.root? (.binding act x) = some held → ∀ q ∈ held.named, q.root.isFrozen = true →
+      W q.root) : NamedIn W store act x := by
+  intro held root
+  refine heldIn_named fun q hq => ?_
+  cases nf : q.root.isFrozen with
+  | false => exact sub _ (named_of_heldIn (plain held root) q hq nf)
+  | true => exact frozen held root q hq nf
 
 theorem readable_of_accessible {id : StrandId} {holding : List ObjId} {act : ActId}
     (hid : act.1 = id) :
@@ -138,24 +178,59 @@ theorem walkFacts_readable {R : Realized C P Ty} {m : Machine P} (reach : R.Reac
 
 /-! ## One frame -/
 
-/-- What the locations of a frame's valid holders select outside every frozen
-value they select in a store that agrees on `Z`. -/
+/-- A location leads a reference outside every frozen value to the same places
+in a store that agrees on `Z`. -/
 theorem hloc_of_same (hf : WalkFacts Z s) (h : SameOn Z s s') {tc : TypeCells Ty} {val : Valuation}
-    {act : ActId} (hact : ∀ n, Z (.binding act n)) {a : AState Ty}
-    (hholder : ∀ g ∈ a.holders, g.invalid = none → NamedIn Z s act g.name)
-    (hout : ∀ g ∈ a.holders, g.invalid = none → ∀ held ts, s.root? (.binding act g.name) = some held →
-      held.targets = some ts → ExitFacts.rootsOf ts held.support (·.isFrozen = false)) :
-    ∀ g ∈ a.holders, g.invalid = none → ∀ held ts, s.root? (.binding act g.name) = some held →
-      held.targets = some ts → ∀ l ∈ g.targets, locHolds tc val s act l ts held.base = true →
-      locHolds tc val s' act l ts held.base = true := by
-  intro g hg hinv held ts hr ht l _ here
-  have hh := hholder g hg hinv held hr
-  have out := hout g hg hinv held ts hr ht
+    {act : ActId} (hact : ∀ n, Z (.binding act n)) {held : Held} {ts : List Place} {r : Root}
+    (root : s.root? r = some held) (ht : held.targets = some ts) (hh : HeldIn Z held)
+    (outside : held.intoFrozen = false) (l : Loc Ty) (here : locHolds tc val s act l ts held.base = true) :
+    locHolds tc val s' act l ts held.base = true := by
   refine locHolds_local hf h hact l (heldIn_targets hh ht) (heldIn_base hh) (held_ne ht) (fun q hq => ?_) here
-  rcases hq with hq | hq
-  · exact out.1 q hq
-  · obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp hq
-    exact out.2 _ (by simp [Held.support, RefSupport.places, hb])
+  cases held with
+  | owned v => cases ht
+  | ref p ks =>
+    cases ht
+    rcases hq with hq | hq
+    · rw [List.mem_singleton.mp hq]
+      exact outside
+    · cases hq
+  | range b es ks =>
+    cases ht
+    rcases hq with hq | hq
+    · rw [hf.ranges r b _ ks root q hq]
+      exact outside
+    · obtain rfl : b.toPlace = q := Option.some.inj hq
+      exact outside
+
+/-- The roots `Z` names and the frozen values the two stores share. -/
+def AndFrozen (Z : Root → Prop) (s s' : Store) (r : Root) : Prop :=
+  Z r ∨ r.isFrozen = true ∧ s'.root? r = s.root? r
+
+theorem SameOn.andFrozen (h : SameOn Z s s') : SameOn (AndFrozen Z s s') s s' where
+  root r at_ := at_.elim (h.root r) And.right
+  act a n at_ := at_.elim (h.act a n) fun no => (by cases no.1)
+
+theorem WalkFacts.andFrozen (hf : WalkFacts Z s) : WalkFacts (AndFrozen Z s s') s where
+  refs := hf.refs
+  ranges := hf.ranges
+  closed r x at_ root := by
+    have none : r.isFrozen = true → x.targets = none := fun inside => by
+      cases ht : x.targets with
+      | none => rfl
+      | some ts =>
+        obtain ⟨a, n, rfl⟩ := hf.refs r x ts root ht
+        cases inside
+    rcases at_ with z | ⟨inside, _⟩
+    · have old := hf.closed r x z root
+      cases x with
+      | owned v => exact trivial
+      | ref p => exact old.imp_left .inl
+      | range b es => exact old.imp_left .inl
+    · have plain := none inside
+      cases x with
+      | owned v => exact trivial
+      | ref p => cases plain
+      | range b es => cases plain
 
 theorem rootsOf_of_heldIn {held : Held} {ts : List Place} (h : HeldIn Z held) (ht : held.targets = some ts) :
     ExitFacts.rootsOf ts held.support Z := by
@@ -177,20 +252,152 @@ theorem rootsOf_of_heldIn {held : Held} {ts : List Place} (h : HeldIn Z held) (h
       exact h.1.1
     · exact h.2 q hq
 
+/-- What a step from machine `m` to `m'` keeps for the references of the frames
+`frames`: the frozen values they, their arguments and stored handles name
+(`FrozenBindings.FrozenKept`), a location that leads each reference into the
+one it is into, under the valuations `v` (`SharesKept.FrozenLands`), and no
+event of the step binds or ends one of these values [SHARE-1, REF-2]. -/
+structure FrozenStill (R : Realized C P Ty) (v : Frame P → Valuation) (m m' : Machine P) (frames : List (Frame P)) :
+    Prop where
+  kept : ∀ g ∈ frames, FrozenBindings.FrozenKept m.store m'.store g.act
+  lands : ∀ g ∈ frames, SharesKept.FrozenLands R (v g) m.store m'.store g
+  apart : ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Handled m.store) e
+
+/-- Events that two descriptions of a trace add are the same events. -/
+theorem new_events {t t' : History} {new0 new1 new : List Event}
+    (one : t' = (t ++ new0.toArray) ++ new1.toArray) (two : t' = t ++ new.toArray) : new = new0 ++ new1 := by
+  have eq := congrArg Array.toList (two.symm.trans one)
+  simpa using eq
+
 omit [Code C P] in
-/-- A frame whose entry copies and valid holders select under the roots `Z`
-names agrees after a step that leaves these roots as they were, appends events
-none of which names one of them, keeps the stack's root types and gives the
+/-- A valid reference of a frame that agrees with the analysis is live. -/
+theorem live_of_agrees {tc : TypeCells Ty} {val : Valuation} {s : Store} {trace : History}
+    {rt : Root → Option Ty} {b : Body Ty} {act : ActId} {holes releasing : List Place} {a : AState Ty}
+    {waiting : Option (String × Place)}
+    (hag : frameAgrees tc val s trace rt b act holes releasing a waiting = true) {g : Holder Ty}
+    (mem : g ∈ a.holders) (valid : g.invalid = none) {held : Held} (root : s.root? (.binding act g.name) = some held) :
+    selectorRootsLive s held = true := by
+  unfold frameAgrees at hag
+  simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at hag
+  have here := (hag.2 g mem).resolve_left (by simp [valid])
+  rw [root] at here
+  cases ht : held.targets with
+  | none => simp [ht] at here
+  | some ts =>
+    simp only [ht, Bool.and_eq_true] at here
+    have fits := here.2
+    unfold heldFits at fits
+    simp only [Bool.and_eq_true] at fits
+    exact fits.2
+
+/-- A frame whose entry copies and valid holders select, outside frozen values,
+under the roots `Z` names agrees after a step that leaves these roots as they
+were, appends events none of which names one of them, keeps what the frame
+names of frozen values, no event of the step at one of these, and gives the
 frame a valuation that keeps or carries the old one's. -/
-theorem frameAgreesAt_named {R : Realized C P Ty} {m m' : Machine P} {frames : List (Frame P)}
+theorem frameAgrees_named {tc : TypeCells Ty} {val val' : Valuation} {s s' : Store} {trace trace' : History}
+    {rt : Root → Option Ty} {b : Body Ty} {act : ActId} {holes releasing : List Place} {a : AState Ty}
+    {waiting : Option (String × Place)}
+    (h : SameOn Z s s') (kept : FrozenBindings.FrozenKept s s' act)
+    (lands : ∀ gg ∈ a.holders, gg.invalid = none → ∀ held, s.root? (.binding act gg.name) = some held →
+      held.intoFrozen = true →
+      ∃ l ∈ gg.targets, locHolds tc val s' act l (held.targets.getD []) held.base = true)
+    (apart : ∃ new : List Event, trace' = trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Handled s) e)
+    (nd : (s.roots.map (·.1)).Nodup) (nd' : (s'.roots.map (·.1)).Nodup) (hf : WalkFacts Z s)
+    (hact : ∀ n, Z (.binding act n)) (hrange : rangesWellFormed s' = rangesWellFormed s)
+    (hent : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true →
+      NamedIn (fun r => r.isFrozen = false → Z r) s act (entryName x))
+    (holders : ∀ gg ∈ a.holders, gg.invalid = none →
+      NamedIn (fun r => r.isFrozen = false → Z r) s act gg.name ∧ ∀ held ts,
+      s.root? (.binding act gg.name) = some held → held.targets = some ts →
+      ExitFacts.recorded trace 0 (.binding act gg.name) ts held.support)
+    (hnew : ∃ new0 new1 : List Event, trace' = (trace ++ new0.toArray) ++ new1.toArray ∧
+      (∀ e ∈ new0, EvApart Z e) ∧ ∀ e ∈ new1, EvApart Z e)
+    (hval : val' = val ∨ ∃ rebound, CapturesCarried tc rebound a val val' s' act)
+    (hag : frameAgrees tc val s trace rt b act holes releasing a waiting = true) :
+    frameAgrees tc val' s' trace' rt b act holes releasing a waiting = true := by
+  obtain ⟨handles, arguments⟩ := kept
+  have handled : ∀ gg ∈ a.holders, gg.invalid = none → ∀ held, s.root? (.binding act gg.name) = some held →
+      ∀ q ∈ held.named, q.root.isFrozen = true → Handled s q.root := by
+    intro gg hgg hinv held root q hq inside
+    cases hr : q.root with
+    | frozen o =>
+      obtain ⟨p, at_⟩ := Anchors.object_held (live_of_agrees hag hgg hinv root) hq hr
+      exact ⟨o, p, rfl, at_⟩
+    | _ => rw [hr] at inside; cases inside
+  have hh : SameOn (AndFrozen Z s s') s s' := h.andFrozen
+  have hfw : WalkFacts (AndFrozen Z s s') s := hf.andFrozen
+  have hactw : ∀ n, AndFrozen Z s s' (.binding act n) := fun n => .inl (hact n)
+  have hentw : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true →
+      NamedIn (AndFrozen Z s s') s act (entryName x) := fun x t param row =>
+    namedIn_frozen (hent x t param row) (fun _ => .inl) fun held root q hq inside =>
+      .inr ⟨inside, arguments x held root q hq inside⟩
+  have hholder : ∀ gg ∈ a.holders, gg.invalid = none →
+      NamedIn (AndFrozen Z s s') s act gg.name := fun gg hgg hinv =>
+    namedIn_frozen (holders gg hgg hinv).1 (fun _ => .inl) fun held root q hq inside => by
+      obtain ⟨o, p, eq, at_⟩ := handled gg hgg hinv held root q hq inside
+      exact .inr ⟨inside, by rw [eq]; exact handles p o at_⟩
+  have hloc : ∀ gg ∈ a.holders, gg.invalid = none → ∀ held ts,
+      s.root? (.binding act gg.name) = some held → held.targets = some ts →
+      gg.targets.any (fun l => locHolds tc val s act l ts held.base) = true →
+      gg.targets.any (fun l => locHolds tc val' s' act l ts held.base) = true := by
+    have same : ∀ gg ∈ a.holders, gg.invalid = none → ∀ held ts,
+        s.root? (.binding act gg.name) = some held → held.targets = some ts →
+        gg.targets.any (fun l => locHolds tc val s act l ts held.base) = true →
+        gg.targets.any (fun l => locHolds tc val s' act l ts held.base) = true := by
+      intro gg hgg hinv held ts hr ht hany
+      cases into : held.intoFrozen with
+      | false =>
+        obtain ⟨l, hl, here⟩ := List.any_eq_true.mp hany
+        exact List.any_eq_true.mpr ⟨l, hl, hloc_of_same hfw hh hactw hr ht (hholder gg hgg hinv held hr) into l here⟩
+      | true =>
+        obtain ⟨l, hl, here⟩ := lands gg hgg hinv held hr into
+        rw [ht] at here
+        exact List.any_eq_true.mpr ⟨l, hl, here⟩
+    rcases hval with heq | ⟨_, hcar⟩
+    · rw [heq]
+      exact same
+    · exact hloc_of_carried h hact hcar same
+  have htrace : ∀ gg ∈ a.holders, gg.invalid = none → ∀ held ts,
+      s.root? (.binding act gg.name) = some held → held.targets = some ts →
+      refValid trace (.binding act gg.name) = true →
+        refValid trace' (.binding act gg.name) = true := by
+    intro gg hgg hinv held ts hr ht hv
+    obtain ⟨named, record⟩ := holders gg hgg hinv
+    obtain ⟨i, _, hlast, _⟩ := record held ts hr ht
+    have hroots : ExitFacts.rootsOf ts held.support (fun r => Z r ∨ Handled s r) :=
+      rootsOf_of_heldIn (namedIn_frozen named (fun _ => .inl)
+        (fun held root q hq inside => .inr (handled gg hgg hinv held root q hq inside)) held hr) ht
+    obtain ⟨new0, new1, heq, h0, h1⟩ := hnew
+    obtain ⟨new, heq', clear⟩ := apart
+    have split := new_events heq heq'
+    obtain ⟨hl1, hv1⟩ := valid_extend hroots.1 hroots.2 (.inl (hact gg.name)) new0 hlast hv fun e he =>
+      (h0 e he).or (clear e (by rw [split]; exact List.mem_append_left _ he))
+    obtain ⟨_, hv2⟩ := valid_extend hroots.1 hroots.2 (.inl (hact gg.name)) new1 hl1 hv1 fun e he =>
+      (h1 e he).or (clear e (by rw [split]; exact List.mem_append_right _ he))
+    rw [heq]
+    exact hv2
+  exact frameAgrees_local (val' := val') (trace' := trace') hh handles nd nd' hactw hentw
+    hholder hrange hloc htrace hag
+
+omit [Code C P] in
+/-- A frame whose entry copies and valid holders select, outside frozen values,
+under the roots `Z` names agrees after a step that leaves these roots as they
+were, appends events none of which names one of them, keeps the stack's root
+types and what the frame names of frozen values (`FrozenStill`) and gives the
+frame a valuation that keeps or carries the old one's. -/
+theorem frameAgreesAt_named {R : Realized C P Ty} {m m' : Machine P} {frames all : List (Frame P)}
     {g : Frame P} {holes releasing : List Place}
-    (h : SameOn Z m.store m'.store) (nd : (m.store.roots.map (·.1)).Nodup)
+    (h : SameOn Z m.store m'.store) (still : FrozenStill R (R.val m) m m' all) (mem : g ∈ all)
+    (nd : (m.store.roots.map (·.1)).Nodup)
     (nd' : (m'.store.roots.map (·.1)).Nodup) (hf : WalkFacts Z m.store)
     (hact : ∀ n, Z (.binding g.act n)) (hrt : R.rootTy frames m'.store = R.rootTy frames m.store)
     (hrange : rangesWellFormed m'.store = rangesWellFormed m.store)
     (reads : ExitFacts.atFrame R g fun b a =>
-      (∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true → NamedIn Z m.store g.act (entryName x)) ∧
-        ∀ gg ∈ a.holders, gg.invalid = none → NamedIn Z m.store g.act gg.name ∧ ∀ held ts,
+      (∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true →
+        NamedIn (fun r => r.isFrozen = false → Z r) m.store g.act (entryName x)) ∧
+        ∀ gg ∈ a.holders, gg.invalid = none →
+          NamedIn (fun r => r.isFrozen = false → Z r) m.store g.act gg.name ∧ ∀ held ts,
           m.store.root? (.binding g.act gg.name) = some held → held.targets = some ts →
           ExitFacts.recorded m.trace 0 (.binding g.act gg.name) ts held.support)
     (hnew : ∃ new0 new1 : List Event, m'.trace = (m.trace ++ new0.toArray) ++ new1.toArray ∧
@@ -202,47 +409,21 @@ theorem frameAgreesAt_named {R : Realized C P Ty} {m m' : Machine P} {frames : L
     (ha : R.FrameAgreesAt m frames g holes releasing) : R.FrameAgreesAt m' frames g holes releasing := by
   obtain ⟨fn, j, b, a, hn, hb, hs, hag⟩ := ha
   obtain ⟨hent, holders⟩ := reads fn j b a hn hb hs
-  have hholder : ∀ gg ∈ a.holders, gg.invalid = none → NamedIn Z m.store g.act gg.name :=
-    fun gg hgg hinv => (holders gg hgg hinv).1
-  have hloc : ∀ gg ∈ a.holders, gg.invalid = none → ∀ held ts,
-      m.store.root? (.binding g.act gg.name) = some held → held.targets = some ts →
-      gg.targets.any (fun l => locHolds R.tc (R.val m g) m.store g.act l ts held.base) = true →
-      gg.targets.any (fun l => locHolds R.tc (R.val m' g) m'.store g.act l ts held.base) = true := by
-    have same := hloc_of_same (tc := R.tc) (val := R.val m g) hf h hact hholder fun gg _ _ => out gg.name
-    rcases hval fn j b a hn hb hs with heq | hcar
-    · rw [heq]
-      intro gg hgg hinv held ts hr ht hany
-      obtain ⟨l, hl, here⟩ := List.any_eq_true.mp hany
-      exact List.any_eq_true.mpr ⟨l, hl, same gg hgg hinv held ts hr ht l hl here⟩
-    · exact hloc_of_carried h hact hcar same
-  have htrace : ∀ gg ∈ a.holders, gg.invalid = none → ∀ held ts,
-      m.store.root? (.binding g.act gg.name) = some held → held.targets = some ts →
-      refValid m.trace (.binding g.act gg.name) = true →
-        refValid m'.trace (.binding g.act gg.name) = true := by
-    intro gg hgg hinv held ts hr ht hv
-    obtain ⟨named, record⟩ := holders gg hgg hinv
-    obtain ⟨i, _, hlast, _⟩ := record held ts hr ht
-    have hroots : ExitFacts.rootsOf ts held.support Z := rootsOf_of_heldIn (named held hr) ht
-    obtain ⟨new0, new1, heq, h0, h1⟩ := hnew
-    obtain ⟨hl1, hv1⟩ := valid_extend hroots.1 hroots.2 (hact gg.name) new0 hlast hv h0
-    obtain ⟨_, hv2⟩ := valid_extend hroots.1 hroots.2 (hact gg.name) new1 hl1 hv1 h1
-    rw [heq]
-    exact hv2
-  have key := frameAgrees_local (val' := R.val m' g) (trace' := m'.trace) h nd nd' hact hent
-    hholder hrange hloc htrace hag
   refine ⟨fn, j, b, a, hn, hb, hs, ?_⟩
   rw [hrt]
-  exact key
+  exact frameAgrees_named h (still.kept g mem) (still.lands g mem fn j b a hn hb hs) still.apart nd nd' hf hact hrange
+    hent holders hnew ((hval fn j b a hn hb hs).imp id fun carried => ⟨_, carried⟩) hag
 
 omit [Code C P] in
 /-- The case where what the frame reads is bounded by the roots it can reach
 and the states its strand holds [SHARE-2]. -/
-theorem frameAgreesAt_roots {R : Realized C P Ty} {m m' : Machine P} {frames : List (Frame P)}
+theorem frameAgreesAt_roots {R : Realized C P Ty} {m m' : Machine P} {frames all : List (Frame P)}
     {g : Frame P} {holes releasing : List Place} {holding : List ObjId}
-    (h : SameOn Z m.store m'.store) (nd : (m.store.roots.map (·.1)).Nodup)
+    (h : SameOn Z m.store m'.store) (still : FrozenStill R (R.val m) m m' all) (mem : g ∈ all)
+    (nd : (m.store.roots.map (·.1)).Nodup)
     (nd' : (m'.store.roots.map (·.1)).Nodup) (hf : WalkFacts Z m.store)
     (hact : ∀ n, Z (.binding g.act n)) (hrt : R.rootTy frames m'.store = R.rootTy frames m.store)
-    (hz : ∀ r, ExitFacts.accessible g.act r → ExitFacts.stateHeld holding r → Z r)
+    (hz : ∀ r, r.isFrozen = false → ExitFacts.accessible g.act r → ExitFacts.stateHeld holding r → Z r)
     (hrange : rangesWellFormed m'.store = rangesWellFormed m.store)
     (origins : ExitFacts.atFrame R g fun b a =>
       ExitFacts.parameterRoots m.store g.act b ∧
@@ -255,7 +436,7 @@ theorem frameAgreesAt_roots {R : Realized C P Ty} {m m' : Machine P} {frames : L
       R.val m' g = R.val m g ∨
         CapturesCarried R.tc (reboundAt b j) a (R.val m g) (R.val m' g) m'.store g.act)
     (ha : R.FrameAgreesAt m frames g holes releasing) : R.FrameAgreesAt m' frames g holes releasing := by
-  refine frameAgreesAt_named h nd nd' hf hact hrt hrange (fun fn j b a hn hb hs => ?_) hnew hval ha
+  refine frameAgreesAt_named h still mem nd nd' hf hact hrt hrange (fun fn j b a hn hb hs => ?_) hnew hval ha
   obtain ⟨hpar, hrec⟩ := origins fn j b a hn hb hs
   obtain ⟨hhold, hpass⟩ := hstates fn j b a hn hb hs
   refine ⟨fun x t mem hrow => ?_, fun gg hgg hinv => ?_⟩
@@ -269,9 +450,10 @@ theorem frameAgreesAt_roots {R : Realized C P Ty} {m m' : Machine P} {frames : L
 omit [Code C P] in
 /-- The case where `Z` names the bindings of every frame of the stack, which
 keeps the stack's root types. -/
-theorem frameAgreesAt_local {R : Realized C P Ty} {m m' : Machine P} {frames : List (Frame P)}
+theorem frameAgreesAt_local {R : Realized C P Ty} {m m' : Machine P} {frames all : List (Frame P)}
     {g : Frame P} {holes releasing : List Place} {holding : List ObjId}
-    (h : SameOn Z m.store m'.store) (nd : (m.store.roots.map (·.1)).Nodup)
+    (h : SameOn Z m.store m'.store) (still : FrozenStill R (R.val m) m m' all) (mem : g ∈ all)
+    (nd : (m.store.roots.map (·.1)).Nodup)
     (nd' : (m'.store.roots.map (·.1)).Nodup) (hf : WalkFacts Z m.store)
     (hframes : ∀ g' ∈ frames, ∀ n, Z (.binding g'.act n)) (hg : g ∈ frames)
     (hz : ∀ r, r.isFrozen = false → ExitFacts.accessible g.act r → ExitFacts.stateHeld holding r → Z r)
@@ -287,7 +469,7 @@ theorem frameAgreesAt_local {R : Realized C P Ty} {m m' : Machine P} {frames : L
       R.val m' g = R.val m g ∨
         CapturesCarried R.tc (reboundAt b j) a (R.val m g) (R.val m' g) m'.store g.act)
     (ha : R.FrameAgreesAt m frames g holes releasing) : R.FrameAgreesAt m' frames g holes releasing :=
-  frameAgreesAt_roots h nd nd' hf (hframes g hg)
+  frameAgreesAt_roots h still mem nd nd' hf (hframes g hg)
     (stackRootTy_congr (prog := R.prog) (nodeOf := R.nodeOf) h frames fun g' hg' => .of_all (hframes g' hg'))
     hz hrange origins hstates hnew hval ha
 

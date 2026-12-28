@@ -144,7 +144,7 @@ theorem target_entry (S : CutRow.Standing d pre) {l z : Place} (hole : l ∈ row
     rcases start with typed | ⟨_, word⟩
     · have now : typedAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) t ⟨r, q ++ [i]⟩ = true := by
         rw [rooted]
-        exact (CallFill.typed_root same).symm.trans (types typed)
+        exact types typed
       exact ⟨typed, Option.some.inj ((CallFill.address_of_typed fixed (RowEdit.address_some rfl address) now).symm.trans address)⟩
     · have now : wordTyped d.R.tc d.store (d.R.rootTy d.st.frames d.store) t ⟨r, q ++ [i]⟩ = true := by
         rw [rooted]
@@ -152,7 +152,7 @@ theorem target_entry (S : CutRow.Standing d pre) {l z : Place} (hole : l ∈ row
       exact (RowKept.word_apart fixed now part (ov_covers_refl _)).elim
   obtain ⟨typed, rfl⟩ := typed
   -- the value of a caller it is a part of
-  obtain ⟨m0, keyed, num⟩ := back ⟨m, (RowOperands.get_congr (p := ⟨r, q⟩) same).trans parent, rfl⟩
+  obtain ⟨m0, keyed, num⟩ := back ⟨m, parent, rfl⟩
   have some_ : (RowKept.startTy S.row (⟨r, q ++ [i]⟩ : Place).root).isSome = true := by
     rw [← rooted]
     exact RowEdit.address_some rfl address

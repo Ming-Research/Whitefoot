@@ -242,11 +242,12 @@ theorem ExitOthers.dests_readable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R
 /-- The agreement of the frames of a strand `t` carries to a machine whose
 store agrees with `m`'s at every root `t` reads, whose trace adds events apart
 from those roots, and which gives each frame a valuation that carries the one
-it had. No step need lead there: the statement is of a store and a trace. -/
+it had, where what the frames name of frozen values stays (`FrozenStill`). No step
+need lead there: the statement is of a store and a trace. -/
 theorem ExitOthers.stackAgrees_unread {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
     {v : Machine P → Frame P → Valuation} {m m' : Machine P} {t : StrandId} {other : Strand P}
     {holes releasing : List Place} (states : StateRootsHeld) (reach : R.Reached m) (hend : m.ended = none)
-    (hother : m.strand? t = some other) (single : (m'.store.roots.map (·.1)).Nodup)
+    (hother : m.strand? t = some other) (still : FrozenStill R (v m) m m' other.frames) (single : (m'.store.roots.map (·.1)).Nodup)
     (hSame : SameOn (Readable t other.holding) m.store m'.store)
     (hrangeOld : rangesWellFormed m.store = true)
     (hrange : rangesWellFormed m'.store = rangesWellFormed m.store)
@@ -272,21 +273,23 @@ theorem ExitOthers.stackAgrees_unread {C P Ty : Type} [Code C P] [DecidableEq Ty
     (dests_readable states reach hend hother)
   refine stackAgrees_local (R := { R with val := v }) other.frames ?_ ?_ hP old
   · intro g hg holed rel ha
-    exact frameAgreesAt_local (R := { R with val := v }) (holding := other.holding) hSame wf0.2.1 single hwalk
+    exact frameAgreesAt_local (R := { R with val := v }) (holding := other.holding) hSame
+      ⟨still.kept, still.lands, still.apart⟩ wf0.2.1 single hwalk
       hframes hg (readable_of_accessible (hids g hg)) hrange (origins g hg) (stateF g hg).2 hnew (hval g hg) ha
   · intro g hg above habove hw
     exact waitsHeldAt_local (R := { R with val := v }) hSame (hframes g hg) (hframes above habove) hw
 
 /-- A step keeps the agreement of a strand `t` whose frames it leaves as they
 were, where the store agrees before and after at every root `t` reads, the
-events the step adds are apart from those roots, and the range references stay
-well formed. -/
+events the step adds are apart from those roots, what its frames name of frozen
+values stays, and the range references stay well formed. -/
 theorem ExitOthers.stackAgrees_kept {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
     {m m' : Machine P} {src : StepSource} {t : StrandId} {other other' : Strand P} {holes releasing : List Place}
     (states : StateRootsHeld) (reach : R.Reached m) (hend : m.ended = none)
     (goes : src ≠ .terminate)
     (step : stepAt R.code R.env m src = some m') (hother : m.strand? t = some other)
     (hother' : m'.strand? t = some other') (hfr : other'.frames = other.frames)
+    (still : FrozenStill R (R.val m) m m' other.frames)
     (hSame : SameOn (Readable t other.holding) m.store m'.store)
     (hrangeOld : rangesWellFormed m.store = true)
     (hrange : rangesWellFormed m'.store = rangesWellFormed m.store)
@@ -296,7 +299,7 @@ theorem ExitOthers.stackAgrees_kept {C P Ty : Type} [Code C P] [DecidableEq Ty] 
     (old : R.StackAgrees m holes releasing other.frames) : R.StackAgrees m' holes releasing other.frames := by
   have reach' : Reaches R.code R.env (Machine.start R.code) m' :=
     reach.2.2.1.tail step
-  exact ExitOthers.stackAgrees_unread (R := R) (v := R.val) states reach hend hother
+  exact ExitOthers.stackAgrees_unread (R := R) (v := R.val) states reach hend hother still
     (reachableWellFormed C P R.code R.env m' reach').2.1 hSame hrangeOld hrange hnew
     (val_of_kept (R := R) reach.1 reach.2.2.1 goes step hother hother' hfr) old
 
@@ -306,6 +309,7 @@ theorem ExitOthers.stackAgrees_of_unread {C P Ty : Type} [Code C P] [DecidableEq
     (states : StateRootsHeld) (reach : R.Reached m) (hend : m.ended = none)
     (step : stepBy R.code R.env m s = some m') (hother : m.strand? t = some other)
     (hother' : m'.strand? t = some other') (hfr : other'.frames = other.frames)
+    (still : FrozenStill R (R.val m) m m' other.frames)
     (hSame : SameOn (Readable t other.holding) m.store m'.store)
     (hrangeOld : rangesWellFormed m.store = true)
     (hrange : rangesWellFormed m'.store = rangesWellFormed m.store)
@@ -313,7 +317,25 @@ theorem ExitOthers.stackAgrees_of_unread {C P Ty : Type} [Code C P] [DecidableEq
       (∀ e ∈ new0, EvApart (Readable t other.holding) e) ∧
       ∀ e ∈ new1, EvApart (Readable t other.holding) e)
     (old : R.StackAgrees m holes releasing other.frames) : R.StackAgrees m' holes releasing other.frames :=
-  ExitOthers.stackAgrees_kept (src := .strand s) states reach hend (fun h => nomatch h) step hother hother' hfr hSame
+  ExitOthers.stackAgrees_kept (src := .strand s) states reach hend (fun h => nomatch h) step hother hother' hfr still hSame
     hrangeOld hrange hnew old
+
+namespace SharesKept
+variable {C P Ty : Type} [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P}
+  {g : Frame P}
+
+/-- The store of a reached machine whose strand has a frame holds only range
+references with distinct slots of their base. -/
+theorem ranges_at (live : m.ended = none) (agree : R.AllAgree m) (hs : m.strand? s = some st)
+    (mem : g ∈ st.frames) : rangesWellFormed m.store = true := by
+  have all := agree.2 live s st hs
+  cases stack : st.frames with
+  | nil => rw [stack] at mem; cases mem
+  | cons f rest =>
+    rw [stack] at all
+    obtain ⟨⟨_, _, _, _, _, _, _, held⟩, _⟩ := all
+    exact ExitOthers.rangesWellFormed_of_frameAgrees held
+
+end SharesKept
 
 end Kernel

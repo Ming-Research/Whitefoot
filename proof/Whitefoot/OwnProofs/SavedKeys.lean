@@ -116,7 +116,7 @@ theorem waiting_live {frames : List (Frame P)} : ∀ (rest : List (Frame P)) (ho
       obtain rfl := Option.some.inj root
       unfold heldFits at fits
       split at fits
-      · exact List.all_eq_true.mp (Bool.and_eq_true_iff.mp fits).2 q he
+      · exact Anchors.backed_of (Bool.and_eq_true_iff.mp fits).2 he
       · cases fits
     · exact waiting_live rest _ h below g hg q key
 

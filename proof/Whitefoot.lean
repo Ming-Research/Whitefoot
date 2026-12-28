@@ -819,6 +819,8 @@ import Whitefoot.OwnProofs.FrameSteps
 import Whitefoot.OwnProofs.ExitFrames
 import Whitefoot.OwnProofs.ExitHistory
 import Whitefoot.OwnProofs.StrandLocal
+import Whitefoot.OwnProofs.Anchors
+import Whitefoot.OwnProofs.SharedHolders
 import Whitefoot.OwnProofs.StackLocal
 import Whitefoot.OwnProofs.ExitSeparate
 import Whitefoot.OwnProofs.ExitOthers
@@ -937,6 +939,8 @@ import Whitefoot.OwnProofs.RowControl
 import Whitefoot.OwnProofs.RowStatements
 import Whitefoot.OwnProofs.StartStep
 import Whitefoot.OwnProofs.ShareStep
+import Whitefoot.OwnProofs.QuietSteps
+import Whitefoot.OwnProofs.FrozenFrames
 import Whitefoot.OwnProofs.OtherStrands
 import Whitefoot.OwnProofs.RowStepsAgree
 import Whitefoot.OwnProofs.UpdateTarget

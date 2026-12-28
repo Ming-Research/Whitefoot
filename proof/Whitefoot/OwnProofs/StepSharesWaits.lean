@@ -260,7 +260,7 @@ theorem begin_keys (d : RowDone C P Ty) {n : String} {p : RPlace Ty} {guard : Li
       rw [eq, binder_untyped (d := d.toRowRun) binder] at typed
       cases typed
     have type := rootTy_off_state d.R d.st.frames d.m.store d.store stateless
-    refine ⟨RowKeyEdits.reads_on wf nf here type ?_ reads, fun handle => ⟨?_, RowEdit.get_congr here⟩⟩
+    refine ⟨RowKeyEdits.reads_on wf nf here type ?_ reads, fun handle => ⟨?_, RowOperands.get_congr here⟩⟩
     · cases hr : k.known.root with
       | binding x => rfl
       | constant c => rfl
@@ -273,7 +273,7 @@ theorem begin_keys (d : RowDone C P Ty) {n : String} {p : RPlace Ty} {guard : Li
         · cases start
           exact stateless _ lies
         · cases start
-    · rw [RowEdit.addressTy_congr here type]
+    · rw [RowOperands.addressTy_congr here type]
       exact handle
 
 /-- A row that begins an atomic statement. -/

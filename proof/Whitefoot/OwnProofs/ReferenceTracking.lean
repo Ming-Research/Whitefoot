@@ -261,7 +261,7 @@ theorem call_recorded (named : programPlacesNamed R.tc R.pr R.prog = true) (form
       exact (StateRuns.unbound reach run res ne (StateRuns.fresh_call reach f.origin) hx points).elim
   intro x t decl h sel get hs
   obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp (bound x h sel get hs)
-  rcases ReferenceNames.bound_at names hk with ⟨lt, t', mode, param⟩ | ⟨z, eq⟩
+  rcases ReferenceNames.bound_at names hk with ⟨lt, t', mode, param⟩ | ⟨z, _, eq⟩
   · have ref : h.targets.isSome = true := by
       rw [(RowFormedStep.held_parts hs).1]
       rfl

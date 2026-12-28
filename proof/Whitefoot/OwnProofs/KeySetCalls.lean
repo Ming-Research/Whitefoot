@@ -104,7 +104,8 @@ theorem argument_keyed
     (agree : ∀ r : Root, r.isFrozen = false → rt r = d.R.rootTy d.st.frames s r) {x : Sel}
     (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) s s rt d.f.act [] a = some x)
     {z : Place} (key : z ∈ formedSelectors d.R.tc d.b (d.R.val d.m d.f) s d.f.act a) :
-    Depends d.toRowContext G s (supportsOf (d.captures pre).input a) z := by
+    z.root.isFrozen = true ∨ EntryKey d.m.store d.b d.f.act z ∨
+      ∃ k ∈ supportsOf (d.captures pre).input a, Selects d.toRowContext G s z k := by
   have mem : e ∈ d.node.evs := by rw [events]; simp
   have hp : pre <+: d.node.evs := ⟨_, events.symm⟩
   obtain ⟨ready, parts⟩ := FirstEvent.ref_ready (RowBinding.event_clean (d := d.toRowContext) events) passed
@@ -124,10 +125,11 @@ theorem argument_keyed
     · obtain ⟨g, found, valid⟩ := ready.1 r hh
       have name : g.name = r := by simpa using List.find?_some found
       rcases (boundaries_keyed d.toRowContext shared noBegin pre s prior cut g (List.mem_of_find?_eq_some found) valid
-        held (by rw [name]; exact stored)).1 z hk with frozen | entry | ⟨k, hk, selects⟩
+        held (by rw [name]; exact stored)).cases hk with frozen | entry | ⟨k, hk, selects⟩
       · exact Or.inl frozen
       · exact Or.inr (Or.inl entry)
-      · exact Or.inr (Or.inr ⟨k, FrozenBindings.supports_through hh found hk, selects⟩)
+      · obtain ⟨k', hk', eq⟩ := FrozenBindings.supports_through hh found (P := (· = k)) ⟨k, hk, rfl⟩
+        exact Or.inr (Or.inr ⟨k', hk', eq ▸ selects⟩)
     · exact absurd root (direct x)
   · have good := RowEdit.prefix_good (d := d.toRowRun) hp
     have plain := SelectorIdentities.resolved (RowKeyEdits.prefix_separate d.toRowRun hp)

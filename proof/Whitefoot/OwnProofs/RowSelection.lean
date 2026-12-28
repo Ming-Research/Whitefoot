@@ -319,6 +319,7 @@ theorem fits_kept (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f
       apply RowKept.selector_not_covered tests wr hq
       rw [place]
       exact ov_covers_iff.mpr ⟨root, List.nil_prefix⟩
+    have kept : HandlesKept x.before x.after := .of_all (RowEdit.frozen_root (RowEdit.advance_frozen x.advance))
     have fit := before.fits out
     have places := before.places
     cases hh : w.held with
@@ -327,12 +328,12 @@ theorem fits_kept (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f
       rw [hh] at places fit sameKeys
       have eq : [q] = w.targets := Option.some.inj places
       exact (heldFits_capture_same (sel := .one q) (ks := ks)
-        (fun z hz => same z (by rw [← eq]; exact hz)) sameKeys).trans fit
+        (fun z hz => same z (by rw [← eq]; exact hz)) sameKeys kept).trans fit
     | range base es ks =>
       rw [hh] at places fit sameKeys
       have eq : es = w.targets := Option.some.inj places
       exact (heldFits_capture_same (sel := .elems base es) (ks := ks)
-        (fun z hz => same z (by rw [← eq]; exact hz)) sameKeys).trans fit
+        (fun z hz => same z (by rw [← eq]; exact hz)) sameKeys kept).trans fit
 
 end Kept
 
@@ -468,8 +469,8 @@ theorem frozen_step {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowContext 
       · rcases RowKept.edit_of_advance x.advance with same | ⟨wr, edit, _⟩
         · rw [← same]
           exact fits.2
-        · exact List.all_eq_true.mpr fun q mem =>
-            (edit.head (RowKept.selector_not_covered tests wr mem)).backed (List.all_eq_true.mp fits.2 q mem)
+        · exact RowKept.live_heads (fun q mem => edit.head (RowKept.selector_not_covered tests wr mem))
+            (.of_roots (RowEdit.advance_frozen x.advance)) fits.2
     · cases fits
   have fits' := keptFits _ fits
   refine ⟨⟨root', inside, ref, ?_, trace, ?_, fits'⟩, keptFits⟩

@@ -1841,6 +1841,8 @@ private structure ArgumentAt (d : RowDone C P Ty) (before : Store) (p : RPlace T
   lengths : CallReplay.LengthsHeld d.R.tc (d.R.val d.m d.f) before rt d.f.act p
   fresh : RowEdit.fresh d.context (d.R.val d.m d.f) before before rt d.f.act [] p = some z
   keys : ∀ k ∈ v.selectors, k ∈ formedSelectors d.R.tc d.b (d.R.val d.m d.f) before d.f.act p
+  starts : ∀ name xs, p = ⟨.binding name, .deref :: xs⟩ →
+    before.root? (.binding d.f.act name) = d.store.root? (.binding d.f.act name)
   content : ∀ o T, rt (.frozen o) = some T →
     ∃ w, before.root? (.frozen o) = some (.owned w) ∧ fitsTy d.R.tc T w = true
   placed : z.inFrozen = true → RowEdit.selectionPlaced d.R.tc before rt t z = true
@@ -1865,11 +1867,11 @@ theorem CheckedCall.argumentBefore
   have eval := h.evaluation (d := d) last callee cut i snapshot
     (rt := d.typesIn now (d.captures d.node.evs.dropLast) p) fun _ => d.toRowRun.typesIn_of
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
-  obtain ⟨held, formed, walk, lengths, fresh, keys⟩ := origin.replay (d := d) cut eval law source arg
+  obtain ⟨held, formed, walk, lengths, fresh, keys, starts⟩ := origin.replay (d := d) cut eval law source arg
   have same : now.frozenRoots = before.frozenRoots :=
     eval.first.forward (fun s => s.frozenRoots = before.frozenRoots) rfl
       fun a _ _ prev => (RowEdit.advance_frozen a.advance).trans prev
-  refine ⟨_, z, ⟨fun r nf => ?_, held, formed, walk, lengths, fresh, keys, fun o T top => ?_, fun side => ?_⟩⟩
+  refine ⟨_, z, ⟨fun r nf => ?_, held, formed, walk, lengths, fresh, keys, starts, fun o T top => ?_, fun side => ?_⟩⟩
   · rw [← spanTypes (d := d) (callBeginsNothing (d := d) last callee) eval.first]
     exact d.toRowRun.typesIn_of nf
   · obtain ⟨w, value, fit⟩ := RowDone.contentsAt (d := d) snapshot eval.first.within _ o T top
@@ -2317,33 +2319,70 @@ private theorem CheckedCall.argumentKeysLive
     | call => exact List.mem_filterMap.mpr ⟨_, passed, rfl⟩
     | update => exact List.mem_filterMap.mpr ⟨_, passed, rfl⟩
     | _ => simp [Ev.callee] at callee
-  apply List.all_eq_true.mpr
-  intro q hq
-  have key := found.keys q hq
-  have start : selectorBacked (before.get? q) = true := by
-    rcases List.mem_append.mp key with own | crossed
-    · cases origin with
-      | own _ _ _ _ _ plain | constant _ _ _ _ plain =>
-        rw [direct_selectors plain (fun _ eq => by cases eq)] at own
-        cases own
-      | holder g _ xs hd hg hv _ _ =>
-        obtain ⟨w, sel, live⟩ := backed g (by rw [stEq]; exact hg) hv
-        change q ∈ ((before.root? (.binding d.f.act g.name)).map Held.selectors).getD [] at own
-        rw [sel.root] at own
-        exact List.all_eq_true.mp live q own
-    · obtain ⟨_, ⟨o, get⟩, _⟩ := FrozenBindings.crossed_typed (c := d.context) nd (fun _ _ => rfl) found.fresh crossed
-      rw [get]
-      rfl
   have span := RowDone.callSpan (d := d) last callee cut
-  apply span.forward (fun s => selectorBacked (s.get? q) = true) start
-  intro a lo _ backed
-  by_cases same : a.before = a.after
-  · rw [← same]
-    exact backed
-  rcases RowKept.edit_of_advance a.advance with eq | ⟨writes, edit, _⟩
-  · exact absurd eq same
-  suffices misses : a.access.place.covers q = false from
-    (edit.head (by rw [misses]; exact Bool.false_ne_true)).backed backed
+  suffices misses : ∀ q ∈ v.selectors, ∀ a : RowAccess d.toRowRun, (d.captures d.node.evs.dropLast).accesses ≤
+      (RowEvent.accesses a.prior).length → a.before ≠ a.after → a.access.writes = true →
+        a.access.place.covers q = false by
+    have heads : ∀ q ∈ v.selectors, ∀ P : Option Held → Prop,
+        (∀ x y, RowKept.SameHead x y → P x → P y) → P (before.get? q) → P (d.store.get? q) := by
+      intro q hq P through start
+      apply span.forward (fun s => P (s.get? q)) start
+      intro a lo _ old
+      by_cases same : a.before = a.after
+      · rw [← same]
+        exact old
+      rcases RowKept.edit_of_advance a.advance with eq | ⟨writes, edit, _⟩
+      · exact absurd eq same
+      exact through _ _ (edit.head (by rw [misses q hq a lo same writes]; exact Bool.false_ne_true)) old
+    have frozen : d.store.frozenRoots = before.frozenRoots :=
+      span.forward (fun s => s.frozenRoots = before.frozenRoots) rfl
+        fun a _ _ prev => (RowEdit.advance_frozen a.advance).trans prev
+    refine Anchors.live_iff.mpr ⟨fun q hq => ?_, ?_⟩
+    · refine heads q hq (fun x => selectorBacked x = true) (fun _ _ same old => same.backed old) ?_
+      rcases List.mem_append.mp (found.keys q hq) with own | crossed
+      · cases origin with
+        | own _ _ _ _ _ plain | constant _ _ _ _ plain =>
+          rw [direct_selectors plain (fun _ eq => by cases eq)] at own
+          cases own
+        | holder g _ xs hd hg hv _ _ =>
+          obtain ⟨w, sel, live⟩ := backed g (by rw [stEq]; exact hg) hv
+          change q ∈ ((before.root? (.binding d.f.act g.name)).map Held.selectors).getD [] at own
+          rw [sel.root] at own
+          exact Anchors.backed_of live own
+      · obtain ⟨_, ⟨o, get⟩, _⟩ := FrozenBindings.crossed_typed (c := d.context) nd (fun _ _ => rfl) found.fresh crossed
+        rw [get]
+        rfl
+    · obtain ⟨sel, picked, _⟩ := arg.walk.concrete
+      refine FrozenBindings.formed_anchored (c := d.context)
+        (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d.toRowContext)).2 nd (arg.formed.trans picked) picked
+        arg.keys fun held starts => ?_
+      cases origin with
+      | own _ _ _ _ _ plain =>
+        rcases starts with ⟨r, hr, _⟩ | ⟨_, root, _⟩
+        · obtain ⟨_, eq, _⟩ := RowBinding.holder_shape hr
+          cases eq
+          exact absurd List.mem_cons_self plain
+        · cases root
+      | constant _ _ _ _ plain =>
+        rcases starts with ⟨r, hr, _⟩ | ⟨_, root, _⟩
+        · obtain ⟨_, eq, _⟩ := RowBinding.holder_shape hr
+          cases eq
+        · cases root
+      | holder g _ xs hd hg hv _ _ =>
+        have inherits := fun q hq => FrozenBindings.start_inherited (q := q) starts hq
+        rcases starts with ⟨r, hr, stored⟩ | ⟨_, root, _⟩
+        · obtain ⟨_, eq, _⟩ := RowBinding.holder_shape hr
+          cases eq
+          obtain ⟨w, sel, live⟩ := backed g (by rw [stEq]; exact hg) hv
+          have same : before.root? (.binding d.f.act g.name) = d.store.root? (.binding d.f.act g.name) :=
+            found.starts _ _ rfl
+          obtain rfl : held = w.held := Option.some.inj (stored.symm.trans (same.symm.trans sel.root))
+          refine Anchors.anchored_moved (fun q hq _ o get => ?_) (.of_roots frozen) (Anchors.live_iff.mp live).2
+          exact heads q (by rw [arg.keys]; exact List.mem_append_left _ (inherits q hq))
+            (fun x => x = some (.owned (.handle o))) (fun _ _ same old => same.handle old) get
+        · cases root
+  intro q hq a lo same writes
+  have key := found.keys q hq
   have nf := a.advance.unfrozen (Access.not_read writes)
   rcases KeySetCalls.argument_keyed (d := d) shared noBegin events cut reference
       (KeySetCalls.typed_direct typed.referent) nd found.agree found.fresh key with frozen | entry | ⟨k, dep, selects⟩
@@ -2874,7 +2913,7 @@ theorem RowDone.argumentKeys (d : RowDone C P Ty) {entry resume : P} {bindings :
   obtain ⟨cb, body⟩ := typed_callee (typed_last_event typed d.body d.atNode last) callee
   obtain ⟨⟨fresh, bind⟩, call⟩ := d.checkedCall ctl last callee body
   obtain ⟨_, before, prior, _, cut, good, _⟩ := d.sharedBeforeLast last
-  exact call.passedKeys bind fun i _ p v t actual param typed arg =>
+  exact call.passedKeys bind fun i p v t actual ⟨_, param⟩ typed arg =>
     call.argumentKeysLive (d := d) last callee body cut (backed before prior cut)
       good actual param typed arg
 
@@ -3031,7 +3070,7 @@ theorem RowDone.calledApart (d : RowDone C P Ty) {e : Ev Ty} {fa i : Nat} {cb : 
     | false =>
       obtain ⟨t, ht, right⟩ := located side
       have apart := RowComparison.noProper_at facts (d.grounded · ·) roots left right (tests l hl t ht)
-      exact ⟨apart.1 q hy, apart.2 q hy⟩
+      exact ⟨fun z hz => ov_unfrozen nf (apart.1 q hy z hz), fun z hz => ov_unfrozen nf (apart.2 q hy z hz)⟩
     | true =>
       have sibs := RowComparison.stored_sibs (RowBinding.boundary_ranges cut) now
       have miss : ∀ y : Place, y.root.isFrozen = true → q.covers y = false := fun y frozen =>
@@ -3183,7 +3222,7 @@ private theorem RowDone.callKeysApart (d : RowDone C P Ty) {e : Ev Ty} {fa i : N
     · rw [own]; rfl
     · rw [state]; rfl
   rcases (RowKeySets.boundaries_keyed d.toRowContext shared (RowDone.callNoBegin (d := d) last callee) _ _ _ cut
-      g here valid held before).1 y hy with frozen | entry | ⟨k, hk, _, w, vals, reads⟩
+      g here valid held before).cases hy with frozen | entry | ⟨k, hk, _, w, vals, reads⟩
   · rw [root, nf] at frozen
     cases frozen
   · obtain ⟨outside, rows⟩ := shared.2.2 y entry

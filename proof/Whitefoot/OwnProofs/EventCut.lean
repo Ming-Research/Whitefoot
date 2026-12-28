@@ -563,43 +563,6 @@ theorem binder_isRef {tc : TypeCells Ty} {prog : OwnProgram Ty} (calls : callsTy
     simp [Body.isRef, found]
   · cases typed
 
-/-- The same of a row's body. -/
-theorem binder_ref (d : RowPart C P Ty) {x : String} (atomic : x ∈ d.b.atomicBinders) : d.b.isRef x = true :=
-  binder_isRef d.reached.1.2.2.2.1 d.body atomic
-
-/-- The declared types of the stack's roots are the same in two stores that
-agree but at bindings of the running activation that are no reference
-variables. -/
-theorem types_since {gone : List String} {s u : Store} (plain : ∀ y ∈ gone, d.b.isRef y = false)
-    (same : ∀ R, Off d gone R → u.root? R = s.root? R) :
-    d.R.rootTy d.st.frames u = d.R.rootTy d.st.frames s := by
-  have unique := framesDistinct C P Ty d.R d.m d.strand d.st d.f d.reached d.running
-  funext r
-  cases r <;> try rfl
-  case state o =>
-    unfold Realized.rootTy stackRootTy
-    apply RowOperands.findSome_congr
-    intro g hg
-    cases hb : (d.R.nodeOf g.point).bind (fun (fn, _) => d.R.prog[fn]?) with
-    | none => rfl
-    | some b =>
-      simp only [Option.bind_some]
-      have eq : b.atomicBinders.find? (fun x => u.root? (.binding g.act x) == some (.ref ⟨.state o, []⟩)) =
-          b.atomicBinders.find? (fun x => s.root? (.binding g.act x) == some (.ref ⟨.state o, []⟩)) := by
-        apply RowOperands.find_congr
-        intro x atomic
-        rw [same (.binding g.act x)]
-        intro y mem eq
-        obtain ⟨act, name⟩ := Root.binding.inj eq
-        have frame := unique g hg act
-        subst g
-        have body : b = d.b := by simpa [d.point, d.body] using hb.symm
-        subst b
-        have ref := binder_ref d atomic
-        rw [name, plain y mem] at ref
-        cases ref
-      rw [eq]
-
 omit [Code C P] [DecidableEq Ty] in
 theorem placeAt_congr {tc : TypeCells Ty} {s u : Store} {rt rt' : Root → Option Ty} {v : Ty} {q : Place}
     (root : u.root? q.root = s.root? q.root) (types : rt' q.root = rt q.root)

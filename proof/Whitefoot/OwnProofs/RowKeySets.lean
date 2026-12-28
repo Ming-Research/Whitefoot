@@ -459,8 +459,9 @@ theorem bound_keyed {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior l
             have at' := plainK l hl
             rw [eq] at at'
             exact at'.2.1) nf (fun g gm ok held root inside ref => (keyed g gm ok held root).2 inside ref)
-        refine kept _ (.inl ⟨l, hl, stateK l hl, d.R.val d.m d.f, KeyVals.refl _, (crosses_iff (stateK l hl)).mpr
-          ⟨⟨fun x hx => (pathsK l hl).known x hx, holds⟩, crosses.imp_right ?_⟩⟩)
+        refine kept (SelectsFrozen d G s _ q) (.inl ⟨l, hl, ?_⟩)
+        refine ⟨stateK l hl, d.R.val d.m d.f, KeyVals.refl _, (crosses_iff (stateK l hl)).mpr
+          ⟨⟨fun x hx => (pathsK l hl).known x hx, holds⟩, crosses.imp_right ?_⟩⟩
         rintro ⟨k, p, hk, from_, reads, handle, enters⟩
         refine ⟨k, p, hk, StateLanding.captureSelectors_keys place set (.inl ?_),
           fun n root => stateK l hl n ((Loc.handle_root hk).symm.trans root), reads_iff.mpr reads, handle, enters⟩

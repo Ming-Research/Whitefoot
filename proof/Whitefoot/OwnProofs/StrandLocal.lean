@@ -644,6 +644,21 @@ theorem calm_of_apart {Z : Root → Prop} {e : Event} (he : EvApart Z e) {ts : L
     rw [none, Bool.and_false]
   · rfl
 
+/-- An event apart from two sets of roots is apart from both. -/
+theorem EvApart.or {Y Z : Root → Prop} {e : Event} (one : EvApart Y e) (two : EvApart Z e) :
+    EvApart (fun r => Y r ∨ Z r) e :=
+  ⟨fun q ts b k at_ => at_.elim (one.1 q ts b k) (two.1 q ts b k),
+    fun a k nr at_ => at_.elim (one.2.1 a k nr) (two.2.1 a k nr),
+    fun rs k x hx at_ => at_.elim (one.2.2.1 rs k x hx) (two.2.2.1 rs k x hx),
+    fun o k at_ => at_.elim (one.2.2.2 o k) (two.2.2.2 o k)⟩
+
+theorem EvApart.mono {Y Z : Root → Prop} {e : Event} (apart : EvApart Z e) (sub : ∀ r, Y r → Z r) : EvApart Y e :=
+  ⟨fun q ts b k at_ => apart.1 q ts b k (sub _ at_), fun a k nr at_ => apart.2.1 a k nr (sub _ at_),
+    fun rs k x hx at_ => apart.2.2.1 rs k x hx (sub _ at_), fun o k at_ => apart.2.2.2 o k (sub _ at_)⟩
+
+/-- The frozen values the handles in store `s` name. -/
+def Handled (s : Store) (r : Root) : Prop := ∃ o p, r = .frozen o ∧ HandleIn s p o
+
 /-- Events that no root `Z` names binds or ends keep a reference through
 roots `Z` names valid, and its last binding where it is. -/
 theorem valid_extend {Z : Root → Prop} {r : Root} {ts : List Place} {base : RefSupport}
@@ -704,16 +719,17 @@ theorem heldIn_base {held : Held} (hh : HeldIn Z held) : ∀ q, held.base = some
 
 omit [DecidableEq Ty] in
 theorem heldFits_congr (h : SameOn Z s s') {tc : TypeCells Ty} {holes : List Place} {b : Body Ty}
-    {x : String} {held : Held} (hh : HeldIn Z held) :
+    {x : String} {held : Held} (hh : HeldIn Z held) (handles : HandlesKept s s') :
     heldFits tc s' holes b x held = heldFits tc s holes b x held :=
   heldFits_same
     (fun _ hs q hq => h.get? q.path (selIn_places (hs ▸ selIn_sel? hh) q hq))
-    fun q hq => h.get? q.path (heldIn_selectors hh q hq)
+    (fun q hq => h.get? q.path (heldIn_selectors hh q hq)) handles
 
 /-- The frame invariant of a frame whose reads lie under `Z` carries over to a
-store that agrees on `Z`, given the trace and the valuation answer the same.
-Only the global well-formedness of range references is a premise. -/
-theorem frameAgrees_local (h : SameOn Z s s') (nd : (s.roots.map (·.1)).Nodup)
+store that agrees on `Z` and keeps the frozen values handles name, given the
+trace and the valuation answer the same. Only the global well-formedness of
+range references is a premise. -/
+theorem frameAgrees_local (h : SameOn Z s s') (handles : HandlesKept s s') (nd : (s.roots.map (·.1)).Nodup)
     (nd' : (s'.roots.map (·.1)).Nodup) {tc : TypeCells Ty} {val val' : Valuation}
     {trace trace' : History} {rt : Root → Option Ty} {b : Body Ty} {act : ActId}
     {holes releasing : List Place} {a : AState Ty} {waiting : Option (String × Place)}
@@ -759,7 +775,7 @@ theorem frameAgrees_local (h : SameOn Z s s') (nd : (s.roots.map (·.1)).Nodup)
             have hq := heldIn_targets hh ht
             refine ⟨⟨⟨hloc g hg hv held ts hr ht hl, fun q hq' => ?_⟩, htrace g hg hv held ts hr ht hrv⟩, ?_⟩
             · exact (h.placeExists (r := q.root) q.path (hq q hq')).trans (hp q hq')
-            · rw [heldFits_congr h hh]; exact hfit
+            · rw [heldFits_congr h hh handles]; exact hfit
 
 /-! ## Frames that wait on a call, and the declared types of roots -/
 
@@ -1489,16 +1505,14 @@ theorem hloc_of_carried (h : SameOn Z s s') {tc : TypeCells Ty} {val val' : Valu
     {act : ActId} (hact : ∀ n, Z (.binding act n)) {rebound : List String} {a : AState Ty}
     (hcarry : CapturesCarried tc rebound a val val' s' act)
     (hloc : ∀ g ∈ a.holders, g.invalid = none → ∀ held ts, s.root? (.binding act g.name) = some held →
-      held.targets = some ts → ∀ l ∈ g.targets, locHolds tc val s act l ts held.base = true →
-      locHolds tc val s' act l ts held.base = true) :
+      held.targets = some ts → g.targets.any (fun l => locHolds tc val s act l ts held.base) = true →
+      g.targets.any (fun l => locHolds tc val s' act l ts held.base) = true) :
     ∀ g ∈ a.holders, g.invalid = none → ∀ held ts,
       s.root? (.binding act g.name) = some held → held.targets = some ts →
       g.targets.any (fun l => locHolds tc val s act l ts held.base) = true →
       g.targets.any (fun l => locHolds tc val' s' act l ts held.base) = true := by
   intro g hg hinv held ts hr ht hany
-  obtain ⟨l0, hl0, hl0'⟩ := List.any_eq_true.mp hany
-  have hl1 : locHolds tc val s' act l0 ts held.base = true :=
-    hloc g hg hinv held ts hr ht l0 hl0 hl0'
+  obtain ⟨l0, hl0, hl1⟩ := List.any_eq_true.mp (hloc g hg hinv held ts hr ht hany)
   by_cases hrb : g.name ∈ rebound
   · have hsel : holderSelected tc val s' act g = true := by
       unfold holderSelected

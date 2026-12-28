@@ -123,7 +123,8 @@ def strandRealizedB (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat
     (m : Machine P) (st : Strand P) : Bool :=
   strandStatesB c tc prog nodeOf m st &&
     match st.pending, st.mode, st.frames with
-    | [], .run, f :: _ => frameRealizedB c tc prog pr nodeOf v ins m st f && frameFactsB c tc prog pr nodeOf ins m st f
+    | [], .run, f :: _ => frameRealizedB c tc prog pr nodeOf v ins m st f &&
+        (frameFactsB c tc prog pr nodeOf ins m st f && rowHandlesHeld c m st f)
     | _, _, _ => true
 
 /-- Whether every frame of `m` that runs a row (`RunningFrame`) realizes its
@@ -268,7 +269,8 @@ theorem frameFactsB_spec {ins : Nat → Body Ty → List (Option (AState Ty))}
 theorem realizedAt_strand {ins : Nat → Body Ty → List (Option (AState Ty))} {env : Env} {m : Machine P}
     {s : StrandId} {st : Strand P} {f : Frame P} (h : realizedAt c tc prog pr nodeOf v ins m = true)
     (hrun : RunningFrame c env m s st f) :
-    frameRealizedB c tc prog pr nodeOf v ins m st f = true ∧ frameFactsB c tc prog pr nodeOf ins m st f = true := by
+    frameRealizedB c tc prog pr nodeOf v ins m st f = true ∧ frameFactsB c tc prog pr nodeOf ins m st f = true ∧
+      rowHandlesHeld c m st f = true := by
   obtain ⟨_, hend, hst, hpend, hmode, rest, hframes⟩ := hrun
   have hf : m.strands.find? (·.id == s) = some st := hst
   have hmem : st ∈ m.strands := List.mem_of_find?_eq_some hf
@@ -277,7 +279,7 @@ theorem realizedAt_strand {ins : Nat → Body Ty → List (Option (AState Ty))} 
   have hall := (Bool.or_eq_true_iff.mp h).resolve_left (by decide)
   have hs := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp hall).2 st hmem)).2
   rw [hpend, hmode, hframes] at hs
-  exact Bool.and_eq_true_iff.mp hs
+  exact ⟨(Bool.and_eq_true_iff.mp hs).1, Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hs).2⟩
 
 /-- A machine that passes `realizedAt` realizes the node of each of its
 running frames. -/
@@ -733,7 +735,7 @@ theorem machineFacts_of_walk {node : Machine P → Bool} {leaf : Created Ty → 
           (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true := by
     intro s st f fn j run point
     have here := walk_live_node hw hfree (reaches_unordered reach) run.2.1
-    exact frameFactsB_spec hins point (realizedAt_strand (hnode m here).2.2 run).2
+    exact frameFactsB_spec hins point (realizedAt_strand (hnode m here).2.2 run).2.1
   have states : m.ended = none → ∀ st ∈ m.strands, strandStatesB c tc prog nodeOf m st = true := by
     intro live st mem
     have checked := (hnode m (walk_live_node hw hfree (reaches_unordered reach) live)).2.2
@@ -747,7 +749,8 @@ theorem machineFacts_of_walk {node : Machine P → Bool} {leaf : Created Ty → 
       fun s st f fn j run point => (rows s st f fn j run point).2,
       fun live st mem => (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (states live st mem)).1).2⟩,
     fun live st mem f after o beginAt => ⟨?_, fun t ht => begin_typed_of_walk hw hfree hok reach live ht mem beginAt⟩⟩,
-    frozen_of_walk hw hfree fit reach, fun live => ?_⟩
+    frozen_of_walk hw hfree fit reach, fun live => ?_, fun s st f run =>
+      (realizedAt_strand (hnode m (walk_live_node hw hfree (reaches_unordered reach) run.2.1)).2.2 run).2.2⟩
   rotate_left
   · have checked := (hnode m (walk_live_node hw hfree (reaches_unordered reach) live)).2.2
     unfold realizedAt at checked

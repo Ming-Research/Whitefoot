@@ -1062,7 +1062,7 @@ theorem captured_held (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev 
   have of {held : Held} (known : KeySetsHeld d s held) {z : Place} (hz : z ∈ held.selectors) :
       selectorBacked (s.get? z) = true ∧
         ∀ y t, d.b.decl? y = some (t, .ref) → z.root ≠ .binding d.f.act y :=
-    ⟨List.all_eq_true.mp known.1 z hz, known.2 z hz⟩
+    ⟨Anchors.backed_of known.1 hz, known.2 z hz⟩
   have through {p' : RPlace Ty} (nd' : .deref ∉ (writtenSteps d.context p').2)
       (valid : ∀ r, holderOf d.context p' = some r →
         ∃ g, (d.captures pre).input.holders.find? (·.name == r) = some g ∧ g.invalid = none)
@@ -1115,6 +1115,224 @@ theorem captured_held (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev 
     rw [eq, d.typesIn_of rfl] at hT
     rw [own_of_typed d hT] at decl
     cases decl
+
+/-- Each place a formation selects in a frozen value is reached from a handle
+its record names: the one the place crosses, or one the reference it starts
+from stands on [SHARE-1]. -/
+theorem place_anchored (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
+    {name : String} {p : RPlace Ty} {sel : Sel} (cut : d.boundary pre s prior)
+    (entryKeys : EntryKeySetsHeld d s) (selected : BoundarySelected d pre s prior)
+    (source : name ∈ d.node.evs.flatMap Ev.boundRefs)
+    (valid : ∀ r, holderOf d.context p = some r →
+      ∃ g, (d.captures pre).input.holders.find? (·.name == r) = some g ∧ g.invalid = none)
+    (param : ∀ z, p.root = .refParam z → ∃ x ∈ d.b.params, x.1 = z)
+    (resolved : resolveFormation d.context (d.R.val d.m d.f) s d.f.act (d.captures pre).refs p = some sel)
+    (nd : .deref ∉ (writtenSteps d.context p).2) {w : Place}
+    (hw : w ∈ sel.places ∨ sel.base?.map RunBase.toPlace = some w) (inside : w.root.isFrozen = true) :
+    ∃ q, (q ∈ pathSelectors s d.f.act (fun r => ((d.captures pre).rev.find? (·.name == r)).map (·.selectors)) p ∨
+        q ∈ crossedHandle d.R.tc d.b (d.R.val d.m d.f) s s d.f.act (d.captures pre).refs p) ∧
+      q.root.isFrozen = false ∧ (∃ o, s.get? q = some (.owned (.handle o))) ∧ EnteredFrom s q w := by
+  have wf := RowBinding.boundary_ranges cut
+  -- the start's record, where a reference variable is the start
+  have holds : ∀ r, holderOf d.context p = some r → ∃ held z, s.root? (.binding d.f.act r) = some held ∧
+      held.sel? = some z ∧ KeySetsHeld d s held ∧
+      (∀ y, (d.captures pre).refs.lookup r = some y → y = some z) ∧
+      ∀ q ∈ held.selectors,
+        q ∈ pathSelectors s d.f.act (fun r => ((d.captures pre).rev.find? (·.name == r)).map (·.selectors)) p := by
+    intro r hr
+    obtain ⟨g, found, ok⟩ := valid r hr
+    have named : g.name = r := by simpa using List.find?_some found
+    obtain ⟨v, chosen, known, _⟩ := selected g (List.mem_of_find?_eq_some found) ok
+    have root := chosen.root
+    rw [named] at root
+    obtain ⟨z, hz⟩ := held_selection chosen.places
+    have look := RowBinding.bound_lookup cut (name := r) (sel := z) (by rw [root]; exact hz)
+    rw [d.toRowRun.written_lookup cut source] at look
+    refine ⟨v.held, z, root, hz, known, ?_, fun q hq => ?_⟩
+    · intro y e
+      rcases look with none | some
+      · rw [none] at e
+        cases e
+      · exact Option.some.inj (e.symm.trans some)
+    · obtain ⟨steps, rfl, _⟩ := RowBinding.holder_shape hr
+      show q ∈ (match ((d.captures pre).rev.find? (·.name == r)).map (·.selectors) with
+        | some keys => keys
+        | none => ((s.root? (.binding d.f.act r)).map Held.selectors).getD [])
+      cases newest : (d.captures pre).rev.find? (·.name == r) with
+      | none =>
+        rw [root]
+        exact hq
+      | some b =>
+        rw [captured_selectors d _ pre rfl cut newest root chosen.places] at hq
+        exact hq
+  have starts : ∀ z, RowOperands.startSel d.context s d.f.act (d.captures pre).refs p = some z →
+      SibsO (some z) ∧ (z.inFrozen = true → ∃ held, (∃ r, s.root? r = some held) ∧ held.sel? = some z ∧
+        KeySetsHeld d s held ∧ ∀ q ∈ held.selectors, q ∈ pathSelectors s d.f.act
+          (fun r => ((d.captures pre).rev.find? (·.name == r)).map (·.selectors)) p) := by
+    intro z start
+    unfold RowOperands.startSel at start
+    cases hh : holderOf d.context p with
+    | some r =>
+      obtain ⟨held, x, root, hx, known, look, sub⟩ := holds r hh
+      obtain rfl : x = z := by
+        rw [hh] at start
+        dsimp only at start
+        cases e : (d.captures pre).refs.lookup r with
+        | none =>
+          rw [e, root] at start
+          exact Option.some.inj (hx.symm.trans start)
+        | some y =>
+          rw [e] at start
+          exact Option.some.inj ((look y e).symm.trans start)
+      have eq : held = x.capture held.selectors := by
+        cases held <;> simp [Held.sel?] at hx <;> subst hx <;> rfl
+      exact ⟨RowBinding.stored_sibs wf (by rw [← eq]; exact root), fun _ => ⟨held, ⟨_, root⟩, hx, known, sub⟩⟩
+    | none =>
+      rw [hh] at start
+      dsimp only at start
+      refine ⟨start ▸ (ov_root_sibs (act := d.f.act) wf p.root).1, fun frozen => ?_⟩
+      cases hr : p.root with
+      | refParam n =>
+        rw [hr] at start
+        obtain ⟨x, hx, rfl⟩ := param n hr
+        cases stored : s.root? (.binding d.f.act (entryName x.1)) with
+        | none => simp [rootSel, stored] at start
+        | some held =>
+          refine ⟨held, ⟨_, stored⟩, ?_, entryKeys x hx held stored, fun q hq => ?_⟩
+          · cases held <;> simpa [rootSel, stored, Held.sel?] using start
+          · unfold pathSelectors
+            rw [hr]
+            simp only [stored, Option.map_some, Option.getD_some]
+            exact hq
+      | binding n =>
+        rw [hr] at start
+        cases (show some (Sel.one (Place.binding d.f.act n)) = some z from start)
+        cases frozen
+      | constant n =>
+        rw [hr] at start
+        cases (show some (Sel.one ⟨.constant n, []⟩) = some z from start)
+        cases frozen
+      | state n =>
+        rw [hr] at start
+        simp only [rootSel] at start
+        split at start
+        · cases start
+          cases frozen
+        · cases start
+  rcases FrozenBindings.formed_reached (c := d.context) nd (fun z start => (starts z start).1) resolved hw
+    inside with ⟨q, cross, rest⟩ | ⟨z, start, frozen, below⟩
+  · exact ⟨q, .inr cross, rest⟩
+  · obtain ⟨held, ⟨_, stored⟩, hz, known, sub⟩ := (starts z start).2 frozen
+    obtain ⟨q, hq, rest⟩ := FrozenBindings.anchored_reaches wf (Anchors.live_iff.mp known.1).2 hz stored frozen below
+    exact ⟨q, .inl (sub q hq), rest⟩
+
+/-- The record of a formation names a handle for each frozen value it names a
+place of. -/
+theorem captured_anchored (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
+    {prior : List RowEvent} {name : String} {p : RPlace Ty} {sel : Sel} {reads : List (Nat × Place)}
+    (split : d.node.evs = pre ++ e :: post) (cut : d.boundary pre s prior) (entryKeys : EntryKeySetsHeld d s)
+    (selected : BoundarySelected d pre s prior) (bound : name ∈ e.boundRefs)
+    (place : e.formedPlace d.context name = some p)
+    (capture : captureSelection d.context (d.R.val d.m d.f) d.f.act (d.captures pre) (some s) e name =
+      some (s, sel, reads)) {held : Held} (hs : held.sel? = some sel)
+    (keys : held.selectors = captureSelectors d.context (d.R.val d.m d.f) d.f.act (d.captures pre) (some s) e name) :
+    held.anchored s = true := by
+  have clean := RowBinding.event_clean (d := d) split
+  have he : e ∈ d.node.evs := by simp [split]
+  have source : name ∈ d.node.evs.flatMap Ev.boundRefs := List.mem_flatMap.mpr ⟨e, he, bound⟩
+  obtain ⟨p', sel', _, place', capture', _, _, _, fresh, _⟩ :=
+    ((rowPrefixBindings C P Ty d).2 pre s prior cut).2 e post split name bound
+  obtain rfl : p = p' := Option.some.inj (place.symm.trans place')
+  obtain rfl : sel = sel' := congrArg (fun y : Store × Sel × List (Nat × Place) => y.2.1)
+    (Option.some.inj (capture.symm.trans capture'))
+  obtain ⟨_, p'', place'', resolved⟩ := StateLanding.captureSelection_parts capture'
+  obtain rfl : p = p'' := Option.some.inj (place.symm.trans place'')
+  have main {w : Place} := place_anchored d cut entryKeys selected source
+    (fun r hr => StateLanding.formation_valid clean place hr) (fun z root => by
+      obtain ⟨p0, slot, same⟩ := OuterEntry.formed_root d he bound place
+      exact slot_param slot (same.trans root)) resolved (RowBinding.fresh_suffix fresh) (w := w)
+  refine Anchors.anchored_iff.mpr fun z hz inside => ?_
+  rcases List.mem_append.mp hz with named | sel'
+  · have hw : z ∈ sel.places ∨ sel.base?.map RunBase.toPlace = some z := by
+      rcases List.mem_append.mp named with target | base
+      · exact .inl (by rw [(held_parts hs).1] at target; exact target)
+      · refine .inr ?_
+        cases held <;> simp [Held.sel?] at hs <;> subst hs
+        · cases base
+        · exact congrArg some (List.mem_singleton.mp base).symm
+    obtain ⟨q, from_, rest⟩ := main hw inside
+    exact ⟨q, by rw [keys]; exact StateLanding.captureSelectors_supports place capture from_, rest⟩
+  · -- a selector in a frozen value is the reference's own key set or one its start stands on
+    rw [keys] at sel'
+    have through {p1 : RPlace Ty} (nd1 : .deref ∉ (writtenSteps d.context p1).2)
+        (valid : ∀ r, holderOf d.context p1 = some r →
+          ∃ g, (d.captures pre).input.holders.find? (·.name == r) = some g ∧ g.invalid = none)
+        (param : ∀ z, p1.root = .refParam z → ∃ x ∈ d.b.params, x.1 = z)
+        (inh : z ∈ pathSelectors s d.f.act
+          (fun r => ((d.captures pre).rev.find? (·.name == r)).map (·.selectors)) p1) :
+        ∃ q ∈ pathSelectors s d.f.act
+            (fun r => ((d.captures pre).rev.find? (·.name == r)).map (·.selectors)) p1,
+          q.root.isFrozen = false ∧ (∃ o, s.get? q = some (.owned (.handle o))) ∧ EnteredFrom s q z := by
+      have of {held : Held} (known : KeySetsHeld d s held) (mem : z ∈ held.selectors) :=
+        Anchors.anchored_iff.mp (Anchors.live_iff.mp known.1).2 z (List.mem_append_right _ mem) inside
+      cases hh : holderOf d.context p1 with
+      | some r =>
+        obtain ⟨steps, rfl, _⟩ := RowBinding.holder_shape hh
+        obtain ⟨g, found, ok⟩ := valid r hh
+        have named : g.name = r := by simpa using List.find?_some found
+        obtain ⟨v, chosen, known, _⟩ := selected g (List.mem_of_find?_eq_some found) ok
+        have root := chosen.root
+        rw [named] at root
+        have same : pathSelectors s d.f.act
+            (fun r => ((d.captures pre).rev.find? (·.name == r)).map (·.selectors))
+            (⟨.binding r, .deref :: steps⟩ : RPlace Ty) = v.held.selectors := by
+          show (match ((d.captures pre).rev.find? (·.name == r)).map (·.selectors) with
+            | some keys => keys
+            | none => ((s.root? (.binding d.f.act r)).map Held.selectors).getD []) = _
+          cases newest : (d.captures pre).rev.find? (·.name == r) with
+          | none => rw [root]; rfl
+          | some b => exact (captured_selectors d _ pre rfl cut newest root chosen.places).symm
+        rw [same] at inh ⊢
+        exact of known inh
+      | none =>
+        rcases StateLanding.pathSel_cases nd1 inh with ⟨r, hr, _⟩ | ⟨n, from_, held, root, mem⟩
+        · rw [hh] at hr
+          cases hr
+        · obtain ⟨x, hx, rfl⟩ := param n from_
+          have same : pathSelectors s d.f.act
+              (fun r => ((d.captures pre).rev.find? (·.name == r)).map (·.selectors)) p1 = held.selectors := by
+            unfold pathSelectors
+            rw [from_]
+            simp only [root, Option.map_some, Option.getD_some]
+          rw [same]
+          exact of (entryKeys x hx held root) mem
+    have noCross {p1 : RPlace Ty} (cross : z ∈ crossedHandle d.context.tc d.context.body (d.R.val d.m d.f) s s
+        d.f.act (d.captures pre).refs p1) : False := by
+      rw [FrozenBindings.crossed_outside cross] at inside
+      cases inside
+    rcases StateLanding.captureSelectors_cases place sel' with (inh | cross) |
+      ⟨y, m, ks, i, set0, rfl, set, below⟩
+    · obtain ⟨q, from_, rest⟩ := through (RowBinding.fresh_suffix fresh)
+        (fun r hr => StateLanding.formation_valid clean place hr) (fun z root => by
+          obtain ⟨p0, slot, same⟩ := OuterEntry.formed_root d he bound place
+          exact slot_param slot (same.trans root)) inh
+      exact ⟨q, by rw [keys]; exact StateLanding.captureSelectors_supports place capture (.inl from_), rest⟩
+    · exact (noCross cross).elim
+    · obtain ⟨_, _, _, freshK, _⟩ := d.toRowRun.keys_checked split cut set
+      obtain ⟨q, from_, rest⟩ : ∃ q, (q ∈ pathSelectors s d.f.act
+            (fun r => ((d.captures pre).rev.find? (·.name == r)).map (·.selectors)) ks ∨
+          q ∈ crossedHandle d.R.tc d.b (d.R.val d.m d.f) s s d.f.act (d.captures pre).refs ks) ∧
+          q.root.isFrozen = false ∧ (∃ o, s.get? q = some (.owned (.handle o))) ∧ EnteredFrom s q z := by
+        rcases below with (inh | cross) | rfl
+        · obtain ⟨q, from_, rest⟩ := through (RowBinding.fresh_suffix freshK)
+            (fun r hr => StateLanding.entries_valid clean hr) (fun z root => keys_param split root) inh
+          exact ⟨q, .inl from_, rest⟩
+        · exact (noCross cross).elim
+        · exact place_anchored d cut entryKeys selected source
+            (fun r hr => StateLanding.entries_valid clean hr) (fun z root => keys_param split root) set
+            (RowBinding.fresh_suffix freshK)
+            (.inl (List.mem_singleton_self _)) inside
+      exact ⟨q, by rw [keys]; exact StateLanding.captureSelectors_keys place set (.inl from_), rest⟩
 
 /-- What a formation selects in a frozen object's value exists and fits the
 type it is selected at: the value has the type its object was created at. -/
@@ -1313,8 +1531,23 @@ theorem formed_present (d : RowContext C P Ty)
     exact backed
   have acts : x.before.acts = s'.acts :=
     (acts_before d.toRowRun x).trans (acts_boundary d.toRowRun cut).symm
+  have live : selectorRootsLive x.before held = true := by
+    have ⟨_, path0, _⟩ := cut.2.2
+    refine Anchors.live_kept (s := s') (fun q hq => ?_)
+      (.of_roots ((RowEdit.prefix_frozen x.path).trans (RowEdit.prefix_frozen path0).symm))
+      (Anchors.live_iff.mpr ⟨fun q hq => ?_, captured_anchored d split cut entryKeys selected bound place capture hs
+        keys⟩)
+    · obtain ⟨_, apart⟩ := captured_held d split cut entryKeys selected bound place capture
+        (RowBinding.fresh_suffix fresh) (by rw [← keys]; exact hq)
+      have root := kept q.root fun n hn => by
+        obtain ⟨tn, decl⟩ := RowBinding.binding_declared (d := d.toRowRun) he hn
+        exact apart n tn decl
+      unfold Store.get?
+      rw [root]
+    · exact (captured_held d split cut entryKeys selected bound place capture
+        (RowBinding.fresh_suffix fresh) (by rw [← keys]; exact hq)).1
   refine ⟨F.noBegin, ?_, fun q hq => (sets q hq).2.1,
-    ⟨List.all_eq_true.mpr fun q hq => (sets q hq).1, fun q hq => (sets q hq).2.2⟩, fun outs => ?_, fun into => ?_⟩
+    ⟨live, fun q hq => (sets q hq).2.2⟩, fun outs => ?_, fun into => ?_⟩
   · rw [tsEq, List.all_eq_true]
     intro q hq
     rw [exists_same acts (under q hq)]
@@ -1322,13 +1555,13 @@ theorem formed_present (d : RowContext C P Ty)
   · rw [tsEq, List.all_eq_true] at outs
     unfold heldFits
     simp only [decl, hs, Bool.and_eq_true]
-    refine ⟨?_, List.all_eq_true.mpr fun q hq => (sets q hq).1⟩
+    refine ⟨?_, live⟩
     refine selFits_iff.mpr ⟨v, hv, fun q hq => ?_⟩
     rw [holdsFitExcept_same (under q hq q.path)]
     exact (good q hq).2.1 (outs q hq)
   · unfold heldFits
     simp only [decl, hs, Bool.and_eq_true]
-    refine ⟨?_, List.all_eq_true.mpr fun q hq => (sets q hq).1⟩
+    refine ⟨?_, live⟩
     refine selFits_iff.mpr ⟨v, hv, fun q hq => ?_⟩
     rw [holdsFitExcept_same (under q hq q.path)]
     obtain ⟨y, eq, inside⟩ := RowBinding.frozen_start into

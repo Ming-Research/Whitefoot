@@ -184,7 +184,8 @@ theorem frozen_places {r : Root} {v : Held} (wf : rangesWellFormed s = true) (ro
     exact inside
   | range c es ks =>
     refine ⟨fun q hq => ?_, fun q hq => ?_⟩
-    · rw [StrandLocal.range_roots wf root q hq]
+    · obtain ⟨n, at_⟩ := (Kernel.ov_root_range wf root).1 q hq
+      rw [at_]
       exact inside
     · obtain rfl := Option.some.inj hq
       exact inside
@@ -449,10 +450,12 @@ theorem agrees (old : frameAgrees tc val s tr rt b act L [] a = true) :
     have fits' : selFitsExcept tc t L' u v'.sel? = true :=
       h.sel_fits root typedZ (fun q hq => (keptTargets q (by simpa [targets] using hq)).1)
         both.1
-    have live : selectorRootsLive t v' = true := List.all_eq_true.mpr fun y hy =>
-      h.chain.sameHead (h.keys z mem valid _ root y hy) (ov_covers_below y _) below_lt
-        (Q := fun x => selectorBacked x = true) (fun same old => same.backed_eq.trans old)
-        (List.all_eq_true.mp both.2 y hy)
+    have live : selectorRootsLive t v' = true := Anchors.live_moved
+      (fun y hy => h.chain.sameHead (h.keys z mem valid _ root y hy) (ov_covers_below y _) below_lt
+        (Q := fun x => selectorBacked x = true) fun same old => same.backed_eq.trans old)
+      (fun y hy _ o => h.chain.sameHead (h.keys z mem valid _ root y hy) (ov_covers_below y _) below_lt
+        (Q := fun x => x = some (.owned (.handle o))) fun same old => same.handle old)
+      (.of_roots (KeySets.chain_frozen h.chain)) both.2
     simp only [Option.isSome_none, Bool.false_or, now, targets, Bool.and_eq_true]
     refine ⟨⟨⟨List.any_eq_true.mpr ⟨l, hl, holds⟩, ?_⟩, h.valid z mem valid ref⟩, ?_⟩
     · exact List.all_eq_true.mpr fun q hq =>

@@ -317,7 +317,7 @@ theorem renewed_handle (h : KeyLoc k l) {m : Loc Ty} (hm : l.handlePart = some m
         rw [atKey_machine (handle_machine _), atKey_machine (handle_machine _)]
       · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp hm
         cases e
-        exact renewed h a i ss c rfl
+        exact renewed h _ _ _ _ rfl
 
 omit [DecidableEq Ty] in
 /-- The same of the handle part of a target's location on entry to a node. -/
@@ -338,11 +338,11 @@ theorem renewed_target {rb : List String} {name : String} (own : OwnAt k rb name
         rw [atKey_machine (handle_machine _), atKey_machine (handle_machine _)]
       · obtain ⟨_, cut, e⟩ := Option.map_eq_some_iff.mp hm
         cases e
-        have away : i.1 ≠ k := by
+        have away : t.1 ≠ k := by
           intro e
           rw [(own.2.1 e).2] at cut
           cases cut
-        cases name : machineName i.2 with
+        cases name : machineName t.2 with
         | true => rw [atKey_machine name, atKey_machine name]
         | false =>
           rw [atKey_other name, atKey_other name]
@@ -354,7 +354,7 @@ theorem renewed_target {rb : List String} {name : String} (own : OwnAt k rb name
 (`FrozenAt`, `Loc.selectsFrozenKey`), under valuation `v` and map `G`. -/
 def Crosses (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (b : Body Ty) (act : ActId) (held : Held)
     (v : Valuation) (G : TargetMap) (l : Loc Ty) : Prop :=
-  (Resolved l ∧ locHolds tc v s act l (held.targets.getD []) held.base = true) ∧ l.crossesTo tc v s rt b act G held
+  (Joins.Resolved l ∧ locHolds tc v s act l (held.targets.getD []) held.base = true) ∧ l.crossesTo tc v s rt b act G held
 
 /-- A frozen key set's location is one that selects the key set as a reference
 to it would be, through a handle among `hs`. -/
@@ -611,10 +611,10 @@ theorem holder_kept {rb : List String} {b : Body Ty} {x y : Holder Ty} (hn : y.n
     (deps : ∀ {T : Valuation → TargetMap → Loc Ty → Prop}, Carried k s act T →
       (∃ d ∈ y.dependencies, ∃ v, KeyVals val v ∧ T v G d.selector) →
       ∃ d ∈ x.dependencies, ∃ v, KeyVals val' v ∧ T v (renew k s act G) d.selector)
-    (own : ∀ l ∈ x.targets, OwnAt k rb x.name l) (resolved : ∀ l ∈ y.targets, Resolved l)
+    (own : ∀ l ∈ x.targets, OwnAt k rb x.name l) (resolved : ∀ l ∈ y.targets, Joins.Resolved l)
     (hc : x.name ∉ rb → ∀ l ∈ x.targets, ∀ i ∈ l.syms, val' i = val i)
     (layouts : x.name ∈ rb → ((∃ w, holderWithHandle tc b w s rt act x = true) →
-      holderWithHandle tc b val' s rt act x = true) ∧ handlesCarried tc b val' s rt act x)
+      holderWithHandle tc b val' s rt act x = true) ∧ recordedCarried tc b val' s rt act x)
     (keys : HolderKeys tc val s rt b act G y) : HolderKeys tc val' s rt b act (renew k s act G) x := by
   intro held root
   obtain ⟨sets, frozen⟩ := keys held (by rw [hn]; exact root)
@@ -687,7 +687,7 @@ theorem holder_kept {rb : List String} {b : Body Ty} {x y : Holder Ty} (hn : y.n
 /-- `keysShared` across an edge, for one holder. -/
 theorem edge_keys {rb : List String} {o a : AState Ty} {b : Body Ty} (tr : Transfer k (o.atHeader k rb) a)
     (own : OnEntry k rb a.holders) (sep : AllSeparate (k + 1) k a.holders)
-    (resolved : ∀ y ∈ o.holders, ∀ l ∈ y.targets, Resolved l) (hc : CapturesCarried tc rb a val val' s act)
+    (resolved : ∀ y ∈ o.holders, ∀ l ∈ y.targets, Joins.Resolved l) (hc : CapturesCarried tc rb a val val' s act)
     (layouts : HeaderLayouts tc b rb a val' s rt act) {x : Holder Ty} (hx : x ∈ a.holders) (hv : x.invalid = none) :
     ∃ y ∈ o.holders, y.name = x.name ∧ y.invalid = none ∧
       (HolderKeys tc val s rt b act G y → HolderKeys tc val' s rt b act (renew k s act G) x) := by

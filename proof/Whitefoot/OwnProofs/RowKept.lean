@@ -1463,15 +1463,33 @@ theorem SameHead.backed {a b : Option Held} (head : SameHead a b)
   | @agg hp tag _ _ _ => cases hp <;> cases tag <;> exact backed
   | keyed => contradiction
 
+/-- A handle is no aggregate, so what heads one is the same handle. -/
+theorem SameHead.handle {a b : Option Held} (head : SameHead a b) {o : ObjId} (h : a = some (.owned (.handle o))) :
+    b = some (.owned (.handle o)) := by
+  subst h
+  cases head
+  rfl
+
+theorem SameHead.handle_back {a b : Option Held} (head : SameHead a b) {o : ObjId}
+    (h : b = some (.owned (.handle o))) : a = some (.owned (.handle o)) := by
+  subst h
+  cases head
+  rfl
+
+/-- A reference stays live where nothing replaces a key set or handle it depends
+on, and the frozen values stored handles name stay. -/
+theorem live_heads {s t : Store} {h : Held} (heads : ∀ q ∈ h.selectors, SameHead (s.get? q) (t.get? q))
+    (kept : Anchors.ValuesKept s t) (live : selectorRootsLive s h = true) : selectorRootsLive t h = true :=
+  Anchors.live_moved (fun q hq => (heads q hq).backed) (fun q hq _ _ => (heads q hq).handle) kept live
+
 theorem rowSelectorRootsKept : RowSelectorRootsKept := by
   intro C P Ty _ _ d x h w keep live
   rcases edit_of_advance x.advance with same | ⟨wr, edit, _⟩
   · rw [← same]
     exact live
   have tests := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp keep).1).1
-  apply List.all_eq_true.mpr
-  intro q mem
-  exact (edit.head (selector_not_covered tests wr mem)).backed (List.all_eq_true.mp live q mem)
+  exact live_heads (fun q mem => edit.head (selector_not_covered tests wr mem))
+    (.of_roots (RowEdit.advance_frozen x.advance)) live
 
 /-- `fit_place` for each place of a selection whose key sets stay held. -/
 theorem fit_held {F : Root → Prop} (cov : Covered d F d.m.store) (x : RowAccess d.toRowRun)

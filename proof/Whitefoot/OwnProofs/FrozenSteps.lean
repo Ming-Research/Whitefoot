@@ -1,4 +1,6 @@
 import Whitefoot.ConcurrencyProof.HandleLeaves
+import Whitefoot.ConcurrencyProof.ObjectRoots
+import Whitefoot.OwnProofs.Anchors
 import Whitefoot.OwnProofs.HostPlaces
 import Whitefoot.OwnProofs.OtherRoots
 
@@ -101,12 +103,25 @@ theorem Lives.owes_none (h : Lives m o) (path : Reaches R.code R.env (Machine.st
 
 /-! ## One step -/
 
-/-- A row and the control after it leave the frozen value of a live object. -/
-private theorem control_frozen (reach : R.Reached m) (run : R.AgreedRun m) (living : Lives m o)
+omit [DecidableEq Ty] in
+/-- A frozen value in the store is one of an object there is. -/
+theorem recorded (path : Reaches R.code R.env (Machine.start R.code) m) {v : Held}
+    (root : m.store.root? (.frozen o) = some v) : ∃ ob, m.obj? o = some ob := by
+  cases found : m.obj? o with
+  | some ob => exact ⟨ob, rfl⟩
+  | none =>
+    have empty := ((ObjectPlaces.reachedFacts (ObjectPlaces.stepLaw R.code) path).1 o
+      ((ObjectPlaces.life_none m o).mpr found)).1
+    rw [root] at empty
+    cases empty
+
+/-- A row and the control after it leave the frozen value of an object there
+is. -/
+theorem control_frozen {env : Env} (reach : R.Reached m) (run : R.AgreedRun m) (known : ∃ ob, m.obj? o = some ob)
     (running : RunningFrame R.code R.env m s st f) (hfr : st.frames = f :: callers) {store : Store}
     {evs : List RowEvent} {ctl : Control P} (res : R.result m st f = .ok store evs ctl) {M : Machine P}
     {accs : List Access} {eff : List Effect} (counts : ∀ o, M.counts o = m.counts o) (red : st.redirect = [])
-    (hss : applyControl R.env M { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl accs eff =
+    (hss : applyControl env M { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl accs eff =
       .next m₂ e) : RootKept.Same (.frozen o) M.store m₂.store := by
   obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach running res
   have own : ctl.sends = false → ∀ q ∈ ctl.pendingDest, Spares M.store (.frozen o) q := by
@@ -127,7 +142,7 @@ private theorem control_frozen (reach : R.Reached m) (run : R.AgreedRun m) (livi
   | ret rs =>
     cases callers with
     | nil =>
-      have last : applyControl R.env M { st with frames := [f], steps := st.steps + 1 } { f with dests := [] } []
+      have last : applyControl env M { st with frames := [f], steps := st.steps + 1 } { f with dests := [] } []
           (.ret rs) accs eff = .next m₂ e := by
         first
           | exact hss
@@ -147,7 +162,7 @@ private theorem control_frozen (reach : R.Reached m) (run : R.AgreedRun m) (livi
     | word => cases same
     | frozen =>
       obtain rfl := Root.frozen.inj same
-      obtain ⟨ob, found, _⟩ := living
+      obtain ⟨ob, found⟩ := known
       have low := (Reachability.reached reach.2.2.1).bound _ _ (Machine.mem_of_obj? found)
       rw [← counts] at low
       exact Nat.lt_irrefl _ low
@@ -157,6 +172,22 @@ private theorem control_frozen (reach : R.Reached m) (run : R.AgreedRun m) (livi
   | endExecution name args status dest => exact .of_eq (StackOrder.end_store hss)
   | tail entry args rel => exact ControlSame.tail_same hss fun x root => by cases root
   | overlap => exact False.elim rf.edge
+
+/-- The control after a row leaves each frozen value there is. -/
+theorem control_values {env : Env} (reach : R.Reached m) (run : R.AgreedRun m)
+    (running : RunningFrame R.code R.env m s st f) (hfr : st.frames = f :: callers) {store : Store}
+    {evs : List RowEvent} {ctl : Control P} (res : R.result m st f = .ok store evs ctl) {M : Machine P}
+    {accs : List Access} {eff : List Effect} (counts : ∀ o, M.counts o = m.counts o) (red : st.redirect = [])
+    (stored : M.store = store)
+    (hss : applyControl env M { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl accs eff =
+      .next m₂ e) : Anchors.ValuesKept store m₂.store := by
+  intro x v root _
+  have before : m.store.root? (.frozen x) = some (.owned v) :=
+    (RowEdit.frozen_root (SharesKept.row_frozen reach run running hfr res) x).symm.trans root
+  have same : m₂.store.root? (.frozen x) = M.store.root? (.frozen x) :=
+    control_frozen reach run (recorded reach.2.2.1 before) running hfr res counts red hss
+  rw [same, stored]
+  exact root
 
 /-- A step leaves the frozen value of a live object as it was. -/
 theorem step_frozen (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand R.code R.env m s = .next m₂ e)
@@ -250,7 +281,7 @@ theorem step_frozen (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStran
             RowEdit.frozen_root (SharesKept.row_frozen reach run running hfr res) o
           refine row.trans ?_
           rw [← hM1t]
-          exact control_frozen reach run living running hfr res hM1c red hss
+          exact control_frozen reach run (living.imp fun _ held => held.1) running hfr res hM1c red hss
     · obtain ⟨fn, j, b, node, hn1, hb, _, ⟨k, hn2, _⟩, results, _⟩ := hjoin
       refine Hold.joining_same hend hs hcomp hexh hp hmode red ?_ (fun _ _ x root => by cases root) hss
       intro i hi x hx hxi d hd
