@@ -1931,6 +1931,8 @@ import Whitefoot.ReadRecords.ItemsProof
 import Whitefoot.ReadRecords.GraphsProof
 import Whitefoot.ReadRecords.ProgramProof
 import Whitefoot.ReadRecords.InstanceNamesProof
+import Whitefoot.StateProof.Header.HeadsAbove
+import Whitefoot.DescribeProof.SavedPlaces.SourceNames
 
 /-!
 The model of the specification
