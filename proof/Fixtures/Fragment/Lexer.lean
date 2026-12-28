@@ -181,6 +181,9 @@ def tokens (src : String) : Except String (Array Tok) :=
   let cs := src.toList
   tokensAux (cs.length + 1) cs #[]
 
+/-- A trial of the divided check; removed before the merge. -/
+def trialMark : Nat := 1
+
 end Lexer
 
 end Whitefoot

@@ -1,0 +1,514 @@
+# W2244's trial: the Lean jobs of fast.yml, divided over three machines whatever
+# the size. It is removed before the work is handed in.
+name: tmp-lean-trial
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  proof-start:
+    if: ${{ true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      key: ${{ steps.start.outputs.key }}
+      restore_keys: ${{ steps.start.outputs.restore_keys }}
+      kept: ${{ steps.start.outputs.kept }}
+      began: ${{ steps.divide.outputs.began }}
+      parts: ${{ steps.divide.outputs.parts || '[]' }}
+      targets: ${{ steps.divide.outputs.targets }}
+      estimates: ${{ steps.divide.outputs.estimates }}
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout: |
+            .github
+            proof
+
+      - name: Take the workflow's own scripts
+        id: scripts
+        run: |
+          echo "tree=$(git rev-parse HEAD:proof)" >> "$GITHUB_OUTPUT"
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/proof-sources.pl" > "$RUNNER_TEMP/proof-start.pl"
+          git show "$GITHUB_SHA:.github/proof-room.sh" > "$RUNNER_TEMP/proof-room.sh"
+
+      - name: Restore the kept module timings
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-${{ steps.scripts.outputs.tree }}
+          restore-keys: |
+            proof-times-${{ runner.os }}-
+
+      - name: Choose the kept build to start from
+        id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: perl "$RUNNER_TEMP/proof-start.pl" select "$CONFIG" fast
+
+      - name: Tell a small build
+        id: size
+        env:
+          COST: ${{ steps.start.outputs.cost }}
+        run: |
+          if ! grep -q WHITEFOOT_PROOF_TARGETS .github/proof-check.sh; then
+            echo "One machine builds it all: the commit's check cannot build a part."
+          elif [ -n "$COST" ] && [ "$COST" -lt 0 ]; then
+            echo "One machine builds it all: $COST s of work are left, under 600 s."
+          else
+            echo "large=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Restore the failed build to start from
+        if: ${{ steps.size.outputs.large == 'true' && contains(steps.start.outputs.key, '-partial-') }}
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: ${{ steps.start.outputs.key }}
+          restore-keys: ${{ steps.start.outputs.restore_keys }}
+
+      - name: Divide the build and look for room
+        id: room
+        if: ${{ steps.size.outputs.large == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ steps.start.outputs.key }}
+          REQUEST_WORK: ''
+        run: |
+          divide() {
+            rm -f "$RUNNER_TEMP/split"
+            GITHUB_OUTPUT="$RUNNER_TEMP/split" perl "$RUNNER_TEMP/proof-start.pl" split "$KEY" "$1" 0
+          }
+          divide 3
+          parts=$(sed -n '/^parts<</{n;p;}' "$RUNNER_TEMP/split")
+          if [ "$parts" != '[]' ]; then
+            : > "$RUNNER_TEMP/machines"
+            limit=81
+            if [[ "${GITHUB_ACTOR:-}" == 'ming-research-app[bot]' && "${REQUEST_WORK:-}" == '480' ]]; then
+              limit=84
+            fi
+            if echo machines=3 > "$RUNNER_TEMP/machines"; then
+              machines=$(sed -n 's/^machines=//p' "$RUNNER_TEMP/machines")
+              :
+              echo "room=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
+      - name: Give the parts
+        id: divide
+        if: ${{ steps.room.outputs.room == 'true' }}
+        run: |
+          echo "began=$(date +%s)" >> "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/split" >> "$GITHUB_OUTPUT"
+
+  proof-part:
+    name: Lean part (${{ matrix.part }})
+    needs: proof-start
+    if: ${{ needs.proof-start.outputs.parts != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.proof-start.outputs.parts) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Set the stage's deadline
+        run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 55 * 60 ))" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Name the time-budget record
+        run: echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+
+      - name: Restore the kept Lake build directory
+        id: lake-cache
+        if: ${{ needs.proof-start.outputs.key != '' }}
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: ${{ needs.proof-start.outputs.key }}
+          restore-keys: ${{ needs.proof-start.outputs.restore_keys }}
+
+      - name: Build this machine's modules
+        id: build
+        env:
+          WHITEFOOT_PROOF_BUILD_TIMEOUT: 1260
+          WHITEFOOT_PROOF_CACHE: ${{ steps.lake-cache.outputs.cache-matched-key != '' && 'restored' || '' }}
+          WHITEFOOT_PROOF_TARGETS: ${{ fromJSON(needs.proof-start.outputs.targets)[matrix.part] }}
+          WHITEFOOT_PROOF_ESTIMATE: ${{ fromJSON(needs.proof-start.outputs.estimates)[matrix.part] }}
+        run: |
+          touch "$RUNNER_TEMP/mark"
+          bash .github/proof-check.sh "$RUNNER_TEMP/proof-logs"
+
+      - name: Pack what this machine made
+        id: pack
+        if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/products" proof/.lake/build
+          cd proof
+          find .lake/build -type f -newer "$RUNNER_TEMP/mark" -print0 |
+            tar --format=posix -I 'zstd -T0 -3' --null -T - -cf "$RUNNER_TEMP/products/part.tar.zst"
+          ls -l "$RUNNER_TEMP/products"
+
+      - name: Put the log with the products
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        run: |
+          cp -R "$RUNNER_TEMP/proof-logs" "$RUNNER_TEMP/products/logs"
+
+      - name: Write the stage seconds
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        env:
+          PART: ${{ matrix.part }}
+          BUILD: ${{ steps.build.outcome }}
+        run: |
+          required=()
+          if [[ "$BUILD" == success ]]; then required=(--require-records); fi
+          python3 -B .github/junit.py stages --command proof --job "Lean part ($PART)" --unit="part-$PART" \
+            --out-dir "$RUNNER_TEMP/products/stages" --record "$WHITEFOOT_TIME_BUDGET_RECORD" ${required[@]+"${required[@]}"}
+
+      - name: Upload what this machine made
+        uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        with:
+          name: proof-part-${{ matrix.part }}
+          path: ${{ runner.temp }}/products
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Hold the stage to its time budget
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        run: perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
+
+  proof:
+    needs: [proof-start, proof-part]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      kept: ${{ steps.kept.outputs.cache-hit == 'true' && steps.keep.outputs.key || '' }}
+      commit: ${{ steps.keep.outputs.commit }}
+    steps:
+      - name: Set the stages' deadline
+        run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 80 * 60 ))" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Require the choice of the kept build
+        id: chosen
+        if: ${{ needs.proof-start.result != 'success' }}
+        env:
+          START: ${{ needs.proof-start.result }}
+        run: |
+          echo "::error::The job proof-start, which chooses the kept build to start from, ended in $START, so no Lean check ran."
+          exit 1
+
+      - name: Verify the batch manifest
+        if: ${{ false }}
+        run: python3 -B .github/lot_manifest.py dispatch-base
+
+      - name: Take the check's scripts
+        id: scripts
+        run: |
+          echo "tree=$(git rev-parse HEAD:proof)" >> "$GITHUB_OUTPUT"
+          mkdir "$RUNNER_TEMP/proof-check"
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/proof-sources.pl" > "$RUNNER_TEMP/proof-start.pl"
+          git show "$GITHUB_SHA:.github/proof-join.sh" > "$RUNNER_TEMP/proof-join.sh"
+          from=HEAD
+          git cat-file -e HEAD:.github/proof-check.sh 2>/dev/null || from=$GITHUB_SHA
+          for script in proof-check.sh proof-sources.pl proof-cache.pl proof-cache-modules.lean; do
+            if git cat-file -e "$from:.github/$script" 2>/dev/null; then
+              git show "$from:.github/$script" > "$RUNNER_TEMP/proof-check/$script"
+            fi
+          done
+          git show "$GITHUB_SHA:.github/junit.py" > "$RUNNER_TEMP/proof-check/junit.py"
+          echo "PROOF_CHECK=$RUNNER_TEMP/proof-check" >> "$GITHUB_ENV"
+
+      - name: Install the pinned Lean toolchain
+        continue-on-error: ${{ needs.proof-part.result == 'failure' || needs.proof-part.result == 'cancelled' }}
+        working-directory: proof
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+
+      - name: Restore the kept module timings
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-${{ steps.scripts.outputs.tree }}
+          restore-keys: |
+            proof-times-${{ runner.os }}-
+
+      - name: Restore the kept Lake build directory
+        id: lake-cache
+        if: ${{ needs.proof-start.outputs.key != '' }}
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: ${{ needs.proof-start.outputs.key }}
+          restore-keys: ${{ needs.proof-start.outputs.restore_keys }}
+
+      - name: Name the kept build directory
+        if: ${{ steps.lake-cache.outputs.cache-matched-key != '' }}
+        env:
+          MATCHED: ${{ steps.lake-cache.outputs.cache-matched-key }}
+        run: |
+          echo "Restored $MATCHED"
+          echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
+
+      - name: Put the parts' products together
+        id: join
+        if: ${{ needs.proof-start.outputs.parts != '[]' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PARTS: ${{ needs.proof-start.outputs.parts }}
+          BEGAN: ${{ needs.proof-start.outputs.began }}
+          PLANNED: ${{ steps.lake-cache.outputs.cache-matched-key != '' && 'classify' || 'cold' }}
+          START: ${{ steps.lake-cache.outputs.cache-matched-key == needs.proof-start.outputs.key && 'chosen' || 'other' }}
+          FAILED: ${{ (needs.proof-part.result == 'failure' || needs.proof-part.result == 'cancelled') && 'true' || '' }}
+        run: bash "$RUNNER_TEMP/proof-join.sh"
+
+      - name: Report what the parts found
+        id: report
+        if: ${{ !cancelled() && (needs.proof-part.result == 'failure' || needs.proof-part.result == 'cancelled') }}
+        run: |
+          python3 -B "$PROOF_CHECK/junit.py" lean-parts --proof proof --parts "$RUNNER_TEMP/parts.txt" \
+            --dir "$RUNNER_TEMP/parts" --left "$RUNNER_TEMP/parts-left" \
+            --out "$RUNNER_TEMP/junit/proof-parts.xml" --text "$RUNNER_TEMP/parts-report"
+
+      - name: Name the time-budget record
+        run: echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+
+      - name: proof
+        id: stage
+        if: ${{ needs.proof-part.result == 'success' || needs.proof-part.result == 'skipped' }}
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 900
+          WHITEFOOT_PROOF_BUILD_TIMEOUT: 1260
+        run: |
+          bash "$PROOF_CHECK/proof-check.sh" "$RUNNER_TEMP/proof-logs"
+
+      - name: Say that a divided build was broad
+        if: ${{ !cancelled() && steps.join.outcome == 'success' && (steps.stage.outcome == 'success' || steps.stage.outcome == 'failure') }}
+        run: |
+          echo wide > "$RUNNER_TEMP/proof-logs/build-class"
+          finished=$RUNNER_TEMP/proof-logs/finished
+          if [ -f "$finished" ]; then
+            echo $(( $(cat "$finished") + $(cat "$RUNNER_TEMP/parts-finished") )) > "$finished.all"
+            mv "$finished.all" "$finished"
+          fi
+
+      - name: Name the build to keep
+        id: keep
+        if: ${{ !cancelled() && (steps.stage.outcome == 'success' || steps.stage.outcome == 'failure' || (steps.stage.outcome == 'skipped' && steps.join.outcome == 'success')) }}
+        env:
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+          KEPT: ${{ needs.proof-start.outputs.kept }}
+          MATCHED: ${{ steps.lake-cache.outputs.cache-matched-key }}
+        run: |
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          perl "$RUNNER_TEMP/proof-start.pl" keep "$RUNNER_TEMP/proof-logs" "$CONFIG" fast "$KEPT" "$MATCHED"
+
+      - name: Keep the Lake build directory
+        if: ${{ !cancelled() && steps.keep.outputs.key != '' }}
+        uses: actions/cache/save@v6
+        with:
+          path: proof/.lake
+          key: ${{ steps.keep.outputs.key }}
+
+      - name: Look for the kept build directory
+        id: kept
+        if: ${{ !cancelled() && steps.keep.outputs.key != '' }}
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: ${{ steps.keep.outputs.key }}
+          lookup-only: true
+
+      - name: Say that the Lake build directory was not kept
+        if: ${{ !cancelled() && steps.keep.outputs.key != '' && steps.kept.outputs.cache-hit != 'true' }}
+        env:
+          KEY: ${{ steps.keep.outputs.key }}
+        run: |
+          echo "::warning::The cache $KEY was not saved."
+          echo "**The cache \`$KEY\` was not saved:** a run that needs it builds its content again." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Write the stage seconds
+        id: timing
+        if: ${{ !cancelled() && (steps.stage.outcome == 'success' || steps.stage.outcome == 'failure') }}
+        env:
+          STAGE: ${{ steps.stage.outcome }}
+        run: |
+          required=()
+          if [[ "$STAGE" == success ]]; then
+            required=(--require-records)
+          fi
+          python3 -B "$PROOF_CHECK/junit.py" stages --when-supported --command proof --job proof --unit=proof \
+            --out-dir "$RUNNER_TEMP/junit" --record "$WHITEFOOT_TIME_BUDGET_RECORD" "${required[@]}"
+
+      - name: Publish the parts' stage seconds
+        if: ${{ !cancelled() && steps.join.outcome == 'success' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/junit"
+          for stages in "$RUNNER_TEMP"/parts/*/stages/*/; do
+            if [ -d "$stages" ]; then cp -R "${stages%/}" "$RUNNER_TEMP/junit/"; fi
+          done
+
+      - name: Hold the proof stages to their budgets
+        id: budget
+        if: ${{ !cancelled() && steps.timing.outputs.recorded == 'true' }}
+        run: |
+          perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
+
+      - name: Require every part
+        id: parts
+        if: ${{ !cancelled() && (steps.join.outcome == 'success' || needs.proof-part.result == 'failure' || needs.proof-part.result == 'cancelled') }}
+        env:
+          RESULT: ${{ needs.proof-part.result }}
+        run: |
+          if [ -f "$RUNNER_TEMP/parts-report" ]; then cat "$RUNNER_TEMP/parts-report"; fi
+          said=
+          if [ "$RESULT" != success ]; then
+            ended=
+            if [ -f "$RUNNER_TEMP/parts.txt" ]; then
+              ended=$(awk '$2 != "success" { printf "%s%s ended in %s", sep, $1, $2; sep = ", " }' "$RUNNER_TEMP/parts.txt")
+            fi
+            said="not every Lean part passed: ${ended:-the parts together ended in $RESULT}"
+          fi
+          if [ -s "$RUNNER_TEMP/parts-missing" ]; then
+            said="${said:+$said; }the products of these Lean parts were not found: $(paste -sd' ' "$RUNNER_TEMP/parts-missing")"
+          fi
+          if [ -n "$said" ]; then
+            echo "said=$said" >> "$GITHUB_OUTPUT"
+            echo "::error::$said"
+            exit 1
+          fi
+
+      - name: Name the results
+        if: ${{ !cancelled() }}
+        env:
+          CHOSEN: ${{ steps.chosen.outcome }}
+          JOIN: ${{ steps.join.outcome }}
+          REPORT: ${{ steps.report.outcome }}
+          PARTS: ${{ steps.parts.outcome }}
+          SAID: ${{ steps.parts.outputs.said }}
+          STAGE: ${{ steps.stage.outcome }}
+          TIMING: ${{ steps.timing.outcome }}
+          BUDGET: ${{ steps.budget.outcome }}
+        run: |
+          junit=.github/junit.py
+          note=()
+          if [ -s "$RUNNER_TEMP/proof-logs/memory" ]; then
+            junit=$PROOF_CHECK/junit.py
+            note=(--note "$RUNNER_TEMP/proof-logs/memory")
+          fi
+          stage=(--tests-step proof --step "$STAGE" proof)
+          found=("$RUNNER_TEMP"/proof-logs/proof-build*.log)
+          if [ "$REPORT" != skipped ]; then
+            junit=$PROOF_CHECK/junit.py
+            stage=(--step "$REPORT" 'Report what the parts found')
+            found=("$RUNNER_TEMP"/parts/*/logs/proof-build*.log)
+          fi
+          logs=()
+          for log in "${found[@]}"; do
+            if [ -f "$log" ]; then logs+=(--log "$log"); fi
+          done
+          python3 -B "$junit" job --job proof --out "$RUNNER_TEMP/junit/proof.xml" \
+            ${logs[@]+"${logs[@]}"} \
+            --step "$CHOSEN" 'Require the choice of the kept build' --step "$JOIN" "Put the parts' products together" \
+            "${stage[@]}" --step "$PARTS" "Require every part ($SAID)" \
+            --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the proof stages to their budgets' \
+            ${note[@]+"${note[@]}"}
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: junit-proof
+          path: ${{ runner.temp }}/junit
+          if-no-files-found: ignore
+
+      - name: Trial, show what was written
+        if: ${{ !cancelled() }}
+        run: |
+          cd "$RUNNER_TEMP"
+          for file in parts.txt parts-missing parts-left parts-finished junit/proof-parts.xml junit/proof.xml proof-logs/stages; do
+            echo "## $file"; if [ -f "$file" ]; then cut -c1-1500 "$file" | head -n 120; else echo absent; fi
+          done
+          echo '## stages'; find junit -name '*.csv' -exec sh -c 'echo "$1"; cat "$1"' _ {} \;
+          echo '## lake'; if [ -f up-to-date.log ]; then grep -c . up-to-date.log; grep '^✖' up-to-date.log | head -60; tail -5 up-to-date.log; fi
+          [ -f parts-left ] || : > parts-left
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with: {name: trial-left, path: "${{ runner.temp }}/parts-left"}
+
+  # The commit before is this one without its errors.
+  mended:
+    needs: [proof-start, proof]
+    if: ${{ !cancelled() && needs.proof.outputs.kept != '' && needs.proof.result == 'failure' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with: {fetch-depth: 2, persist-credentials: false}
+      - run: git checkout -q HEAD^ -- proof && git diff --cached --stat
+      - working-directory: proof
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache/restore@v6
+        with: {path: proof/.lake, key: "${{ needs.proof.outputs.kept }}", fail-on-cache-miss: true}
+      - uses: actions/download-artifact@v7
+        with: {name: trial-left, path: "${{ runner.temp }}/left"}
+      - name: Build what is left
+        env: {WHITEFOOT_PROOF_CACHE: restored, WHITEFOOT_PROOF_BUILD_TIMEOUT: 1260}
+        run: bash .github/proof-check.sh "$RUNNER_TEMP/logs"
+      - name: Compare what was built with the list
+        if: ${{ !cancelled() }}
+        run: |
+          sed 1d "$RUNNER_TEMP/left/parts-left" | cut -d' ' -f2 | sort > "$RUNNER_TEMP/listed"
+          sed -nE 's/^[^ ]+ \[[0-9]+\/[0-9]+\] Built ([^ :]+) .*/\1/p' "$RUNNER_TEMP"/logs/*.log | tr . / | sed 's/$/.lean/' | sort -u > "$RUNNER_TEMP/built"
+          echo "listed $(wc -l < "$RUNNER_TEMP/listed"), built $(wc -l < "$RUNNER_TEMP/built")"
+          echo '## built and not listed'; comm -13 "$RUNNER_TEMP/listed" "$RUNNER_TEMP/built"
+          echo '## listed and not built'; comm -23 "$RUNNER_TEMP/listed" "$RUNNER_TEMP/built"
+          cat "$RUNNER_TEMP/logs/stages"
+
+  # The trial's own entry leaves the cache.
+  sweep:
+    needs: [proof, mended]
+    if: ${{ always() && needs.proof.outputs.kept != '' }}
+    runs-on: ubuntu-24.04
+    permissions: {actions: write}
+    steps:
+      - env: {GH_TOKEN: "${{ github.token }}", KEY: "${{ needs.proof.outputs.kept }}"}
+        run: gh cache delete "$KEY" --ref "$GITHUB_REF" --repo "$GITHUB_REPOSITORY"
