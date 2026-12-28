@@ -1,6 +1,10 @@
 import Whitefoot.ConcurrencyProof.ReplaySteps
 import Whitefoot.DescribeProof.CallPath
 import Whitefoot.DescribeProof.Since
+import Whitefoot.DescribeProof.Entries
+import Whitefoot.DescribeProof.Returns.Turns
+import Whitefoot.DescribeProof.ClauseReads.PassedReferences
+import Whitefoot.OwnProofs.ExitOthers
 import Whitefoot.OwnProofs.CallWrites
 
 /-!
@@ -196,7 +200,8 @@ theorem callee_ends (h : DescribePremises w permits src env start received)
       stepBy (R.started src start received) env n s = some m ∧ n.strand? s = some under ∧
       under.frames = k :: { g with point := resume } :: rest ∧
       execRow under.reach (Code.rowAt (R.code src) k.point k.act) n.store [] = .ok store' events' (.ret rs) ∧
-      CalleeEnds R src prior s g.act earlier k rs (n.afterRow s store' events') := by
+      earlier.length < later.length ∧
+      FrameReturns R src prior s under n later k rs (n.afterRow s store' events') := by
   let saved := { g with point := resume }
   have good : ∀ y, Reaches (R.started src start received) env (Machine.start (R.started src start received)) y →
       (w.realized src env start received).Reached y ∧ (w.realized src env start received).AgreedRun y :=
@@ -232,13 +237,55 @@ theorem callee_ends (h : DescribePremises w permits src env start received)
     rcases wait.step (direct n later (List.suffix_refl _)) reached run (good m reach).1 step ready.1 with still |
         ⟨_, taken, under, k, rest, store', events', rs, atRow, found, frames, ran⟩
     · exact (still.not_ready reach ready back).elim
-    refine ⟨n, later, under, k, rest, store', events', rs, rfl, taken, found, frames, ran,
-      ⟨⟨under, n, later, saved, rest, ?_, lt, frames, rfl⟩⟩⟩
+    refine ⟨n, later, under, k, rest, store', events', rs, rfl, taken, found, frames, ran, lt, ?_⟩
     refine { before := List.suffix_refl _, ready := atRow, last := ?_, running := found, row := ⟨_, _, ran, rfl⟩ }
     intro y past sub' later' _
     have le := sub'.length_le
     simp only [List.length_cons] at le
     omega
+
+/-- Both the store read by the return clauses and the last turn used
+for the frame proof come from the same step. The step that writes back
+to the caller is outside the interval of the callee's own writes. -/
+theorem returning_turns (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry given dests resume)) :
+    let ms := turn m prior
+    ∃ n later under k out evs rs, prior = n :: later ∧
+      CalleeEnds R src prior s g.act earlier k rs (n.afterRow s out evs) ∧
+      (n.afterRow s out evs).strand? s = some under ∧
+      RunTo (R.started src start received) env ms prior.length ∧
+      (∀ i, i < prior.length → CallWrites.Direct (R.started src start received) env (ms i)) ∧
+      ms earlier.length = made ∧ ms later.length = n ∧ ms prior.length = m ∧
+      earlier.length < later.length ∧ later.length < prior.length ∧
+      stepBy (R.started src start received) env made s = some (ms (earlier.length + 1)) ∧
+      CallWrites.DirectPath (R.started src start received) env s strand.frames.length (ms (earlier.length + 1)) n ∧
+      (∀ i, earlier.length + 1 < i → i ≤ later.length → FrameReach.Deep (ms i) s strand.frames.length) ∧
+      RunningFrame (R.started src start received) env n s under k ∧
+      stepBy (R.started src start received) env n s = some (ms (later.length + 1)) ∧
+      execRow under.reach (Code.rowAt (R.code src) k.point k.act) n.store [] = .ok out evs (.ret rs) := by
+  have direct := ClauseReads.direct_before h covered free so
+  obtain ⟨n, later, under, k, rest, out, evs, rs, past, step, found, frames, ran, lt, ret⟩ :=
+    callee_ends h free so.execution direct ready arrives row
+  have same : ∀ y l, (y :: l) <:+ prior → ∀ g' : Frame SourcePt, Ready y s g' → g'.act = g.act →
+      g'.readAct = g.readAct := by
+    intro y l there g' now eq
+    rw [read_ready h free (newest_reached (soFar_before so there).execution) now,
+      read_ready h free (newest_reached (soFar_before so row.before).execution) row.ready, eq]
+  obtain ⟨run, plain, first, last, finish, bound, _, call, path, deep⟩ :=
+    call_turns so.execution direct row ret lt frames rfl same
+  refine ⟨n, later, under, k, out, evs, rs, past,
+    ⟨⟨under, n, later, { g with point := resume }, rest, ret, lt, frames, rfl⟩⟩,
+    ?_, run, plain, first, last, finish, lt, bound, call, path, deep, ?_, ?_, ran⟩
+  · rw [ExitOthers.afterRow_strand?, found]
+  · obtain ⟨alive, y, hy, _, pending, mode, tail⟩ := ret.ready
+    obtain rfl := Option.some.inj (found.symm.trans hy)
+    exact ⟨newest_reached (soFar_before so ret.before).execution, alive, found, pending, mode, tail⟩
+  · have size : later.length + 1 = prior.length := congrArg List.length past.symm
+    rw [size, finish]
+    exact step
 
 end Source
 
