@@ -122,7 +122,7 @@ private def effectsAt (src : Source) (m : Machine SourcePt) (f : Frame SourcePt)
   unless (writtenEffects decl "writes").isEmpty && reads.all (·.2.isEmpty) do
     throw "unsupported effect"
   let ps := g.modes.map fun (x, mode) =>
-    { name := x, mode, type := if mode == .ref then FTy.u64 else .record : BoundaryParam FTy }
+    { name := x, mode, type := if mode == .ref && !arrayProbe then FTy.u64 else .record : BoundaryParam FTy }
   let target := bnd ps (reads.map fun (x, _) => ent .reads x []) g.waits
   let actuals ← g.modes.mapM fun (x, mode) => do
     let some v := args.lookup x | throw s!"missing {fn}.{x}"
@@ -370,10 +370,21 @@ def arrayFormal := program
   "fn first(run: &Array<u64, 2>) -> made: u64 pure {\n  return 4_u64;\n}\n\n"
   [cells, "  let a = first(run: &v[1_u64..3_u64]);", "  let e = a;"]
 
-def arrayReading (tree : Tree) : SourceStateParams (tracedOf (typeDeclsOf tree)) :=
+def arrayBorrowOnly (tree : Tree) : SourceStateParams (tracedOf (typeDeclsOf tree)) :=
   let sp := tracedParams tree
   { sp with exprTy := fun f pos e =>
       if (borrowedRun e).isSome then refTy (.array .u64 2) else sp.exprTy f pos e }
+
+/-- The place selected by the range has the referent type of the
+borrow, as required by afterRunTy even when no further step follows. -/
+def arrayReading (tree : Tree) : SourceStateParams (tracedOf (typeDeclsOf tree)) :=
+  let sp := arrayBorrowOnly tree
+  { sp with exprTy := fun f pos e =>
+      match e.kids with
+      | [.node "atom" [p]] =>
+        if p.prod == "place" && (runBorrow? p).isSome then some (.array .u64 2)
+        else sp.exprTy f pos e
+      | _ => sp.exprTy f pos e }
 
 /-- The chapter 7 view. The range table records the shape the caller
 gave the parameter. It is not read from the chapter 9 boundary here. -/
@@ -411,13 +422,17 @@ def arrayChecks : Except String (List String) := do
     ("signature", signatureRead sp (fun n => some (tyOfNode n)) decl),
     ("mode", g.modes.lookup "run" == some .ref && (sig.ranges.lookup "run").isNone && (writtenRanges decl).isEmpty),
     ("arguments", fixesB (passedEquations DeclaredPlaces.params sp src f)),
+    ("borrow alone", !givesB (typeEquations DeclaredPlaces.params (arrayBorrowOnly tree) src f (roots f) (fun _ => none))),
     ("expressions", givesB (typeEquations DeclaredPlaces.params sp src f (roots f) (fun _ => none))),
     ("borrows", (typedExprs f).all (borrowRead sp f)),
     ("elements", runs.all fun (pos, e, run) =>
       let target := (sp.exprTy f pos e).bind σ.referent
       let base := sp.exprTy f pos (placeExpr run.base)
       (target.bind σ.element).isSome && decide (target.bind σ.element = base.bind σ.element))]
-  return (checks.filter (!·.2)).map Prod.fst
+  let equations := typeEquations DeclaredPlaces.params sp src f (roots f) (fun _ => none)
+  let failures := equations.zipIdx.filterMap fun (pair, i) =>
+    if givesB [pair] then none else some s!"equation {i} ({pair.1.isSome}, {pair.2.isSome})"
+  return (checks.filter (!·.2)).map Prod.fst ++ failures
 
 #eval expectRun "array reading: type equations" List.isEmpty arrayChecks
 

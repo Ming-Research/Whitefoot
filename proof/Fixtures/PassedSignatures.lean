@@ -312,4 +312,22 @@ theorem supplied_mode (agree : DeclarationsAgree R src) {caller : String} {call 
   obtain ⟨m, hm⟩ := Option.isSome_iff_exists.1 mode
   exact ⟨sig, actual, by simp [captureTyped, hm], by simp [captureTyped, hm, element, placesApart, Place.run]⟩
 
+/-- Even with the correct entry, an ordinary formal cannot receive a
+range. This implication does not assert the probe meets DescribePremises. -/
+theorem range_at_ordinary {st : State (R.setting src)} {before : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)} {a a1 : ArrivalAt (R.setting src)} {inputs values : SValuation → Prop}
+    {store : Store} {args : List (String × Held)} {r : String} {ty rty : (R.setting src).Ty}
+    {v : SValuation} {b : RunBase} {es ks : List Place} {pt : SourcePt} {sig : EntrySig (R.setting src)}
+    (actual : R.SignatureOf src pt info.callee sig) (ordinary : sig.ranges.lookup x = none)
+    (hv : values v) (cover : CoversUnder (R.setting src) (st.applyAll before) a1 v)
+    (lookup : info.refs.lookup x = some r)
+    (content : contentIn (evalAll (R.setting src) v (st.applyAll before)) ((st.applyAll before).canon r) =
+      some (.range b es ks))
+    (type : (st.applyAll before).tyOf ((st.applyAll before).canon r) = some ty)
+    (referent : (R.setting src).referent ty = some rty) :
+    ¬ ArgumentsPassed R src st before info a inputs store pt args a1 values := by
+  intro passed
+  obtain ⟨q, capture⟩ := (passed.references v hv cover x r _ ty rty lookup content type referent).2.1 sig actual
+  simp [captureTyped, ordinary] at capture
+
 end PassedSignatures
