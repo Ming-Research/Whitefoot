@@ -36,7 +36,7 @@ theorem join_known {j : String} {fork : State σ} {inputs : List (State σ)} (pa
 
 theorem join_narrows (laws : StateLaws σ) {j : String} {fork : State σ} {inputs : List (State σ)}
     (formed : joinFormed j fork inputs = true) (wfs : ∀ s ∈ inputs, s.WellFormed = true)
-    (roots : ∀ s ∈ inputs, s.hasRootsOf (join σ j fork inputs) = true) {st : State σ} (input : st ∈ inputs) :
+    (roots : ∀ s ∈ inputs, s.sameRoots (join σ j fork inputs) = true) {st : State σ} (input : st ∈ inputs) :
     Narrows st (join σ j fork inputs).readMeasures := by
   have parts := JoinStages.joinFormed_parts formed
   obtain ⟨hJ, _⟩ := Extend.wholeExtends σ laws j fork inputs formed wfs
@@ -45,7 +45,8 @@ theorem join_narrows (laws : StateLaws σ) {j : String} {fork : State σ} {input
   have kept := readMeasures_kept (join σ j fork inputs)
   refine ⟨fun x mem => ?_, JoinCovered.formal_same (wfs st input) more.1 ?_⟩
   · rw [kept.roots] at mem
-    obtain ⟨ver, found⟩ := Option.isSome_iff_exists.1 (List.all_eq_true.1 (roots st input) x mem)
+    have each := (Bool.and_eq_true_iff.1 (roots st input)).1
+    obtain ⟨ver, found⟩ := Option.isSome_iff_exists.1 (List.all_eq_true.1 each x mem)
     exact ⟨ver, StateProof.mem_of_lookup _ found⟩
   · exact kept.known.trans (quiet.1.known.trans ((join_known parts).trans (parts.known st input).symm))
 
@@ -159,7 +160,7 @@ theorem enters_narrows (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     case h_1 fs sts hf hs =>
       rw [hf, hs] at joined
       replace joined : (joinFormed j fs sts && sts.all (·.knownRooted) &&
-        sts.all (·.hasRootsOf (join σ j fs sts))) = true := joined
+        sts.all (·.sameRoots (join σ j fs sts))) = true := joined
       obtain ⟨joined, roots⟩ := (Bool.and_eq_true _ _).mp joined
       rw [Option.some.injEq] at made
       subst made
@@ -182,7 +183,8 @@ theorem enters_narrows (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
     simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at formedIn
     subst made
-    have binder := ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp formedIn.2.2).1).2
+    have entered := ((Bool.and_eq_true _ _).mp formedIn.2.2).1
+    have binder := ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp entered).2).1
     have headed := header_made laws derives two formedIn.1.1.2
     exact ⟨header_roots laws derives two formedIn.1.1.2 (option_all.1 binder),
       JoinCovered.formal_same two headed.wf headed.known⟩
@@ -195,7 +197,8 @@ theorem enters_narrows (laws : StateLaws σ) (formed : CodeFormed σ c derives)
       simp only [Into.formedIn, entering, Option.map_some, Option.getD_some, Bool.and_eq_true] at formedIn
       subst made
       have enters := (FormsProof.Grows.acts laws (wf _ _ entering) formedIn.1.1.1).two
-      have binder := ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp formedIn.2.2).1).2
+      have entered := ((Bool.and_eq_true _ _).mp formedIn.2.2).1
+      have binder := ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp entered).2).1
       have headed := header_made laws derives enters formedIn.1.1.2
       have parts := StateProof.Iterations.headerParts_of laws formedIn.1.1.2
       have member := among p acts st next at_
