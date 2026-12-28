@@ -89,9 +89,10 @@ def declaredRegions (src : Source) (writes : Bool) (fn x : String) : List RowReg
   | none => []
 
 /-- The clauses the actual types carry, including parts of runs [INV-2]. -/
-def siteRelSetting (src : Source) : RelSetting :=
-  let d := SiteTypes.read src
+def SiteTypes.withCarries (d : SiteTypes) : RelSetting :=
   { d.base with Carried := Lifted MT, carries := d.byInstance }
+
+def siteRelSetting (src : Source) : RelSetting := (SiteTypes.read src).withCarries
 
 /-- The cells by which a run of the elements of an array or of another run is
 formed [REF-4]: the elements in the order of their offsets, one slot each. -/
@@ -121,7 +122,7 @@ def siteRunCells : TypeCells MT where
 source's structs, and the effect rows the source's functions declare. -/
 def siteStateSetting (src : Source) : StateSetting :=
   let d := SiteTypes.read src
-  let σ := { d.base with Carried := Lifted MT, carries := d.byInstance }
+  let σ := d.withCarries
   { secondCaseStateSetting with
     toRelSetting := σ
     theoryContra := ObligationProblem.contra σ
@@ -137,12 +138,12 @@ def siteStateSetting (src : Source) : StateSetting :=
       | "box_array_filled", [count, _] => [.cmp .eq (.measure (.field result "inner") "len") count]
       | _, _ => exactRowFacts r args result
     carriedClause := Lifted.clause
-    typed := fun v t =>
+    typed := fun v (t : MT) =>
       match t with
       | .owned (.named (.prelude "Box") ..)
       | .owned (.named (.prelude "Array") [_] [] _) => d.cellsOf.typed v t
       | _ => if d.signatures.isEmpty then secondCaseTyped v t else d.cellsOf.typed v t
-    partSteps := fun t =>
+    partSteps := fun (t : MT) =>
       if d.signatures.isEmpty && !(t matches .owned (.named (.prelude "Box") ..))
       then [] else d.cellsOf.partSteps t
     partDepth := src.decls.foldl (fun n t => n + t.tokens.length) 0
