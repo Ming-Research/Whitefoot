@@ -1,4 +1,5 @@
 import Whitefoot.Rows
+import Whitefoot.CopyNames
 import Whitefoot.MemberRows
 import Whitefoot.Concurrency
 import Whitefoot.SiteJudges
@@ -294,13 +295,14 @@ def readRefs (home : String → ActId) :
   | [], read, k => k read
   | n :: names, read, k => .read (Place.binding (home n) n) fun h => readRefs home names (read ++ [(n, h)]) k
 
-/-- What a launching point gives each member: the references it holds. A
-reference to a member's copy of a cell is none, and no step names one
-(`siteCode_copiesUnnamed`). -/
+/-- A launch passes references under names distinct from the machine's
+copies. Each target, range base and key must lie outside the copies and
+temporaries. References read from a plain store already meet this condition
+(`SourceCopies.readRefs_agree`). -/
 def SourcePt.refs (pt : SourcePt) : List (String × Held) :=
   match pt.caller with
   | some (.launch _ refs _) => refs.filter fun x =>
-      x.2.targets.isSome && !x.1.startsWith copyPrefix && x.2.places.all Place.outsideCopies
+      x.2.targets.isSome && !x.1.startsWith copyPrefix && x.2.places.all Place.isOpen
   | _ => []
 
 /-- The first point of a member that is a call the site's own strand reaches:
