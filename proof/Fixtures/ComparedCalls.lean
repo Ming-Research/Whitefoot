@@ -1,3 +1,4 @@
+import Whitefoot.CallProof.Answers
 import Whitefoot.StateProof.ComparedCalls
 import Fixtures.CallReadings
 
@@ -427,6 +428,48 @@ def filled : Held := held 2 0 [some 7, some 8]
 #guard (eff5Check (answers true) (callee row) (site "w" "w")).isNone
 #guard pairsApart false (realization true 0 2) (machine filled) (site "w" "w") (callee row)
 #guard !pairsApart true (realization true 0 2) (machine filled) (site "w" "w") (callee row)
+
+/-- The callee sees the same window through both entry references. -/
+def enteredStore : Store :=
+  storeOf [("w", filled), (entryName "a", .ref (pl "w")), (entryName "b", .ref (pl "w"))]
+
+def leftPath : RPlace FTy := ⟨.refParam "a", [stepOf (.index "i")]⟩
+def rightPath : RPlace FTy := ⟨.refParam "b", [stepOf (.index "j")]⟩
+def offsetsAtEntry : Valuation := (realization true 0 2).val (machine filled) frame
+
+#guard ((answers true).withRow (callee row)).pr (.apart leftPath rightPath)
+#guard leftPath.heldAt (answers true).tc offsetsAtEntry enteredStore act0
+#guard !rightPath.heldAt (answers true).tc offsetsAtEntry enteredStore act0
+-- The row's separation concerns positions that stand. Here j is past the end.
+#guard !(Query.apart leftPath rightPath).holds (answers true).tc offsetsAtEntry enteredStore act0
+#guard (Query.apart leftPath rightPath).answerHolds (answers true).tc offsetsAtEntry enteredStore act0
+#guard (Query.apart rightPath leftPath).answerHolds (answers true).tc offsetsAtEntry enteredStore act0
+
+-- Live indices still have to select different slots.
+#guard !(Query.apart leftPath rightPath).answerHolds (answers true).tc
+  ((realization true 0 0).val (machine filled) frame) enteredStore act0
+#guard (Query.apart leftPath rightPath).answerHolds (answers true).tc
+  ((realization true 0 1).val (machine filled) frame) enteredStore act0
+
+-- The same implication works for every parameter in order and for just
+-- the parameters kept after an overlap. Here the row names both roots.
+example (v : Valuation) (st : Store)
+    (rows : RowApartOn (fun _ => True) (callee row) (answers true) v st act0) :
+    (Query.apart leftPath rightPath).answerHolds (answers true).tc v st act0 = true :=
+  CallProof.rowAnswer (p := leftPath) (q := rightPath) rows (fun _ _ _ _ => ⟨trivial, trivial⟩) (by decide +kernel)
+
+example (m : Machine Nat) (v : Valuation)
+    (rows : RowApartOn (ParamKept m (callee row)) (callee row) (answers true) v m.store act0) :
+    (Query.apart leftPath rightPath).answerHolds (answers true).tc v m.store act0 = true := by
+  apply CallProof.rowAnswer (p := leftPath) (q := rightPath) rows
+  · intro x y hx hy
+    change SRoot.refParam "a" = .refParam x at hx
+    change SRoot.refParam "b" = .refParam y at hy
+    cases hx
+    cases hy
+    exact ⟨.inl ⟨ent .reads "a" [.index "i"], .head _, rfl⟩,
+      .inl ⟨ent .writes "b" [.index "j"], .tail _ (.head _), rfl⟩⟩
+  · decide +kernel
 
 theorem views : CallViewsAgree "grow" (sig reads writes) typeOf (callee row) where
   params := by decide +kernel
