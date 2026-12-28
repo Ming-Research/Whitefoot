@@ -225,7 +225,7 @@ theorem _root_.Kernel.OnEdge.root_selects (accepts : R.Accepts src) (reads : R.R
     rw [bare_steps kids bare]
     exact .nil
   case inl =>
-    obtain ⟨mv, atoms, rfl, scoped⟩ := reading_scope reads hf listed
+    obtain ⟨mv, atoms, rfl, namesBound⟩ := reading_scope reads hf listed
     have whole : (Tree.node p.prod (p.kids ++ more)).kids = .node "pbase" [.leaf x] :: (steps ++ more) := by
       show p.kids ++ more = _
       rw [kids, List.cons_append]
@@ -238,7 +238,7 @@ theorem _root_.Kernel.OnEdge.root_selects (accepts : R.Accepts src) (reads : R.R
       ((typed_fit reads hf _ typed).kid (k := .node "atom" [mv.written (.node p.prod (p.kids ++ more))])
         List.mem_cons_self).kid List.mem_cons_self
     obtain ⟨_, suffix, shape, word⟩ := place_shape atoms fit whole
-    obtain ⟨here, bound⟩ := scoped _ _ word scope
+    obtain ⟨here, bound⟩ := namesBound _ _ word scope
     obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read reads hf
     refine ⟨rootTy, fun ver at_ => ?_, fun t base => ?_⟩
     · obtain ⟨st0, _, before, after, _, transfer, rfl, _⟩ := edge
