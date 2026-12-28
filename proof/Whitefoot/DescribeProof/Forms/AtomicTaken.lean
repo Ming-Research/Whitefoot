@@ -195,6 +195,7 @@ theorem binding_taken (laws : StateLaws σ) {y x : String} (well : Extend.WF st)
         (typed_kept laws cover rooted (except := fun _ => false) (readsKept_fresh cover free put _) entry place mem rfl)
   rw [← content] at put after
   exact ⟨p, by rw [place]; exact at_, put, entry, took, fun _ _ => by rw [place],
-    DescribeProof.OwnWriteTaken.kept_constants put constant, free, stored, after, path⟩
+    DescribeProof.OwnWriteTaken.kept_constants put constant, free, stored, after, path,
+    fun _ at_q => Option.some.inj (at_.symm.trans at_q)⟩
 
 end Kernel.FormsProof
