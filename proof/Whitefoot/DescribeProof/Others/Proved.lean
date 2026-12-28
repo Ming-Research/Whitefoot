@@ -67,7 +67,7 @@ theorem waits_kept (h : DescribePremises w permits src env entryStart received) 
     have tops := (keeps h covered free earlier made before y (List.mem_of_find?_eq_some found)).tops
     rw [run, stack, targets_run] at tops
     exact tops.staged _ List.mem_cons_self
-  obtain ⟨x, z, target, running, holds, stack, _, _, phase, kind, targets, kept, new, trace, binds⟩ :=
+  obtain ⟨x, running, holds, stack, _, _, phase, kind, kept, new, trace, binds⟩ :=
     begun h free so.execution sub ready look mode frames idle H.fn_ H.caller H.stands
       (fun _ _ _ _ _ _ ran => H.source_of_non_goto ran (by rintro _ eq; cases eq))
       fun r store evs ctl ran o hd n eq =>
@@ -76,9 +76,10 @@ theorem waits_kept (h : DescribePremises w permits src env entryStart received) 
   obtain ⟨q, at_⟩ := placed_at h covered free before running stack
   have readable := at_.readable H.state
   rw [holds] at readable
-  have fresh := binding_fresh h.accepts h.reads h.laws H.caller phase H.state H.mem H.named H.stands kind targets
-  have away : ∀ r ∈ st0.roots, r.1 ≠ binderName z (f.point.pos ++ [0]) := by
-    intro r mem eq
+  have away : ∀ r ∈ st0.roots, ¬ BoundAt f s0 (.binding f.act r.1) := by
+    rintro r mem ⟨⟨z, target⟩, targets, root⟩
+    have eq := (Root.binding.inj root).2
+    have fresh := binding_fresh h.accepts h.reads h.laws H.caller phase H.state H.mem H.named H.stands kind targets
     obtain ⟨v, has⟩ := rooted mem
     have has : st0.rootVer r.1 = some v := has
     rw [eq, fresh] at has
@@ -86,20 +87,23 @@ theorem waits_kept (h : DescribePremises w permits src env entryStart received) 
   -- No root of the state is at the statement's binding.
   have placed : ∀ state, R.stateAt src (SPt.of f.point) = some state → ∀ r ∈ state.roots, ∀ p,
       (R.reading src made earlier s f).place r.1 = some p →
-        Readable s [] p.root ∧ p.root ≠ .binding f.act (binderName z (f.point.pos ++ [0])) := by
+        Readable s [] p.root ∧ ¬ BoundAt f s0 p.root := by
     intro state state_ r mem p place
     obtain rfl := Option.some.inj (H.state.symm.trans state_)
     refine ⟨readable r mem p place, fun root => ?_⟩
     rcases at_.roots st0 H.state r mem p place with rfl | ⟨_, _, rfl⟩ | ⟨y, points⟩
-    · exact away r mem (Root.binding.inj root).2
-    · cases root
-    · rw [← at_.own] at root
-      exact (at_.given y p points).1.away _ root
+    · rw [at_.own] at root
+      exact away r mem root
+    · obtain ⟨_, _, eq⟩ := root
+      cases eq
+    · obtain ⟨_, _, eq⟩ := root
+      rw [← at_.own] at eq
+      exact (at_.given y p points).1.away _ eq
   have left : LeftFrom (m :: prior) s f.readAct made earlier f :=
     ⟨sub.trans (List.suffix_cons _ _), ready, rfl, fun n later within longer g _ => idle n later within longer g⟩
   obtain ⟨r, after, _, first⟩ := Arrivals.record_left so.execution left
   obtain ⟨settles, took, follows⟩ := arrival_kept (inputs := inputs)
-    (Z := fun r => Readable s [] r ∧ r ≠ .binding f.act (binderName z (f.point.pos ++ [0])))
+    (Z := fun r => Readable s [] r ∧ ¬ BoundAt f s0 r)
     (fun state state_ => Formed.accepted_wellFormed R src h.accepts h.reads h.laws _ state state_) first after kept
     (constants_kept reach0 (newest_reached so.execution)) placed
   refine ⟨settles, fun state state_ r mem valid => ?_, took, follows⟩
@@ -118,7 +122,7 @@ theorem waits_kept (h : DescribePremises w permits src env entryStart received) 
     exact at_.origin
   have written := binds e he q ts b bind f.act own r.1 eq
   rw [eq] at written
-  exact away r mem (Root.binding.inj written).2
+  exact away r mem written
 
 /-- What the steps of other sources and the atomic statements keep, at each machine of
 a described execution. -/

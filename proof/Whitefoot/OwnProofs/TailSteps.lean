@@ -130,7 +130,7 @@ theorem entered_types {g : Frame P} (point : g.point = entry) (here : g.act = ac
     have no : (d.b.atomicBinders.find? fun x =>
         (bindArgs d.store act bindings).root? (.binding g.act x) == some (.ref ⟨.state o, []⟩)) = none :=
       List.find?_eq_none.mpr fun x hx held =>
-        fresh d.fn 0 d.b pointed d.body x hx _ (beq_iff_eq.mp held)
+        fresh d.fn 0 d.b pointed d.body x hx _ [] (beq_iff_eq.mp held)
     simp only [Realized.rootTy, stackRootTy, List.findSome?_cons, pointed, d.body, Option.bind_some, no,
       Option.bind_none]
   | _ => rfl

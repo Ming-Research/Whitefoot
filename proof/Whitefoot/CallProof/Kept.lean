@@ -248,7 +248,7 @@ structure Given (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q) (
   changes : ∀ q, q < p → StorageChangesNamedAt c env prog r e ms q
   formed : ∀ q, q ≤ p → FramesHoldReferencesAt (ms q)
   nodes : ∀ n, Reaches c env n (ms p) →
-    CoverPositionsKeptAt c env prog r n ∧ ParametersMissOpenedStatesAt c env prog r n
+    CoverPositionsKeptAt c env prog r n ∧ ParametersMissOpenedStatesAt c env prog r n ∧ OpenedStatesApartAt c env r n
   answers : ∀ n src n', stepAt c env n src = some n' → Reaches c env n' (ms p) → CallsJudgedTrulyAt c env prog r n
 
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in

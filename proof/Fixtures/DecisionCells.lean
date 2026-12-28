@@ -92,7 +92,7 @@ def statementMain : Body T :=
       nd [.share "cell" (.leaf (lit openState)) "DecisionState"] [1],
       nd [.handle "obs" (B "cell")] [2],
       nd [.share "shared" (.agg false 0 [mv (B "cell"), lit (.int 8 false 7)]) "Verdict"] [3],
-      nd [.atomicBegin "state" (B "shared") []] [4],
+      nd [.atomicBegin "state" (B "shared") {}] [4],
       nd [.call 1 [.ref (via "state" [.field 0])] [] ["won"] false] [5],
       nd [.call 3 [.ref (B "obs")] [] ["seen"] false] [6],
       nd [.atomicEnd "state"] [7],

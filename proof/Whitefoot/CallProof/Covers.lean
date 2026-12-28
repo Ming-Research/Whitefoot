@@ -394,8 +394,11 @@ function's paths, one a write, at two of its parameters. -/
 theorem rowApart_grounds (H : CoversApart ok self o val now act)
     (rooted : ∀ w c x l, (w, c) ∈ comparedCovers self → c.root = .refParam x → o.resolve c = some l →
       l.known.root = .refParam x)
-    (opened : ∀ x a u v, self.refParams.contains x = true → o.opened.contains a = true →
+    (opened : ∀ x a u v, self.refParams.contains x = true → o.openedNames.contains a = true →
       rootSel now act (.refParam x) = some u → rootSel now act (.state a) = some v →
+      u.RootsIn fun R => v.RootsIn fun R' => R ≠ R')
+    (distinct : ∀ a t a' t' u v, (a, t) ∈ o.opened → (a', t') ∈ o.opened → t ≠ t' →
+      rootSel now act (.state a) = some u → rootSel now act (.state a') = some v →
       u.RootsIn fun R => v.RootsIn fun R' => R ≠ R') {p q : RPlace T} (h : rowApart self o p q = true) :
     (∀ ps qs, Separate o.tc val now act ⟨p.root, ps⟩ ⟨q.root, qs⟩ ∧
       Separate o.tc val now act ⟨q.root, qs⟩ ⟨p.root, ps⟩) ∨
@@ -436,6 +439,30 @@ theorem rowApart_grounds (H : CoversApart ok self o val now act)
       obtain ⟨s, rfl⟩ := state_root hu
       exact one_root ⟨s, hu, rfl⟩
     exact ⟨separate_roots ra rb fun R a ⟨s, hs, e⟩ => a s hs e, separate_roots rb ra fun R ⟨s, hs, e⟩ a => a s hs e⟩
+  have states : ∀ {a a' : String} {ps qs : List (StepR T)},
+      statesApart o ⟨.state a, ps⟩ ⟨.state a', qs⟩ = true → ∀ ps' qs',
+      Separate o.tc val now act ⟨.state a, ps'⟩ ⟨.state a', qs'⟩ ∧
+        Separate o.tc val now act ⟨.state a', qs'⟩ ⟨.state a, ps'⟩ := by
+    intro a a' ps qs h ps' qs'
+    unfold statesApart at h
+    obtain ⟨_, h⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).2
+    obtain ⟨⟨b, t⟩, mem, h⟩ := List.any_eq_true.mp h
+    obtain ⟨named, h⟩ := Bool.and_eq_true_iff.mp h
+    obtain ⟨⟨b', t'⟩, mem', h⟩ := List.any_eq_true.mp h
+    obtain ⟨named', ne⟩ := Bool.and_eq_true_iff.mp h
+    obtain rfl : b = a := eq_of_beq named
+    obtain rfl : b' = a' := eq_of_beq named'
+    have ne : t ≠ t' := bne_iff_ne.mp ne
+    have root : ∀ x u, rootSel now act (.state x) = some u →
+        u.RootsIn fun R => ∃ s, rootSel now act (.state x) = some (.one ⟨.state s, []⟩) ∧ R = .state s := by
+      intro x u hu
+      obtain ⟨s, rfl⟩ := state_root hu
+      exact one_root ⟨s, hu, rfl⟩
+    have apart : ∀ R : Root, (∃ s, rootSel now act (.state b) = some (.one ⟨.state s, []⟩) ∧ R = .state s) →
+        ¬ ∃ s, rootSel now act (.state b') = some (.one ⟨.state s, []⟩) ∧ R = .state s := by
+      rintro _ ⟨s, hs, rfl⟩ ⟨s', hs', same⟩
+      exact ((distinct b t b' t' _ _ mem mem' ne hs hs').1 _ List.mem_cons_self).1 _ List.mem_cons_self same
+    exact ⟨separate_roots (root b) (root b') apart, separate_roots (root b') (root b) fun R two one => apart R one two⟩
   obtain ⟨rp, ps⟩ := p
   obtain ⟨rq, qs⟩ := q
   unfold rowApart coversApart at h
@@ -473,23 +500,27 @@ theorem rowApart_grounds (H : CoversApart ok self o val now act)
     | refParam y => exact .inl fun ps' qs' => (state h qs' ps').symm
     | binding _ => cases h
     | constant _ => cases h
-    | state _ => cases h
+    | state b => exact .inl (states h)
 
 /-- Two places a node's answer holds apart are separate in a store in which its
-function's covers are apart and its reference parameters miss the states it
-opens, each read as a call reaches it or not. -/
+function's covers are apart, its reference parameters miss its opened states
+and states of different types have different roots. This includes the places
+as a call reaches them. -/
 theorem separated_rows (H : CoversApart ok self o val now act)
     (rooted : ∀ w c x l, (w, c) ∈ comparedCovers self → c.root = .refParam x → o.resolve c = some l →
       l.known.root = .refParam x)
-    (opened : ∀ x a u v, self.refParams.contains x = true → o.opened.contains a = true →
+    (opened : ∀ x a u v, self.refParams.contains x = true → o.openedNames.contains a = true →
       rootSel now act (.refParam x) = some u → rootSel now act (.state a) = some v →
+      u.RootsIn fun R => v.RootsIn fun R' => R ≠ R')
+    (distinct : ∀ a t a' t' u v, (a, t) ∈ o.opened → (a', t') ∈ o.opened → t ≠ t' →
+      rootSel now act (.state a) = some u → rootSel now act (.state a') = some v →
       u.RootsIn fun R => v.RootsIn fun R' => R ≠ R') {p q : RPlace T} {ps qs : List (StepR T)}
     (kept : RootsKept ok p.root q.root) (h : rowApart self o p q = true) (hp : StepsReached p.steps ps)
     (hq : StepsReached q.steps qs) : SeparateNow o.tc val now act ⟨p.root, ps⟩ ⟨q.root, qs⟩ ∧
       SeparateNow o.tc val now act ⟨q.root, qs⟩ ⟨p.root, ps⟩ := by
   obtain ⟨rp, as⟩ := p
   obtain ⟨rq, bs⟩ := q
-  rcases rowApart_grounds H rooted opened h with all | ⟨x, y, v, w, n, m, ep, eq, ne, write, cx, cy⟩
+  rcases rowApart_grounds H rooted opened distinct h with all | ⟨x, y, v, w, n, m, ep, eq, ne, write, cx, cy⟩
   · exact ⟨separate_every_path (fun a b => (all a b).1) ps qs,
       separate_every_path (fun b a => (all a b).2) qs ps⟩
   · cases ep
@@ -499,25 +530,32 @@ theorem separated_rows (H : CoversApart ok self o val now act)
       separate_covers H cy cx hq hp ne.symm kept.symm (by rw [Bool.or_comm]; exact write)⟩
 
 /-- What a node's answer for two places of different roots says of a store in
-which its function's covers are apart and its reference parameters miss the
-states it opens. -/
+which its function's covers are apart, its reference parameters miss its
+opened states and states of different types have different roots. -/
 theorem rowApartOn (H : CoversApart ok self o val now act)
     (rooted : ∀ w c x l, (w, c) ∈ comparedCovers self → c.root = .refParam x → o.resolve c = some l →
       l.known.root = .refParam x)
-    (opened : ∀ x a u v, self.refParams.contains x = true → o.opened.contains a = true →
+    (opened : ∀ x a u v, self.refParams.contains x = true → o.openedNames.contains a = true →
       rootSel now act (.refParam x) = some u → rootSel now act (.state a) = some v →
-      u.RootsIn fun R => v.RootsIn fun R' => R ≠ R') : RowApartOn ok self o val now act := by
+      u.RootsIn fun R => v.RootsIn fun R' => R ≠ R')
+    (distinct : ∀ a t a' t' u v, (a, t) ∈ o.opened → (a', t') ∈ o.opened → t ≠ t' →
+      rootSel now act (.state a) = some u → rootSel now act (.state a') = some v →
+      u.RootsIn fun R => v.RootsIn fun R' => R ≠ R') :
+    RowApartOn ok self o val now act := by
   intro p q ps qs y kept says hp hq hy
   rcases says with h | h
-  · exact (separated_rows H rooted opened kept h hp hq).1.standing y hy
-  · exact (separated_rows H rooted opened (fun a b ea eb => (kept b a eb ea).symm) h hq hp).2.standing y hy
+  · exact (separated_rows H rooted opened distinct kept h hp hq).1.standing y hy
+  · exact (separated_rows H rooted opened distinct (fun a b ea eb => (kept b a eb ea).symm) h hq hp).2.standing y hy
 
 /-- The same of a place apart from one that ends in a window's last elements. -/
 theorem rowsRemoved {ans : Query T → Bool} (H : CoversApart ok self o val now act)
     (rooted : ∀ w c x l, (w, c) ∈ comparedCovers self → c.root = .refParam x → o.resolve c = some l →
       l.known.root = .refParam x)
-    (opened : ∀ x a u v, self.refParams.contains x = true → o.opened.contains a = true →
+    (opened : ∀ x a u v, self.refParams.contains x = true → o.openedNames.contains a = true →
       rootSel now act (.refParam x) = some u → rootSel now act (.state a) = some v →
+      u.RootsIn fun R => v.RootsIn fun R' => R ≠ R')
+    (distinct : ∀ a t a' t' u v, (a, t) ∈ o.opened → (a', t') ∈ o.opened → t ≠ t' →
+      rootSel now act (.state a) = some u → rootSel now act (.state a') = some v →
       u.RootsIn fun R => v.RootsIn fun R' => R ≠ R')
     (stated : ∀ p q, ans (.apart p q) = true → rowApart self o p q = true ∧ RootsKept ok p.root q.root) :
     RowsRemoved o.tc ans val now act := by
@@ -552,10 +590,10 @@ theorem rowsRemoved {ans : Query T → Bool} (H : CoversApart ok self o val now 
       ∃ (x y : String) (v w : Bool) (n m : Nat), rp = .refParam x ∧ rq = .refParam y ∧ x ≠ y ∧
         (v || w) = true ∧ o.CoverAt self v x (ps.take n) ∧ o.CoverAt self w y ((qs ++ [StepR.part t a]).take m) := by
     rcases says with h | h
-    · rcases rowApart_grounds H rooted opened h with all | ⟨x, y, v, w, n, m, ep, eq, rest⟩
+    · rcases rowApart_grounds H rooted opened distinct h with all | ⟨x, y, v, w, n, m, ep, eq, rest⟩
       · exact .inl fun ps' qs' => (all ps' qs').1
       · exact .inr ⟨x, y, v, w, n, m, ep, eq, rest⟩
-    · rcases rowApart_grounds H rooted opened h with all | ⟨y, x, w, v, m, n, eq, ep, ne, write, cy, cx⟩
+    · rcases rowApart_grounds H rooted opened distinct h with all | ⟨y, x, w, v, m, n, eq, ep, ne, write, cy, cx⟩
       · exact .inl fun ps' qs' => (all qs' ps').2
       · exact .inr ⟨x, y, v, w, n, m, ep, eq, ne.symm, by rw [Bool.or_comm]; exact write, cx, cy⟩
   rcases grounds with all | ⟨x, y, v, w, n, m, rfl, rfl, ne, write, cx, cy⟩
@@ -633,8 +671,11 @@ start at are ones the covers speak of. -/
 theorem grounded (H : CoversApart ok self o val now act)
     (rooted : ∀ w c x l, (w, c) ∈ comparedCovers self → c.root = .refParam x → o.resolve c = some l →
       l.known.root = .refParam x)
-    (opened : ∀ x a u v, self.refParams.contains x = true → o.opened.contains a = true →
+    (opened : ∀ x a u v, self.refParams.contains x = true → o.openedNames.contains a = true →
       rootSel now act (.refParam x) = some u → rootSel now act (.state a) = some v →
+      u.RootsIn fun R => v.RootsIn fun R' => R ≠ R')
+    (distinct : ∀ a t a' t' u v, (a, t) ∈ o.opened → (a', t') ∈ o.opened → t ≠ t' →
+      rootSel now act (.state a) = some u → rootSel now act (.state a') = some v →
       u.RootsIn fun R => v.RootsIn fun R' => R ≠ R') (cells : LawfulCells o.tc)
     (held : heldWellFormed now act = true) {l l' : Loc T}
     (sep : SeparatedByTrue o.tc (o.withRow self).pr val entry act l l')
@@ -650,16 +691,16 @@ theorem grounded (H : CoversApart ok self o val now act)
     · rw [ep, eq]
       exact fun a b ea eb => (kept b a eb ea).symm
   obtain ⟨facts, clear⟩ := rowFacts (entry := entry) cells held
-    (fun q no yes => (true_ q (atRoots_given yes)).2 no) stated (rowApartOn H rooted opened)
+    (fun q no yes => (true_ q (atRoots_given yes)).2 no) stated (rowApartOn H rooted opened distinct)
   have reach : ∀ P Q, widened (atRoots ans l.known.root l'.known.root) (.apart P Q) = true →
       SeparateNow o.tc val now act P Q ∧ SeparateNow o.tc val now act Q P := by
     intro P Q yes
     obtain ⟨p, q, says, rp, rq, hp, hq⟩ := widened_apart.mp yes
     obtain ⟨says, kept⟩ := stated p q says
-    have pair := separated_rows H rooted opened kept says hp hq
+    have pair := separated_rows H rooted opened distinct kept says hp hq
     rw [← rp, ← rq] at pair
     exact pair
-  refine ⟨_, facts, clear, rowsRemoved H rooted opened stated, ⟨?_, ?_⟩, .inl ((judgeLoc_atRoots l l').trans sep)⟩
+  refine ⟨_, facts, clear, rowsRemoved H rooted opened distinct stated, ⟨?_, ?_⟩, .inl ((judgeLoc_atRoots l l').trans sep)⟩
   · intro p q y yes
     exact (yes.elim (fun h => (reach p q h).1) (fun h => (reach q p h).2)).standing y
   · intro p q x yes hx
@@ -1346,7 +1387,7 @@ theorem entry_linked {ok : String → Prop} {e : EntryCall T} {start now : Store
 
 /-- The covers of the entry are apart in every store in which the paths of the
 call that started it still select what it passed. The entry's caller has no
-reference parameter, so no row of its own. -/
+reference parameter and opens no state, so no row of its own. -/
 theorem entry_apart {ok : String → Prop} {e : EntryCall T} {start now : Store} (made : e.Made callee o v start a)
     (lawful : LawfulCells o.tc) (kept : e.Selects ok callee start a now) (named : ∀ e ∈ callee.row, ok e.root) :
     CoversApart ok callee o v (start.recall now a) a := by
@@ -1363,6 +1404,7 @@ theorem entry_apart {ok : String → Prop} {e : EntryCall T} {start now : Store}
     (fun x _ l _ res => made.plain x l res) made.judged made.rooted ?_
   · refine grounded caller (fun _ _ _ _ h _ _ => (none_ h).elim) (fun _ _ _ _ h _ _ _ =>
       absurd (show false = true from h) Bool.false_ne_true)
+      (fun _ _ _ _ _ _ one _ _ _ _ => by rw [made.unopened] at one; cases one)
       (by rw [← made.cells]; exact lawful) kept.1 ?_ fun _ _ _ _ => ⟨trivial, trivial⟩
     exact ⟨(e.state.withRow (Boundary.outside : Boundary T K)).pr, fun q yes => ⟨yes, fun no => made.answers q (own_answer no yes)⟩, sep⟩
   intro w hw cat paths _ z hz

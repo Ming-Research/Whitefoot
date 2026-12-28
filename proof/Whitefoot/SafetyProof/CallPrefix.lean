@@ -63,6 +63,7 @@ structure CallArrival (prog : Prog T K) (c : C) (r : Realization T P) (J : Judge
   refs : ReferencesKept c env prog r ms n
   passed : PassedPathsArriveAt c env prog r (ms n)
   states : PassedStatesHeldAt c env r ms n
+  opened : OpenedStatesApartAt c env r (ms n)
   changes : ∀ q, n = q + 1 → StorageChangesNamedAt c env prog r e ms q
   formed : FramesHoldReferencesAt (ms n)
   positions : CoverPositionsKeptAt c env prog r (ms n)
@@ -79,6 +80,7 @@ one. -/
 structure CallFacts (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (m : Machine P) : Prop where
   positions : CoverPositionsKeptAt c env prog r m
   missed : ParametersMissOpenedStatesAt c env prog r m
+  opened : OpenedStatesApartAt c env r m
   passed : PassedPathsArriveAt c env prog r m
   judged : CallsJudgedTrulyAt c env prog r m
 
@@ -96,7 +98,7 @@ structure CallsAt (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q)
   launches : LaunchesJudgedTrulyAt c env prog r J R (ms n)
 
 theorem CallsAt.facts (h : CallsAt prog c r J R env e tc pr nodeOf val ms n) : CallFacts prog c r env (ms n) :=
-  ⟨h.arrival.positions, missOpened h.arrival.states, h.arrival.passed, h.judged⟩
+  ⟨h.arrival.positions, missOpened h.arrival.states, h.arrival.opened, h.arrival.passed, h.judged⟩
 
 /-- A member of a run whose permission was taken is still listed at a later
 turn, so none began before one that lists none. -/
@@ -118,11 +120,11 @@ theorem given_of (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c e
     · exact (before q lt).arrival
     · exact A
   have facts : ∀ m, PassesThrough c env (ms n) m → CoverPositionsKeptAt c env prog r m ∧
-      ParametersMissOpenedStatesAt c env prog r m ∧ PassedPathsArriveAt c env prog r m :=
+      ParametersMissOpenedStatesAt c env prog r m ∧ OpenedStatesApartAt c env r m ∧ PassedPathsArriveAt c env prog r m :=
     Before.inclusive (K := fun m => CoverPositionsKeptAt c env prog r m ∧
-      ParametersMissOpenedStatesAt c env prog r m ∧ PassedPathsArriveAt c env prog r m) (fun u v src reach step rest =>
+      ParametersMissOpenedStatesAt c env prog r m ∧ OpenedStatesApartAt c env r m ∧ PassedPathsArriveAt c env prog r m) (fun u v src reach step rest =>
       let h := past u v src reach step rest
-      ⟨h.positions, h.missed, h.passed⟩) ⟨A.positions, missOpened A.states, A.passed⟩
+      ⟨h.positions, h.missed, h.opened, h.passed⟩) ⟨A.positions, missOpened A.states, A.opened, A.passed⟩
   exact {
     laid := B.laid
     consts := B.consts
@@ -148,14 +150,16 @@ theorem given_of (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c e
       passes := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins => (none_began run ordered begins).elim }
     passed := fun m₀ s st g m₁ act gn k gf gb site callee begins path => by
       have step : stepAt c env m₀ (.strand s) = some m₁ := begins.step
-      exact (facts m₁ ⟨begins.running.1.tail step, path⟩).2.2 m₀ s st g act gn k gf gb site callee begins
+      exact (facts m₁ ⟨begins.running.1.tail step, path⟩).2.2.2 m₀ s st g act gn k gf gb site callee begins
     states := fun q le => (upto q le).states
     changes := fun q lt => (upto (q + 1) lt).changes q rfl
     formed := fun q le => (upto q le).formed
     -- Each fact is of a running frame, whose machine the execution reaches.
     nodes := fun m path =>
       ⟨fun s st fr fn i f b running => (facts m ⟨running.1, path⟩).1 s st fr fn i f b running,
-        fun s st fr fn i f x a u v running => (facts m ⟨running.1, path⟩).2.1 s st fr fn i f x a u v running⟩
+        fun s st fr fn i f x a u v running => (facts m ⟨running.1, path⟩).2.1 s st fr fn i f x a u v running,
+        fun s st fr fn i a a' t t' u v running =>
+          (facts m ⟨running.1, path⟩).2.2.1 s st fr fn i a a' t t' u v running⟩
     answers := fun m src m' step path s st fr fn i f b site callee x y l l' running =>
       (past m m' src running.1 step path).judged s st fr fn i f b site callee x y l l' running }
 

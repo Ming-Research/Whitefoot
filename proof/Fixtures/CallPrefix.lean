@@ -223,6 +223,7 @@ theorem arrival (twice : Bool) {n : Nat} (le : n ≤ 5) : CallProof.CallArrival 
   passed m₀ s st g act gn k gf gb site callee begins :=
     passed_stand twice _ m₀ s st g _ act gn k gf gb site callee begins (.refl _)
   states := states_held twice n le
+  opened := states_apart twice _
   changes q e := changes twice q (by omega)
   formed := frames_held twice n (Nat.lt_succ_of_le le)
   positions := positions_kept twice _
@@ -400,6 +401,7 @@ theorem arrival {n : Nat} (le : n ≤ 2) : CallProof.CallArrival prog code real 
   refs := references.before (by omega)
   passed := arrives _
   states := states_held n (by omega)
+  opened := states_apart _
   changes q e := changes q (by omega)
   formed := frames_held n (by omega)
   positions := positions_kept _
@@ -419,7 +421,7 @@ execution gives the facts of the machines before a turn. -/
 theorem turns : ∀ n, n ≤ 2 → CallProof.CallsAt prog code real judge launchReading takeAll entryCall cells
     (answersOf prog real fnName) (nodesOf layout) real.val ms n :=
   replay basis (run_to.before (by decide)) none_yet (fun _ le => arrival le) fun _ _ _ u _ _ _ _ _ =>
-    ⟨positions_kept u, states_missed u, arrives u, CallProof.callsJudgedTruly (answers u)⟩
+    ⟨positions_kept u, states_missed u, states_apart u, arrives u, CallProof.callsJudgedTruly (answers u)⟩
 
 -- The next step takes the permission.
 #guard (ms 3).members.any fun x => x.2.taken

@@ -474,6 +474,7 @@ theorem made (twice : Bool) : EntryCallMade (code twice) prog real entryCall := 
       chosen := fun y paths given => by cases (show (none : Option CallArg) = some (.ref paths) from given)
       selects := ⟨by cases twice <;> decide +kernel, fun _ _ _ _ mem => (none_ mem).elim⟩
       owned := fun _ => .inl ⟨"a", rfl⟩
+      unopened := rfl
       plain := fun y l h => by
         rw [(exact_some (p := loc "a") h).2]
         exact fun t mem => by cases (show t ∈ ([] : List (StepR FTy)) from mem)
@@ -848,6 +849,10 @@ theorem states_missed (twice : Bool) (n : Machine Pt) :
   intro s st fr fn i f x a u v _ _ _ _ opened
   cases (show false = true from opened)
 
+theorem states_apart (twice : Bool) (n : Machine Pt) : OpenedStatesApartAt (code twice) {} real n := by
+  intro s st fr fn i a a' t t' u v _ _ opened
+  exact (List.not_mem_nil (show (a, t) ∈ ([] : List (String × FTy)) from opened)).elim
+
 theorem answered (twice : Bool) : (Query.ltLen (symIx "i") ⟨.binding "a", []⟩).holds cells (fun _ => 3)
     (ms twice 1).store (head (ms twice 1)).act = true := by
   cases twice <;> decide +kernel
@@ -881,7 +886,7 @@ theorem kept (twice : Bool) {N : Nat} (le : N ≤ 5) :
     (passed_stand twice _) (fun q upto => states_held twice q (Nat.le_trans upto le))
     (fun q lt => changes twice q (Nat.lt_of_lt_of_le lt le))
     (fun q upto => frames_held twice q (Nat.lt_succ_of_le (Nat.le_trans upto le)))
-    (fun n _ => ⟨positions_kept twice n, states_missed twice n⟩)
+    (fun n _ => ⟨positions_kept twice n, states_missed twice n, states_apart twice n⟩)
     (fun n _ _ _ _ => CallProof.callsJudgedTruly (answers twice n))
 
 /-- Whether the head frame of the one strand runs a row. -/

@@ -560,6 +560,7 @@ theorem made : EntryCallMade code prog real entryCall := by
     chosen := fun y paths given => by cases (show (none : Option CallArg) = some (.ref paths) from given)
     selects := ⟨by decide +kernel, fun _ _ _ _ mem => (none_ mem).elim⟩
     owned := fun _ => .inl ⟨"a", rfl⟩
+    unopened := rfl
     plain := fun y l h => by
       rw [(exact_some (p := loc "a") h).2]
       exact fun t mem => by cases (show t ∈ ([] : List (StepR FTy)) from mem)
@@ -1010,6 +1011,10 @@ theorem states_missed (n : Machine Pt) : ParametersMissOpenedStatesAt code takeA
   intro s st fr fn i f x a u v _ _ _ _ opened
   cases (show false = true from opened)
 
+theorem states_apart (n : Machine Pt) : OpenedStatesApartAt code takeAll real n := by
+  intro s st fr fn i a a' t t' u v _ _ opened
+  exact (List.not_mem_nil (show (a, t) ∈ ([] : List (String × FTy)) from opened)).elim
+
 theorem frames_held : ∀ q, q ≤ 5 → FramesHoldReferencesAt (ms q) := fun _ le => (facts (reached le)).held
 
 /-! ## The statements, applied -/
@@ -1020,7 +1025,8 @@ theorem kept : ArgumentsStillSelectAt code takeAll prog real entryCall ms 5 :=
   CallProof.argumentsStillSelect FTy Clause Rows Pt CodePath prog code real takeAll entryCall judge launchReading ms 5
     accepted realizes structural members supplied consts resolved (fun _ _ => lawful) no_summary values made run_to
     (stay_local _) references permitted runs_read (passed_stand _) states_held changes frames_held
-    (fun n _ => ⟨positions_kept n, states_missed n⟩) (fun n _ _ _ _ => CallProof.callsJudgedTruly (answers n))
+    (fun n _ => ⟨positions_kept n, states_missed n, states_apart n⟩)
+    (fun n _ _ _ _ => CallProof.callsJudgedTruly (answers n))
 
 theorem given : CallProof.Given prog code real judge launchReading takeAll entryCall ms 5 where
   laid := ⟨accepted, realizes.1, structural, members, supplied⟩
@@ -1039,7 +1045,7 @@ theorem given : CallProof.Given prog code real judge launchReading takeAll entry
   states := states_held
   changes := changes
   formed := frames_held
-  nodes n _ := ⟨positions_kept n, states_missed n⟩
+  nodes n _ := ⟨positions_kept n, states_missed n, states_apart n⟩
   answers n _ _ _ _ := CallProof.callsJudgedTruly (answers n)
 
 theorem siblings : SiblingsKeepArguments code takeAll prog real ms 5 := CallProof.siblingsKeepArguments given

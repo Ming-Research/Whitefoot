@@ -218,7 +218,7 @@ theorem written_by_node {c : C} {env : Env} {prog : Prog T K} {r : Realization T
     {evs : List RowEvent} {ctl : Control P} (run : RunningFrame c env m s st fr) (site : r.site fr.point = some (fn, i))
     (hf : prog.fn? fn = some f) (hb : f.body = some b)
     (result : execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl) {d : Place}
-    (hd : d ∈ ctl.callWrites) (passed : PassedIn (r.states fn i).opened m.store fr.act d) :
+    (hd : d ∈ ctl.callWrites) (passed : PassedIn (r.states fn i).openedNames m.store fr.act d) :
     i < b.nodes.length ∧ ∃ y ∈ nodeContributes prog b i, y.write = true ∧ (∃ x, y.path.root = .refParam x) ∧
       ∀ n ≤ (anchorSteps y.path.steps).length, ∃ q ∈ r.placesAt m fr fn i (y.path.upTo n), q.covers d = true := by
   obtain ⟨_, nodes⟩ := accepted_body accepts hf hb

@@ -53,6 +53,12 @@ The Lean machine's atomic header lists the objects a statement names beside its 
 - rejected: an agent proposed one list of all the objects in place of the target; the architect rejected it for the owner, because dozens of Lean works under way would all have to change (data: `research/investigations/spec-redesign/LEAN-L12/1980.md`).
 - rejected: an agent proposed a second field of the strand for the objects held beside; the architect rejected it for the owner, because a clause left out there raises no Lean error and the theorem then says nothing of a cancellation (data: `research/investigations/spec-redesign/LEAN-L12/1980.md`).
 
+### decision chapter-seven-keeps-an-atomic-target-apart-from-the-states-beside
+Chapter 7's event of an atomic begin names its target and handle, and a header holds the guard's places and the bindings of the states beside the target.
+- rejected: an agent proposed a fourth argument of the event for the states beside; the architect rejected it for the owner, because every place that writes the event's three arguments would change, the guard read there or not (data: `research/investigations/spec-redesign/LEAN-L4/2125.md`).
+- rejected: an agent proposed an event for each state beside; the architect rejected it for the owner, because every proof by cases on events gets one more and the rule that a begin stands alone in its node would change.
+- rejected: an agent proposed one list of all the states with no target; the architect rejected it for the owner, because the machine keeps its target apart, so each proof, those about one object included, would first find it in the list.
+
 ### decision the-machine-overlaps-one-code
 The Lean model's machine runs one code at an overlap site, overlapping it or not by the implementation's choice, and counts each member's inputs and identities by member.
 - replaced: overlap written in the code, members naming their own copies of accumulated cells and counted by the strand that ran them, was on main; the owner changed it, because a permission's statement would then compare two codes through a transformation the proofs must also prove.

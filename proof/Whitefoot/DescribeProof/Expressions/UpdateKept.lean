@@ -93,7 +93,7 @@ theorem entry_missed (I : Inside d pre post e) {u : Store} (same : ∀ R, u.root
     have now : I.s₁.root? (.binding d.f.act y) = some (.ref ⟨.state o, []⟩ ks) :=
       (same _).symm.trans bound
     have saved : d.m.store.root? (.binding d.f.act y) = some (.ref ⟨.state o, []⟩ ks) :=
-      WriteSource.binder_start I.S.row.toRowRun binder (fun p g mem => by
+      WriteSource.binder_start I.S.row.toRowRun binder (fun _ p g mem => by
         have goes := I.S.goes _ mem
         simp [Ev.endsStep] at goes) I.S.row.finalBoundary now
     obtain ⟨⟨name, t, mode⟩, param, held, get, mem⟩ := entry

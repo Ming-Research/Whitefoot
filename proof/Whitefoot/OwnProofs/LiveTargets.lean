@@ -388,7 +388,7 @@ def FormedFor (track : String → Prop) (c : Ctx Ty) (e : Ev Ty) : Prop :=
 theorem formedFor_own {c : Ctx Ty} {e : Ev Ty} (hd : e.referentFormed c = true) :
     FormedFor (fun y => c.body.isOwn y = true) c e := by
   refine ⟨hd, ?_⟩
-  cases e <;> first | exact True.intro | exact fun _ _ h => .inl h
+  cases e <;> first | exact True.intro | exact fun _ _ h => .inl h | exact fun _ _ _ eq => nomatch eq
 
 theorem EvFormed.forAll {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {e : Ev Ty}
     (hf : EvFormed c prog fn e) : FormedFor (fun _ => True) c e := by
@@ -421,7 +421,7 @@ theorem EvFormed.forAll {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {e : Ev T
     · rename_i t hp
       exact decl p hp
     · contradiction
-  | atomicBegin => intro y hy; cases hy
+  | atomicBegin => exact fun _ _ _ eq => nomatch eq
   | _ => exact True.intro
 
 theorem TrackedLive.event {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty)
@@ -512,11 +512,9 @@ theorem TrackedLive.event {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty
   | join => exact ha
   | joinOne | input | handle => exact (ha.write _ _).bind _
   | atomicBegin x h g =>
-    apply ha.bindRef x
-    intro l hl y hy _
-    simp only [List.mem_singleton] at hl
-    subst hl
-    cases hy
+    refine AState.bindStates_keeps ha fun s hs y _ => hs.bindRef y.1 fun l hl z hz _ => ?_
+    rw [List.mem_singleton.mp hl] at hz
+    cases hz
   | atomicEnd => exact ha.invalidate _ _ _
 
 theorem TrackedLive.events {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty)

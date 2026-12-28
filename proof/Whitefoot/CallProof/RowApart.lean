@@ -80,7 +80,7 @@ structure Setting (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (e
   paths : PathsResolveByStep prog r
   cells : ∀ fn i, LawfulCells (r.states fn i).tc
   kept : ∀ n, Reaches c env n (ms p) →
-    CoverPositionsKeptAt c env prog r n ∧ ParametersMissOpenedStatesAt c env prog r n
+    CoverPositionsKeptAt c env prog r n ∧ ParametersMissOpenedStatesAt c env prog r n ∧ OpenedStatesApartAt c env r n
   answers : ∀ n src n', stepAt c env n src = some n' → Reaches c env n' (ms p) → CallsJudgedTrulyAt c env prog r n
   made : EntryCallMade c prog r e
   passed : ArgumentsStillSelectAt c env prog r e ms p
@@ -166,11 +166,14 @@ theorem Setting.truly {e : EntryCall T} (H : Setting prog c r env e ms p) {j : N
     (sep : SeparatedByTrue (r.states gn k).tc ((r.states gn k).withRow gf.boundary).pr (r.val (ms j) g) (ms j).store
       g.act l l') (kept : RootsKept (ParamKept (ms p) gf.boundary) l.known.root l'.known.root) :
     Grounded (r.states gn k) (r.val (ms j) g) (ms j).store ((ms j).store.recall (ms p).store g.act) g.act l l' := by
-  refine grounded apart (fun w cv x l _ root res => (H.paths.rooted _ _ _ _ res).trans root) ?_ (H.cells gn k) held
-    sep kept
-  intro x a u v param opened hu hv
-  rw [rootSel_recall] at hu hv
-  exact (H.kept _ (H.run.reaches le (Nat.le_refl _))).2 s st g gn k gf x a u v run at₀.site at₀.fn param opened hu hv
+  refine grounded apart (fun w cv x l _ root res => (H.paths.rooted _ _ _ _ res).trans root) ?_ ?_ (H.cells gn k)
+    held sep kept
+  · intro x a u v param opened hu hv
+    rw [rootSel_recall] at hu hv
+    exact (H.kept _ (H.run.reaches le (Nat.le_refl _))).2.1 s st g gn k gf x a u v run at₀.site at₀.fn param opened hu hv
+  · intro a t a' t' u v one two ne hu hv
+    rw [rootSel_recall] at hu hv
+    exact (H.kept _ (H.run.reaches le (Nat.le_refl _))).2.2 s st g gn k a a' t t' u v run at₀.site one two ne hu hv
 
 /-- The covers of an activation in use at turn `p`, at each turn at which its
 frame runs, are apart in the store of turn `p`. -/
@@ -268,8 +271,10 @@ theorem Setting.rowsUnder {e : EntryCall T} (H : Setting prog c r env e ms p) {v
     (now : CoversApart (ParamKept (ms p) f.boundary) f.boundary (r.states fn i) v (ms p).store fr.act) :
     RowApartOn (ParamKept (ms p) f.boundary) f.boundary (r.states fn i) v (ms p).store fr.act :=
   rowApartOn now (fun _ _ _ _ _ root res => (H.paths.rooted _ _ _ _ res).trans root)
-    fun x a u v param opened hu hv =>
-      (H.kept _ (.refl _)).2 s st fr fn i f x a u v running site hf param opened hu hv
+    (fun x a u v param opened hu hv =>
+      (H.kept _ (.refl _)).2.1 s st fr fn i f x a u v running site hf param opened hu hv)
+    fun a t a' t' u v one two ne hu hv =>
+      (H.kept _ (.refl _)).2.2 s st fr fn i a a' t t' u v running site one two ne hu hv
 
 theorem Setting.rows {e : EntryCall T} (H : Setting prog c r env e ms p) : KeptRowApartAt c env prog r (ms p) :=
   fun _ _ _ _ _ _ running site hf => H.rowsUnder running site hf (H.coversAt running site hf)
@@ -279,12 +284,14 @@ theorem Setting.ranges {e : EntryCall T} (H : Setting prog c r env e ms p) (orde
     RowRangesApartHoldsAt c env prog r (ms p) := by
   intro s st fr fn i f running site hf a b as bs X yes ha hb hx
   have now := H.coversAt running site hf
+  have opened := fun x a u v => (H.kept _ (.refl _)).2.1 s st fr fn i f x a u v running site hf
+  have distinct := fun a t a' t' u v => (H.kept _ (.refl _)).2.2 s st fr fn i a a' t t' u v running site
   have pair : SeparateNow (r.states fn i).tc (r.val (ms p) fr) (ms p).store fr.act ⟨b.root, bs⟩ ⟨a.root, as⟩ := by
     rcases yes with yes | yes
-    · exact (separated_rows now (fun _ _ _ _ _ root res => (H.paths.rooted _ _ _ _ res).trans root)
-        (fun x a u v => (H.kept _ (.refl _)).2 s st fr fn i f x a u v running site hf) (fun _ _ _ _ => ⟨.inr ordered, .inr ordered⟩) yes ha hb).2
-    · exact (separated_rows now (fun _ _ _ _ _ root res => (H.paths.rooted _ _ _ _ res).trans root)
-        (fun x a u v => (H.kept _ (.refl _)).2 s st fr fn i f x a u v running site hf) (fun _ _ _ _ => ⟨.inr ordered, .inr ordered⟩) yes hb ha).1
+    · exact (separated_rows now (fun _ _ _ _ _ root res => (H.paths.rooted _ _ _ _ res).trans root) opened distinct
+        (fun _ _ _ _ => ⟨.inr ordered, .inr ordered⟩) yes ha hb).2
+    · exact (separated_rows now (fun _ _ _ _ _ root res => (H.paths.rooted _ _ _ _ res).trans root) opened distinct
+        (fun _ _ _ _ => ⟨.inr ordered, .inr ordered⟩) yes hb ha).1
   obtain ⟨one, two⟩ := pair X (.inr hx)
   exact ⟨fun y hy => (one y hy).swap, two⟩
 
