@@ -26,8 +26,7 @@ private theorem entered_call {σ : StateSetting} {prm : RowParams} {sp : SourceS
     split at declared
     · split at declared
       · cases declared
-      · dsimp only at declared
-        split at declared
+      · split at declared
         · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 declared
           cases enters
         · cases declared
