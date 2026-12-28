@@ -6,8 +6,9 @@ use std::fmt::Write as _;
 
 use crate::semantic::kernel;
 use crate::semantic::kernel::derive::literal::Lin;
-use crate::semantic::kernel::derive::search::{Problem, take_pairs_compared};
+use crate::semantic::kernel::derive::search::Problem;
 use crate::semantic::kernel::derive::theory::AtomKind;
+use crate::semantic::kernel::tallies::{Counting, Tally};
 
 use super::{concrete, report};
 
@@ -28,10 +29,10 @@ fn below_joined_references(levels: usize) -> String {
     out
 }
 
-fn counted<T>(work: impl FnOnce() -> T) -> (T, usize) {
-    take_pairs_compared();
+fn counted<T>(work: impl FnOnce() -> T) -> (T, u64) {
+    let counting = Counting::start();
     let result = work();
-    (result, take_pairs_compared())
+    (result, counting.of(Tally::ReadPair))
 }
 
 /// The reads grow four-fold from 6 levels to 8 and their pairs sixteen-fold;
