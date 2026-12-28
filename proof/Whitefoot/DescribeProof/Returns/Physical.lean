@@ -51,7 +51,9 @@ private theorem fields_typed (laws : StateLaws σ) (idx : String → Option Int)
         refine fields_typed laws idx rest (base ++ [k]) el (b.at? [k]) fields ?_ x mem
         intro child present
         have walk : walkPath σ idx b ty [.field f] = some ([k], el) := by
-          rw [walkPath, field, present]
+          rw [walkPath, field]
+          dsimp only
+          rw [present]
           rfl
         have valid := laws.parts idx b ty [.field f] [k] el child
           (Bool.and_eq_true_iff.mp (typed b rfl)).2 walk present
@@ -102,7 +104,8 @@ theorem PhysicalRow.places (good : PhysicalRow σ row idx ty a) (laws : StateLaw
   have checked : ∀ x ∈ row.parts σ idx ty (some a) false, x.typed = true ∧ x.backed = true := by
     intro x mem
     by_cases fields : FieldsOnly (row.region fun t => match t with | .name y => idx y | _ => none)
-    · exact fields_typed laws idx _ [] ty (some a) fields (by rintro _ rfl; exact typed) x mem
+    · exact fields_typed laws idx _ [] ty (some a) fields
+        (fun _ eq => Option.some.inj eq ▸ typed) x mem
     exact (good x mem).1 fields
   obtain ⟨ps, places, _⟩ := RowPlaces.row_placed (σ := σ) (row := row) (idx := idx)
     (ty := ty) (h := .ref q ks) (w := some a) fun x mem =>
