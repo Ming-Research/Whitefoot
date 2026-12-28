@@ -173,14 +173,14 @@ read [REL-1, STATE-5]. -/
 def siteHeaderInvariants (prm : RowParams) (src : Source) (f : SourceFn) (q : SPos) : List (Option HeaderInvariant) :=
   match stmtAt f.body q with
   | some s => (s.stmt.kids.filter (·.prod == "header_invariant")).map fun n =>
-      (RelRead.headerInvariant n).map (·.measures siteRelSetting (scopedTy prm src f (headerScope f q s)))
+      (RelRead.headerInvariant n).map (·.measures secondCaseRelSetting (scopedTy prm src f (headerScope f q s)))
   | none => []
 
 /-- The local invariant the statement at a position is [REL-1]. -/
 def localRead (prm : RowParams) (src : Source) (f : SourceFn) (q : SPos) : Option LocalInvariant :=
   (stmtAt f.body q).bind fun s =>
     if s.stmt.prod == "invariant_stmt" then
-      (RelRead.localInvariant s.stmt).map (·.measures siteRelSetting (scopedTy prm src f (scopeAt f q)))
+      (RelRead.localInvariant s.stmt).map (·.measures secondCaseRelSetting (scopedTy prm src f (scopeAt f q)))
     else none
 
 /-- What the symbolic code reads of a source's types and declarations, its
