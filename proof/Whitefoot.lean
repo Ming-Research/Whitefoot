@@ -1923,6 +1923,16 @@ import Whitefoot.DescribeProof.KnownReferents.Headers
 import Whitefoot.DescribeProof.KnownReferents.Functions
 import Whitefoot.DescribeProof.KnownReferents.Statements
 import Whitefoot.DescribeProof.KnownReferents.Proved
+import Whitefoot.DescribeProof.HeldReferences.Runs
+import Whitefoot.DescribeProof.RootKeys.Acts
+import Whitefoot.DescribeProof.RootKeys.Transfers
+import Whitefoot.DescribeProof.RootKeys.Steps
+import Whitefoot.DescribeProof.RootKeys.Readings
+import Whitefoot.DescribeProof.RootKeys.Guard
+import Whitefoot.DescribeProof.RootKeys.GuardKeys
+import Whitefoot.DescribeProof.RootKeys.GuardTransfers
+import Whitefoot.DescribeProof.RootKeys.AtRead
+import Whitefoot.DescribeProof.RootKeys.Runs
 import Whitefoot.TypeProof.PreludeSignatures
 import Whitefoot.ValidityDigest
 import Whitefoot.ValidityDigestProof
