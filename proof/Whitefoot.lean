@@ -1771,6 +1771,7 @@ import Whitefoot.DescribeProof.Expressions.StepWalks
 import Whitefoot.DescribeProof.Expressions.RunWalks
 import Whitefoot.DescribeProof.Expressions.ReadsFound
 import Whitefoot.DescribeProof.Expressions.ThroughFound
+import Whitefoot.DescribeProof.Expressions.RunForms
 import Whitefoot.StateProof.JudgedViews
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations
@@ -1854,6 +1855,7 @@ import Whitefoot.ChapterSettingProof.Layout
 import Whitefoot.ChapterSettingProof.Values
 import Whitefoot.HostMeetsFit
 import Whitefoot.ChapterSettingProof.Windows
+import Whitefoot.ChapterSettingProof.RangeWords
 import Whitefoot.ChapterSettingLaws
 import Whitefoot.WholeCaseSettings
 import Whitefoot.ReadRecords.Core
