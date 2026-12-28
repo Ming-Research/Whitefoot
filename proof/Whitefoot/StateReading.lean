@@ -1,4 +1,5 @@
 import Whitefoot.Arrivals
+import Whitefoot.RowExpressions
 import Whitefoot.StateRows
 import Whitefoot.StatePlaces
 import Whitefoot.DeclaredInvariants
@@ -234,6 +235,30 @@ def ArgumentsWritten (src : Source) (prm : RowParams) : Prop :=
     ∀ name g, resolveCall prm src (.node "call" ck) = .function name → src.fn? name = some g →
       (callArgs ck).length = g.params.length
 
+/-! ## Calls of supplied instances -/
+
+/-- The expression evaluated at this point of the source. A list stage
+uses its current item, including the rewrite after a part move. For an
+ordinary statement the held row itself only moves the owner, and the
+rewritten statement evaluates its call at `afterPartMove`. -/
+def InstanceExpression (prm : RowParams) (src : Source) (pt : SourcePt) (pi : PosInfo)
+    (marked : Option String) (e : Tree) : Prop :=
+  match listStage? prm src pt.fn pi.stmt pt.phase with
+  | some (es, i, second) => marked = none ∧ DescribeProof.listedExpr pi.scope es i second = some e
+  | none =>
+    ∃ stmt, (pt.phase = 0 ∧ partMove? pi.scope pi.stmt = none ∧ stmt = pi.stmt ∨
+      pt.phase = afterPartMove ∧ ∃ m, partMove? pi.scope pi.stmt = some m ∧ stmt = m.stmt) ∧
+      (marked = none ∧ DescribeProof.RowCall stmt e ∨ marked = some "spawn" ∧ DescribeProof.RowStart stmt e)
+
+/-- A call or start of a library or host instance writes one argument per
+parameter [GRAM-8]. Compare before pairing names with operands, even if an
+operand stops the row before it can pass the arguments. -/
+def InstanceArgumentsWritten (src : Source) (prm : RowParams) : Prop :=
+  ∀ ⦃pt : SourcePt⦄ ⦃f : SourceFn⦄ ⦃pi : PosInfo⦄ ⦃marked : Option String⦄ ⦃e : Tree⦄
+    ⦃t : CallTarget⦄ ⦃as : List Tree⦄, src.fn? pt.fn = some f → posInfo f pt.pos = some pi →
+      InstanceExpression prm src pt pi marked e → instanceOf? prm src pt.fn marked e = some (t, as) →
+      as.length = t.params.length
+
 /-! ## The condition -/
 
 /-- The parameters and the setting of a symbolic code are read from the
@@ -242,6 +267,7 @@ named constants hold at the start of an execution.
 
 - `table`, `operation`: at each value row of the operation table the rows run
   the table, and the setting applies a row as the rows do [OP-17].
+- `instanceArguments`: a supplied instance takes all the written operands.
 - `total`: a call that resolves to an operation a declaration names is a call
   of the declaration, which owes its requirements and applies no row
   (`declaredCall?`), so the operation has no Domain of its own to stop at: a
@@ -308,6 +334,7 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
     OpFamily.ofSpelling? row = some (.op o) → prm.operation row targs ws = tableOperation row targs ws
   operation : ∀ (r : String) (ws : List Owned),
     σ.apply r ws = (prm.operation (rowKeyParts r).1 (rowKeyParts r).2 ws).toOption
+  instanceArguments : InstanceArgumentsWritten src prm
   total : ∀ (path : List String) (row : String), prm.callee src path = .operation row →
     (sp.declared row).isSome = true → ∀ (targs : List String) (ws : List Owned) (why : String),
       prm.operation row targs ws = .error why → stuckOwner why ≠ some .operations
