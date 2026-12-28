@@ -83,7 +83,7 @@ def frozenCycle : Lowered := { prog := [
       nd [.share "h" (.leaf (lit (.agg false 0 .nil))) "FrozenLink"] [3],
       nd [.handle "g" (B "h")] [4],
       nd [.init "x" (.agg false 1 [mv (B "g"), mv (B "f")])] [5],
-      nd [.atomicBegin "v" (B "h") []] [6],
+      nd [.atomicBegin "v" (B "h") {}] [6],
       nd [.swap (via "v") (B "x")] [7],
       nd [.atomicEnd "v"] [8],
       nd [.scopeExit [["v"]]] [9],

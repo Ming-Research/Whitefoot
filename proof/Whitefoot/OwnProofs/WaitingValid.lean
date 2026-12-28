@@ -241,7 +241,7 @@ private theorem owed_keeps (h : R.StepFrom m s st m') {p : Pending} {tail : List
         rintro rfl
         refine ConsumeKeeps.life_untouched h.next_reached.statementsLive ended (by rw [eq]; rfl)
           (st' := { st with steps := st.steps + 1, pending := pend ++ tail }) (by rw [eq, ← strands]; rfl)
-          (fun same => ?_) mem (.inr (by rw [mode]; simp [Mode.begun, Atomic.held]))
+          (fun same => ?_) mem (.inr (by rw [mode]; exact List.contains_iff_mem.mpr held))
         obtain rfl := self (by rw [own]; exact same.trans sid)
         exact ⟨rfl, rfl⟩
       have aside : Root.binding f.act x' ≠ .binding g.act x := by
@@ -251,14 +251,12 @@ private theorem owed_keeps (h : R.StepFrom m s st m') {p : Pending} {tail : List
           (ExitHistory.frame_ids reach live acts f (by rw [stack]; exact List.mem_cons_self)).trans sid
         obtain rfl := self (by rw [← act]; exact fid)
         obtain ⟨rfl, _⟩ := List.cons.inj (stack.symm.trans frames)
-        obtain ⟨fn', j', b', node, point', body', atNode, place, guard, last⟩ := begins
+        obtain ⟨fn', j', b', node, point', body', atNode, e, last, begun⟩ := begins
         rw [point] at point'
         cases point'
         obtain rfl := Option.some.inj (body.symm.trans body')
         apply off
-        unfold Body.atomicBinders
-        exact List.mem_flatMap.mpr ⟨node, List.mem_of_getElem? atNode,
-          List.mem_filterMap.mpr ⟨.atomicBegin x' place guard, Ev.mem_of_getLast? last, rfl⟩⟩
+        exact Body.mem_atomicBinders.mpr ⟨node, List.mem_of_getElem? atNode, e, Ev.mem_of_getLast? last, begun⟩
       refine ⟨new ++ [⟨s, .access { kind := .write, place := Place.binding f.act x' }, a, false⟩], ?_, fun e he => ?_⟩
       · rw [show m'.trace = m₁.trace by rw [eq]; rfl, grows]
         apply Array.ext'
