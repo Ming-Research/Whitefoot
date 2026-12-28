@@ -367,6 +367,33 @@ theorem lasts_entry (laws : StateLaws σ) (ha : EntryArrival σ sig a)
   exact lasts_quiet (entryRoots_wellFormed laws ha.1) like.2.wellFormed like.1
     (fun _ _ => rfl) initial cover (entry_lasts laws ha initial args own separate)
 
+/-- The first machine of this activation supplies its placement and
+the separation of its incoming references, also at a later machine. -/
+theorem begins_outside {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits}
+    {env : Env} {start : EntryStart} {received : start.Formed}
+    (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (noTail : EntryRecords.NoTransfer R src start received prior)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    {s : StrandId} {act : ActId} {p : SPt} {a : ArrivalAt (R.setting src)}
+    (begins : R.BeginsAt src s act (m :: prior) p a) :
+    a.place = placesAt a.entry [] act referentBinding ∧ EntryRecords.OutsideRefs a.entry act := by
+  obtain ⟨n, earlier, f, _, _, suffix, ready, arrives, first, rfl, rfl, _⟩ := begins
+  have there := execution_suffix (m :: prior) n earlier ex suffix
+  have sub : earlier <:+ prior := by
+    obtain ⟨pre, eq⟩ := suffix
+    cases pre with
+    | nil =>
+      cases eq
+      exact List.suffix_refl _
+    | cons head rest =>
+      have tail := (List.cons.inj eq).2
+      exact (List.suffix_cons n earlier).trans ⟨rest, tail⟩
+  have before : EntryRecords.NoTransfer R src start received earlier :=
+    fun node past within => noTail node past (within.trans sub)
+  obtain ⟨entry, place⟩ := EntryRows.first_places there arrives first
+  exact ⟨by rw [entry]; exact place, EntryRecords.reading_outside h free before there ready⟩
+
 /-- The entry obligation of `RunKeeps`. Take the machine at which this
 activation arrived, even if it now stands in a much later machine. -/
 theorem entry_holds {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits}
@@ -393,22 +420,8 @@ theorem entry_holds {R : Reader} {src : SourceProgram} {w : Witness R} {permits 
   have own : ∀ x ∈ sig.params, referentBinding x.1 = none := fun x mem =>
     (FormsProof.params_own know.reads hg x.1 (by rw [← names]; exact List.mem_map_of_mem mem)).1
   refine lasts_entry know.laws arrival cover (ways.enters s act p sig a into arrival begins) own ?_
-  obtain ⟨n, earlier, f, _, _, suffix, ready, arrives, first, rfl, rfl, _⟩ := begins
-  have there := execution_suffix (m :: prior) n earlier ex suffix
-  have sub : earlier <:+ prior := by
-    obtain ⟨pre, eq⟩ := suffix
-    cases pre with
-    | nil =>
-      cases eq
-      exact List.suffix_refl _
-    | cons head rest =>
-      have tail := (List.cons.inj eq).2
-      exact (List.suffix_cons n earlier).trans ⟨rest, tail⟩
-  have before : EntryRecords.NoTransfer R src start received earlier :=
-    fun node past within => noTail node past (within.trans sub)
-  obtain ⟨entry, place⟩ := EntryRows.first_places there arrives first
-  exact FormalsApart.entry_separate (act := f.readAct) arrival (by rw [entry]; exact place)
-    (EntryRecords.reading_outside h free before there ready) own
+  obtain ⟨place, outside⟩ := begins_outside h free noTail ex begins
+  exact FormalsApart.entry_separate arrival place outside own
 
 end HeldReferences
 end DescribeProof
