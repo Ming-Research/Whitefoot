@@ -271,24 +271,8 @@ content. -/
 theorem take_root {j : String} {fork : State σ} {inputs : List (State σ)} {i k : Nat} {st first J : State σ}
     {v : SValuation} (h : Take j fork inputs i k st first J v) {rv : String × String} (mem : rv ∈ J.roots) :
     ∃ e, (rv.1, e) ∈ st.roots ∧ contentIn (evalAll σ v J) rv.2 = contentIn (evalAll σ v st) e := by
-  have hw := h.wf st h.mem
-  rw [h.grows.roots] at mem
-  rcases joinVersions_roots j inputs _ _ h.baseHas rv mem with ⟨q, hq, eq⟩ | ⟨hm, hno⟩
-  · obtain ⟨e, hr⟩ := h.rootJoined q hq
-    refine ⟨e, ?_, ?_⟩
-    · rw [eq]
-      exact mem_of_lookup _ hr.root
-    · rw [eq, ← content_cases v hw h.jwf h.sub (.inl hr.version)]
-      exact hr.content
-  · have hver : st.rootVer rv.1 = some rv.2 := by
-      cases hall : (liveInputs σ inputs).all fun (_, s) => s.rootVer rv.1 == some rv.2 with
-      | true => exact beq_iff_eq.1 (List.all_eq_true.1 hall (i, st) h.taken)
-      | false =>
-        have hj : rv ∈ joinedRoots (liveInputs σ inputs) first :=
-          List.mem_filter.2 ⟨hm, by show (!_) = true; rw [hall]; rfl⟩
-        exact absurd rfl (hno rv hj)
-    have hem : (rv.1, rv.2) ∈ st.roots := mem_of_lookup _ hver
-    exact ⟨rv.2, hem, content_cases v hw h.jwf h.sub (.inl (has_of_isVer (wf_rootVer hw _ hem)))⟩
+  obtain ⟨e, root, _, value⟩ := h.passed mem
+  exact ⟨e, mem_of_lookup _ root, value⟩
 
 open JoinStages JoinCovered in
 /-- A join keeps the referents' roots, as each input has them. -/

@@ -1,5 +1,5 @@
 import Fixtures.MeasureArrival
-import Whitefoot.StateProof.JoinParts
+import Whitefoot.StateProof.JoinMeasures
 
 namespace MeasureJoin
 open Kernel
@@ -20,7 +20,7 @@ private def source (base : Nat) : Option Source := do
   return readSource tree
 
 private def sample (src : Source) (sym : SrcCode secondCaseStateSetting) (k : FactsCarry) :
-    Option (Nat × Bool × List String × List String) := do
+    Option (Nat × Bool) := do
   let (s, f) ← (readyOf k.prev).find? fun sf => sf.2.point.fn == "fill" && sf.2.point.pos == [3]
   let j ← sym.joinOf f.point
   let st ← stateAt sym secondCaseDerives (SPt.of f.point)
@@ -40,9 +40,15 @@ private def sample (src : Source) (sym : SrcCode secondCaseStateSetting) (k : Fa
   let common := st.facts.filter fun g => g.id == "entry requirement 1" && g.plain
   guard (plainMeasures common == [("v entry values^", "len")])
   let bounds := st.facts.filter fun g => g.id.startsWith (j ++ " bound ") && g.plain
-  return (i, value == u64V 9, bounds.map (·.id), (st.facts.filter (!·.plain)).map (·.id))
+  guard (bounds.any fun g => match g.stated with
+    | .rel (.cmp .le lhs (.lit _ _ 9)) => lhs.names.contains read
+    | _ => false)
+  guard (st.has "[2, 0, 0].0 value" && st.facts.any fun g =>
+    g.id == "[2, 0, 0].0 value:type0" && g.cond.any fun c => c.join == j && c.input == 1)
+  guard (value == u64V 9 || value == u64V 4)
+  return (i, value == u64V 9)
 
-private def probe (base : Nat) : Option (List String × Bool × List (Nat × Bool × List String × List String)) := do
+private def probe (base : Nat) : Option (List (Nat × Bool)) := do
   let src ← source base
   let code : SourceCodeK := { source := src, params := secondCaseParams }
   let sym := secondCaseSymOf src
@@ -51,14 +57,11 @@ private def probe (base : Nat) : Option (List String × Bool × List (Nat × Boo
   let (last, samples) := rest.foldl (fun (k, xs) next =>
     let after := SecondCaseWalk.advanceWith code sym k next
     (after, xs ++ (sample src sym after).toList)) (start, [])
-  return (last.problems.map (·.text), last.prev.ended == some (.owned (exitStatusValue 0)), samples)
+  guard (last.problems.isEmpty && last.prev.ended == some (.owned (exitStatusValue 0)))
+  return samples
 
-#eval probe 3
-#eval probe 4
-
-#guard match probe 3, probe 4 with
-  | some ([], true, [(i, true, _, _)]), some ([], true, [(k, false, _, _)]) => i != k
-  | _, _ => false
+#guard probe 3 == some [(1, true)]
+#guard probe 4 == some [(0, false)]
 
 open StateProof.Parts in
 example {σ : StateSetting} {fork st : State σ} {remaining : List (Nat × State σ)}

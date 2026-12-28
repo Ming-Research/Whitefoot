@@ -895,23 +895,18 @@ theorem rootJoined (h : Take j fork inputs i k st first J v) : ∀ q ∈ joinedR
   · have h1 : J.tyOf (joinedVer j q.1) = some ta := tyOf_of_mem (wf_parts h.jwf).1 hnodeJ
     rw [h1, tyOf_cases hw h.jwf h.sub (Or.inl hever), htb, hab]
 
-theorem roots (h : Take j fork inputs i k st first J v) {a : ArrivalAt σ} (hc : CoversUnder σ st a v) :
-    ∀ rv ∈ J.roots, ∃ p, a.place rv.1 = some p ∧
-      RootAgreement J (evalAll σ v J) a.entry a.store rv.1 rv.2 p := by
-  intro rv hrv
+/-- Both a common version and a newly joined version read the type and
+content of the root on the edge taken. -/
+theorem passed (h : Take j fork inputs i k st first J v) {rv : String × String} (hrv : rv ∈ J.roots) :
+    ∃ e, st.rootVer rv.1 = some e ∧ J.tyOf rv.2 = st.tyOf e ∧
+      contentIn (evalAll σ v J) rv.2 = contentIn (evalAll σ v st) e := by
   have hw := h.wf st h.mem
-  have hformal := formal_same hw h.jwf h.known
   rw [h.grows.roots] at hrv
   rcases joinVersions_roots j inputs _ _ h.baseHas rv hrv with ⟨q, hq, he⟩ | ⟨hm, hno⟩
   · obtain ⟨e, hr⟩ := h.rootJoined q hq
-    obtain ⟨p, hp, hra⟩ := hc.2.2.2.1 (q.1, e) (mem_of_lookup _ hr.root)
-    obtain ⟨m, hmem, hmn, ins, hmk⟩ := hr.node
     rw [he]
-    refine ⟨p, hp, rootAgreement_moved v hw h.jwf h.sub (hformal q.1) h.entry ?_ ?_ ?_ hra⟩
-    · rw [← hmn]
-      exact isVer_of_node h.jwf (h.grows.nodes.subset hmem) hmk
-    · rw [hr.content, content_cases v hw h.jwf h.sub (Or.inl hr.version)]
-    · rw [hr.type, tyOf_cases hw h.jwf h.sub (Or.inl hr.version)]
+    exact ⟨e, hr.root, hr.type.trans (tyOf_cases hw h.jwf h.sub (.inl hr.version)),
+      hr.content.trans (content_cases v hw h.jwf h.sub (.inl hr.version))⟩
   · have hver : st.rootVer rv.1 = some rv.2 := by
       cases hall : (liveInputs σ inputs).all fun (_, s) => s.rootVer rv.1 == some rv.2 with
       | true => exact beq_iff_eq.1 (List.all_eq_true.1 hall (i, st) h.taken)
@@ -922,10 +917,18 @@ theorem roots (h : Take j fork inputs i k st first J v) {a : ArrivalAt σ} (hc :
     have hem : (rv.1, rv.2) ∈ st.roots := mem_of_lookup _ hver
     have hiv := wf_rootVer hw (rv.1, rv.2) hem
     have hhas := has_of_isVer hiv
-    obtain ⟨p, hp, hra⟩ := hc.2.2.2.1 (rv.1, rv.2) hem
-    exact ⟨p, hp, rootAgreement_moved v hw h.jwf h.sub (hformal rv.1) h.entry
-      (by rw [isVer_cases hw h.jwf h.sub (Or.inl hhas)]; exact hiv)
-      (content_cases v hw h.jwf h.sub (Or.inl hhas)) (tyOf_cases hw h.jwf h.sub (Or.inl hhas)) hra⟩
+    exact ⟨rv.2, hver, tyOf_cases hw h.jwf h.sub (.inl hhas), content_cases v hw h.jwf h.sub (.inl hhas)⟩
+
+theorem roots (h : Take j fork inputs i k st first J v) {a : ArrivalAt σ} (hc : CoversUnder σ st a v) :
+    ∀ rv ∈ J.roots, ∃ p, a.place rv.1 = some p ∧
+      RootAgreement J (evalAll σ v J) a.entry a.store rv.1 rv.2 p := by
+  intro rv hrv
+  have hw := h.wf st h.mem
+  have hformal := formal_same hw h.jwf h.known
+  obtain ⟨e, root, ty, value⟩ := h.passed hrv
+  obtain ⟨p, hp, hra⟩ := hc.2.2.2.1 (rv.1, e) (mem_of_lookup _ root)
+  exact ⟨p, hp, rootAgreement_moved v hw h.jwf h.sub (hformal rv.1) h.entry
+    (wf_rootVer h.jwf rv hrv) value ty hra⟩
 
 /-- A literal of another input is false at the arrival, so what the join
 keeps under a literal is the input's own. -/
