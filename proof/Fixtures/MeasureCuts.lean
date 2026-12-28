@@ -1,4 +1,6 @@
 import Whitefoot.DescribeProof.MeasureCuts
+import Whitefoot.DescribeProof.MeasureEdits
+import Whitefoot.DescribeProof.MeasurePrefixes
 
 /-! # Using the completed versions at a measure read -/
 
@@ -60,3 +62,11 @@ end MeasureCuts
 #print axioms Kernel.StateProof.header_version_at
 #print axioms Kernel.StateProof.stored_version_at
 #print axioms Kernel.StateProof.version_read_at
+
+#print axioms Kernel.DescribeProof.traced_entry_inputs
+#print axioms Kernel.StateProof.acts_version_inputs
+#print axioms Kernel.StateProof.raw_measure_read
+
+#print axioms Kernel.StateProof.single_edit_at
+#print axioms Kernel.StateProof.range_edit_at
+#print axioms Kernel.StateProof.returned_cut_at
