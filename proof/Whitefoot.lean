@@ -1640,6 +1640,7 @@ import Whitefoot.DescribeProof.Forms.ListJump
 import Whitefoot.DescribeProof.Forms.ListValues
 import Whitefoot.DescribeProof.Forms.ConditionOrigin
 import Whitefoot.DescribeProof.Forms.ResumedRows
+import Whitefoot.DescribeProof.Forms.ResumedMatch
 import Whitefoot.DescribeProof.Forms.PartsTaken
 import Whitefoot.DescribeProof.Forms.MovedRead
 import Whitefoot.DescribeProof.Forms.Edges
