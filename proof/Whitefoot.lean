@@ -1080,6 +1080,7 @@ import Whitefoot.CallProof.MemberContributions
 import Whitefoot.CallProof.MemberFull
 import Whitefoot.CallProof.MemberWrites
 import Whitefoot.CallProof.MemberChildren
+import Whitefoot.CallProof.MemberOperands
 import Whitefoot.CallProof.MemberRoots
 import Whitefoot.CallProof.MemberBases
 import Whitefoot.CallProof.OtherAccesses
