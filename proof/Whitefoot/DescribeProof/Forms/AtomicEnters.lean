@@ -91,7 +91,7 @@ theorem statement_enters {C P : Type} [Code C P] {c : C} {env : Env} {m N : Mach
       · next reads tested =>
         cases raw
         refine .inr ⟨reads, _, Bool.eq_false_iff.mpr free, tested, Machine.emit_store _ _ _, rfl,
-          put _ _ (Machine.emit_strands _ _ _) ?_, ?_, ?_, ?_, ?_⟩ <;> simp [Strand.goto, frames, owes]
+          put _ _ (Machine.emit_strands _ _ _) ?_, ?_, ?_, ?_, ?_⟩ <;> simp [Strand.goto, frames]
       · split at raw
         · cases raw
           exact .inl ⟨_, put _ _ (by rfl) (by rfl), rfl⟩
