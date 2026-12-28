@@ -138,6 +138,7 @@ theorem atom_typed (laws : StateLaws σ) {rd : ActReads σ} {fuel : Nat} {name x
         obtain ⟨ty, _, h⟩ := Option.bind_eq_some_iff.1 h
         refine ⟨ty, ?_⟩
         dsimp only at h
+        unfold PlaceAt.forming at h
         split at h
         · obtain ⟨form, made, h⟩ := Option.bind_eq_some_iff.1 h
           cases made
