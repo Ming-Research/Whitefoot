@@ -179,7 +179,7 @@ private theorem type_no_measure {x : String} {ty : σ.Ty} {r : Rel}
   split at h
   · simp only [List.mem_cons, List.not_mem_nil, or_false, Stated.rel.injEq] at h
     rcases h with rfl | rfl <;> rfl
-  · next v vs =>
+  · next v vs _ _ =>
     simp only [List.mem_singleton, Stated.rel.injEq] at h
     subst r
     exact variants_no_measure x vs _ rfl
