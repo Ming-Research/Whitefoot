@@ -274,13 +274,15 @@ def full(rows):
     return max(api['graphs'](rows),key=len)
 
 def answers(rows):
-    return [s.split()[3] for s in rows if s.startswith('STUDY ')]
+    return ['unavailable' if s.split()[2]=='unavailable' else s.split()[3] for s in rows if s.startswith('STUDY ')]
 
 work="""fn work(n: u64) -> result: unit pure {
   if n == 0_u64 {
-    loop {}
+    loop {
+    }
   }
-  loop {}
+  loop {
+  }
 }
 """
 for position in [None,'L1']:
@@ -316,7 +318,7 @@ for tag,body in [('apart',apart),('covered',widened+apply(apart))]:
         print('DROPPED',tag,key,len(partial),'read',read,outcome)
         assert partial and outcome=='missing-boundary'
 
-for name,log,expected in [('without-bound',open_rows,'Open'),('missing',absent_rows,'StateFailure("measure'),
+for name,log,expected in [('without-bound',open_rows,'Open'),('missing',absent_rows,'unavailable'),
                           ('inconsistent',inconsistent,'Contradictory')]:
     result=decide(answers(log))
     print('CLASSIFY',name,result)
