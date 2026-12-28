@@ -200,24 +200,24 @@ private theorem MeasureSteps.at_turn (steps : MeasureSteps x row) (rules : Measu
       have support := steps.acts k _ _ _ _ ⟨le, earlier⟩ found _ _ _ taken _ _ _ goes ⟨le, here⟩
       cases goes with
       | step into =>
-        obtain ⟨w, _, _, point, values⟩ := h.point.step rules into taken
+        obtain ⟨w, _, _, point, _, values⟩ := h.point.step rules into taken
         exact ⟨_, w, point, values row h.values support, fun _ _ _ _ h _ => by rw [into] at h; cases h⟩
       | join j fork inputs i into input =>
-        obtain ⟨_, _, _, _, _, point, _, _, values⟩ := h.point.joinEdge rules into input taken
+        obtain ⟨_, _, _, _, _, point, _, _, _, values⟩ := h.point.joinEdge rules into input taken
         exact ⟨_, _, point, values row h.values support, fun _ _ _ _ h _ => by rw [into] at h; cases h⟩
       | invariant inv site into =>
         obtain ⟨apart, available, held⟩ := steps.invariant k _ _ _ _ ⟨le, earlier⟩ found _ _ _ taken _ _ _ into
           ⟨le, here⟩
-        obtain ⟨_, _, _, _, _, point, values⟩ := h.point.invariant rules sound into taken apart available held
+        obtain ⟨_, _, _, _, _, point, _, values⟩ := h.point.invariant rules sound into taken apart available held
           h.values support
         exact ⟨_, _, point, values, fun _ _ _ _ h _ => by rw [into] at h; cases h⟩
       | headerEnter info into =>
         have fact := steps.enters k _ _ _ _ ⟨le, earlier⟩ found _ _ _ taken _ _ into ⟨le, here⟩
-        obtain ⟨w, acted, _, carry⟩ := h.point.headerActs (info := info) rules (.inl into) taken
+        obtain ⟨w, acted, _, carry, _⟩ := h.point.headerActs (info := info) rules (.inl into) taken
         have values := carry h.values support
         obtain ⟨hist, start⟩ := LoopInput.first (nexts := MeasuredPoint.loopStates R src _) acted values fact.binder
           fact.summary fact.ends fact.batch fact.sources
-        obtain ⟨z, raw, saved, point, after⟩ := MeasuredPoint.headerEdge (x := x.cut k le) rules sound
+        obtain ⟨z, raw, saved, point, _, after⟩ := MeasuredPoint.headerEdge (x := x.cut k le) rules sound
           rules.accepts.headers into found here acted hist fact.available start values
           (fact.cuts w acted.input acted.covered)
         refine ⟨_, z, point, after, fun e acts' h' est into' enter => ?_⟩
@@ -230,11 +230,13 @@ private theorem MeasureSteps.at_turn (steps : MeasureSteps x row) (rules : Measu
           _ _ _ _ _ into next entering ⟨le, here⟩
         obtain ⟨t, u, visited⟩ := past j lt (Nat.le_trans (Nat.le_of_lt lt) le) old
         obtain ⟨first, initial, before, start⟩ := visited.visit _ _ _ _ into entering
-        obtain ⟨w, acted, _, carry⟩ := h.point.headerActs (info := info) rules (.inr ⟨next, _, _, here⟩) taken
+        obtain ⟨w, acted, _, carry, _⟩ := h.point.headerActs (info := info) rules (.inr ⟨next, _, _, here⟩) taken
         have values := carry h.values support
         obtain ⟨hist, start⟩ := before.next start (entering_wf rules into entering visited.point.lookup) acted
-          (h.point.loopMember next) fact.unchanged fact.binder fact.next fact.took fact.step fact.batch fact.sources
-        obtain ⟨z, raw, saved, point, after⟩ := MeasuredPoint.headerEdge (x := x.cut k le) rules sound
+          (h.point.loopMember next) fact.unchanged fact.binder fact.next fact.took
+          (fun u hu cu => (fact.step u hu cu).1)
+          ((fact.step w acted.input acted.covered).2 u before.raw.input before.raw.covered) fact.batch fact.sources
+        obtain ⟨z, raw, saved, point, _, after⟩ := MeasuredPoint.headerEdge (x := x.cut k le) rules sound
           rules.accepts.headers into entering here acted hist fact.available start values
           (fact.cuts w acted.input acted.covered)
         refine ⟨_, z, point, after, fun e' acts' h' est' into' enter => ?_⟩
@@ -245,7 +247,7 @@ private theorem MeasureSteps.at_turn (steps : MeasureSteps x row) (rules : Measu
     | returned ms p q a b prior after a1 args a2 earlier back ended ih =>
       subst eq
       obtain ⟨s, v, h⟩ := ih rfl
-      obtain ⟨_, _, _, params, result, u, _, _, into, _, arg, done, _, _, _, _, point, values⟩ :=
+      obtain ⟨_, _, _, params, result, u, _, _, into, _, arg, done, _, _, _, _, point, _, values⟩ :=
         h.point.returned rules back ended
       obtain ⟨support, rest⟩ := steps.returned k _ _ _ _ ⟨le, earlier⟩ h.point.lookup _ _ _ _ _ _ back ended
         _ _ _ into
