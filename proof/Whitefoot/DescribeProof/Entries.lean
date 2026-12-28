@@ -134,8 +134,8 @@ theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (
       cases into
       cases state
       intro v admits covers
-      obtain ⟨_, _, name, _⟩ := given.2.2.2.2.2 v admits covers
-      exact name
+      obtain ⟨sent, args_, name, _, _, clear⟩ := given.2.2.2.2.2 v admits covers
+      exact ⟨name, sent, args_, clear⟩
   have begins : R.Begins src m prior s f start b out :=
     .returned made earlier g strand store events c atEnd start a1 a2 b inputs args out row ⟨params, kept.ended⟩
       traced back leaves

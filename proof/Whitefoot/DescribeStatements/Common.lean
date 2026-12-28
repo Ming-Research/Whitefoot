@@ -684,7 +684,7 @@ def HostArguments (src : SourceProgram) (p q : SPt) (act : ActId) (a1 : ArrivalA
   (∀ z : Place, (store.get? dest = none → dest.overlaps z = false) → a1.store.get? z = store.get? z) ∧
   ∀ before info after st, SymCode.into (R.symbolic src) q = .continuation p before info after →
     R.stateAt src p = some st → ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-      fn = info.callee ∧ ∀ sent, ReturnArgs (R.setting src) (st.applyAll before) info v sent → ∀ e ∈ sent, ∀ y,
+      fn = info.callee ∧ ∃ sent, ReturnArgs (R.setting src) (st.applyAll before) info v sent ∧ ∀ e ∈ sent, ∀ y,
         store.root? (.binding act y) = none → e.held.endedBy (.consume (Place.binding act y)) = false
 
 /-- A call that activation `act` of strand `s` made at the point `p`, and that

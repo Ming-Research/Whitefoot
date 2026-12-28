@@ -38,7 +38,10 @@ leaves it to the return or the host to put one there [OP-12]. So they agree at t
 of `x = f(&x)`. Where the row enters a body or starts a call, its activation's
 arguments are the values. A host call passes the owned arguments. A returning
 host call also names the places selected by the references its row writes, in
-row order. Where the row carries the call out in place, the operation it ran
+row order. A host's arguments also keep their references: no binding of the
+caller that the row left empty holds a place, a range's base or a key set of
+one, since a move among the arguments that ended one is refused at the call
+[PRE-1, EFF-5]. Where the row carries the call out in place, the operation it ran
 had the arguments as operands. The operation ran once, so its operands and its
 result are the same whatever valuation reads them, and `a1` is where that
 evaluation left the row (`CalledInPlace`): in its store, with exactly the
@@ -64,7 +67,9 @@ def ArgumentsGiven (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (s 
       ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
         ∃ params, ReturnArgs (R.setting src) (st.applyAll before) info v params ∧
           fn = info.callee ∧ HostValuesAgree params args ∧
-          writes = ((R.setting src).rowWrites info.callee).flatMap fun w => selectedBy params w.1
+          writes = ((R.setting src).rowWrites info.callee).flatMap (fun w => selectedBy params w.1) ∧
+          ∀ e ∈ params, ∀ y, store.root? (.binding f.act y) = none →
+            e.held.endedBy (.consume (Place.binding f.act y)) = false
     | .endExecution fn args _ _ =>
       ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
         ∃ params, ReturnArgs (R.setting src) (st.applyAll before) info v params ∧
