@@ -36,15 +36,23 @@ def handleEdge (pt : SourcePt) (q : Arrival) (acts : List (Act σ)) (owns : List
     (object : Option (List (Act σ) × String)) : SymEdge σ :=
   { src := pt, k := 0, dst := { fn := pt.fn, pos := q.1.1, phase := q.1.2 }, passed := q.2, acts, owns, object }
 
-/-- It is the only one, where it leaves no atomic statement and no scope. -/
-theorem handle_edges (stays : throughCompletion fn.body pt.pos pt.phase q = q)
-    (quiet : leavingRootsBy posInfo fn pt.pos pt.phase q.1.1 q.1.2 [] = []) {owns : List (String × String)}
-    {object : Option (List (Act σ) × String)} :
-    (mkEdge fn pt [] 0 (some q) acts none owns).map ({ · with object }) = [handleEdge pt q acts owns object] := by
+/-- The edge of a statement without an object to make is the only one, where it
+leaves no atomic statement and no scope. -/
+theorem entering_edge {owns : List (String × String)} (stays : throughCompletion fn.body pt.pos pt.phase q = q)
+    (quiet : leavingRootsBy posInfo fn pt.pos pt.phase q.1.1 q.1.2 [] = []) :
+    mkEdge fn pt [] 0 (some q) acts none owns = [handleEdge pt q acts owns none] := by
   obtain ⟨⟨pos, phase⟩, passed⟩ := q
   dsimp only at quiet
   unfold mkEdge handleEdge
   simp only [Option.map_some, stays, Option.toList_some, List.map_cons, List.map_nil, quiet, List.append_nil]
+
+/-- With an object to make, it is the only one as well. -/
+theorem handle_edges (stays : throughCompletion fn.body pt.pos pt.phase q = q)
+    (quiet : leavingRootsBy posInfo fn pt.pos pt.phase q.1.1 q.1.2 [] = []) {owns : List (String × String)}
+    {object : Option (List (Act σ) × String)} :
+    (mkEdge fn pt [] 0 (some q) acts none owns).map ({ · with object }) = [handleEdge pt q acts owns object] := by
+  rw [entering_edge stays quiet]
+  rfl
 
 end Edge
 

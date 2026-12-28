@@ -49,12 +49,6 @@ theorem waiting_test {env : Env} {start : EntryStart} {received : start.Formed}
   exact ⟨f, callers, frames, clear,
     (guard_checked h free (newest_reached so.execution) live found idle mode frames clear).1⟩
 
-/-- The continuation in `atomicHeader` after the guard's expression. -/
-def guardResult : Held → Row Bool
-  | .owned (.agg false 1 .nil) => .finish (.goto true)
-  | .owned (.agg false 0 .nil) => .finish (.goto false)
-  | _ => .outside "a guard that is no Bool"
-
 private theorem guard_result (os : List ObjId) (t : Store) (acc : List Access) (x : Held) :
     (∀ reads, evalTest os (rowTest (guardResult x)) t acc = .ok (true, reads) →
       x = .owned (Owned.bool true)) ∧

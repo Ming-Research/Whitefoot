@@ -104,17 +104,6 @@ end Machines
 
 section Edge
 
-/-- The edge of a statement without an object to make is the only one, where it
-leaves no atomic statement and no scope. -/
-theorem entering_edge {σ : StateSetting} {fn : SourceFn} {pt : SourcePt} {q : Arrival} {acts : List (Act σ)}
-    {owns : List (String × String)} (stays : throughCompletion fn.body pt.pos pt.phase q = q)
-    (quiet : leavingRootsBy posInfo fn pt.pos pt.phase q.1.1 q.1.2 [] = []) :
-    mkEdge fn pt [] 0 (some q) acts none owns = [handleEdge pt q acts owns none] := by
-  obtain ⟨⟨pos, phase⟩, passed⟩ := q
-  dsimp only at quiet
-  unfold mkEdge handleEdge
-  simp only [Option.map_some, stays, Option.toList_some, List.map_cons, List.map_nil, quiet, List.append_nil]
-
 /-- An atomic statement propagates no outcome. -/
 theorem atomic_propagates {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
     {bound : List (String × Owned)} (reads : StateReading src prm sp bound) {fn : SourceFn} (hf : fn ∈ src.fns)

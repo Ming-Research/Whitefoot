@@ -68,12 +68,6 @@ theorem guard_not_borrowed (types : TypesRead source prm sp) (laws : StateLaws �
     rw [laws.truth_variants] at noVariants
     cases noVariants
 
-/-- The actual row on the right-hand side of `atomicHeader.test`. -/
-def guardResult : Held → Row Bool
-  | .owned (.agg false 1 .nil) => .finish (.goto true)
-  | .owned (.agg false 0 .nil) => .finish (.goto false)
-  | _ => .outside "a guard that is no Bool"
-
 private theorem at_guard (positions : GuardPositions source) (site : HeaderSite prm source pt)
     (fn_ : source.fn? pt.fn = some fn) {tree : Tree} {rd : ActReads σ} {fuel : Nat} {q : SPos} {w : Tree → Tree}
     (reads : (tree, rd, fuel, q, w) ∈ rowReads prm sp source fn pt)

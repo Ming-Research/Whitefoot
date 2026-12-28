@@ -1761,7 +1761,6 @@ import Whitefoot.DescribeProof.Forms.ObjectGoes
 import Whitefoot.DescribeProof.Forms.ReferencesHome
 import Whitefoot.DescribeProof.Forms.ObjectStatements
 import Whitefoot.DescribeProof.Forms.ObjectEnd
-import Whitefoot.DescribeProof.Forms.ObjectRoots
 import Whitefoot.DescribeProof.Forms.HeldObjects
 import Whitefoot.DescribeProof.Forms.ObjectEdge
 import Whitefoot.DescribeProof.Forms.Shared

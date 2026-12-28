@@ -1,7 +1,4 @@
-import Whitefoot.DescribeProof.Forms.AtomicPhases
-import Whitefoot.DescribeProof.Forms.Plain
-import Whitefoot.DescribeProof.Forms.Walks
-import Whitefoot.OwnProofs.StrandLocal
+import Whitefoot.DescribeProof.Expressions.WaitingLookup
 
 /-!
 # The handles read by a successful begin (part L8, #2123)
@@ -19,38 +16,6 @@ open DescribeProof
 section Rows
 
 variable {P : Type}
-
-/-- The row makes no access but reads and consumptions. -/
-private def Unwritten : Row P → Prop
-  | .read _ k => ∀ h, Unwritten (k h)
-  | .consume _ k _ => ∀ h, Unwritten (k h)
-  | .outside _ | .finish _ => True
-  | .write .. | .claim .. => False
-
-private theorem unwritten_row : OperandRelation (fun (r _ : Row P) => Unwritten r) where
-  outside := fun _ => trivial
-  read := fun _ {_ _} h => h
-  consume := fun _ {_ _} _ h => h
-
-private theorem prefix_unwritten {r : StrandReach} {start row : Row P} {s u : Store} {es : List RowEvent}
-    (path : RowPrefix r start s row u es) (first : Unwritten start) :
-    Unwritten row ∧ ∀ a ∈ RowEvent.accesses es, a.kind ≠ .write := by
-  induction path with
-  | entry => exact ⟨first, fun _ mem => by cases mem⟩
-  | @step before v prior a added next last path move ih =>
-    obtain ⟨here, old⟩ := ih
-    have now : Unwritten next ∧ a.kind ≠ .write := by
-      cases move with
-      | read eq _ _ => exact ⟨here _, by rw [eq]; exact fun h => by cases h⟩
-      | consume eq _ _ _ => exact ⟨here _, by rw [eq]; exact fun h => by cases h⟩
-      | write => exact here.elim
-      | claim => exact here.elim
-    refine ⟨now.1, fun b mem => ?_⟩
-    rw [RowEvent.accesses_append, move.one_access] at mem
-    rcases List.mem_append.mp mem with mem | mem
-    · exact old b mem
-    · rw [List.mem_singleton.mp mem]
-      exact now.2
 
 private theorem prefix_store {r : StrandReach} {start row : Row P} {s u : Store} {es : List RowEvent}
     (path : RowPrefix r start s row u es) (reads : ∀ a ∈ RowEvent.accesses es, a.kind = .read) : u = s := by

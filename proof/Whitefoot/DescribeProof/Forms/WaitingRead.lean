@@ -22,23 +22,6 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {original inputs : SValuation → Prop} {callers : List (Frame SourcePt)}
   {o : ObjId} {hd : Atomic} {next : SourcePt}
 
-private theorem handles_eat {σ : StateSetting} {rd : ActReads σ} {fuel : Nat} {tag : Nat → String → String} :
-    ∀ (ps : List (Tree × Nat)) {acts : List (Act σ)}, handleReads rd fuel tag ps = some acts → Formed.OperandActs acts
-  | [], _, h => by
-    rw [handleReads] at h
-    obtain rfl := Option.some.inj h
-    exact Formed.operand_nil
-  | (p, i) :: ps, _, h => by
-    rw [handleReads] at h
-    obtain ⟨⟨walk, q⟩, gives, h⟩ := Option.bind_eq_some_iff.1 h
-    dsimp only at h
-    split at h
-    · obtain ⟨tail, rest, eq⟩ := Option.bind_eq_some_iff.1 h
-      obtain rfl := Option.some.inj eq
-      exact Formed.operand_append ((Formed.operand_walks _ _).place _ p _ gives)
-        (Formed.operand_cons rfl (handles_eat ps rest))
-    · cases h
-
 /-- The acts that read the handles still to come are taken one handle after
 another, each from an arrival with the machine's store. -/
 private theorem reads_taken (h : DescribePremises w permits src env start received)
@@ -133,7 +116,7 @@ theorem waiting_read (h : DescribePremises w permits src env start received)
     (edge : OnEdge R src f state walks) :
     Formed.OperandActs walks ∧ ∃ a out, Along R src m prior s f state inputs walks a out ∧ a.store = m.store ∧
       (state.applyAll walks).formalsRooted = true ∧ ValidAs m s f.readAct [] (state.applyAll walks) a := by
-  have eaten := handles_eat _ read
+  have eaten := DescribeProof.RootTypes.reads_operands _ read
   obtain ⟨after, transfer⟩ := id edge
   have all := H.formed _ transfer
   rw [actsFormed_append, Bool.and_eq_true] at all

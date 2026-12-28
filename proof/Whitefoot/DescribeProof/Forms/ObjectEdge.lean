@@ -6,7 +6,6 @@ import Whitefoot.DescribeProof.Forms.Following
 import Whitefoot.DescribeProof.Forms.HeldObjects
 import Whitefoot.DescribeProof.Forms.Inside
 import Whitefoot.DescribeProof.Forms.Names
-import Whitefoot.DescribeProof.Forms.ObjectRoots
 import Whitefoot.DescribeProof.Forms.Plain
 
 /-!
@@ -707,7 +706,7 @@ theorem completion_goes {w : Witness R} {permits : HostPermits}
       (fun b inside => by
         obtain ⟨x, eq⟩ := refers b inside
         rw [eq]
-        exact states_own h.accepts h.reads h.laws H.state _ _)
+        exact DescribeProof.ObjectRoots.own_state h.accepts h.reads h.laws H.state _ x)
       (fun b inside => (refers b inside).imp' _ fun _ eq => eq) held place row mem (leaves_named names)
       rfl rfl rfl rfl rfl ?_ step found on⟩
     have unread : Unread (Code.rowAt (R.code src) { fn := name, pos, phase := 8 } f.act) := by
@@ -751,7 +750,7 @@ theorem completion_goes {w : Witness R} {permits : HostPermits}
       (fun b inside => by
         obtain ⟨x, eq⟩ := refers b inside
         rw [eq]
-        exact states_own h.accepts h.reads h.laws H.state _ _)
+        exact DescribeProof.ObjectRoots.own_state h.accepts h.reads h.laws H.state _ x)
       (fun b inside => (refers b inside).imp' _ fun _ eq => eq) held place row mem (leaves_named names)
       rfl rfl rfl rfl rfl ?_ step found on⟩
     rw [row, eq, slots_after (ctl := .atomicEnd { fn := name, pos, phase := 13 }) unread]

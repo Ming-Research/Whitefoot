@@ -25,6 +25,12 @@ namespace DescribeProof
 
 open Others
 
+/-- The continuation in `atomicHeader` after the guard's expression. -/
+def guardResult : Held → Row Bool
+  | .owned (.agg false 1 .nil) => .finish (.goto true)
+  | .owned (.agg false 0 .nil) => .finish (.goto false)
+  | _ => .outside "a guard that is no Bool"
+
 /-! ## How a test's walk ends -/
 
 section Ends
