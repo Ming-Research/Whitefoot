@@ -24,11 +24,17 @@ def ReadBodies.nodesOf (r : ReadBodies Ty) (pt : SourcePt) : Option (ReadBody Ty
   let next := ((b.points.map (·.2)).find? (n < ·)).getD b.body.nodes.length
   return (b, (List.range next).drop n)
 
+/-- The nodes of the row that asks at a point. The second row of a statement
+that moves a part asks at phase 0, as the statement's own row would
+(`sourceRowWith`), and its nodes stand at `afterPartMove`. -/
+def ReadBodies.askedNodes (r : ReadBodies Ty) (pt : SourcePt) : Option (ReadBody Ty × List Nat) :=
+  if pt.phase = 0 then (r.nodesOf { pt with phase := afterPartMove }).or (r.nodesOf pt) else r.nodesOf pt
+
 /-- An event of a point's nodes, the first that `pick` takes, with its body,
 its node and the scope and liveness before it. -/
 def ReadBodies.eventAt {α : Type} (r : ReadBodies Ty) (pt : SourcePt) (pick : Ev Ty → Option α) :
     Option (ReadBody Ty × Nat × Life × α) := do
-  let (b, js) ← r.nodesOf pt
+  let (b, js) ← r.askedNodes pt
   js.findSome? fun j => do
     let node ← b.body.nodes[j]?
     let s ← (b.life.ins[j]?).bind id
@@ -40,7 +46,7 @@ def ReadBodies.eventAt {α : Type} (r : ReadBodies Ty) (pt : SourcePt) (pick : E
 own before them, whose releases the row knows itself. A return at once has no
 scope exit and owes nothing. -/
 def ReadBodies.edge (r : ReadBodies Ty) (pt : SourcePt) (gone : List String) : Body Ty × AState Ty × List (List String) :=
-  match r.nodesOf pt with
+  match r.askedNodes pt with
   | none => ({}, {}, [])
   | some (b, js) =>
     match (js.filterMap b.leaving).find? fun (_, scopes) => gone.isSuffixOf scopes.flatten with
