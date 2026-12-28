@@ -905,7 +905,7 @@ def siteTyBelow (src : Source) : MT → List CellStep → Option MT
   | t, [] => some t
   | .owned u, .field i :: rest =>
     (((SiteTypes.read src).cellsOf.cells.fields u)[i]?).bind fun v => siteTyBelow src (.owned v) rest
-  | t, .field _ :: _ => none
+  | _, .field _ :: _ => none
   | t, _ :: rest => (arrayOf? t).bind fun x => siteTyBelow src (.owned x.1) rest
 
 /-- The reading of a function's whole body, whose cell is the part `x` of what a
