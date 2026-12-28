@@ -440,6 +440,131 @@ theorem started_quiet (reads : StateReading src prm sp bound) (hf : fn ∈ src.f
         exact scope
       · exact List.mem_append_right _ (roots_later at_ even (by omega) x scope)
 
+/-! ## The scope of a block binding
+
+The key of a block binding names an even-length position. Statement
+bindings and counted-loop captures name odd-length positions instead. -/
+
+theorem binder_snoc {x y : String} {b c : SPos} {i j : Nat}
+    (eq : binderName x (b ++ [i]) = binderName y (c ++ [j])) : b ++ [i] = c ++ [j] := by
+  cases b <;> cases c <;> exact binder_position eq
+
+private theorem scope_keeps (keeps : Tree → SPos → List (String × String)) :
+    ∀ (pos : SPos) (ss : List Tree) (b : SPos) (env : List (String × String)),
+      ∀ e ∈ env, e ∈ scopeIn keeps ss b pos env
+  | [], _, _, _, _, mem => mem
+  | [i], ss, b, env, e, mem => SiteResume.lets_keep ss b 0 i env e mem
+  | i :: k :: rest, ss, b, env, e, mem => by
+    have before := SiteResume.lets_keep ss b 0 i env e mem
+    rw [scopeIn]
+    split
+    · split
+      · exact scope_keeps keeps rest _ _ _ e (List.mem_append_right _ (List.mem_append_right _ before))
+      · exact List.mem_append_right _ (List.mem_append_right _ before)
+    · exact before
+
+private theorem block_bound (keeps : Tree → SPos → List (String × String)) (tail : SPos) (x : String) :
+    ∀ (c : SPos) (ss : List Tree) (b : SPos) (env : List (String × String)) {t : Tree},
+      stmtAt ss c = some t → x ∈ bindsIn t 0 →
+      (x, binderName x (b ++ (c ++ [0]))) ∈ scopeIn keeps ss b (c ++ 0 :: tail) env
+  | [], _, _, _, _, at_, _ => by cases at_
+  | [i], ss, b, env, t, at_, binds => by
+    have found : ss[i]? = some t := at_
+    have here : (x, binderName x (b ++ [i, 0])) ∈ boundIn t 0 (b ++ [i, 0]) :=
+      List.mem_map.2 ⟨x, List.mem_reverse.2 binds, rfl⟩
+    simp only [List.cons_append, List.nil_append, scopeIn, found]
+    split
+    · exact scope_keeps keeps tail _ _ _ _ (List.mem_append_left _ here)
+    · exact List.mem_append_left _ here
+  | i :: k :: rest, ss, b, env, t, at_, binds => by
+    rw [stmtAt] at at_
+    split at at_
+    · next s there =>
+      split at at_
+      · next inner block =>
+        simp only [List.cons_append, scopeIn, there, block]
+        have recursed := block_bound keeps tail x rest inner (b ++ [i, k])
+          (boundIn s k (b ++ [i, k]) ++ (keeps s (b ++ [i]) ++ letsBefore ss b 0 i env)) at_ binds
+        rw [List.append_assoc] at recursed
+        exact recursed
+      · cases at_
+    · cases at_
+
+theorem block_in_roots {c pos : SPos} {x : String} (at_ : stmtAt fn.body c = some s0)
+    (binds : x ∈ bindsIn s0 0) (under : (c ++ [0]) <+: pos) :
+    binderName x (c ++ [0]) ∈ rootsBefore fn pos := by
+  obtain ⟨tail, rfl⟩ := under
+  rw [List.append_assoc]
+  unfold rootsBefore
+  exact List.mem_map.2 ⟨_, block_bound _ tail x c fn.body [] _ at_ binds, rfl⟩
+
+private theorem block_where {c : SPos} {x : String} (odd : c.length % 2 = 1)
+    {keeps : Tree → SPos → List (String × String)}
+    (kept : ∀ s q, ∀ e ∈ keeps s q, ∃ y, e.2 = binderName y q) :
+    ∀ (pos : SPos) (ss : List Tree) (b : SPos) (env : List (String × String)), b.length % 2 = 0 →
+      ∀ e ∈ scopeIn keeps ss b pos env, e.2 = binderName x (c ++ [0]) →
+        e ∈ env ∨ (c ++ [0]) <+: b ++ pos
+  | [], _, _, _, _, _, mem, _ => .inl mem
+  | [i], ss, b, env, even, e, mem, eq => by
+    rcases lets_bound ss b 0 i env e mem with hit | ⟨j, _, key⟩
+    · exact .inl hit
+    · have len := congrArg List.length (binder_snoc (key.symm.trans eq))
+      simp only [List.length_append, List.length_cons, List.length_nil] at len
+      omega
+  | i :: k :: rest, ss, b, env, even, e, mem, eq => by
+    have before : e ∈ letsBefore ss b 0 i env → e ∈ env := by
+      intro inside
+      rcases lets_bound ss b 0 i env e inside with hit | ⟨j, _, key⟩
+      · exact hit
+      · have len := congrArg List.length (binder_snoc (key.symm.trans eq))
+        simp only [List.length_append, List.length_cons, List.length_nil] at len
+        omega
+    rw [scopeIn] at mem
+    split at mem
+    · next s there =>
+      have outer : e ∈ boundIn s k (b ++ [i, k]) ++ (keeps s (b ++ [i]) ++ letsBefore ss b 0 i env) →
+          e ∈ env ∨ (c ++ [0]) <+: b ++ i :: k :: rest := by
+        intro inside
+        rcases List.mem_append.1 inside with bound | other
+        · obtain ⟨y, _, rfl⟩ := List.mem_map.1 bound
+          have key : binderName y ((b ++ [i]) ++ [k]) = binderName x (c ++ [0]) := by
+            rw [List.append_assoc]
+            exact eq
+          exact .inr ⟨rest, by rw [← binder_snoc key, List.append_assoc, List.append_assoc]; rfl⟩
+        rcases List.mem_append.1 other with extra | prev
+        · obtain ⟨_, key⟩ := kept _ _ _ extra
+          have len := congrArg List.length (binder_snoc (key.symm.trans eq))
+          simp only [List.length_append, List.length_cons, List.length_nil] at len
+          omega
+        exact .inl (before prev)
+      split at mem
+      · next inner block =>
+        have even' : (b ++ [i, k]).length % 2 = 0 := by
+          simp only [List.length_append, List.length_cons, List.length_nil]
+          omega
+        rcases block_where odd kept rest inner (b ++ [i, k]) _ even' e mem eq with hit | under
+        · exact outer hit
+        · rw [List.append_assoc] at under
+          exact .inr under
+      · exact outer mem
+    · exact .inl (before mem)
+
+theorem block_of_roots (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns)
+    {c pos : SPos} {x : String} (odd : c.length % 2 = 1)
+    (mem : binderName x (c ++ [0]) ∈ rootsBefore fn pos) : (c ++ [0]) <+: pos := by
+  unfold rootsBefore at mem
+  obtain ⟨e, inside, eq⟩ := List.mem_map.1 mem
+  rcases block_where odd (fun s q e h => by
+    split at h
+    · obtain ⟨v, one, key⟩ := List.mem_map.1 h
+      rw [← key]
+      simp only [countedCaptures, List.mem_cons, List.not_mem_nil, or_false] at one
+      rcases one with one | one <;> exact ⟨_, one⟩
+    · cases h) pos fn.body [] _ rfl e inside eq with param | under
+  · obtain ⟨p, hp, rfl⟩ := List.mem_map.1 param
+    exact absurd eq (param_binder reads hf (List.mem_reverse.1 hp) _ _)
+  · exact under
+
 end Scope
 
 end FormsProof
