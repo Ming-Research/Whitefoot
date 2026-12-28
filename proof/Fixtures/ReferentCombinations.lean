@@ -100,7 +100,8 @@ private def reads (x : String) (s : ReferentVersions.Seen) : Bool := s.through.a
 def expected (c : Choice) (fixed : List String) (ss : List (String × List ReferentVersions.Seen)) : List (String × Bool) :=
   let cuts := ss.flatMap (·.2)
   let gone := cuts.filter (·.unheld.contains "q^")
-  let aims := cuts.flatMap (·.aimed)
+  -- The write of `p^` before a loop goes to `p^`.
+  let elsewhere := cuts.all fun s => !s.named.contains "q^" && !s.aimed.any (·.1 == "q^")
   [("every claim holds", cuts.all (claimsHold fixed)),
     ("q is fixed where never assigned", fixed.contains "p^" && fixed.contains "q^" == !c.assigned)] ++
   if c.ended then
@@ -111,13 +112,13 @@ def expected (c : Choice) (fixed : List String) (ss : List (String × List Refer
       ("nothing is claimed of a lost version", gone.all fun s => !s.named.contains "q^" && !s.aimed.any (·.1 == "q^") &&
         !(fixed.contains "q^" && s.holding.contains "q^"))] ++
     if c.assigned && !c.copied then
-      [("the new reference is used", ss.any (·.2.any (reads "q"))), ("no act goes to q^", aims.isEmpty && cuts.all (!·.named.contains "q^")),
+      [("the new reference is used", ss.any (·.2.any (reads "q"))), ("no act goes to q^", elsewhere),
         ("q is valid again", c.called || gone.any (·.holding.contains "q^"))]
     else []
   else
     [("no version is lost", gone.isEmpty)] ++
     if !c.old then
-      [("the new reference is used", ss.any (·.2.any (reads "q"))), ("no act goes to q^", aims.isEmpty && cuts.all (!·.named.contains "q^"))]
+      [("the new reference is used", ss.any (·.2.any (reads "q"))), ("no act goes to q^", elsewhere)]
     else if c.assigned || c.rebound then
       [("the copy goes to q^", ss.any fun e => e.2.any (reads "a") && e.2.any (·.aimed == [("q^", !c.lost, true)]))]
     else [("the use names q^", ss.any fun e => e.2.any (·.below.contains "q^"))]
