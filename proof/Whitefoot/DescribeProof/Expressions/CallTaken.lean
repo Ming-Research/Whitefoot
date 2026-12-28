@@ -556,12 +556,8 @@ theorem call_targets {C P Ty : Type} [Code C P] [DecidableEq Ty] {A : Realized C
   obtain ⟨fn, j, b, node, a, out, here⟩ := SharesKept.at_of reach run res
   obtain ⟨_, fa, e, ws, _, _, enter, last, calls, _⟩ :=
     callEdge (R := A) (m := m) (f := f) here.atNode here.control
-  have ordinary := SharesKept.ordinary_of reach here fun callee i eq => by
-    rw [last] at eq
-    rw [Option.some.inj eq] at calls
-    simp [Ev.callee] at calls
   obtain ⟨_, stack⟩ := run.2.2.2.2.2
-  let d := SharesKept.contextOf reach history run stack res here ordinary
+  let d := SharesKept.contextOf reach history run stack res here
   obtain ⟨callee, cb, body, at_, _⟩ := call_entries reach.1 run res
   have same : callee = fa := (Prod.mk.inj (Option.some.inj (at_.symm.trans enter))).1
   rw [same] at body
