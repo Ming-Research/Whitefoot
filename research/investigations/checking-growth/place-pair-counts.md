@@ -12,17 +12,19 @@ judges functions through `in_parallel`, where a worker may take the judged one.
 A [temporary trial][trial] added a process-wide total beside the calling
 thread's count and ran each test 60 times alone, on four CPUs and on one.
 
-| Test | Pairs at each level, total | Calling thread on four CPUs | Failures |
+| Test and levels | Total pairs | Calling thread, usual run on four CPUs | Failures of 60 |
 | --- | --- | --- | ---: |
-| two iterations, 4/6/8 levels | 1607 / 2751 / 4183 | 2/3 of the total in 56 to 59 runs | 2 of 60 |
-| two statements, 4/6/8 levels | 285 / 405 / 525 | 2/3 of the total in 58 to 60 runs | 0 of 60 |
-| key sets, 2/4/8 levels, `root^.mine` | 348 / 438 / 618 | 2/3 of the total in 59 or 60 runs | 0 of 60 |
-| key sets, 2/4/8 levels, `q0^.keys` | 369 / 495 / 747 | 2/3 of the total in 59 or 60 runs | 0 of 60 |
+| two iterations, 4/6/8 | 1607 / 2751 / 4183 | 1076 / 1840 / 2796 (56 to 59 runs) | 2 |
+| two statements, 4/6/8 | 285 / 405 / 525 | 190 / 270 / 350 (58 to 60 runs) | 0 |
+| key sets `root^.mine`, 2/4/8 | 348 / 438 / 618 | 232 / 292 / 412 (59 or 60 runs) | 0 |
+| key sets `q0^.keys`, 2/4/8 | 369 / 495 / 747 | 246 / 330 / 498 (59 or 60 runs) | 0 |
 
 The totals were the same in all 120 runs of each test, and on one CPU the
-calling thread counted the total in each. The third of the count that goes
-missing is one of three judgments: the checker's own, and the two the test
-recording makes on the calling thread.
+calling thread counted the total in each. A failure is a run where a worker
+took the judged function at four levels and not at six. By reading
+`permission/recording.rs`, a test's count holds three judgments of the
+permission, the checker's own and the two its recording makes on the calling
+thread; the roughly one third that goes missing is taken to be the checker's own.
 
 ## Other counters
 
