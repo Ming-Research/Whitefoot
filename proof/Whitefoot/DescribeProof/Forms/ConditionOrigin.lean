@@ -43,7 +43,7 @@ theorem value_part {t : Tree} (is : t.prod = "let_stmt") (test : (testKind? t).i
 /-- The statement of a test's rows is the source's, once the held values' moves
 are written back. -/
 theorem tested_back (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns) (hs : stmtAt fn.body pos = some s0)
-    (test : (testKind? (rowStmt fn pos s0)).isSome = true) : ∃ pm, Back s0 pm (rowStmt fn pos s0) := by
+    (test : (testKind? (RootTypes.rowStmt fn pos s0)).isSome = true) : ∃ pm, Back s0 pm (RootTypes.rowStmt fn pos s0) := by
   cases move : partMove? (scopeAt fn pos) s0.stmt with
   | none =>
     rw [rowStmt_none move]
@@ -225,9 +225,9 @@ private theorem condition_leaves {e : SymEdge σ} {s : Tree} {x : String} (h : F
 condition and enters the call the condition is. -/
 theorem condition_back {e : SymEdge σ} (he : e ∈ symEdgesOf prm sp src fn pt) (live : e.exit = none)
     (one : e.dst.phase = 1) (hs : stmtAt fn.body e.dst.pos = some s0)
-    (test : testKind? (rowStmt fn e.dst.pos s0) = some "if_stmt") :
+    (test : testKind? (RootTypes.rowStmt fn e.dst.pos s0) = some "if_stmt") :
     e.dst.pos = pt.pos ∧ pt.phase = evalPhase fn pt.pos ∧
-      FromCondition prm sp src fn (rowStmt fn pt.pos s0) (takenName pt.pos) e := by
+      FromCondition prm sp src fn (RootTypes.rowStmt fn pt.pos s0) (takenName pt.pos) e := by
   have other : s0.stmt.prod ≠ "loop_stmt" ∧ s0.stmt.prod ≠ "expr_stmt" ∧ s0.stmt.prod ≠ "return_stmt" := by
     rw [← rowStmt_prod fn e.dst.pos s0]
     refine ⟨?_, ?_, ?_⟩ <;>
@@ -277,7 +277,7 @@ variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List
 /-- The state has the condition's value, of the truth type. -/
 theorem Here.condition_type (h : Here R src m prior s f strand fn s0 st0 inputs)
     (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src)) (one : f.point.phase = 1)
-    (test : testKind? (rowStmt fn f.point.pos s0) = some "if_stmt") :
+    (test : testKind? (RootTypes.rowStmt fn f.point.pos s0) = some "if_stmt") :
     valueTy st0 (takenName f.point.pos) = some (R.setting src).truth := by
   refine h.call_result_type accepts reads laws (by omega) (evalPhase fn f.point.pos) (takenName f.point.pos)
     (R.setting src).truth ?_
@@ -304,7 +304,7 @@ theorem Here.condition_type (h : Here R src m prior s f strand fn s0 st0 inputs)
 /-- The run gives the condition an owned value of its type. -/
 theorem Here.condition_value (h : Here R src m prior s f strand fn s0 st0 inputs)
     (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src)) (one : f.point.phase = 1)
-    (test : testKind? (rowStmt fn f.point.pos s0) = some "if_stmt") :
+    (test : testKind? (RootTypes.rowStmt fn f.point.pos s0) = some "if_stmt") :
     SlotValueWith (fun value => value.targets = none) st0 inputs (takenName f.point.pos) := by
   refine h.result_value (B := fun value => value.targets = none) accepts reads laws one (fun _ => rfl) ?_
   intro e he dst

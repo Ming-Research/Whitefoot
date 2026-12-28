@@ -32,12 +32,15 @@ variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List
 /-- Every occupied slot has the content its symbolic name records, under every
 valuation of the run. A slot can hold the whole value or one part of it. -/
 theorem Here.slot_content (h : Here R src m prior s f strand fn s0 st0 inputs)
-    {slot x : String} {part : Option (Nat × Nat)}
+    {slot x : String} {part : Option Nat}
     (mem : (slot, x, part) ∈ hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
       (Code.rowAt (R.code src) f.point f.act) f.point f.readAct)
     {value : Held} (got : (R.reading src m prior s f).store.get? (Place.binding f.readAct slot) = some value)
     (v : SValuation) (hold : inputs v) (covers : CoversUnder (R.setting src) st0 (R.reading src m prior s f) v) :
-    slotContent (evalAll (R.setting src) v st0) (st0.canon x) part = some value := by
+    (match part with
+      | none => contentIn (evalAll (R.setting src) v st0) (st0.canon x)
+      | some i => (contentValue (evalAll (R.setting src) v st0) (st0.canon x)).bind fun w =>
+          ((partsOf w)[i]?.join).map Held.owned) = some value := by
   have agree := h.slots st0 h.state v hold covers
   unfold slotsAgree at agree
   have one := List.all_eq_true.1 agree _ mem
