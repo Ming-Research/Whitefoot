@@ -15,19 +15,23 @@ variable {C P Q Ty : Type}
 
 /-- The points used by the induction. A member saves its activation and
 the frames below it down to and including the starter at its continuation.
-A return waits at the input state of the next statement. A move is internal
-to the reading of a launch or a return. -/
+A return waits at the input state of the next statement. The other two
+points are internal to the reading of a launch or a return. The first turn
+of a launch keeps its point, which with the machine there gives back the
+machine it started from. A later turn keeps that machine and the values its
+frame had there. -/
 inductive Point (P : Type) where
   | own (pt : P)
   | member (pt : P) (act : ActId) (below : List (Frame P))
   | returning (pt : P) (act : ActId) (below : List (Frame P))
-  | moving (pt : P)
+  | launching (launch entry : P)
+  | moving (pt : P) (start : Machine P) (value : Valuation)
 
 /-- At a return there is no row of the source. The following statement
 supplies the state of the waiting frame. -/
 def nodes (n : NodeMap P Ty) : NodeMap (Point P) Ty where
   node
-    | .own p | .member p _ _ | .moving p => n p
+    | .own p | .member p _ _ | .launching _ p | .moving p _ _ => n p
     | .returning p _ _ => n.memberEnd p
   caller := n.caller
   object := n.object
@@ -35,7 +39,7 @@ def nodes (n : NodeMap P Ty) : NodeMap (Point P) Ty where
 /-- The ordinary controls retain their continuations. A launch goes to
 the first member before its bindings are installed. A member's call leaves
 the starter waiting at the member's empty return. -/
-def control (atMember : Option (ActId × List (Frame P))) : Control P → Control (Point P)
+def control (pt : P) (atMember : Option (ActId × List (Frame P))) : Control P → Control (Point P)
   | .goto p => .goto (.own p)
   | .call entry args dests resume =>
     .call (.own entry) args dests (match atMember with
@@ -47,7 +51,7 @@ def control (atMember : Option (ActId × List (Frame P))) : Control P → Contro
   | .join p => .join (.own p)
   | .joinOne dest p => .joinOne dest (.own p)
   | .overlap [] cells p => .overlap [] cells (.own p)
-  | .overlap ((entry, _) :: _) _ _ => .goto (.moving entry)
+  | .overlap ((entry, _) :: _) _ _ => .goto (.launching pt entry)
   | .create kind walk val dest p => .create kind walk val dest (.own p)
   | .share o dest p => .share o dest (.own p)
   | .close handle dest p => .close handle dest (.own p)
@@ -118,9 +122,9 @@ instance : Code (Program C) (Point P) where
   entryStart_formed c := Code.entryStart_formed c.code
   rowAt c pt a :=
     match pt with
-    | .own p => row (control none) (Code.rowAt c.code p a)
-    | .member p x fs => row (control (some (x, fs))) (Code.rowAt c.code p x)
-    | .returning .. | .moving .. => .outside SeqRun.whyIdle
+    | .own p => row (control p none) (Code.rowAt c.code p a)
+    | .member p x fs => row (control p (some (x, fs))) (Code.rowAt c.code p x)
+    | .returning .. | .launching .. | .moving .. => .outside SeqRun.whyIdle
 
 /-- Store agreement at each access, including the reads and consumptions
 that precede the call of a member. -/

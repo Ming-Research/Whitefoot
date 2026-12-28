@@ -22,7 +22,7 @@ structure Numbering where
   back : ∀ s i, recover s (number s i) = i
 
 def point : Point P → P
-  | .own p | .moving p | .member p .. | .returning p .. => p
+  | .own p | .launching p _ | .moving p _ _ | .member p .. | .returning p .. => p
 
 def mode (p : P → Q) : Mode P → Mode Q
   | .run => .run
@@ -118,17 +118,66 @@ theorem project_start [Code C P] (clock : Numbering) (n : NodeMap P Ty) (c : C) 
     project clock n (Machine.start c) = Machine.start (Program.mk c) := by
   simp only [Machine.start, Machine.startAt, project, machine, List.map_cons, List.map_nil, strand, clock.start] <;> rfl
 
+/-- The machine a strand between two boundaries started from. -/
+def startOf (st : Strand (Point P)) : Option (Machine P) :=
+  match st.frames with
+  | f :: _ => match f.point with
+    | .moving _ u _ => some u
+    | _ => none
+  | [] => none
+
+/-- The machine of the execution whose values a machine of the induction
+has. Between two boundaries it is the earlier one. -/
+def base (clock : Numbering) (m : Machine (Point P)) : Machine P :=
+  (m.strands.findSome? startOf).getD (recover clock m)
+
 /-- Reading an ordinary frame preserves the values assigned to captured
 symbols. A represented member uses the corresponding member of the
-execution, recovered by `original`. -/
+execution, recovered by `original`. A frame between two boundaries keeps
+the values it had at the earlier one. -/
 def valuation (clock : Numbering) (v : Machine P → Frame P → Valuation)
-    (m : Machine (Point P)) (f : Frame (Point P)) : Valuation := v (recover clock m) (original f)
+    (m : Machine (Point P)) (f : Frame (Point P)) : Valuation :=
+  match f.point with
+  | .moving _ _ w => w
+  | _ => v (base clock m) (original f)
+
+omit [PointReading P] in
+theorem valuation_still (clock : Numbering) (v : Machine P → Frame P → Valuation)
+    (m : Machine (Point P)) {f : Frame (Point P)} (still : ∀ p u w, f.point ≠ .moving p u w) :
+    valuation clock v m f = v (base clock m) (original f) := by
+  unfold valuation
+  split
+  · rename_i p u w eq
+    exact (still p u w eq).elim
+  · rfl
+
+theorem start_stack (n : NodeMap P Ty) {steps : StrandId → Nat → Nat} (st : Strand P) :
+    startOf (strand Point.own (stack n) steps st) = none := by
+  unfold startOf
+  split
+  · rename_i f rest frames
+    change stack n st.frames = f :: rest at frames
+    split
+    · rename_i p u w eq
+      exact (stack_still n st.frames f (by rw [frames]; exact List.mem_cons_self) p u w eq).elim
+    · rfl
+  · rfl
+
+theorem base_project (clock : Numbering) (n : NodeMap P Ty) (m : Machine P) :
+    base clock (project clock n m) = m := by
+  have none_ : (project clock n m).strands.findSome? startOf = none := by
+    rw [List.findSome?_eq_none_iff]
+    intro x mem
+    obtain ⟨st, _, rfl⟩ := List.mem_map.mp mem
+    exact start_stack n st
+  unfold base
+  rw [none_, recover_project]
+  rfl
 
 theorem valuation_project (clock : Numbering) (n : NodeMap P Ty) (v : Machine P → Frame P → Valuation)
-    (m : Machine P) (f : Frame (Point P)) :
+    (m : Machine P) {f : Frame (Point P)} (still : ∀ p u w, f.point ≠ .moving p u w) :
     valuation clock v (project clock n m) f = v m (original f) := by
-  unfold valuation
-  rw [recover_project]
+  rw [valuation_still clock v _ still, base_project]
 
 theorem exhausted_project (clock : Numbering) (n : NodeMap P Ty) (env : Env) (m : Machine P) :
     (project clock n m).exhausted (environment clock env) = m.exhausted env := by
@@ -142,11 +191,13 @@ def hasNode (R : Realized C P Ty) (p : Point P) : Bool :=
 
 def idle (R : Realized C P Ty) : Point P → Bool
   | .returning p a fs => hasNode R (.returning p a fs)
-  | .moving p => hasNode R (.moving p)
+  | .launching p e => hasNode R (.launching p e)
+  | .moving p u w => hasNode R (.moving p u w)
   | _ => false
 
 def moving (R : Realized C P Ty) : Point P → Bool
-  | .moving p => hasNode R (.moving p)
+  | .launching p e => hasNode R (.launching p e)
+  | .moving p u w => hasNode R (.moving p u w)
   | _ => false
 
 /-- A run of the induction over the steps of a single execution. The

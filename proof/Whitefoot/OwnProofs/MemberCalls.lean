@@ -92,7 +92,7 @@ theorem same_call (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
       own child :: { g with point := resumePoint (saved n f rest) resume } :: gs := by
     change push n child (stack n _) = _
     rw [own_push n child _ callee, wait]
-  have ctrl : control (saved n f rest) (.call entry args dests resume) =
+  have ctrl : control f.point (saved n f rest) (.call entry args dests resume) =
       .call (.own entry) args dests (resumePoint (saved n f rest) resume) := by
     cases saved n f rest <;> rfl
   have emit := project_emit clock n { m with store := bindArgs m.store a args } st.id (bindEvents a args)

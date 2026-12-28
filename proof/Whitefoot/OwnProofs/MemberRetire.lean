@@ -118,12 +118,12 @@ It cannot become an extra execution point for another strand. -/
 theorem inside_return
     (running : Launch.Running R.code R.env m t f (below :: tail) m.store [] (.ret []))
     (diff : f.act ≠ f.readAct) (timed : Timed R.code R.env sizes m (.strand t.id) w)
-    (g : Frame (Point P)) (gs : List (Frame (Point P))) (p : P)
-    (node : hasNode R (.moving p) = true) :
+    (g : Frame (Point P)) (gs : List (Frame (Point P))) (q : Point P)
+    (node : moving R q = true) :
     Inside R sizes m ((retireBase (view m) t.id f.act).setStrand
-      { mapped t with frames := { g with point := .moving p, origin := f.origin } :: gs,
+      { mapped t with frames := { g with point := q, origin := f.origin } :: gs,
                       pending := [], steps := (mapped t).steps + 1 }) := by
-  refine inside_set R sizes (t := t) (g := { g with point := .moving p, origin := f.origin })
+  refine inside_set R sizes (t := t) (g := { g with point := q, origin := f.origin })
     (gs := gs) running.live running.lookup ?_ rfl running.active rfl node ?_ ?_
   · unfold retireBase
     rw [Machine.dropActivation_strands, Machine.emit_strands]

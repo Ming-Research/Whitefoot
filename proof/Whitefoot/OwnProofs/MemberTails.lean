@@ -25,9 +25,9 @@ def RowsAt [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) : Prop :=
       MemberControl.ends R.nodeOf f below (Code.rowAt R.code f.point f.act) = true)
 
 omit [PointReading P] in
-private theorem tail_source {k : Option (ActId × List (Frame P))} {res : RowResult P}
+private theorem tail_source {pt : P} {k : Option (ActId × List (Frame P))} {res : RowResult P}
     {u es entry args rel}
-    (ran : result (control k) res = .ok u es (.tail entry args rel)) :
+    (ran : result (control pt k) res = .ok u es (.tail entry args rel)) :
     ∃ p, res = .ok u es (.tail p args rel) := by
   cases res with
   | stuck => cases ran
@@ -94,7 +94,7 @@ theorem tailOrigins (clock : Numbering) (ord : ActOrder)
           unfold represent at ran
           split at ran
           · cases ran
-          · change execRow st.reach (row (control (some (f.act, expand h)))
+          · change execRow st.reach (row (control f.point (some (f.act, expand h)))
               (Code.rowAt R.code f.point f.act)) m.store [] = .ok u es (.tail entry args rel) at ran
             rw [exec] at ran
             obtain ⟨p, source⟩ := tail_source ran

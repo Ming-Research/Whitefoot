@@ -44,7 +44,7 @@ must have passed the source chain check before its first edge is used. -/
 theorem starter_matches [PointReading P] {f : Frame P} {rest : List (Frame P)} {k : Nat} {node : Node Ty}
     {ctl seen : Control P} (ownAct : f.readAct = f.act)
     (ok : MemberControl.read c.body fn n f rest k node ctl = some seen) :
-    controlMatches c fn prog (nodes n) val a evs store act (control none ctl) =
+    controlMatches c fn prog (nodes n) val a evs store act (control f.point none ctl) =
     controlMatches c fn prog n val a evs store act seen := by
   cases ctl with
   | overlap ms cells next =>
@@ -72,7 +72,7 @@ point, including when the source check rejects one of them. -/
 theorem member_matches [PointReading P] {f : Frame P} {rest hidden : List (Frame P)} {k : Nat} {node : Node Ty}
     {ctl seen : Control P} (member : f.readAct ≠ f.act)
     (ok : MemberControl.read c.body fn n f rest k node ctl = some seen) :
-    controlMatches c fn prog (nodes n) val a evs store act (control (some (f.act, hidden)) ctl) =
+    controlMatches c fn prog (nodes n) val a evs store act (control f.point (some (f.act, hidden)) ctl) =
     controlMatches c fn prog n val a evs store act seen := by
   have different : (f.readAct == f.act) = false := beq_eq_false_iff_ne.mpr member
   cases ctl with
@@ -119,7 +119,7 @@ def checkedRow (c : Ctx Ty) (fn : Nat) (prog : OwnProgram Ty) (n : NodeMap P Ty)
     | .stuck _ => true
     | .ok _ _ ctl => (MemberControl.read c.body fn n f rest started node ctl).isSome
   allowed && stepRealizesAt (some (c, a, node)) val prog (nodes n) fn st f.readAct before
-    (stack n (f :: rest)) (result (control (saved n f rest)) res)
+    (stack n (f :: rest)) (result (control f.point (saved n f rest)) res)
 
 /-- At a defined row the control checked in the induction is the one
 the source check follows. The two checks also agree on a wrong callee. -/
@@ -182,7 +182,7 @@ theorem speaking_head (code : C) {f : Frame P} {rest : List (Frame P)}
     ∃ g gs, stack n (f :: rest) = g :: gs ∧ original g = f ∧ g.act = f.readAct ∧
       nodes n g.point = n f.point ∧
       Code.rowAt (Program.mk code) g.point g.act =
-        row (control (saved n f rest)) (Code.rowAt code f.point f.act) := by
+        row (control f.point (saved n f rest)) (Code.rowAt code f.point f.act) := by
   rw [show stack n (f :: rest) = push n f (stack n rest) from rfl]
   rcases ok with same | ⟨different, ds, cs, entry, g, gs, tail, same⟩
   · refine ⟨own f, _, own_push n f _ same, rfl, same.symm, rfl, ?_⟩
@@ -219,7 +219,8 @@ theorem projected_row (clock : Numbering) (R : Realized C P Ty) (m : Machine P) 
   refine ⟨g, gs, stackEq.trans shape, orig, act, pointEq, ?_⟩
   have reads := before R.code m u st t f g rfl rfl _ code
   unfold stepRealizes
-  have values : valuation clock R.val u g = R.val m (original g) := valuation_project clock R.nodeOf R.val m g
+  have values : valuation clock R.val u g = R.val m (original g) := valuation_project clock R.nodeOf R.val m
+    (stack_still R.nodeOf (f :: rest) g (by rw [shape]; exact List.mem_cons_self))
   rw [atNode, reads, code, exec, act, stackEq, values, orig]
   exact (Bool.and_eq_true_iff.mp ok).2
 

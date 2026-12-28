@@ -23,30 +23,30 @@ local notation "S" => run R (ofExtra sizes) (order last) goes
 def returningFrame (f : Frame P) (g : Frame (Point P)) : Frame (Point P) :=
   { g with point := .returning f.point f.act (expand g), origin := f.origin }
 
-def movingFrame (f : Frame P) (g : Frame (Point P)) (p : P) : Frame (Point P) :=
-  { g with point := .moving p, origin := f.origin }
+def movingFrame (m : Machine P) (f : Frame P) (g : Frame (Point P)) (p : P) : Frame (Point P) :=
+  { g with point := .moving p m (R.val m f), origin := f.origin }
 
-def betweenStrand (t : Strand P) (f : Frame P) (g : Frame (Point P))
+def betweenStrand (m : Machine P) (t : Strand P) (f : Frame P) (g : Frame (Point P))
     (gs : List (Frame (Point P))) (p : P) : Strand (Point P) :=
-  { mapped t with frames := movingFrame f g p :: gs, pending := [], steps := (mapped t).steps + 1 }
+  { mapped t with frames := movingFrame R m f g p :: gs, pending := [], steps := (mapped t).steps + 1 }
 
 def betweenReturn (m : Machine P) (t : Strand P) (f : Frame P) (g : Frame (Point P))
     (gs : List (Frame (Point P))) (p : P) : Machine (Point P) :=
-  (retireBase (view m) t.id f.act).setStrand (betweenStrand R sizes t f g gs p)
+  (retireBase (view m) t.id f.act).setStrand (betweenStrand R sizes m t f g gs p)
 
 theorem handover_steps
     (running : Launch.Running R.code R.env m t f (below :: tail) m.store [] (.ret []))
     (exposed : Exposes R.nodeOf f below tail)
     (ends : MemberControl.ends R.nodeOf f below (Code.rowAt R.code f.point f.act) = true)
     (timed : Timed R.code R.env sizes m (.strand t.id) w)
-    (node : hasNode R (.moving below.point) = true)
+    (node : hasNode R (.own below.point) = true)
     (g : Frame (Point P)) (gs : List (Frame (Point P)))
     (frames : stack R.nodeOf (below :: tail) = g :: gs)
     (act : g.act = below.readAct) (pointEq : nodes R.nodeOf g.point = R.nodeOf below.point)
     (drop : (S).Shifts (view m) t.id (returningFrame f g) gs f.origin
       (retireBase (view m) t.id f.act))
     (turn : let mid := betweenReturn R sizes m t f g gs below.point
-            (S).Shifts mid t.id (movingFrame f g below.point) gs g.origin mid) :
+            (S).Shifts mid t.id (movingFrame R m f g below.point) gs g.origin mid) :
     let mid := betweenReturn R sizes m t f g gs below.point
     (S).Steps (view m) (.strand t.id) mid ∧ Inside R sizes m mid ∧
       (S).Steps mid (.strand t.id) (view w) := by
@@ -65,12 +65,12 @@ theorem handover_steps
     unfold hasNode at node ⊢
     rw [same, pointEq]
     exact node
-  refine ⟨.shift ⟨mapped t, returningFrame f g, gs, .moving below.point, f.origin, _,
+  refine ⟨.shift ⟨mapped t, returningFrame f g, gs, .moving below.point m (R.val m f), f.origin, _,
     running.live, before, running.active, running.empty, md, ?_, idleAt,
     (same.trans pointEq).symm, drop, rfl⟩,
-    inside_return R sizes running (MemberControl.handover ends).2.2.1 timed g gs below.point node, ?_⟩
+    inside_return R sizes running (MemberControl.handover ends).2.2.1 timed g gs (.moving below.point m (R.val m f)) node, ?_⟩
   · exact (congrArg (stack R.nodeOf) running.frames).trans old
-  let st := betweenStrand R sizes t f g gs below.point
+  let st := betweenStrand R sizes m t f g gs below.point
   have live : mid.ended = none := by
     change ((view m).emit t.id (activationEnd (view m) f.act)).ended = none
     unfold Machine.emit
@@ -84,13 +84,13 @@ theorem handover_steps
     unfold Machine.strand? at before ⊢
     rw [kept, before]
     simp [show st.id = t.id from rfl]
-  refine .shift ⟨st, movingFrame f g below.point, gs, g.point, g.origin, mid,
+  refine .shift ⟨st, movingFrame R m f g below.point, gs, g.point, g.origin, mid,
     live, after, running.active, rfl, md, rfl, node, pointEq, turn, ?_⟩
   have final := projected_return running exposed ends timed
   dsimp only at final
   rw [final, frames]
   unfold mid betweenReturn
-  refine Eq.trans ?_ (setStrand_twice (retireBase (view m) t.id f.act) (v := betweenStrand R sizes t f g gs below.point)
+  refine Eq.trans ?_ (setStrand_twice (retireBase (view m) t.id f.act) (v := betweenStrand R sizes m t f g gs below.point)
     (w := { st with frames := g :: gs, pending := [], steps := st.steps + 1 }) rfl).symm
   simp only [st, betweenStrand, strand, running.empty]
 

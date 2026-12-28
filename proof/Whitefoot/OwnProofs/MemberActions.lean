@@ -56,13 +56,13 @@ theorem projected_control {C : Type} [Code C P] {code : C} (env : Env) {m : Mach
     ∃ g gs, (mapped st).frames = g :: gs ∧ original g = f ∧ g.act = f.readAct ∧
       rowStep (Program.mk code) (environment clock env) (projected m) (mapped st) =
         applyControl (environment clock env) (projected (m.afterRow st.id store evs)) (mapped st)
-          g gs (control (saved n f rest) ctl) (RowEvent.accesses evs)
+          g gs (control f.point (saved n f rest) ctl) (RowEvent.accesses evs)
           (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) := by
   obtain ⟨g, gs, shape, orig, act, _, codeEq⟩ := speaking_head code top
   have stackEq : (mapped st).frames = g :: gs := (congrArg (stack n) frames).trans shape
   refine ⟨g, gs, stackEq, orig, act, ?_⟩
   have res : execRow (mapped st).reach (Code.rowAt (Program.mk code) g.point g.act)
-      (projected m).store [] = .ok store evs (control (saved n f rest) ctl) := by
+      (projected m).store [] = .ok store evs (control f.point (saved n f rest) ctl) := by
     rw [codeEq, exec, strand_reach, show (projected m).store = m.store from rfl, ran]
     rfl
   rw [row_control stackEq res, project_afterRow]
@@ -74,7 +74,7 @@ def SameControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     (rest : List (Frame P)) (ctl : Control P) (accs : List Access) (eff : List Effect) : Prop :=
   ∀ g gs, stack n (f :: rest) = g :: gs →
     applyControl (environment clock env) (projected m) (mapped st) g gs
-      (control (saved n f rest) ctl) accs eff =
+      (control f.point (saved n f rest) ctl) accs eff =
     projectStep clock n (applyControl env m st f rest ctl accs eff)
 
 theorem same_goto (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)

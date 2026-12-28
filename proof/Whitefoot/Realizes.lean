@@ -2213,10 +2213,14 @@ def chain (b : Body Ty) (fn : Nat) (nodes : NodeMap P Ty) (starter : Frame P) (n
       | some node => callNode node && chain b fn nodes starter next node (k + 1) rest
       | none => false
 
-/-- A launch only changes control. Its successor is the first member. -/
+/-- A launch only changes control. Its successor is the first member. No
+member's node is a loop head, which a run reaches only by an edge of its
+loop: the symbols the launch leaves are those the first member finds. -/
 def launch (b : Body Ty) (fn : Nat) (nodes : NodeMap P Ty) (starter : Frame P) (started : Nat)
     (node : Node Ty) (members : List (P × List (String × Held))) (next : P) : Bool :=
-  starter.readAct == starter.act && node.evs.isEmpty && !members.isEmpty &&
+  starter.readAct == starter.act &&
+    (node.evs.isEmpty && members.all fun (pt, _) => !(nodes pt).any fun p => (heads b).contains p.2) &&
+    !members.isEmpty &&
     chain b fn nodes starter next node started members
 
 /-- The point where a member returns and the frame it exposes describe

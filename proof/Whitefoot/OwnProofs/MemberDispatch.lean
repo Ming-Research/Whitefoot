@@ -1,5 +1,7 @@
 import Whitefoot.OwnProofs.MemberReturns
 import Whitefoot.OwnProofs.MemberLaunch
+import Whitefoot.OwnProofs.MemberBegins
+import Whitefoot.OwnProofs.NodeAcceptance
 
 /-!
 # Dispatching checked rows in the projection
@@ -83,9 +85,10 @@ theorem simulateGroups (limit : NoneTaken last)
     (part : ∀ a src b, pieces a src b → (S).Steps a src b ∧ Position R sizes last b)
     (launch : ∀ u (t : Strand P) v, startTo u → Timed R.code R.env sizes u (.strand t.id) v →
       Reaches R.code R.env v last → NoneTaken v →
-      ∀ f rest store events ms cells next,
-      Launch.Running R.code R.env u t f rest store events (.overlap ms cells next) →
-      ∀ b fn node, MemberControl.launch b fn R.nodeOf f (u.counts f.origin).started node ms next = true →
+      ∀ f rest ms cells next,
+      Launch.Running R.code R.env u t f rest u.store [] (.overlap ms cells next) →
+      ∀ b fn j node, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → b.nodes[j]? = some node →
+      MemberControl.launch b fn R.nodeOf f (u.counts f.origin).started node ms next = true →
       R.env.overlap f.origin (u.counts f.origin).sites = false → (S).Passes (view u) (view v))
     (retire : ∀ u (t : Strand P) v, startTo u → Timed R.code R.env sizes u (.strand t.id) v →
       Reaches R.code R.env v last → NoneTaken v →
@@ -103,7 +106,7 @@ theorem simulateGroups (limit : NoneTaken last)
   have running : Launch.Running R.code R.env u t f rest store events ctl :=
     ⟨runs.2.1, runs.2.2.1, active, ready, runs.2.2.2.1, runs.2.2.2.2.1, frames, ran⟩
   rcases checks t.id t f rest runs frames with
-    ⟨fn, _, c, _, node, found, _, ok⟩ | ⟨below, tail, rfl, ends⟩
+    ⟨fn, j, c, _, node, found, body, ok⟩ | ⟨below, tail, rfl, ends⟩
   · have top := atNode (by rw [found]; simp)
     rw [ran] at ok
     obtain ⟨seen, read, _⟩ := checked_control ok
@@ -117,8 +120,11 @@ theorem simulateGroups (limit : NoneTaken last)
         split at read
         · rename_i accepted
           have choice := ((launch_choice running timed.1 rfl).mp after).2
-          exact launch u t v start timed finish after f rest store events _ cells next running
-            c.body fn node accepted choice
+          obtain rfl := launch_silent ok accepted
+          obtain rfl := same_store ran
+          obtain ⟨b, inProg, _, atBody, rfl⟩ := nodeAt?_some body
+          exact launch u t v start timed finish after f rest _ cells next running
+            b fn j node found inProg atBody accepted choice
         · cases read
     · have single : ∀ ms cells next, ctl ≠ .overlap ms cells next :=
         fun ms cells next eq => group ⟨ms, cells, next, eq⟩

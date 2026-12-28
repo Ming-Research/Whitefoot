@@ -17,11 +17,12 @@ variable {P Ty : Type}
 def own (f : Frame P) : Frame (Point P) :=
   { point := .own f.point, act := f.act, dests := f.dests, children := f.children, origin := f.origin }
 
-/-- The frame of the execution that supplies the statement. A moving
-point is internal to the induction and has no corresponding running row. -/
+/-- The frame of the execution that supplies the statement. The points
+between two boundaries are internal to the induction and have no
+corresponding running row. -/
 def original (f : Frame (Point P)) : Frame P :=
   match f.point with
-  | .own p | .moving p =>
+  | .own p | .launching p _ | .moving p _ _ =>
     { point := p, act := f.act, dests := f.dests, children := f.children, origin := f.origin }
   | .member p a _ | .returning p a _ => { point := p, act := a, origin := f.origin }
 
@@ -88,6 +89,32 @@ theorem restore_stack (n : NodeMap P Ty) (fs : List (Frame P)) : restore (stack 
 theorem own_push (n : NodeMap P Ty) (f : Frame P) (gs : List (Frame (Point P))) (same : f.readAct = f.act) :
     push n f gs = own f :: gs := by
   cases gs <;> simp [push, same]
+
+/-- No frame of a stack of the execution is between two boundaries. -/
+theorem stack_still (n : NodeMap P Ty) (fs : List (Frame P)) :
+    ∀ g ∈ stack n fs, ∀ p u w, g.point ≠ .moving p u w := by
+  induction fs with
+  | nil => exact fun _ mem => absurd mem List.not_mem_nil
+  | cons f fs ih =>
+    intro g mem p u w
+    change g ∈ push n f (stack n fs) at mem
+    cases tail : stack n fs with
+    | nil =>
+      rw [tail] at mem
+      obtain rfl := List.mem_singleton.mp mem
+      exact fun h => by cases h
+    | cons y ys =>
+      rw [tail] at ih
+      rw [tail, push] at mem
+      split at mem
+      · rcases List.mem_cons.mp mem with rfl | below
+        · unfold represent
+          dsimp only
+          split <;> exact fun h => by cases h
+        · exact ih g (List.mem_cons_of_mem _ below) p u w
+      · rcases List.mem_cons.mp mem with rfl | below
+        · exact fun h => by cases h
+        · exact ih g below p u w
 
 /-- When a member replaces the frame below it, a caller waiting on the
 starter still sees the same destinations. -/
