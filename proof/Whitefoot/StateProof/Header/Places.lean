@@ -439,7 +439,7 @@ theorem roomFrom_cases (h w : Owned) (q : Path) : roomFrom h w q = w ∨
   · next hp t ps hp' t' qs hw hh =>
     split
     · next hc =>
-      obtain ⟨_, _, hl, _⟩ := hc
+      obtain ⟨_, hl, _⟩ := hc
       cases hs : w.setAt q (some (.agg hp t (ps.withRoom (qs.length - ps.length)))) with
       | none => exact .inl rfl
       | some z =>

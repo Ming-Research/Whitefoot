@@ -34,13 +34,19 @@ theorem index_past : ∀ l : List Path, ∃ n, ∀ i, n ≤ i → [i] ∉ l
       omega
     · exact hn i (by omega) mem
 
+theorem node_heap (w : Owned) : w.node.heap? = w.heap? := by
+  cases w <;> rfl
+
 /-- A mix of two contents with one node has that node, where its parts are of the
 kind of the first's. A map shows what an index with no entry holds at an index none
 of the three has an entry at. -/
-theorem node_first {o x z : Owned} (mix : Mix o x z) (head : SameParts o z) (same : o.node = x.node) :
+theorem node_first {o x z : Owned} (mix : Mix o x z) (head : SameParts o z) (heap : z.heap? = o.heap?)
+    (same : o.node = x.node) :
     z.node = o.node := by
   cases head with
-  | agg hp t ps qs len => simp only [Owned.node, len]
+  | agg _ _ t ps qs len =>
+    obtain rfl := Option.some.inj heap
+    simp only [Owned.node, len]
   | keyed m n =>
     cases x with
     | keyed k =>
@@ -61,10 +67,11 @@ theorem mix_node {o x z : Owned} (mix : Mix o x z) (same : o.node = x.node) : z.
   cases mix with
   | left => exact same
   | right => rfl
-  | parts _ _ _ head =>
+  | parts _ _ _ head heap =>
+    have one : o.heap? = x.heap? := by rw [← node_heap o, same, node_heap]
     rcases head with head | head
-    · exact (node_first whole head same).trans same
-    · exact node_first whole.symm head same.symm
+    · exact (node_first whole head (heap.elim id (·.trans one.symm)) same).trans same
+    · exact node_first whole.symm head (heap.elim (·.trans one) id) same.symm
 
 /-! ## A mix follows the store -/
 

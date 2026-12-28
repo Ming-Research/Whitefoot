@@ -494,12 +494,14 @@ def ChangedPlace.roomsIn (σ : StateSetting) (projected : Bool) (o : Owned) (ty 
 
 /-- The content `w` with its slot sequence at `q` as long as `h`'s there, the
 slots behind its own holding no value, as a growth leaves them. The number of
-slots is no value a program reads: the capacity is a word [WIN-1]. A sequence
-with no fewer slots than `h`'s stays as it is, as does one inside a map. -/
+slots is no value a program reads: the capacity is a word [WIN-1]. Neither is how
+its slots are stored, so a sequence keeps its own kind of storage where `h`'s is
+another. A sequence with no fewer slots than `h`'s stays as it is, as does one inside
+a map. -/
 def roomFrom (h w : Owned) (q : Path) : Owned :=
   match w.at? q, h.at? q with
-  | some (.agg hp t ps), some (.agg hp' t' qs) =>
-    if hp = hp' ∧ t = t' ∧ ps.length < qs.length ∧ w.unmapped q = true then
+  | some (.agg hp t ps), some (.agg _ t' qs) =>
+    if t = t' ∧ ps.length < qs.length ∧ w.unmapped q = true then
       (w.setAt q (some (.agg hp t (ps.withRoom (qs.length - ps.length))))).getD w
     else w
   | _, _ => w

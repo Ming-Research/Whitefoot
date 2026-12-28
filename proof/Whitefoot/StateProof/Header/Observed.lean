@@ -30,20 +30,27 @@ variable {σ : StateSetting}
 /-! ## Contents that mix two others -/
 
 /-- Two contents with parts of one kind: sequences of one tag and one length,
-or two maps, which have an entry at every key. -/
+however each is stored, or two maps, which have an entry at every key. -/
 inductive SameParts : Owned → Owned → Prop where
-  | agg (hp : Bool) (t : Nat) (ps qs : Parts) (h : ps.length = qs.length) :
-      SameParts (.agg hp t ps) (.agg hp t qs)
+  | agg (hp hp' : Bool) (t : Nat) (ps qs : Parts) (h : ps.length = qs.length) :
+      SameParts (.agg hp t ps) (.agg hp' t qs)
   | keyed (m n : Sparse) : SameParts (.keyed m) (.keyed n)
+
+/-- Whether an aggregate's parts are in storage of their own, and none for a value
+that has no numbered parts. -/
+def _root_.Kernel.Owned.heap? : Owned → Option Bool
+  | .agg hp _ _ => some hp
+  | _ => none
 
 /-- A content each of whose parts is taken from `o` or from `x`, or mixes the
 two where both have a value there. It is a sequence with the tag and the
-number of parts of one of them, or a map where one of them is; the other may
+number of parts of one of them, stored as one of them is, or a map where one of them is; the other may
 have no parts at all, as an overlay takes a part's absence too. -/
 inductive Mix : Owned → Owned → Owned → Prop where
   | left (o x : Owned) : Mix o x o
   | right (o x : Owned) : Mix o x x
   | parts (o x z : Owned) (head : SameParts o z ∨ SameParts x z)
+      (heap : z.heap? = o.heap? ∨ z.heap? = x.heap?)
       (one : ∀ i, o.at? [i] = none ∨ x.at? [i] = none →
         z.at? [i] = o.at? [i] ∨ z.at? [i] = x.at? [i])
       (both : ∀ i a b, o.at? [i] = some a → x.at? [i] = some b →
@@ -64,21 +71,21 @@ theorem Mix.symm {o x z : Owned} (h : Mix o x z) : Mix x o z := by
   induction h with
   | left o x => exact .right x o
   | right o x => exact .left x o
-  | parts o x z head one both _ ih =>
-    exact .parts x o z head.symm (fun i hi => (one i hi.symm).symm)
+  | parts o x z head heap one both _ ih =>
+    exact .parts x o z head.symm heap.symm (fun i hi => (one i hi.symm).symm)
       (fun i a b ha hb => both i b a hb ha) (fun i a b c ha hb hc => ih i b a c hb ha hc)
 
 theorem SameParts.header {a b : Owned} (h : SameParts a b) : SameHeader a b := by
   cases h with
-  | agg _ _ _ _ hn => exact ⟨rfl, hn⟩
+  | agg _ _ _ _ _ hn => exact ⟨rfl, hn⟩
   | keyed => exact ⟨rfl, rfl⟩
 
 theorem SameParts.trans {a b c : Owned} (h1 : SameParts a b) (h2 : SameParts b c) :
     SameParts a c := by
   cases h1 with
-  | agg hp t ps qs hn =>
+  | agg hp _ t ps qs hn =>
     cases h2 with
-    | agg _ _ _ rs hm => exact .agg hp t ps rs (hn.trans hm)
+    | agg _ hp'' _ _ rs hm => exact .agg hp hp'' t ps rs (hn.trans hm)
   | keyed m n =>
     cases h2 with
     | keyed _ k => exact .keyed m k
@@ -87,7 +94,7 @@ theorem Mix.header {o x z : Owned} (h : Mix o x z) : SameHeader o z ∨ SameHead
   cases h with
   | left => exact .inl ⟨rfl, rfl⟩
   | right => exact .inr ⟨rfl, rfl⟩
-  | parts _ _ _ head _ _ _ =>
+  | parts _ _ _ head _ _ _ _ =>
     rcases head with h | h
     · exact .inl h.header
     · exact .inr h.header
@@ -119,9 +126,11 @@ theorem parts_ext : ∀ ps qs : Parts, ps.length = qs.length →
   | .vacant _, .full _ _, _, hi => by simpa [Parts.get?] using hi 0
   | .full _ _, .vacant _, _, hi => by simpa [Parts.get?] using hi 0
 
-theorem SameParts.ext {a b : Owned} (h : SameParts a b) (hi : ∀ i, a.at? [i] = b.at? [i]) : a = b := by
+theorem SameParts.ext {a b : Owned} (h : SameParts a b) (heap : a.heap? = b.heap?) (hi : ∀ i, a.at? [i] = b.at? [i]) :
+    a = b := by
   cases h with
-  | agg hp t ps qs hn =>
+  | agg hp hp' t ps qs hn =>
+    obtain rfl : hp = hp' := Option.some.inj heap
     rw [parts_ext ps qs hn fun i => by
       rw [← at_part hp t ps i, ← at_part hp t qs i]
       exact hi i]
@@ -135,7 +144,7 @@ theorem Mix.self {o x z : Owned} (h : Mix o x z) : o = x → z = o := by
   induction h with
   | left => exact fun _ => rfl
   | right => exact fun h => h.symm
-  | parts o x z head one both _ ih =>
+  | parts o x z head heap one both _ ih =>
     intro he
     subst he
     have kind : SameParts o z := head.elim id id
@@ -147,14 +156,14 @@ theorem Mix.self {o x z : Owned} (h : Mix o x z) : o = x → z = o := by
       | some a =>
         obtain ⟨c, hc⟩ := both i a a ha ha
         rw [hc, ih i a a c ha ha hc rfl]
-    exact (kind.ext fun i => (hi i).symm).symm
+    exact (kind.ext (heap.elim id id).symm fun i => (hi i).symm).symm
 
 theorem Mix.step {o x z : Owned} (h : Mix o x z) (i : Nat) :
     OMix (o.at? [i]) (x.at? [i]) (z.at? [i]) := by
   cases h with
   | left => exact .inl rfl
   | right => exact .inr (.inl rfl)
-  | parts _ _ _ _ one both mixed =>
+  | parts _ _ _ _ _ one both mixed =>
     cases ha : o.at? [i] with
     | none =>
       rcases one i (.inl ha) with h | h
@@ -195,18 +204,21 @@ theorem Mix.trans {y x z : Owned} (h1 : Mix y x z) : ∀ {o : Owned}, Mix o x y 
   induction h1 with
   | left => exact fun h => h
   | right => exact fun _ => .right _ _
-  | parts y x z head one both mixed ih =>
+  | parts y x z head heap one both mixed ih =>
     intro o h2
-    have hz : Mix y x z := .parts y x z head one both mixed
+    have hz : Mix y x z := .parts y x z head heap one both mixed
     cases h2 with
     | left => exact hz
     | right =>
       rw [hz.self rfl]
       exact .right _ _
-    | parts _ _ _ head2 one2 both2 mixed2 =>
-      refine .parts _ _ _ ?_ ?_ ?_ ?_
+    | parts _ _ _ head2 heap2 one2 both2 mixed2 =>
+      refine .parts _ _ _ ?_ ?_ ?_ ?_ ?_
       · rcases head with h | h
         · exact head2.imp (fun k => k.trans h) (fun k => k.trans h)
+        · exact .inr h
+      · rcases heap with h | h
+        · exact heap2.imp h.trans h.trans
         · exact .inr h
       · intro i hi
         have hy := one2 i hi
@@ -242,19 +254,19 @@ theorem Mix.trans {y x z : Owned} (h1 : Mix y x z) : ∀ {o : Owned}, Mix o x y 
 theorem Mix.setPart {o x z : Owned} {i : Nat} {v : Option Owned} (h : o.setAt [i] v = some z)
     (hv : OMix (o.at? [i]) (x.at? [i]) v) : Mix o x z := by
   have hself : z.at? [i] = v := (setAt_reads [] i o z v h).1
-  obtain ⟨kind, hother⟩ : SameParts o z ∧ ∀ j, j ≠ i → z.at? [j] = o.at? [j] := by
+  obtain ⟨kind, heap, hother⟩ : SameParts o z ∧ z.heap? = o.heap? ∧ ∀ j, j ≠ i → z.at? [j] = o.at? [j] := by
     clear hself hv
     cases o
     case agg hp t ps =>
       obtain ⟨ps', hs, rfl⟩ := WinFacts.setAt_one_agg h
-      refine ⟨.agg hp t ps ps' (parts_set_length i ps ps' v hs), fun j hj => ?_⟩
+      refine ⟨.agg hp hp t ps ps' (parts_set_length i ps ps' v hs), rfl, fun j hj => ?_⟩
       rw [at_part, at_part, WinFacts.get?_set?_ne ps i v ps' j hs hj]
     case keyed m =>
       obtain ⟨m', rfl, reads⟩ := Sparse.set_spec (s := m) (i := i) (w := v) h
-      refine ⟨.keyed m m', fun j hj => ?_⟩
+      refine ⟨.keyed m m', rfl, fun j hj => ?_⟩
       rw [at_entry, at_entry, reads, ite_eq_right hj]
     all_goals simp [Owned.setAt] at h
-  refine .parts _ _ _ (.inl kind) ?_ ?_ ?_
+  refine .parts _ _ _ (.inl kind) (.inl heap) ?_ ?_ ?_
   · intro j hj
     by_cases he : j = i
     · subst he
@@ -388,9 +400,9 @@ theorem withRoom_length (n : Nat) : ∀ ps : Parts, (ps.withRoom n).length = ps.
     omega
 
 /-- A slot sequence as long as the second content's mixes the two. -/
-theorem withRoom_mix (hp : Bool) (t : Nat) (ps qs : Parts) (hl : ps.length < qs.length) :
-    Mix (.agg hp t ps) (.agg hp t qs) (.agg hp t (ps.withRoom (qs.length - ps.length))) := by
-  refine .parts _ _ _ (.inr (.agg hp t qs _ (by rw [withRoom_length]; omega))) ?_ ?_ ?_
+theorem withRoom_mix (hp hp' : Bool) (t : Nat) (ps qs : Parts) (hl : ps.length < qs.length) :
+    Mix (.agg hp t ps) (.agg hp' t qs) (.agg hp t (ps.withRoom (qs.length - ps.length))) := by
+  refine .parts _ _ _ (.inr (.agg hp' hp t qs _ (by rw [withRoom_length]; omega))) (.inl rfl) ?_ ?_ ?_
   · intro i _
     left
     rw [at_part, at_part, withRoom_get]
@@ -407,13 +419,13 @@ theorem roomFrom_mix (o x : Owned) (q : Path) : Mix o x (roomFrom x o q) := by
   · next hp t ps hp' t' qs ho hx =>
     split
     · next h =>
-      obtain ⟨rfl, rfl, hl, _⟩ := h
+      obtain ⟨rfl, hl, _⟩ := h
       cases hs : o.setAt q (some (.agg hp t (ps.withRoom (qs.length - ps.length)))) with
       | none => exact .left o x
       | some z =>
         cases q with
         | nil => cases o <;> simp [Owned.setAt] at hs
-        | cons i rest => exact Mix.setPath rest i ho hx (withRoom_mix hp t ps qs hl) hs
+        | cons i rest => exact Mix.setPath rest i ho hx (withRoom_mix hp hp' t ps qs hl) hs
     · exact .left o x
   · exact .left o x
 
@@ -827,7 +839,7 @@ theorem mix_admits {a b c : Option Owned} (hm : OMix a b c) {z : Int} (h : lengt
   · cases hm with
     | left => rfl
     | right => exact h.symm
-    | parts _ _ _ head _ _ _ =>
+    | parts _ _ _ head _ _ _ _ =>
       rcases head with hh | hh
       · cases hh <;> rfl
       · cases hh <;> exact h.symm

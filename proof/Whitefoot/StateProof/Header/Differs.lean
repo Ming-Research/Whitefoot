@@ -328,10 +328,11 @@ part. -/
 def TakesAt (N : PlaceSet) (z x : Owned) : Prop :=
   ∀ p, N (tagsTo (some z) p) → Reaches z p → Reaches x p → z.at? p = x.at? p
 
-/-- The sequences of `z` at the places of `R` are as long as those of `x`. -/
+/-- The sequences of `z` at the places of `R` are as long as those of `x` with the same
+tag, however each is stored. -/
 def Roomy (R : PlaceSet) (z x : Owned) : Prop :=
-  ∀ p hp t ps qs, R (tagsTo (some z) p) → Reaches z p → Reaches x p → z.at? p = some (.agg hp t ps) →
-    x.at? p = some (.agg hp t qs) → qs.length ≤ ps.length
+  ∀ p hp hp' t ps qs, R (tagsTo (some z) p) → Reaches z p → Reaches x p → z.at? p = some (.agg hp t ps) →
+    x.at? p = some (.agg hp' t qs) → qs.length ≤ ps.length
 
 theorem Reaches.nil (w : Owned) : Reaches w [] := fun q i h => by simp at h
 
@@ -407,8 +408,8 @@ theorem TakesAt.child {hp hp' : Bool} {t t' i : Nat} {rs xs : Parts} {w u : Owne
 theorem Roomy.child {hp hp' : Bool} {t t' i : Nat} {rs xs : Parts} {w u : Owned}
     (h : Roomy R (.agg hp t rs) (.agg hp' t' xs)) (hw : (rs.get? i).join = some w) (hu : (xs.get? i).join = some u) :
     Roomy (placesBelow R [(some t, i)]) w u := by
-  intro p hp1 t1 ps qs r r1 r2 h1 h2
-  refine h (i :: p) hp1 t1 ps qs (by rw [tagsTo_agg, hw]; exact r) (r1.cons hw) (r2.cons hu) ?_ ?_
+  intro p hp1 hp2 t1 ps qs r r1 r2 h1 h2
+  refine h (i :: p) hp1 hp2 t1 ps qs (by rw [tagsTo_agg, hw]; exact r) (r1.cons hw) (r2.cons hu) ?_ ?_
   · rw [at_cons, at_part, hw]
     exact h1
   · rw [at_cons, at_part, hu]

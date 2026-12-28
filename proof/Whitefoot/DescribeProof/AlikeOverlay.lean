@@ -58,7 +58,7 @@ private theorem taken_node (q : Path) {N R : PlaceSet} {o y z x : Owned}
   · exact absurd h apart
   have even : rs.length = xs.length := by
     have grow : R [] → xs.length ≤ rs.length := fun r =>
-      roomy [] hp t rs xs r (.nil _) (.nil _) (by simp [Owned.at?]) (by simp [Owned.at?])
+      roomy [] hp hp t rs xs r (.nil _) (.nil _) (by simp [Owned.at?]) (by simp [Owned.at?])
     rcases mix.header with ⟨_, e⟩ | ⟨_, e⟩
     · simp only [Owned.partCount] at e
       rcases room with h | ⟨r, h⟩

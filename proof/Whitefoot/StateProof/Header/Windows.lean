@@ -306,7 +306,7 @@ theorem roomFrom_same {o h : Owned} {q : Path} {a c : Bool} {b d : Nat} {ps qs :
     roomFrom h o q = o := by
   unfold roomFrom
   rw [ho, hh]
-  exact ite_eq_right fun h => absurd h.2.2.1 (by omega)
+  exact ite_eq_right fun h => absurd h.2.1 (by omega)
 
 /-- The overlay of a window's measure takes its word, the window's slot
 sequence as long as the later one's. -/
