@@ -31,13 +31,6 @@ theorem projected_prefix {st : State σ} {v : SValuation} {a : ArrivalAt σ}
   exact holds act mem root i (rest ++ tail) place steps d formal mode valid b es ks cap
     z q offset nonneg selected ver V at_ value
 
-theorem root_of_owned {S : Store} {p : Place} {X : Owned}
-    (live : ∀ r, (S.root? r).isSome = true → S.rootExists r = true)
-    (held : ownedAt S p = some X) : S.rootExists p.root = true := by
-  obtain ⟨r, path⟩ := p
-  obtain ⟨v, get, _⟩ := rel_get?_owned (ownedAt_get held)
-  exact live r (Option.isSome_iff_exists.2 ⟨.owned v, get⟩)
-
 /-- The two selections after resolving the capture and the version.
 The premise about the walks is used only below a selected element. -/
 theorem run_selection (laws : StateLaws σ) {S : Store} {idx : String → Option Int}

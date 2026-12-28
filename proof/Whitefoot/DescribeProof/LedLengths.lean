@@ -302,29 +302,4 @@ theorem path_checked (laws : StateLaws σ) {derives : State σ → Obligation �
       apply earlier
       simpa [SPath.subscripts, List.filterMap_append] using inside
 
-/-- Common path argument for both starts. Only ask for the checking
-state of a step if its offsets have values at the current cut. -/
-theorem paths (laws : StateLaws σ) {derives : State σ → Obligation → Bool} (sound : DerivesSound σ derives)
-    {st : State σ} {v : SValuation} {a : ArrivalAt σ} {later : List (Act σ)}
-    (well : st.WellFormed = true) (covers : CoversUnder σ st a v)
-    (held : ReferentsHeld σ st v a later) (projected : ProjectedElementsHeld σ st v a later)
-    (live : ∀ r, (a.store.root? r).isSome = true → a.store.rootExists r = true)
-    (captures : ∀ act ∈ later, ∀ root path, act.place? = some ⟨.root root, path⟩ → path ≠ [] →
-      ∀ d ver ty, st.formal? root = some d → st.rootVer root = some ver → st.tyOf ver = some ty →
-      formalValid st a root = true → a.capture d = contentIn (evalAll σ v st) d.capture ∧
-        ∀ h, a.capture d = some h → ReferentThere σ a.store ty h)
-    (checks : ∀ act ∈ later, ∀ root front s back, act.place? = some ⟨.root root, front ++ s :: back⟩ →
-      Indexed st v (front ++ [s]) → ∀ d ver ty, st.formal? root = some d → st.rootVer root = some ver →
-      st.tyOf ver = some ty → ∃ check u b, CheckedAt derives st v a root d ty front s check u b) :
-    ledAlike σ st v a later = true := by
-  apply of_prefixes
-  intro act mem root path tail place steps d formal
-  apply Addressed.filtered live
-  apply path_checked laws sound well covers held projected mem place steps formal
-  · intro ver ty
-    exact captures act mem root _ place (by simp [steps]) d ver ty formal
-  intro front s back split indexed ver ty at_ typed
-  exact checks act mem root front s (back ++ tail) (by
-    simp only [place, split, List.append_assoc, List.cons_append]) indexed d ver ty formal at_ typed
-
 end Kernel.LedAlike

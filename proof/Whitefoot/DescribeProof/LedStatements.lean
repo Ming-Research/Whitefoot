@@ -138,7 +138,7 @@ theorem statement_sources (reads : StateReading src prm sp consts) (laws : State
         (.prepend (fun _ _ h => by cases h) (.short (fun _ _ h => by cases h)))
   have hSucceeded : ∀ v, PathSources f (succeeded v) := by
     intro v
-    refine flat_sources fun x _ => .prepend (fun _ _ h => by cases h) (.prepend (fun _ _ h => by cases h) ?_)
+    refine sources_flat fun x _ => .prepend (fun _ _ h => by cases h) (.prepend (fun _ _ h => by cases h) ?_)
     exact (PathSources.local_read _ _ _ _).append
       (.prepend (fun _ _ h => by cases h) (.short (fun _ _ h => by cases h)))
   have hApart : ∀ es, apart = some es → EdgesSources f es := by
@@ -168,7 +168,7 @@ theorem statement_sources (reads : StateReading src prm sp consts) (laws : State
     obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
     obtain ⟨_, made⟩ := RootTypes.guarded made
     cases made
-    refine .prepend (fun _ _ h => by cases h) (PathSources.append (flat_sources ?_) (.short (fun _ _ h => by cases h)))
+    refine .prepend (fun _ _ h => by cases h) (PathSources.append (sources_flat ?_) (.short (fun _ _ h => by cases h)))
     exact fun ⟨_, _⟩ _ => (PathSources.local_read _ _ _ _).append (.short (fun _ _ h => by cases h))
   have hEnd : EdgesSources f (ending 0 [] none) := end_sources .nil
   have hPacked : ∀ n vs, PathSources f (resultTy.toList.map fun ty =>
@@ -313,7 +313,7 @@ theorem statement_sources (reads : StateReading src prm sp consts) (laws : State
     · split
       · next parts made =>
         dsimp only
-        refine hReturning _ _ (PathSources.append (flat_sources ?_) (hPacked _ _))
+        refine hReturning _ _ (PathSources.append (sources_flat ?_) (hPacked _ _))
         exact Formed.gives_mapM (P := fun x : List (Act σ) × String => PathSources f x.1) _
           (fun ⟨_, _⟩ _ ⟨_, _⟩ h => expr_sources source h) parts made
       · exact .nil

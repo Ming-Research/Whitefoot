@@ -26,14 +26,6 @@ theorem flat_edges {α : Type} {xs : List α} {g : α → List (SymEdge σ)}
   obtain ⟨x, hx, h⟩ := List.mem_flatMap.1 mem
   exact each x hx e h
 
-theorem flat_sources {α : Type} {xs : List α} {g : α → List (Act σ)}
-    (each : ∀ x ∈ xs, PathSources f (g x)) : PathSources f (xs.flatMap g) := by
-  induction xs with
-  | nil => exact .nil
-  | cons x xs ih =>
-    rw [List.flatMap_cons]
-    exact (each x List.mem_cons_self).append (ih fun y h => each y (List.mem_cons_of_mem _ h))
-
 theorem PathSources.local_read (name x : String) (pos : SPos) (path : SPath) :
     PathSources f [Act.read (σ := σ) name (binderName x pos) path] := by
   intro a mem r p place y _ eq

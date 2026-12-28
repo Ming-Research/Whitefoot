@@ -411,13 +411,6 @@ theorem measure_result {rd : ActReads σ} {fuel : Nat} {name : String} {pl b : T
            cases e
            exact ⟨_, _, rfl, rfl⟩)
 
-theorem run_ends {rd : ActReads σ} {fuel : Nat} {name : String} {run : RunBorrow} {e : Tree} {x : List (Act σ) × RunSource}
-    (h : runActs rd name fuel run e = some x) : EndsStill x.1 := (run_result h).still
-
-theorem measure_ends {rd : ActReads σ} {fuel : Nat} {name : String} {pl b : Tree} {how : MeasureRead}
-    {acts : List (Act σ)} (h : measureActs rd name fuel pl b how = some acts) : EndsStill acts :=
-  (measure_result h).still
-
 theorem reading_still {q : PlaceAt} {name : String} {a : Act σ} (h : q.reading name = some a) : writesRoot a = false := by
   unfold PlaceAt.reading at h
   split at h
