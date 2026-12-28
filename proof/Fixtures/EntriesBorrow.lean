@@ -48,7 +48,9 @@ private def observed (known : Bool) : Option (Bool × Bool × Bool) := do
   return (result.root? (.binding act "result") == some expected, sig.formed,
     (stateAtEntry setting sig).actsFormed acts)
 
-#guard observed true == some (true, true, true)
-#guard observed false == some (true, true, true)
+#eval OwnFixture.expectEq "known Entries length (row, entry, acts)"
+  (observed true) (some (true, true, true))
+#eval OwnFixture.expectEq "indirect Entries length (row, entry, acts)"
+  (observed false) (some (true, true, true))
 
 end EntriesBorrow
