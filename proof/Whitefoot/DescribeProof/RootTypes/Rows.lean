@@ -977,7 +977,7 @@ theorem place_back {p p' : Tree} (is0 : s0.stmt.prod = "let_stmt") (mem : p ∈ 
   rw [← ht]
   exact place_typed reads laws hf map (w.walks now).types there (fun _ _ _ => by rw [same]; exact there) fun _ _ _ single => by
     rw [same] at single ⊢
-    exact fixed.trans (placeTy_plain single)
+    exact fixed.trans (sourcePlaceTy_plain single)
 
 omit b in
 /-- What the source says of a statement a row carries out as it stands. -/

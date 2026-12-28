@@ -60,7 +60,7 @@ theorem MapGiven.expr (map : MapGiven prm sp src f rootTy pageTy) {q : SPos} {e 
 theorem fixed_place (q : SPos) (pr : String) (ks : List Tree) :
     fixedType prm sp src rootTy pageTy f q (placeExpr (.node pr ks)) =
       if (measured? prm src (.node pr ks)).isSome then some (some (σ.int 64 false))
-      else placeTy prm sp src rootTy pageTy f q (.node pr ks) := by
+      else sourcePlaceTy prm sp src rootTy pageTy f q (.node pr ks) := by
   first
     | rfl
     | simp [fixedType, placeExpr, Tree.kids]
@@ -74,7 +74,7 @@ theorem fixed_literal (q : SPos) {t : Tok} {v : Owned} (hv : literalValue t = .o
 
 theorem fixed_move (q : SPos) (word : Tok) (p : Tree) :
     fixedType prm sp src rootTy pageTy f q (atomExpr (.node "atom" [.leaf word, p])) =
-      placeTy prm sp src rootTy pageTy f q p := by
+      sourcePlaceTy prm sp src rootTy pageTy f q p := by
   first
     | rfl
     | simp [fixedType, atomExpr, Tree.kids]
@@ -400,7 +400,7 @@ theorem run_element (reads : StateReading src prm sp bound) (laws : StateLaws σ
           obtain ⟨init, cut⟩ := List.getLast?_eq_some_iff.1 last
           refine absurd key (reads.places.sets f hf _ typed p rfl init m s rest ?_)
           rw [hk, ← List.cons_append, cut, List.append_assoc] <;> rfl
-      rw [placeTy_plain single] at fixed
+      rw [sourcePlaceTy_plain single] at fixed
       unfold selectedTy at fixed
       rw [parts] at fixed
       obtain ⟨v, e, h⟩ := map.expr based fixed
@@ -683,7 +683,7 @@ theorem written_place (none_ : ∀ t : Tree, m.written t = t) (held : m.held = [
     rw [none_] at single ⊢
     cases p with
     | leaf _ => exact absurd (show "" = "place" from is) (by decide)
-    | node pr ks => rw [fixed_place, measured, ite_eq_right (by decide), placeTy_plain single]
+    | node pr ks => rw [fixed_place, measured, ite_eq_right (by decide), sourcePlaceTy_plain single]
 
 omit laws map w in
 /-- The place a typed `move` consumes is typed as one that is read. -/
@@ -748,7 +748,7 @@ theorem atom_typed {ak : List Tree} (mem : (q, atomExpr (m.written (.node "atom"
           (sp.exprTy f q (atomExpr (m.written (.node "atom" [.leaf word, p])))) := fun e => by
       rw [e] at mem ⊢
       refine place_typed reads laws hf map w mem (fun x steps hk => ?_) fun _ _ _ single =>
-        (fixed_move q _ _).trans (placeTy_plain single)
+        (fixed_move q _ _).trans (sourcePlaceTy_plain single)
       obtain ⟨steps', hk'⟩ : ∃ steps', (m.written p).kids = .node "pbase" [.leaf x] :: steps' := by
         cases p with
         | leaf _ => cases hk
@@ -832,7 +832,7 @@ theorem atom_typed {ak : List Tree} (mem : (q, atomExpr (m.written (.node "atom"
     rw [shape] at single ⊢
     refine (fixed_place q _ _).trans ?_
     rw [none_]
-    exact placeTy_plain single
+    exact sourcePlaceTy_plain single
 
 omit reads laws hf map w in
 theorem typed_prod : ∀ x ∈ typedExprs f, x.2.prod = "expr" := by

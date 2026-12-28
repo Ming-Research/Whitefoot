@@ -194,7 +194,7 @@ def OutcomeRead (σ : StateSetting) (prm : RowParams) (src : Source) (t : σ.Ty)
 
 /-- The rows take a step of a place to be a subscript by the kind of key its
 offset's type is: a `KeySet`, or a reference to a run of bytes [OP-4]. -/
-def KeyRead (prm : RowParams) (src : Source) (sp : SourceStateParams σ) (f : SourceFn) (pos : SPos) (s : Tree) : Prop :=
+def KeyOperand (prm : RowParams) (src : Source) (sp : SourceStateParams σ) (f : SourceFn) (pos : SPos) (s : Tree) : Prop :=
   ∀ (o : Tok) (a : Tree) (more : List Tree) (k : KeyOffset), s.kids = .leaf o :: a :: more → prm.key src s = some k →
     ∃ t, operandTy sp f pos a = some t ∧
       match k with
@@ -216,7 +216,7 @@ def ReleasesEach (prm : RowParams) : Prop :=
   place the source writes takes the same step in both: a field's and a payload
   field's index, a subscript's slot with the path to it, a measure's value and
   a run's slots.
-- `keys`: a subscript by a key has an offset of its kind (`KeyRead`).
+- `keys`: a subscript by a key has an offset of its kind (`KeyOperand`).
 - `sets`: a subscript by a key set is the last step of its place, whose borrow
   selects entries [OP-4].
 - `constructions`, `arms`, `destructured`: a constructed value has the tag and
@@ -232,7 +232,7 @@ structure PlacesRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ
   places : ∀ f ∈ src.fns, ∃ (rootTy : String → Option σ.Ty) (pageTy : σ.Ty → Option σ.Ty),
     PageTypes pageTy ∧ AllGiven (typeEquations prm sp src f rootTy pageTy) ∧
     ∀ x ∈ typedExprs f, ∀ p, x.2 = placeExpr p → PlaceSelects prm src f rootTy x.1 p
-  keys : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ p, x.2 = placeExpr p → ∀ s ∈ p.kids, KeyRead prm src sp f x.1 s
+  keys : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ p, x.2 = placeExpr p → ∀ s ∈ p.kids, KeyOperand prm src sp f x.1 s
   sets : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ p, x.2 = placeExpr p → ∀ (above : List Tree) (s next : Tree)
     (rest : List Tree), p.kids = above ++ s :: next :: rest → prm.key src s ≠ some .set
   constructions : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ (ck : List Tree) (tag : Nat) (fields : List String) (t : σ.Ty),

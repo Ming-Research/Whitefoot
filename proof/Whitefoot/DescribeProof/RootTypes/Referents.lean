@@ -206,7 +206,7 @@ theorem whole_type (map : MapGiven prm sp src f rootTy pageTy) {pr : String} {y 
   have fixed := fixed_place (prm := prm) (sp := sp) (src := src) (rootTy := rootTy) (pageTy := pageTy) (f := f) pos pr
     (.node "pbase" [.leaf y] :: steps)
   rw [no_measure (p := .node pr (.node "pbase" [.leaf y] :: steps)) last one, ite_eq_right (by decide),
-    placeTy_plain (no_entries (p := .node pr (.node "pbase" [.leaf y] :: steps)) last one)] at fixed
+    sourcePlaceTy_plain (no_entries (p := .node pr (.node "pbase" [.leaf y] :: steps)) last one)] at fixed
   unfold selectedTy at fixed
   rw [parts_below (p := .node pr (.node "pbase" [.leaf y] :: steps)) rfl hb below] at fixed
   obtain ⟨ty, e, h⟩ := map.expr mem fixed

@@ -899,11 +899,11 @@ theorem held_read (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) (
       "place" (.node "pbase" [.leaf y] :: steps)
     rw [none_, ite_eq_right (by decide)] at place
     obtain ⟨ty, sel⟩ := acts_selected (sp := sp) (rootTy := rootTy) (pageTy := pageTy) names fit acts
-    obtain ⟨ty', same⟩ : ∃ X, placeTy prm sp src rootTy pageTy f pos
+    obtain ⟨ty', same⟩ : ∃ X, sourcePlaceTy prm sp src rootTy pageTy f pos
         (.node "place" (.node "pbase" [.leaf y] :: steps)) = some X := by
       cases chosen : entriesBorrow? (prm.key src) (.node "place" (.node "pbase" [.leaf y] :: steps)) with
-      | none => exact ⟨ty, (placeTy_plain chosen).trans sel⟩
-      | some _ => exact ⟨_, placeTy_entries chosen⟩
+      | none => exact ⟨ty, (sourcePlaceTy_plain chosen).trans sel⟩
+      | some _ => exact ⟨_, sourcePlaceTy_entries chosen⟩
     rw [same] at moves place
     obtain ⟨_, e1, h1⟩ := map.expr mem moves
     obtain ⟨_, e2, h2⟩ := map.expr (e := placeExpr (.node "place" (.node "pbase" [.leaf y] :: steps))) there place

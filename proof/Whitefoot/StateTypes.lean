@@ -279,23 +279,23 @@ def selectedTy (sp : SourceStateParams σ) (rootTy : String → Option σ.Ty) (p
 /-- The type of a place that is no measure, where its form fixes one. A place
 that ends in a subscript by a key set has the type its borrow refers to, as a
 run has (`afterRunTy`); `TypesRead.entries` ties it to the map's entries. -/
-def placeTy (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (rootTy : String → Option σ.Ty)
+def sourcePlaceTy (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (rootTy : String → Option σ.Ty)
     (pageTy : σ.Ty → Option σ.Ty) (f : SourceFn) (pos : SPos) (p : Tree) : Option (Option σ.Ty) :=
   match entriesBorrow? (prm.key src) p with
   | some _ => some ((sp.exprTy f pos (borrowOf p)).bind σ.referent)
   | none => selectedTy sp rootTy pageTy f pos p
 
-theorem placeTy_plain {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rootTy : String → Option σ.Ty}
+theorem sourcePlaceTy_plain {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rootTy : String → Option σ.Ty}
     {pageTy : σ.Ty → Option σ.Ty} {f : SourceFn} {pos : SPos} {p : Tree} (h : entriesBorrow? (prm.key src) p = none) :
-    placeTy prm sp src rootTy pageTy f pos p = selectedTy sp rootTy pageTy f pos p := by
-  unfold placeTy
+    sourcePlaceTy prm sp src rootTy pageTy f pos p = selectedTy sp rootTy pageTy f pos p := by
+  unfold sourcePlaceTy
   rw [h]
 
-theorem placeTy_entries {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rootTy : String → Option σ.Ty}
+theorem sourcePlaceTy_entries {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rootTy : String → Option σ.Ty}
     {pageTy : σ.Ty → Option σ.Ty} {f : SourceFn} {pos : SPos} {p : Tree} {r : Tree × Tree}
     (h : entriesBorrow? (prm.key src) p = some r) :
-    placeTy prm sp src rootTy pageTy f pos p = some ((sp.exprTy f pos (borrowOf p)).bind σ.referent) := by
-  unfold placeTy
+    sourcePlaceTy prm sp src rootTy pageTy f pos p = some ((sp.exprTy f pos (borrowOf p)).bind σ.referent) := by
+  unfold sourcePlaceTy
   rw [h]
 
 /-- Where no subscript is by a key, no borrow selects entries. -/
@@ -362,7 +362,7 @@ def calledDecl (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (cal
 each binding's and `pageTy` a page's: a comparison's and a truth row's is `Bool`; any other infix
 row's its left operand's [OP-17]; a call's its callee's declared result
 [CALL-6]; an exchange's `unit`; a literal's its spelling's; a measure's `u64`
-[OP-15]; and any other place's what it reaches (`placeTy`), a page count
+[OP-15]; and any other place's what it reaches (`sourcePlaceTy`), a page count
 that the rows give no reading of, an element of a run and an entry of a map
 among them.
 
@@ -387,9 +387,9 @@ def fixedType (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (root
     match literalValue t with
     | .ok v => some (sp.litTy v)
     | .error _ => none
-  | [.node "atom" [.leaf _, p]] => placeTy prm sp src rootTy pageTy f pos p
+  | [.node "atom" [.leaf _, p]] => sourcePlaceTy prm sp src rootTy pageTy f pos p
   | [.node "atom" [p]] =>
-    if (measured? prm src p).isSome then some (some (σ.int 64 false)) else placeTy prm sp src rootTy pageTy f pos p
+    if (measured? prm src p).isSome then some (some (σ.int 64 false)) else sourcePlaceTy prm sp src rootTy pageTy f pos p
   | _ => none
 
 /-- The bindings a statement introduces, each with the type its form gives
@@ -654,13 +654,13 @@ theorem TypesRead.parameter_place {src : Source} {prm : RowParams} {sp : SourceS
       some (reachedTy pageTy (some ty) held path) := by
     have read : fixedType prm sp src rootTy pageTy f pos (placeExpr (.node "place" ks)) =
         if (measured? prm src (.node "place" ks)).isSome then some (some (σ.int 64 false))
-        else placeTy prm sp src rootTy pageTy f pos (.node "place" ks) := by
+        else sourcePlaceTy prm sp src rootTy pageTy f pos (.node "place" ks) := by
       first
         | rfl
         | simp [fixedType, placeExpr, Tree.kids]
     rw [read, hm]
-    show placeTy prm sp src rootTy pageTy f pos (.node "place" ks) = _
-    rw [placeTy_plain he']
+    show sourcePlaceTy prm sp src rootTy pageTy f pos (.node "place" ks) = _
+    rw [sourcePlaceTy_plain he']
     unfold selectedTy
     rw [hp, ← root]
   have mem : (reachedTy pageTy (some ty) held path, sp.exprTy f pos (placeExpr (.node "place" ks))) ∈
