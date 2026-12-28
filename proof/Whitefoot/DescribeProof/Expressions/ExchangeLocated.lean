@@ -161,15 +161,15 @@ theorem exchange_of_located (places : PlacesStep) (forms : ReferencesForm)
         K.Ends c'.store (fun k => after k (.ref p ks) (.ref q ks')) e := fun walk => walk
     rcases exchange_walk (Q := SourcePt) strand.reach plain c'.store p q with
       ⟨o₁, o₂, t, t', po, qo, there, one, two, ends⟩ | ⟨why, owner, ends⟩
-    · refine ⟨_, both (e := .gives t' _ (.owned .unit)) (lift ends), ?_⟩
+    · refine ⟨_, both (e := .gives t' _ (Held.owned .unit)) (lift ends), ?_⟩
       have rest := finish b mid c' out es es' p q ks ks' o₁ o₂ t t' at_ po qo there one two
       have valid := at_.valid
       have whole : st.applyAll (as ++ bs ++ [i, j, c, d, Act.lit result .unit ty]) =
           ((st.applyAll as).applyAll bs).applyAll [i, j, c, d, Act.lit result .unit ty] := by
         rw [State.applyAll_append, State.applyAll_append]
       rw [whole, List.append_assoc]
-      refine WalkTaken.after (e := WalkEnd.after es' (.gives t' _ (.owned .unit))) es taken ?_
-      refine WalkTaken.after (e := .gives t' _ (.owned .unit)) es' taken' ?_
+      refine WalkTaken.after (e := WalkEnd.after es' (.gives t' _ (Held.owned .unit))) es taken ?_
+      refine WalkTaken.after (e := .gives t' _ (Held.owned .unit)) es' taken' ?_
       obtain ⟨a', out', acts, store, leaves, says⟩ := rest
       refine ⟨a', out', acts, store, ?_, says⟩
       have all := validOn_after valid (by rw [← List.append_assoc]; exact leaves)

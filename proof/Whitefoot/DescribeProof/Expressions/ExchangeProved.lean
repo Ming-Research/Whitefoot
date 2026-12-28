@@ -10,9 +10,9 @@ import Whitefoot.DescribeProof.HeldReferences.Known
 `exchanges_of_found` proves `RowExchanges` from the statements about places
 and references, and `values_of_found` supplies it to `values_of_exchange`.
 Both take of the two operands what `ExchangeFound` lists: that the
-first place is still the one found after the second operand is evaluated, that each
-read finds its value, and that a reference leads the second write to its place after
-the first write.
+first place is still the one found after the second operand is evaluated, and that a
+reference leads the second write to its place after the first write. That each read finds
+its value is `PlacesRead`, which is not of the exchange alone.
 -/
 
 namespace Kernel.DescribeProof
@@ -87,22 +87,27 @@ theorem exchange_in_use (laws : StateLaws σ) {st : State σ} (well : st.WellFor
 
 end Use
 
+/-- A read that comes next on an edge, at a place the walk has found, finds there what
+the store holds (`FormsProof.ReadsAt`). What it takes of a parameter's referent, and of
+the one target of a reference whose root the code does not know, is true of each read of
+a row. -/
+def PlacesRead (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s f, Ready m s f → ∀ (q : PlaceAt) name act, q.reading name = some act →
+    ∀ acc rest st a held, InRow R src m prior s f acc (act :: rest) st a held →
+    ∀ v, held v → CoversUnder (R.setting src) st a v → ∀ p u, q.Is st a v p →
+      a.store.get? p = some (.owned u) → FormsProof.ReadsAt st a v q p u
+
 /-- What the proof of an exchange takes of its two located operands.
 
-- `first`: where both are located, the first place is still the one its walk found, and
-  its read finds the value there.
-- `second`: so does the read of the second place, after the first read.
+- `kept`: evaluating the second operand leaves the first place where its walk found it.
 - `through`: where a reference leads to the second place, it leads there after
   the first write too. -/
 structure OperandsFound (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
     (s : StrandId) (f : Frame SourcePt) (l r : PlaceAt) (i j c d : Act (R.setting src)) (result : String)
     (ty : (R.setting src).Ty) (st : State (R.setting src)) (a : ArrivalAt (R.setting src)) (held : SValuation → Prop)
-    (acc : List RowEvent) (p q : Place) (x y : Owned) : Prop where
-  first : ∀ v, held v → CoversUnder (R.setting src) st a v → l.Is st a v p ∧ FormsProof.ReadsAt st a v l p x
-  second : ∀ out, InRow R src m prior s f (acc ++ [.access { kind := .read, place := p } none])
-      [j, c, d, .lit result .unit ty] (st.perform i) a out →
-    ∀ z, out z → CoversUnder (R.setting src) (st.perform i) a z →
-      r.Is (st.perform i) a z q → FormsProof.ReadsAt (st.perform i) a z r q y
+    (acc : List RowEvent) (p q : Place) (y : Owned) : Prop where
+  kept : ∀ v, held v → CoversUnder (R.setting src) st a v → l.Is st a v p
   through : ∀ mid out, a.store.put p (some (.owned y)) = some mid → ActsTaken (R.setting src) st [i, j] a a held out →
     (∀ z, out z → CoversUnder (R.setting src) ((st.perform i).perform j) a z →
       l.Is ((st.perform i).perform j) a z p ∧ r.Is ((st.perform i).perform j) a z q) →
@@ -126,14 +131,15 @@ def ExchangeFound (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
         p q ks ks' next →
       c'.store.get? p = some (.owned x) → c'.store.get? q = some (.owned y) → (p.covers q = true → p = q) →
       OperandsFound R src m prior s f l r i j c d result ty ((st.applyAll as).applyAll bs) c' out (acc ++ es ++ es')
-        p q x y
+        p q y
 
 /-- A row that exchanges two places and its acts take the exchange together. -/
 theorem exchanges_of_found (places : PlacesStep) (forms : ReferencesForm)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
     (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (others : OthersAndAtomic)
-    (written_ : EveryDescribed WritesLed) (found_ : EveryDescribed ExchangeFound) : EveryDescribed RowExchanges := by
+    (written_ : EveryDescribed WritesLed)
+    (read : EveryDescribed PlacesRead) (found_ : EveryDescribed ExchangeFound) : EveryDescribed RowExchanges := by
   intro R w permits src env start received h free m prior so s f strand ready found plain fn fn_ tree rd fuel q written
     listed e inside ck kids swap _ _ _ gives st a held acc row k stands takes
   have reach := newest_reached so.execution
@@ -164,6 +170,7 @@ theorem exchanges_of_found (places : PlacesStep) (forms : ReferencesForm)
   obtain ⟨well, formedLast⟩ := inRow.1.formed h.accepts h.reads h.laws
   simp only [State.actsFormed, Bool.and_eq_true] at formedLast
   obtain ⟨fi, fj, _⟩ := formedLast
+  have reads := read R w permits src env start received h free m prior so s f ready
   have runs := OnEdge.runs_listed at_.last.on h.accepts h.reads h.laws fn_
   have found₂ : ∀ v, out v → CoversUnder (R.setting src) ((st.applyAll as).applyAll bs) c' v →
       l.Is ((st.applyAll as).applyAll bs) c' v p ∧ r.Is ((st.applyAll as).applyAll bs) c' v p' ∧
@@ -172,9 +179,11 @@ theorem exchanges_of_found (places : PlacesStep) (forms : ReferencesForm)
     obtain ⟨second, keys⟩ := at_.refersSecond v hv cover p' ks' rfl
     have used := exchange_in_use h.laws well ri rj fi fj keys
       (later := [i, j, c, d, .lit _ .unit ty]) (List.mem_cons_of_mem _ List.mem_cons_self)
-    exact ⟨(both.first v hv cover).1, second there used, (both.first v hv cover).2⟩
+    have here := both.kept v hv cover
+    exact ⟨here, second there used, reads l _ i ri _ _ _ _ _ inRow v hv cover p x here po⟩
   exact exchange_completed (e := e) h free reach ready found plain takes ordinary inRow at_.stands ri rj wc wd po qo
-    one two safe runs found₂ both.second tc td typedUnit fun out' taken named => both.through _ out' one taken named
+    one two safe runs found₂
+    (fun out' next z hz cover is_ => reads r _ j rj _ _ _ _ _ next z hz cover p' y is_ qo) tc td typedUnit fun out' taken named => both.through _ out' one taken named
 
 /-- The value of each expression of a row and what its acts name are the same, with
 the exchange supplied by the theorem above. -/
@@ -182,9 +191,10 @@ theorem values_of_found (places : PlacesStep) (forms : ReferencesForm)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
     (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (writes : EveryDescribed WritesTake)
-    (others : OthersAndAtomic) (written_ : EveryDescribed WritesLed) (found_ : EveryDescribed ExchangeFound) :
+    (others : OthersAndAtomic) (written_ : EveryDescribed WritesLed)
+    (read : EveryDescribed PlacesRead) (found_ : EveryDescribed ExchangeFound) :
     EveryDescribed ValuesTake :=
   values_of_exchange places forms covered formed typed ways selects refs led keys writes others
-    (exchanges_of_found places forms covered formed typed ways selects refs led keys others written_ found_)
+    (exchanges_of_found places forms covered formed typed ways selects refs led keys others written_ read found_)
 
 end Kernel.DescribeProof
