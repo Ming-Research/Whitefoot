@@ -233,7 +233,8 @@ theorem begins_path {pieces : Machine (Point P) → StepSource → Machine (Poin
                     origin := f.origin ++ [(m.counts f.origin).started] } (by rw [inOrderMembers_cons]; exact List.mem_cons_self)
     have after : (beginNext t.id f.origin site B i args).strands = (view u).strands :=
       (begin_strands B i args).trans kept
-    refine .step _ _ _ (.strand t.id) (.inr (given _ _ _ ⟨u, t, v, start, timed, finish, rfl,
+    refine .step _ ((beginNext t.id f.origin site B i args).setStrand
+      (entering R sizes t f fs (installing R u f entry) (k + 1))) _ (.strand t.id) (.inr (given _ _ _ ⟨u, t, v, start, timed, finish, rfl,
       .inr (enter_mid live found active frames here kept node lo (by omega)),
       .inr (enter_mid live found active frames here after node (by omega) (by omega)),
       .inl (enter_mid live found active frames here kept node lo (by omega)), turn⟩)) ?_
@@ -487,10 +488,10 @@ theorem launch_passes {pieces : Machine (Point P) → StepSource → Machine (Po
     rfl
   have mid₃ : Mid R sizes u t (B₂.setStrand (entering R sizes t f fs (installing R u f entry) k₂)) :=
     enter_mid live found running.active frames here kept₂ known (by omega) (by rw [count]; omega)
-  refine .step _ _ _ (.strand t.id) (.inr (given _ _ _
+  refine .step _ ((view u).setStrand (entering R sizes t f fs q₁ k₁)) _ (.strand t.id) (.inr (given _ _ _
     ⟨u, t, v, start, timed, finish, rfl, .inl rfl, .inr mid₁, .inr mid₁, one⟩))
-    (.step _ _ _ (.strand t.id) (.inr (given _ _ _
-      ⟨u, t, v, start, timed, finish, rfl, .inr mid₁, .inr mid₂, .inl mid₁, two⟩)) ?_)
+    (.step _ (B₁.setStrand (entering R sizes t f fs (installing R u f entry) (k₁ + 1))) _ (.strand t.id)
+      (.inr (given _ _ _ ⟨u, t, v, start, timed, finish, rfl, .inr mid₁, .inr mid₂, .inl mid₁, two⟩)) ?_)
   exact append_path begun (.step _ _ _ (.strand t.id) (.inr (given _ _ _
     ⟨u, t, v, start, timed, finish, rfl, .inr mid₃, .inl rfl, .inl mid₃, three⟩)) (.refl _))
 

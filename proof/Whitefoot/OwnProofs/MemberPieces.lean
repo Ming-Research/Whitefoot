@@ -133,10 +133,10 @@ structure Mid (u : Machine P) (t : Strand P) (b : Machine (Point P)) : Prop wher
     moving R q = true ∧ boundary sizes t.id t.steps < k ∧ k < boundary sizes t.id (t.steps + 1) ∧
     valuation (ofExtra sizes) R.val b { h with point := q } = R.val u (original h)
   others : ∀ s, s ≠ t.id → b.strand? s = (view u).strand? s
-  base : base (ofExtra sizes) b = u
+  from_ : base (ofExtra sizes) b = u
 
 omit [Code C P] in
-theorem Mid.inside {R : Realized C P Ty} {sizes : Extra} {u : Machine P} {t : Strand P} {b : Machine (Point P)}
+theorem Mid.inside {u : Machine P} {t : Strand P} {b : Machine (Point P)}
     (mid : Mid R sizes u t b) : Inside R sizes u b := by
   obtain ⟨h, gs, q, k, _, look, moves, lo, hi, _⟩ := mid.turn
   refine ⟨mid.live, t.id, _, _, gs, t.steps, ⟨mapped t, ?_, rfl⟩, look, mid.active, rfl, moves, lo, hi, mid.others⟩
@@ -152,6 +152,7 @@ def Piece (a : Machine (Point P)) (src : StepSource) (b : Machine (Point P)) : P
     (Mid R sizes u t a ∨ Mid R sizes u t b) ∧
     (run R (ofExtra sizes) (order last) free).Steps a src b
 
+omit [Code C P] [PointReading P] in
 private theorem shifts_free {clock : Numbering} {ord : ActOrder}
     {g₁ g₂ : Machine (Point P) → StepSource → Machine (Point P) → Prop} {m b : Machine (Point P)} {s o : StrandId}
     {f : Frame (Point P)} {rest : List (Frame (Point P))} (h : (run R clock ord g₁).Shifts m s f rest o b) :
@@ -179,7 +180,7 @@ theorem piece_part {goes : Machine (Point P) → StepSource → Machine (Point P
   refine ⟨steps_free R step, ?_⟩
   rcases after with rfl | mid
   · exact ⟨w, start.tail timed, finish, .inl rfl⟩
-  · exact ⟨u, start, .step _ _ _ _ timed.1 finish, .inr mid.inside⟩
+  · exact ⟨u, start, .step _ _ _ _ timed.1 finish, .inr (mid.inside R sizes)⟩
 
 omit [Code C P] in
 /-- A machine that differs from the boundary in its record and in its store,
@@ -392,7 +393,8 @@ theorem retire_passes {pieces : Machine (Point P) → StepSource → Machine (Po
       (Nat.lt_succ_self _) (by rw [count]; exact Nat.lt_succ_self _)
     rw [value] at made
     exact made
-  refine .step _ _ _ (.strand t.id) (.inr (given _ _ _ ?_)) (.step _ _ _ (.strand t.id) (.inr (given _ _ _ ?_)) (.refl _))
+  refine .step _ (betweenReturn R sizes u t f g gs below.point) _ (.strand t.id) (.inr (given _ _ _ ?_))
+    (.step _ _ _ (.strand t.id) (.inr (given _ _ _ ?_)) (.refl _))
   · exact ⟨u, t, v, start, timed, finish, rfl, .inl rfl, .inr mid, .inr mid, one⟩
   · exact ⟨u, t, v, start, timed, finish, rfl, .inr mid, .inl rfl, .inl mid, two⟩
 
