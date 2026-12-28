@@ -27,13 +27,13 @@ site.
   uses it (`PlaceAt.InUse`), `later` being acts of the edge after the walk's.
   It is walked with the fuel of the reading or less, as the place inside an
   atom is: the row of a statement that moves a part takes such a place.
-- `guards`: the guard of an atomic statement, tested under the object it
+- `guards`: the guard of an atomic statement, tested under the objects it
   takes, in the store the acts before it leave. They begin at the machine that
   tests it, whose row has bound the statement's reference already: the act
   that binds it can put there what is there, and it is asked that it did, so
   that the two stores hold the same at every root, though not as one list
   (`Fixtures/RowActsInstances.lean`). What chapter 7 says of a guard's reads is
-  said of the machine's store, while no other strand holds the object
+  said of the machine's store, while no other strand holds one of them
   (`HeadersMatchTheirStatements`), as where a statement is tested
   (`atomicStep`). The execution has not ended there, as chapter 7 asks too.
   The test is not part of a row, so its records are none.
@@ -76,7 +76,7 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (start 
   guards : m.ended = none →
     ∀ s f strand callers o header seen next, m.strand? s = some strand → strand.pending = [] →
     strand.mode = .atomic o header seen next → strand.frames = f :: callers →
-    m.strands.any (fun y => y.id != strand.id && y.holding.contains o) = false →
+    (header.held o).any (fun i => m.strands.any fun y => y.id != strand.id && y.holding.contains i) = false →
     ∀ fn, (R.source src).fn? f.point.fn = some fn →
     ∀ tree rd fuel q w,
       (tree, rd, fuel, q, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point →
@@ -85,7 +85,7 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (start 
     ∀ st a held, InRow R src m prior s f [] acts st a held →
     TypedAfter rd st acts g x ∧
     ((∀ r, a.store.root? r = m.store.root? r) → (∀ i, i ∈ a.store.acts ↔ i ∈ m.store.acts) →
-      ∀ fin : WalkEnd Held, TestWalks [o] a.store
+      ∀ fin : WalkEnd Held, TestWalks (header.held o) a.store
           (withExpr (R.params src) (R.source src) f.readAct rd.names fuel g) fin →
         WalkTaken st acts a held (fun _ _ => True) (fun _ v h => StandsFor rd (st.applyAll acts) g x v h) [] fin)
   handles : m.ended = none →

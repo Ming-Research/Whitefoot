@@ -95,6 +95,7 @@ import Fixtures.SiteCertificates
 import Fixtures.SiteComparisons
 import Fixtures.SiteCornersTesting
 import Fixtures.SiteLaunches
+import Fixtures.LaunchReferences
 import Fixtures.FormedReferences
 import Fixtures.SharedOffsets
 import Fixtures.OverlapStall
@@ -143,7 +144,6 @@ import Fixtures.OwnershipCases
 import Fixtures.Interface
 import Fixtures.OverlapOracle
 import Fixtures.LaunchPlaces
-import Fixtures.LaunchReferences
 import Fixtures.OwnershipProbes
 import Fixtures.PageReferenceTesting
 import Fixtures.Derivation
@@ -227,6 +227,7 @@ import Fixtures.RowsAgainstRealization
 import Fixtures.RealizationControls
 import Fixtures.SecondCaseRows
 import Fixtures.OwnershipAtomicRealizes
+import Fixtures.StatesBeside
 import Fixtures.TwoStateTypes
 import Fixtures.TwoStateTypesWalk1
 import Fixtures.TwoStateTypesWalk2
@@ -246,6 +247,7 @@ import Fixtures.ConcurrencyCounterexamples
 import Fixtures.StatementsOnSeveral
 import Fixtures.SourceStatementsOnSeveral
 import Fixtures.CancellationBesideTesting
+import Fixtures.CancellationBesideRealizes
 import Fixtures.CancellationBesideCornersTesting
 import Fixtures.HostTermination
 import Fixtures.ConcurrencyLemmas
@@ -351,6 +353,7 @@ import Fixtures.OwnershipHostCornersTesting
 import Fixtures.HostCallRealizes
 import Fixtures.PartialRowsTesting
 import Fixtures.SafetyControls
+import Fixtures.ObjectStates
 import Fixtures.EntryArguments
 import Fixtures.EntryStartTesting
 import Fixtures.SiteViews

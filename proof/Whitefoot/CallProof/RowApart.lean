@@ -80,7 +80,7 @@ structure Setting (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (e
   paths : PathsResolveByStep prog r
   cells : ∀ fn i, LawfulCells (r.states fn i).tc
   kept : ∀ n, Reaches c env n (ms p) →
-    CoverPositionsKeptAt c env prog r n ∧ ParametersMissOpenedStatesAt c env prog r n
+    CoverPositionsKeptAt c env prog r n ∧ ParametersMissOpenedStatesAt c env prog r n ∧ OpenedStatesApartAt c env r n
   answers : ∀ n src n', stepAt c env n src = some n' → Reaches c env n' (ms p) → CallsJudgedTrulyAt c env prog r n
   made : EntryCallMade c prog r e
   passed : ArgumentsStillSelectAt c env prog r e ms p
@@ -166,11 +166,14 @@ theorem Setting.truly {e : EntryCall T} (H : Setting prog c r env e ms p) {j : N
     (sep : SeparatedByTrue (r.states gn k).tc ((r.states gn k).withRow gf.boundary).pr (r.val (ms j) g) (ms j).store
       g.act l l') (kept : RootsKept (ParamKept (ms p) gf.boundary) l.known.root l'.known.root) :
     Grounded (r.states gn k) (r.val (ms j) g) (ms j).store ((ms j).store.recall (ms p).store g.act) g.act l l' := by
-  refine grounded apart (fun w cv x l _ root res => (H.paths.rooted _ _ _ _ res).trans root) ?_ (H.cells gn k) held
-    sep kept
-  intro x a u v param opened hu hv
-  rw [rootSel_recall] at hu hv
-  exact (H.kept _ (H.run.reaches le (Nat.le_refl _))).2 s st g gn k gf x a u v run at₀.site at₀.fn param opened hu hv
+  refine grounded apart (fun w cv x l _ root res => (H.paths.rooted _ _ _ _ res).trans root) ?_ ?_ (H.cells gn k)
+    held sep kept
+  · intro x a u v param opened hu hv
+    rw [rootSel_recall] at hu hv
+    exact (H.kept _ (H.run.reaches le (Nat.le_refl _))).2.1 s st g gn k gf x a u v run at₀.site at₀.fn param opened hu hv
+  · intro a t a' t' u v one two ne hu hv
+    rw [rootSel_recall] at hu hv
+    exact (H.kept _ (H.run.reaches le (Nat.le_refl _))).2.2 s st g gn k a a' t t' u v run at₀.site one two ne hu hv
 
 /-- The covers of an activation in use at turn `p`, at each turn at which its
 frame runs, are apart in the store of turn `p`. -/
@@ -261,8 +264,10 @@ theorem rowApartSound : RowApartSound := by
       fun _ _ _ _ _ _ hu => ⟨by rw [rootSel_recall]; exact hu,
         fun _ _ => (recall_self _).symm, fun _ _ => (recall_self _).symm⟩
   exact rowApartOn now (fun _ _ _ _ _ root res => (paths.rooted _ _ _ _ res).trans root)
-    fun x a u v param opened hu hv =>
-      (kept _ (.refl _)).2 s st fr fn i f x a u v running site hf param opened hu hv
+    (fun x a u v param opened hu hv =>
+      (kept _ (.refl _)).2.1 s st fr fn i f x a u v running site hf param opened hu hv)
+    fun a t a' t' u v one two ne hu hv =>
+      (kept _ (.refl _)).2.2 s st fr fn i a a' t t' u v running site one two ne hu hv
 
 end CallProof
 end Kernel

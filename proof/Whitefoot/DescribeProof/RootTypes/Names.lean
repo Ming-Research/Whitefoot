@@ -538,12 +538,12 @@ theorem rooted_guard (here : pos ∈ fnPositions f) {phase : Nat} (roots : Roots
       exact ht
 
 /-- Each walk of a statement at a point leaves its name a value of the type
-the reading gives its expression, where the roots have the source's types.
+the reading gives its expression, which it gives one, where the roots have the source's types.
 
 - `held`: what the source says of the point's held values.
 - `atomic`: a walk of a guard is of an atomic statement, the only one the
   symbolic code reads a guard for. -/
-theorem row_typed (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
+theorem row_valued (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
     (map : MapRead prm sp src f rootTy pageTy) {pt : SourcePt} {tree : Tree} {fuel : Nat} {w : Tree → Tree}
     (mem : (tree, rd, fuel, q, w) ∈ rowReads prm sp src f pt) (here : pt.pos ∈ fnPositions f)
     (held : ∀ m ∈ heldMoves prm src f pt.pos pt.phase, HeldRead prm sp src f pt.pos m)
@@ -551,7 +551,7 @@ theorem row_typed (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
     (roots : RootsTyped prm sp src f rootTy pt.pos pt.phase st) (wf : WF st) {e : Tree}
     (typed : (q, w e) ∈ typedExprs f) {fuel' : Nat} {name x : String} {acts : List (Act σ)}
     (h : exprActs prm sp src rd σ.truth fuel' name e = some (acts, x)) (formed : st.actsFormed acts = true) :
-    TypedAfter rd st acts e x := by
+    ∃ u, valueTy (st.applyAll acts) x = some u ∧ rd.exprTy e = some u := by
   have W := words reads hf
   unfold rowReads at mem
   split at mem
@@ -563,22 +563,37 @@ theorem row_typed (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
     have own : ∀ e, (PartMove.mk [] [] s0).written e = e := written_none rfl
     rcases List.mem_cons.1 mem with mem | mem
     · cases mem
-      refine walk_typed (m := ⟨[], [], s0⟩) reads laws hf map
+      refine walk_valued (m := ⟨[], [], s0⟩) reads laws hf map
         ⟨fun _ => rfl, fun e => (congrArg (sp.exprTy f _) (own e)).symm, rfl, rfl, plain.atoms, plain.same⟩ (by rw [own]; exact typed) h wf formed
         (rooted_names W here roots plain (.inr rfl) (fun _ => rfl) rfl)
     · rcases List.mem_append.1 mem with mem | mem
       · obtain ⟨m, hm, e⟩ := List.mem_map.1 mem
         cases e
         have H := held m hm
-        exact walk_typed reads laws hf map ⟨fun _ => rfl, fun _ => rfl, rfl, rfl, H.atoms, H.same⟩ typed h wf formed
+        exact walk_valued reads laws hf map ⟨fun _ => rfl, fun _ => rfl, rfl, rfl, H.atoms, H.same⟩ typed h wf formed
           (rooted_names W here roots H (.inl hm) (fun _ => rfl) rfl)
       · split at mem
         · cases mem
         cases List.mem_singleton.1 mem
         have is := atomic rfl s0 hs
-        refine walk_typed (m := ⟨[], [], s0⟩) reads laws hf map
+        refine walk_valued (m := ⟨[], [], s0⟩) reads laws hf map
           ⟨fun z => ?_, fun e => (congrArg (sp.exprTy f _) (own e)).symm, rfl, rfl, plain.atoms, fun _ _ h => (by simp at h)⟩
           (by rw [own]; exact typed) h wf formed (rooted_guard here roots hs is rfl rfl rfl)
         rw [guard_scope hs is] <;> rfl
+
+theorem row_typed (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
+    (map : MapRead prm sp src f rootTy pageTy) {pt : SourcePt} {tree : Tree} {fuel : Nat} {w : Tree → Tree}
+    (mem : (tree, rd, fuel, q, w) ∈ rowReads prm sp src f pt) (here : pt.pos ∈ fnPositions f)
+    (held : ∀ m ∈ heldMoves prm src f pt.pos pt.phase, HeldRead prm sp src f pt.pos m)
+    (atomic : q = pt.pos ++ [0, 0] → ∀ s, stmtAt f.body pt.pos = some s → s.stmt.prod = "atomic_stmt")
+    (roots : RootsTyped prm sp src f rootTy pt.pos pt.phase st) (wf : WF st) {e : Tree}
+    (typed : (q, w e) ∈ typedExprs f) {fuel' : Nat} {name x : String} {acts : List (Act σ)}
+    (h : exprActs prm sp src rd σ.truth fuel' name e = some (acts, x)) (formed : st.actsFormed acts = true) :
+    TypedAfter rd st acts e x := by
+  obtain ⟨u, value, given⟩ := row_valued reads laws hf map mem here held atomic roots wf typed h formed
+  intro t ht
+  rw [given] at ht
+  cases ht
+  exact value
 
 end Kernel.DescribeProof.RootTypes

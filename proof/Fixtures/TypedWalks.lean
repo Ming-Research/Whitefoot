@@ -118,10 +118,10 @@ def readings : List (SPos × Bool) :=
 the acts give its value a node of that type. -/
 theorem truth {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (takes : ExpressionsTake R src env start m prior) {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
-    {callers : List (Frame SourcePt)} {o header seen next} (live : m.ended = none) (here : m.strand? s = some strand)
+    {callers : List (Frame SourcePt)} {o : ObjId} {header : Atomic} {seen next} (live : m.ended = none) (here : m.strand? s = some strand)
     (idle : strand.pending = []) (waits : strand.mode = .atomic o header seen next)
     (runs : strand.frames = f :: callers)
-    (alone : m.strands.any (fun y => y.id != strand.id && y.holding.contains o) = false)
+    (alone : (header.held o).any (fun i => m.strands.any fun y => y.id != strand.id && y.holding.contains i) = false)
     {fn : SourceFn} (found : (R.source src).fn? f.point.fn = some fn)
     {tree rd fuel q w}
     (reads : (tree, rd, fuel, q, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)

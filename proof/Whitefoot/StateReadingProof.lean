@@ -211,6 +211,7 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
       rw [List.isEmpty_iff.mp h]
       rfl
     exact ⟨fun d hd => by rw [none d hd]; rfl, fun _ => carries⟩
+  carriers := fun t bare => absurd (carries t) bare
   headers := by
     unfold HeadersRead
     intro f hf x hx

@@ -400,7 +400,7 @@ theorem Realized.StepFrom.callTypes {entry resume : P} {args : List (String × H
         (bindArgs store act args).root? (.binding act x) == some (.ref ⟨.state o, []⟩)) = none := by
       apply List.find?_eq_none.mpr
       intro x hx held
-      exact fresh fa 0 cb hen hcb x hx _ (beq_iff_eq.mp held)
+      exact fresh fa 0 cb hen hcb x hx _ _ (beq_iff_eq.mp held)
     simp only [Realized.rootTy, stackRootTy, List.findSome?_cons, callee, hen, hcb, Option.bind_some, none,
       Option.bind_none]
   | _ => rfl
