@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.LedEdges
 import Whitefoot.DescribeProof.RootTypes.Edges
+import Whitefoot.DescribeProof.RootTypes.Fuel
 
 /-!
 # Sources of the payload steps of a match (#2191)
@@ -14,7 +15,7 @@ namespace Kernel.LedAlike
 open DescribeProof DescribeProof.KnownReferents
 
 variable {σ : StateSetting} {f : SourceFn} {as bs pre after steps : List (Act σ)}
-  {m : Matched σ} {opt : Option (Matched σ)} {pos : SPos} {v : String} {s : Tree}
+  {m : Kernel.Matched σ} {opt : Option (Kernel.Matched σ)} {pos : SPos} {v : String} {s : Tree}
 
 theorem PathSources.insert (old : PathSources f as) (kept : ∀ a ∈ as, a ∈ bs)
     (extra : ∀ a ∈ bs, a ∈ as ∨ UsesPath f as a) : PathSources f bs := by
@@ -29,7 +30,7 @@ theorem PathSources.insert (old : PathSources f as) (kept : ∀ a ∈ as, a ∈ 
   obtain ⟨⟨a, ha, out⟩, name⟩ := src.2 i hi
   exact ⟨⟨a, kept a ha, out⟩, name⟩
 
-structure MatchSources (f : SourceFn) (as : List (Act σ)) (m : Matched σ) : Prop where
+structure MatchSources (f : SourceFn) (as : List (Act σ)) (m : Kernel.Matched σ) : Prop where
   root : ∀ r, m.root = some r → FromPath f as r m.path
   hold : ∀ a ∈ m.hold, UsesPath f as a
   drop : ∀ a ∈ m.drop, UsesPath f as a
@@ -39,7 +40,7 @@ theorem value_sources (x : String) (p : SPos) (name : String) :
   constructor
   · intro r eq
     cases eq
-    exact ⟨fun y _ e => absurd e (RootTypes.binder_no_referent x y p), by simp [SPath.subscripts, Matched.value]⟩
+    exact ⟨fun y _ e => absurd e (RootTypes.binder_no_referent x y p), by simp [SPath.subscripts, Kernel.Matched.value]⟩
   all_goals
     intro a mem
     cases List.mem_singleton.1 mem
@@ -52,7 +53,7 @@ theorem MatchSources.payload (src : MatchSources f as m) {name tag field : Strin
     intro r eq
     obtain ⟨direct, subs⟩ := src.root r eq
     exact ⟨direct, by simpa [SPath.subscripts] using subs⟩
-  unfold Matched.payload at made
+  unfold Kernel.Matched.payload at made
   split at made
   · next root _ eq =>
     obtain ⟨r, hr, rfl⟩ := Option.map_eq_some_iff.1 made
