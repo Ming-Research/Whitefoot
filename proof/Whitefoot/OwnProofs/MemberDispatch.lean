@@ -43,10 +43,34 @@ private theorem no_extra {u : Machine P} {s t f rest store events ctl}
     cases results <;> simp [eq]
   | _ => rfl
 
+/-- The member returning here has no result destinations or children.
+The exposed frame can run the following statement. -/
+def Exposes (n : NodeMap P Ty) (f below : Frame P) (tail : List (Frame P)) : Prop :=
+  f.dests = [] ∧ f.children = [] ∧ speaks n below tail
+
+omit [DecidableEq Ty] in
+theorem Exposes.handover {f below : Frame P} {tail : List (Frame P)}
+    (exposed : Exposes R.nodeOf f below tail)
+    (ends : MemberControl.ends R.nodeOf f below (Code.rowAt R.code f.point f.act) = true) :
+    ∃ g gs, stack R.nodeOf (below :: tail) = g :: gs ∧
+      original g = below ∧ g.act = f.readAct ∧
+      nodes R.nodeOf g.point = R.nodeOf below.point ∧
+      stack R.nodeOf (f :: below :: tail) =
+        { g with point := .returning f.point f.act (expand g), origin := f.origin } :: gs ∧
+      nodes R.nodeOf (.returning f.point f.act (expand g)) = nodes R.nodeOf g.point := by
+  obtain ⟨ds, cs, next⟩ := exposed
+  obtain ⟨g, gs, frames, orig, act, pointEq, _⟩ := speaking_head R.code next
+  have same := (MemberControl.handover ends).2.2.2.1
+  exact ⟨g, gs, frames, orig, act.trans same.symm, pointEq,
+    returning_stack ends ds cs frames act pointEq⟩
+
 /-- Structural facts about points used when projecting a running row. -/
 def FrameReadings (u : Machine P) : Prop :=
   ∀ s t f rest, RunningFrame R.code R.env u s t f → t.frames = f :: rest →
-    speaks R.nodeOf f rest ∧
+    (R.nodeOf f.point ≠ none → speaks R.nodeOf f rest) ∧
+    (∀ below tail, rest = below :: tail →
+      MemberControl.ends R.nodeOf f below (Code.rowAt R.code f.point f.act) = true →
+      Exposes R.nodeOf f below tail) ∧
     ∀ store events ctl, R.result u t f = .ok store events ctl →
       EntryReadsOwn ctl ∧ (f.readAct = f.act → ∀ p ∈ ctl.continuations,
         ({ f with point := p } : Frame P).readAct = f.act)
@@ -66,7 +90,7 @@ theorem simulateGroups (limit : NoneTaken last)
     (retire : ∀ u (t : Strand P) v, startTo u → Timed R.code R.env sizes u (.strand t.id) v →
       Reaches R.code R.env v last → NoneTaken v →
       ∀ f below tail, Launch.Running R.code R.env u t f (below :: tail) u.store [] (.ret []) →
-      speaks R.nodeOf f (below :: tail) →
+      Exposes R.nodeOf f below tail →
       MemberControl.ends R.nodeOf f below (Code.rowAt R.code f.point f.act) = true →
       (S).Passes (view u) (view v)) :
     Simulation R sizes last (scheduled) := by
@@ -75,12 +99,13 @@ theorem simulateGroups (limit : NoneTaken last)
   have idEq : t.id = s := by simpa using List.find?_some runs.2.2.1
   subst s
   have before := limit.before runs.1 (.step _ _ _ _ timed.1 finish)
-  obtain ⟨top, points⟩ := readings u runs.1 before t.id t f rest runs frames
+  obtain ⟨atNode, expose, points⟩ := readings u runs.1 before t.id t f rest runs frames
   have running : Launch.Running R.code R.env u t f rest store events ctl :=
     ⟨runs.2.1, runs.2.2.1, active, ready, runs.2.2.2.1, runs.2.2.2.2.1, frames, ran⟩
   rcases checks t.id t f rest runs frames with
-    ⟨fn, _, c, _, node, _, _, ok⟩ | ⟨below, tail, rfl, ends⟩
-  · rw [ran] at ok
+    ⟨fn, _, c, _, node, found, _, ok⟩ | ⟨below, tail, rfl, ends⟩
+  · have top := atNode (by rw [found]; simp)
+    rw [ran] at ok
     obtain ⟨seen, read, _⟩ := checked_control ok
     by_cases group : ∃ ms cells next, ctl = .overlap ms cells next
     · obtain ⟨ms, cells, next, rfl⟩ := group
@@ -106,6 +131,6 @@ theorem simulateGroups (limit : NoneTaken last)
     unfold Realized.result at ran
     rw [endRow] at ran
     cases ran
-    exact retire u t v start timed finish after f below tail running top ends
+    exact retire u t v start timed finish after f below tail running (expose below tail rfl ends) ends
 
 end Kernel.InOrder
