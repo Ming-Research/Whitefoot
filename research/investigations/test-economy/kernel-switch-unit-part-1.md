@@ -163,3 +163,67 @@ difference by including them, comparing both cases' recorded results
 and reversing the run order. Drop the second point check after settling
 as it had no hits on either target. Require the same criteria, matching
 records and passing reference comparisons with the root check alone.
+
+## Root check alone
+
+[Run 52197980023](https://github.com/Ming-Research/Whitefoot/actions/runs/52197980023/job/161412897021)
+at `2dc1ccfb55` on four EPYC 9V74 vCPUs ran control then candidate.
+Both test stages exited 0 (693.03 and 135.30 s), but the comparison
+of raw Debug output differed at byte 97041 of the negative case.
+The job failed before the reference checks. The probe counted roots
+constructed successfully on a case's own thread and its nested workers.
+For the positive case the control counted 1487 + 10 and the candidate
+1497 + 0. For the negative case it was 1476 + 5 and 1481 + 0.
+A case-thread count alone misses workers. The initial trial did not
+measure them, so its exact split cannot be recovered.
+
+[Run 52200097405](https://github.com/Ming-Research/Whitefoot/actions/runs/52200097405/job/161419672537)
+at `65406b64aa` repeated that order on four Xeon Platinum 8573C
+vCPUs. Raw differences in both cases were inside the spellings HashMap.
+Sorting its key-value pairs, retaining every field of each function,
+gave identical comparisons of the refusal, sorted state records,
+permission groups and redundancy results (226985 bytes positive,
+230740 negative). This explains the repeat's differences. The failed
+job did not print the differing bytes. Both walks listed the same 5444
+cases and all six readers passed. The reference decision, refutation
+monotonicity and valuation tests passed (three tests, exit 0).
+The comparison covers detailed records for the two slow cases only.
+
+| Measure | Control | Root check |
+|---|---:|---:|
+| Unit test stage, exit 0 (s) |614.82|123.51|
+| Positive case (s) |529.293|18.175|
+| Negative case (s) |530.555|15.590|
+| Positive roots, case + child |1486 + 11|1497 + 0|
+| Negative roots, case + child |1476 + 5|1481 + 0|
+| Positive case-thread trials |123825|0|
+| Negative case-thread trials |123840|0|
+| Vacuity calls on each case thread |650|650|
+| Root witnesses on each case thread |0|650|
+
+Use the root point only for problems with rules. Verify all given
+literals, one whole alternative per choice including joins, and either
+a false guard or all conclusions for every rule. This stronger check
+needs no evaluation of the join conditions on rules. Unknown domain
+values establish neither truth nor falsity. Equal reads at equal
+subscripts must agree. Such an integer assignment survives DER-1
+settling and supplies a surviving case for every item at both levels.
+It establishes only non-refutation. Otherwise use the existing decision.
+
+## Whole Gate baselines
+
+The same 14 jobs ran in each linked Gate above. Elapsed includes queues
+from first job creation through last job completion. Occupancy sums
+execution only. Engine readings 38655, 38692 and 38838 respectively
+give the following seconds.
+
+| Gate | Unit 1 | Longest job | Gate elapsed | Occupancy |
+|---|---:|---:|---:|---:|
+| 52073649348 |316|359 (unit 4)|448|2995|
+| 52093272671 |696|696 (unit 1)|773|3336|
+| 52104725776 |711|711 (unit 1)|798|3362|
+
+The paired trials time test execution only. One cold build followed by
+reuse cannot price a new Gate. Compare the implementation with a cold
+control at the same scope, identifying the machines, slowest jobs and
+queues separately. Do not project a saving for every job from unit 1.
