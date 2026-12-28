@@ -26,7 +26,7 @@ private theorem one {st : State σ} {v : SValuation} {a b : ArrivalAt σ} {act :
     (away : ∀ r p, installed act = some r → b.place r = some p → q.root ≠ p.root) :
     b.store.get? q = a.store.get? q ∧ ∀ r, installed act ≠ some r → b.place r = a.place r := by
   cases act with
-  | write .. | through .. => cases safe
+  | write | through => cases safe
   | atomic root ver ty site =>
     obtain ⟨p, ⟨placed, _⟩, _, _, _, other, same, _⟩ := took
     exact ⟨same q (away root p rfl placed), fun r ne => other r fun eq => ne (congrArg some eq.symm)⟩
@@ -38,7 +38,7 @@ private theorem one {st : State σ} {v : SValuation} {a b : ArrivalAt σ} {act :
     have eq := took.1
     exact ⟨congrArg (fun t : ArrivalAt σ => t.store.get? q) eq,
       fun r _ => congrArg (fun t : ArrivalAt σ => t.place r) eq⟩
-  | branch .. => rw [took.2.2]; exact ⟨rfl, fun _ _ => rfl⟩
+  | branch => rw [took.2.2]; exact ⟨rfl, fun _ _ => rfl⟩
   | _ => rw [took.1]; exact ⟨rfl, fun _ _ => rfl⟩
 
 theorem prefix_store {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ}
@@ -59,7 +59,7 @@ theorem prefix_store {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ}
       cases h : installed act with
       | none => simpa [List.filterMap_cons, h] using once
       | some r =>
-        simp [List.filterMap_cons, h] at once
+        simp [h] at once
         exact once.2
     obtain ⟨same, kept, _, v, batch, hv, _, _, took, _⟩ := ih
       (fun y hy => safe y (List.mem_cons_of_mem _ hy)) nd (fun r hr => away r (tail r hr)) witness
@@ -67,7 +67,7 @@ theorem prefix_store {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ}
       fun r eq => List.mem_filterMap.mpr ⟨act, List.mem_cons_self, eq⟩
     obtain ⟨read, other⟩ := one took (safe act List.mem_cons_self) q fun r p eq placed => by
       have fresh : r ∉ acts.filterMap installed := by
-        simp [List.filterMap_cons, eq] at once
+        simp only [List.filterMap_cons, eq, List.nodup_cons] at once
         exact once.1
       exact away r (head r eq) p ((kept r fresh).trans placed)
     exact ⟨same.trans read, fun r hr => (kept r (fun h => hr (tail r h))).trans
