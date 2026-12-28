@@ -113,14 +113,6 @@ check-group:
 	@$(CHECK_RUN) "check/$(GROUP)$(if $(filter all,$(SHARD)),,-$(if $(findstring walk-,$(SHARD)),walk,$(if $(findstring /,$(SHARD)),shard,$(SHARD))))" \
 		$(MAKE) --no-print-directory "_check-$(GROUP)" SHARD="$(SHARD)"
 
-.PHONY: _check-static
-_check-static:
-	@$(MAKE) static
-	@for stage in conformance performance-instrument; do \
-		$(CHECK_RUN) "$$stage" $(MAKE) --no-print-directory "$$stage" || exit 1; \
-	done
-	@$(MAKE) -C compiler lint
-
 .PHONY: _check-unit
 # Keep the cold hosted build, libtest listing and exact run on the same
 # optimized profile without paying for local ThinLTO on each Linux part.
@@ -158,15 +150,21 @@ _check-runtime:
 	@$(MAKE) -C compiler completion-test
 
 # AGENTS.md is the repository's agent entry point and carries its project rules.
-# The repository-level stages that read the tree without running a compiled
-# program. CI's `static` job runs this instead of restating their names: a
-# second copy of the list is a copy that goes stale, and did — retiring two
-# stages left the workflow naming targets that no longer exist.
-static:
-	@$(REVIEW_BASE_SH); \
-	for stage in repository-invariants test-fast-state test-change-scope spec-archives spec-form reference-table readme-translation spec-prose-integrity guidance source-size design-lint safety-claims; do \
-		$(CHECK_RUN) "$$stage" $(MAKE) --no-print-directory "$$stage" REVIEW_BASE="$$base" || exit 1; \
-	done
+# Both entry points collect failures in one shell. Only the full group
+# includes the extra checks and lint, which has its own runner in compiler/.
+STATIC_STAGES := repository-invariants test-fast-state test-change-scope spec-archives spec-form reference-table readme-translation spec-prose-integrity guidance source-size design-lint safety-claims
+.PHONY: _check-static
+static _check-static:
+	@failed=; \
+	$(SELECT_REVIEW_BASE_SH) || base=; \
+	for stage in $(STATIC_STAGES) $(if $(filter _check-static,$@),conformance performance-instrument); do \
+		$(CHECK_RUN) "$$stage" $(MAKE) --no-print-directory "$$stage" REVIEW_BASE="$$base" STATIC_BASE_SELECTED=1 \
+			|| failed="$$failed $$stage"; \
+	done; \
+	if [ "$@" = _check-static ]; then \
+		$(MAKE) -C compiler lint || failed="$$failed compiler/lint"; \
+	fi; \
+	if [ -n "$$failed" ]; then echo "Failed stages:$$failed" >&2; exit 1; fi
 
 # The checks that compare the branch with main read one base: the merge base of
 # origin/main and HEAD, chosen by .github/merge-base.sh the same way locally and
@@ -177,9 +175,13 @@ static:
 # empty locally. No check reads the local branch main.
 REVIEW_BASE ?=
 DESIGN_REVIEW_BASE ?=
-REVIEW_BASE_SH = base='$(REVIEW_BASE)'; \
+# A failed lookup must not let either comparison retry against a moving ref.
+SELECT_REVIEW_BASE_SH = base='$(REVIEW_BASE)'; \
 	if [ -n "$$base" ]; then echo "review base: $$base (given to this stage)" >&2; \
-	else base=$$(sh .github/merge-base.sh) || exit 1; fi
+	elif [ "$(STATIC_BASE_SELECTED)" = 1 ]; then \
+		echo "$@: skipping comparison because REVIEW_BASE is unavailable" >&2; false; \
+	else base=$$(sh .github/merge-base.sh); fi
+REVIEW_BASE_SH = $(SELECT_REVIEW_BASE_SH) || exit 1
 DESIGN_BASE_SH = base='$(DESIGN_REVIEW_BASE)'; \
 	if [ -n "$$base" ]; then echo "design review base: $$base (set by CI for the event)" >&2; \
 	else $(REVIEW_BASE_SH); fi
