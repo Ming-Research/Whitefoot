@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.SavedPlaces.Part
 import Whitefoot.DescribeProof.HeldReferences.Typed
+import Whitefoot.StateProof.Header.Windows
 import Whitefoot.StateProof.Header.WrittenPlaces
 
 /-!
@@ -269,7 +270,7 @@ theorem selected_starts {s : Store} {idx : String → Option Int} {ty : σ.Ty} {
 
 /-- A physical place has one path from its root in a version. -/
 theorem lands_path {projection : Option String} {base : Option Place} {parent : Option Held} {p : Place} {q q' : Path}
-    (apart : Apart projection parent) (one : LandsFrom projection base parent p q)
+    (apart : StateProof.SavedInput.Apart projection parent) (one : LandsFrom projection base parent p q)
     (two : LandsFrom projection base parent p q') : q = q' :=
   Option.some.inj ((path_of_lands (src := ⟨"", "", projection, []⟩) apart one).symm.trans
     (path_of_lands (src := ⟨"", "", projection, []⟩) apart two))

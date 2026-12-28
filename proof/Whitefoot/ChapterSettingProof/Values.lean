@@ -622,7 +622,7 @@ theorem parts_unmapped (ty : MT) (w : Owned) (typed : I.chapterSetting.typed w t
         rw [Bool.and_eq_true] at fit
         have inner := fit.2
         cases parts with
-        | nil => simp [Owned.at?, Parts.get?, Layout.slots] at held
+        | nil => simp [Owned.at?, Parts.get?] at held
         | vacant r => cases inner
         | full x r =>
           cases r with
