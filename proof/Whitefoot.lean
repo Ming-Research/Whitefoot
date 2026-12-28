@@ -1743,6 +1743,7 @@ import Whitefoot.DescribeProof.ReferentVersions.Replacements
 import Whitefoot.DescribeProof.ReferentVersions.Cuts
 import Whitefoot.DescribeProof.ReferentVersions.Agreement
 import Whitefoot.DescribeProof.ReferentVersions.Values
+import Whitefoot.DescribeProof.ReferentVersions.CutTransfers
 import Whitefoot.DescribeProof.ReferentVersions.Separation
 import Whitefoot.DescribeProof.ReferentVersions.Acts
 import Whitefoot.DescribeProof.ReferentVersions.Settles

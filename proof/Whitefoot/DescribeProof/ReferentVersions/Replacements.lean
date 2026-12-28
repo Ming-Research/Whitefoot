@@ -109,7 +109,6 @@ private theorem fits_beside {Q : Path → Prop} {w y : Owned} {q : Path}
       rw [shapeAt_some, shapeAt_some] at eq
       unfold tagsIn
       cases a : w.at? d <;> cases b : old.at? d <;> rw [a, b] at eq
-      · rfl
       · cases eq
       · cases eq
       · exact (shape_parts (Option.some.inj eq)).1
@@ -152,7 +151,7 @@ required above the cuts only. A replaced window may change its length,
 start and occupancy together, including a previously vacant slot. -/
 theorem replacements_typed (laws : StateLaws σ) (before : σ.typed old ty = true)
     (cuts : List Path) (disjoint : cuts.Pairwise (fun p q => ¬ p <+: q ∧ ¬ q <+: p))
-    (layout : ∀ q ∈ cuts, Takes old final q)
+    (layout : ∀ q ∈ cuts, CallWrites.Takes old final q)
     (parts : ∀ q ∈ cuts, ∃ y, final.at? q = some y ∧ FitsPart σ ty old q y)
     (spared : ∀ p, (∀ q ∈ cuts, ¬ q <+: p ∧ ¬ p <+: q) → old.at? p = final.at? p) :
     σ.typed final ty = true := by
