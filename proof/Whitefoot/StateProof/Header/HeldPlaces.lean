@@ -207,7 +207,7 @@ theorem part_location (wf : S.WellFormed = true) (hx : S.has x = true) (hy : S.h
     simp only [one, cap, Capture.parent?, Capture.mode?, Capture.steps, List.mem_singleton] at found
     subst l
     refine target_mem wf hx ht ?_
-    simp [one, cap, Capture.parent?, Capture.mode?, Capture.steps, childLoc, runLoc, SPath.shape]
+    simp [one, Capture.parent?, Capture.mode?, Capture.steps, childLoc, runLoc, SPath.shape]
   | element z below =>
     rw [cap] at eq
     subst t
