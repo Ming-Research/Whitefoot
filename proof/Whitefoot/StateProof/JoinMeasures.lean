@@ -1,6 +1,6 @@
 import Whitefoot.StateProof.JoinParts
 import Whitefoot.StateProof.Identities
-import Whitefoot.StateProof.MappedMeasures
+import Whitefoot.StateProof.SourceMeasures
 import Whitefoot.DescribeProof.Expressions.ObservedMeasures
 
 /-! # The input taken at a join, before measure closure -/
@@ -48,6 +48,61 @@ theorem JoinCovered.Take.baseMeasure (h : Take j fork inputs i k st first J w)
   exact typed.inherited (wellFormed_iff.mp (h.wf st h.mem)) (wellFormed_iff.mp h.jwf)
     h.sub keep (p := p) ⟨f, h.plainBase hf plain, plain, rel⟩
 
+namespace NoDemand
+
+theorem measureRead (cells : SourceCells σ) (s : State σ) (name x m : String) :
+    NoDemand s (s.measureRead name x m) := by
+  unfold State.measureRead
+  dsimp only
+  split
+  · refine foldl_inv (NoDemand s) _ ?_ _ (value _ _ _ _)
+    rintro t ⟨r,i⟩ mem old
+    exact old.trans (fact _ _ _ _ _ (cells.measures _ _ _ _ r (mem_of_mem_zipIdx mem)))
+  · exact refl _
+
+/-- Placing a value, run length or measure makes only type and cell facts.
+Bounds over the resulting names are a separate stage. -/
+theorem placed (cells : SourceCells σ) (j : String) (fork : State σ)
+    (remaining : List (Nat × State σ)) (joined : List (String × String)) (s : State σ) :
+    NoDemand s (joinPlaces j fork remaining joined s).1 := by
+  unfold joinPlaces
+  refine foldl_inv (fun acc : JoinPlaced σ => NoDemand s acc.1) _ ?_ _ (refl _)
+  intro acc rv _ old
+  rcases joinPlace_cases j fork remaining acc rv with eq | ⟨ty, eq⟩
+  · rw [eq]
+    exact old
+  rw [eq]
+  have bind : NoDemand s (bindingPlace j fork remaining acc rv.1 ty).1 := by
+    rcases bindingPlace_cases j fork remaining acc rv.1 ty with e | ⟨_, e⟩
+    · rw [e]
+      exact old
+    rw [e]
+    exact old.trans (readInto _ _ _ _)
+  refine foldl_inv (fun a : JoinPlaced σ => NoDemand s a.1) _ ?_ _ ?_
+  · intro a pm _ prev
+    rcases measurePlace_cases j fork remaining rv.1 a pm with e | ⟨_, _, _, _, _, e⟩
+    · rw [e]
+      exact prev
+    rw [e]
+    exact (prev.trans (readInto _ _ _ _)).trans (measureRead cells _ _ _ _)
+  · rcases lengthPlace_cases j fork remaining rv.1 (bindingPlace j fork remaining acc rv.1 ty)
+      with e | ⟨_, _, _, _, _, e⟩
+    · rw [e]
+      exact bind
+    rw [e]
+    exact (bind.trans (readInto _ _ _ _)).trans (value _ _ _ _)
+
+end NoDemand
+
+theorem JoinCovered.Take.placedMeasure (h : Take j fork inputs i k st first J w)
+    (cells : SourceCells σ) (keep : KeepsInputs st v w) (typed : MeasuresTyped σ st v)
+    {p : String × String} (read : PlainlyRead (placesOf j fork inputs first).1 p) :
+    TypedName J w p.1 := by
+  have before : PlainlyRead (versionsOf j fork inputs first) p :=
+    NoDemand.placed cells j fork (joinRemaining σ inputs)
+      (declaredOrder first (joinedRoots (liveInputs σ inputs) first)) _ p read
+  exact h.baseMeasure keep typed (p := p) (NoDemand.same h.made.facts p before)
+
 def joinArrival (a : ArrivalAt σ) (j : String) (i : Nat) : ArrivalAt σ :=
   { a with took := fun x => if x == j then some i else a.took x }
 
@@ -68,7 +123,7 @@ theorem join_input (laws : StateLaws σ) (formed : joinFormed j fork inputs = tr
   let u := v.atJoin st a j i
   have took : b.took j = some i := by simp [b, joinArrival]
   have pre : CoversUnder σ st b u := by
-    have c := coversUnder_retook (a' := b) j fresh rfl rfl rfl rfl
+    have c := coversUnder_retook (a := a) (a' := b) j fresh rfl rfl rfl rfl
       (fun x ne => by simp [b, joinArrival, ne]) (coversUnder_prepareConstants cov)
     rw [took] at c
     exact c
