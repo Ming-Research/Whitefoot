@@ -26,6 +26,19 @@ def addingFirst (offset : Nat) : Source :=
     guarded ["    if k < 3_u64 {", s!"      let j = k + {offset}_u64;",
       "      set h[j] = h[j] +wrap h[0_u64];", "    }"])
 
+/-- A second target can put the independently observed key back in
+the family. The first update alone cannot reach it. -/
+def twoTargets (second : Nat) : Source :=
+  histogramWith ["    if k < 3_u64 {", "      let j = k + 1_u64;",
+    "      set h[j] = h[j] +wrap 1_u64;", "    }",
+    s!"    set h[{second}_u64] = h[{second}_u64] +wrap 1_u64;", "    set a[i] = h[0_u64];"]
+
+/-- The second field is writable and its name gives it no special meaning. -/
+def namedLength : Source :=
+  mainWith ["struct Counter {", "  initial: u64;", "  len: u64;", "}"]
+    ("  let c = Counter(initial: 1_u64, len: 2_u64);" ::
+      times 4 ["    set c.len = c.len +wrap c.initial;"])
+
 /-- Isolate the intervening write from the reading of Box and its length. -/
 def intervening (bucket : Nat) (repeatWrite : Bool := true) : Source :=
   let increment := "    set h[1_u64] = h[1_u64] +wrap 1_u64;"
@@ -101,6 +114,9 @@ def missingRemainderBound (a : Accepted) : Bool := Id.run do
   let cases : List Accepted := [
     { name := "temporary without an intervening write", source := intervening 0 false, first := [1] },
     { name := "temporary across a disjoint write", source := intervening 0, first := [1] },
+    { name := "writable field named len", source := namedLength, first := [1],
+      cells := [(below "c" 0 ".1", "+wrap u64")] },
+    { name := "both targets miss zero", source := twoTargets 3, first := [6] },
     temporary, { helper with cells := [(below "filters" 0 ".0[*]", "ior u8")] },
     { name := "bound from constructor count", source := byCount true, fn := "reduce", first := [1],
       cells := [(below "cells" 0 ".0[0]", "+wrap u64")] },
@@ -109,6 +125,7 @@ def missingRemainderBound (a : Accepted) : Bool := Id.run do
     { name := "fixed array length", source := histogram ["    if k < h.len {", "  " ++ AccumulatedPlaces.addOne, "    }"] },
     { name := "read before the accumulated range", source := observing 1, first := [6] }]
   let clashes : List Refused := [
+    { name := "second target reaches zero", source := twoTargets 0, first := [6] },
     { name := "temporary across a write of its element", source := intervening 1, first := [1] },
     { name := "boxed temporary across a write of its element", source := same, fn := "reduce", first := [1] },
     { name := "caller reads inside the declared write", source := caller, fn := "reduce", first := [1] },

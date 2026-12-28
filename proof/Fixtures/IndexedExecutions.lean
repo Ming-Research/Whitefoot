@@ -44,7 +44,9 @@ def guardedBox (count size : Nat) (expected : List Int) : List String :=
     "      set h.inner[0_u64] = h.inner[0_u64] +wrap 1_u64;", "    }"])
   let a : Accepted := {
     name := s!"{count} iterations and {size} slots", source := src, first := [2],
-    cells := [(below "h" 0 ".0[0]", "+wrap u64")], watch := ("h", [0], boxed 64 expected) }
+    -- With no slots the guard is statically false for every iteration.
+    cells := if size == 0 then [] else [(below "h" 0 ".0[0]", "+wrap u64")]
+    watch := ("h", [0], boxed 64 expected) }
   let check : MemberProbe.LoopCheck := {
     fn := a.fn, pos := a.first, count
     cells := fun act cs => a.listed act cs && cs.all fun c => c.elements.any fun e => e.takes 0 && !e.takes 1 }
@@ -52,9 +54,31 @@ def guardedBox (count size : Nat) (expected : List Int) : List String :=
     name := a.name, source := src, watch := [a.watch], loopCheck := some check,
     sites := some (loopCode src a.fn a.first).sites }
 
+/-- The parameter can be positive, so the launch must supply a family.
+On this call no element exists and the join must skip the untouched slot. -/
+def emptyAtCall : List String :=
+  let src := mainWith (["fn collect(n: u64) -> result: unit pure {",
+    "  let h = box_array_filled::<u64>(count: n, value: 5_u64);"] ++
+    times 2 ["    if i < h.inner.len {",
+      "      set h.inner[0_u64] = h.inner[0_u64] +wrap 1_u64;", "    }"] ++
+    ["  return unit;", "}"]) ["  collect(n: 0_u64);"]
+  let a : Accepted := {
+    name := "empty at the call", source := src, fn := "collect", first := [1]
+    cells := [(below "h" 0 ".0[0]", "+wrap u64")] }
+  let check : MemberProbe.LoopCheck := {
+    fn := a.fn, pos := a.first, count := 2
+    cells := fun act cs => match cs with
+      | [c] => c.cell == Place.binding act (binderName "h" [0]) &&
+        c.elements.any (fun e => e.steps == [some 0, some Layout.slots, some 0] && e.takes 0 && !e.takes 1)
+      | _ => false
+    atExit := fun act st => st.get? (Place.binding act (binderName "h" [0])) == some (boxed 64 []) }
+  a.problem.toList ++ MemberProbe.wrong {
+    name := a.name, source := src, watch := [], loopCheck := some check
+    sites := some (loopCode src a.fn a.first).sites }
+
 #eval show IO Unit from do
   let errors := (← corpus false) ++ (← corpus true) ++ guardedBox 0 2 [5, 5] ++
-    guardedBox 2 0 [] ++ guardedBox 3 2 [7, 5]
+    guardedBox 2 0 [] ++ guardedBox 3 2 [7, 5] ++ emptyAtCall
   unless errors.isEmpty do throw <| IO.userError ("\n".intercalate errors)
 
 end IndexedExecutions

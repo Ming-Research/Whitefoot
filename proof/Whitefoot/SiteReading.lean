@@ -967,20 +967,43 @@ def changes (p : SPos) : List String :=
 def writesCell (i : Nat) (p : SPos) : Bool :=
   (c.stmt? p).any fun s => (c.plainAccesses p s).any fun a => a.use.writes && a.use.cell? == some i
 
+/-- Writes in the family, including the full declared target of calls. -/
+def cellWrites (i : Nat) (p : SPos) : List (FootAccess SitePlace) :=
+  ((c.stmt? p).toList.flatMap (c.plainAccesses p)).filter fun a =>
+    a.use.writes && a.use.cell? == some i
+
 /-- A saved value survives an intervening write only when the selected
 elements are apart on at least one axis. Use the offsets of the read where
-it occurred, and the full declared target of any call. -/
+it occurred. -/
+def survivesWrites (i : Nat) (writes : List (FootAccess SitePlace)) (v : CellValue) : Bool :=
+  (c.cells[i]?).any fun s =>
+    (keyBounds c.bound s.steps v.offsets).any fun old =>
+      !writes.isEmpty && writes.all fun a => a.place.any fun q =>
+        q.argument.isNone && s.covers q.shape &&
+        (keyBounds c.bound s.steps q.offsets).any (KeyRegion.apart old)
+
 def afterWrites (i : Nat) (p : SPos) (σ : HeldState) : HeldState :=
   if σ.isEmpty then σ else
-  let writes := ((c.stmt? p).toList.flatMap (c.plainAccesses p)).filter fun a =>
-    a.use.writes && a.use.cell? == some i
-  σ.map fun (x, v) =>
-    let safe := (c.cells[i]?).any fun s =>
-      (keyBounds c.bound s.steps v.offsets).any fun old =>
-        !writes.isEmpty && writes.all fun a => a.place.any fun q =>
-          q.argument.isNone && s.covers q.shape &&
-          (keyBounds c.bound s.steps q.offsets).any (KeyRegion.apart old)
-    (x, if safe then v else .varied)
+  let writes := c.cellWrites i p
+  σ.map fun (x, v) => (x, if c.survivesWrites i writes v then v else .varied)
+
+/-- At the actual offsets covered by the read and write bounds, no write
+that preserves the temporary can select the key of the saved value. -/
+theorem survivingKeysDiffer {i : Nat} {writes : List (FootAccess SitePlace)} {v : CellValue}
+    {a : FootAccess SitePlace} {q : SitePlace} {s : CellShape} {old new : KeyRegion} {k l : Path}
+    (safe : c.survivesWrites i writes v = true) (mem : a ∈ writes) (place : a.place = some q)
+    (cell : c.cells[i]? = some s)
+    (readAt : keyBounds c.bound s.steps v.offsets = some old)
+    (writeAt : keyBounds c.bound s.steps q.offsets = some new)
+    (readKey : KeyRegion.admits old k = true) (writeKey : KeyRegion.admits new l = true) : k ≠ l := by
+  simp only [survivesWrites, cell, Option.any_some, readAt, Bool.and_eq_true] at safe
+  have h := List.all_eq_true.mp safe.2 a mem
+  simp only [place, Option.any_some, writeAt, Bool.and_eq_true] at h
+  intro eq
+  subst l
+  have miss := KeyRegion.excluded h.2 writeKey
+  rw [readKey] at miss
+  cases miss
 
 /-- A declaration replaces the previous binding. The assigned value was
 evaluated before the write. An offset given a new value still invalidates
@@ -1065,6 +1088,23 @@ def holdsAlong (i : Nat) (states : HeldStates) : Bool :=
     | some q => (q.bind fun q => states.lookup q).any fun (ρ : HeldState) => c.kept.all fun x => ρ.held x == τ.held x || ρ.held x == .varied
   arrives c.entry [] && states.all fun (p, σ) =>
     states.lookup p != some σ || (c.goesTo p).all fun t => arrives t (c.after i (c.writesCell i p) p σ)
+
+/-- Every incoming edge must deliver the claimed value, including its
+original offsets. A meet cannot reinstate a value spoiled on one edge. -/
+theorem heldOnEdge {states : HeldStates} {p q : SPos} {σ ρ : HeldState} {i : Nat}
+    {t : Option (SPos × Nat)} {x : String}
+    (checked : c.holdsAlong i states = true) (source : (p, σ) ∈ states)
+    (before : states.lookup p = some σ) (edge : t ∈ c.goesTo p)
+    (target : c.reaches t = some (some q)) (afterEdge : states.lookup q = some ρ)
+    (kept : x ∈ c.kept) (known : ρ.held x ≠ .varied) :
+    ρ.held x = (c.after i (c.writesCell i p) p σ).held x := by
+  unfold holdsAlong at checked
+  have step := List.all_eq_true.mp ((Bool.and_eq_true ..).mp checked).2 (p, σ) source
+  simp only [before, bne_self_eq_false, Bool.false_or] at step
+  have arrived := List.all_eq_true.mp step t edge
+  simp only [target, Option.bind_some, afterEdge, Option.any_some] at arrived
+  have result := List.all_eq_true.mp arrived x kept
+  simpa [beq_iff_eq, known] using result
 
 /-- What the member's temporaries hold of cell `i` at each of its statements
 that control reaches; none where that does not hold along every edge. A member

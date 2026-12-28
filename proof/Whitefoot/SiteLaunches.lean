@@ -638,6 +638,8 @@ theorem withSteps_element {Q : Type} {prm : RowParams} {src : Source} {act : Act
   rfl
 
 -- The axioms the theorems depend on, printed where they are built.
+#print axioms MemberCtx.heldOnEdge
+#print axioms MemberCtx.survivingKeysDiffer
 #print axioms accumulatedBelow
 #print axioms ordinaryOutside
 #print axioms arrayLengthApart
