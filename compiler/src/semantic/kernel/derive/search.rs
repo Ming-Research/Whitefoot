@@ -42,6 +42,8 @@ use super::held::Held;
 use super::literal::{AtomId, Lin, Literal, Rel, gaps};
 use super::points::{KEPT, Point, Trail};
 use super::theory::{AtomKind, Solved, Tags, TheoryWork};
+#[cfg(test)]
+use super::super::tallies::{self, Tally};
 
 /// How deeply the trials of cases nest [DER-1].
 pub(crate) const TRIAL_LEVELS: u8 = 2;
@@ -1203,7 +1205,7 @@ impl Separated {
     /// constant nor held to be nonzero.
     fn leaves_open(&self, left: &[Lin], right: &[Lin]) -> bool {
         #[cfg(test)]
-        counted::PAIRS_COMPARED.set(counted::PAIRS_COMPARED.get() + 1);
+        tallies::add(Tally::ReadPair);
         left.len() == right.len()
             && !left.iter().zip(right).any(|(left, right)| {
                 let difference = left.minus(right);
@@ -1214,5 +1216,3 @@ impl Separated {
 
 #[cfg(test)]
 mod counted;
-#[cfg(test)]
-pub(crate) use counted::take_pairs_compared;

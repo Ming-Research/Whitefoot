@@ -1,6 +1,6 @@
-//! What a compiler test counts of the work done on a contract's formed
-//! relations: formation must not repeat with each use of a `define`, nor a
-//! walk with each place that names a shared value
+//! Work counted by compiler tests: formation must not repeat with each use
+//! of a `define`, nor a walk with each place that names a shared value. The
+//! derivation counts the read pairs it compares
 //! (decision `checking-work-never-grows-exponentially`).
 
 use std::cell::RefCell;
@@ -25,10 +25,12 @@ pub(crate) enum Tally {
     /// An exact multiplication asked whether it is the product a multiplied
     /// step folds to.
     Product,
+    /// A pair of reads whose subscripts the derivation compared.
+    ReadPair,
 }
 
 #[derive(Default)]
-pub(crate) struct Tallies([AtomicU64; 7]);
+pub(crate) struct Tallies([AtomicU64; 8]);
 
 impl Tallies {
     pub(crate) fn of(&self, tally: Tally) -> u64 {

@@ -314,10 +314,9 @@ example : ¬ StartFormed cells releasesHandle.prog[0]? (oneState "u64" .unit) :=
   have eq : objectTy 0 = "u64" := Option.some.inj (names.symm.trans state)
   have value : startValue cells (oneState "u64" .unit).objects objectTy (objectTy 0) .unit = true :=
     (typed.objects 0 _ rfl).1
-  have scalar : cells.scalar (objectTy 0) .unit = true :=
-    startValue_part value (x := (objectTy 0, .unit)) (by simp [leavesF])
-  rw [eq] at scalar
-  exact absurd scalar (by decide +kernel)
+  have fits := startValue_fits value
+  rw [eq] at fits
+  exact absurd fits (by decide +kernel)
 
 -- A binding of the caller under a name the machine gives its own.
 def machineNamed : EntryStart :=
@@ -335,9 +334,7 @@ example : ¬ StartFormed cells readsNumber.prog[0]? wideNumber := by
   obtain ⟨v, mem, arg⟩ := typed.args _ rfl "x" "u8" List.mem_cons_self
   have mem : ("x", Held.owned v) ∈ [("x", Held.owned (u 7))] := mem
   obtain rfl : v = u 7 := by simpa using mem
-  have scalar : cells.scalar "u8" (u 7) = true :=
-    startValue_part arg (x := ("u8", u 7)) (by simp [leavesF, u])
-  exact absurd scalar (by decide +kernel)
+  exact absurd (startValue_fits arg) (by decide +kernel)
 
 /-- `main(r: Ring<u64>)` reads the ring's first element as the construct
 table's rows read it, from its head and capacity. -/
@@ -363,9 +360,7 @@ example : ¬ StartFormed cells readsRing.prog[0]? (oneRing (.int 8 false 0)) := 
   obtain ⟨v, mem, arg⟩ := typed.args _ rfl "r" "Ring<u64>" List.mem_cons_self
   have mem : ("r", Held.owned v) ∈ [("r", Held.owned (ringAt (.int 8 false 0)))] := mem
   obtain rfl : v = ringAt (.int 8 false 0) := by simpa using mem
-  have word : cells.scalar "u64" (.int 8 false 0) = true :=
-    startValue_part arg (x := ("u64", .int 8 false 0)) (by decide +kernel)
-  exact absurd word (by decide +kernel)
+  exact absurd (startValue_fits arg) (by decide +kernel)
 
 /-- `main(s: Status)` passes `s` to a function that returns at once. -/
 def passesStatus : Lowered :=
@@ -377,9 +372,9 @@ def passesStatus : Lowered :=
 def oneStatus (heap : Bool) : EntryStart := { args := [("s", .owned (.agg heap 0 (.full (.int 8 false 3) .nil)))] }
 
 #guard exitOf (ran passesStatus (oneStatus false)) == some 0
--- A status that is an allocation fits the shape, and the return of a function
--- that holds one stops the machine.
-#guard fitsTy cells "Status" (.agg true 0 (.full (.int 8 false 3) .nil))
+-- A status that is an allocation is no value of its type, and the return of a
+-- function that holds one stops the machine.
+#guard !fitsTy cells "Status" (.agg true 0 (.full (.int 8 false 3) .nil))
 #guard (ran passesStatus (oneStatus true)).ended.isNone
 
 -- A handle is judged wherever a value holds it: in a field, in a window's
@@ -401,25 +396,27 @@ def judged (tc : TypeCells T) (k : ObjKind) (s t : T) (v : Owned) : Bool :=
 #guard judged cells .shared "u64" "Ring<u64>" (ringAt (u 0))
 #guard !judged cells .shared "u64" "Ring<u64>" (ringAt (.int 8 false 0))
 #guard !judged cells .shared "u64" "Ring<u64>" (ringAt (.int 64 false (-1)))
-#guard fitsTy cells "Ring<u64>" (ringAt (u 2)) && !judged cells .shared "u64" "Ring<u64>" (ringAt (u 2))
+#guard !fitsTy cells "Ring<u64>" (ringAt (u 2)) && !judged cells .shared "u64" "Ring<u64>" (ringAt (u 2))
 def slotsOf (len cap : Owned) : Owned :=
   .agg false 0 (.full len (.full cap (.full (u 0) (.full (.agg false 0 (Parts.ofList [some (u 5), none])) .nil))))
 #guard judged cells .shared "u64" "Slots<u64>" (slotsOf (u 1) (u 2))
 #guard !judged cells .shared "u64" "Slots<u64>" (slotsOf (.int 8 false 1) (u 2))
 #guard !judged cells .shared "u64" "Slots<u64>" (slotsOf (u 1) (.int 8 false 2))
 
-/-- The cells with a run of segments. -/
+/-- The boundaries belong to Segments storage. A Run reference has no
+storage value of its own [REF-4]. -/
 def segmentCells : TypeCells T :=
   { cells with
-    segmented := fun t => t == "Run<u64>"
+    elem := fun t => if t == "Segments<u64>" then some "u64" else cells.elem t
+    segmented := fun t => t == "Segments<u64>"
     segmentExtent := fun _ => L3.checkedExtent L3.segmentsLengths }
 
 /-- One segment of two elements that ends at `last`. -/
 def oneSegment (last : Owned) : Owned :=
   .agg false 0 (.full (u 1) (.full (u 2) (.full (u 0) (.full (.agg false 0 (Parts.ofList [some (u 5), some (u 6)]))
     (.full (.agg false 0 (Parts.ofList [some (u 0), some last])) .nil)))))
-#guard judged segmentCells .shared "u64" "Run<u64>" (oneSegment (u 2))
-#guard !judged segmentCells .shared "u64" "Run<u64>" (oneSegment (.int 8 false 2))
+#guard judged segmentCells .shared "u64" "Segments<u64>" (oneSegment (u 2))
+#guard !judged segmentCells .shared "u64" "Segments<u64>" (oneSegment (.int 8 false 2))
 
 /-- The cells with a set of keys. -/
 def keySetCells : TypeCells T :=
@@ -452,8 +449,8 @@ def handleMap (cap : Owned) : Owned :=
 
 #guard judged mapCells .shared "u64" "Map" (handleMap (u 8))
 #guard !judged mapCells .shared "u8" "Map" (handleMap (u 8))
--- A capacity past `u64` fits the shape.
-#guard fitsTy mapCells "Map" (handleMap (.int 64 false (2 ^ 64)))
+-- A capacity past `u64` is none of a map's.
+#guard !fitsTy mapCells "Map" (handleMap (.int 64 false (2 ^ 64)))
 #guard !judged mapCells .shared "u64" "Map" (handleMap (.int 64 false (2 ^ 64)))
 
 -- A handle of a frozen object is judged by its own cell, and refused where
