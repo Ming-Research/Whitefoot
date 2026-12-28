@@ -184,12 +184,10 @@ theorem same_scopeExit (ends : List String) (rel : List (Place × (Owned → Lis
   have new := ordinary_head n { f with point := next } rest there
   simp only [control, applyControl, own, Strand.reached, Strand.writes, strand_reach]
   apply project_if
-  · cases (ends.map (Root.binding f.act)).isEmpty with
-    | true =>
-      simp only [↓reduceIte, projectStep, project_set, strand, new]
+  · by_cases empty : (ends.map (Root.binding f.act)).isEmpty = true
+    · simp only [if_pos empty, projectStep, project_set, strand, new]
       rfl
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte, projectStep, project_set, project_emit, strand, new]
+    · simp only [if_neg empty, projectStep, project_set, project_emit, strand, new]
       rfl
   · rfl
 
@@ -235,12 +233,10 @@ theorem same_host (fn : HostFn) (args : List Owned) (waits : Bool) (dest : Place
   have new := ordinary_head n { f with point := next } rest there
   let k := (m.counts f.origin).hostCalls
   let u := m.setCounts f.origin { m.counts f.origin with hostCalls := k + 1 }
-  have counted : (projected m).setCounts f.origin { m.counts f.origin with hostCalls := k + 1 } =
-      projected u := rfl
   simp only [control, applyControl, own, show (mapped st).id = st.id from rfl,
     show (mapped st).writes = st.writes from rfl, show (mapped st).reached = st.reached from rfl,
     show (mapped st).member = st.member from rfl, show (projected m).counts = m.counts from rfl,
-    show (environment clock env).inputs = env.inputs from rfl, counted, project_emit, project_pairs]
+    show (environment clock env).inputs = env.inputs from rfl, ← project_counts, project_emit, project_pairs]
   cases waits with
   | true =>
     cases st.member with
