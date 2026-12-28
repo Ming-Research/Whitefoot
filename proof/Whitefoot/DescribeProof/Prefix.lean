@@ -70,7 +70,7 @@ structure ProgramFacts (R : Reader) (src : SourceProgram) : Prop where
   validity : ReadsTrace (R.setting src) (R.history src)
   types : TypesMatch (R.stateParams src) (R.cells src) (R.ownType src)
   sites : SitesFormed (R.code src)
-  parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q
+  parts : ∀ p q, FormsProof.PartsFollow (R.symbolic src) (R.derives src) p q
 
 /-- What the execution to `m` gives at the places its arrivals read.
 
