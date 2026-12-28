@@ -245,7 +245,7 @@ theorem transfer_sources {R : Reader} {prog : SourceProgram}
   · exact plain (inNexts n hn y hy).1 (inNexts n hn y hy).2 e
   · exact plain (inStarts s hs).1 (inStarts s hs).2 e
 
-open StateProof StateProof.Extend
+open FormsProof StateProof StateProof.Extend
 
 variable {v : SValuation}
 
