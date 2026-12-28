@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.RowEnd
 import Whitefoot.DescribeProof.ReferentVersions.Validity
 import Whitefoot.DescribeProof.Forms.Simple
 
@@ -71,5 +72,56 @@ theorem FixedUse.valid (use : FixedUse R src f st pre r d)
   unfold ArrivalAt.capture at cap
   rw [same, entry] at cap
   exact ⟨_, h, binding, safe before act after eq c e prior earlier u given cover batch one h cap⟩
+
+/-- At a continuation the trace includes precisely the events of the
+call the machine evaluated. No event of the suffix is required. -/
+def OriginTrace (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (s : StrandId)
+    (f : Frame SourcePt) (st : State (R.setting src)) (t : Array Event) : Prop :=
+  (R.stateAt src (SPt.of f.point) = some st ∧ t = m.trace) ∨
+  ∃ q before after info initial targs store own result,
+    SymCode.into (R.symbolic src) q = .continuation (SPt.of f.point) before info after ∧
+    R.stateAt src (SPt.of f.point) = some initial ∧ info.refs = [] ∧
+    st = callContinuation (R.setting src) (initial.applyAll before) info ∧
+    CalledInPlace R src m s f info.callee targs store own result ∧
+    t = (m.emit s (own.map RowEvent.toEvKind)).trace
+
+theorem origin_trace (edge : EdgeFrom R src m prior s f st a inputs) :
+    ∃ t, OriginTrace R src m s f st t ∧ a.history = R.history src t := by
+  cases edge with
+  | point _ _ state _ => exact ⟨_, .inl ⟨state, rfl⟩, rfl⟩
+  | called q before after info initial _ _ first targs own result into state _ _ call _ empty =>
+    refine ⟨_, .inr ⟨q, before, after, info, initial, targs, first.store, own, result,
+      into, state, empty, rfl, call, rfl⟩, ?_⟩
+    exact congrArg (R.history src) (afterRow_events m s first.store own)
+
+/-- Separate the source use, the machine test at the start of its
+transfer, and the physical edits in the prefix. The same tests apply
+when a waiting strand evaluates a handle or guard. -/
+def UseChecks (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) : Prop :=
+  ∀ st a inputs, EdgeFrom R src m prior s f st a inputs →
+    ∀ pre post : List (Act (R.setting src)), (SPt.of f.point, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src) →
+    ∀ act ∈ post, ∀ r path, act.place? = some ⟨.root r, path⟩ →
+    ∀ d, (st.applyAll pre).formal? r = some d →
+      FixedUse R src f st pre r d ∧
+      (∀ t, OriginTrace R src m s f st t → Kernel.refValid t (.binding f.readAct d.parameter) = true) ∧
+      EventsSpare (R := R) (src := src) st a inputs pre d (Place.binding f.readAct d.parameter)
+
+theorem UseChecks.frame (checks : UseChecks R src m prior s f)
+    (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (history : ReadsTrace (R.setting src) (R.history src)) :
+    FrameParametersValid R src m prior s f := by
+  intro acc later state last held row w given cover act mem root path place
+  obtain ⟨⟨initial, first, before, after, admitted, listed, rfl, edge, taken⟩, _, locations⟩ := row
+  cases formal : (initial.applyAll before).formal? root with
+  | none => simp only [formalValid, formal, Option.all_none]
+  | some param =>
+    rw [List.append_assoc] at listed
+    obtain ⟨fixed, live, spare⟩ := checks initial first admitted edge before (later ++ after) listed
+      act (List.mem_append_left _ mem) root path place param formal
+    obtain ⟨t, origin, same⟩ := origin_trace edge
+    refine fixed.valid accepts reads laws listed taken ⟨w, given, cover⟩ (locations w given cover) formal ?_ spare
+    rw [same, (history t _).1]
+    exact live t origin
 
 end Kernel.ReferentVersions
