@@ -315,6 +315,7 @@ import Fixtures.HeaderFunctionArgumentsTesting
 import Fixtures.DeclaredPlaces
 import Fixtures.InPlaceEnds
 import Fixtures.InPlaceMoments
+import Fixtures.InPlaceOrder
 import Fixtures.InPlaceResults
 import Fixtures.InPlaceResultsTesting
 import Fixtures.DeclaredPlacesTesting
