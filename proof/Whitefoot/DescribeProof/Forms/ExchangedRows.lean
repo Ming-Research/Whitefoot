@@ -136,9 +136,9 @@ theorem stays_exchange (straight : r.redirect = []) (reads : ReadsOff m s r star
   have un := unselected_access un { kind := .read, place := q } none
   have path := path.step two
   obtain ⟨_, three, ran⟩ := write_move straight ran''
-  have un := unselected_records m s _ un (write_off offB _ _)
+  have un := unselected_records m s _ un (write_off offB { kind := .write, place := p } p)
   obtain ⟨_, four, ran⟩ := write_move straight ran
-  have un := unselected_records m s _ un (write_off offA _ _)
+  have un := unselected_records m s _ un (write_off offA { kind := .write, place := q } q)
   exact rest _ _ ((path.step three).step four) un _ _ _ ran
 
 /-- A walk that consumes the binding, before a row that keeps it. -/
@@ -322,7 +322,7 @@ theorem reads_off (h : DescribePremises w permits src env start received)
         show RowEvent.refBind r ts base ∈ events
         rw [grown]
         exact List.mem_append_left _ mem))
-      starts (by decide) get targets
+      starts (by simp) get targets
   rw [← Others.read_ready h free reach ready] at is
   subst is
   have valid := (row_reads_valid h free reach ready found path (kind := .read) (by decide) starts get).resolve_left
