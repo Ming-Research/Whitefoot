@@ -146,7 +146,7 @@ theorem Here.resumed_test (h : Here R src m prior s f strand fn s0 st0 inputs)
     (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written)
     (is : pi.stmt = RootTypes.rowStmt fn f.point.pos s0) (one : f.point.phase = 1)
     (row : AtRow R src env entryStart m prior s f st0 strand fn f.point pi rd fuel written)
-    (kind : pi.stmt.prod = "if_stmt" ∨ (pi.stmt.prod = "let_stmt" ∧ formOf pi.stmt = none ∧
+    (kind : (pi.stmt.prod = "if_stmt" ∨ pi.stmt.prod = "value_if") ∨ (pi.stmt.prod = "let_stmt" ∧ formOf pi.stmt = none ∧
       ∃ v, valueForm? pi.stmt = some v ∧ v.prod = "value_if")) :
     Takes R src m prior s f st0 inputs strand fn f.point pi rd fuel (R.reading src m prior s f).store [] := by
   have begun := h.begun premises.validity source read
@@ -154,7 +154,7 @@ theorem Here.resumed_test (h : Here R src m prior s f strand fn s0 st0 inputs)
   have test : testKind? (RootTypes.rowStmt fn f.point.pos s0) = some "if_stmt" := by
     rw [← is]
     rcases kind with kind | ⟨kind, _, v, form, prod⟩
-    · simp [testKind?, valueForm?, kind]
+    · rcases kind with kind | kind <;> simp [testKind?, valueForm?, kind]
     · simp [testKind?, form, prod]
   have type := h.condition_type premises.accepts premises.reads premises.laws one test
   have value := h.condition_value premises.accepts premises.reads premises.laws one test
@@ -168,10 +168,12 @@ theorem Here.resumed_test (h : Here R src m prior s f strand fn s0 st0 inputs)
       takeOne (Place.binding f.readAct (hiddenName "result" f.point.pos)) copy k := by
     rw [point]
     rcases kind with kind | ⟨kind, bound, v, form, prod⟩
-    · refine ⟨?_, ?_, ?_⟩
-      rotate_left 2
-      · simp only [stmtRow, early1, kind, Nat.reduceBEq, Bool.false_eq_true, ↓reduceIte]
-        rfl
+    · rcases kind with kind | kind
+      all_goals
+        refine ⟨?_, ?_, ?_⟩
+        rotate_left 2
+        · simp only [stmtRow, early1, kind, Nat.reduceBEq, Bool.false_eq_true, ↓reduceIte]
+          rfl
     · refine ⟨?_, ?_, ?_⟩
       rotate_left 2
       · simp only [stmtRow, early1, kind, bound, form, prod, Nat.reduceBEq, BEq.rfl, Bool.false_eq_true, ↓reduceIte]
@@ -188,7 +190,7 @@ theorem Here.resumed_test (h : Here R src m prior s f strand fn s0 st0 inputs)
     have content := fun found got => h.slot_content mem (value := found) got
     have stands := h.stands
     rcases kind with kind | ⟨kind, bound, v, form, prod⟩
-    · have kind0 : s0.stmt.prod = "if_stmt" := by rw [← RootTypes.rowStmt_prod fn f.point.pos s0, ← is]; exact kind
+    · have kind0 : s0.stmt.prod = "if_stmt" ∨ s0.stmt.prod = "value_if" := by rw [← RootTypes.rowStmt_prod fn f.point.pos s0, ← is]; exact kind
       rw [point] at row begun ⊢
       exact if_after_takes row kind stands kind0 type free owned unnamed content begun
     · have formed0 : (valueForm? s0.stmt).isSome = true := by

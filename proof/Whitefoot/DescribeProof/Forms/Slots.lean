@@ -242,10 +242,11 @@ theorem taken_test {P : SourcePt} (row : AtRow R src env entryStart m prior s f 
   · exact on _ 1 false no other rfl fun e mem => List.mem_append_right _ mem
   · exact does_outside fun owner => absurd owner (by decide +kernel)
 
-/-- A conditional whose condition a call returned. -/
+/-- A conditional whose condition a call returned. The conditional a chain of
+`else if` nests under a value form is a statement of its own. -/
 theorem if_after_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 1, caller⟩ pi rd fuel written)
-    (kind : pi.stmt.prod = "if_stmt") {s0 : Tree} (stands : stmtAt fn.body pos = some s0)
-    (is : s0.stmt.prod = "if_stmt")
+    (kind : pi.stmt.prod = "if_stmt" ∨ pi.stmt.prod = "value_if") {s0 : Tree} (stands : stmtAt fn.body pos = some s0)
+    (is : s0.stmt.prod = "if_stmt" ∨ s0.stmt.prod = "value_if")
     (typed : st0.tyOf (st0.canon s!"{pos}.0 {"result"}") = some (R.setting src).truth)
     (free : SlotFree R src m f strand (hiddenName "result" pos))
     (owned : ∀ h, a.store.get? (Place.binding f.readAct (hiddenName "result" pos)) = some h → h.targets = none)
@@ -255,8 +256,10 @@ theorem if_after_takes (row : AtRow R src env entryStart m prior s f st0 strand 
         contentIn (evalAll (R.setting src) w st0) (st0.canon s!"{pos}.0 {"result"}") = some h)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 1, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 1, caller⟩ pi rd fuel a.store acc := by
-  have form : valueForm? pi.stmt = none := by simp [valueForm?, kind]
-  have test : testKind? pi.stmt = some "if_stmt" := by simp [testKind?, form, kind]
+  have form : valueForm? pi.stmt = none := by
+    rcases kind with kind | kind <;> simp [valueForm?, kind]
+  have test : testKind? pi.stmt = some "if_stmt" := by
+    rcases kind with kind | kind <;> simp [testKind?, form, kind]
   have next : pi.next = followingWith fn.body pos := row.next
   have named : fn.name = name := row.named.symm
   obtain ⟨copy, steps⟩ : ∃ copy, stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo ⟨name, pos, 1, caller⟩
@@ -266,12 +269,16 @@ theorem if_after_takes (row : AtRow R src env entryStart m prior s f st0 strand 
             (testEdge fn.body pos pi.stmt (followingWith fn.body pos) 0))
           (testTarget posInfo fn pos 1 (takenNames (R.params src) (R.source src) name pi.stmt pos) pi.stmt 1
             (testEdge fn.body pos pi.stmt (followingWith fn.body pos) 1))) := by
-    refine ⟨?_, ?_⟩
-    rotate_left
-    · simp only [stmtRow, early1, kind, next, Nat.reduceBEq, BEq.rfl, Bool.false_eq_true, List.nil_append, ↓reduceIte]
-      rfl
-  refine taken_test (P := ⟨name, pos, 1, caller⟩) row (fun k => own_stays stands (leavePhase k))
-    (resumed_quiet stands (.inl is)) (yes := s!"{pos}.{1} {"true"}")
+    rcases kind with kind | kind
+    all_goals
+      refine ⟨?_, ?_⟩
+      rotate_left
+      · simp only [stmtRow, early1, kind, next, Nat.reduceBEq, BEq.rfl, Bool.false_eq_true, List.nil_append, ↓reduceIte]
+        rfl
+  have quiet : ∀ k, leavingRootsBy posInfo fn pos 1 pos (leavePhase k) [] = [] := fun k =>
+    (resumed_same stands k).trans (choice_quiet stands (by rcases is with e | e <;> rw [e] <;> decide)
+      (by rcases is with e | e <;> rw [e] <;> decide) k)
+  refine taken_test (P := ⟨name, pos, 1, caller⟩) row (fun k => own_stays stands (leavePhase k)) quiet (yes := s!"{pos}.{1} {"true"}")
     (no := s!"{pos}.{1} {"false"}") ?_ steps typed free owned unnamed slot begun
   simp only [stmtEdges, early1, test, named, Option.getD_some, BEq.rfl, List.nil_append, ↓reduceIte]
 
