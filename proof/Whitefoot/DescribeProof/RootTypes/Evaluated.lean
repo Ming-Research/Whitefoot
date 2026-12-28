@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.Forms.Held
 import Whitefoot.DescribeProof.RootTypes.Written
 import Whitefoot.DescribeProof.RootTypes.Values
+import Whitefoot.StateProof.ReadKey
 
 /-!
 # The value of an evaluation has the type the source gives it (#2031)
@@ -515,17 +516,17 @@ theorem offset_first {a b : SPath} (no : State.startsAtOffset b = false) (h : St
     cases h
   | cons s a => cases s <;> first | rfl | cases h
 
-/-- A read of a part, by steps that select no element, of what a place's acts
-reach gives a value of the type the part of the place's own type has, in any
-later state whose roots still have the types of the bindings. -/
-theorem place_below (hl : StateLaws σ) {rd : ActReads σ} {B : String → Option σ.Ty} {fuel : Nat} {name name' : String}
+/-- The type a path reaches from a place's root, or from what the reference it is
+reached through refers to, is the source's of the place, in any later state whose
+roots still have the types of the bindings. Of a place on a run this asks that the
+path begins with an offset, as an act on the run does (`offset`). -/
+theorem place_reaches (hl : StateLaws σ) {rd : ActReads σ} {B : String → Option σ.Ty} {fuel : Nat} {name : String}
     {p : Tree} {acts : List (Act σ)} {q : PlaceAt} (h : placeActs rd name fuel p = some (acts, q)) {st S : State σ}
-    (w : WF st) (formed : st.actsFormed acts = true) (rooted : Rooted rd B st) (w' : WF S)
-    (after : Keeps (st.applyAll acts) S) (rooted' : Rooted rd B S) {more : SPath}
-    (part : State.startsAtOffset more = false) {act : Act σ}
-    (read : ({ q with path := q.path ++ more } : PlaceAt).reading name' = some act) (f : act.formedIn S = true)
-    {o : Option σ.Ty} (typed : PlaceTyped rd B p o) :
-    ∃ u v, o = some u ∧ pathTy σ u more = some v ∧ valueTy (S.perform act) name' = some v := by
+    (w : WF st) (formed : st.actsFormed acts = true) (rooted : Rooted rd B st)
+    (after : Keeps (st.applyAll acts) S) (rooted' : Rooted rd B S) {o : Option σ.Ty} (typed : PlaceTyped rd B p o) :
+    (∀ r t u, q.root = some r → S.rootTyOf r = some t → pathTy σ t q.path = some u → o = some u) ∧
+      ∀ ref t u, q.through = some ref → (valueTy S ref).bind σ.referent = some t →
+        (∀ ty, HasRun S ref ty → State.startsAtOffset q.path = true) → pathTy σ t q.path = some u → o = some u := by
   cases fuel with
   | zero =>
     unfold placeActs at h
@@ -542,19 +543,13 @@ theorem place_below (hl : StateLaws σ) {rd : ActReads σ} {B : String → Optio
         obtain ⟨⟨as, source⟩, hrun, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨⟨bs, path⟩, hsteps, h⟩ := Option.bind_eq_some_iff.1 h
         cases h
-        cases read
+        refine ⟨fun _ _ _ no => (by cases no), fun ref t u eq ht offset hu => ?_⟩
+        cases eq
         obtain ⟨f1, f2⟩ := formed_append formed
         obtain ⟨ty, hty, has⟩ := run_value hl hrun w f1
         have w1 := applyAll_wf hl w f1
         have has := has.keep ((keeps_acts hl w1 f2).trans (by rw [← applyAll_append]; exact after))
-        obtain ⟨u, hu, value⟩ := value_readThrough hl w' f
-        obtain ⟨hv, ts, ty', node, ne, runs⟩ := has
-        rw [hv] at hu
-        obtain ⟨t, ht, hu⟩ := Option.bind_eq_some_iff.1 hu
-        rw [pathTy_append] at hu
-        obtain ⟨u0, hu, below⟩ := Option.bind_eq_some_iff.1 hu
-        simp only [Act.formedIn, Bool.and_eq_true] at f
-        obtain ⟨found, hfound⟩ := Option.isSome_iff_exists.1 f.1.2
+        rw [has.1, Option.bind_some] at ht
         obtain ⟨cut, ranged⟩ := cut_first _ _ hd
         have no : ∀ a ∈ steps.takeWhile fun s => !hasNode s.kids "range_tail", hasNode a.kids "range_tail" = false :=
           fun a ha => by simpa using before_first a ha
@@ -574,9 +569,9 @@ theorem place_below (hl : StateLaws σ) {rd : ActReads σ} {B : String → Optio
             !hasNode s.kids "range_tail")) ++ [s]).dropLast = _
           rw [List.dropLast_concat]
         obtain ⟨held, above, reach⟩ := run_below hrun base no
-        exact ⟨u0, u, typed.run x _ s rest held above rb path ty t u0 (hk.trans (congrArg (Tree.node "pbase" [.leaf x] :: ·) cut)) no
-          (by simpa using ranged) reach (by rw [hr]; rfl) hb (steps_as _ _ _ _ _ hsteps)
-          (offset_first part (run_offset w' node ne runs hfound)) hty ht hu, below, value⟩
+        exact typed.run x _ s rest held above rb path ty t u
+          (hk.trans (congrArg (Tree.node "pbase" [.leaf x] :: ·) cut)) no (by simpa using ranged) reach
+          (by rw [hr]; rfl) hb (steps_as _ _ _ _ _ hsteps) (offset ty has) hty ht hu
       · cases steps with
         | cons s rest =>
           dsimp only at h
@@ -589,48 +584,100 @@ theorem place_below (hl : StateLaws σ) {rd : ActReads σ} {B : String → Optio
               show (isReferentStep s || false) = true
               rw [hs]
               rfl
-            unfold PlaceAt.reading at read
-            dsimp only at read
-            split at read
-            · next u' hu' =>
-              cases read
-              obtain ⟨t, u, ht, hu, value⟩ := value_read hl w' f
-              rw [pathTy_append] at hu
-              obtain ⟨u0, hu, below⟩ := Option.bind_eq_some_iff.1 hu
-              exact ⟨u0, u, typed.below x (s :: rest) true path t u0 hk ⟨first, as_⟩
-                ((rooted' x.text r hr).2 u' hu' t ht) hu, below, value⟩
-            · cases read
-              have started : ((Act.read (name ++ " reference") r [] : Act σ).formedIn st &&
-                (st.perform (.read (name ++ " reference") r [])).actsFormed as) = true := formed
-              rw [Bool.and_eq_true] at started
-              obtain ⟨t, u0, ht, hu0, val⟩ := value_read hl w started.1
-              cases hu0
-              have val : valueTy S (name ++ " reference") = some t :=
-                ((keeps_acts hl (perform_wf hl w started.1) started.2).trans after).value val
-              obtain ⟨u, hu, value⟩ := value_readThrough hl w' f
-              rw [val, ← (rooted x.text r hr).1 t ht] at hu
-              obtain ⟨t', ht', hu⟩ := Option.bind_eq_some_iff.1 hu
-              rw [pathTy_append] at hu
-              obtain ⟨u0, hu, below⟩ := Option.bind_eq_some_iff.1 hu
-              exact ⟨u0, u, typed.below x (s :: rest) true path t' u0 hk ⟨first, as_⟩ ht' hu, below, value⟩
+            refine ⟨fun u' t u hu' ht hu => typed.below x (s :: rest) true path t u hk ⟨first, as_⟩
+              ((rooted' x.text r hr).2 u' hu' t ht) hu, fun ref t u eq ht _ hu => ?_⟩
+            cases eq
+            have started : ((Act.read (name ++ " reference") r [] : Act σ).formedIn st &&
+              (st.perform (.read (name ++ " reference") r [])).actsFormed as) = true := formed
+            rw [Bool.and_eq_true] at started
+            obtain ⟨t0, u0, ht0, hu0, val⟩ := value_read hl w started.1
+            cases hu0
+            have val : valueTy S (name ++ " reference") = some t0 :=
+              ((keeps_acts hl (perform_wf hl w started.1) started.2).trans after).value val
+            rw [val, ← (rooted x.text r hr).1 t0 ht0] at ht
+            exact typed.below x (s :: rest) true path t u hk ⟨first, as_⟩ ht hu
           · next hs =>
             obtain ⟨⟨as, path⟩, hsteps, h⟩ := Option.map_eq_some_iff.1 h
             cases h
-            cases read
-            obtain ⟨t, u, ht, hu, value⟩ := value_read hl w' f
-            rw [pathTy_append] at hu
-            obtain ⟨u0, hu, below⟩ := Option.bind_eq_some_iff.1 hu
-            refine ⟨u0, u, typed.below x (s :: rest) false path t u0 hk ⟨?_, steps_as _ _ _ _ _ hsteps⟩
-              ((rooted' x.text r hr).1 t ht) hu, below, value⟩
+            refine ⟨fun r' t u eq ht hu => ?_, fun _ _ _ no => by cases no⟩
+            cases eq
+            refine typed.below x (s :: rest) false path t u hk ⟨?_, steps_as _ _ _ _ _ hsteps⟩
+              ((rooted' x.text r hr).1 t ht) hu
             show (isReferentStep s || false) = false
             rw [Bool.eq_false_iff.2 hs]
             rfl
         | nil =>
           cases h
-          cases read
-          obtain ⟨t, u, ht, hu, value⟩ := value_read hl w' f
-          exact ⟨t, u, typed.below x [] false [] t t hk ⟨rfl, trivial⟩ ((rooted' x.text r hr).1 t ht) rfl, hu, value⟩
+          refine ⟨fun r' t u eq ht hu => ?_, fun _ _ _ no => by cases no⟩
+          cases eq
+          exact typed.below x [] false [] t u hk ⟨rfl, trivial⟩ ((rooted' x.text r hr).1 t ht) hu
     · cases h
+
+/-- A read of a part, by steps that select no element, of what a place's acts
+reach gives a value of the type the part of the place's own type has, in any
+later state whose roots still have the types of the bindings. -/
+theorem place_below (hl : StateLaws σ) {rd : ActReads σ} {B : String → Option σ.Ty} {fuel : Nat} {name name' : String}
+    {p : Tree} {acts : List (Act σ)} {q : PlaceAt} (h : placeActs rd name fuel p = some (acts, q)) {st S : State σ}
+    (w : WF st) (formed : st.actsFormed acts = true) (rooted : Rooted rd B st) (w' : WF S)
+    (after : Keeps (st.applyAll acts) S) (rooted' : Rooted rd B S) {more : SPath}
+    (part : State.startsAtOffset more = false) {act : Act σ}
+    (read : ({ q with path := q.path ++ more } : PlaceAt).reading name' = some act) (f : act.formedIn S = true)
+    {o : Option σ.Ty} (typed : PlaceTyped rd B p o) :
+    ∃ u v, o = some u ∧ pathTy σ u more = some v ∧ valueTy (S.perform act) name' = some v := by
+  obtain ⟨own, along⟩ := place_reaches hl h w formed rooted after rooted' typed
+  unfold PlaceAt.reading at read
+  dsimp only at read
+  split at read
+  · next r hr =>
+    cases read
+    obtain ⟨t, u, ht, hu, value⟩ := value_read hl w' f
+    rw [pathTy_append] at hu
+    obtain ⟨u0, hu, below⟩ := Option.bind_eq_some_iff.1 hu
+    exact ⟨u0, u, own r t u0 hr ht hu, below, value⟩
+  · obtain ⟨ref, hr, eq⟩ := Option.map_eq_some_iff.1 read
+    subst eq
+    obtain ⟨u, hu, value⟩ := value_readThrough hl w' f
+    obtain ⟨t, ht, hu⟩ := Option.bind_eq_some_iff.1 hu
+    rw [pathTy_append] at hu
+    obtain ⟨u0, hu, below⟩ := Option.bind_eq_some_iff.1 hu
+    refine ⟨u0, u, along ref t u0 hr ht (fun ty has => ?_) hu, below, value⟩
+    simp only [Act.formedIn, Bool.and_eq_true] at f
+    obtain ⟨found, hfound⟩ := Option.isSome_iff_exists.1 f.1.2
+    obtain ⟨_, ts, ty', node, ne, runs⟩ := has
+    exact offset_first part (run_offset w' node ne runs hfound)
+
+/-- What a formed act writes at the place `placeActs` finds has the place's type
+[TYPE-5], where the value has each type the source gives the place. -/
+theorem target_written (hl : StateLaws σ) {rd : ActReads σ} {B : String → Option σ.Ty} {fuel : Nat} {name x ver : String}
+    {p : Tree} {acts : List (Act σ)} {q : PlaceAt} (h : placeActs rd name fuel p = some (acts, q)) {act : Act σ}
+    (writes : q.writing x ver = some act) {st : State σ} (w : WF st) (hf : st.actsFormed (acts ++ [act]) = true)
+    (rooted : Rooted rd B st) {o : Option σ.Ty} (typed : PlaceTyped rd B p o)
+    (value : ∀ ty, o = some ty → valueTy (st.applyAll acts) x = some ty) : act.WritesTyped (st.applyAll acts) := by
+  obtain ⟨w', f, _⟩ := last_formed hl w hf
+  have formed := (formed_append hf).1
+  obtain ⟨own, along⟩ := place_reaches hl h w formed rooted (.refl _) (rooted.along hl w formed (place_rootless h)) typed
+  unfold PlaceAt.writing at writes
+  split at writes
+  · next ref hr =>
+    cases writes
+    intro ty there
+    obtain ⟨t, ht, hu⟩ := Option.bind_eq_some_iff.1 there
+    refine value ty (along ref t ty hr ht (fun ty' has => ?_) hu)
+    obtain ⟨_, ts, ty'', node, ne, runs⟩ := has
+    simp only [Act.formedIn, Bool.and_eq_true] at f
+    have targets : (st.applyAll acts).targetsOf (st.applyAll acts).nodes.length ref = ts :=
+      ReadKey.targetsOf_node w'.wellFormed (node?_mem node).1
+    obtain ⟨t0, ts', rfl⟩ := List.exists_cons_of_ne_nil ne
+    have all := List.all_eq_true.1 f.1.1.1.2 t0 (by rw [targets]; exact List.mem_cons_self)
+    rw [Bool.and_eq_true] at all
+    have starts := all.2
+    rw [runs t0 List.mem_cons_self] at starts
+    simpa using starts
+  · obtain ⟨r, hr, eq⟩ := Option.map_eq_some_iff.1 writes
+    subst eq
+    intro ty there
+    obtain ⟨version, t, hv, ht, hp⟩ := versionType_spec there
+    exact value ty (own r t ty hr (rootTyOf_some hv ht) hp)
 
 /-- The act that reads the place `placeActs` finds gives a value of the type
 the source gives the place. -/
