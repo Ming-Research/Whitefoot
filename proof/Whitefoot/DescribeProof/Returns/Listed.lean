@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Formed.Order
 import Whitefoot.CallProof.Covers
 import Whitefoot.DescribeProof.Returns.Arrival
 import Whitefoot.DescribeProof.Returns.CallerRoots
@@ -94,6 +95,68 @@ theorem listed_entry {st : State σ} {info : CallInfo σ} {v : SValuation} {befo
   obtain ⟨p, hp, covers⟩ := listed_place hit res root sel mode contents places goes offsets fits held vs above
   exact ⟨(t.root, p), listed p hp, covers⟩
 
+private theorem path_keys {values : List (String × String)} {canon : String → String} {p q : SPath}
+    (ok : p.mapM (fun s => match s with
+      | .index n => ((values.lookup n).map canon).map SStep.index
+      | s => some s) = some q) :
+    ∀ n ∈ p.subscripts, ∃ x, values.lookup n = some x := by
+  intro n hn
+  obtain ⟨s, hs, eq⟩ := List.mem_filterMap.mp hn
+  cases s with
+  | index y =>
+    obtain rfl : y = n := Option.some.inj eq
+    obtain ⟨_, found⟩ := Formed.mapM_some _ p q ok _ hs
+    obtain ⟨_, mapped, _⟩ := Option.map_eq_some_iff.mp found
+    obtain ⟨x, lookup, _⟩ := Option.map_eq_some_iff.mp mapped
+    exact ⟨x, lookup⟩
+  | _ => cases eq
+
+/-- Substitution cannot succeed by leaving a missing position unchanged. -/
+private theorem position_key {info : CallInfo σ} {canon : String → String} {name r : String}
+    {row actual : RowRegion} (ok : info.actualWrite canon (name, row) = some (r, actual)) :
+    ∀ n ∈ row.positions, ∃ x, info.values.lookup n = some x := by
+  obtain ⟨path, part, suffix⟩ := row
+  unfold CallInfo.actualWrite at ok
+  obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.mp ok
+  obtain ⟨p, hp, rest⟩ := Option.bind_eq_some_iff.mp rest
+  obtain ⟨q, hq, rest⟩ := Option.bind_eq_some_iff.mp rest
+  intro n hn
+  rw [RowRegion.positions, List.mem_append, List.mem_append] at hn
+  rcases hn with (front | middle) | back
+  · exact path_keys (values := info.values) (canon := canon) (p := path) hp n front
+  · cases part with
+    | interval a b =>
+      cases ha : info.values.lookup a <;> cases hb : info.values.lookup b <;> simp [ha, hb] at rest
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at middle
+      rcases middle with rfl | rfl
+      · exact ⟨_, ha⟩
+      · exact ⟨_, hb⟩
+    | page a | segment a =>
+      cases ha : info.values.lookup a <;> simp [ha] at rest
+      obtain rfl : n = a := List.mem_singleton.mp middle
+      exact ⟨_, ha⟩
+    | _ => cases middle
+  · exact path_keys (values := info.values) (canon := canon) (p := suffix) hq n back
+
+private theorem position_local {st : State σ} {info : CallInfo σ} {v : SValuation}
+    {params : List (RootEntry σ.toRelSetting)} {sig : EntrySig σ} {name : String} {row : RowRegion}
+    (formed : info.formedIn st = true) (args : ReturnArgs σ st info v params)
+    (valid : sig.formed = true) (same : info.sig.params = sig.params)
+    (written : (name, row) ∈ σ.rowWrites info.callee) (n : String) (hn : n ∈ row.positions) :
+    σ.constant n = none := by
+  obtain ⟨_, _, actual, _⟩ := (Extend.callFormed_of formed).writes _ written
+  obtain ⟨_, lookup⟩ := position_key actual n hn
+  obtain ⟨a, ha, eq⟩ := named_argument (name := n) formed args
+    (List.mem_append_left _ (List.mem_map.mpr ⟨_, mem_of_lookup _ lookup, rfl⟩))
+  have mem : (a.name, a.ty) ∈ info.ctx.params := by
+    rw [← args.1]
+    exact List.mem_map.mpr ⟨a, ha, rfl⟩
+  have param : (a.name, a.ty, (σ.referent a.ty).isSome) ∈ sig.params := by
+    rw [← same]
+    exact List.mem_map.mpr ⟨_, mem, rfl⟩
+  rw [← eq]
+  exact Option.isNone_iff_eq_none.mp ((params_apart valid).2.2 _ param).1
+
 /-- A position read as an integer from the entry arguments must come
 from a value argument. Its caller name is the one substitution uses. -/
 theorem position_value {st : State σ} {info : CallInfo σ} {v : SValuation}
@@ -133,7 +196,7 @@ theorem listed_parameter {K : Type} [TypeSys T] [ContractReads K]
     (fn : sig.fn = info.callee) (mem : e ∈ own.row) (kind : e.cat = .writes)
     (known : (r, formalReads σ sig e.root) ∈ (entryRoots σ sig).known)
     (positions : EntryPositionsRead σ own o val sig params s)
-    (localNames : ∀ row ∈ (formalReads σ sig e.root).writes, ∀ n ∈ row.positions, σ.constant n = none)
+    (valid : sig.formed = true) (same : info.sig.params = sig.params)
     (listed : ParameterListed σ o.tc own o (formalReads σ sig e.root) ty u)
     (hit : o.CoversDuring val s act targets true ⟨.refParam e.root, e.steps⟩ z)
     (res : o.resolve ⟨.refParam e.root, e.steps⟩ = some (.path ⟨.refParam e.root, ts⟩))
@@ -168,7 +231,7 @@ theorem listed_parameter {K : Type} [TypeSys T] [ContractReads K]
     exact ⟨sel, mode, contents, counted⟩
   · intro n hn
     obtain ⟨k, read⟩ := nat n hn
-    exact (position_value args (localNames row hr n hn) read).trans read.symm
+    exact (position_value args (position_local formed args valid same written n hn) read).trans read.symm
 
 open CallProof
 
@@ -190,8 +253,7 @@ theorem listed_at {K P C : Type} [TypeSys T] [ContractReads K] [Code C P]
     (one : ∀ w ∈ callWrites σ info st.canon, ∃ t qs, StateProof.CallWrites.chosenTargets st v w = [t] ∧
       rowPlaces σ st v a1.store w.1 t w.2 = some qs)
     (name : sig.fn = info.callee)
-    (localNames : ∀ e ∈ f.boundary.row, e.cat = .writes →
-      ∀ row ∈ (formalReads σ sig e.root).writes, ∀ n ∈ row.positions, σ.constant n = none)
+    (valid : sig.formed = true) (sameParams : info.sig.params = sig.params)
     (matched : ∀ q, j < q → q ≤ last → ∀ s y fr n,
       RunningFrame c env (ms q) s y fr → fr.act = k.act → AtNode prog r fr.point fn n f b →
       let o := r.states fn n
@@ -230,6 +292,6 @@ theorem listed_at {K P C : Type} [TypeSys T] [ContractReads K] [Code C P]
   obtain ⟨⟨_, known⟩, ⟨_, _, listed, param⟩, fits, held, vs⟩ :=
     each e mem (write rfl) ts offset path d hit above kept mutableRoot x root
   exact listed_parameter body well formed args one name mem (write rfl) known positions
-    (localNames e mem (write rfl)) listed hit path.whole root param fits held vs above
+    valid sameParams listed hit path.whole root param fits held vs above
 
 end Kernel.DescribeProof.Returns

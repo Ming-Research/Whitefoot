@@ -60,10 +60,10 @@ theorem entry_write {T K : Type} [TypeSys T] [ContractReads K]
   subst ref
   exact ⟨row, hr, written, r, region, lookup, actual, List.mem_filterMap.mpr ⟨_, hr, actual⟩⟩
 
-/-- No key in the reference arguments is left over after pairing the
+/-- No key in the arguments is left over after pairing the
 parameters with the actuals. Each parameter has a distinct key. -/
-private theorem named_argument (formed : info.formedIn st = true) (args : ReturnArgs σ st info v params)
-    {name r : String} (ref : info.refs.lookup name = some r) :
+theorem named_argument (formed : info.formedIn st = true) (args : ReturnArgs σ st info v params)
+    {name : String} (key : name ∈ info.values.map (·.1) ++ info.refs.map (·.1)) :
     ∃ e ∈ params, e.name = name := by
   have h := CallReads.formed_of formed
   have names : params.map (·.name) = info.contract.params := by
@@ -73,8 +73,7 @@ private theorem named_argument (formed : info.formedIn st = true) (args : Return
   have size : (info.values.map (·.1) ++ info.refs.map (·.1)).length ≤ (params.map (·.name)).length :=
     Nat.le_of_eq (h.count.trans (congrArg List.length names.symm))
   suffices name ∈ params.map (·.name) from List.mem_map.mp this
-  refine CallReads.nodup_full _ _ (List.nodup_cons.mp args.2.1).2 ?_ size name
-    (List.mem_append_right _ (List.mem_map.mpr ⟨_, mem_of_lookup _ ref, rfl⟩))
+  refine CallReads.nodup_full _ _ (List.nodup_cons.mp args.2.1).2 ?_ size name key
   intro y hy
   obtain ⟨e, he, rfl⟩ := List.mem_map.mp hy
   rcases (args.2.2 e he).2 with ⟨_, _, lookup, _⟩ | ⟨_, _, lookup, _⟩
@@ -85,7 +84,8 @@ private theorem reference_entry (formed : info.formedIn st = true) (args : Retur
     {name r : String} (ref : info.refs.lookup name = some r) :
     ∃ e ∈ params, e.name = name ∧ ∃ ty, σ.referent e.ty = some ty ∧ st.tyOf (st.canon r) = some e.ty ∧
       contentIn (evalAll σ v st) (st.canon r) = some e.held := by
-  obtain ⟨e, he, name⟩ := named_argument formed args ref
+  obtain ⟨e, he, name⟩ := named_argument (name := name) formed args
+    (List.mem_append_right _ (List.mem_map.mpr ⟨_, mem_of_lookup _ ref, rfl⟩))
   rw [← name] at ref
   refine ⟨e, he, name, ?_⟩
   rcases (args.2.2 e he).2 with ⟨_, _, val, _⟩ | ⟨r', ty, other, held, tp, refers, _⟩
