@@ -82,8 +82,7 @@ private def slotZero (value : Option Held) : Option Owned := do
   arr.at? [Layout.slots, 0]
 
 private def seen (src : Source) (sym : SrcCode secondCaseStateSetting) (k : FactsCarry) : Option Seen := do
-  let [s] := k.prev.strands | none
-  let f :: _ := s.frames | none
+  let [(s, f)] := readyOf k.prev | none
   let (place, root) ← match f.point.fn, f.point.pos, f.point.phase with
     | "fill", [0], 0 => some ("entry", referentName "values")
     | "fill", [0], 2 => some ("header", referentName "values")
@@ -91,7 +90,7 @@ private def seen (src : Source) (sym : SrcCode secondCaseStateSetting) (k : Fact
     | "main", [3], 0 => some ("return", binderName "values" [0])
     | _, _, _ => none
   let st ← stateAt sym secondCaseDerives (SPt.of f.point)
-  let a := arrivalRead secondCaseStateSetting ValidityDigest.ofTrace referentBinding (some k.records) s.id f k.prev
+  let a := arrivalRead secondCaseStateSetting ValidityDigest.ofTrace referentBinding (some k.records) s f k.prev
   let memo := evalAll secondCaseStateSetting (witnessValuation src a f.act f.point (← k.wits.lookup f.act)) st
   let value := contentIn memo (← st.rootVer root)
   guard (sameHeld value (a.store.get? (← a.place root)))
@@ -111,13 +110,6 @@ private def composed (base : Nat) (kept : Bool) : Option (List Seen) := do
     (after, xs ++ (seen src sym after).toList)) (start, [])
   guard (last.problems.isEmpty && last.prev.ended == some (.owned (exitStatusValue 0)))
   return found
-
-private def shown (x : Option (List Seen)) : Option (List (String × List Nat × List Nat)) :=
-  let digits := fun (o : Owned) => (List.range 12).filter fun n => o == u64V n
-  x.map (·.map fun y => (y.place, digits y.now, digits y.measured))
-#eval shown (composed 3 true)
-#eval shown (composed 4 true)
-#eval shown (composed 3 false)
 
 -- In `fill` the measured array stays the one at entry while the loop and the
 -- taken arm change slot zero. After the return, main measures the new version.
