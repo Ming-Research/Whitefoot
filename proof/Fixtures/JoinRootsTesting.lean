@@ -8,7 +8,7 @@ import Fixtures.EmptyBlocks
 has, an input the basis leaves out among them [STATE-4], and that the state on
 entering a counted loop has its binder's root. A program refused by either is
 one no theorem speaks of, and no proof would show it. The cases exercise
-the draft's rules: every way to a join agrees on what is live [LIV-1], a body
+the specification's rules. Every way to a join agrees on what is live [LIV-1], a body
 that consumes an outer binding makes it again [OWN-11], a counted binder is made
 before the header [GRAM-13], and a block's own bindings end with it.
 
