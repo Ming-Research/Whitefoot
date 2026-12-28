@@ -299,7 +299,7 @@ capture and then the path selected by the row. The last slot may be
 empty, including when it is the next slot of a window. -/
 private theorem takes_through {w a : Owned} {r tail : Path} (part : w.at? r = some a)
     (above : ∀ y : Path, y <+: r → y ≠ r → (shapeAt (some w) y).join.isSome = true)
-    (below : Takes a a tail) : Takes w w (r ++ tail) := by
+    (below : StateProof.CallWrites.Takes a a tail) : StateProof.CallWrites.Takes w w (r ++ tail) := by
   constructor
   · intro y hy ne
     refine ⟨rfl, ?_⟩
@@ -332,7 +332,7 @@ theorem WriteParts.plain {a : ArrivalAt σ} {t : RefTarget} {ty : σ.Ty}
     (within : (st.writeSource (st.locationsOf t) t.root x.1).locs ≠ [] → heldWithin σ st v t x.1 = true)
     (above : ∀ p w r, v.place t.root = some p → ownedAt a.store p = some w → q = ⟨p.root, p.path ++ r⟩ →
       ∀ y : Path, y <+: r → y ≠ r → (shapeAt (some w) y).join.isSome = true)
-    (below : ∀ z ∈ ps, ∃ tail, z = ⟨q.root, q.path ++ tail⟩ ∧ Takes actual actual tail) :
+    (below : ∀ z ∈ ps, ∃ tail, z = ⟨q.root, q.path ++ tail⟩ ∧ StateProof.CallWrites.Takes actual actual tail) :
     WriteParts st v a.store x t (.ref q ks) ty actual := by
   obtain ⟨p, ver, baseTy, hp, root, _, _, src⟩ := sourceAt_of_targetAt
     (v' := v) (memo := evalAll σ v st) (tyOf := st.tyOf) target
@@ -388,7 +388,7 @@ def ResolveParts (st : State σ) (v : SValuation) (s : Store) (x : String × Row
       ∀ y : Path, y <+: r → y ≠ r → (shapeAt (some w) y).join.isSome = true) ∧
     ((st.writeSource (st.locationsOf t) t.root x.1).locs ≠ [] → heldWithin σ st v t x.1 = true) ∧
     ∃ ps, x.2.places σ idx ty (.ref q ks) (some actual) = some ps ∧
-      ∀ z ∈ ps, ∃ tail, z = ⟨q.root, q.path ++ tail⟩ ∧ Takes actual actual tail
+      ∀ z ∈ ps, ∃ tail, z = ⟨q.root, q.path ++ tail⟩ ∧ StateProof.CallWrites.Takes actual actual tail
   | _, _, _ => WriteParts st v s x t h ty actual
 
 theorem ResolveParts.written {a : ArrivalAt σ} {t : RefTarget} {ty : σ.Ty} {h : Held} {actual : Owned}
