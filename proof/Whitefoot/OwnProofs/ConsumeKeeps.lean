@@ -1834,7 +1834,7 @@ theorem rootUnheld_first {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {st 
     {f : Frame P} {callers : List (Frame P)} {a : ActId} {x : String}
     (hO : ExitStackOrigins) (hreach : R.Reached m) (hend : m.ended = none)
     (hst : m.strand? s = some st) (howes : st.pending ≠ []) (hfr : st.frames = f :: callers)
-    (hid : a.1 = s) (hcallers : ∀ g ∈ callers, g.act.2 < a.2)
+    (hid : R.order.home a.1 = s) (hcallers : ∀ g ∈ callers, R.order.rank g.act < R.order.rank a)
     (hfirst : FrameUnread R m (.binding a x) f) (hdests : ∀ q ∈ f.dests, q.root ≠ .binding a x) :
     RootUnheld R m s (.binding a x) := by
   have hmem : st ∈ m.strands := List.mem_of_find?_eq_some hst
@@ -1843,7 +1843,7 @@ theorem rootUnheld_first {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {st 
     rw [hts] at hst'
     exact Option.some.inj (hst'.symm.trans hst)
   have apart : ∀ t st', m.strand? t = some st' → ∀ g ∈ (if t = s then st'.frames.drop 1 else st'.frames),
-      ¬ ExitFacts.accessible g.act (.binding a x) ∧ ∀ n, Root.binding g.act n ≠ .binding a x := by
+      ¬ ExitFacts.accessible R.order g.act (.binding a x) ∧ ∀ n, Root.binding g.act n ≠ .binding a x := by
     intro t st' hst' g hg
     by_cases hts : t = s
     · rw [ite_eq_left hts, hsame t st' hst' hts, hfr] at hg
@@ -1865,7 +1865,7 @@ theorem rootUnheld_first {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {st 
         exact hts (hid'.symm.trans (hgid.symm.trans (h1.symm.trans hid)))
       · intro n h
         have := (Root.binding.inj h).1
-        exact hts (hid'.symm.trans (hgid.symm.trans ((congrArg (fun a : ActId => R.order.home a.1) this).trans hfid)))
+        exact hts (hid'.symm.trans (hgid.symm.trans ((congrArg (fun a : ActId => R.order.home a.1) this).trans hid)))
   have hmemIf : ∀ (t : StrandId) (st' : Strand P) (g : Frame P),
       g ∈ (if t = s then st'.frames.drop 1 else st'.frames) → g ∈ st'.frames := by
     intro t st' g hg
@@ -1930,7 +1930,7 @@ theorem rootUnheld_binding {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {s
     ((ExitHistory.frame_ids hreach hend hmem f hf).trans (strand?_id hst))
     (fun g hg => ((List.pairwise_cons.mp horder).1 g hg).2)
     (frameUnread_running_binding hne1 hat ((hO C P Ty R m s st hreach hend hst).2.2 f hf))
-    fun q hq hqd => (StackOrder.destsBelow hreach hmem f hf q hq).2 x hqd
+    fun q hq hqd => Nat.lt_irrefl _ ((StackOrder.destsBelow hreach hmem f hf q hq).2 f.act x hqd)
 
 /-- No frame reads a binding of an activation a self-tail transfer replaced:
 the strand's first frame, which replaced it, selects only what lies below it
@@ -1939,7 +1939,7 @@ theorem rootUnheld_replaced {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {
     {p : Place} {a : ActId} {x : String}
     (hO : ExitStackOrigins) (hreach : R.Reached m) (hend : m.ended = none)
     (hst : m.strand? s = some st) (howes : st.pending ≠ []) (hrep : ExitFacts.replaced R.order st.frames a)
-    (hid : a.1 = s) (howed : Pending.drop a ∈ st.pending) (hx : p.root = .binding a x) :
+    (hid : R.order.home a.1 = s) (howed : Pending.drop a ∈ st.pending) (hx : p.root = .binding a x) :
     RootUnheld R m s p.root := by
   rw [hx]
   have hne := hrep.ne

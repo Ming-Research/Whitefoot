@@ -265,10 +265,6 @@ theorem begun_outside (reach : R.ReachedWith K m) (after : R.ReachedWith K n)
         cases targets
       · rw [← support]
         exact outside _ mem ts targets
-    · refine absurd ⟨?_, ?_⟩ new
-      · rw [eq]
-        exact StackOrder.counted reach mem here
-      · rw [eq, ← StackOrder.frameOrigin reach mem g here]
-        exact (FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)).frames y mem g here
+    · exact (new (eq.symm ▸ reach.2.2.1.allocated mem here)).elim
 
 end Kernel.BegunFrames

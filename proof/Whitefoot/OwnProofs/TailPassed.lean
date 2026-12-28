@@ -260,7 +260,7 @@ theorem RowDone.heldPlaced (d : RowDone C P Ty) (selected : RowBoundarySelected)
       (RowOperands.rootTy_agree d.toRowContext agree.symm) (agree _ fun y _ => outside_root out y).symm)
     (fun H hH => by rw [none_] at hH; cases hH) mem valid lookup
   obtain ⟨_, path, _⟩ := cut.2.2
-  have bound := path.boundAt (FrameStep.inv_reaches d.running.1 (FrameStep.inv_start d.R.code)).bound
+  have bound := path.boundAt (d.running.1.1.inv).bound
   refine ⟨w.held, x, t, sel.root, picked, decl, fun out => ?_⟩
   by_cases typed : RowEdit.selectionTyped d.R.tc before (d.R.rootTy d.st.frames before) t x = true
   · refine Or.inl (SelectionAt.of_fit bound typed ?_)
@@ -370,7 +370,7 @@ theorem RowDone.tailValues (d : RowDone C P Ty) (selected : RowBoundarySelected)
       have here := path.storeBefore (point := d.f.point)
       rw [count] at here
       exact Option.some.inj (here.symm.trans atNow)
-    have bounded := FrameStep.inv_reaches d.running.1 (FrameStep.inv_start d.R.code)
+    have bounded := d.running.1.1.inv
     have bound := path.boundAt bounded.bound
     obtain ⟨_, whole, _⟩ := d.finalBoundary.2.2
     have boundEnd := whole.boundAt bounded.bound

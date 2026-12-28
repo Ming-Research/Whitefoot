@@ -78,7 +78,7 @@ theorem across_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : s
           ∃ x ∈ a.holders, x.invalid = none ∧ x.name = y.name) →
         HolderShared R.tc (R.val m f) u (R.rootTy st.frames u) b f.act G y) ∧
       entryKeysApart u b f.act ∧ (∀ g ∈ callers, Keeps R (R.val m g) u st.frames g) ∧
-      ∀ g ∈ callers, ∀ r, Named R u g r → ExitFacts.accessible g.act r := by
+      ∀ g ∈ callers, ∀ r, Named R u g r → ExitFacts.accessible R.order g.act r := by
   have reach := hfrom.1
   have live := live_of hfrom
   have hs := hfrom.2.2.1
@@ -86,9 +86,6 @@ theorem across_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : s
   have run := running_of hfrom hp hm hfr
   have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' (at'.unbegun other)
   let d : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at'
-  have ids : ∀ g ∈ st.frames, g.act.1 = s :=
-    fun g hg => (ExitHistory.frame_ids reach live (List.mem_of_find?_eq_some hs) g hg).trans
-      (ExitOthers.strand_id hs)
   have top : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
   have sub : ∀ g ∈ callers, g ∈ st.frames := fun g hg => by rw [hfr]; exact List.mem_cons_of_mem _ hg
   have reads : ∀ g ∈ st.frames, ∀ r, ExitFacts.accessible R.order g.act r → ExitFacts.accessible R.order f.act r := by

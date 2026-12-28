@@ -227,11 +227,11 @@ theorem frameAgreesAt_roots {R : SeqRun C P Ty} {m m' : Machine P} {frames : Lis
     (h : SameOn Z m.store m'.store) (nd : (m.store.roots.map (·.1)).Nodup)
     (nd' : (m'.store.roots.map (·.1)).Nodup) (hf : WalkFacts Z m.store)
     (hact : ∀ n, Z (.binding g.act n)) (hrt : R.rootTy frames m'.store = R.rootTy frames m.store)
-    (hz : ∀ r, ExitFacts.accessible g.act r → ExitFacts.stateHeld holding r → Z r)
+    (hz : ∀ r, ExitFacts.accessible R.order g.act r → ExitFacts.stateHeld holding r → Z r)
     (hrange : rangesWellFormed m'.store = rangesWellFormed m.store)
     (origins : ExitFacts.atFrame R g fun b a =>
-      ExitFacts.parameterRoots m.store g.act b ∧
-        ExitFacts.records m.store m.trace g.act a (ExitFacts.accessible g.act))
+      ExitFacts.parameterRoots R.order m.store g.act b ∧
+        ExitFacts.records m.store m.trace g.act a (ExitFacts.accessible R.order g.act))
     (hstates : ExitFacts.atFrame R g (ExitFacts.frameStatesHeld m.store holding g.act))
     (hnew : ∃ new0 new1 : List Event, m'.trace = (m.trace ++ new0.toArray) ++ new1.toArray ∧
       (∀ e ∈ new0, EvApart Z e) ∧ ∀ e ∈ new1, EvApart Z e)

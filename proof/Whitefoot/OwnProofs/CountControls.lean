@@ -854,7 +854,7 @@ theorem tail {entry : P} {args : List (String × Held)} {rs : List (Place × (Ow
   have good := T.arguments (args := args) (entry := entry) (a := (f.origin, (M1.counts f.origin).acts))
     (.inr (.inr ⟨_, rfl⟩)) (fun mem => fresh (by rw [T.row.hM1, T.kept.acts]; exact mem)) (fun eq => by
       -- the origin has run an activation, so the new one is not the first there
-      have some_ := (FrameStep.inv_reaches T.reach.2.2.1 (FrameStep.inv_start R.code)).first f.origin
+      have some_ := T.reach.2.2.1.inv.first f.origin
       rw [← T.row.hM1c] at some_
       exact Nat.ne_of_gt some_ (Prod.mk.inj eq).2) (fun y hy g hg act => by
       rw [strands] at hy

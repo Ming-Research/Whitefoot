@@ -1012,7 +1012,7 @@ private theorem owned_args {c : Ctx Ty} {val : Valuation} {store : Store} {act :
 different activation the same rank. A binding strictly below the bound is
 still accessible there, while the activation being replaced is not. -/
 private theorem below_level (ord : ActOrder) (act : ActId) :
-    ∃ (cut : ActOrder) a, (∀ r, Below ord act r → Before cut a r) ∧
+    ∃ (cut : ActOrder) (a : ActId), (∀ r, Below ord act r → Before cut a r) ∧
       ∀ r, Before cut a r → ∀ x, r ≠ .binding act x := by
   let a : ActId := (act.1, act.2 + 1)
   have ne : act ≠ a := fun eq => Nat.ne_of_lt (Nat.lt_succ_self act.2) (congrArg Prod.snd eq)
@@ -2468,7 +2468,7 @@ private theorem strandStep {low : Nat} {m u : Machine P} {sid : StrandId} {e : L
           have fresh : ∀ z v, (Root.binding (f.origin, (m.counts f.origin).acts) z, v) ∉ t.roots := by
             intro z v mem
             have now : FrameStep.Inv (m.afterRow st.id t evs) := ((FrameStep.Rel.refl (s := st.id)
-              (FrameStep.inv_reaches h.2.2.1 (FrameStep.inv_start R.code))).row (y := st.id) res).now
+              h.2.2.1.inv).row (y := st.id) res).now
             have live : (t.root? (.binding (f.origin, (m.counts f.origin).acts) z)).isSome = true := by
               unfold Store.root?
               rw [Option.isSome_map, List.find?_isSome]
@@ -2553,7 +2553,7 @@ private theorem shift_inv {low : Nat} {m m' : Machine P} {s : StrandId} (real : 
         exact (sh.fresh (here.allocated hx (f := g) (by rw [frames]; exact List.mem_cons_self)) act).elim
     · rw [store]
       exact inv.1.drop _
-  · refine ⟨?_, ?_, ?_, stk.result, fun _ _ _ mem => by cases mem,
+  · refine ⟨?_, ?_, ?_, stk.result, (fun _ _ _ mem => by cases mem),
       ⟨Nat.le_trans stk.floor.1 (grow _), ?_⟩⟩
     · refine ⟨?_, dests, below, rest⟩
       exact (sh.home (owned.2.trans hid)).trans (owned.1.trans hid).symm
@@ -2739,7 +2739,7 @@ theorem passedOutsideAt {m : Machine P} {K : Machine P → Prop} (h : R.ReachedW
 independently of the body, also while another strand is running. -/
 theorem parameterRoots {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) (act : ActId) (b : Body Ty) :
     ExitFacts.parameterRoots R.order m.store act b := by
-  intro i x t _ name hn v ts hv ht
+  intro x t _ v ts hv ht
   obtain ⟨a, y, eq, lim⟩ := (reached h).1 _ _ (ov_root?_mem hv) ts ht
   obtain ⟨ea, ey⟩ := Root.binding.inj eq
   subst a y

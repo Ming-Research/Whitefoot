@@ -42,9 +42,9 @@ def DueHead [DecidableEq Ty] (R : SeqRun C P Ty) (s : StrandId) (fs : List (Fram
   | .release p _ =>
     (∃ (k : ObjKind) (o : ObjId), p = ⟨k.root o, []⟩) ∨
     (∃ f callers, fs = f :: callers ∧ DueBinding R f p tail) ∨
-    (∃ a : ActId, fs = [] ∧ a.1 = s ∧ p = discardedResultPlace a ∧ tail = [.drop a]) ∨
+    (∃ a : ActId, fs = [] ∧ R.order.home a.1 = s ∧ p = discardedResultPlace a ∧ tail = [.drop a]) ∨
     replacedRelease R fs s p tail
-  | .drop a => (fs = [] ∨ replaced fs a) ∧ a.1 = s ∧ tail = []
+  | .drop a => (fs = [] ∨ replaced R.order fs a) ∧ R.order.home a.1 = s ∧ tail = []
 
 def Due [DecidableEq Ty] (R : SeqRun C P Ty) (s : StrandId) (fs : List (Frame P))
     (ps : List Pending) : Prop :=

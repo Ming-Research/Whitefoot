@@ -892,7 +892,7 @@ private theorem step_at (h : R.Reached m) (hb : AtTransfer R w m b) (old : Withi
               rw [eq, hMc] at lt
               exact Nat.lt_irrefl _ lt
             · rw [hMc]
-              exact (FrameStep.inv_reaches h.2.2.1 (FrameStep.inv_start R.code)).first _
+              exact h.2.2.1.inv.first _
           obtain ⟨kept, there⟩ := control (w := w) (b := b) (chosen := chosen) (sid := sid) (st := st)
             (m := M) (x := { st with frames := f :: callers, steps := st.steps + 1 })
             (by rw [hMt]; exact post) (by rw [hMs]; exact loc) (by

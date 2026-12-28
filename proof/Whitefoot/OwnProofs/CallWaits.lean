@@ -2488,7 +2488,7 @@ theorem CheckedCall.valuesAtCall {G : TargetMap} {fresh : ActId}
   intro i name p t v actual param typed arg
   obtain ⟨formed, path, lengths⟩ := h.argumentBefore (d := d) last callee body cut actual param typed arg
   obtain ⟨_, before_, _⟩ := cut.2.2
-  have bound := before_.boundAt (FrameStep.inv_reaches d.running.1 (FrameStep.inv_start d.R.code)).bound
+  have bound := before_.boundAt (d.running.1.1.inv).bound
   have ref := h.reference facts.cells roots
     (RowDone.constantsBefore (d := d) cut (List.mem_of_getElem? d.body)) actual actual typed arg path
     (LengthsPlaced.of_held (d := d) bound lengths)
