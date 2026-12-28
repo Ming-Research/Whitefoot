@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.WordPlaces
 import Whitefoot.ChapterSettingProof.Windows
 import Whitefoot.ChapterSettingProof.Parts
 import Whitefoot.DescribeProof.WaysKept.Bridge
@@ -253,7 +254,9 @@ theorem stepsCover (L : I.Lawful) (plain : StructsPlain I) : StepsCover I.chapte
     show (if t.isRun then [] else [Layout.slots]) = [] ∨ (if t.isRun then [] else [Layout.slots]) = [Layout.slots]
     cases t.isRun <;> simp
   words t s z known word := by
-    obtain ⟨rfl, _⟩ := placeTy_spec known
+    obtain ⟨rfl, ok⟩ := placeTy_spec known
+    show (!(MT.owned s).isRun && wordPath I.cells s z) = true
+    rw [(partMode_some (ok s (.here s)).1).2, Bool.not_false, Bool.true_and]
     exact word
 
 /-- No other type of the setting has the type of a value in a place, where the map
@@ -284,6 +287,74 @@ theorem windowSteps (I : ChapterInput) : WindowSteps I.chapterSetting I.cells I.
         exact eq.symm
     · intro window l len
       exact Nat.lt_of_lt_of_le inside (window_len window measure len)
+
+/-! ## Descriptor words lie outside the paths of typed parts -/
+
+private theorem word_no_fields {t : Ty} {z : Path} (word : wordPath I.cells t z = true)
+    (parts : (rowOf I.inv t).parts.hasFields = true) :
+    I.cells.fields t = [] ∧ I.cells.variants t = [] := by
+  have empty := elem_none (I := I) parts
+  obtain ⟨_, ⟨i, _, ⟨⟨e, elem, _⟩, _⟩ | ⟨_, _, fields, variants, _⟩⟩ | ⟨_, _, _, elem, _⟩⟩ :=
+    wordPath_shape word
+  · rw [empty] at elem
+    cases elem
+  · exact ⟨fields, variants⟩
+  · rw [empty] at elem
+    cases elem
+
+private theorem word_slot {t : Ty} {z : Path} (word : wordPath I.cells t z = true)
+    (stored : (MT.owned t).isRun = false) (k : Nat) :
+    pathsApart (I.chapterSetting.toRelSetting.slotPath (.owned t) k) z = true := by
+  rw [slotPath_stored stored]
+  obtain ⟨_, ⟨i, rfl, ⟨_, lt⟩ | ⟨_, _, _, _, lt⟩⟩ | ⟨_, _, rfl, _⟩⟩ := wordPath_shape word
+  · exact pathsApart_ne (Nat.ne_of_gt lt) _ _
+  · exact pathsApart_ne (Nat.ne_of_gt (Nat.lt_of_lt_of_le lt (by decide))) _ _
+  · exact pathsApart_ne (by decide) _ _
+
+/-- A private run has no descriptor. In stored values a descriptor
+or measure is disjoint from every field, payload, slot and map entry. -/
+theorem word_separate {ty : MT} {a : Owned} {z : Path}
+    (word : (∃ m, I.chapterSetting.measurePath ty a m = some z) ∨ I.chapterSetting.word ty z = true) :
+    z ≠ [] ∧ ∀ tag p el, TypeStep I.chapterSetting tag ty p el → pathsApart p z = true := by
+  rcases word with ⟨m, measure⟩ | word
+  · have path : I.measurePath ty m = some z := measure
+    obtain ⟨i, rfl, _⟩ := measurePath_word path
+    have slots : ∀ k, pathsApart (I.chapterSetting.toRelSetting.slotPath ty k) [i] = true := by
+      intro k
+      have mem : [i] ∈ I.lookupPaths ty (.measure m) := List.mem_append_left _ (Option.mem_toList.2 path)
+      exact List.all_eq_true.1 (slot_apart (I := I) (ty := ty) (q := .measure m) k) _ mem
+    refine ⟨by simp, fun tag p el step => ?_⟩
+    cases step with
+    | slot k _ _ | entry k _ _ => exact slots k
+    | field f j _ field =>
+      cases ty with
+      | owned t =>
+        have fields := (field_spec (I := I) (t := t) (f := f) (i := j) (m := el) field).1
+        simp [measurePath, measureCell, fields_no_measure fields] at path
+      | _ => cases path
+    | payload vn f _ j _ _ payload _ _ =>
+      cases ty with
+      | owned t =>
+        obtain ⟨_, _, _, tagged, _⟩ := payload_spec (I := I) (t := t) (vn := vn) (f := f) (i := j) (m := el) payload
+        have fields : (rowOf I.inv t).parts.hasFields = true := by rw [(tagged_spec tagged).1]; rfl
+        simp [measurePath, measureCell, fields_no_measure fields] at path
+      | _ => cases path
+  · cases ty with
+    | owned t =>
+      change (!(MT.owned t).isRun && wordPath I.cells t z) = true at word
+      obtain ⟨stored, path⟩ := Bool.and_eq_true_iff.mp word
+      simp only [Bool.not_eq_true'] at stored
+      refine ⟨wordPath_ne path, fun tag p el step => ?_⟩
+      cases step with
+      | slot k _ _ | entry k _ _ => exact word_slot path stored k
+      | field f i _ field =>
+        obtain ⟨parts, _, _, found⟩ := field_spec (I := I) (t := t) (f := f) (i := i) (m := el) field
+        simp [(word_no_fields path parts).1] at found
+      | payload vn f _ i _ _ payload _ _ =>
+        obtain ⟨_, _, _, tagged, _, _, _, found⟩ := payload_spec (I := I) (t := t) (vn := vn) (f := f) (i := i) (m := el) payload
+        have fields : (rowOf I.inv t).parts.hasFields = true := by rw [(tagged_spec tagged).1]; rfl
+        simp [(word_no_fields path fields).2] at found
+    | _ => cases word
 
 end ChapterInput
 end Kernel

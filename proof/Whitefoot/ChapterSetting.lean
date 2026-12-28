@@ -541,7 +541,7 @@ def chapterSetting : StateSetting where
   entry := I.entry
   word ty p :=
     match ty with
-    | .owned t => wordPath I.cells t p
+    | .owned t => !(MT.owned t).isRun && wordPath I.cells t p
     | _ => false
   layoutSupport ty _ q := I.layoutWords ty q
   lookupReads ty k m :=
