@@ -343,6 +343,12 @@ def patchRow (f : Place → Held → Held) (g : Control Pt → Control Pt) : Row
   | .outside why => .outside why
   | .finish c => .finish (g c)
 
+/-- A self-tail transfer whose arguments bind what `f` gives for each name and
+the value bound to it; another control as it is. -/
+def tailBinds (f : String → Held → Held) : Control Pt → Control Pt
+  | .tail entry args rel => .tail entry (args.map fun (x, h) => (x, f x h)) rel
+  | c => c
+
 /-- The derivation gives the function's facts and those specific to this node.
 A bound on a reference may hold only at the node where it is used. -/
 def Lowered.pr (L : Lowered) (fn j : Nat) (q : Query T) : Bool :=
@@ -513,13 +519,6 @@ def bindingsOf (cb : Option (Body T)) (hs : List Held) : List (String × Held) :
     let ps := cb.params.zip hs
     ps.map (fun (p, h) => (p.1, h)) ++ (ps.filter (·.1.2.2 == .ref)).map fun (p, h) => (entryName p.1, h)
 
-/-- The bindings a self transfer writes the value `h` it moves into, for its
-parameter `p`: the parameter's, and a reference parameter's entry target. -/
-def paramBinds : Option (String × T × BindMode) → Held → List (String × Held)
-  | some (x, _, .ref), h => [(x, h), (entryName x, h)]
-  | some (x, _, _), h => [(x, h)]
-  | none, h => [("", h)]
-
 /-- The machine path of a static path of fields and payload fields. -/
 def stepsPath : List (StepR T) → Option Path
   | [] => some []
@@ -593,9 +592,7 @@ def evRow (c : Ctx T) (b : Body T) (act : ActId) (st : AState T) (k : Nat) (e : 
     leafRow b act l fun h =>
       let part := fun (i : Nat) => Held.owned (((ownedOf h).at? [i]).getD .unit)
       writesRow act ((bs.map fun (x, i) => (x, part i)) ++ cov.map fun i => (coverName k i, part i)) next
-  | .call _ args _ _ true =>
-    argsRow b act args fun hs =>
-      writesRow act ((List.range hs.length).zip hs |>.map fun (i, h) => (tempName "arg" i, h)) next
+  | .call _ _ _ _ true => .outside "a self-tail call without its scope exit"
   | .pop base x =>
     match b.placeTy cells base with
     | some t =>
@@ -645,12 +642,6 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
       match returned ss hs with
       | some vs => .finish (.ret vs)
       | none => .outside whyReturnRef
-  | .transfer f n =>
-    let params := ((L.prog[f]?).map (·.params)).getD []
-    let rec moves : List Nat → Row Pt
-      | [] => .finish (.goto (f, 0))
-      | i :: is => .consume (Place.binding act (tempName "arg" i)) fun h => writesRow act (paramBinds params[i]? h) (moves is)
-    moves (List.range n)
   | .share x s t =>
     leavesRow b act s.leaves fun hs =>
       .finish (.create .shared (releaseWalk cells t) (ownedOf (srcValue s hs)) (Place.binding act x) next)
@@ -692,12 +683,18 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
   | e => evRow c b act st k e (.finish (.goto next))
 
 /-- The events of a node in order from its event at index `k`, the last
-ending with its control. -/
+ending with its control. A self-tail call and the scope exit after it end in
+one transfer, which binds what the call passes in the next activation and
+carries the releases of the scopes left [FN-10]. -/
 def evsRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (node : Node T)
     (rel : List (Place × (Owned → List ObjId))) (ends : List String) : Nat → AState T → List (Ev T) → Row Pt
   | _, _, [] => .finish (.goto (fn, succAt node 0))
   | k, st, [e] => lastRow L c b fn act node st rel ends k e
-  | k, st, e :: es => evRow c b act st k e (evsRow L c b fn act node rel ends (k + 1) (evStep c st e).1 es)
+  | k, st, e :: e' :: es =>
+    match e, e', es with
+    | .call f args _ _ true, .scopeExit _, [] =>
+      argsRow b act args fun hs => .finish (.tail (f, 0) (bindingsOf L.prog[f]? hs) rel)
+    | _, _, _ => evRow c b act st k e (evsRow L c b fn act node rel ends (k + 1) (evStep c st e).1 (e' :: es))
 
 /-- The states on entry to the nodes of function `fn`, whose body is `b`:
 those `ins` lists for it, or the analysis's. -/
@@ -823,8 +820,8 @@ def readSyms (L : Lowered) (m : Machine Pt) (vals : Vals) (act : ActId) (fn j : 
 abbrev Finding := String × String
 
 /-- The owners `ReleasedExactlyOnce` says a step does not lose: each root a
-scope exit ends that holds a value owning an allocation or a handle is one it
-releases, and no binding of a returning activation holds such a value. -/
+scope exit ends, and each root of an activation a self-tail transfer replaces,
+that holds a value owning an allocation or a handle is one it releases, and no binding of a returning activation holds such a value. -/
 def lostOwners (act : ActId) (here : String) : RowResult Pt → List Finding
   | .ok store _ (.scopeExit ends rel _) =>
     (ends.map (Root.binding act)).filterMap fun r =>
@@ -832,6 +829,14 @@ def lostOwners (act : ActId) (here : String) : RowResult Pt → List Finding
       | some (.owned v) =>
         if v.releaseWork && !(rel.map (·.1)).contains (⟨r, []⟩ : Place) then
           some ("ReleasedExactlyOnce", s!"{here}: a scope exit ends an owner it does not release")
+        else none
+      | _ => none
+  | .ok store _ (.tail _ _ rel) =>
+    (store.activationRoots act).filterMap fun r =>
+      match store.root? r with
+      | some (.owned v) =>
+        if v.releaseWork && !(rel.map (·.1)).contains (⟨r, []⟩ : Place) then
+          some ("ReleasedExactlyOnce", s!"{here}: a self-tail transfer leaves an owner it does not release")
         else none
       | _ => none
   | .ok store _ (.ret _) =>
@@ -862,7 +867,7 @@ def resultWalked (cells : TypeCells T) (m : Machine Pt) (f : Frame Pt) (results 
 /-- The step premises of `ReleasedExactlyOnce` a step at a frame breaks: its
 row drops or makes a handle, or leaves a temporary its node releases of
 another shape than the release's type (`RowsKeepHandles`); or a walk its scope
-exit carries ends other handles than its type's derived walk, or than the
+exit or its self-tail transfer carries ends other handles than its type's derived walk, or than the
 handles the value holds, at the value the release meets, each release
 consuming its place before the next (`ExitsWalkTheirType`); or its return
 leaves a value with release work in a binding of a copied type
@@ -893,7 +898,7 @@ def premiseFindings (cells : TypeCells T) (env : Env) (L : Lowered) (vals : Vals
       | _ => true
     let walks : Bool :=
       match ctl with
-      | .scopeExit _ rel _ =>
+      | .scopeExit _ rel _ | .tail _ _ rel =>
         let tys := rels.filterMap fun (l, t) => (releasePlace f.act l).map fun _ => t
         rel.length == tys.length &&
           ((rel.zip tys).foldl (fun (acc : Bool × Store) x =>
@@ -929,8 +934,7 @@ analysis's state on entry to their node (`frameAgrees`, the roots' types read
 from the strand's frames `frames`): the running frame, but at the places
 `releasing` whose releases the strand owes, and each frame waiting on a call,
 but at the places `holes` the frames above it write on their return. Check
-each waiting frame's prepared arguments and the possible writes of `above`
-against its bindings, references and saved destinations (`waitsHeld`). -/
+the possible writes of `above` against its bindings, references and saved destinations (`waitsHeld`). -/
 def stackChecksWith (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine Pt) (frames : List (Frame Pt)) :
     List (Frame Pt) → List Place → List Place → Option (Frame Pt) → List Finding
   | [], _, _, _ => []
@@ -1015,9 +1019,8 @@ def entryHoldersKept (act : ActId) (input out : AState T) (evs : List RowEvent) 
 /-- The statements of block D's part 4 but `RowLastBinding` that fail after
 the row a frame `f` runs, from the store it leaves `store`, its records `evs`
 and its control `ctl`, against the analysis's states `input` and `out` on
-entry to and after the node: the fits of the live own-mode bindings, of the
-entry targets the row reaches and of the argument temporaries, the owners,
-the entries apart, the entries' types, the references well formed, and the
+entry to and after the node: the fits of the live own-mode bindings and of the
+entry targets the row reaches, the owners, the entries apart, the entries' types, the references well formed, and the
 holders on entry (`RowEntryHolder`). -/
 def rowEstablishedFindings (cells : TypeCells T) (L : Lowered) (st : Strand Pt) (f : Frame Pt) (b : Body T)
     (input out : AState T) (store : Store) (evs : List RowEvent) (ctl : Control Pt) : List Finding :=
@@ -1026,59 +1029,12 @@ def rowEstablishedFindings (cells : TypeCells T) (L : Lowered) (st : Strand Pt) 
   let named : List (String × Bool) :=
     [("RowLiveFit", liveFit cells store b f.act holes out),
      ("RowEntryTargetsFit", entryTargetsFit cells store b f.act holes),
-     ("RowTemporariesFit", temporariesFit cells store b f.act holes),
      ("RowOwnersLive", ownersLive store b f.act holes ctl.releasedPlaces out),
      ("RowEntriesApart", rowsApartHeld store b f.act),
      ("RowEntriesTyped", entriesTyped cells store rootTy b f.act),
      ("RowHeldWellFormed", heldWellFormed store f.act),
      ("RowEntryHolder", entryHoldersKept f.act input out evs)]
   named.filterMap fun (k, ok) => if ok then none else some (k, s!"function {f.point.1} node {f.point.2}")
-
-/-- Whether each self-tail call of the node frame `f` runs at machine `m`
-selects, for each reference parameter, what `RowTailSelections` states: no
-pending destination; a reference argument, with no referent step among its
-written steps and its holder valid before the call; and one selection, the
-temporary's in the store the row leaves `store`, a part of the parameter's
-type there or a descriptor word (`RowEdit.selectionPlaced`), that the argument
-resolves to at the event's boundary, freshly at its operand with the
-node's earlier bindings, and after the operands, where the temporary is
-written with the value it keeps. The analysis's state on entry is `input`. -/
-def tailSelectionsHold (cells : TypeCells T) (L : Lowered) (val : Valuation) (m : Machine Pt) (st : Strand Pt)
-    (f : Frame Pt) (b : Body T) (input : AState T) (store : Store) (ctl : Control Pt) : Bool :=
-  let c := ctxAt cells (L.pr f.point.1) b f.point.2
-  let evs := (b.nodes.getD f.point.2 {}).evs
-  let before := rowStoreBefore L m st f
-  let rt := stackRootTy L.prog { node := fun p => some p } st.frames
-  (List.range evs.length).all fun k =>
-    match evs[k]? with
-    | some (.call g args ws dests true) =>
-      let pre := evs.take k
-      let a := capturesThrough c val f.act before input pre
-      let offset := fun (xs : List (Arg T)) => a.accesses + (xs.flatMap fun
-        | .own l => leafAccesses (keyWidths val) c a.input l
-        | .ref p => resolveAccesses (keyWidths val) c a.input p).length
-      let stop := (capturesThrough c val f.act before input (pre ++ [.call g args ws dests true])).accesses
-      ctl.pendingDest.isEmpty &&
-      (List.range b.params.length).all fun i =>
-        match b.params[i]? with
-        | some (_, t, .ref) =>
-          let temp := Root.binding f.act (tempName "arg" i)
-          match args[i]?, store.root? temp, before a.accesses, before (offset (args.take i)),
-            before (offset args), before stop with
-          | some (.ref p), some v, some s, some now, some source, some prepared =>
-            (match v.sel? with
-             | some x =>
-               RowEdit.selectionPlaced cells store (rt store) t x &&
-                 (resolveFormation c val s f.act [] p).any v.selects &&
-                 (RowEdit.fresh c val m.store now (rt now) f.act a.refs p).any v.selects &&
-                 (resolveFormation c val source f.act [] p).any v.selects
-             | none => false) &&
-              !(writtenSteps c p).2.any (fun step => match step with | .deref => true | _ => false) &&
-              (holderOf c p).all (fun r => (a.input.holders.find? (·.name == r)).any (·.invalid.isNone)) &&
-              prepared.root? temp == some v
-          | _, _, _, _, _, _ => false
-        | _ => true
-    | _ => true
 
 /-- Whether a selected slot is counted wherever the binding requires it. -/
 def bindingSlotOk (cells : TypeCells T) (entry : Store) (b : Body T) (f : Frame Pt)
@@ -1242,8 +1198,7 @@ def boundaryFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Mach
 /-- The findings of the statements of block D's parts 4 to 6 on the row a
 frame `f` of strand `st` runs at machine `m`: the boundary clauses of part 4c
 (`boundaryFindings`), those of part 4 on what the row
-leaves (`rowEstablishedFindings`) and on a self-tail call's arguments
-(`tailSelectionsHold`), and those on its accesses, each read
+leaves (`rowEstablishedFindings`), and those on its accesses, each read
 from `execRow` of the row's prefixes (`rowAccesses`), for each reference
 variable valid at an event boundary of the row, its end included, over the
 accesses before that boundary (`RowAccess.SurvivesTo`),
@@ -1353,7 +1308,6 @@ def rowFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
         windowFindings s ++ (valid a).flatMap fun h => accessFindings h k ++ selectionFindings h s es
       boundaryFindings cells L vals m st f ++ formedFindingsOf here (rowFormedJudged cells L m st f) ++
       rowEstablishedFindings cells L st f b input out store evs ctl ++
-        (if tailSelectionsHold cells L val m st f b input store ctl then [] else [("RowTailSelections", here)]) ++
         final ++ ((atEnd ++ inside).filter fun x => !final.contains x).eraseDups
     | _, _, _ => []
 
@@ -1404,12 +1358,11 @@ name, `realizes`), that it meets the step premises of
 `ReleasedExactlyOnce` (`premiseFindings`), that the strand's frames agree with the
 analysis (`FramesAgree`, `stackChecks`), that after its row's events the
 frame agrees with the state after its node, but at the place its control
-writes later and the places it releases, where the node does not transfer
-(`RowEventsAgree`'s conclusion), and
+writes later and the places it releases (`RowEventsAgree`'s conclusion), and
 the conclusions of `ConsumedNotReused`, `ValidReferenceExists`,
 `StaticValidityIsRefValid`, `NoHoleObserved` and the owners
 `ReleasedExactlyOnce` says no step loses there; and, at a step that realizes
-its node, where the node does not transfer and the frame agrees on entry, the
+its node, where the frame agrees on entry, the
 statements of block D's parts 4 to 6 on the row, each by its name
 (`rowFindings`). -/
 def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt)
@@ -1447,11 +1400,9 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
           else s!"{here}: atomic sources"
         [("realizes", reason)]
       | _, _ => [("realizes", here)]
-    let transfers := ((b.nodes[j]?).map Node.transfers).getD false
     let afterRow : List Finding :=
       match res, (an.pass.outs[j]?).bind id with
       | .ok store evs ctl, some o =>
-        if transfers then [] else
         if frameAgrees cells (valOf vals f.act) store (m.afterRow st.id store evs).trace
             (stackRootTy L.prog { node := fun p => some p } st.frames store) b f.act ctl.pendingDest ctl.releasedPlaces o
             (ctl.waitingBinder (b.nodes.getD j {}))
@@ -1465,7 +1416,7 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
           f.act [] [] a
       | none => false
     let rows : List Finding :=
-      if (realized || !beginFindings.isEmpty) && !transfers && entryAgrees then rowFindings cells L vals m st f
+      if (realized || !beginFindings.isEmpty) && entryAgrees then rowFindings cells L vals m st f
       else []
     let joins : List Finding :=
       if joinsTakeUnboundStarts m f res then [] else [("JoinsTakeUnboundStarts", here)]

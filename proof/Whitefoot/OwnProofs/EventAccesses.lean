@@ -32,10 +32,8 @@ abbrev accs (d : RowPart C P Ty) (pre : List (Ev Ty)) (e : Ev Ty) : List (SAcces
 premises of the statement, and the row's cut at the boundary before `e`. -/
 structure Inside (d : RowPart C P Ty) (pre post : List (Ev Ty)) (e : Ev Ty) where
   headers : HeadersMatchTheirStatements d.R
-  transfers : transfersFollowTailCalls d.R.prog = true
   named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true
   states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true
-  ordinary : d.node.transfers = false
   split : d.node.evs = pre ++ e :: post
   row₁ : Row P
   s₁ : Store
@@ -67,10 +65,8 @@ def Inside.recut (I : Inside d pre post e) {row : Row P} {s : Store} {acc : List
     (path : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc) :
     Inside (d.cut path) pre post e where
   headers := I.headers
-  transfers := I.transfers
   named := I.named
   states := I.states
-  ordinary := I.ordinary
   split := I.split
   row₁ := I.row₁
   s₁ := I.s₁
@@ -102,7 +98,7 @@ theorem mem : e ∈ d.node.evs := by rw [I.split]; simp
 
 theorem count₁ : (RowEvent.accesses I.acc₁).length = (nodeAccesses d.widths d.context d.input pre).length := I.at_.2
 
-theorem inv : RowOwners.RInv d.context (d.after pre) := d.inv I.ordinary I.inside
+theorem inv : RowOwners.RInv d.context (d.after pre) := d.inv I.inside
 
 theorem good : Joins.Good (RowBinding.StateRoot d.b) (d.after pre) := by
   have h := RowBinding.state_good (d := I.S.row.toRowRun) (pre := pre) (List.prefix_refl _)
@@ -165,7 +161,7 @@ theorem since {left right : List (SAccess Ty)} {sa : SAccess Ty} (eq : accs d pr
 /-- What the judgment says of the event. -/
 theorem judged : EventJudged d.context (d.after pre) e :=
   EventJudged.of_node d.reached.1.1 d.reached.1.2.1 d.reached.1.2.2.1 d.reached.1.2.2.2.1
-    d.reached.1.2.2.2.2.2.2.2.2.1 I.named d.body d.atNode (Realized.ins_of_stateAt d.body d.state) I.ordinary I.split
+    d.reached.1.2.2.2.2.2.2.2.2.1 I.named d.body d.atNode (Realized.ins_of_stateAt d.body d.state) I.split
 
 end Inside
 
@@ -238,14 +234,14 @@ theorem resolved {sa : SAccess Ty} (mem : sa ∈ resolveAccesses d.widths d.cont
   have typed : ∀ k, KeyRef d.context p k → KeyTyped d.context k :=
     fun k ⟨i, step, var, _⟩ => U.named.keyed i (written_sub step) k var
   have there := resolved_there (c := d.context) (rt := d.R.rootTy d.st.frames d.store) (gone := K) (law d)
-    (fun byte => ground_at I.transfers I.ordinary I.path₁ I.S I.B U.operands U.dead U.carries U.ready U.captured
+    (fun byte => ground_at I.path₁ I.S I.B U.operands U.dead U.carries U.ready U.captured
       (beside byte) (locs byte))
     (fun k base es ref fresh sel within same => selected_there I.path₁ I.S I.B U.carries (typed k ref)
       (U.valid k (.inr ref)) sel within (byte k (.elems base es) ref fresh within same)
       (U.key_placed ref (same ▸ hl)) (under l hl) conc)
     (roots_exist d) U.parts U.named.direct U.named.root
     (fun ls m w eq _ => beside (by rintro ⟨_, _, _, h⟩; rw [eq] at h; cases h)) mem matched held
-  exact ⟨there, read_admitted I.ordinary I.path₁ I.S I.B U.carries.refs U.valid there.1
+  exact ⟨there, read_admitted I.path₁ I.S I.B U.carries.refs U.valid there.1
     (kind.trans (resolveAccesses_read mem))⟩
 
 /-- What an access of the place itself matches. -/
@@ -262,7 +258,7 @@ theorem plain {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {key : Op
   simp only [accessHeld] at held
   split at held
   · rename_i sel fresh
-    have := RowTail.fresh_noDeref fresh
+    have := RowOperands.fresh_noDeref fresh
     rwa [written_none through] at this
   · cases held
 
@@ -286,7 +282,7 @@ theorem itself {kind : AccessKind} {mark : Bool} {key : Option KeyRead}
     · exact .inl len
     · exact .inr ⟨l, U.located hl (plain held), _, under l hl, stores⟩
   exact place_itself (c := d.context) (rt := d.R.rootTy d.st.frames d.store) (gone := K) (law d)
-    (ground_at I.transfers I.ordinary I.path₁ I.S I.B U.operands U.dead U.carries U.ready U.captured beside
+    (ground_at I.path₁ I.S I.B U.operands U.dead U.carries U.ready U.captured beside
       locs) (roots_exist d) beside U.parts U.named.root held
 
 /-- The strand may write or consume the place itself, where the row covers it
@@ -303,7 +299,7 @@ theorem writes {kind : AccessKind} {mark : Bool} {key : Option KeyRead} (nonread
     acc.admitted d.st.writes = true := by
   have same : acc.kind = kind := (RowOwners.match_loc matched).1
   obtain ⟨l, hl, stores⟩ := match_stored matched (by rw [same]; exact nonread)
-  exact write_admitted I.ordinary I.path₁ I.S I.B U.carries.refs I.states I.headers
+  exact write_admitted I.path₁ I.S I.B U.carries.refs I.states I.headers
     (fun x hx => U.valid x (.inl hx)) origin kept (U.located hl (plain held)).2 (under l hl) stores
 
 /-- A read of the place's resolution goes on. -/
@@ -327,7 +323,7 @@ theorem takes {kind : AccessKind} {mark : Bool} {key : Option KeyRead} (nw : kin
   have same : acc.kind = kind := (RowOwners.match_loc T.matched).1
   obtain ⟨⟨origin, there, holds⟩, _⟩ := U.itself (I.under inside) T.matched T.held beside
   refine advance T.starts T.plain there (fun _ => holds) (fun rd => ?_) (fun nr => ?_) fun w => absurd (same.symm.trans w) nw
-  · exact read_admitted I.ordinary I.path₁ I.S I.B U.carries.refs U.valid origin.origin rd
+  · exact read_admitted I.path₁ I.S I.B U.carries.refs U.valid origin.origin rd
   · rw [same] at nr
     have write : (kind != .read) = true := by simpa using nr
     have under := I.under inside
@@ -355,10 +351,10 @@ theorem bare_usable (I : Inside d pre post e) {left right : List (SAccess Ty)} {
   exact ⟨named.syms s hs i hi y found, by simp, by simp⟩
 
 /-- A write of a whole binding goes on. -/
-theorem bound_goes (I : Inside d pre post e) {acc : Access} {value : Option Held} {sa : SAccess Ty}
+theorem bound_goes (_I : Inside d pre post e) {acc : Access} {value : Option Held} {sa : SAccess Ty}
     (T : Tries d acc value sa) (write : sa.kind = .write) {x : String} (locs : sa.locs = [bindingLoc x]) :
     GoesOn d acc :=
-  RowPart.binding_defined (d.active I.transfers) T.starts T.plain (at_binding T.matched locs)
+  RowPart.binding_defined d.active T.starts T.plain (at_binding T.matched locs)
     fun nw => absurd ((RowOwners.match_loc T.matched).1.trans write) nw
 
 /-! ## The operands of an event -/
@@ -367,13 +363,13 @@ theorem bound_goes (I : Inside d pre post e) {acc : Access} {value : Option Held
 bindings those took. -/
 theorem operand_usable (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : ReadWidths → Nat → List (SAccess Ty)}
     (made : ∀ kw k, evAccesses kw d.context (d.after pre) k e =
-      xs.flatMap (RowTail.argAccesses kw d.context (d.after pre)) ++ rest kw k)
+      xs.flatMap (RowOperands.argAccesses kw d.context (d.after pre)) ++ rest kw k)
     (clean : (RowEditEvents.argsFrom d.context xs (d.after pre) []).2 = [])
     (places : ∀ x ∈ xs, ∀ p, FirstEvent.argPlace x = some p → p ∈ e.places) {left right : List (SAccess Ty)}
     {sa : SAccess Ty} (eq : accs d pre e = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) {l r : List (Arg Ty)}
     {x : Arg Ty} (hx : xs = l ++ x :: r) {left' : List (SAccess Ty)}
-    (before : left = l.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) ++ left')
+    (before : left = l.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left')
     (reads : ∀ s ∈ left', s.kind = .read) {p : RPlace Ty} (hp : FirstEvent.argPlace x = some p) :
     ∃ b, Usable I b (l.flatMap (takes d.context)) (l.flatMap (takes d.context)) [] p := by
   obtain ⟨⟨b, J⟩, parts, struck⟩ := I.judged.operand (lead := fun _ => []) (rest := rest) (fun kw k => made kw k) clean
@@ -393,12 +389,12 @@ theorem operand_usable (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : Re
 /-- Each access of an event's operands goes on. -/
 theorem operands_go (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : ReadWidths → Nat → List (SAccess Ty)}
     (made : ∀ kw k, evAccesses kw d.context (d.after pre) k e =
-      xs.flatMap (RowTail.argAccesses kw d.context (d.after pre)) ++ rest kw k)
+      xs.flatMap (RowOperands.argAccesses kw d.context (d.after pre)) ++ rest kw k)
     (clean : (RowEditEvents.argsFrom d.context xs (d.after pre) []).2 = [])
     (places : ∀ x ∈ xs, ∀ p, FirstEvent.argPlace x = some p → p ∈ e.places) {left right right' : List (SAccess Ty)}
     {sa : SAccess Ty} (eq : accs d pre e = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length)
-    (inside : xs.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) = left ++ sa :: right')
+    (inside : xs.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) = left ++ sa :: right')
     {acc : Access} {value : Option Held} (T : Tries d acc value sa) : GoesOn d acc := by
   obtain ⟨l, x, r, left', p, hx, before, reads, hp, at_⟩ := attempted_operand inside
   obtain ⟨b, U⟩ := operand_usable I made clean places eq count hx before reads hp

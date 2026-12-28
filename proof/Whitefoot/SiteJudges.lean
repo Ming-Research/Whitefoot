@@ -227,7 +227,7 @@ def products : List (String × List (String × Bool)) :=
         | .val (.row r args) =>
           let args := args.map here.canon
           if (rowKeyParts r).1 == "*" && args.contains binder && args.all (fun x => x == binder || shared x) &&
-              begins.any fun b => (judgeRowAct (siteStateParams src) (siteDerives src) b r args).isEmpty then
+              begins.any fun b => (judgeRowAct (siteStateParams prm src) (siteDerives src) b r args).isEmpty then
             some (r, args.map fun x => (x, x == binder))
           else none
         | _ => none).eraseDups
@@ -595,7 +595,7 @@ def setting : CertSetting (siteStateSetting src).toRelSetting
 /-- What the certificate's place gives its steps: the bindings live at the
 loop and its two names, of the binder's type. -/
 def scope : Scope (siteStateSetting src).toRelSetting :=
-  let tys := secondCaseBindings src l.f
+  let tys := secondCaseBindings src l.f prm
   let live : List (String × MT) := (scopeAt l.f l.loop).filterMap fun (x, r) => (tys.lookup r).map (x, ·)
   let named : List (String × MT) := match l.names, tys.lookup (hiddenName "lower" l.loop) with
     | some (a, b), some t => [(a, t), (b, t)]
@@ -605,12 +605,7 @@ def scope : Scope (siteStateSetting src).toRelSetting :=
 /-- The judgment of the certificate's steps; none where its state is not
 formed. -/
 def judge : Option StepJudge :=
-  (l.state prm src).map fun st => StepJudge.at (l.setting prm src) (l.scope src) st
-
-/-- The certified loop as the judgment reads it. -/
-def view : Option (CertifiedLoop SitePlace) := do
-  let (m, _) ← memberOf prm src l.f l.outer (.iteration l.loop)
-  return { iteration := m, steps := (← l.steps), location := l.location }
+  (l.state prm src).map fun st => StepJudge.at (l.setting prm src) (l.scope prm src) st
 
 end CertifiedAt
 
@@ -626,37 +621,15 @@ def certifiedOf (src : Source) : List CertifiedAt :=
     let l : CertifiedAt := { f, loop := p }
     if l.clause.isSome then some l else none
 
-/-- Each certified loop of a source is the one at its place: its steps are those
-of the certificate the statement there writes [PAR-3]. -/
-theorem certifiedOf_written {prm : RowParams} {src : Source} {l : CertifiedAt} (h : l ∈ certifiedOf src)
-    {v : CertifiedLoop SitePlace} (view : l.view prm src = some v) :
-    l.f ∈ src.fns ∧ v.location = l.location ∧ ∃ s0, (l.loop, s0) ∈ statementsOf l.f ∧
-      ∃ c, RelRead.separation s0.stmt = some c ∧ v.steps = c.steps := by
-  obtain ⟨⟨m, _⟩, _, view⟩ := Option.bind_eq_some_iff.mp view
-  obtain ⟨steps, read, view⟩ := Option.bind_eq_some_iff.mp view
-  have view : some ({ iteration := m, steps, location := l.location } : CertifiedLoop SitePlace) = some v := view
-  cases view
-  obtain ⟨c, written, same⟩ := Option.map_eq_some_iff.mp read
-  obtain ⟨s0, stands, reads⟩ := Option.bind_eq_some_iff.mp written
-  unfold certifiedOf at h
-  obtain ⟨f, mem, h⟩ := List.mem_flatMap.mp h
-  obtain ⟨p, here, h⟩ := List.mem_filterMap.mp h
-  dsimp only at h
-  split at h
-  · cases h
-    refine ⟨mem, rfl, s0, ?_, c, reads, same.symm⟩
-    unfold statementsOf
-    exact List.mem_filterMap.2 ⟨p, here, by rw [stands]; rfl⟩
-  · cases h
-
 /-! ## The judges -/
 
 /-- What the judgment reads of a source for its members, those whose
 obligations are not proved listed (`unproved`), and its certified loops.
 Overlap comes from `siteSeparate`, whose questions the one derivation answers;
 a certificate's from the same with its relations, and its basis from the basis
-alone. No accumulation is read, so two members that write one cell are refused
-even where [PAR-4] would let them accumulate it: #2115 reads one. A boundary
+alone. A row accumulates where the operation table gives it an identity at the
+type its key names, whatever the cell's number. No callee's body is read, so a
+call that writes a cell through a reference accumulates nothing. A boundary
 node counts as reaching a one-word cell. A write of a place that is not
 resolved, or whose type is not known, may reach a shared handle [PAR-1]. -/
 def siteJudges (prm : RowParams) (src : Source) (unproved : List (Member SitePlace)) (loops : List CertifiedAt) :
@@ -667,7 +640,7 @@ def siteJudges (prm : RowParams) (src : Source) (unproved : List (Member SitePla
   steps := fun l => ((loops.find? (·.location == l.location)).bind (·.judge prm src)).getD noSteps
   basis := fun p q => separatedBy (sameOffsets prm src p q)
     (answersIn src p q (pairStates prm src (some []) p q) fun st r => basisDecides st (.rel r)) p q
-  identity := fun _ _ => false
+  identity := fun _ => rowHasIdentity
   body := fun _ => []
   callees := []
   next := fun _ => []
@@ -682,6 +655,30 @@ listed as unproved. -/
 def judgesOf (prm : RowParams) (src : Source) (ms : List (Member SitePlace × Bool)) (loops : List CertifiedAt := []) :
     Judges SitePlace :=
   siteJudges prm src ((ms.filter fun x => !x.2).map (·.1)) loops
+
+/-- The cells the members `ms` accumulate [PAR-4]: of the bindings declared
+outside them that some member writes by a form that accumulates one, those that
+`Judges.cellAcc` accepts, each member's accesses told with all of these as its
+cells (`MemberCtx.view`), and all written in one way. -/
+def cellsOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (serves : Serves)
+    (ms : List SoloMember) : List SiteCell :=
+  let writes := ms.flatMap fun m => (MemberCtx.of prm src f outer m).cellWrites
+  let roots := (writes.map (·.1)).eraseDups
+  if roots.isEmpty then []
+  else
+    let uses := ms.flatMap fun m => (MemberCtx.of prm src f outer m roots).view.accesses.map (·.use)
+    roots.zipIdx.filterMap fun (r, i) =>
+      (writes.lookup r).bind fun how =>
+        if ((siteJudges prm src [] []).cellAcc serves uses i).isSome && writes.all (fun w => w.1 != r || w.2 == how) then
+          how.family?.map fun family => { root := r, how, family }
+        else none
+
+/-- The views of the members `ms` of one site, each with whether its obligations
+are proved, the cells they accumulate told as such; none when one of them has no
+view. -/
+def membersOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (serves : Serves)
+    (ms : List SoloMember) : Option (List (Member SitePlace × Bool)) :=
+  ms.mapM fun m => memberOf prm src f outer m ((cellsOf prm src f outer serves ms).map (·.root))
 
 /-! ## What a certificate's reading leaves out -/
 
@@ -748,6 +745,18 @@ namespace CertifiedAt
 
 variable (l : CertifiedAt) (prm : RowParams) (src : Source)
 
+/-- The certified loop's iteration as the judgment reads it, with whether its
+obligations are proved. -/
+def iteration : Option (Member SitePlace × Bool) :=
+  match membersOf prm src l.f l.outer .certificate [.iteration l.loop] with
+  | some [m] => some m
+  | _ => none
+
+/-- The certified loop as the judgment reads it. -/
+def view : Option (CertifiedLoop SitePlace) := do
+  let (m, _) ← l.iteration prm src
+  return { iteration := m, steps := (← l.steps), location := l.location }
+
 /-- Whether an assignment of the loop's body may accumulate the place `w`
 [PAR-4]: some of the body writes it, and none of them writes the binder, whose
 value each iteration has its own of and which no old value gives. A call's
@@ -793,8 +802,9 @@ def contradicts (p q : SitePlace) : Bool :=
 /-- Whether something the draft judges a certificate by is left out where it
 could change the verdict: a step names a range fact or a type's invariant, whose
 lookup [PRF-2] this reading does not make, or of two accesses that the reading
-leaves overlapping, without the steps where there are any, the pair may
-accumulate one cell (#2115), was compared in part (`pairPartial`, #2148, #2190),
+leaves overlapping and that accumulate no listed cell, without the steps where
+there are any, the pair may accumulate one in a form this reading does not know
+(#2150, #2151, #2152), was compared in part (`pairPartial`, #2148, #2190),
 without a fact that holds where one of the accesses is made (`knowsMore`,
 #2148) or with facts that contradict each other (`contradicts`, #2167). -/
 def leavesOut (v : CertifiedLoop SitePlace) : Bool :=
@@ -804,12 +814,13 @@ def leavesOut (v : CertifiedLoop SitePlace) : Bool :=
     | .named _ _ => true
     | _ => false
   let c := MemberCtx.of prm src l.f l.outer (.iteration l.loop)
-  let accesses := (c.member.positions l.f).flatMap fun at_ => ((c.accessesAt at_).filter (!·.own)).map (at_, ·)
+    ((cellsOf prm src l.f l.outer .certificate [.iteration l.loop]).map (·.root))
+  let accesses := (c.member.positions l.f).flatMap fun at_ => ((c.statementAccesses at_).filter (!·.own)).map (at_, ·)
   let states := SitePair.states prm src { f := l.f, first := l.path, second := l.path } false
   -- A place without offsets does not say whose member it is of.
   let mine := fun (x : SitePlace) => if x.offsets.isEmpty then { x with fn := l.f.name, path := l.path } else x
   named || accesses.any fun (at_, a) => accesses.any fun (at', b) =>
-    (a.use.writes || b.use.writes) &&
+    (a.use.writes || b.use.writes) && !accumulatingPair (J.accOf .certificate [v.iteration]) a.use b.use &&
       match a.place, b.place with
       | some p, some q => !separated p q &&
           (([(a, p), (b, q)].filter (·.1.use.writes)).all (fun x => l.mayAccumulate prm src x.2) ||
@@ -818,6 +829,29 @@ def leavesOut (v : CertifiedLoop SitePlace) : Bool :=
       | _, _ => true
 
 end CertifiedAt
+
+/-- Each certified loop of a source is the one at its place: its steps are those
+of the certificate the statement there writes [PAR-3]. -/
+theorem certifiedOf_written {prm : RowParams} {src : Source} {l : CertifiedAt} (h : l ∈ certifiedOf src)
+    {v : CertifiedLoop SitePlace} (view : l.view prm src = some v) :
+    l.f ∈ src.fns ∧ v.location = l.location ∧ ∃ s0, (l.loop, s0) ∈ statementsOf l.f ∧
+      ∃ c, RelRead.separation s0.stmt = some c ∧ v.steps = c.steps := by
+  obtain ⟨⟨m, _⟩, _, view⟩ := Option.bind_eq_some_iff.mp view
+  obtain ⟨steps, read, view⟩ := Option.bind_eq_some_iff.mp view
+  have view : some ({ iteration := m, steps, location := l.location } : CertifiedLoop SitePlace) = some v := view
+  cases view
+  obtain ⟨c, written, same⟩ := Option.map_eq_some_iff.mp read
+  obtain ⟨s0, stands, reads⟩ := Option.bind_eq_some_iff.mp written
+  unfold certifiedOf at h
+  obtain ⟨f, mem, h⟩ := List.mem_flatMap.mp h
+  obtain ⟨p, here, h⟩ := List.mem_filterMap.mp h
+  dsimp only at h
+  split at h
+  · cases h
+    refine ⟨mem, rfl, s0, ?_, c, reads, same.symm⟩
+    unfold statementsOf
+    exact List.mem_filterMap.2 ⟨p, here, by rw [stands]; rfl⟩
+  · cases h
 
 /-- What this reading says of a certificate. It gives no verdict where it does
 not form what [PAR-3] judges, so that a rejection it gives is one the draft
@@ -829,7 +863,8 @@ gives:
   are then missing too;
 - an invariant anywhere in the function, whose facts it does not read (#2148);
 - a step that names a range fact (#2148) or a type's invariant (#2207);
-- two accesses left overlapping that may accumulate one cell (#2115), or whose
+- two accesses left overlapping that may accumulate one cell in a form it does
+  not read, such as an element (#2150), or whose
   offsets the reading compares without all that the states say of them, such as
   the facts and values that depend on a branch taken (#2148), what the operation
   table says of a row's result beyond the comparisons `resultRels` gives (#2190),
@@ -851,7 +886,7 @@ inductive CertificateVerdict where
 
 /-- The verdict on one certified loop [PAR-3]. -/
 def CertifiedAt.verdict (l : CertifiedAt) (prm : RowParams) (src : Source) : CertificateVerdict :=
-  match memberOf prm src l.f l.outer (.iteration l.loop), l.view prm src, l.judge prm src with
+  match l.iteration prm src, l.view prm src, l.judge prm src with
   | some (m, true), some v, some _ =>
     let invariants := (fnPositions l.f).any fun p => (stmtAt l.f.body p).any fun s =>
       s.stmt.own.any fun n => ["invariant_stmt", "header_invariant"].contains n.prod
