@@ -1513,6 +1513,7 @@ import Whitefoot.DescribeProof.LedOne
 import Whitefoot.DescribeProof.LedSupplied
 import Whitefoot.DescribeProof.LedOrigins
 import Whitefoot.DescribeProof.LedSources
+import Whitefoot.DescribeProof.LedWild
 import Whitefoot.DescribeProof.LedPaths
 import Whitefoot.DescribeProof.LedObservations
 import Whitefoot.DescribeProof.LedMatches
