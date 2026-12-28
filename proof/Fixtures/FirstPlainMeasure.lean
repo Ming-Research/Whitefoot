@@ -9,6 +9,7 @@ import Whitefoot.StateProof.HeaderMeasures
 import Whitefoot.StateProof.ActMeasures
 import Whitefoot.StateProof.AtomicMeasures
 import Whitefoot.DescribeProof.EdgeMeasures
+import Whitefoot.DescribeProof.TransferShapes
 import Whitefoot.DescribeProof.SourceEdgeShapes
 import Whitefoot.DescribeProof.MeasureCells
 
