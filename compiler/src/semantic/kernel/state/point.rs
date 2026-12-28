@@ -87,7 +87,6 @@ pub(crate) struct Members {
 }
 
 impl State<'_> {
-    #[cfg(test)]
     pub(crate) fn reference_path(&mut self, value: IrValueId) -> Result<Option<(IrRootId, Path)>, StateFailure> {
         match self.naming_of(value)? {
             Some(naming) => self.single_path(&naming),
@@ -190,7 +189,6 @@ impl State<'_> {
     /// The one place `naming` names, as a root and a path below it; `None`
     /// where it names several or none known, or where a loop changes which
     /// one it is.
-    #[cfg(test)]
     pub(super) fn single_path(&mut self, naming: &Naming) -> Result<Option<(IrRootId, Path)>, StateFailure> {
         let Some(target) = self.single_target(naming)? else {
             return Ok(None);
@@ -203,7 +201,6 @@ impl State<'_> {
     }
 
     /// The checked type the value at `path` below `root` has.
-    #[cfg(test)]
     pub(crate) fn path_type(&self, root: IrRootId, path: &[Step]) -> Result<Option<CheckedType>, StateFailure> {
         let Some(named) = self.root_named(root)? else {
             return Ok(None);

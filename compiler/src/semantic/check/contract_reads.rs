@@ -174,6 +174,17 @@ impl Checker<'_, '_> {
             }
         }
         self.collect_carried(signature, &mut reads)?;
+        // Trial-only replay in a separate invocation. Coordinates encoded
+        // as a reference ordinal followed by zero or more field ordinals.
+        for extra in std::env::var("WF_EXTRA").unwrap_or_default().split(';') {
+            let Some((name,path)) = extra.split_once(':') else { continue };
+            if signature.name != name { continue }
+            let mut indices = path.split('.').map(|s| s.parse::<u32>().unwrap());
+            let parameter = indices.next().unwrap();
+            let fields = indices.map(|n| ContractReadStep::Row(CheckedEffectStep::Field(n))).collect();
+            add_read(signature, parameter, fields, None, &mut reads);
+            eprintln!("READ {name} {path} {}", reads.len());
+        }
         reads.retain(|read| !reads_captured_length(signature, read));
         Ok(reads)
     }
