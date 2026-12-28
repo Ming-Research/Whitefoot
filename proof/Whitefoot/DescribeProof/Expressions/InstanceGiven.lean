@@ -37,18 +37,6 @@ theorem flag_mode {α : Type} {xs : List (String × α × Bool)} {ps : List (Str
       · obtain ⟨mode', there, is⟩ := ih more rest mem
         exact ⟨mode', List.mem_cons_of_mem _ there, is⟩
 
-theorem mode_once {ps : List (String × PassMode)} (once : (ps.map (·.1)).Nodup) {x : String} {a b : PassMode}
-    (left : (x, a) ∈ ps) (right : (x, b) ∈ ps) : a = b := by
-  induction ps with
-  | nil => cases left
-  | cons p ps ih =>
-    obtain ⟨fresh, more⟩ := List.nodup_cons.1 once
-    rcases List.mem_cons.1 left with eq | left <;> rcases List.mem_cons.1 right with eq' | right
-    · exact congrArg Prod.snd (eq.trans eq'.symm)
-    · exact absurd (List.mem_map.2 ⟨_, right, by have same := congrArg Prod.fst eq; exact same⟩) fresh
-    · exact absurd (List.mem_map.2 ⟨_, left, by have same := congrArg Prod.fst eq'; exact same⟩) fresh
-    · exact ih more left right
-
 theorem references_mode {ps : List (String × PassMode)} (once : (ps.map (·.1)).Nodup) {x : String} {mode : PassMode}
     (mem : (x, mode) ∈ ps) : (referencesOf ps).contains x = (mode != .owned) := by
   cases flag : (mode != .owned) with
@@ -60,7 +48,7 @@ theorem references_mode {ps : List (String × PassMode)} (once : (ps.map (·.1))
     obtain ⟨there, reference⟩ := List.mem_filter.1 there
     change y = x at is
     subst is
-    rw [mode_once once there mem] at reference
+    rw [value_once once there mem] at reference
     exact absurd (reference.symm.trans flag) (by decide)
 
 /-- Passing keeps each name, and a value is a reference exactly where its

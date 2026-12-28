@@ -317,10 +317,10 @@ theorem make_returned (kind : (testKind? s).getD s.prod = "return_stmt")
     Placing prm sp src caller s dc :=
   ⟨⟨e, .returned (kind_of kind (by decide) (by decide)).1 exprs, h⟩, no_update kind (by decide)⟩
 
-theorem make_tested {k : String} (kind : (testKind? s).getD s.prod = k) (test : k = "if_stmt" ∨ k = "match_stmt")
-    (expr : ((valueForm? s).getD s).kids.find? (·.prod == "expr") = some e)
-    (h : declaredCall? prm sp src caller e = some dc) : Placing prm sp src caller s dc := by
-  refine ⟨⟨e, ?_, h⟩, no_update kind (by rcases test with rfl | rfl <;> decide)⟩
+/-- The expression a test dispatches on is one the statement's row evaluates. -/
+theorem tested_call {k : String} {e : Tree} (kind : (testKind? s).getD s.prod = k)
+    (test : k = "if_stmt" ∨ k = "match_stmt")
+    (expr : ((valueForm? s).getD s).kids.find? (·.prod == "expr") = some e) : RowCall s e := by
   cases form : valueForm? s with
   | some v =>
     rw [form] at expr
@@ -344,6 +344,11 @@ theorem make_tested {k : String} (kind : (testKind? s).getD s.prod = k) (test : 
     · exact .inr (.inr (.inr (by assumption)))
     · have kind : s.prod = k := kind
       exact test.elim (fun is => .inl (kind.trans is)) fun is => .inr (.inl (kind.trans is))
+
+theorem make_tested {k : String} (kind : (testKind? s).getD s.prod = k) (test : k = "if_stmt" ∨ k = "match_stmt")
+    (expr : ((valueForm? s).getD s).kids.find? (·.prod == "expr") = some e)
+    (h : declaredCall? prm sp src caller e = some dc) : Placing prm sp src caller s dc :=
+  ⟨⟨e, tested_call kind test expr, h⟩, no_update kind (by rcases test with rfl | rfl <;> decide)⟩
 
 end Making
 

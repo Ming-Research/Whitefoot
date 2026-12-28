@@ -404,8 +404,6 @@ import Fixtures.SelectedReferences
 import Fixtures.RunSlots
 import Fixtures.WaitingArrivals
 import Fixtures.JoinRootsTesting
-import Fixtures.SelectedReferencesTesting
-import Fixtures.SelectedReferences
 import Fixtures.JoinInputs
 import Fixtures.TemporaryBases
 import Fixtures.TemporaryReferences
@@ -441,7 +439,6 @@ import Fixtures.ConstantBindingsTesting
 import Fixtures.TakenParts
 import Fixtures.JoinHistories
 import Fixtures.BodyReturns
-import Fixtures.ArgumentStops
 import Fixtures.ArgumentStores
 import Fixtures.FunctionEnds
 import Fixtures.RowPrefixes

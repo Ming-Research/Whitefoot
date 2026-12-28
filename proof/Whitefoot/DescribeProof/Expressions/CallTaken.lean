@@ -179,7 +179,7 @@ theorem siteRow_quiet {code : SiteCode} {z : SourceSite} (site : code.siteAt pt 
 
 end Quiet
 
-/-! ## What the proofs of a machine's rows take -/
+/-! ## The walk at a statement point -/
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed} {w : Witness R}
   {permits : HostPermits} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
@@ -190,8 +190,7 @@ variable {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {fn : So
 
 namespace Known
 
-/-- The first read of an update and the walk after a take use the same
-premises as the ordinary arguments. -/
+/-- `for_reading` at the reading of a statement point (`At`). -/
 theorem for_walk (H : Known w permits src env start received m prior)
     (at_ : At R src f.point fn tree rd fuel written) {E : Prop}
     (K : Walking (R.setting src) SourcePt f.readAct E)

@@ -272,7 +272,7 @@ theorem entry_once {x y : String} (h : entryName x = entryName y) : x = y :=
   (String.append_right_inj "$in").mp h
 
 /-- A name bound once has one value. -/
-theorem value_once : ∀ {l : List (String × Held)}, (l.map (·.1)).Nodup → ∀ {x : String} {h h' : Held},
+theorem value_once {β : Type} : ∀ {l : List (String × β)}, (l.map (·.1)).Nodup → ∀ {x : String} {h h' : β},
     (x, h) ∈ l → (x, h') ∈ l → h = h' := fun once _ _ _ mem mem' =>
   Option.some.inj ((CallReads.lookup_of_mem once mem).symm.trans (CallReads.lookup_of_mem once mem'))
 
