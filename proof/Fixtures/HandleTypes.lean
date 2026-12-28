@@ -4,8 +4,9 @@ import Fixtures.OwnershipCounterexamples
 # Handles of two state types in one step (#1952)
 
 Every program creates a `Shared<u64>` and a `Shared<u8>` and passes both
-through one step: a call, a start, a return or an operation. The patched code
-exchanges the two handles there. The step hands on the same handles, each of
+through a call, a start, a return or an operation. The self-tail example
+exchanges the handles in the program. The other exchanges patch the lowered
+code. The step hands on the same handles, each of
 the shape its place asks for, so it realizes its node and meets
 `RowsKeepHandles`; the realization finds nothing before the begin that
 follows, whose object was created at another type than the handle's. What each
@@ -42,7 +43,7 @@ private def creations : List (Node T) :=
 private def beginsFirst : Body T :=
   { params := [("h", "Shared", .own), ("g", "Shared<u8>", .own)], locals := [("w", "u64", .ref)]
     nodes := [
-      nd [.atomicBegin "w" (B "h") []] [1],
+      nd [.atomicBegin "w" (B "h") {}] [1],
       nd [.atomicEnd "w"] [2],
       nd [.scopeExit [["w"]]] [3],
       nd [.scopeExit [["h", "g"]]] [4],
@@ -79,7 +80,7 @@ def throughUpdate (bad : Bool) : Lowered :=
     { params := [("v", "u64", .own), ("h", "Shared", .own), ("g", "Shared<u8>", .own)]
       locals := [("w", "u64", .ref)], results := ["u64"]
       nodes := [
-        nd [.atomicBegin "w" (B "h") []] [1],
+        nd [.atomicBegin "w" (B "h") {}] [1],
         nd [.atomicEnd "w"] [2],
         nd [.scopeExit [["w"]]] [3],
         nd [.scopeExit [["h", "g"]]] [4],
@@ -97,9 +98,9 @@ def throughStart (bad : Bool) : Lowered :=
     beginsFirst] }
 
 /-- Both handles are arguments of a self-tail call, after which the function
-begins a statement on its first handle. The realization follows each argument
-to its operand and does not compare the operand's type with the parameter's,
-so here the program, and not its code, exchanges the two. -/
+begins a statement on its first handle. When `bad` is true the program passes
+`g` before `h`. Both handles fit either parameter's shape. `RowsKeepHandleTypes`
+detects the exchange because the call read each handle at the other type. -/
 def throughTransfer (bad : Bool) : Lowered :=
   { prog := [
       { locals := [("h", "Shared", .own), ("g", "Shared<u8>", .own)]
@@ -110,22 +111,21 @@ def throughTransfer (bad : Bool) : Lowered :=
       { params := [("more", "bool", .own), ("h", "Shared", .own), ("g", "Shared<u8>", .own)]
         locals := [("w", "u64", .ref)]
         nodes := [
-          nd [.branch (B "more")] [1, 3],
+          nd [.branch (B "more")] [1, 2],
           nd [.call 1 (.own (lit (bool false)) ::
               if bad then [.own (mv (B "g")), .own (mv (B "h"))] else [.own (mv (B "h")), .own (mv (B "g"))])
-            [] [] true, .scopeExit [["more", "h", "g"]]] [2],
-          nd [.transfer 1 3] [],
-          nd [.atomicBegin "w" (B "h") []] [4],
-          nd [.atomicEnd "w"] [5],
-          nd [.scopeExit [["w"]]] [6],
-          nd [.scopeExit [["more", "h", "g"]]] [7],
+            [] [] true, .scopeExit [["more", "h", "g"]]] [],
+          nd [.atomicBegin "w" (B "h") {}] [3],
+          nd [.atomicEnd "w"] [4],
+          nd [.scopeExit [["w"]]] [5],
+          nd [.scopeExit [["more", "h", "g"]]] [6],
           nd [retUnit] []] }] }
 
 /-- The nodes that take the pair `p` apart and begin a statement on its first
 part, from node `n`. -/
 private def beginsPart (n : Nat) : List (Node T) :=
   [nd [.destructure (mv (B "p")) [("a", 0), ("b", 1)] []] [n + 1],
-   nd [.atomicBegin "w" (B "a") []] [n + 2],
+   nd [.atomicBegin "w" (B "a") {}] [n + 2],
    nd [.atomicEnd "w"] [n + 3],
    nd [.scopeExit [["w"]]] [n + 4],
    nd [.scopeExit [["h", "g", "p", "a", "b"]]] [n + 5],
@@ -168,7 +168,7 @@ def throughLiteral : Lowered :=
         nodes := [
           nd [.share "h" (.leaf (lit (u 7))) "u64"] [1],
           nd [.init "n" (.op "u64" [mv (B "h")]), .init "k" (.leaf (lit (.handle ([], 0))))] [2],
-          nd [.atomicBegin "w" (B "k") []] [3],
+          nd [.atomicBegin "w" (B "k") {}] [3],
           nd [.atomicEnd "w"] [4],
           nd [.scopeExit [["w"]]] [5],
           nd [.scopeExit [["h", "n", "k"]]] [6],
@@ -198,7 +198,7 @@ private def throughReference (rest : List (Node T)) : Lowered :=
 handle and begins on the object of the handle in `e`. -/
 def throughBegin (bad : Bool) : Lowered :=
   let l := throughReference [
-    nd [.atomicBegin "w" (via "r") []] [7],
+    nd [.atomicBegin "w" (via "r") {}] [7],
     nd [.atomicEnd "w"] [8],
     nd [.scopeExit [["w"]]] [9],
     nd [.scopeExit [["a", "g", "e", "r", "x"]]] [10],
@@ -214,7 +214,7 @@ reads that handle and shares the object of the handle in `e`. -/
 def throughShare (bad : Bool) : Lowered :=
   let l := throughReference [
     nd [.handle "x" (via "r")] [7],
-    nd [.atomicBegin "w" (B "x") []] [8],
+    nd [.atomicBegin "w" (B "x") {}] [8],
     nd [.atomicEnd "w"] [9],
     nd [.scopeExit [["w"]]] [10],
     nd [.scopeExit [["a", "g", "e", "r", "x"]]] [11],
@@ -232,7 +232,7 @@ def throughOneResult (bad : Bool) : Lowered :=
       { locals := [("h", "Shared", .own), ("g", "Shared<u8>", .own), ("k", "Shared", .own), ("w", "u64", .ref)]
         nodes := creations ++ [
           nd [.init "k" (.op "Shared" [mv (B "h"), bare (B "g")])] [3],
-          nd [.atomicBegin "w" (B "k") []] [4],
+          nd [.atomicBegin "w" (B "k") {}] [4],
           nd [.atomicEnd "w"] [5],
           nd [.scopeExit [["w"]]] [6],
           nd [.scopeExit [["h", "g", "k"]]] [7],
@@ -280,7 +280,7 @@ private def atBegin (fn node : Nat) : List String :=
 
 #eval expectEq "a self-tail call's arguments of the other parameter's type"
   (report (throughTransfer true))
-  (true, some 0, atBegin 1 3, [], ["function 1 node 1"], true)
+  (true, some 0, atBegin 1 2, [], ["function 1 node 1"], true)
 
 -- Each result is one handle where the operands were two, or a copy of one, so
 -- the counts miss too, and only this premise tells the two results apart.

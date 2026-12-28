@@ -103,15 +103,6 @@ theorem witness_kept {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : 
 
 /-! ## The key sets a place inherits, and the selecting set itself -/
 
-/-- A typed place rooted at a binding names a declared one. -/
-theorem typed_user {p : RPlace Ty} {t : Ty} (typed : d.b.placeTy d.R.tc p = some t) {x : String}
-    (root : p.root = .binding x) : machineName x = false := by
-  unfold Body.placeTy at typed
-  simp only [root] at typed
-  cases hd : d.b.decl? x with
-  | none => simp [hd] at typed
-  | some m => exact RowTail.decl_not_machine d.toRowRun hd
-
 /-- Each key set a place inherits at an event boundary is an argument's or is
 selected by a dependency of the place. -/
 theorem inherited {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : List RowEvent}
@@ -203,13 +194,13 @@ theorem selecting_key {pre post : List (Ev Ty)} {y : String} {m keys : RPlace Ty
   obtain ⟨t, placed, isSet, fresh, typed⟩ := d.toRowRun.keys_checked events boundary set
   obtain ⟨l, hl, selected, known, bases⟩ := RowBinding.selecting_location boundary he
     (shared_of_witnesses atBoundary) (show y ∈ (Ev.formEntries y m keys i).boundRefs by simp [Ev.boundRefs])
-    (fun x root => typed_user placed root) set fresh (FirstEvent.formation checked)
+    set fresh (FirstEvent.formation checked)
   have good := RowEdit.prefix_good (d := d.toRowRun) hp
   have paths := good.resolve (c := d.context) (p := keys)
     (by simpa using RowBinding.fresh_suffix fresh) trivial access l hl
   have named := node_named_place he hk
   have plain := SelectorIdentities.resolved (RowKeyEdits.prefix_separate d.toRowRun hp) named l hl
-  refine ⟨l, hl, resolved_state hp (RowTail.place_not_state d.toRowRun he hk) hl, d.R.val d.m d.f,
+  refine ⟨l, hl, resolved_state hp (RowOperands.place_not_state d.toRowRun he hk) hl, d.R.val d.m d.f,
     fun _ _ => rfl, reads_iff.mpr ⟨?_, ?_, selected.holds, known, ?_, ?_⟩⟩
   · exact placed_of (fun mem => paths.known _ mem rfl) paths.knownParts
   · rintro a id suf _ rfl
@@ -313,7 +304,7 @@ theorem event_keyed {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior l
         have unchanged := kept (.binding d.f.act (entryName z)) (by
           intro n hn eq
           obtain ⟨t, decl⟩ := RowBinding.binding_declared (d := d.toRowRun) he hn
-          have user := RowTail.decl_not_machine d.toRowRun decl
+          have user := RowOperands.decl_not_machine d.toRowRun decl
           rw [← (Root.binding.inj eq).2, Creation.entry_machine] at user
           cases user)
         simp only [rootSel, unchanged]
@@ -331,8 +322,9 @@ theorem event_keyed {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior l
     exact RowKeyEdits.reads_store same start (reads_iff.mp reads)
   · have free : h.name ∉ refWrites e := by
       intro hit
-      rcases StateLanding.refWrites_mem hit with m | ⟨p, g, eq⟩
+      rcases StateLanding.refWrites_mem hit with m | begun
       · exact bound m
+      obtain ⟨_, p, g, _, eq, _⟩ := Ev.begin_of_begun begun
       · exact notBegin _ p g eq
     have before : h ∈ (d.captures pre).input.holders :=
       EntryHolder.earlier_of_unbound (h := h) (input := (d.captures pre).input) d.context [e]
@@ -528,22 +520,17 @@ theorem rowSelectorsApart : RowSelectorsApart := by
   by_cases opens : ∃ n p g, e = .atomicBegin n p g
   · obtain ⟨n, p, g, rfl⟩ := opens
     obtain ⟨rfl, rfl, only⟩ := begin_alone (d := d.toRowRun) events
-    have named := RowInvalidation.begin_binder_named only survives free
-    have member : h ∈ d.input.holders := by
-      have out : d.output = (d.captures d.node.evs).input :=
-        ((d.capturePositions d.node.evs).2.2.1.trans d.output_after.symm).symm
-      have mem : h ∈ d.output.holders := by
-        rw [out, ← (RowInvalidation.begin_boundary only cut htail).1]
-        exact member'
-      rw [d.output_after, only] at mem
-      exact EntryHolder.earlier_of_unbound (h := h) (input := d.input) d.context [.atomicBegin n p g]
-        (by simpa [refWrites, Ev.boundRefs] using named.symm) valid mem
-    obtain ⟨place, roots⟩ := begin_write d only x read
-    rcases shared.2.1 h member valid w.held ((roots _).symm.trans holds) q hq with entry | dep
+    by_cases begun : h.name ∈ (Ev.atomicBegin n p g).begun
+    · obtain ⟨o, before, _⟩ := RowInvalidation.begin_held only survives free begun
+      rw [← Option.some.inj (before.symm.trans holds)] at hq
+      cases hq
+    have member := RowInvalidation.begin_input only survives begun
+    obtain ⟨⟨y0, begun0, place, _⟩, roots⟩ := begin_write d only x read
+    rcases shared.2.1 h member valid w.held ((roots _ begun).symm.trans holds) q hq with entry | dep
     · exact entry_apart d shared.2.2 x writes entry
     · refine untyped_apart (d := d) (G := G) (s := d.m.store) ?_ dep
       rw [place]
-      exact binder_untyped (d := d.toRowRun) (binder_mem (d := d.toRowRun) only) d.m.store
+      exact binder_untyped (d := d.toRowRun) (binder_mem (d := d.toRowRun) only begun0) d.m.store
   have notBegin : ∀ n p guard, e ≠ .atomicBegin n p guard := fun n p g eq => opens ⟨n, p, g, eq⟩
   have noBegin : ∀ e' ∈ d.node.evs, ∀ n p guard, e' ≠ .atomicBegin n p guard := by
     rintro e' he' n p g rfl

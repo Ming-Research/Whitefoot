@@ -88,16 +88,17 @@ def CallRowComposes : Prop :=
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f → f.body = some b →
     execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
     (∀ (n : Nat) (a : Access) (now : Store), (RowEvent.accesses evs)[n]? = some a →
-      rowStoreBefore c m st fr n = some now → PassedIn (r.states fn i).opened now fr.act a.place →
+      rowStoreBefore c m st fr n = some now → PassedIn (r.states fn i).openedNames now fr.act a.place →
       ∃ e ∈ f.boundary.row, (a.writes = true → e.cat = .writes) ∧
         ∃ q ∈ r.reachedAt m now fr fn i a.writes ⟨.refParam e.root, e.steps⟩, q.covers a.place = true) ∧
-    ∀ d ∈ ctl.callWrites, PassedIn (r.states fn i).opened m.store fr.act d →
+    ∀ d ∈ ctl.callWrites, PassedIn (r.states fn i).openedNames m.store fr.act d →
       ∃ e ∈ f.boundary.row, e.cat = .writes ∧
         ∃ q ∈ r.placesAt m fr fn i ⟨.refParam e.root, e.steps⟩, q.covers d = true
 
 /-- What a function's row and contract say of two places at a node holds at
 machine `m`: at every running frame there, two resolved places `rowApart`
-holds apart at the node are apart in the machine's store (`RowApartOn`). -/
+holds apart at the node are apart in the machine's store, as a call reaches them
+too (`RowApartOn`). -/
 def RowApartHoldsAt {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env)
     (prog : Prog T K) (r : Realization T P) (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K),
@@ -117,7 +118,7 @@ def KeptRowApartAt {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K
 theorem KeptRowApartAt.all {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {c : C} {env : Env}
     {prog : Prog T K} {r : Realization T P} {m : Machine P} (h : KeptRowApartAt c env prog r m) (inOrder : NoneTaken m) :
     RowApartHoldsAt c env prog r m :=
-  fun s st fr fn i f run site hf p q y _ => h s st fr fn i f run site hf p q y fun _ _ _ _ => ⟨.inr inOrder, .inr inOrder⟩
+  fun s st fr fn i f run site hf p q ps qs y _ => h s st fr fn i f run site hf p q ps qs y fun _ _ _ _ => ⟨.inr inOrder, .inr inOrder⟩
 
 /-- The same of a range whose upper end the length of its window may have
 passed (`RowRangesApartOn`), at every running frame of machine `m`. -/
@@ -161,7 +162,9 @@ its starter's covers [WAIT-2], and the entry's first activation those the call
 beside a named constant is apart since no call passes a constant to a
 parameter its callee writes (`ConstArgsUnwritten`, CONST-2), and one beside
 the state an atomic statement of the function opens by
-`ParametersMissOpenedStatesAt`. A callee's parameter its row names is passed
+`ParametersMissOpenedStatesAt`. Two states of different types that its
+statements open are apart since an object keeps the type it was created with
+(`OpenedStatesApartAt`). A callee's parameter its row names is passed
 storage of the caller's own, or of a parameter the caller's row names in turn
 (`CallProof.caller_names`), so what the two kinds of execution keep goes from
 caller to callee. -/
@@ -172,7 +175,8 @@ def RowApartSound : Prop :=
     MembersRealized c prog r → SuppliedCodeConfined c prog r → ConstArgsUnwritten prog →
     PathsResolveByStep prog r → (∀ fn i, LawfulCells (r.states fn i).tc) → RunTo c env ms p →
     (∀ n, Reaches c env n (ms p) →
-      CoverPositionsKeptAt c env prog r n ∧ ParametersMissOpenedStatesAt c env prog r n) →
+      CoverPositionsKeptAt c env prog r n ∧ ParametersMissOpenedStatesAt c env prog r n ∧
+        OpenedStatesApartAt c env r n) →
     (∀ n src n', stepAt c env n src = some n' → Reaches c env n' (ms p) → CallsJudgedTrulyAt c env prog r n) →
     EntryCallMade c prog r e → ArgumentsStillSelectAt c env prog r e ms p →
     KeptRowApartAt c env prog r (ms p)

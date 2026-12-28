@@ -560,6 +560,7 @@ theorem made : EntryCallMade code prog real entryCall := by
     chosen := fun y paths given => by cases (show (none : Option CallArg) = some (.ref paths) from given)
     selects := ⟨by decide +kernel, fun _ _ _ _ mem => (none_ mem).elim⟩
     owned := fun _ => .inl ⟨"a", rfl⟩
+    unopened := rfl
     plain := fun y l h => by
       rw [(exact_some (p := loc "a") h).2]
       exact fun t mem => by cases (show t ∈ ([] : List (StepR FTy)) from mem)
@@ -663,7 +664,7 @@ def appendMember : Member CodePath :=
 /-- The state at the launch, with the answers of `h`'s row. -/
 def launchState : OverlapAt FTy := (real.states "h" 0).withRow hFn.boundary
 
-def launchReading : LaunchReading Pt CodePath FTy where
+def launchReading : RunReading Pt CodePath FTy where
   views := fun pt => if pt = (1, 0) then .run [callMember, appendMember] else .run []
   states := fun _ => launchState
   loc := fun _ q => exact q
@@ -696,7 +697,7 @@ theorem permits (pt : Pt) : (launchReading.views pt).permits judge = true := by
 theorem permitted : PermittedChoice judge (viewsAt code launchReading.views (ms 5)) takeAll :=
   LaunchViews.permittedChoice_viewsAt (fun _ _ f _ _ _ _ _ _ => permits f.point) (reached (Nat.le_refl _))
 
-theorem separates (pt : Pt) : SeparatesAt judge launchReading pt := by
+theorem separates (pt : Pt) : launchReading.SeparatesAt judge pt := by
   rintro l l' ⟨_, _, p, q, _, _, _, sep, hl, hl'⟩
   have hl : exact p = some l := hl
   have hl' : exact q = some l' := hl'
@@ -779,7 +780,7 @@ theorem listed : MembersListedAt code takeAll prog real launchReading ms 5 := by
         rw [pt, index]
         rfl
       rw [view]
-      exact ⟨_, .head _, elem, l, rfl, fun no => (by cases no), rfl, res, reads_self (p := elem) res _ _⟩
+      exact ⟨_, .head _, elem, l, rfl, rfl, fun no => (by cases no), rfl, res, reads_self (p := elem) res _ _⟩
     · exact (ends e).elim
   · have two : ∀ x ∈ heads, x.2.1 = ([1], 0) → x.2.2 = (1, 2) ∨ x.2.2 = (1, 4) := by decide +kernel
     rcases two _ head act with e | e
@@ -790,16 +791,17 @@ theorem listed : MembersListedAt code takeAll prog real launchReading ms 5 := by
         rfl
       rw [view]
       rcases List.mem_cons.mp mem with rfl | mem
-      · exact ⟨_, .head _, _, l, rfl, fun _ => rfl, rfl, res, reads_self (p := par "w" [.measure "len"]) res _ _⟩
+      · exact ⟨_, .head _, _, l, rfl, rfl, fun _ => rfl, rfl, res, reads_self (p := par "w" [.measure "len"]) res _ _⟩
       · obtain rfl := List.mem_singleton.mp mem
-        exact ⟨_, .tail _ (.head _), _, l, rfl, fun _ => rfl, rfl, res, reads_self (p := par "w" [.part .next]) res _ _⟩
+        exact ⟨_, .tail _ (.head _), _, l, rfl, rfl, fun _ => rfl, rfl, res,
+          reads_self (p := par "w" [.part .next]) res _ _⟩
     · exact (ends e).elim
 
 theorem runs_read : RunsRead code takeAll prog real judge launchReading ms 5 where
   viewed j lt s st g members cells next fn i f b run site _ at_ := by
     obtain ⟨pt, two⟩ := launch_at site
     obtain ⟨rfl, rfl, rfl, rfl⟩ := at_launch at_ pt
-    refine ⟨⟨[callMember, appendMember], by rw [pt]; rfl, two.symm, fun _ => rfl⟩, rfl⟩
+    refine ⟨⟨[callMember, appendMember], by rw [pt]; rfl, two.symm⟩, rfl⟩
   separates _ _ _ g _ _ _ _ _ _ _ := separates g.point
   judged j lt s st g members cells next fn i f b l l' run site _ at_ _ sep :=
     ⟨((real.states fn i).withRow f.boundary).pr,
@@ -1009,6 +1011,10 @@ theorem states_missed (n : Machine Pt) : ParametersMissOpenedStatesAt code takeA
   intro s st fr fn i f x a u v _ _ _ _ opened
   cases (show false = true from opened)
 
+theorem states_apart (n : Machine Pt) : OpenedStatesApartAt code takeAll real n := by
+  intro s st fr fn i a a' t t' u v _ _ opened
+  exact (List.not_mem_nil (show (a, t) ∈ ([] : List (String × FTy)) from opened)).elim
+
 theorem frames_held : ∀ q, q ≤ 5 → FramesHoldReferencesAt (ms q) := fun _ le => (facts (reached le)).held
 
 /-! ## The statements, applied -/
@@ -1019,7 +1025,8 @@ theorem kept : ArgumentsStillSelectAt code takeAll prog real entryCall ms 5 :=
   CallProof.argumentsStillSelect FTy Clause Rows Pt CodePath prog code real takeAll entryCall judge launchReading ms 5
     accepted realizes structural members supplied consts resolved (fun _ _ => lawful) no_summary values made run_to
     (stay_local _) references permitted runs_read (passed_stand _) states_held changes frames_held
-    (fun n _ => ⟨positions_kept n, states_missed n⟩) (fun n _ _ _ _ => CallProof.callsJudgedTruly (answers n))
+    (fun n _ => ⟨positions_kept n, states_missed n, states_apart n⟩)
+    (fun n _ _ _ _ => CallProof.callsJudgedTruly (answers n))
 
 theorem given : CallProof.Given prog code real judge launchReading takeAll entryCall ms 5 where
   laid := ⟨accepted, realizes, structural, members, supplied⟩
@@ -1038,7 +1045,7 @@ theorem given : CallProof.Given prog code real judge launchReading takeAll entry
   states := states_held
   changes := changes
   formed := frames_held
-  nodes n _ := ⟨positions_kept n, states_missed n⟩
+  nodes n _ := ⟨positions_kept n, states_missed n, states_apart n⟩
   answers n _ _ _ _ := CallProof.callsJudgedTruly (answers n)
 
 theorem siblings : SiblingsKeepArguments code takeAll prog real ms 5 := CallProof.siblingsKeepArguments given

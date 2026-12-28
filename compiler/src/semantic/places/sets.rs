@@ -23,8 +23,7 @@ use crate::semantic::place_graph::{Chain, Fold, OrderedSteps, Pairing, PlaceGrap
 /// Why a reader lists the paths of a set.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Listing {
-    /// A loop header describes a rebound holder [REF-1]: by each location on
-    /// its own under the active rules, by one for each root under the draft's.
+    /// A loop header describes a rebound holder [REF-1]: by one location for each root.
     LoopHeader,
     /// A rejection names the places it is about.
     Rejection,

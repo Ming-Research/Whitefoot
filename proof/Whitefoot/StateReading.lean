@@ -164,6 +164,55 @@ def SeparationsRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ)
         sp.separation f x.1 = some (c.measures σ.toRelSetting (separationNameTy src prm sp f x.1 x.2 c))
     | none => sp.separation f x.1 = none
 
+/-! ## The bindings whose referent the source fixes [REF-1, OWN-1] -/
+
+/-- Whether a place at a position starts from the referent of its base, where
+the base is a binding whose referent the source fixes. -/
+def throughReferent (f : SourceFn) (pos : SPos) (p : Tree) : Bool :=
+  match p.kids with
+  | .node "pbase" [.leaf x] :: steps => ((scopeAt f pos).lookup x.text).all fun r =>
+      !knownReference f r || (steps.take 1).any isReferentStep
+  | _ => true
+
+/-- Whether a borrowed place is the whole run a reference parameter is of,
+through the parameter or a copy of it. -/
+def borrowsRun (f : SourceFn) (pos : SPos) (p : Tree) : Bool :=
+  match p.kids with
+  | [.node "pbase" [.leaf x], s] => isReferentStep s && ((scopeAt f pos).lookup x.text).any fun r =>
+      (referentAt f pos r).any fun root => f.rangeParams.any (referentName · == root)
+  | _ => false
+
+/-- Whether an expression at a position takes no value from such a binding but
+a copy of its reference: the binding is read whole, neither moved nor borrowed,
+and any other place based on it starts from its referent. The referent is
+borrowed whole only where it is no run. -/
+def copiesReferences (f : SourceFn) (pos : SPos) (e : Tree) : Bool :=
+  match e.kids with
+  | [.node "atom" [.node "borrow_expr" [_, p]]] => throughReferent f pos p && !borrowsRun f pos p
+  | [.node "atom" [.leaf _, p]] => throughReferent f pos p
+  | [.node "atom" [p]] => p.kids.length == 1 || throughReferent f pos p
+  | _ => true
+
+/-- Whether each expression of a function's body does, the `move` of the value
+a destructuring takes apart among them (`rowExprs`). -/
+def referencesCopied (f : SourceFn) : Bool :=
+  (typedExprs f).all (fun x => copiesReferences f x.1 x.2) &&
+    (statementsOf f).all fun x => (rowExprs x.2.stmt).all (copiesReferences f x.1)
+
+/-- A binding whose referent the source fixes holds the reference it was bound
+with wherever it is in scope.
+
+- `used`: the body may pass the reference, bind an alias or go through it
+  to its referent [REF-1]. The binding has a reference kind [TYPE-8] and
+  supplies no own-mode root for a consumption [OWN-1]. The binding itself
+  cannot be borrowed [REF-1]. A run is only the base of a subscript, a range
+  or a measure, so no borrow is of the whole of one [TYPE-7].
+- `released`: no edge releases it, since a reference owns nothing [STOR-3]. -/
+structure ReferencesRead (src : Source) (prm : RowParams) : Prop where
+  used : ∀ f ∈ src.fns, referencesCopied f = true
+  released : ∀ f ∈ src.fns, ∀ (pt : SourcePt) (gone : List String), pt.fn = f.name →
+    ∀ r ∈ releasedRoots prm pt gone, knownReference f r = false
+
 /-! ## The operation table's queries -/
 
 /-- A setting's domain queries are the operation table's [REL-1, OP-17], where
@@ -184,6 +233,17 @@ named constants hold at the start of an execution.
 
 - `table`, `operation`: at each value row of the operation table the rows run
   the table, and the setting applies a row as the rows do [OP-17].
+- `rowKeys`: where an expression the source types calls a row, the key the acts
+  name the row by reads back as the row and the type arguments the call writes,
+  so the setting applies the row the call runs [CALL-6].
+- `borrows`: no operand that a row, a construction or a run of elements takes the
+  value of borrows a place: a row's operands have its types [OP-17], an aggregate
+  holds no reference [TYPE-8], and an endpoint is a `u64` [REF-4]. A subscript is none
+  of these, since a map takes a reference as its key [TYPE-12]. And no expression
+  borrows the length of selected entries, which the acts would form a reference to as
+  to a field, while it is a value of the reference to the entries (`MeasureSelects`).
+- `nullary`: a construction of a struct or variant without a field writes none
+  [GRAM-8].
 - `total`: a call that resolves to an operation a declaration names is a call
   of the declaration, which owes its requirements and applies no row
   (`declaredCall?`), so the operation has no Domain of its own to stop at: a
@@ -214,6 +274,8 @@ named constants hold at the start of an execution.
 - `rows`: the effect rows, the references to runs and the call graph are
   those the source writes, and what a declaration outside it promises holds of
   what the rows return (`RowsRead`, `StateRows.lean`).
+- `known`: the body and its edges leave each binding whose referent the source
+  fixes with the reference it was bound with (`ReferencesRead`) [OWN-1, REF-1].
 - `references`, `states`: a reference to a type refers to that type, and the
   type of an object's state is given of a handle's type alone [SHARE-1].
 - `carried`: the types carry an invariant only where a struct declares one,
@@ -243,6 +305,14 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
     OpFamily.ofSpelling? row = some (.op o) → prm.operation row targs ws = tableOperation row targs ws
   operation : ∀ (r : String) (ws : List Owned),
     σ.apply r ws = (prm.operation (rowKeyParts r).1 (rowKeyParts r).2 ws).toOption
+  rowKeys : ∀ f ∈ src.fns, ∀ p ∈ typedExprs f, ∀ (ck : List Tree) (row : String), p.2.kids = [.node "call" ck] →
+    resolveCall prm src (.node "call" ck) = .operation row →
+      rowKeyParts (rowKeyOf row (callTargs ck)) = (row, callTargs ck)
+  borrows : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f,
+    (∀ a ∈ valueOperands prm src x.2, borrowedOutright (atomExpr a) = none) ∧
+      ∀ p, borrowedOutright x.2 = some p → ∀ b, measured? prm src p ≠ some (b, .entries)
+  nullary : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ (ck : List Tree) (tag : Nat), x.2.kids = [.node "call" ck] →
+    resolveCall prm src (.node "call" ck) = .construction tag [] → callArgs ck = []
   total : ∀ (path : List String) (row : String), prm.callee src path = .operation row →
     (sp.declared row).isSome = true → ∀ (targs : List String) (ws : List Owned) (why : String),
       prm.operation row targs ws = .error why → stuckOwner why ≠ some .operations
@@ -276,6 +346,7 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
   types : TypesRead src prm sp
   places : PlacesRead src prm sp
   rows : RowsRead src prm sp
+  known : ReferencesRead src prm
   references : ∀ t u : σ.Ty, sp.refOf t = some u → σ.referent u = some t
   states : ∀ t u : σ.Ty, sp.stateOf t = some u → ∀ w, σ.typed w t = true → ∃ o, w = .handle o
   carried : (∀ d ∈ src.decls, (writtenInvariants d).isSome = true) ∧

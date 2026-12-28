@@ -201,14 +201,16 @@ def OverlapAt.CoverAt [TypeSys T] [ContractReads K] (o : OverlapAt T) (self : Bo
 
 /-- The covers a caller of `bnd` compares keep apart in a store, for
 activation `act`, as they resolve at a point (`o`): the caller compared
-exactly these across two arguments [EFF-5]. The first three speak of the
+exactly these across two arguments [EFF-5]. The first two speak of the
 parameters `ok` holds of.
 
-- `apart`: two covers at different reference parameters, one a write, that
+- `reached`: two covers at different reference parameters, one a write, that
   meet their bounds and shapes select storage apart, bases of ranges and the
-  numbers of selected entries included (`Sel.Apart`).
-- `around`: where one of the two ends sooner, what the other selects clears the
-  storage it ends at (`Sel.clears`).
+  numbers of selected entries included (`Sel.Apart`). Where one of the two ends
+  sooner, what the other selects clears the storage it ends at (`Sel.clears`).
+  Each may be read as a call reaches it, a last `next` as `free` and a last
+  `last` as `filled` (`stepsDuringCall`): the judgment tells the two parts
+  apart from what it tells the slot of the moment apart from [WIN-2].
 - `removed`: where one of the two ends in a window's last or filled part, what
   the other selects lies nowhere below the window and is no range of its
   elements, an empty one included (`Sel.Outside`), and the whole of it is apart
@@ -216,13 +218,11 @@ parameters `ok` holds of.
 - `constant`: a parameter the row writes refers to no named constant. -/
 structure CoversApart [DecidableEq T] [TypeSys T] [ContractReads K] (ok : String → Prop) (bnd : Boundary T K)
     (o : OverlapAt T) (val : Valuation) (now : Store) (act : ActId) : Prop where
-  apart : ∀ v w x y xs ys, o.CoverAt bnd v x xs → o.CoverAt bnd w y ys → x ≠ y → ok x → ok y → (v || w) = true → ∀ X Y,
-    (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val now act X →
-    (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val now act Y → X.Apart Y
-  around : ∀ v w x y xs ys, o.CoverAt bnd v x xs → o.CoverAt bnd w y ys → x ≠ y → ok x → ok y → (v || w) = true →
-    ∀ k Z Y,
-    (⟨.refParam x, xs.take k⟩ : RPlace T).Stands o.tc val now act Z →
-    (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val now act Y → Y.clears Z
+  reached : ∀ v w x y xs ys xs' ys', o.CoverAt bnd v x xs → o.CoverAt bnd w y ys → StepsReached xs xs' →
+    StepsReached ys ys' → x ≠ y → ok x → ok y → (v || w) = true → ∀ Y,
+    (⟨.refParam y, ys'⟩ : RPlace T).Stands o.tc val now act Y →
+    (∀ X, (⟨.refParam x, xs'⟩ : RPlace T).Stands o.tc val now act X → X.Apart Y) ∧
+      ∀ k Z, (⟨.refParam x, xs'.take k⟩ : RPlace T).Stands o.tc val now act Z → Y.clears Z
   removed : ∀ v w x y xs ys t a, o.CoverAt bnd v x xs → o.CoverAt bnd w y (ys ++ [.part t a]) → x ≠ y →
     ok x → ok y → (v || w) = true → a.holdsLast = true → ∀ W, (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val now act (.one W) →
     (∀ k Z, PlainSteps (xs.take k) → (⟨.refParam x, xs.take k⟩ : RPlace T).Stands o.tc val now act Z → Z.Outside W) ∧
@@ -233,14 +233,18 @@ structure CoversApart [DecidableEq T] [TypeSys T] [ContractReads K] (ok : String
 /-- What a node's answer that two places of different roots are apart
 (`rowApart`) says of a store: a place that meets its bounds and shapes is
 apart from the other where that one does too (`Sel.Apart`), and clears the
-storage of every part of the other's path that does. Of two places at reference
-parameters it speaks where `ok` holds of both. -/
+storage of every part of the other's path that does. It says so of each path as
+a call reaches it too (`stepsDuringCall`): a call whose row names a window's
+last element, or the slot after it, removes or appends more than one. Of two
+places at reference parameters it speaks where `ok` holds of both. -/
 def RowApartOn [DecidableEq T] [TypeSys T] [ContractReads K] (ok : String → Prop) (self : Boundary T K) (o : OverlapAt T)
     (val : Valuation) (now : Store) (act : ActId) : Prop :=
-  ∀ (p q : RPlace T) (y : Sel), RootsKept ok p.root q.root →
+  ∀ (p q : RPlace T) (ps qs : List (StepR T)) (y : Sel), RootsKept ok p.root q.root →
     (rowApart self o p q = true ∨ rowApart self o q p = true) →
-    q.Stands o.tc val now act y →
-    (∀ x, p.Stands o.tc val now act x → x.Apart y) ∧ ∀ k z, (p.take k).Stands o.tc val now act z → y.clears z
+    StepsReached p.steps ps → StepsReached q.steps qs →
+    (⟨q.root, qs⟩ : RPlace T).Stands o.tc val now act y →
+    (∀ x, (⟨p.root, ps⟩ : RPlace T).Stands o.tc val now act x → x.Apart y) ∧
+      ∀ k z, (⟨p.root, ps.take k⟩ : RPlace T).Stands o.tc val now act z → y.clears z
 
 /-- What a range from `lo` up to `hi` of a selection holds below the
 selection's present length, whether `hi` is at or below that length or past it.
@@ -267,13 +271,16 @@ def RPlace.StandsBelow [DecidableEq T] (tc : TypeCells T) (val : Valuation) (st 
 passed, of which `RowApartOn` says nothing: what the range holds below the
 present length is apart from what the other place selects, and clears the
 storage of every part of the other's path that meets its bounds, also where the
-whole path does not. The other may be such a range too. -/
+whole path does not. The other may be such a range too. It says so of each path
+as a call reaches it too (`stepsDuringCall`), as `RowApartOn` does. -/
 def RowRangesApartOn [DecidableEq T] [TypeSys T] [ContractReads K] (self : Boundary T K) (o : OverlapAt T)
     (val : Valuation) (now : Store) (act : ActId) : Prop :=
-  ∀ (p q : RPlace T) (x : Sel), (rowApart self o p q = true ∨ rowApart self o q p = true) →
-    p.StandsBelow o.tc val now act x →
-    (∀ y, (q.Stands o.tc val now act y ∨ q.StandsBelow o.tc val now act y) → x.Apart y) ∧
-      ∀ k z, (q.take k).Stands o.tc val now act z → x.clears z
+  ∀ (p q : RPlace T) (ps qs : List (StepR T)) (x : Sel), (rowApart self o p q = true ∨ rowApart self o q p = true) →
+    StepsReached p.steps ps → StepsReached q.steps qs →
+    (⟨p.root, ps⟩ : RPlace T).StandsBelow o.tc val now act x →
+    (∀ y, ((⟨q.root, qs⟩ : RPlace T).Stands o.tc val now act y ∨
+        (⟨q.root, qs⟩ : RPlace T).StandsBelow o.tc val now act y) → x.Apart y) ∧
+      ∀ k z, (⟨q.root, qs.take k⟩ : RPlace T).Stands o.tc val now act z → x.clears z
 
 /-- Steps `xs` and `ys` are those of two entries of the function's row at its
 parameter `x` whose declared paths do not overlap at every position, which
@@ -415,7 +422,7 @@ structure PathsResolveByStep [DecidableEq T] [TypeSys T] [ContractReads K] (prog
     PlainSteps l.allSteps
   opened : ∀ gn g gb k site paths a s, prog.fn? gn = some g → g.body = some gb → k ∈ reachableVertices gb →
     (gb.node k).callSite? = some site → .ref paths ∈ site.args → a ∈ paths → a.root = .state s →
-    (r.states gn k).opened.contains s = true
+    (r.states gn k).openedNames.contains s = true
   selfTail : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
     facts.directSelf = true → site.callee = gn
 
@@ -630,6 +637,7 @@ establish what any caller must; each clause names the rule it is of.
   argument, within its bounds, and selects its storage [REF-1, REF-4].
 - `owned`: the caller passes storage of its own bindings, or a named constant
   for a parameter the row does not write [CONST-2].
+- `unopened`: the caller is no code of the program, so it opens no state.
 - `plain`: a reference is formed of no window part and no measure [WIN-2,
   TYPE-10].
 - `cells`, `rooted`, `steps`: the caller and the callee read one table of cells
@@ -644,6 +652,7 @@ structure EntryCall.Made [DecidableEq T] [TypeSys T] [ContractReads K] (e : Entr
   selects : e.Selects (fun _ => True) callee start act start
   owned : ∀ y, (∃ x, (e.passed y).root = .binding x) ∨
     (∃ k, (e.passed y).root = .constant k) ∧ ∀ w ∈ callee.row, w.root = y → w.cat ≠ .writes
+  unopened : e.state.opened = []
   plain : ∀ y l, e.state.resolve (e.passed y) = some l → PlainSteps l.allSteps
   cells : o.tc = e.state.tc
   rooted : ∀ a l, e.state.resolve a = some l → l.known.root = a.root
@@ -695,8 +704,22 @@ def ParametersMissOpenedStatesAt [Code C P] (c : C) (env : Env) (prog : Prog T K
     (r : Realization T P) (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K) (x a : String) (u v : Sel),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
-    f.boundary.refParams.contains x = true → (r.states fn i).opened.contains a = true →
+    f.boundary.refParams.contains x = true → (r.states fn i).openedNames.contains a = true →
     rootSel m.store fr.act (.refParam x) = some u → rootSel m.store fr.act (.state a) = some v →
+    u.RootsIn fun R => v.RootsIn fun R' => R ≠ R'
+
+/-- Owed by #1225, from the reading of a body (#762) and part L4 [SHARE-1,
+SHARE-2]: at a running frame of machine `m`, two states of different declared
+types that atomic statements of the function open have different roots, since an
+object keeps the type it was created with. Two states of one type may be one
+object. Part L4's `apartGround` accepts the same pairs in chapter 7's view of
+the same program. `RowApartSound` takes it for the case of two opened states
+(`statesApart`), which no call compared. -/
+def OpenedStatesApartAt [Code C P] (c : C) (env : Env) (r : Realization T P) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (a a' : String) (t t' : T) (u v : Sel),
+    RunningFrame c env m s st fr → r.site fr.point = some (fn, i) →
+    (a, t) ∈ (r.states fn i).opened → (a', t') ∈ (r.states fn i).opened → t ≠ t' →
+    rootSel m.store fr.act (.state a) = some u → rootSel m.store fr.act (.state a') = some v →
     u.RootsIn fun R => v.RootsIn fun R' => R ≠ R'
 
 end Kernel

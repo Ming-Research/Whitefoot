@@ -162,10 +162,9 @@ theorem IdsBelow.event (ha : IdsBelow n a) (c : Ctx Ty) (e : Ev Ty) :
     IdsBelow n (evStep c a e).1 := by
   cases e with
   | init | share => exact ((ha.leaves _ _).write _ _).bind _
+  | close x y => exact ((ha.leaves c [.use (wholeOf y) .move]).write _ _).bind _
   | joinOne | input | handle => exact (ha.write _ _).bind _
-  | atomicBegin x _ _ =>
-    show IdsBelow n (a.bindRef x [.path ⟨.state x, []⟩])
-    exact ha.bindRef x (by simp [Below])
+  | atomicBegin => exact AState.bindStates_keeps ha fun s hs y _ => hs.bindRef y.1 (by simp [Below])
   | atomicEnd => exact ha.invalidate _ _ _
   | assign p s =>
     have h := ha.leaves c s.leaves
@@ -179,7 +178,7 @@ theorem IdsBelow.event (ha : IdsBelow n a) (c : Ctx Ty) (e : Ev Ty) :
     · exact ha
     · split <;> first | exact h | exact h.write _ _
   | swap => simp only [evStep]; split <;> first | exact ha | exact (ha.write _ _).write _ _
-  | read | test | storeRef | branch | transfer | join => exact ha
+  | read | test | storeRef | branch | join => exact ha
   | start _ args _ => exact ha.leaves c args
   | formRef x p => exact ha.form c x p
   | formEntries x p _ _ =>

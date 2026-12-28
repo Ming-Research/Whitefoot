@@ -170,7 +170,7 @@ theorem name_inj (h : functionsAgree bodies prog vm = true) {f g : Nat} (hf : f 
     exact hf
   exact (List.Nodup.getElem?_inj lt nodup).mp (by rw [at' f hf, at' g hg, same])
 
-omit [DecidableEq T] [TypeSys T] [ContractReads K] in
+omit [TypeSys T] [ContractReads K] in
 /-- Each node of chapter 7's program is one of chapter 9's. -/
 theorem view_exists (functions : functionsAgree bodies prog vm = true)
     (numbered : bodiesAgree bodies prog states vm = true) {fn j : Nat} {b : Body T} {node : Node T}
@@ -346,26 +346,6 @@ theorem callsTyped_of_views (va : ViewsAgree tc pr bodies prog states vm) (accep
           | [] => rfl
           | [r] => exact discarded_drops starts (by rw [hr]; exact List.mem_singleton_self r)
           | _ :: _ :: _ => rw [hr] at few; simp at few
-    | transfer g n =>
-      have hg : g < bodies.length := by simpa [Ev.callee?] using callee
-      have hcb : bodies[g]? = some bodies[g] := List.getElem?_eq_getElem hg
-      have count := named_count (reads g _ rfl hcb)
-      rw [List.length_map] at count
-      unfold sameNode at same
-      dsimp only at same
-      cases hx : v.node (vm.node fn j) with
-      | tail site facts =>
-        rw [hx] at same
-        simp only [Bool.and_eq_true] at same
-        have eq := self g site facts hx (beq_iff_eq.mp same.1.1) hg same.1.2
-        have body : bodies[g] = b := by
-          subst eq
-          exact Option.some.inj (hcb.symm.trans hb)
-        unfold evTyped
-        dsimp only
-        rw [count, body, eq]
-        simp
-      | _ => rw [hx] at same; cases same
     | ret ss r =>
       have sig := functionsAll_at signatures hb hf
       try dsimp only at sig

@@ -1,0 +1,482 @@
+import Whitefoot.DescribeProof.Expressions.BindingKeys
+import Whitefoot.DescribeProof.Expressions.AtomShapes
+import Whitefoot.DescribeProof.Expressions.LaterUses
+import Whitefoot.DescribeProof.Expressions.Operands
+
+/-!
+# The atoms that borrow, and the step for every atom (part L8, #2182)
+
+A borrow of a run of elements is the run (`PlacesTo.runs`). A borrow of a place
+finds the place and forms a reference to it (`borrow_taken`): the acts find it
+too, where the store has one there, and one more act forms the reference below
+its root or through the reference it is reached by. What that act takes of the
+state beside the place is `ReferencesForm`.
+
+With the literal and the `move` (`AtomForms.lean`) that is every atom but one
+that reads a place (`atoms_taken`), and with the step for places the induction
+(`operands_taken`).
+-/
+
+namespace Kernel
+namespace DescribeProof
+
+open FormsProof RootTypes
+
+section Forming
+
+variable {σ : StateSetting} {st : State σ} {at_ : PlaceAt} {name : String} {ty : σ.Ty} {act : Act σ}
+
+/-- A reference that an act forms has the type of one. -/
+theorem forming_refers (forming : at_.forming name ty = some act) (formed : act.formedIn st = true) :
+    ∃ rty, σ.referent ty = some rty := by
+  cases root : at_.root with
+  | some r =>
+    simp only [PlaceAt.forming, root, Option.some.injEq] at forming
+    subst forming
+    simp only [Act.formedIn, Bool.and_eq_true] at formed
+    obtain ⟨⟨_, leads⟩, _⟩ := formed
+    unfold State.referencePath at leads
+    rw [Bool.and_eq_true, Option.any_eq_true] at leads
+    obtain ⟨_, _, _, same⟩ := leads
+    obtain ⟨rty, refers, _⟩ := (Option.any_eq_true _ _).1 same
+    exact ⟨rty, refers⟩
+  | none =>
+    cases through : at_.through with
+    | none => simp [PlaceAt.forming, root, through] at forming
+    | some ref =>
+      simp only [PlaceAt.forming, root, through, Option.map_some, Option.some.injEq] at forming
+      subst forming
+      simp only [Act.formedIn, Bool.and_eq_true, List.all_eq_true] at formed
+      obtain ⟨⟨⟨⟨_, _⟩, some_⟩, _⟩, parts⟩ := formed
+      obtain ⟨t, mem⟩ : ∃ t, t ∈ st.targetsOf st.nodes.length ref := by
+        cases h : st.targetsOf st.nodes.length ref with
+        | nil => simp [h] at some_
+        | cons t _ => exact ⟨t, List.mem_cons_self⟩
+      obtain ⟨_, _, fits⟩ := (Option.any_eq_true _ _).1 (parts t mem).2
+      unfold State.placeFormed at fits
+      split at fits
+      · unfold State.referencePath at fits
+        rw [Bool.and_eq_true, Option.any_eq_true] at fits
+        obtain ⟨_, _, _, same⟩ := fits
+        obtain ⟨rty, refers, _⟩ := (Option.any_eq_true _ _).1 same
+        exact ⟨rty, refers⟩
+      · rw [Bool.and_eq_true, Option.any_eq_true] at fits
+        obtain ⟨_, _, _, same⟩ := fits
+        obtain ⟨rty, refers, _⟩ := (Option.any_eq_true _ _).1 same
+        exact ⟨rty, refers⟩
+      · cases fits
+
+/-- The act goes to the place. -/
+theorem forming_goes (forming : at_.forming name ty = some act) :
+    ∃ p, act.place? = some p ∧ p ∈ at_.paths := by
+  cases root : at_.root with
+  | some r =>
+    simp only [PlaceAt.forming, root, Option.some.injEq] at forming
+    subst forming
+    exact ⟨⟨.root r, at_.path⟩, rfl, by simp [PlaceAt.paths, root]⟩
+  | none =>
+    cases through : at_.through with
+    | none => simp [PlaceAt.forming, root, through] at forming
+    | some ref =>
+      simp only [PlaceAt.forming, root, through, Option.map_some, Option.some.injEq] at forming
+      subst forming
+      exact ⟨⟨.through ref, at_.path⟩, rfl, by simp [PlaceAt.paths, through]⟩
+
+/-- A place that the next act forms a reference to is in use. -/
+theorem forming_inUse (forming : at_.forming name ty = some act) (formed : act.formedIn st = true)
+    {later : List (Act σ)} : at_.InUse st (act :: later) := by
+  obtain ⟨p, goes, mem⟩ := forming_goes forming
+  refine ⟨fun _ r root => ?_, .inr ⟨act, List.mem_cons_self, p, mem, [], by rw [goes, List.append_nil]⟩,
+    fun root ref through => ?_⟩
+  · simp only [PlaceAt.forming, root, Option.some.injEq] at forming
+    subst forming
+    simp only [Act.formedIn, Bool.and_eq_true] at formed
+    obtain ⟨⟨_, leads⟩, _⟩ := formed
+    unfold State.referencePath at leads
+    rw [Bool.and_eq_true, Option.any_eq_true] at leads
+    obtain ⟨_, _, type, _⟩ := leads
+    cases now : st.rootVer r with
+    | some _ => rfl
+    | none => simp [State.versionType, now] at type
+  · simp only [PlaceAt.forming, root, through, Option.map_some, Option.some.injEq] at forming
+    subst forming
+    simp only [Act.formedIn, Bool.and_eq_true] at formed
+    exact formed.1.2
+
+/-- It gives no root a version. -/
+theorem forming_roots (forming : at_.forming name ty = some act) : (st.perform act).roots = st.roots := by
+  cases root : at_.root with
+  | some r =>
+    simp only [PlaceAt.forming, root, Option.some.injEq] at forming
+    subst forming
+    show (st.formRef name r at_.path ty none).roots = _
+    unfold State.formRef
+    split
+    · exact StateProof.addValue_roots _ _ _ _
+    · rfl
+  | none =>
+    cases through : at_.through with
+    | none => simp [PlaceAt.forming, root, through] at forming
+    | some ref =>
+      simp only [PlaceAt.forming, root, through, Option.map_some, Option.some.injEq] at forming
+      subst forming
+      exact StateProof.addValue_roots _ _ _ _
+
+/-- A reference has each type that is one of references. -/
+theorem reference_typed (laws : StateLaws σ) {rty : σ.Ty} (refers : σ.referent ty = some rty) (p : Place)
+    (keys : List Place) : typedHeld σ (.ref p keys) ty = true := by
+  have inRange : inTypeRange σ (.ref p keys) ty = true := by
+    unfold inTypeRange
+    rw [(laws.referent_plain ty rty refers).1, (laws.referent_plain ty rty refers).2]
+  unfold typedHeld
+  rw [inRange, Bool.true_and]
+
+end Forming
+
+/-! ## What a reference is formed of -/
+
+/-- The facts about the root and the selected target that are independent of
+the binding read. For a formal root, #2199 supplies validity before the walk
+and at formation, #2191 supplies the path agreement and #2193 the capture.
+For an indirect target the place step needs its projection and the parent
+of a selected element. -/
+structure FormationFacts {σ : StateSetting} (start : State σ) (b : ArrivalAt σ)
+    (st : State σ) (a : ArrivalAt σ) (v : SValuation) (q : PlaceAt) (keys : List Place) : Prop where
+  root : ∀ r, q.root = some r → formalValid start b r = true ∧ formalValid st a r = true ∧
+    leadsAlike σ st v a r q.path = true ∧
+    (q.path = [] → st.projectionOf r = none → ∃ V, (st.rootVer r).bind (contentValue (evalAll σ v st)) = some V) ∧
+    ∀ ref, st.projectionOf r = some ref →
+      ((contentIn (evalAll σ v st) ref).map Held.selectors).getD [] = rootKeys st a r
+  through : q.root = none → ∀ ref, q.through = some ref →
+    ∀ t ∈ st.targetsOf st.nodes.length ref, t.selected v (evalAll σ v st) = true →
+      (t.capture.isRun = false → t.capture.isSaved = false → t.projection = st.projectionOf t.root) ∧
+      (t.path ++ q.path = [] → st.projectionOf t.root = none →
+        ∃ V, (st.rootVer t.root).bind (contentValue (evalAll σ v st)) = some V) ∧
+      (∀ own : Option Held, (own.map Held.selectors).getD [] = keys →
+        partKeys st (evalAll σ v st) (st.canon ref) own t = keys)
+
+/-- What remains to be supplied for formation after the acts that find a
+place. At each cut the standing row and edge give an `InRow` by
+`OperandPremises.inRow` for #2199. The equality between the root's keys and the keys of the binding
+read on the way is proved separately by `BindingKeys.at_formation`. -/
+def ReferencesForm : Prop :=
+  ∀ (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt)
+    (Q : Type) (E : Prop) (K : Walking (R.setting src) Q f.readAct E)
+    (fn : SourceFn) (rd : ActReads (R.setting src)) (q : SPos) (written : Tree → Tree),
+    OperandPremises env start received m prior s f K fn rd q written →
+    ∀ p, p.prod = "place" → Walked fn q written p →
+    ∀ fuel name acts at_, placeActs rd name fuel p = some (acts, at_) →
+    ∀ ty act later, at_.forming name ty = some act →
+    ∀ st b held, K.Edge (acts ++ act :: later) st b held → NamesPlaced rd.names f.readAct st b held →
+    ∀ c out, ActsTaken (R.setting src) st acts b c held out →
+    ∀ acc events first next, K.Stands first acc st b → K.Stands next (acc ++ events) (st.applyAll acts) c →
+    ∀ v, out v → CoversUnder (R.setting src) (st.applyAll acts) c v →
+    ∀ place keys, c.store.placeExists place = true → at_.Is (st.applyAll acts) c v place →
+      at_.Keys (st.applyAll acts) v keys → FormationFacts st b (st.applyAll acts) c v at_ keys
+
+/-! ## The walks and the acts of a borrow -/
+
+section Shapes
+
+variable {σ : StateSetting} {Q : Type} {act : ActId} {prm : RowParams} {source : Source}
+  {names : List (String × String)} {fuel : Nat} {n o p : Tree}
+
+theorem withAtom_run (kids : n.kids = [.node "borrow_expr" [o, p]]) {run : RunBorrow} (is : runBorrow? p = some run)
+    (k : Held → Row Q) :
+    withAtom prm source act names (fuel + 1) n k = withRunOf prm source act names fuel run k := by
+  rw [withAtom, kids]
+  split
+  · grind
+  · grind
+  · rename_i same
+    simp only [List.cons.injEq, Tree.node.injEq, and_true, true_and] at same
+    obtain ⟨_, rfl⟩ := same
+    rw [is]
+  · grind
+  · grind
+
+/-- A borrow of a place, which is not the length of selected entries. -/
+theorem withAtom_borrow (kids : n.kids = [.node "borrow_expr" [o, p]]) (none_ : runBorrow? p = none)
+    (measure : ∀ b, measured? prm source p ≠ some (b, .entries)) (k : Held → Row Q) :
+    withAtom prm source act names (fuel + 1) n k =
+      withPlace prm source act names fuel p fun q => k q.borrowed := by
+  rw [withAtom, kids]
+  split
+  · grind
+  · grind
+  · rename_i same
+    simp only [List.cons.injEq, Tree.node.injEq, and_true, true_and] at same
+    obtain ⟨_, rfl⟩ := same
+    rw [none_]
+    dsimp only
+    split
+    · rename_i b is
+      exact absurd is (measure b)
+    · rfl
+  · grind
+  · grind
+
+variable {rd : ActReads σ} {name x : String} {acts : List (Act σ)}
+
+theorem atomActs_run {run : RunBorrow} (is : runBorrow? p = some run)
+    (gives : atomActs rd name (fuel + 1) (.node "atom" [.node "borrow_expr" [o, p]]) = some (acts, x)) :
+    x = name ∧ ∃ made,
+      runActs rd name fuel run (atomExpr (.node "atom" [.node "borrow_expr" [o, p]])) = some (acts, made) := by
+  have h : (match runBorrow? p with
+      | some run => (runActs rd name fuel run (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))).map
+          fun (as, _) => (as, name)
+      | none => do
+        let (as, q) ← placeActs rd name fuel p
+        let ty ← rd.exprTy (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))
+        let form ← match q.root with
+          | some root => some (Act.form (σ := σ) name root q.path ty none)
+          | none => q.through.map fun ref => Act.refPart name ref q.path ty
+        return (as ++ [form], name)) = some (acts, x) := by
+    unfold atomActs at gives
+    exact gives
+  rw [is] at h
+  obtain ⟨⟨as, made⟩, found, e⟩ := Option.map_eq_some_iff.1 h
+  cases e
+  exact ⟨rfl, made, found⟩
+
+theorem atomActs_borrow (none_ : runBorrow? p = none)
+    (gives : atomActs rd name (fuel + 1) (.node "atom" [.node "borrow_expr" [o, p]]) = some (acts, x)) :
+    x = name ∧ ∃ as at_ ty form, placeActs rd name fuel p = some (as, at_) ∧
+      rd.exprTy (atomExpr (.node "atom" [.node "borrow_expr" [o, p]])) = some ty ∧ at_.forming name ty = some form ∧
+        acts = as ++ [form] := by
+  have h : (match runBorrow? p with
+      | some run => (runActs rd name fuel run (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))).map
+          fun (as, _) => (as, name)
+      | none => do
+        let (as, q) ← placeActs rd name fuel p
+        let ty ← rd.exprTy (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))
+        let form ← match q.root with
+          | some root => some (Act.form (σ := σ) name root q.path ty none)
+          | none => q.through.map fun ref => Act.refPart name ref q.path ty
+        return (as ++ [form], name)) = some (acts, x) := by
+    unfold atomActs at gives
+    exact gives
+  rw [none_] at h
+  obtain ⟨⟨as, at_⟩, found, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨ty, given, h⟩ := Option.bind_eq_some_iff.1 h
+  have h : ∃ form, at_.forming name ty = some form ∧ some (as ++ [form], name) = some (acts, x) := by
+    cases root : at_.root with
+    | some r =>
+      rw [root] at h
+      exact ⟨.form name r at_.path ty none, by simp only [PlaceAt.forming, root], h⟩
+    | none =>
+      rw [root] at h
+      have h : ((at_.through.map fun ref => Act.refPart (σ := σ) name ref at_.path ty).bind fun form =>
+        some (as ++ [form], name)) = some (acts, x) := h
+      obtain ⟨form, made, h⟩ := Option.bind_eq_some_iff.1 h
+      exact ⟨form, by simp only [PlaceAt.forming, root]; exact made, h⟩
+  obtain ⟨form, made, h⟩ := h
+  cases h
+  exact ⟨rfl, as, at_, ty, form, found, given, made, rfl⟩
+
+/-- The trees of an atom that has acts. -/
+theorem acts_kids {ak : List Tree} (gives : atomActs rd name fuel (.node "atom" ak) = some (acts, x)) :
+    (∃ t, ak = [.leaf t]) ∨ (∃ o p, ak = [.node "borrow_expr" [o, p]]) ∨ (∃ o p, ak = [.leaf o, p]) ∨
+      ∃ p, ak = [p] ∧ (∀ t, p ≠ .leaf t) ∧ ∀ l, p ≠ .node "borrow_expr" l := by
+  cases fuel with
+  | zero =>
+    unfold atomActs at gives
+    cases gives
+  | succ fuel =>
+    unfold atomActs at gives
+    split at gives
+    · next t kids => exact .inl ⟨t, kids⟩
+    · next o p kids => exact .inr (.inl ⟨o, p, kids⟩)
+    · cases gives
+    · next o p kids => exact .inr (.inr (.inl ⟨o, p, kids⟩))
+    · next p leaf _ borrow kids =>
+      refine .inr (.inr (.inr ⟨p, kids, fun t is => ?_, fun l is => ?_⟩))
+      · exact leaf t is
+      · exact borrow l is
+    · cases gives
+
+end Shapes
+
+/-! ## The atoms -/
+
+section TheAtoms
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop}
+  {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos}
+  {written : Tree → Tree}
+
+/-- Supply the two cuts of the parameter rule for a known-root borrow, including
+an empty path. The record lists come from the walker independently
+because a guard emits neither list. -/
+theorem OperandPremises.formationCuts
+    (given : OperandPremises env start received m prior s f K fn rd q written)
+    {p fuel name steps at_ r path ty extent later st b held c out acc events first next}
+    (place : placeActs rd name fuel p = some (steps, at_))
+    (edge : K.Edge (steps ++ .form name r path ty extent :: later) st b held)
+    (taken : ActsTaken (R.setting src) st steps b c held out)
+    (before : K.Stands first acc st b) (after : K.Stands next (acc ++ events) (st.applyAll steps) c) :
+    ∃ pre post, InRow R src m prior s f pre (steps ++ .form name r path ty extent :: later) st b held ∧
+      ValidWith m s f.readAct post (st.applyAll steps) c := by
+  obtain ⟨_, initial⟩ := given.inRow edge before
+  obtain ⟨_, final⟩ := given.inRow (K.edge_after (Formed.place_rootless place) edge taken) after
+  exact ⟨_, _, initial, final.2.1⟩
+
+/-- A borrow, of a run or of a place. -/
+theorem borrow_taken (forms : ReferencesForm) (given : OperandPremises env start received m prior s f K fn rd q written)
+    {n fuel : Nat} (le : fuel ≤ n) (places : PlacesTo K fn rd q written n) {o p : Tree}
+    (typed : (q, written (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))) ∈ typedExprs fn) :
+    AtomTaken K rd fuel (.node "atom" [.node "borrow_expr" [o, p]]) := by
+  intro fuel' name acts x gives later st b held acc k edge placed stands
+  obtain ⟨w, permits, h⟩ := given.premises
+  obtain ⟨tree, top, listed⟩ := given.reads
+  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
+  obtain ⟨mv, held_, back, _, _⟩ := reading_written h.reads hf listed
+  have kids : (Tree.node "atom" [.node "borrow_expr" [o, p]]).kids = [.node "borrow_expr" [o, p]] := rfl
+  cases fuel with
+  | zero =>
+    have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names 0
+        (.node "atom" [.node "borrow_expr" [o, p]]) : (Held → Row Q) → Row Q) =
+        fun _ => .outside "an atom nested deeper than its tokens" := by
+      funext k
+      rw [withAtom]
+    rw [walk]
+    exact .inr (.outside (by decide +kernel))
+  | succ fuel =>
+  cases fuel' with
+  | zero =>
+    unfold atomActs at gives
+    cases gives
+  | succ fuel' =>
+  cases run : runBorrow? p with
+  | some run_ =>
+    obtain ⟨named, made, found⟩ := atomActs_run run gives
+    rw [named]
+    have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1)
+        (.node "atom" [.node "borrow_expr" [o, p]]) : (Held → Row Q) → Row Q) =
+        withRunOf (R.params src) (R.source src) f.readAct rd.names fuel run_ :=
+      funext fun k => withAtom_run kids run k
+    rw [walk] at stands ⊢
+    exact .inr (places.runs fuel (by omega) (atomExpr (.node "atom" [.node "borrow_expr" [o, p]])) run_ run typed fuel' name
+      acts made found later st b held acc k edge placed stands)
+  | none =>
+    obtain ⟨named, as, at_, ty, form, found, given_, forming, rfl⟩ := atomActs_borrow run gives
+    have mem := typed
+    rw [back] at mem
+    obtain ⟨isPlace, plain⟩ := borrow_back h.reads hf held_ mem
+    obtain ⟨plain, typedPlace⟩ := plain run
+    rw [← back] at typedPlace
+    have outright : borrowedOutright (atomExpr (.node "atom" [.node "borrow_expr" [o, p]])) = some p := by
+      show (if (runBorrow? p).isSome = true then none else some p) = _
+      rw [run] <;> rfl
+    have measure : ∀ e, measured? (R.params src) (R.source src) p ≠ some (e, .entries) := by
+      intro e is
+      obtain ⟨e', is⟩ := measured_same (m := mv) is
+      refine (h.reads.borrows fn hf _ mem).2 (mv.written p) ?_ e' is
+      have inner : mv.written (.node "borrow_expr" [o, p]) = .node "borrow_expr" [mv.written o, mv.written p] :=
+        written_node (by decide) (by decide)
+      rw [written_expr, written_single, inner]
+      show (if (runBorrow? (mv.written p)).isSome = true then none else some (mv.written p)) = _
+      rw [plain] <;> rfl
+    have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1)
+        (.node "atom" [.node "borrow_expr" [o, p]]) : (Held → Row Q) → Row Q) =
+        fun k => withPlace (R.params src) (R.source src) f.readAct rd.names fuel p fun y => k y.borrowed :=
+      funext fun k => withAtom_borrow kids run measure k
+    rw [walk] at stands ⊢
+    have edge_ : K.Edge (as ++ form :: later) st b held := by
+      rw [show as ++ form :: later = as ++ [form] ++ later by simp]
+      exact edge
+    have first := places.places fuel (by omega) p isPlace (.inl typedPlace) fuel' name as at_ found (form :: later) st b
+      held acc _ edge_ placed stands
+    have rootless : Formed.Rootless as := fun act mem =>
+      Formed.atom_rootless gives act (List.mem_append_left _ mem)
+    cases first with
+    | stops why ends undefined =>
+      obtain ⟨goes, at_place, mem⟩ := forming_goes forming
+      exact .inr (.stops why (K.map KeyedPlace.borrowed ends) (undefined.used at_place mem _ _ _))
+    | gives events y z c out ends taken left value alike row =>
+      cases there : c.store.placeExists y.place with
+      | false =>
+        exact .inl ⟨by rw [outright]; simp, c.store, events, y.place, y.keys, K.map KeyedPlace.borrowed ends, there⟩
+      | true =>
+        obtain ⟨wf, formed⟩ := (given.edge (K.edge_after rootless edge_ taken)).formed h.accepts h.reads h.laws
+        have formed : form.formedIn (st.applyAll as) = true := by
+          simp only [State.actsFormed, Bool.and_eq_true] at formed
+          exact formed.1
+        obtain ⟨rty, refers⟩ := forming_refers forming formed
+        obtain ⟨last, acts, names⟩ := place_formed h.laws wf forming formed (prior := out) (p := y.place)
+          (keys := y.keys) fun v holds covers =>
+            have says := value v holds covers
+            have is := says.1 there (forming_inUse forming formed)
+            have facts := forms _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ given p isPlace (.inl typedPlace) fuel' name as at_
+              found ty form later forming st b held edge_ placed c out taken acc events _ _ stands row
+              v holds covers y.place y.keys there is says.2
+            ⟨is, {
+              root := fun r known => by
+                obtain ⟨before, valid, leads, whole, capture⟩ := facts.root r known
+                have keys := BindingKeys.at_formation given found (given.edge edge_).next placed taken holds covers
+                  is says.2 known before valid
+                exact ⟨valid, leads, whole, keys, fun ref proj => (capture ref proj).trans keys⟩
+              through := fun unknown ref through => by
+                have keys := says.2
+                unfold PlaceAt.Keys at keys
+                rw [through] at keys
+                exact ⟨(is.2 ref through).2.1, keys, facts.through unknown ref through⟩ }⟩
+        have roots := forming_roots (st := st.applyAll as) forming
+        have after : st.applyAll (as ++ [form]) = (st.applyAll as).perform form := by
+          rw [State.applyAll_append] <;> rfl
+        subst alike
+        refine .inr (.gives events y.borrowed y.borrowed c last (K.map KeyedPlace.borrowed ends) (taken.append acts)
+          ?_ (fun v holds covers => ?_) (.refl _) ?_)
+        · rw [after]
+          have both := K.left_after left (K.left_kept row roots)
+          rwa [List.append_nil] at both
+        · rw [after]
+          rw [named]
+          refine ⟨names v holds, fun t is => ?_⟩
+          cases given_.symm.trans is
+          exact reference_typed h.laws refers _ _
+        · rw [after]
+          exact K.stands_kept row roots
+
+/-- Every atom is taken, walked with a fuel that gives the places. -/
+theorem atoms_taken (forms : ReferencesForm)
+    (given : OperandPremises env start received m prior s f K fn rd q written) {n : Nat}
+    (places : PlacesTo K fn rd q written n) : AtomsTo K fn rd q written n := by
+  intro fuel le a is typed fuel' name acts x gives
+  obtain ⟨w, permits, h⟩ := given.premises
+  obtain ⟨tree, top, listed⟩ := given.reads
+  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
+  obtain ⟨mv, held_, back, _, _⟩ := reading_written h.reads hf listed
+  obtain ⟨ak, rfl⟩ := node_of is (by decide)
+  rcases acts_kids gives with ⟨t, rfl⟩ | ⟨o, p, rfl⟩ | ⟨o, p, rfl⟩ | ⟨p, rfl, leaf, borrow⟩
+  · exact literal_taken given typed fuel' name acts x gives
+  · exact borrow_taken forms given le places typed fuel' name acts x gives
+  · exact move_taken given typed fuel' name acts x gives
+  · have isPlace : p.prod = "place" := by
+      rw [back, written_expr, written_single] at typed
+      rcases atom_shape h.reads hf typed with ⟨t, e⟩ | ⟨_, _, e⟩ | ⟨_, e, is⟩ | ⟨o, p', e, _⟩
+      · exact absurd (written_to_leaf held_ (List.cons.inj e).1) (leaf t)
+      · exact absurd (List.cons.inj e).2 (by simp)
+      · cases e
+        exact (written_prod held_ p).symm.trans is
+      · have e : mv.written p = .node "borrow_expr" [o, p'] := (List.cons.inj e).1
+        have is : p.prod = "borrow_expr" := (written_prod held_ p).symm.trans (by rw [e] <;> rfl)
+        obtain ⟨l, rfl⟩ := node_of is (by decide)
+        exact absurd rfl (borrow l)
+    exact places.reads fuel le p isPlace typed fuel' name acts x gives
+
+/-- Atoms and places are taken, whatever fuel they are walked with. -/
+theorem operands_taken (places : PlacesStep) (forms : ReferencesForm)
+    (given : OperandPremises env start received m prior s f K fn rd q written) :
+    ∀ n, PlacesTo K fn rd q written n ∧ AtomsTo K fn rd q written n
+  | 0 => ⟨placesTo_zero, atoms_taken forms given placesTo_zero⟩
+  | n + 1 =>
+    have here := places _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ given n (operands_taken places forms given n).2
+    ⟨here, atoms_taken forms given here⟩
+
+end TheAtoms
+
+end DescribeProof
+end Kernel

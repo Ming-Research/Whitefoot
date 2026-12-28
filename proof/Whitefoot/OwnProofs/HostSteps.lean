@@ -115,7 +115,7 @@ theorem input_agrees (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.fram
   have released : d.ctl.releasedPlaces = [] := by
     rw [ctl]
     rfl
-  have binder : d.ctl.waitingBinder d.node = none := by
+  have binder : d.ctl.waitingBinder d.node = [] := by
     rw [ctl]
     rfl
   have put : d.store.put (Place.binding d.f.act name) (some (.owned v)) = some m'.store := by
@@ -209,7 +209,7 @@ theorem endExecutionStepShares : EndExecutionStepShares := by
 
 theorem inputStepAgrees : InputStepAgrees := by
   intro C P Ty _ _ R m m' s st f callers store evs dest n h hp hm hfr hres
-  exact ofRow (Q := fun R _ => R.AllAgree m') h hp hm hfr hres (fun _ e => by cases e) fun d h frames waits ctl =>
+  exact ofRow (Q := fun R _ => R.AllAgree m') h hp hm hfr hres fun d h frames waits ctl =>
     (input_agrees d h frames waits ctl).1
 
 theorem inputStepShares : InputStepShares := by
@@ -236,13 +236,13 @@ theorem inputStepShares : InputStepShares := by
   rw [Machine.afterRow_store] at stored
   cases step
   subst place
-  exact bound_row hfrom hp hm hfr hres at' (fun _ _ _ eq => by cases eq) last rfl rfl (fun _ _ eq => by cases eq)
+  exact bound_row hfrom hp hm hfr hres at' (fun _ _ _ eq => by cases eq) last
     List.mem_cons_self (fun before => ⟨before, rfl⟩) next (RowControl.edge_cases edge) strands id rfl rfl
     (fun _ _ _ _ _ => rfl) (fun z hz => .inl hz) stored
 
 theorem hostCallStepAgrees : HostCallStepAgrees := by
   intro C P Ty _ _ R m m' s st f callers store evs name args waits dest writes n h hp hm hfr hres
-  refine ofRow (Q := fun R _ => R.AllAgree m') h hp hm hfr hres (fun _ e => by cases e) fun d h frames below ctl => ?_
+  refine ofRow (Q := fun R _ => R.AllAgree m') h hp hm hfr hres fun d h frames below ctl => ?_
   cases waits with
   | true => exact (waiting_agrees d h frames below ctl).1
   | false => exact HostSites.now_agrees h frames below ctl
@@ -254,10 +254,6 @@ theorem hostCallStepShares : HostCallStepShares := by
   obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of hfrom.1 run hres
   obtain ⟨onward, last⟩ := controlMatches_host at'.control
   obtain ⟨k, next, edge⟩ := onward.at_node at'.atNode
-  have ordinary : node.transfers = false := ordinary_of hfrom.1 at' fun callee i eq => by
-    rcases last with ⟨_, _, _, _, last, _⟩ | ⟨_, _, _, _, last, _⟩ <;>
-      · rw [show node.evs.getLast? = _ from last] at eq
-        cases eq
   obtain ⟨m1, e, step, rfl⟩ := rowStep_of_stepFrom hfrom hp hm hfr hres
   obtain ⟨mode, strands, _⟩ := Strands.ctlHost_strands step
   rw [Machine.afterRow_strands] at strands
@@ -269,10 +265,10 @@ theorem hostCallStepShares : HostCallStepShares := by
       · cases step
       · cases step
         exact (Machine.emit_store _ _ _).trans (Machine.afterRow_store m s store evs)
-    exact allShare_moved hfrom hp hm hfr hres at' ordinary stored strands id rfl next (RowControl.edge_cases edge)
+    exact allShare_moved hfrom hp hm hfr hres at' stored strands id rfl next (RowControl.edge_cases edge)
       fun _ _ _ eq => by cases eq
   | false =>
-    exact HostSites.of_row (Goal := fun R => R.AllShare (commit m1 e)) hfrom hp hm hfr hres (fun _ e => by cases e)
+    exact HostSites.of_row (Goal := fun R _ => R.AllShare (commit m1 e)) hfrom hp hm hfr hres
       fun d h frames below ctl => HostSites.now_shares h frames below ctl
 
 theorem hostResumeAgrees : HostResumeAgrees := by

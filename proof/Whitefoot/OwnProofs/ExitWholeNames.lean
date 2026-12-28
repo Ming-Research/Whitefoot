@@ -7,8 +7,7 @@ A static access of a node's event that writes or consumes a binding whole (no
 written place, the locations `bindingLoc y`) names `y` in one of the ways the
 construct table writes a binding whole: a value written with
 `Ev.valueWrites`, a reference variable `Ev.boundRefs` binds, the binding an
-atomic statement's begin binds, a machine temporary or entry binding
-(`machineName`), or a parameter a self transfer hands its argument to
+atomic statement's begin binds, or a machine temporary (`machineName`)
 (`allWhole_event`). The accesses that resolve a place and the reads of
 operands only read bindings.
 -/
@@ -135,18 +134,17 @@ theorem allWhole_leaves (c : Ctx Ty) (st : AState Ty) (ls : List (Leaf Ty)) :
 /-! ## The events -/
 
 /-- `y` is a name an event writes whole: one of its value writes, a reference
-variable it binds, the binding its atomic statement's begin binds, a machine
-name, or a parameter of the body a self transfer hands an argument to. -/
-abbrev Ev.WholeName (b : Body Ty) (e : Ev Ty) (y : String) : Prop :=
+variable it binds, a binding its atomic statement's begin binds, or a machine
+name. -/
+abbrev Ev.WholeName (e : Ev Ty) (y : String) : Prop :=
   y ∈ e.valueWrites ∨ y ∈ e.boundRefs ∨
-    (∃ (h : RPlace Ty) (g : List (RPlace Ty)), e = Ev.atomicBegin y h g) ∨
-    machineName y = true ∨
-    ∃ (f n i : Nat) (t : Ty) (m : BindMode), e = Ev.transfer f n ∧ b.params[i]? = some (y, t, m)
+    y ∈ e.begun ∨
+    machineName y = true
 
 theorem allWhole_event (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) :
-    AllWhole (Ev.WholeName c.body e) (evAccesses kw c st k e) := by
-  have machine (y : String) (h : machineName y = true) : Ev.WholeName c.body e y :=
-    Or.inr (Or.inr (Or.inr (Or.inl h)))
+    AllWhole (Ev.WholeName e) (evAccesses kw c st k e) := by
+  have machine (y : String) (h : machineName y = true) : Ev.WholeName e y :=
+    Or.inr (Or.inr (Or.inr h))
   cases e with
   | init x s =>
     simp only [evAccesses]
@@ -219,13 +217,10 @@ theorem allWhole_event (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) :
       · exact .nil
   | call f args ws dest tail =>
     simp only [evAccesses]
-    refine .append (.flatMap fun a _ => ?_) ?_
-    · cases a with
-      | own l => exact allWhole_leaf _ _ l
-      | ref q => exact .of_reads (allReads_resolve _ _ _)
-    · split
-      · exact .map fun i _ => wholeIn_binding (machine _ (machineName_tempName _ _))
-      · exact .nil
+    refine .flatMap fun a _ => ?_
+    cases a with
+    | own l => exact allWhole_leaf _ _ l
+    | ref q => exact .of_reads (allReads_resolve _ _ _)
   | ret s r =>
     simp only [evAccesses]
     exact .flatMap fun l _ => allWhole_leaf _ _ l
@@ -244,25 +239,15 @@ theorem allWhole_event (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) :
   | share x s t =>
     simp only [evAccesses]
     exact allWhole_leaves _ _ _
+  | close x y =>
+    simp only [evAccesses]
+    exact .cons (wholeIn_binding (Or.inl (by simp [Ev.valueWrites]))) .nil
   | scopeExit scopes =>
     simp only [evAccesses]
     exact .nil
   | branch p =>
     simp only [evAccesses]
     exact .append (.of_reads (allReads_resolve _ _ _)) (.cons wholeIn_placed .nil)
-  | transfer f n =>
-    simp only [evAccesses]
-    refine .flatMap fun i _ => ?_
-    refine .cons (wholeIn_binding (machine _ (machineName_tempName _ _))) ?_
-    generalize hp : c.body.params[i]? = pr
-    rcases pr with _ | ⟨x, t, m⟩
-    · exact .cons wholeIn_empty .nil
-    · have hx : Ev.WholeName c.body (Ev.transfer f n) x :=
-        Or.inr (Or.inr (Or.inr (Or.inr ⟨f, n, i, t, m, rfl, hp⟩)))
-      cases m
-      · exact .cons (wholeIn_binding hx) .nil
-      · exact .cons (wholeIn_binding hx)
-          (.cons (wholeIn_binding (machine _ (Creation.entry_machine x))) .nil)
   | start f args dest =>
     simp only [evAccesses]
     exact allWhole_leaves _ _ _
@@ -277,8 +262,8 @@ theorem allWhole_event (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) :
     exact .append (.of_reads (allReads_resolve _ _ _)) (.cons wholeIn_placed .nil)
   | atomicBegin x h g =>
     simp only [evAccesses]
-    exact .append (.of_reads (allReads_resolve _ _ _))
-      (.cons wholeIn_placed (.cons (wholeIn_binding (Or.inr (Or.inr (Or.inl ⟨h, g, rfl⟩)))) .nil))
+    exact .append (.flatMap fun y _ => .append (.of_reads (allReads_resolve _ _ _)) (.cons wholeIn_placed .nil))
+      (.map fun y mem => wholeIn_binding (Or.inr (Or.inr (Or.inl (List.mem_map.mpr ⟨y, mem, rfl⟩)))))
   | atomicEnd x =>
     simp only [evAccesses]
     exact .nil

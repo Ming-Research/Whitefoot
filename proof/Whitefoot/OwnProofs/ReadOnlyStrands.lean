@@ -61,7 +61,7 @@ theorem not_writable_zero {fn : Nat} (hc : R.nodeOf f.point = some (fn, 0)) : ¬
   rintro ⟨fn', j', b', x, point, body, label, _⟩
   have at' : (fn, 0) = (fn', j') := Option.some.inj (hc.symm.trans point)
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj at'
-  exact not_open_zero hc body (x := x) ⟨fn, 0, b', point, body, atomic_of_label label, label⟩
+  exact not_open_zero hc body (x := x) ⟨fn, 0, b', point, body, atomic_of_label label, x, label, b'.target_binder x⟩
 
 omit [Code C P] [DecidableEq Ty] in
 /-- The frames of a strand whose first frame went on. -/
@@ -129,20 +129,14 @@ theorem control_closed (reach : R.Reached m) (old : AllClosed R m) (stack : st.f
     exact old y hy
   have edge := S.rf.edge
   cases ctl with
-  | goto n =>
-    obtain ⟨plain, next⟩ := edge
-    rcases next with ⟨_, _, _, zero⟩ | next
-    · have h2 := goto_strands hss
-      rw [S.hM1s] at h2
-      exact closed_set h2 old (closed_head own stack rfl rfl
-        fun write => (not_writable_zero (f := { f with point := n }) zero write).elim)
-    · exact goes (goto_strands hss) rfl rfl rfl plain next
+  | goto n => exact goes (goto_strands hss) rfl rfl rfl edge.1 edge.2
   | scopeExit es rs n => exact goes (scopeExit_out hss) rfl rfl rfl edge.1 edge.2
   | create kind w v dest n =>
-    cases kind with
-    | shared => exact goes (ctlCreate_strands hss) rfl rfl rfl edge.1 edge.2
-    | _ => exact False.elim edge
+    exact goes (ctlCreate_strands hss) rfl rfl rfl edge.1 edge.2
   | share o dest n => exact goes (ctlShare_strands hss) rfl rfl rfl edge.1 edge.2
+  | close handle dest n =>
+    obtain ⟨_, _, _, _, h2⟩ := ctlClose_strands hss
+    exact goes h2 rfl rfl rfl edge.1 edge.2
   | input dest n => exact goes (ctlInput_strands hss) rfl rfl rfl edge.1 edge.2
   | host name args waits d ws n =>
     obtain ⟨_, h2, _⟩ := ctlHost_strands hss
@@ -189,6 +183,13 @@ theorem control_closed (reach : R.Reached m) (old : AllClosed R m) (stack : st.f
     · refine rests h2 (fun x hx => ?_) rfl
       rw [stack, eq]
       exact List.mem_cons_of_mem _ hx
+  | tail entry args rel =>
+    have h2 := tail_strands hss
+    rw [S.hM1s] at h2
+    refine closed_set h2 old fun read g hg => ?_
+    rcases List.mem_cons.mp hg with rfl | hg
+    · exact not_writable_zero edge.2
+    · exact own read g (by rw [stack]; exact List.mem_cons_of_mem _ hg)
   | _ => exact False.elim edge
 
 end Controls
@@ -236,7 +237,7 @@ theorem atomic_closed (headers : HeadersMatchTheirStatements R) (reach : R.Reach
     (hend : m.ended = none) (hs : m.strand? s = some st) (hp : st.pending = [])
     (hm : st.mode = .atomic o hd seen next) (hfr : st.frames = g :: rest) (hh0 : st.holding = [])
     (hwait : AtomicWait R.prog R.nodeOf g next) (words : hd.words[seen.length]? = none)
-    (free : m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false)
+    (free : (hd.held o).any (fun i => m.strands.any fun x => x.id != st.id && x.holding.contains i) = false)
     (read : hd.readOnly = true) : ∀ k ∈ { g with point := next } :: rest, ¬ Writable R k := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have hinv := hold_inv reach
@@ -244,7 +245,7 @@ theorem atomic_closed (headers : HeadersMatchTheirStatements R) (reach : R.Reach
   have atomic := atomic_of_label label
   rcases List.mem_cons.mp hk with rfl | hk
   · obtain ⟨fn, j, b', node, hn1, hb, hnode, ⟨n, hn2, _⟩, x', hh', gd, last⟩ := hwait
-    have begins : BeginAt R g x' := ⟨fn, j, b', node, hn1, hb, hnode, hh', gd, last⟩
+    have begins : BeginTarget R g x' := ⟨fn, j, b', node, hn1, hb, hnode, hh', gd, last⟩
     have label' := ((hinv.wl st mem).2 o hd seen next g rest hm hfr fn j n b' x' hn1 hn2 hb
       (hasAtomic_of_begin hnode last) begins).2
     have point' : R.nodeOf next = some (fn', j') := point
@@ -265,21 +266,20 @@ theorem atomic_closed (headers : HeadersMatchTheirStatements R) (reach : R.Reach
     have lookup : nodeAt? R.tc R.prog R.pr fn j = some (ctxAt R.tc (R.pr fn) b' j, a, node) := by
       simp [nodeAt?, hb, Realized.ins_of_stateAt hb state, hnode, ctxAt]
     have same := (headers m s st g rest o hd seen next fn j _ a node reach.2.2.1 hend hs hp hm words
-      (by rw [(reached_strands reach.1 reach.2.2.1).held_alone hs hm]; simpa using free) hfr hn1 lookup).1
+      free hfr hn1 lookup).1
     rw [read] at same
     simp only [readOnlyStatement, only] at same
     have reads : b'.readsOnly R.tc x' = true := by
       refine List.any_eq_true.mpr ⟨node, List.mem_of_getElem? hnode, List.any_eq_true.mpr
         ⟨.atomicBegin x' hh' gd, by rw [only]; exact List.mem_singleton_self _, ?_⟩⟩
-      simp only [beq_self_eq_true, Bool.true_and]
-      exact same.symm
+      exact Bool.or_eq_true_iff.mpr (.inl (Bool.and_eq_true_iff.mpr ⟨beq_self_eq_true _, same.symm⟩))
     rw [reads] at write
     cases write
   · obtain ⟨younger, older, split⟩ := List.append_of_mem hk
     have holds := hinv.sh st mem
     rw [hfr, hh0, split] at holds
-    obtain ⟨_, eq, _⟩ := OpenStates.holding_split (g :: younger) holds ⟨fn', j', b, point, body, atomic, label⟩
-    cases eq
+    obtain ⟨_, no, _⟩ := HoldingChanges.holds_target (OpenStates.holding_split (g :: younger) holds point body label).1
+    cases no
 
 /-- Every step of a strand keeps it. -/
 theorem strand_closed (headers : HeadersMatchTheirStatements R) (reach : R.Reached m) (old : AllClosed R m)
@@ -327,8 +327,7 @@ theorem strand_closed (headers : HeadersMatchTheirStatements R) (reach : R.Reach
       obtain ⟨fn, j, b, node, hn1, hb, _, ⟨k, hn2, _⟩, _⟩ := hjoin
       exact closed_set hstr old (closed_head own hfr frames only (writable_back hn1 hn2 hb
         ((hinv.wl st mem).1 ids next g rest hmode hfr fn j k b hn1 hn2 hb)))
-    · obtain ⟨st', hstr, _, _, hcase⟩ := atomic_out hend hs hcomp hexh hp hmode hfr
-        ((reached_strands reach.1 reach.2.2.1).held_alone hs hmode) hss
+    · obtain ⟨st', hstr, _, _, hcase⟩ := atomic_out hend hs hcomp hexh hp hmode hfr hss
       rcases hcase with ⟨_, frames, _, _, only⟩ | ⟨_, _, frames, words, free, only⟩
       · exact closed_set hstr old (closed_sub own (fun g hg => by rw [← frames]; exact hg) only)
       · refine closed_set hstr old fun read => ?_

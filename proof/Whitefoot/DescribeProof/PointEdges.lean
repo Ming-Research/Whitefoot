@@ -1,17 +1,46 @@
-import Whitefoot.DescribeProof.CallEdges
-import Whitefoot.DescribeProof.SourceForms
+import Whitefoot.DescribeProof.Forms.Points
 
 /-!
-# A point the program reaches has an edge (part L8, #1992)
+# A point the program reaches has an edge (part L8, #1992, #2025)
 
 Acceptance asks that the code goes on from each point the program reaches, or
 that the activation ends there (`incompleteFlow`), so each such point has an
 edge (`point_edge`).
 -/
 
-namespace Kernel.DescribeProof.CallEdges
+namespace Kernel.DescribeProof.Formed
 
-open _root_.Kernel.DescribeProof.Formed
+section Chain
+
+variable {σ : StateSetting}
+
+theorem passChain_keeps (f : SourceFn) (inv : SPos → Option LocalInvariant) (base : SPt) (label : String)
+    (passed : List Passed) (start : SPt × List (Act σ)) (j : Nat) (pts : List (SPt × Into σ SPt))
+    {x : SPt × Into σ SPt} (h : x ∈ pts) : x ∈ (passChain f inv base label start passed j pts).1 := by
+  obtain ⟨new, list, _⟩ := passChain_facts f inv base label passed start j pts
+  rw [list]
+  exact List.mem_append_left _ h
+
+/-- An edge with a call begins its chain at the call's continuation. -/
+theorem chainOf_continues (f : SourceFn) (inv : SPos → Option LocalInvariant) {e : SymEdge σ} {c : SymCall σ}
+    (called : e.call = some c) :
+    ∃ after, (e.callPoint, Into.continuation (SPt.of e.src) e.acts c.info after) ∈ (chainOf f inv e).2.1 := by
+  unfold chainOf
+  rw [called]
+  exact ⟨_, passChain_keeps _ _ _ _ _ _ _ _ List.mem_cons_self⟩
+
+/-- So does one that ends its activation. -/
+theorem exitPoints_continues {e : SymEdge σ} {c : SymCall σ} (called : e.call = some c) (ends : e.exit.isSome = true) :
+    ∃ y, e.exitPoints = some y ∧
+      (e.callPoint, Into.continuation (SPt.of e.src) e.acts c.info []) ∈ y.1 := by
+  obtain ⟨x, exit⟩ := Option.isSome_iff_exists.1 ends
+  unfold SymEdge.exitPoints
+  rw [exit]
+  refine ⟨_, rfl, ?_⟩
+  simp only [called]
+  exact List.mem_cons_self
+
+end Chain
 
 section Built
 
@@ -51,6 +80,32 @@ theorem exits_ending {sig : EntrySig σ} (entry : sp.entry f = some sig) {x}
   rfl
 
 end Built
+
+/-! ## What a point's form needs -/
+
+private theorem range_some (n : Nat) : List.range (max 1 n) ≠ [] := by
+  intro none'
+  have len := congrArg List.length none'
+  rw [List.length_range, List.length_nil] at len
+  omega
+
+/-- A point that needs edges or ends by its statement's form needs one at
+least. -/
+theorem needed_some {prm : RowParams} {src : Source} {f : SourceFn} {s : Tree} {p : SourcePt} {ks ends : List Nat}
+    (h : neededEdges prm src f s p = some (ks, ends)) : ks ≠ [] ∨ ends ≠ [] := by
+  unfold neededEdges at h
+  dsimp only at h
+  repeat' split at h
+  all_goals first
+    | (simp only [Option.bind_eq_some_iff] at h
+       obtain ⟨_, _, h⟩ := h)
+    | skip
+  all_goals repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (cases h; exact .inl (List.cons_ne_nil _ _))
+    | (cases h; exact .inr (List.cons_ne_nil _ _))
+    | (cases h; exact .inl (range_some _))
 
 section Source
 
@@ -93,6 +148,40 @@ theorem edge_from {f : SourceFn} {e : SymEdge (R.setting src)}
       obtain ⟨here, named, caller, _⟩ := edge_at _ _ _ f (List.mem_filter.1 mem).1
       exact ⟨here, named, caller⟩
 
+/-- A reached edge with a call has the call's continuation in the code. -/
+theorem edge_into (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src).fns)
+    {e : SymEdge (R.setting src)}
+    (h : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f ∨
+      e ∈ exitEdges (R.params src) (R.stateParams src) (R.source src) f) {c : SymCall (R.setting src)}
+    (called : e.call = some c) :
+    ∃ q after, SymCode.into (R.symbolic src) q = .continuation (SPt.of e.src) e.acts c.info after ∧
+      (SPt.of e.src, e.acts, c.info) ∈ (R.symbolic src).continuations := by
+  obtain ⟨settled, sig, entry, table, _⟩ := part_built R src reads f hf
+  suffices listed : ∃ after, (e.callPoint, Into.continuation (SPt.of e.src) e.acts c.info after) ∈
+      (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).table by
+    obtain ⟨after, listed⟩ := listed
+    have there : (e.callPoint, Into.continuation (SPt.of e.src) e.acts c.info after) ∈ (R.symbolic src).table := by
+      rw [symbolic_table]
+      exact List.mem_flatMap.2 ⟨f, hf, table ▸ listed⟩
+    have into := into_entry (table_nodup R src reads) there
+    refine ⟨e.callPoint, after, into, ?_⟩
+    unfold SrcCode.continuations
+    refine List.mem_filterMap.2 ⟨e.callPoint, ?_, ?_⟩
+    · show e.callPoint ∈ topo (R.symbolic src).table
+      exact (topo_spec _ (table_nodup R src reads)).2.2.2 _ there fun d hd => table_fed R src accepts reads _ there d hd
+    · rw [show SymCode.into (R.symbolic src) e.callPoint = _ from into]
+  rw [buildFn_table _ _ _ f settled entry]
+  rcases h with h | h
+  · obtain ⟨after, mem⟩ := chainOf_continues f ((R.stateParams src).localInvariant f) called
+    exact ⟨after, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
+      (List.mem_flatMap.2 ⟨_, List.mem_map.2 ⟨e, h, rfl⟩, mem⟩))))⟩
+  · have ends : e.exit.isSome = true := by
+      have mem := (List.mem_filter.1 h).1
+      rw [fnEdges_eq] at mem
+      exact (List.mem_filter.1 mem).2
+    obtain ⟨y, points, mem⟩ := exitPoints_continues called ends
+    exact ⟨[], List.mem_append_right _ (List.mem_flatMap.2 ⟨y, List.mem_filterMap.2 ⟨e, h, points⟩, mem⟩)⟩
+
 /-- The code goes on from each point the program reaches, or ends there. -/
 theorem point_edge (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
     {st : State (R.setting src)} (state : R.stateAt src (SPt.of p) = some st) :
@@ -119,7 +208,6 @@ theorem point_edge (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt
     rw [stands] at flow
     exact absurd rfl flow
   | some s0 =>
-    have arms := SourceForms.match_arms (RootTypes.stmt_derived reads hf stands)
     refine ⟨s0, rfl, Classical.byContradiction fun none_ => ?_⟩
     have off : ∀ g ∈ (R.source src).fns, ∀ e,
         (e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) g ∨
@@ -162,25 +250,8 @@ theorem point_edge (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt
       · rfl
       · rfl
       · rfl
-    refine flow (wants _ fun eq => ?_)
-    cases passes : propagated? s0.stmt with
-    | none =>
-      simp only [passes, Option.bind_none] at eq
-      repeat' split at eq
-      all_goals first
-        | (cases eq; done)
-        | (simp at eq; done)
-        | (simp only [Option.some.injEq, Prod.mk.injEq, List.range_eq_nil, List.length_eq_zero_iff] at eq
-           exact arms (by assumption) eq.1)
-    | some e =>
-      simp only [passes, Option.bind_some] at eq
-      repeat' split at eq
-      all_goals first
-        | (cases eq; done)
-        | (simp at eq; done)
-        | (simp only [Option.some.injEq, Prod.mk.injEq, List.range_eq_nil, List.length_eq_zero_iff] at eq
-           exact arms (by assumption) eq.1)
+    exact flow (wants _ fun eq => (needed_some eq).elim (fun h => h rfl) fun h => h rfl)
 
 end Source
 
-end Kernel.DescribeProof.CallEdges
+end Kernel.DescribeProof.Formed

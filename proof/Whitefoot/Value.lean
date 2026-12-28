@@ -9,7 +9,7 @@ copying its tree, and nothing a step computes can depend on where a value is
 stored.
 
 The library's declarations live in the namespace `Kernel`, apart from the
-older model's `Whitefoot`, so that one module may import both.
+fragment reader's `Whitefoot`, so that one module may import both.
 -/
 
 namespace Kernel

@@ -10,8 +10,7 @@ stops the row at each later access, for a reason that is not chapter 7's.
 Wherever the premise accepts what the row did, the store must hold what
 `RowPart.Boundary` says at each event boundary reached, and the row must not be
 stuck for a reason of chapter 7's: a change that breaks either is a
-counterexample to `PartBoundariesHold`, `LaterAccessesDefined` or
-`TransferAccessesDefined`. The boundary is computed here from the definitions
+counterexample to `PartBoundariesHold` or `LaterAccessesDefined`. The boundary is computed here from the definitions
 that statement names, not from the premise.
 
 The second part has further suspects, as `OwnershipStopsTesting.lean` has: a
@@ -117,11 +116,9 @@ def boundary (x : Site) (n : Nat) (s : Store) (acc : List RowEvent) : Bool :=
   let a := (x.node.evs.take n).foldl (fun st e => (evStep x.ctx st e).1) x.input
   let rt := stackRootTy x.low.prog { node := fun p => some p } x.strand.frames s
   let trace := (x.machine.afterRow x.strand.id s acc).trace
-  let opened := match b.openBinder j, b.openState j entry act with
-    | some y, some q =>
-      match b.decl? y with
-      | some (t, .ref) => holdsFitExcept cells s t q []
-      | _ => true
+  let opened := (b.openBinders j).all fun y =>
+    match b.decl? y, boundState entry act y with
+    | some (t, .ref), some q => holdsFitExcept cells s t q []
     | _, _ => true
   let held := a.holders.all fun h => h.invalid.isSome ||
     match s.root? (.binding act h.name) with
@@ -143,7 +140,7 @@ what the premise accepts up to there counts. -/
 def broken (x : Site) (premise : Bool) (row : Row Pt) : List String :=
   let cs := x.cutsOf row
   let here := s!"function {x.frame.point.1} node {x.frame.point.2}"
-  let bounds := if x.node.transfers then [] else
+  let bounds :=
     (List.range x.node.evs.length).filterMap fun n =>
       let k := (nodeAccesses (keyWidths x.val) x.ctx x.input (x.node.evs.take n)).length
       match cs[k]? with
@@ -377,14 +374,12 @@ def summarized (x : Site) : Site :=
       (s.roots.find? fun (r, _) => match r with | .state _ => true | _ => false).map fun (r, _) => s.setRoot r none).getD [])
   [(true, some false)]
 
--- After a self-tail call's arguments and before its scope exit, no boundary
--- reads what a temporary holds; the target the parameter was passed is read
--- [FN-10].
-#eval expectEq "a self-tail call's temporary and its parameter's target"
-  ([tempName "arg" 1, entryName "bytes"].map fun x =>
-    changedStore selfTransferRange.low (1, 1) 1 fun act s =>
-      some (s.setRoot (.binding act x) (some (.ref (Place.binding act "missing")))))
-  [[(true, some true)], [(true, some false)]]
+-- After a self-tail call's arguments and before its scope exit, the target
+-- the parameter was passed is read [FN-10].
+#eval expectEq "a self-tail call's parameter's target"
+  (changedStore selfTransferRange.low (1, 1) 1 fun act s =>
+    some (s.setRoot (.binding act (entryName "bytes")) (some (.ref (Place.binding act "missing")))))
+  [(true, some false)]
 
 /-- The changes the premise accepts once the row has made the access changed,
 by program and node, and whether a place was changed. -/
@@ -412,7 +407,7 @@ def beginsWithin (inner : Bool) : Lowered :=
         nodes := [
           nd [.share "h" (.leaf (lit (u 1))) "u64"] [1],
           nd [.handle "k" (B "h")] [2],
-          nd [.atomicBegin "v" (B "h") []] [3],
+          nd [.atomicBegin "v" (B "h") {}] [3],
           nd [.call 1 [.ref (via "v"), .own (mv (B "k"))] [via "v"] [] false] [4],
           nd [.atomicEnd "v"] [5],
           nd [.scopeExit [["v"]]] [6],
@@ -421,16 +416,17 @@ def beginsWithin (inner : Bool) : Lowered :=
       { params := [("p", "u64", .ref), ("k", "Shared", .own)], locals := [("y", "u64", .ref)], row := [rowWrites "p"],
         results := ["unit"],
         nodes := (if inner then
-            [nd [.atomicBegin "y" (B "k") []] [1], nd [.atomicEnd "y"] [2], nd [.scopeExit [["y"]]] [3]]
+            [nd [.atomicBegin "y" (B "k") {}] [1], nd [.atomicEnd "y"] [2], nd [.scopeExit [["y"]]] [3]]
           else [nd [.scopeExit []] [1], nd [.scopeExit []] [2], nd [.scopeExit []] [3]]) ++
           [nd [.assign (via "p") (.leaf (lit (u 2))), .scopeExit []] [4],
            nd [.scopeExit [["p", "k"]]] [5],
            nd [retUnit] []] }] }
 
-/-- The self-tail call of `selfTransferRange`, whose row writes another
-reference into its argument temporary. -/
+/-- The self-tail call of `selfTransferRange`, whose row passes another
+reference. -/
 def tailPasses (change : Held → Held) : Lowered :=
-  { selfTransferRange.low with patch := [((1, 1), patchRow (fun _ v => if v.targets.isSome then change v else v) id)] }
+  { selfTransferRange.low with patch := [((1, 1), patchRow (fun _ v => v)
+    (tailBinds fun _ v => if v.targets.isSome then change v else v))] }
 
 /-- A state passed on through two callees, the second writing it. -/
 def passesTwice (readOnly : Bool) (handle : T) : Lowered :=
@@ -467,7 +463,7 @@ def guardLocal (live : Bool) : Lowered :=
       nodes := [
         nd [.init (if live then "w" else "x") (.leaf (lit (u 1)))] [1],
         nd [.share "h" (.leaf (lit (u 1))) "u64"] [2],
-        nd [.atomicBegin "v" (B "h") [B "w"]] [3],
+        nd [.atomicBegin "v" (B "h") { guard := [B "w"] }] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
         nd [.scopeExit [["h", "w", "x"]]] [6],
@@ -488,7 +484,7 @@ def guardPayload : Lowered :=
       locals := [("h", "Shared<Link>", .own), ("v", "Link", .ref)],
       nodes := [
         nd [.share "h" (.leaf (lit (.agg false 0 .nil))) "Link"] [1],
-        nd [.atomicBegin "v" (B "h") [via "v" [.payload 1 0]]] [2],
+        nd [.atomicBegin "v" (B "h") { guard := [via "v" [.payload 1 0]] }] [2],
         nd [.atomicEnd "v"] [3],
         nd [.scopeExit [["v"]]] [4],
         nd [.scopeExit [["h"]]] [5],
@@ -660,7 +656,7 @@ def stuckLater (L : Lowered) : List (Pt × Nat × Nat) :=
     match execRow x.strand.reach x.row x.machine.store [] with
     | .ok .. => []
     | .stuck why =>
-      if stuckOwner why != some .ownership || x.node.transfers || !(x.broken false x.row).all (·.endsWith why) then [] else
+      if stuckOwner why != some .ownership || !(x.broken false x.row).all (·.endsWith why) then [] else
       let made := (x.cutsOf x.row).length - 1
       (List.range x.node.evs.length).filterMap fun n =>
         let k := (nodeAccesses (keyWidths x.val) x.ctx x.input (x.node.evs.take n)).length

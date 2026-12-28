@@ -151,9 +151,10 @@ theorem value_right {s v : Tree} (h : valueForm? s = some v) : s.prod = "let_stm
 
 /-- The statement that takes a conditional's or a `match`'s value is a `let` of
 one name. -/
-theorem init_root {src : Source} {prm : RowParams} {σ : StateSetting} {sp : SourceStateParams σ}
+theorem init_binding {src : Source} {prm : RowParams} {σ : StateSetting} {sp : SourceStateParams σ}
     {bound : List (String × Owned)} {f : SourceFn} (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
-    {pos q : SPos} {x : String} (h : enclosingInit f.body pos = some (q, x)) : binderName x q ∈ bindingRoots f := by
+    {pos q : SPos} {x : String} (h : enclosingInit f.body pos = some (q, x)) :
+    ∃ s v, stmtAt f.body q = some s ∧ valueForm? s.stmt = some v ∧ bindsAfter s = [x] := by
   unfold enclosingInit at h
   obtain ⟨at_, _, found⟩ := List.exists_of_findSome?_eq_some h
   cases hs : stmtAt f.body at_ with
@@ -174,10 +175,16 @@ theorem init_root {src : Source} {prm : RowParams} {σ : StateSetting} {sp : Sou
         cases e
         rfl
       subst same
-      refine introduced_root (e := (y'.text, binderName y'.text q)) (mem_bodyPositions hs) hs (.inl ⟨?_, rfl⟩)
-      rw [binds]
-      exact List.mem_cons_self
+      exact ⟨s0, v, hs, value, binds⟩
     · cases found
+
+theorem init_root {src : Source} {prm : RowParams} {σ : StateSetting} {sp : SourceStateParams σ}
+    {bound : List (String × Owned)} {f : SourceFn} (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
+    {pos q : SPos} {x : String} (h : enclosingInit f.body pos = some (q, x)) : binderName x q ∈ bindingRoots f := by
+  obtain ⟨s, _, hs, _, binds⟩ := init_binding reads hf h
+  refine introduced_root (e := (x, binderName x q)) (mem_bodyPositions hs) hs (.inl ⟨?_, rfl⟩)
+  rw [binds]
+  exact List.mem_cons_self
 
 /-! ## A `match` -/
 
@@ -204,10 +211,10 @@ theorem arms_kids {s0 : Tree} (plain : s0.stmt.prod ≠ "stmt") :
   rw [stmt_same plain] <;> rfl
 
 /-- Each binder of an arm is a binding of the function. -/
-theorem arm_bound {f : SourceFn} {pos : SPos} (here : pos ∈ fnPositions f) {s0 : Tree} (hs : stmtAt f.body pos = some s0)
+theorem arm_binding {pos : SPos} {s0 : Tree}
     (kind : (matched s0.stmt).prod = "match_stmt" ∨ (matched s0.stmt).prod = "value_match")
     {k : Nat} {arm : Tree} (ha : (armsOf s0)[k]? = some arm) {p : String × String} (hp : p ∈ armBinders arm) :
-    binderName p.2 (pos ++ [k]) ∈ bindingRoots f := by
+    Introduces s0 pos (p.2, binderName p.2 (pos ++ [k])) := by
   have le : k < (armsOf s0).length := (List.getElem?_eq_some_iff.1 ha).1
   have blocks : (blocksOf s0).length = (armsOf s0).length := by
     have e : blocksOf s0 = formBlocks (matched s0.stmt) := by
@@ -228,13 +235,18 @@ theorem arm_bound {f : SourceFn} {pos : SPos} (here : pos ∈ fnPositions f) {s0
     | some t =>
       rw [(value_right v).1]
       decide
-  refine introduced_root (e := (p.2, binderName p.2 (pos ++ [k]))) here hs
-    (.inr ⟨k, by rw [blocks]; exact le, ?_, rfl⟩)
+  refine .inr ⟨k, by rw [blocks]; exact le, ?_, rfl⟩
   unfold bindsIn
   dsimp only
   rw [ite_eq_right (by simpa using other.1), ite_eq_right (by simpa using other.2.1)]
   have same : armsOf s0.stmt = armsOf s0 := arms_kids other.2.2
   rw [same, ha]
   exact List.mem_map.2 ⟨p, hp, rfl⟩
+
+theorem arm_bound {f : SourceFn} {pos : SPos} (here : pos ∈ fnPositions f) {s0 : Tree} (hs : stmtAt f.body pos = some s0)
+    (kind : (matched s0.stmt).prod = "match_stmt" ∨ (matched s0.stmt).prod = "value_match")
+    {k : Nat} {arm : Tree} (ha : (armsOf s0)[k]? = some arm) {p : String × String} (hp : p ∈ armBinders arm) :
+    binderName p.2 (pos ++ [k]) ∈ bindingRoots f := by
+  exact introduced_root (e := (p.2, binderName p.2 (pos ++ [k]))) here hs (arm_binding kind ha hp)
 
 end Kernel.DescribeProof.RootTypes

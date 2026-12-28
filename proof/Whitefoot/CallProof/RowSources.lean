@@ -159,7 +159,9 @@ omit [Code C P] in
 theorem prefix_store {r : StrandReach} {point : P} {row : Row P} {s s' : Store} {evs : List RowEvent} {ctl : Control P}
     (ok : execRow r row s [] = .ok s' evs ctl) {k : Nat} (lt : k < (RowEvent.accesses evs).length) :
     ∃ now, row.storeBefore r point s k = some now := by
-  obtain ⟨_, path⟩ := AttemptsRealized.finishes ok
+  obtain ⟨_, path⟩ := execRow_induction r row s s' evs ctl ok
+    (fun t acc => ∃ next, RowPrefix r row s next t acc)
+    ⟨_, .entry⟩ (fun pre move _ _ => ⟨_, .step pre move⟩)
   obtain ⟨_, now, _, _, _, _, _, _, pre, _, len, _⟩ := CutRow.cut_at path lt
   refine ⟨now, ?_⟩
   rw [← len]
@@ -271,7 +273,7 @@ theorem passed_in (h : PassedTo c env r ms p A t q) {t' : Nat} (le : t' ≤ t) {
     (hy : y ∈ (ms t').strands) (hh : fr ∈ y.frames) (from_ : BegunFrom c env ms p A fr.act) {fn : String} {i : Nat}
     (site : r.site fr.point = some (fn, i)) {S : Store}
     (how : S = (ms t').store ∨ ∃ n, rowStoreBefore c (ms t') y fr n = some S) :
-    PassedIn (r.states fn i).opened S fr.act q := by
+    PassedIn (r.states fn i).openedNames S fr.act q := by
   rcases h.2 with ⟨d, x, root, no⟩ | ⟨o, root, op, _⟩
   · exact .inl ⟨d, x, root, fun e => no (e ▸ from_)⟩
   · exact .inr ⟨o, root, fun k => op ⟨t', y, fr, fn, i, S, le, hy, hh, from_, site, how, k⟩⟩

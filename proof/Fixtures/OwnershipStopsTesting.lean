@@ -39,7 +39,6 @@ def missed (L : Lowered) : List String :=
      ("no race", ms.all fun m => m.record && !racesE m.trace.toList),
      ("RowsAttemptTheirNode", (OwnStops.unattempted L 60 (Machine.start L) []).isEmpty),
      ("HeadersMatchTheirStatements", ms.all (guardsAt L)),
-     ("transfersFollowTailCalls", transfersFollowTailCalls L.prog),
      ("programPlacesNamed", programPlacesNamed cells L.pr L.prog),
      ("readOnlyStatesKept", readOnlyStatesKept cells L.pr L.prog),
      ("resultsReceived", resultsReceived cells L.prog),
@@ -63,7 +62,7 @@ def inStatement (readOnly : Bool) (block : List (Ev T)) (rest : OwnProgram T := 
               locals := [("h", handle, .own), ("v", "u64", .ref), ("x", "u64", .own)],
               nodes := [
                 nd [.share "h" (.leaf (lit (u 1))) "u64"] [1],
-                nd [.atomicBegin "v" (B "h") []] [2],
+                nd [.atomicBegin "v" (B "h") {}] [2],
                 nd block [3],
                 nd [.atomicEnd "v"] [4],
                 nd [.scopeExit [["v"]]] [5],
@@ -152,7 +151,7 @@ def consumesState (readOnly : Bool) : Lowered :=
         locals := [("h", "Shared<Slots<u64>>", .own), ("v", slots, .ref)],
         nodes := [
           nd [.share "h" (.leaf (lit (full [u 1]))) slots] [1],
-          nd [.atomicBegin "v" (B "h") []] [2],
+          nd [.atomicBegin "v" (B "h") {}] [2],
           nd [.update (via "v") 1 [] []] [3],
           nd [.atomicEnd "v"] [4],
           nd [.scopeExit [["v"]]] [5],
@@ -508,15 +507,17 @@ def guardTesting (test : ObjId → Test) : Lowered :=
 
 /-! ## The forms of a program -/
 
--- A transfer at a function's entry, one a backedge returns to, and one after
--- a self-tail call that something but a scope exit follows.
-#eval expectEq "transfers with no tail call before them" ([
-    [nd [.transfer 0 0] []],
-    [nd [] [1], nd [.transfer 0 0] [], nd [] [] (some 1)],
-    [nd [.call 0 [] [] [] true, .init "x" (.leaf (lit (u 1)))] [1], nd [.transfer 0 0] []],
-    [nd [.call 0 [] [] [] true, .scopeExit []] [1], nd [.transfer 0 0] []]].map fun nodes =>
-      transfersFollowTailCalls [({ nodes } : Body T)])
-  [false, false, false, true]
+-- The node of a self-tail call goes nowhere and ends in its one scope exit:
+-- one with a successor, one a backedge leaves, one with no scope exit and one
+-- whose scope exit something follows are not formed.
+#eval expectEq "the nodes of self-tail calls" ([
+    [nd [.call 0 [] [] [] true, .scopeExit []] []],
+    [nd [.call 0 [] [] [] true, .scopeExit []] [1], nd [] []],
+    [nd [.call 0 [] [] [] true, .scopeExit []] [] (some 0)],
+    [nd [.call 0 [] [] [] true] []],
+    [nd [.call 0 [] [] [] true, .scopeExit [], .init "x" (.leaf (lit (u 1)))] []]].map fun nodes =>
+      Body.edgesFormed ({ nodes } : Body T))
+  [true, false, false, false, false]
 
 /-- A range formation whose upper end is read from `hi`, initialized or not. -/
 def rangeEnd (live : Bool) : OwnProgram T :=

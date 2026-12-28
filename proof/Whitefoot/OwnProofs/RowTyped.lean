@@ -1,5 +1,4 @@
 import Whitefoot.OwnProofs.EventHandles
-import Whitefoot.OwnProofs.TransferHandles
 
 /-!
 # A row keeps the types of the handles it moves
@@ -7,12 +6,12 @@ import Whitefoot.OwnProofs.TransferHandles
 A row of a machine whose handles name objects of a list at their types leaves
 a store of which the same holds, and hands its control only handles of the
 list, at their types (`row_typed`). The store is sound at each event boundary
-of the node (`boundaries_sound`, from `event_kept`), and the event that ends the
-step hands its control what the row premise finds among its reads
-(`carried_kept`). A begin and a self transfer are the one event of their nodes
-(`begin_kept`, `transfer_typed`). A begin is on an object of the list, at the
-type of its handle and of each binding that names the object (`begin_typed`),
-which asks only that the run reaches the machine.
+of the node (`boundaries_sound`, from `event_kept`), and an event that hands the
+step's control a value hands it what the row premise finds among its reads
+(`carried_kept`). A begin is the one event of its node (`begin_kept`). It is on objects of the list, each at the
+type of its handle and of each binding that names it (`begin_typed`), so the
+statement bindings of a frame that name one object are declared alike
+(`names_alike`). Both ask only that the run reaches the machine.
 -/
 
 namespace Kernel
@@ -129,7 +128,7 @@ theorem boundaries_sound (noBegin : d.node.beginsAtomic = false) (plain : litera
 
 end Ordinary
 
-/-- What the event that ends a step hands its control is of the list. -/
+/-- What an event hands its step's control is of the list. -/
 theorem carried_kept {d : RowContext C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : List RowEvent}
     (S : Here d pre e post s prior) (plain : literalsWithoutHandles d.R.prog = true) (typed : Typed d.R H d.m)
     (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (sound : Sound d.toRowRun H s) (kept : Kept d.toRowRun)
@@ -164,13 +163,10 @@ theorem carried_kept {d : RowContext C P Ty} {pre post : List (Ev Ty)} {e : Ev T
       rw [hc] at mem
       exact (List.not_mem_nil mem).elim
   | call f args ws dest tail =>
-    cases tail with
-    | true => exact (List.not_mem_nil mem).elim
-    | false =>
-      have handed := (event_quiet S typed once sound rfl here cut').2.2
-      unfold Handed at handed
-      generalize d.ctl = ctl at handed mem
-      cases ctl <;> first | exact (List.not_mem_nil mem).elim | exact handed p mem
+    have handed := (event_quiet S typed once sound rfl here cut').2.2
+    unfold Handed at handed
+    generalize d.ctl = ctl at handed mem
+    cases tail <;> cases ctl <;> first | exact (List.not_mem_nil mem).elim | exact handed p mem
   | update q f args ws =>
     have handed := (event_quiet S typed once sound rfl here cut').2.2
     unfold Handed at handed
@@ -198,34 +194,41 @@ theorem carried_kept {d : RowContext C P Ty} {pre post : List (Ev Ty)} {e : Ev T
 
 /-! ## A begin -/
 
-/-- The accesses of a begin before the one that writes its binding. -/
-private abbrev beginReads (d : RowRun C P Ty) (h : RPlace Ty) : List (SAccess Ty) :=
-  resolveAccesses d.widths d.context (d.captures []).input h ++
-    [⟨.read, resolve (d.captures []).input h, false, some h, none⟩]
+/-- The accesses of a begin before those that write its bindings. -/
+private abbrev beginReads (d : RowRun C P Ty) (x : String) (h : RPlace Ty) (g : AtomicHead Ty) : List (SAccess Ty) :=
+  (g.named x h).flatMap fun y => resolveAccesses d.widths d.context (d.captures []).input y.2 ++
+    [⟨.read, resolve (d.captures []).input y.2, false, some y.2, none⟩]
 
-private theorem begin_inside (d : RowRun C P Ty) (x : String) (h : RPlace Ty) (g : List (RPlace Ty)) :
+private theorem begin_inside (d : RowRun C P Ty) (x : String) (h : RPlace Ty) (g : AtomicHead Ty) :
     evAccesses d.widths d.context (d.captures []).input ([] : List (Ev Ty)).length (.atomicBegin x h g) =
-      beginReads d h ++ [bindWrite x] := by
-  simp [evAccesses, bindWrite, beginReads]
+      beginReads d x h g ++ (g.named x h).map fun y => bindWrite y.1 := rfl
 
-/-- The reads of a begin leave a sound store and find the object it hands its
+private theorem begin_quiet (d : RowRun C P Ty) (x : String) (h : RPlace Ty) (g : AtomicHead Ty) :
+    RowEditEvents.AllRead (beginReads d x h g) := by
+  intro z hz
+  obtain ⟨y, _, hz⟩ := List.mem_flatMap.mp hz
+  rcases List.mem_append.mp hz with hz | hz
+  · exact RowEditEvents.allRead_resolveAccesses _ _ y.2 z hz
+  · rw [List.mem_singleton.mp hz]
+
+/-- The reads of a begin leave a sound store and find the objects it hands its
 control. Nothing here asks the running frame's agreement. -/
-theorem begin_reads {d : RowRun C P Ty} {x : String} {h : RPlace Ty} {g : List (RPlace Ty)}
+theorem begin_reads {d : RowRun C P Ty} {x : String} {h : RPlace Ty} {g : AtomicHead Ty}
     (only : d.node.evs = [.atomicBegin x h g]) (registry : HandleMoves.Registry d.m) (typed : Typed d.R H d.m)
     (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (kept : Kept d) :
-    ∃ u, d.snapshot ((d.captures []).accesses + (beginReads d h).length) = some u ∧ Sound d H u ∧
+    ∃ u, d.snapshot ((d.captures []).accesses + (beginReads d x h g).length) = some u ∧ Sound d H u ∧
       ∀ p ∈ Handed d [] (.atomicBegin x h g), p ∈ H := by
   have split : d.node.evs = [] ++ .atomicBegin x h g :: [] := only
   have inside := begin_inside d x h g
-  have reads : RowEditEvents.AllRead (beginReads d h) := by
-    intro z hz
-    rcases List.mem_append.mp hz with hz | hz
-    · exact RowEditEvents.allRead_resolveAccesses _ _ h z hz
-    · rw [List.mem_singleton.mp hz]
-  have quiet : RowOwners.NoWrites (beginReads d h) := by
+  have reads := begin_quiet d x h g
+  have quiet : RowOwners.NoWrites (beginReads d x h g) := by
     intro z hz
     rw [reads z hz]
     exact fun h => nomatch h
+  have loud : ∀ sa ∈ (g.named x h).map (fun y => (bindWrite y.1 : SAccess Ty)), sa.kind = .write := by
+    intro sa mem
+    obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem
+    rfl
   have keeps : ∀ y : RowAccess d, y.access.kind = .consume →
       d.R.rootTy d.st.frames y.after = d.R.rootTy d.st.frames y.before := by
     intro y consume
@@ -233,93 +236,136 @@ theorem begin_reads {d : RowRun C P Ty} {x : String} {h : RPlace Ty} {g : List (
     obtain ⟨⟨pre, e, sa, ev⟩, _⟩ := y.positions
     have kind := kind_at ev
     obtain ⟨post, left, right, events, at_, _⟩ := ev
-    have eq : e = .atomicBegin x h g := by
-      have mem : e ∈ d.node.evs := by rw [events]; simp
-      rw [only] at mem
-      exact List.mem_singleton.mp mem
-    subst eq
-    have mem : sa ∈ evAccesses d.widths d.context (d.captures pre).input pre.length (.atomicBegin x h g) := by
-      rw [at_]
+    obtain ⟨rfl, rfl, _⟩ : pre = [] ∧ e = .atomicBegin x h g ∧ post = [] := by
+      rw [only] at events
+      cases pre with
+      | nil =>
+        obtain ⟨eq, nil⟩ := List.cons.inj events
+        exact ⟨rfl, eq.symm, nil.symm⟩
+      | cons _ pre =>
+        have none_ := (List.cons.inj events).2
+        cases pre <;> cases none_
+    have mem : sa ∈ beginReads d x h g ++ (g.named x h).map fun y => bindWrite y.1 := by
+      rw [← inside, at_]
       simp
     rw [kind] at consume
-    simp only [evAccesses, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at mem
-    rcases mem with mem | rfl | rfl
-    · rw [RowEditEvents.allRead_resolveAccesses _ _ h sa mem] at consume
+    rcases List.mem_append.mp mem with mem | mem
+    · rw [reads sa mem] at consume
       cases consume
-    · cases consume
-    · cases consume
+    · rw [loud sa mem] at consume
+      cases consume
   obtain ⟨s, prior, cut⟩ := d.boundary_exists [] ⟨_, rfl⟩
   have at0 := (d.position_of_boundary _ _ _ cut).2.2.2.1
   obtain rfl : s = d.m.store := by
     obtain ⟨_, count, row, path, _⟩ := cut
     exact (path.same_cut d.f.point (RowPrefix.entry (r := d.st.reach) (start := d.start) (initial := d.m.store))
       (by rw [count]; rfl)).1
-  obtain ⟨u, at1, sound, founds⟩ := reads_sound typed once keeps split _ [] [bindWrite x] quiet
-    (by simpa using inside) (by simpa using at0) (sound_start registry typed) rfl
-  have loud : ∀ sa ∈ [(bindWrite x : SAccess Ty)], sa.kind = .write := fun sa mem => by
-    rw [List.mem_singleton.mp mem]
-    rfl
+  obtain ⟨u, at1, sound, founds⟩ := reads_sound typed once keeps split (beginReads d x h g) []
+    ((g.named x h).map fun y : String × RPlace Ty => bindWrite y.1) quiet inside (by simpa using at0) (sound_start registry typed) rfl
   exact ⟨u, at1, sound, fun p hp =>
     founds_all inside loud founds p (List.contains_iff_mem.mp (List.all_eq_true.mp (kept_at kept split) p hp))⟩
 
-/-- The object a begin names is of the list, at the type of the state its handle's
-type names. -/
-theorem begin_held {d : RowRun C P Ty} {x : String} {h : RPlace Ty} {g : List (RPlace Ty)}
+/-- The objects a begin names are of the list, each at the type of the state its
+handle's type names. -/
+theorem begin_held {d : RowRun C P Ty} {x : String} {h : RPlace Ty} {g : AtomicHead Ty}
     (only : d.node.evs = [.atomicBegin x h g]) (registry : HandleMoves.Registry d.m) (typed : Typed d.R H d.m)
     (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (kept : Kept d) {o : ObjId} {hd : Atomic} {n : P}
-    (is : d.ctl = .atomicBegin o hd n) {th u : Ty} (place : d.b.placeTy d.R.tc h = some th)
-    (state : d.R.tc.state th = some u) : (o, u) ∈ H := by
+    (is : d.ctl = .atomicBegin o hd n) : ∀ p ∈ handlesBegun d.R.tc d.b h g o hd, p ∈ H := by
   obtain ⟨_, _, _, handed⟩ := begin_reads only registry typed once kept
-  refine handed (o, u) ?_
-  have ty : (d.context.body.placeTy d.context.tc h).bind d.context.tc.state = some u := by
-    rw [show d.context.body.placeTy d.context.tc h = some th from place]
-    exact state
+  intro p mem
+  refine handed p ?_
   unfold Handed
   rw [is]
-  show (o, u) ∈ (((d.context.body.placeTy d.context.tc h).bind d.context.tc.state).map (o, ·)).toList
-  rw [ty]
-  exact List.mem_cons_self
+  exact mem
 
-/-- The node of a begin reads the handle and binds a reference: its store stays
-sound, and it hands its control the object of the handle it read. -/
-theorem begin_kept {d : RowDone C P Ty} {x : String} {h : RPlace Ty} {g : List (RPlace Ty)}
+/-- The writes of a begin's bindings leave a sound store. -/
+private theorem begin_writes {d : RowDone C P Ty} {x : String} {h : RPlace Ty} {g : AtomicHead Ty}
+    (only : d.node.evs = [.atomicBegin x h g]) (typed : Typed d.R H d.m)
+    (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') :
+    ∀ (ys : List (String × RPlace Ty)) (left : List (SAccess Ty)) {u : Store}, (∀ y ∈ ys, y ∈ g.named x h) →
+      evAccesses d.widths d.context (d.captures []).input ([] : List (Ev Ty)).length (.atomicBegin x h g) =
+        left ++ ys.map (fun y : String × RPlace Ty => bindWrite y.1) →
+      d.snapshot ((d.captures []).accesses + left.length) = some u → Sound d.toRowRun H u →
+      ∃ u', d.snapshot ((d.captures []).accesses + (left ++ ys.map fun y : String × RPlace Ty => bindWrite y.1).length) = some u' ∧
+        Sound d.toRowRun H u'
+  | [], left, u, _, _, at_, sound => ⟨u, by simpa using at_, sound⟩
+  | y :: ys, left, u, sub, inside, at_, sound => by
+    have split : d.node.evs = [] ++ .atomicBegin x h g :: [] := only
+    obtain ⟨z, count, ev⟩ := event_access split (left := left) (right := ys.map fun y : String × RPlace Ty => bindWrite y.1)
+      (sa := bindWrite y.1) inside
+    have bef := before_at count at_
+    have kind : z.access.kind = .write := kind_at ev
+    obtain ⟨v, there⟩ := advance_leaves z.advance kind
+    obtain ⟨t, hd⟩ := (RowEditEvents.ev_facts d.toRowContext split).begin y.1
+      (List.mem_map.mpr ⟨y, sub y List.mem_cons_self, rfl⟩)
+    have after : Sound d.toRowRun H z.after :=
+      write_sound typed once z (by rw [bef]; exact sound) kind there
+        (.inr (.inl ⟨y.1, bind_place (d := d.toRowContext) ev rfl, fun T named => by
+          cases (named.decl d.body hd).2⟩))
+    have next := z.snapshot_after
+    rw [count] at next
+    obtain ⟨u', at', sound'⟩ := begin_writes only typed once ys (left ++ [bindWrite y.1])
+      (fun w hw => sub w (List.mem_cons_of_mem _ hw)) (by rw [inside]; simp)
+      (by rw [List.length_append, List.length_singleton, ← Nat.add_assoc]; exact next) after
+    exact ⟨u', by simpa using at', sound'⟩
+
+/-- The node of a begin reads the handles and binds references: its store stays
+sound, and it hands its control the objects of the handles it read. -/
+theorem begin_kept {d : RowDone C P Ty} {x : String} {h : RPlace Ty} {g : AtomicHead Ty}
     (only : d.node.evs = [.atomicBegin x h g]) (registry : HandleMoves.Registry d.m) (typed : Typed d.R H d.m)
     (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (kept : Kept d.toRowRun) :
     Sound d.toRowRun H d.store ∧ ∀ p ∈ handlesCarried d.R.tc d.R.prog d.b (.atomicBegin x h g) d.ctl, p ∈ H := by
-  have split : d.node.evs = [] ++ .atomicBegin x h g :: [] := only
   have inside := begin_inside d.toRowRun x h g
   obtain ⟨u1, at1, sound1, handed⟩ := begin_reads only registry typed once kept
-  obtain ⟨y, count, ev⟩ := event_access split (left := _) (right := []) (sa := bindWrite x) inside
-  have bef := before_at count at1
-  have kind : y.access.kind = .write := kind_at ev
-  obtain ⟨v, left⟩ := advance_leaves y.advance kind
-  obtain ⟨t, hd⟩ := (RowEditEvents.ev_facts d.toRowContext split).begin x h g rfl
-  have after : Sound d.toRowRun H y.after :=
-    write_sound typed once y (by rw [bef]; exact sound1) kind left
-      (.inr (.inl ⟨x, bind_place (d := d.toRowContext) ev rfl, fun T named => by
-        cases (named.decl d.runs d.body hd).2⟩))
-  have at2 := y.snapshot_after
-  rw [count] at at2
+  obtain ⟨u2, at2, sound2⟩ := begin_writes only typed once (g.named x h) _ (fun _ h => h) inside at1 sound1
   have final : d.toRowRun.boundary ([] ++ [.atomicBegin x h g]) d.store d.events := by
     have last := d.toRowRun.finalBoundary
     rw [only] at last
     exact last
-  have same := finish (d := d.toRowContext) final inside (by
-    rw [List.length_append, List.length_singleton, ← Nat.add_assoc]
-    exact at2)
-  refine ⟨by rw [← same]; exact after, fun p mem => ?_⟩
+  have same := finish (d := d.toRowContext) final inside at2
+  refine ⟨by rw [← same]; exact sound2, fun p mem => ?_⟩
   unfold Handed at handed
   generalize d.ctl = ctl at handed mem
   cases ctl <;> first | exact (List.not_mem_nil mem).elim | exact handed p mem
 
+/-- Each binding of a begun statement references the state of an object its
+control names, which the statement was handed at the state type of the handle
+the binding was read from. -/
+theorem begin_pairs {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
+    {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)} {store : Store} {act : ActId} {o : ObjId} {hd : Atomic}
+    {n : P} (hc : controlMatches c fn prog nodeOf val st0 evs store act (.atomicBegin o hd n) = true) {x : String}
+    {h : RPlace Ty} {g : AtomicHead Ty} (last : evs.getLast? = some (.atomicBegin x h g)) {y : String}
+    {p : RPlace Ty} (named : (y, p) ∈ g.named x h) :
+    ∃ i, store.root? (.binding act y) = some (.ref ⟨.state i, []⟩) ∧
+      ∀ (tc : TypeCells Ty) (b : Body Ty) (t : Ty), (b.placeTy tc p).bind tc.state = some t →
+        (i, t) ∈ handlesBegun tc b h g o hd := by
+  have found : ∀ (tc : TypeCells Ty) (b : Body Ty) (t : Ty) (i : ObjId), (b.placeTy tc p).bind tc.state = some t →
+      ((b.placeTy tc p).bind tc.state).map (i, ·) = some (i, t) := fun _ _ _ _ ty => by
+    rw [ty]
+    rfl
+  unfold controlMatches at hc
+  generalize nodeReleases c st0 evs = pair at hc
+  obtain ⟨rels, ends⟩ := pair
+  simp only [last, Bool.and_eq_true, beq_iff_eq] at hc
+  obtain ⟨_, ⟨⟨root, _⟩, len, zips⟩, _⟩ := hc
+  rcases AtomicHead.mem_named.mp named with same | beside
+  · obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
+    exact ⟨o, root, fun tc b t ty => List.mem_filterMap.mpr ⟨(p, o), List.mem_cons_self, found tc b t o ty⟩⟩
+  · obtain ⟨i, _, both⟩ := zip_of_left len beside
+    have here := List.all_eq_true.mp zips _ both
+    simp only [Bool.and_eq_true, beq_iff_eq] at here
+    refine ⟨i, here.1, fun tc b t ty => List.mem_filterMap.mpr ⟨(p, i), List.mem_cons_of_mem _ ?_, found tc b t i ty⟩⟩
+    rw [List.zip_map_left]
+    exact List.mem_map.mpr ⟨((y, p), i), both, rfl⟩
+
 /-! ## Every row -/
 
-/-- `row_typed` of a node that is no self transfer's. -/
+/-- `row_typed` of a completed row. -/
 theorem done_typed (d : RowDone C P Ty) (plain : literalsWithoutHandles d.R.prog = true)
     (registry : HandleMoves.Registry d.m) (typed : Typed d.R H d.m)
     (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (kept : Kept d.toRowRun) :
     (∀ r t, TypedRoot d.R H d.m.strands r t → Good d.R.tc H d.store r t) ∧
-      ∀ e, d.node.evs.getLast? = some e → ∀ p ∈ handlesCarried d.R.tc d.R.prog d.b e d.ctl, p ∈ H := by
+      ∀ e ∈ d.node.evs, ∀ p ∈ handlesCarried d.R.tc d.R.prog d.b e d.ctl, p ∈ H := by
   cases begins : d.node.beginsAtomic with
   | true =>
     obtain ⟨e, he, isBegin⟩ := List.any_eq_true.mp begins
@@ -329,17 +375,17 @@ theorem done_typed (d : RowDone C P Ty) (plain : literalsWithoutHandles d.R.prog
       | _ => simp at isBegin
     have only := d.toRowRun.atomic_only he
     obtain ⟨sound, handed⟩ := begin_kept only registry typed once kept
-    refine ⟨fun r t root => sound r t (.inl root), fun e last => ?_⟩
-    rw [only] at last
-    obtain rfl := Option.some.inj last
+    refine ⟨fun r t root => sound r t (.inl root), fun e there => ?_⟩
+    rw [only] at there
+    obtain rfl := List.mem_singleton.mp there
     exact handed
   | false =>
     have sounds := boundaries_sound begins plain registry typed once kept
-    refine ⟨fun r t root => sounds _ _ _ _ rfl d.toRowRun.finalBoundary r t (.inl root), fun e last => ?_⟩
-    have split := StructuralRow.split_last last
-    obtain ⟨s, prior, cut⟩ := d.toRowRun.boundary_exists d.node.evs.dropLast ⟨[e], split.symm⟩
-    exact carried_kept (here_at begins split cut) plain typed once (sounds _ _ _ _ rfl cut) kept
-      (u := d.store) (prior' := d.events) (by rw [← split]; exact d.toRowRun.finalBoundary)
+    refine ⟨fun r t root => sounds _ _ _ _ rfl d.toRowRun.finalBoundary r t (.inl root), fun e there => ?_⟩
+    obtain ⟨pre, post, split⟩ := List.append_of_mem there
+    obtain ⟨s, prior, cut⟩ := d.toRowRun.boundary_exists pre ⟨e :: post, split.symm⟩
+    obtain ⟨u, prior', cut'⟩ := d.toRowRun.boundary_exists (pre ++ [e]) ⟨post, by rw [split]; simp⟩
+    exact carried_kept (here_at begins split cut) plain typed once (sounds _ _ _ _ rfl cut) kept cut'
 
 variable {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
   {evs : List RowEvent} {ctl : Control P}
@@ -352,7 +398,7 @@ theorem row_typed (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles
     (running : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok store evs ctl) :
     (∀ r t, TypedRoot R H m.strands r t → Good R.tc H store r t) ∧
       ∀ fn j b node e, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → b.nodes[j]? = some node →
-        node.evs.getLast? = some e → ∀ p ∈ handlesCarried R.tc R.prog b e ctl, p ∈ H := by
+        e ∈ node.evs → ∀ p ∈ handlesCarried R.tc R.prog b e ctl, p ∈ H := by
   have real := reach.1
   obtain ⟨fn, j, point, hz⟩ := realizes_at real running
   have exec := res
@@ -360,108 +406,150 @@ theorem row_typed (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles
   rw [exec] at hz
   obtain ⟨c, a, node, at_, _, _⟩ := stepRealizes_ok hz
   have kept := rows m s st f fn j c a node store evs ctl running point at_ res
-  have formed := nodeFormed_of_programFormed real.2.1 at_
   obtain ⟨b, body, input, atNode, context⟩ := nodeAt?_some at_
   have state := Realized.stateAt_of (R := R) body input
   suffices main : (∀ r t, TypedRoot R H m.strands r t → Good R.tc H store r t) ∧
-      ∀ e, node.evs.getLast? = some e → ∀ p ∈ handlesCarried R.tc R.prog b e ctl, p ∈ H from
-    ⟨main.1, fun fn' j' b' node' e point' body' atNode' last => by
+      ∀ e ∈ node.evs, ∀ p ∈ handlesCarried R.tc R.prog b e ctl, p ∈ H from
+    ⟨main.1, fun fn' j' b' node' e point' body' atNode' there => by
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
       obtain rfl := Option.some.inj (body.symm.trans body')
       obtain rfl := Option.some.inj (atNode.symm.trans atNode')
-      exact main.2 e last⟩
-  cases kind : node.transfers with
-  | true =>
-    refine ⟨transfer_typed reach typed running res point body atNode kind, fun e last p mem => ?_⟩
-    rw [SelfTransfer.singleton real.2.2.2.1 body atNode formed kind] at last
-    obtain rfl := Option.some.inj last
-    exact (List.not_mem_nil mem).elim
-  | false =>
-    obtain ⟨callers, stack⟩ := running.2.2.2.2.2
-    obtain ⟨⟨fn', j', b', a', point', body', state', agree⟩, _⟩ := OpenStates.running_agrees run running stack
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
-    obtain rfl := Option.some.inj (body.symm.trans body')
-    obtain rfl := Option.some.inj (state.symm.trans state')
-    have pass := (Joins.final_pass real.1 real.2.1 body).choose_spec
-    let d : RowDone C P Ty := StepRowContext.done
-      { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
-        store, events := evs, ctl, reached := reach, running, point, body, atNode, ordinary := kind, state
-        out := Realized.outAt_of (R := R) body (pass.atNode (List.getElem?_eq_some_iff.mp atNode).1).after
-        result := res, agrees := agree, shared := Realized.shares_of_running run.share running point body state
-        history := run }
-    subst context
-    exact done_typed d plain registry typed once kept
+      exact main.2 e there⟩
+  obtain ⟨callers, stack⟩ := running.2.2.2.2.2
+  obtain ⟨⟨fn', j', b', a', point', body', state', agree⟩, _⟩ := OpenStates.running_agrees run running stack
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
+  obtain rfl := Option.some.inj (body.symm.trans body')
+  obtain rfl := Option.some.inj (state.symm.trans state')
+  have pass := (Joins.final_pass real.1 real.2.1 body).choose_spec
+  let d : RowDone C P Ty := StepRowContext.done
+    { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
+      store, events := evs, ctl, reached := reach, running, point, body, atNode, state
+      out := Realized.outAt_of (R := R) body (pass.atNode (List.getElem?_eq_some_iff.mp atNode).1).after
+      result := res, agrees := agree, shared := Realized.shares_of_running run.share running point body state
+      history := run }
+  subst context
+  exact done_typed d plain registry typed once kept
 
 /-! ## The statement a begin opens -/
 
 /-- A strand that begins a statement at a machine whose handles name objects of
-the list at their types begins it on an object of the list, whose type is that
-of the handle, of the statement's binding and of each binding of the strand
-that names the object. Of the machine this asks no frame's agreement and no
-fact but that the run reaches it. -/
+the list at their types begins it on objects of the list, each of the type of
+the handle and of the declaration of each of the statement's bindings that
+names it. Of the machine this asks no frame's agreement and no fact but that
+the run reaches it. -/
+theorem begin_names (rows : RowsKeepHandleTypes R) (reach : R.ReachedWith (fun _ => True) m)
+    (registry : HandleMoves.Registry m) (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (typed : Typed R H m)
+    (running : RunningFrame R.code R.env m s st f) {after : Store} {o : ObjId} {hd : Atomic} {n : P}
+    (ran : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok after evs (.atomicBegin o hd n))
+    {fn j : Nat} {b : Body Ty} {node : Node Ty} (point : R.nodeOf f.point = some (fn, j))
+    (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node) :
+    ∃ x h g, node.evs = [.atomicBegin x h g] ∧
+      (∀ i ∈ hd.held o, ∃ y ∈ (Ev.atomicBegin x h g).begun,
+        after.root? (.binding f.act y) = some (.ref ⟨.state i, []⟩)) ∧
+      ∀ y p, (y, p) ∈ g.named x h → ∃ i t, after.root? (.binding f.act y) = some (.ref ⟨.state i, []⟩) ∧
+        b.decl? y = some (t, .ref) ∧ (b.placeTy R.tc p).bind R.tc.state = some t ∧ (i, t) ∈ H := by
+  have res : R.result m st f = .ok after evs (.atomicBegin o hd n) := ran
+  obtain ⟨fn', j', point', hz⟩ := realizes_at reach.1 running
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
+  rw [ran] at hz
+  obtain ⟨c, a, node', at_, acts, _⟩ := stepRealizes_ok hz
+  have kept := rows m s st f fn j c a node' after evs _ running point at_ res
+  obtain ⟨b', body', input, atNode', context⟩ := nodeAt?_some at_
+  obtain rfl := Option.some.inj (body.symm.trans body')
+  obtain rfl := Option.some.inj (atNode.symm.trans atNode')
+  obtain ⟨fn', j', b', node', rf⟩ := Hold.row_facts reach running res
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans rf.point))
+  obtain rfl := Option.some.inj (body.symm.trans rf.body)
+  obtain rfl := Option.some.inj (atNode.symm.trans rf.hn)
+  obtain ⟨x, h, g, last, names⟩ := rf.opens o hd n rfl
+  have state := Realized.stateAt_of (R := R) body input
+  have pass := (Joins.final_pass reach.1.1 reach.1.2.1 body).choose_spec
+  let d : RowWhole C P Ty := StepRow.whole
+    { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
+      store := after, events := evs, ctl := .atomicBegin o hd n, runs := reach, running, point, body, atNode
+      state
+      out := Realized.outAt_of (R := R) body (pass.atNode (List.getElem?_eq_some_iff.mp atNode).1).after
+      result := res }
+  have there : Ev.atomicBegin x h g ∈ node.evs := Ev.mem_of_getLast? last
+  have only : node.evs = [.atomicBegin x h g] := d.toRowRun.atomic_only there
+  have typing := (callsTyped_at reach.1.2.2.2.1 body (List.mem_of_getElem? atNode) there).1
+  simp only [stepActs, Bool.and_eq_true] at acts
+  subst context
+  refine ⟨x, h, g, only, names.all, fun y p named => ?_⟩
+  obtain ⟨i, root, listed⟩ := begin_pairs acts.2 last named
+  obtain ⟨t, th, decl, place, _, names⟩ := Ev.begun_typed typing named
+  have ty : (b.placeTy R.tc p).bind R.tc.state = some t := by
+    rw [place]
+    exact names
+  exact ⟨i, t, root, decl, ty, begin_held (d := d.toRowRun) only registry typed once kept rfl _ (listed _ _ _ ty)⟩
+
+/-- Each object a strand begins a statement on is of the list, at the type
+`beginAtType` asks of the statement's bindings and handles and of each binding
+of the strand that names the object. -/
 theorem begin_typed (rows : RowsKeepHandleTypes R) (reach : R.ReachedWith (fun _ => True) m)
     (registry : HandleMoves.Registry m) (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (typed : Typed R H m)
-    (mem : st ∈ m.strands) (live : m.ended = none) {after : Store} {o : ObjId}
-    (cap : beginCapture R.code m st = some (f, after, o)) :
+    (mem : st ∈ m.strands) (live : m.ended = none) {after : Store} {os : List ObjId}
+    (cap : beginCapture R.code m st = some (f, after, os)) {o : ObjId} (ho : o ∈ os) :
     ∃ u, (o, u) ∈ H ∧ beginAtType R.tc R.prog R.nodeOf st.frames f after o u = true := by
   have found := strand?_of_nodup (reached_inv1 reach.1 reach.2.2.1).1.1 mem
-  obtain ⟨callers, evs, hd, n, owed, mode, frames, ran⟩ : ∃ callers evs hd n, st.pending = [] ∧ st.mode = .run ∧
-      st.frames = f :: callers ∧
-      execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok after evs (.atomicBegin o hd n) := by
+  obtain ⟨callers, evs, target, hd, n, owed, mode, frames, rfl, ran⟩ : ∃ callers evs target hd n, st.pending = [] ∧
+      st.mode = .run ∧ st.frames = f :: callers ∧ os = hd.held target ∧
+      execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok after evs (.atomicBegin target hd n) := by
     unfold beginCapture at cap
     split at cap
     · rename_i owed mode frames
       split at cap
       · rename_i ran
         cases cap
-        exact ⟨_, _, _, _, owed, mode, frames, ran⟩
+        exact ⟨_, _, _, _, _, owed, mode, frames, rfl, ran⟩
       · cases cap
     · cases cap
   have running : RunningFrame R.code R.env m st.id st f := ⟨reach.2.2.1, live, found, owed, mode, callers, frames⟩
-  have res : R.result m st f = .ok after evs (.atomicBegin o hd n) := ran
-  obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 running
-  rw [ran] at hz
-  obtain ⟨c, a, node, at_, _, _⟩ := stepRealizes_ok hz
-  have kept := rows m st.id st f fn j c a node after evs _ running point at_ res
-  have formed := nodeFormed_of_programFormed reach.1.2.1 at_
-  obtain ⟨b, body, input, atNode, context⟩ := nodeAt?_some at_
-  obtain ⟨fn', j', b', node', rf⟩ := Hold.row_facts reach running res
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans rf.point))
-  obtain rfl := Option.some.inj (body.symm.trans rf.body)
-  obtain rfl := Option.some.inj (atNode.symm.trans rf.hn)
-  obtain ⟨x, h, g, last, _⟩ := rf.opens o hd n rfl
-  have ordinary : node.transfers = false := by
-    cases kind : node.transfers with
-    | false => rfl
-    | true =>
-      rw [SelfTransfer.singleton reach.1.2.2.2.1 body atNode formed kind] at last
-      simp at last
-  have state := Realized.stateAt_of (R := R) body input
-  have pass := (Joins.final_pass reach.1.1 reach.1.2.1 body).choose_spec
-  let d : RowWhole C P Ty := StepRow.whole
-    { R, m, strand := st.id, st, f, fn, j, b, node, input := a, output := _
-      store := after, events := evs, ctl := .atomicBegin o hd n, runs := reach, running, point, body, atNode
-      ordinary, state
-      out := Realized.outAt_of (R := R) body (pass.atNode (List.getElem?_eq_some_iff.mp atNode).1).after
-      result := res }
-  have there : Ev.atomicBegin x h g ∈ node.evs := Ev.mem_of_getLast? last
-  have only : node.evs = [.atomicBegin x h g] := d.toRowRun.atomic_only there
-  have typing := (callsTyped_at reach.1.2.2.2.1 body (List.mem_of_getElem? atNode) there).1
-  simp only [evTyped] at typing
-  split at typing
-  rotate_left
-  · cases typing
-  rename_i u th decl place
-  simp only [Bool.and_eq_true, beq_iff_eq] at typing
-  have names : R.tc.state th = some u := typing.1.1.2
-  subst context
-  have held : (o, u) ∈ H := begin_held (d := d.toRowRun) only registry typed once kept rfl place names
-  have opens : statementAt R.prog R.nodeOf f = some (b, x, h) := by simp [statementAt, point, body, atNode, last]
+  have res : R.result m st f = .ok after evs (.atomicBegin target hd n) := ran
+  obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach running res
+  have point := rf.point
+  have body := rf.body
+  obtain ⟨x, h, g, only, names, each⟩ := begin_names rows reach registry once typed running ran point body rf.hn
+  have last : node.evs.getLast? = some (.atomicBegin x h g) := by rw [only]; rfl
+  obtain ⟨y, hy, root⟩ := names o ho
+  obtain ⟨⟨y, p⟩, named, rfl⟩ := List.mem_map.mp hy
+  obtain ⟨i, u, root', _, _, held⟩ := each y p named
+  obtain rfl : i = o := by
+    have eq := root'.symm.trans root
+    cases eq
+    rfl
+  have opens : statementAt R.prog R.nodeOf f = some (b, g.named x h) := by
+    simp [statementAt, point, body, rf.hn, last]
+  -- each binding of the statement that names the object is of the handle's type
+  have mine : ∀ y p, (y, p) ∈ g.named x h → after.root? (.binding f.act y) = some (.ref ⟨.state i, []⟩) →
+      b.decl? y = some (u, .ref) ∧ (b.placeTy R.tc p).bind R.tc.state = some u := by
+    intro y p named root
+    obtain ⟨k, t, root', decl, ty, held'⟩ := each y p named
+    obtain rfl : k = i := by
+      have eq := root'.symm.trans root
+      cases eq
+      rfl
+    rw [once _ _ _ held held']
+    exact ⟨decl, ty⟩
+  have state_of : ∀ {a : ActId} {y : String}, boundState after a y = some ⟨.state i, []⟩ →
+      after.root? (.binding a y) = some (.ref ⟨.state i, []⟩) := by
+    intro a y bound
+    unfold boundState at bound
+    split at bound
+    · rename_i eq
+      cases bound
+      exact eq
+    · cases bound
   refine ⟨u, held, ?_⟩
   unfold beginAtType
   rw [opens]
-  refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨by simp [place, names], by simp [decl]⟩,
-    List.all_eq_true.mpr fun g' hg' => ?_⟩
+  refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨List.any_eq_true.mpr ⟨(y, p), named, by
+    simp [boundState, root]⟩, List.all_eq_true.mpr ?_⟩, List.all_eq_true.mpr fun g' hg' => ?_⟩
+  · rintro ⟨y, p⟩ named
+    by_cases bound : boundState after f.act y = some ⟨.state i, []⟩
+    · obtain ⟨decl, ty⟩ := mine y p named (state_of bound)
+      simp [decl, ty]
+    · simp [bound]
   cases point' : R.nodeOf g'.point with
   | none => rfl
   | some at' =>
@@ -470,32 +558,89 @@ theorem begin_typed (rows : RowsKeepHandleTypes R) (reach : R.ReachedWith (fun _
     | none => simp [body']
     | some b' =>
       suffices all : b'.atomicBinders.all (fun y =>
-          boundState after g'.act y != some ⟨.state o, []⟩ || b'.decl? y == some (u, .ref)) = true by
+          boundState after g'.act y != some ⟨.state i, []⟩ || b'.decl? y == some (u, .ref)) = true by
         simpa [body'] using all
       refine List.all_eq_true.mpr fun y hy => ?_
-      by_cases bound : boundState after g'.act y = some ⟨.state o, []⟩
+      by_cases bound : boundState after g'.act y = some ⟨.state i, []⟩
       rotate_left
       · simp [bound]
-      have got : after.root? (.binding g'.act y) = some (.ref ⟨.state o, []⟩) := by
-        unfold boundState at bound
-        split at bound
-        · rename_i eq
-          cases bound
-          exact eq
-        · cases bound
+      have got := state_of bound
       suffices declared : b'.decl? y = some (u, .ref) by simp [declared]
-      by_cases here : g'.act = f.act ∧ y = x
-      · obtain ⟨act, rfl⟩ := here
+      by_cases here : g'.act = f.act ∧ y ∈ (Ev.atomicBegin x h g).begun
+      · obtain ⟨act, begun⟩ := here
         obtain ⟨_, same⟩ := ExitActs.frames_unique reach mem mem hg' (by rw [frames]; exact List.mem_cons_self) act
         rw [same, point] at point'
         obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj point')
         obtain rfl := Option.some.inj (body.symm.trans body')
-        exact decl
+        obtain ⟨⟨y, p⟩, named, rfl⟩ := List.mem_map.mp begun
+        rw [act] at got
+        exact (mine y p named got).1
       · have binder : BinderSet.Binder R m g' b' y := ⟨st, mem, hg', fn', j', point', body', hy⟩
-        rw [StatementBindings.row_root reach running res rf binder fun act h' gd last' =>
-          here ⟨act, (Ev.atomicBegin.inj (Option.some.inj (last'.symm.trans last))).1⟩] at got
-        obtain ⟨t', decl', mem'⟩ := typed.binders o _ ⟨g', b', y, binder, got, rfl⟩
-        rw [decl', once o t' u mem' held]
+        rw [StatementBindings.row_root reach running res rf binder fun act e last' begun => here ⟨act, by
+          obtain rfl := Option.some.inj (last'.symm.trans last)
+          exact begun⟩] at got
+        obtain ⟨t', decl', mem'⟩ := typed.binders i _ ⟨g', b', y, binder, ⟨[], got⟩, rfl⟩
+        rw [decl', once i t' u mem' held]
+
+omit [DecidableEq Ty] in
+private theorem states_named {b : Body Ty} {t : Store} {act : ActId} {ys : List String}
+    {p : ObjId × Option (Ty × BindMode)} (hp : p ∈ b.statesNamed t act ys) :
+    ∃ y ∈ ys, ∃ ks, t.root? (.binding act y) = some (.ref ⟨.state p.1, []⟩ ks) ∧ p.2 = b.decl? y := by
+  obtain ⟨y, hy, eq⟩ := List.mem_filterMap.mp hp
+  split at eq
+  · rename_i root
+    cases eq
+    exact ⟨y, hy, _, root, rfl⟩
+  · cases eq
+
+private theorem alike_of_typed (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t')
+    {xs : List (ObjId × Option (Ty × BindMode))} (each : ∀ p ∈ xs, ∃ t, p.2 = some (t, .ref) ∧ (p.1, t) ∈ H) :
+    (xs.all fun p => xs.all fun q => p.1 != q.1 || p.2 == q.2) = true := by
+  refine List.all_eq_true.mpr fun p hp => List.all_eq_true.mpr fun q hq => ?_
+  obtain ⟨t, dp, hp⟩ := each p hp
+  obtain ⟨u, dq, hq⟩ := each q hq
+  by_cases same : p.1 = q.1
+  · rw [same] at hp
+    rw [dp, dq, once _ _ _ hp hq]
+    simp
+  · simp [same]
+
+/-- The statement bindings of a running frame that name one object of the list
+are declared alike, those its row begins a statement with among them. -/
+theorem names_alike (rows : RowsKeepHandleTypes R) (reach : R.ReachedWith (fun _ => True) m)
+    (registry : HandleMoves.Registry m) (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (typed : Typed R H m)
+    (running : RunningFrame R.code R.env m s st f) {fn j : Nat} (point : R.nodeOf f.point = some (fn, j)) :
+    rowNamesAlike (nodeAt? R.tc R.prog R.pr fn j) m.store f.act
+      (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true := by
+  unfold rowNamesAlike
+  cases at_ : nodeAt? R.tc R.prog R.pr fn j with
+  | none => rfl
+  | some got =>
+    obtain ⟨c, a, node⟩ := got
+    obtain ⟨b, body, input, atNode, rfl⟩ := nodeAt?_some at_
+    obtain ⟨callers, frames⟩ := running.2.2.2.2.2
+    refine alike_of_typed once fun p hp => ?_
+    rcases List.mem_append.mp hp with old | new
+    · obtain ⟨y, hy, ks, root, decl⟩ := states_named old
+      obtain ⟨t, eq, listed⟩ := typed.binders p.1 _
+        ⟨f, b, y, ⟨st, List.mem_of_find?_eq_some running.2.2.1, by rw [frames]; exact List.mem_cons_self, fn, j, point,
+          body, hy⟩, ⟨ks, root⟩, rfl⟩
+      exact ⟨t, decl.trans eq, listed⟩
+    · split at new
+      · rename_i ran
+        obtain ⟨x, h, g, only, _, each⟩ := begin_names rows reach registry once typed running ran point body atNode
+        obtain ⟨y, hy, ks, root, decl⟩ := states_named new
+        rw [only] at hy
+        obtain ⟨e, he, begun⟩ := List.mem_flatMap.mp hy
+        rw [List.mem_singleton.mp he] at begun
+        obtain ⟨⟨y, q⟩, named, rfl⟩ := List.mem_map.mp begun
+        obtain ⟨i, t, root', declared, _, held⟩ := each y q named
+        have eq := root'.symm.trans root
+        obtain rfl : i = p.1 := by
+          cases eq
+          rfl
+        exact ⟨t, decl.trans declared, held⟩
+      · cases new
 
 end HandleTypes
 end Kernel

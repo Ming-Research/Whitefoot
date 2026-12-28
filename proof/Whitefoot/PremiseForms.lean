@@ -61,7 +61,7 @@ structure SitesOf (Q : Type) where
 reads it: the one `place` gives. The forms read no position words, so what
 they decide covered is covered by a place. -/
 def SitesOf.denotes (S : SitesOf Q) : Denotes Q := fun o n =>
-  { place := fun k q x => S.place o n k q = some x, words := fun _ _ _ => False }
+  { place := fun k q x => S.place o n k q = some x, words := fun _ _ _ => False, found := fun _ _ _ _ => False }
 
 /-! ## The effect cover -/
 
@@ -71,16 +71,15 @@ def pathCoversB (S : SitesOf Q) (k : MemberKey) (u : FootAccess Q) (p : Place) :
   | none => true
   | some q => (S.place k.origin k.site k.index q).any (·.covers p)
 
-/-- `AccessCovered` decided where the view's places have no words
-(`SitesOf.denotes`): the access is of the member's own storage, or no member
-of its site owns the root and the member's view has a non-private access
-whose place covers it, a write for a write. -/
+/-- Decide `AccessCovered` for views without position words (`SitesOf.denotes`).
+Check ownership before allowing an unlisted read of an immutable root. -/
 def accessCoveredB (S : SitesOf Q) (m : Machine P) (y : StrandId) (k : MemberKey) (a : Access) : Bool :=
   ownRootB y a.place.root ||
     (m.members.all fun (z, l) =>
       !(l.origin == k.origin && l.site == k.site) || !ownRootB z a.place.root) &&
-    ((S.view k.origin k.site).member k.index).accesses.any fun u =>
-      !u.own && (!a.writes || u.use.writes) && pathCoversB S k u a.place
+    (if a.place.root.immutableB then !a.writes else
+      ((S.view k.origin k.site).member k.index).accesses.any fun u =>
+        !u.own && (!a.writes || u.use.writes) && pathCoversB S k u a.place)
 
 /-- Check each program access at its trace index, including when the same
 access occurs more than once. Only the machine release follows an end of life. -/

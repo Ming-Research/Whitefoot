@@ -43,13 +43,11 @@ def accessible (act : ActId) : Root → Prop
   | .constant _ | .state _ => True
   | _ => False
 
-/-- A reference parameter's entry target and its next argument at a self
-transfer can reach only older bindings, constants or shared state [FN-10].
-This includes each key set the reference depends on [PRE-1]. -/
+/-- A reference parameter's entry target can reach only older bindings,
+constants or shared state [REF-1]. This includes each key set the reference depends on [PRE-1]. -/
 def parameterRoots {Ty : Type} (store : Store) (act : ActId) (b : Body Ty) : Prop :=
-  ∀ (i : Nat) x t, b.params[i]? = some (x, t, .ref) →
-    ∀ name ∈ [entryName x, tempName "arg" i], ∀ held ts,
-      store.root? (.binding act name) = some held → held.targets = some ts →
+  ∀ x t, (x, t, BindMode.ref) ∈ b.params →
+    ∀ held ts, store.root? (.binding act (entryName x)) = some held → held.targets = some ts →
       rootsOf ts held.support (fun r => accessible act r ∧ ∀ y, r ≠ .binding act y)
 
 /-- Read the analysis at a frame's current node, including the resume node
@@ -59,19 +57,80 @@ def atFrame {C P Ty : Type} [DecidableEq Ty] (R : Realized C P Ty) (f : Frame P)
   ∀ fn j b a, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
     R.stateAt fn j = some a → fact b a
 
+/-- Activation `a` is one a self-tail transfer replaced with the first of these
+frames: it lies strictly between that frame's activation and those of the
+frames below [FN-10]. -/
+def replaced {P : Type} (frames : List (Frame P)) (a : ActId) : Prop :=
+  ∃ g rest, frames = g :: rest ∧ a.1 = g.act.1 ∧ a.2 < g.act.2 ∧ ∀ k ∈ rest, k.act.2 < a.2
+
+/-- No frame of the strand runs a replaced activation. -/
+theorem replaced.ne {P : Type} {frames : List (Frame P)} {a : ActId} (h : replaced frames a) :
+    ∀ k ∈ frames, k.act ≠ a := by
+  obtain ⟨g, rest, rfl, _, lt, above⟩ := h
+  intro k mem eq
+  rcases List.mem_cons.mp mem with rfl | mem
+  · rw [eq] at lt
+    exact Nat.lt_irrefl _ lt
+  · have lt := above k mem
+    rw [eq] at lt
+    exact Nat.lt_irrefl _ lt
+
+/-- Nor one it has left with no frame, as a returned one is. -/
+theorem finished_ne {P : Type} {frames : List (Frame P)} {a : ActId} (h : frames = [] ∨ replaced frames a) :
+    ∀ k ∈ frames, k.act ≠ a := by
+  rcases h with rfl | h
+  · exact fun _ mem => nomatch mem
+  · exact h.ne
+
+/-- A release a self-tail transfer left its strand, of a binding of the
+activation it replaced: no reference variable of the function, which goes on in
+the strand's first frame, and no entry copy. A release below the root leaves the
+root due, and the activation's end is the last work due [FN-10, STOR-3]. -/
+def replacedRelease {C P Ty : Type} [DecidableEq Ty] (R : Realized C P Ty) (frames : List (Frame P))
+    (s : StrandId) (p : Place) (tail : List Pending) : Prop :=
+  ∃ (a : ActId) (x : String), replaced frames a ∧ a.1 = s ∧ p.root = .binding a x ∧ (∀ y, x ≠ entryName y) ∧
+    (p.path ≠ [] → ∃ q ∈ pendingPlaces tail, q.root = p.root) ∧
+    (∀ g rest, frames = g :: rest → ∃ fn j b, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
+      ∀ t, b.decl? x ≠ some (t, .ref)) ∧
+    tail.getLast? = some (.drop a)
+
 /-- A pending binding release leaves the frame's live values, reference
-bindings and selections, entry targets and argument temporaries alone.
+bindings and selections, and entry targets alone.
 When it consumes only a part, another release still covers that root for
 `ownersLive`. -/
 def bindingRelease {C P Ty : Type} [DecidableEq Ty] (R : Realized C P Ty) (store : Store)
     (f : Frame P) (p : Place) (tail : List Pending) : Prop :=
   ∃ x, p.root = .binding f.act x ∧
-    (∀ y, x ≠ entryName y) ∧ (∀ i, x ≠ tempName "arg" i) ∧
+    (∀ y, x ≠ entryName y) ∧
     (p.path ≠ [] → ∃ q ∈ pendingPlaces tail, q.root = p.root) ∧
     atFrame R f fun _ a =>
       x ∉ a.live ∧ ∀ h ∈ a.holders, h.invalid = none → h.name ≠ x ∧
         ∀ held ts, store.root? (.binding f.act h.name) = some held → held.targets = some ts →
           rootsOf ts held.support (· ≠ p.root)
+
+/-- The place a close's end of life delivers to, read at the point the closing
+frame goes on at: the whole of a live owner of the frame's body, of the type of
+a close's result (`closeResult`) and no binding of an atomic statement
+[EXEC-2, PRE-1]. -/
+def closeReceiver {C P Ty : Type} [DecidableEq Ty] (R : Realized C P Ty) (f : Frame P) (d : Place) : Prop :=
+  ∃ x tx t fn j b, d = Place.binding f.act x ∧ R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
+    b.decl? x = some (tx, .own) ∧ closeResult R.tc tx t = true ∧ x ∉ b.atomicBinders ∧
+    ∀ a, R.stateAt fn j = some a → x ∈ a.live
+
+/-- What an end of life may deliver to: nothing, or the binding of the close
+whose strand owes that end of life and nothing else. -/
+def lifeReceiver {C P Ty : Type} [DecidableEq Ty] (R : Realized C P Ty) (fs : List (Frame P))
+    (receiver : Option Place) (tail : List Pending) : Prop :=
+  receiver = none ∨ ∃ f callers d, receiver = some d ∧ fs = f :: callers ∧ tail = [] ∧ closeReceiver R f d
+
+/-- A receiver is a binding of the strand's top frame. -/
+theorem lifeReceiver.root {C P Ty : Type} [DecidableEq Ty] {R : Realized C P Ty} {fs : List (Frame P)} {d : Place}
+    {tail : List Pending} (h : lifeReceiver R fs (some d) tail) :
+    ∃ f callers x, fs = f :: callers ∧ d = Place.binding f.act x := by
+  rcases h with none_ | ⟨f, callers, d', eq, stack, _, x, _, _, _, _, _, place, _⟩
+  · cases none_
+  · cases eq
+    exact ⟨f, callers, x, stack, place⟩
 
 end ExitFacts
 
@@ -102,37 +161,25 @@ def ScopeExitRecords : Prop :=
       ∀ g ∈ callers, ExitFacts.atFrame R g fun _ a =>
         ExitFacts.records store trace g.act a (· ∉ ends.map (Root.binding f.act))
 
-/-- A self transfer binds each reference parameter again in this row.
-Every earlier scope end precedes this binding, even for an unchanged target. -/
-def TransferRecords : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
-    (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat)
-    (b : Body Ty) (node : Node Ty) (store : Store) (evs : List RowEvent) (n : P),
-    R.Reached m → RunningFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) →
-    R.prog[fn]? = some b → b.nodes[j]? = some node → node.transfers = true →
-    R.result m st f = .ok store evs (.goto n) →
-    let trace := (m.afterRow s store evs).trace
-    ∀ (x : String) (t : Ty), (x, t, BindMode.ref) ∈ b.params →
-      let r := Root.binding f.act x
-      ∃ held ts, store.root? r = some held ∧ held.targets = some ts ∧
-        ExitFacts.recorded trace m.trace.size r ts held.support ∧ refValid trace r = true
-
-/-- Only the head of the work due matters for this step. Ends of life owe
-no write to a receiver. Object releases consume whole object roots. A
+/-- Only the head of the work due matters for this step. An end of life owes
+a write only to the binding of a close, and is then all its strand owes
+(`lifeReceiver`) [EXEC-2]. Object releases consume whole object roots. A
 context a whole statement started, returning a result no binding receives,
 has no frame left: it releases that result, and the retirement of its last
-activation is the last work it owes [WAIT-3]. A realized transfer is a jump,
-so no other step queues a retirement. -/
+activation is the last work it owes [WAIT-3]. A self-tail transfer owes the
+releases of the activation it replaced, and then that activation's end
+[FN-10]. -/
 def PendingHeadOrigin : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
     (m : Machine P) (s : StrandId) (st : Strand P) (head : Pending) (tail : List Pending),
     R.Reached m → m.ended = none → m.strand? s = some st → st.pending = head :: tail →
     match head with
-    | .endOfLife _ receiver => receiver = none
+    | .endOfLife _ receiver => ExitFacts.lifeReceiver R st.frames receiver tail
     | .release p _ =>
       (∃ (k : ObjKind) (o : ObjId), p = ⟨k.root o, []⟩) ∨
       (∃ f callers, st.frames = f :: callers ∧ ExitFacts.bindingRelease R m.store f p tail) ∨
-      ∃ a : ActId, st.frames = [] ∧ a.1 = s ∧ p = discardedResultPlace a ∧ tail = [.drop a]
-    | .drop a => st.frames = [] ∧ a.1 = s ∧ tail = []
+      (∃ a : ActId, st.frames = [] ∧ a.1 = s ∧ p = discardedResultPlace a ∧ tail = [.drop a]) ∨
+      ExitFacts.replacedRelease R st.frames s p tail
+    | .drop a => (st.frames = [] ∨ ExitFacts.replaced st.frames a) ∧ a.1 = s ∧ tail = []
 
 end Kernel

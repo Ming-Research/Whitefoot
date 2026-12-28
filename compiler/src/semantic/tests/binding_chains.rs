@@ -6,9 +6,9 @@ use std::fmt::Write as _;
 
 use super::super::check::instance_work;
 use super::super::model::CheckedStatement;
-use super::{with_semantics, with_semantics_under};
+use super::with_semantics;
 use crate::diagnostic_repairs::{DESCRIBED_CLOSE, DESCRIBED_OPEN, replace_described};
-use crate::{RuleSet, SemanticOutcome};
+use crate::SemanticOutcome;
 
 const HEAD: &str = "\
 interface Work<T: copy> {
@@ -104,13 +104,13 @@ fn an_instance_over_a_plain_function_is_named_by_its_spelling() {
     assert_eq!(symbols(&source), [format!("mix$instance${suffix}")]);
 }
 
-/// [FN-3] a chain is expanded by its length under the draft's rules too.
+/// [FN-3] a chain is expanded by its length in few expansions.
 #[test]
-fn a_chain_is_expanded_by_its_length_under_the_draft_s_rules() {
+fn a_chain_is_expanded_by_its_length() {
     let expansions = [10, 40].map(|depth| {
         let _ = instance_work::take();
         let source = format!("{HEAD}{}{}", chain("B", "same", depth), main(&[format!("mix::<B{depth}, B{depth}>")]));
-        with_semantics_under(source.as_bytes(), RuleSet::Draft, |outcome| {
+        with_semantics(source.as_bytes(), |outcome| {
             assert!(matches!(outcome, SemanticOutcome::Complete(_)), "{outcome:?}");
         });
         instance_work::take().expansions
@@ -132,31 +132,13 @@ fn a_chain_written_from_its_last_binding_gives_the_same_instances() {
     assert_eq!((forwards.len(), &forwards), (5, &backwards));
 }
 
-/// A function that holds an object over `B{depth}` and one over
-/// `{second}{depth}` in one atomic statement, and writes both in one call.
-fn holding(second: &str, depth: usize) -> String {
+/// A function that holds an object over `B{depth}` in an atomic statement.
+fn holding(depth: usize) -> String {
     format!(
-        "{HEAD}struct Kept<interface Work<T>> {{\n  value: T;\n}}\n\n{}{}fn fill(one: &u8, two: &u8) -> result: unit writes(one), writes(two) {{\n  set one^ = 1_u8;\n  set two^ = 2_u8;\n  return unit;\n}}\n\nfn both(one: &Shared<Kept<B{depth}>>, two: &Shared<Kept<{second}{depth}>>) -> result: unit reads(one), reads(two) waits {{\n  atomic a = &one^, b = &two^ {{\n    fill(one: &a^.value, two: &b^.value);\n  }}\n  return unit;\n}}\n\n{}",
+        "{HEAD}struct Kept<interface Work<T>> {{\n  value: T;\n}}\n\n{}fn hold(one: &Shared<Kept<B{depth}>>) -> result: unit reads(one) waits {{\n  atomic a = &one^ {{\n    set a^.value = 1_u8;\n  }}\n  return unit;\n}}\n\n{}",
         chain("B", "same", depth),
-        chain("C", "seven", depth),
         main(&["same".to_owned()])
     )
-}
-
-/// [TYPE-5, SHARE-2] the objects two parameters name may be one where their
-/// types are one: a call that writes both is refused over one chain, and not
-/// over two that differ at their first member alone.
-#[test]
-fn two_objects_may_be_one_only_where_their_chains_are_one() {
-    let accepted = |second: &str| {
-        with_semantics(holding(second, 6).as_bytes(), |outcome| match outcome {
-            SemanticOutcome::Complete(_) => true,
-            SemanticOutcome::SourceIssue { .. } => false,
-            other => panic!("the program has a verdict: {other:?}"),
-        })
-    };
-    assert!(accepted("C"), "objects of two types are two");
-    assert!(!accepted("B"), "objects of one type may be one");
 }
 
 /// [FN-3] the name kept of an object's type for the lock ledger, each time an
@@ -165,18 +147,19 @@ fn two_objects_may_be_one_only_where_their_chains_are_one() {
 #[test]
 fn the_name_of_an_object_s_type_grows_with_its_chain_and_not_its_paths() {
     let [short, long] = [8, 16].map(|depth| {
-        with_semantics(holding("C", depth).as_bytes(), |outcome| {
+        with_semantics(holding(depth).as_bytes(), |outcome| {
             let SemanticOutcome::Complete(checked) = outcome else {
                 panic!("the program checks: {outcome:?}");
             };
-            let both = checked.data.functions.iter().find(|function| function.name == "both").expect("both");
-            let targets = both.body.iter().flatten().find_map(|statement| match statement {
+            let hold = checked.data.functions.iter().find(|function| function.name == "hold").expect("hold");
+            let targets = hold.body.iter().flatten().find_map(|statement| match statement {
                 CheckedStatement::Atomic { targets, .. } => Some(targets),
                 _ => None,
             });
-            let names = targets.expect("an atomic statement").iter().map(|target| &target.ledger_state).collect::<Vec<_>>();
-            assert_ne!(names[0], names[1], "at {depth} levels");
-            names.iter().map(|name| name.len()).sum::<usize>()
+            let [target] = targets.expect("an atomic statement").as_slice() else {
+                panic!("one target");
+            };
+            target.ledger_state.len()
         })
     });
     assert!(short > 0 && 2 * long <= 5 * short, "{short} bytes at 8 levels, {long} at 16");
