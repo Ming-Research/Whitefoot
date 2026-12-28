@@ -166,6 +166,7 @@ variable (h : DescribePremises w permits src env start received) (covered : Step
 
 include h covered free so
 
+omit free in
 /-- The binding of a parameter is the activation's own. -/
 theorem unended_iff {ms : List (Machine SourcePt)} (trace : R.Traced src s act ms p a inputs)
     (within : ms <:+ m :: prior) (hg : g ∈ (R.source src).fns) (name : p.fn = g.name) {b : ArrivalAt (R.setting src)}
@@ -177,6 +178,7 @@ theorem unended_iff {ms : List (Machine SourcePt)} (trace : R.Traced src s act m
   rw [place, at_]
   exact Iff.rfl
 
+omit free in
 /-- Another reading of a point a run stands at shows no parameter valid that was
 not. -/
 theorem settled_back {ms : List (Machine SourcePt)} (trace : R.Traced src s act ms p a inputs)
@@ -190,8 +192,8 @@ theorem settled_back {ms : List (Machine SourcePt)} (trace : R.Traced src s act 
   obtain ⟨⟨ver, root⟩, _⟩ := parameter_roots h.accepts h.reads h.laws state r d (by
     rw [KnownReferents.formal_known wf, known]
     exact found)
-  rw [unended_iff h covered free so trace within hg name place found] at live
-  rw [unended_iff h covered free so trace within hg name rfl found]
+  rw [unended_iff h covered so trace within hg name place found] at live
+  rw [unended_iff h covered so trace within hg name rfl found]
   exact valid st state _ root live
 
 include filled
@@ -279,7 +281,7 @@ theorem called_back {f : Frame SourcePt} (hg : g ∈ (R.source src).fns) (name :
       · exact settles.2.1
     have here := (traced_places (runsKnown covered acceptedCodeFormed h) h.accepts so.execution trace
       (List.suffix_refl _)).2 g hg name (r, d) (StateProof.mem_of_lookup _ found)
-    obtain ⟨S0, _, _, begins⟩ := standing_start h covered free so ⟨a0, trace, moved⟩ hg name
+    obtain ⟨S0, _, begins⟩ := standing_start h covered free so ⟨a0, trace, moved⟩ hg name
     have RS := begins S state
     have formed := transfers_formed R src h.accepts h.reads _ _ _ edge
     have still : a1.place d.parameter = some (Place.binding f.readAct d.parameter) :=

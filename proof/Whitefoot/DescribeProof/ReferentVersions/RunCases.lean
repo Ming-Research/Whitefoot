@@ -143,7 +143,7 @@ theorem trace_cases (h : DescribePremises w permits src env start received) (cov
       traced_back (post := []) h covered free so filled trace within hg name state
         (by rw [List.append_nil]; exact listed) taken some_⟩
   settled := fun _ _ _ _ _ within trace name place valid =>
-    settled_back h covered free so trace within hg name place valid
+    settled_back h covered so trace within hg name place valid
   header := by
     intro L ms p a inputs within over name st state acts mid out taken q e eacts hd est into enter edge
     exact ⟨cuts.entered L ms p a inputs within over name st state acts mid out taken q e eacts hd est into enter,
