@@ -13,7 +13,7 @@ and the first takes two statements more.
 - `JoinsAndEntries` (#2020): what the machine's record keeps of the joins, what
   holds on entering a loop, and that the header's summaries describe what each
   rebound reference holds, on entering the loop and in a further iteration.
-- `LoopsGoOn` (#2183): what a further iteration keeps of the one before it.
+- `LoopsGoOn` (#2265): what a further iteration keeps of the one before it.
 
 `DescribeProof/Headers/Whole.lean` proves that they give `JoinsAndHeaders`.
 `LoopsGoOn` takes `HeaderPartsFollow` (#2128), which the first part has no use
@@ -173,8 +173,8 @@ def IterationKeeps (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (pr
             CoversUnder (R.setting src) (header (R.setting src) (R.derives src) (est.applyAll eacts) h) previous u ∧
             KeepsInputs (est.applyAll eacts) u v
 
-/-- #2183. It is proved along the stretch since the last arrival at the header
-(`Reader.Since`), but for the contents in `UnwrittenKept` and for `NextBinder`
+/-- #2265. #2183 proved its parts along the stretch since the last arrival at the
+header (`Reader.Since`), but for the contents in `UnwrittenKept` and for `NextBinder`
 (`DescribeProof/Headers/Back.lean`, `Records.lean` and `Further.lean`). Of a root
 the loop keeps in part, `HeaderPartsFollow` compares the versions, which gives the
 contents where the store has a value at both arrivals. That it still has one is to
