@@ -100,7 +100,9 @@ private theorem selected_binding {ρ : RelSetting} {params : List (RootEntry ρ)
     (mem : x ∈ args.map (·.1)) :
     (((args ++ extra).lookup x).bind (·.targets)).getD [] = selectedBy params x := by
   induction params generalizing args with
-  | nil => cases args <;> first | cases names | cases mem
+  | nil => cases args with
+    | nil => cases mem
+    | cons => cases names
   | cons e es ih =>
     cases args with
     | nil => cases names
