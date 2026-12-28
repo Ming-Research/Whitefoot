@@ -663,6 +663,10 @@ L4 proves from which functions wait that a strand beginning an atomic statement 
 Part L4 checks that every atomic begin records the binding of its state reference, even on reentry with the same target.
 - rejected: an agent proposed forbidding claims at the atomic binding and deriving the record from the write; the architect rejected it for the owner, because the proof would also have to trace the write to its destination and show that it records a binding.
 
+### decision l4-a-decision-cells-word-is-read-by-an-event-of-its-own
+Chapter 7's Lean model describes a read or a claim of a decision cell's word as an event that names the cell's handle, and no path reaches the word.
+- rejected: an agent proposed a path that goes through the handle into the word; the architect rejected it for the owner, because several handles may name one cell and any may claim it, so places that do not overlap would no longer be apart.
+
 ### decision l4-shared-state-evidence-is-a-fact-of-machines-passed
 L4 takes a begin's agreement with the creation and the state's fit at guards, row ends and a close's delivery as facts of the machines passed, but for a consumed update destination.
 - replaced: a premise of the realization over every machine an execution reaches was on main; the architect changed it for the owner, because proving it step by step would then assume later machines.

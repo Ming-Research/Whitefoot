@@ -213,20 +213,6 @@ theorem keeps_binding_write {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {
     (named : y0 ≠ h.name) (entries : ∀ z, y0 ≠ entryName z)
     (states : ∀ z, w.loc.root = .state z → y0 ≠ z) :
     x.KeepsPath h w := by
-  obtain ⟨typedT, typedB⟩ := RowEditAccess.targets_typed (h := h) known.2.1 known.2.2.2.2.1
-  have apart := RowEditAccess.untyped_root_apart (w := w) (a := x.access.place)
-    (tc := d.R.tc) (s := x.before) (rt := d.R.rootTy d.st.frames x.before)
-    (by rw [place]; exact untyped) typedT typedB
-  have proper : ∀ q ∈ w.targets, machineRel.properPrefix x.access.place q = false :=
-    fun q hq => (apart.1 q hq).1
-  have tests : keepsPathTests d.strand (d.m.originOf d.strand) x.access w = true := by
-    cases hk : x.access.kind with
-    | read => exact RowEditAccess.keeps_read hk _ _ _
-    | write => exact RowEditAccess.keeps_write (.inl hk) w _ _ proper apart.2
-    | consume =>
-      cases hm : x.access.updateTarget with
-      | true => exact RowEditAccess.keeps_write (.inr ⟨hk, hm⟩) w _ _ proper apart.2
-      | false => exact RowEditAccess.keeps_consume hk hm w _ _ (fun q hq => (apart.1 q hq).2) apart.2
   have whole : x.access.place.path = [] := by rw [place]; rfl
   have binds : RowEdit.bindingsKept d.f.act h.name w.loc.root x.access := by
     refine .inr ⟨fun eq => ?_, ?_⟩
@@ -245,9 +231,7 @@ theorem keeps_binding_write {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {
         exact states z hr (Root.binding.inj eq).2
       | binding z => exact trivial
       | constant z => exact trivial
-  have words := (RowEdit.rowEditKnown (RowEditAccess.lawful d) wf x.advance hd binds tests known
-    (Or.inr (Or.inl whole))).1
-  exact ⟨tests, words, RowEditClass.slot_words_kept (Or.inr (Or.inl whole)) proper apart.2⟩
+  exact (untyped_keeps known hd wf whole (by rw [place]; exact untyped) binds).1
 
 /-- An access of an event that writes no reference keeps every selection of a
 reference that survives it: the event carries the reference
@@ -265,6 +249,9 @@ theorem keeps_unwritten {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : 
   have hd : .deref ∉ w.loc.known.steps := by
     obtain ⟨_, _, _, cut, hm, _⟩ := survives
     exact (RowEdit.witness_resolved (d := d.toRowRun) cut.1 hm selected.member).1
+  by_cases word : sa.isWord = true
+  · exact (word_keeps read (matched_word facts.2.1 word).2.1 known hd (Bool.and_eq_true_iff.mp facts.2.2.2.2.2.1).2).1
+  have plain : sa.isWord = false := Bool.eq_false_iff.mpr word
   obtain ⟨G, entry⟩ := d.shares
   have hc := carried_of_unwritten atEvent writes survives
   obtain ⟨post, left, right, events, inside, count⟩ := id atEvent
@@ -292,7 +279,7 @@ theorem keeps_unwritten {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : 
   have mem : sa ∈ evAccesses d.widths d.context (d.captures pre).input pre.length e := by rw [inside]; simp
   exact RowEditAccess.Case.keeps_selected (d := d)
     ⟨pre, e, s, prior, G, x, sa, h, w', boundary, (rowPrefixCorrespondence C P Ty d).2.1 pre s prior boundary,
-      atEvent, facts, popOnly, compare_at d facts, select_at events inside count read popOnly carried,
+      atEvent, facts, popOnly, compare_at d facts, select_at events inside count read popOnly plain carried,
       (fun n q g he => by rw [he] at writes; simp [refWrites] at writes), shared, hc.1,
       RowEditAccess.answers_of_survives events mem popOnly hc.2.2.1 hc.2.1,
       hc.2.1, (fun m => hc.2.2.2 (List.mem_append_left _ m)), hw'⟩

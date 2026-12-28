@@ -962,7 +962,7 @@ variable {ok : String → Prop} {xs ys : List (SAccess Ty)} {kind : AccessKind}
 private theorem targets_nil : Targets (Ty := Ty) ok [] kind := by simp [Targets]
 
 private theorem targets_cons {k : AccessKind} {ls : List (Loc Ty)} {mark : Bool} {pl : Option (RPlace Ty)}
-    {key : Option KeyRead} : Targets ok (⟨k, ls, mark, pl, key⟩ :: xs) kind ↔
+    {key : Option (Subject Ty)} : Targets ok (⟨k, ls, mark, pl, key⟩ :: xs) kind ↔
     (k = kind → ∀ l ∈ ls, Joins.Allowed ok l.root) ∧ Targets ok xs kind := by
   simp [Targets]
 
@@ -1113,7 +1113,7 @@ private theorem event_targets {prog : OwnProgram Ty} (hn : namesFormed prog = tr
     cases l <;> exact h
   | atomicBegin x p g =>
     simp [evAccesses, Destination.source (hs x (by simp [Ev.names]))]
-  | read | test | branch | ret | share | scopeExit | storeRef | start | join | joinOne | input | handle
+  | read | decide | test | branch | ret | share | scopeExit | storeRef | start | join | joinOne | input | handle
   | atomicEnd =>
     simp [evAccesses]
   | close x y =>
@@ -1146,8 +1146,11 @@ private theorem recorded_write {dest : List Place} {before : Nat → Option Stor
   let c := ctxAt R.tc (R.pr fn) b j
   have hat : nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) := by
     simp only [nodeAt?, hb, Realized.ins_of_stateAt hb ha, Option.bind_some, id, hj] <;> rfl
+  by_cases word : acc.atWord = true
+  · obtain ⟨o, place⟩ := Access.word_of word
+    exact .inl fun a x eq => by rw [place] at eq; cases eq
   obtain ⟨z, hz, hk, l, hl, hu, now, _, hc⟩ :=
-    matchedNodeWrite hat rows hm hac (by simp [Access.writes, hw])
+    matchedNodeWrite hat rows hm hac (by simp [Access.writes, hw]) (Bool.eq_false_iff.mpr word)
   have hentry : ∀ x, l.root = .refParam x →
       (formationStore m.store now f.act l.known.root).root? (.binding f.act (entryName x)) =
         m.store.root? (.binding f.act (entryName x)) := fun x h => by

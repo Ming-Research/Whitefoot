@@ -122,7 +122,11 @@ inductive Arg (Ty : Type) where
   are the places its guard reads, through `x` [SHARE-3].
 - `atomicEnd x`: the atomic statement whose binding is `x` completes, ending
   its exclusive access to the state [SHARE-3]; `x` leaves scope at the scope
-  exit that follows it. -/
+  exit that follows it.
+- `decide h claim`: the handle at `h` is read and the word of the one-word cell
+  it names is read once, or, with `claim`, claimed: read and, where the claim
+  wins, written, as one shared effect [SHARE-3]. The word is a root of its own
+  that no path reaches [EXEC-2], so the event forms no reference. -/
 inductive Ev (Ty : Type) where
   | init (x : String) (s : Src Ty)
   | assign (p : RPlace Ty) (s : Src Ty)
@@ -152,6 +156,7 @@ inductive Ev (Ty : Type) where
   | close (x y : String)
   | atomicBegin (x : String) (h : RPlace Ty) (guard : List (RPlace Ty))
   | atomicEnd (x : String)
+  | decide (h : RPlace Ty) (claim : Bool)
 
 /-- A place that a relation written in the body reads [REL-3], or a step of a
 local invariant's certificate or of a loop's separation certificate [PRF-1,

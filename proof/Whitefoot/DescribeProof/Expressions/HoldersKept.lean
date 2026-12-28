@@ -281,7 +281,7 @@ theorem valid_between {row₁ : Row P} {s₁ : Store} {acc₁ : List RowEvent}
       exact ⟨last, old⟩
     rw [AttemptsRealized.count_step acc move] at le small here
     obtain ⟨before, held⟩ := ih (by omega) (by omega)
-    obtain ⟨_, sa, index, matched, checked, kind, mark, _⟩ := CutRow.access_at d path move
+    obtain ⟨sa, _, index, matched, checked, kind, mark, _⟩ := CutRow.access_at d path move
     have kept : a.kind ≠ .write ∧ keepsTests d.strand (d.m.originOf d.strand) a w = true := by
       by_cases read : a.kind = .read
       · refine ⟨by rw [read]; simp, ?_⟩
@@ -327,10 +327,8 @@ theorem held_at (I : Inside d pre post e) {g : Holder Ty} (mem : g ∈ (d.after 
   have trace : (d.m.afterRow d.strand I.s₁ I.acc₁).trace = logged d I.acc₁ :=
     RowKept.trace_after d.m (ExitHistory.recording d.reached) d.strand I.s₁ I.acc₁
   have ok : refValid (d.m.afterRow d.strand I.s₁ I.acc₁).trace (.binding d.f.act g.name) = true := ok
-  have logged := ExitHistory.recordedCut d.reached d.strand I.path₁ fun a v mem claim => by
-    have made_ : a ∈ RowEvent.accesses I.acc₁ := List.mem_filterMap.mpr ⟨_, mem, rfl⟩
-    rw [CutRow.made_claimless (d := d.cut I.path₁) made_] at claim
-    cases claim
+  have logged := ExitHistory.recordedCut d.reached d.strand I.path₁ fun a v mem claim =>
+    Option.isNone_iff_eq_none.mp (CutRow.claims_owned (d := d.cut I.path₁) a (some v) mem claim)
   obtain ⟨i, _, last, _⟩ := logged _ _ _ root places
   rw [trace] at ok last
   exact ⟨w, i, root, places, last, ok⟩

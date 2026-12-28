@@ -477,23 +477,23 @@ write and is at a written place, those the value found there holds at the
 place's type. A place's resolution reads only words, so the accesses of a
 begin and of a further handle find the handle they read and no other. -/
 def handlesFound (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (before : Nat → Option Store) (accs : List Access)
-    (k n : Nat) (e : Ev Ty) : List (ObjId × Ty) :=
+    (k n : Nat) (e : Ev Ty) : List (ObjId × ObjKind × Ty) :=
   (evAccesses kw c st k e).zipIdx.flatMap fun (sa, i) =>
     match sa.kind, sa.place.bind (c.body.placeTy c.tc), foundAt before accs (n + i) with
     | .write, _, _ => []
     | _, some t, some h => h.typedHandles c.tc t
     | _, _, _ => []
 
-/-- The typed handles an event hands on that its written accesses do not say
-the origin of: those of the value an operation gives, which its last access
-leaves or the creation's control carries; those of the arguments of a call, a
-self-tail call's transfer included, of an update and of a start; those of each
-returned value, at the type of its result; and the object of a further handle
-or of a begun statement, at the state type of the handle it is written to
-read. -/
+/-- The typed handles an event hands on whose origin its written accesses
+do not specify. An operation leaves its value at the last access or passes it
+to the creation control. A call, update or start passes arguments in its
+control, including the arguments a self-tail call transfers in `.tail`.
+Each returned value contributes handles at its result type. A further handle
+or a begun statement contributes the object at the kind and content type
+of the handle it reads. -/
 def handlesHandedOn {P : Type} (kw : ReadWidths) (c : Ctx Ty) (prog : OwnProgram Ty) (st : AState Ty)
     (before : Nat → Option Store) (accs : List Access) (ctl : Control P) (k n : Nat) (e : Ev Ty) :
-    List (ObjId × Ty) :=
+    List (ObjId × ObjKind × Ty) :=
   match e, ctl with
   | .init _ (.op t _), _ | .assign _ (.op t _), _ =>
     ((leftAt before accs (n + (evAccesses kw c st k e).length - 1)).map (·.typedHandles c.tc t)).getD []
@@ -502,7 +502,7 @@ def handlesHandedOn {P : Type} (kw : ReadWidths) (c : Ctx Ty) (prog : OwnProgram
   | .start f _ _, .start _ args _ _ _ => handlesPassed c.tc prog f args
   | .ret _ _, .ret vs => (c.body.results.zip vs).flatMap fun (t, v) => typedHandles c.tc t v
   | .handle _ h, .share o _ _ | .atomicBegin _ h _, .atomicBegin o _ _ =>
-    (((c.body.placeTy c.tc h).bind c.tc.state).map (o, ·)).toList
+    (((c.body.placeTy c.tc h).bind c.tc.object).map (o, ·)).toList
   | _, _ => []
 
 /-- Whether each typed handle an event of a node hands on (`handlesHandedOn`)
@@ -569,7 +569,7 @@ an operation's result, in the arguments of a call, a self-tail transfer, an
 update and a start, in a
 returned value, and as the object of a further handle or of a statement begun.
 Realization holds these values to their shapes, and a handle's shape does not
-say what type its object was created at; what an assignment, an exchange, a
+say of what kind its object is nor what type it was created at; what an assignment, an exchange, a
 selection and an aggregate write, realization follows to what the row found
 (`evWrites`). It speaks of one row and of no frame's agreement. The operation
 table's rows owe it for the operations, and the construct table for the rest,

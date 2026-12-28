@@ -89,7 +89,7 @@ theorem claims_objects : ∀ (as : List Access) (m : Machine P) {o : ObjId} {ob 
 end Parts
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m₂ : Machine P}
-  {s : StrandId} {st : Strand P} {e : List Effect} {hist hist' : Option (List (ObjId × Ty))}
+  {s : StrandId} {st : Strand P} {e : List Effect} {hist hist' : Option (List (ObjId × ObjKind × Ty))}
 
 /-- A strand that owes a step runs. -/
 theorem due_runs (reach : R.Reached m) (live : m.ended = none) (mem : st ∈ m.strands) (due : st.pending ≠ []) :
@@ -185,7 +185,7 @@ theorem release_visits (count : Count R (fun _ => 0) m hist) (mem : st ∈ m.str
 omit [Code C P] in
 /-- The value a close delivers holds what the state holds, at the state's type
 in the type of the close's result. -/
-theorem received_good {H : List (ObjId × Ty)} {tc : TypeCells Ty} {tx t : Ty} {v : Held}
+theorem received_good {H : List (ObjId × ObjKind × Ty)} {tc : TypeCells Ty} {tx t : Ty} {v : Held}
     (result : closeResult tc tx t = true) (good : GoodHeld tc H t v) : GoodHeld tc H tx v.received := by
   cases v with
   | owned w =>
@@ -827,7 +827,7 @@ theorem atomic (reach : R.Reached m) (count : Count R (fun _ => 0) m hist)
 /-- What a list of the machine a step leaves takes: it goes on from the list of
 the machine before, the rows keep the types of the handles they hand on, and no
 literal of the program holds a handle. -/
-def Listed (R : Realized C P Ty) (hist hist' : Option (List (ObjId × Ty))) (m : Machine P) (s : StrandId) : Prop :=
+def Listed (R : Realized C P Ty) (hist hist' : Option (List (ObjId × ObjKind × Ty))) (m : Machine P) (s : StrandId) : Prop :=
   ∀ H', hist' = some H' → RowsKeepHandleTypes R ∧ literalsWithoutHandles R.prog = true ∧
     ∃ H, hist = some H ∧ Grows R H H' m s
 
@@ -841,8 +841,11 @@ theorem whole_step (reach : R.Reached m) (joins : Joins R m.strands) (found : m.
   have more := ((FrameStep.frameWalk R.code R.env st.id).strandStep (FrameStep.Rel.refl inv) hss).trace
   refine ⟨names, fun h => h.back more, fun y hy ne owes a ha eq => ?_, fun H' eq => ?_⟩
   rotate_right
-  · obtain ⟨_, _, H, before, grows⟩ := listed H' eq
-    exact (count.typed H before).passed reach count.registry count.active grows names
+  · obtain ⟨rows, _, H, before, grows⟩ := listed H' eq
+    have live := (stepStrand_next_shape hss).1
+    have once := fun o t t' h h' => grows.once o t t' (grows.keeps _ h) (grows.keeps _ h')
+    exact (count.typed H before).passed reach count.registry count.active grows names fun st hst f s o cap =>
+      (begin_typed rows reach.bare count.registry once (count.typed H before) hst live cap).imp fun _ h => h.1
   have record := StrandOrigins.everyone reach.2.2.1 st.id st found
   obtain ⟨_, moved⟩ := StrandOrigins.own inv record found hss
   have nd := (reached_inv1 reach.1 reach.2.2.1).1.1
@@ -914,7 +917,7 @@ theorem row_taken (keeps : RowsKeepHandles R) (starts : StartsWalkTheirType R) (
         exact ⟨w, key ▸ List.mem_of_find?_eq_some first⟩
       obtain ⟨ob', mem⟩ := mem
       have there := fresh_ o ob' mem
-      obtain ⟨_, g, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, key⟩ := new
+      obtain ⟨_, g, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, key⟩ := new
       rw [key] at there
       exact absurd there (Nat.lt_irrefl _)
   refine ⟨fn, j, b, node, reach, run, count, reached_joins starts reach, running, res, row,
@@ -1019,7 +1022,7 @@ theorem typed_start {K : Machine P → Prop} (reach : R.ReachedWith K m) :
         · cases outer
     | state o =>
       obtain ⟨i, x, eq, get, _, rfl⟩ := held.objectRoot (k := .shared) rfl
-      obtain ⟨j, _, eq', _, type⟩ := mem_startCreations.mp (show (o, t) ∈ startCreations R from root)
+      obtain ⟨j, _, eq', _, type⟩ := (mem_startCreations.mp (show (o, .shared, t) ∈ startCreations R from root)).2
       obtain rfl := (Prod.mk.inj (eq.symm.trans eq')).2
       exact fun o u here => mem_startCreations.mpr (entry.heldByObjects i t x type get o u here)
     | _ => exact root.elim
@@ -1038,7 +1041,8 @@ theorem start {K : Machine P → Prop} (reach : R.ReachedWith K m) (first : ∀ 
     rcases Machine.start_root?_some h with held | ⟨_, _, _, eq, _⟩
     · exact held.objectRoot rfl
     · cases k <;> cases eq
-  refine ⟨⟨fun k o v h => ?_, fun o w h => ?_, fun r v h => ?_⟩, fun a x h root => ?_, fun y hy o ho => ?_, fun o => ?_, fun k o w v _ walk h => ?_,
+  refine ⟨⟨fun k o v h => ?_, fun o w h => ?_, fun r v h => ?_, fun o w h v none_ => ?_⟩,
+    fun a x h root => ?_, fun y hy o ho => ?_, fun o => ?_, fun k o w v _ walk h => ?_,
     fun y hy => ?_, fun o none_ h => ?_, fun a ha => ?_, fun y hy i hi => ?_, fun o d h => ?_, rfl, fun h => ?_,
     fun o h _ => ?_, List.nodup_nil, fun o h => absurd h List.not_mem_nil,
     fun H eq => by rw [first H eq]; exact typed_start reach⟩
@@ -1055,6 +1059,10 @@ theorem start {K : Machine P → Prop} (reach : R.ReachedWith K m) (first : ∀ 
       | object get =>
         exact .inr (.inl ⟨_, _, rfl⟩)
     · exact .inr (.inr (Owned.handles_nil_of_releaseWork (Code.releaseWork_of_mem mem)))
+  · obtain ⟨i, x, _, get, rfl⟩ := Machine.start_walk_mem h
+    obtain ⟨_, _, _, _, walked⟩ := entry.objects i x get
+    rw [walked]
+    exact ReleaseWalks.releaseWalk_bare none_
   · exact List.contains_iff_mem.mp (Machine.start_rootExists (EntryStart.mem_of_lookup root))
   · rw [List.mem_singleton.mp (show y ∈ [_] from hy)] at ho
     cases ho
@@ -1112,7 +1120,7 @@ theorem start {K : Machine P → Prop} (reach : R.ReachedWith K m) (first : ∀ 
 
 /-- What a step records with its machine changes nothing the count reads. -/
 theorem committed {k : ObjId → Nat} {u : Machine P} (next : Count R k u hist) : Count R k (commit u e) hist :=
-  ⟨⟨next.registry.state, next.registry.registered, next.registry.plain⟩, next.active, next.shared,
+  ⟨⟨next.registry.state, next.registry.registered, next.registry.plain, next.registry.bare⟩, next.active, next.shared,
     next.balance, next.visits, fun y hy => ⟨ready_sub id (next.queue y hy).ready fun _ _ _ => rfl, fun p hp =>
       ((next.queue y hy).items p hp).keep (fun _ h => h) (fun _ _ h => h) fun _ ob h => ⟨ob, h, rfl⟩⟩, next.due, next.cover, next.wait,
     next.binders, next.program, next.final, next.live, next.once, next.released, fun H eq =>
@@ -1141,10 +1149,10 @@ is reached (`base`), which says what the start is. -/
 theorem trailed (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true)
     (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R) (exits : ExitsWalkTheirType R)
     (starts : StartsWalkTheirType R) (runs : ∀ m, R.Reached m → R.AgreedRun m) {z : Machine P} {K : Machine P → Prop}
-    (base : R.ReachedWith K z) {H : List (ObjId × Ty)} (trail : Trail R m H) :
+    (base : R.ReachedWith K z) {H : List (ObjId × ObjKind × Ty)} (trail : Trail R m H) :
     (∀ u src, Reaches R.code R.env (Machine.start R.code) u → stepAt R.code R.env u src = some m → R.Reached u) →
       m.ended = none → Count R (fun _ => 0) m (some H) := by
-  have goes : ∀ {m m' : Machine P} {s : StrandId} {H H' : List (ObjId × Ty)}, R.Reached m → Grows R H H' m s →
+  have goes : ∀ {m m' : Machine P} {s : StrandId} {H H' : List (ObjId × ObjKind × Ty)}, R.Reached m → Grows R H H' m s →
       stepAt R.code R.env m (.strand s) = some m' → Count R (fun _ => 0) m (some H) →
       m'.ended = none → Count R (fun _ => 0) m' (some H') := fun reach grows taken old live =>
     (strand_step keeps bare exits starts reach (runs _ reach) old
@@ -1173,7 +1181,7 @@ theorem trailed (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R
     | host s =>
       obtain ⟨_, _, _, _, _, alive, found, _, _, _, mode, _⟩ := HostCalls.produced_strands taken
       -- the strand waits, so its row creates nothing
-      have still : ∀ o t, ¬ Creates R m s o t := fun o t ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, running, _⟩ => by
+      have still : ∀ o t, ¬ Creates R m s o t := fun o t ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, running, _⟩ => by
         have runs := running.2.2.2.2.1
         rw [← Option.some.inj (found.symm.trans running.2.2.1), mode] at runs
         cases runs
@@ -1181,7 +1189,9 @@ theorem trailed (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R
       exact CountHost.production bare here (runs _ here) old (fun _ eq => by
         rw [← Option.some.inj eq]
         exact (old.typed _ rfl).passed here old.registry old.active (before.grows_kept here.1 still)
-          (StatementBindings.production_back here taken)) taken
+          (StatementBindings.production_back here taken) fun st hst f s o cap =>
+            (begin_typed rows here.bare old.registry (before.once here.1) (old.typed _ rfl) hst
+              alive cap).imp fun _ h => h.1) taken
     | terminate =>
       obtain ⟨_, ended, _⟩ := stepAt_terminate taken
       rw [ended] at live
