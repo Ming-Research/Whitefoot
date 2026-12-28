@@ -54,4 +54,121 @@ theorem first_slot_apart {R : Reader} {src : SourceProgram} {m : Machine SourceP
   · rw [eq]
     exact first_key _ _
 
+open DescribeProof.Formed DescribeProof.FirstReads
+
+variable {prm : RowParams} {source : Source} {fn : SourceFn} {s0 e : Tree} {rest args : List Tree}
+  {op : ObjectOp} {name : String} {pos : SPos}
+
+private theorem list_second (stage : listStage? prm source name s0.stmt 0 = some (e :: rest, 0, false)) :
+    s0.stmt.prod = "return_stmt" ∧ s0.stmt.kids.filter (·.prod == "expr") = e :: rest ∧
+    afterListed (e :: rest).length 0 = 22 ∧
+    listStage? prm source name s0.stmt 22 = some (e :: rest, 1, false) := by
+  unfold listStage? at stage ⊢
+  dsimp only at stage ⊢
+  split at stage
+  · next ret =>
+    split at stage
+    · next many =>
+      simp only [↓reduceIte, Option.some.injEq, Prod.mk.injEq, and_true] at stage
+      have len := of_decide_eq_true (Bool.and_eq_true_iff.1 many).1
+      refine ⟨eq_of_beq ret, stage, ?_, ?_⟩
+      · rw [stage] at len
+        unfold afterListed
+        rw [if_pos (by omega)]
+      · rw [if_pos ret, if_pos many, stage]
+        rfl
+    · cases stage
+  · cases stage
+
+private theorem list_quiet (stands : stmtAt fn.body pos = some s0) (kind : s0.stmt.prod = "return_stmt") :
+    leavingRootsBy posInfo fn pos 0 pos 22 [] = [] := by
+  have value : valueForm? s0.stmt = none := by simp [valueForm?, kind]
+  unfold leavingRootsBy
+  refine List.filter_eq_nil_iff.2 fun b mem => ?_
+  simp [pointScopeBy, posInfo, stands, leavePhase, value, kind] at mem ⊢
+  exact .inr mem
+
+private theorem list_slots {R : Reader} {src : SourceProgram} (reads : R.Reads src)
+    (fn_ : (R.source src).fn? name = some fn) (stands : stmtAt fn.body pos = some s0)
+    (stage : listStage? (R.params src) (R.source src) name s0.stmt 0 = some (e :: rest, 0, false))
+    (whole : partMove? (scopeAt fn pos) (.node "return_stmt" [e]) = none)
+    (object : objectOf (R.params src) (R.source src) e = some (op, args)) (act : ActId) :
+    ∀ y ∈ hiddenSlots (R.params src) (R.source src) (R.symbolic src)
+      (Code.rowAt (R.code src) { fn := name, pos, phase := 22 } act)
+      { fn := name, pos, phase := 22 } act, y = ("#list0", s!"{pos}.{0} {"object"}", none) := by
+  obtain ⟨kind, es, _, second⟩ := list_second stage
+  let pt : SourcePt := { fn := name, pos, phase := 22 }
+  have first : Begins (fun r => r ≠ .binding act (hiddenName "result" pos))
+      (sourceRowOf (R.params src) (R.source src) posInfo pt act) := by
+    obtain ⟨pi, info, stmt, scope, _⟩ := position_info (pt := pt) stands
+    have listed : listStage? (R.params src) (R.source src) pt.fn pi.stmt pt.phase =
+        some (e :: rest, 1, false) := by rw [stmt]; exact second
+    have named : (R.source src).fn? pt.fn = some fn := fn_
+    simp only [sourceRowOf, sourceRowWith, show pt.caller = none from rfl, named, info, listed]
+    refine begins_list ?_
+    rw [scope]
+    intro y r found same
+    cases same
+    have own := reads_unhashed reads (List.mem_of_find?_eq_some fn_)
+    exact hidden_hashed "result" pos ((SourceNames.scopeAt own pos).lookup found)
+  have begins := row_begins (d := pt) reads rfl (show 22 ≠ 2 by decide) (show 22 ≠ runLeavePhase by decide) first
+  change Begins (fun r => r ≠ .binding act (hiddenName "result" pos))
+    (Code.rowAt (R.code src) { fn := name, pos, phase := 22 } act) at begins
+  revert begins
+  generalize Code.rowAt (R.code src) { fn := name, pos, phase := 22 } act = row
+  intro begins y mem
+  unfold hiddenSlots at mem
+  dsimp only at mem
+  rcases List.mem_append.1 mem with early | held
+  · rcases List.mem_append.1 early with read | returned
+    · have empty : ∀ p : Place, p.root ≠ .binding act (hiddenName "result" pos) →
+          y ∉ (if p = Place.binding act (hiddenName "result" pos) then
+            [(hiddenName "result" pos, s!"{pos}.0 result", (none : Option Nat))] else []) := by
+        intro p ne
+        rw [if_neg (fun eq => ne (congrArg Place.root eq))]
+        exact List.not_mem_nil
+      cases row <;> first | exact absurd read List.not_mem_nil | exact absurd read (empty _ begins)
+    · simp at returned
+  · simp [fn_, stands, kind, es, listedValues, List.zipIdx_cons, whole, object] at held
+    exact held
+
+private theorem list_object_edges {σ : StateSetting} {sp : SourceStateParams σ} {pt : SourcePt}
+    (named : pt.fn = fn.name) (stands : stmtAt fn.body pt.pos = some s0) (first : pt.phase = 0)
+    (stage : listStage? prm source pt.fn s0.stmt 0 = some (e :: rest, 0, false))
+    (whole : partMove? (scopeAt fn pt.pos) (.node "return_stmt" [e]) = none)
+    (object : objectOf prm source e = some (op, args)) :
+    symEdgesOf prm sp source fn pt =
+      objectEdges prm source fn pt (actReads prm sp source fn pt) (s0.stmt.tokens.length * 4 + 8)
+        (some ((pt.pos, 22), [])) e s!"{pt.pos}.{pt.phase} {"object"}" "#list0" [] := by
+  have later := (list_second stage).2.2.1
+  have listed : listStage? prm source fn.name s0.stmt pt.phase = some (e :: rest, 0, false) := by
+    rw [← named, first]
+    exact stage
+  unfold symEdgesOf
+  rw [stands]
+  dsimp only
+  rw [listed]
+  simp only [listEdges, List.getElem?_cons_zero, whole, objectEdges, actReads, object, later, List.append_nil]
+  cases args with
+  | nil => rfl
+  | cons a as => cases as <;> rfl
+
+private theorem list_object_row {σ : StateSetting} (sp : SourceStateParams σ)
+    {pt : SourcePt} {pi : PosInfo} {a : Tree} {act : ActId}
+    (caller : pt.caller = none) (fn_ : source.fn? pt.fn = some fn) (info : posInfo fn pt.pos = some pi)
+    (first : pt.phase = 0) (stmt : pi.stmt = s0.stmt) (scope : pi.scope = scopeAt fn pt.pos)
+    (stage : listStage? prm source pt.fn s0.stmt 0 = some (e :: rest, 0, false))
+    (whole : partMove? (scopeAt fn pt.pos) (.node "return_stmt" [e]) = none)
+    (object : objectOf prm source e = some (op, [a])) :
+    sourceRowOf prm source posInfo pt act =
+      withAtom prm source act (scopeAt fn pt.pos) pi.fuel a fun h =>
+        op.apply h (Place.binding act "#list0") { fn := pt.fn, pos := pt.pos, phase := 22 } := by
+  have later := (list_second stage).2.2.1
+  have listed : listStage? prm source pt.fn pi.stmt pt.phase = some (e :: rest, 0, false) := by
+    rw [stmt, first]
+    exact stage
+  obtain ⟨call, _, _, target, _⟩ := object_alone (sp := sp) object
+  simp only [sourceRowOf, sourceRowWith, caller, fn_, info, listed, listRow, List.getElem?_cons_zero, scope, whole,
+    call, target, object, later, listSlot]
+
 end Kernel.FormsProof

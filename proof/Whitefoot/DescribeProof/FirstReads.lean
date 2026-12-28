@@ -587,7 +587,7 @@ private theorem begins_hold {pi : PosInfo} (hs : ScopeAt N act pi.scope) {pt : S
   · exact begins_outside _
   · exact begins_holdAll hs (begins_finish _)
 
-private theorem begins_list {pi : PosInfo} (hs : ScopeAt N act pi.scope) {pt : SourcePt} {es : List Tree} {i : Nat} :
+theorem begins_list {pi : PosInfo} (hs : ScopeAt N act pi.scope) {pt : SourcePt} {es : List Tree} {i : Nat} :
     Begins N (listRow mk prm src pt act pi es i false) := by
   unfold listRow
   simp only [Bool.false_eq_true, ↓reduceIte]
