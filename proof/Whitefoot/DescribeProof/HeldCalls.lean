@@ -163,9 +163,19 @@ theorem replaced_call (one : rowExprs s = [e]) (is : n.prod = "expr")
       | nil => simp [rowExprs, bare, ks] at one
       | cons c rest =>
         have eq : Tree.node "expr" [c] = e := by simpa [rowExprs, bare, ks] using one
+        have written : (withRowExprs s [n]).kids = refill (fun _ => true) s.kids ([n].flatMap Tree.kids) := by
+          unfold withRowExprs
+          split
+          · rfl
+          · next h => exact absurd h lets
+          · next h _ => exact absurd bare h
         obtain ⟨c', rfl⟩ := single c eq.symm
         have gives : otherExpr (.node s.prod (withRowExprs s [.node "expr" [c']]).kids) = some (.node "expr" [c']) := by
-          simp [otherExpr, withRowExprs, bare, ks, refill, Tree.prod, Tree.kids]
+          unfold otherExpr
+          rw [ite_eq_left (show (Tree.node s.prod (withRowExprs s [.node "expr" [c']]).kids).prod = "expr_stmt" from bare)]
+          show (withRowExprs s [.node "expr" [c']]).kids.head?.map (fun c => Tree.node "expr" [c]) = _
+          rw [written, ks]
+          rfl
         exact Option.some.inj (other.symm.trans gives)
     · have kids : (withRowExprs s [n]).kids = refill (·.prod == "expr") s.kids [n] := by
         unfold withRowExprs
@@ -668,7 +678,7 @@ the source. -/
 private theorem second_arguments (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
     (written : ∀ e ∈ rowExprs s, RootTypes.Written e)
     (side : s.prod = "let_stmt" → (among letParts s.kids).length ≤ 1)
-    (typed : ∀ e ∈ rowExprs s, ∀ ck, e.kids = [.node "call" ck] → ∃ pos, (pos, e) ∈ typedExprs f)
+    (typed : ∀ e ∈ rowExprs s, ∃ x ∈ statementsOf f, e ∈ rowExprs x.2.stmt)
     (moves : partMove? scope s = some m) (held : z ∈ m.held) {x : Tree} (call : RowCall m.stmt x) {ck' : List Tree}
     (kids' : x.kids = [.node "call" ck']) :
     (∃ a ∈ (argumentsOf ck').drop (updateOperands s), UsesSlot z.1 a) ∧
@@ -684,16 +694,16 @@ private theorem second_arguments (reads : StateReading src prm sp bound) (hf : f
     rw [eqck]
     exact call_operands_moved (W.call ck kids) atoms (by rw [len, operands]; exact List.length_map _)
   refine ⟨by rw [moved]; exact uses z held, fun name g target found => ?_⟩
-  obtain ⟨pos, there⟩ := typed e (by rw [one]; exact List.mem_cons_self) ck kids
+  obtain ⟨y, there, inRow⟩ := typed e (by rw [one]; exact List.mem_cons_self)
   rw [eqck, call_resolved] at target
-  have count := reads.arguments f hf _ there ck name g kids target found
+  have count := reads.arguments f hf y there e inRow ck kids name g target found
   have same : (argumentsOf ck').length = (argumentsOf ck).length := by rw [moved, len, operands]
   simpa [argumentsOf, count] using same
 
 private theorem second_calls (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
     (written : ∀ e ∈ rowExprs s, RootTypes.Written e)
     (side : s.prod = "let_stmt" → (among letParts s.kids).length ≤ 1)
-    (typed : ∀ e ∈ rowExprs s, ∀ ck, e.kids = [.node "call" ck] → ∃ pos, (pos, e) ∈ typedExprs f)
+    (typed : ∀ e ∈ rowExprs s, ∃ x ∈ statementsOf f, e ∈ rowExprs x.2.stmt)
     (moves : partMove? scope s = some m) (held : z ∈ m.held) {e : Tree} (call : RowCall m.stmt e) {g : SourceFn}
     {as : List (String × Tree)} (called : callOf prm src e = some (g, as)) :
     ∃ a ∈ (as.map (·.2)).drop (updateOperands s), UsesSlot z.1 a := by
@@ -720,7 +730,7 @@ private theorem second_calls (reads : StateReading src prm sp bound) (hf : f ∈
 private theorem second_targets (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
     (written : ∀ e ∈ rowExprs s, RootTypes.Written e)
     (side : s.prod = "let_stmt" → (among letParts s.kids).length ≤ 1)
-    (typed : ∀ e ∈ rowExprs s, ∀ ck, e.kids = [.node "call" ck] → ∃ pos, (pos, e) ∈ typedExprs f)
+    (typed : ∀ e ∈ rowExprs s, ∃ x ∈ statementsOf f, e ∈ rowExprs x.2.stmt)
     (moves : partMove? scope s = some m) (held : z ∈ m.held) {e : Tree} (call : RowCall m.stmt e) {caller : String}
     {u : CallTarget} {ts : List Tree} (called : instanceOf? prm src caller none e = some (u, ts)) :
     ∃ a ∈ ts.drop (updateOperands s), UsesSlot z.1 a := by
@@ -730,11 +740,10 @@ private theorem second_targets (reads : StateReading src prm sp bound) (hf : f �
 
 end Arguments
 
-/-- A call a statement's row evaluates is typed with the statement. -/
-private theorem row_typed (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns) {pos : SPos}
-    {t : Tree} (stands : stmtAt f.body pos = some t) {e : Tree} (mem : e ∈ rowExprs t.stmt) {ck : List Tree}
-    (kids : e.kids = [.node "call" ck]) : ∃ pos, (pos, e) ∈ typedExprs f :=
-  ⟨pos, (call_operands reads hf (mem_bodyPositions stands) stands (row_named mem).1 (row_named mem).2 mem kids).2.1⟩
+/-- An expression a statement's row evaluates is one of a statement listed. -/
+private theorem row_listed {f : SourceFn} {pos : SPos} {t : Tree} (stands : stmtAt f.body pos = some t) {e : Tree}
+    (mem : e ∈ rowExprs t.stmt) : ∃ x ∈ statementsOf f, e ∈ rowExprs x.2.stmt :=
+  ⟨(pos, t), List.mem_filterMap.2 ⟨pos, mem_bodyPositions stands, by rw [stands]; rfl⟩, mem⟩
 
 /-- Each call the second row of a statement can make uses each held binding. -/
 theorem held_use (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns) {pos : SPos} {t : Tree}
@@ -743,8 +752,7 @@ theorem held_use (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f 
     HeldUse prm src caller m.stmt z.1 := by
   have R := root_of (stmt_derived reads hf stands)
   have written : ∀ e ∈ rowExprs t.stmt, RootTypes.Written e := fun _ => RootTypes.row_written R
-  have typed : ∀ e ∈ rowExprs t.stmt, ∀ ck, e.kids = [.node "call" ck] → ∃ pos, (pos, e) ∈ typedExprs f :=
-    fun _ mem _ kids => row_typed reads hf stands mem kids
+  have typed : ∀ e ∈ rowExprs t.stmt, ∃ x ∈ statementsOf f, e ∈ rowExprs x.2.stmt := fun _ => row_listed stands
   have calls : ∀ {e g as}, callOf prm src e = some (g, as) → RowCall m.stmt e →
       ∃ a ∈ (as.map (·.2)).drop (updateOperands t.stmt), UsesSlot z.1 a := fun called call =>
     second_calls reads hf written (let_few R) typed moves held call called
@@ -812,6 +820,7 @@ theorem held_unselected (reads : StateReading src prm sp bound) {f : SourceFn} (
   have stage' : listStage? prm src pt.fn pi.stmt pt.phase = none := by
     rw [named, st]
     exact stage
+  rw [second] at stage'
   have on_ : partMove? pi.scope pi.stmt = some m := by
     rw [sc, st]
     exact moves
@@ -847,7 +856,7 @@ theorem listed_unselected (reads : StateReading src prm sp bound) {f : SourceFn}
   have one : rowExprs (.node "return_stmt" [x]) = [x] := by
     rw [SourceStarts.return_rows rfl]
     show [x].filter (·.prod == "expr") = [x]
-    rw [List.filter_cons_of_pos fits, List.filter_nil]
+    rw [List.filter_cons_of_pos (p := fun k : Tree => k.prod == "expr") fits, List.filter_nil]
   obtain ⟨pi, info, st, sc⟩ : ∃ pi, posInfo f pt.pos = some pi ∧ pi.stmt = t.stmt ∧ pi.scope = scopeAt f pt.pos := by
     unfold posInfo
     rw [stands]
@@ -878,7 +887,7 @@ theorem listed_unselected (reads : StateReading src prm sp bound) {f : SourceFn}
     have exprs' : m.stmt.kids.filter (·.prod == "expr") = [withOperands x ops] := by
       rw [only]
       show [withOperands x ops].filter (·.prod == "expr") = _
-      rw [List.filter_cons_of_pos prod, List.filter_nil]
+      rw [List.filter_cons_of_pos (p := fun k : Tree => k.prod == "expr") prod, List.filter_nil]
     have kind : m.stmt.prod = "return_stmt" := by
       rw [only]
       rfl
@@ -892,12 +901,13 @@ theorem listed_unselected (reads : StateReading src prm sp bound) {f : SourceFn}
       rw [List.mem_singleton.1 mem]
       exact W
     have side : (Tree.node "return_stmt" [x]).prod = "let_stmt" →
-        (among letParts (Tree.node "return_stmt" [x]).kids).length ≤ 1 := fun kind => absurd kind (by decide)
-    have typed : ∀ e ∈ rowExprs (.node "return_stmt" [x]), ∀ ck, e.kids = [.node "call" ck] →
-        ∃ pos, (pos, e) ∈ typedExprs f := fun e mem ck kids => by
-      rw [one] at mem
-      rw [List.mem_singleton.1 mem] at kids ⊢
-      exact row_typed reads hf stands inside kids
+        (among letParts (Tree.node "return_stmt" [x]).kids).length ≤ 1 := fun kind =>
+          absurd (show "return_stmt" = "let_stmt" from kind) (by decide)
+    have typed : ∀ e ∈ rowExprs (.node "return_stmt" [x]), ∃ y ∈ statementsOf f, e ∈ rowExprs y.2.stmt :=
+      fun e mem => by
+        rw [one] at mem
+        rw [List.mem_singleton.1 mem]
+        exact row_listed stands inside
     have there := held_lookup (move := m) (scope := pi.scope) pt.pos held
     have result : ∃ pre v more, es = pre ++ .access { kind := .consume, place := .binding act (binderName z.1 pt.pos) } v ::
         more ∧ ∀ ev ∈ more, ¬ Binds ev := by
@@ -914,7 +924,7 @@ theorem listed_unselected (reads : StateReading src prm sp bound) {f : SourceFn}
               (RowFinishes.of_withAtom fun h => finishes_apply (fun _ _ _ => True.intro) fun _ => True.intro) ran)
           · exact absurd ran (stops_outside _ _ _ _ _ _)
           · exact False.elim (own_execRow_finishes r (Q := NoCall)
-              (RowFinishes.of_withExpr fun h => .write _ _ _ (.finish _ True.intro)) ran)
+              (RowFinishes.of_withExpr fun h => .write _ _ _ (.finish _ (show NoCall (.goto _) from True.intro))) ran)
     obtain ⟨pre, w, more, rfl, quiet⟩ := result
     exact unselected_emit recording rfl rfl rfl quiet
 

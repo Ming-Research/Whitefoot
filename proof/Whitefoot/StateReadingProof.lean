@@ -126,8 +126,8 @@ def nullaryRead (prm : RowParams) (src : Source) (e : Tree) : Bool :=
     | _ => true
   | _ => true
 
-/-- Whether an expression that calls a function of the source writes one argument
-for each parameter. -/
+/-- Whether an expression that calls a source function writes one argument for
+each parameter. -/
 def argumentsRead (prm : RowParams) (src : Source) (e : Tree) : Bool :=
   match e.kids with
   | [.node "call" ck] =>
@@ -147,7 +147,6 @@ structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams 
   rowKeys : (src.fns.all fun f => (typedExprs f).all fun p => rowKeyRead prm src p.2) = true
   borrows : (src.fns.all fun f => (typedExprs f).all fun p => borrowsPlain prm src p.2) = true
   nullary : (src.fns.all fun f => (typedExprs f).all fun p => nullaryRead prm src p.2) = true
-  arguments : (src.fns.all fun f => (typedExprs f).all fun p => argumentsRead prm src p.2) = true
   copied : src.fns.all referencesCopied = true
   noHeader : (src.fns.all fun f => (statementsOf f).all fun x =>
     (x.2.stmt.kids.filter (·.prod == "header_invariant")).isEmpty) = true
@@ -155,6 +154,8 @@ structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams 
   noSeparation : (src.fns.all fun f => (statementsOf f).all fun x =>
     (x.2.stmt.kids.find? (·.prod == "apart_clause")).isNone) = true
   noCarried : (src.decls.all fun d => (d.kids.filter (·.prod == "type_invariant")).isEmpty) = true
+  arguments : (src.fns.all fun f => (statementsOf f).all fun x =>
+    (rowExprs x.2.stmt).all (argumentsRead prm src)) = true
 
 /-- What the kernel decides, and what holds of a reading at every state,
 value and type, make a reading that is true of a source without invariants and
@@ -234,18 +235,6 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
         | _ => true) = true := h
     rw [target] at h
     exact List.isEmpty_iff.1 h
-  arguments := by
-    intro f hf x hx ck name g kids target found
-    have h := List.all_eq_true.mp (List.all_eq_true.mp facts.arguments f hf) x hx
-    unfold argumentsRead at h
-    rw [kids] at h
-    have h : (match resolveCall prm (readSource tree) (.node "call" ck) with
-        | .function name => ((readSource tree).fn? name).all fun g => (callArgs ck).length == g.params.length
-        | _ => true) = true := h
-    rw [target] at h
-    dsimp only at h
-    rw [found] at h
-    exact eq_of_beq h
   total := total
   occurrence := occurrence
   always := always
@@ -323,6 +312,11 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     rw [constants x] at h
     exact absurd h (by simp)
   counts := counts
+  arguments := by
+    intro f hf x hx e he ck kids name g callee found
+    have h := List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp facts.arguments f hf) x hx) e he
+    simp only [argumentsRead, kids, callee, found, Option.all_some, beq_iff_eq] at h
+    exact h
   integers := integers
   unmeasured := unmeasured
   parameters := by
@@ -638,12 +632,12 @@ theorem firstCaseReadingFacts :
   rowKeys := by decide +kernel
   borrows := by decide +kernel
   nullary := by decide +kernel
-  arguments := by decide +kernel
   copied := by decide +kernel
   noHeader := by decide +kernel
   noLocal := by decide +kernel
   noSeparation := by decide +kernel
   noCarried := by decide +kernel
+  arguments := by decide +kernel
 
 /-- No function of the first case writes a contract, and each has the one
 result its entry names. -/
@@ -755,12 +749,12 @@ theorem secondCaseReadingFacts :
   rowKeys := by decide +kernel
   borrows := by decide +kernel
   nullary := by decide +kernel
-  arguments := by decide +kernel
   copied := by decide +kernel
   noHeader := by decide +kernel
   noLocal := by decide +kernel
   noSeparation := by decide +kernel
   noCarried := by decide +kernel
+  arguments := by decide +kernel
 
 private theorem secondCase_names :
     ((secondCaseSource.decls.filter (·.prod == "fn_decl")).map fun e => (readFn e).name).Nodup := by

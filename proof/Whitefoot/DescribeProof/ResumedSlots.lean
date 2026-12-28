@@ -87,6 +87,7 @@ private theorem out_begins {l : Landing} (landed : Landed prm src f pt.pos pi.st
     repeat' first
       | exact edge_begins
       | exact True.intro
+      | contradiction
       | split
   | @updated param place kind update =>
     right
@@ -154,6 +155,11 @@ private theorem later_row {t s : Tree} {q : SourcePt} (plain : pt.caller = none)
     have eleven : pt.phase ≠ afterPartMove := by
       have : afterPartMove = 11 := rfl
       omega
+    obtain ⟨fn, pos, ph, from_⟩ := pt
+    have plain : from_ = none := plain
+    subst plain
+    have zero : ph ≠ 0 := zero
+    have eleven : ph ≠ afterPartMove := eleven
     simp only [moved, zero, eleven, ↓reduceIte]
 
 end Row
@@ -198,8 +204,8 @@ theorem resumed_slots (reads : R.Reads src) (hf : f ∈ (R.source src).fns) (fou
     subst at_
     refine own_slots found stands (by rw [← same]; exact kind) late ?_
     refine FormsProof.row_begins reads rfl (show ph ≠ 2 by omega) (show ph ≠ runLeavePhase by unfold runLeavePhase; omega) ?_
-    obtain ⟨pi, st, eq⟩ := later_row (prm := R.params src) (act := act) (pt := pointOf f.name ((pt.pos, ph), [])) rfl
-      found stands rfl rowed late
+    obtain ⟨pi, st, eq⟩ := later_row (prm := R.params src) (act := act) (pt := pointOf f.name ((pt.pos, ph), []))
+      (q := pt) rfl found stands rfl rowed late
     rw [eq]
     exact begins pi st
   -- At the statement after it, or at its own way out where bindings leave.

@@ -182,7 +182,8 @@ def passedArguments (src : Source) (e : Tree) : Option (Nat × Nat) :=
 stay in the binding that holds it over the call, though the edge ends the
 binding. -/
 theorem surplus_dropped :
-    (surplus.fns.any fun f => (typedExprs f).any fun x => passedArguments surplus x.2 == some (2, 1)) = true := by
+    (surplus.fns.any fun f => (statementsOf f).any fun x =>
+      (rowExprs x.2.stmt).any fun e => passedArguments surplus e == some (2, 1)) = true := by
   decide +kernel
 
 /-- No condition on what is passed on sees the argument. -/
@@ -193,15 +194,15 @@ theorem surplus_passed : (surplus.fns.all fun f =>
 /-- Each call of a true reading writes one argument for each parameter. -/
 theorem arguments_of_reading {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
     {bound : List (String × Owned)} (reading : StateReading src prm sp bound) :
-    (src.fns.all fun f => (typedExprs f).all fun x => argumentsRead prm src x.2) = true := by
-  refine List.all_eq_true.mpr fun f hf => List.all_eq_true.mpr fun x hx => ?_
+    (src.fns.all fun f => (statementsOf f).all fun x => (rowExprs x.2.stmt).all (argumentsRead prm src)) = true := by
+  refine List.all_eq_true.mpr fun f hf => List.all_eq_true.mpr fun x hx => List.all_eq_true.mpr fun e he => ?_
   unfold argumentsRead
   split
   · rename_i ck kids
     split
     · rename_i name target
       refine (Option.all_eq_true _ _).mpr fun g found => ?_
-      exact beq_iff_eq.mpr (reading.arguments f hf x hx ck name g kids target found)
+      exact beq_iff_eq.mpr (reading.arguments f hf x hx e he ck kids name g target found)
     · rfl
   · rfl
 
