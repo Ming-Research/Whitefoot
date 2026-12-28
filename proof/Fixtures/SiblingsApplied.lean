@@ -1044,6 +1044,16 @@ theorem given : CallProof.Given prog code real judge launchReading takeAll entry
 
 theorem siblings : SiblingsKeepArguments code takeAll prog real ms 5 := CallProof.siblingsKeepArguments given
 
+/-- The call to h has entered, and its first overlap is about to launch. -/
+theorem beforeLaunch : RowRangesApartHoldsAt code takeAll prog real (ms 2) := by
+  have ordered : NoneTaken (ms 2) := by
+    have empty : (ms 2).members = [] := by decide +kernel
+    intro x hx
+    rw [empty] at hx
+    cases hx
+  exact ((given.before (q := 2) (by decide)).nextRows
+    (given.before (q := 1) (by decide)).kept ordered).2.ranges
+
 /-- What the statement says here: the append of member `[1]` keeps the path
 passed for `f`, which runs under member `[0]`. -/
 theorem append_beside : ActivationPathsKept code takeAll prog real ms 5 ([0], 1) := by

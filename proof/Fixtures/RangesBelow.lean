@@ -168,4 +168,33 @@ of `w.next` is not. -/
   (([.last, .filled, .free, .next] : List WinPart).map fun k =>
     callAccepted (beside slots4 [] [ent .writes "w" [.part k]] takeFrom)) [false, false, true, true]
 
+/-! Two independent windows. The callee reads the run, removes the last
+element through x and replaces w. Both bounds are value arguments. -/
+def independent : Case where
+  prog :=
+    let row := ent .reads "x" range :: takesLast ++ [ent .writes "w" []]
+    [main [node [1], (callTo 1 [.ref [own "a"], .ref [own "b"], litArg "one", litArg "j"], [2], [])],
+     { name := fnName 1
+       boundary := bnd [refP "x" slots4.ty, refP "w" slots4.ty, valP "one" "u64", valP "j" "u64"] row
+       body := bodyOf [node [1] [rd (par "x" range), wr (par "x" [.part .last]), wr (par "x" [.measure "len"])],
+         finished [wr (par "w" [])]] }]
+  code := [[fun a => .write (v a "a") (.owned slots4.held) (.write (v a "b") (.owned slots4.held) (goTo (0, 1))),
+      fun a => call 1 [("x", .ref (v a "a")), ("w", .ref (v a "b")),
+        ("one", .owned (u 1)), ("j", .owned (u 4))] (0, 2), exit],
+    [into "x" fun w => .read (slot w 1) fun _ => takeFrom w (goTo (1, 1)),
+     into "w" fun w => .write w (.owned slots4.held) (leave ([], 0))]]
+  roots := [[(.binding "a", slots4.ty), (.binding "b", slots4.ty)],
+    [(.refParam "x", slots4.ty), (.refParam "w", slots4.ty)]]
+
+#eval expectEq "independent windows pass both functions" (verdicts independent) [true, true]
+#eval expectEq "the range stops standing after removal" (held independent standsBelow) [(true, true), (false, true)]
+
+def remaining : List (List Place) :=
+  independent.runs.flatMap fun h => (machines h).flatMap fun m => (running m).filterMap fun (_, fr) =>
+    if fr.point != (1, 1) then none else
+      (standsBelow m.store fr.act ⟨.refParam "x", [.range slots4.ty (.at 104) (.at 101)]⟩).map Sel.places
+
+#eval expectEq "only slots one and two remain in the range"
+  (remaining == [[slot (v ([], 0) "a") 1, slot (v ([], 0) "a") 2]]) true
+
 end RangesBelow
