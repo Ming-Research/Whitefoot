@@ -412,6 +412,7 @@ import Fixtures.CertificateTypesTesting
 import Fixtures.LoopFormsTesting
 import Fixtures.ArrivalFormsTesting
 import Fixtures.UnreachedReads
+import Fixtures.CallOperandGap
 import Fixtures.WriteActs
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
