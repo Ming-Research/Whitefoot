@@ -1,5 +1,5 @@
 import Whitefoot.DescribeProof.Expressions.OperationTaken
-import Whitefoot.DescribeProof.Expressions.InstanceEnds
+import Whitefoot.DescribeProof.Expressions.HostPresence
 import Whitefoot.DescribeProof.Expressions.UpdateGiven
 import Whitefoot.DescribeProof.InPlaceReturns
 
