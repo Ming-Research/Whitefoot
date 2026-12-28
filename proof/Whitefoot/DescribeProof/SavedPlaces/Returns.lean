@@ -107,6 +107,6 @@ theorem PlacesNamed.returned {info : CallInfo σ} {A : Place → σ.Ty → Prop}
   have was := n r x old known ref p posA live t one g ((ordinary_held cover old plain posA).1.trans content)
   obtain ⟨_, there, tags⟩ := kept r x p g u ty old posA live still content typed refer known
   exact was.returned wf wt sub keeps hx (after.2.1.trans (place.trans cover.2.1.symm)) (formal t.root)
-    fun ev ver names => writes r x p t g u ev old known at_ still one content (there hp) tags ver names
+    fun ev ver names => writes r x p t g ty ev old known at_ still one content (there hp) tags ver names
 
 end Kernel.DescribeProof.SavedPlaces

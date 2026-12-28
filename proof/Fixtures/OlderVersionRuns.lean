@@ -243,7 +243,7 @@ def twice (body : List String) : List String := ["for (j in 0_u64..2_u64) {"] ++
 #guard reslicedAs [sub "part"] == some (true, false, true)
 #guard reslicedAs (chosen ["  let k = 1_u64;"] ++ [sub "part"]) == some (true, false, true)
 #guard reslicedAs (chosen again ++ [sub "part"]) == some (false, true, true)
-#guard reslicedAs (chosen again ++ ["let copy = part;", sub "copy"]) == some (false, true, true)
+#guard reslicedAs (chosen again ++ ["let q = part;", sub "q"]) == some (false, true, true)
 #guard reslicedAs (twice (["  " ++ sub "part"] ++ again)) == some (false, true, true)
 
 end OlderVersionRuns
