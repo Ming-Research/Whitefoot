@@ -1,6 +1,5 @@
 import Fixtures.ProgramSource
-import Whitefoot.ReadProgram.ClauseAccess
-import Whitefoot.ReadProgram.StateInputs
+import Whitefoot.ReadProgram.Unread
 import Whitefoot.StateJudgments
 
 /-!
@@ -32,10 +31,8 @@ def refusalsOf (src : SourceProgram) (change : ChapterInput → ChapterInput := 
   let states := statesOf c derives
   let site (fn : String) (pos : SPos) : Option Modules.Site :=
     (b.source.fn? fn).bind fun f => (stmtAt f.body pos).bind b.siteOf
-  let unread := unreadSource given src ++ b.unreadCallables ++ o.unread ++ sel.unread ++ b.unreadInvariants ++ b.unreadClauses ++
-    b.clauseAccess
+  let unread := unreadSource given src ++ b.unread o sel
   unread.map (fun u => (s!"unread {reprStr u.form}", some u.site)) ++
-    (b.overCarried prm sp id).map (("over the carrying limit", some ·)) ++
     (incompleteFlow prm b.source c states).map (fun p => ("flow", site p.fn p.pos)) ++
     (missingCalls prm sp b.source c).map (fun (p, _) => ("missing call", site p.fn p.pos)) ++
     (unformedCalls c states).map (fun (p, _) => ("unformed call", site p.fn p.pos)) ++
@@ -129,6 +126,33 @@ def requiringApart (argument : String) : SourceProgram :=
 
 #eval judged "a requirement met in a module the entry does not call" (requiringApart "3_u64") []
 #eval judged "a requirement not met there" (requiringApart "9_u64") [("requirement", "let x = need(n: 9_u64);")]
+
+/-! ## A call through a function parameter [FN-5] -/
+
+/-- A caller that relies on what `small` alone states: `apply` calls it through
+a parameter whose signature states nothing. -/
+def relying (through : Bool) : SourceProgram :=
+  let head := if through then "fn apply<fn op(n: u64) -> r: u64 pure>(n: u64)" else "fn apply(n: u64)"
+  let (callee, call) := if through then ("op", "apply::<fn small>") else ("small", "apply")
+  bundle
+    ("fn small(n: u64) -> r: u64 pure contract {\n  ensures r < 5_u64;\n} {\n  return 1_u64;\n}\n\nfn need(n: u64) -> result: unit pure contract {\n  requires n < 5_u64;\n} {\n  return unit;\n}\n\n" ++
+      head ++ " -> result: unit pure {\n  let x = " ++ callee ++ "(n: n);\n  let y = need(n: x);\n  return unit;\n}\n\nfn main() -> result: unit pure {\n  let x = " ++
+      call ++ "(n: 9_u64);\n  return unit;\n}\n")
+
+-- the data has the actual's contract there, so the call has to be unread
+#eval judged "a postcondition only the actual states" (relying true)
+  [("unread " ++ reprStr ReadRecords.Form.boundCall, "op(n: n);")]
+#eval judged "the same caller with a direct call" (relying false) []
+
+/-! ## Two types of one spelling, one through an alias [MOD-4, TYPE-5] -/
+
+def sameTypes (second : String) : SourceProgram := modules
+  ("alias A = pkg::a::S;\n\nfn two(n: u64) -> result: unit pure contract {\n  requires n == 2_u64;\n} {\n  return unit;\n}\n\nfn run() -> result: unit pure {\n  let s = A(p: 1_u64, q: 2_u64);\n  let t = pkg::b::S(q: 2_u64, p: 4_u64);\n  let u = two(n: s.q);\n  let v = two(n: t." ++ second ++ ");\n  return unit;\n}\n")
+  "public struct S {\n  public p: u64;\n  public q: u64;\n}\n" ""
+  "public struct S {\n  public q: u64;\n  public p: u64;\n}\n" ""
+
+#eval judged "each selection by its own type" (sameTypes "q") []
+#eval judged "the other field of the second" (sameTypes "p") [("requirement", "let v = two(n: t.p);")]
 
 /-! ## Invariants of a loop and of a point [REL-1, STATE-5] -/
 

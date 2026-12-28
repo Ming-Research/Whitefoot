@@ -256,15 +256,17 @@ def Built.unreadClauses (b : Built) : List Unread :=
     bad.map fun n => { site := (b.siteOf n).getD { file := default }, form := .unreadClause }
 
 /-- The functions at which a type of the program is over the limit INV-2 sets
-on the invariants it carries, whose rejection no judgment of this data makes.
-The setting gives such a type no invariant. -/
+on the invariants it carries. No judgment of this data rejects one, and the
+setting gives such a type no invariant, so a program with one has no
+verdict. -/
 def Built.overCarried (b : Built) (prm : RowParams) {σ : StateSetting} (sp : SourceStateParams σ)
-    (ofTy : σ.Ty → MT) : List Site :=
+    (ofTy : σ.Ty → MT) : List Unread :=
   let c := b.carrying
   if c.table.all (·.2.invariants.isEmpty) then [] else
     b.callables.filterMap fun f =>
       let inside := ((b.source.fn? f.name).map fun g => (bindingTypes b.source prm sp g).filterMap fun x =>
         x.2.bind fun t => (ofTy t).referent?).getD []
-      if (f.types ++ inside).eraseDups.all fun t => c.within (.owned t) then none else some f.site
+      if (f.types ++ inside).eraseDups.all fun t => c.within (.owned t) then none else
+        some { site := f.site, form := .carryLimit }
 
 end Kernel.ReadProgram

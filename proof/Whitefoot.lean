@@ -2032,6 +2032,7 @@ import Whitefoot.ReadProgram.RowInputs
 import Whitefoot.ReadProgram.Source
 import Whitefoot.ReadProgram.SourceProof
 import Whitefoot.ReadProgram.StateInputs
+import Whitefoot.ReadProgram.Unread
 
 /-!
 The model of the specification

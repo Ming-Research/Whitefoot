@@ -59,6 +59,9 @@ inductive Form where
   /-- A field that a clause or an effect row selects, where the writing module
   or a client cannot access it or its place has no type [MOD-5, MOD-14]. -/
   | fieldAccess
+  /-- A function with a type over the limit on the invariants a type carries,
+  which no judgment of the states refuses [INV-2]. -/
+  | carryLimit
   /-- A call of a function of the prelude whose instance does not read. -/
   | unreadApplication
   /-- An expression that has no type here. -/
