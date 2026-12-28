@@ -101,6 +101,10 @@ theorem premises (h : DescribePremises w permits src env start received) (only :
   closes := by
     intro _ _ _ f _ _ _ _ _ _ _ _ _ run
     cases (only.points f.point).symm.trans run.first
+  keeps := by
+    intro _ _ _ f _ _ _ _ _ _ _ _ run
+    cases (only.points f.point).symm.trans run.first
+  guards := h.guards
 
 -- The former public statement, retained for the conditional counterexample.
 def OldSignatureOf (R : Reader) (src : SourceProgram) (fn : String) (sig : EntrySig (R.setting src)) : Prop :=

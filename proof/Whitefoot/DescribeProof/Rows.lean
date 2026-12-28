@@ -55,7 +55,7 @@ theorem clauseReadsAvailable_of_parts (typed : SourceRootsTyped) (others : Other
           traced declared
       | some _ =>
         exact (supplied passes apart entered covered formed typed others rows (ways covered formed typed) references R w
-          permits src env start received h free m prior so).returns s act made earlier g strand store events c row q before after info st a1 a2 inputs args
+          permits src env start received h free m prior so).1.returns s act made earlier g strand store events c row q before after info st a1 a2 inputs args
           params result v into state traced (Option.isSome_iff_exists.2 ⟨_, declared⟩)
     toInvariantReads :=
       invariants covered formed typed others rows joins (ways covered formed typed) references referents calls roots R w

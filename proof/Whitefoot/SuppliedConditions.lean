@@ -8,7 +8,7 @@ A library function has a definition the build supplies, and a host function
 none at all: the source has no body of either. A caller's state reads a call of
 one by its declaration alone (`SourceStateParams.declared`), and the trusted
 base says that the definition, or the host, does what the declaration
-`Reader.declaration` gives says (`SuppliedMeets`, `HostMeets`). Three facts stand
+`Reader.declaration` gives says (`SuppliedMeets`, `HostMeets`). These facts stand
 between the two, and none is part of the trusted base:
 
 - `DeclarationsAgree` and `HostArgumentsAgree` (#2169): the two declarations are
@@ -18,9 +18,13 @@ between the two, and none is part of the trusted base:
   table does what the row's cells say.
 - `ClosesHandBackState` (#1872): a close of the last handle gives the value the
   object's state held while no strand held the object.
+- `SuppliedKeepsParameters` (#1872): a library function leaves the references it
+  was passed as they were, and values of their types behind them.
+- `SuppliedGuardsDefined` (#1872): a guard a library function waits at is
+  defined.
 
 They are stated for the definitions the code runs. `Reader.code` links none yet
-(`whyUnlinked`, #1872), so the last two speak of no step of a program today.
+(`whyUnlinked`, #1872), so the last four speak of no step of a program today.
 -/
 
 namespace Kernel
@@ -185,6 +189,53 @@ def ClosesHandBackState : Prop :=
       ∃ e ∈ R.enteredWith src sig m₀ s₀ f₀, ∃ o n, e.held = .owned (.handle o) ∧
         Reaches (R.code src) env m₀ n ∧ Reaches (R.code src) env n m ∧ (∀ y ∈ n.strands, o ∉ y.holding) ∧
           n.store.get? { root := .state o, path := [] } = some (.owned w)
+
+/-- What the row of a definition leaves of a reference `h` that the parameter
+`x` was passed, in an activation `act`: the row ends in `ctl`, with the records
+`evs` and the store `store`.
+
+- `kept`: neither the parameter's binding nor the one that keeps what it was
+  passed (`entryName`) is written, bound anew or left out of scope.
+- `stays`: no place the reference needs is consumed, nor one above it. A content
+  the row takes is replaced through a write [REF-2].
+- `typed`: where the function's row writes through `x` and the definition
+  returns, what the reference selects holds values of its referent's type again. -/
+structure ParameterKept (sig : EntrySig (R.setting src)) (before : Store) (act : ActId) (x : String)
+    (ty : (R.setting src).Ty) (h : Held) (store : Store) (evs : List RowEvent) (ctl : Control SourcePt) : Prop where
+  kept : ∀ y, y = x ∨ y = entryName x →
+    (∀ ts support, RowEvent.refBind (.binding act y) ts support ∉ evs) ∧
+      (∀ a ∈ RowEvent.accesses evs, a.kind ≠ .read → a.place.root ≠ .binding act y) ∧
+      ∀ ends rel next, ctl = .scopeExit ends rel next → y ∉ ends
+  stays : ∀ a ∈ RowEvent.accesses evs, a.kind = .consume → ∀ q ∈ heldPlaces h ++ h.support.places,
+    a.place.covers q = false
+  typed : ∀ rs, ctl = .ret rs → (∃ r, (x, r) ∈ (R.setting src).rowWrites sig.fn) →
+    ∀ rty q, (R.setting src).referent ty = some rty →
+      captureTyped (R.setting src) rty (sig.ranges.lookup x) before q h = true →
+        captureTyped (R.setting src) rty (sig.ranges.lookup x) store q h = true
+
+/-- A library function keeps each reference it was passed (`ParameterKept`).
+Its declaration does not say so: what it may access of the places it was passed
+is `SuppliedMeets`, which speaks of no binding of its own and allows it to take
+what it may write, and a postcondition need not say what a written place holds.
+#1872 proves it of the definitions it links. -/
+def SuppliedKeepsParameters : Prop :=
+  ∀ m₀ s₀ st₀ f₀ m s st f fn sig ty written,
+    SuppliedRuns (R := R) src env start m₀ s₀ st₀ f₀ m s st f fn sig ty written →
+    ∀ store evs ctl, execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store evs ctl →
+      ∀ x pty h, (x, pty, true) ∈ sig.params → m₀.store.root? (.binding f.act x) = some h →
+        ParameterKept R src sig m₀.store f.act x pty h store evs ctl
+
+/-- The guard of an atomic statement that a definition waits at is not
+undefined for a reason of an operation's. `SuppliedConfined` says it for
+chapter 9's reasons alone, and `SuppliedMeets` speaks of a strand at a row. A
+definition that begins no atomic statement gives nothing to prove. -/
+def SuppliedGuardsDefined : Prop :=
+  ∀ (m : Machine SourcePt) (s : StrandId) (st : Strand SourcePt) (f : Frame SourcePt) (rest : List (Frame SourcePt))
+    (fn : String) (o : ObjId) (header : Atomic) (seen : List (Held × Nat)) (next : SourcePt),
+    Reaches (R.code src) env (R.startOf src start) m → m.strand? s = some st → st.frames = f :: rest →
+      (R.layout src).supplied f.point = some fn → st.mode = .atomic o header seen next →
+      ∀ why, evalTest (header.held o) (header.test (seen.map (·.1))) m.store [] = .error why →
+        stuckOwner why ≠ some .operations
 
 /-! ## What the host gives -/
 
