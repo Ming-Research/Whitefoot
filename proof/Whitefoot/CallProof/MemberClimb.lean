@@ -85,7 +85,7 @@ theorem RowPremises.current_node (R : RowPremises prog c r env ms p) (tp : t ≤
       have path : NodePath prog r (ms j) g ((ms j).store.recall (ms t).store g.act) gn k gb false d := by
         refine ⟨call_bound node, X.access, call_contributes node (boundary_of at'.fn) mem, ?_⟩
         rw [eq]
-        exact ⟨⟨y, root⟩, fun h => nomatch h, covers_cut hit _⟩
+        exact ⟨⟨y, root⟩, (fun h => nomatch h), covers_cut hit _⟩
       by_cases own : g.act = A
       · exact ⟨j, s₀, st₁, g, gn, k, gf, gb, jt, begins₁.running, own, at₀, path⟩
       · exact ih usedg own (R.current_entry (Nat.le_of_lt jt) begins₁.running at₀ path)
@@ -106,5 +106,40 @@ theorem RowPremises.current_node (R : RowPremises prog c r env ms p) (tp : t ≤
       obtain rfl : k₀ = k₁ := by omega
       refine ih usedg no ⟨j, s₀, st₁, g, fn, k, gf, gb, Nat.le_of_lt jt, begins₁.running, rfl, at₀, en, he, ?_⟩
       exact covers_alike_at (R.paths.cells _ _ _ _) hu there roots shapes vals E.plain E.cuts E₁.cuts cov
+
+/-- An ordinary access at a running frame gives the member's node in
+the current store, unless the access is to a result destination. The
+latter is named by the frame that supplied that destination. -/
+theorem RowPremises.running_node (R : RowPremises prog c r env ms p) (tp : t < p) {A : ActId}
+    {j n : Nat} {s₀ s : StrandId} {st₀ st : Strand P} {g fr : Frame P}
+    {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T} {a : Access}
+    (passed : PassedTo c env r ms p A t a.place)
+    (keeps : ∀ act, BegunFrom c env ms p A act → InUse c env ms t act →
+      ActivationKeepsArguments c env prog r ms t act)
+    (calls : ∀ j s st g next fn i f b, j < t → BeginsAt c env (ms j) s st g (ms (j + 1)) next →
+      g.act = A → AtNode prog r g.point fn i f b → (b.node i).callSite? ≠ none)
+    (above : BegunFrom c env ms p A fr.act)
+    (begins : BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) fr.act) (lt : j < p)
+    (run : RunningFrame c env (ms t) s st fr) (mine : stepBy c env (ms t) s = some (ms (t + 1)))
+    (at_ : AtNode prog r fr.point fn i f b) (made : MadeAt ms t n s fr.act a) :
+    InResult (ms (j + 1)) fr.act a.place ∨
+    ∃ q s' st' g' gn k gf gb, q ≤ t ∧ RunningFrame c env (ms q) s' st' g' ∧ g'.act = A ∧
+      AtNode prog r g'.point gn k gf gb ∧
+      NodePath prog r (ms q) g' ((ms q).store.recall (ms t).store g'.act) gn k gb false a.place := by
+  rcases R.node_here tp run mine at_ begins lt n s fr.act a made (passed.under above) with dest | hit
+  · exact .inl dest
+  right
+  obtain ⟨bound, X, mem, root, wr, cov⟩ := hit.less (w := false) (fun h => nomatch h) (ov_covers_refl _)
+  have path : NodePath prog r (ms t) fr ((ms t).store.recall (ms t).store fr.act) fn i b false a.place :=
+    ⟨bound, X, mem, root, wr, covers_same (fun r => (recall_self r).symm) cov⟩
+  by_cases own : fr.act = A
+  · exact ⟨t, s, st, fr, fn, i, f, b, Nat.le_refl _, run, own, at_, path⟩
+  have used : InUse c env ms t fr.act := by
+    obtain ⟨_, _, look, _, _, _, frames⟩ := id run
+    exact ⟨st, List.mem_of_find?_eq_some look, fr, by rw [frames]; exact List.mem_cons_self, .self⟩
+  obtain ⟨q, s', st', g', gn, k, gf, gb, early, rest⟩ :=
+    R.current_node (Nat.le_of_lt tp) passed keeps calls above used own
+      (R.current_entry (Nat.le_refl _) run at_ path)
+  exact ⟨q, s', st', g', gn, k, gf, gb, Nat.le_of_lt early, rest⟩
 
 end Kernel.CallProof
