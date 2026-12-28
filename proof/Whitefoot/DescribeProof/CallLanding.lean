@@ -627,8 +627,7 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
     form i moved fields apart values
   have resultName : nm0 "result" = s!"{pt.pos}.0 result" := by
     change (toString pt.pos ++ ".0 ") ++ "result" = toString pt.pos ++ ".0 result"
-    exact (String.append_assoc _ _ _).trans
-      (congrArg (fun suffix => toString pt.pos ++ suffix) (show ".0 " ++ "result" = ".0 result" by decide))
+    rw [String.append_assoc, show ".0 " ++ "result" = ".0 result" by decide]
   have hEdge : ∀ (k : Nat) q acts owns, LandsAs prm sp src rd fuel f pt s (edge k q acts none owns) :=
     fun _ _ _ _ => as_quiet fun ed mem => (quiet_mk ed mem).1
   have hWith : ∀ est (k : Nat) q (dc : DeclaredCall σ) after, Making prm sp src s dc →
