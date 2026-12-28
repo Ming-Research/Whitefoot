@@ -17,7 +17,7 @@ variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src 
   {fn : SourceFn} {pt : SourcePt} {stmt : Tree}
 
 def Direct (p : Tree) : Prop :=
-  ∃ (rd : ActReads σ) name fuel acts q, placeActs rd name fuel p = some (acts, q) ∧ q.through = none
+  ∃ rd : ActReads σ, ∃ name fuel acts q, placeActs rd name fuel p = some (acts, q) ∧ q.through = none
 
 private theorem direct_of_reads {rd : ActReads σ} {nm : Nat → String → String} {fuel : Nat}
     {xs : List (Tree × Nat)} {acts : List (Act σ)} (read : handleReads rd fuel nm xs = some acts) :
@@ -63,8 +63,8 @@ variable {R : Reader} {prog : SourceProgram} {m : Machine SourcePt} {prior : Lis
 theorem at_point (reads : R.Reads prog) (caller : pt.caller = none)
     (found : (R.source prog).fn? pt.fn = some fn) {g : SourceFn} (mem : g ∈ (R.source prog).fns)
     {e : SymEdge (R.setting prog)}
-    (edge : e ∈ liveEdges (R.params prog) (R.stateParams prog) (R.source prog) g ∨
-      e ∈ exitEdges (R.params prog) (R.stateParams prog) (R.source prog) g)
+    (edge : e ∈ Formed.liveEdges (R.params prog) (R.stateParams prog) (R.source prog) g ∨
+      e ∈ Formed.exitEdges (R.params prog) (R.stateParams prog) (R.source prog) g)
     (same : SPt.of pt = SPt.of e.src) :
     e ∈ symEdgesOf (R.params prog) (R.stateParams prog) (R.source prog) fn pt := by
   obtain ⟨here, name, plain⟩ := CallEdges.edge_from edge
@@ -74,6 +74,17 @@ theorem at_point (reads : R.Reads prog) (caller : pt.caller = none)
   rw [eq, name, CallEdges.found_fn reads mem] at found
   cases found
   rwa [eq]
+
+/-- Existence of an edge suffices here. Its identity is needed only
+when reasoning about the particular prefix taken. -/
+theorem direct_at (accepts : R.Accepts prog) (reads : R.Reads prog) (caller : pt.caller = none)
+    (found : (R.source prog).fn? pt.fn = some fn) (stands : stmtAt fn.body pt.pos = some stmt)
+    (phase : pt.phase = 0) (kind : stmt.stmt.prod = "atomic_stmt") {st : State (R.setting prog)}
+    (state : R.stateAt prog (SPt.of pt) = some st) {x : String} {p : Tree}
+    (target : (x, p) ∈ atomicTargets stmt.stmt) : Direct (σ := R.setting prog) p := by
+  obtain ⟨g, mem, _, _, _, e, edge, same⟩ := CallEdges.point_edge accepts reads caller state
+  have here := at_point reads caller found mem edge (congrArg SPt.of same.symm)
+  exact (atomic_edge stands phase kind here).2 x p target
 
 theorem covered_cut {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart}
     {received : start.Formed} (h : DescribePremises w permits prog env start received)
@@ -90,12 +101,12 @@ theorem covered_cut {w : Witness R} {permits : HostPermits} {env : Env} {start :
         ∃ v, held v ∧ CoversUnder (R.setting prog) st a v := by
   obtain ⟨⟨st0, a0, before, after, inputs, listed, rfl, origin, taken⟩, _, placed⟩ := row
   cases origin with
-  | point base args state standing =>
+  | point _ _ state standing =>
     have transfer := listed
     rw [List.append_assoc] at transfer
     obtain ⟨_, _, v, hv, cover⟩ := transfer_covers covered R prog h.accepts h.reads h.laws h.sound
       transfer state (FormsProof.standing_run standing) taken
-    exact ⟨placed v hv cover, base, before, after, args, state, listed, taken, v, hv, cover⟩
+    exact ⟨placed v hv cover, _, before, after, _, state, listed, taken, v, hv, cover⟩
   | called q pre post info base args out a1 ts own r into =>
     obtain ⟨g, mem, e, edge, same, _, c, call, _⟩ := InPlaceCalls.continuation_edge h.reads into
     have here := at_point h.reads caller found mem edge same
