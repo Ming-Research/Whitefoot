@@ -17,10 +17,10 @@ private theorem steps_same_store {tc : TypeCells T} {val : Valuation} {E S S' : 
   refine ⟨h.plain, h.part, fun k step w at_ sel => ?_⟩
   rcases h.alike k step w at_ ((fold_same same _ _).trans sel) with touched | alike
   · exact .inl touched
-  have get : S.get? w = S'.get? w := RowTail.get_congr (same _)
+  have get : S.get? w = S'.get? w := RowOperands.get_congr (same _)
   have words : ∀ i, wordAt S w i = wordAt S' w i := fun i => by
     unfold wordAt
-    rw [RowTail.get_congr (p := w.below [i]) (same _)]
+    rw [RowOperands.get_congr (p := w.below [i]) (same _)]
   have desc : descriptor S w = descriptor S' w := by simp only [descriptor, words]
   exact .inr ⟨fun t ty len head cap here => alike.words t ty len head cap (desc.trans here),
     fun k t ps here => alike.parts k t ps (get.trans here),

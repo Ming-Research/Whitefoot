@@ -58,7 +58,7 @@ theorem RedirectInputs.writer (D : RedirectInputs c env J r) (run : RunTo c env 
     WriterFacts J r (ms j) g members.length cells z l d := by
   obtain ⟨src, step⟩ := run.2 u lt
   have reach := run.started (Nat.le_of_lt lt)
-  have path := run.before lt
+  have path := run.before (show u + 1 ≤ p from lt)
   have sites : SitesFaithfulIn c J (viewsAt c r.views (ms (u + 1)))
       (denotesAt c env (launchDenotes r) (ms (u + 1))) env (ms (u + 1)) :=
     ⟨D.fits _ _ src reach free step, D.waits _ _ src reach free step⟩
@@ -71,7 +71,7 @@ theorem RedirectInputs.writer (D : RedirectInputs c env J r) (run : RunTo c env 
   let b : MemberSite SourcePt := ⟨ms j, st, g, members, cells, next, store, ms (j + 1)⟩
   have occurs : b.Occurs c env (ms (u + 1)) :=
     ⟨start, look, mode, pending, frames, ⟨evs, row⟩, L.choice, L.begins.begins.step,
-      run.reaches (Nat.le_succ_of_le earlier) lt⟩
+      run.reaches (Nat.succ_le_succ (Nat.le_of_lt earlier)) lt⟩
   have starts : b.Starts z l := by
     refine ⟨L.origin, ?_, L.begins.taken, L.index, ?_, ?_, L.begins.listed⟩
     · rw [L.origin]; exact L.count
@@ -110,21 +110,24 @@ theorem WriterFacts.ordinary {m : Machine SourcePt} {count : Nat}
     {v : FootAccess Q} (mem : v ∈ ((r.views g.point).member l.index).accesses)
     (vc : v.place = none ∨ ∃ q x, v.place = some q ∧ launchDenotes r m g l.index q x ∧ x.covers d.place = true)
     (use : Use) : accumulatingPair ((r.views g.point).acc J) use v.use = false := by
-  unfold accumulatingPair
-  split
-  · rename_i i h left right
-    apply Bool.eq_false_iff.mpr
-    intro both
-    obtain ⟨eq, on⟩ := Bool.and_eq_true_iff.mp both
-    obtain rfl := beq_iff_eq.mp eq
-    rw [W.active] at on
-    have bound := of_decide_eq_true on
-    have found := List.getElem?_eq_getElem bound
-    obtain ⟨q, place, selects⟩ := W.resolved _ _ found v mem right
-    obtain ⟨q', x, named, selected, over⟩ := vc.resolve_left (by simp [place])
-    cases Option.some.inj (named.symm.trans place)
-    exact (W.far.resolve_left outside) _ (List.mem_of_getElem? found)
-      ((CellPlaces.covers_iff _ _).mpr ⟨x, [], selects x selected, over⟩)
-  · rfl
+  cases left : use.cell? with
+  | none => simp [accumulatingPair, left]
+  | some i =>
+    cases right : v.use.cell? with
+    | none => simp [accumulatingPair, left, right]
+    | some h =>
+      simp only [accumulatingPair, left, right]
+      apply Bool.eq_false_iff.mpr
+      intro both
+      obtain ⟨eq, on⟩ := Bool.and_eq_true_iff.mp both
+      obtain rfl := beq_iff_eq.mp eq
+      rw [W.active] at on
+      have bound := of_decide_eq_true on
+      have found := List.getElem?_eq_getElem bound
+      obtain ⟨q, place, selects⟩ := W.resolved _ _ found v mem right
+      obtain ⟨q', x, named, selected, over⟩ := vc.resolve_left (by simp [place])
+      cases Option.some.inj (named.symm.trans place)
+      exact (W.far.resolve_left outside) _ (List.mem_of_getElem? found)
+        ((CellPlaces.covers_iff _ _).mpr ⟨x, [], selects x selected, over⟩)
 
 end Kernel.CallProof
