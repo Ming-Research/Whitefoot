@@ -4,6 +4,7 @@ import Whitefoot.SecondCaseWalk
 import Whitefoot.SiteStates
 import Whitefoot.StateProof.PlainMeasures
 import Whitefoot.StateProof.ReadMap.Measured
+import Whitefoot.StateProof.MeasureInputs
 
 /-! A local invariant first measures the value of an earlier binding [STATE-2, STATE-3].
 The control changes only what the invariant reads. -/
@@ -134,5 +135,23 @@ example {m : ReadMap} {r out : Rel} {avoid : List String} (P : String → Prop)
       ∀ y, u.mapped m = some y → P y) :
     ∀ p ∈ out.valueMeasures, P p.1 :=
   ReadMapProof.measured_names P shape checked names selected
+
+open StateProof
+
+example {sig : EntrySig σ} {a : ArrivalAt σ} (laws : StateLaws σ) (entry : EntryArrival σ sig a) :
+    let st := entryRoots σ sig
+    let pair := st.valuesFor (entryNames σ sig) st.rootVer (some (entryUses σ sig))
+    let initial := entryValuation σ sig a
+    let w := initial.supply (pair.2.batch σ (pointFrame σ st initial a))
+    CoversUnder σ (stateAtEntry σ sig) a w ∧ MeasuresTyped σ (stateAtEntry σ sig) w :=
+  StateProof.entry_measures laws entry
+
+example {P : Type} {s : State σ} {v : SValuation} {a : ArrivalAt σ}
+    {derive : State σ → Obligation → Bool} {lookup : P → Option (State σ)} {edge : Into σ P}
+    (laws : StateLaws σ) (src : MeasureSources σ) (raw : transferRule σ derive lookup edge = some s)
+    (wf : s.WellFormed = true) (cov : CoversUnder σ s a v) (typed : MeasuresTyped σ s v) :
+    transfer σ derive lookup edge = some s.readMeasures ∧
+      CoversUnder σ s.readMeasures a v ∧ MeasuresTyped σ s.readMeasures v :=
+  StateProof.transfer_measures laws src raw wf cov typed
 
 end FirstPlainMeasure
