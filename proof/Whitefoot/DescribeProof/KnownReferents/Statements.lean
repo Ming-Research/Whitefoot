@@ -477,8 +477,8 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
         split
         · exact hCall _ _ _ _ hAgain ok .nil
         · refine edges_flat fun ⟨⟨steps, est⟩, k⟩ hx => ?_
-          obtain ⟨arm, locals⟩ := hSteps after _ _ _ _ (RootTypes.mem_index hx)
-          exact hWith _ _ _ _ _ locals (hOn _ _) ok (arm_walks heldOK clear arm)
+          obtain ⟨arm, locals⟩ := hSteps [] _ _ _ _ (RootTypes.mem_index hx)
+          exact hWith _ _ _ _ _ locals (hOn _ _) ok (arm_walks heldOK clear .nil arm)
       · split
         · next acts v made =>
           have w := expr_walks I input.read made
