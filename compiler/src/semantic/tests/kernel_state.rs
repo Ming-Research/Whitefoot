@@ -393,6 +393,54 @@ fn loop_headers_settle_on_every_place_their_references_may_name() {
     });
 }
 
+/// [REF-1, STATE-5] After an append through another binding the original
+/// selection survives. After moving the head, form a fresh selection.
+#[test]
+fn loop_headers_keep_the_offset_after_a_ring_write() {
+    let form = "let cursor = &cell^[0_u64];";
+    for operation in ["place_back", "place_front"] {
+        let before = if operation == "place_back" { form } else { "" };
+        let after = if operation == "place_front" { form } else { "" };
+        let source = format!(
+            "fn turn(cell: &Ring<u64, 4>, rounds: u64) -> result: unit writes(cell) contract {{
+  requires 0_u64 < cell^.len;
+  requires cell^.len < 4_u64;
+}} {{
+  let alias = &cell^;
+  {before}
+  {operation}(window: alias, value: 8_u64);
+  {after}
+  for (i in 0_u64..rounds) {{
+    if i < cell^.len {{
+      set cursor = &cell^[i];
+    }}
+  }}
+  set cursor^ = 9_u64;
+  return unit;
+}}
+{MAIN}"
+        );
+        let recording = Recording::keeping(&["turn"]);
+        with_semantics(source.as_bytes(), |outcome| {
+            assert!(matches!(outcome, SemanticOutcome::Complete(_)), "{operation}: {outcome:?}");
+        });
+        let (_, forms) = recording.finish();
+        let form = kept(&forms, "turn");
+        let mut state = form.state().expect("the state forms");
+        let position = if operation == "place_back" { 1 } else { 2 };
+        let places = written_places(form, &mut state, position);
+        let cell = root(&form.form, storage(parameter(&form.function, "cell")));
+        let [(base, path)] = places.as_slice() else {
+            panic!("{operation}: expected one target, got {places:?}");
+        };
+        assert_eq!(*base, cell);
+        assert!(matches!(path.as_slice(), [Step::Index(at)] if matches!(
+            state.node(*at), Node::Target { part: TargetPart::Offset { .. }, .. }
+        )));
+        assert_eq!(state.validate(), Ok(()));
+    }
+}
+
 /// [REF-1] two places of one reference that part below an element are one
 /// cover of it at a loop's header, and the cover keeps the element's step:
 /// its subscript, which the loop changes, is the header's own.

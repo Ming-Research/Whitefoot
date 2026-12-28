@@ -13,7 +13,7 @@ private theorem keepHeader {a b : Owned} {d : Need} (h : Holds d a) (same : Same
     cases h with
     | tag => exact .tag
     | count n => exact .count (size.symm.trans n)
-    | room lt => exact .room (lt.trans_eq size)
+    | room lt => exact .room (by rw [← size]; exact lt)
     | childAt => exact absurd rfl (leaf _ _)
 
 theorem Holds.mixed {a b c : Owned} {d : Need} (ha : Holds d a) (hb : Holds d b)
@@ -29,10 +29,12 @@ theorem Holds.mixed {a b c : Owned} {d : Need} (ha : Holds d a) (hb : Holds d b)
             cases c <;> simp [Owned.tag?] at e ⊢
         have part := m.step i
         rw [at_part, at_part, at_part, hu, hv] at part
-        rcases part with eq | eq | ⟨_, _, w, rfl, rfl, eq, mix⟩
+        rcases part with eq | eq | ⟨_, _, w, eu, ev, eq, mix⟩
         · exact .childAt eq h
         · exact .childAt eq h'
-        · exact .childAt eq (ih h h' mix)
+        · cases eu
+          cases ev
+          exact .childAt eq (ih h h' mix)
   | _ =>
     cases m with
     | left => exact ha
