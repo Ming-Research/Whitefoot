@@ -20,9 +20,10 @@ jobs:
           cargo fetch --locked --manifest-path compiler/Cargo.toml
       - name: Build the compiler test binary
         run: |
-          perl .github/run-check.pl fast/test-build cargo test \
-            --manifest-path compiler/Cargo.toml --profile gate --locked --offline \
-            --lib --no-run --message-format=json > "$RUNNER_TEMP/read-test-build.jsonl"
+          perl .github/run-check.pl fast/test-build sh -c '
+            cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline \
+              --lib --no-run --message-format=json > "$1"
+          ' sh "$RUNNER_TEMP/read-test-build.jsonl"
       - name: Compare independent test processes
         run: |
           test_bin=$(jq -rs '[.[] | select(.reason == "compiler-artifact" and .profile.test and .executable) | .executable] | unique | if length == 1 then .[0] else error("expected one test binary") end' "$RUNNER_TEMP/read-test-build.jsonl")
@@ -40,6 +41,7 @@ jobs:
           counts = re.compile(r"^(\d+) pairs compared at 6 levels, (\d+) at 8$", re.MULTILINE)
           first_traces = {}
           reported_differences = set()
+          reports = set()
           for traced in (False, True):
               environment = os.environ.copy()
               if traced:
@@ -60,7 +62,8 @@ jobs:
                   if not traced:
                       continue
                   for line in result.stdout.splitlines():
-                      if line.startswith("read-report "):
+                      if line.startswith("read-report ") and line not in reports:
+                          reports.add(line)
                           print(line)
                   parts = re.split(r"^read-trace fixture (6|8)\n", result.stdout, flags=re.MULTILINE)[1:]
                   for level, segment in zip(parts[::2], parts[1::2], strict=True):
