@@ -709,10 +709,24 @@ def RangeSource.numberFor (src : RangeSource) (σ : StateSetting) (base : Option
     (wildParts σ false version u mapPath).findSome? fun (q, el) =>
       src.numberAtMap σ (some (b.below q)) none capture ty (some el) (v.at? q) path
 
+/-- `numberFor`, or, where the path is only a known prefix of the map's own,
+as below a cover a header saved, the number of a map the types' steps lead to
+below it [REF-1]. The capture says which map it is. -/
+def RangeSource.numberUnder (src : RangeSource) (σ : StateSetting) (base : Option Place)
+    (parent capture : Option Held) (ty rootTy : Option σ.Ty)
+    (version : Option Owned) (path mapPath : SPath) : Option EntriesWord :=
+  src.numberFor σ base parent capture ty rootTy version path mapPath <|> do
+    guard parent.isNone
+    let b ← base
+    let u ← rootTy
+    let v ← version
+    (valuesBelow σ false v u mapPath).findSome? fun (q, w, el) =>
+      src.numberAtMap σ (some (b.below q)) none capture ty (some el) (some w) path
+
 def RangeSource.number (src : RangeSource) (σ : StateSetting) (base : Option Place)
     (parent capture : Option Held) (ty rootTy : Option σ.Ty)
     (version : Option Owned) (path : SPath) (mapPath : SPath := []) : Option EntriesWord :=
-  src.numberFor σ base parent capture (ty.bind σ.referent) rootTy version path mapPath
+  src.numberUnder σ base parent capture (ty.bind σ.referent) rootTy version path mapPath
 
 /-- Read the immutable version in capture order. Preserve vacant slots
 so that absence below one index cannot change any later offset. -/
@@ -874,7 +888,10 @@ def RangeSource.placed (src : RangeSource) (σ : StateSetting) (l : HeaderLoc) (
   | _, _, _, _ => false
 
 /-- Whether the location a header saved a target with names the place `p`. The
-value the iteration chose the target by has the type of the reference. -/
+value the iteration chose the target by has the type of the reference. A cover
+names every place below its prefix, the length of selected entries among them
+[REF-1]. That length is no place of the root's version a write may name, so
+`HeaderLoc.names` leaves it out. -/
 def RefTarget.placed (t : RefTarget) (σ : StateSetting) (l : HeaderLoc) (base : Option Place) (parent : Option Held)
     (ty : Option σ.Ty) (w : Option Owned) (at_ : Option σ.Ty) (p : Place) : Bool :=
   if t.entriesLength then
@@ -883,7 +900,12 @@ def RefTarget.placed (t : RefTarget) (σ : StateSetting) (l : HeaderLoc) (base :
     l.root == t.root && l.entriesLength && t.path.shape == l.path.shape &&
       (at_.any fun a => σ.sameTy a (σ.int 64 false)) &&
       (src.numberFor σ base parent (some (.ref p keys)) at_ ty w [] t.path).isSome
-  else RangeSource.placed ⟨t.root, "", t.projection, []⟩ σ l base parent ty w at_ p
+  else
+    let src : RangeSource := ⟨t.root, "", t.projection, []⟩
+    src.placed σ l base parent ty w at_ p ||
+      (l.root == t.root && l.cover && l.mode.isNone && l.suffix.isEmpty && t.path.shape == l.path.shape &&
+        (at_.any fun a => σ.sameTy a (σ.int 64 false)) &&
+        (src.numberUnder σ base parent (some (.ref p [])) at_ ty w [] t.path).isSome)
 
 /-- The places a reference holds: its own, or the elements of its run. -/
 def heldPlaces : Held → List Place

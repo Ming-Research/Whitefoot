@@ -1,0 +1,272 @@
+import Fixtures.MapMeasures
+import Fixtures.ChapterSetting
+
+/-!
+# The length of selected entries, saved where a loop rebinds what it was taken of [REF-1, MSR-1, PRE-1]
+
+`SelectedLength.lean` gives one holder the same length on both edges of a loop.
+Here the edges give different ones. The answers are worked out by hand from the
+draft: a reference keeps the place it was formed with, whatever the variable it
+was taken through is bound to later [REF-1]; `es^.len` counts the entries of the
+selection [MSR-1, PRE-1]; and a header describes a holder by one location for
+each root, a static shape, or a cover of the longest common prefix, which
+includes every place below that prefix [REF-1].
+-/
+
+namespace SelectedLengthTesting
+
+open Kernel
+
+local instance : DecidableEq Ty := Ty.decEq
+
+private def local_ (x : String) : Place := .binding ([], 0) x
+private def m := local_ "m"
+private def table := Ty.prelude "ConcurrentHashMap" [Ty.u8]
+private def view := MT.ref (.one (Ty.prelude "Entries" [Ty.u8]))
+private def one := MT.ref (.one Ty.u64)
+private def number (n : Nat) : Held := .owned (.int 64 false n)
+private def len : SPath := [.field "len"]
+
+/-- The length of the entries `ks` selects of the map at `map`, by the key set at `keys`. -/
+private def lengthOf (map : Place) (ks : Prelude.KeySet) (keys : Place) : Held :=
+  .ref (map.below [Layout.lengths, ks.keys.length]) [keys]
+
+private def binding (x : String) (h : Held) : LastBinding :=
+  ⟨(local_ x).root, h.targets.getD [], h.support, true⟩
+
+private def check (ok : Bool) (what : String) : List String := if ok then [] else [what]
+
+/-- What fails at a header, at one arrival, of a holder `r` that has `g` there:
+the reference the header saves, its one active target, and that a location names
+each place of it (`HeaderPlaced`). -/
+private def savedAs {σ : StateSetting} (enter : State σ) (h : HeaderInfo) (v : SValuation) (r : String) (g : Held) :
+    List String :=
+  let S := headerSummaries enter h
+  let memo := evalAll σ v S
+  let active := ((h.summaries.lookup r).getD []).filter fun l => (h.target (headerBases enter h) r l).selected v memo
+  check (((S.rootVer r).bind (contentIn memo)) == some g) (r ++ " saved") ++
+  check (active.length == 1) (r ++ " active") ++
+  check (active.all fun l =>
+    let t := h.target (headerBases enter h) r l
+    let referent := (t.choice.bind S.tyOf).bind σ.referent
+    l.plain || (heldPlaces g).all fun q => t.placed σ l (v.place t.root) (t.projection.bind (contentIn memo))
+      (S.tyOf t.ver) (contentValue memo t.ver)
+      (match g with | .range .. => referent.bind σ.element | _ => referent) q) (r ++ " placed")
+
+/-- What fails of a read of all of `r^`, whose holder is to have `g` and whose
+value is to be `n`. A length is no place a write reaches [TYPE-2]. -/
+private def readAs {σ : StateSetting} (st : State σ) (v : SValuation) (s : Store) (u64 : σ.Ty) (r : String) (g : Held)
+    (n : Nat) (readonly : Bool) : List String :=
+  let held := st.perform (.read "probe" r [])
+  let act : Act σ := .readThrough "probed" "probe" []
+  let after := held.perform act
+  match (held.targetsOf held.nodes.length "probe").filter (RefTarget.selected v (evalAll σ v held)) with
+  | [t] => check (targetAt σ held v s t g u64) (r ++ " target") ++
+      check (throughReadPlace σ held v s "probe" t [] == g.targets.bind (·.head?)) (r ++ " address") ++
+      check (act.formedIn held && contentIn (evalAll σ v after) (after.canon "probed") == some (number n)) (r ++ " value") ++
+      check (!readonly || (throughPlace σ held v s "probe" t []).isNone) (r ++ " write")
+  | _ => [r ++ " targets"]
+
+/-! ## Two parameters, of which only the lengths are read
+
+```
+fn walk(es: &Entries<u8>, more: &Entries<u8>) reads(es.len), reads(more.len) {
+  let r = &es^.len;
+  let chosen = es;
+  loop { let seen = r^; set r = &chosen^.len; set chosen = more; }
+}
+```
+
+The holder of the selection is rebound to one of another size while `r` keeps
+the length taken of the one before. -/
+
+namespace Chosen
+
+private def ctx (observes : Bool) : StateSetting :=
+  { ChapterSettingCases.input.chapterSetting with
+    rowPaths := fun _ _ => if observes then [{ path := [], selection := .measure "len" }] else [] }
+
+private def sig (observes : Bool) : EntrySig (ctx observes) :=
+  { fn := "walk", params := [("es", view, true), ("more", view, true)], ranges := [("es", .run), ("more", .run)],
+    contract := { params := ["es", "more"], result := "result", requires := [], ensures := [] }, ctx := {} }
+
+private def start : SPt := { fn := "walk", pos := [0] }
+private def head : SPt := { fn := "walk", pos := [1] }
+
+private def enterActs (observes : Bool) : List (Act (ctx observes)) :=
+  [.read "whole" "es" [], .refPart "first" "whole" len one, .declare "r" "r" "first" "start r",
+   .read "selected" "es" [], .declare "chosen" "chosen" "selected" "start chosen"]
+
+private def rebinds (observes : Bool) : List (Act (ctx observes)) :=
+  [.read "now" "chosen" [], .refPart "later" "now" len one, .write "r" [] (.value "later") "next r",
+   .read "another" "more" [], .write "chosen" [] (.value "another") "next chosen"]
+
+private def body (observes : Bool) : List (Act (ctx observes)) :=
+  [.read "held" "r" [], .readThrough "seen" "held" []] ++ rebinds observes
+
+private def code (observes : Bool) : FnCode (ctx observes) :=
+  let info : HeaderInfo := { name := "each", writes := [] }
+  { table := [(start, .entry (sig observes)), (head, .header start (enterActs observes) info)],
+    nexts := [(head, [(head, body observes)])],
+    headers := [(head, {
+      info, holders := ["r", "chosen"], scope := ["es", "more", "r", "chosen"],
+      written := [.known "r" { path := [] }, .known "chosen" { path := [] }], anywhere := [] })] }
+
+private def failures (ks ls : Prelude.KeySet) : List String := Id.run do
+  let σ := ctx true
+  let some hs := (code true).settle 8 | return ["settle"]
+  let some h := hs.lookup head | return ["header"]
+  let states := (code true).statesWith hs
+  let some st := states.lookup head | return ["state"]
+  let [enter, back] := (code true).headerInputs states head | return ["inputs"]
+  let store : Store := { acts := [([], 0)], roots := [(m.root, .owned (.emptyMap 0))] }
+  let (one, two) := (Sel.entries m ks, Sel.entries m ls)
+  let (es, more) := (one.capture [local_ "first"], two.capture [local_ "other"])
+  let (r1, r2) := (lengthOf m ks (local_ "first"), lengthOf m ls (local_ "other"))
+  let initial : SValuation :=
+    { base := fun x => if x == entryVerName "es^" then some (projectRange store one.places)
+        else if x == entryVerName "more^" then some (projectRange store two.places) else none
+      own := fun x => if x == "&es" then some es else if x == "&more" then some more else none
+      place := fun x => some (if x == "es^" || x == "more^" then m else local_ x)
+      took := fun _ => none }
+  let mut bad := check ((h.summaries.map fun (r, ls) => (r, ls.map (·.root))) ==
+      [("r", ["es^", "more^"]), ("chosen", ["es^", "more^"])]) "locations" ++
+    check (h.formedIn enter [back] && [enter, back].all h.describesInput) "formation" ++
+    check (st.actsFormed (body true)) "body" ++
+    check (!st.versionRead "es^" [] && !st.versionRead "more^" []) "whole read"
+  let mut v := initial
+  -- On entering, then after one, two and three rounds.
+  for (input, r, chosen, n) in [(enter, r1, es, ks), (back, r1, more, ks), (back, r2, more, ls), (back, r2, more, ls)] do
+    let a : ArrivalAt σ :=
+      { store := { store with roots := ((local_ "r").root, r) :: ((local_ "chosen").root, chosen) :: store.roots }
+        entry := store, history := [binding "r" r, binding "chosen" chosen], place := v.place, took := v.took }
+    v := h.atArrival enter input a v (h.indexValues input v)
+    bad := bad ++ savedAs enter h v "r" r ++ savedAs enter h v "chosen" chosen ++
+      readAs st v a.store (.owned Ty.u64) "r" r n.keys.length true
+  return bad
+
+private def sizes : List (Prelude.KeySet × Prelude.KeySet) :=
+  [({}, MapMeasures.twoKeys), (MapMeasures.twoKeys, MapMeasures.oneKey), (MapMeasures.oneKey, {}),
+   (MapMeasures.twoKeys, MapMeasures.twoKeys)]
+
+#eval OwnFixture.expectEq "a length kept while the selection it was taken of is rebound"
+  (sizes.map fun (ks, ls) => (failures ks ls).eraseDups) (sizes.map fun _ => [])
+
+-- Without the lengths in the row the same loop reads nothing through `r`.
+#eval OwnFixture.expectEq "a length no row observes" ((do
+  let hs ← (code false).settle 8
+  let st ← ((code false).statesWith hs).lookup head
+  return (st.actsFormed ((body false).take 1), st.actsFormed ((body false).take 2))) : Option (Bool × Bool))
+  (some (true, false))
+
+end Chosen
+
+/-! ## Two places below one root
+
+```
+struct State { users: ConcurrentHashMap<u8>; other: ConcurrentHashMap<u8>; hits: u64; maps: Array<ConcurrentHashMap<u8>, 2>; }
+
+let r = &before^.len;                    // before = &s.users[..]
+loop { let seen = r^; set r = &aside^.len; }   // aside = &s.other[..]
+```
+
+`users` and `other` are two shapes, so the header describes `r` by the cover of
+their common prefix `s`, as it does two fields `s.left` and `s.right`
+(`SummaryCover.lean`), and `r` still names one place each round [REF-1]. One
+map selected twice, and two elements of one array of maps, are one shape. -/
+
+namespace Below
+
+private def σ : StateSetting :=
+  let decl : Decl := { fields := [{ name := "users", ty := table }, { name := "other", ty := table },
+    { name := "hits", ty := Ty.u64 }, { name := "maps", ty := Ty.prelude "Array" [table] [.lit 2] }] }
+  ({ ChapterSettingCases.input with inv := Inventory.of [("State", decl)] } : ChapterInput).chapterSetting
+
+private def value : Owned := .agg false 0 (Parts.ofList [some (.emptyMap 0), some (.emptyMap 0), some (.int 64 false 5),
+  some (ChapterSettingCases.storage 2 2 0 [some (.emptyMap 0), some (.emptyMap 0)])])
+
+/-- What one edge gives `r`: the place `suffix` below what a reference `held`
+to `target` names, which is `word` and holds `n`. -/
+structure Given where
+  target : RefTarget
+  held : Held
+  ty : σ.Ty
+  suffix : SPath
+  word : Held
+  n : Nat
+
+private def selected (path : SPath) (map : Place) (ks : Prelude.KeySet) (keys : Place) : Given :=
+  { target := { cond := [], root := "s", ver := "state", path, capture := .formal .run }
+    held := (Sel.entries map ks).capture [keys], ty := view, suffix := len, word := lengthOf map ks keys,
+    n := ks.keys.length }
+
+private def users (ks : Prelude.KeySet) := selected [.field "users"] (m.below [0]) ks (local_ "first")
+private def other (ks : Prelude.KeySet) := selected [.field "other"] (m.below [1]) ks (local_ "second")
+private def usersAgain (ks : Prelude.KeySet) := selected [.field "users"] (m.below [0]) ks (local_ "second")
+private def inArray (i : String) (k : Nat) (keys : String) (ks : Prelude.KeySet) :=
+  selected [.field "maps", .index i] (m.below [3, Layout.slots, k]) ks (local_ keys)
+private def hits : Given :=
+  { target := { cond := [], root := "s", ver := "state", path := [.field "hits"] }
+    held := .ref (m.below [2]) [], ty := one, suffix := [], word := .ref (m.below [2]) [], n := 5 }
+
+/-- What fails of a loop that enters with `a` in `r` and rebinds it to `b`.
+`cover` says whether the two are different shapes. -/
+private def failures (cover : Bool) (a b : Given) : List String := Id.run do
+  let u64 : σ.Ty := .owned Ty.u64
+  let base := (((({} : State σ).addNode "state" (.ver .base) (.owned (ChapterSettingCases.ownTy "State"))).setRoot "s" "state"
+    |>.addNode "i" (.val .own) u64).addNode "k" (.val .own) u64 |>.addNode "before" (.val (.ref [a.target])) a.ty)
+    |>.addNode "aside" (.val (.ref [b.target])) b.ty
+  let enterActs : List (Act σ) := [.refPart "first" "before" a.suffix one, .declare "r" "r" "first" "start r"]
+  let body : List (Act σ) := [.read "held" "r" [], .readThrough "seen" "held" [], .refPart "later" "aside" b.suffix one,
+    .write "r" [] (.value "later") "next r"]
+  let enter := base.applyAll enterActs
+  -- Two rounds settle one holder of two locations: the second changes nothing.
+  let round := fun (h : HeaderInfo) =>
+    let give := fun (st : State σ) ls => ((st.rootVer "r").toList.flatMap (st.locations h.locOf)).foldl joinLoc ls
+    { h with summaries := [("r", give ((headerSummaries enter h).applyAll body) (give enter ((h.summaries.lookup "r").getD [])))] }
+  let entered : HeaderInfo := { name := "each", writes := [], summaries :=
+    [("r", ((enter.rootVer "r").toList.flatMap (enter.locations fun _ => none)).foldl joinLoc [])] }
+  let h := round entered
+  let st := headerSummaries enter h
+  let back := st.applyAll body
+  let store : Store := { acts := [([], 0)], roots := [(m.root, .owned value)] }
+  let mut v : SValuation :=
+    { base := fun x => if x == "state" then some value else none
+      own := fun x => if x == "before" then some a.held else if x == "aside" then some b.held
+        else if x == "i" then some (number 0) else if x == "k" then some (number 1) else none
+      place := fun x => some (if x == "s" then m else local_ x)
+      took := fun _ => none }
+  let mut bad := check (base.actsFormed enterActs) "borrow" ++
+    check ((round h).summaries == h.summaries && (h.summaries.map fun (_, ls) => ls.map fun l => (l.root, l.cover)) ==
+      [[("s", cover)]]) "locations" ++
+    check (h.describesInput enter) "entering described" ++ check (h.describesInput back) "continuing described" ++
+    check (h.formedIn enter [back]) "formation" ++ check (st.actsFormed body) "body"
+  for (input, g) in [(enter, a), (back, b), (back, b)] do
+    let at_ : ArrivalAt σ :=
+      { store := { store with roots := ((local_ "r").root, g.word) :: store.roots }
+        entry := store, history := [binding "r" g.word], place := v.place, took := v.took }
+    v := h.atArrival enter input at_ v (h.indexValues input v)
+    bad := bad ++ savedAs enter h v "r" g.word ++ readAs st v at_.store u64 "r" g.word g.n (!g.suffix.isEmpty)
+  return bad.eraseDups
+
+private def two := MapMeasures.twoKeys
+private def single := MapMeasures.oneKey
+
+#eval OwnFixture.expectEq "lengths of one shape"
+  [failures false (users two) (usersAgain single), failures false (users {}) (usersAgain two),
+   failures false (inArray "i" 0 "first" two) (inArray "k" 1 "second" single),
+   failures false (inArray "k" 1 "first" {}) (inArray "i" 0 "second" two)] [[], [], [], []]
+
+-- The harness on two ordinary places, one shape.
+#eval OwnFixture.expectEq "an ordinary field" (failures false hits hits) []
+
+#eval OwnFixture.expectEq "lengths of two maps of one state"
+  [failures true (users two) (other single), failures true (users {}) (other two), failures true (other single) (users {})]
+  [[], [], []]
+
+#eval OwnFixture.expectEq "a length and an ordinary field of one state"
+  [failures true (users two) hits, failures true hits (users {})] [[], []]
+
+end Below
+
+end SelectedLengthTesting

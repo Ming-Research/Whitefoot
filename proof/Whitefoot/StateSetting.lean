@@ -403,13 +403,15 @@ structure RefTarget where
 
 /-- Whether a header's location of a target's root describes the target: one
 shape where the location is plain, and otherwise a known prefix of the
-target's path and a reference of the same kind [REF-1]. -/
+target's path and a reference of the same kind [REF-1]. A cover describes every
+place below its prefix, and any other location a length of selected entries
+only where it is that length's own. -/
 def HeaderLoc.describes (l : HeaderLoc) (t : RefTarget) : Bool :=
   l.root == t.root &&
     if l.plain then t.capture == .plain && t.path.shape == l.path.shape
     else t.capture.mode? == l.mode && l.path.shape.isPrefixOf t.path.shape &&
-      (l.entriesLength == t.entriesLength &&
-        (!t.entriesLength || (t.capture != .plain && l.path.length == t.path.length)))
+      (l.cover || (l.entriesLength == t.entriesLength &&
+        (!t.entriesLength || (t.capture != .plain && l.path.length == t.path.length))))
 
 /-- Whether a header's location takes in another one: the same places, or, below
 its known prefix, that one's among others. -/
