@@ -1,4 +1,6 @@
 import Whitefoot.DescribeProof.CallerRecords
+import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
+import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.Forms.ListDelivery
 import Whitefoot.DescribeProof.Forms.Returning.Single
 import Whitefoot.DescribeProof.Forms.Hidden
@@ -106,5 +108,48 @@ theorem earlier_at_end {reader : Reader} {src : SourceProgram} {env : Env}
   obtain ⟨u, events, ran, rfl⟩ := returns_.row
   exact earlier_through_body begun checked (machine_plain h free begun.reached.2.2.1).store frames
     path owned history ⟨reach, live, returns_.running, due, mode, _, frames⟩ ran act i
+
+/-- Both source and supplied entries run the same call control. Use the
+actual callee node selected by that row. No source node at the returning
+point or symbolic argument transfer is needed for the ownership proof. -/
+theorem body_keeps_slots {reader : Reader} {src : SourceProgram} {env : Env}
+    {start : EntryStart} {received : start.Formed} {wit : Witness reader} {permits : HostPermits}
+    (h : DescribePremises wit permits src env start received) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (reader.started src start received) env)
+    {now made atEnd : Machine SourcePt} {prior earlier : List (Machine SourcePt)}
+    (so : DescribedSoFar (R := reader) src env start received now prior)
+    {s : StrandId} {act : ActId} {g k : Frame SourcePt} {strand : Strand SourcePt}
+    {entry resume : SourcePt} {i : Nat}
+    (row : CallRow reader src prior s act made earlier g strand store evs
+      (.call entry args [listSlot g.act i] resume))
+    (ends : CalleeEnds reader src prior s g.act earlier k rs atEnd) :
+    Earlier g.act i store atEnd.store := by
+  letI := reader.bodyTypes src
+  obtain ⟨under, final, later, below, callers, returns_, after, frames, waits⟩ := ends.returns
+  have reach := newest_reached (soFar_before so row.before).execution
+  have same : ∀ y l, (y :: l) <:+ prior → ∀ g' : Frame SourcePt, Ready y s g' → g'.act = g.act →
+      g'.readAct = g.readAct := by
+    intro y l there g' ready eq
+    rw [Others.read_ready h free (newest_reached (soFar_before so there).execution) ready,
+      Others.read_ready h free reach row.ready, eq]
+  obtain ⟨first, step, path⟩ := callee_path so.execution (ClauseReads.direct_before h covered free so)
+    row returns_ after frames waits same
+  obtain ⟨owned, history⟩ := Others.owned_reached h free reach
+  have firstOwned := (Others.owned_reached h free (reach.tail (s := .strand s) step)).1
+  have lastOwned := (Others.owned_reached h free (newest_reached (soFar_before so returns_.before).execution)).1
+  have from_ : (wit.realized src env start received).StepFrom made s strand first :=
+    ⟨owned, history.agree, row.running, step, history.share, history, firstOwned.2.2.2.2⟩
+  obtain ⟨live, _, found, _, pending, mode, rest, stack⟩ := row.ready
+  obtain rfl := Option.some.inj (row.running.symm.trans found)
+  have running : RunningFrame (reader.started src start received) env made s strand g :=
+    ⟨reach, live, row.running, pending, mode, rest, stack⟩
+  obtain ⟨_, _, _, _, _, _, _, _, _, point, body, node, last, called, _, callee, _⟩ :=
+    ClauseReads.call_sides h owned history running stack row.row
+  have activation := CallWrites.callee_act from_ pending mode stack row.row point body node last called
+    path lastOwned returns_.running frames waits
+  obtain ⟨_, begun, checked, _⟩ :=
+    CallWrites.call_checked from_ pending mode stack row.row point body node last called callee
+  rw [← waits]
+  exact earlier_at_end h free so.execution begun checked path returns_ frames activation i
 
 end Kernel.FormsProof.ListStage

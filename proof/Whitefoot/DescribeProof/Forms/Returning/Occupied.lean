@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.Returning.CallSlots
 import Whitefoot.DescribeProof.Forms.Returning.ListOrigin
 import Whitefoot.DescribeProof.Forms.Returning.Group
 import Whitefoot.DescribeProof.Forms.ListTypes
@@ -175,7 +176,7 @@ interval. The continuation types the value actually written back. -/
 theorem predecessor_after_call
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
-    (ex : Execution (R.started src start received) env (m :: prior))
+    (covered : StepStaysCovered) (so : DescribedSoFar (R := R) src env start received m prior)
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
     {made atEnd : Machine SourcePt} {earlier : List (Machine SourcePt)}
     {g k : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
@@ -188,7 +189,6 @@ theorem predecessor_after_call
       (.call entry given [listSlot g.act i] resume))
     (ends : CalleeEnds R src prior s g.act earlier k rs atEnd)
     (arguments : Earlier g.act i made.store store)
-    (body : Earlier g.act i store atEnd.store)
     {current : Strand SourcePt} {s0 : Tree} {st0 : State (R.setting src)}
     {inputs : SValuation → Prop}
     (here : Here R src m prior s f current fn s0 st0 inputs)
@@ -201,6 +201,8 @@ theorem predecessor_after_call
       g.point.pos s0.stmt e second stmt rd written value gone)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name value = some dc) :
     ListPredecessor (R.stateParams src) fn pos es s f m prior := by
+  have ex := so.execution
+  have body := body_keeps_slots h covered free so row ends
   obtain ⟨got, kept⟩ := returned_list_slot h free ex ready arrives plain row ends
   have resumed := (returned_writes h free ex ready arrives row ends).1
   have phase : f.point.phase = afterListed es.length i := by rw [resumed]; exact next
