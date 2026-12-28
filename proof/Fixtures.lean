@@ -425,6 +425,7 @@ import Fixtures.WriteActs
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
 import Fixtures.GuardEntry
+import Fixtures.GuardHeldElsewhere
 import Fixtures.RootTypes
 import Fixtures.MovedMeasures
 import Fixtures.RangeElements
