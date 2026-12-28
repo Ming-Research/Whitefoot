@@ -1591,6 +1591,7 @@ import Whitefoot.DescribeProof.HeldReferences.Known
 import Whitefoot.DescribeProof.HeldReferences.Alive
 import Whitefoot.DescribeProof.HeldReferences.Apart
 import Whitefoot.DescribeProof.HeldReferences.Next
+import Whitefoot.DescribeProof.HeldReferences.Retained
 import Whitefoot.DescribeProof.HeldReferences.Put
 import Whitefoot.DescribeProof.HeldReferences.Access
 import Whitefoot.DescribeProof.HeldReferences.Written
@@ -1631,6 +1632,12 @@ import Whitefoot.DescribeProof.HeldReferences.Typed
 import Whitefoot.DescribeProof.HeldReferences.TypedRuns
 import Whitefoot.DescribeProof.HeldReferences.TypedOpen
 import Whitefoot.DescribeProof.HeldReferences.Parameters
+import Whitefoot.DescribeProof.HeldReferences.Points
+import Whitefoot.DescribeProof.HeldReferences.Steps
+import Whitefoot.DescribeProof.HeldReferences.Standing
+import Whitefoot.DescribeProof.HeldReferences.ReturnTags
+import Whitefoot.DescribeProof.HeldReferences.CallVersions
+import Whitefoot.DescribeProof.HeldReferences.Returns
 import Whitefoot.DescribeProof.Headers.Apart
 import Whitefoot.DescribeProof.Headers.Binder
 import Whitefoot.DescribeProof.Headers.Chain
