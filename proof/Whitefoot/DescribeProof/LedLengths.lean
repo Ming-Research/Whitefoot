@@ -239,36 +239,34 @@ for its offsets. Later offsets need not have been evaluated. -/
 def Indexed (st : State σ) (v : SValuation) (path : SPath) : Prop :=
   ∀ i ∈ path.subscripts, ∃ z, offsetAt st v i = some z
 
-/-- Common path argument for both starts. Only ask for the checking
-state of a step if its offsets have values at the current cut. -/
-theorem paths (laws : StateLaws σ) {derives : State σ → Obligation → Bool} (sound : DerivesSound σ derives)
+/-- Only steps of the selected prefix require a check. In particular
+the later steps of this same act can still have unevaluated offsets. -/
+theorem path_checked (laws : StateLaws σ) {derives : State σ → Obligation → Bool} (sound : DerivesSound σ derives)
     {st : State σ} {v : SValuation} {a : ArrivalAt σ} {later : List (Act σ)}
     (well : st.WellFormed = true) (covers : CoversUnder σ st a v)
     (held : ReferentsHeld σ st v a later) (projected : ProjectedElementsHeld σ st v a later)
     (live : ∀ r, (a.store.root? r).isSome = true → a.store.rootExists r = true)
-    (captures : ∀ act ∈ later, ∀ root path, act.place? = some ⟨.root root, path⟩ → path ≠ [] →
-      ∀ d ver ty, st.formal? root = some d → st.rootVer root = some ver → st.tyOf ver = some ty →
+    {act : Act σ} (mem : act ∈ later) {root : String} {path tail : SPath} {d : FormalReads}
+    (place : act.place? = some ⟨.root root, path ++ tail⟩) (steps : path ≠ []) (formal : st.formal? root = some d)
+    (captureAt : ∀ ver ty, st.rootVer root = some ver → st.tyOf ver = some ty →
       formalValid st a root = true → a.capture d = contentIn (evalAll σ v st) d.capture ∧
         ∀ h, a.capture d = some h → ReferentThere σ a.store ty h)
-    (checks : ∀ act ∈ later, ∀ root front s back, act.place? = some ⟨.root root, front ++ s :: back⟩ →
-      Indexed st v (front ++ [s]) → ∀ d ver ty, st.formal? root = some d → st.rootVer root = some ver →
-      st.tyOf ver = some ty → ∃ check u b, CheckedAt derives st v a root d ty front s check u b) :
-    ledAlike σ st v a later = true := by
-  apply of_prefixes
-  intro act mem root path tail place steps d formal
+    (checkAt : ∀ front s back, path = front ++ s :: back → Indexed st v (front ++ [s]) →
+      ∀ ver ty, st.rootVer root = some ver → st.tyOf ver = some ty →
+      ∃ check u b, CheckedAt derives st v a root d ty front s check u b) :
+    placeUnder σ st v root path = (formalPlace σ st v a root path).filter a.store.placeExists := by
   have nonempty : path ++ tail ≠ [] := by simp [steps]
   obtain ⟨valid, ver, ty, V, at_, typed, value, based⟩ :=
     held act mem root _ place nonempty (by rw [formal]; rfl)
-  obtain ⟨capture, there⟩ := captures act mem root _ place nonempty d ver ty formal at_ typed valid
+  obtain ⟨capture, there⟩ := captureAt ver ty at_ typed valid
   apply path_of_walks laws well covers projected live mem place steps formal valid at_ typed value based capture there
   intro first rest el W X splitPath _ start fitsW fitsX
   rw [walk_canonical, walk_canonical]
   apply walk_alike laws fitsW fitsX
   intro front s back splitRest q u y x walkW walkX atW atX typedW typedX
   by_cases indexed : Indexed st v (first ++ front ++ [s])
-  · have loc : act.place? = some ⟨.root root, (first ++ front) ++ s :: (back ++ tail)⟩ := by
-      simp only [place, splitPath, splitRest, List.append_assoc, List.cons_append]
-    obtain ⟨_, _, _, checked⟩ := checks act mem root _ s _ loc indexed d ver ty formal at_ typed
+  · obtain ⟨_, _, _, checked⟩ := checkAt (first ++ front) s back
+      (by rw [splitPath, splitRest, List.append_assoc]) indexed ver ty at_ typed
     exact part_at_walk laws sound well covers formal at_ typed value capture start walkX walkW atX atW
       typedW typedX checked
   · have earlier : Indexed st v (first ++ front) := by
@@ -303,5 +301,29 @@ theorem paths (laws : StateLaws σ) {derives : State σ → Obligation → Bool}
       intro j inside
       apply earlier
       simpa [SPath.subscripts, List.filterMap_append] using inside
+
+/-- Common path argument for both starts. Only ask for the checking
+state of a step if its offsets have values at the current cut. -/
+theorem paths (laws : StateLaws σ) {derives : State σ → Obligation → Bool} (sound : DerivesSound σ derives)
+    {st : State σ} {v : SValuation} {a : ArrivalAt σ} {later : List (Act σ)}
+    (well : st.WellFormed = true) (covers : CoversUnder σ st a v)
+    (held : ReferentsHeld σ st v a later) (projected : ProjectedElementsHeld σ st v a later)
+    (live : ∀ r, (a.store.root? r).isSome = true → a.store.rootExists r = true)
+    (captures : ∀ act ∈ later, ∀ root path, act.place? = some ⟨.root root, path⟩ → path ≠ [] →
+      ∀ d ver ty, st.formal? root = some d → st.rootVer root = some ver → st.tyOf ver = some ty →
+      formalValid st a root = true → a.capture d = contentIn (evalAll σ v st) d.capture ∧
+        ∀ h, a.capture d = some h → ReferentThere σ a.store ty h)
+    (checks : ∀ act ∈ later, ∀ root front s back, act.place? = some ⟨.root root, front ++ s :: back⟩ →
+      Indexed st v (front ++ [s]) → ∀ d ver ty, st.formal? root = some d → st.rootVer root = some ver →
+      st.tyOf ver = some ty → ∃ check u b, CheckedAt derives st v a root d ty front s check u b) :
+    ledAlike σ st v a later = true := by
+  apply of_prefixes
+  intro act mem root path tail place steps d formal
+  apply path_checked laws sound well covers held projected live mem place steps formal
+  · intro ver ty
+    exact captures act mem root _ place (by simp [steps]) d ver ty formal
+  intro front s back split indexed ver ty at_ typed
+  exact checks act mem root front s (back ++ tail) (by
+    simp only [place, split, List.append_assoc, List.cons_append]) indexed d ver ty formal at_ typed
 
 end Kernel.LedAlike
