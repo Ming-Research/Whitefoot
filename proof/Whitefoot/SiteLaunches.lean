@@ -8,7 +8,8 @@ The reading of a source's sites that `launchDenotes` takes (`siteReading`),
 for a run, a counted loop and one with a certificate alike. The containers of
 a place are selected in the store of the launching machine. An offset has the
 value its member's own run from the launch reads where the statement that
-evaluates it begins (`OffsetsSeen`), so an offset an iteration computes has
+evaluates it begins (`OffsetsSeen`), by the time the run stands where it makes
+the access (`standsAt`), so an offset an iteration computes has
 the value that iteration gives it, and not one the launch would. An offset that
 the formation of an outer reference captured has the value that reference keeps
 in the launching machine's store (`launchOffset`).
@@ -21,14 +22,16 @@ those bindings and the launching activation's of the same names exchanged
 so are apart in the machine.
 
 Of the three conditions `launchesSeparate` takes, the judges of a source's
-sites meet two for every source: that they separate as OWN-7's judgment does
-(`siteCode_separatesAsOwn7`), and the one about the parts of a window that a
-call moves (`siteCode_widenedApart`), since the places below two parameters
-that this reading answers apart (`rowSeparates`) name no such part. Of the
-third, `LaunchFactsHold`, what is left is that the derivation's answers are true
-and two offsets that are one value one number (`SiteAnswersHold`), that the places the
-row keeps apart are apart (`SiteParametersApart`) and that the references are
-well formed (`SiteReferencesHold`).
+sites meet two for every source: that they separate as OWN-7's judgment does, or
+where the two accesses are never both made (`siteCode_separatesAsOwn7`), and the
+one about the parts of a window that a call moves (`siteCode_widenedApart`),
+since the places below two parameters that this reading answers apart
+(`rowSeparates`) name no such part. Of the third, `LaunchFactsHold`, what is
+left is that the derivation's answers are true, that two accesses answered never
+both made are not both made and that two offsets that are one value have one
+number (`SiteAnswersHold`), that the places the row keeps apart are apart
+(`SiteParametersApart`) and that the references are well formed
+(`SiteReferencesHold`).
 
 A place of this reading selects by its root and its offsets alone, one through
 ranges too (`concretize_kept`): a container the member itself writes keeps the
@@ -193,6 +196,15 @@ def memberBinding (g : Frame SourcePt) (r : String) : Place :=
   | some (.member w) => Place.binding (w.home g.act r) r
   | _ => Place.binding g.act r
 
+/-- Whether strand `y` stands, in a member's own statements, at the beginning of
+the statement at `here` of function `fn`. A frame above a callee's is no part of
+the member's own statements. -/
+def standsAt (y : StrandId) (fn : String) (here : SPos) (u : Machine SourcePt) : Bool :=
+  match u.strand? y with
+  | some st => st.frames.all (·.point.caller.isSome) && st.frames.head?.any fun g =>
+      g.point.fn == fn && g.point.pos == here && g.point.phase == 0
+  | none => false
+
 /-- The value of an offset of a place of function `fn` that strand `y` reads at
 a machine: a literal's own, or, where the strand's member stands at the
 beginning of the statement that evaluates the offset, what the binding holds. It
@@ -226,21 +238,17 @@ inductive OffsetsSeen (y : StrandId) (fn : String) (os : List SiteOffset) (start
       OffsetsSeen y fn os start u seen → stepBy c env.solo u y = some u' →
       OffsetsSeen y fn os start u' (seenAt y fn os u' seen)
 
-/-- Strand `y` stands where the last of a place's offsets is read, so what it
-read last of the others is what this place is formed of: a loop inside the
-member reads them again in its next iteration. -/
-def lastRead (y : StrandId) (fn : String) (os : List SiteOffset) (u : Machine SourcePt) : Bool :=
-  ((os.filter SiteOffset.isRead).getLast?).all fun o => (offsetAt y fn u o).isSome
-
 /-- The values the symbols of a place may have for member `k` of the site
-launched at `m₀`: those its own run reads for one access, and for the other
-offsets those of the launch (`launchOffset`). -/
+launched at `m₀`, where its own run makes the access: the run stands at the
+access's statement, an offset the member reads has the value it read last, since
+a loop inside the member reads it again in its next iteration, and any other has
+that of the launch (`launchOffset`). -/
 def SiteValue (m₀ : Machine SourcePt) (f : Frame SourcePt) (k : Nat) (q : SitePlace) (v : Valuation) : Prop :=
   (∀ i o, q.offsets[i]? = some o → o.isRead = false →
     launchOffset (launchStore m₀ f) f.act o = some (v (.at i))) ∧
-  (q.offsets.any SiteOffset.isRead = false ∨ ∃ y start u seen, MemberStarts c env m₀ f k y start ∧
-    OffsetsSeen c env y q.fn q.offsets start u seen ∧ lastRead y q.fn q.offsets u = true ∧
-    ∀ i o, q.offsets[i]? = some o → o.isRead = true → seen[i]? = some (some (v (.at i))))
+  ∃ y start u seen, MemberStarts c env m₀ f k y start ∧
+    OffsetsSeen c env y q.fn q.offsets start u seen ∧ standsAt y q.fn q.here u = true ∧
+    ∀ i o, q.offsets[i]? = some o → o.isRead = true → seen[i]? = some (some (v (.at i)))
 
 end Values
 
@@ -255,7 +263,8 @@ def SiteCode.launchView (c : SiteCode) (pt : SourcePt) : SiteView SitePlace :=
 
 /-- Two places' offsets that are one value, as the judges take them
 (`sameOffsets`). -/
-def SiteCode.same (c : SiteCode) (p q : SitePlace) : List (Option Nat) := sameOffsets c.base.params c.base.source p q
+def SiteCode.same (c : SiteCode) (p q : SitePlace) : List (Option Nat) :=
+  sameOffsets (memberReads c.base.params c.base.source) p q
 
 /-- One valuation of the symbols of two sides (`siteSide`). -/
 def joinSides (v v' : Valuation) : Valuation
@@ -296,7 +305,8 @@ machine (`SiteValue`), so the reading does not take what the entry receives. -/
 def siteReading (c : SiteCode) (env : Env) : LaunchReading SourcePt SitePlace String where
   views := c.launchView
   cells _ := siteCells
-  answers _ ask p q := siteAnswers c.base.params c.base.source ask p q
+  answers _ ask p q := siteAnswers (memberReads c.base.params c.base.source) ask p q
+  never _ ask p q := siteNever (memberReads c.base.params c.base.source) ask p q
   loc _ q := some q.loc
   value := SiteValue c env
   side p q := siteSide (c.same p q)
@@ -315,29 +325,33 @@ theorem siteCells_lawful : LawfulCells siteCells := by
 /-! ## The conditions -/
 
 /-- The judges of a source's sites separate two places only where OWN-7's
-judgment does by the derivation's answers, for every source: they are defined
+judgment does by the derivation's answers, or those say that the two accesses are
+never both made, for every source: they are defined
 so. -/
 theorem siteCode_separatesAsOwn7 (c : SiteCode) (env : Env) : SeparatesAsOwn7 c c.judges (siteReading c env) := by
   rintro pt _ _ k k' p q ask l l' ⟨_, _, _, asked, el, el'⟩
   cases el
   cases el'
-  have says : siteSeparate c.base.params c.base.source ask p q = .proved := by
+  have says : siteSeparate (memberReads c.base.params c.base.source) ask p q = .proved := by
     cases ask with
     | none => exact asked
     | some rels =>
       obtain ⟨_, _, _, _, _, says⟩ := asked
       exact says
   unfold siteSeparate at says
+  dsimp only at says
   split at says
   · rename_i apart
-    unfold separatedBy at apart
-    exact beq_iff_eq.mp apart
+    rcases Bool.or_eq_true_iff.mp apart with apart | never
+    · unfold separatedBy at apart
+      exact .inr (beq_iff_eq.mp apart)
+    · exact .inl never
   · cases says
 
 /-- This reading answers that two places are apart where the row keeps them
 so. -/
-theorem siteAnswers_apart (prm : RowParams) (src : Source) (ask : Option (List Stated)) (p q : SitePlace)
-    (a b : RPlace String) : siteAnswers prm src ask p q (.apart a b) = rowSeparates src p q := rfl
+theorem siteAnswers_apart {src : Source} (R : SoloReader src) (ask : Option (List Stated)) (p q : SitePlace)
+    (a b : RPlace String) : siteAnswers R ask p q (.apart a b) = rowSeparates src p q := rfl
 
 theorem rowSeparates_kept {src : Source} {p q : SitePlace} (h : rowSeparates src p q = true) :
     p.place.steps.all isKept = true ∧ q.place.steps.all isKept = true := by
@@ -378,19 +392,23 @@ theorem siteCode_widenedApart (c : Started SiteCode) (env : Env) :
   rw [Loc.duringCall_mapSyms, Loc.duringCall_mapSyms, SitePlace.loc_duringCall hp, SitePlace.loc_duringCall hq]
 
 /-- Each answer the derivation gives about two places of two members of a
-launched site is true of the values the two members read, and two of their
-offsets that are one value (`sameOffsets`) have one number. The first is the
-soundness of the derivation (#2088) at the states a member's own run passes,
-which the runs of the symbolic code describe (#1881), and the second is what
+launched site is true of the values the two members read, two of their offsets
+that are one value (`sameOffsets`) have one number, and two accesses that both
+members make are not answered never both made. The first is the soundness of the
+derivation (#2088) at the state of the launch with that of each member where it
+makes its access (`pairMerged`), which the runs of the symbolic code describe
+(#1881). The third is the same of a relation no state makes true, since each of
+the two runs stands where its access is made (`SiteValue`). The second is what
 those states say of values that [STATE-3] makes one; `SiteValue.same` proves it
 of an offset the launch itself gives. -/
 def SiteAnswersHold (c : Started SiteCode) (env : Env) : Prop :=
   ∀ m₀ f, LaunchingAt c env m₀ f → ∀ p q ask l l' v v',
     (siteReading c.code env).Compared c.code.judges m₀ f p q ask l l' v v' →
       (∀ x : Query String, x.isApart = false →
-        siteAnswers c.code.base.params c.code.base.source ask p q x = true →
+        siteAnswers (memberReads c.code.base.params c.code.base.source) ask p q x = true →
           (siteReading c.code env).Holds m₀ f (joinSides v v') x) ∧
-      ∀ i j, (c.code.same p q)[j]? = some (some i) → v (.at i) = v' (.at j)
+      (∀ i j, (c.code.same p q)[j]? = some (some i) → v (.at i) = v' (.at j)) ∧
+      siteNever (memberReads c.code.base.params c.code.base.source) ask p q = false
 
 /-- An offset that two places both have, a literal or one a reference captured,
 has one number for two members of one launch. -/
@@ -425,8 +443,9 @@ theorem siteCode_launchFacts {c : Started SiteCode} {env : Env} (answers : SiteA
   intro m₀ f launching
   refine ⟨siteCells_lawful, fun p q ask l l' v v' compared =>
       ⟨fun s _ => joinSides_first _ v v' s,
-        fun s _ => joinSides_second (answers m₀ f launching p q ask l l' v v' compared).2 s⟩,
-    fun p q ask l l' v v' compared => (answers m₀ f launching p q ask l l' v v' compared).1, ?_,
+        fun s _ => joinSides_second (answers m₀ f launching p q ask l l' v v' compared).2.1 s⟩,
+    fun p q ask l l' v v' compared => (answers m₀ f launching p q ask l l' v v' compared).1,
+    fun p q ask l l' v v' compared => (answers m₀ f launching p q ask l l' v v' compared).2.2, ?_,
     references m₀ f launching⟩
   intro p q ask l l' v v' compared _ _ answered stands stands'
   exact parameters m₀ f launching p q ask l l' v v' compared answered.answer stands stands'
