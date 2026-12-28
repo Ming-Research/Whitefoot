@@ -79,7 +79,8 @@ private theorem fold_keeps {f : List HeaderLoc × Memo → RefTarget → List He
   | u :: ts, acc, l, h => fold_keeps keep ts (f acc u) l (keep acc u l h)
 
 private theorem fold_adds {f : List HeaderLoc × Memo → RefTarget → List HeaderLoc × Memo} {t : RefTarget}
-    {P : HeaderLoc → Prop} (keep : ∀ acc u, ∀ l ∈ acc.1, l ∈ (f acc u).1) (add : ∀ acc, ∃ l ∈ (f acc t).1, P l) :
+    {P : HeaderLoc → Prop} (keep : ∀ acc u, ∀ l ∈ acc.1, l ∈ (f acc u).1)
+    (add : ∀ acc, ∃ l ∈ (f acc t).1, P l) :
     ∀ (ts : List RefTarget) (acc : List HeaderLoc × Memo), t ∈ ts → ∃ l ∈ (ts.foldl f acc).1, P l
   | [], _, h => nomatch h
   | u :: ts, acc, h => by

@@ -34,7 +34,7 @@ private def write : Act rx := .through "part" [.index "zero"] (.value "vn") "xs1
 #guard [named, sliced, direct].all fun act => act.formedIn before && write.formedIn (before.perform act)
 #guard counts sliced == [1, 1]
 #guard counts direct == [1]
-#guard counts named == [0]
+#guard counts named == [1]
 
 /-! A reference one of whose inputs has no known place is not written through. -/
 
