@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.Returning.ListOrigin
 import Whitefoot.DescribeProof.Forms.Returning.Ordinary
 import Whitefoot.DescribeProof.Forms.Returning.ListTypes
 
@@ -45,7 +46,7 @@ theorem Here.several_step (h : Here R src m prior s f strand fn s0 st0 inputs)
 
 private theorem return_count (reads : R.Reads src) (hf : fn ∈ (R.source src).fns)
     {pos : SPos} (hs : stmtAt fn.body pos = some s0) (kind : s0.stmt.prod = "return_stmt") :
-    ((rowStmt fn pos s0).kids.filter (·.prod == "expr")).length =
+    ((RootTypes.rowStmt fn pos s0).kids.filter (·.prod == "expr")).length =
       (s0.stmt.kids.filter (·.prod == "expr")).length := by
   cases moves : partMove? (scopeAt fn pos) s0.stmt with
   | none => rw [rowStmt_none moves]
@@ -64,13 +65,16 @@ theorem Here.listed_step (h : Here R src m prior s f strand fn s0 st0 inputs)
     {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree}
     (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written)
     (statement : RootTypes.rowStmt fn f.point.pos s0 = pi.stmt)
-    (phase : f.point.phase = 17) (kind : pi.stmt.prod = "return_stmt")
-    {es : List Tree} (exprs : s0.stmt.kids.filter (·.prod == "expr") = es) (many : es.length ≠ 1)
+    (phase : f.point.phase = 17)
+    {es : List Tree} (exprs : s0.stmt.kids.filter (·.prod == "expr") = es)
     (nodes : ∀ (i : Nat) e, es[i]? = some e → ∃ x, (listNames (R.params src) (R.source src) fn f.point.pos)[i]? = some x ∧
       SlotValue st0 inputs x ∧ st0.tyOf (st0.canon x) = (R.stateParams src).exprTy fn f.point.pos e)
     (owned : StoredResults R src m f strand fn f.point.pos)
     (jumps : PlainJump R src m f strand) : ReturningStep R src m prior s f strand fn st0 inputs := by
-  have original := read.kind.symm.trans kind
+  obtain ⟨original, count⟩ := h.packing_return premises.accepts premises.reads premises.laws phase
+  have kind := read.kind.trans original
+  rw [exprs] at count
+  have many : es.length ≠ 1 := by omega
   have same := return_count premises.reads h.mem h.stands original
   rw [statement, exprs] at same
   have plain := machine_plain premises free (newest_reached ex)
