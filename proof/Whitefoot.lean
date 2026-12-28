@@ -1089,6 +1089,7 @@ import Whitefoot.CallProof.MemberOperands
 import Whitefoot.CallProof.MemberRoots
 import Whitefoot.CallProof.MemberLayer
 import Whitefoot.CallProof.MemberHandleReads
+import Whitefoot.CallProof.MemberHandleMoves
 import Whitefoot.CallProof.MemberBases
 import Whitefoot.CallProof.OtherAccesses
 import Whitefoot.CallProof.RowOutside
