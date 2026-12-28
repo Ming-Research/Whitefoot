@@ -220,19 +220,14 @@ theorem atomic_leaves {prm : RowParams} {src : Source} {σ : StateSetting}
     have placed := formed.placed f hf a (mem_bodyPositions found)
     rw [found, Option.all_some, statementPlaced, Bool.and_eq_true, kind] at placed
     have some_ : (atomicTargets t.stmt).isEmpty = false := by simpa using placed.1
-    have equal : atomicTargets t.stmt = atomicTargets t := by
-      unfold atomicTargets
-      dsimp only
-      rw [RootTypes.stmt_same (s := t.stmt) (by rw [kind]; decide)]
-    rw [equal] at some_
-    obtain ⟨⟨y, e⟩, mem⟩ := List.exists_mem_of_ne_nil (atomicTargets t) (by
+    obtain ⟨⟨y, e⟩, mem⟩ := List.exists_mem_of_ne_nil (atomicTargets t.stmt) (by
       intro empty
       rw [empty] at some_
       cases some_)
     have name : y ∈ bindsIn t 0 := by
       simp only [bindsIn, kind, show ("atomic_stmt" == "for_stmt") = false by decide, Bool.false_eq_true,
         beq_self_eq_true, ↓reduceIte]
-      exact List.mem_map.mpr ⟨_, mem, rfl⟩
+      exact List.mem_map.mpr ⟨(y, e), mem, rfl⟩
     have inside := before_inside (f := f) found name under
     obtain ⟨short, lt⟩ := outside_short at_ around init next leaves
     have odd := stmtAt_length _ _ _ found
