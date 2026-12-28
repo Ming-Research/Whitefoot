@@ -1,3 +1,4 @@
+import Whitefoot.StateProof.WholeMeasures
 import Whitefoot.StateProof.JoinParts
 import Whitefoot.StateProof.Identities
 import Whitefoot.StateProof.SourceMeasures
@@ -37,16 +38,6 @@ theorem VersionsTyped.quiet (typed : VersionsTyped st v) (wf : WF st) (next : WF
   unfold contentValue
   rw [content_cases v wf.wellFormed next.wellFormed q.adds.nodes (.inl has), q.projectionOf]
   exact typed root ver ty found type
-
-/-- Neither a conditional fact of the other arm nor a routed one can
-supply a plain demand. Common facts already had their typed source. -/
-theorem JoinCovered.Take.baseMeasure (h : Take j fork inputs i k st first J w)
-    (keep : KeepsInputs st v w) (typed : MeasuresTyped σ st v)
-    {p : String × String} (read : PlainlyRead (baseOf j fork inputs first) p) :
-    TypedName J w p.1 := by
-  obtain ⟨f, hf, plain, rel⟩ := read
-  exact typed.inherited (wellFormed_iff.mp (h.wf st h.mem)) (wellFormed_iff.mp h.jwf)
-    h.sub keep (p := p) ⟨f, h.plainBase hf plain, plain, rel⟩
 
 namespace NoDemand
 
@@ -94,14 +85,44 @@ theorem placed (cells : SourceCells σ) (j : String) (fork : State σ)
 
 end NoDemand
 
-theorem JoinCovered.Take.placedMeasure (h : Take j fork inputs i k st first J w)
-    (cells : SourceCells σ) (keep : KeepsInputs st v w) (typed : MeasuresTyped σ st v)
-    {p : String × String} (read : PlainlyRead (placesOf j fork inputs first).1 p) :
-    TypedName J w p.1 := by
-  have before : PlainlyRead (versionsOf j fork inputs first) p :=
-    NoDemand.placed cells j fork (joinRemaining σ inputs)
-      (declaredOrder first (joinedRoots (liveInputs σ inputs) first)) _ p read
-  exact h.baseMeasure keep typed (p := p) (NoDemand.same h.made.facts p before)
+open BoundReads
+
+/-- A later join may reuse a carried relation as a source of state forms. -/
+def CarriedTyped (s : State σ) (v : SValuation) : Prop :=
+  ∀ c ∈ s.carried, ∀ p ∈ c.rel.valueMeasures, TypedName s v p.1
+
+theorem CarriedTyped.inherited (typed : CarriedTyped st v) (hs : WF st) (ht : WF J)
+    (sub : ∀ n ∈ st.nodes, n ∈ J.nodes) (keep : KeepsInputs st v w)
+    (same : J.carried = st.carried) : CarriedTyped J w := by
+  intro c hc p hp
+  rw [same] at hc
+  exact TypedName.inherited hs ht sub keep (r := c.rel) (Bounds.carried_reads hs.wellFormed hc)
+    hp (typed c hc p hp)
+
+/-- Common facts and carried forms have an instance on the selected arm.
+Guarded occurrences from the other arms cannot introduce plain reads. -/
+theorem JoinCovered.Take.placedDemand (h : Take j fork inputs i k st first J w)
+    (cells : SourceCells σ) (formed : joinFormed j fork inputs = true) :
+    ∀ p, Demand (placesOf j fork inputs first).1 p → Demand st p := by
+  rintro p (read | ⟨c,hc,hm⟩)
+  · have before : PlainlyRead (versionsOf j fork inputs first) p :=
+      NoDemand.placed cells j fork (joinRemaining σ inputs)
+        (declaredOrder first (joinedRoots (liveInputs σ inputs) first)) _ p read
+    obtain ⟨f,hf,plain,rel⟩ := NoDemand.same h.made.facts p before
+    exact .inl ⟨f,h.plainBase hf plain,plain,rel⟩
+  have G : Bounds.Grown (versionsOf j fork inputs first) (placesOf j fork inputs first).1 :=
+    Bounds.grown_placed (Bounds.grown_joinPlace j fork (joinRemaining σ inputs))
+      (declaredOrder first (joinedRoots (liveInputs σ inputs) first)) (versionsOf j fork inputs first, [], [])
+  rw [G.carried, h.made.carried] at hc
+  obtain ⟨mem,all⟩ := List.mem_filter.mp hc
+  have hit := List.all_eq_true.1 all (i, st) (mem_joinInputs.2 h.input)
+  cases hf : st.carried.find? (·.id == c.id) with
+  | none =>
+    obtain ⟨d,hd,eq⟩ := List.any_eq_true.1 hit
+    exact absurd eq (List.find?_eq_none.1 hf d hd)
+  | some d =>
+    have eq := (Bounds.formed_of h.laws formed).carried first h.firstMem st h.mem c mem d hf
+    exact .inr ⟨d,List.mem_of_find?_eq_some hf,by rw [eq]; exact hm⟩
 
 def joinArrival (a : ArrivalAt σ) (j : String) (i : Nat) : ArrivalAt σ :=
   { a with took := fun x => if x == j then some i else a.took x }
@@ -113,11 +134,13 @@ theorem join_input (laws : StateLaws σ) (formed : joinFormed j fork inputs = tr
     (fresh : st.namesJoin j = false) (facts : fork.facts ⊆ st.facts) (forms : fork.carried ⊆ st.carried)
     (cov : CoversUnder σ st a v) (car : CarriedHold σ st v a.entry a.store a.history)
     (constants : ConstantsInStore σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history))
-    (versions : VersionsTyped st v) :
+    (cells : SourceCells σ) (theory : σ.theorySup = ObligationProblem.sup σ.toRelSetting)
+    (typed : MeasuresTyped σ st v) (ct : CarriedTyped st v) (versions : VersionsTyped st v) :
     let u := v.atJoin st a j i
     let raw := join σ j fork inputs
     KeepsInputs st v u ∧ CoversUnder σ raw (joinArrival a j i) u ∧
       CarriedHold σ raw u a.entry a.store a.history ∧ VersionsTyped raw u ∧
+      MeasuresTyped σ raw u ∧ CarriedTyped raw u ∧
       ∃ k first, Take j fork inputs i k st first (joinWhole σ j fork inputs) u := by
   let b := joinArrival a j i
   let u := v.atJoin st a j i
@@ -144,7 +167,8 @@ theorem join_input (laws : StateLaws σ) (formed : joinFormed j fork inputs = tr
   have live := liveInputs_remaining rem
   have parts := joinFormed_parts formed
   obtain ⟨wf, ext⟩ := wholeExtends σ laws j fork inputs formed wfs
-  obtain ⟨k, first, hm, _, grows, named, _⟩ := join_grows (j := j) (fork := fork) parts.nonempty
+  obtain ⟨k, first, hm, stages⟩ := join_stages (j := j) (fork := fork) parts.nonempty
+  obtain ⟨_, grows, named, _⟩ := join_grows_at stages
   have head := mem_joinRemaining.1 (by rw [← live]; exact hm)
   have take : Take j fork inputs i k st first (joinWhole σ j fork inputs) u :=
     { laws := laws, formed := parts, wf := wfs, input := input, took := by rw [pre.1]; exact took
@@ -153,6 +177,27 @@ theorem join_input (laws : StateLaws σ) (formed : joinFormed j fork inputs = tr
       firstSub := (ext k first head.1 (.inl head.2)).1, grows := grows, named := named }
   have whole := wellFormed_iff.mp wf
   have q := join_parts_wf laws whole
-  exact ⟨kept, covered, holds, (take.versions kept versions).quiet whole q.2 q.1, k, first, take⟩
+  have source := wellFormed_iff.mp (wfs st take.mem)
+  have support : ∀ p, Demand (joinWhole σ j fork inputs) p → Demand st p := by
+    rw [stages]
+    split
+    · exact take.placedDemand cells formed
+    exact bounds_supported theory facts forms rem _ _ _ _ (take.placedDemand cells formed)
+  have names : ∀ p, Demand (joinWhole σ j fork inputs) p →
+      TypedName (joinWhole σ j fork inputs) u p.1 := by
+    intro p hp
+    rcases support p hp with plain | ⟨c,hc,read⟩
+    · exact typed.inherited source whole take.sub kept plain
+    exact TypedName.inherited source whole take.sub kept (r := c.rel)
+      (Bounds.carried_reads source.wellFormed hc) read (ct c hc p read)
+  have next : CarriedTyped (joinWhole σ j fork inputs) u :=
+    fun c hc p hp => names p (.inr ⟨c,hc,hp⟩)
+  have pretyped : MeasuresTyped σ st u :=
+    fun p hp => typed.inherited source source (fun _ h => h) kept (p := p) hp
+  refine ⟨kept, covered, holds, (take.versions kept versions).quiet whole q.2 q.1, ?_,
+    next.inherited whole q.2 q.1.adds.nodes (fun _ _ => rfl) q.1.carried, k, first, take⟩
+  exact parts_typed (fork := fork) laws theory source pretyped take.took rem
+    (joinedVers j (joinWhole σ j fork inputs)) _ whole take.sub
+    (fun _ h => Parts.joinedVers_mem h) (fun p hp => names p (.inl hp))
 
 end Kernel.StateProof

@@ -57,36 +57,17 @@ def Demand (st : State σ) (p : String × String) : Prop :=
 def Supported (st : State σ) (l : Lin) : Prop :=
   ∀ x m, Term.measure (.name x) m ∈ l.toTerm.reads → Demand st (x,m)
 
-private theorem state_supported (facts : fork.facts ⊆ st.facts) (forms : fork.carried ⊆ st.carried)
-    (hf : f ∈ stateForms σ fork bs barred) : Supported st f.F := by
-  unfold stateForms at hf
-  dsimp only at hf
-  rcases List.mem_append.mp hf with hf | hf
-  · obtain ⟨g,hg,hf⟩ := List.mem_flatMap.mp hf
-    obtain ⟨mem,plain⟩ := List.mem_filter.mp hg
-    cases eq : g.stated with
-    | range _ => rw [eq] at hf; cases hf
-    | rel r =>
-      rw [eq] at hf
-      obtain ⟨l,hl,hf⟩ := List.mem_flatMap.mp hf
-      dsimp only at hf
-      split at hf
-      · cases hf
-      obtain ⟨hs,hhs,rfl⟩ := List.mem_map.mp hf
-      intro x m h
-      obtain ⟨p,hp,read⟩ := term_reads.mp h
-      obtain ⟨q,hq,rfl⟩ := List.mem_map.mp hp
-      have ha := ren_atom (bs := bs) (l := l) (choice_mem hhs).2 q.1
-      change Term.measure (.name x) m ∈ (Lin.renameAtom (renOf hs) q.1).reads at read
-      rcases ha with ⟨_,_,_,_,_,e,_⟩ | e
-      · rw [e] at read
-        simp [Term.reads,Term.norm,Term.normAt,Term.formedReads] at read
-      rw [e] at read
-      exact .inl ⟨g,facts mem,(Bool.and_eq_true_iff.mp plain).2,r,eq,
-        measure_mem (rel_reads (r := r) (b := true) hl q hq read)⟩
-  · obtain ⟨c,hc,hf⟩ := List.mem_flatMap.mp hf
+private theorem raw_supported {r : Rel} {sources : List Rel}
+    (src : ∀ p ∈ r.valueMeasures, Demand st p)
+    (hf : f ∈ (r.asBounds σ.toRelSetting).flatMap fun l =>
+      let named := bs.filterMap fun b => b.x0.map fun x => (x, b.v, l.coeffOf x)
+      let hits := named.filter (·.2.2 != 0)
+      if hits.any (fun (_, _, c) => c != 1 && c != -1) || barred.any (fun x => l.coeffOf x != 0) then []
+      else (stateChoices hits).map fun choice =>
+        ({ F := Lin.rename (choice.map fun (x, v, _) => (x, Term.name v)) { l with k := 0 },
+           state := true, const := -l.k, sources } : Form)) : Supported st f.F := by
     obtain ⟨l,hl,hf⟩ := List.mem_flatMap.mp hf
-    dsimp only at hf
+    try dsimp only at hf
     split at hf
     · cases hf
     obtain ⟨hs,hhs,rfl⟩ := List.mem_map.mp hf
@@ -99,7 +80,24 @@ private theorem state_supported (facts : fork.facts ⊆ st.facts) (forms : fork.
     · rw [e] at read
       simp [Term.reads,Term.norm,Term.normAt,Term.formedReads] at read
     rw [e] at read
-    exact .inr ⟨c,forms hc,measure_mem (rel_reads (r := c.rel) (b := true) hl q hq read)⟩
+    exact src _ (measure_mem (rel_reads (r := r) (b := true) hl q hq read))
+
+private theorem state_supported (facts : fork.facts ⊆ st.facts) (forms : fork.carried ⊆ st.carried)
+    (hf : f ∈ stateForms σ fork bs barred) : Supported st f.F := by
+  unfold stateForms at hf
+  dsimp only at hf
+  rcases List.mem_append.mp hf with hf | hf
+  · obtain ⟨g,hg,hf⟩ := List.mem_flatMap.mp hf
+    obtain ⟨mem,plain⟩ := List.mem_filter.mp hg
+    cases eq : g.stated with
+    | range _ => rw [eq] at hf; cases hf
+    | rel r =>
+      rw [eq] at hf
+      exact raw_supported (r := r) (bs := bs) (barred := barred) (sources := [])
+        (fun _ hm => .inl ⟨g,facts mem,(Bool.and_eq_true_iff.mp plain).2,r,eq,hm⟩) hf
+  · obtain ⟨c,hc,hf⟩ := List.mem_flatMap.mp hf
+    exact raw_supported (r := c.rel) (bs := bs) (barred := barred) (sources := [c.rel])
+      (fun _ hm => .inr ⟨c,forms hc,hm⟩) hf
 
 private theorem input_supported (theory : σ.theorySup = sup σ.toRelSetting)
     {i : Nat} {d : Int} (hs : f.sources = []) (ok : inputSup σ st i bs f = some d) :
@@ -225,11 +223,12 @@ private theorem add_supported {T : State σ} (j : String) (n : Nat) (c k : Optio
     obtain rfl := List.mem_singleton.mp hd
     exact support z good p read
   cases k
-  case some z => apply extendCarry _ z (h (.inr (by simp)))
+  case' some z => apply extendCarry _ z (h (.inr (by simp)))
   all_goals
     cases c with
     | none => exact prior
     | some z =>
+      try dsimp only
       unfold State.addFact
       split
       · exact prior
