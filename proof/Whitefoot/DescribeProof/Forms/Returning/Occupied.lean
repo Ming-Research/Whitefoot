@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.Forms.ResultOrigin
+import Whitefoot.DescribeProof.Forms.Returning.ListOrigin
 import Whitefoot.DescribeProof.Forms.ListTypes
 import Whitefoot.DescribeProof.AfterReturn
 import Whitefoot.DescribeProof.Entries
@@ -138,13 +138,15 @@ theorem resumed_typed (h : DescribePremises w permits src env start received)
     (item : es[i]? = some e) (phase : f.point.phase = afterListed es.length i)
     (name : (listedValues (R.params src) (R.stateParams src) (R.source src) fn.name
       f.point.pos (scopeAt fn f.point.pos) es)[i]? = some x)
-    (producer : Nat)
-    (back : ∀ edge ∈ Formed.liveEdges (R.params src) (R.stateParams src) (R.source src) fn,
-      edge.dst = f.point → edge.src.pos = f.point.pos ∧ edge.src.phase = producer ∧ SlotOrigin.Supplies x edge)
+    (original : (declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e).isSome = true)
+    (held : ∀ move, partMove? (scopeAt fn f.point.pos) (.node "return_stmt" [e]) = some move →
+      (declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name
+        ((rowExprs move.stmt).headD e)).isSome = true)
     (typeOf : ∀ t, (R.stateParams src).exprTy fn f.point.pos e = some t → st0.tyOf (st0.canon x) = some t) :
     ∀ value, m.store.get? (listSlot f.readAct i) = some (.owned value) →
       ∀ t, (R.stateParams src).exprTy fn f.point.pos e = some t → typedHeld (R.setting src) (.owned value) t = true := by
   have later : f.point.phase ≠ 0 := by rw [phase]; unfold afterListed; split <;> omega
+  obtain ⟨producer, back⟩ := call_origin (pt := f.point) here.stands ret exprs item phase name original held
   obtain ⟨v, hv, covered⟩ := here.admits
   obtain ⟨_, _, _, typed⟩ := here.supplied_value (B := fun _ => True) h.accepts h.reads h.laws
     later producer x (fun _ => trivial) back v hv
@@ -182,15 +184,17 @@ theorem predecessor_after_call
     (exprs : s0.stmt.kids.filter (·.prod == "expr") = es)
     (listed : (listedValues (R.params src) (R.stateParams src) (R.source src) fn.name
       f.point.pos (scopeAt fn f.point.pos) es)[i]? = some x)
-    (back : ∀ edge ∈ Formed.liveEdges (R.params src) (R.stateParams src) (R.source src) fn,
-      edge.dst = f.point → edge.src.pos = f.point.pos ∧ edge.src.phase = g.point.phase ∧ SlotOrigin.Supplies x edge)
+    (original : (declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e).isSome = true)
+    (held : ∀ move, partMove? (scopeAt fn f.point.pos) (.node "return_stmt" [e]) = some move →
+      (declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name
+        ((rowExprs move.stmt).headD e)).isSome = true)
     (typeOf : ∀ t, (R.stateParams src).exprTy fn pos e = some t → st0.tyOf (st0.canon x) = some t) :
     ListPredecessor (R.stateParams src) fn pos es s f m prior := by
   obtain ⟨got, kept⟩ := returned_list_slot h free ex ready arrives plain row ends
   have resumed := (returned_writes h free ex ready arrives row ends).1
   rw [← atPos] at typeOf
   have phase : f.point.phase = afterListed es.length i := by rw [resumed]; exact next
-  have typed := resumed_typed h here ret exprs item phase listed g.point.phase back typeOf
+  have typed := resumed_typed h here ret exprs item phase listed original held typeOf
   rw [atPos] at typed
   have own : g.act = f.readAct := ((SourcePt.reading_plain plain).1 _).symm.trans row.own
   rw [own] at arguments body
@@ -249,7 +253,7 @@ theorem occupied_of_arrivals (h : DescribePremises w permits src env start recei
       exact Occupied.start
     rcases same_or_arrives so.execution ready with ⟨n, earlier, rfl, was, same⟩ | launch | arrives
     · have sub := List.suffix_refl (n :: earlier)
-      have old := ih earlier.length (by omega)
+      have old := ih earlier.length (by rw [← size]; exact Nat.lt_succ_self _)
         (soFar_before so sub) (so.before _ sub) was name place plain rfl
       exact old.keep fun j _ => other_step h free so.execution ready was same j
     · obtain ⟨_, _, _, _, _, launched⟩ := launch

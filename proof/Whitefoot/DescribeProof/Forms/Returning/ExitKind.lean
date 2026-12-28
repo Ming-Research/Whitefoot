@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.SiteWays
 import Whitefoot.DescribeProof.Forms.Returning.Nine
 import Whitefoot.DescribeProof.Forms.Routes
 
@@ -58,7 +59,7 @@ private theorem late_next (accepts : R.Accepts src) (reads : R.Reads src)
   subst e
   obtain ⟨_, _, live⟩ := Formed.edge_live accepts reads (p := ⟨fn.name, pos, p, none⟩) rfl state (Formed.found_fn reads hf) edge rfl
   obtain ⟨i, into⟩ := Formed.live_into accepts reads hf _ live
-  refine Formed.listed_stated accepts reads (x := (SPt.of { fn := fn.name, pos, phase := q }, i)) ?_
+  refine Formed.table_stated accepts reads (SPt.of { fn := fn.name, pos, phase := q }, i) ?_
   rw [Formed.symbolic_table]
   exact List.mem_flatMap.2 ⟨fn, hf, into⟩
 

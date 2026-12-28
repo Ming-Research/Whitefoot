@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.ListArrival
 import Whitefoot.DescribeProof.Forms.Returning.Resuming
 import Whitefoot.DescribeProof.EntryCalls
 
@@ -54,6 +55,170 @@ theorem list_origin {σ : StateSetting} {prm : RowParams} {sp : SourceStateParam
             apply excluded (q := { pt with phase := 0 })
             split <;> exact lands
           · exact (excluded (RootTypes.stmtEdges_land (pt := pt) prm sp src m.stmt _ _ prod' e he live)).elim
+
+namespace ListStage
+
+variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
+  {fn : SourceFn} {edge : SymEdge σ} {s0 e : Tree} {es : List Tree} {i : Nat}
+
+/-- Packing can have many syntactically possible predecessors because
+every out-of-range index also decodes to phase 17. An actual edge must
+have found its item, so the completed count fixes its index. -/
+theorem completed_origin (live : edge ∈ Formed.liveEdges prm sp src fn)
+    (stands : stmtAt fn.body edge.dst.pos = some s0) (ret : s0.stmt.prod = "return_stmt")
+    (exprs : s0.stmt.kids.filter (·.prod == "expr") = es)
+    (item : es[i]? = some e) (phase : edge.dst.phase = afterListed es.length i) :
+    edge.src.pos = edge.dst.pos ∧ ∃ second,
+      listStage? prm src edge.src.fn s0.stmt edge.src.phase = some (es, i, second) ∧
+      edge ∈ listEdges prm sp src fn edge.src (actReads prm sp src fn edge.src)
+        (s0.stmt.tokens.length * 4 + 8) es i second := by
+  obtain ⟨mem, alive⟩ := live_edge live
+  obtain ⟨at_, named, _⟩ := edge_at _ _ _ fn mem
+  have later : edge.dst.phase = 17 ∨ 20 ≤ edge.dst.phase ∧ prodAt fn.body edge.dst.pos = some "return_stmt" := by
+    rw [phase]
+    unfold afterListed
+    split
+    · exact .inr ⟨by omega, by simp [prodAt, stands, ret]⟩
+    · exact .inl rfl
+  obtain ⟨t, xs, j, second, hs, stageAt, ⟨pos, target⟩, member⟩ := list_origin at_ alive later
+  rw [← pos, stands] at hs
+  obtain rfl := Option.some.inj hs
+  have eq := (EntryCalls.stage_facts stageAt).2.1.trans exprs
+  subst xs
+  have bound : j < es.length := by
+    by_contra bad
+    simp only [listEdges, List.getElem?_eq_none (Nat.le_of_not_gt bad)] at member
+    cases member
+  have same : i = j := by
+    rcases target with done | hold
+    · have counts := congrArg (count es.length) (phase.symm.trans done)
+      rw [finished_count (List.getElem?_eq_some_iff.mp item).1, finished_count bound] at counts
+      exact Nat.succ.inj counts
+    · unfold afterListed at phase
+      split at phase <;> omega
+  subst j
+  rw [← named] at stageAt
+  exact ⟨pos.symm, second, stageAt, member⟩
+
+/-- A holding edge has an odd destination, whereas a completed item
+resumes at packing or the next even phase. -/
+private theorem no_hold {pt : SourcePt} {fuel : Nat} {rd : ActReads σ}
+    (stands : stmtAt fn.body pt.pos = some s0) (item : es[i]? = some e)
+    (phase : edge.dst.phase = afterListed es.length i)
+    (member : edge ∈ listEdges prm sp src fn pt rd fuel es i false)
+    {move : PartMove} (moved : partMove? rd.names (.node "return_stmt" [e]) = some move) : False := by
+  simp only [listEdges, item, moved, Bool.false_eq_true, ↓reduceIte] at member
+  split at member
+  · simp only [mkEdge, Option.map_some, Formed.stays_here stands, Option.toList_some,
+      List.map_cons, List.map_nil, List.mem_singleton] at member
+    rw [member] at phase
+    change 20 + 2 * i + 1 = afterListed es.length i at phase
+    unfold afterListed at phase
+    split at phase <;> omega
+  · cases member
+
+theorem producing_phase (live : edge ∈ Formed.liveEdges prm sp src fn)
+    (stands : stmtAt fn.body edge.dst.pos = some s0) (ret : s0.stmt.prod = "return_stmt")
+    (exprs : s0.stmt.kids.filter (·.prod == "expr") = es)
+    (item : es[i]? = some e) (phase : edge.dst.phase = afterListed es.length i) :
+    edge.src.pos = edge.dst.pos ∧ edge.src.phase =
+      (if (partMove? (scopeAt fn edge.dst.pos) (.node "return_stmt" [e])).isSome then 20 + 2 * i + 1
+       else if i = 0 then 0 else 20 + 2 * i) := by
+  obtain ⟨pos, second, stageAt, member⟩ := completed_origin live stands ret exprs item phase
+  have source : stmtAt fn.body edge.src.pos = some s0 := by rw [pos, stands]
+  refine ⟨pos, ?_⟩
+  rw [← pos]
+  have shape := (stage (pt := edge.src) (s0 := s0) stageAt).2.2.2
+  cases moved : partMove? (scopeAt fn edge.src.pos) (.node "return_stmt" [e]) with
+  | some move =>
+    cases second
+    · exact (no_hold source item phase member moved).elim
+    · rcases shape with ⟨_, _, bad⟩ | late
+      · cases bad
+      · exact late
+  | none =>
+    simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+    rcases shape with ⟨zero, rfl, _⟩ | late
+    · exact zero
+    obtain ⟨skip, odd⟩ := live_stage_source live source ret (by omega)
+    cases second
+    · simp only [Bool.false_eq_true, ↓reduceIte] at late
+      split <;> omega
+    · simp only [↓reduceIte] at late
+      obtain ⟨a, found, moves⟩ := odd (by omega)
+      rw [exprs, show (edge.src.phase - 20) / 2 = i by omega, item] at found
+      cases found
+      rw [moved] at moves
+      cases moves
+
+/-- A declared call on the value row names a result, whether or not
+the row rewrites the operands. The continuation receives no passed
+points between the call and the result slot. -/
+private theorem supplies_result {pt : SourcePt} {fuel : Nat} {rd : ActReads σ} {second : Bool}
+    (stands : stmtAt fn.body pt.pos = some s0) (item : es[i]? = some e)
+    (phase : edge.dst.phase = afterListed es.length i)
+    (member : edge ∈ listEdges prm sp src fn pt rd fuel es i second)
+    (original : (declaredCall? prm sp src fn.name e).isSome = true)
+    (held : ∀ move, partMove? rd.names (.node "return_stmt" [e]) = some move →
+      (declaredCall? prm sp src fn.name ((rowExprs move.stmt).headD e)).isSome = true) :
+    SlotOrigin.Supplies (stageName pt "result") edge := by
+  have finish : ∀ move, partMove? rd.names (.node "return_stmt" [e]) = some move → second = true := by
+    intro move moves
+    cases second
+    · exact (no_hold stands item phase member moves).elim
+    · rfl
+  revert member
+  unfold listEdges
+  extract_lets nm value
+  intro member
+  have supplied : ∀ r t leaves, (declaredCall? prm sp src fn.name t).isSome = true →
+      edge ∈ value r t leaves → SlotOrigin.Supplies (stageName pt "result") edge := by
+    intro r t leaves declared mem
+    obtain ⟨dc, decl⟩ := Option.isSome_iff_exists.mp declared
+    simp only [value, decl] at mem
+    split at mem
+    · next made =>
+      simp only [mkEdge, Option.map_some, Formed.stays_here stands, Option.toList_some,
+        List.map_cons, List.map_nil, List.mem_singleton] at mem
+      subst edge
+      exact ⟨rfl, .inl ⟨_, rfl, (RootTypes.info_result made).1⟩⟩
+    · cases mem
+  cases moves : partMove? rd.names (.node "return_stmt" [e]) with
+  | none =>
+    simp only [item, moves] at member
+    exact supplied _ _ _ original member
+  | some move =>
+    simp only [item, moves, finish move moves, ↓reduceIte] at member
+    exact supplied _ _ _ (held move moves) member
+
+theorem call_origin {pt : SourcePt} {x : String}
+    (stands : stmtAt fn.body pt.pos = some s0) (ret : s0.stmt.prod = "return_stmt")
+    (exprs : s0.stmt.kids.filter (·.prod == "expr") = es)
+    (item : es[i]? = some e) (phase : pt.phase = afterListed es.length i)
+    (name : (listedValues prm sp src fn.name pt.pos (scopeAt fn pt.pos) es)[i]? = some x)
+    (original : (declaredCall? prm sp src fn.name e).isSome = true)
+    (held : ∀ move, partMove? (scopeAt fn pt.pos) (.node "return_stmt" [e]) = some move →
+      (declaredCall? prm sp src fn.name ((rowExprs move.stmt).headD e)).isSome = true) :
+    ∃ producer, ∀ ed ∈ Formed.liveEdges prm sp src fn, ed.dst = pt →
+      ed.src.pos = pt.pos ∧ ed.src.phase = producer ∧ SlotOrigin.Supplies x ed := by
+  refine ⟨if (partMove? (scopeAt fn pt.pos) (.node "return_stmt" [e])).isSome then 20 + 2 * i + 1
+    else if i = 0 then 0 else 20 + 2 * i, ?_⟩
+  intro ed live dst
+  subst pt
+  obtain ⟨pos, produced⟩ := producing_phase live stands ret exprs item phase
+  obtain ⟨_, second, _, member⟩ := completed_origin live stands ret exprs item phase
+  refine ⟨pos, produced, ?_⟩
+  have source : stmtAt fn.body ed.src.pos = some s0 := by rw [pos, stands]
+  have result : stageName ed.src "result" = x := by
+    rw [listed_name _ _ _ _ _ _ item] at name
+    unfold stageName
+    rw [produced, pos]
+    simpa only [original, ↓reduceIte] using Option.some.inj name
+  rw [← result]
+  rw [← pos] at held
+  exact supplies_result source item phase member original held
+
+end ListStage
 
 theorem Here.packing_return {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}

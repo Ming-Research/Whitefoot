@@ -125,6 +125,31 @@ private theorem lands_direct (prm : RowParams) (sp : SourceStateParams σ) (src 
           · intro edge mem live
             exact ordinary (stmtEdges_land prm sp src move.stmt _ _ prod' edge mem live)
 
+/-- The source of a live edge was itself entered. In particular a
+synthetic phase 20, or a second row without a move, cannot produce a
+result even if the decoder alone accepts its phase. -/
+theorem live_stage_source {edge : SymEdge σ} (live : edge ∈ liveEdges prm sp src fn)
+    (stands : stmtAt fn.body edge.src.pos = some s0) (ret : s0.stmt.prod = "return_stmt")
+    (late : 20 ≤ edge.src.phase) :
+    edge.src.phase ≠ 20 ∧ ((edge.src.phase - 20) % 2 = 1 → ∃ a,
+      (s0.stmt.kids.filter (·.prod == "expr"))[(edge.src.phase - 20) / 2]? = some a ∧
+      (partMove? (scopeAt fn edge.src.pos) (.node "return_stmt" [a])).isSome = true) := by
+  have seen : edge.src ∈ reachable (entryOf fn) (fnEdges prm sp src fn).2 :=
+    List.contains_iff_mem.1 (List.mem_filter.1 live).2
+  have source : DirectAt fn edge.src.pos edge.src.phase := by
+    rcases reachable_from _ _ _ edge.src seen with first | ⟨y, hy, mem⟩
+    · rw [List.mem_singleton] at first
+      rw [first, entry_phase]
+      exact small (by decide)
+    · obtain ⟨prev, he, eq⟩ := List.mem_map.1 mem
+      have dst : prev.dst = edge.src := (Prod.mk.inj eq).2
+      have prior : prev ∈ liveEdges prm sp src fn :=
+        List.mem_filter.2 ⟨he, List.contains_iff_mem.2 (by rw [(Prod.mk.inj eq).1]; exact hy)⟩
+      obtain ⟨at_, alive⟩ := live_edge prior
+      rw [← dst]
+      exact lands_direct _ _ _ prev (edge_at _ _ _ _ at_).1 alive
+  exact source s0 stands ret late
+
 variable {R : Reader} {program : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
   {st0 : State (R.setting program)} {inputs : SValuation → Prop}
