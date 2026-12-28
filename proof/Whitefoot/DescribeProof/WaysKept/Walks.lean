@@ -445,5 +445,93 @@ theorem target_moves {st : State σ} {v : SValuation} {s t : Store} {r : RefTarg
   exact target_moves_from (fun baseTy parent path q _ found above =>
     selected baseTy parent path q found above.along) (fun b above => owned b above.along) at_
 
+/-- Whether a target is what a reference holds asks one thing of the type and another of
+the store: a target of one type that is so in a second store with some type is so there
+with its own. -/
+theorem target_retyped {st : State σ} {v : SValuation} {s t : Store} {r : RefTarget} {h : Held} {ty ty' : σ.Ty}
+    (at_ : targetAt σ st v s r h ty = true) (now : targetAt σ st v t r h ty' = true) :
+    targetAt σ st v t r h ty = true := by
+  cases hp : v.place r.root with
+  | none => simp [targetAt, hp] at at_
+  | some p =>
+  cases hr : st.rootVer r.root with
+  | none => simp [targetAt, hp, hr] at at_
+  | some ver =>
+  cases hv : st.isVer ver with
+  | false => simp [targetAt, hp, hr, hv] at at_
+  | true =>
+  cases hty : st.tyOf ver with
+  | none => simp [targetAt, hp, hr, hv, hty] at at_
+  | some baseTy =>
+  cases hb : parentIn (evalAll σ v st) (st.projectionOf r.root) p with
+  | none => simp [targetAt, hp, hr, hv, hty, hb] at at_
+  | some parent =>
+  let known : Store → Option Place := fun S =>
+    if r.path.isEmpty then some p else selectedPlace σ S (contentIndex (evalAll σ v st)) baseTy parent r.path
+  let versioned : Place → Bool := fun q =>
+    ((st.rangeSource r.root "").versionPath (some p) (some parent) q).isSome
+  let runAt : Store → Place → List Place → σ.Ty → Bool := fun S b es ty =>
+    decide es.Nodup && (σ.element ty).isSome && (known S).any (r.capture.leadsTo · b) &&
+      ((r.path.isEmpty && (st.projectionOf r.root).isSome) || (ownedAt S b).isSome) &&
+      es.all fun q => b.covers q && versioned q
+  cases h with
+  | owned _ => simp [targetAt, hp, hr, hv, hty, hb] at at_
+  | range b es ks =>
+    have eq : ∀ S u, targetAt σ st v S r (.range b es ks) u = (r.capture.isRun && runAt S b.toPlace es u) := by
+      intro S u
+      simp [targetAt, hp, hr, hv, hty, hb, runAt, known, versioned]
+    rw [eq, Bool.and_eq_true] at at_ now ⊢
+    refine ⟨now.1, ?_⟩
+    obtain ⟨_, was⟩ := at_
+    obtain ⟨_, here⟩ := now
+    simp only [runAt, Bool.and_eq_true] at was here ⊢
+    exact ⟨⟨⟨⟨here.1.1.1.1, was.1.1.1.2⟩, here.1.1.2⟩, here.1.2⟩, here.2⟩
+  | ref q ks =>
+    by_cases plain : r.capture = .plain
+    · have eq : ∀ S u, targetAt σ st v S r (.ref q ks) u = ((pathTy σ baseTy r.path).any (σ.sameTy u) &&
+          selectedPlace σ S (contentIndex (evalAll σ v st)) baseTy parent r.path == some q) := by
+        intro S u
+        simp [targetAt, hp, hr, hv, hty, hb, plain]
+      rw [eq, Bool.and_eq_true] at at_ now ⊢
+      exact ⟨at_.1, now.2⟩
+    cases saved : r.capture.isSaved with
+    | true =>
+      have eq : ∀ S u, targetAt σ st v S r (.ref q ks) u =
+          (!r.capture.isRun && (known S).any (·.covers q) && versioned q) := by
+        intro S u
+        simp [targetAt, hp, hr, hv, hty, hb, plain, saved, known, versioned]
+      rw [eq] at now ⊢
+      exact now
+    | false =>
+      cases taken : r.capture with
+      | plain => exact absurd taken plain
+      | saved _ => rw [taken] at saved; cases saved
+      | element source below =>
+        cases hs : (st.tyOf source).bind σ.referent with
+        | none => simp [targetAt, hp, hr, hv, hty, hb, taken, hs, Capture.isSaved] at at_
+        | some sourceTy =>
+        cases hg : contentIn (evalAll σ v st) source with
+        | none => simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, Capture.isSaved] at at_
+        | some g =>
+        cases g with
+        | owned _ => simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, Capture.isSaved] at at_
+        | ref p' ks' =>
+          have eq : ∀ S u, targetAt σ st v S r (.ref q ks) u = ((pathTy σ sourceTy below).any (σ.sameTy u) &&
+              selectedPlace σ S (contentIndex (evalAll σ v st)) sourceTy (.ref p' ks') below == some q &&
+              ((known S).any (·.covers p') && versioned p')) := by
+            intro S u
+            simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, Capture.isSaved, known, versioned]
+          rw [eq, Bool.and_eq_true, Bool.and_eq_true] at at_ now ⊢
+          exact ⟨⟨at_.1.1, now.1.2⟩, now.2⟩
+        | range b es ks' =>
+          have eq : ∀ S u, targetAt σ st v S r (.ref q ks) u = ((pathTy σ sourceTy below).any (σ.sameTy u) &&
+              selectedPlace σ S (contentIndex (evalAll σ v st)) sourceTy (.range b es ks') below == some q &&
+              (runAt S b.toPlace es sourceTy && b.toPlace != q)) := by
+            intro S u
+            simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, Capture.isSaved, runAt, known, versioned]
+          rw [eq, Bool.and_eq_true, Bool.and_eq_true] at at_ now ⊢
+          exact ⟨⟨at_.1.1, now.1.2⟩, now.2⟩
+      | _ => simp [targetAt, hp, hr, hv, hty, hb, taken, Capture.isSaved] at at_
+
 end WaysKept
 end Kernel

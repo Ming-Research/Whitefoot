@@ -1975,6 +1975,7 @@ import Whitefoot.DescribeProof.WaysKept.HostWait
 import Whitefoot.DescribeProof.WaysKept.HostTargets
 import Whitefoot.DescribeProof.WaysKept.HostLayout
 import Whitefoot.DescribeProof.WaysKept.HostReferent
+import Whitefoot.DescribeProof.WaysKept.Kept
 import Whitefoot.DescribeProof.WaysKept.KeptFits
 import Whitefoot.DescribeProof.WaysKept.Occupancy
 import Whitefoot.DescribeProof.WaysKept.Operands

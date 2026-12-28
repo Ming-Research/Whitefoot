@@ -6,8 +6,7 @@ import Whitefoot.DescribeProof.WaysKept.Occupancy
 
 What a typed value holds where steps of its type lead has their type (`path_typed`),
 also after a call, since a reference that is still valid keeps the tags above what it
-refers to (`below_argument`). Each place of an argument that the call writes below is
-in the set the argument is followed in (`WritesPlace.member`).
+refers to (`below_argument`).
 -/
 
 namespace Kernel.WaysKept
@@ -67,26 +66,5 @@ theorem below_argument (laws : StateLaws σ)
   exact path_typed laws same (tagsAt_owned value) typed found
 
 open DescribeProof DescribeProof.Formed StateProof.Extend
-
-open DescribeProof.HeldReferences in
-/-- A nonempty row supplies the original argument type, even if
-the row writes only a part of the argument. -/
-theorem WritesPlace.member {st : State σ} {info : CallInfo σ} {v : SValuation} {a b : ArrivalAt σ}
-    {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
-    {A : Place → σ.Ty → Prop} {arg : Held} {t ty : σ.Ty} {d : Place}
-    (actual : WritesPlace σ st info v a.store arg t d)
-    (back : CallReturned σ st info v a b params result) (refers : σ.referent t = some ty)
-    (track : ∀ w ∈ callWrites σ info st.canon, ∀ tg ∈ (st.targetsOf st.nodes.length w.1).filter
-      (RefTarget.selected v (evalAll σ v st)), ∀ qs, rowPlaces σ st v a.store w.1 tg w.2 = some qs →
-      d ∈ qs → Tracked σ st v a.store A w.1 ∧ st.placesKnown w.1 = true)
-    (x : Place × σ.Ty) (hx : x ∈ arg.typedPlaces ty) : A x.1 x.2 := by
-  obtain ⟨ref, row, mem, content, typed, tg, chosen, qs, places, hd⟩ := actual
-  obtain ⟨tracked, known⟩ := track _ mem tg chosen qs places hd
-  obtain ⟨other, ps, one, _, found, each⟩ :=
-    DescribeProof.HeldReferences.written_argument back mem tracked content typed refers known
-  rw [one] at chosen
-  obtain rfl := List.mem_singleton.mp chosen
-  obtain rfl := Option.some.inj (places.symm.trans found)
-  exact each d hd x hx
 
 end Kernel.WaysKept

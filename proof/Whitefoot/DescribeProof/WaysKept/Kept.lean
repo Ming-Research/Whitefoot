@@ -1,0 +1,147 @@
+import Whitefoot.DescribeProof.ClauseReads.PassedReferences
+import Whitefoot.DescribeProof.HeldReferences.ReturnedValid
+import Whitefoot.DescribeProof.WaysKept.Enters
+import Whitefoot.DescribeProof.WaysKept.ReturnKept
+import Whitefoot.StateProof.Header.Binder
+
+/-!
+# The ways to what references select are kept (#2136)
+
+Each call that ended keeps what a caller's reference holds, given one set of places
+that leads the caller's references before the call (`returns_keep`). That set comes
+from the run up to the call, whose own calls ended before it (`return_points`,
+`run_points`), so no part of the proof takes `KeepsWays` itself. With the references an
+activation begins with (`enters`), both parts of `KeepsWays` follow (`keeps_ways`).
+-/
+
+namespace Kernel.WaysKept
+
+open DescribeProof DescribeProof.Formed StateProof.Extend
+open DescribeProof.HeldReferences (Alive ArgumentsHeld ReturnsKeep EntersLed)
+
+/-! ## A binding of the caller that holds a reference -/
+
+section Bindings
+
+variable {σ : StateSetting}
+
+/-- A root placed at the activation's binding of its own name stands for no
+parameter's referent: the references an activation is passed refer outside it. -/
+theorem binding_ordinary {st : State σ} {v : SValuation} {a : ArrivalAt σ} {A : Place → σ.Ty → Prop} {act : ActId}
+    (cover : CoversUnder σ st a v) (rooted : st.formalsRooted = true) (al : Alive σ st v a A)
+    (outside : EntryRecords.OutsideRefs a.entry act)
+    (binding : ∀ r, referentBinding r = none → a.place r = some (Place.binding act r)) {r ver : String}
+    (mem : (r, ver) ∈ st.roots) (at_ : a.place r = some (Place.binding act r)) : st.formal? r = none := by
+  cases formal : st.formal? r with
+  | none => rfl
+  | some d =>
+    obtain ⟨p, h, ty, there, _, passed, typed⟩ := DescribeProof.HeldReferences.formal_captured cover mem formal
+    obtain rfl := Option.some.inj (at_.symm.trans there)
+    have held := (StateProof.Writes.parameters_held cover rooted mem formal d.parameter List.mem_cons_self).2
+    rw [binding d.parameter (al.own r d formal).2, Option.bind_some, passed] at held
+    have out := FormalsApart.captured_outside outside (y := d.parameter) held typed
+    simp [outsideAct, Place.binding] at out
+
+/-- A version that holds a reference is of a reference type. -/
+theorem binding_refers {st : State σ} {v : SValuation} {a : ArrivalAt σ} (cover : CoversUnder σ st a v) (wf : WF st)
+    {r ver : String} {p : Place} {h : Held} (mem : (r, ver) ∈ st.roots) (formal : st.formal? r = none)
+    (at_ : a.place r = some p) (holds : a.store.get? p = some h) (refers : ∀ w, h ≠ .owned w) :
+    ∃ t ty, st.tyOf ver = some t ∧ σ.referent t = some ty := by
+  obtain ⟨n, _, node, _⟩ := isVer_iff.1 (wf.rootsVer (r, ver) mem)
+  have type : st.tyOf ver = some n.ty := tyOf_of_node? node
+  obtain ⟨q, place, agree⟩ := cover.2.2.2.1 (r, ver) mem
+  dsimp only at place agree
+  obtain rfl := Option.some.inj (at_.symm.trans place)
+  unfold RootAgreement at agree
+  rw [formal] at agree
+  have typed := (Bool.and_eq_true_iff.1 (agree.2.1 h n.ty holds type)).2
+  cases h with
+  | owned w => exact absurd rfl (refers w)
+  | ref | range =>
+    obtain ⟨ty, eq⟩ := Option.isSome_iff_exists.1 typed
+    exact ⟨n.ty, ty, type, eq⟩
+
+end Bindings
+
+/-! ## Every call, and the statement -/
+
+variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env} {start : EntryStart}
+  {received : start.Formed}
+
+/-- What `return_keeps` says of one return, of every call that ended. -/
+theorem returns_keep (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {m : Machine SourcePt} {ms : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: ms))
+    (direct : ∀ k l, (k :: l) <:+ ms → CallWrites.Direct (R.started src start received) env k) :
+    ReturnsKeep R src (m :: ms) := by
+  intro s act p q a a1 args a2 ended pre info post S into state inputs _ taken params result back v A hv cover al
+    written r ver held mem place holds before still content
+  have returned := (back v hv cover).1
+  have heads := return_heads h covered formed free ex ended into state taken hv cover returned mem place holds
+    before still
+  refine ⟨fun t ty known typed refers => ?_, fun x hx d over ne => heads.tags x hx d over ne⟩
+  obtain ⟨tg, one, settled⟩ := al.held r ver _ mem place before held t ty content typed refers known
+  obtain ⟨target, there⟩ := return_keeps h covered formed free ex direct ended into state taken hv cover returned
+    mem place holds before still al.aligned written settled
+  refine ⟨fun tg' listed chosen _ => ?_, there⟩
+  have among : tg' ∈ [tg] := by
+    rw [← one]
+    exact List.mem_filter.2 ⟨listed, chosen⟩
+  rw [List.mem_singleton.1 among]
+  exact target
+
+/-- **An activation begins with references that steps of types lead to, and each call
+keeps the ways to what the caller's references select.** The references a call writes
+through are among those its arguments' evaluation leaves (`ArgumentsHeld`). -/
+theorem keeps_ways (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (so : DescribedSoFar (R := R) src env start received m prior) (sources : ArgumentsHeld R src (m :: prior)) :
+    KeepsWays R src env start m prior := by
+  have know := FormalsApart.runsKnown covered formed h
+  have noTail := EntryRows.noTransfer_before h covered free so
+  have direct := ClauseReads.direct_before h covered free so
+  have entries : EntersLed R src (m :: prior) := fun _ _ _ _ _ into arrived begins =>
+    DescribeProof.WaysKept.enters h free so.execution noTail into arrived begins
+  have keep := returns_keep h covered formed free so.execution direct
+  have points := DescribeProof.HeldReferences.return_points (P := False) h covered formed free so.execution keep
+    sources (fun no => no.elim) (DescribeProof.HeldReferences.returning_validity h covered formed free so.execution)
+  refine ⟨entries, ?_⟩
+  intro s act p q a a1 a2 inputs args trace ended pre info post S into state taken params result back v hv cover
+    r ver held mem place holds before still content
+  have run := DescribeProof.HeldReferences.run_points h free noTail so.execution know entries (fun no => no.elim)
+    points s act
+  have here := DescribeProof.HeldReferences.traced_keeps run trace (List.suffix_refl _)
+  have returned := (back v hv cover).1
+  obtain ⟨A, al, written⟩ := DescribeProof.HeldReferences.call_written know h.accepts into state taken
+    (fun u hu cu => (here S state u hu cu).2.1) hv cover returned
+    (sources s act p q a a1 args a2 ended pre info post S into state inputs trace taken v hv cover)
+  obtain ⟨kept, _⟩ := keep s act p q a a1 args a2 ended pre info post S into state inputs trace taken params result
+    back v A hv cover al written r ver held mem place holds before still content
+  have heads := return_heads h covered formed free so.execution ended into state taken hv cover returned mem place
+    holds before still
+  refine ⟨fun known tg listed chosen ty at_ => ?_, fun known t ty typed refers => (kept t ty known typed refers).2,
+    fun x hx d over ne => head_eq (heads x d over (.inl ⟨hx, ne⟩))⟩
+  have wf := (call_continues know h.accepts into state).2.2.1
+  have call := (call_transfer know h.accepts into state).2.2
+  obtain ⟨T, u, state', hu, cu⟩ := know.covered p a inputs (traced_run trace)
+  have outside : EntryRecords.OutsideRefs a1.entry act := by
+    rw [(StateProof.acts_keepConstants taken hv).2.1]
+    exact (here T state' u hu cu).1
+  have formal := binding_ordinary cover (DescribeProof.HeldReferences.passed_known call).1 al outside
+    (fun _ own => DescribeProof.HeldReferences.call_binding h.reads ended into taken ⟨v, hv, cover⟩ own) mem place
+  obtain ⟨t, ty0, typed, refers⟩ := binding_refers cover (wellFormed_iff.1 wf) mem formal place holds (by
+    rintro o rfl
+    rw [StateProof.HeaderBinder.targetAt_owned] at at_
+    cases at_)
+  obtain ⟨tg0, one, settled⟩ := al.held r ver _ mem place before held t ty0 content typed refers known
+  have among : tg ∈ [tg0] := by
+    rw [← one]
+    exact List.mem_filter.2 ⟨listed, chosen⟩
+  have same := List.mem_singleton.1 among
+  exact target_retyped at_ ((kept t ty0 known typed refers).1 tg listed chosen (by rw [same]; exact settled.at_))
+
+end Kernel.WaysKept
