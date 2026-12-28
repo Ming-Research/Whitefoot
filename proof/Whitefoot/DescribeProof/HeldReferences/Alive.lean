@@ -203,7 +203,7 @@ theorem word_before {s t : Store} {A : Place → σ.Ty → Prop} {p : Place} {x 
     have := word x.1 x.2 still
     rw [covers_self] at this
     cases this
-  · exact one.1
+  · exact one.beside
 
 theorem settled_put (laws : StateLaws σ) {st : State σ} {v : SValuation} {s t : Store} {A : Place → σ.Ty → Prop}
     (al : Aligned σ s A) {p : Place} {tp : σ.Ty} (led : Reached σ s A p tp) {y : Option Held}
@@ -323,7 +323,7 @@ theorem settled_more {st : State σ} {v : SValuation} {s : Store} {A B : Place �
   have placed : ∀ x, Placed σ s A x → Placed σ s B x := by
     rintro x (one | word)
     · exact .inl (sub _ _ one)
-    · exact .inr ⟨fun y ty at_ => word.1 y ty (up y ty at_), word.2⟩
+    · exact .inr (word.map fun _ _ one y ty at_ => one y ty (up y ty at_))
   exact ⟨was.at_, fun x mem => placed x (was.places x mem),
     fun x mem word => was.word x mem fun y ty at_ => word y ty (down y ty at_),
     fun ne p ver baseTy parent hp hr hty hb y hy over => placed y (was.base ne p ver baseTy parent hp hr hty hb y hy over),
@@ -498,7 +498,7 @@ theorem write_led {st : State σ} (wf : st.WellFormed = true) {a : ArrivalAt σ}
       y mem
     rcases spot with one | one
     · exact ⟨el, y.1, y.2, one, led⟩
-    · exact absurd (word one.1) writes
+    · exact absurd (word one.beside) writes
 
 end HeldReferences
 end DescribeProof

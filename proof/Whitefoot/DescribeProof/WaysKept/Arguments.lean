@@ -21,22 +21,36 @@ variable {σ : StateSetting} {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {o
   {rt : Root → Option Ty} {T : Root → Option σ.Ty} {b : Body Ty} {x : String} {t : Ty}
 
 omit [DecidableEq Ty] in
-/-- The type of a descriptor word has no parts. -/
-theorem word_stepless (within : StepsWithin σ tc placeTy) (one : ∀ t u s, ownType t = some s → placeTy u = some s → t = u)
-    (word : ∃ u, placeTy u = some tc.word) (prim : tc.primitive tc.word = true) {ty : σ.Ty}
-    (known : ownType ty = some tc.word) : Stepless σ ty := by
+/-- The values of a descriptor word's type are the unsigned 64-bit integers. -/
+theorem word_values (law : LawfulCells tc) (v : Owned) : fitsTy tc tc.word v = v.isInt 64 false := by
+  have prim := law.word_primitive
+  have plain : tc.handle tc.word = false := law.primitive_not_handle _ prim
+  cases v with
+  | int | float | unit =>
+    rw [← law.word_scalar]
+    simp [fitsTy, fitsF, prim]
+  | agg => simp [fitsTy, fitsF, prim, Owned.isInt]
+  | keyed => simp [fitsTy, fitsF, Owned.isInt]
+  | handle => simp [fitsTy, fitsF, plain, Owned.isInt]
+
+omit [DecidableEq Ty] in
+/-- The setting's type of a descriptor word is a word's type. -/
+theorem word_type (within : StepsWithin σ tc placeTy) (one : ∀ t u s, ownType t = some s → placeTy u = some s → t = u)
+    (word : ∃ u, placeTy u = some tc.word) (law : LawfulCells tc)
+    (typed : ∀ ty s, ownType ty = some s → ∀ v, σ.typed v ty = fitsTy tc s v) {ty : σ.Ty}
+    (known : ownType ty = some tc.word) : WordType σ ty := by
+  refine ⟨fun tag p el step => ?_, fun v => (typed ty _ known v).trans (word_values law v)⟩
   obtain ⟨u, is⟩ := word
   obtain rfl := one ty u _ known is
-  intro tag p el step
   obtain ⟨_, _, open_, _⟩ := within ty _ tag p el is step
-  simp [prim] at open_
+  simp [law.word_primitive] at open_
 
 /-- The place of a single reference that a call may pass. -/
-theorem argument_led (cover : StepsCover σ tc placeTy) (stepless : ∀ ty, ownType ty = some tc.word → Stepless σ ty)
+theorem argument_led (cover : StepsCover σ tc placeTy) (words : ∀ ty, ownType ty = some tc.word → WordType σ ty)
     (one : ∀ t u s, ownType t = some s → placeTy u = some s → t = u) (roots : RootsMatch placeTy rt T) {q : Place} {ty : σ.Ty}
     (known : ownType ty = some t) (there : (ownedAt st q).isSome = true)
     (placed : argPlaced tc st rt b x t (.one q) = true) :
-    PlaceLed σ T st q ty ∨ (b.writesParam x = false ∧ PlaceWord σ T st q ∧ Stepless σ ty) := by
+    PlaceLed σ T st q ty ∨ (b.writesParam x = false ∧ PlaceWord σ T st q ∧ WordType σ ty) := by
   have typed : RowEdit.addressTy tc st rt q = some t → PlaceLed σ T st q ty := fun at_ => by
     obtain ⟨el, is, led⟩ := addressTy_led cover roots at_
     rw [one ty el t known is]
@@ -46,7 +60,7 @@ theorem argument_led (cover : StepsCover σ tc placeTy) (stepless : ∀ ty, ownT
   · obtain ⟨unwritten, word⟩ := Bool.and_eq_true_iff.1 word
     rcases selectionPlaced_one.1 word with part | ⟨is, word⟩
     · exact .inl (typed part)
-    · exact .inr ⟨by simpa using unwritten, wordPos_word cover roots there word, stepless ty (by rw [known, is])⟩
+    · exact .inr ⟨by simpa using unwritten, wordPos_word cover roots there word, words ty (by rw [known, is])⟩
 
 /-- A run cannot be a descriptor word, even for a read-only parameter. -/
 theorem run_typed {base : RunBase} {es : List Place}

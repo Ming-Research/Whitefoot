@@ -385,10 +385,12 @@ theorem placed_led {s : Store} {A : Place → σ.Ty → Prop} {y : Place × σ.T
     have := no q el (reached_mem there)
     rw [covers_self] at this
     cases this
-  · have over := ledFrom_covers way
-    obtain ⟨_, _, way⟩ := way
-    obtain rfl : y.2 = el := (leads_first way).elim (·.2) fun ⟨_, _, _, _, step, _⟩ => absurd step (word.2 _ _ _)
-    exact ⟨.inr ⟨fun x tx there => wordlike_below word.1 over x tx (reached_again there), word.2⟩, fun _ => word.1⟩
+  · obtain ⟨p, rfl, way⟩ := way
+    obtain ⟨rfl, rfl⟩ : p = [] ∧ y.2 = el :=
+      (leads_first way).elim id fun ⟨_, _, _, _, step, _⟩ => absurd step (word.type.whole _ _ _)
+    have same : y.1.below [] = y.1 := by simp [Place.below]
+    rw [same]
+    exact ⟨.inr (word.map fun z _ one x tx there => one x tx (reached_again there)), fun _ => word.beside⟩
 
 theorem placed_same {s : Store} {A : Place → σ.Ty → Prop} {y : Place × σ.Ty} (at_ : Placed σ s A y) :
     Placed σ s (Reached σ s A) y := (placed_led at_ (ledFrom_self s y.1 y.2)).1

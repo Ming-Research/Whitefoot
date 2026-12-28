@@ -63,17 +63,19 @@ structure WindowSteps (σ : StateSetting) (tc : TypeCells Ty) (placeTy : σ.Ty �
   single : ∀ t u a z k, placeTy t = some u → σ.slot t a z = some k → tc.segmented u = false
   plain : ∀ t u, placeTy t = some u → (σ.element t).isSome = true → tc.keyed u = false
 
-/-- A word a reference may name lies inside its value and apart from every
-part a step of the value's type leads to: a measure, or another descriptor word. -/
+/-- A word a reference may name, a measure or another descriptor word, is one of the
+first three parts of its value, or in a table of words that is a part. No step of the
+value's type leads to that part, or into it. -/
 def WordsApart (σ : StateSetting) : Prop :=
   ∀ (ty : σ.Ty) (a : Owned) (z : Path), ((∃ m, σ.measurePath ty a m = some z) ∨ σ.word ty z = true) →
-    z ≠ [] ∧ ∀ tag p el, TypeStep σ tag ty p el → pathsApart p z = true
+    ∃ i rest, z = i :: rest ∧ (rest = [] → i < Layout.slots) ∧ rest.length ≤ 1 ∧
+      ∀ tag p el, TypeStep σ tag ty p el → pathsApart p [i] = true
 
 /-- The setting has a type for each type chapter 7 gives a root of a store
 (`stackRootTy`), and its steps are the cells' (`steps`, `within`).
 
 - `windows`: the physical descriptor words and slots of a stored window.
-- `apart`: no step of a type reaches one of its words or passes through one.
+- `apart`: no step of a type reaches one of its words, or the table one is in.
 - `word`: a descriptor word's type, to which no more than a word belongs.
 - `one`: the type that steps lead to is the one a parameter's reference names,
   where chapter 7 has one type for the two.

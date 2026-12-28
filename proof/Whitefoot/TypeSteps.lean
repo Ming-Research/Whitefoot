@@ -32,8 +32,11 @@ inductive TypeLeads (σ : StateSetting) : (Path → Option Nat) → σ.Ty → Pa
   | cons {tags : Path → Option Nat} {ty : σ.Ty} (t q : Path) (mid el : σ.Ty) : TypeStep σ (tags []) ty t mid →
       TypeLeads σ (fun r => tags (t ++ r)) mid q el → TypeLeads σ tags ty (t ++ q) el
 
-/-- A type whose values have no parts that steps lead to, as that of a word. -/
-def Stepless (σ : StateSetting) (ty : σ.Ty) : Prop := ∀ tag p el, ¬ TypeStep σ tag ty p el
+/-- The type of a descriptor word: its values are the unsigned 64-bit integers, and
+steps lead to no part of one. -/
+structure WordType (σ : StateSetting) (ty : σ.Ty) : Prop where
+  whole : ∀ tag p el, ¬ TypeStep σ tag ty p el
+  typed : ∀ v, σ.typed v ty = v.isInt 64 false
 
 /-- The tag of the value at each path of a value. -/
 def tagsIn (a : Owned) : Path → Option Nat := fun p => (a.at? p).bind Owned.tag?

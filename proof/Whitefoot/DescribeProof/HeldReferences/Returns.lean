@@ -272,7 +272,7 @@ theorem written_argument {S : State σ} {info : CallInfo σ} {v : SValuation}
   rcases settled.places x hx with spot | word
   · exact spot
   have written := (each d hd).1
-  rw [readOnly_attributes (settled.word x hx word.1)] at written
+  rw [readOnly_attributes (settled.word x hx word.beside)] at written
   cases written
 
 variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}

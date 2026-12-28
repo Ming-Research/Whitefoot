@@ -311,8 +311,8 @@ theorem settled_container {σ : StateSetting} {st : State σ} {v : SValuation}
     rcases leads_first leads with ⟨_, same⟩ | ⟨_, _, _, _, step, _⟩
     · subst same
       obtain ⟨e, slot⟩ := Option.isSome_iff_exists.mp element
-      exact word.2 none _ _ (.slot 0 e slot)
-    · exact word.2 _ _ _ step
+      exact word.type.whole none _ _ (.slot 0 e slot)
+    · exact word.type.whole _ _ _ step
 
 /-- A proper part reached by a write rules out a descriptor word
 at the start of the walk. Both paths then belong to one aligned set. -/
@@ -339,7 +339,7 @@ theorem settled_below {σ : StateSetting} (laws : StateLaws σ) {st : State σ} 
   · rw [← tagsAt_owned here] at leads
     exact ledFrom_split laws (show LedFrom σ s base el (base.below u) t from ⟨u, rfl, leads⟩)
       (aligned_leads laws aligned atBase written covers) over
-  · exact absurd covers (Bool.eq_false_iff.mp (word.1 d td written))
+  · exact absurd covers (Bool.eq_false_iff.mp (word.beside d td written))
 
 theorem host_settled_target (h : DescribePremises w permits src env start received)
     (know : FormalsApart.RunsKnown R src)

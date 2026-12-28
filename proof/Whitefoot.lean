@@ -1925,6 +1925,7 @@ import Whitefoot.DescribeProof.WaysKept.WindowEnds
 import Whitefoot.DescribeProof.WaysKept.WindowLayout
 import Whitefoot.DescribeProof.WaysKept.WindowStart
 import Whitefoot.DescribeProof.WaysKept.Words
+import Whitefoot.DescribeProof.WaysKept.WordReturned
 import Whitefoot.DescribeProof.WaysKept.Written
 import Whitefoot.ChapterSettingProof.OwnSteps
 import Whitefoot.WholeCaseSettings

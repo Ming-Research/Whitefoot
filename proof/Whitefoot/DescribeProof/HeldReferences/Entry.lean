@@ -32,21 +32,44 @@ theorem aligned_led (laws : StateLaws σ) (T : Root → Option σ.Ty) (s : Store
   refine ledFrom_split (u := ⟨u.root, []⟩) (tu := t) laws ⟨u.path, rfl, way⟩ ⟨x.path, ?_, way'⟩ over
   exact congrArg (fun r => Place.mk r x.path) root
 
+/-- A word named from the types of the roots lies beside what steps lead to, as does
+the table it is in. -/
 theorem word_above_none (laws : StateLaws σ) (beside : WordsApart σ) {s : Store} {T : Root → Option σ.Ty}
     {A : Place → σ.Ty → Prop} (led : ∀ x t, A x t → PlaceLed σ T s x t)
-    {p : Place} (word : PlaceWord σ T s p) : Wordlike σ s A p := by
+    {p : Place} {el : σ.Ty} (word : PlaceWord σ T s p) (type : WordType σ el) : WordBeside σ s A (p, el) := by
   obtain ⟨d, ty, w, z, base, _, named, rfl⟩ := word
-  obtain ⟨ne, apart⟩ := beside ty w z named
-  rintro y ty' ⟨x, tx, inA, way⟩
-  refine Bool.eq_false_iff.2 fun over => ?_
-  have above : d.covers (d.below z) = true := covers_iff.2 ⟨rfl, List.prefix_append d.path z⟩
-  have down := aligned_leads (A := PlaceLed σ T s) laws (aligned_led laws T s) base
-    (show Reached σ s (PlaceLed σ T s) y ty' from ⟨x, tx, led x tx inA, way⟩) (covers_through above over)
-  obtain ⟨q, rfl, steps⟩ := down
-  have pre : z <+: q := (List.prefix_append_right_inj d.path).1 (covers_iff.1 over).2
-  rcases leads_first steps with ⟨rfl, _⟩ | ⟨t, rest, el, rfl, step, _⟩
-  · exact ne (List.prefix_nil.1 pre)
-  · exact (pathsApart_iff.1 (apart_below rest (apart _ t el step))).2 pre
+  obtain ⟨i, rest, rfl, low, short, apart⟩ := beside ty w z named
+  have first : Wordlike σ s A (d.below [i]) := by
+    rintro y ty' ⟨x, tx, inA, way⟩
+    refine Bool.eq_false_iff.2 fun over => ?_
+    have above : d.covers (d.below [i]) = true := covers_iff.2 ⟨rfl, List.prefix_append d.path _⟩
+    have down := aligned_leads (A := PlaceLed σ T s) laws (aligned_led laws T s) base
+      (show Reached σ s (PlaceLed σ T s) y ty' from ⟨x, tx, led x tx inA, way⟩) (covers_through above over)
+    obtain ⟨q, rfl, steps⟩ := down
+    have pre : [i] <+: q := (List.prefix_append_right_inj d.path).1 (covers_iff.1 over).2
+    rcases leads_first steps with ⟨rfl, _⟩ | ⟨t, more, el, rfl, step, _⟩
+    · exact absurd (List.prefix_nil.1 pre) (List.cons_ne_nil _ _)
+    · exact (pathsApart_iff.1 (apart_below more (apart _ t el step))).2 pre
+  refine ⟨wordlike_below first (covers_iff.2 ⟨rfl, (List.prefix_append_right_inj d.path).2 ⟨rest, rfl⟩⟩), ?_, type⟩
+  intro u n eq le
+  have paths : d.path ++ i :: rest = u.path ++ [n] := congrArg Place.path eq
+  have roots : d.root = u.root := congrArg Place.root eq
+  cases rest with
+  | nil =>
+    have same := (List.append_inj' paths rfl).2
+    simp only [List.cons.injEq, and_true] at same
+    rw [← same] at le
+    exact absurd (low rfl) (Nat.not_lt.2 le)
+  | cons m more =>
+    obtain rfl : more = [] := List.length_eq_zero_iff.1 (by simpa using short)
+    have split : (d.path ++ [i]) ++ [m] = u.path ++ [n] := by rw [← paths]; simp
+    have same := (List.append_inj' split rfl).1
+    have top : u = d.below [i] := by
+      cases u
+      simp only [Place.below] at same roots ⊢
+      rw [roots, same]
+    rw [top]
+    exact first
 
 variable {sig : EntrySig σ} {a : ArrivalAt σ} {v : SValuation}
 
@@ -121,11 +144,11 @@ theorem entry_placed (laws : StateLaws σ) (beside : WordsApart σ) (ha : EntryA
     {x : String} {tx ty : σ.Ty} {p : Place} {h : Held} (hp : (x, tx, true) ∈ sig.params)
     (at_ : a.place x = some p) (held : a.store.get? p = some h) (ref : σ.referent tx = some ty)
     (given : ∀ u ∈ h.typedPlaces ty, PlaceLed σ T a.store u.1 u.2 ∨
-      (∀ row, (x, row) ∉ σ.rowWrites sig.fn) ∧ PlaceWord σ T a.store u.1 ∧ Stepless σ u.2) :
+      (∀ row, (x, row) ∉ σ.rowWrites sig.fn) ∧ PlaceWord σ T a.store u.1 ∧ WordType σ u.2) :
     ∀ u ∈ h.typedPlaces ty, Placed σ a.store (EntryPlaces σ sig a v T) u ∧
       (Wordlike σ a.store (EntryPlaces σ sig a v T) u.1 → (formalReads σ sig x).writes = []) := by
   intro u mem
-  rcases given u mem with led | ⟨readOnly, word, none_⟩
+  rcases given u mem with led | ⟨readOnly, word, type⟩
   · have node : (⟨entryVerName x, .ver (.value ("&" ++ x)), tx⟩ : SNode σ) ∈ (entryRoots σ sig).nodes :=
       entryRoots_node_of ha.1 hp (by simp [paramNodes, ref])
     have content : contentIn (evalAll σ v (entryRoots σ sig)) ("&" ++ x) = some h :=
@@ -134,7 +157,7 @@ theorem entry_placed (laws : StateLaws σ) (beside : WordsApart σ) (ha : EntryA
       ⟨cover_mem.2 ⟨_, _, entryRoots_root_mem_ref ha.1 hp,
         .inr ⟨_, h, (entry_formal ha.1 hp).2, content, places_held mem⟩⟩, led⟩
     exact ⟨.inl here, fun isWord => absurd isWord (not_wordlike here)⟩
-  · refine ⟨.inr ⟨word_above_none laws beside (fun _ _ h => h.2) word, none_⟩, fun _ => ?_⟩
+  · refine ⟨.inr (word_above_none laws beside (fun _ _ h => h.2) word type), fun _ => ?_⟩
     change ((σ.rowWrites sig.fn).filterMap fun (y, p) => if y == x then some p else none) = []
     refine List.filterMap_eq_nil_iff.2 ?_
     rintro ⟨y, row⟩ belongs
@@ -148,7 +171,7 @@ theorem entry_tracked (laws : StateLaws σ) (beside : WordsApart σ) (ha : Entry
     {T : Root → Option σ.Ty} {x : String} {tx : σ.Ty} (hp : (x, tx, true) ∈ sig.params)
     (given : ∀ p h ty, a.place x = some p → a.store.get? p = some h → σ.referent tx = some ty →
       ∀ u ∈ h.typedPlaces ty, PlaceLed σ T a.store u.1 u.2 ∨
-        (∀ row, (x, row) ∉ σ.rowWrites sig.fn) ∧ PlaceWord σ T a.store u.1 ∧ Stepless σ u.2) :
+        (∀ row, (x, row) ∉ σ.rowWrites sig.fn) ∧ PlaceWord σ T a.store u.1 ∧ WordType σ u.2) :
     Tracked σ (entryRoots σ sig) v a.store (EntryPlaces σ sig a v T) (entryVerName x) := by
   intro h t ty content typed refers _
   obtain ⟨p, g, at_, held, _, _, isRef⟩ := ha.2.2.2.1 x tx true hp

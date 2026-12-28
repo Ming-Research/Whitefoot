@@ -200,7 +200,7 @@ theorem tracked_shared {st : State σ} {v : SValuation} {a : ArrivalAt σ} (cove
     (inside : ∀ x tx, A x tx → ∃ y ∈ coverPlaces σ st v a, y.covers x = true) {x : String}
     (was : Tracked σ st v s A x) : Tracked σ st v t A x := by
   have placed : ∀ y, Placed σ s A y → Placed σ t A y := fun y one =>
-    one.imp id (And.imp_left (wordlike_shared same inside))
+    one.imp id (WordBeside.map fun _ _ => wordlike_shared same inside)
   intro h t' ty content typed ref known
   obtain ⟨tg, one, settled⟩ := was h t' ty content typed ref known
   exact ⟨tg, one, target_shared cover same settled.at_, fun x m => placed x (settled.places x m),
@@ -235,7 +235,7 @@ theorem alive_settled {st : State σ} {v : SValuation} {a b : ArrivalAt σ} (cov
     rw [capture] at captured
     have was := valid d.parameter _ p (mem_of_lookup _ entered) (al.own r d formal).2 at_ still
     obtain ⟨one, word⟩ := al.passed r ver d p h ty mem formal entered at_ was captured typed x hx
-    exact ⟨one.imp id (And.imp_left (wordlike_shared same al.inside)), fun w => word (wordlike_shared same.symm al.inside w)⟩
+    exact ⟨one.imp id (WordBeside.map fun _ _ => wordlike_shared same al.inside), fun w => word (wordlike_shared same.symm al.inside w)⟩
   · rw [place] at at_
     cases referent : referentBinding r with
     | some x =>

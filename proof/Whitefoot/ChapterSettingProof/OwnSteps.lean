@@ -489,17 +489,29 @@ private theorem word_no_fields {t : Ty} {z : Path} (word : wordPath I.cells t z 
   · rw [empty] at elem
     cases elem
 
-private theorem word_slot {t : Ty} {z : Path} (word : wordPath I.cells t z = true)
-    (stored : (MT.owned t).isRun = false) (k : Nat) :
-    pathsApart (I.chapterSetting.toRelSetting.slotPath (.owned t) k) z = true := by
-  rw [slotPath_stored stored]
-  obtain ⟨_, ⟨i, rfl, ⟨_, lt⟩ | ⟨_, _, _, _, lt⟩⟩ | ⟨_, _, rfl, _⟩⟩ := wordPath_shape word
-  · exact pathsApart_ne (Nat.ne_of_gt lt) _ _
-  · exact pathsApart_ne (Nat.ne_of_gt (Nat.lt_of_lt_of_le lt (by decide))) _ _
-  · exact pathsApart_ne (by decide) _ _
+private theorem word_slot {t : Ty} {z : Path} (word : wordPath I.cells t z = true) :
+    ∃ i rest, z = i :: rest ∧ (rest = [] → i < Layout.slots) ∧ rest.length ≤ 1 ∧
+      ((MT.owned t).isRun = false → ∀ k, pathsApart (I.chapterSetting.toRelSetting.slotPath (.owned t) k) [i] = true) := by
+  obtain ⟨_, ⟨i, rfl, ⟨_, lt⟩ | ⟨_, _, _, _, lt⟩⟩ | ⟨n, _, rfl, _⟩⟩ := wordPath_shape word
+  · refine ⟨i, [], rfl, fun _ => lt, by simp, fun stored k => ?_⟩
+    rw [slotPath_stored stored]
+    exact pathsApart_ne (Nat.ne_of_gt lt) _ _
+  · have low : i < Layout.slots := Nat.lt_of_lt_of_le lt (by decide)
+    refine ⟨i, [], rfl, fun _ => low, by simp, fun stored k => ?_⟩
+    rw [slotPath_stored stored]
+    exact pathsApart_ne (Nat.ne_of_gt low) _ _
+  · refine ⟨Layout.lengths, [n], rfl, fun none_ => absurd none_ (List.cons_ne_nil _ _), by simp, fun stored k => ?_⟩
+    rw [slotPath_stored stored]
+    exact pathsApart_ne (by decide) _ _
 
-/-- A private run has no descriptor. In stored values a descriptor
-or measure is disjoint from every field, payload, slot and map entry. -/
+private theorem measure_low {ty : MT} {m : String} {i : Nat} (h : I.measurePath ty m = some [i]) : i < Layout.slots := by
+  obtain ⟨c, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨j, hj, h⟩ := Option.map_eq_some_iff.1 h
+  obtain rfl : j = i := by simpa using h
+  cases c <;> cases hj <;> decide
+
+/-- A private run has no descriptor. In a stored value a descriptor or measure, and
+the table it is in, is disjoint from every field, payload, slot and map entry. -/
 theorem words_apart (I : ChapterInput) : WordsApart I.chapterSetting := by
   intro ty a z word
   rcases word with ⟨m, measure⟩ | word
@@ -509,7 +521,7 @@ theorem words_apart (I : ChapterInput) : WordsApart I.chapterSetting := by
       intro k
       have mem : [i] ∈ I.lookupPaths ty (.measure m) := List.mem_append_left _ (Option.mem_toList.2 path)
       exact List.all_eq_true.1 (slot_apart (I := I) (ty := ty) (q := .measure m) k) _ mem
-    refine ⟨by simp, fun tag p el step => ?_⟩
+    refine ⟨i, [], rfl, fun _ => measure_low path, by simp, fun tag p el step => ?_⟩
     cases step with
     | slot k _ _ | entry k _ _ => exact slots k
     | field f j _ field =>
@@ -530,9 +542,10 @@ theorem words_apart (I : ChapterInput) : WordsApart I.chapterSetting := by
       change (!(MT.owned t).isRun && wordPath I.cells t z) = true at word
       obtain ⟨stored, path⟩ := Bool.and_eq_true_iff.mp word
       simp only [Bool.not_eq_true'] at stored
-      refine ⟨wordPath_ne path, fun tag p el step => ?_⟩
+      obtain ⟨i, rest, eq, low, short, apart⟩ := word_slot (I := I) path
+      refine ⟨i, rest, eq, low, short, fun tag p el step => ?_⟩
       cases step with
-      | slot k _ _ | entry k _ _ => exact word_slot path stored k
+      | slot k _ _ | entry k _ _ => exact apart stored k
       | field f i _ field =>
         obtain ⟨parts, _, _, found⟩ := field_spec (I := I) (t := t) (f := f) (i := i) (m := el) field
         simp [(word_no_fields path parts).1] at found

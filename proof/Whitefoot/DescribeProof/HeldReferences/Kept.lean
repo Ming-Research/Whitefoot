@@ -193,17 +193,43 @@ theorem selected_run {s : Store} {idx : String → Option Int} {b : RunBase} {es
   · rintro ⟨i, rest, z, el, e, rfl, hz, h0, hel, hq, h⟩
     simpa [selectedPlace, hz, h0, hel, guard, derefStep, hq] using h
 
-/-- Whether a place, read at a type, is one of a set, or a word no steps lead to. A word's
-type has no parts, so no path goes on from it. -/
+/-- A descriptor word, read at a word's type, that no steps lead to from a set of places.
+
+- `beside`: no steps lead to the word, so its type has no part they lead to.
+- `table`: a word past a storage's first three is in a table of the storage, beside
+  whatever steps lead to as well. A key set keeps its keys at such parts, but steps
+  lead to the key set. -/
+structure WordBeside (σ : StateSetting) (s : Store) (A : Place → σ.Ty → Prop) (x : Place × σ.Ty) : Prop where
+  beside : Wordlike σ s A x.1
+  table : ∀ u n, x.1 = u.below [n] → Layout.slots ≤ n → Wordlike σ s A u
+  type : WordType σ x.2
+
+/-- What keeps each place above a word beside a set keeps the word. -/
+theorem WordBeside.map {s t : Store} {A B : Place → σ.Ty → Prop} {x : Place × σ.Ty}
+    (keep : ∀ y : Place, y.covers x.1 = true → Wordlike σ s A y → Wordlike σ t B y) (word : WordBeside σ s A x) :
+    WordBeside σ t B x :=
+  ⟨keep _ (covers_self _) word.beside, fun u n eq le =>
+    keep u (by rw [eq]; exact covers_iff.2 ⟨rfl, List.prefix_append _ _⟩) (word.table u n eq le), word.type⟩
+
+/-- Whether a place, read at a type, is one of a set, or a word no steps lead to. -/
 def Placed (σ : StateSetting) (s : Store) (A : Place → σ.Ty → Prop) (x : Place × σ.Ty) : Prop :=
-  A x.1 x.2 ∨ (Wordlike σ s A x.1 ∧ Stepless σ x.2)
+  A x.1 x.2 ∨ WordBeside σ s A x
 
 theorem placed_put {s t : Store} {A : Place → σ.Ty → Prop} {p : Place} {tp : σ.Ty} (led : Reached σ s A p tp)
     {h : Option Held} (put : s.put p h = some t) {x : Place × σ.Ty} (at_ : Placed σ s A x)
     (off : p.covers x.1 = true → p = x.1) : Placed σ t (Spared p A) x := by
   rcases at_ with one | word
   · exact .inl ⟨one, off⟩
-  · exact .inr ⟨wordlike_put led put word.1 off, word.2⟩
+  · refine .inr (word.map fun y over one => wordlike_put led put one fun up => ?_)
+    have eq := off (covers_through up over)
+    rw [← eq] at over
+    obtain ⟨root, p1⟩ := covers_iff.1 up
+    have p2 := (covers_iff.1 over).2
+    have same := p1.eq_of_length (Nat.le_antisymm p1.length_le p2.length_le)
+    cases p
+    cases y
+    simp only at root same
+    rw [root, same]
 
 /-- What a path selects from a word no steps lead to stays where it is. -/
 theorem word_kept {s t : Store} {A : Place → σ.Ty → Prop} {y : Place} {ty : σ.Ty} (word : Wordlike σ s A y)
@@ -231,7 +257,7 @@ theorem placed_kept (laws : StateLaws σ) {s t : Store} {A : Place → σ.Ty →
     (held : h = none → p.covers q = false) : selectedPlace σ t idx y.2 (.ref y.1 ks) path = some q := by
   rcases at_ with one | word
   · exact place_kept laws al one led put sel off held
-  · exact word_kept word.1 led put sel off
+  · exact word_kept word.beside led put sel off
 
 /-- `place_kept` for a path from what a reference holds: where each place the reference
 selects that lies above the path's end is one of the set or a word. -/
