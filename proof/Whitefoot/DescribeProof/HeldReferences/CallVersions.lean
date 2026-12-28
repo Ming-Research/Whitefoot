@@ -61,6 +61,7 @@ theorem call_versions {info : CallInfo σ} (formed : info.formedIn S = true) :
     refine foldl_inv (CallVersions info.site S) _ ?_ s h
     rintro t ⟨tg, j⟩ _ ht
     unfold throughStep
+    dsimp only
     split
     · split
       · refine ((ht.add _ _ _ ?_).add _ _ _ ?_).set _
