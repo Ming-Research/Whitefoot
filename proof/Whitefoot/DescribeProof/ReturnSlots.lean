@@ -1,3 +1,5 @@
+import Whitefoot.DescribeProof.CallWriteApart
+import Whitefoot.DescribeProof.BodyKept
 import Whitefoot.DescribeProof.Forms.ListSlots
 import Whitefoot.DescribeProof.ListLanding
 import Whitefoot.DescribeProof.AfterReturn
@@ -222,6 +224,23 @@ private theorem after_list_begins {R : Reader} {src : SourceProgram} {fn : Sourc
     · simp only [header, leave, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
       exact source
 
+/-- A call writes only under the roots placed before it. A hidden
+slot separate from all of them keeps its value even for a table row. -/
+private theorem call_keeps_slot (laws : StateLaws σ) {st : State σ} {info : CallInfo σ}
+    {a1 a2 : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+    {v : SValuation} (cover : CoversUnder σ st a1 v)
+    (returned : CallReturned σ st info v a1 a2 params result) {j : Nat}
+    (off : ∀ r ∈ st.roots, ∀ p, a1.place r.1 = some p → p.root ≠ (listSlot act j).root) :
+    a2.store.get? (listSlot act j) = a1.store.get? (listSlot act j) := by
+  apply returned.2.2.1
+  intro w mem t target selected qs places q among
+  have written : (t.root, q) ∈ callPlaces σ st info v a1.store :=
+    StateProof.CallWrites.mem_callPlaces.2 ⟨w, mem, t, List.mem_filter.2 ⟨target, selected⟩, rfl, by rw [places]; exact among⟩
+  obtain ⟨ver, p, root, _, placed, same⟩ := CallWriteApart.place_root laws cover written
+  have away := off (t.root, ver) root p placed
+  rw [ov_overlaps_of_root (show q.root ≠ (listSlot act j).root by rw [same]; exact away)]
+  exact Bool.false_ne_true
+
 /-- Read the old slots under the same inputs as the argument acts.
 The interval through the callee ends at `atEnd`. The one remaining
 step writes the new slot and resumes the caller. -/
@@ -253,7 +272,7 @@ theorem body_list_slots {R : Reader} {w : Witness R} {permits : HostPermits} {sr
       (.call entry given [listSlot g.act i] resume) a1 args)
     (others : OthersKeep R src env made earlier)
     (here : Here R src made earlier s g strand fn t st inputs) (rootless : Rootless before)
-    (interval : ∀ j < i, atEnd.store.get? (listSlot g.act j) = store.get? (listSlot g.act j))
+    (reads : ReadsThere R src m prior)
     (taken : ActsTaken (R.setting src) (callContinuation (R.setting src) (st.applyAll before) c.info) after a2 b
       (FromCall (st.applyAll before) c.info a1 a2 result.held args) out)
     {v : SValuation} (admitted : out v) :
@@ -263,6 +282,30 @@ theorem body_list_slots {R : Reader} {w : Witness R} {permits : HostPermits} {sr
         (Code.rowAt (R.code src) f.point f.act) f.point f.readAct) = true := by
   obtain ⟨_, pre, formed, afterOk⟩ := Arrivals.continuation_formed h.accepts h.reads known at_
   obtain ⟨written, same⟩ := returned_list_slot h free ex ready arrives here.caller row kept.ends
+  obtain ⟨frame, higher, _, _, _, under, _, running, _⟩ := returned_writes h free ex ready arrives row kept.ends
+  have mine : g.act.1 = s := by
+    have own := ready_own h free (newest_reached ex) ready
+    rw [frame] at own
+    exact own
+  obtain ⟨_, u, hu, cov⟩ := acts_covered h.laws at_.taken here.wellFormed pre here.admits
+  have returned := ((return_arguments reads row at_ (fun _ => argued) kept.toStoreKept post).2.2.2 u hu cov).1
+  have interval : ∀ j < i, atEnd.store.get? (listSlot g.act j) = store.get? (listSlot g.act j) := by
+    intro j lt
+    have apart : ∀ d ∈ [listSlot g.act i], d.overlaps (listSlot g.act j) = false := by
+      intro d mem
+      rw [List.mem_singleton.mp mem]
+      exact list_slot_apart lt
+    have root : KeptRoot s under.holding k.act (listSlot g.act j).root := by
+      refine ⟨mine, fun x eq => ?_⟩
+      exact (Nat.ne_of_lt higher) (congrArg Prod.snd (Root.binding.inj eq).1)
+    rw [← kept_place (q := listSlot g.act j) kept running root (fun d mem => apart d (List.mem_filter.1 mem).1)]
+    refine Eq.trans (call_keeps_slot h.laws cov returned ?_) (argued.2.2.2.2.1 _ (fun d mem _ => apart d mem))
+    intro r mem p placed
+    obtain ⟨r', earlierRoot, sameName⟩ := rootless_roots rootless st r mem
+    rw [at_.place, ← sameName] at placed
+    have away := ListStage.slot_unplaced h others here j r' earlierRoot p placed
+    rw [here.own] at away
+    exact away
   have old : ∀ j < i, m.store.get? (listSlot f.readAct j) = made.store.get? (listSlot f.readAct j) := by
     intro j lt
     have compared := argued.2.2.2.2.1 (listSlot g.act j) (by
