@@ -602,7 +602,13 @@ def outerSubject : Started SiteCode := ⟨outerCode, {}, EntryStart.formed_empty
 private theorem outer_derived : ∀ s ∈ outerSites, s ∈ sitesOf listedParams outerSource := by
   decide +kernel
 
-private theorem outer_formed : SitesFormed outerCode := fun s hs => sitesFormed_of_sitesOf outerCode.base s (outer_derived s hs)
+-- For any source: checking the terms would otherwise unfold this one's tree.
+private theorem formed_of {source : Source} {sites : List SourceSite} (derived : ∀ s ∈ sites, s ∈ sitesOf listedParams source) :
+    SitesFormed ⟨{ source, params := listedParams }, sites⟩ := fun s hs =>
+  sitesFormed_of_sitesOf { source, params := listedParams } s (derived s hs)
+
+private theorem outer_formed : SitesFormed outerCode :=
+  formed_of (source := outerSource) (sites := outerSites) outer_derived
 
 /-- The entry's strand reads the references: at the run's first statement, which is
 no atomic statement, its row goes on. -/
