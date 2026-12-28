@@ -26,9 +26,11 @@ theorem found_target {prm : RowParams} {src : Source} {fn : SourceFn} {pt : Sour
     (stands : stmtAt fn.body pt.pos = some s0) (first : pt.phase = 0) (kind : s0.stmt.prod = "atomic_stmt")
     (single : atomicTargets s0.stmt = [(x, p)])
     (ran : execRow r (sourceRowOf prm src posInfo pt act) s [] = .ok t evs (.atomicBegin o hd next)) :
+    (∃ k, sourceRowOf prm src posInfo pt act =
+      withPlace prm src act (scopeAt fn pt.pos) (s0.stmt.tokens.length * 4 + 8) p k) ∧
     ∃ entry : Arrival, enterWith fn.body pt.pos 0 = some entry ∧
       next = { fn := pt.fn, pos := entry.1.1, phase := entry.1.2 } ∧
-      ∃ u events place, Passes (P := SourcePt) r s
+      ∃ u events place, FormsProof.Passes (P := SourcePt) r s
           (withPlace prm src act (scopeAt fn pt.pos) (s0.stmt.tokens.length * 4 + 8) p) (.gives u events place) ∧
         ({ kind := .read, place := place.place } : Access).defined u r.holding = true ∧
         u.get? place.place = some (.owned (.handle o)) ∧
@@ -50,6 +52,11 @@ theorem found_target {prm : RowParams} {src : Source} {fn : SourceFn} {pt : Sour
     | some entry =>
       rw [entered] at ran
       simp only [List.map_cons, List.map_nil, withHandles] at ran
+      constructor
+      · simp only [sourceRowOf, sourceRowWith, caller, fn_, info, stmt, scope, stage, Opening.whole_atomic kind]
+        simp only [stmtRow, first, Formed.early0, stmt, kind, scope, fuels, ↓reduceIte, single,
+          List.length_singleton, atomicChoice, ro, entered, List.map_cons, List.map_nil, withHandles]
+        exact ⟨_, rfl⟩
       obtain ⟨fin, walk, passes⟩ := ends_place (P := SourcePt) (r := r) prm src act (scopeAt fn pt.pos)
         (s0.stmt.tokens.length * 4 + 8) p s
       cases fin with
@@ -94,7 +101,7 @@ theorem resolution_done {D Ty : Type} [Code D SourcePt] [DecidableEq Ty]
     {W : (KeyedPlace → Row SourcePt) → Row SourcePt} {k : KeyedPlace → Row SourcePt}
     (start : Code.rowAt d.R.code d.f.point d.f.act = W k)
     {u : Store} {es : List RowEvent} {place : KeyedPlace}
-    (passes : Passes d.st.reach d.m.store W (.gives u es place))
+    (passes : FormsProof.Passes d.st.reach d.m.store W (.gives u es place))
     {fetch bind : Access} (events : RowEvent.accesses d.events = RowEvent.accesses es ++ [fetch, bind])
     (since : SameOn (Readable d.f.act.1 []) d.store m.store) :
     HandleReads m d.f.readAct m.store (W fun _ => .outside "end of handle resolution") := by
@@ -108,7 +115,7 @@ theorem resolution_done {D Ty : Type} [Code D SourcePt] [DecidableEq Ty]
     intro a mem nonread
     obtain ⟨x, eq⟩ := SelectionKept.access_of d.toRowRun mem
     have dest := (RowShares.begin_write d.toRowContext only x (by rw [eq]; exact nonread)).1
-    rw [eq, dest]
+    rw [← eq, dest]
     exact fun h => h.2 rfl
   have later : SameOn Z d.store m.store :=
     ⟨fun r h => since.root r h.1, fun act y h => since.act act y h.1⟩
