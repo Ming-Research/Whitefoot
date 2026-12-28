@@ -180,11 +180,20 @@ theorem opening_takes (row : AtRow R src env entryStart m prior s f st0 strand f
       have update : updateOf (R.params src) (R.source src) pi.stmt = none := by
         simp only [updateOf, expr, Option.bind_some, call]
       have live : Listed.erased true s0.stmt.prod = false := by rw [kind0]; decide
-      exact set_takes row kind target (place_walked here stands whole
+      refine set_takes row kind target (place_walked here stands whole
         (by rw [← stmt]; exact List.mem_of_find?_eq_some target) live rfl) rfl expr (kid_typed here stands whole
         (by rw [← stmt]; exact List.mem_of_find?_eq_some expr) live rfl) (given kind0 _ _ target expr) update call declared
         object (spare kind0)
-        (fun r there => (unnamed r there).1) (fits kind0 _ _ target expr) begun
+        (fun r there => (unnamed r there).1) (fits kind0 _ _ target expr) bindings ?_ begun
+      intro direct ty tyEq
+      rw [typed] at tyEq
+      cases borrow : borrowedOutright (.node "expr" e) with
+      | none => exact (direct borrow).elim
+      | some q =>
+        obtain ⟨t, ref, _⟩ := reads.types.borrows fn mem _
+          (kid_typed here stands whole (by rw [← stmt]; exact List.mem_of_find?_eq_some expr) live rfl)
+          q ty borrow tyEq
+        exact ⟨t, ref⟩
   · obtain ⟨ks, eq⟩ := node_of_prod (by decide) kind
     have one : formOf (.node "let_stmt" ks) = none := by rw [← eq]; exact form
     obtain ⟨x, y, z, v, cs, rfl, _, _, _, right⟩ := let_kids (grown' _ _ eq) one
