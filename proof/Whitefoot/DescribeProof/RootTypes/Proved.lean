@@ -143,7 +143,7 @@ theorem walk_ok (reads : StateReading src prm sp bound) (laws : StateLaws σ) (h
       refine ⟨?_, fun q headed => by rw [passed] at headed; cases headed⟩
       rw [here]
       exact ⟨want.binding, want.referent, want.kind, fun s => by rw [slots]; exact want.slot s⟩
-  · obtain ⟨s0, x, hs, is, one, root⟩ := headerInfo_counts counts opened b counted
+  · obtain ⟨s0, x, hs, is, one, root, _⟩ := headerInfo_counts counts opened b counted
     unfold entersOwn at own
     rw [Bool.and_eq_true] at own
     have here : e.src.pos = q := eq_of_beq own.1
