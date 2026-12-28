@@ -185,7 +185,8 @@ theorem change_act (K : RowFacts R w permits src env start received m prior s f 
       simp [e] at off
     refine ⟨Place.binding f.readAct root, by rw [place]; exact at_p, by rw [← value]; exact put, entry, took,
       fun r _ => by rw [place],
-      kept_constants put rfl, declared_fresh K.reach outside placed own new at_p, typed, ?_, rfl⟩
+      kept_constants put rfl, declared_fresh K.reach outside placed own new at_p, typed, ?_, rfl,
+      fun q at_q => Option.some.inj (at_p.symm.trans at_q)⟩
     obtain ⟨z, eq⟩ := Option.isSome_iff_exists.mp some_
     rw [← value]
     rw [eq] at after ⊢

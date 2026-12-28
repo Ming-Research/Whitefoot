@@ -110,6 +110,7 @@ structure OpenAvoids (F : Fixes) (o : OpenHeader σ) : Prop where
   holders : ∀ r ∈ o.holders, ¬ F.Whole r
   summaries : o.info.summaries = []
   binder : ∀ b, o.info.counted = some b → ¬ F.Whole b.root
+  writes : ∀ w ∈ o.info.writes, ¬ F.Whole w.1
 
 theorem header_avoids {o : OpenHeader σ} (A : OpenAvoids F o)
     (resolve : SPt × List (Act σ) → String → RowRegion → Option (List (String × ChangedPlace)))
@@ -119,7 +120,9 @@ theorem header_avoids {o : OpenHeader σ} (A : OpenAvoids F o)
   refine ⟨fun w hw => ?_, holders, targets, A.binder⟩
   have hw : w ∈ (o.header resolve).writes := hw
   unfold OpenHeader.header at hw
-  exact A.scope _ (List.contains_iff_mem.1 (List.mem_filter.1 hw).2)
+  rcases List.mem_append.1 hw with hw | hw
+  · exact A.scope _ (List.contains_iff_mem.1 (List.mem_filter.1 hw).2)
+  · exact A.writes w hw
 
 theorem header_first {o : OpenHeader σ} (A : OpenAvoids F o)
     (resolve : SPt × List (Act σ) → String → RowRegion → Option (List (String × ChangedPlace))) :
@@ -167,15 +170,21 @@ theorem headerOf_avoids (W : FnWalks F prm sp src f) {q : SPos} {head : SourcePt
     dsimp only at h
     split at h
     · cases h
-      exact ⟨scope, holding _, rfl, fun b hb => by cases hb⟩
+      exact ⟨scope, holding _, rfl, (fun b hb => by cases hb), fun w hw => by cases hw⟩
     · split at h
       · rename_i kind
         split at h
         · rename_i x binds
           cases h
-          refine ⟨scope, holding _, rfl, fun b hb => ?_⟩
-          cases hb
-          exact W.counted q s0 x at' (by simpa using kind) binds
+          have own := W.counted q s0 x at' (by simpa using kind) binds
+          refine ⟨scope, holding _, rfl, fun b hb => ?_, fun w hw => ?_⟩
+          · cases hb
+            exact own
+          · dsimp only at hw
+            split at hw
+            · cases List.mem_singleton.1 hw
+              exact own
+            · cases hw
         · cases h
       · cases h
   · cases h
