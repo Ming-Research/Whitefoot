@@ -373,7 +373,8 @@ theorem closure_holds (laws : StateLaws σ) (hT : ∀ x a b, f.tyOf x = some a �
   intro r' hr'
   obtain ⟨p, hp, hr'⟩ := List.mem_flatMap.1 hr'
   refine measureRels_hold laws hT ?_ r' hr'
-  refine closure_valued laws hT 256 [] _ (fun p hp => by cases hp) (measures_valued fun r0 h0 => ?_) p hp
+  unfold measuresOf allMeasures at hp
+  refine closure_valued laws hT _ [] _ (fun p hp => by cases hp) (measures_valued fun r0 h0 => ?_) p hp
   rw [List.mem_singleton.1 h0]
   exact ⟨b, h⟩
 

@@ -33,27 +33,36 @@ variable {C P Q : Type} {b : MemberSite P} {z : StrandId} {k : MemberKey}
 
 /-- A root the member owns, or a place under none of the launch's cells. -/
 def Far (b : MemberSite P) (z : StrandId) (p : Place) : Prop :=
-  OwnRoot z p.root ∨ ∀ cl ∈ b.cells, cl.cell.covers p ≠ true
+  OwnRoot z p.root ∨ ∀ cl ∈ b.cells, cl.places.covers p ≠ true
 
 /-- No place is admitted for being an object's root: the walk keeps the
 release after an end of life apart. -/
 abbrev Never : Place → Prop := fun _ => False
+
+/-- Program releases retain the admission checked on leaving the scope.
+An object's own release can instead be recognized by the preceding event. -/
+def Allowed (t : Strand P) : Pending → Prop
+  | .release p _ => ({ kind := .consume, place := p } : Access).admitted t.writes = true
+  | _ => True
 
 /-- The record of a strand below member `z` at `u`: what `JoinWrites.Good`
 says, but for a release of an object's root at the head of what it owes right
 after the object's end of life, and redirects for every cell of the launch. -/
 structure Record (b : MemberSite P) (z : StrandId) (u : Machine P) (t : Strand P) : Prop where
   good : JoinWrites.Good Never z { t with pending := t.pending.tail }
-  head : ∀ q ∈ t.pending.head?, JoinWrites.Due Never z t.reach q ∨
+  tail : ∀ q ∈ t.pending.tail, Allowed t q
+  head : ∀ q ∈ t.pending.head?, (JoinWrites.Due Never z t.reach q ∧ Allowed t q) ∨
     ∃ p walk o, q = .release p walk ∧ u.cleanupObject? p = some o ∧
       ChildEvents.lastOf u t.id =
         some { strand := t.id, kind := .endOfLife o false, origin := t.origin }
-  maps : ∀ cl ∈ b.cells, ∃ copy, (cl.cell, copy) ∈ t.redirect
+  maps : ∀ cl ∈ b.cells, ∃ copy, (cl.places, copy) ∈ t.redirect
 
 theorem Record.ofGood {u : Machine P} {t : Strand P} (good : JoinWrites.Good Never z t)
-    (maps : ∀ cl ∈ b.cells, ∃ copy, (cl.cell, copy) ∈ t.redirect) : Record b z u t :=
+    (maps : ∀ cl ∈ b.cells, ∃ copy, (cl.places, copy) ∈ t.redirect)
+    (allowed : ∀ q ∈ t.pending, Allowed t q) : Record b z u t :=
   ⟨⟨good.dests, good.mode, fun q hq => good.queue q (List.mem_of_mem_tail hq), good.result,
-    good.member, good.holding⟩, fun q hq => .inl (good.queue q (List.mem_of_mem_head? hq)), maps⟩
+    good.member, good.holding⟩, fun q hq => allowed q (List.mem_of_mem_tail hq),
+    fun q hq => .inl ⟨good.queue q (List.mem_of_mem_head? hq), allowed q (List.mem_of_mem_head? hq)⟩, maps⟩
 
 theorem Record.idle {u : Machine P} {t : Strand P} (h : Record b z u t) (empty : t.pending = []) :
     JoinWrites.Good Never z t :=
@@ -75,13 +84,13 @@ theorem lastOf_keep {u v : Machine P} {es : List Event} {y : StrandId}
 theorem Record.keep {u v : Machine P} {t : Strand P} {es : List Event} (h : Record b z u t)
     (life : OtherStep.Life u v) (tr : v.trace.toList = u.trace.toList ++ es)
     (others : ∀ e ∈ es, e.strand ≠ t.id) : Record b z v t :=
-  ⟨h.good, fun q hq => (h.head q hq).imp id fun ⟨p, walk, o, eq, hc, last⟩ =>
+  ⟨h.good, h.tail, fun q hq => (h.head q hq).imp id fun ⟨p, walk, o, eq, hc, last⟩ =>
     ⟨p, walk, o, eq, ChildEvents.cleanup_life life hc, (lastOf_keep tr others).trans last⟩, h.maps⟩
 
 /-- A place the strand reaches through its redirects is under no cell, since
 the redirects map every cell to a copy. -/
 theorem far {t : Strand P} {p : Place} (plain : ∀ cl ∈ b.cells, cl.cell.outsideCopies = true)
-    (maps : ∀ cl ∈ b.cells, ∃ copy, (cl.cell, copy) ∈ t.redirect)
+    (maps : ∀ cl ∈ b.cells, ∃ copy, (cl.places, copy) ∈ t.redirect)
     (copies : Ordinary.CopyNames t.reach) (h : JoinWrites.Fits Never z t.reach p) : Far b z p := by
   rcases h with ⟨q, _, rfl⟩ | own | no
   · refine .inr fun cl hc => ?_
@@ -104,7 +113,7 @@ theorem copied {u : Machine P} (reach : Reaches c env (Machine.start c) u) :
     (fun u : Machine P => ∀ t ∈ u.strands, ∀ e ∈ t.redirect, e.2.outsideCopies = false) ?_ ?_ reach
   · intro t ht e he
     cases List.mem_singleton.mp ht
-    exact absurd (show e ∈ ([] : List (Place × Place)) from he) List.not_mem_nil
+    exact absurd (show e ∈ ([] : List (CellPlaces × Place)) from he) List.not_mem_nil
   · intro a n src _ ih step t ht e he
     rcases HeldLive.stepRecords step with ⟨x, X, look, _, _, fol, all⟩ | same
     · have old : ∀ e ∈ X.redirect, e.2.outsideCopies = false := by
@@ -128,8 +137,9 @@ theorem reservedEvents {u : Machine P} (reach : Reaches c env (Machine.start c) 
       Lineage.Reserved u e.origin := by
   refine reaches_invariant (fun u : Machine P => ∀ (i : Nat) (e : Event) (a : Access),
     u.trace[i]? = some e → e.kind = .access a → Lineage.Reserved u e.origin) ?_ ?_ reach
-  · intro i e a found
-    simp [Machine.start] at found
+  · intro i e a found _
+    rw [(Machine.start_event (List.mem_of_getElem? ((Array.getElem?_toList).trans found))).2.1]
+    exact FrameStep.reservedNil _
   · intro m n src before ih step i e a found kind
     have inv := FrameStep.inv_reaches before (FrameStep.inv_start c)
     have rel := FrameStep.stepAt_rel inv step
@@ -155,11 +165,15 @@ structure Kept (b : MemberSite P) (z : StrandId) (k : MemberKey) (u : Machine P)
     z <+: e.origin → Far b z a.place ∨ u.objectReleaseAt i = true
 
 /-- What one step adds below the member. -/
-structure News (b : MemberSite P) (z : StrandId) (s : StrandId) (u v : Machine P) : Prop where
+structure StepNews (b : MemberSite P) (z : StrandId) (s : StrandId) (u v : Machine P)
+    (ok : Access → Prop) : Prop where
   records : ∀ y t, v.strand? y = some t → z <+: y →
     (u.strand? y = some t ∧ y ≠ s) ∨ Record b z v t
   events : ∀ (i : Nat) (e : Event) (a : Access), u.trace.size ≤ i → v.trace[i]? = some e →
-    e.kind = .access a → z <+: e.origin → Far b z a.place ∨ v.objectReleaseAt i = true
+    e.kind = .access a → z <+: e.origin → ok a ∨ v.objectReleaseAt i = true
+
+abbrev News (b : MemberSite P) (z s : StrandId) (u v : Machine P) :=
+  StepNews b z s u v (fun a => Far b z a.place)
 
 variable {J : Judges Q} {V : Views Q} {den : Denotes Q} {m : Machine P}
 
@@ -168,7 +182,7 @@ theorem owedNews {u v : Machine P} {s : StrandId} {t : Strand P} {q : Pending} {
     (plain : ∀ cl ∈ b.cells, cl.cell.outsideCopies = true)
     (reach : Reaches c env (Machine.start c) u) (step : stepBy c env u s = some v)
     (get : u.strand? s = some t) (owed : t.pending = q :: rest) (record : Record b z u t) :
-    News b z s u v := by
+    StepNews b z s u v (fun a => Far b z a.place ∧ JoinWrites.Fits Never z t.reach a.place ∧ a.admitted t.writes = true) := by
   have inv := FrameStep.inv_reaches reach (FrameStep.inv_start c)
   have other := OtherStep.Inv.path reach (OtherStep.Inv.start c)
   have life := (OtherStep.Inv.step (src := .strand s) other step).life
@@ -193,6 +207,9 @@ theorem owedNews {u v : Machine P} {s : StrandId} {t : Strand P} {q : Pending} {
     show q' ∈ t.pending.tail
     rw [owed]
     exact hq
+  have tail : ∀ q' ∈ rest, Allowed t q' := by
+    rw [← show t.pending.tail = rest by rw [owed]; rfl]
+    exact record.tail
   have head := record.head q (by simp [owed])
   have own : ∀ X : Strand P, X.id = s → w.strands = Strands.setL u.strands X →
       Record b z (commit w ef) X → ∀ y t', (commit w ef).strand? y = some t' → z <+: y →
@@ -218,12 +235,17 @@ theorem owedNews {u v : Machine P} {s : StrandId} {t : Strand P} {q : Pending} {
     refine ⟨own { t with steps := t.steps + 1, pending := pend ++ rest } tid ?_ ?_, ?_⟩
     · rw [Strands.setStrand_strands, same]
     · refine Record.ofGood ⟨record.good.dests, record.good.mode, ?_, record.good.result,
-        record.good.member, record.good.holding⟩ record.maps
+        record.good.member, record.good.holding⟩ record.maps ?_
+      · intro q' hq
+        rcases List.mem_append.mp hq with new | old
+        · obtain ⟨o, rfl⟩ := ends q' new
+          exact rfl
+        · exact dues q' old
       intro q' hq
       rcases List.mem_append.mp hq with new | old
       · obtain ⟨o, rfl⟩ := ends q' new
-        exact rfl
-      · exact dues q' old
+        trivial
+      · cases q' <;> exact tail _ old
     · intro i e a ge found kind _
       have tr' : (commit (w'.setStrand { t with steps := t.steps + 1, pending := pend ++ rest })
           ef).trace.toList = u.trace.toList ++
@@ -233,8 +255,8 @@ theorem owedNews {u v : Machine P} {s : StrandId} {t : Strand P} {q : Pending} {
       · omega
       · have same' : a = { kind := .consume, place := p } := (EvKind.access.inj kind).symm
         subst same'
-        rcases head with due | ⟨p', walk', o, eq, hc, last⟩
-        · exact .inl (far plain record.maps copies due)
+        rcases head with ⟨due, adm⟩ | ⟨p', walk', o, eq, hc, last⟩
+        · exact .inl ⟨far plain record.maps copies due, due, adm⟩
         · injection eq with ep _
           subst ep
           refine .inr (ChildEvents.objectReleaseAt_of found (ChildEvents.cleanup_life life hc) ?_)
@@ -243,7 +265,7 @@ theorem owedNews {u v : Machine P} {s : StrandId} {t : Strand P} {q : Pending} {
       · exact absurd kind (each e inside a)
   | endOfLife o to =>
     have none' : to = none := by
-      rcases head with h | ⟨_, _, _, eq, _⟩
+      rcases head with ⟨h, _⟩ | ⟨_, _, _, eq, _⟩
       · exact h
       · cases eq
     subst none'
@@ -267,7 +289,7 @@ theorem owedNews {u v : Machine P} {s : StrandId} {t : Strand P} {q : Pending} {
         [(⟨t.id, .endOfLife o false, u.originOf t.id, false⟩ : Event)] := tr
     refine ⟨own X tid ?_
       ⟨⟨record.good.dests, record.good.mode, fun q' hq => dues q' hq, record.good.result,
-        record.good.member, record.good.holding⟩, ?_, record.maps⟩, ?_⟩
+        record.good.member, record.good.holding⟩, fun q hq => by cases q <;> exact tail _ hq, ?_, record.maps⟩, ?_⟩
     · exact congrArg (fun L => Strands.setL L X) same
     · intro q' hq
       have eq : q' = .release ⟨ob.kind.root o, []⟩ walk := (Option.some.inj hq).symm
@@ -290,7 +312,7 @@ theorem owedNews {u v : Machine P} {s : StrandId} {t : Strand P} {q : Pending} {
       completed := t.completed || (t.frames.isEmpty && rest.isEmpty) }
     refine ⟨own X tid strands ?_, ?_⟩
     · exact Record.ofGood ⟨record.good.dests, record.good.mode, dues, record.good.result,
-        record.good.member, record.good.holding⟩ record.maps
+        record.good.member, record.good.holding⟩ record.maps (fun q hq => by cases q <;> exact tail _ hq)
     simp only [pendingStep] at raw
     split at raw
     · contradiction
@@ -313,7 +335,8 @@ theorem rowNews {u v : Machine P} {s : StrandId} {t : Strand P}
     (reach : Reaches c env (Machine.start c) u) (step : stepBy c env u s = some v)
     (rest : Reaches c env v m) (kept : Kept b z k u) (get : u.strand? s = some t)
     (below : z <+: s) (empty : t.pending = []) :
-    News b z s u v ∧ ∀ e ∈ stepEvents u v, ∀ a, e.kind = .access a → Far b z a.place := by
+    News b z s u v ∧ ∀ e ∈ stepEvents u v, ∀ a, e.kind = .access a →
+      Far b z a.place ∧ JoinWrites.Fits Never z t.reach a.place := by
   have plain := Ordinary.originalCell names launch
   have mem : t ∈ u.strands := List.mem_of_find?_eq_some get
   have record := kept.records s t get below
@@ -353,11 +376,12 @@ theorem rowNews {u v : Machine P} {s : StrandId} {t : Strand P}
         cases mode'
         exact (kept.records i x found (inside i hi)).good.result
   obtain ⟨log, strands⟩ := JoinWrites.stepMoves get live active room facts step
-  have each : ∀ e ∈ stepEvents u v, ∀ a, e.kind = .access a → Far b z a.place := by
+  have each : ∀ e ∈ stepEvents u v, ∀ a, e.kind = .access a →
+      Far b z a.place ∧ JoinWrites.Fits Never z t.reach a.place := by
     intro e he a kind
     have fits := log.events he
     rw [kind] at fits
-    exact far plain record.maps copies fits
+    exact ⟨far plain record.maps copies fits, fits⟩
   refine ⟨⟨?_, ?_⟩, each⟩
   · intro y t' found _
     have mem' : t' ∈ v.strands := List.mem_of_find?_eq_some found
@@ -367,10 +391,36 @@ theorem rowNews {u v : Machine P} {s : StrandId} {t : Strand P}
       by_cases eq : y = s
       · subst eq
         cases Option.some.inj (get.symm.trans look)
-        exact .inr (Record.ofGood good record.maps)
+        exact .inr (Record.ofGood good record.maps (by simp [empty]))
       · exact .inl ⟨look, eq⟩
     · have now := (strands t' mem').resolve_left old
-      refine .inr (Record.ofGood now ?_)
+      have noOld : ∀ a ∈ u.strands, a.id = t'.id → a.pending = [] := by
+        intro a memA same
+        have look := strand?_of_nodup (strandIds_nodup reach) memA
+        rw [same, Lineage.foundId found] at look
+        by_cases eq : y = s
+        · subst y
+          cases Option.some.inj (look.symm.trans get)
+          exact empty
+        have changed : v.strand? y ≠ u.strand? y := by
+          rw [found, look]
+          exact fun h => old ((Option.some.inj h).symm ▸ memA)
+        have gone := ((frameRecords _ _ c env u v (.strand s) reach step).1 y eq changed).1
+        rw [look] at gone
+        cases gone
+      have allowed : ∀ q ∈ t'.pending, Allowed t' q := by
+        intro q hq
+        rcases OtherStep.newEntries (src := .strand s) reach step t' mem' q hq with ⟨a, ha, id, was⟩ | new
+        · rw [noOld a ha id] at was
+          cases was
+        cases q with
+        | release p walk =>
+          rcases new with ⟨_, adm⟩ | ⟨a, ha, id, _, _, was, _⟩
+          · exact adm
+          · rw [noOld a ha id] at was
+            cases was
+        | _ => trivial
+      refine .inr (Record.ofGood now ?_ allowed)
       rcases HeldLive.stepRecords (src := .strand s) step with ⟨x, X, here, _, _, fol, all⟩ | same
       · cases Option.some.inj (get.symm.trans here)
         rcases all t' mem' with was | rfl | born
@@ -391,7 +441,7 @@ theorem rowNews {u v : Machine P} {s : StrandId} {t : Strand P}
     obtain ⟨es, tr⟩ := rel.trace
     rcases traceAt tr.symm found with ⟨lt, _⟩ | ⟨_, inside⟩
     · omega
-    · exact .inl (each e (by rw [eventsOf tr.symm]; exact inside) a kind)
+    · exact .inl (each e (by rw [eventsOf tr.symm]; exact inside) a kind).1
 
 /-- A step of a strand not below the member adds nothing below it: a strand
 it starts below the member would be the member itself or run in an origin of
@@ -473,8 +523,10 @@ theorem Kept.step {u v : Machine P} {src : StepSource}
         obtain ⟨_, ⟨t, get, _⟩, _⟩ := stepStrand_next_shape raw
         cases owed : t.pending with
         | cons q ps =>
-          exact owedNews (Ordinary.originalCell names launch) reach step' get owed
+          have added := owedNews (Ordinary.originalCell names launch) reach step' get owed
             (kept.records s t get below)
+          exact ⟨added.records, fun i e a ge seen kind under =>
+            (added.events i e a ge seen kind under).imp_left And.left⟩
         | nil =>
           exact (rowNews sites permitted names launch starts reach step' rest kept get below owed).1
     · exact outsideNews reach step (Birth.listed reach z k kept.member starts.2.2.1) below
@@ -520,7 +572,7 @@ theorem Kept.start (launch : b.Occurs c env m) (starts : b.Starts z k) : Kept b 
     · obtain ⟨blank, _, maps⟩ := ((JoinWrites.startLog (W := fun _ => True) base b.starter.id
         b.frame.origin (b.before.counts b.frame.origin).sites b.cells b.starter.reach 0
         b.entries).2 t prior).resolve_left (fun h => fresh _ (inv.ids t (old ▸ h)) below)
-      exact Record.ofGood blank.good maps
+      exact Record.ofGood blank.good maps (by simp [blank.2.2.1])
   · intro i e a found kind below
     exfalso
     obtain ⟨es, tr⟩ := (FrameStep.stepAt_rel inv step).trace
@@ -535,13 +587,14 @@ theorem Kept.start (launch : b.Occurs c env m) (starts : b.Starts z k) : Kept b 
 
 /-- What a taken launch keeps of a member it started holds at the machine it is
 on the path to. -/
-theorem keptAt (sites : SitesFaithfulIn c J V den env m) (permitted : PermittedChoice J V env)
+theorem keptThrough (sites : SitesFaithfulIn c J V den env m) (permitted : PermittedChoice J V env)
     (names : CopiesUnnamedIn c env m) (launch : b.Occurs c env m) (starts : b.Starts z k) :
-    Kept b z k m := by
+    ∀ {n}, Reaches c env b.start n → Reaches c env n m → Kept b z k n := by
+  intro n path rest
   suffices along : ∀ u v, Reaches c env u v → Reaches c env (Machine.start c) u →
       Reaches c env v m → Kept b z k u → Kept b z k v from
-    along b.start m launch.2.2.2.2.2.2.2.2
-      (launch.1.tail (s := .strand b.starter.id) launch.2.2.2.2.2.2.2.1) (.refl _)
+    along b.start n path
+      (launch.1.tail (s := .strand b.starter.id) launch.2.2.2.2.2.2.2.1) rest
       (Kept.start launch starts)
   intro u v run
   induction run with
@@ -550,6 +603,11 @@ theorem keptAt (sites : SitesFaithfulIn c J V den env m) (permitted : PermittedC
     intro pre post kept
     exact ih (pre.tail step) post
       (kept.step sites permitted names launch starts pre step (Lineage.append later post))
+
+theorem keptAt (sites : SitesFaithfulIn c J V den env m) (permitted : PermittedChoice J V env)
+    (names : CopiesUnnamedIn c env m) (launch : b.Occurs c env m) (starts : b.Starts z k) :
+    Kept b z k m :=
+  keptThrough sites permitted names launch starts launch.2.2.2.2.2.2.2.2 (.refl _)
 
 /-- An access made below a member of a taken launch, not an object's release,
 is at a root the member owns or under none of the launch's cells. -/
@@ -645,9 +703,9 @@ private theorem shared (reach : Reaches c env (Machine.start c) m) : Shared c en
   refine reaches_invariant (Shared c env) ⟨?_, ?_⟩ (fun _ _ _ before h step => h.step before step)
     reach
   · intro y k mem
-    simp [Machine.start] at mem
+    simp [Machine.start, Machine.startAt] at mem
   · intro y k y' k' mem
-    simp [Machine.start] at mem
+    simp [Machine.start, Machine.startAt] at mem
 
 /-- Two taken members whose keys name one origin and one site number are
 direct children of one launch. -/

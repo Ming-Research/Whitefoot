@@ -90,8 +90,8 @@ def placeSteps (kept : List STok → Bool) : Nat → List STok → Bool → Bool
 descriptor word that supports it, a page count's being the length [EFF-1,
 OP-15]. A page count further below a parameter needs the types of the fields
 above it, which the written signature does not hold, so it stays a path of
-its own: the condition then refuses more than the draft and admits nothing
-the draft refuses. -/
+its own: the condition then refuses more than the specification and admits nothing
+the specification refuses. -/
 def measureWord (p : Param) : List (List STok) → List (List STok)
   | [.lit ".pages"] :: [.lit ".len"] :: rest =>
     if p.ty.head? == some (.name ⟨.here, ["Paged"]⟩ 1) then [.lit ".len"] :: rest
@@ -157,7 +157,7 @@ def NamedPlace.isCapturedLength (ps : List Param) (p : NamedPlace) : Bool :=
 argument's spelling, and `file` a key of the file that writes them. The type
 invariants the parameters carry are left out. An actual's parameter types are
 its formal's, so what the actual reads through its invariants the formal reads
-too; a clause the actual writes on such a place is refused where the draft
+too; a clause the actual writes on such a place is refused where the specification
 lets the formal's invariant name it. -/
 def contractPlaces (ps : List Param) (gens : List (String × String)) (file : String) (cs : List Clause) : List NamedPlace :=
   let refs := (ps.filter (·.kind == "&")).map (·.name)

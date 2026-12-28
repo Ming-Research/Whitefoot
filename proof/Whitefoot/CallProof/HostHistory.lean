@@ -118,6 +118,9 @@ theorem begin (h : Calm m n) {i : ObjId} (ok : beginStatement n y i = .ok u) : C
     · cases ok
   · cases ok
 
+theorem begins (h : Calm m n) {os : List ObjId} (ok : beginStatements n y os = .ok u) : Calm m u :=
+  beginStatements_keeps (R := fun u => Calm m u) (fun _ kept one => kept.begin one) h ok
+
 theorem ofOrigins (h : Calm m n) (strands : u.strands = n.strands) (origins : u.origins = n.origins) : Calm m u :=
   h.same strands fun _ => by unfold Machine.counts; rw [origins]
 
@@ -153,8 +156,8 @@ theorem close (h : Calm m n) {hs : List ObjId} {a d : Place} {ps : List Pending}
   · cases ok
   · cases ok
 
-theorem reduceOne (h : Calm m n) {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
-    (ok : reduceCell n y r acts i cl = .ok u) : Calm m u := by
+theorem reduceOne (h : Calm m n) {r : StrandReach} {acts : List ActId} {cl : CellPart}
+    (ok : reduceCell n y r acts cl = .ok u) : Calm m u := by
   simp only [reduceCell] at ok
   repeat' split at ok
   all_goals first
@@ -162,21 +165,9 @@ theorem reduceOne (h : Calm m n) {r : StrandReach} {acts : List ActId} {i : Nat}
     | exact Calm.write (h.emit _ _) ok
     | (cases ok; exact h.emit _ _)
 
-theorem reduceAll {r : StrandReach} {acts : List ActId} {cells : List Cell} : ∀ {n : Machine P} {i : Nat},
-    Calm m n → reduceCells n y r acts i cells = .ok u → Calm m u := by
-  induction cells with
-  | nil =>
-    intro n i h ok
-    simp only [reduceCells] at ok
-    cases ok
-    exact h
-  | cons cl cs ih =>
-    intro n i h ok
-    rw [reduceCells] at ok
-    split at ok
-    · rename_i first
-      exact ih (h.reduceOne first) ok
-    · cases ok
+theorem reduceAll {r : StrandReach} {acts : List ActId} {cells : List Cell} {n : Machine P} {i : Nat}
+    (h : Calm m n) (ok : reduceCells n y r acts i cells = .ok u) : Calm m u :=
+  reduceCells_keeps (R := Calm m) ok (fun _ _ => h.emit _ _) (fun _ _ _ _ g first => g.reduceOne first)
 
 theorem results {r : StrandReach} {ids : List StrandId} : ∀ {n : Machine P}, Calm m n →
     joinResults n y r ids = .ok u → Calm m u := by
@@ -357,7 +348,7 @@ theorem quietControl {env : Env} {st : Strand P} {f : Frame P} {callers : List (
     · split at ok
       · rename_i hc
         cases ok
-        exact .inl ⟨(h.begin hc).set (by exact id), id⟩
+        exact .inl ⟨(h.begins hc).set (by exact id), id⟩
       · cases ok
   case atomicEnd =>
     split at ok
@@ -936,12 +927,30 @@ theorem termination {env : Env} (record : m.record = true) (h : Live m C O D)
   rw [tr, List.filter_append]
   rfl
 
+/-- What the start does for the entry's arguments, creating the objects they
+reach and binding its references, is nothing a host does. -/
+theorem start_history [Code K P] (c : K) : history (Machine.start c : Machine P).trace = [] := by
+  show (((startEvents (Code.entryStart (P := P) c)).map
+    fun k => ({ strand := [], kind := k, origin := [] } : Event)).toArray.toList).filter Event.host = []
+  refine List.filter_eq_nil_iff.mpr fun e mem => ?_
+  obtain ⟨k, hk, rfl⟩ := List.mem_map.mp mem
+  rcases List.mem_append.mp hk with hk | hk
+  · obtain ⟨_, _, hk⟩ := List.mem_flatMap.mp hk
+    rcases List.mem_cons.mp hk with rfl | hk
+    · exact Bool.false_ne_true
+    · obtain rfl := List.eq_of_mem_replicate hk
+      exact Bool.false_ne_true
+  · obtain ⟨⟨_, v⟩, _, bound⟩ := List.mem_filterMap.mp hk
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp bound
+    exact Bool.false_ne_true
+
 theorem start [Code K P] (c : K) : Live (Machine.start c : Machine P) [] [] [] := by
   have run : ∀ z ∈ (Machine.start c : Machine P).strands, z.mode = .run := by
     intro z hz
-    simp only [Machine.start, List.mem_singleton] at hz
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hz
     rw [hz]
-  refine ⟨fun _ => rfl, fun _ _ h => (by cases h), fun _ h => h, fun _ h => h, ?_, ?_, ?_⟩
+  refine ⟨fun _ => by rw [start_history, List.nil_append], fun _ _ h => (by cases h), fun _ h => h, fun _ h => h,
+    ?_, ?_, ?_⟩
   · intro z hz k d ws p mode
     rw [run z hz] at mode
     cases mode

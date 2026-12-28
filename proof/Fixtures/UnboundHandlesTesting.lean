@@ -157,22 +157,17 @@ private def create : String := "shared_new::<u8>(value: 4_u8)"
 
 /-- A list that holds a call of a source function and an operation that makes a
 handle: `main` ends with what the call gave, and the handle ends with its
-binding. The symbolic code has no edge for a call in a list, so `pair` is
-reported there and not compared. -/
+binding. The states of `pair` are compared at each point of the list, the one
+between the call and what stands beside it among them. -/
 private def besideCall (what binds list bound : String) : List String :=
-  let text := mainOf (before := ["fn next(x: u8) -> r: u8 pure {", "  return x +wrap 1_u8;", "}", ""] ++
-      pairOf binds [s!"  return {list};"])
-    [s!"  let ({bound}) = pair(cell: &cell);", "  return std::process::exit_status(code: count);"]
-  match codedOf text (cellOf [("main", binderName "more" [1])]) with
-  | none => [s!"{what}: the text derives no tree"]
-  | some c =>
-    let o := Kernel.run c.code {} 4000
-    let ms := picked c.code {} 4000 (Machine.start c.code)
-    let ended := ((traceOf ms).filterMap handleEnded).length
-    (problem (endsWith (some o) 7) (shown (some o)) ++
+  runProblems what
+    (mainOf (before := ["fn next(x: u8) -> r: u8 pure {", "  return x +wrap 1_u8;", "}", ""] ++
+        pairOf binds [s!"  return {list};"])
+      [s!"  let ({bound}) = pair(cell: &cell);", "  return std::process::exit_status(code: count);"])
+    (cellOf [("main", binderName "more" [1])]) 7 ["pair", "next"] fun ms =>
+      let ended := ((traceOf ms).filterMap handleEnded).length
       problem (ended == 2 && made ms == [true]) s!"{ended} handles ended, made {made ms}" ++
-      problem (((ms.getLast?.map (·.objects.filter (·.2.live))).getD []).isEmpty) "an object is live at the end of the run" ++
-      problem ((stopsShort c c.sym).any (·.fn == "pair")) "no point of the list is reported").map (s!"{what}: " ++ ·)
+        problem (((ms.getLast?.map (·.objects.filter (·.2.live))).getD []).isEmpty) "an object is live at the end of the run"
 
 #eval expectNone "a handle beside a call in a result list" <|
   besideCall "a share, then a call" "handle: Shared<u8>, count: u8" s!"{share}, next(x: 6_u8)" "more, count" ++

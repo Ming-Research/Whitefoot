@@ -15,7 +15,8 @@ from, each a fact of one step the execution took, over any code:
   EXEC-7, HOST-3];
 * `CreationsListHandles`: a frozen object's or a word's creation gives the
   walk that lists its value's handles [STOR-3], and a frozen value holds no
-  handle of a shared object [SHARE-1, TYPE-12];
+  handle of a shared object [SHARE-1, TYPE-12]; so do the objects the entry
+  receives;
 * `ViewsTellHandles` and `LaunchValuesCovered`: a member's view says of the
   places its accesses reach, and of the values it is given, whether they hold
   a handle of a shared object [PAR-1]. `HandleViewsFaithful` asks them of the
@@ -92,9 +93,10 @@ step [EXEC-2]. A frozen object's walk lists the handles of its value
 that is a shared handle [SHARE-1, TYPE-12]. A word's value holds no handle,
 at its creation (`Control.receivesValue`) and at each claim
 (`RowEvent.validOrigin`), so its walk lists none of a value that holds
-none. -/
-def CreationsListHandles (c : C) (env : Env) (m : Machine P) : Prop :=
-  ∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (s' : Store)
+none. The objects that exist before the entry runs were created so by its
+caller [PROG-3], and no row of this execution says it of them. -/
+structure CreationsListHandles (c : C) (env : Env) (m : Machine P) : Prop where
+  rows : ∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (s' : Store)
       (evs : List RowEvent) (kind : ObjKind) (walk : Owned → List ObjId) (v : Owned) (dest : Place) (next : P),
     StepTaken c env m m₀ st.id → st ∈ m₀.strands → st.mode = .run → st.pending = [] →
     st.frames = f :: callers →
@@ -103,10 +105,17 @@ def CreationsListHandles (c : C) (env : Env) (m : Machine P) : Prop :=
     | .shared => True
     | .frozen => (walk v).Perm v.handles ∧ m₀.holdsShared (.owned v) = false
     | .word => ∀ w : Owned, w.handles = [] → walk w = []
+  start : ∀ (i : Nat) (x : StartObject), (Code.entryStart (P := P) c).objects[i]? = some x →
+    match x.kind with
+    | .shared => True
+    | .frozen =>
+      (x.walk x.value).Perm x.value.handles ∧ (Machine.start c : Machine P).holdsShared (.owned x.value) = false
+    | .word => x.value.handles = [] ∧ ∀ w : Owned, w.handles = [] → x.walk w = []
 
 /-- Whether access `u` of member `k`'s view covers a write or consumption `a`
 of the machine: the view has it as a write outside the member's own storage,
-at a place that is not resolved or that covers `a`'s (`AccessCovered`). -/
+at a place that is not resolved or that covers `a`'s, as `AccessCovered` asks
+of a write (`AccessCovered.ofWrite`). -/
 def CoversWrite (den : Denotes Q) (k : MemberKey) (u : FootAccess Q) (a : Access) : Prop :=
   u.own = false ∧ u.use.writes = true ∧
     (u.place = none ∨ ∃ q x, u.place = some q ∧ den k.origin k.site k.index q x ∧ x.covers a.place = true)
@@ -215,10 +224,10 @@ def HandlesFaithfulFollows : Prop :=
 /-! ## What part L4's premises give of these -/
 
 /-- Whether `Control.carriedHandles` lists the handles a control carries out
-of its row. It lists none of a site's members' arguments and none of a tail
-transfer's, though both carry them. -/
+of its row. It lists none of a site's members' arguments, though the site
+carries them. -/
 def Control.countsCarried {P : Type} : Control P → Bool
-  | .overlap _ _ _ | .tail _ _ _ => false
+  | .overlap _ _ _ => false
   | _ => true
 
 /-- `RowsKeepHandles` gives the first part of `HandlesNotMade.rows` at every

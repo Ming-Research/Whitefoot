@@ -669,36 +669,15 @@ fn four_connections_reach_one_listener_on_both_routes() {
     }
 }
 
+/// [PAR-2, WAIT-1] the loop that serves the peers holds a waiting call, so its
+/// iterations are not overlapped.
 #[cfg(unix)]
 #[test]
-fn the_fanout_loop_has_only_ordinary_counted_permission() {
-    // PAR-2 checks the explicit ordinary close/serve statements under its
-    // normal conditions. Deleted PAR-3 supplies no second judgment.
-    //
-    // The serve loop's `close_listener` expression statement is judged by its
-    // call's row, exactly as a let-bound call is, so the loop is no longer
-    // refused for that spelling. It is refused for what it does. Before
-    // v0.77 the reported condition was the `outcome` it carries between
-    // iterations; `serve_one` now waits [WAIT-1], and a body holding a waiting
-    // call is refused by that condition first [PAR-2].
+fn the_fanout_loop_waits_and_is_not_overlapped() {
     let ledger = program_permission_ledger("tcp_fanout.wf");
     assert!(
-        ledger.iter().any(|line| line.starts_with("PAR loop")
-            && line.contains("denied")
-            && line.contains("condition 5:")
-            && line.contains("the waiting call serve_one(")),
-        "{ledger:?}"
-    );
-    assert!(
-        !ledger
-            .iter()
-            .any(|line| line.contains("the body contains an expression statement")),
-        "{ledger:?}"
-    );
-    assert!(
-        !ledger
-            .iter()
-            .any(|line| line.starts_with("PAR stage") || line.starts_with("PAR place")),
+        ledger.iter().any(|line| line.starts_with("PAR-2 `for ( served in ")
+            && line.ends_with(": not granted: a member may wait")),
         "{ledger:?}"
     );
 }

@@ -83,7 +83,7 @@ enum SelectorRole {
     VariantField,
     VariantCandidate,
     /// The optional ordinal binder of a route, `when b is V(f: r):`
-    /// [GRAM-2, CALL-4]. It names a declared result and declares nothing.
+    /// [GRAM-2, REL-3]. It names a declared result and declares nothing.
     ResultOrdinal,
     /// The alias root or a module segment of a qualified path, or a segment
     /// of an alias target [MOD-4, MOD-5]. The use or alias that carries the
@@ -295,7 +295,7 @@ pub fn resolve(syntax: CanonicalSyntaxUnit) -> ResolutionOutcome {
 fn build_tables(syntax: &CanonicalSyntaxUnit) -> Result<Tables, BuildStop> {
     let topology = &syntax.finalized.topology;
     let scopes = ScopeBuild::build(topology, syntax.finalized.parsed.classified.source_bundle())?;
-    // [DIAG-1] fixes this order: complete unit-wide FN-8 admission precedes
+    // [DIAG-1] fixes this order: complete unit-wide REL-3 admission precedes
     // declaration inventory, and only complete inventory permits lexical
     // resolution.
     if let Some(issue) = check_clause_blocks(topology, &scopes)? {
@@ -316,12 +316,6 @@ fn build_tables(syntax: &CanonicalSyntaxUnit) -> Result<Tables, BuildStop> {
     }
     let roles = classify_roles(syntax, &scopes)?;
     let prelude = prelude::PreludeInventory::build(syntax, &roles)?;
-    // [SET-1] "A `set` whose target name resolves to nothing declares nothing
-    // and is a hard error citing SET-1 at that `place`." The v0.59 promotion
-    // loop that turned such a target into a `let` declaration is gone with
-    // [LIV-2], and with it resolution's only re-entrant path; the shape
-    // predicate survives only to re-attribute the ordinary unresolved-name
-    // rejection to the rule and location SET-1 states.
     let bare_set_targets = bare_set_target_roles(topology, &roles)?;
     let classified = syntax.classified_bundle();
     let bundle = classified.source_bundle();
@@ -532,7 +526,6 @@ fn build_tables(syntax: &CanonicalSyntaxUnit) -> Result<Tables, BuildStop> {
         let declaration_index = DeclarationIndex::build(&declarations);
         let modules = ModuleView {
             modules: bundle.modules(),
-            rules: bundle.rule_set(),
         };
         // [MOD-7] an interface declaration and its definition are one
         // function; [MOD-4] every alias target resolves before inventory, so
@@ -576,16 +569,9 @@ fn build_tables(syntax: &CanonicalSyntaxUnit) -> Result<Tables, BuildStop> {
             &uses,
         )?;
         if let Some(issue) = unresolved {
-            // The draft leaves the lookup of a `set` target's base to
-            // [TYPE-5], at the use.
-            let issue = match modules.rules {
-                crate::RuleSet::Active => {
-                    set_target_attribution(topology, &scopes, &roles, &bare_set_targets, issue)?
-                }
-                crate::RuleSet::Draft => {
-                    function_binding_attribution(topology, &scopes, &roles, issue)?
-                }
-            };
+            let issue = set_target_repair(&roles, &bare_set_targets, issue);
+            let issue = function_binding_attribution(topology, &scopes, &roles, issue)?;
+            let issue = invariant_read_attribution(topology, &roles, issue);
             return Err(BuildStop::Issue(Box::new(issue)));
         }
         if let Some(issue) = resolve_route_variants(
@@ -710,7 +696,7 @@ fn build_tables(syntax: &CanonicalSyntaxUnit) -> Result<Tables, BuildStop> {
 }
 
 /// Resolves each result route's leading variant label against its route's
-/// result type [TYPE-6, CALL-4]: the label names a prelude variant written
+/// result type [TYPE-6, REL-3]: the label names a prelude variant written
 /// unqualified, or a variant of the source enum a declared result ordinal
 /// has. A route with an ordinal binder looks only at that ordinal's type.
 #[allow(clippy::too_many_arguments)]
@@ -868,16 +854,13 @@ fn selector_spelling(
     })
 }
 
-/// [SET-1, GRAM-4, GRAM-5] every `pbase` role that is a bare `set` target: the
-/// base of a target `place` of a `set_stmt`, written with no `psuffix`.
-///
-/// Each such role index maps to its `place` node, which is the location
-/// [SET-1] states for the rejection when the target name resolves to nothing.
+/// Every `pbase` role that is a bare `set` target, by its index: the base of a
+/// target `place` of a `set_stmt`, written with no `psuffix`.
 fn bare_set_target_roles(
     topology: &FinalizedTopology,
     roles: &[ClassifiedRole],
-) -> Result<HashMap<usize, NodeId>, ResolutionCompilerFailure> {
-    let mut candidates = HashMap::new();
+) -> Result<HashSet<usize>, ResolutionCompilerFailure> {
+    let mut candidates = HashSet::new();
     for (index, role) in roles.iter().enumerate() {
         if !matches!(
             role.kind,
@@ -920,65 +903,34 @@ fn bare_set_target_roles(
             .node(statement)
             .is_some_and(|record| record.production == Production::SetStmt)
         {
-            candidates.insert(index, place);
+            candidates.insert(index);
         }
     }
     Ok(candidates)
 }
 
-/// [SET-1] re-attributes an unresolved bare `set` target.
-///
-/// [DIAG-1]'s role table sends an unresolved `pbase` IDENT to [TYPE-5] at that
-/// IDENT. [SET-1] states its own rule and its own location for the one case it
-/// owns — a `set` target name that resolves to nothing — and a rule's own
-/// stated location wins, so the issue is rebuilt at the complete `place`.
-/// Every other unresolved use passes through unchanged.
-fn set_target_attribution(
-    topology: &FinalizedTopology,
-    scopes: &ScopeBuild,
-    roles: &[ClassifiedRole],
-    bare_set_targets: &HashMap<usize, NodeId>,
-    issue: ResolutionIssue,
-) -> Result<ResolutionIssue, ResolutionCompilerFailure> {
-    let spelling = match &issue.kind {
-        ResolutionIssueKind::UnresolvedUse { spelling, .. } => spelling.clone(),
-        _ => return Ok(issue),
-    };
-    let Some(place) = bare_set_targets.iter().find_map(|(index, place)| {
-        roles
-            .get(*index)
-            .is_some_and(|role| role.origin == issue.origin)
-            .then_some(*place)
-    }) else {
-        return Ok(issue);
-    };
-    let record = topology
-        .node(place)
-        .ok_or(ResolutionCompilerFailure::InvalidCanonicalTree)?;
-    let FinalizedExtent::Source { source, start, end } = record.extent else {
-        return Err(ResolutionCompilerFailure::InvalidCanonicalTree);
-    };
-    Ok(ResolutionIssue {
-        rule: super::ResolutionRule::Set1,
-        origin: SourceOrigin {
-            node: scopes.path(place)?.clone(),
-            coordinate: crate::SyntaxCoordinate::new(source, start, end),
-            extent: crate::SyntaxCoordinate::new(source, start, end),
-            role_ordinal: 0,
-            subtoken_ordinal: 0,
-        },
-        kind: ResolutionIssueKind::UndeclaredSetTarget {
+/// Gives a bare `set` target whose name resolves to nothing its own repair: an
+/// assignment declares nothing [TYPE-5], so the writer declares the binding.
+fn set_target_repair(roles: &[ClassifiedRole], bare_set_targets: &HashSet<usize>, mut issue: ResolutionIssue) -> ResolutionIssue {
+    if let ResolutionIssueKind::UnresolvedUse { spelling, .. } = &issue.kind
+        && roles
+            .iter()
+            .enumerate()
+            .any(|(index, role)| role.origin == issue.origin && bare_set_targets.contains(&index))
+    {
+        issue.kind = ResolutionIssueKind::UndeclaredSetTarget {
             mechanical_fix: format!(
                 "no binding `{spelling}` is in scope, so this `set` declares nothing: write it as `let {spelling} = ...;`, keeping its right-hand side, to declare the binding here, or name a binding that is in scope"
             ),
-            spelling,
-        },
-    })
+            spelling: spelling.clone(),
+        };
+    }
+    issue
 }
 
-/// The draft's [FN-3] condition 1 is reported at the use itself: the complete
-/// function argument or binding entry whose function's lookup fails, written
-/// generic arguments included, and not at the function's name alone.
+/// The specification's [FN-3] condition 1 is reported at the use itself: the complete function
+/// argument or binding entry whose function's lookup fails, written generic arguments included, and
+/// not at the function's name alone.
 fn function_binding_attribution(
     topology: &FinalizedTopology,
     scopes: &ScopeBuild,
@@ -1028,6 +980,45 @@ fn function_binding_attribution(
             ..issue
         });
     }
+}
+
+/// The specification's [REL-5] condition 1 judges the lookup of the root of an invariant's read,
+/// wherever in the relation the read stands, and names the invariant's place; a step's formation is
+/// its certificate's [PRF-1].
+fn invariant_read_attribution(
+    topology: &FinalizedTopology,
+    roles: &[ClassifiedRole],
+    issue: ResolutionIssue,
+) -> ResolutionIssue {
+    let Some(role) = roles.iter().find(|role| {
+        role.origin == issue.origin
+            && matches!(
+                role.kind,
+                RawRoleKind::LexicalUse(LexicalUseRole::PlaceBase | LexicalUseRole::InvariantValue)
+            )
+    }) else {
+        return issue;
+    };
+    let mut at = Some(role.owner);
+    while let Some(record) = at.and_then(|node| topology.node(node)) {
+        match record.production {
+            Production::ProofUse => {
+                return ResolutionIssue { rule: super::ResolutionRule::Prf1, ..issue };
+            }
+            Production::HeaderInvariant | Production::InvariantStmt | Production::TypeInvariant => {
+                return ResolutionIssue {
+                    rule: super::ResolutionRule::Rel5,
+                    unformed: Some(crate::semantic::Unformed {
+                        place: crate::semantic::Unformed::place(record.production),
+                        condition: 1,
+                    }),
+                    ..issue
+                };
+            }
+            _ => at = record.parent,
+        }
+    }
+    issue
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1111,7 +1102,7 @@ fn build_postcondition_records(
             .ok_or(ResolutionCompilerFailure::InvalidCanonicalTree)?;
         // [GRAM-2] the declaration writes one result or an ordered result
         // list; every ordinal's binder is a candidate a clause may name
-        // [CALL-4].
+        // [REL-3].
         let result_bindings = topology
             .node_children(function)
             .ok_or(ResolutionCompilerFailure::InvalidCanonicalTree)?
@@ -1150,7 +1141,7 @@ fn build_postcondition_records(
         // An unrouted clause's selector node is the first result binder, whose
         // candidate role is one of `result_binders` above; a routed clause's
         // selector node is the route, which carries its variant and its
-        // optional ordinal binder [CALL-4].
+        // optional ordinal binder [REL-3].
         let (class, route_ordinal, variant_target) = if route.is_none() {
             (PostconditionSelectorClass::Plain, None, None)
         } else {

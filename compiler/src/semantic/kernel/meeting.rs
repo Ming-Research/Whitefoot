@@ -334,14 +334,10 @@ impl Inquiry for Walked<'_, '_, '_> {
             shared => shared,
         };
         let same = one == Shared::One;
-        let unaligned = one == Shared::Unaligned;
         Some(Standing {
             surely: same,
             same,
             exchange: same,
-            on: !unaligned,
-            // Their steps give no depth of one beside the other.
-            cover: unaligned,
             ..Standing::START
         })
     }

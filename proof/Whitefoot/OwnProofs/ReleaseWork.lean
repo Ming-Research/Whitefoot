@@ -63,16 +63,12 @@ theorem empty_entry {s : Sparse} {i : Nat} {x : Owned} (he : EmptySparse s)
   | some ps =>
     rw [hf] at hg
     have hp := empty_find he hf
-    cases ps with
-    | nil => simp [Sparse.unpack] at hg
-    | vacant r =>
-      have hx : Owned.agg false 1 (.vacant r) = x := Option.some.inj hg
-      subst hx
-      exact empty_agg.mpr ⟨rfl, hp⟩
-    | full v r =>
-      have hx : Owned.agg false 1 (.full v r) = x := Option.some.inj hg
-      subst hx
-      exact empty_agg.mpr ⟨rfl, hp⟩
+    by_cases empty : ps = .nil
+    · subst empty
+      simp [Sparse.unpack] at hg
+    rw [Sparse.unpack_present empty] at hg
+    obtain rfl := Option.some.inj hg
+    simpa [Owned.releaseWork, Sparse.present_handles, Sparse.present_allocations, EmptyParts] using hp
 
 /-- A part of a value with no release work holds none. -/
 theorem empty_at {v w : Owned} {path : Path}

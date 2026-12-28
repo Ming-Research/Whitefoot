@@ -2,9 +2,8 @@
 mod repairs;
 
 use crate::diagnostic_repairs::{
-    DRAFT_CONTRACT_OPERAND_FIX, FLAT_CONTRACT_OPERATION_FIX, FLAT_OPERATION_FIX, FORM3_IDENT_FIX,
+    CONTRACT_OPERAND_FIX, FLAT_OPERATION_FIX, FORM3_IDENT_FIX,
     FORM3_LABEL_FIX, FORM3_TYPEID_FIX, GRAM2_CONTRACT_ORDER_FIX, GRAM9_BODY_FIX,
-    GRAM9_CONTRACT_FIX, RANGE1_BARE_BOOL_FIX,
 };
 use crate::lexer::TokenKind;
 use crate::syntax::grammar::{
@@ -12,7 +11,7 @@ use crate::syntax::grammar::{
     NamePredicate, Production, SelectAtom, SelectRow, grammar_node, grammar_prefixes,
 };
 use crate::syntax::terminal::{FixedTerminal, TerminalPredicate};
-use crate::{ByteOffset, RuleSet, SourceId};
+use crate::{ByteOffset, SourceId};
 
 use crate::ClassifiedToken;
 
@@ -47,17 +46,14 @@ pub(crate) struct DiagnosticSite<'tokens> {
 #[derive(Clone, Copy)]
 pub(crate) struct ProbeContext {
     /// The rules the source is judged under, which a rejection cites.
-    pub(crate) rules: crate::RuleSet,
     pub(crate) production: Production,
     pub(crate) atom_only: bool,
     /// Whether an open production frame is the `contract_block` of GRAM-2.
     pub(crate) in_contract: bool,
     /// Only a definition initializer can be split into preceding definitions
     /// without moving its operands out of their grammar scope. Result data,
-    /// routed payloads and range binders are unavailable there [TYPE-6, FN-9].
+    /// routed payloads and range binders are unavailable there [TYPE-6, REL-3].
     pub(crate) in_contract_define: bool,
-    /// An open production frame is a `range_clause`, whose relations admit no call.
-    pub(crate) in_range: bool,
     /// The nearest atom-bearing grammar role is an `infix_tail` operand.
     pub(crate) infix_operand: bool,
     /// The just-completed `infix_tail`'s final `atom` child, when no terminal
@@ -121,7 +117,7 @@ pub(crate) fn qualified_value_fix(path: &str, root: &str, name: &str) -> String 
         )
     };
     format!(
-        "a qualified path names only a callee, type, construction or destructuring target, never a value [MOD-5]: to read the const `{name}` here, add `alias {name} = {path};` to this record's alias header and write `{name}` in place of `{path}` [MOD-4]{root_spelling}; a const of this record's own module is written `{name}` with no alias"
+        "a qualified path names only a callee, type, construction or destructuring target, never a value [MOD-13]: to read the const `{name}` here, add `alias {name} = {path};` to this record's alias header and write `{name}` in place of `{path}` [MOD-4]{root_spelling}; a const of this record's own module is written `{name}` with no alias"
     )
 }
 
@@ -130,23 +126,8 @@ pub(crate) fn qualified_value_fix(path: &str, root: &str, name: &str) -> String 
 const fn production_fix(production: Production) -> Option<&'static str> {
     match production {
         Production::ContractBlock => Some(GRAM2_CONTRACT_ORDER_FIX),
-        Production::RangeRelation => Some(RANGE1_BARE_BOOL_FIX),
         _ => None,
     }
-}
-
-/// The rule that owns `production`'s definition in the grammar the site's
-/// bundle reads.
-fn owning_rule(
-    production: Production,
-    site: DiagnosticSite<'_>,
-) -> Result<SyntaxRule, DiagnosticResult> {
-    production
-        .owner(site.bundle.rule_set())
-        .map(SyntaxRule::from)
-        .ok_or(DiagnosticResult::Compiler(
-            ParseCompilerFailure::InvalidGrammarData,
-        ))
 }
 
 /// The repair a name slot admits, selected by the lexical class the slot's
@@ -428,18 +409,11 @@ fn dotted_override(
 /// local definition, and lifting its expressions can lose result/payload/range
 /// scope or facts from earlier requirements. Offer no unverified hoist there.
 fn atom_repair(
-    rules: crate::RuleSet,
     context: ProbeContext,
     nested_infix: bool,
 ) -> Option<&'static str> {
     if context.in_contract_define {
-        Some(if rules == crate::RuleSet::Draft {
-            DRAFT_CONTRACT_OPERAND_FIX
-        } else if nested_infix {
-            FLAT_CONTRACT_OPERATION_FIX
-        } else {
-            GRAM9_CONTRACT_FIX
-        })
+        Some(CONTRACT_OPERAND_FIX)
     } else if context.in_contract {
         None
     } else {
@@ -509,7 +483,6 @@ pub(crate) fn qualified_value_path(
 }
 
 fn forbidden_atom_override(
-    rules: crate::RuleSet,
     source: SourceId,
     tokens: &[ClassifiedToken],
     cursor: usize,
@@ -533,7 +506,7 @@ fn forbidden_atom_override(
                 second.token().id().end(),
             ),
             expected,
-            mechanical_fix: atom_repair(rules, context, true).map(SyntaxRepair::Fixed),
+            mechanical_fix: atom_repair(context, true).map(SyntaxRepair::Fixed),
         }));
     }
     if !context.atom_only {
@@ -597,10 +570,10 @@ fn forbidden_atom_override(
     } else if marked_call_start || (construct_start && context.in_contract) {
         // A musttail call cannot be lifted to a let [FN-10], and spawn
         // admission depends on the callee [WAIT-3]. Construction is always
-        // inadmissible in definitions [FN-8], so that route also fails.
+        // inadmissible in definitions [REL-3], so that route also fails.
         None
     } else {
-        atom_repair(rules, context, nested_infix).map(SyntaxRepair::Fixed)
+        atom_repair(context, nested_infix).map(SyntaxRepair::Fixed)
     };
     Ok(Some(SyntaxIssue {
         rule: SyntaxRule::Gram9,
@@ -620,21 +593,20 @@ fn forbidden_atom_override(
 /// path, expecting the call continuation `::` or `(`.
 fn qualified_value_override(
     context: ProbeContext,
-    rules: RuleSet,
     cursor: usize,
 ) -> Option<SyntaxIssue> {
     let site = context.qualified_value?;
     if !site.applies_at(cursor) {
         return None;
     }
-    let mut expected = ExpectedBuilder::empty(rules);
+    let mut expected = ExpectedBuilder::empty();
     for terminal in [FixedTerminal::ColonColon, FixedTerminal::LeftParen] {
         expected.insert(LookaheadPredicate::Terminal(TerminalPredicate::Fixed(
             terminal,
         )));
     }
     Some(SyntaxIssue {
-        rule: context.rules.select(SyntaxRule::Mod5, SyntaxRule::Mod13),
+        rule: SyntaxRule::Mod13,
         coordinate: site.path.path(),
         expected: expected.finish(),
         mechanical_fix: Some(SyntaxRepair::QualifiedValue(site.path)),
@@ -779,7 +751,7 @@ fn program_leftover(
     Some(SyntaxIssue {
         rule: SyntaxRule::Gram2,
         coordinate: SyntaxCoordinate::new(site.source, id.start(), id.end()),
-        expected: ExpectedBuilder::only_end(site.bundle.rule_set()).finish(),
+        expected: ExpectedBuilder::only_end().finish(),
         mechanical_fix: None,
     })
 }
@@ -815,15 +787,9 @@ fn follows_in_production(node: GrammarNodeId, token: Option<&ClassifiedToken>) -
     let Some(token) = token else {
         return false;
     };
-    // The node belongs to exactly one of the two grammars' arenas.
-    let Some(path) = [RuleSet::Active, RuleSet::Draft]
-        .into_iter()
-        .flat_map(|rules| {
-            crate::syntax::grammar::productions(rules)
-                .iter()
-                .filter_map(move |production| production.root(rules))
-        })
-        .find_map(|root| enclosing_path(root, node))
+    let Some(path) = crate::syntax::grammar::productions()
+        .iter()
+        .find_map(|production| enclosing_path(production.root(), node))
     else {
         return false;
     };
@@ -899,7 +865,6 @@ fn first_accepts(node: GrammarNodeId, token: &ClassifiedToken) -> (bool, bool) {
 }
 
 fn frontier(
-    rules: RuleSet,
     decision: Decision,
     tokens: &[ClassifiedToken],
     cursor: usize,
@@ -939,7 +904,7 @@ fn frontier(
             ParseCompilerFailure::InvalidGrammarData,
         ));
     }
-    let mut expected = ExpectedBuilder::empty(rules);
+    let mut expected = ExpectedBuilder::empty();
     let mut transparent_name = None;
     let mut transparent_disagreement = false;
     let mut atom_only = false;
@@ -1054,7 +1019,6 @@ fn override_issue(
         site.cursor
     };
     if let Some(issue) = forbidden_atom_override(
-        site.bundle.rule_set(),
         site.source,
         site.tokens,
         atom_cursor,
@@ -1069,7 +1033,7 @@ fn override_issue(
     {
         return Ok(Some(issue));
     }
-    if let Some(issue) = qualified_value_override(context, site.bundle.rule_set(), site.cursor) {
+    if let Some(issue) = qualified_value_override(context, site.cursor) {
         return Ok(Some(issue));
     }
     if let Some(token) = site.tokens.get(boundary) {
@@ -1186,7 +1150,6 @@ fn descend_or_issue(
 ) -> Result<Option<SyntaxIssue>, DiagnosticResult> {
     let pending = tasks.iter().rev().filter_map(|task| task.continuation());
     let value = frontier(
-        site.bundle.rule_set(),
         decision,
         site.tokens,
         site.cursor,
@@ -1203,7 +1166,7 @@ fn descend_or_issue(
         let node = arm_node(decision, arm).map_err(DiagnosticResult::Compiler)?;
         let Some(node) = node else {
             return Ok(Some(SyntaxIssue {
-                rule: owning_rule(decision.production(), site)?,
+                rule: SyntaxRule::from(decision.production().owner()),
                 coordinate: boundary_coordinate(
                     site.source,
                     site.source_len,
@@ -1233,7 +1196,7 @@ fn descend_or_issue(
         return Ok(None);
     }
     Ok(Some(SyntaxIssue {
-        rule: owning_rule(decision.production(), site)?,
+        rule: SyntaxRule::from(decision.production().owner()),
         coordinate: boundary_coordinate(
             site.source,
             site.source_len,
@@ -1253,7 +1216,7 @@ fn direct_mismatch_inner(
     site: DiagnosticSite<'_>,
     work: &mut Work,
 ) -> DiagnosticResult {
-    let mut builder = ExpectedBuilder::empty(site.bundle.rule_set());
+    let mut builder = ExpectedBuilder::empty();
     builder.insert(LookaheadPredicate::Terminal(expected_terminal));
     let expected = builder.finish();
     match dotted_override(site.source, site.tokens, site.cursor, expected, work) {
@@ -1262,7 +1225,6 @@ fn direct_mismatch_inner(
         Err(failure) => return DiagnosticResult::Resource(failure),
     }
     match forbidden_atom_override(
-        site.bundle.rule_set(),
         site.source,
         site.tokens,
         site.cursor,
@@ -1274,7 +1236,7 @@ fn direct_mismatch_inner(
         Ok(None) => {}
         Err(failure) => return DiagnosticResult::Resource(failure),
     }
-    if let Some(issue) = qualified_value_override(context, site.bundle.rule_set(), site.cursor) {
+    if let Some(issue) = qualified_value_override(context, site.cursor) {
         return DiagnosticResult::Issue(issue);
     }
     if let Some(token) = site.tokens.get(site.cursor) {
@@ -1314,10 +1276,7 @@ fn direct_mismatch_inner(
             });
         }
     }
-    let rule = match owning_rule(context.production, site) {
-        Ok(rule) => rule,
-        Err(result) => return result,
-    };
+    let rule = SyntaxRule::from(context.production.owner());
     match boundary_coordinate(site.source, site.source_len, site.tokens, site.cursor, 0) {
         Ok(coordinate) => DiagnosticResult::Issue(SyntaxIssue {
             rule,
@@ -1380,15 +1339,12 @@ fn probe(
                 match node.kind() {
                     GrammarNodeKind::Production(production) => {
                         let nested = ProbeContext {
-                            rules: task_context.rules,
                             production,
                             atom_only: node.is_atom_only_reference(),
                             in_contract: task_context.in_contract
                                 || production == Production::ContractBlock,
                             in_contract_define: task_context.in_contract_define
                                 || production == Production::ContractDefine,
-                            in_range: task_context.in_range
-                                || production == Production::RangeClause,
                             infix_operand: match production {
                                 Production::InfixTail => true,
                                 Production::Psuffix
@@ -1408,11 +1364,7 @@ fn probe(
                                 _ => task_context.match_binder,
                             },
                         };
-                        let Some(root) = production.root(site.bundle.rule_set()) else {
-                            return DiagnosticResult::Compiler(
-                                ParseCompilerFailure::InvalidGrammarData,
-                            );
-                        };
+                        let root = production.root();
                         if let Err(failure) =
                             push_probe(&mut tasks, ProbeTask::Execute(root, nested), site.limits)
                         {
@@ -1592,7 +1544,6 @@ fn diagnose_decision_inner(
     continuation: impl Iterator<Item = Continuation> + Clone,
 ) -> DiagnosticResult {
     let value = match frontier(
-        site.bundle.rule_set(),
         decision,
         site.tokens,
         site.cursor,
@@ -1641,10 +1592,7 @@ fn diagnose_decision_inner(
         Ok(coordinate) => coordinate,
         Err(failure) => return DiagnosticResult::Compiler(failure),
     };
-    let rule = match owning_rule(decision.production(), site) {
-        Ok(rule) => rule,
-        Err(result) => return result,
-    };
+    let rule = SyntaxRule::from(decision.production().owner());
     DiagnosticResult::Issue(SyntaxIssue {
         rule,
         coordinate,

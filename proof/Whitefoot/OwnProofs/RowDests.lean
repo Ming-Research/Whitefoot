@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.CallAccess
+import Whitefoot.OwnProofs.CopiedTarget
 import Whitefoot.OwnProofs.RowFits
 import Whitefoot.OwnProofs.StructuralRow
 
@@ -164,7 +165,7 @@ theorem above_parts (law : LawfulCells tc) {a q w : Place} {U T : Ty} (fit : hol
       · exact ⟨_, get_part value (i := Layout.slots) rfl, rfl⟩
       · contradiction
     · rw [ite_eq_right keyed] at slots
-      have slots := (Bool.and_eq_true_iff.mp slots).2
+      have slots := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp slots).2).1
       split at slots
       · exact ⟨_, get_part value (i := Layout.slots) rfl, rfl⟩
       · contradiction
@@ -210,11 +211,11 @@ private theorem target_origin (d : RowDone C P Ty) {row : List RowEntry} {q : Pl
     have good := RowBinding.state_good (d := d.toRowRun) (pre := d.node.evs.dropLast) (List.dropLast_prefix _)
     rw [(d.toRowRun.capturePositions d.node.evs.dropLast).2.2.1] at good
     have state : RowBinding.StateRoot d.b l.root := good.resolve_root (p := p)
-      (fun name eq => (RowTail.place_not_state d.toRowRun mem (p := p) (by simp [Ev.places]) name eq).elim) hl
+      (fun name eq => (RowOperands.place_not_state d.toRowRun mem (p := p) (by simp [Ev.places]) name eq).elim) hl
     have binder : y ∈ d.b.atomicBinders := state y ((Joins.known_root l).symm.trans root)
     obtain ⟨ks, bound⟩ := bound
     refine .statement y binder o proot ⟨ks, WriteSource.binder_start d.toRowRun binder ?_ d.finalBoundary bound⟩
-    intro z g begins
+    intro _ z g begins
     have only := d.toRowRun.atomic_only begins
     rw [only] at last
     simp at last
@@ -371,7 +372,7 @@ theorem dest_table (respects : Respects d k) (writes : ∀ p, Entry d p → ∀ 
       have low : a.covers (c.below [Layout.lengths, 0]) = true := by
         rw [below_two]
         exact ov_covers_trans top (ov_covers_below _ _)
-      have covers := (RowEdit.word_over (wordPath_length plain el keyed) address (placed_position nc typedA)
+      have covers := (RowEdit.word_over (wordPath_length plain el keyed (by decide)) address (placed_position nc typedA)
         low).resolve_right fun eq => by
           have len := (ov_covers_iff.mp top).2.length_le
           rw [eq] at len

@@ -857,12 +857,6 @@ impl<'s, 'f> Updates<'s, 'f> {
             CheckedExpression::RangeElementMeasure { place, .. } => self
                 .places
                 .resolve(PlaceRoot::Binding(place.root.binding), &place.place_path()),
-            CheckedExpression::ArrayMeasure {
-                root: CheckedArrayRoot::Binding { binding, fields },
-                ..
-            } => self
-                .places
-                .resolve(PlaceRoot::Binding(*binding), &field_steps(fields)),
             _ => return false,
         };
         !measured.is_empty()
@@ -938,7 +932,7 @@ fn evaluated(statement: &CheckedStatement) -> Vec<&CheckedExpression> {
         CheckedStatement::CountedRange { lower, upper, .. } => vec![lower, upper.as_ref()],
         CheckedStatement::Atomic { targets, guard, .. } => targets
             .iter()
-            .flat_map(|target| target.expressions())
+            .map(|target| target.handle.as_ref())
             .chain(guard.as_deref())
             .collect(),
         _ => statement_value(statement).into_iter().collect(),

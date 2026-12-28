@@ -8,7 +8,7 @@ Programs beside `reboundInLoop` of `PartEdgesTesting.lean`. Each run is
 compared with its symbolic code at every step, each transfer is formed, and
 each header's settled summary describes what every input brings
 (`codeProblems`). What a run holds and which old value a state must not
-derive are read off the draft: a write changes the place the reference has
+derive are read off the specification: a write changes the place the reference has
 in that iteration [STATE-3], an alias or a part keeps the place it was formed
 with [REF-1], and a header knows a reference by one shape for each root, or
 by the common prefix of several [REF-1, STATE-5]. The last section alters
