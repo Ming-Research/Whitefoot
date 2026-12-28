@@ -30,7 +30,7 @@ theorem Laid.row_defined (h : Laid prog c r env) (values : ValuesWellTyped tc c 
   cases at_ with
   | @node fd b i hf hb hs hi =>
     obtain ⟨ni, ok⟩ := h.node hf hb hi
-    have real := h.realized.1 f.point f.act fn i fd b hs hf hb
+    have real := h.nodes f.point f.act fn i fd b hs hf hb
     have typed : ∀ t, i ≠ b.returnSink → operandType (b.node i) = some t →
         HandsTyped tc t (r.operand f.point f.act) st.reach m.store := fun t ns operand =>
       values m s st f fn i fd b t reach next.1 here next.2.1 next.2.2 mode (by rw [frames]; rfl) hs hf hb ni ns operand
@@ -120,7 +120,7 @@ theorem Laid.starts_paid (h : Laid prog c r env) : StartsPaid c prog r := by
 theorem callStepsProgress : CallStepsProgress := by
   intro T K C P _ _ _ _ tc prog c r env m s why accepted realized structural members supplied values exact_ _ _ _ reach
     stop
-  have h : Laid prog c r env := ⟨accepted, realized, structural, members, supplied⟩
+  have h : Laid prog c r env := ⟨accepted, realized.1, structural, members, supplied⟩
   exact h.progress h.starts_paid values exact_ reach stop
 
 end CallProof

@@ -143,6 +143,7 @@ structure RowPremises (prog : Prog T K) (c : C) (r : Realization T P) (env : Env
     Prop where
   run : RunTo c env ms p
   laid : Laid prog c r env
+  destinations : ∀ q, q < p → DestinationsRealizedAt c env prog r (ms q)
   paths : PathsResolveByStep prog r
   unnamed : ∀ f ∈ prog, f.boundary.NamesNoSummary
   refs : ReferencesKept c env prog r ms p

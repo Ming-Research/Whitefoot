@@ -234,7 +234,8 @@ theorem RowPremises.node_writes (R : RowPremises prog c r env ms p) {q t : Nat} 
   · rw [← root] at copy
     exact (passed.1 copy).elim
   rw [same] at cov root
-  obtain ⟨bound, X, contributed, write, ⟨y, rooted⟩, over⟩ := written_by_node R.laid.accepted R.laid.realized R.written
+  obtain ⟨bound, X, contributed, write, ⟨y, rooted⟩, over⟩ := written_by_node R.laid.accepted R.laid.nodes
+    (R.destinations q lt) R.written
     (R.stored q lt) run at_.site at_.fn at_.body ran mem
     (passed_in (passed.root root.symm) le hy hh .self at_.site (.inl rfl))
   refine ⟨bound, X, contributed, ⟨y, rooted⟩, fun _ => write, R.node_covers (Nat.le_refl q) qp lt (running_has run)

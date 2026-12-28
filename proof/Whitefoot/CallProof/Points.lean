@@ -144,7 +144,7 @@ variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T
 /-- The premises of the statements about points. -/
 structure Laid (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) : Prop where
   accepted : Accepted prog r.states
-  realized : RealizesCalls c env prog r
+  nodes : CallNodesRealized c prog r
   structural : ControlCellsStructural c prog r
   members : MembersRealized c prog r
   supplied : SuppliedCodeConfined c prog r
@@ -163,7 +163,7 @@ theorem Laid.ends (h : Laid prog c r env) {fn : String} {f : Fn T K} {b : BodyVi
     (hi : i ∈ reachableVertices b) :
     RowEnds (NodeCtl prog r f (b.node i)) (NodeOut (b.node i)) (Code.rowAt c pt act) := by
   obtain ⟨ni, ok⟩ := h.node hf hb hi
-  refine node_ends (h.realized.1 pt act fn i f b hs hf hb) ni fun mode t e => ?_
+  refine node_ends (h.nodes pt act fn i f b hs hf hb) ni fun mode t e => ?_
   rw [e] at ok
   exact forwards_one ok
 
@@ -389,7 +389,7 @@ end
 theorem completesByReturn : CompletesByReturn := by
   intro T K C P _ _ _ _ prog c r env m st fr fn f b accepted realized structural members supplied reach mem frame
     hf hb site
-  have h : Laid prog c r env := ⟨accepted, realized, structural, members, supplied⟩
+  have h : Laid prog c r env := ⟨accepted, realized.1, structural, members, supplied⟩
   obtain ⟨gn, at_, _⟩ := chained_all (h.chained reach st mem) fr frame
   obtain ⟨_, f', b', hf', hb', reached⟩ := h.at_site at_ site
   obtain rfl := Option.some.inj (hf.symm.trans hf')
@@ -400,7 +400,7 @@ theorem completesByReturn : CompletesByReturn := by
 theorem waitingOnlyUnderWaiting : WaitingOnlyUnderWaiting := by
   intro T K C P _ _ _ _ prog c r env m s st accepted realized structural members supplied reach stop here fr frame
     fn i f site hf
-  have h : Laid prog c r env := ⟨accepted, realized, structural, members, supplied⟩
+  have h : Laid prog c r env := ⟨accepted, realized.1, structural, members, supplied⟩
   obtain ⟨gn, at_, waits⟩ := chained_all (h.chained reach st (List.mem_of_find?_eq_some here)) fr frame
   obtain ⟨rfl, _⟩ := h.at_site at_ site
   exact waits (host_stop here stop) f hf

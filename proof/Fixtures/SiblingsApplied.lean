@@ -1023,7 +1023,7 @@ theorem kept : ArgumentsStillSelectAt code takeAll prog real entryCall ms 5 :=
     (fun n _ => ⟨positions_kept n, states_missed n⟩) (fun n _ _ _ _ => CallProof.callsJudgedTruly (answers n))
 
 theorem given : CallProof.Given prog code real judge launchReading takeAll entryCall ms 5 where
-  laid := ⟨accepted, realizes, structural, members, supplied⟩
+  laid := ⟨accepted, realizes.1, structural, members, supplied⟩
   consts := consts
   paths := resolved
   cells _ _ := lawful

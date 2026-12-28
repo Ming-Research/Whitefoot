@@ -385,7 +385,8 @@ include run accepted realized structural members confined paths unnamed parts wr
 activation was passed, is in a destination of its results or lies under an entry
 of its function's row read in the store it first runs in [EFF-2, EFF-5]. -/
 theorem rowCoveredFromStart : RowCoveredFromStart c env prog r ms p := by
-  have R : RowPremises prog c r env ms p := ⟨run, ⟨accepted, realized, structural, members, confined⟩, paths, unnamed,
+  have R : RowPremises prog c r env ms p := ⟨run, ⟨accepted, realized.1, structural, members, confined⟩,
+    (fun q _ => realized.2.1 (ms q)), paths, unnamed,
     refs, passed, positions, written, stored, arguments, rows, guards, joins, supplied, controls, parts, crossing, outside⟩
   intro j s₀ st₀ g A t n s x a begins ltj no lt made from_ told named
   exact R.done t lt n s x a made named j s₀ st₀ g A begins ltj no from_ told
@@ -393,7 +394,8 @@ theorem rowCoveredFromStart : RowCoveredFromStart c env prog r ms p := by
 /-- Each such access in no destination lies under a path of the node that the
 activation, or one that runs its function for it, executes [EFF-2]. -/
 theorem nodesCoverAccesses : NodesCoverAccesses c env prog r ms p := by
-  have R : RowPremises prog c r env ms p := ⟨run, ⟨accepted, realized, structural, members, confined⟩, paths, unnamed,
+  have R : RowPremises prog c r env ms p := ⟨run, ⟨accepted, realized.1, structural, members, confined⟩,
+    (fun q _ => realized.2.1 (ms q)), paths, unnamed,
     refs, passed, positions, written, stored, arguments, rows, guards, joins, supplied, controls, parts, crossing, outside⟩
   intro j s₀ st₀ g A t n s x a begins ltj no lt made from_ told named other
   rcases (R.both lt (fun t' n' pre => R.done t' (by unfold Precedes at pre; omega) n') made named begins ltj no from_

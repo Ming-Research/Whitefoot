@@ -94,6 +94,15 @@ theorem recalled_formed {s : Store} {act : ActId} (h : heldWellFormed (s.recall 
 section
 variable [Code C P] {c : C} {env : Env} {m : Machine P} {ms : Nat → Machine P} {p : Nat} {act : ActId}
 
+/-- The activation itself is among the descendants for which the passed
+state stays outside any state opened by the running frame. -/
+theorem missOpened {prog : Prog T K} {r : Realization T P} (held : PassedStatesHeldAt c env r ms p) :
+    ParametersMissOpenedStatesAt c env prog r (ms p) := by
+  intro s st fr fn i f x a u v run site _ _ opened hu hv
+  obtain ⟨hs, hf⟩ := running_mem run
+  exact (held p fr.act x u (Nat.le_refl _) (running_has run) hu st hs fr hf .self).2
+    s fn i a v run site opened hv
+
 /-- The entry's frame is there as an execution starts. -/
 theorem start_has (run : RunTo c env ms p) : (ms 0).hasFrame (startFrame (P := P) c).act := by
   rw [run.1]
@@ -940,7 +949,7 @@ theorem argumentsStillSelect : ArgumentsStillSelect := by
     have ok := permitted g.origin _ choice
     rwa [launch_view run site step lt] at ok
   have G : Given prog c r J R env e ms p :=
-    { laid := ⟨accepted, realized, structural, members, supplied⟩, consts, paths, cells, written, values, made,
+    { laid := ⟨accepted, realized.1, structural, members, supplied⟩, consts, paths, cells, written, values, made,
       run, rows, refs, launched, runs, passed, states, changes, formed, nodes, answers }
   exact G.select G.kept
 

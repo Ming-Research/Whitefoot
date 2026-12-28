@@ -10,6 +10,6 @@ theorem samePositionsOfKeys {T : Type} {val v : Valuation} {ts : List (StepR T)}
     (keys : KeyVals val v) (plain : (ts.flatMap StepR.syms).any Sym.keyed = false) :
     SamePositions v val ts ts := by
   refine List.map_congr_left fun s hs => List.map_congr_left fun i hi => keys i ?_
-  exact List.any_eq_false.mp plain i (List.mem_flatMap.mpr ⟨s, hs, hi⟩)
+  exact Bool.eq_false_iff.mpr (List.any_eq_false.mp plain i (List.mem_flatMap.mpr ⟨s, hs, hi⟩))
 
 end Kernel.CallProof

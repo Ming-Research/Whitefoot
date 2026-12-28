@@ -249,7 +249,7 @@ theorem rowApartSound : RowApartSound := by
   intro T K C P _ _ _ _ prog c r env e ms p accepted realized structural members supplied consts paths cells run kept
     answers made passed s st fr fn i f running site hf
   have H : Setting prog c r env e ms p :=
-    ⟨run, ⟨accepted, realized, structural, members, supplied⟩, consts, paths, cells, kept, answers, made, passed⟩
+    ⟨run, ⟨accepted, realized.1, structural, members, supplied⟩, consts, paths, cells, kept, answers, made, passed⟩
   obtain ⟨began, f', b, at_, reached⟩ := H.laid.began paths.selfTail run running site
   obtain rfl := Option.some.inj (hf.symm.trans at_.fn)
   have used : InUse c env ms p fr.act := by
