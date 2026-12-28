@@ -1031,6 +1031,10 @@ The Lean model's ownership check judges what an invariant or a separation certif
 The Lean proof for paths below a reference parameter assumes the row or contract observes what selects a slot or payload when the type and bound alone do not determine it.
 - rejected: an agent proposed a second check at acceptance that the row names the element or enum; the architect rejected it for the owner, because a row can name just a field of the element and a requirement alone can establish a variant [EFF-2, REF-1].
 
+### decision lean-a-read-names-a-value-of-its-type
+In the Lean model a taken read, direct or through a reference, names a value of its node's type, also where it names an older value again.
+- rejected: an agent proposed leaving the step as it was and proving by an induction over the whole execution that older values have their types; the architect rejected it for the owner, because it would go through calls, joins and loop headers again for the same theorem.
+
 ### decision lean-header-formation-checks-the-list-of-writes
 When a loop header keeps any part of a root, the Lean model checks at formation that each back edge's version can differ from the entering version only where the header lists a write.
 - rejected: an agent proposed proving the list complete for every source program; the architect rejected it for the owner, because that proof would follow every statement, call and path through the body, and only accepted programs need the result.
