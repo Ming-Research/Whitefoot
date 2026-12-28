@@ -37,10 +37,10 @@ theorem leaves_end {hist : Array Event → σ.History} (reads : ReadsTrace σ hi
     obtain ⟨h, left, valid', refs', says⟩ := leave_step_by reads valid refs place (.inr spent)
     have one : ActsTaken σ S [.leave x] a { a with history := h } prior
         (FromAct S (.leave x) a { a with history := h } prior) :=
-      taken_here fun v _ _ => ⟨rfl, fun n mem new => by
+      taken_here fun v _ _ => ⟨rfl, ⟨(fun n mem new => by
         have known : S.has n.name = true := has_of_mem (show n ∈ S.nodes from mem)
         rw [known] at new
-        cases new, left⟩
+        cases new), left⟩⟩
     obtain ⟨h', out, rest, same⟩ := leaves_end reads gone
       (prior := FromAct S (.leave x) a { a with history := h } prior) valid' refs'
       fun y mem => each y (List.mem_cons_of_mem _ mem)
@@ -209,7 +209,7 @@ theorem ends_held (h : Here R src m prior s f strand fn s0 st0 inputs)
   have valid : Reader.validAt (st0.applyAll e.acts) f.readAct (m.afterRow s t acc).trace [] a = true := by
     have first := end_valid (t' := t) (ends := []) left fun x mem => nomatch (show x ∈ ([] : List Root) from mem)
     rwa [List.append_nil] at first
-  obtain ⟨last, final, taken, same⟩ := leaves_end premises.validity gone (prior := prior_) valid refs
+  obtain ⟨last, _, taken, same⟩ := leaves_end premises.validity gone (prior := prior_) valid refs
     fun x mem => ⟨(made.places x).trans (reading_place (bound x mem)), spent t acc rs ran x mem⟩
   rw [acts] at into
   have fits : st0.actsFormed (e.acts ++ gone.map Act.leave) = true := by
