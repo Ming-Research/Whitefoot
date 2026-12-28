@@ -371,18 +371,25 @@ theorem pairs_plain {ls : List (Act σ × Act σ)} {after : List (Act σ)} (quie
 
 theorem parts_good (laws : StateLaws σ) (w : WF s) {rd : ActReads σ} {B : String → Option σ.Ty} {fuel : Nat}
     {name : String} {pl : Tree} {q : PlaceAt} (hp : placeActs rd name fuel pl = some (acts, q))
-    (rooted : ∀ t, WF t → Typed W t → Rooted rd B t) (typed : Typed W s)
-    {ls : List (Act σ × Act σ)} {after : List (Act σ)} (quiet : Rootless after)
-    (each : ∀ l ∈ ls, ∃ name' take more x root ver o v, l = (take, .declare x root name' ver) ∧
+    (rooted : ∀ t, WF t → Typed W t → Rooted rd B t) (typed : Typed W s) {ps : List (Act σ × Act σ)}
+    {mid : List (Act σ)} (quiet : Rootless mid) {value : Act σ}
+    (whole : Formed.rooting value = false)
+    (each : ∀ p ∈ ps, ∃ name' take more x root ver o v, p = (take, .declare x root name' ver) ∧
       ({ q with path := q.path ++ more } : PlaceAt).reading name' = some take ∧ State.startsAtOffset more = false ∧
       PlaceTyped rd B pl (some o) ∧ pathTy σ o more = some v ∧ C root v) :
-    Good p C s (acts ++ ls.map (·.1) ++ after ++ ls.map (·.2)) := by
-  rw [List.append_assoc acts, List.append_assoc acts]
-  refine good_then (place_rootless hp) (pairs_plain quiet fun l mem => ?_) fun f1 f2 => ?_
+    Good p C s (acts ++ value :: ps.map (·.1) ++ mid ++ ps.map (·.2)) := by
+  have e : acts ++ value :: ps.map (·.1) ++ mid ++ ps.map (·.2) =
+      acts ++ [value] ++ (ps.map (·.1) ++ mid ++ ps.map (·.2)) := by simp
+  have still := rootless_append (place_rootless hp) (rootless_one whole)
+  rw [e]
+  refine good_then still (pairs_plain quiet fun l mem => ?_) fun f1 f2 => ?_
   · obtain ⟨name', take, _, x, root, ver, _, _, rfl, read, _⟩ := each l mem
     exact ⟨Formed.reading_rootless _ _ _ read, x, root, name', ver, rfl⟩
-  · exact placed_wanted laws hp w f1 rooted typed (applyAll_wf laws w f1) (Keeps.refl _)
-      (Typed.applyAll laws w f1 (silent_wanted (rootless_silent (place_rootless hp))) typed) quiet each f2
+  · obtain ⟨g1, g2⟩ := formed_append f1
+    refine placed_wanted laws hp w g1 rooted typed (applyAll_wf laws w f1) ?_
+      (Typed.applyAll laws w f1 (silent_wanted (rootless_silent still)) typed) quiet each f2
+    rw [applyAll_append]
+    exact keeps_acts laws (applyAll_wf laws w g1) g2
 
 /-! ## The arms of a match -/
 

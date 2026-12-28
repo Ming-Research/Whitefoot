@@ -152,8 +152,12 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
       · next acts q made =>
         obtain ⟨w, output⟩ := (evaluations I fuel).place _ _ take.path (acts, q) made
         split
-        · next bs es hbs hes =>
-          refine hEdge _ _ _ _ following_site (walks_pairs w ?_ ?_)
+        · next value bs es hv hbs hes =>
+          have read : Calm (sourceFixes sp f) value := reading_calm q _ value hv
+          refine hEdge _ _ _ _ following_site ?_
+          rw [show acts ++ value :: bs.map Prod.fst = (acts ++ [value]) ++ bs.map Prod.fst by
+            simp only [List.append_assoc, List.cons_append, List.nil_append]]
+          refine walks_pairs (w.append (walks_one read)) ?_ ?_
           · refine Formed.gives_mapM (P := fun l : Act σ × Act σ =>
               Calm (sourceFixes sp f) l.1 ∧ Calm (sourceFixes sp f) l.2) _ (fun ⟨fld, bd⟩ hx => ?_) bs hbs
             obtain ⟨fb, hfb, kids⟩ := List.mem_filterMap.1 hx
