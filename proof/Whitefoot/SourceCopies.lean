@@ -12,7 +12,7 @@ scope, places under them, places that what it reads selects, and the places
 the reader's releases give. Where the names of the source and of the
 parameters its instances have, and those releases, are none of the machine's
 copies, and no name of the source is a temporary of the construct table's
-(`ReaderNames`), each row is plain (`SiteCode.rowAt_plain`): a temporary is
+or an opened state's (`OpenName`, `ReaderNames`), each row is plain (`SiteCode.rowAt_plain`): a temporary is
 written and taken whole, and no reference is formed of one. What the host
 supplies selects no place (`RowsNameTheirPlaces`), so no strand of an
 execution names a member's copy (`siteCode_copiesUnnamed`).
@@ -20,8 +20,9 @@ execution names a member's copy (`siteCode_copiesUnnamed`).
 
 namespace Kernel
 
-/-- The names of a source are none the machine keeps for its copies and none the
-construct table keeps for its temporaries, the names of the parameters of each
+/-- The names of a source are none the machine keeps for its copies, none the
+construct table keeps for its temporaries and none the symbolic code gives an
+opened state (`OpenName`), the names of the parameters of each
 instance a reader gives of a function with no source body are no copies', and
 the releases it gives for bindings that are no copies are of such places. -/
 structure ReaderNames (prm : RowParams) (src : Source) : Prop where
