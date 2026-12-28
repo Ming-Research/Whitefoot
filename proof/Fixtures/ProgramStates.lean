@@ -67,7 +67,26 @@ def judged (name : String) (src : SourceProgram) (expected : List (String × Str
   let got := refused src
   demand (if got == expected then [] else [s!"{name}: {got}, not {expected}"])
 
+/-- The rules by which chapter 6 refuses a program's modules. -/
+def typingRefusals (src : SourceProgram) : List String :=
+  let p := ReadRecords.readProgram src
+  match Modules.boundUnit p with
+  | .ok u => u.modules.filterMap fun m => (Kernel.Modules.Fixtures.verdict6Of p m).map (·.rule)
+  | _ => ["no bound unit"]
+
+/-- Every unread place of a program, each with the line it is written at. -/
+def unreadIn (src : SourceProgram) (g : Given := given) : List (ReadRecords.Form × String) :=
+  (unreadData g src).map fun u => (u.form, lineAt src u.site)
+
+/-- A program that chapter 6 accepts and that leaves nothing unread. -/
+def whole (name : String) (src : SourceProgram) : IO Unit :=
+  demand (if (typingRefusals src).isEmpty && (unreadIn src).isEmpty then [] else
+    [s!"{name}: refused by {typingRefusals src}, unread {reprStr (unreadIn src)}"])
+
 /-! ## Constants of one spelling -/
+
+#eval whole "a parameter and a binding of one name" constants
+#eval whole "two modules' constants of one name" twice
 
 #eval judged "a parameter and a binding of one name" constants []
 #eval judged "two modules' constants of one name" twice []
@@ -151,6 +170,7 @@ def sameTypes (second : String) : SourceProgram := modules
   "public struct S {\n  public p: u64;\n  public q: u64;\n}\n" ""
   "public struct S {\n  public q: u64;\n  public p: u64;\n}\n" ""
 
+#eval whole "two types of one spelling" (sameTypes "q")
 #eval judged "each selection by its own type" (sameTypes "q") []
 #eval judged "the other field of the second" (sameTypes "p") [("requirement", "let v = two(n: t.p);")]
 
@@ -162,6 +182,27 @@ def counting (header after : String) : SourceProgram := bundle
 #eval judged "invariants that hold" (counting "5_u64" "5_u64") []
 #eval judged "a header invariant that fails" (counting "4_u64" "4_u64") [("header", "loop (")]
 #eval judged "a local invariant that fails" (counting "5_u64" "3_u64") [("state", "invariant done: i <= 3_u64;")]
+
+/-! ## What is listed as unread, where it is written -/
+
+/-- A relation over `unit`, which is no value of a relation [REL-2], in each
+place that writes one. -/
+def unreadClauses : SourceProgram := bundle
+  "fn need(n: u64) -> result: unit pure contract {\n  requires n == unit;\n} {\n  return unit;\n}\n\nfn main() -> result: unit pure {\n  loop (\n    invariant odd: 1_u64 == unit\n  ) {\n    break;\n  }\n  for (\n    i in 0_u64..4_u64,\n    apart(p, q) {\n      use (p < unit);\n    }\n  ) {\n    let k = i;\n  }\n  invariant last: 1_u64 == unit;\n  return unit;\n}\n"
+
+#eval demand <|
+  let got := unreadIn unreadClauses
+  let expected : List (ReadRecords.Form × String) := [
+    (.unreadContract, "fn need(n: u64) -> result: unit pure contract {"), (.unreadClause, "invariant odd: 1_u64 == unit"),
+    (.unreadClause, "apart(p, q) {"), (.unreadClause, "invariant last: 1_u64 == unit;")]
+  if got == expected then [] else [s!"unread clauses: {reprStr got}"]
+
+#eval demand <|
+  let absent := unreadIn (bundle "fn main() -> result: unit pure {\n  let x = absent();\n  return unit;\n}\n")
+  let unended := unreadIn constants { given with fuel := 1 }
+  (if absent.contains (.unresolvedCallee, "absent();") then [] else [s!"a callee of no name: {reprStr absent}"]) ++
+    if unended.contains (.unfinishedWalk, "fn main() -> result: unit pure {") then [] else
+      [s!"a walk not ended: {reprStr unended}"]
 
 /-! ## An invariant of a type, over a constant [INV-1, INV-2] -/
 

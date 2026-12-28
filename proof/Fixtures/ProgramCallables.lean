@@ -1,5 +1,5 @@
 import Fixtures.ProgramSource
-import Whitefoot.ReadProgram.Applications
+import Whitefoot.ReadProgram.Boundaries
 
 /-!
 # The boundaries of a program's functions
@@ -98,5 +98,38 @@ def outside : SourceProgram := modules
 #guard (contractOf outside "probe").map (·.ensures.length) == some 1
 -- it is no function of the source
 #guard (named_ outside "probe").any fun c => ((builtOf given outside).source.fn? c.name).isNone
+
+/-! ## The functions a call may name, by one name -/
+
+/-- Each function of a program with no source body: its name, the declaration
+found by it, and the types its row writes. -/
+def suppliedIn (src : SourceProgram) : List (String × Option (List (String × Bool) × String × List String)) :=
+  let b := builtOf given src
+  let o := outerOf b
+  let I := b.relationInput
+  let own : MT → Option I.chapterSetting.Ty := some
+  let found (n : String) := (declarationOf? b o I.chapterSetting own n).map fun (sig, ty, written) =>
+    (sig.params.map fun (x, _, r) => (x, r), MT.text ty, written.map MT.text)
+  ((functionsOf b o fun _ => none).filter (·.boundary.supplied)).map fun f => (f.name, found f.name)
+
+/-- One library function at two instances, and a function of a host module. -/
+def supplies : SourceProgram := modules
+  "fn run() -> result: unit pure {\n  let v = slots_new::<u8, 4>();\n  let w = slots_new::<u64, 4>();\n  place_back(window: &v, value: 1_u8);\n  place_back(window: &w, value: 2_u64);\n  let x = 1_u64;\n  let y = pkg::a::probe(p: &x);\n  return unit;\n}\n"
+  "public fn probe(p: &u64) -> result: u64 writes(p) doc \"Asks.\";\n" "" "" ""
+
+#guard (suppliedIn supplies).length == 5
+#guard ((suppliedIn supplies).map (·.1)).eraseDups.length == 5
+-- the window's own row writes its length and the next slot, at the type of each instance
+#guard ["u8", "u64"].all fun t => (suppliedIn supplies).any fun x =>
+  x.2 == some ([("window", true), ("value", false)], "unit", ["u64", t])
+#guard (suppliedIn supplies).any fun x =>
+  x.1 == instanceName ⟨.decl moduleA "probe", [], []⟩ && x.2 == some ([("p", true)], "u64", ["u64"])
+-- a function of the source is no supplied one, and keeps the body it is given
+#guard (functionsOf (builtOf given contracts) (outerOf (builtOf given contracts)) fun _ => none).map (·.name) ==
+  ["main", instanceName ⟨.decl (bundleModuleOf contracts) "two", [], []⟩, instanceName oneAt]
+#guard
+  let b := builtOf given contracts
+  let own : MT → Option b.relationInput.chapterSetting.Ty := some
+  (declarationOf? b (outerOf b) b.relationInput.chapterSetting own "main").isNone
 
 end Kernel.ReadProgram.Fixtures

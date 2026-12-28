@@ -123,6 +123,13 @@ def declaredOf (b : Built) (o : Outer) (σ : StateSetting) (toTy : MT → Option
            ctx := { params, written := (rowRegions b o .writes c.name).map (·.1), consts := b.constantNames
                     results := [(contract.result, resultTy)], supplied := !c.bodied } }
 
+/-- What the entry of a function of the program is given [STATE-6]. -/
+def signatureOf (b : Built) (o : Outer) (σ : StateSetting) (toTy : MT → Option σ.Ty) (c : Callable) :
+    Option (EntrySig σ) := do
+  let d ← declaredOf b o σ toTy c
+  return { fn := c.name, params := (c.params.zip d.ctx.params).map fun (p, x, ty) => (x, ty, p.2.isRef)
+           contract := d.contract, ctx := d.ctx, ranges := (c.tree.map writtenRanges).getD [] }
+
 /-- What a call of an application reads. Its instance keeps the name PRE-1
 gives the function, which tells the exchange and the close of an object. -/
 def suppliedOf (σ : StateSetting) (toTy : MT → Option σ.Ty) (a : Prelude.Application) (s : Prelude.Specialization) :
@@ -200,11 +207,7 @@ def stateParams (b : Built) (o : Outer) (prm : RowParams) (I : ChapterInput) : S
     | some c => some (c.result b.parts).2
     | none => (o.app? fn).bind fun (_, s) => s.fn.boundary.results.head?.map .owned
   let plain : SourceStateParams σ :=
-    { entry := fun f => do
-        let c ← b.callable? f.name
-        let d ← declaredOf b o σ own c
-        return { fn := f.name, params := (c.params.zip d.ctx.params).map fun (p, x, ty) => (x, ty, p.2.isRef)
-                 contract := d.contract, ctx := d.ctx, ranges := (c.tree.map writtenRanges).getD [] }
+    { entry := fun f => (b.callable? f.name).bind (signatureOf b o σ own)
       declared := fun fn =>
         match b.callable? fn with
         | some c => declaredOf b o σ own c

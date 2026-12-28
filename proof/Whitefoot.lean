@@ -2026,6 +2026,7 @@ import Whitefoot.ReadRecords.ProgramProof
 import Whitefoot.ReadRecords.InstanceNamesProof
 import Whitefoot.ReadBodies.Types
 import Whitefoot.ReadProgram.Applications
+import Whitefoot.ReadProgram.Boundaries
 import Whitefoot.ReadProgram.Callables
 import Whitefoot.ReadProgram.Carries
 import Whitefoot.ReadProgram.ClauseAccess
