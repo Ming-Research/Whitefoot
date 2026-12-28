@@ -51,7 +51,7 @@ theorem expression_calls (zero : pt.phase = 0)
         simp only [stmtEdges, early0, zero, test, kind, shape, passed, declared, never, Option.getD_none,
           Option.any_none, Bool.false_eq_true, ↓reduceIte]
     rw [empty]
-    exact ⟨fun _ mem => by cases mem, fun some_ => absurd rfl some_⟩
+    exact ⟨fun _ mem => absurd mem List.not_mem_nil, fun some_ => absurd rfl some_⟩
   | some dc =>
     refine ⟨?_, fun _ => ⟨dc, declared⟩⟩
     unfold stmtEdges
@@ -133,7 +133,7 @@ theorem Here.call_step (h : Here R src m prior s f strand fn s0 st0 inputs) (acc
 theorem Here.first_call (h : Here R src m prior s f strand fn s0 st0 inputs) (accepts : R.Accepts src)
     (reads : R.Reads src) {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree}
     (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written)
-    (statement : rowStmt fn f.point.pos s0 = pi.stmt) (zero : f.point.phase = 0)
+    (statement : RootTypes.rowStmt fn f.point.pos s0 = pi.stmt) (zero : f.point.phase = 0)
     (opening : openingGroup (R.params src) (R.stateParams src) (R.source src) fn.name pi.stmt = .returning)
     {e : Tree} (form : pi.stmt.prod = "return_stmt" ∧ pi.stmt.kids.filter (·.prod == "expr") = [e] ∨
       propagated? pi.stmt = some e)

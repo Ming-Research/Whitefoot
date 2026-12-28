@@ -324,7 +324,7 @@ theorem Here.spent_several (h : Here R src m prior s f strand fn s0 st0 inputs)
   have code : Code.rowAt (R.code src) f.point f.act =
       withExprs (R.params src) (R.source src) f.readAct (secondReads R src fn f.point move).names fuel es
         (returningRow (R.params src) (R.source src) fn ⟨fn.name, f.point.pos, 0, none⟩ f.readAct pi.stmt) := by
-    rw [source, rowEq f.act, ← h.own, several_row ret (by rw [stmt]; exact listed)
+    rw [source, rowEq f.act, ← h.own, several_row (es := es) ret (by rw [stmt]; exact listed)
       (fun e is => several (by rw [is]; rfl)), row.scope, row.fuels]
   have ran' := ran
   rw [code] at ran'

@@ -11,8 +11,8 @@ import Whitefoot.ConcurrencyProof.StepActs
 /-!
 # The waiting caller's list slots (#2124)
 
-Specialize the argument of #2179's caller_get_at_end to a frame on the
-waiting stack. Its activation is older and present even for an empty
+What a slot of the waiting caller holds at the end of the callee's last row
+is what it held at the call. The caller's frame is on the waiting stack. Its activation is older and present even for an empty
 slot. No write selected by a passed argument has that root. The interval
 ends before dropping the callee and writing the destinations.
 -/
