@@ -22,7 +22,7 @@ theorem Here.returned_at (h : Here R src m prior s f strand fn s0 st0 inputs)
     (one : f.point.phase = 1) :
     Returned (R.params src) (R.stateParams src) (R.source src) (RootTypes.rowStmt fn f.point.pos s0) f.point.pos st0 := by
   obtain ⟨settled, sig, entry, counts, P, _⟩ := part_placed R src accepts reads laws h.mem
-  obtain ⟨_, _, map⟩ := map_read reads h.mem
+  obtain ⟨_, _, map⟩ := RootTypes.map_read reads h.mem
   have walk := walk_ok (c := R.symbolic src) (derives := R.derives src) reads laws h.mem map entry
     (entry_formed P entry) counts
   have state := h.state
@@ -76,7 +76,7 @@ theorem Here.outcome_type (h : Here R src m prior s f strand fn s0 st0 inputs)
   have row : RowReads (R.params src) (R.stateParams src) (R.source src) fn f.point.pos pm False
       (heldReads pm f.point.pos (scopeReads (R.params src) (R.stateParams src) (R.source src) fn f.point.pos)) :=
     ⟨fun _ => rfl, back.atoms, fun bad => bad.elim⟩
-  obtain ⟨_, _, map⟩ := map_read reads h.mem
+  obtain ⟨_, _, map⟩ := RootTypes.map_read reads h.mem
   have here := (h.listed accepts reads).2.2
   obtain ⟨ty, _, _, ev, _⟩ := back_outcome reads laws h.mem map here h.stands back row kind passed
   obtain ⟨rhs, right, expr⟩ := Option.bind_eq_some_iff.1 passed
