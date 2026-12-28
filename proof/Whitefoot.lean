@@ -1433,6 +1433,7 @@ import Whitefoot.OwnProofs.MemberMachines
 import Whitefoot.OwnProofs.MemberClock
 import Whitefoot.OwnProofs.MemberOrder
 import Whitefoot.OwnProofs.MemberLaunch
+import Whitefoot.OwnProofs.MemberTails
 import Whitefoot.OwnProofs.CloseStep
 import Whitefoot.OwnProofs.OpenedBinding
 import Whitefoot.OwnProofs.OtherStrandsAgree
