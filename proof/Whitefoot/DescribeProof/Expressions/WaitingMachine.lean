@@ -54,7 +54,7 @@ theorem waiting_lookup {R : Reader} {w : Witness R} {permits : HostPermits} {src
   have past := execution_suffix (m :: prior) after (made :: earlier) ex sub
   have reach := newest_reached (execution_tail past).2
   have caller := ready_plain h free reach ready
-  have own := (SourcePt.reading_plain caller).1 f.act
+  have own : f.readAct = f.act := (SourcePt.reading_plain caller).1 f.act
   have row : execRow st.reach (Code.rowAt (R.code src) f.point f.act) made.store [] =
       .ok store evs (.atomicBegin o hd next) := ran.row
   have code : Code.rowAt (R.code src) f.point f.act =
@@ -76,12 +76,12 @@ theorem waiting_lookup {R : Reader} {w : Witness R} {permits : HostPermits} {src
     found_target plain caller found stands phase kind targets row
   have result : (w.realized src env start received).result made st f =
       .ok store evs (.atomicBegin o hd next) := ran.row
-  obtain ⟨_, _, b, node, a, _, at_⟩ := SharesKept.at_of owned run result
+  obtain ⟨idx, j, b, node, a, _, at_⟩ := SharesKept.at_of owned run result
   let d := SharesKept.contextOf owned (owned_reached h free reach).2 run ran.frames result at_
   obtain ⟨name, path, guard, last⟩ : ∃ name path guard, node.evs.getLast? = some (.atomicBegin name path guard) := by
     have control := at_.control
     unfold controlMatches at control
-    generalize nodeReleases _ _ _ = pair at control
+    generalize nodeReleases (ctxAt d.R.tc (d.R.pr idx) b j) a node.evs = pair at control
     obtain ⟨_, _⟩ := pair
     have control := (Bool.and_eq_true_iff.mp control).2
     split at control
