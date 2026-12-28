@@ -117,7 +117,10 @@ def siteBounds (prm : RowParams) (src : Source) (f : SourceFn) (path : List Solo
   let bounds := Thunk.mk fun _ =>
     (statesOf (soloCode prm src f path) (siteDerives src)).map fun (pt, st) =>
       (pt, Thunk.mk fun _ => st.roots.map fun (r, ver) =>
-        (r, Thunk.mk fun _ => (st.valueOf ver).bind fun v => basisInterval st v .u64))
+        (r, Thunk.mk fun _ => (st.valueOf ver).bind fun v =>
+          match st.litIndex v with
+          | some n => some (Itv.single n)
+          | none => basisInterval st v .u64))
   fun o => match o with
     | .lit n => some (Itv.single n)
     | .value r p => do
@@ -1263,17 +1266,24 @@ def mayCell (below : String → String → List CellShape) (p : SPos) (n : Tree)
     | _ => []
   | _ => []
 
-/-- The shapes of the places of a cell's type that the function named `g` may
-write below what its reference parameter `x` leads to, itself or by a call.
-`fuel` bounds the chain of calls. -/
-def writtenBelow (prm : RowParams) (src : Source) : Nat → String → String → List CellShape
-  | 0, _, _ => []
-  | fuel + 1, g, x =>
-    match src.fn? g with
-    | none => []
-    | some f =>
-      let c := MemberCtx.of prm src f [] (.statement [] [])
-      (c.nodes.flatMap fun (p, n) => c.mayCell (writtenBelow prm src fuel) p n).filter (·.root == .refParam x)
+/-- A call access can designate one family below a parameter. Summarize
+each function from the previous round instead of following every path of
+calls to the same write. A parameter with disjoint candidate families
+cannot supply a single projection. The judgment of the whole body still
+checks every use, including calls that supplied no candidate. -/
+def writtenBelow (prm : RowParams) (src : Source) (depth : Nat) (g x : String) : List CellShape :=
+  let bodies := (src.fns.filter fun f => !f.refParams.isEmpty).map fun f =>
+    MemberCtx.of prm src f [] (.statement [] [])
+  let lookup := fun (table : List (String × List CellShape)) (name param : String) =>
+    ((table.lookup name).getD []).filter fun s => s.root == .refParam param
+  let table := (List.range depth).foldl (fun prev _ => bodies.map fun b =>
+    let writes := (b.nodes.flatMap fun (p, n) => b.mayCell (lookup prev) p n).eraseDups
+    let parts := b.f.refParams.filterMap fun param =>
+      match CellShape.joined (writes.filter fun s => s.root == .refParam param) with
+      | [s] => some s
+      | _ => none
+    (b.f.name, parts)) []
+  lookup table g x
 
 /-- The shapes of the places of a cell's type below a root outside the member
 that it may accumulate. -/

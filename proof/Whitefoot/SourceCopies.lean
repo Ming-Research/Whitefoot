@@ -1432,8 +1432,8 @@ private theorem launchCells_plain (rd : ReaderNames prm src) (s : SourceSite) (p
   have hy := (List.mem_filter.mp hy).1
   unfold eligibleCells at hy
   dsimp only at hy
-  obtain ⟨r, mem, hy⟩ := List.mem_filterMap.mp hy
-  obtain ⟨r, mem, rfl⟩ := List.mem_map.mp mem
+  obtain ⟨shape, refined, hy⟩ := List.mem_filterMap.mp hy
+  obtain ⟨r, mem, rfl⟩ := List.mem_map.mp refined
   have plain : RootPlain r.root := by
     refine joined_plain (fun t named => ?_) r mem
     obtain ⟨c, member, named⟩ := List.mem_flatMap.mp named

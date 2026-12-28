@@ -81,6 +81,18 @@ def onArray (name : String) (body : List String) : List String :=
 /-- Adds to the element of a number below four. -/
 def hit : List String := onArray "hit" ["  if k < 4_u64 {", "    set h^[k] = h^[k] +wrap 1_u64;", "  }"]
 
+/-- Repeated forwarding of an array must not enumerate paths to the
+same candidate. At each level both branches pass the whole array. -/
+def branchingArray : Source :=
+  let layer := fun (name next : String) => onArray name
+    ["  if k == 0_u64 {", s!"    {next}(h: h, k: 1_u64);", "  } else {", s!"    {next}(h: h, k: k);", "  }"]
+  histogram ["    outer(h: &h, k: k);"] (hit ++ layer "inner" "hit" ++ layer "outer" "inner")
+
+#eval show IO Unit from do
+  let shapes := MemberCtx.writtenBelow DerivedSites.params branchingArray (branchingArray.fns.length + 1) "outer" "h"
+  unless shapes.map (·.steps) == [[.any]] do
+    throw <| IO.userError s!"forwarded array: expected one element family, got {reprStr shapes}"
+
 /-- A function `note` over a `Tally`, with the statements `body`. -/
 def onTally (body : List String) : List String :=
   ["fn note(s: &Tally, v: u64) -> result: unit writes(s) {"] ++ body ++ ["  return unit;", "}"]

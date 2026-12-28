@@ -62,7 +62,7 @@ def operandRuns : List String :=
   let p : MemberProbe.Program := { name := a.name, source := a.source, watch := [a.watch], loopCheck := some check }
   let rest := p.code.sites.filter fun s => !(s.fn == a.fn && s.first == a.first && s.form == .loop)
   let control := MemberProbe.wrong { p with sites := some rest }
-  MemberProbe.wrong p ++
+  MemberProbe.wrong { p with sites := some (loopCode a.source a.fn a.first).sites } ++
     (if !rest.isEmpty && control.any (·.endsWith "wrong loop members") then []
      else ["removing the loop must fail the launch check"])
 
@@ -70,6 +70,10 @@ def operandRuns : List String :=
   let boxed ← reduction "pos-indexed-add-wrap" "cells" ".0[0]"
   let guardedBox ← reduction "pos-indexed-measures" "cells" ".0[*]"
   let copied ← reduction "neg-indexed-copied-cell-root-read" "counts" "[*]"
+  let guardedCopy := (← IO.FS.readFile s!"../tests/conformance/cases/par2-{copied.name}.wf")
+    |>.replace "    let old = counts[e];" "    if e < 2_u64 { let old = counts[e];"
+    |>.replace "    set counts[e] = next;" "    set counts[e] = next; }"
+  let guardedSource := readSource (.node "program" (judgedItems (guardedCopy.toUTF8.toList.map (·.toNat))))
   let temporary ← reduction "neg-indexed-temporary-root-write" "cells" ".0[*]"
   let same ← control temporary.name "let bucket = 0_u64;" "let bucket = 1_u64;"
   let helper ← reduction "pos-indexed-helper-call" "filters" ".0[*]"
@@ -82,7 +86,7 @@ def operandRuns : List String :=
     { name := "bound from constructor count", source := byCount true, fn := "reduce", first := [1],
       cells := [(below "cells" 0 ".0[0]", "+wrap u64")] },
     { name := "operand outside the accumulated range", source := addingFirst 1, first := [6] },
-    boxed, guardedBox, copied,
+    boxed, guardedBox, { copied with name := "explicit bound on remainder", source := guardedSource }, copied,
     { name := "fixed array length", source := histogram ["    if k < h.len {", "  " ++ AccumulatedPlaces.addOne, "    }"] },
     { name := "read before the accumulated range", source := observing 1, first := [6] }]
   let clashes : List Refused := [
@@ -93,7 +97,13 @@ def operandRuns : List String :=
     { name := "read in the accumulated range", source := observing 0, first := [6] }]
   let unguarded := byCount false
   let loop : SourceSite := { fn := "reduce", first := [1], form := .loop }
-  let missingBound := match loop.members DerivedSites.params unguarded with
+  let boundRefused := (unguarded.fn? "reduce").any fun f =>
+    let code := soloCode DerivedSites.params unguarded f [.iteration [1]]
+    (subscriptRejections code (siteDerives unguarded)).any fun x =>
+      x.point.pos == [1, 0, 0] && match x.fault with
+        | .obligation _ => true
+        | _ => false
+  let missingBound := boundRefused && match loop.members DerivedSites.params unguarded with
     | some [(m, false)] => m.accesses.all (·.place.isSome) && !sitePermitted DerivedSites.params unguarded loop
     | _ => false
   let failures := cases.filterMap fun a => (Accepted.problem a).map fun problem =>
@@ -105,8 +115,11 @@ def operandRuns : List String :=
       let missing := (c.accesses.filter fun x => x.place.isNone).length
       let owes := m.unproved DerivedSites.params a.source f (soloCode DerivedSites.params a.source f [m])
       s!"{problem}, unresolved {missing}, obligations {owes}"
-  let problems := failures ++ clashes.filterMap Refused.problem ++ operandRuns ++
+  let problems := failures ++ clashes.filterMap Refused.problem ++
     (if missingBound then [] else ["the unguarded index needs a bound on the constructor count"])
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
+
+#eval show IO Unit from do
+  unless operandRuns.isEmpty do throw <| IO.userError ("\n".intercalate operandRuns)
 
 end IndexedMembers

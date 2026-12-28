@@ -91,10 +91,10 @@ structure LoopCheck where
 def LoopCheck.matches (l : LoopCheck) (pt : SourcePt) : Bool :=
   pt.fn == l.fn && pt.pos == l.pos && pt.phase == loopLaunchPhase
 
-def LoopCheck.atLaunch (l : LoopCheck) (c : SiteCode) (m : Machine SourcePt) : Bool :=
+def LoopCheck.atLaunch {C : Type} [Code C SourcePt] (l : LoopCheck) (c : C) (m : Machine SourcePt) : Bool :=
   m.strands.all fun st => st.frames.head?.all fun f =>
     !l.matches f.point ||
-      match c.rowAt f.point f.act with
+      match Code.rowAt c f.point f.act with
       | .finish (.overlap ms cs _) => ms.length == l.count && l.cells cs
       | _ => false
 
@@ -130,9 +130,45 @@ def reference (p : Program) : Option (List (Option Held) × Machine SourcePt) :=
   (along (codeOf p.source) ({} : Env).unordered (fun _ _ => 0) (fun _ => true) ps fuel true
     (last ps (ps.map fun _ => none) start) start).map (·.2)
 
+/-- A launch row depends only on the source point and activation. Reuse
+that exact row across checks and schedules, including its saved targets. -/
+structure Replay where
+  base : SiteCode
+  launch : Option (SourcePt × ActId × Row SourcePt)
+
+instance : Code Replay SourcePt where
+  entry c := Code.entry c.base
+  rowAt c pt act :=
+    match c.launch with
+    | some (p, a, row) => if pt == p && act == a then row else c.base.rowAt pt act
+    | none => c.base.rowAt pt act
+
+def firstLaunch (c : SiteCode) : Nat → Machine SourcePt → Option (SourcePt × ActId)
+  | 0, _ => none
+  | n + 1, m => do
+    let st ← m.strand? []
+    let f ← st.frames.head?
+    if (c.siteAt f.point).isSome then return (f.point, f.act)
+    firstLaunch c n (← stepBy c taking.unordered m [])
+
+def replay (base : SiteCode) (key : Option (SourcePt × ActId)) : Replay :=
+  ⟨base, key.map fun (p, a) => (p, a, base.rowAt p a)⟩
+
+theorem replay_row (base : SiteCode) (key : Option (SourcePt × ActId)) (pt : SourcePt) (act : ActId) :
+    Code.rowAt (replay base key) pt act = base.rowAt pt act := by
+  rcases key with _ | ⟨p, a⟩
+  · rfl
+  · change (if pt == p && act == a then base.rowAt p a else base.rowAt pt act) = _
+    split
+    · rename_i eq
+      simp only [Bool.and_eq_true, beq_iff_eq] at eq
+      rw [eq.1, eq.2]
+    · rfl
+
 /-- What is wrong with a program's executions. -/
 def wrong (p : Program) : List String :=
-  let c := p.code
+  let base := p.code
+  let c := replay base (firstLaunch base fuel (Machine.start base))
   let ps := placesOf p.watch
   let expected := p.watch.map fun (_, _, v) => some v
   match reference p with
@@ -142,7 +178,7 @@ def wrong (p : Program) : List String :=
     let first := last ps (ps.map fun _ => none) start
     let alike := fun (vs : List (Option Held)) (m : Machine SourcePt) =>
       endsAlike (some ref) m && vs == expected && !racesE m.trace.toList
-    (if c.sites.isEmpty then [s!"{p.name}: no site"] else []) ++
+    (if base.sites.isEmpty then [s!"{p.name}: no site"] else []) ++
       (if ref.ended.isSome && vs == expected then [] else [s!"{p.name}: the source ends otherwise"]) ++
       ([("in order", ({} : Env), false), ("taken", taking, true)].flatMap fun (what, env, takes) =>
         picks.zipIdx.flatMap fun (pick, i) =>

@@ -556,11 +556,13 @@ def sharedKeys (prm : RowParams) (src : Source) (serves : Serves) (ms : List Mem
   -- accumulation whenever the complete flow already validates it.
   guard (reach.flatten.length > 1)
   guard (cellHow prm src serves ms s).isNone
-  let targets := (ms.zip reach).zipIdx.flatMap fun ((c, accesses), i) =>
-    accesses.filterMap fun (writes, q) =>
-      if writes && reach.zipIdx.any (fun (others, j) =>
-          (serves != .statements || i != j) && others.any fun (_, r) => siteSeparate prm src none q r != .proved)
-      then some (c, q) else none
+  let writes := (ms.zip reach).zipIdx.flatMap fun ((c, accesses), i) =>
+    accesses.filterMap fun (write, q) => if write then some (i, c, q) else none
+  -- The final contention check already compares a lone target.
+  let targets := writes.filterMap fun (i, c, q) =>
+    if writes.length == 1 || reach.zipIdx.any (fun (others, j) =>
+        (serves != .statements || i != j) && others.any fun (_, r) => siteSeparate prm src none q r != .proved)
+    then some (c, q) else none
   guard (!targets.isEmpty)
   let regions ← targets.mapM fun (c, q) => do
     guard (s.covers q.shape && q.argument.isNone)
