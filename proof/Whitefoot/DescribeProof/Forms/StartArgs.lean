@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Expressions.Borrows
 import Whitefoot.DescribeProof.Forms.ObjectRows
 import Whitefoot.DescribeProof.StartsPrecede
 
@@ -148,6 +149,71 @@ theorem Argued.each {rd : ActReads σ} {fuel : Nat} {nm : String → String} {as
     · exact ⟨_, _, gives⟩
     · exact ih mem
 
+/-- The name of a borrowed place's reference has a type that refers to something. -/
+theorem borrow_typed {rd : ActReads σ} {fuel : Nat} {name x : String} {a : Tree} {acts : List (Act σ)} {st : State σ}
+    (gives : atomActs rd name fuel a = some (acts, x)) (atom : ∃ ak, a = .node "atom" ak)
+    (borrow : borrowedOutright (atomExpr a) ≠ none) (formed : st.actsFormed acts = true) :
+    ∃ ty rty, RootTypes.valueTy (st.applyAll acts) x = some ty ∧ σ.referent ty = some rty := by
+  obtain ⟨ak, rfl⟩ := atom
+  unfold borrowedOutright at borrow
+  split at borrow
+  · rename_i o p kids
+    have shape : ak = [.node "borrow_expr" [o, p]] := by simpa [atomExpr, Tree.kids] using kids
+    subst shape
+    have none_ : runBorrow? p = none := by
+      cases run : runBorrow? p with
+      | none => rfl
+      | some _ => simp [run] at borrow
+    cases fuel with
+    | zero => simp [atomActs] at gives
+    | succ fuel =>
+      obtain ⟨named, as, at_, ty, form, _, _, forming, rfl⟩ := atomActs_borrow none_ gives
+      subst named
+      rw [actsFormed_append, Bool.and_eq_true] at formed
+      have one := formed.2
+      simp only [State.actsFormed, Bool.and_true] at one
+      obtain ⟨rty, refers⟩ := forming_refers forming one
+      refine ⟨ty, rty, ?_, refers⟩
+      rw [State.applyAll_append]
+      show RootTypes.valueTy ((st.applyAll as).perform form) _ = _
+      unfold PlaceAt.forming at forming
+      split at forming
+      · cases forming
+        exact RootTypes.value_form one
+      · obtain ⟨ref, _, eq⟩ := Option.map_eq_some_iff.1 forming
+        cases eq
+        exact RootTypes.value_refPart one
+  · exact absurd rfl borrow
+
+/-- Where each argument's name has a type that refers to nothing, no argument
+borrows a place. -/
+theorem Argued.unborrowed (laws : StateLaws σ) {rd : ActReads σ} {fuel : Nat} {nm : String → String}
+    {as : List (String × Tree)} {ps : List (String × List (Act σ) × String)} (h : Argued rd fuel nm as ps) :
+    ∀ {st : State σ}, WF st → st.actsFormed (argumentActs ps) = true →
+      (∀ z ∈ as, ∃ ak, z.2 = .node "atom" ak) →
+      (∀ p ∈ ps, ∃ ty, RootTypes.valueTy (st.applyAll (argumentActs ps)) p.2.2 = some ty ∧ σ.referent ty = none) →
+      ∀ z ∈ as, borrowedOutright (atomExpr z.2) = none := by
+  induction h with
+  | nil => exact fun _ _ _ _ _ mem => absurd mem List.not_mem_nil
+  | @cons n a acts x as ps gives _ ih =>
+    intro st wf formed atoms plain z mem
+    have split : argumentActs ((n, acts, x) :: ps) = acts ++ argumentActs ps := by
+      simp only [argumentActs, List.flatMap_cons]
+    rw [split, actsFormed_append, Bool.and_eq_true] at formed
+    rw [split, State.applyAll_append] at plain
+    have after := RootTypes.applyAll_wf laws wf formed.1
+    rcases List.mem_cons.1 mem with rfl | mem
+    · apply Classical.byContradiction
+      intro borrow
+      obtain ⟨ty, rty, typed, refers⟩ := borrow_typed gives (atoms _ List.mem_cons_self) borrow formed.1
+      obtain ⟨ty', typed', none_⟩ := plain _ List.mem_cons_self
+      have same := ((RootTypes.keeps_acts laws after formed.2).value typed).symm.trans typed'
+      cases same
+      rw [refers] at none_
+      cases none_
+    · exact ih after formed.2 (fun z mem => atoms z (List.mem_cons_of_mem _ mem))
+        (fun p mem => plain p (List.mem_cons_of_mem _ mem)) z mem
+
 /-- What a list of arguments is read as, whose parameters refer to nothing. -/
 theorem parts_argued {rd : ActReads σ} {fuel : Nat} {nm : String → String} (params : List (String × σ.Ty)) :
     ∀ (as : List (String × Tree)) (parts : List (String × List (Act σ) × String × Bool)),
@@ -233,6 +299,7 @@ theorem does_args {Post : Store → List RowEvent → Control SourcePt → Prop}
     (row : Evaluates R src env entryStart m prior s f st0 strand fn stmt rd fuel written) {as : List (String × Tree)}
     {ps : List (String × List (Act (R.setting src)) × String)} (argued : Argued rd fuel nm as ps) :
     (∀ z ∈ as, (∃ ak, z.2 = .node "atom" ak) ∧ (f.point.pos, written (atomExpr z.2)) ∈ typedExprs fn) →
+    (∀ z ∈ as, borrowedOutright (atomExpr z.2) = none) →
     ∀ {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {held : SValuation → Prop}
       {acc : List RowEvent} {k : List Held → Row SourcePt},
       Along R src m prior s f st0 inputs done a held → OnEdge R src f st0 (done ++ argumentActs ps) →
@@ -247,14 +314,14 @@ theorem does_args {Post : Store → List RowEvent → Control SourcePt → Prop}
         (withAtoms (R.params src) (R.source src) f.readAct rd.names fuel (as.map (·.2)) k) a.store acc := by
   induction argued with
   | nil =>
-    intro _ done a held acc k along _ stood finish
+    intro _ _ done a held acc k along _ stood finish
     have none_ : done ++ argumentActs ([] : List (String × List (Act (R.setting src)) × String)) = done :=
       List.append_nil done
     refine finish [] a held acc (none_.symm ▸ along) (.nil _ _ _) (none_.symm ▸ stood) ?_
     intro i p h at_
     simp at at_
   | @cons n t acts x as ps gives argued ih =>
-    intro inside done a held acc k along edge stood finish
+    intro inside unborrowed done a held acc k along edge stood finish
     obtain ⟨⟨ak, eq⟩, typed⟩ := inside _ List.mem_cons_self
     have eq : t = .node "atom" ak := eq
     subst eq
@@ -269,8 +336,10 @@ theorem does_args {Post : Store → List RowEvent → Control SourcePt → Prop}
       (withAtom (R.params src) (R.source src) f.readAct rd.names fuel (.node "atom" ak) fun v =>
         withAtoms (R.params src) (R.source src) f.readAct rd.names fuel (as.map (·.2)) fun vs => k (v :: vs))
       a.store acc
-    refine does_atom row typed gives along edge.before stood fun h b out acc along1 taken1 stood1 value => ?_
-    refine ih (fun z mem => inside z (List.mem_cons_of_mem _ mem)) along1 edge stood1
+    refine does_atom row typed gives along edge.before stood
+      (fun borrow => absurd (unborrowed _ List.mem_cons_self) borrow) fun h b out acc along1 taken1 stood1 value => ?_
+    refine ih (fun z mem => inside z (List.mem_cons_of_mem _ mem))
+      (fun z mem => unborrowed z (List.mem_cons_of_mem _ mem)) along1 edge stood1
       fun hs b' out' acc along2 taken2 stood2 values => ?_
     have split : st0.applyAll (done ++ acts) = (st0.applyAll done).applyAll acts := State.applyAll_append _ _ _
     refine finish (h :: hs) b' out' acc along2 (taken1.append (by rw [← split]; exact taken2)) stood2 ?_
@@ -294,10 +363,11 @@ theorem does_args {Post : Store → List RowEvent → Control SourcePt → Prop}
 
 /-! ## What the started function is given -/
 
-/-- An argument of a formed start is a value of the state. -/
+/-- An argument of a formed start is a value of the state, of its parameter's type. -/
 theorem argument_value {σ : StateSetting} {info : CallInfo σ} {st : State σ} (formed : info.argumentsFormed st = true)
     {y x : String} (mem : (y, x) ∈ info.values) {ty : σ.Ty} (param : (y, ty) ∈ info.ctx.params)
-    (plain : (σ.referent ty).isSome = false) : st.isVal (st.canon x) = true ∧ (info.values.map (·.1)).Nodup := by
+    (plain : (σ.referent ty).isSome = false) : st.isVal (st.canon x) = true ∧ (info.values.map (·.1)).Nodup ∧
+      ∃ t, RootTypes.valueTy st x = some t ∧ σ.sameTy ty t = true := by
   simp only [CallInfo.argumentsFormed, Bool.and_eq_true] at formed
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_, _⟩, _⟩, keys⟩, _⟩, _⟩, args⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := formed
   have one := List.all_eq_true.1 args _ param
@@ -308,7 +378,7 @@ theorem argument_value {σ : StateSetting} {info : CallInfo σ} {st : State σ} 
   simp only [Bool.false_eq_true, ↓reduceIte] at one
   rw [StateProof.Bounds.lookup_mem_nodup _ nodup mem] at one
   simp only [Option.any_some, Bool.and_eq_true] at one
-  exact ⟨one.1, nodup⟩
+  exact ⟨one.1, nodup, (Option.any_eq_true _ _).1 one.2⟩
 
 /-- A start gives the function it starts what its row evaluated the arguments to,
 where the state's one start is that of these arguments. -/
@@ -337,7 +407,7 @@ theorem start_gives (laws : StateLaws (R.setting src)) (accepts : R.Accepts src)
   obtain ⟨ty, param, refers⟩ := plain mem
   obtain ⟨s0, state0, args⟩ := StartsPrecede.start_formed accepts given
   obtain rfl : s0 = st0 := Option.some.inj (state0.symm.trans along.state)
-  obtain ⟨value, nodup⟩ := argument_value args mem param refers
+  obtain ⟨value, nodup, _⟩ := argument_value args mem param refers
   rw [values] at mem nodup
   obtain ⟨p, inside, eq⟩ := List.mem_map.1 mem
   cases eq

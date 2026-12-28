@@ -88,21 +88,22 @@ given agreement since the end of the row on the strand's local roots. -/
 theorem begin_replay {D : Type} [Code D SourcePt] {R : Realized D SourcePt Ty} {m m' : Machine SourcePt}
     {st : Strand SourcePt} {f : Frame SourcePt} {callers : List (Frame SourcePt)}
     {n : SourcePt} {r : StrandReach} {u t : Store} {events : List RowEvent}
-    {W : (Place → Row SourcePt) → Row SourcePt} {p : Place}
+    {W : (KeyedPlace → Row SourcePt) → Row SourcePt} {p : KeyedPlace}
     (hfrom : R.StepFrom m s st m')
     (named : programPlacesNamed R.tc R.pr R.prog = true) (unheld : BeginsUnheld R m)
     (hp : st.pending = []) (hm : st.mode = .run) (hfr : st.frames = f :: callers)
     (hres : R.result m st f = .ok store evs (.atomicBegin o hd n))
     (passes : Passes st.reach m.store W (.gives u events p))
-    (defined : ({kind := .read, place := p} : Access).defined u st.reach.holding = true)
-    (got : u.get? p = some (.owned (.handle o)))
-    (log : evs = events ++ [.access {kind := .read, place := p} none] ++
+    (defined : ({kind := .read, place := p.place} : Access).defined u st.reach.holding = true)
+    (got : u.get? p.place = some (.owned (.handle o)))
+    (log : evs = events ++ [.access {kind := .read, place := p.place} none] ++
       RowEvent.ofWrite {kind := .write, place := Place.binding f.act y}
         (Place.binding f.act y) (.ref ⟨.state o, []⟩))
     (since : SameOn (Readable s []) store t) (redirect : r.redirect = st.reach.redirect) :
-    (∀ e ∈ events, e.IsRead) ∧ Walks r t W (.gives t events p) ∧ t.placeExists p = true ∧ t.get? p = some (.owned (.handle o)) := by
+    (∀ e ∈ events, e.IsRead) ∧ Walks r t W (.gives t events p) ∧ t.placeExists p.place = true ∧
+      t.get? p.place = some (.owned (.handle o)) := by
   have split : RowEvent.accesses evs =
-      (RowEvent.accesses events ++ [{kind := .read, place := p}]) ++
+      (RowEvent.accesses events ++ [{kind := .read, place := p.place}]) ++
         [{kind := .write, place := Place.binding f.act y}] := by
     rw [log, RowEvent.accesses_append, RowEvent.accesses_append]
     rfl

@@ -26,11 +26,11 @@ theorem found_handle {prm : RowParams} {src : Source} {fn : SourceFn} {pt : Sour
       next = { fn := pt.fn, pos := entry.1.1, phase := entry.1.2 } ∧
       ∃ u events place, Passes (P := SourcePt) r s
           (withPlace prm src act (scopeAt fn pt.pos) (s0.stmt.tokens.length * 4 + 8) p) (.gives u events place) ∧
-        ({ kind := .read, place } : Access).defined u r.holding = true ∧
-        u.get? place = some (.owned (.handle o)) ∧
+        ({ kind := .read, place := place.place } : Access).defined u r.holding = true ∧
+        u.get? place.place = some (.owned (.handle o)) ∧
         let d := Place.binding act (binderName x (pt.pos ++ [0]))
         u.put d (some (.ref ⟨.state o, []⟩)) = some t ∧
-        evs = events ++ [.access { kind := .read, place } none] ++
+        evs = events ++ [.access { kind := .read, place := place.place } none] ++
           RowEvent.ofWrite { kind := .write, place := d } d (.ref ⟨.state o, []⟩) := by
   obtain ⟨pi, info, stmt, scope, fuels, _⟩ := position_info stands
   have stage : listStage? prm src pt.fn s0.stmt pt.phase = none := by simp [listStage?, kind]
@@ -116,14 +116,15 @@ private theorem prefix_again {start row : Row SourcePt} {events : List RowEvent}
     | consume ha _ _ _ | write ha _ _ | claim ha _ _ _ _ => rw [ha] at read; cases read
 
 /-- Repeat the handle walk at the machine that tests the guard. -/
-theorem handle_again {W : (Place → Row SourcePt) → Row SourcePt} {events : List RowEvent}
-    {p : Place} {o : ObjId} (passes : Passes r s W (.gives u events p))
-    (defined : ({ kind := .read, place := p } : Access).defined u r.holding = true)
-    (got : u.get? p = some (.owned (.handle o))) (same : SameOn Z s t)
+theorem handle_again {W : (KeyedPlace → Row SourcePt) → Row SourcePt} {events : List RowEvent}
+    {p : KeyedPlace} {o : ObjId} (passes : Passes r s W (.gives u events p))
+    (defined : ({ kind := .read, place := p.place } : Access).defined u r.holding = true)
+    (got : u.get? p.place = some (.owned (.handle o))) (same : SameOn Z s t)
     (redirect : r'.redirect = r.redirect)
     (reads : ∀ a ∈ RowEvent.accesses events, a.kind = .read ∧ Readable id [] a.place.root ∧ Z a.place.root)
-    (kept : Z p.root) :
-    Walks r' t W (.gives t events p) ∧ t.placeExists p = true ∧ t.get? p = some (.owned (.handle o)) := by
+    (kept : Z p.place.root) :
+    Walks r' t W (.gives t events p) ∧ t.placeExists p.place = true ∧
+      t.get? p.place = some (.owned (.handle o)) := by
   have again := fun k => prefix_again (passes k) same redirect reads
   refine ⟨fun k => (again k).2, ?_⟩
   have eq := (again (fun _ => .outside "")).1

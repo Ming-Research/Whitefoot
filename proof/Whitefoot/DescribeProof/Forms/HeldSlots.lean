@@ -223,19 +223,19 @@ theorem spends_move (straight : r.redirect = []) {x y : String} (there : scope.l
     rw [withAtom]
     exact (stops_outside _).spends _
   | 1 =>
-    show Spends r _ (withPlace prm src act scope 0 (.node "place" [.node "pbase" [wordLeaf x]]) fun q => .consume q k)
+    show Spends r _ (withPlace prm src act scope 0 (.node "place" [.node "pbase" [wordLeaf x]]) fun q => .consume q.place k)
     rw [withPlace]
     exact (stops_outside _).spends _
   | 2 =>
     show Spends r _ (match scope.lookup x with
-      | some r' => withSteps prm src act scope 0 (Place.binding act r') [] _ | none => _)
+      | some r' => withSteps prm src act scope 0 { place := Place.binding act r' } [] _ | none => _)
     rw [there]
     dsimp only
     rw [withSteps]
     exact (stops_outside _).spends _
   | n + 3 =>
     show Spends r _ (match scope.lookup x with
-      | some r' => withSteps prm src act scope (n + 1) (Place.binding act r') [] _ | none => _)
+      | some r' => withSteps prm src act scope (n + 1) { place := Place.binding act r' } [] _ | none => _)
     rw [there]
     dsimp only
     rw [withSteps]
@@ -296,14 +296,14 @@ theorem stops_borrow {a : Tree} (borrow : Borrowing a) {k : Held → Row P}
     · split
       · split
         · refine (stops_operands.operands prm src act scope fuel).2.1 _ _ (fun _ => .outside "") fun q =>
-            stops_operands.read (l := fun _ => .outside "") q fun h => ?_
+            stops_operands.read (l := fun _ => .outside "") q.place fun h => ?_
           unfold withEntriesLength
           split
           · exact rest _ fun _ h => nomatch h
           · exact stops_outside _
         · exact stops_outside _
       · exact (stops_operands.operands prm src act scope fuel).2.1 _ _ (fun _ => .outside "") fun q =>
-          rest _ fun _ h => nomatch h
+          rest (.ref q.place q.keys) fun _ h => nomatch h
 
 /-- A row that ends only where its operands are owned values stops where one is a
 borrow. -/

@@ -39,7 +39,7 @@ theorem waiting_handle (h : DescribePremises w permits src env start received)
       ∃ events place, (∀ e ∈ events, e.IsRead) ∧ Walks (Q := SourcePt) st.reach m.store
         (withPlace (R.params src) (R.source src) f.readAct (scopeAt fn f.point.pos)
           (tree.stmt.tokens.length * 4 + 8) p) (.gives m.store events place) ∧
-        m.store.placeExists place = true ∧ m.store.get? place = some (.owned (.handle o)) := by
+        m.store.placeExists place.place = true ∧ m.store.get? place.place = some (.owned (.handle o)) := by
   have past := execution_suffix (m :: prior) after (made :: earlier) ex sub
   have from_ := step_from h free (newest_reached (execution_tail past).2) H.at_ step
   obtain ⟨stored, waiting, rest, found, going, pend, mode, frames⟩ :=

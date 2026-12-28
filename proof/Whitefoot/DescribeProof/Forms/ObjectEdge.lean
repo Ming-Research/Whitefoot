@@ -233,11 +233,12 @@ variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List
   {st0 : State (R.setting src)} {inputs : SValuation → Prop}
 
 open DescribeProof.Formed in
-/-- The point an edge goes to from where a strand stands has a state. -/
-theorem Here.goes_on (h : Here R src m prior s f strand fn s0 st0 inputs) (accepts : R.Accepts src)
+/-- An edge from where a strand stands that ends no activation is among the
+function's. -/
+theorem Here.lives (h : Here R src m prior s f strand fn s0 st0 inputs) (accepts : R.Accepts src)
     (reads : R.Reads src) {e : SymEdge (R.setting src)}
     (he : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point) (exit : e.exit = none) :
-    ∃ T, R.stateAt src (SPt.of e.dst) = some T := by
+    e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) fn := by
   obtain ⟨g, hg, named, t0, stands, e0, he0, at_⟩ := point_edge accepts reads h.caller h.state
   have same : g = fn := same_of_nodup_map reads.functionKeys g hg fn h.mem (named.symm.trans h.named)
   subst same
@@ -254,15 +255,22 @@ theorem Here.goes_on (h : Here R src m prior s f strand fn s0 st0 inputs) (accep
   have from_ : e.src = f.point := ((symEdges_fine _ _ _).2.1 e he).1
   have all : e ∈ (fnPoints g).flatMap (symEdgesOf (R.params src) (R.stateParams src) (R.source src) g) :=
     List.mem_flatMap.2 ⟨pt, hpt, by rw [← own, at_]; exact he⟩
-  have lives : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) g := by
-    refine List.mem_filter.2 ⟨?_, by rw [from_, ← at_]; exact live⟩
-    rw [fnEdges_eq]
-    exact List.mem_filter.2 ⟨all, by simp [exit]⟩
-  obtain ⟨settled, sig, entry, _, arrivals⟩ := part_built R src reads g hg
-  obtain ⟨x, hx, eq⟩ := buildFn_arrivals _ _ _ g settled entry e lives
+  refine List.mem_filter.2 ⟨?_, by rw [from_, ← at_]; exact live⟩
+  rw [fnEdges_eq]
+  exact List.mem_filter.2 ⟨all, by simp [exit]⟩
+
+open DescribeProof.Formed in
+/-- The point an edge goes to from where a strand stands has a state. -/
+theorem Here.goes_on (h : Here R src m prior s f strand fn s0 st0 inputs) (accepts : R.Accepts src)
+    (reads : R.Reads src) {e : SymEdge (R.setting src)}
+    (he : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point) (exit : e.exit = none) :
+    ∃ T, R.stateAt src (SPt.of e.dst) = some T := by
+  have lives := h.lives accepts reads he exit
+  obtain ⟨settled, sig, entry, _, arrivals⟩ := part_built R src reads fn h.mem
+  obtain ⟨x, hx, eq⟩ := buildFn_arrivals _ _ _ fn settled entry e lives
   exact entered_stated R src accepts (m := e.dst) (.inr (List.mem_map.2 ⟨x, by
     rw [symbolic_arrivals]
-    exact List.mem_flatMap.2 ⟨g, hg, arrivals ▸ hx⟩, by rw [eq]⟩))
+    exact List.mem_flatMap.2 ⟨fn, h.mem, arrivals ▸ hx⟩, by rw [eq]⟩))
 
 open DescribeProof.Formed in
 /-- A point with a state has an edge. -/

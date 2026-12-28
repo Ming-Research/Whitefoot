@@ -146,7 +146,7 @@ theorem Making.evaluated (expressions : ExpressionsTake R src env entryStart m p
   have edge := (making.onEdge h H).before.before
   have stood := Stood.start (m := m) (prior := prior) (s := s) (f := f) (st0 := st0) (strand := strand) h.validity
   rw [making.steps] at stood ⊢
-  exact does_object row making.inside making.gives H.along edge op d _ stood
+  exact does_object row H.reach_plain making.inside making.gives H.along edge op d _ stood
 
 /-- A creation or share returns no result from the activation and leaves no scope
 at this step. When it goes on, its event gives the edge's handle. -/

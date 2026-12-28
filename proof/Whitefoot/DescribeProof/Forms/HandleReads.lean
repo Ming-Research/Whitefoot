@@ -107,7 +107,7 @@ theorem does_handles (row : Evaluates R src env start m prior s f st strand fn t
       refine does_place row.expressions row.ready row.at_ row.fn_ row.reads seen place gives along all.before
         (fun _ => ⟨act, ⟨.root r, q.path⟩, by simp [PlaceAt.paths, root], rfl, all.before⟩)
         stood fun place b out acc along' _ stood' names => ?_
-      refine does_handle row plain known root direct along' all.before (p := place)
+      refine does_handle row plain known root direct along' all.before (p := place.place)
         (k := fun o => withHandles (R.params src) (R.source src) f.readAct rd.names fuel ps
           fun os => k (o :: os)) names stood' ?_
       intro o out' acc' along'' stood''

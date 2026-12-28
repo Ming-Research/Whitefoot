@@ -198,10 +198,11 @@ theorem handle_taken {env : Env} {start : EntryStart} (expressions : Expressions
     (edge : OnEdge R src f st (acts ++ [.read name r q.path]))
     (well : (st.applyAll acts).WellFormed = true) (known : FormalsNamed (st.applyAll acts))
     (formed : (Act.read name r q.path : Act (R.setting src)).formedIn (st.applyAll acts) = true)
-    {events : List RowEvent} {place : Place}
+    {events : List RowEvent} {place : KeyedPlace}
     (walk : Walks (Q := SourcePt) strand.reach m.store
       (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p) (.gives m.store events place))
-    (exists_ : m.store.placeExists place = true) (handle : m.store.get? place = some (.owned (.handle o))) :
+    (exists_ : m.store.placeExists place.place = true)
+    (handle : m.store.get? place.place = some (.owned (.handle o))) :
     ∃ a out, Along R src m prior s f st inputs (acts ++ [.read name r q.path]) a out ∧
       a.store = m.store ∧ ValidOn m s f.readAct [] events st (R.reading src m prior s f) (st.applyAll acts) a := by
   have row := waiting_inRow trace along.state along.stands along.admits strand edge
@@ -292,7 +293,7 @@ theorem header_takes {start : EntryStart} {env : Env} (expressions : Expressions
       unfold rowReads
       rw [stands, fuel]
       refine List.mem_append_right _ ?_
-      simp only [targets, Bool.false_eq_true, ↓reduceIte]
+      simp only [kind, targets, BEq.rfl, Bool.not_false, Bool.and_self, ↓reduceIte]
       exact List.mem_singleton.2 rfl
     have inside := Listed.guard_typed here stands (original.trans guard_)
       (KnownReferents.guard_seen reads mem stands kind guard_).2

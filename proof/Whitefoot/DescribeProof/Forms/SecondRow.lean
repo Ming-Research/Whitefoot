@@ -184,7 +184,7 @@ theorem open_second (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
     refine List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨m, ?_, rfl⟩))
     unfold heldMoves
     rw [stands]
-    simp [← named, listed, moved]
+    simp [SPt.of_plain caller, ← named, listed, moved]
 
 theorem OpenAt.first (o : OpenAt prm sp src fn pt s0 pi rd fuel written gone) (first : pt.phase = 0) :
     pi.stmt = s0.stmt ∧ partMove? (scopeAt fn pt.pos) s0.stmt = none := by

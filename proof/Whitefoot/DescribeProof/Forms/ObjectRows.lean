@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Expressions.RowReads
+import Whitefoot.DescribeProof.Forms.Binding
 import Whitefoot.DescribeProof.Forms.HandleSlot
 import Whitefoot.DescribeProof.Forms.Hidden
 import Whitefoot.DescribeProof.Forms.PlainRows
@@ -32,7 +33,8 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 
 /-! ## The row's walk -/
 
-/-- An atom of the statement, evaluated. -/
+/-- An atom of the statement, evaluated. Where the atom borrows a place, what
+follows either needs the place to exist or holds without it. -/
 theorem does_atom {Post : Store → List RowEvent → Control SourcePt → Prop}
     (row : Evaluates R src env entryStart m prior s f st0 strand fn stmt rd fuel written) {ak : List Tree}
     (inside : (f.point.pos, written (atomExpr (.node "atom" ak))) ∈ typedExprs fn) {name x : String}
@@ -41,6 +43,9 @@ theorem does_atom {Post : Store → List RowEvent → Control SourcePt → Prop}
     {k : Held → Row SourcePt}
     (stood : Stood R src m s f st0 strand
       (withAtom (R.params src) (R.source src) f.readAct rd.names fuel (.node "atom" ak) k) acc done a)
+    (finish : borrowedOutright (atomExpr (.node "atom" ak)) ≠ none → ∀ t es p keys,
+      RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store (k (.ref p keys)) t es →
+      t.placeExists p = true ∨ Does strand.reach Post (R.SiteReached src) (k (.ref p keys)) t es)
     (rest : ∀ h b out acc, Along R src m prior s f st0 inputs (done ++ acts) b out →
       ActsTaken (R.setting src) (st0.applyAll done) acts a b held out →
       Stood R src m s f st0 strand (k h) acc (done ++ acts) b →
@@ -60,7 +65,8 @@ theorem does_atom {Post : Store → List RowEvent → Control SourcePt → Prop}
     simp only [exprActs, atomExpr, Tree.kids]
     exact gives
   rw [← same] at stood ⊢
-  refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives' along edge stood ?_
+  refine does_borrow (rd := rd) stood.path finish fun present => ?_
+  refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives' along edge stood present ?_
   intro h b out acc next taken atEnd says
   exact rest h b out acc next taken atEnd fun v holds covers => (says v holds covers).1
 
@@ -79,8 +85,10 @@ theorem object_apart {why : String} (mem : why ∈ ["an object's value that is a
   revert why
   decide +kernel
 
-/-- What such a row does. -/
+/-- What such a row does. A share reads the place it refers to, so that place is
+there or the row stops. -/
 theorem does_object (row : Evaluates R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
+    (straight : strand.reach.redirect = [])
     {ak : List Tree} (inside : (f.point.pos, written (atomExpr (.node "atom" ak))) ∈ typedExprs fn) {name x : String}
     (gives : atomActs rd name fuel (.node "atom" ak) = some (acts, x))
     (along : Along R src m prior s f st0 inputs [] a held) (edge : OnEdge R src f st0 acts)
@@ -91,7 +99,26 @@ theorem does_object (row : Evaluates R src env entryStart m prior s f st0 strand
     Does strand.reach (ObjectRow R src m prior s f st0 inputs acts d n) (R.SiteReached src)
       (withAtom (R.params src) (R.source src) f.readAct rd.names fuel (.node "atom" ak) fun h => op.apply h d n)
       a.store acc := by
-  refine does_atom row inside gives along edge stood fun h b out acc along' _ stood' _ => ?_
+  refine does_atom row inside gives along edge stood (fun _ t es p keys _ => ?_)
+    fun h b out acc along' _ stood' _ => ?_
+  · cases op with
+    | create kind walk => exact .inr (does_outside fun owner => absurd owner (object_apart (by simp)))
+    | share =>
+      show _ ∨ Does _ _ _ (Row.read p _) _ _
+      cases defined : ({ kind := .read, place := p.redirectBy strand.reach.redirect } : Access).defined t
+          strand.reach.holding with
+      | true =>
+        have there : t.placeExists (p.redirectBy strand.reach.redirect) = true :=
+          (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 defined).1).1
+        rw [straight] at there
+        exact .inl there
+      | false =>
+        have walk : Walks (Q := SourcePt) strand.reach t (fun k => .read p k)
+            (.stops "a read of a place that does not exist, holds no value or does not admit it") :=
+          fun k acc => by simp [execRow, defined]
+        refine .inr (does_walk walk (fun _ _ _ eq => nomatch eq) fun why eq owner => ?_)
+        cases eq
+        exact absurd owner (by decide +kernel)
   rw [List.nil_append] at along' stood'
   cases op with
   | create kind walk =>

@@ -264,6 +264,7 @@ def LaunchEnd (t : Store) (events : List RowEvent) (c : Control SourcePt) : Prop
 theorem does_start (row : Evaluates R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     (argued : Argued rd fuel nm as ps)
     (inside : ∀ z ∈ as, (∃ ak, z.2 = .node "atom" ak) ∧ (f.point.pos, written (atomExpr z.2)) ∈ typedExprs fn)
+    (unborrowed : ∀ z ∈ as, borrowedOutright (atomExpr z.2) = none)
     {a : ArrivalAt (R.setting src)} (along : Along R src m prior s f st0 inputs [] a held)
     (edge : OnEdge R src f st0 (argumentActs ps)) {k : List Held → Row SourcePt}
     (finish : LaunchFinish (as.map (·.1)) dest n k)
@@ -271,7 +272,7 @@ theorem does_start (row : Evaluates R src env entryStart m prior s f st0 strand 
       (withAtoms (R.params src) (R.source src) f.readAct rd.names fuel (as.map (·.2)) k) acc [] a) :
     Does strand.reach (LaunchEnd R src m prior s f st0 inputs as ps dest n) (R.SiteReached src)
       (withAtoms (R.params src) (R.source src) f.readAct rd.names fuel (as.map (·.2)) k) a.store acc := by
-  refine does_args row argued inside along edge stood fun hs b out acc along' _ stood' stand => ?_
+  refine does_args row argued inside unborrowed along edge stood fun hs b out acc along' _ stood' stand => ?_
   rw [List.nil_append] at along' stood' stand
   rcases finish hs with ⟨why, eq, ne⟩ | ⟨entry, walk, vs, eq, owned⟩
   · rw [eq]
@@ -283,6 +284,29 @@ theorem does_start (row : Evaluates R src env entryStart m prior s f st0 strand 
     rfl
 
 /-! ## The edge -/
+
+/-- The program's code has the start of an edge from where a strand stands. -/
+theorem Here.started_listed (H : Here R src m prior s f strand fn s0 st0 inputs)
+    (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src)) {e : SymEdge (R.setting src)}
+    (he : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point) (exit : e.exit = none)
+    {acts : List (Act (R.setting src))} {info : CallInfo (R.setting src)} (start : e.start = some (acts, info)) :
+    (SPt.of f.point, acts, info) ∈ (R.symbolic src).starts := by
+  have lives := H.lives accepts reads he exit
+  have from_ : e.src = f.point := ((symEdges_fine _ _ _).2.1 e he).1
+  obtain ⟨settled, sig, entry, _, _, _, _, part⟩ := RootTypes.part_placed R src accepts reads laws H.mem
+  have starts : (R.symbolic src).starts = (R.source src).fns.flatMap fun f => (partOf R src f).starts := by
+    change ((R.source src).fns.map (partOf R src)).flatMap (·.starts) = _
+    rw [List.flatMap_map]
+  have built : (buildFn (R.params src) (R.stateParams src) (R.source src) fn settled).starts =
+      (liveEdges (R.params src) (R.stateParams src) (R.source src) fn).filterMap
+        fun e => e.start.map (SPt.of e.src, ·) := by
+    unfold buildFn
+    rw [entry]
+    rfl
+  rw [starts]
+  refine List.mem_flatMap.2 ⟨fn, H.mem, ?_⟩
+  rw [part, built]
+  exact List.mem_filterMap.2 ⟨e, lives, by rw [start, from_]; rfl⟩
 
 /-- A start of a point is what its only edge starts. -/
 theorem start_only {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
@@ -368,6 +392,19 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
         rw [actsFormed_append, Bool.and_eq_true] at all
         exact all.1
       obtain ⟨operands, held⟩ := start_restated h H open_ kids mem launches.starts spawn
+      have unborrowed : ∀ z ∈ as, borrowedOutright (atomExpr z.2) = none := by
+        refine argued.unborrowed h.laws (Extend.wellFormed_iff.1 H.wellFormed) formed (fun z mem => (operands z mem).1)
+          fun p mem => ?_
+        obtain ⟨st1, state1, args⟩ := StartsPrecede.start_formed h.accepts
+          (H.started_listed h.accepts h.reads h.laws edge_ rfl rfl)
+        obtain rfl : st1 = st0 := Option.some.inj (state1.symm.trans H.state)
+        have into : (p.1, p.2.2) ∈ info.values := by
+          rw [values]
+          exact List.mem_map.2 ⟨p, mem, rfl⟩
+        obtain ⟨ty, param, refers⟩ := start_values made into
+        obtain ⟨_, _, t, typed, same⟩ := argument_value args into param refers
+        obtain rfl := h.laws.same_ty _ _ same
+        exact ⟨_, typed, by simpa using refers⟩
       have row := H.evaluates h.laws expressions open_.reads
       have begun := H.opened h.validity source open_
       obtain ⟨orig, pos, site⟩ := open_.start_site H.stands launches.starts
@@ -376,7 +413,7 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
       rw [open_.scope, open_.fuels] at shape
       have stood := begun.stood
       rw [shape] at stood
-      have does := does_start row argued operands begun.along onEdge finish stood
+      have does := does_start row argued operands unborrowed begun.along onEdge finish stood
       refine ⟨fun t events c ran _ => ?_, by rw [source, open_.row, ← H.own, shape]; exact does.2⟩
       have ran' := ran
       rw [source, open_.row, ← H.own, shape] at ran'

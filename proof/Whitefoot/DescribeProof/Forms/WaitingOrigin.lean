@@ -85,7 +85,7 @@ theorem waiting_start (h : DescribePremises w permits src env start received)
       (∀ e ∈ events, e.IsRead) ∧ Walks (Q := SourcePt) st.reach m.store
         (withPlace (R.params src) (R.source src) f.readAct (scopeAt fn f.point.pos)
           (tree.stmt.tokens.length * 4 + 8) p) (.gives m.store events place) ∧
-      m.store.placeExists place = true ∧ m.store.get? place = some (.owned (.handle o)) := by
+      m.store.placeExists place.place = true ∧ m.store.get? place.place = some (.owned (.handle o)) := by
   obtain ⟨made, earlier, x, store, evs, inputs, sub, ready, found, ran, ⟨after, tail, step⟩,
       idle, atRow, stands, _, follows, started⟩ := waiting_run h free so others look owes mode frames
   have before := soFar_before so sub

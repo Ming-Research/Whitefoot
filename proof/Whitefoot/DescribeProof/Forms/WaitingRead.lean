@@ -35,11 +35,12 @@ theorem waiting_read (h : DescribePremises w permits src env start received)
     (root_ : q.root = some root) (direct : q.through = none)
     (along : Along R src m prior s f state inputs [] (R.reading src m prior s f) inputs)
     (edge : OnEdge R src f state (acts ++ [.read name root q.path]))
-    {events : List RowEvent} {place : Place} (reads : ∀ e ∈ events, e.IsRead)
+    {events : List RowEvent} {place : KeyedPlace} (reads : ∀ e ∈ events, e.IsRead)
     (walk : Walks (Q := SourcePt) st.reach m.store
       (withPlace (R.params src) (R.source src) f.readAct (scopeAt fn f.point.pos)
         (tree.stmt.tokens.length * 4 + 8) p) (.gives m.store events place))
-    (exists_ : m.store.placeExists place = true) (handle : m.store.get? place = some (.owned (.handle o))) :
+    (exists_ : m.store.placeExists place.place = true)
+    (handle : m.store.get? place.place = some (.owned (.handle o))) :
     let done := acts ++ [Act.read (σ := R.setting src) name root q.path]
     ∃ a out, Along R src m prior s f state inputs done a out ∧ a.store = m.store ∧
       (state.applyAll done).formalsRooted = true ∧ ValidAs m s f.readAct [] (state.applyAll done) a := by
