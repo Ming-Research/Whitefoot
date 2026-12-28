@@ -1826,7 +1826,6 @@ import Whitefoot.DescribeProof.ReferentVersions.Cuts
 import Whitefoot.DescribeProof.ReferentVersions.Agreement
 import Whitefoot.DescribeProof.ReferentVersions.Values
 import Whitefoot.DescribeProof.ReferentVersions.CutTransfers
-import Whitefoot.DescribeProof.MeasureCalls
 import Whitefoot.DescribeProof.ReferentVersions.Calls
 import Whitefoot.DescribeProof.ReferentVersions.Headers
 import Whitefoot.DescribeProof.ReferentVersions.HeaderValues
