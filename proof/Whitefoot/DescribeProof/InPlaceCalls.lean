@@ -518,10 +518,10 @@ theorem continuation_given (accepts : R.Accepts src) (reads : R.Reads src) {q p 
       · cases joins
       · rw [actsEq (by rw [called]; exact Option.some_ne_none _), infoEq] at one
         rw [acts, given]
-        exact ⟨dc, one⟩
+        exact ⟨_, _, _, dc, one⟩
     · obtain ⟨_, dc, _, _, one⟩ := (CallEdges.symEdges_stage stands stage here).2.1 c called
       rw [acts, given]
-      exact ⟨dc, one⟩
+      exact ⟨_, _, _, dc, one⟩
   · have mem := into_mem into fun _ _ is => nomatch is
     have reached : q ∈ topo (R.symbolic src).table :=
       (topo_spec _ (table_nodup R src reads)).2.2.2 _ mem fun d hd => table_fed R src accepts reads _ mem d hd
@@ -544,7 +544,7 @@ theorem called_gives (reads : R.Reads src) {m : Machine SourcePt} {s : StrandId}
 /-- A call with a declared callee moves no part of an argument of its own. -/
 theorem accesses_none {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     (given : CallEdges.Given (R.stateParams src) before info) : info.valueAccesses = [] := by
-  obtain ⟨dc, _, value, nm, result, site, _, made⟩ := given
+  obtain ⟨_, _, _, dc, _, ⟨value, nm, result, site, _, made⟩, _⟩ := given
   unfold callInfoBy at made
   obtain ⟨parts, _, eq⟩ := Option.map_eq_some_iff.1 made
   cases eq

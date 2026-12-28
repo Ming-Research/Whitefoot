@@ -723,7 +723,7 @@ theorem whole_moves {a p : Tree} {o x : Tok} (kids : a.kids = [.leaf o, p]) (bas
     subst moves
     unfold takeUpdated
     refine taken act fuel _ fun q at_ => ?_
-    rw [if_pos rfl, at_]
+    rw [ite_eq_left rfl, at_]
     exact .here _ _
 
 end Evaluated
