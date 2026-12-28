@@ -67,12 +67,49 @@ theorem row_under {idx : String → Option Int} {ty : σ.Ty} {row : RowRegion} {
   obtain ⟨_, _, physical⟩ := Extend.mapM_mem _ parts p mem
   exact FollowsProof.physical_held physical
 
+private theorem whole_places {idx : String → Option Int} {ty : σ.Ty} {value : Option Owned}
+    {h : Held} {ps : List Place} (found : RowRegion.places σ { path := [] } idx ty h value = some ps)
+    {p : Place} (mem : p ∈ ps) : p ∈ heldPlaces h := by
+  unfold RowRegion.places at found
+  dsimp only at found
+  obtain ⟨_, _, parts⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨part, listed, physical⟩ := Extend.mapM_mem _ parts p mem
+  have obs := (List.mem_filter.mp listed).1
+  cases h with
+  | owned w =>
+    obtain ⟨_, no, _⟩ := FollowsProof.physical_held physical
+    cases no
+  | ref q keys =>
+    change part ∈ observePath σ idx [] [] ty value false at obs
+    rw [observePath, if_neg (by decide)] at obs
+    obtain rfl := List.mem_singleton.mp obs
+    simpa [physicalObservation, heldPlaces, eq_comm] using physical
+  | range base es keys =>
+    change part ∈ observePath σ idx [] [] ty value true at obs
+    rw [observePath, if_pos rfl] at obs
+    split at obs
+    · obtain ⟨i, _, rfl⟩ := List.mem_map.mp obs
+      change (es[i]?.map fun q => (⟨q.root, q.path ++ []⟩ : Place)) = some p at physical
+      obtain ⟨q, atIndex, eq⟩ := Option.map_eq_some_iff.mp physical
+      have same : q = p := by simpa using eq
+      rw [← same]
+      exact List.mem_of_getElem? atIndex
+    · obtain rfl := List.mem_singleton.mp obs
+      cases physical
+
+private theorem actual_whole {canon : String → String} {x : String} {u : String × RowRegion}
+    (eq : info.actualWrite canon (x, { path := [] }) = some u) : u.2 = { path := [] } := by
+  unfold CallInfo.actualWrite at eq
+  obtain ⟨r, _, eq⟩ := Option.bind_eq_some_iff.mp eq
+  have same : ((canon r, { path := [] }) : String × RowRegion) = u := Option.some.inj eq
+  exact congrArg Prod.snd same.symm
+
 /-- The reference parameter whose target covers the written place. -/
-theorem written_argument (wf : WF st) (formed : info.formedIn st = true)
+private theorem written_region (wf : WF st) (formed : info.formedIn st = true)
     (args : ReturnArgs σ st info v params) {s : Store} {name : String} {p : Place}
     (mem : (name, p) ∈ callPlaces σ st info v s) :
     ∃ e ∈ params, ∃ row, (e.name, row) ∈ σ.rowWrites info.callee ∧
-      ∃ q ∈ heldPlaces e.held, q.covers p = true := by
+      (∃ q ∈ heldPlaces e.held, q.covers p = true) ∧ (row = { path := [] } → p ∈ heldPlaces e.held) := by
   obtain ⟨u, hu, t, _, _, listed⟩ := StateProof.CallWrites.mem_callPlaces.mp mem
   obtain ⟨⟨x, row⟩, write, actual⟩ := List.mem_filterMap.mp hu
   obtain ⟨r, ref, canonical⟩ := actual_ref actual
@@ -91,6 +128,30 @@ theorem written_argument (wf : WF st) (formed : info.formedIn st = true)
     change ref' = st.canon r at canonical
     rw [wf.canon has, canonical, here] at held
     cases held
-    exact row_under found listed
+    refine ⟨row_under found listed, ?_⟩
+    intro whole
+    subst row
+    have same : row' = { path := [] } := actual_whole eq
+    subst row'
+    exact whole_places found listed
+
+/-- The reference parameter whose target covers the written place. -/
+theorem written_argument (wf : WF st) (formed : info.formedIn st = true)
+    (args : ReturnArgs σ st info v params) {s : Store} {name : String} {p : Place}
+    (mem : (name, p) ∈ callPlaces σ st info v s) :
+    ∃ e ∈ params, ∃ row, (e.name, row) ∈ σ.rowWrites info.callee ∧
+      ∃ q ∈ heldPlaces e.held, q.covers p = true := by
+  obtain ⟨e, he, row, written, under, _⟩ := written_region wf formed args mem
+  exact ⟨e, he, row, written, under⟩
+
+/-- Whole parameters contribute their exact targets, even when the
+argument is a projected range. -/
+theorem written_whole (wf : WF st) (formed : info.formedIn st = true)
+    (args : ReturnArgs σ st info v params)
+    (whole : ∀ x ∈ σ.rowWrites info.callee, x.2 = { path := [] })
+    {s : Store} {name : String} {p : Place} (mem : (name, p) ∈ callPlaces σ st info v s) :
+    ∃ e ∈ params, e.name ∈ (σ.rowWrites info.callee).map (·.1) ∧ p ∈ heldPlaces e.held := by
+  obtain ⟨e, he, row, written, _, exactPlace⟩ := written_region wf formed args mem
+  exact ⟨e, he, List.mem_map.mpr ⟨_, written, rfl⟩, exactPlace (whole _ written)⟩
 
 end Kernel.WaysKept
