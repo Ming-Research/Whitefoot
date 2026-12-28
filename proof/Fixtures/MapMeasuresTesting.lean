@@ -203,10 +203,9 @@ def tail : Body T :=
   { params := [("es", entriesTy, .ref), ("length", "u64", .ref), ("more", "bool", .own)],
     row := [rowReads "es", rowReads "length"], results := ["u64"],
     nodes := [
-      nd [.branch (B "more")] [1, 3],
+      nd [.branch (B "more")] [1, 2],
       nd [.call 1 [.ref (via "es"), .ref (lenOf "es"), .own (lit (bool false))] [] [] true,
-        .scopeExit [["es", "length", "more"]]] [2],
-      nd [.transfer 1 3] [],
+        .scopeExit [["es", "length", "more"]]] [],
       nd [.ret [.leaf (bare (via "length"))] none] []] }
 
 /-- `share2-pos-entries-length-reference-across-loop-rounds-one-object`,

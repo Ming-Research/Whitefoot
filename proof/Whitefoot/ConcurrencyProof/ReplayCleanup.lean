@@ -178,7 +178,7 @@ theorem controlCalm {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame
       rcases hp with rfl | rfl <;> rfl
     · exact .inr ⟨_, eq, rfl, fun p hp => .inl hp⟩
   case tail entry args rel =>
-    refine .inr ⟨_, ReplaySteps.tail_strands h, rfl, fun p hp => ?_⟩
+    refine .inr ⟨_, Strands.tail_strands h, rfl, fun p hp => ?_⟩
     rcases List.mem_append.mp hp with front | last
     · exact ReplayOwed.calm_append (fun q hq => by obtain ⟨_, _, rfl⟩ := List.mem_map.mp hq; rfl) p front
     · rw [List.mem_singleton] at last

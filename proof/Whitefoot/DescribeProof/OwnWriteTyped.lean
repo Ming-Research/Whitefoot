@@ -1,3 +1,5 @@
+import Whitefoot.DescribeProof.EntryRows
+import Whitefoot.DescribeProof.EntryWay
 import Whitefoot.DescribeProof.OwnWriteTaken
 import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
 import Whitefoot.DescribeProof.WritesFollow
@@ -677,9 +679,11 @@ theorem _root_.Kernel.writesTakeActs : WritesTakeActs := by
   intro covered formed ways select _ frames reach led R w permits src env start received h free m prior so
   have ex := so.execution
   have led := led covered formed ways select R w permits src env start received h free m prior so
+  have noTail := EntryRows.noTransfer_before h covered free so
   refine ⟨fun s f strand ready found act st a held acc row known p g store written makes put => ?_,
-    fun s f ready act changes => writes_follow covered formed h free ex ready changes⟩
-  have outside := EntryRecords.reading_outside h free ex ready
+    fun s f ready act changes =>
+      writes_follow covered formed h (EntryRecords.reading_outside h free noTail ex ready) changes⟩
+  have outside := EntryRecords.reading_outside h free noTail ex ready
   obtain ⟨i, j, body, fn, b, n, o, node⟩ := nodeRow_of h free ex so.inOrder ready
   obtain ⟨rt, reaches⟩ := reach frames R w permits src env start received h free m prior so s f ready i j node.node body fn b n o
     node.code node.view
