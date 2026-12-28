@@ -1635,6 +1635,7 @@ import Whitefoot.DescribeProof.ClauseReads.RootsAfter
 import Whitefoot.DescribeProof.ClauseReads.RootsCounter
 import Whitefoot.DescribeProof.ClauseReads.RootsLive
 import Whitefoot.DescribeProof.Headers.Apart
+import Whitefoot.DescribeProof.Headers.Back
 import Whitefoot.DescribeProof.Headers.Binder
 import Whitefoot.DescribeProof.Headers.Body
 import Whitefoot.DescribeProof.Headers.Carry
