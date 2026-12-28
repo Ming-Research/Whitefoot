@@ -288,7 +288,10 @@ theorem refReadAt_ok (hl : StateLaws σ) {st : State σ} (w : WF st) {ty : σ.Ty
     have g1' := of_guard_some g1
     simp only [Bool.and_eq_true, List.all_eq_true] at g1'
     have hsame := hl.same_ty _ _ (of_guard_some g2)
-    refine ⟨g1'.1.1, fun i hi => has_of_isVal (g1'.1.2 i hi), ?_, choice_has hok, fun y hy => by cases hy⟩
+    refine ⟨g1'.1.1, fun i hi => has_of_isVal (g1'.1.2 i hi), ?_, choice_has hok, fun y hy => ?_⟩
+    rotate_left
+    · obtain ⟨src, is_, hy⟩ := List.mem_flatMap.1 hy
+      exact plainSource_has w (Option.mem_toList.1 is_) y hy
     refine Bool.or_eq_true_iff.2 (Or.inr (any_mono (o := some selected) (fun a ha => ?_) ?_))
     · rw [← ha]
       exact hs

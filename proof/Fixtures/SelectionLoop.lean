@@ -307,8 +307,8 @@ private def loaded : IO (Source × Source × String) := do
   -- The rows do not read a named constant yet. With its bytes in a binding of `main` the rest is run.
   let head := "fn main() -> status: std::process::ExitStatus pure waits {\n"
   let bound := (text.replace "const names: Array<u8, 2> =[97_u8, 98_u8];\n" "").replace head
-    (head ++ "  let names = [97_u8, 98_u8];\n")
-  OwnFixture.expectEq "the run of main with the bytes in a binding" (mainRun bound [2]) ["ended with some 7"]
+    (head ++ "  let names = array_filled::<u8, 2>(value: 97_u8);\n  set names[1_u64] = 98_u8;\n")
+  OwnFixture.expectEq "the run of main with the bytes in a binding" (mainRun bound [3]) ["ended with some 7"]
 
 /-! ## What ends a selection -/
 

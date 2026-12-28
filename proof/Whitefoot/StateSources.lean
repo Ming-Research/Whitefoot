@@ -1409,6 +1409,16 @@ an entry selected of one, and an act that uses such an entry is not formed. -/
 def offsetHeld (st : State σ) (t : RefTarget) (path : SPath) : Bool :=
   startsAtOffset path && !st.fromMap t
 
+/-- What a read below a target that names one place of `root` takes its offsets from, where
+that is not the version `version` itself. The version of an `Entries` parameter lists the
+entries alone, without the words a walk by its type reads, so an offset is one of the
+parameter's capture. Every other version is walked by its type. -/
+def plainSource (st : State σ) (root version : String) : Option RangeSource := do
+  let c ← st.projectionOf root
+  let ty ← st.tyOf version
+  guard (σ.entryElement ty).isSome
+  return st.rangeSource root c
+
 /-- The read of a value of type `ty` along `suffix` below one target of the
 reference value `ref`, whose targets the node `origin` stores: of the
 version the target's root holds now, along the target's path and the suffix.
@@ -1429,7 +1439,7 @@ def refReadAt (st : State σ) (ty : σ.Ty) (ref : String) (suffix : SPath) (orig
       (st.versionRead target.root path || m.any (st.measureKnown target.root path)))
     let selected ← (st.tyOf version).bind fun base => pathTy σ base path
     guard (σ.sameTy selected ty)
-    return { target, version, path, origin }
+    return { target, version, path, origin, source := st.plainSource target.root version }
   else
     let path := target.capture.below ++ suffix
     guard ((!target.capture.isRun || st.offsetHeld target suffix) && st.isVer version && path.subscripts.all st.isVal &&

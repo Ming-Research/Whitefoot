@@ -208,6 +208,21 @@ theorem rangeSource_has {st : State σ} (w : WF st) (root : String) {ref : Strin
         rw [this]
     exact has_of_isVal (projectionOf_isVal w hp)
 
+theorem plainSource_spec {st : State σ} {root ver : String} {src : RangeSource} (h : st.plainSource root ver = some src) :
+    ∃ c ty, st.projectionOf root = some c ∧ st.tyOf ver = some ty ∧ (σ.entryElement ty).isSome = true ∧
+      src = st.rangeSource root c := by
+  unfold State.plainSource at h
+  obtain ⟨c, projection, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨ty, typed, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, view, h⟩ := Option.bind_eq_some_iff.1 h
+  exact ⟨c, ty, projection, typed, of_guard_some view, (Option.some.inj h).symm⟩
+
+theorem plainSource_has {st : State σ} (w : WF st) {root ver : String} {src : RangeSource}
+    (h : st.plainSource root ver = some src) : ∀ y ∈ src.operands, st.has y = true := by
+  obtain ⟨c, _, projection, _, _, rfl⟩ := plainSource_spec h
+  have known : st.has c = true := has_of_isVal (projectionOf_isVal w projection)
+  exact rangeSource_has w root (by rw [w.canon known]; exact known)
+
 theorem readInto_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name root : String} {path : SPath}
     (hn : ∀ ver, st.rootVer root = some ver → ReadName st name ver path)
     (hq : st.projectionOf root = none ∨ name.startsWith "v " = false)

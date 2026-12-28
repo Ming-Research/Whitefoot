@@ -82,7 +82,8 @@ private def forms (known : Bool) : List String :=
     | _ => "another act"
 
 #eval OwnFixture.expectEq "acts" ([true, false].map forms)
-  [["x map from m^", "x set from first^", "x count: len of x set", "x of x map by x set, x length is x count"],
+  [["read m", "x map from m^", "read first", "x set from first^", "x count: len of x set",
+    "x of x map by x set, x length is x count"],
    ["read m", "x map through a reference", "read first", "x set through a reference", "x count: len of x set",
     "x of x map by x set, x length is x count"]]
 
@@ -105,9 +106,13 @@ private def store (keys : Owned) (held : List (String × Held)) : Store :=
   { acts := [act], roots := [(table.root, .owned (.emptyMap 0)), (chosen.root, .owned keys)] ++
       held.map fun (x, h) => ((at_ x).root, h) }
 
+/-- The two references the acts form, each what the holder it is formed through has. -/
+private def temporaries (held : List (String × Held)) : List (String × Held) :=
+  [("x map", "m"), ("x set", "first")].filterMap fun (x, holder) => (held.lookup holder).map (x, ·)
+
 private def values (keys : Owned) (held : List (String × Held)) (own : List (String × Held) := []) : SValuation :=
   { base := fun x => if x == entryVerName "m^" then some (.emptyMap 0) else if x == entryVerName "first^" then some keys else none
-    own := fun x => List.lookup x (held.map (fun e => ("&" ++ e.1, e.2)) ++ own)
+    own := fun x => List.lookup x (held.map (fun e => ("&" ++ e.1, e.2)) ++ temporaries held ++ own)
     place := fun x => some (if x == "m^" then table else if x == "first^" then chosen else at_ x)
     took := fun _ => none }
 
@@ -201,8 +206,8 @@ private def recorded (ks : Prelude.KeySet) : Option Held := do
 
 /-! ## What stops both -/
 
-/-- Where the row stops, and whether the reference to the map is valid, the one to the
-set is, the set's place holds a key set, and the act that selects is taken. -/
+/-- Where the row stops, and whether the holder the acts reach the map through is there
+and valid, the one they reach the set through is, the set's place holds a key set, and the act that selects is taken. -/
 private def stopped (known : Bool) (keys : Owned) (held : List (String × Held)) : String × List Bool :=
   let st := before known
   let v := values keys held [("x", selection MapMeasures.oneKey)]
@@ -211,7 +216,7 @@ private def stopped (known : Bool) (keys : Owned) (held : List (String × Held))
     | some (.stuck why) => why
     | some _ => "no stop"
     | none => "no program"
-  (row, [referenceValid st a v "x map", referenceValid st a v "x set",
+  (row, [(rootSource st a "m^").isSome, (rootSource st a "first^").isSome,
     ((ownedAt a.store chosen).bind Prelude.KeySet.ofOwned).isSome,
     mapEntriesAt σ st v a "x" "x map" "x set" view (st.canonTerm (.name "x count"))])
 
