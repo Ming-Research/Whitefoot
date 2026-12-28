@@ -882,7 +882,7 @@ theorem Standing.control (h : Standing K u) (inv : FrameStep.Inv u) (mem : x ∈
       obtain ⟨g', hg, has⟩ := named
       exact ⟨g', List.mem_cons_of_mem _ (eq ▸ hg), has⟩
   | tail entry args rel =>
-    refine plain (ReplaySteps.tail_strands ok) (.row frames mode rfl rfl rfl fun i named => ?_)
+    refine plain (Strands.tail_strands ok) (.row frames mode rfl rfl rfl fun i named => ?_)
     obtain ⟨g, hg, has⟩ := named
     rcases List.mem_cons.mp hg with rfl | old
     · cases has

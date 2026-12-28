@@ -22,9 +22,12 @@ launch gives each member their values (`usedRefs`). Whether the implementation
 takes a site's permission is a machine input (`Env.overlap`). The code without
 sites runs the same source statement by statement.
 
-Two members that write one cell are refused even where [PAR-4] lets them
-accumulate it, and a statement that binds a reference variable is no member of
-a run (#2115, #2116). The views (`SiteCode.views`) and the places they stand
+The members of a site may accumulate whole bindings declared outside them
+[PAR-4]; the launch lists those as its cells (`SourceSite.cells`), of which the
+machine gives each member a copy, combined at the join [WAIT-2]. A statement
+that marks a cell writes the member's copy, which holds nothing before it, so
+its row reads no old value (`SiteCode.marking`). A statement that binds a
+reference variable is no member of a run (#2116). The views (`SiteCode.views`) and the places they stand
 for (`siteDenotes`) are right for sites the entry's first activation reaches
 once each, in their order in the source.
 -/
@@ -43,13 +46,16 @@ inductive SiteForm where
 /-- An overlap site: the function, the position of a run's first statement and
 how many statements it holds, or the position of a counted loop, which is one
 statement. `outer` are the members of sites it lies in, the outermost first,
-whose own facts its members are judged with (`soloCode`). -/
+whose own facts its members are judged with (`soloCode`). `inner` are the members
+of the sites granted inside its own, each by the whole path that leads to it:
+what a statement there accesses is compared with what that member knows alone. -/
 structure SourceSite where
   fn : String
   first : SPos
   count : Nat := 1
   form : SiteForm := .run
   outer : List SoloMember := []
+  inner : List (List SoloMember) := []
   deriving DecidableEq, Repr
 
 /-- The positions of a site's statements, in order. -/
@@ -78,11 +84,25 @@ def SourceSite.solo (s : SourceSite) : List SoloMember :=
   | .run => s.positions.map (.statement s.first)
   | _ => [.iteration s.first]
 
+/-- Where the judgment of accumulation serves for a site. -/
+def SourceSite.serves (s : SourceSite) : Serves :=
+  match s.form with
+  | .run => .statements
+  | .loop => .loop
+  | .certified => .certificate
+
+/-- The cells a site's members accumulate [PAR-4], in the order of their
+numbers. -/
+def SourceSite.cells (prm : RowParams) (src : Source) (s : SourceSite) : List SiteCell :=
+  match src.fn? s.fn with
+  | some f => cellsOf prm src f s.outer s.serves s.solo
+  | none => []
+
 /-- The views of a site's members, each with whether its obligations are
 proved; none when one of them has no view. -/
 def SourceSite.members (prm : RowParams) (src : Source) (s : SourceSite) : Option (List (Member SitePlace × Bool)) :=
   match src.fn? s.fn with
-  | some f => s.solo.mapM (memberOf prm src f s.outer)
+  | some f => membersOf prm src f s.outer s.serves s.solo s.inner
   | none => none
 
 /-- The certified loop a site is, if its form is one. -/
@@ -103,42 +123,77 @@ def SourceSite.view (src : Source) (s : SourceSite) (ms : List (Member SitePlace
     | _ => none
   | _, _ => none
 
+/-- Whether the separation certificate of each loop inside a site's member is
+one the member proves by itself: an obligation of the member [PAR-1], which its
+other obligations (`SoloMember.owesNothing`) leave out. It is judged on the code
+the member is judged on. -/
+def SourceSite.certificatesHold (prm : RowParams) (src : Source) (s : SourceSite) : Bool :=
+  (src.fn? s.fn).all fun f => s.solo.all fun m => (fnPositions f).all fun p =>
+    let l : CertifiedAt := { f, loop := p, outer := s.outer ++ [m] }
+    !m.region.isPrefixOf p || l.clause.isNone || l.verdict prm src == .holds
+
 /-- Whether the judgment permits a site's members to overlap: each has a view,
-and [PAR-1], [PAR-2] or [PAR-3] permits the site of those views. A member that
-waits or leaves its statement is refused before any obligation is asked. -/
+and [PAR-1], [PAR-2] or [PAR-3] permits the site of those views, whose
+accumulated cells are the ones the launch lists. A member that waits or leaves
+its statement is refused before any obligation is asked. -/
 def sitePermitted (prm : RowParams) (src : Source) (s : SourceSite) : Bool :=
   match s.members prm src with
   | some ms => ms.all (fun x => !x.1.mayWait && !x.1.leaves) &&
-      (s.view src (ms.map (·.1))).any (·.permits (judgesOf prm src ms (s.loops src)))
+      (s.view src (ms.map (·.1))).any fun v =>
+        let J := judgesOf prm src ms (s.loops src)
+        v.permits J && (((s.cells prm src).zipIdx.all fun (x, i) => v.acc J i == some x.how.told) &&
+          s.certificatesHold prm src)
   | none => false
 
+/-- Whether a site lies in a member of the site `g`. -/
+def SourceSite.around (g s : SourceSite) : Bool :=
+  g.fn == s.fn && g.solo.any fun m => (g.outer ++ [m]).isPrefixOf s.outer
+
+/-- A site with another granted too, whose members it holds where that one lies
+in one of its own. -/
+def SourceSite.holding (g s : SourceSite) : SourceSite :=
+  if g.around s then { g with inner := g.inner ++ s.solo.map fun m => s.outer ++ [m] } else g
+
+/-- Whether a site may be granted beside those of `granted`: the judgment permits
+it, and permits each that it lies in still, what is accessed inside its members
+compared with what those know alone. Two layers of members share no fact an
+earlier member establishes [PAR-1], so an outer site may rest on one that the
+members of an inner site would lose. The outer one is then kept, and the inner
+one is not granted. -/
+def fits (prm : RowParams) (src : Source) (granted : List SourceSite) (s : SourceSite) : Bool :=
+  sitePermitted prm src s && granted.all fun g => !g.around s || sitePermitted prm src (g.holding s)
+
+/-- The sites granted with one more. -/
+def grant (granted : List SourceSite) (s : SourceSite) : List SourceSite := granted.map (·.holding s) ++ [s]
+
 /-- How many statements from index `i` of the block at `b` of `f` the
-longest permitted run holds, or 1 when no run of two can start there. An
-extension needs a direct normal successor to the next member
-(`SourceSite.direct`), so a join [WAIT-3] stays in the starter between sites,
-and one after the new last member, which the starter takes at the launch
-(`siteRow`). -/
-def runLength (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (b : SPos) (i len : Nat) :
-    Nat :=
+longest permitted run holds that fits the sites granted before it, or 1 when no
+run of two can start there. An extension needs a direct normal successor to the
+next member (`SourceSite.direct`), so a join [WAIT-3] stays in the starter
+between sites, and one after the new last member, which the starter takes at the
+launch (`siteRow`). -/
+def runLength (prm : RowParams) (src : Source) (f : SourceFn) (granted : List SourceSite) (outer : List SoloMember)
+    (b : SPos) (i len : Nat) : Nat :=
   (List.range (len - i + 1)).foldl (fun best count =>
     let s : SourceSite := { fn := f.name, first := b ++ [i], count, outer }
     if best + 1 == count && s.direct src && (following f.body (b ++ [i + best])).isSome &&
-        sitePermitted prm src s then count
+        fits prm src granted s then count
     else best) 1
 
-/-- The runs of the block at `b` of `f`, which holds `len` statements: from
-each index not yet in a run, the longest permitted run, when it holds two
-statements or more. `fuel` bounds the scan. -/
+/-- The sites `granted` with the runs of the block at `b` of `f`, which holds
+`len` statements: from each index not yet in a run, the longest permitted run,
+when it holds two statements or more. `fuel` bounds the scan. -/
 def blockSites (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (b : SPos) (len : Nat) :
-    Nat → Nat → List SourceSite
-  | 0, _ => []
-  | fuel + 1, i =>
-    if len ≤ i then []
+    Nat → List SourceSite → Nat → List SourceSite
+  | 0, granted, _ => granted
+  | fuel + 1, granted, i =>
+    if len ≤ i then granted
     else
-      let k := runLength prm src f outer b i len
+      let k := runLength prm src f granted outer b i len
       if 2 ≤ k then
-        { fn := f.name, first := b ++ [i], count := k, outer } :: blockSites prm src f outer b len fuel (i + k)
-      else blockSites prm src f outer b len fuel (i + 1)
+        blockSites prm src f outer b len fuel (grant granted { fn := f.name, first := b ++ [i], count := k, outer })
+          (i + k)
+      else blockSites prm src f outer b len fuel granted (i + 1)
 
 /-- The name on the machine of the binder of the counted loop at `q`. -/
 def loopBinder (s : Tree) (q : SPos) : String := binderName ((bindsIn s 0).headD "") (q ++ [0])
@@ -149,45 +204,50 @@ def loopForm (s : Tree) : SiteForm :=
   if (s.kids.find? (·.prod == "apart_clause")).isSome then .certified else .loop
 
 /-- The site the statement at a position is, when it is a counted loop over a
-`u64`, with a body to enter, whose iterations the judgment permits to overlap. -/
-def loopSite (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (q : SPos) : List SourceSite :=
+`u64`, with a body to enter, whose iterations the judgment permits to overlap and
+that fits the sites granted before it. -/
+def loopSite (prm : RowParams) (src : Source) (f : SourceFn) (granted : List SourceSite) (outer : List SoloMember)
+    (q : SPos) : Option SourceSite :=
   match posInfo f q with
   | some pi =>
     let site : SourceSite := { fn := f.name, first := q, form := loopForm pi.stmt, outer }
     if pi.stmt.prod == "for_stmt" && (enterWith f.body q 0).isSome &&
-        ((secondCaseBindings src f).lookup (loopBinder pi.stmt q)).any (·.isInt 64 false) &&
-        sitePermitted prm src site then [site] else []
-  | none => []
+        ((secondCaseBindings src f prm).lookup (loopBinder pi.stmt q)).any (·.isInt 64 false) &&
+        fits prm src granted site then some site else none
+  | none => none
 
-/-- The sites at and below the block at `b` of `f`, which lies in the members
-`outer`: its runs, its counted loops, and those of the blocks of its
-statements, each judged from the state its outermost site is launched in with
-what the members it lies in establish [PAR-1, PAR-2]. `fuel` bounds the depth.
--/
-def sitesIn (prm : RowParams) (src : Source) (f : SourceFn) : Nat → List SoloMember → SPos → List SourceSite
-  | 0, _, _ => []
-  | fuel + 1, outer, b =>
+/-- The sites `granted` with those at and below the block at `b` of `f`, which
+lies in the members `outer`: its runs, its counted loops, and those of the blocks
+of its statements, each judged from the state its outermost site is launched in
+with what the members it lies in establish [PAR-1, PAR-2]. A site is granted
+after those it lies in, and only where it takes nothing from them (`fits`).
+`fuel` bounds the depth. -/
+def sitesIn (prm : RowParams) (src : Source) (f : SourceFn) :
+    Nat → List SourceSite → List SoloMember → SPos → List SourceSite
+  | 0, granted, _, _ => granted
+  | fuel + 1, granted, outer, b =>
     match blockAt f.body b with
-    | none => []
+    | none => granted
     | some ss =>
-      let runs := blockSites prm src f outer b ss.length ss.length 0
-      runs ++ (List.range ss.length).flatMap fun i =>
+      (List.range ss.length).foldl (init := blockSites prm src f outer b ss.length ss.length granted 0) fun granted i =>
         let p := b ++ [i]
-        let outer := match runs.find? (·.positions.contains p) with
+        let outer := match granted.find? fun s => s.form == .run && s.positions.contains p with
           | some r => outer ++ [.statement r.first p]
           | none => outer
-        let loop := loopSite prm src f outer p
-        let outer := if loop.isEmpty then outer else outer ++ [.iteration p]
-        loop ++ (List.range (((stmtAt f.body p).map fun s => (blocksOf s).length).getD 0)).flatMap fun k =>
-          sitesIn prm src f fuel outer (p ++ [k])
+        let loop := loopSite prm src f granted outer p
+        let outer := if loop.isNone then outer else outer ++ [.iteration p]
+        (List.range (((stmtAt f.body p).map fun s => (blocksOf s).length).getD 0)).foldl
+          (init := loop.elim granted (grant granted)) fun granted k => sitesIn prm src f fuel granted outer (p ++ [k])
 
 /-- The overlap sites of a source: in each block of each function, the
 maximal runs [PAR-1] permits whose adjacent statements have direct normal
 successors between them, scanned from the block's first statement, and each
 counted loop whose iterations [PAR-2], or its certificate [PAR-3], permits to
-overlap. A function is the one its name finds, as the machine finds it. -/
+overlap, where the sites it lies in keep their permission (`fits`). A function
+is the one its name finds, as the machine finds it. -/
 def sitesOf (prm : RowParams) (src : Source) : List SourceSite :=
-  (src.fns.filterMap fun f => src.fn? f.name).flatMap fun f => sitesIn prm src f ((f.body.map (·.tokens.length)).sum + 1) [] []
+  (src.fns.filterMap fun f => src.fn? f.name).flatMap fun f =>
+    sitesIn prm src f ((f.body.map (·.tokens.length)).sum + 1) [] [] []
 
 /-! ## The code with its sites -/
 
@@ -199,37 +259,6 @@ def runLeavePhase : Nat := 18
 /-- Phase of the point that launches a counted loop's iterations, reached from
 the loop's header with the range they run over. -/
 def loopLaunchPhase : Nat := 19
-
-/-- The expressions whose value a binding statement binds: its own, or those
-the conditional or match on its right side delivers [GIVE-1]. -/
-def boundValues (s : Tree) : List Tree :=
-  match (s.kids.find? (·.prod == "ordinary_let_rhs")).bind fun r => r.kids.find? (·.prod == "expr") with
-  | some e => [e]
-  | none =>
-    (((valueForm? s).toList.flatMap Tree.subtrees).filter (·.prod == "give_stmt")).filterMap fun g =>
-      g.kids.find? (·.prod == "expr")
-
-/-- Whether a binding of a function is a reference variable: a reference
-parameter, a `let` whose every value is a borrow or another reference variable,
-the binding of an atomic statement, or an arm's binder where the match selects
-through a reference [REF-1, SHARE-2, OWN-13]. `fuel` bounds the chain of `let`s.
--/
-def isReference (f : SourceFn) : Nat → String → Bool
-  | 0, _ => false
-  | fuel + 1, r => f.refParams.contains r || (fnPositions f).any fun p =>
-    match stmtAt f.body p with
-    | none => false
-    | some s =>
-      ((bindsAfter s).any (fun x => binderName x p == r) && !(boundValues s.stmt).isEmpty &&
-        (boundValues s.stmt).all fun e =>
-          match e.kids with
-          | [.node "atom" [.node "borrow_expr" _]] => true
-          | [.node "atom" [.node "place" [.node "pbase" [.leaf y]]]] =>
-            ((scopeAt f p).lookup y.text).any fun n => isReference f fuel n
-          | _ => false) ||
-      ((s.stmt.prod == "atomic_stmt" ||
-          ((((valueForm? s.stmt).getD s.stmt).kids.find? (·.prod == "expr")).bind scrutineeThrough?).isSome) &&
-        (List.range (blocksOf s).length).any fun k => (bindsIn s k).any fun x => binderName x (p ++ [k]) == r)
 
 /-- The reference variables declared outside the statements at `ps`, of one
 block, that a statement there or one inside it names. -/
@@ -329,6 +358,13 @@ def SourceSite.ready (s : SourceSite) (f : SourceFn) (pt : SourcePt) : Bool :=
   | some (.launch _ _ _) => true
   | _ => (usedRefs f s.positions).isEmpty
 
+/-- The cells a launch lists: each the binding of the activation that the
+strand names it in. -/
+def SourceSite.launchCells (prm : RowParams) (src : Source) (s : SourceSite) (pt : SourcePt) (act : ActId) :
+    List Cell :=
+  (s.cells prm src).map fun c =>
+    { cell := Place.binding ((pt.inside.map fun w => w.home act c.root).getD act) c.root, family := c.family }
+
 /-- Launch a site's members. A run launches its statements in source order,
 and the starter takes the final statement's normal edge once all members have
 completed; a final call's edge that ends a scope is taken at the call's own
@@ -353,7 +389,7 @@ def siteRow (prm : RowParams) (src : Source) (s : SourceSite) (pt : SourcePt) (a
             let next := stmtContinuation posInfo f last target
             let called := (posInfo f last).any fun pi => callStatement prm src pi.stmt
             let phase := if next.1 == (last, 1) && !called then runLeavePhase else next.1.2
-            .finish (.overlap ms [] (backTo pt.inside { fn := s.fn, pos := next.1.1, phase }))
+            .finish (.overlap ms (s.launchCells prm src pt act) (backTo pt.inside { fn := s.fn, pos := next.1.1, phase }))
       else
         readRefs (fun n => (pt.inside.map fun w => w.home act n).getD act) (usedRefs f s.positions) [] fun refs =>
           .finish (.goto { pt with caller := some (.launch none refs pt.inside) })
@@ -363,8 +399,8 @@ def siteRow (prm : RowParams) (src : Source) (s : SourceSite) (pt : SourcePt) (a
         let w := loopMember s.fn pt.inside act s.first pi (pt.refs.map (·.1))
         .finish (.overlap ((List.range (upper - lower).toNat).map fun (k : Nat) =>
             (w.next { fn := s.fn, pos := first.1, phase := first.2 },
-              (loopBinder pi.stmt s.first, Held.owned (.int 64 false (lower + k))) :: (w.inputs ++ pt.refs))) []
-          (backTo pt.inside { fn := s.fn, pos := s.first, phase := leavePhase 1 }))
+              (loopBinder pi.stmt s.first, Held.owned (.int 64 false (lower + k))) :: (w.inputs ++ pt.refs)))
+          (s.launchCells prm src pt act) (backTo pt.inside { fn := s.fn, pos := s.first, phase := leavePhase 1 }))
       | _, _, _ => .outside whyNormalExit
 
 /-- The point at which a member that is a call of `g`, at `pos`, returns. -/
@@ -473,6 +509,28 @@ def SiteCode.plainRow (c : SiteCode) (pt : SourcePt) (act : ActId) : Row SourceP
       edge (fun q _ => q) c.base.params posInfo f act pt.pos 0 [] (followingWith f.body pt.pos)
     else sourceRowOf c.base.params c.base.source posInfo pt act
 
+/-- Whether the statement at a position marks a cell of a site of the code it
+lies in. -/
+def SiteCode.marks (c : SiteCode) (fn : String) (p : SPos) : Bool :=
+  match c.base.source.fn? fn with
+  | none => false
+  | some f =>
+    c.sites.any fun s => s.fn == fn && s.solo.any fun m =>
+      m.region.isPrefixOf p &&
+        let x := MemberCtx.of c.base.params c.base.source f s.outer m
+        ((x.stmt? p).bind (x.cellWriteAt p)).any fun
+          | (r, .mark _, _) => (s.cells c.base.params c.base.source).any (·.root == r)
+          | _ => false
+
+/-- The code as a member runs it: an assignment that marks a cell displaces no
+value. A member's own copy of the cell holds none until the member marks it
+[WAIT-2], and what the assignment would release, an integer or a `Bool`, has no
+release [STOR-3]. -/
+def SiteCode.marking (c : SiteCode) : SiteCode :=
+  { c with base := { c.base with params := { c.base.params with
+      displaced := fun src pt act =>
+        if c.marks pt.fn pt.pos then some .vacant else c.base.params.displaced src pt act } } }
+
 /-- The row at a point of a code with sites: a site's launch, or the step
 before it that reads what its members are given, a step of a
 member, a member's return, or the row the source has there. -/
@@ -491,7 +549,7 @@ def SiteCode.rowAt (c : SiteCode) (pt : SourcePt) (act : ActId) : Row SourcePt :
     | some (.member w) =>
       if c.hasMember w then
         if pt.phase == memberReturnPhase then .finish (.ret [])
-        else w.row act (c.plainRow { pt with caller := none } act)
+        else w.row act (c.marking.plainRow { pt with caller := none } act)
       else sourceRowOf c.base.params c.base.source posInfo pt act
     | some (.launch _ _ _) => sourceRowOf c.base.params c.base.source posInfo pt act
 
@@ -500,7 +558,7 @@ instance : Code SiteCode SourcePt where
   rowAt := SiteCode.rowAt
 
 /-- What holds of each of the rows a code with sites is made of holds of its
-row at every point. -/
+row at every point. A member runs the rows of `SiteCode.marking`. -/
 theorem SiteCode.rowAt_cases (c : SiteCode) (pt : SourcePt) (act : ActId) {K : Row SourcePt → Prop}
     (launch : ∀ s, c.siteAt pt = some s → K (siteRow c.base.params c.base.source s pt act))
     (source : K (sourceRowOf c.base.params c.base.source posInfo pt act))
@@ -509,7 +567,7 @@ theorem SiteCode.rowAt_cases (c : SiteCode) (pt : SourcePt) (act : ActId) {K : R
     (call : ∀ a, pt.caller = some (.call a) → pt.phase = 0 → c.inRun pt.fn pt.pos = true →
       K (memberCallRow c.base.params c.base.source pt a))
     (member : ∀ w, pt.caller = some (.member w) → c.hasMember w = true →
-      K (w.row act (c.plainRow { pt with caller := none } act))) : K (Code.rowAt c pt act) := by
+      K (w.row act (c.marking.plainRow { pt with caller := none } act))) : K (Code.rowAt c pt act) := by
   show K (c.rowAt pt act)
   cases site : c.siteAt pt with
   | some s =>
@@ -568,19 +626,22 @@ def SiteCode.views (c : SiteCode) : Views SitePlace := fun o n =>
   else .run []
 
 /-- The place a view's place stands for at a site the root context reaches in
-the entry's activation `act` (`EntryStart.act`): the binding of that
-activation it names. A binding is found through no word. -/
+the entry's activation `act` (`EntryStart.act`): the binding of that activation it
+names, where a statement of a run that is its member makes the access itself
+(`SitePlace.direct`). What a statement inside a member accesses may be reached
+under a condition only, and no place is given for it here. A binding is found
+through no word. -/
 def siteDenotesIn (act : ActId) : Denotes SitePlace := fun o _ =>
-  { place := fun _ q x => o = [] ∧ ∃ r, q.place = ⟨.binding r, []⟩ ∧ x = Place.binding act r
+  { place := fun _ q x => o = [] ∧ q.direct = true ∧ ∃ r, q.place = ⟨.binding r, []⟩ ∧ x = Place.binding act r
     words := fun _ _ _ => False
     found := fun _ _ _ _ => False }
 
 /-- `siteDenotesIn` as a function: the place a view's place stands for, if
 any (`sitePlaceIn_eq_some_iff`). -/
 def sitePlaceIn? (act : ActId) (o : StrandId) (_ _ : Nat) (q : SitePlace) : Option Place :=
-  match o, q.place with
-  | [], ⟨.binding r, []⟩ => some (Place.binding act r)
-  | _, _ => none
+  match o, q.direct, q.place with
+  | [], true, ⟨.binding r, []⟩ => some (Place.binding act r)
+  | _, _, _ => none
 
 /-- The places a view stands for where the entry receives nothing, so that
 its activation is the root context's first. -/

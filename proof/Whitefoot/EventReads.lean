@@ -21,10 +21,6 @@ that each read of a reached row is typed (`readsTyped_of`), and that at the
 start of a row the frame invariant, the open state's type, separation from
 parameter targets and the declared references' kinds give the facts before
 the first event (`boundaryFacts_start`).
-
-A transfer's reads are no part of the statement: each takes the temporary a
-self-tail call left. `OwnProofs/ReadsTyped.lean` types them from the frame
-invariant and the kinds of the temporaries at the start of the row.
 -/
 
 namespace Kernel
@@ -33,7 +29,7 @@ section
 variable {P T : Type} [DecidableEq T]
 
 /-- What chapter 7's tables judge of a program's bodies, as `RealizesProgram`
-asks it, with the two forms of its transfers and places. Each is of the
+asks it, with the form of its places. Each is of the
 bodies, their answers and the cells alone. -/
 structure BodiesJudged (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool) (prog : OwnProgram T) : Prop where
   accepted : accepted tc pr prog = true
@@ -45,7 +41,6 @@ structure BodiesJudged (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool
   writes : writesFromRows prog = true
   refArgs : refArgsApart tc pr prog = true
   names : namesFormed prog = true
-  transfers : transfersFollowTailCalls prog = true
   places : programPlacesNamed tc pr prog = true
   cells : LawfulCells tc
 
@@ -106,8 +101,7 @@ structure Judged : Prop where
 
 end RowSite
 
-/-- What a reference variable of a body, or the temporary of an argument passed
-to one, holds in a store is a run of elements exactly where the declaration
+/-- What a reference variable holds is a run of elements exactly where its declaration
 says so, and selected entries of a map exactly where it says these [REF-4].
 Nothing is said of one that holds no reference. -/
 def RefKinded (tc : TypeCells T) (b : Body T) (runs : String → Option Bool) (s : Store) (act : ActId)
@@ -115,13 +109,9 @@ def RefKinded (tc : TypeCells T) (b : Body T) (runs : String → Option Bool) (s
   ∀ (κ : Kind T) (h : Held) (sel : Sel), bindingKind b runs x = some κ → κ = .ref ∨ (∃ entries, κ = .run entries) →
     s.root? (.binding act x) = some h → h.sel? = some sel → κ.admits tc h
 
-/-- `RefKinded` of every variable and argument temporary. -/
+/-- `RefKinded` of every variable. -/
 def RefsKinded (tc : TypeCells T) (b : Body T) (runs : String → Option Bool) (s : Store) (act : ActId) : Prop :=
   ∀ x, RefKinded tc b runs s act x
-
-/-- `RefKinded` of every declared variable. -/
-def DeclaredRefsKinded (tc : TypeCells T) (b : Body T) (runs : String → Option Bool) (s : Store) (act : ActId) : Prop :=
-  ∀ x, isArgName x = false → RefKinded tc b runs s act x
 
 /-- What the store `s` holds before an event, after the events `pre` of the
 node, whose records are `prior`; `trace` is the trace then.
@@ -159,7 +149,7 @@ structure BoundaryFacts (d : RowSite P T) (pre : List (Ev T)) (s : Store) (trace
   newest : ∀ (x : String) (sel : Sel) (ks : List Place),
     s.root? (.binding d.f.act x) = some (sel.capture ks) →
       (boundSoFar d.f.act prior).lookup x = none ∨ (boundSoFar d.f.act prior).lookup x = some (some sel)
-  refs : DeclaredRefsKinded d.tc d.b d.runs s d.f.act
+  refs : RefsKinded d.tc d.b d.runs s d.f.act
 
 /-- An access a row makes in the store `u` after the records `prior` is the
 node's access `sa`: at a place one of its locations selects, its written place
@@ -187,7 +177,7 @@ event has read and consumed since; and so does each read of a guard, in the
 store its statement's binding names the object's state in [SHARE-2]. -/
 def EventReadsTyped : Prop :=
   ∀ (P T : Type) [DecidableEq T] (d : RowSite P T), d.Entered →
-    (d.Judged → d.node.transfers = false →
+    (d.Judged →
       ∀ (pre post : List (Ev T)) (e : Ev T) (left right : List (SAccess T)) (sa : SAccess T) (r : StrandReach)
         (row row' : Row P) (s u : Store) (trace : History) (prior acc : List RowEvent) (a : Access)
         (holding : List ObjId) (h : Held),
@@ -207,10 +197,9 @@ section
 variable {C P T : Type} [Code C P] [DecidableEq T]
 
 /-- At each machine an execution reaches, a strand that owes nothing holds in
-the reference variables of its running frame, and in the temporaries of a
-self-tail call's arguments, runs exactly where they are declared to hold them
-(`RefsKinded`). So do the declared variables before each event of the row it
-runs, where the row's node is no transfer: these are the stores the event's
+the reference variables of its running frame runs exactly where they are
+declared to hold them (`RefsKinded`). The same holds before each event of
+the row it runs. These are the stores the event's
 reads are judged from. The frame invariant judges what a reference selects by
 its declared type, which a run of one element and a reference to one place may
 share, so it does not say which of the two a variable holds. -/
@@ -221,11 +210,11 @@ def ReferencesKinded (R : Realized C P T) (runs : Nat → String → Option Bool
     RefsKinded R.tc b (runs fn) m.store f.act ∧
       (st.mode = .run → ∀ (input : AState T) (node : Node T) (pre post : List (Ev T)) (e : Ev T) (row : Row P)
         (u : Store) (acc : List RowEvent),
-        nodeAt? R.tc R.prog R.pr fn j = some (ctxAt R.tc (R.pr fn) b j, input, node) → node.transfers = false →
+        nodeAt? R.tc R.prog R.pr fn j = some (ctxAt R.tc (R.pr fn) b j, input, node) →
         node.evs = pre ++ e :: post → RowPrefix st.reach (Code.rowAt R.code f.point f.act) m.store row u acc →
         (RowEvent.accesses acc).length =
           (nodeAccesses (keyWidths (R.val m f)) (ctxAt R.tc (R.pr fn) b j) input pre).length →
-        DeclaredRefsKinded R.tc b (runs fn) u f.act)
+        RefsKinded R.tc b (runs fn) u f.act)
 
 end
 

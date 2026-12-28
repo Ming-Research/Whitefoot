@@ -44,9 +44,9 @@ theorem row_goes (h : DescribePremises w permits src env start received) (free :
     row.StartsDefined strand.reach u := by
   obtain ⟨good, run⟩ := row_runs h free reach ready found
   obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of good run
-  exact RowStops.part_goes partBoundariesHold laterAccessesDefined transferAccessesDefined
+  exact RowStops.part_goes partBoundariesHold laterAccessesDefined
     (RowPart.ofPrefix good (h.ownership.attempts free) run point body atNode state path)
-    (h.ownership.headers free) h.ownership.transfers h.ownership.named h.ownership.states
+    (h.ownership.headers free) h.ownership.named h.ownership.states
 
 /-- Where a row reads a place, the read finds a value, and the row goes on with
 it. -/
@@ -83,12 +83,12 @@ theorem row_consumes (h : DescribePremises w permits src env start received) (fr
 
 /-- Where a row reads or takes a binding of its activation next, the binding
 holds an owned value, or a reference that is valid in the trace of the row's
-records. Of the argument temporaries that a transfer takes, this says nothing. -/
+records. -/
 theorem row_reads_valid (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) (ready : Ready m s f)
     (found : m.strand? s = some strand)
     (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store row u acc) {x : String}
-    {kind : AccessKind} (unwritten : kind ≠ .write) (temporary : kind = .read ∨ ∀ i, x ≠ tempName "arg" i)
+    {kind : AccessKind} (unwritten : kind ≠ .write)
     (starts : row.attempt strand.reach = .access { kind, place := Place.binding f.readAct x } value)
     {held : Held} (holds : u.get? (Place.binding f.readAct x) = some held) :
     held.targets = none ∨
@@ -98,8 +98,7 @@ theorem row_reads_valid (h : DescribePremises w permits src env start received) 
   obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of good run
   have valid := EventCut.read_valid
     (RowPart.ofPrefix good (h.ownership.attempts free) run point body atNode state path)
-    (h.ownership.headers free) h.ownership.transfers h.ownership.named h.ownership.states starts ⟨unwritten, rfl, holds⟩
-    temporary
+    (h.ownership.headers free) h.ownership.named h.ownership.states starts ⟨unwritten, rfl, holds⟩
   refine valid.imp_right fun now => ?_
   have record : m.record = true := ExitHistory.recording good
   have trace : (m.emit s (acc.map RowEvent.toEvKind)).trace =
@@ -120,7 +119,7 @@ theorem holder_valid (h : DescribePremises w permits src env start received) (fr
     {st : State (R.setting src)} {a : ArrivalAt (R.setting src)} (keeps : KeepsComplete u a.store)
     (valid : ValidWith m s f.readAct acc st a) {root : String} (inside : ∃ ver, (root, ver) ∈ st.roots)
     (place : a.place root = some (Place.binding f.readAct root)) {below : Path}
-    {kind : AccessKind} (unwritten : kind ≠ .write) (temporary : kind = .read ∨ ∀ i, root ≠ tempName "arg" i)
+    {kind : AccessKind} (unwritten : kind ≠ .write)
     (starts : row.attempt strand.reach = .access { kind, place := ⟨.binding f.readAct root, below⟩ } value)
     {held : Held} (holds : u.get? ⟨.binding f.readAct root, below⟩ = some held) : holderValid a root = true := by
   unfold holderValid
@@ -133,7 +132,7 @@ theorem holder_valid (h : DescribePremises w permits src env start received) (fr
     cases below with
     | nil =>
       have here : u.root? (.binding f.readAct root) = some held := holds
-      rcases row_reads_valid h free reach ready found path unwritten temporary starts holds with none_ | now
+      rcases row_reads_valid h free reach ready found path unwritten starts holds with none_ | now
       · exact .inl (by rw [keeps.kinds _ _ _ here there none_]; rfl)
       · obtain ⟨ver, mem⟩ := inside
         have kept := List.all_eq_true.mp valid (root, ver) mem

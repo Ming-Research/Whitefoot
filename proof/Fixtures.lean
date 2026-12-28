@@ -83,9 +83,13 @@ import Fixtures.FirstCaseDivision
 import Fixtures.OverlapCase
 import Fixtures.OverlapArguments
 import Fixtures.MemberProbe
+import Fixtures.CellControls
+import Fixtures.StatementCover
 import Fixtures.SiteStates
 import Fixtures.DerivedSites
+import Fixtures.NestedSites
 import Fixtures.SiteCertificates
+import Fixtures.SiteComparisons
 import Fixtures.SiteCornersTesting
 import Fixtures.SiteLaunches
 import Fixtures.FormedReferences
@@ -435,6 +439,7 @@ import Fixtures.WrittenBack
 import Fixtures.HostWritesPassed
 import Fixtures.FormedTypes
 import Fixtures.HandleTypes
+import Fixtures.TailTransfers
 import Fixtures.ReferentTypes
 import Fixtures.ReplacedSlots
 import Fixtures.WordReferents
