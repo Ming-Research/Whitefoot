@@ -36,9 +36,9 @@ theorem host_stage_step
     obtain ⟨u, e, raw, eq⟩ := ConsumeKeeps.stepBy_commit from_.2.2.2.1
     obtain ⟨going, _, more⟩ := stepStrand_next_shape raw
     have strands := Strands.resumed_strands going found done more idle stack mode raw
+    have sid := ExitOthers.strand_id found
     have now := SharesKept.own_strand from_ (X := { st with steps := st.steps + 1, mode := .run })
-      (by rw [eq]; exact strands)
-      (show ({ st with steps := st.steps + 1, mode := .run } : Strand P).id = s from ExitOthers.strand_id found)
+      (by rw [eq]; exact strands) sid
     exact .inl ⟨live, _, now, done, idle, rfl, rest, stack⟩
   by_cases supplied : src = .host s
   · subst supplied
@@ -58,7 +58,7 @@ theorem host_stage_step
   rw [ExitOthers.strand_id found] at read
   have all := source_keeps owned run (good n (reach.tail step)).1 step mine supplied found
     (by rw [stack]; exact List.cons_ne_nil _ _)
-  exact (all.get?_same read).trans (same pending p mem)
+  exact (StrandLocal.get?_same all (q := p) read).trans (same pending p mem)
 
 theorem host_stage_since
     (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n → R.Reached n ∧ R.AgreedRun n)
@@ -124,7 +124,8 @@ theorem host_wait_store {R : Reader} {src : SourceProgram} {env : Env} {start : 
   have first : HostStage s f writes store m := by
     by_cases mine : source = .strand s
     · subst mine
-      have from_ := RootsLive.step_from good reach found step
+      have sid := ExitOthers.strand_id found
+      have from_ := RootsLive.step_from (R := w.realized src env start received) good reach found step
       have same := OtherRoots.made_store (R := w.realized src env start received)
         (show HostCalls.Made (R.started src start received) env made s strand g rest store events fn args
           dest writes next from ⟨⟨reach, going, found, idle, mode, rest, stack⟩, done, stack, row.row⟩) from_.2.2.2.1
@@ -142,7 +143,7 @@ theorem host_wait_store {R : Reader} {src : SourceProgram} {env : Env} {start : 
       · cases control
         let j := ((made.afterRow s store events).counts g.origin).hostCalls
         refine .inr ⟨HostCalls.waiting strand g rest j dest writes next none, j, dest, none, rest,
-          set_ ?_ (ExitOthers.strand_id found), done, idle, rfl, rfl, ?_⟩
+          set_ ?_ sid, done, idle, rfl, rfl, ?_⟩
         · rw [Strands.setStrand_strands, Machine.emit_strands, Strands.setCounts_strands]
         · rw [same]
           exact fun _ _ _ => rfl
@@ -150,7 +151,7 @@ theorem host_wait_store {R : Reader} {src : SourceProgram} {env : Env} {start : 
         (not_supplied (R := w.realized src env start received) found (ready_away row.ready found) step) step running
       exact absurd ⟨running, strand, kept.trans found, done, idle, mode, rest, stack⟩
         (row.last m _ (tail.trans before) (Nat.lt_succ_self _) g row.own)
-  have stage := host_stage_since good first later n exn tail live (by
+  have stage := host_stage_since (R := w.realized src env start received) good first later n exn tail live (by
     intro y l suffix size ready
     have below := (suffix.trans (List.suffix_cons n later)).trans before
     have path := newest_reached (execution_suffix ms y l ex (below.trans sub))
