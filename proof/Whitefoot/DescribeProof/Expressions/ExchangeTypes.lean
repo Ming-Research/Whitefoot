@@ -215,3 +215,59 @@ theorem exchange_source {R : Reader} {src : SourceProgram} {m : Machine SourcePt
   exact reads.types.exchange hf mem rfl ((resolve_written walk.atoms ck).trans swap) writtenArgs
 
 end Kernel.DescribeProof
+
+namespace Kernel.DescribeProof.RootTypes
+
+/-- For a reference argument the source types the binding. The exchange
+acts add a dereference to that binding, with no further selections. -/
+theorem exchange_reference {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+    {bound : List (String × Owned)} {f : SourceFn} {q : SPos} {m : PartMove} {rd : ActReads σ}
+    {rootTy B : String → Option σ.Ty} {pageTy : σ.Ty → Option σ.Ty}
+    (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
+    (map : MapRead prm sp src f rootTy pageTy) (walk : WalkTypes prm sp src f q m rd rootTy B)
+    (x : Tok) (mem : (q, atomExpr (m.written (.node "atom" [.node "place" [.node "pbase" [.leaf x]]]))) ∈
+      typedExprs f) :
+    PlaceTyped rd B (.node "place" [.node "pbase" [.leaf x], .node "psuffix" [wordLeaf "^"]])
+      (exchangedTy sp f q (m.written (.node "atom" [.node "place" [.node "pbase" [.leaf x]]]))) := by
+  let p := Tree.node "place" [.node "pbase" [.leaf x]]
+  have plain : rd.measure p = none := by rw [walk.measure]; rfl
+  have base := (atom_typed reads laws hf map walk mem).place p rfl plain
+  constructor
+  · intro y steps held path t u kids below start last
+    have equal : x = y := by
+      have first := (List.cons.inj kids).1
+      cases first
+      rfl
+    subst y
+    have rest : [.node "psuffix" [wordLeaf "^"]] = steps := (List.cons.inj kids).2
+    subst steps
+    obtain ⟨first, tail⟩ := below
+    have first : true = held := first
+    subst held
+    cases path with
+    | cons _ _ => exact False.elim tail
+    | nil =>
+      have last : some t = some u := last
+      obtain ⟨v, found, target⟩ := Option.bind_eq_some_iff.1 (show (B x.text).bind σ.referent = some t from start)
+      have val := base.below x [] false [] v v rfl ⟨rfl, trivial⟩ found rfl
+      rw [walk.exprs, written_expr] at val
+      have bare : borrowedOutright (atomExpr (m.written (.node "atom" [p]))) = none := by
+        unfold p
+        rw [written_single, written_one (p := "place") _ (by decide) (by decide)]
+        rfl
+      change exchangedTy sp f q (m.written (.node "atom" [p])) = some u
+      unfold exchangedTy operandTy
+      rw [bare]
+      exact (congrArg (fun o => Option.bind o σ.referent) val).trans (target.trans last)
+  · intro _ above s rest _ _ _ _ _ _ _ kids _ range
+    have shape : [.node "psuffix" [wordLeaf "^"]] = above ++ s :: rest := (List.cons.inj kids).2
+    cases above with
+    | nil =>
+      have same : Tree.node "psuffix" [wordLeaf "^"] = s := (List.cons.inj shape).1
+      subst s
+      cases range
+    | cons _ more =>
+      have impossible : [] = more ++ s :: rest := (List.cons.inj shape).2
+      cases more <;> cases impossible
+
+end Kernel.DescribeProof.RootTypes
