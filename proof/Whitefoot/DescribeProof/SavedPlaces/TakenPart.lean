@@ -305,8 +305,8 @@ theorem refPart_names (laws : StateLaws σ) (name ref : String) (path : SPath) (
   have took := after.1.trans cover.1.symm
   rw [root, eq]
   refine NamedReference.after wf wt q output.1 (after.2.1.trans cover.2.1.symm) ver ?_
-  refine NamesHeld.child (way := path.canonical S.canon) (rest := rest) (e := s) ?_ names mem0 ?_ (capture_apart laws cover ver)
-    ?_ ?_ fun q1 lands => tags_alike laws cover ver tagged List.mem_cons_self (by rw [eq]; exact lands.append r)
+  refine NamesHeld.child (way := path.canonical S.canon) (rest := rest) (e := s) (number := t.entriesLength) ?_ names mem0 ?_
+    (capture_apart laws cover ver) ?_ ?_ fun q1 lands => tags_alike laws cover ver tagged List.mem_cons_self (by rw [eq]; exact lands.append r)
   · intro d hd eq
     have hd : d ∈ (S.perform (.refPart name ref path ty)).locationsOf u (S.canon ref) := by
       rw [Locations.locations_in u wf wt q.adds.nodes hasC]
