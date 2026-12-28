@@ -36,7 +36,8 @@ theorem owned_root {s : Store} {p : Place} {w : Owned} (h : ownedAt s p = some w
   | some _ => rfl
   | none =>
     rw [at_] at got
-    cases got
+    revert got
+    cases p.path <;> intro got <;> cases got
 
 theorem owned_emptied {s u : Store} (h : Emptied s u) {p : Place} (there : (u.root? p.root).isSome = true) :
     ownedAt u p = ownedAt s p := by
@@ -86,8 +87,7 @@ theorem selected_emptied {s u : Store} (h : Emptied s u) {idx : String → Optio
         refine Option.bind_eq_some_iff.2 ⟨z, index, Option.bind_eq_some_iff.2 ⟨low, guarded,
           Option.bind_eq_some_iff.2 ⟨el, element, ?_⟩⟩⟩
         split at place
-        · next e here =>
-          simp only [here]
+        · simp only
           exact under place
         · cases place
 
