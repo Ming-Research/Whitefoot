@@ -74,7 +74,7 @@ def runDifferences (inp : Inputs Ty) (r : ReadBodies Ty) (change : RowParams →
   bad.eraseDups ++ unseen ++ if (ms.getLast?.bind (·.ended)).isSome then [] else ["the run does not end"]
 
 /-- Reads a whole program and runs it. -/
-def compare (whole : String) (change : RowParams → RowParams := id) : List String :=
+def compared (whole : String) (change : RowParams → RowParams := id) : List String :=
   match inputsFrom Fixture.measuring (headText ++ whole) with
   | none => ["no signatures"]
   | some inp =>
@@ -161,6 +161,6 @@ def unrun : List (String × String) :=
   [("the second case", "not run: main [4] 0"), ("the second case", "not run: main [4] 4")]
 
 #eval expectNone "rows that differ from the nodes read from the source" <| programs.flatMap fun (what, text) =>
-  ((compare text).filter fun d => !unrun.contains (what, d)).map fun d => s!"{what}: {d}\n"
+  ((compared text).filter fun d => !unrun.contains (what, d)).map fun d => s!"{what}: {d}\n"
 
 end Kernel.ReadBodies.Fixtures

@@ -16,7 +16,7 @@ namespace Kernel.ReadBodies.Fixtures
 
 open Kernel
 open Kernel.Modules.Fixtures (fixtureParams l3Fixture rootMod)
-open Kernel.Modules.Fixtures.Forms (recordOf file itemsOf headText mainText)
+open Kernel.Modules.Fixtures.Forms (file itemsOf headText mainText)
 open OwnFixture (expectEq expectNone)
 
 local instance : DecidableEq Ty := Ty.decEq
@@ -128,7 +128,7 @@ def params : RowParams :=
 
 /-- What the bodies of a whole source text are read from, `main` first. -/
 def inputsFrom (prm : RowParams) (whole : String) : Option (Inputs Ty) := do
-  let p := Modules.Fixtures.bundleProgram file (recordOf whole)
+  let p := Modules.Fixtures.bundleProgram file (Modules.Fixtures.Forms.recordOf whole)
   let I := cellsOf p
   let src := readSource (.node "program" (itemsOf whole))
   let inst := fun (n : String) => (⟨.decl rootMod n, [], []⟩ : Modules.Inst)
