@@ -142,10 +142,10 @@ example : (lowered {}).AgreedRun entered ∧ (lowered {}).AllShare entered ∧
 /-! ## The handles counted across that call
 
 Only the rows of the caller up to its call are tested. The callee's first row is
-none of them. -/
+none of them: each step adds two to what is taken, and the call is the second. -/
 
 private def callerCounted (m : M) : Bool :=
-  Nat.ble 2 m.taken || runningAll m (rowCounted (lowered {}) m)
+  Nat.ble 4 m.taken || runningAll m (rowCounted (lowered {}) m)
 
 private theorem callerWalked :
     walk secondCaseLowered inputs callerCounted (fun _ _ => ()) (fun _ _ => true) 128 () start = true := by
@@ -153,7 +153,7 @@ private theorem callerWalked :
 
 private theorem beforeCall {u : M} (before : StrictlyBefore secondCaseLowered {} entered u) :
     CountSteps.SourceEvidence (lowered {}) u ∧ RowsKeepHandleTypesAt (lowered {}) u := by
-  have less : u.taken < 2 :=
+  have less : u.taken < 4 :=
     Nat.lt_of_lt_of_le (CountedRuns.before_taken (R := lowered {}) before) (by decide +kernel)
   have source := reachedAt before.1
   refine evidence_of_rows source (allAgree_of_agreeing returnAgrees _ _ source) fun s st f run => ?_
