@@ -4863,12 +4863,6 @@ theorem UpTo.of_path {C P : Type} [Code C P] {c : C} {env : Env} {m u : Machine 
   | refl => exact Or.inr ⟨trivial, rfl⟩
   | step _ v _ src step rest => exact Or.inl ⟨reach, v, src, step, rest⟩
 
-theorem UpTo.path {C P : Type} [Code C P] {c : C} {env : Env} {m u : Machine P} (h : UpTo c env m u) :
-    Reaches c env u m := by
-  rcases h with ⟨_, v, src, step, rest⟩ | ⟨_, rfl⟩
-  · exact .step _ v _ src step rest
-  · exact .refl _
-
 /-- An edge on a path from the start to `m`. -/
 def Crossed {C P : Type} [Code C P] (c : C) (env : Env) (m u : Machine P) (src : StepSource) (v : Machine P) : Prop :=
   Reaches c env (Machine.start c) u ∧ stepAt c env u src = some v ∧ Reaches c env v m

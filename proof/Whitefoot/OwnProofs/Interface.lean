@@ -1128,11 +1128,6 @@ def Arrived (R : Realized C P Ty) (m : Machine P) : Prop :=
 abbrev facts (R : Realized C P Ty) (m : Machine P) : Prop :=
   MachineFacts R.code R.env R.tc R.pr R.prog R.nodeOf m
 
-theorem Before.passedFacts {R : Realized C P Ty} {m : Machine P}
-    (past : R.Before R.facts m) (now : R.facts m) :
-    PassedFacts R.code R.env R.tc R.pr R.prog R.nodeOf m :=
-  past.inclusive now
-
 /-- Answers at a source belong with its local facts. Neither is needed
 to project frame agreement on arrival. -/
 structure SourceFacts (R : Realized C P Ty) (m : Machine P) : Prop extends
