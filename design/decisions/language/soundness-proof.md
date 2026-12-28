@@ -794,7 +794,8 @@ For two reference parameters L4 checks each positive apart answer against the co
 - rejected: an agent proposed checking boundary dependencies only for filled and last slots; the architect rejected it for the owner, because each other use would still need to rule out answers without a caller comparison.
 
 ### decision l4-apart-answers-speak-of-a-range-base
-Part L4's `.apart` answer means that what two paths select, map entries with the map's numbers, does not overlap and that neither side covers the base of a range the other selects, an empty one's too.
+If both paths meet bounds and shape checks, L4's `.apart` says their selections, including map lengths, do not overlap and neither covers the other's range base, even for an empty range.
+- replaced: separation regardless of bounds and shape was on main; the architect changed it for the owner, because in a full two-slot `Ring` the out-of-bounds index 2 selects the same slot as index 0 (data: `research/investigations/spec-redesign/S5-PREMISES/1967.md`).
 - rejected: an agent proposed keeping the meaning, asking the answer only of parameter pairs the row lists, and an invariant conjunct that no place a parameter may write covers another's range base; the architect rejected it for the owner, because every merged block would prove the conjunct kept.
 
 ### decision lean-arrivals-are-read-in-one-pass-from-the-start
