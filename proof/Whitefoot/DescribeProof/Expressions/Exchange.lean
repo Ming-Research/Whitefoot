@@ -98,10 +98,11 @@ private theorem walk_write (r : StrandReach) (plain : r.redirect = []) (s : Stor
     | none => exact .inr fun k acc => by simp [execRow, same, defn, put]
     | some t => exact .inl ⟨t, rfl, fun k acc => by simp [execRow, same, defn, put, changeRecords]⟩
 
-/-- The actual walk, including the case where the two selected places coincide. -/
+/-- The actual walk, including the case where the two selected places coincide.
+Where it goes to its end, the second place exists. -/
 theorem exchange_walk (r : StrandReach) (plain : r.redirect = []) (s : Store) (p q : Place) :
     let W := fun k : Held → Row Q => Row.exchange p q (k (.owned .unit))
-    (∃ x y mid last, s.get? p = some x ∧ s.get? q = some y ∧
+    (∃ x y mid last, s.get? p = some x ∧ s.get? q = some y ∧ s.placeExists q = true ∧
       s.put p (some y) = some mid ∧ mid.put q (some x) = some last ∧
       Walks r s W (.gives last
         ([.access { kind := .read, place := p } none, .access { kind := .read, place := q } none] ++
@@ -112,11 +113,24 @@ theorem exchange_walk (r : StrandReach) (plain : r.redirect = []) (s : Store) (p
   have left := walks_read (P := Q) r s p
   have right := walks_read (P := Q) r s q
   rw [same] at left right
+  have right : (∃ y, s.placeExists q = true ∧ s.get? q = some y ∧ Walks (Q := Q) r s (fun k => .read q k)
+        (.gives s [.access { kind := .read, place := q } none] y)) ∨
+      ∃ why, stuckOwner why = some .ownership ∧ Walks (Q := Q) r s (fun k => .read q k) (.stops why) := by
+    cases defn : ({ kind := .read, place := q } : Access).defined s r.holding with
+    | false =>
+      exact .inr ⟨"a read of a place that does not exist, holds no value or does not admit it", by decide +kernel,
+        fun k acc => by simp [execRow, same, defn]⟩
+    | true =>
+      rcases right with ⟨y, qy, readQ⟩ | stop
+      · unfold Access.defined at defn
+        rw [Bool.and_eq_true, Bool.and_eq_true] at defn
+        exact .inl ⟨y, defn.1.1, qy, readQ⟩
+      · exact .inr stop
   rcases left with ⟨x, px, readP⟩ | ⟨why, owner, stop⟩
-  · rcases right with ⟨y, qy, readQ⟩ | ⟨why, owner, stop⟩
+  · rcases right with ⟨y, there, qy, readQ⟩ | ⟨why, owner, stop⟩
     · rcases walk_write (Q := Q) r plain s p y with ⟨mid, first, writeP⟩ | stop
       · rcases walk_write (Q := Q) r plain mid q x with ⟨last, second, writeQ⟩ | stop
-        · refine .inl ⟨x, y, mid, last, px, qy, first, second, fun k acc => ?_⟩
+        · refine .inl ⟨x, y, mid, last, px, qy, there, first, second, fun k acc => ?_⟩
           unfold Row.exchange
           rw [readP, readQ, writeP (fun _ => .write q x (k (.owned .unit))), writeQ (fun _ => k (.owned .unit))]
           simp only [List.append_assoc, List.cons_append, List.nil_append]

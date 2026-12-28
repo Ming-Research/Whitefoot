@@ -68,7 +68,7 @@ theorem exchange_of_located (places : PlacesStep) (forms : ReferencesForm)
     (finish : ∀ b mid c' out es es' p q ks ks' o₁ o₂ t t',
       Located R src m prior s f strand lz rz as bs [i, j, c, d, .lit result .unit ty] st a b c' held mid out acc
         es es' p q ks ks' (k (.owned .unit)) →
-      c'.store.get? p = some o₁ → c'.store.get? q = some o₂ →
+      c'.store.get? p = some o₁ → c'.store.get? q = some o₂ → c'.store.placeExists q = true →
       c'.store.put p (some o₂) = some t → t.put q (some o₁) = some t' →
       WalkTaken ((st.applyAll as).applyAll bs) [i, j, c, d, Act.lit result .unit ty] c' out
         (fun more a' => ValidOn m s f.readAct (acc ++ es ++ es') more ((st.applyAll as).applyAll bs) c'
@@ -138,9 +138,12 @@ theorem exchange_of_located (places : PlacesStep) (forms : ReferencesForm)
       stopped why (.inr ⟨b, mid, taken, undefined⟩)⟩
   | gives es' v v' c' out walk' taken' left' value' alike' last =>
   have both : ∀ {e : WalkEnd Held}, K.Ends c'.store (fun k => after k u v) e →
-      K.Ends a.store (fun k => withAtom (R.params src) (R.source src) f.readAct rd.names fuel l fun u => V u k)
-        ((e.after es').after es) := fun ends =>
-    K.bind (V := V) walk (K.bind (V := fun v k => after k u v) walk' ends)
+      Walks (Q := SourcePt) strand.reach a.store
+        (fun k => withAtom (R.params src) (R.source src) f.readAct rd.names fuel l fun u => V u k)
+        ((e.after es').after es) := by
+    intro e ends
+    have whole := K.bind (V := V) walk (K.bind (V := fun v k => after k u v) walk' ends)
+    exact whole
   have no : ∀ {why : String}, stuckOwner why ≠ some .operations → ∀ {leaves says},
       WalkTaken (α := Held) st (as ++ bs ++ five) a held leaves says [] (.stops why) :=
     fun owner _ _ operation => absurd operation owner
@@ -157,9 +160,9 @@ theorem exchange_of_located (places : PlacesStep) (forms : ReferencesForm)
         (fun k : Held → Row SourcePt => Row.exchange p q (k (.owned .unit))) e →
         K.Ends c'.store (fun k => after k (.ref p ks) (.ref q ks')) e := fun walk => walk
     rcases exchange_walk (Q := SourcePt) strand.reach plain c'.store p q with
-      ⟨o₁, o₂, t, t', po, qo, one, two, ends⟩ | ⟨why, owner, ends⟩
+      ⟨o₁, o₂, t, t', po, qo, there, one, two, ends⟩ | ⟨why, owner, ends⟩
     · refine ⟨_, both (e := .gives t' _ (.owned .unit)) (lift ends), ?_⟩
-      have rest := finish b mid c' out es es' p q ks ks' o₁ o₂ t t' at_ po qo one two
+      have rest := finish b mid c' out es es' p q ks ks' o₁ o₂ t t' at_ po qo there one two
       have valid := at_.valid
       have whole : st.applyAll (as ++ bs ++ [i, j, c, d, Act.lit result .unit ty]) =
           ((st.applyAll as).applyAll bs).applyAll [i, j, c, d, Act.lit result .unit ty] := by

@@ -1579,6 +1579,7 @@ import Whitefoot.DescribeProof.Headers.Chain
 import Whitefoot.DescribeProof.Headers.Entries
 import Whitefoot.DescribeProof.Headers.Took
 import Whitefoot.DescribeProof.Headers.Whole
+import Whitefoot.DescribeProof.HeldReferences.Known
 import Whitefoot.DescribeProof.ClauseReads.CallsKeep
 import Whitefoot.DescribeProof.ReferencesSelect.Halves
 import Whitefoot.DescribeProof.ReferencesSelect.InputsKept
@@ -1765,6 +1766,7 @@ import Whitefoot.DescribeProof.Expressions.ExchangeLocated
 import Whitefoot.DescribeProof.Expressions.ExchangeMiddle
 import Whitefoot.DescribeProof.Expressions.ExchangeOperands
 import Whitefoot.DescribeProof.Expressions.ExchangePaths
+import Whitefoot.DescribeProof.Expressions.ExchangeProved
 import Whitefoot.DescribeProof.Expressions.ExchangeReads
 import Whitefoot.DescribeProof.Expressions.ExchangeRecords
 import Whitefoot.DescribeProof.Expressions.ExchangeStore
