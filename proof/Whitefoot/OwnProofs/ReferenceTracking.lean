@@ -365,7 +365,7 @@ def referenceTracking (R : Realized C P Ty) (runs : Nat → String → Option Bo
     case atomicBegin => exact ⟨to edge.1, kept⟩
     case atomicEnd => exact to edge.1
     all_goals exact edge.elim
-  call reach run stack res input reachN hN _ :=
+  call reach run stack res input reachN hN _ _ :=
     call_recorded named formed reach run res (.inl ⟨_, rfl⟩)
       (fun _ _ _ point body => row_held named formed counted reach run stack res
         (fun fn j b point body => (input fn j b point body).held (recordedAt reach)) point body) reachN hN

@@ -57,12 +57,22 @@ section
 variable {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T K} {c : C}
   {r : Realization T P} {env : Env} {ms : Nat → Machine P} {p : Nat}
 
+/-- Retain the creator and distinguish a shared word operation from
+the initial write of the word. The coarser row classification follows
+by forgetting these details. -/
+inductive OtherSource (c : C) (env : Env) (ms : Nat → Machine P) (p t : Nat)
+    (s : StrandId) (A x : ActId) (a : Access) : Prop where
+  | storage (root : (∃ d name, a.place.root = .binding d name) ∨ ∃ o, a.place.root = .state o)
+  | allowed (ok : Allowed a)
+  | created (kind : ObjKind) (o : ObjId) (root : a.place.root = kind.root o)
+      (origin : x.1 = o.1) (new : CreatedUnder c env ms p A t o)
+  | released (own : OwnRelease (ms t) s a)
+
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in
-/-- Each access for an activation, or for one begun from it, at no place the
-activation was passed is where `OtherPlace` says. -/
-theorem otherAccesses (run : RunTo c env ms p) (controls : ∀ q, q < p → ControlsNameOwnAt c env prog r (ms q)) :
-    OtherAccesses c env r ms p := by
-  intro A t n s x a lt made from_ no
+theorem other_source (run : RunTo c env ms p) (controls : ∀ q, q < p → ControlsNameOwnAt c env prog r (ms q))
+    {A x : ActId} {t n : Nat} {s : StrandId} {a : Access} (lt : t < p)
+    (made : MadeAt ms t n s x a) (from_ : BegunFrom c env ms p A x) :
+    OtherSource c env ms p t s A x a := by
   have le := Nat.le_of_lt lt
   have reach := run.started le
   obtain ⟨src, step⟩ := run.2 t lt
@@ -71,45 +81,59 @@ theorem otherAccesses (run : RunTo c env ms p) (controls : ∀ q, q < p → Cont
   obtain rfl : y = y' := Option.some.inj (look.symm.trans look')
   have hy : y ∈ (ms t).strands := List.mem_of_find?_eq_some look
   have K := kept run t le y hy
-  have named : ∀ {b : ActId}, NamedAt Control.ownPlaces c env ms t b a.place → OtherPlace c env r ms p A t s a := by
+  have named : ∀ {b : ActId}, NamedAt Control.ownPlaces c env ms t b a.place → OtherSource c env ms p t s A x a := by
     intro b h
     obtain ⟨q, s₁, st, fr, ctl, less, ⟨running, store, evs, ran⟩, _, z, mem, eq⟩ := h
-    refine storage_other no ?_
+    refine OtherSource.storage ?_
     rw [eq]
     exact (controls q (Nat.lt_trans less lt) s₁ st fr store evs ctl running ran z mem).1
   cases why with
   | @row f fs store evs ctl ran here =>
-    exact allowed_other no (.inr ⟨_, ReplayMatch.rowAdmittedFrom y.reach _ ran.row (by simp [RowEvent.accesses]) a
+    exact OtherSource.allowed (.inr ⟨_, ReplayMatch.rowAdmittedFrom y.reach _ ran.row (by simp [RowEvent.accesses]) a
       (List.mem_of_getElem? here)⟩)
   | @control f fs store evs ctl ran made =>
+    have org := (FrameReach.struct_reaches reach).org y hy f (by rw [ran.frames]; exact List.mem_cons_self)
+    have same := Option.some.inj (act.symm.trans (actor_head ran.owes ran.frames))
     cases made with
-    | named q mem adm => exact allowed_other no (.inr ⟨_, adm⟩)
-    | closed q mem adm => exact allowed_other no (.inr ⟨_, adm⟩)
-    | returned q mem vs ret adm => exact allowed_other no (.inr ⟨_, adm⟩)
-    | discarded vs ret => exact storage_other no (.inl ⟨_, _, rfl⟩)
+    | named q mem adm => exact OtherSource.allowed (.inr ⟨_, adm⟩)
+    | closed q mem adm => exact OtherSource.allowed (.inr ⟨_, adm⟩)
+    | returned q mem vs ret adm => exact OtherSource.allowed (.inr ⟨_, adm⟩)
+    | discarded vs ret => exact OtherSource.storage (.inl ⟨_, _, rfl⟩)
     | created kind walk v dest next is =>
       subst is
       have mine := by_strand step con live look (by rw [ran.mode]; exact fun h => h)
-      exact .created kind _ rfl ⟨t, s, y, x, Nat.le_refl t, mine, create_event reach mine look ran, look, act, from_⟩
+      exact .created kind _ rfl ((congrArg Prod.fst same).trans org) ⟨t, s, y, x, Nat.le_refl t, mine, create_event reach mine look ran, look, act, from_⟩
   | late made =>
     cases made with
     | release owes =>
       rcases K.owed _ (by rw [owes]; exact List.mem_cons_self) with whole | ⟨b, _, h | eq⟩
       · exact .released ⟨rfl, whole, y, look, by rw [owes]; exact List.cons_ne_nil _ _⟩
       · exact named h
-      · exact storage_other no (.inl ⟨b, _, congrArg Place.root eq⟩)
+      · exact OtherSource.storage (.inl ⟨b, _, congrArg Place.root eq⟩)
     | emptied owes found => exact .released ⟨rfl, ⟨_, _, rfl, ended_soon reach hy owes⟩, y, look, by rw [owes]; exact List.cons_ne_nil _ _⟩
     | given owes =>
       obtain ⟨b, _, h⟩ := K.owed _ (by rw [owes]; exact List.mem_cons_self)
       exact named h
-    | copied b i _ owes mode => exact .copy ⟨b, i, rfl⟩
-    | reduced owes mode mem here allowed => exact allowed_other no allowed
-    | joined owes mode mem there to allowed => exact allowed_other no allowed
-    | word owes mode root => exact .word _ root
+    | copied b i _ owes mode => exact .storage (.inl ⟨b, copyName i, rfl⟩)
+    | reduced owes mode mem here allowed => exact OtherSource.allowed allowed
+    | joined owes mode mem there to allowed => exact OtherSource.allowed allowed
+    | word owes mode root => exact .allowed (.inl rfl)
     | test owes mode all tested mem =>
-      exact allowed_other no (.inl (StepWalk.evalTest_reads tested (fun _ h => by cases h) a mem))
-    | resumed owes mode allowed => exact allowed_other no allowed
-    | produced mode mem allowed => exact allowed_other no allowed
+      exact OtherSource.allowed (.inl (StepWalk.evalTest_reads tested (fun _ h => by cases h) a mem))
+    | resumed owes mode allowed => exact OtherSource.allowed allowed
+    | produced mode mem allowed => exact OtherSource.allowed allowed
+
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
+/-- Each access for an activation, or for one begun from it, at no place the
+activation was passed is where `OtherPlace` says. -/
+theorem otherAccesses (run : RunTo c env ms p) (controls : ∀ q, q < p → ControlsNameOwnAt c env prog r (ms q)) :
+    OtherAccesses c env r ms p := by
+  intro A t n s x a lt made from_ no
+  cases other_source run controls lt made from_ with
+  | storage root => exact storage_other no root
+  | allowed ok => exact allowed_other no ok
+  | created kind o root _ new => exact .created kind o root new
+  | released own => exact .released own
 
 end
 end CallProof

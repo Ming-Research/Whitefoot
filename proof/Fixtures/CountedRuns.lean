@@ -194,7 +194,7 @@ private theorem creationFacts : creation.SourceFacts (Machine.start firstCaseCod
   have only : ∀ st ∈ (Machine.start firstCaseCode : Machine SourcePt).strands, st = entryStrand :=
     fun _ mem => List.mem_singleton.mp mem
   refine ⟨⟨(statementObjectsLiveB_iff _).mp (by decide +kernel), ?_,
-    ⟨⟨fun _ st mem => ?_, ?_, fun _ st mem => ?_⟩, fun _ st mem f after o capture => ?_⟩⟩,
+    ⟨⟨fun _ st mem => ?_, ?_, fun _ st mem => ?_⟩, fun _ st mem f after os capture o _ => ?_⟩, ?_⟩,
     noAnswers _ _ _⟩
   · intro s st f fn j run point
     obtain ⟨rfl, rfl⟩ := runningAtStart run
@@ -203,11 +203,14 @@ private theorem creationFacts : creation.SourceFacts (Machine.start firstCaseCod
     exact guards
   · intro s st f fn j run point
     obtain ⟨rfl, rfl⟩ := runningAtStart run
-    exact (frameFactsB_spec firstCaseIns_eq point rows).2
+    exact (frameFactsB_spec firstCaseIns_eq point rows).2.1
   · obtain rfl := only st mem
     exact closes
   · obtain rfl := only st mem
     cases quiet.symm.trans capture
+  · intro s st f fn j run point
+    obtain ⟨rfl, rfl⟩ := runningAtStart run
+    exact (frameFactsB_spec firstCaseIns_eq point rows).2.2
 
 private theorem carries (last : Nat) (m : Machine SourcePt) (src : StepSource) (n : Machine SourcePt) :
     (throughNode last).Carries m src n := by
@@ -376,17 +379,22 @@ private theorem startArrives : full.AgreedRun beforeBegin ∧
   exact ⟨run, fun _ _ _ _ running stack => (OpenStates.running_agrees run running stack).1⟩
 
 -- Only the step from the begin takes where its strand names state, the fit of
--- what is open and the type the object was created with. With them and the
--- begin's row, the arrival is a source.
+-- what is open, the types the objects were created with and that the bindings
+-- naming one object are declared alike. With them and the begin's row, the
+-- arrival is a source.
 example (arrived : full.Arrived beforeBegin)
     (outside : OutsideState full.code full.env full.tc full.pr full.prog full.nodeOf beforeBegin)
     (contents : ContentsFit full.code full.env full.tc full.pr full.prog full.nodeOf beforeBegin)
+    (alike : ∀ (s : StrandId) (st : Strand SourcePt) (f : Frame SourcePt) (fn j : Nat),
+      RunningFrame full.code full.env beforeBegin s st f → full.nodeOf f.point = some (fn, j) →
+        rowNamesAlike (nodeAt? full.tc full.prog full.pr fn j) beforeBegin.store f.act
+          (execRow st.reach (Code.rowAt full.code f.point f.act) beforeBegin.store []) = true)
     (row : full.RealizesAt beforeBegin) (answers : full.AnswersAt beforeBegin)
     (past : full.Before full.SourceFacts beforeBegin) :
     full.Reached beforeBegin ∧
       PassedFacts full.code full.env full.tc full.pr full.prog full.nodeOf beforeBegin := by
   have source := arrived.source row
-    ⟨⟨(statementObjectsLiveB_iff _).mp (by decide +kernel), outside, contents⟩, answers⟩ past
+    ⟨⟨(statementObjectsLiveB_iff _).mp (by decide +kernel), outside, contents, alike⟩, answers⟩ past
   exact ⟨source, Realized.ReachedWith.passedFacts source⟩
 
 example : full.Reached beforeBegin := by

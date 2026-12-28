@@ -52,7 +52,7 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
   have run := running_of hfrom hp hm hfr
   have sid := ExitOthers.strand_id hs
   have reached := hfrom.next_reached
-  have binders := StatementBindings.bindersTyped_step (src := .strand s) reach
+  have binders := StatementBindings.typed_step (src := .strand s) reach
     (StatementBindings.bindersTyped_reached reach) hfrom.2.2.2.1
   obtain ⟨m1, e, step, rfl⟩ := rowStep_of_stepFrom hfrom hp hm hfr hres
   have stored := call_store step
