@@ -306,7 +306,7 @@ theorem jumping_landed (reads : R.Reads src) (H : Here R src m prior s f strand 
     (group : R.rowGroup src f.point = .sharing)
     (at_ : f.point.phase = 6 ∨ f.point.phase = 15 ∨ f.point.phase = 13) {e : SymEdge (R.setting src)}
     (edge_ : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point) :
-    e.dst.caller = none ∧ hiddenSlots (R.params src) (R.source src) (R.symbolic src)
+    e.dst.caller = none ∧ hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
       (Code.rowAt (R.code src) e.dst f.act) e.dst f.act = [] := by
   obtain ⟨pi, rd, fuel, written, read, which⟩ := later_sharing H (by omega)
     (by show f.point.phase ≠ 11; omega) group

@@ -213,7 +213,7 @@ theorem taken_goes
     (quiet : ∀ entry args dest next rel, c ≠ .start entry args dest next rel)
     (slots : ∀ v, out v → slotsAgree (R.setting src) (st0.applyAll (acts ++ [.own name ty] ++ after)) v
       { a with store := m1.store } f.readAct
-      (hiddenSlots (R.params src) (R.source src) (R.symbolic src)
+      (hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
         (Code.rowAt (R.code src) { fn := f.point.fn, pos := q.1.1, phase := q.1.2 } f.act)
         { fn := f.point.fn, pos := q.1.1, phase := q.1.2 } f.readAct) = true)
     (found : m1.strand? s = some st1) (on : st1.goesOn = some g) :
@@ -249,7 +249,7 @@ theorem bound_goes {y root ver : String}
     (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env entryStart m prior)
     (writes : WritesTake R src env entryStart m prior)
     (own : referentBinding root = none)
-    (slots : hiddenSlots (R.params src) (R.source src) (R.symbolic src)
+    (slots : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
       (Code.rowAt (R.code src) { fn := f.point.fn, pos := q.1.1, phase := q.1.2 } f.act)
       { fn := f.point.fn, pos := q.1.1, phase := q.1.2 } f.readAct = [])
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
@@ -300,7 +300,7 @@ theorem kept_goes {slot : String}
     (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env entryStart m prior)
     (writes : WritesTake R src env entryStart m prior)
     (plain : m.Plain) (reserved : ¬ OpenName slot) (unnamed : ∀ r ∈ st0.roots, r.1 ≠ slot)
-    (slots : ∀ y ∈ hiddenSlots (R.params src) (R.source src) (R.symbolic src)
+    (slots : ∀ y ∈ hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
       (Code.rowAt (R.code src) { fn := f.point.fn, pos := q.1.1, phase := q.1.2 } f.act)
       { fn := f.point.fn, pos := q.1.1, phase := q.1.2 } f.readAct, y = (slot, name, none))
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
@@ -371,9 +371,10 @@ theorem result_name (pos : SPos) : s!"{pos}.0 {"result"}" = s!"{pos}.0 result" :
 
 /-- The first row after one that keeps a value in the statement's slot, and the row
 that releases it, take that slot alone. -/
-theorem slots_one {σ : StateSetting} {prm : RowParams} {src : Source} {code : SrcCode σ} {row : Row SourcePt}
+theorem slots_one {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
+    {code : SrcCode σ} {row : Row SourcePt}
     {name : String} {pos : SPos} {phase : Nat} {act : ActId} (at_ : phase = 1 ∨ phase = 15) :
-    ∀ y ∈ hiddenSlots prm src code row { fn := name, pos, phase } act,
+    ∀ y ∈ hiddenSlots prm sp src code row { fn := name, pos, phase } act,
       y = (hiddenName "result" pos, s!"{pos}.0 {"result"}", none) := by
   rw [result_name]
   intro y mem
@@ -400,10 +401,11 @@ theorem slots_one {σ : StateSetting} {prm : RowParams} {src : Source} {code : S
 
 /-- A row that takes no value a statement kept asks for none there, where the
 statement does not return. -/
-theorem slots_unread {σ : StateSetting} {prm : RowParams} {src : Source} {code : SrcCode σ} {row : Row SourcePt}
+theorem slots_unread {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
+    {code : SrcCode σ} {row : Row SourcePt}
     (unread : Unread row) {fn : SourceFn} {s0 : Tree} {name : String} {pos : SPos} {act : ActId}
     (fn_ : src.fn? name = some fn) (stands : stmtAt fn.body pos = some s0) (ret : s0.stmt.prod ≠ "return_stmt") :
-    hiddenSlots prm src code row { fn := name, pos, phase := 1 } act = [] := by
+    hiddenSlots prm sp src code row { fn := name, pos, phase := 1 } act = [] := by
   have other : (s0.stmt.prod == "return_stmt") = false := beq_eq_false_iff_ne.2 ret
   unfold hiddenSlots
   cases row <;> first
@@ -552,7 +554,7 @@ theorem continuation_slots (h : R.Reads src) (H : Here R src m prior s f strand 
     (first : f.point.phase = 0 → propagated? s0.stmt = none ∧ partMove? (scopeAt fn f.point.pos) s0.stmt = none)
     {t : Arrival} (came : SiteTargets.Came fn.body t.1)
     (unread : Unread (Code.rowAt (R.code src) { fn := f.point.fn, pos := f.point.pos, phase := 1 } f.act)) :
-    hiddenSlots (R.params src) (R.source src) (R.symbolic src)
+    hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
       (Code.rowAt (R.code src)
         { fn := f.point.fn
           pos := (stmtContinuation posInfo fn f.point.pos t).1.1

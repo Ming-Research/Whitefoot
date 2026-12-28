@@ -93,7 +93,7 @@ private theorem list_slots {R : Reader} {src : SourceProgram} (reads : R.Reads s
     (stage : listStage? (R.params src) (R.source src) name s0.stmt 0 = some (e :: rest, 0, false))
     (whole : partMove? (scopeAt fn pos) (.node "return_stmt" [e]) = none)
     (object : objectOf (R.params src) (R.source src) e = some (op, args)) (act : ActId) :
-    ∀ y ∈ hiddenSlots (R.params src) (R.source src) (R.symbolic src)
+    ∀ y ∈ hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
       (Code.rowAt (R.code src) { fn := name, pos, phase := 22 } act)
       { fn := name, pos, phase := 22 } act, y = ("#list0", s!"{pos}.{0} {"object"}", none) := by
   obtain ⟨kind, es, _, second⟩ := list_second stage
@@ -129,7 +129,8 @@ private theorem list_slots {R : Reader} {src : SourceProgram} (reads : R.Reads s
         exact List.not_mem_nil
       cases row <;> first | exact absurd read List.not_mem_nil | exact absurd read (empty _ begins)
     · simp at returned
-  · simp [fn_, stands, kind, es, listedValues, List.zipIdx_cons, whole, object] at held
+  · have noCall := (object_alone (sp := R.stateParams src) fn.name object).2.1
+    simp [fn_, stands, kind, es, listedValues, List.zipIdx_cons, whole, noCall, object] at held
     exact held
 
 private theorem list_object_edges {σ : StateSetting} {sp : SourceStateParams σ} {pt : SourcePt}

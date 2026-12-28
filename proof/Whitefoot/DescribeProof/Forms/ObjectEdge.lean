@@ -116,7 +116,7 @@ theorem object_edge {made : List (Act (R.setting src))} {gone : List String} (ac
       versionsFollow (R.setting src) (st0.applyAll made) v a = true)
     (dst : e.dst = n) (near : ({ f with point := n } : Frame SourcePt).readAct = f.readAct)
     (slots : ∀ v, out v → slotsAgree (R.setting src) (st0.applyAll made) v { a with store := m1.store } f.readAct
-      (hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) n f.act) n
+      (hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) n f.act) n
         f.readAct) = true)
     {st1 : Strand SourcePt} (found : m1.strand? s = some st1) (on : st1.goesOn = some g) :
     R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by
@@ -422,8 +422,8 @@ theorem unread_row {act : ActId} (caller : pt.caller = none) (fn_ : src.fn? pt.f
 /-- So the hidden slots it asks for are those of the point of the completion. -/
 theorem slots_after {c : SrcCode σ} {row : Row SourcePt} {ctl : Control SourcePt} {act : ActId} (unread : Unread row)
     {name : String} {pos : SPos} {caller : Option SiteCaller} :
-    hiddenSlots prm src c row ⟨name, pos, 13, caller⟩ act =
-      hiddenSlots prm src c (.finish ctl) ⟨name, pos, 12, caller⟩ act := by
+    hiddenSlots prm sp src c row ⟨name, pos, 13, caller⟩ act =
+      hiddenSlots prm sp src c (.finish ctl) ⟨name, pos, 12, caller⟩ act := by
   cases row <;> first
     | exact unread.elim
     | rfl
@@ -431,7 +431,7 @@ theorem slots_after {c : SrcCode σ} {row : Row SourcePt} {ctl : Control SourceP
 /-- The point after a block's end asks for none. -/
 theorem slots_past {c : SrcCode σ} {row : Row SourcePt} {act : ActId} (unread : Unread row)
     (fn_ : src.fn? pt.fn = some fn) (stands : stmtAt fn.body pt.pos = some s0)
-    (kind : s0.stmt.prod = "atomic_stmt") (phase : pt.phase = 8) : hiddenSlots prm src c row pt act = [] := by
+    (kind : s0.stmt.prod = "atomic_stmt") (phase : pt.phase = 8) : hiddenSlots prm sp src c row pt act = [] := by
   cases row <;> first
     | exact unread.elim
     | simp [hiddenSlots, fn_, stands, kind, phase]
@@ -549,8 +549,8 @@ theorem completed_edge {w : Witness R} {permits : HostPermits}
     (edge_ : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point)
     (acts : e.acts = [.leave (referentName b)]) (dst : e.dst = n) (passed : e.passed = []) (noCall : e.call = none)
     (noExit : e.exit = none) (noState : e.opens = []) (caller : n.caller = none)
-    (slots : ∀ q ∈ hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) n f.act) n
-      f.readAct, q ∈ hiddenSlots (R.params src) (R.source src) (R.symbolic src)
+    (slots : ∀ q ∈ hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) n f.act) n
+      f.readAct, q ∈ hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
         (Code.rowAt (R.code src) f.point f.act) f.point f.readAct)
     (step : stepBy (R.started src entryStart received) env m s = some m1) (found : m1.strand? s = some st1)
     (on : st1.goesOn = some g) :

@@ -274,7 +274,7 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
     (spawn : spawnOf (R.params src) (R.source src) e' = some (callee, as))
     (goes : ∀ q, target = some q → throughCompletion fn.body f.point.pos 0 q = q ∧
       leavingRootsBy posInfo fn f.point.pos 0 q.1.1 q.1.2 [] = [] ∧
-      hiddenSlots (R.params src) (R.source src) (R.symbolic src)
+      hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
         (Code.rowAt (R.code src) { fn := f.point.fn, pos := q.1.1, phase := q.1.2 } f.act)
         { fn := f.point.fn, pos := q.1.1, phase := q.1.2 } f.readAct = [])
     (free : RaceFreeRuns (R.started src entryStart received) env)
