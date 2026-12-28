@@ -1362,6 +1362,44 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.said_by("recurs", "--record", clean, "--log", rejected), "recurs=true\n")
         self.assertEqual(self.said_by("stops", "--record", clean), "")
 
+    def test_a_crashed_binary_keeps_cargos_reason_beside_a_stop(self):
+        crashed = ("     Running tests/first.rs (target/gate/deps/first-4e5f)\n\nrunning 1 test\n"
+                   "  process didn't exit successfully: `first` (signal: 11, SIGSEGV)\n")
+        hung = "     Running tests/second.rs (target/gate/deps/second-4e5f)\n\nrunning 1 test\n"
+        record = self.record(("compiler/test-corpus", "deadline exceeded"))
+        said = {each.get("name"): each.find("error").get("message")
+                for each in self.job_report(crashed + hung, record).iter("testsuite")}
+        self.assertIn("signal: 11, SIGSEGV", said["tests/first.rs"])
+        self.assertEqual(said["tests/second.rs"], "the test binary was stopped before libtest printed its result")
+        self.assertIn("stopped: compiler/test-corpus (deadline exceeded)", said["J"])
+
+    def test_stages_writes_a_jobs_stops_as_a_result_file(self):
+        record = self.record(("proof-build", "deadline exceeded"))
+        job = "Lean part (1)"
+
+        def written(record, **env):
+            out = tempfile.mkdtemp()
+            self.addCleanup(shutil.rmtree, out)
+            with patch.dict(os.environ, env):
+                self.assertEqual(main(["stages", "--command", "proof", "--job", job, "--unit", "part-1",
+                                       "--out-dir", out, "--record", record]), 0)
+            path = os.path.join(out, job, "stopped.xml")
+            return ET.parse(path).getroot() if os.path.exists(path) else None
+
+        [error] = written(record, WHITEFOOT_STAGES_STOPS="1").iter("error")
+        self.assertEqual(error.get("message"), "stopped: proof-build (deadline exceeded)")
+        self.assertIsNone(written(record, WHITEFOOT_STAGES_STOPS=""))
+        self.assertIsNone(written(self.record(), WHITEFOOT_STAGES_STOPS="1"))
+
+    def test_each_job_that_writes_no_results_of_its_own_names_its_stops(self):
+        for workflow, commands in (("proof.yml", 2), ("sanitizers.yml", 1), ("map-sanitizers.yml", 1)):
+            with open(os.path.join(WORKFLOWS, workflow), encoding="utf-8") as handle:
+                steps = [step for step in re.split(r"\n(?=      - )", handle.read())
+                         if "junit.py stages --command" in step]
+            self.assertEqual(len(steps), commands, workflow)
+            for step in steps:
+                self.assertIn("WHITEFOOT_STAGES_STOPS: ${{ job.status != 'success' && '1' || '' }}", step, workflow)
+
     def test_each_io_hosts_job_names_its_stops(self):
         with open(os.path.join(WORKFLOWS, "io-hosts.yml"), encoding="utf-8") as handle:
             text = handle.read()
