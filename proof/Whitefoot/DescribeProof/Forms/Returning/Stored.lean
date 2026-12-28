@@ -7,7 +7,8 @@ import Whitefoot.OwnProofs.ReferenceNames
 
 The row's own node identifies its body. A reference in a result slot
 would need a reference declaration there, since the slot cannot be an
-entry copy. This reduction applies also when the result was a range.
+entry copy, and `DescribePremises.returnSlots` excludes the declaration. This
+applies also when the result was a range.
 -/
 
 namespace Kernel.FormsProof
@@ -67,7 +68,7 @@ private theorem completed_names {R : Realized C P Ty} {m : Machine P} {s : Stran
       out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }
   exact ⟨fn, j, b, point, body, ordinary_names d (input fn j b point body)⟩
 
-theorem Here.stored_of_declarations {R : Reader} {src : SourceProgram} {env : Env}
+theorem Here.stored_results {R : Reader} {src : SourceProgram} {env : Env}
     {start : EntryStart} {received : start.Formed} {w : Witness R} {permits : HostPermits}
     {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
     {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree} {st0 : State (R.setting src)}
@@ -75,10 +76,7 @@ theorem Here.stored_of_declarations {R : Reader} {src : SourceProgram} {env : En
     (here : Here R src m prior s f strand fn s0 st0 inputs)
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
-    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
-    (own : ∀ k j b, w.nodeOf f.point = some (k, j) → (R.bodies src)[k]? = some b →
-      fn.results.length ≠ 1 → ∀ i, i < fn.results.length →
-      ∀ t, b.decl? (hiddenName s!"ret{i}" f.point.pos) ≠ some (t, .ref)) :
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) :
     StoredResults R src m f strand fn f.point.pos := by
   letI := R.bodyTypes src
   intro u events ctl ran many i lt v got
@@ -89,6 +87,6 @@ theorem Here.stored_of_declarations {R : Reader} {src : SourceProgram} {env : En
   obtain ⟨k, j, b, point, body, names⟩ := completed_names (Others.owned_reached h free reach).1 run
     (u := u) (es := events) (ctl := ctl) ran
   rw [here.own] at got
-  exact named_result names got (own k j b point body many i lt)
+  exact named_result names got (h.returnSlots fn here.mem f.point k j b here.named point body many i lt)
 
 end Kernel.FormsProof

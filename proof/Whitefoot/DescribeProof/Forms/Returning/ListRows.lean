@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.Forms.Returning.ListOrigin
 import Whitefoot.DescribeProof.Forms.Returning.Ordinary
 import Whitefoot.DescribeProof.Forms.Returning.Occupied
+import Whitefoot.DescribeProof.Forms.Returning.Stored
 
 /-!
 # Returning multiple values in one row or from saved slots (#2124)
@@ -28,9 +29,10 @@ theorem Here.several_step (h : Here R src m prior s f strand fn s0 st0 inputs)
     (statement : RootTypes.rowStmt fn f.point.pos s0 = pi.stmt)
     (phase : f.point.phase = 0) (first : rd = actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
     (kind : pi.stmt.prod = "return_stmt") {es : List Tree} (listed : pi.stmt.kids.filter (·.prod == "expr") = es)
-    (many : es.length ≠ 1) (owned : StoredResults R src m f strand fn f.point.pos)
+    (many : es.length ≠ 1)
     (jumps : PlainJump R src m f strand) : ReturningStep R src m prior s f strand fn st0 inputs := by
   have original := read.kind.symm.trans kind
+  have owned := h.stored_results premises free (newest_reached ex)
   obtain ⟨same, eq⟩ := read.whole phase
   have exprs : s0.stmt.kids.filter (·.prod == "expr") = es := by rw [← same, listed]
   refine h.ordinary_step premises free ex expressions writes read statement phase (.inl rfl)
@@ -69,7 +71,6 @@ theorem Here.listed_step (h : Here R src m prior s f strand fn s0 st0 inputs)
     (phase : f.point.phase = 17)
     {es : List Tree} (exprs : s0.stmt.kids.filter (·.prod == "expr") = es)
     (arrivals : ListStage.ListArrivals R src env start received fn f.point.pos es s)
-    (owned : StoredResults R src m f strand fn f.point.pos)
     (jumps : PlainJump R src m f strand) : ReturningStep R src m prior s f strand fn st0 inputs := by
   have ex := so.execution
   have occupied := ListStage.occupied_of_arrivals premises free arrivals so now h.ready h.named rfl h.caller
@@ -82,6 +83,7 @@ theorem Here.listed_step (h : Here R src m prior s f strand fn s0 st0 inputs)
   have same := return_count premises.reads h.mem h.stands original
   rw [statement, exprs] at same
   have plain := machine_plain premises free (newest_reached ex)
+  have owned := h.stored_results premises free (newest_reached ex)
   refine h.ordinary_step premises free ex expressions writes read statement phase (.inr (.inr rfl))
     (.inl original) jumps fun _ ret row begun => listed_takes ret row kind rfl
       (fun e is => many (by rw [← same, is]; rfl)) ?_
