@@ -101,4 +101,11 @@ def ArgumentPhase (R : Reader) (src : SourceProgram) (fn : SourceFn) (pt : Sourc
         listedExpr pi.scope es i second = some e ∧
         ArgumentCall (R.params src) (R.stateParams src) (R.source src) pt.fn e args
 
+/-- The statement whose operands the first of two rows holds: the source
+statement at phase 0, or the return of one item of a result list. -/
+def HeldStatement (prm : RowParams) (src : Source) (pt : SourcePt) (pi : PosInfo) (stmt : Tree) : Prop :=
+  match listStage? prm src pt.fn pi.stmt pt.phase with
+  | none => pt.phase = 0 ∧ stmt = pi.stmt
+  | some (es, i, second) => second = false ∧ ∃ e, es[i]? = some e ∧ stmt = .node "return_stmt" [e]
+
 end Kernel

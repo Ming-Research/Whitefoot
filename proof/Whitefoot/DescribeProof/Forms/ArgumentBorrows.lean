@@ -12,7 +12,9 @@ A direct borrow among a call's or an update's arguments is its node's argument
 at the same position (`BorrowsFollowTheirNode`), so its place is there in the
 store in which the row formed it (`EventCut.follows_present`). The proof reads
 the row only up to that borrow. The rest may stop at a later argument or
-complete, so one proof serves both statements.
+complete, so one proof serves both statements. A borrow that the first row of
+a part move holds is one the node forms there, so its place is in the store of
+the write too (`EventCut.held_present`).
 -/
 
 namespace Kernel.FormsProof
@@ -42,7 +44,25 @@ theorem prefix_borrows (h : DescribePremises w permits src env start received)
   have next := (ArgumentCut.next cut walk).prefix path
   let d := RowPart.ofPrefix good (h.ownership.attempts free) run point body atNode state next
   exact (EventCut.follows_present d (h.ownership.headers free) h.ownership.named h.ownership.states
-    (follows m s strand f fn j _ input node run (Others.read_ready h free reach ready) point d.nodeAtRow names fuel
+    ((follows m s strand f fn j _ input node run (Others.read_ready h free reach ready) point d.nodeAtRow).1 names fuel
       args k u acc source path x rest fin t evs cut direct after more p keys walk)).1
+
+/-- Each direct borrow the first row of a part move writes to the binding that
+holds it has its place in the store of that write. -/
+theorem held_borrows (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (follows : BorrowsFollowTheirNode src (w.realized src env start received))
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    {names : List (String × String)} {fuel : Nat} {held : List (String × Tree)} {next : Row SourcePt}
+    (site : HeldSite R src m s f strand names fuel held next) :
+    HeldPrefixBorrows strand.reach (R.params src) (R.source src) f.readAct names fuel f.point.pos
+      (Code.rowAt (R.code src) f.point f.act) m.store held next := by
+  intro before x a rest p keys u acc split direct cut
+  obtain ⟨good, run⟩ := row_runs h free reach site.ready site.found
+  obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of good run
+  let d := RowPart.ofPrefix good (h.ownership.attempts free) run point body atNode state cut
+  exact (EventCut.held_present d (h.ownership.headers free) h.ownership.named h.ownership.states
+    ((follows m s strand f fn j _ input node run (Others.read_ready h free reach site.ready) point d.nodeAtRow).2 names
+      fuel held next site.source site.path before x a rest p keys u acc split direct cut)).1
 
 end Kernel.FormsProof

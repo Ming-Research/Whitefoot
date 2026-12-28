@@ -32,13 +32,6 @@ structure ArgumentSite (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     (withAtoms (R.params src) (R.source src) f.readAct names fuel args k) u acc = .stuck why ∧
     stuckOwner why = some .operations
 
-/-- The statement whose operands the first of two rows holds: the source
-statement at phase 0, or the return of one item of a result list. -/
-def HeldStatement (prm : RowParams) (src : Source) (pt : SourcePt) (pi : PosInfo) (stmt : Tree) : Prop :=
-  match listStage? prm src pt.fn pi.stmt pt.phase with
-  | none => pt.phase = 0 ∧ stmt = pi.stmt
-  | some (es, i, second) => second = false ∧ ∃ e, es[i]? = some e ∧ stmt = .node "return_stmt" [e]
-
 /-- The first row of a part move, from its first held operand to an operation
 that stops it. No call is selected yet, and `next` ends the owners. -/
 structure HeldSite (R : Reader) (src : SourceProgram) (m : Machine SourcePt)

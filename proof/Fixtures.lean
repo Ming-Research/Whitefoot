@@ -420,6 +420,7 @@ import Fixtures.LoopFormsTesting
 import Fixtures.ArrivalFormsTesting
 import Fixtures.UnreachedReads
 import Fixtures.CallOperandGap
+import Fixtures.OperandsFollow
 import Fixtures.ArgumentStops
 import Fixtures.InstanceModes
 import Fixtures.WriteActs

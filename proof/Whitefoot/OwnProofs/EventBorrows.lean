@@ -21,6 +21,10 @@ argument writes then find a value at that place, a whole binding's or a part's,
 whose own parts may be gone (`Inside.borrow_present`). No type is asked of the
 place: the last step says what it is of the place before it.
 
+A formation makes no access but reads before the write that ends it, so the
+store it is resolved in is the boundary's (`reads_since`), and the same holds
+of its place (`held_present`).
+
 At the boundary a place the borrow starts from may lie above a reached entry
 target of the row, whose other contents the row does not say. Then the entry
 target itself is on the way, or none of the entry targets is
@@ -488,10 +492,44 @@ theorem Begins.on_way {I : Inside d pre post e} {p : RPlace Ty} {z : Sel} (from_
       exact ⟨binding_there active _, live_fit I.B.live (live y (by simp [ownRoot, hy, own, plain none_])) decl⟩
     · exact root_good rfl fun u ty => ⟨rfl, (d.cut I.path₁).constant_fit ty⟩
 
-/-- Each place the steps of an argument start from has a typed root. -/
+/-- An argument that goes through no reference variable starts at a binding the
+body declares own. -/
+theorem argument_own {c : Ctx Ty} {p : RPlace Ty} (referent : argumentReferentTyped c.body p = true)
+    (none_ : holderOf c p = none) {y : String} (root : p.root = .binding y) : c.body.isOwn y = true := by
+  obtain ⟨start, steps⟩ := p
+  obtain rfl : start = .binding y := root
+  cases steps with
+  | nil => exact (Bool.and_eq_true_iff.mp referent).1
+  | cons s rest =>
+    cases s with
+    | deref =>
+      have isRef : c.body.isRef y = true := (Bool.and_eq_true_iff.mp referent).1
+      have none_ : (if c.body.isRef y then some y else none) = none := none_
+      rw [ite_eq_left isRef] at none_
+      cases none_
+    | _ => exact (Bool.and_eq_true_iff.mp referent).1
+
+/-- So does the place of a formation. -/
+theorem formed_own {c : Ctx Ty} {p : RPlace Ty} (slot : slotRootTyped c.body p = true)
+    (none_ : holderOf c p = none) {y : String} (root : p.root = .binding y) : c.body.isOwn y = true := by
+  obtain ⟨start, steps⟩ := p
+  obtain rfl : start = .binding y := root
+  rcases Bool.or_eq_true_iff.mp slot with own | ref
+  · exact own
+  obtain ⟨isRef, head⟩ := Bool.and_eq_true_iff.mp ref
+  cases steps with
+  | nil => simp at head
+  | cons s rest =>
+    obtain rfl : s = .deref := by simpa using head
+    have none_ : (if c.body.isRef y then some y else none) = none := none_
+    rw [ite_eq_left isRef] at none_
+    cases none_
+
+/-- Each place the steps of a written place start from has a typed root. -/
 theorem Begins.rooted {I : Inside d pre post e} {p : RPlace Ty} {z : Sel} (from_ : Begins I p z)
     (valid : ∀ x, holderOf d.context p = some x → FirstEvent.Valid (d.after pre).holders x)
-    (referent : argumentReferentTyped d.b p = true) (typed : (d.b.placeTy d.R.tc p).isSome = true) :
+    (own : holderOf d.context p = none → ∀ y, p.root = .binding y → d.b.isOwn y = true)
+    (typed : (d.b.placeTy d.R.tc p).isSome = true) :
     ∀ q ∈ z.places, ∃ T, d.R.rootTy d.st.frames I.s₁ q.root = some T := by
   intro q hq
   rcases from_ with ⟨x, held, through, root, sel⟩ | ⟨none_, R, rfl, hR⟩
@@ -505,17 +543,7 @@ theorem Begins.rooted {I : Inside d pre post e} {p : RPlace Ty} {z : Sel} (from_
     obtain ⟨start, steps⟩ := p
     rcases hR with ⟨y, hy, rfl⟩ | ⟨y, hy, rfl⟩
     · obtain rfl : start = .binding y := hy
-      have own : d.b.isOwn y = true := by
-        cases steps with
-        | nil => exact (Bool.and_eq_true_iff.mp referent).1
-        | cons s rest =>
-          cases s with
-          | deref =>
-            have isRef : d.b.isRef y = true := (Bool.and_eq_true_iff.mp referent).1
-            have none_ : (if d.b.isRef y then some y else none) = none := none_
-            rw [ite_eq_left isRef] at none_
-            cases none_
-          | _ => exact (Bool.and_eq_true_iff.mp referent).1
+      have own : d.b.isOwn y = true := own none_ y rfl
       cases decl : d.b.decl? y with
       | none => simp [Body.isOwn, decl] at own
       | some v =>
@@ -536,25 +564,25 @@ theorem Begins.rooted {I : Inside d pre post e} {p : RPlace Ty} {z : Sel} (from_
           have none_ := List.findSome?_eq_none_iff.mp found d.b (List.mem_of_getElem? d.body)
           simp [const] at none_
 
-/-- Inside a call or an update, the one place an argument selects that the
-event does not consume exists and holds something. What it holds may lack parts:
-those the event has taken before are none of them at or above it. -/
-theorem Inside.borrow_present (I : Inside d pre post e)
-    (low : (nodeAccesses d.widths d.context d.input pre).length ≤ d.made)
-    (high : d.made ≤ (nodeAccesses d.widths d.context d.input pre).length + (accs d pre e).length) {p : RPlace Ty}
-    (hp : (false, p) ∈ e.argPlaces d.context) (referent : argumentReferentTyped d.b p = true)
+/-- Inside an event, the one place that a place it names selects exists and
+holds something, where none of the places emptied since the boundary is at or
+above it. What it holds may lack parts. -/
+theorem Consumed.present {I : Inside d pre post e} {K : List Place} (J : Consumed I d.store K) {p : RPlace Ty}
+    (inside : p ∈ e.places) (parts : namesPart p = false)
+    (valid : ∀ x, holderOf d.context p = some x → FirstEvent.Valid (d.after pre).holders x)
+    (live : ∀ x, ownRoot d.context p = some x → x ∈ (d.after pre).live)
+    (own : holderOf d.context p = none → ∀ y, p.root = .binding y → d.b.isOwn y = true)
     (typed : (d.b.placeTy d.R.tc p).isSome = true) {W : Place}
+    (beside : Reaches I p (.one W) → ∀ T ∈ K, T.covers W = false)
     (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act
       (boundSoFar d.f.act d.events) p = some (.one W)) :
     d.store.placeExists W = true ∧ d.store.holds W = true := by
-  obtain ⟨K, J⟩ := consumed_since I (List.ne_nil_of_mem hp) d.path low high
-  obtain ⟨inside, parts, valid, live⟩ := I.judged.argument_place hp
   have root := (I.typed.2 p inside).root
   have reach := J.reaches d.path root valid fresh
-  have beside := J.beside hp reach (List.mem_singleton_self W)
+  have beside := beside reach
   obtain ⟨plain, z₀, from_, _⟩ := reach
   obtain ⟨H, off, way⟩ := from_.on_way (fun through => by rwa [written_none through] at plain) valid live W
-  have rooted := from_.rooted valid referent typed
+  have rooted := from_.rooted valid own typed
   have no : ∀ t w, StepR.part t w ∉ (writtenSteps d.context p).2 := by
     intro t w bad
     have hit : namesPart p = true := List.any_eq_true.mpr ⟨_, written_sub bad, rfl⟩
@@ -576,6 +604,48 @@ theorem Inside.borrow_present (I : Inside d pre post e)
       exact rooted q hq
     · rw [J.types]
       exact J.taken.on_way beside (way q hq above)
+
+/-- Inside a call or an update, the one place an argument selects that the
+event does not consume exists and holds something. What it holds may lack parts:
+those the event has taken before are none of them at or above it. -/
+theorem Inside.borrow_present (I : Inside d pre post e)
+    (low : (nodeAccesses d.widths d.context d.input pre).length ≤ d.made)
+    (high : d.made ≤ (nodeAccesses d.widths d.context d.input pre).length + (accs d pre e).length) {p : RPlace Ty}
+    (hp : (false, p) ∈ e.argPlaces d.context) (referent : argumentReferentTyped d.b p = true)
+    (typed : (d.b.placeTy d.R.tc p).isSome = true) {W : Place}
+    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act
+      (boundSoFar d.f.act d.events) p = some (.one W)) :
+    d.store.placeExists W = true ∧ d.store.holds W = true := by
+  obtain ⟨K, J⟩ := consumed_since I (List.ne_nil_of_mem hp) d.path low high
+  obtain ⟨inside, parts, valid, live⟩ := I.judged.argument_place hp
+  exact J.present inside parts valid live (fun none_ _ root => argument_own (c := d.context) referent none_ root) typed
+    (fun reach => J.beside hp reach (List.mem_singleton_self W)) fresh
+
+/-- The store is the boundary's until the event makes an access that is no
+read. -/
+theorem reads_since (I : Inside d pre post e) {n : Nat} (inside : n ≤ (accs d pre e).length)
+    (reads : ∀ i < n, ∀ sa, (accs d pre e)[i]? = some sa → sa.kind = .read) {row : Row P} {s : Store}
+    {acc : List RowEvent}
+    (path : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc) :
+    (nodeAccesses d.widths d.context d.input pre).length ≤ (RowEvent.accesses acc).length →
+      (RowEvent.accesses acc).length ≤ (nodeAccesses d.widths d.context d.input pre).length + n → s = I.s₁ := by
+  induction path with
+  | entry =>
+    intro le _
+    exact (RowPrefix.same_cut d.f.point .entry I.path₁ (by rw [I.count₁]; exact (Nat.le_zero.mp le).symm)).1
+  | @step row s acc a added next t path move ih =>
+    intro le small
+    by_cases here : (RowEvent.accesses (acc ++ added)).length = (RowEvent.accesses I.acc₁).length
+    · exact (RowPrefix.same_cut d.f.point (.step path move) I.path₁ here).1
+    rw [I.count₁] at here
+    rw [AttemptsRealized.count_step acc move] at le small here
+    obtain ⟨_, sa, index, _, _, same, _⟩ := CutRow.access_at d path move
+    obtain ⟨k, count⟩ : ∃ k, (RowEvent.accesses acc).length =
+        (nodeAccesses d.widths d.context d.input pre).length + k :=
+      ⟨(RowEvent.accesses acc).length - (nodeAccesses d.widths d.context d.input pre).length, by omega⟩
+    rw [count, node_at I.split (by omega)] at index
+    rw [move.read_store (same.trans (reads k (by omega) sa index))]
+    exact ih (by omega) (by omega)
 
 /-! ## An argument the node names -/
 
@@ -710,6 +780,80 @@ theorem follows_present (d : RowPart C P Ty) (headers : HeadersMatchTheirStateme
             obtain ⟨mem, referent, typed⟩ := argument_typed d (List.getElem_mem lt) passes at_
             exact I.borrow_present (by rw [empty]; exact Nat.zero_le _)
               (Nat.le_trans (made_le d) (Nat.le_of_eq (call_last d split passes))) mem referent typed fresh
+
+/-- The place of a borrow that the node forms for the binding that holds it
+exists and holds something, in the store in which the row resolves it. -/
+theorem held_present (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
+    (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true) {x : String} {W : Place}
+    (follows : heldFollows d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act
+      (boundSoFar d.f.act d.events) d.input d.node.evs d.made x W = true) :
+    d.store.placeExists W = true ∧ d.store.holds W = true := by
+  obtain ⟨n, inside, here⟩ := List.any_eq_true.mp follows
+  have lt := List.mem_range.mp inside
+  obtain ⟨count, here⟩ := Bool.and_eq_true_iff.mp here
+  have count : (nodeAccesses d.widths d.context d.input (d.node.evs.take (n + 1))).length = d.made + 1 :=
+    beq_iff_eq.mp count
+  have split : d.node.evs = d.node.evs.take n ++ d.node.evs[n] :: d.node.evs.drop (n + 1) := by
+    rw [← List.drop_eq_getElem_cons lt, List.take_append_drop]
+  have upto : d.node.evs.take (n + 1) = d.node.evs.take n ++ [d.node.evs[n]] := by
+    rw [List.take_add_one, List.getElem?_eq_getElem lt, Option.toList_some]
+  rw [List.getElem?_eq_getElem lt] at here
+  generalize d.node.evs[n] = e at split upto here
+  cases e with
+  | formRef y p =>
+    cases fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store)
+        d.f.act (boundSoFar d.f.act d.events) p with
+    | none => simp [fresh] at here
+    | some z =>
+      cases z with
+      | elems => simp [fresh] at here
+      | one r =>
+        simp only [fresh, Bool.and_eq_true, beq_iff_eq] at here
+        obtain ⟨_, rfl⟩ := here
+        have one : ∀ (k : Nat) (a : AState Ty), nodeAccessesFrom d.widths d.context k a [Ev.formRef y p] =
+            evAccesses d.widths d.context a k (.formRef y p) := fun _ _ => List.append_nil _
+        have size : (nodeAccesses d.widths d.context d.input (d.node.evs.take (n + 1))).length =
+            (nodeAccesses d.widths d.context d.input (d.node.evs.take n)).length +
+              (accs d (d.node.evs.take n) (.formRef y p)).length := by
+          rw [upto]
+          unfold nodeAccesses
+          rw [nodeAccessesFrom_append, List.length_append, one, Nat.zero_add]
+          rfl
+        have parts_ : (accs d (d.node.evs.take n) (.formRef y p)).length =
+            (resolveAccesses d.widths d.context (d.after (d.node.evs.take n)) p).length + 1 := by
+          show (resolveAccesses d.widths d.context (d.after (d.node.evs.take n)) p ++
+            [(⟨.write, [bindingLoc y], false, none, none⟩ : SAccess Ty)]).length = _
+          rw [List.length_append]
+          rfl
+        obtain ⟨I⟩ := inside_at d headers named states (partBoundariesHold C P Ty d named) split (by omega)
+        have same := reads_since I (n := (resolveAccesses d.widths d.context (d.after (d.node.evs.take n)) p).length)
+          (by omega) (fun i lt sa at_ => by
+            have at_ : (resolveAccesses d.widths d.context (d.after (d.node.evs.take n)) p ++
+              [(⟨.write, [bindingLoc y], false, none, none⟩ : SAccess Ty)])[i]? = some sa := at_
+            rw [List.getElem?_append_left lt] at at_
+            exact resolveAccesses_read (List.mem_of_getElem? at_)) d.path
+          (show _ ≤ d.made by omega) (show d.made ≤ _ by omega)
+        have J : Consumed I d.store [] := by
+          rw [same]
+          exact .start I
+        have ok : formationRejection d.context (d.after (d.node.evs.take n)) p = none := by
+          have clean := I.judged.clean
+          simp only [evStep, formRef] at clean
+          split at clean
+          · simp at clean
+          · assumption
+        have ready := FirstEvent.formation ok
+        obtain ⟨slot, typed⟩ : slotRootTyped d.b p = true ∧ (d.b.placeTy d.R.tc p).isSome = true := by
+          have typed := I.typed.1
+          simp only [evTyped] at typed
+          split at typed
+          · rename_i ty
+            exact ⟨(Bool.and_eq_true_iff.mp typed).1, by rw [ty]; rfl⟩
+          · cases typed
+        exact J.present (by simp [Ev.places]) (RowPrefixReferencesProof.formation_checks ok).1 ready.1 ready.2
+          (fun none_ _ root => formed_own (c := d.context) slot none_ root) typed (fun _ _ h => by cases h) fresh
+  | _ => simp at here
 
 end Row
 

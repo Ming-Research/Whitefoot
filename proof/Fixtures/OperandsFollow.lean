@@ -49,7 +49,7 @@ def prm : RowParams :=
 
 /-- Each binding under its own name. -/
 def scope : List (String × String) :=
-  ["c", "d", "i", "r", "p", "a", "picked", "table", "keys"].map fun x => (x, x)
+  ["c", "d", "i", "r", "p", "a", "picked", "table", "keys", "h"].map fun x => (x, x)
 
 /-- What a kind of statement evaluates: the scope, and the arguments. -/
 abbrev Reading := Source → SourceFn → Tree → Option (List (String × String) × List Tree)
@@ -140,7 +140,8 @@ def program (more : List (Ev T)) (locals : List (String × T × BindMode) := [])
           (more.zipIdx.map fun (e, n) => nd [e] [n + 2]) ++
           [nd [.scopeExit [names.map (·.1)]] [more.length + 2], nd [retStatus 0] []] },
       callee.getD
-        { params := [("a", "u64", .ref), ("b", "u64", .own)], results := ["u64"], host := some ⟨"g", true⟩ }] }
+        { params := [("a", "u64", .ref), ("b", "u64", .own)], results := ["u64"], host := some ⟨"g", true⟩ }],
+    facts := ["c", "d"].flatMap fun x => [(0, .ltLen 0 (B x)), (0, .ltLen 1 (B x))] }
 
 /-- One call whose arguments are `args`. -/
 def calling (args : List (Arg T)) (callee : Option (Body T) := none) : Lowered :=
@@ -281,5 +282,115 @@ def movedAfter (operand : RPlace T) : Lowered :=
   (accepted cells (movedAfter (slot "c" 0)).pr (movedAfter (slot "c" 0)).prog) false
 #eval expectEq "a borrow of another binding"
   (accepted cells (movedAfter (slot "d" 0)).pr (movedAfter (slot "d" 0)).prog) true
+
+/-! ## A key the first row of a part move holds
+
+`g(a: &table[&c], b: move p.a)` keeps its first borrow for the second row. The
+first row evaluates the key `&c` and writes it to a binding of its own, which
+the node of that row forms (`heldFollows`). -/
+
+/-- The atoms the first row of `stmt` holds. -/
+def heldOf (stmt : String) : Option (Source × List (String × Tree)) := do
+  let src ← source? stmt
+  let m ← partMove? scope (← stmtAt (← src.fn? "f").body [0]).stmt
+  return (src, m.held)
+
+/-- `heldFollows` at each reference that the first row of `stmt` writes to a
+binding that holds an operand, where a run of `L` first comes to the point `pt`.
+The row stops where it would end the owners. -/
+def checkHeld (L : Lowered) (pt : Pt) (stmt : String) : Option (List Bool) := do
+  let x ← (sitesOf L).find? (·.frame.point == pt)
+  let (src, held) ← heldOf stmt
+  let row : Row Pt := holdAll prm src x.frame.act scope 60 [0] held (.outside RowActsInstances.Subscripts.past)
+  return (x.cutsOf row).filterMap fun (row, s, acc) =>
+    match row with
+    | .write ⟨.binding _ name, []⟩ (.ref p _) _ =>
+      some (heldFollows x.ctx x.val x.machine.store s
+        (stackRootTy x.low.prog { node := fun p => some p } x.strand.frames s) x.frame.act
+        (boundSoFar x.frame.act acc) x.input x.node.evs (RowEvent.accesses acc).length name p)
+    | _ => none
+
+def keyText (key : String) : String := "let got = g(a: &table[&" ++ key ++ "], b: move p.a);"
+
+/-- The node of the first row, whose first event is `e`. -/
+def holding (e : Ev T) (t : T := "Slots<u64>") : Lowered := program [e] [(heldName (keyText "c"), t, .ref)]
+
+def heldKey : String := heldName (keyText "c")
+
+/-- Whether the body is accepted, and the comparison at its first row. -/
+def oneHeld (L : Lowered) (stmt : String) : Bool × Option (List Bool) :=
+  (accepted cells L.pr L.prog, checkHeld L (0, 1) stmt)
+
+-- The row holds the key and the part, and the borrow stays an argument.
+#eval expectEq "what the first row holds" ((heldOf (keyText "c")).map (·.2.map fun x => (borrowedOutright (atomExpr x.2)).isSome))
+  (some [true, false])
+#eval expectEq "a held key" (oneHeld (holding (.formRef heldKey (B "c"))) (keyText "c")) yes
+#eval expectEq "a held key that is an element"
+  (oneHeld (holding (.formRef heldKey (slot "c" 0)) "u64") (keyText "c[0_u64]")) yes
+#eval expectEq "a held key through a reference"
+  (oneHeld (holding (.formRef heldKey (via "r")) "u64") (keyText "r^")) yes
+#eval expectEq "a held key whose subscript is read"
+  (checkHeld (holding (.formRef heldKey (slot "c" 9)) "u64") (0, 1) (keyText "c[i]")) (some [true])
+#eval expectEq "a held key the node forms elsewhere"
+  (oneHeld (holding (.formRef heldKey (B "d"))) (keyText "c")) no
+#eval expectEq "a held key the node forms for another binding"
+  (checkHeld (holding (.formRef "r" (B "c"))) (0, 1) (keyText "c")) (some [false])
+
+/-! A selection forms several references in one event. The row that does so is
+the one of a match through a reference, which moves no part and holds nothing.
+A match on a call that moves a part holds its operands first, as any statement
+does, and selects in a later row. -/
+
+def arms (scrutinee : String) : String :=
+  "match " ++ scrutinee ++ " {\n    Near(gap: x, dist: y) => {\n    }\n    Far(span: z) => {\n    }\n  }"
+
+#eval expectEq "a match through a reference parses" (source? (arms "r^")).isSome true
+#eval expectEq "a match through a reference holds nothing" (heldOf (arms "r^")).isNone true
+#eval expectEq "a match on a call that moves a part"
+  (oneHeld (holding (.formRef heldKey (B "c"))) (arms "g(a: &table[&c], b: move p.a)")) yes
+
+/-! ## What the comparisons of accesses leave open
+
+An atomic statement's begin writes a reference to its binding, and no
+comparison of a row that stops says to what (`recordsFollow`). The row here is
+written by hand: it reads a handle, as the node does, and then writes a borrow
+of an element of `c`, which the node before moved out. `attemptRealizes` holds
+at every cut, and the place does not exist. No row of the construct table is
+this one, since none reads a handle before it holds a key. `heldFollows`
+refuses it. -/
+
+def begun : Lowered :=
+  let names := [("c", "Slots<u64>", .own), ("h", "Shared", .own), ("kept", "Slots<u64>", .own)]
+  { prog := [
+      { results := ["Status"], locals := names ++ [(heldKey, "u64", .ref)],
+        nodes := [
+          nd [.init "c" (.leaf slots)] [1],
+          nd [.share "h" (.leaf (lit (u 0))) "u64"] [2],
+          nd [.init "kept" (.leaf (mv (B "c")))] [3],
+          nd [.atomicBegin heldKey (B "h") {}] [4],
+          nd [.atomicEnd heldKey] [5],
+          nd [.scopeExit [[heldKey]]] [6],
+          nd [.scopeExit [names.map (·.1)]] [7],
+          nd [retStatus 0] []] }] }
+
+/-- Whether the place that the row borrows exists where the row writes it,
+whether `attemptRealizes` holds at each cut, and `heldFollows` at the write. -/
+def afterHandle : Option (Bool × Bool × Bool) := do
+  let x ← (sitesOf begun).find? (·.frame.point == (0, 3))
+  let act := x.frame.act
+  let gone := (Place.binding act "c").below (Layout.slotPath 0)
+  let write : Row Pt :=
+    .write (Place.binding act heldKey) (.ref gone []) (.outside RowActsInstances.Subscripts.past)
+  let row : Row Pt := .read (Place.binding act "h") fun _ => write
+  let cs := x.cutsOf row
+  let (_, s, acc) ← cs[1]?
+  guard (cs.length == 3)
+  return (s.placeExists gone, cs.all (x.attempts row),
+    heldFollows x.ctx x.val x.machine.store s
+      (stackRootTy x.low.prog { node := fun p => some p } x.strand.frames s) act (boundSoFar act acc) x.input
+      x.node.evs (RowEvent.accesses acc).length heldKey gone)
+
+#eval expectEq "the body of the begin" (accepted cells begun.pr begun.prog) true
+#eval expectEq "a borrow written at a begin" afterHandle (some (false, true, false))
 
 end OperandsFollow
