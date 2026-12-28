@@ -114,6 +114,15 @@ example {w : Witness R} {permits : HostPermits} (facts : ProgramFacts R src) (co
   have here := local_of_prefix facts covered h so parts
   ⟨h.launchFree, here.others, here.incoming, prefix_description facts so calls here⟩
 
+/-- What the last step did to the shared objects, atomic completion and creation
+included, comes from the same evidence and the description of its source. -/
+example {w : Witness R} {permits : HostPermits} {m0 : Machine SourcePt} {before : List (Machine SourcePt)}
+    (h : LandsAt w permits src env start received m) (covered : StepStaysCovered)
+    (expressions : ExpressionsTake R src env start m0 before)
+    (so : DescribedSoFar (R := R) src env start received m (m0 :: before)) :
+    ObjectPrefix.ObjectStep R src env m m0 before ∧ EdgeLeaves m0 m :=
+  ⟨ObjectStates.objectStep h covered expressions so, edge_leaves h so.execution⟩
+
 /-- One step more: the source's row, the whole edge with the bodies it enters and
 the other sources of a step there give the evidence at the next machine. -/
 example {C P Ty : Type} [Code C P] [DecidableEq Ty] {Q : Realized C P Ty} {a b : Machine P} {from_ : StepSource}

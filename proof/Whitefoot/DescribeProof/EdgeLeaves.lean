@@ -6,9 +6,9 @@ import Whitefoot.OwnProofs.UnheldStates
 
 `EdgeLeaves` says of two adjacent machines what the step between them leaves: what
 a strand whose record it did not change can read, and the state of an object no
-strand held. It speaks of the machines alone and of no row's node, so it can hold
-of the step that launches an overlap site, of a member's rows and of the rows
-after them, none of which realizes a node on its way.
+strand held. It speaks of the machines alone and of no row's node. So it can hold
+of the step that launches an overlap site, whose row realizes no node, and of the
+steps after it, of which chapter 7's evidence says nothing.
 
 `edge_leaves` gives it of the last step to a machine that landed, which chapter 7
 speaks of. For a step on or after a launch it is an input, and #1890 owns it.
