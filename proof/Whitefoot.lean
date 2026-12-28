@@ -1543,6 +1543,7 @@ import Whitefoot.DescribeProof.LedSources
 import Whitefoot.DescribeProof.LedWild
 import Whitefoot.DescribeProof.LedEvaluation
 import Whitefoot.DescribeProof.LedExpressions
+import Whitefoot.DescribeProof.LedCalls
 import Whitefoot.DescribeProof.LedEdges
 import Whitefoot.DescribeProof.LedPaths
 import Whitefoot.DescribeProof.LedObservations
@@ -1821,6 +1822,7 @@ import Whitefoot.ChapterSettingProof.Layout
 import Whitefoot.ChapterSettingProof.Values
 import Whitefoot.HostMeetsFit
 import Whitefoot.ChapterSettingProof.Windows
+import Whitefoot.ChapterSettingProof.Inside
 import Whitefoot.ChapterSettingLaws
 import Whitefoot.WholeCaseSettings
 import Whitefoot.ReadRecords.Core

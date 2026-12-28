@@ -95,7 +95,7 @@ theorem entries_run (know : RunsKnown R src) (hf : f ∈ (R.source src).fns)
     case h_2 => cases made
     case h_1 fs sts forkAt hs =>
       rw [forkAt, hs] at joined
-      replace joined : joinFormed j fs sts = true := (Bool.and_eq_true_iff.1 joined).1
+      replace joined : joinFormed j fs sts = true := (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 joined).1).1
       rw [Option.some.injEq] at made
       subst made
       have all : ∀ y ∈ ins, ∀ s, stateAt (R.symbolic src) (R.derives src) y.1 = some s →
