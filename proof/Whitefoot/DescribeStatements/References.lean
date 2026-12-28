@@ -283,7 +283,7 @@ through a reference asks this of it already.
   `u64`. The state gives a subscript no type, and the selected target says only
   that it selects a slot. A header that saves the reference gives its own
   subscripts these values.
-- The fifth is of each root whose version's places are known, also one whose use
+- The fifth is of each root of a reference type whose version's places are known, also one whose use
   has ended [REF-2]: it holds a value. A use of a reference copies it, so its
   binding keeps it until its scope ends. A header takes the reference of
   each root it summarizes from here, ended or not.
@@ -319,7 +319,8 @@ def SelectsAs (S : ∀ σ : StateSetting, State σ → SValuation → Store → 
       (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
       (st.applyAll pre).placesKnown ver = true →
       SubscriptsCounted (R.setting src) (st.applyAll pre) v a1.store ver h ty) ∧
-    ∀ root ver, (root, ver) ∈ (st.applyAll pre).roots → (st.applyAll pre).placesKnown ver = true →
+    ∀ root ver t, (root, ver) ∈ (st.applyAll pre).roots → (st.applyAll pre).tyOf ver = some t →
+      ((R.setting src).referent t).isSome = true → (st.applyAll pre).placesKnown ver = true →
       ∃ h, contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h
 
 /-- Along a run of an activation, each live reference whose places the state
@@ -355,8 +356,8 @@ of what a reference holds. Proved in `DescribeProof/ReferencesSelect/InputsKept.
 def SelectedTargetsKept : Prop :=
   StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsTargets
 
-/-- #2161. It is to be proved from what an act leaves of the history
-(`historyAfter`) and `DescribePremises.validity`. What other activations leave
+/-- Proved in `DescribeProof/HeldReferences/Proved.lean` (#2161), from what an act leaves
+of the history (`historyAfter`) and `DescribePremises.validity`. What other activations leave
 of the ways to the targets is `KeepsWays`, which `WaysKept` gives. -/
 def ReferencesSelectSources : Prop :=
   StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → EveryDescribed SelectsSources
@@ -387,8 +388,9 @@ def TypesReferents (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
       (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
       (st.applyAll pre).placesKnown ver = true → ReferentThere (R.setting src) a1.store ty h
 
-/-- #2161. It takes from `ReferencesSelect` where a reference refers to, and from
-`SourceRootsTyped` that an argument is of the type of the part it refers to. -/
+/-- Proved in `DescribeProof/HeldReferences/Proved.lean` (#2161), by the run that gives
+`ReferencesSelect`. That run finds the type of an argument in the entry's own capture, so
+the proof uses neither `SourceRootsTyped` nor `ReferencesSelect`, which its users have. -/
 def ReferentsTyped : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     EveryDescribed TypesReferents

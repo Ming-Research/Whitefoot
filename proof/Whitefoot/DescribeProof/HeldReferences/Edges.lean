@@ -114,8 +114,9 @@ theorem lasts_quiet {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellForm
   have took : w.took = u.took := coverT.1.trans coverS.1.symm
   have place : w.place = u.place := coverT.2.1.trans coverS.2.1.symm
   exact ⟨A, alive_same wS wT quiet.adds.nodes quiet.roots quiet.formal? keeps took place coverS al, fun x mem =>
-    ⟨quiet.adds.kept.has (follows x mem).1,
-      (carried_same wS wT quiet.adds.nodes quiet.roots quiet.formal? keeps took place a A).tracked x (follows x mem).1
+    ⟨⟨quiet.adds.kept.has (follows x mem).1.1,
+        present_move wS wT quiet.adds.nodes keeps (follows x mem).1.1 (follows x mem).1.2⟩,
+      (carried_same wS wT quiet.adds.nodes quiet.roots quiet.formal? keeps took place a A).tracked x (follows x mem).1.1
         (fun _ _ => trivial) (follows x mem).2⟩⟩
 
 theorem lasts_measured (laws : StateLaws σ) {S T : State σ} (wS : S.WellFormed = true) (quiet : Quiet S T)

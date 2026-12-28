@@ -281,7 +281,10 @@ theorem alive_write (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
           rw [known] at known'
           obtain ⟨tg, one, settled⟩ := still h t el content (typeXT.trans typed') ref' known'
           exact ⟨tg, by rw [targets]; exact one, settled⟩
-        refine ⟨⟨formalT, asks.plain⟩, through, fun z content => ?_⟩
+        refine ⟨⟨formalT, asks.plain⟩, through, fun z content => ?_, ?_⟩
+        rotate_left
+        · rw [contents, content_kept wS wT.wellFormed sub output.1 hasS, ← gives.1]
+          exact gives.2
         cases ref_ : σ.referent ty with
         | none => rw [ref_] at ref; cases ref
         | some el =>

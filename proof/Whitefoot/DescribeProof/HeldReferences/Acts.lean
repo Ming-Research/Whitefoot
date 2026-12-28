@@ -82,7 +82,8 @@ theorem ActKept.puts {S : State σ} {made : List String} {root x ver : String} {
 theorem act_alive (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {made : List String} {act : Act σ}
     (formed : act.formedIn S = true) (coded : Coded S act) (kept : ActKept S made act) {u w : SValuation}
     {a b : ArrivalAt σ} (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} (al : Alive σ S u a A)
-    (tracked : ∀ x ∈ made, Tracked σ S u a.store A x) (taken : ActTaken σ S u a b act) (output : ActOutput S act u w)
+    (tracked : ∀ x ∈ made, Tracked σ S u a.store A x) (there : ∀ x ∈ made, Present σ S u x)
+    (taken : ActTaken σ S u a b act) (output : ActOutput S act u w)
     (coverT : CoversUnder σ (S.perform act) b w) : ∃ B, After σ S u a A act w b B ∧
       ∀ name, act.makesReference? = some name → Follows σ (S.perform act) w b.store B ((S.perform act).canon name) := by
   have wf := wellFormed_iff.1 wS
@@ -112,7 +113,8 @@ theorem act_alive (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true
   | through ref place wk ver => exact none_ rfl (alive_through laws wS formed coded.1 cover al taken output coverT)
   | declare x root y ver =>
     exact none_ rfl (alive_declare laws wS formed cover al taken output coverT
-      (fun t typed refers => tracked _ (kept.binds y rfl (by rw [typed]; exact refers))) coded).1
+      (fun t typed refers => tracked _ (kept.binds y rfl (by rw [typed]; exact refers)))
+      (fun t typed refers => there _ (kept.binds y rfl (by rw [typed]; exact refers)) t typed refers) coded).1
   | atomic root ver ty site => exact none_ rfl (alive_atomic laws wS formed cover al taken output coverT).1
   | leave root =>
     exact none_ rfl (alive_leave wS formed coded cover al taken output coverT
@@ -192,8 +194,8 @@ theorem act_follows (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
     (coverT : CoversUnder σ (S.perform act) b w) : ∃ v, prior v ∧ CoversUnder σ S a v ∧
       (∀ x, S.has x = true → contentIn (evalAll σ w (S.perform act)) x = contentIn (evalAll σ v S) x) ∧
       ∀ A, Alive σ S v a A → (∀ x ∈ made, Follows σ S v a.store A x) → ∃ B, Alive σ (S.perform act) w b B ∧
-        (∀ x, S.has x = true → (∀ h, contentIn (evalAll σ v S) x = some h → ∀ ev, act.ends S v a = some ev →
-          h.endedBy ev = false) → Tracked σ S v a.store A x → Follows σ (S.perform act) w b.store B x) ∧
+        (∀ x, (∀ h, contentIn (evalAll σ v S) x = some h → ∀ ev, act.ends S v a = some ev →
+          h.endedBy ev = false) → Follows σ S v a.store A x → Follows σ (S.perform act) w b.store B x) ∧
         (∀ name, act.makesReference? = some name → Follows σ (S.perform act) w b.store B ((S.perform act).canon name)) ∧
         (act.givesReference = true → ∀ x, S.has x = false → (S.perform act).has x = true →
           Tracked σ (S.perform act) w b.store B x) := by
@@ -208,10 +210,13 @@ theorem act_follows (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
       (fun _ _ => trivial) was
     have al' := alive_same wS wS (fun _ h => h) rfl (fun _ => rfl) keeps rfl rfl cover al
     have tracked : ∀ x ∈ made, Tracked σ S (v.supply batch) a.store A x := fun x mem =>
-      move x (follows x mem).1 (follows x mem).2
-    obtain ⟨B, after, makes⟩ := act_alive laws wS formed coded kept cover' al' tracked taken output coverT
-    refine ⟨B, after.1, fun x has spared was => ⟨adds.kept.has has, after.2 x has (fun h content ev ends => ?_)
-      (move x has was)⟩, makes, fun gives x old new => ?_⟩
+      move x (follows x mem).1.1 (follows x mem).2
+    have there : ∀ x ∈ made, Present σ S (v.supply batch) x := fun x mem =>
+      present_move wS wS (fun _ h => h) keeps (follows x mem).1.1 (follows x mem).1.2
+    obtain ⟨B, after, makes⟩ := act_alive laws wS formed coded kept cover' al' tracked there taken output coverT
+    refine ⟨B, after.1, fun x spared was => ⟨⟨adds.kept.has was.1.1,
+        present_move wS wT.wellFormed adds.nodes (fun n mem => (keeps n mem).trans (output.1 n mem)) was.1.1 was.1.2⟩,
+      after.2 x was.1.1 (fun h content ev ends => ?_) (move x was.1.1 was.2)⟩, makes, fun gives x old new => ?_⟩
     · rw [contents] at content
       rw [ends_supply fresh] at ends
       exact spared h content ev ends
@@ -219,8 +224,8 @@ theorem act_follows (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
 
 theorem next_follows {S : State σ} {made : List String} {act : Act σ} {v w : SValuation} {a b : ArrivalAt σ}
     {A B : Place → σ.Ty → Prop} (follows : ∀ x ∈ made, Follows σ S v a.store A x)
-    (stay : ∀ x, S.has x = true → (∀ h, contentIn (evalAll σ v S) x = some h → ∀ ev, act.ends S v a = some ev →
-      h.endedBy ev = false) → Tracked σ S v a.store A x → Follows σ (S.perform act) w b.store B x)
+    (stay : ∀ x, (∀ h, contentIn (evalAll σ v S) x = some h → ∀ ev, act.ends S v a = some ev →
+      h.endedBy ev = false) → Follows σ S v a.store A x → Follows σ (S.perform act) w b.store B x)
     (makes : ∀ name, act.makesReference? = some name →
       Follows σ (S.perform act) w b.store B ((S.perform act).canon name)) :
     ∀ x ∈ madeNext S made act, Follows σ (S.perform act) w b.store B x := by
@@ -232,7 +237,7 @@ theorem next_follows {S : State σ} {made : List String} {act : Act σ} {v w : S
     rcases List.mem_append.1 mem with mem | mem
     · obtain ⟨name, eq, rfl⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 mem)
       exact makes name eq
-    · refine stay x (follows x mem).1 (fun _ _ ev ends => ?_) (follows x mem).2
+    · refine stay x (fun _ _ ev ends => ?_) (follows x mem)
       rw [ends_none (Bool.eq_false_iff.2 quiet)] at ends
       cases ends
 
@@ -295,10 +300,10 @@ theorem acts_carry (laws : StateLaws σ) (P : State σ → SValuation → Arriva
     refine ⟨B, alT, next_follows follows stay makes, ?_⟩
     intro x h savedHere content
     rcases savedHere with ⟨gives, old, new⟩ | ⟨has, before⟩
-    · exact ⟨new, fresh gives x old new⟩
+    · exact ⟨⟨new, fun _ _ _ _ => by rw [content]; rfl⟩, fresh gives x old new⟩
     obtain ⟨was, spared⟩ := before v a a' one coverT
     have earlier := (contents x has).symm.trans content
-    refine stay x has (fun g eq ev ends => ?_) (extra x h was earlier).2
+    refine stay x (fun g eq ev ends => ?_) (extra x h was earlier)
     obtain rfl := Option.some.inj (earlier.symm.trans eq)
     exact spared ev ends
 
@@ -354,7 +359,8 @@ theorem spared_alive (laws : StateLaws σ) {h : Held} {S : State σ} {acts : Lis
     have contentS := (contents x has).symm.trans content
     obtain ⟨A, al, follows, one⟩ := here v holds cover contentS
     obtain ⟨B, alT, stay, makes, _⟩ := step A al follows
-    refine ⟨B, alT, next_follows follows stay makes, (stay x has (fun g is ev ends => ?_) one).2⟩
+    refine ⟨B, alT, next_follows follows stay makes, (stay x (fun g is ev ends => ?_)
+      ⟨⟨has, fun _ _ _ _ => by rw [contentS]; rfl⟩, one⟩).2⟩
     obtain rfl := Option.some.inj (contentS.symm.trans is)
     exact spares v holds cover ev ends
 
@@ -366,8 +372,8 @@ theorem kept_wf (laws : StateLaws σ) {xs : List (Act σ)} {S : State σ} {made 
 
 /-- A reference that is live after some acts of an edge selects one target there. -/
 theorem live_tracked (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {acts : List (Act σ)}
-    {a0 a : ArrivalAt σ} {inputs out : SValuation → Prop} (ok : ActsKept S [] acts)
-    (start : ∀ v, inputs v → CoversUnder σ S a0 v → Lasts σ S v a0 [])
+    {a0 a : ArrivalAt σ} {inputs out : SValuation → Prop} {made : List String} (ok : ActsKept S made acts)
+    (start : ∀ v, inputs v → CoversUnder σ S a0 v → Lasts σ S v a0 made)
     (taken : ActsTaken σ S acts a0 a inputs out) {v : SValuation} (holds : out v)
     (cover : CoversUnder σ (S.applyAll acts) a v) {ref : String} (live : LiveReference S a0 inputs acts a out v ref) :
     ∃ A, Alive σ (S.applyAll acts) v a A ∧ Tracked σ (S.applyAll acts) v a.store A ((S.applyAll acts).canon ref) := by
@@ -393,8 +399,8 @@ theorem live_tracked (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = t
 
 /-- The live-reference clause of selection after any prefix of a formed edge. -/
 theorem live_selected (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {acts : List (Act σ)}
-    {a0 a : ArrivalAt σ} {inputs out : SValuation → Prop} (ok : ActsKept S [] acts)
-    (start : ∀ v, inputs v → CoversUnder σ S a0 v → Lasts σ S v a0 [])
+    {a0 a : ArrivalAt σ} {inputs out : SValuation → Prop} {made : List String} (ok : ActsKept S made acts)
+    (start : ∀ v, inputs v → CoversUnder σ S a0 v → Lasts σ S v a0 made)
     (taken : ActsTaken σ S acts a0 a inputs out) {v : SValuation} (holds : out v)
     (cover : CoversUnder σ (S.applyAll acts) a v) {ref : String} {h : Held} {tr ty : σ.Ty}
     (content : contentIn (evalAll σ v (S.applyAll acts)) ((S.applyAll acts).canon ref) = some h)

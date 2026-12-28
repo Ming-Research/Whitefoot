@@ -38,7 +38,8 @@ theorem extended_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} 
     (sel : selectedPlace σ s (contentIndex (evalAll σ v st)) ty0 (.ref q0 ks0) more = some q) (root : tg'.root = tg.root)
     (proj : tg'.projection = tg.projection)
     (longer : (tg.capture = .plain ∧ tg'.capture = .plain ∧ tg'.path = tg.path ++ more) ∨
-      ∃ par way, tg.capture = .element par way ∧ tg'.capture = .element par (way ++ more) ∧ tg'.path = tg.path) :
+      ∃ par way, tg.capture = .element par way ∧ tg'.capture = .element par (way ++ more) ∧ tg'.path = tg.path)
+    (counts : CountedPath σ st v more) :
     Settled σ st v s (Reached σ s A) tg' (.ref q ks) ty := by
   obtain ⟨p, ver, baseTy, parent, hp, hr, hv, hty, hb, way⟩ := targetAt_open was.at_
   have stand := stand_of cover hp hr hty hb
@@ -89,7 +90,7 @@ theorem extended_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} 
       rw [path, RootTypes.pathTy_append, typed0]
       exact typed
     refine ⟨(targetAt_iff hp' hr' hv hty hb').2 (.inl ⟨plain', by rw [fullTy]; exact selfTy, full⟩), places, words, ?_, ?_,
-      ⟨.inr own', nofun, nofun, ?_, nofun, ?_⟩⟩
+      ⟨.inr own', nofun, nofun, ?_, nofun, ?_, by rw [path]; exact was.fixed.counted.append counts⟩⟩
     · intro _ p' v' baseTy' parent' h1 h2 h3 h4 y mem above
       obtain ⟨rfl, rfl, rfl, rfl⟩ := same h1 h2 h3 h4
       obtain ⟨x, one, above⟩ := above
@@ -140,7 +141,7 @@ theorem extended_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} 
       subst eq
       exact was.fixed.source par below b es ks' cap hg
     refine ⟨(targetAt_iff hp' hr' hv hty hb').2 (.inr (.inr ⟨par, below ++ more, sourceTy, g, cap', hrt, hg,
-      by rw [fullTy]; exact selfTy, full, ?_⟩)), places, words, ?_, ?_, ⟨.inr own', nofun, nofun, ?_, nofun, ?_⟩⟩
+      by rw [fullTy]; exact selfTy, full, ?_⟩)), places, words, ?_, ?_, ⟨.inr own', nofun, nofun, ?_, nofun, ?_, by rw [path]; exact was.fixed.counted⟩⟩
     · rcases rest with ⟨b, es, ks', eq, run, ne⟩ | ⟨q', ks', eq, ⟨q2, known2, over2⟩, inside⟩
       · refine .inl ⟨b, es, ks', eq, runThere_alike root path (fun x h => by rw [cap']; exact h) run, fun e => ne ?_⟩
         obtain ⟨y, mem, above⟩ := source_covers sel0
@@ -205,7 +206,7 @@ theorem part_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a :
   obtain ⟨z, isAnchor, overZ⟩ := anchor
   have over1 := above1 z isAnchor
   refine ⟨(targetAt_iff hp' hr' hv hty hb').2 (.inr (.inr ⟨ref, more, ty0, h, cap, hrt, hg, by rw [typed]; exact selfTy,
-    sel, ?_⟩)), ?_, ?_, ?_, ?_, ⟨.inr own', nofun, nofun, ?_, nofun, ?_⟩⟩
+    sel, ?_⟩)), ?_, ?_, ?_, ?_, ⟨.inr own', nofun, nofun, ?_, nofun, ?_, by rw [path]; exact was.fixed.counted⟩⟩
   · cases h with
     | owned _ => exact way.elim
     | range b es ks0 =>
@@ -290,7 +291,7 @@ theorem shorter_settled {st : State σ} {v : SValuation} {s : Store} {A : Place 
   have more : ∀ x tx, A x tx → Reached σ s A x tx := fun _ _ one => reached_mem one
   refine ⟨(targetAt_iff hp' hr' hv hty hb').2 ⟨by rw [cap]; rfl, some_.nodup run.nodup, run.element, run.leads, run.array,
     fun x mem => run.each x (some_.subset mem)⟩, fun x mem => placed_same (was.places x (mem_ x mem)), ?_, ?_, ?_,
-    ⟨.inr (by rw [proj, root]), ?_, ?_, ?_, ?_, nofun⟩⟩
+    ⟨.inr (by rw [proj, root]), ?_, ?_, ?_, ?_, nofun, by rw [path]; exact was.fixed.counted⟩⟩
   · intro x mem word
     rw [root]
     exact was.word x (mem_ x mem) ((placed_led (was.places x (mem_ x mem)) (ledFrom_self s x.1 x.2)).2 word)
@@ -379,7 +380,7 @@ theorem run_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a : 
     rcases was.fixed.proj with ⟨⟨m, formal⟩, _⟩ | one
     · rcases way with ⟨one, _⟩ | ⟨one, _⟩ | ⟨_, _, _, _, one, _⟩ <;> rw [formal] at one <;> cases one
     · exact one
-  refine ⟨(targetAt_iff hp' hr' hv hty hb').2 ⟨isRun, run⟩, ?_, ?_, ?_, ?_, ⟨.inr own', ?_, ?_, ?_, ?_, nofun⟩⟩
+  refine ⟨(targetAt_iff hp' hr' hv hty hb').2 ⟨isRun, run⟩, ?_, ?_, ?_, ?_, ⟨.inr own', ?_, ?_, ?_, ?_, nofun, by rw [path]; exact was.fixed.counted⟩⟩
   · intro x mem
     obtain ⟨among, eq⟩ := typedPlaces x mem
     have one := (placed_led first (led x.1 among)).1

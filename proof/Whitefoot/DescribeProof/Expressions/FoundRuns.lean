@@ -232,7 +232,7 @@ theorem formRange_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
     (captured : captureTyped σ target (some mode) a.store b (.range r es ks) = true)
     (parentValid : ∀ x, parent = some x → validReferenceSource st a (evalAll σ v st) (st.canon x) true = true)
     (counted : σ.typed (.int 64 false (Int.ofNat es.length)) (σ.int 64 false) = true)
-    (own : v.own name = some (.range r es ks)) :
+    (own : v.own name = some (.range r es ks)) (indexed : PathCounted σ st v path) :
     ActTaken σ st v a a (.formRange name len root path ty (.interval mode lo hi parent) (.sub (.name hi) (.name lo))) ∧
       contentIn (evalAll σ v (st.perform
           (.formRange name len root path ty (.interval mode lo hi parent) (.sub (.name hi) (.name lo)))))
@@ -293,7 +293,7 @@ theorem formRange_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
       show st.formRange name len root path ty _ _ = _
       unfold State.formRange
       rw [atVer]) formed fresh freshLen (bne_iff_ne.1 apart) refers (List.find?_cons_of_pos rfl) rfl own fits counted
-  refine ⟨⟨rfl, nodes, ranged, fun noRun => ?_⟩, content, isVal⟩
+  refine ⟨⟨rfl, nodes, ranged, fun noRun => ?_, indexed⟩, content, isVal⟩
   refine ⟨base, el, r, es, ks, type, element, ?_, own, ?_⟩
   · rw [Option.bind_some, refers, Option.bind_some]
     exact elements

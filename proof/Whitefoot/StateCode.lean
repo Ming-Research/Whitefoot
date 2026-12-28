@@ -877,6 +877,13 @@ def TakesSlots (σ : StateSetting) (base ref : Option σ.Ty) (run : Option Held)
   ∃ ty el b es ks, base = some ty ∧ σ.element ty = some el ∧ (ref.bind σ.referent).bind σ.element = some el ∧
     run = some (.range b es ks) ∧ ∀ e ∈ es, ∃ k, e = b.below (σ.toRelSetting.slotPath ty k)
 
+/-- Each subscript on a path is a value of `u64` [OP-4]. The state gives a subscript no
+type, and `contentIndex` takes an integer of any width, so the place the path selects does
+not say it. `Fixtures/CountedSubscripts.lean` has a reference formed at another width. -/
+def PathCounted (σ : StateSetting) (st : State σ) (v : SValuation) (path : SPath) : Prop :=
+  ∀ x ∈ (path.canonical st.canon).subscripts, ∃ z, contentIn (evalAll σ v st) x = some (.owned (.int 64 false z)) ∧
+    typedHeld σ (.owned (.int 64 false z)) (σ.int 64 false) = true
+
 /-- The state's joins record each join input that a target's conditions name, where they
 record the join at all. A read through a reference passes over an input that no record of
 its join has (`State.readTargets`). -/
@@ -936,7 +943,8 @@ counts as valid the references this change of the store leaves valid
 store has at their path, as an access through a reference does (`leadsAlike`,
 `throughPlace`). A new root has a store root to itself, whose whole content its
 version gives. The elements a run is formed of are slots of what it is taken of
-(`TakesSlots`), and those of a run taken of another run are elements of that one. What a write leaves is a value of the type
+(`TakesSlots`), and those of a run taken of another run are elements of that one. The
+subscripts of the path a reference is formed with are values of `u64` (`PathCounted`). What a write leaves is a value of the type
 of the place it names (`LeavesTyped`). A write through a reference no binding holds, such as one of the
 run of an element's place, asks that it resolves still and that steps of types lead to
 a value there still (`TemporaryResolves`): `referenceValid` asks of it only that it has a content,
@@ -1031,14 +1039,14 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       (extent.isNone || st.versionRead root path ||
         independentRead σ st v a (st.formationTarget name) root path) = true ∧
       (contentIn (evalAll σ v (st.perform (.form name root path ty extent))) name).map Held.selectors =
-        some (rootKeys st a root)
+        some (rootKeys st a root) ∧ PathCounted σ st v path
   | .refPart name ref path ty =>
     a' = a ∧ NewNodesTaken σ st v (.refPart name ref path ty) ∧
       referenceValid st a v ref = true ∧
       ∃ t p, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
         throughPlace σ st v a.store ref t path = some p ∧
         (contentIn (evalAll σ v (st.perform (.refPart name ref path ty))) name).map Held.selectors =
-          (contentIn (evalAll σ v st) (st.canon ref)).map Held.selectors
+          (contentIn (evalAll σ v st) (st.canon ref)).map Held.selectors ∧ PathCounted σ st v path
   | .slice name len ref mode lo hi ty e =>
     a' = a ∧ NewNodesTaken σ st v (.slice name len ref mode lo hi ty e) ∧
       sliceAt σ st v a name ref mode lo hi ty (st.canonTerm e) = true ∧
@@ -1049,7 +1057,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       rangeAt σ st v a name root path ty sel (st.canonTerm e) = true ∧
       ((∀ r b es ks, (sel.canonical st.canon).parent? = some r →
           contentIn (evalAll σ v st) r ≠ some (.range b es ks)) →
-        TakesSlots σ (st.versionType root path) (some ty) (v.own name))
+        TakesSlots σ (st.versionType root path) (some ty) (v.own name)) ∧ PathCounted σ st v path
   | .atomic root ver ty site =>
     ∃ p, AtomicPlacement st a a' root p ∧
       a'.store.get? p = contentIn (evalAll σ v (st.perform (.atomic root ver ty site))) ver ∧
