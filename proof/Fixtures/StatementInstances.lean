@@ -424,7 +424,7 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
     match (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)),
         st.selectedReadTargets ref v (evalAll σ v st) with
     | [t], [read] =>
-      (throughPlace σ st v a.store ref t path).bind fun p =>
+      (throughReadPlace σ st v a.store ref t path).bind fun p =>
         (a.store.get? p).bind fun h =>
           if v.holds read.cond && decide (read = { t with cond := read.cond }) &&
             newNodesB st v (.readThrough name ref path) && referenceValid st a v ref &&
@@ -444,7 +444,7 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
     match (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) with
     | [t] =>
       if newNodesB st v (.refPart name ref path ty) && referenceValid st a v ref &&
-        (throughPlace σ st v a.store ref t path).isSome &&
+        (throughReadPlace σ st v a.store ref t path).isSome &&
         decide ((contentIn (evalAll σ v (st.perform (.refPart name ref path ty))) name).map Held.selectors =
           (contentIn (evalAll σ v st) (st.canon ref)).map Held.selectors) && countedB st v path then some a else none
     | _ => none

@@ -63,9 +63,11 @@ theorem given_part {st : State σ} {v : SValuation} {t : RefTarget} {name par : 
   have hrun : (Capture.element par below).isRun = false := rfl
   simp only [RefTarget.given, cap, hrun, hne, Capture.isSaved, Bool.false_eq_true, ↓reduceIte, Capture.source,
     Capture.below, own] at given
-  obtain ⟨x, one, eq⟩ := Option.map_eq_some_iff.1 given
-  obtain rfl := Option.some.inj (one.symm.trans addr)
-  exact ⟨_, eq.symm⟩
+  split at given
+  · next x one =>
+    obtain rfl := Option.some.inj (one.symm.trans addr)
+    exact ⟨_, (Option.some.inj given).symm⟩
+  · next one => cases one.symm.trans addr
 
 /-- A target of a root's path alone gives the place the path leads to. -/
 theorem given_place {st : State σ} (wf : st.WellFormed = true) {v : SValuation} {t : RefTarget} {name : String} {q : Place}
@@ -239,13 +241,13 @@ theorem root_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {s :
       Placed σ s A y ∧ (Wordlike σ s A y.1 → ReadOnly st tg.root)) (plain : tg.capture = .plain)
     (own : tg.projection = st.projectionOf tg.root) (typed : pathTy σ baseTy tg.path = some ty)
     (sel : selectedPlace σ s (contentIndex (evalAll σ v st)) baseTy parent tg.path = some q)
-    (counts : CountedPath σ st v tg.path) :
+    (counts : CountedPath σ st v tg.path) (noLength : tg.entriesLength = false) :
     Settled σ st v s (Reached σ s A) tg (.ref q ks) ty := by
   obtain ⟨y0, mem0, led⟩ := source_typed laws sel typed
   have placed := placed_led (spots y0 mem0).1 led
   have selfTy : (some ty : Option σ.Ty).any (σ.sameTy ty) = true := laws.same_ty_refl ty
-  refine ⟨(targetAt_iff stand.place hr hv hty stand.from_).2 (.inl ⟨plain, by rw [typed]; exact selfTy, sel⟩), ?_, ?_, ?_, ?_,
-    ⟨.inr own, nofun, nofun, ?_, nofun, ?_, counts⟩⟩
+  refine ⟨(targetAt_iff stand.place hr hv hty stand.from_ noLength).2 (.inl ⟨plain, by rw [typed]; exact selfTy, sel⟩), ?_, ?_, ?_, ?_,
+    ⟨.inr own, nofun, nofun, ?_, nofun, ?_, counts, noLength⟩⟩
   · intro x mem
     rw [List.mem_singleton.1 mem]
     exact placed.1

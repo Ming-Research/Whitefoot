@@ -302,6 +302,114 @@ theorem through_parts {st : State σ} {v : SValuation} {s : Store} {ref : String
   rw [eq] at sel
   exact ⟨g, tr, ty, hg, ht, hr, sel⟩
 
+/-! ## The place a part of a reference is formed at -/
+
+theorem writable_ordinary {t : RefTarget} (h : t.writable = true) : t.entriesLength = false := by
+  unfold RefTarget.writable at h
+  simpa only [Bool.not_eq_true'] using (Bool.and_eq_true_iff.1 h).1
+
+/-- What `State.edgeAct` asks of a part `path` of the reference `ref`: no target of the
+reference may name a length of selected entries, and the part is none. -/
+def PartOrdinary (S : State σ) (ref : String) (path : SPath) : Prop :=
+  ∀ t ∈ S.targetsOf S.nodes.length ref, t.writable = true ∧
+    (t.capture.isRun && ((S.tyOf (S.canon ref)).bind σ.referent).any fun ty =>
+      σ.entriesLength ty (path.canonical S.canon)) = false
+
+theorem numberAtMap_none {src : RangeSource} {base : Option Place} {parent capture : Option Held} {ty rootTy : Option σ.Ty}
+    {version : Option Owned} {path : SPath} (no : (ty.any fun t => σ.entriesLength t path) = false)
+    (ne : path.isEmpty = false) : src.numberAtMap σ base parent capture ty rootTy version path = none := by
+  unfold RangeSource.numberAtMap
+  cases capture with
+  | none => rfl
+  | some g =>
+  cases ty with
+  | none => rfl
+  | some t =>
+  cases rootTy with
+  | none => rfl
+  | some _ =>
+  cases version with
+  | none => rfl
+  | some _ =>
+  have no : σ.entriesLength t path = false := no
+  have view : EntriesWord.ofView σ t g path = none := by
+    unfold EntriesWord.ofView
+    rw [no]
+    rfl
+  cases hg : (src.projection.isSome == parent.isSome) <;> simp [guard, hg, ne, view]
+
+/-- Only a path to the length of a selection reads the number of one. -/
+theorem number_none {src : RangeSource} {base : Option Place} {parent capture : Option Held} {ty rootTy : Option σ.Ty}
+    {version : Option Owned} {path mapPath : SPath}
+    (no : ((ty.bind σ.referent).any fun t => σ.entriesLength t path) = false) (ne : path.isEmpty = false) :
+    src.number σ base parent capture ty rootTy version path mapPath = none := by
+  refine Option.eq_none_iff_forall_ne_some.2 fun w eq => ?_
+  unfold RangeSource.number RangeSource.numberUnder at eq
+  rcases orElse_cases eq with eq | eq
+  · unfold RangeSource.numberFor at eq
+    split at eq
+    · rw [numberAtMap_none no ne] at eq
+      cases eq
+    · obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
+      obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
+      obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
+      obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
+      obtain ⟨⟨q, el⟩, _, eq⟩ := List.exists_of_findSome?_eq_some eq
+      dsimp only at eq
+      rw [numberAtMap_none no ne] at eq
+      cases eq
+  · obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
+    obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
+    obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
+    obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
+    obtain ⟨⟨q, w', el⟩, _, eq⟩ := List.exists_of_findSome?_eq_some eq
+    dsimp only at eq
+    rw [numberAtMap_none no ne] at eq
+    cases eq
+
+/-- A part that is no length of selected entries, of a reference that may not name one, is
+formed where a write through the reference would be. -/
+theorem readPlace_through {st : State σ} {v : SValuation} {s : Store} {ref : String} {t : RefTarget} {path : SPath}
+    {p : Place} (canon : st.canon (st.canon ref) = st.canon ref) (writable : t.writable = true)
+    (part : (t.capture.isRun && ((st.tyOf (st.canon ref)).bind σ.referent).any fun ty =>
+      σ.entriesLength ty (path.canonical st.canon)) = false) (starts : t.capture.isRun = true → path ≠ [])
+    (h : throughReadPlace σ st v s ref t path = some p) : throughPlace σ st v s ref t path = some p := by
+  unfold throughReadPlace at h
+  rcases orElse_cases h with h | h
+  · exact h
+  exfalso
+  dsimp only at h
+  obtain ⟨_, may, h⟩ := Option.bind_eq_some_iff.1 h
+  have may : (t.capture.isRun || !t.writable) = true := of_guard_some may
+  have run : t.capture.isRun = true := by
+    rw [writable] at may
+    simpa using may
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨word, number, _⟩ := Option.bind_eq_some_iff.1 h
+  have whole : t.capture.below = [] ∧ t.capture.source (st.canon ref) = st.canon ref := by
+    cases cap : t.capture with
+    | element _ _ =>
+      rw [cap] at run
+      cases run
+    | _ => exact ⟨rfl, rfl⟩
+  rw [whole.1, whole.2, List.nil_append] at number
+  rw [run, Bool.true_and] at part
+  have none_ := number_none (σ := σ) (src := st.rangeSource t.root (st.canon ref)) (base := v.place t.root)
+    (parent := (st.rangeSource t.root (st.canon ref)).projection.bind (contentIn (evalAll σ v st)))
+    (capture := contentIn (evalAll σ v st) (st.rangeSource t.root (st.canon ref)).ref)
+    (ty := st.tyOf (st.rangeSource t.root (st.canon ref)).ref) (path := path.canonical st.canon) (mapPath := t.path)
+    (by
+      show (((st.tyOf (st.canon (st.canon ref))).bind σ.referent).any fun ty =>
+        σ.entriesLength ty (path.canonical st.canon)) = false
+      rw [canon]
+      exact part)
+    (Bool.eq_false_iff.2 fun empty => starts run (canonical_nil (List.isEmpty_iff.1 empty)))
+  exact nomatch number.symm.trans none_
+
 /-- The place a write through a reference is at is one steps of types lead to. -/
 theorem through_led (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = true) {v : SValuation} {a : ArrivalAt σ}
     (cover : CoversUnder σ st a v) {A : Place → σ.Ty → Prop} (al : Alive σ st v a A) {ref : String}

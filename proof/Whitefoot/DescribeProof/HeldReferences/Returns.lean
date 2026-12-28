@@ -106,8 +106,8 @@ theorem anchor_tags {S : State σ} {v : SValuation} {s t : Store} {h : Held} {tg
     cases es with
     | nil => exact empty base ks rfl
     | cons e rest =>
-      obtain ⟨_, _, _, _, _, _, _, _, _, way⟩ := targetAt_open target
-      exact (held e List.mem_cons_self).upper (way.2.each e List.mem_cons_self).1
+      obtain ⟨_, _, _, _, run⟩ := targetAt_run target
+      exact (held e List.mem_cons_self).upper (run.each e List.mem_cons_self).1
 
 theorem restore_places {S : State σ} {v : SValuation} {a b : ArrivalAt σ} {A : Place → σ.Ty → Prop}
     (wf : S.WellFormed = true) (cover : CoversUnder σ S a v) (al : Alive σ S v a A)

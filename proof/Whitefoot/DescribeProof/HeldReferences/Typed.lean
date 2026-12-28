@@ -153,7 +153,7 @@ theorem typed_holder (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = t
 
 theorem typed_refPart (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = true)
     {made : List String} {name ref : String} {path : SPath} {t : σ.Ty}
-    (formed : (Act.refPart name ref path t : Act σ).formedIn S = true)
+    (formed : (Act.refPart name ref path t : Act σ).formedIn S = true) (ordinary : PartOrdinary S ref path)
     (kept : ActKept S made (.refPart name ref path t))
     {a b : ArrivalAt σ} {v w : SValuation} (cover : CoversUnder σ S a v)
     (lasts : Lasts σ S v a made) (was : TypedWith S v a made)
@@ -166,7 +166,7 @@ theorem typed_refPart (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = 
   obtain ⟨_, al, follows⟩ := lasts
   have valid := fun (held : S.holdersOf ref ≠ []) => referenceValid_held taken.2.2.1 held
   have parent := divided laws wf kept cover al (fun y hy => (follows y hy).2) rfl valid
-  refine (named_refPart laws wf formed cover taken output coverT parent).2 ?_
+  refine (named_refPart laws wf formed ordinary cover taken output coverT parent).2 ?_
   intro h tr ty content typed refers known
   rcases kept.divides ref rfl (by rw [typed, Option.bind_some, refers]; rfl) with held | mem
   · exact typed_holder laws wf cover al was.1 (valid held) held h tr ty content typed refers known

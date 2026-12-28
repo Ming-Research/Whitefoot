@@ -41,6 +41,13 @@ theorem coded_of {S : State σ} {act : Act σ} (h : S.edgeAct act = true) : Code
   | constant name c => exact (Bool.false_ne_true h).elim
   | leave root => exact Option.isNone_iff_eq_none.1 h
   | declare x root y ver => exact Option.isNone_iff_eq_none.1 h
+  | refPart name ref path ty =>
+    have h : ((S.targetsOf S.nodes.length ref).all fun t =>
+        t.writable && !(t.capture.isRun && ((S.tyOf (S.canon ref)).bind σ.referent).any fun ty =>
+          σ.entriesLength ty (path.canonical S.canon))) = true := h
+    refine fun t mem => ?_
+    have one := Bool.and_eq_true_iff.1 (List.all_eq_true.1 h t mem)
+    exact ⟨one.1, by simpa only [Bool.not_eq_true'] using one.2⟩
   | _ => trivial
 
 theorem actsKept_of : ∀ {acts : List (Act σ)} {S : State σ} {made : List String}, S.actsFormed acts = true →

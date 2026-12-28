@@ -676,7 +676,7 @@ theorem change_typed (K : RowFacts R w permits src env start received m prior s 
         rintro base es ks rfl
         have held := F.held
         simp only [captureTyped, Bool.and_eq_true] at held
-        exact held.1.2
+        exact held.1.1.2
   | declare y root x ver =>
     obtain ⟨own, at_p, content, _⟩ := at_
     have new : ∀ r ∈ st.roots, r.1 ≠ root := by

@@ -97,9 +97,10 @@ theorem typed_entry_holds {R : Reader} {src : SourceProgram}
 a place whose contents are shared. This includes read-only measures. -/
 theorem referent_shared (cover : CoversUnder σ S a v)
     (same : Shared (coverPlaces σ S v a) a.store b.store) {tg : RefTarget} {h : Held} {ty : σ.Ty}
-    (at_ : targetAt σ S v a.store tg h ty = true) (there : ReferentThere σ a.store ty h) :
+    (at_ : targetAt σ S v a.store tg h ty = true) (noLength : tg.entriesLength = false)
+    (there : ReferentThere σ a.store ty h) :
     ReferentThere σ b.store ty h := by
-  obtain ⟨p, k, base, parent, hp, hr, _, ht, hb, way⟩ := targetAt_open at_
+  obtain ⟨p, k, base, parent, hp, hr, _, ht, hb, way⟩ := targetAt_open at_ noLength
   have stand := stand_of cover hp hr ht hb
   refine referent_move there ?_
   intro x mem y old typed
@@ -132,7 +133,7 @@ theorem typed_settled {R : Reader} {src : SourceProgram} (know : FormalsApart.Ru
   | none =>
     have earlier := prior r k q mem own at_ still
     obtain ⟨_, _, target⟩ := al.held r k q mem at_ earlier h t ty content typed ref known
-    exact referent_shared (b := b) before same target.at_
+    exact referent_shared (b := b) before same target.at_ target.fixed.noLength
       (was st state u holds before r k q h t ty mem at_ earlier content typed ref known)
 
 theorem Opening.there (op : Opening S a T b root ver) (cover : CoversUnder σ S a v)
@@ -236,6 +237,6 @@ theorem typed_step (laws : StateLaws σ)
   | declare => exact typed_declare laws wf formed coded kept cv lasts' was' taken output coverT
   | atomic => exact typed_atomic laws wf formed cv lasts' was' taken output coverT
   | leave => exact typed_leave laws wf formed cv lasts' was' taken output
-  | _ => exact typed_quiet_act laws wf (params cv) formed rfl kept cv lasts' was' taken output coverT
+  | _ => exact typed_quiet_act laws wf (params cv) formed coded rfl kept cv lasts' was' taken output coverT
 
 end Kernel.DescribeProof.HeldReferences

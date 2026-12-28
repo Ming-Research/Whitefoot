@@ -23,14 +23,15 @@ variable {σ : StateSetting}
 
 /-- What the code of an edge says of an act beside what `Act.formedIn` asks: no act writes
 an effect or reads a constant, one that consumes takes a whole binding that is no
-parameter's referent, none has a parameter's root leave, and none declares a root of a
-referent's name. -/
+parameter's referent, none has a parameter's root leave, none declares a root of a
+referent's name, and none refers to a length of selected entries. -/
 def Coded (S : State σ) : Act σ → Prop
   | .write root path w _ => w ≠ .effect ∧ (w = .consumed → path = [] ∧ S.formal? root = none)
   | .through _ _ w _ => w ≠ .effect ∧ w ≠ .consumed
   | .constant .. => False
   | .leave root => S.formal? root = none
   | .declare _ root .. => referentBinding root = none
+  | .refPart _ ref path _ => PartOrdinary S ref path
   | _ => True
 
 /-- What `State.temporariesKept` asks of an act, where `made` are the references the acts
@@ -125,7 +126,7 @@ theorem act_alive (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true
   | form name root path t extent =>
     exact one rfl formed rfl taken output coverT (named_form laws wS formed cover al taken output coverT).1
   | refPart name ref path t =>
-    exact one rfl formed rfl taken output coverT (named_refPart laws wS formed cover taken output coverT
+    exact one rfl formed rfl taken output coverT (named_refPart laws wS formed coded cover taken output coverT
       (divided laws wS kept cover al tracked rfl fun held => referenceValid_held taken.2.2.1 held)).1
   | slice name len ref mode lo hi t e =>
     exact one rfl formed rfl taken output coverT (named_slice laws wS formed cover taken output coverT

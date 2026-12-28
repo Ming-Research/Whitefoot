@@ -139,7 +139,9 @@ theorem CountedPath.append {st : State σ} {v : SValuation} {p q : SPath} (hp : 
   apart.
 - `slots`: the elements of a run lie in slots of the storage the target's path names.
 - `sunk`: so does the one place held, unless it is the place the path names.
-- `counted`: the subscripts of the target's path are values of `u64`. -/
+- `counted`: the subscripts of the target's path are values of `u64`.
+- `noLength`: the target names no length of selected entries, which no edge refers to
+  (`State.edgeAct`). -/
 structure Fixed (σ : StateSetting) (st : State σ) (v : SValuation) (tg : RefTarget) (h : Held) (ty : σ.Ty) : Prop where
   proj : ((∃ m, tg.capture = .formal m) ∧ tg.path = [] ∧ (st.projectionOf tg.root).isSome = true) ∨
     tg.projection = st.projectionOf tg.root
@@ -152,11 +154,12 @@ structure Fixed (σ : StateSetting) (st : State σ) (v : SValuation) (tg : RefTa
   sunk : ∀ q ks, h = .ref q ks → ∀ el r, pastAt σ st v tg q = some (el, r) →
     (r = [] ∧ el = ty) ∨ (r ≠ [] ∧ (σ.element el = none ∨ (slotUnder σ el r).isSome = true))
   counted : CountedPath σ st v tg.path
+  noLength : tg.entriesLength = false
 
 theorem Fixed.move {A B : State σ} {u w : SValuation} {tg : RefTarget} {h : Held} {ty : σ.Ty}
     (alike : TargetAlike A B u w tg) (was : Fixed σ A u tg h ty) : Fixed σ B w tg h ty := by
   have past : ∀ q, pastAt σ B w tg q = pastAt σ A u tg q := alike.past_
-  refine ⟨by rw [alike.proj]; exact was.proj, was.proper, was.apart, ?_, ?_, ?_, fun x mem => ?_⟩
+  refine ⟨by rw [alike.proj]; exact was.proj, was.proper, was.apart, ?_, ?_, ?_, fun x mem => ?_, was.noLength⟩
   · intro par way b es ks hc hg
     rw [(alike.taken par (by rw [hc]; exact List.mem_append_right _ List.mem_cons_self)).1] at hg
     exact was.source par way b es ks hc hg
@@ -226,7 +229,7 @@ theorem settled_put (laws : StateLaws σ) {st : State σ} {v : SValuation} {s t 
     (al : Aligned σ s A) {p : Place} {tp : σ.Ty} (led : Reached σ s A p tp) {y : Option Held}
     (put : s.put p y = some t) {tg : RefTarget} {h : Held} {ty : σ.Ty} (spares : Spares p y (some h))
     (was : Settled σ st v s A tg h ty) : Settled σ st v t (Spared p A) tg h ty := by
-  refine ⟨targetAt_moved ?_ ?_ ?_ was.at_, fun x mem => placed_put led put (was.places x mem)
+  refine ⟨targetAt_moved ?_ ?_ ?_ was.fixed.noLength was.at_, fun x mem => placed_put led put (was.places x mem)
     (spares.held h rfl x.1 (places_held mem)), fun x mem word => was.word x mem
       (word_before (was.places x mem) (spares.held h rfl x.1 (places_held mem)) word), ?_, ?_, was.fixed⟩
   · intro p0 ver baseTy parent q0 x hp hr hty hb ne sel mem over

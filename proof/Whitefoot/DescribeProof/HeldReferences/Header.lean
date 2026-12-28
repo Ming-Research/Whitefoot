@@ -325,7 +325,8 @@ theorem summary_pair (laws : StateLaws σ) (A : Arrived E I h) (formed : h.forme
   have member : tg ∈ I.targetsOf I.nodes.length y :=
     (List.mem_filter.1 (show tg ∈ (I.targetsOf I.nodes.length y).filter (RefTarget.selected v (evalAll σ v I))
       by rw [one]; exact List.mem_cons_self)).1
-  obtain ⟨l, hl, fits⟩ := List.any_eq_true.1 (List.all_eq_true.1 input.1.2 tg member)
+  obtain ⟨l, hl, both⟩ := List.any_eq_true.1 (List.all_eq_true.1 input.1.2 tg member)
+  have fits : l.describes tg = true := (Bool.and_eq_true_iff.1 both).1
   have root : l.root = tg.root := by
     unfold HeaderLoc.describes at fits
     exact beq_iff_eq.1 ((Bool.and_eq_true _ _).mp fits).1

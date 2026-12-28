@@ -278,7 +278,7 @@ theorem formRef_mem {st : State σ} {name root : String} {path : SPath} {t : σ.
       unfold State.measureRead at mem
       dsimp only at mem
       have older : n ∈ ((st.addValue name (.ref [⟨[], root, ver, path.canonical st.canon, .plain,
-            st.projectionOf root, none⟩]) t).readPlace (st.formationTarget name) root path).nodes →
+            st.projectionOf root, none, false, false⟩]) t).readPlace (st.formationTarget name) root path).nodes →
           n ∈ st.nodes ∨ n.name = name ∨ Silent n.kind ∨ ∃ ver ts e' x ty, some e = some e' ∧ st.rootVer root = some ver ∧
             (((st.addValue name (.ref ts) t).tyOf ver).bind fun t => pathTy σ t (path.canonical st.canon)) = some ty ∧
             n = ⟨x, .val (.read ver (path.canonical st.canon)), ty⟩ := by
@@ -287,7 +287,7 @@ theorem formRef_mem {st : State σ} {name root : String} {path : SPath} {t : σ.
         · exact (added old).imp id .inl
         · exact .inr (.inr (.inl silent))
         · have canon : (st.addValue name (.ref [⟨[], root, ver, path.canonical st.canon, .plain,
-              st.projectionOf root, none⟩]) t).canon = st.canon :=
+              st.projectionOf root, none, false, false⟩]) t).canon = st.canon :=
             funext fun y => addValue_canon st name _ t y
           rw [canon] at typed eq
           have hr' : st.rootVer root = some ver' := by

@@ -318,13 +318,14 @@ theorem fixed_prefix (laws : StateLaws σ) {I H : State σ} {v w : SValuation} {
     (capture : ∀ par way, new.capture ≠ .element par way)
     (path : old.path = P ++ Q) (shape : SamePath (fun _ => none) (fun _ => none) new.path P)
     (input : WayTo σ I v s old p ty parent t g) (output : WayTo σ H w s new p ty parent t g)
-    (was : Fixed σ I v old g t) (counts : CountedPath σ H w new.path) : Fixed σ H w new g t := by
+    (was : Fixed σ I v old g t) (counts : CountedPath σ H w new.path)
+    (noLength : new.entriesLength = false) : Fixed σ H w new g t := by
   obtain ⟨a, first, left⟩ := way_above si input
   obtain ⟨b, last, right⟩ := way_above sh output
   have prior : old.projection = I.projectionOf old.root ∨
       (old.path = [] ∧ (I.projectionOf old.root).isSome = true) :=
     was.proj.elim (fun h => .inr h.2) Or.inl
-  refine ⟨.inr proj, was.proper, was.apart, fun par way _ _ _ eq => (capture par way eq).elim, ?_, ?_, counts⟩
+  refine ⟨.inr proj, was.proper, was.apart, fun par way _ _ _ eq => (capture par way eq).elim, ?_, ?_, counts, noLength⟩
   · intro base es ks eq e mem el r past
     subst g
     have over := (output.2.each e mem).1
@@ -338,6 +339,25 @@ theorem fixed_prefix (laws : StateLaws σ) {I H : State σ} {v w : SValuation} {
       (right q List.mem_cons_self) past).elim (was.sunk q ks rfl el r) Or.inr
 
 open StateProof.Growing StateProof.Extend ClauseReads
+
+/-- A header's location describes a target that names no length of selected entries only
+where it is none itself. -/
+theorem describes_noLength {l : HeaderLoc} {tg : RefTarget} (fits : l.describes tg = true)
+    (old : tg.entriesLength = false) : l.entriesLength = false := by
+  refine Bool.eq_false_iff.2 fun marked => ?_
+  have parts := marked
+  simp only [HeaderLoc.entriesLength, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at parts
+  obtain ⟨⟨⟨cover, _⟩, _⟩, steps⟩ := parts
+  unfold HeaderLoc.describes at fits
+  have rest := (Bool.and_eq_true_iff.1 fits).2
+  by_cases plain : l.plain = true
+  · unfold HeaderLoc.plain at plain
+    rw [steps] at plain
+    simp at plain
+  · rw [ite_eq_right plain, cover, ite_eq_right Bool.false_ne_true] at rest
+    have same := (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 rest).2).1
+    rw [marked, old] at same
+    cases same
 
 /-- The two paths begin at the same parent. In particular a projected
 root still takes its elements from the capture made on entry. -/
@@ -357,11 +377,12 @@ theorem fixed_summary (laws : StateLaws σ) {E I : State σ} {h : HeaderInfo} {n
     (i := fun _ => none) (j := fun _ => none) fits (nameBase h r l.root) fun _ _ _ => rfl
   rw [← indexPath_named] at same
   let new := h.target (headerBases E h) r l
+  have noLength : new.entriesLength = false := describes_noLength fits old.fixed.noLength
   have eq : new.root = tg.root := root
   have proj : new.projection = (headerSummaries E h).projectionOf new.root :=
     (HeaderArrived.projection_known A.wE bases.wf.wellFormed bases.rooted.known l.root).trans
       (HeaderArrived.projection_known A.wE wf made.rooted.known l.root).symm
-  obtain ⟨p, ver, baseTy, parent, hp, hv, _, ht, hb, output⟩ := targetAt_open good
+  obtain ⟨p, ver, baseTy, parent, hp, hv, _, ht, hb, output⟩ := targetAt_open good noLength
   have heq : (headerSummaries E h).projectionOf new.root = I.projectionOf tg.root := by
     rw [eq, HeaderArrived.projection_known A.wI wf (made.rooted.known.trans A.known.symm)]
   obtain ⟨ev, t, he, et, st⟩ := summary_root laws A.wE formed hv
@@ -388,8 +409,9 @@ theorem fixed_summary (laws : StateLaws σ) {E I : State σ} {h : HeaderInfo} {n
     refine ⟨hp, by rw [hv, Option.bind_some, st], hb, ?_⟩
     rw [heq]
     exact si.kind
-  have input := (targetAt_iff (tg := tg) (h := g) (ty := ty) (s := a.store) pi hi (wf_rootVer A.wI _ (mem_of_lookup _ hi)) it fromI).1 old.at_
-  refine fixed_prefix laws si sh proj ?_ path same input output old.fixed counts
+  have input := (targetAt_iff (tg := tg) (h := g) (ty := ty) (s := a.store) pi hi (wf_rootVer A.wI _ (mem_of_lookup _ hi)) it fromI
+    old.fixed.noLength).1 old.at_
+  refine fixed_prefix laws si sh proj ?_ path same input output old.fixed counts noLength
   intro par way
   simp only [HeaderInfo.target]
   split <;> simp

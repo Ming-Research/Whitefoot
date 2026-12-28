@@ -91,7 +91,7 @@ theorem backedge_projection (laws : StateLaws σ) {entering input : State σ}
         cases got
         have held := F.held
         simp only [captureTyped, Bool.and_eq_true] at held
-        exact held.1.2
+        exact held.1.1.2
       · intro x name
         cases name
         have ok := ((Extend.wellFormed_iff.1 shares.wf).known (r, d) (known_of_formal other)).typed

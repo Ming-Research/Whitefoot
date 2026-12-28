@@ -4,7 +4,7 @@
 use super::super::loop_permission::key_set_corners::LOOPS;
 use super::super::permission::key_sets::{CHANGED_INDEX, ROWS, Row, source};
 use super::{FunctionRecord, MAIN, concrete, concrete_of, function, grants, judged, kind, only_loop, report};
-use crate::semantic::place_graph::counted;
+use crate::semantic::kernel::tallies::{Counting, Tally};
 
 /// The verdict on the last pair whose members spell what the row's do, with
 /// the function's report where it is not granted.
@@ -85,9 +85,9 @@ fn the_key_sets_of_entries_are_found_with_work_that_grows_with_the_levels_above_
     for (written, granted) in [("root^.mine", true), ("q0^.keys", false)] {
         let mut before = None;
         for levels in [2, 4, 8] {
-            counted::take();
+            let counting = Counting::start();
             let functions = concrete(&selected_below_a_descent(levels, written));
-            let work = counted::take().pairs;
+            let work = counting.of(Tally::PlacePair);
             assert_eq!(
                 grants(&functions, "probe", "let count = total", "fill(keys:"),
                 granted,

@@ -123,9 +123,10 @@ theorem selected_shared {s t : Store} {g : Held} (same : ∀ y ∈ heldPlaces g,
 /-- A target is walked from places the state covers. -/
 theorem target_shared {st : State σ} {v : SValuation} {a : ArrivalAt σ} (cover : CoversUnder σ st a v) {s t : Store}
     (same : Shared (coverPlaces σ st v a) s t) {tg : RefTarget} {h : Held} {ty : σ.Ty}
-    (at_ : targetAt σ st v s tg h ty = true) : targetAt σ st v t tg h ty = true := by
-  obtain ⟨p, ver, baseTy, parent, hp, hr, hv, hty, hb, way⟩ := targetAt_open at_
-  refine (targetAt_iff hp hr hv hty hb).2 ?_
+    (at_ : targetAt σ st v s tg h ty = true) (noLength : tg.entriesLength = false) :
+    targetAt σ st v t tg h ty = true := by
+  obtain ⟨p, ver, baseTy, parent, hp, hr, hv, hty, hb, way⟩ := targetAt_open at_ noLength
+  refine (targetAt_iff hp hr hv hty hb noLength).2 ?_
   have roots := parent_inside cover hr hp hb
   have parents : ∀ y ∈ heldPlaces parent, ownedAt t y = ownedAt s y := fun y my => same y (roots y my) y (covers_self y)
   have paths : pathPlace σ st v t tg p baseTy parent = pathPlace σ st v s tg p baseTy parent := by
@@ -202,7 +203,7 @@ theorem tracked_shared {st : State σ} {v : SValuation} {a : ArrivalAt σ} (cove
   have placed : ∀ y, Placed σ s A y → Placed σ t A y := fun y one => one.imp id (wordlike_shared same inside)
   intro h t' ty content typed ref known
   obtain ⟨tg, one, settled⟩ := was h t' ty content typed ref known
-  exact ⟨tg, one, target_shared cover same settled.at_, fun x m => placed x (settled.places x m),
+  exact ⟨tg, one, target_shared cover same settled.at_ settled.fixed.noLength, fun x m => placed x (settled.places x m),
     fun x m word => settled.word x m (wordlike_shared same.symm inside word),
     fun ne p ver b par hp hr hty hb y hy over => placed y (settled.base ne p ver b par hp hr hty hb y hy over),
     fun par way sourceTy g hc hrt hg y hy over => placed y (settled.source par way sourceTy g hc hrt hg y hy over),

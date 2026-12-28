@@ -39,9 +39,9 @@ theorem extended_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} 
     (proj : tg'.projection = tg.projection)
     (longer : (tg.capture = .plain ∧ tg'.capture = .plain ∧ tg'.path = tg.path ++ more) ∨
       ∃ par way, tg.capture = .element par way ∧ tg'.capture = .element par (way ++ more) ∧ tg'.path = tg.path)
-    (counts : CountedPath σ st v more) :
+    (counts : CountedPath σ st v more) (noLength : tg'.entriesLength = false) :
     Settled σ st v s (Reached σ s A) tg' (.ref q ks) ty := by
-  obtain ⟨p, ver, baseTy, parent, hp, hr, hv, hty, hb, way⟩ := targetAt_open was.at_
+  obtain ⟨p, ver, baseTy, parent, hp, hr, hv, hty, hb, way⟩ := targetAt_open was.at_ was.fixed.noLength
   have stand := stand_of cover hp hr hty hb
   have hp' : v.place tg'.root = some p := by rw [root]; exact hp
   have hr' : st.rootVer tg'.root = some ver := by rw [root]; exact hr
@@ -89,8 +89,8 @@ theorem extended_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} 
     have fullTy : pathTy σ baseTy tg'.path = some ty := by
       rw [path, RootTypes.pathTy_append, typed0]
       exact typed
-    refine ⟨(targetAt_iff hp' hr' hv hty hb').2 (.inl ⟨plain', by rw [fullTy]; exact selfTy, full⟩), places, words, ?_, ?_,
-      ⟨.inr own', nofun, nofun, ?_, nofun, ?_, by rw [path]; exact was.fixed.counted.append counts⟩⟩
+    refine ⟨(targetAt_iff hp' hr' hv hty hb' noLength).2 (.inl ⟨plain', by rw [fullTy]; exact selfTy, full⟩), places, words, ?_, ?_,
+      ⟨.inr own', nofun, nofun, ?_, nofun, ?_, by rw [path]; exact was.fixed.counted.append counts, noLength⟩⟩
     · intro _ p' v' baseTy' parent' h1 h2 h3 h4 y mem above
       obtain ⟨rfl, rfl, rfl, rfl⟩ := same h1 h2 h3 h4
       obtain ⟨x, one, above⟩ := above
@@ -140,8 +140,8 @@ theorem extended_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} 
       intro b es ks' eq
       subst eq
       exact was.fixed.source par below b es ks' cap hg
-    refine ⟨(targetAt_iff hp' hr' hv hty hb').2 (.inr (.inr ⟨par, below ++ more, sourceTy, g, cap', hrt, hg,
-      by rw [fullTy]; exact selfTy, full, ?_⟩)), places, words, ?_, ?_, ⟨.inr own', nofun, nofun, ?_, nofun, ?_, by rw [path]; exact was.fixed.counted⟩⟩
+    refine ⟨(targetAt_iff hp' hr' hv hty hb' noLength).2 (.inr (.inr ⟨par, below ++ more, sourceTy, g, cap', hrt, hg,
+      by rw [fullTy]; exact selfTy, full, ?_⟩)), places, words, ?_, ?_, ⟨.inr own', nofun, nofun, ?_, nofun, ?_, by rw [path]; exact was.fixed.counted, noLength⟩⟩
     · rcases rest with ⟨b, es, ks', eq, run, ne⟩ | ⟨q', ks', eq, ⟨q2, known2, over2⟩, inside⟩
       · refine .inl ⟨b, es, ks', eq, runThere_alike root path (fun x h => by rw [cap']; exact h) run, fun e => ne ?_⟩
         obtain ⟨y, mem, above⟩ := source_covers sel0
@@ -182,8 +182,9 @@ theorem part_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a :
     (hrt : (st.tyOf ref).bind σ.referent = some ty0) (hg : contentIn (evalAll σ v st) ref = some h)
     (plain : tg.capture ≠ .plain) (elem : ∀ par way, tg.capture ≠ .element par way) (root : tg'.root = tg.root)
     (path : tg'.path = tg.path) (cap : tg'.capture = .element ref more)
-    (proj : tg'.projection = st.projectionOf tg.root) : Settled σ st v s (Reached σ s A) tg' (.ref q ks) ty := by
-  obtain ⟨p, ver, baseTy, parent, hp, hr, hv, hty, hb, way⟩ := targetAt_open was.at_
+    (proj : tg'.projection = st.projectionOf tg.root) (noLength : tg'.entriesLength = false) :
+    Settled σ st v s (Reached σ s A) tg' (.ref q ks) ty := by
+  obtain ⟨p, ver, baseTy, parent, hp, hr, hv, hty, hb, way⟩ := targetAt_open was.at_ was.fixed.noLength
   have stand := stand_of cover hp hr hty hb
   have hp' : v.place tg'.root = some p := by rw [root]; exact hp
   have hr' : st.rootVer tg'.root = some ver := by rw [root]; exact hr
@@ -205,8 +206,8 @@ theorem part_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a :
         covers_through (run_covers (fun x h => (way.2.each x h).1) mem0) (ledFrom_covers led)⟩
   obtain ⟨z, isAnchor, overZ⟩ := anchor
   have over1 := above1 z isAnchor
-  refine ⟨(targetAt_iff hp' hr' hv hty hb').2 (.inr (.inr ⟨ref, more, ty0, h, cap, hrt, hg, by rw [typed]; exact selfTy,
-    sel, ?_⟩)), ?_, ?_, ?_, ?_, ⟨.inr own', nofun, nofun, ?_, nofun, ?_, by rw [path]; exact was.fixed.counted⟩⟩
+  refine ⟨(targetAt_iff hp' hr' hv hty hb' noLength).2 (.inr (.inr ⟨ref, more, ty0, h, cap, hrt, hg, by rw [typed]; exact selfTy,
+    sel, ?_⟩)), ?_, ?_, ?_, ?_, ⟨.inr own', nofun, nofun, ?_, nofun, ?_, by rw [path]; exact was.fixed.counted, noLength⟩⟩
   · cases h with
     | owned _ => exact way.elim
     | range b es ks0 =>
@@ -277,8 +278,9 @@ theorem shorter_settled {st : State σ} {v : SValuation} {s : Store} {A : Place 
     {es es' ks0 : List Place} (ks : List Place) {ty : σ.Ty} {mode : RangeMode} {lo hi ref : String}
     (was : Settled σ st v s A tg (.range b es' ks0) ty) (some_ : es.Sublist es') (apart : placesApart es = true)
     (root : tg'.root = tg.root) (path : tg'.path = tg.path) (cap : tg'.capture = .interval mode lo hi (some ref))
-    (proj : tg'.projection = st.projectionOf tg.root) : Settled σ st v s (Reached σ s A) tg' (.range b es ks) ty := by
-  obtain ⟨p, ver, baseTy, parent, hp, hr, hv, hty, hb, way⟩ := targetAt_open was.at_
+    (proj : tg'.projection = st.projectionOf tg.root) (noLength : tg'.entriesLength = false) :
+    Settled σ st v s (Reached σ s A) tg' (.range b es ks) ty := by
+  obtain ⟨p, ver, baseTy, parent, hp, hr, hv, hty, hb, way⟩ := targetAt_open was.at_ was.fixed.noLength
   have hp' : v.place tg'.root = some p := by rw [root]; exact hp
   have hr' : st.rootVer tg'.root = some ver := by rw [root]; exact hr
   have hb' : parentIn (evalAll σ v st) (st.projectionOf tg'.root) p = some parent := by rw [root]; exact hb
@@ -289,9 +291,9 @@ theorem shorter_settled {st : State σ} {v : SValuation} {s : Store} {A : Place 
     exact List.mem_flatMap.2 ⟨el, one, List.mem_map.2 ⟨e, some_.subset among, eq⟩⟩
   have run := runThere_alike (t' := tg') root path (fun x h => by rw [cap]; exact h) way.2
   have more : ∀ x tx, A x tx → Reached σ s A x tx := fun _ _ one => reached_mem one
-  refine ⟨(targetAt_iff hp' hr' hv hty hb').2 ⟨by rw [cap]; rfl, some_.nodup run.nodup, run.element, run.leads, run.array,
+  refine ⟨(targetAt_iff hp' hr' hv hty hb' noLength).2 ⟨by rw [cap]; rfl, some_.nodup run.nodup, run.element, run.leads, run.array,
     fun x mem => run.each x (some_.subset mem)⟩, fun x mem => placed_same (was.places x (mem_ x mem)), ?_, ?_, ?_,
-    ⟨.inr (by rw [proj, root]), ?_, ?_, ?_, ?_, nofun, by rw [path]; exact was.fixed.counted⟩⟩
+    ⟨.inr (by rw [proj, root]), ?_, ?_, ?_, ?_, nofun, by rw [path]; exact was.fixed.counted, noLength⟩⟩
   · intro x mem word
     rw [root]
     exact was.word x (mem_ x mem) ((placed_led (was.places x (mem_ x mem)) (ledFrom_self s x.1 x.2)).2 word)
@@ -334,8 +336,9 @@ theorem run_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a : 
     (isRun : tg'.capture.isRun = true) (notPart : ∀ par way, tg'.capture ≠ .element par way)
     (leads : (∀ q x, q.covers x = true → tg'.capture.leadsTo q x = true) ∨
       (tg.capture = .plain ∧ ∀ q, tg'.capture.leadsTo q q = true))
-    (proj : tg'.projection = st.projectionOf tg.root) : Settled σ st v s (Reached σ s A) tg' (.range b es ks) ty := by
-  obtain ⟨p, ver, baseTy, parent, hp, hr, hv, hty, hb, way⟩ := targetAt_open was.at_
+    (proj : tg'.projection = st.projectionOf tg.root) (noLength : tg'.entriesLength = false) :
+    Settled σ st v s (Reached σ s A) tg' (.range b es ks) ty := by
+  obtain ⟨p, ver, baseTy, parent, hp, hr, hv, hty, hb, way⟩ := targetAt_open was.at_ was.fixed.noLength
   have stand := stand_of cover hp hr hty hb
   have hp' : v.place tg'.root = some p := by rw [root]; exact hp
   have hr' : st.rootVer tg'.root = some ver := by rw [root]; exact hr
@@ -380,7 +383,7 @@ theorem run_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a : 
     rcases was.fixed.proj with ⟨⟨m, formal⟩, _⟩ | one
     · rcases way with ⟨one, _⟩ | ⟨one, _⟩ | ⟨_, _, _, _, one, _⟩ <;> rw [formal] at one <;> cases one
     · exact one
-  refine ⟨(targetAt_iff hp' hr' hv hty hb').2 ⟨isRun, run⟩, ?_, ?_, ?_, ?_, ⟨.inr own', ?_, ?_, ?_, ?_, nofun, by rw [path]; exact was.fixed.counted⟩⟩
+  refine ⟨(targetAt_iff hp' hr' hv hty hb' noLength).2 ⟨isRun, run⟩, ?_, ?_, ?_, ?_, ⟨.inr own', ?_, ?_, ?_, ?_, nofun, by rw [path]; exact was.fixed.counted, noLength⟩⟩
   · intro x mem
     obtain ⟨among, eq⟩ := typedPlaces x mem
     have one := (placed_led first (led x.1 among)).1

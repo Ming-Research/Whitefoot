@@ -1,7 +1,8 @@
 //! Work counted by compiler tests: formation must not repeat with each use
 //! of a `define`, nor a walk with each place that names a shared value. The
 //! derivation counts the read pairs it compares
-//! (decision `checking-work-never-grows-exponentially`).
+//! (decision `checking-work-never-grows-exponentially`), and the graph of
+//! places the pairs of nodes it meets and the problems it poses.
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -27,10 +28,15 @@ pub(crate) enum Tally {
     Product,
     /// A pair of reads whose subscripts the derivation compared.
     ReadPair,
+    /// A pair of nodes of the graph of places met, or a comparison of two
+    /// places' steps.
+    PlacePair,
+    /// A problem posed to the derivation on whether two places meet.
+    PlaceProblem,
 }
 
 #[derive(Default)]
-pub(crate) struct Tallies([AtomicU64; 8]);
+pub(crate) struct Tallies([AtomicU64; 10]);
 
 impl Tallies {
     pub(crate) fn of(&self, tally: Tally) -> u64 {
@@ -75,9 +81,13 @@ pub(crate) fn join(sink: Option<Sink>) {
 }
 
 pub(crate) fn add(tally: Tally) {
+    add_many(tally, 1);
+}
+
+pub(crate) fn add_many(tally: Tally, count: usize) {
     SINK.with(|sink| {
         if let Some(sink) = sink.borrow().as_ref() {
-            sink.0[tally as usize].fetch_add(1, Ordering::Relaxed);
+            sink.0[tally as usize].fetch_add(count as u64, Ordering::Relaxed);
         }
     });
 }
