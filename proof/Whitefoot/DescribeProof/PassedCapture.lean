@@ -118,7 +118,7 @@ private theorem slots_apart {b : Place} {es : List Place} (slots : SlotsOf b es)
 variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits} {env : Env}
   {start : EntryStart} {received : start.Formed}
 
-private theorem typed_target (h : DescribePremises w permits src env start received)
+private theorem typed_target (h : StaticPremises w permits src env start received)
     {s : Store} {rty : (R.setting src).Ty} {t : R.BodyTy} {q : Place}
     (own : R.ownType src rty = some t) (fit : holdsFitExcept (R.cells src) s t q [] = true) :
     (ownedAt s q).any (fun u => typedHeld (R.setting src) (.owned u) rty) = true := by
@@ -127,7 +127,7 @@ private theorem typed_target (h : DescribePremises w permits src env start recei
   refine ⟨u, by simp [ownedAt, there], StateProof.typedHeld_of_typed h.laws ?_⟩
   rw [h.typed rty t own u, shape]
 
-theorem passed_capture (h : DescribePremises w permits src env start received)
+theorem passed_capture (h : StaticPremises w permits src env start received)
     {s : Store} {rt : Root → Option R.BodyTy} {rty : (R.setting src).Ty} {t : R.BodyTy}
     {v : Held} {mode : Option RangeMode} (own : R.ownType src rty = some t)
     (ref : ReferenceAt (R.cells src) s rt t v)

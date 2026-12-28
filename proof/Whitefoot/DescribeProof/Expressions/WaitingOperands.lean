@@ -87,7 +87,7 @@ theorem walks_quiet (rd : ActReads σ) (ordinary : Ordinary rd) : ∀ fuel, Walk
         · exact gives_map (ih.run _ _ _) fun _ h => h
         · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
           refine gives_bind (gives_any _) fun _ _ => ?_
-          dsimp only
+          unfold PlaceAt.forming
           split
           · exact gives_bind (Q := fun a => allowed a = true) (gives_some rfl) fun _ h' =>
               gives_some (quiet_append h (quiet_one h'))
