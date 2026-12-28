@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.Expressions.Operations
 import Whitefoot.DescribeProof.Forms.ArgumentUpdate
+import Whitefoot.RowActsStatements.ArgumentBorrows
 
 /-!
 # Presence for the argument walk of a stopped row (#2122)
@@ -48,5 +49,23 @@ theorem operands_present (h : DescribePremises w permits src env start received)
   · intro a rest store borrow later
     rw [OperandsPresent]
     exact ⟨borrow, later⟩
+
+/-- The common input to the three groups at a stopped call. The source
+and the actual prefix are enough for the caller. The ownership proof
+of the earlier borrows is shared. -/
+theorem site_operands_present (borrows : ArgumentBorrowsPresent)
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (soFar : DescribedSoFar (R := R) src env start received m prior)
+    (described : R.Described src env start (m :: prior))
+    (site : Kernel.ArgumentSite R src m s f strand names fuel args k u acc)
+    (plain : strand.reach.redirect = []) (writes : WritesTake R src env start m prior)
+    (stores : t = u ∨ ∃ q, DescribeProof.Took q acc ∧ SameOff q t u) :
+    OperandsPresent (rowWalking h free (newest_reached soFar.execution) site.ready site.found plain writes False)
+      (R.params src) (R.source src) names fuel (args.map (·.2)) t := by
+  obtain ⟨why, ran, owner⟩ := site.stop
+  exact operands_present h free (newest_reached soFar.execution) site.ready site.found plain writes site.path
+    (borrows R w permits src env start received h free m prior soFar described s f strand names fuel args k u acc site)
+    stores ran owner
 
 end Kernel.FormsProof
