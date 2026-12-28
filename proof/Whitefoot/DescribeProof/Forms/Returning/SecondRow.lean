@@ -76,26 +76,15 @@ def secondReads (R : Reader) (src : SourceProgram) (fn : SourceFn) (pt : SourceP
     names := move.names pt.pos ++ scopeAt fn pt.pos
     exprTy := fun e => (R.stateParams src).exprTy fn pt.pos (move.written e) }
 
-/-- **The second row is read as the statement at phase 0 over the held values**,
-and each edge of it is one of the point's once the held bindings leave. -/
-theorem Here.second_row (h : Here R src m prior s f strand fn s0 st0 inputs)
-    (premises : DescribePremises w permits src env start received)
-    (expressions : ExpressionsTake R src env start m prior) (writes : WritesTake R src env start m prior)
+/-- The edges of the second row are the statement's over the held values, the
+held bindings' roots leaving on each. -/
+theorem Here.second_edges (h : Here R src m prior s f strand fn s0 st0 inputs)
     (none_ : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none)
     (moves : partMove? (scopeAt fn f.point.pos) s0.stmt = some move) (second : f.point.phase = afterPartMove) :
-    ∃ (pi : PosInfo) (fuel : Nat), pi.stmt = move.stmt ∧
-      (∀ act, sourceRowOf (R.params src) (R.source src) posInfo f.point act =
-        stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo ⟨fn.name, f.point.pos, 0, none⟩ act fn pi) ∧
-      AtRow R src env start m prior s f st0 strand fn ⟨fn.name, f.point.pos, 0, none⟩ pi
-        (secondReads R src fn f.point move) fuel move.written ∧
-      ∀ e ∈ stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨fn.name, f.point.pos, 0, none⟩ pi.stmt
-          (secondReads R src fn f.point move) fuel, e.call = none →
-        ∃ e' ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point, e'.call = none ∧
-          e'.exit = e.exit ∧ e'.acts = e.acts ++ (heldNames move f.point.pos).map Act.leave ∧ e'.dst = e.dst := by
-  obtain ⟨pi, info, stmt, scope, fuels, next⟩ := position_info h.stands
-  have first : f.point.phase ≠ 0 := by
-    rw [second]
-    decide
+    symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point =
+      (stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨fn.name, f.point.pos, 0, none⟩ move.stmt
+        (secondReads R src fn f.point move) (s0.stmt.tokens.length * 4 + 8)).map
+          (letLeave f.point ((heldNames move f.point.pos).map Act.leave)) := by
   have start_ : ({ f.point with phase := 0 } : SourcePt) = ⟨fn.name, f.point.pos, 0, none⟩ := by
     show (⟨f.point.fn, f.point.pos, 0, f.point.caller⟩ : SourcePt) = _
     rw [h.named, h.caller]
@@ -121,6 +110,32 @@ theorem Here.second_row (h : Here R src m prior s f strand fn s0 st0 inputs)
     rw [List.map_map]
     rfl
   rw [named] at edges
+  exact edges
+
+/-- **The second row is read as the statement at phase 0 over the held values**,
+and each edge of it is one of the point's once the held bindings leave. -/
+theorem Here.second_row (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (premises : DescribePremises w permits src env start received)
+    (expressions : ExpressionsTake R src env start m prior) (writes : WritesTake R src env start m prior)
+    (none_ : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none)
+    (moves : partMove? (scopeAt fn f.point.pos) s0.stmt = some move) (second : f.point.phase = afterPartMove) :
+    ∃ (pi : PosInfo) (fuel : Nat), pi.stmt = move.stmt ∧
+      (∀ act, sourceRowOf (R.params src) (R.source src) posInfo f.point act =
+        stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo ⟨fn.name, f.point.pos, 0, none⟩ act fn pi) ∧
+      AtRow R src env start m prior s f st0 strand fn ⟨fn.name, f.point.pos, 0, none⟩ pi
+        (secondReads R src fn f.point move) fuel move.written ∧
+      ∀ e ∈ stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨fn.name, f.point.pos, 0, none⟩ pi.stmt
+          (secondReads R src fn f.point move) fuel, e.call = none →
+        ∃ e' ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point, e'.call = none ∧
+          e'.exit = e.exit ∧ e'.acts = e.acts ++ (heldNames move f.point.pos).map Act.leave ∧ e'.dst = e.dst := by
+  obtain ⟨pi, info, stmt, scope, fuels, next⟩ := position_info h.stands
+  have first : f.point.phase ≠ 0 := by
+    rw [second]
+    decide
+  have stage : listStage? (R.params src) (R.source src) fn.name s0.stmt f.point.phase = none := by
+    rw [← h.named]
+    exact none_
+  have edges := h.second_edges none_ moves second
   obtain ⟨some_, listed, _⟩ := h.listed premises.accepts premises.reads
   refine ⟨{ pi with stmt := move.stmt, scope := move.names f.point.pos ++ pi.scope }, s0.stmt.tokens.length * 4 + 8, rfl,
     fun act => ?_, {
