@@ -106,6 +106,12 @@ theorem related (pl : Place) : OperandRelation (fun r (_ : Row SourcePt) => Take
     intro p k l mark h
     exact .consume p k h
 
+theorem of_ite {c : Prop} [Decidable c] {a b : Row SourcePt} (ha : c → Taken pl a) (hb : ¬ c → Taken pl b) :
+    Taken pl (if c then a else b) := by
+  split
+  · exact ha ‹_›
+  · exact hb ‹_›
+
 theorem of_withAtom {n : Tree} {k : Held → Row SourcePt} (hk : ∀ h, Taken pl (k h)) :
     Taken pl (withAtom prm src act scope fuel n k) :=
   ((related pl).operands prm src act scope fuel).1 n k k hk
@@ -254,8 +260,9 @@ theorem range_ends {s lo hi : Tree} (h : rangeEnds? s = some (lo, hi)) :
     · rename_i q t hi' found
       cases h
       refine ⟨o, rest, kids, ?_⟩
+      have is := List.find?_some found
       unfold hasNode
-      exact List.any_eq_true.2 ⟨_, List.mem_of_find?_eq_some found, List.find?_some found⟩
+      exact List.any_eq_true.2 ⟨_, List.mem_of_find?_eq_some found, is⟩
     · cases h
   · cases h
 
@@ -690,9 +697,7 @@ theorem whole_moves {a p : Tree} {o x : Tok} (kids : a.kids = [.leaf o, p]) (bas
     | zero => rw [withPlace]; exact .outside _
     | succ fuel =>
       rw [withPlace, base]
-      dsimp only
-      rw [names_]
-      dsimp only
+      simp only [names_]
       cases fuel with
       | zero => rw [withSteps]; exact .outside _
       | succ fuel => rw [withSteps]; exact hk _ rfl
@@ -718,7 +723,6 @@ theorem whole_moves {a p : Tree} {o x : Tok} (kids : a.kids = [.leaf o, p]) (bas
     subst moves
     unfold takeUpdated
     refine taken act fuel _ fun q at_ => ?_
-    dsimp only
     rw [if_pos rfl, at_]
     exact .here _ _
 
@@ -810,7 +814,7 @@ theorem walks_moved {rd : ActReads σ} (measure : rd.measure = measured? prm src
               (gives_map (gives_any _) fun _ _ => moved_one fun _ h => by cases h)
               fun act h' => gives_some ⟨some_, whole act h'⟩
       · exact gives_none
-      · rename_i o p _ _ kids
+      · rename_i o p kids
         refine gives_bind (ih.place _ _) fun ⟨as, q⟩ h => ?_
         dsimp only
         split
@@ -971,11 +975,10 @@ def MovesBy (prm : RowParams) (src : Source) (names : List (String × String)) (
   ∀ root, MovedAmong root acts → ∃ x ∈ dc.args, ArgMoves prm src names root x.2
 
 theorem call_moves {names : List (String × String)} {value : String → Tree → Option (List (Act σ) × String)}
-    {dc : DeclaredCall σ}
+    {dc : DeclaredCall σ} {nm : String → String} {result site : String} {acts : List (Act σ)} {info : CallInfo σ}
+    (h : callInfoBy value dc nm result site = some (acts, info))
     (each : ∀ root name, ∀ x ∈ dc.args, Gives (value name x.2) fun y => MovedAmong root y.1 →
-      ∃ x ∈ dc.args, ArgMoves prm src names root x.2)
-    {nm : String → String} {result site : String} {acts : List (Act σ)} {info : CallInfo σ}
-    (h : callInfoBy value dc nm result site = some (acts, info)) : MovesBy prm src names dc acts := by
+      ∃ x ∈ dc.args, ArgMoves prm src names root x.2) : MovesBy prm src names dc acts := by
   unfold callInfoBy at h
   obtain ⟨parts, made, e⟩ := Option.map_eq_some_iff.1 h
   cases e
@@ -1009,14 +1012,11 @@ def CallMoves (prm : RowParams) (src : Source) (names : List (String × String))
 /-- An expression calls a function of the source or an instance, and not both. -/
 theorem call_or_instance {e : Tree} {r : CallTarget × List Tree} (h : instanceOf? prm src caller none e = some r) :
     callOf prm src e = none := by
-  obtain ⟨t, ts⟩ := r
-  obtain ⟨ck, n, kids, _, callee, _⟩ := instance_shape h
-  unfold callOf
-  rw [kids]
-  dsimp only
-  split
-  · rfl
-  · rw [callee]
+  cases called : callOf prm src e with
+  | none => rfl
+  | some _ =>
+    rw [callOf_instance called] at h
+    cases h
 
 theorem declared_moves {σ : StateSetting} {sp : SourceStateParams σ} {e : Tree} {dc : DeclaredCall σ}
     (h : declaredCall? prm sp src caller e = some dc) (moves : ∃ x ∈ dc.args, ArgMoves prm src names root x.2) :
@@ -1036,7 +1036,11 @@ theorem declared_moves {σ : StateSetting} {sp : SourceStateParams σ} {e : Tree
       cases inst'
       obtain ⟨⟨n, a⟩, mem, moves⟩ := moves
       exact ⟨a, (List.of_mem_zip mem).2, moves⟩
-  · exact ⟨fun _ _ call => by rw [none_] at call; cases call, fun _ _ inst => by rw [noInst] at inst; cases inst⟩
+  · refine ⟨fun g as call => ?_, fun t ts inst => ?_⟩
+    · rw [none_] at call
+      cases call
+    · rw [noInst] at inst
+      cases inst
 
 variable {act : ActId} {fuel : Nat} {s e : Tree}
 
@@ -1156,7 +1160,7 @@ theorem updated_first {σ : StateSetting} {sp : SourceStateParams σ} {dc : Decl
       cases call'
       cases params : u.target.params with
       | nil => rw [params] at first; cases first
-      | cons q ps => exact ⟨(q.1, a), by simp [params], _, at_⟩
+      | cons q ps => exact ⟨(q.1, a), by simp, _, at_⟩
     · rw [call] at none_
       cases none_
 
@@ -1182,8 +1186,7 @@ theorem stmtRow_taken (H : ∀ e, RowCall pi.stmt e → CallMoves prm src pi.sco
         (edge (fun q _ => q) prm info f act pt.pos ph est target first own) :=
     Taken.of_quiet (RowFinishes.of_edge (fun _ => True.intro) fun _ _ _ _ => True.intro)
   simp only [stmtRow]
-  split
-  · exact jump
+  refine Taken.of_ite (fun _ => jump) (fun _ => ?_)
   repeat' first
     | with_reducible exact .outside _
     | with_reducible exact jump

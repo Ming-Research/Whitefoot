@@ -520,7 +520,7 @@ theorem staged_given (accepts : R.Accepts src) (reads : R.Reads src) {p : Source
   obtain ⟨e', dc, listed', made, given⟩ := call c called
   obtain rfl := Option.some.inj (listed.symm.trans listed')
   obtain ⟨q, after, into, mem⟩ := edge_into accepts reads hg he0 called
-  refine ⟨_, _, ⟨dc, given⟩, given.callee.trans (names_declared names made).2, List.mem_append_left _
+  refine ⟨_, _, ⟨_, _, _, dc, given⟩, given.callee.trans (names_declared names made).2, List.mem_append_left _
     (List.mem_filter.2 ⟨mem, ?_⟩), .inl ⟨rfl, q, after, into⟩⟩
   have phase : e0.src.phase = 0 ∨ 20 ≤ e0.src.phase := by
     unfold listStage? at stage
@@ -547,7 +547,7 @@ theorem placed_listed (reads : R.Reads src) {p : SourcePt} (caller : p.caller = 
     p' = SPt.of p ∧ ∃ s, Rowed f p s0 s ∧
       ((∃ dc q after, SymCode.into (R.symbolic src) q = .continuation (SPt.of p) before info after ∧
           declaredCall? (R.params src) (R.stateParams src) (R.source src) f.name e = some dc ∧
-          GivenBy (R.stateParams src) dc before info) ∨
+          GivenBy (R.params src) (R.source src) (rowNames f p.pos s0) (R.stateParams src) dc before info) ∨
         ∃ args, (SPt.of p, before, info) ∈ (R.symbolic src).starts ∧
           CallEdges.Given (R.stateParams src) before info ∧ RowStart s e ∧
           startedCall? (R.params src) (R.source src) f.name e = some (info.callee, args)) := by
@@ -572,7 +572,7 @@ theorem placed_listed (reads : R.Reads src) {p : SourcePt} (caller : p.caller = 
       cases started
   -- The edge's own call or start, as the edges of the statement's row say it.
   · have edgeCall : ∀ c, e'.call = some c → ∃ dc, Making (R.params src) (R.stateParams src) (R.source src) f'.name s' dc ∧
-        GivenBy (R.stateParams src) dc e'.acts c.info := by
+        GivenBy (R.params src) (R.source src) (rowNames f' e'.src.pos s0) (R.stateParams src) dc e'.acts c.info := by
       intro c called
       rw [called] at callEq
       obtain ⟨c', called', infoEq⟩ := Option.map_eq_some_iff.1 callEq
@@ -588,7 +588,7 @@ theorem placed_listed (reads : R.Reads src) {p : SourcePt} (caller : p.caller = 
     rcases kind with ⟨into, _, acts, c, called, given⟩ | ⟨starts, started⟩
     · obtain ⟨dc, ⟨y, aty, made⟩, givenBy⟩ := edgeCall c called
       obtain rfl := rowCall_same one aty at_
-      rw [← acts, ← given] at givenBy
+      rw [← acts, ← given, posEq] at givenBy
       obtain ⟨q, after, into⟩ := into
       exact ⟨whole, _, rowed, .inl ⟨dc, q, after, into, made, givenBy⟩⟩
     · obtain ⟨_, given, _, y, as, aty, spawned⟩ := sited.2 before info (startEq.trans started)
@@ -629,7 +629,7 @@ theorem placed_makes (accepts : R.Accepts src) (reads : R.Reads src) {p : Source
     ∃ s, Rowed f p s0 s ∧ ∃ before info, (SPt.of p, before, info) ∈ (R.symbolic src).owedCalls ∧
       ((∃ dc q after, SymCode.into (R.symbolic src) q = .continuation (SPt.of p) before info after ∧
           declaredCall? (R.params src) (R.stateParams src) (R.source src) f.name e = some dc ∧
-          GivenBy (R.stateParams src) dc before info) ∨
+          GivenBy (R.params src) (R.source src) (rowNames f p.pos s0) (R.stateParams src) dc before info) ∨
         ∃ args, (SPt.of p, before, info) ∈ (R.symbolic src).starts ∧
           CallEdges.Given (R.stateParams src) before info ∧ RowStart s e ∧
           startedCall? (R.params src) (R.source src) f.name e = some (info.callee, args)) := by
@@ -661,7 +661,7 @@ theorem placed_given (accepts : R.Accepts src) (reads : R.Reads src) {p : Source
   obtain ⟨_, _, before, info, listed, ⟨dc, q, after, into, decl, given⟩ | ⟨_, starts, given, _, spawned⟩⟩ :=
     placed_makes accepts reads caller hf named stands kids res placed
   · obtain ⟨plain, callee⟩ := names_declared names decl
-    exact ⟨before, info, ⟨dc, given⟩, given.callee.trans callee, listed, .inl ⟨plain, q, after, into⟩⟩
+    exact ⟨before, info, ⟨_, _, _, dc, given⟩, given.callee.trans callee, listed, .inl ⟨plain, q, after, into⟩⟩
   · obtain ⟨marked_, callee⟩ := names_started names spawned
     exact ⟨before, info, given, callee, listed, .inr ⟨marked_, starts⟩⟩
 
@@ -686,7 +686,7 @@ theorem owed_enters (reads : R.Reads src) {p : SourcePt} (caller : p.caller = no
       placed_listed reads caller hf named stands placed listed (by rw [SPt.of_plain caller]; exact named)
         (by rw [SPt.of_plain caller])
     · obtain ⟨plain, callee⟩ := names_declared names made
-      exact ⟨by rw [given.callee, callee]; exact entered, ⟨dc, given⟩, .inl ⟨plain, q, after, into⟩⟩
+      exact ⟨by rw [given.callee, callee]; exact entered, ⟨_, _, _, dc, given⟩, .inl ⟨plain, q, after, into⟩⟩
     · obtain ⟨start, callee⟩ := names_started names spawned
       exact ⟨by rw [callee]; exact entered, given, .inr ⟨start, starts⟩⟩
   · obtain ⟨g, hg, ed, mem, lies, kind⟩ := owed_edge reads listed
@@ -702,7 +702,7 @@ theorem owed_enters (reads : R.Reads src) {p : SourcePt} (caller : p.caller = no
       obtain rfl := Option.some.inj (expr.symm.trans expr')
       obtain ⟨plain, callee⟩ := names_declared names made
       rw [← acts, ← eq] at given
-      exact ⟨by rw [given.callee, callee]; exact entered, ⟨dc, given⟩, .inl ⟨plain, into⟩⟩
+      exact ⟨by rw [given.callee, callee]; exact entered, ⟨_, _, _, dc, given⟩, .inl ⟨plain, into⟩⟩
     · rw [none_] at started
       cases started
 
