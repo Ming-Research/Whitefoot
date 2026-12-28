@@ -343,17 +343,14 @@ theorem create_dest {kind : ObjKind} {w : Owned → List ObjId} {v : Owned} {des
     (J : CountRows.Judged R m f store (.create kind w v dest n) fn j b node a) :
     ∃ y, dest = Place.binding f.act y := by
   have control := J.control
-  cases kind
-  case shared =>
-    unfold controlMatches at control
-    generalize nodeReleases _ a node.evs = pair at control
-    obtain ⟨rels, ends⟩ := pair
-    have hk := (Bool.and_eq_true_iff.mp control).2
-    split at hk
-    · simp only [Bool.and_eq_true, beq_iff_eq] at hk
-      exact ⟨_, hk.1.2⟩
-    · cases hk
-  all_goals simp [controlMatches] at control
+  unfold controlMatches at control
+  generalize nodeReleases _ a node.evs = pair at control
+  obtain ⟨rels, ends⟩ := pair
+  have hk := (Bool.and_eq_true_iff.mp control).2
+  split at hk
+  · simp only [Bool.and_eq_true, beq_iff_eq] at hk
+    exact ⟨_, hk.1.2⟩
+  · cases hk
 
 omit [Code C P] in
 /-- And so does a further handle. -/
@@ -597,9 +594,16 @@ theorem release_there (count : Count R (fun _ => 0) m) (edged : Edged R m) (mem 
   have ready := queue.ready
   rw [due] at ready
   rcases queue.items (.release p walk) (by rw [due]; exact List.mem_cons_self) with
-    ⟨a, x, root⟩ | ⟨o, rfl, _⟩
+    ⟨a, x, root⟩ | ⟨k, o, rfl, _, _, ob, found, kind⟩
   · exact (ready.1 a x root).2.1 edged
-  · exact (count.released o (List.mem_flatMap.mpr ⟨st, mem, by rw [due]; exact List.mem_cons_self⟩)).2
+  · -- the object has its state or value still, at the root of its kind
+    obtain ⟨j, there⟩ := (count.released o (List.mem_flatMap.mpr ⟨st, mem, List.mem_filterMap.mpr
+      ⟨_, by rw [due]; exact List.mem_cons_self, stateOf_root k o walk⟩⟩)).2
+    obtain ⟨v, root⟩ := Option.isSome_iff_exists.mp there
+    obtain ⟨ob', found', same⟩ := count.registry.state j o v root
+    obtain rfl := Option.some.inj (found.symm.trans found')
+    rw [← kind, same]
+    exact there
 
 /-- A join is stuck only for a joined strand that left no result. -/
 theorem join_stops (reach : R.Reached m) (found : m.strand? st.id = some st) (redirect : st.redirect = [])
