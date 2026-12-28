@@ -38,9 +38,10 @@ private def compareMode (kind : TargetKind) (mode : PassMode) (ty : RelProbe.T)
     | .rangeRef => .range ⟨p, false⟩ [p]
   let row := enterTarget (fun pt _ => pt) t [h] p (some default)
   let .finish ctl := row | none
-  guard (match kind, ctl with
+  let called : Bool := match kind, ctl with
     | .supplied _, .call .. | .host .., .host .. => true
-    | _, _ => false)
+    | _, _ => false
+  guard called
   let dc : DeclaredCall nested := {
     callee := t.name, decl := d, args := [("x", .node "atom" [])], way := .target t }
   let (_, info) ← callInfoBy (fun name _ => some ([], name)) dc id "result" "site"
