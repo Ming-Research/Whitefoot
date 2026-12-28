@@ -195,7 +195,7 @@ theorem results_in_order {fn : SourceFn} {pos : SPos} {s0 s : Tree} (reads : Sta
         obtain ⟨o, l⟩ := o
         have named : l = "tuple" := eq_of_beq (show (l == "tuple") = true from tuple)
         exact ⟨o, by rw [named]⟩
-    have two := tuple_two derived is0 ((RootTypes.form_back back is).trans form)
+    have two := tuple_two derived is0 ((RootTypes.form_back back is).symm.trans form)
     rw [← RootTypes.tuple_binds back is tuple] at two
     omega
   obtain ⟨ck, rfl⟩ := RootTypes.node_of (RootTypes.found_prod find) (by decide)
