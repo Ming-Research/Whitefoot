@@ -73,10 +73,10 @@ theorem Initializer.call (h : Initializer prm sp src f q m rd s0 rhs e r)
   exact absurd bad (by decide)
 
 theorem Initializer.declared (h : Initializer prm sp src f q m rd s0 rhs e r)
-    {dc : DeclaredCall σ} (eq : declaredCall? prm sp src e = some dc) : ¬ (sourceFixes sp f).Whole r := by
+    {dc : DeclaredCall σ} (eq : declaredCall? prm sp src f.name e = some dc) : ¬ (sourceFixes sp f).Whole r := by
   intro whole
   obtain ⟨_, _, _, atom⟩ := h.fixed whole
-  unfold declaredCall? callOf at eq
+  unfold declaredCall? callOf instanceOf? at eq
   rw [atom] at eq
   cases eq
 
