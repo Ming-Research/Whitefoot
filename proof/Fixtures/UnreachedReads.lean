@@ -264,3 +264,31 @@ def secondCaseReads : Nat × List (Nat × Nat × String) :=
 #guard secondCaseReads == (18, [])
 
 end UnreachedReads
+
+namespace UnreachedReads
+
+open Kernel ArrayLayoutProbe RowActsInstances
+
+/-- The first borrow completes without an access, even when the array
+is missing. The rest of this same call stops in its first subscript.
+These are row inputs, with no claim of reachability. -/
+def borrowBeforeStop (remove : Bool) : Option (Bool × String) := do
+  let (src, rd, s, q) ← reading false "f(a: &c[0_u64], b: p^[i][q^]);"
+  let (_, a, _) ← third 5 false q
+  let call ← s.stmt.own.find? (·.prod == "call")
+  let [(some x, first), (some y, second)] := callArgs call.kids | none
+  let p := Place.binding act (← rd.names.lookup "c")
+  let store := if remove then a.store.setRoot p.root none else a.store
+  let one : Row SourcePt := withAtom Fixture.params src act rd.names 60 first fun h =>
+    .finish (.endExecution "" [] h)
+  let .ok mid [] (.endExecution _ _ (.ref target _)) := execRow {} one store [] | none
+  guard (target == p.below (Layout.slotPath 0))
+  let both : Row SourcePt := withArgs Fixture.params src act rd.names 60 [(x, first), (y, second)]
+    fun _ => .outside "finished"
+  let .stuck why := execRow {} both store [] | none
+  return (mid.placeExists target, why)
+
+#guard borrowBeforeStop false == some (true, Subscripts.past)
+#guard borrowBeforeStop true == some (false, Subscripts.past)
+
+end UnreachedReads
