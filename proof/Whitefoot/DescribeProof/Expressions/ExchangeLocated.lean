@@ -12,7 +12,7 @@ located and the row stands at the exchange itself (`Located`).
 
 namespace Kernel.DescribeProof
 
-open StateProof RootTypes
+open StateProof StateProof.Extend RootTypes
 
 /-- Where both operands of the exchange are located: the acts that found the
 first are taken to `b`, those that found the second from there to `c`, and
