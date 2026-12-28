@@ -3,7 +3,6 @@ import Whitefoot.DescribeProof.Expressions.HolderReads
 import Whitefoot.DescribeProof.Expressions.TakenApart
 import Whitefoot.OwnProofs.CopiedTarget
 import Whitefoot.OwnProofs.CutRowEvents
-import Whitefoot.OwnProofs.ExitBinderSet
 
 /-!
 # The arguments after a moved target (part L8, #2154)
@@ -136,16 +135,16 @@ theorem marked_apart (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements
     -- no event before this one ends the row's step, as an update does
     refine Nat.le_of_not_lt fun before => ?_
     rw [I.count₁] at before
-    have there : s ∈ nodeAccessesFrom d.widths d.context 0 d.input pre := by
-      have at_ := at_
-      rw [split] at at_
-      unfold nodeAccesses at at_ before
-      rw [nodeAccessesFrom_append, List.getElem?_append_left before] at at_
-      exact List.mem_of_getElem? at_
-    obtain ⟨x, hx, k, st, of_⟩ := BinderSet.mem_nodeAccessesFrom d.context pre 0 d.input s there
-    obtain ⟨p, f, args, ws, rfl⟩ := marked_update of_ kind' mark'
-    have goes := I.S.goes hx
-    simp [Ev.endsStep] at goes
+    rw [split] at at_
+    unfold nodeAccesses at at_ before
+    rw [nodeAccessesFrom_append, List.getElem?_append_left before] at at_
+    obtain ⟨l, x, r, left', right', parts, reads, _⟩ :=
+      nodeAccesses_at d.widths d.context pre 0 d.input i s at_
+    have goes := I.S.goes (show x ∈ pre by rw [parts]; simp)
+    have plain := CutRow.unmarked_event (kw := d.widths) (c := d.context)
+      (st := l.foldl (fun st e => (evStep d.context st e).1) d.input) (k := 0 + l.length) goes s
+    rw [reads, mark'] at plain
+    cases plain (by simp)
   have inLeft : s ∈ left := I.since eq count low lt at_
   obtain ⟨p, f, args, ws, rfl⟩ := marked_update (e := e) (c := d.context) (st := d.after pre) (k := pre.length)
     (kw := d.widths) (s := s) (by
