@@ -177,7 +177,7 @@ theorem stage_lands (found : src.fn? pt.fn = some f) (named : pt.fn = f.name) (c
     simp [List.getElem?_zipIdx, there]
   rw [listedValues, List.getElem?_map, zipped, Option.map_some, land.result]
   dsimp only
-  rw [phase, if_pos declared]
+  rw [phase, ite_eq_left declared]
   change some ((toString pt.pos ++ "." ++ toString pt.phase ++ " ") ++ "result") =
     some (toString pt.pos ++ "." ++ toString pt.phase ++ " result")
   rw [String.append_assoc, show " " ++ "result" = " result" by decide]
