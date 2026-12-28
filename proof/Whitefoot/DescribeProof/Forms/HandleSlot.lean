@@ -56,7 +56,7 @@ theorem valid_write_apart {p : Place} (far : ∀ i ts b, lastBind t r = some (i,
 binding names neither the object nor the root of the handle's place. -/
 theorem valid_created_apart {o : ObjId} {d : Place} (far : ∀ i ts b, lastBind t r = some (i, ts, b) →
       ∀ q, q ∈ ts ∨ q ∈ b.places → q.root ≠ .state o ∧ q.root ≠ d.root) :
-    refValid (Creation.createdTrace t s g o d) r = refValid t r := by
+    refValid (Creation.createdTrace t s g .shared o d) r = refValid t r := by
   have quiet : Unbinding (⟨s, .create o, g, false⟩ : Event) := fun _ _ _ h => nomatch h
   have made : refValid (t.push ⟨s, .create o, g, false⟩) r = refValid t r :=
     valid_after_quiet quiet (by simp [invEvOf]) fun _ h => nomatch h

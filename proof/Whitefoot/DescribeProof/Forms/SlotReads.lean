@@ -99,7 +99,7 @@ theorem Here.slot_value_typed (h : Here R src m prior s f strand fn s0 st0 input
     (one : f.point.phase = 1)
     (kind : RootTypes.Taking (RootTypes.rowStmt fn f.point.pos s0) ∨
       (s0.stmt.prod = "set_stmt" ∧
-        updateOf (R.params src) (R.source src) (RootTypes.rowStmt fn f.point.pos s0) = none))
+        updatedBy? (R.params src) (R.source src) fn.name (RootTypes.rowStmt fn f.point.pos s0) = none))
     {slot x : String}
     (mem : (slot, x, none) ∈ hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
       (Code.rowAt (R.code src) f.point f.act) f.point f.readAct)

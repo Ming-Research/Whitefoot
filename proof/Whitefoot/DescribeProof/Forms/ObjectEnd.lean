@@ -182,7 +182,7 @@ def EndsQuiet (evs : List RowEvent) : Prop := ∃ new : List Event,
 
 /-- A creation's events are of that kind, and so are a share's. -/
 theorem ends_created {evs : List RowEvent} {u : History} {g : StrandId} {o : ObjId} {d : Place}
-    (eq : (m.emit s (evs.map RowEvent.toEvKind)).trace = u) (trace : m1.trace = Creation.createdTrace u s g o d) :
+    (eq : (m.emit s (evs.map RowEvent.toEvKind)).trace = u) (trace : m1.trace = Creation.createdTrace u s g .shared o d) :
     EndsQuiet m m1 s evs := by
   subst eq
   simp only [Creation.createdTrace, Creation.append_cons, Creation.append_nil] at trace

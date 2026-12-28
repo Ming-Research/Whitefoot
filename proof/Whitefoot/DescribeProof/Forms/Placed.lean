@@ -67,7 +67,7 @@ ends, and no other. -/
 theorem valid_created {o : ObjId} {d : Place} (s g : StrandId)
     (last : refValid t r = true → ∃ i, lastBind t r = some (i, held.targets.getD [], held.support))
     (apart : ∀ q ∈ held.targets.getD [] ++ held.support.places, q.root ≠ .state o) :
-    refValid (Creation.createdTrace t s g o d) r = (refValid t r && !held.endedBy (.write d)) := by
+    refValid (Creation.createdTrace t s g .shared o d) r = (refValid t r && !held.endedBy (.write d)) := by
   have quiet : Unbinding (⟨s, .create o, g, false⟩ : Event) := fun _ _ _ h => nomatch h
   have made : refValid (t.push ⟨s, .create o, g, false⟩) r = refValid t r :=
     valid_after_quiet quiet (by simp [invEvOf]) fun _ h => nomatch h
@@ -105,7 +105,7 @@ goes to `d`, is the history after the declaration of the root placed there. -/
 theorem historyAfter_create (reads : ReadsTrace σ hist) (before : a.history = hist t) (tied : BoundLast st a t)
     (unnamed : ∀ r v ts, a.store.root? r = some v → v.targets = some ts →
       ExitFacts.rootsOf ts v.support (· ≠ .state o)) (w : Owned)
-    (after : a'.history = hist (Creation.createdTrace t s g o d)) :
+    (after : a'.history = hist (Creation.createdTrace t s g .shared o d)) :
     historyAfter st a a' d (some (.owned w)) (.write d) = true := by
   refine historyAfter_of_held reads before tied after (fun q held _ _ _ there refers whole _ last => ?_)
     fun _ is refers => by cases is; simp [Held.targets] at refers

@@ -219,7 +219,7 @@ theorem payload_place {st : State σ} {a : ArrivalAt σ} {v : SValuation} (cover
   have inner : (Owned.agg heap tag parts).at? [i] = some y := by simp [Owned.at?, part]
   have walk : walkPath σ (intIn (evalAll σ v st)) (.agg heap tag parts) ty [.payload variant field] = some ([i], el) := by
     simp [walkPath, variants, payload, index, Owned.tag?, inner]
-  have inside : (Owned.agg heap tag parts).partAt [i] = true := by simp [Owned.partAt, Owned.at?]
+  have inside : (Owned.agg heap tag parts).partAt [i] = true := by rfl
   have same : SPath.canonical [.payload variant field] st.canon = [.payload variant field] := rfl
   have steps : ([.payload variant field] : SPath).isEmpty = false := rfl
   rw [placeUnder_eq, here', now]
