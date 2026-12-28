@@ -12,39 +12,39 @@ namespace Kernel.FormsProof
 
 variable {P : Type} {r : StrandReach} {prm : RowParams} {src : Source} {act : ActId}
   {names : List (String × String)} {fuel : Nat} {start : Row P} {initial : Store}
-  {args : List (String × Tree)} {k : List (String × Held) → Row P}
+  {args : List Tree} {k : List Held → Row P}
   {u : Store} {acc : List RowEvent}
 
-abbrev ArgumentTail (k : List (String × Held) → Row P) (name : String) (h : Held) :=
-  fun rest => k ((name, h) :: rest)
+abbrev ArgumentTail (k : List Held → Row P) (h : Held) :=
+  fun rest => k (h :: rest)
 
 /-- A cut after some initial arguments, retaining their values in the
 continuation. Keep the initial list so that an ownership event can
 identify the argument by its position. -/
 inductive ArgumentCut (r : StrandReach) (prm : RowParams) (src : Source) (act : ActId)
-    (names : List (String × String)) (fuel : Nat) (args : List (String × Tree))
-    (k : List (String × Held) → Row P) (u : Store) (acc : List RowEvent) :
-    List (String × Tree) → (List (String × Held) → Row P) → Store → List RowEvent → Prop where
+    (names : List (String × String)) (fuel : Nat) (args : List Tree)
+    (k : List Held → Row P) (u : Store) (acc : List RowEvent) :
+    List Tree → (List Held → Row P) → Store → List RowEvent → Prop where
   | first : ArgumentCut r prm src act names fuel args k u acc args k u acc
   | next {a rest fin t evs t' more h} :
       ArgumentCut r prm src act names fuel args k u acc (a :: rest) fin t evs →
-      Walks (Q := P) r t (withAtom prm src act names fuel a.2) (.gives t' more h) →
-      ArgumentCut r prm src act names fuel args k u acc rest (ArgumentTail fin a.1 h) t' (evs ++ more)
+      Walks (Q := P) r t (withAtom prm src act names fuel a) (.gives t' more h) →
+      ArgumentCut r prm src act names fuel args k u acc rest (ArgumentTail fin h) t' (evs ++ more)
 
-variable {rest : List (String × Tree)} {fin : List (String × Held) → Row P}
+variable {rest : List Tree} {fin : List Held → Row P}
   {t : Store} {evs : List RowEvent}
 
 theorem ArgumentCut.prefix
     (cut : ArgumentCut r prm src act names fuel args k u acc rest fin t evs)
-    (path : RowPrefix r start initial (withArgs prm src act names fuel args k) u acc) :
-    RowPrefix r start initial (withArgs prm src act names fuel rest fin) t evs := by
+    (path : RowPrefix r start initial (withAtoms prm src act names fuel args k) u acc) :
+    RowPrefix r start initial (withAtoms prm src act names fuel rest fin) t evs := by
   induction cut with
   | first => exact path
   | @next a rest fin t evs t' more h _ walk ih =>
-    obtain ⟨last, actual, pass⟩ := ends_atom (P := P) (r := r) prm src act names fuel a.2 t
+    obtain ⟨last, actual, pass⟩ := ends_atom (P := P) (r := r) prm src act names fuel a t
     obtain rfl := Walks.unique actual walk
     exact prefix_after ih (pass fun x =>
-      withArgs prm src act names fuel rest (ArgumentTail fin a.1 x))
+      withAtoms prm src act names fuel rest (ArgumentTail fin x))
 
 theorem ArgumentCut.remaining
     (cut : ArgumentCut r prm src act names fuel args k u acc rest fin t evs) :
@@ -58,11 +58,11 @@ theorem ArgumentCut.remaining
 /-- Test a direct borrow only at the cut immediately following its
 evaluation. No later continuation has to finish. -/
 def PrefixBorrows (r : StrandReach) (prm : RowParams) (src : Source) (act : ActId)
-    (names : List (String × String)) (fuel : Nat) (args : List (String × Tree))
-    (k : List (String × Held) → Row P) (u : Store) (acc : List RowEvent) : Prop :=
+    (names : List (String × String)) (fuel : Nat) (args : List Tree)
+    (k : List Held → Row P) (u : Store) (acc : List RowEvent) : Prop :=
   ∀ {a rest fin t evs}, ArgumentCut r prm src act names fuel args k u acc (a :: rest) fin t evs →
-    borrowedOutright (atomExpr a.2) ≠ none → ∀ {t' more p keys},
-    Walks (Q := P) r t (withAtom prm src act names fuel a.2) (.gives t' more (.ref p keys)) →
+    borrowedOutright (atomExpr a) ≠ none → ∀ {t' more p keys},
+    Walks (Q := P) r t (withAtom prm src act names fuel a) (.gives t' more (.ref p keys)) →
     t'.placeExists p = true
 
 /-- Transport presence from the actual row to a walk that still holds
@@ -75,8 +75,8 @@ theorem PrefixBorrows.transfer {other : Store}
     (replay : ∀ {a rest fin t evs s},
       ArgumentCut r prm src act names fuel args k u acc (a :: rest) fin t evs →
       same s t → ∀ {s' more h},
-      Walks (Q := P) r s (withAtom prm src act names fuel a.2) (.gives s' more h) →
-      ∃ t', Walks (Q := P) r t (withAtom prm src act names fuel a.2) (.gives t' more h) ∧
+      Walks (Q := P) r s (withAtom prm src act names fuel a) (.gives s' more h) →
+      ∃ t', Walks (Q := P) r t (withAtom prm src act names fuel a) (.gives t' more h) ∧
         same s' t') :
     PrefixBorrows r prm src act names fuel args k other acc := by
   have align {left cont s events}
@@ -103,15 +103,15 @@ theorem prefix_present (present : PrefixBorrows r prm src act names fuel args k 
           t'.placeExists p = true) →
       (∀ t' more h, Walks (Q := P) r s (withAtom prm src act names fuel a) (.gives t' more h) → goal ns t') →
       goal (a :: ns) s) :
-    goal (args.map (·.2)) u := by
+    goal args u := by
   suffices ∀ rest fin t evs, ArgumentCut r prm src act names fuel args k u acc rest fin t evs →
-      goal (rest.map (·.2)) t from this _ _ _ _ .first
+      goal rest t from this _ _ _ _ .first
   intro rest
   induction rest with
   | nil => exact fun _ t _ _ => nil t
   | cons a rest ih =>
     intro fin t evs cut
-    exact cons a.2 _ t (fun borrow _ _ _ _ walk => present cut borrow walk)
+    exact cons a _ t (fun borrow _ _ _ _ walk => present cut borrow walk)
       fun _ _ _ walk => ih _ _ _ (.next cut walk)
 
 end Kernel.FormsProof

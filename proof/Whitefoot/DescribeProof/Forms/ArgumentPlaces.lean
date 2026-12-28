@@ -75,7 +75,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
   {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
   {prm : RowParams} {source : Source} {names : List (String × String)} {fuel : Nat}
-  {args : List (String × Tree)} {k : List (String × Held) → Row SourcePt}
+  {args : List Tree} {k : List Held → Row SourcePt}
   {u : Store} {acc : List RowEvent}
 
 /-- The remaining ownership obligation is indexed by an argument cut
@@ -89,13 +89,13 @@ theorem prefix_borrows_of_routes
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
     (ready : Ready m s f) (found : m.strand? s = some strand)
     (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
-      (withArgs prm source f.act names fuel args k) u acc)
+      (withAtoms prm source f.act names fuel args k) u acc)
     (law : LawfulCells c.tc)
     (rootTy : Store → Root → Option Ty) (operands : List (Arg Ty)) (types : List Ty)
     (routes : ∀ {a rest fin before evs},
       ArgumentCut strand.reach prm source f.act names fuel args k u acc (a :: rest) fin before evs →
-      borrowedOutright (atomExpr a.2) ≠ none → ∀ {after more p keys},
-      Walks (Q := SourcePt) strand.reach before (withAtom prm source f.act names fuel a.2)
+      borrowedOutright (atomExpr a) ≠ none → ∀ {after more p keys},
+      Walks (Q := SourcePt) strand.reach before (withAtom prm source f.act names fuel a)
         (.gives after more (.ref p keys)) →
       ∃ written want gone,
         operands[args.length - (a :: rest).length]? = some (.ref written) ∧

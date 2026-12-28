@@ -18,8 +18,29 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
   {received : start.Formed} {w : Witness R} {permits : HostPermits}
   {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId}
   {f : Frame SourcePt} {strand : Strand SourcePt} {names : List (String × String)}
-  {fuel : Nat} {args : List (String × Tree)} {k : List (String × Held) → Row SourcePt}
+  {fuel : Nat} {args : List Tree} {k : List Held → Row SourcePt}
   {t u : Store} {acc : List RowEvent}
+
+/-- Construct the site from the expression selected by the list row.
+This includes the rewritten call after the owner release. -/
+theorem listed_argument_site {fn : SourceFn} {pi : PosInfo} {es : List Tree}
+    {i : Nat} {second : Bool} {e tree : Tree}
+    (ready : Ready m s f) (found : m.strand? s = some strand)
+    (function : (R.source src).fn? f.point.fn = some fn)
+    (position : posInfo fn f.point.pos = some pi)
+    (stage : listStage? (R.params src) (R.source src) f.point.fn pi.stmt f.point.phase = some (es, i, second))
+    (item : listedExpr pi.scope es i second = some e)
+    (called : ArgumentCall (R.params src) (R.source src) f.point.fn e args)
+    (source : statementRead (R.params src) (R.source src) fn f.point = some (tree, names, fuel))
+    (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
+      (withAtoms (R.params src) (R.source src) f.readAct names fuel args k) m.store [])
+    {why : String} (ran : execRow strand.reach
+      (withAtoms (R.params src) (R.source src) f.readAct names fuel args k) m.store [] = .stuck why)
+    (owner : stuckOwner why = some .operations) :
+    Kernel.ArgumentSite R src m s f strand names fuel args k m.store [] := by
+  refine ⟨ready, found, ⟨fn, tree, function, source, pi, position, ?_⟩, path, why, ran, owner⟩
+  rw [stage]
+  exact ⟨rfl, rfl, e, item, called⟩
 
 /-- Ordinary calls, starts and updates use the same list induction. Only
 a moved target needs replay, and only up to the operation that stopped. -/
@@ -29,14 +50,14 @@ theorem operands_present (h : DescribePremises w permits src env start received)
     (ready : Ready m s f) (found : m.strand? s = some strand)
     (plain : strand.reach.redirect = []) (writes : WritesTake R src env start m prior)
     (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
-      (withArgs (R.params src) (R.source src) f.readAct names fuel args k) u acc)
+      (withAtoms (R.params src) (R.source src) f.readAct names fuel args k) u acc)
     (present : PrefixBorrows strand.reach (R.params src) (R.source src) f.readAct names fuel args k u acc)
     (stores : t = u ∨ ∃ q, DescribeProof.Took q acc ∧ SameOff q t u)
     {why : String} (ran : execRow strand.reach
-      (withArgs (R.params src) (R.source src) f.readAct names fuel args k) u acc = .stuck why)
+      (withAtoms (R.params src) (R.source src) f.readAct names fuel args k) u acc = .stuck why)
     (owner : stuckOwner why = some .operations) :
     OperandsPresent (rowWalking h free reach ready found plain writes False)
-      (R.params src) (R.source src) names fuel (args.map (·.2)) t := by
+      (R.params src) (R.source src) names fuel args t := by
   have atWalk : PrefixBorrows strand.reach (R.params src) (R.source src) f.readAct names fuel args k t acc := by
     rcases stores with rfl | ⟨q, took, off⟩
     · exact present
@@ -62,7 +83,7 @@ theorem site_operands_present (borrows : ArgumentBorrowsPresent)
     (plain : strand.reach.redirect = []) (writes : WritesTake R src env start m prior)
     (stores : t = u ∨ ∃ q, DescribeProof.Took q acc ∧ SameOff q t u) :
     OperandsPresent (rowWalking h free (newest_reached soFar.execution) site.ready site.found plain writes False)
-      (R.params src) (R.source src) names fuel (args.map (·.2)) t := by
+      (R.params src) (R.source src) names fuel args t := by
   obtain ⟨why, ran, owner⟩ := site.stop
   exact operands_present h free (newest_reached soFar.execution) site.ready site.found plain writes site.path
     (borrows R w permits src env start received h free m prior soFar described s f strand names fuel args k u acc site)
