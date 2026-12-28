@@ -23,20 +23,26 @@ open Modules (DeclRef Inst Site FileId ModId DeclView)
 open ReadRecords (Unread Form)
 
 /-- What the readers of this directory take from other parts: the parameters
-of chapters 5 and 6, and how far the walk of the calls is followed. -/
+of chapters 5 and 6, how far the walk of the calls is followed, and the
+function the build selects as the entry of a module program. The build may
+select one the graph does not name [MOD-9]; a source bundle's entry is its
+`main` whatever stands here [PROG-3]. -/
 structure Given where
   modules : Modules.Params
   types : L3Params
   fuel : Nat
+  entry : Option DeclRef := none
 
 /-- The program with the results of chapter 6 in its records. -/
 def typedProgram (g : Given) (src : SourceProgram) : Modules.Program :=
   (ReadRecords.readProgram src).typed g.modules g.types
 
 /-- The function the execution starts at: a bundle's `main`, or the function
-the graph's first entry names [PROG-3, MOD-9]. -/
-def entryOf (p : Modules.Program) : Option DeclRef :=
-  (Modules.namedEntries p).head?.map (Modules.entryFunction p.ownRoot)
+the build selects in a module program [PROG-3, MOD-9]. -/
+def entryOf (g : Given) (p : Modules.Program) : Option DeclRef :=
+  match p.main with
+  | .bundle _ => some (.decl ⟨p.ownRoot, []⟩ "main")
+  | .graph _ => g.entry
 
 /-- The functions of the bound unit that have a body in the source, each with
 its record. -/
@@ -48,12 +54,12 @@ def unitFunctions (p : Modules.Program) : List (DeclRef × FileId × DeclView) :
 
 /-- Where the walk of the calls starts: the entry, and each function of the
 bound unit that takes no argument in `<…>`. -/
-def roots (p : Modules.Program) : List Inst :=
-  Modules.dedup (((entryOf p).toList ++ ((unitFunctions p).filter (!·.2.2.generic)).map (·.1)).map fun r => ⟨r, [], []⟩)
+def roots (g : Given) (p : Modules.Program) : List Inst :=
+  Modules.dedup (((entryOf g p).toList ++ ((unitFunctions p).filter (!·.2.2.generic)).map (·.1)).map fun r => ⟨r, [], []⟩)
 
 /-- The walk of the calls from every root at once, and whether it ended. -/
 def walk (g : Given) (p : Modules.Program) : List (Inst × Option Nat) × Bool :=
-  Modules.closureLoop g.modules p g.fuel (List.range (roots p).length) ((roots p).map (·, none))
+  Modules.closureLoop g.modules p g.fuel (List.range (roots g p).length) ((roots g p).map (·, none))
 
 /-- The instances of a typed program, the entry first. -/
 def instancesOf (g : Given) (p : Modules.Program) : List Inst := (walk g p).1.map (·.1)
@@ -72,15 +78,24 @@ module with such a function would otherwise get no verdict. -/
 def uninstantiated (g : Given) (src : SourceProgram) : List DeclRef :=
   withoutInstance (typedProgram g src) (unitInstances g src)
 
+/-- Where a program says which function starts: its graph, or its bundle's
+first record. -/
+def programSite (p : Modules.Program) : Site :=
+  match p.main with
+  | .bundle fs => { file := fs.head?.getD default }
+  | .graph r => { file := (r, ReadRecords.graphName) }
+
 /-- What the walk leaves unread: each root whose own walk does not end within
-the fuel, or the first where only the walk of them all does not; and each entry
-beside the one the execution starts at, since the source has one `main`. -/
+the fuel, or the first where only the walk of them all does not; and the entry,
+where the build selects none or one that is no ordinary function of the bound
+unit with a body and without generic parameters [MOD-9]. -/
 def unreadWalk (g : Given) (p : Modules.Program) : List Unread :=
   let unfinished := if (walk g p).2 then [] else
-    match (roots p).filter fun i => !Modules.closureEnds g.modules g.fuel p i.fn with
-    | [] => (roots p).take 1
+    match (roots g p).filter fun i => !Modules.closureEnds g.modules g.fuel p i.fn with
+    | [] => (roots g p).take 1
     | rs => rs
+  let selected := (entryOf g p).any fun r => (unitFunctions p).any fun (s, _, d) => s == r && !d.generic
   unfinished.map (fun i => { site := Modules.declSite p i.fn, form := .unfinishedWalk }) ++
-    ((Modules.namedEntries p).drop 1).map fun e => { site := e.site, form := .furtherEntry }
+    if selected then [] else [{ site := programSite p, form := .unselectedEntry }]
 
 end Kernel.ReadProgram

@@ -303,7 +303,7 @@ def partsOf (g : Given) (src : SourceProgram) : Parts :=
 /-- The name of an instance: `main` for the one the execution starts at. A
 program that has no entry starts nothing, and no function of it is `main`. -/
 def Parts.name (b : Parts) (i : Inst) : String :=
-  match entryOf b.typed with
+  match entryOf b.given b.typed with
   | some r => ReadRecords.unitName ⟨r, [], []⟩ i
   | none => ReadRecords.instanceName i
 

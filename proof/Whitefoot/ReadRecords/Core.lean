@@ -34,9 +34,9 @@ inductive Form where
   /-- A function of the bound unit whose calls the walk does not follow to
   their end [FN-6]. -/
   | unfinishedWalk
-  /-- An entry of the graph beside its first: the source the rows run starts
-  at one [PROG-3]. -/
-  | furtherEntry
+  /-- An entry the build does not select, or that no module's body gives as an
+  ordinary function without generic parameters [PROG-3, MOD-9]. -/
+  | unselectedEntry
   /-- A callee that names no function, operation or construction here. -/
   | unresolvedCallee
   /-- A written type that gives no closed type at an instance. -/

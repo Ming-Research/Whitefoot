@@ -138,7 +138,7 @@ theorem loop_nodup : ∀ (fuel : Nat) (qs : List Nat) (vs : List (Inst × Option
 end
 
 /-- Every root is one of the instances. -/
-theorem root_mem {g : Given} {p : Program} {i : Inst} (h : i ∈ roots p) : i ∈ instancesOf g p :=
+theorem root_mem {g : Given} {p : Program} {i : Inst} (h : i ∈ roots g p) : i ∈ instancesOf g p :=
   List.mem_map.2 ⟨(i, none), loop_keeps _ _ _ _ (List.mem_map.2 ⟨i, h, rfl⟩), rfl⟩
 
 /-- Where the walk ends, a call in the body of an instance selects an instance

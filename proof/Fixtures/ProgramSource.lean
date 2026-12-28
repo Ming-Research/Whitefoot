@@ -16,7 +16,9 @@ open Kernel.Modules.Fixtures (fixtureParams l3Fixture)
 open Kernel.Modules.Fixtures.Forms (inputOf mainFile library libraryDirs)
 open Kernel.ReadRecords (instanceName)
 
-def given : Given := { modules := fixtureParams, types := l3Fixture, fuel := 64 }
+/-- The parameters, the function `run` of the root module being the entry a
+module program's build selects. -/
+def given : Given := { modules := fixtureParams, types := l3Fixture, fuel := 64, entry := some (.decl ⟨[], []⟩ "run") }
 
 /-- A bundle of one record. -/
 def bundle (text : String) : SourceProgram := inputOf (.bundle [mainFile]) [[]] [(mainFile, text)]
@@ -142,5 +144,32 @@ def uncalled : SourceProgram := bundle
 -- a callee that names nothing, and a walk that does not end within the fuel
 #guard formsOf (bundle "fn main() -> result: unit pure {\n  let x = absent();\n  return unit;\n}\n") == [.unresolvedCallee]
 #guard ((unreadSource { given with fuel := 1 } constants).map (·.form)).contains .unfinishedWalk
+
+/-! ## The entry the build selects [PROG-3, MOD-9] -/
+
+/-- A graph with two entries, and a third function that none names. -/
+def entries : SourceProgram :=
+  inputOf (.graph []) [[]]
+    [(([], "modules.wfg"), "pkg: [];\n\nentry one = pkg::first;\nentry two = pkg::second;\n"),
+     (([], "module.wfm"), "public fn first() -> result: unit pure doc \"One.\";\n\npublic fn second() -> result: unit pure doc \"Two.\";\n"),
+     (([], "main.wf"),
+      "fn first() -> result: unit pure {\n  return unit;\n}\n\nfn second() -> result: unit pure {\n  let x = 2_u8;\n  return unit;\n}\n\nfn third() -> result: unit pure {\n  let x = 3_u8;\n  return unit;\n}\n\nfn keep<T: copy>(x: T) -> result: T pure {\n  return x;\n}\n")]
+
+def selecting (name : String) : Given := { given with entry := some (.decl ⟨[], []⟩ name) }
+
+def mainText (g : Given) (src : SourceProgram) : Option (List String) :=
+  ((sourceOf g src).decls.find? fun d => d.prod == "fn_decl" && (readFn d).name == "main").map texts
+
+-- each entry gives a source that starts at it, a function the graph does not name included
+#guard ["first", "second", "third"].all fun f => unreadSource (selecting f) entries == []
+#guard mainText (selecting "first") entries == some
+  ["fn", "main", "(", ")", "->", "result", ":", "unit", "pure", "{", "return", "unit", ";", "}"]
+#guard [("second", "2_u8"), ("third", "3_u8")].all fun (f, x) => mainText (selecting f) entries == some
+  ["fn", "main", "(", ")", "->", "result", ":", "unit", "pure", "{", "let", "x", "=", x, ";", "return", "unit", ";", "}"]
+#guard ["first", "second", "third"].all fun f =>
+  (sourceOf (selecting f) entries).fns.length == 3 && (unitInstances (selecting f) entries).length == 3
+-- a generic function, one of no body and none at all start nothing
+#guard [selecting "keep", selecting "absent", { given with entry := none }].all fun g =>
+  ((unreadSource g entries).map (·.form)) == [.unselectedEntry]
 
 end Kernel.ReadProgram.Fixtures
