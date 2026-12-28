@@ -202,9 +202,13 @@ illustrate distinct reasons.
 
 ## The additional wait rule
 
-Keep the scalar assignments. Exclude mandatory unmeasured loops already
-invalid at a hold. Count only returns to the same ordinary header. An
-exit, a recursive transfer by itself and work on another strand do not
+Keep the scalar assignments and signature marks fixed. For each input,
+identify its blocked statements and exclude only the unmeasured loops
+mandatory in that input. An input is hit if any remaining loop has a
+wait-free continuing path. It is newly blocked if it had no blocked
+statement. Then combine the eligible paths of each written loop across
+inputs and count that site once. Count only returns to the same ordinary
+header. An exit, a recursive transfer by itself and work on another strand do not
 count as waits. A completed atomic statement counts even if uncontended.
 A waiting host operation and a context join at its actual WAIT-3 point
 count. Starting a child, a compute overlap join and the word waits on a
@@ -214,8 +218,29 @@ user signature provide no must-wait guarantee.
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Firn, interfaces | 0 | 47 | 11 | 23 | 58 | 1 / 0 |
 | Firn, closed graph | 0 | 47 | 5 | 29 | 52 | 1 / 0 |
-| Programs, either | 0 | 46 | 1 | 51 | 47 | 28 / 27 |
+| Programs, either | 0 | 47 | 1 | 51 | 48 | 31 / 30 |
 | Cases, either | 1 | 62 | 1 | 9 | 63 | 61 / 61 |
+
+[Run 52197801923](https://github.com/Ming-Research/Whitefoot/actions/runs/52197801923)
+replayed all three corpora. Of 101 declarations shared between program
+inputs, only [hash_map_rebuild](../../../lib/std/collections/hash_map/hash-map.wf#L331)
+has an unmeasured loop mandatory in some inputs and optional in others.
+The owner retry is already required to terminate in map_hash_map_values.
+Four other inputs can keep its mark until the wait rule applies.
+For example [hash-map-program](../../../tests/programs/containers/hash-map-program.wf#L101)
+can reach the retry through this insertion outside any atomic statement.
+
+```whitefoot
+let first = hash_map_put::<HashMapScalarKey, u64, 8>(map: &map, key: 7_u64, value: 70_u64, env: &env);
+```
+
+The retry can return to the header without waiting. It adds this input,
+hash-map-model-program and hash-map-scan-witness to the affected set.
+The fourth user, indexed-membership-program, already has other wait
+violations. Of the 31 inputs hit, only busy_ring_receive was already
+blocked. The original corpus-wide exclusion missed one site and three
+inputs. No declaration key spans multiple conformance inputs, and Firn
+is one composition. Their counts are unchanged.
 
 These are control-flow paths. They can include infeasible branches.
 At an unknown waiting user call, allow both kinds of normal return for
@@ -318,10 +343,17 @@ loads this study.
    word followed by a tab, drop that field, sort by the complete remaining
    text in byte order and prepend the table header. The separate repair
    job checks additional expressions without changing the scalar policy.
+4. For the wait table use the [per-input workflow](https://github.com/Ming-Research/Whitefoot/blob/efc4d2d09abff0290367c44a3dedad61fa38111e/.github/workflows/tmp-termination.yml)
+   and its [comparison](https://github.com/Ming-Research/Whitefoot/blob/efc4d2d09abff0290367c44a3dedad61fa38111e/.github/wait-inputs.py).
+   It checks the original assignment, mark and blocked-statement sets
+   and applies the same two-user assertion before and after the change.
+   Read AFTER 0 for interface counts and AFTER 1 for closed counts.
+   The BEFORE diagnostic uses the closed graph only.
 
 | Record | Interpretation |
 | --- | --- |
-| [LEDGER](sites.tsv) | Group, declaration, L plus loop ID or R for recursion, mandatory bit, selected measure or dash, two wait masks, incoming calls and binding slots. b is a zero-based binding ID, p a parameter ordinal, minus is mathematical negation. A call suffix after # is an analysis node. Masks 0, 1, 2, 3 mean no return, wait-free only, waiting only and both. Use masks only for unassigned loops outside the mandatory set. |
+| [LEDGER](sites.tsv) | Group, declaration, L plus loop ID or R for recursion, mandatory bit, selected measure or dash, two wait masks, incoming calls and binding slots. b is a zero-based binding ID, p a parameter ordinal, minus is mathematical negation. A call suffix after # is an analysis node. Masks 0, 1, 2, 3 mean no return, wait-free only, waiting only and both. Use the per-input rows below for the additional wait rule. |
+| [WAITROW](waits.tsv) | One row per input and unassigned loop. Blocked records any existing atomic failure in this input. Mandatory records this loop’s obligation here. Select mandatory 0 and mask 1 or 3, then count distinct sites and inputs. Restrict to blocked 0 for newly blocked inputs. |
 | [TRANSFER](transfers.tsv) | Concrete cyclic calls projected to written caller, node and destination. |
 | [MARK](marks.tsv) | Bare signature edits including @ plus formal ordinal. One means still marked after scalar. |
 | [BLOCKED](blocks.tsv) | Remaining scalar failures by enclosing declaration and zero-based atomic ordinal. |
