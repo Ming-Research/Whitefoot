@@ -8,7 +8,7 @@ import Whitefoot.StateJudgments
 
 For each list `stateRejections` joins, a program whose one missing fact
 refuses exactly that obligation, and the same program with the fact, which
-nothing refuses. A program's lists are compared all eight at once, so a
+nothing refuses. A program's lists are compared all nine at once, so a
 refusal that another judgment gives fails the check too. The derivation is
 the one derivation (`ObligationProblem.derives`).
 
@@ -29,6 +29,7 @@ joins them. -/
 structure Refusals where
   row : Nat := 0
   subscript : Nat := 0
+  payload : Nat := 0
   range : Nat := 0
   exit : Nat := 0
   invariant : Nat := 0
@@ -62,6 +63,7 @@ def refusalsOf {σ : StateSetting} (sp : SourceStateParams σ) (src : Source) (c
     (derives : State σ → Obligation → Bool) : Refusals :=
   { row := (rowRejections sp c derives).length
     subscript := (subscriptRejections c derives).length
+    payload := (payloadRejections c derives).length
     range := (rangeRejections c derives).length
     exit := (exitRejections sp src c derives).length
     invariant := (invariantRejections c derives).length
@@ -275,6 +277,50 @@ def stopsAtDivision (j : Judged) : Bool :=
 
 #eval FirstCaseCorners.expectNone "a guard's division" <|
   FirstCaseCorners.problem (guards.map stopsAtDivision == [true, false]) "the runs stop otherwise"
+
+/-! ## Payload steps
+
+A payload step newly written needs the variant [REF-1]. -/
+
+/-- A program of a function with a parameter `p` or more, over an enum. -/
+def ofChoice (sig : String) (body : List String) : String := fnProgram sig [] body (decls := choiceDecl)
+
+/-- `match` on `e`, the arm `Taken` running `taken`, the other returning. -/
+def whereTaken (e : String) (taken : List String) (binders : String := "..") : List String :=
+  [s!"match {e} \{", "  Missing() => {", "    return 0_u64;", "  }", s!"  Taken({binders}) => \{"] ++ taken.map ("    " ++ ·) ++ ["  }", "}"]
+
+def byValue := "of(c: Choice) -> r: u64 pure"
+def byRef := "of(p: &Choice) -> r: u64 reads(p)"
+def written := "of(p: &Choice) -> r: u64 reads(p), writes(p)"
+
+def payloads : List Judged := [
+  { what := "a payload read with no variant known", text := ofChoice byValue ["return c.Taken.amount;"], refused := { payload := 1 } },
+  { what := "a payload read in the arm", text := ofChoice byValue (whereTaken "c" ["return c.Taken.amount;"] ++ []) },
+  { what := "a payload read in the other arm",
+    text := ofChoice byValue ["match c {", "  Missing() => {", "    return c.Taken.amount;", "  }", "  Taken(..) => {", "    return 0_u64;", "  }", "}"],
+    refused := { payload := 1 } },
+  { what := "a payload read after the match", text := ofChoice byValue (whereTaken "c" [] ++ ["return c.Taken.amount;"]) },
+  { what := "a payload of a referent with no variant known", text := ofChoice byRef ["return p^.Taken.amount;"], refused := { payload := 1 } },
+  { what := "a payload of a referent in the arm", text := ofChoice byRef (whereTaken "p^" ["return p^.Taken.amount;"]) },
+  { what := "a payload borrowed in the arm", text := ofChoice byRef (whereTaken "p^" ["let x = &p^.Taken.amount;", "return x^;"]) },
+  { what := "an arm's reference read in the arm", text := ofChoice byRef (whereTaken "p^" ["return a^;"] "amount: a, ..") },
+  { what := "a payload written, then another read",
+    text := ofChoice written (whereTaken "p^" ["set p^.Taken.amount = 1_u64;", "return p^.Taken.spare;"]) },
+  { what := "a payload read after its enum is written",
+    text := ofChoice written (whereTaken "p^" ["set p^ = Missing();", "return p^.Taken.spare;"]), refused := { payload := 1 } },
+  { what := "a payload read in a loop in the arm",
+    text := ofChoice byRef (whereTaken "p^" ["let k = 0_u64;", "for (i in 0_u64..2_u64) {", "  set k = p^.Taken.amount;", "}", "return k;"]) },
+  { what := "a payload written in a loop in the arm",
+    text := ofChoice written (whereTaken "p^" ["for (i in 0_u64..2_u64) {", "  set p^.Taken.amount = i;", "}", "return 0_u64;"]) },
+  { what := "a payload of an element", text := ofChoice "of(v: &Array<Choice, 2>, i: u64) -> r: u64 reads(v)"
+      (["if i >= 2_u64 {", "  return 0_u64;", "}"] ++ whereTaken "v^[i]" ["return v^[i].Taken.amount;"]) },
+  { what := "a payload through a reference bound again", text := ofChoice "of(p: &Choice, q: &Choice) -> r: u64 reads(p), reads(q)"
+      (["let x = p;", "set x = q;"] ++ whereTaken "x^" ["return x^.Taken.amount;"]) },
+  { what := "a payload through a reference to either of two",
+    text := ofChoice "of(p: &Choice, q: &Choice, k: u64) -> r: u64 reads(p), reads(q)"
+      (["let x = p;", "if k >= 1_u64 {", "  set x = q;", "}"] ++ whereTaken "x^" ["return x^.Taken.amount;"]) }]
+
+#eval FirstCaseCorners.expectNone "what a payload step asks" (payloads.flatMap (·.problems))
 
 #eval FirstCaseCorners.expectNone "what a state refuses" ((functions ++ objects ++ guards).flatMap (·.problems))
 

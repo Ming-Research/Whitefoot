@@ -5,7 +5,7 @@ import Whitefoot.StateAcceptance
 
 The judgments of acceptance that read part L8's states, beside a call's
 (`callRejections`): the Domain of each operation row an act applies [OP-17],
-the bound of each subscript [OP-4], the endpoints of each run of elements
+the bound of each subscript [OP-4], the variant of each payload step [REF-1], the endpoints of each run of elements
 [REF-4], what each end of an activation owes [REL-6], each invariant
 statement, each type invariant [INV-2], the definedness of the reads of
 each function's requirements [REL-4] and the formation of each invariant's
@@ -239,6 +239,51 @@ def subscriptRejections (c : SrcCode σ) (derives : State σ → Obligation → 
         refusedAt p (a.place?.toList.flatMap (judgeSubscripts derives st (acts.take n)))
     | none => refusedAt p
         ((acts.filter fun a => a.place?.any fun q => !q.path.subscripts.isEmpty).map fun _ => .noState)
+
+/-- Whether a step names a variant's payload. -/
+def SStep.ofPayload : SStep → Bool
+  | .payload .. => true
+  | _ => false
+
+/-- Whether an act can give the state what a payload step of a place needs: an arm
+gives the fact of its variant [STATE-2], and a scrutinee no place holds gets the root
+the place is in. -/
+def Act.opensPayload (base : PathBase) : Act σ → Bool
+  | .arm .. => true
+  | .declare _ root .. => match base with
+    | .root r => root == r
+    | .through _ => false
+  | _ => false
+
+/-- The acts up to the last that gives a place its first `n` steps, or gives a
+payload step after them its enum or its variant. -/
+def ActPath.settled (p : ActPath) (n : Nat) (acts : List (Act σ)) : List (Act σ) :=
+  (acts.reverse.dropWhile fun a => !((p.namesTo n).any a.gives || a.opensPayload p.base)).reverse
+
+-- spec REF-1 9f62f0068c7b9130
+/-- REF-1 at each payload step of a place an act uses after the acts `done` of its
+edge, `st` being the state before them: the state holds that the enum, the place
+before the step, holds the variant. It is judged where that place has been evaluated.
+A place through a reference an arm bound has no such step: the payload the reference
+names was selected before, and the reference is judged by its validity [REF-2]. -/
+def judgePayloads (derives : State σ → Obligation → Bool) (st : State σ) (done : List (Act σ)) (p : ActPath) :
+    List SiteFault :=
+  p.path.zipIdx.flatMap fun (s, k) =>
+    match s with
+    | .payload v _ =>
+      match (st.applyAll (p.settled k done)).bindPlace { p with path := p.path.take k } with
+      | some (view, enum, _) => askRel derives view (.isV enum false v)
+      | none => [.unread s!"the enum a payload of {v} is selected in"]
+    | _ => []
+
+/-- The payload steps of a symbolic code's places whose variant is not derived. -/
+def payloadRejections (c : SrcCode σ) (derives : State σ → Obligation → Bool) : List SiteRejection :=
+  (c.transfers derives).flatMap fun (p, st, acts) =>
+    match st with
+    | some st => acts.zipIdx.flatMap fun (a, n) =>
+        refusedAt p (a.place?.toList.flatMap (judgePayloads derives st (acts.take n)))
+    | none => refusedAt p
+        ((acts.filter fun a => a.place?.any fun q => q.path.any SStep.ofPayload).map fun _ => .noState)
 
 /-- REF-4 at the formation of a run of elements: the lower endpoint is at
 most the upper one, asked before the base is read, as a row tests it, and the
@@ -493,7 +538,8 @@ That a header's invariants are formed is judged here, by
 `formationRejections`. -/
 def stateRejections (sp : SourceStateParams σ) (src : Source) (c : SrcCode σ)
     (derives : State σ → Obligation → Bool) : List SiteRejection :=
-  rowRejections sp c derives ++ subscriptRejections c derives ++ rangeRejections c derives ++
+  rowRejections sp c derives ++ subscriptRejections c derives ++ payloadRejections c derives ++
+    rangeRejections c derives ++
     exitRejections sp src c derives ++ invariantRejections c derives ++ typeInvariantRejections c derives ++
     entryRejections c derives ++ formationRejections src c derives
 

@@ -553,6 +553,10 @@ def edgesTogether {σ : StateSetting} (sym : SrcCode σ) : List String :=
     else some (s!"{d.fn}: {xs.length} edges of the symbolic code go from {s.pos}, phase {s.phase}, " ++
       s!"to {d.pos}, phase {d.phase}")
 
+/-- Whether an act uses a place with a payload step. -/
+def payloadUsed {σ : StateSetting} (a : Act σ) : Bool :=
+  a.place?.any fun p => p.path.any SStep.ofPayload
+
 /-- A case from the symbolic code of its source: each point's state by the
 model's rules under `derives`, numbered, and each edge with the point it
 arrives at. -/
@@ -577,7 +581,14 @@ def Case.ofSym {σ : StateSetting} (code : SourceCode) (sym : SrcCode σ)
   { code, fns, rels, count, referent, past, keepsTrace, history := past #[], targets, hops, entryReads,
     premises := fun _ =>
       let (ps, points) := sym.premiseProblems derives fun q => states[q]?
-      (edgesTogether sym ++ ps ++ Fixture.summaryGaps sym (fun q => states[q]?) ++
+      let payloads := if sym.table.any (fun (_, i) => match i with
+          | .entry _ => false
+          | .step _ acts | .header _ acts _ | .invariant _ acts _ _ => acts.any payloadUsed
+          | .join _ _ inputs => inputs.any fun x => x.2.any payloadUsed
+          | .continuation _ before _ after => before.any payloadUsed || after.any payloadUsed)
+        then (payloadRejections sym derives).map fun r => s!"{r.point.fn} at {r.point.pos}, phase {r.point.phase}: a payload step's variant is not derived"
+        else []
+      (edgesTogether sym ++ payloads ++ ps ++ Fixture.summaryGaps sym (fun q => states[q]?) ++
         (if ps.isEmpty then [] else Fixture.listGaps sym (fun q => states[q]?)), points)
     formedHeaders :=
       let each := sym.table.filterMap fun (q, i) => match i with

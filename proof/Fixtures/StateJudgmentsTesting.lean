@@ -30,7 +30,7 @@ structure Asked where
   routed : List (String × Ensures) := []
 
 def namesOf (r : Refusals) : List String :=
-  [("row", r.row), ("subscript", r.subscript), ("range", r.range), ("exit", r.exit), ("invariant", r.invariant),
+  [("row", r.row), ("subscript", r.subscript), ("payload", r.payload), ("range", r.range), ("exit", r.exit), ("invariant", r.invariant),
     ("type invariant", r.typeInvariant), ("entry", r.entry), ("formation", r.formation)].filterMap fun (n, k) => if k == 0 then none else some n
 
 /-- The fixture's reading, with what it leaves out: the reference parameters
