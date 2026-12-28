@@ -41,6 +41,7 @@ theorem entries_word {T : Type} {tc : TypeCells T} {t el : T} {s : Store} {m : P
       some (.keyed (.nil (.map true))) := rfl
   refine ⟨?_, ?_, ?_⟩
   · simp [EntriesWord.ofView, decl, Sel.entries, Sel.capture, Place.keyedBase, bound]
+    rfl
   · simp [EntriesWord.inMap, table, number, EntriesWord.value]
   · change ownedAt s ⟨m.root, m.path ++ [Layout.lengths, ks.keys.length]⟩ = _
     rw [ownedAt_suffix, stored]
@@ -900,9 +901,9 @@ theorem targetAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {S : 
           simp [hpar]
       simp [targetAt, hp, hver, hv, hbase, ← hproj, hpar, hcap, Capture.isSaved, hn, Option.any_eq_true] at h
       obtain ⟨_, word, found, _⟩ := h
-      simp [hn, hpresent, found]
+      simp [hpresent, found]
     | false =>
-      simp only [hn, Bool.false_eq_true, ↓reduceIte]
+      simp only [Bool.false_eq_true, ↓reduceIte]
       rcases hs with ⟨h1, _⟩ | ⟨_, _, parent, hpar, ⟨q0, hk, hcov⟩, hv⟩ | ⟨hn', _⟩ | ⟨_, _, _, _, h1, _⟩
       · rw [hcap] at h1
         cases h1
