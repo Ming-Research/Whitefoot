@@ -308,7 +308,7 @@ theorem writable_ordinary {t : RefTarget} (h : t.writable = true) : t.entriesLen
   unfold RefTarget.writable at h
   simpa only [Bool.not_eq_true'] using (Bool.and_eq_true_iff.1 h).1
 
-/-- What `State.edgeAct` asks of a part `path` of the reference `ref`: no target of the
+/-- What `State.partOrdinary` asks of a part `path` of the reference `ref`: no target of the
 reference may name a length of selected entries, and the part is none. -/
 def PartOrdinary (S : State σ) (ref : String) (path : SPath) : Prop :=
   ∀ t ∈ S.targetsOf S.nodes.length ref, t.writable = true ∧
@@ -398,7 +398,7 @@ theorem readPlace_through {st : State σ} {v : SValuation} {s : Store} {ref : St
     | _ => exact ⟨rfl, rfl⟩
   rw [whole.1, whole.2, List.nil_append] at number
   rw [run, Bool.true_and] at part
-  have none_ := number_none (σ := σ) (src := st.rangeSource t.root (st.canon ref)) (base := v.place t.root)
+  have none_ := fun rootTy version => number_none (σ := σ) (rootTy := rootTy) (version := version) (src := st.rangeSource t.root (st.canon ref)) (base := v.place t.root)
     (parent := (st.rangeSource t.root (st.canon ref)).projection.bind (contentIn (evalAll σ v st)))
     (capture := contentIn (evalAll σ v st) (st.rangeSource t.root (st.canon ref)).ref)
     (ty := st.tyOf (st.rangeSource t.root (st.canon ref)).ref) (rootTy := st.tyOf ver)
@@ -409,7 +409,7 @@ theorem readPlace_through {st : State σ} {v : SValuation} {s : Store} {ref : St
       rw [canon]
       exact part)
     (Bool.eq_false_iff.2 fun empty => starts run (canonical_nil (List.isEmpty_iff.1 empty)))
-  exact nomatch number.symm.trans none_
+  exact nomatch number.symm.trans (none_ _ _)
 
 /-- The place a write through a reference is at is one steps of types lead to. -/
 theorem through_led (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = true) {v : SValuation} {a : ArrivalAt σ}

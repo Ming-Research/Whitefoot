@@ -199,6 +199,7 @@ edge origin. Only the prefix before the write has to have run. -/
 theorem ordinary_paths_on_edge {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (env : Env) (start : EntryStart)
     (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+    (plain : R.NoLengthReferences src)
     (trace : ReadsTrace (R.setting src) (R.history src))
     (point : ∀ s (f : Frame SourcePt) inputs,
       R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs →
@@ -216,13 +217,13 @@ theorem ordinary_paths_on_edge {R : Reader} {src : SourceProgram} {m : Machine S
     ∀ x ∈ h.typedPlaces ty, ∃ u ∈ rootPlaces S a t.root, LedFrom (R.setting src) a.store u.1 u.2 x.1 x.2 := by
   obtain ⟨T, b, pre, post, inputs, listed, rfl, origin, taken⟩ := edge
   rw [List.append_assoc] at listed
-  obtain ⟨wf, _, _, _, _, _, initial⟩ := edge_origin env start know accepts trace point listed origin
-  obtain ⟨made, kept, _⟩ := transfer_kept know accepts listed
+  obtain ⟨wf, _, _, _, _, _, initial⟩ := edge_origin env start know accepts plain trace point listed origin
+  obtain ⟨made, kept, _⟩ := transfer_kept know accepts plain listed
   obtain ⟨ok, tail⟩ := actsKept_append (xs := pre) kept
   have formed : (Act.through ref path what ver).formedIn (T.applyAll pre) = true := tail.1
   have noLength := through_ordinary formed one
   simp only [Act.formedIn, Bool.and_eq_true] at formed
-  obtain ⟨A, al⟩ := transfer_alive know accepts (pre := pre) (post := [.through ref path what ver] ++ post)
+  obtain ⟨A, al⟩ := transfer_alive know accepts plain (pre := pre) (post := [.through ref path what ver] ++ post)
     listed wf taken (fun u hu cv => (initial u hu cv).2.1) given cover
   exact ordinary_write_paths know.laws (kept_wf know.laws wf ok) cover al valid resolves formed.2 one
     content typed ordinary noLength

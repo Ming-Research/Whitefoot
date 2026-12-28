@@ -299,6 +299,7 @@ def ArgumentSource (S : State σ) (pre : List (Act σ)) (a : ArrivalAt σ)
 /-- Recover the argument places in the very set used to interpret the
 caller's bindings. The set is chosen before the argument and its row. -/
 theorem call_arguments (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+    (plain : R.NoLengthReferences src)
     {p q : SPt} {pre post : List (Act (R.setting src))} {S : State (R.setting src)}
     {info : CallInfo (R.setting src)} {a b c : ArrivalAt (R.setting src)} {inputs args : SValuation → Prop}
     (into : SymCode.into (R.symbolic src) q = .continuation p pre info post) (state : R.stateAt src p = some S)
@@ -320,7 +321,7 @@ theorem call_arguments (know : FormalsApart.RunsKnown R src) (accepts : R.Accept
           ∀ d ∈ qs, ∀ x ∈ h.typedPlaces ty, A x.1 x.2 := by
   have listed := (call_transfer know accepts into state).1
   have wf := know.states p S state
-  obtain ⟨A, al, tracked⟩ := transfer_tracked know accepts (p := p) (pre := pre) (post := [])
+  obtain ⟨A, al, tracked⟩ := transfer_tracked know accepts plain (p := p) (pre := pre) (post := [])
     (by rw [List.append_nil]; exact listed) wf taken here holds cover
   refine ⟨A, al, ?_⟩
   intro ref row h t ty mem source content typed refers known
@@ -330,7 +331,7 @@ theorem call_arguments (know : FormalsApart.RunsKnown R src) (accepts : R.Accept
   · exact .inr (.inl made)
   refine .inr (.inr ⟨h, ?_, content⟩)
   subst pre
-  obtain ⟨_, ok, _⟩ := transfer_kept know accepts listed
+  obtain ⟨_, ok, _⟩ := transfer_kept know accepts plain listed
   exact saved_argument know.laws (before := before) (since := since) (act := act) wf ok gives old new operands
     (fun r ver x hx place => spare r ver x hx (by rw [← cover.2.1]; exact place))
 
@@ -432,7 +433,8 @@ theorem return_points {w : Witness R} {permits : HostPermits} {received : start.
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (ex : Execution (R.started src start received) env (m :: prior))
-    (ways : KeepsWays R src env start m prior) (types : P → TypesStep R src)
+    (ways : KeepsWays R src env start m prior)
+    (plain : R.NoLengthReferences src) (types : P → TypesStep R src)
     (validity : ReturningValidity R src (m :: prior))
     : ReturnPoints R src (m :: prior) P := by
   have know := FormalsApart.runsKnown covered formed h
@@ -458,10 +460,10 @@ theorem return_points {w : Witness R} {permits : HostPermits} {received : start.
     have more := readMeasures_more laws (wellFormed_iff.1 well)
     have before := FormsProof.covers_down laws well cw
     refine AtPoint.quiet well more.wf.wellFormed more.quiet (fun _ _ => rfl) before cw
-      (transfer_points know accepts types (continuation_listed into at_) called rest ?_ w hw before)
+      (transfer_points know accepts plain types (continuation_listed into at_) called rest ?_ w hw before)
     intro u hu cu
     obtain ⟨v, hv, cv, keeps⟩ := hu.1
-    have startAt := transfer_points know accepts types (call_transfer know accepts into at_).1 wf taken
+    have startAt := transfer_points know accepts plain types (call_transfer know accepts into at_).1 wf taken
       (ih S at_) v hv cv
     obtain ⟨A, al, kept⟩ := survives_call ways trace actual ended into at_ hv cv startAt
     obtain ⟨callBack, given⟩ := returned v hv cv

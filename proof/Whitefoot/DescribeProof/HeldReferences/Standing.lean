@@ -32,6 +32,7 @@ theorem run_points {w : Witness R} {permits : HostPermits}
     (noTail : EntryRecords.NoTransfer R src start received prior)
     (ex : Execution (R.started src start received) env (m :: prior))
     (know : FormalsApart.RunsKnown R src) (ways : KeepsWays R src env start m prior)
+    (plain : R.NoLengthReferences src)
     (types : P → TypesStep R src)
     (returns : ReturnPoints R src (m :: prior) P) (s : StrandId) (act : ActId) :
     RunKeeps R src s act (m :: prior) (fun _ => AtActivation act P) := by
@@ -44,7 +45,7 @@ theorem run_points {w : Witness R} {permits : HostPermits}
     have outside := (ih T at_ u hu cu).1
     have same := (step_entry step ⟨v, hv⟩).2
     exact ⟨by rw [same]; exact outside,
-      step_points know h.accepts types step (FormalsApart.traced_apart know trace outside)
+      step_points know h.accepts plain types step (FormalsApart.traced_apart know trace outside)
         (fun st hs x hx cx => (ih st hs x hx cx).2) S state v hv cv⟩
   · intro p q a b a1 a2 before args after trace back ended ih S state v hv cv
     obtain ⟨T, u, at_, hu, cu⟩ := know.covered p a before (traced_run trace)
@@ -63,12 +64,13 @@ theorem standing_points {w : Witness R} {permits : HostPermits}
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (know : FormalsApart.RunsKnown R src) (ways : KeepsWays R src env start m prior)
+    (plain : R.NoLengthReferences src)
     (types : P → TypesStep R src)
     (returns : ReturnPoints R src (m :: prior) P)
     {s : StrandId} {act : ActId} {p : SPt} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
     (standing : R.Standing src m prior s act p a inputs) : HoldsInState R src (AtPoint P) p a inputs := by
   have keeps := run_points h free (EntryRows.noTransfer_before h covered free so) so.execution
-    know ways types returns s act
+    know ways plain types returns s act
   exact fun S state v hv cv => (standing_keeps_state keeps standing S state v hv cv).2
 
 /-- Selection uses the run without asking for the type of any written
@@ -78,11 +80,12 @@ theorem edge_selection {w : Witness R} {permits : HostPermits}
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (know : FormalsApart.RunsKnown R src) (ways : KeepsWays R src env start m prior)
+    (plain : R.NoLengthReferences src)
     (returns : ReturnPoints R src (m :: prior) False) :
     SelectsReferencesOnEdge R src env start m prior := by
-  apply selects_on_edge so.execution know h.accepts h.validity
+  apply selects_on_edge so.execution know h.accepts plain h.validity
   intro s f inputs standing S state v hv cv
-  exact (standing_points h covered free so know ways (fun no => False.elim no)
+  exact (standing_points h covered free so know ways plain (fun no => False.elim no)
     returns standing S state v hv cv).1
 
 end Kernel.DescribeProof.HeldReferences

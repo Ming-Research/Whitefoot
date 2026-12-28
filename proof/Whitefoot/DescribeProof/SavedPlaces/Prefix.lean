@@ -60,7 +60,8 @@ the captures are carried with the names. A write uses them, and they do
 not follow from the coverage inside an edge. -/
 theorem named_edge_prefix {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     {s : StrandId} {f : Frame SourcePt}
-    (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src) (types : TypesStep R src)
+    (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+    (plain : R.NoLengthReferences src) (types : TypesStep R src)
     (trace : ReadsTrace (R.setting src) (R.history src))
     (point : ∀ inputs, R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs →
       HoldsInState R src SavedAt
@@ -90,7 +91,7 @@ theorem named_edge_prefix {m : Machine SourcePt} {prior : List (Machine SourcePt
       refine ⟨quiet.2.wellFormed, ?_⟩
       intro u hu cov
       rw [← List.append_nil before] at edge
-      have beforeNames := named_with_prefix (pre := before) (post := []) know accepts types edge wf
+      have beforeNames := named_with_prefix (pre := before) (post := []) know accepts plain types edge wf
         (fun xs op ys eq => step S xs op ys (by rw [List.append_nil, eq] at edge; exact edge))
         first (point _ stands S state)
       obtain ⟨v, hv, cv, keeps⟩ := hu.1
@@ -115,7 +116,7 @@ theorem named_edge_prefix {m : Machine SourcePt} {prior : List (Machine SourcePt
           cases known
       exact old root x mem known ref p pos (valid_before_in_place trace same place root x p
         (quiet.1.roots ▸ mem) ownRoot pos still)
-  refine named_with_prefix know accepts types listed init.1 ?_ taken init.2 w given cover
+  refine named_with_prefix know accepts plain types listed init.1 ?_ taken init.2 w given cover
   intro xs op ys eq
   rw [eq, List.append_assoc] at listed
   exact step T xs op (ys ++ post) listed

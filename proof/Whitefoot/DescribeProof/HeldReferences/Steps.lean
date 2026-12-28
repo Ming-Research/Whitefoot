@@ -14,6 +14,7 @@ open StateProof StateProof.Growing StateProof.Extend
 variable {R : Reader} {src : SourceProgram}
 
 theorem step_points {P : Prop} (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+    (plain : R.NoLengthReferences src)
     (types : P → TypesStep R src)
     {p q : SPt} {a b : ArrivalAt (R.setting src)} {prior after : SValuation → Prop}
     (step : SymStep (R.symbolic src) (R.derives src) p a prior q b after)
@@ -37,7 +38,7 @@ theorem step_points {P : Prop} (know : FormalsApart.RunsKnown R src) (accepts : 
     have more := readMeasures_more laws (wellFormed_iff.1 grown)
     have before := FormsProof.covers_down laws grown covers
     exact AtPoint.quiet grown more.wf.wellFormed more.quiet (fun _ _ => rfl) before covers
-      (incoming_points know accepts types (q := q) (.step into) at_ taken start w from_ before)
+      (incoming_points know accepts plain types (q := q) (.step into) at_ taken start w from_ before)
   | join _ j fork inputs i _ acts st _ a' _ out into input at_ taken =>
     rw [into] at made formedIn
     simp only [transferRule] at made
@@ -66,7 +67,7 @@ theorem step_points {P : Prop} (know : FormalsApart.RunsKnown R src) (accepts : 
       rw [at_, Option.map_some, Option.some.injEq] at eq
       subst eq
       obtain ⟨u, hu, prev, rfl⟩ := from_
-      have old := incoming_points know accepts types (q := q) (.join j fork inputs i into input) at_ taken start u hu prev
+      have old := incoming_points know accepts plain types (q := q) (.join j fork inputs i into input) at_ taken start u hu prev
       have roots : ∀ r ver, (r, ver) ∈ (st.applyAll acts).roots →
           ∀ t ∈ liveInputs (R.setting src) sts, (t.2.rootVer r).isSome = true := by
         intro r ver mem t live
@@ -89,7 +90,7 @@ theorem step_points {P : Prop} (know : FormalsApart.RunsKnown R src) (accepts : 
     have sep := (FormalsApart.acts_apart laws taken (wf _ _ at_) ok some_).2 (apart st at_)
     have grown := (Identities.acts_ok laws acts st (wf _ _ at_) ok).2
     exact entering_header laws (R.derives src) grown formedH own (List.all_eq_true.1 describes _ List.mem_cons_self)
-      stay sep (incoming_points know accepts types (q := q) (.headerEnter info into) at_ taken start) from_ covers
+      stay sep (incoming_points know accepts plain types (q := q) (.headerEnter info into) at_ taken start) from_ covers
   | headerNext _ _ e acts eacts info st est _ _ _ out into next entering at_ taken =>
     rw [into] at made formedIn
     simp only [transferRule, entering, Option.map_some, Option.some.injEq] at made
@@ -106,7 +107,7 @@ theorem step_points {P : Prop} (know : FormalsApart.RunsKnown R src) (accepts : 
     have grown := (Identities.acts_ok laws acts st (wf _ _ at_) good).2
     exact returning_header laws (R.derives src) origin grown formedH own mem (List.all_eq_true.1 kept _ mem)
       (List.all_eq_true.1 describes _ (List.mem_cons_of_mem _ mem)) stay
-      sep (incoming_points know accepts types (q := q) (.headerNext e eacts info into next) at_ taken start) from_ covers
+      sep (incoming_points know accepts plain types (q := q) (.headerNext e eacts info into next) at_ taken start) from_ covers
   | invariant _ _ acts inv site st _ _ _ out into at_ taken =>
     rw [into] at made formedIn
     simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
@@ -117,6 +118,6 @@ theorem step_points {P : Prop} (know : FormalsApart.RunsKnown R src) (accepts : 
     obtain ⟨quiet, well⟩ := FormsProof.invariant_quiet laws (R.derives src) _ inv site grown
     have more := readMeasures_more laws (wellFormed_iff.1 well)
     exact AtPoint.quiet grown more.wf.wellFormed (quiet.trans more.quiet) kept prev covers
-      (incoming_points know accepts types (q := q) (.invariant inv site into) at_ taken start u hu prev)
+      (incoming_points know accepts plain types (q := q) (.invariant inv site into) at_ taken start u hu prev)
 
 end Kernel.DescribeProof.HeldReferences
