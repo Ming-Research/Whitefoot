@@ -1607,6 +1607,7 @@ import Whitefoot.DescribeProof.PointEdges
 import Whitefoot.DescribeProof.EntryCalls
 import Whitefoot.DescribeProof.CallLanding
 import Whitefoot.DescribeProof.BodyEdges
+import Whitefoot.DescribeProof.BlockBindings
 import Whitefoot.DescribeProof.CallPoints
 import Whitefoot.DescribeProof.EntryRows
 import Whitefoot.DescribeProof.EntryFrame
