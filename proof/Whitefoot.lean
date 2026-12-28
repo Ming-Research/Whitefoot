@@ -1639,6 +1639,7 @@ import Whitefoot.DescribeProof.Forms.EdgeRoots
 import Whitefoot.DescribeProof.Forms.Closing
 import Whitefoot.DescribeProof.Forms.Hidden
 import Whitefoot.DescribeProof.Forms.RootNames
+import Whitefoot.DescribeProof.Forms.ListSlots
 import Whitefoot.DescribeProof.Forms.PlainTrees
 import Whitefoot.DescribeProof.Forms.Landing
 import Whitefoot.DescribeProof.Forms.PlainRows
