@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.RowHeldFit
 import Whitefoot.DescribeProof.WaysKept.CallerContents
 
 /-!
@@ -47,13 +48,17 @@ theorem path_typed (laws : StateLaws σ)
 argument itself can have changed throughout the call. -/
 theorem below_argument (laws : StateLaws σ)
     {s last : Store} {held : Held} (heads : HeadsKept s last held)
-    {p q : Place} {ty el : σ.Ty} {a c : Owned} (mem : q ∈ heldPlaces held)
+    {p q z : Place} {ty el : σ.Ty} {a c : Owned} (mem : z ∈ heldPlaces held)
+    (over : q.covers z = true)
     (led : LedFrom σ s p ty q el) (value : ownedAt last p = some a) (typed : σ.typed a ty = true)
     (found : ownedAt last q = some c) : σ.typed c el = true := by
   obtain ⟨path, rfl, way⟩ := led
   have same : TypeLeads σ (tagsAt last p) ty path el := by
-    refine leads_congr way fun d pre ne => heads.tags _ mem (p.below d)
-      (ov_covers_iff.mpr ⟨rfl, (List.prefix_append_right_inj p.path).mpr pre⟩) fun eq => ne ?_
+    refine leads_congr way fun d pre ne => ?_
+    have above : (p.below d).covers (p.below path) = true :=
+      ov_covers_iff.mpr ⟨rfl, (List.prefix_append_right_inj p.path).mpr pre⟩
+    refine heads.tags _ mem (p.below d) (ov_covers_trans above over) fun same => ne ?_
+    have eq := covers_antisymm above (by rw [same]; exact over)
     have paths : p.path ++ d = p.path ++ path := congrArg Place.path eq
     exact List.append_cancel_left paths
   unfold Place.below at found
@@ -65,14 +70,43 @@ open DescribeProof DescribeProof.Formed StateProof.Extend
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env} {start : EntryStart}
   {received : start.Formed}
 
+/-- A reference can also stop at a read-only descriptor word. In
+that case follow the typed steps to its owner, then use the physical
+word path. This includes the counts stored under a map's lengths. -/
+def ArgumentPath (R : Reader) (src : SourceProgram) (s : Store)
+    (p : Place) (tp : (R.setting src).Ty) (q : Place) (el : (R.setting src).Ty) : Prop :=
+  LedFrom (R.setting src) s p tp q el ∨
+    ∃ base bt u ws, LedFrom (R.setting src) s p tp base bt ∧ R.ownType src bt = some u ∧
+      wordPath (R.cells src) u ws = true ∧ q = base.below ws ∧ R.ownType src el = some (R.cells src).word
+
+theorem ArgumentPath.typed (h : DescribePremises w permits src env start received)
+    (law : LawfulCells (R.cells src)) {s last : Store} {held : Held} (heads : HeadsKept s last held)
+    {p q : Place} {tp el : (R.setting src).Ty} {a c : Owned} (mem : q ∈ heldPlaces held)
+    (path : ArgumentPath R src s p tp q el) (value : ownedAt last p = some a)
+    (typed : (R.setting src).typed a tp = true) (found : ownedAt last q = some c) :
+    (R.setting src).typed c el = true := by
+  rcases path with led | ⟨base, bt, u, ws, led, own, word, rfl, result⟩
+  · exact below_argument h.laws heads mem (ov_covers_refl _) led value typed found
+  · obtain ⟨b, get⟩ := EntriesTyped.get_owned_of_below (wordPath_ne word) (StateProof.ownedAt_get found)
+    have here : ownedAt last base = some b := by unfold ownedAt; rw [get]
+    have good := below_argument h.laws heads mem (ov_covers_below base ws) led value typed here
+    rw [h.typed bt u own b] at good
+    have fit : holdsFitExcept (R.cells src) last u base [] = true := by
+      simpa [holdsFitExcept, get, exemptUnder, fitsTyExcept, fitsTy] using good
+    obtain ⟨d, read, shape⟩ := ClauseReads.fits_value (RowHeldFit.word_fit law word fit)
+    rw [StateProof.ownedAt_get found] at read
+    cases read
+    exact (h.typed el _ result c).trans shape
+
 /-- Two paths rooted at a written argument and a caller target agree
 on the type where one leads to the other. Only the direction in which
 the argument covers the target is needed for a covered write. -/
-def UnderArguments (σ : StateSetting) (s : Store) (held : Held) (ty : σ.Ty)
-    (passed : List (String × Held)) (info : CallInfo σ) : Prop :=
+def UnderArguments (R : Reader) (src : SourceProgram) (s : Store) (held : Held) (ty : (R.setting src).Ty)
+    (passed : List (String × Held)) (info : CallInfo (R.setting src)) : Prop :=
+  let σ := R.setting src
   ∀ name arg, (name, arg) ∈ passed → ∀ t rty, (name, t) ∈ info.ctx.params → σ.referent t = some rty →
     ∀ region, (name, region) ∈ σ.rowWrites info.callee → ∀ p tp, (p, tp) ∈ arg.typedPlaces rty →
-    ∀ q el, (q, el) ∈ held.typedPlaces ty → p.covers q = true → LedFrom σ s p tp q el
+    ∀ q el, (q, el) ∈ held.typedPlaces ty → p.covers q = true → ArgumentPath R src s p tp q el
 
 /-- For a write strictly below the target, the returned value can be
 assembled from several writes. Its head agrees with the old one. -/
@@ -114,7 +148,7 @@ theorem body_referent (h : DescribePremises w permits src env start received)
     (valid1 : (R.setting src).refValid a1.history (.binding act root) = true)
     (valid2 : (R.setting src).refValid a2.history (.binding act root) = true)
     {ty : (R.setting src).Ty}
-    (under : UnderArguments (R.setting src) a1.store held ty passed info)
+    (under : UnderArguments R src a1.store held ty passed info)
     (parts : PartsTyped (R.setting src) a1.store a2.store held ty
       (callPlaces (R.setting src) (st.applyAll before) info v a1.store) passed info)
     (there : ReferentThere (R.setting src) a1.store ty held) :
@@ -144,7 +178,8 @@ theorem body_referent (h : DescribePremises w permits src env start received)
     have heads := body_machine_heads h free ex sub row ends (a := R.reading src made earlier s g) (a2 := a2)
       rfl taken (wellFormed_iff.mp (know.states _ _ state)) formed (call_operands h.reads into)
       admits covers leaves.1 mem place holds valid1 valid2
-    exact below_argument h.laws heads (HeldReferences.places_held hz)
+    have law : LawfulCells (R.cells src) := CountRows.cells_lawful (Others.owned_reached h free reach).1
+    exact ArgumentPath.typed h law heads (HeldReferences.places_held hz)
       (under _ _ (passedAt e he) _ _ param referent region writes p tp placed z el hz over) value typed last
   · intro z el hz c d old typed diff new off same x hx over ne e he
     exact parts z el hz c d old typed diff new off same x hx over ne _ _ (passedAt e he)
