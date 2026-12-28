@@ -46,7 +46,8 @@ private theorem operand_rooted (laws : StateLaws σ) (well : WF st) {act : Act �
   unfold State.formalsRooted at rooted ⊢
   refine List.all_eq_true.2 fun ⟨r, u⟩ mem => ?_
   obtain ⟨⟨r', old⟩, before, eq⟩ := roots (r, u) mem
-  obtain rfl : r' = r := eq
+  change r' = r at eq
+  subst r'
   have prev := List.all_eq_true.1 rooted (r, old) before
   dsimp only at prev ⊢
   rw [formals]
