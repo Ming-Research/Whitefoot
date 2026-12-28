@@ -48,9 +48,10 @@ theorem begin_read_at (d : RowRun C P Ty) {n : String} {p : RPlace Ty} {guard : 
   · have witness := at'
     obtain ⟨post, _, _, split, _⟩ := witness
     rw [only] at split
-    have len := congrArg List.length split
-    simp only [List.length_singleton, List.length_append, List.length_cons] at len
-    have nil : pre = [] := List.length_eq_zero_iff.mp (by omega)
+    have nil : pre = [] := by
+      cases pre with
+      | nil => rfl
+      | cons _ _ => simp at split
     subst pre
     rw [List.nil_append] at split
     have eq := (List.cons.inj split).1
