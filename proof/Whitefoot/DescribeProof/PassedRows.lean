@@ -166,14 +166,14 @@ theorem _root_.Kernel.rowsPassArguments : RowsPassArguments := by
     have same : ty = t := Option.some.inj (type.symm.trans value)
     subst same
     exact PassedLive.reading_own h.accepts h.reads h.laws hg (rooted first _ eq) named caller state
-      (PassedLive.root_before h.laws wf (Formed.formed_append formed').1 fun a mem => evals a (by rw [eq]; simp [mem]))
+      (PassedLive.root_before h.laws wf (RootTypes.formed_append formed').1 fun a mem => evals a (by rw [eq]; simp [mem]))
       root referent
   -- so is a binding the arguments move, and the row leaves it without a value
   have movedOwn : ∀ y, MovedRows.MovedAmong y before → referentBinding y = none := by
     intro y moved
     obtain ⟨_, _, moves⟩ := givenBy.2.2.1 y moved
-    obtain ⟨_, scoped⟩ := moves.1.2.2
-    exact (own _ (StateProof.mem_of_lookup _ scoped)).1
+    obtain ⟨_, inScope⟩ := moves.1.2.2
+    exact (own _ (StateProof.mem_of_lookup _ inScope)).1
   have placed : ∀ y p, referentBinding y = none → (R.reading src m prior s f).place y = some p →
       p = Place.binding f.act y := by
     intro y p none_ at_

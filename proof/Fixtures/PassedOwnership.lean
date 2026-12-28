@@ -115,7 +115,7 @@ def opened : Lowered :=
   { prog := [{
     locals := [num "a", ref "p", ("cell", "Shared", .own), ref "value", num "b"],
     nodes := nodes [init "a" (u 1), [.formRef "p" (B "a")], [.share "cell" (.leaf (lit (u 3))) "u64"],
-      [.atomicBegin "value" (B "cell") []], call (via "value") "b",
+      [.atomicBegin "value" (B "cell") {}], call (via "value") "b",
       [.assign (via "value") (.leaf (bare (B "b"))), .scopeExit []], [.atomicEnd "value"],
       [.scopeExit [["value", "b"]]], [.scopeExit [["cell", "p", "a"]]], [retStatus 0]] }, see] }
 
