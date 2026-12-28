@@ -27,7 +27,7 @@ inductive TargetEnd (t : CallTarget) (args : List (String × Held)) : Control So
       TargetEnd t args (.host fn (hostValues args) t.waits dest (hostPlaces t args writes) next)
   | ends {fn writes dest status} (kind : t.kind = .host fn writes true)
       (one : hostValues args = [status]) :
-      TargetEnd t args (.endExecution fn [status] (.owned status) (some dest))
+      TargetEnd t args (.endExecution fn (hostValues args) (.owned status) (some dest))
 
 def TargetPassed (t : CallTarget) (args : List (String × Held)) (c : Control SourcePt) : Prop :=
   passArgs t.params (args.map (·.2)) = .ok args ∧ TargetEnd t args c
@@ -107,14 +107,17 @@ private theorem selected_binding {ρ : RelSetting} {params : List (RootEntry ρ)
     cases args with
     | nil => cases names
     | cons a rest =>
+      obtain ⟨key, h⟩ := a
       obtain ⟨head, tail⟩ := List.cons.inj names
       obtain ⟨value, more⟩ := List.cons.inj held
-      change e.name = a.1 at head
-      change e.held = a.2 at value
-      by_cases same : a.1 = x
-      · simp [selectedBy, List.lookup_cons, head, same, value]
+      change e.name = key at head
+      change e.held = h at value
+      by_cases same : key = x
+      · rw [List.cons_append, List.lookup_cons]
+        simp [selectedBy, head, same, value]
       · have there : x ∈ rest.map (·.1) := (List.mem_cons.1 mem).resolve_left (Ne.symm same)
-        simpa [selectedBy, List.lookup_cons, head, same, Ne.symm same] using ih tail more there
+        rw [List.cons_append, List.lookup_cons]
+        simpa [selectedBy, head, same, Ne.symm same] using ih tail more there
 
 /-- Both the owned subsequence and the host's written places are in
 declaration order. A range contributes its targets in capture order. -/
