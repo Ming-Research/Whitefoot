@@ -76,15 +76,15 @@ theorem measured_result (laws : StateLaws σ) (counts : CountsFit σ) {act : Act
   | measureAt name root path m =>
     cases result
     have N := readMeasured_named laws (readable_of_wf well) hy.new hy.free
-      (measuredName_ne_entry st name) root path m
+      (measuredName_ne_entry st i) root path m
     exact measured_typed laws counts (m := m) (N.canon hy.new (wf_canon well)) (N.has ne (fresh_parts fresh).1)
-      ((N.aliases name ne).trans (fresh_alias fresh)) (fresh_ne_entry fresh) next
+      ((N.aliases i ne).trans (fresh_alias fresh)) (fresh_ne_entry fresh) next
   | measureThrough name ref path m =>
     cases result
     have N := readMeasuredThrough_named laws (readable_of_wf well) hy.new hy.free
-      (measuredName_ne_entry st name) ref path m
+      (measuredName_ne_entry st i) ref path m
     exact measured_typed laws counts (m := m) (N.canon hy.new (wf_canon well)) (N.has ne (fresh_parts fresh).1)
-      ((N.aliases name ne).trans (fresh_alias fresh)) (fresh_ne_entry fresh) next
+      ((N.aliases i ne).trans (fresh_alias fresh)) (fresh_ne_entry fresh) next
   | lengthOf name ref =>
     cases result
     exact count_typed laws counts next (addSame_spec laws (wf_canon well) (fresh_parts fresh).1
