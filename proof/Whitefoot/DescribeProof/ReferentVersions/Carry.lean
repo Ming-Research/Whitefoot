@@ -250,13 +250,13 @@ theorem AtFormals.current (before : AtFormals st v P) (laws : StateLaws σ) (cov
   subst t
   exact ⟨ver, ty, h, root, parts.verTy, capture, holds⟩
 
-/-- Only direct walks below a parameter require the extra presence proof.
-An indirect read of a target only uses the first conclusion. -/
+/-- Read bases type present elements. Both direct and indirect walks
+continuing below a slot also need the separate occupancy invariant. -/
 theorem AtFormals.versions (before : AtFormals st v P) (laws : StateLaws σ) (cover : CoversUnder σ st a v)
     {later : List (Act σ)}
     (typed : ∀ r d ty h x, P r d ty h x → ReadBase σ ty x d.mode.isSome)
     (params : ∀ r d, st.formal? r = some d → ParameterRoot st d)
-    (slots : ∀ (r : String) (d : FormalReads) ty h x, d.mode.isSome = true → formalValid st a r = true →
+    (slots : ∀ (r : String) (d : FormalReads) ty h x, d.mode.isSome = true →
       P r d ty h x → FilledSlots h x)
     (present : ∀ use ∈ later, ∀ r path, use.place? = some ⟨.root r, path⟩ → path ≠ [] →
       formalValid st a r = true → ∀ d ty h x, st.formal? r = some d → P r d ty h x → x.isSome = true) :
@@ -277,12 +277,18 @@ theorem AtFormals.versions (before : AtFormals st v P) (laws : StateLaws σ) (co
     refine ⟨ver, ty, V, root, type, value, ?_⟩
     rw [Iterations.projection_mode formal, ← value]
     exact typed r d ty h _ holds
-  · intro _ _ r i rest _ _ d formal mode valid b es ks cap z q _ _ slot e w root value
+  · intro _ _ r i rest _ _ d formal mode _ b es ks cap z q _ _ slot e w root value
     obtain ⟨ver, ty, h, found, _, capture, holds⟩ := before.current laws cover formal
     have same := Option.some.inj (found.symm.trans root)
     subst ver
     have actual := captured laws cover formal root (params r d formal) capture
-    exact slots r d ty h _ mode valid holds b es ks (Option.some.inj (actual.symm.trans cap)) z.toNat q slot w value
+    exact slots r d ty h _ mode holds b es ks (Option.some.inj (actual.symm.trans cap)) z.toNat q slot w value
+  · intro _ _ _ _ _ t _ _ _ _ _ _ d formal mode b es ks cap j q slot e w root value
+    obtain ⟨ver, ty, h, found, _, capture, holds⟩ := before.current laws cover formal
+    have same := Option.some.inj (found.symm.trans root)
+    subst ver
+    have actual := captured laws cover formal root (params t.root d formal) capture
+    exact slots t.root d ty h _ mode holds b es ks (Option.some.inj (actual.symm.trans cap)) j q slot w value
 
 end ReferentVersions
 end Kernel

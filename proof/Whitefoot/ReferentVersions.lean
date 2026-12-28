@@ -32,6 +32,20 @@ def VersionStart (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prio
   (R.stateAt src p = some st ∧ ∃ s act, R.Standing src m prior s act p a inputs) ∨
     ∃ s, ∃ f : Frame SourcePt, SPt.of f.point = p ∧ EdgeFrom R src m prior s f st a inputs
 
+/-- A selected target may be the only use of the range. The position
+in the original capture, not an offset relative to a subrange, indexes
+the version. Selecting just a slot requires no value there. -/
+def ThroughElementsHeld (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
+    (later : List (Act σ)) : Prop :=
+  ∀ act ∈ later, ∀ ref path, act.place? = some ⟨.through ref, path⟩ →
+    ∀ t ∈ st.targetsOf st.nodes.length ref, t.selected v (evalAll σ v st) = true →
+    ∀ i rest, t.capture.below ++ path = .index i :: rest → rest ≠ [] →
+    ∀ d, st.formal? t.root = some d → d.mode.isSome = true →
+    ∀ b es ks, a.capture d = some (.range b es ks) →
+    ∀ (j : Nat) p, es[j]? = some p →
+    ∀ ver w, st.rootVer t.root = some ver → contentValue (evalAll σ v st) ver = some w →
+      (w.at? [j]).isSome = true
+
 /-- An indirect read can select a target whose root no later act
 names explicitly. It only needs `ReadBase`. Walking a direct path below
 a valid parameter also needs a present value. -/
@@ -42,6 +56,7 @@ structure ReferentVersionsAt (st : State σ) (v : SValuation) (a : ArrivalAt σ)
   direct : ∀ use ∈ later, ∀ r path, use.place? = some ⟨.root r, path⟩ → path ≠ [] →
     (st.formal? r).isSome = true → formalValid st a r = true → ReferentContent st v r
   projected : ProjectedElementsHeld σ st v a later
+  through : ThroughElementsHeld σ st v a later
 
 /-- The content required to walk below a valid parameter at any cut of
 a transfer. -/
@@ -131,7 +146,8 @@ theorem ReferentContent.typed {r ver : String} {ty : σ.Ty} (content : ReferentC
 same capture and evaluated offset. -/
 theorem ReferentVersionsAt.restrict {part : List (Act σ)} (all : ReferentVersionsAt st v a later)
     (mem : ∀ act ∈ part, act ∈ later) : ReferentVersionsAt st v a part :=
-  ⟨all.bases, fun act h => all.direct act (mem act h), fun act h => all.projected act (mem act h)⟩
+  ⟨all.bases, fun act h => all.direct act (mem act h), fun act h => all.projected act (mem act h),
+    fun act h => all.through act (mem act h)⟩
 
 /-- A row may use only an initial segment of the remaining acts.
 In particular a call within the row starts this segment at its continuation. -/

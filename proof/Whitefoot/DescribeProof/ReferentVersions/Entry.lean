@@ -25,6 +25,29 @@ theorem ReferentVersionsAt.versionsTyped {later : List (Act σ)}
     VersionsTyped st v :=
   FormsProof.versions_typed covers atCut.bases
 
+/-- An indirect formation or write continues below the selected element
+of a formal range. Its current version supplies the child and its type,
+even if no remaining act mentions the root directly. -/
+theorem ReferentVersionsAt.through_element {later : List (Act σ)}
+    (cut : ReferentVersionsAt st v a later) {act : Act σ} (mem : act ∈ later)
+    {ref i : String} {rest : SPath} (place : act.place? = some ⟨.through ref, .index i :: rest⟩)
+    (more : rest ≠ []) {t : RefTarget} (target : t ∈ st.targetsOf st.nodes.length ref)
+    (selected : t.selected v (evalAll σ v st) = true)
+    {d : FormalReads} {m : RangeMode} (formal : st.formal? t.root = some d)
+    (mode : d.mode = some m) (run : t.capture = .formal m)
+    {b : RunBase} {es ks : List Place} (cap : a.capture d = some (.range b es ks))
+    {j : Nat} {p : Place} (picked : es[j]? = some p)
+    {ver : String} {ty : σ.Ty} (root : st.rootVer t.root = some ver) (type : st.tyOf ver = some ty) :
+    ∃ w x el, contentValue (evalAll σ v st) ver = some w ∧ w.at? [j] = some x ∧
+      σ.element ty = some el ∧ σ.typed x el = true := by
+  have base := cut.bases t.root d ver ty formal root type
+  rw [Iterations.projection_mode formal, mode] at base
+  obtain ⟨el, w, element, value, typed⟩ := base
+  have full := cut.through act mem ref _ place t target selected i rest (by rw [run]; rfl) more
+    d formal (by rw [mode]; rfl) b es ks cap j p picked ver w root value
+  obtain ⟨x, child⟩ := Option.isSome_iff_exists.mp full
+  exact ⟨w, x, el, value, child, element, typed _ _ child⟩
+
 /-- The holder read and the formation at its destination both need the
 parameter. Use the same pending formation at both cuts. A guard supplies
 empty event prefixes, a row supplies its records up to each cut. -/
@@ -189,7 +212,7 @@ theorem entry_versions (laws : StateLaws σ) {sig : EntrySig σ} (entry : EntryA
     ReferentVersionsAt (stateAtEntry σ sig).readMeasures v a later ∧
       ParametersValidAt (stateAtEntry σ sig).readMeasures a later := by
   have like := DescribeProof.entry_state laws entry.1
-  refine ⟨⟨?_, ?_, ?_⟩, ?_⟩
+  refine ⟨⟨?_, ?_, ?_, ?_⟩, ?_⟩
   · intro r d ver ty formal root type
     exact (at_entry laws entry like cover formal).1.typed root type
   · intro use mem r path place steps known valid
@@ -197,6 +220,8 @@ theorem entry_versions (laws : StateLaws σ) {sig : EntrySig σ} (entry : EntryA
     exact (at_entry laws entry like cover formal).1
   · intro _ _ r i rest _ _ d formal _ _ b es ks cap z q _ _ slot ver w root value
     exact entry_filled laws entry like cover formal root cap b es ks rfl z.toNat q slot w value
+  · intro _ _ _ _ _ _ _ _ _ _ _ _ d formal _ b es ks cap j p slot ver w root value
+    exact entry_filled laws entry like cover formal root cap b es ks rfl j p slot w value
   · intro use mem r path place
     cases formal : (stateAtEntry σ sig).readMeasures.formal? r with
     | none => unfold formalValid; rw [formal]; rfl

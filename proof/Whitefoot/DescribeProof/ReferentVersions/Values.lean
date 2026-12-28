@@ -40,7 +40,7 @@ theorem values_at_cut (before : AtFormals st v (ValueAt σ row a.store))
     (params : ∀ r d, st.formal? r = some d → ParameterRoot st d) (later : List (Act σ)) :
     ReferentVersionsAt st v a later :=
   before.versions laws cover (fun _ _ _ _ _ val => val.base) params
-    (fun _ _ _ _ _ _ _ val => val.filled) (fun _ _ _ _ _ _ _ _ _ _ _ _ val => val.present)
+    (fun _ _ _ _ _ _ val => val.filled) (fun _ _ _ _ _ _ _ _ _ _ _ _ val => val.present)
 
 /-- Transport agreement without any condition on the storage outside
 the selected places. This also applies to changes by another strand. -/
