@@ -116,7 +116,7 @@ private theorem handles_ran {r : StrandReach} {ctl : Control P} {t : Store} {evs
       ∃ (next : KeyedPlace → Row P) (v : Store) (lead : List RowEvent) (u : Store) (es : List RowEvent)
         (place : KeyedPlace),
         RowPrefix r (withHandles prm src act scope fuel ps k) s (withPlace prm src act scope fuel p next) v lead ∧
-        FormsProof.Passes r v (withPlace prm src act scope fuel p) (.gives u es place) ∧
+        FormsProof.Passes (P := P) r v (withPlace prm src act scope fuel p) (.gives u es place) ∧
         (∀ a ∈ RowEvent.accesses (lead ++ es), a.kind ≠ .write) ∧ ∃ more, evs = acc ++ (lead ++ es) ++ more
   | [], _, _, _, _, p, mem => by cases mem
   | q :: ps, k, s, acc, ran, p, mem => by
