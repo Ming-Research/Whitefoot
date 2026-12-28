@@ -1,5 +1,5 @@
 import Whitefoot.DescribeProof.MeasurePrefixes
-import Whitefoot.DescribeProof.ReferentVersions.HeaderValues
+import Whitefoot.DescribeProof.ReferentVersions.Regions
 
 /-! # The caller's versions at the actual return valuation -/
 
@@ -27,48 +27,40 @@ structure ReturnCuts (row : List RowEntry) (st : State σ) (info : CallInfo σ)
       ∀ p q, t.place v (evalAll σ v st) = some (p, q) → BelowCut row d h p q
 
 theorem call_written_bases (laws : StateLaws σ) (wf : st.WellFormed = true)
-    (rooted : st.formalsRooted = true) (cover : CoversUnder σ st a v)
+    (formed : info.formedIn st = true) (cover : CoversUnder σ st a v)
     (returned : CallReturned σ st info v a b params result)
     (before : AtFormals st v (ValueAt σ row a.store)) (cuts : ReturnCuts row st info v a b)
     (supply : u = v.supply (newInputs st (callWritten σ st info) (rootContent st b)))
     (folded : Reached st u (rootContent st b) (PathAt st info u a.store)
       (PathAt st info u a.store) (callWritten σ st info)) :
     AtFormals (callWritten σ st info) u (ValueAt σ row b.store) := by
-  intro r d atEnd
-  have inv := folded.inv
-  have formal := (JoinCovered.formal_same wf inv.wf.wellFormed inv.rooted.known r).symm.trans atEnd
-  obtain ⟨old, ty, h, root, type, capture, value⟩ := before.current laws cover formal
-  obtain ⟨p, _, agree⟩ := cover.2.2.2.1 (r, old) (mem_of_lookup _ root)
-  unfold RootAgreement at agree
-  dsimp only at agree
-  rw [formal] at agree
-  obtain ⟨c, t, F⟩ := Iterations.formalParts_of laws agree
-  have eq := Option.some.inj (F.capture.symm.trans capture)
-  subst c
-  have eq := Option.some.inj (F.verTy.symm.trans type)
-  subst t
-  have cap := captured laws cover formal root (parameter_root rooted formal root) capture
-  obtain ⟨last, ver⟩ := Option.isSome_iff_exists.mp (folded.rooted r (by rw [root]; rfl))
-  have nodes := inv.rooted.adds.nodes
-  obtain ⟨entry, held⟩ := wf_known wf (r, d) (known_of_formal formal)
   have same : evalAll σ u st = evalAll σ v st := by
     rw [supply]
     exact evalAll_supply v st _ newInputs_fresh
-  refine ⟨last, _, _, ver, (tyOf_cases wf inv.wf.wellFormed nodes (.inl (has_of_isVer entry))).trans F.entryTy,
-    (content_cases u wf inv.wf.wellFormed nodes (.inl (has_of_isVal held))).trans (by rw [same]; exact capture), ?_⟩
-  obtain ⟨_, others⟩ := call_fold_at wf supply folded root ver
-  refine call_version_at laws wf rooted cover returned supply folded formal cap root ver value ?_
-    (range_of_capture (d := d) F.held) ?_
-  · rw [others]
-    exact cuts.apart _ _ _ formal cap
-  intro ne
-  apply cuts.changed _ _ _ _ _ formal cap root type
+  have keeps : KeepsInputs st v u := by
+    intro n _
+    rw [same]
+  have inputs : CallInputs st info b u := by
+    intro n mem fresh old start src reg kind
+    rw [supply]
+    exact newInputs_own folded.inv.wf v mem fresh kind
+  refine before.regions laws wf formed cover returned keeps (by subst u; rfl)
+    (by subst u; rfl) inputs ⟨cuts.apart, ?_⟩
+  intro r d h old last ty formal cap root ver entry ne
+  obtain ⟨_, _, agree⟩ := cover.2.2.2.1 (r, old) (mem_of_lookup _ root)
+  dsimp only at agree
+  unfold RootAgreement at agree
+  rw [formal] at agree
+  obtain ⟨_, t, F⟩ := Iterations.formalParts_of laws agree
+  have eq := Option.some.inj (F.entryTy.symm.trans entry)
+  subst t
+  apply cuts.changed _ _ _ _ _ formal cap root F.verTy
   intro unchanged
   have eq := Option.some.inj (ver.symm.trans unchanged)
   subst last
   apply ne
-  rw [content_cases u wf inv.wf.wellFormed nodes
-    (.inl (has_of_isVer (wf_rootVer wf (r, old) (mem_of_lookup _ root)))), same]
+  rw [content_cases u wf folded.inv.wf.wellFormed folded.inv.rooted.adds.nodes
+    (.inl (has_of_isVer F.isVer)), same]
 
 private theorem stored_nodes (site : String) (c : TableCall) (xs : List (Nat × TableTarget)) (S : State σ) :
     ∀ n ∈ S.nodes, n ∈ (xs.foldl (storedStep site c) S).nodes := by
@@ -193,11 +185,8 @@ theorem call_valued_bases (laws : StateLaws σ) (wf : st.WellFormed = true)
     (folded : Reached st u (rootContent st b) (PathAt st info u a.store)
       (PathAt st info u a.store) (callWritten σ st info)) :
     AtFormals (callValued σ st info) u (ValueAt σ row b.store) := by
-  have rooted : st.formalsRooted = true := by
-    cases hr : st.formalsRooted with
-    | true => rfl
-    | false => simp [CallInfo.formedIn, CallInfo.argumentsFormed, hr] at formed
-  have written := call_written_bases laws wf rooted cover returned before cuts supply folded
+  have rooted := call_rooted formed
+  have written := call_written_bases laws wf formed cover returned before cuts supply folded
   cases table : σ.rowOp info.callee with
   | none => simpa only [callValued, table] using written
   | some op =>
