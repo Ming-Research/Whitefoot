@@ -170,6 +170,7 @@ import Whitefoot.StateProof.PointReads
 import Whitefoot.StateProof.ValuesFor
 import Whitefoot.StateProof.Entry
 import Whitefoot.StateProof.MeasureInputs
+import Whitefoot.DescribeProof.MeasureCalls
 import Whitefoot.DescribeProof.MeasureRanges
 import Whitefoot.DescribeProof.MeasureTransfers
 import Whitefoot.StateProof.JoinStages
@@ -1131,6 +1132,8 @@ import Whitefoot.StateProof.ActMeasures
 import Whitefoot.StateProof.AtomicMeasures
 import Whitefoot.StateProof.SourceMeasures
 import Whitefoot.DescribeProof.EdgeMeasures
+import Whitefoot.DescribeProof.TransferShapes
+import Whitefoot.DescribeProof.SourceEdgeShapes
 import Whitefoot.DescribeProof.MeasureCells
 import Whitefoot.StateProof.ReturnMeasures
 import Whitefoot.Modules.View

@@ -191,13 +191,14 @@ theorem call_batches {st : State σ} {info : CallInfo σ} {a' : ArrivalAt σ}
         CoversUnder σ (callValued σ st info) a' before ∧ KeepsInputs (callValued σ st info) before w ∧
         w = before.supply ((info.result, some result.held) :: (callReadMap σ st info).2.batch σ
           (returnFrame σ params result a.store a'.store a'.history)) ∧
+        before = v.supply (CallWrites.newInputs st (callWritten σ st info) (rootContent st a')) ∧
         CallWrites.Reached st before (rootContent st a') (CallWrites.PathAt st info before a.store)
           (CallWrites.PathAt st info before a.store) (callWritten σ st info) ∧
         CallWrites.Storing st (callWritten σ st info) info a a' before (callValued σ st info)) ∧
       ∀ c ∈ info.returnClauses, ∀ u ∈ c.1.readUses, ∀ b y, u.selection = some b →
         u.mapped (callReadMap σ st info).2 = some y → (callReadMap σ st info).2.length u.root = none →
         ∃ x ty, Holds1 (callContinuation σ st info) w y x ty ∧ typedHeld σ (.owned x) ty = true := by
-  obtain ⟨before, raw, kept, inputs, reached, stored, names⟩ :=
+  obtain ⟨before, raw, kept, inputs, supply, reached, stored, names⟩ :=
     callWritesReached σ st info a a' v params result laws wf formed covered returned
   obtain ⟨w, batch, versions, selected, sub, facts, reads, old, value, own, lookup, agrees⟩ :=
     CallReads.returned_reads transfersExtend tableReads σ st info a a' v before params result
@@ -205,7 +206,7 @@ theorem call_batches {st : State σ} {info : CallInfo σ} {a' : ArrivalAt σ}
   obtain ⟨nodes, after⟩ := continuation_at (a := a) readMapMeans laws formed res posts invs reads lookup agrees
   have keep : KeepsInputs st v w := fun n hn => (kept n hn).trans (old n hn)
   refine ⟨w, ⟨nodes, keep, sub, facts, agrees⟩, ⟨⟨v, input, covered, keep⟩, ?_, ?_⟩,
-    after, ⟨before, kept, inputs, raw, versions, batch, reached, stored⟩, ?_⟩
+    after, ⟨before, kept, inputs, raw, versions, batch, supply, reached, stored⟩, ?_⟩
   · rw [evalAll_of_nodes w nodes]
     exact value
   · intro n hn fresh prev start src row kind
@@ -244,6 +245,7 @@ theorem call_inputs {st : State σ} {info : CallInfo σ} {a' : ArrivalAt σ}
         CoversUnder σ (callValued σ st info) a' before ∧ KeepsInputs (callValued σ st info) before w ∧
         w = before.supply ((info.result, some result.held) :: (callReadMap σ st info).2.batch σ
           (returnFrame σ params result a.store a'.store a'.history)) ∧
+        before = v.supply (CallWrites.newInputs st (callWritten σ st info) (rootContent st a')) ∧
         CallWrites.Reached st before (rootContent st a') (CallWrites.PathAt st info before a.store)
           (CallWrites.PathAt st info before a.store) (callWritten σ st info) ∧
         CallWrites.Storing st (callWritten σ st info) info a a' before (callValued σ st info)) ∧

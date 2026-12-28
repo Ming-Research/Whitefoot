@@ -1,3 +1,6 @@
+import Whitefoot.ArgumentPaths
+import Whitefoot.DescribeProof.MeasureRanges
+import Whitefoot.DescribeProof.Runs
 import Fixtures.Lowering
 import Fixtures.States
 import Whitefoot.SecondCaseWalk
@@ -9,6 +12,8 @@ import Whitefoot.StateProof.HeaderMeasures
 import Whitefoot.StateProof.ActMeasures
 import Whitefoot.StateProof.AtomicMeasures
 import Whitefoot.DescribeProof.EdgeMeasures
+import Whitefoot.DescribeProof.TransferShapes
+import Whitefoot.DescribeProof.SourceEdgeShapes
 import Whitefoot.DescribeProof.MeasureCells
 
 /-! A local invariant first measures the value of an earlier binding [STATE-2, STATE-3].
@@ -232,5 +237,77 @@ example (laws : StateLaws secondCaseStateSetting) (x ver site : String)
     (ty : secondCaseStateSetting.Ty) :
     ActDemands (σ := secondCaseStateSetting) (.atomic x ver ty site) :=
   StateProof.atomic_demands laws x ver ty site
+
+section Edges
+variable {C P : Type} [BEq P] [SymCode C P σ] {c : C} {derive : State σ → Obligation → Bool}
+    {p q : P} {s : State σ} {v : SValuation} {a b : ArrivalAt σ} {prior out : SValuation → Prop}
+
+-- Only the selected predecessor supplies a valuation.
+example {j : String} {fork : P} {inputs : List (P × List (Act σ))} {i : Nat} {acts : List (Act σ)}
+    (laws : StateLaws σ) (cells : SourceCells σ) (forms : TransfersFormed σ c derive)
+    (edge : SymCode.into c q = .join j fork inputs) (selected : inputs[i]? = some (p,acts))
+    (atP : stateAt c derive p = some s) (taken : ActsTaken σ s acts a b prior out)
+    (source : ∀ act ∈ acts, EdgeShape act) (wf : s.WellFormed = true)
+    (input : prior v) (cov : CoversUnder σ s a v) (typed : MeasuresTyped σ s v) :
+    ∃ w, out w ∧ KeepsInputs s v w ∧ (s.applyAll acts).namesJoin j = false ∧
+      CoversUnder σ (s.applyAll acts) b w ∧ MeasuresTyped σ (s.applyAll acts) w ∧
+      ActInputs σ s acts a b v w :=
+  StateProof.selected_measures laws cells forms edge selected atP taken source wf input cov typed
+
+example {before after : List (Act σ)} {info : CallInfo σ} {a1 a2 : ArrivalAt σ}
+    {args : SValuation → Prop} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+    (laws : StateLaws σ) (cells : SourceCells σ) (forms : TransfersFormed σ c derive)
+    (edge : SymCode.into c q = .continuation p before info after) (atP : stateAt c derive p = some s)
+    (start : ActsTaken σ s before a a1 prior args)
+    (returned : ∀ u, args u → CoversUnder σ (s.applyAll before) a1 u →
+      CallReturned σ (s.applyAll before) info u a1 a2 params result ∧ ReturnArgs σ (s.applyAll before) info u params)
+    (res : ResultEntry σ info result)
+    (posts : PostconditionsAtReturn σ info (returnFrame σ params result a1.store a2.store a2.history))
+    (invs : InvariantsAtReturn σ info (returnFrame σ params result a1.store a2.store a2.history))
+    (finish : ActsTaken σ (callContinuation σ (s.applyAll before) info) after a2 b
+      (FromCall (s.applyAll before) info a1 a2 result.held args) out)
+    (source : ∀ act ∈ before ++ after, EdgeShape act) (wf : s.WellFormed = true)
+    (input : prior v) (cov : CoversUnder σ s a v) (typed : MeasuresTyped σ s v) :
+    ∃ u z w, ActInputs σ s before a a1 v u ∧
+      FromCall (s.applyAll before) info a1 a2 result.held args z ∧
+      ActInputs σ (callContinuation σ (s.applyAll before) info) after a2 b z w ∧
+      out w ∧ KeepsInputs s v w ∧
+      CoversUnder σ ((callContinuation σ (s.applyAll before) info).applyAll after) b w ∧
+      MeasuresTyped σ ((callContinuation σ (s.applyAll before) info).applyAll after) w :=
+  StateProof.continuation_measures laws cells forms edge atP start returned res posts invs finish source wf input cov typed
+
+end Edges
+
+example (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pt : SourcePt)
+    (edge : SymEdge σ) (mem : edge ∈ symEdgesOf prm sp src f pt) :
+    (∀ act ∈ edge.acts, EdgeShape act) ∧
+      ∀ call, edge.call = some call → ∀ act ∈ call.after, EdgeShape act :=
+  StateProof.symEdges_shape prm sp src f pt edge mem
+
+-- Include actions split off at local invariants and later header arrivals.
+example (R : Reader) (src : SourceProgram) (reads : R.Reads src) (q : SPt) :
+    (∀ pair ∈ SymCode.nextInputs (R.symbolic src) q, ∀ act ∈ pair.2, EdgeShape act) ∧
+      ∀ p before info after, SymCode.into (R.symbolic src) q = .continuation p before info after →
+        ∀ act ∈ before ++ after, EdgeShape act :=
+  StateProof.source_call_and_next R src reads q
+
+-- The history is exactly the recorded turns in newest-first order.
+example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {ms : Nat → Machine SourcePt} {n : Nat} {strand : StrandId} {act : ActId}
+    {p : SPt} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
+    (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (run : RunTo (R.started src start received) env ms n) (none_ : NoneTaken (ms n))
+    (trace : R.Traced src strand act (ms n :: (List.range n).reverse.map ms) p a inputs) :
+    Execution (R.started src start received) env (ms n :: (List.range n).reverse.map ms) ∧
+      (∀ i ≤ n, NoneTaken (ms i)) ∧
+      TransferShape (SymCode.into (R.symbolic src) p) ∧
+      ∃ st, stateAt (R.symbolic src) (R.derives src) p = some st ∧ st.WellFormed = true :=
+  StateProof.measure_prefix accepts reads laws run none_ trace
+
+#print axioms Kernel.StateProof.call_measure_inputs
+#print axioms Kernel.StateProof.header_measure_inputs
+#print axioms Kernel.StateProof.continuation_measures
+#print axioms Kernel.StateProof.source_transfer_shape
+#print axioms Kernel.StateProof.measure_prefix
 
 end FirstPlainMeasure
