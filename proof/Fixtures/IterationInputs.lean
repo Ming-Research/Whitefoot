@@ -69,6 +69,4 @@ def freeAt (pos : SPos) (found : List At) : Nat × List String :=
     (freeAt [3, 0, 0] found).1 == 2 && (freeAt [3, 0, 0] found).2.isEmpty)
   (valuesAlong DeclaredPlaces.params (afterArm true))
 
-#eval (valuesAlong DeclaredPlaces.params (afterArm false)).toOption.map (·.map fun x => (x.pos, x.free, x.settled))
-
 end IterationInputs

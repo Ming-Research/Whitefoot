@@ -43,6 +43,56 @@ theorem traced_run {s : StrandId} {act : ActId} {ms : List (Machine SourcePt)} {
   | settles m prior f a inputs _ _ _ keeps _ took ih =>
     exact .others _ a _ inputs ih keeps.1 keeps.2.1 took keeps.2.2
 
+/-! ## The stretch of a run since a visit -/
+
+section Since
+
+variable {s : StrandId} {act : ActId} {passes : SPt → Prop} {q p : SPt} {visited ms : List (Machine SourcePt)}
+  {previous a : ArrivalAt (R.setting src)} {earlier inputs : SValuation → Prop}
+
+/-- A stretch goes on from a run that reads the execution up to the visit. -/
+theorem since_visit (since : R.Since src s act passes q visited previous earlier ms p a inputs) :
+    R.Traced src s act visited q previous earlier := by
+  induction since with
+  | visit traced => exact traced
+  | along _ _ _ _ _ _ _ _ _ _ _ ih => exact ih
+  | returned _ _ _ _ _ _ _ _ _ _ _ _ _ _ ih => exact ih
+  | later _ _ _ _ _ _ ih => exact ih
+  | settles _ _ _ _ _ _ _ _ _ _ _ ih => exact ih
+
+/-- With the run up to its visit, a stretch is a run that reads the execution. -/
+theorem since_traced (since : R.Since src s act passes q visited previous earlier ms p a inputs) :
+    R.Traced src s act ms p a inputs := by
+  induction since with
+  | visit traced => exact traced
+  | along ms p r a b before after _ step run _ ih => exact .along ms p r a b before after ih step run
+  | returned ms p r a b before after a1 args a2 _ back ended _ ih =>
+    exact .returned ms p r a b before after a1 args a2 ih back ended
+  | later m ms p a inputs _ ih => exact .later m ms p a inputs ih
+  | settles m prior f a inputs _ ready same settled valid took ih =>
+    exact .settles m prior f a inputs ih ready same settled valid took
+
+/-- The machines up to the visit begin those the stretch reads. -/
+theorem since_suffix (since : R.Since src s act passes q visited previous earlier ms p a inputs) :
+    visited <:+ ms := by
+  induction since with
+  | visit _ => exact List.suffix_refl _
+  | along _ _ _ _ _ _ _ _ _ _ _ ih => exact ih
+  | returned _ _ _ _ _ _ _ _ _ _ _ _ _ _ ih => exact ih
+  | later m ms _ _ _ _ ih => exact ih.trans (List.suffix_cons m ms)
+  | settles _ _ _ _ _ _ _ _ _ _ _ ih => exact ih
+
+/-- A stretch ends at its visit's point or at one that `passes` holds of. -/
+theorem since_ends (since : R.Since src s act passes q visited previous earlier ms p a inputs) : p = q ∨ passes p := by
+  induction since with
+  | visit _ => exact .inl rfl
+  | along _ _ _ _ _ _ _ _ _ _ holds _ => exact .inr holds
+  | returned _ _ _ _ _ _ _ _ _ _ _ _ _ holds _ => exact .inr holds
+  | later _ _ _ _ _ _ ih => exact ih
+  | settles _ _ _ _ _ _ _ _ _ _ _ ih => exact ih
+
+end Since
+
 /-- A way whose arrivals meet one condition is a way under any weaker one. -/
 theorem stepWay_mono {passes more : SPt → ArrivalAt (R.setting src) → Prop} (weaker : ∀ p a, passes p a → more p a)
     {p q : SPt} {a b : ArrivalAt (R.setting src)} {before after : SValuation → Prop}
