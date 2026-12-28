@@ -1,5 +1,5 @@
 import Whitefoot.CallProof.Answers
-import Whitefoot.Realizes
+import Whitefoot.CallProof.KeyAnswers
 import Whitefoot.StateProof.ComparedCalls
 import Fixtures.CallReadings
 
