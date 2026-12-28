@@ -194,8 +194,8 @@ private theorem creationFacts : creation.SourceFacts (Machine.start firstCaseCod
   have only : ∀ st ∈ (Machine.start firstCaseCode : Machine SourcePt).strands, st = entryStrand :=
     fun _ mem => List.mem_singleton.mp mem
   refine ⟨⟨(statementObjectsLiveB_iff _).mp (by decide +kernel), ?_,
-    ⟨⟨fun _ st mem => ?_, ?_, fun _ st mem => ?_⟩, fun _ st mem f after os capture o _ => ?_⟩, ?_⟩,
-    noAnswers _ _ _⟩
+    ⟨⟨fun _ st mem => ?_, ?_, fun _ st mem => ?_⟩, fun _ st mem f after os capture o _ => ?_⟩,
+    fun live => wordsThere_of_wordless firstCase_wordless _ live, ?_⟩, noAnswers _ _ _⟩
   · intro s st f fn j run point
     obtain ⟨rfl, rfl⟩ := runningAtStart run
     exact (frameFactsB_spec firstCaseIns_eq point rows).1
@@ -394,7 +394,8 @@ example (arrived : full.Arrived beforeBegin)
     full.Reached beforeBegin ∧
       PassedFacts full.code full.env full.tc full.pr full.prog full.nodeOf beforeBegin := by
   have source := arrived.source row
-    ⟨⟨(statementObjectsLiveB_iff _).mp (by decide +kernel), outside, contents, alike⟩, answers⟩ past
+    ⟨⟨(statementObjectsLiveB_iff _).mp (by decide +kernel), outside, contents,
+      wordsThere_of_wordless firstCase_wordless _, alike⟩, answers⟩ past
   exact ⟨source, Realized.ReachedWith.passedFacts source⟩
 
 example : full.Reached beforeBegin := by

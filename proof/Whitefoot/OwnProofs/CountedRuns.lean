@@ -5,6 +5,7 @@ import Whitefoot.OwnProofs.CountSteps
 import Whitefoot.OwnProofs.ReturnStep
 import Whitefoot.OwnProofs.SharesReached
 import Whitefoot.OwnProofs.WaitingAbove
+import Whitefoot.OwnProofs.WordsThere
 
 /-!
 # The facts of the machines a run passes, proved in one induction
@@ -19,8 +20,9 @@ strand holds nothing and names no state (`beginsUnheld_of_waits`,
 begin names each object at the type it was created with (`HandleTypes.begin_typed`),
 bindings of one frame that name one object are declared alike
 (`HandleTypes.names_alike`),
-and the states of the objects fit their types where a guard or a row reads
-them, which is a premise (`StateContentsFit`). The type of a begin's object at
+the word of each cell with a handle in the store is there
+(`HandleTypes.words_there`), and the states of the objects fit their types where
+a guard or a row reads them, which is a premise (`StateContentsFit`). The type of a begin's object at
 a machine rests on the types of the handles the machine holds, which the count
 carries from the machines before it (`CountSteps.trailed`). The count and the life of the objects need one
 induction. Each of these two facts at a machine rests on the
@@ -82,8 +84,8 @@ private theorem begins (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHa
     (os : List ObjId) (cap : beginCapture R.code m st = some (f, after, os)) (o : ObjId) (ho : o ∈ os) :
     m.walks.any (·.1 == o) = true ∧ ∀ t, CreatedAs R.code R.env R.prog R.nodeOf m o t →
       beginAtType R.tc R.prog R.nodeOf st.frames f after o t = true := by
-  have typed : ∀ {H : List (ObjId × Ty)}, HandleTypes.Trail R m H →
-      ∃ u, (o, u) ∈ H ∧ beginAtType R.tc R.prog R.nodeOf st.frames f after o u = true := fun trail =>
+  have typed : ∀ {H : List (ObjId × ObjKind × Ty)}, HandleTypes.Trail R m H →
+      ∃ u, (o, .shared, u) ∈ H ∧ beginAtType R.tc R.prog R.nodeOf st.frames f after o u = true := fun trail =>
     have count := CountSteps.trailed rows plain keeps quiet exits starts (allAgree_of_agreeing returnAgrees R) bare
       trail passed live
     HandleTypes.begin_typed rows bare count.registry (fun _ _ _ a b => trail.once bare.1 _ _ _ a b) (count.typed _ rfl) mem live
@@ -91,11 +93,11 @@ private theorem begins (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHa
   refine ⟨?_, fun t created => ?_⟩
   · obtain ⟨H, trail⟩ := HandleTypes.Trail.of_reaches bare.2.2.1
     obtain ⟨u, listed, _⟩ := typed trail
-    obtain ⟨w, walk⟩ := (trail.walked bare.1).1 o u listed
+    obtain ⟨w, walk⟩ := (trail.walked bare.1).1 o _ listed
     exact List.any_eq_true.mpr ⟨_, walk, beq_self_eq_true o⟩
-  · obtain ⟨H, trail, listed⟩ := HandleTypes.Trail.of_created bare.2.2.1 created
+  · obtain ⟨H, k, trail, listed⟩ := HandleTypes.Trail.of_created bare.2.2.1 created
     obtain ⟨u, listed', fits⟩ := typed trail
-    rw [trail.once bare.1 o t u listed listed']
+    rw [(Prod.mk.inj (trail.once bare.1 o _ _ listed listed')).2]
     exact fits
 
 /-- At such a machine the statement bindings of a running frame that name one
@@ -139,7 +141,11 @@ private theorem facts (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.no
         ⟨ih w start (Nat.lt_of_le_of_lt (grows path start) less), holds w⟩⟩
     have before_ := fun u src before last => (passed u src before last).2
     refine ⟨?_, outside, ⟨contents m reach, begins rows plain keeps quiet exits starts bare before_⟩,
-      alike rows plain keeps quiet exits starts bare before_⟩
+      fun live => ?_, alike rows plain keeps quiet exits starts bare before_⟩
+    rotate_left
+    · obtain ⟨H, trail⟩ := HandleTypes.Trail.of_reaches reach
+      exact HandleTypes.words_there bare trail (CountSteps.trailed rows plain keeps quiet exits starts
+        (allAgree_of_agreeing returnAgrees R) bare trail before_ live) live
     rcases reach.last with rfl | ⟨u, src, before, last⟩
     · exact HeldLive.All.initial R.code
     · obtain ⟨less, here⟩ := passed u src before last
