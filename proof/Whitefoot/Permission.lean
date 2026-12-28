@@ -79,11 +79,6 @@ def Use.writes : Use → Bool
   | .cellRead _ _ => false
   | _ => true
 
-/-- Whether an access is a read of cell `i`. -/
-def Use.readsCell (i : Nat) : Use → Bool
-  | .cellRead c _ => c == i
-  | _ => false
-
 /-- The cell an access touches as an accumulation, if any. -/
 def Use.cell? : Use → Option Nat
   | .opWrite c _ _ _ => some c
@@ -340,17 +335,8 @@ def combine : Option AccBy → Option AccBy → Option (Option AccBy)
   | none, w | w, none => some w
   | some a, some b => if a == b then some (some a) else none
 
-/-- Whether a way is a mark, whose writes take no old value. -/
-def marks : Option AccBy → Bool
-  | some (.mark _) => true
-  | _ => false
-
-def reads : BodyUse → Bool
-  | .oldRead _ => true
-  | _ => false
-
 def summarize (table : Table) (uses : List BodyUse) : Option (Option AccBy) :=
-  (uses.foldl (fun acc u =>
+  uses.foldl (fun acc u =>
     match acc, u with
     | none, _ => none
     | some w, .op row old clean => if old && clean then combine w (some (.op row)) else none
@@ -358,8 +344,7 @@ def summarize (table : Table) (uses : List BodyUse) : Option (Option AccBy) :=
     | some w, .oldRead onlyOld => if onlyOld then some w else none
     | some w, .measureRead reached => if reached then none else some w
     | some _, .other => none
-    | some w, .call g y => (get table (g, y)).bind (combine w)) (some none)).bind
-    fun w => if marks w && uses.any reads then none else some w
+    | some w, .call g y => (get table (g, y)).bind (combine w)) (some none)
 
 /-- Every new entry reads only earlier rounds, so no cycle can supply its
 own justification. Each round scans at most the recorded uses. -/
@@ -397,8 +382,9 @@ def Judges.bodyAcc (J : Judges Q) (roots : List BodyAcc.Key) : BodyAcc.Table :=
 `some` the one row with an accumulation identity at the cell's type, or the
 one marked value, when every write of the cell is such an accumulation and
 every other access of it a read of the old value one of the member's
-accumulating writes takes, reaching only such writes; a mark takes no old
-value, so a marked cell has no read. `none` when it accumulates by neither, a
+accumulating writes takes, reaching only such writes, which the reading says of
+each (`onlyOld`); a mark takes no old value, and no reading tells a read of a
+marked cell as such a read (`cellHow`). `none` when it accumulates by neither, a
 cell written both by a row and by a mark among them. A write
 through a call accumulates only for a loop's iterations. -/
 def Judges.cellAcc (J : Judges Q) (serves : Serves) (uses : List Use) (cell : Nat) : Option AccBy :=
@@ -428,8 +414,7 @@ def Judges.cellAcc (J : Judges Q) (serves : Serves) (uses : List Use) (cell : Na
         | _ => some xs)
     (some [])
   match ways with
-  | some (w :: ws) =>
-    if ws.all (· == w) && !(BodyAcc.marks (some w) && uses.any (·.readsCell cell)) then some w else none
+  | some (w :: ws) => if ws.all (· == w) then some w else none
   | _ => none
 
 /-- The accumulation of each cell by a list of members. -/

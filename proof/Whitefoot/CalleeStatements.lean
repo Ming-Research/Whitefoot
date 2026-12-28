@@ -558,8 +558,7 @@ theorem Judges.Accepts.uses {Q : Type} {J : Judges Q} {g x : String} (h : J.Acce
   obtain ⟨m, _, got⟩ := resolved_body mem
   intro u hu
   unfold BodyAcc.summarize at got
-  obtain ⟨folded, got, _⟩ := Option.bind_eq_some_iff.mp got
-  obtain ⟨xs, ys, step⟩ := foldl_each_some (fun _ => rfl) (J.body g x) none folded got u hu
+  obtain ⟨xs, ys, step⟩ := foldl_each_some (fun _ => rfl) (J.body g x) none way got u hu
   cases u with
   | op row fromOld clean => cases fromOld <;> cases clean <;> first | exact ⟨rfl, rfl⟩ | simp at step
   | mark v clean => cases clean <;> first | exact rfl | simp at step
