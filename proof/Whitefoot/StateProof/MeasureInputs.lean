@@ -1,4 +1,5 @@
 import Whitefoot.StateProof.Bounds.Contents
+import Whitefoot.StateProof.CallWrites
 import Whitefoot.StateProof.Entry
 import Whitefoot.StateProof.Extend
 import Whitefoot.StateProof.ReadMap
@@ -166,5 +167,57 @@ theorem Holds1.kept_in {u : SValuation} (held : Holds1 st v y w ty)
   rw [Growing.content_cases u wf next sub (Or.inl (has_of_mem member)), ← keep _ member, value]
 
 end Read
+
+/-- A call's clause batch is installed only after its writes and its
+table result. Keep the intermediate valuation to connect the completed
+versions to the same witness as the result and selected clause values. -/
+theorem call_inputs {st : State σ} {info : CallInfo σ} {a' : ArrivalAt σ}
+    {prior : SValuation → Prop} {params : List (RootEntry σ.toRelSetting)}
+    {result : RootEntry σ.toRelSetting} (laws : StateLaws σ) (wf : st.WellFormed = true)
+    (formed : info.formedIn st = true) (input : prior v) (covered : CoversUnder σ st a v)
+    (returned : CallReturned σ st info v a a' params result)
+    (args : ReturnArgs σ st info v params) (res : ResultEntry σ info result)
+    (posts : PostconditionsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history))
+    (invs : InvariantsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history)) :
+    ∃ w, FromCall st info a a' result.held prior w ∧ CoversUnder σ (callContinuation σ st info) a' w ∧
+      (∃ before, KeepsInputs st v before ∧ CallInputs st info a' before ∧
+        CoversUnder σ (callValued σ st info) a' before ∧ KeepsInputs (callValued σ st info) before w ∧
+        w = before.supply ((info.result, some result.held) :: (callReadMap σ st info).2.batch σ
+          (returnFrame σ params result a.store a'.store a'.history))) ∧
+      ∀ c ∈ info.returnClauses, ∀ u ∈ c.1.readUses, ∀ b y, u.selection = some b →
+        u.mapped (callReadMap σ st info).2 = some y → (callReadMap σ st info).2.length u.root = none →
+        ∃ x ty, Holds1 (callContinuation σ st info) w y x ty ∧ typedHeld σ (.owned x) ty = true := by
+  obtain ⟨before, raw, kept, inputs, names⟩ :=
+    callWritesCovered σ st info a a' v params result laws wf formed covered returned
+  obtain ⟨w, batch, versions, selected, reads, old, value, own, lookup, agrees⟩ :=
+    CallReads.returned_reads transfersExtend tableReads σ st info a a' v before params result
+      laws wf formed covered returned args res raw kept names
+  obtain ⟨nodes, after⟩ := continuation_at (a := a) readMapMeans laws formed res posts invs reads lookup agrees
+  refine ⟨w, ⟨⟨v, input, covered, fun n hn => (kept n hn).trans (old n hn)⟩, ?_, ?_⟩,
+    after, ⟨before, kept, inputs, raw, versions, batch⟩, ?_⟩
+  · rw [evalAll_of_nodes w nodes]
+    exact value
+  · intro n hn fresh prev start src row kind
+    exact (own n (callValued_nodes st info n hn)).trans (inputs n hn fresh prev start src row kind)
+  · rintro ⟨s, tag⟩ member u use b y sel mapped single
+    have available := (returned.2.2.2.2.2.2.1 s tag member u use).1
+    obtain ⟨e, ty, x, he, _, ref, capture, kind, _⟩ := available_selection sel available
+    have legs := selected u (List.mem_flatMap.2 ⟨(s, tag), member, use⟩) b sel e ty he ref (by
+      intro z eq
+      rw [eq] at kind
+      exact kind)
+    have actual : captureContents (if b then a.store else a'.store) e.held = some x := by
+      cases b <;> exact capture
+    obtain ⟨z, held, typed⟩ := mapped_typed_of_version sel mapped legs single actual (by
+      intro plain
+      cases eq : e.held with
+      | ref => rw [eq] at kind; exact kind
+      | owned => rw [eq] at kind; exact kind.elim
+      | range => exact (plain _ _ _ eq).elim) (fun _ _ h => h.elim)
+    refine ⟨z, ty, ⟨?_, ?_⟩, typed⟩
+    · rw [nodes]
+      exact held.node
+    · rw [evalAll_of_nodes w nodes]
+      exact held.content
 
 end Kernel.StateProof
