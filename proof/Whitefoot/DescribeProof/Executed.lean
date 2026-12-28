@@ -45,6 +45,7 @@ structure StaticOwnership (w : Witness R) (src : SourceProgram) (start : EntrySt
   named : programPlacesNamed (R.cells src) (R.answers src) (R.bodies src) = true
   invariantReads : InvariantReadsListed (R.symbolic src) (R.stateAt src) (R.source src).fns w.nodeOf (R.bodies src)
   states : readOnlyStatesKept (R.cells src) (R.answers src) (R.bodies src) = true
+  waits : ∃ waits, WaitsFormed waits (R.bodies src)
 
 /-- What `ContextPremises` says of the reader's sites and names. -/
 structure StaticContexts (R : Reader) (src : SourceProgram) : Prop where
@@ -125,7 +126,7 @@ theorem DescribePremises.static (h : DescribePremises w permits src env start re
   sound := h.sound
   validity := h.validity
   ownership := ⟨h.ownership.views, h.ownership.constants, h.ownership.named, h.ownership.invariantReads,
-    h.ownership.states⟩
+    h.ownership.states, h.ownership.waits⟩
   contexts := ⟨h.contexts.sites, h.contexts.names⟩
   rows := ⟨h.rows.texts, h.rows.once⟩
   callsRead := h.callsRead

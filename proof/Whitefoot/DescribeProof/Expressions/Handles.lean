@@ -42,7 +42,7 @@ theorem waiting_resolution {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Real
       ∀ y v, acc.place = Place.binding f.act y → m.store.get? acc.place = some v →
         v.targets = none ∨ Kernel.refValid m.trace (.binding f.act y) = true := by
   obtain ⟨fn, j, b, node, a, _, x, target, guard, _, point, body, atNode, state, only, agree, _⟩ :=
-    GuardReads.waiting_frame reach live hs hp hm hf
+    GuardReads.waiting_frame reach (allAgree_of_agreeing returnAgrees R m reach) live hs hp hm hf
   refine ⟨fn, j, b, node, a, x, target, guard, point, body, atNode, state, only, ?_⟩
   rintro ⟨binder, p⟩ handle
   intro kw sa resolving acc dests matched held y v at_ get
