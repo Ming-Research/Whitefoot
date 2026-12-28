@@ -689,9 +689,24 @@ def measureClosure (σ : StateSetting) (tyOf : String → Option σ.Ty) :
     if seen.any fun q => q.1.beq p.1 && q.2 == p.2 then measureClosure σ tyOf n seen todo
     else measureClosure σ tyOf n (seen ++ [p]) (todo ++ measuresIn ((measureRels σ tyOf p).flatMap Rel.reads))
 
+/-- Every initial occurrence takes one queue entry, duplicates included.
+TYPE-12's Measures cells refer only to measures of the same base. Each
+distinct cell on that base is expanded at most once, so counting every
+read its relations can enqueue covers the entire walk, including cycles. -/
+def allMeasures (σ : StateSetting) (tyOf : String → Option σ.Ty) (todo : List (Term × String)) :
+    List (Term × String) :=
+  let bases := todo.foldl (init := ([] : List Term)) fun seen p =>
+    if seen.any (·.beq p.1) then seen else p.1 :: seen
+  let work := bases.foldl (init := todo.length) fun n t =>
+    match typeOf σ.toRelSetting tyOf t with
+    | none => n
+    | some ty => (σ.partMeasures ty).foldl (init := n) fun k m =>
+        k + (measuresIn ((measureRels σ tyOf (t, m)).flatMap Rel.reads)).length
+  measureClosure σ tyOf work [] todo
+
 /-- The measures the relations read, with those their cells name. -/
 def measuresOf (σ : StateSetting) (tyOf : String → Option σ.Ty) (rs : List Rel) : List (Term × String) :=
-  measureClosure σ tyOf 256 [] (measuresIn (rs.flatMap Rel.reads))
+  allMeasures σ tyOf (measuresIn (rs.flatMap Rel.reads))
 
 /-- A form with no translation is left out. -/
 def skip {α : Type} : Tr σ α → Tr σ (Option α)
@@ -2009,7 +2024,7 @@ def measureFactsTr (E : Env σ) (todo : List (Term × String)) : Tr σ (List Lit
       let ends := match σ.range (σ.int 64 false) with
         | some (lo, hi) => if r.typed then [Lit.le (Affine.ofConst lo - e), Lit.le (e - Affine.ofConst hi)] else []
         | none => []
-      return (ends ++ rs.map (·.lit)).map (under ds)) (measureClosure σ (E.typeName {}) 256 [] todo)
+      return (ends ++ rs.map (·.lit)).map (under ds)) (allMeasures σ (E.typeName {}) todo)
   return ls.flatten
 
 /-- The reads of a clause that name none of its bound variables. -/
