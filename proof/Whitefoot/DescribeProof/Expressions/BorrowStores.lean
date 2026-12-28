@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.Expressions.Values
+import Whitefoot.DescribeProof.Forms.Taken
 import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 import Whitefoot.ConcurrencyProof.ReplayEdits
 import Whitefoot.OwnProofs.EntryKeySets

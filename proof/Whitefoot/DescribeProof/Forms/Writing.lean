@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.BorrowTarget
 import Whitefoot.DescribeProof.Forms.Names
 import Whitefoot.DescribeProof.Forms.RootNames
 import Whitefoot.DescribeProof.Forms.Simple
@@ -217,6 +218,58 @@ structure Spare (strand : Strand SourcePt) : Prop where
   records : ∀ next t acc, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store next t acc →
     RefsApart (.binding f.readAct displacedName) acc
 
+/-- Saving the old value changes just the temporary's root. The actual
+reference record at the next write excludes that root from the target. -/
+theorem replace_borrow (bindings : BindingRows R src m f strand) (plain : strand.reach.redirect = [])
+    (spare : Spare R src m f strand) {x : String} {p : Place} {keys : List Place}
+    {next : Row SourcePt} {t : Store} {es : List RowEvent}
+    {Post : Store → List RowEvent → Control SourcePt → Prop} {Site : Prop}
+    (ending : BindingEnd next)
+    (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
+      (.read (Place.binding f.readAct x) fun o => .write (Place.binding f.readAct displacedName) o
+        (.write (Place.binding f.readAct x) (.ref p keys) next)) t es) :
+    t.placeExists p = true ∨ Does strand.reach Post Site
+      (.read (Place.binding f.readAct x) fun o => .write (Place.binding f.readAct displacedName) o
+        (.write (Place.binding f.readAct x) (.ref p keys) next)) t es := by
+  let dst := Place.binding f.readAct x
+  let old := Place.binding f.readAct displacedName
+  let value := Held.ref p keys
+  let last : Row SourcePt := .write dst value next
+  let read : Row SourcePt := .read dst fun o => .write old o last
+  obtain ⟨added, row, u, step⟩ : ∃ added row u, RowAdvance strand.reach read t
+      { kind := .read, place := dst.redirectBy strand.reach.redirect } added row u := bindings.goes path
+  have ran := step.runs es
+  have cut := RowPrefix.step path step
+  unfold read at step
+  cases step with
+  | read _ _ _ =>
+    rename_i o
+    obtain ⟨saved, row, u, move⟩ : ∃ saved row u, RowAdvance strand.reach (.write old o last) t
+        { kind := .write, place := old.redirectBy strand.reach.redirect } saved row u := bindings.goes cut
+    have ran' := move.runs (es ++ [.access { kind := .read, place := dst.redirectBy strand.reach.redirect } none])
+    have atWrite := RowPrefix.step cut move
+    cases move with
+    | write _ _ put =>
+      rcases bindings.written x p keys next u _ ending atWrite with bound | done
+      · left
+        obtain ⟨added, row, final, step⟩ : ∃ added row final, RowAdvance strand.reach last u
+            { kind := .write, place := dst.redirectBy strand.reach.redirect } added row final :=
+          bindings.goes atWrite
+        have records := spare.records _ _ _ (RowPrefix.step atWrite step)
+        unfold last at step
+        cases step with
+        | write =>
+          rw [plain] at records put
+          have away : p.root ≠ old.root := records dst.root [p] value.support
+            (List.mem_append_right _ (List.mem_cons_of_mem _ List.mem_cons_self)) p (.inl List.mem_cons_self)
+          exact (PlaceFrame.put_exists_of_not_above (q := p) put
+            (fun covers => (away (ov_covers_iff.mp covers).1).elim)).symm.trans bound.present
+      · right
+        change Does strand.reach Post Site read t es
+        unfold Does
+        rw [ran, ran']
+        exact done Post Site
+
 /-- An assignment's write over a value: the row reads the value, keeps it in
 the temporary and writes. The edge has only the write. -/
 theorem does_displaced (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written)
@@ -370,7 +423,8 @@ theorem set_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
     (spare : Spare R src m f strand)
     (unnamed : ∀ r ∈ st0.roots, r.1 ≠ displacedName)
     (fits : AssignsTyped R src st0 rd fuel p e)
-    (present : RowBorrowPresent R src strand f rd fuel e a.store)
+    (bindings : BindingRows R src m f strand)
+    (borrowTy : borrowedOutright e ≠ none → ∀ ty, rd.exprTy e = some ty → ∃ t, (R.setting src).referent ty = some t)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
   have here : fn.name = name := row.named.symm
@@ -398,8 +452,8 @@ theorem set_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
       have rootless := rootless_append (expr_rootless gives) (target_rootless writes)
       have updated : targetUpdateOf? (R.params src) (R.source src) name pi.stmt = none := by
         simp only [targetUpdateOf?, expr, Option.bind_some, library]
-      have edge_ : OnEdge R src f st0 (acts ++ ws) :=
-        onEdge_of_made (fun e mem => row.listed e (by rw [edges]; exact mem)) (by rw [← edges]; exact row.some_)
+      obtain ⟨⟨after, kept⟩, edge_⟩ :=
+        kept_onEdge_of_made (fun e mem => row.listed e (by rw [edges]; exact mem)) (by rw [← edges]; exact row.some_)
           rootless.plain
       have formed_ : st0.actsFormed (acts ++ ws) = true := by
         obtain ⟨after, mem⟩ := edge_
@@ -411,6 +465,30 @@ theorem set_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
       simp only [stmtRow, early0, kind, target, expr, update, updated, call, object, library, next, row.scope,
         row.fuels, BEq.rfl, Nat.reduceBEq, Bool.false_eq_true, ↓reduceIte]
       intro stood
+      refine does_borrow (rd := rd) stood.path ?_ fun present => ?_
+      · intro direct t es place keys cut
+        obtain ⟨ty, typed⟩ := Option.isSome_iff_exists.mp (given _ _ _ writes)
+        obtain ⟨base, refers⟩ := borrowTy direct ty typed
+        have typedAfter := (row.expressions.values s f strand row.ready row.at_ fn row.fn_ _ rd fuel _ written
+          row.reads e inside _ acts v gives _ a held acc (begun.along.inRow (acts := acts) stood.valid.validWith edge_.before)).1
+        obtain ⟨x, bare⟩ := borrow_target row.laws row.wellFormed writes formed_ kept (typedAfter ty typed) refers
+          (R.params src) (R.source src) f.readAct
+        simp only [bare] at cut ⊢
+        by_cases short : fuel = 1
+        · rw [if_pos short]
+          exact .inr (does_outside fun owner => absurd owner (by decide +kernel))
+        rw [if_neg short] at cut ⊢
+        split at cut
+        · rename_i mode
+          rw [mode]
+          exact .inr (does_outside fun owner => absurd owner (by decide +kernel))
+        · rename_i mode
+          rw [mode]
+          exact (bindings.written x place keys _ t es binding_edge cut).imp
+            DescribeProof.BoundBorrow.present (fun done => done _ _)
+        · rename_i mode
+          rw [mode]
+          exact replace_borrow bindings row.plain spare binding_edge cut
       refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along
         edge_.before stood present ?_
       intro h b out acc along _ stood value
@@ -463,7 +541,7 @@ theorem give_takes
     (call : callOf (R.params src) (R.source src) e = none)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) name e = none)
     (object : objectOf (R.params src) (R.source src) e = none)
-    (present : RowBorrowPresent R src strand f rd fuel e a.store)
+    (bindings : BindingRows R src m f strand)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
   have here : fn.name = name := row.named.symm
@@ -490,6 +568,7 @@ theorem give_takes
     simp only [stmtRow, early0, kind, init, expr, call, object, library, row.scope, row.fuels, Nat.reduceBEq,
       Bool.or_self, Bool.false_eq_true, ↓reduceIte]
     intro stood
+    refine does_binding (rd := rd) bindings binding_edge stood.path fun present => ?_
     refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along
       edge_.before stood present ?_
     intro h b out acc along _ stood value
