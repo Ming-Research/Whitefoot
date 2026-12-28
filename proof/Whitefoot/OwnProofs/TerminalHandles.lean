@@ -2,6 +2,7 @@ import Whitefoot.OwnProofs.HandleCount
 import Whitefoot.OwnProofs.Owed
 import Whitefoot.OwnProofs.ExitStoreSame
 import Whitefoot.OwnProofs.CountHost
+import Whitefoot.OwnProofs.WordsKept
 
 /-!
 # The states of a sequential program hold older objects (#1039)
@@ -736,11 +737,18 @@ private theorem row {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P 
       have wf := reachableWellFormed C P R.code R.env m run.1
       have root := Store.root?_of_mem
         (Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup run.1⟩ hx).1 mem
-      have off : ∀ y, k.root q ≠ .binding f.act y := by cases k <;> simp [ObjKind.root]
-      have kept := BinderSet.row_keeps reach run hx rf.point rf.body rf.hn (r := k.root q)
-        (fun _ => by cases k <;> first | contradiction | rfl)
-        (fun y eq => (off y eq).elim) fun y eq => (off y eq).elim
-      exact h.older k q v (root_mem (kept.symm.trans root))
+      cases k with
+      | shared => contradiction
+      | word =>
+        rcases WordsKept.row_words reach run hx rf.point rf.body rf.hn q with same | ⟨_, z, now, bare⟩
+        · exact h.older .word q v (root_mem (Eq.trans (Eq.symm same) root))
+        · have eq : v = .owned z := Option.some.inj (root.symm.trans now)
+          subst v
+          exact below_bare (v := .owned z) bare
+      | frozen =>
+        have kept := BinderSet.row_keeps reach run hx rf.point rf.body rf.hn (r := .frozen q)
+          (fun _ => rfl) (fun _ eq => nomatch eq) (fun _ eq => nomatch eq) fun _ eq => nomatch eq
+        exact h.older .frozen q v (root_mem (kept.symm.trans root))
     have hx' : Safe x (f :: fs) := ⟨h.one, h.origins, older, hb₁⟩
     let ks := evs.map RowEvent.toEvKind
     let y := (x.emit [] ks).noteClaims (RowEvent.accesses evs)

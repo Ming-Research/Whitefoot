@@ -151,7 +151,7 @@ theorem there_of_captured {σ : StateSetting} {s : Store} {h : Held} {rty : σ.T
     exact ⟨w, held, typed⟩
   | range b es ks =>
     simp only [captureTyped, Bool.and_eq_true, Option.any_eq_true, List.all_eq_true] at captured
-    obtain ⟨⟨-, apart⟩, el, element, each⟩ := captured
+    obtain ⟨⟨⟨-, apart⟩, -⟩, el, element, each⟩ := captured
     exact ⟨projectRange s es, rfl, placesApart_nodup apart, fun p hp => (each p hp).1, el, element,
       fun p hp => (each p hp).2⟩
 
@@ -285,7 +285,7 @@ theorem entryArgumentsApart : EntryArgumentsApart := by
       rwa [(Formed.entry_point fn').1, (Formed.entry_point g).1] at same)
     have gives := passes covered formed typed others rows R w permits src env entryStart received h free made earlier
       before (so.before _ (List.suffix_refl _)) caller k strand passed.ready passed.found st acts info inputs
-      passed.state passed.owed passed.traced store events c args passed.ran passed.enters.passes a1 values passed.taken
+      passed.state passed.owed passed.traced store events c (entryOf fn') args passed.ran passed.enters a1 values passed.taken
     obtain ⟨given, -, -⟩ := passed_meets h free so.execution
       (references covered formed ways R w permits src env entryStart received h free made earlier before) bound passed
       gives ready arrives first entry

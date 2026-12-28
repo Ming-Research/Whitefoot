@@ -66,7 +66,7 @@ its types [PROG-3], where the caller's binding `x` is of type `callerTy x`
 and object `i` holds a value of type `objectTy i`: each object's value is of
 its type and its walk is that type's derived walk [STOR-3], each binding of
 the caller holds a value of its type under a name the machine gives no
-binding of its own and no member's copy or temporary (`OpenName`), which the
+binding of its own and no member's copy, temporary or opened state's (`OpenName`), which the
 implementation is free to choose, since no rule observes it, each value parameter's argument is of the parameter's
 type, and each reference parameter's selects what a call may pass it
 (`startSelects`). -/
