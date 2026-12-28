@@ -164,6 +164,19 @@ theorem initial (real : R.EntryChecks) : R.AgreedRun (Machine.start R.code) :=
 
 end Realized.EntryChecks
 
+/-- Full realization supplies the static checks, each source and each edge. -/
+theorem Realized.realization_iff {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} :
+    RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val ↔
+      R.Static ∧ (∀ m, R.RealizesAt m) ∧ ∀ m src n, R.Carries m src n := by
+  constructor
+  · intro h
+    have entry := Realized.EntryChecks.of_realizes h
+    obtain ⟨_, _, apart, calls, tails, cover, writes, refs, _, _, ⟨_, results⟩, rows, ⟨walks, values⟩, edges, cells⟩ := h
+    exact ⟨⟨entry, apart, calls, tails, cover, writes, refs, results, cells⟩,
+      fun m => ⟨rows m, walks m, values m⟩, fun m src n => edges m n src⟩
+  · rintro ⟨checks, rows, edges⟩
+    exact checks.realizes rows edges
+
 theorem startAgrees : StartAgrees := fun _ _ _ _ _ _ reach =>
   (Realized.EntryChecks.of_realizes reach.1).agrees
 

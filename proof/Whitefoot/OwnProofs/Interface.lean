@@ -1010,6 +1010,59 @@ theorem bodyChecks_of_realizes {R : Realized C P Ty}
     (h : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) : R.BodyChecks :=
   ⟨h.1, h.2.1, h.2.2.2.2.2.2.2.2.1⟩
 
+/-- The part of realization that can be checked without following any path. -/
+structure Static (R : Realized C P Ty) : Prop extends R.EntryChecks where
+  apart : programArgsApart R.tc R.pr R.prog = true
+  calls : callsTyped R.tc R.prog = true
+  tails : tailArgsFromParams R.tc R.pr R.prog = true
+  cover : rowsCover R.tc R.pr R.prog = true
+  writes : writesFromRows R.prog = true
+  refs : refArgsApart R.tc R.pr R.prog = true
+  resultCount : entryReturnsOne R.prog = true
+  cells : LawfulCells R.tc
+
+/-- The obligations of the rows at one source, including the walk and the
+host values only where the corresponding control occurs. -/
+structure RealizesAt (R : Realized C P Ty) (m : Machine P) : Prop where
+  rows : RowsRealizeAt R.code R.env R.tc R.pr R.prog R.nodeOf R.val m
+  walks : CreationsWalkAt R.code R.env R.tc R.prog R.nodeOf m
+  values : HostValuesFitAt R.code R.env R.tc R.pr R.prog R.nodeOf R.val m
+
+abbrev AnswersAt (R : Realized C P Ty) (m : Machine P) : Prop :=
+  ProvesHoldsAt R.code R.env R.tc R.pr R.nodeOf R.val m
+
+abbrev Carries (R : Realized C P Ty) (m : Machine P) (src : StepSource) (n : Machine P) : Prop :=
+  CapturesKeptOn R.code R.env R.tc R.pr R.prog R.nodeOf R.val m n src
+
+theorem Static.realizes {R : Realized C P Ty} (h : R.Static)
+    (rows : ∀ m, R.RealizesAt m) (edges : ∀ m src n, R.Carries m src n) :
+    RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val :=
+  ⟨h.accepted, h.formed, h.apart, h.calls, h.tails, h.cover, h.writes, h.refs, h.names, h.point,
+    ⟨h.arguments, h.resultCount⟩, fun m => (rows m).rows, ⟨fun m => (rows m).walks, fun m => (rows m).values⟩,
+    fun m n src => edges m src n, h.cells⟩
+
+/-- A new running frame mapped to a function's entry has an actual node.
+Only the incoming edge needs this witness, even for a callee whose first row
+will get stuck. -/
+def EntryNodes (R : Realized C P Ty) (m : Machine P) : Prop :=
+  ∀ {s st f fn b}, RunningFrame R.code R.env m s st f →
+    R.nodeOf f.point = some (fn, 0) → R.prog[fn]? = some b → 0 < b.nodes.length
+
+/-- Facts at strict predecessors, on every path to this machine. The edge is
+explicit so that a caller can use its source without asking anything of the
+row at the destination. -/
+def Before (R : Realized C P Ty) (K : Machine P → Prop) (m : Machine P) : Prop :=
+  ∀ u v src, Reaches R.code R.env (Machine.start R.code) u →
+    stepAt R.code R.env u src = some v → Reaches R.code R.env v m → K u
+
+theorem Before.inclusive {R : Realized C P Ty} {K : Machine P → Prop} {m : Machine P}
+    (past : R.Before K m) (now : K m) :
+    ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u m → K u := by
+  intro u reach path
+  cases path with
+  | refl => exact now
+  | step u v _ src step rest => exact past u v src reach step rest
+
 /-- What every machine of a realized run has, with `K` for what is known
 beside it: the code realizes the program, the state's facts hold where proved,
 the run reaches the machine, the store the execution started with holds the
@@ -1026,6 +1079,11 @@ def ReachedWith (R : Realized C P Ty) (K : Machine P → Prop) (m : Machine P) :
 /-- The facts about shared objects at a machine of the run (`MachineFacts`). -/
 abbrev facts (R : Realized C P Ty) (m : Machine P) : Prop :=
   MachineFacts R.code R.env R.tc R.pr R.prog R.nodeOf m
+
+theorem Before.passedFacts {R : Realized C P Ty} {m : Machine P}
+    (past : R.Before R.facts m) (now : R.facts m) :
+    PassedFacts R.code R.env R.tc R.pr R.prog R.nodeOf m :=
+  past.inclusive now
 
 /-- What the statements about a machine of a realized run take: the facts
 about shared objects hold at each machine passed on the way to it
