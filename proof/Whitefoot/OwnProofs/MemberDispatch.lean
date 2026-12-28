@@ -89,13 +89,13 @@ theorem simulateGroups (limit : NoneTaken last)
       Launch.Running R.code R.env u t f rest u.store [] (.overlap ms cells next) →
       ∀ b fn j node, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → b.nodes[j]? = some node →
       MemberControl.launch b fn R.nodeOf f (u.counts f.origin).started node ms next = true →
-      R.env.overlap f.origin (u.counts f.origin).sites = false → (S).Passes (view u) (view v))
+      R.env.overlap f.origin (u.counts f.origin).sites = false → Turns R sizes (scheduled) u (.strand t.id) v)
     (retire : ∀ u (t : Strand P) v, startTo u → Timed R.code R.env sizes u (.strand t.id) v →
       Reaches R.code R.env v last → NoneTaken v →
       ∀ f below tail, Launch.Running R.code R.env u t f (below :: tail) u.store [] (.ret []) →
       Exposes R.nodeOf f below tail →
       MemberControl.ends R.nodeOf f below (Code.rowAt R.code f.point f.act) = true →
-      (S).Passes (view u) (view v)) :
+      Turns R sizes (scheduled) u (.strand t.id) v) :
     Simulation R sizes last (scheduled) := by
   apply simulateRows R sizes last pieces limit rows waiting part
   intro u s v start timed finish after checks t f rest runs frames active ready store events ctl ran
@@ -130,7 +130,7 @@ theorem simulateGroups (limit : NoneTaken last)
         fun ms cells next eq => group ⟨ms, cells, next, eq⟩
       obtain ⟨entry, continues⟩ := points store events ctl ran
       have one := no_extra R runs frames ran read single
-      refine .step _ _ _ (.strand t.id) (Or.inl ⟨u, v, start, timed, finish, rfl, rfl, ?_⟩) (.refl _)
+      refine .one (Or.inl ⟨u, v, start, timed, finish, rfl, rfl, ?_⟩)
       apply row_scheduled R.nodeOf timed runs frames active ready top ran one
       exact same_checked _ _ _ _ _ _ _ _ _ top read single entry continues
   · have endRow := (MemberControl.handover ends).1

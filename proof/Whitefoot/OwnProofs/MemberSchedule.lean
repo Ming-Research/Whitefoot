@@ -85,14 +85,14 @@ theorem simulate
     (modeStep : ∀ u s v, startTo u → Timed R.code R.env sizes u (.strand s) v →
       Reaches R.code R.env v last → u.ended = none → ∀ t, u.strand? s = some t →
       t.completed = false → u.exhausted R.env = false → t.pending = [] →
-      (S).Passes (view u) (view v)) :
+      Turns R sizes (scheduled) u (.strand s) v) :
     Simulation R sizes last (scheduled) := by
   constructor
   · intro u src v start timed finish
     have single : stepAt (Program.mk R.code) (environment (ofExtra sizes) R.env) (view u) src =
-        some (view v) → (S).Passes (view u) (view v) := by
+        some (view v) → Turns R sizes (scheduled) u src v := by
       intro ok
-      exact .step _ _ _ src (Or.inl ⟨u, v, start, timed, finish, rfl, rfl, ok⟩) (.refl _)
+      exact .one (Or.inl ⟨u, v, start, timed, finish, rfl, rfl, ok⟩)
     cases src with
     | host s => apply single; rw [project_host, timed.1]; rfl
     | terminate => apply single; rw [project_terminate, timed.1]; rfl

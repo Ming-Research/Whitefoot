@@ -379,6 +379,9 @@ theorem places_at (places : CodePath → List Place) (act : ActId) :
     exact Probe.RowsRealized.rowEnds_mono (fun _ h => start_places h) (fun _ _ => trivial) (start_row act)
   · exact rowEnds_all (quiet (quietAt x hx hs f b hf hb)) _
 
+/-- No point of the first case is of a member of a parallel group. -/
+theorem layout_plain : ∀ x ∈ layout, x.1.caller = none := by decide
+
 /-- The code the construct table generates for the first case realizes the
 program's calls, under every environment. No path of the program has a step,
 so none has a position. -/
@@ -388,6 +391,7 @@ theorem firstCase_realizesCalls (env : Env) : RealizesCalls firstCaseCode env pr
     exact eachSite_mem _ pt fn i layout nodesRealized (siteIn_mem layout pt (fn, i) hs) act f b hf hb
   · apply destinationsRealized_of
     intro pt act fn i f b hs hf hb places
+    rw [(SourcePt.reading_plain (layout_plain (pt, fn, i) (siteIn_mem layout pt (fn, i) hs))).1]
     exact places_at places act (pt, fn, i) (siteIn_mem layout pt (fn, i) hs) f b hf hb
   · intro m s st fr fn i f b site store evs ctl args _ _ _ _ _ _ _ k move place offsets v bits signed z _ _ a q l t
       last res _

@@ -313,6 +313,10 @@ omit [PointReading P] in
 theorem attempt_row (k : Control P → Control (Point P)) (r : StrandReach) (x : Row P) :
     (row k x).attempt r = x.attempt r := by cases x <;> rfl
 
+omit [PointReading P] [Code C P] in
+theorem claimed_row (k : Control P → Control (Point P)) (r : StrandReach) (s : Store) (x : Row P) :
+    (row k x).claimed r s = x.claimed r s := by cases x <;> rfl
+
 theorem Ordered.attempts (h : Ordered R sizes last) (attempt : RowsAttemptTheirNode R) :
     (S).RowsAttemptTheirNode := by
   intro v s t g fn j c a node running at_ inBody
@@ -325,7 +329,7 @@ theorem Ordered.attempts (h : Ordered R sizes last) (attempt : RowsAttemptTheirN
       stackRootTy R.prog R.nodeOf (readFrames R.nodeOf st.frames) :=
     funext (fun store => k.types (last := last) store)
   unfold attemptRealizes
-  rw [attempt_row, k.val_eq, k.act, k.before_eq, types]
+  rw [attempt_row, claimed_row, k.val_eq, k.act, k.before_eq, types]
   rfl
 
 theorem Ordered.keepsHandles (h : Ordered R sizes last) (keep : RowsKeepHandles R) :

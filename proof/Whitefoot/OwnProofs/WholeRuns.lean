@@ -288,8 +288,7 @@ theorem run_realizes (free : R.MemberFree) (real : RealizesProgram R.code R.env 
         have same := MemberFree.seen_own own (free.launches m s st f on.1) saw
         rw [← frames, free.frames running, own, same] at acts
         unfold stepRealizes
-        change nodeAt? R.tc R.prog R.pr fn j = some here at found
-        rw [found]
+        rw [show nodeAt? R.run.tc R.run.prog R.run.pr fn j = some here from found]
         exact acts
       · obtain ⟨b, body, ground⟩ := grounds m s st f fn j on at_ p q yes
         rw [own] at ground
@@ -299,6 +298,7 @@ theorem run_realizes (free : R.MemberFree) (real : RealizesProgram R.code R.env 
     rw [MemberFree.own_frame (free.own running)] at fit
     exact fit
 
+omit [DecidableEq Ty] in
 theorem run_provesHolds (free : R.MemberFree) (holds : ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val) :
     R.run.provesHolds := by
   intro m s st f fn j running at_ v keys q yes

@@ -22,6 +22,9 @@ namespace ComparedCalls
 open Kernel Probe.Calls RelProbe StateProbe
 open StateProof.ComparedCalls
 
+/-- No point here is of a member of a parallel group. -/
+instance : PointReading Nat := {}
+
 /-! ## Windows as the machine stores them -/
 
 def word (i : Nat) (a : Owned) : Option Int :=

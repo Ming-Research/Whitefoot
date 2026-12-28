@@ -12,10 +12,6 @@ The rest of each path is evaluated in the launch store. -/
 
 namespace Kernel.LaunchFrame
 
-attribute [local instance] PointReading.own
-set_option allowUnsafeReducibility true
-attribute [local reducible] Frame.readAct
-
 variable {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     {c : Started SiteCode} {env : Env} {m : Machine SourcePt} {f : Frame SourcePt}
     {prog : Prog T K} {r : Realization T SourcePt}
@@ -28,8 +24,8 @@ def AtRow (c : Started SiteCode) (env : Env) (prog : Prog T K) (r : Realization 
     (ms : Nat → Machine SourcePt) (n : Nat) (f : Frame SourcePt) (p q : SitePlace) : Prop :=
   ∃ j ≤ n, ∃ s st g fn i b, RunningFrame c env (ms j) s st g ∧
     r.site g.point = some (fn, i) ∧ prog.fn? fn = some b ∧
-    Names c.code.base.source (ms j).store (ms n) f g.act b.boundary (r.states fn i) p ∧
-    Names c.code.base.source (ms j).store (ms n) f g.act b.boundary (r.states fn i) q
+    Names c.code.base.source (ms j).store (ms n) f g.readAct b.boundary (r.states fn i) p ∧
+    Names c.code.base.source (ms j).store (ms n) f g.readAct b.boundary (r.states fn i) q
 
 /-- The descriptions at the two actual accesses and the source correspondence
 needed when the two paths use the enclosing row. -/

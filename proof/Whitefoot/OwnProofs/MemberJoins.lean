@@ -184,7 +184,7 @@ theorem simulateRows (limit : NoneTaken last)
       ∀ t f rest, RunningFrame R.code R.env u s t f → t.frames = f :: rest →
       t.completed = false → u.exhausted R.env = false →
       ∀ store events ctl, R.result u t f = .ok store events ctl →
-      (S).Passes (boundaryOf u) (boundaryOf v)) :
+      Turns R sizes (scheduled) u (.strand s) v) :
     Simulation R sizes last (scheduled) := by
   apply simulate R sizes last pieces part
   intro u s v start timed finish live t found active ready empty
@@ -208,7 +208,7 @@ theorem simulateRows (limit : NoneTaken last)
           store events ctl ran
   · have ok := waiting_scheduled R.nodeOf timed live found active ready empty md
       (waiting u reach before live t (List.mem_of_find?_eq_some found) active)
-    exact .step _ _ _ (.strand s) (Or.inl ⟨u, v, start, timed, finish, rfl, rfl, ok⟩) (.refl _)
+    exact .one (Or.inl ⟨u, v, start, timed, finish, rfl, rfl, ok⟩)
 
 end Rows
 

@@ -33,11 +33,11 @@ theorem group_simulation (sizes : Extra) {last : Machine P} (limit : NoneTaken l
   · intro u t v start timed finish after f rest ms cells next running b fn j node _ body _ check _
     have reach := (originalPath R sizes start).tail (s := .strand t.id) timed.1
     have before := after.before (originalPath R sizes start) (.step _ _ _ _ timed.1 (.refl _))
-    exact launch_passes (fun _ _ _ h => h) start timed finish running body check after
+    exact pieces_turns R sizes last <| launch_passes (fun _ _ _ h => h) start timed finish running body check after
       (stands u (originalPath R sizes start) before) (stands v reach after)
   · intro u t v start timed finish after f below tail running exposed ends
     have before := after.before (originalPath R sizes start) (.step _ _ _ _ timed.1 (.refl _))
-    exact retire_passes R sizes last (fun _ _ _ h => h) start timed finish running exposed ends
+    exact pieces_turns R sizes last <| retire_passes R sizes last (fun _ _ _ h => h) start timed finish running exposed ends
       (stands u (originalPath R sizes start) before t (List.mem_of_find?_eq_some running.lookup)).1
 
 /-- A machine of the execution that has taken no site is one of the run. -/

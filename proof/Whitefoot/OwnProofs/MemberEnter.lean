@@ -204,7 +204,7 @@ theorem enter_mid {B : Machine (Point P)} {k : Nat} (live : u.ended = none) (fou
 /-- One turn begins each member, and records its bindings. -/
 theorem begins_path {pieces : Machine (Point P) → StepSource → Machine (Point P) → Prop}
     (start : startTo u) (timed : Timed R.code R.env sizes u (.strand t.id) v) (finish : Reaches R.code R.env v last)
-    (given : ∀ a src b, Piece R sizes last a src b → pieces a src b)
+    (given : ∀ a src b, PieceOf R sizes last u t v a src b → pieces a src b)
     (live : u.ended = none) (found : u.strand? t.id = some t) (active : t.completed = false) (md : t.mode = .run)
     (frames : t.frames = f :: fs) (here : f.readAct = f.act) (node : hasNode R (.own entry) = true)
     (above : ∀ g ∈ { own f with point := installing R u f entry } :: stack R.nodeOf fs, ∀ j : Nat,
@@ -215,7 +215,7 @@ theorem begins_path {pieces : Machine (Point P) → StepSource → Machine (Poin
     (homes : ∀ g ∈ (inOrderMembers m f.origin site i es).2, (order last).home g.origin = t.id)
     (passed : ∀ e ∈ es, (e.2.map Prod.fst).Nodup ∧ ∀ z ∈ e.2, ∃ y, z.2 = .ref (Place.binding f.act y))
     (lo : boundary sizes t.id t.steps < k) (hi : k + es.length < boundary sizes t.id (t.steps + 1)) :
-    (run R (ofExtra sizes) (order last) (schedule R sizes last pieces)).Passes
+    StepPath pieces
       (B.setStrand (entering R sizes t f fs (installing R u f entry) k))
       ((beginEach t.id f.origin site B i (es.map Prod.snd)).setStrand
         (entering R sizes t f fs (installing R u f entry) (k + es.length))) := by
@@ -241,12 +241,12 @@ theorem begins_path {pieces : Machine (Point P) → StepSource → Machine (Poin
     have after : (beginNext t.id f.origin site B i args).strands = (view u).strands :=
       (begin_strands B i args).trans kept
     refine .step _ ((beginNext t.id f.origin site B i args).setStrand
-      (entering R sizes t f fs (installing R u f entry) (k + 1))) _ (.strand t.id) (.inr (given _ _ _ ⟨u, t, v, start, timed, finish, rfl,
+      (entering R sizes t f fs (installing R u f entry) (k + 1))) _ (.strand t.id) (given _ _ _ ⟨start, timed, finish, rfl,
       .inr (enter_mid live found active frames here kept node lo (by omega) objects),
       .inr (enter_mid live found active frames here after node (by omega) (by omega)
         ((begin_objects B i args).trans objects)),
       .inl (enter_mid live found active frames here kept node lo (by omega) objects), turn, md,
-      .inl (enter_mid live found active frames here kept node lo (by omega) objects)⟩)) ?_
+      .inl (enter_mid live found active frames here kept node lo (by omega) objects)⟩) ?_
     have started : ((inOrderNext m f.origin site i args).counts f.origin).started =
         (m.counts f.origin).started + 1 := by
       unfold inOrderNext
@@ -262,14 +262,14 @@ theorem begins_path {pieces : Machine (Point P) → StepSource → Machine (Poin
 
 /-- The launch of a group is one turn for each member and three more. -/
 theorem launch_passes {pieces : Machine (Point P) → StepSource → Machine (Point P) → Prop}
-    (given : ∀ a src b, Piece R sizes last a src b → pieces a src b)
+    (given : ∀ a src b, PieceOf R sizes last u t v a src b → pieces a src b)
     (start : startTo u) (timed : Timed R.code R.env sizes u (.strand t.id) v) (finish : Reaches R.code R.env v last)
     (running : Launch.Running R.code R.env u t f fs u.store [] (.overlap ms cells next))
     {b : Body Ty} {fn : Nat} {node : Node Ty} (body : R.prog[fn]? = some b)
     (check : MemberControl.launch b fn R.nodeOf f (u.counts f.origin).started node ms next = true)
     (ordered : NoneTaken v) (stood : Stood R.nodeOf R.prog u)
     (stands : Stood R.nodeOf R.prog v) :
-    (run R (ofExtra sizes) (order last) (schedule R sizes last pieces)).Passes (view u) (view v) := by
+    StepPath pieces (view u) (view v) := by
   obtain _ | ⟨⟨entry, args⟩, ms⟩ := ms
   · simp [MemberControl.launch] at check
   have reach := originalPath R sizes start
@@ -552,13 +552,13 @@ theorem launch_passes {pieces : Machine (Point P) → StepSource → Machine (Po
     unfold reboundAt
     rw [none_]
     rfl
-  refine .step _ ((view u).setStrand (entering R sizes t f fs q₁ k₁)) _ (.strand t.id) (.inr (given _ _ _
-    ⟨u, t, v, start, timed, finish, rfl, .inl rfl, .inr mid₁, .inr mid₁, one, running.mode,
-      .inr ⟨running.empty, .inl quiet⟩⟩))
+  refine .step _ ((view u).setStrand (entering R sizes t f fs q₁ k₁)) _ (.strand t.id) (given _ _ _
+    ⟨start, timed, finish, rfl, .inl rfl, .inr mid₁, .inr mid₁, one, running.mode,
+      .inr ⟨running.empty, .inl quiet⟩⟩)
     (.step _ (B₁.setStrand (entering R sizes t f fs (installing R u f entry) (k₁ + 1))) _ (.strand t.id)
-      (.inr (given _ _ _ ⟨u, t, v, start, timed, finish, rfl, .inr mid₁, .inr mid₂, .inl mid₁, two, running.mode,
-        .inl mid₁⟩)) ?_)
-  exact append_path begun (.step _ _ _ (.strand t.id) (.inr (given _ _ _
-    ⟨u, t, v, start, timed, finish, rfl, .inr mid₃, .inl rfl, .inl mid₃, three, running.mode, .inl mid₃⟩)) (.refl _))
+      (given _ _ _ ⟨start, timed, finish, rfl, .inr mid₁, .inr mid₂, .inl mid₁, two, running.mode,
+        .inl mid₁⟩) ?_)
+  exact append_path begun (.step _ _ _ (.strand t.id) (given _ _ _
+    ⟨start, timed, finish, rfl, .inr mid₃, .inl rfl, .inl mid₃, three, running.mode, .inl mid₃⟩) (.refl _))
 
 end Kernel.InOrder

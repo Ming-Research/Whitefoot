@@ -154,13 +154,35 @@ def Keeping (u : Machine P) (t : Strand P) (a b : Machine (Point P)) : Prop :=
       R.prog[fn]? = some bd → reboundAt bd j = []) ∨
     ∃ h gs, stack R.nodeOf t.frames = h :: gs ∧ idle R h.point = true)))
 
-/-- A step of a strand that leaves or reaches a machine between two
-boundaries, of a step of the execution. -/
-def Piece (a : Machine (Point P)) (src : StepSource) (b : Machine (Point P)) : Prop :=
-  ∃ u t w, startTo u ∧ Timed R.code R.env sizes u (.strand t.id) w ∧ Reaches R.code R.env w last ∧
+/-- A step of strand `t` that leaves or reaches a machine between the boundaries
+`u` and `w`, of the step of the execution from `u` to `w`. -/
+def PieceOf (u : Machine P) (t : Strand P) (w : Machine P) (a : Machine (Point P)) (src : StepSource)
+    (b : Machine (Point P)) : Prop :=
+  startTo u ∧ Timed R.code R.env sizes u (.strand t.id) w ∧ Reaches R.code R.env w last ∧
     src = .strand t.id ∧ (a = view u ∨ Mid R sizes u t a) ∧ (b = view w ∨ Mid R sizes u t b) ∧
     (Mid R sizes u t a ∨ Mid R sizes u t b) ∧
     (run R (ofExtra sizes) (order last) free).Steps a src b ∧ Keeping R sizes u t a b
+
+/-- Such a step, of any step of the execution. -/
+def Piece (a : Machine (Point P)) (src : StepSource) (b : Machine (Point P)) : Prop :=
+  ∃ u t w, PieceOf R sizes last u t w a src b
+
+omit [Code C P] in
+/-- Between two boundaries each strand has the frames of the first. -/
+theorem Mid.level {u : Machine P} {t : Strand P} {b : Machine (Point P)} (mid : Mid R sizes u t b) :
+    Level R sizes u b := by
+  intro s
+  by_cases eq : s = t.id
+  · subst eq
+    obtain ⟨h, gs, q, k, shape, look, _⟩ := mid.turn
+    have there : (view u).strand? t.id = some (mapped t) := by
+      unfold project
+      rw [lookup, mid.found]
+      rfl
+    rw [look, there]
+    change some (gs.length + 1) = some (stack R.nodeOf t.frames).length
+    rw [shape, List.length_cons]
+  · rw [mid.others s eq]
 
 omit [Code C P] [PointReading P] in
 private theorem shifts_free {clock : Numbering} {ord : ActOrder}
@@ -182,6 +204,13 @@ theorem steps_free {clock : Numbering} {ord : ActOrder}
   | shift sh =>
     exact .shift ⟨sh.st, sh.f, sh.rest, sh.pt, sh.origin, sh.base, sh.live, sh.found, sh.going, sh.pending, sh.mode,
       sh.frames, sh.waits, sh.node, shifts_free R sh.shifts, sh.after⟩
+
+/-- The pieces of a step are steps of the run, between which each strand is as
+deep as before them. -/
+theorem pieces_turns {u w : Machine P} {t : Strand P}
+    (path : StepPath (PieceOf R sizes last u t w) (view u) (view w)) :
+    Turns R sizes (schedule R sizes last (Piece R sizes last)) u (.strand t.id) w :=
+  path_mono path fun _ _ _ piece => ⟨piece.2.2.2.1, .inr ⟨u, t, w, piece⟩, piece.2.2.2.2.2.1.imp_right (Mid.level R sizes)⟩
 
 /-- What the simulation asks of each piece. -/
 theorem piece_part {goes : Machine (Point P) → StepSource → Machine (Point P) → Prop} (a : Machine (Point P))
@@ -316,14 +345,14 @@ theorem original_origin (g : Frame (Point P)) : (original g).origin = g.origin :
 
 /-- The end of a member is two pieces. -/
 theorem retire_passes {pieces : Machine (Point P) → StepSource → Machine (Point P) → Prop}
-    (given : ∀ a src b, Piece R sizes last a src b → pieces a src b)
     {u v : Machine P} {t : Strand P} {f below : Frame P} {tail : List (Frame P)}
+    (given : ∀ a src b, PieceOf R sizes last u t v a src b → pieces a src b)
     (start : startTo u) (timed : Timed R.code R.env sizes u (.strand t.id) v) (finish : Reaches R.code R.env v last)
     (running : Launch.Running R.code R.env u t f (below :: tail) u.store [] (.ret []))
     (exposed : Exposes R.nodeOf f below tail)
     (ends : MemberControl.ends R.nodeOf f below (Code.rowAt R.code f.point f.act) = true)
     (stand : Standing R.nodeOf R.prog t.id t.frames) :
-    (run R (ofExtra sizes) (order last) (schedule R sizes last pieces)).Passes (view u) (view v) := by
+    StepPath pieces (view u) (view v) := by
   have reach := originalPath R sizes start
   have path : Reaches R.code R.env u last := .step _ _ _ _ timed.1 finish
   have diff := (MemberControl.handover ends).2.2.1
@@ -426,10 +455,10 @@ theorem retire_passes {pieces : Machine (Point P) → StepSource → Machine (Po
     unfold hasNode at known ⊢
     rw [nodeEq, pointEq]
     exact known
-  refine .step _ (betweenReturn R sizes u t f g gs below.point) _ (.strand t.id) (.inr (given _ _ _ ?_))
-    (.step _ _ _ (.strand t.id) (.inr (given _ _ _ ?_)) (.refl _))
-  · exact ⟨u, t, v, start, timed, finish, rfl, .inl rfl, .inr mid, .inr mid, one,
+  refine .step _ (betweenReturn R sizes u t f g gs below.point) _ (.strand t.id) (given _ _ _ ?_)
+    (.step _ _ _ (.strand t.id) (given _ _ _ ?_) (.refl _))
+  · exact ⟨start, timed, finish, rfl, .inl rfl, .inr mid, .inr mid, one,
       running.mode, .inr ⟨running.empty, .inr ⟨_, _, shape, idleAt⟩⟩⟩
-  · exact ⟨u, t, v, start, timed, finish, rfl, .inr mid, .inl rfl, .inl mid, two, running.mode, .inl mid⟩
+  · exact ⟨start, timed, finish, rfl, .inr mid, .inl rfl, .inl mid, two, running.mode, .inl mid⟩
 
 end Kernel.InOrder

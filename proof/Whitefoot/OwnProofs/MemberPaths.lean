@@ -37,11 +37,30 @@ def Inside (u : Machine P) (v : Machine (Point P)) : Prop :=
 def Position (v : Machine (Point P)) : Prop :=
   ∃ u, prefixOf u ∧ Reaches R.code R.env u last ∧ (v = view u ∨ Inside R extra u v)
 
+/-- Each strand has as many frames at `b` as in the reading of `u`. -/
+def Level (u : Machine P) (b : Machine (Point P)) : Prop :=
+  ∀ s, (b.strand? s).map (·.frames.length) = ((view u).strand? s).map (·.frames.length)
+
+/-- The run takes the step of the execution from `u` to `w` in steps `goes` of the
+same source, between which each strand is as deep as before them. -/
+def Turns (u : Machine P) (src : StepSource) (w : Machine P) : Prop :=
+  StepPath (fun a src' b => src' = src ∧ goes a src' b ∧ (b = view w ∨ Level R extra u b)) (view u) (view w)
+
+variable {R extra goes} in
+theorem Turns.one {u w : Machine P} {src : StepSource} (h : goes (view u) src (view w)) : Turns R extra goes u src w :=
+  .step _ _ _ src ⟨rfl, h, .inl rfl⟩ (.refl _)
+
+theorem path_mono {Q : Type} {some_ all : Machine Q → StepSource → Machine Q → Prop} {a b : Machine Q}
+    (path : StepPath some_ a b) (h : ∀ a src b, some_ a src b → all a src b) : StepPath all a b := by
+  induction path with
+  | refl => exact .refl _
+  | step _ _ _ src first _ ih => exact .step _ _ _ src (h _ _ _ first) ih
+
 /-- Local obligations for simulating one step and identifying each edge
 of its expansion. -/
 structure Simulation : Prop where
   lift : ∀ u src w, prefixOf u → Timed R.code R.env extra u src w →
-    Reaches R.code R.env w last → (S).Passes (view u) (view w)
+    Reaches R.code R.env w last → Turns R extra goes u src w
   edge : ∀ v src w, goes v src w → (S).Steps v src w ∧ Position R extra last w
 
 theorem originalPath {a b : Machine P} (p : StepPath (Timed R.code R.env extra) a b) :
@@ -67,7 +86,7 @@ theorem Simulation.between (sim : Simulation R extra last goes) {a b : Machine P
         | refl => exact id
         | step _ _ _ _ head _ rest => exact fun h => .step _ _ _ _ head (rest h)
       exact append (originalPath R extra tail) finish
-    have first := sim.lift x src y start step suffixPath
+    have first := path_mono (sim.lift x src y start step suffixPath) (fun _ _ _ h => h.2.1)
     have rest := ih (start.tail step) finish
     have join : ∀ {l r t}, StepPath goes l r → StepPath goes r t → StepPath goes l t := by
       intro l r t h

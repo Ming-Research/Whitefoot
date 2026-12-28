@@ -106,28 +106,38 @@ def Timed (c : C) (env : Env) (extra : Extra) (m : Machine P) (src : StepSource)
   stepAt c env m src = some n ∧
     ∀ s, src = .strand s → ∀ st, m.strand? s = some st → extra s st.steps = extraSteps c m st
 
-private theorem extend {extra : Extra} (reach : Reaches c env (Machine.start c) m)
-    (path : StepPath (Timed c env extra) m n) (s : StrandId) (i value : Nat)
-    (past : m.ended.isSome = true ∨ ∃ st, m.strand? s = some st ∧ i < st.steps) :
-    StepPath (Timed c env (fun t k => if t = s ∧ k = i then value else extra t k)) m n := by
-  induction path with
-  | refl => exact .refl _
-  | step u v w src step _ ih =>
-    have now : u.ended = none := by
-      have h := step.1
+/-- Strand `s` has taken its step after `i` others at machine `m`, or the
+execution has ended there. -/
+def Past (m : Machine P) (s : StrandId) (i : Nat) : Prop :=
+  m.ended.isSome = true ∨ ∃ st, m.strand? s = some st ∧ i < st.steps
+
+/-- What `K` asks of the sizes does not turn on those of steps taken before
+machine `m`. -/
+def Unaffected (K : Extra → Prop) (m : Machine P) : Prop :=
+  ∀ (extra : Extra) (s : StrandId) (i value : Nat), Past m s i → K extra →
+    K (fun t k => if t = s ∧ k = i then value else extra t k)
+
+/-- Sizes that suit what comes after a step can be made to suit the step too: an
+earlier step of the same strand has a strictly smaller count. -/
+theorem timed_step {src : StepSource} {K : Extra → Prop} (reach : Reaches c env (Machine.start c) m)
+    (step : stepAt c env m src = some n) (later : Unaffected K n) (some_ : ∃ extra, K extra) :
+    Unaffected (fun extra => Timed c env extra m src n ∧ K extra) m ∧ ∃ extra, Timed c env extra m src n ∧ K extra := by
+  constructor
+  · rintro extra s i value past ⟨timed, rest⟩
+    have now : m.ended = none := by
+      have h := step
       cases src with
       | strand t =>
-        cases eq : u.ended with
+        cases eq : m.ended with
         | none => rfl
         | some status => simp [stepAt, stepBy, stepStrand, eq] at h
       | host | terminate =>
-        cases eq : u.ended with
+        cases eq : m.ended with
         | none => rfl
         | some status => simp [stepAt, Machine.hostMay, eq] at h
     obtain ⟨st, found, earlier⟩ := past.resolve_left (by simp [now])
-    obtain ⟨st', found', le⟩ := StrandSteps.stepCount reach step.1 found
-    refine .step u v w src ⟨step.1, ?_⟩
-      (ih (reach.tail step.1) (.inr ⟨st', found', Nat.lt_of_lt_of_le earlier le⟩))
+    obtain ⟨st', found', le⟩ := StrandSteps.stepCount reach step found
+    refine ⟨⟨step, ?_⟩, later extra s i value (.inr ⟨st', found', Nat.lt_of_lt_of_le earlier le⟩) rest⟩
     intro t source x atX
     have ne : ¬ (t = s ∧ x.steps = i) := by
       rintro ⟨rfl, eq⟩
@@ -135,39 +145,75 @@ private theorem extend {extra : Extra} (reach : Reaches c env (Machine.start c) 
       subst x
       omega
     simp only [ite_eq_right ne]
-    exact step.2 t source x atX
-
-/-- Choose the sizes from the end of the path backwards. An earlier step
-of the same strand has a strictly smaller count. -/
-theorem timedPath (reach : Reaches c env (Machine.start c) m) (path : Reaches c env m n) :
-    ∃ extra, StepPath (Timed c env extra) m n := by
-  induction path with
-  | refl => exact ⟨fun _ _ => 0, .refl _⟩
-  | step u v w src step _ ih =>
-    obtain ⟨extra, tail⟩ := ih (reach.tail step)
+    exact timed.2 t source x atX
+  · obtain ⟨extra, rest⟩ := some_
     cases src with
-    | host t => exact ⟨extra, .step u v w (.host t) ⟨step, by intro s eq; cases eq⟩ tail⟩
-    | terminate => exact ⟨extra, .step u v w .terminate ⟨step, by intro s eq; cases eq⟩ tail⟩
+    | host t => exact ⟨extra, ⟨step, by intro s eq; cases eq⟩, rest⟩
+    | terminate => exact ⟨extra, ⟨step, by intro s eq; cases eq⟩, rest⟩
     | strand s =>
-      cases found : u.strand? s with
+      cases found : m.strand? s with
       | none =>
-        refine ⟨extra, .step u v w (.strand s) ⟨step, ?_⟩ tail⟩
+        refine ⟨extra, ⟨step, ?_⟩, rest⟩
         intro t eq st h
         cases eq
         rw [found] at h
         cases h
       | some st =>
-        have past : v.ended.isSome = true ∨ ∃ x, v.strand? s = some x ∧ st.steps < x.steps := by
+        have past : Past n s st.steps := by
           rcases StrandSteps.ownCount (s := s) reach step found with done | ⟨x, look, inc⟩
           · exact .inl done
           · exact .inr ⟨x, look, by omega⟩
-        have later := extend (reach.tail step) tail s st.steps (extraSteps c u st) past
-        refine ⟨_, .step u v w (.strand s) ⟨step, ?_⟩ later⟩
+        refine ⟨_, ⟨step, ?_⟩, later extra s st.steps (extraSteps c m st) past rest⟩
         intro t eq x look
         cases eq
         rw [found] at look
         cases look
         simp
+
+/-- Choose the sizes from the end of the path backwards, before a part whose
+sizes are chosen. -/
+theorem timed_before {K : Extra → Prop} (reach : Reaches c env (Machine.start c) m) (path : Reaches c env m n)
+    (later : Unaffected K n) (some_ : ∃ extra, K extra) :
+    ∃ K' : Extra → Prop, Unaffected K' m ∧ (∃ extra, K' extra) ∧
+      ∀ extra, K' extra → StepPath (Timed c env extra) m n ∧ K extra := by
+  induction path with
+  | refl => exact ⟨K, later, some_, fun _ h => ⟨.refl _, h⟩⟩
+  | step u v w src step _ ih =>
+    obtain ⟨K', later', some', all⟩ := ih (reach.tail step) later
+    obtain ⟨here, there⟩ := timed_step reach step later' some'
+    exact ⟨_, here, there, fun extra h => ⟨.step u v w src h.1 (all extra h.2).1, (all extra h.2).2⟩⟩
+
+/-- The same of a path on which strand `s` stays above `d` frames. -/
+theorem timed_above {s : StrandId} {d : Nat} (reach : Reaches c env (Machine.start c) m)
+    (path : ReachesAbove c env s d m n) :
+    ∃ K' : Extra → Prop, Unaffected K' m ∧ (∃ extra, K' extra) ∧
+      ∀ extra, K' extra → PathAbove (Timed c env extra) s d m n := by
+  induction path with
+  | refl => exact ⟨fun _ => True, fun _ _ _ _ _ _ => trivial, ⟨fun _ _ => 0, trivial⟩, fun _ _ => .refl _⟩
+  | step u v w src step deep _ ih =>
+    obtain ⟨K', later', some', all⟩ := ih (reach.tail step)
+    obtain ⟨here, there⟩ := timed_step reach step later' some'
+    exact ⟨_, here, there, fun extra h => .step u v w src h.1 deep (all extra h.2)⟩
+
+/-- One choice of sizes for a whole path. -/
+theorem timedPath (reach : Reaches c env (Machine.start c) m) (path : Reaches c env m n) :
+    ∃ extra, StepPath (Timed c env extra) m n := by
+  obtain ⟨_, _, ⟨extra, h⟩, all⟩ :=
+    timed_before (K := fun _ => True) reach path (fun _ _ _ _ _ _ => trivial) ⟨fun _ _ => 0, trivial⟩
+  exact ⟨extra, (all extra h).1⟩
+
+/-- One choice of sizes for the way to a call, the call's step and the call's
+duration up to a machine. -/
+theorem timed_call {a b : Machine P} {src : StepSource} {s : StrandId} {d : Nat}
+    (reach : Reaches c env (Machine.start c) a) (step : stepAt c env a src = some b)
+    (path : ReachesAbove c env s d b n) :
+    ∃ extra, StepPath (Timed c env extra) (Machine.start c) a ∧ Timed c env extra a src b ∧
+      PathAbove (Timed c env extra) s d b n := by
+  obtain ⟨K₁, later₁, some₁, all₁⟩ := timed_above (reach.tail step) path
+  obtain ⟨later₂, some₂⟩ := timed_step reach step later₁ some₁
+  obtain ⟨_, _, ⟨extra, h⟩, all⟩ := timed_before (.refl _) reach later₂ some₂
+  obtain ⟨before, here, after⟩ := all extra h
+  exact ⟨extra, before, here, all₁ extra after⟩
 
 section
 
