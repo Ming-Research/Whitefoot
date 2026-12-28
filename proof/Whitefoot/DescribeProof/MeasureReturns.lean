@@ -141,7 +141,9 @@ private theorem stored_fold {site : String} {c : TableCall} {S T : State σ} {r 
           rw [addNode_roots]
           exact root
 
-private theorem windows_before {op : String} (laws : StateLaws σ) (wf : st.WellFormed = true)
+/-- Before a call, the version each table target reads agrees with the store
+at the window the target selects. -/
+theorem windows_before {op : String} (laws : StateLaws σ) (wf : st.WellFormed = true)
     (rooted : st.formalsRooted = true) (cover : CoversUnder σ st a v)
     (before : AtFormals st v (ValueAt σ row a.store)) (cuts : ReturnCuts row st info v a b)
     (table : σ.rowOp info.callee = some op) :

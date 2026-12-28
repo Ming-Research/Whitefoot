@@ -156,16 +156,6 @@ theorem reads_at_typed (laws : StateLaws σ) (wf : st.WellFormed = true)
   simp only [typedHeld, Bool.and_eq_true]
   exact ⟨ranged, read_content_typed laws type base result content⟩
 
-/-- Keep an earlier value across a change of inputs and node growth.
-No property of the other nodes of the larger state is required. -/
-theorem Holds1.kept_in {u : SValuation} (held : Holds1 st v y w ty)
-    (wf : st.WellFormed = true) (next : t.WellFormed = true)
-    (sub : ∀ n ∈ st.nodes, n ∈ t.nodes) (keep : KeepsInputs st v u) :
-    Holds1 t u y w ty := by
-  obtain ⟨⟨n, member, rfl, type, kind⟩, value⟩ := held
-  refine ⟨⟨n, sub _ member, rfl, type, kind⟩, ?_⟩
-  rw [Growing.content_cases u wf next sub (Or.inl (has_of_mem member)), ← keep _ member, value]
-
 end Read
 
 /-- A call's clause batch is installed only after its writes and its
