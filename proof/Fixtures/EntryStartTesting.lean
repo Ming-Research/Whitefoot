@@ -194,7 +194,7 @@ def readsThird : Lowered :=
   { prog := [{
       params := [("h", "Shared<Slots<u64>>", .own)], locals := [("v", "Slots<u64>", .ref), ("x", "u64", .own)],
       nodes := [
-        nd [.atomicBegin "v" (B "h") []] [1],
+        nd [.atomicBegin "v" (B "h") {}] [1],
         nd [.init "x" (.leaf (bare (via "v" [.index "Slots<u64>" 2]))), .scopeExit []] [2],
         nd [.atomicEnd "v"] [3],
         nd [.scopeExit [["v"]]] [4],
@@ -373,7 +373,7 @@ def readsLentState : Lowered :=
       params := [("r", "Shared<Outer>", .ref)], locals := [("v", "Outer", .ref), ("x", "u64", .own)],
       row := [rowReads "r"],
       nodes := [
-        nd [.atomicBegin "v" (via "r") []] [1],
+        nd [.atomicBegin "v" (via "r") {}] [1],
         nd [.init "x" (.leaf (bare (via "v" [.field 1]))), .scopeExit []] [2],
         nd [.atomicEnd "v"] [3],
         nd [.scopeExit [["v"]]] [4],

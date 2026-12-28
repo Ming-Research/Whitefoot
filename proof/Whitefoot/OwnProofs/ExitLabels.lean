@@ -224,7 +224,7 @@ theorem Node.openAfter_plain {node : Node Ty} {o out : Option String}
 omit [DecidableEq Ty] in
 /-- A node whose one event begins a statement opens it where none is open. -/
 theorem Node.openAfter_begin {node : Node Ty} {o out : Option String} {x : String}
-    {h : RPlace Ty} {g : List (RPlace Ty)}
+    {h : RPlace Ty} {g : AtomicHead Ty}
     (hev : node.evs = [Ev.atomicBegin x h g]) (hout : node.openAfter o = some out) :
     o = none ∧ out = some x := by
   have e1 : node.openAfter o = Ev.openAfter o (Ev.atomicBegin x h g) := by

@@ -431,6 +431,43 @@ theorem one_end {s : StrandId} {o : ObjId} {p : List Pending} {r : Option Place}
         exact base _ (fun zero => absurd zero (by simpa using more)) (fun p hp => by cases hp)
           (fun q r hp => by cases hp)
 
+/-- What ends the handles `os` and then the handles `os'` ends them all. -/
+theorem Ends.trans {m₁ : Machine P} {os os' : List ObjId} {ps qs : List Pending} (a : Ends m m₁ os ps)
+    (b : Ends m₁ m' os' qs) : Ends m m' (os ++ os') (ps ++ qs) := by
+  refine ⟨?_, fun q => (b.kinds q).trans (a.kinds q),
+    fun q => (b.lives q).trans (a.lives q), b.store.trans a.store,
+    b.walks.trans a.walks, b.strands.trans a.strands, b.ended.trans a.ended,
+    b.source.trans a.source, ?_, ?_, ?_⟩
+  · intro q
+    rw [← a.balance q, ← b.balance q, List.count_append]
+    omega
+  · intro q zero ne
+    by_cases mid : m₁.outstanding q = 0
+    · exact (a.due q mid ne).imp fun _ => List.mem_append_left _
+    · exact (b.due q zero mid).imp fun _ => List.mem_append_right _
+  · intro x hx
+    rcases List.mem_append.mp hx with hx | hx
+    · obtain ⟨q, mem, is⟩ := a.only x hx
+      exact ⟨q, List.mem_append_left _ mem, .inl (is.elim id And.left)⟩
+    · obtain ⟨q, mem, is⟩ := b.only x hx
+      exact ⟨q, List.mem_append_right _ mem, .inl (is.elim id And.left)⟩
+  · intro q r hq
+    rcases List.mem_append.mp hq with hq | hq
+    · obtain ⟨here, zero⟩ := a.done q r hq
+      have same := congrArg Option.isSome (b.kinds q)
+      rw [Option.isSome_map, Option.isSome_map] at same
+      have sum := b.balance q
+      rw [zero] at sum
+      exact ⟨same.trans here, Nat.eq_zero_of_add_eq_zero_right sum⟩
+    · exact b.done q r hq
+
+/-- What a strand records ends no handle. -/
+theorem Ends.emit (m : Machine P) (y : StrandId) (ks : List EvKind) : Ends m (m.emit y ks) [] [] := by
+  unfold Machine.emit
+  split
+  all_goals exact ⟨fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl, rfl, rfl, rfl, rfl, fun _ h ne => absurd h ne,
+    fun _ h => (nomatch h), fun _ _ h => (nomatch h)⟩
+
 theorem many_ends {s : StrandId} {os : List ObjId} {p : List Pending}
     (h : endHandles m s os = .ok (m', p)) : Ends m m' os p := by
   induction os generalizing m m' p with
@@ -446,36 +483,24 @@ theorem many_ends {s : StrandId} {os : List ObjId} {p : List Pending}
         obtain ⟨m2, p2⟩ := r
         simp only [endHandles, h1, h2] at h
         cases h
-        have a := one_end h1
-        have b := ih h2
-        refine ⟨?_, fun q => (b.kinds q).trans (a.kinds q),
-          fun q => (b.lives q).trans (a.lives q), b.store.trans a.store,
-          b.walks.trans a.walks, b.strands.trans a.strands, b.ended.trans a.ended,
-          b.source.trans a.source, ?_, ?_, ?_⟩
-        · intro q
-          rw [← a.balance q, ← b.balance q]
-          change m'.outstanding q + ([o] ++ os).count q = _
-          rw [List.count_append]
-          omega
-        · intro q zero ne
-          by_cases mid : m1.outstanding q = 0
-          · exact (a.due q mid ne).imp fun _ => List.mem_append_left _
-          · exact (b.due q zero mid).imp fun _ => List.mem_append_right _
-        · intro x hx
-          rcases List.mem_append.mp hx with hx | hx
-          · obtain ⟨q, mem, is⟩ := a.only x hx
-            exact ⟨q, List.mem_cons.mpr (.inl (List.mem_singleton.mp mem)), .inl (is.elim id And.left)⟩
-          · obtain ⟨q, mem, is⟩ := b.only x hx
-            exact ⟨q, List.mem_cons_of_mem _ mem, .inl (is.elim id And.left)⟩
-        · intro q r hq
-          rcases List.mem_append.mp hq with hq | hq
-          · obtain ⟨here, zero⟩ := a.done q r hq
-            have same := congrArg Option.isSome (b.kinds q)
-            rw [Option.isSome_map, Option.isSome_map] at same
-            have sum := b.balance q
-            rw [zero] at sum
-            exact ⟨same.trans here, Nat.eq_zero_of_add_eq_zero_right sum⟩
-          · exact b.done q r hq
+        exact (one_end h1).trans (ih h2)
+
+/-- The completion of an atomic statement ends a handle of each object it
+holds. -/
+theorem complete_ends {s : StrandId} {os : List ObjId} {ps : List Pending}
+    (h : completeStatement m s os = .ok (m', ps)) : Ends m m' os ps := by
+  induction os generalizing m m' ps with
+  | nil => cases h; exact Ends.empty _
+  | cons o os ih =>
+    simp only [completeStatement] at h
+    split at h
+    · cases h
+    · rename_i first
+      split at h
+      · cases h
+      · rename_i rest
+        cases h
+        exact ((Ends.emit m s [.atomicEnd o]).trans (one_end first)).trans (ih rest)
 
 theorem outstanding_emit (m : Machine P) (y : StrandId) (ks : List EvKind) (o : ObjId) :
     (m.emit y ks).outstanding o = m.outstanding o := by
@@ -503,6 +528,57 @@ theorem endHandleOk (s : StrandId) {o : ObjId} (h : m.outstanding o ≠ 0) (r : 
   have more : (ob.handles == 0) = false := beq_eq_false_iff_ne.mpr pos
   simp only [endHandle, ho, more, Bool.false_eq_true, ↓reduceIte]
   split <;> exact ⟨_, _, rfl⟩
+
+/-- A statement completes where each object it holds has a handle that has not
+ended. -/
+theorem completeStatementOk {s : StrandId} {os : List ObjId} (once : os.Nodup) (h : ∀ o ∈ os, m.outstanding o ≠ 0) :
+    ∃ r, completeStatement m s os = .ok r := by
+  induction os generalizing m with
+  | nil => exact ⟨_, rfl⟩
+  | cons o os ih =>
+    obtain ⟨here, once⟩ := List.nodup_cons.mp once
+    obtain ⟨n, p, first⟩ := endHandleOk (m := m.emit s [.atomicEnd o]) s (o := o)
+      (by rw [outstanding_emit]; exact h o List.mem_cons_self)
+    obtain ⟨⟨n', q⟩, rest⟩ := ih (m := n) once fun q hq => by
+      have sum := (one_end first).balance q
+      have ne : o ≠ q := fun eq => here (eq ▸ hq)
+      have zero : [o].count q = 0 := by simp [ne]
+      rw [zero, outstanding_emit, Nat.add_zero] at sum
+      rw [sum]
+      exact h q (List.mem_cons_of_mem _ hq)
+    exact ⟨(n', p ++ q), by simp only [completeStatement, first, rest]⟩
+
+/-- A statement begins where each object it names has a handle that has not
+ended. -/
+theorem beginStatementsOk {s : StrandId} {os : List ObjId} (h : ∀ o ∈ os, m.outstanding o ≠ 0) :
+    ∃ n, beginStatements m s os = .ok n := by
+  induction os generalizing m with
+  | nil => exact ⟨_, rfl⟩
+  | cons o os ih =>
+    obtain ⟨ob, found, pos⟩ := counted_object (h o List.mem_cons_self)
+    have more : (ob.handles != 0) = true := bne_iff_ne.mpr pos
+    simp only [beginStatements, beginStatement, found, more, ↓reduceIte]
+    refine ih fun q hq => ?_
+    rw [outstanding_emit, ReleaseTrace.outstanding_set found]
+    split
+    · exact Nat.succ_ne_zero _
+    · exact h q (List.mem_cons_of_mem _ hq)
+
+/-- A list without repetition holds each member once. -/
+theorem nodup_count {l : List ObjId} (once : l.Nodup) (q : ObjId) :
+    l.count q = if l.contains q then 1 else 0 := by
+  induction l with
+  | nil => rfl
+  | cons o l ih =>
+    obtain ⟨new, once⟩ := List.nodup_cons.mp once
+    have rest := ih once
+    by_cases same : o = q
+    · subst same
+      have none_ : l.count o = 0 := List.count_eq_zero.mpr new
+      simp [none_]
+    · have other : ¬ q = o := fun eq => same eq.symm
+      rw [List.count_cons_of_ne same, rest]
+      simp [other]
 
 /-- Handles end one by one where each object counts as many as the list
 names. -/
