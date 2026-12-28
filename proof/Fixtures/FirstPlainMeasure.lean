@@ -176,4 +176,30 @@ example {s : State σ} {v : SValuation} {a b : ArrivalAt σ} {out : SValuation �
     out v ∧ CoversUnder σ s b v ∧ MeasuresTyped σ s v ∧ CarriedHold σ s v b.entry b.store b.history :=
   StateProof.untouched_measures laws wf input cov typed carry entry place took away
 
+example {st : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ}
+    {v : SValuation} {prior : SValuation → Prop} {params : List (RootEntry σ.toRelSetting)}
+    {result : RootEntry σ.toRelSetting} (laws : StateLaws σ) (wf : st.WellFormed = true)
+    (formed : info.formedIn st = true) (input : prior v) (covered : CoversUnder σ st a v)
+    (returned : CallReturned σ st info v a a' params result)
+    (args : ReturnArgs σ st info v params) (res : ResultEntry σ info result)
+    (posts : PostconditionsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history))
+    (invs : InvariantsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history))
+    (typed : MeasuresTyped σ st v) :
+    ∃ w, FromCall st info a a' result.held prior w ∧ KeepsInputs st v w ∧
+      CoversUnder σ (callContinuation σ st info) a' w ∧ MeasuresTyped σ (callContinuation σ st info) w :=
+  StateProof.call_measures laws wf formed input covered returned args res posts invs typed
+
+example {st s : State σ} {h : HeaderInfo} {nexts : List (State σ)} {prior : SValuation → Prop}
+    {derive : State σ → Obligation → Bool} {a : ArrivalAt σ} {v : SValuation}
+    (sound : DerivesSound σ derive) (arrived : ArrivesAtHeader σ st h nexts s a v)
+    (apart : (headerValues σ derive st h).bindingsApart (h.stated.flatMap Stated.names).eraseDups = true)
+    (accepted : headerRejection derive h st nexts = none) (input : prior v)
+    (available : ReadsAvailable σ (headerValues σ derive st h) a h.stated (FromHeader st s h a prior))
+    (typed : MeasuresTyped σ st v) :
+    ∃ mid w, FromHeader st s h a prior w ∧ KeepsInputs st v w ∧
+      CoversUnder σ (headerValues σ derive st h) a mid ∧
+      CoversUnder σ (header σ derive st h) a w ∧
+      (PointValues.SingleBases (headerValues σ derive st h) mid → MeasuresTyped σ (header σ derive st h) w) :=
+  StateProof.header_measures sound arrived apart accepted input available typed
+
 end FirstPlainMeasure

@@ -225,10 +225,10 @@ theorem invariant_measures {out : SValuation → Prop}
     obtain ⟨base, uses⟩ := point_measures laws (wellFormed_iff.mp wf) ev before names sources
       (t := pair.1) (m := pair.2) rfl own (singleBases_kept bases keep) typed keep
     obtain ⟨ctx, k, formed⟩ := available.1 cl List.mem_cons_self
-    rw [State.localInvariant, if_pos accepted]
+    rw [State.localInvariant, ite_eq_left accepted]
     exact uses.add base site cl .invariant none (shaped_of_formed laws formed) (fun _ h => h)
   · have keep : KeepsInputs s v v := fun _ _ => rfl
-    rw [State.localInvariant, if_neg accepted]
+    rw [State.localInvariant, ite_eq_right accepted]
     exact ⟨v, ⟨v, input, cov, keep⟩, keep, cov, typed⟩
 
 theorem untouched_measures {b : ArrivalAt σ} {out : SValuation → Prop}
