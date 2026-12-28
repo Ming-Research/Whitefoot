@@ -826,7 +826,7 @@ theorem borrowed_iff (s : Store) (p : Place) :
     · obtain ⟨r, path⟩ := p
       obtain rfl : path = [] := empty
       exact whole rfl
-    · have last := ((exists_iff s p).mp here).2.2 _ _ (List.dropLast_append_getLast empty).symm
+    · have last := ((exists_iff s p).mp here).2.2 _ _ (List.dropLast_concat_getLast empty).symm
       exact owns_of_part last
 
 /-- Below a root a reference can be formed wherever the place exists. -/
