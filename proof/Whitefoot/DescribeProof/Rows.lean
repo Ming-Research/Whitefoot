@@ -72,7 +72,7 @@ theorem clauseReadsAvailable_of_parts (typed : SourceRootsTyped) (others : Other
     (fun n hn => h.ownership.counted free n (ClauseReads.reaches_of_mem so.execution hn))
     (returnsReadThere covered formed typed others rows R w permits src env start received h free m prior so)
     (supplied passes apart entered covered formed typed others rows (ways covered formed typed) references R w
-      permits src env start received h free m prior so)
+      permits src env start received h free m prior so).1
     (invariants covered formed typed others rows joins (ways covered formed typed) references referents calls roots R w
       permits src env start received h free m prior so)
 
