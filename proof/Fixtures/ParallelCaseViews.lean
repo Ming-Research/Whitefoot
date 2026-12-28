@@ -160,6 +160,18 @@ macro "source_row" : tactic =>
       | exact True.intro
       | (show goesOn _ _ _ = true; kernel_rfl)))
 
+/-- `source_row` for a row that goes through a reference: each value read is
+told apart by its kind first, so that the row's own steps say what is left of
+the place. -/
+macro "reference_row" : tactic =>
+  `(tactic| (
+    rw [code_eq]
+    refine source_goes (by kernel_rfl) ?_
+    unfold Goes sourceRowOf sourceRowWith
+    (repeat' (row_step <;> try (rename_i h; cases (h : Held)))) <;> first
+      | exact True.intro
+      | (show goesOn _ _ _ = true; kernel_rfl)))
+
 /-! ## Each point -/
 
 theorem main_0 (act : ActId) : Goes "main" ⟨"main", [0], 0, none⟩
@@ -189,7 +201,7 @@ theorem main_6 (act : ActId) : Goes "main" ⟨"main", [6], 0, none⟩
 theorem main_6_4 (act : ActId) : Goes "main" ⟨"main", [6], 4, none⟩
     (Code.rowAt code ⟨"main", [6], 4, none⟩ act) := by source_row
 theorem store_0 (act : ActId) : Goes "store" ⟨"store", [0], 0, none⟩
-    (Code.rowAt code ⟨"store", [0], 0, none⟩ act) := by source_row
+    (Code.rowAt code ⟨"store", [0], 0, none⟩ act) := by reference_row
 theorem store_1 (act : ActId) : Goes "store" ⟨"store", [1], 0, none⟩
     (Code.rowAt code ⟨"store", [1], 0, none⟩ act) := by straight_row
 theorem store_1_4 (act : ActId) : Goes "store" ⟨"store", [1], 4, none⟩
