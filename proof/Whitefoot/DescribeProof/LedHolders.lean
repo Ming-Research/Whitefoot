@@ -103,4 +103,64 @@ theorem bound_offset (laws : StateLaws σ) (well : st.WellFormed = true)
     rw [known_next well ref (has_of_tyOf type), State.targetsKnown, lookup] at known
     exact known
 
+/-- A whole assignment installs a value node. A conditional write
+also creates an intermediate write node, before installing the choice. -/
+def IntermediateHolder (st : State σ) (ref : String) : Prop :=
+  ∃ root ver old t, (root, ver) ∈ st.roots ∧
+    st.node? ver = some ⟨ver, .ver (.write old [] (.value (st.canon ref))), t⟩
+
+theorem holder_offset (laws : StateLaws σ) (well : st.WellFormed = true)
+    (types : TypesAt st v a) (holder : (root, ver) ∈ st.holdersOf ref)
+    (here : a.place root = some p) (valid : σ.refValid a.history p.root = true)
+    (known : st.placesKnown ref = true) :
+    IntermediateHolder st ref ∨ OffsetReferent st v a ref := by
+  obtain ⟨mem, how⟩ := List.mem_filter.1 holder
+  dsimp only at how
+  rcases Bool.or_eq_true_iff.1 how with read | stored
+  · split at read
+    · next nm u ty found =>
+      have same : u = ver := eq_of_beq read
+      subst u
+      obtain ⟨hn, name⟩ := node?_mem found
+      have eq : nm = st.canon ref := name
+      subst nm
+      exact .inr (bound_offset laws well types mem here valid known (.inr ⟨ty, hn⟩))
+    · cases read
+  · split at stored
+    · next nm x ty found =>
+      have same : st.canon ref = x := eq_of_beq stored
+      subst x
+      right
+      intro h t rty content type refers
+      have value : st.valueOf ver = some (st.canon ref) := by
+        rw [State.valueOf, found]
+        exact congrArg some (canon_of_has well (has_of_tyOf type))
+      exact bound_offset laws well types mem here valid known (.inl ⟨rfl, value⟩) h t rty content type refers
+    · next nm old x ty found =>
+      have same : st.canon ref = x := eq_of_beq stored
+      have eq : nm = ver := (node?_mem found).2
+      subst nm
+      subst x
+      exact .inl ⟨root, ver, old, ty, mem, found⟩
+    · cases stored
+
+theorem taken_offset (laws : StateLaws σ) (well : st.WellFormed = true)
+    (types : TypesAt st v a) {i : String} {path : SPath} {b : ArrivalAt σ}
+    (formed : (Act.readThrough i ref path).formedIn st = true)
+    {batch : List (String × Option Held)} (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none)
+    (taken : ActTaken σ st (v.supply batch) a b (.readThrough i ref path))
+    (missing : ¬ OffsetReferent st v a ref) :
+    st.holdersOf ref = [] ∨ IntermediateHolder st ref := by
+  by_cases empty : st.holdersOf ref = []
+  · exact .inl empty
+  have known : st.placesKnown ref = true := (Bool.and_eq_true_iff.1
+    (show (st.fresh i && (st.refReads ref path).isSome && st.placesKnown ref) = true from formed)).2
+  rcases Bool.or_eq_true_iff.1 taken.2.2.1 with held | temp
+  · unfold heldReferenceValid validReferenceSource at held
+    simp only [evalAll_supply v st batch fresh, List.isEmpty_iff, empty, if_false,
+      List.any_eq_true, Option.any_eq_true, Bool.and_eq_true] at held
+    obtain ⟨⟨r, y⟩, holder, q, here, ⟨valid, _⟩, _⟩ := held
+    exact .inr ((holder_offset laws well types holder here valid known).resolve_right missing)
+  · exact .inl (FormsProof.temporary_unheld (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 temp).1).1)
+
 end Kernel.LedAlike
