@@ -102,7 +102,7 @@ theorem moved_row_exact {pm : PartMove} (caller : pt.caller = none) (fn_ : src.f
     (stands : stmtAt fn.body pt.pos = some s0) (listed : listStage? prm src pt.fn s0.stmt pt.phase = none)
     (moved : partMove? (scopeAt fn pt.pos) s0.stmt = some pm) (first : pt.phase ≠ 0)
     (second : pt.phase ≠ afterPartMove) :
-    ∃ (pi : PosInfo) rd fuel written, pi.stmt = pm.stmt ∧
+    ∃ pi : PosInfo, ∃ rd fuel written, pi.stmt = pm.stmt ∧
       ReadAt prm sp src fn pt s0 pi rd fuel written := by
   obtain ⟨pi, info, stmt, scope, fuels, next⟩ := position_info stands
   have named : pt.fn = fn.name := (by simpa using List.find?_some fn_ : fn.name = pt.fn).symm
