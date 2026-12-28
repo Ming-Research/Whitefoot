@@ -67,3 +67,78 @@ with different evidence or a longer slowest job. Compare the first
 part, the slowest job, total Gate elapsed time and the sum of job
 execution times with the same Gate selection. Report queueing and
 extra cold builds separately.
+
+## December 27 paired attribution
+
+[Run 52114306063](https://github.com/Ming-Research/Whitefoot/actions/runs/52114306063/job/161144247614)
+at `113675c468` built and ran the cold hosted part at `fe54199909` then
+`b0a4aab5f7` on one four-vCPU EPYC 9V45 with nightly-2026-12-11.
+Both builds, test stages and groups exited 0. Seconds include the probes.
+
+| Wall time or count | Before | After |
+|---|---:|---:|
+| Build |154.44|120.86|
+| Tests |78.32|479.66|
+| Group |233.04|600.59|
+| One initialization |75.536|479.451|
+| Readers in one process |15|6|
+| Longest reader outside acquisition |2.325|0.009|
+| Single files |3921|5285|
+| Directories |138|159|
+| Module programs checked after discovery |124|142|
+| Named entry checks |122|140|
+| State records |12643|15802|
+| Permission groups |6488|9083|
+| Forms in each redundancy round |12059|15107|
+
+Worker seconds sum elapsed case intervals, including any waits for
+children. Same means identical relative file names and bytes under
+the same case name. Exclusive includes renames. Modules overlap the
+other rows. Check includes recorder setup and callbacks. Finish includes
+the permission judgments. Rounds exclude deduplication. Drop times the
+kept forms. Totals also include the remainder between these scopes.
+
+| Revision and cohort | Cases | Total | Check | Finish | Round 1 | Round 2 | Drop |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Before all |4059|301.364|265.456|21.997|6.349|5.926|1.624|
+| After all |5444|1193.093|823.560|31.908|168.358|166.792|2.460|
+| Before same |3874|288.015|254.409|20.560|5.934|5.546|1.554|
+| After same |3874|249.903|215.953|20.493|6.067|5.653|1.726|
+| Before changed |5|0.253|0.224|0.024|0.003|0.002|0.000|
+| After changed |5|0.305|0.245|0.049|0.005|0.004|0.002|
+| Before exclusive |180|13.095|10.822|1.413|0.412|0.378|0.069|
+| After exclusive |1565|942.885|607.363|11.365|162.286|161.135|0.732|
+| Before modules |138|30.668|29.282|0.914|0.171|0.152|0.149|
+| After modules |159|35.092|33.643|0.915|0.177|0.165|0.188|
+
+Nested case-thread timers exclude callbacks on other threads (12640
+state observations for 12643 records before). State observation took
+22.899 then 393.489 worker seconds, including 11.828 then 376.864
+in the repeated source judgments. Permission observation took 0.579
+then 1.125. Across phases, judge_state took 23.203 then 873.314
+(49398 then 77833 calls). These times overlap the table.
+
+The new rel6-pos-instances-of-two-rounds-at-the-ceiling and
+rel6-neg-instances-of-two-rounds-past-the-ceiling took 411.058 and
+410.409 worker seconds. Each recorded four forms and 20 judge_state
+calls (408.705 and 408.833 seconds), no certificate judgments.
+The source repeat pair alone took 177.055 and 177.244 seconds, then
+the two redundancy rounds took 78.098 and 77.591, 78.159 and 77.653.
+The next case took 10.085 seconds. Even perfect partitioning across
+machines leaves one such long case on the critical path.
+[Earlier controls](../bounded-case-trials/README.md) in runs
+51355358619 and 51359911646 found that omitting the test build's
+contradiction question cut those cases from 420 and 418 to 4.3 and
+1.7 seconds. That loses evidence. Keep the question in all walks.
+
+## Trial criterion
+
+Can a point already obtained from the given literals witness consistency
+of the entire DER-1 problem before following individual cases? Compare
+the same hosted unit part 1 binary with and without this shortcut,
+counting trials and witnesses on the two long inputs. Require fewer
+trials and less elapsed time on both, a shorter unit stage and the same
+successful reader assertions. A point must satisfy all givens, a case
+of each choice, each rule even without its join condition, and read
+congruence. Failure to verify any of these gives no answer. Check the
+decision separately against the independent reference before adoption.
