@@ -2146,6 +2146,10 @@ structure StateLaws (σ : StateSetting) : Prop where
   beside the slot sequence, so no element is one (L3). -/
   slots_beside : ∀ (ty el : σ.Ty) (a : Owned) (k : Option String) (z : Int), σ.element ty = some el →
     ∀ d ∈ layoutPaths σ ty a (.lookup z k), pathsApart (σ.slotsPath ty) d = true
+  /-- L3 keeps each word a lookup reads, and the slot sequence, directly in the
+  value they are of, or the value is its own slot sequence. -/
+  layout_flat : ∀ (ty : σ.Ty) (a : Owned) (q : LayoutQuery),
+    (∀ d ∈ layoutPaths σ ty a q, d.length ≤ 1) ∧ (σ.slotsPath ty).length ≤ 1
   /-- A value stored in another keeps its slots beside their descriptor. Only
   the private projection is its own slot sequence, and no part is of its type
   (L3). -/

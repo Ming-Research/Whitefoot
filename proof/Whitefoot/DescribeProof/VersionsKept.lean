@@ -482,12 +482,6 @@ theorem header_made (laws : StateLaws σ) (derives : State σ → Obligation →
     rw [kept.roots, h3.roots]
     exact (headerValues_kept laws derives h1.wf (other := True) fun _ => other).2 trivial ver
 
-/-- The overlay of a root's changed places mixes the two contents. -/
-theorem headerOverlay_mix (projected : Bool) (o x : Owned) (ty : σ.Ty) : ∀ (pats : List ChangedPlace) (y : Owned),
-    Mix o x y → Mix o x (headerOverlay σ projected y x ty pats)
-  | [], _, h => h
-  | c :: pats, y, h => headerOverlay_mix projected o x ty pats _ ((overlayPlace_mix projected y x ty c).trans h)
-
 open StateProof.Iterations StateProof.HeaderSummary in
 /-- What the store holds of a referent the loop writes, at an arrival the
 input's state covers: what the capture there holds. -/
@@ -694,7 +688,7 @@ theorem enters_inPart (laws : StateLaws σ) (derives : State σ → Obligation �
       | some x =>
         rw [now, Option.map_some] at stored
         refine .inr (.inr ⟨o, x, headerOverlay σ (entering.projectionOf r).isSome o x ty (patterns h r), rfl, rfl, ?_,
-          headerOverlay_mix _ o x ty (patterns h r) o (.left o x)⟩)
+          headerOverlay_mix _ o x ty (patterns h r)⟩)
         unfold contentValue
         rw [header_over made.wf w node' partial_ old typed' stored]
 

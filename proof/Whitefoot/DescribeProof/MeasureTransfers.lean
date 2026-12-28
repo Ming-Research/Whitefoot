@@ -157,16 +157,6 @@ theorem header_input_differs {h : HeaderInfo} {nexts : List (State σ)} {s : Sta
     | next _ _ _ _ _ _ _ member raw _ _ _ _ _ _ _ _ _ =>
       exact backedge_differs laws wf (all _ member) formed kept member raw part first last type start finish
 
-/-- The overlay fold keeps its original left operand as a source for
-retained parts, even when a later pattern crosses an earlier one. -/
-theorem header_overlay_mix (projected : Bool) (old actual : Owned) (ty : σ.Ty)
-    (patterns : List ChangedPlace) :
-    Mix old actual (headerOverlay σ projected old actual ty patterns) := by
-  induction patterns generalizing old with
-  | nil => exact .left _ _
-  | cons c cs ih =>
-    exact (ih (overlayPlace σ projected old actual ty c)).trans (overlayPlace_mix projected old actual ty c)
-
 open Iterations Growing
 open HeaderSummary (versionName)
 
@@ -201,6 +191,6 @@ theorem header_overlay_at {h : HeaderInfo} {nexts : List (State σ)} {s : State 
   have value := header_over ok u node (Bool.eq_false_iff.1 part) before
     ((tyOf_cases wf ok sub (.inl has)).trans type) (actual.trans physical)
   obtain ⟨takes, room⟩ := overlay_takes laws listed (st.projectionOf r).isSome x z ty
-  exact ⟨_, value, overlay_differs _ _ _ _ _, takes, room, header_overlay_mix _ _ _ _ _⟩
+  exact ⟨_, value, overlay_differs _ _ _ _ _, takes, room, headerOverlay_mix _ _ _ _ _⟩
 
 end Kernel.StateProof
