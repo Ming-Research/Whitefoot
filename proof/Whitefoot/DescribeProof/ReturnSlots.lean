@@ -196,7 +196,8 @@ private theorem after_list_begins {R : Reader} {src : SourceProgram} {fn : Sourc
       exact ⟨_, rfl, rfl⟩
     have mem := List.mem_of_find?_eq_some found
     have named : q.fn = fn.name := (show fn.name = pt.fn by simpa using List.find?_some found).symm
-    refine listed_begins (names fn mem) same found info (stmt.trans (EntryCalls.stage_facts stage).1) ?_ a
+    have kind := (congrArg Tree.prod stmt).trans (EntryCalls.stage_facts stage).1
+    refine listed_begins (names fn mem) same found info kind ?_ a
     rcases late with final | ⟨large, even⟩
     · exact .inl final
     · right
