@@ -465,7 +465,7 @@ def Accepted.launched (a : Accepted) (c : SiteCode) : Nat → Machine SourcePt �
 setup alone would satisfy the probe's check that a site was taken. -/
 def loopCode (src : Source) (fn : String) (first : SPos) : SiteCode :=
   let base := MemberProbe.codeOf src
-  ⟨base, (src.fn? fn).toList.flatMap fun f => loopSite base.params src f [] first⟩
+  ⟨base, (src.fn? fn).toList.flatMap fun f => (loopSite base.params src f [] [] first).toList⟩
 
 def Accepted.runs (a : Accepted) : List String :=
   let sites := (loopCode a.source a.fn a.first).sites

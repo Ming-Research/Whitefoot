@@ -21,6 +21,8 @@ over part L1's machine for #2186, which proves of a derived site what
 namespace Kernel
 namespace Varied
 
+variable {mask : Root → Bool}
+
 open MoreHandles FrameStep
 
 variable {C P ι : Type}
@@ -80,15 +82,26 @@ inductive CellStep [Code C P] (c : C) (cells : CellMap) (s : StrandId) (m m' : M
 /-- The machines `n` are the base `m` but for the cells, and hold what they
 started with and one contribution to each. -/
 structure Level (cells : CellMap) (start : ι → Root → Option Held) (m : Machine P) (n : ι → Machine P) : Prop where
-  alike : ∀ i, ∃ ks ls, Vary cells.varied ks ls m (n i)
+  alike : ∀ i, ∃ ks ls, Vary (fun _ => true) cells.varied ks ls m (n i)
   shared : ∀ r F T, cells r = some (F, T) → Shared T F (fun i => start i r) fun i => (n i).store.root? r
+
+/-- Any stores agreeing off the cells suffice, even if a mark is absent
+from one store or the cells were written in different orders. -/
+theorem Level.of_stores {cells : CellMap} {start : ι → Root → Option Held} {m : Machine P}
+    {n : ι → Machine P} (rest : ∀ i, n i = { m with store := (n i).store })
+    (same : ∀ i, m.store.without cells.varied = (n i).store.without cells.varied)
+    (shared : ∀ r F T, cells r = some (F, T) → Shared T F (fun i => start i r) fun i => (n i).store.root? r) :
+    Level cells start m n := by
+  refine ⟨fun i => ⟨_, _, rest i, alikeOf (same i) ?_⟩, shared⟩
+  unfold order
+  rw [sameWider (W := fun _ => true) (same i) (fun _ _ => rfl)]
 
 /-- The machines between an accumulating row and the release it owes: each holds
 its own old value in the temporary as well. -/
 structure Owing (cells : CellMap) (start : ι → Root → Option Held) (s : StrandId) (m : Machine P)
     (n : ι → Machine P) (own : ActId) (y : String) : Prop where
   apart : cells (.binding own y) = none
-  alike : ∀ i, ∃ ks ls, Vary (withOld cells.varied (.binding own y)) ks ls m (n i)
+  alike : ∀ i, ∃ ks ls, Vary (fun _ => true) (withOld cells.varied (.binding own y)) ks ls m (n i)
   shared : ∀ r F T, cells r = some (F, T) → Shared T F (fun i => start i r) fun i => (n i).store.root? r
   owed : ∃ st walk rest, m.strand? s = some st ∧ st.pending = .release (.binding own y) walk :: rest ∧
     ∀ i, ∃ u, (n i).store.root? (.binding own y) = some (.owned u) ∧ Plain walk u
@@ -98,14 +111,14 @@ def Together (cells : CellMap) (start : ι → Root → Option Held) (s : Strand
   Level cells start m n ∨ ∃ own y, Owing cells start s m n own y
 
 theorem Together.alike {cells : CellMap} {start : ι → Root → Option Held} {s : StrandId} {m : Machine P}
-    {n : ι → Machine P} (h : Together cells start s m n) (i : ι) : ∃ V ks ls, Vary V ks ls m (n i) := by
+    {n : ι → Machine P} (h : Together cells start s m n) (i : ι) : ∃ V ks ls, Vary (fun _ => true) V ks ls m (n i) := by
   rcases h with h | ⟨own, y, h⟩
   · exact ⟨_, h.alike i⟩
   · exact ⟨_, h.alike i⟩
 
 /-- What a varied root holds after a step that says where its stores differ. -/
 theorem Vary.at_ {W : Root → Bool} {ks : List (Root × Held)} {t : Store} {m n : Machine P}
-    (h : Vary W ks (goneRoots W t) m n) {r : Root} (at_ : W r = true) : n.store.root? r = t.root? r := by
+    (h : Vary mask W ks (goneRoots W t) m n) {r : Root} (at_ : W r = true) : n.store.root? r = t.root? r := by
   rw [root?_varied _ at_, root?_varied _ at_, h.store.right]
 
 /-- A row that ran in a step that was taken. -/
@@ -137,7 +150,7 @@ theorem level_step (h : Level cells start m n) (here : n base = m) (laws : cells
     ∃ n' : ι → Machine P, (∀ i, stepStrand c env (n i) s = .next (n' i) es) ∧ Together cells start s m' n' := by
   cases kind with
   | quiet still fits live =>
-    have each : ∀ i, ∃ n₁, stepStrand c env (n i) s = .next n₁ es ∧ (∃ ks ls, Vary cells.varied ks ls m' n₁) ∧
+    have each : ∀ i, ∃ n₁, stepStrand c env (n i) s = .next n₁ es ∧ (∃ ks ls, Vary (fun _ => true) cells.varied ks ls m' n₁) ∧
         ∀ r, cells.varied r = true → n₁.store.root? r = (n i).store.root? r := by
       intro i
       obtain ⟨ks, ls, al⟩ := h.alike i
@@ -153,7 +166,7 @@ theorem level_step (h : Level cells start m n) (here : n base = m) (laws : cells
     rename_i st f fs T ctl act x v Ty
     have varied : cells.varied (.binding act x) = true := by simp [CellMap.varied, cell]
     obtain ⟨s₁, evs, ctl', ran⟩ := row_of_step raw found run idle frames
-    have each : ∀ i, ∃ n₁, stepStrand c env (n i) s = .next n₁ es ∧ (∃ ks ls, Vary cells.varied ks ls m' n₁) ∧
+    have each : ∀ i, ∃ n₁, stepStrand c env (n i) s = .next n₁ es ∧ (∃ ks ls, Vary (fun _ => true) cells.varied ks ls m' n₁) ∧
         n₁.store.root? (.binding act x) = some (.owned v) ∧
         ∀ r, cells.varied r = true → r ≠ .binding act x → n₁.store.root? r = (n i).store.root? r := by
       intro i
@@ -198,7 +211,7 @@ theorem level_step (h : Level cells start m n) (here : n base = m) (laws : cells
       obtain ⟨d, v, value, got, _⟩ := accRow_alike owned al.store at_ old varied free held still ran'
       exact ⟨d, value, combines.operand _ _ _ (closed _ _ tu₀ typed₀) got⟩
     have each : ∀ i, ∃ n₁, stepStrand c env (n i) s = .next n₁ es ∧
-        (∃ ks ls, Vary (withOld cells.varied (.binding own y)) ks ls m' n₁) ∧
+        (∃ ks ls, Vary (fun _ => true) (withOld cells.varied (.binding own y)) ks ls m' n₁) ∧
         (∃ q, m'.strand? s = some { st with
           steps := st.steps + 1, frames := { f with point := q } :: fs, pending := owes st ctl }) ∧
         (∃ w, n₁.store.root? (.binding own y) = some (.owned w) ∧ Plain walk w) ∧
@@ -249,7 +262,7 @@ theorem owing_step {own : ActId} {y : String} (h : Owing cells start s m n own y
   have free : cells.varied (.binding own y) = false := by simp [CellMap.varied, h.apart]
   obtain ⟨u₀, held₀, plain₀⟩ := holds base
   rw [here] at held₀
-  have each : ∀ i, ∃ n₁, stepStrand c env (n i) s = .next n₁ es ∧ (∃ ks ls, Vary cells.varied ks ls m' n₁) ∧
+  have each : ∀ i, ∃ n₁, stepStrand c env (n i) s = .next n₁ es ∧ (∃ ks ls, Vary (fun _ => true) cells.varied ks ls m' n₁) ∧
       ∀ r, cells.varied r = true → n₁.store.root? r = (n i).store.root? r := by
     intro i
     obtain ⟨ks, ls, al⟩ := h.alike i
@@ -316,7 +329,7 @@ theorem row_runs [Code C P] (c : C) (env : Env) (m : Machine P) (st : Strand P) 
 base does, unless it is stuck: nothing else it may wait for is of its store but a
 guard. -/
 theorem base_steps [Code C P] {c : C} {env : Env} {V : Root → Bool} {ks ls : List (Root × Held)} {m k k' : Machine P}
-    {s : StrandId} {es : List Effect} (h : Vary V ks ls m k) (raw : stepStrand c env k s = .next k' es)
+    {s : StrandId} {es : List Effect} (h : Vary mask V ks ls m k) (raw : stepStrand c env k s = .next k' es)
     (fine : ∀ why, stepStrand c env m s ≠ .stop (.stuck why))
     (open_ : ∀ st o hd seen next, m.strand? s = some st → st.mode ≠ .atomic o hd seen next) :
     ∃ m' es', stepStrand c env m s = .next m' es' := by
@@ -391,7 +404,7 @@ theorem follow {T : Machine P → (ι → Machine P) → Prop} {a : Machine P}
     (free : ∀ x, StepsAlone c open_ s (fun _ => True) a x →
       (∀ why, stepStrand c open_ x s ≠ .stop (.stuck why)) ∧
       ∀ st o hd seen next, x.strand? s = some st → st.mode ≠ .atomic o hd seen next)
-    (alike : ∀ x k, T x k → ∀ i, ∃ V ks ls, Vary V ks ls x (k i))
+    (alike : ∀ x k, T x k → ∀ i, ∃ V ks ls, Vary mask V ks ls x (k i))
     (commits : ∀ x k es, T x k → T (commit x es) fun i => Kernel.commit (k i) es)
     (next : ∀ x x' k es, StepsAlone c open_ s (fun _ => True) a x → T x k → k base = x →
       stepStrand c open_ x s = .next x' es →
@@ -468,7 +481,7 @@ theorem follow_runs {a : Machine P} (laws : cells.Lawful) (inOrder : ∀ o k, op
     (run : StepsAlone c env s inside v u) :
     ∃ (m' : Machine P) (n' : ι → Machine P), StepsAlone c open_ s (fun _ => True) a m' ∧
       (∀ i, StepsAlone c env s inside (n i) (n' i)) ∧ n' j = u ∧ n' base = m' ∧ Together cells start s m' n' :=
-  follow (T := Together cells start s) turns same strands (fun x path => (free x path).2)
+  follow (mask := fun _ => true) (T := Together cells start s) turns same strands (fun x path => (free x path).2)
     (fun _ _ h i => h.alike i) (fun _ _ es h => h.commit es)
     (fun x _ _ _ path h here raw => together_step h here laws raw (kind _ _ _ path raw) (free x path).1 inOrder)
     reached h here j from_ run

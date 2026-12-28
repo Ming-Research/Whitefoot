@@ -16,6 +16,8 @@ for the comparison of runs in part L12 (#2186).
 namespace Kernel
 namespace Varied
 
+variable {mask : Root → Bool}
+
 open MoreHandles FrameStep Operand
 
 variable {ι : Type}
@@ -29,17 +31,17 @@ variable {Q : Type} {V W : Root → Bool} {r : StrandReach} {s s' : Store} {t : 
 `v i` from the store `t i`: the stores it reaches agree but at `V`, where each
 holds what it held. Where the rest of the row ends as the base's does, with the
 same records, the whole row does. -/
-def Gives (r : StrandReach) (V : Root → Bool) (s : Store) (t : ι → Store) (whole : Row Q) (k : Held → Row Q)
+def Gives (mask : Root → Bool) (r : StrandReach) (V : Root → Bool) (s : Store) (t : ι → Store) (whole : Row Q) (k : Held → Row Q)
     (b : Owned) (v : ι → Owned) (s' : Store) (evs : List RowEvent) (ctl : Control Q) : Prop :=
-  ∀ i, ∃ (s₁ t₁ : Store) (before : List RowEvent), s₁.without V = t₁.without V ∧ order t₁ = order s₁ ∧
+  ∀ i, ∃ (s₁ t₁ : Store) (before : List RowEvent), s₁.without V = t₁.without V ∧ order mask t₁ = order mask s₁ ∧
     (∀ q, V q = true → s₁.root? q = s.root? q) ∧ (∀ q, V q = true → t₁.root? q = (t i).root? q) ∧
     execRow r (k (.owned b)) s₁ before = .ok s' evs ctl ∧
     ∀ z, execRow r (k (.owned (v i))) t₁ before = .ok z evs ctl → execRow r whole (t i) [] = .ok z evs ctl
 
 /-- The value of one binding. -/
-theorem gives_copy (alike : ∀ i, ∃ ks ls, Alike V ks ls s (t i)) (at_ : T.redirectBy r.redirect = .binding act x)
+theorem gives_copy (alike : ∀ i, ∃ ks ls, Alike mask V ks ls s (t i)) (at_ : T.redirectBy r.redirect = .binding act x)
     (here : s.root? (.binding act x) = some (.owned b)) (each : ∀ i, (t i).root? (.binding act x) = some (.owned (v i)))
-    (ok : execRow r (.read T k) s [] = .ok s' evs ctl) : Gives r V s t (.read T k) k b v s' evs ctl := by
+    (ok : execRow r (.read T k) s [] = .ok s' evs ctl) : Gives mask r V s t (.read T k) k b v s' evs ctl := by
   intro i
   obtain ⟨ks, ls, al⟩ := alike i
   obtain ⟨begun, h, held, rest⟩ := of_read at_ ok
@@ -48,14 +50,14 @@ theorem gives_copy (alike : ∀ i, ∃ ks ls, Alike V ks ls s (t i)) (at_ : T.re
     fun _ go => (run_read at_ (by rw [al.acts]; exact begun) (each i)).trans go⟩
 
 /-- The value of one operation over a binding's value and an operand. -/
-theorem gives_over (base : ι) (alike : ∀ i, ∃ ks ls, Alike V ks ls s (t i)) {left : Bool}
+theorem gives_over (base : ι) (alike : ∀ i, ∃ ks ls, Alike mask V ks ls s (t i)) {left : Bool}
     {eval : List Owned → Except String Owned} {E : Row Held} {combine : Owned → Owned → Owned} {Ty : Owned → Prop}
     (combines : Combines left eval combine Ty) (at_ : T.redirectBy r.redirect = .binding act x)
     (varied : V (.binding act x) = true) (here : s.root? (.binding act x) = some (.owned b)) (typed : Ty b)
     (each : ∀ i, Ty (v i) ∧ (t i).root? (.binding act x) = some (.owned (v i)))
     (still : ∀ s' evs ctl, execRow r E s [] = .ok s' evs ctl → ∀ a ∈ RowEvent.accesses evs, V a.place.root = false)
     (ok : execRow r (accRow left eval T E k) s [] = .ok s' evs ctl) :
-    ∃ d, Ty d ∧ Gives r V s t (accRow left eval T E k) k (combine b d) (fun i => combine (v i) d) s' evs ctl := by
+    ∃ d, Ty d ∧ Gives mask r V s t (accRow left eval T E k) k (combine b d) (fun i => combine (v i) d) s' evs ctl := by
   obtain ⟨d, value, typed'⟩ : ∃ d, (∃ s₂ mid, execRow r E s [] = .ok s₂ mid (.goto (.owned d))) ∧ Ty d := by
     obtain ⟨ks, ls, al⟩ := alike base
     obtain ⟨d, w, _, _, _, _, _, got, _, value, _⟩ := of_accRow al at_ varied here still ok
@@ -72,11 +74,11 @@ theorem gives_over (base : ι) (alike : ∀ i, ∃ ks ls, Alike V ks ls s (t i))
     fun _ go => (goes _ _ (each i).2 (combines.value _ _ (each i).1 typed')).trans go⟩
 
 /-- The value of an operand alone, one in every run. -/
-theorem gives_operand (alike : ∀ i, ∃ ks ls, Alike V ks ls s (t i)) {E : Row Held}
+theorem gives_operand (alike : ∀ i, ∃ ks ls, Alike mask V ks ls s (t i)) {E : Row Held}
     (owned : ∀ s' evs h, execRow r E s [] = .ok s' evs (.goto h) → ∃ d, h = .owned d)
     (still : ∀ s' evs ctl, execRow r E s [] = .ok s' evs ctl → ∀ a ∈ RowEvent.accesses evs, V a.place.root = false)
     (ok : execRow r (graft k E) s [] = .ok s' evs ctl) :
-    ∃ d, Gives r V s t (graft k E) k d (fun _ => d) s' evs ctl := by
+    ∃ d, Gives mask r V s t (graft k E) k d (fun _ => d) s' evs ctl := by
   obtain ⟨s₁, mid, h, run, rest⟩ := of_execRow_graft ok
   obtain ⟨d, rfl⟩ := owned _ _ _ run
   refine ⟨d, fun i => ?_⟩
@@ -86,8 +88,8 @@ theorem gives_operand (alike : ∀ i, ∃ ks ls, Alike V ks ls s (t i)) {E : Row
     fun _ go => (execRow_graft run').trans go⟩
 
 /-- Two continuations alike at every value take a value alike. -/
-theorem Gives.congr {whole : Row Q} {k' : Held → Row Q} (h : Gives r V s t whole k b v s' evs ctl)
-    (same : ∀ u, k (.owned u) = k' (.owned u)) : Gives r V s t whole k' b v s' evs ctl := by
+theorem Gives.congr {whole : Row Q} {k' : Held → Row Q} (h : Gives mask r V s t whole k b v s' evs ctl)
+    (same : ∀ u, k (.owned u) = k' (.owned u)) : Gives mask r V s t whole k' b v s' evs ctl := by
   intro i
   obtain ⟨s₁, t₁, before, alike, ordered, left, right, ok, run⟩ := h i
   exact ⟨s₁, t₁, before, alike, ordered, left, right, by rw [← same]; exact ok,
@@ -105,10 +107,10 @@ theorem run_write_held {n : Row Q} {h : Held} {before : List RowEvent} (at_ : T.
 
 /-- A row that keeps the present value of its target, one in every run, at a place
 where the runs agree goes on as one that displaces nothing. -/
-theorem Gives.beside {whole : Row Q} {hold : Held → Held} (gives : Gives r V s t whole (displace hold T O C) b v s' evs ctl)
+theorem Gives.beside {whole : Row Q} {hold : Held → Held} (gives : Gives mask r V s t whole (displace hold T O C) b v s' evs ctl)
     (at_ : T.redirectBy r.redirect = .binding act x) (old : O.redirectBy r.redirect = .binding own y)
     (one : V (.binding act x) = false) (free : V (.binding own y) = false) :
-    Gives r V s t whole (fun h => .write T h (.finish C)) b v s' evs ctl := by
+    Gives mask r V s t whole (fun h => .write T h (.finish C)) b v s' evs ctl := by
   intro i
   obtain ⟨s₁, t₁, before, same, ordered, left, right, ok, run⟩ := gives i
   have al := alikeOf same ordered
@@ -137,16 +139,16 @@ theorem Gives.beside {whole : Row Q} {hold : Held → Held} (gives : Gives r V s
 /-- A value written to a binding, which displaces nothing. The stores agree but
 at `W`, which has every place at which they differed but the binding, and has that
 one unless the value is the same in each. -/
-theorem Gives.write {whole : Row Q} (gives : Gives r V s t whole (fun h => .write T h (.finish C)) b v s' evs ctl)
+theorem Gives.write {whole : Row Q} (gives : Gives mask r V s t whole (fun h => .write T h (.finish C)) b v s' evs ctl)
     (base : ι) (at_ : T.redirectBy r.redirect = .binding act x)
     (wider : ∀ q, V q = true → W q = true ∨ q = .binding act x)
     (apart : W (.binding act x) = true ∨ W (.binding act x) = false ∧ ∀ i, v i = b) :
     ctl = C ∧ ∃ stores : ι → Store, ∀ i, execRow r whole (t i) [] = .ok (stores i) evs ctl ∧
-      s'.without W = (stores i).without W ∧ order (stores i) = order s' ∧
+      s'.without W = (stores i).without W ∧ order mask (stores i) = order mask s' ∧
       (stores i).root? (.binding act x) = some (.owned (v i)) ∧
       ∀ q, V q = true → q ≠ .binding act x → (stores i).root? q = (t i).root? q := by
   have each : ∀ i, ctl = C ∧ ∃ u : Store, execRow r whole (t i) [] = .ok u evs ctl ∧
-      s'.without W = u.without W ∧ order u = order s' ∧
+      s'.without W = u.without W ∧ order mask u = order mask s' ∧
       u.root? (.binding act x) = some (.owned (v i)) ∧
       ∀ q, V q = true → q ≠ .binding act x → u.root? q = (t i).root? q := by
     intro i
@@ -165,14 +167,14 @@ theorem Gives.write {whole : Row Q} (gives : Gives r V s t whole (fun h => .writ
 which the row keeps at another binding first. The stores agree but at `W`, which
 has that one, and the binding unless the value is the same in each. -/
 theorem Gives.displace {whole : Row Q} {hold : Held → Held} (owned : ∀ w, hold (.owned w) = .owned w)
-    (gives : Gives r V s t whole (displace hold T O C) b v s' evs ctl) (base : ι)
+    (gives : Gives mask r V s t whole (displace hold T O C) b v s' evs ctl) (base : ι)
     (at_ : T.redirectBy r.redirect = .binding act x) (old : O.redirectBy r.redirect = .binding own y)
     (varied : V (.binding act x) = true) (free : V (.binding own y) = false) {u₀ : Owned} {u : ι → Owned}
     (here : s.root? (.binding act x) = some (.owned u₀)) (each : ∀ i, (t i).root? (.binding act x) = some (.owned (u i)))
     (wider : ∀ q, V q = true → W q = true ∨ q = .binding act x) (keeps : W (.binding own y) = true)
     (apart : W (.binding act x) = true ∨ W (.binding act x) = false ∧ ∀ i, v i = b) :
     ctl = C ∧ ∃ stores : ι → Store, ∀ i, execRow r whole (t i) [] = .ok (stores i) evs ctl ∧
-      s'.without W = (stores i).without W ∧ order (stores i) = order s' ∧
+      s'.without W = (stores i).without W ∧ order mask (stores i) = order mask s' ∧
       (stores i).root? (.binding act x) = some (.owned (v i)) ∧
       (stores i).root? (.binding own y) = some (.owned (u i)) ∧
       ∀ q, V q = true → q ≠ .binding act x → (stores i).root? q = (t i).root? q := by
@@ -181,7 +183,7 @@ theorem Gives.displace {whole : Row Q} {hold : Held → Held} (owned : ∀ w, ho
     rw [e, varied] at free
     cases free
   have all : ∀ i, ctl = C ∧ ∃ z : Store, execRow r whole (t i) [] = .ok z evs ctl ∧
-      s'.without W = z.without W ∧ order z = order s' ∧
+      s'.without W = z.without W ∧ order mask z = order mask s' ∧
       z.root? (.binding act x) = some (.owned (v i)) ∧
       z.root? (.binding own y) = some (.owned (u i)) ∧
       ∀ q, V q = true → q ≠ .binding act x → z.root? q = (t i).root? q := by
@@ -229,7 +231,7 @@ theorem Kept.toTemp (h : Kept cells temps start m n) {base : ι}
     {T : Place} {ctl C' : Control P} {act : ActId} {x : String} {s₁ : Store} {evs : List RowEvent} {v : ι → Owned}
     (goes : Transfers C') (at_ : T.redirectBy st.reach.redirect = .binding act x) (free : cells (.binding act x) = none)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok s₁ evs ctl)
-    (gives : Gives st.reach (differs cells temps) m.store (fun i => (n i).store) (Code.rowAt c f.point f.act)
+    (gives : Gives cells.varied st.reach (differs cells temps) m.store (fun i => (n i).store) (Code.rowAt c f.point f.act)
       (fun h => .write T h (.finish C')) (v base) v s₁ evs ctl) {kind : Option Temp}
     (value : Computes cells (fun i r => (n i).store.root? r) kind v) :
     ∃ n' : ι → Machine P, (∀ i, stepStrand c env (n i) s = .next (n' i) es) ∧
@@ -264,7 +266,7 @@ theorem Kept.toCell (h : Kept cells temps start m n) (laws : cells.Lawful) {base
     (cell : cells (.binding act x) = some (.op identity combine, Ty))
     (free : differs cells temps (.binding own y) = false)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok s₁ evs ctl)
-    (gives : Gives st.reach (differs cells temps) m.store (fun i => (n i).store) (Code.rowAt c f.point f.act)
+    (gives : Gives cells.varied st.reach (differs cells temps) m.store (fun i => (n i).store) (Code.rowAt c f.point f.act)
       (displace hold T O C') (v base) v s₁ evs ctl)
     (value : Computes cells (fun i r => (n i).store.root? r) (some ⟨.binding act x, .result⟩) v) :
     ∃ n' : ι → Machine P, (∀ i, stepStrand c env (n i) s = .next (n' i) es) ∧
@@ -306,7 +308,7 @@ theorem Kept.toTempOver (h : Kept cells temps start m n) (laws : cells.Lawful) {
     (at_ : T.redirectBy st.reach.redirect = .binding act x) (old : O.redirectBy st.reach.redirect = .binding own y)
     (temp : temps (.binding act x) = some before) (free : differs cells temps (.binding own y) = false)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok s₁ evs ctl)
-    (gives : Gives st.reach (differs cells temps) m.store (fun i => (n i).store) (Code.rowAt c f.point f.act)
+    (gives : Gives cells.varied st.reach (differs cells temps) m.store (fun i => (n i).store) (Code.rowAt c f.point f.act)
       (displace hold T O C') (v base) v s₁ evs ctl) {kind : Option Temp}
     (value : Computes cells (fun i r => (n i).store.root? r) kind v) :
     ∃ n' : ι → Machine P, (∀ i, stepStrand c env (n i) s = .next (n' i) es) ∧
@@ -386,7 +388,7 @@ theorem Kept.toMark (h : Kept cells temps start m n) (base : ι) (raw : stepStra
     exact (written at_ ran').1
   subst ends
   have each : ∀ i, ∃ t₁, execRow st.reach (Code.rowAt c f.point f.act) (n i).store [] = .ok t₁ evs ctl' ∧
-      s₁.without (differs cells temps) = t₁.without (differs cells temps) ∧ order t₁ = order s₁ ∧
+      s₁.without (differs cells temps) = t₁.without (differs cells temps) ∧ order cells.varied t₁ = order cells.varied s₁ ∧
       t₁.root? (.binding act x) = some (.owned v) ∧
       ∀ q, differs cells temps q = true → q ≠ .binding act x → t₁.root? q = (n i).store.root? q := by
     intro i

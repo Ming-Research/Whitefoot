@@ -77,24 +77,16 @@ theorem bare_referredPlace (a : Tree) : c.bare.referredPlace p a = c.referredPla
   simp only [bare_placeAt]
 
 /-- The shape of a place as a view names it is the place's, but for its type. -/
-theorem name_shape (s : CellShape) (q : ResolvedPlace) : s.meets (c.name q).shape = s.meets q.shape := by
-  unfold MemberCtx.name
-  dsimp only
-  split
-  · rename_i none_
-    have none_ : q.offsets = [] := List.isEmpty_iff.mp none_
-    unfold SitePlace.shape ResolvedPlace.shape CellShape.meets cellShapeOf
-    rw [none_]
-  · rfl
+theorem name_shape (s : CellShape) (q : ResolvedPlace) : s.meets (c.name p q).shape = s.meets q.shape := rfl
 
 /-- The place an access of the reading names. -/
-theorem access_shape {u : Use} {q : ResolvedPlace} {w : SitePlace} (h : (c.bare.access u q).place = some w)
+theorem access_shape {u : Use} {q : ResolvedPlace} {w : SitePlace} (h : (c.bare.access p u q).place = some w)
     (s : CellShape) : s.meets w.shape = s.meets q.shape := by
   have whole : c.bare.ofWhole q = false := rfl
   unfold MemberCtx.access at h
   rw [whole] at h
   cases h
-  exact name_shape c.bare s q
+  exact name_shape c.bare p s q
 
 /-- A call's arguments that pass no cell on are all evaluated. -/
 theorem evaluatedKids_all {kids : List Tree}
@@ -207,12 +199,12 @@ theorem cellOf_param {q : ResolvedPlace} (root : r.shape.meets q.shape = true) :
   simp [meets]
 
 theorem access_told (u u' : Use) (q : ResolvedPlace) (d d' : Bool) :
-    Told N r [{ c.bare.access u q with defines := d }] [{ c.access u' q with defines := d' }] := by
+    Told N r [{ c.bare.access p u q with defines := d }] [{ c.access p u' q with defines := d' }] := by
   intro a ha
   rw [List.mem_singleton.mp ha]
   refine ⟨fun none_ => absurd none_ (Option.some_ne_none _), fun w hw root => ?_⟩
-  have at_ : (c.bare.access u q).place = some w := hw
-  rw [access_shape c at_] at root
+  have at_ : (c.bare.access p u q).place = some w := hw
+  rw [access_shape c p at_] at root
   refine .inr ⟨_, List.mem_singleton.mpr rfl, ?_⟩
   show (((c.cellOf q).map fun i => otherUse i u').getD u').cell? = some 0
   rw [cellOf_param one root]
@@ -229,16 +221,16 @@ theorem placeAccess_told (u : Use) (t : Tree) : Told N r (c.bare.placeAccess p u
     rcases List.mem_cons.mp ha with rfl | ha
     · rfl
     · rw [List.mem_singleton.mp ha]
-  | some q => exact access_told one u u q false false
+  | some q => exact access_told one p u u q false false
 
 omit one in
 theorem binding_off (l' : List (FootAccess SitePlace)) (u : Use) (n : String) (ty : Option MT) (d : Bool) :
-    Told N r [{ c.bare.access u { place := ⟨.binding n, []⟩, ty } with defines := d }] l' := by
+    Told N r [{ c.bare.access p u { place := ⟨.binding n, []⟩, ty } with defines := d }] l' := by
   intro a ha
   rw [List.mem_singleton.mp ha]
   refine ⟨fun none_ => absurd none_ (Option.some_ne_none _), fun q hq => ?_⟩
-  have at_ : (c.bare.access u { place := ⟨.binding n, []⟩, ty }).place = some q := hq
-  rw [access_shape c at_]
+  have at_ : (c.bare.access p u { place := ⟨.binding n, []⟩, ty }).place = some q := hq
+  rw [access_shape c p at_]
   exact fun no => by simp [CellShape.meets, ParamPart.shape, ResolvedPlace.shape, cellShapeOf] at no
 
 omit one in
@@ -246,7 +238,7 @@ theorem throughRead_at (c : MemberCtx) {t s : Tree} {x : Tok} {rest : List Tree}
     (at_ : t.kids = .node "pbase" [.leaf x] :: s :: rest) :
     c.throughRead p t = if isReferentStep s then
         match List.lookup x.text (scopeAt c.f p) with
-        | some r => [c.access .read { place := ⟨.binding r, []⟩, ty := c.tys.lookup r }]
+        | some r => [c.access p .read { place := ⟨.binding r, []⟩, ty := c.tys.lookup r }]
         | none => [{ use := .read, place := none }]
       else [] := by
   unfold MemberCtx.throughRead
@@ -273,7 +265,7 @@ theorem throughRead_told (t : Tree) : Told N r (c.bare.throughRead p t) (c.throu
       rw [scope]
       cases List.lookup x.text (scopeAt c.f p) with
       | none => exact Told.unplaced rfl rfl
-      | some n => exact binding_off _ .read n _ false
+      | some n => exact binding_off p _ .read n _ false
     · rw [ite_eq_right referent]
       exact Told.nil
   · rw [throughRead_off p c.bare at_]
@@ -341,11 +333,11 @@ theorem calleeRow_told (name : String) (args : List (String × Tree)) :
           rw [List.mem_singleton.mp ha]
           exact ⟨fun none_ => absurd none_ (Option.some_ne_none _), fun _ _ _ => .inr ⟨_, List.mem_singleton.mpr rfl, rfl⟩⟩
         · rw [ite_eq_right pass]
-          exact access_told one _ _ q false false
+          exact access_told one p _ _ q false false
       · intro a ha
         rw [List.mem_singleton.mp ha]
         refine ⟨fun none_ => absurd none_ (Option.some_ne_none _), fun w hw root' => ?_⟩
-        rw [access_shape c hw] at root'
+        rw [access_shape c p hw] at root'
         exact absurd root' root
 
 omit one in
@@ -355,7 +347,7 @@ theorem declares_told (u : AccessKind) : Told N r (c.bare.declares p u) (c.decla
   rw [names]
   cases declaredBy c.f p with
   | nil => exact Told.kind u
-  | cons n ns => exact Told.map fun x => binding_off _ (footUse u) x _ _
+  | cons n ns => exact Told.map fun x => binding_off p _ (footUse u) x _ _
 
 omit one in
 /-- What is told of an atom that is a place and borrows none. -/

@@ -23,8 +23,22 @@ variable {C P ι : Type}
 hold what is said of them. -/
 structure Kept (cells : CellMap) (temps : Temps) (start : ι → Root → Option Held) (m : Machine P)
     (n : ι → Machine P) : Prop where
-  alike : ∀ i, ∃ ks ls, Vary (differs cells temps) ks ls m (n i)
+  alike : ∀ i, ∃ ks ls, Vary cells.varied (differs cells temps) ks ls m (n i)
   holds : Holding cells temps start fun i r => (n i).store.root? r
+
+/-- Before any temporary is kept, every comparison of cells supplies
+the initial relation for runs with temporaries. -/
+theorem Kept.of_level {cells : CellMap} {start : ι → Root → Option Held} {m : Machine P}
+    {n : ι → Machine P} (h : Level cells start m n) : Kept cells (fun _ => none) start m n := by
+  refine ⟨fun i => ?_, h.shared, fun _ _ no => nomatch no⟩
+  obtain ⟨_, _, al⟩ := h.alike i
+  have eq : differs cells (fun _ => none) = cells.varied := by
+    funext r
+    simp [differs, CellMap.varied]
+  rw [eq]
+  refine ⟨_, _, al.rest, alikeOf al.store.same ?_⟩
+  unfold order
+  rw [al.store.same]
 
 section Step
 
@@ -40,13 +54,13 @@ theorem Kept.assign (h : Kept cells temps start m n) (base : ι) (raw : stepStra
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok s₁ evs ctl)
     (rows : ∀ i, execRow st.reach (Code.rowAt c f.point f.act) (n i).store [] = .ok (stores i) evs ctl)
     (same : ∀ i, s₁.without (differs cells temps') = (stores i).without (differs cells temps'))
-    (ordered : ∀ i, order (stores i) = order s₁)
+    (ordered : ∀ i, order cells.varied (stores i) = order cells.varied s₁)
     (holds : Holding cells temps' start fun i r => (stores i).root? r) :
     ∃ n' : ι → Machine P, (∀ i, stepStrand c env (n i) s = .next (n' i) es) ∧ Kept cells temps' start m' n' ∧
       ∃ q, m'.strand? s = some { st with
         steps := st.steps + 1, frames := { f with point := q } :: fs, pending := owes st ctl } := by
   have each : ∀ i, ∃ n₁, stepStrand c env (n i) s = .next n₁ es ∧
-      (∃ ks ls, Vary (differs cells temps') ks ls m' n₁) ∧
+      (∃ ks ls, Vary cells.varied (differs cells temps') ks ls m' n₁) ∧
       ∀ r, differs cells temps' r = true → n₁.store.root? r = (stores i).root? r := by
     intro i
     obtain ⟨ks, ls, al⟩ := h.alike i
@@ -80,7 +94,7 @@ theorem Kept.release (h : Kept cells temps start m n) {base : ι} (here : n base
   obtain ⟨u₀, held₀, plain₀⟩ := plain base
   rw [here] at held₀
   have each : ∀ i, ∃ n₁, stepStrand c env (n i) s = .next n₁ es ∧
-      (∃ ks ls, Vary (differs cells (temps.put (.binding own y) none)) ks ls m' n₁) ∧
+      (∃ ks ls, Vary cells.varied (differs cells (temps.put (.binding own y) none)) ks ls m' n₁) ∧
       ∀ r, differs cells (temps.put (.binding own y) none) r = true →
         n₁.store.root? r = (n i).store.root? r := by
     intro i

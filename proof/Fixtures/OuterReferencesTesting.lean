@@ -264,6 +264,9 @@ def copying : Source :=
 
 /-- Loops of which two iterations may touch one element, one writing it. -/
 def failing : List (String × List String × List String) := [
+  ("a start to which each branch gives another value", local_,
+    ["let k = 0_u64;", "if i < 10_u64 {", "  set k = 2_u64;", "} else {", "  set k = 1_u64;", "}", "let q = &c[k..64_u64];",
+      "if i < 60_u64 {", "  set q^[i] = i;", "}"]),
   ("one element of runs from half the binder", local_,
     ["if i < 64_u64 {", "  let m = i / 2_u64;", "  let q = &c[m..64_u64];", "  set q^[0_u64] = i;", "}"]),
   ("an element of a run beside the next by the array", local_ ++ ["  let r = &c[0_u64..64_u64];"],
