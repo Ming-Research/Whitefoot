@@ -100,13 +100,13 @@ structure StatesFit (c : C) (env : Env) (tc : TypeCells Ty)
 structure ContentsFit (c : C) (env : Env) (tc : TypeCells Ty)
     (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (m : Machine P) : Prop extends Reading.StatesFit c env tc pr prog nodeOf m where
-  /-- A begin names an object some creation made, at each type a creation on a
-  path to `m` made it with (`beginAtType`). Key membership is required even
-  before recovering a creation from realization. -/
-  beginType : m.ended = none → ∀ st ∈ m.strands, ∀ f after o, beginCapture c m st = some (f, after, o) →
+  /-- A begin names objects some creation made, each at every type a creation
+  on a path to `m` made it with (`beginAtType`). Key membership is required
+  even before recovering a creation from realization. -/
+  beginType : m.ended = none → ∀ st ∈ m.strands, ∀ f after os, beginCapture c m st = some (f, after, os) → ∀ o ∈ os,
     m.walks.any (·.1 == o) = true ∧
       ∀ t, CreatedAs c env prog nodeOf m o t →
-        beginAtType tc prog nodeOf (readFrames nodeOf st.frames) f after o t = true
+        beginAtType tc prog nodeOf (readFrames nodeOf st.frames) { f with act := f.readAct } after o t = true
 
 /-- `Kernel.OutsideState` where the frames are read so. -/
 def OutsideState (c : C) (env : Env) (tc : TypeCells Ty)
@@ -128,6 +128,12 @@ structure MachineFacts (c : C) (env : Env) (tc : TypeCells Ty)
   outsideState : Reading.OutsideState c env tc pr prog nodeOf m
   /-- The states of the objects fit their creation types. -/
   contents : Reading.ContentsFit c env tc pr prog nodeOf m
+  /-- The statement bindings of a running frame that name one object are
+  declared alike (`rowNamesAlike`). -/
+  namesAlike : ∀ (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat), RunningFrame c env m s st f →
+    nodeOf f.point = some (fn, j) →
+    rowNamesAlike (nodeAt? tc prog pr fn j) m.store f.readAct
+      (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true
 
 /-- `Kernel.PassedFacts` where the frames are read so. -/
 def PassedFacts (c : C) (env : Env) (tc : TypeCells Ty)

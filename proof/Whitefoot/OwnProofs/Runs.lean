@@ -473,10 +473,11 @@ structure StatesFitAt (R : SeqRun C P Ty) (m : Machine P) : Prop where
 
 /-- `Kernel.ContentsFit` at a machine of the run. -/
 structure ContentsFit (R : SeqRun C P Ty) (m : Machine P) : Prop extends R.StatesFitAt m where
-  /-- A begin names an object some creation made, at each type a creation on a
-  path to `m` made it with (`beginAtType`). Key membership is required even
-  before recovering a creation from realization. -/
-  beginType : m.ended = none → R.Calm m → ∀ st ∈ m.strands, ∀ f after o, beginCapture R.code m st = some (f, after, o) →
+  /-- A begin names objects some creation made, each at every type a creation
+  on a path to `m` made it with (`beginAtType`). Key membership is required
+  even before recovering a creation from realization. -/
+  beginType : m.ended = none → R.Calm m → ∀ st ∈ m.strands, ∀ f after os,
+    beginCapture R.code m st = some (f, after, os) → ∀ o ∈ os,
     m.walks.any (·.1 == o) = true ∧
       ∀ t, R.CreatedAs m o t → beginAtType R.tc R.prog R.nodeOf st.frames f after o t = true
 
@@ -489,6 +490,12 @@ structure MachineFacts (R : SeqRun C P Ty) (m : Machine P) : Prop where
   outsideState : R.outsideState m
   /-- The states of the objects fit their creation types. -/
   contents : R.ContentsFit m
+  /-- The statement bindings of a running frame that name one object are
+  declared alike (`rowNamesAlike`). -/
+  namesAlike : ∀ (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat), R.Running m s st f →
+    R.nodeOf f.point = some (fn, j) →
+    rowNamesAlike (nodeAt? R.tc R.prog R.pr fn j) m.store f.act
+      (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true
 
 /-- `PassedFacts` of the machines the run passed on the way to `m`. -/
 def passedFacts (R : SeqRun C P Ty) (m : Machine P) : Prop :=

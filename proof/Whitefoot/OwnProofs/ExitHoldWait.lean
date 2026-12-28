@@ -8,7 +8,7 @@ A strand waits for a join or for an atomic statement to take effect.
 * The step of a strand at an atomic statement reads a word of the guard or tries
   the guard again, which changes only the words read; or the statement takes effect,
   which moves the frame to the node where the statement is open and gives the strand
-  the object, the statement's binding already referencing it.
+  the statement's objects, its bindings already referencing them.
 * The step of a strand at a join writes the results of the strands joined to
   places that are own-mode bindings, which no atomic statement binds, and ends the
   activations of strands that have completed and so have no frame; the strand goes on
@@ -28,23 +28,23 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Ma
 
 /-- A step of a strand waiting at an atomic statement reads a word or tries the guard
 again, the strand keeping its frames, queue and what it holds, or takes effect, the guard
-having read every word and no other strand holding the object: the strand is then
+having read every word and no other strand holding an object of the statement: the strand is then
 read-only as the header is. -/
 theorem atomic_out {c : C} {env : Env} {m₂ : Machine P} {s : StrandId} {st : Strand P}
     {e : List Effect} {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P} {g : Frame P}
     {rest : List (Frame P)} (hend : m.ended = none) (hs : m.strand? s = some st)
     (hc : st.completed = false) (hx : m.exhausted env = false) (hp : st.pending = [])
     (hm : st.mode = .atomic o hd seen next) (hfr : st.frames = g :: rest)
-    (alone : hd.held o = [o]) (h : stepStrand c env m s = .next m₂ e) :
+    (h : stepStrand c env m s = .next m₂ e) :
     ∃ st' : Strand P, m₂.strands = setL m.strands st' ∧ st'.id = st.id ∧ st'.pending = st.pending ∧
       ((st'.holding = st.holding ∧ st'.frames = st.frames ∧ ∃ seen', st'.mode = .atomic o hd seen' next ∧
           st'.readOnly = st.readOnly) ∨
-        (st'.holding = [o] ∧ st'.mode = .run ∧ st'.frames = { g with point := next } :: rest ∧
+        (st'.holding = hd.held o ∧ st'.mode = .run ∧ st'.frames = { g with point := next } :: rest ∧
           hd.words[seen.length]? = none ∧
-          m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false ∧
+          (hd.held o).any (fun i => m.strands.any fun x => x.id != st.id && x.holding.contains i) = false ∧
           st'.readOnly = hd.readOnly)) := by
   simp only [stepStrand, hend, hs, hc, hx, hp, hm, Bool.false_eq_true, ↓reduceIte] at h
-  simp only [atomicStep, alone, List.any_cons, List.any_nil, Bool.or_false] at h
+  simp only [atomicStep] at h
   split at h
   · split at h
     · cases h
@@ -66,7 +66,7 @@ theorem atomic_out {c : C} {env : Env} {m₂ : Machine P} {s : StrandId} {st : S
         · cases h
 
 /-- The statement a strand waits for takes effect: the frame moves to the node where the
-statement is open, the object is held, and the statement's binding references it. -/
+statement is open, its objects are held, and its bindings reference them. -/
 theorem atomic_inv {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : HoldInv R m) {s : StrandId} {st : Strand P}
     {e : List Effect} {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P} {g : Frame P}
     {rest : List (Frame P)} {m₂ : Machine P} (hend : m.ended = none) (hs : m.strand? s = some st)
@@ -78,8 +78,7 @@ theorem atomic_inv {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : 
   have hstore : m₂.store = m.store := StackOrder.atomic_store hend hs hc hx hp hm h
   have same : ∀ a x, Pr R m a x → RootKept.Same (.binding a x) m.store m₂.store :=
     fun a x _ => RootKept.Same.of_eq hstore
-  obtain ⟨st', hstr, hid, hpend, hcase⟩ :=
-    atomic_out hend hs hc hx hp hm hfr ((reached_strands reach.1 reach.2.2.1).held_alone hs hm) h
+  obtain ⟨st', hstr, hid, hpend, hcase⟩ := atomic_out hend hs hc hx hp hm hfr h
   rcases hcase with ⟨hhold, hfr', seen', hmd, _⟩ | ⟨hhold, hmd, hfr', _⟩
   · refine keep_inv hinv hmem hstr hid hfr' hhold ?_ ?_ (fun it hit => Or.inl (by rw [← hpend]; exact hit)) same
     · intro o' hd' seen'' next' h'
@@ -90,15 +89,23 @@ theorem atomic_inv {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : 
       rw [hmd] at h'
       cases h'
   · obtain ⟨fn, j, b, node, hn1, hb, hnode, ⟨k, hn2, _⟩, x, hh', gd, hlast⟩ := hwait
-    have hbeg : BeginAt R g x := ⟨fn, j, b, node, hn1, hb, hnode, hh', gd, hlast⟩
+    have hbeg : BeginTarget R g x := ⟨fn, j, b, node, hn1, hb, hnode, hh', gd, hlast⟩
     have ha : b.hasAtomic = true := hasAtomic_of_begin hnode hlast
     obtain ⟨hlj, hlk⟩ := (hinv.wl st hmem).2 o hd seen next g rest hm hfr fn j k b x hn1 hn2 hb ha hbeg
-    have hroot := hinv.wr st hmem o hd seen next g rest hm hfr x hbeg
+    have nd := Body.binders_nodup (Guards.atomicsFormed_of_form reach.1.2.1 hb)
+    have bound : ∀ y, y ∈ b.statementBinders x ↔ BeginAt R g y := fun y =>
+      (Body.statementBinders_begun nd (List.mem_of_getElem? hnode) (Ev.mem_of_getLast? hlast)).trans
+        ⟨fun mem => ⟨fn, j, b, node, hn1, hb, hnode, _, hlast, mem⟩, beginAt_mem hn1 hb hnode hlast⟩
+    have named : NamesAll m.store g.act x (b.statementBinders x) (hd.held o) := by
+      obtain ⟨target, names, all⟩ := hinv.wr st hmem o hd seen next g rest hm hfr
+      refine ⟨⟨o, rfl, target x hbeg⟩, fun y hy => names y ((bound y).mp hy), fun i mem => ?_⟩
+      obtain ⟨y, begins, root⟩ := all i mem
+      exact ⟨y, (bound y).mpr begins, root⟩
     have sh0 := hinv.sh st hmem
     rw [hfr, hh0] at sh0
     have sh' : stackHolding R m₂.store st'.frames st'.holding := by
       rw [hfr', hhold, hstore]
-      exact sh_take (f := g) (f' := { g with point := next }) hn1 hn2 hb ha hlj hlk rfl hroot sh0
+      exact sh_take (f := g) (f' := { g with point := next }) hn1 hn2 hb ha hlj hlk rfl named sh0
     have hprS : ∀ a x', PrS R st' a x' → Pr R m a x' := by
       intro a x' hpx
       obtain ⟨g'', hg'', hact, hop⟩ := hpx
@@ -106,17 +113,17 @@ theorem atomic_inv {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : 
       rcases hop with ho | ⟨⟨o', h', seen', next', hmo⟩, _⟩
       · rcases List.mem_cons.mp hg'' with he | hr
         · rw [he] at ho hact
-          obtain ⟨fn', j', b', hn', hb', _, hl'⟩ := ho
+          obtain ⟨fn', j', b', hn', hb', _, t, hl', mem⟩ := ho
           have e1 : (fn, k) = (fn', j') := Option.some.inj (hn2.symm.trans hn')
           have efn : fn = fn' := (Prod.mk.inj e1).1
           have ek : k = j' := (Prod.mk.inj e1).2
           rw [← efn] at hb'
           have eb : b = b' := Option.some.inj (hb.symm.trans hb')
           rw [← ek, ← eb] at hl'
-          have ex : x = x' := Option.some.inj (Option.some.inj (hlk.symm.trans hl'))
-          rw [← ex]
+          have ex : x = t := Option.some.inj (Option.some.inj (hlk.symm.trans hl'))
+          rw [← ex, ← eb] at mem
           exact ⟨st, hmem, g, by rw [hfr]; exact List.mem_cons_self, hact,
-            Or.inr ⟨⟨o, hd, seen, next, hm⟩, rest, hfr, hbeg⟩⟩
+            Or.inr ⟨⟨o, hd, seen, next, hm⟩, rest, hfr, (bound x').mp mem⟩⟩
         · exact ⟨st, hmem, g'', by rw [hfr]; exact List.mem_cons_of_mem _ hr, hact, Or.inl ho⟩
       · rw [hmd] at hmo
         cases hmo
@@ -341,16 +348,16 @@ theorem joining_inv {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv :
     rcases hop with ho | ⟨⟨o', h', seen', next', hmo⟩, _⟩
     · rcases List.mem_cons.mp hg'' with he | hr
       · rw [he] at ho hact
-        obtain ⟨fn', j', b', hn', hb', ha', hl'⟩ := ho
+        obtain ⟨fn', j', b', hn', hb', ha', t, hl', bound⟩ := ho
         have e1 : (fn, k) = (fn', j') := Option.some.inj (hn2.symm.trans hn')
         have efn : fn = fn' := (Prod.mk.inj e1).1
         have ek : k = j' := (Prod.mk.inj e1).2
         rw [← efn] at hb'
         have eb : b = b' := Option.some.inj (hb.symm.trans hb')
-        rw [← eb] at ha'
+        rw [← eb] at ha' bound
         rw [← ek, ← eb] at hl'
         rw [hlab ha'] at hl'
-        exact ⟨st, hmem, g, hgm, hact, Or.inl ⟨fn, j, b, hn1, hb, ha', hl'⟩⟩
+        exact ⟨st, hmem, g, hgm, hact, Or.inl ⟨fn, j, b, hn1, hb, ha', t, hl', bound⟩⟩
       · exact ⟨st, hmem, g'', by rw [hfr]; exact List.mem_cons_of_mem _ hr, hact, Or.inl ho⟩
     · rw [hmd] at hmo
       cases hmo

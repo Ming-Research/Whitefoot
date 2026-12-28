@@ -1441,14 +1441,14 @@ theorem RowDone.updateSource (d : RowDone C P Ty) {p : RPlace Ty} {fa : Nat}
     (∃ e ∈ d.b.row, e.cat = .writes ∧
       ∃ z ∈ heldRowPlaces e.path (d.m.store.root? (.binding d.f.act (entryName e.path.param))),
         z.covers dest = true) ∨
-      d.b.openState d.j d.m.store d.f.act = some ⟨dest.root, []⟩ := by
+      ⟨dest.root, []⟩ ∈ d.b.openState d.j d.m.store d.f.act := by
   cases RowEdits.dest_origin d (q := dest) (by rw [pending]; exact List.mem_singleton_self _) with
   | entry e mem writes z selected cover => exact .inl ⟨e, mem, writes, z, selected, cover⟩
   | own y root => simp [outsideAct, root] at away
   | statement y binder o root bound =>
     have acts := d.stepChecks.1
     simp only [stepActs, Bool.and_eq_true] at acts
-    have origin : d.b.openState d.j d.m.store d.f.act = some ⟨.state o, []⟩ ∨
+    have origin : ⟨.state o, []⟩ ∈ d.b.openState d.j d.m.store d.f.act ∨
         StateHeld.Names d.m.trace d.f o := by
       rcases RowEdits.update_call acts.2 pending last with ⟨entry, args, resume, ctl⟩ |
           ⟨name, args, waits, writes, next, ctl⟩
@@ -1600,7 +1600,7 @@ theorem RowDone.holderUpdateSlot (d : RowDone C P Ty)
       · rw [← eq]
         rfl
       · have hole : (⟨dest.root, []⟩ : Place) ∈ rowEntryTargets d.m.store d.b d.f.act d.j :=
-          List.mem_append_right _ (by rw [opened]; exact List.mem_singleton_self _)
+          List.mem_append_right _ opened
         exact occ dest qw (.inr ⟨_, hole, ov_covers_iff.mpr ⟨rfl, dest.path, rfl⟩, eq⟩)
     have rows : rowsOnRefParams d.R.prog = true :=
       (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp d.reached.1.2.1).2).1
@@ -2854,7 +2854,7 @@ private theorem RowDone.callWrites (d : RowDone C P Ty) {e : Ev Ty} {fa : Nat}
         (RowOperands.place_not_state d.toRowRun (Ev.mem_of_getLast? last) places)
         (by rw [(d.toRowRun.capturePositions _).2.2.1]; exact loc) b lroot
     have start := WriteSource.binder_start d.toRowRun binder
-      (fun z g begins => RowDone.callNoBegin (d := d) last callee _ begins b z g rfl) d.finalBoundary bound
+      (fun n z g begins => RowDone.callNoBegin (d := d) last callee _ begins n z g rfl) d.finalBoundary bound
     have unnamed := OpenBelow.binder_unnamed d.reached d.running d.point d.body binder
       ⟨_, _, start, rfl, .inl (.inl ⟨_, List.mem_singleton_self _, rfl⟩)⟩
     rcases held o state with opened | named
@@ -3190,12 +3190,9 @@ private theorem selFits_member {tc : TypeCells Ty} {s : Store} {rt : Root → Op
 entry of the running frame selects is in no such state: the frame would name
 the object (`binder_unnamed`). -/
 private theorem RowDone.openApart (d : RowDone C P Ty) {q : Place}
-    (opened : d.b.openState d.j d.m.store d.f.act = some q) :
+    (opened : q ∈ d.b.openState d.j d.m.store d.f.act) :
     q.path = [] ∧ ∀ E ∈ rowHoles d.m.store d.b d.f.act [], E.root ≠ q.root := by
-  obtain ⟨x, opens, bound⟩ := Option.bind_eq_some_iff.mp opened
-  obtain ⟨o, rfl, saved⟩ := OpenStateRootTyped.boundState_eq bound
-  have label := OpenStateRootTyped.label_of_open opens
-  have binder := BinderSet.label_binder d.j (Pr.label_lt label) x label
+  obtain ⟨x, o, _, binder, _, rfl, saved⟩ := OpenStateRootTyped.opened_binding d.toRowRun opened
   refine ⟨rfl, fun E hole root => ?_⟩
   simp only [rowHoles, List.nil_append, List.mem_flatMap] at hole
   obtain ⟨⟨y, t, mode⟩, _, here⟩ := hole
@@ -3223,27 +3220,10 @@ private theorem RowDone.entryTargetAt (d : RowDone C P Ty)
       holdsFitExcept d.R.tc d.store t E d.ctl.pendingDest = true := by
   rcases List.mem_append.mp hole with hole | hole
   rotate_left
-  · have opened : d.b.openState d.j d.m.store d.f.act = some E := by simpa using hole
-    obtain ⟨x, opens, bound⟩ := Option.bind_eq_some_iff.mp opened
-    have label := OpenStateRootTyped.label_of_open opens
-    have binder := BinderSet.label_binder d.j (Pr.label_lt label) x label
-    obtain ⟨t, decl⟩ := Guards.binder_ref d.reached.1.2.2.2.1 d.body binder
-    have typed := openStateRootTyped C P Ty d x t E opens decl bound
-    have fit := d.open_state d.reached
-    unfold openStateFit at fit
-    simp only [RowRun.context, ctxAt, opens, decl, bound] at fit
-    refine ⟨t, placeTyped_of_typed ?_, holdsFit_mono (fun z hz => ?_) fit⟩
-    · obtain ⟨o, rfl, _⟩ := OpenStateRootTyped.boundState_eq bound
-      have typed : d.R.rootTy d.st.frames d.store (.state o) = some t := typed
-      simp [typedAt, typeUnder, Place.covers, typed]
-    · split at hz
-      · rename_i control
-        rw [control]
-        exact RowShape.mem_of_guard hz
-      · rename_i control
-        rw [control]
-        exact RowShape.mem_of_guard hz
-      · cases hz
+  · obtain ⟨t, o, rfl, typed, fit⟩ := RowHeldFit.open_target d openStateRootTyped hole
+    refine ⟨t, placeTyped_of_typed ?_, fit⟩
+    have typed : d.R.rootTy d.st.frames d.store (.state o) = some t := typed
+    simp [typedAt, typeUnder, Place.covers, typed]
   obtain ⟨t, fit, placed⟩ := RowHeldFit.entry_target d rowEntriesTyped hole
   exact ⟨t, placed, fit⟩
 
@@ -3291,7 +3271,7 @@ theorem RowDone.holderReady (d : RowDone C P Ty)
     (selected : RowBoundarySelected) {pre : List (Ev Ty)}
     {before : Store} {prior : List RowEvent} (cut : d.boundary pre before prior)
     (law : LawfulCells d.R.tc) (ranges : rangesWellFormed before = true)
-    (waits : d.ctl.waitingBinder d.node = none)
+    (waits : d.ctl.waitingBinder d.node = [])
     (entries : ∀ E ∈ rowEntryTargets d.m.store d.b d.f.act d.j, outsideAct d.f.act E = true →
       ∃ t, placeTyped d.R.tc before (d.R.rootTy d.st.frames before) t E = true ∧
         holdsFitExcept d.R.tc before t E [] = true)
@@ -3367,7 +3347,7 @@ theorem RowDone.holderReady (d : RowDone C P Ty)
     exact selFits_member (Bool.and_eq_true_iff.mp fits).1 placed target
   have holeOf (H : Place) (hH : H ∈ selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl g.name) :
       H ∈ d.ctl.pendingDest ∨ H ∈ rowEntryTargets d.m.store d.b d.f.act d.j := by
-    simp only [selectionHoles, waits, referentHoles, rowHoles, List.mem_append] at hH
+    simp only [selectionHoles, waits, referentHoles, rowHoles, List.filterMap_nil, List.nil_append, List.mem_append] at hH
     simp only [rowEntryTargets, rowHoles, List.nil_append, List.mem_append]
     rcases hH with (hd | he) | ho
     · exact .inl hd
@@ -3656,7 +3636,7 @@ theorem RowDone.entryTargetUpdate (d : RowDone C P Ty)
     (nc : ∀ c, dest.root ≠ .constant c)
     (written : outsideAct d.f.act dest = true → (∃ e ∈ d.b.row, e.cat = .writes ∧
       ∃ z ∈ heldRowPlaces e.path (d.m.store.root? (.binding d.f.act (entryName e.path.param))),
-        z.covers dest = true) ∨ d.b.openState d.j d.m.store d.f.act = some ⟨dest.root, []⟩)
+        z.covers dest = true) ∨ ⟨dest.root, []⟩ ∈ d.b.openState d.j d.m.store d.f.act)
     {E : Place} (hole : E ∈ rowEntryTargets d.m.store d.b d.f.act d.j) (outside : outsideAct d.f.act E = true) :
     ∃ tE, placeTyped d.R.tc before (d.R.rootTy d.st.frames before) tE E = true ∧
       holdsFitExcept d.R.tc before tE E [] = true := by
@@ -3679,7 +3659,7 @@ theorem RowDone.entryTargetUpdate (d : RowDone C P Ty)
       · have back := d.writeCoversEntry he hw hz entry (ov_covers_trans cz under)
         exact eq (covers_antisymm (ov_covers_trans back cz) under)
       · exact (d.openApart opened).2 E entry rootED
-    · exact eq (whole_covered (d.openApart (by simpa using state)).1 under)
+    · exact eq (whole_covered (d.openApart state).1 under)
   rcases Bool.or_eq_true_iff.mp placedT with typedT | isWord
   rotate_left
   · -- a descriptor word lies apart from the destination, which has an address

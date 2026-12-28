@@ -280,7 +280,8 @@ theorem typed_root {p : RPlace Ty} {ty : Ty} (ht : b.placeTy tc p = some ty) : O
 starts from are the states that atomic statements open. -/
 theorem formation_roots_of {allow : SRoot → Prop} (ht : callsTyped tc prog = true)
     (hb : prog[fn]? = some b) (off : ∀ r, OffState r → allow r)
-    (opened : ∀ nd ∈ b.nodes, ∀ x p g, Ev.atomicBegin x p g ∈ nd.evs → allow (.state x)) :
+    (opened : ∀ nd ∈ b.nodes, ∀ x p g, Ev.atomicBegin x p g ∈ nd.evs →
+      ∀ y ∈ (Ev.atomicBegin x p g).begun, allow (.state y)) :
     ∀ nd ∈ b.nodes, ∀ e ∈ nd.evs, FormationRoot allow e := by
   intro nd hn e he
   have h := typed_event ht hb nd hn e he
@@ -300,10 +301,12 @@ theorem formation_roots_own (ht : callsTyped tc prog = true) (hb : prog[fn]? = s
     (own : b.decl? name = some (ty, .own)) :
     ∀ nd ∈ b.nodes, ∀ e ∈ nd.evs, FormationRoot (· ≠ .state name) e := by
   refine formation_roots_of ht hb (fun _ h => h name) ?_
-  intro nd hn x p g he same
-  have h := typed_event ht hb nd hn _ he
+  intro nd hn x p g he y begun same
   cases same
-  simp [evTyped, own] at h
+  obtain ⟨⟨z, q⟩, named, rfl⟩ := List.mem_map.mp begun
+  obtain ⟨t, _, decl, _⟩ := Ev.begun_typed (typed_event ht hb nd hn _ he) named
+  rw [own] at decl
+  cases decl
 
 /-- Restrict the roots of selected places and also the root of a range's
 base. A subrange of an empty range can still retain that base. -/

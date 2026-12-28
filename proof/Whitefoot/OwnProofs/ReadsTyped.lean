@@ -33,7 +33,7 @@ variable {P T : Type} [DecidableEq T]
 invariant, with the type of the state of the statement open on entry, that
 no parameter was passed such a state, and what a reference variable holds. -/
 theorem boundaryFacts_start (d : RowSite P T) (h : d.Entered)
-    (opened : ∀ l ∈ (d.b.openState d.j d.entry d.f.act).toList, ∃ t o, l = ⟨.state o, []⟩ ∧
+    (opened : ∀ l ∈ d.b.openState d.j d.entry d.f.act, ∃ t o, l = ⟨.state o, []⟩ ∧
       d.types d.entry l.root = some t ∧ holdsFitExcept d.tc d.entry t l [] = true)
     (apart : StatesOpened d.b d.entry d.entry d.f.act)
     (refs : RefsKinded d.tc d.b d.runs d.entry d.f.act) :
@@ -346,14 +346,14 @@ theorem row_answers (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
 
 /-- What an evaluation of a guard's test reads is of the kinds of its node's
 guard reads, where each of those is. -/
-theorem test_answers {tc : TypeCells Ty} {o : ObjId} {s : Store} {check : Test → List Access → Bool} {c : Ctx Ty}
+theorem test_answers {tc : TypeCells Ty} {holding : List ObjId} {s : Store} {check : Test → List Access → Bool} {c : Ctx Ty}
     {runs : String → Option Bool} {accs : List (SAccess Ty)}
     (each : ∀ (p : Place) (k : Held → Test) (acc : List Access), check (.read p k) acc = true →
       ∃ sa, accs[acc.length]? = some sa ∧ sa.kind ≠ .write ∧ ∀ h,
-        ({ kind := .read, place := p } : Access).defined s [o] = true → s.get? p = some h →
+        ({ kind := .read, place := p } : Access).defined s holding = true → s.get? p = some h →
           Kind.admitsAt tc (accessKind c runs sa) h) :
-    ∀ (t : Test) (acc : List Access), t.attemptsAll [o] check s acc = true →
-      TestAnswers tc [o] t (tapeOf c runs (accs.drop acc.length)) s := by
+    ∀ (t : Test) (acc : List Access), t.attemptsAll holding check s acc = true →
+      TestAnswers tc holding t (tapeOf c runs (accs.drop acc.length)) s := by
   intro t
   induction t with
   | read p k ih =>
@@ -366,7 +366,7 @@ theorem test_answers {tc : TypeCells Ty} {o : ObjId} {s : Store} {check : Test �
     unfold TestAnswers
     intro h plain defined got
     refine ⟨typed h defined got, ?_⟩
-    have rest : (k h).attemptsAll [o] check s (acc ++ [{ kind := .read, place := p }]) = true := by
+    have rest : (k h).attemptsAll holding check s (acc ++ [{ kind := .read, place := p }]) = true := by
       cases root : p.root with
       | word w => exact absurd root (plain w)
       | _ =>
@@ -409,12 +409,8 @@ theorem readsTyped_of (boundaries : PartBoundariesHold) {C P Ty : Type} [Code C 
         along run input node pre post e row u acc d.nodeAtRow split path count) _ _ _ .entry⟩
   · have here := reached m reach
     have words : h.words[seen.length]? = none := List.getElem?_eq_none_iff.mpr all
-    have alone : h.held o = [o] := (reached_strands here.1 here.2.2.1).held_alone look waits
-    have only_ := others
-    rw [alone] at only_
-    simp only [List.any_cons, List.any_nil, Bool.or_false] at only_
-    obtain ⟨fn, j, b, node, a, G, y, p, guard, t, _, point, body, atNode, state, only, agree, shared, saved, decl,
-      stateTy, fit⟩ := GuardReads.waiting_at here live Realized.run_calm look none_ waits words only_ frames
+    obtain ⟨fn, j, b, node, a, G, y, p, guard, _, point, body, atNode, state, only, agree, shared, bound⟩ :=
+      GuardReads.waiting_at here live Realized.run_calm look none_ waits words others frames
     change R.nodeOf f.point = some (fn, j) at point
     change R.prog[fn]? = some b at body
     change R.stateAt fn j = some a at state
@@ -434,10 +430,8 @@ theorem readsTyped_of (boundaries : PartBoundariesHold) {C P Ty : Type} [Code C 
       shared := ⟨G, shared⟩ }
     have header := headers m s x f fs o h seen next fn j _ a node reach live look none_ waits words others frames point
       found
-    rw [alone] at header
     refine ⟨fn, j, ctxAt R.tc (R.pr fn) b j, a, node, (keyWidths (R.val m f)).key, point, found,
       by simp [Node.beginsAtomic, only], ?_⟩
-    rw [alone]
     refine test_answers (accs := guardReads (keyWidths (R.val m f)) (ctxAt R.tc (R.pr fn) b j) a node)
       (fun q k acc ok => ?_) _ [] header.2
     simp only [guardRealizes] at ok
@@ -448,7 +442,7 @@ theorem readsTyped_of (boundaries : PartBoundariesHold) {C P Ty : Type} [Code C 
       have kind := matched.1.1.1
       rw [w] at kind
       cases kind
-    · exact (eventReadsTyped P Ty d entered).2 y p guard t o sa q v only saved decl stateTy fit
+    · exact (eventReadsTyped P Ty d entered).2 y p guard (h.held o) sa q v only bound
         (refs m s x f fs fn j b reach live look none_ frames point body).1 (List.mem_of_getElem? index)
         ⟨rfl, matched, held⟩ defined got
 

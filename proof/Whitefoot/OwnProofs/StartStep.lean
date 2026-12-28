@@ -45,7 +45,7 @@ variable {C Ty : Type} [DecidableEq Ty] {R : SeqRun C P Ty} {x y : Machine P}
 
 theorem Reads.agrees (h : Reads Z store store' frames) {g : Frame P} (mem : g ∈ frames) {tc : TypeCells Ty}
     {val : Valuation} {trace : History} {rt : Root → Option Ty} {b : Body Ty} {holes releasing : List Place}
-    {a : AState Ty} {waiting : Option (String × Place)}
+    {a : AState Ty} {waiting : List (String × Place)}
     (old : frameAgrees tc val store trace rt b g.act holes releasing a waiting = true) :
     frameAgrees tc val store' trace rt b g.act holes releasing a waiting = true :=
   frameAgrees_local h.same h.distinct h.distinct' (h.own g mem) (fun _ _ _ _ => h.named g mem _)

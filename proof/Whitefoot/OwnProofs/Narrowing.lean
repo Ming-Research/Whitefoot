@@ -112,10 +112,10 @@ theorem reserved_unrecorded (d : RowWhole C P Ty) {x : String} {ts : List Place}
   · have written := d.source_binding_written hc
     rw [← (Root.binding.inj eq).2, reserved] at written
     contradiction
-  · obtain ⟨y, p, g, last, eq⟩ := atomicBindMatches_root atm
+  · obtain ⟨y, e, last, begun, eq⟩ := atomicBindMatches_root atm
     obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
     have hy : machineName y = false := ReleaseOwners.event_names names (List.mem_of_getElem? d.body)
-      _ (List.mem_of_getElem? d.atNode) _ (Ev.mem_of_getLast? last) y (by simp [Ev.names])
+      _ (List.mem_of_getElem? d.atNode) _ (Ev.mem_of_getLast? last) y (Ev.begun_names begun)
     rw [← (Root.binding.inj eq).2, reserved] at hy
     contradiction
 
@@ -912,8 +912,7 @@ private theorem step_at (h : R.Reached m) (hb : AtTransfer R w m b) (old : Withi
       rw [hfr, hfr']
       exact .top rfl (nextPoint point ⟨k, nextAt⟩)
     · obtain ⟨_, _, _, _, point, _, _, ⟨k, nextAt, _⟩, _⟩ := wait
-      obtain ⟨st', h2, id, _, _, _, _, _, hcase⟩ := atomic_strands hend hs hc hex hp hmode hfr
-        ((reached_strands h.1 h.2.2.1).held_alone hs hmode) hu
+      obtain ⟨st', h2, id, _, _, _, _, _, hcase⟩ := atomic_strands hend hs hc hex hp hmode hfr hu
       refine ⟨w.act, by rw [StackOrder.atomic_store hend hs hc hex hp hmode hu]; exact old, change st' h2 id ?_, .inl rfl⟩
       rcases hcase with ⟨_, same, _⟩ | ⟨_, _, moved⟩
       · rw [same]; exact .same

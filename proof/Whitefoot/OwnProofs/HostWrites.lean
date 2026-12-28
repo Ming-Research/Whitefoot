@@ -28,7 +28,7 @@ namespace Kernel
 namespace HostWrites
 
 open RowControl StoreEdits RowKept WaitingWrites WaitingKept UpdateReturn SharesKept
-open SeqRun (OpenAs StackStatesFit)
+open SeqRun (OpenIn StackStatesFit)
 
 /-! ## The trace -/
 
@@ -96,8 +96,8 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- A stack whose top frame `f` stands at the state `a` of its body `b`, over
 the frames `callers`, each read with its valuation, the objects its strand
-holds, and whether the strand is the entry's, whose frames reach the storage of
-the entry's caller. -/
+holds, with their types, and whether the strand is the entry's, whose frames
+reach the storage of the entry's caller. -/
 structure Frames (P Ty : Type) where
   f : Frame P
   callers : List (Frame P)
@@ -105,6 +105,7 @@ structure Frames (P Ty : Type) where
   a : AState Ty
   v : Frame P → Valuation
   objects : List ObjId
+  types : ObjId → Ty → Prop
   top : Prop
 
 abbrev Frames.all (T : Frames P Ty) : List (Frame P) := T.f :: T.callers
@@ -144,7 +145,8 @@ structure Rests (R : SeqRun C P Ty) (T : Frames P Ty) (u : Store) : Prop where
   keeps : ∀ g ∈ T.callers, Keeps R (T.v g) u T.all g
   roots : ∀ above g rest, (above :: g :: rest) <:+ T.all → ∀ p ∈ above.dests,
     R.rootTy T.all u p.root = R.rootTy (g :: rest) u p.root
-  opened : ∀ g ∈ T.all, ∀ t, OpenAs R g t → ∀ o ∈ T.objects, R.rootTy T.all u (.state o) = some t
+  opened : ∀ g ∈ T.all, (∃ b x, OpenIn R g b x) → ∀ o ∈ T.objects, ∀ t, T.types o t →
+    R.rootTy T.all u (.state o) = some t
   lent : ∀ x t, R.nodeOf.callerTy (callerRoot x) = some t → R.rootTy T.all u (callerRoot x) = some t
   bottom : ∀ k, T.all.getLast? = some k → k.dests = []
 
@@ -165,7 +167,7 @@ structure Level (R : SeqRun C P Ty) (T : Frames P Ty) (N : Machine P) (L : List 
   rests : Rests R T N.store
   top : frameAgrees R.tc (T.v T.f) N.store N.trace (R.rootTy T.all N.store) T.b T.f.act L [] T.a = true
   low : (T.held R).SuspendedAgree N T.all L T.f T.callers
-  fits : StackStatesFit R N.store T.all T.objects L
+  fits : StackStatesFit R T.types N.store T.all T.objects L
   lent : T.top → ∀ x t, R.nodeOf.callerTy (callerRoot x) = some t →
     holdsFitExcept R.tc N.store t ⟨callerRoot x, []⟩ (L ++ T.all.flatMap (·.dests)) = true
 
@@ -298,7 +300,7 @@ theorem rests_after (old : Rests R T N.store) (place : Lands R T N.store q ty) :
     rfl
   refine { ranges := w.ranges_kept, nd := w.nd, facts := fun g b a here => ?_, names := fun g b a here => ?_
            shares := ?_, keeps := fun g hg => ?_, roots := fun above g rest suf p hp => ?_
-           opened := fun g hg t opened o ho => ?_, lent := fun x t typed => ?_
+           opened := fun g hg opened o ho t named => ?_, lent := fun x t typed => ?_
            bottom := old.bottom }
   · rw [types]
     exact w.facts (old.facts g b a here) (place.site g b a here)
@@ -337,7 +339,7 @@ theorem rests_after (old : Rests R T N.store) (place : Lands R T N.store q ty) :
   · rw [types, low suf]
     exact old.roots above g rest suf p hp
   · rw [types]
-    exact old.opened g hg t opened o ho
+    exact old.opened g hg opened o ho t named
   · rw [types]
     exact old.lent x t typed
 
@@ -358,10 +360,12 @@ omit reach S [Code C P] in
 /-- The states of the objects the strand holds keep the shape of their
 statements' types, and a write at a hole closes it. -/
 theorem fits_after (old : Rests R T N.store) (sub : ∀ p ∈ L₀, p ∈ q :: L)
-    (fits : StackStatesFit R N.store T.all T.objects L₀) : StackStatesFit R N'.store T.all T.objects L := by
-  intro younger g older eq t opened o ho
-  have typed := old.opened g (by rw [eq]; simp) t opened o ho
-  refine w.fits (protect fun _ => Nat.zero_le _) ?_ (holdsFit_mono (fun p hp => ?_) (fits younger g older eq t opened o ho))
+    (fits : StackStatesFit R T.types N.store T.all T.objects L₀) :
+    StackStatesFit R T.types N'.store T.all T.objects L := by
+  intro younger g older eq opened o ho
+  obtain ⟨t, named, fit⟩ := fits younger g older eq opened o ho
+  have typed := old.opened g (by rw [eq]; simp) opened o ho t named
+  refine ⟨t, named, w.fits (protect fun _ => Nat.zero_le _) ?_ (holdsFit_mono (fun p hp => ?_) fit)⟩
   · simp [typedAt, typed, typeUnder, Place.covers]
   · rcases List.mem_append.mp hp with hole | dest
     · rcases List.mem_cons.mp (sub p hole) with rfl | hole

@@ -135,8 +135,7 @@ theorem rowStopsExcluded_of (boundaries : PartBoundariesHold) (later : LaterAcce
     · simp only [hm, List.isEmpty_nil, ↓reduceIte] at hsite
       cases hsite
       cases hgroup
-    · have alone := (reached_strands reach.1 reach.2.2.1).held_alone hs hm
-      simp only [hm, atomicStep, alone, List.any_cons, List.any_nil, Bool.or_false] at step
+    · simp only [hm, atomicStep] at step
       cases words : h.words[seen.length]? with
       | some p =>
         simp only [words] at step
@@ -146,7 +145,7 @@ theorem rowStopsExcluded_of (boundaries : PartBoundariesHold) (later : LaterAcce
           exact absurd owned (by decide +kernel)
       | none =>
         simp only [words] at step
-        cases others : m.strands.any (fun x => x.id != st.id && x.holding.contains o) with
+        cases others : (h.held o).any (fun i => m.strands.any fun x => x.id != st.id && x.holding.contains i) with
         | true =>
           simp only [others, ↓reduceIte] at step
           cases step
@@ -165,12 +164,10 @@ theorem rowStopsExcluded_of (boundaries : PartBoundariesHold) (later : LaterAcce
             obtain rfl := Option.some.inj body'
             exact ⟨fn, j, b, node, a, point, body, atNode, state⟩
           have header := headers m s st g callers o h seen next fn j (ctxAt R.tc (R.pr fn) b j) input node reach.2.2.1
-            (reach.2.2.1.calm hx) live hs hp hm words
-            (by rw [alone]; simpa only [List.any_cons, List.any_nil, Bool.or_false] using others) hf point
+            (reach.2.2.1.calm hx) live hs hp hm words others hf point
             (by simp [nodeAt?, body, Realized.ins_of_stateAt body state, atNode, ctxAt])
-          rw [alone] at header
-          have reads := guard C P Ty R m s st g callers o h seen next reach headers named live
-            (reach.2.2.1.calm hx) hs hp hm words others hf
+          have reads := guard C P Ty R m s st g callers o h seen next reach headers named live (reach.2.2.1.calm hx) hs hp hm words
+            others hf
           split at step
           · rename_i why' bad
             cases step

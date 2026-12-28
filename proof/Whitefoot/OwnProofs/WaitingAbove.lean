@@ -92,7 +92,7 @@ def pointTracking (R : SeqRun C P Ty) (K : Machine P → Prop) (F : P → List (
     case host => exact to edge.2
     case endExecution => exact True.intro
     all_goals exact edge.elim
-  call reach run stack res input _ _ _ := calls reach run stack res input
+  call reach run stack res input _ _ _ _ := calls reach run stack res input
   tail reach run _ res input _ _ _ _ := tails reach run res input
   start _ _ _ _ _ _ _ _ := empty _
 
@@ -201,7 +201,7 @@ private theorem caller_closed {waits : Nat → Bool} (formed : WaitsFormed waits
   obtain ⟨fn₁, j₁, b₁, hn₁, hb₁, state⟩ := HoldingChanges.stackHolding_cons holding
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (rf.point.symm.trans hn₁))
   obtain rfl := Option.some.inj (rf.body.symm.trans hb₁)
-  rcases state with ⟨none, _⟩ | ⟨atomic, lab, _⟩ | ⟨y, o, _, lab, _⟩
+  rcases state with ⟨none, _⟩ | ⟨atomic, lab, _⟩ | ⟨y, _, lab, _⟩
   · exact label_closed none k x label
   · obtain ⟨out, ho⟩ := StateLanding.closed_out rf.closed rf.hn lab
     obtain rfl := Node.openAfter_plain plain.1 plain.2 ho
@@ -243,7 +243,7 @@ private theorem closed_empty {store : Store} {objs : List ObjId} :
     intro h closed
     have below := fun x hx => closed x (List.mem_cons_of_mem _ hx)
     obtain ⟨fn, j, b, hn, hb, state⟩ := HoldingChanges.stackHolding_cons h
-    rcases state with ⟨_, tail⟩ | ⟨_, _, tail⟩ | ⟨x, _, _, lab, _⟩
+    rcases state with ⟨_, tail⟩ | ⟨_, _, tail⟩ | ⟨x, _, lab, _⟩
     · exact ih tail below
     · exact ih tail below
     · exact absurd lab (closed g List.mem_cons_self fn j b x hn hb)
@@ -338,7 +338,7 @@ private theorem refs_outside (reach : R.ReachedWith K m) (live : m.ended = none)
 omit [Code C P] [DecidableEq Ty] in
 /-- The control of a node with a begin is the begin's. -/
 private theorem begin_control {fn j : Nat} {b : Body Ty} {node : Node Ty} (rf : Hold.RowFacts R f u ctl fn j b node)
-    {x : String} {h : RPlace Ty} {g : List (RPlace Ty)} (mem : Ev.atomicBegin x h g ∈ node.evs) :
+    {x : String} {h : RPlace Ty} {g : AtomicHead Ty} (mem : Ev.atomicBegin x h g ∈ node.evs) :
     ∃ o hd n, ctl = .atomicBegin o hd n := by
   have last : node.evs.getLast? = some (.atomicBegin x h g) := by
     cases hl : node.evs.getLast? with
@@ -410,7 +410,7 @@ theorem beginsUnheld_of_waits (waiting : ∃ waits, WaitsFormed waits R.prog) (r
   obtain ⟨fn', j', b', point, body, state⟩ := HoldingChanges.stackHolding_cons holding
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (rf.point.symm.trans point))
   obtain rfl := Option.some.inj (rf.body.symm.trans body)
-  rcases state with ⟨_, tail⟩ | ⟨_, _, tail⟩ | ⟨y, _, _, lab, _⟩
+  rcases state with ⟨_, tail⟩ | ⟨_, _, tail⟩ | ⟨y, _, lab, _⟩
   · exact closed_empty callers tail closed
   · exact closed_empty callers tail closed
   · exact absurd rfl ((rf.quiet y lab _ mem).1 x h gd)
@@ -470,8 +470,9 @@ theorem outsideState_of_unheld (unheld : BeginsUnheld R m) (reach : R.ReachedWit
         ⟨f, b, y, ⟨st, List.mem_of_find?_eq_some run.2.2.1, here, _, _, rf.point, rf.body, hy⟩, rfl⟩
         (List.mem_of_find?_eq_some run.2.2.1) s'
     refine BinderSet.row_keeps reach run res rf.point rf.body rf.hn untyped
-      (fun z eq => (Root.binding.inj eq).2 ▸ hy) (fun z _ e he h g begin_ => ?_)
+      (fun z eq => (Root.binding.inj eq).2 ▸ hy) (fun z _ e he begun => ?_)
     have no := clear o named
+    obtain ⟨_, _, _, _, begin_, _⟩ := Ev.begin_of_begun begun
     have yes : node'.beginsAtomic = true := List.any_eq_true.mpr ⟨e, he, by rw [begin_]⟩
     rw [yes] at no
     cases no

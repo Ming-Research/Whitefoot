@@ -11,9 +11,9 @@ import Whitefoot.SourceGuards
 An atomic statement begins where its strand holds no object: no function that
 begins one is called inside another, which chapter 7's bodies say of
 themselves (`WaitsFormed`), and a strand of a run they realize holds what its
-own statements took (`BeginsUnheld`). It names an object by a handle its row
-leaves in the store, and the count of handles says that such an object exists
-and has a handle that has not ended. So no reason of a beginning is one a
+own statements took (`BeginsUnheld`). It names each of its objects by a handle
+its row leaves in the store, and the count of handles says that such an object
+exists and has a handle that has not ended. So no reason of a beginning is one a
 strand is stuck for, nor is a self-tail call inside an atomic block, which no
 row of an accepted source gives (`RowStands`, `statementStops_never`).
 
@@ -31,7 +31,7 @@ machinery over part L1's machine and part L4's relation.
 namespace Kernel
 namespace StatementStops
 
-open HandleStops
+open HandleStops HandleCount
 
 /-- A test that makes reads alone, each defined, is stuck for none of the
 reasons of a guard. -/
@@ -62,25 +62,35 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {m : Machine P} {s : Strand
   {hd : Atomic} {n : P} {why : String}
 
 omit [Code C P] in
-/-- An atomic statement names an object of which the store holds a handle
-after the row that begins it. -/
+/-- The store holds a handle of each object an atomic statement names after the
+row that begins it. -/
 theorem begin_names {R : SeqRun C P Ty} {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
-    (J : CountRows.Judged R m f store (.atomicBegin o hd n) fn j b node a) :
-    ∃ q, store.get? q = some (.owned (.handle o)) := by
+    (J : CountRows.Judged R m f store (.atomicBegin o hd n) fn j b node a) {i : ObjId} (hi : i ∈ hd.held o) :
+    ∃ q, store.get? q = some (.owned (.handle i)) := by
   have hc := J.control
   unfold controlMatches at hc
   generalize nodeReleases _ a node.evs = pair at hc
   obtain ⟨rels, ends⟩ := pair
   have hk := (Bool.and_eq_true_iff.mp hc).2
   split at hk
-  · simp only [Bool.and_eq_true, List.any_eq_true] at hk
-    obtain ⟨⟨_, l, _, names⟩, _⟩ := hk
-    split at names
-    · exact ⟨_, eq_of_beq names⟩
-    · cases names
+  · rename_i x h g _
+    simp only [Bool.and_eq_true, beq_iff_eq] at hk
+    obtain ⟨⟨⟨_, target⟩, len, beside⟩, _⟩ := hk
+    rcases Atomic.mem_held.mp hi with rfl | mem
+    · obtain ⟨l, _, names⟩ := List.any_eq_true.mp target
+      split at names
+      · exact ⟨_, eq_of_beq names⟩
+      · cases names
+    · obtain ⟨⟨y, q⟩, _, both⟩ := zip_of_right len mem
+      have named := List.all_eq_true.mp beside _ both
+      simp only [Bool.and_eq_true] at named
+      obtain ⟨l, _, names⟩ := List.any_eq_true.mp named.2
+      split at names
+      · exact ⟨_, eq_of_beq names⟩
+      · cases names
   · cases hk
 
-/-- A statement begins outside every other, on an object that has a handle. -/
+/-- A statement begins outside every other, on objects that have a handle. -/
 theorem begins {R : SeqRun C P Ty} (keeps : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle)
     (exits : R.ExitsWalkTheirType) (starts : R.StartsWalkTheirType)
     (reach : R.Reached m) (run : R.AgreedRun m) (unheld : BeginsUnheld R m) (running : R.Running m s st f)
@@ -95,18 +105,18 @@ theorem begins {R : SeqRun C P Ty} (keeps : R.RowsKeepHandles) (bare : R.HostVal
     · rw [running.2.1] at ended
       cases ended
   have same : StatementBindings.Back R m m :=
-    ⟨fun y hy c hc => .inl (.self hy hc), none, fun _ _ h => .inl h⟩
+    ⟨fun y hy c hc => .inl (.self hy hc), fun _ _ h => .inl h⟩
   obtain ⟨fn, j, b, node, T⟩ := CountSteps.row_taken (hist' := none) keeps starts reach run count
     (fun _ h => by cases h) same running frames ran
   obtain ⟨_, _, _, _, _, J⟩ := CountRows.judged T.reach T.running T.res
-  obtain ⟨q, get⟩ := begin_names J
-  obtain ⟨ob, found, pos⟩ := named_object T List.count_nil get
   have held : st.holding = [] := unheld st.id st f running store evs o hd n ran
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st (List.mem_of_find?_eq_some running.2.2.1)
   refine ⟨by simp [Strand.reach, held, shape.within], fun w failed => ?_⟩
-  have more : (ob.handles != 0) = true := bne_iff_ne.mpr pos
-  rw [Strands.begins_alone T.reach.1 T.running T.res] at failed
-  simp only [beginStatements, beginStatement, found, more, ↓reduceIte] at failed
+  obtain ⟨n', fine⟩ := beginStatementsOk (m := m.afterRow st.id store evs) (s := st.id) (os := hd.held o) fun i hi => by
+    obtain ⟨q, get⟩ := begin_names J hi
+    obtain ⟨ob, found, pos⟩ := named_object T List.count_nil get
+    simpa [Machine.outstanding, found] using pos
+  rw [fine] at failed
   cases failed
 
 section Runs
@@ -170,9 +180,6 @@ theorem guardStops_never (headers : HeadersMatchTheirStatements R)
     | @guard st o hd seen next live found due mode words alone test _ =>
       obtain ⟨_, _, _, _, f, callers, _, _, _, _, ran, frames⟩ :=
         StepHistory.beganAt reach s st o hd seen next found mode
-      have target : hd.held o = [o] := (reached_strands here.1 here.2.2.1).held_alone found mode
-      rw [target] at alone test
-      simp only [List.any_cons, List.any_nil, Bool.or_false] at alone
       have only : ∀ vs, (hd.test vs).OnlyReads := own_execRow_finishes _ (guards f.point f.act) ran.row
       exact reads_only _ (only _) (guardReadsDefined C P Ty R.run m s st f callers o hd seen next here
         (run_headers.mpr headers) named live run_calm found due mode (by simp [words]) alone frames) test

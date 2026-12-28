@@ -1,6 +1,7 @@
 import Whitefoot.Attempts
 import Whitefoot.StateProof.Basics
 import Whitefoot.CarriedProofs
+import Whitefoot.OwnProofs.RowBegins
 import Whitefoot.OwnProofs.RowWrites
 import Whitefoot.OwnProofs.RowCreate
 import Whitefoot.OwnProofs.RowNext
@@ -578,7 +579,8 @@ theorem reference_event {st : AState Ty} {k n i : Nat} {e : Ev Ty}
     (lt : i < (evAccesses kw c st k e).length) :
     (∃ name j lead, e.boundRefs[j]? = some name ∧ (evAccesses kw c st k e).length = lead + e.boundRefs.length ∧
       i = lead + j) ∨
-    (∃ x p g, e = .atomicBegin x p g ∧ i + 1 = (evAccesses kw c st k e).length) := by
+    (∃ x p g, e = .atomicBegin x p g ∧ ∃ j, j < e.begun.length ∧
+      i + e.begun.length = (evAccesses kw c st k e).length + j) := by
   have batch : ∀ (lead : List (SAccess Ty)), RowOwners.NoWrites lead →
       evAccesses kw c st k e = lead ++ e.boundRefs.map (fun x => ⟨.write, [bindingLoc x], false, none, none⟩) →
       ∃ name j lead, e.boundRefs[j]? = some name ∧ (evAccesses kw c st k e).length = lead + e.boundRefs.length ∧
@@ -614,13 +616,14 @@ theorem reference_event {st : AState Ty} {k n i : Nat} {e : Ev Ty}
     exact .inl (batch _ (resolve st p) (by simp [evAccesses, Ev.boundRefs, List.map_map, Function.comp_def]))
   | atomicBegin x p g =>
     refine .inr ⟨x, p, g, rfl, ?_⟩
-    have eq : evAccesses kw c st k (.atomicBegin x p g) =
-        (resolveAccesses kw c st p ++ [⟨.read, Kernel.resolve st p, false, some p, none⟩]) ++
-          [⟨.write, [bindingLoc x], false, none, none⟩] := by simp [evAccesses]
+    obtain ⟨lead, eq, reads⟩ := RowBegins.begin_shape (kw := kw) c st k x p g
+    have quiet : RowOwners.NoWrites lead := fun z hz => by
+      rw [reads z hz]
+      exact fun h => nomatch h
     rw [eq] at h lt ⊢
-    have low := entry_after _ i _ (quiet_append (resolve st p) read) h
-    rw [List.length_append, List.length_singleton] at lt ⊢
-    omega
+    have low := entry_after _ i _ quiet h
+    rw [List.length_append, List.length_map] at lt ⊢
+    exact ⟨i - lead.length, by omega, by omega⟩
   | assign p s =>
     simp only [evWrites, List.mem_append, List.mem_singleton] at mem
     rcases mem with mem | mem
@@ -686,7 +689,7 @@ theorem reference_stored (d : RowWhole C P Ty) (x : RowAccess d.toRowRun) {w : H
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   have matched := acts.1.2
-  rcases reference_event entry lt with ⟨name, j, lead, binder, size, at_⟩ | ⟨y, h, g, rfl, last⟩
+  rcases reference_event entry lt with ⟨name, j, lead, binder, size, at_⟩ | ⟨y, h, g, rfl, j, small, last⟩
   · obtain ⟨y, ts, support, _, count, mem, _⟩ := sources pre e post split j name binder
     exact same (by omega) mem
   · have form := d.binding_formed
@@ -703,37 +706,38 @@ theorem reference_stored (d : RowWhole C P Ty) (x : RowAccess d.toRowRun) {w : H
     simp only [refBindsMatch, Bool.and_eq_true] at records
     have made := records.1.1.1
     rw [split] at made
-    simp only [List.nil_append, atomicBindingRecorded] at made
-    obtain ⟨ev, mem, hit⟩ := List.any_eq_true.mp made
+    simp only [List.nil_append, atomicBindingRecorded, Bool.and_eq_true] at made
+    obtain ⟨lead, shape, _⟩ := RowBegins.begin_shape (kw := d.widths) d.context d.input 0 y h g
+    have whole : nodeAccesses d.widths d.context d.input d.node.evs = lead ++
+        (Ev.atomicBegin y h g).begun.map (fun y => ⟨.write, [bindingLoc y], false, none, none⟩) := by
+      rw [split]
+      simp only [List.nil_append, nodeAccesses, nodeAccessesFrom, List.append_nil]
+      exact shape
+    -- the access writes the binding at its offset, and that binding's record is of the same access
+    change i + (Ev.atomicBegin y h g).begun.length =
+      (evAccesses d.widths d.context d.input 0 (.atomicBegin y h g)).length + j at last
+    rw [shape, List.length_append, List.length_map] at last
+    have here : (d.captures ([] : List (Ev Ty))).accesses = 0 := rfl
+    obtain ⟨sa, now, static, fits⟩ := placed_at _ _ _ _ matched x.access_get
+    rw [whole, show (RowEvent.accesses x.prior).length = lead.length + j by omega,
+      List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left, List.getElem?_map] at static
+    obtain ⟨w', hw, rfl⟩ := Option.map_eq_some_iff.mp static
+    have place := binding_place rfl fits
+    have write : x.access.kind = .write := by
+      simp only [accessMatches, Bool.and_eq_true] at fits
+      exact beq_iff_eq.mp fits.1.1.1
+    obtain ⟨pair, named, name⟩ := List.mem_map.mp (List.mem_of_getElem? hw)
+    obtain ⟨ev, mem, hit⟩ := List.any_eq_true.mp (List.all_eq_true.mp made.1 pair named)
     cases ev with
     | access => simp at hit
     | refBind q ts base =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at hit
       obtain ⟨z, record⟩ := record_access d mem
-      obtain ⟨kind, _, _⟩ := z.advance.binding_write record
-      obtain ⟨sa, now, static, fits⟩ := placed_at _ _ _ _ matched z.access_get
-      have write : sa.kind = .write := by
-        simp only [accessMatches, Bool.and_eq_true] at fits
-        exact (beq_iff_eq.mp fits.1.1.1).symm.trans kind
-      have eq : evAccesses d.widths d.context d.input 0 (.atomicBegin y h g) =
-          (resolveAccesses d.widths d.context d.input h ++ [⟨.read, resolve d.input h, false, some h, none⟩]) ++
-            [⟨.write, [bindingLoc y], false, none, none⟩] := by simp [evAccesses]
-      have whole : nodeAccesses d.widths d.context d.input ([] ++ [Ev.atomicBegin y h g]) =
-          (resolveAccesses d.widths d.context d.input h ++ [⟨.read, resolve d.input h, false, some h, none⟩]) ++
-            [⟨.write, [bindingLoc y], false, none, none⟩] := by
-        rw [← eq]
-        simp [nodeAccesses, nodeAccessesFrom]
-      rw [split, whole] at static
-      have low := after_quiet (quiet_append (RowOwners.noWrites_resolve d.context d.input h) (by
-        intro x hx
-        rw [List.mem_singleton.mp hx]
-        intro h
-        cases h)) static write
-      have high := (List.getElem?_eq_some_iff.mp static).1
-      have here : (d.captures ([] : List (Ev Ty))).accesses = 0 := rfl
-      change i + 1 = (evAccesses d.widths d.context d.input 0 (.atomicBegin y h g)).length at last
-      rw [eq] at last
-      rw [List.length_append, List.length_singleton] at high last
-      exact same (y := z) (by omega) record
+      obtain ⟨kind, place', _⟩ := z.advance.binding_write record
+      refine same (y := z) (RowBegins.begin_same (d := d.toRowRun) split (by rw [write]; exact fun h => nomatch h)
+        (by rw [kind]; exact fun h => nomatch h) place ?_) record
+      rw [place', hit.1, name]
+      rfl
 
 end
 

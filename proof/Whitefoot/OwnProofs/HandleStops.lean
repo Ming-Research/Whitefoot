@@ -20,8 +20,8 @@ with a handle that has not ended:
 - a close ends the handle its row leaves in the binding it consumes
   (`Receivers.handle_left`), and where that was the last, the end of life it
   owes finds the object's state in the store (`delivery_runs`);
-- the completion of an atomic statement ends the handle the statement counts
-  as, of the one object its strand holds (`CountControls.ended_statement`).
+- the completion of an atomic statement ends the handles the statement counts
+  as, one of each object its strand holds (`completeStatementOk`).
 
 A count that is not zero also says that the object exists.
 -/
@@ -194,11 +194,10 @@ theorem control_excluded {env : Env} {accs : List Access} {eff : List Effect}
       Strand.reached_nil (st := { st with frames := f :: callers, steps := st.steps + 1 }) T.row.hred, ran] at step
     cases step
   case atomicEnd n =>
-    obtain ⟨o, _, holds, _⟩ := CountControls.ended_statement T
-    have positive := (T.count.out T.row.hmem T.moves o (by rw [holds]; exact List.mem_cons_self)).1
-    obtain ⟨m', pend, ended⟩ := endHandleOk (m := M1.emit st.id [.atomicEnd o]) (o := o) st.id
-      (by rw [outstanding_emit]; exact positive)
-    simp only [applyControl, holds, completeStatement, ended] at step
+    have once : st.holding.Nodup :=
+      ((reached_strands T.reach.1 T.reach.2.2.1).2.2 st T.row.hmem).holding
+    obtain ⟨⟨m', pend⟩, ended⟩ := completeStatementOk (s := st.id) once (fun o ho => (T.count.out T.row.hmem T.moves o ho).1)
+    simp only [applyControl, ended] at step
     cases step
   all_goals
     simp only [controlSite] at hsite <;> first
@@ -289,7 +288,7 @@ theorem SeqRun.handleStopsExcluded : SeqRun.HandleStopsExcluded := by
           have running : R.Running m st.id st f :=
             ⟨⟨reach.2.2.1, reach.2.2.1.busy_row ran, reach.2.2.1.calm more⟩, live, found, due, mode, callers, frames⟩
           have same : StatementBindings.Back R m m :=
-            ⟨fun y hy c hc => .inl (.self hy hc), none, fun _ _ h => .inl h⟩
+            ⟨fun y hy c hc => .inl (.self hy hc), fun _ _ h => .inl h⟩
           obtain ⟨fn, j, b, node, T⟩ := CountSteps.row_taken (hist' := none) keeps starts reach run count
             (fun _ h => by cases h) same running frames ran
           have reach_ : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl

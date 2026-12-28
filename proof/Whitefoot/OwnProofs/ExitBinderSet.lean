@@ -85,7 +85,7 @@ theorem foldlM_binder : ∀ (es : List (Ev Ty)) (o : Option String) (x : String)
             exact Or.inr ⟨_, List.mem_cons_self, _, _, rfl⟩
           · rw [ite_eq_right hn] at he
             cases he
-        · have hb' : ∀ (y : String) (h : RPlace Ty) (g : List (RPlace Ty)), e ≠ Ev.atomicBegin y h g :=
+        · have hb' : ∀ (y : String) (h : RPlace Ty) (g : AtomicHead Ty), e ≠ Ev.atomicBegin y h g :=
             fun y h g heq => hb ⟨y, h, g, heq⟩
           by_cases hend : ∃ y, e = Ev.atomicEnd y
           · obtain ⟨y, rfl⟩ := hend
@@ -141,7 +141,7 @@ theorem label_binder {b : Body Ty} : ∀ (j : Nat), j < b.nodes.length → ∀ x
               exact ih i hij hilt x hli
             · unfold Body.atomicBinders
               exact List.mem_flatMap.mpr ⟨node, List.mem_of_getElem? hnd,
-                List.mem_filterMap.mpr ⟨Ev.atomicBegin x hh gg, he, rfl⟩⟩
+                List.mem_flatMap.mpr ⟨Ev.atomicBegin x hh gg, he, Ev.target_begun x hh gg⟩⟩
 
 /-! ## A row keeps the roots of the atomic statements' bindings -/
 
@@ -156,8 +156,7 @@ theorem row_keeps {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat
     (hn : b.nodes[j]? = some node)
     (hnone : ∀ s', R.rootTy st.frames s' r = none)
     (hbin : ∀ y, r = Root.binding f.act y → y ∈ b.atomicBinders)
-    (nb : ∀ y, r = Root.binding f.act y → ∀ e ∈ node.evs, ∀ (h : RPlace Ty) (g : List (RPlace Ty)),
-      e ≠ Ev.atomicBegin y h g) :
+    (nb : ∀ y, r = Root.binding f.act y → ∀ e ∈ node.evs, y ∉ e.begun) :
     RootKept.Same r m.store u := by
   obtain ⟨fn', j', point', hz⟩ := realizes_at reach.1 run
   have pair := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
@@ -189,9 +188,8 @@ theorem row_keeps {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat
   have hyb := hbin y heq
   have own := Guards.own_of_formed formed
   rw [hcb] at own
-  obtain ⟨h1, g1, heq'⟩ := Guards.wholeName_binder fm reach.1.2.2.2.2.2.2.2.2.1 reach.1.2.2.2.1 body
-    (own e he) (List.mem_of_getElem? hn) he hyb hy
-  exact nb y heq e he h1 g1 heq'
+  exact nb y heq e he (Guards.wholeName_binder fm reach.1.2.2.2.2.2.2.2.2.1 reach.1.2.2.2.1 body
+    (own e he) (List.mem_of_getElem? hn) he hyb hy)
 
 end BinderSet
 end Kernel

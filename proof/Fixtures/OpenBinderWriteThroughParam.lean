@@ -28,7 +28,7 @@ def body (big : Bool) : Body T :=
   { params := [("p", "Shared", .ref), ("q", if big then "Box<u64>" else "u64", .ref)],
     locals := [("x", "u64", .ref)], row := [rowReads "p", rowWrites "q"],
     nodes := [
-      nd [.atomicBegin "x" (via "p") []] [1],
+      nd [.atomicBegin "x" (via "p") {}] [1],
       nd [.assign (via "q") (.leaf (lit (if big then boxed (u 1) else u 1))), .scopeExit []] [2],
       nd [] [3],
       nd [.atomicEnd "x"] [4],

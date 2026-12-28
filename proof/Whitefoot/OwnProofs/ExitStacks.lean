@@ -32,9 +32,54 @@ theorem Body.openAfter_backedge {Ty : Type} {b : Body Ty} {j k : Nat} {node : No
 
 namespace ExitFacts
 
+/-- The bindings `ys` of activation `act` reference the states of `objects`,
+the target's `x` the first's, and each of `objects` is one of theirs: two
+bindings may name one object. A strand writes the first object it holds alone
+(`StrandReach.writeHolding`). -/
+structure NamesAll (store : Store) (act : ActId) (x : String) (ys : List String) (objects : List ObjId) : Prop where
+  target : ∃ o, objects.head? = some o ∧ store.root? (.binding act x) = some (.ref ⟨.state o, []⟩)
+  each : ∀ y ∈ ys, ∃ o ∈ objects, store.root? (.binding act y) = some (.ref ⟨.state o, []⟩)
+  all : ∀ o ∈ objects, ∃ y ∈ ys, store.root? (.binding act y) = some (.ref ⟨.state o, []⟩)
+
+/-- A begin the control `controlMatches` admits ends a node whose last event begins the
+statement, whose target's binding references the target and whose bindings name the
+objects the statement holds. -/
+theorem begin_ctl {P Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
+    {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)} {store : Store} {act : ActId}
+    {o : ObjId} {hd : Atomic} {n : P}
+    (hc : controlMatches c fn prog nodeOf val st0 evs store act (.atomicBegin o hd n) = true) :
+    ∃ x h g, evs.getLast? = some (Ev.atomicBegin x h g) ∧
+      NamesAll store act x (Ev.atomicBegin x h g).begun (hd.held o) := by
+  unfold controlMatches at hc
+  generalize nodeReleases c st0 evs = pair at hc
+  obtain ⟨rels, ends⟩ := pair
+  cases hl : evs.getLast? with
+  | none => simp [hl] at hc
+  | some e =>
+    cases e
+    case atomicBegin x h g =>
+      simp only [hl, Bool.and_eq_true, beq_iff_eq] at hc
+      obtain ⟨_, ⟨⟨root, _⟩, len, zips⟩, _⟩ := hc
+      have fellow : ∀ {y q i}, ((y, q), i) ∈ g.beside.zip hd.beside →
+          store.root? (.binding act y) = some (.ref ⟨.state i, []⟩) := by
+        intro y q i mem
+        have both := List.all_eq_true.mp zips _ mem
+        simp only [Bool.and_eq_true, beq_iff_eq] at both
+        exact both.1
+      refine ⟨x, h, g, rfl, ⟨o, rfl, root⟩, fun y hy => ?_, fun i hi => ?_⟩
+      · rcases Ev.mem_begun.mp hy with rfl | ⟨q, mem⟩
+        · exact ⟨o, hd.target_mem_held o, root⟩
+        · obtain ⟨i, hi, both⟩ := zip_of_left len mem
+          exact ⟨i, Atomic.mem_held.mpr (.inr hi), fellow both⟩
+      · rcases Atomic.mem_held.mp hi with rfl | mem
+        · exact ⟨x, Ev.target_begun x h g, root⟩
+        · obtain ⟨⟨y, q⟩, hy, both⟩ := zip_of_right len mem
+          exact ⟨y, Ev.mem_begun.mpr (.inr ⟨q, hy⟩), fellow both⟩
+    all_goals simp [hl] at hc
+
 /-- Read the label at each frame's current point, including a caller's
-resume point. A frame with an open statement accounts for the strand's
-one holding and leaves none for older frames. A closed frame or a body
+resume point. A frame with an open statement accounts for all the strand
+holds, the objects the statement's bindings name, and leaves none for older frames. A closed frame or a body
 without atomic events passes the holding down to its callers. -/
 def stackHolding {C P Ty : Type} (R : SeqRun C P Ty) (store : Store) :
     List (Frame P) → List ObjId → Prop
@@ -46,8 +91,7 @@ def stackHolding {C P Ty : Type} (R : SeqRun C P Ty) (store : Store) :
         | none => False
         | some none => stackHolding R store rest objects
         | some (some x) =>
-          ∃ o, objects = [o] ∧ store.root? (.binding f.act x) = some (.ref ⟨.state o, []⟩) ∧
-            stackHolding R store rest []
+          NamesAll store f.act x (b.statementBinders x) objects ∧ stackHolding R store rest []
       else stackHolding R store rest objects
 
 /-- The origin of a state selection is a held object. Binding origins

@@ -418,7 +418,7 @@ private def callTracking (R : SeqRun C P Ty) : FrameSteps.Tracking R R.facts whe
       exact fun eq => Nat.ne_of_lt lt (congrArg R.order.rank eq)
     · exact (row_lent reach run res (old.lent (ExitHistory.recordedAt reach))).recorded
         (ExitHistory.recordedAfter reach run res)
-  call := @fun m s st f _ u es entry _ args _ _ reach run _ res _ after store _ => by
+  call := @fun m s st f _ u es entry _ args _ _ reach run _ res _ after store _ _ => by
     have kept := call_entries_recorded reach run res after store
     exact ⟨m, s, st, f, u, es, entry, args, reach, run, rfl, res, rfl, kept⟩
   tail {m s st f callers u es entry args rel N} reach run _ res input reachN store _ kept := by

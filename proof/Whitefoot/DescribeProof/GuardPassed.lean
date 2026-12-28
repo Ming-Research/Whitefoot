@@ -30,7 +30,7 @@ theorem guard_entered (good : ∀ n, Reaches R.code R.env (Machine.start R.code)
       stz.completed = false ∧ stz.pending = [] ∧ stz.mode = .atomic o hd seen' next ∧ stz.frames = g :: callers ∧
       stz.holding = st.holding ∧ stepBy R.code R.env z s = some y ∧ y.store = z.store ∧
       SameOn (Readable ActOrder.machine.home s st.holding) x.store z.store ∧
-      ∃ st1, y.strand? s = some st1 ∧ st1.holding = [o] ∧ st1.mode = .run ∧ st1.pending = [] ∧
+      ∃ st1, y.strand? s = some st1 ∧ st1.holding = hd.held o ∧ st1.mode = .run ∧ st1.pending = [] ∧
         st1.frames = { g with point := next } :: callers := by
   obtain ⟨live, w, hw, _, _, runs, _⟩ := ready
   rcases List.suffix_cons_iff.mp sub with eq | shorter
@@ -59,9 +59,7 @@ theorem guard_entered (good : ∀ n, Reaches R.code R.env (Machine.start R.code)
       have own : stepBy R.code R.env z s = some y := step
       obtain ⟨N, es, raw, rfl⟩ := ConsumeKeeps.stepBy_commit step
       obtain ⟨_, _, room⟩ := stepStrand_next_shape raw
-      have owned := (good z (newest_reached earlier)).1
-      have alone := (reached_strands owned.1 owned.2.2.1).held_alone found mode1
-      obtain ⟨X, strands, id_, pend', which⟩ := Hold.atomic_out live0 found going room pend1 mode1 frames1 alone raw
+      obtain ⟨X, strands, id_, pend', which⟩ := Hold.atomic_out live0 found going room pend1 mode1 frames1 raw
       have there : (commit N es).strand? s = some X := by
         show Strands.strandAt N.strands s = some X
         rw [strands]

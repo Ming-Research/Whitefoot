@@ -286,6 +286,24 @@ theorem Faces.stateFit (k : Faces R sizes u s t g gs st f rest) (at? : Option (C
       change openStateFit c u.store store f.readAct node (control _ _ ctl) = openStateFit c u.store store f.readAct node ctl
       rw [← openStateFit_shape, control_shape, openStateFit_shape]
 
+theorem Faces.namesAlike (k : Faces R sizes u s t g gs st f rest) (at? : Option (Ctx Ty × AState Ty × Node Ty)) :
+    rowNamesAlike at? u.store g.act ((S).result (view u) t g) =
+      rowNamesAlike at? u.store f.readAct (R.result u st f) := by
+  rw [k.result_eq, k.act]
+  cases at? with
+  | none => rfl
+  | some x =>
+    obtain ⟨c, a, node⟩ := x
+    cases R.result u st f with
+    | stuck => rfl
+    | ok store evs ctl =>
+      cases ctl with
+      | overlap ms =>
+        cases ms with
+        | nil => rfl
+        | cons y ys => cases y; rfl
+      | _ => rfl
+
 omit [Code C P] [PointReading P] [DecidableEq Ty] in
 /-- A frame's statement is that of its node. -/
 theorem statementAt_node {Q : Type} {n' : NodeMap Q Ty} {n : NodeMap P Ty} {g : Frame Q} {f : Frame P}
@@ -295,9 +313,10 @@ theorem statementAt_node {Q : Type} {n' : NodeMap Q Ty} {n : NodeMap P Ty} {g : 
 
 theorem Faces.beginAt (k : Faces R sizes u s t g gs st f rest) (store : Store) (o : ObjId) (ty : Ty) :
     beginAtType R.tc R.prog (nodes R.nodeOf) t.frames g store o ty =
-      beginAtType R.tc R.prog R.nodeOf (readFrames R.nodeOf st.frames) f store o ty := by
+      beginAtType R.tc R.prog R.nodeOf (readFrames R.nodeOf st.frames) { f with act := f.readAct } store o ty := by
+  have act : g.act = ({ f with act := f.readAct } : Frame P).act := k.act
   unfold beginAtType
-  rw [statementAt_node R.prog k.node, beginFrames_keys R.prog store o ty k.keys]
+  rw [statementAt_node R.prog (f := { f with act := f.readAct }) k.node, beginFrames_keys R.prog store o ty k.keys, act]
 
 omit [Code C P] [PointReading P] [DecidableEq Ty] in
 /-- Only a begin is read as one. -/
@@ -314,16 +333,17 @@ theorem control_begin {pt : P} {x : Option (ActId × List (Frame P))} {ctl : Con
 omit [Code C P] [PointReading P] [DecidableEq Ty] in
 /-- What a begin about to run says of its strand. -/
 theorem beginCapture_some {D Q : Type} [Code D Q] {d : D} {m : Machine Q} {st : Strand Q} {f : Frame Q}
-    {after : Store} {o : ObjId} (begins : beginCapture d m st = some (f, after, o)) :
+    {after : Store} {os : List ObjId} (begins : beginCapture d m st = some (f, after, os)) :
     st.pending = [] ∧ st.mode = .run ∧ (∃ rest, st.frames = f :: rest) ∧
-      ∃ evs h q, execRow st.reach (Code.rowAt d f.point f.act) m.store [] = .ok after evs (.atomicBegin o h q) := by
+      ∃ evs o h q, os = h.held o ∧
+        execRow st.reach (Code.rowAt d f.point f.act) m.store [] = .ok after evs (.atomicBegin o h q) := by
   unfold beginCapture at begins
   split at begins
   · rename_i f' rest pending md frames
     split at begins
     · rename_i ran
       cases begins
-      exact ⟨pending, md, ⟨rest, frames⟩, _, _, _, ran⟩
+      exact ⟨pending, md, ⟨rest, frames⟩, _, _, _, _, rfl, ran⟩
     · cases begins
   · cases begins
 
@@ -332,7 +352,7 @@ theorem beginCapture_of {D Q : Type} [Code D Q] {d : D} {m : Machine Q} {st : St
     {rest : List (Frame Q)} {after : Store} {o : ObjId} {evs : List RowEvent} {h : Atomic} {q : Q}
     (pending : st.pending = []) (md : st.mode = .run) (frames : st.frames = f :: rest)
     (ran : execRow st.reach (Code.rowAt d f.point f.act) m.store [] = .ok after evs (.atomicBegin o h q)) :
-    beginCapture d m st = some (f, after, o) := by
+    beginCapture d m st = some (f, after, h.held o) := by
   unfold beginCapture
   simp only [pending, md, frames, ran]
 
@@ -368,9 +388,20 @@ theorem guard_view (stood : Stood R.nodeOf R.prog u) {st : Strand P} (mem : st �
         change (u.strands.map _).any _ = _
         rw [List.any_map]
         rfl
+      have bound : ∀ x, ((mapped st).frames.head?.bind fun f => boundState (view u).store f.act x) =
+          st.frames.head?.bind fun f => boundState u.store f.act x := by
+        intro x
+        change (stack R.nodeOf st.frames).head?.bind _ = _
+        cases frames : st.frames with
+        | nil => rfl
+        | cons f rest =>
+          have here := (go next (by rw [md]; rfl) f rest frames).1
+          rw [show stack R.nodeOf (f :: rest) = push R.nodeOf f (stack R.nodeOf rest) from rfl,
+            own_push R.nodeOf f _ here]
+          rfl
       dsimp only [mode]
       rw [head]
-      simp only [others]
+      simp only [others, bound]
       rfl
     | _ => rfl
 
@@ -431,8 +462,8 @@ theorem Ordered.statesFit (h : Ordered R sizes last) (p : Passed R sizes last u)
 theorem Ordered.contentsFit (h : Ordered R sizes last) (p : Passed R sizes last u)
     (fit : Reading.ContentsFit R.code R.env R.tc R.pr R.prog R.nodeOf u) : (S).ContentsFit (view u) where
   toStatesFitAt := h.statesFit p fit.toStatesFit
-  beginType live calm x mem g after o begins := by
-    obtain ⟨pending, md, ⟨gs, frames⟩, evs, hd, q, ran⟩ := beginCapture_some begins
+  beginType live calm x mem g after os begins o ho := by
+    obtain ⟨pending, md, ⟨gs, frames⟩, evs, o₀, hd, q, rfl, ran⟩ := beginCapture_some begins
     have at_ := h.at_view p
     have found : (view u).strand? x.id = some x :=
       strand?_of_nodup (SeqRun.machinesWellFormed _ _ _ (S) _ at_).1 mem
@@ -440,10 +471,10 @@ theorem Ordered.contentsFit (h : Ordered R sizes last) (p : Passed R sizes last 
       ⟨⟨at_, at_.busy_row ran, calm⟩, live, found, pending, md, gs, frames⟩
     obtain ⟨u', st, f, rest, gs', eq, _, k⟩ := h.source running
     obtain rfl := view_injective eq
-    obtain ⟨ctl, row, same⟩ := k.ran (store := after) (evs := evs) (ctl := .atomicBegin o hd q) ran
+    obtain ⟨ctl, row, same⟩ := k.ran (store := after) (evs := evs) (ctl := .atomicBegin o₀ hd q) ran
     obtain ⟨q', rfl⟩ := control_begin same.symm
-    have real := fit.beginType live st (List.mem_of_find?_eq_some k.running.2.2.1) f after o
-      (beginCapture_of k.running.2.2.2.1 k.running.2.2.2.2.1 k.frames row)
+    have real := fit.beginType live st (List.mem_of_find?_eq_some k.running.2.2.1) f after _
+      (beginCapture_of k.running.2.2.2.1 k.running.2.2.2.2.1 k.frames row) o ho
     exact ⟨real.1, fun t made => (k.beginAt after o t).trans (real.2 t (h.created_of_view made))⟩
 
 theorem Ordered.outsideState (h : Ordered R sizes last)
@@ -452,6 +483,14 @@ theorem Ordered.outsideState (h : Ordered R sizes last)
   obtain ⟨u', st, f, rest, gs, eq, _, k⟩ := h.source running
   obtain rfl := view_injective eq
   exact (k.outside (last := last) _ _).trans (outside s st f fn j k.running (k.node.symm.trans at_))
+
+theorem Ordered.namesAlike (h : Ordered R sizes last) (facts : Reading.MachineFacts R.code R.env R.tc R.pr R.prog R.nodeOf u)
+    {s : StrandId} {t : Strand (Point P)} {g : Frame (Point P)} {fn j : Nat} (running : (S).Running (view u) s t g)
+    (at_ : (S).nodeOf g.point = some (fn, j)) :
+    rowNamesAlike (nodeAt? R.tc R.prog R.pr fn j) u.store g.act ((S).result (view u) t g) = true := by
+  obtain ⟨u', st, f, rest, gs, eq, _, k⟩ := h.source running
+  obtain rfl := view_injective eq
+  exact (k.namesAlike (last := last) _).trans (facts.namesAlike s st f fn j k.running (k.node.symm.trans at_))
 
 omit [Code C P] [DecidableEq Ty] in
 /-- Between two machines of the execution the strands hold and wait on what they
@@ -496,7 +535,7 @@ theorem Ordered.passedFacts (h : Ordered R sizes last)
         · exact of_view ⟨start.tail timed, finish⟩
         · have p : Passed R sizes last u := ⟨start, .step _ _ _ _ timed.1 finish⟩
           exact mid_live mid (SeqRun.machinesWellFormed _ _ _ (S) _ at_).1 (facts u p.reach p.finish).statementsLive
-  refine ⟨live, fun s t g fn j running at' => ?_, ?_⟩
+  refine ⟨live, fun s t g fn j running at' => ?_, ?_, fun s t g fn j running at' => ?_⟩
   · obtain ⟨u, _, _, _, _, rfl, p, _⟩ := h.source running
     exact h.outsideState (facts u p.reach p.finish).outsideState s t g fn j running at'
   · refine ⟨⟨fun alive calm => ?_, fun s t g fn j running at' => ?_, fun alive calm => ?_⟩, fun alive calm => ?_⟩
@@ -508,6 +547,8 @@ theorem Ordered.passedFacts (h : Ordered R sizes last)
       exact (h.contentsFit p (facts u p.reach p.finish).contents).closeFit alive calm
     · obtain ⟨u, rfl, p⟩ := h.boundary at_ calm
       exact (h.contentsFit p (facts u p.reach p.finish).contents).beginType alive calm
+  · obtain ⟨u, _, _, _, _, rfl, p, _⟩ := h.source running
+    exact h.namesAlike (facts u p.reach p.finish) running at'
 
 theorem Ordered.stateContents (h : Ordered R sizes last) (fit : Reading.StateContentsFit R) :
     (S).StateContentsFit := by
@@ -636,13 +677,18 @@ theorem facts_of_runs
   obtain ⟨sizes, path⟩ := timedPath (.refl _) reach
   have h := rows path
   have known := facts sizes h
-  refine ⟨(live_view last).mp known.statementsLive, fun s st f fn j running at_ => ?_, states,
-    fun live st mem f after o begins => ?_⟩
+  refine ⟨(live_view last).mp known.statementsLive, fun s st f fn j running at_ => ?_,
+    ⟨states, fun live st mem f after os begins o ho => ?_⟩, fun s st f fn j running at_ => ?_⟩
   · obtain ⟨rest, frames⟩ := running.2.2.2.2.2
     obtain ⟨g, gs, runs, k⟩ := h.view_faces h.passed_last running frames
       (h.speaks_at h.passed_last running frames (by rw [at_]; simp))
     exact (k.outside (last := last) _ _).symm.trans (known.outsideState s _ g fn j runs (k.node.trans at_))
-  · obtain ⟨pending, md, ⟨rest, frames⟩, evs, hd, q, row⟩ := beginCapture_some begins
+  rotate_left
+  · obtain ⟨rest, frames⟩ := running.2.2.2.2.2
+    obtain ⟨g, gs, runs, k⟩ := h.view_faces h.passed_last running frames
+      (h.speaks_at h.passed_last running frames (by rw [at_]; simp))
+    exact (k.namesAlike (last := last) _).symm.trans (known.namesAlike s _ g fn j runs (k.node.trans at_))
+  · obtain ⟨pending, md, ⟨rest, frames⟩, evs, o₀, hd, q, rfl, row⟩ := beginCapture_some begins
     have running : RunningFrame R.code R.env last st.id st f :=
       ⟨reach, live, strand?_of_nodup (distinct_of_reaches reach).strands mem, pending, md, rest, frames⟩
     have top : ∀ {sizes : Extra}, Ordered R sizes last → speaks R.nodeOf f rest := by
@@ -653,13 +699,13 @@ theorem facts_of_runs
         cases row
     have typed : ∀ {sizes : Extra}, Ordered R sizes last → last.walks.any (·.1 == o) = true ∧
         ∀ t, (inOrder R sizes last).CreatedAs (project (ofExtra sizes) R.nodeOf last) o t →
-          beginAtType R.tc R.prog R.nodeOf (readFrames R.nodeOf st.frames) f after o t = true := by
+          beginAtType R.tc R.prog R.nodeOf (readFrames R.nodeOf st.frames) { f with act := f.readAct } after o t = true := by
       intro sizes h
       obtain ⟨g, gs, runs, k⟩ := h.view_faces h.passed_last running frames (top h)
       have ran := k.runs (last := last) row
       have there := (facts sizes h).contents.beginType live (Ordered.calm_view last) _
-        (List.mem_of_find?_eq_some runs.2.2.1) g after o
-        (beginCapture_of runs.2.2.2.1 runs.2.2.2.2.1 k.reads ran)
+        (List.mem_of_find?_eq_some runs.2.2.1) g after _
+        (beginCapture_of runs.2.2.2.1 runs.2.2.2.2.1 k.reads ran) o ho
       exact ⟨there.1, fun t made => (k.beginAt after o t).symm.trans (there.2 t made)⟩
     refine ⟨(typed h).1, fun t made => ?_⟩
     rcases made with start | ⟨before, next, s', st', f', store, es, kind, w, val, d, n, fn, j, b, node, y, src, run,

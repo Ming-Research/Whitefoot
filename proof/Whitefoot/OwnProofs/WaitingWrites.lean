@@ -103,7 +103,7 @@ private theorem opened_below {store : Store} : ∀ (fs : List (Frame P)) (objs :
       rw [body] at body'
       obtain rfl := Option.some.inj body'
       exact none x label
-    rcases c with ⟨plain, tail⟩ | ⟨_, label, tail⟩ | ⟨_, _, _, _, _, _, tail⟩
+    rcases c with ⟨plain, tail⟩ | ⟨_, label, tail⟩ | ⟨_, _, _, _, tail⟩
     · exact List.pairwise_cons.mpr ⟨fun _ _ o => (shut (label_closed plain j) o).elim, opened_below fs _ tail⟩
     · refine List.pairwise_cons.mpr ⟨fun _ _ o => (shut (fun x eq => ?_) o).elim, opened_below fs _ tail⟩
       have eq' := label.symm.trans eq

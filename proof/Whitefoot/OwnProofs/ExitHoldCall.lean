@@ -48,15 +48,15 @@ theorem openAt_back {f f' : Frame P} {fn j k : Nat} {b : Body Ty} {x : String}
     (hb : R.prog[fn]? = some b)
     (hlab : b.hasAtomic = true → (b.opensOnEntry[k]?).bind id = (b.opensOnEntry[j]?).bind id)
     (ho : OpenAt R f' x) : OpenAt R f x := by
-  obtain ⟨ha, hl⟩ := openAt_node h1' hb ho
-  exact ⟨fn, j, b, h1, hb, ha, (hlab ha).symm.trans hl⟩
+  obtain ⟨ha, t, hl, bound⟩ := openAt_node h1' hb ho
+  exact ⟨fn, j, b, h1, hb, ha, t, (hlab ha).symm.trans hl, bound⟩
 
 omit [Code C P] [DecidableEq Ty] in
 /-- A frame at the first node of a function is open at no statement. -/
 theorem not_open_zero {c : Frame P} {fn : Nat} {b : Body Ty} {x : String}
     (hc : R.nodeOf c.point = some (fn, 0)) (hb : R.prog[fn]? = some b) : ¬ OpenAt R c x := by
   intro h
-  obtain ⟨ha, hl⟩ := openAt_node hc hb h
+  obtain ⟨ha, _, hl, _⟩ := openAt_node hc hb h
   rw [Body.label_zero b (hasAtomic_pos ha)] at hl
   cases hl
 
@@ -172,8 +172,8 @@ theorem ret_inv {r : List Owned} {K : Machine P → Prop} (reach : R.ReachedWith
   have hfm : f ∈ st.frames := by rw [S.hfr]; exact List.mem_cons_self
   have hnoopen : ∀ x, ¬ OpenAt R f x := by
     intro x ho
-    obtain ⟨_, hl⟩ := openAt_node S.rf.point S.rf.body ho
-    exact (S.rf.quiet x hl (Ev.ret s0 r0) (Ev.mem_of_getLast? hlast)).2 s0 r0 rfl
+    obtain ⟨_, t, hl, _⟩ := openAt_node S.rf.point S.rf.body ho
+    exact (S.rf.quiet t hl (Ev.ret s0 r0) (Ev.mem_of_getLast? hlast)).2 s0 r0 rfl
   have hne : ∀ a x, Pr R m a x → a ≠ f.act := by
     intro a x hp ha
     have hop := pr_frame reach hp S.hmem hfm ha.symm
@@ -272,8 +272,10 @@ theorem tail_inv {entry : P} {args : List (String × Held)} {rel : List (Place �
     ⟨_, h2, rfl, rfl, S.hmode, rfl, rfl⟩
   have hfm : f ∈ st.frames := by rw [S.hfr]; exact List.mem_cons_self
   have hentry : R.nodeOf entry = some (fn, 0) := S.rf.edge.2
-  have hnoopen : ∀ x, ¬ OpenAt R f x := fun x ho =>
-    (S.rf.tail entry args rel rfl).2 x (openAt_node S.rf.point S.rf.body ho).2
+  have hnoopen : ∀ x, ¬ OpenAt R f x := by
+    intro x ho
+    obtain ⟨_, t, label, _⟩ := openAt_node S.rf.point S.rf.body ho
+    exact (S.rf.tail entry args rel rfl).2 t label
   have same : ∀ a x, Pr R m a x → RootKept.Same (.binding a x) m.store m₂.store := by
     intro a x hp
     have hc := tail_same (r := .binding a x) hss fun y heq => by

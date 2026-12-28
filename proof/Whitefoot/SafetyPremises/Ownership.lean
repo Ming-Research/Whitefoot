@@ -34,8 +34,7 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   `CutEntriesApart`, #814 owes that the compared paths' places
   do not overlap, and #2018 that both select and neither covers the other's
   range base. Chapter 7 covers the prefix through the first launch that
-  takes a site's permission. The relation excludes atomic statements that name a state beside their target (#2125).
-  It is false of a program that reaches one. `RealizesProgram` follows from the
+  takes a site's permission. `RealizesProgram` follows from the
   two fields and acceptance (`viewsRealize`). Of `CapturesKept`,
   `HeadDescriptionSelects` and `HeadIdentitiesKept` prove what it asks of the
   identities of loop heads, read from the state (`identityVal`), where chapter

@@ -121,12 +121,12 @@ theorem run_contentsFit :
     R.run.ContentsFit m ↔ Kernel.ContentsFit R.code R.env R.tc R.pr R.prog R.nodeOf m := by
   constructor
   · intro h
-    refine ⟨run_statesFit.mp h.toStatesFitAt, fun live st mem f after o begins => ?_⟩
-    have here := h.beginType live run_calm st mem f after o begins
+    refine ⟨run_statesFit.mp h.toStatesFitAt, fun live st mem f after os begins o ho => ?_⟩
+    have here := h.beginType live run_calm st mem f after os begins o ho
     exact ⟨here.1, fun t made => here.2 t (run_createdAs.mpr made)⟩
   · intro h
-    refine ⟨run_statesFit.mpr h.toStatesFit, fun live _ st mem f after o begins => ?_⟩
-    have here := h.beginType live st mem f after o begins
+    refine ⟨run_statesFit.mpr h.toStatesFit, fun live _ st mem f after os begins o ho => ?_⟩
+    have here := h.beginType live st mem f after os begins o ho
     exact ⟨here.1, fun t made => here.2 t (run_createdAs.mp made)⟩
 
 theorem run_outsideState :
@@ -137,8 +137,10 @@ theorem run_outsideState :
 
 theorem run_machineFacts :
     R.run.MachineFacts m ↔ Kernel.MachineFacts R.code R.env R.tc R.pr R.prog R.nodeOf m :=
-  ⟨fun h => ⟨h.statementsLive, run_outsideState.mp h.outsideState, run_contentsFit.mp h.contents⟩,
-    fun h => ⟨h.statementsLive, run_outsideState.mpr h.outsideState, run_contentsFit.mpr h.contents⟩⟩
+  ⟨fun h => ⟨h.statementsLive, run_outsideState.mp h.outsideState, run_contentsFit.mp h.contents,
+      fun s st f fn j run => h.namesAlike s st f fn j (run_running.mpr run)⟩,
+    fun h => ⟨h.statementsLive, run_outsideState.mpr h.outsideState, run_contentsFit.mpr h.contents,
+      fun s st f fn j run => h.namesAlike s st f fn j (run_running.mp run)⟩⟩
 
 theorem run_passedFacts :
     R.run.passedFacts m ↔ PassedFacts R.code R.env R.tc R.pr R.prog R.nodeOf m :=

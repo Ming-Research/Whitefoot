@@ -75,7 +75,7 @@ def rootTracking {K : Machine P → Prop} (R : SeqRun C P Ty) : FrameSteps.Track
       | _ => simp [outsideAct, root]
     exact ⟨List.all_eq_true.mpr fun q hq => away q (.inl hq), List.all_eq_true.mpr fun q hq => away q (.inr hq)⟩
   landing reach run _ res _ input := lands (row_landing reach run res input).1
-  call reach run _ res input _ hN _ := by
+  call reach run _ res input _ hN _ _ := by
     rw [hN]
     obtain ⟨land, passed⟩ := row_landing reach run res input
     exact Entry.aligned land.2 reach passed

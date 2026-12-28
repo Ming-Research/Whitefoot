@@ -85,10 +85,7 @@ theorem formsReachEdges_of_groups (plain : PlainFormsReachEdges) (taking : Takin
         ⟨f, st, ready, at_, row⟩ | ⟨st, o, header, seen, next, at_, active, owes, mode, _, test⟩
       · obtain ⟨_, t, found, _, _, _, rest, frames⟩ := id ready
         exact (each _).stops described s f st why ready (source t f rest found frames) rfl at_ row owner
-      · have owned := (DescribeProof.Others.owned_reached h free (DescribeProof.newest_reached so.execution)).1
-        have shape := reached_strands owned.1 owned.2.2.1
-        rw [shape.held_alone at_ mode] at test
-        exact (each .sharing).guards rfl described s st o header seen next why at_ active owes mode test owner }
+      · exact (each .sharing).guards rfl described s st o header seen next why at_ active owes mode test owner }
 
 theorem formsTakeActs_of_halves (steps : FormsReachEdges) (arrivals : EdgesReachArrivals) : FormsTakeActs := by
   intro covered formed typed ways references referents alike keys writes expressions others started parts R w permits

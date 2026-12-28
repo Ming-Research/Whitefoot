@@ -8,7 +8,7 @@ import Whitefoot.DescribeProof.Others.Roots
 
 At each machine of an execution, each root of the state at the point of a strand's
 top frame is placed at the binding of its name in the activation the frame is read
-in, at the state of the one object the strand holds, or where a reference that the
+in, at the state of an object the strand holds, or where a reference that the
 activation was given points (`placed_at`). An atomic statement's root is in a state
 only where the statement is open (`root_open`), so the strand holds its object there
 (`open_held`); a reference parameter's referent is where the parameter pointed as the
@@ -195,7 +195,7 @@ structure PlacedAt (R : Reader) (src : SourceProgram) {C Ty : Type} [Code C Sour
     Pointed Q holding f.readAct rest p ∧ ∀ v, q.entry.get? p = some v → v.targets = none
   roots : ∀ state, R.stateAt src (SPt.of f.point) = some state → ∀ x ∈ state.roots, ∀ p,
     (R.reading src m prior s f).place x.1 = some p →
-      p = Place.binding f.readAct x.1 ∨ (∃ o, holding = [o] ∧ p = ⟨.state o, []⟩) ∨ ∃ z, PointsTo q.entry f.readAct z p
+      p = Place.binding f.readAct x.1 ∨ (∃ o, o ∈ holding ∧ p = ⟨.state o, []⟩) ∨ ∃ z, PointsTo q.entry f.readAct z p
 
 theorem placed_at (h : DescribePremises w permits src env entryStart received) (covered : StepStaysCovered)
     (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
@@ -267,9 +267,7 @@ theorem PlacedAt.readable (at_ : PlacedAt R src Q m prior s holding f rest q)
   intro x mem p place
   rcases at_.roots state state_ x mem p place with rfl | ⟨o, held, rfl⟩ | ⟨z, points⟩
   · exact at_.origin
-  · show o ∈ holding
-    rw [held]
-    exact List.mem_cons_self
+  · exact held
   · have pointed := (at_.given z p points).1
     refine readable_of_accessible (ord := ActOrder.machine) at_.origin p.root pointed.reaches ?_
     cases root : p.root with

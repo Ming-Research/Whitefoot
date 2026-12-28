@@ -107,6 +107,7 @@ abbrev rowFrames (d : RowDone C P Ty) (callers : List (Frame P)) : Frames P Ty w
   a := d.output
   v := d.R.val d.m
   objects := d.st.holding
+  types := d.R.StateNamed d.m
   top := d.st.id = []
 
 variable {d : RowDone C P Ty} {callers : List (Frame P)} {dest q : Place} {writes : List Place}
@@ -268,7 +269,7 @@ theorem rests_row : Rests d.R (rowFrames d callers) d.store := by
   have types' := all_types stack h
   have paths := StepShares.output_paths d (d.output_after.trans (Joins.passEvents_fst _ _ _).symm)
   refine { ranges := kept.ranges, nd := nodup d, facts := ?_, names := ?_, shares := ?_, keeps := fun g hg => ?_
-           roots := fun above g rest suf p hp => ?_, opened := fun g hg t opened o ho => ?_
+           roots := fun above g rest suf p hp => ?_, opened := fun g hg opened o ho t named => ?_
            lent := fun x t typed => ?_
            bottom := fun k last => (ReturnPlaces.callerFit d.reached d.history d.st (strand d)).bottom k (by
              rw [stack]
@@ -305,7 +306,7 @@ theorem rests_row : Rests d.R (rowFrames d callers) d.store := by
     obtain ⟨younger, older, split⟩ := List.append_of_mem hg
     rw [types']
     exact OpenStates.state_type d.reached (strand d) ((Hold.hold_inv d.reached).sh d.st (strand d))
-      (fun _ hk => hk) hg split opened ho
+      (fun _ hk => hk) hg split opened ho named
   · exact (ReturnPlaces.caller_type d.reached (strand d) (gs := d.f :: callers) (fun k hk => by rw [stack]; exact hk)
       (StackOrder.callerAct_of_typed d.reached typed) d.store x).trans typed
 
@@ -678,7 +679,7 @@ theorem filled {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R.tc h.c
     · obtain ⟨_, _, _, _, ctl⟩ := h.control
       rcases d.hostState ctl (List.mem_cons_of_mem _ (h.mem_writes mem)) root with opens | named
       · obtain ⟨T, o', eq, typed, fits⟩ := RowHeldFit.open_target d openStateRootTyped (x := ⟨.state o, []⟩)
-          (by rw [opens]; exact List.mem_singleton_self _)
+          opens
         have address : RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) ⟨.state o, []⟩ = some T := by
           simp only [RowEdit.addressTy, typed, Option.bind_some, RowEdit.route]
         exact EntryOccupancy.filled_of_fit address fits free (ov_covers_iff.mpr ⟨root, List.nil_prefix⟩) same occ

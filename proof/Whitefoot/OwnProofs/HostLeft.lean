@@ -51,6 +51,7 @@ abbrev leftFrames (R : SeqRun C P Ty) (m : Machine P) (objects : List ObjId) (g 
   a := o
   v := valued R m g v
   objects := objects
+  types := R.StateNamed m
   top := False
 
 /-- State `o` of body `b` is what the events of frame `f`'s node leave. -/

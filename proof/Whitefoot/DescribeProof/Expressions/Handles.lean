@@ -12,9 +12,9 @@ the validity of each reference must come from the waiting frame.
 namespace Kernel.DescribeProof
 
 open PlaceReads in
-/-- A resolution access matched to the waiting node cannot read a
+/-- Resolving any named handle at the waiting node cannot read a
 reference whose binding has ended. This uses the entry state of the
-node, before the guard's additional binding. -/
+node, before the guard's additional bindings. -/
 theorem waiting_resolution {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
     {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {o : ObjId} {h : Atomic}
     {seen : List (Held × Nat)} {next : P} (reach : R.Reached m)
@@ -22,33 +22,34 @@ theorem waiting_resolution {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqR
     (hp : st.pending = []) (hm : st.mode = .atomic o h seen next) (hf : st.frames = f :: callers) :
     ∃ fn j b node a x p guard, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
       b.nodes[j]? = some node ∧ R.stateAt fn j = some a ∧ node.evs = [.atomicBegin x p guard] ∧
-      ∀ kw sa, sa ∈ resolveAccesses kw (ctxAt R.tc (R.pr fn) b j) a p →
+      ∀ handle ∈ guard.named x p, ∀ kw sa, sa ∈ resolveAccesses kw (ctxAt R.tc (R.pr fn) b j) a handle.2 →
       ∀ acc dests, accessMatches R.tc (R.val m f) m.store m.store f.act dests acc sa = true →
       accessHeld (ctxAt R.tc (R.pr fn) b j) (R.val m f) m.store m.store (R.rootTy st.frames m.store)
         f.act [] acc sa = true →
       ∀ y v, acc.place = Place.binding f.act y → m.store.get? acc.place = some v →
         v.targets = none ∨ Kernel.refValid m.trace (.binding f.act y) = true := by
-  obtain ⟨fn, j, b, node, a, _, x, p, guard, _, point, body, atNode, state, only, agree, _⟩ :=
+  obtain ⟨fn, j, b, node, a, _, x, target, guard, _, point, body, atNode, state, only, agree, _⟩ :=
     GuardReads.waiting_frame reach live hs hp hm hf
-  refine ⟨fn, j, b, node, a, x, p, guard, point, body, atNode, state, only, ?_⟩
+  refine ⟨fn, j, b, node, a, x, target, guard, point, body, atNode, state, only, ?_⟩
+  rintro ⟨binder, p⟩ handle
   intro kw sa resolving acc dests matched held y v at_ get
   cases targets : v.targets with
   | none => exact .inl rfl
   | some ts =>
     right
     have input := Realized.ins_of_stateAt body state
-    have clean : (accessRejection (ctxAt R.tc (R.pr fn) b j) a p).toList ++
-        guard.filterMap (accessRejection (ctxAt R.tc (R.pr fn) b j) (a.bindRef x [.path ⟨.state x, []⟩])) = [] :=
+    have clean : (guard.named x target).filterMap (fun z => accessRejection (ctxAt R.tc (R.pr fn) b j) a z.2) ++
+        guard.guard.filterMap (accessRejection (ctxAt R.tc (R.pr fn) b j) (a.bindStates (guard.named x target))) = [] :=
       event_not_rejected reach.1.1
         (show nodeAt? R.tc R.prog R.pr fn j = some (ctxAt R.tc (R.pr fn) b j, a, node) by
-          simp [nodeAt?, body, input, atNode, ctxAt]) [] (.atomicBegin x p guard) [] only
-    have ok : accessRejection (ctxAt R.tc (R.pr fn) b j) a p = none := by
-      simpa using (List.append_eq_nil_iff.mp clean).1
+          simp [nodeAt?, body, input, atNode, ctxAt]) [] (.atomicBegin x target guard) [] only
+    have ok : accessRejection (ctxAt R.tc (R.pr fn) b j) a p = none :=
+      List.filterMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp clean).1 (binder, p) handle
     have checked := RowOwners.evs_check _ named body atNode input (pre := []) (post := []) only
     simp only [Bool.and_eq_true, List.all_eq_true] at checked
     obtain ⟨⟨⟨roots, captured⟩, _⟩, _⟩ := checked
-    have member : p ∈ (Ev.atomicBegin x p guard).places ++ (Ev.atomicBegin x p guard).guardPlaces :=
-      List.mem_append_left _ List.mem_cons_self
+    have member : p ∈ (Ev.atomicBegin x target guard).places ++ (Ev.atomicBegin x target guard).guardPlaces :=
+      List.mem_append_left _ (List.mem_map.mpr ⟨(binder, p), handle, rfl⟩)
     have rooted : (∃ z, p.root = .binding z) ∨ ∃ z, p.root = .constant z := by
       have root := roots p member
       split at root
@@ -60,7 +61,7 @@ theorem waiting_resolution {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqR
     have keyed : ∀ i, .key i ∈ p.steps → ∀ z, b.keyVar? i = some z → KeyTyped (ctxAt R.tc (R.pr fn) b j) z := by
       intro i hi z var
       have keys := keysTyped_at reach.1.2.2.2.1 body (List.mem_of_getElem? atNode)
-        (show Ev.atomicBegin x p guard ∈ node.evs by rw [only]; exact List.mem_singleton_self _) member
+        (show Ev.atomicBegin x target guard ∈ node.evs by rw [only]; exact List.mem_singleton_self _) member
       unfold keysTyped at keys
       have key := List.all_eq_true.mp keys _ hi
       simp only [var, Option.bind_some] at key

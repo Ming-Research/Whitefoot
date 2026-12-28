@@ -42,13 +42,12 @@ structure RowRead (d : RowSite P T) (κ : Kind T) (taken : Bool) : Prop where
 /-- `EventReadsTyped` at one read of the guard of the statement a node begins. -/
 structure GuardRead (d : RowSite P T) (κ : Kind T) : Prop where
   entered : d.Entered
-  read : ∃ (x : String) (p : RPlace T) (guard : List (RPlace T)) (t : T) (o : ObjId) (sa : SAccess T) (q : Place)
+  read : ∃ (x : String) (p : RPlace T) (guard : AtomicHead T) (holding : List ObjId) (sa : SAccess T) (q : Place)
     (h : Held),
-    d.node.evs = [.atomicBegin x p guard] ∧ d.entry.root? (.binding d.f.act x) = some (.ref ⟨.state o, []⟩ []) ∧
-    d.b.decl? x = some (t, .ref) ∧ d.types d.entry (.state o) = some t ∧
-    holdsFitExcept d.tc d.entry t ⟨.state o, []⟩ [] = true ∧ RefsKinded d.tc d.b d.runs d.entry d.f.act ∧
+    d.node.evs = [.atomicBegin x p guard] ∧ (∀ y ∈ (Ev.atomicBegin x p guard).begun, d.NamesState holding y) ∧
+    RefsKinded d.tc d.b d.runs d.entry d.f.act ∧
     sa ∈ guardReads (keyWidths d.val) d.context d.input d.node ∧ Makes d d.entry [] { kind := .read, place := q } sa ∧
-    ({ kind := .read, place := q } : Access).defined d.entry [o] = true ∧ d.entry.get? q = some h ∧
+    ({ kind := .read, place := q } : Access).defined d.entry holding = true ∧ d.entry.get? q = some h ∧
     accessKind d.context d.runs sa = some κ ∧ κ.admits d.tc h
 
 /-! ## The tests -/
@@ -462,7 +461,7 @@ def guardReadAt (R : Realized C P T) (at_ : Nat × Nat) (s : StrandId) (n : Nat)
     st.pending.isEmpty &&
     match st.mode, st.frames with
     | .atomic o h seen _, f :: _ =>
-      h.words[seen.length]?.isNone && !(m.strands.any fun x => x.id != st.id && x.holding.contains o) &&
+      h.words[seen.length]?.isNone && !((h.held o).any fun i => m.strands.any fun x => x.id != st.id && x.holding.contains i) &&
       (match nodeAt? R.tc R.prog R.pr at_.1 at_.2 with
       | none => false
       | some (c, a, node) =>
@@ -473,7 +472,7 @@ def guardReadAt (R : Realized C P T) (at_ : Nat × Nat) (s : StrandId) (n : Nat)
           let x : Access := { kind := .read, place := q }
           accessMatches R.tc (R.val m f) m.store m.store f.act [q] x sa &&
           accessHeld c (R.val m f) m.store m.store (stackRootTy R.prog R.nodeOf st.frames m.store) f.act [] x sa &&
-          x.defined m.store [o] && decide (accessKind c (fun _ => none) sa = some κ) &&
+          x.defined m.store (h.held o) && decide (accessKind c (fun _ => none) sa = some κ) &&
           (match m.store.get? q with
             | some v => admitsB R.tc κ v
             | none => false)
@@ -508,7 +507,7 @@ theorem guard_read {R : Realized C P T} {m : Machine P} {at_ : Nat × Nat} {s : 
   simp only [Bool.and_eq_true] at ok
   obtain ⟨⟨words, others⟩, ok⟩ := ok
   have words : h.words[seen.length]? = none := Option.isNone_iff_eq_none.mp words
-  have others : m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false := by
+  have others : (h.held o).any (fun i => m.strands.any fun x => x.id != st.id && x.holding.contains i) = false := by
     simpa only [Bool.not_eq_true'] using others
   cases found : nodeAt? R.tc R.prog R.pr at_.1 at_.2 with
   | none => rw [found] at ok; cases ok
@@ -519,8 +518,8 @@ theorem guard_read {R : Realized C P T} {m : Machine P} {at_ : Nat × Nat} {s : 
   simp only [Bool.and_eq_true] at ok
   obtain ⟨⟨point, plain⟩, ok⟩ := ok
   have point : R.nodeOf f.point = some at_ := of_decide_eq_true point
-  obtain ⟨fn, j, b, node', a, G, x, p, guard, t, _, point', body, atNode, state, only, agree, shared, saved, decl,
-    stateTy, fit⟩ := GuardReads.waiting_at reached live Realized.run_calm look none_ mode words others frames
+  obtain ⟨fn, j, b, node', a, G, x, p, guard, _, point', body, atNode, state, only, agree, shared, bound⟩ :=
+    GuardReads.waiting_at reached live Realized.run_calm look none_ mode words others frames
   change R.nodeOf f.point = some (fn, j) at point'
   change R.prog[fn]? = some b at body
   change R.stateAt fn j = some a at state
@@ -553,7 +552,7 @@ theorem guard_read {R : Realized C P T} {m : Machine P} {at_ : Nat × Nat} {s : 
       constants := reached.2.2.1.constantsHeld reached.2.2.2.1
       agrees := agree
       shared := ⟨G, shared⟩ },
-    x, p, guard, t, o, sa, q, v, only, saved, decl, stateTy, fit, plainRefs_kinded plain, List.mem_of_getElem? index,
+    x, p, guard, h.held o, sa, q, v, only, bound, plainRefs_kinded plain, List.mem_of_getElem? index,
     ⟨rfl, matched, held⟩, defined, got, of_decide_eq_true kind, admitsB_sound ok⟩
 
 end
