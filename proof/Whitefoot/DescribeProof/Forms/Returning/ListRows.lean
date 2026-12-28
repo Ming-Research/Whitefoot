@@ -67,8 +67,9 @@ theorem Here.listed_step (h : Here R src m prior s f strand fn s0 st0 inputs)
     (statement : RootTypes.rowStmt fn f.point.pos s0 = pi.stmt)
     (phase : f.point.phase = 17)
     {es : List Tree} (exprs : s0.stmt.kids.filter (·.prod == "expr") = es)
-    (nodes : ∀ (i : Nat) e, es[i]? = some e → ∃ x, (listNames (R.params src) (R.stateParams src) (R.source src) fn f.point.pos)[i]? = some x ∧
-      SlotValue st0 inputs x ∧ st0.tyOf (st0.canon x) = (R.stateParams src).exprTy fn f.point.pos e)
+    (occupied : ∀ (i : Nat) e, es[i]? = some e → ∀ w,
+      (R.reading src m prior s f).store.get? (listSlot f.readAct i) = some (.owned w) →
+      ∀ t, (R.stateParams src).exprTy fn f.point.pos e = some t → typedHeld (R.setting src) (.owned w) t = true)
     (owned : StoredResults R src m f strand fn f.point.pos)
     (jumps : PlainJump R src m f strand) : ReturningStep R src m prior s f strand fn st0 inputs := by
   obtain ⟨original, count⟩ := h.packing_return premises.accepts premises.reads premises.laws phase
@@ -86,7 +87,7 @@ theorem Here.listed_step (h : Here R src m prior s f strand fn s0 st0 inputs)
   · rw [same]
     simp [listNames, h.stands, exprs, listedValues]
   · intro ws len count got ty decl
-    exact h.list_packed premises.accepts premises.reads phase original exprs many nodes
+    exact h.list_packed premises.accepts premises.reads original exprs many occupied
       (len.trans same) count got decl
 
 end Kernel.FormsProof

@@ -58,15 +58,15 @@ theorem Here.list_content (h : Here R src m prior s f strand fn s0 st0 inputs)
   refine List.mem_map.2 ⟨(x, i), List.mem_zipIdx_iff_getElem?.2 ?_, rfl⟩
   simpa only [listNames, h.stands, Option.map_some, Option.getD_some] using name
 
-/-- Pair the earlier slots with the source expressions. The input about
-each name concerns its node and its type, independent of the concrete
-store that supplies the list to the row. -/
+/-- Pack the actual owned results using their types at the occupied slots.
+The separate content comparison uses the valuation at the returning row. -/
 theorem Here.list_packed (h : Here R src m prior s f strand fn s0 st0 inputs)
     (accepts : R.Accepts src) (reads : R.Reads src)
-    (phase : f.point.phase = 17) (kind : s0.stmt.prod = "return_stmt") {es : List Tree}
+    (kind : s0.stmt.prod = "return_stmt") {es : List Tree}
     (exprs : s0.stmt.kids.filter (·.prod == "expr") = es) (many : es.length ≠ 1)
-    (nodes : ∀ (i : Nat) e, es[i]? = some e → ∃ x, (listNames (R.params src) (R.stateParams src) (R.source src) fn f.point.pos)[i]? = some x ∧
-      SlotValue st0 inputs x ∧ st0.tyOf (st0.canon x) = (R.stateParams src).exprTy fn f.point.pos e)
+    (occupied : ∀ (i : Nat) e, es[i]? = some e → ∀ w,
+      (R.reading src m prior s f).store.get? (listSlot f.readAct i) = some (.owned w) →
+      ∀ t, (R.stateParams src).exprTy fn f.point.pos e = some t → typedHeld (R.setting src) (.owned w) t = true)
     {ws : List Owned} (len : ws.length = es.length) (results : ws.length = fn.results.length)
     (got : ∀ (i : Nat) w, ws[i]? = some w →
       (R.reading src m prior s f).store.get? (listSlot f.readAct i) = some (.owned w))
@@ -82,10 +82,7 @@ theorem Here.list_packed (h : Here R src m prior s f strand fn s0 st0 inputs)
     obtain ⟨here, there⟩ := List.getElem?_zip_eq_some.1 at_
     rw [List.getElem?_map] at there
     obtain ⟨w, get, rfl⟩ := Option.map_eq_some_iff.1 there
-    obtain ⟨x, name, node, type⟩ := nodes i e here
-    obtain ⟨v, hold, covers⟩ := h.admits
-    obtain ⟨_, _, _, typed⟩ := node v hold
-    exact typed _ t (h.list_content phase kind name (got i w get) v hold covers) (type.trans ty)
+    exact occupied i e here w (got i w get) t ty
   obtain ⟨ts, field, each⟩ := field_values (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
     d.resultTy es fn.results ws len results fields fits
   have packed := reads.types.lists fn h.mem (by omega) d ts ws found field each
