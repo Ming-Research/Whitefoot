@@ -79,7 +79,7 @@ theorem return_selection {env : Env} {entry : EntryStart} {act : ActId}
     exact content
   have here := selects s act _ _ _ ⟨_, traced, .inl rfl⟩ st before before [] transfer at_.state
     (List.append_nil _).symm a1 args at_.taken v hv cov
-  obtain ⟨⟨z, one, atTarget⟩, _⟩ := here.2 root ver _ h t ty mem place valid old typed ref known target
+  obtain ⟨⟨z, one, atTarget⟩, _⟩ := here.2.1 root ver _ h t ty mem place valid old typed ref known target
   have on := (ways s act _ _ _ _ _ _ _ traced ended before info after st at_.into at_.state at_.taken
     params result returned v hv cov root ver h mem place held valid still old).1
   have picked := List.mem_filter.mp (one.symm ▸ List.mem_singleton_self z :
