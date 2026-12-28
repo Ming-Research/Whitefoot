@@ -6,8 +6,8 @@ namespace Kernel.CallProof
 
 private theorem filtered_index {α β : Type} (f : α → Option β) (xs : List α)
     {n : Nat} {b : β} (hit : (xs.filterMap f)[n]? = some b) :
-    ∃ (i : Nat) e, xs[i]? = some e ∧ f e = some b ∧
-      ∀ (l : Nat) d r, l < i → xs[l]? = some d → f d = some r →
+    ∃ (i : Nat) (e : α), xs[i]? = some e ∧ f e = some b ∧
+      ∀ (l : Nat) (d : α) (r : β), l < i → xs[l]? = some d → f d = some r →
         ∃ m : Nat, m < n ∧ (xs.filterMap f)[m]? = some r := by
   induction xs generalizing n with
   | nil => simp at hit
@@ -16,25 +16,28 @@ private theorem filtered_index {α β : Type} (f : α → Option β) (xs : List 
     | none =>
       simp only [List.filterMap_cons, eq] at hit ⊢
       obtain ⟨i, e, here, val, prior⟩ := ih hit
-      refine ⟨i + 1, e, here, val, ?_⟩
+      refine ⟨i + 1, e, by rw [List.getElem?_cons_succ, here], val, ?_⟩
       rintro (_ | l) d r lt get some_
-      · have eqd : a = d := Option.some.inj get
+      · rw [List.getElem?_cons_zero, Option.some.injEq] at get
         subst d
         cases eq.symm.trans some_
-      · exact prior l d r (Nat.lt_of_succ_lt_succ lt) get some_
+      · rw [List.getElem?_cons_succ] at get
+        exact prior l d r (Nat.lt_of_succ_lt_succ lt) get some_
     | some v =>
       simp only [List.filterMap_cons, eq] at hit ⊢
       cases n with
       | zero => exact ⟨0, a, rfl, eq.trans hit, fun _ _ _ lt => by omega⟩
       | succ n =>
+        rw [List.getElem?_cons_succ] at hit
         obtain ⟨i, e, here, val, prior⟩ := ih (n := n) hit
-        refine ⟨i + 1, e, here, val, ?_⟩
+        refine ⟨i + 1, e, by rw [List.getElem?_cons_succ, here], val, ?_⟩
         rintro (_ | l) d r lt get some_
-        · have eqd : a = d := Option.some.inj get
+        · rw [List.getElem?_cons_zero, Option.some.injEq] at get
           subst d
           exact ⟨0, Nat.zero_lt_succ _, eq.symm.trans some_⟩
-        · obtain ⟨m, less, old⟩ := prior l d r (Nat.lt_of_succ_lt_succ lt) get some_
-          exact ⟨m + 1, Nat.succ_lt_succ less, old⟩
+        · rw [List.getElem?_cons_succ] at get
+          obtain ⟨m, less, old⟩ := prior l d r (Nat.lt_of_succ_lt_succ lt) get some_
+          exact ⟨m + 1, Nat.succ_lt_succ less, by rw [List.getElem?_cons_succ, old]⟩
 
 variable {T K Q : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
   {prog : Prog T K} {c : Started SiteCode} {env : Env} {r : Realization T SourcePt}
