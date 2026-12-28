@@ -18,7 +18,7 @@ which is then compared as the state observes it.
 
 namespace CountedLoops
 
-open Kernel Fixture DeclaredPlaces StatementInstances SelectedReferences LoopStretches
+open Kernel Fixture DeclaredPlaces StatementInstances SelectedReferences LoopStretches ArrivalMoments
 
 /-- Whether a next input of a loop has the counter one above the header's, and the
 header's still known to be below the upper endpoint. -/
@@ -135,22 +135,22 @@ def filled : String := program ("struct Pair {\n  left: u64;\n  right: u64;\n}\n
 #guard allCount DeclaredPlaces.params filled
 #eval expectRun "filled" (keptAt [1] 2) (visitsAlong DeclaredPlaces.params filled "fill")
 
-def swapped : String := program ("nocopy struct Token {\n  number: u64;\n  mark: u64;\n}\n\n" ++
+def renewedInside : String := program ("nocopy struct Token {\n  number: u64;\n  mark: u64;\n}\n\n" ++
   "nocopy struct Purse {\n  count: u64;\n  token: Token;\n}\n\n" ++
   "fn make_purse(first: u64) -> made: Purse pure {\n" ++
   "  let made_token = Token(number: first, mark: 4_u64);\n" ++
   "  return Purse(count: 8_u64, token: move made_token);\n}\n\n" ++
   "fn renew(old: Token) -> made: Token pure {\n" ++
   "  let next = Token(number: 5_u64, mark: 6_u64);\n  return move next;\n}\n\n" ++
-  "fn swap(purse: &Purse) -> made: u64 reads(purse.count), writes(purse.token) {\n" ++
+  "fn refresh(purse: &Purse) -> made: u64 reads(purse.count), writes(purse.token) {\n" ++
   "  let m = 5_u64;\n  for (i in 0_u64..2_u64) {\n" ++
   "    set purse^.token = renew(old: move purse^.token);\n  }\n  let g = m;\n" ++
   "  return purse^.count;\n}\n\n")
-  ["  let s = make_purse(first: 6_u64);", "  let a = swap(purse: &s);", "  let e = a;",
+  ["  let s = make_purse(first: 6_u64);", "  let a = refresh(purse: &s);", "  let e = a;",
    "  let n = s.token.number;"]
 
-#guard allCount DeclaredPlaces.params swapped
-#eval expectRun "swapped" (keptAt [1] 2) (visitsAlong DeclaredPlaces.params swapped "swap")
+#guard allCount DeclaredPlaces.params renewedInside
+#eval expectRun "renewedInside" (keptAt [1] 2) (visitsAlong DeclaredPlaces.params renewedInside "refresh")
 
 /-! ## A body that writes the counter -/
 

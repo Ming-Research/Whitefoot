@@ -18,7 +18,7 @@ fn renew(old: Token) -> made: Token pure {
   return move next;
 }
 
-fn swap(purse: &Purse) -> made: u64 reads(purse.count), writes(purse.token) {
+fn refresh(purse: &Purse) -> made: u64 reads(purse.count), writes(purse.token) {
   let m = 5_u64;
   for (i in 0_u64..2_u64) {
     set purse^.token = renew(old: move purse^.token);
@@ -29,7 +29,7 @@ fn swap(purse: &Purse) -> made: u64 reads(purse.count), writes(purse.token) {
 
 fn main() -> status: std::process::ExitStatus pure {
   let s = make_purse(first: 6_u64);
-  let a = swap(purse: &s);
+  let a = refresh(purse: &s);
   let e = a;
   let n = s.token.number;
   return std::process::exit_status(code: 0_u8);
