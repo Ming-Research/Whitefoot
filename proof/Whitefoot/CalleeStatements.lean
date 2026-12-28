@@ -41,17 +41,17 @@ theorem bare_prm : c.bare.prm = c.prm := rfl
 theorem bare_src : c.bare.src = c.src := rfl
 
 /-- Both readings use the same reference flow at each statement. -/
-theorem bare_placesAt (t : Tree) : c.bare.placesAt p t = c.placesAt p t := rfl
+theorem bare_placesAt (entry : Bool) (t : Tree) : c.bare.placesAt p t entry = c.placesAt p t entry := rfl
 
 theorem bare_cellOf (q : ResolvedPlace) : c.bare.cellOf q = none := rfl
 
-theorem bare_passes (a : Tree) : c.bare.passes p a = false := by
+theorem bare_passes (entry : Bool) (a : Tree) : c.bare.passes p entry a = false := by
   have none_ : c.bare.holdsCell = fun _ => none := rfl
   unfold MemberCtx.passes
   rw [none_]
-  cases c.bare.referredPlace p a <;> rfl
+  cases c.bare.referredPlace p entry a <;> rfl
 
-theorem bare_referredPlaces (a : Tree) : c.bare.referredPlaces p a = c.referredPlaces p a := rfl
+theorem bare_referredPlaces (entry : Bool) (a : Tree) : c.bare.referredPlaces p entry a = c.referredPlaces p entry a := rfl
 
 /-- The shape of a place as a view names it is the place's, but for its type. -/
 theorem name_shape (s : CellShape) (q : ResolvedPlace) : s.meets (c.name p q).shape = s.meets q.shape := rfl
@@ -66,9 +66,9 @@ theorem access_shape {u : Use} {q : ResolvedPlace} {w : SitePlace} (h : (c.bare.
   exact name_shape c.bare p s q
 
 /-- A call's arguments that pass no cell on are all evaluated. -/
-theorem evaluatedKids_all {kids : List Tree}
-    (none_ : ∀ fs, Tree.node "fieldinit_list" fs ∈ kids → ∀ z x y a, Tree.node z [x, y, a] ∈ fs → c.passes p a = false) :
-    c.evaluatedKids p kids = kids := by
+theorem evaluatedKids_all (entry : Bool) {kids : List Tree}
+    (none_ : ∀ fs, Tree.node "fieldinit_list" fs ∈ kids → ∀ z x y a, Tree.node z [x, y, a] ∈ fs → c.passes p entry a = false) :
+    c.evaluatedKids p entry kids = kids := by
   unfold MemberCtx.evaluatedKids
   refine (List.map_congr_left (g := id) fun k hk => ?_).trans (List.map_id _)
   split
@@ -92,8 +92,8 @@ def Under (kids : List Tree) (k : Tree) : Prop :=
 
 /-- A tree has, outside the statements it nests, a call that is given the cell. -/
 inductive Passes (c : MemberCtx) (p : SPos) : Tree → Prop
-  | call {kids fs : List Tree} {z : String} {x y a : Tree} : Tree.node "fieldinit_list" fs ∈ kids →
-      Tree.node z [x, y, a] ∈ fs → c.passes p a = true → Passes c p (.node "call" kids)
+  | call {entry : Bool} {kids fs : List Tree} {z : String} {x y a : Tree} : Tree.node "fieldinit_list" fs ∈ kids →
+      Tree.node z [x, y, a] ∈ fs → c.passes p entry a = true → Passes c p (.node "call" kids)
   | within {prod : String} {kids : List Tree} {k : Tree} : Under kids k → isNested prod k = false → Passes c p k →
       Passes c p (.node prod kids)
 
@@ -190,7 +190,7 @@ theorem access_told (u u' : Use) (q : ResolvedPlace) (d d' : Bool) :
   unfold otherUse
   split <;> rfl
 
-theorem placeAccess_told (u : Use) (t : Tree) : Told N r (c.bare.placeAccess p u t) (c.placeAccess p u t) := by
+theorem placeAccess_told (entry : Bool) (u : Use) (t : Tree) : Told N r (c.bare.placeAccess p entry u t) (c.placeAccess p entry u t) := by
   unfold MemberCtx.placeAccess
   rw [bare_placesAt]
   refine Told.flatMap fun target _ => ?_
@@ -251,7 +251,7 @@ theorem throughRead_told (t : Tree) : Told N r (c.bare.throughRead p t) (c.throu
     exact Told.nil
 
 omit one in
-theorem borrowAccess_told (t : Tree) : Told N r (c.bare.borrowAccess p t) (c.borrowAccess p t) := by
+theorem borrowAccess_told (entry : Bool) (t : Tree) : Told N r (c.bare.borrowAccess p entry t) (c.borrowAccess p entry t) := by
   unfold MemberCtx.borrowAccess
   rw [bare_placesAt]
   refine Told.flatMap fun target _ => ?_
@@ -263,8 +263,8 @@ theorem borrowAccess_told (t : Tree) : Told N r (c.bare.borrowAccess p t) (c.bor
     exact Told.nil
 
 omit one in
-theorem passedThrough_told (args : List (String × Tree)) :
-    Told N r (c.bare.passedThrough p args) (c.passedThrough p args) := by
+theorem passedThrough_told (entry : Bool) (args : List (String × Tree)) :
+    Told N r (c.bare.passedThrough p entry args) (c.passedThrough p entry args) := by
   refine Told.flatMap fun x _ => ?_
   dsimp only
   split
@@ -273,9 +273,9 @@ theorem passedThrough_told (args : List (String × Tree)) :
   · exact Told.nil
 
 omit one in
-theorem dependencyReads_told (g : SourceFn) (args : List (String × Tree)) :
-    Told N r (c.bare.dependencyReads p g args) (c.dependencyReads p g args) := by
-  have equal : c.bare.dependencyReads p g args = c.dependencyReads p g args := by
+theorem dependencyReads_told (entry : Bool) (g : SourceFn) (args : List (String × Tree)) :
+    Told N r (c.bare.dependencyReads p entry g args) (c.dependencyReads p entry g args) := by
+  have equal : c.bare.dependencyReads p entry g args = c.dependencyReads p entry g args := by
     unfold MemberCtx.dependencyReads
     simp only [bare_referredPlaces]
   rw [equal]
@@ -283,14 +283,14 @@ theorem dependencyReads_told (g : SourceFn) (args : List (String × Tree)) :
   obtain ⟨_, _, rfl⟩ := List.mem_map.mp ha
   rfl
 
-theorem calleeRow_told (name : String) (args : List (String × Tree)) :
-    Told N r (c.bare.calleeRow p name args) (c.calleeRow p name args) := by
+theorem calleeRow_told (entry : Bool) (name : String) (args : List (String × Tree)) :
+    Told N r (c.bare.calleeRow p entry name args) (c.calleeRow p entry name args) := by
   unfold MemberCtx.calleeRow
   rw [bare_src]
   cases c.src.fnDecl? name with
   | none => exact Told.unresolved
   | some d =>
-    have refers : c.bare.referredPlaces p = c.referredPlaces p := funext (bare_referredPlaces c p)
+    have refers : c.bare.referredPlaces p entry = c.referredPlaces p entry := funext (bare_referredPlaces c p entry)
     rw [refers]
     refine Told.flatMap fun e _ => Told.map fun target => ?_
     cases target with
@@ -302,7 +302,7 @@ theorem calleeRow_told (name : String) (args : List (String × Tree)) :
       by_cases root : r.shape.meets q.shape = true
       · rw [cellOf_param one root]
         dsimp only
-        by_cases pass : (e.writes && (args.lookup e.param).any (c.passes p)) = true
+        by_cases pass : (e.writes && (args.lookup e.param).any (c.passes p entry)) = true
         · rw [ite_eq_left pass]
           intro a ha
           rw [List.mem_singleton.mp ha]
@@ -326,13 +326,13 @@ theorem declares_told (u : AccessKind) : Told N r (c.bare.declares p u) (c.decla
 
 omit one in
 /-- What is told of an atom that is a place and borrows none. -/
-theorem atom_place (c : MemberCtx) (fuel : Nat) {q : String} {ks : List Tree}
+theorem atom_place (c : MemberCtx) (fuel : Nat) (entry : Bool) {q : String} {ks : List Tree}
     (no : ¬∃ u t, q = "borrow_expr" ∧ ks = [u, t]) :
-    c.treeAccesses p (fuel + 1) (.node "atom" [.node q ks]) =
+    c.treeAccesses p (fuel + 1) entry (.node "atom" [.node q ks]) =
       if (Tree.node q ks).prod == "place" then
-        kindsAt (ownKinds .function (.node q ks)) (fun k => c.placeAccess p (footUse k) (.node q ks)) ++
+        kindsAt (ownKinds .function (.node q ks)) (fun k => c.placeAccess p entry (footUse k) (.node q ks)) ++
           (c.throughRead p (.node q ks) ++
-            ks.flatMap fun k => if isNested "atom" k then [] else c.treeAccesses p fuel k)
+            ks.flatMap fun k => if isNested "atom" k then [] else c.treeAccesses p fuel entry k)
       else [unresolvedWrite] := by
   conv =>
     lhs
@@ -349,9 +349,9 @@ theorem atom_place (c : MemberCtx) (fuel : Nat) {q : String} {ks : List Tree}
 
 omit one in
 /-- An atom of a form the grammar does not give is told as a write of no place. -/
-theorem atom_odd (c : MemberCtx) (fuel : Nat) {kids : List Tree} (single : ∀ k, kids ≠ [k])
+theorem atom_odd (c : MemberCtx) (fuel : Nat) (entry : Bool) {kids : List Tree} (single : ∀ k, kids ≠ [k])
     (moved : ∀ x t, kids ≠ [.leaf x, t]) :
-    c.treeAccesses p (fuel + 1) (.node "atom" kids) = [unresolvedWrite] := by
+    c.treeAccesses p (fuel + 1) entry (.node "atom" kids) = [unresolvedWrite] := by
   conv =>
     lhs
     unfold MemberCtx.treeAccesses
@@ -366,42 +366,42 @@ theorem atom_odd (c : MemberCtx) (fuel : Nat) {kids : List Tree} (single : ∀ k
 
 /-- Each access the reading with no cell tells of a tree below the parameter is
 told of the cell, or the tree has a call that is given the cell. -/
-theorem treeAccesses_told : ∀ (fuel : Nat) (t : Tree),
-    Told (Passes c p t) r (c.bare.treeAccesses p fuel t) (c.treeAccesses p fuel t)
-  | 0, t => by
+theorem treeAccesses_told : ∀ (fuel : Nat) (entry : Bool) (t : Tree),
+    Told (Passes c p t) r (c.bare.treeAccesses p fuel entry t) (c.treeAccesses p fuel entry t)
+  | 0, _, t => by
     unfold MemberCtx.treeAccesses
     exact Told.unresolved
-  | _ + 1, .leaf _ => by
+  | _ + 1, _, .leaf _ => by
     unfold MemberCtx.treeAccesses
     exact Told.nil
-  | fuel + 1, .node prod kids => by
-    have visit : ∀ ks : List Tree, (∀ k ∈ ks, Under kids k) → Told (Passes c p (.node prod kids)) r
-        (ks.flatMap fun k => if isNested prod k then [] else c.bare.treeAccesses p fuel k)
-        (ks.flatMap fun k => if isNested prod k then [] else c.treeAccesses p fuel k) := by
-      intro ks under
+  | fuel + 1, entry, .node prod kids => by
+    have visit : ∀ (before : Bool) (ks : List Tree), (∀ k ∈ ks, Under kids k) → Told (Passes c p (.node prod kids)) r
+        (ks.flatMap fun k => if isNested prod k then [] else c.bare.treeAccesses p fuel before k)
+        (ks.flatMap fun k => if isNested prod k then [] else c.treeAccesses p fuel before k) := by
+      intro before ks under
       refine Told.flatMap fun k hk => ?_
       by_cases nested : isNested prod k = true
       · rw [ite_eq_left nested]
         exact Told.nil
       · rw [ite_eq_right nested, ite_eq_right nested]
-        exact (treeAccesses_told fuel k).weaken fun pass =>
+        exact (treeAccesses_told fuel before k).weaken fun pass =>
           .within (under k hk) (Bool.eq_false_iff.mpr nested) pass
-    have evaluated : ∀ t : Tree, (∀ k ∈ t.kids, Under kids k) → Told (Passes c p (.node prod kids)) r
-        (c.bare.throughRead p t ++ t.kids.flatMap fun k => if isNested prod k then [] else c.bare.treeAccesses p fuel k)
-        (c.throughRead p t ++ t.kids.flatMap fun k => if isNested prod k then [] else c.treeAccesses p fuel k) :=
-      fun t under => (throughRead_told p t).append (visit _ under)
+    have evaluated : ∀ (before : Bool) (t : Tree), (∀ k ∈ t.kids, Under kids k) → Told (Passes c p (.node prod kids)) r
+        (c.bare.throughRead p t ++ t.kids.flatMap fun k => if isNested prod k then [] else c.bare.treeAccesses p fuel before k)
+        (c.throughRead p t ++ t.kids.flatMap fun k => if isNested prod k then [] else c.treeAccesses p fuel before k) :=
+      fun before t under => (throughRead_told p t).append (visit before _ under)
     by_cases bound : ∃ q ks, prod = "atom" ∧ kids = [.node q ks] ∧ ¬∃ u t, q = "borrow_expr" ∧ ks = [u, t]
     · obtain ⟨q, ks, rfl, rfl, no⟩ := bound
-      rw [atom_place p c.bare fuel no, atom_place p c fuel no]
+      rw [atom_place p c.bare fuel entry no, atom_place p c fuel entry no]
       by_cases place : ((Tree.node q ks).prod == "place") = true
       · rw [ite_eq_left place, ite_eq_left place]
-        exact (Told.kindsAt fun u => placeAccess_told one p _ _).append
-          (evaluated (.node q ks) fun k hk => .inr ⟨_, List.mem_singleton.mpr rfl, .inl hk⟩)
+        exact (Told.kindsAt fun u => placeAccess_told one p _ _ _).append
+          (evaluated entry (.node q ks) fun k hk => .inr ⟨_, List.mem_singleton.mpr rfl, .inl hk⟩)
       · rw [ite_eq_right place, ite_eq_right place]
         exact Told.unresolved
     by_cases odd : prod = "atom" ∧ (∀ k, kids ≠ [k]) ∧ ∀ x t, kids ≠ [.leaf x, t]
     · obtain ⟨rfl, single, moved⟩ := odd
-      rw [atom_odd p c.bare fuel single moved, atom_odd p c fuel single moved]
+      rw [atom_odd p c.bare fuel entry single moved, atom_odd p c fuel entry single moved]
       exact Told.unresolved
     unfold MemberCtx.treeAccesses
     simp only [bare_prm, bare_src]
@@ -418,16 +418,16 @@ theorem treeAccesses_told : ∀ (fuel : Nat) (t : Tree),
         | node q ks =>
           by_cases borrow : ∃ u t, q = "borrow_expr" ∧ ks = [u, t]
           · obtain ⟨u, t, rfl, rfl⟩ := borrow
-            refine Told.append (Told.append (Told.kindsAt fun u => Told.kind u) (borrowAccess_told p t)) ?_
-            exact evaluated t fun k hk => .inr ⟨_, List.mem_singleton.mpr rfl, .inr ⟨t, by simp [Tree.kids], hk⟩⟩
+            refine Told.append (Told.append (Told.kindsAt fun u => Told.kind u) (borrowAccess_told p entry t)) ?_
+            exact evaluated _ t fun k hk => .inr ⟨_, List.mem_singleton.mpr rfl, .inr ⟨t, by simp [Tree.kids], hk⟩⟩
           · exact absurd ⟨q, ks, eq_of_beq atom, rfl, borrow⟩ bound
       · cases k with
         | leaf x =>
           refine Told.append (Told.kindsAt fun u => ?_)
-            (evaluated k₂ fun k hk => .inr ⟨k₂, by simp, .inl hk⟩)
+            (evaluated entry k₂ fun k hk => .inr ⟨k₂, by simp, .inl hk⟩)
           by_cases single : (k₂.kids.length == 1) = true
           · rw [ite_eq_left single, ite_eq_left single]
-            exact placeAccess_told one p _ _
+            exact placeAccess_told one p _ _ _
           · rw [ite_eq_right single, ite_eq_right single]
             exact Told.kind u
         | node q ks => exact absurd ⟨eq_of_beq atom, fun _ h => by simp at h, fun _ _ h => by simp at h⟩ odd
@@ -436,17 +436,17 @@ theorem treeAccesses_told : ∀ (fuel : Nat) (t : Tree),
     by_cases call : (prod == "call") = true
     · rw [ite_eq_left call, ite_eq_left call]
       by_cases pass : ∃ fs z x y a, Tree.node "fieldinit_list" fs ∈ kids ∧ Tree.node z [x, y, a] ∈ fs ∧
-          c.passes p a = true
+          c.passes p entry a = true
       · obtain ⟨fs, z, x, y, a, among, arg, pass⟩ := pass
         obtain rfl := eq_of_beq call
         exact Told.of (.call among arg pass)
-      have all : c.evaluatedKids p kids = kids := by
-        refine evaluatedKids_all c p fun fs among z x y a arg => ?_
-        cases on : c.passes p a with
+      have all : c.evaluatedKids p entry kids = kids := by
+        refine evaluatedKids_all c p entry fun fs among z x y a arg => ?_
+        cases on : c.passes p entry a with
         | false => rfl
         | true => exact absurd ⟨fs, z, x, y, a, among, arg, on⟩ pass
-      have all' : c.bare.evaluatedKids p kids = kids :=
-        evaluatedKids_all c.bare p fun _ _ _ _ _ a _ => bare_passes c p a
+      have all' : c.bare.evaluatedKids p entry kids = kids :=
+        evaluatedKids_all c.bare p entry fun _ _ _ _ _ a _ => bare_passes c p entry a
       refine Told.append (Told.append ?_ ?_) ?_
       · cases calleeClass? (resolveCall c.prm c.src (.node prod kids)) with
         | none => exact Told.unresolved
@@ -456,39 +456,48 @@ theorem treeAccesses_told : ∀ (fuel : Nat) (t : Tree),
           dsimp only
           cases c.src.fn? name with
           | none => exact Told.unresolved
-          | some g => exact ((calleeRow_told one p name _).append (dependencyReads_told p g _)).append (passedThrough_told p _)
+          | some g => exact ((calleeRow_told one p entry name _).append (dependencyReads_told p entry g _)).append (passedThrough_told p entry _)
         | _ => exact Told.nil
       · cases resolveCall c.prm c.src (.node prod kids) with
         | function name =>
           dsimp only
           rw [all, all']
-          exact visit kids fun k hk => .inl hk
-        | _ => exact visit kids fun k hk => .inl hk
+          exact visit entry kids fun k hk => .inl hk
+        | _ => exact visit entry kids fun k hk => .inl hk
     rw [ite_eq_right call, ite_eq_right call]
     by_cases set_ : (prod == "set_stmt") = true
     · rw [ite_eq_left set_, ite_eq_left set_]
       rcases kids with _ | ⟨k, _ | ⟨t, rest⟩⟩
       · exact Told.unresolved
       · exact Told.unresolved
-      · refine Told.append (Told.append (Told.kindsAt fun u => placeAccess_told one p _ _) ?_) ?_
-        · exact evaluated t fun k hk => .inr ⟨t, by simp, .inl hk⟩
-        · exact visit rest fun k hk => .inl (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hk))
+      · refine Told.append (Told.append (Told.kindsAt fun u => placeAccess_told one p _ _ _) ?_) ?_
+        · exact evaluated _ t fun k hk => .inr ⟨t, by simp, .inl hk⟩
+        · exact visit entry rest fun k hk => .inl (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hk))
     rw [ite_eq_right set_, ite_eq_right set_]
     by_cases rhs : (prod == "ordinary_let_rhs") = true
     · rw [ite_eq_left rhs, ite_eq_left rhs]
-      exact Told.append (Told.kindsAt fun u => declares_told p u) (visit kids fun k hk => .inl hk)
+      exact Told.append (Told.kindsAt fun u => declares_told p u) (visit entry kids fun k hk => .inl hk)
     rw [ite_eq_right rhs, ite_eq_right rhs]
     by_cases value : (prod == "value_if") = true
     · rw [ite_eq_left value, ite_eq_left value]
-      exact Told.append (declares_told p _) (visit kids fun k hk => .inl hk)
+      exact Told.append (declares_told p _) (visit entry kids fun k hk => .inl hk)
     rw [ite_eq_right value, ite_eq_right value]
     by_cases block : (prod == "if_stmt" || prod == "for_stmt") = true
     · rw [ite_eq_left block, ite_eq_left block]
-      exact visit kids fun k hk => .inl hk
+      exact visit entry kids fun k hk => .inl hk
     rw [ite_eq_right block, ite_eq_right block]
+    by_cases ret : (prod == "return_stmt") = true
+    · rw [ite_eq_left ret, ite_eq_left ret]
+      let cut := kids.findIdx (callsOut c.prm c.src) + 1
+      have children := Told.append (visit entry (kids.take cut) fun k hk => .inl (List.mem_of_mem_take hk))
+        (visit false (kids.drop cut) fun k hk => .inl (List.mem_of_mem_drop hk))
+      cases formOf (.node prod kids) with
+      | none => exact children
+      | some _ => exact Told.append (Told.kindsAt fun u => Told.kind u) children
+    rw [ite_eq_right ret, ite_eq_right ret]
     cases formOf (.node prod kids) with
-    | none => exact visit kids fun k hk => .inl hk
-    | some _ => exact Told.append (Told.kindsAt fun u => Told.kind u) (visit kids fun k hk => .inl hk)
+    | none => exact visit entry kids fun k hk => .inl hk
+    | some _ => exact Told.append (Told.kindsAt fun u => Told.kind u) (visit entry kids fun k hk => .inl hk)
 
 omit one in
 theorem tell_all_kept {a : FootAccess SitePlace} : ∀ (ys : List Accumulation) (l : List (FootAccess SitePlace)),
@@ -508,7 +517,7 @@ theorem bare_told {s : Tree} (stmt : c.stmt? p = some s) :
   intro a told
   have told : a ∈ c.bare.plainAccesses p s ++ [] := told
   rw [List.append_nil] at told
-  have each := treeAccesses_told one p _ s a told
+  have each := treeAccesses_told one p _ true s a told
   exact ⟨fun none_ => (each.1 none_).imp id fun ⟨b, hb, e⟩ =>
       (tell_all_kept (c.accumulates p s) _ hb).elim fun b' ⟨hb', _, place⟩ =>
         ⟨b', List.mem_append_left _ hb', place.trans e⟩,

@@ -264,9 +264,7 @@ theorem ordinary (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witne
     change (m.afterRow s t evs).ended = none
     rw [Machine.afterRow, noteClaims_ended, emit_ended]
     exact h.ready.1
-  exact plainPoints_running (c := R.started src entryStart received) (sourceJudged premises.accepts)
-    premises.contexts.sites (sitesFollow_of_formed premises.contexts.sites) premises.rows.texts premises.rows.once
-    (codeRealizes premises.accepts premises.ownership free) (s := s) (st := st) (f := { f with point := q })
+  exact Others.running_plain premises free (m := m1) (s := s) (st := st) (f := { f with point := q })
     ⟨Reaches.tail (s := StepSource.strand s) reach step, live, found, pending, mode, rest, frames⟩
 
 theorem reach_plain (h : Here R src m prior s f strand fn s0 st0 inputs) : strand.reach.redirect = [] := by

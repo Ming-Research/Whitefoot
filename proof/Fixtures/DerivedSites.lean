@@ -6,7 +6,7 @@ Each program is read from its lines, and the sites the judgments of [PAR-1] and
 [PAR-2] derive for it (`sitesOf`) are compared with the ones listed. Most come
 in pairs that differ in one line, on which the permission rests; a binding that
 several members write is accumulated by one row or one mark [PAR-4]. A line marked
-#2166, #2167, #2190 or #2209 shows a limit of the model.
+#2166, #2190 or #2209 shows a limit of the model.
 [PAR-1] permits the site, and the model does not derive it yet. -/
 
 namespace DerivedSites
@@ -64,16 +64,16 @@ private def baseType (src : Source) (suffix : Tree) : Option MT :=
       s.stmt.own.findSome? fun t => do
         guard (t.prod == "place")
         let i ← t.kids.findIdx? (·.same suffix)
-        let tys := siteBindings operations src f
+        let tys := siteBindings src f operations
         let env := (scopeAt f p).filterMap fun (n, b) => (tys.lookup b).map (n, ·)
-        sitePlaceTy src env (.node t.prod (t.kids.take i))
+        placeTyWith siteSubscript? (SiteTypes.read src).memberType env (.node t.prod (t.kids.take i))
 
 def params : RowParams :=
   { operations with
     step := fun src s => do
       let [.leaf _, .leaf x] := s.kids | none
       if x.text == "inner" || x.text == "len" then
-        return (← fieldTy? src (← baseType src s) x.text).1
+        return (← (siteRelSetting src).field (← baseType src s) x.text).1
       fieldIndex src x.text
     measure := fun src s => do
       let [.leaf _, .leaf x] := s.kids | none
@@ -170,8 +170,8 @@ def pourRuns (row : String) (params : List (String × String)) (body : List Stri
 
 /-- `r` leads to `a`, or, where `c` is 0, to `b`: a branch rebinds it. `d` is a
 third array. -/
-def picked (body : List String) : Source :=
-  programOf (["fn pick(c: u64) -> result: unit pure {", array "a" 3, array "b" 3, array "d" 3, "  let r = &a;",
+def picked (body : List String) (helpers : List String := []) : Source :=
+  programOf (helpers ++ ["fn pick(c: u64) -> result: unit pure {", array "a" 3, array "b" 3, array "d" 3, "  let r = &a;",
     "  if c == 0_u64 {", "    set r = &b;", "  }"] ++ body ++ ["  return unit;", "}"])
 
 /-- `r` leads to the part `first` of an array of six, or, where `c` is 0, to the
@@ -228,6 +228,35 @@ def conditional (other : String) : Source :=
 def taking (callee : String) : Source :=
   programOf (["fn one() -> result: u64 pure {", "  return 1_u64;", "}", "fn main() -> result: u64 pure {"] ++
     words ++ [s!"  set x = {callee}();", "  set y = 1_u64;", "  return y;", "}"])
+
+def putFn : List String :=
+  ["fn put(s: &u64, v: u64) -> result: unit writes(s) {", "  set s^ = v;", "  return unit;", "}"]
+
+/-- Each iteration passes the element at `index` to a helper that writes it. -/
+def putAt (index : String) : Source :=
+  programOf (putFn ++ ["fn main() -> result: u64 pure {", array "a" 3] ++ times 3 [s!"    put(s: &a[{index}], v: i);"] ++
+    ["  let x = a[0_u64];", "  return x;", "}"])
+
+/-- A call reads both `k` and `a[k]` before writing `dst`. -/
+def putValue (next : Nat) : Source :=
+  programOf (["alias exit_status = std::process::exit_status;"] ++ putFn ++
+    ["fn main() -> status: std::process::ExitStatus pure {", array "a" 2, "  let k = 1_u64;", "  let dst = 0_u64;",
+      "  set a[1_u64] = 7_u64;", "  put(s: &dst, v: a[k]);", s!"  set a[{next}_u64] = 9_u64;",
+      "  return exit_status(code: 0_u8);", "}"])
+
+def resetFn : List String :=
+  ["fn reset(slot: &u64, v: u64) -> result: u64 writes(slot) contract {", "  ensures slot^ == 0_u64;",
+    "} {", "  set slot^ = 0_u64;", "  return v;", "}"]
+
+/-- The assignment selects its target after `reset` returns [SET-1]. -/
+def resetTarget : Source :=
+  programOf (resetFn ++ ["fn main() -> result: u64 pure {", array "a" 3] ++
+    times 3 ["    let k = i;", "    set a[k] = reset(slot: &k, v: i);"] ++ ["  return a[0_u64];", "}"])
+
+/-- The second result's argument also follows the change to `k` [GRAM-13]. -/
+def resetResult : Source :=
+  programOf (resetFn ++ putFn ++ ["fn pair(i: u64) -> (first: u64, second: unit) pure {", array "a" 2,
+    "  let k = 1_u64;", "  return reset(slot: &k, v: i), put(s: &a[k], v: i);", "}"])
 
 /-- `main` with other functions before it. -/
 def mainWith (others body : List String) : Source :=
@@ -294,6 +323,17 @@ def addOne : String := "    set s = s +wrap 1_u64;"
 /-- The run of the first two statements. -/
 def lets : Listed := ([0], 2, .run)
 
+-- Under REF-1 and PAR-1 the substituted write can reach either array.
+-- Reading element zero before the call conflicts with iteration zero
+-- on just one branch for each of a and b.
+def pickedCall (x : String) : Source :=
+  picked (times 3 [s!"    let v = {x}[0_u64];", "    put(s: &r^[i], v: v);"]) putFn
+
+-- Evaluating the borrow reads k even though the callee only writes s.
+def borrowBeside (target : String) : Source :=
+  programOf (putFn ++ ["fn main() -> result: u64 pure {", array "a" 2, "  let k = 1_u64;",
+    "  put(s: &a[k], v: 7_u64);", s!"  set {target} = 0_u64;", "  return k;", "}"])
+
 /-- Programs whose sites and executions are both checked (see `MemberProbe`). -/
 def afterWrap : Source :=
   mainOf (array "a" 2 :: times 2 ["    if i == 0_u64 {", "      let t = i +wrap 1_u64;",
@@ -311,6 +351,11 @@ def laterRead : Source :=
     "    if i == 2_u64 {", "      let x = a[0_u64];", "    }"])
 
 def expected : List (String × Source × List Listed) := [
+  ("the call never writes d", pickedCall "d", [([0], 3, .run), ([5], 1, .loop)]),
+  ("the call can write a[0] without rebinding", pickedCall "a", [([0], 3, .run)]),
+  ("the call can write b[0] after rebinding", pickedCall "b", [([0], 3, .run)]),
+  ("a borrowed argument beside a different element", borrowBeside "a[0_u64]", [lets, ([2], 2, .run)]),
+  ("a borrowed argument beside a write to its index", borrowBeside "k", [lets]),
   ("each iteration writes its own element", mainOf (array "a" 3 :: times 3 ["    set a[i] = i;"]), [([1], 1, .loop)]),
   ("each iteration writes one element", mainOf (array "a" 3 :: times 3 ["    set a[0_u64] = i;"]), []),
   ("an element beside the binder's", mainOf (array "a" 4 :: times 3 ["    let k = i + 1_u64;", "    set a[k] = i;"]),
@@ -600,10 +645,11 @@ def expected : List (String × Source × List Listed) := [
     six (partOfRun ++ ["  set q^[0_u64] = 1_u64;", "  set r^[1_u64] = 2_u64;"]), []),
   ("a call of a function with no source body (#2166)", taking "host_one", [lets]),
   ("a call of a function with one", taking "one", [lets, ([2], 2, .run)]),
-  ("the binder's element, written by a call",
-    programOf (["fn put(s: &u64, v: u64) -> result: unit writes(s) {", "  set s^ = v;", "  return unit;", "}",
-      "fn main() -> result: u64 pure {", array "a" 3] ++ times 3 ["    put(s: &a[i], v: i);"] ++
-      ["  let x = a[0_u64];", "  return x;", "}"]), [([1], 1, .loop)]),
+  ("the binder's element, written by a call", putAt "i", [([1], 1, .loop)]),
+  ("one element written by every call", putAt "0_u64", []),
+  ("a call beside a write to another element", putValue 0, [([0], 3, .run), ([4], 2, .run)]),
+  ("a call beside a write to the element it reads", putValue 1, [([0], 3, .run)]),
+  ("every assignment writes element zero after the call", resetTarget, []),
   ("a declaration by a conditional", conditional "y", [lets, ([2], 2, .run)]),
   ("the same beside an assignment of what the condition reads", conditional "x", [lets]),
   ("the same without the reference", mainOf (words ++ ["  let z = 1_u64;", "  set y = 1_u64;"]),
@@ -700,6 +746,45 @@ def writesUnplaced (src : Source) (fn : String) (here : SPos) : Bool :=
 -- A call of a function with no source body (#2166).
 #guard writesUnplaced (taking "host_one") "main" [2]
 #guard !writesUnplaced (taking "one") "main" [2]
+
+/-- The single write of the iteration, including the case where it conflicts. -/
+def putOffsets (src : Source) : Option (List SiteOffset) := do
+  let f ← src.fn? "main"
+  let (m, _) ← memberOf params src f [] (.iteration [1])
+  let [a] := m.accesses.filter (·.use == .write) | none
+  let q ← a.place
+  guard (!a.own && q.place == ⟨.binding (binderName "a" [0]), [.index arrayCell (.at 0)]⟩ && q.current.isNone)
+  return q.offsets
+
+#guard putOffsets (putAt "i") == some [.value (binderName "i" [1, 0]) [1, 0, 0]]
+#guard putOffsets (putAt "0_u64") == some [.lit 0]
+
+/-- A scalar binding as seen at a standalone statement. -/
+def statementBinding (fn : String) (p : SPos) (r : String) : SitePlace :=
+  { SitePlace.binding r with fn, here := p, path := [.statement p p] }
+
+def readsArgument (src : Source) : Bool := Id.run do
+  let some f := src.fn? "main" | return false
+  let some (m, _) := memberOf params src f [] (.statement [4] [4]) | return false
+  let k := binderName "k" [1]
+  let element : TargetPlace :=
+    { place := ⟨.binding (binderName "a" [0]), [.index arrayCell (.at 0)]⟩, offsets := [.value k [4]] }
+  return m.accesses.any (fun a => !a.own && a.use == .read && a.place == some (statementBinding "main" [4] k)) &&
+    m.accesses.any (fun a => !a.own && a.use == .read && a.place.any (·.toTargetPlace == element)) &&
+    m.accesses.any (fun a => !a.own && a.use == .write && a.place == some (statementBinding "main" [4] (binderName "dst" [2])))
+
+#guard readsArgument (putValue 0) && readsArgument (putValue 1)
+
+-- A return leaves its member regardless of the accesses. Check both writes
+-- directly, including the one whose offset can no longer use the entry value.
+def afterReset (src : Source) (fn : String) (p k : SPos) : Bool := Id.run do
+  let some f := src.fn? fn | return false
+  let some (m, _) := memberOf params src f [] (.statement p p) | return false
+  let writes := (m.accesses.filter (·.use == .write)).map (·.place)
+  return writes.length == 2 && writes.contains (some (statementBinding fn p (binderName "k" k))) && writes.contains none
+
+#guard afterReset resetTarget "main" [1, 0, 1] [1, 0, 0]
+#guard afterReset resetResult "pair" [2] [1]
 
 -- What is below a parameter that is a run, by the parameter's name or through a
 -- reference formed below it.
