@@ -2098,7 +2098,7 @@ theorem saved_place {t s : State σ} {v : SValuation} {entry S : Store} {root ve
     obtain ⟨V, r, _, hV, hq0, _, hat⟩ := version_at hw hver hty hproj hformal hread hcanon hk0.selected hu0
     subst hq0
     refine ⟨V, r ++ m, hV, ?_, ?_⟩
-    · have h1 := versionPath_plain (src := ⟨root, ref, none⟩) rfl p none (r ++ m)
+    · have h1 := versionPath_plain (src := ⟨root, ref, none, []⟩) rfl p none (r ++ m)
       rw [← List.append_assoc] at h1
       exact h1
     · rw [rel_at?_append, hat]

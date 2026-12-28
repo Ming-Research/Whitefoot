@@ -521,7 +521,7 @@ theorem sourceAt_below (hpar : ParentAt proj p parent) (hin : parentIn memo proj
     Option.some.inj (h1.symm.trans hin)
   rcases h with ⟨_, _, g, h1, h2⟩ | ⟨_, _, h2⟩ | ⟨par, below, held, srcTy, _, _, _, _, h3, h4⟩
   · obtain rfl := same_parent h1
-    refine ⟨_, hin, ⟨q, ?_, covers_refl _⟩, fun r => selected_version (src := ⟨t.root, r, proj⟩) hpar h2⟩
+    refine ⟨_, hin, ⟨q, ?_, covers_refl _⟩, fun r => selected_version (src := ⟨t.root, r, proj, []⟩) hpar h2⟩
     by_cases he : t.path = []
     · rw [he] at h2 ⊢
       rcases hpar with ⟨_, rfl⟩ | ⟨_, _, _, _, _, rfl, _⟩
@@ -611,7 +611,7 @@ theorem targetAt_of {st : State σ} {v : SValuation} {ver : String}
     (hver : st.rootVer t.root = some ver) (hv : st.isVer ver = true) (hty : st.tyOf ver = some baseTy)
     (h : SourceAt (evalAll σ v st) st.tyOf S (st.projectionOf t.root) p baseTy ty t g) :
     targetAt σ st v S t g ty = true := by
-  have hsrc : st.rangeSource t.root "" = ⟨t.root, st.canon "", st.projectionOf t.root⟩ := rfl
+  have hsrc : st.rangeSource t.root "" = ⟨t.root, st.canon "", st.projectionOf t.root, []⟩ := rfl
   have known : ∀ {x b}, (∃ q0, KnownAt σ (evalAll σ v st) S p baseTy x t.path q0 ∧ q0.covers b = true) →
       (if t.path.isEmpty then some p else selectedPlace σ S (contentIndex (evalAll σ v st)) baseTy x t.path).any
         (·.covers b) = true := by
