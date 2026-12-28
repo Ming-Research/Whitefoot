@@ -177,7 +177,7 @@ theorem steps_cons (gives : stepsActs rd name (fuel + 1) j (s :: rest) = some (a
       · next step no wild =>
         obtain ⟨⟨as, tail⟩, more, e⟩ := Option.map_eq_some_iff.1 gives
         cases e
-        exact .inr ⟨step, tail, wild, fun i is => no i (by rw [wild, is]), more, rfl⟩
+        exact .inr ⟨step, tail, wild, no, more, rfl⟩
   · cases gives
 
 variable {Q : Type} {prm : RowParams} {source : Source} {act : ActId} {names : List (String × String)}
@@ -355,7 +355,6 @@ theorem steps_taken (given : OperandPremises env start received m prior s f K fn
               fun _ => .outside "a subscript waits for part L4" := by
             funext k
             unfold afterOffset
-            dsimp only
             rw [cell]
           rw [out_]
           exact .outside (by decide +kernel)
@@ -366,7 +365,6 @@ theorem steps_taken (given : OperandPremises env start received m prior s f K fn
                 fuel { place := q, keys := base.keys } rest k := by
             funext k
             unfold afterOffset
-            dsimp only
             rw [cell]
           rw [slot] at stands1 ⊢
           refine slot_evaluated (V := fun q => withSteps (R.params src) (R.source src) f.readAct rd.names
