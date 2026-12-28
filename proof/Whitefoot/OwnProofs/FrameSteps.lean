@@ -1355,7 +1355,8 @@ def PassesTo (counts : StrandId → Counts) (origin : StrandId) (ctl : Control P
 
 /-- The control passes `args` to an activation it begins. -/
 def Begins (ctl : Control P) (args : List (String × Held)) : Prop :=
-  (∃ e ds p, ctl = .call e args ds p) ∨ (∃ e d p w, ctl = .start e args d p w) ∨ ∃ e rel, ctl = .tail e args rel
+  (∃ e ds p, ctl = .call e args ds p) ∨ (∃ e d p w, ctl = .start e args d p w) ∨
+    ∃ e rel, ctl = .tail e args rel
 
 /-- A control records no binding, or begins an activation and records only the
 bindings of its arguments. -/
@@ -1460,7 +1461,7 @@ private theorem control_records {env : Env} {ctl : Control P} {accs : List Acces
     · rename_i hy
       cases hc
       rw [installed_trace]
-      exact .inl ((closed_silent hy).quiet a)
+      exact .inl (closed_silent hy)
     · cases hc
   case atomicBegin =>
     simp only [applyControl] at hc
