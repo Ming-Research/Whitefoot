@@ -479,8 +479,8 @@ def results (fields : List String) : List (Nat × Nat × Bool) := Id.run do
   let sym := srcCode src (fnInfos tree src d) d
   return sym.table.filterMap fun (q, into) => do
     let .header e acts h := into | none
-    let test := if fields.isEmpty then h else { h with writes :=
-      h.writes.filter (·.1 != "p^") ++ fields.map fun f => ("p^", { path := [.field f] }) }
+    let listed := h.writes.filter (·.1 != "p^") ++ fields.map fun f => ("p^", { path := [.field f] })
+    let test := if fields.isEmpty then h else { h with writes := listed }
     let code := { sym with table := sym.table.map fun (p, i) =>
       (p, if p == q then .header e acts test else i) }
     let states := statesOf code srcDerives

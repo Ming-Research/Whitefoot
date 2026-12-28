@@ -2343,20 +2343,23 @@ def State.hasRootsOf {σ : StateSetting} (st T : State σ) : Bool :=
   T.roots.all fun x => (st.rootVer x.1).isSome
 
 /-- Whether a next-header input's version of a counted loop's binder is the
-update's sum over the value the header gave the binder, and the input still has
+update's sum over the value the header gave the binder, with the operands in
+either order, since a sum the body has already made stands for the update's
+[STATE-3], and the input still has
 the fact that this value is below the upper endpoint's; and whether the header
 lists the binder whole and neither endpoint. The body can write neither the
 binder nor an endpoint, so each iteration adds one to the binder of the one
 before it (`NextBinder`). No rule of the specification asks this check: a loop
 that fails it is one the model does not judge. -/
 def HeaderInfo.countsIn {σ : StateSetting} (h : HeaderInfo) (entering input : State σ) : Bool :=
+  let one := fun x => match input.node? x with
+    | some ⟨_, .val (.lit (.int _ _ z)), _⟩ => z == 1
+    | _ => false
   h.counted.all fun b =>
     (match (input.rootVer b.root).bind input.node? with
-      | some ⟨_, .ver (.value x), _⟩ => match input.node? x with
-        | some ⟨_, .val (.row row [k, one]), _⟩ => row == "+" && k == b.value &&
-          (match input.node? one with
-            | some ⟨_, .val (.lit (.int _ _ z)), _⟩ => z == 1
-            | _ => false)
+      | some ⟨_, .ver (.value sum), _⟩ => match input.node? sum with
+        | some ⟨_, .val (.row row [x, y]), _⟩ =>
+          row == "+" && (x == b.value && one y || y == b.value && one x)
         | _ => false
       | _ => false) &&
     ((((input.names.lookup b.upper).bind input.rootVer).bind input.valueOf).any fun u =>

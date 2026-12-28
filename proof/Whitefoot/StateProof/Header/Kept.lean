@@ -147,7 +147,8 @@ theorem seenAlike_of {st : State σ} {d : FormalReads} {memo : List (String × O
   · by_cases range : ∃ b es ks, c = .range b es ks
     · obtain ⟨b, es, ks, rfl⟩ := range
       obtain ⟨w, is, _⟩ := A.count b es ks rfl
-      exact congrArg Option.isSome is
+      rw [is]
+      rfl
     · exact (A.plain (fun b es ks is => range ⟨b, es, ks, is⟩)
         fun none_ => some_ ((observedEach_of_index index _ _).symm.trans none_)).1
   · obtain ⟨b, es, ks, rfl, _⟩ := range_of_mode A.held mode

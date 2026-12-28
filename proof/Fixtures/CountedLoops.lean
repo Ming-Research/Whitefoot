@@ -41,6 +41,15 @@ def counterRead : String := program ""
 #eval expectRun "counterRead" (fun bs => keptAt [2] 3 bs)
   (visitsAlong DeclaredPlaces.params counterRead)
 
+/-- The update's sum made in the body first, with its operands in the other order. -/
+def counterAhead : String := program ""
+  ["  let k = 1_u64;", "  let m = 5_u64;", "  for (i in 0_u64..3_u64) {", "    let ahead = 1_u64 + i;",
+   "    set k = ahead;", "  }", "  let e = k;", "  let g = m;"]
+
+#guard allCount DeclaredPlaces.params counterAhead
+#eval expectRun "counterAhead" (fun bs => keptAt [2] 3 bs)
+  (visitsAlong DeclaredPlaces.params counterAhead)
+
 /-- A reference to the counter, passed to a function that reads it. -/
 def counterPassed : String := program ("fn peek(value: &u64) -> seen: u64 reads(value) {\n  return value^;\n}\n\n")
   ["  let k = 1_u64;", "  let m = 5_u64;", "  for (i in 0_u64..3_u64) {", "    set k = peek(value: &i);",
