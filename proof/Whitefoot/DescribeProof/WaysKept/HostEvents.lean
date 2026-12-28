@@ -146,17 +146,18 @@ theorem host_quiet {R : Reader} {src : SourceProgram} {env : Env} {start : Entry
     (given : HostGives R src made g strand store fn args writes params v values)
     (ok : HostWrote (now :: prior) s made earlier g strand store events fn args waits dest writes next v values last) :
     FrameSteps.Quiet act made.trace last.trace := by
+  have calls : (Control.host fn args waits dest writes next).Calls := trivial
   unfold HostWrote at ok
   dsimp only at ok
   split at ok
   · obtain ⟨before, later, _, _, within, lt, _⟩ := ok
-    exact (called_quiet h free ex sub trivial row (later := before :: later) within
+    exact (called_quiet h free ex sub calls row (later := before :: later) within
       (Nat.lt_succ_of_lt lt)).1
   · obtain ⟨_, _, run⟩ := ok
     have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
     have reached := (owned_reached h free reach).1
     refine (row_unbound (R := w.realized src env start received) (u := store) reached s
-      (calls_bind_none trivial row.row) act).trans ((immediate_silent ?_ run).quiet act)
+      (calls_bind_none calls row.row) act).trans ((immediate_silent ?_ run).quiet act)
     obtain ⟨_, _, _, targets, _, passed, fit, _⟩ := given
     rw [← passed.2.2.2.2]
     intro x hx
