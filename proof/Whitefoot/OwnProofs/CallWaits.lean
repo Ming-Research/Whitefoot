@@ -464,7 +464,6 @@ private theorem waitsAtCall {fn j k fa : Nat} {b cb : Body Ty} {node : Node Ty}
     (hed : k ∈ node.succ ∨ node.back = some k) (hu : R.stateAt fn k = some u)
     (he : node.evs.getLast? = some e) (hcall : e.callee = some (fa, ws))
     (hcb : R.prog[fa]? = some cb) (ha : R.order.rank act < R.order.rank fresh)
-    (ready : noPreparedRefs store act = true)
     (sep : (writeEntryPlaces (bindArgs store fresh args) cb fresh).all
       (apartFromDest (protectedDest R.tc b act dests)) = true)
     (hcov : ∀ q ∈ writeEntryPlaces (bindArgs store fresh args) cb fresh,
