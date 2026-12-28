@@ -1400,6 +1400,7 @@ import Whitefoot.OwnProofs.PartRows
 import Whitefoot.OwnProofs.CutRow
 import Whitefoot.OwnProofs.PartBoundaries
 import Whitefoot.OwnProofs.EventCut
+import Whitefoot.OwnProofs.ReferencePlaces
 import Whitefoot.OwnProofs.AccessAdmission
 import Whitefoot.OwnProofs.EntryWrites
 import Whitefoot.OwnProofs.EventAccesses
@@ -1761,6 +1762,7 @@ import Whitefoot.DescribeProof.EdgeArrivals
 import Whitefoot.DescribeProof.Forms.Binding
 import Whitefoot.DescribeProof.Forms.BoundRoots
 import Whitefoot.DescribeProof.Forms.SpentRows
+import Whitefoot.DescribeProof.Forms.ExchangedRows
 import Whitefoot.DescribeProof.Forms.BorrowTarget
 import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.Forms.Waiting

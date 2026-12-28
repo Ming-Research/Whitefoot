@@ -33,9 +33,6 @@ variable (R src env start received m prior) in
 - `first`: the first item of a list is a call, and its row stops.
 - `moved`: the row reads what an earlier row moved out of a part, and the one
   expression it returns or propagates is a call, and the row stops.
-- `spent`: no valid reference goes into what a return of several values held,
-  once its row ends, where one of the values is given by an exchange of two
-  places.
 - `items`: what the calls of a list that enter no body leave in its slots
   (`ListCallsFill`). -/
 structure RowsLeft : Prop where
@@ -66,15 +63,6 @@ structure RowsLeft : Prop where
     declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc →
     ∀ why, execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why →
       stuckOwner why = some .operations → R.SiteReached src
-  spent : ∀ {s f strand fn s0 st0 inputs move},
-    Here R src m prior s f strand fn s0 st0 inputs →
-    listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none →
-    partMove? (scopeAt fn f.point.pos) s0.stmt = some move → f.point.phase = afterPartMove →
-    openingGroup (R.params src) (R.stateParams src) (R.source src) f.point.fn move.stmt = .returning →
-    s0.stmt.prod = "return_stmt" → (move.stmt.kids.filter (·.prod == "expr")).length ≠ 1 →
-    (∃ e ∈ move.stmt.kids.filter (·.prod == "expr"), ∃ ck, e.kids = [.node "call" ck] ∧
-      resolveCall (R.params src) (R.source src) (.node "call" ck) = .exchange) →
-    HeldSpent R src m s f strand move
   items : ∀ m prior, DescribedSoFar (R := R) src env start received m prior → ListCallFills R src env start m prior
 
 theorem Here.returning_step {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn}
@@ -153,12 +141,8 @@ theorem Here.returning_step {s : StrandId} {f : Frame SourcePt} {strand : Strand
           exact plain
         · exact h.second_call premises.accepts premises.reads none_ moves at_ opening' (.inl ⟨ret, only⟩) plain
             fun _ => left.moved h none_ moves at_ opening (.inl ⟨ret, only⟩)
-      · have spent : HeldSpent R src m s f strand move := by
-          by_cases swaps : ∃ e ∈ move.stmt.kids.filter (·.prod == "expr"), ∃ ck, e.kids = [.node "call" ck] ∧
-              resolveCall (R.params src) (R.source src) (.node "call" ck) = .exchange
-          · exact left.spent h none_ moves at_ opening kind single swaps
-          · exact h.spent_several premises free (newest_reached ex) expressions writes none_ moves at_ kind single
-              (fun e mem ck call is => swaps ⟨e, mem, ck, call, is⟩) jumps
+      · have spent : HeldSpent R src m s f strand move :=
+          h.spent_several premises free (newest_reached ex) expressions writes none_ moves at_ kind single jumps
         exact h.second_return premises free ex others expressions writes none_ moves at_ kind opening'
           (fun e only => (single (by rw [only]; rfl)).elim) (values kind) spent jumps
     · obtain ⟨e, passed⟩ := Option.isSome_iff_exists.1 passes

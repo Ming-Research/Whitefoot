@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.ExchangedRows
 import Whitefoot.DescribeProof.Forms.Returning.AtReturn
 import Whitefoot.DescribeProof.Forms.Returning.SpentReturn
 import Whitefoot.DescribeProof.Forms.Returning.Stored
@@ -9,10 +10,11 @@ import Whitefoot.DescribeProof.Forms.Walks
 The second row of a return of several expressions evaluates each of them over
 the held values, and then returns the values or writes each to its slot. Each
 held binding is an operand of one of the expressions (`second_exprs_use`), whose
-evaluation consumes it. What the slots hold at the end is owned
-(`Here.stored_results`), so the writes put no reference anywhere, and nor does
-the evaluation of an expression that exchanges no two places. So no valid
-reference goes into a held binding (`Here.spent_several`).
+evaluation consumes it. An exchange among them writes only what it read, which
+is no reference into a consumed binding (`comes_exprs`). What the slots hold at
+the end is owned (`Here.stored_results`), so their writes put no reference
+anywhere. So no valid reference goes into a held binding
+(`Here.spent_several`).
 -/
 
 namespace Kernel.FormsProof
@@ -120,82 +122,6 @@ section Rows
 variable {P : Type} {r : StrandReach} {act : ActId} {scope : List (String × String)} {prm : RowParams}
   {src : Source} {fuel : Nat} {x y : String}
 
-/-- An expression that exchanges no two places makes the accesses of its operands
-only. -/
-theorem unswapped_expr {Q : Row P → Prop} (rel : OperandRelation fun (row _ : Row P) => Q row) {value : Tree}
-    (noExchange : ∀ ck, value.kids = [.node "call" ck] → resolveCall prm src (.node "call" ck) ≠ .exchange)
-    {k : Held → Row P} (rest : ∀ h, Q (k h)) : Q (withExpr prm src act scope fuel value k) := by
-  have out : ∀ why, Q (.outside why) := rel.outside
-  have many : ∀ (ns : List Tree) (l : List Held → Row P), (∀ hs, Q (l hs)) →
-      Q (withAtoms prm src act scope fuel ns l) := fun ns l h => rel.atoms prm src act scope fuel ns l l h
-  have result : ∀ (hs : List Held) (op : List Owned → Except String Owned), Q (match ownedAll hs with
-      | some vs => fromResult (op vs) k
-      | none => .outside "an operation on a reference") := by
-    intro hs op
-    split
-    · unfold fromResult
-      split
-      · exact rest _
-      · exact out _
-    · exact out _
-  unfold withExpr
-  dsimp only
-  split
-  · next a op b kids => exact many _ _ fun hs => result hs (prm.operation (String.join (op.tokens.map Tok.text)) [])
-  · next ak kids => exact (rel.operands prm src act scope fuel).1 _ k k rest
-  · next row tail kids =>
-    exact many _ _ fun hs => result hs (prm.operation (String.join (row.tokens.map Tok.text)) [])
-  · next ck kids =>
-    split
-    · next row _ => exact many _ _ fun hs => result hs (prm.operation row (callTargs ck))
-    · refine many _ _ fun hs => ?_
-      split
-      · exact out _
-      · split
-        · exact rest _
-        · exact out _
-    · exact absurd (by assumption) (noExchange ck kids)
-    all_goals exact out _
-  · exact out _
-
-theorem unswapped_exprs {Q : Row P → Prop} (rel : OperandRelation fun (row _ : Row P) => Q row) :
-    ∀ {es : List Tree}, (∀ e ∈ es, ∀ ck, e.kids = [.node "call" ck] →
-      resolveCall prm src (.node "call" ck) ≠ .exchange) →
-    ∀ {k : List Held → Row P}, (∀ hs, Q (k hs)) → Q (withExprs prm src act scope fuel es k)
-  | [], _, _, rest => rest []
-  | e :: es, noExchange, k, rest => by
-    show Q (withExpr prm src act scope fuel e fun h => withExprs prm src act scope fuel es fun hs => k (h :: hs))
-    exact unswapped_expr rel (noExchange e List.mem_cons_self) fun h =>
-      unswapped_exprs rel (fun e' mem => noExchange e' (List.mem_cons_of_mem _ mem)) fun hs => rest (h :: hs)
-
-/-- Expressions one of which uses a held binding consume it, and what follows it
-in the row puts no reference anywhere. -/
-theorem spends_exprs (straight : r.redirect = []) (there : scope.lookup x = some y) :
-    ∀ {es : List Tree}, (∃ e ∈ es, ∃ a ∈ operandsOf e, UsesSlot x a) →
-    (∀ e ∈ es, ∀ ck, e.kids = [.node "call" ck] → resolveCall prm src (.node "call" ck) ≠ .exchange) →
-    ∀ {k : List Held → Row P}, (∀ hs, Quiet r (k hs)) →
-      Spends r (.binding act y) (withExprs prm src act scope fuel es k)
-  | [], ⟨_, mem, _⟩, _, _, _ => absurd mem List.not_mem_nil
-  | e :: es, ⟨e', mem, used⟩, noExchange, k, rest => by
-    have later : ∀ e' ∈ es, ∀ ck, e'.kids = [.node "call" ck] →
-        resolveCall prm src (.node "call" ck) ≠ .exchange :=
-      fun e' mem => noExchange e' (List.mem_cons_of_mem _ mem)
-    show Spends r _ (withExpr prm src act scope fuel e fun h =>
-      withExprs prm src act scope fuel es fun hs => k (h :: hs))
-    rcases List.mem_cons.1 mem with is | among
-    · rw [is] at used
-      have tail : ∀ h, Quiet r (withExprs prm src act scope fuel es fun hs => k (h :: hs)) := fun h =>
-        unswapped_exprs quiet_operands later fun hs => rest (h :: hs)
-      refine spends_expression straight there used (noExchange e List.mem_cons_self) (fun w => tail _)
-        fun ak atom => ?_
-      have operands : operandsOf e = [.node "atom" ak] := by simp only [operandsOf, atom]
-      obtain ⟨a, inside, uses⟩ := used
-      rw [operands] at inside
-      rw [List.mem_singleton.1 inside] at uses
-      exact spends_slot straight there uses tail
-    · exact unswapped_expr (spends_operands _) (noExchange e List.mem_cons_self) fun h =>
-        spends_exprs straight there ⟨e', among, used⟩ later fun hs => rest (h :: hs)
-
 theorem ends_exprs (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String)) (fuel : Nat) :
     ∀ es : List Tree, Ends (P := P) r (withExprs prm src act scope fuel es)
   | [] => Ends.gives []
@@ -215,42 +141,6 @@ theorem exprs_congr : ∀ (es : List Tree) {k k' : List Held → Row P},
       withExpr prm src act scope fuel e fun h => withExprs prm src act scope fuel es fun hs => k' (h :: hs)
     exact congrArg (withExpr prm src act scope fuel e) (funext fun h =>
       exprs_congr es fun hs len => same (h :: hs) (congrArg (· + 1) len))
-
-/-- Expressions that ran gave a value each, whatever follows them. -/
-theorem exprs_given {es : List Tree} {k : List Held → Row P} {s t : Store} {acc events : List RowEvent}
-    {c : Control P}
-    (ran : execRow r (withExprs prm src act scope fuel es k) s acc = .ok t events c) :
-    ∃ hs u records, hs.length = es.length ∧
-      RowPrefix r (withExprs prm src act scope fuel es k) s (k hs) u records ∧
-      ∀ l : List Held → Row P,
-        execRow r (withExprs prm src act scope fuel es l) s acc = execRow r (l hs) u (acc ++ records) := by
-  obtain ⟨guard, is⟩ : ∃ g : List Held → Row P,
-      ∀ hs, g hs = if hs.length = es.length then k hs else .outside "" := ⟨_, fun _ => rfl⟩
-  have same : withExprs prm src act scope fuel es k = withExprs prm src act scope fuel es guard :=
-    exprs_congr es fun hs len => ((is hs).trans (ite_eq_left len)).symm
-  obtain ⟨fin, walk, pass⟩ := ends_exprs (P := P) (r := r) prm src act scope fuel es s
-  cases fin with
-  | stops why =>
-    have walk : ∀ l acc, execRow r (withExprs prm src act scope fuel es l) s acc = .stuck why := walk
-    rw [walk] at ran
-    cases ran
-  | gives u records hs =>
-    have walk : ∀ l acc, execRow r (withExprs prm src act scope fuel es l) s acc =
-      execRow r (l hs) u (acc ++ records) := walk
-    refine ⟨hs, u, records, Decidable.byContradiction fun off => ?_, pass k, fun l => walk l acc⟩
-    rw [same, walk, is, ite_eq_right off] at ran
-    exact stops_outside _ _ _ _ _ _ ran
-
-/-- What a row does where a condition holds, with an end outside the source
-elsewhere. -/
-theorem quiet_where {α : Type} {k : α → Row P} {ok : α → Prop} (quiet : ∀ v, ok v → Quiet r (k v)) :
-    ∃ g : α → Row P, (∀ v, ok v → g v = k v) ∧ ∀ v, Quiet r (g v) := by
-  classical
-  refine ⟨fun v => if ok v then k v else .outside "", fun v is => ite_eq_left is, fun v => ?_⟩
-  dsimp only
-  split
-  · next is => exact quiet v is
-  · exact quiet_outside _
 
 theorem quiet_writes {next : Row P} (quiet : Quiet r next) : ∀ {ps : List (Place × Held)},
     (∀ p ∈ ps, ∃ w, p.2 = .owned w) → Quiet r (writeAll ps next)
@@ -289,8 +179,8 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree}
   {st0 : State (R.setting src)} {inputs : SValuation → Prop} {move : PartMove}
 
-/-- **A return of several expressions over held values, none of which exchanges
-two places, leaves no valid reference into a held binding.** -/
+/-- **A return of several expressions over held values leaves no valid reference
+into a held binding.** -/
 theorem Here.spent_several (h : Here R src m prior s f strand fn s0 st0 inputs)
     (premises : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
@@ -299,8 +189,6 @@ theorem Here.spent_several (h : Here R src m prior s f strand fn s0 st0 inputs)
     (none_ : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none)
     (moves : partMove? (scopeAt fn f.point.pos) s0.stmt = some move) (second : f.point.phase = afterPartMove)
     (kind : s0.stmt.prod = "return_stmt") (several : (move.stmt.kids.filter (·.prod == "expr")).length ≠ 1)
-    (noExchange : ∀ e ∈ move.stmt.kids.filter (·.prod == "expr"), ∀ ck, e.kids = [.node "call" ck] →
-      resolveCall (R.params src) (R.source src) (.node "call" ck) ≠ .exchange)
     (jumps : PlainJump R src m f strand) : HeldSpent R src m s f strand move := by
   intro t events c ran x mem
   have ordinary : f.point.phase ≠ 2 ∧ f.point.phase ≠ runLeavePhase := by
@@ -320,49 +208,54 @@ theorem Here.spent_several (h : Here R src m prior s f strand fn s0 st0 inputs)
     show (withRowExprs s0.stmt es).kids.filter (·.prod == "expr") = es
     rw [SourceStarts.return_refill kind]
     exact refill_filter _ _ (by rw [count, rows]) fun e mem => by simpa using prods e mem
-  rw [listed] at several noExchange
+  rw [listed] at several
   have code : Code.rowAt (R.code src) f.point f.act =
       withExprs (R.params src) (R.source src) f.readAct (secondReads R src fn f.point move).names fuel es
         (returningRow (R.params src) (R.source src) fn ⟨fn.name, f.point.pos, 0, none⟩ f.readAct pi.stmt) := by
     rw [source, rowEq f.act, ← h.own, several_row (es := es) ret (by rw [stmt]; exact listed)
       (fun e is => several (by rw [is]; rfl)), row.scope, row.fuels]
-  have ran' := ran
-  rw [code] at ran'
-  obtain ⟨hs, u, records, len, path, goes⟩ := exprs_given ran'
-  have rest := (goes _).symm.trans ran'
-  rw [List.nil_append] at rest
-  have fits : hs.length = fn.results.length := Decidable.byContradiction fun off => by
-    unfold returningRow at rest
-    rw [ite_eq_left (by rw [List.length_map, List.length_range]; exact bne_iff_ne.2 off)] at rest
-    exact stops_outside _ _ _ _ _ _ rest
-  have wide : fn.results.length ≠ 1 := by
-    rw [← fits, len]
-    exact several
-  have owned : ∃ ws : List Owned, hs = ws.map Held.owned :=
-    (return_components (R := R) (src := src) (m := m) (f := f) (strand := strand) (fn := fn)
-      (pt := ⟨fn.name, f.point.pos, 0, none⟩) (stmt := pi.stmt) (hs := hs) (t := u)
-      (Post := fun _ _ _ => ∃ ws : List Owned, hs = ws.map Held.owned) (Site := True) h.reach_plain
-      (return_unselected premises (machine_plain premises free reach) (pos := f.point.pos)
-        fun _ mem => kept_own (List.mem_append_left
-          (takenNames (R.params src) (R.source src) fn.name pi.stmt f.point.pos) mem))
-      (h.stored_results premises free reach) fits wide (by rw [code]; exact path)
-      fun ws eq => ⟨fun _ _ _ _ => ⟨ws, eq⟩, fun _ _ _ => trivial⟩).1 _ _ _ rest
-  obtain ⟨g, same, quiet⟩ := quiet_where (r := strand.reach)
-    (k := returningRow (R.params src) (R.source src) fn ⟨fn.name, f.point.pos, 0, none⟩ f.readAct pi.stmt)
-    (ok := fun hs => ∃ ws : List Owned, hs = ws.map Held.owned)
-    fun _ ⟨ws, eq⟩ => by
-      rw [eq]
-      exact quiet_returned _ _ _ _ _ _ _
-  have again : execRow strand.reach (withExprs (R.params src) (R.source src) f.readAct
-      (secondReads R src fn f.point move).names fuel es g) m.store [] = .ok t events c := by
-    rw [goes g, same hs owned, List.nil_append]
-    exact rest
+  -- Each expression gives one value, so the row has as many as it returns.
+  obtain ⟨guard, is⟩ : ∃ g : List Held → Row SourcePt, ∀ hs, g hs = if hs.length = es.length then
+      returningRow (R.params src) (R.source src) fn ⟨fn.name, f.point.pos, 0, none⟩ f.readAct pi.stmt hs
+      else .outside "" := ⟨_, fun _ => rfl⟩
+  have guarded : Code.rowAt (R.code src) f.point f.act =
+      withExprs (R.params src) (R.source src) f.readAct (secondReads R src fn f.point move).names fuel es guard :=
+    code.trans (exprs_congr es fun hs len => ((is hs).trans (ite_eq_left len)).symm)
   obtain ⟨z, there, rfl⟩ := held_name mem
-  rw [after_trace]
   have named : (secondReads R src fn f.point move).names.lookup z.1 = some (binderName z.1 f.point.pos) :=
     held_lookup _ there
-  obtain ⟨pre, v, more, rfl, silent⟩ :=
-    spends_exprs h.reach_plain named (uses z there) noExchange quiet _ _ _ _ _ again
-  exact unselected_emit (ExitHistory.recording (row_runs premises free reach h.ready h.at_).1) rfl rfl rfl silent
+  have rest : ∀ hs, StaysOff m s strand.reach (Code.rowAt (R.code src) f.point f.act)
+      (.binding f.readAct (binderName z.1 f.point.pos)) (guard hs) := by
+    intro hs
+    rw [is]
+    split
+    · next len =>
+      intro u acc path un t' events' c' goes
+      have fits : hs.length = fn.results.length := Decidable.byContradiction fun off => by
+        have goes := goes
+        unfold returningRow at goes
+        rw [ite_eq_left (by rw [List.length_map, List.length_range]; exact bne_iff_ne.2 off)] at goes
+        exact stops_outside _ _ _ _ _ _ goes
+      have wide : fn.results.length ≠ 1 := by
+        rw [← fits, len]
+        exact several
+      obtain ⟨ws, owned⟩ : ∃ ws : List Owned, hs = ws.map Held.owned :=
+        (return_components (R := R) (src := src) (m := m) (f := f) (strand := strand) (fn := fn)
+          (pt := ⟨fn.name, f.point.pos, 0, none⟩) (stmt := pi.stmt) (hs := hs) (t := u)
+          (Post := fun _ _ _ => ∃ ws : List Owned, hs = ws.map Held.owned) (Site := True) h.reach_plain
+          (return_unselected premises (machine_plain premises free reach) (pos := f.point.pos)
+            fun _ mem => kept_own (List.mem_append_left
+              (takenNames (R.params src) (R.source src) fn.name pi.stmt f.point.pos) mem))
+          (h.stored_results premises free reach) fits wide path
+          fun ws eq => ⟨fun _ _ _ _ => ⟨ws, eq⟩, fun _ _ _ => trivial⟩).1 _ _ _ goes
+      rw [owned] at path goes
+      exact stays_quiet (quiet_returned _ _ _ _ _ _ _) _ _ path un _ _ _ goes
+    · exact stays_stops (stops_outside _)
+  have comes := comes_exprs (prm := R.params src) (src := R.source src) (fuel := fuel)
+    (ExitHistory.recording (row_runs premises free reach h.ready h.at_).1) h.reach_plain
+    (reads_off premises free reach h.ready h.at_ h.reach_plain _) named (uses z there) rest
+  rw [← guarded] at comes
+  rw [after_trace]
+  exact comes _ _ .entry _ _ _ ran
 
 end Kernel.FormsProof
