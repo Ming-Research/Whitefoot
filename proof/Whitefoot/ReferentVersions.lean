@@ -35,13 +35,13 @@ def VersionStart (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prio
 /-- A selected target may be the only use of the range. The position
 in the original capture, not an offset relative to a subrange, indexes
 the version. Selecting just a slot requires no value there. -/
-def ThroughElementsHeld (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
+def ThroughElementsHeld (σ : StateSetting) (st : State σ) (v : SValuation)
     (later : List (Act σ)) : Prop :=
   ∀ act ∈ later, ∀ ref path, act.place? = some ⟨.through ref, path⟩ →
     ∀ t ∈ st.targetsOf st.nodes.length ref, t.selected v (evalAll σ v st) = true →
     ∀ i rest, t.capture.below ++ path = .index i :: rest → rest ≠ [] →
     ∀ d, st.formal? t.root = some d → d.mode.isSome = true →
-    ∀ b es ks, a.capture d = some (.range b es ks) →
+    ∀ b es ks, contentIn (evalAll σ v st) d.capture = some (.range b es ks) →
     ∀ (j : Nat) p, es[j]? = some p →
     ∀ ver w, st.rootVer t.root = some ver → contentValue (evalAll σ v st) ver = some w →
       (w.at? [j]).isSome = true
@@ -56,7 +56,7 @@ structure ReferentVersionsAt (st : State σ) (v : SValuation) (a : ArrivalAt σ)
   direct : ∀ use ∈ later, ∀ r path, use.place? = some ⟨.root r, path⟩ → path ≠ [] →
     (st.formal? r).isSome = true → formalValid st a r = true → ReferentContent st v r
   projected : ProjectedElementsHeld σ st v a later
-  through : ThroughElementsHeld σ st v a later
+  through : ThroughElementsHeld σ st v later
 
 /-- The content required to walk below a valid parameter at any cut of
 a transfer. -/

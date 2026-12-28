@@ -287,8 +287,7 @@ theorem AtFormals.versions (before : AtFormals st v P) (laws : StateLaws σ) (co
     obtain ⟨ver, ty, h, found, _, capture, holds⟩ := before.current laws cover formal
     have same := Option.some.inj (found.symm.trans root)
     subst ver
-    have actual := captured laws cover formal root (params t.root d formal) capture
-    exact slots t.root d ty h _ mode holds b es ks (Option.some.inj (actual.symm.trans cap)) j q slot w value
+    exact slots t.root d ty h _ mode holds b es ks (Option.some.inj (capture.symm.trans cap)) j q slot w value
 
 end ReferentVersions
 end Kernel
