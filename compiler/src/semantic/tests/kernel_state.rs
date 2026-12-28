@@ -397,7 +397,7 @@ fn loop_headers_settle_on_every_place_their_references_may_name() {
 /// selection survives. After moving the head, form a fresh selection.
 #[test]
 fn loop_headers_keep_the_offset_after_a_ring_write() {
-    let form = "let cursor = &cell^[0_u64];";
+    let form = "let cursor = &cell^[0_u64];\n  ";
     for operation in ["place_back", "place_front"] {
         let before = if operation == "place_back" { form } else { "" };
         let after = if operation == "place_front" { form } else { "" };
@@ -407,10 +407,8 @@ fn loop_headers_keep_the_offset_after_a_ring_write() {
   requires cell^.len < 4_u64;
 }} {{
   let other = &cell^;
-  {before}
-  {operation}(window: other, value: 8_u64);
-  {after}
-  for (i in 0_u64..rounds) {{
+  {before}{operation}(window: other, value: 8_u64);
+  {after}for (i in 0_u64..rounds) {{
     if i < cell^.len {{
       set cursor = &cell^[i];
     }}
