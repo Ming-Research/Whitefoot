@@ -61,7 +61,7 @@ private def program (what : String) (xs : List String) (shift body : List String
     tys := owned ["w"] slots ++ owned ["a0", "a1", "b", "v", "s"] opt ++ owned ["k"] u8 ++ refs ["x", "r"] slots ++
       refs ["e"] opt ++ refs ["p"] u8
     through := [("shift", written)]
-    spelled := [("Slots<Option<u8>,3>", slots), ("Option<u8>", opt), ("Some", opt), ("None", opt)] }
+    spelled := [("Slots<Option<u8>,3>", slots), ("Option<u8>", opt), ("Some<u8>", opt), ("None<u8>", opt)] }
 
 private def function (params row : String) (needs body : List String) : List String :=
   [s!"fn shift({params}, v: Option<u8>) -> done: unit {row} contract \{"] ++ needs ++ ["} {"] ++ body ++ ["  return unit;", "}", ""]
@@ -130,7 +130,7 @@ def seen (p : Prog) (slot : Nat) : Except String Seen := do
   let i := p.picks.findIdx (·.1 == "insert_at")
   let F := p.facts l (p.sym l)
   let ms := p.run l
-  let ((entered, _, callee), _) ← get "the definition does not run" (definitionRuns l ms i).head?
+  let ((entered, _, inside), _) ← get "the definition does not run" (definitionRuns l ms i).head?
   let ks := p.carried_ l (p.sym l) ms
   let (j, k, g) ← get "no call" <| ks.zipIdx.findSome? fun (k, j) => do
     let g ← atPoint k.prev
@@ -154,7 +154,7 @@ def seen (p : Prog) (slot : Nat) : Except String Seen := do
   let (a, v) ← get "the acts before the call are not taken" (takeActs (valued next f) st0 before (read k g) (valued k g))
   let st := st0.applyAll before
   let a' := read next f
-  let params := enteredWith p l entered callee s!"insert_at#{i}"
+  let params := enteredWith p l entered inside s!"insert_at#{i}"
   let memo := evalAll p.setting v st
   let call := tableCall st info "insert_at"
   let (given, _) ← get "no window at the version" (call.gives p.setting v memo st.tyOf)

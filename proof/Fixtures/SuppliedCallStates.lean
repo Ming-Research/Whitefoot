@@ -61,7 +61,7 @@ structure Prog where
   /-- The parameters each source function writes through, as its row says. -/
   through : List (String × List String) := []
   /-- The types whose spelling `Prog.tyOf` does not have, and those of constructions, each
-  by its constructor's name. -/
+  by its callee as written. -/
   spelled : List (String × Ty) := []
 
 def Prog.linked (p : Prog) : Option Linked := link p.text p.picks p.handles p.env (own := p.own)
