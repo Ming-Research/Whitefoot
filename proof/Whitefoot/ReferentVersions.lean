@@ -114,13 +114,13 @@ inductive TransferStart (R : Reader) (src : SourceProgram) (m : Machine SourcePt
       (s : StrandId) (f : Frame SourcePt) :
       EdgeFrom R src m prior s f st a inputs → TransferStart R src m prior (SPt.of f.point) st a inputs
   | returned {p q : SPt} {st : State (R.setting src)} {a a1 a2 : ArrivalAt (R.setting src)}
-      {given args : SValuation → Prop} {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+      {given_ args : SValuation → Prop} {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
       {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
       (s : StrandId) (act : ActId) :
-      R.stateAt src p = some st → R.Traced src s act (m :: prior) p a given →
+      R.stateAt src p = some st → R.Traced src s act (m :: prior) p a given_ →
       R.CallEnded src s act (m :: prior) p q a a1 args a2 →
       SymCode.into (R.symbolic src) q = .continuation p pre info post →
-      ActsTaken (R.setting src) st pre a a1 given args →
+      ActsTaken (R.setting src) st pre a a1 given_ args →
       (∀ v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
         CallReturned (R.setting src) (st.applyAll pre) info v a1 a2 params result ∧
         ReturnArgs (R.setting src) (st.applyAll pre) info v params) →
