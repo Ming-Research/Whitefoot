@@ -8,7 +8,10 @@ The inductions over a run are proved: each version of a parameter's referent has
 its type, and its content while the parameter lasts, and a parameter used later
 is valid. They rest on facts of one edge, one call, one loop or one use, which
 are stated here for every program a piece takes. None of them says that a version
-has content at a cut, or that a parameter is valid at one.
+has content at a cut. `ParameterUsesChecked` does say that a parameter used later
+is valid where the edge starts, by the machine's own test of its binding, and that
+the acts before the use spare it. What is proved from it is the validity at each
+cut between, with the parameter's version still the one it was entered with.
 -/
 
 namespace Kernel.ReferentVersions
