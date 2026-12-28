@@ -61,11 +61,11 @@ def earlierBorrow (element remove : Bool) : Option (Bool × String) := do
   let both : Row SourcePt := withArgs Fixture.params src act rd.names 60 [(x, first), (y, second)]
     fun _ => .outside "finished"
   let .stuck why := execRow {} both store [] | none
-  return (mid.placeExists target, why)
+  return (mid.borrowedThere target, why)
 
--- A binding exists throughout its activation, even when empty.
+-- A whole binding can be borrowed only while it holds a value.
 #guard earlierBorrow false false == some (true, Subscripts.past)
-#guard earlierBorrow false true == some (true, Subscripts.past)
+#guard earlierBorrow false true == some (false, Subscripts.past)
 -- Its element needs the aggregate.
 #guard earlierBorrow true false == some (true, Subscripts.past)
 #guard earlierBorrow true true == some (false, Subscripts.past)
@@ -111,7 +111,7 @@ def hostBorrow (ends remove : Bool) : Option (Bool × Bool) := do
   let store := if remove then a.store.setRoot p.root none else a.store
   let row := targetRow (fun p _ => p) prm src act rd.names 60 target actual (.binding act "result") (some default)
   let .ok out _ control := execRow {} row store [] | none
-  let present := out.placeExists (p.below (Layout.slotPath 0))
+  let present := out.borrowedThere (p.below (Layout.slotPath 0))
   match control with
   | .host "f" [_] _ _ [] _ => return (present, false)
   | .endExecution "f" [_] _ (some _) => return (present, true)

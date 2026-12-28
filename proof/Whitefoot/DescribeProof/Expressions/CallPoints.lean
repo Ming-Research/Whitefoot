@@ -285,7 +285,7 @@ theorem edge_at (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none) 
       unfold symEdgesOf at here
       rw [h] at here
       cases here
-  rcases symEdges_sited stands here has with five | ⟨stage, s, rd, fuel, rowed, ⟨written, named, listed⟩, x, sited⟩ |
+  rcases symEdges_sited stands here has with five | ⟨stage, s, rd, fuel, rowed, _, ⟨written, named, listed⟩, x, sited⟩ |
       ⟨es, i, second, stage⟩
   · exact .inl ⟨.inl five.1, five.2⟩
   · have found : (R.source src).fn? p.fn = some f := by

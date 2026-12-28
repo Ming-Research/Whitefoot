@@ -1,3 +1,4 @@
+import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.Expressions.HolderReads
 import Whitefoot.OperandsFollow
@@ -6,11 +7,12 @@ import Whitefoot.RowActsStatements.ArgumentBorrows
 import Whitefoot.RowActsStatements.HostArgumentBorrows
 
 /-!
-# The places a row's direct borrows name exist (#2231)
+# The places a row's direct borrows name exist under a held value (#2231)
 
 A direct borrow among a call's or an update's arguments is its node's argument
 at the same position from the last (`BorrowsFollowTheirNode`), so its place is
-there in the store in which the row formed it (`EventCut.follows_present`). The
+there in the store in which the row formed it and holds an owned value
+(`EventCut.follows_present`), so its root holds one too (`Store.borrowedThere`). The
 proof reads the row only up to that borrow. The rest may stop at a later argument or
 complete, so one proof serves `ArgumentBorrowsPresent` and
 `HostArgumentBorrowsPresent`. A borrow that the first row of a part move holds
@@ -25,8 +27,15 @@ open DescribeProof
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed} {w : Witness R}
   {permits : HostPermits} {m : Machine SourcePt} {f : Frame SourcePt} {strand : Strand SourcePt} {s : StrandId}
 
+/-- A place that exists and holds an owned value is one a reference can be
+formed to. -/
+private theorem borrowed_of_owned {s : Store} {p : Place}
+    (h : s.placeExists p = true ∧ ∃ v, s.get? p = some (.owned v)) : s.borrowedThere p = true := by
+  obtain ⟨here, v, held⟩ := h
+  exact (PlaceFrame.borrowed_iff s p).mpr ⟨here, fun _ => by simp [Store.ownsValue, held]⟩
+
 /-- Each direct borrow a row has evaluated among its arguments has its place in
-the store it leaves. -/
+the store it leaves, under a root that holds an owned value. -/
 theorem prefix_borrows (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
@@ -43,12 +52,13 @@ theorem prefix_borrows (h : DescribePremises w permits src env start received)
   obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of good run
   have next := (ArgumentCut.next cut walk).prefix path
   let d := RowPart.ofPrefix good (h.ownership.attempts free) run point body atNode state next
-  exact (EventCut.follows_present d (h.ownership.headers free) h.ownership.named h.ownership.states
+  exact borrowed_of_owned (EventCut.follows_present d (h.ownership.headers free) h.ownership.named h.ownership.states
     ((h.ownership.borrows free m s strand f fn j _ input node run (Others.read_ready h free reach ready) point
-      d.nodeAtRow).1 names fuel args k u acc source path x rest fin t evs cut direct after more p keys walk)).1
+      d.nodeAtRow).1 names fuel args k u acc source path x rest fin t evs cut direct after more p keys walk))
 
 /-- Each direct borrow the first row of a part move writes to the binding that
-holds it has its place in the store of that write. -/
+holds it has its place in the store of that write, under a root that holds an
+owned value. -/
 theorem held_borrows (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
@@ -60,9 +70,9 @@ theorem held_borrows (h : DescribePremises w permits src env start received)
   obtain ⟨good, run⟩ := row_runs h free reach site.ready site.found
   obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of good run
   let d := RowPart.ofPrefix good (h.ownership.attempts free) run point body atNode state cut
-  exact (EventCut.held_present d (h.ownership.headers free) h.ownership.named h.ownership.states
+  exact borrowed_of_owned (EventCut.held_present d (h.ownership.headers free) h.ownership.named h.ownership.states
     ((h.ownership.borrows free m s strand f fn j _ input node run (Others.read_ready h free reach site.ready) point
-      d.nodeAtRow).2 names fuel held next site.source site.path before x a rest p keys u acc split direct cut)).1
+      d.nodeAtRow).2 names fuel held next site.source site.path before x a rest p keys u acc split direct cut))
 
 end Kernel.FormsProof
 

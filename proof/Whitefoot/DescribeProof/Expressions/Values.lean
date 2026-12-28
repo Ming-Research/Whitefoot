@@ -6,7 +6,7 @@ import Whitefoot.DescribeProof.Forms.Simple
 # The end of an expression (part L8, #2182)
 
 An atom may hand a reference on to another walk. The user of a borrow
-supplies existence of its target at that handoff (`BorrowPresent`).
+supplies its target in the store at that handoff (`BorrowPresent`).
 Operations and constructions already have this condition for their operands
 from the reading. Only an exchange has writes after its operands. Its case
 is supplied by the walker.

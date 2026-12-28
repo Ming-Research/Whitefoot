@@ -50,7 +50,8 @@ structure HeldSite (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     stuckOwner why = some .operations
 
 /-- Where the row writes a direct borrow it holds, the place borrowed is in
-the store of that write. A borrow among the operands themselves stays in the
+the store of that write and its root holds an owned value
+(`Store.borrowedThere`). A borrow among the operands themselves stays in the
 second row (`holdOperand`), so one held is an offset of such a borrow: the key
 in `&m[&k]`. -/
 def HeldPrefixBorrows {P : Type} (r : StrandReach) (prm : RowParams) (src : Source) (act : ActId)
@@ -59,10 +60,10 @@ def HeldPrefixBorrows {P : Type} (r : StrandReach) (prm : RowParams) (src : Sour
   ∀ before x a rest p keys u acc, held = before ++ (x, a) :: rest → borrowedOutright (atomExpr a) ≠ none →
     RowPrefix r start initial (.write (Place.binding act (binderName x pos)) (.ref p keys)
       (holdAll prm src act names fuel pos rest next)) u acc →
-    u.placeExists p = true
+    u.borrowedThere p = true
 
 /-- Each earlier direct borrow gives a place in the store of its own
-cut, with no completion required of the argument list (#2231). The first row
+cut, under a root that holds an owned value there, with no completion required of the argument list (#2231). The first row
 of a part move, which selects no call, is the second part. -/
 def ArgumentBorrowsPresent : Prop :=
   EveryDescribed fun R src env start m prior =>

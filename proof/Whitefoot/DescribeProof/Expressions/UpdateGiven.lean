@@ -39,12 +39,13 @@ theorem updated_given (H : Known w permits src env start received m prior) (read
   obtain ⟨_, _, _, placed, _⟩ := update_read read
   obtain ⟨place, source⟩ := target_typed H.base.reads at_ kind update expr kids is updated
     (typed a (sub a List.mem_cons_self)) placed
-  have made := CallEdges.given_update (CallEdges.declared_of declared) read
   have same : dc.callee = u.fn.name ∧ dc.args = (u.param, a) :: u.rest := by
     unfold declaredCall? at declared
     rw [is] at declared
     obtain ⟨d, _, rfl⟩ := Option.map_eq_some_iff.1 declared
     exact ⟨rfl, rfl⟩
+  have made := CallEdges.given_update (CallEdges.rowReads_measure at_.listed) (CallEdges.declared_of declared)
+    ⟨(u.param, a), by rw [same.2]; exact List.mem_cons_self, _, updated⟩ read
   obtain ⟨pi, stEq, sc, _, row⟩ := row_stmt H ready found at_ (siteless ran evaluates)
   subst tree
   obtain ⟨resume, eq⟩ := CallShape.stmtRow_updates (mk := fun q _ => q) (info := posInfo)
@@ -60,6 +61,6 @@ theorem updated_given (H : Known w permits src env start received m prior) (read
       rw [is]
       exact agrees_of_take off)
     (fun q y initial t acc _ _ v replay same => update_present H ready found ran replay same)
-  exact entered_arguments H ready found state listed hg ⟨dc, made⟩ (made.callee.trans same.1) ran ends
+  exact entered_arguments H ready found state listed hg ⟨_, _, _, _, dc, made⟩ (made.callee.trans same.1) ran ends
 
 end Kernel.DescribeProof.CallTaken

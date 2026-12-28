@@ -53,7 +53,7 @@ theorem stage_taken (borrows : HostArgumentBorrowsPresent) (H : Known w permits 
   obtain ⟨tree, reading⟩ := call.reading
   obtain ⟨nm, result, site, args⟩ := call.args
   have declared := call.declared
-  have made := CallEdges.given_of (CallEdges.declared_of declared) args
+  have made := CallEdges.given_of (CallEdges.rowReads_measure reading) (CallEdges.declared_of declared) args
   rcases declared_cases declared with ⟨g, as, d, called, _, eq⟩ | ⟨t, ts, _, none_, inst, _, _⟩ |
       ⟨ck, op, d, as, none_, inst, kids, _, resolved, _, eq⟩
   · have callee : dc.callee = g.name := by rw [eq]
@@ -71,7 +71,7 @@ theorem stage_taken (borrows : HostArgumentBorrowsPresent) (H : Known w permits 
     have ends := (arguments_read H ready found call.found reading state stands listed
       (fun n hn => typed n (sub n hn)) args (full.trans walk) rest
       (entered_present H ready found ran fuel' fin (full.trans walk) rest)).ok ran
-    exact entered_arguments H ready found state listed hg ⟨dc, made⟩ (made.callee.trans callee) ran ends
+    exact entered_arguments H ready found state listed hg ⟨_, _, _, _, dc, made⟩ (made.callee.trans callee) ran ends
   · have inst' := inst
     rw [← call.name] at inst'
     have count : ts.length = t.params.length := H.base.reads.instanceArguments call.found pos (by

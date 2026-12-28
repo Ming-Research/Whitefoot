@@ -38,7 +38,7 @@ def PrefixBorrows (r : StrandReach) (prm : RowParams) (src : Source) (act : ActI
   ∀ {a rest fin t evs}, ArgumentCut r prm src act names fuel args k u acc (a :: rest) fin t evs →
     borrowedOutright (atomExpr a) ≠ none → ∀ {t' more p keys},
     Walks (Q := P) r t (withAtom prm src act names fuel a) (.gives t' more (.ref p keys)) →
-    t'.placeExists p = true
+    t'.borrowedThere p = true
 
 /-- Transport presence from the actual row to a walk that still holds
 the update target. Replay only completed arguments. Each replay starts
@@ -46,7 +46,7 @@ at a cut of the actual row, with the same continuation and records. -/
 theorem PrefixBorrows.transfer {other : Store}
     (present : PrefixBorrows r prm src act names fuel args k u acc)
     (same : Store → Store → Prop) (initially : same other u)
-    (places : ∀ {s t}, same s t → ∀ p, t.placeExists p = true → s.placeExists p = true)
+    (places : ∀ {s t}, same s t → ∀ p, t.borrowedThere p = true → s.borrowedThere p = true)
     (replay : ∀ {a rest fin t evs s},
       ArgumentCut r prm src act names fuel args k u acc (a :: rest) fin t evs →
       same s t → ∀ {s' more h},
@@ -75,7 +75,7 @@ theorem prefix_present (present : PrefixBorrows r prm src act names fuel args k 
     (cons : ∀ a ns s,
       (borrowedOutright (atomExpr a) ≠ none → ∀ t' more p keys,
         Walks (Q := P) r s (withAtom prm src act names fuel a) (.gives t' more (.ref p keys)) →
-          t'.placeExists p = true) →
+          t'.borrowedThere p = true) →
       (∀ t' more h, Walks (Q := P) r s (withAtom prm src act names fuel a) (.gives t' more h) → goal ns t') →
       goal (a :: ns) s) :
     goal args u := by

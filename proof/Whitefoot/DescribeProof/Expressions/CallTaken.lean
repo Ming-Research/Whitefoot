@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.Expressions.CallWalk
 import Whitefoot.DescribeProof.Expressions.CallPoints
+import Whitefoot.DescribeProof.ClauseReads.PassedTyped
 import Whitefoot.DescribeProof.EntryArrivals
 import Whitefoot.DescribeProof.Expressions.CallRows
 import Whitefoot.OwnProofs.ExitHistory
@@ -268,7 +269,7 @@ theorem present_of_end (H : Known w permits src env start received m prior) (rea
     {Q : List (String × Held) → Control SourcePt → Prop}
     {store : Store} {events : List RowEvent} {c : Control SourcePt}
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
-    (passed : ∀ args, Q args c → ∀ x p keys, (x, Held.ref p keys) ∈ args → store.placeExists p = true) :
+    (passed : ∀ args, Q args c → ∀ x p keys, (x, Held.ref p keys) ∈ args → store.borrowedThere p = true) :
     Present H ready found rd as Q := by
   intro fuel fin row rest
   rw [row] at ran
@@ -520,6 +521,11 @@ theorem start_leads (H : Known w permits src env start received m prior) (ready 
     exact .inl startRow_evaluates
   · exact .inr stops
 
+private theorem fits_borrowed {Ty : Type} {tc : TypeCells Ty} {s : Store} {t : Ty} {q : Place}
+    (there : s.placeExists q = true) (fit : holdsFitExcept tc s t q [] = true) : s.borrowedThere q = true := by
+  obtain ⟨u, held, _⟩ := ClauseReads.fits_value fit
+  exact (PlaceFrame.borrowed_iff s q).mpr ⟨there, fun _ => by simp [Store.ownsValue, held]⟩
+
 /-- The caller can evaluate a row even where exhaustion would prevent the
 machine from pushing the new frame. Use the completed row itself. -/
 theorem call_targets {C P Ty : Type} [Code C P] [DecidableEq Ty] {A : Realized C P Ty}
@@ -527,7 +533,7 @@ theorem call_targets {C P Ty : Type} [Code C P] [DecidableEq Ty] {A : Realized C
     (reach : A.Reached m) (history : A.AgreedRun m) (run : RunningFrame A.code A.env m s strand f)
     {store : Store} {events : List RowEvent} {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (res : A.result m strand f = .ok store events (.call entry args dests resume)) :
-    ∀ x p keys, (x, Held.ref p keys) ∈ args → store.placeExists p = true := by
+    ∀ x p keys, (x, Held.ref p keys) ∈ args → store.borrowedThere p = true := by
   obtain ⟨fn, j, b, node, a, out, here⟩ := SharesKept.at_of reach run res
   obtain ⟨_, fa, e, ws, _, _, enter, last, calls, _⟩ :=
     callEdge (R := A) (m := m) (f := f) here.atNode here.control
@@ -536,8 +542,21 @@ theorem call_targets {C P Ty : Type} [Code C P] [DecidableEq Ty] {A : Realized C
   obtain ⟨callee, cb, body, at_, _⟩ := call_entries reach.1 run res
   have same : callee = fa := (Prod.mk.inj (Option.some.inj (at_.symm.trans enter))).1
   rw [same] at body
-  exact d.callTargets rowEventsAgreeShared rowBoundarySelected (entry := entry) (resume := resume)
-    (args := args) (dests := dests) rfl last calls body
+  obtain ⟨⟨_, bind⟩, _⟩ := d.checkedCall (entry := entry) (resume := resume) (bindings := args)
+    (dests := dests) rfl last calls body
+  have values := d.callValues rowEventsAgreeShared rowBoundarySelected history.agree (entry := entry)
+    (resume := resume) (args := args) (dests := dests) rfl enter body
+  intro x p keys mem
+  have named : x ∈ cb.boundNames := by rw [← bind.names]; exact List.mem_map.2 ⟨_, mem, rfl⟩
+  rcases bound_name_cases named with ⟨t, param⟩ | ⟨y, t, param, name⟩
+  · obtain ⟨_, owned, _⟩ := values.owned x t param
+    cases Option.some.inj ((bind.lookup mem).symm.trans (bind.lookup owned))
+  · obtain ⟨v, one, two, _⟩ := entry_pair bind.names bind.copies param
+    have same : (x, v) ∈ args := name.elim (fun eq => eq.symm ▸ one) (fun eq => eq.symm ▸ two)
+    obtain rfl := Option.some.inj ((bind.lookup mem).symm.trans (bind.lookup same))
+    rcases (values.reference y t param _ one).1 with part | word
+    · exact fits_borrowed part.present part.fits
+    · exact fits_borrowed word.present word.fits
 
 /-- The row's actual parameters have the modes required by the function,
 whether the first argument was an update target or an ordinary atom. -/
@@ -590,7 +609,7 @@ theorem entered_given (H : Known w permits src env start received m prior) (read
     (evaluates : c.evaluatesArguments = true) :
     ArgumentsTaken R src m s f st before info (R.reading src m prior s f) inputs store events c := by
   obtain ⟨hg, ck, kids, sub⟩ := callOf_args is
-  have made := given_of (declared_of declared) read
+  have made := given_of (rowReads_measure at_.listed) (declared_of declared) read
   have same : dc.callee = g.name ∧ dc.args = as := by
     unfold declaredCall? at declared
     rw [is] at declared
@@ -600,7 +619,7 @@ theorem entered_given (H : Known w permits src env start received m prior) (read
   rw [← same.2] at leads sub
   have present : Present H ready found rd dc.args (Entered g) := entered_present H ready found ran
   have ends := (arguments_row H ready found at_ state stands listed call kids sub read leads present).ok ran
-  exact entered_arguments H ready found state listed hg ⟨dc, made⟩ (made.callee.trans same.1) ran ends
+  exact entered_arguments H ready found state listed hg ⟨_, _, _, _, dc, made⟩ (made.callee.trans same.1) ran ends
 
 /-! ## The statements -/
 

@@ -75,7 +75,7 @@ theorem PrefixBorrows.replay (present : PrefixBorrows r prm src act names fuel a
     {result : RowResult P} (ran : execRow r (withAtoms prm src act names fuel args k) u acc = result)
     (owner : ∀ why, result = .stuck why → stuckOwner why = some .operations) :
     PrefixBorrows r prm src act names fuel args k s acc := by
-  refine present.transfer (SameOff q) same (fun h => h.places) ?_
+  refine present.transfer (SameOff q) same (fun h => h.borrowed) ?_
   intro a rest fin t evs before cut off after more h walk
   have actual := cut.prefix path
   have stop := (CutRow.path_runs actual).symm.trans ((CutRow.path_runs path).trans ran)

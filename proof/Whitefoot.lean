@@ -998,6 +998,7 @@ import Whitefoot.OwnProofs.CallKeeps
 import Whitefoot.OwnProofs.CallBegins
 import Whitefoot.OwnProofs.PassedValid
 import Whitefoot.OwnProofs.PassedApart
+import Whitefoot.OwnProofs.OwnedMoves
 import Whitefoot.OwnProofs.PassedFits
 import Whitefoot.OwnProofs.StartBegun
 import Whitefoot.OwnProofs.EntryKeySets
@@ -1753,6 +1754,13 @@ import Whitefoot.DescribeProof.Forms.PlainGroup
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.CallPath
 import Whitefoot.DescribeProof.PassedArguments
+import Whitefoot.DescribeProof.PassedLive
+import Whitefoot.DescribeProof.PassedParents
+import Whitefoot.DescribeProof.PassedGiven
+import Whitefoot.DescribeProof.PassedCapture
+import Whitefoot.DescribeProof.PassedEntry
+import Whitefoot.DescribeProof.PassedStore
+import Whitefoot.DescribeProof.PassedBase
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.EntryRecords
 import Whitefoot.DescribeProof.HeaderCounters
@@ -1770,10 +1778,16 @@ import Whitefoot.DescribeProof.EntryWay
 import Whitefoot.DescribeProof.DeclaredCalls
 import Whitefoot.DescribeProof.InstanceArguments
 import Whitefoot.DescribeProof.RowCalls
+import Whitefoot.DescribeProof.MovedRows
+import Whitefoot.DescribeProof.RangeSources
 import Whitefoot.DescribeProof.CalleeNames
 import Whitefoot.DescribeProof.CallEdges
 import Whitefoot.DescribeProof.PointEdges
 import Whitefoot.DescribeProof.EntryCalls
+import Whitefoot.DescribeProof.OwedMoves
+import Whitefoot.DescribeProof.CalmRows
+import Whitefoot.DescribeProof.RangeOrigins
+import Whitefoot.DescribeProof.PassedRows
 import Whitefoot.DescribeProof.CallPoints
 import Whitefoot.DescribeProof.EntryRows
 import Whitefoot.DescribeProof.EntryFrame
@@ -1850,6 +1864,7 @@ import Whitefoot.DescribeProof.Expressions.FoundPlaces
 import Whitefoot.DescribeProof.Expressions.ReadRoutes
 import Whitefoot.DescribeProof.Expressions.TargetReads
 import Whitefoot.DescribeProof.Expressions.FoundForms
+import Whitefoot.DescribeProof.Expressions.FormedTargets
 import Whitefoot.DescribeProof.Expressions.FoundMeasures
 import Whitefoot.DescribeProof.Expressions.KnownMeasures
 import Whitefoot.DescribeProof.Expressions.FoundReads
@@ -1891,6 +1906,7 @@ import Whitefoot.DescribeProof.Expressions.Composition
 import Whitefoot.DescribeProof.Expressions.AtomShapes
 import Whitefoot.DescribeProof.Expressions.BindingKeys
 import Whitefoot.DescribeProof.Expressions.Borrows
+import Whitefoot.DescribeProof.Expressions.Formation
 import Whitefoot.DescribeProof.Expressions.Constructions
 import Whitefoot.DescribeProof.Expressions.Values
 import Whitefoot.DescribeProof.Expressions.BorrowStores
@@ -1958,6 +1974,7 @@ import Whitefoot.DescribeProof.KnownReferents.Transfers
 import Whitefoot.DescribeProof.KnownReferents.Code
 import Whitefoot.DescribeProof.KnownReferents.Source
 import Whitefoot.DescribeProof.KnownReferents.Places
+import Whitefoot.DescribeProof.KnownReferents.Typed
 import Whitefoot.DescribeProof.KnownReferents.Captures
 import Whitefoot.DescribeProof.KnownReferents.Declarations
 import Whitefoot.DescribeProof.KnownReferents.Inputs
