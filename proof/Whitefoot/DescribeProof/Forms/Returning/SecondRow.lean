@@ -96,6 +96,7 @@ theorem Here.second_row (h : Here R src m prior s f strand fn s0 st0 inputs)
     rw [second]
     decide
   have start_ : ({ f.point with phase := 0 } : SourcePt) = ⟨fn.name, f.point.pos, 0, none⟩ := by
+    show (⟨f.point.fn, f.point.pos, 0, f.point.caller⟩ : SourcePt) = _
     rw [h.named, h.caller]
   have stage : listStage? (R.params src) (R.source src) fn.name s0.stmt f.point.phase = none := by
     rw [← h.named]
@@ -266,7 +267,7 @@ theorem Here.second_step (h : Here R src m prior s f strand fn s0 st0 inputs)
 /-- The expressions of a return over the held values, and those the source
 wrote for them. -/
 theorem second_exprs {s : Tree} {scope : List (String × String)} (moves : partMove? scope s = some move)
-    (all : ∀ e ∈ rowExprs s, Written e) (kind : s.prod = "return_stmt") {es : List Tree}
+    (all : ∀ e ∈ rowExprs s, DescribeProof.RootTypes.Written e) (kind : s.prod = "return_stmt") {es : List Tree}
     (listed : move.stmt.kids.filter (·.prod == "expr") = es) :
     es.map move.written = s.kids.filter (·.prod == "expr") := by
   obtain ⟨_, es', stmt, back, exprs⟩ := partMove_restored moves all
