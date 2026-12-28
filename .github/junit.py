@@ -1117,7 +1117,8 @@ def stage_judge(script):
 
 class Tests(unittest.TestCase):
     def setUp(self):
-        runner = patch.dict(os.environ, {"RUNNER_ENVIRONMENT": ""})
+        # No test reads the record of the job that runs these tests.
+        runner = patch.dict(os.environ, {"RUNNER_ENVIRONMENT": "", "WHITEFOOT_TIME_BUDGET_RECORD": ""})
         runner.start()
         self.addCleanup(runner.stop)
 
@@ -1173,6 +1174,110 @@ class Tests(unittest.TestCase):
         self.assertIn("6 of 923 accepted cases analyzed afresh", text)
         self.assertIn("type11-pos-interface-member: 1 analyses ran afresh", text)
         self.assertIn("from the job", text)
+        self.assertNotIn("other tests", text)
+
+    def said_of(self, text, case):
+        """What the report of a log says of the failed test `case`."""
+        suites = job_results("job", [self.log(text)], False, [("failure", "unit")], "unit")
+        root = ET.fromstring("<testsuites>" + "".join(suites) + "</testsuites>")
+        return root.find(f".//testcase[@name='{case}']/failure").text
+
+    def test_every_line_before_a_panic_is_kept(self):
+        reasons = "".join(f"  case-{n}: ran afresh\n" for n in range(100))
+        said = self.said_of("     Running tests/corpus.rs (target/gate/deps/corpus-4e5f)\nrunning 1 test\n"
+                            + reasons + "thread 'a::b' (1) panicked at x.rs:1:1:\nwrong\n"
+                            "test a::b ... FAILED\ntest result: FAILED. 0 passed; 1 failed\n", "a::b")
+        self.assertIn("case-0: ran afresh", said)
+        self.assertIn("case-99: ran afresh", said)
+
+    def test_interleaved_output_says_so_and_leads_with_the_panic(self):
+        log = ("     Running tests/corpus.rs (target/gate/deps/corpus-4e5f)\nrunning 2 tests\n"
+               "thread 'a::b' (1) panicked at a.rs:1:1:\nfirst reason\n"
+               "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+               "thread '<unnamed>' (2) panicked at w.rs:2:2:\nworker reason\n"
+               "test a::b ... FAILED\ntest c::d ... FAILED\n"
+               "test result: FAILED. 0 passed; 2 failed\n")
+        said = self.said_of(log, "a::b")
+        self.assertIn("may hold other tests' output", said)
+        self.assertLess(said.index("panicked at a.rs:1:1"), said.index("running 2 tests"))
+        self.assertEqual(said.count("worker reason"), 1)
+        # No panic line names this test: every one of the binary leads.
+        said = self.said_of(log, "c::d")
+        self.assertLess(said.index("worker reason"), said.index("running 2 tests"))
+        self.assertLess(said.index("first reason"), said.index("running 2 tests"))
+
+    def test_a_failed_test_with_no_panic_line_is_said_from_the_log(self):
+        said = self.said_of("     Running tests/corpus.rs (target/gate/deps/corpus-4e5f)\nrunning 1 test\n"
+                            "the reason, printed\ntest a::b ... FAILED\n"
+                            "test result: FAILED. 0 passed; 1 failed\n", "a::b")
+        self.assertIn("the reason, printed", said)
+
+    STOPPED_LOG = ("     Running tests/corpus.rs (target/gate/deps/corpus-4e5f)\n\nrunning 2 tests\n"
+                   "test a ... ok\n== STOP compiler/test-corpus: deadline exceeded ==\n"
+                   "== END compiler/test-corpus: 1800.00 s, exit 124 ==\n")
+
+    def record(self, *stops, suffix=""):
+        """A budget record whose stop record holds `stops`."""
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        record = os.path.join(directory.name, "record")
+        with open(record + suffix + ".stopped", "w", encoding="utf-8") as handle:
+            handle.write("".join(f"{label}\t{reason}\n" for label, reason in stops))
+        return record
+
+    def job_report(self, log, record, step="corpus"):
+        out = self.log("")
+        with patch.dict(os.environ, {"WHITEFOOT_TIME_BUDGET_RECORD": record}):
+            self.assertEqual(main(["job", "--job", "J", "--out", out, "--log", self.log(log),
+                                   "--tests-step", step, "--step", "failure", step]), 0)
+        return ET.parse(out).getroot()
+
+    def test_a_stopped_step_is_said_as_stopped(self):
+        record = self.record(("check/corpus", "interrupted"), ("compiler/test-corpus", "deadline exceeded"))
+        errors = [error.get("message") for error in self.job_report(self.STOPPED_LOG, record).iter("error")]
+        self.assertEqual(errors, [
+            "the test binary was stopped before libtest printed its result",
+            "stopped: compiler/test-corpus (deadline exceeded), check/corpus (interrupted)"])
+        # Failed tests do not explain a stopped step.
+        failed = self.STOPPED_LOG.replace("test a ... ok", "test a ... FAILED")
+        text = ET.tostring(self.job_report(failed, record), encoding="unicode")
+        self.assertIn("the step corpus failed", text)
+        self.assertIn("stopped: compiler/test-corpus (deadline exceeded)", text)
+
+    def test_a_stop_is_said_beside_a_rejection_and_keeps_it_recurring(self):
+        lean = "error: proof/A.lean:3:2: type mismatch\n"
+        record = self.record(("proof-runs", "deadline exceeded"))
+        error = self.job_report(lean, record, "proof").find(".//error")
+        self.assertEqual(error.get("type"), "recurs")
+        self.assertEqual(error.get("message"), "the step proof failed")
+        self.assertIn("stopped: proof-runs (deadline exceeded)", error.text)
+        with patch.dict(os.environ, {"WHITEFOOT_TIME_BUDGET_RECORD": record}):
+            self.assertEqual(self.said_by("recurs", "--log", self.log(lean)), "recurs=true\n")
+
+    def said_by(self, *arguments):
+        return subprocess.run([sys.executable, "-B", os.path.abspath(__file__), *arguments],
+                              check=True, capture_output=True, text=True).stdout
+
+    def test_a_named_record_with_a_stop_marks_nothing_to_recur(self):
+        rejected = self.log("src/backend/heap.c:88:33: error: use of undeclared identifier 'x'\n")
+        # The record of one of the Windows chains, found beside the job's.
+        record = self.record(("windows-corpus", "deadline exceeded"), suffix=".programs")
+        self.assertEqual(self.said_by("recurs", "--record", record, "--log", rejected), "")
+        self.assertEqual(self.said_by("stops", "--record", record, "--record", record + ".programs"),
+                         "note=stopped: windows-corpus (deadline exceeded)\n")
+        clean = self.record()
+        self.assertEqual(self.said_by("recurs", "--record", clean, "--log", rejected), "recurs=true\n")
+        self.assertEqual(self.said_by("stops", "--record", clean), "")
+
+    def test_each_io_hosts_job_names_its_stops(self):
+        with open(os.path.join(WORKFLOWS, "io-hosts.yml"), encoding="utf-8") as handle:
+            text = handle.read()
+        for name, after in (("completion-linux", "completion-windows"), ("completion-windows", "results")):
+            job = text.split(f"\n  {name}:\n", 1)[1].split(f"\n  {after}:\n", 1)[0]
+            self.assertIn("\n      note: ${{ steps.stops.outputs.note }}\n", job, name)
+            [step] = [step for step in re.split(r"\n(?=      - )", job) if "\n        id: stops\n" in step]
+            self.assertIn("if: ${{ failure() && inputs.call }}", step, name)
+            self.assertIn("junit.py stops --record", step, name)
 
     def test_binaries_cargo_did_not_reach_are_not_built(self):
         suites = job_results("unit (ubuntu-24.04)", [self.log(SAMPLE)], False,
@@ -1302,7 +1407,7 @@ class Tests(unittest.TestCase):
         [said] = [step for step in steps if "\n        id: recurs\n" in step]
         for part in ("steps.windows-test-images.outcome == 'failure'",
                      "steps.windows-checks.outcome == 'failure'",
-                     "junit.py recurs --log", "/build-logs/*.log"):
+                     "junit.py recurs --record", "/build-logs/*.log"):
             self.assertIn(part, said)
         for compiling in ("windows-test-images", "windows-checks"):
             [step] = [step for step in steps if "\n        id: %s\n" % compiling in step]

@@ -248,6 +248,40 @@ group_first_record() {
     test ! -e "$dir/lock"
 }
 
+# A stage stopped by its deadline, the sibling the owner then interrupts and
+# the owner each leave a line in the record's stop file, written before any
+# signal or output that could lose it. A command that ends by itself, failed or
+# not, or leaves a process behind, leaves none.
+group_stop_record() {
+    cat > "$dir/stop-record.sh" <<'SCRIPT'
+WHITEFOOT_CHECK_STAGE_GROUP=1 WHITEFOOT_CHECK_KILL_AFTER=0 perl "$1" sibling sh -c 'echo up > "$1"; exec sleep 120' sh "$2" &
+n=0
+while [ ! -s "$2" ] && [ "$n" -lt 6000 ]; do n=$((n + 1)); sleep 0.01; done
+WHITEFOOT_CHECK_STAGE_GROUP=1 WHITEFOOT_CHECK_TIMEOUT=1 WHITEFOOT_CHECK_KILL_AFTER=0 perl "$1" due sleep 30
+wait
+SCRIPT
+    status=0
+    # The owner's default grace before KILL lets the sibling write its line.
+    WHITEFOOT_TIME_BUDGET_RECORD=$dir/record WHITEFOOT_CHECK_TIMEOUT=60 perl "$runner" owner sh "$dir/stop-record.sh" \
+        "$runner" "$dir/sibling-up" > "$dir/stop-record.log" 2>&1 || status=$?
+    test "$status" -eq 143
+    tab=$(printf '\t')
+    grep -qx "due${tab}deadline exceeded" "$dir/record.stopped"
+    grep -qx "sibling${tab}interrupted" "$dir/record.stopped"
+    grep -qx "owner${tab}interrupted" "$dir/record.stopped"
+    test "$(grep -c . "$dir/record.stopped")" -eq 3
+
+    WHITEFOOT_TIME_BUDGET_RECORD=$dir/clean perl "$runner" passing true > "$dir/passing.log" 2>&1
+    status=0
+    WHITEFOOT_TIME_BUDGET_RECORD=$dir/clean perl "$runner" failing sh -c 'exit 124' > "$dir/failing.log" 2>&1 || status=$?
+    test "$status" -eq 124
+    status=0
+    WHITEFOOT_TIME_BUDGET_RECORD=$dir/clean WHITEFOOT_CHECK_KILL_AFTER=0 \
+        perl "$runner" leaving sh -c 'sleep 120 &' > "$dir/leaving.log" 2>&1 || status=$?
+    test "$status" -eq 1
+    test ! -e "$dir/clean.stopped"
+}
+
 # Each wait gives up at its bound, with its message, and an event that comes
 # late still passes. A stand-in for sleep counts the polls, so each case takes
 # no time and its count is the bound itself.
@@ -348,7 +382,7 @@ group_record() {
         sh "$runner" "$dir/continued" '$^O = "linux"; do shift @ARGV; die $@ || $!' \
         > "$dir/recorded.log" 2>&1
     test -f "$dir/continued"
-    grep -q '^  ENFORCED: over took [0-9.]* s, over its 0 s' "$record"
+    grep -q '^  REPORT-ONLY: over took [0-9.]* s, over its 0 s' "$record"
     if grep -q 'within\|parent' "$record"; then exit 1; fi
     test ! -e "$dir/lock"
     status=0
@@ -358,9 +392,9 @@ group_record() {
         WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" linux "$runner" "$label" true > "$dir/$label-recorded.log" 2>&1
         grep -q "^  TABLE: $label has no linux budget" "$record"
     done
-    test "$(grep -c '^  ENFORCED: over took' "$record")" -eq 2
+    test "$(grep -c '^  REPORT-ONLY: over took' "$record")" -eq 2
     WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" linux "$runner" over true > "$dir/over-passed.log" 2>&1
-    test "$(grep -c '^  ENFORCED: over took' "$record")" -eq 3
+    test "$(grep -c '^  REPORT-ONLY: over took' "$record")" -eq 3
     WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" linux "$runner" malformed true > "$dir/malformed.log" 2>&1
     grep -q "malformed needs seconds or - for fast" "$record"
 
@@ -415,7 +449,7 @@ group_classes() {
     grep -q '== BUDGET fallback-before-last: [0-9.]* s of 600 s (linux) ==' "$dir/before-last.log"
     grep -q '== BUDGET NOTE: Linux CPU model "Test Unmapped CPU".*(600 s)' "$dir/before-last.log"
     grep -q '^  NOTE: Linux CPU model "Test Unmapped CPU".*(600 s)' "$dir/before-last-record"
-    if grep -q '^  ENFORCED:\|^  REPORT-ONLY:\|^  TABLE:' "$dir/before-last-record"; then exit 1; fi
+    if grep -q '^  REPORT-ONLY:\|^  TABLE:' "$dir/before-last-record"; then exit 1; fi
     verdict_main "$dir/before-last-record" > "$dir/before-last-verdict.log" 2>&1
     printf 'model name\t: Test Fast CPU Extra\n' > "$dir/near-cpuinfo"
     WHITEFOOT_CPUINFO=$dir/near-cpuinfo WHITEFOOT_TIME_BUDGET_RECORD=$dir/near-record \
@@ -423,7 +457,7 @@ group_classes() {
     grep -q '== BUDGET unknown-max: [0-9.]* s of 600 s (linux) ==' "$dir/near.log"
     grep -q '== BUDGET NOTE: Linux CPU model "Test Fast CPU Extra".*(600 s)' "$dir/near.log"
     grep -q '^  NOTE: Linux CPU model "Test Fast CPU Extra".*(600 s)' "$dir/near-record"
-    if grep -q '^  ENFORCED:\|^  REPORT-ONLY:\|^  TABLE:' "$dir/near-record"; then exit 1; fi
+    if grep -q '^  REPORT-ONLY:\|^  TABLE:' "$dir/near-record"; then exit 1; fi
     verdict_main "$dir/near-record" > "$dir/near-verdict.log" 2>&1
 
     # A known mapping without a column and unreadable cpuinfo use the same
@@ -464,9 +498,9 @@ group_hosts() {
     WHITEFOOT_TIME_BUDGET_RECORD=$dir/linux-record perl "$work/run-host.pl" linux "$runner" over true > "$dir/linux.log" 2>&1
     WHITEFOOT_TIME_BUDGET_RECORD=$dir/windows-record perl "$work/run-host.pl" MSWin32 "$runner" over true > "$dir/windows.log" 2>&1
     for platform in linux windows; do
-        grep -q '^  ENFORCED: over took' "$dir/$platform-record"
+        grep -q '^  REPORT-ONLY: over took' "$dir/$platform-record"
         verdict_main "$dir/$platform-record" > "$dir/$platform-verdict.log" 2>&1
-        grep -q '^  ENFORCED: over took' "$dir/$platform-verdict.log"
+        grep -q '^  REPORT-ONLY: over took' "$dir/$platform-verdict.log"
     done
 
     # Both Linux columns oppose the host's value, so selecting either Linux
@@ -474,7 +508,7 @@ group_hosts() {
     for budget_host in macos windows; do
         case "$budget_host" in
             macos) platform=darwin; kind=REPORT-ONLY; mode=report-only ;;
-            windows) platform=MSWin32; kind=ENFORCED; mode=report-only ;;
+            windows) platform=MSWin32; kind=REPORT-ONLY; mode=report-only ;;
         esac
         WHITEFOOT_TIME_BUDGET_RECORD=$dir/$budget_host-within-record \
             perl "$work/run-host.pl" "$platform" "$runner" host-within true > "$dir/$budget_host-within.log" 2>&1
@@ -491,22 +525,10 @@ group_hosts() {
     done
 }
 
-# WHITEFOOT_BUDGET_REPORT_ONLY records the labels it names as report-only, on
-# Linux too; an unnamed label's overrun stays an enforced entry, and a named
-# label with no budget is still a table fault. No such overrun fails the job.
-group_report_only() {
+# A label with no budget is a table fault, not an overrun.
+group_unlisted() {
     test_table
-    WHITEFOOT_BUDGET_REPORT_ONLY=over WHITEFOOT_TIME_BUDGET_RECORD=$dir/named-record \
-        perl "$work/run-host.pl" linux "$runner" over true > "$dir/named.log" 2>&1
-    grep -q '== OVER BUDGET: report-only: over took' "$dir/named.log"
-    grep -q '^  REPORT-ONLY: over took' "$dir/named-record"
-    verdict_main "$dir/named-record" > "$dir/named-verdict.log" 2>&1
-    WHITEFOOT_BUDGET_REPORT_ONLY=other WHITEFOOT_TIME_BUDGET_RECORD=$dir/unnamed-record \
-        perl "$work/run-host.pl" linux "$runner" over true > "$dir/unnamed.log" 2>&1
-    grep -q '^  ENFORCED: over took' "$dir/unnamed-record"
-    verdict_main "$dir/unnamed-record" > "$dir/unnamed-verdict.log" 2>&1
-    grep -q '^  ENFORCED: over took' "$dir/unnamed-verdict.log"
-    WHITEFOOT_BUDGET_REPORT_ONLY=unlisted WHITEFOOT_TIME_BUDGET_RECORD=$dir/nowhere-record \
+    WHITEFOOT_TIME_BUDGET_RECORD=$dir/nowhere-record \
         perl "$work/run-host.pl" linux "$runner" unlisted true > "$dir/nowhere.log" 2>&1
     grep -q '^  TABLE: unlisted has no linux budget' "$dir/nowhere-record"
 }
@@ -598,7 +620,7 @@ group_cygwin() {
     WHITEFOOT_TIME_BUDGET_RECORD=$dir/cygwin-record \
         perl "$work/run-host.pl" cygwin "$runner" host-over true > "$dir/cygwin.log" 2>&1
     grep -q "== OVER BUDGET: report-only: host-over took [0-9.]* s, over its 0 s windows budget ==" "$dir/cygwin.log"
-    grep -q '^  ENFORCED: host-over took [0-9.]* s, over its 0 s windows budget$' "$dir/cygwin-record"
+    grep -q '^  REPORT-ONLY: host-over took [0-9.]* s, over its 0 s windows budget$' "$dir/cygwin-record"
     WHITEFOOT_TIME_BUDGET_RECORD=$dir/cygwin-within-record \
         perl "$work/run-host.pl" cygwin "$runner" host-within true > "$dir/cygwin-within.log" 2>&1
     grep -q '== BUDGET host-within: [0-9.]* s of 600 s (windows) ==' "$dir/cygwin-within.log"
@@ -882,13 +904,13 @@ group_windows_form() {
     ' "$workflow" > "$dir/windows-steps"
     test -s "$dir/windows-steps"
     if grep -qx noid "$dir/windows-steps"; then exit 1; fi
-    test "$(grep -c '^untimed ' "$dir/windows-steps")" -eq 4
+    test "$(grep -c '^untimed ' "$dir/windows-steps")" -eq 5
     grep -qx 'untimed r' "$dir/windows-steps"
     grep -qx 'untimed vao' "$dir/windows-steps"
-    # The step that says whether a compiler rejected the code and the step
-    # that writes the stage seconds for the engine state no flag: they read
-    # logs and records and are not timed.
-    test "$(grep -cx 'untimed ' "$dir/windows-steps")" -eq 2
+    # The step that says whether a compiler rejected the code, the step that
+    # names the stopped stages and the step that writes the stage seconds for
+    # the engine state no flag: they read logs and records and are not timed.
+    test "$(grep -cx 'untimed ' "$dir/windows-steps")" -eq 3
     sed -n 's/^timed //p' "$dir/windows-steps" | sort > "$dir/windows-step-ids"
     test -s "$dir/windows-step-ids"
 
@@ -1028,9 +1050,9 @@ group_windows_verdict() {
     : > "$record"
     printf 'windows-checks\t1.000\t10\n' > "$record.stages"
     run_windows_verdict GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main > "$dir/verdict-clean.log" 2>&1
-    printf '  ENFORCED: windows-checks took 99.0 s, over its 10 s windows budget\n' > "$record"
-    printf '  ENFORCED: windows-image-imports took 99.0 s, over its 10 s windows budget\n' > "$record.native"
-    printf '  ENFORCED: windows-corpus took 99.0 s, over its 10 s windows budget\n' > "$record.programs"
+    printf '  REPORT-ONLY: windows-checks took 99.0 s, over its 10 s windows budget\n' > "$record"
+    printf '  REPORT-ONLY: windows-image-imports took 99.0 s, over its 10 s windows budget\n' > "$record.native"
+    printf '  REPORT-ONLY: windows-corpus took 99.0 s, over its 10 s windows budget\n' > "$record.programs"
     # The overruns of the three records are listed whatever the event, and
     # fail nothing.
     run_windows_verdict WINDOWS_CHECKS_OUTCOME=success GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main > "$dir/verdict-over.log" 2>&1
@@ -1038,7 +1060,7 @@ group_windows_verdict() {
     grep -q '^time budgets: overruns are listed and do not fail the job$' "$dir/verdict-premerge.log"
     for log in "$dir/verdict-over.log" "$dir/verdict-premerge.log"; do
         for label in windows-checks windows-image-imports windows-corpus; do
-            test "$(grep -c "^  ENFORCED: $label took" "$log")" -eq 1
+            test "$(grep -c "^  REPORT-ONLY: $label took" "$log")" -eq 1
         done
     done
 
@@ -1059,8 +1081,8 @@ group_windows_verdict() {
     run_windows_verdict WINDOWS_CHECKS_OUTCOME=failure > "$dir/verdict-missing-child.log" 2>&1 || status=$?
     test "$status" -eq 1
     grep -F "$record.native" "$dir/verdict-missing-child.log"
-    grep -q '^  ENFORCED: windows-checks took' "$dir/verdict-missing-child.log"
-    grep -q '^  ENFORCED: windows-corpus took' "$dir/verdict-missing-child.log"
+    grep -q '^  REPORT-ONLY: windows-checks took' "$dir/verdict-missing-child.log"
+    grep -q '^  REPORT-ONLY: windows-corpus took' "$dir/verdict-missing-child.log"
     mv "$record.native-saved" "$record.native"
 
     mv "$record" "$record.saved"
@@ -1069,8 +1091,8 @@ group_windows_verdict() {
     run_windows_verdict WINDOWS_CHECKS_OUTCOME=failure > "$dir/verdict-unreadable.log" 2>&1 || status=$?
     test "$status" -eq 1
     grep -F "cannot read budget record $record:" "$dir/verdict-unreadable.log"
-    grep -q '^  ENFORCED: windows-image-imports took' "$dir/verdict-unreadable.log"
-    grep -q '^  ENFORCED: windows-corpus took' "$dir/verdict-unreadable.log"
+    grep -q '^  REPORT-ONLY: windows-image-imports took' "$dir/verdict-unreadable.log"
+    grep -q '^  REPORT-ONLY: windows-corpus took' "$dir/verdict-unreadable.log"
 }
 
 # Use the production launcher with small payloads in place of Windows
@@ -1146,7 +1168,7 @@ PAYLOAD
             print "  sleep 0.02"
             print "done"
             print "test \"$attempt\" -lt 3000"
-            sub(/WHITEFOOT_CHECK_TIMEOUT=480/, "WHITEFOOT_CHECK_KILL_AFTER=0 WHITEFOOT_CHECK_TIMEOUT=1")
+            sub(/WHITEFOOT_CHECK_TIMEOUT=480/, "WHITEFOOT_CHECK_KILL_AFTER=1 WHITEFOOT_CHECK_TIMEOUT=1")
         }
         mode == "interrupt" && $2 == "stage" && $3 == "windows-corpus-build" {
             sub(/WHITEFOOT_CHECK_TIMEOUT=480/, "WHITEFOOT_CHECK_KILL_AFTER=60 WHITEFOOT_CHECK_TIMEOUT=480")
@@ -1214,11 +1236,15 @@ PAYLOAD
     test "$status" -ne 0
     grep -q '^== STOP windows-corpus-build: deadline exceeded ==$' "$log"
     gone "$WINDOWS_TEST_PROGRAM_PID"
+    stage_log="$RUNNER_TEMP/build-logs/windows-corpus-build.log"
+    grep -q '^== STOP windows-corpus-build: deadline exceeded ==$' "$stage_log"
+    grep -q '^== END windows-corpus-build: .* exit 124 ==$' "$stage_log"
+    grep -q "^windows-corpus-build$(printf '\t')deadline exceeded$" "$WHITEFOOT_TIME_BUDGET_RECORD.programs.stopped"
     if grep -q 'windows-corpus-build' "$WHITEFOOT_TIME_BUDGET_RECORD.programs"; then exit 1; fi
     awk -F '\t' '$1 == "windows-corpus-build" && $2 >= 1 && $3 == 60 { found = 1 }
         END { exit !found }' "$WHITEFOOT_TIME_BUDGET_RECORD.programs.stages"
     run_windows_verdict WINDOWS_CHECKS_OUTCOME=failure > "$dir/verdict-timeout.log" 2>&1
-    test "$(grep -Ec '^  (ENFORCED|REPORT-ONLY): windows-image-imports took' "$dir/verdict-timeout.log")" -eq 1
+    test "$(grep -Ec '^  REPORT-ONLY: windows-image-imports took' "$dir/verdict-timeout.log")" -eq 1
     if grep -q 'windows-corpus-build' "$dir/verdict-timeout.log"; then exit 1; fi
 
     # Require both first stages to be live before interrupting the owner.
@@ -1265,7 +1291,7 @@ group_verdict_mode() {
     for host in linux MSWin32; do
         record=$dir/$host-record
         WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" "$host" "$runner" over true > "$dir/$host.log" 2>&1
-        grep -q '^  ENFORCED: over took' "$record"
+        grep -q '^  REPORT-ONLY: over took' "$record"
         # The same overrun passes on every event, among them the events that
         # failed it before the engine judged the budgets: a push to main, and
         # a scheduled or by-hand run on main.
@@ -1274,13 +1300,13 @@ group_verdict_mode() {
             # shellcheck disable=SC2086
             verdict_as $event "$record" > "$dir/$host-event.log" 2>&1
             grep -q '^time budgets: overruns are listed and do not fail the job$' "$dir/$host-event.log"
-            grep -q '^  ENFORCED: over took' "$dir/$host-event.log"
+            grep -q '^  REPORT-ONLY: over took' "$dir/$host-event.log"
             if grep -q 'TABLE FAULT' "$dir/$host-event.log"; then exit 1; fi
         done
         # The workflow's name changes nothing either.
         env GITHUB_EVENT_NAME=schedule GITHUB_WORKFLOW=weekly GITHUB_REF=refs/heads/main \
             perl "$runner" --budget-verdict "$record" > "$dir/$host-weekly.log" 2>&1
-        grep -q '^  ENFORCED: over took' "$dir/$host-weekly.log"
+        grep -q '^  REPORT-ONLY: over took' "$dir/$host-weekly.log"
         # The variables of the event this test runs in change nothing.
         env GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main \
             perl "$runner" --budget-verdict "$record" > "$dir/$host-inherited.log" 2>&1
@@ -1436,13 +1462,20 @@ group_scale() {
     WHITEFOOT_BUDGET_ESTIMATE=500 WHITEFOOT_TIME_BUDGET_RECORD=$dir/over-record \
         perl "$work/run-host.pl" linux "$runner" scaled-over true > "$dir/over.log" 2>&1
     grep -q '^== OVER BUDGET: report-only: scaled-over took [0-9.]* s, over its 0 s linux budget ==$' "$dir/over.log"
-    grep -q '^  ENFORCED: scaled-over took [0-9.]* s, over its 0 s linux budget$' "$dir/over-record"
+    grep -q '^  REPORT-ONLY: scaled-over took [0-9.]* s, over its 0 s linux budget$' "$dir/over-record"
+    # On a model with no column the note names the scaled seconds judged.
+    printf 'model name\t: Unmapped CPU\n' > "$dir/unmapped-cpuinfo"
+    WHITEFOOT_CPUINFO=$dir/unmapped-cpuinfo WHITEFOOT_BUDGET_ESTIMATE=500 \
+        perl "$work/run-host.pl" linux "$runner" scaled true > "$dir/unmapped.log" 2>&1
+    judged=$(sed -n 's/^== BUDGET scaled: [0-9.]* s of \([0-9]*\) s (linux) ==$/\1/p' "$dir/unmapped.log")
+    test -n "$judged"
+    grep -q "scaled uses the slowest Linux class budget ($judged s) ==\$" "$dir/unmapped.log"
     # The command's own status is kept, and the budget is still compared.
     status=0
     WHITEFOOT_BUDGET_ESTIMATE=500 WHITEFOOT_TIME_BUDGET_RECORD=$dir/status-record \
         perl "$work/run-host.pl" linux "$runner" scaled-over sh -c 'exit 17' > "$dir/status.log" 2>&1 || status=$?
     test "$status" -eq 17
-    grep -q '^  ENFORCED: scaled-over took ' "$dir/status-record"
+    grep -q '^  REPORT-ONLY: scaled-over took ' "$dir/status-record"
     # The host's column decides, as for any row: macOS reports the overrun.
     WHITEFOOT_BUDGET_ESTIMATE=500 WHITEFOOT_TIME_BUDGET_RECORD=$dir/macos-record \
         perl "$work/run-host.pl" darwin "$runner" scaled-over true > "$dir/macos.log" 2>&1
@@ -1502,9 +1535,9 @@ group_scale() {
 # Each group runs in a subshell of its own in the background, with its trace
 # kept, so that a failure names the group and the commands it ran last.
 running=
-for group in timeout grace cancelled signal orphan stop_report owner_stop first_record waits status exclusion refused_group parallelism \
+for group in timeout grace cancelled signal orphan stop_report owner_stop first_record stop_record waits status exclusion refused_group parallelism \
     comparison_interpreter comparison_firn \
-    record classes macos hosts report_only record_file cpu cygwin missing_command \
+    record classes macos hosts unlisted record_file cpu cygwin missing_command \
     windows_form windows_shell windows_verdict windows_join verdict_mode stages stage_record_failure budget_record_failure scale \
     over_budget; do
     mkdir "$work/$group"
