@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.ResultOrigin
 import Whitefoot.DescribeProof.Forms.ListTypes
 import Whitefoot.DescribeProof.AfterReturn
 import Whitefoot.DescribeProof.Entries
@@ -127,6 +128,33 @@ theorem predecessor_object
     (stage (pt := g.point) (s0 := s0) stageAt).2.2.1 item
     (object_filled h free (soFar_before so row.before) others here expressions writes stageAt item form object)
 
+/-- At the first ready point after the call, use the continuation's
+result and the slot comparison at the same covered valuation. -/
+theorem resumed_typed (h : DescribePremises w permits src env start received)
+    {strand : Strand SourcePt} {s0 e : Tree} {st0 : State (R.setting src)}
+    {inputs : SValuation → Prop} {i : Nat} {x : String}
+    (here : Here R src m prior s f strand fn s0 st0 inputs)
+    (ret : s0.stmt.prod = "return_stmt") (exprs : s0.stmt.kids.filter (·.prod == "expr") = es)
+    (item : es[i]? = some e) (phase : f.point.phase = afterListed es.length i)
+    (name : (listedValues (R.params src) (R.stateParams src) (R.source src) fn.name
+      f.point.pos (scopeAt fn f.point.pos) es)[i]? = some x)
+    (producer : Nat)
+    (back : ∀ edge ∈ Formed.liveEdges (R.params src) (R.stateParams src) (R.source src) fn,
+      edge.dst = f.point → edge.src.pos = f.point.pos ∧ edge.src.phase = producer ∧ SlotOrigin.Supplies x edge)
+    (typeOf : ∀ t, (R.stateParams src).exprTy fn f.point.pos e = some t → st0.tyOf (st0.canon x) = some t) :
+    ∀ value, m.store.get? (listSlot f.readAct i) = some (.owned value) →
+      ∀ t, (R.stateParams src).exprTy fn f.point.pos e = some t → typedHeld (R.setting src) (.owned value) t = true := by
+  have later : f.point.phase ≠ 0 := by rw [phase]; unfold afterListed; split <;> omega
+  obtain ⟨v, hv, covered⟩ := here.admits
+  obtain ⟨_, _, _, typed⟩ := here.supplied_value (B := fun _ => True) h.accepts h.reads h.laws
+    later producer x (fun _ => trivial) back v hv
+  have slots := of_slots here.fn_ here.stands ret exprs (here.slots st0 here.state v hv covered)
+  have lt : i < count es.length f.point.phase := by
+    rw [phase, finished_count (List.getElem?_eq_some_iff.mp item).1]
+    exact Nat.lt_succ_self _
+  intro value got t ty
+  exact typed _ t (slots i lt x name (.owned value) got) (typeOf t ty)
+
 /-- A source or supplied body returns to the saved list stage. The
 argument walk and the callee each preserve the older slots in their own
 interval. The continuation types the value actually written back. -/
@@ -147,17 +175,29 @@ theorem predecessor_after_call
     (ends : CalleeEnds R src prior s g.act earlier k rs atEnd)
     (arguments : Earlier g.act i made.store store)
     (body : Earlier g.act i store atEnd.store)
-    (typed : ∀ value, m.store.get? (listSlot f.readAct i) = some (.owned value) →
-      ∀ t, (R.stateParams src).exprTy fn pos e = some t → typedHeld (R.setting src) (.owned value) t = true) :
+    {current : Strand SourcePt} {s0 : Tree} {st0 : State (R.setting src)}
+    {inputs : SValuation → Prop} {x : String}
+    (here : Here R src m prior s f current fn s0 st0 inputs)
+    (atPos : f.point.pos = pos) (ret : s0.stmt.prod = "return_stmt")
+    (exprs : s0.stmt.kids.filter (·.prod == "expr") = es)
+    (listed : (listedValues (R.params src) (R.stateParams src) (R.source src) fn.name
+      f.point.pos (scopeAt fn f.point.pos) es)[i]? = some x)
+    (back : ∀ edge ∈ Formed.liveEdges (R.params src) (R.stateParams src) (R.source src) fn,
+      edge.dst = f.point → edge.src.pos = f.point.pos ∧ edge.src.phase = g.point.phase ∧ SlotOrigin.Supplies x edge)
+    (typeOf : ∀ t, (R.stateParams src).exprTy fn pos e = some t → st0.tyOf (st0.canon x) = some t) :
     ListPredecessor (R.stateParams src) fn pos es s f m prior := by
   obtain ⟨got, kept⟩ := returned_list_slot h free ex ready arrives plain row ends
   have resumed := (returned_writes h free ex ready arrives row ends).1
+  rw [← atPos] at typeOf
+  have phase : f.point.phase = afterListed es.length i := by rw [resumed]; exact next
+  have typed := resumed_typed h here ret exprs item phase listed g.point.phase back typeOf
+  rw [atPos] at typed
   have own : g.act = f.readAct := ((SourcePt.reading_plain plain).1 _).symm.trans row.own
   rw [own] at arguments body
   refine ⟨made, earlier, g, row.before, row.ready, name, place, plain, row.own, ?_⟩
   dsimp only
   rw [index]
-  refine .inr ⟨by rw [resumed]; exact next, e, item, ?_, _, got, typed _ got⟩
+  refine .inr ⟨phase, e, item, ?_, _, got, typed _ got⟩
   exact fun j lt => (kept j lt).trans ((body j lt).trans (arguments j lt))
 
 private theorem other_step (h : DescribePremises w permits src env start received)

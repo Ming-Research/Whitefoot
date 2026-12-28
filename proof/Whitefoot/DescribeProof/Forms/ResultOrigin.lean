@@ -58,18 +58,18 @@ theorem supplied (P : RootTypes.Placed prm sp src fn settled code derives) (entr
 
 /-- The predecessor is determined by the point, including whether a
 part move delayed evaluation to the second row. -/
-theorem at_one (P : RootTypes.Placed prm sp src fn settled code derives) (entry : sp.entry fn = some sig)
-    (caller : pt.caller = none) (one : pt.phase = 1) {i : Into σ SPt}
+theorem at_unique (P : RootTypes.Placed prm sp src fn settled code derives) (entry : sp.entry fn = some sig)
+    (caller : pt.caller = none) (later : pt.phase ≠ 0) (producer : Nat) {i : Into σ SPt}
     (mem : (SPt.of pt, i) ∈ (buildFn prm sp src fn settled).table)
     (back : ∀ e ∈ liveEdges prm sp src fn, e.dst = pt →
-      e.src.pos = pt.pos ∧ e.src.phase = evalPhase fn pt.pos ∧ SuppliesWith B x e) :
+      e.src.pos = pt.pos ∧ e.src.phase = producer ∧ SuppliesWith B x e) :
     SlotOrigin B code x (SymCode.into code (SPt.of pt)) := by
   have into : SymCode.into code (SPt.of pt) = i := P.into _ mem
   rw [into]
   rcases Formed.machine_entry prm sp src fn settled entry caller mem with
     first | ⟨_, _, _, _, e, he, dst, headed, _⟩ | ⟨r, found, same, _⟩
-  · rw [first, Formed.entry_phase] at one
-    cases one
+  · rw [first, Formed.entry_phase] at later
+    exact (later rfl).elim
   · rw [(back e he dst).2.2.1] at headed
     cases headed
   · rcases RootTypes.joined_shape prm sp src fn found with ⟨e, he, dst, _, shape⟩ |
@@ -89,6 +89,21 @@ variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List
   {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree}
   {st0 : State (R.setting src)} {inputs : SValuation → Prop}
 
+theorem Here.supplied_value {B : Held → Prop} (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (later : f.point.phase ≠ 0) (producer : Nat) (x : String)
+    (owns : ∀ u, B (.owned u))
+    (back : ∀ e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) fn, e.dst = f.point →
+      e.src.pos = f.point.pos ∧ e.src.phase = producer ∧
+        SlotOrigin.SuppliesWith B x e) :
+    SlotValueWith B st0 inputs x := by
+  obtain ⟨settled, sig, entry, _, P, _⟩ := RootTypes.part_placed R src accepts reads laws h.mem
+  have ordered := (RootTypes.code_induction P.formed (fun _ _ => True) (fun _ _ _ _ _ => trivial)
+    (SPt.of f.point) st0 h.state).1
+  obtain ⟨i, mem⟩ := P.only _ ordered h.named
+  exact SlotOrigin.value owns laws P.formed (Formed.accepted_wellFormed R src accepts reads laws)
+    (traced_run h.traced) st0 h.state (SlotOrigin.at_unique P entry h.caller later producer mem back)
+
 theorem Here.result_value {B : Held → Prop} (h : Here R src m prior s f strand fn s0 st0 inputs)
     (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
     (one : f.point.phase = 1)
@@ -96,13 +111,8 @@ theorem Here.result_value {B : Held → Prop} (h : Here R src m prior s f strand
     (back : ∀ e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) fn, e.dst = f.point →
       e.src.pos = f.point.pos ∧ e.src.phase = evalPhase fn f.point.pos ∧
         SlotOrigin.SuppliesWith B (takenName f.point.pos) e) :
-    SlotValueWith B st0 inputs (takenName f.point.pos) := by
-  obtain ⟨settled, sig, entry, _, P, _⟩ := RootTypes.part_placed R src accepts reads laws h.mem
-  have ordered := (RootTypes.code_induction P.formed (fun _ _ => True) (fun _ _ _ _ _ => trivial)
-    (SPt.of f.point) st0 h.state).1
-  obtain ⟨i, mem⟩ := P.only _ ordered h.named
-  exact SlotOrigin.value owns laws P.formed (Formed.accepted_wellFormed R src accepts reads laws)
-    (traced_run h.traced) st0 h.state (SlotOrigin.at_one P entry h.caller one mem back)
+    SlotValueWith B st0 inputs (takenName f.point.pos) :=
+  h.supplied_value accepts reads laws (by omega) (evalPhase fn f.point.pos) (takenName f.point.pos) owns back
 
 /-- Both a propagating let and a match take the result of an entered call.
 Their continuations name that result even after a part move. -/
