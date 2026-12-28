@@ -93,7 +93,8 @@ theorem handle_step {w : Witness R} {permits : HostPermits} {env : Env}
   unfold HandleRow at row
   dsimp only at row
   have goes : ∀ st1, m1.strand? s = some st1 →
-      m1.strand? s = some { strand with steps := strand.steps + 1,
+      m1.strand? s = some { strand with
+        steps := strand.steps + 1
         frames := { f with point := next } :: callers } →
       st1.goesOn = some { f with point := next } ∧ st1.owedPlaces = [] := by
     intro st1 found after
