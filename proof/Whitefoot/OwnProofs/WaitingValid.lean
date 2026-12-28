@@ -241,7 +241,7 @@ private theorem owed_keeps (h : R.StepFrom m s st m') {p : Pending} {tail : List
         rintro rfl
         refine ConsumeKeeps.life_untouched h.next_reached.statementsLive ended (by rw [eq]; rfl)
           (st' := { st with steps := st.steps + 1, pending := pend ++ tail }) (by rw [eq, ← strands]; rfl)
-          (fun same => ?_) mem (.inr (by rw [mode]; simp [Mode.begun]))
+          (fun same => ?_) mem (.inr (by rw [mode]; simp [Mode.begun, Atomic.held]))
         obtain rfl := self (by rw [own]; exact same.trans sid)
         exact ⟨rfl, rfl⟩
       have aside : Root.binding f.act x' ≠ .binding g.act x := by

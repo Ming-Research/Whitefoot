@@ -153,6 +153,11 @@ theorem control_step {env : Env} {f : Frame P} {callers : List (Frame P)} {ctl :
     refine replaced' (nothing.append ?_)
     intro _ _ mem
     simp at mem
+  case tail =>
+    rw [tail_strands h]
+    refine replaced' ?_
+    intro _ _ mem
+    simp [empty] at mem
   case call => rw [call_strands h]; exact replaced' nothing
   case ret =>
     rcases ret_strands h with same | ⟨_, _, _, same⟩ | ⟨_, _, _, same⟩ | ⟨_, _, _, same⟩
@@ -525,7 +530,8 @@ theorem step_left {m' : Machine P} (h : R.StepFrom m s st m')
       refine two ?_
       rw [same]
       exact replaced' (by rw [empty]; exact Plain.nil)
-    · obtain ⟨X, same, _, empty, _⟩ := Hold.atomic_out live found going fuel hp mode hfr next
+    · obtain ⟨X, same, _, empty, _⟩ := Hold.atomic_out live found going fuel hp mode hfr
+        ((reached_inv1 reach.1 reach.2.2.1).1.held_alone found mode) next
       refine two ?_
       rw [same]
       exact replaced' (by rw [empty]; exact nothing)
@@ -543,7 +549,7 @@ theorem delivery_held (reach : R.Reached m) (run : R.AgreedRun m) :
   induction run with
   | start _ _ =>
     intro y hy _ _ due
-    simp only [Machine.start, List.mem_singleton] at hy
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
     subst hy
     cases due
   | @step m m' src run step _ _ _ old =>
