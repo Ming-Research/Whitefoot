@@ -619,7 +619,7 @@ theorem created_listed (H : FormsProof.Here R src m prior s f strand fn s0 st0 i
     have ends := (List.mem_filter.1 ends).2
     rw [made.exit] at ends
     cases ends
-  obtain ⟨taken, begins, transfer⟩ := (H.listed accepts reads).2.1 e own
+  obtain ⟨taken, begins, _, transfer⟩ := (H.listed accepts reads).2.1 e own
   obtain ⟨after, taken_⟩ := begins.1 acts _ eq (Formed.atom_rootless value).plain
   have formed := H.formed _ transfer
   rw [taken_] at formed
@@ -679,7 +679,7 @@ theorem created_value (H : FormsProof.Here R src m prior s f strand fn s0 st0 in
     unfold exprActs
     exact value
   -- The acts begin an edge of the point.
-  obtain ⟨taken, begins, transfer⟩ := (H.listed accepts reads).2.1 e own
+  obtain ⟨taken, begins, _, transfer⟩ := (H.listed accepts reads).2.1 e own
   obtain ⟨after, taken_⟩ := begins.1 acts _ eq (Formed.atom_rootless value).plain
   rw [taken_] at transfer
   have edge : FormsProof.OnEdge R src f st0 acts := ⟨after, transfer⟩
