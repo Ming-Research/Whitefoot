@@ -28,7 +28,7 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
-    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
+    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
     form i moved fields apart values tag targets binders guard
   have stem : WrittenStem (nm "written") := ⟨s!"{pt.pos}.{pt.phase} ", rfl⟩
   have hEdge : ∀ (k : Nat) q acts owns, ReachesSite f q → Walks (sourceFixes sp f) acts →
@@ -51,9 +51,9 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
     intro acts c w
     exact edges_append (hEdge _ _ _ _ (hOn _ _) (w.append (walks_one trivial)))
       (hEdge _ _ _ _ (hOn _ _) (w.append (walks_one trivial)))
-  have hSteps : ∀ v opt steps est, (steps, est) ∈ armSteps v opt →
-      RootTypes.ArmStep s pt.pos v opt steps ∧ Locals est := by
-    intro v opt steps est mem
+  have hSteps : ∀ after v opt steps est, (steps, est) ∈ armSteps after v opt →
+      RootTypes.ArmStep s pt.pos v after opt steps ∧ Locals est := by
+    intro after v opt steps est mem
     obtain ⟨arm, locals⟩ := RootTypes.arm_steps (x := (steps, est)) (pattern := armPattern)
       (A := fun k => nm s!"arm {k}") (N := fun k t => nm s!"arm {k} {t}") mem
     exact ⟨arm, arm_locals locals⟩
@@ -63,8 +63,8 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
     intro acts after v opt clear safe w u
     simp only [armEdges]
     refine edges_flat fun ⟨⟨steps, est⟩, k⟩ hx => ?_
-    obtain ⟨arm, locals⟩ := hSteps _ _ _ _ (RootTypes.mem_index hx)
-    exact edge_walk reads hf formal locals (hOn _ _) ((w.append (arm_walks safe clear arm)).append u)
+    obtain ⟨arm, locals⟩ := hSteps _ _ _ _ _ (RootTypes.mem_index hx)
+    exact edge_walk reads hf formal locals (hOn _ _) (w.append (arm_walks safe clear u arm))
   have hReturn : ∀ q rest, (q, rest) ∈ returned → ReachesSite f (some q) ∧ Walks (sourceFixes sp f) rest := by
     intro q rest hx
     obtain ⟨p, mem, eq⟩ := List.mem_map.1 hx
@@ -154,8 +154,9 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
         obtain ⟨w, output⟩ := (evaluations I fuel).place _ _ take.path (acts, q) made
         split
         · next bs es hbs hes =>
-          refine hEdge _ _ _ _ following_site ((w.append (walks_flatten ?_)).append ?_)
-          · refine Formed.gives_mapM (P := Walks (sourceFixes sp f)) _ (fun ⟨fld, bd⟩ hx => ?_) bs hbs
+          refine hEdge _ _ _ _ following_site (walks_pairs w ?_ ?_)
+          · refine Formed.gives_mapM (P := fun l : Act σ × Act σ =>
+              Calm (sourceFixes sp f) l.1 ∧ Calm (sourceFixes sp f) l.2) _ (fun ⟨fld, bd⟩ hx => ?_) bs hbs
             obtain ⟨fb, hfb, kids⟩ := List.mem_filterMap.1 hx
             split at kids
             · next tf y tb hk =>
@@ -165,9 +166,9 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
               dsimp only at made'
               split at made'
               · cases made'
-                exact .calm trivial (walks_one clear)
+                exact ⟨trivial, clear⟩
               · cases made'
-                exact .calm trivial (walks_one clear)
+                exact ⟨trivial, clear⟩
               · cases made'
             · cases kids
           · split at hes
@@ -189,8 +190,7 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
     intro is tuple acts made
     simp only [listed] at made
     obtain ⟨c, found, made⟩ := Option.bind_eq_some_iff.1 made
-    obtain ⟨⟨g, as⟩, _, made⟩ := Option.bind_eq_some_iff.1 made
-    dsimp only at made
+    obtain ⟨results, _, made⟩ := Option.bind_eq_some_iff.1 made
     obtain ⟨_, made⟩ := RootTypes.guarded made
     cases made
     have back := row.right (by decide) (by decide) found
@@ -293,6 +293,7 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
             (List.mem_of_find?_eq_some found) (RootTypes.found_prod found)
           split
           · exact hCall _ _ _ _ hResume (declared_args args decl) (hListed is tuple _ rfl)
+          · exact hCall _ _ _ _ hAgain (declared_args args decl) .nil
           · exact edges_nil
         · exact edges_nil
       · split
@@ -340,7 +341,15 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
     · next some_ =>
       obtain ⟨e, prop⟩ := Option.isSome_iff_exists.1 some_
       exact edges_append (hEdge _ _ _ _ hNext (hSucceeded is e prop _)) (hReturning _ _ (hFailed _))
-    · exact hEdge _ _ _ _ hNext .nil
+    · split
+      · next tuple =>
+        split
+        · split
+          · exact hEdge _ _ _ _ hNext (hListed is tuple _ rfl)
+          · exact edges_nil
+          · exact hEdge _ _ _ _ hNext .nil
+        · exact hEdge _ _ _ _ hNext .nil
+      · exact hEdge _ _ _ _ hNext .nil
   -- A delivery binds the enclosing value initializer.
   · have is := RootTypes.kind_plain dispatched (by decide) (by decide)
     have back := row.other (by rw [dispatched]; decide)
@@ -371,7 +380,7 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
         (List.mem_of_find?_eq_some found) (by rw [RootTypes.found_prod found]; decide)
       have args := seen_args back.atoms seen (RootTypes.found_prod found)
       split
-      · next dc u called got =>
+      · next dc param place called got =>
         have target := update_input reads hf hs back row.names row.target is left found seen got
         split
         · next made =>
@@ -414,8 +423,10 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
       split
       · next called =>
         refine hCall _ _ _ _ ?_ (declared_args args called) .nil
+        simp only [alone]
         split
         · exact hDiscard _
+        · exact literal_site 15 (by decide)
         · exact hNext
       · exact hStart _ _ hResume args
       · split
@@ -478,8 +489,8 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
         split
         · exact hCall _ _ _ _ hAgain ok .nil
         · refine edges_flat fun ⟨⟨steps, est⟩, k⟩ hx => ?_
-          obtain ⟨arm, locals⟩ := hSteps _ _ _ _ (RootTypes.mem_index hx)
-          exact hWith _ _ _ _ _ locals (hOn _ _) ok (arm_walks heldOK clear arm)
+          obtain ⟨arm, locals⟩ := hSteps _ _ _ _ _ (RootTypes.mem_index hx)
+          exact hWith _ _ _ _ _ locals (hOn _ _) ok (arm_walks heldOK clear .nil arm)
       · split
         · next acts v made =>
           have w := expr_walks I input.read made

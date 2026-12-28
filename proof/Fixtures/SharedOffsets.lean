@@ -1,4 +1,5 @@
-import Fixtures.FormedReferences
+import Fixtures.DerivedSites
+import Whitefoot.SiteLaunches
 
 /-! # Offsets that are one value have one number
 
@@ -12,7 +13,22 @@ compared: that two offsets that are one value have one number is what
 namespace SharedOffsets
 
 open Kernel DerivedSites
-open FormedReferences (launchFrom env)
+
+def env : Env := { overlap := fun _ _ => true }
+
+/-- The machine at which a frame launches a site, with that frame, looked for
+along the root's own steps. -/
+def launchFrom (code : SiteCode) : Nat → Machine SourcePt → Option (Machine SourcePt × Frame SourcePt)
+  | 0, _ => none
+  | n + 1, m =>
+    let launching : Option (Frame SourcePt) :=
+      (m.strand? []).bind fun st => st.frames.head?.filter fun f =>
+        match execRow st.reach (Code.rowAt code f.point f.act) m.store [] with
+        | .ok _ _ (.overlap ..) => true
+        | _ => false
+    match launching with
+    | some f => some (m, f)
+    | none => (stepBy code env m []).bind (launchFrom code n)
 
 /-- `main` calls `part` with the offsets 1 and 5, and `m` is one more than
 `from_`. -/
@@ -40,12 +56,12 @@ def element (c : SiteCode) : Option SitePlace :=
     ((c.launchView f.point).member 0).accesses.findSome? fun a => a.place.filter (·.ranged)
 
 /-- What strand `y`, run alone, has read of each offset of a place where it
-reads the last one. -/
+makes the access. -/
 def alone (c : SiteCode) (y : StrandId) (p : SitePlace) : Nat → Machine SourcePt → List (Option Nat) →
     Option (List (Option Nat))
   | 0, _, _ => none
   | n + 1, m, seen =>
-    if lastRead y p.fn p.offsets m then some seen
+    if standsAt y p.fn p.here m then some seen
     else (stepBy c env.solo m y).bind fun m' => alone c y p n m' (seenAt y p.fn p.offsets m' seen)
 
 /-- What iteration `k` reads of the offsets of its element. -/

@@ -8,6 +8,6 @@ arrival or its end. `FormsReachEdges` and `EdgesReachArrivals` give it. -/
 def FormsTakeActs : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     ReferentsTyped → ReferentsKnown → ReferentsLedAlike → EveryDescribed WritesTake → ExpressionsTakeActs → OthersAndAtomic →
-      EveryDescribed FormsTake
+      StartedCallsPrecede → HeaderPartsFollow → EveryDescribed FormsTake
 
 end Kernel

@@ -61,6 +61,9 @@ variable {P Q T : Type}
   places of two members, from what holds where both accesses are made [PAR-1]:
   with no certificate's relations, or with those of its steps, the first place
   then the lower iteration's [PAR-3].
+- `never`: for two places at a point, under a certificate's relations where some
+  are given, whether what the members establish says that no two of them make
+  both accesses [PAR-1].
 - `loc`: the location each place of the view names there, if it resolves to
   one.
 - `value`: the values the captured symbols may have where member `k`, run
@@ -81,6 +84,7 @@ structure LaunchReading (P Q T : Type) where
   views : P → SiteView Q
   cells : P → TypeCells T
   answers : P → Option (List Stated) → Q → Q → Query T → Bool
+  never : P → Option (List Stated) → Q → Q → Bool
   loc : P → Q → Option (Loc T)
   value : Machine P → Frame P → Nat → Q → Valuation → Prop
   side : Q → Q → Bool → Sym → Sym
@@ -100,6 +104,7 @@ def LaunchReading.ofLaunch (views : P → SiteView Q) (states : P → OverlapAt 
   views := views
   cells pt := (states pt).tc
   answers pt _ _ _ := (states pt).pr
+  never _ _ _ _ := false
   loc := loc
   value m₀ f _ _ v := v = val m₀ f
   side _ _ _ := id
@@ -248,10 +253,12 @@ structure LaunchReading.Pair (r : LaunchReading P Q T) (J : Judges Q) (pt : P) (
   secondLoc : r.loc pt q = some l'
 
 /-- Where the judges separate two places at a point, OWN-7's judgment
-separates the locations they name there, each side's symbols its own. -/
+separates the locations they name there, each side's symbols its own, or the two
+accesses are answered never both made. -/
 def SeparatesAt (J : Judges Q) (r : LaunchReading P Q T) (pt : P) : Prop :=
   ∀ k k' p q ask l l', r.Pair J pt k k' p q ask l l' →
-    judgeLoc (r.cells pt) (r.answers pt ask p q) (l.mapSyms (r.side p q false)) (l'.mapSyms (r.side p q true)) = .disjoint
+    r.never pt ask p q = true ∨
+      judgeLoc (r.cells pt) (r.answers pt ask p q) (l.mapSyms (r.side p q false)) (l'.mapSyms (r.side p q true)) = .disjoint
 
 /-- Two members of the view at `pt` access places that name `l` and `l'`
 there, and the judges separate the two places. -/
@@ -268,7 +275,7 @@ theorem RunReading.separatesAt_of {r : RunReading P Q T} {J : Judges Q} {pt : P}
     (h : Kernel.SeparatesAt J r.launch pt) : r.SeparatesAt J pt := by
   rintro l l' ⟨k, k', p, q, different, first, second, separate, named, named'⟩
   have judged : judgeLoc (r.states pt).tc (r.states pt).pr (l.mapSyms id) (l'.mapSyms id) = .disjoint :=
-    h k k' p q none l l' ⟨different, first, second, separate, named, named'⟩
+    (h k k' p q none l l' ⟨different, first, second, separate, named, named'⟩).resolve_left Bool.false_ne_true
   rwa [Loc.mapSyms_id, Loc.mapSyms_id] at judged
 
 /-- `SeparatesAt` at each point a source's code launches a site from. -/
@@ -289,6 +296,8 @@ def LaunchReading.Compared (r : LaunchReading P Q T) (J : Judges Q) (m₀ : Mach
 - `answers`: each question answered yes of the places of two members is true
   of the values both have where they make the accesses, but for whether two
   places are apart, which `apart` states.
+- `made`: two accesses that two members do make are not answered never both
+  made.
 - `apart`: two locations of the site that stand there and are separated by the
   answer that they are apart are apart. The answer says nothing of a path that
   does not meet its bounds.
@@ -300,6 +309,7 @@ structure LaunchFactsHoldAt (J : Judges Q) (r : LaunchReading P Q T) (m₀ : Mac
       ∀ s ∈ l'.syms, r.joined p q v v' (r.side p q true s) = v' s
   answers : ∀ p q ask l l' v v', r.Compared J m₀ f p q ask l l' v v' →
     ∀ x : Query T, x.isApart = false → r.answers f.point ask p q x = true → r.Holds m₀ f (r.joined p q v v') x
+  made : ∀ p q ask l l' v v', r.Compared J m₀ f p q ask l l' v v' → r.never f.point ask p q = false
   apart : ∀ p q ask l l' v v', r.Compared J m₀ f p q ask l l' v v' →
     let a := l.mapSyms (r.side p q false)
     let b := l'.mapSyms (r.side p q true)

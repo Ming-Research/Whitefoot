@@ -363,7 +363,7 @@ its state refers to none and the headers so far summarize none. -/
 theorem locations_clear {A : String → Prop} {st : State σ} (c : Clear A st) {known : String → Option HeaderLoc}
     (saved : ∀ choice l, known choice = some l → A l.root) : ∀ (n : Nat) (x : String)
       (seen : List (String × List HeaderLoc)), (∀ e ∈ seen, ∀ l ∈ e.2, A l.root) →
-      LocsIn A (st.locationsIn known n x seen) := by
+      LocsIn A (st.locationsIn (fun _ => true) (fun t _ => t.choice.bind known) n x seen) := by
   intro n
   induction n with
   | zero => exact fun _ _ h => ⟨fun _ h => (by cases h), h⟩
@@ -379,7 +379,7 @@ theorem locations_clear {A : String → Prop} {st : State σ} (c : Clear A st) {
         refine fold_keeps (P := LocsIn A) _ _ ⟨fun _ h => (by cases h), old⟩ fun acc held t ht => ?_
         obtain ⟨ls, seen'⟩ := acc
         obtain ⟨h1, h2⟩ := held
-        have here : A t.root := targetsOf_clear c _ ht
+        have here : A t.root := targetsOf_clear c _ (List.mem_filter.1 ht).1
         have more : ∀ (ms : List HeaderLoc), (∀ l ∈ ms, A l.root) → ∀ l ∈ ls ++ ms, A l.root :=
           fun ms hm l hl => (List.mem_append.1 hl).elim (h1 l) (hm l)
         have mapped : ∀ (g : HeaderLoc → HeaderLoc) (ps : List HeaderLoc), (∀ l, (g l).root = l.root) →

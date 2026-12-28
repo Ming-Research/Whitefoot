@@ -21,9 +21,9 @@ theorem call_sources (s : EvaluationSources f rd)
     (made : callInfoOf rd fuel dc nm result site = some (as, info)) : PathSources f as :=
   info_sources (evaluated s fuel).atom made
 
-theorem start_sources {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {e : Tree}
+theorem start_sources {caller : String} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {e : Tree}
     (s : EvaluationSources f rd)
-    (h : startCall prm sp src rd fuel e nm result site = some (as, info)) : PathSources f as := by
+    (h : startCall prm sp src caller rd fuel e nm result site = some (as, info)) : PathSources f as := by
   unfold startCall at h
   obtain ⟨⟨_, _⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
@@ -66,8 +66,8 @@ theorem local_target (s : EvaluationSources f rd) {p : Tree} {q : PlaceAt} {root
             exact s.names _ _ named
     · cases got
 
-theorem update_sources (s : EvaluationSources f rd) {u : UpdateCall} {put : Act σ}
-    (h : updateActs rd fuel dc u nm result site ver = some (as, info, put)) :
+theorem update_sources (s : EvaluationSources f rd) {param : String} {place : Tree} {put : Act σ}
+    (h : updateActs rd fuel dc param place nm result site ver = some (as, info, put)) :
     PathSources f as ∧ PathSources f [put] := by
   unfold updateActs at h
   dsimp only at h

@@ -377,15 +377,130 @@ theorem placeUnder_later (h : Later S T v w) {root : String} {path : SPath} {q :
   rw [canonical_later h known, placeAtPath_later h has_]
   exact place
 
-/-- A reference has the same paths later. -/
-theorem targets_later (h : Later S T v w) {ref : String} (known : Known S ref) (has_ : S.has (S.canon ref) = true) :
-    T.targetsOf T.nodes.length ref = S.targetsOf S.nodes.length ref := by
-  refine targets_grow h.before (fun y has_ => h.node has_) (fun y has_ => h.self has_) ?_ has_ (h.names ref known)
+private theorem nodes_length_le (h : Later S T v w) : S.nodes.length ≤ T.nodes.length := by
   have long := ClauseReads.length_le_of_nodup (l := S.nodes.map (·.name)) (m := T.nodes.map (·.name))
     (noRepeat_iff.1 (wellFormed_iff.1 h.before).nodup) fun y listed => by
       obtain ⟨n, mem, name⟩ := List.mem_map.1 listed
       exact List.mem_map.2 ⟨n, h.quiet.adds.nodes n mem, name⟩
   simpa only [List.length_map] using long
+
+/-- A reference has the same paths later. -/
+theorem targets_later (h : Later S T v w) {ref : String} (known : Known S ref) (has_ : S.has (S.canon ref) = true) :
+    T.targetsOf T.nodes.length ref = S.targetsOf S.nodes.length ref := by
+  refine targets_grow h.before (fun y has_ => h.node has_) (fun y has_ => h.self has_)
+    (nodes_length_le h) has_ (h.names ref known)
+
+/-- A parent capture is read by the reference's node or a node it follows.
+Restrict the search to that suffix to see that the parent is strictly older. -/
+private theorem parent_older (well : S.WellFormed = true) {pre older : List (SNode σ)} {node : SNode σ}
+    (nodes : S.nodes = pre ++ node :: older) {t : RefTarget} (mem : t ∈ S.targetsOf S.nodes.length node.name)
+    {p : String} (parent : t.capture.parent? = some p) : ∃ m ∈ older, m.name = p := by
+  let U := { S with nodes := node :: older }
+  have sub : ∀ n ∈ U.nodes, n ∈ S.nodes := fun n hn => by
+    rw [nodes]
+    exact List.mem_append_right _ hn
+  have unique := noRepeat_iff.1 (wf_parts well).1
+  rw [nodes, List.map_append, List.nodup_append] at unique
+  have dis : noRepeat (U.nodes.map (·.name)) = true := noRepeat_iff.2 unique.2.1
+  have reads := (wf_parts well).2.1
+  rw [nodes] at reads
+  have order : readsOlder U.nodes = true := readsOlder_suffix pre reads
+  have same : ∀ y, U.has y = true → S.node? y = U.node? y := by
+    intro y has_
+    obtain ⟨m, hm, rfl⟩ := node_of_has has_
+    rw [node?_of_mem dis hm, node?_of_mem (wf_parts well).1 (sub m hm)]
+  have self : ∀ y, U.has y = true → U.canon y = y ∧ S.canon y = y := by
+    intro y has_
+    obtain ⟨m, hm, rfl⟩ := node_of_has has_
+    exact ⟨wf_canon well m (sub m hm), wf_canon well m (sub m hm)⟩
+  have fuel : older.length < S.nodes.length := by rw [nodes]; simp; omega
+  have eq := targets_same (holds := fun _ => true) same self dis order (older.length + 1)
+    [] node older rfl (Nat.lt_succ_self _) S.nodes.length S.nodes.length fuel fuel
+  unfold State.targetsOf at mem
+  rw [← eq] at mem
+  obtain ⟨k, hk, inputs⟩ := targets_node _ _ _ mem
+  have operand : p ∈ t.capture.operands :=
+    List.mem_append_right _ (Option.mem_toList.2 parent)
+  have read := inputs p (List.mem_append_right _ (List.mem_append_left _ (List.mem_append_left _ operand)))
+  rcases List.mem_cons.1 (show k ∈ node :: older from hk) with rfl | old
+  · exact (readsOlder_cons order).1 p read
+  · exact readsOlder_mem older (readsOlder_cons order).2 k old p read
+
+private theorem fold_targets {α : Type} {f g : α → RefTarget → α} {ts : List RefTarget} (x : α)
+    (same : ∀ a t, t ∈ ts → f a t = g a t) : ts.foldl f x = ts.foldl g x := by
+  induction ts generalizing x with
+  | nil => rfl
+  | cons t ts ih =>
+    rw [List.foldl_cons, List.foldl_cons, same x t List.mem_cons_self]
+    exact ih _ fun a u hu => same a u (List.mem_cons_of_mem _ hu)
+
+/-- Both searches have enough fuel for every older parent. They agree on
+the memo table as well as on the locations returned for this reference. -/
+private theorem locations_later (h : Later S T v w) (keep : RefTarget → Bool) (saved : RefTarget → HeaderLoc → Option HeaderLoc)
+    (n m : Nat) (pre : List (SNode σ)) (node : SNode σ) (older : List (SNode σ))
+    (nodes : S.nodes = pre ++ node :: older) (hn : older.length < n) (hm : older.length < m)
+    (seen : List (String × List HeaderLoc)) :
+    T.locationsIn keep saved n node.name seen = S.locationsIn keep saved m node.name seen := by
+  induction n generalizing m pre node older seen with
+  | zero => omega
+  | succ n ih =>
+    cases m with
+    | zero => omega
+    | succ m =>
+      have has_ : S.has node.name = true := has_of_mem (by rw [nodes]; exact List.mem_append_right _ List.mem_cons_self)
+      unfold State.locationsIn
+      rw [targets_later h (ref := node.name) (.inl has_) (by rw [canon_of_has h.before has_]; exact has_)]
+      cases cached : seen.lookup node.name with
+      | some => rfl
+      | none =>
+        refine congrArg (fun z : List HeaderLoc × List (String × List HeaderLoc) =>
+          let (ls, cache) := z
+          let ls := ls.eraseDups
+          (ls, (node.name, ls) :: cache)) (fold_targets _ ?_)
+        rintro ⟨ls, cache⟩ t mem
+        have recurse : ∀ p, t.capture.parent? = some p →
+            T.locationsIn keep saved n p cache = S.locationsIn keep saved m p cache := by
+          intro p parent
+          obtain ⟨k, hk, rfl⟩ := parent_older h.before nodes (List.mem_filter.1 mem).1 parent
+          obtain ⟨before, after, split_⟩ := List.append_of_mem hk
+          have short : after.length < older.length := by rw [split_, List.length_append, List.length_cons]; omega
+          exact ih m (pre ++ node :: before) k after (by simp [nodes, split_]) (by omega) (by omega) cache
+        dsimp only
+        cases cap : t.capture with
+        | element p path =>
+          have eq := recurse p (by rw [cap]; rfl)
+          simp only [eq]
+        | interval mode lo hi par =>
+          cases par with
+          | none => rfl
+          | some p =>
+            have eq := recurse p (by rw [cap]; rfl)
+            simp only [Capture.parent?, eq]
+        | _ => rfl
+
+theorem heldWithin_later (h : Later S T v w) {x : String} (has_ : S.has x = true) (t : RefTarget) :
+    heldWithin σ T w t x = heldWithin σ S v t x := by
+  have locs : T.locationsOf t x = S.locationsOf t x := by
+    obtain ⟨node, mem, rfl⟩ := node_of_has has_
+    obtain ⟨pre, older, nodes⟩ := List.append_of_mem mem
+    have long := nodes_length_le h
+    have short : older.length < S.nodes.length := by rw [nodes]; simp; omega
+    unfold State.locationsOf
+    exact congrArg Prod.fst (locations_later h (State.onTargetPath t) (fun _ l => some l) (T.nodes.length + 1)
+      (S.nodes.length + 1) pre node older nodes (by omega) (by omega) [])
+  have parent : (S.projectionOf t.root).bind (contentIn (evalAll σ w T)) =
+      (S.projectionOf t.root).bind (contentIn (evalAll σ v S)) := by
+    cases here : S.projectionOf t.root with
+    | none => rfl
+    | some c => exact h.content (h.capture here)
+  unfold heldWithin State.writeSource State.rangeSource
+  dsimp only
+  rw [h.self has_, canon_of_has h.before has_, locs, h.quiet.projectionOf, h.quiet.rootVer]
+  cases ver : S.rootVer t.root with
+  | none => rfl
+  | some k =>
+    simp only [Option.any_some, h.place, parent, h.content has_, h.type has_,
+      h.type (h.version ver), h.value (h.version ver)]
 
 theorem selected_later (h : Later S T v w) {t : RefTarget} (ok : TargetOk S t) :
     t.selected w (evalAll σ w T) = t.selected v (evalAll σ v S) := by
@@ -467,7 +582,7 @@ theorem throughPlace_later (h : Later S T v w) {s : Store} {ref : String} {t : R
     rw [same, rangeAddress_later h (src := S.rangeSource t.root (t.capture.source (S.canon ref))) rfl (by
       show S.has (S.canon (t.capture.source (S.canon ref))) = true
       rw [canon_of_has h.before source]
-      exact source) (targetPath _ below)]
+      exact source) (targetPath _ below), heldWithin_later h source]
     exact place
 
 /-! ## A reference in the later state -/

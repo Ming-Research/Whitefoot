@@ -1,22 +1,10 @@
 //! The decision as a test asks for it: with no limit on the nesting of its
 //! trials and one on the cases tried. The checker's own decision sets neither.
 
-use std::cell::Cell;
 use std::collections::BTreeSet;
 
 use super::super::literal::AtomId;
 use super::Problem;
-
-thread_local! {
-    /// The pairs of reads whose subscripts this thread compared.
-    pub(super) static PAIRS_COMPARED: Cell<usize> = const { Cell::new(0) };
-}
-
-/// The pairs of reads whose subscripts this thread compared since it last
-/// asked.
-pub(crate) fn take_pairs_compared() -> usize {
-    PAIRS_COMPARED.take()
-}
 
 /// What a test asks of a decision, and what it reads off it.
 pub(super) struct Counted {
