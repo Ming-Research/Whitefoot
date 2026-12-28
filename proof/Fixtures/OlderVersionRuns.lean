@@ -122,8 +122,8 @@ def allSegments (grow : Bool) : Option (List Bool) := do
   return (SavedPlaces.placesAt st st h w b).map (·.placed)
 
 #guard allSegments false == some [true, true]
-#eval allSegments true
-#guard allSegments true == some [true, true, true, true]
+-- The old version has just the first two slots even after judgeRange.
+#guard allSegments true == some [true, true, false, false]
 
 open DeclaredPlaces Fixture
 
