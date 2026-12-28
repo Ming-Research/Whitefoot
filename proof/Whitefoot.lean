@@ -820,6 +820,7 @@ import Whitefoot.OwnProofs.ExitRootKept
 import Whitefoot.OwnProofs.ExitRowKept
 import Whitefoot.OwnProofs.ExitGuards
 import Whitefoot.OwnProofs.ExitBinderSet
+import Whitefoot.OwnProofs.WordsKept
 import Whitefoot.OwnProofs.ExitStoreSame
 import Whitefoot.OwnProofs.ExitControlSame
 import Whitefoot.OwnProofs.ExitScopeOwn
@@ -982,6 +983,7 @@ import Whitefoot.OwnProofs.CountHost
 import Whitefoot.OwnProofs.OtherSteps
 import Whitefoot.OwnProofs.SharesBound
 import Whitefoot.OwnProofs.SharesReached
+import Whitefoot.OwnProofs.WordsThere
 import Whitefoot.OwnProofs.StartAgrees
 import Whitefoot.OwnProofs.StartStore
 import Whitefoot.OwnProofs.CountedRuns
