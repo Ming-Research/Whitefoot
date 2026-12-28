@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.ReferentVersions.Agreement
+import Whitefoot.DescribeProof.ReferentVersions.ObservedEdits
 
 /-!
 # Parameter contents through a value write (#2199)
@@ -55,20 +56,13 @@ theorem ValueAt.kept {s t : Store} (before : ValueAt σ row s root d ty h x)
 
 variable {y : Owned} {q : Path} {prev next : Option Held}
 
-/-- The path of an edit is relative to the version. For a run the
-first index is the captured element, with its own type. -/
-def EditFits (σ : StateSetting) (d : FormalReads) (ty : σ.Ty) (x : Option Owned) (q : Path) (y : Owned) : Prop :=
-  (d.mode.isSome = false → FitsEdit σ ty x q y) ∧
-  (d.mode.isSome = true → ∃ i tail, q = i :: tail ∧ ∀ el, σ.element ty = some el →
-    FitsEdit σ el (x.bind (·.at? [i])) tail y)
-
 theorem ValueAt.own {s t : Store} (before : ValueAt σ row s root d ty h (ownedOf prev))
-    (laws : StateLaws σ) (put : s.put p (some (.owned y)) = some t)
+    (put : s.put p (some (.owned y)) = some t)
     (loc : h.placeBelow q = some p) (write : Writes.Written q (some (.owned y)) prev next)
-    (fits : EditFits σ d ty (ownedOf prev) q y)
+    (kept : (ownedOf next).isSome = true ∧ ReadBase σ ty (ownedOf next) d.mode.isSome)
     (distinct : ∀ b es ks, h = .range b es ks → placesApart es = true) :
     ValueAt σ row t root d ty h (ownedOf next) := by
-  obtain ⟨present, base⟩ := written_base laws before.base write fits.1 fits.2
+  obtain ⟨present, base⟩ := kept
   refine ⟨base, present, ?_, fun e mem cat param =>
     (before.agrees e mem cat param).own put loc (written_put write) distinct⟩
   by_cases whole : q = []
@@ -78,16 +72,15 @@ theorem ValueAt.own {s t : Store} (before : ValueAt σ row s root d ty h (ownedO
     cases loc
   exact before.filled.written whole write
 
-/-- A value edit, either direct or through a selected reference. Obtain
-the capture's type and the placement of the edit from coverage and the
-actual write. Only the source typing of the replacement and separation
-of other parameters remain to be supplied. -/
+/-- A value edit, either direct or through a selected reference. Coverage and
+the actual write give the capture's type, the placement of the edit and the
+type of the new version. Remaining are that a parameter's referent held a value
+at the place and takes an owned one, and the separation of other parameters. -/
 theorem values_written {wk : WriteKind} {c : Option Held} (laws : StateLaws σ) (well : st.WellFormed = true)
-    (cover : CoversUnder σ st a v) (before : AtFormals st v (ValueAt σ row a.store))
+    (rooted : st.formalsRooted = true)
+    (cover : CoversUnder σ st a v) (after : CoversUnder σ T b u) (before : AtFormals st v (ValueAt σ row a.store))
     (keeps : KeepsInputs st v u) (edit : Edit st T a b u wk root p c)
-    (fits : ∀ d, st.formal? root = some d → ∀ old ty base q,
-      Wrote st T a u root old ty base p q c →
-      ∃ y, c = some (.owned y) ∧ EditFits σ d ty (contentValue (evalAll σ u st) old) q y)
+    (filled : (st.formal? root).isSome = true → (∃ y, c = some (.owned y)) ∧ (ownedAt a.store p).isSome = true)
     (apart : ∀ r d, r ≠ root → st.formal? r = some d → ∀ h,
       contentIn (evalAll σ u st) d.capture = some h →
       ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter → ∀ path z, CutPath e h path z →
@@ -98,6 +91,9 @@ theorem values_written {wk : WriteKind} {c : Option Held} (laws : StateLaws σ) 
     unfold AtFormals
     rw [memo]
     exact before
+  have place : u.place = v.place := after.2.1.trans (edit.same.2.1.trans cover.2.1.symm)
+  have took : u.took = v.took := after.1.trans (edit.same.2.2.1.trans cover.1.symm)
+  have now := FollowsProof.coversUnder_same memo took place cover
   obtain ⟨old, t, base, path, W⟩ := edit.wrote
   refine AtFormals.wrote initial well W edit.others ?_ ?_
   · intro d ty h prev next formal entry cap eq prop write
@@ -116,9 +112,15 @@ theorem values_written {wk : WriteKind} {c : Option Held} (laws : StateLaws σ) 
     subst ct
     subst t
     have whereAt := (FollowsProof.lands_below formal W.lands cap parts.held).1
-    obtain ⟨w, rfl, fit⟩ := fits d formal old ty base path W
-    rw [contentValue_eq] at fit
-    refine prop.own laws edit.put whereAt write fit ?_
+    obtain ⟨⟨w, eq⟩, present⟩ := filled (by rw [formal]; rfl)
+    subst c
+    obtain ⟨new, found⟩ := Option.isSome_iff_exists.mp (W.keeps root (by rw [W.rootVer]; rfl))
+    have member := mem_of_lookup _ found
+    have same := written_unique write (W.mine (root, new) member rfl).2
+    have kept := edit_typed laws well rooted now after formal W member edit.same edit.attributed present
+      (by rw [contentValue_eq]; exact prop.base)
+    rw [contentValue_eq] at kept
+    refine prop.own edit.put whereAt write (by rw [same]; exact kept) ?_
     intro b es ks eq
     have held := parts.held
     rw [eq] at held
