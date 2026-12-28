@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Forms.ArmEdges
+import Whitefoot.DescribeProof.Forms.Destructured
 import Whitefoot.DescribeProof.Forms.ExchangedRows
 import Whitefoot.DescribeProof.Forms.Returning.SpentReturn
 import Whitefoot.DescribeProof.Forms.Returning.SpentValues
@@ -16,6 +17,9 @@ the row with a write and does so where the value is owned (`Settles`). An
 expression of more than one atom gives owned values only (`comes_compound`), and
 of a single atom `spent_walk` places the reference. So no valid reference goes
 into a held binding (`Here.spent_taking`).
+
+A destructuring that moved a part takes the whole held binding at once and binds
+parts of an owned value (`Here.spent_apart`).
 -/
 
 namespace Kernel.FormsProof
@@ -187,7 +191,7 @@ def assigning (q : Place) (h : Held) : Row SourcePt :=
 
 theorem machine_displaced : machineName displacedName = true := by
   rw [show displacedName = "$" ++ "old0" by decide +kernel]
-  exact machineName_dollar _
+  exact WholeNames.machineName_dollar _
 
 theorem closes_assigning (straight : r.redirect = []) (apart : Root.binding act displacedName ≠ X) (q : Place)
     (h : Held) : ClosesOff r X (assigning prm src act fn P next q h) := by
@@ -555,5 +559,167 @@ theorem Here.spent_taking (h : Here R src m prior s f strand fn s0 st0 inputs)
     exact absurd ran (stops_outside why _ _ _ _ _)
   · refine spent_rest (fuel := fuel) premises free reach h.ready h.at_ h.reach_plain named used settles ?_ ran
     rw [code, is, row.scope, row.fuels]
+
+/-! ## A destructuring -/
+
+section Apart
+
+variable {s p e : Tree}
+
+/-- A destructuring evaluates its place only to move it. -/
+theorem apart_moves (derived : RootTypes.Derived s) (kind : s.prod = "let_stmt") (mem : p ∈ s.kids)
+    (place : p.prod = "place") (he : e ∈ rowExprs s) : hasLeaf s.kids "move" = true ∧ rowExprs s = [e] := by
+  have alone : ∀ q, letParts.contains q = true → q ≠ "place" → ∀ k ∈ s.kids, k.prod ≠ q := by
+    intro q part ne k inside is
+    have none_ := let_alone derived kind mem (by rw [place]; decide) part (by rw [place]; exact ne)
+    exact List.find?_eq_none.1 none_ k inside (beq_iff_eq.2 is)
+  unfold rowExprs at he ⊢
+  rw [kind] at he ⊢
+  dsimp only at he ⊢
+  have found : _ = some e := Option.mem_toList.1 he
+  refine ⟨?_, by rw [found] <;> rfl⟩
+  obtain ⟨k, inside, is⟩ := List.exists_of_findSome?_eq_some found
+  try dsimp only at is
+  split at is
+  · next call => exact absurd (eq_of_beq call) (alone _ (by decide) (by decide) k inside)
+  · split at is
+    · next right =>
+      have right := List.contains_iff_mem.1 right
+      refine (alone k.prod (right_part _ right) (fun eq => ?_) k inside rfl).elim
+      rw [eq] at right
+      exact absurd right (by decide)
+    · split at is
+      · next both => exact (Bool.and_eq_true_iff.1 both).2
+      · cases is
+
+/-- The second row of a destructuring takes the held binding, in the place's
+stead. -/
+theorem apart_operand (derived : RootTypes.Derived s) (kind : s.prod = "let_stmt") (mem : p ∈ s.kids)
+    (place : p.prod = "place") (moved : hasLeaf s.kids "move" = true) (x : String) :
+    (withRowExprs s [.node "expr" [moveOf x]]).kids.find? (·.prod == "place") =
+        some (.node "place" [.node "pbase" [wordLeaf x]]) ∧
+      hasLeaf (withRowExprs s [.node "expr" [moveOf x]]).kids "move" = true := by
+  have alone : ∀ q, letParts.contains q = true → q ≠ "place" → ∀ k ∈ s.kids, k.prod ≠ q := by
+    intro q part ne k inside is
+    have none_ := let_alone derived kind mem (by rw [place]; decide) part (by rw [place]; exact ne)
+    exact List.find?_eq_none.1 none_ k inside (beq_iff_eq.2 is)
+  have shape : (withRowExprs s [.node "expr" [moveOf x]]).kids =
+      s.kids.map fun k => if (k.prod == "place") = true then .node "place" [.node "pbase" [wordLeaf x]] else k := by
+    have whole : (withRowExprs s [.node "expr" [moveOf x]]).kids = s.kids.map fun k =>
+        if k.prod == "call" then
+          ((([.node "expr" [moveOf x]] : List Tree).flatMap Tree.kids).find? (·.prod == "call")).getD k
+        else if letRights.contains k.prod then
+          .node k.prod (refill (·.prod == "expr") k.kids [.node "expr" [moveOf x]])
+        else if k.prod == "place" then
+          (((([.node "expr" [moveOf x]] : List Tree).flatMap Tree.kids).flatMap Tree.kids).find?
+            (·.prod == "place")).getD k
+        else k := by
+      unfold withRowExprs
+      rw [kind] <;> rfl
+    rw [whole]
+    refine List.map_congr_left fun k inside => ?_
+    have call : ¬ (k.prod == "call") = true := fun is =>
+      alone _ (by decide) (by decide) k inside (eq_of_beq is)
+    have right : ¬ letRights.contains k.prod = true := by
+      intro is
+      have is := List.contains_iff_mem.1 is
+      refine (alone k.prod (right_part _ is) (fun eq => ?_) k inside rfl).elim
+      rw [eq] at is
+      exact absurd is (by decide)
+    rw [ite_eq_right call, ite_eq_right right]
+    by_cases at_ : (k.prod == "place") = true <;> simp only [at_, ↓reduceIte] <;> rfl
+  rw [shape]
+  constructor
+  · cases found : (s.kids.map fun k =>
+        if (k.prod == "place") = true then Tree.node "place" [.node "pbase" [wordLeaf x]] else k).find?
+          (·.prod == "place") with
+    | none =>
+      have away := List.find?_eq_none.1 found _ (List.mem_map_of_mem mem)
+      exact absurd (by simp [place, Tree.prod]) away
+    | some q =>
+      obtain ⟨k0, _, rfl⟩ := List.mem_map.1 (List.mem_of_find?_eq_some found)
+      have is := List.find?_some found
+      dsimp only at is ⊢
+      by_cases at_ : (k0.prod == "place") = true
+      · rw [ite_eq_left at_]
+      · rw [ite_eq_right at_] at is
+        exact absurd is at_
+  · unfold hasLeaf at moved ⊢
+    obtain ⟨k, inside, is⟩ := List.any_eq_true.1 moved
+    cases k with
+    | leaf t => exact List.any_eq_true.2 ⟨.leaf t, List.mem_map.2 ⟨_, inside, by simp [Tree.prod]⟩, is⟩
+    | node q ks => cases is
+
+/-- The row of a destructuring takes the value at the place, and then binds
+parts of an owned value. -/
+theorem apart_quiet {r : StrandReach} {prm : RowParams} {src : Source} {act : ActId} {fn : SourceFn} {pi : PosInfo}
+    {name : String} {pos : SPos} {caller : Option SiteCaller} {k : String} (kind : pi.stmt.prod = "let_stmt")
+    (form : formOf pi.stmt = some (k, "destructure")) (target : pi.stmt.kids.find? (·.prod == "place") = some p) :
+    ∃ onward : Held → Row SourcePt,
+      stmtRow (fun q _ => q) prm src posInfo ⟨name, pos, 0, caller⟩ act fn pi =
+        withPlace prm src act pi.scope pi.fuel p (fun q => taking (hasLeaf pi.stmt.kids "move") q.place onward) ∧
+      ∀ h, Quiet r (onward h) := by
+  apply Exists.intro
+  constructor
+  · cases moved : hasLeaf pi.stmt.kids "move" <;>
+      simp only [stmtRow, early0, kind, form, target, moved, Bool.false_eq_true, ↓reduceIte] <;> rfl
+  · intro h
+    split
+    · refine quiet_writes (quiet_leaves leaves_edge) fun p mem => ?_
+      obtain ⟨⟨fld, b⟩, _, made⟩ := List.mem_filterMap.1 mem
+      obtain ⟨i, _, made⟩ := Option.bind_eq_some_iff.1 made
+      obtain ⟨pv, _, rfl⟩ := Option.map_eq_some_iff.1 made
+      exact ⟨pv, rfl⟩
+    · exact quiet_outside _
+
+end Apart
+
+/-- **A destructuring that moved a part leaves no valid reference into the held
+binding.** -/
+theorem Here.spent_apart (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (premises : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    (expressions : ExpressionsTake R src env start m prior) (writes : WritesTake R src env start m prior)
+    (none_ : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none)
+    (moves : partMove? (scopeAt fn f.point.pos) s0.stmt = some move) (second : f.point.phase = afterPartMove)
+    (kind : s0.stmt.prod = "let_stmt") {p : Tree} (inside : p ∈ s0.stmt.kids) (place : p.prod = "place") {k : String}
+    (form : formOf move.stmt = some (k, "destructure")) (jumps : PlainJump R src m f strand) :
+    HeldSpent R src m s f strand move := by
+  intro t events c ran x mem
+  have ordinary : f.point.phase ≠ 2 ∧ f.point.phase ≠ runLeavePhase := by
+    rw [second]
+    decide
+  have source := (h.source_or_blocked ordinary jumps).resolve_right fun blocked =>
+    ((blocked (fun _ _ _ => False) False).1 _ _ _ ran).elim
+  obtain ⟨pi, fuel, stmt, rowEq, row, _⟩ := h.second_row premises expressions writes none_ moves second
+  obtain ⟨e, he, _⟩ := partMove_moves moves
+  have derived := stmt_derived premises.reads h.mem h.stands
+  obtain ⟨moved, rows⟩ := apart_moves derived.self kind inside place he
+  obtain rfl := place_operand (root_of derived) kind inside place he
+  obtain ⟨z, held, shape⟩ := lone_operand (a := .node "atom" [wordLeaf "move", p]) moves rows rfl
+  have one : withOperands (.node "expr" [.node "atom" [wordLeaf "move", p]]) [moveOf z.1] =
+      .node "expr" [moveOf z.1] := rfl
+  rw [one] at shape
+  obtain ⟨target, taken⟩ := apart_operand derived.self kind inside place moved z.1
+  have kids : move.stmt.kids = (withRowExprs s0.stmt [.node "expr" [moveOf z.1]]).kids := congrArg Tree.kids shape
+  rw [← kids, ← stmt] at target taken
+  obtain ⟨z', there, rfl⟩ := held_name mem
+  have named : (secondReads R src fn f.point move).names.lookup z'.1 = some (binderName z'.1 f.point.pos) :=
+    held_lookup _ there
+  rw [held] at there
+  have same : z' = z := List.mem_singleton.1 there
+  rw [same] at named ⊢
+  obtain ⟨onward, is, quiet⟩ := apart_quiet (r := strand.reach) (prm := R.params src) (src := R.source src)
+    (act := f.readAct) (fn := fn) (pi := pi) (name := fn.name) (pos := f.point.pos) (caller := none)
+    (by rw [stmt, partMove_prod moves]; exact kind) (by rw [stmt]; exact form) target
+  have ran' := ran
+  rw [source, rowEq f.act, ← h.own, is, taken, row.scope, row.fuels] at ran'
+  have spends : Spends strand.reach (.binding f.readAct (binderName z.1 f.point.pos))
+      (withAtom (R.params src) (R.source src) f.readAct (secondReads R src fn f.point move).names (fuel + 1)
+        (moveOf z.1) onward) := spends_move h.reach_plain named quiet
+  obtain ⟨pre, v, more, rfl, silent⟩ := spends _ _ _ _ _ ran'
+  rw [after_trace]
+  exact unselected_emit (ExitHistory.recording (row_runs premises free reach h.ready h.at_).1) rfl rfl rfl silent
 
 end Kernel.FormsProof
