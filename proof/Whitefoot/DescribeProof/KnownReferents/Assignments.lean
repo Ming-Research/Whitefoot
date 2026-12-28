@@ -15,7 +15,7 @@ open RootTypes (Back Own stmt_derived root_of written_prod)
 
 variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
   {consts : List (String × Owned)} {f : SourceFn} {q : SPos} {m : PartMove} {rd : ActReads σ}
-  {s s0 target e : Tree} {u : UpdateCall}
+  {s s0 target e : Tree} {param : String} {place : Tree}
 
 variable (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)
   (hs : stmtAt f.body q = some s0) (b : Back s0 m s) (names : RowNames sp f q m rd)
@@ -35,33 +35,56 @@ theorem assignment_input (left : s.kids.find? (·.prod == "place") = some target
 
 theorem update_input (left : s.kids.find? (·.prod == "place") = some target)
     (found : s.kids.find? (·.prod == "expr") = some e) (seen : Seen f q (m.written e))
-    (got : updateOf prm src s = some u) : PathInput (sourceFixes sp f) rd (Operand f q m) false u.place := by
+    (got : updatedBy? prm src f.name s = some (param, place)) : PathInput (sourceFixes sp f) rd (Operand f q m) false place := by
   have expr := eq_of_beq (List.find?_some (p := fun t : Tree => t.prod == "expr") found)
   have args := seen_args b.atoms seen expr
   have I := source_inputs reads hf names
-  unfold updateOf at got
-  rw [found, Option.bind_some] at got
+  have input : ∀ {a moves}, FirstArgument e a → isInPlaceUpdate s.kids = true →
+      updatedPlace? a = some (place, moves) → PathInput (sourceFixes sp f) rd (Operand f q m) false place := by
+    intro a moves first update picked
+    obtain ⟨ck, n, tail, hk, head⟩ := first
+    have operand : Operand f q m a := args_call args hk _ (by rw [head]; exact List.mem_cons_self)
+    unfold updatedPlace? at picked
+    split at picked
+    · next w t shape =>
+      cases picked
+      exact I.move a w _ operand shape
+    · next t shape =>
+      cases picked
+      have atom : a.prod = "atom" := by
+        cases operand with
+        | atom kind _ => exact kind
+        | part _ _ => rfl
+      exact set_path reads hf hs (b.prod.symm.trans is) ((same is).symm.trans left) names
+        (I.read a _ operand shape) (update_tokens b.atoms expr seen.derived found left
+          ⟨ck, n, tail, hk, head⟩ update atom shape)
+    · cases picked
+  unfold updatedBy? at got
   split at got
-  · next g x a rest called =>
-    have operand : Operand f q m a := call_args args called (x, a) List.mem_cons_self
-    split at got
-    · next update =>
-      obtain ⟨⟨p, move⟩, place, rfl⟩ := Option.map_eq_some_iff.1 got
-      unfold updatedPlace? at place
-      split at place
-      · next w t hk =>
-        cases place
-        exact I.move a w _ operand hk
-      · next t hk =>
-        cases place
-        have atom : a.prod = "atom" := by
-          cases operand with
-          | atom kind _ => exact kind
-          | part _ _ => rfl
-        exact set_path reads hf hs (b.prod.symm.trans is) ((same is).symm.trans left) names
-          (I.read a _ operand hk) (update_tokens b.atoms expr seen.derived found left called update atom hk)
-      · cases place
-    · cases got
-  · cases got
+  · next u source =>
+    cases got
+    unfold updateOf at source
+    rw [found, Option.bind_some] at source
+    split at source
+    · next called =>
+      split at source
+      · next update =>
+        obtain ⟨⟨_, _⟩, picked, rfl⟩ := Option.map_eq_some_iff.1 source
+        exact input (first_call called) update picked
+      · cases source
+    · cases source
+  · obtain ⟨u, inst, mapped⟩ := Option.bind_eq_some_iff.1 got
+    obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 mapped
+    cases eq
+    unfold targetUpdateOf? at inst
+    rw [found, Option.bind_some] at inst
+    split at inst
+    · next called =>
+      split at inst
+      · next update =>
+        obtain ⟨⟨_, _⟩, picked, rfl⟩ := Option.map_eq_some_iff.1 inst
+        exact input (first_instance called) update picked
+      · cases inst
+    · cases inst
 
 end Kernel.DescribeProof.KnownReferents

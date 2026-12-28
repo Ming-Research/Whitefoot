@@ -103,7 +103,7 @@ def siteRunCells : TypeCells MT where
   elem t := (elementOf? t).map MT.owned
   window _ := false
   subscript _ := directSubscript
-  rangeKind t := (elementOf? t).map fun _ => .contiguous
+  rangeKind t := (elementOf? t).map fun _ => if isPagedRun t then .run else .contiguous
   pageSize _ := 0
   segmentExtent _ _ _ := none
   segmented _ := false

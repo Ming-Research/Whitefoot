@@ -56,6 +56,19 @@ def elementOf? (t : MT) : Option Ty :=
   | some e => some e
   | none => (arrayOf? t).map Prod.fst
 
+/-- A subrange of a run that may cross pages can itself cross pages [REF-4]. -/
+def isPagedRun (t : MT) : Bool := t matches .owned (.run true _)
+
+/-- The type selected by a range, including the kind of the source run. -/
+def sliceOf? (t : MT) : Option MT :=
+  (elementOf? t).map fun e => .owned (.run (isPagedRun t) e)
+
+/-- The type a referent step selects in both relations and places. -/
+def secondCaseReferent : MT → Option MT
+  | .ref (.one t) => some (.owned t)
+  | .ref (.run paged e) => some (.owned (.run paged e))
+  | _ => none
+
 /-- How many elements a value of a type with elements has: an array its
 type's length, a plain sequence its parts. -/
 def lengthOf? (t : MT) (w : Owned) : Option Nat :=
@@ -85,7 +98,8 @@ def secondCaseTyped (v : Owned) (t : MT) : Bool :=
 
 /-- What the relation language reads of the program's types: the first
 case's, with an array's element type, slot map and `len` measure
-[TYPE-12], and those of the plain sequence a range's projection is. -/
+[TYPE-12], and those of the plain sequence a range's projection is, which is
+also what a reference to a run refers to [REF-4]. -/
 def secondCaseRelSetting : RelSetting where
   Ty := MT
   sameTy := MT.same
@@ -112,10 +126,7 @@ def secondCaseRelSetting : RelSetting where
   field _ _ := none
   payloadField _ _ _ := none
   accessible _ _ := true
-  referent t :=
-    match t with
-    | .ref (.one t) => some (MT.owned t)
-    | _ => none
+  referent := secondCaseReferent
   element t :=
     match runOf? t with
     | some e => some (MT.owned e)
@@ -210,6 +221,16 @@ def secondCaseTypeAmong (src : Source) (kids : List Tree) : Option Ty :=
 def secondCaseDecl (src : Source) (name : String) : Option Tree :=
   src.decls.find? fun d => d.prod == "fn_decl" && (readFn d).name == name
 
+/-- The type of a reference parameter from what is written after its name: to a
+run of elements in brackets, or to the prelude's `Run`, whose elements may lie
+in several pages, or to one value of the type written [TYPE-8, REF-4]. -/
+def secondCaseRefTy (src : Source) (kids : List Tree) : Option MT :=
+  if hasLeaf kids "[" then (secondCaseTypeAmong src kids).map fun e => MT.ref (.run false e)
+  else
+    match (kids.find? (·.prod == "type")).map fun k => k.tokens.map (·.text) with
+    | some ("Run" :: "<" :: e) => (secondCaseTyOf src e.dropLast).map fun e => MT.ref (.run true e)
+    | _ => (secondCaseTypeAmong src kids).map fun t => MT.ref (.one t)
+
 /-- A function's parameters with their modes and types, and whether each is
 a reference parameter. -/
 def secondCaseParamTys (src : Source) (name : String) : List (String × MT × Bool) :=
@@ -218,8 +239,8 @@ def secondCaseParamTys (src : Source) (name : String) : List (String × MT × Bo
     (pl.kids.filter (·.prod == "param")).filterMap fun p =>
       match p.kids with
       | .leaf x :: rest =>
-        (secondCaseTypeAmong src rest).map fun t =>
-          if hasLeaf rest "&" then (x.text, MT.ref (.one t), true) else (x.text, MT.owned t, false)
+        if hasLeaf rest "&" then (secondCaseRefTy src rest).map fun t => (x.text, t, true)
+        else (secondCaseTypeAmong src rest).map fun t => (x.text, MT.owned t, false)
       | _ => none
   | none => []
 
@@ -262,19 +283,15 @@ def placeTyWith (field : MT → String → Option (Nat × MT)) (env : List (Stri
   | .node "pbase" [.leaf x] :: steps =>
     steps.foldl (fun t s =>
       t.bind fun t =>
-        if isReferentStep s then
-          match t with
-          | .ref (.one u) => some (MT.owned u)
-          | .ref (.run paged e) => some (MT.owned (.run paged e))
-          | _ => none
+        if isReferentStep s then secondCaseReferent t
         else if let [.leaf _, .leaf x] := s.kids then (field t x.text).map Prod.snd
         else
-          match s.kids, elementOf? t with
-          | .leaf _ :: a :: more, some e =>
+          match s.kids with
+          | .leaf _ :: a :: more =>
             if a.prod != "atom" then none
-            else if hasNode more "range_tail" then some (MT.owned (.run false e))
-            else some (MT.owned e)
-          | _, _ => none) (List.lookup x.text env)
+            else if hasNode more "range_tail" then sliceOf? t
+            else (elementOf? t).map MT.owned
+          | _ => none) (List.lookup x.text env)
   | _ => none
 
 /-- The type of an atom, given the bindings in scope by source name: a
@@ -338,8 +355,9 @@ def exprTyWith (prm : RowParams) (src : Source) (field : MT → String → Optio
   | _ => none
 
 /-- The type of each binding of a function, by its root: its parameters,
-then, statement by statement, each `let`'s initializer's type, and a counted
-loop's binder and captures the lower endpoint's. -/
+then, statement by statement, each `let`'s initializer's type, or that of the
+first expression delivered to it, and a counted loop's binder and captures the
+lower endpoint's. -/
 def bindingsWith (f : SourceFn) (params : List (String × MT)) (field : MT → String → Option (Nat × MT))
     (expr : List (String × MT) → Tree → Option MT) : List (String × MT) :=
   let depth := (f.body.map (·.tokens.length)).sum + 1
@@ -354,6 +372,10 @@ def bindingsWith (f : SourceFn) (params : List (String × MT)) (field : MT → S
           match expr env e with
           | some t => (binderName x.text pos, t) :: acc
           | none => acc
+        | _, _ => acc
+      else if s.prod == "give_stmt" then
+        match enclosingInit f.body pos, (s.kids.find? (·.prod == "expr")).bind (expr env) with
+        | some (q, x), some t => if (List.lookup (binderName x q) acc).isSome then acc else (binderName x q, t) :: acc
         | _, _ => acc
       else if s.prod == "for_stmt" then
         match (s.kids.find? (·.prod == "for_binding")).map fun (b : Tree) => b.kids.filter (·.prod == "atom") with
