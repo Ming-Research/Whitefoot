@@ -10,7 +10,7 @@ come from the turns executed before the caller's arrival
 
 namespace Kernel
 
-open DescribeProof.Returns in
+open DescribeProof DescribeProof.Returns in
 /-- A call that ran a body leaves the caller an arrival that is `BodyKept`. -/
 theorem returnsKeepStore : ReturnsKeepStore := by
   intro frames reach led transfer suppliedKept resolve shown lengths rowsPass argsApart entered writes covered
