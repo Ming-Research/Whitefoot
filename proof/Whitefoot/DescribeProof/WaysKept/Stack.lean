@@ -365,6 +365,7 @@ theorem called_live (h : DescribePremises w permits src env start received)
           · cases control
           · cases control
             refine ⟨{ strand with
+              steps := strand.steps + 1
               frames := { g with point := next } :: callers
               mode := .host ((made.afterRow s store events).counts g.origin).hostCalls dest writes next none },
               set_ ?_ sid, ?_⟩
