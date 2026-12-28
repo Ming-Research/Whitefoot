@@ -58,6 +58,24 @@ section Execution
 variable {P : Type} {r : StrandReach} {k : Held → Row P} {act : ActId}
   {scope : List (String × String)} {prm : RowParams} {src : Source} {fuel : Nat} {x y : String}
 
+/-- Saving an owned value records an access and binds no reference. -/
+theorem quiet_owned_write (p : Place) (w : Owned) {next : Row P} (quiet : Quiet r next) :
+    Quiet r (.write p (.owned w) next) := by
+  intro s acc t events c ran
+  rw [execRow] at ran
+  dsimp only at ran
+  split at ran
+  · obtain ⟨more, eq, silent⟩ := quiet _ _ _ _ _ ran
+    have single (a : Access) : RowEvent.ofWrite a a.place (.owned w) = [.access a none] := by
+      unfold RowEvent.ofWrite
+      cases a.place.path <;> rfl
+    rw [single, List.append_assoc] at eq
+    refine ⟨_, eq, fun ev mem => ?_⟩
+    rcases List.mem_cons.1 mem with rfl | later
+    · exact id
+    · exact silent ev later
+  · cases ran
+
 private theorem quiet_result (rest : ∀ w, Quiet r (k (.owned w))) (hs : List Held) (op : List Owned → Except String Owned) :
     Quiet r (match ownedAll hs with
       | some vs => fromResult (op vs) k
@@ -84,18 +102,17 @@ theorem spends_expression {value : Tree}
   · next a op b kids =>
     rw [kids] at used
     exact spends_slots straight there used fun hs => quiet_result rest hs
-      (prm.operation (String.join (op.tokens.map (·.text))) [])
+      (prm.operation (String.join (op.tokens.map Tok.text)) [])
   · next ak kids => exact atom ak kids
   · next row tail kids =>
     rw [kids] at used
     exact spends_slots straight there used fun hs => quiet_result rest hs
-      (prm.operation (String.join (row.tokens.map (·.text))) [])
+      (prm.operation (String.join (row.tokens.map Tok.text)) [])
   · next ck kids =>
     rw [kids] at used
     split
     · next row _ => exact spends_slots straight there used fun hs => quiet_result rest hs (prm.operation row (callTargs ck))
     · refine spends_slots straight there used fun hs => ?_
-      dsimp only
       split
       · exact quiet_outside _
       · split
