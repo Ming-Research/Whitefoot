@@ -60,10 +60,13 @@ private theorem clear {x y : Sel} (f : Frame SourcePt) (h : x.clears y) :
     rw [cover, ne, List.any_map]
     simpa [Function.comp_def, cover, Sel.clears, Sel.holds, Sel.places] using h
 
-/-- An entry binding of the enclosing function as seen by the launch. -/
-def EntryAt (m : Machine SourcePt) (f : Frame SourcePt) (act : ActId) (x : String) : Prop :=
+variable {atRow : Store}
+
+/-- The original parameter binding, possibly in a suspended outer activation. -/
+
+def EntryAt (atRow : Store) (m : Machine SourcePt) (f : Frame SourcePt) (act : ActId) (x : String) : Prop :=
   m.store.root? (.binding (ownerOf f.point.inside f.act (entryName x)) (entryName x)) =
-    m.store.root? (.binding act (entryName x))
+    atRow.root? (.binding act (entryName x))
 
 private theorem lookup (s : Store) (f : Frame SourcePt) (r : Root) :
     (s.renamed (rename f)).root? (rename f r) = (s.root? r).map (Held.renamed (rename f)) := by
@@ -73,8 +76,8 @@ private theorem lookup (s : Store) (f : Frame SourcePt) (r : Root) :
     exact (Function.LeftInverse.injective (inverse f)).eq_iff
   simp [Store.root?, Store.renamed, List.find?_map, Function.comp_def, eq]
 
-private theorem root {act : ActId} {x : String} (e : EntryAt m f act x) :
-    rootSel (launchStore m f) f.act (.refParam x) = (rootSel m.store act (.refParam x)).map (image f) := by
+private theorem root {act : ActId} {x : String} (e : EntryAt atRow m f act x) :
+    rootSel (launchStore m f) f.act (.refParam x) = (rootSel atRow act (.refParam x)).map (image f) := by
   have l := lookup m.store f (rename f (.binding f.act (entryName x)))
   rw [inverse] at l
   have g : rename f (.binding f.act (entryName x)) =
@@ -82,7 +85,7 @@ private theorem root {act : ActId} {x : String} (e : EntryAt m f act x) :
   rw [g, show _ = _ from e] at l
   simp only [rootSel]
   rw [show launchStore m f = m.store.renamed (rename f) from rfl, l]
-  cases m.store.root? (.binding act (entryName x)) with
+  cases atRow.root? (.binding act (entryName x)) with
   | none => rfl
   | some a => cases a <;> rfl
 
@@ -103,18 +106,18 @@ private theorem held (s : Store) : (fields T x ns).heldAt tc val s act = true :=
   constructor <;> intro i _ <;> cases ns[i]? <;> simp [Sel.stepShaped]
 
 omit [DecidableEq T] in
-private theorem fieldSelection (e : EntryAt m f act x) (v : Valuation) (ns : List Nat) :
+private theorem fieldSelection (e : EntryAt atRow m f act x) (v : Valuation) (ns : List Nat) :
     concretize siteCells v (launchStore m f) f.act (fields String x ns) =
-      (concretize tc val m.store act (fields T x ns)).map (image f) := by
+      (concretize tc val atRow act (fields T x ns)).map (image f) := by
   unfold concretize fields
   simp only [root e]
-  generalize rootSel m.store act (.refParam x) = o
+  generalize rootSel atRow act (.refParam x) = o
   induction ns generalizing o with
   | nil => rfl
   | cons n ns ih =>
     simp only [List.map_cons, List.foldl_cons]
     have step : ((o.map (image f)).bind fun a => selStep siteCells v (launchStore m f) a (.field n)) =
-        (o.bind fun a => selStep tc val m.store a (.field n)).map (image f) := by
+        (o.bind fun a => selStep tc val atRow a (.field n)).map (image f) := by
       cases o with
       | none => rfl
       | some a => cases a <;> rfl
@@ -124,11 +127,11 @@ private theorem fieldSelection (e : EntryAt m f act x) (v : Valuation) (ns : Lis
 /-- A successful walk below the named fields determines their selection,
 including when the final selection is an empty range. -/
 private theorem below {p : RPlace String} {v : Valuation} {z : Sel}
-    (e : EntryAt m f act x) (hr : p.root = .refParam x)
+    (e : EntryAt atRow m f act x) (hr : p.root = .refParam x)
     (pre : ns.map (StepR.field (Ty := String)) <+: p.steps)
     (hd : StepR.deref ∉ p.steps)
     (hz : concretize siteCells v (launchStore m f) f.act p = some z) :
-    ∃ u, (fields T x ns).Stands tc val m.store act u ∧ Encloses (some (image f u)) z.places z.base? := by
+    ∃ u, (fields T x ns).Stands tc val atRow act u ∧ Encloses (some (image f u)) z.places z.base? := by
   obtain ⟨tail, steps⟩ := pre
   have cut : p.steps = (fields String x ns).steps ++ tail := steps.symm
   unfold concretize at hz
@@ -137,7 +140,7 @@ private theorem below {p : RPlace String} {v : Valuation} {z : Sel}
     (concretize siteCells v (launchStore m f) f.act (fields String x ns)) = some z at hz
   rw [fieldSelection (tc := tc) (val := val) e] at hz
   have enc := enclose_prefix (tc := siteCells) (v := v) (st := launchStore m f) tail
-    ((concretize tc val m.store act (fields T x ns)).map (image f))
+    ((concretize tc val atRow act (fields T x ns)).map (image f))
     (fun a ha eq => hd (by rw [cut]; exact List.mem_append.mpr (.inr (eq ▸ ha))))
     (ts := z.places) (base := z.base?) (by rw [hz]; exact encloses_self z)
   obtain ⟨_, someSel⟩ := present enc
@@ -148,21 +151,21 @@ private theorem below {p : RPlace String} {v : Valuation} {z : Sel}
 
 /-- The current entry corresponding to one source cover. The correspondence
 says nothing about a second path or about separation. -/
-structure Named (m : Machine SourcePt) (f : Frame SourcePt) (act : ActId) (b : Boundary T K)
+structure Named (atRow : Store) (m : Machine SourcePt) (f : Frame SourcePt) (act : ActId) (b : Boundary T K)
     (o : OverlapAt T) (x : String) (p : RPlace String) (write : Bool) (ns : List Nat) : Prop where
-  entry : EntryAt m f act x
+  entry : EntryAt atRow m f act x
   pre : ns.map (StepR.field (Ty := String)) <+: p.steps
   row : ∃ w path, (w, path) ∈ b.rowCovers ∧ (w || !write) = true ∧ o.resolve path = some (.path (fields T x ns))
 
-def Names (src : Source) (m : Machine SourcePt) (f : Frame SourcePt) (act : ActId)
+def Names (src : Source) (atRow : Store) (m : Machine SourcePt) (f : Frame SourcePt) (act : ActId)
     (b : Boundary T K) (o : OverlapAt T) (p : SitePlace) : Prop :=
   ∀ d, src.fnDecl? p.fn = some d → ∀ e ∈ rowEntries d, ∀ x, p.place.root = .refParam x →
     e.covers src x p.place.steps = true → ∀ write, (e.writes || !write) = true →
-      ∃ ns, Named m f act b o x p.place write ns
+      ∃ ns, Named atRow m f act b o x p.place write ns
 
 variable [TypeSys T] [ContractReads K] {b : Boundary T K} {o : OverlapAt T}
 
-private theorem underRow {p : RPlace String} {write : Bool} (h : Named m f act b o x p write ns) :
+private theorem underRow {p : RPlace String} {write : Bool} (h : Named atRow m f act b o x p write ns) :
     (comparedCovers b).any (fun t => (!write || t.1) && o.covers t.2 (fields T x ns)) = true := by
   obtain ⟨w, path, mem, hw, res⟩ := h.row
   refine List.any_eq_true.mpr ⟨(w, path), List.mem_append.mpr (.inl mem), ?_⟩
@@ -176,10 +179,10 @@ def Spares (m : Machine SourcePt) (f : Frame SourcePt) (v : Valuation) (p : RPla
 
 omit [TypeSys T] in
 private theorem spares {p : RPlace String} {v : Valuation} {u y : Sel}
-    (entry : EntryAt m f act x) (hr : p.root = .refParam x)
+    (entry : EntryAt atRow m f act x) (hr : p.root = .refParam x)
     (pre : ns.map (StepR.field (Ty := String)) <+: p.steps) (hd : StepR.deref ∉ p.steps)
-    (full : (fields T x ns).Stands tc val m.store act u) (sep : y.Apart (image f u))
-    (short : ∀ k z, ((fields T x ns).take k).Stands tc val m.store act z → y.clears (image f z)) :
+    (full : (fields T x ns).Stands tc val atRow act u) (sep : y.Apart (image f u))
+    (short : ∀ k z, ((fields T x ns).take k).Stands tc val atRow act z → y.clears (image f z)) :
     Spares m f v p y := by
   intro k z hz
   obtain ⟨tail, eq⟩ := pre
@@ -202,9 +205,9 @@ private theorem spares {p : RPlace String} {v : Valuation} {u y : Sel}
     exact clears_of_apart (apart_under sep (encloses_self _) enc)
 
 theorem descendants {p q : RPlace String} {v w : Valuation} {y : String} {ms : List Nat}
-    {u z : Sel} (rows : RowApartOn (fun _ => True) b o val m.store act)
+    {u z : Sel} (rows : RowApartOn (fun _ => True) b o val atRow act)
     (hp : p.root = .refParam x) (hq : q.root = .refParam y) (diff : x ≠ y)
-    (a : Named m f act b o x p true ns) (d : Named m f act b o y q false ms)
+    (a : Named atRow m f act b o x p true ns) (d : Named atRow m f act b o y q false ms)
     (plain : StepR.deref ∉ p.steps) (plain' : StepR.deref ∉ q.steps)
     (left : concretize siteCells v (launchStore m f) f.act p = some u)
     (right : concretize siteCells w (launchStore m f) f.act q = some z) :
@@ -228,8 +231,8 @@ theorem descendants {p q : RPlace String} {v w : Valuation} {y : String} {ms : L
 
 
 theorem selections {src : Source} {p q : SitePlace} {v w : Valuation} {u z : Sel}
-    (rows : RowApartOn (fun _ => True) b o val m.store act)
-    (names : Names src m f act b o p) (names' : Names src m f act b o q)
+    (rows : RowApartOn (fun _ => True) b o val atRow act)
+    (names : Names src atRow m f act b o p) (names' : Names src atRow m f act b o q)
     (says : rowSeparates src p q = true)
     (left : concretize siteCells v (launchStore m f) f.act p.place = some u)
     (right : concretize siteCells w (launchStore m f) f.act q.place = some z) :
@@ -267,8 +270,8 @@ theorem selections {src : Source} {p q : SitePlace} {v w : Valuation} {u z : Sel
   · contradiction
 
 theorem joined {src : Source} {p q : SitePlace} {v w : Valuation} {same : List (Option Nat)}
-    (rows : RowApartOn (fun _ => True) b o val m.store act)
-    (names : Names src m f act b o p) (names' : Names src m f act b o q)
+    (rows : RowApartOn (fun _ => True) b o val atRow act)
+    (names : Names src atRow m f act b o p) (names' : Names src atRow m f act b o q)
     (says : rowSeparates src p q = true)
     (agree : ∀ i j, same[j]? = some (some i) → v (.at i) = w (.at j)) :
     let ps := comparedPaths (p.loc.mapSyms (siteSide same false)) (q.loc.mapSyms (siteSide same true))

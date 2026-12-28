@@ -1,0 +1,110 @@
+import Whitefoot.LaunchRows
+import Whitefoot.LaunchAnswers
+import Whitefoot.ConcurrencyProof.MemberRestrict
+
+/-! # Launch judgments up to the first taken permission [SAFE-2, PAR-1]
+
+The frame that owns a parameter may be suspended while a member runs in
+order. Its field-only row paths select from the original entry bindings.
+The rest of each path is evaluated in the launch store. -/
+
+namespace Kernel.LaunchFrame
+
+variable {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+    {c : Started SiteCode} {env : Env} {m : Machine SourcePt} {f : Frame SourcePt}
+    {prog : Prog T K} {r : Realization T SourcePt}
+    {ms : Nat → Machine SourcePt} {n : Nat}
+
+/-- The source reading of a listed pair identifies the activation owning
+its entries at a running node on this prefix. For the launching activation
+itself use j = n. -/
+def AtRow (c : Started SiteCode) (env : Env) (prog : Prog T K) (r : Realization T SourcePt)
+    (ms : Nat → Machine SourcePt) (n : Nat) (f : Frame SourcePt) (p q : SitePlace) : Prop :=
+  ∃ j ≤ n, ∃ s st g fn i b, RunningFrame c env (ms j) s st g ∧
+    r.site g.point = some (fn, i) ∧ prog.fn? fn = some b ∧
+    Names c.code.base.source (ms j).store (ms n) f g.act b.boundary (r.states fn i) p ∧
+    Names c.code.base.source (ms j).store (ms n) f g.act b.boundary (r.states fn i) q
+
+/-- The descriptions at the two actual accesses and the source correspondence
+needed when the two paths use the enclosing row. -/
+structure Reading (c : Started SiteCode) (env : Env) (prog : Prog T K) (r : Realization T SourcePt)
+    (ms : Nat → Machine SourcePt) (n : Nat) (f : Frame SourcePt) : Prop where
+  owners : Owners (ms n) f
+  members : ∀ st, RunningFrame c env (ms n) st.id st f → ∀ k k' p q ask l l' v w,
+    (siteReading c env).Pair c.code.judges f.point k k' p q ask l l' →
+    SiteValue c env (ms n) f k p v → SiteValue c env (ms n) f k' q w →
+    Numbered (reads c) p q v w ∧ Described (reads c) ask p q (joinSides v w)
+  entries : ∀ st, RunningFrame c env (ms n) st.id st f → ∀ k k' p q ask l l',
+    (siteReading c env).Pair c.code.judges f.point k k' p q ask l l' →
+    rowSeparates c.code.base.source p q = true → AtRow c env prog r ms n f p q
+
+theorem answers (launch : LaunchingAt c env (ms n) f)
+    (laws : StateLaws (siteStateSetting c.code.base.source)) (read : Reading c env prog r ms n f) :
+    SiteAnswersHoldAt c env (ms n) f := by
+  rintro p q ask l l' v w ⟨k, k', pair, first, second⟩
+  obtain ⟨st, run⟩ := running launch first
+  obtain ⟨nums, desc⟩ := read.members st run k k' p q ask l l' v w pair first second
+  exact ⟨answeredAt laws desc (launchStore (ms n) f) f.act, shared first second nums, made laws desc⟩
+
+theorem parameters (launch : LaunchingAt c env (ms n) f)
+    (read : Reading c env prog r ms n f)
+    (rows : ∀ j ≤ n, RowApartHoldsAt c env prog r (ms j)) :
+    SiteParametersApartAt c env (ms n) f := by
+  rintro p q ask l l' v w ⟨k, k', pair, first, second⟩ says _ _
+  obtain ⟨st, run⟩ := running launch first
+  obtain ⟨j, le, s, t, g, fn, i, b, active, site, found, left, right⟩ :=
+    read.entries st run k k' p q ask l l' pair says
+  have nums := (read.members st run k k' p q ask l l' v w pair first second).1
+  have el : some p.loc = some l := pair.firstLoc
+  have er : some q.loc = some l' := pair.secondLoc
+  cases el
+  cases er
+  exact joined (rows j le s t g fn i b active site found) left right says (shared first second nums)
+
+/-- Inputs available to the joint induction at a site. Each row judgment
+is for a machine already reached, including the current one. -/
+structure Inputs (c : Started SiteCode) (env : Env) (prog : Prog T K) (r : Realization T SourcePt)
+    (ms : Nat → Machine SourcePt) (n : Nat) (f : Frame SourcePt) : Prop where
+  laws : StateLaws (siteStateSetting c.code.base.source)
+  frames : FramesHoldReferencesAt (ms n)
+  reading : Reading c env prog r ms n f
+  rows : ∀ j ≤ n, RowApartHoldsAt c env prog r (ms j)
+
+theorem facts (launch : LaunchingAt c env (ms n) f) (inputs : Inputs c env prog r ms n f) :
+    LaunchFactsHoldAt c.code.judges (siteReading c env) (ms n) f :=
+  siteCode_launchFactsAt (answers launch inputs.laws inputs.reading)
+    (parameters launch inputs.reading inputs.rows) (references launch inputs.frames inputs.reading.owners)
+
+/-- Even with no next step, the site still needs the reference invariant. -/
+theorem ended (launch : LaunchingAt c env m f) (done : m.ended ≠ none)
+    (frames : FramesHoldReferencesAt m) (own : Owners m f) :
+    LaunchFactsHoldAt c.code.judges (siteReading c env) m f := by
+  have impossible : ∀ p q ask l l' v w,
+      (siteReading c env).Compared c.code.judges m f p q ask l l' v w → False := by
+    rintro _ _ _ _ _ _ _ ⟨_, _, _, value, _⟩
+    obtain ⟨_, run⟩ := running launch value
+    exact done run.2.1
+  exact siteCode_launchFactsAt (fun _ _ _ _ _ _ _ h => (impossible _ _ _ _ _ _ _ h).elim)
+    (fun _ _ _ _ _ _ _ h => (impossible _ _ _ _ _ _ _ h).elim) (references launch frames own)
+
+/-- Pull the boundary back along an actual prefix. A join does not erase a
+taken member record. -/
+theorem earlier {u : Machine SourcePt} (start : Reaches c env (Machine.start c) u)
+    (path : Reaches c env u m) (order : NoneTaken m) : NoneTaken u :=
+  fun x hx => order x (members_of_reaches start path hx)
+
+theorem combine (before : ∀ m f, LaunchingAt c env m f → NoneTaken m →
+      LaunchFactsHoldAt c.code.judges (siteReading c env) m f)
+    (later : ∀ m f, LaunchingAt c env m f → ¬ NoneTaken m →
+      LaunchFactsHoldAt c.code.judges (siteReading c env) m f) :
+    LaunchFactsHold c env c.code.judges (siteReading c env) := by
+  intro m f launch
+  by_cases order : NoneTaken m
+  · exact before m f launch order
+  · exact later m f launch order
+
+end Kernel.LaunchFrame
+
+#print axioms Kernel.LaunchFrame.facts
+#print axioms Kernel.LaunchFrame.parameters
+#print axioms Kernel.launchesJudgedTruly

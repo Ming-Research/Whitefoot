@@ -32,7 +32,7 @@ private theorem matched {R : SoloReader src} {i j : Nat}
     | none => contradiction
     | some n =>
       refine ⟨n, ?_, hk⟩
-      simp only [Option.bind_some, Nat.zero_add, Nat.add_zero] at eq
+      simp only [Option.bind_some, Nat.zero_add] at eq
       split at eq
       · rename_i yes
         cases Option.some.inj eq
@@ -118,7 +118,7 @@ theorem answeredAt {R : SoloReader src} (laws : StateLaws (siteStateSetting src)
       · rename_i a b ha hb
         cases Option.some.inj h
         rw [evalRel, offsets _ _ ha, offsets _ _ hb] at hr
-        simpa [Query.holds, Cmp.eval] using hr
+        simp [Query.holds, Cmp.eval] at hr ⊢ <;> omega
       · contradiction
 
 theorem made {R : SoloReader src} (laws : StateLaws (siteStateSetting src))
@@ -126,6 +126,6 @@ theorem made {R : SoloReader src} (laws : StateLaws (siteStateSetting src))
   apply Bool.eq_false_iff.mpr
   intro never
   obtain ⟨_, _, bad⟩ := trueAt (r := falsumRel) laws desc (.inl rfl) (Bool.and_eq_true_iff.mp never).2
-  contradiction
+  simp [falsumRel, evalRel, evalVal, Cmp.eval] at bad
 
 end Kernel.LaunchFrame
