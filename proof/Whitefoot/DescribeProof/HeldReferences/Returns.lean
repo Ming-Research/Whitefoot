@@ -59,7 +59,7 @@ theorem typed_call (laws : StateLaws σ) {S : State σ} {info : CallInfo σ} {v 
   intro r x p h t ty mem at_ valid content typed ref known
   rcases call_root_version laws wf formed mem with old | ⟨_, unknown, _⟩
   · have name : TypedName S v b.store x := fun g tr el => was r x p g tr el old at_ valid
-    exact typed_name_move wf more.2.wellFormed more.1.nodes inputs (has_of_isVer (wf_rootVer wf _ old))
+    exact typed_name_move wf more.2.wellFormed more.1.nodes inputs (has_of_isVer (Growing.wf_rootVer wf _ old))
       name h t ty content typed ref known
   rw [unknown] at known
   cases known
