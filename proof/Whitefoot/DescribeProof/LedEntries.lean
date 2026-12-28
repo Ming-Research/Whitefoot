@@ -19,7 +19,8 @@ def EntryValues (st : State σ) (v : SValuation) (params : List String) : Prop :
   ∀ x ∈ params, ∃ h ty, contentIn (evalAll σ v st) (entryVerName x) = some h ∧
     st.tyOf (entryVerName x) = some ty ∧ typedHeld σ h ty = true
 
-theorem EntryValues.initial {sig : EntrySig σ} {a : ArrivalAt σ} (arrived : EntryArrival σ sig a)
+theorem EntryValues.initial {sig : EntrySig σ} {a b : ArrivalAt σ} (arrived : EntryArrival σ sig b)
+    (entry : a.entry = b.entry) (place : a.place = b.place)
     (covered : CoversUnder σ st a v) (wf : WF st)
     (roots : ∀ x ∈ sig.params.map (·.1), (x, entryVerName x) ∈ st.roots ∧ st.formal? x = none) :
     EntryValues st v (sig.params.map (·.1)) := by
@@ -28,18 +29,21 @@ theorem EntryValues.initial {sig : EntrySig σ} {a : ArrivalAt σ} (arrived : En
   obtain ⟨⟨y, t, ref⟩, param, rfl⟩ := List.mem_map.1 mem
   obtain ⟨p, h, placed, held, _⟩ := arrived.2.2.2.1 y t ref param
   obtain ⟨q, at_, agree⟩ := covered.2.2.2.1 (y, entryVerName y) root
+  rw [place] at at_
   have eq : p = q := Option.some.inj (placed.symm.trans at_)
   subst q
   change RootAgreement st (evalAll σ v st) a.entry a.store y (entryVerName y) p at agree
   unfold RootAgreement at agree
   rw [ordinary] at agree
   obtain ⟨ty, type⟩ := tyOf_of_has (has_of_isVer (wf.rootsVer _ root))
-  exact ⟨h, ty, agree.1.symm.trans held, type, agree.2.1 h ty held type⟩
+  have first : a.entry.get? p = some h := by rw [entry, arrived.2.1, held]
+  obtain ⟨same, fits⟩ := agree.2.2 (has_of_isVer (wf.rootsVer _ root))
+  exact ⟨h, ty, same.symm.trans first, type, fits h ty first type⟩
 
 theorem EntryValues.roots (laws : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
     (arrived : EntryArrival σ sig a) (covered : CoversUnder σ (entryRoots σ sig) a v) :
     EntryValues (entryRoots σ sig) v (sig.params.map (·.1)) := by
-  apply EntryValues.initial arrived covered (wellFormed_iff.1 (entryRoots_wellFormed laws arrived.1))
+  apply EntryValues.initial arrived rfl rfl covered (wellFormed_iff.1 (entryRoots_wellFormed laws arrived.1))
   intro x mem
   obtain ⟨⟨y, t, ref⟩, param, rfl⟩ := List.mem_map.1 mem
   exact ⟨entryRoots_root_param arrived.1 param, formal?_of_name (entryRoots_names_param arrived.1 param)⟩
