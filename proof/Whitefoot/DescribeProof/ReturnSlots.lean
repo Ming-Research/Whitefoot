@@ -410,7 +410,7 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
     have reach := newest_reached (execution_suffix (m :: prior) n later ex
       (ret.before.trans (List.suffix_cons m prior)))
     obtain ⟨_, _, ran, eq⟩ := ret.row
-    rw [eq]
+    rw [eq, Machine.afterRow_store]
     exact row_logged h free reach ret.ready ret.running ran
   obtain ⟨_, _, _, _, _, under, _, running, _⟩ := returned_writes h free ex ready arrives row kept.ends
   have refs : RefsLast (callContinuation (R.setting src) (st.applyAll ed.acts) c.info) g.act atEnd.trace a2 := by
