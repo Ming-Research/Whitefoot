@@ -65,6 +65,34 @@ def PrefixBorrows (r : StrandReach) (prm : RowParams) (src : Source) (act : ActI
     Walks (Q := P) r t (withAtom prm src act names fuel a.2) (.gives t' more (.ref p keys)) →
     t'.placeExists p = true
 
+/-- Transport presence from the actual row to a walk that still holds
+the update target. Replay only completed arguments. Each replay starts
+at a cut of the actual row, with the same continuation and records. -/
+theorem PrefixBorrows.transfer {other : Store}
+    (present : PrefixBorrows r prm src act names fuel args k u acc)
+    (same : Store → Store → Prop) (initially : same other u)
+    (places : ∀ {s t}, same s t → ∀ p, t.placeExists p = true → s.placeExists p = true)
+    (replay : ∀ {a rest fin t evs s},
+      ArgumentCut r prm src act names fuel args k u acc (a :: rest) fin t evs →
+      same s t → ∀ {s' more h},
+      Walks (Q := P) r s (withAtom prm src act names fuel a.2) (.gives s' more h) →
+      ∃ t', Walks (Q := P) r t (withAtom prm src act names fuel a.2) (.gives t' more h) ∧
+        same s' t') :
+    PrefixBorrows r prm src act names fuel args k other acc := by
+  have align {left cont s events}
+      (cut : ArgumentCut r prm src act names fuel args k other acc left cont s events) :
+      ∃ t, ArgumentCut r prm src act names fuel args k u acc left cont t events ∧ same s t := by
+    induction cut with
+    | first => exact ⟨u, .first, initially⟩
+    | next _ walk ih =>
+      obtain ⟨_, actual, before⟩ := ih
+      obtain ⟨_, step, after⟩ := replay actual before walk
+      exact ⟨_, .next actual step, after⟩
+  intro a rest fin s events cut direct s' more p keys walk
+  obtain ⟨_, actual, before⟩ := align cut
+  obtain ⟨_, step, after⟩ := replay actual before walk
+  exact places after p (present actual direct step)
+
 /-- The induction principle for a list of operand walks. The predicate
 can be instantiated by the call proof's recursive presence condition. -/
 theorem prefix_present (present : PrefixBorrows r prm src act names fuel args k u acc)
