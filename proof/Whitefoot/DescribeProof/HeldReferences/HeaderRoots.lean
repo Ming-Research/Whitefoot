@@ -129,6 +129,37 @@ theorem header_plain (laws : StateLaws σ) (derives : State σ → Obligation �
       cases Option.some.inj found
       cases kind
 
+/-- A formal's capture is read from an entering node on both edges.
+An ordinary binding uses its place in the arrival, independently of
+the version the header gives it. -/
+theorem header_covers (laws : StateLaws σ) (derives : State σ → Obligation → Bool)
+    (A : Arrived E I h) (formed : h.formedIn E nexts = true) (stay : h.keptByNexts E nexts = true)
+    (ordinary : ∀ r x, (r, x) ∈ I.roots → I.formal? r = none → (E.rootVer r).isSome = true)
+    {v w : SValuation} (keeps : KeepsInputs E v w) {a : ArrivalAt σ} {y : Place}
+    (mem : y ∈ coverPlaces σ I v a) : y ∈ coverPlaces σ (header σ derives E h).readMeasures w a := by
+  obtain ⟨r, x, root, at_⟩ := cover_mem.1 mem
+  have final := FormsProof.header_made laws derives A.wE formed
+  have formal := JoinCovered.formal_same A.wI final.wf (final.known.trans A.known.symm) r
+  have present : (E.rootVer r).isSome = true := by
+    rcases at_ with ⟨none_, _⟩ | ⟨d, _, hd, _⟩
+    · exact ordinary r x root none_
+    · have known := known_of_formal hd
+      rw [A.known] at known
+      unfold HeaderInfo.keptByNexts at stay
+      have rooted := (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 stay).1).1
+      exact List.all_eq_true.1 rooted (r, d) known
+  obtain ⟨e, he⟩ := Option.isSome_iff_exists.1 present
+  obtain ⟨t, ht⟩ := HeaderInvariants.root_typed (wellFormed_iff.1 A.wE) he
+  obtain ⟨s, hs, st⟩ := HeaderBinder.summaries_typed laws A.wE formed he ht
+  obtain ⟨z, hz, _⟩ := header_target_root laws derives A.wE formed hs st
+  refine cover_mem.2 ⟨r, z, mem_of_lookup _ hz, ?_⟩
+  rcases at_ with ⟨none_, place⟩ | ⟨d, g, hd, content, held⟩
+  · exact .inl ⟨formal.trans none_, place⟩
+  · have entry := (JoinCovered.formal_same A.wE A.wI A.known r).symm.trans hd
+    have has := has_of_isVal (wf_known A.wE _ (known_of_formal entry)).2
+    exact .inr ⟨d, g, formal.trans hd,
+      (content_shared A.wE A.wI final.wf A.sub final.enters keeps has).trans content, held⟩
+
 /-- Selection uses the input binding even if a summary has replaced
 its version. Root coverage also needs the surviving roots, and the
 entry version of each parameter still used as a place. -/
@@ -140,7 +171,7 @@ theorem alive_header (laws : StateLaws σ) (derives : State σ → Obligation �
     {v w : SValuation} {a : ArrivalAt σ} {P : Place → σ.Ty → Prop}
     (cover : CoversUnder σ I a v) (al : Alive σ I v a P) (keeps : KeepsInputs E v w)
     (from_ : SummaryFrom σ E I h v w a) (after : CoversUnder σ (header σ derives E h).readMeasures a w)
-    (inside : ∀ x tx, P x tx → ∃ y ∈ coverPlaces σ (header σ derives E h).readMeasures w a, y.covers x = true)
+    (ordinary : ∀ r x, (r, x) ∈ I.roots → I.formal? r = none → (E.rootVer r).isSome = true)
     (entered : ∀ r d, I.formal? r = some d →
       (header σ derives E h).readMeasures.rootVer d.parameter = some (entryVerName d.parameter) →
       I.rootVer d.parameter = some (entryVerName d.parameter))
@@ -149,7 +180,10 @@ theorem alive_header (laws : StateLaws σ) (derives : State σ → Obligation �
     Alive σ (header σ derives E h).readMeasures w a P := by
   have final := FormsProof.header_made laws derives A.wE formed
   have formal := JoinCovered.formal_same A.wI final.wf (final.known.trans A.known.symm)
-  refine ⟨al.aligned, inside, ?_, ?_, ?_, ?_, ?_, header_plain laws derives A.wE formed plain, ?_, ?_⟩
+  refine ⟨al.aligned, ?_, ?_, ?_, ?_, ?_, ?_, header_plain laws derives A.wE formed plain, ?_, ?_⟩
+  · intro x tx spot
+    obtain ⟨y, mem, covers⟩ := al.inside x tx spot
+    exact ⟨y, header_covers laws derives A formed stay ordinary keeps mem, covers⟩
   · intro r x p t mem ordinary place typed
     obtain ⟨y, old, yt⟩ := header_input_type laws derives A formed shares stay mem typed
     exact al.root r y p t old ((formal r).symm.trans ordinary) place yt
