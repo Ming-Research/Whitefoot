@@ -1048,6 +1048,7 @@ import Whitefoot.CallProof.RowCovered
 import Whitefoot.CallProof.MemberTrace
 import Whitefoot.CallProof.MemberPairs
 import Whitefoot.CallProof.MemberRedirect
+import Whitefoot.CallProof.MemberCells
 import Whitefoot.CallProof.MemberHistory
 import Whitefoot.CallProof.MemberWalk
 import Whitefoot.CallProof.MemberStart
