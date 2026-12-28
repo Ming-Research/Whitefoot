@@ -328,9 +328,9 @@ end
 /-! ## The stops of chapter 7 -/
 
 theorem rowStopsExcluded : RowStopsExcluded :=
-  fun C P Ty _ _ R m s why premises attempt headers transfers named states =>
+  fun C P Ty _ _ R m s why premises attempt headers named states =>
     SeqRun.rowStopsExcluded C P Ty R.run m s why (run_premises.mpr premises) (run_attempts.mpr attempt)
-      (run_headers.mpr headers) transfers named states
+      (run_headers.mpr headers) named states
 
 theorem handleStopsExcluded : HandleStopsExcluded :=
   fun C P Ty _ _ R m s why premises keep quiet walks starts =>
@@ -353,10 +353,10 @@ theorem unadmittedStopsExcluded : UnadmittedStopsExcluded :=
 
 /-- No strand is stuck for an ownership reason through the first taken launch. -/
 theorem ownershipStepsProgress : OwnershipStepsProgress :=
-  fun C P Ty _ _ R real holds consts free attempt headers transfers named states results keep quiet walks starts
+  fun C P Ty _ _ R real holds consts free attempt headers named states results keep quiet walks starts
       edges owners copies waiting contents rows plain m s why path _noneTaken =>
     SeqRun.ownershipStepsProgress C P Ty R.run (run_realizes.mpr real) (run_provesHolds.mpr holds) consts
-      (fun m reach => free m (run_at.mp reach)) (run_attempts.mpr attempt) (run_headers.mpr headers) transfers named
+      (fun m reach => free m (run_at.mp reach)) (run_attempts.mpr attempt) (run_headers.mpr headers) named
       states results (run_rowsKeepHandles.mpr keep) (run_hostValues.mpr quiet) (run_exits.mpr walks)
       (run_starts.mpr starts) (run_edgeInputs.mpr edges) owners (run_copies.mpr copies) waiting
       (run_stateContents.mpr contents) (run_rowsKeepHandleTypes.mpr rows) plain m s why (run_at.mpr path)

@@ -707,7 +707,7 @@ theorem event (ha : Good a) (names : SourceNames c.body) (e : Ev Ty)
   | joinOne x | input x _ => exact .empty (Adds.bind c a x)
   | handle x _ => exact .empty (Adds.bind c a x)
   | atomicBegin | atomicEnd => exact .empty (Adds.of_live rfl)
-  | read | test | branch | storeRef | transfer | join => exact .empty (Adds.same _ _)
+  | read | test | branch | storeRef | join => exact .empty (Adds.same _ _)
   | formRef =>
     apply EventParts.empty
     simp only [evStep, formRef]
@@ -929,14 +929,14 @@ theorem releasesOrdered : SeqRun.OnReleaseEdge fun _ rel => rel.Pairwise fun x y
     (List.all_eq_true.mp refs) inputs (running_event_not_rejected hr hb hn state)
   apply concrete sep
   intro i q w hi
-  obtain ⟨l, t, hl, hq, _⟩ := releaseAt_running hr hrow hb hn state i q w hi
+  obtain ⟨l, t, hl, hq, _⟩ := releaseAt_running hr hrow hc hb hn state i q w hi
   exact ⟨(l, t), hl, hq⟩
 
 open ExitPlaces in
 /-- STOR-3. No two pending releases of the same exit select the same place. -/
 theorem distinctReleases : DistinctReleases := by
-  intro C P Ty _ _ R m st f fn j hr he store evs ends rel n hrow
-  have apart := releasesOrdered C P Ty R m st f fn j hr he store evs ends rel n hrow
+  intro C P Ty _ _ R m st f fn j hr he store evs ctl rel hrow hc
+  have apart := releasesOrdered C P Ty R m st f fn j hr he store evs ctl rel hrow hc
   exact List.pairwise_map.mpr (apart.imp fun {x y} off eq => by
     rw [← eq, covers_self] at off
     cases off)

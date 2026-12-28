@@ -182,7 +182,7 @@ activation that reached the site, above the frames `callers`, executes the
 site's row, whose members are `ms`. -/
 structure LaunchStep (c : SiteCode) (env : Env) (a n : Machine SourcePt) (s : StrandId) (x : Strand SourcePt)
     (f0 : Frame SourcePt) (callers : List (Frame SourcePt)) (site : SourceSite) (fn : SourceFn)
-    (ms : List (SourcePt × List (String × Held))) (next : SourcePt) : Prop where
+    (ms : List (SourcePt × List (String × Held))) (cells : List Cell) (next : SourcePt) : Prop where
   running : a.strand? s = some x
   frames : x.frames = f0 :: callers
   ready : Ready a s f0
@@ -191,7 +191,7 @@ structure LaunchStep (c : SiteCode) (env : Env) (a n : Machine SourcePt) (s : St
   at_ : c.siteAt f0.point = some site
   form : site.form = .run
   made : Made c site
-  row : execRow x.reach (Code.rowAt c f0.point f0.act) a.store [] = .ok a.store [] (.overlap ms [] next)
+  row : execRow x.reach (Code.rowAt c f0.point f0.act) a.store [] = .ok a.store [] (.overlap ms cells next)
   points : ms.map Prod.fst = site.positions.map (site.entry f0.act)
   fn_ : c.base.source.fn? site.fn = some fn
   store : SameOn (AboveOrigin f0.origin) a.store n.store
@@ -222,7 +222,7 @@ private theorem inOrder_acts (o : StrandId) (site : Nat) : ∀ (es : List (Sourc
 private theorem launch_own {b : Started SiteCode} (known : SourceRows b env)
     (reach : Reaches b env (Machine.start b) a) {e : List Effect}
     (h : stepStrand b env a s = .next n e) (none_ : NoneTaken n) (good : Good b.code a) (hs : a.strand? s = some x) :
-    Low s x n ∨ ∃ f0 callers site fn ms next, LaunchStep b.code env a n s x f0 callers site fn ms next := by
+    Low s x n ∨ ∃ f0 callers site fn ms cells next, LaunchStep b.code env a n s x f0 callers site fn ms cells next := by
   obtain ⟨live, ⟨st, hs', active⟩, room⟩ := stepStrand_next_shape h
   obtain rfl : x = st := Option.some.inj (hs.symm.trans hs')
   have id : x.id = s := foundId hs
@@ -293,12 +293,12 @@ private theorem launch_own {b : Started SiteCode} (known : SourceRows b env)
               exact low_set id (.inr ⟨_, _, rfl, plain⟩)
           | none =>
             rcases known.plain running caller row with
-              ⟨settled, straight⟩ | ⟨ms, next, site, fn, last, target, rfl, at_, gives⟩
+              ⟨settled, straight⟩ | ⟨ms, cells, next, site, fn, last, target, rfl, at_, gives⟩
             · exact .inl (low_control h id fr rfl strands hs settled straight)
             · right
-              refine ⟨f, callers, site, fn, ms, next, ?_⟩
+              refine ⟨f, callers, site, fn, ms, cells, next, ?_⟩
               obtain ⟨finish, kept, silent, _⟩ := sourceSiteArguments b.code f.point site f.act x.reach a.store store [] evs
-                ms [] next at_ gives.form row
+                ms cells next at_ gives.form row
               subst kept
               subst silent
               have some_ : ms ≠ [] := by
@@ -313,7 +313,7 @@ private theorem launch_own {b : Started SiteCode} (known : SourceRows b env)
               split at h
               · exfalso
                 cases h
-                obtain ⟨w, hw, taken⟩ := startMembers_taken x.id f.origin (M.counts f.origin).sites [] x.reach some_
+                obtain ⟨w, hw, taken⟩ := startMembers_taken x.id f.origin (M.counts f.origin).sites cells x.reach some_
                   (M.setCounts f.origin { M.counts f.origin with sites := (M.counts f.origin).sites + 1 }) 0
                 have not := none_ w hw
                 rw [taken] at not
@@ -385,7 +385,8 @@ launch of its site. -/
 theorem launched_at {b : Started SiteCode} (known : SourceRows b env) (reach : Reaches b env (Machine.start b) a)
     {src : StepSource} (step : stepAt b env a src = some n) (none_ : NoneTaken n) {arr : StepArrival SourcePt}
     (mem : arr ∈ stepArrivals a n) (enter : arr.how = .enter) (member : arr.frame.point.callAct?.isSome = true) :
-    ∃ x f0 callers site fn ms next, LaunchStep b.code env a n arr.strand x f0 callers site fn ms next := by
+    ∃ x f0 callers site fn ms cells next,
+      LaunchStep b.code env a n arr.strand x f0 callers site fn ms cells next := by
   have reach' := reach.tail step
   have noneBefore := none_.before reach ((Reaches.refl a).tail step)
   have was := good known reach noneBefore
@@ -502,13 +503,13 @@ theorem launched_at {b : Started SiteCode} (known : SourceRows b env) (reach : R
     simp only [stepBy, next] at by_
     split at by_
     · cases by_
-      rcases launch_own known reach next none_ was hx with low | ⟨f0, callers, site, fn, ms, next', launch⟩
+      rcases launch_own known reach next none_ was hx with low | ⟨f0, callers, site, fn, ms, cells, next', launch⟩
       · rcases low y found with no | ⟨g, rest', eq, plain⟩
         · omega
         · rw [frames] at eq
           rw [(List.cons.inj eq).1, plain] at called
           cases called
-      · exact ⟨x, f0, callers, site, fn, ms, next', launch.running, launch.frames, launch.ready, launch.plain,
+      · exact ⟨x, f0, callers, site, fn, ms, cells, next', launch.running, launch.frames, launch.ready, launch.plain,
           launch.home, launch.at_, launch.form, launch.made, launch.row, launch.points, launch.fn_, launch.store, launch.trace, launch.after⟩
     · cases by_
 

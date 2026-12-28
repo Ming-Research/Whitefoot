@@ -43,7 +43,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowPart C P Ty} {pre p
 /-- What is shown of a read of the binding `x`, which holds `h`: `h` is no
 reference, or the binding is valid in the trace. -/
 abbrev HoldsValid (d : RowPart C P Ty) (x : String) (h : Held) : Prop :=
-  h.targets = none ∨ refValid (CutRow.logged d d.events) (.binding d.f.act x) = true
+  h.targets = none ∨ refValid (logged d d.events) (.binding d.f.act x) = true
 
 /-- The row attempts to read or to take the binding `x`, which holds `h`. -/
 structure ReadsBinding (d : RowPart C P Ty) (acc : Access) (x : String) (h : Held) : Prop where
@@ -91,7 +91,7 @@ theorem Usable.captured_holds (R : ReadsBinding d acc x h) (cap : Captured d.con
   rcases Bool.or_eq_true_iff.mp readable with alive | valid
   · have alive := List.contains_iff_mem.mp alive
     obtain ⟨t, decl⟩ := own_decl (I.inv.own _ alive)
-    have active : d.f.act ∈ I.s₁.acts := (I.B.ready I.transfers I.ordinary I.inside).active
+    have active : d.f.act ∈ I.s₁.acts := (I.B.ready I.inside).active
     have sound := U.carries.sound (Place.binding d.f.act x) (fun y mem eq => no ((Root.binding.inj eq).2 ▸ mem))
       (root_good rfl fun u ty => ⟨binding_there active _,
         live_fit I.B.live alive (CutRow.own_of_type (d := d) (u := I.s₁) ty)⟩)
@@ -181,9 +181,9 @@ trace after the operands. -/
 theorem assign_valid {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assign p s))
     (eq : accs d pre (.assign p s) = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) {left' : List (SAccess Ty)}
-    (before : left = (s.leaves.map Arg.own).flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) ++ left')
+    (before : left = (s.leaves.map Arg.own).flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left')
     (reads : ∀ s ∈ left', s.kind = .read) (through : Through d.context p x) :
-    refValid (CutRow.logged d d.events) (.binding d.f.act x) = true := by
+    refValid (logged d d.events) (.binding d.f.act x) = true := by
   obtain ⟨clean, places, after, _⟩ := assign_operands I.judged
   have accepted := d.clean I.split
   have rooted : ∀ y ∈ s.leaves.map Arg.own, Rooted y := by
@@ -192,7 +192,7 @@ theorem assign_valid {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assig
   obtain ⟨O, owns⟩ := operands_all _ (.start I.inv I.good.liveNodup) rooted clean
   rw [List.nil_append] at O
   obtain ⟨keys, same⟩ := args_keep (c := d.context) (s.leaves.map .own) (d.after pre) []
-    (selectors_live d I.ordinary I.inside)
+    (selectors_live d I.inside)
   have valid : FirstEvent.Valid
       (RowEditEvents.argsFrom d.context (s.leaves.map .own) (d.after pre) []).1.holders x := by
     rw [← after]
@@ -219,7 +219,7 @@ resolution, then accesses of which only the first may be a read, that of the
 old value where the assignment displaces it. -/
 theorem assign_shape {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assign p s)) :
     ∃ tail : Nat → List (SAccess Ty), (∀ kw k, evAccesses kw d.context (d.after pre) k (.assign p s) =
-        (s.leaves.map Arg.own).flatMap (RowTail.argAccesses kw d.context (d.after pre)) ++
+        (s.leaves.map Arg.own).flatMap (RowOperands.argAccesses kw d.context (d.after pre)) ++
           (resolveAccesses kw d.context (d.after pre) p ++ tail k)) ∧
       ∀ k l t r, tail k = l ++ t :: r → t.kind ≠ .write →
         l = [] ∧ t = ⟨.read, resolve (d.after pre) p, false, some p, none⟩ ∧
@@ -315,7 +315,7 @@ theorem update_reads {p : RPlace Ty} {f : Nat} {args : List (Arg Ty)} {ws : List
     (R : ReadsBinding d acc x h) : HoldsValid d x h := by
   have ok := RowShares.update_checked (d.clean I.split)
   have whole : resolveAccesses d.widths d.context (d.after pre) p ++ targetAccess d.context (d.after pre) p ::
-      args.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) = left ++ sa :: right := by
+      args.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) = left ++ sa :: right := by
     rw [← eq]
     exact (List.append_assoc _ [targetAccess d.context (d.after pre) p] _).symm
   rcases take_split (FirstEvent.access ok) (no_part ok) (I.typed.2 p List.mem_cons_self) (l₀ := [])
@@ -429,44 +429,21 @@ theorem event_reads (I : Inside d pre post e) (owned : ∀ p ∈ e.places, Subsc
 /-! ## A cut of a row -/
 
 /-- Where a row attempts to read or to take a binding that holds a reference, the
-binding is valid in the trace of the records it made so far. A transfer takes
-its argument temporaries, of which this does not speak (`temporary`). -/
-theorem read_valid (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStatements)
-    (transfers : transfersFollowTailCalls d.R.prog = true) (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
+binding is valid in the trace of the records it made so far. -/
+theorem read_valid (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
-    (starts : d.row.attempt d.st.reach = .access acc value) (R : ReadsBinding d acc x h)
-    (temporary : acc.kind = .read ∨ ∀ i, x ≠ tempName "arg" i) : HoldsValid d x h := by
+    (starts : d.row.attempt d.st.reach = .access acc value) (R : ReadsBinding d acc x h) :
+    HoldsValid d x h := by
   obtain ⟨plain, sa, index, matched, held, stores⟩ := d.next starts
   have T : Tries d acc value sa := ⟨starts, plain, matched, held, stores⟩
-  cases ordinary : d.node.transfers with
-  | true =>
-    -- a transfer takes arguments and writes parameters
-    exfalso
-    have kind : sa.kind ≠ .write := fun write => R.kind ((RowOwners.match_loc matched).1.trans write)
-    have mem := List.mem_of_getElem? index
-    rw [RowPart.transfer_accesses d ordinary] at mem
-    obtain ⟨i, _, mem⟩ := List.mem_flatMap.mp mem
-    unfold AttemptsRealized.passAccesses at mem
-    rcases List.mem_cons.mp mem with rfl | mem
-    · rcases temporary with read | ne
-      · exact absurd ((RowOwners.match_loc matched).1.symm.trans read) (by simp)
-      · have eq := (at_binding matched rfl).symm.trans R.at_
-        exact ne i (by simpa [Place.binding] using eq.symm)
-    · split at mem <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
-      · rcases mem with rfl | rfl <;> exact absurd rfl kind
-      · rw [mem] at kind
-        exact absurd rfl kind
-      · rw [mem] at kind
-        exact absurd rfl kind
-  | false =>
-    obtain ⟨pre, e, post, left, right, split, inside, count⟩ :=
-      nodeAccesses_at d.widths d.context d.node.evs 0 d.input _ _ index
-    rw [Nat.zero_add] at inside
-    have eq : accs d pre e = left ++ sa :: right := inside
-    have count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length := count
-    obtain ⟨I⟩ := inside_at d headers transfers named states ordinary
-      (partBoundariesHold C P Ty d transfers named ordinary) split (by omega)
-    exact event_reads I I.subscripts_owned eq count T R
+  obtain ⟨pre, e, post, left, right, split, inside, count⟩ :=
+    nodeAccesses_at d.widths d.context d.node.evs 0 d.input _ _ index
+  rw [Nat.zero_add] at inside
+  have eq : accs d pre e = left ++ sa :: right := inside
+  have count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length := count
+  obtain ⟨I⟩ := inside_at d headers named states (partBoundariesHold C P Ty d named) split (by omega)
+  exact event_reads I I.subscripts_owned eq count T R
 
 end EventCut
 end Kernel

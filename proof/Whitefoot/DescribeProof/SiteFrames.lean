@@ -576,12 +576,12 @@ private theorem control {ctl : Control SourcePt} (h : applyControl env m st f ca
   | join next =>
     simp only [applyControl] at h
     cases h
-    exact set hm (hst.top fr rfl rfl rfl rfl (.plain top rest) rfl ⟨rfl, hk⟩)
+    exact set hm (hst.top fr rfl rfl rfl rfl (.plain top rest) rfl hk)
   | joinOne dest next =>
     simp only [applyControl] at h
     split at h
     · cases h
-      exact set hm (hst.top fr rfl rfl rfl rfl (.plain top rest) rfl ⟨rfl, hk⟩)
+      exact set hm (hst.top fr rfl rfl rfl rfl (.plain top rest) rfl hk)
     · cases h
   | overlap members cells next => exact straight.elim
   | create kind walk v dest next =>
@@ -761,9 +761,9 @@ private theorem emitted (m : Machine SourcePt) (s : StrandId) (ks : List EvKind)
 
 /-- The launch of a site whose members run in order. -/
 private theorem launched {env : Env} {accs : List Access} {eff e : List Effect} {a : Machine SourcePt} {s : StrandId}
-    {x : Strand SourcePt} {ms : List (SourcePt × List (String × Held))} {next : SourcePt}
+    {x : Strand SourcePt} {ms : List (SourcePt × List (String × Held))} {cells : List Cell} {next : SourcePt}
     {site : SourceSite} {fn : SourceFn} {last : SPos} {target : Arrival}
-    (h : applyControl env m st f callers (.overlap ms [] next) accs eff = .next n e)
+    (h : applyControl env m st f callers (.overlap ms cells next) accs eff = .next n e)
     (members : m.members = a.members) (hm : AllStand c a.originsRun m) (hs : a.strand? s = some x)
     (held : heldOf x.frames x.pending = heldOf st.frames st.pending) (id : st.id = s) (here : Present m s)
     (hst : Stands c a.originsRun st) (fr : st.frames = f :: callers)
@@ -779,7 +779,7 @@ private theorem launched {env : Env} {accs : List Access} {eff e : List Effect} 
   simp only [applyControl] at h
   split at h
   · cases h
-    obtain ⟨w, hw, taken⟩ := startMembers_taken st.id f.origin (m.counts f.origin).sites [] st.reach some_
+    obtain ⟨w, hw, taken⟩ := startMembers_taken st.id f.origin (m.counts f.origin).sites cells st.reach some_
       (m.setCounts f.origin { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }) 0
     have not := none_ w hw
     rw [taken] at not
@@ -839,7 +839,7 @@ private theorem own {b : Started SiteCode} {env : Env} (known : SourceRows b env
           cases caller : f.point.callAct? with
           | none =>
             rcases known.plain running caller row with
-              ⟨hk, straight⟩ | ⟨ms, next, site, fn, last, target, rfl, _, gives⟩
+              ⟨hk, straight⟩ | ⟨ms, cells, next, site, fn, last, target, rfl, _, gives⟩
             · refine .same (quiet ?_ h) (control h (keep ha strands) (runs_self a) hst' fr caller hk straight)
               rintro ⟨_, _, _, rfl⟩
               exact straight
@@ -876,7 +876,7 @@ private theorem own {b : Started SiteCode} {env : Env} (known : SourceRows b env
                 | starter site g' target hsite hfn final hg follows same_ point =>
                   exact .starter site g' target hsite hfn final hg follows same_ point
     · rename_i ids cells next eq
-      have mode : cells = [] ∧ next.callAct? = none := by
+      have mode : next.callAct? = none := by
         have mode := hst.mode
         have eq : st.mode = .joining ids cells next := eq
         rw [eq] at mode
@@ -889,7 +889,7 @@ private theorem own {b : Started SiteCode} {env : Env} (known : SourceRows b env
           · rename_i joined_
             cases h
             refine .same (Machine.members_of_kept ?_) (set (keep ha ?_) (Stands.goto (hst.fewer rfl same (old_drops rfl)
-              True.intro) mode.2))
+              True.intro) mode))
             · (rw [setStrand_kept, dropActivations_kept, emit_kept, joinResults_kept joined_,
                 reduceCells_kept reduced, emit_kept]) <;> kept_close
             · exact (Machine.emit_strands _ _ _).trans ((OwnStep.joinResults_strands _ joined_).trans

@@ -153,7 +153,7 @@ private theorem selected_base {r : SRoot} {q : RunBase} (outside : passedRefsOut
         have h : passedOutside act (.binding act (entryName name), .range b ps ks) = true :=
           List.all_eq_true.mp outside _ (ov_root?_mem get)
         have hne : (act != act) = false := by simp
-        simp only [passedOutside, ov_isEntryName, Bool.true_or, Bool.not_true, hne,
+        simp only [passedOutside, ov_isEntryName, Bool.not_true, hne,
           Bool.false_or, Bool.and_eq_true] at h
         have out : outsideAct act b = true :=
           List.all_eq_true.mp h.2 b (by simp [Held.support, RefSupport.places, Held.base])
@@ -176,7 +176,7 @@ private theorem inherited_apart {q : Place} {r : SRoot} {x : String}
       have h : passedOutside act (.binding act (entryName y), held) = true :=
         List.all_eq_true.mp outside _ (ov_root?_mem get)
       have hne : (act != act) = false := by simp
-      simp only [passedOutside, ov_isEntryName, Bool.true_or, Bool.not_true, hne,
+      simp only [passedOutside, ov_isEntryName, Bool.not_true, hne,
         Bool.false_or, Bool.and_eq_true] at h
       have out : outsideAct act q = true :=
         List.all_eq_true.mp h.2 q (by simp [Held.support, RefSupport.places, hq])
@@ -488,10 +488,7 @@ theorem Points.not_outside {x : String} {held : Held}
   · have hit := List.all_eq_true.mp support q (mem q (.inr hq))
     simp [outsideAct, root] at hit
 
-/-- Only a source binder can introduce a reference to a local binding.
-A prepared argument is the only other record of this activation outside the
-atomic and source ones, and it is written to a machine name, which no holder
-of the analysis has. An atomic reference names a shared state, and every
+/-- Only a source binder can introduce a reference to a local binding. An atomic reference names a shared state, and every
 other record names a source binder. -/
 theorem inherited_held (d : RowRun C P Ty) {a : ActId} {name : String}
     (free : a = d.f.act → name ∉ d.node.evs.flatMap refWrites ∧ machineName name = false) :
@@ -511,14 +508,8 @@ theorem inherited_held (d : RowRun C P Ty) {a : ActId} {name : String}
     exact List.mem_append_left _ (List.mem_append_right acc mem)
   rcases step.reference_origin claims hv ht with prior | record
   · exact ih held ts prior ht
-  rcases d.source_records.2 w _ _ _ record with tr | atomic |
+  rcases d.source_records.2 w _ _ _ record with atomic |
       ⟨pre, e, post, i, y, split, binder, eq, _⟩
-  · obtain ⟨i, _, _, eq, _⟩ :=
-      RowPrefixReferencesProof.tail_record d (StackOrder.passedOutsideAt d.reached d.f.act) tr
-    obtain ⟨ea, en⟩ := Root.binding.inj eq
-    have user := (free ea).2
-    rw [en, Creation.argument_machine i] at user
-    exact absurd user (by decide)
   · obtain ⟨y, p, guards, last, eq⟩ := atomicBindMatches_root atomic
     obtain ⟨ea, en⟩ := Root.binding.inj eq
     subst y

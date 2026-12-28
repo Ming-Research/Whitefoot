@@ -319,30 +319,6 @@ theorem entry_holder {b : Body Ty} {h : Holder Ty}
     · exact ha _ (List.mem_filter.mp hm).1
     · exact ⟨x, t, hp, List.mem_singleton.mp hm⟩
 
-/-- Neither an ordinary parameter nor a saved entry copy can be
-mistaken for an argument temporary of a self transfer. -/
-theorem bound_not_arg [DecidableEq Ty] {prog : OwnProgram Ty} {b : Body Ty}
-    (hf : namesFormed prog = true) (hb : b ∈ prog) :
-    ∀ x ∈ b.boundNames, x.startsWith "$arg" = false := by
-  have h := List.all_eq_true.mp hf b hb
-  rw [Bool.and_eq_true] at h
-  intro x hx
-  rw [String.startsWith_string_eq_false_iff]
-  rcases List.mem_append.mp hx with hp | he
-  · have hh := List.all_eq_true.mp h.2 x (List.mem_append_left _ (List.mem_append_left _
-      (by rw [List.map_append]; exact List.mem_append_left _ hp)))
-    intro hs
-    have hpre : x.startsWith "$" = true := by
-      obtain ⟨ys, hy⟩ := hs
-      exact String.startsWith_string_iff.mpr ⟨['a', 'r', 'g'] ++ ys, hy⟩
-    simp [machineName, hpre] at hh
-  · obtain ⟨p, _, rfl⟩ := List.mem_map.mp he
-    have he : entryName p.1 = "$in" ++ p.1 := by first | rfl | simp [entryName]
-    rw [he, String.toList_append]
-    rintro ⟨ys, hy⟩
-    change ['$','a','r','g'] ++ ys = ['$','i','n'] ++ p.1.toList at hy
-    cases hy
-
 /-- A fold of bindings removes old entries only at their own roots. -/
 theorem bindArgs_roots (store : Store) (act : ActId) (args : List (String × Held)) :
     ∀ z ∈ (bindArgs store act args).roots, z ∈ store.roots ∨
@@ -362,7 +338,6 @@ structure EntryBindings (b : Body Ty) (store : Store) (act : ActId)
   distinct : b.boundNames.Nodup
   names : args.map Prod.fst = b.boundNames
   copies : entriesPaired b args = true
-  noArgs : ∀ x ∈ b.boundNames, x.startsWith "$arg" = false
 
 namespace EntryBindings
 
@@ -393,18 +368,6 @@ private theorem root (h : EntryBindings b store act args) {r : Root}
     · simp [ha] at he
   | _ => cases he
 
-theorem temporary (h : EntryBindings b store act args) (i : Nat) :
-    (bindArgs store act args).root? (.binding act (tempName "arg" i)) = none := by
-  cases he : (bindArgs store act args).root? (.binding act (tempName "arg" i)) with
-  | none => rfl
-  | some v =>
-    have hn := h.noArgs (tempName "arg" i) (by
-      rw [← h.names]
-      exact List.mem_map_of_mem (h.member (ov_root?_mem he)))
-    have ht : tempName "arg" i = "$arg" ++ toString i := by first | rfl | simp [tempName]
-    rw [String.startsWith_string_eq_false_iff, ht, String.toList_append] at hn
-    exact absurd ⟨_, rfl⟩ hn
-
 private theorem owners (h : EntryBindings b store act args) :
     ownersLive (bindArgs store act args) b act [] [] (entryState b) = true := by
   unfold ownersLive
@@ -414,7 +377,7 @@ private theorem owners (h : EntryBindings b store act args) :
   obtain ⟨x, v, rfl, hv, hx⟩ := h.root hr
   rw [h.lookup hv]
   rcases bound_name_cases hx with ⟨t, hp⟩ | ⟨y, t, hp, he⟩
-  · have hl := (SelfTransfer.entry_live b x).mpr ⟨t, hp⟩
+  · have hl := (NodeEntry.entry_live b x).mpr ⟨t, hp⟩
     simp [param_decl h.distinct hp, hl]
   · obtain ⟨w, hw, hc, ht⟩ := entry_pair h.names h.copies hp
     have hm : (x, w) ∈ args := he.elim (fun e => e.symm ▸ hw) (fun e => e.symm ▸ hc)
@@ -768,10 +731,10 @@ private theorem EntryBindings.wellFormed (h : EntryBindings b store act args)
 private theorem EntryBindings.fits (h : EntryBindings b store act args)
     (hv : ArgumentValues tc (bindArgs store act args) rt b args) :
     fitsIn tc (bindArgs store act args) b act [] (entryState b) = true := by
-  simp only [fitsIn, liveFit, entryTargetsFit, temporariesFit, Bool.and_eq_true, List.all_eq_true]
-  refine ⟨⟨?_, ?_⟩, ?_⟩
+  simp only [fitsIn, liveFit, entryTargetsFit, Bool.and_eq_true, List.all_eq_true]
+  refine ⟨?_, ?_⟩
   · intro x hx
-    obtain ⟨t, hp⟩ := (SelfTransfer.entry_live b x).mp hx
+    obtain ⟨t, hp⟩ := (NodeEntry.entry_live b x).mp hx
     obtain ⟨v, hm, hf⟩ := hv.owned x t hp
     simpa [param_decl h.distinct hp, holdsFitExcept, exemptUnder,
       Place.binding, Store.get?_root, h.lookup hm, fitsTyExcept, fitsTy] using hf
@@ -786,9 +749,6 @@ private theorem EntryBindings.fits (h : EntryBindings b store act args)
         rw [rootSel, h.lookup hc]
         cases v <;> rfl
       simp [he, hf]
-  · intro r hr
-    obtain ⟨x, _, rfl, _, hx⟩ := h.root hr
-    simp [isArgName, h.noArgs x hx]
 
 private theorem EntryBindings.typed (h : EntryBindings b store act args)
     (hv : ArgumentValues tc (bindArgs store act args) rt b args) :
@@ -807,10 +767,7 @@ private theorem EntryBindings.typed (h : EntryBindings b store act args)
       | ref =>
         have hm := List.mem_of_getElem? hp
         obtain ⟨v, hx, hc, _⟩ := entry_pair h.names h.copies hm
-        rw [Bool.and_eq_true, Bool.or_eq_true]
-        refine ⟨.inr (hv.entryTyped hm hx (h.lookup hc)), ?_⟩
-        unfold argTyped bindingTyped
-        rw [h.temporary] <;> rfl
+        exact Bool.or_eq_true_iff.mpr (.inr (hv.entryTyped hm hx (h.lookup hc)))
   · apply List.all_eq_true.mpr
     intro g hg
     obtain ⟨x, t, hp, rfl⟩ := entry_holder hg
@@ -884,7 +841,7 @@ structure ArgumentWalk (c : Ctx Ty) (val : Valuation) (store : Store)
   concrete : ∃ sel, v.sel? = some sel ∧ concretize c.tc val store act p = some sel
 
 omit [DecidableEq Ty] in
-private theorem ArgumentWalk.of_checked {p : RPlace Ty} {v : Held} {x : Sel} {rt : Root → Option Ty}
+theorem ArgumentWalk.of_checked {p : RPlace Ty} {v : Held} {x : Sel} {rt : Root → Option Ty}
     (checked : CallReplay.Checked c.tc val store rt act p x) (held : v.sel? = some x) :
     ArgumentWalk c val store act p v :=
   ⟨checked.bounds, checked.variants, x, held, checked.concrete⟩
@@ -2755,7 +2712,7 @@ private theorem CheckedCall.formation (h : CheckedCall c val st store act sa b a
           | false => rfl
           | true => simp [accessRejection, placeRejection, hn] at ha
 
-private inductive ArgumentOrigin (b : Body Ty) (a : AState Ty) : RPlace Ty → Prop where
+inductive ArgumentOrigin (b : Body Ty) (a : AState Ty) : RPlace Ty → Prop where
   | own (x : String) (t : Ty) (xs : List (StepR Ty)) (hd : b.decl? x = some (t, .own))
       (hl : x ∈ a.live) (hn : .deref ∉ xs) : ArgumentOrigin b a ⟨.binding x, xs⟩
   | holder (g : Holder Ty) (t : Ty) (xs : List (StepR Ty)) (hd : b.decl? g.name = some (t, .ref))
@@ -3010,8 +2967,8 @@ theorem CheckedCall.atParam (h : CheckedCall c val st store act sa b args writte
   have he := Option.some.inj ((hb.lookup hm).symm.trans (hb.lookup hx))
   exact he ▸ hr
 
-/-- The store at a call need only supply the origins used by its actuals.
-A reference starts with the value of the holder at the call, including
+/-- The store at a call need only supply the origins used by the actuals in
+`written`. A reference starts with the value of the holder at the call, including
 when an earlier event in this node rebound it. -/
 structure ArgumentRoots (c : Ctx Ty) (store : Store) (rt : Root → Option Ty)
     (act : ActId) (sa : AState Ty) (written : List (Arg Ty)) : Prop where
@@ -3048,10 +3005,10 @@ theorem noMeasure_of_resolved {p : RPlace Ty} {l : Loc Ty}
 
 theorem CheckedCall.reference {rt : Root → Option Ty} {before : Store}
     (h : CheckedCall c val st store act sa b args written off)
-    (hl : LawfulCells c.tc) (roots : ArgumentRoots c before rt act sa written)
+    (hl : LawfulCells c.tc) {some_ : List (Arg Ty)} (roots : ArgumentRoots c before rt act sa some_)
     (constants : constantsHeld c.tc [c.body] before = true)
-    {i : Nat} {p : RPlace Ty} {t : Ty} {v : Held}
-    (hi : written[i]? = some (.ref p)) (ht : TypedArgument c t p)
+    {i j : Nat} {p : RPlace Ty} {t : Ty} {v : Held}
+    (hi : written[i]? = some (.ref p)) (hj : some_[j]? = some (.ref p)) (ht : TypedArgument c t p)
     (arg : SelectedArgument c val store act sa p v)
     (replayed : ArgumentWalk c val before act p v) (lengths : LengthsPlaced c val before rt act p) :
     ReferenceAt c.tc before rt t v := by
@@ -3063,7 +3020,7 @@ theorem CheckedCall.reference {rt : Root → Option Ty} {before : Store}
       have eq : u = w := by simpa [Body.placeTy, RPlace.take, hd, stepsTy] using hp.type
       have es : Sel.one (Place.binding act x) = sel := Option.some.inj hp.selection
       subst w sel
-      exact Or.inl (roots.own i x u xs hi hd live hn)
+      exact Or.inl (roots.own j x u xs hj hd live hn)
     · intro n s _ hs he
       subst s
       exact hn (List.mem_of_getElem? hs)
@@ -3088,7 +3045,7 @@ theorem CheckedCall.reference {rt : Root → Option Ty} {before : Store}
       have eq : u = w := by
         simpa [Body.placeTy, RPlace.take, hd, stepsTy, stepTy] using hp.type
       subst w
-      obtain ⟨z, start, hz, hs, ready⟩ := roots.holder i g u xs hi hd hg hv hn
+      obtain ⟨z, start, hz, hs, ready⟩ := roots.holder j g u xs hj hd hg hv hn
       have es : start = sel := by
         cases z with
         | owned _ => cases hs
@@ -3147,14 +3104,23 @@ theorem CheckedCall.values (h : CheckedCall c val st store act sa b args written
     subst w
     exact parts i x p t q ks ha (eq ▸ hk) written ht hs
 
-/-- Each value the call passes has its key sets live where each reference
-argument's are: a value parameter's is owned, and an entry copy is its
-parameter's reference. -/
-theorem CheckedCall.passedKeys (h : CheckedCall c val st store act sa b args written off)
-    (hb : EntryBindings b store fresh args)
-    (keys : ∀ (i : Nat) p v t, written[i]? = some (.ref p) →
-      TypedArgument c t p → SelectedArgument c val store act sa p v → selectorRootsLive store v = true) :
-    ∀ n v, (n, v) ∈ args → selectorRootsLive store v = true := by
+/-- A range a call passes keeps its base and distinct elements. -/
+theorem CheckedCall.argumentRange (h : CheckedCall c val st store act sa b args written off)
+    (law : LawfulCells c.tc) (ranges : rangesWellFormed store = true) {i : Nat} {p : RPlace Ty} {v : Held}
+    (hi : written[i]? = some (.ref p)) (arg : SelectedArgument c val store act sa p v) (r : Root) :
+    rangeHeldOk (r, v) = true := by
+  obtain ⟨parts, _, range, selectors⟩ := h.formation hi
+  obtain ⟨sel, eq, _⟩ := arg.walk.concrete
+  exact RowPrefixReferencesProof.formed_range law ranges parts range selectors (arg.formed.trans eq) eq r
+
+/-- What holds of every owned value and of each reference argument as the call
+checked it holds of every value the call passes, a parameter's entry copy
+included. -/
+theorem CheckedCall.passed (h : CheckedCall c val st store act sa b args written off)
+    (hb : EntryBindings b store fresh args) {Q : Held → Prop} (owned : ∀ w, Q (.owned w))
+    (refs : ∀ (i : Nat) x p v t, (x, v) ∈ args → written[i]? = some (.ref p) →
+      TypedArgument c t p → SelectedArgument c val store act sa p v → Q v) :
+    ∀ n v, (n, v) ∈ args → Q v := by
   intro n v hv
   have bound : n ∈ b.boundNames := by
     rw [← hb.names]
@@ -3163,14 +3129,25 @@ theorem CheckedCall.passedKeys (h : CheckedCall c val st store act sa b args wri
   · obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hp
     obtain ⟨w, hm, u, rfl, _⟩ := h.atParam hb hk
     obtain rfl := Option.some.inj ((hb.lookup hv).symm.trans (hb.lookup hm))
-    rfl
+    exact owned u
   · obtain ⟨w, hw, hc, _⟩ := entry_pair hb.names hb.copies hp
     have hm : (n, w) ∈ args := he.elim (fun e => e.symm ▸ hw) (fun e => e.symm ▸ hc)
     rw [Option.some.inj ((hb.lookup hv).symm.trans (hb.lookup hm))]
     obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hp
     obtain ⟨w', hm', i, p, _, ha, ht, hs, _⟩ := h.atParam hb hk
     rw [Option.some.inj ((hb.lookup hw).symm.trans (hb.lookup hm'))]
-    exact keys i p w' t ha ht hs
+    exact refs i y p w' t hm' ha ht hs
+
+/-- Each value the call passes has its key sets live where each reference
+argument's are: a value parameter's is owned, and an entry copy is its
+parameter's reference. -/
+theorem CheckedCall.passedKeys (h : CheckedCall c val st store act sa b args written off)
+    (hb : EntryBindings b store fresh args)
+    (keys : ∀ (i : Nat) p v t, written[i]? = some (.ref p) →
+      TypedArgument c t p → SelectedArgument c val store act sa p v → selectorRootsLive store v = true) :
+    ∀ n v, (n, v) ∈ args → selectorRootsLive store v = true :=
+  h.passed hb (Q := fun v => selectorRootsLive store v = true) (fun _ => rfl)
+    fun i _ p v t _ ha ht hs => keys i p v t ha ht hs
 
 /-- A substituted row keeps the position in the written argument list,
 even on an update where the first parameter has no written argument. -/
@@ -3243,10 +3220,9 @@ def AttributedWrites (c : Ctx Ty) (sa : AState Ty) (b : Body Ty)
 
 /-- A write visible to the waiting caller starts at a target of the
 corresponding reference argument. An entry copy supplies it even when
-the callee later rebinds its parameter. There are no argument
-temporaries at entry. -/
+the callee later rebinds its parameter. -/
 theorem CheckedCall.writeActualIn (h : CheckedCall c val st store act sa b args written off)
-    {part : Body Ty} (same : part.params = b.params) (within : ∀ e ∈ part.row, e ∈ b.row)
+    {part : Body Ty} (within : ∀ e ∈ part.row, e ∈ b.row)
     (hb : EntryBindings b store fresh args)
     (href : ∀ e ∈ b.row, ∃ t, (e.path.param, t, BindMode.ref) ∈ b.params)
     {ws : List (RPlace Ty)} (hw : AttributedWrites c sa b written off ws) {q : Place}
@@ -3258,7 +3234,6 @@ theorem CheckedCall.writeActualIn (h : CheckedCall c val st store act sa b args 
       args[i + off]? = some (e.path.param, v) := by
   obtain ⟨e, mem, hm⟩ := List.mem_flatMap.mp hq
   have he := within e mem
-  rw [same] at hm
   by_cases hcat : e.cat = .writes
   · obtain ⟨i, p, v, ha, hv, bound⟩ := h.rowActual (e := e) hb (href e he)
     obtain ⟨l, hl, hres⟩ := ha.pick
@@ -3266,8 +3241,7 @@ theorem CheckedCall.writeActualIn (h : CheckedCall c val st store act sa b args 
     rw [hcat] at hs
     obtain ⟨hmem, hu⟩ := hw i _ hs
     have htarget : q ∈ heldRowPlaces e.path (some v) := by
-      cases hi : b.params.findIdx? (·.1 == e.path.param) <;>
-        simpa [hcat, hi, hv, hb.temporary] using hm
+      simpa [hcat, hv] using hm
     exact ⟨e, i, p, v, l, mem, hcat, hl, htarget, hmem, hu _ hres, bound⟩
   · simp [hcat] at hm
 
@@ -3281,7 +3255,7 @@ theorem CheckedCall.writeActual (h : CheckedCall c val st store act sa b args wr
       q ∈ heldRowPlaces e.path (some v) ∧ e.path.subst p ∈ ws ∧
       underRow c.tc c.proves c.body.row true (l.extend (e.path.steps.map RowStep.toStepR)) = true ∧
       args[i + off]? = some (e.path.param, v) :=
-  h.writeActualIn rfl (fun _ he => he) hb href hw hq
+  h.writeActualIn (fun _ he => he) hb href hw hq
 
 /-- A structural entry of the callee's row stays structural when a call
 substitutes an actual that gives it a place to write (`StructuralRow`). -/
@@ -3357,9 +3331,8 @@ theorem RowActual.operand {e : RowEntry} {i : Nat} {p : RPlace Ty} {v : Held}
     obtain ⟨a, _, ha⟩ := List.mem_map.mp mem
     cases a <;> cases ha
 
-/-- On entry the second pair of roots in the comparison, if present,
-consists of empty argument temporaries. For the first pair, take the
-two selections from the actuals that supplied the entry copies. -/
+/-- On entry the two selections of the comparison are those of the actuals
+that supplied the entry copies. -/
 theorem CheckedCall.rowsApart (h : CheckedCall c val st store act sa b args written off)
     (hb : EntryBindings b store fresh args)
     (href : ∀ e ∈ b.row, ∃ t, (e.path.param, t, BindMode.ref) ∈ b.params)
@@ -3392,9 +3365,9 @@ theorem CheckedCall.rowsApart (h : CheckedCall c val st store act sa b args writ
       exact hn (Prod.mk.inj (Option.some.inj (hj.symm.trans hi))).1
     have hs := hv.substituted he
     rw [hw] at hs
-    simp only [List.zip_cons_cons, List.all_cons, hx, hy, Bool.and_eq_true]
-    constructor
-    · obtain ⟨l, hl, x, sx, lx⟩ := hv.baseOperand h good shared (formed _ _ _ _ hv)
+    simp only [hx, hy]
+    exact by
+      obtain ⟨l, hl, x, sx, lx⟩ := hv.baseOperand h good shared (formed _ _ _ _ hv)
       obtain ⟨r, hr, y, sy, ry⟩ := hv'.baseOperand h good shared (formed _ _ _ _ hv')
       obtain ⟨_, _, left⟩ := hv.param
       obtain ⟨_, _, right⟩ := hv'.param
@@ -3408,8 +3381,6 @@ theorem CheckedCall.rowsApart (h : CheckedCall c val st store act sa b args writ
             (by rw [RowComparison.resolve_row_subst]; exact List.mem_map_of_mem hl)
           (r.extend (e'.path.steps.map RowStep.toStepR))
             (by rw [RowComparison.resolve_row_subst]; exact List.mem_map_of_mem hr))
-    · cases b.params.findIdx? (·.1 == e.path.param) <;>
-        cases b.params.findIdx? (·.1 == e'.path.param) <;> simp [hb.temporary]
   · simp [hw]
 
 theorem checked_update (matched : Owned → Bool)
@@ -4013,7 +3984,7 @@ theorem entryWrite {b : Body Ty} {e : RowEntry} {store : Store} {act : ActId}
     z ∈ writeEntryPlaces store b act := by
   refine List.mem_flatMap.mpr ⟨e, he, ?_⟩
   simp only [hw, beq_self_eq_true, ↓reduceIte]
-  exact List.mem_flatMap.mpr ⟨entryName e.path.param, List.mem_cons_self, hz⟩
+  exact hz
 
 /-! ## The row and its control -/
 

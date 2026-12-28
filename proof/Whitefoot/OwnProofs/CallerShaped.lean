@@ -76,6 +76,12 @@ theorem control_caller (reach : R.Reached m) (S : Hold.RowStep R m st f callers 
     have pos := first f.origin
     rw [← S.hM1c] at pos
     exact Nat.ne_of_gt pos number
+  | tail entry args rel =>
+    refine ControlSame.tail_same hss fun y eq => ?_
+    have number := congrArg Prod.snd ((Root.binding.inj eq).1.symm.trans outer.1)
+    have pos := first f.origin
+    rw [← S.hM1c] at pos
+    exact Nat.ne_of_gt pos number
   | start entry args dest n walk =>
     refine start_same hss fun y eq => ?_
     have id := congrArg Prod.fst ((Root.binding.inj eq).1.symm.trans outer.1)
@@ -123,11 +129,16 @@ theorem pending_caller (reach : R.Reached m) (live : m.ended = none) {s : Strand
       cases hss
       show RootKept.Same (.binding a x) m.store m₃.store
       refine StoreSame.release_same hr (.other fun root => ?_)
-      rcases origin with ⟨k, o', rfl⟩ | ⟨f, callers, frames, y, bound, _⟩ | ⟨a', none_, id, rfl, _⟩
+      rcases origin with ⟨k, o', rfl⟩ | ⟨f, callers, frames, y, bound, _⟩ | ⟨a', none_, id, rfl, _⟩ |
+        ⟨a', y, replaced, _, bound, _, _, _, last⟩
       · cases k <;> cases root
       · exact outer_binding reach mem (by rw [frames]; exact List.mem_cons_self) (.inr ⟨a, x, rfl, outer⟩) y
           (root.symm.trans bound)
       · exact apart a' none_ id _ root.symm
+      · refine StackOrder.callerAct_not_replaced reach mem ?_ replaced
+          ((Root.binding.inj (root.symm.trans bound)).1 ▸ outer)
+        rw [hp]
+        exact List.mem_cons_of_mem _ (List.mem_of_getLast? last)
   | endOfLife o recv =>
     obtain rfl : recv = none := origin
     cases hr : endOfLife m st.id o none with
@@ -146,7 +157,13 @@ theorem pending_caller (reach : R.Reached m) (live : m.ended = none) {s : Strand
       show RootKept.Same (.binding a x) m.store
         ((m.emit st.id (activationEnd m act)).dropActivation act).store
       rw [Machine.dropActivation_store, Machine.emit_store]
-      exact RootKept.dropActivation_same _ _ (apart act origin.1 origin.2.1)
+      refine RootKept.dropActivation_same _ _ ?_
+      rcases origin.1 with none_ | replaced
+      · exact apart act none_ origin.2.1
+      · intro y eq
+        refine StackOrder.callerAct_not_replaced reach mem ?_ replaced ((Root.binding.inj eq).1 ▸ outer)
+        rw [hp]
+        exact List.mem_cons_self
 
 /-- A join writes the joined strands' results to bindings of the waiting frame,
 so to no root outside every frame, and a strand it ends has no frame left. -/
@@ -323,7 +340,7 @@ theorem row_caller (reach : R.Reached m) (run : R.AgreedRun m)
     simp [last]
   have before := old.fit some_ top x t typed
   rw [dests] at before ⊢
-  refine row_root reach run running stack res split away ?_ ?_ before
+  refine row_root reach run running stack res split ?_ ?_ before
   · rintro d - - - at_
     exact ⟨fun y => by rw [at_]; exact away y, fun _ _ _ _ _ root => nomatch root⟩
   · rw [caller_type reach mem (fun _ hk => hk) lent]
@@ -451,6 +468,13 @@ theorem control_kept {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m
         exact last
     · exact fit_same (kept (fun _ h => nomatch h) x t typed)
         (by simpa only [Control.pendingDest, List.flatMap_cons, List.nil_append] using filled top x t typed)
+  | tail entry args rel =>
+    have h2 := tail_strands hss
+    rw [S.hM1s] at h2
+    exact set_kept_one (st := st) old h2 rfl (Strand.awaited_run S.hmode) others
+      (callerKept_head (f := f)
+        (f' := { point := entry, act := (f.origin, (M1.counts f.origin).acts), dests := f.dests, origin := f.origin })
+        rfl (stays (fun _ h => nomatch h) rfl))
   | ret r =>
     cases callers with
     | nil =>

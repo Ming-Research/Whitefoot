@@ -263,9 +263,9 @@ theorem after_state {o : ObjId} (hfrom : R.StepFrom m s st m')
       (rangesNew.trans rangesRow.symm) ?_ ?_ ?_ (fun _ _ _ _ _ _ _ => .inl rfl) agree
     · intro _ _ b _ _ _ _
       refine ⟨?_, ?_⟩
-      · intro i x t hi y hy held ts hr ht
+      · intro x t hi held ts hr ht
         rw [rowStore, ← kept g hg] at hr
-        exact StackOrder.parameterRoots step.reached g.act b i x t hi y hy held ts hr ht
+        exact StackOrder.parameterRoots step.reached g.act b x t hi held ts hr ht
       · intro z _ _
         refine ⟨ExitFacts.accessible.self, fun held ts hr ht => ?_⟩
         rw [rowStore] at hr
@@ -279,13 +279,14 @@ theorem after_state {o : ObjId} (hfrom : R.StepFrom m s st m')
         rw [rowStore, ← kept g hg] at hr
         exact h held ts hr ht
       exact ⟨fun z hz hv => back _ (before.1 z hz hv),
-        fun i x t hi => ⟨fun row => back _ ((before.2 i x t hi).1 row), back _ (before.2 i x t hi).2⟩⟩
+        fun x t hi row => back _ (before.2 x t hi row)⟩
     · refine ⟨[⟨s, .create o, a, false⟩, ⟨s, Creation.written ⟨.state o, []⟩, a, false⟩], [], ?_,
         state_apart fresh s s a, by simp⟩
       simp [stateWritten, Creation.appendEvents]
   · intro g hg above habove
-    exact waitsHeldAt_local (R := R.valuedAt m) same nd nd' (fun _ => ids g (sub g hg)) (fun _ => ids above habove)
-  · exact fun g hg above ha rest holes hm => ExitOthers.pendingHeld_local (R := R.valuedAt m) same ids dests
+    exact waitsHeldAt_local (R := R.valuedAt m) same (fun _ => ids g (sub g hg)) (fun _ => ids above habove)
+  · exact fun g hg above ha rest holes hm => ExitOthers.pendingHeld_roots (R := R.valuedAt m) same
+      (fun k hk _ => ids k hk) dests
       g (sub g hg) above ha rest holes fun x hx => sub x (hm x hx)
 
 /-- The first write leaves the running frame's agreement as it was too, read at
@@ -296,7 +297,7 @@ theorem running_state {o : ObjId} {fn j : Nat} {b : Body Ty} {node : Node Ty} {i
     (reach : R.Reached m) (run : R.Running m s st f) (hfr : st.frames = f :: callers)
     (hres : R.result m st f = .ok store evs (.create .shared w v d n)) (fresh : o ∉ st.holding)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
-    (atNode : b.nodes[j]? = some node) (ordinary : node.transfers = false)
+    (atNode : b.nodes[j]? = some node)
     (last : node.evs.getLast? = some (.share name src ty))
     (state : R.stateAt fn j = some input) (after : R.outAt fn j = some out) (a : StrandId)
     (old : frameAgrees R.tc (R.val m f) store (m.afterRow s store evs).trace
@@ -306,7 +307,7 @@ theorem running_state {o : ObjId} {fn j : Nat} {b : Body Ty} {node : Node Ty} {i
       (R.rootTy st.frames (store.setRoot (.state o) (some (.owned v)))) b f.act holes [] out = true := by
   let r : RowWhole C P Ty := StepRow.whole
     { R, m, strand := s, st, f, fn, j, b, node, input, output := out, store, events := evs
-      ctl := .create .shared w v d n, runs := reach.bare, running := run, point, body, atNode, ordinary
+      ctl := .create .shared w v d n, runs := reach.bare, running := run, point, body, atNode
       state, out := after, result := hres }
   have states : ExitFacts.frameStatesHeld store st.holding f.act b out := by
     refine output_states_held r hfr ?_ ?_
@@ -339,11 +340,10 @@ theorem running_state {o : ObjId} {fn j : Nat} {b : Body Ty} {node : Node Ty} {i
       (fun g hg => .of_all fun _ => ids g hg)
   rw [types]
   refine frameAgrees_local write.same write.unique write.uniqueAfter (fun _ => id) ?_
-    (fun i x t hi => named _ (states.2 i x t hi).2) holders (write.rangesAfter.trans write.ranges.symm)
+    holders (write.rangesAfter.trans write.ranges.symm)
     (hloc_of_eq write.walk write.same (fun _ => id) holders) ?_ old
   · intro x t mem row
-    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp mem
-    exact named _ ((states.2 i x t hi).1 row)
+    exact named _ (states.2 x t mem row)
   · intro g hg valid held ts hr ht kept
     obtain ⟨i, _, bound, _⟩ := ExitHistory.recordedAfter reach run hres _ _ _ hr ht
     have read := rootsOf_and (roots _ _ _ hr ht) (states.1 g hg valid held ts hr ht) within

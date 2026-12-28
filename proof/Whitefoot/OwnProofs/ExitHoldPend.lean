@@ -11,8 +11,8 @@ a place, an end of life, or the end of an activation. No such step writes the
 root of a statement's binding that holds a reference: an object's place is no
 binding, the places a scope exit queues are bindings that no statement binds
 (`PNs`), a discarded result's place is a machine name, the end of life of
-an object gives its state to no receiver, and the activation a drop ends has
-no frame left. The work the step adds is the end of an object's handles, which
+an object gives its state to no receiver, and no frame runs the activation a
+drop ends. The work the step adds is the end of an object's handles, which
 queues only objects' ends of life and releases of their roots.
 -/
 
@@ -136,7 +136,8 @@ theorem due_release_ne {K : Machine P → Prop} (reach : R.ReachedWith K m) (hin
     (hq : Pending.release q w ∈ st.pending) {a : ActId} {x : String} (hpr : Pr R m a x) :
     q.root ≠ .binding a x := by
   intro hroot
-  rcases hd with ⟨k, o, hqo⟩ | ⟨f, callers, hfr, hb⟩ | ⟨a', hfr, ha1, hqd, ht⟩
+  rcases hd with ⟨k, o, hqo⟩ | ⟨f, callers, hfr, hb⟩ | ⟨a', hfr, ha1, hqd, ht⟩ |
+      ⟨a', x', left, own', root, _⟩
   · rw [hqo] at hroot
     exact objRoot_ne hroot
   · obtain ⟨x', hx', _⟩ := hb
@@ -162,6 +163,13 @@ theorem due_release_ne {K : Machine P → Prop} (reach : R.ReachedWith K m) (hin
         | simp [machineName]
     rw [← e2, e3, hm] at hmach
     cases hmach
+  · obtain ⟨y, hy, g, hg, hga, _⟩ := hpr
+    obtain rfl : a' = a := (Root.binding.inj (root.symm.trans hroot)).1
+    have same : y.id = st.id := by
+      rw [← ((reached_inv1 reach.1 reach.2.2.1).2 y hy g hg).1, hga]
+      exact own'
+    obtain rfl := strand_eq_of_id reach hy hmem same
+    exact left.ne g hg hga
 
 /-! ## A pending step -/
 
@@ -244,8 +252,7 @@ theorem pending_inv {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv :
             exact ha1
           have hy := strand_eq_of_id reach hy0 hmem hid
           subst hy
-          rw [hfr] at hg
-          cases hg
+          exact ExitFacts.finished_ne hfr g hg (hga.trans e1)
         have s0 : RootKept.Same (.binding a x) m.store
             ((m.emit st.id (activationEnd m act)).dropActivation act).store := by
           rw [Machine.dropActivation_store, Machine.emit_store]

@@ -37,10 +37,8 @@ theorem start_begun (reach : R.Reached (Machine.start R.code : Machine P)) (body
     Begun (starting R b) (Machine.start R.code : Machine P) (before (P := P) R.code)
       (Code.entryStart (P := P) R.code).args := by
   have point : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.1
-  have mem : b ∈ R.prog := List.mem_of_getElem? body
-  refine ⟨⟨body, ⟨within_writes (tc := R.tc) .whole (reached_rows reach) mem (reached_names reach mem), ?_, ?_⟩, rfl,
-    ?_⟩, reach, ⟨_, _, ⟨reach.2.2.1, (running reach.2.2.1).2⟩, rfl⟩,
-    store_eq R.code, (Code.entryStart_formed (P := P) R.code).args, ?_⟩
+  refine ⟨⟨body, ⟨within_writes, ?_, ?_⟩, rfl,
+    ?_⟩, reach, ⟨_, _, running R, rfl⟩, store_eq R.code, (Code.entryStart_formed (P := P) R.code).args, ?_⟩
   · exact ⟨{ id := [], frames := [frame R.code] }, rfl, [], frame R.code, [], rfl, rfl,
       fun _ h => (by cases h), fun _ h => (by cases h), rfl, 0, point⟩
   · intro y hy ne
@@ -91,18 +89,13 @@ theorem start_checked (reach : R.Reached (Machine.start R.code : Machine P)) (bo
     obtain ⟨e, inRow, hc⟩ := List.mem_flatMap.mp chosen
     split at hc
     · rename_i cat
-      obtain ⟨x, hx, hc⟩ := List.mem_flatMap.mp hc
-      rcases List.mem_cons.mp hx with rfl | hx
-      · obtain ⟨T, param⟩ := rowParameter (reached_rows reach) (List.mem_of_getElem? body) inRow
-        obtain ⟨u, _, copy, _⟩ := entry_pair bound.names bound.copies param
-        have root := begun.root copy
-        have root : (Machine.start R.code : Machine P).store.root?
-            (.binding (Code.entryStart (P := P) R.code).act (entryName e.path.param)) = some u := root
-        rw [root] at hc
-        exact ⟨e, inRow, beq_iff_eq.mp cat, u, copy, hc⟩
-      · obtain ⟨i, _, rfl⟩ := Option.map_eq_some_iff.mp (Option.mem_toList.mp hx)
-        rw [store, bound.temporary i, heldRowPlaces_none] at hc
-        cases hc
+      obtain ⟨T, param⟩ := rowParameter (reached_rows reach) (List.mem_of_getElem? body) inRow
+      obtain ⟨u, _, copy, _⟩ := entry_pair bound.names bound.copies param
+      have root := begun.root copy
+      have root : (Machine.start R.code : Machine P).store.root?
+          (.binding (Code.entryStart (P := P) R.code).act (entryName e.path.param)) = some u := root
+      rw [root] at hc
+      exact ⟨e, inRow, beq_iff_eq.mp cat, u, copy, hc⟩
     · cases hc
 
 end CallWrites

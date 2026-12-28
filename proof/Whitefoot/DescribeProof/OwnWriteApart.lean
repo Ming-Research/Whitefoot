@@ -3,7 +3,7 @@ import Whitefoot.DescribeProof.FormalsApart
 import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.ConcurrencyProof.SerialJoins
-import Whitefoot.OwnProofs.RowTailSelections
+import Whitefoot.OwnProofs.RowOperands
 import Whitefoot.RowActsStatements
 import Whitefoot.SafetyProof
 import Whitefoot.StateProof.CallWrites.Roots
@@ -588,7 +588,7 @@ theorem written_placed (K : RowFacts R w permits src env start received m prior 
   obtain ⟨ty, _, _, c0, _, hty, F, content, _⟩ := formal_at K on cover rooted mem hd same
   have typed : (RowEdit.addressTy (R.cells src) t rt p).isSome = true := by
     have alike : RowEdit.addressTy (R.cells src) t rt p = RowEdit.addressTy (R.cells src) a.store rt p :=
-      RowTail.addressTy_congr (by rw [root]; exact same p0 place) rfl
+      RowOperands.addressTy_congr (by rw [root]; exact same p0 place) rfl
     rw [alike]
     exact K.reach.placed act st a held on v hv cover p c at_
   refine ⟨typed, placed_of_attributed (step := true) K.node.lawful K.node.cells T.wrote F K.node.whole K.node.below T.since hd hver

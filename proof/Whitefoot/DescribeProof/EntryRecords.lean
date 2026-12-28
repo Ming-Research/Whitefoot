@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.CallerRecords
+import Whitefoot.DescribeProof.EntrySteps
 import Whitefoot.DescribeProof.Others
 import Whitefoot.OwnProofs.BegunFrames
 
@@ -6,7 +7,9 @@ import Whitefoot.OwnProofs.BegunFrames
 # The entry store of an activation holds no reference into it (part L8)
 
 The record of an activation keeps the store of its first arrival
-(`entry_kept`), which is the machine's at the step that begins it. No binding
+(`entry_kept`), which is the machine's at the step that begins it: no row of
+the run ends in a self-tail transfer (`NoTransfer`), after which the strand
+first makes the releases of the activation replaced. No binding
 of the activation holds a reference into the activation there
 (`BegunFrames.begun_outside`), so the places its reference parameters refer to
 are in none of its own bindings. `frames_recorded` says so of each activation
@@ -29,6 +32,13 @@ def OutsideRefs (s : Store) (a : ActId) : Prop :=
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
   {received : start.Formed}
+
+/-- No row of the machines of `prior` ends in a self-tail transfer, as
+`EntryRows.never_tails` says of the machines described. -/
+def NoTransfer (R : Reader) (src : SourceProgram) (start : EntryStart) (received : start.Formed)
+    (prior : List (Machine SourcePt)) : Prop :=
+  ∀ n later, (n :: later) <:+ prior → ∀ {s st f callers store events entry args rel},
+    ¬ RanRow (R.started src start received) n s st f callers store events (.tail entry args rel)
 
 /-! ## The entry store of a record -/
 
@@ -145,10 +155,10 @@ theorem admitted_outside {start : EntryStart} {q : Place} (admits : start.admits
 entry store holds no reference of its bindings into itself. -/
 theorem frames_recorded {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) :
-    ∀ (prior : List (Machine SourcePt)) (m : Machine SourcePt), Execution (R.started src start received) env (m :: prior) →
-      m.ended = none → ∀ y ∈ m.strands, ∀ g ∈ y.frames,
+    ∀ (prior : List (Machine SourcePt)) (m : Machine SourcePt), NoTransfer R src start received prior →
+      Execution (R.started src start received) env (m :: prior) → m.ended = none → ∀ y ∈ m.strands, ∀ g ∈ y.frames,
         ∃ r, recordOf R src (m :: prior) g.act.1 g.act = some r ∧ OutsideRefs r.entry g.act
-  | [], m, ex, _, y, hy, g, hg => by
+  | [], m, _, ex, _, y, hy, g, hg => by
     have begun : m = Machine.start (R.started src start received) := ex
     have reach := newest_reached ex
     have shape : y.id = [] ∧ y.frames = [g] ∧ y.completed = false ∧ y.pending = [] ∧ y.mode = .run ∧ g.act = start.act ∧
@@ -168,7 +178,7 @@ theorem frames_recorded {w : Witness R} {permits : HostPermits} (h : DescribePre
     have outside : ∀ q : Place, q ∈ ts ∨ q ∈ v.support.places → outsideAct start.act q = true := fun q mem =>
       admitted_outside (Machine.start_admits (EntryStart.mem_of_lookup get) refs mem)
     exact ⟨List.all_eq_true.mpr fun q mem => outside q (.inl mem), List.all_eq_true.mpr fun q mem => outside q (.inr mem)⟩
-  | m0 :: before, m, ex, live, y, hy, g, hg => by
+  | m0 :: before, m, noTail, ex, live, y, hy, g, hg => by
     obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail ex
     have reach := newest_reached ex
     have owned0 := (owned_reached h free (newest_reached earlier)).1
@@ -176,10 +186,22 @@ theorem frames_recorded {w : Witness R} {permits : HostPermits} (h : DescribePre
     have old : ∀ a : ActId, BegunFrames.Had m0 a →
         ∃ r, recordOf R src (m :: m0 :: before) a.1 a = some r ∧ OutsideRefs r.entry a := by
       rintro _ ⟨x, hx, g0, hg0, rfl⟩
-      obtain ⟨r, record, outside⟩ := frames_recorded h free before m0 earlier (running_of_stepAt step) x hx g0 hg0
+      obtain ⟨r, record, outside⟩ := frames_recorded h free before m0
+        (fun n later sub => noTail n later (sub.trans (List.suffix_cons _ _))) earlier (running_of_stepAt step)
+        x hx g0 hg0
       obtain ⟨r', record', entry⟩ := entry_kept ex record
       exact ⟨r', record', by rw [entry]; exact outside⟩
-    rcases BegunFrames.step_frames owned0 step y hy with all | ⟨g', rest, eq, mode, owes, goes, new, inside⟩
+    have stays : ∀ {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt} {u : Store} {es : List RowEvent}
+        {entry : SourcePt} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))},
+        RunningFrame (w.realized src env start received).code (w.realized src env start received).env m0 s st f →
+        st.completed = false →
+        (w.realized src env start received).result m0 st f ≠ .ok u es (.tail entry args rel) := by
+      intro s st f u es entry args rel run goes res
+      obtain ⟨_, live0, found, owes, mode, rest, frames⟩ := run
+      have row : RanRow (R.started src start received) m0 s st f rest u es (.tail entry args rel) :=
+        { ready := ⟨live0, st, found, goes, owes, mode, rest, frames⟩, found, frames, ran := res }
+      exact noTail m0 before (List.suffix_refl _) row
+    rcases BegunFrames.step_frames owned0 stays step y hy with all | ⟨g', rest, eq, id, mode, owes, goes, new, inside⟩
     · exact old _ (all g hg)
     · rw [eq] at hg
       rcases List.mem_cons.mp hg with here | later
@@ -206,7 +228,8 @@ theorem frames_recorded {w : Witness R} {permits : HostPermits} (h : DescribePre
 holds no reference of the activation's bindings into itself. -/
 theorem reading_outside {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) :
+    (noTail : NoTransfer R src start received prior) (ex : Execution (R.started src start received) env (m :: prior))
+    {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) :
     OutsideRefs (R.reading src m prior s f).entry f.readAct := by
   have reach := newest_reached ex
   have read := read_ready h free reach ready
@@ -216,7 +239,7 @@ theorem reading_outside {w : Witness R} {permits : HostPermits} (h : DescribePre
   have here : f ∈ st.frames := by
     rw [frames]
     exact List.mem_cons_self
-  obtain ⟨r, record, outside⟩ := frames_recorded h free prior m ex live st mem f here
+  obtain ⟨r, record, outside⟩ := frames_recorded h free prior m noTail ex live st mem f here
   have own : f.act.1 = s := (ExitHistory.frame_ids owned live mem f here).trans (ExitOthers.strand_id found)
   rw [own, ← read] at record
   unfold recordOf at record

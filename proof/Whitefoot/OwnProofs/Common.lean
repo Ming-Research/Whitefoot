@@ -104,12 +104,13 @@ theorem Code.releaseWork_of_mem [Code C P] {c : C} {x : String} {v : Owned}
 
 /-- Whether a control is one a realized step of a program that starts and
 joins no strand ends with: going on at a node, leaving scopes, a call, a
-return, the creation of a shared object, a host call, an input, or a host call
+self-tail transfer, a return, the creation of a shared object, a host call, an input, or a host call
 that ends the execution. -/
 def Control.realizable : Control P → Bool
   | .goto _ => true
   | .scopeExit .. => true
   | .call .. => true
+  | .tail .. => true
   | .ret _ => true
   | .create .shared .. => true
   | .host .. => true
@@ -345,6 +346,41 @@ theorem controlMatches_input {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgr
     have h3 := Bool.and_eq_true_iff.mp h2
     exact ⟨x, t, hl, beq_iff_eq.mp h3.1, .of_next h3.2⟩
   · cases h2
+
+/-- A self-tail transfer `controlMatches` admits ends a node of a self-tail call,
+enters the enclosing function's first node with its parameters, and owes the
+releases of the node's scope exit, in order [FN-10]. -/
+theorem controlMatches_tail {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
+    {store : Store} {act : ActId} {entry : P} {args : List (String × Held)}
+    {rel : List (Place × (Owned → List ObjId))}
+    (h : controlMatches c fn prog nodeOf val st0 evs store act (.tail entry args rel) = true) :
+    evs.any Ev.isTailCall = true ∧ nodeOf entry = some (fn, 0) ∧ args.map (·.1) = c.body.boundNames ∧
+      releasesMatch c.tc val store act (nodeReleases c st0 evs).1 rel = true := by
+  unfold controlMatches at h
+  have both := Bool.and_eq_true_iff.mp h
+  have h2 := both.2
+  split at h2
+  · simp only [Bool.and_eq_true, beq_iff_eq] at h2
+    exact ⟨h2.1, h2.2.1, h2.2.2, both.1⟩
+  · cases h2
+
+/-- The releases an admitted control leaves on its node's edge are the node's,
+in order [STOR-3]. -/
+theorem controlMatches_releases {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
+    {store : Store} {act : ActId} {ctl : Control P} {rel : List (Place × (Owned → List ObjId))}
+    (h : controlMatches c fn prog nodeOf val st0 evs store act ctl = true)
+    (hc : ctl.exitReleases = some rel) :
+    releasesMatch c.tc val store act (nodeReleases c st0 evs).1 rel = true := by
+  unfold controlMatches at h
+  generalize nodeReleases c st0 evs = r at h ⊢
+  obtain ⟨rels, ends⟩ := r
+  cases ctl <;> first | (cases hc; done) | skip
+  all_goals
+    cases hc
+    simp only [Bool.and_eq_true] at h
+    first | exact h.1.2.1 | exact h.1
 
 /-- A host call that ends the execution and that `controlMatches` admits ends
 a node whose last event calls a host function that waits, and names that
@@ -815,19 +851,15 @@ structure StepLeavesFacts {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (val : 
     (evs : List RowEvent) (ctl : Control P) : Prop where
   eventSelections :
     (!node.evs.any Ev.checksSavedSelections ||
-      eventSelectionsMatch c val act before (RowEvent.accesses evs) st0 0 0 node.evs) = true
+      eventSelectionsMatch c val (RowEvent.accesses evs) st0 0 0 node.evs) = true
   refBindsMatch : refBindsMatch c val st store act st0 node.evs evs
     (nodeCaptures c val act before st0 node.evs) = true
   boundRefsHeld : boundRefsHeld c.tc val st act store (nodeCaptures c val act before st0 node.evs) = true
   boundSelectorsCovered : boundSelectorsCovered c.tc val st store act
     (capturesThrough c val act before st0 node.evs).input (nodeCaptures c val act before st0 node.evs) = true
   callArgsMatch : callArgsMatch c prog val store act st0 node.evs evs ctl = true
-  entryHeld : entryHeld c store act node.evs = true
-  transferLeaves : transferLeaves c st store act node.evs = true
   fitsAfter : fitsAfter c store act st0 node.evs ctl.pendingDest = true
   retFits : retFits c ctl = true
-  tailArgsHeld : tailArgsHeld c val store act st0 node.evs = true
-  noPreparedRefs : (node.evs.any Ev.isTailCall || noPreparedRefs store act) = true
   pendingFit : pendingFit c store st0 node.evs ctl.pendingDest = true
   writesMatchSources : writesMatchSources (keyWidths val) c before (RowEvent.accesses evs) st0 node.evs ctl = true
 
@@ -869,14 +901,14 @@ theorem atomicBindMatches_root {act : ActId} {evs : List (Ev Ty)} {r : Root} {ts
 
 omit [DecidableEq Ty] in
 /-- Each binding record of a successful match came from a source
-formation in this row or from a checked transfer. -/
+formation in this row or from an atomic statement's begin. -/
 theorem matchRefRecords_origin {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}
-    {transfer : Root → List Place → RefSupport → Bool} {bs : List (RefCapture Ty)}
+    {begun : Root → List Place → RefSupport → Bool} {bs : List (RefCapture Ty)}
     {rows : List RowEvent} {r : Root} {ts : List Place} {base : RefSupport}
-    (h : matchRefRecords tc val st act transfer bs rows = true)
+    (h : matchRefRecords tc val st act begun bs rows = true)
     (hm : RowEvent.refBind r ts base ∈ rows) :
     (∃ b ∈ bs, r = .binding act b.name ∧ b.matchesRecord tc val st act ts base = true) ∨
-      transfer r ts base = true := by
+      begun r ts base = true := by
   induction rows generalizing bs with
   | nil => cases hm
   | cons row rows ih =>

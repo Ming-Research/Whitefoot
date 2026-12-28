@@ -75,12 +75,11 @@ theorem facts_of (reach : R.Reached m) {fs : List (Frame P)}
     (order : fs.Pairwise fun f g => R.order.rank g.act < R.order.rank f.act)
     {g : Frame P} (here : g ∈ fs) {fn r : Nat} {b : Body Ty} {a : AState Ty} (point : R.nodeOf g.point = some (fn, r))
     (body : R.prog[fn]? = some b) {v : Valuation} {u : Store} {G : TargetMap}
-    (unprepared : noPreparedRefs u g.act = true) (own : ∀ x ∈ a.live, ∃ t, b.decl? x = some (t, .own))
+    (own : ∀ x ∈ a.live, ∃ t, b.decl? x = some (t, .own))
     (paths : ∀ z ∈ a.holders, ∀ l ∈ z.targets, Joins.Resolved l ∧ l.suffixResolved)
     (names : ReferenceNames.Names u g.act b)
     (shared : targetsShared R.tc v u (R.rootTy fs u) b g.act G a = true) :
     UpdateReturn.Facts R.tc v u (R.rootTy fs u) b g.act a where
-  unprepared := unprepared
   own := own
   machine x special live := by
     obtain ⟨t, decl⟩ := own x live
@@ -130,13 +129,6 @@ theorem quiet (h : HostCall d dest writes) : d.node.beginsAtomic = false := by
 
 theorem formed (d : RowDone C P Ty) : nodeFormed d.context d.input d.node.evs = true :=
   Creation.formed_at d.reached.1.2.1 d.body (Realized.ins_of_stateAt d.body d.state) d.atNode
-
-theorem unprepared (h : HostCall d dest writes) : noPreparedRefs d.store d.f.act = true := by
-  refine d.noPreparedRefs_of_noTail (StepShares.quiet_of (formed d) h.last ?_ ?_)
-  all_goals
-    rcases h.kind with ⟨_, _, ev, _⟩ | ⟨_, _, _, ev, _⟩ <;>
-      · rw [ev]
-        rfl
 
 theorem row_at (d : RowDone C P Ty) :
     SharesKept.At d.R d.m d.st d.f d.store d.events d.ctl d.fn d.j d.b d.node d.input d.output := by
@@ -227,7 +219,7 @@ theorem all_types : d.R.rootTy (d.f :: callers) d.store = startTy d.toRowContext
 
 include stack h in
 theorem after : SharesKept.After d.R d.m d.st d.f callers d.store d.b d.node d.output :=
-  SharesKept.after_row d.reached d.history d.running stack d.ran (row_at d) d.ordinary fun begins => by
+  SharesKept.after_row d.reached d.history d.running stack d.ran (row_at d) fun begins => by
     rw [quiet h] at begins
     cases begins
 
@@ -284,15 +276,15 @@ theorem rests_row : Rests d.R (rowFrames d callers) d.store := by
   · rintro g b a (⟨rfl, rfl, rfl⟩ | ⟨mem, fn, r, point, body, state⟩)
     · obtain ⟨G, shared⟩ := kept.frame (quiet h)
       rw [stack] at shared
-      exact facts_of d.reached (stack_order stack) List.mem_cons_self d.point d.body (unprepared h)
+      exact facts_of d.reached (stack_order stack) List.mem_cons_self d.point d.body
         (fun _ live => live_own h live) paths (names_top stack) shared.1
     · obtain ⟨above, rest, suf⟩ := suffix_of (x := d.f) mem
       obtain ⟨here, _⟩ := caller stack below suf point body state
-      obtain ⟨⟨fn', r', b', a', G, point', body', state', shared⟩, _⟩ := kept.keeps g mem
+      obtain ⟨fn', r', b', a', G, point', body', state', shared⟩ := kept.keeps g mem
       obtain ⟨rfl, rfl, rfl, rfl⟩ := UpdateReturn.same_node here point' body' state'
       rw [stack] at shared
       exact facts_of d.reached (stack_order stack) (List.mem_cons_of_mem _ mem) point body
-        (unprepared_same here.machine (nodup d) here.waits.unprepared) (fun _ live => here.live_own live)
+        (fun _ live => here.live_own live)
         (state_paths d.reached body state) (names_low stack mem point body) shared.1
   · rintro g b a (⟨rfl, rfl, rfl⟩ | ⟨mem, fn, r, point, body, state⟩)
     · exact names_top stack
@@ -554,7 +546,7 @@ theorem low_clear {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R.tc 
   have low := here.low g List.mem_cons_self
   cases prim : d.R.tc.primitive t with
   | true =>
-    obtain ⟨⟨fn', r', b', a', G, point', body', state', shared⟩, _⟩ := (after stack h).keeps g low
+    obtain ⟨fn', r', b', a', G, point', body', state', shared⟩ := (after stack h).keeps g low
     obtain ⟨rfl, rfl, rfl, rfl⟩ := UpdateReturn.same_node here point' body' state'
     obtain ⟨⟨x, known, _⟩, _⟩ := SharesKept.holder_of_frame shared hz valid
     obtain rfl := Option.some.inj (root.symm.trans known.1)
@@ -671,7 +663,7 @@ theorem filled {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R.tc h.c
     · obtain ⟨T, decl⟩ := live_own h (live x root).2
       have top := top_row stack h
       simp only [frameAgrees, fitsIn, liveFit, Bool.and_eq_true, List.all_eq_true] at top
-      have fits := top.1.1.1.1.1 x (live x root).2
+      have fits := top.1.1.1.1 x (live x root).2
       rw [decl] at fits
       have found := StackOrder.find_frame (stack_order stack) d.f List.mem_cons_self
       have address : RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) (Place.binding d.f.act x) =

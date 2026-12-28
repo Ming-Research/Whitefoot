@@ -555,11 +555,11 @@ def HostValuesHoldNoHandle (R : SeqRun C P Ty) : Prop :=
 /-- `Kernel.ExitsWalkTheirType` at the machines of the run. -/
 def ExitsWalkTheirType (R : SeqRun C P Ty) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (b : Body Ty) (node : Node Ty)
-    (a : AState Ty) (store : Store) (evs : List RowEvent) (ends : List String)
-    (rel : List (Place × (Owned → List ObjId))) (n : P),
+    (a : AState Ty) (store : Store) (evs : List RowEvent) (ctl : Control P)
+    (rel : List (Place × (Owned → List ObjId))),
     R.Running m s st f → R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
     b.nodes[j]? = some node → R.stateAt fn j = some a →
-    R.result m st f = .ok store evs (.scopeExit ends rel n) →
+    R.result m st f = .ok store evs ctl → ctl.exitReleases = some rel →
     ∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
       (∃ l t, (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1[k]? = some (l, t) ∧ w = releaseWalk R.tc t) ∧
       ∀ v, (store.releasedBefore rel k).get? q = some (.owned v) → (w v).Perm v.handles
@@ -634,8 +634,8 @@ def SameOrDisjointSound : Prop :=
 def OnReleaseEdge (post : Store → List (Place × (Owned → List ObjId)) → Prop) : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat), R.runs m st f fn j → R.EdgeInputs →
-    ∀ (store : Store) (evs : List RowEvent) (ends : List String) (rel : List (Place × (Owned → List ObjId)))
-      (n : P), R.result m st f = .ok store evs (.scopeExit ends rel n) → post store rel
+    ∀ (store : Store) (evs : List RowEvent) (ctl : Control P) (rel : List (Place × (Owned → List ObjId))),
+      R.result m st f = .ok store evs ctl → ctl.exitReleases = some rel → post store rel
 
 /-- `Kernel.ReleaseFixedPerEdge` of the run's machines. -/
 def ReleaseFixedPerEdge : Prop :=
@@ -664,8 +664,8 @@ def ReleaseWalkOrder : Prop :=
     R.premises m →
     (∀ o w, (o, w) ∈ m.walks → ∃ t, w = releaseWalk R.tc t) ∧
     ∀ (st : Strand P) (f : Frame P) (fn j : Nat), R.runs m st f fn j →
-      ∀ (store : Store) (evs : List RowEvent) (ends : List String) (rel : List (Place × (Owned → List ObjId)))
-      (n : P), R.result m st f = .ok store evs (.scopeExit ends rel n) →
+      ∀ (store : Store) (evs : List RowEvent) (ctl : Control P) (rel : List (Place × (Owned → List ObjId))),
+      R.result m st f = .ok store evs ctl → ctl.exitReleases = some rel →
         ∀ (b : Body Ty) (node : Node Ty) (a : AState Ty), R.prog[fn]? = some b → b.nodes[j]? = some node →
           R.stateAt fn j = some a →
           ∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →

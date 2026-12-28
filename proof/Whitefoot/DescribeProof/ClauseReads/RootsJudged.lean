@@ -88,7 +88,7 @@ theorem stands_of_agrees {tc : TypeCells Ty} {val : Valuation} {s : Store} {t : 
     Stands s t b act x := by
   rcases usable with ⟨own, live⟩ | ⟨ref, h, mem, rfl, valid⟩
   · simp only [frameAgrees, fitsIn, Bool.and_eq_true] at agrees
-    exact .inl ⟨own, owned_root agrees.1.1.1.1.1 own live⟩
+    exact .inl ⟨own, owned_root agrees.1.1.1.1 own live⟩
   · obtain ⟨held, ts, root, targets, _, _, still, _⟩ := holder_of_frameAgrees agrees mem valid
     exact .inr ⟨ref, held, ts, root, targets, still⟩
 

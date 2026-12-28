@@ -46,7 +46,6 @@ def RowStopsExcluded : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P) (s : StrandId)
     (why : String),
     R.premises m → R.RowsAttemptTheirNode → R.HeadersMatchTheirStatements →
-    transfersFollowTailCalls R.prog = true →
     programPlacesNamed R.tc R.pr R.prog = true → readOnlyStatesKept R.tc R.pr R.prog = true →
     ¬ StopsAt R.code R.env m s why .rows
 
@@ -87,7 +86,7 @@ def OwnershipStepsProgress : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty),
     R.realizes → R.provesHolds → constantsHeld R.tc R.prog (Machine.start R.code : Machine P).store = true →
     (∀ m, R.At m → ¬ Race m.trace) →
-    R.RowsAttemptTheirNode → R.HeadersMatchTheirStatements → transfersFollowTailCalls R.prog = true →
+    R.RowsAttemptTheirNode → R.HeadersMatchTheirStatements →
     programPlacesNamed R.tc R.pr R.prog = true → readOnlyStatesKept R.tc R.pr R.prog = true →
     resultsReceived R.tc R.prog = true → R.RowsKeepHandles → R.HostValuesHoldNoHandle →
     R.ExitsWalkTheirType → R.StartsWalkTheirType → R.EdgeInputs →

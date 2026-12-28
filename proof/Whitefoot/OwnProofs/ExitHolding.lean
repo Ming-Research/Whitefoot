@@ -181,6 +181,7 @@ theorem hold_step {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : H
           | goto n => exact goto_inv hinv S hss
           | scopeExit es rs n => exact scopeExit_inv reach hinv hrun res S hss
           | call entry args dests resume => exact call_inv reach hinv S hss
+          | tail entry args rel => exact tail_inv reach hinv hrun res S hss
           | ret r => exact ret_inv reach hinv S hss
           | create kind w v dest n => exact create_inv hinv S hss
           | start entry args dest n walk => exact start_inv reach hinv S hss

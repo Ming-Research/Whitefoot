@@ -56,7 +56,6 @@ theorem bindings (h : R.realizes) {b : Body Ty}
   distinct := boundNames_nodup h.2.2.2.2.2.2.2.2.1 (List.mem_of_getElem? body)
   names := ((realized h).args b body).names
   copies := ((realized h).args b body).copies
-  noArgs := bound_not_arg h.2.2.2.2.2.2.2.2.1 (List.mem_of_getElem? body)
 
 omit [DecidableEq Ty] in
 private theorem before_ranges (c : C) : rangesWellFormed (before (P := P) c) = true := by
@@ -152,9 +151,6 @@ theorem startShares : StartShares := by
             exact outside R.code one (.inr (List.mem_append_left _ (by simp [Held.support, Held.base]))) y
         exact (SharesKept.arg_moved (types (R := R) (f := frame R.code) rfl free) rfl).trans typed)
     args.keys
-  refine ⟨⟨0, 0, b, a', G, point, body, state', shared⟩, SharesKept.Idle.prepared fun i w root => ?_⟩
-  rw [store_eq R.code] at root
-  rw [bound.temporary i] at root
-  cases root
+  exact ⟨0, 0, b, a', G, point, body, state', shared⟩
 
 end Kernel

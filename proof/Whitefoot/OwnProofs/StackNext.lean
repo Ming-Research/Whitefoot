@@ -7,7 +7,7 @@ import Whitefoot.OwnProofs.RowNext
 # Part L4: a strand's running frame goes on to its next node (#1811)
 
 Many steps end with the running frame of the acting strand at another node of
-its function: a jump, a self transfer, a scope exit, a creation, a start, a
+its function: a jump, a scope exit, a creation, a start, a
 share, the end of an atomic statement, and the step of a strand that waited.
 `moved` gives the agreement of the strand's stack after such a step, from the
 running frame's at the state on entry to the node it reaches, judged under the

@@ -129,14 +129,7 @@ theorem control_closed (reach : R.Reached m) (old : AllClosed R m) (stack : st.f
     exact old y hy
   have edge := S.rf.edge
   cases ctl with
-  | goto n =>
-    obtain ⟨plain, next⟩ := edge
-    rcases next with ⟨_, _, _, zero⟩ | next
-    · have h2 := goto_strands hss
-      rw [S.hM1s] at h2
-      exact closed_set h2 old (closed_head own stack rfl rfl
-        fun write => (not_writable_zero (f := { f with point := n }) zero write).elim)
-    · exact goes (goto_strands hss) rfl rfl rfl plain next
+  | goto n => exact goes (goto_strands hss) rfl rfl rfl edge.1 edge.2
   | scopeExit es rs n => exact goes (scopeExit_out hss) rfl rfl rfl edge.1 edge.2
   | create kind w v dest n =>
     cases kind with
@@ -189,6 +182,13 @@ theorem control_closed (reach : R.Reached m) (old : AllClosed R m) (stack : st.f
     · refine rests h2 (fun x hx => ?_) rfl
       rw [stack, eq]
       exact List.mem_cons_of_mem _ hx
+  | tail entry args rel =>
+    have h2 := tail_strands hss
+    rw [S.hM1s] at h2
+    refine closed_set h2 old fun read g hg => ?_
+    rcases List.mem_cons.mp hg with rfl | hg
+    · exact not_writable_zero edge.2
+    · exact own read g (by rw [stack]; exact List.mem_cons_of_mem _ hg)
   | _ => exact False.elim edge
 
 end Controls

@@ -21,9 +21,9 @@ open EventCut
 /-- A row that has made the accesses of the events before `e` was cut at the
 boundary before it. -/
 theorem EventCut.inside_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowPart C P Ty)
-    {pre post : List (Ev Ty)} {e : Ev Ty} (headers : d.R.HeadersMatchTheirStatements)
-    (transfers : transfersFollowTailCalls d.R.prog = true) (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
-    (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true) (ordinary : d.node.transfers = false)
+    {pre post : List (Ev Ty)} {e : Ev Ty} (headers : HeadersMatchTheirStatements d.R)
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
+    (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
     (hold : d.BoundariesHold) (split : d.node.evs = pre ++ e :: post)
     (le : (nodeAccesses d.widths d.context d.input pre).length ≤ d.made) : Nonempty (Inside d pre post e) := by
   obtain ⟨row₁, s₁, acc₁, path₁, count₁⟩ : ∃ row₁ s₁ acc₁,
@@ -35,12 +35,12 @@ theorem EventCut.inside_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowP
     · exact ⟨_, _, _, d.path, same.symm⟩
   have at_ : (d.cut path₁).At pre := ⟨⟨_, split.symm⟩, count₁⟩
   obtain ⟨S⟩ := CutRow.standing_at (d := d.cut path₁) split at_
-  exact ⟨{ headers, transfers, named, states, ordinary, split, row₁, s₁, acc₁, path₁, at_, S
+  exact ⟨{ headers, named, states, split, row₁, s₁, acc₁, path₁, at_, S
            B := hold pre e post split _ _ _ path₁ at_ }⟩
 
 theorem laterAccessesDefined : LaterAccessesDefined := by
-  intro C P Ty _ _ d pre post e headers transfers named states ordinary hold split low high
-  obtain ⟨I⟩ := inside_at d headers transfers named states ordinary hold split (Nat.le_of_lt low)
+  intro C P Ty _ _ d pre post e headers named states hold split low high
+  obtain ⟨I⟩ := inside_at d headers named states hold split (Nat.le_of_lt low)
   cases starts : d.row.attempt d.st.reach with
   | finish => simp only [Row.StartsDefined, starts]
   | outside why => simpa only [Row.StartsDefined, starts] using d.outside starts

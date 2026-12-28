@@ -563,6 +563,23 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {ctl : Control
       simp only [origin] at h3
       exact h3
     · exact ⟨rfl, hc.mode, hc.holding, hc.within⟩
+  case tail entry args rel =>
+    simp only [applyControl, hc.id, origin] at he
+    split at he
+    · cases he
+    split at he
+    · cases he
+    cases he
+    let c := m.counts []
+    let g : Frame P := {point := entry, act := ([], c.acts), dests := f.dests, origin := []}
+    have h2 := ((h.call g rfl args hb).emit (bindEvents g.act args)).frames (gs := g :: fs) fun k hk => by
+      rcases List.mem_cons.mp hk with rfl | hk
+      · rfl
+      · exact h.origins k (List.mem_cons_of_mem _ hk)
+    apply Safe.install
+    · have h3 := h2.set_counts {c with acts := c.acts + 1} (by rw [emit_counts]; rfl)
+      exact h3
+    · exact ⟨rfl, hc.mode, hc.holding, hc.within⟩
   case create k w v d next =>
     cases k <;> try cases hr
     simp only [applyControl, hc.id, hc.writes, origin] at he

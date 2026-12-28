@@ -32,7 +32,7 @@ private theorem duration (hb : R.prog[w.fn]? = some b) (live : Live w R chosen b
   | refl => exact live
   | step m m' n src step deep rest ih =>
     have here : R.Reached m := h.earlier start (reaches_of_above (.step _ _ _ src step deep rest))
-    have deep : Deep w m'.strands := fun y hy => .inl (deep y hy)
+    have deep : Deep w m'.strands := fun y hy => deep y hy
     refine ih ?_ (start.tail step) h
     cases start.steps step with
     | shift sh => exact shiftStep start live sh deep
@@ -45,51 +45,32 @@ private theorem duration (hb : R.prog[w.fn]? = some b) (live : Live w R chosen b
       simp only [hu] at byStep
       split at byStep
       · cases byStep
-        exact strandStep (u := u) here live hb hu deep
+        exact strandStep (u := u) here hb live hu deep
       · cases byStep
     | host s => exact hostStep here live step deep
     | terminate =>
       obtain ⟨_, _, _, hs, _, _, hst, _⟩ := stepAt_terminate step
-      unfold Live
+      unfold Live Fixed
       rw [hs, hst]
       exact live
 
 /-! ## The two ends of the duration -/
 
-private theorem initial {m₀ : Machine P} {st₀ : Strand P} {g₀ : Frame P}
-    {args : List (String × Held)} {entry resume : P} {dests : List Place}
-    (reach : R.Reached m₀) (run : R.Running m₀ w.strand st₀ g₀)
-    (row : R.result m₀ st₀ g₀ = .ok t evs (.call entry args dests resume))
-    (hs : m.strand? w.strand = some st) (hf : st.frames.head? = some f)
+private theorem initial {m₀ : Machine P} {g₀ : Frame P}
+    (reach : R.Reached m₀) (hs : m.strand? w.strand = some st) (hf : st.frames.head? = some f)
     (len : st.frames.length = w.depth + 1) (point : R.nodeOf f.point = some (w.fn, 0))
-    (hb : R.prog[w.fn]? = some b) (names : args.map Prod.fst = b.boundNames)
-    (store : m.store = bindArgs t w.act args) (act : f.act = w.act)
+    (act : f.act = w.act)
     (fresh : w.act = (g₀.origin, (m₀.counts g₀.origin).acts))
     (stacks : m.strands = setL m₀.strands st)
     (older : ∀ rest, st.frames = f :: rest → ∀ g ∈ rest, g.act ≠ f.act)
     (selected : ∀ r ∈ b.row, r.cat = .writes →
       ∀ q ∈ heldRowPlaces r.path (m.store.root? (.binding w.act (entryName r.path.param))), chosen q) :
-    Live w R chosen b m := by
+    Fixed w R chosen b m := by
   constructor
-  · intro e he hw x slot h root q hq
-    rcases slot with rfl | ⟨i, _, _, rfl⟩
-    · refine ⟨q, selected e he hw q ?_, ov_covers_refl q⟩
-      rw [root]
-      exact held_places hq
-    · obtain ⟨_, _, _, _, _, _, _, _, formed, _⟩ := reach.1
-      have missing := ReleaseOwners.no_argument (R := R) (args := args) formed point
-        (by simp [hb, names]) i
-      have eq : (bindArgs t w.act args).root? (.binding w.act (tempName "arg" i)) =
-          t.root? (.binding w.act (tempName "arg" i)) :=
-        bind_fold_other args (t.beginActivation w.act) missing
-      rw [store, eq] at root
-      have inv := run.1.1.inv
-      obtain ⟨bound, acts, _⟩ := FrameStep.execRow_frame _ _ _ _ _ _ row inv.bound
-      have mem := bound w.act (tempName "arg" i) (by rw [root]; rfl)
-      rw [acts] at mem
-      have lt := (inv.acts w.act mem).1
-      rw [fresh] at lt
-      exact (Nat.lt_irrefl _ lt).elim
+  · intro e he hw h root q hq
+    refine ⟨q, selected e he hw q ?_, ov_covers_refl q⟩
+    rw [root]
+    exact held_places hq
   · refine ⟨⟨st, hs, ?_⟩, ?_⟩
     · cases shape : st.frames with
       | nil => simp [shape] at hf
@@ -131,16 +112,16 @@ theorem begun {m₀ m₁ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : 
     ∃ (st₁ : Strand P) (f₁ : Frame P) (b : Body Ty) (_ : 0 < f₁.act.2), m₁.strand? s = some st₁ ∧
       st₁.frames.head? = some f₁ ∧ R.prog[callee]? = some b ∧
       f₁.act = (g₀.origin, (m₀.counts g₀.origin).acts) ∧
-      Live ⟨s, st₀.frames.length, f₁.act, callee⟩ R
+      Fixed ⟨s, st₀.frames.length, f₁.act, callee, .inl pos⟩ R
         (CallWritten R.tc (R.val m₀ g₀) store₀ g₀.act args writes b) b m₁ := by
-  obtain ⟨st₁, f₁, b, hs, hf, size, point, hb, names, bound, fresh, stacks, selected⟩ :=
-    entry_places_selected after.1 run₀ point₀ row hb' hn' last called (SeqRun.At.ran run₀ step)
+  obtain ⟨st₁, f₁, b, hs, hf, size, point, hb, _, bound, fresh, stacks, selected⟩ :=
+    entry_places_selected after.1 run₀ point₀ row hb' hn' last called step
   have pos : 0 < f₁.act.2 := by
     rw [fresh]
     exact run₀.1.1.inv.first _
   have before : R.Reached m₀ := after.before (src := .strand s) run₀.1.1 step
   refine ⟨st₁, f₁, b, pos, hs, hf, hb, fresh, ?_⟩
-  refine initial (w := ⟨s, st₀.frames.length, f₁.act, callee⟩) before run₀ row hs hf size point hb names bound
+  refine initial (w := ⟨s, st₀.frames.length, f₁.act, callee, .inl pos⟩) before hs hf size point
     rfl fresh stacks ?_ ?_
   · intro rest shape g hg same
     have pw := StackOrder.activationOrder after (List.mem_of_find?_eq_some hs)
@@ -167,17 +148,18 @@ private theorem finish {j : Nat} (live : Live w R chosen b m)
     (run : R.Running m w.strand st f) (point : R.nodeOf f.point = some (fn, j))
     (len : st.frames.length = w.depth + 1) :
     fn = w.fn ∧ Within chosen b f.act m.store := by
-  obtain ⟨y, hy, above, a, below, shape, size, _, _, eq, k, here⟩ := live.2.1
+  obtain ⟨_, _, within, ⟨y, hy, above, a, below, shape, size, _, _, eq, k, here⟩, _⟩ := live
   have hs : strandAt m.strands w.strand = some st := run.2.2.1
   rw [hs] at hy
   cases Option.some.inj hy
   rw [shape, List.length_append, List.length_cons] at len
+  have size : below.length = w.depth := size
   have empty : above = [] := List.length_eq_zero_iff.mp (by omega)
   obtain ⟨rest, fr⟩ := run.2.2.2.2.2
   rw [empty, List.nil_append, fr] at shape
   have same := (List.cons.inj shape).1
   rw [← same, point] at here
-  exact ⟨(Prod.mk.inj (Option.some.inj here)).1, by rw [same, eq]; exact live.1⟩
+  exact ⟨(Prod.mk.inj (Option.some.inj here)).1, by rw [same, eq]; exact within⟩
 
 end CallScope
 
@@ -191,9 +173,9 @@ theorem SeqRun.callAliasing : SeqRun.CallAliasing := by
   have reach := SeqRun.reached_of_premises hr.1
   have started : R.At m₁ := run₀.1.1.tail step
   have after : R.Reached m₁ := reach.earlier started (reaches_of_above path)
-  obtain ⟨st₁, f₁, b, _, _, _, hb, _, start⟩ := begun run₀ point₀ row hb' hn' last called step after
-  let w : Call := ⟨s, st₀.frames.length, f₁.act, callee⟩
-  have live := duration (w := w) hb start path started reach
+  obtain ⟨st₁, f₁, b, pos, _, _, hb, _, start⟩ := begun run₀ point₀ row hb' hn' last called step after
+  let w : Call := ⟨s, st₀.frames.length, f₁.act, callee, .inl pos⟩
+  have live := duration (w := w) hb ⟨w.act, w.positive, start⟩ path started reach
   obtain ⟨same, within⟩ := finish live run hr.2.2 len
   have body : R.prog[fn]? = some b := by rw [same]; exact hb
   refine writes_under_call hr body ?_ res ha hw ho

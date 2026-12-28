@@ -256,9 +256,9 @@ theorem sh_pop {store : Store} {f : Frame P} {rest : List (Frame P)} {objs : Lis
 
 omit [Code C P] [DecidableEq Ty] in
 /-- A frame pushed at the first node of a function closes no statement and holds none. -/
-theorem sh_push {store : Store} {c f : Frame P} {rest : List (Frame P)} {objs : List ObjId}
+theorem sh_enter {store : Store} {c : Frame P} {rest : List (Frame P)} {objs : List ObjId}
     {fn : Nat} {b : Body Ty} (hc : R.nodeOf c.point = some (fn, 0)) (hb : R.prog[fn]? = some b)
-    (h : stackHolding R store (f :: rest) objs) : stackHolding R store (c :: f :: rest) objs := by
+    (h : stackHolding R store rest objs) : stackHolding R store (c :: rest) objs := by
   cases ha : b.hasAtomic with
   | false =>
     rw [sh_cons_plain hc hb ha]
