@@ -46,8 +46,9 @@ def checkAt (move : Bool) (i : Nat) : Option (String × Bool × Bool) := do
 /-- A later stop alone cannot supply the presence of an earlier borrow.
 The second store deliberately lacks c. It is a row input, with no
 claim that an accepted program reaches it. -/
-def earlierBorrow (remove : Bool) : Option (Bool × String) := do
-  let (src, rd, s, q) ← reading false "f(a: &c, b: p^[i][q^]);"
+def earlierBorrow (element remove : Bool) : Option (Bool × String) := do
+  let operand := if element then "&c[0_u64]" else "&c"
+  let (src, rd, s, q) ← reading false s!"f(a: {operand}, b: p^[i][q^]);"
   let (_, a, _) ← third 5 false q
   let call ← s.stmt.own.find? (·.prod == "call")
   let [(some x, first), (some y, second)] := callArgs call.kids | none
@@ -56,13 +57,17 @@ def earlierBorrow (remove : Bool) : Option (Bool × String) := do
   let one : Row SourcePt := withAtom Fixture.params src act rd.names 60 first fun h =>
     .finish (.endExecution "" [] h)
   let .ok mid _ (.endExecution _ _ (.ref target _)) := execRow {} one store [] | none
-  guard (target == p)
+  guard (target == if element then p.below (Layout.slotPath 0) else p)
   let both : Row SourcePt := withArgs Fixture.params src act rd.names 60 [(x, first), (y, second)]
     fun _ => .outside "finished"
   let .stuck why := execRow {} both store [] | none
   return (mid.placeExists target, why)
 
-#guard earlierBorrow false == some (true, Subscripts.past)
-#guard earlierBorrow true == some (false, Subscripts.past)
+-- A binding exists throughout its activation, even when empty.
+#guard earlierBorrow false false == some (true, Subscripts.past)
+#guard earlierBorrow false true == some (true, Subscripts.past)
+-- Its element needs the aggregate.
+#guard earlierBorrow true false == some (true, Subscripts.past)
+#guard earlierBorrow true true == some (false, Subscripts.past)
 
 end ArgumentStops
