@@ -15,7 +15,8 @@ variable {T K Q : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
 
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 theorem first_child {A : ActId} (from_ : BegunFrom c env ms p A x) :
-    x = A ∨ ∃ q s z (fr : Frame SourcePt) child, fr.act = A ∧ BeginsAt c env (ms q) s z fr (ms (q + 1)) child ∧
+    x = A ∨ ∃ q s z, ∃ fr : Frame SourcePt, ∃ child, fr.act = A ∧
+      BeginsAt c env (ms q) s z fr (ms (q + 1)) child ∧
       q < p ∧ BegunFrom c env ms p child x := by
   induction from_ with
   | self => exact .inl rfl
@@ -64,7 +65,7 @@ theorem MemberInputs.listed_child (I : MemberInputs c env r J view ms p)
   exact I.listed_initial R L passed (F.member_clean L from_ passed fresh jt).1 qp begins.running first
     at' full (readings q s' z fr gn h gf gb jq lt begins.running first at')
 
-omit [TypeSys T] in
+omit [TypeSys T] [ContractReads K] in
 theorem FullNode.recalled {m : Machine SourcePt} {fn : String} {i : Nat} {b : BodyView T}
     {w : Bool} {d : Place} (full : FullNode prog r m fr m.store fn i b w d) :
     FullNode prog r m fr (m.store.recall m.store fr.act) fn i b w d := by
