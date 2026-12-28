@@ -131,15 +131,15 @@ theorem before_stands {w : Witness R} {permits : HostPermits} (h : DescribePremi
       Stands t.store (t.trace.push ⟨[], .scopeEnd (endedIn S f.readAct ends), [], false⟩) b f.readAct x ∧
       ∀ held, t.store.root? (.binding f.readAct x) = some held → held.counted := by
   have reach := newest_reached ex
+  refine before_stands_at (w := w) (m := m) h.accepts ?_ (h.ownership.counted free m reach)
+    S (moment_back h free ex ready arrives moment S) listed root
+  intro i j b node point body here
   obtain ⟨st, running⟩ : ∃ st, RunningFrame (R.started src start received) env m s st f := by
     obtain ⟨live, st, found, _, pend, mode, rest⟩ := ready
     exact ⟨st, reach, live, found, pend, mode, rest⟩
   obtain ⟨_, run⟩ := Others.owned_reached h free reach
   obtain ⟨fn, k, b', a, node', point', body', state, here'⟩ :=
     stateAt_running (R := w.realized src env start received) (codeRealizes h.accepts h.ownership free) running
-  refine before_stands_at (w := w) (m := m) h.accepts ?_ (h.ownership.counted free m reach)
-    S (moment_back h free ex ready arrives moment S) listed root
-  intro i j b node point body here
   have same : some (i, j) = some (fn, k) := point.symm.trans point'
   cases same
   obtain rfl : b = b' := Option.some.inj (body.symm.trans body')

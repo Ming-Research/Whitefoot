@@ -1579,6 +1579,7 @@ import Whitefoot.DescribeProof.Headers.Chain
 import Whitefoot.DescribeProof.Headers.Entries
 import Whitefoot.DescribeProof.Headers.Took
 import Whitefoot.DescribeProof.Headers.Whole
+import Whitefoot.DescribeProof.Prefix
 import Whitefoot.DescribeProof.ClauseReads.CallsKeep
 import Whitefoot.DescribeProof.ReferencesSelect.Halves
 import Whitefoot.DescribeProof.ReferencesSelect.InputsKept

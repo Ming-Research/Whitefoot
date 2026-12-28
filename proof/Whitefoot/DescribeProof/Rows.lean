@@ -33,31 +33,46 @@ theorem rowTakesActs_of_parts (ways : WaysKept) (references : ReferencesSelect) 
       (expressions covered formed typed ways references referents alike writes others R w permits src env start received h
         free m prior so).calls }
 
-theorem clauseReadsAvailable_of_parts (typed : SourceRootsTyped) (others : OthersAndAtomic) (rows : RowTakesActs)
-    (joins : JoinsAndHeaders) (ways : WaysKept) (references : ReferencesSelect) (referents : ReferentsTyped)
-    (calls : CallsKeepReads) (roots : InvariantRootsLive) (invariants : InvariantsReadThere)
-    (passes : RowsPassArguments) (apart : EntryArgumentsApart) (entered : SuppliedEntriesMeet)
-    (supplied : SuppliedReturnsReadThere) : ClauseReadsAvailable := by
-  intro covered formed R w permits src env start received h free m prior so
+/-- Entry reads need counts only at machines of this execution. Dispatch
+return reads by the callee's declaration at the same prefix. -/
+theorem readsAtPrefix {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (counted : ∀ n ∈ m :: prior, ∀ p h, n.store.get? p = some h → h.counted)
+    (localReturns : ReturnReadsOf R src (fun callee => R.declaration src callee = none) m prior)
+    (externalReturns : ReturnReadsOf R src (fun callee => (R.declaration src callee).isSome = true) m prior)
+    (invariants : InvariantReads R src m prior) : ReadsThere R src m prior := by
   exact {
     toEntryReads := ⟨fun _ _ _ _ _ here formed same meets _ =>
-      ClauseReads.reads_at_entry h.reads h.laws so.execution (h.ownership.counted free) here formed same meets⟩
+      ClauseReads.reads_at_entry_prefix reads laws ex counted here formed same meets⟩
     -- A callee is a function of the source, or one its declaration alone speaks of.
     returns := by
       intro s act made earlier g strand store events c row q before after info st a1 a2 inputs args params result v into
         state traced _
       cases declared : R.declaration src info.callee with
       | none =>
-        exact (returnsReadThere covered formed typed others rows R w permits src env start received h free m prior so).returns s
+        exact localReturns.returns s
           act made earlier g strand store events c row q before after info st a1 a2 inputs args params result v into state
           traced declared
       | some _ =>
-        exact (supplied passes apart entered covered formed typed others rows (ways covered formed typed) references R w
-          permits src env start received h free m prior so).returns s act made earlier g strand store events c row q before after info st a1 a2 inputs args
+        exact externalReturns.returns s act made earlier g strand store events c row q before after info st a1 a2 inputs args
           params result v into state traced (Option.isSome_iff_exists.2 ⟨_, declared⟩)
-    toInvariantReads :=
-      invariants covered formed typed others rows joins (ways covered formed typed) references referents calls roots R w
-        permits src env start received h free m prior so }
+    toInvariantReads := invariants }
+
+theorem clauseReadsAvailable_of_parts (typed : SourceRootsTyped) (others : OthersAndAtomic) (rows : RowTakesActs)
+    (joins : JoinsAndHeaders) (ways : WaysKept) (references : ReferencesSelect) (referents : ReferentsTyped)
+    (calls : CallsKeepReads) (roots : InvariantRootsLive) (invariants : InvariantsReadThere)
+    (passes : RowsPassArguments) (apart : EntryArgumentsApart) (entered : SuppliedEntriesMeet)
+    (supplied : SuppliedReturnsReadThere) : ClauseReadsAvailable := by
+  intro covered formed R w permits src env start received h free m prior so
+  exact readsAtPrefix h.reads h.laws so.execution
+    (fun n hn => h.ownership.counted free n (ClauseReads.reaches_of_mem so.execution hn))
+    (returnsReadThere covered formed typed others rows R w permits src env start received h free m prior so)
+    (supplied passes apart entered covered formed typed others rows (ways covered formed typed) references R w
+      permits src env start received h free m prior so)
+    (invariants covered formed typed others rows joins (ways covered formed typed) references referents calls roots R w
+      permits src env start received h free m prior so)
 
 /-- Each step is of the group of its row's point, and a stop for an
 operation's domain is a row's or a guard's (`StepReasons.stop_operations`). -/
