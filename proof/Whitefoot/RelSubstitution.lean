@@ -1343,6 +1343,16 @@ theorem mapTs_name : ∀ ts : Terms, mapTs Term.name ts = ts
   | .cons t r => by simp only [mapTs, mapT_name t, mapTs_name r]
 end
 
+theorem mapR_name : ∀ r : Rel, mapR Term.name r = r
+  | .truth1 _ a => by simp only [mapR, mapR_name a]
+  | .truth2 _ a b => by simp only [mapR, mapR_name a, mapR_name b]
+  | .paired a b => by simp only [mapR, mapT_name]
+  | .cmp _ a b => by simp only [mapR, mapT_name]
+  | .defined _ a b => by simp only [mapR, mapT_name]
+  | .isV t _ _ => by simp only [mapR, mapT_name]
+  | .unchanged t => by simp only [mapR, mapT_name]
+  | .bare t => by simp only [mapR, mapT_name]
+
 /-- Two type maps that agree on the names a term contains give it one type. -/
 theorem typeOf_congr {T1 T2 : String → Option σ.Ty} (t : Term)
     (h : ∀ y ∈ Frames.occ t, T1 y = T2 y) : typeOf σ T1 t = typeOf σ T2 t := by

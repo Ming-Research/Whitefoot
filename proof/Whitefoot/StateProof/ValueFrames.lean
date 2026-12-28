@@ -159,11 +159,6 @@ theorem name_alike (h : StableFrame f g) (left : Values f) (right : Values g) (x
     rw [Frames.evalVal_entry_name, Frames.evalVal_entry_name]
     exact (h.readName x true).value, rfl⟩
 
-theorem mapR_name : ∀ r : Rel, mapR Term.name r = r
-  | .truth1 _ a => by simp only [mapR, mapR_name a]
-  | .truth2 _ a b => by simp only [mapR, mapR_name a, mapR_name b]
-  | .cmp .. | .defined .. | .paired .. | .isV .. | .unchanged _ | .bare _ => by simp only [mapR, mapT_name]
-
 theorem rel (h : StableFrame f g) (left : Values f) (right : Values g) (r : Rel) :
     evalRel τ f r = evalRel τ g r := by
   have eq := simRel_of (alikeSim f g) (φ := Term.name) r (.inr trivial) fun y _ => name_alike h left right y

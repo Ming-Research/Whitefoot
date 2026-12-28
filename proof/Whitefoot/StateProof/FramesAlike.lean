@@ -405,16 +405,6 @@ theorem through_like {N T : String → Prop} (h : Like f g N T) {y : String} (hy
   read := name_like h hy false fun e e' free look look' => h.leads y ty free e e' look look'
   ent := fun _ => name_like h hy true fun e e' free look look' => h.leads y ty free e e' look look'
 
-theorem mapR_name : ∀ r : Rel, mapR Term.name r = r
-  | .truth1 _ a => by simp only [mapR, mapR_name a]
-  | .truth2 _ a b => by simp only [mapR, mapR_name a, mapR_name b]
-  | .paired a b => by simp only [mapR, mapT_name]
-  | .cmp _ a b => by simp only [mapR, mapT_name]
-  | .defined _ a b => by simp only [mapR, mapT_name]
-  | .isV t _ _ => by simp only [mapR, mapT_name]
-  | .unchanged t => by simp only [mapR, mapT_name]
-  | .bare t => by simp only [mapR, mapT_name]
-
 section Terms
 
 variable {N T : String → Prop}
