@@ -214,8 +214,8 @@ end ExitOthers
 open StrandLocal ExitSeparate
 
 /-- A strand reads each place a frame of it saved for its return. -/
-theorem ExitOthers.dests_readable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
-    {m : Machine P} {t : StrandId} {other : Strand P} (states : StateRootsHeld) (reach : R.Reached m)
+theorem ExitOthers.dests_readable {now : Prop} {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+    {m : Machine P} {t : StrandId} {other : Strand P} (states : StateRootsHeld) {K : Machine P → Prop} (reach : R.ReachedOver now K m)
     (live : m.ended = none) (found : m.strand? t = some other) :
     ∀ above ∈ other.frames, ∀ d ∈ above.dests, Readable t other.holding d.root := by
   intro above here d saved
@@ -282,7 +282,7 @@ events the step adds are apart from those roots, and the range references stay
 well formed. -/
 theorem ExitOthers.stackAgrees_kept {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
     {m m' : Machine P} {src : StepSource} {t : StrandId} {other other' : Strand P} {holes releasing : List Place}
-    (states : StateRootsHeld) (reach : R.Reached m) (hend : m.ended = none)
+    (states : StateRootsHeld) (reach : R.Reached m) (carries : R.Carries m src m') (hend : m.ended = none)
     (goes : src ≠ .terminate)
     (step : stepAt R.code R.env m src = some m') (hother : m.strand? t = some other)
     (hother' : m'.strand? t = some other') (hfr : other'.frames = other.frames)
@@ -297,12 +297,12 @@ theorem ExitOthers.stackAgrees_kept {C P Ty : Type} [Code C P] [DecidableEq Ty] 
     reach.2.2.1.tail step
   exact ExitOthers.stackAgrees_unread (R := R) (v := R.val) states reach hend hother
     (reachableWellFormed C P R.code R.env m' reach').2.1 hSame hrangeOld hrange hnew
-    (val_of_kept (R := R) reach.1 reach.2.2.1 goes step hother hother' hfr) old
+    (val_of_kept (R := R) carries reach.2.2.1 goes step hother hother' hfr) old
 
 /-- `stackAgrees_kept` at a step of a strand. -/
 theorem ExitOthers.stackAgrees_of_unread {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
     {m m' : Machine P} {s t : StrandId} {other other' : Strand P} {holes releasing : List Place}
-    (states : StateRootsHeld) (reach : R.Reached m) (hend : m.ended = none)
+    (states : StateRootsHeld) (reach : R.Reached m) (carries : R.Carries m (.strand s) m') (hend : m.ended = none)
     (step : stepBy R.code R.env m s = some m') (hother : m.strand? t = some other)
     (hother' : m'.strand? t = some other') (hfr : other'.frames = other.frames)
     (hSame : SameOn (Readable t other.holding) m.store m'.store)
@@ -312,7 +312,7 @@ theorem ExitOthers.stackAgrees_of_unread {C P Ty : Type} [Code C P] [DecidableEq
       (∀ e ∈ new0, EvApart (Readable t other.holding) e) ∧
       ∀ e ∈ new1, EvApart (Readable t other.holding) e)
     (old : R.StackAgrees m holes releasing other.frames) : R.StackAgrees m' holes releasing other.frames :=
-  ExitOthers.stackAgrees_kept (src := .strand s) states reach hend (fun h => nomatch h) step hother hother' hfr hSame
+  ExitOthers.stackAgrees_kept (src := .strand s) states reach carries hend (fun h => nomatch h) step hother hother' hfr hSame
     hrangeOld hrange hnew old
 
 end Kernel

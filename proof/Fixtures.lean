@@ -403,6 +403,8 @@ import Fixtures.ChapterRowsTesting
 import Fixtures.ArrivalMoments
 import Fixtures.AtomicArrivals
 import Fixtures.HeaderPlaces
+import Fixtures.IterationInputs
+import Fixtures.LoopStretches
 import Fixtures.SummaryCover
 import Fixtures.SummaryCoverTesting
 import Fixtures.SelectedReferencesTesting
@@ -427,10 +429,14 @@ import Fixtures.CertificateTypesTesting
 import Fixtures.LoopFormsTesting
 import Fixtures.ArrivalFormsTesting
 import Fixtures.UnreachedReads
+import Fixtures.UnobservedReferent
 import Fixtures.WriteActs
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
 import Fixtures.GuardEntry
+import Fixtures.WaitingReads
+import Fixtures.HandleTransfers
+import Fixtures.WaitingRange
 import Fixtures.RootTypes
 import Fixtures.MovedMeasures
 import Fixtures.RangeElements
@@ -476,6 +482,7 @@ import Fixtures.MemberReads
 import Fixtures.MemberBounds
 import Fixtures.MemberStores
 import Fixtures.SiblingsApplied
+import Fixtures.CallPrefix
 import Fixtures.ReadCoverTesting
 import Fixtures.RowCuts
 import Fixtures.WrittenBack

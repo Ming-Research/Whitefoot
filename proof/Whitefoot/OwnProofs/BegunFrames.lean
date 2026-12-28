@@ -234,7 +234,7 @@ theorem row_arguments {s : StrandId} {u : Store} {es : List RowEvent} {ctl : Con
       out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res })
 
 /-- No binding of an activation a step begins holds a reference into it. -/
-theorem begun_outside (reach : R.ReachedWith K m) (after : R.ReachedWith K n)
+theorem begun_outside {now : Prop} (reach : R.ReachedWith K m) (after : R.ReachedOver now K n)
     (step : stepAt R.code R.env m src = some n) (live : n.ended = none) {a : ActId}
     (new : ¬ FrameStep.Allocated m a) {x : String} {v : Held} {ts : List Place}
     (get : n.store.root? (.binding a x) = some v) (refs : v.targets = some ts) :

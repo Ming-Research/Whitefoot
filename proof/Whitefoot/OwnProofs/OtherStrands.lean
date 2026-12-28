@@ -1432,7 +1432,7 @@ theorem other_reads_kept (hfrom : R.StepFrom m s st m') (ne : t ≠ s)
       obtain ⟨f, callers, x, frames, rfl⟩ := from_.root
       refine ⟨?_, ?_, ?_, ?_⟩
       · rintro rfl
-        exact ConsumeKeeps.life_unheld hfrom.next_reached.statementsLive ends (by rw [after]; rfl) strands
+        exact ConsumeKeeps.life_unheld hfrom.next_live ends (by rw [after]; rfl) strands
           (fun same => (ne ((ExitOthers.strand_id hother).symm.trans (same.trans sid))).elim)
           (List.mem_of_find?_eq_some hother) hr
       · rintro rfl
@@ -1511,7 +1511,7 @@ theorem other_events_apart (hfrom : R.StepFrom m s st m') (ne : t ≠ s)
           | frozen => exact id
           | word => exact id
           | shared =>
-            exact ConsumeKeeps.life_unheld hfrom.next_reached.statementsLive ends (by rw [after]; rfl)
+            exact ConsumeKeeps.life_unheld hfrom.next_live ends (by rw [after]; rfl)
               (st' := { st with steps := st.steps + 1, pending := pend ++ tail }) (by rw [after, ← strands]; rfl)
               (fun same => (ne ((ExitOthers.strand_id hother).symm.trans (same.trans sid))).elim)
               (List.mem_of_find?_eq_some hother)

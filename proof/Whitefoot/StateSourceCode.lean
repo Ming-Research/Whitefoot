@@ -407,6 +407,13 @@ private def continuingCallChanges {σ : StateSetting} (f : SourceFn) (q : SPos) 
         .known root { c with path := c.path.map fun | .index _ => SStep.index "*" | step => step }
       | none => .through (SPt.of e.src, e.acts) ref row
 
+-- spec STATE-5 3d121cdac1098a25
+/-- Whether a path reaches the next header of the loop at `q` over its counted
+update, which gives the binder its next value. -/
+private def countsOn {σ : StateSetting} (q : SPos) (head : SourcePt) (edges : List (SymEdge σ)) : Bool :=
+  let (body, back) := headerReach q head edges
+  body.any fun e => e.src.pos == q && back.contains e.dst
+
 /-- The roots a write through a reference may reach, whichever it is: each
 in scope at the loop but those that hold references, whose bindings only an
 assignment to them changes [REF-1]. A binding whose referent the source fixes
@@ -418,7 +425,7 @@ private def referentRoots {σ : StateSetting} (sp : SourceStateParams σ) (f : S
     (staticRefs f q).map (·.2)
 
 /-- What the source alone gives a loop's header: its information with no
-summary, the reference variables a path to its next header rebinds
+summary and with the counted update's write alone, the reference variables a path to its next header rebinds
 (`holders`), the changes on such paths, the roots in scope at the loop that a
 step of the body may change, and the places a change of an unknown place may be
 to. -/
@@ -441,14 +448,14 @@ def OpenHeader.header {σ : StateSetting} (o : OpenHeader σ)
     | .known root place => [(root, place)]
     | .through input ref row => (resolve input ref row).getD o.anywhere
     | .anywhere => o.anywhere
-  { o.info with writes := places.eraseDups.filter fun p => o.scope.contains p.1 }
+  { o.info with writes := (places.eraseDups.filter fun p => o.scope.contains p.1) ++ o.info.writes }
 
 /-- A header lists the places assignments, exchanges and calls change on a path to a
-next-header input, restricted to roots in scope at the loop. A binding whose
-referent the source fixes is none of them (`knownReference`). A write whose
-place the code does not know may be to any of `referentRoots`. A counted
-binder starts at the lower capture and takes the update's sum on each
-next-header input [STATE-5]. A reference variable such a path rebinds is one
+next-header input, restricted to roots in scope at the loop, and the binder of
+a counted loop, which the update changes. A binding whose referent the source
+fixes is none of them (`knownReference`). A write whose place the code does not
+know may be to any of `referentRoots`. A counted binder starts at the lower
+capture and takes the update's sum on each next-header input [STATE-5]. A reference variable such a path rebinds is one
 of `holders`, whose summary the states give (`FnCode.settle`) [REF-1]. -/
 def headerOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (q : SPos)
     (head : SourcePt) (edges : List (SymEdge σ)) : Option (OpenHeader σ) :=
@@ -469,8 +476,10 @@ def headerOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (
       match bindsIn s 0 with
       | [x] =>
         let root := binderName x (q ++ [0])
-        opened { base with counted := some { name := x, root, value := s!"L{q} {x} value", ver := s!"L{q} {x}",
-                                             lower := "#lower", upper := "#upper", next := root } }
+        let writes := if countsOn q head edges then [(root, ({ path := [] } : ChangedPlace))] else []
+        let counter : Counted := { name := x, root, value := s!"L{q} {x} value", ver := s!"L{q} {x}",
+                                   lower := "#lower", upper := "#upper", next := root }
+        opened { base with writes, counted := some counter }
       | _ => none
     else none
   | none => none
