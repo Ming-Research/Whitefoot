@@ -293,6 +293,10 @@ theorem named_open_at (reach : R.Reached m) (live : m.ended = none)
   have held : NamesHeld R m.trace st.holding g rest := stack_at (ready.running mode) suf
   exact (held o named).2
 
+theorem named_open (reach : R.Reached m) (run : R.Running m s st f)
+    (suf : (g :: rest) <:+ st.frames) {o : ObjId} (named : Names m.trace g o) : ∃ x ∈ rest, Opened R x :=
+  named_open_at reach run.2.1 run.2.2.1 run.2.2.2.2.1 suf named
+
 /-- A binding of the frame that holds a reference is a reference variable or an
 entry copy. -/
 theorem reference_name (reach : R.Reached m) (run : R.Running m s st f)
