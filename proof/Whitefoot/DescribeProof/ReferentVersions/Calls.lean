@@ -70,11 +70,11 @@ private theorem cuts_not_above {u q : Path}
   | nil => cases hu
   | cons a rest ih =>
     obtain ⟨head, tail⟩ := List.pairwise_cons.1 sep
-    rcases List.mem_cons.1 hu with rfl | hu
+    rcases List.mem_cons.1 hu with rfl | inTail
     · exact (head q ((List.mem_cons.1 hq).resolve_left (Ne.symm ne))).1
     rcases List.mem_cons.1 hq with rfl | hq
-    · exact (head u hu).2
-    exact ih tail hu hq
+    · exact (head u inTail).2
+    exact ih tail inTail hq
 
 theorem CallCuts.base (plan : CallCuts σ row d ty h Q w s cuts) (laws : StateLaws σ)
     (before : ReadBase σ ty (some w) d.mode.isSome) (mix : Mixed Q w x m)
