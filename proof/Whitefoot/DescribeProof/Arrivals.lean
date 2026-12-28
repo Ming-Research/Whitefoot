@@ -433,7 +433,7 @@ theorem runs_after {c : C} {env : Env} {n n1 : Machine P} {g : Frame P} {store :
     rcases List.mem_append.mp mem with new | old
     · cases a with
       | drop a => exact (ReplaySteps.complete_noDrop _ completed a new).elim
-      | release .. => trivial
+      | release _ _ => trivial
       | endOfLife o r =>
         cases r with
         | none => rfl
