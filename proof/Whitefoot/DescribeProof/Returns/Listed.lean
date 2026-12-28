@@ -1,4 +1,6 @@
 import Whitefoot.CallProof.Covers
+import Whitefoot.DescribeProof.Returns.Arrival
+import Whitefoot.DescribeProof.Returns.CallerRoots
 import Whitefoot.DescribeProof.Returns.Positions
 import Whitefoot.DescribeProof.Returns.Written
 import Whitefoot.EntryRegions
@@ -167,5 +169,67 @@ theorem listed_parameter {K : Type} [TypeSys T] [ContractReads K]
   · intro n hn
     obtain ⟨k, read⟩ := nat n hn
     exact (position_value args (localNames row hr n hn) read).trans read.symm
+
+open CallProof
+
+/-- The node witnessing a write may precede the return node. Both
+belong to the function begun by this call. Read the path at the
+witnessing node, but select its root and parts in the entry store. -/
+theorem listed_at {K P C : Type} [TypeSys T] [ContractReads K] [Code C P]
+    {prog : Prog T K} {c : C} {r : Realization T P} {env : Env} {ms : Nat → Machine P}
+    {p j last : Nat} {s₀ s₁ : StrandId} {caller under : Strand P} {g k : Frame P}
+    {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
+    {st : State σ} {info : CallInfo σ} {v : SValuation} {a1 : ArrivalAt σ}
+    {params : List (RootEntry σ.toRelSetting)} {sig : EntrySig σ}
+    (facts : CallProof.RowPremises prog c r env ms p)
+    (begins : BeginsAt c env (ms j) s₀ caller g (ms (j + 1)) k.act)
+    (after : j < last) (bound : last < p)
+    (endFrame : RunningFrame c env (ms last) s₁ under k) (node : AtNode prog r k.point fn i f b)
+    (body : σ.rowOp info.callee = none) (well : st.WellFormed = true)
+    (formed : info.formedIn st = true) (args : ReturnArgs σ st info v params)
+    (one : ∀ w ∈ callWrites σ info st.canon, ∃ t qs, StateProof.CallWrites.chosenTargets st v w = [t] ∧
+      rowPlaces σ st v a1.store w.1 t w.2 = some qs)
+    (name : sig.fn = info.callee)
+    (localNames : ∀ e ∈ f.boundary.row, e.cat = .writes →
+      ∀ row ∈ (formalReads σ sig e.root).writes, ∀ n ∈ row.positions, σ.constant n = none)
+    (matched : ∀ q, j < q → q ≤ last → ∀ s y fr n,
+      RunningFrame c env (ms q) s y fr → fr.act = k.act → AtNode prog r fr.point fn n f b →
+      let o := r.states fn n
+      let val := r.val (ms q) fr
+      let first := (ms (j + 1)).store
+      EntryPositionsRead σ f.boundary o val sig params first ∧
+      ∀ e ∈ f.boundary.row, e.cat = .writes → ∀ ts offset, EntryAt o e ts offset →
+        ∀ d, o.CoversDuring val first k.act (r.targets (ms q) fr) true ⟨.refParam e.root, e.steps⟩ d →
+        ParentsThere first d → KeptRoot s₁ under.holding k.act d.root → (∀ x, d.root ≠ .constant x) →
+        ∀ x, rootSel first k.act (.refParam e.root) = some x →
+        (∃ key, (key, formalReads σ sig e.root) ∈ (entryRoots σ sig).known) ∧
+        (∃ ty u, ParameterListed σ o.tc f.boundary o (formalReads σ sig e.root) ty u ∧
+          ∀ a ∈ params, a.name = e.root → ∀ t, σ.referent a.ty = some t →
+            a.held.sel? = some x ∧ heldRange a.held = (sig.ranges.lookup e.root).isSome ∧
+            captureContents a1.store a.held = captureContents first a.held ∧ t = ty) ∧
+        FitsAlong o.tc val first (Shaped o.tc) x (stepsDuringCall ts) ∧
+        stepsHeld o.tc val first x (stepsDuringCall ts) = true ∧
+        VariantsHeld o.tc val first x (stepsDuringCall ts)) :
+    ListedAt (fun d => (RowCovers c env prog r ms last k.act (ms (j + 1)).store true d ∧
+      ParentsThere (ms (j + 1)).store d) ∧ KeptRoot s₁ under.holding k.act d.root ∧
+      ∀ x, d.root ≠ .constant x) st info a1 v := by
+  rintro d ⟨⟨⟨q, s, y, fr, gn, n, gf, gb, le, run, same, at_, e, mem, write, hit⟩, above⟩, kept, mutableRoot⟩
+  have upto := Nat.le_of_lt bound
+  have qp := Nat.le_trans le upto
+  have jt := Nat.lt_trans after bound
+  have began := (facts.known qp run at_).1
+  have alloc := running_allocated run
+  rw [same] at began alloc
+  have later := begun_later facts.run begins jt .self qp alloc
+  obtain rfl : gn = fn := Began.same facts.run begins jt began qp (facts.known upto endFrame node).1 upto
+  obtain rfl := Option.some.inj (at_.fn.symm.trans node.fn)
+  obtain rfl := Option.some.inj (at_.body.symm.trans node.body)
+  obtain ⟨ts, offset, path⟩ := facts.entry qp run at_ mem
+  obtain ⟨x, root, _⟩ := entry_root path hit
+  obtain ⟨positions, each⟩ := matched q later le s y fr n run same at_
+  obtain ⟨⟨_, known⟩, ⟨_, _, listed, param⟩, fits, held, vs⟩ :=
+    each e mem (write rfl) ts offset path d hit above kept mutableRoot x root
+  exact listed_parameter body well formed args one name mem (write rfl) known positions
+    (localNames e mem (write rfl)) listed hit path.whole root param fits held vs above
 
 end Kernel.DescribeProof.Returns
