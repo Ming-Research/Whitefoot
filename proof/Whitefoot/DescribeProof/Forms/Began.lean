@@ -40,21 +40,29 @@ inductive Binds {P : Type} (Q : List (Place × Held) → Control P → Prop) : R
 private theorem batch_ran {P : Type} {r : StrandReach} (plain : r.redirect = []) {c : Control P}
     (ws : List (Place × Held)) (whole : ∀ w ∈ ws, w.1.path = []) {s t : Store} {acc es : List RowEvent}
     {ctl : Control P} (ran : execRow r (writeAll ws (.finish c)) s acc = .ok t es ctl) :
-    ctl = c ∧ (∀ a ∈ RowEvent.accesses es, a.kind = .write → a ∈ RowEvent.accesses acc ∨ ∃ v, (a.place, v) ∈ ws) ∧
+    ctl = c ∧ (∀ w ∈ ws, ∃ a ∈ RowEvent.accesses es, a.kind = .write ∧ a.place = w.1) ∧
+    (∀ a ∈ RowEvent.accesses es, a.kind = .write → a ∈ RowEvent.accesses acc ∨ ∃ v, (a.place, v) ∈ ws) ∧
     ∀ p : Place, p.path = [] → (t.get? p = s.get? p ∧ ∀ v, (p, v) ∉ ws) ∨ ∃ v, (p, v) ∈ ws ∧ t.get? p = some v := by
   induction ws generalizing s acc with
   | nil =>
     simp only [writeAll, execRow] at ran
     cases ran
-    exact ⟨rfl, fun _ ha _ => .inl ha, fun _ _ => .inl ⟨rfl, fun _ => List.not_mem_nil⟩⟩
+    exact ⟨rfl, by simp, fun _ ha _ => .inl ha, fun _ _ => .inl ⟨rfl, fun _ => List.not_mem_nil⟩⟩
   | cons w ws ih =>
     obtain ⟨⟨root, path⟩, v⟩ := w
     obtain rfl : path = [] := whole _ List.mem_cons_self
     simp only [writeAll, execRow, plain] at ran
     split at ran
     · rename_i put
-      obtain ⟨eq, accesses, values⟩ := ih (fun w mem => whole w (List.mem_cons_of_mem _ mem)) ran
-      refine ⟨eq, fun a ha hw => ?_, fun p hp => ?_⟩
+      obtain ⟨eq, written, accesses, values⟩ := ih (fun w mem => whole w (List.mem_cons_of_mem _ mem)) ran
+      refine ⟨eq, fun u hu => ?_, fun a ha hw => ?_, fun p hp => ?_⟩
+      · rcases List.mem_cons.mp hu with rfl | mem
+        · obtain ⟨more, all⟩ := own_execRow_extends _ _ _ _ _ _ _ ran
+          rw [all, RowEvent.accesses_append, RowEvent.accesses_append]
+          refine ⟨{ kind := .write, place := ⟨root, []⟩ }, List.mem_append_left _ (List.mem_append_right _ ?_), rfl, rfl⟩
+          unfold RowEvent.ofWrite
+          split <;> exact List.mem_cons_self
+        · exact written u mem
       · rcases accesses a ha hw with old | ⟨u, mem⟩
         · rw [RowEvent.accesses_append] at old
           rcases List.mem_append.mp old with old | new
@@ -83,10 +91,11 @@ private theorem batch_ran {P : Type} {r : StrandReach} (plain : r.redirect = [])
         · exact .inr ⟨u, List.mem_cons_of_mem _ mem, get⟩
     · cases ran
 
-theorem binds_ran {P : Type} {Q : List (Place × Held) → Control P → Prop} {r : StrandReach} (plain : r.redirect = [])
+theorem binds_written {P : Type} {Q : List (Place × Held) → Control P → Prop} {r : StrandReach} (plain : r.redirect = [])
     {row : Row P} (h : Binds Q row) : ∀ {s : Store} {acc : List RowEvent} {s' : Store} {evs : List RowEvent}
       {ctl : Control P}, execRow r row s acc = .ok s' evs ctl →
-      ∃ ws, Q ws ctl ∧ (∀ a ∈ RowEvent.accesses evs, a.kind = .write →
+      ∃ ws, Q ws ctl ∧ (∀ w ∈ ws, ∃ a ∈ RowEvent.accesses evs, a.kind = .write ∧ a.place = w.1) ∧
+       (∀ a ∈ RowEvent.accesses evs, a.kind = .write →
         a ∈ RowEvent.accesses acc ∨ ∃ v, (a.place, v) ∈ ws) ∧
         ∀ w ∈ ws, ∃ v, (w.1, v) ∈ ws ∧ s'.get? w.1 = some v := by
   induction h with
@@ -94,8 +103,8 @@ theorem binds_ran {P : Type} {Q : List (Place × Held) → Control P → Prop} {
     intro s acc s' evs ctl ran
     simp only [execRow] at ran
     split at ran
-    · obtain ⟨ws, q, writes, values⟩ := ih _ ran
-      refine ⟨ws, q, fun a ha hw => ?_, values⟩
+    · obtain ⟨ws, q, written, writes, values⟩ := ih _ ran
+      refine ⟨ws, q, written, fun a ha hw => ?_, values⟩
       rcases writes a ha hw with mem | mem
       · rw [RowEvent.accesses_append] at mem
         rcases List.mem_append.mp mem with mem | mem
@@ -106,12 +115,22 @@ theorem binds_ran {P : Type} {Q : List (Place × Held) → Control P → Prop} {
     · cases ran
   | batch ws c q whole =>
     intro s acc s' evs ctl ran
-    obtain ⟨rfl, writes, values⟩ := batch_ran plain ws whole ran
-    refine ⟨ws, q, writes, fun w mem => ?_⟩
+    obtain ⟨rfl, written, writes, values⟩ := batch_ran plain ws whole ran
+    refine ⟨ws, q, written, writes, fun w mem => ?_⟩
     exact (values w.1 (whole w mem)).resolve_left fun no => no.2 w.2 mem
   | outside why =>
     intro s acc s' evs ctl ran
     cases ran
+
+theorem binds_ran {P : Type} {Q : List (Place × Held) → Control P → Prop} {r : StrandReach} (plain : r.redirect = [])
+    {row : Row P} (h : Binds Q row) : ∀ {s : Store} {acc : List RowEvent} {s' : Store} {evs : List RowEvent}
+      {ctl : Control P}, execRow r row s acc = .ok s' evs ctl →
+      ∃ ws, Q ws ctl ∧ (∀ a ∈ RowEvent.accesses evs, a.kind = .write →
+        a ∈ RowEvent.accesses acc ∨ ∃ v, (a.place, v) ∈ ws) ∧
+        ∀ w ∈ ws, ∃ v, (w.1, v) ∈ ws ∧ s'.get? w.1 = some v := by
+  intro s acc s' evs ctl ran
+  obtain ⟨ws, q, _, rest⟩ := binds_written plain h ran
+  exact ⟨ws, q, rest⟩
 
 theorem bindsRow {P : Type} (Q : List (Place × Held) → Control P → Prop) :
     OperandRelation (fun r (_ : Row P) => Binds Q r) where

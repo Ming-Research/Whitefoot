@@ -12,8 +12,10 @@ executed (`SiteCode.tells`), as `FootAccess.Covers` compares the two. An access
 of a member's copy of a cell counts as one of the cell (`Machine.asCell`), so the statement is the same whether the
 site's permission is taken or not. What the reading tells of a cell is told of
 the steps that can touch one: the row of a statement, but no step after it, and
-the join of a site inside the member (`SiteCode.touches`). And what evaluates the
-operand beside the old value of an accumulated cell is told apart from the
+the join of a site inside the member (`SiteCode.touches`). A write that a called
+function makes is told apart (`Use.byCall`), and the statements of that function say
+which step makes it (`CalleeCover.lean`). And what evaluates the
+operand beside the present value of an accumulated cell is told apart from the
 statement's accesses of that cell (`OperandCovers`), so the operand depends on no
 cell.
 
@@ -102,18 +104,26 @@ def SiteCode.ctxOf? (c : SiteCode) (m : Machine SourcePt) (y : StrandId) : Optio
     | some w => c.memberCtx? w.fn w.region
     | none => c.memberCtx? f.point.fn f.point.pos
 
-/-- The point of member `y`'s own statements whose row strand `s` runs next, if
-it runs one: the strand owes nothing first, and every frame above that of `y`
-stands in a member of a site inside `y`, so none is of a function `y` calls. -/
-def Machine.ownRow? (m : Machine SourcePt) (y s : StrandId) : Option SourcePt :=
+/-- The point whose row strand `s` runs next, where it is one of the statements
+of activation `a`, which member `y` or a function it calls began: the strand owes
+nothing first, and every frame above that of `a` stands in a member of a site
+inside it, so none is of a function `a` calls. The member's own activation,
+whose statements are the member's, is the one meant where none is given. -/
+def Machine.ownRow? (m : Machine SourcePt) (y s : StrandId) (a : ActId := (y, 0)) : Option SourcePt :=
   (m.strand? s).bind fun st =>
     match st.mode, st.pending, st.frames with
     | .run, [], f :: _ =>
       let line := m.memberLine y s
-      if y.isPrefixOf f.origin && line.any (·.act == (y, 0)) &&
-          line.all (fun g => g.act == (y, 0) || g.point.inside.isSome) then some f.point
+      if y.isPrefixOf f.origin && line.any (·.act == a) &&
+          (line.takeWhile (·.act != a)).all (·.point.inside.isSome) then some f.point
       else none
     | _, _, _ => none
+
+/-- What each strand executes, after a step of strand `s` that was of `next`: a
+strand the step started executes the same. -/
+def stillExecuting {X : Type} (now : StrandId → Option X) (next : Option X) (m : Machine SourcePt) (s : StrandId) :
+    StrandId → Option X := fun x =>
+  if x = s ∨ (m.strand? x).isNone then next else now x
 
 /-- Whether strand `s` runs a row of member `y`'s own statements next, or joins
 the members of a site: any other step follows a row, as a release or the step of
@@ -133,20 +143,27 @@ def ExecutingStatements.next (now : ExecutingStatements) (y : StrandId) (m : Mac
   (m.ownRow? y s).or (now s)
 
 /-- After that step, a strand the step started executes the same statement. -/
-def ExecutingStatements.after (now : ExecutingStatements) (y : StrandId) (m : Machine SourcePt) (s : StrandId) : ExecutingStatements := fun x =>
-  if x = s ∨ (m.strand? x).isNone then now.next y m s else now x
+def ExecutingStatements.after (now : ExecutingStatements) (y : StrandId) (m : Machine SourcePt) (s : StrandId) : ExecutingStatements :=
+  stillExecuting now (now.next y m s) m s
+
+/-- An execution by the strands `who`, or by the host, with what each strand
+executes: what `row` says of the row a strand runs, until it runs another. -/
+inductive FollowedRuns {X : Type} (c : Started SiteCode) (env : Env) (row : Machine SourcePt → StrandId → Option X)
+    (who : StrandId → Prop) (m : Machine SourcePt) (now : StrandId → Option X) :
+    Machine SourcePt → (StrandId → Option X) → Prop
+  | refl : FollowedRuns c env row who m now m now
+  | step {n n' : Machine SourcePt} {at_ : StrandId → Option X} (s : StrandId) :
+      FollowedRuns c env row who m now n at_ → who s → stepBy c env n s = some n' →
+      FollowedRuns c env row who m now n' (stillExecuting at_ ((row n s).or (at_ s)) n s)
+  | host {n n' : Machine SourcePt} {at_ : StrandId → Option X} (src : StepSource) :
+      FollowedRuns c env row who m now n at_ → (∀ s, src ≠ .strand s) → stepAt c env n src = some n' →
+      FollowedRuns c env row who m now n' at_
 
 /-- An execution by the strands `who`, or by the host, with the statement of
 member `y` that each strand executes. -/
-inductive ExecutingRuns (c : Started SiteCode) (env : Env) (y : StrandId) (who : StrandId → Prop) (m : Machine SourcePt)
-    (now : ExecutingStatements) : Machine SourcePt → ExecutingStatements → Prop
-  | refl : ExecutingRuns c env y who m now m now
-  | step {n n' : Machine SourcePt} {at_ : ExecutingStatements} (s : StrandId) :
-      ExecutingRuns c env y who m now n at_ → who s → stepBy c env n s = some n' →
-      ExecutingRuns c env y who m now n' (at_.after y n s)
-  | host {n n' : Machine SourcePt} {at_ : ExecutingStatements} (src : StepSource) :
-      ExecutingRuns c env y who m now n at_ → (∀ s, src ≠ .strand s) → stepAt c env n src = some n' →
-      ExecutingRuns c env y who m now n' at_
+abbrev ExecutingRuns (c : Started SiteCode) (env : Env) (y : StrandId) (who : StrandId → Prop) (m : Machine SourcePt)
+    (now : ExecutingStatements) : Machine SourcePt → ExecutingStatements → Prop :=
+  FollowedRuns c env (fun n s => n.ownRow? y s) who m now
 
 /-! ## The cover of a step -/
 
@@ -163,8 +180,8 @@ def Machine.asCell {P : Type} (m : Machine P) (a : Access) : Access := { a with 
 /-- Each access that the step of strand `s` from `m` to `m'` makes for member
 `y`, which executes the statement at `pt`, is of storage of `y`'s own, or of
 storage no member of the site owns, and then one told of the statement covers it
-(`FootAccess.Covers`). One told of a cell covers it only in a step
-that can touch a cell. -/
+(`FootAccess.Covers`). One told of a cell covers it only in a step that can
+touch a cell, or where it is a write that a called function makes. -/
 def StatementCovers (c : SiteCode) (den : Denotes SitePlace) (m m' : Machine SourcePt) (y s : StrandId)
     (k : MemberKey) (pt : Option SourcePt) : Prop :=
   ∀ (i : Nat) (e : Event) (a : Access), m.trace.size ≤ i → m'.trace[i]? = some e → e.kind = .access a →
@@ -173,7 +190,7 @@ def StatementCovers (c : SiteCode) (den : Denotes SitePlace) (m m' : Machine Sou
       (∀ (y' : StrandId) (k' : MemberKey), (y', k') ∈ m.members → k'.origin = k.origin → k'.site = k.site →
         ¬ OwnRoot y' (m.standsFor a.place).root) ∧
       ∃ x q, c.ctxOf? m y = some x ∧ pt = some q ∧ ∃ u ∈ c.tells x q,
-        (u.use.cell? = none ∨ m.atStatement y s = true ∧ c.touches x.f q = true) ∧
+        (u.use.cell? = none ∨ u.use.byCall = true ∨ m.atStatement y s = true ∧ c.touches x.f q = true) ∧
         u.Covers (den k.origin k.site) k.index (m.asCell a)
 
 /-- The row of an operand, which goes to the value it evaluates to, as a member
@@ -186,26 +203,33 @@ def MemberAt.operand (w : MemberAt) (own : ActId) : Row Held → Row Held
   | .outside why => .outside why
   | .finish c => .finish c
 
-/-- The row that evaluates one atom of a statement alone, in the member `w`, as
-the statement's row evaluates it among its operands. -/
-def SiteCode.operandRow (c : SiteCode) (w : MemberAt) (act : ActId) (pi : PosInfo) (atom : Tree) : Row Held :=
-  w.operand act (withAtom c.marking.base.params c.base.source act pi.scope pi.fuel atom fun h => .finish (.goto h))
+/-- The row that evaluates one atom of the statement at `q` alone, as the
+statement's row evaluates it among its operands: a member's in its own names. -/
+def SiteCode.operandRow (c : SiteCode) (q : SourcePt) (act : ActId) (pi : PosInfo) (atom : Tree) : Row Held :=
+  let row := withAtom c.marking.base.params c.base.source act pi.scope pi.fuel atom fun h => .finish (.goto h)
+  match q.caller with
+  | some (.member w) => w.operand act row
+  | _ => row
+
+/-- Whether the accesses `accs` are each of storage of `y`'s own, where a copy
+counts as its cell, or covered by an access told of the statement at a position
+and of no cell. -/
+def OperandTold (x : MemberCtx) (R : PlaceReading SitePlace) (i : Nat) (m : Machine SourcePt) (own : Root → Prop)
+    (p : SPos) (accs : List Access) : Prop :=
+  ∀ a ∈ accs, own (m.standsFor a.place).root ∨
+    ∃ u ∈ x.statementAccesses p, u.use.cell? = none ∧ u.Covers R i (m.asCell a)
 
 /-- Where strand `s` runs the row of a statement that accumulates a cell by an
-operation next, each access that evaluates the operand beside the old value is of
-storage of `y`'s own, where a copy counts as its cell, or is covered by an access told
-of the statement and of no cell. -/
+operation next, or keeps a result over its value, each access that evaluates the
+operand beside the cell's value is of storage of `y`'s own or told of no cell. -/
 def OperandCovers (c : SiteCode) (den : Denotes SitePlace) (m : Machine SourcePt) (y s : StrandId)
     (k : MemberKey) : Prop :=
-  ∀ (q : SourcePt) (x : MemberCtx) (t : Tree) (z : MemberCtx.Accumulation) (r : String) (how : CellBy) (atom : Tree)
-      (st : Strand SourcePt) (f : Frame SourcePt) (fs : List (Frame SourcePt)) (w : MemberAt) (pi : PosInfo)
-      (s' : Store) (evs : List RowEvent) (ctl : Control Held),
-    m.ownRow? y s = some q → c.ctxOf? m y = some x → x.stmt? q.pos = some t → x.accumulates q.pos t = some z →
-    x.cellWriteAt q.pos t = some (r, how, some atom) → m.strand? s = some st → st.frames = f :: fs →
-    q.caller = some (.member w) → posInfo x.f q.pos = some pi →
-    execRow st.reach (c.operandRow w f.act pi atom) m.store [] = .ok s' evs ctl →
-    ∀ a ∈ RowEvent.accesses evs, OwnRoot y (m.standsFor a.place).root ∨
-      ∃ u ∈ x.statementAccesses q.pos, u.use.cell? = none ∧ u.Covers (den k.origin k.site) k.index (m.asCell a)
+  ∀ (q : SourcePt) (x : MemberCtx) (t atom : Tree) (st : Strand SourcePt) (f : Frame SourcePt)
+      (fs : List (Frame SourcePt)) (pi : PosInfo) (s' : Store) (evs : List RowEvent) (ctl : Control Held),
+    m.ownRow? y s = some q → c.ctxOf? m y = some x → x.stmt? q.pos = some t → atom ∈ x.operandsAt q.pos t →
+    m.strand? s = some st → st.frames = f :: fs → posInfo x.f q.pos = some pi →
+    execRow st.reach (c.operandRow q f.act pi atom) m.store [] = .ok s' evs ctl →
+    OperandTold x (den k.origin k.site) k.index m (OwnRoot y) q.pos (RowEvent.accesses evs)
 
 /-- Each access of a member's step, and each that evaluates an operand of an
 accumulating statement, is one the reading tells of the statement
@@ -247,11 +271,21 @@ def accessCoveredTest (c : SiteCode) (stands : SitePlace → Option Place) (m : 
     (m.members.all fun (y', k') => !(k'.origin == k.origin && k'.site == k.site) || !ownRootB y' p.root) &&
       match c.ctxOf? m y, pt with
       | some x, some q => (c.tells x q).any fun u =>
-          (u.use.cell?.isNone || m.atStatement y s && c.touches x.f q) && !u.own && (!a.writes || u.use.writes) &&
+          (u.use.cell?.isNone || u.use.byCall || m.atStatement y s && c.touches x.f q) && !u.own &&
+            (!a.writes || u.use.writes) &&
             match u.place with
             | none => true
             | some r => (stands r).any (·.covers p)
       | _, _ => false
+
+/-- Whether the accesses are as `OperandTold` asks. -/
+def operandToldTest (x : MemberCtx) (stands : SitePlace → Option Place) (m : Machine SourcePt) (own : Root → Bool)
+    (p : SPos) (accs : List Access) : Bool :=
+  accs.all fun a => own (m.standsFor a.place).root || (x.statementAccesses p).any fun u =>
+    u.use.cell?.isNone && !u.own && (!a.writes || u.use.writes) &&
+      match u.place with
+      | none => true
+      | some r => (stands r).any (·.covers (m.standsFor a.place))
 
 /-- Whether each access that evaluates the operand of an accumulating statement,
 where strand `s` runs one's row next, is as `OperandCovers` asks. -/
@@ -259,20 +293,13 @@ def operandCoversTest (c : SiteCode) (stands : SitePlace → Option Place) (m : 
     Bool :=
   match m.ownRow? y s, c.ctxOf? m y, m.strand? s with
   | some q, some x, some st =>
-    match x.stmt? q.pos, st.frames, q.caller, posInfo x.f q.pos with
-    | some t, f :: _, some (.member w), some pi =>
-      match x.accumulates q.pos t, x.cellWriteAt q.pos t with
-      | some _, some (_, _, some atom) =>
-        match execRow st.reach (c.operandRow w f.act pi atom) m.store [] with
-        | .ok _ evs _ => (RowEvent.accesses evs).all fun a =>
-          let p := m.standsFor a.place
-          ownRootB y p.root || (x.statementAccesses q.pos).any fun u => u.use.cell?.isNone && !u.own &&
-            (!a.writes || u.use.writes) && match u.place with
-            | none => true
-            | some r => (stands r).any (·.covers p)
+    match x.stmt? q.pos, st.frames, posInfo x.f q.pos with
+    | some t, f :: _, some pi =>
+      (x.operandsAt q.pos t).all fun atom =>
+        match execRow st.reach (c.operandRow q f.act pi atom) m.store [] with
+        | .ok _ evs _ => operandToldTest x stands m (ownRootB y) q.pos (RowEvent.accesses evs)
         | .stuck _ => true
-      | _, _ => true
-    | _, _, _, _ => true
+    | _, _, _ => true
   | _, _, _ => true
 
 /-- The accesses the step from `m` to `m'` makes for member `y`. -/
@@ -324,9 +351,10 @@ theorem statementCovers_of_test {c : SiteCode} {stands : SitePlace → Option Pl
           obtain ⟨u, mem, fits⟩ := List.any_eq_true.mp told
           simp only [Bool.and_eq_true, Bool.not_eq_true', Bool.or_eq_true] at fits
           refine ⟨x, q, rfl, rfl, u, mem, ?_, fits.1.1.2, ?_, ?_⟩
-          · rcases fits.1.1.1 with none_ | here
+          · rcases fits.1.1.1 with (none_ | call) | here
             · exact .inl (Option.isNone_iff_eq_none.mp none_)
-            · exact .inr here
+            · exact .inr (.inl call)
+            · exact .inr (.inr here)
           · intro writes
             have writes : a.writes = true := writes
             rcases fits.1.2 with no | yes
@@ -341,13 +369,11 @@ theorem statementCovers_of_test {c : SiteCode} {stands : SitePlace → Option Pl
               obtain ⟨z, stands_, covers⟩ := (Option.any_eq_true _ _).mp place
               exact .inr (.inl ⟨r, z, rfl, stands_, covers⟩)
 
-/-- An operand whose test passes is covered, where the places stand as the test
-reads them. -/
-theorem operandCovers_of_test {c : SiteCode} {stands : SitePlace → Option Place} {m : Machine SourcePt}
-    {y s : StrandId} {k : MemberKey} (h : operandCoversTest c stands m y s = true) :
-    OperandCovers c (testReading stands) m y s k := by
-  intro q x t z r how atom st f fs w pi s' evs ctl own ctx stmt acc wrote strand frames caller info row a mem
-  simp only [operandCoversTest, own, ctx, strand, stmt, frames, caller, info, acc, wrote, row] at h
+theorem operandTold_of_test {x : MemberCtx} {stands : SitePlace → Option Place} {m : Machine SourcePt}
+    {own : Root → Bool} {p : SPos} {accs : List Access} {R : PlaceReading SitePlace} {i : Nat}
+    (reads : ∀ q z, stands q = some z → R i q z) (h : operandToldTest x stands m own p accs = true) :
+    OperandTold x R i m (fun r => own r = true) p accs := by
+  intro a mem
   have one := List.all_eq_true.mp h a mem
   simp only [Bool.or_eq_true] at one
   rcases one with mine | told
@@ -366,6 +392,17 @@ theorem operandCovers_of_test {c : SiteCode} {stands : SitePlace → Option Plac
     | some r =>
       simp only [named] at place
       obtain ⟨z, stands_, covers⟩ := (Option.any_eq_true _ _).mp place
-      exact .inr (.inl ⟨r, z, rfl, stands_, covers⟩)
+      exact .inr (.inl ⟨r, z, rfl, reads r z stands_, covers⟩)
+
+/-- An operand whose test passes is covered, where the places stand as the test
+reads them. -/
+theorem operandCovers_of_test {c : SiteCode} {stands : SitePlace → Option Place} {m : Machine SourcePt}
+    {y s : StrandId} {k : MemberKey} (h : operandCoversTest c stands m y s = true) :
+    OperandCovers c (testReading stands) m y s k := by
+  intro q x t atom st f fs pi s' evs ctl own ctx stmt among strand frames info row
+  simp only [operandCoversTest, own, ctx, strand, stmt, frames, info] at h
+  have one := List.all_eq_true.mp h atom among
+  simp only [row] at one
+  exact operandTold_of_test (fun _ _ h => h) one
 
 end Kernel
