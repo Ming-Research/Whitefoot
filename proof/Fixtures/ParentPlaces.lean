@@ -303,4 +303,43 @@ def judged : Except String (List Part) := do
 
 end ParentPlaces.Page
 
+/-! ## The statement as it is used
+
+`throughPlace` compares only a part, whose capture is not plain. The hypotheses
+speak of the part's reference alone. A changed statement fails here. -/
+
+namespace Kernel.DescribeProof.SavedPlaces
+
+open StateProof StateProof.Extend StateProof.Growing HeldReferences
+
+example {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    {s : StrandId} {f : Frame SourcePt}
+    (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src) (types : TypesStep R src)
+    (trace : ReadsTrace (R.setting src) (R.history src))
+    (point : ∀ inputs, R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs →
+      HoldsInState R src SavedAt (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (step : ∀ st xs act ys, (SPt.of f.point, some st, xs ++ act :: ys) ∈
+      (R.symbolic src).transfers (R.derives src) → NamesAct (st.applyAll xs) act)
+    {T : State (R.setting src)} {a b : ArrivalAt (R.setting src)} {held out : SValuation → Prop}
+    {pre post : List (Act (R.setting src))}
+    (listed : (SPt.of f.point, some T, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
+    (origin : EdgeFrom R src m prior s f T a held)
+    (taken : ActsTaken (R.setting src) T pre a b held out)
+    {w : SValuation} (given : out w) (cover : CoversUnder (R.setting src) (T.applyAll pre) b w) :
+    let S := T.applyAll pre
+    ∃ made, ∀ (ref : String) (t : RefTarget) (g : Held),
+      (heldReferenceValid S b w ref = true ∧ S.holdersOf ref ≠ []) ∨ S.canon ref ∈ madeAfter T made pre →
+      S.placesKnown (S.canon ref) = true →
+      ((S.tyOf (S.canon ref)).bind (R.setting src).referent).isSome = true →
+      (S.targetsOf S.nodes.length (S.canon ref)).filter
+        (RefTarget.selected w (evalAll (R.setting src) w S)) = [t] →
+      contentIn (evalAll (R.setting src) w S) (S.canon ref) = some g →
+      t.capture ≠ .plain →
+      heldWithin (R.setting src) S w t (t.capture.source (S.canon ref)) = true := by
+  obtain ⟨made, _, within_⟩ :=
+    source_within_prefix know accepts types trace point step listed origin taken given cover
+  exact ⟨made, fun _ _ _ available known refer one content _ => within_ available known refer one content⟩
+
+end Kernel.DescribeProof.SavedPlaces
+
 #print axioms Kernel.DescribeProof.SavedPlaces.source_within_prefix
