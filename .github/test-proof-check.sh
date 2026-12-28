@@ -144,16 +144,25 @@ for workflow in ('proof', 'map-sanitizers'):
 fast = Path('.github/workflows/fast.yml').read_text()
 for job, name, script in (('proof-start', 'Tell a small build', 'fast-size.sh'),
                           ('proof-start', 'Divide the build and look for room', 'fast-room.sh'),
+                          ('proof-part', 'Pack what this machine made', 'fast-pack.sh'),
+                          ('proof-part', 'Put the log with the products', 'fast-log.sh'),
                           ('proof', 'Say that a divided build was broad', 'fast-broad.sh')):
     [steps] = junit['results_job_steps'](fast, job)
     [step] = [step for step in steps if step[0].strip() == f'- name: {name}']
     if script == 'fast-room.sh' and '          REQUEST_WORK: ${{ inputs.work }}' not in [line.rstrip() for line in step]:
         raise SystemExit(f"fast: '{name}' does not take the requesting work from the dispatch")
+    if not junit['step_run'](step):
+        raise SystemExit(f"fast: '{name}' has no script to run")
     (Path(sys.argv[1]) / script).write_text(junit['step_run'](step))
 # .github/proof-room.sh reads that a run was given its parts by this step's name.
 [steps] = junit['results_job_steps'](fast, 'proof-start')
 if not any(step[0].strip() == '- name: Give the parts' for step in steps):
     raise SystemExit('fast.yml: proof-room.sh reads the step "Give the parts" of proof-start, which is not there')
+# .github/proof-join.sh reads that a part uploaded its products by this step's name.
+[steps] = junit['results_job_steps'](fast, 'proof-part')
+[step] = [step for step in steps if step[0].strip() == '- name: Upload what this machine made']
+if '          name: proof-part-${{ matrix.part }}' not in step:
+    raise SystemExit('fast.yml: the step "Upload what this machine made" does not upload the products')
 PY
 fixture=tests/programs/bound_context_block_end.wf
 mkdir "$work/proof-scope"
@@ -1792,6 +1801,14 @@ if tar --version 2>/dev/null | grep -q 'GNU tar'; then
 echo "$1" >> "$FAKE_JOIN/sleeps"
 STANDIN
     chmod +x "$work/bin/sleep"
+    mv "$work/bin/lake" "$work/bin/lake-stages"
+    cat > "$work/bin/lake" <<'STANDIN'
+#!/bin/sh
+echo "$*" >> "$FAKE_JOIN/asked"
+cat "$FAKE_JOIN/answer"
+exit "${FAKE_ANSWER:-3}"
+STANDIN
+    chmod +x "$work/bin/lake"
     mv "$work/bin/gh" "$work/bin/gh-caches"
     cat > "$work/bin/gh" <<'STANDIN'
 #!/usr/bin/env bash
@@ -1843,13 +1860,15 @@ STANDIN
     # record leaves out, FINISHED how many modules of the plan the parts
     # finished, and MISSING the parts waited for and not found.
     expect_join() {
-        jq -Rn '[{jobs: [inputs | capture("^(?<name>.*\\)) (?<conclusion>.*)$") | . + {started_at: "2027-01-15T08:00:00Z"}]}]' \
+        jq -Rn '[{jobs: [inputs | capture("^(?<name>.*\\)) (?<conclusion>[a-z]*)(?<uploaded> uploaded)?$")
+            | {name, conclusion, started_at: "2027-01-15T08:00:00Z",
+               steps: [select(.uploaded) | {name: "Upload what this machine made", conclusion: "success"}]}]}]' \
             < "$FAKE_JOIN/parts" > "$FAKE_JOIN/jobs"
-        rm -f "$work/join-env"; : > "$FAKE_JOIN/sleeps"
+        rm -f "$work/join-env" "$FAKE_JOIN/asked"; : > "$FAKE_JOIN/sleeps"
         rm -rf "$FAKE_JOIN/last"; mkdir "$FAKE_JOIN/last"
         cp "$sources" "$FAKE_JOIN/last/proof-start.pl"
         RUNNER_TEMP=$FAKE_JOIN/last GITHUB_ENV=$work/join-env GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=1 PARTS='[0,1]' \
-            BEGAN=1800000000 PLANNED=$2 START=${FAKE_START:-chosen} bash "$(dirname "$script")/proof-join.sh" > "$work/join.txt" 2>&1 || fail "$1: $(cat "$work/join.txt")"
+            BEGAN=1800000000 PLANNED=$2 START=${FAKE_START:-chosen} FAILED=${FAKE_FAILED:-} bash "$(dirname "$script")/proof-join.sh" > "$work/join.txt" 2>&1 || fail "$1: $(cat "$work/join.txt")"
         grep -qx 'WHITEFOOT_PROOF_CACHE=restored' "$work/join-env" || fail "$1: the joined build is not said to be restored"
         [ "$(tr '\n' ' ' < "$FAKE_JOIN/sleeps")" = "$4 " ] || fail "$1: waited $(tr '\n' ' ' < "$FAKE_JOIN/sleeps"), not $4: $(cat "$work/join.txt")"
         got=$(find proof -name '*.lean' | sed 's|^proof/||' | LC_ALL=C sort | grep -vxF -f <(cut -d' ' -f2 proof/.lake/whitefoot-sources) | tr '\n' ' ') || true
@@ -1858,6 +1877,10 @@ STANDIN
         [ "$got" = "${6:-}" ] || fail "$1: names '$got' as not found, not '${6:-}': $(cat "$work/join.txt")"
         got=$(cat "$FAKE_JOIN/last/parts-finished")
         [ "$got" = "$5" ] || fail "$1: the parts finished $got modules, not $5: $(cat "$work/join.txt")"
+        # Lake is asked for nothing but what is out of date, and only after a
+        # part that did not pass.
+        got=$(cat "$FAKE_JOIN/asked" 2>/dev/null) || true
+        [ "$got" = "${FAKE_FAILED:+--no-build build}" ] || fail "$1: ran lake with '$got'"
     }
     new_join() {
         export FAKE_JOIN=$work/join-$1
@@ -1958,7 +1981,174 @@ STANDIN
     rm -rf proof/.lake
     listed 0
     expect_join 'a part missing from a build from nothing' cold 'Checks.lean Far.lean Solo.lean Whitefoot.lean ' '0 5 10 20 40' 4 '1 '
+
+    # Where a part did not pass, nothing is built: Lake says what is out of date.
+    # logged_part NUMBER CONCLUSION FAILED STEM...: a part as fast.yml packs and
+    # uploads it, whose log reports the module FAILED, or none where it is `-`.
+    logged_part() {
+        local number=$1 conclusion=$2 broken=$3 runner=$FAKE_JOIN/runner-$1
+        shift 3
+        mkdir -p "$runner/proof" "$runner/temp/proof-logs"
+        touch -d '@1800000000' "$runner/temp/mark"
+        make_products "$runner" 1800000010.5 "$@"
+        {
+            [ "$broken" = - ] || printf '✖ [3/9] Building %s (1.9s)\nerror: %s.lean:2:0: unsolved goals\n' "$broken" "${broken//.//}"
+            echo '== END proof-build-part: 9.00 s, exit 1 =='
+        } > "$runner/temp/proof-logs/proof-build-part.log"
+        ( cd "$runner" && export RUNNER_TEMP=$runner/temp && bash -e "$work/fast-pack.sh" > /dev/null && bash -e "$work/fast-log.sh" ) \
+            || fail "part $number was not packed"
+        ( cd "$runner/temp/products" && python3 -I -m zipfile -c "$FAKE_JOIN/$((number + 70)).zip" part.tar.zst logs )
+        printf 'Lean part (%s) %s uploaded\n' "$number" "$conclusion" >> "$FAKE_JOIN/parts"
+    }
+    # answered NAME...: Lake says that these are out of date.
+    answered() {
+        printf 'ℹ [1/9] Replayed Base\n' > "$FAKE_JOIN/answer"
+        [ "$#" -eq 0 ] || printf '✖ [3/9] Building %s\nerror: target is out-of-date and needs to be rebuilt\n' "$@" >> "$FAKE_JOIN/answer"
+    }
+    # expect_failed CASE PLANNED LEFT WAITS FINISHED MISSING LINE...: the lines
+    # are those of the list of the modules that are not built.
+    expect_failed() {
+        FAKE_FAILED=true expect_join "${@:1:6}"
+        local name=$1
+        shift 6
+        [ "$(cat "$FAKE_JOIN/last/parts-left")" = "$(printf '%s\n' "$@")" ] || fail "$name: lists $(cat "$FAKE_JOIN/last/parts-left")"
+    }
+    # expect_kept CASE KEY: the key the directory is saved under, for the tree.
+    expect_kept() {
+        rm -f "$work/kept-output"
+        GITHUB_OUTPUT=$work/kept-output perl "$sources" keep "$FAKE_JOIN/last/proof-logs" Linux-cfg fast none '' > "$work/kept.txt" \
+            || fail "$1: naming the build failed: $(cat "$work/kept.txt")"
+        got=$(sed -n '/^key<<END_OF_KEYS$/{n;p;}' "$work/kept-output" | sed "s/$(git rev-parse HEAD:proof)/TREE/")
+        [ "$got" = "$2" ] || fail "$1: kept as '$got', not '$2': $(cat "$work/kept.txt" "$work/kept-output")"
+    }
+    hash_of() { perl -MDigest::SHA=sha1_hex -e 'print substr sha1_hex($ARGV[0]), 0, 8' "$1"; }
+
+    # Checks imports nothing that failed, and Lake prints nothing of it: it waits
+    # for the whole library. Alone is outside the library and imports none of it.
+    new_join report
+    restored_far
+    echo 'def xAlone := 1' > proof/Alone.lean
+    echo '1000 Alone.lean' >> proof/whitefoot-times
+    make_products . 1700000000 Alone
+    echo "$(perl -MDigest::SHA=sha1_hex -0777 -ne 'print sha1_hex($_)' proof/Alone.lean) Alone.lean" >> proof/.lake/whitefoot-sources
+    logged_part 0 failure Sub.Right Mid
+    logged_part 1 success - Mid Sub/Left
+    listed 0 1
+    answered Sub.Right
+    broken=('library Checks.lean Sub/Right.lean' 'failed Sub/Right.lean' 'blocked Whitefoot.lean Sub/Right.lean')
+    expect_failed 'a module that failed' classify 'Checks.lean Sub/Right.lean Whitefoot.lean ' 0 2 '' 'from lake' "${broken[@]}"
+    grep -q '^✖ .*Sub.Right' "$FAKE_JOIN/last/parts/0/logs/proof-build-part.log" || fail "a part's log did not come with its products"
+    rm proof/Alone.lean
+    # What was finished is kept, and a check that starts from it makes the rest.
+    # The three modules left took 1.25 s each in the restored build.
+    roots=$(printf '%s\n' "$(hash_of Checks.lean)" "$(hash_of Sub/Right.lean)" | LC_ALL=C sort | paste -sd. -)
+    expect_kept 'a module that failed' "fast-proof-v3-Linux-cfg-TREE-partial-4-$roots"
+    divided_times
+    perl "$sources" classify "$work/after.plan" > "$work/after.txt" || fail 'the joined directory has no valid record'
+    [ "$(cut -d' ' -f2 "$work/after.plan" | LC_ALL=C sort | tr '\n' ' ')" = 'Checks.lean Sub/Right.lean Whitefoot.lean ' ] \
+        || fail "the next check makes $(cat "$work/after.plan"): $(cat "$work/after.txt")"
+    # Lake gave no answer, so the files' times decide, and the list says so.
+    for status in 127 1 124 3; do
+        rm -rf proof/.lake
+        restored_far
+        answered
+        case $status in
+        124) why='lake was stopped at its time limit' ;;
+        3) why='lake said that something is out of date and named nothing' ;;
+        *) why="lake ended with $status" ;;
+        esac
+        FAKE_ANSWER=$status expect_failed "no answer, status $status" classify 'Checks.lean Sub/Right.lean Whitefoot.lean ' 0 2 '' \
+            "from times: $why" "${broken[@]}"
+        grep -q '^::warning::Lake did not say' "$work/join.txt" || fail "no answer, status $status: it was not said"
+    done
+
+    # Lake knows a module that is up to date with no new files, whatever build
+    # the parts started from; the files' times do not.
+    new_join current
+    logged_part 0 failure Sub.Right Mid
+    logged_part 1 success - Mid
+    listed 0 1
+    answered Sub.Right
+    for start in chosen other; do
+        rm -rf proof/.lake
+        restored_far
+        FAKE_START=$start expect_failed "an up-to-date module, $start start" classify 'Checks.lean Sub/Right.lean Whitefoot.lean ' 0 2 '' \
+            'from lake' "${broken[@]}"
+    done
+    rm -rf proof/.lake
+    restored_far
+    FAKE_ANSWER=127 expect_failed 'an up-to-date module by its times' classify 'Checks.lean Sub/Left.lean Sub/Right.lean Whitefoot.lean ' 0 1 '' \
+        'from times: lake ended with 127' "${broken[0]}" 'unreached Sub/Left.lean' "${broken[@]:1}"
+
+    # A new trace does not make a module current that Lake calls out of date.
+    new_join stale
+    restored_far
+    logged_part 0 failure - Mid Sub/Right
+    logged_part 1 success - Mid Sub/Left Whitefoot
+    listed 0 1
+    answered Sub.Right
+    expect_failed 'a stale module with a new trace' classify 'Checks.lean Sub/Right.lean Whitefoot.lean ' 0 2 '' \
+        'from lake' 'library Checks.lean Sub.Right' 'unreached Sub/Right.lean' 'unreached Whitefoot.lean'
+    # An object holds back what imports its module, and the shared file, which has
+    # the name of a root, only what waits for the library.
+    rm -rf proof/.lake
+    restored_far
+    answered Sub.Left:c.o
+    expect_failed 'an object' classify 'Checks.lean Whitefoot.lean ' 0 3 '' \
+        'from lake' 'library Checks.lean Sub.Left:c.o' 'unreached Whitefoot.lean'
+    rm -rf proof/.lake
+    restored_far
+    answered Whitefoot:shared
+    expect_failed 'the shared file' classify 'Checks.lean ' 0 4 '' 'from lake' 'library Checks.lean Whitefoot:shared'
+    # Everything is current: a part failed for another reason than its modules.
+    rm -rf proof/.lake
+    restored_far
+    answered
+    FAKE_ANSWER=0 expect_failed 'nothing out of date' classify '' 0 5 '' 'from lake'
+
+    # A part that ended with no products is not waited for, one that uploaded
+    # them is, and one that never appears is named.
+    new_join absent
+    logged_part 1 failure Sub.Right Mid Sub/Left
+    answered Sub.Right
+    for ended in cancelled failure; do
+        rm -rf proof/.lake
+        restored_far
+        printf '%s\n' "Lean part (0) $ended" 'Lean part (1) failure uploaded' > "$FAKE_JOIN/parts"
+        listed 1
+        expect_failed "a part with no products, $ended" classify 'Checks.lean Sub/Right.lean Whitefoot.lean ' 0 2 '' 'from lake' "${broken[@]}"
+        [ "$(cat "$FAKE_JOIN/last/parts.txt")" = "0 $ended - no
+1 failure 71 yes" ] || fail "a part with no products, $ended: listed as $(cat "$FAKE_JOIN/last/parts.txt")"
+    done
+    rm -rf proof/.lake
+    restored_far
+    FAKE_LAG=1 expect_failed 'a failed part whose products lag' classify 'Checks.lean Sub/Right.lean Whitefoot.lean ' '0 5' 2 '' \
+        'from lake' "${broken[@]}"
+    rm -rf proof/.lake
+    restored_far
+    printf '%s\n' 'Lean part (0) failure uploaded' 'Lean part (1) failure uploaded' > "$FAKE_JOIN/parts"
+    expect_failed 'products that never appear' classify 'Checks.lean Sub/Right.lean Whitefoot.lean ' '0 5 10 20 40' 2 '0 ' 'from lake' "${broken[@]}"
+    grep -q '^::warning::.* are not checked:  *0$' "$work/join.txt" || fail 'products that never appear: the modules are said to be built'
+    # Nothing is known of any part, and Lake finds the restored build as it was.
+    rm -rf proof/.lake
+    restored_far
+    answered Mid
+    FAKE_UNLISTED=1 expect_failed 'a failed run that cannot be listed' classify \
+        'Checks.lean Mid.lean Sub/Left.lean Sub/Right.lean Whitefoot.lean ' '0 5 10 20 40' 0 '0 1 ' 'from lake' 'library Checks.lean Mid' \
+        'unreached Mid.lean' 'unreached Sub/Left.lean' 'unreached Sub/Right.lean' 'unreached Whitefoot.lean'
+    [ "$(cat "$FAKE_JOIN/last/parts.txt")" = '0 unknown - no
+1 unknown - no' ] || fail "a failed run that cannot be listed: $(cat "$FAKE_JOIN/last/parts.txt")"
+    expect_kept 'no module finished' ''
+
+    new_join fresh
+    logged_part 0 failure Sub.Right Base Mid Sub/Left
+    logged_part 1 cancelled -
+    listed 0 1
+    answered Far Solo Sub.Right
+    expect_failed 'a failed build from nothing' cold 'Checks.lean Far.lean Solo.lean Sub/Right.lean Whitefoot.lean ' 0 3 '' \
+        'from lake' "${broken[0]}" 'unreached Far.lean' 'unreached Solo.lean' "${broken[@]:1}"
     rm "$work/bin/sleep"
+    mv "$work/bin/lake-stages" "$work/bin/lake"
     mv "$work/bin/gh-caches" "$work/bin/gh"
 else
     # The jobs that join parts run on Linux only.

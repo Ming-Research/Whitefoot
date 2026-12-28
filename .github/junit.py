@@ -111,6 +111,20 @@ JUnit; this script reads what libtest and cargo print and writes it.
     of DIR's file it falls in and Lean's message, and prints `rejected=true`.
     Otherwise it writes a file with no testsuite and prints nothing.
 
+  junit.py lean-parts --proof DIR --parts FILE --dir DIR --left FILE --out FILE --text FILE
+
+    What the machines of a divided Lean build found, where one of them did not
+    pass and nothing more is built (fast.yml). --parts, --dir and --left are
+    `parts.txt`, `parts` and `parts-left` of .github/proof-join.sh, with the log
+    of each part under `N/logs/`. The text has each diagnostic of Lake's once,
+    with its place, its whole message and the parts that reported it; a failed
+    module with none, with what Lake printed of it; how each part ended that did
+    not pass or left no products or log; each module that is not built, with the
+    reason; and the stages that did not run. The XML has the same in a testsuite
+    for each diagnostic, of `type="recurs"` where a log that holds it shows that
+    Lean rejected the code, and one for the rest, which names the first modules
+    of each reason.
+
   junit.py --self-test
 
     The script's own tests.
@@ -204,6 +218,8 @@ def recurs(lines):
     return (rust_location and rust_gave_up) or c_error or lean_error or (lean_warning and lean_failed)
 
 
+# What run-check.pl prints while a stage runs.
+LEAN_HEARTBEAT = "== RUNNING "
 # A diagnostic of Lake's at a place in a source, and the lines that end its
 # message.
 LEAN_LOCATED = re.compile(r"^(?:error|warning): ([^:\s]+\.lean):(\d+):(\d+):? ?(.*)$")
@@ -248,27 +264,189 @@ def lean_part_suites(job, lines, proof):
     where the lines show code Lean rejects; none otherwise."""
     if not recurs(lines):
         return []
+    suites, named = [], {}
+    for _, path, row, column, message in lean_diagnostics(lines):
+        place, inside, again = lean_place(proof, path, row, column, named)
+        said = "\n".join(message[:LEAN_MESSAGE_LINES]).strip()
+        suites.append(suite(f"{job}: {place}{again}", error=f"{place}{inside}: {said}", error_type="recurs"))
+    return suites
+
+
+def lean_diagnostics(lines):
+    """Each diagnostic of Lake's at a place in a source: its kind, path, row,
+    column and the lines of its message."""
     found, message = [], None
     for line in lines:
         located = LEAN_LOCATED.match(line)
         if located:
             path, row, column, said = located.groups()
             message = [said]
-            found.append((path, int(row), int(column), message))
+            found.append((line.split(":", 1)[0], path, int(row), int(column), message))
+        elif line.startswith(LEAN_HEARTBEAT):
+            # run-check.pl may print it between two lines of a message.
+            continue
         elif LEAN_NEXT.match(line):
             message = None
-        elif message is not None and len(message) < LEAN_MESSAGE_LINES:
+        elif message is not None:
             message.append(line)
-    suites, named = [], {}
-    for path, row, column, message in found:
-        place = f"{path}:{row}:{column}"
-        named[place] = named.get(place, 0) + 1
-        again = f" #{named[place]}" if named[place] > 1 else ""
-        declaration = lean_declaration(os.path.join(proof, path), row)
-        inside = f" ({declaration})" if declaration else ""
-        said = "\n".join(message).strip()
-        suites.append(suite(f"{job}: {place}{again}", error=f"{place}{inside}: {said}", error_type="recurs"))
-    return suites
+    return found
+
+
+def lean_place(proof, path, row, column, named):
+    """The place, the declaration it falls in, in parentheses, and which one of
+    those at the place this is, counted in `named`."""
+    place = f"{path}:{row}:{column}"
+    named[place] = named.get(place, 0) + 1
+    declaration = lean_declaration(os.path.join(proof, path), row)
+    return place, f" ({declaration})" if declaration else "", f" #{named[place]}" if named[place] > 1 else ""
+
+
+LEAN_FAILED_MODULE = re.compile(r"^✖ \[\d+/\d+\] \S+ (\S+)")
+LEAN_ENDED = re.compile(r"^== END \S+: ([\d.]+) s, exit (\d+) ==")
+# What Lake says of every failure, which gives no reason.
+LEAN_NO_REASON = ("error: Lean exited with code 1", "error: build failed")
+# The stages of .github/proof-check.sh, which run over the whole model.
+LEAN_STAGES = ("proof-coverage", "proof-build", "proof-theorems", "proof-runs", "proof-syntax")
+# The most modules of one reason that the results name; the text names all.
+LEAN_NAMED = 20
+
+
+def lean_unplaced(lines):
+    """What Lake printed of each module that failed with no diagnostic at a place
+    in a source, by module; errors of no module are under None."""
+    said, placed, module = {}, set(), None
+    going_on = False
+    for line in lines:
+        failed = LEAN_FAILED_MODULE.match(line)
+        if failed:
+            module = failed.group(1)
+            said.setdefault(module, [])
+            going_on = False
+        elif line.startswith(LEAN_HEARTBEAT):
+            continue
+        elif line.startswith("error: "):
+            going_on = line not in LEAN_NO_REASON
+            if LEAN_LOCATED.match(line):
+                placed.add(module)
+                going_on = False
+            elif going_on:
+                said.setdefault(module, []).append(line)
+        elif LEAN_NEXT.match(line):
+            going_on = False
+            if not line.startswith(("warning: ", "info: ", "trace: ")):
+                module = None
+        elif going_on and line.strip():
+            said[module].append(line)
+    return {name: rest for name, rest in said.items() if name is None or name not in placed}
+
+
+def lean_parts_report(proof, parts, directory, left):
+    """The text and the testsuites of `lean-parts`."""
+    found, unplaced, ends = {}, {}, []
+    numbers = []
+    try:
+        with open(parts, encoding="utf-8") as handle:
+            listed_parts = [line.split() for line in handle if line.strip()]
+    except OSError:
+        listed_parts = []
+        ends.append("The parts of the build could not be listed.")
+    known = {line[0] for line in listed_parts}
+    if os.path.isdir(directory):
+        listed_parts += [[number, "unknown"] for number in sorted(os.listdir(directory)) if number not in known]
+    for number, conclusion, *_ in sorted(listed_parts, key=lambda line: (len(line[0]), line[0])):
+        numbers.append(number)
+        products = os.path.join(directory, number)
+        logs = os.path.join(products, "logs")
+        paths = sorted(os.path.join(logs, name) for name in (os.listdir(logs) if os.path.isdir(logs) else [])
+                       if name.startswith("proof-build") and name.endswith(".log"))
+        lines = list(lines_of(paths, False))
+        rejected = recurs(lines)
+        for kind, path, row, column, message in lean_diagnostics(lines):
+            entry = found.setdefault((path, row, column, kind, "\n".join(message).strip()), [[], False])
+            if number not in entry[0]:
+                entry[0].append(number)
+            entry[1] = entry[1] or rejected
+        for module, said in lean_unplaced(lines).items():
+            entry = unplaced.setdefault((module or "", "\n".join(said)), [])
+            entry.append(number)
+        how = "passed" if conclusion == "success" else f"ended in {conclusion}"
+        details = []
+        if not os.path.isdir(products):
+            details.append("its products and log are not here, so nothing is known of its modules from it")
+        elif not paths:
+            details.append("its log is not here: it ended before its build, or the log was not kept")
+        else:
+            ended = [match for match in map(LEAN_ENDED.match, lines) if match]
+            if not ended:
+                details.append("its log has no end of the build")
+            elif ended[-1].group(2) == "124":
+                details.append(f"its build was stopped at its time limit after {ended[-1].group(1)} s")
+            elif ended[-1].group(2) != "0":
+                details.append(f"its build ended with {ended[-1].group(2)} after {ended[-1].group(1)} s")
+            memory = [line for line in lines_of([os.path.join(logs, "memory")], False) if line]
+            details += memory
+        if conclusion != "success" or not paths:
+            ends.append(f"Lean part {number} {how}" + "".join(f"; {detail}" for detail in details) + ".")
+
+    def by(reporters):
+        return "Reported by Lean part " + ", ".join(reporters) + "."
+
+    text, suites, named = [], [], {}
+    count = len(found)
+    text.append(f"Lean's diagnostics, each once: {count}" if count else "No part's log has a diagnostic of Lean's.")
+    for (path, row, column, kind, said), (reporters, rejected) in sorted(found.items()):
+        place, inside, again = lean_place(proof, path, row, column, named)
+        head = f"{place}{inside}: {'warning: ' if kind == 'warning' else ''}"
+        text += ["", f"{head}{said}", by(reporters)]
+        kept = said if len(said) <= KEPT else said[:KEPT] + "\n[cut here; the step's log has the rest]"
+        suites.append(suite(f"Lean: {place}{again}", error=f"{head}{kept}\n{by(reporters)}",
+                            error_type="recurs" if rejected else None))
+    for (module, said), reporters in sorted(unplaced.items()):
+        if not module and not said:
+            continue
+        head = f"{module}: " if module else ""
+        said = said or "the module failed and Lake printed no reason"
+        text += ["", f"{head}{said}", by(reporters)]
+        suites.append(suite(f"Lean: {module or 'an error of no module'}"
+                            + (f" (part {reporters[0]})" if not module else ""),
+                            error=f"{head}{said[:KEPT]}\n{by(reporters)}"))
+
+    # The modules not built, by the reason and what held them back.
+    whole, short = [], []
+    try:
+        with open(left, encoding="utf-8") as handle:
+            source, *rest = handle.read().split("\n")
+    except OSError:
+        source, rest = None, []
+    if source is None:
+        whole.append("The list of the modules that are not built is missing, so nothing says that the rest passed.")
+        short = whole[:]
+    else:
+        groups = {}
+        for line in rest:
+            if line:
+                reason, module, *held = line.split(" ")
+                groups.setdefault((("failed", "blocked", "library", "unreached").index(reason), *held), []).append(module)
+        total = sum(map(len, groups.values()))
+        heading = f"Modules not built: {total}"
+        if source != "from lake":
+            heading += (". Lake did not say which are out of date" + source.removeprefix("from times")
+                        + "; this list goes by the files' times and may name modules that are current")
+        whole.append(heading)
+        short.append(heading)
+        for (reason, *held), modules in sorted(groups.items()):
+            title = ("failed", "blocked, importing {}", "outside the shared library and waiting for it, which {} holds up",
+                     "not reached")[reason].format(*held)
+            title += f" ({len(modules)}): "
+            more = f" and {len(modules) - LEAN_NAMED} more, which the step's log names" if len(modules) > LEAN_NAMED else ""
+            whole.append(title + " ".join(modules))
+            short.append(title + " ".join(modules[:LEAN_NAMED]) + more)
+    stages = "Not run, because a part did not pass: " + ", ".join(LEAN_STAGES) + "."
+    text += ["", *ends, "", *whole, "", stages]
+    failed = [end for end in ends if " passed" not in end] or ends
+    first = failed[0] if failed else "A part of the build did not pass."
+    suites.append(suite("Lean parts", error="\n".join([first, *[end for end in ends if end != first], *short, stages])))
+    return "\n".join(text) + "\n", suites
 
 
 STOPPED = "stopped: the fast check's time ran out"
@@ -707,6 +885,9 @@ def main(argv):
     part.add_argument("--proof", required=True)
     part.add_argument("--out", required=True)
     part.add_argument("--log", action="extend", nargs="+", default=[], required=True)
+    parts = commands.add_parser("lean-parts")
+    for option in ("--proof", "--parts", "--dir", "--left", "--out", "--text"):
+        parts.add_argument(option, required=True)
     job = commands.add_parser("job")
     job.add_argument("--job", required=True)
     job.add_argument("--out", required=True)
@@ -751,6 +932,12 @@ def main(argv):
         write(args.out, lean_part_suites(args.job, lines, args.proof))
         if recurs(lines):
             print("rejected=true")
+        return 0
+    if args.command == "lean-parts":
+        text, suites = lean_parts_report(args.proof, args.parts, args.dir, args.left)
+        with open(args.text, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        write(args.out, suites)
         return 0
     named = [name for name in lines_of([args.named], False) if name] if args.named else []
     refused = [tuple(line.split("\t", 1)) for line in lines_of([args.refused], False)
@@ -1164,8 +1351,10 @@ class Tests(unittest.TestCase):
             output = os.path.join(directory, "junit")
             os.mkdir(output)
             os.mkdir(record + ".pending")
+            # As `Take the check's scripts` leaves it.
             tools = os.path.join(directory, "proof-check")
             os.mkdir(tools)
+            shutil.copy(os.path.abspath(__file__), os.path.join(tools, "junit.py"))
             with open(record, "w", encoding="utf-8") as handle:
                 handle.write("  ENFORCED: proof-build-unestimated took 558.0 s, over its 290 s linux budget\n")
             with open(record + ".stages", "w", encoding="utf-8") as handle:
@@ -1181,7 +1370,8 @@ class Tests(unittest.TestCase):
                                       env={**os.environ, "RUNNER_TEMP": directory, "PROOF_CHECK": tools,
                                            "GITHUB_SHA": "HEAD", "GITHUB_OUTPUT": os.path.join(directory, "outputs"),
                                            "STAGE": "success", "WHITEFOOT_TIME_BUDGET_RECORD": record,
-                                           "CHOSEN": "skipped", "JOIN": "skipped", "PARTS": "skipped", "SAID": "",
+                                           "CHOSEN": "skipped", "JOIN": "skipped", "REPORT": "skipped", "PARTS": "skipped",
+                                           "SAID": "",
                                            **env})
 
             def report(stage, timing, budget, scratch=directory, **env):
@@ -1904,6 +2094,302 @@ class Tests(unittest.TestCase):
                     self.LEAN_LOG + "proof-check: proof-build-part reached its memory limit of 13935 MiB: x\n",
                     self.LEAN_LOG + "error: failed to download x\n"):
             self.assertEqual(self.lean_part(log), ("", []), log)
+
+    # What two hosted checks printed (runs 52231251222 and 52335048937), with
+    # their goals shortened.
+    LEAN_BINDING = (
+        "✖ [3695/3839] Building Whitefoot.DescribeProof.Forms.Binding (1.9s)\n"
+        "error: Whitefoot/DescribeProof/Forms/Binding.lean:32:4: Tactic `split` failed: Could not split an `if` or `match`"
+        " expression in the goal\n"
+        "Hint: Use `set_option trace.split.failure true` to display additional diagnostic information\n"
+        "case h_2\n"
+        "prm : RowParams\n"
+        "⊢ BindingEnd\n"
+        "    (have gone := leavingRootsBy posInfo fn pos phase q✝ ph✝;\n"
+        "    | x, rel => Row.finish (Control.scopeExit ends rel next))\n"
+        "error: Whitefoot/DescribeProof/Forms/Binding.lean:42:16: Application type mismatch: The argument\n"
+        "  u\n"
+        "has type\n"
+        "  Store\n"
+        "error: Whitefoot/DescribeProof/Forms/Binding.lean:83:2: No goals to be solved\n"
+        "error: Whitefoot/DescribeProof/Forms/Binding.lean:108:20: Application type mismatch: The argument\n"
+        "  t\n"
+        "== RUNNING proof-build-part: 361 s, child 2951, group 2951 ==\n"
+        "info: Whitefoot/ReferenceLedgerProof.lean:1454:0: 'Kernel.referencesFollowed' depends on axioms: [propext]\n"
+        "Some required targets logged failures:\n"
+        "- Whitefoot.DescribeProof.Forms.Binding\n"
+        "error: build failed\n"
+        "real 500.16\n")
+    LEAN_ATOMIC = (
+        "✖ [5050/5101] Building Whitefoot.DescribeProof.Forms.WaitingBinder (2.5s)\n"
+        "error: Whitefoot/DescribeProof/Forms/WaitingBinder.lean:32:66: unsolved goals\n"
+        "r : Root\n"
+        "== RUNNING proof-build-part: 30 s, child 2292, group 2292 ==\n"
+        "⊢ ∀ (x : Place), x = x\n"
+        "✖ [5083/5101] Building Whitefoot.DescribeProof.Forms.AtomicOpening (3.0s)\n"
+        "error: Whitefoot/DescribeProof/Forms/AtomicOpening.lean:320:64: Insufficient number of fields\n"
+        "error: Whitefoot/DescribeProof/Forms/AtomicOpening.lean:320:81: Missing eliminator\n"
+        "Hint: Write `using <eliminator-name>` to specify an eliminator\n"
+        "error: Whitefoot/DescribeProof/Forms/AtomicOpening.lean:346:22: Insufficient number of fields\n"
+        "Some required targets logged failures:\n"
+        "- Whitefoot.DescribeProof.Forms.WaitingBinder\n"
+        "- Whitefoot.DescribeProof.Forms.AtomicOpening\n"
+        "error: build failed\n")
+
+    @staticmethod
+    def lean_ended(seconds, code):
+        return f"== END proof-build-part: {seconds} s, exit {code} ==\n"
+
+    def lean_parts(self, parts, left=None, memory=None):
+        """The text and the testsuites of the report over `parts`, which gives
+        each part's conclusion and its log, None for no log and "" for no
+        products at all."""
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory)
+        os.makedirs(os.path.join(directory, "proof", "Whitefoot"))
+        with open(os.path.join(directory, "proof", "Whitefoot", "Value.lean"), "w", encoding="utf-8") as handle:
+            handle.write(self.LEAN_SOURCE)
+        with open(os.path.join(directory, "parts.txt"), "w", encoding="utf-8") as handle:
+            for number, (conclusion, _) in enumerate(parts):
+                handle.write(f"{number} {conclusion} 7{number} yes\n")
+        os.mkdir(os.path.join(directory, "parts"))
+        for number, (_, log) in enumerate(parts):
+            if log == "":
+                continue
+            os.mkdir(os.path.join(directory, "parts", str(number)))
+            if log is None:
+                continue
+            logs = os.path.join(directory, "parts", str(number), "logs")
+            os.mkdir(logs)
+            with open(os.path.join(logs, "proof-build-part.log"), "w", encoding="utf-8") as handle:
+                handle.write(log)
+            if memory and number in memory:
+                with open(os.path.join(logs, "memory"), "w", encoding="utf-8") as handle:
+                    handle.write(memory[number] + "\n")
+        if left is not None:
+            with open(os.path.join(directory, "parts-left"), "w", encoding="utf-8") as handle:
+                handle.write(left)
+        out, text = os.path.join(directory, "junit", "proof-parts.xml"), os.path.join(directory, "parts-report")
+        done = subprocess.run([sys.executable, "-B", os.path.abspath(__file__), "lean-parts",
+                               "--proof", os.path.join(directory, "proof"), "--parts", os.path.join(directory, "parts.txt"),
+                               "--dir", os.path.join(directory, "parts"), "--left", os.path.join(directory, "parts-left"),
+                               "--out", out, "--text", text], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        with open(text, encoding="utf-8") as handle:
+            return handle.read(), list(ET.parse(out).getroot())
+
+    def test_the_report_of_the_parts_has_every_error_once_with_its_parts(self):
+        binding = "Whitefoot/DescribeProof/Forms/Binding.lean"
+        atomic = "Whitefoot/DescribeProof/Forms/AtomicOpening.lean"
+        waiting = "Whitefoot/DescribeProof/Forms/WaitingBinder.lean"
+        text, suites = self.lean_parts([
+            ("failure", self.LEAN_BINDING + self.lean_ended("603.46", 1)),
+            ("success", self.lean_ended("14.30", 0)),
+            ("failure", self.LEAN_ATOMIC + self.lean_ended("63.32", 1)),
+            ("failure", self.LEAN_BINDING + self.lean_ended("500.16", 1)),
+        ], "from lake\n")
+        self.assertEqual([each.get("name") for each in suites], [
+            f"Lean: {atomic}:320:64", f"Lean: {atomic}:320:81", f"Lean: {atomic}:346:22",
+            f"Lean: {binding}:32:4", f"Lean: {binding}:42:16", f"Lean: {binding}:83:2", f"Lean: {binding}:108:20",
+            f"Lean: {waiting}:32:66", "Lean parts"])
+        self.assertEqual([each.find("error").get("type") for each in suites], ["recurs"] * 8 + [None])
+        self.assertTrue(text.startswith("Lean's diagnostics, each once: 8\n"), text)
+        # Each error is there whole, with the parts that met it.
+        self.assertIn(f"\n{binding}:32:4: Tactic `split` failed: Could not split an `if` or `match` expression in the goal\n"
+                      "Hint: Use `set_option trace.split.failure true` to display additional diagnostic information\n"
+                      "case h_2\nprm : RowParams\n⊢ BindingEnd\n"
+                      "    (have gone := leavingRootsBy posInfo fn pos phase q✝ ph✝;\n"
+                      "    | x, rel => Row.finish (Control.scopeExit ends rel next))\n"
+                      "Reported by Lean part 0, 3.\n", text)
+        self.assertIn(f"\n{binding}:108:20: Application type mismatch: The argument\n  t\nReported by Lean part 0, 3.\n", text)
+        # The line of a running stage is no part of the message it fell in.
+        self.assertIn(f"\n{waiting}:32:66: unsolved goals\nr : Root\n⊢ ∀ (x : Place), x = x\nReported by Lean part 2.\n", text)
+        self.assertIn(f"\n{atomic}:320:81: Missing eliminator\nHint: Write `using <eliminator-name>` to specify an"
+                      " eliminator\nReported by Lean part 2.\n", text)
+        self.assertNotIn("RUNNING", text)
+        self.assertNotIn("axioms", text)
+        self.assertEqual(text.count("No goals to be solved"), 1)
+        self.assertIn("\nLean part 0 ended in failure; its build ended with 1 after 603.46 s.\n", text)
+        self.assertNotIn("Lean part 1", text)
+        self.assertIn("\nNot run, because a part did not pass: proof-coverage, proof-build, proof-theorems, proof-runs,"
+                      " proof-syntax.\n", text)
+
+    def test_different_errors_at_one_place_are_all_reported(self):
+        other = self.LEAN_LOG.replace("type mismatch", "unsolved goals")
+        text, suites = self.lean_parts([("failure", self.LEAN_LOG), ("failure", other)], "from lake\n")
+        self.assertEqual([each.get("name") for each in suites], [
+            "Lean: Whitefoot/Value.lean:6:2", "Lean: Whitefoot/Value.lean:6:2 #2",
+            "Lean: Whitefoot/Value.lean:9:0", "Lean: Whitefoot/Value.lean:9:0 #2", "Lean parts"])
+        self.assertIn("\nWhitefoot/Value.lean:6:2 (Value.same): type mismatch\n  rfl\nReported by Lean part 0.\n", text)
+        self.assertIn("\nWhitefoot/Value.lean:6:2 (Value.same): unsolved goals\n  rfl\nReported by Lean part 1.\n", text)
+        self.assertIn("\nWhitefoot/Value.lean:9:0: warning: unused variable `x`\nReported by Lean part 0, 1.\n", text)
+
+    def test_a_long_message_is_whole_in_the_text(self):
+        goal = "".join(f"  h{line} : True\n" for line in range(3 * LEAN_MESSAGE_LINES))
+        text, _ = self.lean_parts([("failure", self.LEAN_LOG.replace("  rfl\n", goal))], "from lake\n")
+        self.assertIn(goal, text)
+
+    def test_a_failure_with_no_place_is_reported_with_what_lake_printed(self):
+        text, suites = self.lean_parts([
+            ("failure", "✖ [2/3] Building Fixtures.Hog (3s)\n"
+                        "trace: .> LEAN_PATH=x lean Hog.lean\n"
+                        "error: Lean exited with code 137\n"
+                        "✖ [3/3] Building Fixtures.Quiet (3s)\n"
+                        "error: Lean exited with code 1\n"
+                        "Some required targets logged failures:\n- Fixtures.Hog\n- Fixtures.Quiet\n"
+                        "error: build failed\n" + self.lean_ended("9.00", 1)),
+            ("failure", "error: unknown target `Gone`\n" + self.lean_ended("1.00", 1)),
+        ], "from lake\n", {0: "proof-check: proof-build-part reached its memory limit of 13935 MiB"})
+        self.assertIn("\nFixtures.Hog: error: Lean exited with code 137\nReported by Lean part 0.\n", text)
+        self.assertIn("\nFixtures.Quiet: the module failed and Lake printed no reason\nReported by Lean part 0.\n", text)
+        self.assertIn("\nerror: unknown target `Gone`\nReported by Lean part 1.\n", text)
+        self.assertIn("ended with 1 after 9.00 s; proof-check: proof-build-part reached its memory limit of 13935 MiB.\n", text)
+        self.assertTrue(text.startswith("No part's log has a diagnostic of Lean's.\n"), text)
+        self.assertEqual([each.get("name") for each in suites],
+                         ["Lean: an error of no module (part 1)", "Lean: Fixtures.Hog", "Lean: Fixtures.Quiet", "Lean parts"])
+        self.assertEqual([each.find("error").get("type") for each in suites], [None] * 4)
+
+    def test_what_is_missing_is_said_and_is_no_pass(self):
+        text, [parts] = self.lean_parts([
+            ("cancelled", ""), ("failure", None), ("success", ""), ("failure", "== START proof-build-part\n"),
+            ("failure", self.lean_ended("1260.02", 124)), ("unknown", "")])
+        for said in ("Lean part 0 ended in cancelled; its products and log are not here, so nothing is known of its modules"
+                     " from it.",
+                     "Lean part 1 ended in failure; its log is not here: it ended before its build, or the log was not kept.",
+                     "Lean part 2 passed; its products and log are not here, so nothing is known of its modules from it.",
+                     "Lean part 3 ended in failure; its log has no end of the build.",
+                     "Lean part 4 ended in failure; its build was stopped at its time limit after 1260.02 s.",
+                     "Lean part 5 ended in unknown; its products and log are not here, so nothing is known of its modules"
+                     " from it.",
+                     "The list of the modules that are not built is missing, so nothing says that the rest passed."):
+            self.assertIn("\n" + said + "\n", text)
+            self.assertIn(said, parts.find("error").text)
+
+    def test_the_modules_not_built_are_listed_by_reason(self):
+        many = "".join(f"unreached Fixtures/M{number:02}.lean\n" for number in range(LEAN_NAMED + 3))
+        left = ("from lake\nfailed Whitefoot/Value.lean\nblocked Whitefoot.lean Whitefoot/Value.lean\n"
+                "library Syntax.lean Whitefoot/Value.lean\n" + many)
+        text, suites = self.lean_parts([("failure", self.LEAN_LOG)], left)
+        said = suites[-1].find("error").text
+        for line in (f"Modules not built: {LEAN_NAMED + 6}", "failed (1): Whitefoot/Value.lean",
+                     "blocked, importing Whitefoot/Value.lean (1): Whitefoot.lean",
+                     "outside the shared library and waiting for it, which Whitefoot/Value.lean holds up (1): Syntax.lean"):
+            self.assertIn("\n" + line + "\n", text)
+            self.assertIn("\n" + line + "\n", said)
+        self.assertIn(f"not reached ({LEAN_NAMED + 3}): Fixtures/M00.lean", text)
+        self.assertIn(f"Fixtures/M{LEAN_NAMED + 2}.lean\n", text)
+        self.assertNotIn(f"Fixtures/M{LEAN_NAMED:02}.lean", said)
+        self.assertIn(f"Fixtures/M{LEAN_NAMED - 1}.lean and 3 more, which the step's log names", said)
+        text, _ = self.lean_parts([("failure", self.LEAN_LOG)], "from times: lake ended with 127\nfailed Whitefoot/Value.lean\n")
+        self.assertIn("\nModules not built: 1. Lake did not say which are out of date: lake ended with 127;"
+                      " this list goes by the files' times and may name modules that are current\n", text)
+
+    def test_the_report_names_the_stages_of_the_lean_check(self):
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "proof-check.sh"), encoding="utf-8") as handle:
+            script = handle.read()
+        stages = re.findall(r'^    "?(proof-[a-z]+) lake (?:exe|build)', script, re.M)
+        self.assertEqual(sorted(set(stages) | {"proof-build"}), sorted(LEAN_STAGES))
+
+    def test_fast_proof_builds_nothing_after_a_part_that_did_not_pass(self):
+        with open(os.path.join(WORKFLOWS, "fast.yml"), encoding="utf-8") as handle:
+            [steps] = results_job_steps(handle.read(), "proof")
+        steps = {step[0].strip().removeprefix("- name: "): step for step in steps}
+
+        def runs(name, part, **outcomes):
+            """Whether the step runs, where no step before it was cancelled."""
+            [asked] = [line.strip() for line in steps[name] if line.startswith("        if: ")]
+            asked = asked.removeprefix("if: ${{ ").removesuffix(" }}")
+            asked = asked.replace("!cancelled()", "True").replace("&&", " and ").replace("||", " or ")
+            asked = asked.replace("needs.proof-part.result", repr(part))
+            asked = re.sub(r"steps\.([a-z]+)\.outcome", lambda found: repr(outcomes[found.group(1)]), asked)
+            return eval(asked, {"__builtins__": {}})
+
+        for part in ("success", "skipped"):
+            self.assertTrue(runs("proof", part), part)
+            self.assertFalse(runs("Report what the parts found", part), part)
+        self.assertFalse(runs("Require every part", "skipped", join="skipped"))
+        self.assertFalse(runs("Name the build to keep", "skipped", stage="skipped", join="skipped"))
+        for part in ("failure", "cancelled"):
+            self.assertFalse(runs("proof", part), part)
+            self.assertTrue(runs("Report what the parts found", part), part)
+            self.assertTrue(runs("Name the build to keep", part, stage="skipped", join="success"), part)
+            self.assertFalse(runs("Name the build to keep", part, stage="skipped", join="failure"), part)
+            self.assertTrue(runs("Publish the parts' stage seconds", part, join="success"), part)
+            # The check fails though the join or the report failed.
+            for join in ("success", "failure", "skipped"):
+                self.assertTrue(runs("Require every part", part, join=join), (part, join))
+
+        # The checked commit is older than the report: the workflow's own script
+        # writes it.
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory)
+        checkout, temp = os.path.join(directory, "checkout"), os.path.join(directory, "temp")
+        os.makedirs(os.path.join(checkout, ".github"))
+        os.makedirs(os.path.join(checkout, "proof"))
+        os.mkdir(temp)
+        git = ["git", "-C", checkout, "-c", "user.name=test", "-c", "user.email=test@example.invalid",
+               "-c", "commit.gpgsign=false"]
+        ours = os.path.dirname(os.path.abspath(__file__))
+        scripts = ("proof-check.sh", "proof-sources.pl", "proof-join.sh", "proof-cache.pl", "junit.py")
+        for name in ("proof/Whitefoot.lean", *(".github/" + script for script in scripts)):
+            with open(os.path.join(checkout, name), "w", encoding="utf-8") as handle:
+                handle.write("old\n")
+        subprocess.run(["git", "init", "-q", checkout], check=True)
+        for arguments in (["add", "."], ["commit", "-q", "-m", "old"], ["tag", "old"]):
+            subprocess.run(git + arguments, check=True)
+        for script in scripts:
+            shutil.copy(os.path.join(ours, script), os.path.join(checkout, ".github", script))
+        for arguments in (["commit", "-q", "-a", "-m", "new"], ["tag", "new"], ["checkout", "-q", "old"]):
+            subprocess.run(git + arguments, check=True)
+        env = {**os.environ, "RUNNER_TEMP": temp, "GITHUB_ENV": os.path.join(temp, "env"),
+               "GITHUB_OUTPUT": os.path.join(temp, "output"), "GITHUB_SHA": "new", "RESULT": "failure",
+               "CHOSEN": "skipped", "JOIN": "success", "REPORT": "success", "PARTS": "failure", "STAGE": "skipped",
+               "TIMING": "skipped", "BUDGET": "skipped"}
+
+        def step(name, **more):
+            return subprocess.run(["bash", "-ec", step_run(steps[name])], cwd=checkout, env={**env, **more},
+                                  capture_output=True, text=True)
+
+        def named(**more):
+            done = step("Name the results", **more)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return ET.parse(os.path.join(temp, "junit", "proof.xml")).find("testsuite/error")
+
+        taken = step("Take the check's scripts")
+        self.assertEqual(taken.returncode, 0, taken.stderr)
+        env["PROOF_CHECK"] = os.path.join(temp, "proof-check")
+        with open(os.path.join(env["PROOF_CHECK"], "proof-check.sh"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "old\n")
+
+        # The join failed before it listed a part.
+        bare = step("Require every part")
+        self.assertEqual(bare.returncode, 1, bare.stderr)
+        self.assertIn("::error::not every Lean part passed: the parts together ended in failure\n", bare.stdout)
+
+        logs = os.path.join(temp, "parts", "1", "logs")
+        os.makedirs(logs)
+        with open(os.path.join(logs, "proof-build-part.log"), "w", encoding="utf-8") as handle:
+            handle.write(self.LEAN_LOG)
+        with open(os.path.join(temp, "parts.txt"), "w", encoding="utf-8") as handle:
+            handle.write("0 cancelled - no\n1 failure 71 yes\n")
+        with open(os.path.join(temp, "parts-left"), "w", encoding="utf-8") as handle:
+            handle.write("from lake\nfailed Whitefoot/Value.lean\n")
+        reported = step("Report what the parts found")
+        self.assertEqual(reported.returncode, 0, reported.stderr)
+        required = step("Require every part")
+        said = "not every Lean part passed: 0 ended in cancelled, 1 ended in failure"
+        self.assertEqual(required.returncode, 1, required.stderr)
+        for line in ("Whitefoot/Value.lean:6:2: type mismatch", "failed (1): Whitefoot/Value.lean",
+                     "Lean part 0 ended in cancelled; its products and log are not here, so nothing is known of its modules"
+                     " from it.", "::error::" + said):
+            self.assertIn(line + "\n", required.stdout)
+        found = ET.parse(os.path.join(temp, "junit", "proof-parts.xml")).getroot()
+        self.assertEqual([each.get("name") for each in found][:1], ["Lean: Whitefoot/Value.lean:6:2"])
+        whole = named(SAID=said)
+        self.assertIn(f"the step Require every part ({said}) failed", whole.get("message"))
+        self.assertNotIn("step proof", whole.get("message") + (whole.text or ""))
+        # A report that failed is named too.
+        self.assertIn("the step Report what the parts found failed", named(SAID=said, REPORT="failure").get("message"))
 
     def test_a_failed_part_writes_its_result_with_the_workflows_script(self):
         [steps] = results_job_steps("\n  part:\n" + self.proof_jobs()["part"], "part")

@@ -521,3 +521,55 @@ single-machine fallback below 1,500 remaining requests.
 After the switch remove that match and its tests, leaving 81. To undo the
 increase restore 72 and the corresponding boundary expectations. Compare
 busy start decisions and formal waits again after deployment.
+
+## After a failed part (2026-12-28, item 2244)
+
+After a part had failed, the job `proof` still built what no part had
+finished, though nothing it found could make the check pass. The engineer read
+the first error only when that job ended.
+
+### What the wait was
+
+The 323 failed divided checks of `fast.yml` created from 2026-12-28 03:42 UTC
+to 18:50 UTC, with the seconds of each job and step as GitHub gives them:
+
+| From, to | Median | Most | Total |
+| --- | ---: | ---: | ---: |
+| first failed part, end of the last part | 330 s | 1,327 s | 1,812 min |
+| first failed part, end of `proof` | 578 s | 3,389 s | 3,535 min |
+| the step `proof` alone, all five stages | 43 s | 3,227 s | 940 min |
+
+Of the 940 minutes, 714 are in the 52 checks whose step took over 200 s. In 322
+of the 323 the only step that failed in a part was its build.
+
+Not running that step saves its 940 minutes. The first row, 1,812 minutes, is
+the wait for the other parts, which go on so that one report has all their
+errors: it stays, and so does the rest of the job, whose median is 116 s beside
+the step and the toolchain: it restores the kept build and joins, saves and
+names the results. The long jobs are not all builds: in run 52335048937 the job
+took 1,612 s, of which a `git fetch` that stood still took 1,416 s.
+
+### Why so much was left
+
+The step built again what the parts had finished or found current, for two
+reasons that the logs of two runs show.
+
+- In run 52231251222 the last job restored another kept build than the parts
+  had started from, main's newest, because the entry they used was gone. 1,096
+  modules were then stale, of which the parts had made 578. It built 1,136 in
+  1,503 s. All six parts had stopped at the same four errors of
+  `Whitefoot/DescribeProof/Forms/Binding.lean`.
+- In run 52335048937 the start was the same, but the files' times counted 1,661
+  modules as unfinished. A module that Lake finds current gets no new file, so
+  after a failed part nothing told it from one no part had reached. Lake found
+  them current when asked, but the kept entry named them as unfinished to the
+  next check.
+
+### What the job does now
+
+It puts the products together and runs `lake --no-build build`, which names
+each module that is out of date and builds none. The kept record leaves out
+those, what imports them and, where anything of the precompiled library is out
+of date, every module outside the library that imports from it, because Lake
+does not reach those and prints nothing. Without an answer from Lake the files'
+times decide as before, and the report says so.
