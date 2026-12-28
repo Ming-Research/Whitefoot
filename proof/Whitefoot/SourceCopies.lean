@@ -1291,7 +1291,8 @@ private theorem selectSteps_root {c : MemberCtx} {p : SPos} : ∀ (steps : List 
       · cases h
     · split at h
       · split at h
-        · exact selectSteps_root rest _ z h
+        · have same := selectSteps_root rest _ z h
+          exact same
         · cases h
       · cases h
 
