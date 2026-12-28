@@ -109,6 +109,8 @@ theorem source_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
     (entries : EveryDescribed EntryComparedApart) :
     ArgumentsPassed R src st before info (R.reading src made earlier s g) inputs store passed a1 args ∧
     (∃ fn ∈ (R.source src).fns, fn.name = info.callee) ∧
+    (∀ y, atEnd.strand? s = some y → ∀ x v, (x, v) ∈ passed →
+      ∀ p ∈ heldPlaces v, KeptRoot s y.holding lastFrame.act p.root) ∧
     (passed.map Prod.fst).Nodup ∧
       comparedApart (R.setting src) info.sig store (parameters lastFrame.act info passed) = true := by
   letI := R.bodyTypes src
@@ -149,7 +151,7 @@ theorem source_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
     ⟨owned, run.agree, row.running, step, run.share, run, nextOwned.2.2.2.2⟩
   have lastAct := CallWrites.callee_act from_ pending mode stack row.row here body atNode last called path
     lastOwned returns.running frames waits
-  obtain ⟨_, begun⟩ := CallWrites.call_begun from_ pending mode stack row.row here body atNode last called calleeBody
+  obtain ⟨_, begun, checked, _⟩ := CallWrites.call_checked from_ pending mode stack row.row here body atNode last called calleeBody
   let id : ActId := (g.origin, (made.counts g.origin).acts)
   let f : Frame SourcePt := { point := entry, act := id, dests, origin := g.origin }
   obtain ⟨⟨_, y, found, still, going, stack'⟩, _⟩ := from_.callControl pending mode stack row.row
@@ -164,7 +166,12 @@ theorem source_row_compared {R : Reader} {w : Witness R} {permits : HostPermits}
     ⟨begun.stored, begun.distinct, StatementBindings.fresh_root (R := w.realized src env start received)
       owned row.row absent, begun.valid⟩
   obtain ⟨arrives, first⟩ := fresh_arrival h free ex ready fresh
-  refine ⟨gives, ⟨fn, mem, callee.symm⟩, bound.distinct, ?_⟩
+  refine ⟨gives, ⟨fn, mem, callee.symm⟩, ?_, bound.distinct, ?_⟩
+  · intro y hy x v hx
+    obtain ⟨_, _, _, endEq⟩ := returns.row
+    rw [endEq, ExitOthers.afterRow_strand?] at hy
+    rw [lastAct]
+    exact passed_roots begun checked path lastOwned returns.ready.1 hy hx
   rw [lastAct]
   exact source_compared (fn := fn) (strand := strand) (g := g) (events := events)
     (c := .call entry passed dests resume) (inputs := inputs) h free ex apart bound

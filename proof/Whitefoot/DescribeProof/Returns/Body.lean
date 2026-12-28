@@ -54,7 +54,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     (edits : CallProof.KeptOutside (KeptRoot s under.holding k.act) D
       (a1.store.emptied ((Control.call entry passed dests resume).vacated store)) atEnd.store)
     (listed : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-      ListedAt s under.holding k.act D (st.applyAll before) info a1 v
+      ListedAt D (st.applyAll before) info a1 v
         ((Control.call entry passed dests resume).vacated store))
     (typed : ∀ a2, Restored R src prior s made earlier g store events (.call entry passed dests resume)
       k.act D (st.applyAll before) info passed args a1 a2 atEnd →
@@ -106,7 +106,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
         rowAgrees (R.setting src) (st.applyAll before) info v a1 a2 (parameters k.act info passed) = true) :
     ∃ a2, BodyKept R src prior s made earlier g store events (.call entry passed dests resume) (st.applyAll before)
       info a1 args a2 (parameters k.act info passed) (bodyResult info k.act rs) atEnd k rs := by
-  obtain ⟨gives, ⟨fn, mem, name⟩, distinct, compared⟩ :=
+  obtain ⟨gives, ⟨fn, mem, name⟩, roots, distinct, compared⟩ :=
     source_row_compared h covered free so passes row at_ given ends entries
   obtain ⟨sig, entrySig, _⟩ := h.reads.entry fn mem
   have values : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
@@ -116,12 +116,13 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     selected_at_call h covered free so passes selects row at_ given values
   have formed := ClauseReads.continuation_formed (acceptedCodeFormed R src h.accepts h.reads) at_.into at_.state
   have parents : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-      ∀ w ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store, ∀ i < w.2.path.length,
+      ∀ w ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
+        KeptRoot s under.holding k.act w.2.root ∧ ∀ i < w.2.path.length,
         ParentAt a1.store ⟨w.2.root, w.2.path.take i⟩ := by
     intro v hv cov
     apply call_parents h.laws cov
     intro x hx c hc p hp
-    obtain ⟨_, _, _, e, _, _, r, ty, ref, eq, refers, tp, held⟩ :=
+    obtain ⟨_, _, _, e, he, _, r, ty, ref, eq, refers, tp, held⟩ :=
       write_argument formed (values v hv cov) hx
     have canon := StateProof.Growing.canon_of_has well (StateProof.has_of_tyOf tp)
     rw [canon, held] at hc
@@ -130,6 +131,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     obtain ⟨_, captured, same⟩ := gives.references v hv cov e.name r e.held e.ty ty ref held tp refers
     obtain ⟨_, typedCapture⟩ := captured fn mem name sig entrySig
     obtain ⟨_, found⟩ := EntryFrame.captured_present typedCapture p hp
+    refine ⟨roots under running e.name e.held ((at_entry (info := info) (passed := passed) k.act).2 e he) p hp, ?_⟩
     unfold ownedAt
     rw [same p hp, found]
     rfl

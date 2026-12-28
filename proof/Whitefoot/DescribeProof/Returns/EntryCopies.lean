@@ -67,6 +67,38 @@ theorem alive_or_absent (begun : Begun w first before args)
       ((FrameStep.Rel.refl (s := w.call.strand) last).row (y := w.call.strand) ran).now
     exact ⟨absent start here gone, by simpa only [Machine.afterRow_store] using absent final here ended⟩
 
+/-- A passed reference has an entry copy even when no return clause
+reads it. The copy need only exist at entry to locate the older root. -/
+theorem passed_roots (begun : Begun w first before args)
+    {rt : Root → Option Ty} (checked : Checked w before args rt)
+    (path : DirectPath R.code R.env w.call.strand w.call.depth first n)
+    (reach : R.Reached n) (live : n.ended = none) (found : n.strand? w.call.strand = some st)
+    {x : String} {v : Held} (given : (x, v) ∈ args) :
+    ∀ q ∈ heldPlaces v, KeptRoot w.call.strand st.holding w.call.act q.root := by
+  intro q hq
+  have name : x ∈ w.body.boundNames := by
+    rw [← checked.bind.names]
+    exact List.mem_map_of_mem given
+  rcases bound_name_cases name with ⟨t, param⟩ | ⟨y, t, param, which⟩
+  · obtain ⟨a, arg, _⟩ := checked.values.owned x t param
+    have eq := Option.some.inj ((checked.bind.lookup given).symm.trans (checked.bind.lookup arg))
+    rw [eq] at hq
+    cases hq
+  · obtain ⟨u, orig, copy, targets⟩ := entry_pair checked.bind.names checked.bind.copies param
+    have arg : (x, u) ∈ args := which.elim (fun e => e.symm ▸ orig) (fun e => e.symm ▸ copy)
+    have eq := Option.some.inj ((checked.bind.lookup given).symm.trans (checked.bind.lookup arg))
+    rw [eq] at hq
+    obtain ⟨ts, ht⟩ := Option.isSome_iff_exists.mp targets
+    have places : heldPlaces u = ts := by
+      cases hu : u <;> rw [hu] at ht <;> cases ht <;> rfl
+    obtain ⟨_, _, ready, act⟩ := begun.running
+    have old := (begun.under.passed_old begun.reached ready act (begun.root copy) ht).1 q (places ▸ hq)
+    have last := (begun.under.steps begun.reached.2.2.1 path reach fun _ => live).1
+    refine ⟨kept_readable last reach live found (.inl old), ?_⟩
+    intro z same
+    rw [same] at old
+    exact Ongoing.young (w := w) (a := w.call.act) (x := z) (Nat.le_refl _) old
+
 /-- An entry copy's targets and support are at roots the caller can
 read. Their paths keep their heads, with a strict bound only for targets. -/
 theorem copy_heads (begun : Begun w first before args)
