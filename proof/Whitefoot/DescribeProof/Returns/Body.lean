@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Returns.Covering
 import Whitefoot.DescribeProof.CallWriteApart
 import Whitefoot.DescribeProof.ClauseReads.Return
 import Whitefoot.DescribeProof.Returns.Reads
@@ -45,7 +46,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
       (.call entry passed dests resume) a1 args)
     (ends : CalleeEnds R src prior s g.act earlier k rs atEnd)
     (running : atEnd.strand? s = some under)
-    (entries : EveryDescribed EntryComparedApart)
+    (entries : EveryDescribed EntryComparedApart) (frames : FramesAgree) (reach : ParametersReachStorage)
     {D : Place → Prop}
     (inside : ∀ d, D d → KeptRoot s under.holding k.act d.root)
     (mutableRoot : ∀ d, D d → ∀ x, d.root ≠ .constant x)
@@ -110,10 +111,17 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     fun v hv cov => return_args k.act distinct (given.2.2.2.2.2 v hv cov)
   obtain ⟨accesses, well, folds, ⟨u, hu, cu⟩, sameComparison, initial⟩ :=
     selected_at_call h covered free so passes selects row at_ given values
+  have separate : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      let ws := callPlaces (R.setting src) (st.applyAll before) info v a1.store
+      ∀ x ∈ ws, ∀ y ∈ ws, y.2.covers x.2 = true → y.1 = x.1 := by
+    intro v hv cov
+    have auth := (apart s f ready arrived made earlier g strand store events _ row q before info after st
+      inputs a1 args at_ v hv cov).1
+    exact covering_at_call (f := f) h frames reach covered free so row at_ hv cov fun z hz => (auth z hz).1
   obtain ⟨away, a2, restored⟩ := arrival (made := made) (events := events) (g := g) (args := args)
     (st := st.applyAll before) (a1 := a1) (info := info) (entry := entry) (resume := resume) (passed := passed)
     (dests := dests) (store := store) ends running inside mutableRoot
-    ⟨u, hu, cu⟩ edits listed
+    ⟨u, hu, cu⟩ edits separate listed
   refine ⟨a2, ?_⟩
   have taken := restored.taken
   have kept := restored.kept
