@@ -1,4 +1,6 @@
 import Whitefoot.DescribeProof.AfterReturn
+import Whitefoot.DescribeProof.EntryCalls
+import Whitefoot.DescribeProof.RootTypes.Arrive
 import Whitefoot.DescribeProof.Forms.Carrying
 import Whitefoot.DescribeProof.ResultDeclaration
 import Whitefoot.DescribeProof.SitePlaces
@@ -131,5 +133,44 @@ theorem listed_slots (laws : StateLaws σ) {st : State σ} {info : CallInfo σ}
   · have eq := Option.some.inj (at_.symm.trans name)
     unfold listSlot at written
     simp only [eq, written, resultValue, sameHeld_self]
+
+/-- The next stage lists one more slot. The final stage (17) lists
+all slots, and an intervening part move does not change the index. -/
+theorem list_slot_names {fn : SourceFn} {t : Tree} {xs : List Tree} {i : Nat} {second : Bool}
+    {next : Row SourcePt}
+    (found : source.fn? pt.fn = some fn) (stands : stmtAt fn.body pt.pos = some t)
+    (stage : listStage? prm source fn.name t.stmt pt.phase = some (xs, i, second))
+    (bound : i < xs.length)
+    (begins : FirstReads.Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) next) :
+    let names := listedValues prm sp source fn.name pt.pos (scopeAt fn pt.pos) xs
+    (∀ j < i, ∀ x, names[j]? = some x →
+      (s!"#list{j}", x, none) ∈ hiddenSlots prm sp source c row pt act) ∧
+    hiddenSlots prm sp source c next { pt with phase := afterListed xs.length i } act =
+      (names.take (i + 1)).zipIdx.map fun (x, j) => (s!"#list{j}", x, none) := by
+  intro names
+  obtain ⟨kind, exprs, _, _⟩ := EntryCalls.stage_facts stage
+  have phases := (RootTypes.stage_return stage).2.1
+  have index : i = (if pt.phase = 0 then 0 else (pt.phase - 20) / 2) := (RootTypes.stage_next stage).1
+  have count : (if pt.phase = 17 then names.length else (pt.phase - 20) / 2) = i := by
+    split <;> split at index <;> omega
+  have length : names.length = xs.length := by simp only [names, listedValues, List.length_map, List.length_zipIdx]
+  have made : (if afterListed xs.length i = 17 then names.length else (afterListed xs.length i - 20) / 2) = i + 1 := by
+    unfold afterListed
+    split <;> split <;> omega
+  have late : ¬ [4, 9, 12, 13, 14].contains (afterListed xs.length i) = true := by
+    simp only [List.contains_iff_mem, List.mem_cons, List.not_mem_nil, or_false, afterListed]
+    split <;> omega
+  constructor
+  · intro j lt x at_
+    unfold hiddenSlots
+    apply List.mem_append_right
+    simp only [found, Option.bind_some, stands, Option.map_some, kind, beq_self_eq_true, ↓reduceIte, ← exprs]
+    rw [count]
+    exact List.mem_map.2 ⟨(x, j), List.mk_mem_zipIdx_iff_getElem?.2 (by rw [List.getElem?_take_of_lt lt]; exact at_), rfl⟩
+  · unfold hiddenSlots
+    simp only [found, Option.bind_some, stands, Option.map_some, kind, beq_self_eq_true, ↓reduceIte, ← exprs,
+      late, List.append_nil]
+    rw [made]
+    cases next <;> first | rfl | (rw [ite_eq_right (fun e => begins (congrArg Place.root e))]; rfl)
 
 end Kernel.DescribeProof
