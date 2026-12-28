@@ -1784,6 +1784,7 @@ import Whitefoot.DescribeProof.ReferentVersions.Settles
 import Whitefoot.DescribeProof.ReferentVersions.Steps
 import Whitefoot.DescribeProof.ReferentVersions.Trace
 import Whitefoot.DescribeProof.ReferentVersions.Origins
+import Whitefoot.DescribeProof.ReferentVersions.EntryKept
 import Whitefoot.DescribeProof.ReferentVersions.Validity
 import Whitefoot.DescribeProof.ReferentVersions.Uses
 import Whitefoot.DescribeProof.Expressions.ObservedMeasures
