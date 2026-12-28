@@ -271,6 +271,8 @@ theorem act_names (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = tr
   | refPart name ref path ty => exact same (addValue_aliases _ _ _ _)
   | slice name len ref mode lo hi ty e =>
     exact same ((addFact_aliases _ _ _ _ _).trans ((addValue_aliases _ _ _ _).trans (addValue_aliases _ _ _ _)))
+  | entries name len map set ty e =>
+    exact same ((addFact_aliases _ _ _ _ _).trans ((addValue_aliases _ _ _ _).trans (addValue_aliases _ _ _ _)))
   | declare x root v ver =>
     refine same ?_
     show (st.declare x root v ver).aliases = _

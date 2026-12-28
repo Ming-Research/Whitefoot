@@ -130,7 +130,8 @@ private def targetOfActs {σ : StateSetting} (referent : String → Option Refer
     | .form name root path _ _ => (name, { root, path }) :: known
     | .formRange name _ root path _ _ _ => (name, { root, path, run := true, elements := true }) :: known
     | .read name holder [] => ((referent holder).map fun p => (name, p)).toList ++ known
-    | .slice name _ above .. => ((known.lookup above).map fun p => (name, { p with run := true, elements := true })).toList ++ known
+    | .slice name _ above .. | .entries name _ above .. =>
+      ((known.lookup above).map fun p => (name, { p with run := true, elements := true })).toList ++ known
     | .refPart name above path _ =>
       ((known.lookup above).map fun p =>
         (name, { p with

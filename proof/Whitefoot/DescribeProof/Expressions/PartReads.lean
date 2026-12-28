@@ -464,7 +464,7 @@ theorem source_type (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
         rw [canon_of_has well has_, refers']
         exact leads
   | plain => exact absurd capture other
-  | formal _ | interval _ _ _ _ | page _ | segment _ | all | saved _ =>
+  | formal _ | interval _ _ _ _ | page _ | segment _ | all | saved _ | entries _ _ =>
     show (((st.tyOf (st.canon ref)).bind σ.referent).bind fun u => pathTy σ u []) = some rty
     rw [refers]
     rfl

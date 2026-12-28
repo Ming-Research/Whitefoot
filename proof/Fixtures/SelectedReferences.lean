@@ -19,7 +19,7 @@ forms it and ends it on one edge (`blockEnd`), and there the wider one is false.
 
 No run here has a reference to a run of slots: `takeAct` takes no act that makes
 one, so what `LiveReference` asks of the reference such an act starts from
-(`Act.parent?`) is not decided.
+(`Act.divides`) is not decided.
 -/
 
 namespace SelectedReferences

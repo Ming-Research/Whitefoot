@@ -72,6 +72,13 @@ private theorem extent (s : State σ) (x hi lo : String) :
   rw [Term.substMany, a, b]
   rfl
 
+private theorem number (s : State σ) (x y : String) :
+    (Rel.cmp .eq (.name x) (s.canonTerm (.name y))).valueMeasures = [] := by
+  obtain ⟨_, a⟩ := substituted s (Term.name y).names y
+  unfold State.canonTerm
+  rw [a]
+  rfl
+
 theorem range (s : State σ) (x len root : String) (path : SPath) (ty : σ.Ty)
     (sel : Capture) {e : Term} (shape : sourceShape (Act.formRange (σ := σ) x len root path ty sel e) = true) :
     NoDemand s (s.perform (.formRange x len root path ty sel e)) := by
@@ -95,6 +102,14 @@ theorem slice (s : State σ) (x len ref : String) (mode : RangeMode) (lo hi : St
   rw [State.perform]
   unfold State.slice
   exact ((value s _ _ _).trans (value _ _ _ _)).trans (fact _ _ _ _ _ (extent s _ _ _))
+
+theorem entries (s : State σ) (x len map set : String) (ty : σ.Ty) {e : Term}
+    (shape : sourceShape (Act.entries (σ := σ) x len map set ty e) = true) :
+    NoDemand s (s.perform (.entries x len map set ty e)) := by
+  cases e <;> try exact False.elim (Bool.false_ne_true shape)
+  rw [State.perform]
+  unfold State.selectEntries
+  exact ((value s _ _ _).trans (value _ _ _ _)).trans (fact _ _ _ _ _ (number s _ _))
 
 private theorem query_empty (s : State σ) (op : String) (args : List String) :
     (Rel.bare (.row op [] (args.foldr (fun a acc => .cons (s.termOf a) acc) .nil))).valueMeasures = [] := by
@@ -161,6 +176,7 @@ theorem evaluation_demands (cells : SourceCells σ) {act : Act σ}
     · exact NoDemand.refl _
   | formRange => exact NoDemand.range st _ _ _ _ _ _ form
   | slice => exact NoDemand.slice st _ _ _ _ _ _ _ form
+  | entries => exact NoDemand.entries st _ _ _ _ _ form
   | write => exact NoDemand.write st _ _ _ _
   | through => exact NoDemand.through st _ _ _ _ _ _
   | branch => exact NoDemand.branch _ _ _ _

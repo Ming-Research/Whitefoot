@@ -255,6 +255,20 @@ def slice (st : State σ) (name length ref : String) (mode : RangeMode) (lo hi :
   let st := st.addValue length (.extent name) (σ.int 64 false)
   st.addFact s!"{name}:formation" [] (.rel (.cmp .eq (.name length) extent)) .formation
 
+/-- The entries of the map one target `t` of the reference value `map` refers to
+that the set `set` refers to selects, in the version its root holds now. -/
+def entriesTarget (st : State σ) (map set : String) (t : RefTarget) : Option RefTarget :=
+  (st.rootVer t.root).map fun ver => { t with ver, capture := .entries map set, projection := none }
+
+/-- A reference to the entries that the keys of the set `set` refers to select in
+the map `map` refers to, with their number [PRE-1, REF-1]. The number is a value
+already read, so a later write of the set leaves the fact as it is. -/
+def selectEntries (st : State σ) (name length map set : String) (ty : σ.Ty) (extent : Term) : State σ :=
+  let ts := (st.targetsOf st.nodes.length map).filterMap (st.entriesTarget (st.canon map) (st.canon set))
+  let st := st.addValue name (.ref ts) ty
+  let st := st.addValue length (.extent name) (σ.int 64 false)
+  st.addFact s!"{name}:formation" [] (.rel (.cmp .eq (.name length) extent)) .formation
+
 /-- The place `path` below one target `t` of the reference value `ref`, in the
 version its root holds now. -/
 def partTarget (st : State σ) (ref : String) (path : SPath) (t : RefTarget) : Option RefTarget :=
@@ -1257,6 +1271,7 @@ inductive Act (σ : StateSetting) where
   | formRange (name length root : String) (path : SPath) (ty : σ.Ty) (selector : Capture) (extent : Term)
   | refPart (name ref : String) (path : SPath) (ty : σ.Ty)
   | slice (name length ref : String) (mode : RangeMode) (lo hi : String) (ty : σ.Ty) (extent : Term)
+  | entries (name length map set : String) (ty : σ.Ty) (extent : Term)
   | declare (x root v ver : String)
   | write (root : String) (place : SPath) (w : WriteKind) (ver : String)
   | through (ref : String) (place : SPath) (w : WriteKind) (ver : String)
@@ -1519,6 +1534,7 @@ def perform (st : State σ) : Act σ → State σ
   | .formRange name len root path ty sel e => st.formRange name len root path ty sel (st.canonTerm e)
   | .refPart name ref path ty => st.refPart name ref path ty
   | .slice name len ref mode lo hi ty e => st.slice name len ref mode lo hi ty (st.canonTerm e)
+  | .entries name len map set ty e => st.selectEntries name len map set ty (st.canonTerm e)
   | .declare x root v ver => st.declare x root v ver
   | .write root place w ver => st.write root (place.canonical st.canon) (st.canonWrite w) ver
   | .through ref place w ver =>
@@ -1621,6 +1637,14 @@ def sliceFormed (st : State σ) (ref : String) (mode : RangeMode) (ty : σ.Ty) (
     tc.rangeKind base == some mode &&
       (tc.elem base).any fun el => ((σ.referent ty).bind σ.element).any (σ.sameTy el)
 
+/-- Whether `ty` is the type of a reference to entries of the map the reference
+value `map` refers to, and `set` refers to a key set [PRE-1]. -/
+def entriesFormed (st : State σ) (map set : String) (ty : σ.Ty) : Bool :=
+  σ.rangeCells.any fun tc =>
+    ((st.tyOf (st.canon set)).bind σ.referent).any tc.keySet &&
+      ((st.tyOf (st.canon map)).bind σ.referent).any fun m => tc.keyed m &&
+        (tc.elem m).any fun el => ((σ.referent ty).bind tc.entryView).any (σ.sameTy el)
+
 /-- Whether a term an act carries reads only values of the state. -/
 def termReadsValues (st : State σ) (t : Term) : Bool :=
   t.stable && t.names.all st.isVal
@@ -1706,7 +1730,7 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
       name != len && st.referenceRange root path ty &&
       sel.operands.all st.readsVal && st.termReadsValues (st.canonTerm e) &&
       (st.passedKept root && match sel with
-      | .plain | .formal _ | .saved _ | .element .. => false
+      | .plain | .formal _ | .saved _ | .element .. | .entries .. => false
       | .interval mode _ _ (some parent) =>
         let ts := st.targetsOf st.nodes.length parent
         !ts.isEmpty && ts.all fun t =>
@@ -1723,6 +1747,12 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
     st.fresh name && st.fresh len && name != len && st.readsVal ref && [lo, hi].all st.readsVal &&
       st.termReadsValues (st.canonTerm e) && !targets.isEmpty && st.placesKnown ref &&
       targets.all fun t => st.sliceFormed ref mode ty t && (st.rootVer t.root).isSome
+  | .entries name len map set ty e =>
+    let targets := st.targetsOf st.nodes.length map
+    st.fresh name && st.fresh len && name != len && st.readsVal map && st.readsVal set &&
+      st.termReadsValues (st.canonTerm e) && !targets.isEmpty && st.placesKnown map &&
+      (st.placesKnown set && st.entriesFormed map set ty) &&
+      targets.all fun t => !t.capture.isRun && (st.rootVer t.root).isSome
   | .declare _ root v ver => st.fresh ver && st.placementFresh root && st.readsVal v
   | .write root place w ver =>
     st.fresh ver && st.capturePath root place && st.writeReads w &&

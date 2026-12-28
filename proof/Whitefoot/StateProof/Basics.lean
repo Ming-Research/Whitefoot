@@ -657,6 +657,15 @@ theorem fits_congr {v v' : SValuation} {memo memo' : List (String × Option Held
         dsimp only
         rw [h1, h2, h3]
     | _ => cases parent <;> rfl
+  | entries map set =>
+    rw [hcap] at hop
+    have h1 := hm map (hop map (by simp [Capture.operands, Capture.parent?]))
+    have h2 := hm set (hop set (by simp [Capture.operands, Capture.positions]))
+    cases h with
+    | range b es ks =>
+      dsimp only
+      rw [h1, h2]
+    | _ => rfl
   | _ => cases h <;> rfl
 
 /-- What a target gives a reference reads only the place of the target's root,

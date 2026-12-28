@@ -198,7 +198,9 @@ a run, and `below` starts with the offset of one of its elements [REF-4], or
 one place a header saved. An
 interval uses the values of its two endpoints at formation, and records the
 reference value it is taken through, if any: to an earlier selection it slices,
-or to the one place whose elements it selects. A loop's header knows
+or to the one place whose elements it selects. The entries a key set selects are
+known by the two reference values they were formed from, one to the map and one to
+the set [PRE-1]. A loop's header knows
 a run, or a place at or below a known one, only as the reference its holder
 has in the iteration (`saved`), with the location the header gives it, whose
 shape the target's path is a prefix of. -/
@@ -211,12 +213,14 @@ inductive Capture where
   | all
   | saved (location : HeaderLoc)
   | element (parent : String) (below : SPath)
+  | entries (map set : String)
   deriving DecidableEq, Repr
 
 def Capture.positions : Capture → List String
   | .interval _ l h _ => [l, h]
   | .page i | .segment i => [i]
   | .element _ below => below.subscripts
+  | .entries _ set => [set]
   | _ => []
 
 /-- The step a run's selection adds to a location's shape. A formal's run
@@ -227,11 +231,13 @@ def Capture.steps : Capture → List RangeStep
   | .page .. => [.page]
   | .segment .. => [.segment]
   | .all => [.segAll]
+  | .entries .. => [.entries]
   | .formal _ | .plain | .element .. | .saved _ => []
 
 def Capture.parent? : Capture → Option String
   | .interval _ _ _ parent => parent
   | .element parent _ => some parent
+  | .entries map _ => some map
   | _ => none
 
 def Capture.operands (c : Capture) : List String := c.positions ++ c.parent?.toList
@@ -242,6 +248,7 @@ def Capture.mode? : Capture → Option RangeMode
   | .plain | .element .. => none
   | .interval mode .. | .formal mode => some mode
   | .page _ | .segment _ | .all => some .contiguous
+  | .entries .. => some .run
   | .saved l => l.mode
 
 /-- Whether the place the target's path names leads to `b`: it is the array
@@ -249,7 +256,7 @@ of a run formed there, and covers whatever a saved reference has, as it does
 the array of a run a part or an element is taken of, which may be a saved
 one. -/
 def Capture.leadsTo (known b : Place) : Capture → Bool
-  | .saved _ | .element .. | .interval _ _ _ (some _) => known.covers b
+  | .saved _ | .element .. | .interval _ _ _ (some _) | .entries .. => known.covers b
   | _ => known == b
 
 def Capture.canonical (f : String → String) : Capture → Capture
@@ -257,6 +264,7 @@ def Capture.canonical (f : String → String) : Capture → Capture
   | .page i => .page (f i)
   | .segment i => .segment (f i)
   | .element parent below => .element (f parent) (below.canonical f)
+  | .entries map set => .entries (f map) (f set)
   | c => c
 
 /-- Whether a capture selects a run of elements, and not one place. -/

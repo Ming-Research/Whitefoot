@@ -545,15 +545,17 @@ def Act.binds? {σ : StateSetting} : Act σ → Option String
   | .declare _ _ x _ | .write _ _ (.value x) _ | .through _ _ (.value x) _ => some x
   | _ => none
 
-/-- The reference value an act takes a part or a run of. -/
-def Act.divides? {σ : StateSetting} : Act σ → Option String
-  | .refPart _ ref .. | .slice _ _ ref .. => some ref
-  | .formRange _ _ _ _ _ (.interval _ _ _ parent) _ => parent
-  | _ => none
+/-- The reference values an act takes a part or a run of, or selects entries by. -/
+def Act.divides {σ : StateSetting} : Act σ → List String
+  | .refPart _ ref .. | .slice _ _ ref .. => [ref]
+  | .entries _ _ map set .. => [map, set]
+  | .formRange _ _ _ _ _ (.interval _ _ _ parent) _ => parent.toList
+  | _ => []
 
 /-- The name an act gives a reference value it makes or reads. -/
 def Act.makesReference? {σ : StateSetting} : Act σ → Option String
-  | .form name .. | .formRange name .. | .refPart name .. | .slice name .. | .read name .. => some name
+  | .form name .. | .formRange name .. | .refPart name .. | .slice name .. | .entries name ..
+  | .read name .. => some name
   | _ => none
 
 /-- Whether an act can end a reference, or change what no root of the state reads. -/
@@ -574,7 +576,7 @@ made or read under a name, with no act since that can end one. A binding that al
 holds the value does not do, for it may have ended, and nothing asks its validity of
 an act that binds. What the acts take a part or a run of is one of `made` or held by a
 binding of the state, whose validity `ActTaken` asks (`referenceValid`, `rangeAt`,
-`sliceAt`). Of a reference no binding holds that says nothing, so a use of one that
+`sliceAt`, `mapEntriesAt`). Of a reference no binding holds that says nothing, so a use of one that
 ended would pass for a live one's. The write through one has a condition of its own
 (`TemporaryResolves`), since an exchange writes one place before it writes through the
 reference to the other [OP-11]. -/
@@ -584,7 +586,7 @@ def State.temporariesKept {σ : StateSetting} (st : State σ) (made : List Strin
     let next := st.perform act
     let refers := fun (x : String) => ((st.tyOf (st.canon x)).bind σ.referent).isSome
     act.binds?.all (fun x => !refers x || made.contains (st.canon x)) &&
-      act.divides?.all (fun x => !refers x || !(st.holdersOf x).isEmpty || made.contains (st.canon x)) &&
+      act.divides.all (fun x => !refers x || !(st.holdersOf x).isEmpty || made.contains (st.canon x)) &&
       st.bindsWhole act &&
       next.temporariesKept (if act.mayEnd then [] else (act.makesReference?.map next.canon).toList ++ made) acts
 
@@ -703,6 +705,24 @@ def sliceAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt 
       sameHeld (v.own name) (some (.range b es ks)) &&
       evalInt σ.toRelSetting (frameOf σ st memo a.entry a.store a.history) extent == some (Int.ofNat es.length)
   | _, _ => false
+
+/-- Source evidence for the entries a key set selects [PRE-1]: both references are
+valid, and the run is that of the keys the set holds now, in the order of their
+insertion, in the map the other refers to. It depends on the key sets both
+references carry and on the set itself. Each entry has the element type, and the
+extent gives the number of keys, which can be none. -/
+def mapEntriesAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
+    (name map set : String) (ty : σ.Ty) (extent : Term) : Bool :=
+  let memo := evalAll σ v st
+  match σ.referent ty, contentIn memo (st.canon map), contentIn memo (st.canon set) with
+  | some target, some (.ref p ms), some (.ref q ss) =>
+    ((ownedAt a.store q).bind Prelude.KeySet.ofOwned).any fun keys =>
+      let run := (Sel.entries p keys).capture (ms ++ ss ++ [q])
+      referenceValid st a v map && referenceValid st a v set &&
+        captureTyped σ target (some .run) a.store p run && sameHeld (v.own name) (some run) &&
+        evalInt σ.toRelSetting (frameOf σ st memo a.entry a.store a.history) extent ==
+          some (Int.ofNat keys.keys.length)
+  | _, _, _ => false
 
 /-- Direct accesses below a private formal root use the validity of
 its parameter at this arrival, independently of version reuse. -/
@@ -998,6 +1018,9 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       sliceAt σ st v a name ref mode lo hi ty (st.canonTerm e) = true ∧
       ((∀ b es ks, contentIn (evalAll σ v st) (st.canon ref) ≠ some (.range b es ks)) →
         TakesSlots σ ((st.tyOf (st.canon ref)).bind σ.referent) (some ty) (v.own name))
+  | .entries name len map set ty e =>
+    a' = a ∧ NewNodesTaken σ st v (.entries name len map set ty e) ∧
+      mapEntriesAt σ st v a name map set ty (st.canonTerm e) = true
   | .formRange name len root path ty sel e =>
     a' = a ∧ NewNodesTaken σ st v (.formRange name len root path ty sel e) ∧
       rangeAt σ st v a name root path ty sel (st.canonTerm e) = true ∧

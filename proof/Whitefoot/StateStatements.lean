@@ -683,7 +683,8 @@ def ValuesForCovered : Prop :=
 
 /-- The acts that make values keep a covered arrival covered: a literal, a
 read, a read through a reference, a row's application, a construction, a
-measure's read of a place or of what a reference names, a run's length, a part of a run, a constant's read, a value of its own, a reference's formation and a payload
+measure's read of a place or of what a reference names, a run's length, a part of a run, the
+entries a key set selects, a constant's read, a value of its own, a reference's formation and a payload
 binder's referent, each formed in a well-formed state. Proved by piece 1
 (#894). -/
 def ValueActsCovered : Prop :=
@@ -698,7 +699,8 @@ def ValueActsCovered : Prop :=
       (∃ name ref path ty, act = .refPart name ref path ty) ∨
       (∃ name tag fields ty, act = .construct name tag fields ty) ∨
       (∃ name root path m, act = .measureAt name root path m) ∨ (∃ name ref, act = .lengthOf name ref) ∨
-      (∃ name len ref mode lo hi ty e, act = .slice name len ref mode lo hi ty e) →
+      (∃ name len ref mode lo hi ty e, act = .slice name len ref mode lo hi ty e) ∨
+      (∃ name len map set ty e, act = .entries name len map set ty e) →
     ActTaken σ st v a a' act → ∃ w, CoversUnder σ (st.perform act) a' w ∧ ActOutput st act v w
 
 /-- Two arrivals agree on what a state reads of the store, the roots of

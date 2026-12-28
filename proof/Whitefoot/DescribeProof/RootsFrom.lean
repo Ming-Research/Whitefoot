@@ -328,6 +328,10 @@ theorem act_from (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = tru
     exact from_quiet (slice_wf w (fresh_name h1) (fresh_name h2) (bne_iff_ne.1 h3) h4
       (List.all_eq_true.1 h5 lo List.mem_cons_self)
       (List.all_eq_true.1 h5 hi (List.mem_cons_of_mem _ List.mem_cons_self)) (termReads_ok h6)).1
+  | entries name len map set ty e =>
+    simp only [Act.formedIn, Bool.and_eq_true] at formed
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, _⟩, _⟩, _⟩, _⟩ := formed
+    exact from_quiet (selectEntries_wf w (fresh_name h1) (fresh_name h2) (bne_iff_ne.1 h3) h4 h5 (termReads_ok h6)).1
   | write root place wk ver => exact write_from _ _ _ _ _
   | through ref place wk ver =>
     show RootsFrom st (st.writeThrough ref (st.targetsOf st.nodes.length ref) (place.canonical st.canon)

@@ -22,14 +22,8 @@ def Act.ends (st : State σ) (v : SValuation) (a : ArrivalAt σ) : Act σ → Op
 
 /-- Whether an act gives a reference a name before a binding holds it. -/
 def Act.givesReference : Act σ → Bool
-  | .form .. | .formRange .. | .refPart .. | .slice .. | .atomic .. | .read .. => true
+  | .form .. | .formRange .. | .refPart .. | .slice .. | .entries .. | .atomic .. | .read .. => true
   | _ => false
-
-/-- The reference that an act takes a part of, or another run of. -/
-def Act.parent? : Act σ → Option String
-  | .slice _ _ ref .. | .refPart _ ref .. => some ref
-  | .formRange _ _ _ _ _ (.interval _ _ _ parent) _ => parent
-  | _ => none
 
 /-- The acts are taken from the arrival `a` in the state `st` to `b`, and none
 of them ends a reference that holds `h`. -/
@@ -65,7 +59,7 @@ inductive LiveReference (st : State σ) (a0 : ArrivalAt σ) (inputs : SValuation
       act.givesReference = true →
       (st.applyAll before).has ((st.applyAll (before ++ act :: since)).canon ref) = false →
       ((st.applyAll before).perform act).has ((st.applyAll (before ++ act :: since)).canon ref) = true →
-      (∀ parent, act.parent? = some parent → ∀ u, there u → CoversUnder σ (st.applyAll before) b u →
+      (∀ parent ∈ act.divides, ∀ u, there u → CoversUnder σ (st.applyAll before) b u →
         LiveReference st a0 inputs before b there u parent) →
       contentIn (evalAll σ v (st.applyAll (before ++ act :: since)))
         ((st.applyAll (before ++ act :: since)).canon ref) = some h →

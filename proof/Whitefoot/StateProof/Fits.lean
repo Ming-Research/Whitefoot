@@ -437,6 +437,7 @@ theorem selectionAt_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.
   | formal _ => cases hsel
   | saved _ => cases hsel
   | element _ _ => cases hsel
+  | entries _ _ => cases hsel
 
 /-- Elements a selector captured fit a target of that capture, whose path leads
 to the place the selector applies to. A part of another run needs no path. -/
@@ -498,6 +499,7 @@ theorem fits_of_run {t : RefTarget} {v : SValuation} {memo : List (String × Opt
   | formal _ => rfl
   | saved _ => rw [hcap] at hrun; exact hrun.elim
   | element _ _ => rfl
+  | entries _ _ => rw [hcap] at hrun; exact hrun.elim
 
 /-! ### The formation of a run -/
 
@@ -772,6 +774,50 @@ theorem sliceAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {a : A
     · rw [hp]
       exact decide_eq_true ⟨rfl, h1, h2, h4⟩
   · cases h
+
+/-- What the evidence for selected entries says: both references hold one place,
+the set there has some keys, and the reference holds the entries of the map at
+those keys, in their order [PRE-1]. -/
+theorem mapEntriesAt_parts {st : State σ} {v : SValuation} {a : ArrivalAt σ} {name map set : String} {ty : σ.Ty}
+    {extent : Term} (h : mapEntriesAt σ st v a name map set ty extent = true) :
+    ∃ target p ms q ss keys, σ.referent ty = some target ∧
+      contentIn (evalAll σ v st) (st.canon map) = some (.ref p ms) ∧
+      contentIn (evalAll σ v st) (st.canon set) = some (.ref q ss) ∧
+      (ownedAt a.store q).bind Prelude.KeySet.ofOwned = some keys ∧
+      referenceValid st a v map = true ∧ referenceValid st a v set = true ∧
+      captureTyped σ target (some .run) a.store p
+        (.range p.keyedBase (keys.keys.map p.entry) (ms ++ ss ++ [q])) = true ∧
+      v.own name = some (.range p.keyedBase (keys.keys.map p.entry) (ms ++ ss ++ [q])) ∧
+      evalInt σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history) extent =
+        some (Int.ofNat keys.keys.length) := by
+  unfold mapEntriesAt at h
+  dsimp only at h
+  split at h
+  · next target p ms q ss ht hm hs =>
+    obtain ⟨keys, hk, h⟩ := (Option.any_eq_true _ _).1 h
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    exact ⟨target, p, ms, q, ss, keys, ht, hm, hs, hk, h.1.1.1.1, h.1.1.1.2, h.1.1.2, sameHeld_eq h.1.2, h.2⟩
+  · cases h
+
+/-- The entries a formation selects are those its target says. -/
+theorem mapEntriesAt_fits {st : State σ} {v : SValuation} {a : ArrivalAt σ} {name map set : String} {ty : σ.Ty}
+    {extent : Term} (h : mapEntriesAt σ st v a name map set ty extent = true) :
+    ∃ g, v.own name = some g ∧ ∀ t : RefTarget, t.capture = .entries (st.canon map) (st.canon set) →
+      t.fits σ v (evalAll σ v st) st.tyOf g = true := by
+  obtain ⟨_, p, _, _, _, keys, _, hm, hs, _, _, _, _, own, _⟩ := mapEntriesAt_parts h
+  refine ⟨_, own, fun t ht => ?_⟩
+  unfold RefTarget.fits
+  rw [ht]
+  dsimp only
+  rw [hm, hs]
+  dsimp only
+  refine Bool.and_eq_true_iff.2 ⟨decide_eq_true ⟨rfl, rfl⟩, List.all_eq_true.2 fun x hx => ?_⟩
+  obtain ⟨k, _, rfl⟩ := List.mem_map.1 hx
+  have last : (p.entry k).path.getLast? = some (Sparse.index k) := by
+    show (p.path ++ [Layout.slots, Sparse.index k]).getLast? = _
+    simp
+  rw [last, Option.any_some]
+  exact beq_iff_eq.2 rfl
 
 /-! ### A saved reference -/
 

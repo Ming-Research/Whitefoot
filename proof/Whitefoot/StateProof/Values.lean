@@ -78,7 +78,11 @@ theorem sourceFactsHold_of_pieces (hv : ValueActsCovered) (he : EdgeActsCovered)
   | slice n len r mode lo hi ty e =>
     exact hv σ st a a' v _ hl hwf hf hc
       (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-        (Or.inr (Or.inr (Or.inr (Or.inr ⟨_, _, _, _, _, _, _, _, rfl⟩))))))))))))) htk
+        (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨_, _, _, _, _, _, _, _, rfl⟩)))))))))))))) htk
+  | entries n len m s ty e =>
+    exact hv σ st a a' v _ hl hwf hf hc
+      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+        (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨_, _, _, _, _, _, rfl⟩)))))))))))))) htk
   | declare x r y ver => exact he σ st a a' v _ hl hwf hf hc (Or.inl ⟨_, _, _, _, rfl⟩) htk
   | write r p w ver => exact (hw _ _ _ _ rfl).elim
   | through r p w ver => exact (ht _ _ _ _ rfl).elim
@@ -1716,6 +1720,14 @@ theorem sliceAt_spec {st : State σ} {v : SValuation} {a : ArrivalAt σ} {name r
     exact ⟨_, _, sameHeld_eq h.1.2, rfl, h.2⟩
   · cases h
 
+theorem mapEntriesAt_spec {st : State σ} {v : SValuation} {a : ArrivalAt σ} {name map set : String} {ty : σ.Ty}
+    {extent : Term} (h : mapEntriesAt σ st v a name map set ty extent = true) :
+    ∃ (n : Nat) (h : Held), v.own name = some h ∧ derefStep h .len = some (.inr n) ∧
+      evalInt σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history) extent =
+        some (Int.ofNat n) := by
+  obtain ⟨_, p, _, _, _, keys, _, _, _, _, _, _, _, own, number⟩ := mapEntriesAt_parts h
+  exact ⟨(keys.keys.map p.entry).length, _, own, rfl, by rw [List.length_map]; exact number⟩
+
 /-- What a reference value to a run of elements holds is the state's own
 value of its name. -/
 theorem ranged_content {T : State σ} (hw : T.WellFormed = true) {v : SValuation} {name : String}
@@ -1867,6 +1879,27 @@ theorem slice_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ}
     ⟨fun _ _ => rfl, fun _ _ => rfl⟩⟩
   obtain ⟨u, _, hu⟩ := List.mem_filterMap.1 ht
   unfold State.sliceTarget at hu
+  obtain ⟨ver, _, rfl⟩ := Option.map_eq_some_iff.1 hu
+  rfl
+
+/-- The entries a key set selects in a map. -/
+theorem entries_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ}
+    {v : SValuation} {name len map set : String} {ty : σ.Ty} {e : Term}
+    (hw : st.WellFormed = true) (hf : (Act.entries name len map set ty e).formedIn st = true)
+    (hc : CoversUnder σ st a v) (htk : ActTaken σ st v a a' (.entries name len map set ty e)) :
+    ∃ u, CoversUnder σ (st.perform (.entries name len map set ty e)) a' u ∧
+      ActOutput st (.entries name len map set ty e) v u := by
+  obtain ⟨rfl, hn, selects⟩ := htk
+  have hf' := hf
+  simp only [Act.formedIn, Bool.and_eq_true] at hf'
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, _⟩, _⟩, h6⟩, _⟩, _⟩, _⟩, _⟩ := hf'
+  have hwT := perform_wf hT hl hw hf
+  refine ⟨v, formRun_covered (ts := (st.targetsOf st.nodes.length map).filterMap
+      (st.entriesTarget (st.canon map) (st.canon set))) hl hw hwT.2 hwT.1.1.1 h1 h2
+    (bne_iff_ne.1 h3) h6 (fun t ht => ?_) rfl (fun n hm h => (hn n hm h).1) (mapEntriesAt_spec selects) hc,
+    ⟨fun _ _ => rfl, fun _ _ => rfl⟩⟩
+  obtain ⟨u, _, hu⟩ := List.mem_filterMap.1 ht
+  unfold State.entriesTarget at hu
   obtain ⟨ver, _, rfl⟩ := Option.map_eq_some_iff.1 hu
   rfl
 
@@ -2248,7 +2281,7 @@ theorem valueActsCovered (hT : TransfersExtend) : ValueActsCovered := by
   rcases hact with ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩ |
     ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ | ⟨_, _, _, _, e, rfl⟩ | ⟨_, _, _, _, _, _, _, rfl⟩ |
     ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩ | ⟨_, _, rfl⟩ |
-    ⟨_, _, _, _, _, _, _, _, rfl⟩
+    ⟨_, _, _, _, _, _, _, _, rfl⟩ | ⟨_, _, _, _, _, _, rfl⟩
   · exact lit_covered hT hl hw hf hc htk
   · exact read_covered hT hl hw hf hc htk
   · exact readThrough_covered hT hl hw hf hc htk
@@ -2265,6 +2298,7 @@ theorem valueActsCovered (hT : TransfersExtend) : ValueActsCovered := by
   · exact measureAt_covered hT hl hw hf hc htk
   · exact lengthOf_covered hT hl hw hf hc htk
   · exact slice_covered hT hl hw hf hc htk
+  · exact entries_covered hT hl hw hf hc htk
 
 end ValueActs
 end StateProof

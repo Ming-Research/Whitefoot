@@ -206,6 +206,9 @@ theorem act_roots {act : Act σ} (rootless : DescribeProof.Formed.rooting act = 
   | slice name len ref mode lo hi ty e =>
     exact .grown (((grown_addValue _ _ _ _).trans (grown_addValue _ _ _ _)).trans
       (grown_addFact _ _ _ _ (by decide)))
+  | entries name len map set ty e =>
+    exact .grown (((grown_addValue _ _ _ _).trans (grown_addValue _ _ _ _)).trans
+      (grown_addFact _ _ _ _ (by decide)))
   | write root place w ver => exact roots_write _ _ _ _ _
   | through ref place w ver => exact roots_writeThrough _ _ _ _ _ _ _
   | branch c truth site => exact .grown (grown_addFact _ _ _ _ (by decide))

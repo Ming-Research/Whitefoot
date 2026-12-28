@@ -114,12 +114,13 @@ structure WalksRootless (rd : ActReads σ) (fuel : Nat) : Prop where
   steps : ∀ name j ss, Gives (stepsActs rd name fuel j ss) fun x => Rootless x.1
 
 /-- The only extent expressions produced by evaluation are differences of
-endpoint names. An ordinary borrow has no extent. -/
+endpoint names, and the length a key set has. An ordinary borrow has no extent. -/
 def sourceShape : Act σ → Bool
   | .form _ _ _ _ extent => extent.isNone
   | .formRange _ _ _ _ _ _ (.sub (.name _) (.name _))
-  | .slice _ _ _ _ _ _ _ (.sub (.name _) (.name _)) => true
-  | .formRange .. | .slice .. | .arm .. => false
+  | .slice _ _ _ _ _ _ _ (.sub (.name _) (.name _))
+  | .entries _ _ _ _ _ (.name _) => true
+  | .formRange .. | .slice .. | .entries .. | .arm .. => false
   | _ => true
 
 def outsideEvaluation (a : Act σ) : Bool := rooting a || !sourceShape a

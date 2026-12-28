@@ -196,7 +196,7 @@ def State.lengthAt (st : State σ) (p : ActPath) : Option (State σ × Term) :=
 def Act.gives (n : String) : Act σ → Bool
   | .lit x .. | .read x .. | .readThrough x .. | .row x .. | .construct x .. | .measureThrough x ..
   | .measureAt x .. | .lengthOf x .. | .constant x .. | .own x .. | .form x .. | .refPart x .. => x == n
-  | .formRange x len .. | .slice x len .. => x == n || len == n
+  | .formRange x len .. | .slice x len .. | .entries x len .. => x == n || len == n
   | .declare _ _ _ ver | .write _ _ _ ver | .through _ _ _ ver | .atomic _ ver .. => ver == n
   | .branch .. | .arm .. | .binder .. | .leave .. => false
 
@@ -271,7 +271,7 @@ def judgeRange (derives : State σ → Obligation → Bool) (st : State σ) (roo
       askRel derives view (rLt index len)
     | none => [.unread "the length a segment is selected in"]
   | .all => []
-  | .plain | .formal _ | .saved _ | .element .. => [.unread "the endpoints of a run"]
+  | .plain | .formal _ | .saved _ | .element .. | .entries .. => [.unread "the endpoints of a run"]
 
 /-- The runs a symbolic code forms whose endpoints are not derived to lie in
 their base. -/

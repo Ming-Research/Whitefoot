@@ -917,7 +917,9 @@ def RangeSource.within (src : RangeSource) (σ : StateSetting) (base : Option Pl
 an interval are the slots from its lower endpoint up to its upper one, in
 order, or that part of the run, or of the slots of the place, that the
 reference it was taken through leads to; those of a page, a segment or
-the whole storage are slots there; and what a header saved lies at or below
+the whole storage are slots there; those a key set selects are entries of the map,
+with the key sets both references carry and the set itself, in that order, which
+entries the set selected being asked where the run is formed (`mapEntriesAt`); and what a header saved lies at or below
 the place of the path, an element of a run in a slot of that place where it has
 elements, and at a place the header's location names (`RefTarget.placed`), so
 that what is written through it is a place the header lists. A formal's run is the one the entry gives, and the place
@@ -946,6 +948,12 @@ def RefTarget.fits (t : RefTarget) (σ : StateSetting) (v : SValuation) (memo : 
     | _, _ => false
   | .page _, .range _ es _ | .segment _, .range _ es _ | .all, .range _ es _ =>
     es.all fun p => (t.slotAt σ idx base parent (tyOf t.ver) p).isSome
+  | .entries map set, .range b es ks =>
+    match contentIn memo map, contentIn memo set with
+    | some (.ref p ms), some (.ref q ss) =>
+      decide (b = p.keyedBase ∧ ks = ms ++ ss ++ [q]) &&
+        es.all fun x => x.path.getLast?.any fun k => x == p.below [Layout.slots, k]
+    | _, _ => false
   | .saved l, .range _ es _ =>
     es.all fun p => (t.leadsTo σ idx base parent (tyOf t.ver) p && t.inSlot σ idx base parent (tyOf t.ver) p) &&
       t.placed σ l base parent (tyOf t.ver) (contentValue memo t.ver) (referent.bind σ.element) p
