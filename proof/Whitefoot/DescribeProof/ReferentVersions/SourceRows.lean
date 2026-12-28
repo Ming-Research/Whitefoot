@@ -147,24 +147,6 @@ theorem row_cut {eval : Term → Option Int} {row : RowRegion} {store : Store} {
       rw [stepsEq]
       exact TypedPath.run_take goes.1 _
 
-theorem listed_cut {eval : Term → Option Int} {row : RowRegion} {store : Store} {p : Place}
-    (same : o.sameRow own.row body.row = true)
-    (listed : ParameterListed σ tc own o d ty t)
-    (read : CoversRead own o (positionTerms σ d) eval val)
-    (held : captureTyped σ ty d.mode store p h = true) (member : row ∈ d.writes) :
-    ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧
-      CutSelects σ ty h (row.region eval) e.path ∧ CutSelects σ ty h (row.reached.region eval) e.path := by
-  obtain ⟨c, ts, compared, resolved, goes⟩ := listed.written eval val read row member
-  unfold comparedCovers at compared
-  rcases List.mem_append.mp compared with inRow | clause
-  case inr =>
-    obtain ⟨_, _, eq⟩ := List.mem_map.mp clause
-    cases eq
-  unfold Boundary.rowCovers at inRow
-  obtain ⟨e, he, eq⟩ := List.mem_map.mp inRow
-  obtain ⟨write, rfl⟩ := Prod.mk.inj eq
-  exact row_cut same he write resolved goes held
-
 /-! ## The offsets do not matter
 
 A cut entry ends before every subscript, so the same entry covers the region
@@ -254,16 +236,6 @@ private theorem constant_read : CoversRead own o (positionTerms σ d) (fun _ => 
   have eq := Option.some.inj eq
   show 0 = k
   omega
-
-/-- Any consistent reading of the offsets finds the entry, also where the
-execution never reaches the point. -/
-theorem listed_entry {row : RowRegion} {store : Store} {p : Place}
-    (same : o.sameRow own.row body.row = true) (listed : ParameterListed σ tc own o d ty t)
-    (held : captureTyped σ ty d.mode store p h = true) (member : row ∈ d.writes) (eval : Term → Option Int) :
-    ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧
-      CutSelects σ ty h (row.region eval) e.path ∧ CutSelects σ ty h (row.reached.region eval) e.path := by
-  obtain ⟨e, mem, cat, param, direct, reached⟩ := listed_cut same listed constant_read held member
-  exact ⟨e, mem, cat, param, direct.offsets eval, reached.offsets eval⟩
 
 /-- The regions read from the function's declaration select the same entries,
 so the row of one node of the function serves all its states. -/

@@ -53,13 +53,4 @@ theorem HeaderStart.projected (start : HeaderStart row alive st v a u)
   cases atEntry.symm.trans value
   exact ⟨mode, ⟨b, es, ks, eq, count⟩, written⟩
 
-theorem header_start_of_arrival {h : HeaderInfo} {nexts : List (State σ)} {input : State σ}
-    (arrived : ArrivesAtHeader σ st h nexts input a v)
-    (base : ∀ b w, FromFirst st h b w a v → AtFormals st w (ValueAt σ row alive b.store)) :
-    ∃ b w, HeaderStart row alive st v b w := by
-  obtain ⟨laws, _, _, formed, arrival⟩ := arrived
-  have parts := headerParts_of laws formed
-  obtain ⟨b, w, first⟩ := fromFirst (fun e he x hx => (parts.params e he x hx).1) arrival
-  exact ⟨b, w, first.covers, first.inputs, base b w first⟩
-
 end Kernel.ReferentVersions

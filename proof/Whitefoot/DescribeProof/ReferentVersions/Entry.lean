@@ -201,63 +201,6 @@ theorem at_entry (laws : StateLaws σ) {sig : EntrySig σ} (entry : EntryArrival
       exact entryRoots_names_param entry.1 param
     exact ⟨⟨entryVerName x, by rw [like.1.roots]; exact entryRoots_root_param entry.1 param⟩, formal?_of_name name⟩
 
-theorem entry_filled (laws : StateLaws σ) {sig : EntrySig σ} (entry : EntryArrival σ sig a)
-    (like : Extend.QuietWF (entryRoots σ sig) st) (cover : CoversUnder σ st a v)
-    {r ver : String} {d : FormalReads} {h : Held} (formal : st.formal? r = some d)
-    (root : st.rootVer r = some ver) (cap : a.capture d = some h) :
-    FilledSlots h (contentValue (evalAll σ v st) ver) := by
-  have mem := mem_of_lookup _ root
-  have name : ver = entryVerName r := (entryRoots_root_mem entry.1 (like.1.roots ▸ mem)).1
-  obtain ⟨_, _, agreement⟩ := cover.2.2.2.1 (r, ver) mem
-  dsimp only at agreement
-  unfold RootAgreement at agreement
-  rw [formal] at agreement
-  obtain ⟨c, _, parts⟩ := Iterations.formalParts_of laws agreement
-  have actual := captured laws cover formal root (at_entry laws entry like cover formal).2.2 parts.capture
-  have eq := Option.some.inj (actual.symm.trans cap)
-  rw [← eq, name, parts.snapshot]
-  exact filled_capture parts.held
-
-theorem entry_versions (laws : StateLaws σ) {sig : EntrySig σ} (entry : EntryArrival σ sig a)
-    (cover : CoversUnder σ (stateAtEntry σ sig).readMeasures a v) (later : List (Act σ)) :
-    ReferentVersionsAt (fun _ => True) (stateAtEntry σ sig).readMeasures v a later ∧
-      ParametersValidAt (fun _ => True) (stateAtEntry σ sig).readMeasures a later := by
-  have like := DescribeProof.entry_state laws entry.1
-  refine ⟨⟨?_, ?_, ?_, ?_⟩, ?_, fun _ _ _ _ _ _ => trivial⟩
-  · intro r _ _ d ver ty formal root type
-    exact (at_entry laws entry like cover formal).1.typed root type
-  · intro use mem r path place steps known _ valid
-    obtain ⟨d, formal⟩ := Option.isSome_iff_exists.mp known
-    exact (at_entry laws entry like cover formal).1
-  · intro _ _ _ _ _ r i rest _ _ d formal _ _ b es ks cap z q _ _ slot ver w root value
-    exact entry_filled laws entry like cover formal root cap b es ks rfl z.toNat q slot w value
-  · intro _ _ _ _ _ _ _ _ _ _ _ _ _ d formal _ b es ks cap j p slot ver w root value
-    have saved := captured laws cover formal root (at_entry laws entry like cover formal).2.2 cap
-    exact entry_filled laws entry like cover formal root saved b es ks rfl j p slot w value
-  · intro use mem r path place
-    cases formal : (stateAtEntry σ sig).readMeasures.formal? r with
-    | none => unfold formalValid; rw [formal]; rfl
-    | some d => exact (at_entry laws entry like cover formal).2.1
-
-/-- At a cut the trace gives validity through the row's `ValidWith` field,
-even when the remaining formation has no event of its own. -/
-theorem of_trace {P : Type} {m : Machine P} {s : StrandId} {act : ActId} {acc : List RowEvent}
-    (valid : ValidWith m s act acc st a) {r ver : String} {d : FormalReads}
-    (formal : st.formal? r = some d) (root : st.rootVer d.parameter = some ver)
-    (placed : a.place d.parameter = some (Place.binding act d.parameter))
-    (trace : refValid (m.emit s (acc.map RowEvent.toEvKind)).trace (.binding act d.parameter) = true) :
-    formalValid st a r = true := by
-  have kept := List.all_eq_true.mp valid (d.parameter, ver) (mem_of_lookup _ root)
-  rw [Bool.or_eq_true, Bool.not_eq_true'] at kept
-  rcases kept with ended | kept
-  · rw [trace] at ended
-    cases ended
-  · unfold formalValid
-    rw [formal]
-    change (a.place d.parameter).any (fun q => σ.refValid a.history q.root) = true
-    rw [placed]
-    exact kept
-
 end ReferentVersions
 
 end Kernel

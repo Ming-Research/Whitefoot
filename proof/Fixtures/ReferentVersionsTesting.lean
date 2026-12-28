@@ -453,6 +453,5 @@ end ReferentVersionsTesting.Filled
 #print axioms Kernel.ReferentVersions.values_header
 #print axioms Kernel.ReferentVersions.AtFormals.regions
 #print axioms Kernel.ReferentVersions.other_at_apart
-#print axioms Kernel.ReferentVersions.listed_cut
 #print axioms Kernel.ReferentVersions.edit_typed
 #print axioms Kernel.ReferentVersions.fills_at

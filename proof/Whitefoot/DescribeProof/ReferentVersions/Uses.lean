@@ -44,13 +44,15 @@ theorem FixedUse.unplaced (use : FixedUse (R := R) (src := src) st pre r d) (for
   cases impossible
 
 /-- The physical event at a prefix cannot destroy the entry capture.
+As in `FromAct`, an act's own inputs are given to new names alone.
 The comparison concerns no other reference stored in the frame. -/
 def EventsSpare (st : State (R.setting src)) (a : ArrivalAt (R.setting src))
     (inputs : SValuation → Prop) (pre : List (Act (R.setting src))) (d : FormalReads) (q : Place) : Prop :=
   ∀ before act after, pre = before ++ act :: after →
   ∀ c e prior, ActsTaken (R.setting src) st before a c inputs prior →
   ∀ u, prior u → CoversUnder (R.setting src) (st.applyAll before) c u →
-  ∀ batch, ActTaken (R.setting src) (st.applyAll before) (u.supply batch) c e act →
+  ∀ batch : List (String × Option Held), (∀ n ∈ (st.applyAll before).nodes, batch.lookup n.name = none) →
+  ActTaken (R.setting src) (st.applyAll before) (u.supply batch) c e act →
   ∀ h, a.capture d = some h → SparesBinding (st.applyAll before) c e (u.supply batch) d.parameter q h act
 
 theorem FixedUse.valid (use : FixedUse (R := R) (src := src) st pre r d)
@@ -77,7 +79,7 @@ theorem FixedUse.valid (use : FixedUse (R := R) (src := src) st pre r d)
   have initial := ((acts_back taken possible).2.2.2 d.parameter away).symm.trans here
   simp only [formalValid, formal, Option.all_some, here, Option.any_some]
   refine valid_prefix (q := Place.binding f.readAct d.parameter) taken possible live ?_
-  intro before act after eq c e held earlier u given cover batch one
+  intro before act after eq c e held earlier u given cover batch fresh one
   obtain ⟨at_, kept, plain⟩ := use.roots before (act :: after) eq
   have origin : Origin R src m prior s f.readAct (SPt.of f.point) st a inputs := .inr ⟨f, rfl, rfl, edge⟩
   rw [eq, List.append_assoc] at listed
@@ -91,7 +93,7 @@ theorem FixedUse.valid (use : FixedUse (R := R) (src := src) st pre r d)
   subst q
   unfold ArrivalAt.capture at cap
   rw [same, entry] at cap
-  exact ⟨_, h, binding, safe before act after eq c e held earlier u given cover batch one h cap⟩
+  exact ⟨_, h, binding, safe before act after eq c e held earlier u given cover batch fresh one h cap⟩
 
 /-- At a continuation the trace includes precisely the events of the
 call the machine evaluated. No event of the suffix is required. -/
