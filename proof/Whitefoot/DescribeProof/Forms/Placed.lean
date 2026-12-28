@@ -51,31 +51,31 @@ private theorem written_quiet (s o : StrandId) (p : Place) :
     Unbinding (⟨s, Creation.written p, o, false⟩ : Event) := fun _ _ _ h => nomatch h
 
 /-- A write of an object's state ends no reference that names nothing of it. -/
-theorem state_spares {o : ObjId} (apart : ∀ q ∈ held.targets.getD [] ++ held.support.places, q.root ≠ .state o) :
-    held.endedBy (.write ⟨.state o, []⟩) = false := by
+theorem state_spares {k : ObjKind} {o : ObjId} (apart : ∀ q ∈ held.targets.getD [] ++ held.support.places, q.root ≠ k.root o) :
+    held.endedBy (.write ⟨k.root o, []⟩) = false := by
   unfold Held.endedBy
   refine Bool.or_eq_false_iff.2 ⟨List.any_eq_false.mpr fun q mem => ?_, ?_⟩
   · have ne := apart q (List.mem_append_left _ mem)
     simp [invalidates, machineRel, Ne.symm ne]
-  · change held.support.places.any (rangePathEnds (.write ⟨.state o, []⟩)) = false
+  · change held.support.places.any (rangePathEnds (.write ⟨k.root o, []⟩)) = false
     refine List.any_eq_false.mpr fun q mem => ?_
     have ne := apart q (List.mem_append_right _ mem)
     simp [rangePathEnds, invalidates, rangePathRel, Place.covers, ne]
 
 /-- The events of a creation end the references that the write of the handle
 ends, and no other. -/
-theorem valid_created {o : ObjId} {d : Place} (s g : StrandId)
+theorem valid_created {k : ObjKind} {o : ObjId} {d : Place} (s g : StrandId)
     (last : refValid t r = true → ∃ i, lastBind t r = some (i, held.targets.getD [], held.support))
-    (apart : ∀ q ∈ held.targets.getD [] ++ held.support.places, q.root ≠ .state o) :
-    refValid (Creation.createdTrace t s g .shared o d) r = (refValid t r && !held.endedBy (.write d)) := by
+    (apart : ∀ q ∈ held.targets.getD [] ++ held.support.places, q.root ≠ k.root o) :
+    refValid (Creation.createdTrace t s g k o d) r = (refValid t r && !held.endedBy (.write d)) := by
   have quiet : Unbinding (⟨s, .create o, g, false⟩ : Event) := fun _ _ _ h => nomatch h
   have made : refValid (t.push ⟨s, .create o, g, false⟩) r = refValid t r :=
     valid_after_quiet quiet (by simp [invEvOf]) fun _ h => nomatch h
   have last1 := last_kept quiet last
-  have state := valid_after_change last1 (written_kind s g ⟨.state o, []⟩) (written_quiet s g _) rfl
-  have last2 := last_kept (written_quiet s g ⟨.state o, []⟩) last1
+  have state := valid_after_change last1 (written_kind s g ⟨k.root o, []⟩) (written_quiet s g _) rfl
+  have last2 := last_kept (written_quiet s g ⟨k.root o, []⟩) last1
   have handle := valid_after_change last2 (written_kind s g d) (written_quiet s g d) rfl
-  simp only [Creation.createdTrace, ObjKind.root, Creation.append_cons, Creation.append_nil]
+  simp only [Creation.createdTrace, Creation.append_cons, Creation.append_nil]
   rw [handle, state, made, state_spares apart, Bool.not_false, Bool.and_true]
 
 /-- The events of a share end the references that the write of the handle ends,
@@ -102,10 +102,10 @@ variable {σ : StateSetting} {hist : Array Event → σ.History} {st : State σ}
 
 /-- The trace after the creation of an object no reference names, whose handle
 goes to `d`, is the history after the declaration of the root placed there. -/
-theorem historyAfter_create (reads : ReadsTrace σ hist) (before : a.history = hist t) (tied : BoundLast st a t)
+theorem historyAfter_create {k : ObjKind} (reads : ReadsTrace σ hist) (before : a.history = hist t) (tied : BoundLast st a t)
     (unnamed : ∀ r v ts, a.store.root? r = some v → v.targets = some ts →
-      ExitFacts.rootsOf ts v.support (· ≠ .state o)) (w : Owned)
-    (after : a'.history = hist (Creation.createdTrace t s g .shared o d)) :
+      ExitFacts.rootsOf ts v.support (· ≠ k.root o)) (w : Owned)
+    (after : a'.history = hist (Creation.createdTrace t s g k o d)) :
     historyAfter st a a' d (some (.owned w)) (.write d) = true := by
   refine historyAfter_of_held reads before tied after (fun q held _ _ _ there refers whole _ last => ?_)
     fun _ is refers => by cases is; simp [Held.targets] at refers

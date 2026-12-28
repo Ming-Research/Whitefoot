@@ -317,6 +317,7 @@ theorem direct_noncall_row
     (premises : DescribePremises w permits program env start received)
     (free : RaceFreeRuns (R.started program start received) env)
     (reach : Reaches (R.started program start received) env (Machine.start (R.started program start received)) m)
+    (within : ∀ n ∈ m :: prior, Arrivals.HoldsWithin n.store)
     (others : OthersKeep R program env m prior) (here : Here R program m prior s f strand fn s0 st0 inputs)
     (expressions : ExpressionsTake R program env start m prior) (writes : WritesTake R program env start m prior)
     (jumps : PlainJump R program m f strand)
@@ -331,7 +332,7 @@ theorem direct_noncall_row
   | some pair =>
     obtain ⟨op, args⟩ := pair
     obtain ⟨a, rfl⟩ := object_arity here premises.accepts premises.reads stageAt item form object
-    exact object_row premises free reach others here expressions writes jumps stageAt item form object
+    exact object_row premises free reach within others here expressions writes jumps stageAt item form object
   | none =>
     obtain ⟨inside, name⟩ := ordinary_source here premises.accepts premises.reads premises.laws stageAt item form undeclared object
     exact ordinary_row premises free reach others here expressions writes jumps stageAt item form undeclared object inside name

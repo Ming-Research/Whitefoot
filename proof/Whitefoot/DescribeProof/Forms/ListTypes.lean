@@ -217,6 +217,7 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {a : Tree
     (premises : DescribePremises w permits program env start received)
     (free : RaceFreeRuns (R.started program start received) env)
     (reach : Reaches (R.started program start received) env (Machine.start (R.started program start received)) m)
+    (within : ∀ n ∈ m :: prior, Arrivals.HoldsWithin n.store)
     (others : OthersKeep R program env m prior) (here : Here R program m prior s f strand fn s0 st0 inputs)
     (expressions : ExpressionsTake R program env start m prior) (writes : WritesTake R program env start m prior)
     (jumps : PlainJump R program m f strand)
@@ -297,7 +298,7 @@ theorem object_row {rd : ActReads (R.setting program)} {op : ObjectOp} {a : Tree
         rfl
       · cases mem
   obtain ⟨acts, y, ty, gives, typeEq, eq, dst, noCall, noExit⟩ := made
-  refine object_takes premises free reach others here atReads stageAt item name inside gives steps
+  refine object_takes premises free reach within others here atReads stageAt item name inside gives steps
     (typed ty typeEq) ?_ ?_ member eq dst noCall noExit closed
   · intro z mem
     obtain ⟨x, rfl, _⟩ := held z mem
