@@ -225,7 +225,7 @@ theorem formRange_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
     (leads : ∀ ver, st.rootVer root = some ver →
       runBase σ st v a ver p source (path.canonical st.canon) = some b) {r : RunBase} {es ks : List Place}
     (selects : selectionAt tc a.store b base (contentIn (evalAll σ v st))
-      (.interval mode (st.canon lo) (st.canon hi) (parent.map st.canon)) = some (.range r es ks))
+      (.interval mode (st.canon lo) (st.canon hi) (parent.map st.canon)) source.selectors = some (.range r es ks))
     (captured : captureTyped σ target (some mode) a.store b (.range r es ks) = true)
     (parentValid : ∀ x, parent = some x → validReferenceSource st a (evalAll σ v st) (st.canon x) true = true)
     (counted : σ.typed (.int 64 false (Int.ofNat es.length)) (σ.int 64 false) = true)
