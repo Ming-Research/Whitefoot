@@ -35,6 +35,33 @@ def inspect {σ : StateSetting} (E I : State σ) (h : HeaderInfo) (v : SValuatio
       | _, _ => g
     return .selected further t.projection.isSome (decide (t.given σ w memo S.tyOf (h.summaryName r) = some expected))
 
+/-- Every selected formal location with a held value contributes a comparison.
+The two other classifications cannot witness a successful comparison. -/
+theorem checked {σ : StateSetting} {E I : State σ} {h : HeaderInfo} {v : SValuation}
+    {a : ArrivalAt σ} {further : Bool}
+    (ok : ∀ proj, Result.selected further proj false ∉ inspect E I h v a further .original)
+    (r : String) (ls : List HeaderLoc) (hr : (r, ls) ∈ h.summaries) (l : HeaderLoc) (hl : l ∈ ls)
+    (plain : l.plain = true) (formal : ((headerSummaries E h).formal? l.root).isSome = true) :
+    let w := h.atArrival E I a v (h.indexValues I v)
+    let S := headerSummaries E h
+    let t := h.target (headerBases E h) r l
+    t.selected w (evalAll σ w S) = true → ∀ g, (a.place r).bind a.store.get? = some g →
+      t.given σ w (evalAll σ w S) S.tyOf (h.summaryName r) = some g := by
+  intro w S t sel g hg
+  by_contra bad
+  apply ok t.projection.isSome
+  unfold inspect
+  refine List.mem_flatMap.2 ⟨(r, ls), hr, List.mem_filterMap.2 ⟨l, hl, ?_⟩⟩
+  dsimp only
+  change (do
+    guard (l.plain && (S.formal? l.root).isSome)
+    if !t.selected w (evalAll σ w S) then
+      return if (a.place r).any fun p => σ.refValid a.history p.root then Result.unselected else .invalid
+    let actual ← (a.place r).bind a.store.get?
+    return Result.selected further t.projection.isSome
+      (decide (t.given σ w (evalAll σ w S) S.tyOf (h.summaryName r) = some actual))) = _
+  simp [plain, formal, sel, hg, bad]
+
 /-- On the inner loop the reference is not rebound. Replay the outer path
 against the new version as well as the actual store. -/
 private def innerAt {σ : StateSetting} (E I : State σ) (h : HeaderInfo) (v : SValuation)

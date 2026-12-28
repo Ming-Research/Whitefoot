@@ -15,8 +15,12 @@ open Kernel StateCounter StateCounter.HeaderChanges RelProbe StateProbe StatePro
 private def σ : StateSetting :=
   { GrownBeside.rings with measurePath := fun _ _ m => (measureWord m).map fun i => [i] }
 
-private def input (root : String) : State σ :=
-  (entryRoots σ GrownBeside.rows).applyAll
+private def entry : State σ :=
+  let s := GrownBeside.rows
+  entryRoots σ ⟨s.fn, s.params, s.contract, s.ctx, s.ranges⟩
+
+private def input (root : String) (st : State σ) : State σ :=
+  st.applyAll
     [.lit "zero" (u 0) u64, .form "item" root [.index "zero"] (T.ref u64) none,
      .declare "r" "r" "item" "binding"]
 
@@ -32,10 +36,12 @@ private def resolve (old now : Owned) (root : String) (slot : Nat) (changes : Li
   let h : HeaderInfo :=
     { name := "L", writes := ("r", { path := [] }) :: changes.map (fun c => ("b^", c))
       summaries := [("r", [{ root, steps := [.place (.index "*")] }])] }
-  let I := input root
+  let E := input root entry
+  let I := input root (entry.applyAll [.lit "post" now (T.arr u64), .write "b^" [] (.value "post") "after"])
   let w := { v with base := fun k => if k == "entry b^" then some now else v.base k }
-  h.describesInput I && inspect I I h w a false .original == [.selected false false true] &&
-    inspect I I h v a true .original == [.selected true false true]
+  (incomingTargets I v "r").length == 1 &&
+    inspect E E h w a false .original == [.selected false false true] &&
+    inspect E I h v a true .original == [.selected true false true]
 
 /-- Appending through b changes the length but preserves a's slot 3.
 Prepending moves the head to 2. Form the new reference through b there. -/
