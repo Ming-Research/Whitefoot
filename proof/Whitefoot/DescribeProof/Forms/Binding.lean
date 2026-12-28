@@ -29,7 +29,8 @@ theorem binding_edge {prm : RowParams} {fn : SourceFn} {act : ActId} {pos : SPos
   unfold edge
   split
   · exact .inl rfl
-  · split <;> exact .inr ⟨_, rfl, fun _ => rfl⟩
+  · dsimp only
+    split <;> exact .inr ⟨_, rfl, fun _ => rfl⟩
 
 /-- Where the binding goes on, its recorded reference belongs to a
 source event. At normal exit there need be no completed row. -/
@@ -39,7 +40,7 @@ def BindingRows (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (f : F
     BindingEnd next →
     RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
       (.write (Place.binding f.readAct name) (.ref p keys) next) u acc →
-    BoundBorrow u p keys ∨ ∀ Post Site, Does strand.reach Post Site
+    DescribeProof.BoundBorrow u p keys ∨ ∀ Post Site, Does strand.reach Post Site
       (.write (Place.binding f.readAct name) (.ref p keys) next) u acc
 
 theorem binding_rows {env : Env} {start : EntryStart} {received : start.Formed} {w : Witness R}
@@ -105,7 +106,7 @@ theorem does_binding {rd : ActReads (R.setting src)} {fuel : Nat} {e : Tree}
       (fun h => .write (Place.binding f.readAct name) h next)) u acc := by
   by_cases missing : ∃ t events p keys, Walks (Q := SourcePt) strand.reach u
       (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e) (.gives t events (.ref p keys)) ∧
-      ¬ BoundBorrow t p keys
+      ¬ DescribeProof.BoundBorrow t p keys
   · obtain ⟨t, events, p, keys, walk, absent⟩ := missing
     obtain ⟨fin, other, passes⟩ := ends_expr (P := SourcePt) (r := strand.reach)
       (R.params src) (R.source src) f.readAct rd.names fuel e u
