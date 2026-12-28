@@ -142,7 +142,7 @@ private def effectsAt (src : Source) (m : Machine SourcePt) (f : Frame SourcePt)
   let self := bnd [] [] caller.waits
   let prog : Prog FTy Clause := { name := caller.name, boundary := self, body := some (callBody site) } ::
     calleesOf [(fn, target)]
-  let state := overlapAt [] (if caller.waits then ["value"] else [])
+  let state := overlapAt [] (if caller.waits then [("value", FTy.u64)] else [])
   let failure := callCheck prog self state 0 site
   if let some reason := failure then
     unless (match reason with | .eff5 .. => true | _ => false) do throw "unexpected rejection before EFF-5"
