@@ -169,6 +169,95 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
   {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {name : String} {pos : SPos}
   {acc : List RowEvent}
 
+/-- Where edge `k` of the test of a counted loop goes. -/
+def counterGo (fn : SourceFn) (pos : SPos) (stmt : Tree) (k : Nat) : Option Arrival :=
+  testTarget posInfo fn pos 2 [] stmt k (testEdge fn.body pos stmt (followingWith fn.body pos) k)
+
+variable (R src) in
+/-- The two edges of the test of a counted loop whose binder is `x`. -/
+def counterEdges (fn : SourceFn) (name : String) (pos : SPos) (stmt : Tree) (x : String) :
+    List (SymEdge (R.setting src)) :=
+  mkEdge fn ⟨name, pos, 2, none⟩ [] 0 (counterGo fn pos stmt 0) [.binder x "#upper" true s!"{pos}.{2} {"inside"}"]
+      none [] ++
+    mkEdge fn ⟨name, pos, 2, none⟩ [] 1 (counterGo fn pos stmt 1) [.binder x "#upper" false s!"{pos}.{2} {"outside"}"]
+      none []
+
+/-- The code has these edges at the loop's header. -/
+theorem counter_edges {stmt : Tree} (kind : stmt.prod = "for_stmt") {x : String} (binds : bindsIn stmt 0 = [x]) :
+    stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, 2, none⟩ stmt rd fuel =
+      counterEdges R src fn name pos stmt x := by
+  have early2 : (leavePhase 0 ≤ 2) = False := eq_false (by decide)
+  have test : testKind? stmt = none := by simp [testKind?, valueForm?, kind]
+  simp only [stmtEdges, early2, test, kind, binds, Option.getD_none, ↓reduceIte]
+  rfl
+
+/-- **What reads a counted loop's binder and its upper endpoint goes on by an
+edge of the test**, where each end of it does so once both are read. -/
+theorem counter_test (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 2, none⟩ pi rd fuel written)
+    (kind : pi.stmt.prod = "for_stmt") {s0 : Tree} (stands : stmtAt fn.body pos = some s0) (is : s0.stmt = pi.stmt)
+    {x : String} (binder : st0.names.lookup x = some (binderName x (pos ++ [0])))
+    (upper : st0.names.lookup "#upper" = some (hiddenName "upper" pos))
+    {vx vu : String} (atx : st0.rootVer (binderName x (pos ++ [0])) = some vx)
+    (atu : st0.rootVer (hiddenName "upper" pos) = some vu)
+    (plainx : st0.formal? (binderName x (pos ++ [0])) = none)
+    (plainu : st0.formal? (hiddenName "upper" pos) = none)
+    (begun : Along R src m prior s f st0 inputs [] a held) {ends : Held → Held → Row SourcePt}
+    (stood : Stood R src m s f st0 strand
+      (.read (Place.binding f.readAct (binderName x (pos ++ [0]))) fun i =>
+        .read (Place.binding f.readAct (hiddenName "upper" pos)) fun u => ends i u) acc [] a)
+    {Post : Store → List RowEvent → Control SourcePt → Prop}
+    (last : ∀ i u acc, Does strand.reach
+      (Went R src m prior s f st0 inputs strand.reach (counterEdges R src fn name pos pi.stmt x)) (R.SiteReached src)
+      (counterRow ⟨name, pos, 2, none⟩ (counterGo fn pos pi.stmt) i u) a.store acc →
+        Does strand.reach Post (R.SiteReached src) (ends i u) a.store acc) :
+    Does strand.reach Post (R.SiteReached src)
+      (.read (Place.binding f.readAct (binderName x (pos ++ [0]))) fun i =>
+        .read (Place.binding f.readAct (hiddenName "upper" pos)) fun u => ends i u) a.store acc := by
+  have header : s0.stmt.prod = "for_stmt" := by rw [is]; exact kind
+  have placex : a.place (binderName x (pos ++ [0])) = some (Place.binding f.readAct (binderName x (pos ++ [0]))) := by
+    rw [begun.begins]
+    exact reading_place (binder_own _ _)
+  have placeu : a.place (hiddenName "upper" pos) = some (Place.binding f.readAct (hiddenName "upper" pos)) := by
+    rw [begun.begins]
+    exact reading_place (binder_own _ _)
+  refine does_read row.plain stood fun i acc1 gotx first => does_read row.plain first fun u acc2 gotu stood =>
+    last i u acc2 ?_
+  have on : ∀ (es : List (SymEdge (R.setting src))) k inside site, (k = 0 ∨ k = 1) → ∀ iv uv,
+      i = .owned (.int 64 false iv) → u = .owned (.int 64 false uv) → decide (iv < uv) = inside →
+      (∀ e ∈ mkEdge fn ⟨name, pos, 2, none⟩ [] k (counterGo fn pos pi.stmt k) [.binder x "#upper" inside site] none [],
+        e ∈ es) →
+      Does strand.reach (Went R src m prior s f st0 inputs strand.reach es) (R.SiteReached src)
+        (goOn ⟨name, pos, 2, none⟩ (counterGo fn pos pi.stmt k)) a.store acc2 := by
+    intro es k inside site one iv uv isI isU side made
+    subst isI
+    subst isU
+    have taken : ∀ v, CoversUnder (R.setting src) st0 a v → ActTaken (R.setting src) st0 v a a
+        (.binder x "#upper" inside site) ∧ (st0.perform (.binder x "#upper" inside site)).roots = st0.roots :=
+      fun v covers => taken_binder row.laws row.wellFormed covers binder upper atx atu plainx plainu placex placeu
+        gotx gotu side
+    have along : Along R src m prior s f st0 inputs [.binder x "#upper" inside site] a _ :=
+      begun.step (taken_here (act := .binder x "#upper" inside site) fun v _ covers => (taken v covers).1)
+        fun _ => rfl
+    have roots : (st0.perform (.binder x "#upper" inside site)).roots = st0.roots := by
+      obtain ⟨v, _, covers⟩ := begun.admits
+      rw [← begun.begins] at covers
+      exact (taken v covers).2
+    refine does_goOn (P := ⟨name, pos, 2, none⟩) (done := [.binder x "#upper" inside site])
+      (fun r mem => stood.valid r ?_) (own_stays stands (leavePhase k)) (leaving_test stands header one)
+      (within_one rfl) (fun r => by rw [begun.begins]) along made
+    have mem : r ∈ (st0.perform (.binder x "#upper" inside site)).roots := mem
+    rw [roots] at mem
+    exact mem
+  unfold counterRow
+  split
+  · rename_i iv uv
+    by_cases lt : iv < uv
+    · rw [ite_eq_left lt]
+      exact on _ 0 true _ (.inl rfl) iv uv rfl rfl (decide_eq_true lt) fun e mem => List.mem_append_left _ mem
+    · rw [ite_eq_right lt]
+      exact on _ 1 false _ (.inr rfl) iv uv rfl rfl (decide_eq_false lt) fun e mem => List.mem_append_right _ mem
+  · exact does_outside fun owner => absurd owner (by decide +kernel)
+
 /-- **The test of a counted loop.** Phase 2 of a `for` statement. -/
 theorem for_header_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 2, none⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "for_stmt") {s0 : Tree} (stands : stmtAt fn.body pos = some s0) (is : s0.stmt = pi.stmt)
@@ -182,68 +271,19 @@ theorem for_header_takes (row : AtRow R src env entryStart m prior s f st0 stran
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 2, none⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 2, none⟩ pi rd fuel a.store acc := by
   have early2 : (leavePhase 0 ≤ 2) = False := eq_false (by decide)
-  have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
   have next : pi.next = followingWith fn.body pos := row.next
-  have header : s0.stmt.prod = "for_stmt" := by rw [is]; exact kind
-  let go : Nat → Option Arrival := fun k => testTarget posInfo fn pos 2 [] pi.stmt k
-    (testEdge fn.body pos pi.stmt (followingWith fn.body pos) k)
-  have edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, 2, none⟩ pi.stmt rd fuel =
-      mkEdge fn ⟨name, pos, 2, none⟩ [] 0 (go 0) [.binder x "#upper" true s!"{pos}.{2} {"inside"}"] none [] ++
-        mkEdge fn ⟨name, pos, 2, none⟩ [] 1 (go 1) [.binder x "#upper" false s!"{pos}.{2} {"outside"}"] none [] := by
-    simp only [stmtEdges, early2, test, kind, binds, Option.getD_none, ↓reduceIte]
-    rfl
   have steps : stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo ⟨name, pos, 2, none⟩ f.readAct fn pi =
       .read (Place.binding f.readAct (binderName x (pos ++ [0]))) fun i =>
-        .read (Place.binding f.readAct (hiddenName "upper" pos)) fun u => counterRow ⟨name, pos, 2, none⟩ go i u := by
+        .read (Place.binding f.readAct (hiddenName "upper" pos)) fun u =>
+          counterRow ⟨name, pos, 2, none⟩ (counterGo fn pos pi.stmt) i u := by
     simp only [stmtRow, early2, kind, binds, next, List.headD_cons, Nat.reduceBEq, Bool.false_eq_true, List.append_nil,
       ↓reduceIte]
     rfl
   unfold Takes
   have stood := begun.stood
-  have placex : a.place (binderName x (pos ++ [0])) = some (Place.binding f.readAct (binderName x (pos ++ [0]))) := by
-    rw [begun.along.begins]
-    exact reading_place (binder_own _ _)
-  have placeu : a.place (hiddenName "upper" pos) = some (Place.binding f.readAct (hiddenName "upper" pos)) := by
-    rw [begun.along.begins]
-    exact reading_place (binder_own _ _)
   rw [steps] at stood
-  rw [edges, steps]
-  refine does_read row.plain stood fun i acc1 gotx first => does_read row.plain first fun u acc2 gotu stood => ?_
-  clear edges steps
-  have on : ∀ (es : List (SymEdge (R.setting src))) k inside site, (k = 0 ∨ k = 1) → ∀ iv uv,
-      i = .owned (.int 64 false iv) → u = .owned (.int 64 false uv) → decide (iv < uv) = inside →
-      (∀ e ∈ mkEdge fn ⟨name, pos, 2, none⟩ [] k (go k) [.binder x "#upper" inside site] none [], e ∈ es) →
-      Does strand.reach (Went R src m prior s f st0 inputs strand.reach es) (R.SiteReached src)
-        (goOn ⟨name, pos, 2, none⟩ (go k)) a.store acc2 := by
-    intro es k inside site one iv uv isI isU side made
-    subst isI
-    subst isU
-    have taken : ∀ v, CoversUnder (R.setting src) st0 a v → ActTaken (R.setting src) st0 v a a
-        (.binder x "#upper" inside site) ∧ (st0.perform (.binder x "#upper" inside site)).roots = st0.roots :=
-      fun v covers => taken_binder row.laws row.wellFormed covers binder upper atx atu plainx plainu placex placeu
-        gotx gotu side
-    have along : Along R src m prior s f st0 inputs [.binder x "#upper" inside site] a _ :=
-      begun.along.step (taken_here (act := .binder x "#upper" inside site) fun v _ covers => (taken v covers).1)
-        fun _ => rfl
-    have roots : (st0.perform (.binder x "#upper" inside site)).roots = st0.roots := by
-      obtain ⟨v, _, covers⟩ := begun.along.admits
-      rw [← begun.along.begins] at covers
-      exact (taken v covers).2
-    refine does_goOn (P := ⟨name, pos, 2, none⟩) (done := [.binder x "#upper" inside site])
-      (fun r mem => stood.valid r ?_) (own_stays stands (leavePhase k)) (leaving_test stands header one)
-      (within_one rfl) (fun r => by rw [begun.along.begins]) along made
-    have mem : r ∈ (st0.perform (.binder x "#upper" inside site)).roots := mem
-    rw [roots] at mem
-    exact mem
-  unfold counterRow
-  split
-  · rename_i iv uv
-    by_cases lt : iv < uv
-    · rw [ite_eq_left lt]
-      exact on _ 0 true _ (.inl rfl) iv uv rfl rfl (decide_eq_true lt) fun e mem => List.mem_append_left _ mem
-    · rw [ite_eq_right lt]
-      exact on _ 1 false _ (.inr rfl) iv uv rfl rfl (decide_eq_false lt) fun e mem => List.mem_append_right _ mem
-  · exact does_outside fun owner => absurd owner (by decide +kernel)
+  rw [counter_edges kind binds, steps]
+  exact counter_test row kind stands is binder upper atx atu plainx plainu begun.along stood fun _ _ _ does => does
 
 end Test
 

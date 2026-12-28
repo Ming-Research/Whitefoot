@@ -1691,6 +1691,8 @@ import Whitefoot.DescribeProof.Forms.Counted
 import Whitefoot.DescribeProof.Forms.CounterStep
 import Whitefoot.DescribeProof.Forms.CounterTest
 import Whitefoot.DescribeProof.Forms.CountedRows
+import Whitefoot.DescribeProof.Forms.CountedLeaves
+import Whitefoot.DescribeProof.Forms.CountedHeader
 import Whitefoot.DescribeProof.Forms.Resumed
 import Whitefoot.DescribeProof.Forms.Slots
 import Whitefoot.DescribeProof.Forms.Taken
