@@ -327,7 +327,7 @@ theorem stack_shares (h : R.StepFrom m s st m') :
   rw [L.frames] at hg
   rcases List.mem_cons.mp hg with rfl | hg
   · -- the frame the close ran in
-    obtain ⟨⟨fn', j', b', a', G, point', body', state, shared⟩, prepared⟩ :=
+    obtain ⟨fn', j', b', a', G, point', body', state, shared⟩ :=
       between g (by rw [L.frames]; exact List.mem_cons_self)
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (L.point.symm.trans point'))
     obtain rfl := Option.some.inj (L.body.symm.trans body')
@@ -353,30 +353,12 @@ theorem stack_shares (h : R.StepFrom m s st m') :
         held.selectsInside (Place.binding g.act x) = false ∧
           ∀ q ∈ held.selectors, (Place.binding g.act x).covers q = false := fun z hz valid held root =>
       L.clears g callers L.frames fn j a' L.point state z hz valid held ((L.binding _ _).symm.trans root)
-    refine ⟨⟨fn, j, b, a', G, L.point, L.body, state, frame_of_holders (fun z hz valid => ?_)
-      (apart_kept refs shared.2.2)⟩, ?_⟩
+    refine ⟨fn, j, b, a', G, L.point, L.body, state, frame_of_holders (fun z hz valid => ?_)
+      (apart_kept refs shared.2.2)⟩
     · rw [types]
       exact (holder_of_frame shared hz valid).put law (WaitingKept.state_paths reach L.body state z hz) wfMid L.put plain
         (fun c eq => by cases eq) place (fun held root => (clears z hz valid held root).1)
         (fun held root q hq _ => (clears z hz valid held root).2 q hq) off
-    · intro fn' j' b' point' body'
-      refine ⟨fun i y t param held z root sel => ?_, prepared_kept refs (prepared fn' j' b' point' body').2⟩
-      have before : mid.root? (.binding g.act (tempName "arg" i)) = some held := by
-        rw [← root, L.set]
-        refine (Store.root?_setRoot_other _ _ fun eq => ?_).symm
-        have user := L.user h
-        have name : tempName "arg" i = x := (Root.binding.inj eq).2
-        rw [← name, Creation.argument_machine] at user
-        cases user
-      have outside : passedRefsOutside mid g.act = true := by
-        rw [L.taken]
-        exact List.all_eq_true.mpr fun z hz =>
-          List.all_eq_true.mp (StackOrder.passedOutsideAt reach g.act) z (List.mem_filter.mp hz).1
-      have away := RowTail.anchor_outside outside before sel x
-      rw [types, arg_moved (u := m'.store) (s := mid) rfl (by
-        rw [L.set]
-        exact Store.root?_setRoot_other _ _ (by cases z <;> exact away))]
-      exact (prepared fn' j' b' point' body').1 i y t param held z before sel
   · -- a frame that waits below it reads no binding of it
     have mem : g ∈ st.frames := by rw [L.frames]; exact List.mem_cons_of_mem _ hg
     have same : ∀ r, ExitFacts.accessible g.act r → m'.store.root? r = mid.root? r := by

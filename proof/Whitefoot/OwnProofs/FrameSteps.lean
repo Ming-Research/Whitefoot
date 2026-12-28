@@ -969,8 +969,6 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
       T.At N.store N.trace []
         { point := entry, act := (f.origin ++ [(m.counts f.origin).started], 0),
           origin := f.origin ++ [(m.counts f.origin).started] } [])
-    (closes : ∀ handle dest p, ctl = .close handle dest p →
-      ∀ b i, (st.reached handle).root ≠ .binding b (tempName "arg" i))
     (found : strandAt m.strands st.id = some y) (yid : y.id = st.id)
     (vals : HostCalls.supplied env m f.origin ctl)
     (hc : applyControl env m st f fs ctl accs eff = .next n e)
@@ -1145,11 +1143,13 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
     split at hc
     · rename_i y ys hy
       cases hc
-      have k := fun a => (⟨holds_of (Keeps.plain (StackOrder.Plain.close .refl hy)) (closed_silent hy) a,
-        .put (close_put hy).choose_spec.2 (fun _ => closes _ _ _ rfl) a⟩ : Kept m.store m.trace y.store y.trace a)
+      have k := fun a => holds_of (Keeps.plain (StackOrder.Plain.close .refl hy)) (closed_silent hy) a
       rw [installed, installed_trace, setStrand_strands, OwnStep.close_strands hy]
+      have none_ : ∀ a, Pending.drop a ∉ ys ++ st.pending := by
+        rw [empty, List.append_nil]
+        exact ReplaySteps.close_noDrop hy
       exact (old.keep fun _ _ _ a _ _ => k a).set rfl
-        (Ready.run mode ((goes p land).kept fun x _ _ => k x.act))
+        ⟨Ready.run mode ((goes p land).keep fun x _ _ => k x.act), .none_ none_⟩
     · cases hc
   case atomicBegin o hd p =>
     simp only [applyControl] at hc
@@ -1204,17 +1204,6 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
   case endExecution => exact ((end_step hc).1 live).elim
   all_goals exact False.elim land
 
-omit [Code C P] in
-/-- A release a strand owes empties no argument temporary: it takes an
-object's root, a binding the scope exit lists, or a discarded result. -/
-private theorem due_apart {p : Place} {walk : Owned → List ObjId} {tail : List Pending}
-    (due : DueHead R s fs (.release p walk) tail) : ∀ b i, p.root ≠ .binding b (tempName "arg" i) := by
-  intro b i eq
-  rcases due with ⟨k, o, rfl⟩ | ⟨g, _, _, x, root, _, arg, _⟩ | ⟨a, _, _, rfl, _⟩
-  · cases k <;> cases eq
-  · exact arg i (Root.binding.inj (root.symm.trans eq)).2
-  · exact ReleaseOwners.discarded_ne_arg i (Root.binding.inj eq).2
-
 private theorem pending {p : Pending}
     (plain : ∀ o r y ys, endOfLife m st.id o r = .ok (y, ys) → StackOrder.Plain m.store y.store) (old : Others T m.store m.trace m.strands st.id)
     (mode : st.mode = .run) (frames : Stack T m.store m.trace st.holding st.id st.frames)
@@ -1245,14 +1234,8 @@ private theorem pending {p : Pending}
     split at step
     · rename_i y ys hy
       cases step
-      have k : ∀ a, Kept m.store m.trace y.store y.trace a := fun a =>
-        ⟨holds_of (Keeps.plain (plain _ _ _ _ hy)) (life_silent hy) a, by
-          cases recv with
-          | none => rw [StoreSame.endOfLife_none_store hy]; exact .refl _ a
-          | some d =>
-            obtain ⟨ob, _, _, _, _, _, put, _⟩ := life_put hy
-            exact (Args.put (Store.put_root _ _ none) (fun _ b i root => by
-              cases kind : ob.kind <;> rw [kind] at root <;> cases root) a).trans (.put put (fun e => by cases e) a)⟩
+      have k : ∀ a, Holds m.store m.trace y.store y.trace a := fun a =>
+        holds_of (Keeps.plain (plain _ _ _ _ hy)) (life_silent hy) a
       rw [installed, installed_trace, setStrand_strands, endOfLife_strands hy]
       refine (old.keep fun _ _ _ a _ _ => k a).set rfl
         ⟨Ready.run mode (frames.keep fun x _ _ => k x.act), later k fun a mem => ?_⟩
@@ -1720,12 +1703,6 @@ private theorem row {es : List RowEvent} {ctl : Control P} {accs : List Access} 
     rw [hstore, count] at hN
     rw [count] at passed
     exact T.start (st := st) reach run stack res input reachN hN passed
-  · intro handle dest p eq b i root
-    subst eq
-    obtain ⟨_, _, _, _, _, y, _, _, _, _, _, place, _, _, _, _, arg⟩ := close_handle reach run res
-    have red := ((reached_strands reach.1 reach.2.2.1).2.2 st mem).redirect
-    rw [Strand.reached_nil (st := { st with steps := st.steps + 1, frames := f :: fs }) red, place] at root
-    exact arg i (Root.binding.inj root).2
   · rw [Machine.afterRow_strands]
     exact found
 

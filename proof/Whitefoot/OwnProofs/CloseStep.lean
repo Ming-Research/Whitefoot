@@ -202,16 +202,11 @@ theorem consumed_agrees (row : RowEventsAgreeShared) (frames : d.st.frames = d.f
   · have types : d.R.rootTy d.st.frames m'.store = d.R.rootTy d.st.frames d.store :=
       StrandLocal.stackRootTy_congr release.sameOn d.st.frames fun g _ => release.bindRead noRef g.act
     rw [types]
-    refine ConsumeKeeps.frameAgrees_release release noRef ?_ ?_ ?_ ?_ ?_ away (fun _ h => nomatch h) ?_ ?_ ?_ events after
+    refine ConsumeKeeps.frameAgrees_release release noRef ?_ ?_ avoid away (fun _ h => nomatch h) ?_ ?_ ?_ events after
     · intro x live eq
       rw [(Root.binding.inj eq).2] at live
       exact dead live
     · exact fun z eq => entry z (Root.binding.inj eq).2.symm
-    · exact fun i eq => arg i (Root.binding.inj eq).2.symm
-    · intro x t mem inRow
-      obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp mem
-      exact (avoid i x t hi).1 inRow
-    · exact fun i x t hi => (avoid i x t hi).2
     · intro q hq
       rw [List.mem_singleton.mp hq]
       exact .inl rfl
