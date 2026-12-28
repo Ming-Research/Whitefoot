@@ -485,7 +485,7 @@ theorem through_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
     (refers : (st.tyOf (st.canon ref)).bind σ.referent = some rty) (resolves : targetAt σ st v a.store t h rty = true)
     (place : throughPlace σ st v a.store ref t path = some p) (held : ownedAt a.store p = some W)
     (leads : pathTy σ rty (path.canonical st.canon) = some ty) (part : PartOf σ st v W ty more r x last)
-    (known : t.capture ≠ .plain → st.versionRead t.root t.path = true) (alike : PlainAlike σ st v a t (path ++ more)) :
+    (known : t.capture ≠ .plain → t.entriesLength = false → st.versionRead t.root t.path = true) (alike : PlainAlike σ st v a t (path ++ more)) :
     throughPlace σ st v a.store ref t (path ++ more) = some ⟨p.root, p.path ++ r⟩ := by
   have operands : ∀ y ∈ t.path.subscripts ++ t.operands, st.has y = true := fun y listed =>
     (List.mem_append.1 listed).elim (ok.path y) (ok.operands y)
@@ -561,7 +561,7 @@ theorem through_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
       · exact absurd (by simpa using plain) other
       rw [source_canon well content] at address ⊢
       have short := (rangeAddress_spec address).1
-      obtain ⟨V, value, here⟩ := saved_held laws well covers operands content resolves other (heldWithin_ordinary inside) (known other) held short
+      obtain ⟨V, value, here⟩ := saved_held laws well covers operands content resolves other (heldWithin_ordinary inside) (known other (heldWithin_ordinary inside)) held short
       have source := source_type laws well ok.operands refers resolves other (heldWithin_ordinary inside)
       obtain ⟨u, from_, below⟩ := Option.bind_eq_some_iff.1 source
       have version : (st.rootVer (st.rangeSource t.root (t.capture.source ref)).root).bind
@@ -602,10 +602,10 @@ theorem through_part (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
 /-! ## The read -/
 
 /-- A read through a reference that the state forms may read, for a target that is not a
-plain place, the target's version along the target's path. -/
+plain place or an Entries length, the target's version along the target's path. -/
 theorem target_known {st : State σ} {ref : String} {path : SPath} {v : SValuation} {memo : List (String × Option Held)}
     {t : RefTarget} (formed : (st.refReads ref path).isSome = true) (one : st.selectedReadTargets ref v memo = [t])
-    (other : t.capture ≠ .plain) : st.versionRead t.root t.path = true := by
+    (other : t.capture ≠ .plain) (ordinary : t.entriesLength = false) : st.versionRead t.root t.path = true := by
   obtain ⟨⟨ty, selection, reads⟩, all_⟩ := Option.isSome_iff_exists.1 formed
   have parts := (refReads_parts all_).2
   have targets : (reads.filter (RefRead.selected (selection.origin v.took) v memo)).map RefRead.target = [t] := by
@@ -631,7 +631,7 @@ theorem target_known {st : State σ} {ref : String} {path : SPath} {v : SValuati
   · obtain ⟨_, checks, _⟩ := Option.bind_eq_some_iff.1 read
     have checks := of_guard_some checks
     simp only [Bool.and_eq_true] at checks
-    exact checks.2
+    simpa only [ordinary, Bool.and_false, Bool.or_false] using checks.2
 
 /-- The place `q` with the steps `more` after it. -/
 def _root_.Kernel.PlaceAt.goOn (q : PlaceAt) (more : SPath) : PlaceAt := { q with path := q.path ++ more }

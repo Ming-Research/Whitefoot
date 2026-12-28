@@ -176,7 +176,8 @@ theorem element_given {st : State σ} (well : st.WellFormed = true) {v : SValuat
     simp only [element, Capture.isRun, Capture.mode?, Option.isSome_none, Capture.isSaved, Bool.false_eq_true, ite_false,
       other, ite_true, Capture.source, Capture.below, recorded]
     rw [address]
-    exact ⟨_, by rw [Option.map_some, same]⟩
+    subst p
+    exact ⟨_, rfl⟩
   · cases kept
 
 /-! ## Below a root -/
@@ -252,7 +253,9 @@ theorem found_part {f : RefTarget → Option RefTarget} {chosen : RefTarget → 
 
 /-- The target below the element at `path` of the run `ref`, one of whose targets `t` is. -/
 def elementPart (st : State σ) (ref : String) (path : SPath) (ver : String) (t : RefTarget) : RefTarget :=
-  { t with ver, capture := .element ref path, projection := st.projectionOf t.root }
+  let entriesLength := t.capture.isRun &&
+    ((st.tyOf ref).bind σ.referent).any (fun ty => σ.entriesLength ty path)
+  { t with ver, capture := .element ref path, projection := st.projectionOf t.root, entriesLength }
 
 /-- A reference formed below what another refers to is taken where the one target the
 other has leads to a place, and its name then stands for a reference to the place. -/
