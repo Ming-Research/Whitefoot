@@ -566,10 +566,14 @@ def covering : List (String × Case) :=
 
 /- Where a row names a position, `CoverPositionsKeptAt` is listed: its check
 (`Case.coversPlain`) asks for no position. `values` gives each position one
-value throughout, so the premise holds of these. `RunsViewedAt`, which only
-`siblingsKeepArguments` takes, asks for a run that accumulates no cell. -/
+value throughout, so the premise holds of these. The sums accumulate through
+a reference parameter. Their views have the right number of members, but
+`MembersListedAt` for sibling arguments requires accesses under a reference
+parameter to name no accumulated cell. Check that distinction on every run. -/
 #eval expectNone "accesses under the rows" (covering.flatMap fun x => x.2.unmet.flatMap fun f =>
-  (f.filter fun p => p != "CoverPositionsKeptAt" && !(p == "RunsViewedAt" && x.2.sum.isSome)).map fun f => s!"{x.1}: {f}")
+  let actual := f.filter (· != "CoverPositionsKeptAt")
+  let expected := if x.2.sum.isSome then ["MembersListedAt"] else []
+  if actual == expected then [] else [s!"{x.1}: expected {expected}, got {actual}"])
 
 /- Every program reaches what it was passed. -/
 #eval expectEq "programs with no access at a passed place"
@@ -719,7 +723,7 @@ def crossedMembers : Case where
 #eval expectEq "a write the body leaves out" hidesWrite.reasons
   [["RowCoveredFromStart", "NodesCoverAccesses", "RowReachedByNodeAt"]]
 #eval expectEq "a sum the row leaves out" omitsSum.reasons
-  [["RowCoveredFromStart", "JoinCoveredByRowAt", "Accepted", "RunsViewedAt"]]
+  [["RowCoveredFromStart", "JoinCoveredByRowAt", "Accepted", "MembersListedAt"]]
 #eval expectEq "a guard's read the row leaves out" omitsGuard.reasons [["RowCoveredFromStart", "Accepted"]]
 #eval expectEq "a guard's read the body leaves out" hidesGuard.reasons
   [["RowCoveredFromStart", "NodesCoverAccesses", "GuardReadsReachedAt"]]

@@ -1,7 +1,7 @@
 import Whitefoot.OwnProofs.Cover
 import Whitefoot.OwnProofs.ExitWholeNames
 import Whitefoot.OwnProofs.RowBinding
-import Whitefoot.OwnProofs.RowTailSelections
+import Whitefoot.OwnProofs.RowOperands
 
 /-!
 # What the location of a write is rooted at
@@ -183,12 +183,9 @@ private theorem rooted_event (bindings : ∀ y, allow (.binding y)) {c : Ctx Ty}
       (.map fun z _ _ => binder z.1)) (covered l cov)
   | call fn args ws dest tail =>
     simp only [evAccesses]
-    refine .append (rooted_args good fun q sp mem => places q ?_) ?_
-    · simp only [Ev.places]
-      exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, mem, rfl⟩)
-    · split
-      · exact .map fun i _ _ => binder _
-      · exact .nil
+    refine rooted_args good fun q sp mem => places q ?_
+    simp only [Ev.places]
+    exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, mem, rfl⟩)
   | ret s r =>
     simp only [evAccesses]
     exact rooted_leaves good fun p hp => places p (List.mem_append_left _ (Src.mem_places.mpr hp))
@@ -207,13 +204,6 @@ private theorem rooted_event (bindings : ∀ y, allow (.binding y)) {c : Ctx Ty}
   | start fn args dest =>
     simp only [evAccesses]
     exact rooted_leaves good places
-  | transfer fn n =>
-    simp only [evAccesses]
-    refine .flatMap fun i _ => .cons (fun _ => binder _) ?_
-    split
-    · exact .cons (fun _ => binder _) (.cons (fun _ => binder _) .nil)
-    · exact .cons (fun _ => binder _) .nil
-    · exact .cons (fun _ l hl => by cases hl) .nil
   | atomicBegin x p guard =>
     simp only [evAccesses]
     exact .append (rooted_resolve _ _ _) (.cons (fun h => absurd rfl h) (.cons (fun _ => binder x) .nil))
@@ -233,7 +223,7 @@ theorem written_state (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev 
   have here : e ∈ d.node.evs := by rw [events]; simp
   have good := RowBinding.state_good (d := d.toRowRun) (pre := pre) ⟨e :: post, events.symm⟩
   refine rooted_event (allow := RowBinding.StateRoot d.b) (fun z name eq => by cases eq) good k
-    (fun p hp name eq => (RowTail.place_not_state d.toRowRun here hp name eq).elim) sa mem nonread l loc y ?_
+    (fun p hp name eq => (RowOperands.place_not_state d.toRowRun here hp name eq).elim) sa mem nonread l loc y ?_
   rw [← root]
   cases l <;> rfl
 
