@@ -37,22 +37,65 @@ theorem main_gives {act : Act σ} {x : String} (main : mainName act = some x) : 
 theorem main_known (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = true) {act : Act σ} {x : String}
     (main : mainName act = some x) (formed : act.formedIn st = true) : Known (st.perform act) x := by
   have w := wellFormed_iff.1 wf
-  unfold mainName at main
-  split at main <;> cases main
-  all_goals first
-    | exact RootTypes.known_of_ty (RootTypes.value_lit formed)
-    | (obtain ⟨_, _, _, _, value⟩ := RootTypes.value_read laws w formed; exact RootTypes.known_of_ty value)
-    | (obtain ⟨_, _, value⟩ := RootTypes.value_readThrough laws w formed; exact RootTypes.known_of_ty value)
-    | exact RootTypes.known_of_ty (RootTypes.value_row laws w formed)
-    | exact RootTypes.known_of_ty (RootTypes.value_construct formed)
-    | exact RootTypes.known_of_ty (RootTypes.value_measureThrough laws w formed)
-    | exact RootTypes.known_of_ty (RootTypes.value_measureAt laws w formed)
-    | exact RootTypes.known_of_ty (RootTypes.value_lengthOf laws w formed)
-    | exact RootTypes.known_of_ty (RootTypes.value_own formed)
-    | exact RootTypes.known_of_ty (RootTypes.value_refPart formed)
-    | exact RootTypes.known_of_ty (RootTypes.value_formRange formed)
-    | exact RootTypes.known_of_ty (RootTypes.value_slice formed)
-    | exact RootTypes.known_of_ty (RootTypes.value_form formed)
+  cases act with
+  | lit name v ty =>
+    have main : some name = some x := main
+    cases main
+    exact RootTypes.known_of_ty (RootTypes.value_lit formed)
+  | read name root path =>
+    have main : some name = some x := main
+    cases main
+    obtain ⟨_, _, _, _, value⟩ := RootTypes.value_read laws w formed
+    exact RootTypes.known_of_ty value
+  | readThrough name ref path =>
+    have main : some name = some x := main
+    cases main
+    obtain ⟨_, _, value⟩ := RootTypes.value_readThrough laws w formed
+    exact RootTypes.known_of_ty value
+  | row name r args ty =>
+    have main : some name = some x := main
+    cases main
+    exact RootTypes.known_of_ty (RootTypes.value_row laws w formed)
+  | construct name tag fields ty =>
+    have main : some name = some x := main
+    cases main
+    exact RootTypes.known_of_ty (RootTypes.value_construct formed)
+  | measureThrough name ref path m =>
+    have main : some name = some x := main
+    cases main
+    exact RootTypes.known_of_ty (RootTypes.value_measureThrough laws w formed)
+  | measureAt name root path m =>
+    have main : some name = some x := main
+    cases main
+    exact RootTypes.known_of_ty (RootTypes.value_measureAt laws w formed)
+  | lengthOf name ref =>
+    have main : some name = some x := main
+    cases main
+    exact RootTypes.known_of_ty (RootTypes.value_lengthOf laws w formed)
+  | own name ty =>
+    have main : some name = some x := main
+    cases main
+    exact RootTypes.known_of_ty (RootTypes.value_own formed)
+  | refPart name ref path ty =>
+    have main : some name = some x := main
+    cases main
+    exact RootTypes.known_of_ty (RootTypes.value_refPart formed)
+  | formRange name len root path ty sel e =>
+    have main : some name = some x := main
+    cases main
+    exact RootTypes.known_of_ty (RootTypes.value_formRange formed)
+  | slice name len ref mode lo hi ty e =>
+    have main : some name = some x := main
+    cases main
+    exact RootTypes.known_of_ty (RootTypes.value_slice formed)
+  | form name root path ty extent =>
+    cases extent with
+    | none =>
+      have main : some name = some x := main
+      cases main
+      exact RootTypes.known_of_ty (RootTypes.value_form formed)
+    | some _ => cases main
+  | _ => cases main
 
 /-- An act that writes through no reference gives no name the state it is formed in knows. -/
 theorem gives_fresh {st : State σ} {act : Act σ} (formed : act.formedIn st = true)
@@ -133,7 +176,7 @@ theorem Makes.known (laws : StateLaws σ) {n : String} : ∀ {acts : List (Act �
     obtain ⟨one, mem, main⟩ := h
     rcases List.mem_cons.1 mem with rfl | mem
     · exact (keepsNames_acts laws rest wf' formed.2).known (main_known laws wf main formed.1)
-    · exact Makes.known laws wf' formed.2 ⟨one, mem, main⟩
+    · exact Makes.known laws (acts := rest) (st := st.perform act) wf' formed.2 ⟨one, mem, main⟩
 
 /-! ## What the acts of an atom end in -/
 
@@ -243,7 +286,7 @@ theorem atom_last {rd : ActReads σ} {name x : String} {fuel : Nat} {a : Tree} {
     · obtain ⟨⟨as, q⟩, _, gives⟩ := Option.bind_eq_some_iff.1 gives
       dsimp only at gives
       split at gives
-      · next r _ _ _ =>
+      · next _ r _ _ =>
         split at gives
         · cases gives
           exact ⟨as, .read name r [], [.write r [] .consumed (name ++ " consumed")],
