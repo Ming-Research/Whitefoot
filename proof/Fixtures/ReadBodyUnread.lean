@@ -65,11 +65,11 @@ The record holds no atomic statement, so the types of this program are written
 by hand: its guard calls a function. -/
 
 def guardText : String := "\n".intercalate (
-  "fn is_set(value: u64) -> result: Bool pure {\n  return value != 0_u64;\n}\n" :: firstCaseLines.map fun l =>
-    if l == "  atomic value = &cell when value^ != 0_u64 {" then "  atomic value = &cell when is_set(value: value^) {" else l) ++ "\n"
+  "fn is_set(index: u64) -> result: Bool pure {\n  return index != 0_u64;\n}\n" :: firstCaseLines.map fun l =>
+    if l == "  atomic value = &cell when value^ != 0_u64 {" then "  atomic value = &cell when is_set(index: value^) {" else l) ++ "\n"
 
 def guardInputs : Option (Inputs String) := (FirstCaseProbe.sourceOf guardText).map fun src =>
-  { firstInputs with src, sigs := firstInputs.sigs ++ [("is_set", { params := [("value", "u64", .own)], results := ["bool"] })] }
+  { firstInputs with src, sigs := firstInputs.sigs ++ [("is_set", { params := [("index", "u64", .own)], results := ["bool"] })] }
 
 #eval expectEq "a call in a guard" ((guardInputs.elim [] (listed guardText)).map (·.1)) ["guardCall"]
 

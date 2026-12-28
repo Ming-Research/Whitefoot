@@ -129,6 +129,10 @@ def programs : List (String × String) := [
   ("owners that end with their block", withMain "fn f(a: u64, h: Shared<u64>) -> result: u64 pure { if a < 1_u64 { return a; } return 1_u64; }"
     ("let a = shared_new::<u64>(value: 1_u64); if 0_u64 < 1_u64 { let b = shared_share::<u64>(shared: &a); let c = 1_u64; " ++
       "let x = f(a: c, h: move b); } let d = shared_share::<u64>(shared: &a); let y = f(a: 0_u64, h: move d);")),
+  ("a destructuring", withMain ("struct Two { left: Shared<u64>; right: Shared<u64>; } " ++
+      "fn f(p: Two) -> result: Shared<u64> pure { let Two(left: l, right: r) = move p; return move l; }")
+    ("let a = shared_new::<u64>(value: 1_u64); let b = shared_new::<u64>(value: 2_u64); " ++
+      "let t = Two(left: move a, right: move b); let x = f(p: move t);")),
   ("nested loops", withMain ("fn f(n: u64) -> result: u64 pure { loop @outer { for (i in 0_u64 .. n) " ++
       "{ if i == 3_u64 { break @outer; } } break; } return n; }")
     "let x = f(n: 2_u64); let y = f(n: 5_u64);"),
