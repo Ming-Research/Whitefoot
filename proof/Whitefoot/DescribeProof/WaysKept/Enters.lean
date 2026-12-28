@@ -571,7 +571,7 @@ theorem enters (h : DescribePremises w permits src env start received)
   have fn : f.point.fn = g.name := (way_function h.reads way).trans named
   obtain ⟨k, n, b, node, point, body, atNode⟩ := ready_body h free reach ready
   obtain ⟨placeTy, types⟩ := h.places
-  obtain ⟨listed, spared⟩ := body_signature h hg entry body atNode ((h.points _ _ _ point).trans fn)
+  obtain ⟨listed, spared⟩ := body_signature h hg entry body atNode ((h.callees.functions _ _ _ point).source g hg fn).symm
   obtain ⟨rootTy, pageTy, _, given, agree⟩ := h.bindings g hg f.point k n b fn point body
   have earlier : prior' <:+ prior := by
     refine List.suffix_of_suffix_length_le ((List.suffix_cons _ _).trans sub) (List.suffix_cons _ _) ?_

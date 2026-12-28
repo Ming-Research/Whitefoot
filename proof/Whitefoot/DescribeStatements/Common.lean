@@ -1214,14 +1214,26 @@ def ComparedCallsApart (w : Witness R) (src : SourceProgram) (env : Env) (start 
     ctl.passed = some args →
     letI := R.bodyTypes src; ArgumentsApart (w.realization src) m fr fn i site callee args
 
-/-- Chapter 7's callees are the functions the symbolic code names. Each node a
-point of the code stands at is of the point's function, which the source
-declares, by the name chapter 9's view gives it (`functions`); and where the
+/-- `name` is the name of the function the point `p` belongs to, as far as the
+source and the layout say: that of the source function `p` is in, or that of
+the library instance the layout marks `p` with. Every point of a definition the
+build supplies has one placeholder for its `fn` (`suppliedFn`), so there the
+mark alone gives the name. Nothing here says that `p` is in the source, and a
+point that is neither in a source function nor marked is left open. -/
+structure PointLayout.NamedAt (l : PointLayout SourcePt) (src : Source) (p : SourcePt) (name : String) : Prop where
+  source : ∀ f ∈ src.fns, p.fn = f.name → f.name = name
+  supplied : ∀ fn, l.supplied p = some fn → fn = name
+
+/-- Chapter 7's callees are the functions the symbolic code names. The name
+chapter 9's view gives the body of a point's node is that of the point's
+function, in the source or in the library (`functions`, `PointLayout.NamedAt`);
+which of the two it is follows from the call that entered it
+(`DescribeProof/CalleeNames.lean`), never from the node. Where the
 node of a point ends with a call, the call the symbolic code makes there is of
 that callee (`calls`), as `sameNode` has it of chapter 9's node. -/
 structure CalleesNamed (w : Witness R) (src : SourceProgram) : Prop where
   functions : ∀ (p : SourcePt) (k n : Nat), w.nodeOf.node p = some (k, n) →
-    ∃ f ∈ (R.source src).fns, f.name = w.views.name k ∧ p.fn = f.name
+    (R.layout src).NamedAt (R.source src) p (w.views.name k)
   calls : ∀ (p : SourcePt) (k j : Nat) (b : Body R.BodyTy) (node : Node R.BodyTy) (e : Ev R.BodyTy) (callee : Nat)
     (writes : List (RPlace R.BodyTy)), w.nodeOf.node p = some (k, j) → (R.bodies src)[k]? = some b →
     b.nodes[j]? = some node → node.evs.getLast? = some e → e.callee = some (callee, writes) →

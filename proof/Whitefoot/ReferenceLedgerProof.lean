@@ -175,7 +175,9 @@ theorem of_names {p : SPos} {x : String} {t : Option Tree} (h : c.formsAt p = so
     (RefFlow.of c).names.contains x = true := by
   have there : ∃ s, stmtAt c.f.body p = some s := by
     unfold FnReads.formsAt at h
-    obtain ⟨s, at', _⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨b, hb, _⟩ := Option.bind_eq_some_iff.mp h
+    unfold sourceBindingAt at hb
+    obtain ⟨s, at', _⟩ := Option.bind_eq_some_iff.mp hb
     exact ⟨s, at'⟩
   obtain ⟨s, at'⟩ := there
   have mem : x ∈ ((fnPositions c.f).filterMap fun p => (c.formsAt p).map (·.1)).eraseDups :=
@@ -1045,9 +1047,10 @@ theorem of_rowAt {c : SiteCode} (sites : ∀ s ∈ c.sites, s.KeepsReferences pr
     simp only [SiteCode.rowAt, none_, role]
     split
     · rw [ite_eq_left (by rw [ten]; rfl)]
-      exact .finish _ trivial
+      exact v.handBack_finishes f.act trivial
     · exact of_source
-  · refine c.rowAt_cases f.point f.act (fun s site => ?_) of_source of_none (.finish _ trivial) (fun a _ _ _ => ?_)
+  · refine c.rowAt_cases f.point f.act (fun s site => ?_) of_source of_none (.finish _ trivial)
+      (fun w => w.handBack_finishes f.act trivial) (fun a _ _ _ => ?_)
       fun v role _ => ?_
     · rw [params, source]
       have mem : s ∈ c.sites := List.mem_of_find?_eq_some site
@@ -1116,7 +1119,7 @@ private theorem unknown_row {c : SiteCode} {pt : SourcePt} {act : ActId} (none_ 
     rw [eq, none_]
     exact source q eq
   refine c.rowAt_cases pt act (fun s site => ?_) (source pt rfl) (fun _ => plain pt rfl) (.finish _ ret)
-    (fun a _ _ _ => ?_) fun v _ _ => ?_
+    (fun w => w.handBack_finishes act ret) (fun a _ _ _ => ?_) fun v _ _ => ?_
   · have at_ := List.find?_some site
     simp only [Bool.and_eq_true, beq_iff_eq] at at_
     unfold siteRow

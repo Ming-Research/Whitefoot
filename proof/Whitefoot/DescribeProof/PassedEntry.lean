@@ -79,10 +79,8 @@ theorem passed_entry (h : DescribePremises w permits src env start received)
     · exact own
     · obtain ⟨_, _, _, _, _, _, agree⟩ := h.declarations _ offset t target
       exact (source t.name (agree.entered pt kind).2.1).elim
-  obtain ⟨_, _, view, same⟩ := h.callees.functions pt i 0 node
-  have key : g.name = w.views.name i := by
-    rw [point, (Formed.entry_point g).1] at same
-    exact same.trans view
+  have key : g.name = w.views.name i :=
+    (h.callees.functions pt i 0 node).source g mem (by rw [point]; exact (Formed.entry_point g).1)
   obtain ⟨sig, lookup, _⟩ := h.reads.entry g mem
   have entered := entered_signature h.accepts h.reads mem lookup given name.symm
   refine ⟨?_, given, i, g, sig, node, mem, point, name, key, lookup, entered, ?_⟩

@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.CalleeNames
 import Whitefoot.DescribeProof.ClauseReads.Declared
 import Whitefoot.DescribeProof.ClauseReads.PassedReferences
 import Whitefoot.DescribeProof.ClauseReads.Return
@@ -14,10 +15,11 @@ other arguments, and chapter 7 gives from the comparison that the reference is
 valid where the callee ended (`passed_to_end`).
 
 `read_passed` joins the three, and gives the reference's targets the type
-chapter 7 has for them. Its callee is one function in the three views:
-the one chapter 7's event enters, the one chapter 9's node calls (`call_view`)
-and the one the symbolic code declares (`continuation_declared`), by
-`CalleesNamed`.
+chapter 7 has for them. Its callee has one name in the three views: of what
+chapter 7's event enters, of what chapter 9's node calls (`call_view`) and of
+what the symbolic code declares (`continuation_declared`), by `CalleesNamed`.
+That it is a function of the source follows from the row's own call and from
+the callee having no supplied declaration (`CalleeNames.source_of_undeclared`).
 -/
 
 namespace Kernel
@@ -138,7 +140,8 @@ theorem call_sides (h : DescribePremises w permits src env start received) {made
 /-- The comparison protects a parameter the row writes through even
 when no clause reads it. In both cases the entry copy survives and the
 selected values fit the parameter type at both ends of the call. At the call
-the reference selects parts, or a word, of that type (`ReferenceAt`). -/
+the reference selects parts, or a word, of that type (`ReferenceAt`). What the
+call enters is a function of the source (`source`). -/
 theorem compared_passed (h : DescribePremises w permits src env start received)
     (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
@@ -152,6 +155,9 @@ theorem compared_passed (h : DescribePremises w permits src env start received)
     {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {st : State (R.setting src)}
     (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after)
+    (source : ∀ caller fa, w.nodeOf.node entry = some (fa, 0) →
+      EntryOf (R.params src) (R.source src) caller entry info.callee →
+        ∃ f ∈ (R.source src).fns, entry = entryOf f ∧ f.name = info.callee)
     (state : R.stateAt src (SPt.of g.point) = some st) {k : Frame SourcePt} {rs : List Owned}
     {atEnd : Machine SourcePt} (ends : CalleeEnds R src prior s g.act earlier k rs atEnd)
     {x : String} (used : (∃ r, (x, r) ∈ (R.setting src).rowWrites info.callee) ∨
@@ -178,10 +184,16 @@ theorem compared_passed (h : DescribePremises w permits src env start received)
   obtain ⟨fn, j, b, node, e, fa, ws, cb, boundary, at_, caller, atNode, last, called, enter, callee, ⟨_, bound⟩,
     of_name, params, compared⟩ := call_sides h owned₀ run₀ running stack row.row
   -- The function the symbolic code declares, and its boundary.
-  obtain ⟨f, hf, name, point⟩ := h.callees.functions entry fa 0 enter
-  have callee_name : info.callee = f.name :=
-    (h.callees.calls g.point fn j b node e fa ws at_ caller atNode last called q before info after into).trans
-      name.symm
+  have readyAt : g.point.caller = none := Others.ready_plain h free reach₀ row.ready
+  obtain ⟨calledName, enters, _⟩ := EntryCalls.row_begins h.accepts h.reads readyAt state
+    (EntryRows.source_begins (ph := 0) readyAt (by exact fun no => no) row.row)
+  have viewed : w.views.name fa = calledName := CalleeNames.entry_name h.callees h.declarations enter enters
+  obtain rfl : info.callee = calledName :=
+    (h.callees.calls g.point fn j b node e fa ws at_ caller atNode last called q before info after into).trans viewed
+  obtain ⟨f, hf, begins, named⟩ := source _ _ enter enters
+  have name : f.name = w.views.name fa := named.trans viewed.symm
+  have point : entry.fn = f.name := by rw [begins]; exact (Formed.entry_point f).1
+  have callee_name : info.callee = f.name := named.symm
   obtain ⟨decl, declared, contract, ctx⟩ := continuation_declared h.reads into
   rw [callee_name] at declared
   obtain ⟨tyOf, reading⟩ := h.callsRead
@@ -248,7 +260,8 @@ theorem compared_passed (h : DescribePremises w permits src env start received)
 /-- **A reference parameter that a return's clause reads through holds what the
 call passed, and is valid where the callee ended.** What it selects is of the
 type chapter 7 gives the referent's type, there and where the calling row
-ended. -/
+ended. The callee has no supplied declaration; what a library function's
+return reads is `SuppliedReturnsReadThere`. -/
 theorem read_passed (h : DescribePremises w permits src env start received)
     (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
@@ -262,6 +275,7 @@ theorem read_passed (h : DescribePremises w permits src env start received)
     {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {st : State (R.setting src)}
     (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after)
+    (undeclared : R.declaration src info.callee = none)
     (state : R.stateAt src (SPt.of g.point) = some st) {k : Frame SourcePt} {rs : List Owned}
     {atEnd : Machine SourcePt} (ends : CalleeEnds R src prior s g.act earlier k rs atEnd) {c : Stated}
     {tag : Option String} (hs : (c, tag) ∈ info.returnClauses) {u : ReadUse} (hu : u ∈ c.readUses)
@@ -272,7 +286,8 @@ theorem read_passed (h : DescribePremises w permits src env start received)
       ∃ t ts, R.ownType src rty = some t ∧ v.targets = some ts ∧
         CallWrites.FitsAcross (R.cells src) store atEnd.store dests t v ts := by
   obtain ⟨valid, counted, t, ts, own, targets, fits, _⟩ :=
-    compared_passed h code free ex direct row into state ends (.inr ⟨c, tag, hs, u, hu, selects, rfl⟩)
+    compared_passed h code free ex direct row into
+      (fun _ _ _ => CalleeNames.source_of_undeclared h.declarations undeclared) state ends (.inr ⟨c, tag, hs, u, hu, selects, rfl⟩)
       param referent given
   exact ⟨valid, counted, t, ts, own, targets, fits⟩
 
