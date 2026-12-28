@@ -1,6 +1,3 @@
-import Whitefoot.ArgumentPaths
-import Whitefoot.DescribeProof.MeasureRanges
-import Whitefoot.DescribeProof.Runs
 import Fixtures.Lowering
 import Fixtures.States
 import Whitefoot.SecondCaseWalk
