@@ -4,7 +4,11 @@
 
 use std::fmt::Write as _;
 
-use crate::semantic::kernel::derive::search::{set_read_trace, take_pairs_compared};
+use crate::semantic::kernel;
+use crate::semantic::kernel::derive::literal::Lin;
+use crate::semantic::kernel::derive::search::{Problem, set_read_trace, take_pairs_compared};
+use crate::semantic::kernel::derive::theory::AtomKind;
+use crate::semantic::kernel::tallies::{Counting, Tally};
 
 use super::{concrete, report};
 
@@ -36,8 +40,11 @@ fn the_reads_compared_for_a_pair_of_statements_grow_with_the_reads_and_not_their
         if trace {
             eprintln!("read-trace fixture {levels}");
         }
+        let counting = Counting::start();
         let functions = concrete(&below_joined_references(levels));
         let compared = take_pairs_compared();
+        let all = counting.of(Tally::ReadPair);
+        eprintln!("read-tally {levels} caller={compared} workers={} total={all}", all - compared as u64);
         let reported = report(&functions, "probe");
         if trace {
             eprintln!("read-report {levels} {reported:?}");
@@ -48,4 +55,28 @@ fn the_reads_compared_for_a_pair_of_statements_grow_with_the_reads_and_not_their
     set_read_trace(false);
     eprintln!("{few} pairs compared at 6 levels, {many} at 8");
     assert!(few > 0 && many <= 5 * few, "{few} pairs compared at 6 levels, {many} at 8");
+}
+
+#[test]
+fn the_comparison_count_includes_a_worker() {
+    let compare = || {
+        let mut problem = Problem { atoms: vec![AtomKind::Plain; 2], ..Problem::default() };
+        problem.atoms.extend([0, 1].map(|atom| AtomKind::Read { base: 0, subscripts: vec![Lin::atom(atom)] }));
+        assert!(!problem.contradictory().0);
+    };
+    take_pairs_compared();
+    compare();
+    let caller = take_pairs_compared();
+    assert!(caller > 0, "the two reads are compared");
+    let counting = Counting::start();
+    let recordings = kernel::recordings();
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            kernel::join(recordings);
+            compare();
+        });
+    });
+    let worker = take_pairs_compared();
+    eprintln!("worker comparison count: caller={caller}, old={worker}, shared={}", counting.of(Tally::ReadPair));
+    assert_eq!(worker, caller, "counting follows the proof onto a worker");
 }

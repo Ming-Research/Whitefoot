@@ -1231,7 +1231,10 @@ impl Separated {
     /// constant nor held to be nonzero.
     fn leaves_open(&self, left: &[Lin], right: &[Lin]) -> bool {
         #[cfg(test)]
-        counted::PAIRS_COMPARED.set(counted::PAIRS_COMPARED.get() + 1);
+        {
+            counted::PAIRS_COMPARED.set(counted::PAIRS_COMPARED.get() + 1);
+            crate::semantic::kernel::tallies::add(crate::semantic::kernel::tallies::Tally::ReadPair);
+        }
         left.len() == right.len()
             && !left.iter().zip(right).any(|(left, right)| {
                 let difference = left.minus(right);

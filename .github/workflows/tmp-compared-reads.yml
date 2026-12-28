@@ -43,15 +43,17 @@ jobs:
               "the_reads_compared_for_a_pair_of_statements_grow_with_the_reads_and_not_their_pairs"
           )
           counts = re.compile(r"^(\d+) pairs compared at 6 levels, (\d+) at 8$", re.MULTILINE)
+          tallies = re.compile(r"^read-tally (6|8) caller=(\d+) workers=(\d+) total=(\d+)$", re.MULTILINE)
           first_traces = {}
           reported_differences = set()
           reports = set()
           for traced in (False, True):
               seen_counts = Counter()
+              seen_splits = Counter()
               environment = os.environ.copy()
               if traced:
                   environment["WF_TRACE_COMPARED_READS"] = "1"
-              for attempt in range(1, 97):
+              for attempt in range(1, 33):
                   result = subprocess.run(
                       [sys.argv[1], "--exact", name, "--nocapture"],
                       env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -63,6 +65,9 @@ jobs:
                       raise SystemExit("the test did not produce its comparison counts")
                   key = (result.returncode, *match.groups())
                   seen_counts[key] += 1
+                  split = tallies.findall(result.stdout)
+                  assert len(split) == 2, result.stdout
+                  seen_splits.update(split)
                   if seen_counts[key] == 1:
                       print(f"traced={traced} first run={attempt} status={result.returncode} counts={match.groups()}")
                   if not traced:
@@ -87,6 +92,9 @@ jobs:
                                   print("after:", *lines[max(0, index - 4):index + 6], sep="\n")
                               break
               print(f"traced={traced}: {(sorted(seen_counts.items()))}")
+              print(f"traced={traced}: (depth, caller, workers, total) {sorted(seen_splits.items())}")
+              for depth in ("6", "8"):
+                  assert len({total for size, _, _, total in seen_splits if size == depth}) == 1, seen_splits
           PY
       - name: Repeat the failing gate part
         run: |
