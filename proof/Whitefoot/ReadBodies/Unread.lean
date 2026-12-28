@@ -21,18 +21,24 @@ def unreadBodies (inp : Inputs Ty) (place : Placing Ty := fun _ ds => .ok ds) : 
   | .ok _ => []
   | .error us => us
 
-private theorem read_or_listed {α ε : Type} (bad : List ε) (a : α) :
-    (match (if bad.isEmpty then .ok a else .error bad : Except (List ε) α) with
-      | .ok _ => []
-      | .error us => us) = [] ↔
-      ∃ r, (if bad.isEmpty then .ok a else .error bad : Except (List ε) α) = .ok r := by
-  cases bad <;> simp
+private theorem listed_nonempty {inp : Inputs Ty} {place : Placing Ty} {us : List UnreadPoint}
+    (h : readBodies inp place = .error us) : us ≠ [] := by
+  unfold readBodies at h
+  dsimp only at h
+  split at h
+  · cases h
+  · rename_i some_
+    injection h with h
+    intro none_
+    exact some_ (List.isEmpty_iff.mpr (h.trans none_))
 
 /-- A program has bodies exactly where nothing of it is unread. -/
 theorem bodies_iff_none_unread (inp : Inputs Ty) (place : Placing Ty) :
     unreadBodies inp place = [] ↔ ∃ r, readBodies inp place = .ok r := by
-  unfold unreadBodies readBodies
-  exact read_or_listed _ _
+  unfold unreadBodies
+  cases h : readBodies inp place with
+  | ok r => simp
+  | error us => simp [listed_nonempty h]
 
 /-- A form of a program that its bodies have no reading for: the function
 that holds it, the text of its statement, and the form. -/
