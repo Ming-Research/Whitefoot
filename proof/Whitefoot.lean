@@ -1625,6 +1625,7 @@ import Whitefoot.DescribeProof.Forms.SecondStatement
 import Whitefoot.DescribeProof.Forms.SecondRow
 import Whitefoot.DescribeProof.Forms.SharingHead
 import Whitefoot.DescribeProof.Forms.SharingJumps
+import Whitefoot.DescribeProof.Forms.SharingRows
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.CallPath
 import Whitefoot.DescribeProof.PassedArguments
