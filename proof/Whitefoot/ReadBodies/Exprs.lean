@@ -28,7 +28,8 @@ inductive Unread where
   | order
   /-- A call in the guard of an atomic statement. -/
   | guardCall
-  /-- The length of an array, borrowed or read through a reference. -/
+  /-- The length of an array, borrowed, read through a reference or below a
+  subscript. -/
   | arrayLength
   /-- The length of a run of elements that is written in place. -/
   | runLength
@@ -181,6 +182,13 @@ def At.moveOf (at_ : At Ty) (p : Tree) (q : RPlace Ty) : Rd Ty Spell := do
     | none => (·.1) <$> at_.placeTy p (p.kids.length - 1)
   return if at_.inp.tc.copy t then .bare else .move
 
+/-- The place of the length of an array `q` in a binding or its fields. The
+type gives its value [OP-15], but naming the array uses the binding, which has
+to be live [OWN-17]. -/
+def ownLength (q : RPlace Ty) : Rd Ty (RPlace Ty) :=
+  if q.steps.all fun | .field _ | .payload .. => true | _ => false then return q.extend [.measure Layout.len]
+  else throw .arrayLength
+
 /-- How a place's last step reads a measure, if it names one. -/
 def At.measureAt (at_ : At Ty) (p : Tree) : Option MeasureRead :=
   match p.kids.getLast? with
@@ -201,6 +209,10 @@ def atomOf (at_ : At Ty) : Nat → Tree → Rd Ty (Operand Ty)
       | .error why => throw (.form why)
     | [.leaf _, p] => do
       let q ← placeOf at_ fuel p
+      if let some (.constant _) := at_.measureAt p then
+        let l ← ownLength q
+        access
+        return .val (.use l (if at_.inp.concrete at_.f.name then .bare else .move))
       access
       return .val (.use q (← at_.moveOf p q))
     | [.node "borrow_expr" [_, p]] => do
@@ -208,12 +220,10 @@ def atomOf (at_ : At Ty) : Nat → Tree → Rd Ty (Operand Ty)
       return .ref (← placeOf at_ fuel p)
     | [p] => do
       match at_.measureAt p with
-      | some (.constant n) =>
-        -- The type gives the length, and nothing reads the array [OP-15].
-        let q ← placeOf at_ fuel p
-        if q.steps.all fun | .field _ | .payload .. => true | _ => false then
-          return .val (.lit (.int 64 false n))
-        else throw .arrayLength
+      | some (.constant _) =>
+        let l ← ownLength (← placeOf at_ fuel p)
+        access
+        return .val (.use l .bare)
       | _ =>
         let q ← placeOf at_ fuel p
         let whole := q.steps.isEmpty
