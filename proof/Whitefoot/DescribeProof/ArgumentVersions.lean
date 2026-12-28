@@ -43,7 +43,7 @@ theorem arguments_follow (h : DescribePremises w permits src env entry received)
     (acts : ArgumentActs before)
     (initial : VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of g.point)
       (R.reading src made earlier s g) inputs)
-    (body : (R.setting src).rowOp info.callee = none)
+    (windows : WindowFollows (R.setting src))
     (returned : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result)
     (u : SValuation) (input : FromCall (st.applyAll before) info a1 a2 result.held args u)
@@ -61,7 +61,7 @@ theorem arguments_follow (h : DescribePremises w permits src env entry received)
   obtain ⟨v, hv, cov, _⟩ := input.1
   have separate := (acts_apart h.laws at_.taken wf ok ⟨v, hv⟩).2
     (traced_apart known at_.traced out st at_.state)
-  refine body_follows h.laws well call body
+  refine body_follows h.laws well call windows
     (separate.beside h.laws well cov (CallWrites.arguments_rooted call)) returned ?_ input cover
   exact more_follow h.laws (fun _ changes => writes_follow covered formed h out changes)
     at_.state wf all ⟨_, at_.traced, .inl rfl⟩ before [] (.nil _ _ _) (initial st at_.state) at_.taken

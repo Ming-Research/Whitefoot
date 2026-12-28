@@ -210,10 +210,26 @@ private theorem written_follows (laws : StateLaws σ) (wf : st.WellFormed = true
     rw [contentValue_eq, last.content n (has_of_isVer (inv.wf.rootsVer _ mem))]
     exact formal_written laws hc hr ret beside old hf cap version was
 
-/-- A call that runs a body has no operation-table step. Each valuation
-at its continuation supplies the inputs of exactly the written versions. -/
+/-- The remaining comparison for a table row with stored window results,
+starting from the versions obtained by the ordinary write calculation. -/
+def WindowFollows (σ : StateSetting) : Prop :=
+  ∀ (st : State σ) (info : CallInfo σ) (a b : ArrivalAt σ) (u : SValuation)
+    (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting) op,
+    σ.rowOp info.callee = some op → (tableCall st info op).windows ≠ [] →
+    st.WellFormed = true → info.formedIn st = true →
+    CoversUnder σ st a u → Returned st info u a b → Beside st a →
+    versionsFollow σ st u a = true →
+    rowExecuted σ info.callee params result a.store b.store = true →
+    rowAgrees σ st info u a b params = true →
+    Reached st u (rootContent st b) (PathAt st info u a.store) (PathAt st info u a.store)
+      (callWritten σ st info) →
+    CoversUnder σ (callContinuation σ st info) b u →
+    versionsFollow σ (callContinuation σ st info) u b = true
+
+/-- Each valuation at the continuation supplies the inputs of the written
+versions. Only a table row with windows can then change those versions. -/
 theorem body_follows (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : info.formedIn st = true)
-    (body : σ.rowOp info.callee = none) (beside : Beside st a)
+    (windows : WindowFollows σ) (beside : Beside st a)
     {args : SValuation → Prop} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
     (returned : ∀ v, args v → CoversUnder σ st a v → CallReturned σ st info v a b params result)
     (before : ∀ v, args v → CoversUnder σ st a v → versionsFollow σ st v a = true)
@@ -230,8 +246,19 @@ theorem body_follows (laws : StateLaws σ) (wf : st.WellFormed = true) (formed :
   have hr := CallWrites.arguments_rooted formed
   have reached := reached_written laws w (callFormed_of formed) hc hr ret inputs
   have quiet := callContinuation_quiet laws w formed
-  unfold callValued at quiet
-  rw [body] at quiet
-  exact written_follows laws wf hc hr ret beside (versionsFollow_val he (before v arg cover)) reached quiet after
+  have was := versionsFollow_val he (before v arg cover)
+  have ordinary (eq : callValued σ st info = callWritten σ st info) :
+      versionsFollow σ (callContinuation σ st info) u b = true := by
+    rw [eq] at quiet
+    exact written_follows laws wf hc hr ret beside was reached quiet after
+  cases row : σ.rowOp info.callee with
+  | none => exact ordinary (by simp [callValued, row])
+  | some op =>
+    by_cases empty : (tableCall st info op).windows = []
+    · exact ordinary (by simp [callValued, row, empty])
+    refine windows st info a b u params result op row empty wf formed hc ret beside was
+      call.2.2.2.2.2.2.2.2.2.1 ?_ reached after
+    rw [rowAgrees_same he hp ht]
+    exact call.2.2.2.2.2.2.2.2.2.2
 
 end Kernel.DescribeProof.ReturnVersions

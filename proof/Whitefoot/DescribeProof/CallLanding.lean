@@ -172,13 +172,11 @@ def Landing.Dests (act : ActId) (pos : SPos) (s : Tree) : Landing → List Place
   | .held slots _, ds => ds = slots.map (Place.binding act)
 
 /-- What a control that enters a function says of its call's result: it lands
-as the statement's form has it, unless the statement calls a function with no
-source body. -/
+as the statement's form has it, including a supplied function's packed result. -/
 def RowLands (prm : RowParams) (src : Source) (f : SourceFn) (act : ActId) (pos : SPos) (s : Tree) :
     Control SourcePt → Prop
   | .call _ _ dests resume =>
-    (∃ l, Landed prm src f pos s l ∧ l.Dests act pos s dests ∧ l.next.map (pointOf f.name) = some resume) ∨
-      ∃ e, RowCall s e ∧ ∃ t, instanceOf? prm src f.name none e = some t
+    ∃ l, Landed prm src f pos s l ∧ l.Dests act pos s dests ∧ l.next.map (pointOf f.name) = some resume
   | _ => True
 
 section Row
@@ -190,14 +188,14 @@ theorem lands_callRow {l : Landing} (landed : Landed prm src f pos s l) {g : Sou
     {dests : List Place} {resume : Option SourcePt} (at_ : l.Dests act pos s dests)
     (next : l.next.map (pointOf f.name) = resume) :
     RowFinishes (RowLands prm src f act pos s) (callRow (fun q _ => q) prm src act scope fuel g as dests resume) :=
-  callRow_ends_at fun _ _ _ _ _ is => .inl ⟨l, landed, at_, next.trans is⟩
+  callRow_ends_at fun _ _ _ _ _ is => ⟨l, landed, at_, next.trans is⟩
 
 theorem lands_updateRow {u : UpdateCall} (kind : s.prod = "set_stmt") (update : updateOf prm src s = some u)
     {resume : Option SourcePt} (next : (onward f pos).map (pointOf f.name) = resume) :
     RowFinishes (RowLands prm src f act pos s) (updateRow (fun q _ => q) prm src act scope fuel u resume) := by
   have ends : ∀ q args dest r, resume = some r →
       RowFinishes (RowLands prm src f act pos s) (.finish (.call q args [dest] r)) := fun q args dest r is =>
-    .finish _ (.inl ⟨_, .updated (param := u.param) (place := u.place) kind (by simp [updatedBy?, update]), ⟨dest, rfl⟩, next.trans is⟩)
+    .finish _ (⟨_, .updated (param := u.param) (place := u.place) kind (by simp [updatedBy?, update]), ⟨dest, rfl⟩, next.trans is⟩)
   cases entry : entryWith u.fn with
   | mk q ps =>
     unfold updateRow takeUpdated
@@ -215,9 +213,9 @@ theorem lands_updateRow {u : UpdateCall} (kind : s.prod = "set_stmt") (update : 
       · exact .consume _ _ fun _ => RowFinishes.of_withArgs fun _ => ends _ _ _ _ rfl
       · exact .read _ _ fun _ => RowFinishes.of_withArgs fun _ => ends _ _ _ _ rfl
 
-theorem lands_enterTarget {t : CallTarget}
-    (outside : ∃ e, RowCall s e ∧ ∃ t, instanceOf? prm src f.name none e = some t)
-    {hs : List Held} {dest : Place} {resume : Option SourcePt} :
+theorem lands_enterTarget {l : Landing} (landed : Landed prm src f pos s l) {t : CallTarget}
+    {hs : List Held} {dest : Place} {resume : Option SourcePt} (at_ : l.Dests act pos s [dest])
+    (next : l.next.map (pointOf f.name) = resume) :
     RowFinishes (RowLands prm src f act pos s) (enterTarget (fun q _ => q) t hs dest resume) := by
   unfold enterTarget
   refine RowFinishes.of_withPassed fun args => ?_
@@ -225,7 +223,7 @@ theorem lands_enterTarget {t : CallTarget}
   | none => exact .outside _
   | some r =>
     cases kind : t.kind with
-    | supplied entry => exact .finish _ (.inr outside)
+    | supplied entry => exact .finish _ ⟨l, landed, at_, next⟩
     | host fn writes ends =>
       dsimp only
       repeat' first
@@ -233,38 +231,33 @@ theorem lands_enterTarget {t : CallTarget}
         | exact .finish _ True.intro
         | split
 
-theorem lands_targetRow {t : CallTarget} (at_ : RowCall s e) {ts : List Tree}
-    (found : instanceOf? prm src f.name none e = some (t, ts)) {dest : Place} {resume : Option SourcePt} :
+theorem lands_targetRow {l : Landing} (landed : Landed prm src f pos s l) {t : CallTarget}
+    {ts : List Tree} {dest : Place} {resume : Option SourcePt} (at_ : l.Dests act pos s [dest])
+    (next : l.next.map (pointOf f.name) = resume) :
     RowFinishes (RowLands prm src f act pos s) (targetRow (fun q _ => q) prm src act scope fuel t ts dest resume) :=
-  RowFinishes.of_withAtoms fun _ => lands_enterTarget ⟨e, at_, _, found⟩
-
-theorem lands_boundTarget {t : CallTarget} (kind : s.prod = "let_stmt")
-    (form : (formOf s).map (·.2) = some "tuple") {ts : List Tree}
-    (found : ((s.kids.find? (·.prod == "call")).bind fun c => instanceOf? prm src f.name none (.node "expr" [c])) =
-      some (t, ts)) {dest : Place} {resume : Option SourcePt} :
-    RowFinishes (RowLands prm src f act pos s) (targetRow (fun q _ => q) prm src act scope fuel t ts dest resume) := by
-  obtain ⟨c, call, found⟩ := Option.bind_eq_some_iff.1 found
-  exact lands_targetRow (.tuple kind form call) found
+  RowFinishes.of_withAtoms fun _ => lands_enterTarget landed at_ next
 
 theorem lands_targetUpdateRow {u : TargetUpdate} (kind : s.prod = "set_stmt")
-    (found : targetUpdateOf? prm src f.name s = some u) {resume : Option SourcePt} :
+    (no : updateOf prm src s = none) (found : targetUpdateOf? prm src f.name s = some u)
+    {resume : Option SourcePt} (next : (onward f pos).map (pointOf f.name) = resume) :
     RowFinishes (RowLands prm src f act pos s)
       (targetUpdateRow (fun q _ => q) prm src act scope fuel u resume) := by
-  obtain ⟨e, expr, called⟩ : ∃ e, s.kids.find? (·.prod == "expr") = some e ∧
-      ∃ t, instanceOf? prm src f.name none e = some t := by
-    unfold targetUpdateOf? at found
-    split at found
-    · rename_i called
-      obtain ⟨e, expr, called⟩ := Option.bind_eq_some_iff.1 called
-      exact ⟨e, expr, _, called⟩
-    · cases found
-  have outside : ∃ e, RowCall s e ∧ ∃ t, instanceOf? prm src f.name none e = some t :=
-    ⟨e, .assigned kind expr, called⟩
+  have put : ∀ (q : Place) (v : Held) (hs : List Held), RowFinishes (RowLands prm src f act pos s)
+      (enterTarget (fun q _ => q) u.target (v :: hs) q resume) := by
+    intro q v hs
+    cases first : u.target.params with
+    | nil =>
+      simp only [enterTarget, withPassed, first, passArgs]
+      exact .outside _
+    | cons p ps =>
+      have update : updatedBy? prm src f.name s = some (p.1, u.place) := by
+        simp [updatedBy?, no, found, first]
+      exact lands_enterTarget (.updated kind update) ⟨q, rfl⟩ next
   unfold targetUpdateRow takeUpdated
   refine RowFinishes.of_withPlace fun q => ?_
   split
-  · exact .consume _ _ fun _ => RowFinishes.of_withAtoms fun _ => lands_enterTarget outside
-  · exact .read _ _ fun _ => RowFinishes.of_withAtoms fun _ => lands_enterTarget outside
+  · exact .consume _ _ fun v => RowFinishes.of_withAtoms (put q v)
+  · exact .read _ _ fun v => RowFinishes.of_withAtoms (put q v)
 
 theorem lands_startTargetRow {t : CallTarget} {ts : List Tree} {dest : Option Place} {resume : Option SourcePt} :
     RowFinishes (RowLands prm src f act pos s)
@@ -314,6 +307,14 @@ theorem lands_bound {x : String} {o : Option SourcePt} {rhs : Tree} (kind : s.pr
       (callRow (fun q _ => q) prm src act scope fuel g as [Place.binding act (binderName x pos)] o) := by
   subst word
   exact lands_callRow (.bound kind right) rfl next
+
+theorem lands_boundTarget {x : String} {o : Option SourcePt} {rhs : Tree} (kind : s.prod = "let_stmt")
+    (right : s.kids.find? (·.prod == "ordinary_let_rhs") = some rhs) (word : x = boundWord s)
+    (next : (onward f pos).map (pointOf f.name) = o) {t : CallTarget} {ts : List Tree} :
+    RowFinishes (RowLands prm src f act pos s)
+      (targetRow (fun q _ => q) prm src act scope fuel t ts (Place.binding act (binderName x pos)) o) := by
+  subst word
+  exact lands_targetRow (.bound kind right) rfl next
 
 theorem lands_released {c : Tree} {rest : List Tree} {g : SourceFn} {as as' : List (String × Tree)} {walks}
     (kind : s.prod = "expr_stmt") (kids : s.kids = c :: rest)
@@ -388,23 +389,20 @@ theorem stmtRow_lands (named : pt.fn = f.name) (caller : pt.caller = none)
          | exact lands_callRow (.returned (by assumption)) rfl rfl)
     | (with_reducible show RowFinishes _ (targetRow _ _ _ _ _ _ _ _ _ _)
        first
-         | exact lands_targetRow (.tuple (by assumption) (by simp only [*, Option.map_some]) (by assumption))
-             (by assumption)
-         | exact lands_targetRow (.value (by assumption) (by assumption) (by assumption)) (by assumption)
-         | exact lands_targetRow (.bound (by assumption) (by assumption) (by assumption) (by assumption))
-             (by assumption)
-         | exact lands_targetRow (.passed (by assumption) (by assumption) (by assumption) (by assumption))
-             (by assumption)
-         | exact lands_targetRow (.tested (.inl (by assumption)) (by assumption)) (by assumption)
-         | exact lands_targetRow (.tested (.inr (.inl (by assumption))) (by assumption)) (by assumption)
-         | exact lands_targetRow (.tested (.inr (.inr (.inl (by assumption)))) (by assumption)) (by assumption)
-         | exact lands_targetRow (.assigned (by assumption) (by assumption)) (by assumption)
-         | exact lands_targetRow (.given (by assumption) (by assumption)) (by assumption)
-         | exact lands_targetRow (.alone (by assumption) (by assumption)) (by assumption)
-         | exact lands_targetRow (.returned (by assumption) (by assumption)) (by assumption)
-         | exact lands_boundTarget (by assumption) (by simp only [*, Option.map_some]) (by assumption))
+         | exact lands_targetRow (.packed (by assumption) (by simp only [*, Option.map_some])
+             (by assumption) (by assumption)) rfl rfl
+         | exact lands_targetRow (.value (by assumption) (by assumption)) rfl rfl
+         | exact lands_boundTarget (by assumption) (by assumption) (by same_word) onto
+         | exact lands_targetRow (.passed (by assumption) (by assumption)) rfl rfl
+         | exact lands_targetRow (.tested (.inl (by assumption))) rfl rfl
+         | exact lands_targetRow (.tested (.inr (.inl (by assumption)))) rfl rfl
+         | exact lands_targetRow (.tested (.inr (.inr (.inl (by assumption))))) rfl rfl
+         | exact lands_targetRow (.assigned (by assumption) (by simp [updatedBy?, *])) rfl rfl
+         | exact lands_targetRow (.given (by assumption) (by assumption)) rfl (givenOnto _)
+         | exact lands_targetRow (.discarded (by assumption) (by assumption) (by assumption)) rfl rfl
+         | exact lands_targetRow (.returned (by assumption)) rfl rfl)
     | (with_reducible show RowFinishes _ (targetUpdateRow _ _ _ _ _ _ _ _)
-       exact lands_targetUpdateRow (by assumption) (by assumption))
+       exact lands_targetUpdateRow (by assumption) (by assumption) (by assumption) onto)
     | (with_reducible show RowFinishes _ (startTargetRow _ _ _ _ _ _ _ _ _ _)
        exact lands_startTargetRow)
     | (with_reducible show RowFinishes _ (tailRow _ _ _ _ _ _ _ _ _ _)
@@ -751,7 +749,12 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
     refine hCall _ _ _ _ (make_tuple kind tuple given) fun _ => ?_
     obtain ⟨c, call, decl⟩ := Option.bind_eq_some_iff.1 given
     obtain ⟨g, as, calls⟩ := enters_called decl body
-    simp only [listed, call, Option.bind_some, listResults, calls] at is
+    unfold listed at is
+    obtain ⟨c', call', is⟩ := Option.bind_eq_some_iff.1 is
+    obtain rfl := Option.some.inj (call.symm.trans call')
+    obtain ⟨results, res, is⟩ := Option.bind_eq_some_iff.1 is
+    simp only [listResults, calls, Option.some.injEq] at res
+    subst results
     obtain ⟨_, _, is⟩ := Option.bind_eq_some_iff.1 is
     cases is
     have form := tupleForm tuple
@@ -816,7 +819,7 @@ theorem stmtEdges_lands (named : pt.fn = f.name) (caller : pt.caller = none) :
       | exact hApart _ rfl
       | exact hApart _ (by assumption)
       | exact hJoins _ _ _ _ _ (by assumption)
-      | exact hListed _ _ _ (by assumption) (by assumption) (by assumption) (by assumption) (by assumption)
+      | exact hListed _ _ _ (by assumption) (by assumption) (by assumption) (by assumption) rfl
       | exact hPacked _ _ _ (by assumption) (by assumption) (by assumption) (by assumption)
       | exact hUpdate _ _ _ _ _ _ _ _ (by call_made) (by assumption) (by assumption) (by assumption)
       | exact hAgain _ _ (by call_made) (by first
