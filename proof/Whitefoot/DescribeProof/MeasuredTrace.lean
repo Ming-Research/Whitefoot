@@ -40,7 +40,7 @@ private theorem header_class {σ : StateSetting} {prm : RowParams} {sp : SourceS
 
 /-- No machine stands at a loop's header, so other sources never change an
 arrival there. -/
-theorem machine_no_header (reads : R.Reads src) (pt : SourcePt) {e : SPt}
+private theorem machine_no_header (reads : R.Reads src) (pt : SourcePt) {e : SPt}
     {acts : List (Act (R.setting src))} {info : HeaderInfo}
     (into : SymCode.into (R.symbolic src) (SPt.of pt) = .header e acts info) : False := by
   have off : tagClass (SPt.of pt).tag = 0 ∨ tagClass (SPt.of pt).tag = 2 := by
@@ -152,7 +152,7 @@ structure MeasuredRun (x : MeasureHistory R src) (row : List RowEntry) (p : SPt)
     ∃ first initial, MeasuredHeader (R.derives src) (est.applyAll acts) h (MeasuredPoint.loopStates R src p) a prior v ∧
       HeaderStart row (est.applyAll acts) v first initial
 
-theorem traced_machine {s : StrandId} {act : ActId} {ms : List (Machine SourcePt)} {p : SPt}
+private theorem traced_machine {s : StrandId} {act : ActId} {ms : List (Machine SourcePt)} {p : SPt}
     {a : ArrivalAt (R.setting src)} {prior : SValuation → Prop} (trace : R.Traced src s act ms p a prior) :
     ms ≠ [] := by
   induction trace with

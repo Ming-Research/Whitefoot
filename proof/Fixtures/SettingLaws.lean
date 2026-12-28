@@ -114,14 +114,20 @@ theorem zeros_value (n : Nat) :
   rw [zeros_length, zeros_typed]
   simp
 
-/-- Its length would be no `u64`. -/
-theorem secondCase_length_not_lawful : ¬ StateLaws secondCaseStateSetting := by
-  intro laws
-  obtain ⟨z, found, fits⟩ := laws.measure_present (.owned (arrayTy (.int 8 false) tooMany)) "len"
-    (.arrayParts tooMany (zeros tooMany)) (zeros_value tooMany) rfl
-  have eq : some (Int.ofNat tooMany) = some z := found
+/-- The laws would make the length of any array a `u64`. The length is a
+variable here, so that no check unfolds an array of `tooMany` elements. -/
+theorem length_fits (laws : StateLaws secondCaseStateSetting) (n : Nat) :
+    inTypeRange secondCaseStateSetting (.owned (.int 64 false (Int.ofNat n)))
+      (secondCaseStateSetting.int 64 false) = true := by
+  obtain ⟨z, found, fits⟩ := laws.measure_present (.owned (arrayTy (.int 8 false) n)) "len"
+    (.arrayParts n (zeros n)) (zeros_value n) rfl
+  have eq : some (Int.ofNat n) = some z := found
   rw [← Option.some.inj eq] at fits
-  exact absurd fits (by decide +kernel)
+  exact fits
+
+/-- Its length would be no `u64`. -/
+theorem secondCase_length_not_lawful : ¬ StateLaws secondCaseStateSetting := fun laws =>
+  absurd (length_fits laws tooMany) (by decide +kernel)
 
 /-! ## The references an entry receives -/
 
