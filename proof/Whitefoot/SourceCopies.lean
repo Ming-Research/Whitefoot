@@ -203,8 +203,29 @@ private theorem plain_fromResult {r : Except String Owned} {k : Held → Row P}
   | ok v => exact hk _ (owned_plain v)
   | error why => exact .outside why
 
+/-- Before its continuation an operand only reads and consumes. Keep
+the stronger information about consumed places for reserved slots. -/
+inductive OperandPrefix (post : Row P → Prop) : Row P → Prop where
+  | done {row} : post row → OperandPrefix post row
+  | outside (why : String) : OperandPrefix post (.outside why)
+  | read {p : Place} {k : Held → Row P} : p.outsideCopies = true →
+      (∀ h : Held, h.Plain → OperandPrefix post (k h)) → OperandPrefix post (.read p k)
+  | consume {p : Place} {mark : Bool} {k : Held → Row P} : p.Open →
+      (∀ h : Held, h.Plain → OperandPrefix post (k h)) → OperandPrefix post (.consume p k mark)
+
+private theorem OperandPrefix.plain {row : Row P} (h : OperandPrefix RowPlain row) : RowPlain row := by
+  induction h with
+  | done h => exact h
+  | outside why => exact .outside why
+  | read hp _ ih => exact .read hp ih
+  | consume hp _ ih => exact .consume hp.outside ih
+
+section Prefix
+
+variable {post : Row P → Prop}
+
 private theorem plain_runBase {held : Bool} {p : KeyedPlace} {k : Held → Row P} (hp : p.borrowed.Plain)
-    (hk : ∀ h : Held, h.Plain → RowPlain (k h)) : RowPlain (withRunBase held p k) := by
+    (hk : ∀ h : Held, h.Plain → OperandPrefix post (k h)) : OperandPrefix post (withRunBase held p k) := by
   cases held with
   | true => exact .read (ref_place hp).outside hk
   | false => exact hk _ hp
@@ -214,7 +235,7 @@ private theorem keyed_plain {q : Place} {ks : List Place} (h : q.Open)
     (hks : ∀ p ∈ ks, p.Open) : (KeyedPlace.borrowed ⟨q, ks⟩).Plain := ref_plain_keys h hks
 
 private theorem plain_run {sub? : Option Subscript} {base lo hi : Held} {k : Held → Row P} (hb : base.Plain)
-    (hk : ∀ h : Held, h.Plain → RowPlain (k h)) : RowPlain (withRun sub? base lo hi k) := by
+    (hk : ∀ h : Held, h.Plain → OperandPrefix post (k h)) : OperandPrefix post (withRun sub? base lo hi k) := by
   cases base with
   | owned v =>
     simp only [withRun]
@@ -236,16 +257,16 @@ private theorem plain_run {sub? : Option Subscript} {base lo hi : Held} {k : Hel
       | (refine .read (Place.open_of_root (p := q) rfl hq).outside ?_; intro _ _)
       | split
 
-private theorem plain_count {k : Held → Row P} (hk : ∀ h : Held, h.Plain → RowPlain (k h)) (h : Held) :
-    RowPlain (withCount k h) := by
+private theorem plain_count {k : Held → Row P} (hk : ∀ h : Held, h.Plain → OperandPrefix post (k h)) (h : Held) :
+    OperandPrefix post (withCount k h) := by
   simp only [withCount]
   split
   · exact hk _ (owned_plain _)
   · exact .outside _
 
 private theorem plain_entries {k : Place → List Place → Row P}
-    (hk : ∀ q ks, q.Open → (∀ p ∈ ks, p.Open) → RowPlain (k q ks)) {h : Held}
-    (hh : h.Plain) : RowPlain (withEntriesLength k h) := by
+    (hk : ∀ q ks, q.Open → (∀ p ∈ ks, p.Open) → OperandPrefix post (k q ks)) {h : Held}
+    (hh : h.Plain) : OperandPrefix post (withEntriesLength k h) := by
   cases h with
   | owned v => exact .outside _
   | ref q ks => exact .outside _
@@ -259,19 +280,19 @@ private theorem plain_entries {k : Place → List Place → Row P}
 
 private theorem plain_operands (prm : RowParams) (src : Source) (act : ActId) {scope : List (String × String)}
     (hs : ScopePlain scope) (fuel : Nat) :
-    (∀ n (k : Held → Row P), (∀ h : Held, h.Plain → RowPlain (k h)) →
-      RowPlain (withAtom prm src act scope fuel n k)) ∧
-    (∀ n (k : KeyedPlace → Row P), (∀ q : KeyedPlace, q.borrowed.Plain → RowPlain (k q)) →
-      RowPlain (withPlace prm src act scope fuel n k)) ∧
+    (∀ n (k : Held → Row P), (∀ h : Held, h.Plain → OperandPrefix post (k h)) →
+      OperandPrefix post (withAtom prm src act scope fuel n k)) ∧
+    (∀ n (k : KeyedPlace → Row P), (∀ q : KeyedPlace, q.borrowed.Plain → OperandPrefix post (k q)) →
+      OperandPrefix post (withPlace prm src act scope fuel n k)) ∧
     (∀ (p : KeyedPlace) ss (k : KeyedPlace → Row P), p.borrowed.Plain →
-      (∀ q : KeyedPlace, q.borrowed.Plain → RowPlain (k q)) →
-      RowPlain (withSteps prm src act scope fuel p ss k)) ∧
-    (∀ r (k : Held → Row P), (∀ h : Held, h.Plain → RowPlain (k h)) →
-      RowPlain (withRunOf prm src act scope fuel r k)) ∧
-    (∀ (h : Held) s ss (k : KeyedPlace → Row P), h.Plain → (∀ q : KeyedPlace, q.borrowed.Plain → RowPlain (k q)) →
-      RowPlain (withRangeStep prm src act scope fuel h s ss k)) ∧
-    (∀ (h : Held) ss (k : KeyedPlace → Row P), h.Plain → (∀ q : KeyedPlace, q.borrowed.Plain → RowPlain (k q)) →
-      RowPlain (withElement prm src act scope fuel h ss k)) := by
+      (∀ q : KeyedPlace, q.borrowed.Plain → OperandPrefix post (k q)) →
+      OperandPrefix post (withSteps prm src act scope fuel p ss k)) ∧
+    (∀ r (k : Held → Row P), (∀ h : Held, h.Plain → OperandPrefix post (k h)) →
+      OperandPrefix post (withRunOf prm src act scope fuel r k)) ∧
+    (∀ (h : Held) s ss (k : KeyedPlace → Row P), h.Plain → (∀ q : KeyedPlace, q.borrowed.Plain → OperandPrefix post (k q)) →
+      OperandPrefix post (withRangeStep prm src act scope fuel h s ss k)) ∧
+    (∀ (h : Held) ss (k : KeyedPlace → Row P), h.Plain → (∀ q : KeyedPlace, q.borrowed.Plain → OperandPrefix post (k q)) →
+      OperandPrefix post (withElement prm src act scope fuel h ss k)) := by
   induction fuel with
   | zero =>
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> intros <;>
@@ -285,7 +306,7 @@ private theorem plain_operands (prm : RowParams) (src : Source) (act : ActId) {s
       · split
         · exact hk _ (owned_plain _)
         · exact .outside _
-      · exact place _ _ fun q hq => .consume (ref_place hq).outside hk
+      · exact place _ _ fun q hq => .consume (ref_place hq) hk
       · rename_i p _
         cases runBorrow? p with
         | none =>
@@ -354,14 +375,25 @@ private theorem plain_operands (prm : RowParams) (src : Source) (act : ActId) {s
           | (apply atom; intro _ _)
           | split
 
+theorem atom_prefix (hs : ScopePlain scope) {n : Tree} {k : Held → Row P}
+    (hk : ∀ h : Held, h.Plain → post (k h)) : OperandPrefix post (withAtom prm src act scope fuel n k) :=
+  (plain_operands (post := post) prm src act hs fuel).1 n k fun h hh => .done (hk h hh)
+
+theorem place_prefix (hs : ScopePlain scope) {n : Tree} {k : KeyedPlace → Row P}
+    (hk : ∀ q : KeyedPlace, q.place.Open → q.borrowed.Plain → post (k q)) :
+    OperandPrefix post (withPlace prm src act scope fuel n k) :=
+  (plain_operands (post := post) prm src act hs fuel).2.1 n k fun q hq => .done (hk q (ref_place hq) hq)
+
+end Prefix
+
 theorem plain_withAtom (hs : ScopePlain scope) {n : Tree} {k : Held → Row P}
     (hk : ∀ h : Held, h.Plain → RowPlain (k h)) : RowPlain (withAtom prm src act scope fuel n k) :=
-  (plain_operands prm src act hs fuel).1 n k hk
+  (atom_prefix (post := RowPlain) hs hk).plain
 
 theorem plain_withPlace (hs : ScopePlain scope) {n : Tree} {k : KeyedPlace → Row P}
     (hk : ∀ q : KeyedPlace, q.place.Open → q.borrowed.Plain → RowPlain (k q)) :
     RowPlain (withPlace prm src act scope fuel n k) :=
-  (plain_operands prm src act hs fuel).2.1 n k fun q hq => hk q (ref_place hq) hq
+  (place_prefix (post := RowPlain) hs hk).plain
 
 private theorem plain_withHandles (hs : ScopePlain scope) {ps : List Tree} {k : List ObjId → Row P}
     (hk : ∀ os, RowPlain (k os)) : RowPlain (withHandles prm src act scope fuel ps k) := by
@@ -1133,7 +1165,7 @@ private theorem holdRow_plain (rd : ReaderNames prm src) {pt : SourcePt} {pi : P
           (fun is => absurd is (binding_open (binder_open (names (x, a) List.mem_cons_self) _)).kept)
           (ih fun e he => names e (List.mem_cons_of_mem _ he))
 
-private theorem listStage_clean {s : Tree} {ph i : Nat} {es : List Tree} {second : Bool} (h : s.Clean)
+theorem listStage_clean {s : Tree} {ph i : Nat} {es : List Tree} {second : Bool} (h : s.Clean)
     {caller : String} (e : listStage? prm src caller s ph = some (es, i, second)) : ∀ x ∈ es, x.Clean := by
   unfold listStage? at e
   dsimp only at e
