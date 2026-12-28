@@ -122,14 +122,17 @@ theorem selection_source
     (sel : SelectsHandle (ms t).store z f source o)
     (links : ∀ q i, source q → q.root = .frozen i → (ms t).liveAt i = true) :
     (ms t).liveAt o = true → v <+: o.1 →
-      ∃ q, source q ∧ q.root.immutableB = false ∧ ∃ d, q.covers d = true ∧ StoredBy ms j t v d := by
+      ∃ q, source q ∧ q.root.immutableB = false ∧ (∀ w, q.root ≠ .word w) ∧ ∃ d, q.covers d = true ∧ StoredBy ms j t v d := by
   induction sel with
   | @selected q h i from_ _ get has root =>
     intro live own
     obtain ⟨d, cov, held⟩ := HandlePlaces.handle_place get has
     have plain : q.root.immutableB = false := by
       rcases root with ⟨_, _, eq⟩ | ⟨_, eq, _⟩ <;> rw [eq] <;> rfl
-    exact ⟨q, from_, plain, d, cov, holders i own live d held⟩
+    have noWord : ∀ w, q.root ≠ .word w := by
+      intro w
+      rcases root with ⟨_, _, eq⟩ | ⟨_, eq, _⟩ <;> rw [eq] <;> simp
+    exact ⟨q, from_, plain, noWord, d, cov, holders i own live d held⟩
   | @frozen u q h i _ from_ root get has ih =>
     intro live own
     obtain ⟨d, cov, held⟩ := HandlePlaces.handle_place get has
@@ -154,7 +157,7 @@ theorem MemberInputs.selection_apart (I : MemberInputs c env r J view ms p)
     (links : ∀ q i, source q → q.root = .frozen i → (ms t).liveAt i = true) :
     (ms t).liveAt o = true → ¬ v <+: o.1 := by
   intro live own
-  obtain ⟨q, from_, plain, d, cov, stored⟩ := selection_source history V free holders sel links live own
+  obtain ⟨q, from_, plain, _, d, cov, stored⟩ := selection_source history V free holders sel links live own
   obtain ⟨b, over, read⟩ := reads q from_ plain
   exact I.holder_apart run cut lt made history L V ne ys free read (ov_covers_trans over cov) stored
 

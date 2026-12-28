@@ -158,9 +158,9 @@ theorem MemberInputs.state_side {r : Realization T SourcePt} (I : MemberInputs c
     | test found mode named _ _ =>
       rw [← same]
       exact via _ _ found (MemberStands.begun_holds mode named)
-    | over owes shared =>
+    | over owes _ =>
       obtain ⟨w, h, eq, found, due⟩ := owes
-      have pre := owed h (List.mem_of_find?_eq_some found) o own shared (MemberSharedHandles.over_owes due)
+      have pre := owed h (List.mem_of_find?_eq_some found) o own (.inl (MemberSharedHandles.over_owes due))
       rw [Lineage.foundId found] at pre
       rw [← same, eq]
       exact pre

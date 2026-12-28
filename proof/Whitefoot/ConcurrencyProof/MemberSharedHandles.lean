@@ -162,12 +162,12 @@ theorem fresh_holder (L : Law (P := P) c env J R) (running : n.ended = none) (ab
     | status => simp [Machine.heldAt, running] at held
   · exact put
 
-/-- The cleanup of a shared object that a strand owes after a step it owed
+/-- The end of life or state release that a strand owes after a step it owed
 before, or the step was that strand's and left the object no handle. -/
 theorem owed_before_of_counts (before : MemberStands.Good c env u) (after : MemberStands.Good c env n)
-    (live : src ≠ .terminate) (shared : OfShared n o)
+    (live : src ≠ .terminate)
     (mem : x ∈ n.strands) (owes : Owes n x o) :
-    (∃ y ∈ u.strands, y.id = x.id ∧ OfShared u o ∧ Owes u y o) ∨
+    (∃ y ∈ u.strands, y.id = x.id ∧ OtherStep.Zero u o ∧ Owes u y o) ∨
       (x.id = src.concerns ∧ OtherStep.Zero n o ∧ ¬ OtherStep.Zero u o) := by
   have next := reach.tail step
   have later := OtherStep.newEntries reach step x mem
@@ -183,7 +183,7 @@ theorem owed_before_of_counts (before : MemberStands.Good c env u) (after : Memb
   · by_cases old : ∃ y ∈ u.strands, y.id = x.id ∧ Pending.endOfLife o r ∈ y.pending
     · obtain ⟨y, hy, id, was⟩ := old
       have zero : OtherStep.Zero u o := (inv reach).owes y hy _ was
-      exact .inl ⟨y, hy, id, sharedBefore reach step shared (zero_there zero), .inl ⟨r, was⟩⟩
+      exact .inl ⟨y, hy, id, zero, .inl ⟨r, was⟩⟩
     · rcases later _ entry with was | fresh
       · exact absurd was old
       · exact .inr ⟨name entry old, (inv next).owes x mem _ entry, fresh⟩
@@ -201,7 +201,7 @@ theorem owed_before_of_counts (before : MemberStands.Good c env u) (after : Memb
           have counted := reach_counted reach before.counted before.all hy active held
           exact not_zero counted (zero_before reach step (counted_there counted) found dead)
       obtain ⟨ob', there, dead'⟩ := gone
-      exact .inl ⟨y, hy, id, sharedBefore reach step shared (by rw [there]; simp),
+      exact .inl ⟨y, hy, id, ⟨ob', there, (inv reach).dead _ _ there dead'⟩,
         .inr ⟨⟨ob', there, dead'⟩, walk, was⟩⟩
     · exfalso
       have held : o ∈ x.reach.holding :=
@@ -214,13 +214,14 @@ theorem owed_before_of_counts (before : MemberStands.Good c env u) (after : Memb
         exact root.symm
       subst same
       have zero : OtherStep.Zero u i := (inv reach).owes y hy _ was
-      exact .inl ⟨y, hy, id, sharedBefore reach step shared (zero_there zero), .inl ⟨r, was⟩⟩
+      exact .inl ⟨y, hy, id, zero, .inl ⟨r, was⟩⟩
 
 theorem owed_before (L : Law (P := P) c env J R) (live : src ≠ .terminate) (shared : OfShared n o)
     (mem : x ∈ n.strands) (owes : Owes n x o) :
     (∃ y ∈ u.strands, y.id = x.id ∧ OfShared u o ∧ Owes u y o) ∨
       (x.id = src.concerns ∧ OtherStep.Zero n o ∧ ¬ OtherStep.Zero u o) :=
-  owed_before_of_counts reach step (L.good reach) (L.good (reach.tail step)) live shared mem owes
+  (owed_before_of_counts reach step (L.good reach) (L.good (reach.tail step)) live mem owes).imp_left
+    fun ⟨y, hy, id, zero, was⟩ => ⟨y, hy, id, sharedBefore reach step shared (zero_there zero), was⟩
 
 /-- A step that lets a strand owe the cleanup of a shared object took each
 handle the object had. -/

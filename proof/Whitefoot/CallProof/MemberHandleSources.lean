@@ -22,7 +22,7 @@ theorem gain_read (run : RunTo c env ms p) (lt : t < p)
     {e : Event} (mem : e ∈ stepEvents (ms t) (ms (t + 1)))
     (kind : e.kind = .share o ∨ e.kind = .atomicBegin o) :
     ∃ d ∈ stepEvents (ms t) (ms (t + 1)), ∃ q, d.kind = .access { kind := .read, place := q } ∧
-      q.root.immutableB = false ∧ ∃ b, q.covers b = true ∧ StoredBy ms j t v b := by
+      q.root.immutableB = false ∧ (∀ w, q.root ≠ .word w) ∧ ∃ b, q.covers b = true ∧ StoredBy ms j t v b := by
   have reach := run.started (Nat.le_of_lt lt)
   obtain ⟨i, low, seen⟩ := HandleOrder.step_index mem
   have use : e.kind.usesObject o = true := by
@@ -37,7 +37,7 @@ theorem gain_read (run : RunTo c env ms p) (lt : t < p)
       (sources : HandleSources (ms t) z f accs words)
       (sel : SelectsHandle (ms t).store z f (ReadIn accs) o) :
       ∃ d ∈ stepEvents (ms t) (ms (t + 1)), ∃ q, d.kind = .access { kind := .read, place := q } ∧
-        q.root.immutableB = false ∧ ∃ b, q.covers b = true ∧ StoredBy ms j t v b := by
+        q.root.immutableB = false ∧ (∀ w, q.root ≠ .word w) ∧ ∃ b, q.covers b = true ∧ StoredBy ms j t v b := by
     obtain ⟨q, read, rest⟩ := selection_source history V free
       (fun w under alive b held => holders w under alive (.place b) held)
       sel (HandleOrder.links_of sources) live own
@@ -60,6 +60,7 @@ theorem gain_read (run : RunTo c env ms p) (lt : t < p)
 /-- Taking a result or retiring a binding is a join. A statement
 holder, on the other hand, can only be taken by its own strand. -/
 theorem GainsHandle.source (gain : GainsHandle (ms t) (ms (t + 1)) src o)
+    (jt : j < t) (counted : ∀ m, PassesThrough c env (ms p) m → HandlesCountedIn m)
     (run : RunTo c env ms p) (lt : t < p)
     (step : stepAt c env (ms t) src = some (ms (t + 1)))
     (rows : RowsStayLocalIn c env (ms p))
@@ -71,7 +72,7 @@ theorem GainsHandle.source (gain : GainsHandle (ms t) (ms (t + 1)) src o)
       (v <+: s ∨ ∃ (q : Place) (name : String), q.root = .binding (s, 0) name ∧ StoredBy ms j t v q)) ∨
     ∃ e ∈ stepEvents (ms t) (ms (t + 1)), ∃ (a : Access), e.kind = .access a ∧
       (a.writes = true ∨ a.place.root.immutableB = false) ∧
-      ∃ q, a.place.covers q = true ∧ StoredBy ms j t v q := by
+      (∀ w, a.place.root ≠ .word w) ∧ ∃ q, a.place.covers q = true ∧ StoredBy ms j t v q := by
   rcases gain with ⟨h, held, takes⟩ | ⟨e, he, kind⟩
   · have old := holders o own live h held
     cases h with
@@ -82,7 +83,9 @@ theorem GainsHandle.source (gain : GainsHandle (ms t) (ms (t + 1)) src o)
         cases eq : e.kind with
         | access a =>
           simp only [eq, Bool.and_eq_true] at ok
-          exact .inr (.inr ⟨e, he, a, eq, .inl ok.1, q, ok.2, old⟩)
+          have plain := V.no_word_holder run rows counted jt lt own live held
+          rw [(ov_covers_iff.mp ok.2).1] at plain
+          exact .inr (.inr ⟨e, he, a, eq, .inl ok.1, plain, q, ok.2, old⟩)
         | _ => simp [eq] at ok
       · split at join
         · rename_i s u name root

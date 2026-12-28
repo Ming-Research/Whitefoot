@@ -78,6 +78,41 @@ theorem MemberLaunch.first_holder (V : MemberLaunch c env ms p j st g members ce
   have under := (MemberBeside.ownerOf reach look).longest v present own
   exact Or.inr ⟨t, m, d.strand, x, _, jt, Nat.lt_succ_self _, under, made, rfl, ov_covers_refl _⟩
 
+/-- A new handle starts at an admitted write, and subsequent claims
+cannot move it into a word. No assumption about the initial store's
+handles is needed for an object created below this launch. -/
+theorem MemberLaunch.no_word_holder (V : MemberLaunch c env ms p j st g members cells next v l)
+    (run : RunTo c env ms p) (rows : RowsStayLocalIn c env (ms p))
+    (counted : ∀ m, PassesThrough c env (ms p) m → HandlesCountedIn m)
+    (jt : j < t) (lt : t < p) (own : v <+: o.1) (live : (ms t).liveAt o = true)
+    {q : Place} (held : (ms t).heldAt o (.place q) = true) (i : ObjId) : q.root ≠ .word i := by
+  intro root
+  induction t with
+  | zero => omega
+  | succ u ih =>
+    by_cases first : u = j
+    · subst u
+      obtain ⟨_, found, _⟩ := HandleOrder.there_of_live live
+      rw [V.no_object run own] at found
+      cases found
+    have up : u < p := by omega
+    have reach := run.started (Nat.le_of_lt up)
+    obtain ⟨src, step⟩ := run.2 u up
+    have suffix := run.reaches (Nat.le_of_lt lt) (Nat.le_refl _)
+    by_cases absent : (ms u).obj? o = none
+    · obtain ⟨_, found, _⟩ := HandleOrder.there_of_live live
+      obtain ⟨_, e, mem, kind⟩ := (objectRootSteps _ _ c env env _ _ _ src o reach
+        (.refl _) step).2.2.1 absent (by rw [found]; simp)
+      obtain ⟨_, low, seen⟩ := HandleOrder.step_index mem
+      obtain ⟨_, later⟩ := run.2 _ lt
+      obtain ⟨_, _, _, eq, ⟨_, adm⟩, _⟩ := HolderOrder.sole_holder reach step
+        (counted _ ⟨reach.tail step, suffix⟩) (LateSteps.goingBefore later) low seen kind held
+      cases eq
+      simp [Access.admitted, root] at adm
+    exact ih (by omega) up (HandleOrder.live_before reach step live absent)
+      (decide_eq_true (HolderOrder.word_next reach step (MemberRestriction.localRows suffix rows)
+        root (of_decide_eq_true held)))
+
 /-- The only sources of a new holder of an existing object: a transfer
 from a current holder, a share, or an atomic begin. -/
 def GainsHandle (m n : Machine SourcePt) (src : StepSource) (o : ObjId) : Prop :=
@@ -88,11 +123,47 @@ def HoldersUnder (ms : Nat → Machine SourcePt) (j t : Nat) (v : StrandId) : Pr
   ∀ o : ObjId, v <+: o.1 → (ms t).liveAt o = true →
     ∀ h, (ms t).heldAt o h = true → HolderUnder ms j t v h
 
+/-- A frozen value can itself hold handles. Its release, like the
+release of shared state, follows the end of life of its object. -/
+def CleanupDue (m : Machine SourcePt) (z : Strand SourcePt) (i : ObjId) : Prop :=
+  MemberSharedHandles.Owes m z i ∨
+    ∃ walk, Pending.release ⟨.frozen i, []⟩ walk ∈ z.pending
+
+theorem CleanupDue.zero {m : Machine SourcePt} {z : Strand SourcePt}
+    (due : CleanupDue m z o) (reach : Reaches c env (Machine.start c) m) (mem : z ∈ m.strands) :
+    OtherStep.Zero m o := by
+  have inv := MemberObjects.inv reach
+  rcases due with (⟨_, life⟩ | ⟨⟨ob, found, dead⟩, _⟩) | ⟨walk, entry⟩
+  · exact inv.owes z mem _ life
+  · exact ⟨ob, found, inv.dead _ _ found dead⟩
+  rcases inv.owes z mem _ entry with ⟨i, ob, found, _, zero, eq⟩ | ⟨_, adm⟩
+  · have root : Root.frozen o = ob.kind.root i := congrArg Place.root eq
+    have same := (MemberWords.kind_of_root (.inl root.symm)).2
+    exact ⟨ob, by rw [← same]; exact found, zero⟩
+  · simp [Access.admitted] at adm
+
+theorem CleanupDue.before {m n : Machine SourcePt} {src : StepSource} {z : Strand SourcePt}
+    (due : CleanupDue n z o) (reach : Reaches c env (Machine.start c) m)
+    (step : stepAt c env m src = some n) (before : MemberStands.Good c env m)
+    (after : MemberStands.Good c env n) (live : src ≠ .terminate) (mem : z ∈ n.strands) :
+    (∃ y ∈ m.strands, y.id = z.id ∧ CleanupDue m y o) ∨
+      (z.id = src.concerns ∧ OtherStep.Zero n o ∧ ¬ OtherStep.Zero m o) := by
+  rcases due with owes | ⟨walk, entry⟩
+  · exact (MemberSharedHandles.owed_before_of_counts reach step before after live mem owes).imp_left
+      fun ⟨y, hy, eq, _, was⟩ => ⟨y, hy, eq, .inl was⟩
+  left
+  rcases OtherStep.newEntries reach step z mem _ entry with
+    ⟨y, hy, eq, was⟩ | ⟨_, adm⟩ | ⟨y, hy, eq, i, r, was, kind, root⟩
+  · exact ⟨y, hy, eq, .inr ⟨walk, was⟩⟩
+  · simp [Access.admitted] at adm
+  · have same := (MemberWords.kind_of_root (o := o) (.inl root.symm)).2
+    subst i
+    exact ⟨y, hy, eq, .inl (.inl ⟨r, was⟩)⟩
+
 /-- The strand that took the last handle retains responsibility
 for the object's cleanup across intervening turns. -/
 def OwedUnder (m : Machine SourcePt) (v : StrandId) : Prop :=
-  ∀ z ∈ m.strands, ∀ i : ObjId, v <+: i.1 → MemberHolders.OfShared m i →
-    MemberSharedHandles.Owes m z i → v <+: z.id
+  ∀ z ∈ m.strands, ∀ i : ObjId, v <+: i.1 → CleanupDue m z i → v <+: z.id
 
 theorem MemberLaunch.holders (V : MemberLaunch c env ms p j st g members cells next v l)
     (run : RunTo c env ms p) (jt : j < t) (lt : t < p)
@@ -119,7 +190,8 @@ theorem MemberLaunch.holders (V : MemberLaunch c env ms p j st g members cells n
         obtain ⟨_, found, _⟩ := HandleOrder.there_of_live live
         rw [V.no_object run own] at found
         cases found
-      · rintro z _ i own ⟨_, found, _⟩
+      · intro z mem i own due
+        obtain ⟨_, found, _⟩ := due.zero (run.started V.begins.lt) mem
         rw [V.no_object run own] at found
         cases found
     have ju : j < u := by omega
@@ -149,15 +221,15 @@ theorem MemberLaunch.holders (V : MemberLaunch c env ms p j st g members cells n
       have under := gain u ju bound past.1 past.2 src step i own old from_
       obtain ⟨_, _, move⟩ := StrandTrace.moves reach step (MemberSharedHandles.not_terminate reach step going)
       exact HolderUnder.put run ju up step move.before under going held put
-    · intro z mem i own shared owes
-      rcases MemberSharedHandles.owed_before_of_counts reach step (good _ (Nat.le_of_lt up))
-          (good _ up) moving shared mem owes with ⟨y, hy, eq, before, was⟩ | ⟨eq, zero, nz⟩
+    · intro z mem i own owes
+      rcases owes.before reach step (good _ (Nat.le_of_lt up))
+          (good _ up) moving mem with ⟨y, hy, eq, was⟩ | ⟨eq, zero, nz⟩
       · rw [← eq]
-        exact past.2 y hy i own before was
+        exact past.2 y hy i own was
       rw [eq]
       by_cases absent : (ms u).obj? i = none
       · obtain ⟨_, _, move⟩ := StrandTrace.moves reach step moving
-        obtain ⟨_, found, _⟩ := shared
+        obtain ⟨_, found, _⟩ := zero
         rw [MemberHolders.born reach step absent (by rw [found]; simp)] at own
         have present := (StrandTrace.growth (run.started V.begins.lt)
           (run.reaches ju (Nat.le_of_lt up))).present v V.child
