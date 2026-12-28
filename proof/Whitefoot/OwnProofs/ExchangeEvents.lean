@@ -208,8 +208,7 @@ theorem second_goes (I : Inside d pre post (.swap p q))
   obtain ⟨Y, Q, hY, hQ⟩ : ∃ Y Q, Chosen I G q Y ∧ Q ∈ Y.places := by
     obtain ⟨row, s, acc, path, a, size, _, held⟩ := located_at I (n := (lead d pre p q).length + 1)
       (by omega) (at_ (i := 1) rfl)
-    obtain ⟨_, l, hl, _⟩ := RowOwners.match_loc matched rfl
-    have same := reads_roots (I.recut path) (left := lead (d.after pre) p q ++ [itsAccess (d.after pre) .read p])
+    have same := reads_roots (I.recut path) (left := lead d pre p q ++ [itsAccess (d.after pre) .read p])
       (right := [itsAccess (d.after pre) .write p, itsAccess (d.after pre) .write q]) (sa := itsAccess (d.after pre) .read q)
       (by rw [List.append_assoc]; rfl) (by rw [List.length_append]; exact size) (fun s hs => by
         rcases List.mem_append.mp hs with hs | hs
