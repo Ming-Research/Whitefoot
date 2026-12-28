@@ -920,7 +920,7 @@ example : StartFormed sharedCells none (sharedStart 5) where
 
 /-- Cells that take any scalar at any type, so the state of a shared `u8` may
 be a wider integer. The condition on the states still refuses it, for it is no
-value of the type an atomic statement reads it at (`OthersKeep.guarded`). -/
+value of the type an atomic statement reads it at (`GuardedStates`). -/
 def looseCells : TypeCells String := { sharedCells with scalar := fun _ _ => true }
 
 #guard startValue looseCells [] (fun _ => "u8") "u8" (.int 16 false 4)
