@@ -283,8 +283,13 @@ private theorem stops :
     within afterTotal = true ∧ stack afterTotal = some [(0, 3)] := by
   decide +kernel
 
+private def lookUp := nodeAtIns secondCaseCells secondCaseProg secondCasePr ins
+
+private theorem lookUp_eq : lookUp = nodeAt? secondCaseCells secondCaseProg secondCasePr :=
+  funext fun fn => funext (nodeAtIns_eq ins_eq fn)
+
 private def countedBefore (m : M) : Bool :=
-  Nat.ble lastTaken m.taken || runningAll m fun st f => rowCounted (lowered {}) m st f exitNode
+  Nat.ble lastTaken m.taken || runningAll m fun st f => rowCounted (lowered {}) m st f exitNode lookUp
 
 private theorem rowsWalked :
     walk secondCaseLowered inputs countedBefore (fun _ _ => ()) (fun _ _ => true) 128 () start = true := by
@@ -293,8 +298,8 @@ private theorem rowsWalked :
 private theorem evidenceAt {u : M} (reach : Reaches secondCaseLowered {} start u) (less : u.taken < lastTaken) :
     CountSteps.SourceEvidence (lowered {}) u ∧ RowsKeepHandleTypesAt (lowered {}) u := by
   have source := reachedAt reach
-  refine evidence_of_exits (walks := exitNode) source (allAgree_of_agreeing returnAgrees _ _ source) exitWalks
-    fun s st f run => ?_
+  refine evidence_of_exits (walks := exitNode) (look := lookUp) lookUp_eq source
+    (allAgree_of_agreeing returnAgrees _ _ source) exitWalks fun s st f run => ?_
   have tested := walk_reaches rowsWalked (live_empty reach run.2.1)
   exact runningAll_at ((Bool.or_eq_true_iff.mp tested).resolve_left fun late =>
     Nat.not_le_of_lt less (Nat.le_of_ble_eq_true late)) run
