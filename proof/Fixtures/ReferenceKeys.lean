@@ -123,7 +123,7 @@ def text : String :=
 
 /-- A run without the declared Entries length still requires an offset. -/
 theorem no_length_part {σ : StateSetting} (st : State σ) (name ref : String) (ty : σ.Ty)
-    (t : RefTarget) (mem : t ∈ st.targetsOf st.nodes.length ref) (run : t.capture.isRun = true) :
+    (t : RefTarget) (mem : t ∈ st.targetsOf st.nodes.length ref) (run : t.capture.isRun = true)
     (ordinary : ((st.tyOf (st.canon ref)).bind σ.referent).any
       (fun base => σ.entriesLength base [.field "len"]) = false) :
     ¬ (Act.refPart name ref [.field "len"] ty : Act σ).formedIn st = true := by
