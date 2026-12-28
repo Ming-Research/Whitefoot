@@ -26,31 +26,31 @@ theorem PathSources.nil : PathSources f ([] : List (Act σ)) := by
   intro a mem; cases mem
 
 theorem PathSources.append (a : PathSources f as) (b : PathSources f bs) : PathSources f (as ++ bs) := by
-  intro act mem root q place
+  intro act mem root q place y param eq
   rcases List.mem_append.1 mem with h | h
-  · obtain ⟨direct, offsets⟩ := a act h root q place
+  · obtain ⟨direct, offsets⟩ := a act h root q place y param eq
     exact ⟨direct, fun i hi => ⟨(offsets i hi).1.left _, (offsets i hi).2⟩⟩
-  · obtain ⟨direct, offsets⟩ := b act h root q place
+  · obtain ⟨direct, offsets⟩ := b act h root q place y param eq
     exact ⟨direct, fun i hi => ⟨(offsets i hi).1.right _, (offsets i hi).2⟩⟩
 
 theorem PathSources.snoc (a : PathSources f as) {act : Act σ}
     (last : ∀ r p, act.place? = some ⟨.root r, p⟩ → FromPath f as r p) : PathSources f (as ++ [act]) := by
-  intro x mem root q place
-  have src : (∀ y ∈ f.params, root = referentName y → q ≠ [] → ∃ z, Points f z root) ∧
+  intro x mem root q place y param eq
+  have src : (q ≠ [] → ∃ z, Points f z root) ∧
       ∀ i ∈ q.subscripts, Supplied as i ∧ OffsetName i := by
     rcases List.mem_append.1 mem with h | h
-    · exact a x h root q place
+    · exact a x h root q place y param eq
     cases List.mem_singleton.1 h
     obtain ⟨direct, offsets⟩ := last _ _ place
-    exact ⟨fun y param eq _ => direct y param eq, offsets⟩
+    exact ⟨fun _ => direct y param eq, offsets⟩
   exact ⟨src.1, fun i hi => ⟨(src.2 i hi).1.left _, (src.2 i hi).2⟩⟩
 
 theorem PathSources.short {act : Act σ}
     (empty : ∀ r p, act.place? = some ⟨.root r, p⟩ → p = []) : PathSources f [act] := by
-  intro x mem root q place
+  intro x mem root q place y param eq
   cases List.mem_singleton.1 mem
   obtain rfl := empty _ _ place
-  exact ⟨fun _ _ _ ne => absurd rfl ne, by simp [SPath.subscripts]⟩
+  exact ⟨fun ne => absurd rfl ne, by simp [SPath.subscripts]⟩
 
 structure EvaluationSources (f : SourceFn) (rd : ActReads σ) : Prop extends DirectSource f rd where
   parent : ∀ r rp, rd.place r = some rp → Wild rp.path ∧
@@ -181,16 +181,19 @@ theorem atom_sources (src : EvaluationSources f rd) (ih : Evaluated f rd fuel) (
       exact (ih.run _ _ _ _ made).1
     · obtain ⟨⟨_, q⟩, made, h⟩ := Option.bind_eq_some_iff.1 h
       obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-      obtain ⟨_, form, h⟩ := Option.bind_eq_some_iff.1 h
-      cases h
-      apply (ih.place _ _ _ made).1.snoc
-      split at form
+      dsimp only at h
+      split at h
       · next r hr =>
+        obtain ⟨_, form, h⟩ := Option.bind_eq_some_iff.1 h
         cases form
+        cases h
+        apply (ih.place _ _ _ made).1.snoc
         intro _ _ e; cases e
         exact src.direct made hr
-      · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 form
-        intro _ _ e; cases e
+      · obtain ⟨_, form, h⟩ := Option.bind_eq_some_iff.1 h
+        obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 form
+        cases h
+        exact (ih.place _ _ _ made).1.snoc (by intro _ _ e; cases e)
   · cases h
   · obtain ⟨⟨_, _⟩, made, h⟩ := Option.bind_eq_some_iff.1 h
     dsimp only at h

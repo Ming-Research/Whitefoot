@@ -21,7 +21,8 @@ structure PathInputs (f : SourceFn) (st : State σ) (done uses : List (Act σ)) 
   direct : ∀ act ∈ uses, ∀ r path, act.place? = some ⟨.root r, path⟩ → path ≠ [] →
     ∀ d, (st.applyAll done).formal? r = some d → ∃ x, Points f x r
   apart : ∀ future act tail, uses = future ++ act :: tail →
-    ∀ r path, act.place? = some ⟨.root r, path⟩ → ∀ i ∈ path.subscripts,
+    ∀ r path, act.place? = some ⟨.root r, path⟩ →
+    ∀ d, (st.applyAll done).formal? r = some d → ∀ i ∈ path.subscripts,
     ∀ x ∈ future, ∀ ref q what, x ≠ .through ref q what i
   values : ∀ act ∈ uses, ∀ r path tail, act.place? = some ⟨.root r, path ++ tail⟩ →
     Indexed (st.applyAll done) v path → ∀ d, (st.applyAll done).formal? r = some d →
@@ -137,7 +138,7 @@ theorem on_transfer {R : Reader} {src : SourceProgram}
     types bases projected live entry split place steps formal
   · exact inputs.direct act mem r _ place (by simp [steps]) d formal
   · intro i inside
-    apply inputs.apart future act tail split r _ place i
+    apply inputs.apart future act tail split r _ place d formal i
     unfold SPath.subscripts
     rw [List.filterMap_append]
     exact List.mem_append_left _ inside

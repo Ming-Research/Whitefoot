@@ -1515,6 +1515,7 @@ import Whitefoot.DescribeProof.LedOrigins
 import Whitefoot.DescribeProof.LedSources
 import Whitefoot.DescribeProof.LedWild
 import Whitefoot.DescribeProof.LedEvaluation
+import Whitefoot.DescribeProof.LedExpressions
 import Whitefoot.DescribeProof.LedPaths
 import Whitefoot.DescribeProof.LedObservations
 import Whitefoot.DescribeProof.LedMatches
