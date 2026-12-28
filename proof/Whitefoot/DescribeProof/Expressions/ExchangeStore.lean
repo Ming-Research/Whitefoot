@@ -58,7 +58,7 @@ theorem exchange_store (h : DescribePremises w permits src env start received)
   obtain ⟨c, out, written, final, placed, valid', done⟩ :=
     exchange_write writes ready found next tj (fun z hz covers =>
       FormsProof.writing_written wj (second b after taken store places next z hz covers) (saved z hz covers))
-      made' kept' two
+      made' kept' (by rw [store]; exact two)
   let S := (st.perform i).perform j
   obtain ⟨well, lit⟩ := done.1.formed h.accepts h.reads h.laws
   have typed : typedHeld (R.setting src) (.owned .unit) ty = true :=
