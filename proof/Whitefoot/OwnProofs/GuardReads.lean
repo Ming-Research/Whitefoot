@@ -165,7 +165,7 @@ theorem GuardReads.waiting_at {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : R
   obtain rfl := Option.some.inj body'
   obtain ⟨_, formed⟩ := StepShares.out_of reach body atNode state
   have only := StepShares.single_of formed last rfl
-  obtain ⟨fn', j', b', a', G, point', body', state', shared⟩ := (agreed.share live s st hs f top).1
+  obtain ⟨fn', j', b', a', G, point', body', state', shared⟩ := agreed.share live s st hs f top
   rw [point] at point'
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
   rw [body] at body'
@@ -279,7 +279,7 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
   have fits : liveFit R.tc m.store b f.act [] a = true := by
     unfold frameAgrees fitsIn at agree
     simp only [Bool.and_eq_true] at agree
-    exact agree.1.1.1.1.1
+    exact agree.1.1.1.1
   have owned : ∀ y ∈ a.live, b.isOwn y = true := by
     unfold nodeFormed at formed
     exact fun y hy => List.all_eq_true.mp (Bool.and_eq_true_iff.mp formed).2 y hy
@@ -505,7 +505,7 @@ read. None is of a one-word cell: a guard reads bindings, constants and what
 its reference variables select, and a selected place lies at a root of a type,
 which a cell's word is not. -/
 theorem guardReadsDefined : GuardReadsDefined := by
-  intro C P Ty _ _ R m s st f callers o h seen next reach headers _ named live hs hp hm words others hf
+  intro C P Ty _ _ R m s st f callers o h seen next reach headers named live hs hp hm words others hf
   obtain ⟨_, all, each⟩ := GuardReads.attempts_checked reach headers named live hs hp hm words others hf
   exact GuardReads.reads_of_attempts (fun q k acc ok => ⟨(each q k acc ok).1, (each q k acc ok).2.1⟩) _ [] all
 
