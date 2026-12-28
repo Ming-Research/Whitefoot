@@ -1560,6 +1560,7 @@ import Whitefoot.DescribeProof.LedEvaluation
 import Whitefoot.DescribeProof.LedExpressions
 import Whitefoot.DescribeProof.LedCalls
 import Whitefoot.DescribeProof.LedEdges
+import Whitefoot.DescribeProof.LedRows
 import Whitefoot.DescribeProof.LedCode
 import Whitefoot.DescribeProof.LedArms
 import Whitefoot.DescribeProof.LedBindings

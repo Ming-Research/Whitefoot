@@ -33,7 +33,7 @@ theorem sym_sources (reads : StateReading src prm sp consts) (laws : StateLaws �
     (hf : f ∈ src.fns) (here : pt.pos ∈ fnPositions f)
     (live : pt ∈ reachable (entryOf f) (fnEdges prm sp src f).2) :
     EdgesSources f (symEdgesOf prm sp src f pt) := by
-  obtain ⟨rootTy, _, map⟩ := map_read reads hf
+  obtain ⟨rootTy, _, map⟩ := RootTypes.map_read reads hf
   have parts := reached_parts live
   unfold symEdgesOf
   split
