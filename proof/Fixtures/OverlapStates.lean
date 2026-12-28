@@ -708,11 +708,14 @@ def loopAt (fn : String) (pos : SPos) (binders : List Int := [0, 1, 2])
     (parent : Option SPos := none) (form : SiteForm := .loop) : Target :=
   { fn, pos, form, binders, parent }
 
-def Target.check (t : Target) (code : SiteCode) (visits : List Visit) : List String := Id.run do
+def Target.check (t : Target) (code : SiteCode) (visits : List Visit)
+    (explicitSite : Bool := false) : List String := Id.run do
   let some site := code.sites.find? (fun s =>
       s.fn == t.fn && s.first == t.pos && s.form == t.form && s.count == t.count) |
     return [s!"missing site {t.fn} {t.pos} {repr t.form}, got {repr code.sites}"]
-  if site.outer.getLast?.map SoloMember.region != t.parent then
+  -- Hand-written sites lack the derivation's outer list. The stack check
+  -- below always requires the actual launching frame.
+  if !explicitSite && site.outer.getLast?.map SoloMember.region != t.parent then
     return [s!"{t.fn} {t.pos}: unexpected enclosing site {repr site.outer}"]
   let real := visits.filter fun x => !x.synthetic && x.frame.point.fn == t.fn
   let entries := real.filter fun x =>
@@ -962,6 +965,21 @@ def fails (what source : String) (targets : List Target) : List String :=
 each item. Keep the parsed declaration trees, including function bodies. -/
 def declarationTree (decls : List Tree) : Tree :=
   .node "program" (decls.map fun d => .node "item" [d])
+
+/-- The hand-back examples specify their groups directly. Check the same
+groups in order, including both levels of a nested run. The moved-reference
+probe is a reading control below and makes no state claim. -/
+#eval show IO Unit from do
+  let cases := MemberProbe.programs.filter fun p =>
+    p.sites.isSome && p.name != (MemberProbe.moved 1).name
+  let bad := cases.flatMap fun p =>
+    let S := subject (declarationTree p.source.decls) p.sites
+    checkRun p.name S fun visits => entersMember visits ++ S.code.sites.flatMap fun site =>
+      let parent := match site.first with
+        | [i, 0, 0] => some [i]
+        | _ => none
+      (runAt site.fn site.first parent site.count).check S.code visits true
+  unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
 /-- Reuse the exact programs that exercise reference rebinding. A missing
 fixture is a failure, as is reaching only an unrelated declaration group. -/

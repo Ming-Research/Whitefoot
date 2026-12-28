@@ -446,11 +446,13 @@ theorem linked_keeps {b : Started SiteCode}
           have here : f.point.memberOf = some (w.fn, w.region, w.base) := by
             simp only [SourcePt.memberOf, SourcePt.callAct?, SourcePt.inside, role, Option.map_some]
           by_cases on : f.point.phase = memberReturnPhase
-          · have at_ : (Code.rowAt b f.point f.act : Row SourcePt) = .finish (.ret []) := by
+          · have at_ : (Code.rowAt b f.point f.act : Row SourcePt) = w.handBack f.act := by
               show b.code.rowAt f.point f.act = _
               simp only [SiteCode.rowAt, site, role, placed, on, beq_self_eq_true, ↓reduceIte]
             rw [at_] at row
-            cases row
+            have ret := own_execRow_finishes st.reach
+              (w.handBack_finishes f.act (Q := fun ctl => ctl = .ret []) rfl) row
+            subst ctl
             exact True.intro
           · have at_ : (Code.rowAt b f.point f.act : Row SourcePt) =
                 w.row f.act (b.code.marking.plainRow { f.point with caller := none } f.act) := by

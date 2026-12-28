@@ -1391,7 +1391,7 @@ theorem SiteCode.rowAt_ends {c : SiteCode} (formed : SitesFormed c)
         simp only [role] at placed
         simp only [SiteCode.rowAt, site, role, placed, ↓reduceIte]
         split
-        · exact .finish _ True.intro
+        · exact w.handBack_ends act True.intro
         · rename_i on
           refine w.row_ends act (fun ctl h => control_placed placed act h ?_) (by decide +kernel)
             (plainRow_ends (c := c.marking) (marking_texts texts) rfl (fun f pi s fn info rows =>

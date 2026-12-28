@@ -55,7 +55,7 @@ theorem SiteCode.rowAt_straight (c : SiteCode) (pt : SourcePt) (act : ActId) :
     (K := fun r => RowFinishes Control.Straight r ∨
       ∃ s, c.siteAt pt = some s ∧ r = siteRow c.base.params c.base.source s pt act)
     (fun s site => .inr ⟨s, site, rfl⟩) (.inl (source pt)) (fun _ => .inl (plain pt))
-    (.inl (.finish _ True.intro))
+    (.inl (.finish _ True.intro)) (fun w => .inl (w.handBack_finishes act True.intro))
     (fun _ _ _ _ => .inl (memberCallRow_finishes _ _ _ _ fun _ _ _ _ _ => True.intro))
     fun w _ _ => .inl (w.row_finishes act (fun _ => w.control_straight act) (marked _))
 
@@ -293,6 +293,7 @@ theorem siteCode_rowsKeepFirst (c : SiteCode) : RowsKeepFirst c SourcePt.OfMembe
       exact own.elim
     | some r =>
       refine c.rowAt_cases pt act (fun s site => ?_) ?_ (fun none => ?_) (.finish _ True.intro)
+        (fun w => w.handBack_finishes act True.intro)
         (fun a _ _ _ => memberCallRow_finishes _ _ _ _ fun _ _ _ q back => ?_) fun w _ _ => w.row_staysFirst act _
       · refine (siteRow_first _ _ _ _ _).mono fun _ h => h.2 ?_
         cases r with

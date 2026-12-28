@@ -294,7 +294,7 @@ theorem run_statement (formed : SitesFormed c) (follow : SitesFollow c) {fn : St
   obtain ⟨pi, info, _⟩ := siteMember_entry made
   unfold posInfo at info
   obtain ⟨t, at', _⟩ := Option.map_eq_some_iff.mp info
-  have member : c.hasMember ⟨fn, p, ([], 0), [], [], []⟩ = true := by
+  have member : c.hasMember ⟨fn, p, ([], 0), [], [], [], []⟩ = true := by
     show (c.inRun fn p || _) = true
     rw [run, Bool.true_or]
   exact ⟨t, at', (follow.startless _ member f hf p t (List.prefix_refl _) at').1⟩
@@ -862,7 +862,7 @@ theorem rowAt_onward (accepts : sourceRejections c.base.params c.base.source ty 
         simp only [role] at good
         simp only [SiteCode.rowAt, site, role, good.1, ↓reduceIte]
         split
-        · exact .finish _ ⟨inside_clear (member_starter role), trivial⟩
+        · exact w.handBack_finishes act ⟨inside_clear (member_starter role), trivial⟩
         · rename_i on
           obtain ⟨steady, inside⟩ := good.2 (by simpa using on)
           exact member_onward accepts formed follow texts role steady inside

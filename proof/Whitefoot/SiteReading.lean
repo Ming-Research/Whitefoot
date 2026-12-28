@@ -948,9 +948,9 @@ def proved : Bool :=
 
 /-- Whether a statement of a run binds a reference variable that outlives it:
 it declares one, or assigns or delivers to one declared outside, or a variable whose type is
-not known. The machine takes a reference a member forms to be of its own
-activation (`RowEvent.validOrigin`), so such a statement is no member here;
-#2116 admits it. A reference declared inside the member is its own. -/
+not known. Explicit sites can hand a reference back. Derived
+sites still preserve outer bindings for the reference history proof
+(`FnReads.keepsReferences`). A reference declared inside the member is its own. -/
 def bindsReference : Bool :=
   let outlives := fun (r : String) => !c.inner.contains r &&
     match c.tys.lookup r with

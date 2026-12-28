@@ -1,4 +1,5 @@
 import Whitefoot.Rows
+import Whitefoot.Concurrency
 
 /-!
 # The rows of an overlap site's member (PAR-1, PAR-2)
@@ -11,7 +12,10 @@ moves each such name to the activation it belongs to (`MemberAt.row`) and
 changes nothing else: the reads, their order, the values computed and the
 controls are the source row's. A reference variable declared outside is read in
 the member's own activation, where the launch put its value: what the member
-reaches through it is then a place of a reference its own frame holds.
+reaches through it is then a place of a reference its own frame holds. One the
+member declares for the statements after it, or assigns, is written there too.
+The last step writes the reference back to the starter unless it names a place
+in the member's own activation (`MemberAt.handBack`).
 
 A transfer that leaves the member's region ends the member, whatever it goes
 to (`MemberAt.next`); where control goes after the site is the launching
@@ -31,13 +35,17 @@ def isOuter (n : String) : Bool := (w.outer.lookup n).isSome
 /-- The activation a binding named by a row of the member belongs to. -/
 def owner (n : String) : ActId := (w.outer.lookup n).getD own
 
+/-- Whether the member has a reference variable declared outside it in its own
+activation: the launch gave it the value, or the member binds it. -/
+def keeps (n : String) : Bool := w.given.contains n || w.bound.contains n
+
 /-- The activation whose binding a name stands for in the member's rows and
-in what is read of it: its own for a reference variable the launch gave it the
-value of; for any other name of a binding declared outside, in scope at the
+in what is read of it: its own for a reference variable the member keeps;
+for any other name of a binding declared outside, in scope at the
 member or not, and for what a reference parameter was passed on entry
 (`entryName`), the one it was read in where the member was launched; its own
 for every other. -/
-def home (n : String) : ActId := if w.given.contains n then own else (w.seen.lookup n).getD own
+def home (n : String) : ActId := if w.keeps n then own else (w.seen.lookup n).getD own
 
 /-- The place a row of the member names. -/
 def place (p : Place) : Place :=
@@ -136,12 +144,31 @@ def row : Row SourcePt → Row SourcePt
 which its strand may reach them. -/
 def inputs : List (String × Held) := w.outer.map fun x => ("%arg." ++ x.1, Held.ref (Place.binding x.2 x.1))
 
+/-- Write the member's own copy of each of `names` to the variable it is of, and
+end the member. A reference that names a place of the member's own activation is
+left out: that activation ends here, and the place with it [REF-2]. -/
+def handBackEach : List String → Row SourcePt
+  | [] => .finish (.ret [])
+  | n :: names =>
+    .read (Place.binding own n) fun h =>
+      if h.places.any (fun p => match p.root with
+        | .binding a _ => a == own
+        | _ => false)
+      then handBackEach names
+      else .write (Place.binding (w.owner own n) n) h (handBackEach names)
+
+/-- The member returns after handing back the references that pass
+`handBackEach`'s lifetime check. No source name is a copy's (`copyPrefix`). -/
+def handBack : Row SourcePt := w.handBackEach own (w.bound.filter fun n => (Place.binding own n).outsideCopies)
+
 end MemberAt
 
-/-- The activation each binding belongs to that the running activation `act`
-names in the member it runs in, or outside any. -/
+/-- The activation whose binding the running activation `act` names under each
+name in the member it runs in, or outside any. For a reference variable that
+member keeps it is `act` itself, so a member launched inside it hands back to
+that member's copy. -/
 def outerNames (inside : Option MemberAt) (act : ActId) (names : List String) : List (String × ActId) :=
-  names.map fun n => (n, (inside.map fun w => w.owner act n).getD act)
+  names.map fun n => (n, (inside.map fun w => w.home act n).getD act)
 
 /-- The activation whose statement a site launched by activation `act` is:
 the one that reached the outermost site it stands in. -/

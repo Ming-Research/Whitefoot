@@ -218,7 +218,9 @@ those of them that are reference variables whose value the launch gave the
 member, which it reads in its own activation, and the activation each binding
 the function declares outside the member is read in where it is launched. The
 last are the bindings out of scope there too: a reference may still name one
-after its scope has ended [REF-2]. -/
+after its scope has ended [REF-2]. The member keeps the reference variables
+it may bind (`bound`) locally too and hands them back at its last step unless
+they name a place of its own activation (`MemberAt.handBack`). -/
 structure MemberAt where
   fn : String
   region : SPos
@@ -226,6 +228,7 @@ structure MemberAt where
   outer : List (String × ActId)
   given : List String
   seen : List (String × ActId)
+  bound : List String
   deriving DecidableEq, Repr, Inhabited
 
 /-- For messages: the places a held reference names, or that it is a value. -/
@@ -690,6 +693,32 @@ def scopeIn (keeps : Tree → SPos → List (String × String)) :
 what the enclosing blocks bind before it. -/
 def scopeAt (f : SourceFn) (pos : SPos) : List (String × String) :=
   scopeIn (fun _ _ => []) f.body [] pos (f.params.reverse.map fun p => (p, p))
+
+/-- A whole binding made at an evaluation point. An initializer records its
+declaration position, including when a nested delivery supplies its value.
+An assignment has no declaration here. An unread expression still has a
+destination [GIVE-1, REF-1]. -/
+structure SourceBinding where
+  name : String
+  declaration : Option SPos
+  value : Option Tree
+
+def sourceBindingAt (f : SourceFn) (p : SPos) : Option SourceBinding :=
+  (stmtAt f.body p).bind fun s0 =>
+    let s := s0.stmt
+    let expr := s.kids.find? (·.prod == "expr")
+    if s.prod == "let_stmt" then
+      match bindsAfter s0, (s.kids.find? (·.prod == "ordinary_let_rhs")).bind fun r => r.kids.find? (·.prod == "expr") with
+      | [x], some e => some ⟨binderName x p, some p, some e⟩
+      | _, _ => none
+    else if s.prod == "set_stmt" then
+      match s.kids.find? (·.prod == "place") with
+      | some (.node _ [.node "pbase" [.leaf x]]) =>
+        ((scopeAt f p).lookup x.text).map fun n => ⟨n, none, expr⟩
+      | _ => none
+    else if s.prod == "give_stmt" then
+      (enclosingInit f.body p).map fun (q, x) => ⟨binderName x q, some q, expr⟩
+    else none
 
 /-- The hidden bindings written once by a counted loop's preheader, newest
 first [GRAM-13]. -/
