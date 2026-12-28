@@ -1,7 +1,6 @@
 import Fixtures.ArgumentRuns
 import Whitefoot.SecondCaseState
-import Whitefoot.StateProof.Entry
-import Whitefoot.StateProof.ValuesFor
+import Whitefoot.DescribeProof.MeasureTransfers
 
 /-!
 # The content behind a length observation
@@ -68,5 +67,59 @@ example {σ : StateSetting} {s : State σ} {v : SValuation} {S : Bool → Store}
     (version : (∀ p es ks, h ≠ .range p es ks) → ∀ x, P b x → typedHeld σ (.owned x) target = true) :
     ∃ x, Holds1 s v y x target ∧ typedHeld σ (.owned x) target = true :=
   PointValues.mapped_typed_of_version sel mapped legs single capture physical version
+
+-- The caller retains the supplied valuation as it resumes, before
+-- extending the facts with the next round of measure reads.
+example {σ : StateSetting} {st : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ}
+    {v : SValuation} {prior : SValuation → Prop} {params : List (RootEntry σ.toRelSetting)}
+    {result : RootEntry σ.toRelSetting} (laws : StateLaws σ) (wf : st.WellFormed = true)
+    (formed : info.formedIn st = true) (input : prior v) (covered : CoversUnder σ st a v)
+    (returned : CallReturned σ st info v a a' params result)
+    (args : ReturnArgs σ st info v params) (res : ResultEntry σ info result)
+    (posts : PostconditionsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history))
+    (invs : InvariantsAtReturn σ info (returnFrame σ params result a.store a'.store a'.history)) :
+    ∃ w, FromCall st info a a' result.held prior w ∧ CoversUnder σ (callContinuation σ st info) a' w ∧
+      ∀ c ∈ info.returnClauses, ∀ u ∈ c.1.readUses, ∀ b y, u.selection = some b →
+        u.mapped (callReadMap σ st info).2 = some y → (callReadMap σ st info).2.length u.root = none →
+        ∃ x ty, Holds1 (callContinuation σ st info) w y x ty ∧ typedHeld σ (.owned x) ty = true := by
+  obtain ⟨w, fromCall, raw, _, selections⟩ :=
+    call_inputs laws wf formed input covered returned args res posts invs
+  exact ⟨w, fromCall, raw, selections⟩
+
+end MeasureContents
+
+namespace MeasureContents
+
+open Kernel Kernel.StateProof
+
+variable {σ : StateSetting} {a b : ArrivalAt σ} {st : State σ} {v : SValuation}
+  {prior out : SValuation → Prop}
+
+-- The caller chooses the input. A later ordinary root read must use the
+-- value reached from that choice, including when a name was reused.
+example {acts : List (Act σ)} (laws : StateLaws σ) (taken : ActsTaken σ st acts a b prior out)
+    (wf : st.WellFormed = true) (formed : st.actsFormed acts = true)
+    (input : prior v) (cover : CoversUnder σ st a v) :
+    ∃ w, out w ∧ KeepsInputs st v w ∧
+      ∀ r ver ty path y x, (st.applyAll acts).formal? r = none →
+        (st.applyAll acts).rootVer r = some ver → (st.applyAll acts).tyOf ver = some ty →
+        Bounds.ReadsAt (st.applyAll acts) ver path y →
+        contentIn (evalAll σ w (st.applyAll acts)) y = some (.owned x) →
+        ∃ target, Holds1 (st.applyAll acts) w y x target ∧ typedHeld σ (.owned x) target = true := by
+  obtain ⟨w, accepted, kept, after, _⟩ := acts_inputs laws taken wf formed input cover
+  exact ⟨w, accepted, kept, fun _ _ _ _ _ _ plain root type read value =>
+    ordinary_read_at laws after plain root type read value⟩
+
+-- The summary values and clause inputs belong to the same iteration.
+example {derives : State σ → Obligation → Bool} {h : HeaderInfo} {nexts : List (State σ)}
+    {s : State σ} (sound : DerivesSound σ derives) (arrived : ArrivesAtHeader σ st h nexts s a v)
+    (apart : (headerValues σ derives st h).bindingsApart (h.stated.flatMap Stated.names).eraseDups = true)
+    (accepted : headerRejection derives h st nexts = none) (input : prior v)
+    (available : ReadsAvailable σ (headerValues σ derives st h) a h.stated (FromHeader st s h a prior)) :
+    ∃ u w, FromHeader st s h a prior w ∧ CoversUnder σ (header σ derives st h) a w ∧
+      CoversUnder σ (headerSummaries st h) a u ∧ KeepsHeaderValues σ st h u w := by
+  obtain ⟨u, w, fromHeader, covered, summaries, kept, _⟩ :=
+    header_inputs sound arrived apart accepted input available
+  exact ⟨u, w, fromHeader, covered, summaries, kept⟩
 
 end MeasureContents

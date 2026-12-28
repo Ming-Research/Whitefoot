@@ -170,6 +170,7 @@ import Whitefoot.StateProof.PointReads
 import Whitefoot.StateProof.ValuesFor
 import Whitefoot.StateProof.Entry
 import Whitefoot.StateProof.MeasureInputs
+import Whitefoot.DescribeProof.MeasureTransfers
 import Whitefoot.StateProof.JoinStages
 import Whitefoot.StateProof.Join
 import Whitefoot.StateProof.Bounds.Lin
