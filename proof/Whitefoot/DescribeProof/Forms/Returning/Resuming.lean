@@ -13,30 +13,35 @@ namespace Kernel.FormsProof
 
 open DescribeProof
 open DescribeProof.Formed (To to_nil to_map liveEdges live_edge edge_at)
-open DescribeProof.RootTypes (Off off_phase off_mk AimsOff)
+open DescribeProof.Formed (to_mk stays_here)
 
-private theorem list_not_one {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
-    {fn : SourceFn} {pt : SourcePt} {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : Nat} {second : Bool} :
-    To (Off pt) (listEdges prm sp src fn pt rd fuel es i second) := by
-  have after : AimsOff pt (some ((pt.pos, afterListed es.length i), [])) := by
+/-- Only a part move can precede the second row of the same list element. -/
+def ListTarget (pt : SourcePt) (n i : Nat) (pos : SPos) (phase : Nat) : Prop :=
+  pos = pt.pos ∧ (phase = afterListed n i ∨ phase = 20 + 2 * i + 1)
+
+theorem list_target {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
+    {fn : SourceFn} {pt : SourcePt} {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : Nat} {second : Bool}
+    {s0 : Tree} (hs : stmtAt fn.body pt.pos = some s0) :
+    To (ListTarget pt es.length i) (listEdges prm sp src fn pt rd fuel es i second) := by
+  have after : ∀ a, some ((pt.pos, afterListed es.length i), ([] : List Passed)) = some a →
+      ListTarget pt es.length i (throughCompletion fn.body pt.pos pt.phase a).1.1
+        (throughCompletion fn.body pt.pos pt.phase a).1.2 := by
     intro a eq
     cases eq
-    apply off_phase
-    change afterListed es.length i ≠ 1
-    unfold afterListed
-    split <;> omega
+    rw [stays_here hs]
+    exact ⟨rfl, .inl rfl⟩
   unfold listEdges
   extract_lets nm value
-  have values : ∀ rd e leaves, To (Off pt) (value rd e leaves) := by
+  have values : ∀ rd e leaves, To (ListTarget pt es.length i) (value rd e leaves) := by
     intro rd e leaves
     simp only [value]
     split
     · split
-      · exact to_map _ (fun _ => ⟨rfl, rfl⟩) (off_mk after)
+      · exact to_map _ (fun _ => ⟨rfl, rfl⟩) (to_mk after)
       · exact to_nil
     · exact to_nil
     · split
-      · exact off_mk after
+      · exact to_mk after
       · exact to_nil
   split
   · exact to_nil
@@ -45,10 +50,11 @@ private theorem list_not_one {σ : StateSetting} {prm : RowParams} {sp : SourceS
     · split
       · exact values _ _ _
       · split
-        · apply off_mk
+        · apply to_mk
           intro a eq
           cases eq
-          exact off_phase (show 20 + 2 * i + 1 ≠ 1 by omega)
+          rw [stays_here hs]
+          exact ⟨rfl, .inr rfl⟩
         · exact to_nil
 
 private theorem return_from_edge {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
@@ -69,7 +75,10 @@ private theorem return_from_edge {σ : StateSetting} {prm : RowParams} {sp : Sou
   | some x =>
     obtain ⟨es, i, second⟩ := x
     rw [stage] at he
-    exact (list_not_one e he live ⟨same, one⟩).elim
+    rcases (list_target hs e he live).2 with next | next
+    · unfold afterListed at next
+      split at next <;> omega
+    · omega
   | none =>
     rw [stage] at he
     dsimp only at he

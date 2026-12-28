@@ -88,10 +88,10 @@ theorem resume_between (body : List Tree) : ∀ (fuel : Nat) (here : Bool) (b : 
 
 variable {f : SourceFn} {pt : SourcePt}
 
-/-- Where an edge of a statement's row may go: to no second row, and to phase 1
+/-- Where an edge of a statement's row may go: to no second row or list packing row, and to phase 1
 of a statement with another only from that statement's own first point. -/
 def Lands (body : List Tree) (pt : SourcePt) (pos : SPos) (phase : Nat) : Prop :=
-  phase ≠ afterPartMove ∧ (20 ≤ phase → prodAt body pos ≠ some "return_stmt") ∧
+  phase ≠ afterPartMove ∧ phase ≠ 17 ∧ (20 ≤ phase → prodAt body pos ≠ some "return_stmt") ∧
     (phase = 1 → prodAt body pos = some "loop_stmt" ∨ prodAt body pos = some "expr_stmt" ∨ pos = pt.pos ∧ pt.phase = 0)
 
 /-- Each place an edge may be asked to go to is such a point. -/
@@ -100,7 +100,7 @@ def Into (f : SourceFn) (pt : SourcePt) (q : Option Arrival) : Prop :=
 
 theorem Between.lands {pos : SPos} {phase : Nat} (h : Between f.body pos phase) : Lands f.body pt pos phase := by
   obtain ⟨small, one⟩ := h
-  refine ⟨fun e => ?_, fun le => absurd le (by omega), fun e => .inl (one e)⟩
+  refine ⟨fun e => ?_, by omega, fun le => absurd le (by omega), fun e => .inl (one e)⟩
   rw [e] at small
   exact absurd small (by decide)
 
@@ -121,11 +121,11 @@ theorem into_joined {b : SPos} {ss : List Tree} {key : Option Nat} : Into f pt (
 
 theorem into_none : Into f pt none := fun _ h => by cases h
 
-theorem lands_lit {pos : SPos} (phase : Nat) (part : phase ≠ 11) (small : phase < 20) (one : phase ≠ 1) :
+theorem lands_lit {pos : SPos} (phase : Nat) (part : phase ≠ 11) (small : phase < 17) (one : phase ≠ 1) :
     Lands f.body pt pos phase :=
-  ⟨part, fun le => absurd le (by omega), fun e => absurd e one⟩
+  ⟨part, by omega, fun le => absurd le (by omega), fun e => absurd e one⟩
 
-theorem into_lit {pos : SPos} {passed : List Passed} (phase : Nat) (part : phase ≠ 11) (small : phase < 20)
+theorem into_lit {pos : SPos} {passed : List Passed} (phase : Nat) (part : phase ≠ 11) (small : phase < 17)
     (one : phase ≠ 1) : Into f pt (some ((pos, phase), passed)) := fun a h => by
   cases h
   exact lands_lit phase part small one
@@ -133,7 +133,8 @@ theorem into_lit {pos : SPos} {passed : List Passed} (phase : Nat) (part : phase
 theorem into_again (first : pt.phase = 0 ∨ prodAt f.body pt.pos = some "expr_stmt") :
     Into f pt (some ((pt.pos, 1), [])) := fun a h => by
   cases h
-  refine ⟨show (1 : Nat) ≠ 11 by decide, fun le => absurd (show (20 : Nat) ≤ 1 from le) (by decide), fun _ => ?_⟩
+  refine ⟨show (1 : Nat) ≠ 11 by decide, show (1 : Nat) ≠ 17 by decide,
+    fun le => absurd (show (20 : Nat) ≤ 1 from le) (by decide), fun _ => ?_⟩
   exact first.elim (fun h => .inr (.inr ⟨rfl, h⟩)) fun h => .inr (.inl h)
 
 theorem into_resume {q : Option Arrival} (first : pt.phase = 0 ∨ prodAt f.body pt.pos = some "expr_stmt")
@@ -188,7 +189,7 @@ theorem into_target {s : Tree} {established : List String} {k : Nat} {target : O
   · subst eq
     exact lands_through (h t found)
   · subst eq
-    refine ⟨fun e => ?_, fun _ => tests, fun e => ?_⟩
+    refine ⟨fun e => ?_, show 20 + k ≠ 17 by omega, fun _ => tests, fun e => ?_⟩
     · have e : 20 + k = 11 := e
       omega
     · have e : 20 + k = 1 := e
@@ -451,7 +452,7 @@ variable {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
 theorem Lands.arrives {pos : SPos} {phase : Nat} {pt' : SourcePt} (h : Lands f.body pt' pos phase)
     (here : pt'.pos = pt.pos) (first : pt'.phase = 0 → pt.phase = evalPhase f pt.pos) :
     Arrives prm src f pt σ pos phase := by
-  obtain ⟨part, big, one⟩ := h
+  obtain ⟨part, _, big, one⟩ := h
   refine ⟨fun leaves => ?_, fun e => ?_⟩
   · unfold leavingSlots at leaves
     rcases Bool.or_eq_true_iff.1 leaves with e | e

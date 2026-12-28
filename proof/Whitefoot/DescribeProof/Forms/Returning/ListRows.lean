@@ -10,7 +10,7 @@ row uses only the count of expressions, since earlier rows saved the values.
 
 namespace Kernel.FormsProof
 
-open DescribeProof
+open DescribeProof DescribeProof.RootTypes
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
   {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
@@ -43,6 +43,19 @@ theorem Here.several_step (h : Here R src m prior s f strand fn s0 st0 inputs)
     exact return_fields premises.reads.types premises.reads.places h.mem
       (h.listed premises.accepts premises.reads).2.2 h.stands original exprs many count decl
 
+private theorem return_count (reads : R.Reads src) (hf : fn ∈ (R.source src).fns)
+    {pos : SPos} (hs : stmtAt fn.body pos = some s0) (kind : s0.stmt.prod = "return_stmt") :
+    ((rowStmt fn pos s0).kids.filter (·.prod == "expr")).length =
+      (s0.stmt.kids.filter (·.prod == "expr")).length := by
+  cases moves : partMove? (scopeAt fn pos) s0.stmt with
+  | none => rw [rowStmt_none moves]
+  | some m =>
+    have root := root_of (stmt_derived reads hf hs)
+    obtain ⟨_, es, stmt, _, all⟩ := partMove_restored moves fun e he => row_written root he
+    rw [rowStmt_some moves, stmt, SourceStarts.return_refill kind]
+    exact SourceStarts.refill_count (is := (·.prod == "expr")) s0.stmt.kids es fun e he => by
+      simpa using all e he
+
 theorem Here.listed_step (h : Here R src m prior s f strand fn s0 st0 inputs)
     (premises : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
@@ -53,12 +66,13 @@ theorem Here.listed_step (h : Here R src m prior s f strand fn s0 st0 inputs)
     (statement : RootTypes.rowStmt fn f.point.pos s0 = pi.stmt)
     (phase : f.point.phase = 17) (kind : pi.stmt.prod = "return_stmt")
     {es : List Tree} (exprs : s0.stmt.kids.filter (·.prod == "expr") = es) (many : es.length ≠ 1)
-    (same : (pi.stmt.kids.filter (·.prod == "expr")).length = es.length)
     (nodes : ∀ (i : Nat) e, es[i]? = some e → ∃ x, (listNames (R.params src) (R.source src) fn f.point.pos)[i]? = some x ∧
       SlotValue st0 inputs x ∧ st0.tyOf (st0.canon x) = (R.stateParams src).exprTy fn f.point.pos e)
     (owned : StoredResults R src m f strand fn f.point.pos)
     (jumps : PlainJump R src m f strand) : ReturningStep R src m prior s f strand fn st0 inputs := by
   have original := read.kind.symm.trans kind
+  have same := return_count premises.reads h.mem h.stands original
+  rw [statement, exprs] at same
   have plain := machine_plain premises free (newest_reached ex)
   refine h.ordinary_step premises free ex expressions writes read statement phase (.inr (.inr rfl))
     (.inl original) jumps fun _ ret row begun => listed_takes ret row kind rfl

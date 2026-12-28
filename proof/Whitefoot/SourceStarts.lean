@@ -857,7 +857,7 @@ theorem Carries.sides {s s' : Tree} (prod : s.prod = "let_stmt") (h : Carries sc
 
 /-! ## The one call a return evaluates -/
 
-private theorem refill_count {is : Tree → Bool} : ∀ (ks ns : List Tree), (∀ n ∈ ns, is n = true) →
+theorem refill_count {is : Tree → Bool} : ∀ (ks ns : List Tree), (∀ n ∈ ns, is n = true) →
     ((refill is ks ns).filter is).length = (ks.filter is).length
   | [], ns, _ => by cases ns <;> simp [refill]
   | k :: ks, [], _ => by simp [refill]
