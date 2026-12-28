@@ -11,7 +11,7 @@ and the valuation for that transfer come from the actual return.
 
 namespace Kernel.DescribeProof.HeldReferences
 
-open StateProof StateProof.Extend
+open StateProof StateProof.Extend StateProof.Growing
 
 variable {σ : StateSetting} {P : Prop}
 
@@ -71,6 +71,99 @@ theorem Survives.selection {S : State σ} {v : SValuation} {a b : ArrivalAt σ} 
   intro r ver p h t ty mem at_ before still content typed ref known
   obtain ⟨target, _, tags⟩ := kept r ver p h t ty mem at_ before still content typed ref known
   exact ⟨target, False.elim, tags⟩
+
+/-- Transport the witness for the returned store from the caller's
+names to the continuation. Only old versions can have known targets. -/
+theorem alive_call (laws : StateLaws σ) {S : State σ} {info : CallInfo σ} {v w : SValuation}
+    {b : ArrivalAt σ} {B : Place → σ.Ty → Prop} (wf : S.WellFormed = true)
+    (formed : info.formedIn S = true) (inputs : KeepsInputs S v w)
+    (took : w.took = v.took) (place : w.place = v.place) (al : Alive σ S v b B) :
+    Alive σ (callContinuation σ S info) w b B := by
+  let T := callContinuation σ S info
+  have f := callFormed_of formed
+  have q := (callContinuation_quiet laws (wellFormed_iff.1 wf) formed).1
+  have more := callContinuation_wf laws (wellFormed_iff.1 wf) formed
+  have well : T.WellFormed = true := more.2.wellFormed
+  have sub : ∀ n ∈ S.nodes, n ∈ T.nodes := more.1.nodes
+  have versions := CallReads.callValued_versions wf info f.formed.nodes
+  have formal : ∀ r, T.formal? r = S.formal? r :=
+    JoinCovered.formal_same wf well (q.known.trans versions.known)
+  have forward : ∀ r x t, S.rootVer r = some x → S.tyOf x = some t →
+      ∃ y, T.rootVer r = some y ∧ T.tyOf y = some t := by
+    intro r x t root typed
+    have eq := versions.types r
+    rw [root, Option.bind_some, typed] at eq
+    obtain ⟨y, hy, ty⟩ := Option.bind_eq_some_iff.1 eq
+    exact ⟨y, (q.rootVer r).trans hy, (tyOf_cases (callValued_inv laws (wellFormed_iff.1 wf) f).wf.wellFormed
+      well q.adds.nodes (.inl (has_of_tyOf ty))).trans ty⟩
+  have older : ∀ r x, (r, x) ∈ T.roots → ∃ y, (r, y) ∈ S.roots ∧ S.tyOf y = T.tyOf x := by
+    intro r x mem
+    rcases call_root_version laws wf formed mem with old | ⟨_, _, y, root, ty⟩
+    · exact ⟨x, old, (tyOf_cases wf well sub (.inl (has_of_isVer (wf_rootVer wf _ old)))).symm⟩
+    exact ⟨y, mem_of_lookup _ root, ty.symm⟩
+  refine ⟨al.aligned, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro x tx hx
+    obtain ⟨y, mem, over⟩ := al.inside x tx hx
+    refine ⟨y, cover_kept wf well sub inputs ?_ mem, over⟩
+    intro r ver root
+    cases hr : S.rootVer r with
+    | none => exact absurd hr (lookup_ne_none (x := r) (b := ver) _ root)
+    | some k =>
+      obtain ⟨t, ht⟩ := HeaderInvariants.root_typed (wellFormed_iff.1 wf) hr
+      obtain ⟨z, hz, _⟩ := forward r k t hr ht
+      exact .inr ⟨⟨z, mem_of_lookup _ hz⟩, formal r, rfl⟩
+  · intro r x p t mem own at_ typed
+    obtain ⟨y, old, ty⟩ := older r x mem
+    exact al.root r y p t old ((formal r).symm.trans own) at_ (ty.trans typed)
+  · intro r x d p h t mem hd entry at_ valid capture typed
+    obtain ⟨y, old, ty⟩ := older r x mem
+    have was := (q.rootVer d.parameter).symm.trans entry
+    rcases (call_versions formed).lookup _ _ was with prior | fresh
+    · exact al.passed r y d p h t old ((formal r).symm.trans hd) prior at_ valid capture (ty.trans typed)
+    exact absurd rfl (CallReads.prefixed_ne_entry f.formed.site fresh d.parameter)
+  · intro r x p mem at_ valid
+    rcases call_root_version laws wf formed mem with old | ⟨_, unknown, _⟩
+    · exact tracked_move wf well sub formal inputs took (fun r _ => congrFun place r)
+        (has_of_isVer (wf_rootVer wf _ old)) (fun tg _ _ _ _ k t => forward tg.root k t)
+        (al.held r x p old at_ valid)
+    intro h t ty _ _ _ known
+    rw [unknown] at known
+    cases known
+  · intro r x t mem typed ref known
+    rcases call_root_version laws wf formed mem with old | ⟨_, unknown, _⟩
+    · have has := has_of_isVer (wf_rootVer wf _ old)
+      rw [tyOf_cases wf well sub (.inl has)] at typed
+      rw [known_in wf well sub has] at known
+      intro z content
+      rw [content_kept wf well sub inputs has] at content
+      exact al.refers r x t old typed ref known z content
+    rw [unknown] at known
+    cases known
+  · intro r x t mem other typed ref
+    rcases call_root_version laws wf formed mem with old | ⟨_, unknown, _⟩
+    · have has := has_of_isVer (wf_rootVer wf _ old)
+      rw [formal] at other
+      rw [tyOf_cases wf well sub (.inl has)] at typed
+      rw [known_in wf well sub has]
+      exact al.clean r x t old other typed ref
+    exact unknown
+  · intro r x n old y mem node kind
+    rw [q.roots] at mem
+    rcases (call_versions formed).roots (r, x) mem with prior | ⟨pref, _⟩
+    · rw [node?_cases wf well sub (.inl (has_of_isVer (wf_rootVer wf _ prior)))] at node
+      exact al.plain r x n old y prior node kind
+    obtain ⟨hn, name⟩ := node?_mem node
+    have nothing := (call_versions formed).nodes n (q.versions n hn _ kind) (by rw [name]; exact pref)
+    rw [kind] at nothing
+    exact nothing ⟨rfl, y, rfl⟩
+  · intro r d hd
+    rw [formal] at hd ⊢
+    exact al.own r d hd
+  · intro r x t s z p u mem own typed ref other hd at_ there
+    obtain ⟨y, old, ty⟩ := older r x mem
+    obtain ⟨k, prior, _⟩ := older s z other
+    rw [formal] at own hd
+    exact al.apart r y t s k p u old own (ty.trans typed) ref prior hd at_ there
 
 /-- Calls with no reference arguments preserve the caller's places.
 The return may nevertheless have a different history. -/
@@ -141,8 +234,8 @@ def ReturningValidity (R : Reader) (src : SourceProgram) (ms : List (Machine Sou
     ActsTaken (R.setting src) S pre a a1 inputs args →
     ∀ v, args v → CoversUnder (R.setting src) (S.applyAll pre) a1 v → ValidBefore (S.applyAll pre) a1 a2
 
-/-- The part between the two transfers. The continuation can change
-versions of written roots, so its bindings are judged in the new state. -/
+/-- Rebuild the place witness in the returned store, still using the
+argument valuation. The change of versions is handled by `alive_call`. -/
 def ResumeReferences (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt)) : Prop :=
   ∀ s act p q a a1 args a2, R.CallEnded src s act ms p q a a1 args a2 →
     ∀ pre info post S, SymCode.into (R.symbolic src) q = .continuation p pre info post →
@@ -155,7 +248,7 @@ def ResumeReferences (R : Reader) (src : SourceProgram) (ms : List (Machine Sour
     CoversUnder (R.setting src) T a1 v → Alive (R.setting src) T v a1 A → Survives False T v a1 a2 A →
     KeepsInputs T v w → FromCall T info a1 a2 result.held args w →
     CoversUnder (R.setting src) (callContinuation (R.setting src) T info) a2 w →
-    ∃ B, Alive (R.setting src) (callContinuation (R.setting src) T info) w a2 B
+    ∃ B, Alive (R.setting src) T v a2 B
 
 theorem return_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
     (ways : KeepsWays R src env start m prior) (types : P → TypesStep R src)
@@ -192,7 +285,9 @@ theorem return_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts
     refine ⟨?_, fun hp => typed_call laws grown call keeps (kept.typed al callBack.1.2.1 valid hp)⟩
     by_cases refs : info.refs = []
     · exact ⟨A, resume_values laws grown call refs callBack cv al valid keeps cu⟩
-    exact resume s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken refs valid
+    obtain ⟨B, restored⟩ := resume s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken refs valid
       params result v u A hv callBack given entry cv al kept.selection keeps hu cu
+    exact ⟨B, alive_call laws grown call keeps (cu.1.trans (callBack.1.2.2.1.trans cv.1.symm))
+      (cu.2.1.trans (callBack.1.2.1.trans cv.2.1.symm)) restored⟩
 
 end Kernel.DescribeProof.HeldReferences
