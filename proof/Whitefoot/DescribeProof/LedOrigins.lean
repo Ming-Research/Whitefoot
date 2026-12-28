@@ -131,7 +131,7 @@ theorem OffsetName.not_written {i : String} (offset : OffsetName i) : ¬ Written
     rw [Option.some.inj last] at digit
     exact absurd digit (by decide)
 
-theorem no_offset_write {F : Fixes} {acts : List (Act σ)} (walk : KnownReferents.Walks F acts)
+theorem no_offset_write {F : KnownReferents.Fixes} {acts : List (Act σ)} (walk : KnownReferents.Walks F acts)
     {i : String} (offset : OffsetName i) : ∀ x ∈ acts, ∀ ref q what, x ≠ .through ref q what i := by
   induction walk with
   | nil => exact fun _ h => by cases h
