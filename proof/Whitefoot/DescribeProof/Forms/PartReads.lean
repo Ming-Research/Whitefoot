@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.DestructureRead
 import Whitefoot.DescribeProof.Forms.Counted
 import Whitefoot.DescribeProof.Forms.Moving
 
@@ -63,42 +64,6 @@ theorem reading_steady {q : PlaceAt} {name : String} {act : Act σ} (h : q.readi
     rfl
   · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 h
     rfl
-
-/-- Forming the read of a place asks that the root it reads is in the state, so
-the place is in use, and the read names the place as its walk does. -/
-theorem reading_inUse {q : PlaceAt} {name : String} {act : Act σ} (h : q.reading name = some act) {st : State σ}
-    (formed : act.formedIn st = true) (later : List (Act σ)) :
-    q.InUse st (act :: later) ∧ ∃ path ∈ q.paths, act.place? = some path := by
-  cases root : q.root with
-  | some r =>
-    simp only [PlaceAt.reading, root, Option.some.injEq] at h
-    subst h
-    have listed : (⟨.root r, q.path⟩ : ActPath) ∈ q.paths := by simp [PlaceAt.paths, root]
-    refine ⟨⟨fun _ r' same => ?_, .inr ⟨_, List.mem_cons_self, _, listed, [], by simp [Act.place?]⟩,
-      fun none_ => absurd (root.symm.trans none_) (by simp)⟩, _, listed, rfl⟩
-    rw [root] at same
-    cases same
-    have typed : st.capturePath r q.path = true := by
-      cases there : st.capturePath r q.path with
-      | true => rfl
-      | false => simp [Act.formedIn, there] at formed
-    cases now : st.rootVer r with
-    | some _ => rfl
-    | none => simp [State.capturePath, State.versionType, now] at typed
-  | none =>
-    cases through : q.through with
-    | none => simp [PlaceAt.reading, root, through] at h
-    | some ref =>
-      simp only [PlaceAt.reading, root, through, Option.map_some, Option.some.injEq] at h
-      subst h
-      have listed : (⟨.through ref, q.path⟩ : ActPath) ∈ q.paths := by simp [PlaceAt.paths, through]
-      refine ⟨⟨fun own => absurd (through.symm.trans own) (by simp),
-        .inr ⟨_, List.mem_cons_self, _, listed, [], by simp [Act.place?]⟩, fun _ ref' same => ?_⟩, _, listed, rfl⟩
-      rw [through] at same
-      cases same
-      cases known : st.placesKnown ref with
-      | true => rfl
-      | false => simp [Act.formedIn, known] at formed
 
 end Part
 

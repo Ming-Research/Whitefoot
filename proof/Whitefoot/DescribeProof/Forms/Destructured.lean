@@ -111,9 +111,6 @@ theorem fields_row {kids : List Tree} (one : OneList kids) :
 
 /-! ## The edge -/
 
-/-- The name an act of the statement's first row gives. -/
-def firstName (pos : SPos) (tag : String) : String := s!"{pos}.{0} {tag}"
-
 /-- One entry of the list, with the read of the field and the declaration of
 the binder. -/
 def BindsPart {σ : StateSetting} (pos : SPos) (q : PlaceAt) (z : (String × String) × Act σ × Act σ) : Prop :=
