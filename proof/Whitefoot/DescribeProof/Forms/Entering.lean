@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.Expressions.GuardWalks
 import Whitefoot.DescribeProof.Expressions.FoundPlaces
 import Whitefoot.DescribeProof.Forms.Formals
+import Whitefoot.DescribeProof.Forms.Plain
 import Whitefoot.DescribeProof.Forms.Taken
 import Whitefoot.DescribeProof.Forms.Waiting
 import Whitefoot.DescribeProof.KnownReferents.AtomicSyntax
