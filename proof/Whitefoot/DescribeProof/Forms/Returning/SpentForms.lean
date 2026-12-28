@@ -573,9 +573,14 @@ theorem apart_moves (derived : RootTypes.Derived s) (kind : s.prod = "let_stmt")
     intro q part ne k inside is
     have none_ := let_alone derived kind mem (by rw [place]; decide) part (by rw [place]; exact ne)
     exact List.find?_eq_none.1 none_ k inside (beq_iff_eq.2 is)
-  unfold rowExprs at he ⊢
-  rw [kind] at he ⊢
-  dsimp only at he ⊢
+  have shape : rowExprs s = (s.kids.findSome? fun k =>
+      if k.prod == "call" then some (.node "expr" [k])
+      else if letRights.contains k.prod then k.kids.find? (·.prod == "expr")
+      else if k.prod == "place" && hasLeaf s.kids "move" then some (.node "expr" [.node "atom" [wordLeaf "move", k]])
+      else none).toList := by
+    unfold rowExprs
+    rw [kind] <;> rfl
+  rw [shape] at he ⊢
   have found : _ = some e := Option.mem_toList.1 he
   refine ⟨?_, by rw [found] <;> rfl⟩
   obtain ⟨k, inside, is⟩ := List.exists_of_findSome?_eq_some found
@@ -635,11 +640,10 @@ theorem apart_operand (derived : RootTypes.Derived s) (kind : s.prod = "let_stmt
           (·.prod == "place") with
     | none =>
       have away := List.find?_eq_none.1 found _ (List.mem_map_of_mem mem)
-      exact absurd (by simp [place, Tree.prod]) away
+      exact absurd (by rw [ite_eq_left (beq_iff_eq.2 place)] <;> rfl) away
     | some q =>
       obtain ⟨k0, _, rfl⟩ := List.mem_map.1 (List.mem_of_find?_eq_some found)
       have is := List.find?_some found
-      dsimp only at is ⊢
       by_cases at_ : (k0.prod == "place") = true
       · rw [ite_eq_left at_]
       · rw [ite_eq_right at_] at is
