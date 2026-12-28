@@ -250,6 +250,18 @@ theorem readsKept_storeRoot {st : State σ} {a a' : ArrivalAt σ} {v : SValuatio
   rw [(covers_iff.1 hz).1]
   simpa using hne
 
+/-- A store that holds at one root what it held there, and elsewhere too, keeps what
+the state reads. -/
+theorem readsKept_root {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {r : Root}
+    (hc : CoversUnder σ st a v) (still : a'.store.root? r = a.store.root? r)
+    (hk : ∀ q : Place, q.root ≠ r → a'.store.get? q = a.store.get? q)
+    (except : String → Bool) : ReadsKept st (evalAll σ v st) a a' except := by
+  refine readsKept_off hc except fun _ _ _ _ z _ => ?_
+  by_cases same : z.root = r
+  · unfold Store.get?
+    rw [same, still]
+  · exact hk z same
+
 /-! ## A put and the shape above it -/
 
 /-- A put that is not at or above a place keeps whether the place holds an
@@ -1963,35 +1975,18 @@ theorem readInto_new {st : State σ} {root ver name : String} {ty : σ.Ty} {k : 
     exact hnone m hm hr
   · rfl
 
-/-- The new facts at atomic entry come from the type of the whole read
-or from an invariant carried by that type. Keep the source clause for
-the proof that the opening act can be taken. -/
-def AtomicFact (σ : StateSetting) (ty : σ.Ty) (read : String) (f : Fact) : Prop :=
-  (f.source = .type ∧ f.stated ∈ typeFacts σ read ty) ∨
-  (f.source = .atomic ∧ ∃ c ∈ σ.carries ty, State.atomicInvariant? σ ty read c = some f.stated)
-
-structure AtomicShape (st t : State σ) (root ver : String) (ty : σ.Ty) : Prop where
-  nodes : t.nodes = { name := versionReadName ver [], kind := .val (.read ver []), ty } ::
-    { name := ver, kind := .ver .base, ty } :: st.nodes
-  roots : t.roots = (root, ver) :: st.roots.filter (·.1 != root)
-  joins : t.joins = st.joins
-  names : t.names = st.names
-  known : t.known = st.known.filter (·.1 != root)
-  own : t.formal? root = none
-  facts : ∀ f ∈ t.facts, f ∈ st.facts ∨
-    (st.facts.all (·.id != f.id) = true ∧ AtomicFact σ ty (versionReadName ver []) f)
-
-theorem atomic_shape {st : State σ} (hw : st.WellFormed = true)
-    {root ver : String} {ty : σ.Ty} {site : String}
-    (hform : (Act.atomic root ver ty site : Act σ).formedIn st = true) :
-    AtomicShape st (st.perform (.atomic root ver ty site)) root ver ty := by
-  have hform' : (st.fresh ver && st.placementFresh root && !st.has (versionReadName ver []) &&
-      (st.aliases.lookup (versionReadName ver [])).isNone &&
-      (σ.carries ty).all fun c => (State.atomicInvariant? σ ty (versionReadName ver []) c).isSome) = true := hform
-  simp only [Bool.and_eq_true] at hform'
-  obtain ⟨⟨⟨⟨hver, _⟩, hread⟩, noAlias⟩, _⟩ := hform'
+/-- The first read of the freshly installed atomic version cannot reuse
+an older node. Expose its exact shape before adding the carried clauses. -/
+theorem atomic_read_new {st : State σ} (hw : st.WellFormed = true)
+    {root ver : String} {ty : σ.Ty}
+    (hver : st.fresh ver = true) (hreadNew : st.has (versionReadName ver []) = false) :
+    let s1 := { (st.addNode ver (.ver .base) ty).setRoot root ver with
+      known := (st.addNode ver (.ver .base) ty).known.filter (·.1 != root) }
+    let x := versionReadName ver []
+    s1.nodes = { name := ver, kind := .ver .base, ty } :: st.nodes ∧
+    s1.has x = false ∧ s1.formal? root = none ∧
+    s1.readInto x root [] = (s1.addNode x (.val (.read ver [])) ty).addTypeFacts x x ty := by
   have hhas := (fresh_parts hver).1
-  have hreadNew : st.has (versionReadName ver []) = false := by simpa using hread
   have hneRead : versionReadName ver [] ≠ ver := by
     intro he
     have hm := read_madeByTransfer ver []
@@ -2031,6 +2026,41 @@ theorem atomic_shape {st : State σ} (hw : st.WellFormed = true)
   have hreadInto := readInto_new (st := s1) (root := root) (ver := ver) (name := versionReadName ver []) (ty := ty)
     (k := .base) (setRoot_rootVer_self _ root ver) hs1form
     (by rw [hs1node]; exact addNode_node?_self st ver _ ty hhas) (fun _ h => by cases h) hsub1 hs1has
+  exact ⟨hs1nodes, hs1has, hs1form, hreadInto⟩
+
+/-- The new facts at atomic entry come from the type of the whole read
+or from an invariant carried by that type. Keep the source clause for
+the proof that the opening act can be taken. -/
+def AtomicFact (σ : StateSetting) (ty : σ.Ty) (read : String) (f : Fact) : Prop :=
+  (f.source = .type ∧ f.stated ∈ typeFacts σ read ty) ∨
+  (f.source = .atomic ∧ ∃ c ∈ σ.carries ty, State.atomicInvariant? σ ty read c = some f.stated)
+
+structure AtomicShape (st t : State σ) (root ver : String) (ty : σ.Ty) : Prop where
+  nodes : t.nodes = { name := versionReadName ver [], kind := .val (.read ver []), ty } ::
+    { name := ver, kind := .ver .base, ty } :: st.nodes
+  roots : t.roots = (root, ver) :: st.roots.filter (·.1 != root)
+  joins : t.joins = st.joins
+  names : t.names = st.names
+  known : t.known = st.known.filter (·.1 != root)
+  own : t.formal? root = none
+  facts : ∀ f ∈ t.facts, f ∈ st.facts ∨
+    (st.facts.all (·.id != f.id) = true ∧ AtomicFact σ ty (versionReadName ver []) f)
+
+theorem atomic_shape {st : State σ} (hw : st.WellFormed = true)
+    {root ver : String} {ty : σ.Ty} {site : String}
+    (hform : (Act.atomic root ver ty site : Act σ).formedIn st = true) :
+    AtomicShape st (st.perform (.atomic root ver ty site)) root ver ty := by
+  have hform' : (st.fresh ver && st.placementFresh root && !st.has (versionReadName ver []) &&
+      (st.aliases.lookup (versionReadName ver [])).isNone &&
+      (σ.carries ty).all fun c => (State.atomicInvariant? σ ty (versionReadName ver []) c).isSome) = true := hform
+  simp only [Bool.and_eq_true] at hform'
+  obtain ⟨⟨⟨⟨hver, _⟩, hread⟩, noAlias⟩, _⟩ := hform'
+  have hreadNew : st.has (versionReadName ver []) = false := by simpa using hread
+  let s1 : State σ := { (st.addNode ver (.ver .base) ty).setRoot root ver with
+    known := (st.addNode ver (.ver .base) ty).known.filter (·.1 != root) }
+  let s0 : State σ := s1.addNode (versionReadName ver []) (.val (.read ver [])) ty
+  obtain ⟨hs1nodes, hs1has, hs1form, hreadInto⟩ :=
+    atomic_read_new (root := root) (ty := ty) hw hver hreadNew
   let P := AtomicFact σ ty (versionReadName ver [])
   have hadd : AddsFacts P s0 (st.perform (.atomic root ver ty site)) := by
     show AddsFacts P s0 (st.atomicEntry root ver ty site)
@@ -2130,7 +2160,8 @@ theorem atomic_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State �
       · exact Or.inr (fresh_ne_entry hver)
       · exact Or.inl hn
   obtain ⟨w, hcw, hkw, hew⟩ := covers_placed hw hw' hc hno hent htook hplace hconst
-    (readsKept_storeRoot hc happart hstore _) hsub hnew
+    (happart.elim (fun off => readsKept_storeRoot hc off hstore _) fun still => readsKept_root hc still hstore _)
+    hsub hnew
     (by
       intro n hn
       rw [hnodes] at hn

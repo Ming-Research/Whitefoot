@@ -89,7 +89,7 @@ fewer roots, since a join keeps those its inputs share, and a binding it had los
 would count as ended there and at no arrival before.
 
 `a` has each root where that reading has it, but for the state of an atomic
-statement the edge enters, which is the state of the object the strand holds.
+statement the edge enters, where each opened root names the held object its binding points to.
 The store of `a` and that of `m1`, once the releases the strand owes are done,
 hold the same at each root the state after all the acts is read under
 (`ReadUnder`), and the versions follow the second. That is of whole roots, and
@@ -122,7 +122,8 @@ def Reader.EdgeTakenBy (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     (∀ next, R.stateAt src (SPt.of g.point) = some next → ∀ r ∈ (st0.applyAll e.acts).roots,
       Root.binding g.readAct r.1 ∈ ends → (next.rootVer r.1).isSome = true) ∧
     (∀ r, e.opens.any (·.1 == r) = false → a.place r = (R.reading src m prior s f).place r) ∧
-    (∀ r ∈ e.opens, ∃ o ∈ st1.holding, a.place r.1 = some { root := .state o, path := [] }) ∧
+    (∀ r ∈ e.opens, ∃ o ∈ st1.holding, a.place r.1 = some { root := .state o, path := [] } ∧
+      referredPlace m1.store g.readAct r.2 = a.place r.1) ∧
     StrandLocal.SameOn (ReadUnder (st0.applyAll e.acts) a) a.store (m1.store.emptied st1.owedPlaces) ∧
     ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll made) a v →
       let a1 := { a with store := m1.store.emptied st1.owedPlaces }
@@ -281,7 +282,8 @@ def Reader.rowGroup (R : Reader) (src : SourceProgram) (pt : SourcePt) : RowGrou
 operation's domain or a subscript reached a site (`stops`), and so did the
 test of a guard (`guards`), which is of the group of atomic statements as the
 step into their block is (`enters`). Host termination can leave a waiting frame in place.
-A guard is tested only while execution is live and no other strand holds the object. -/
+A guard is tested only while execution is live and no other strand holds an object
+the statement names. -/
 structure GroupTakesEdges (group : RowGroup) (R : Reader) (src : SourceProgram) (env : Env)
     (start : EntryStart) (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
   goes : R.Described src env start (m :: prior) → ∀ s f, Ready m s f → R.InSource src f.point → R.rowGroup src f.point = group →
@@ -309,7 +311,7 @@ structure GroupTakesEdges (group : RowGroup) (R : Reader) (src : SourceProgram) 
       ∃ inputs, R.RunAtRow src prior s f inputs ∧ R.EdgeTakenBy src m prior s f g m1 st1 m1.view [] inputs
   guards : group = .sharing → m.ended = none → R.Described src env start (m :: prior) → ∀ s st o header seen next why,
     m.strand? s = some st → st.completed = false → st.pending = [] → st.mode = .atomic o header seen next →
-    (∀ y ∈ m.strands, y.id ≠ s → o ∉ y.holding) →
+    (∀ y ∈ m.strands, y.id ≠ s → ∀ i ∈ header.held o, i ∉ y.holding) →
     evalTest (header.held o) (header.test (seen.map (·.1))) m.store [] = .error why → stuckOwner why = some .operations →
     R.SiteReached src
 

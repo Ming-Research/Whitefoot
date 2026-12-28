@@ -148,12 +148,6 @@ theorem waiting_opened (h : DescribePremises w permits src env start received)
     rw [Iterations.formal?_known well.wellFormed, Iterations.formal?_known H.wellFormed,
       operands_known h.laws initial formedDone eaten]
   -- the object's state
-  have empty : st.holding = [] := by
-    obtain ⟨_, _, _, _, _, _, _, _, _, empty, _⟩ := GuardReads.waiting_frame
-      (Others.owned_reached h free (newest_reached so.execution)).1 live look owes mode frames
-    exact empty
-  have apart : StoreRootApart state (R.reading src m prior s f) (.state o) :=
-    others.apart s f st callers o look frames (by rw [empty]; exact List.not_mem_nil) state H.state
   have inside : Act.atomic (referentName binder) (tag "state") sty (tag "atomic") ∈ ((done ++ opens) ++ gs) ++ after :=
     List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self))
   obtain ⟨v, read, typed, meets⟩ := opened_state guarded look owes mode frames alone transfer inside
@@ -169,7 +163,7 @@ theorem waiting_opened (h : DescribePremises w permits src env start received)
     · rfl
   obtain ⟨b, out, taken, same, _, _, placeB, validB⟩ := opening_taken h.laws h.validity well formedOpens rootedA
     (act := f.readAct) (t := m.trace) (o := o) (w := v)
-    (apart_moved apart (rootless_roots rootless state) formals placeA entryA) (by rw [storeA]; exact read) typed
+    (by rw [storeA]; exact read) typed
     (fun x ty k hx => (folds x ty k hx).1) (old := R.history src m.trace) (by rw [storeA]; exact meets) (binder_own _ _)
     ((congrFun placeA _).trans (reading_place (binder_own _ _))) (by rw [storeA]; exact stored)
     (fun r mem => by rw [validA r mem, trace])

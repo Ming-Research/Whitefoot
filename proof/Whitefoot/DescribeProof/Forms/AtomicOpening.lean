@@ -102,7 +102,7 @@ theorem opening_taken (laws : StateLaws σ) {hist : Array Event → σ.History} 
     {S : State σ} (well : WF S) {tag : String → String} {x binder : String} {sty rty : σ.Ty}
     (formed : S.actsFormed (openingActs tag x binder sty rty) = true) (rooted : S.formalsRooted = true)
     {a : ArrivalAt σ} {act : ActId} {t : Array Event} {o : ObjId} {w : Owned}
-    (apart : StoreRootApart S a (.state o)) (read : a.store.get? ⟨.state o, []⟩ = some (.owned w))
+    (read : a.store.get? ⟨.state o, []⟩ = some (.owned w))
     (typed : typedHeld σ (.owned w) sty = true) (constants : ConstantsKept σ.toRelSetting a.entry a.store)
     {old : σ.History} (meets : ∀ k ∈ σ.carries sty, Holds σ.toRelSetting
       (binderFrame σ a.store old (σ.carriedClause k).1 (.state o) w sty) (σ.carriedClause k).2)
@@ -162,7 +162,7 @@ theorem opening_taken (laws : StateLaws σ) {hist : Array Event → σ.History} 
         cases refers
   have entered : ActsTaken σ S [.atomic (referentName binder) (tag "state") sty (tag "atomic")] a a1 prior _ :=
     taken_one fun v _ covers => ⟨[(tag "state", some (.owned w))], (atomic_nodes well.wellFormed entry v typed).1,
-      atomic_taken laws well entry covers rooted (p := p) rfl apart read typed constants kept meets⟩
+      atomic_taken laws well entry covers rooted (p := p) rfl read typed constants kept meets⟩
   -- the reference to the whole state
   obtain ⟨last, opened, content⟩ := opened_formed laws well1.wellFormed shape (a := a1) (p := p)
     (show (if referentName binder = referentName binder then some p else a.place _) = some p from ite_eq_left rfl)

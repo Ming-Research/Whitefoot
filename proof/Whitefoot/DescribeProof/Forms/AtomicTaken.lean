@@ -44,7 +44,7 @@ of its type and meets the invariants the type carries. The history after it can 
 another that counts the state's references as valid alike. -/
 theorem atomic_taken (laws : StateLaws σ) (well : Extend.WF st)
     (formed : (Act.atomic root ver ty site : Act σ).formedIn st = true) (cover : CoversUnder σ st a v)
-    (rooted : st.formalsRooted = true) {p : Place} (path : p.path = []) (apart : StoreRootApart st a p.root) {w : Owned}
+    (rooted : st.formalsRooted = true) {p : Place} (path : p.path = []) {w : Owned}
     (read : a.store.get? p = some (.owned w)) (typed : typedHeld σ (.owned w) ty = true)
     (constants : ConstantsKept σ.toRelSetting a.entry a.store) {old history : σ.History}
     (kept : historyKept st a { placeState a root p with history } = true)
@@ -60,7 +60,7 @@ theorem atomic_taken (laws : StateLaws σ) (well : Extend.WF st)
       (σ.carries ty).all fun c => (State.atomicInvariant? σ ty (versionReadName ver []) c).isSome) = true := formed
   simp only [Bool.and_eq_true] at checks
   have fresh := (placementFresh_parts checks.1.1.1.2).2.1
-  refine ⟨p, ⟨ite_eq_left rfl, apart⟩, read.trans base.symm, rfl, rfl, fun r ne => ite_eq_right ne, fun _ _ => rfl,
+  refine ⟨p, ⟨ite_eq_left rfl, .inr rfl⟩, read.trans base.symm, rfl, rfl, fun r ne => ite_eq_right ne, fun _ _ => rfl,
     fun _ _ _ _ => rfl, nodes, atomic_store laws well.wellFormed after shape fresh rooted cover read typed,
     atomic_facts laws well.wellFormed after formed v typed constants meets, kept, path⟩
 

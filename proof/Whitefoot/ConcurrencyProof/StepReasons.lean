@@ -197,14 +197,14 @@ variable [Code C P] {c : C} {env : Env}
 
 /-- A strand stuck for the domain of an operation or the bounds of a subscript
 stands at a row whose execution gives the reason, or at the guard of an atomic
-statement whose test does, which it makes only where no other strand holds the
-object. -/
+statement whose test does, which it makes only where no other strand holds an
+object the statement names. -/
 theorem stop_operations (h : stepStrand c env m s = .stop (.stuck why)) (owner : stuckOwner why = some .operations) :
     (∃ f st, Ready m s f ∧ m.strand? s = some st ∧
         execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .stuck why) ∨
       ∃ st o header seen next, m.strand? s = some st ∧ st.completed = false ∧ st.pending = [] ∧
         st.mode = .atomic o header seen next ∧ header.words[seen.length]? = none ∧
-        (∀ y ∈ m.strands, y.id ≠ s → o ∉ y.holding) ∧
+        (∀ y ∈ m.strands, y.id ≠ s → ∀ i ∈ header.held o, i ∉ y.holding) ∧
         evalTest (header.held o) (header.test (seen.map (·.1))) m.store [] = .error why := by
   obtain ⟨live, st, hs, active, room⟩ := Stops.stuck_at h
   simp only [stepStrand, live, hs, active, room, Bool.false_eq_true, ↓reduceIte] at h
@@ -244,8 +244,8 @@ theorem stop_operations (h : stepStrand c env m s = .stop (.stuck why)) (owner :
         · cases h
         · rename_i free
           have id : st.id = s := StepWalk.found_id hs
-          have free : ∀ y ∈ m.strands, y.id ≠ s → o ∉ y.holding := fun y mem ne held =>
-            free (List.any_eq_true.2 ⟨o, List.mem_cons_self, List.any_eq_true.2 ⟨y, mem, by simp [id, ne, held]⟩⟩)
+          have free : ∀ y ∈ m.strands, y.id ≠ s → ∀ i ∈ header.held o, i ∉ y.holding := fun y mem ne i named held =>
+            free (List.any_eq_true.2 ⟨i, named, List.any_eq_true.2 ⟨y, mem, by simp [id, ne, held]⟩⟩)
           repeat' split at h
           all_goals first
             | (cases h; done)

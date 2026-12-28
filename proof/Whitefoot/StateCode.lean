@@ -335,10 +335,12 @@ def storeRootApart {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (r : R
 abbrev StoreRootApart {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (r : Root) : Prop :=
   storeRootApart st a r = true
 
-/-- The placement premise of an atomic entry, decidable for a given place. -/
+/-- The placement premise of an atomic entry, decidable for a given place. Two
+names of one statement can be handles of the same settled object [SHARE-2]: then
+the first name's root stands there already, and the store holds what it held. -/
 abbrev AtomicPlacement {σ : StateSetting} (st : State σ) (a a' : ArrivalAt σ)
     (root : String) (p : Place) : Prop :=
-  a'.place root = some p ∧ StoreRootApart st a p.root
+  a'.place root = some p ∧ (StoreRootApart st a p.root ∨ a'.store.root? p.root = a.store.root? p.root)
 
 /-- L3 types the contents actually observed in the new store. No
 version equality is assumed. -/
@@ -847,7 +849,8 @@ atomic statement's block places the state's root where the object's state is
 and gives its new version what the store holds there, the store agreeing
 with the arrival before it outside that root, since other strands' statements
 may have written the state since then, no other root of the state reading
-under the object's store root (`StoreRootApart`), and the invariants it adds hold there,
+under the object's store root (`StoreRootApart`) unless the store there stays as it
+was, and the invariants it adds hold there,
 which every edge that leaves a block on that object owes [REL-3], and the
 references valid before it are valid after it (`historyKept`); a root's
 leaving scope ends the references into it (`historyLeft`) and changes nothing
