@@ -195,6 +195,9 @@ structure Returns : Prop where
     (slotNames fn pos ++ takenNames (R.params src) (R.source src) name pi.stmt pos)
   off : ∀ x ∈ slotNames fn pos ++ takenNames (R.params src) (R.source src) name pi.stmt pos, ¬ HasRoot st0 x
   names : ∀ x ∈ returnScope posInfo fn pi.stmt pos phase [], referentBinding x = none
+  before : ∀ x ∈ returnScope posInfo fn pi.stmt pos phase [], x ∈ rootsBefore fn pos
+  paramNames : ∀ start sig, SymCode.into (R.symbolic src) start = .entry sig → start.fn = f.point.fn →
+    sig.params.map (·.1) = fn.params
   inScope : ∀ x ∈ returnScope posInfo fn pi.stmt pos phase [], HasRoot st0 x
   stays : (atomicAround fn.body pos).isSome = false → ∀ done, OnEdge R src f st0 done → DescribeProof.Formed.Rootless done →
     ∀ x ∈ returnScope posInfo fn pi.stmt pos phase [], HasRoot (st0.applyAll done) x → ∀ next,

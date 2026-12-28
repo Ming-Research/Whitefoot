@@ -236,6 +236,10 @@ theorem Here.returns (h : Here R src m prior s f strand fn s0 st0 inputs)
     off := h.return_off premises
     names := fun x mem => (pointScope_own (params_own premises.reads h.mem) pos phase x
       (Scope.return_scope stands after mem).1).1
+    before := fun _ mem => by
+      obtain ⟨pointScope, notOwn⟩ := Scope.return_scope stands after mem
+      exact (Scope.scope_due premises.reads h.mem stands kind lt five six pointScope notOwn).1
+    paramNames := fun _ _ begins same => entry_names h premises begins same
     inScope := Scope.scope_has premises.accepts premises.reads premises.laws h.mem stands kind after lt five six state
     stays := fun outside _ _ _ x mem _ _ found =>
       Scope.scope_stays premises.accepts premises.reads premises.laws h.mem stands outside kind after lt five six found x mem

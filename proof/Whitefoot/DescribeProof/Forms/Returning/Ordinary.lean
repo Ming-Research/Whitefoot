@@ -29,7 +29,9 @@ theorem Here.ordinary_step (h : Here R src m prior s f strand fn s0 st0 inputs)
     {p : Nat} (phase : f.point.phase = p) (low : p = 0 ∨ p = 1 ∨ p = 17)
     (kind : s0.stmt.prod = "return_stmt" ∨ s0.stmt.prod = "let_stmt" ∧ hasNode s0.stmt.kids "propagate_let_rhs" = true)
     (jumps : PlainJump R src m f strand)
-    (takes : Returns R src m prior s f st0 inputs strand fn pi rd fuel fn.name f.point.pos p s0 →
+    (takes : Code.rowAt (R.code src) f.point f.act =
+        sourceRowOf (R.params src) (R.source src) posInfo f.point f.act →
+      Returns R src m prior s f st0 inputs strand fn pi rd fuel fn.name f.point.pos p s0 →
       AtRow R src env start m prior s f st0 strand fn ⟨fn.name, f.point.pos, p, none⟩ pi rd fuel written →
       Begun R src m prior s f st0 inputs strand fn ⟨fn.name, f.point.pos, p, none⟩ pi []
         (R.reading src m prior s f) inputs →
@@ -55,7 +57,7 @@ theorem Here.ordinary_step (h : Here R src m prior s f strand fn s0 st0 inputs)
   have ret := h.returns premises free ex (rd := rd) (fuel := fuel) point low kind statement after
     (read.edges.trans (by rw [point]))
   rw [point] at row begun
-  have ran := takes ret row begun
+  have ran := takes source ret row begun
   rw [source, read.row, read.edges, ← h.own, point]
   exact ⟨fun _ _ _ ok _ => ran.1 _ _ _ ok, ran.2⟩
 
@@ -74,7 +76,7 @@ theorem Here.single_step (h : Here R src m prior s f strand fn s0 st0 inputs)
     (jumps : PlainJump R src m f strand) : ReturningStep R src m prior s f strand fn st0 inputs := by
   have original := read.kind.symm.trans kind
   refine h.ordinary_step premises free ex expressions writes read statement phase (.inl rfl)
-    (.inl original) jumps fun ret row begun => one_takes ret row kind one ?_ call declared ?_ begun
+    (.inl original) jumps fun _ ret row begun => one_takes ret row kind one ?_ call declared ?_ begun
   · obtain ⟨same, eq⟩ := read.whole phase
     rw [eq, id_eq]
     apply h.return_typed premises.accepts premises.reads original

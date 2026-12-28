@@ -62,7 +62,7 @@ theorem Here.outcome_type (h : Here R src m prior s f strand fn s0 st0 inputs)
     (one : f.point.phase = 1) {t e : Tree} (statement : RootTypes.rowStmt fn f.point.pos s0 = t)
     (kind : t.prod = "let_stmt") (plain : valueForm? t = none) (passed : propagated? t = some e) :
     ∃ dc, declaredCall? (R.params src) (R.stateParams src) (R.source src) e = some dc ∧
-      st0.tyOf (st0.canon (takenName f.point.pos)) = some dc.decl.resultTy ∧
+      dc.enters = true ∧ st0.tyOf (st0.canon (takenName f.point.pos)) = some dc.decl.resultTy ∧
       ∀ w, (R.setting src).typed w dc.decl.resultTy = true →
         OutcomeRead (R.setting src) (R.params src) (R.source src) dc.decl.resultTy
           (((R.stateParams src).declared fn.name).map (·.resultTy)) w := by
@@ -70,8 +70,8 @@ theorem Here.outcome_type (h : Here R src m prior s f strand fn s0 st0 inputs)
   have original := (rowStmt_prod fn f.point.pos s0).symm.trans kind
   have dispatch : (testKind? (RootTypes.rowStmt fn f.point.pos s0)).getD (RootTypes.rowStmt fn f.point.pos s0).prod = "let_stmt" := by
     simp [testKind?, plain, kind]
-  obtain ⟨dc, called, value⟩ := (h.returned_at accepts reads laws one).outcome dispatch e passed
-  refine ⟨dc, called, value, ?_⟩
+  obtain ⟨dc, called, enters, value⟩ := (h.returned_at accepts reads laws one).outcome dispatch e passed
+  refine ⟨dc, called, enters, value, ?_⟩
   obtain ⟨pm, back⟩ := propagation_back reads h.mem h.stands original (Option.isSome_iff_exists.2 ⟨e, passed⟩)
   have row : RowReads (R.params src) (R.stateParams src) (R.source src) fn f.point.pos pm False
       (heldReads pm f.point.pos (scopeReads (R.params src) (R.stateParams src) (R.source src) fn f.point.pos)) :=

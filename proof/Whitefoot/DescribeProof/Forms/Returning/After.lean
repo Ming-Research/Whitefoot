@@ -189,7 +189,7 @@ theorem propagates_after (h : Returns R src m prior s f st0 inputs strand fn pi 
       typedHeld (R.setting src) (.owned w) ty = true)
     (read : ∀ w, (R.setting src).typed w ty = true → OutcomeRead (R.setting src) (R.params src) (R.source src) ty
       (((R.stateParams src).declared fn.name).map (·.resultTy)) w)
-    (spares : Spares st0 f.readAct a (outcomeName pos)) (unset : ¬ HasRoot st0 (outcomeName pos))
+    (spares : Spares st0 f.readAct a (outcomeName pos))
     (late : ∀ pos', outcomeName pos ∉ rootsBefore fn pos')
     (fresh : ∀ y ∈ takenNames (R.params src) (R.source src) name pi.stmt pos,
       y ≠ binderName x.text pos ∧ y ≠ outcomeName pos)
@@ -223,7 +223,7 @@ theorem propagates_after (h : Returns R src m prior s f st0 inputs strand fn pi 
     refine settles h row (.inr (.inl rfl)) kind passed edges rootless_nil edge begun.along (aside := [hiddenName "result" pos])
       (fun y mem => by rw [taken]; exact mem) past.path past.aside past.valid typed (slot _ got) (fits w got)
       (read w (Bool.and_eq_true_iff.1 (fits w got)).2)
-      spares unset late (fun y mem h' at_ => ?_) fresh
+      spares late (fun y mem h' at_ => ?_) fresh
     rw [List.mem_singleton.1 mem] at at_
     have root : a.store.root? (.binding f.readAct (hiddenName "result" pos)) = some (.owned w) := got
     rw [root] at at_

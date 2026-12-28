@@ -1588,6 +1588,7 @@ import Whitefoot.DescribeProof.Forms.Returning.LateRows
 import Whitefoot.DescribeProof.Forms.Returning.Ordinary
 import Whitefoot.DescribeProof.Forms.Returning.OutcomeType
 import Whitefoot.DescribeProof.Forms.Returning.OutcomeNames
+import Whitefoot.DescribeProof.Forms.Returning.ResumedOutcome
 import Whitefoot.DescribeProof.Forms.Scopes
 import Whitefoot.DescribeProof.Forms.Coded
 import Whitefoot.DescribeProof.Forms.Evaluating
