@@ -280,6 +280,28 @@ theorem readOnly_attributes {st : State σ} {a : ArrivalAt σ} {root : String} {
     rfl
   · rfl
 
+/-- What `throughPlace` says of the reference it goes through. -/
+theorem through_parts {st : State σ} {v : SValuation} {s : Store} {ref : String} {t : RefTarget} {path : SPath} {p : Place}
+    (h : throughPlace σ st v s ref t path = some p) : ∃ g tr ty, contentIn (evalAll σ v st) (st.canon ref) = some g ∧
+      st.tyOf (st.canon ref) = some tr ∧ σ.referent tr = some ty ∧
+      selectedPlace σ s (contentIndex (evalAll σ v st)) ty g (path.canonical st.canon) = some p := by
+  unfold throughPlace at h
+  dsimp only at h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨g, hg, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨ty, hty, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨p1, sel, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨tr, ht, hr⟩ := Option.bind_eq_some_iff.1 hty
+  have eq : p1 = p := by
+    split at h
+    all_goals
+      obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+      exact Option.some.inj h
+  rw [eq] at sel
+  exact ⟨g, tr, ty, hg, ht, hr, sel⟩
+
 /-- The place a write through a reference is at is one steps of types lead to. -/
 theorem through_led (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = true) {v : SValuation} {a : ArrivalAt σ}
     (cover : CoversUnder σ st a v) {A : Place → σ.Ty → Prop} (al : Alive σ st v a A) {ref : String}
@@ -288,18 +310,7 @@ theorem through_led (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = 
     (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t]) {place : SPath}
     {p : Place} (at_ : throughPlace σ st v a.store ref t place = some p)
     (attributed : attributedWrite st a t.root p true = true) : ∃ tp, Reached σ a.store A p tp := by
-  unfold throughPlace at at_
-  obtain ⟨_, _, at_⟩ := Option.bind_eq_some_iff.1 at_
-  obtain ⟨h, content, at_⟩ := Option.bind_eq_some_iff.1 at_
-  obtain ⟨ty, typed, at_⟩ := Option.bind_eq_some_iff.1 at_
-  obtain ⟨tr, typed, ref'⟩ := Option.bind_eq_some_iff.1 typed
-  obtain ⟨p', sel, at_⟩ := Option.bind_eq_some_iff.1 at_
-  obtain rfl : p' = p := by
-    dsimp only at at_
-    split at at_ <;>
-    · obtain ⟨q, _, at_⟩ := Option.bind_eq_some_iff.1 at_
-      obtain ⟨_, _, at_⟩ := Option.bind_eq_some_iff.1 at_
-      exact Option.some.inj at_
+  obtain ⟨h, tr, ty, content, typed, ref', sel⟩ := through_parts at_
   obtain ⟨y, mem, el, way⟩ := source_led sel
   rcases reference_spots laws wf cover al has valid resolves known one content typed ref' y mem with
     ⟨u, tu, spot, way'⟩ | ⟨_, only⟩
