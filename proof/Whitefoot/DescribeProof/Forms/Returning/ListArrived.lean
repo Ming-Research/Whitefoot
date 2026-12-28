@@ -128,6 +128,11 @@ private theorem header_row {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree
       rw [← stmt]
       exact is
 
+private theorem header_next {p : SourcePt} {ph : Nat} {c : Option SiteCaller} (h : ph ≠ 17) :
+    (⟨p.fn, p.pos, ph, c⟩ : SourcePt).fn = p.fn ∧ (⟨p.fn, p.pos, ph, c⟩ : SourcePt).pos = p.pos ∧
+      (⟨p.fn, p.pos, ph, c⟩ : SourcePt).phase ≠ 17 :=
+  ⟨rfl, rfl, h⟩
+
 /-- An activation that arrives in a returned list left a stage of that list
 last: the row there held the item's operands, or completed the item. -/
 theorem arrival_stage (h : DescribePremises w permits src env start received)
@@ -137,12 +142,15 @@ theorem arrival_stage (h : DescribePremises w permits src env start received)
     (fn_ : (R.source src).fn? f.point.fn = some fn) (at_ : ListPoint fn f.point) :
     ∃ made earlier g strand store events ctl s0 st0 inputs es i second e,
       CallRow R src prior s f.readAct made earlier g strand store events ctl ∧
-      Here R src made earlier s g strand fn s0 st0 inputs ∧ f.point ∈ ctl.continuations ∧
+      Here R src made earlier s g strand fn s0 st0 inputs ∧
       listStage? (R.params src) (R.source src) g.point.fn s0.stmt g.point.phase = some (es, i, second) ∧
       es[i]? = some e ∧
-      (f.point = { g.point with phase := afterListed es.length i } ∨
-        f.point = { g.point with phase := 20 + 2 * i + 1 } ∧ second = false ∧
-          (partMove? (scopeAt fn g.point.pos) (.node "return_stmt" [e])).isSome = true) := by
+      ((f.point = { g.point with phase := 20 + 2 * i + 1 } ∧ ∃ move rest,
+          partMove? (scopeAt fn g.point.pos) (.node "return_stmt" [e]) = some move ∧ second = false ∧
+            ctl = .scopeExit [] rest f.point) ∨
+        f.point = { g.point with phase := afterListed es.length i } ∧ ∃ v,
+          Chosen (partMove? (scopeAt fn g.point.pos) (.node "return_stmt" [e])) second e v ∧
+            Delivers (R.params src) (R.source src) g.point g.act v i f.point ctl) := by
   have caller := Others.ready_plain h free (newest_reached so.execution) ready
   have source : R.InSource src f.point := by
     show ((R.source src).fn? f.point.fn).isSome = true
@@ -166,10 +174,10 @@ theorem arrival_stage (h : DescribePremises w permits src env start received)
       ⟨left.1, left.2.1, left.2.2.1, left.2.2.2, running, row⟩
     have own : Code.rowAt (R.code src) g.point g.act =
         sourceRowOf (R.params src) (R.source src) posInfo g.point g.act →
-        ComesFrom (R.params src) (R.source src) fnG g.point f.point := fun shape => by
+        (Avoids fnG g.point ctl ∨ StageEnds (R.params src) (R.source src) fnG g.point g.act ctl) := fun shape => by
       rw [shape] at row
-      exact own_execRow_finishes strand'.reach (sourceRow_stage here.fn_ here.caller) row _ goes
-    have from_ : ComesFrom (R.params src) (R.source src) fnG g.point f.point := by
+      exact own_execRow_finishes strand'.reach (sourceRow_stage here.fn_ here.caller) row
+    have from_ : Avoids fnG g.point ctl ∨ StageEnds (R.params src) (R.source src) fnG g.point g.act ctl := by
       rcases here.shape h free soMade with shape | ⟨_, prep⟩ | ⟨two, shape⟩
       · exact own shape
       · obtain ⟨refs, rfl⟩ := (prep _ _).1 _ _ _ row
@@ -191,8 +199,9 @@ theorem arrival_stage (h : DescribePremises w permits src env start received)
             · refine .read _ _ fun _ => .read _ _ fun _ => ?_
               split
               · split
-                · exact readRefs_finishes _ (fun _ => .finish _ (one _ ⟨rfl, rfl, (by decide : loopLaunchPhase ≠ 17)⟩)) _ _
-                · exact .finish _ (one _ ⟨rfl, rfl, (by decide : leavePhase 1 ≠ 17)⟩)
+                · refine readRefs_finishes _ (fun _ => ?_) _ _
+                  exact .finish _ (one _ (header_next (by decide)))
+                · exact .finish _ (one _ (header_next (by decide)))
               · exact .outside _
           obtain ⟨name, pos, phase⟩ := onLoop _ goes
           rcases at_ with bad | ⟨_, ret⟩
@@ -206,14 +215,28 @@ theorem arrival_stage (h : DescribePremises w permits src env start received)
             rw [pos, stands, Option.map_some, loop] at ret
             exact absurd ret (by decide)
         · exact own shape'
-    have eq : fnG = fn := by
+    have at' : f.point.fn = g.point.fn → fnG = fn := fun same => by
       have found := fn_
-      rw [from_.1, here.fn_] at found
+      rw [same, here.fn_] at found
       exact Option.some.inj found
-    subst eq
-    obtain ⟨t, es, i, second, e, stands, stage, item, next⟩ := from_.2 at_
-    obtain rfl := Option.some.inj (here.stands.symm.trans stands)
-    exact ⟨made, earlier, g, strand', store, events, ctl, _, st0, inputs, es, i, second, e, called, here, goes,
-      stage, item, next⟩
+    rcases from_ with away | ⟨t, es, i, second, e, stands, stage, item, next⟩
+    · obtain ⟨same, not⟩ := away _ goes
+      rw [at' same] at not
+      exact absurd at_ not
+    · have point : f.point = { g.point with phase := 20 + 2 * i + 1 } ∨
+          f.point = { g.point with phase := afterListed es.length i } := by
+        rcases next with ⟨_, _, _, _, rfl⟩ | ⟨_, _, delivers⟩
+        · exact .inl (List.mem_singleton.1 goes)
+        · exact .inr (delivers.next goes)
+      have eq : fnG = fn := at' (by rcases point with eq | eq <;> exact congrArg SourcePt.fn eq)
+      subst eq
+      obtain rfl := Option.some.inj (here.stands.symm.trans stands)
+      refine ⟨made, earlier, g, strand', store, events, ctl, _, st0, inputs, es, i, second, e, called, here,
+        stage, item, ?_⟩
+      rcases next with ⟨move, rest, moves, first, rfl⟩ | ⟨v, chosen, delivers⟩
+      · have is := List.mem_singleton.1 goes
+        exact .inl ⟨is, move, rest, moves, first, by rw [is]⟩
+      · have is := delivers.next goes
+        exact .inr ⟨is, v, chosen, by rw [is]; exact delivers⟩
 
 end Kernel.FormsProof.ListStage

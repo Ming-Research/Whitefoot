@@ -91,8 +91,8 @@ theorem of_updateRow {u : UpdateCall} {resume : Option SourcePt}
 supplied definition, calls the host or ends the execution. -/
 theorem of_enterTarget {t : CallTarget} {hs : List Held} {dest : Place} {resume : Option SourcePt}
     (h : ∀ r, resume = some r → ∀ ctl : Control SourcePt, (∀ n ∈ ctl.continuations, n = r) →
-      ((∃ e args, t.kind = .supplied e ∧ ctl = .call e args [dest] r) ∨
-        ∃ hf ws ends, t.kind = .host hf ws ends) → Q ctl) :
+      ((∃ e args, ctl = .call e args [dest] r) ∨ (∃ hf vs waits ws, ctl = .host hf vs waits dest ws r) ∨
+        ctl.continuations = []) → Q ctl) :
     RowFinishes Q (enterTarget (fun q _ => q) t hs dest resume) := by
   unfold enterTarget
   refine RowFinishes.of_withPassed fun args => ?_
@@ -101,21 +101,21 @@ theorem of_enterTarget {t : CallTarget} {hs : List Held} {dest : Place} {resume 
   | some r =>
     cases kind : t.kind with
     | supplied entry =>
-      exact .finish _ (h r rfl _ (fun _ mem => List.mem_singleton.1 mem) (.inl ⟨_, _, kind, rfl⟩))
+      exact .finish _ (h r rfl _ (fun _ mem => List.mem_singleton.1 mem) (.inl ⟨_, _, rfl⟩))
     | host fn writes ends =>
       dsimp only
       repeat' first
         | exact .outside _
-        | exact .finish _ (h r rfl _ (fun _ mem => List.mem_singleton.1 mem) (.inr ⟨_, _, _, kind⟩))
-        | exact .finish _ (h r rfl _ (fun _ mem => absurd mem List.not_mem_nil) (.inr ⟨_, _, _, kind⟩))
+        | exact .finish _ (h r rfl _ (fun _ mem => List.mem_singleton.1 mem) (.inr (.inl ⟨_, _, _, _, rfl⟩)))
+        | exact .finish _ (h r rfl _ (fun _ mem => absurd mem List.not_mem_nil) (.inr (.inr rfl)))
         | split
 
 theorem of_apply {op : ObjectOp} {h : Held} {dest : Place}
-    (hn : ∀ ctl : Control SourcePt, ctl.continuations = [n] → Q ctl) : RowFinishes Q (op.apply h dest n) := by
+    (hn : ∀ ctl : Control SourcePt, ctl.continuations = [n] → Arrivals.GoesAtOnce ctl → Q ctl) : RowFinishes Q (op.apply h dest n) := by
   unfold ObjectOp.apply
   repeat' first
     | exact .outside _
-    | exact .finish _ (hn _ rfl)
+    | exact .finish _ (hn _ rfl True.intro)
     | (apply RowFinishes.read; intro)
     | split
 
@@ -296,7 +296,7 @@ theorem stmtRow_avoids (fn : src.fn? p.fn = some f) (at' : stmtAt f.body p.pos =
     | (with_reducible show RowFinishes _ (updateRow _ _ _ _ _ _ _ _)
        exact of_updateRow fun _ _ _ _ eq => avoids_one rfl (map_fine eq resumed))
     | (with_reducible show RowFinishes _ (ObjectOp.apply _ _ _ _)
-       refine of_apply fun _ on => avoids_one on ?_
+       refine of_apply fun _ on _ => avoids_one on ?_
        first
          | exact fine_small (by decide)
          | exact some_fine (by assumption) (fine_small (by decide))
@@ -316,67 +316,125 @@ theorem stmtRow_avoids (fn : src.fn? p.fn = some f) (at' : stmtAt f.body p.pos =
 
 /-! ### The row at a point of the source -/
 
-/-- A row that goes on at a point of a returned list is a stage of it, and
-that point is the one the stage goes on at. -/
-def ComesFrom (prm : RowParams) (src : Source) (f : SourceFn) (p : SourcePt) (n : SourcePt) : Prop :=
-  n.fn = p.fn ∧ (ListPoint f n → ∃ t es i second e, stmtAt f.body p.pos = some t ∧
-    listStage? prm src p.fn t.stmt p.phase = some (es, i, second) ∧ es[i]? = some e ∧
-    (n = { p with phase := afterListed es.length i } ∨
-      n = { p with phase := 20 + 2 * i + 1 } ∧ second = false ∧
-        (partMove? (scopeAt f p.pos) (.node "return_stmt" [e])).isSome = true))
+/-- The expression a completing row evaluates: the item as written, or over
+the operands the row before held. -/
+def Chosen (moves : Option PartMove) (second : Bool) (e v : Tree) : Prop :=
+  moves = none ∧ v = e ∨ ∃ move, moves = some move ∧ second = true ∧ v = (rowExprs move.stmt).headD e
 
-private theorem listRow_comes {es : List Tree} {i : Nat} {second : Bool} (stands : stmtAt f.body p.pos = some t)
+/-- The control of the row that completes the item `v` at index `i`. A body
+or the host gives the value to the item's slot later; any other row wrote it. -/
+inductive Delivers (prm : RowParams) (src : Source) (p : SourcePt) (act : ActId) (v : Tree) (i : Nat)
+    (next : SourcePt) : Control SourcePt → Prop
+  | body {entry : SourcePt} {given : List (String × Held)}
+      (calls : (callOf prm src v).isSome = true ∨ (instanceOf? prm src p.fn none v).isSome = true) :
+      Delivers prm src p act v i next (.call entry given [listSlot act i] next)
+  | host {fn : HostFn} {vs : List Owned} {waits : Bool} {ws : List Place}
+      (calls : (instanceOf? prm src p.fn none v).isSome = true) :
+      Delivers prm src p act v i next (.host fn vs waits (listSlot act i) ws next)
+  | ends {ctl : Control SourcePt} (calls : (instanceOf? prm src p.fn none v).isSome = true)
+      (stops : ctl.continuations = []) : Delivers prm src p act v i next ctl
+  | once {ctl : Control SourcePt} (call : callOf prm src v = none) (instance_ : instanceOf? prm src p.fn none v = none)
+      (on : ctl.continuations = [next]) (once : Arrivals.GoesAtOnce ctl) : Delivers prm src p act v i next ctl
+
+theorem Delivers.next {v : Tree} {i : Nat} {next : SourcePt} {ctl : Control SourcePt}
+    (h : Delivers prm src p act v i next ctl) (mem : n ∈ ctl.continuations) : n = next := by
+  cases h with
+  | body _ => exact List.mem_singleton.1 mem
+  | host _ => exact List.mem_singleton.1 mem
+  | ends _ stops => exact absurd (stops ▸ mem) List.not_mem_nil
+  | once _ _ on _ => exact List.mem_singleton.1 (on ▸ mem)
+
+/-- The control of a stage of a returned list: the row held the item's
+operands, or it completed the item. -/
+def StageEnds (prm : RowParams) (src : Source) (f : SourceFn) (p : SourcePt) (act : ActId)
+    (ctl : Control SourcePt) : Prop :=
+  ∃ t es i second e, stmtAt f.body p.pos = some t ∧ listStage? prm src p.fn t.stmt p.phase = some (es, i, second) ∧
+    es[i]? = some e ∧
+    ((∃ move rest, partMove? (scopeAt f p.pos) (.node "return_stmt" [e]) = some move ∧ second = false ∧
+        ctl = .scopeExit [] rest { p with phase := 20 + 2 * i + 1 }) ∨
+      ∃ v, Chosen (partMove? (scopeAt f p.pos) (.node "return_stmt" [e])) second e v ∧
+        Delivers prm src p act v i { p with phase := afterListed es.length i } ctl)
+
+/-- A row that evaluates an expression of the list delivers its value. -/
+private theorem value_delivers {v : Tree} {i : Nat} :
+    RowFinishes (Delivers prm src p act v i n)
+      (match callOf prm src v with
+      | some (g, as) => callRow (fun q _ => q) prm src act scope fuel g as [listSlot act i] (some n)
+      | none =>
+        match instanceOf? prm src p.fn none v with
+        | some (t, as) => targetRow (fun q _ => q) prm src act scope fuel t as (listSlot act i) (some n)
+        | none =>
+          match objectOf prm src v with
+          | some (op, [a]) => withAtom prm src act scope fuel a fun h => op.apply h (listSlot act i) n
+          | some _ => .outside "an object's creation or share with other than one argument"
+          | none => withExpr prm src act scope fuel v fun h => .write (listSlot act i) h (.finish (.goto n))) := by
+  cases called : callOf prm src v with
+  | some x =>
+    obtain ⟨g, as⟩ := x
+    dsimp only
+    refine of_callRow fun _ _ r eq => ?_
+    cases eq
+    exact .body (.inl (by rw [called]; rfl))
+  | none =>
+    cases inst : instanceOf? prm src p.fn none v with
+    | some x =>
+      obtain ⟨t, as⟩ := x
+      dsimp only
+      refine RowFinishes.of_withAtoms fun _ => of_enterTarget fun r eq ctl _ shape => ?_
+      cases eq
+      have calls : (instanceOf? prm src p.fn none v).isSome = true := by rw [inst]; rfl
+      rcases shape with ⟨_, _, rfl⟩ | ⟨_, _, _, _, rfl⟩ | stops
+      · exact .body (.inr calls)
+      · exact .host calls
+      · exact .ends calls stops
+    | none =>
+      cases object : objectOf prm src v with
+      | none =>
+        dsimp only
+        exact RowFinishes.of_withExpr fun _ => .write _ _ _ (.finish _ (.once called inst rfl True.intro))
+      | some x =>
+        obtain ⟨op, as⟩ := x
+        rcases as with _ | ⟨a, _ | ⟨b, rest⟩⟩
+        · exact .outside _
+        · dsimp only
+          exact RowFinishes.of_withAtom fun _ => of_apply fun _ on once => .once called inst on once
+        · exact .outside _
+
+private theorem listRow_ends {es : List Tree} {i : Nat} {second : Bool} (stands : stmtAt f.body p.pos = some t)
     (scope_ : pi.scope = scopeAt f p.pos)
     (stage : listStage? prm src p.fn t.stmt p.phase = some (es, i, second)) :
-    RowFinishes (fun ctl => ∀ n ∈ ctl.continuations, ComesFrom prm src f p n)
-      (listRow (fun q _ => q) prm src p act pi es i second) := by
+    RowFinishes (StageEnds prm src f p act) (listRow (fun q _ => q) prm src p act pi es i second) := by
   cases item : es[i]? with
   | none =>
     unfold listRow
     simp only [item]
     exact .outside _
   | some e =>
-    have done : ComesFrom prm src f p { p with phase := afterListed es.length i } :=
-      ⟨rfl, fun _ => ⟨t, es, i, second, e, stands, stage, item, .inl rfl⟩⟩
-    have one : ∀ {ctl : Control SourcePt}, ctl.continuations = [{ p with phase := afterListed es.length i }] →
-        ∀ n ∈ ctl.continuations, ComesFrom prm src f p n := by
-      intro ctl on n mem
-      rw [on, List.mem_singleton] at mem
-      exact mem ▸ done
-    have held : ∀ {move}, partMove? pi.scope (.node "return_stmt" [e]) = some move → ¬ second = true →
-        ComesFrom prm src f p { p with phase := 20 + 2 * i + 1 } := by
-      intro move moves first
-      rw [scope_] at moves
-      exact ⟨rfl, fun _ => ⟨t, es, i, second, e, stands, stage, item,
-        .inr ⟨rfl, Bool.eq_false_iff.2 first, by rw [moves]; rfl⟩⟩⟩
+    have done : ∀ {v}, Chosen (partMove? pi.scope (.node "return_stmt" [e])) second e v → ∀ ctl,
+        Delivers prm src p act v i { p with phase := afterListed es.length i } ctl →
+        StageEnds prm src f p act ctl := by
+      intro v chosen ctl delivers
+      rw [scope_] at chosen
+      exact ⟨t, es, i, second, e, stands, stage, item, .inr ⟨v, chosen, delivers⟩⟩
     unfold listRow
     simp only [item]
-    repeat' first
-      | exact .outside _
-      | (with_reducible show RowFinishes _ (callRow _ _ _ _ _ _ _ _ _ _)
-         refine of_callRow fun _ _ _ eq => ?_
-         cases eq
-         exact one rfl)
-      | (with_reducible show RowFinishes _ (targetRow _ _ _ _ _ _ _ _ _ _)
-         refine RowFinishes.of_withAtoms fun _ => of_enterTarget fun r eq ctl on _ n mem => ?_
-         cases eq
-         exact on n mem ▸ done)
-      | (with_reducible show RowFinishes _ (holdRow _ _ _ _ _ _ _ _)
-         refine of_holdRow fun _ n mem => ?_
-         obtain rfl := List.mem_singleton.1 mem
-         exact held (by assumption) (by assumption))
-      | exact of_apply fun _ on => one on
-      | exact .write _ _ _ (.finish _ (one rfl))
-      | (apply RowFinishes.of_withAtom; intro)
-      | (apply RowFinishes.of_withExpr; intro)
-      | dsimp only
-      | split
+    cases moves : partMove? pi.scope (.node "return_stmt" [e]) with
+    | none =>
+      rw [moves] at done
+      exact value_delivers.mono (done (.inl ⟨rfl, rfl⟩))
+    | some move =>
+      cases second with
+      | true =>
+        rw [moves] at done
+        exact value_delivers.mono (done (.inr ⟨move, rfl, rfl, rfl⟩))
+      | false =>
+        refine of_holdRow fun rest => ?_
+        rw [scope_] at moves
+        exact ⟨t, es, i, false, e, stands, stage, item, .inl ⟨move, rest, moves, rfl, rfl⟩⟩
 
 theorem sourceRow_stage (fn : src.fn? p.fn = some f) (plain : p.caller = none) :
-    RowFinishes (fun ctl => ∀ n ∈ ctl.continuations, ComesFrom prm src f p n)
+    RowFinishes (fun ctl => Avoids f p ctl ∨ StageEnds prm src f p act ctl)
       (sourceRowWith (fun q _ => q) prm src posInfo p act) := by
-  have away : ∀ {ctl}, Avoids f p ctl → ∀ n ∈ ctl.continuations, ComesFrom prm src f p n :=
-    fun h n mem => ⟨(h n mem).1, fun bad => absurd bad (h n mem).2⟩
   cases at' : stmtAt f.body p.pos with
   | none =>
     have hi : posInfo f p.pos = none := by simp [posInfo, at']
@@ -388,16 +446,16 @@ theorem sourceRow_stage (fn : src.fn? p.fn = some f) (plain : p.caller = none) :
     | some found =>
       obtain ⟨es, i, second⟩ := found
       simp only [sourceRowWith, plain, fn, hi, stage]
-      exact listRow_comes at' scope (by rw [← stmt]; exact stage)
+      exact (listRow_ends at' scope (by rw [← stmt]; exact stage)).mono fun _ => .inr
     | none =>
       cases moves : partMove? pi.scope pi.stmt with
       | none =>
         simp only [sourceRowWith, plain, fn, hi, stage, moves]
-        exact (stmtRow_avoids fn at' (by rw [stmt]) next_).mono fun _ => away
+        exact (stmtRow_avoids fn at' (by rw [stmt]) next_).mono fun _ => .inl
       | some m =>
         by_cases zero : p.phase = 0
         · simp only [sourceRowWith, plain, fn, hi, stage, moves, ite_eq_left zero]
-          exact of_holdRow fun _ => away (avoids_one rfl (fine_small (by decide)))
+          exact of_holdRow fun _ => .inl (avoids_one rfl (fine_small (by decide)))
         · have row := stmtRow_avoids (prm := prm) (info := posInfo) (act := act)
             (p := { p with phase := if p.phase = afterPartMove then 0 else p.phase })
             (pi := { pi with stmt := m.stmt, scope := m.names p.pos ++ pi.scope }) fn at'
@@ -406,7 +464,7 @@ theorem sourceRow_stage (fn : src.fn? p.fn = some f) (plain : p.caller = none) :
               rw [← stmt]
               exact carried.prod.symm) next_
           simp only [sourceRowWith, plain, fn, hi, stage, moves, ite_eq_right zero]
-          simpa only [plain] using row.mono fun _ => away
+          simpa only [plain] using row.mono fun _ => .inl
 
 end Rows
 

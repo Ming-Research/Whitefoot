@@ -160,7 +160,8 @@ theorem callee_ended {w : Witness R} {permits : HostPermits} (h : DescribePremis
         omega
     · have size : earlier.length < before.length := by
         have := inside.length_le
-        simpa using this
+        simp only [List.length_cons] at this
+        omega
       have waits : ∀ x rest, (x :: rest) <:+ (m0 :: before) → (made :: earlier).length ≤ rest.length →
           ¬ Ready x s ({ g with point := resume } : Frame SourcePt) := by
         intro x rest sub long there
