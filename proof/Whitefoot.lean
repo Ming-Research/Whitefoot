@@ -1054,6 +1054,7 @@ import Whitefoot.CallProof.MemberLengths
 import Whitefoot.CallProof.MemberReleases
 import Whitefoot.CallProof.MemberOrigins
 import Whitefoot.CallProof.MemberClimb
+import Whitefoot.CallProof.MemberInitial
 import Whitefoot.CallProof.MemberBases
 import Whitefoot.CallProof.OtherAccesses
 import Whitefoot.CallProof.RowOutside
