@@ -542,8 +542,8 @@ theorem call_targets {C P Ty : Type} [Code C P] [DecidableEq Ty] {A : Realized C
   obtain ⟨callee, cb, body, at_, _⟩ := call_entries reach.1 run res
   have same : callee = fa := (Prod.mk.inj (Option.some.inj (at_.symm.trans enter))).1
   rw [same] at body
-  obtain ⟨⟨_, bind⟩, _⟩ := d.checkedCall (entry := entry) (resume := resume) (args := args) (dests := dests)
-    rfl last calls body
+  obtain ⟨⟨_, bind⟩, _⟩ := d.checkedCall (entry := entry) (resume := resume) (bindings := args)
+    (dests := dests) rfl last calls body
   have values := d.callValues rowEventsAgreeShared rowBoundarySelected history.agree (entry := entry)
     (resume := resume) (args := args) (dests := dests) rfl enter body
   intro x p keys mem
