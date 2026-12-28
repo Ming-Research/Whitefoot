@@ -1,5 +1,6 @@
 import Fixtures.ReaderConditions
 import Whitefoot.SourceSitesFormed
+import Whitefoot.DescribeProof.PassedRows
 import Whitefoot.DescribeProof.Prefix
 import Whitefoot.SafetyProof.PrefixInduction
 
@@ -150,6 +151,12 @@ example {w : Witness R} {permits : HostPermits} {m0 : Machine SourcePt} {before 
     (so : DescribedSoFar (R := R) src env start received m (m0 :: before)) :
     ObjectPrefix.ObjectStep R src env m m0 before ∧ EdgeLeaves m0 m :=
   ⟨ObjectStates.objectStep h covered expressions so, edge_leaves h so.execution⟩
+
+/-- What a row passes the function it enters, from the steps that led to its machine
+and its own row's execution. -/
+example {w : Witness R} {permits : HostPermits} (h : RunsAt w permits src env start received m) :
+    RowPassesArguments R src env start m prior :=
+  passes_at h prior
 
 /-- One step more: the source's row, the whole edge with the bodies it enters and
 the other sources of a step there give the evidence at the next machine. -/

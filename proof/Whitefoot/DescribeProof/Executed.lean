@@ -52,8 +52,12 @@ structure StaticContexts (R : Reader) (src : SourceProgram) : Prop where
   sites : SitesFormed (R.code src)
   names : ReaderNames (R.code src).base.params (R.code src).base.source
 
-/-- What `RowPremises` says of the reasons and answers the reader supplies. -/
-structure StaticRows (R : Reader) (src : SourceProgram) : Prop where
+/-- What `RowPremises` says of the typing's table of references and of the reasons and
+answers the reader supplies. -/
+structure StaticRows (w : Witness R) (src : SourceProgram) (start : EntryStart) (received : start.Formed) : Prop where
+  references : referencesFormed (R.bodies src) w.types.runs
+    (Code.entryStart (P := SourcePt) (R.started src start received)).args = true
+  parameterRuns : ParameterRunsRead w src
   texts : ReaderTexts (R.code src).base.params (R.code src).base.source
   once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source
 
@@ -82,7 +86,7 @@ structure StaticPremises (w : Witness R) (permits : HostPermits) (src : SourcePr
   validity : ReadsTrace (R.setting src) (R.history src)
   ownership : StaticOwnership w src start received
   contexts : StaticContexts R src
-  rows : StaticRows R src
+  rows : StaticRows w src start received
   callsRead : letI := R.bodyTypes src; ∃ tyOf : R.BodyTy → (R.setting src).Ty,
     CallReading (R.source src) (R.stateParams src) tyOf (R.functions src)
   paths : letI := R.bodyTypes src; PathsResolveByStep (R.functions src) (w.realization src)
@@ -128,7 +132,7 @@ theorem DescribePremises.static (h : DescribePremises w permits src env start re
   ownership := ⟨h.ownership.views, h.ownership.constants, h.ownership.named, h.ownership.invariantReads,
     h.ownership.states, h.ownership.waits⟩
   contexts := ⟨h.contexts.sites, h.contexts.names⟩
-  rows := ⟨h.rows.texts, h.rows.once⟩
+  rows := ⟨h.rows.references, h.rows.parameterRuns, h.rows.texts, h.rows.once⟩
   callsRead := h.callsRead
   paths := h.paths
   summaries := h.summaries
