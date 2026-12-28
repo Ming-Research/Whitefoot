@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.MeasureCuts
+import Whitefoot.DescribeProof.MeasurePrefixes
 
 /-! # Using the completed versions at a measure read -/
 
