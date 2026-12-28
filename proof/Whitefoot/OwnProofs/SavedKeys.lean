@@ -135,25 +135,20 @@ theorem dest_quiet (reach : R.Reached m) (run : R.AgreedRun m) (running : Runnin
     (hd : dest ∈ ctl.pendingDest) :
     (∃ y, dest = Place.binding f.act y) ∨ ∀ q, EntryKeys.Backed u q → dest.covers q = false := by
   obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
-  cases kind : node.transfers with
-  | true =>
-    obtain ⟨_, ⟨n, rfl⟩, _⟩ := Suspended.transfer_row reach running res rf.point rf.body rf.hn kind
-    simp [Control.pendingDest] at hd
-  | false =>
-    obtain ⟨⟨fn', j', b', a, point, body, state, agree⟩, _⟩ := running_agrees run running stack
-    rw [rf.point] at point
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
-    rw [rf.body] at body
-    obtain rfl := Option.some.inj body
-    have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
-    let d : RowDone C P Ty := StepRowContext.done
-      { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
-        store := u, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
-        atNode := rf.hn, ordinary := kind, state
-        out := Realized.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
-        agrees := agree, shared := Realized.shares_of_running run.share running rf.point rf.body state
-        history := run }
-    exact EntryKeys.dest_quiet d hd
+  obtain ⟨⟨fn', j', b', a, point, body, state, agree⟩, _⟩ := running_agrees run running stack
+  rw [rf.point] at point
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
+  rw [rf.body] at body
+  obtain rfl := Option.some.inj body
+  have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
+  let d : RowDone C P Ty := StepRowContext.done
+    { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
+      store := u, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
+      atNode := rf.hn, state
+      out := Realized.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
+      agrees := agree, shared := Realized.shares_of_running run.share running rf.point rf.body state
+      history := run }
+  exact EntryKeys.dest_quiet d hd
 
 /-- No control installs a reference in a binding of a frame there was. -/
 theorem control_refs (reach : R.Reached m) (S : Hold.RowStep R m st f callers u ctl M1 fn j b node)
@@ -178,6 +173,9 @@ theorem control_refs (reach : R.Reached m) (S : Hold.RowStep R m st f callers u 
   | atomicEnd n => exact equal (atomicEnd_store hss)
   | call entry args dests resume =>
     rw [call_store hss, S.hM1]
+    exact RefsFrom.bind (by rw [S.hM1c]; exact act_ne_called reach hy hg _) args
+  | tail entry args rel =>
+    rw [tail_store hss, S.hM1]
     exact RefsFrom.bind (by rw [S.hM1c]; exact act_ne_called reach hy hg _) args
   | start entry args dest n walk =>
     rw [start_store hss, S.hM1]
@@ -352,6 +350,11 @@ theorem control_clear (reach : R.Reached m) (run : R.AgreedRun m) (reach' : R.Re
       rw [stack]
       exact low
     · exact others y hy same
+  | tail entry args rel =>
+    have h2 := tail_strands hss
+    rw [S.hM1s] at h2
+    exact set_clear_one (st := st) h2 rfl others (low.head (f' :=
+      { point := entry, act := (f.origin, (M1.counts f.origin).acts), dests := f.dests, origin := f.origin }) rfl)
   | _ => exact False.elim S.rf.edge
 
 end Controls
