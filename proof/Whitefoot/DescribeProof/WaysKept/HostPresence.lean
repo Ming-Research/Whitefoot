@@ -36,9 +36,9 @@ private theorem puts_present {pairs : List (Place × Held)} {a b : Store} {z : P
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
   {w : Witness R} {permits : HostPermits}
 
-/-- Separate the wait from production. For a delayed answer the
-occupancy hypothesis concerns the machine just before production. -/
-theorem host_production_present (h : DescribePremises w permits src env start received)
+/-- Compare the store at production with the one at the call on all
+declared targets. Only the actual writes appear in the trace. -/
+theorem host_production (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     {ms prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
     {now : Machine SourcePt} (within : (now :: prior) <:+ ms)
@@ -52,16 +52,16 @@ theorem host_production_present (h : DescribePremises w permits src env start re
     (ok : HostWrote (now :: prior) s made earlier g strand store events fn args waits dest writes next v values last)
     {x : String} {held : Held} (root : made.store.root? (.binding act x) = some held)
     (valid : refValid last.trace (.binding act x) = true)
-    {z : Place} (mem : z ∈ heldPlaces held) (present : (ownedAt store z).isSome = true)
-    (waiting : ∀ before later st, (last :: before :: later) <:+ prior → earlier.length < later.length →
-      waits = true → before.strand? s = some st →
-      st.mode = .host (made.counts g.origin).hostCalls dest writes next none → st.origin = g.origin →
-      (ownedAt before.store z).isSome = true) : (ownedAt last.store z).isSome = true := by
+    (targets : held.targets = some (heldPlaces held)) :
+    ∃ before : Machine SourcePt,
+      (∀ p ∈ writes, before.store.get? p = store.get? p) ∧
+      SerialRowStore.Wrote before last ((writes.map strand.reached).zip values) ∧
+      ∀ z d : Place, d.covers z = true → (z ∈ heldPlaces held ∧ d ≠ z) ∨ z ∈ held.support.places →
+        ∀ pair ∈ (writes.map strand.reached).zip values, pair.1.covers d ≠ true := by
   have sub := (List.suffix_cons now prior).trans within
   have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
   have reached := (owned_reached h free reach).1
-  obtain ⟨i, _, bound, _⟩ := ExitHistory.recordedAt reached _ _ _ root
-    (held_targets (h := held) (z := z) (List.mem_append_left _ mem))
+  obtain ⟨i, _, bound, _⟩ := ExitHistory.recordedAt reached _ _ _ root targets
   have quiet := host_quiet h free ex sub row given ok
   have inv := FrameStep.inv_start (P := SourcePt) (R.started src start received)
   obtain ⟨before, timing, wrote⟩ := host_writes (ms := now :: prior)
@@ -75,20 +75,15 @@ theorem host_production_present (h : DescribePremises w permits src env start re
         (calls_bind_none calls row.row) act x).trans bound
     · exact ((called_quiet h free ex sub calls row
         ((List.suffix_cons last (before :: later)).trans suffix) lt).1 x).trans bound
-  refine puts_present wrote.puts ?_ ?_ ?_
-  · obtain ⟨_, _, _, _, _, passed, fit, _⟩ := given
-    rw [← passed.2.2.2.2]
-    intro pair hx
-    obtain ⟨_, _, b, _, rfl, _⟩ := host_pair_typed fit hx
-    exact ⟨b, rfl⟩
-  · intro pair hx over
-    refine Classical.byContradiction fun ne => ?_
-    exact host_spares (h := held) wrote valid ((quiet x).trans bound) (OtherSteps.last_below priorBound)
-      over (.inl ⟨mem, ne⟩) pair hx (ov_covers_refl _)
-  · rcases timing with rfl | ⟨later, st, suffix, lt, delayed, running, mode, origin⟩
-    · rw [Machine.afterRow_store]
-      exact present
-    · exact waiting before later st suffix lt delayed running mode origin
+  refine ⟨before, ?_, wrote, fun _ _ above hz =>
+    host_spares (h := held) wrote valid ((quiet x).trans bound) (OtherSteps.last_below priorBound) above hz⟩
+  rcases timing with rfl | ⟨later, st, suffix, lt, delayed, running, mode, _⟩
+  · rw [Machine.afterRow_store]
+    exact fun _ _ => rfl
+  subst waits
+  obtain ⟨⟨_, step⟩, _⟩ := execution_tail (execution_suffix ms last (before :: later) ex (suffix.trans sub))
+  exact host_wait_store h free ex sub row ((List.suffix_cons last (before :: later)).trans suffix)
+    lt (running_of_stepAt step) running mode
 
 /-- A target below a declared host write stays occupied through both
 the wait and production, even if the answer omits that write. -/
@@ -109,15 +104,19 @@ theorem host_write_present (h : DescribePremises w permits src env start receive
     {z : Place} (mem : z ∈ heldPlaces held) (present : (ownedAt store z).isSome = true)
     {p : Place} (listed : p ∈ writes) (over : p.covers z = true) :
     (ownedAt last.store z).isSome = true := by
-  refine host_production_present h free ex within row given ok root valid mem present ?_
-  intro before later st suffix lt delayed running mode _
-  subst waits
-  have sub := (List.suffix_cons now prior).trans within
-  obtain ⟨⟨_, step⟩, _⟩ := execution_tail (execution_suffix ms last (before :: later) ex (suffix.trans sub))
-  have same := host_wait_store h free ex sub row ((List.suffix_cons last (before :: later)).trans suffix)
-    lt (running_of_stepAt step) running mode p listed
-  unfold ownedAt
-  rw [get_below same over]
-  exact present
+  obtain ⟨before, same, wrote, spares⟩ := host_production h free ex within row given ok root valid
+    (held_targets (h := held) (z := z) (List.mem_append_left _ mem))
+  refine puts_present wrote.puts ?_ ?_ ?_
+  · obtain ⟨_, _, _, _, _, passed, fit, _⟩ := given
+    rw [← passed.2.2.2.2]
+    intro pair hx
+    obtain ⟨_, _, b, _, rfl, _⟩ := host_pair_typed fit hx
+    exact ⟨b, rfl⟩
+  · intro pair hx over
+    refine Classical.byContradiction fun ne => ?_
+    exact spares z pair.1 over (.inl ⟨mem, ne⟩) pair hx (ov_covers_refl _)
+  · unfold ownedAt
+    rw [get_below (same p listed) over]
+    exact present
 
 end Kernel.WaysKept
