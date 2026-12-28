@@ -35,7 +35,7 @@ def expected (i j : Nat) : List Access :=
 /-- Compare the machine's result to the symbolic exchange and the hand-written
 window. A read or write of the same place twice still records two accesses. -/
 def agrees (i j : Nat) (events : List Access) (values : List Int) : Bool :=
-  let initial := (exchanging i j).2.1.store
+  let initial := (exchanging i j).2.1.store.beginActivation act0
   match execRow {} row initial [] with
   | .ok final records (.ret [.unit]) =>
     let result := final.get? (pl "xs")
@@ -51,7 +51,7 @@ def agrees (i j : Nat) (events : List Access) (values : List Int) : Bool :=
   ⟨.read, slot 2, false, false⟩, ⟨.write, slot 2, false, false⟩]) [9, 8, 7]
 
 def stopped (i j : Int) : Bool :=
-  match execRow {} row (exchanging i j).2.1.store [] with
+  match execRow {} row ((exchanging i j).2.1.store.beginActivation act0) [] with
   | .stuck why => why == "a read of a place that does not exist, holds no value or does not admit it" &&
       (exchanged i j).isNone
   | _ => false
