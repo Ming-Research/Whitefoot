@@ -259,7 +259,7 @@ theorem walked_steps (given : OperandPremises env start received m prior s f K f
     · refine ⟨fun k' mem a ha atom => ?_, fun above k' rest split _ range => ?_⟩
       · rw [List.mem_singleton.1 mem, one] at ha
         rw [List.mem_singleton.1 ha] at atom
-        exact absurd atom (by decide)
+        exact absurd atom (by simp [Tree.prod])
       · cases above with
         | nil =>
           cases split
@@ -402,9 +402,10 @@ theorem base_taken (given : OperandPremises env start received m prior s f K fn 
       rw [walk] at stands ⊢
       refine (steps_taken given atoms (fuel + 1) le (k :: mid) typed _ name 0 fuel' acts at_.path gives later st b held acc
         (fun q => J (q.borrowed, fuel - mid.length - 1)) target edge placed stands).map
-        (g := fun q => (q.borrowed, fuel - mid.length - 1)) (g' := fun q => (q.borrowed, fuel - mid.length - 1))
-        (fun st b v kp says => .inr ⟨kp, rfl, .inl ⟨r, direct, root, ?_⟩⟩) fun x y same => ?_
-      · rw [below]
+        (g := fun q : KeyedPlace => (q.borrowed, fuel - mid.length - 1)) (g' := fun q : KeyedPlace => (q.borrowed, fuel - mid.length - 1))
+        (fun st b v kp says => ?_) fun x y same => ?_
+      · refine .inr ⟨kp, rfl, .inl ⟨r, direct, root, ?_⟩⟩
+        rw [below]
         exact says
       · subst same
         exact ⟨.refl _, rfl⟩
@@ -468,7 +469,7 @@ theorem base_taken (given : OperandPremises env start received m prior s f K fn 
           (fun q => J (q.borrowed, fuel - ts.length - 1 - 1)) target edge1 placed1 stands1).says_of
           (says' := fun st b v kp => BaseSays (R.params src) (R.source src) f.readAct at_ (k :: t1 :: ts) st b v kp.borrowed)
           fun e last taken1 v kp holds covers says => ?_).map
-          (g := fun q => (q.borrowed, fuel - ts.length - 1 - 1)) (g' := fun q => (q.borrowed, fuel - ts.length - 1 - 1))
+          (g := fun q : KeyedPlace => (q.borrowed, fuel - ts.length - 1 - 1)) (g' := fun q : KeyedPlace => (q.borrowed, fuel - ts.length - 1 - 1))
           (fun _ _ _ _ says => says) fun x y same => ?_
         · refine .inr ⟨kp, rfl, .inr ⟨_, through, .inl ⟨p, ks, ?_, ?_⟩⟩⟩
           · exact rootless_kept prem.laws taken1 wf formed rootless' value v holds covers
@@ -489,7 +490,7 @@ theorem base_taken (given : OperandPremises env start received m prior s f K fn 
           (target := target) edge1 placed1 stands1 (past as base es ks c out rfl through taken edge1 value)).says_of
           (says' := fun st b v kp => BaseSays (R.params src) (R.source src) f.readAct at_ (k :: t1 :: ts) st b v kp.borrowed)
           fun e last taken1 v kp holds covers says => ?_).map
-          (g := fun q => (q.borrowed, fuel - ts.length - 1 - 1)) (g' := fun q => (q.borrowed, fuel - ts.length - 1 - 1))
+          (g := fun q : KeyedPlace => (q.borrowed, fuel - ts.length - 1 - 1)) (g' := fun q : KeyedPlace => (q.borrowed, fuel - ts.length - 1 - 1))
           (fun _ _ _ _ says => says) fun x y same => ?_
         · refine .inr ⟨kp, rfl, .inr ⟨_, through, .inr ⟨base, es, ks, ?_, ?_⟩⟩⟩
           · exact rootless_kept prem.laws taken1 wf formed rootless' value v holds covers
