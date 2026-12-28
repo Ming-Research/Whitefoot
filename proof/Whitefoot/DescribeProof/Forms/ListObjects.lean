@@ -76,6 +76,36 @@ def HandleRow (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (f : Fra
     o = (f.origin, (m.counts f.origin).creations)) ∨
   ran = .ok u events (.share o (listSlot f.readAct i) next)
 
+theorem handle_step {w : Witness R} {permits : HostPermits} {env : Env}
+    {start : EntryStart} {received : start.Formed} {events : List RowEvent} {next : SourcePt} {o : ObjId}
+    (premises : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    (here : Here R src m prior s f strand fn s0 st0 inputs)
+    (step : stepBy (R.started src start received) env m s = some m1)
+    (row : HandleRow R src m f strand u events i next o) :
+    (∀ st1, m1.strand? s = some st1 →
+      st1.goesOn = some { f with point := next } ∧ st1.owedPlaces = []) ∧
+    ∃ written, u.put (listSlot f.readAct i) (some (.owned (.handle o))) = some written ∧
+      ∀ j, m1.store.get? (listSlot f.readAct j) = written.get? (listSlot f.readAct j) := by
+  have from_ := step_from premises free reach here.at_ step
+  obtain ⟨run, callers, frames⟩ := ready_running reach here.ready here.at_
+  unfold HandleRow at row
+  dsimp only at row
+  have goes : ∀ st1, m1.strand? s = some st1 →
+      m1.strand? s = some { strand with steps := strand.steps + 1,
+        frames := { f with point := next } :: callers } →
+      st1.goesOn = some { f with point := next } ∧ st1.owedPlaces = [] := by
+    intro st1 found after
+    obtain rfl := Option.some.inj (found.symm.trans after)
+    exact ⟨by simp [Strand.goesOn, run.2.2.2.2.1], owes_none (st := strand) run.2.2.2.1⟩
+  rcases row with ⟨kind, walk, v, created, rfl⟩ | shared
+  · obtain ⟨_, written, _, put, kept, _, after⟩ := create_leaves from_ run frames created
+    refine ⟨fun st1 found => goes st1 found after, ?_⟩
+    exact ⟨written, put, fun j => kept.get? (r := (listSlot f.readAct j).root) [] (by intro eq; cases kind <;> cases eq)⟩
+  · obtain ⟨put, _, after⟩ := share_leaves from_ run frames shared
+    exact ⟨fun st1 found => goes st1 found after, _, put, fun _ => rfl⟩
+
 theorem handle_written {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed} {events : List RowEvent} {next : SourcePt} {o : ObjId}
     (premises : DescribePremises w permits src env start received)
@@ -85,16 +115,8 @@ theorem handle_written {w : Witness R} {permits : HostPermits} {env : Env}
     (step : stepBy (R.started src start received) env m s = some m1)
     (row : HandleRow R src m f strand u events i next o) :
     ∃ written, u.put (listSlot f.readAct i) (some (.owned (.handle o))) = some written ∧
-      ∀ j, m1.store.get? (listSlot f.readAct j) = written.get? (listSlot f.readAct j) := by
-  have from_ := step_from premises free reach here.at_ step
-  obtain ⟨run, callers, frames⟩ := ready_running reach here.ready here.at_
-  unfold HandleRow at row
-  dsimp only at row
-  rcases row with ⟨kind, walk, v, created, rfl⟩ | shared
-  · obtain ⟨_, written, _, put, kept, _⟩ := create_leaves from_ run frames created
-    exact ⟨written, put, fun j => kept.get? (r := (listSlot f.readAct j).root) [] (by intro eq; cases kind <;> cases eq)⟩
-  · obtain ⟨put, _⟩ := share_leaves from_ run frames shared
-    exact ⟨_, put, fun _ => rfl⟩
+      ∀ j, m1.store.get? (listSlot f.readAct j) = written.get? (listSlot f.readAct j) :=
+  (handle_step premises free reach here step row).2
 
 section Handles
 

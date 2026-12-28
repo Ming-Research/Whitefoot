@@ -1,7 +1,7 @@
 import Whitefoot.DescribeProof.Expressions.RowReads
 import Whitefoot.DescribeProof.Forms.Closing
 import Whitefoot.DescribeProof.Forms.Holding
-import Whitefoot.DescribeProof.Forms.ListObjects
+import Whitefoot.DescribeProof.Forms.ListDelivery
 import Whitefoot.DescribeProof.Forms.Moving
 import Whitefoot.StateProof.Writes
 
@@ -266,7 +266,7 @@ theorem object_takes {es : List Tree} {e : Tree} {second : Bool} {x : String} {t
     (made : edge.acts = (acts ++ [.own x ty]) ++ gone.map .leave)
     (dst : edge.dst = { f.point with phase := afterListed es.length i })
     (noCall : edge.call = none) (noExit : edge.exit = none) (noState : edge.opens = []) :
-    Continues R src env m prior s f strand := by
+    Continues R src env m prior s f strand ∧ Fills R src env m s f strand i es.length (some ty) := by
   have eatsArg := atom_eats gives
   have all : Eating (acts ++ [.own x ty]) := eating_append eatsArg (eating_one rfl)
   have onEdge : OnEdge R src f st0 (acts ++ [.own x ty]) := by
@@ -274,7 +274,30 @@ theorem object_takes {es : List Tree} {e : Tree} {second : Bool} {x : String} {t
     obtain ⟨after, eq⟩ := begins.1 _ _ made all.rootless.plain
     exact ⟨after, eq ▸ mem⟩
   have does := object_argument premises here row inside gives onEdge.before steps
-  refine ⟨fun t evs ctl ran => ?_, does.2⟩
+  have result : ∀ t evs ctl, execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
+      .ok t evs ctl → ∃ b held o, Along R src m prior s f st0 inputs acts b held ∧
+        HandleRow R src m f strand b.store evs i { f.point with phase := afterListed es.length i } o := by
+    intro t evs ctl ran
+    obtain ⟨b, held, along, rfl, _, control⟩ := does.ok ran
+    rcases control with ⟨kind, walk, v, rfl⟩ | ⟨o, rfl⟩
+    · exact ⟨b, held, _, along, .inl ⟨kind, walk, v, ran, rfl⟩⟩
+    · exact ⟨b, held, o, along, .inr ran⟩
+  refine ⟨⟨fun t evs ctl ran => ?_, does.2⟩, ?_⟩
+  rotate_left
+  · intro t evs ctl ran m1 st1 step found
+    obtain ⟨b, held, o, along, handle⟩ := result _ _ _ ran
+    have step' := (stepBy_started (R.started src start received) env m s).trans step
+    obtain ⟨goes, _⟩ := handle_step premises free reach here step' handle
+    obtain ⟨on, owed⟩ := goes _ found
+    refine ⟨on, ?_⟩
+    rw [owed]
+    have same : Earlier f.readAct i m.store b.store := by
+      obtain ⟨tail, transfer⟩ := onEdge.before
+      have formed := row.formed _ tail transfer
+      exact fun j _ => keeps_slot premises.laws along.taken here.wellFormed formed along.admits eatsArg.rootless
+        (slot_unplaced premises others here j)
+    exact handle_filled premises free reach here step' handle same
+      (fun t eq => by cases eq; exact typed o)
   obtain ⟨b, held, along, rfl, valid, control⟩ := does.ok ran
   refine ⟨?_, ?_, ?_⟩
   · rcases control with ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩ <;> exact fun _ eq => nomatch eq
