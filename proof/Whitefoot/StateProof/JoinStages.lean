@@ -743,6 +743,26 @@ theorem joinBounds_facts (j : String) (fork : State σ) (remaining : List (Nat �
 
 /-! ### The join as a whole -/
 
+theorem join_grows_at {j : String} {fork first : State σ} {inputs : List (State σ)}
+    (he : joinWhole σ j fork inputs = if (joinRemaining σ inputs).isEmpty then (placesOf j fork inputs first).1
+        else joinBounds σ j fork (joinRemaining σ inputs) (placesOf j fork inputs first).2.1
+          (placesOf j fork inputs first).2.2 (placesOf j fork inputs first).1) :
+      Grows (placesOf j fork inputs first).1 (joinWhole σ j fork inputs) ∧
+      Grows (versionsOf j fork inputs first) (joinWhole σ j fork inputs) ∧
+      NewNamed j (versionsOf j fork inputs first) (joinWhole σ j fork inputs) ∧
+      ∀ f ∈ (joinWhole σ j fork inputs).facts, f ∈ (placesOf j fork inputs first).1.facts ∨
+        (f.source = .join ∧ Prefixed j f.id) := by
+  obtain ⟨h1, h2⟩ := joinPlaces_grows j fork (joinRemaining σ inputs)
+    (declaredOrder first (joinedRoots (liveInputs σ inputs) first))
+    (versionsOf j fork inputs first)
+  rw [he]
+  split
+  · exact ⟨Grows.refl _, h1, h2, fun _ hf => Or.inl hf⟩
+  · have hb := joinBounds_grows j fork (joinRemaining σ inputs) (placesOf j fork inputs first).2.1
+      (placesOf j fork inputs first).2.2 (placesOf j fork inputs first).1
+    exact ⟨hb, h1.trans hb, h2.trans (newNamed_of_nodes (joinBounds_nodes _ _ _ _ _ _)),
+      joinBounds_facts _ _ _ _ _ _⟩
+
 /-- What the stages after the joined versions do to a join's state. -/
 theorem join_grows {j : String} {fork : State σ} {inputs : List (State σ)} (hne : inputs ≠ []) :
     ∃ k first, (k, first) ∈ liveInputs σ inputs ∧
@@ -752,17 +772,7 @@ theorem join_grows {j : String} {fork : State σ} {inputs : List (State σ)} (hn
       ∀ f ∈ (joinWhole σ j fork inputs).facts, f ∈ (placesOf j fork inputs first).1.facts ∨
         (f.source = .join ∧ Prefixed j f.id) := by
   obtain ⟨k, first, hm, he⟩ := join_stages (j := j) (fork := fork) hne
-  obtain ⟨h1, h2⟩ := joinPlaces_grows j fork (joinRemaining σ inputs)
-    (declaredOrder first (joinedRoots (liveInputs σ inputs) first))
-    (versionsOf j fork inputs first)
-  refine ⟨k, first, hm, ?_⟩
-  rw [he]
-  split
-  · exact ⟨Grows.refl _, h1, h2, fun _ hf => Or.inl hf⟩
-  · have hb := joinBounds_grows j fork (joinRemaining σ inputs) (placesOf j fork inputs first).2.1
-      (placesOf j fork inputs first).2.2 (placesOf j fork inputs first).1
-    exact ⟨hb, h1.trans hb, h2.trans (newNamed_of_nodes (joinBounds_nodes _ _ _ _ _ _)),
-      joinBounds_facts _ _ _ _ _ _⟩
+  exact ⟨k, first, hm, join_grows_at he⟩
 
 /-- The join a join's state records first is the join itself, over the
 inputs the basis did not leave out. -/

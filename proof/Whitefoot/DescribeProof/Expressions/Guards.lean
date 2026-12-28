@@ -131,7 +131,7 @@ private theorem test_end {W : (Held → Row Bool) → Row Bool} {o : ObjId} {a :
 theorem guards_taken (places : PlacesStep) (forms : ReferencesForm)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
-    (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (others : OthersAndAtomic)
+    (fixed : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (others : OthersAndAtomic)
     (positions : ∀ (R : Reader) src, R.Reads src → GuardPositions (R.source src)) :
     EveryDescribed GuardsTake := by
   intro R w permits src env start received h free m prior so live s f strand callers o header seen next found idle mode
@@ -148,7 +148,7 @@ theorem guards_taken (places : PlacesStep) (forms : ReferencesForm)
   obtain ⟨_, check, good, checked⟩ := guard_checked h free reach live found idle mode frames alone
   rw [same] at checked
   let K := guardWalking (R := R) (src := src) (s := s) (prior := prior) (E := True) check good
-  have given := at_reading (s := s) (f := f) covered formed typed ways selects refs led keys others h free so
+  have given := at_reading (s := s) (f := f) covered formed typed ways selects refs fixed led keys others h free so
     K fn_ reads (.inr ⟨live, strand, callers, o, header, seen, next, found, idle, mode, frames⟩)
     (fun edge => edge) (fun stands => ⟨[], GuardAt.valid stands⟩)
   have stands : GuardAt R src m s f o check

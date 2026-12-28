@@ -49,9 +49,9 @@ open DescribeProof FormsProof
 
 /-- `PlainFormsReachEdges` holds. -/
 theorem plainFormsReachEdges : PlainFormsReachEdges := by
-  intro covered formed typed ways references referents alike keys writes expressions others R w permits
+  intro covered formed typed ways references referents fixed alike keys writes expressions others R w permits
     src env entryStart received premises free m prior so
-  have expressions := expressions covered formed typed ways references referents alike keys writes others R w permits
+  have expressions := expressions covered formed typed ways references referents fixed alike keys writes others R w permits
     src env entryStart received premises free m prior so
   have writes := writes R w permits src env entryStart received premises free m prior so
   have others := others covered formed R w permits src env entryStart received premises free m prior so

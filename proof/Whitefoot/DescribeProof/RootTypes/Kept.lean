@@ -73,12 +73,8 @@ theorem rootTyOf_declare {st : State σ} (w : WF st) {x root v ver : String} (hn
   rw [he, ht]
   exact rootTyOf_placed w hn r
 
-theorem rootTyOf_atomic (hl : StateLaws σ) {st : State σ} (w : WF st) {root ver : String} {ty : σ.Ty} {site : String}
-    (hn : VersionName st ver) (hf : st.aliases.lookup (versionReadName ver []) = none) (r : String) :
-    (st.atomicEntry root ver ty site).rootTyOf r = if r = root then some ty else st.rootTyOf r := by
-  have hT := atomicEntry_wf hl w (root := root) ty site hn hf
-  have hnode := addNode_node?_self st ver (.ver .base) ty hn.new
-  have grown : JoinStages.Grows
+theorem atomic_grows (st : State σ) (root ver : String) (ty : σ.Ty) (site : String) :
+    JoinStages.Grows
       { (st.addNode ver (.ver .base) ty).setRoot root ver with
         known := ((st.addNode ver (.ver .base) ty).setRoot root ver).known.filter (·.1 != root) }
       (st.atomicEntry root ver ty site) := by
@@ -90,6 +86,13 @@ theorem rootTyOf_atomic (hl : StateLaws σ) {st : State σ} (w : WF st) {root ve
     split
     · exact JoinStages.addRead_grows _ _ _ _ _ _
     · exact JoinStages.Grows.refl _
+
+theorem rootTyOf_atomic (hl : StateLaws σ) {st : State σ} (w : WF st) {root ver : String} {ty : σ.Ty} {site : String}
+    (hn : VersionName st ver) (hf : st.aliases.lookup (versionReadName ver []) = none) (r : String) :
+    (st.atomicEntry root ver ty site).rootTyOf r = if r = root then some ty else st.rootTyOf r := by
+  have hT := atomicEntry_wf hl w (root := root) ty site hn hf
+  have hnode := addNode_node?_self st ver (.ver .base) ty hn.new
+  have grown := atomic_grows st root ver ty site
   have hver : ∀ r, (st.atomicEntry root ver ty site).rootVer r =
       ((st.addNode ver (.ver .base) ty).setRoot root ver).rootVer r := HeaderSummary.rootVer_of_roots grown.roots
   by_cases h : r = root
@@ -102,18 +105,21 @@ theorem rootTyOf_atomic (hl : StateLaws σ) {st : State σ} (w : WF st) {root ve
     refine rootTyOf_same w hT.1.kept ?_
     rw [hver, setRoot_rootVer_ne _ _ h, addNode_rootVer]
 
-/-- The read of a constant gives a version to the constant's root alone. -/
-theorem rootTyOf_constant (hl : StateLaws σ) {st : State σ} (w : WF st) {name k : String} (hfr : st.fresh name = true)
-    (hf : st.constantFormed k = true) {r : String} (h : r ≠ State.constRootName k) :
-    (st.constRead name k).rootTyOf r = st.rootTyOf r := by
-  refine rootTyOf_same w (constRead_wf hl w hfr hf).1.kept ?_
-  have grown : JoinStages.Grows (st.constRoot k) (st.constRead name k) := by
+theorem constant_grows (st : State σ) (name k : String) :
+    JoinStages.Grows (st.constRoot k) (st.constRead name k) := by
     unfold State.constRead
     dsimp only
     have h0 := JoinStages.readInto_grows (st.constRoot k) name (State.constRootName k) []
     split
     · exact h0.trans ((JoinStages.addFact_grows _ _ _ _ _ _).trans (JoinStages.addFact_grows _ _ _ _ _ _))
     · exact h0
+
+/-- The read of a constant gives a version to the constant's root alone. -/
+theorem rootTyOf_constant (hl : StateLaws σ) {st : State σ} (w : WF st) {name k : String} (hfr : st.fresh name = true)
+    (hf : st.constantFormed k = true) {r : String} (h : r ≠ State.constRootName k) :
+    (st.constRead name k).rootTyOf r = st.rootTyOf r := by
+  refine rootTyOf_same w (constRead_wf hl w hfr hf).1.kept ?_
+  have grown := constant_grows st name k
   rw [HeaderSummary.rootVer_of_roots grown.roots]
   unfold State.constRoot
   dsimp only

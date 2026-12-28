@@ -21,7 +21,7 @@ arguments of a call started before the loop stand for what they did, since the
 start precedes the loop's entry (`StartedCallsPrecede`). -/
 def EdgesReachArrivals : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    ReferentsTyped → ReferentsLedAlike → EveryDescribed KeepsRootKeys → EveryDescribed WritesTake →
+    ReferentsTyped → ReferentsKnown → ReferentsLedAlike → EveryDescribed KeepsRootKeys → EveryDescribed WritesTake →
       ExpressionsTakeActs → OthersAndAtomic →
       StartedCallsPrecede → HeaderPartsFollow → FormsReachEdges → EveryDescribed ArrivalsReached
 

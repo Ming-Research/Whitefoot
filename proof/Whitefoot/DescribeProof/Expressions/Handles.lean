@@ -215,14 +215,14 @@ def HandlesRead (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
 theorem handles_of_reads (places : PlacesStep) (forms : ReferencesForm)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
-    (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (others : OthersAndAtomic)
+    (fixed : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (others : OthersAndAtomic)
     (checked : EveryDescribed HandlesRead) : EveryDescribed HandlesTake := by
   intro R w permits src env start received h free m prior so live s f strand callers o header seen next found idle mode
     frames fn fn_ tree rd fuel q written reads x p member walked name acts at_ gives later st a held row fin walk
   have good := (Others.owned_reached h free (newest_reached so.execution)).1
   have plain := Hold.reach_redirect_nil strand (exitStackOrigins _ _ _ _ _ _ _ good live found).1
   let K := handleWalking (R := R) (src := src) (m := m) (s := s) (f := f) (prior := prior) plain
-  have given := at_reading (s := s) (f := f) covered formed typed ways selects refs led keys others h free so
+  have given := at_reading (s := s) (f := f) covered formed typed ways selects refs fixed led keys others h free so
     K fn_ reads (.inr ⟨live, strand, callers, o, header, seen, next, found, idle, mode, frames⟩)
     (fun edge => edge) (fun stands => ⟨_, HandleAt.valid stands⟩)
   have safe := checked R w permits src env start received h free m prior so live s f strand callers o header seen next

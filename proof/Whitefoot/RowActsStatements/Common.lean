@@ -160,7 +160,8 @@ state `st0` there, the arrival and the valuations.
 - `called`: after the call the frame's row makes in place, at the call's
   continuation. The acts that evaluate its arguments lead to `a1`, where the
   call's evaluation leaves the row (`CalledInPlace`), and the arrival after the
-  call is that one with the history the evaluation's records leave. The acts
+  call is that one with the history the evaluation's records leave. The
+  operands are all owned, so the call has no reference arguments. The acts
   that follow are the row's own still: it takes the result, and may read more
   places before it writes. -/
 inductive EdgeFrom (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
@@ -178,6 +179,7 @@ inductive EdgeFrom (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (pr
       R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs →
       ActsTaken (R.setting src) st before (R.reading src m prior s f) a1 inputs args →
       CalledInPlace R src m s f info.callee targs a1.store own r → ValidAs m s f.readAct own (st.applyAll before) a1 →
+      info.refs = [] →
       EdgeFrom R src m prior s f (callContinuation (R.setting src) (st.applyAll before) info)
         { a1 with history := R.history src (m.afterRow s a1.store own).trace }
         (FromCall (st.applyAll before) info a1 { a1 with history := R.history src (m.afterRow s a1.store own).trace }

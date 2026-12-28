@@ -239,7 +239,14 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
         !(st.facts.all (·.id != fact.id)) ||
           decideStated σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history) fact.stated
     then some a else none
-  | .constant .. | .formRange .. | .slice .. | .measureAt .. | .measureThrough .. | .lengthOf .. => none
+  | .measureAt name root path m =>
+    let next := st.perform (.measureAt name root path m)
+    if newNodesB st v (.measureAt name root path m) && formalValid st a root &&
+      (st.versionRead root path || st.measureKnown root path m ||
+        independentRead σ st v a (st.measuredName name) root path) &&
+      (contentIn (evalAll σ v next) (next.canon name)).isSome
+    then some a else none
+  | .constant .. | .formRange .. | .slice .. | .measureThrough .. | .lengthOf .. => none
   | .lit n x t => if newNodesB st v (.lit n x t) then some a else none
   | .row n r xs t => if newNodesB st v (.row n r xs t) then some a else none
   | .construct n k fs t => if newNodesB st v (.construct n k fs t) then some a else none
@@ -382,7 +389,15 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {history : Histo
       simp only [new, Bool.not_true, Bool.false_or] at d
       exact decideStated_holds d
     · cases h
-  | constant | formRange | slice | measureAt | measureThrough | lengthOf => simp [takeAct] at h
+  | measureAt name root path m =>
+    simp only [takeAct] at h
+    split at h
+    · rename_i e
+      cases h
+      simp only [Bool.and_eq_true] at e
+      exact ⟨rfl, newNodesB_sound e.1.1.1, e.1.1.2, e.1.2, e.2⟩
+    · cases h
+  | constant | formRange | slice | measureThrough | lengthOf => simp [takeAct] at h
   | leave root =>
     simp only [takeAct] at h
     split at h
