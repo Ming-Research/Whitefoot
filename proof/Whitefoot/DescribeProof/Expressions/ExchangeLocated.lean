@@ -153,9 +153,12 @@ theorem exchange_of_located (places : PlacesStep) (forms : ReferencesForm)
     have at_ : Located R src m prior s f strand lz rz as bs five st a b c' held mid out acc es es' p q ks ks'
         (k (.owned .unit)) :=
       ⟨taken, taken', value, value', K.left_after left_ left', edge', edge'.after rootlessR taken', stands₀⟩
+    have lift : ∀ {e : WalkEnd Held}, Walks (Q := SourcePt) strand.reach c'.store
+        (fun k : Held → Row SourcePt => Row.exchange p q (k (.owned .unit))) e →
+        K.Ends c'.store (fun k => after k (.ref p ks) (.ref q ks')) e := fun walk k acc => walk k acc
     rcases exchange_walk (Q := SourcePt) strand.reach plain c'.store p q with
       ⟨o₁, o₂, t, t', po, qo, one, two, ends⟩ | ⟨why, owner, ends⟩
-    · refine ⟨_, both ends, ?_⟩
+    · refine ⟨_, both (lift ends), ?_⟩
       have rest := finish b mid c' out es es' p q ks ks' o₁ o₂ t t' at_ po qo one two
       have valid := at_.valid
       have whole : st.applyAll (as ++ bs ++ five) = ((st.applyAll as).applyAll bs).applyAll five := by
@@ -168,7 +171,7 @@ theorem exchange_of_located (places : PlacesStep) (forms : ReferencesForm)
       have all := validOn_after valid (by rw [← List.append_assoc]; exact leaves)
       rw [List.append_assoc] at all
       exact all
-    · exact ⟨.stops why, both ends, no (by rw [owner]; decide)⟩
+    · exact ⟨.stops why, both (lift ends), no (by rw [owner]; decide)⟩
   · have ends : K.Ends c'.store (fun k => after k u v) (.stops "the exchange takes two references") := by
       have form : (fun k => after k u v) = fun _ => Row.outside "the exchange takes two references" := by
         funext k
