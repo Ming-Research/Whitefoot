@@ -157,13 +157,14 @@ section Program
 
 variable (prm : RowParams) (src : Source) (σ : StateSetting) (values : σ.Ty → List Owned)
 
-/-- What a step asks (`StepSelects`), by its name. -/
+/-- What a step asks (`StepSelects`, `PlacesRead.measures`), by its name. -/
 def stepProblems (t : σ.Ty) (last : Bool) (s : Tree) : List String :=
   let bad := fun (ok : Bool) (what : String) => if ok then [] else [s!"{what} {String.join (s.tokens.map (·.text))}"]
   match s.kids with
   | [.leaf _, .leaf f] =>
     match (if last then prm.measure src s else none) with
-    | some how => bad ((σ.field t f.text).isNone && measureOk σ t f.text (values t) how) "measure"
+    | some how => bad ((σ.field t f.text).isNone && measureOk σ t f.text (values t) how) "measure" ++
+        bad (prm.step src s).isNone "a measure taken as the field"
     | none => bad ((prm.step src s).all fun i => (σ.field t f.text).map (·.1) == some i) "field"
   | [.leaf _, .leaf v, .leaf _, .leaf f] =>
     bad ((prm.step src s).all fun i => (σ.payloadField t v.text f.text).map (·.1) == some i) "payload"
@@ -267,6 +268,8 @@ def partsText : String := program
     "  let c = w^.cells[2_u64];",
     "  let m = w^.cells.len;",
     "  let k = w^.len;",
+    "  let b = &w^.len;",
+    "  let j = b^;",
     "  let q = Pair(left: a, right: n);",
     "  set q.left = e;",
     "  let Pair(left: x, right: y) = move q;",
@@ -368,7 +371,10 @@ def rightSlot : Whitefoot.Ty → Owned → Int → Option Nat := (sourceStateSet
   unrefused "a reader that types no expression" (problemsAs id DeclaredPlaces.params false) ["no type of a scrutinee"] ++
   unrefused "an array from its end"
     (problemsWith rightMeasure fun t w z => (rightSlot t w z).bind fun k => (rightMeasure t "len" w).map fun n => n.toNat - 1 - k)
-    ["slot [1_u64]", "slot [2_u64]"]
+    ["slot [1_u64]", "slot [2_u64]"] ++
+  unrefused "a field at each name"
+    (problemsAs id { DeclaredPlaces.params with step := fun src s => (DeclaredPlaces.params.step src s).or (some 0) })
+    ["a measure taken as the field .len"]
 
 /-! ## An integer's arm and a value that is no integer -/
 

@@ -19,8 +19,8 @@ abbrev ArgumentTail (k : List Held → Row P) (h : Held) :=
   fun rest => k (h :: rest)
 
 /-- A cut after some initial arguments, retaining their values in the
-continuation. Keep the initial list so that an ownership event can
-identify the argument by its position. -/
+continuation. The initial list and continuation stay fixed: they are the
+walk the cut is of, which `ArgumentCut.prefix` places in the actual row. -/
 inductive ArgumentCut (r : StrandReach) (prm : RowParams) (src : Source) (act : ActId)
     (names : List (String × String)) (fuel : Nat) (args : List Tree)
     (k : List Held → Row P) (u : Store) (acc : List RowEvent) :
@@ -45,15 +45,6 @@ theorem ArgumentCut.prefix
     obtain rfl := Walks.unique actual walk
     exact prefix_after ih (pass fun x =>
       withAtoms prm src act names fuel rest (ArgumentTail fin x))
-
-theorem ArgumentCut.remaining
-    (cut : ArgumentCut r prm src act names fuel args k u acc rest fin t evs) :
-    ∃ before, args = before ++ rest := by
-  induction cut with
-  | first => exact ⟨[], rfl⟩
-  | @next a _ _ _ _ _ _ _ _ _ ih =>
-    obtain ⟨before, eq⟩ := ih
-    exact ⟨before ++ [a], by rw [List.append_assoc]; exact eq⟩
 
 /-- Test a direct borrow only at the cut immediately following its
 evaluation. No later continuation has to finish. -/

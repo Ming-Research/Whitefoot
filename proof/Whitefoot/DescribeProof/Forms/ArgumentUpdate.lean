@@ -1,11 +1,11 @@
 import Whitefoot.DescribeProof.Expressions.MovedTarget
 import Whitefoot.DescribeProof.Forms.ArgumentPrefix
-import Whitefoot.DescribeProof.Forms.Holding
+import Whitefoot.OwnProofs.CutRow
 
 /-!
-# Borrowed arguments after taking the target of an update (#2122)
+# Borrowed arguments after taking the target of an update (#2122, #2154)
 
-The row stops in an operation. An earlier read or consumption therefore
+The row finishes or stops in an operation. An earlier read or consumption therefore
 cannot have failed in the actual store. Compare the operand with its
 own continuation to the same operand ending in a control naming its
 value. This keeps the actual prefix for the separation proof and tells
@@ -21,7 +21,7 @@ variable {P : Type} {r : StrandReach} {start : Row P} {initial : Store} {q : Pla
 private def ReplayAt (r : StrandReach) (start : Row P) (initial : Store) (q : Place)
     (row marked : Row P) : Prop :=
   ∀ {s t acc}, RowPrefix r start initial row t acc → DescribeProof.Took q acc → SameOff q s t →
-    ∀ {why}, execRow r row t acc = .stuck why → stuckOwner why = some .operations →
+    ∀ {result}, execRow r row t acc = result → (∀ why, result = .stuck why → stuckOwner why = some .operations) →
     ∀ {pre s' events ctl}, execRow r marked s pre = .ok s' events ctl →
       ∃ t', execRow r marked t pre = .ok t' events ctl ∧ SameOff q s' t'
 
@@ -40,8 +40,7 @@ private theorem replay_operands (apart : ApartFrom r start initial q) :
       obtain ⟨u, value, after⟩ := ih x (path.step (.read rfl ok there)) (took.more _) same ran owner
         (pre := pre ++ [.access { kind := .read, place := p.redirectBy r.redirect } none]) done
       exact ⟨u, by simp only [execRow, ok, there]; exact value, after⟩
-    · cases ran
-      exact absurd owner (by decide +kernel)
+    · exact absurd (owner _ ran.symm) (by decide +kernel)
   consume := by
     intro p k l mark ih s t acc path took same why ran owner pre s' events ctl done
     have off := (apart path took rfl).1
@@ -56,8 +55,7 @@ private theorem replay_operands (apart : ApartFrom r start initial q) :
       obtain ⟨v, value, after⟩ := ih x (path.step (.consume rfl ok there put)) (took.more _)
         (same.put off wrote put) ran owner (pre := pre ++ [.access a (if mark then some x else none)]) done
       exact ⟨v, by simp only [execRow, ok, there, put]; exact value, after⟩
-    · cases ran
-      exact absurd owner (by decide +kernel)
+    · exact absurd (owner _ ran.symm) (by decide +kernel)
 
 variable {prm : RowParams} {src : Source} {act : ActId} {names : List (String × String)} {fuel : Nat}
   {args : List Tree} {k : List Held → Row P} {u s : Store} {acc : List RowEvent}
@@ -71,16 +69,16 @@ private theorem cut_took {left cont t events}
 
 /-- A completed direct borrow still names a place when the symbolic
 walk keeps the target that the actual update has taken. -/
-theorem PrefixBorrows.update (present : PrefixBorrows r prm src act names fuel args k u acc)
+theorem PrefixBorrows.replay (present : PrefixBorrows r prm src act names fuel args k u acc)
     (path : RowPrefix r start initial (withAtoms prm src act names fuel args k) u acc)
     (apart : ApartFrom r start initial q) (took : DescribeProof.Took q acc) (same : SameOff q s u)
-    {why : String} (ran : execRow r (withAtoms prm src act names fuel args k) u acc = .stuck why)
-    (owner : stuckOwner why = some .operations) :
+    {result : RowResult P} (ran : execRow r (withAtoms prm src act names fuel args k) u acc = result)
+    (owner : ∀ why, result = .stuck why → stuckOwner why = some .operations) :
     PrefixBorrows r prm src act names fuel args k s acc := by
   refine present.transfer (SameOff q) same (fun h => h.places) ?_
   intro a rest fin t evs before cut off after more h walk
   have actual := cut.prefix path
-  have stop := (prefix_runs actual).symm.trans ((prefix_runs path).trans ran)
+  have stop := (CutRow.path_runs actual).symm.trans ((CutRow.path_runs path).trans ran)
   have taken := cut_took cut took
   let cont := fun x => withAtoms prm src act names fuel rest (ArgumentTail fin x)
   let mark := fun x => Row.finish (heldMark (P := P) x)
@@ -106,5 +104,20 @@ theorem PrefixBorrows.update (present : PrefixBorrows r prm src act names fuel a
     obtain ⟨rfl, rfl, namesEq⟩ := RowResult.ok.inj eq
     obtain rfl := heldMark_names _ _ namesEq
     exact ⟨_, step, same'⟩
+
+theorem PrefixBorrows.update (present : PrefixBorrows r prm src act names fuel args k u acc)
+    (path : RowPrefix r start initial (withAtoms prm src act names fuel args k) u acc)
+    (apart : ApartFrom r start initial q) (took : DescribeProof.Took q acc) (same : SameOff q s u)
+    {why : String} (ran : execRow r (withAtoms prm src act names fuel args k) u acc = .stuck why)
+    (owner : stuckOwner why = some .operations) :
+    PrefixBorrows r prm src act names fuel args k s acc :=
+  present.replay path apart took same ran (by intro _ eq; cases eq; exact owner)
+
+theorem PrefixBorrows.success (present : PrefixBorrows r prm src act names fuel args k u acc)
+    (path : RowPrefix r start initial (withAtoms prm src act names fuel args k) u acc)
+    (apart : ApartFrom r start initial q) (took : DescribeProof.Took q acc) (same : SameOff q s u)
+    {store events c} (ran : execRow r start initial [] = .ok store events c) :
+    PrefixBorrows r prm src act names fuel args k s acc :=
+  present.replay path apart took same ((CutRow.path_runs path).symm.trans ran) (by intro _ eq; cases eq)
 
 end Kernel.FormsProof

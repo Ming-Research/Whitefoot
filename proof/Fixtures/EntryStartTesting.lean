@@ -320,7 +320,7 @@ def startCheck (tc : TypeCells T) (b : Body T) (s : EntryStart) (callerTy : Stri
   formedCheck s && keptCheck b s &&
     s.objects.zipIdx.all (fun x => startValue tc s.objects objectTy (objectTy x.2) x.1.value) &&
     s.caller.all (fun x => startValue tc s.objects objectTy (callerTy x.1) x.2 && (!machineName x.1 &&
-      (copyPrefix :: temporaryStarts).all fun w => !w.toList.isPrefixOf x.1.toList)) &&
+      (((copyPrefix :: temporaryStarts).all fun w => !w.toList.isPrefixOf x.1.toList) && !namesOpened x.1))) &&
     (b.params.all fun p => decide (p.2.2 = .ref) || passedValue tc s objectTy p.1 p.2.1) &&
     b.params.all fun p => decide (p.2.2 = .own) ||
       s.args.all fun a => a.1 != p.1 || startSelects tc s callerTy objectTy b p.1 p.2.1 a.2
@@ -339,8 +339,8 @@ theorem startFormed_of_check {tc : TypeCells T} {b : Body T} {s : EntryStart} {c
   · intro x v mem
     have here := List.all_eq_true.mp caller (x, v) mem
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at here
-    refine ⟨here.1, here.2.1, openName_of fun w reserved is => ?_⟩
-    have no := List.all_eq_true.mp here.2.2 w reserved
+    refine ⟨here.1, here.2.1, openName_of (fun w reserved is => ?_) here.2.2.2⟩
+    have no := List.all_eq_true.mp here.2.2.1 w reserved
     rw [List.isPrefixOf_iff_prefix.mpr is] at no
     cases no
   · intro b' eq x t param

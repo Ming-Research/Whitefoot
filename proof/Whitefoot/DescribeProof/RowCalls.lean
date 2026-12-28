@@ -81,7 +81,7 @@ started call is at the phase `ph` of a join. -/
 def Called (prm : RowParams) (src : Source) (caller : String) (ph : Nat) (s : Tree) : Control SourcePt → Prop
   | .call entry _ _ _ => ∃ e, RowCall s e ∧ Enters prm src caller false e entry
   | .start entry _ _ _ _ => ∃ e, RowStart s e ∧ Enters prm src caller true e entry
-  | .host fn .. => ∃ e, RowCall s e ∧ CallsHost prm src caller e fn
+  | .host fn .. | .endExecution fn .. => ∃ e, RowCall s e ∧ CallsHost prm src caller e fn
   | .tail .. => s.prod = "return_stmt" ∧ ∃ e, RowCall s e ∧ Transfers prm src e
   | .joinOne .. => ph = 5
   | _ => True
@@ -89,7 +89,7 @@ def Called (prm : RowParams) (src : Source) (caller : String) (ph : Nat) (s : Tr
 /-- A row's end that begins no activation and calls no host, and joins a
 started call only where the phase `ph` is a join's. -/
 def BeginsNone (ph : Nat) : Control SourcePt → Prop
-  | .call .. | .start .. | .host .. | .tail .. => False
+  | .call .. | .start .. | .host .. | .endExecution .. | .tail .. => False
   | .joinOne .. => ph = 5
   | _ => True
 
@@ -474,7 +474,7 @@ only by the call its expression is, and starts, joins and transfers nothing. -/
 def ListCalled (prm : RowParams) (src : Source) (caller : String) (scope : List (String × String)) (es : List Tree) (i : Nat)
     (second : Bool) : Control SourcePt → Prop
   | .call entry _ _ _ => ∃ e, listedExpr scope es i second = some e ∧ Enters prm src caller false e entry
-  | .host fn .. => ∃ e, listedExpr scope es i second = some e ∧ CallsHost prm src caller e fn
+  | .host fn .. | .endExecution fn .. => ∃ e, listedExpr scope es i second = some e ∧ CallsHost prm src caller e fn
   | .start .. | .joinOne .. | .tail .. => False
   | _ => True
 
