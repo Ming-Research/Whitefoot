@@ -16,7 +16,8 @@ does of the edges.
 
 namespace Kernel.FormsProof.ListStage
 
-open DescribeProof DescribeProof.Formed AtomicInside (siteOf of_startTargetRow of_holdRow)
+open DescribeProof DescribeProof.Formed
+open AtomicInside (of_startTargetRow of_holdRow)
 
 /-- The packing row of a returned list, or a later stage of one. -/
 def ListPoint (f : SourceFn) (q : SourcePt) : Prop :=
@@ -142,8 +143,8 @@ private theorem of_edge {est own : List String} {target : Option Arrival}
   cases target with
   | none => exact .outside _
   | some a =>
-    have here : Fine f p { fn := f.name, pos := (throughCompletion f.body pos ph a).1.1,
-        phase := (throughCompletion f.body pos ph a).1.2 } := by
+    have here : Fine f p ⟨f.name, (throughCompletion f.body pos ph a).1.1,
+        (throughCompletion f.body pos ph a).1.2, none⟩ := by
       unfold throughCompletion
       split
       · rw [name]
@@ -176,16 +177,16 @@ theorem stmtRow_avoids (fn : src.fn? p.fn = some f) (at' : stmtAt f.body p.pos =
     rw [next_] at h
     exact walk h
   have continues : ∀ {a : Arrival}, Fine f p { fn := p.fn, pos := a.1.1, phase := a.1.2 } →
-      Fine f p { fn := p.fn, pos := (stmtContinuation info f p.pos a).1.1,
-        phase := (stmtContinuation info f p.pos a).1.2 } := by
+      Fine f p ⟨p.fn, (stmtContinuation info f p.pos a).1.1,
+        (stmtContinuation info f p.pos a).1.2, none⟩ := by
     intro a h
     unfold stmtContinuation
     split
     · exact h
     · exact fine_small (ph := 1) (by decide)
   have resumed : ∀ a, pi.next = some a → Fine f p
-      { fn := p.fn, pos := (stmtContinuation info f p.pos a).1.1,
-        phase := (stmtContinuation info f p.pos a).1.2 } := fun a h => continues (after h)
+      ⟨p.fn, (stmtContinuation info f p.pos a).1.1,
+        (stmtContinuation info f p.pos a).1.2, none⟩ := fun a h => continues (after h)
   -- The edges.
   have edge_ : ∀ {est own first target},
       (∀ a, target = some a → Fine f p { fn := p.fn, pos := a.1.1, phase := a.1.2 }) →
