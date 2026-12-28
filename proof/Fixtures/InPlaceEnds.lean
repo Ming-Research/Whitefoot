@@ -10,7 +10,7 @@ then writes [SET-1]. Where the right side is a call made in place, a subscript
 read through a reference is an act after the call. The write that follows can
 end that reference [REF-2]. The history after all the row's events then counts
 the reference as ended, and the read needs it valid (`holderValid`). A subscript
-out of range there stops the row after the call.
+past the elements of a range reference stops the row there, after the call.
 -/
 
 namespace InPlaceEnds
@@ -47,15 +47,22 @@ def ended (text : String) (pos : SPos) : List (List String × List String) :=
       return ((st.roots.map (·.1)).filter fun r => valid m.trace r && !valid after r, readAfter c (SPt.of f.point))
 
 /-- The payload of an element is matched through a reference, and the element at
-the payload's value `n` is set to the result of a call made in place. -/
-def elementAt (n : Nat) : String :=
+the payload's value is set to the result of a call made in place. -/
+def element : String :=
   program
     (sumDecl ++ "fn attempt(n: u64) -> made: Sum pure {\n  return Ok(value: n);\n}\n\n")
-    [s!"  let first = attempt(n: {n}_u64);", "  let xs = array_filled::<Sum, 4>(value: first);", "  let r = &xs[0_u64];",
+    ["  let first = attempt(n: 0_u64);", "  let xs = array_filled::<Sum, 4>(value: first);", "  let r = &xs[0_u64];",
      "  match r^ {", "    Ok(value: v) => {", "      set xs[v^] = added(a: 1_u64, b: 2_u64);", "    }",
      "    Err(..) => {", "    }", "  }"]
 
-def element : String := elementAt 0
+/-- The element is selected in a range of two of the array's four, whose bound
+the subscript itself judges. -/
+def inRange (n : Nat) : String :=
+  program
+    (sumDecl ++ "fn attempt(n: u64) -> made: Sum pure {\n  return Ok(value: n);\n}\n\n")
+    [s!"  let first = attempt(n: {n}_u64);", "  let xs = array_filled::<Sum, 4>(value: first);", "  let r = &xs[0_u64];",
+     "  let part = &xs[1_u64..3_u64];", "  match r^ {", "    Ok(value: v) => {",
+     "      set part^[v^] = added(a: 1_u64, b: 2_u64);", "    }", "    Err(..) => {", "    }", "  }"]
 
 /-- The same reference with a target that reads nothing. -/
 def whole : String :=
@@ -97,11 +104,11 @@ def payload (at_ : Nat) : String := s!"v@[{at_}, 0]"
 #guard ended element [3, 0, 0] == [([payload 3], [payload 3])]
 -- Where the target reads nothing, the binding ends as well.
 #guard ended whole [2, 0, 0] == [([payload 2], [])]
--- A subscript out of range stops the row in the target, once the call has given
+-- A subscript past the range stops the row in the target, once the call has given
 -- its value. The read is an act after the call: such rows are those of
 -- `InPlaceTargetsReachSites`.
-#guard stopped (elementAt 9) [3, 0, 0] == [("set_stmt", some false, true, true, [payload 3])]
-#guard stopped element [3, 0, 0] == []
+#guard stopped (inRange 3) [4, 0, 0] == [("set_stmt", some false, true, true, [payload 4])]
+#guard stopped (inRange 1) [4, 0, 0] == []
 -- The runs agree with their code at each arrival: the check reads no arrival
 -- inside a row.
 #guard (failures element).isEmpty && (failures whole).isEmpty

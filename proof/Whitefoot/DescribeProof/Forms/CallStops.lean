@@ -137,11 +137,10 @@ theorem update_first {σ : StateSetting} {rd : ActReads σ} {fuel : Nat} {dc : D
   cases made with
   | cons found first rest =>
     simp only [updated, BEq.rfl, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at first
-    refine ⟨as, q, take, _, placed, read, ?_⟩
-    rw [actsEq, List.flatMap_cons]
-    dsimp only
-    rw [← first.1]
-    exact List.append_assoc _ _ _
+    obtain ⟨more, split⟩ : ∃ more, acts = (as ++ [take]) ++ more := by
+      rw [actsEq, List.flatMap_cons, first.1]
+      exact ⟨_, rfl⟩
+    exact ⟨as, q, take, more, placed, read, split.trans (List.append_assoc _ _ _)⟩
 
 /-- The row of an update that stops for an operation stops in finding its target,
 or in an argument after the target was read or taken. -/
@@ -171,7 +170,7 @@ theorem update_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src
   have transfer := EntryRows.listed_transfer H.base.reads listed state
   have placed : ∀ {acts}, FormsProof.OnEdge R src f st acts →
       NamesPlaced rd.names f.readAct st (R.reading src m prior s f) inputs := fun on _ _ _ x r scope =>
-    FormsProof.reading_place (on.named H.base.accepts H.base.reads H.base.laws at_.found at_.listed scope).2
+    FormsProof.reading_place (FormsProof.OnEdge.named on H.base.accepts H.base.reads H.base.laws at_.found at_.listed scope).2
   have atRow : RowAt R src m s f strand True (takeUpdated (R.params src) (R.source src) f.readAct rd.names
       fuel' place moves fun q y => withArgs (R.params src) (R.source src) f.readAct rd.names fuel' others (fin q y))
       [] st (R.reading src m prior s f) := by
@@ -313,8 +312,7 @@ theorem operation_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits 
   rcases arguments_stuck borrows H described ready found fn_ reading state stands listed typed read stmtRead phase
     argRow ran owner with reached | ⟨u, own, args, walk, stop⟩
   · exact reached
-  · dsimp only at stop
-    unfold operated at stop
+  · unfold operated at stop
     split at stop
     case h_2 =>
       have same := RowResult.stuck.inj stop
@@ -576,9 +574,13 @@ theorem applied_stops (borrows : ArgumentBorrowsPresent) (targets : InPlaceTarge
     ⟨k, expr, rests⟩ | ⟨why', eq, apart⟩
   · have first := first_expression at_.one call (by
       intro kind
-      rw [row] at ran
-      simp only [stmtRow, Formed.early0, kind, ↓reduceIte, execRow, RowResult.stuck.injEq] at ran
-      rw [← ran] at owner
+      have out : stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo { fn := fn.name, pos := f.point.pos }
+          f.readAct fn pi = .outside "no row at this point" := by
+        simp only [stmtRow, Formed.early0, kind, ↓reduceIte]
+        rfl
+      rw [row, out] at ran
+      have same : "no row at this point" = why := RowResult.stuck.inj ran
+      rw [← same] at owner
       exact absurd owner (by decide +kernel))
     rw [scope] at expr
     refine operation_stops borrows H described ready found at_.mem at_.found at_.listed state stands listed stmtRead
