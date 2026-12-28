@@ -71,11 +71,11 @@ variable (d : RowDone C P Ty) {callers : List (Frame P)} {m' : Machine P}
 names, and that the handle's binding is dead after it. -/
 theorem close_event {handle dest : Place} {n : P} (ctl : d.ctl = .close handle dest n) :
     ∃ x y, d.node.evs.getLast? = some (.close x y) ∧ handle = Place.binding d.f.act y ∧
-      dest = Place.binding d.f.act x ∧ (∀ z, y ≠ entryName z) ∧ (∀ i, y ≠ tempName "arg" i) ∧
+      dest = Place.binding d.f.act x ∧ (∀ z, y ≠ entryName z) ∧
       d.b.isOwn y = true ∧ y ∉ d.output.live ∧ x ≠ y := by
   have res := d.ran
   rw [ctl] at res
-  obtain ⟨fn, j, b, node, x, y, t, point, body, atNode, last, from_, to, decl, _, entry, arg⟩ :=
+  obtain ⟨fn, j, b, node, x, y, t, point, body, atNode, last, from_, to, decl, _, entry, _⟩ :=
     ExitHistory.close_handle d.reached d.running res
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans d.point))
   obtain rfl := Option.some.inj (body.symm.trans d.body)
@@ -88,7 +88,7 @@ theorem close_event {handle dest : Place} {n : P} (ctl : d.ctl = .close handle d
     · simp only [Bool.and_eq_true, bne_iff_ne] at typed
       exact typed.1.2
     · cases typed
-  refine ⟨x, y, last, from_, to, entry, arg, own, ?_, ne⟩
+  refine ⟨x, y, last, from_, to, entry, own, ?_, ne⟩
   obtain ⟨_, _, _, _, _, good, _⟩ := d.sharedBeforeLast last
   have clean := accepted_last_event d.reached.1.1 d.toRowWhole.nodeAtNode last
   have dead := Creation.moved_dead (c := d.context) own good.liveNodup clean
@@ -159,9 +159,7 @@ theorem caller_unread (frames : d.st.frames = d.f :: callers) {g : Frame P} (hg 
         exact Nat.not_le_of_lt older le)
       (fun ts hts => StackOrder.targetsAfterRow d.reached d.running d.ran hheld hts)
   have store : (rowMachine d).store = d.store := Machine.afterRow_store d.m d.strand d.store d.events
-  refine ⟨fun _ => off _, fun _ => off _, fun fn j b a _ _ _ => ⟨fun _ _ => off _, ?_, ?_, ?_, ?_⟩⟩
-  · rw [store]
-    exact fun _ _ _ _ => away _
+  refine ⟨fun _ => off _, fun fn j b a _ _ _ => ⟨fun _ _ => off _, ?_, ?_, ?_⟩⟩
   · rw [store]
     exact fun _ _ _ _ => away _
   · rw [store]
@@ -175,7 +173,7 @@ the frames that wait. -/
 theorem consumed_agrees (row : RowEventsAgreeShared) (frames : d.st.frames = d.f :: callers)
     (waits : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) {y : String}
     (pending : d.ctl.pendingDest = []) (released : d.ctl.releasedPlaces = [Place.binding d.f.act y])
-    (binder : d.ctl.waitingBinder d.node = none) (entry : ∀ z, y ≠ entryName z) (arg : ∀ i, y ≠ tempName "arg" i)
+    (binder : d.ctl.waitingBinder d.node = none) (entry : ∀ z, y ≠ entryName z)
     (dead : y ∉ d.output.live) (noRef : ConsumeKeeps.NoRef (.binding d.f.act y) d.store)
     (put : d.store.put (Place.binding d.f.act y) none = some m'.store)
     (events : ∃ evs : List Event, m'.trace = (rowMachine d).trace ++ evs.toArray ∧
@@ -228,8 +226,8 @@ theorem consumed_agrees (row : RowEventsAgreeShared) (frames : d.st.frames = d.f
     · intro g hg
       rw [frames] at hg
       rcases List.mem_cons.mp hg with rfl | hg
-      · exact ⟨fun z eq => entry z (Root.binding.inj eq).2.symm, fun i eq => arg i (Root.binding.inj eq).2.symm⟩
-      · exact ⟨fun _ => off g hg _, fun _ => off g hg _⟩
+      · exact fun z eq => entry z (Root.binding.inj eq).2.symm
+      · exact fun _ => off g hg _
     · intro g hg q hq eq
       obtain ⟨reaches, foreign⟩ := StackOrder.destsBelow d.reached mem g hg q hq
       rw [eq] at reaches foreign
@@ -249,7 +247,7 @@ theorem close_names {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : S
     {a out : AState Ty} (at' : SharesKept.At R m st f store evs (.close handle dest n) fn j b node a out) :
     ∃ x y, node.evs.getLast? = some (.close x y) ∧ handle = Place.binding f.act y ∧
       dest = Place.binding f.act x ∧ y ∉ out.live ∧ x ≠ y := by
-  obtain ⟨x, y, last, from_, to, _, _, _, dead, ne⟩ :=
+  obtain ⟨x, y, last, from_, to, _, _, dead, ne⟩ :=
     close_event (SharesKept.contextOf reach history run hfr res at' (at'.close reach run res).2) rfl
   exact ⟨x, y, last, from_, to, dead, ne⟩
 
@@ -294,7 +292,7 @@ theorem close_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.frames = d.f :: callers)
     (waits : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) {handle dest : Place} {n : P}
     (ctl : d.ctl = .close handle dest n) : d.R.AllAgree m' ∧ d.R.LeftWith m' d.f := by
-  obtain ⟨x, y, _, rfl, _, entry, arg, _, dead, _⟩ := close_event d ctl
+  obtain ⟨x, y, _, rfl, _, entry, _, dead, _⟩ := close_event d ctl
   obtain ⟨o, mc, pend, e, get, put, strands, places, eq, events⟩ := close_step d h frames ctl
   have goes := control_edge d
   rw [ctl] at goes
@@ -305,7 +303,7 @@ theorem close_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     cases same
     rfl
   obtain ⟨running, below⟩ := consumed_agrees d row frames waits (by rw [ctl]; rfl) (by rw [ctl]; rfl) (by rw [ctl]; rfl)
-    entry arg dead noRef put events
+    entry dead noRef put events
   refine ⟨allAgree_of_others others h (acting_found h eq strands rfl) (fun _ => ?_)
     (fun _ t x old new => none_started h eq strands rfl t x old new), left_with d running⟩
   refine stack_quiet (Strand.awaited_run d.running.2.2.2.2.1) ?_

@@ -646,6 +646,10 @@ theorem step_strands (h : R.StepFrom m s st m')
         obtain ⟨_, _, _, _, _, strands⟩ := joinOne_strands control
         rw [rows, same] at strands
         exact put strands mine (.top stack rfl rfl rfl fun _ => rfl)
+      case close =>
+        obtain ⟨_, _, _, _, strands⟩ := ctlClose_strands control
+        rw [rows, same] at strands
+        exact put strands mine (.top stack rfl rfl rfl fun _ => rfl)
       case share =>
         have strands := ctlShare_strands control
         rw [rows, same] at strands
