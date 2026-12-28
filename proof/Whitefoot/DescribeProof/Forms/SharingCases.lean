@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.AtomicStops
 import Whitefoot.DescribeProof.Forms.Began
 import Whitefoot.DescribeProof.Forms.ListObject
 import Whitefoot.DescribeProof.Forms.SharingRows
@@ -52,25 +53,20 @@ private theorem sharing_begin (H : Here R src m prior s f strand fn s0 st0 input
   obtain rfl := Option.some.inj (at_.symm.trans found)
   simp [Strand.goesOn, mode] at on
 
-/-- All ordinary rows, with the operation failures of the handle walks
-supplied at the first point of an atomic statement. -/
+/-- All ordinary rows, including operation failures while finding a handle. -/
 theorem sharing_row (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (described : R.Described src env start (m :: prior)) (others : OthersKeep R src env m prior)
     (expressions : ExpressionsTake R src env start m prior) (writes : WritesTake R src env start m prior)
-    (H : Here R src m prior s f strand fn s0 st0 inputs) (group : R.rowGroup src f.point = .sharing)
-    (stops : f.point.phase = 0 → s0.stmt.prod = "atomic_stmt" →
-      Code.rowAt (R.code src) f.point f.act = sourceRowOf (R.params src) (R.source src) posInfo f.point f.act →
-      ∀ why, execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why →
-        stuckOwner why = some .operations → R.SiteReached src) :
+    (H : Here R src m prior s f strand fn s0 st0 inputs) (group : R.rowGroup src f.point = .sharing) :
     SharingRow R src env m prior s f strand := by
   by_cases early : f.point.phase = 0 ∨ f.point.phase = afterPartMove
   · cases sharing_head (pt := f.point) (sp := R.stateParams src) (prm := R.params src)
         H.caller H.fn_ H.stands early group with
     | atomic first kind =>
       rcases H.shape with row | ⟨_, prep⟩ | ⟨header, _⟩
-      · exact sharing_begin H first kind row (stops first kind row)
+      · exact sharing_begin H first kind row (atomic_stops h expressions H first kind row)
       · exact sharing_prepares h free (newest_reached so.execution) H prep
       · omega
     | expression row e mem makes =>
