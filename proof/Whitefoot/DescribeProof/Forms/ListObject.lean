@@ -213,7 +213,8 @@ theorem sharing_list {R : Reader} {src : SourceProgram} {env : Env} {start : Ent
       s!"{f.point.pos}.{f.point.phase} {"argument"}" x key acts ty (Place.binding f.readAct "#list0")
       ((f.point.pos, 22), []) [] [(key, "#list0")] [] := by
     refine ⟨?_, ?_, argued, gives, handle_typed h.laws handles, ?_, plain_nil,
-      ⟨fun _ mem => nomatch mem, fun _ mem => nomatch mem⟩⟩
+      { own := fun _ mem => nomatch mem
+        spends := fun _ mem => nomatch mem }⟩
     · rw [stmt, rowReads, H.stands]
       exact List.mem_cons_self
     · rw [row, ← H.own, list_object_row (R.stateParams src) H.caller H.fn_ info first stmt scope stage whole object,
