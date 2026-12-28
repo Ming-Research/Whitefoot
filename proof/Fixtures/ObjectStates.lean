@@ -82,14 +82,14 @@ example : ¬ startAtType "Shared" := by
 def opens : List (Act carryingSetting) :=
   [.atomic "state" "version" (MT.owned (.int 8 false)) "guard"]
 
-example : Reader.OpenedAs (sharedType carriedType) opens "u8" := by
-  intro root ver ty site mem
+example : Reader.OpenedAs (sharedType carriedType) opens "u8" (fun _ => True) := by
+  intro root ver ty site mem _
   cases List.mem_singleton.mp mem
   rfl
 
-example : ¬ Reader.OpenedAs (sharedType carriedType) opens "Shared" := by
+example : ¬ Reader.OpenedAs (sharedType carriedType) opens "Shared" (fun _ => True) := by
   intro agree
-  exact absurd (agree "state" "version" (MT.owned (.int 8 false)) "guard" List.mem_cons_self) (by decide +kernel)
+  exact absurd (agree "state" "version" (MT.owned (.int 8 false)) "guard" List.mem_cons_self trivial) (by decide +kernel)
 
 /-! A counterexample to quantifying over all opening acts for one
 object. These are the state types of the primary and last bindings of
@@ -102,23 +102,70 @@ private def bindingType : MT → Option String
   | _ => none
 
 private def pairOpens : List (Act carryingSetting) :=
-  [.atomic "v" "work" (MT.owned (.int 64 false)) "main",
-   .atomic "w" "other" (MT.owned (.int 8 false)) "beside"]
+  [.atomic (referentName "v") "work" (MT.owned (.int 64 false)) "main",
+   .atomic (referentName "w") "other" (MT.owned (.int 8 false)) "beside"]
 
 example : bindingType (MT.owned (.int 64 false)) = some "u64" ∧
     bindingType (MT.owned (.int 8 false)) = some "u8" ∧
-    ¬ Reader.OpenedAs bindingType pairOpens "u64" := by
+    ¬ Reader.OpenedAs bindingType pairOpens "u64" (fun _ => True) := by
   refine ⟨rfl, rfl, fun agree => ?_⟩
-  have wrong := agree "w" "other" (MT.owned (.int 8 false)) "beside"
-    (List.mem_cons_of_mem _ List.mem_cons_self)
-  cases wrong
+  have wrong := agree (referentName "w") "other" (MT.owned (.int 8 false)) "beside"
+    (List.mem_cons_of_mem _ List.mem_cons_self) trivial
+  exact absurd wrong (by decide +kernel)
 
 /-- Even when both states are well typed, applying the second opening's
-type to the primary state, as GuardedStates requires, fails. -/
+type to the primary state, as the former GuardedStates required, fails. -/
 example : typedHeld carryingSetting (.owned (.int 64 false 0)) (MT.owned (.int 64 false)) = true ∧
     typedHeld carryingSetting (.owned (.int 8 false 3)) (MT.owned (.int 8 false)) = true ∧
     typedHeld carryingSetting (.owned (.int 64 false 0)) (MT.owned (.int 8 false)) = false := by
   decide +kernel
+
+private def pairStore (other : Nat) : Store :=
+  { roots := [(.binding ([], 0) "v", .ref ⟨.state ([], 0), []⟩),
+              (.binding ([], 0) "w", .ref ⟨.state ([], other), []⟩)] }
+
+private def mapsAt (other i : Nat) (ty : String) : Prop :=
+  Reader.OpenedAs bindingType pairOpens ty (Reader.BoundObject (pairStore other) ([], 0) ([], i))
+
+-- The two names select different objects and therefore different types.
+example : mapsAt 1 0 "u64" ∧ mapsAt 1 1 "u8" := by
+  constructor
+  · intro root ver ty site mem named
+    rcases List.mem_cons.mp mem with eq | last
+    · cases eq
+      rfl
+    · cases List.mem_singleton.mp last
+      unfold Reader.BoundObject at named
+      exact absurd named (by decide +kernel)
+  · intro root ver ty site mem named
+    rcases List.mem_cons.mp mem with eq | last
+    · cases eq
+      unfold Reader.BoundObject at named
+      exact absurd named (by decide +kernel)
+    · cases List.mem_singleton.mp last
+      rfl
+
+-- A wrong type on the second name fails, even when it aliases the first.
+example : ¬ mapsAt 1 1 "u64" ∧ ¬ mapsAt 0 0 "u64" := by
+  constructor <;> intro agree <;>
+    exact absurd (agree _ _ _ _ (List.mem_cons_of_mem _ List.mem_cons_self) rfl) (by decide +kernel)
+
+private def several : Atomic := { beside := [([], 1), ([], 0), ([], 1)] }
+
+example : several.held ([], 0) = [([], 0), ([], 1)] := by decide +kernel
+
+private def blocked : Machine SourcePt :=
+  { strands := [{ id := [1], frames := [], holding := [([], 1)] }] }
+
+-- The primary alone is available. The guard of the whole statement must wait.
+example : TargetsAvailable blocked [] [([], 0)] ∧ ¬ TargetsAvailable blocked [] (several.held ([], 0)) := by
+  constructor
+  · intro y hy _ i hi
+    obtain rfl := List.mem_singleton.mp hy
+    obtain rfl := List.mem_singleton.mp hi
+    decide +kernel
+  · intro free
+    exact free _ List.mem_cons_self (by decide +kernel) ([], 1) (by decide +kernel) List.mem_cons_self
 
 /-- A result slot has no declared handle binding. The event must give
 the type of the value in the symbolic state at creation. -/

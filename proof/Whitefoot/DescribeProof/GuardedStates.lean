@@ -77,11 +77,13 @@ theorem row_type {w : Witness R} {permits : HostPermits} (h : DescribePremises w
     (described : R.Described src env start (n :: later)) {s : StrandId} {f : Frame SourcePt} (ready : Ready n s f)
     {x : Strand SourcePt} (look : n.strand? s = some x) {store : Store} {evs : List RowEvent} {o : ObjId} {hd : Atomic}
     {next : SourcePt} (row : execRow x.reach (Code.rowAt (R.code src) f.point f.act) n.store [] =
-      .ok store evs (.atomicBegin o hd next)) (alone : hd.beside = []) :
-    ∃ fn t z target own, fn ∈ (R.source src).fns ∧ f.point.fn = fn.name ∧ f.point.caller = none ∧
-      stmtAt fn.body f.point.pos = some t ∧ t.stmt.prod = "atomic_stmt" ∧ atomicTargets t.stmt = [(z, target)] ∧
-      f.point.phase = 0 ∧ OneType w src env start received n o own ∧
-      ∀ ty, StateTy R src fn f.point.pos z ty → R.ownType src ty = some own := by
+      .ok store evs (.atomicBegin o hd next))
+    {st0 : State (R.setting src)} {acts : List (Act (R.setting src))}
+    {root ver site : String} {ty : (R.setting src).Ty}
+    (transfer : (SPt.of f.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src))
+    (act : Act.atomic root ver ty site ∈ acts) :
+    ∃ i own, i ∈ hd.held o ∧ Reader.BoundObject store f.act i root ∧
+      OneType w src env start received n i own ∧ R.ownType src ty = some own := by
   obtain ⟨strand, fn, s0, st0, inputs, H⟩ := here_of h covered free so described ready
     (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain h free (newest_reached so.execution) ready) row)
   have reach := newest_reached so.execution
@@ -104,29 +106,35 @@ theorem row_type {w : Witness R} {permits : HostPermits} (h : DescribePremises w
       ((reached_strands owned.1 owned.2.2.1).2.2 x (List.mem_of_find?_eq_some look)).redirect
     unfold Strand.reach
     split <;> exact none_
-  obtain ⟨z, target, targets, written⟩ : ∃ z target, atomicTargets s0.stmt = [(z, target)] ∧
-      ∃ a ∈ RowEvent.accesses evs, a.kind ≠ .read ∧ a.place = Place.binding f.act (binderName z (f.point.pos ++ [0])) := by
-    have code := H.source_of_non_goto row (by rintro _ eq; cases eq)
-    rw [code] at row
-    obtain ⟨_, _, ⟨z, target, targets, rfl, _⟩, written⟩ :=
-      binds_writes plain (atomicRow_binds H.fn_ H.caller H.stands kind phase) row
-        (by rintro _ _ _ eq; cases eq; exact alone)
-    exact ⟨z, target, targets, written⟩
-  obtain ⟨k, j, b, y, point, body, place, ⟨walk, walked⟩, ⟨own, typed⟩, one⟩ :=
+  obtain ⟨z, target, targets, rfl⟩ :=
+    ListedActs.atomic_act h.accepts h.reads h.laws H.mem H.named H.caller H.stands kind phase transfer act
+  have source := row
+  rw [H.source_of_non_goto row (by rintro _ eq; cases eq)] at source
+  obtain ⟨ws, ⟨_, _, _, _, writes, _⟩, recorded, _⟩ :=
+    binds_written plain (atomicRow_binds H.fn_ H.caller H.stands kind phase) source
+  obtain ⟨v, member⟩ := writes _ targets
+  obtain ⟨a, mem, write, atPlace⟩ := recorded _ member
+  obtain ⟨k, j, b, y, i, point, body, place, held, bound, ⟨walk, walked⟩, ⟨own, typed⟩, one⟩ :=
     AtomicBegins.declared (R := w.realized src env start received) owned agreed
-      ⟨reach, live, look, owes, run, callers, stack⟩ stack row written
+      ⟨reach, live, look, owes, run, callers, stack⟩ stack row
+      (p := Place.binding f.act (binderName z (f.point.pos ++ [0]))) ⟨a, mem, by rw [write]; decide, atPlace⟩
   obtain rfl : binderName z (f.point.pos ++ [0]) = y := (Root.binding.inj (congrArg Place.root place)).2
-  have there : n.obj? o ≠ none := by
-    have some_ := (counted h free reach live).registry.registered o walk walked
+  have there : n.obj? i ≠ none := by
+    have some_ := (counted h free reach live).registry.registered i walk walked
     exact fun none_ => by
       rw [none_] at some_
       cases some_
   have own_ := one own typed
-  refine ⟨fn, s0, z, target, own, H.mem, H.named, H.caller, H.stands, kind, targets, phase,
-    ⟨there, typed, fun t created => ?_⟩, fun ty is => ?_⟩
+  refine ⟨i, own, held, ?_, ⟨there, typed, fun t created => ?_⟩, ?_⟩
+  · unfold Reader.BoundObject
+    rw [show referentBinding (rootOf f.point.pos z) = some (binderName z (f.point.pos ++ [0])) from
+      referentBinding_referentName _]
+    exact bound
   · have other := (one t created).symm.trans own_
     exact (Prod.mk.inj (Option.some.inj other)).1
   · obtain ⟨rootTy, pageTy, pages, given, matches_⟩ := h.bindings fn H.mem f.point k j b H.named point body
+    obtain ⟨pre, post, rfl⟩ := List.append_of_mem act
+    have is := act_typed h.accepts h.reads h.laws H.mem (mem_bodyPositions H.stands) H.stands kind targets H.named transfer
     obtain ⟨t, root, refers⟩ := Option.bind_eq_some_iff.1 (is rootTy pageTy ⟨pages, given⟩)
     have m := matches_ _ t own .ref root own_
     dsimp only at m
@@ -144,23 +152,37 @@ theorem begun_type {w : Witness R} {permits : HostPermits} (h : DescribePremises
     {root ver site : String} {ty : (R.setting src).Ty}
     (transfer : (SPt.of f.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src))
     (act : Act.atomic root ver ty site ∈ acts) :
-    ∃ made earlier own, (made :: earlier) <:+ prior ∧ OneType w src env start received made o own ∧
+    ∃ i made earlier own, i ∈ hd.held o ∧ Reader.BoundObject m.store f.act i root ∧
+      (made :: earlier) <:+ prior ∧ OneType w src env start received made i own ∧
       R.ownType src ty = some own := by
-  obtain ⟨made, earlier, x, f', callers', store, evs, sub, ready, found, ran, eq, _⟩ :=
+  obtain ⟨made, earlier, x, f', callers', store, evs, sub, ready, found, ran, eq, ⟨after, sub1, step⟩, idle⟩ :=
     waited prior m so.execution st seen look mode
   rw [frames] at eq
   obtain ⟨rfl, rfl⟩ := List.cons.inj eq
-  have owned := (owned_reached h free (newest_reached so.execution)).1
-  have alone := ((reached_strands owned.1 owned.2.2.1).2.2 st (List.mem_of_find?_eq_some look)).alone _ _ _ _ mode
-  obtain ⟨fn, t, z, target, own, hf, named, caller, stands, kind, targets, zero, one, gives⟩ :=
-    row_type h covered free (soFar_before so sub) (so.before _ sub) ready found ran.row alone
-  obtain ⟨z', target', targets', rfl⟩ :=
-    ListedActs.atomic_act h.accepts h.reads h.laws hf named caller stands kind zero transfer act
-  rw [targets] at targets'
-  obtain ⟨rfl, _⟩ := Prod.mk.inj (List.mem_singleton.1 targets')
-  obtain ⟨pre, post, rfl⟩ := List.append_of_mem act
-  exact ⟨made, earlier, own, sub, one,
-    gives ty (act_typed h.accepts h.reads h.laws hf (mem_bodyPositions stands) stands kind targets named transfer)⟩
+  have before := soFar_before so sub
+  obtain ⟨i, own, held, bound, one, mapped⟩ :=
+    row_type h covered free before (so.before _ sub) ready found ran.row transfer act
+  refine ⟨i, made, earlier, own, held, ?_, sub, one, mapped⟩
+  obtain ⟨stored, st1, callers1, look1, going1, pend1, mode1, frames1⟩ := begins_after ready found ran.row step
+  have since := (waiting_since (R := w.realized src env start received) (fun _ => owned_reached h free)
+    look1 going1 pend1 mode1 frames1 prior m so.execution sub1 fun n rest sub' longer k =>
+      idle n rest (sub'.trans (List.suffix_cons _ _)) (by simp only [List.length_cons] at longer; omega) k).2.1
+  have sid := ready_id h free (newest_reached before.execution) ready
+  unfold Reader.BoundObject at bound ⊢
+  cases key : referentBinding root with
+  | none => rw [key] at bound; cases bound
+  | some name =>
+    rw [key] at bound
+    have kept := since.root (.binding f.act name) sid
+    rw [stored] at kept
+    change m.store.root? (.binding f.act name) = _
+    exact kept.trans bound
+
+theorem bound_unique {store : Store} {act : ActId} {root : String} {i j : ObjId}
+    (a : Reader.BoundObject store act i root) (b : Reader.BoundObject store act j root) : i = j := by
+  unfold Reader.BoundObject at a b
+  cases a.symm.trans b
+  rfl
 
 /-- A state that meets a type meets each other type the map gives the same. -/
 theorem meets_other {sp : SourceStateParams (R.setting src)} {tc : TypeCells R.BodyTy}
@@ -193,7 +215,7 @@ theorem recorded_meets {w : Witness R} {permits : HostPermits} (h : DescribePrem
     obtain ⟨objectTy, gives, meets⟩ := h.started
     have shared := ((StartState.realized (R := w.realized src env start received) owned.1).objects i x get).1
     refine described.2.brought m rfl objectTy (fun m1 mem s1 g i1 brought waits => ?_) meets i x ty get shared ?_
-    · obtain ⟨st1, callers, hd, seen, next, look, _, mode, frames⟩ := waits
+    · obtain ⟨st1, callers, primary, hd, seen, next, look, _, mode, frames, _⟩ := waits
       obtain ⟨before, after, eq⟩ := List.append_of_mem mem
       have at1 : (m1 :: after) <:+ (m :: prior) := ⟨before, eq.symm⟩
       have so1 : DescribedSoFar (R := R) src env start received m1 after := by
@@ -201,8 +223,9 @@ theorem recorded_meets {w : Witness R} {permits : HostPermits} (h : DescribePrem
         · cases same
           exact so
         · exact soFar_before so shorter
-      intro st0 acts transfer root ver ty1 site act
-      obtain ⟨_, _, own1, _, one1, type1⟩ := begun_type h covered free so1 look mode frames transfer act
+      intro st0 acts transfer root ver ty1 site act bound
+      obtain ⟨j, _, _, own1, _, named, _, one1, type1⟩ := begun_type h covered free so1 look mode frames transfer act
+      obtain rfl := bound_unique named bound
       obtain ⟨x1, get1⟩ := Option.isSome_iff_exists.1 brought
       rw [type1, ← one1.one (objectTy i1) (.inl ⟨i1, x1, rfl, get1, gives i1 x1 get1⟩)]
     · rw [type, ← one.one (objectTy i) (.inl ⟨i, x, rfl, get, gives i x get⟩)]
@@ -269,7 +292,7 @@ open DescribeProof DescribeProof.GuardedStates DescribeProof.Others DescribeProo
 /-- #2011: the state a waiting atomic statement will read, no other strand holding the
 object, is of the statement's type and meets what the type carries. -/
 theorem guardedStatesTyped : GuardedStatesTyped := by
-  intro covered _ _ R w permits src env start received h free m prior so s f st callers o header seen next look owes mode
+  intro covered _ _ R w permits src env start received h free m prior so s f st callers primary header seen next look owes mode
     frames alone st0 acts root ver ty site transfer act
   have reach := newest_reached so.execution
   obtain ⟨owned, _⟩ := owned_reached h free reach
@@ -286,6 +309,8 @@ theorem guardedStatesTyped : GuardedStatesTyped := by
     · exact none_
     · rw [mode] at other
       cases other
+  obtain ⟨o, made, earlier, own, held, bound, sub, one, type⟩ := begun_type h covered free so look mode frames transfer act
+  refine ⟨o, held, bound, ?_⟩
   have unheld : ∀ y ∈ m.strands, o ∉ y.holding := by
     intro y hy
     by_cases same : y.id = s
@@ -294,8 +319,7 @@ theorem guardedStatesTyped : GuardedStatesTyped := by
       obtain rfl := Option.some.inj found
       rw [holds]
       exact List.not_mem_nil
-    · exact alone y hy same
-  obtain ⟨made, earlier, own, sub, one, type⟩ := begun_type h covered free so look mode frames transfer act
+    · exact alone y hy same o held
   cases prior with
   | nil => exact absurd (List.suffix_nil.1 sub) (List.cons_ne_nil _ _)
   | cons m0 before =>
@@ -314,36 +338,43 @@ theorem guardedStatesTyped : GuardedStatesTyped := by
           refine Classical.byContradiction fun none_ => unheld0 fun y hy held => none_ ⟨y, hy, held⟩
         obtain ⟨s0, g, fn, b, t, x, target, ty1, ready0, E⟩ := ended_state h covered free so0 described0 step hy held unheld
         -- The statement that ended began on the object at its one type.
-        obtain ⟨n, rest, k, _, _, _, _, within, ⟨_, _, _, _, _, found, _, mode, frames⟩, edge, atomic⟩ :=
+        obtain ⟨n, rest, k, _, _, _, _, within, ⟨_, _, _, _, _, _, found, _, mode, frames, _⟩, bound0, edge, atomic⟩ :=
           E.waited h covered free so0 ready0
-        obtain ⟨_, _, _, sub', one', type'⟩ := begun_type h covered free (soFar_before so within)
+        obtain ⟨i, _, _, _, _, named, sub', one', type'⟩ := begun_type h covered free (soFar_before so within)
           found mode frames edge atomic
+        obtain rfl := bound_unique named bound0
         obtain rfl := OneType.same earlier_ sub (sub'.trans ((List.suffix_cons _ _).trans within)) one one'
         exact meets_other h.types type' type E.met
     obtain ⟨live, value⟩ := met unheld
-    obtain ⟨ob, found, alive⟩ := all_live h free _ m so.execution st mem o (.inr (by rw [mode]; simp [Mode.begun, Atomic.target_mem_held]))
+    obtain ⟨ob, found, alive⟩ := all_live h free _ m so.execution st mem o (.inr (by rw [mode]; simp [Mode.begun, held]))
     -- Source guards have no word to read first. The guard fit therefore
     -- witnesses a state root, which the registry assigns only to shared objects.
     have words := (GuardPoints.noWords (c := R.started src start received)
       (siteCode_guardsNameNoWord (R.code src)) reach look mode).1
-    have beside := (shapes.2.2 st mem).alone _ _ _ _ mode
     have atGuard : ∀ {n}, Reaches (R.started src start received) env
         (Machine.start (R.started src start received)) n → n.ended = none → n.strands = m.strands →
         HandleMoves.Shared n o := by
       intro n path running strands
       have fit := (owned_reached h free path).1.known.contents.guardFit running st (strands.symm ▸ mem)
-      have no : (n.strands.any fun x => x.id != st.id && x.holding.contains o) = false := by
+      have no : ((header.held primary).any fun i =>
+          n.strands.any fun x => x.id != st.id && x.holding.contains i) = false := by
         rw [strands, List.any_eq_false]
+        intro i hi
+        rw [List.any_eq_false]
         intro y hy
-        simp [unheld y hy]
+        rw [ExitOthers.strand_id look]
+        by_cases eq : y.id = s
+        · simp [eq]
+        · simp [alone y hy eq i hi]
       unfold guardStateFit at fit
-      simp only [owes, mode, words, List.getElem?_nil, Option.isSome_none, Atomic.held, beside,
-        freshObjects, List.any_cons, List.any_nil, no, Bool.false_or] at fit
+      simp only [owes, mode, words, List.getElem?_nil, Option.isSome_none, no, Bool.false_or] at fit
       split at fit
-      · split at fit
-        · obtain ⟨v, root⟩ := Option.isSome_iff_exists.mp (CountControls.state_there fit)
+      · obtain ⟨⟨x, p⟩, _, hits⟩ := List.any_eq_true.mp (List.all_eq_true.mp fit o held)
+        have hit := (Bool.and_eq_true_iff.mp hits).2
+        split at hit
+        · obtain ⟨v, root⟩ := Option.isSome_iff_exists.mp (CountControls.state_there hit)
           exact (counted h free path running).registry.state .shared o v root
-        · cases fit
+        · cases hit
       · cases fit
     have shared : ob.kind = .shared := by
       by_cases running : m.ended = none

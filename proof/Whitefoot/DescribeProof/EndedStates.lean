@@ -1,3 +1,5 @@
+import Whitefoot.DescribeProof.Forms.RowEnd
+import Whitefoot.OwnProofs.AtomicBegins
 import Whitefoot.DescribeProof.ArrivalReads
 import Whitefoot.DescribeProof.Forms.Inside
 import Whitefoot.DescribeProof.ObjectRoots
@@ -68,7 +70,7 @@ theorem began_type {w : Witness R} {permits : HostPermits} (h : DescribePremises
     (described : R.Described src env start (n :: later)) {s : StrandId} {g : Frame SourcePt} (ready : Ready n s g)
     {fn : SourceFn} (hf : fn ∈ (R.source src).fns) (named : g.point.fn = fn.name) {t target : Tree} {x : String}
     (stands : stmtAt fn.body g.point.pos = some t) (kind : t.stmt.prod = "atomic_stmt")
-    (targets : atomicTargets t.stmt = [(x, target)]) (zero : g.point.phase = 0) :
+    (targets : (x, target) ∈ atomicTargets t.stmt) (zero : g.point.phase = 0) :
     ∃ st0 acts v ty site, (SPt.of g.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) ∧
       Act.atomic (rootOf g.point.pos x) v ty site ∈ acts ∧ StateTy R src fn g.point.pos x ty := by
   obtain ⟨_, fn', _, st0, _, H⟩ := here_of h covered free so described ready (by
@@ -168,11 +170,11 @@ state type. -/
 theorem began_act {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId}
-    {f : Frame SourcePt} (ready : Ready m s f) {b : SPos} {o : ObjId} (began : LastBegan (R.code src) prior f.act b o)
+    {f : Frame SourcePt} (ready : Ready m s f) {b : SPos} {os : List ObjId} (began : LastBegan (R.code src) prior f.act b os)
     {fn : SourceFn} (hf : fn ∈ (R.source src).fns) (named : f.point.fn = fn.name) {t target : Tree} {x : String}
     (stands : stmtAt fn.body b = some t) (kind : t.stmt.prod = "atomic_stmt")
-    (targets : atomicTargets t.stmt = [(x, target)]) :
-    ∃ n later g st0 acts v ty site, (n :: later) <:+ prior ∧ Began.Begins (R.code src) n f.act b o ∧ Ready n s g ∧
+    (targets : (x, target) ∈ atomicTargets t.stmt) :
+    ∃ n later g st0 acts v ty site, (n :: later) <:+ prior ∧ Began.Begins (R.code src) n f.act b os ∧ Ready n s g ∧
       g.point.fn = fn.name ∧ g.point.pos = b ∧ g.point.phase = 0 ∧
       (SPt.of g.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) ∧
       Act.atomic (rootOf b x) v ty site ∈ acts ∧ StateTy R src fn b x ty := by
@@ -185,16 +187,19 @@ theorem began_act {w : Witness R} {permits : HostPermits} (h : DescribePremises 
     (so.before _ sub) there hf fn1 stands kind targets zero
   exact ⟨n, later, g, st0, acts, v, ty, site, sub, begins, there, fn1, rfl, zero, transfer, mem, typed⟩
 
-/-- The source may list several targets. At a realized begin chapter 7's
-control check still requires the header to have no other target. -/
-theorem single_target {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+/-- Recover a source binding for this particular member of the holding
+list. Its row wrote the binding, even if another binding names it too. -/
+theorem target_for {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId}
-    {f : Frame SourcePt} (ready : Ready m s f) {b : SPos} {o : ObjId} (began : LastBegan (R.code src) prior f.act b o)
-    {fn : SourceFn} (hf : fn ∈ (R.source src).fns) (named : f.point.fn = fn.name) {t : Tree}
+    {f : Frame SourcePt} (ready : Ready m s f) {b : SPos} {os : List ObjId} (began : LastBegan (R.code src) prior f.act b os)
+    {i : ObjId} (held : i ∈ os) {fn : SourceFn} (hf : fn ∈ (R.source src).fns) (named : f.point.fn = fn.name) {t : Tree}
     (stands : stmtAt fn.body b = some t) (kind : t.stmt.prod = "atomic_stmt") :
-    ∃ x target, atomicTargets t.stmt = [(x, target)] := by
-  obtain ⟨n, later, sub, ⟨g, z, store, evs, hd, next, there, act, rfl, zero, found, row⟩, _⟩ := began
+    ∃ x target store, (x, target) ∈ atomicTargets t.stmt ∧ LastStored (R.code src) prior f.act b store ∧
+      store.get? (Place.binding f.act (binderName x (b ++ [0]))) = some (.ref ⟨.state i, []⟩) := by
+  obtain ⟨n, later, sub, ⟨g, z, store, evs, primary, hd, next, there, act, rfl, zero, found, row, rfl⟩, last⟩ := began
+  have latest : LastStored (R.code src) prior f.act g.point.pos store :=
+    ⟨n, later, sub, ⟨g, z, evs, primary, hd, next, there, act, rfl, zero, found, row⟩, last⟩
   rw [ready_id h free (newest_reached so.execution) ready] at there found
   have fn1 := (one_function h covered free prior.length prior m (Nat.le_refl _) so s f ready n later g
     (sub.trans (List.suffix_cons _ _)) there act).trans named
@@ -208,16 +213,24 @@ theorem single_target {w : Witness R} {permits : HostPermits} (h : DescribePremi
   have reach := newest_reached so0.execution
   obtain ⟨live, y, look, _, owes, run, callers, stack⟩ := id there
   obtain rfl := Option.some.inj (found.symm.trans look)
-  obtain ⟨_, _, _, _, _, _, at_⟩ := SharesKept.at_of (R := w.realized src env start received)
-    (owned_reached h free reach).1 (s := s) (f := g) (st := z) ⟨reach, live, found, owes, run, callers, stack⟩ row
-  have alone := Strands.controlMatches_alone at_.control
+  obtain ⟨reached, agreed⟩ := owned_reached h free reach
+  obtain ⟨a, mem, write, bound⟩ := AtomicBegins.written_for (R := w.realized src env start received)
+    reached agreed (s := s) (f := g) (st := z) ⟨reach, live, found, owes, run, callers, stack⟩ stack row held
   obtain rfl := Option.some.inj (found.symm.trans H.at_)
   have code := H.source_of_non_goto row (by rintro _ eq; cases eq)
   rw [code] at row
-  obtain ⟨_, _, ⟨x, target, targets, _⟩, _⟩ :=
+  obtain ⟨ws, ⟨_, _, _, _, _, all⟩, writes, _⟩ :=
     binds_ran H.reach_plain (atomicRow_binds H.fn_ H.caller H.stands kind zero) row
-      (by rintro _ _ _ eq; cases eq; exact alone)
-  exact ⟨x, target, targets⟩
+  obtain ⟨v, hv⟩ := (writes a mem write).resolve_left (by simp [RowEvent.accesses])
+  obtain ⟨⟨x, target⟩, targets, eq⟩ := (all _ hv).1
+  change a.place = Place.binding g.act (binderName x (g.point.pos ++ [0])) at eq
+  rw [eq, act] at bound
+  exact ⟨x, target, store, targets, latest, bound⟩
+
+private theorem leaves_own {σ : StateSetting} {r : String} : ∀ (xs : List String) {st : State σ},
+    st.formal? r = none → (st.applyAll (RootTypes.leaving xs)).formal? r = none
+  | [], _, h => h
+  | x :: xs, _, h => leaves_own xs (leave_own (root := x) h)
 
 /-- What is known where a step makes an object held by no strand: the atomic
 statement at `b` of the function `fn` completes, which the activation of the frame
@@ -231,9 +244,9 @@ structure Ended (R : Reader) (src : SourceProgram) (prior : List (Machine Source
   here : b ∈ fnPositions fn
   stands : stmtAt fn.body b = some t
   kind : t.stmt.prod = "atomic_stmt"
-  targets : atomicTargets t.stmt = [(x, target)]
+  targets : (x, target) ∈ atomicTargets t.stmt
   later : f.point.phase ≠ 0
-  began : LastBegan (R.code src) prior f.act b o
+  began : Began.Bound (R.code src) prior f.act b x o
   type : StateTy R src fn b x ty
   met : R.StateMeets src m' o ty
 
@@ -275,7 +288,7 @@ theorem ended_state {w : Witness R} {permits : HostPermits} (h : DescribePremise
   have staged : Stage fn.body f.point.pos f.point.phase := tops.staged _ List.mem_cons_self fn H.fn_
   obtain ⟨b, t, opened, stands, first⟩ : ∃ b t,
       Open fn.body b f.point.pos f.point.phase ∧ stmtAt fn.body b = some t ∧
-        ∀ x target, atomicTargets t.stmt = [(x, target)] → LetsFirst (rootOf b x) e := by
+        ∀ x target, (x, target) ∈ atomicTargets t.stmt → LetsRoot (rootOf b x) e := by
     rcases phase with seven | twelve
     · have at_ := staged.ends seven
       have kind : s0.stmt.prod = "atomic_stmt" := by
@@ -284,8 +297,8 @@ theorem ended_state {w : Witness R} {permits : HostPermits} (h : DescribePremise
         rw [H.stands, Option.map_some] at at'
         exact Option.some.inj at'
       exact ⟨_, s0, ⟨by rw [seven]; rfl, .inr ⟨rfl, seven, at_⟩⟩, H.stands,
-        symEdges_seven_first H.stands seven kind e he⟩
-    · obtain ⟨b, t, around, stands, first⟩ := symEdges_twelve_first twelve e he
+        symEdges_seven_root H.stands seven kind e he⟩
+    · obtain ⟨b, t, around, stands, first⟩ := symEdges_twelve_root twelve e he
       exact ⟨b, t, ⟨by rw [twelve]; rfl, .inl (around_of around)⟩, stands, first⟩
   have kind : t.stmt.prod = "atomic_stmt" := by
     have at' : AtomicAt fn.body b := by
@@ -295,60 +308,55 @@ theorem ended_state {w : Witness R} {permits : HostPermits} (h : DescribePremise
     unfold AtomicAt Formed.prodAt at at'
     rw [stands, Option.map_some] at at'
     exact Option.some.inj at'
-  obtain ⟨_, began0, _⟩ := tops.held _ List.mem_cons_self b ⟨fn, H.fn_, opened⟩
-  obtain ⟨x, target, targets⟩ := single_target h covered free so ready began0 H.mem H.named stands kind
+  have began0 : LastBegan (R.code src) prior f.act b st.holding :=
+    (tops.held _ List.mem_cons_self b ⟨fn, H.fn_, opened⟩).1
+  obtain ⟨x, target, store0, targets, latest, bound⟩ :=
+    target_for h covered free so ready began0 holds H.mem H.named stands kind
   have first := first x target targets
-  have memTarget : (x, target) ∈ atomicTargets t.stmt := by rw [targets]; exact List.mem_cons_self
-  -- The object the strand holds is where the reading places the root.
-  obtain ⟨obj, r, one, record, placed⟩ := open_held h covered free so look frames H.fn_ H.stands opened stands memTarget
-  obtain rfl : o = obj := by
-    rw [one] at holds
-    exact List.mem_singleton.1 holds
   have inside : AtomicInside.Inside b (f.point.pos, f.point.phase) := by
     rcases opened.2 with around | ⟨eq, seven, _⟩
     · exact .inl ((around.inBlock H.stands).trans (List.dropLast_prefix _))
     · exact .inr ⟨eq.symm, .inl seven⟩
-  obtain ⟨o', place, began⟩ := placed_inside h covered free so ready H.fn_ stands kind memTarget inside
+  obtain ⟨o', place, began⟩ := placed_inside h covered free so ready H.fn_ stands kind targets inside
   have place : (R.reading src m prior s f).place (rootOf b x) = some ⟨.state o', []⟩ := place
   obtain rfl : o = o' := by
-    have there := (Arrivals.reading_record record).2.1
-    rw [there] at place
-    unfold placesAt at place
-    rw [show referentBinding (rootOf b x) = some (binderName x (b ++ [0])) from referentBinding_referentName _] at place
-    dsimp only at place
-    rw [show r.opened.lookup (rootOf b x) = some ⟨.state o, []⟩ from placed] at place
-    have place : (some ⟨.state o, []⟩ : Option Place) = some ⟨.state o', []⟩ := place
-    cases place
+    obtain ⟨other, last, get⟩ := began.2
+    obtain rfl := latest.one last
+    cases bound.symm.trans get
     rfl
   have here : b ∈ fnPositions fn := mem_bodyPositions stands
   -- The state the edge leaves from, and the type of its root.
   obtain ⟨taken, begins, transfer⟩ := all e he
-  obtain ⟨left, acts⟩ := first.acts
+  obtain ⟨pre, left, acts⟩ := first.acts
   rw [begins.2 first.passed, acts] at transfer
   have formed := H.formed _ transfer
-  have rooted : (st0.rootVer (rootOf b x)).isSome = true := (Bool.and_eq_true_iff.1 formed).1
+  let cut := st0.applyAll (RootTypes.leaving pre)
+  have split := RootTypes.formed_append formed
+  have rooted : (cut.rootVer (rootOf b x)).isSome = true := (Bool.and_eq_true_iff.1 split.2).1
   obtain ⟨ver, at_⟩ := Option.isSome_iff_exists.1 rooted
-  have wf : StateProof.Extend.WF st0 := StateProof.Extend.wellFormed_iff.1 H.wellFormed
+  have wf : StateProof.Extend.WF cut :=
+    RootTypes.applyAll_wf h.laws (StateProof.Extend.wellFormed_iff.1 H.wellFormed) split.1
   obtain ⟨ty, type⟩ := StateProof.Writes.version_typed wf at_
   have typed : StateTy R src fn b x ty :=
-    root_typed h.accepts h.reads h.laws H.mem here stands kind targets (p := SPt.of f.point) H.named (pre := [])
+    root_typed h.accepts h.reads h.laws H.mem here stands kind targets (p := SPt.of f.point) H.named (pre := RootTypes.leaving pre)
       transfer at_ type
   refine ⟨s, f, fn, b, t, x, target, ty, ready, H.mem, H.named, here, stands, kind, targets,
     by omega, began, typed, fun _ => ?_⟩
   -- What acceptance judged of the root there.
-  have own := own_state h.accepts h.reads h.laws H.state b x
+  have own := leaves_own pre (own_state h.accepts h.reads h.laws H.state b x)
   have judged : ((R.setting src).carries ty ≠ [] →
-      judgeCarried (R.derives src) (st0.perform (.read (LeftStates.stateName st0) (rootOf b x) [])) ty
-        (LeftStates.stateName st0) = []) := fun carries =>
-    LeftStates.left_judged (pre := []) (types_judged h.accepts) transfer
+      judgeCarried (R.derives src) (cut.perform (.read (LeftStates.stateName cut) (rootOf b x) [])) ty
+        (LeftStates.stateName cut) = []) := fun carries =>
+    LeftStates.left_judged (pre := RootTypes.leaving pre) (types_judged h.accepts) transfer
       (by
         obtain ⟨n, later, g, st1, acts1, v1, ty1, site1, _, _, _, fn1, _, _, opens, act, _⟩ :=
-          began_act h covered free so ready began H.mem H.named stands kind targets
+          began_act h covered free so ready began0 H.mem H.named stands kind targets
         have listed := LeftStates.atomic_root opens act
         rw [show (SPt.of g.point).fn = (SPt.of f.point).fn from fn1.trans H.named.symm] at listed
         exact listed) at_ type carries
   obtain ⟨_, folds, v, admits, covers⟩ := taken_covers covered R src h.accepts h.reads h.laws h.sound (acts := [])
     rfl H.state (traced_run H.traced) (.nil st0 _ _)
+  have covers := leaves_cover pre covers
   have same : m'.store = m.store := stores
   have constants : ∀ c, ((R.setting src).constant c).isSome = true →
       (m.store.get? ⟨.constant c, []⟩).isSome = true := by
@@ -365,14 +373,14 @@ theorem ended_state {w : Witness R} {permits : HostPermits} (h : DescribePremise
       obtain ⟨q, atq, agrees⟩ := covers.2.2.2.1 (rootOf b x, ver) (StateProof.mem_of_lookup _ at_)
       have atq : (R.reading src m prior s f).place (rootOf b x) = some q := atq
       obtain rfl := Option.some.inj (place.symm.trans atq)
-      have agrees : RootAgreement st0 _ _ _ (rootOf b x) ver _ := agrees
+      have agrees : RootAgreement cut _ _ _ (rootOf b x) ver _ := agrees
       unfold RootAgreement at agrees
-      rw [show st0.formal? (rootOf b x) = none from own] at agrees
+      rw [show cut.formal? (rootOf b x) = none from own] at agrees
       exact agrees.2.1 _ _ there type
     refine ⟨value, fun history => ?_⟩
-    refine LeftStates.left_met h.laws h.sound (fun c u k hk => (h.reads.constants c u k hk).1) H.wellFormed covers folds
+    refine LeftStates.left_met h.laws h.sound (fun c u k hk => (h.reads.constants c u k hk).1) (StateProof.Extend.wellFormed_iff.2 wf) covers folds
       constants (fun c u k hk => (folds c u k hk).1)
-      (h.constantsSeen (SPt.of f.point) st0 _ [] _ transfer rfl) own at_ place there type (fun carries => ?_) judged history
+      (h.constantsSeen (SPt.of f.point) st0 _ (RootTypes.leaving pre) _ transfer rfl) own at_ place there type (fun carries => ?_) judged history
       (.state o)
     obtain ⟨none_, parts⟩ := h.reads.carriers ty carries
     refine ⟨none_, fun bits signed n eq => ?_⟩
@@ -411,9 +419,13 @@ theorem Ended.waited {w : Witness R} {permits : HostPermits} (h : DescribePremis
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) {o : ObjId} {fn : SourceFn} {b : SPos} {t target : Tree}
     {x : String} {ty : (R.setting src).Ty} (E : Ended R src prior m' o f fn b t x target ty) :
     ∃ n rest g st0 acts ver site, (n :: rest) <:+ (m :: prior) ∧ Reader.WaitsOn n s g o ∧
+      Reader.BoundObject n.store g.act o (rootOf b x) ∧
       (SPt.of g.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) ∧
       Act.atomic (rootOf b x) ver ty site ∈ acts := by
-  obtain ⟨a, earlier, sub, ⟨g, strand, store, evs, hd, next, first, act, pos, zero, found, row⟩, last⟩ := E.began
+  obtain ⟨⟨os, lastBegin, held⟩, store0, latest, bound⟩ := E.began
+  obtain ⟨a, earlier, sub, ⟨g, strand, store, evs, primary, hd, next, first, act, pos, zero, found, row, rfl⟩, last⟩ := lastBegin
+  obtain rfl : store0 = store := latest.one ⟨a, earlier, sub, ⟨g, strand, evs, primary, hd, next,
+    first, act, pos, zero, found, row⟩, last⟩
   have sid := ready_id h free (newest_reached so.execution) ready
   rw [sid] at first found
   have within := sub.trans (List.suffix_cons m prior)
@@ -446,7 +458,7 @@ theorem Ended.waited {w : Witness R} {permits : HostPermits} (h : DescribePremis
       exact E.later zero
     · exact last n _ shorter (Nat.lt_succ_self _) ⟨g, by rw [sid]; exact again, act, pos, zero⟩
   subst from_
-  obtain ⟨_, st, callers, look, _, pending, mode, frames⟩ :=
+  obtain ⟨stored, st, callers, look, _, pending, mode, frames⟩ :=
     begins_after (c := R.started src start received) first found row step
   have named := (one_function h covered free prior.length prior m (Nat.le_refl _) so s f ready a earlier g
     within first act).trans E.named
@@ -454,8 +466,12 @@ theorem Ended.waited {w : Witness R} {permits : HostPermits} (h : DescribePremis
   obtain ⟨st0, acts, ver, u, site, transfer, atomic, type⟩ := began_type h covered free so0 (so.before _ sub)
     first E.mem named E.stands E.kind E.targets zero
   obtain rfl := StateTy.one h.reads E.mem E.type type
-  exact ⟨n, _, g, st0, acts, ver, site, sub', ⟨st, callers, hd, [], next, look, pending, mode, frames⟩,
-    transfer, atomic⟩
+  refine ⟨n, _, g, st0, acts, ver, site, sub', ⟨st, callers, primary, hd, [], next, look, pending, mode, frames, held⟩,
+    ?_, transfer, atomic⟩
+  unfold Reader.BoundObject
+  rw [show referentBinding (rootOf g.point.pos x) = some (binderName x (g.point.pos ++ [0])) from
+    referentBinding_referentName _, stored, act]
+  exact bound
 
 end EndedStates
 end DescribeProof

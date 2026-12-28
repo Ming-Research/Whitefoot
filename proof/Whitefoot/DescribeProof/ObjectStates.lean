@@ -77,6 +77,7 @@ theorem preserved (h : DescribePremises w permits src env start received) (cover
     (so : DescribedSoFar (R := R) src env start received m' (m :: prior)) (there : m.obj? o ≠ none)
     (type : R.ownType src ty = some own) (met : R.StateMeets src m o ty)
     (atWait : ∀ n rest s g st0 acts root ver u site, (n :: rest) <:+ (m :: prior) → Reader.WaitsOn n s g o →
+      Reader.BoundObject n.store g.act o root →
       (SPt.of g.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) →
       Act.atomic root ver u site ∈ acts → R.ownType src u = some own) :
     R.StateMeets src m' o ty := by
@@ -89,8 +90,8 @@ theorem preserved (h : DescribePremises w permits src env start received) (cover
   have before := soFar_before so (List.suffix_refl _)
   obtain ⟨_, _, _, _, _, _, _, _, ready, E⟩ := ended_state h covered free before (so.before _ (List.suffix_refl _))
     step mem held alone
-  obtain ⟨_, _, _, _, _, _, _, sub, wait, edge, atomic⟩ := E.waited h covered free before ready
-  exact meets_other h.types (atWait _ _ _ _ _ _ _ _ _ _ sub wait edge atomic) type E.met alone
+  obtain ⟨_, _, _, _, _, _, _, sub, wait, bound, edge, atomic⟩ := E.waited h covered free before ready
+  exact meets_other h.types (atWait _ _ _ _ _ _ _ _ _ _ sub wait bound edge atomic) type E.met alone
 
 /-- The description for every object created so far. -/
 theorem made (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
@@ -117,9 +118,10 @@ theorem made (h : DescribePremises w permits src env start received) (covered : 
         birth.absent, Option.isSome_iff_ne_none.2 birth.present, birth.step, birth.ready, rfl⟩
     have prev := (so.before _ (List.suffix_refl _)).2.made m rfl o _ acts x st ty old listed at_ type own u as_ to_
     refine preserved h covered free so there to_ prev ?_
-    rintro a earlier t g _ _ _ _ _ _ within ⟨_, _, _, _, _, look, _, mode, frames⟩ edge atomic
-    obtain ⟨_, _, _, sub', one, mapped⟩ := GuardedStates.begun_type h covered free (soFar_before so within)
+    rintro a earlier t g _ _ _ _ _ _ within ⟨_, _, _, _, _, _, look, _, mode, frames, _⟩ bound edge atomic
+    obtain ⟨i, _, _, _, _, named, sub', one, mapped⟩ := GuardedStates.begun_type h covered free (soFar_before so within)
       look mode frames edge atomic
+    obtain rfl := bound_unique named bound
     have eq := creation_type h free ex shorter birth listed at_ type (sub'.trans ((List.suffix_cons _ _).trans within)) one
     exact mapped.trans (eq.symm.trans as_)
 
@@ -154,9 +156,9 @@ theorem brought (h : DescribePremises w permits src env start received) (covered
     have prev := (so.before _ (List.suffix_refl _)).2.brought m rfl objectTy
       (fun n mem => waited n (List.mem_cons_of_mem _ mem)) meets i x ty get shared as_
     refine preserved h covered free so there as_ prev ?_
-    intro n later s f st acts root ver u site sub wait edge atomic
+    intro n later s f st acts root ver u site sub wait bound edge atomic
     exact waited n (List.mem_cons_of_mem _ (sub.subset List.mem_cons_self)) s f i (Option.isSome_iff_exists.2 ⟨x, get⟩)
-      wait st acts edge root ver u site atomic
+      wait st acts edge root ver u site atomic bound
 
 end DescribeProof.ObjectStates
 

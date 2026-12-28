@@ -903,8 +903,10 @@ theorem open_held {w : Witness R} {permits : HostPermits} (h : DescribePremises 
       · cases eq
         exact so
       · exact soFar_before so shorter
-    refine opened_inside h covered free later.length later n (Nat.le_refl _) soN s g ready fn b t x target
-      (by rw [same]; exact found) stands kind targets_ ?_
+    suffices inside : AtomicInside.Inside b (g.point.pos, g.point.phase) by
+      obtain ⟨r, i, record, place, bound⟩ := opened_inside h covered free later.length later n (Nat.le_refl _)
+        soN s g ready fn b t x target (by rw [same]; exact found) stands kind targets_ inside
+      exact ⟨r, i, record, place, bound.1⟩
     rcases o'.2 with around | ⟨eq, seven, _⟩
     · exact .inl ((around.inBlock at').trans (List.dropLast_prefix _))
     · exact .inr ⟨eq.symm, .inl seven⟩

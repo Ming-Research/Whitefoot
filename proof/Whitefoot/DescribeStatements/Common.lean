@@ -748,13 +748,18 @@ def StateMeets (src : SourceProgram) (m : Machine SourcePt) (o : ObjId) (ty : (R
 /-- Strand `s` of a machine waits in frame `f` at the guard of an atomic
 statement on object `o`, having finished what its row owed [SHARE-3]. -/
 def WaitsOn (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt) (o : ObjId) : Prop :=
-  ∃ st callers header seen next, m.strand? s = some st ∧ st.pending = [] ∧
-    st.mode = .atomic o header seen next ∧ st.frames = f :: callers
+  ∃ st callers primary header seen next, m.strand? s = some st ∧ st.pending = [] ∧
+    st.mode = .atomic primary header seen next ∧ st.frames = f :: callers ∧ o ∈ header.held primary
+
+/-- The opening root names the object reached through its own binding. -/
+def BoundObject (store : Store) (act : ActId) (o : ObjId) (root : String) : Prop :=
+  (referentBinding root).bind (fun x => store.get? (Place.binding act x)) = some (.ref ⟨.state o, []⟩)
 
 /-- At a wait, each act that opens a state gives it the object's type.
 The type map is the same one used at creation. -/
-def OpenedAs {σ : StateSetting} {T : Type} (ownType : σ.Ty → Option T) (acts : List (Act σ)) (own : T) : Prop :=
-  ∀ root ver ty site, Act.atomic root ver ty site ∈ acts → ownType ty = some own
+def OpenedAs {σ : StateSetting} {T : Type} (ownType : σ.Ty → Option T) (acts : List (Act σ)) (own : T)
+    (names : String → Prop) : Prop :=
+  ∀ root ver ty site, Act.atomic root ver ty site ∈ acts → names root → ownType ty = some own
 
 /-- At each machine of `ms` where a strand waits at an atomic statement on an
 object of the start, the state's type there is one that chapter 7's type for
@@ -763,7 +768,7 @@ def WaitedAs (src : SourceProgram) (start : EntryStart) (ms : List (Machine Sour
     Prop :=
   ∀ m ∈ ms, ∀ s f i, (start.objects[i]?).isSome = true → WaitsOn m s f ([], i) →
     ∀ st0 acts, (SPt.of f.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) →
-      OpenedAs (R.ownType src) acts (objectTy i)
+      OpenedAs (R.ownType src) acts (objectTy i) (BoundObject m.store f.act ([], i))
 
 /-- Each shared object no strand holds has a state of its type that satisfies
 the invariants the type carries (`StateMeets`), at every type of the setting

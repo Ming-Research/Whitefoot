@@ -11,8 +11,8 @@ import Whitefoot.DescribeProof.RootTypes.Proved
 
 An atomic statement's first edge gives the state a root for the statement's
 object (`symEdges_opens`), and each edge that completes the statement lets that
-root leave before it does anything else (`symEdges_seven_first`,
-`symEdges_twelve_first`). In between the root is no reference parameter's
+root leave before it does anything else (`symEdges_seven_root`,
+`symEdges_twelve_root`). In between the root is no reference parameter's
 (`own_state`), and the type its version has is the one the source gives the
 statement's binding a reference to (`root_typed`), so it is the type the first
 edge gave it [SHARE-2, STATE-3].
@@ -160,33 +160,36 @@ section Edges
 
 variable {σ : StateSetting} {f : SourceFn} {pt : SourcePt}
 
-/-- An edge that passes nothing and whose first act lets the root `r` leave the
+/-- An edge that passes nothing and whose acts let the root `r` leave the
 state. -/
-structure LetsFirst (r : String) (e : SymEdge σ) : Prop where
+structure LetsRoot (r : String) (e : SymEdge σ) : Prop where
   passed : e.passed = []
-  acts : ∃ left, e.acts = .leave r :: RootTypes.leaving left
+  acts : ∃ pre post, e.acts = RootTypes.leaving pre ++ .leave r :: RootTypes.leaving post
 
-theorem mkEdge_first {established : List String} {k : Nat} {p : SPos} {ph : Nat} {r : String}
+theorem mkEdge_root {established : List String} {k : Nat} {p : SPos} {ph : Nat} {bs : List (String × String)}
     {owns : List (String × String)} :
-    ∀ e ∈ mkEdge (σ := σ) f pt established k (some ((p, ph), [])) [.leave r] none owns, LetsFirst r e := by
-  intro e he
+    ∀ e ∈ mkEdge (σ := σ) f pt established k (some ((p, ph), []))
+      (bs.map fun b => .leave (referentName b.2)) none owns, ∀ b ∈ bs, LetsRoot (referentName b.2) e := by
+  intro e he b mem
+  obtain ⟨left, eq, h⟩ := (AtomicPoints.mkEdge_lets (bs := bs) e he b mem).acts
+  obtain ⟨pre, post, rfl⟩ := List.append_of_mem h
+  refine ⟨?_, pre, post, by rw [eq]; simp [RootTypes.leaving]⟩
   unfold mkEdge at he
   obtain ⟨⟨⟨pos, phase⟩, passed⟩, at_, he⟩ := List.mem_map.1 he
   obtain ⟨r', found, goes⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 at_)
   obtain rfl := Option.some.inj found
   dsimp only at he
   subst he
-  refine ⟨?_, leavingRootsBy posInfo f pt.pos pt.phase pos phase established, rfl⟩
   show passed = []
   unfold throughCompletion at goes
   split at goes
   · exact (Prod.mk.inj goes).2.symm
   · exact (Prod.mk.inj goes).2.symm
 
-theorem stmtEdges_twelve_first {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {s : Tree} {rd : ActReads σ}
+theorem stmtEdges_twelve_root {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {s : Tree} {rd : ActReads σ}
     {fuel : Nat} (twelve : pt.phase = 12) : ∀ e ∈ stmtEdges prm sp src f pt s rd fuel, ∃ b t,
       atomicAround f.body pt.pos = some b ∧ stmtAt f.body b = some t ∧
-        ∀ x target, atomicTargets t.stmt = [(x, target)] → LetsFirst (rootOf b x) e := by
+        ∀ x target, (x, target) ∈ atomicTargets t.stmt → LetsRoot (rootOf b x) e := by
   obtain ⟨name, pos, ph, caller⟩ := pt
   dsimp only at twelve ⊢
   subst twelve
@@ -198,18 +201,17 @@ theorem stmtEdges_twelve_first {prm : RowParams} {sp : SourceStateParams σ} {sr
     obtain ⟨c, around, found⟩ := Option.bind_eq_some_iff.1 found
     obtain ⟨t, stands, same⟩ := Option.map_eq_some_iff.1 found
     refine ⟨c, t, around, stands, fun x target targets => ?_⟩
-    rw [atomicBindings, targets] at same
-    change [(x, binderName x (c ++ [0]))] = b :: bs at same
-    obtain ⟨rfl, rfl⟩ := List.cons.inj same
-    exact mkEdge_first e he
+    apply mkEdge_root (bs := b :: bs) e he (x, binderName x (c ++ [0]))
+    rw [← same]
+    exact List.mem_map.2 ⟨(x, target), targets, rfl⟩
   · cases he
 
 /-- The completion of a statement on its way out of an atomic statement's block
 lets the root of that statement's object leave first. -/
-theorem symEdges_twelve_first {prm : RowParams} {sp : SourceStateParams σ} {src : Source} (twelve : pt.phase = 12) :
+theorem symEdges_twelve_root {prm : RowParams} {sp : SourceStateParams σ} {src : Source} (twelve : pt.phase = 12) :
     ∀ e ∈ symEdgesOf prm sp src f pt, ∃ b t,
       atomicAround f.body pt.pos = some b ∧ stmtAt f.body b = some t ∧
-        ∀ x target, atomicTargets t.stmt = [(x, target)] → LetsFirst (rootOf b x) e := by
+        ∀ x target, (x, target) ∈ atomicTargets t.stmt → LetsRoot (rootOf b x) e := by
   intro e he
   unfold symEdgesOf at he
   split at he
@@ -222,19 +224,19 @@ theorem symEdges_twelve_first {prm : RowParams} {sp : SourceStateParams σ} {src
     rw [listed] at he
     dsimp only at he
     split at he
-    · exact stmtEdges_twelve_first twelve e he
+    · exact stmtEdges_twelve_root twelve e he
     · rw [twelve] at he
       have no : ((12 : Nat) == 0) = false := rfl
       have no' : ((12 : Nat) == afterPartMove) = false := rfl
       simp only [no, no', Bool.false_eq_true, ↓reduceIte] at he
-      exact stmtEdges_twelve_first twelve e he
+      exact stmtEdges_twelve_root twelve e he
 
 /-- The end of an atomic statement's block lets the root of its object leave
 first. -/
-theorem symEdges_seven_first {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {s0 : Tree}
+theorem symEdges_seven_root {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {s0 : Tree}
     (stands : stmtAt f.body pt.pos = some s0) (seven : pt.phase = 7) (kind : s0.stmt.prod = "atomic_stmt") :
-    ∀ e ∈ symEdgesOf prm sp src f pt, ∀ x target, atomicTargets s0.stmt = [(x, target)] →
-      LetsFirst (rootOf pt.pos x) e := by
+    ∀ e ∈ symEdgesOf prm sp src f pt, ∀ x target, (x, target) ∈ atomicTargets s0.stmt →
+      LetsRoot (rootOf pt.pos x) e := by
   intro e he
   have listed : listStage? prm src f.name s0.stmt pt.phase = none := by simp [listStage?, kind]
   simp only [symEdgesOf, stands, listed, Opening.whole_atomic kind] at he
@@ -247,21 +249,39 @@ theorem symEdges_seven_first {prm : RowParams} {sp : SourceStateParams σ} {src 
   split at he
   · rename_i b bs bound
     intro x target targets
-    rw [atomicBindings, targets] at bound
-    change [(x, binderName x (pos ++ [0]))] = b :: bs at bound
-    obtain ⟨rfl, rfl⟩ := List.cons.inj bound
-    exact mkEdge_first e he
+    apply mkEdge_root (bs := b :: bs) e he (x, binderName x (pos ++ [0]))
+    rw [← bound]
+    exact List.mem_map.2 ⟨(x, target), targets, rfl⟩
   · cases he
 
-private theorem opens_after {hacts gs rest : List (Act σ)} {a c d : Act σ} :
-    (hacts ++ [a, c, d] ++ gs) ++ rest = hacts ++ a :: (c :: d :: (gs ++ rest)) := by
-  simp only [List.append_assoc, List.cons_append, List.nil_append]
+private theorem opens_part {sp : SourceStateParams σ} {rd : ActReads σ} {tag : Nat → String → String}
+    {x binder : String} {target : Tree} :
+    ∀ (l : List ((Tree × String × String) × Nat)) {acts : List (Act σ)}, stateBinds sp rd tag l = some acts →
+      (target, x, binder) ∈ l.map Prod.fst →
+      ∃ pre v ty site more, Formed.Plain pre ∧ acts = pre ++ .atomic (referentName binder) v ty site :: more
+  | [], _, _, mem => by cases mem
+  | ((t, y, name), i) :: rest, _, h, mem => by
+    rw [stateBinds] at h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+    dsimp only at h
+    obtain ⟨more, hr, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain rfl := Option.some.inj h
+    rw [List.map_cons] at mem
+    rcases List.mem_cons.mp mem with same | mem
+    · change (target, x, binder) = (t, y, name) at same
+      cases same
+      exact ⟨[], _, _, _, _, Formed.plain_nil, rfl⟩
+    · obtain ⟨pre, v, ty, site, tail, plain, rfl⟩ := opens_part rest hr mem
+      refine ⟨_ :: _ :: _ :: pre, v, ty, site, tail, ?_, rfl⟩
+      exact Formed.plain_cons rfl (Formed.plain_cons rfl (Formed.plain_cons rfl plain))
 
 /-- The edge of an atomic statement's first row gives the state the root of the
 statement's object, by an act before which no root leaves. -/
 theorem symEdges_opens {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {s0 : Tree}
     (stands : stmtAt f.body pt.pos = some s0) (phase : pt.phase = 0) (kind : s0.stmt.prod = "atomic_stmt")
-    {x : String} {target : Tree} (targets : atomicTargets s0.stmt = [(x, target)]) :
+    {x : String} {target : Tree} (targets : (x, target) ∈ atomicTargets s0.stmt) :
     ∀ e ∈ symEdgesOf prm sp src f pt, ∃ xs v ty site ys,
       Formed.Plain xs ∧ e.acts = xs ++ .atomic (rootOf pt.pos x) v ty site :: ys := by
   intro e he
@@ -275,22 +295,16 @@ theorem symEdges_opens {prm : RowParams} {sp : SourceStateParams σ} {src : Sour
   simp only [stmtEdges, early, test, kind, Option.getD_none, ↓reduceIte] at he
   split at he
   · rename_i b bs handles binds gs entry _ read made guard_ enters
-    obtain ⟨_, _, _, _, _, _, none_, _⟩ := AtomicPoints.mkEdge_is he
+    obtain ⟨_, _, _, _, _, left, none_, _⟩ := AtomicPoints.mkEdge_is he
     have quiet := RootTypes.reads_rootless _ read
-    rw [atomicBindings, targets] at made
-    have one : (([(x, target)].map (·.2)).zip
-        ([(x, target)].map fun t => (t.1, binderName t.1 (pos ++ [0])))).zipIdx =
-        [((target, x, binderName x (pos ++ [0])), 0)] := rfl
-    rw [one, stateBinds] at made
-    obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
-    obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
-    obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
-    dsimp only at made
-    obtain ⟨more, tail, made⟩ := Option.bind_eq_some_iff.1 made
-    rw [stateBinds] at tail
-    obtain rfl := Option.some.inj tail
-    obtain rfl := Option.some.inj made
-    exact ⟨_, _, _, _, _, quiet.plain, (none_ rfl).2.trans opens_after⟩
+    obtain ⟨pre, v, ty, site, tail, plain, eq⟩ := opens_part (x := x) (target := target)
+      (binder := binderName x (pos ++ [0])) _ made (by
+        rw [List.zipIdx_map_fst, atomicBindings, List.zip_map']
+        exact List.mem_map.mpr ⟨(x, target), targets, rfl⟩)
+    refine ⟨handles ++ pre, v, ty, site, tail ++ gs ++ RootTypes.leaving left, Formed.plain_append quiet.plain plain,
+      (none_ rfl).2.trans ?_⟩
+    rw [eq]
+    simp [rootOf, Opening.openedAt]
   · cases he
 
 end Edges
@@ -317,21 +331,21 @@ theorem StateTy.one (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source s
 /-- The binding of an atomic statement is one of its function's. -/
 theorem binder_bound {f : SourceFn} {b : SPos} {t target : Tree} {x : String} (here : b ∈ fnPositions f)
     (stands : stmtAt f.body b = some t) (kind : t.stmt.prod = "atomic_stmt")
-    (targets : atomicTargets t.stmt = [(x, target)]) : binderName x (b ++ [0]) ∈ bindingRoots f := by
+    (targets : (x, target) ∈ atomicTargets t.stmt) : binderName x (b ++ [0]) ∈ bindingRoots f := by
   obtain ⟨blk, hb⟩ := RootTypes.atomic_block kind
   refine RootTypes.introduced_root (e := (x, binderName x (b ++ [0]))) here stands (.inr ⟨0, ?_, ?_, rfl⟩)
   · exact (List.getElem?_eq_some_iff.1 hb).1
   · unfold bindsIn
     dsimp only
-    rw [kind, targets]
-    exact List.mem_cons_self
+    rw [kind]
+    exact List.mem_map.2 ⟨(x, target), targets, rfl⟩
 
 /-- Part of the way along a transfer, the root of an atomic statement's object has
 the statement's one state type. -/
 theorem root_typed (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src)) {f : SourceFn}
     (hf : f ∈ (R.source src).fns) {b : SPos} {t target : Tree} {x : String} (here : b ∈ fnPositions f)
     (stands : stmtAt f.body b = some t) (kind : t.stmt.prod = "atomic_stmt")
-    (targets : atomicTargets t.stmt = [(x, target)]) {p : SPt} (named : p.fn = f.name) {st : State (R.setting src)}
+    (targets : (x, target) ∈ atomicTargets t.stmt) {p : SPt} (named : p.fn = f.name) {st : State (R.setting src)}
     {pre post : List (Act (R.setting src))}
     (transfer : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) {ver : String}
     (at_ : (st.applyAll pre).rootVer (rootOf b x) = some ver) {ty : (R.setting src).Ty}
@@ -346,7 +360,7 @@ statement's one state type. -/
 theorem act_typed (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src)) {f : SourceFn}
     (hf : f ∈ (R.source src).fns) {b : SPos} {t target : Tree} {x : String} (here : b ∈ fnPositions f)
     (stands : stmtAt f.body b = some t) (kind : t.stmt.prod = "atomic_stmt")
-    (targets : atomicTargets t.stmt = [(x, target)]) {p : SPt} (named : p.fn = f.name) {st : State (R.setting src)}
+    (targets : (x, target) ∈ atomicTargets t.stmt) {p : SPt} (named : p.fn = f.name) {st : State (R.setting src)}
     {pre post : List (Act (R.setting src))} {v site : String}
     {ty : (R.setting src).Ty}
     (transfer : (p, some st, pre ++ .atomic (rootOf b x) v ty site :: post) ∈
