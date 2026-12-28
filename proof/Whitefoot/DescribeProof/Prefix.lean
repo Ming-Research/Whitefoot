@@ -259,6 +259,7 @@ theorem prefixes_described (facts : ProgramFacts R src) : ∀ (prior : List (Mac
 
 - `launch`: of a strand that stands where a site is launched from values already
   read, that the site is a run whose first statement does not wait (`RunLaunch`).
+  It is false of a counted loop, whose launch point nothing here describes (#2142).
   It is asked of that strand's frame alone, and of no other strand;
 - `steps`: the edges the rows already executed took;
 - `expressions`: what the last row evaluated. -/

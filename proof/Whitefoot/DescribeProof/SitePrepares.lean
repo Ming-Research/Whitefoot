@@ -179,10 +179,12 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 /-- What is asked where a site is about to be launched, that `SitesFormed` does not
 say.
 
-- `run`: the site is a run. The header of a counted loop also reads its range, and
-  passes the edge into the loop with it (#2117);
+- `run`: the site is a run. This is false of a counted loop, whose header also reads
+  its range and passes the edge into the loop with it. The description of a strand
+  there is another result, of the loop's own steps (#2142);
 - `waits`: its first member is no atomic statement, which would open its objects'
-  states a second time. PAR-1 admits no member that waits. -/
+  states a second time. PAR-1 admits no member that waits (#2117 proves it of the
+  sites a source derives). -/
 structure RunLaunch (R : Reader) (src : SourceProgram) (f : Frame SourcePt) : Prop where
   run : ∃ refs inside, f.point.caller = some (.launch none refs inside)
   waits : ∀ fn ∈ (R.source src).fns, f.point.fn = fn.name → Formed.prodAt fn.body f.point.pos ≠ some "atomic_stmt"

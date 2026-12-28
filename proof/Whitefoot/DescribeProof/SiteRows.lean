@@ -19,7 +19,8 @@ It holds of every execution of a code whose sites are of calls alone
 it holds because a row that begins a site realizes no node (`plainPoints`), so
 no site is launched at all (`SourceRows.of_real`). A member that is no call runs
 its rows in an activation of its own, and what is said of an arrival there is
-#2117's, as is the second ground once a body has a node for a site.
+#2117's. Once a body has a node for a member that is no call (#2143), the second
+ground no longer holds.
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
