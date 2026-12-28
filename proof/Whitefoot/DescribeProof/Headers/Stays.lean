@@ -232,13 +232,13 @@ theorem since_place (covered : StepStaysCovered) (h : DescribePremises w permits
   | visit _ => exact at_
   | along ms p r a b before after past step run holds ih =>
     obtain ⟨_, _, acts, edge, place⟩ := step_stays h step (run_valued covered h run)
-    exact place x (off p r acts holds (.inl edge)) z (ih at_)
+    exact place x (off p r acts holds (.inl edge)) z ih
   | returned ms p r a b before after a1 args a2 past back ended holds ih =>
     obtain ⟨_, _, acts, edge, place⟩ :=
       return_stays h back (run_valued covered h
         (since_run (.returned ms p r a b before after a1 args a2 past back ended holds)))
-    exact place x (off p r acts holds (.inr edge)) z (ih at_)
-  | later _ _ _ _ _ _ ih => exact ih at_
-  | settles _ _ _ _ _ _ _ _ settled _ _ ih => exact (congrFun settled.2.1 x).trans (ih at_)
+    exact place x (off p r acts holds (.inr edge)) z ih
+  | later _ _ _ _ _ _ ih => exact ih
+  | settles _ _ _ _ _ _ _ _ settled _ _ ih => exact (congrFun settled.2.1 x).trans ih
 
 end Kernel.DescribeProof.Headers
