@@ -1,0 +1,141 @@
+# Temporary: every Lean error of the changed modules in one run. Lake builds no
+# module above a failed one, so a change along a chain of modules shows its
+# errors one module at a time. This elaborates each changed module and those
+# above it, in import order, and writes the module file of one with errors too.
+# It judges nothing: the check `proof` does.
+name: tmp-keep-going
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  errors:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+      - name: Choose the kept build
+        id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: perl .github/proof-sources.pl select "$CONFIG" fast
+      - name: Restore it
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: ${{ steps.start.outputs.key }}
+          restore-keys: ${{ steps.start.outputs.restore_keys }}
+      - name: Elaborate
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 4500
+        run: |
+          cat > "$RUNNER_TEMP/One.lean" <<'LEAN'
+          import Lean
+          open Lean Elab
+          unsafe def main (args : List String) : IO UInt32 := do
+            let [name, src, olean] := args | return 2
+            let mod := name.splitOn "." |>.foldl (fun n s => Name.mkStr n s) Name.anonymous
+            initSearchPath (← findSysroot) [".lake/build/lib/lean"]
+            enableInitializersExecution
+            let opts : Options := Lean.Elab.autoImplicit.set {} false
+            let input ← IO.FS.readFile src
+            let ctx := Parser.mkInputContext input src
+            let (header, state, messages) ← Parser.parseHeader ctx
+            let (env, messages) ← processHeader header opts messages ctx (mainModule := mod)
+            let s ← IO.processCommands ctx state (Command.mkState env messages opts)
+            let mut bad := false
+            for m in s.commandState.messages.toList do
+              if m.severity == .error then bad := true
+              unless m.severity == .information do
+                IO.println (← m.toString)
+            writeModule s.commandState.env olean
+            return if bad then 1 else 0
+          LEAN
+          cat > "$RUNNER_TEMP/all.py" <<'PY'
+          import hashlib, os, re, subprocess, sys, threading, time
+          from concurrent.futures import ThreadPoolExecutor
+          one = sys.argv[1]
+          files = {}
+          for top in ('Whitefoot', 'Fixtures'):
+              for d, _, fs in os.walk(top):
+                  for f in fs:
+                      if f.endswith('.lean'):
+                          p = os.path.join(d, f)
+                          files[p[:-5].replace('/', '.')] = p
+          record = {}
+          if os.path.exists('.lake/whitefoot-sources'):
+              for l in open('.lake/whitefoot-sources'):
+                  h, p = l.split(None, 1)
+                  record[p.strip().removeprefix('proof/')] = h
+          print('recorded', len(record), list(record.items())[:2], flush=True)
+          deps, stale = {}, set()
+          for m, p in files.items():
+              s = open(p, 'rb').read()
+              deps[m] = [x for x in re.findall(r'^import (\S+)', s.decode(), re.M) if x in files]
+              blob = hashlib.sha1(b'blob %d\0' % len(s) + s).hexdigest()
+              if record.get(p) not in (blob, hashlib.sha1(s).hexdigest()) or not os.path.exists('.lake/build/lib/lean/' + p[:-5] + '.olean'):
+                  stale.add(m)
+          grew = True
+          while grew:
+              grew = False
+              for m in files:
+                  if m not in stale and any(d in stale for d in deps[m]):
+                      stale.add(m); grew = True
+          # Of the fixtures only those that apply the changed theorems.
+          wanted = ['Fixtures.PrefixDescription', 'Fixtures.UnreachedReads', 'Fixtures.CountedRuns']
+          keep, todo = set(), [m for m in wanted if m in files]
+          while todo:
+              m = todo.pop()
+              if m not in keep:
+                  keep.add(m); todo += deps[m]
+          stale = {m for m in stale if m.startswith('Whitefoot') or m in keep}
+          print('to elaborate', len(stale), flush=True)
+          left = {m: {d for d in deps[m] if d in stale} for m in stale}
+          lock = threading.Lock()
+          failed = []
+          def run(m):
+              p = files[m]
+              o = '.lake/build/lib/lean/' + p[:-5] + '.olean'
+              os.makedirs(os.path.dirname(o), exist_ok=True)
+              if os.path.exists(o): os.remove(o)
+              t = time.time()
+              r = subprocess.run([one, m, p, o], capture_output=True, text=True)
+              with lock:
+                  if r.returncode or r.stdout.strip() or r.stderr.strip():
+                      failed.append(m)
+                      print(f'== {m} {time.time()-t:.0f}s status {r.returncode}')
+                      print((r.stdout + r.stderr)[:60000], flush=True)
+          running = {}
+          with ThreadPoolExecutor(4) as pool:
+              while left or running:
+                  for m in sorted(m for m, d in left.items() if not d):
+                      del left[m]
+                      running[m] = pool.submit(run, m)
+                  done = [m for m, f in running.items() if f.done()]
+                  for m in done:
+                      running.pop(m).result()
+                      for d in left.values(): d.discard(m)
+                  if not done:
+                      time.sleep(0.2)
+          print('with messages:', len(failed))
+          for m in sorted(failed): print('  ', m)
+          PY
+          cd proof
+          cp "$RUNNER_TEMP/One.lean" .lake/One.lean
+          mkdir -p .lake/one
+          lake env lean -c .lake/one/One.c .lake/One.lean
+          lake env leanc -o .lake/one/one .lake/one/One.c -rdynamic
+          perl ../.github/run-check.pl keep-going lake env python3 "$RUNNER_TEMP/all.py" "$PWD/.lake/one/one" || true
