@@ -105,15 +105,17 @@ private theorem fold_same {v w : SValuation} {T : String → Option σ.Ty}
       rw [foldMemo_cons, foldMemo_cons, head, rest]
 
 /-- Two valuations that agree on the nodes of a state agree on those of a
-larger one where each new node is computed or has one content under both. -/
-theorem Alike.grow {st T : State σ} {v w : SValuation} (h : Alike st v w) (wf : st.WellFormed = true)
+larger one where each new node is evaluated alike, whatever the older ones
+give, or has one content under both. -/
+theorem Alike.grown {st T : State σ} {v w : SValuation} (h : Alike st v w) (wf : st.WellFormed = true)
     (wfT : T.WellFormed = true) (sub : ∀ n ∈ st.nodes, n ∈ T.nodes)
     (new : ∀ n ∈ T.nodes, st.has n.name = false →
-      NodeKind.computed n.kind = true ∨ contentIn (evalAll σ v T) n.name = contentIn (evalAll σ w T) n.name) :
+      (∀ memo, evalNode σ v memo T.tyOf n = evalNode σ w memo T.tyOf n) ∨
+        contentIn (evalAll σ v T) n.name = contentIn (evalAll σ w T) n.name) :
     Alike T v w := by
   refine ⟨h.place, h.took, ?_⟩
-  refine fold_same (fun n => NodeKind.computed n.kind = true)
-    (fun n memo made => evalNode_computed h.place h.took memo _ n made) T.nodes (wellFormed_iff.mp wfT).nodup ?_
+  refine fold_same (fun n => ∀ memo, evalNode σ v memo T.tyOf n = evalNode σ w memo T.tyOf n)
+    (fun _ memo made => made memo) T.nodes (wellFormed_iff.mp wfT).nodup ?_
   intro n mem
   cases old : st.has n.name with
   | false => exact new n mem old
@@ -125,6 +127,16 @@ theorem Alike.grow {st T : State σ} {v w : SValuation} (h : Alike st v w) (wf :
     rw [← name]
     change contentIn (evalAll σ v T) m.name = contentIn (evalAll σ w T) m.name
     rw [content_sub v wf wfT sub m here, content_sub w wf wfT sub m here, h.same]
+
+/-- Two valuations that agree on the nodes of a state agree on those of a
+larger one where each new node is computed or has one content under both. -/
+theorem Alike.grow {st T : State σ} {v w : SValuation} (h : Alike st v w) (wf : st.WellFormed = true)
+    (wfT : T.WellFormed = true) (sub : ∀ n ∈ st.nodes, n ∈ T.nodes)
+    (new : ∀ n ∈ T.nodes, st.has n.name = false →
+      NodeKind.computed n.kind = true ∨ contentIn (evalAll σ v T) n.name = contentIn (evalAll σ w T) n.name) :
+    Alike T v w :=
+  h.grown wf wfT sub fun n mem no =>
+    (new n mem no).imp (fun made memo => evalNode_computed h.place h.took memo _ n made) id
 
 /-- Two valuations that agree on the nodes of a state and are given the same
 contents for each new node agree on a larger state. -/
@@ -408,5 +420,151 @@ theorem Pinned.act {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {prior : 
       rw [← keep n mem, ← next.same]
       exact (output.2 n.name val.1).symm
     exact fun n mem => by rw [all.same]
+
+/-! ## References formed of a place -/
+
+/-- Whether each target of a reference is a place of its root, so that the
+reference takes only its key sets from the valuation. -/
+def NodeKind.placed : NodeKind → Bool
+  | .val (.ref ts) => ts.all fun t => decide (t.capture = .plain) && t.projection.isNone
+  | _ => false
+
+private theorem given_plain {t : RefTarget} {v : SValuation} {memo : List (String × Option Held)}
+    {tyOf : String → Option σ.Ty} {name : String} (capture : t.capture = .plain) (projection : t.projection = none) :
+    t.given σ v memo tyOf name =
+      match v.place t.root, contentValue memo t.ver, tyOf t.ver with
+      | some p, some w, some ty =>
+        (walkPath σ (contentIndex memo) w ty t.path).map fun (q, _) =>
+          Held.ref ⟨p.root, p.path ++ q⟩ (((v.own name).map Held.selectors).getD [])
+      | _, _, _ => none := by
+  unfold RefTarget.given
+  rw [capture, projection]
+  rfl
+
+/-- The key sets a reference of this kind holds are the ones the valuation
+has at its name. -/
+theorem placed_selectors {v : SValuation} {memo : List (String × Option Held)} {tyOf : String → Option σ.Ty}
+    {n : SNode σ} {h : Held} (kind : NodeKind.placed n.kind = true) (content : evalNode σ v memo tyOf n = some h) :
+    h.selectors = ((v.own n.name).map Held.selectors).getD [] := by
+  obtain ⟨name, kind_, ty⟩ := n
+  cases kind_ with
+  | ver => cases kind
+  | val s =>
+    cases s with
+    | ref ts =>
+      have inner := (Option.filter_eq_some_iff.1 content).1
+      change (match ts.find? (RefTarget.selected v memo) with
+        | some t => t.given σ v memo tyOf name
+        | none => none) = some h at inner
+      cases found : ts.find? (RefTarget.selected v memo) with
+      | none =>
+        rw [found] at inner
+        cases inner
+      | some t =>
+        rw [found] at inner
+        have plain := List.all_eq_true.1 kind t (List.mem_of_find?_eq_some found)
+        simp only [Bool.and_eq_true, decide_eq_true_eq, Option.isNone_iff_eq_none] at plain
+        change t.given σ v memo tyOf name = some h at inner
+        rw [given_plain plain.1 plain.2] at inner
+        split at inner
+        · obtain ⟨x, _, rfl⟩ := Option.map_eq_some_iff.1 inner
+          rfl
+        · cases inner
+    | _ => cases kind
+
+/-- Two valuations that give a reference of this kind the same key sets
+evaluate it alike. -/
+theorem placed_same {v w : SValuation} (place : v.place = w.place) (took : v.took = w.took) {n : SNode σ}
+    (kind : NodeKind.placed n.kind = true)
+    (keys : ((v.own n.name).map Held.selectors).getD [] = ((w.own n.name).map Held.selectors).getD [])
+    (memo : List (String × Option Held)) (tyOf : String → Option σ.Ty) :
+    evalNode σ v memo tyOf n = evalNode σ w memo tyOf n := by
+  obtain ⟨name, kind_, ty⟩ := n
+  cases kind_ with
+  | ver => cases kind
+  | val s =>
+    cases s with
+    | ref ts =>
+      have sel : RefTarget.selected v memo = RefTarget.selected w memo := by
+        funext t
+        unfold RefTarget.selected SValuation.holds
+        rw [took]
+      change Option.filter _ (match ts.find? (RefTarget.selected v memo) with
+          | some t => t.given σ v memo tyOf name
+          | none => none) =
+        Option.filter _ (match ts.find? (RefTarget.selected w memo) with
+          | some t => t.given σ w memo tyOf name
+          | none => none)
+      rw [sel]
+      cases found : ts.find? (RefTarget.selected w memo) with
+      | none => rfl
+      | some t =>
+        have plain := List.all_eq_true.1 kind t (List.mem_of_find?_eq_some found)
+        simp only [Bool.and_eq_true, decide_eq_true_eq, Option.isNone_iff_eq_none] at plain
+        dsimp only
+        rw [given_plain plain.1 plain.2, given_plain plain.1 plain.2, place]
+        have keys : ((v.own name).map Held.selectors).getD [] = ((w.own name).map Held.selectors).getD [] := keys
+        rw [keys]
+    | _ => cases kind
+
+/-- Whether each node an act makes is computed, or is the reference that the
+act forms, whose key sets its evidence gives. -/
+def State.makesPinned (st : State σ) (act : Act σ) : Bool :=
+  (st.perform act).nodes.all fun n => st.has n.name || NodeKind.computed n.kind ||
+    match act with
+    | .form name .. => n.name == name && NodeKind.placed n.kind
+    | _ => false
+
+/-- The nodes such an act makes have one content under every valuation it is
+taken under. -/
+theorem made_of {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {u w : SValuation} (old : Alike st u w)
+    (wf : st.WellFormed = true) (wfT : (st.perform act).WellFormed = true)
+    (sub : ∀ n ∈ st.nodes, n ∈ (st.perform act).nodes) (makes : State.makesPinned st act = true)
+    (first : ActTaken σ st u a b act) (second : ActTaken σ st w a b act) :
+    ∀ n ∈ (st.perform act).nodes, st.has n.name = false → NodeKind.computed n.kind = true ∨
+      (st.perform act).isVal n.name = true ∧
+        contentIn (evalAll σ u (st.perform act)) n.name = contentIn (evalAll σ w (st.perform act)) n.name := by
+  obtain ⟨once, older, _, _⟩ := wf_parts wfT
+  have formed : ∀ n ∈ (st.perform act).nodes, st.has n.name = false → NodeKind.computed n.kind = false →
+      NodeKind.placed n.kind = true ∧
+        ((u.own n.name).map Held.selectors).getD [] = ((w.own n.name).map Held.selectors).getD [] := by
+    intro n mem new plain
+    have one := List.all_eq_true.1 makes n mem
+    rw [new, plain, Bool.false_or, Bool.false_or] at one
+    cases act with
+    | form name root path ty extent =>
+      obtain ⟨same, placed⟩ := Bool.and_eq_true_iff.1 one
+      have same : n.name = name := eq_of_beq same
+      refine ⟨placed, ?_⟩
+      have keys : ∀ {x : SValuation}, ActTaken σ st x a b (.form name root path ty extent) →
+          ((x.own n.name).map Held.selectors).getD [] = rootKeys st a root := by
+        intro x taken
+        obtain ⟨_, _, _, _, _, keys⟩ := taken
+        rw [← same] at keys
+        obtain ⟨h, content, selectors⟩ := Option.map_eq_some_iff.1 keys
+        have at_ := (fold_content x (st.perform (.form name root path ty extent)).tyOf _ once older n mem).symm.trans
+          content
+        exact (placed_selectors placed at_).symm.trans selectors
+      exact (keys first).trans (keys second).symm
+    | _ => cases one
+  have all : Alike (st.perform act) u w := old.grown wf wfT sub fun n mem new => by
+    left
+    intro memo
+    cases kind : NodeKind.computed n.kind with
+    | true => exact evalNode_computed old.place old.took memo _ n kind
+    | false =>
+      obtain ⟨placed, keys⟩ := formed n mem new kind
+      exact placed_same old.place old.took placed keys memo _
+  intro n mem new
+  cases kind : NodeKind.computed n.kind with
+  | true => exact .inl rfl
+  | false =>
+    refine .inr ⟨?_, by rw [all.same]⟩
+    have placed := (formed n mem new kind).1
+    cases k : n.kind with
+    | val s => exact isVal_of_node once mem k
+    | ver s =>
+      rw [k] at placed
+      cases placed
 
 end Kernel.StateProof

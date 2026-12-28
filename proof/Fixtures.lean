@@ -72,6 +72,7 @@ import Fixtures.SecondCaseRebinding
 import Fixtures.FirstPlainMeasure
 import Fixtures.SecondCaseWalk
 import Fixtures.ActChecks
+import Fixtures.PinnedActs
 import Fixtures.EntryReturnChecks
 import Fixtures.StatementInstances
 import Fixtures.EntryReturnInstances
