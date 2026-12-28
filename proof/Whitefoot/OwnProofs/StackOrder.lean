@@ -2517,6 +2517,23 @@ private theorem reached {m : Machine P} {K : Machine P → Prop} (h : R.ReachedW
     rw [hs]
     exact fun x hx => (inv.2 x hx).grow (fun y => (rel.grow y).1)
 
+/-- An access matched in the entry store can reach only roots accessible
+to the activation. A reference parameter takes its entry copy from that
+same store, so restoring the copy preserves the reference bounds. -/
+theorem entry_accessible {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m)
+    {act : ActId} {l : Loc Ty} {q : Place} {val : Valuation}
+    (hit : concretizesB R.tc val (formationStore m.store m.store act l.known.root) act l q = true) :
+    ExitFacts.accessible act q.root := by
+  have refs := (reached h).1
+  have formed : Refs (Owes m.strands) (formationStore m.store m.store act l.known.root) := by
+    cases l.known.root with
+    | refParam x =>
+      apply refs.set
+      intro v hv
+      exact refs _ _ (ov_root?_mem hv)
+    | _ => exact refs
+  exact place_of ((formed.closed act).path (Le.refl act) l.known) hit
+
 /-- Moving an object's contents at the end of its life cannot install a
 reference without a binding event. -/
 theorem object_owned {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) {k : ObjKind} {o : ObjId} {v : Held}
