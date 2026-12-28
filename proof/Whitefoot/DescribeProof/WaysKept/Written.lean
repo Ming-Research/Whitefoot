@@ -162,14 +162,4 @@ theorem written_argument (wf : WF st) (formed : info.formedIn st = true)
   obtain ⟨e, he, row, written, _, under, _⟩ := written_region wf formed args mem
   exact ⟨e, he, row, written, under⟩
 
-/-- Whole parameters contribute their exact targets, even when the
-argument is a projected range. -/
-theorem written_whole (wf : WF st) (formed : info.formedIn st = true)
-    (args : ReturnArgs σ st info v params)
-    (whole : ∀ x ∈ σ.rowWrites info.callee, x.2 = { path := [] })
-    {s : Store} {name : String} {p : Place} (mem : (name, p) ∈ callPlaces σ st info v s) :
-    ∃ e ∈ params, e.name ∈ (σ.rowWrites info.callee).map (·.1) ∧ p ∈ heldPlaces e.held := by
-  obtain ⟨e, he, row, written, _, _, exactPlace⟩ := written_region wf formed args mem
-  exact ⟨e, he, List.mem_map.mpr ⟨_, written, rfl⟩, exactPlace (whole _ written)⟩
-
 end Kernel.WaysKept

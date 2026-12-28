@@ -18,17 +18,17 @@ namespace Kernel.WaysKept
 
 open DescribeProof Others
 
-theorem host_listed {σ : StateSetting} {sig : EntrySig σ} {inputs : List Owned}
-    {writes : List Place} {params : List (RootEntry σ.toRelSetting)} {targets : List (Place × σ.Ty)}
-    (passed : HostPassed σ sig inputs writes params targets)
-    (distinct : (params.map (·.name)).Nodup)
-    {e : RootEntry σ.toRelSetting} (he : e ∈ params)
-    (written : e.name ∈ (σ.rowWrites sig.fn).map (·.1))
-    {p : Place} (hp : p ∈ heldPlaces e.held) : p ∈ writes := by
+/-- Each place of a parameter the host writes is listed at the type the parameter
+gives it. -/
+theorem host_listed_typed {σ : StateSetting} {names : List String}
+    {params : List (RootEntry σ.toRelSetting)} {targets : List (Place × σ.Ty)}
+    (groups : hostTargets? σ params names = some targets) (distinct : (params.map (·.name)).Nodup)
+    {e : RootEntry σ.toRelSetting} (he : e ∈ params) (written : e.name ∈ names)
+    {p : Place} (hp : p ∈ heldPlaces e.held) :
+    ∃ rty el, σ.referent e.ty = some rty ∧ (p, el) ∈ e.held.typedPlaces rty ∧ (p, el) ∈ targets := by
   have find : params.find? (·.name == e.name) = some e :=
     StateProof.find_name_of_unique RootEntry.name params he
       (fun b hb same => SerialSites.nodup_inj distinct b hb e he same) rfl
-  obtain ⟨_, _, _, groups, rfl⟩ := passed
   unfold hostTargets? at groups
   obtain ⟨xs, all, flat⟩ := Option.bind_eq_some_iff.mp groups
   change some xs.flatten = some targets at flat
@@ -37,20 +37,34 @@ theorem host_listed {σ : StateSetting} {sig : EntrySig σ} {inputs : List Owned
   obtain ⟨b, hb, made⟩ := Option.bind_eq_some_iff.mp made
   have equal : b = e := Option.some.inj (hb.symm.trans find)
   subst b
-  obtain ⟨ty, _, made⟩ := Option.bind_eq_some_iff.mp made
-  generalize e.held = held at hp made
+  obtain ⟨ty, refers, made⟩ := Option.bind_eq_some_iff.mp made
+  refine ⟨ty, ?_⟩
+  generalize e.held = held at hp made ⊢
   cases held with
   | owned => cases hp
   | ref q keys =>
     change some [(q, ty)] = some ys at made
     cases made
     obtain rfl := List.mem_singleton.mp hp
-    exact List.mem_map.mpr ⟨_, List.mem_flatten.mpr ⟨_, mem, List.mem_cons_self⟩, rfl⟩
+    exact ⟨ty, refers, List.mem_cons_self, List.mem_flatten.mpr ⟨_, mem, List.mem_cons_self⟩⟩
   | range base es keys =>
-    obtain ⟨el, _, eq⟩ := Option.bind_eq_some_iff.mp made
+    obtain ⟨el, element, eq⟩ := Option.bind_eq_some_iff.mp made
     change some (es.map (·, el)) = some ys at eq
     cases eq
-    exact List.mem_map.mpr ⟨(p, el), List.mem_flatten.mpr ⟨_, mem, List.mem_map.mpr ⟨p, hp, rfl⟩⟩, rfl⟩
+    exact ⟨el, refers,
+      List.mem_flatMap.mpr ⟨el, Option.mem_toList.mpr element, List.mem_map.mpr ⟨p, hp, rfl⟩⟩,
+      List.mem_flatten.mpr ⟨_, mem, List.mem_map.mpr ⟨p, hp, rfl⟩⟩⟩
+
+theorem host_listed {σ : StateSetting} {sig : EntrySig σ} {inputs : List Owned}
+    {writes : List Place} {params : List (RootEntry σ.toRelSetting)} {targets : List (Place × σ.Ty)}
+    (passed : HostPassed σ sig inputs writes params targets)
+    (distinct : (params.map (·.name)).Nodup)
+    {e : RootEntry σ.toRelSetting} (he : e ∈ params)
+    (written : e.name ∈ (σ.rowWrites sig.fn).map (·.1))
+    {p : Place} (hp : p ∈ heldPlaces e.held) : p ∈ writes := by
+  obtain ⟨_, _, _, groups, rfl⟩ := passed
+  obtain ⟨_, el, _, _, listed⟩ := host_listed_typed groups distinct he written hp
+  exact List.mem_map.mpr ⟨(p, el), listed, rfl⟩
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
   {w : Witness R} {permits : HostPermits}
@@ -82,6 +96,47 @@ theorem host_off_hole (h : DescribePremises w permits src env start received)
     exact apart
   · rw [same, value] at empty
     cases empty
+
+/-- Each place the host writes holds a value in the store its row left. -/
+theorem host_filled (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {prior earlier : List (Machine SourcePt)} {s : StrandId} {act : ActId} {made : Machine SourcePt}
+    {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
+    {fn : HostFn} {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place} {next : SourcePt}
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) made)
+    (row : CallRow R src prior s act made earlier g strand store events (.host fn args waits dest writes next))
+    {p : Place} (listed : p ∈ writes) : ∃ v, store.get? p = some (.owned v) := by
+  obtain ⟨owned, run⟩ := owned_reached h free reach
+  obtain ⟨going, x, found, _, idle, mode, rest, stack⟩ := id row.ready
+  have equal : x = strand := Option.some.inj (found.symm.trans row.running)
+  subst x
+  refine HostPlaces.with_call (dest := dest) (writes := writes) (name := fn) (args := args)
+    (waits := waits) (n := next) (evs := events) (store := store)
+    (Q := fun _ _ _ _ u => ∃ v, u.get? p = some (.owned v))
+    ?_ owned run ⟨reach, going, found, idle, mode, rest, stack⟩ stack row.row
+  intro d _ call
+  rw [call.written] at listed
+  obtain ⟨y, mem, eq⟩ := List.mem_map.mp listed
+  obtain ⟨_, v, _, value, _⟩ := call.holds y mem
+  exact ⟨v, by rw [← eq]; exact value⟩
+
+/-- The places the host writes are apart from one another. -/
+theorem host_apart (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {prior earlier : List (Machine SourcePt)} {s : StrandId} {act : ActId} {made : Machine SourcePt}
+    {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
+    {fn : HostFn} {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place} {next : SourcePt}
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) made)
+    (row : CallRow R src prior s act made earlier g strand store events (.host fn args waits dest writes next)) :
+    writes.Pairwise fun a b => a.overlaps b = false := by
+  obtain ⟨owned, run⟩ := owned_reached h free reach
+  obtain ⟨going, x, found, _, idle, mode, rest, stack⟩ := id row.ready
+  have equal : x = strand := Option.some.inj (found.symm.trans row.running)
+  subst x
+  exact HostPlaces.with_call (dest := dest) (writes := writes) (name := fn) (args := args)
+    (waits := waits) (n := next) (evs := events) (store := store)
+    (Q := fun _ _ _ _ _ => writes.Pairwise fun a b => a.overlaps b = false)
+    (fun _ _ call => call.apart) owned run ⟨reach, going, found, idle, mode, rest, stack⟩ stack row.row
 
 theorem host_signature (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)

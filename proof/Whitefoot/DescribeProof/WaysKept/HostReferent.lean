@@ -19,9 +19,7 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
   {received : start.Formed}
 
 /-- **A host call keeps what a caller's surviving reference refers to typed.**
-`written` and `named` say that steps of types lead to each place the call
-writes, with the type the host's value has there, and `filled` that the place
-held a value before the call. -/
+Each place a written argument names is in the aligned set (`written`). -/
 theorem host_referent (h : DescribePremises w permits src env start received)
     (know : FormalsApart.RunsKnown R src)
     (free : RaceFreeRuns (R.started src start received) env)
@@ -42,14 +40,9 @@ theorem host_referent (h : DescribePremises w permits src env start received)
     {tg : RefTarget} {ty : (R.setting src).Ty}
     {A : Place → (R.setting src).Ty → Prop} (aligned : Aligned (R.setting src) a1.store A)
     (settled : DescribeProof.HeldReferences.Settled (R.setting src) (st.applyAll before) v a1.store A tg held ty)
-    (written : ∀ x ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
-      ∃ td, Reached (R.setting src) a1.store A x.2 td)
-    (named : ∀ sent targets, ReturnArgs (R.setting src) (st.applyAll before) info v sent →
-      hostTargets? (R.setting src) sent (((R.setting src).rowWrites info.callee).map (·.1)) = some targets →
-      ∀ x ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store, ∀ td, (x.2, td) ∈ targets →
-        Reached (R.setting src) a1.store A x.2 td)
-    (filled : ∀ x ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
-      (ownedAt a1.store x.2).isSome = true)
+    (written : ∀ arg t rty, (R.setting src).referent t = some rty →
+      ∀ d, WritesPlace (R.setting src) (st.applyAll before) info v a1.store arg t d →
+      ∀ p tp, (p, tp) ∈ arg.typedPlaces rty → A p tp)
     (there : ReferentThere (R.setting src) a1.store ty held) :
     ReferentThere (R.setting src) a2.store ty held := by
   refine referent_moves ?_ there
@@ -65,7 +58,15 @@ theorem host_referent (h : DescribePremises w permits src env start received)
   have along : LiesAlong held z := Or.inl ⟨z, held', ov_covers_refl z⟩
   have outcome := fun {x : Place} {label : String}
       (hx : (label, x) ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store) =>
-    host_written_outcome h know free ex into state taken admits covers mem place holds valid1 valid2 host along hx
+    host_written_place h know free ex into state taken admits covers mem place holds valid1 valid2 host hx
+  have spot : ∀ {x : Place} {label : String},
+      (label, x) ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store →
+      ∃ td, Reached (R.setting src) a1.store A x td ∧ (ownedAt a1.store x).isSome = true ∧
+        (a2.store.get? x = a1.store.get? x ∨ (x.covers z = true → x = z) ∧
+          ∃ b, a2.store.get? x = some (.owned b) ∧ (R.setting src).typed b td = true) := by
+    intro x label hx
+    obtain ⟨arg, t, rty, td, writes, refers, listed, filled, each⟩ := outcome hx
+    exact ⟨td, ⟨x, td, written arg t rty refers x writes x td listed, ledFrom_self _ _ _⟩, filled, each z along⟩
   -- Steps of the target's type lead to a place below it that steps lead to.
   have way : ∀ {x : Place} {td : (R.setting src).Ty}, Reached (R.setting src) a1.store A x td →
       z.covers x = true → LedFrom (R.setting src) a1.store z el x td := by
@@ -75,14 +76,15 @@ theorem host_referent (h : DescribePremises w permits src env start received)
     · exact absurd over (Bool.eq_false_iff.mp (word.beside x td reached))
   by_cases hit : ∃ x ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store, x.2.covers z = true
   · obtain ⟨⟨label, x⟩, hx, over⟩ := hit
-    rcases outcome hx with same | ⟨only, sent, targets, b, td, given, groups, listed, got, good⟩
+    obtain ⟨td, reached, _, how⟩ := spot hx
+    rcases how with same | ⟨only, b, got, good⟩
     · unfold ownedAt at right
       rw [get_below same over] at right
       obtain rfl := Option.some.inj (left.symm.trans right)
       exact old
     · have at' : x = z := only over
       subst x
-      obtain rfl := ledFrom_type (way (named sent targets given groups _ hx td listed) over)
+      obtain rfl := ledFrom_type (way reached over)
       have now : ownedAt a2.store z = some b := by
         unfold ownedAt
         rw [got]
@@ -101,23 +103,19 @@ theorem host_referent (h : DescribePremises w permits src env start received)
   have at2 : ownedAt a2.store (z.below r) = d.at? r := by
     unfold Place.below
     rw [StateProof.ownedAt_suffix, right, Option.bind_some]
-  have present : (ownedAt a1.store (z.below r)).isSome = true := filled _ hx
+  obtain ⟨td, reached, present, how⟩ := spot hx
   rw [at1] at present
   refine ⟨present, ?_⟩
-  have leads : ∀ {td : (R.setting src).Ty}, Reached (R.setting src) a1.store A (z.below r) td →
-      TypeLeads (R.setting src) (tagsIn c) el r td := by
-    intro td reached
-    obtain ⟨r', eq, steps⟩ := way reached over
-    obtain rfl : r = r' := List.append_cancel_left (congrArg Place.path eq)
-    rwa [DescribeProof.ReferencesSelect.tagsAt_owned left] at steps
-  rcases outcome hx with same | ⟨_, sent, targets, b, td, given, groups, listed, got, good⟩
-  · obtain ⟨td, reached⟩ := written _ hx
-    obtain ⟨u, found⟩ := Option.isSome_iff_exists.mp present
-    refine ⟨td, u, leads reached, ?_, path_typed h.laws (leads reached) rfl old found⟩
+  obtain ⟨r', eq, steps⟩ := way reached over
+  obtain rfl : r = r' := List.append_cancel_left (congrArg Place.path eq)
+  rw [DescribeProof.ReferencesSelect.tagsAt_owned left] at steps
+  rcases how with same | ⟨_, b, got, good⟩
+  · obtain ⟨u, found⟩ := Option.isSome_iff_exists.mp present
+    refine ⟨td, u, steps, ?_, path_typed h.laws steps rfl old found⟩
     rw [← at2, ← found, ← at1]
     unfold ownedAt
     rw [same]
-  · refine ⟨td, b, leads (named sent targets given groups _ hx td listed), ?_, good⟩
+  · refine ⟨td, b, steps, ?_, good⟩
     rw [← at2]
     unfold ownedAt
     rw [got]
