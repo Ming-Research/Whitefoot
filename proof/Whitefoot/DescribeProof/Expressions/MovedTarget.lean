@@ -116,8 +116,8 @@ theorem marked_apart (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements
     (starts : d.row.attempt d.st.reach = .access acc value) {a : Access} (mem : a ∈ RowEvent.accesses d.events)
     (kind : a.kind = .consume) (mark : a.updateTarget = true) :
     a.place.overlaps acc.place = false ∧ acc.kind ≠ .write := by
-  obtain ⟨plain, sa, index, matched, held, stores⟩ := d.next starts
-  have T : Tries d acc value sa := ⟨starts, plain, matched, held, stores⟩
+  obtain ⟨sa, marked, index, matched, held, stores, _⟩ := d.next starts
+  have T : Tries d acc value sa := ⟨starts, marked, matched, held, stores⟩
   -- the node's access that the take realizes
   obtain ⟨i, made⟩ := List.getElem?_of_mem mem
   have lt : i < d.made := (List.getElem?_eq_some_iff.mp made).1
@@ -127,7 +127,7 @@ theorem marked_apart (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements
     have same := (CutRow.access_made move eq).1
     rw [size, made] at same
     obtain rfl := Option.some.inj same
-    obtain ⟨_, sb, index, _, _, kinds, marks, _⟩ := CutRow.access_at d path₂ move
+    obtain ⟨sb, _, index, _, _, kinds, marks, _⟩ := CutRow.access_at d path₂ move
     rw [size] at index
     exact ⟨sb, index, kinds ▸ kind, marks ▸ mark⟩
   obtain ⟨pre, e, post, left, right, split, inside, count⟩ :=
@@ -179,7 +179,7 @@ theorem marked_apart (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements
         rw [rest]
         simp
       obtain ⟨y, _, mem⟩ := List.mem_flatMap.mp mem
-      have write : sa.kind = .write := (RowOwners.match_loc matched).1.symm.trans write
+      have write : sa.kind = .write := (matched_kind matched).1.symm.trans write
       have takes_ := (operand_takes mem (by rw [write]; simp)).1
       rw [write] at takes_
       cases takes_
