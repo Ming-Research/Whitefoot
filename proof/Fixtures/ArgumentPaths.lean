@@ -818,6 +818,7 @@ theorem positions : ∀ e ∈ twiceFn.boundary.row,
 
 /-- PROG-3's start of `f` is this call. -/
 theorem made : call.Made twiceFn.boundary (usual.states "f" 0) (fun _ => 3) (storeOf 4) entered where
+  unopened := rfl
   judged := Option.isNone_iff_eq_none.mp (by decide +kernel)
   answers q yes := by
     cases eq_of_beq (show (q == .ltLen (symIx "i") ⟨.binding "a", []⟩) = true from yes)

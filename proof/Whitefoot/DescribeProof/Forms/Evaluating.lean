@@ -105,6 +105,55 @@ theorem writing_rootless (q : PlaceAt) (v ver : String) :
   · exact gives_some rfl
   · exact gives_map (gives_any _) fun _ _ => rfl
 
+/-- The only extent expressions produced by evaluation are differences of
+endpoint names. An ordinary borrow has no extent. -/
+def sourceShape : Act σ → Bool
+  | .form _ _ _ _ extent => extent.isNone
+  | .formRange _ _ _ _ _ _ (.sub (.name _) (.name _))
+  | .slice _ _ _ _ _ _ _ (.sub (.name _) (.name _)) => true
+  | .formRange .. | .slice .. | .arm .. => false
+  | _ => true
+
+def outsideEvaluation (a : Act σ) : Bool := rooting a || !sourceShape a
+
+def Evaluated (acts : List (Act σ)) : Prop := ∀ a ∈ acts, outsideEvaluation a = false
+
+theorem Evaluated.rootless {acts : List (Act σ)} (h : Evaluated acts) : Rootless acts := by
+  intro a ha
+  have eq := h a ha
+  simp only [outsideEvaluation, Bool.or_eq_false_iff] at eq
+  exact eq.1
+
+theorem evaluated_nil : Evaluated ([] : List (Act σ)) := fun _ h => by cases h
+
+theorem evaluated_append {xs ys : List (Act σ)} (h : Evaluated xs) (h' : Evaluated ys) : Evaluated (xs ++ ys) :=
+  fun a mem => (List.mem_append.1 mem).elim (h a) (h' a)
+
+theorem evaluated_cons {a : Act σ} {xs : List (Act σ)} (h : outsideEvaluation a = false) (h' : Evaluated xs) :
+    Evaluated (a :: xs) :=
+  fun b mem => (List.mem_cons.1 mem).elim (fun e => e ▸ h) (h' b)
+
+theorem evaluated_one {a : Act σ} (h : outsideEvaluation a = false) : Evaluated [a] := evaluated_cons h evaluated_nil
+
+theorem evaluated_flat {α : Type _} {l : List α} {f : α → List (Act σ)} (h : ∀ x ∈ l, Evaluated (f x)) :
+    Evaluated (l.flatMap f) := by
+  intro a mem
+  obtain ⟨x, hx, mem⟩ := List.mem_flatMap.1 mem
+  exact h x hx a mem
+
+theorem reading_evaluated (q : PlaceAt) (name : String) : Gives (q.reading (σ := σ) name) fun a => outsideEvaluation a = false := by
+  unfold PlaceAt.reading
+  split
+  · exact gives_some rfl
+  · exact gives_map (gives_any _) fun _ _ => rfl
+
+theorem writing_evaluated (q : PlaceAt) (v ver : String) :
+    Gives (q.writing (σ := σ) v ver) fun a => outsideEvaluation a = false := by
+  unfold PlaceAt.writing
+  split
+  · exact gives_some rfl
+  · exact gives_map (gives_any _) fun _ _ => rfl
+
 /-- An operand can consume a whole binding. It never replaces it with
 another value. Only an exchange can do that in an expression. -/
 def replaces : Act σ → Bool
@@ -112,27 +161,44 @@ def replaces : Act σ → Bool
   | .write .. | .through .. => true
   | a => rooting a
 
-def OperandActs (acts : List (Act σ)) : Prop := ∀ a ∈ acts, replaces a = false
+/-- The walk of an operand replaces no binding and has only the extents a
+source form gives, so the two facts are shown by one pass over the walks. -/
+def outsideOperand (a : Act σ) : Bool := replaces a || !sourceShape a
+
+def OperandActs (acts : List (Act σ)) : Prop := ∀ a ∈ acts, outsideOperand a = false
+
+theorem OperandActs.kept {acts : List (Act σ)} (h : OperandActs acts) : ∀ a ∈ acts, replaces a = false := by
+  intro a mem
+  have ok := h a mem
+  simp only [outsideOperand, Bool.or_eq_false_iff] at ok
+  exact ok.1
 
 theorem OperandActs.rootless {acts : List (Act σ)} (h : OperandActs acts) : Rootless acts := by
   intro a mem
-  have ok := h a mem
+  have ok := h.kept a mem
   cases a with
   | write _ path kind _ =>
     cases path <;> cases kind <;> (first | rfl | cases ok)
   | through _ _ _ _ => cases ok
   | _ => exact ok
 
+theorem OperandActs.evaluated {acts : List (Act σ)} (h : OperandActs acts) : Evaluated acts := by
+  intro a mem
+  have ok := h a mem
+  simp only [outsideOperand, Bool.or_eq_false_iff] at ok
+  simp only [outsideEvaluation, Bool.or_eq_false_iff]
+  exact ⟨h.rootless a mem, ok.2⟩
+
 theorem operand_nil : OperandActs ([] : List (Act σ)) := fun _ h => by cases h
 
 theorem operand_append {xs ys : List (Act σ)} (h : OperandActs xs) (h' : OperandActs ys) : OperandActs (xs ++ ys) :=
   fun a mem => (List.mem_append.1 mem).elim (h a) (h' a)
 
-theorem operand_cons {a : Act σ} {xs : List (Act σ)} (h : replaces a = false) (h' : OperandActs xs) :
+theorem operand_cons {a : Act σ} {xs : List (Act σ)} (h : outsideOperand a = false) (h' : OperandActs xs) :
     OperandActs (a :: xs) :=
   fun b mem => (List.mem_cons.1 mem).elim (fun e => e ▸ h) (h' b)
 
-theorem operand_one {a : Act σ} (h : replaces a = false) : OperandActs [a] := operand_cons h operand_nil
+theorem operand_one {a : Act σ} (h : outsideOperand a = false) : OperandActs [a] := operand_cons h operand_nil
 
 theorem operand_flat {α : Type _} {l : List α} {f : α → List (Act σ)} (h : ∀ x ∈ l, OperandActs (f x)) :
     OperandActs (l.flatMap f) := by
@@ -140,7 +206,7 @@ theorem operand_flat {α : Type _} {l : List α} {f : α → List (Act σ)} (h :
   obtain ⟨x, hx, mem⟩ := List.mem_flatMap.1 mem
   exact h x hx a mem
 
-theorem reading_operand (q : PlaceAt) (name : String) : Gives (q.reading (σ := σ) name) fun a => replaces a = false := by
+theorem reading_operand (q : PlaceAt) (name : String) : Gives (q.reading (σ := σ) name) fun a => outsideOperand a = false := by
   unfold PlaceAt.reading
   split
   · exact gives_some rfl
@@ -176,9 +242,9 @@ theorem operand_walks (rd : ActReads σ) : ∀ fuel, OperandWalks rd fuel
           refine gives_bind (gives_any _) fun _ _ => ?_
           dsimp only
           split
-          · exact gives_bind (Q := fun a => replaces a = false) (gives_some rfl) fun _ h' =>
+          · exact gives_bind (Q := fun a => outsideOperand a = false) (gives_some rfl) fun _ h' =>
               gives_some (operand_append h (operand_one h'))
-          · exact gives_bind (Q := fun a => replaces a = false) (gives_map (gives_any _) fun _ _ => rfl) fun _ h' =>
+          · exact gives_bind (Q := fun a => outsideOperand a = false) (gives_map (gives_any _) fun _ _ => rfl) fun _ h' =>
               gives_some (operand_append h (operand_one h'))
       · exact gives_none
       · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
@@ -286,7 +352,7 @@ theorem expr_operands {prm : RowParams} {sp : SourceStateParams σ} {src : Sourc
     · exact gives_none
   · exact gives_none
 
-/-- What the acts of the walks within `fuel` are. -/
+/-- The walks within `fuel` keep the state's roots. -/
 structure WalksRootless (rd : ActReads σ) (fuel : Nat) : Prop where
   atom : ∀ name a, Gives (atomActs rd name fuel a) fun x => Rootless x.1
   run : ∀ name run e, Gives (runActs rd name fuel run e) fun x => Rootless x.1
@@ -302,6 +368,59 @@ theorem walks_rootless (rd : ActReads σ) (fuel : Nat) : WalksRootless rd fuel :
     fun name p x hx => (h.place name p x hx).rootless,
     fun name j ss x hx => (h.steps name j ss x hx).rootless⟩
 
+/-- The walks within `fuel` also have only the extents a source form gives. -/
+structure WalksEvaluated (rd : ActReads σ) (fuel : Nat) : Prop where
+  atom : ∀ name a, Gives (atomActs rd name fuel a) fun x => Evaluated x.1
+  run : ∀ name run e, Gives (runActs rd name fuel run e) fun x => Evaluated x.1
+  measure : ∀ name p b how, Gives (measureActs rd name fuel p b how) Evaluated
+  place : ∀ name p, Gives (placeActs rd name fuel p) fun x => Evaluated x.1
+  steps : ∀ name j ss, Gives (stepsActs rd name fuel j ss) fun x => Evaluated x.1
+
+theorem walks_evaluated (rd : ActReads σ) (fuel : Nat) : WalksEvaluated rd fuel := by
+  have h := operand_walks rd fuel
+  exact ⟨fun name a x hx => (h.atom name a x hx).evaluated,
+    fun name run e x hx => (h.run name run e x hx).evaluated,
+    fun name p b how x hx => (h.measure name p b how x hx).evaluated,
+    fun name p x hx => (h.place name p x hx).evaluated,
+    fun name j ss x hx => (h.steps name j ss x hx).evaluated⟩
+
+theorem place_evaluated {rd : ActReads σ} {fuel : Nat} {name : String} {p : Tree} {acts : List (Act σ)} {q : PlaceAt}
+    (h : placeActs rd name fuel p = some (acts, q)) : Evaluated acts :=
+  (walks_evaluated rd fuel).place name p _ h
+
+theorem atom_evaluated {rd : ActReads σ} {fuel : Nat} {name x : String} {a : Tree} {acts : List (Act σ)}
+    (h : atomActs rd name fuel a = some (acts, x)) : Evaluated acts :=
+  (walks_evaluated rd fuel).atom name a _ h
+
+theorem target_evaluated {rd : ActReads σ} {fuel : Nat} {name v : String} {p : Tree} {acts : List (Act σ)}
+    (h : targetActs rd fuel name v p = some acts) : Evaluated acts := by
+  have : Gives (targetActs rd fuel name v p) Evaluated := by
+    unfold targetActs
+    refine gives_bind ((walks_evaluated rd fuel).place _ _) fun ⟨_, _⟩ h => ?_
+    exact gives_bind (writing_evaluated _ v name) fun _ h' => gives_some (evaluated_append h (evaluated_one h'))
+  exact this _ h
+
+theorem expr_evaluated {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ} {truth : σ.Ty}
+    {fuel : Nat} {name x : String} {e : Tree} {acts : List (Act σ)}
+    (h : exprActs prm sp src rd truth fuel name e = some (acts, x)) : Evaluated acts := by
+  by_cases exchange : ∃ ck, e.kids = [.node "call" ck] ∧ resolveCall prm src (.node "call" ck) = .exchange
+  · obtain ⟨ck, kids, exchanged⟩ := exchange
+    suffices Gives (exprActs prm sp src rd truth fuel name e) fun x => Evaluated x.1 from this _ h
+    simp only [exprActs, kids, exchanged]
+    refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+    dsimp only
+    unfold exchangeActs
+    refine gives_bind ((walks_evaluated rd fuel).place _ _) fun ⟨_, _⟩ ha => ?_
+    refine gives_bind ((walks_evaluated rd fuel).place _ _) fun ⟨_, _⟩ hb => ?_
+    refine gives_bind (gives_any _) fun _ _ => ?_
+    refine gives_bind (reading_evaluated _ _) fun _ h1 => ?_
+    refine gives_bind (reading_evaluated _ _) fun _ h2 => ?_
+    refine gives_bind (writing_evaluated _ _ _) fun _ h3 => ?_
+    refine gives_bind (writing_evaluated _ _ _) fun _ h4 => ?_
+    exact gives_some (evaluated_append (evaluated_append ha hb)
+      (evaluated_cons h1 (evaluated_cons h2 (evaluated_cons h3 (evaluated_cons h4 (evaluated_one rfl))))))
+  · exact (expr_operands (fun ck kids ex => exchange ⟨ck, kids, ex⟩) h).evaluated
+
 theorem place_rootless {rd : ActReads σ} {fuel : Nat} {name : String} {p : Tree} {acts : List (Act σ)} {q : PlaceAt}
     (h : placeActs rd name fuel p = some (acts, q)) : Rootless acts :=
   (walks_rootless rd fuel).place name p _ h
@@ -311,33 +430,12 @@ theorem atom_rootless {rd : ActReads σ} {fuel : Nat} {name x : String} {a : Tre
   (walks_rootless rd fuel).atom name a _ h
 
 theorem target_rootless {rd : ActReads σ} {fuel : Nat} {name v : String} {p : Tree} {acts : List (Act σ)}
-    (h : targetActs rd fuel name v p = some acts) : Rootless acts := by
-  have : Gives (targetActs rd fuel name v p) Rootless := by
-    unfold targetActs
-    refine gives_bind ((walks_rootless rd fuel).place _ _) fun ⟨_, _⟩ h => ?_
-    exact gives_bind (writing_rootless _ v name) fun _ h' => gives_some (rootless_append h (rootless_one h'))
-  exact this _ h
+    (h : targetActs rd fuel name v p = some acts) : Rootless acts :=
+  (target_evaluated h).rootless
 
 theorem expr_rootless {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ} {truth : σ.Ty}
     {fuel : Nat} {name x : String} {e : Tree} {acts : List (Act σ)}
-    (h : exprActs prm sp src rd truth fuel name e = some (acts, x)) : Rootless acts := by
-  have walks := walks_rootless rd fuel
-  by_cases exchange : ∃ ck, e.kids = [.node "call" ck] ∧ resolveCall prm src (.node "call" ck) = .exchange
-  · obtain ⟨ck, kids, exchanged⟩ := exchange
-    suffices Gives (exprActs prm sp src rd truth fuel name e) fun x => Rootless x.1 from this _ h
-    simp only [exprActs, kids, exchanged]
-    refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
-    dsimp only
-    unfold exchangeActs
-    refine gives_bind (walks.place _ _) fun ⟨_, _⟩ ha => ?_
-    refine gives_bind (walks.place _ _) fun ⟨_, _⟩ hb => ?_
-    refine gives_bind (gives_any _) fun _ _ => ?_
-    refine gives_bind (reading_rootless _ _) fun _ h1 => ?_
-    refine gives_bind (reading_rootless _ _) fun _ h2 => ?_
-    refine gives_bind (writing_rootless _ _ _) fun _ h3 => ?_
-    refine gives_bind (writing_rootless _ _ _) fun _ h4 => ?_
-    exact gives_some (rootless_append (rootless_append ha hb)
-      (rootless_cons h1 (rootless_cons h2 (rootless_cons h3 (rootless_cons h4 (rootless_one rfl))))))
-  · exact (expr_operands (fun ck kids ex => exchange ⟨ck, kids, ex⟩) h).rootless
+    (h : exprActs prm sp src rd truth fuel name e = some (acts, x)) : Rootless acts :=
+  (expr_evaluated h).rootless
 
 end Kernel.DescribeProof.Formed

@@ -95,7 +95,7 @@ def Run.opened (h : Run) (x : Case) (A : ActId) (t : Nat) : List ObjId :=
       | none => []
       | some (fn, i) =>
         let stores := m.store :: (List.range 8).filterMap (rowStoreBefore x.rows m y f)
-        stores.flatMap fun S => (x.states fn i).opened.filterMap fun a => match S.root? (.binding f.act a) with
+        stores.flatMap fun S => (x.states fn i).openedNames.filterMap fun a => match S.root? (.binding f.act a) with
           | some (.ref ⟨.state o, []⟩ _) => some o
           | _ => none
 
@@ -243,7 +243,7 @@ def Case.rowsReached (x : Case) (h : Run) : Bool :=
   (h.atNodes x).all fun (_, m, st, fr, fn, i, _, b) =>
     match execRow st.reach (Code.rowAt x.rows fr.point fr.act) m.store [] with
     | .ok _ evs _ => (RowEvent.accesses evs).zipIdx.all fun (a, n) => match rowStoreBefore x.rows m st fr n with
-        | some now => !passedIn (x.states fn i).opened now fr.act a.place || copyRoot a.place.root ||
+        | some now => !passedIn (x.states fn i).openedNames now fr.act a.place || copyRoot a.place.root ||
             x.nodeReaches m fr now fn i b a.writes a.place
         | none => false
     | .stuck _ => true
@@ -255,7 +255,7 @@ def Case.guardsReached (x : Case) (h : Run) : Bool :=
       | [], .atomic o header seen _, fr :: _ =>
         match evalTest (header.held o) (header.test (seen.map (·.1))) t.before.store [] with
         | .ok (true, reads) => reads.all fun a =>
-            !(x.site fr.point).all (fun (fn, i) => passedIn (x.states fn i).opened t.before.store fr.act a.place) ||
+            !(x.site fr.point).all (fun (fn, i) => passedIn (x.states fn i).openedNames t.before.store fr.act a.place) ||
               (h.atNodes x).any fun (q, m, st₀, g, fn, i, _, b) => decide (q ≤ k) && st₀.id == s && g.act == fr.act &&
                 g.point == fr.point && x.nodeReaches m fr t.before.store fn i b false a.place
         | _ => true
@@ -285,7 +285,7 @@ def Case.controlsOwn (x : Case) (h : Run) : Bool :=
       | _ => false) &&
   (h.atNodes x).all fun (_, m, st, fr, fn, i, _, _) => (controlOf x.rows m st fr).all fun ctl =>
     ctl.ownPlaces.all fun q => copyRoot (st.reached q).root ||
-      !passedIn (x.states fn i).opened m.store fr.act (st.reached q)
+      !passedIn (x.states fn i).openedNames m.store fr.act (st.reached q)
 
 /-- The paths a frame names at a node (`NamedPath`), resolved. -/
 def Case.named (x : Case) (fn : String) (i : Nat) (f : Fn T Clause) (b : BodyView T) : List (RPlace T) :=
@@ -506,7 +506,7 @@ def guardReads (row : EffRow) (shown : List PathAccess) : Case := ({
         fun _ => .finish (.atomicEnd (1, 2)),
         fun act => .finish (.scopeExit ["s", "h"] [(v act "h", Owned.handles)] (1, 3)), leave]]
     roots := [[(.binding "a", "u64"), (.binding "h", "Shared")], [(.refParam "w", "u64"), (.state "s", "Shelf")]]
-    opened := [(1, "s")] } : Case).waiting [0, 1]
+    opened := [(1, "s", "Shelf")] } : Case).waiting [0, 1]
 
 def guarded : Case := guardReads [ent .reads "w" []] [rd (par "w")]
 

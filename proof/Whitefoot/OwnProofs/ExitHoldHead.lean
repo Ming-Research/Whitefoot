@@ -49,7 +49,7 @@ theorem label_out {b : Body Ty} {j k : Nat} {node : Node Ty} {o : Option String}
 omit [DecidableEq Ty] in
 /-- A node that begins a statement is closed on entry and its successors are open at it. -/
 theorem begin_labels {b : Body Ty} {j k : Nat} {node : Node Ty} {o : Option String} {x : String}
-    {h : RPlace Ty} {gd : List (RPlace Ty)}
+    {h : RPlace Ty} {gd : AtomicHead Ty}
     (closed : b.atomicsClosed = true) (formed : b.edgesFormed = true) (atomic : b.hasAtomic = true)
     (hn : b.nodes[j]? = some node) (hl : (b.opensOnEntry[j]?).bind id = some o)
     (steps : ∀ e ∈ node.evs.dropLast, e.endsStep = false)
@@ -119,16 +119,16 @@ theorem head_inv {m₂ : Machine P} {st st' : Strand P} {f f' : Frame P} {caller
     · rw [hfr'] at hg
       rcases List.mem_cons.mp hg with he | hr
       · rw [he] at ho hact'
-        obtain ⟨fn', j', b', hn', hb', ha', hl'⟩ := ho
+        obtain ⟨fn', j', b', hn', hb', ha', t, hl', bound⟩ := ho
         have e1 : (fn, k) = (fn', j') := Option.some.inj (h1'.symm.trans hn')
         have efn : fn = fn' := (Prod.mk.inj e1).1
         have ek : k = j' := (Prod.mk.inj e1).2
         rw [← efn] at hb'
         have eb : b = b' := Option.some.inj (hb.symm.trans hb')
-        rw [← eb] at ha'
+        rw [← eb] at ha' bound
         rw [← ek, ← eb] at hl'
         exact ⟨st, hmem, f, hfm, hact.symm.trans hact',
-          Or.inl ⟨fn, j, b, h1, hb, ha', (hlab ha').symm.trans hl'⟩⟩
+          Or.inl ⟨fn, j, b, h1, hb, ha', t, (hlab ha').symm.trans hl', bound⟩⟩
       · exact ⟨st, hmem, g, by rw [hfr]; exact List.mem_cons_of_mem _ hr, hact', Or.inl ho⟩
     · exact absurd hm' (hna o hd seen next)
   have sh' : stackHolding R m₂.store st'.frames st'.holding := by

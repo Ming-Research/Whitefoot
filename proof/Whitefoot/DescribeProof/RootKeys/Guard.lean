@@ -136,7 +136,7 @@ theorem atomic_edge {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
   simp only [symEdgesOf, hs, phase, listed, moved, stmtEdges, early0, test, is, Option.getD_none, ↓reduceIte] at mem
   split at mem
   · next b bs handles binds gs entry _ read made guard_ _ =>
-    have handlesOk : During handles := fun a ha => later_operand (RootTypes.reads_operands _ read a ha)
+    have handlesOk : During handles := fun a ha => later_operand ((RootTypes.reads_operands _ read).kept a ha)
     refine made_binds (((target_binds target made).before handlesOk).after ?_) mem
     split at guard_
     · next g hg =>
@@ -145,7 +145,7 @@ theorem atomic_edge {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
       have quiet := expr_operands (SourceGuards.guardWritesOf_nil safe hg).2 eval
       intro a ha
       rcases List.mem_append.1 ha with ha | ha
-      · exact later_operand (quiet a ha)
+      · exact later_operand (quiet.kept a ha)
       · cases List.mem_singleton.1 ha
         rfl
     · cases guard_
