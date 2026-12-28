@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.LedTransfers
+import Whitefoot.DescribeProof.LedChecked
+import Whitefoot.DescribeProof.LedParameters
+import Whitefoot.StateProof.Join
 
 /-!
 # Integer operands from a function's entry (#2191)
@@ -13,6 +15,34 @@ open StateProof StateProof.Growing StateProof.Extend StateProof.Iterations
 open DescribeProof DescribeProof.KnownReferents FormsProof
 
 variable {σ : StateSetting} {st T : State σ} {v w : SValuation} {params : List String}
+
+/-- The offset operands and integer entry reads at a cut that has
+evaluated the subscripts of the path. -/
+structure OperandsAt (st : State σ) (v : SValuation) (d : FormalReads) (path : SPath) : Prop where
+  offsets : ∀ i ∈ path.subscripts, st.readsVal i = true ∧ ValueTyped st v i
+  entries : ∀ n ∈ st.nodes, ∀ x ∈ d.params, n.kind = .val (.read (entryVerName x) []) →
+    (σ.range n.ty).isSome = true →
+    ∃ h, contentIn (evalAll σ v st) n.name = some h ∧ typedHeld σ h n.ty = true
+
+/-- Transport typing from the actual use. Only the names of the offsets
+must already be readable at the check. No typing assumption on an
+unrelated valuation of the earlier state is needed. -/
+theorem OperandsAt.before {check st : State σ} {u v : SValuation} {d : FormalReads} {path : SPath}
+    (now : OperandsAt st v d path) (after : st.WellFormed = true) (past : Earlier check u st v)
+    (names : ∀ i ∈ path.subscripts, check.readsVal i = true ∧ st.canon i = check.canon i) :
+    OperandsAt check u d path := by
+  constructor
+  · intro i mem
+    obtain ⟨read, same⟩ := names i mem
+    have has := has_of_isVal (show check.isVal (check.canon i) = true from read)
+    refine ⟨read, ?_⟩
+    intro h t content type
+    rw [past.value has, ← same] at content
+    rw [JoinCovered.within_tyOf after past.sub has, ← same] at type
+    exact (now.offsets i mem).2 h t content type
+  · intro n mem x param kind range
+    rw [past.content n mem]
+    exact now.entries n (past.sub n mem) x param kind range
 
 /-- The original parameter values, even if their current versions differ. -/
 def EntryValues (st : State σ) (v : SValuation) (params : List String) : Prop :=

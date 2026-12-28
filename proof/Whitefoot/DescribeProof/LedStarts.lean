@@ -1,4 +1,6 @@
 import Whitefoot.DescribeProof.LedTransfers
+import Whitefoot.DescribeProof.LedEntryRuns
+import Whitefoot.DescribeProof.CallWriteApart
 import Whitefoot.DescribeProof.Forms.Taken
 import Whitefoot.DescribeProof.RootTypes.Proved
 
@@ -42,6 +44,20 @@ theorem folds_at_edge (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
     obtain ⟨prior_, entry, constants⟩ := acts_keepConstants taken hu
     exact storesFold_kept (folds_at_point covered formed pr stands prior_) entry constants
 
+/-- The actual starting valuation retains the original parameters
+also when the arithmetic after a call uses a fresh entry read. -/
+theorem entries_at_edge (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+    {f : SourceFn} (hf : f ∈ (R.source src).fns) (fn : (SPt.of frame.point).fn = f.name)
+    (edge : EdgeFrom R src m prior s frame st a inputs) : EntryAt st a inputs f.params := by
+  cases edge with
+  | point _ _ state stands => exact (entries_run know hf (standing_run stands) fn _ state).1
+  | called q before after info initial _ _ _ _ _ _ into state stands taken _ _ =>
+    obtain ⟨call, transfer⟩ := CallWriteApart.call_formed accepts know.reads into state
+    have ready := transfers_formed R src accepts know.reads _ initial before transfer
+    have well := know.states _ _ state
+    have point := (entries_run know hf (standing_run stands) fn _ state).1
+    exact (point.acts know.laws taken well ready).call know.laws (acts_wellFormed know.laws well ready) call _ _
+
 /-- The ordinary case obtains store typing from the same standing
 arrival and the same prefix as the version conditions. -/
 theorem at_point (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
@@ -66,8 +82,9 @@ theorem at_point (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
     typed covered formed roots ways selects R w permits src env start received pr race m prior soFar
       s act p a inputs stands st _ done uses transfer state rfl b out taken v held covers
   have folds := folds_at_point covered formed pr stands (acts_keepConstants taken held).1
+  have entry := (entries_run (FormalsApart.runsKnown covered formed pr) hf (standing_run stands) fn st state).1
   exact on_transfer (done := done) (uses := uses) (rest := []) pr.accepts pr.reads pr.laws pr.sound pr.parts roots known hf
-    (by rw [List.append_nil]; exact transfer) fn taken folds held covers types bases projected live (paths f hf fn)
+    (by rw [List.append_nil]; exact transfer) fn taken folds held covers types bases projected live entry (paths f hf fn)
 
 /-- The second transfer after a call, or a row stopping before the
 end of either transfer. Only the acts of the row need versions. -/
@@ -90,7 +107,8 @@ theorem at_edge (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
   have fn : (SPt.of frame.point).fn = f.name :=
     ((RootTypes.part_coded R src pr.accepts pr.reads pr.laws hf).2 _ part).1
   have folds := folds_at_edge covered formed pr from_ (acts_keepConstants taken held).1
+  have entry := entries_at_edge (FormalsApart.runsKnown covered formed pr) pr.accepts hf fn from_
   exact on_transfer pr.accepts pr.reads pr.laws pr.sound pr.parts roots known hf transfer fn taken
-    folds held covers types bases projected live (paths initial done rest transfer rfl f hf fn)
+    folds held covers types bases projected live entry (paths initial done rest transfer rfl f hf fn)
 
 end Kernel.LedAlike

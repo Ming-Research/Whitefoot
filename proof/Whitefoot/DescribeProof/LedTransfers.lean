@@ -1,6 +1,4 @@
-import Whitefoot.DescribeProof.LedChecked
-import Whitefoot.DescribeProof.LedParameters
-import Whitefoot.StateProof.Join
+import Whitefoot.DescribeProof.LedEntrySteps
 
 /-!
 # Direct paths at the reading cut of a transfer (part L8, #2191)
@@ -15,34 +13,6 @@ namespace Kernel.LedAlike
 open DescribeProof DescribeProof.KnownReferents FormsProof StateProof
 
 variable {σ : StateSetting}
-
-/-- The offset operands and integer entry reads at a cut that has
-evaluated the subscripts of the path. -/
-structure OperandsAt (st : State σ) (v : SValuation) (d : FormalReads) (path : SPath) : Prop where
-  offsets : ∀ i ∈ path.subscripts, st.readsVal i = true ∧ ValueTyped st v i
-  entries : ∀ n ∈ st.nodes, ∀ x ∈ d.params, n.kind = .val (.read (entryVerName x) []) →
-    (σ.range n.ty).isSome = true →
-    ∃ h, contentIn (evalAll σ v st) n.name = some h ∧ typedHeld σ h n.ty = true
-
-/-- Transport typing from the actual use. Only the names of the offsets
-must already be readable at the check. No typing assumption on an
-unrelated valuation of the earlier state is needed. -/
-theorem OperandsAt.before {check st : State σ} {u v : SValuation} {d : FormalReads} {path : SPath}
-    (now : OperandsAt st v d path) (after : st.WellFormed = true) (past : Earlier check u st v)
-    (names : ∀ i ∈ path.subscripts, check.readsVal i = true ∧ st.canon i = check.canon i) :
-    OperandsAt check u d path := by
-  constructor
-  · intro i mem
-    obtain ⟨read, same⟩ := names i mem
-    have has := has_of_isVal (show check.isVal (check.canon i) = true from read)
-    refine ⟨read, ?_⟩
-    intro h t content type
-    rw [past.value has, ← same] at content
-    rw [JoinCovered.within_tyOf after past.sub has, ← same] at type
-    exact (now.offsets i mem).2 h t content type
-  · intro n mem x param kind range
-    rw [past.content n mem]
-    exact now.entries n (past.sub n mem) x param kind range
 
 /-- Source properties and operand types used for a row of a transfer.
 The last two fields only concern offsets already evaluated. -/
@@ -59,7 +29,7 @@ structure PathInputs (f : SourceFn) (st : State σ) (done uses : List (Act σ)) 
     ∀ i ∈ path.subscripts, (st.applyAll pre).readsVal i = true
   values : ∀ act ∈ uses, ∀ r path tail, act.place? = some ⟨.root r, path ++ tail⟩ →
     Indexed (st.applyAll done) v path → ∀ d, (st.applyAll done).formal? r = some d →
-    OperandsAt (st.applyAll done) v d path
+    ∀ i ∈ path.subscripts, ValueTyped (st.applyAll done) v i
 
 /-- The same argument for an ordinary transfer and the acts that
 resume after an in-place call. -/
@@ -78,7 +48,7 @@ theorem on_transfer {R : Reader} {src : SourceProgram}
     (bases : ReferentsHeld (R.setting src) (st.applyAll done) v b uses)
     (projected : ProjectedElementsHeld (R.setting src) (st.applyAll done) v b uses)
     (live : ∀ r, (b.store.root? r).isSome = true → b.store.rootExists r = true)
-    (inputs : PathInputs f st done uses v) :
+    (entry : EntryAt st a prior f.params) (inputs : PathInputs f st done uses v) :
     ledAlike (R.setting src) (st.applyAll done) v b uses = true := by
   have wf := (good_along (G := sourceFixes (R.stateParams src)) accepts reads laws
     (source_sound accepts reads laws) (source_walks R src accepts reads laws) hf p st _ []
@@ -87,6 +57,7 @@ theorem on_transfer {R : Reader} {src : SourceProgram}
   have formed := transfers_formed R src accepts reads p st _ transfer
   rw [actsFormed_append, Bool.and_eq_true, actsFormed_append, Bool.and_eq_true] at formed
   have after := acts_wellFormed laws well formed.1.1
+  have values := (entry.acts laws taken well formed.1.1).here v held covers
   apply paths laws sound after covers bases projected live
   · intro act mem r path place steps d ver ty formal at_ typed valid
     rw [List.append_assoc] at transfer
@@ -118,7 +89,10 @@ theorem on_transfer {R : Reader} {src : SourceProgram}
   rw [actsFormed_append, Bool.and_eq_true] at formed'
   rw [List.append_assoc (pre ++ later)] at transfer
   obtain ⟨here, version⟩ := same_parameter accepts reads laws hf transfer fn formed'.2 formal at_ typed
-  have now := inputs.values act mem r _ _ loc indexed d formal
+  have now := EntryValues.operands (path := front ++ [s]) accepts reads laws hf transfer fn values formal (by
+    intro i inside
+    exact ⟨inputs.readable act mem r _ _ loc indexed d formal _ [] (List.append_nil _).symm
+      (by simp) i inside, inputs.values act mem r _ _ loc indexed d formal i inside⟩)
   have wf' := acts_wellFormed laws well formed'.1
   have names : ∀ i ∈ (front ++ [s]).subscripts, (st.applyAll pre).readsVal i = true ∧
       (st.applyAll (pre ++ later)).canon i = (st.applyAll pre).canon i := by

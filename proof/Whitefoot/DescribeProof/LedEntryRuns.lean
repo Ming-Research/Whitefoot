@@ -110,7 +110,7 @@ theorem entries_run (know : RunsKnown R src) (hf : f ∈ (R.source src).fns)
         obtain ⟨y, hy, found⟩ := mapM_from ins sts hs s mem
         obtain ⟨s0, old, rfl⟩ := Option.map_eq_some_iff.1 found
         exact acts_wellFormed laws (wf _ _ old) (all y hy s0 old)
-      obtain ⟨t, found, place⟩ := mapM_get ins sts hs i _ input
+      obtain ⟨t, found, place⟩ := FormsProof.mapM_get ins sts hs i _ input
       replace found : (stateAt (R.symbolic src) (R.derives src) p).map (·.applyAll acts) = some t := found
       rw [at_, Option.map_some, Option.some.injEq] at found
       subst found
