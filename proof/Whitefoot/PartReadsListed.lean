@@ -1,4 +1,5 @@
 import Whitefoot.StateJudgments
+import Whitefoot.KnownReferents
 
 /-!
 # That the row or the contract names what chooses a slot or a payload
@@ -138,6 +139,15 @@ def State.partListed (st : State σ) (derives : State σ → Obligation → Bool
     !(((st.rootVer root).bind st.tyOf).bind fun ty => pathTy σ ty front).any (fun ty => s.reads σ ty) ||
       (d.namedParts σ).any fun n => n.names (st.isPosition derives d) front s
 
+/-- A write keeps the reference even where the source has a known root
+(`PlaceAt.writing`). Ask about that root only for a single unconditional
+target of the whole root. An element of a captured run, for example, has
+a different starting path. No choice of a target by an execution is used. -/
+def State.writeRoot? (st : State σ) (ref : String) : Option String :=
+  match st.targetsOf st.nodes.length ref with
+  | [t] => if st.refersWhole ref t.root then some t.root else none
+  | _ => none
+
 /-- `State.partListed` at each step of the place an act goes to, after the acts `done` of
 its edge, `st` being the state before them. Each step is asked where the offsets up to it
 have their values, as its bound is (`judgeSubscripts`). -/
@@ -147,7 +157,14 @@ def Act.partsListed (derives : State σ → Obligation → Bool) (st : State σ)
     match p.base with
     | .root r => p.path.zipIdx.all fun (s, k) =>
         (st.applyAll (evaluating (p.namesTo (k + 1)) done)).partListed derives r (p.path.take k) s
-    | .through _ => true
+    | .through ref =>
+      match act with
+      | .through .. =>
+        match (st.applyAll done).writeRoot? ref with
+        | some r => p.path.zipIdx.all fun (s, k) =>
+            (st.applyAll (evaluating (p.namesTo (k + 1)) done)).partListed derives r (p.path.take k) s
+        | none => true
+      | _ => true
   | none => true
 
 /-- In each place below a parameter's referent that an act of the symbolic code goes to, the
