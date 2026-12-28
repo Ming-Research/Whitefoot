@@ -1896,6 +1896,7 @@ import Whitefoot.DescribeProof.WaysKept.BelowArgument
 import Whitefoot.DescribeProof.WaysKept.Bridge
 import Whitefoot.DescribeProof.WaysKept.CallActs
 import Whitefoot.DescribeProof.WaysKept.Callers
+import Whitefoot.DescribeProof.WaysKept.CallWords
 import Whitefoot.DescribeProof.WaysKept.CallerContents
 import Whitefoot.DescribeProof.WaysKept.CallerTarget
 import Whitefoot.DescribeProof.WaysKept.Enters
@@ -1919,6 +1920,7 @@ import Whitefoot.DescribeProof.WaysKept.Waiting
 import Whitefoot.DescribeProof.WaysKept.Walks
 import Whitefoot.DescribeProof.WaysKept.WindowEnds
 import Whitefoot.DescribeProof.WaysKept.WindowLayout
+import Whitefoot.DescribeProof.WaysKept.WindowStart
 import Whitefoot.DescribeProof.WaysKept.Words
 import Whitefoot.DescribeProof.WaysKept.Written
 import Whitefoot.ChapterSettingProof.OwnSteps

@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.WaysKept.Heads
 import Whitefoot.OwnProofs.EntryOccupancy
 import Whitefoot.OwnProofs.RowEdits
+import Whitefoot.OwnProofs.RowFormedStep
 
 /-!
 # What a row leaves of the words of a window (#2136)
@@ -61,48 +62,83 @@ private structure WordKept (d : RowContext C P Ty) (p : Place) (i : Nat) (s : St
   storage : RowEdit.storageAt d.R.tc s (startTy d) p = RowEdit.storageAt d.R.tc d.m.store (startTy d) p
   word : RowKept.SameHead (d.m.store.get? (p.below [i])) (s.get? (p.below [i]))
 
+/-- An access that writes the word itself is none a row makes before it has
+replaced the storage: no part of a storage is a typed place, and a row writes no
+word by itself but the length. -/
+private theorem kept_off (d : RowContext C P Ty) {p : Place} {T : Ty} {i : Nat}
+    (storage : RowEdit.storageAt d.R.tc d.m.store (startTy d) p = some T) (word : i ≠ Layout.slots)
+    (notLen : i ≠ Layout.len) (x : RowAccess d.toRowRun) (read : x.access.kind ≠ .read)
+    (kept : WordKept d p i x.before) : x.access.place ≠ p.below [i] := by
+  intro place
+  cases begins : d.node.beginsAtomic with
+  | true =>
+    obtain ⟨e, mem, isBegin⟩ := List.any_eq_true.mp begins
+    cases e with
+    | atomicBegin n h guard =>
+      have whole := (RowShares.begin_write d (d.toRowRun.atomic_only mem) x read).1
+      have path := congrArg Place.path (place.symm.trans whole)
+      simp [Place.below, Place.binding] at path
+    | _ => simp at isBegin
+  | false =>
+    refine notLen (word_length (T := T) d x read ?_ word place)
+    rw [kept.roots begins, kept.storage]
+    exact storage
+
+private theorem kept_access (d : RowContext C P Ty) {p : Place} {T : Ty} {i : Nat}
+    (storage : RowEdit.storageAt d.R.tc d.m.store (startTy d) p = some T) (word : i ≠ Layout.slots)
+    (notLen : i ≠ Layout.len) (x : RowAccess d.toRowRun) (before : Replaced d p ∨ WordKept d p i x.before) :
+    Replaced d p ∨ WordKept d p i x.after := by
+  rcases before with done | kept
+  · exact .inl done
+  by_cases read : x.access.kind = .read
+  · rw [x.advance.read_store read]
+    exact .inr kept
+  by_cases over : x.access.place.covers p = true
+  · exact .inl ⟨x, read, over⟩
+  obtain ⟨_, edit, _⟩ := RowKept.nonread_edit x.advance read
+  have off : x.access.place.covers (p.below [i]) ≠ true := fun cover =>
+    (cover_one cover).elim over (kept_off d storage word notLen x read kept)
+  refine .inr ⟨fun noBegin => (RowShares.access_types d noBegin x).trans (kept.roots noBegin), ?_,
+    kept.word.trans (edit.head off)⟩
+  rcases edit with eq | ⟨w, put⟩
+  · rw [← eq]
+    exact kept.storage
+  · rw [RowEdit.storageAt_put put (fun c => absurd c over)]
+    exact kept.storage
+
+private theorem kept_entry (d : RowContext C P Ty) (p : Place) (i : Nat) : WordKept d p i d.m.store :=
+  ⟨fun _ => rfl, rfl, .same _⟩
+
 /-- At each event boundary of a row the word `i` of a storage, neither its slots
 nor its length, is what it was, or the row has replaced the storage. -/
 theorem boundary_word (d : RowContext C P Ty) {p : Place} {T : Ty} {i : Nat}
     (storage : RowEdit.storageAt d.R.tc d.m.store (startTy d) p = some T) (word : i ≠ Layout.slots)
     (notLen : i ≠ Layout.len) {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
     (cut : d.boundary pre s prior) :
-    Replaced d p ∨ RowKept.SameHead (d.m.store.get? (p.below [i])) (s.get? (p.below [i])) := by
-  suffices Replaced d p ∨ WordKept d p i s from this.imp_right (·.word)
-  refine d.toRowRun.boundary_invariant (Q := fun u => Replaced d p ∨ WordKept d p i u)
-    (.inr ⟨fun _ => rfl, rfl, .same _⟩) (fun x before => ?_) cut
-  rcases before with done | ⟨roots, same, head⟩
-  · exact .inl done
-  by_cases read : x.access.kind = .read
-  · rw [x.advance.read_store read]
-    exact .inr ⟨roots, same, head⟩
-  by_cases over : x.access.place.covers p = true
-  · exact .inl ⟨x, read, over⟩
-  obtain ⟨_, edit, _⟩ := RowKept.nonread_edit x.advance read
-  have off : x.access.place.covers (p.below [i]) ≠ true := by
-    intro cover
-    rcases cover_one cover with above | place
-    · exact over above
-    cases begins : d.node.beginsAtomic with
-    | true =>
-      obtain ⟨e, mem, isBegin⟩ := List.any_eq_true.mp begins
-      cases e with
-      | atomicBegin n h guard =>
-        have whole := (RowShares.begin_write d (d.toRowRun.atomic_only mem) x read).1
-        have path := congrArg Place.path (place.symm.trans whole)
-        simp [Place.below, Place.binding] at path
-      | _ => simp at isBegin
-    | false =>
-      refine notLen (word_length (T := T) d x read ?_ word place)
-      rw [roots begins, same]
+    Replaced d p ∨ RowKept.SameHead (d.m.store.get? (p.below [i])) (s.get? (p.below [i])) :=
+  (d.toRowRun.boundary_invariant (Q := fun u => Replaced d p ∨ WordKept d p i u) (.inr (kept_entry d p i))
+    (kept_access d storage word notLen) cut).imp_right (·.word)
+
+/-- A row that writes at the word itself has replaced the storage. -/
+theorem written_word (d : RowContext C P Ty) {p : Place} {T : Ty} {i : Nat}
+    (storage : RowEdit.storageAt d.R.tc d.m.store (startTy d) p = some T) (word : i ≠ Layout.slots)
+    (notLen : i ≠ Layout.len) (x : RowAccess d.toRowRun) (read : x.access.kind ≠ .read)
+    (place : x.access.place = p.below [i]) : Replaced d p :=
+  (d.toRowRun.prefix_invariant (Q := fun u => Replaced d p ∨ WordKept d p i u) (.inr (kept_entry d p i))
+    (kept_access d storage word notLen) _ (Nat.le_of_lt (RowFormedStep.access_index d.toRowRun x)) x.path rfl).elim id
+    fun kept => (kept_off d storage word notLen x read kept place).elim
+
+/-- When a row that begins no atomic statement ends, a storage it has not
+replaced has the type it had. -/
+theorem row_storage (d : RowDone C P Ty) {p : Place} {T : Ty} {i : Nat}
+    (storage : RowEdit.storageAt d.R.tc d.m.store (startTy d.toRowContext) p = some T) (word : i ≠ Layout.slots)
+    (notLen : i ≠ Layout.len) (quiet : d.node.beginsAtomic = false) :
+    Replaced d.toRowContext p ∨ RowEdit.storageAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) p = some T :=
+  (d.toRowRun.boundary_invariant (Q := fun u => Replaced d.toRowContext p ∨ WordKept d.toRowContext p i u)
+    (.inr (kept_entry d.toRowContext p i)) (kept_access d.toRowContext storage word notLen) d.finalBoundary).imp_right
+    fun kept => by
+      rw [kept.roots quiet, kept.storage]
       exact storage
-  refine .inr ⟨fun noBegin => (RowShares.access_types d noBegin x).trans (roots noBegin), ?_,
-    head.trans (edit.head off)⟩
-  rcases edit with eq | ⟨w, put⟩
-  · rw [← eq]
-    exact same
-  · rw [RowEdit.storageAt_put put (fun c => absurd c over)]
-    exact same
 
 /-- A row leaves the start and the capacity of a window as they were, unless it
 writes or consumes a place at or above the window. -/
