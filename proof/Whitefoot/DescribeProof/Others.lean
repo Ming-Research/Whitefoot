@@ -531,7 +531,7 @@ theorem captured_roots {ty : σ.Ty} {mode : Option RangeMode} {s : Store} {p : P
     have under := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp each' q mem)).1
     unfold Place.covers at under
     simp only [Bool.and_eq_true, beq_iff_eq] at under
-    rw [under.1, h.1.1.2]
+    rw [under.1, h.1.1.1.2]
 
 /-- Every place a covering state reads the store at is under the root one of
 its roots is placed at. -/

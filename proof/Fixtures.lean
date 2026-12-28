@@ -74,6 +74,7 @@ import Fixtures.SecondCasePrefixes
 import Fixtures.SecondCaseRealizes
 import Fixtures.SecondCaseAnswers
 import Fixtures.SecondCaseOwnership
+import Fixtures.PrefixInduction
 import Fixtures.RootPlaces
 import Fixtures.FirstCaseCorners
 import Fixtures.FirstCaseCalls
@@ -206,6 +207,8 @@ import Fixtures.MapMeasuresTesting
 import Fixtures.MeasureReferencesTesting
 import Fixtures.RangeMeasures
 import Fixtures.MapMeasures
+import Fixtures.SelectedLength
+import Fixtures.SelectedLengthTesting
 import Fixtures.TailSelections
 import Fixtures.OwnershipHeldFit
 import Fixtures.WrittenValuesTesting
@@ -400,6 +403,8 @@ import Fixtures.ChapterRowsTesting
 import Fixtures.ArrivalMoments
 import Fixtures.AtomicArrivals
 import Fixtures.HeaderPlaces
+import Fixtures.IterationInputs
+import Fixtures.LoopStretches
 import Fixtures.SummaryCover
 import Fixtures.SummaryCoverTesting
 import Fixtures.SelectedReferencesTesting
@@ -423,6 +428,7 @@ import Fixtures.LoopFormsTesting
 import Fixtures.ArrivalFormsTesting
 import Fixtures.UnreachedReads
 import Fixtures.MovedWholeBorrow
+import Fixtures.UnobservedReferent
 import Fixtures.WriteActs
 import Fixtures.OperationSites
 import Fixtures.TypedWalks

@@ -10,7 +10,7 @@ use super::super::obligations::{self, RecordKind};
 use super::super::{Slot, Sources, Unsupported, separations};
 use super::{KeptForm, forms_of, kept};
 use crate::semantic::model::{BindingId, CheckedCallAccess, CheckedReferenceHolder, CheckedSeparationJudgment};
-use crate::semantic::place_graph::counted;
+use crate::semantic::kernel::tallies::{Counting, Tally};
 
 const CELLS: &str = "struct Cell {
   value: u64;
@@ -180,9 +180,9 @@ impl Growing {
         let forms = forms_of(&items, &["probe"]);
         let form = kept(&forms, "probe");
         let mut state = form.state().expect("the state forms");
-        counted::take();
+        let counting = Counting::start();
         let (sources, _) = form.judged(&mut state, Shortcuts::On).expect("the sources are judged");
-        let work = counted::take();
+        let (pairs, problems) = (counting.of(Tally::PlacePair), counting.of(Tally::PlaceProblem));
         let mut questions = 0;
         for (record, slot) in form.function.obligations.iter().zip(&sources.answers) {
             if !obligations::kind(&form.function, record).separation() {
@@ -197,8 +197,8 @@ impl Growing {
         }
         assert!(questions >= 1 << levels, "{}: {questions} pairs of paths at {levels} levels", self.name);
         Counted {
-            pairs: work.pairs,
-            problems: work.problems,
+            pairs: pairs as usize,
+            problems: problems as usize,
             judgments: form.function.separations.len(),
         }
     }
