@@ -66,8 +66,8 @@ theorem taking_later {caller k : String} {s : Tree} {phase : Nat}
     · exact .inr (.inr ⟨rfl, by simpa [laterAt] using later⟩)
     all_goals first
       | (cases group; done)
-      | (exact absurd later (by simp [laterAt]))
-      | (dsimp only at group; split at group <;> cases group)
+      | (dsimp only at group; split at group <;> cases group; done)
+      | (exfalso; simp [laterAt] at later; done)
 
 /-- The first row of a part move has one edge, to the second row. -/
 theorem part_leads (named : pt.fn = fn.name) (stands : stmtAt fn.body pt.pos = some s0)
@@ -155,7 +155,7 @@ theorem EdgeStep.takes (took : EdgeStep R src env m prior s f strand fn st0 inpu
     (step : stepBy (R.code src) env m s = some m1)
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
     {st1 : Strand SourcePt} (found : m1.strand? s = some st1) (on : st1.goesOn = some g) :
-    match c with
+    match (generalizing := false) c with
     | .scopeExit names rel _ =>
       let gone := names.map (Root.binding f.act)
       R.EdgeTaken src m prior s f g m1 st1 (R.leftView src m s g strand.reach t events gone rel) gone
@@ -163,14 +163,15 @@ theorem EdgeStep.takes (took : EdgeStep R src env m prior s f strand fn st0 inpu
   obtain ⟨away, does, kept⟩ := took
   obtain ⟨e, edge_, noCall, noExit, noState, made, own, extra, roots, aside, a, out, going⟩ := does.1 _ _ _ row
   obtain ⟨caller, slots⟩ := kept m1 _ _ _ step row e edge_ noCall noExit _ _ _ _ _ _ _ going
-  exact went_taken premises.validity (ExitHistory.recording (Others.owned_reached premises free reach).1) h.ready h.at_
+  have taken := went_taken premises.validity (ExitHistory.recording (Others.owned_reached premises free reach).1) h.ready h.at_
     h.reach_plain h.own row ((stepBy_started (R.started src entryStart received) env m s).trans step) h.fn_ edge_
     noCall noExit noState h.started going
     (edge_closes_with_slots h premises free reach others writes row edge_ noCall noExit away slots going)
     (((SourcePt.reading_plain caller).1 _).trans h.own.symm) found on
+  cases c <;> exact taken
 
 /-- A row that goes on by an edge returns nothing. -/
-theorem EdgeStep.stays (took : EdgeStep R src env m prior s f strand fn st0 inputs) {rs : List (String × Held)}
+theorem EdgeStep.stays (took : EdgeStep R src env m prior s f strand fn st0 inputs) {rs : List Owned}
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events (.ret rs)) : False := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, going⟩ := took.2.1.1 _ _ _ row
   rcases going.leads with ⟨eq | eq, _⟩ | ⟨_, eq⟩ <;> cases eq
@@ -392,7 +393,8 @@ theorem taking_forms_reach_edges (borrows : ArgumentBorrowsPresent) (second : Se
       · obtain ⟨fn, s0, st0, inputs, h, passes | took | took⟩ := steps described s f ready inSource group eleven strand at_
           (plainJump_step premises free reach ready at_ step live)
         · exact absurd passes.1 noCall
-        · exact took.takes h premises free reach others H.writes step row found on
+        · have taken := took.takes h premises free reach others H.writes step row found on
+          cases c <;> exact taken
         · obtain ⟨_, exits, taken⟩ := took.1 _ _ _ row
           have taken := taken m1 st1 g step found on
           cases c <;> first | exact taken | exact absurd rfl (exits _ _ _)
