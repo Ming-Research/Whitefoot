@@ -253,7 +253,7 @@ theorem recorded_meets {w : Witness R} {permits : HostPermits} (h : DescribePrem
       obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, all, _⟩ := codeRealizes h.accepts h.ownership free
       exact all.1
     obtain ⟨g, j, b, node, y, from_, t, point, body, at_, last, _⟩ := creates n s st f store es k walk v d next
-      ⟨run, noneTaken_of_launchesNone h.unlaunched run.1⟩ row
+      ⟨run, Realized.noneTaken_of_launchesNone h.unlaunched run.1⟩ row
     have type1 := h.created f.point acts x st0 g j b node listed H.state point body at_ ty1 y from_ t typed last
     have path : Reaches (R.started src start received) env n' made := by
       rcases Nat.lt_or_ge later.length earlier.length with lt | le

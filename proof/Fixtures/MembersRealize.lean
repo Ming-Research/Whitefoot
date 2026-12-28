@@ -2,6 +2,7 @@ import Fixtures.InOrderRuns
 import Fixtures.LoweringWalks
 import Fixtures.OwnershipAtomicRealizes
 import Whitefoot.OwnProofs.MemberRows
+import Whitefoot.WalkTests
 
 /-!
 # Parallel groups whose members run in order realize their programs
@@ -21,7 +22,9 @@ Each realizes its program and meets every premise about runs that
 `OwnershipStepsProgress` takes (`Tests`). At each member's entry the bindings
 of the launching activation satisfy chapter 7's conclusions, and the same
 checks fail on a store or an access changed in one respect. A valuation that
-changes the captured index at a member's end breaks `CapturesKept`.
+changes the captured index at a member's end breaks `CapturesKept`. At the
+member that moves the box, chapter 9's write cover holds, and does not where
+the member is read in its own activation (`member_cover`).
 -/
 
 namespace Probe.MembersRealize
@@ -206,7 +209,7 @@ theorem releasesAt_get {act : ActId} : ∀ {rels : List (Loc T × T)}, placeable
       unfold releasePlace at here ⊢
       split at here
       · cases steps : stepsPath _ with
-        | some p => exact ⟨_, by simp [steps]; rfl⟩
+        | some p => exact ⟨_, by simp; rfl⟩
         | none => simp [steps] at here
       · cases here
     have shape : releasesAt act ((l, t) :: rels) = (p, releaseWalk cells t) :: releasesAt act rels := by
@@ -242,7 +245,8 @@ theorem walks (G : Grouped) (env : Env) (plain : G.low.patch = []) (agree : G.lo
     | ok store' evs' ctl' =>
       rw [low] at went
       cases went
-      have finishes : RowFinishes _ (G.low.rowAt (fn, j) act) := by
+      have finishes : RowFinishes (ExitsWith (releasesAt act (nodeReleases (ctxAt cells (G.low.pr fn) b j) a node.evs).1))
+          (G.low.rowAt (fn, j) act) := by
         simpa [Lowered.rowAt, plain] using exits_nodeRow G.low act body atNode input
       exact own_execRow_finishes st.reach finishes low rel (by rw [← placed_exits entry next]; exact carries)
   have all : ∃ act, rel = releasesAt act (nodeReleases (ctxAt cells (G.low.pr fn) b j) a node.evs).1 := by
@@ -550,6 +554,135 @@ theorem move_covered {m : Machine GPt} {st : Strand GPt} {f : Frame GPt} {b : Bo
     ∀ a ∈ RowEvent.accesses evs, a.writes = true → OutsideActivation f.readAct a.place →
       ∃ e ∈ b.row, e.cat = .writes ∧ ∃ q ∈ (movesOwner.run).places m f e.path.place, q.covers a.place = true :=
   movesOwner_tests.covered run at_ body ran
+
+/-! ## Chapter 9's write cover at a member -/
+
+/-- Whether a root is a binding of activation `act`. -/
+def bindingOf (act : ActId) : Root → Bool
+  | .binding a _ => a == act
+  | _ => false
+
+/-- Whether a root is a binding of an activation other than `act`. -/
+def bindingBeside (act : ActId) : Root → Bool
+  | .binding a _ => a != act
+  | _ => false
+
+/-- Whether each write of a frame's row is of a binding of the activation the
+frame is read in. -/
+def writesOwn (m : Machine GPt) (st : Strand GPt) (f : Frame GPt) : Bool :=
+  match execRow st.reach (Code.rowAt movesOwner f.point f.act) m.store [] with
+  | .ok _ evs _ => (RowEvent.accesses evs).all fun a => !a.writes || bindingOf f.readAct a.place.root
+  | .stuck _ => true
+
+theorem covered_of_own {m : Machine GPt} (own : running m (writesOwn m) = true) (prog : Prog T Unit)
+    (r : Realization T GPt) : RowKindCoveredAt true movesOwner {} prog r m := by
+  intro s st f fn i g b store evs ctl run _ _ _ ran n a now at_ _ kind passed
+  have all := running_at own run
+  unfold writesOwn at all
+  rw [ran] at all
+  have here : (!a.writes || bindingOf f.readAct a.place.root) = true :=
+    List.all_eq_true.mp all a (List.mem_of_getElem? at_)
+  rcases passed with ⟨x, name, root, other⟩ | ⟨o, root, _⟩
+  · rw [kind, root] at here
+    exact absurd (eq_of_beq (show (x == f.readAct) = true from here)) other
+  · rw [kind, root] at here
+    exact nomatch (show false = true from here)
+
+/-- A view that places every point at the one node of a body that names no
+path. -/
+def bare : Fn T Unit where
+  name := "main"
+  boundary := ⟨[], [], [], false, [], [], false⟩
+  body := some { nodes := [.other], statements := [0], entry := 0, normalExit := 1, returnSink := 1, vertices := 2
+                 succ := fun _ => [1], contributes := fun _ => [] }
+
+def bareProg : Prog T Unit := [bare]
+
+def bareView : Realization T GPt where
+  site _ := some ("main", 0)
+  entry _ := none
+  states _ _ := { tc := cells, pr := fun _ => false, resolve := fun _ => none, opened := [] }
+  val _ _ := Sym.own
+  variantOf _ _ := none
+  okTag := 0
+  errTag := 1
+
+/-- The root's running frame. -/
+def frameAt (m : Machine GPt) : Option (Strand GPt × Frame GPt) :=
+  match m.ended, m.strand? [] with
+  | none, some st =>
+    match st.pending, st.mode, st.frames with
+    | [], .run, f :: _ => some (st, f)
+    | _, _, _ => none
+  | _, _ => none
+
+theorem frameAt_running {m : Machine GPt} {st : Strand GPt} {f : Frame GPt}
+    (reach : Reaches movesOwner {} (Machine.start movesOwner) m) (h : frameAt m = some (st, f)) :
+    RunningFrame movesOwner {} m [] st f := by
+  unfold frameAt at h
+  split at h
+  · rename_i live strand
+    split at h
+    · rename_i pending mode frames
+      cases h
+      exact ⟨reach, live, strand, pending, mode, _, frames⟩
+    · cases h
+  · cases h
+
+/-- Whether the `n`th access is a write of a binding outside the frame's own
+activation. -/
+def writesBeside (m : Machine GPt) (st : Strand GPt) (f : Frame GPt) (evs : List RowEvent) (n : Nat) : Bool :=
+  match (RowEvent.accesses evs)[n]?, rowStoreBefore movesOwner m st f n with
+  | some a, some _ => a.writes && bindingBeside f.act a.place.root
+  | _, _ => false
+
+/-- Whether the frame is at the first member's entry and moves the box there. -/
+def movesBox (m : Machine GPt) (st : Strand GPt) (f : Frame GPt) : Bool :=
+  f.point == .member (0, 5) ([], 0) &&
+    match execRow st.reach (Code.rowAt movesOwner f.point f.act) m.store [] with
+    | .ok _ evs _ => (List.range (RowEvent.accesses evs).length).any (writesBeside m st f evs)
+    | .stuck _ => false
+
+/-- Where the first member moves the box, chapter 9's write cover holds under
+every view: the write is of a binding of the activation the member is read in,
+which no row speaks of. Read in the member's own activation, the same write is
+outside it, and a view whose bodies name no path does not cover it. -/
+theorem member_cover : ∃ (m : Machine GPt) (st : Strand GPt) (f : Frame GPt), RunningFrame movesOwner {} m [] st f ∧
+    f.point = .member (0, 5) ([], 0) ∧
+    (∀ (prog : Prog T Unit) (r : Realization T GPt), RowKindCoveredAt true movesOwner {} prog r m) ∧
+    ¬ (letI : PointReading GPt := .own GPt; RowKindCoveredAt true movesOwner {} bareProg bareView m) := by
+  have found : anyWithin movesOwner {} (fun m => running m (writesOwn m) &&
+      (frameAt m).any fun x => movesBox m x.1 x.2) 60 (Machine.start movesOwner) = true := by decide +kernel
+  obtain ⟨m, reach, both⟩ := anyWithin_reaches found
+  obtain ⟨own, moved⟩ := Bool.and_eq_true_iff.mp both
+  cases at_ : frameAt m with
+  | none =>
+    rw [at_] at moved
+    exact nomatch (show false = true from moved)
+  | some x =>
+    obtain ⟨st, f⟩ := x
+    rw [at_] at moved
+    have run := frameAt_running reach at_
+    obtain ⟨point, moved⟩ := Bool.and_eq_true_iff.mp (show movesBox m st f = true from moved)
+    refine ⟨m, st, f, run, eq_of_beq point, covered_of_own own, fun cover => ?_⟩
+    split at moved
+    · rename_i store evs ctl ran
+      obtain ⟨n, _, here⟩ := List.any_eq_true.mp moved
+      unfold writesBeside at here
+      split at here
+      · rename_i a now access before
+        obtain ⟨writes, beside⟩ := Bool.and_eq_true_iff.mp here
+        have outside : OutsideActivation f.act a.place := by
+          unfold bindingBeside at beside
+          split at beside
+          · rename_i other name root
+            exact ⟨other, name, root, by simpa using beside⟩
+          · cases beside
+        obtain ⟨e, mem, _⟩ := cover [] st f "main" 0 bare _ store evs ctl run rfl rfl rfl ran n a now access before writes
+          (.inl outside)
+        cases (show e ∈ ([] : List PathAccess) from mem)
+      · cases here
+    · cases moved
 
 /-! ## The captured index -/
 

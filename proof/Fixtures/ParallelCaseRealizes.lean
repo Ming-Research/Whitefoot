@@ -44,7 +44,7 @@ def right : String := binderName "right" [1]
 def sum : String := binderName "sum" [4]
 
 /-- `store(slot: &x, value: n)`. -/
-def stores (x : String) (n : Int) : Ev String := .call 1 [.ref (whole x), .own (literal (u64 n))] [whole x] [] false
+def stores (x : String) (n : Int) : Ev String := .call 1 [.ref (whole x), .own (.lit (u64 n))] [whole x] [] false
 
 /-- A return of `main` in the block at `pos`: its status is kept, the scopes end
 and the status is returned. -/
@@ -86,6 +86,13 @@ def bodies : OwnProgram String := [main, store]
 /-- A point of `main` read in the activation that launched the group. -/
 def member (pos : SPos) (phase : Nat) : SourcePt := { fn := "main", pos, phase, caller := some (.call ([], 0)) }
 
+/-- A member's point, read in the entry's first activation. The activation that
+launched a group does not change the statement a member is. -/
+def key (pt : SourcePt) : SourcePt :=
+  match pt.callAct? with
+  | some _ => { pt with caller := some (.call ([], 0)) }
+  | none => pt
+
 /-- The node of each point. A member's call is at its statement's. -/
 def nodes : List (SourcePt × (Nat × Nat)) :=
   let m := fun (pos : SPos) (phase : Nat) => ({ fn := "main", pos, phase } : SourcePt)
@@ -98,8 +105,8 @@ def nodes : List (SourcePt × (Nat × Nat)) :=
 def ends : List (SourcePt × (Nat × Nat)) := [(member [2] 3, (0, 4)), (member [3] 3, (0, 5))]
 
 def nodeOf : NodeMap SourcePt String where
-  node p := (nodes.find? (·.1 == p)).map (·.2)
-  memberEnd p := (ends.find? (·.1 == p)).map (·.2)
+  node p := (nodes.find? (·.1 == key p)).map (·.2)
+  memberEnd p := (ends.find? (·.1 == key p)).map (·.2)
 
 /-- The analysis's states on entry to the nodes of each function. -/
 def insList : List (List (Option (AState String))) :=
@@ -154,9 +161,10 @@ theorem walks (env : Env) (st : Strand SourcePt) (f : Frame SourcePt) (s after :
     cases ctl <;> cases carries <;> exact fixed _ (List.mem_of_getElem? here)
   have lt := (List.getElem?_eq_some_iff.mp here).1
   rw [same] at lt
-  have at_ := List.getElem?_eq_getElem lt
-  have type := List.all_eq_true.mp known _ (List.mem_of_getElem? at_)
-  exact ⟨_, _, at_, by rw [walk, eq_of_beq type]; rfl⟩
+  obtain ⟨x, at_⟩ : ∃ x, (nodeReleases (ctxAt firstCaseCells (firstCaseNoFacts fn) b j) a node.evs).1[k]? = some x :=
+    ⟨_, List.getElem?_eq_getElem lt⟩
+  have type : x.2 = "u64" := eq_of_beq (List.all_eq_true.mp known x (List.mem_of_getElem? at_))
+  exact ⟨x.1, x.2, at_, by rw [walk, type]; rfl⟩
 
 /-! ## The case meets the relation -/
 
@@ -166,7 +174,8 @@ private theorem tests (env : Env)
   valuation := rfl
   static := by change staticPremises firstCaseCells firstCaseNoFacts bodies = true; decide +kernel
   entry := by change nodeOf (Code.entry code) = some (0, 0); decide +kernel
-  received := .empty rfl (fun _ => rfl) (by change _ = _; decide +kernel) (by change _ = _; decide +kernel)
+  received := .empty rfl (fun _ => rfl)
+    (by change bodies[0]?.all (·.params.isEmpty) = true; decide +kernel) (by change rowsOnRefParams bodies = true; decide +kernel)
   cells := firstCaseCells_lawful
   rebound := by change noReboundHolders firstCaseCells firstCaseNoFacts bodies = true; decide +kernel
   states := ins_eq

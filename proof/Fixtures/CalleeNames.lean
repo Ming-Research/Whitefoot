@@ -223,7 +223,7 @@ theorem running_has_body [PointReading P] [DecidableEq T] [TypeSys T] [ContractR
   obtain ⟨run, untaken⟩ := running
   obtain ⟨rest, frames⟩ := run.2.2.2.2.2
   rcases (steps m untaken s st f rest run frames).2 with ⟨_, _, there, real, _⟩ | ⟨_, _, _, ends⟩
-  swap
+  rotate_left
   · unfold MemberControl.ends at ends
     split at ends
     · simp [MemberControl.resumes, node] at ends
