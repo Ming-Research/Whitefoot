@@ -109,7 +109,7 @@ theorem expr_sources (s : EvaluationSources f rd) {truth : σ.Ty} {e : Tree}
       · exact gives_none
       · refine gives_bind (operand_sources s _ N) fun _ all => ?_
         exact gives_bind (gives_any _) fun _ _ => gives_some ((sources_flat all).snoc (by intro _ _ eq; cases eq))
-    · intro res got
+    · rintro ⟨_, _⟩ got
       obtain ⟨⟨_, _⟩, _, got⟩ := Option.bind_eq_some_iff.1 got
       exact exchange_sources s got
     · exact gives_bind (gives_any _) fun _ _ => gives_some (.short (by intro _ _ eq; cases eq))
