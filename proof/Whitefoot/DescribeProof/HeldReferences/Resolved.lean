@@ -158,7 +158,7 @@ theorem targetAt_iff {st : State σ} {v : SValuation} {s : Store} {tg : RefTarge
           constructor
           · intro z
             unfold targetAt at z
-            simp [hp, hr, hv, hty, hb, hc, hrt, noLength, Capture.isSaved] at z
+            simp [hp, hr, hv, hty, hb, hc, hrt, Capture.isSaved] at z
           · intro z
             obtain ⟨_, _, z, _⟩ := other z
             rw [hrt] at z
@@ -169,7 +169,7 @@ theorem targetAt_iff {st : State σ} {v : SValuation} {s : Store} {tg : RefTarge
           constructor
           · intro z
             unfold targetAt at z
-            simp [hp, hr, hv, hty, hb, hc, hg, hrt, noLength, Capture.isSaved] at z
+            simp [hp, hr, hv, hty, hb, hc, hg, hrt, Capture.isSaved] at z
           · intro z
             obtain ⟨_, _, _, z, _⟩ := other z
             rw [hg] at z

@@ -134,10 +134,10 @@ theorem targetAt_moved {st : State σ} {v : SValuation} {s s' : Store} {tg : Ref
       | saved _ => rw [hc] at hsv; cases hsv
       | element par way =>
         cases hrt : (st.tyOf par).bind σ.referent with
-        | none => simp [hp, hr, hv, hty, hb, hc, hrt, noLength, Capture.isSaved] at at_
+        | none => simp [hp, hr, hv, hty, hb, hc, hrt, Capture.isSaved] at at_
         | some sourceTy =>
         cases hg : contentIn (evalAll σ v st) par with
-        | none => simp [hp, hr, hv, hty, hb, hc, hg, hrt, noLength, Capture.isSaved] at at_
+        | none => simp [hp, hr, hv, hty, hb, hc, hg, hrt, Capture.isSaved] at at_
         | some g =>
         rw [hc] at runs
         cases g with
