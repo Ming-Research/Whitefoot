@@ -22,8 +22,9 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 /-- The prefix is empty for ordinary arguments and contains the target
 read for the remaining arguments of an update. A direct borrow before
 the stop needs a present target just as it does in a value walk. -/
-theorem arguments_stop (H : Known w permits src env start received m prior) (ready : Ready m s f)
-    (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
+theorem arguments_stop_of_reading (H : Known w permits src env start received m prior) (ready : Ready m s f)
+    (found : m.strand? s = some strand) (fn_ : (R.source src).fn? f.point.fn = some fn)
+    (listed : (tree, rd, fuel, f.point.pos, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
     {as : List (String × Tree)} {ps : List (Part (R.setting src))} {n l : Nat}
     (made : PartsOf rd l (as.map (·.2)) (ps.map fun p => (p.2.1, p.2.2.1)))
     (typed : ∀ x ∈ as.map (·.2), x.prod = "atom" ∧ (f.point.pos, written (atomExpr x)) ∈ typedExprs fn)
@@ -48,7 +49,7 @@ theorem arguments_stop (H : Known w permits src env start received m prior) (rea
       ActsTaken (R.setting src) st before a c inputs values ∧
       ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) c v →
         UndefinedBefore (R.setting src) (st.applyAll before) v before rest act := by
-  have given := H.for_walk (s := s) at_
+  have given := H.for_reading (s := s) fn_ listed
     (rowWalking H.base H.free H.reach ready found (H.straight ready found) H.writes False)
     ready (fun e => e) (fun stands => RowAt.valid stands)
   have taken := arguments_evaluated given (fun i => (operands_taken H.places H.forms given i).2)
@@ -90,6 +91,35 @@ theorem arguments_stop (H : Known w permits src env start received m prior) (rea
   rcases whole owner with site | ⟨_, _, _, _, _, _, nonempty, _⟩
   · exact site
   · exact absurd rfl nonempty
+
+/-- The statement-row interface packages the reading in the call point. -/
+theorem arguments_stop (H : Known w permits src env start received m prior) (ready : Ready m s f)
+    (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
+    {as : List (String × Tree)} {ps : List (Part (R.setting src))} {n l : Nat}
+    (made : PartsOf rd l (as.map (·.2)) (ps.map fun p => (p.2.1, p.2.2.1)))
+    (typed : ∀ x ∈ as.map (·.2), x.prod = "atom" ∧ (f.point.pos, written (atomExpr x)) ∈ typedExprs fn)
+    {st : State (R.setting src)} {pre : List (Act (R.setting src))} {inputs out : SValuation → Prop}
+    {a b : ArrivalAt (R.setting src)} (first : ActsTaken (R.setting src) st pre a b inputs out)
+    (edge : EdgeOf R src m prior s f (ps.flatMap (·.2.1)) (st.applyAll pre) b out)
+    (placed : NamesPlaced rd.names f.readAct (st.applyAll pre) b out)
+    {k : List (String × Held) → Row SourcePt} {acc : List RowEvent}
+    (row : RowAt R src m s f strand False
+      (withArgs (R.params src) (R.source src) f.readAct rd.names n as k) acc (st.applyAll pre) b)
+    (present : OperandsPresent (rowWalking H.base H.free H.reach ready found (H.straight ready found) H.writes False)
+      (R.params src) (R.source src) rd.names n (as.map (·.2)) b.store)
+    {why : String} (owner : stuckOwner why = some .operations)
+    (stop : Walks (Q := SourcePt) strand.reach b.store
+        (withArgs (R.params src) (R.source src) f.readAct rd.names n as) (.stops why) ∨
+      ∃ u resume q old t, k = enterUpdate u resume q old ∧
+        RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
+          (withArgs (R.params src) (R.source src) f.readAct rd.names n as k) t acc ∧
+        (b.store = t ∨ Took q acc ∧ SameOff q b.store t) ∧
+        execRow strand.reach (withArgs (R.params src) (R.source src) f.readAct rd.names n as k) t acc = .stuck why) :
+    ∃ before rest act post c values, pre ++ ps.flatMap (·.2.1) = before ++ rest ++ act :: post ∧
+      ActsTaken (R.setting src) st before a c inputs values ∧
+      ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) c v →
+        UndefinedBefore (R.setting src) (st.applyAll before) v before rest act :=
+  arguments_stop_of_reading H ready found at_.found at_.listed made typed first edge placed row present owner stop
 
 #print axioms arguments_stop
 

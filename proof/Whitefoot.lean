@@ -1715,6 +1715,7 @@ import Whitefoot.DescribeProof.Expressions.UpdateTrees
 import Whitefoot.DescribeProof.Expressions.UpdateArguments
 import Whitefoot.DescribeProof.Expressions.UpdateGiven
 import Whitefoot.DescribeProof.Expressions.Calls
+import Whitefoot.DescribeProof.Expressions.CallWalk
 import Whitefoot.DescribeProof.Expressions.Composition
 import Whitefoot.DescribeProof.Expressions.AtomShapes
 import Whitefoot.DescribeProof.Expressions.BindingKeys
