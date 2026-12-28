@@ -275,14 +275,14 @@ theorem Unselected.bind {t : History} {x q : Root} {e : Event} {ts : List Place}
   dsimp only at last
   by_cases same : q = b
   · have yes : (q == b) = true := beq_iff_eq.2 same
-    rw [if_pos yes] at last
+    rw [ite_eq_left yes] at last
     injection last with eq
     injection eq with _ eq
     injection eq with targets support
     rw [← targets, ← support] at mem
     exact away p mem
   · have no : ¬ (q == b) = true := by simpa using same
-    rw [if_neg no] at last
+    rw [ite_eq_right no] at last
     rw [valid_after_bind kind same] at valid
     exact un b i ts' base' last valid p mem
 
@@ -328,6 +328,77 @@ def Aside (X : Root) : RowEvent → Prop
   | .access a _ => a.kind = .write → a.place.root ≠ X
   | .refBind q _ _ => ∃ act n, q = .binding act n ∧ machineName n = true
 
+section Done
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+/-- Of a completed row that consumes a whole binding and ends with a write, no
+valid reference goes into the binding, the one it writes included. -/
+theorem spent_done (d : RowDone C P Ty) (noBegin : ∀ e ∈ d.node.evs, ∀ n p guard, e ≠ .atomicBegin n p guard)
+    (holes : d.ctl.pendingDest = []) {y : String} {q : Place} {v : Held} {ctl : Control P} {u : Store}
+    {acc : List RowEvent}
+    (path : RowPrefix d.st.reach d.start d.m.store (.write q v (.finish ctl)) u acc)
+    (change : RowAdvance d.st.reach (.write q v (.finish ctl)) u { kind := .write, place := q }
+      (RowEvent.ofWrite { kind := .write, place := q } q v) (.finish ctl) d.store)
+    (put : u.put q (some v) = some d.store)
+    (events : d.events = acc ++ RowEvent.ofWrite { kind := .write, place := q } q v)
+    {pre more : List RowEvent} {a : Access} {z : Option Held} (split : acc = pre ++ RowEvent.access a z :: more)
+    (taken : a.kind = .consume) (unmarked : a.updateTarget = false)
+    (whole : a.place = ⟨.binding d.f.act y, []⟩)
+    (away : ∀ b z, RowEvent.access b z ∈ acc → b.kind = .write → b.place.root ≠ .binding d.f.act y)
+    (aside : ∀ ev ∈ more, Aside (.binding d.f.act y) ev) :
+    Unselected (d.m.emit d.strand (d.events.map RowEvent.toEvKind)).trace (.binding d.f.act y) := by
+  have ran : execRow d.st.reach d.start d.m.store [] = .ok d.store d.events d.ctl := d.result
+  have empty : u.root? (.binding d.f.act y) = none :=
+    emptied_stays path away ⟨a, z, by rw [split]; exact List.mem_append_right _ List.mem_cons_self, taken, whole⟩
+  have consumed : Unselected (d.m.emit d.strand ((pre ++ [RowEvent.access a z]).map RowEvent.toEvKind)).trace
+      (.binding d.f.act y) :=
+    unselected_emit (ExitHistory.recording d.reached) taken unmarked whole fun _ mem => absurd mem List.not_mem_nil
+  have same : d.events = (pre ++ [RowEvent.access a z]) ++
+      (more ++ RowEvent.ofWrite { kind := .write, place := q } q v) := by
+    rw [events, split]
+    simp only [List.append_assoc, List.cons_append, List.nil_append]
+  rw [same]
+  refine unselected_records d.m d.strand _ consumed fun r ts base mem p under root => ?_
+  rcases List.mem_append.1 mem with early | late
+  · -- A reference written before the last access is written to a machine name.
+    obtain ⟨act, n, eq, machine⟩ := aside _ early
+    have there : RowEvent.refBind r ts base ∈ acc := by
+      rw [split]
+      exact List.mem_append_right _ (List.mem_cons_of_mem _ early)
+    obtain ⟨row₁, s₁, prior₁, a₁, added₁, next₁, t₁, path₁, move₁, there⟩ := record_access path there
+    let x : RowAccess d.toRowRun := ⟨row₁, s₁, prior₁, a₁, added₁, next₁, t₁, path₁, move₁,
+      (move₁.runs prior₁).symm.trans ((CutRow.path_runs path₁).symm.trans ran)⟩
+    obtain ⟨name, same, user⟩ := bound_user d x there noBegin
+    rw [← (Root.binding.inj (eq.symm.trans same)).2, machine] at user
+    cases user
+  · -- What the last write binds has its places at bindings that hold values.
+    let last : RowAccess d.toRowRun := ⟨_, u, acc, _, _, _, d.store, path, change,
+      (change.runs acc).symm.trans ((CutRow.path_runs path).symm.trans ran)⟩
+    have shape : q.path = [] ∧ v.targets = some ts ∧ r = q.root ∧ base = v.support := by
+      unfold RowEvent.ofWrite at late
+      split at late
+      · rename_i path_ targets
+        rcases List.mem_cons.1 late with eq | late
+        · cases eq
+        · cases List.mem_singleton.1 late
+          exact ⟨path_, targets, rfl, rfl⟩
+      · cases List.mem_singleton.1 late
+    obtain ⟨path_, targets, rfl, rfl⟩ := shape
+    obtain ⟨held, eq, is, _⟩ := Occupancy.put_root put
+    have holds : d.store.root? q.root = some v := by
+      rw [eq, is path_, Store.root?_setRoot_self]
+    obtain ⟨value, there⟩ : ∃ value, d.store.root? (.binding d.f.act y) = some (.owned value) :=
+      bound_owned d last rfl holes (r := q.root) (ts := ts) (held := v) late noBegin holds targets under root
+    by_cases same : q.root = .binding d.f.act y
+    · rw [← same, holds] at there
+      rw [Option.some.inj there] at targets
+      simp [Held.targets] at targets
+    · rw [eq, Store.root?_setRoot_ne _ _ _ _ (Ne.symm same), empty] at there
+      cases there
+
+end Done
+
 variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {f : Frame SourcePt}
   {strand : Strand SourcePt} {s : StrandId}
 
@@ -342,7 +413,7 @@ theorem spent_by_write {env : Env} {start : EntryStart} {received : start.Formed
     (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store (.write q v (.finish ctl)) u acc)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
     (ordinary : ∀ {Ty : Type} (n : Node Ty), ctl.waitingBinder n = none) (holes : ctl.pendingDest = [])
-    {pre more : List RowEvent} {a : Access} {z : Option Held} (split : acc = pre ++ .access a z :: more)
+    {pre more : List RowEvent} {a : Access} {z : Option Held} (split : acc = pre ++ RowEvent.access a z :: more)
     (taken : a.kind = .consume) (unmarked : a.updateTarget = false)
     (whole : a.place = ⟨.binding f.readAct y, []⟩)
     (away : ∀ b z, RowEvent.access b z ∈ acc → b.kind = .write → b.place.root ≠ .binding f.readAct y)
@@ -378,47 +449,7 @@ theorem spent_by_write {env : Env} {start : EntryStart} {received : start.Formed
     obtain ⟨_, waits, _⟩ := Kernel.atomic_control (node := node) at_.control only
     rw [ordinary] at waits
     cases waits
-  let last : RowAccess d.toRowRun := ⟨_, u, acc, b, _, _, t, path, change, fin⟩
-  have empty : u.root? (.binding f.act y) = none :=
-    emptied_stays path away ⟨a, z, by simp [split], taken, whole⟩
-  have consumed : Unselected (m.emit s ((pre ++ [.access a z]).map RowEvent.toEvKind)).trace (.binding f.act y) :=
-    unselected_emit (ExitHistory.recording owned) taken unmarked whole fun _ mem => absurd mem List.not_mem_nil
-  rw [show acc ++ RowEvent.ofWrite b q v = (pre ++ [.access a z]) ++ (more ++ RowEvent.ofWrite b q v) by
-    simp [split]]
-  refine unselected_records m s _ consumed fun r ts base mem p under root => ?_
-  rcases List.mem_append.1 mem with early | late
-  · -- A reference written before the last access is written to a machine name.
-    obtain ⟨act, n, eq, machine⟩ := aside _ early
-    obtain ⟨row₁, s₁, prior₁, a₁, added₁, next₁, t₁, path₁, move₁, there⟩ :=
-      record_access path (ev := .refBind r ts base) (by simp [split, early])
-    let x : RowAccess d.toRowRun := ⟨row₁, s₁, prior₁, a₁, added₁, next₁, t₁, path₁, move₁,
-      (move₁.runs prior₁).symm.trans ((CutRow.path_runs path₁).symm.trans ran)⟩
-    obtain ⟨name, same, user⟩ := bound_user d x there noBegin
-    obtain rfl := (Root.binding.inj (eq.symm.trans same)).2
-    rw [machine] at user
-    cases user
-  · -- What the last write binds has its places at bindings that hold values.
-    have shape : q.path = [] ∧ v.targets = some ts ∧ r = q.root ∧ base = v.support := by
-      unfold RowEvent.ofWrite at late
-      split at late
-      · rename_i path_ targets
-        rcases List.mem_cons.1 late with eq | late
-        · cases eq
-        · cases List.mem_singleton.1 late
-          exact ⟨path_, targets, rfl, rfl⟩
-      · cases List.mem_singleton.1 late
-    obtain ⟨path_, targets, rfl, rfl⟩ := shape
-    obtain ⟨held, eq, is, _⟩ := Occupancy.put_root put
-    have holds : t.root? q.root = some v := by
-      rw [eq, is path_, Store.root?_setRoot_self]
-    obtain ⟨value, there⟩ : ∃ value, t.root? (.binding f.act y) = some (.owned value) :=
-      bound_owned d last rfl holes (r := q.root) (ts := ts) (held := v) late noBegin holds targets under root
-    by_cases same : q.root = .binding f.act y
-    · rw [← same, holds] at there
-      rw [Option.some.inj there] at targets
-      simp [Held.targets] at targets
-    · rw [eq, Store.root?_setRoot_ne _ _ _ _ (Ne.symm same), empty] at there
-      cases there
+  exact spent_done d noBegin holes path change put rfl split taken unmarked whole away aside
 
 end Spent
 
