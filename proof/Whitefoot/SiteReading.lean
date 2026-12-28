@@ -868,7 +868,8 @@ may. -/
 def touched (i : Nat) (σ : HeldState) (p : SPos) (ts : List Tree) : Bool :=
   ts.any fun t => (c.namedIn p t).any (fun x => σ.held x != .clean) ||
     (ownNodes true ((t.tokens.length + 1) * 128) t).any fun n =>
-      n.prod == "place" && (c.placeAt p n).all fun q => (c.cells[i]?).any (·.meets q.shape)
+      n.prod == "place" && (c.placeAt p n).all fun q =>
+        (c.cells[i]?).any fun s => s.meets q.shape && !c.outside s q
 
 /-- An expression that is a row with an accumulation identity over the present
 value of a cell's place and an operand that names nothing of the cell: the atom

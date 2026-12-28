@@ -149,8 +149,6 @@ def questions : List (String × Source × Asked × Bool) := [
       "    }", "  }"], .loop [1], false),
   ("the loop over one row", rowsOf 2, .loop [1, 0, 3], true),
   ("the loop over rows that share an element", rowsOf 3, .loop [1], false),
-  ("a loop up to the array's length",
-    sixth ["  let n = a.len;", "  for (i in 0_u64..n) {", "    set a[i] = i;", "  }"], .loop [2], true),
   -- Conflicting accesses to arrays of arrays.
   ("one element of the row", grid ("  let r = &m^[k];" :: times 3 ["    set r^[0_u64] = i;"]), .loop [1], false),
   ("one column of them",
@@ -210,6 +208,13 @@ def questions : List (String × Source × Asked × Bool) := [
 def lengthOfRun : Source :=
   inside ["  let r = &a[lo..hi];", "  let n = r^.len;", "  for (i in 0_u64..n) {", "    set r^[i] = i;", "  }"]
 
+/-- The second case has no measure projection. The array reader must
+resolve the very same loop using the copied length. -/
+def lengthOfArray : Source :=
+  sixth ["  let n = a.len;", "  for (i in 0_u64..n) {", "    set a[i] = i;", "  }"]
+
+#guard (derived lengthOfArray).contains ([2], 1, .loop)
+
 /-- Programs whose statements or loop [PAR-1] and [PAR-2] permit to overlap, and
 which have no site because the types this model reads of a source are part
 L3's to complete (#762): it lacks the type of the captured
@@ -219,7 +224,8 @@ def withoutTypes : List (String × Source × Asked) := [
   ("two calls, each given a run",
     helped ["  let r = &a[0_u64..2_u64];", "  let q = &a[2_u64..4_u64];", "  pad(s: r);", "  pad(s: q);"], .pair [3]),
   ("a loop up to the run's length",
-    lengthOfRun, .loop [6])]
+    lengthOfRun, .loop [6]),
+  ("a loop up to the array's length", lengthOfArray, .loop [2])]
 
 -- The site reader supplies the nested array type missing from secondCaseParamTys.
 -- Still missing are the type of the binding `n` and the fact that
@@ -281,7 +287,7 @@ def failing : List (String × List String × List String) := [
     (questions.filterMap fun (what, src, asked, expected) =>
       if src.fns.isEmpty then some s!"{what}: does not read"
       else if asked.given src == expected then none
-      else some s!"{what}: {reprStr asked} is {!expected}, sites {reprStr (derived src)}") ++
+      else some s!"{what}: {reprStr asked} is {!expected}, sites {reprStr ((sitesOf secondCaseParams src).map fun s => (s.first, s.count, s.form))}") ++
     (withoutTypes.filterMap fun (what, src, asked) =>
       if src.fns.isEmpty then some s!"{what}: does not read"
       else if asked.given src then some s!"{what}: is a site now, so it belongs among the questions"

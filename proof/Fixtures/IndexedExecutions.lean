@@ -31,7 +31,8 @@ def corpus (helper : Bool) : IO (List String) := do
         | _ => false
       | _ => false
     atExit := fun act st => st.get? (Place.binding act root) == some expected }
-  return MemberProbe.wrong { name := id, source := src, loopCheck := some check,
+  return MemberProbe.wrong {
+    name := id, source := src, loopCheck := some check,
     sites := some (loopCode src "reduce" [1]).sites,
     watch := [("value", [0], .owned (.int bits false (if helper then 19 else 9)))] }
 
@@ -41,12 +42,14 @@ def guardedBox (count size : Nat) (expected : List Int) : List String :=
   let src := mainOf ([s!"  let h = box_array_filled::<u64>(count: {size}_u64, value: 5_u64);",
     "  let n = h.inner.len;"] ++ times count ["    if i < n {",
     "      set h.inner[0_u64] = h.inner[0_u64] +wrap 1_u64;", "    }"])
-  let a : Accepted := { name := s!"{count} iterations and {size} slots", source := src, first := [2],
+  let a : Accepted := {
+    name := s!"{count} iterations and {size} slots", source := src, first := [2],
     cells := [(below "h" 0 ".0[0]", "+wrap u64")], watch := ("h", [0], boxed 64 expected) }
   let check : MemberProbe.LoopCheck := {
     fn := a.fn, pos := a.first, count
     cells := fun act cs => a.listed act cs && cs.all fun c => c.elements.any fun e => e.takes 0 && !e.takes 1 }
-  MemberProbe.wrong { name := a.name, source := src, watch := [a.watch], loopCheck := some check,
+  MemberProbe.wrong {
+    name := a.name, source := src, watch := [a.watch], loopCheck := some check,
     sites := some (loopCode src a.fn a.first).sites }
 
 #eval show IO Unit from do
