@@ -8,16 +8,13 @@ use crate::{DeclarationId, NodePath};
 
 /// One position question the checker could not settle by syntax.
 ///
-/// A mandatory call-effect pair [EFF-5], a write's preservation of a later
-/// reference use [REF-2] or two handle places of one atomic statement
-/// [SHARE-2] requires separation [OWN-7]. A window selection additionally
-/// requires its captured bound to survive a call [OP-10].
-/// The checker holds the actual argument spellings and the live
-/// reference state, so it owns the comparison; what it cannot do is discharge
-/// the index or range goal, which is the fixed [ENT-6] families' work under
-/// [MSR-4]'s disposition. This record is that handover, and the diagnostic it
-/// carries cites EFF-5 or OP-11 at the call, SHARE-2 at the target, or REF-2
-/// at the reference use.
+/// A mandatory call-effect pair [EFF-5], a write's preservation of a later reference use [REF-2] or
+/// two handle places of one atomic statement [SHARE-2] requires separation [OWN-7]. A window
+/// selection additionally requires its captured bound to survive a call [OP-10]. The checker holds
+/// the actual argument spellings and the live reference state, so it owns the comparison; what it
+/// cannot do is discharge the index or range goal, which is the derivation's work [DER-1]. This
+/// record is that handover, and the diagnostic it carries cites EFF-5 or OP-11 at the call, SHARE-2
+/// at the target, or REF-2 at the reference use.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CheckedCallSeparation {
     /// The call, set commit or atomic statement whose proof context answers
@@ -28,8 +25,6 @@ pub(crate) struct CheckedCallSeparation {
     /// A demanded REF-2 use; preservation is proved at `site` in its occasion
     /// context and diagnosed at this later use.
     pub(crate) reference_use: Option<CheckedReferencePreservationUse>,
-    /// HOLD-1 uses the same position families, retaining its call diagnostic.
-    pub(crate) held_use: Option<CheckedHeldProtectionUse>,
     pub(crate) positions: Vec<CheckedCallSeparationPositions>,
     /// Erased index expressions instantiated in this call's entry state.
     /// Their captures serve only this separation, never runtime evaluation.
@@ -37,6 +32,10 @@ pub(crate) struct CheckedCallSeparation {
     /// The window a position beside one of its parts reads `r.len` of
     /// [WIN-2]: the place both paths reach above the divergence.
     pub(crate) window: Option<super::super::places::ResolvedPlace>,
+    /// Where a WindowBound's window is the very one the call was handed, how
+    /// the call names it: the callee's promises are published over that
+    /// spelling, which a range in the argument keeps apart from `window`.
+    pub(crate) argument_window: Option<CheckedArgumentWindow>,
     /// The substituted paths as the diagnostic renders them, ending at the
     /// first differing range frames when their separation is the question.
     pub(crate) left_spelling: String,
@@ -50,9 +49,15 @@ pub(crate) struct CheckedCallSeparation {
     pub(crate) judgments: Vec<u32>,
 }
 
-/// One judgment of places the structural checker leaves to a proof, in its
-/// rule's terms and with no path listed: the new checker answers it once,
-/// over the places its state gives each side.
+/// A window as a place below one argument of a call.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct CheckedArgumentWindow {
+    pub(crate) argument: u32,
+    pub(crate) below: Vec<super::super::goal::GoalProjection>,
+}
+
+/// One judgment of places the structural checker leaves to a proof, in its rule's terms and with no
+/// path listed: the checker answers it once, over the places its state gives each side.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CheckedSeparation {
     /// The call or the statement whose accesses it is about.
@@ -80,11 +85,6 @@ pub(crate) enum CheckedSeparationJudgment {
         /// What the event did, as a rejection says it.
         happened: &'static str,
     },
-    /// A write beside the protected regions of a block's observation
-    /// [HOLD-1].
-    Held,
-    /// The handle places of two targets of an atomic statement [SHARE-2].
-    AtomicTargets,
 }
 
 /// What holds a reference whose validity is judged, or reads a value whose
@@ -197,11 +197,6 @@ pub(crate) enum CheckedSeparationOccasion {
     Call,
     /// Exchange's possible ancestry is refused by OP-11, rather than EFF-5.
     Exchange,
-    /// Two targets of one atomic statement whose handle places overlap
-    /// unless their positions differ, where one is a whole target [SHARE-2].
-    /// The site is the atomic statement, judged when it begins, and the
-    /// diagnostic cites the later target.
-    AtomicTargets(NodePath),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -213,10 +208,4 @@ pub(crate) struct CheckedReferencePreservationUse {
     pub(crate) binder: String,
     pub(crate) event: &'static str,
     pub(crate) repair: &'static str,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CheckedHeldProtectionUse {
-    pub(crate) site: NodePath,
-    pub(crate) requirement: NodePath,
 }

@@ -202,7 +202,7 @@ def tested (k : FactsCarry) : Option Tested := do
   let .atomic o header _ _ := strand.mode | none
   let f ← strand.frames.head?
   let value ← guardValue k.prev [0]
-  let a := arrivalRead firstCaseStateSetting (fun _ => ()) referentBinding (some k.records) [0] f k.prev
+  let a := arrivalRead firstCaseStateSetting ValidityDigest.ofTrace referentBinding (some k.records) [0] f k.prev
   let v := witnessValuation firstCaseSource a f.act f.point ((k.wits.lookup f.act).getD { last := f.point })
   let .step p acts := SymCode.into firstCaseSym (SPt.of (sp "wait_until_set" [0, 0, 0])) | none
   guard (p = SPt.of f.point)
@@ -256,7 +256,7 @@ def guarded (content : Owned → Owned) (carried : List (String × Stated)) (k :
   let w := content w
   return (z, typedHeld firstCaseStateSetting (.owned w) ty && carried.all fun (x, clause) =>
     decideStated firstCaseStateSetting.toRelSetting
-      { entry := k.prev.store, now := k.prev.store, history := (),
+      { entry := k.prev.store, now := k.prev.store, history := ValidityDigest.ofTrace k.prev.trace,
         roots := [{ name := x, root := .state o, held := .owned w, ty }] } clause)
 
 def guardedAt (content : Owned → Owned) (carried : List (String × Stated)) : List (Int × Bool) :=
@@ -277,8 +277,6 @@ end Guard
 namespace Destructuring
 
 open Fixture
-
-instance (d : TypeDecls) : DecidableEq (sourceStateSettingOf d).Ty := inferInstanceAs (DecidableEq Whitefoot.Ty)
 
 /-- A part moved out of its owner and taken apart. -/
 def text : String := DeclaredPlaces.program DeclaredPlaces.purseDecl ["  let s = make_purse(first: 6_u64);",

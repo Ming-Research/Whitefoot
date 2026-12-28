@@ -84,6 +84,10 @@ theorem setObj (h : Re u d a b) (o : ObjId) (ob : Obj) :
 theorem setCounts (h : Re u d a b) (s : StrandId) (c : Counts) : Re u d (a.setCounts s c) (b.setCounts s c) := by
   obtain rfl := h; rfl
 
+theorem noteLaunch (h : Re u d a b) (o : StrandId) (site : Nat) (pt : P) :
+    Re u d (a.noteLaunch o site pt) (b.noteLaunch o site pt) := by
+  obtain rfl := h; rfl
+
 theorem push (h : Re u d a b) (st : Strand P) :
     Re u d { a with strands := a.strands ++ [st] } { b with strands := b.strands ++ [st] } := by
   obtain rfl := h; rfl
@@ -317,8 +321,8 @@ private theorem inOrder (h : Re u d a b) (o : StrandId) (site i : Nat)
     apply ih
     exact ((h.withStore _).key _).setCounts _ _
 
-private theorem reduce (h : Re u d a b) (s : StrandId) (r : StrandReach) (acts : List ActId) (i : Nat)
-    (c : Cell) : Write u d (reduceCell a s r acts i c) (reduceCell b s r acts i c) := by
+private theorem reduce (h : Re u d a b) (s : StrandId) (r : StrandReach) (acts : List ActId)
+    (c : CellPart) : Write u d (reduceCell a s r acts c) (reduceCell b s r acts c) := by
   simp only [reduceCell, h.store]
   split
   · split
@@ -330,15 +334,21 @@ private theorem reduce (h : Re u d a b) (s : StrandId) (r : StrandReach) (acts :
     · exact (h.emit _ _).write _ _ _ _
     · exact .ok (h.emit _ _)
 
-private theorem reduceAll (h : Re u d a b) (s : StrandId) (r : StrandReach) (acts : List ActId) (i : Nat)
-    (cs : List Cell) : Write u d (reduceCells a s r acts i cs) (reduceCells b s r acts i cs) := by
-  induction cs generalizing a b i with
+private theorem reduceEach (h : Re u d a b) (s : StrandId) (r : StrandReach) (acts : List ActId)
+    (cs : List CellPart) : Write u d (reduceParts a s r acts cs) (reduceParts b s r acts cs) := by
+  induction cs generalizing a b with
   | nil => exact .ok h
   | cons c cs ih =>
-    simp only [reduceCells]
-    rcases (reduce h s r acts i c).out with ⟨_, _, ha, hb⟩ | ⟨_, _, he, ha, hb⟩ <;> simp only [ha, hb]
+    simp only [reduceParts]
+    rcases (reduce h s r acts c).out with ⟨_, _, ha, hb⟩ | ⟨_, _, he, ha, hb⟩ <;> simp only [ha, hb]
     · exact .error _ _
-    · exact ih he _
+    · exact ih he
+
+private theorem reduceAll (h : Re u d a b) (s : StrandId) (r : StrandReach) (acts : List ActId) (i : Nat)
+    (cs : List Cell) : Write u d (reduceCells a s r acts i cs) (reduceCells b s r acts i cs) := by
+  unfold reduceCells
+  rw [h.store]
+  exact reduceEach (h.emit _ _) s r acts _
 
 private theorem results (h : Re u d a b) (s : StrandId) (r : StrandReach) (ids : List StrandId) :
     Write u d (joinResults a s r ids) (joinResults b s r ids) := by
@@ -425,6 +435,43 @@ theorem Re.beginAtomic (h : Re u d a b) (fine : Fine u d a) {o : ObjId}
       cases ok
       exact ⟨_, rfl, (h.setObj o { ob with handles := ob.handles + 1 }).emit s [.atomicBegin o]⟩
     · cases ok
+
+theorem Fine.begun (h : Fine u d a) {o : ObjId} (ok : beginStatement a s o = .ok m) : Fine u d m := by
+  intro i e
+  have old := h i e
+  have le : a.outstanding i ≤ m.outstanding i := by
+    simp only [beginStatement] at ok
+    split at ok
+    · rename_i ob found
+      split at ok
+      · cases ok
+        unfold Machine.outstanding
+        rw [HeldLive.obj?_emit]
+        by_cases same : i = o
+        · subst same
+          rw [HeldLive.obj?_setObj_self, found]
+          exact Nat.le_succ _
+        · rw [FrameStep.obj?_setObj_other _ _ same]
+          exact Nat.le_refl _
+      · cases ok
+    · cases ok
+  omega
+
+/-- What makes the first machine's begins succeed makes the second's. -/
+theorem Re.beginAll (h : Re u d a b) (fine : Fine u d a) {os : List ObjId}
+    (ok : beginStatements a s os = .ok m) : ∃ n, beginStatements b s os = .ok n ∧ Re u d m n := by
+  induction os generalizing a b with
+  | nil =>
+    simp only [beginStatements, Except.ok.injEq] at ok
+    exact ⟨b, rfl, ok ▸ h⟩
+  | cons o os ih =>
+    simp only [beginStatements] at ok ⊢
+    split at ok
+    · cases ok
+    · rename_i a' first
+      obtain ⟨b', hb, he⟩ := h.beginAtomic fine first
+      rw [hb]
+      exact ih he (fine.begun first) ok
 
 /-- An object's record with one of its handles ended. -/
 def less (ob : Obj) : Obj := { ob with handles := ob.handles - 1, ended := ob.ended + 1 }
@@ -864,11 +911,11 @@ theorem Re.control (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a.outstan
     simp only [applyControl, h.counts]
     split
     · obtain ⟨hp, hi⟩ := start hc st.id f.origin c.sites cs st.reach 0 ms
-      refine hp.install no ?_
+      refine (hp.noteLaunch _ _ _).install no ?_
       rw [hi]
     · obtain ⟨hp, hi⟩ := inOrder hc f.origin c.sites 0 ms
       rw [hi]
-      exact (hp.emit _ _).install no rfl
+      exact ((hp.emit _ _).noteLaunch _ _ _).install no rfl
   | create kind w v p =>
     simp only [applyControl, h.counts]
     rcases (h.create st.id st.writes (fresh f.origin) kind w v (st.reached p)).out with
@@ -908,14 +955,14 @@ theorem Re.control (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a.outstan
       · exact h.install no rfl
       · exact (h.emit _ _).install no rfl
     · exact goes_stop
-  | atomicBegin o =>
+  | atomicBegin o hd =>
     simp only [applyControl]
     split
     · exact goes_stop
-    · cases hl : beginStatement a st.id o with
+    · cases hl : beginStatements a st.id (hd.held o) with
       | error => exact goes_stop
       | ok m =>
-        obtain ⟨n, hr, he⟩ := h.beginAtomic fine hl
+        obtain ⟨n, hr, he⟩ := h.beginAll fine hl
         simp only [hr]
         exact he.install no rfl
   | atomicEnd next =>
@@ -960,7 +1007,7 @@ theorem Re.control (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a.outstan
       ⟨_, _, hl, hr⟩ | ⟨_, _, he, hl, hr⟩ <;> simp only [hl, hr]
     · exact goes_stop
     · exact (he.setCounts _ _).install no rfl
-  | endExecution fn args status =>
+  | endExecution fn args status _ =>
     simp only [applyControl, h.counts]
     split
     · exact goes_stop

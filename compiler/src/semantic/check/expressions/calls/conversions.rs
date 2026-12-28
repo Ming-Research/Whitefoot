@@ -5,7 +5,7 @@ use crate::syntax::NodeId;
 use crate::{DeclarationId, Production, SemanticCompilerFailure, SemanticIssueKind, SemanticRule};
 
 use super::super::super::super::model::{
-    CheckedConversionMode, CheckedExpression, CheckedMode, CheckedNumericType, CheckedType,
+    CheckedConversionMode, CheckedExpression, CheckedMode, CheckedType,
 };
 use super::super::super::{
     CheckStop, Checker, EffectSet, LocalBinding, PreludeType, TypedExpression,
@@ -29,7 +29,7 @@ impl<'unit> Checker<'_, 'unit> {
             .is_some()
         {
             return self.types.declarations.issue_node(
-                SemanticRule::Gram11,
+                SemanticRule::Gram8,
                 node,
                 SemanticIssueKind::InvalidNamedArguments {
                     callee: spelling.to_owned(),
@@ -38,26 +38,11 @@ impl<'unit> Checker<'_, 'unit> {
             );
         }
         let [source, destination] = self.numeric_type_arguments(context, node, true)?;
-        // [OP-6] endpoint domains: wrapping admits integer endpoints only, and
-        // rounding admits any numeric source with a float destination.
-        let integer = |endpoint: CheckedNumericType| {
-            matches!(
-                endpoint,
-                CheckedNumericType::Integer(_) | CheckedNumericType::GenericInteger(_)
-            )
-        };
-        let outside_endpoint_domain = match mode {
-            CheckedConversionMode::Wrap => !integer(source) || !integer(destination),
-            CheckedConversionMode::Nearest => integer(destination),
-            CheckedConversionMode::Exact
-            | CheckedConversionMode::Checked
-            | CheckedConversionMode::Defined => false,
-        };
-        if outside_endpoint_domain {
+        if !mode.takes(source, destination) {
             let source_type = self.types.checked_type_name(source.ty())?;
             let destination_type = self.types.checked_type_name(destination.ty())?;
             return self.types.declarations.issue_node(
-                SemanticRule::Op1,
+                SemanticRule::Op7,
                 node,
                 SemanticIssueKind::InvalidOperation {
                     operation: Some(spelling.to_owned()),
@@ -95,6 +80,9 @@ impl<'unit> Checker<'_, 'unit> {
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
         let argument = self.check_atom(context, atom, bindings, loop_depth)?;
         if argument.expression.ty() != source.ty() || argument.mode != CheckedMode::Own {
+            self.types
+                .declarations
+                .reject_reference_operand(atom, &argument, source.ty())?;
             return self.types.declarations.issue_node(
                 SemanticRule::Type5,
                 atom,

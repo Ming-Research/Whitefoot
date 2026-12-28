@@ -34,7 +34,8 @@ partial def renderOwned : Owned → String
   | .keyed entries => "keys[" ++ renderEntries entries ++ "]"
 
 partial def renderEntries : Sparse → String
-  | .nil => ""
+  | .nil (.map numbers) => if numbers then "numbers" else ""
+  | .nil (.filled w) => "else " ++ renderParts w.parts
   | .cell gap ps rest => s!"{gap}({renderParts ps})" ++ renderEntries rest
 
 /-- An aggregate's parts written out. -/

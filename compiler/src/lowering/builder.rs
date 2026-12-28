@@ -22,15 +22,15 @@ use crate::NodePath;
 use crate::semantic::{
     CheckedEffectStep, CheckedExpression, CheckedMode, CheckedNominalKind, CheckedParameter,
     CheckedProgramData, CheckedProjectedDrop, CheckedShared, CheckedStatement, CheckedValue,
-    FunctionPermissions,
+    ConditionalCall, FunctionOverlap, ProgramOverlap, Site, conditional_call,
 };
 
 use super::*;
 use split::{Synthesis, SynthesisCell};
 pub(super) use split::{
-    accumulator_decline_detail, chunk_symbol, frame_decline_detail, frame_estimate, identity,
+    accumulator_decline_detail, chunk_symbol, entered_map_decline_detail, frame_decline_detail, frame_estimate, identity,
     keep_captures, operation, payload_family_decline_detail, split_detail, split_line, splitter,
-    used_captures,
+    undescribed_split_decline_detail, used_captures,
 };
 pub(super) use atomic::{Below, Root, block_bindings, expression_bindings, statement_bindings};
 pub(super) use contexts::{await_site, context_wrapper, join_description, permission_site};
@@ -85,27 +85,24 @@ pub(super) fn guarded_call<'s>(
     statement: &'s CheckedStatement,
     overlap: OverlapLowering,
     in_atomic: bool,
-    permissions: Option<&FunctionPermissions>,
-) -> Option<crate::semantic::permission::ConditionalCall<'s>> {
+    permissions: Option<&FunctionOverlap>,
+) -> Option<ConditionalCall<'s>> {
     if overlap != OverlapLowering::On || in_atomic {
         return None;
     }
-    let conditional = crate::semantic::permission::conditional_call(statement)?;
+    let conditional = conditional_call(statement)?;
     let permissions = permissions?;
-    let member =
-        |site: &crate::semantic::permission::PermissionSite| site.call.as_ref() == Some(conditional.site);
-    let adjacent_calls = |first: &crate::semantic::permission::PermissionSite,
-                          second: &crate::semantic::permission::PermissionSite| {
+    let member = |site: &Site| site.call.as_ref() == Some(conditional.site);
+    let adjacent_calls = |first: &Site, second: &Site| {
         first.call.is_some() && second.call.is_some() && (member(first) || member(second))
     };
     let permitted = permissions.runs.iter().any(|run| {
-        run.sites
-            .windows(2)
+        run.windows(2)
             .any(|sites| adjacent_calls(&sites[0], &sites[1]))
     }) || permissions
         .pairs
         .iter()
-        .any(|pair| pair.verdict.is_eligible() && adjacent_calls(&pair.first, &pair.second));
+        .any(|[first, second]| adjacent_calls(first, second));
     permitted.then_some(conditional)
 }
 
@@ -176,7 +173,7 @@ pub(super) struct ProgramSetup<'program> {
     pub(super) data: &'program CheckedProgramData,
     pub(super) variants: &'program [specialize::PhysicalVariant],
     pub(super) symbols: &'program [String],
-    permission: Option<&'program crate::semantic::permission::PermissionMetadata>,
+    permitted: Option<&'program ProgramOverlap>,
     pub(super) overlap: OverlapLowering,
     context: LoweringContext<'program>,
 }
@@ -209,13 +206,13 @@ impl<'program> ProgramSetup<'program> {
             .ok_or(LoweringFailure::InvalidCheckedProgram)
     }
 
-    /// The permission table of the checked function `function`, when this
+    /// What may overlap in the checked function `function`, when this
     /// lowering actualizes overlap.
     pub(super) fn permissions(
         &self,
         function: &crate::semantic::CheckedFunction,
-    ) -> Option<&'program FunctionPermissions> {
-        self.permission.and_then(|table| table.of(function.id))
+    ) -> Option<&'program FunctionOverlap> {
+        self.permitted.and_then(|table| table.function(function.id))
     }
 
     /// Physical function `index`, whose body has no statement to rewrite:
@@ -335,16 +332,15 @@ pub(super) fn lower_program_with(
                 .collect()
         })
         .collect::<Vec<Vec<bool>>>();
-    // The [PAR-1 candidate] permission table, read exactly as the checker
-    // produced it. Lowering selects which permitted groups it can actualize
+    // The [PAR-1] table, read exactly as the checker produced it. Lowering selects which permitted groups it can actualize
     // and never widens one — and reads the table at all only when this
     // compilation asked for overlap lowering, so the default emits the same
     // module a compiler with no such lowering emits.
-    let permission = match overlap {
+    let permitted = match overlap {
         OverlapLowering::On
         | OverlapLowering::OnWithCallGrain
         | OverlapLowering::OnWithSequentialRefusal { .. }
-        | OverlapLowering::OnWithRecursionBudget { .. } => Some(&checked.data.permission),
+        | OverlapLowering::OnWithRecursionBudget { .. } => Some(&checked.data.overlap),
         OverlapLowering::Off => None,
     };
     // Where a synthesized function's ordinal starts. A [PAR-2] split appends
@@ -358,30 +354,14 @@ pub(super) fn lower_program_with(
         .iter()
         .map(|variant| {
             let function = &checked.data.functions[variant.source.0 as usize];
-            if function.body.is_none() && function.symbol == "std.snapshot.capture_export" {
-                let map = function
-                    .parameters
-                    .get(1)
-                    .ok_or(LoweringFailure::InvalidCheckedProgram)?;
-                let IrType::Nominal(id) = lower_type(types, map.ty)? else {
-                    return Err(LoweringFailure::InvalidCheckedProgram);
-                };
-                Ok(format!(
-                    "{}.typed.{}",
-                    function.symbol,
-                    nominals[id.index()].link_name()
-                ))
-            } else {
-                Ok(function.symbol.clone())
-            }
+            function.symbol.clone()
         })
-        .collect::<Result<Vec<_>, LoweringFailure>>()?;
-    let map_values = checked.data.rule_set == crate::RuleSet::Draft;
+        .collect::<Vec<_>>();
     let setup = ProgramSetup {
         data: &checked.data,
         variants: &physical.variants,
         symbols: &symbols,
-        permission,
+        permitted,
         overlap,
         context: LoweringContext {
             target,
@@ -397,12 +377,10 @@ pub(super) fn lower_program_with(
             lock_ledger_sources: &checked.data.lock_ledger_sources,
             target_ledger_sources: &checked.data.target_ledger_sources,
             wait_report_sources: &checked.data.wait_report_sources,
-            map_values,
-            clears_maps: map_values
-                && emitted().any(|source| {
-                    let function = &checked.data.functions[source.0 as usize];
-                    function.body.is_none() && function.name == "map_clear"
-                }),
+            clears_maps: emitted().any(|source| {
+                let function = &checked.data.functions[source.0 as usize];
+                function.body.is_none() && function.name == "map_clear"
+            }),
         },
     };
     let mut functions = lower(&setup)?;
@@ -438,16 +416,15 @@ pub(super) fn lower_program_with(
                 .ok_or(LoweringFailure::InvalidCheckedProgram)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let uses_map_values = map_values
-        && nominals.iter().any(|nominal| {
-            matches!(
-                nominal.kind,
-                IrNominalKind::Shared {
-                    shape: IrShared::Map { .. },
-                    ..
-                }
-            )
-        });
+    let map_values = nominals.iter().any(|nominal| {
+        matches!(
+            nominal.kind,
+            IrNominalKind::Shared {
+                shape: IrShared::Map { .. },
+                ..
+            }
+        )
+    });
     Ok(IrProgram {
         nominal_ceilings,
         nominals,
@@ -457,7 +434,7 @@ pub(super) fn lower_program_with(
         actualization,
         sequential_compute_refusal,
         recursion_budget,
-        map_values: uses_map_values,
+        map_values,
         #[cfg(test)]
         loop_candidate_constructions,
     })
@@ -491,11 +468,8 @@ pub(super) struct LoweringContext<'program> {
     pub(super) lock_ledger_sources: &'program HashMap<NodePath, crate::SourceDescription>,
     pub(super) target_ledger_sources: &'program HashMap<NodePath, crate::SourceDescription>,
     pub(super) wait_report_sources: &'program HashMap<NodePath, crate::SourceDescription>,
-    /// Whether maps are ordinary values, as under the draft's rules: one its
-    /// owner alone reaches is written without a lock.
-    pub(super) map_values: bool,
     /// Whether the program clears a map, whose values a statement releases
-    /// when it ends; only asked where maps are ordinary values.
+    /// when it ends.
     pub(super) clears_maps: bool,
 }
 
@@ -520,7 +494,8 @@ pub(super) fn lower_scalar_constant(value: &CheckedValue) -> Result<IrConstant, 
         CheckedValue::ConstGeneric { .. }
         | CheckedValue::NumericIdentity { .. }
         | CheckedValue::Array { .. }
-        | CheckedValue::Struct { .. } => Err(LoweringFailure::InvalidCheckedProgram),
+        | CheckedValue::Struct { .. }
+        | CheckedValue::Enum { .. } => Err(LoweringFailure::InvalidCheckedProgram),
     }
 }
 
@@ -538,6 +513,13 @@ fn lower_global_value(value: &CheckedValue) -> Result<IrGlobalValue, LoweringFai
                 .map(lower_global_value)
                 .collect::<Result<Vec<_>, _>>()?,
         )),
+        CheckedValue::Enum { variant, fields, .. } => Ok(IrGlobalValue::Enum {
+            tag: *variant,
+            fields: fields
+                .iter()
+                .map(lower_global_value)
+                .collect::<Result<Vec<_>, _>>()?,
+        }),
         scalar => Ok(IrGlobalValue::Scalar(lower_scalar_constant(scalar)?)),
     }
 }
@@ -685,32 +667,6 @@ fn lower_nominals(
         .collect()
 }
 
-/// What a body of `function`, whose symbol is `symbol`, actualizes of
-/// `overlap`, noting the narrowing in `context`'s ledger when it is less.
-///
-/// Held calls share their caller's native executor preparation and deferred
-/// activation. Keep both their ordinary forwarding bodies and atomic owners
-/// on that executor, including conditional calls and nested counted loops.
-/// The checked inventory includes calls through function-kind formals; this
-/// chooses a sequential actualization without changing PAR permission.
-pub(super) fn function_overlap(
-    function: &crate::semantic::CheckedFunction,
-    symbol: &str,
-    context: &LoweringContext<'_>,
-    overlap: OverlapLowering,
-) -> OverlapLowering {
-    if overlap == OverlapLowering::On
-        && (!function.held_parameters.is_empty() || !function.held_calls.is_empty())
-    {
-        context.synthesis.borrow_mut().note_narrowing(format!(
-            "PAR actualization  {symbol}  narrowed: held contracts retain the caller's native executor"
-        ));
-        OverlapLowering::Off
-    } else {
-        overlap
-    }
-}
-
 pub(super) fn lower_function<'program>(
     function: &crate::semantic::CheckedFunction,
     physical_index: usize,
@@ -725,7 +681,7 @@ pub(super) fn lower_function<'program>(
     let compiler_owned = function.body.is_none() && prelude::compiler_owned_row(&function.name);
     let uninhabited = matches!(
         function.body_disposition,
-        crate::semantic::CheckedBodyDisposition::Uninhabited { .. }
+        crate::semantic::CheckedBodyDisposition::Uninhabited
     );
     if function.body.is_some() && !uninhabited {
         // A body with statements is rewritten from its analysis phase.
@@ -785,7 +741,7 @@ pub(super) fn lower_function<'program>(
 /// its IR function lists by the parameter's value.
 pub(super) struct ParameterFacts {
     /// A reference of any kind, ranges and runs included, that the declared
-    /// effects never write through [CALL-1, REF-4].
+    /// effects never write through [STATE-3, REF-4].
     pub(super) readonly: bool,
     /// A reference whose bare root the declared effects read: a bare effect
     /// root covers every descendant [EFF-1]. This stronger fact is kept apart
@@ -959,8 +915,6 @@ struct IrBuilder<'program> {
     erasure: TypeLowering<'program>,
     nominals: &'program [IrNominal],
     elements: &'program [IrType],
-    /// [`LoweringContext::map_values`].
-    map_values: bool,
     parameters: Vec<(IrValueId, IrType)>,
     readonly_reference_parameters: Vec<IrValueId>,
     whole_read_reference_parameters: Vec<IrValueId>,
@@ -979,7 +933,6 @@ impl<'program> IrBuilder<'program> {
             erasure: context.erasure,
             nominals: context.nominals,
             elements: context.elements,
-            map_values: context.map_values,
             parameters: Vec::new(),
             readonly_reference_parameters: Vec::new(),
             whole_read_reference_parameters: Vec::new(),

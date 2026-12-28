@@ -31,10 +31,10 @@ def probe (body : List String) : Bool × Bool × List Nat :=
   (decide (c.order.eraseDups.length < c.order.length), SymCode.orderedOn c (c.table.map (·.1)),
     [(incompleteFlow prm src c states).length, (missingCalls prm sp src c).length,
       (unformedCalls c states).length, (unformedSteps c firstCaseDerives states).length,
-      (sharedInputs c).length, (callRejections c firstCaseDerives).length,
+      (callRejections c firstCaseDerives).length,
       (stateRejections sp src c firstCaseDerives).length])
 
-def clean : List Nat := [0, 0, 0, 0, 0, 0, 0]
+def clean : List Nat := [0, 0, 0, 0, 0, 0]
 
 def ordered : Bool × Bool × List Nat := (false, true, clean)
 

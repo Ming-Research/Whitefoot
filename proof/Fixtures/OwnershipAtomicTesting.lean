@@ -4,7 +4,7 @@ import Fixtures.OwnershipAtomic
 # Testing the realization of further handles and atomic statements (#1223)
 
 Programs beside those of `OwnershipAtomic`, each judged against the active
-draft's rules and the construct table, not against the model's own output.
+specification's rules and the construct table, not against the model's own output.
 
 - A program that meets the relation's decidable premises (`accepted`,
   `programFormed`, `callsTyped`) has a walk with no finding that ends with
@@ -82,7 +82,7 @@ def endNamesOther : Lowered := { prog := [
       nd [.init "z" (.leaf (lit (u 5)))] [2],
       nd [.formRef "w" (B "z")] [3],
       nd [.atomicBegin "v" (B "h") []] [4],
-      nd [.call 1 [.own (mv (B "h"))] [] none false] [5],
+      nd [.call 1 [.own (mv (B "h"))] [] [] false] [5],
       nd [.atomicEnd "w"] [6],
       nd [.scopeExit [["w"]]] [7],
       nd [.assign (via "v") (.leaf (lit (u 1))), .scopeExit []] [8],
@@ -103,7 +103,7 @@ def returnLeavesOpen : Lowered := { prog := [
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.handle "g" (B "h")] [2],
-      nd [.call 1 [.own (mv (B "g"))] [] none false] [3],
+      nd [.call 1 [.own (mv (B "g"))] [] [] false] [3],
       nd [.atomicBegin "w" (B "h") []] [4],
       nd [.atomicEnd "w"] [5],
       nd [.scopeExit [["w"]]] [6],
@@ -175,7 +175,7 @@ def calleeWritesState : Lowered := { prog := [
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.atomicBegin "v" (B "h") []] [2],
-      nd [.call 1 [.ref (via "v")] [via "v"] none false] [3],
+      nd [.call 1 [.ref (via "v")] [via "v"] [] false] [3],
       nd [.atomicEnd "v"] [4],
       nd [.scopeExit [["v"]]] [5],
       nd [.scopeExit [["h"]]] [6],
@@ -193,7 +193,7 @@ def statementThroughRefParam : Lowered := { prog := [
   { locals := [("h", "Shared", .own)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.call 1 [.ref (B "h")] [] none false] [2],
+      nd [.call 1 [.ref (B "h")] [] [] false] [2],
       nd [.scopeExit [["h"]]] [3],
       nd [retStatus 0] []] },
   { params := [("p", "Shared", .ref)], locals := [("v", "u64", .ref)], row := [rowReads "p"],
@@ -241,8 +241,8 @@ def leavesBlock (straight : Bool := false) : Lowered := { prog := [
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.init "yes" (.leaf (lit (bool true))), .init "no" (.leaf (lit (bool false)))] [2],
-      nd [.call 1 [.ref (B "h"), .own (bare (B "yes"))] [] none false] [3],
-      nd [.call 1 [.ref (B "h"), .own (bare (B "no"))] [] none false] [4],
+      nd [.call 1 [.ref (B "h"), .own (bare (B "yes"))] [] [] false] [3],
+      nd [.call 1 [.ref (B "h"), .own (bare (B "no"))] [] [] false] [4],
       nd [.scopeExit [["h", "yes", "no"]]] [5],
       nd [retStatus 0] []] },
   { params := [("p", "Shared", .ref), ("early", "bool", .own)],
@@ -307,15 +307,15 @@ def updateWhileWaiting : Lowered := { prog := [
       nd [.join] [8],
       nd [.scopeExit [["h", "g"]]] [9],
       nd [retStatus 0] []] },
-  { params := [("h", "Shared<Outer>", .own)], locals := [("v", "Outer", .ref)], result := some "unit",
+  { params := [("h", "Shared<Outer>", .own)], locals := [("v", "Outer", .ref)], results := ["unit"],
     nodes := [
       nd [.atomicBegin "v" (B "h") []] [1],
       nd [.atomicEnd "v"] [2],
       nd [.scopeExit [["v"]]] [3],
       nd [.scopeExit [["h"]]] [4],
       nd [retUnit] []] },
-  { params := [("old", "Outer", .own)], result := some "Outer",
-    nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+  { params := [("old", "Outer", .own)], results := ["Outer"],
+    nodes := [nd [.ret [.leaf (mv (B "old"))] none] []] }] }
 
 #eval expectNone "an update of the whole state while a strand waits"
   (walksClean "update while waiting" updateWhileWaiting ++
@@ -426,5 +426,36 @@ def endOnBackedge : Body T :=
     problem (!paramBinding.atomicsFormed) "a statement binding that is a parameter is formed" ++
     problem (!twoWithOneBinding.atomicsFormed) "two statements with one binding are formed" ++
     problem (!endOnBackedge.atomicsFormed) "an end on a backedge is formed")
+
+/-! ## A reference into the state that outlives the statement -/
+
+/-- `main` puts a reference into the state in `r` and writes through it, while
+`wait_until_set` may wait for the same object. `r` stays in scope after the
+statement and is read after it, bound again to a local first or not [SHARE-2,
+REF-2]. The analysis and the machine agree on which references are valid at every
+machine of every interleaving. -/
+def outlives (again : Bool) : Lowered := { guards := [((1, valueW), nonzero)], prog := [
+  { locals := [("h", "Shared", .own), ("g", "Shared", .own), ("k", "unit", .own), ("z", "u64", .own), ("y", "u64", .own),
+      ("v", "u64", .ref), ("r", "u64", .ref)],
+    nodes := [
+      nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
+      nd [.init "z" (.leaf (lit (u 7)))] [2],
+      nd [.handle "g" (B "h")] [3],
+      nd [.start 1 [mv (B "g")] (some "k")] [4],
+      nd [.atomicBegin "v" (B "h") []] [5],
+      nd [.formRef "r" (via "v")] [6],
+      nd [.assign (via "r") (.leaf (lit (u 1))), .scopeExit []] [7],
+      nd [.atomicEnd "v"] [8],
+      nd [.scopeExit [["v"]]] [9],
+      nd (if again then [.formRef "r" (B "z")] else []) [10],
+      nd [.init "y" (.leaf (bare (via "r")))] [11],
+      nd [.joinOne "k"] [12],
+      nd [.scopeExit [["h", "g", "k", "z", "y", "r"]]] [13],
+      nd [retStatus 0] []] }, firstWait] }
+
+#eval expectNone "a reference into the state that outlives the statement"
+  (walksClean "bound again" (outlives true) ++
+    problem ((checkWalk (outlives true)).atomic) "no strand waiting at an atomic statement" ++
+    problem (!accepted cells noFacts (outlives false).prog) "its use after the statement is accepted")
 
 end OwnFixture

@@ -1,0 +1,249 @@
+import Whitefoot.DescribeProof.Expressions.ActsRead
+import Whitefoot.DescribeProof.Expressions.Evaluated
+import Whitefoot.DescribeProof.Forms.Names
+
+/-!
+# The atoms that read at most one binding (part L8, #2033)
+
+A literal, whose row reads nothing, a name, whose row reads the whole binding,
+and a `move` of one, whose row takes it: the atoms no other walk is part of
+(`literal_evaluated`, `name_evaluated`, `move_evaluated`).
+-/
+
+namespace Kernel
+namespace DescribeProof
+
+open StateProof StateProof.Growing StateProof.ValueActs
+
+variable {σ : StateSetting} {Q : Type} {act : ActId} {E : Prop} {K : Walking σ Q act E} {st : State σ} {a : ArrivalAt σ}
+  {held : SValuation → Prop} {acc : List RowEvent} {rd : ActReads σ} {fuel : Nat} {name : String} {k : Held → Row Q}
+  {acts : List (Act σ)} {x : String} {prm : RowParams} {source : Source}
+
+/-- An evaluated atom's value: its name stands for it, and it is one of the name's
+type. -/
+def NameSays (σ : StateSetting) (x : String) : Says σ Held := fun st _ v h =>
+  contentIn (evalAll σ v st) (st.canon x) = some h ∧ ValueTyped st v x
+
+theorem literal_evaluated (laws : StateLaws σ) (wf : st.WellFormed = true) {n : Tree} {t : Tok}
+    (kids : n.kids = [.leaf t]) (typed : ∀ v ty, literalValue t = .ok v → rd.litTy v = some ty →
+      typedHeld σ (.owned v) ty = true)
+    (gives : atomActs rd name (fuel + 1) n = some (acts, x)) (formed : st.actsFormed acts = true)
+    (row : K.Stands (withAtom prm source act rd.names (fuel + 1) n k) acc st a) :
+    Evaluated K (withAtom prm source act rd.names (fuel + 1) n) k acts (NameSays σ x) (Alike E) [] acc st a held := by
+  rw [atomActs, kids] at gives
+  dsimp only at gives
+  cases value : literalValue t with
+  | error why =>
+    rw [value] at gives
+    cases gives
+  | ok v =>
+    rw [value] at gives
+    dsimp only at gives
+    obtain ⟨ty, type, eq⟩ := Option.map_eq_some_iff.1 gives
+    cases eq
+    have walk : (withAtom prm source act rd.names (fuel + 1) n : (Held → Row Q) → Row Q) = fun k => k (.owned v) := by
+      funext k
+      rw [withAtom, kids]
+      dsimp only
+      rw [value]
+    rw [walk] at row ⊢
+    have formed : (Act.lit name v ty).formedIn st = true := by
+      simp only [State.actsFormed, Bool.and_eq_true] at formed
+      exact formed.1
+    obtain ⟨taken, holds⟩ := named_after (prior := held) fun u _ _ =>
+      lit_named laws wf formed (typed v ty value type) a u
+    exact .here row (.refl _) taken (addValue_roots st name (.lit v) ty) fun u out _ => holds u out
+
+/-! ## An atom of one place -/
+
+private theorem kids_node (p : String) (ks : List Tree) : (Tree.node p ks).kids = ks := rfl
+
+section Forms
+variable {names : List (String × String)} {n : Tree} {ps : List Tree}
+
+/-- An atom that is a place, and no measure of one, reads it. -/
+theorem withAtom_place (kids : n.kids = [.node "place" ps])
+    (measure : measured? prm source (.node "place" ps) = none) (k : Held → Row Q) :
+    withAtom prm source act names (fuel + 1) n k =
+      withPlace prm source act names fuel (.node "place" ps) fun q => .read q k := by
+  rw [withAtom, kids]
+  split
+  · grind
+  · grind
+  · grind
+  · rename_i p same
+    simp only [List.cons.injEq, and_true] at same
+    subst same
+    rw [measure]
+  · grind
+
+/-- The acts of an atom that is a place: the place's, then its read. -/
+theorem atomActs_place (kids : n.kids = [.node "place" ps]) (measure : rd.measure (.node "place" ps) = none)
+    (gives : atomActs rd name (fuel + 1) n = some (acts, x)) :
+    ∃ as q act, placeActs rd name fuel (.node "place" ps) = some (as, q) ∧ q.reading name = some act ∧
+      acts = as ++ [act] ∧ x = name := by
+  have form : atomActs rd name (fuel + 1) n = (do
+      let (as, q) ← placeActs rd name fuel (.node "place" ps)
+      return (as ++ [← q.reading name], name)) := by
+    rw [atomActs, kids]
+    split
+    · grind
+    · grind
+    · grind
+    · grind
+    · rename_i p same
+      simp only [List.cons.injEq, and_true] at same
+      subst same
+      rw [measure]
+    · grind
+  rw [form] at gives
+  cases found : placeActs rd name fuel (.node "place" ps) with
+  | none => simp [found] at gives
+  | some made =>
+    cases read : (made.2.reading name : Option (Act σ)) with
+    | none => simp [found, read] at gives
+    | some act =>
+      simp only [found, read, Option.bind_eq_bind, Option.bind_some, Option.pure_def, Option.some.injEq,
+        Prod.mk.injEq] at gives
+      exact ⟨made.1, made.2, act, rfl, read, gives.1.symm, gives.2.symm⟩
+
+/-- A `move` takes its place. -/
+theorem withAtom_move {o : Tok} {p : Tree} (kids : n.kids = [.leaf o, p]) (k : Held → Row Q) :
+    withAtom prm source act names (fuel + 1) n k = withPlace prm source act names fuel p fun q => .consume q k := by
+  simp only [withAtom, kids]
+
+/-- A place that is a binding's name is where the binding is. -/
+theorem withPlace_name {t : Tok} {r : String} (scope : List.lookup t.text names = some r) (k : Place → Row Q) :
+    withPlace prm source act names (fuel + 2) (.node "place" [.node "pbase" [.leaf t]]) k =
+      k (Place.binding act r) := by
+  simp only [withPlace, kids_node, scope, withSteps]
+
+/-- Its name takes no act to find. -/
+theorem placeActs_name {t : Tok} {r : String} (scope : List.lookup t.text rd.names = some r) :
+    placeActs rd name (fuel + 1) (.node "place" [.node "pbase" [.leaf t]]) =
+      some ([], { root := some r, path := [] }) := by
+  simp [placeActs, kids_node, scope]
+
+end Forms
+
+/-! ## A name and its move -/
+
+/-- The version a root has where a read of it is formed. -/
+theorem version_of_captured {r : String} (captured : st.capturePath r [] = true) : ∃ ver, st.rootVer r = some ver := by
+  unfold State.capturePath State.versionType at captured
+  cases at_ : st.rootVer r with
+  | none => simp [at_] at captured
+  | some ver => exact ⟨ver, rfl⟩
+
+/-- A name of a binding of the function's own, which is read whole. -/
+theorem name_evaluated (laws : StateLaws σ) (wf : st.WellFormed = true)
+    {n : Tree} {t : Tok} {r : String} (kids : n.kids = [.node "place" [.node "pbase" [.leaf t]]])
+    (scope : List.lookup t.text rd.names = some r)
+    (measure : measured? prm source (.node "place" [.node "pbase" [.leaf t]]) = none)
+    (measure' : rd.measure (.node "place" [.node "pbase" [.leaf t]]) = none)
+    (gives : atomActs rd name (fuel + 3) n = some (acts, x))
+    (formed : st.actsFormed acts = true) (own : st.formal? r = none)
+    (place : a.place r = some (Place.binding act r))
+    (row : K.Stands (withAtom prm source act rd.names (fuel + 3) n k) acc st a) :
+    Evaluated K (withAtom prm source act rd.names (fuel + 3) n) k acts (NameSays σ x) (Alike E) [] acc st a held := by
+  have walk : (withAtom prm source act rd.names (fuel + 3) n : (Held → Row Q) → Row Q) =
+      fun k => .read (Place.binding act r) k := by
+    funext k
+    rw [withAtom_place kids measure, withPlace_name scope]
+  have acts_ : acts = [.read name r []] ∧ x = name := by
+    obtain ⟨as, q, act, made, read, rfl, rfl⟩ := atomActs_place kids measure' gives
+    rw [placeActs_name scope] at made
+    cases made
+    cases read
+    exact ⟨rfl, rfl⟩
+  obtain ⟨rfl, rfl⟩ := acts_
+  rw [walk] at row ⊢
+  have formed : (Act.read (σ := σ) x r []).formedIn st = true := by
+    simp only [State.actsFormed, Bool.and_eq_true] at formed
+    exact formed.1
+  have fresh : st.fresh x = true ∧ st.capturePath r [] = true := by
+    simp only [Act.formedIn, Bool.and_eq_true] at formed
+    exact formed.1
+  obtain ⟨ver, at_⟩ := version_of_captured fresh.2
+  obtain ⟨new, alias_, made, _⟩ := fresh_parts fresh.1
+  refine .read row ?_ fun old there valid => ?_
+  · exact (readPlace_named laws (readable_of_wf wf) new (Option.isNone_iff_eq_none.mp alias_)
+      (ne_entry_of_made made) r []).spec.kept.roots
+  · have valid : holderValid a r = true := valid r [] (K.own r) ⟨ver, StateProof.mem_of_lookup _ at_⟩ place
+    rw [K.own r] at there
+    obtain ⟨taken, holds⟩ := named_after (prior := held) fun u _ covers =>
+      whole_named laws wf formed own at_ covers place there valid
+    exact ⟨_, taken, fun u out _ => holds u out⟩
+
+/-- A `move` of a binding of the function's own, which is taken whole. The
+acts read it and then consume it. -/
+theorem move_evaluated (laws : StateLaws σ) (wf : st.WellFormed = true) {n : Tree} {o t : Tok} {r : String}
+    (kids : n.kids = [.leaf o, .node "place" [.node "pbase" [.leaf t]]]) (scope : List.lookup t.text rd.names = some r)
+    (gives : atomActs rd name (fuel + 3) n = some (acts, x)) {later : List (Act σ)}
+    (edge : K.Edge (acts ++ later) st a held) (formed : st.actsFormed acts = true)
+    (own : st.formal? r = none) (named : referentBinding r = none)
+    (place : a.place r = some (Place.binding act r))
+    (row : K.Stands (withAtom prm source act rd.names (fuel + 3) n k) acc st a) :
+    Evaluated K (withAtom prm source act rd.names (fuel + 3) n) k acts (NameSays σ x) (Alike E) [] acc st a held := by
+  have walk : (withAtom prm source act rd.names (fuel + 3) n : (Held → Row Q) → Row Q) =
+      fun k => .consume (Place.binding act r) k := by
+    funext k
+    rw [withAtom_move kids, withPlace_name scope]
+  have acts_ : acts = [.read name r [], .write r [] .consumed (name ++ " consumed")] ∧ x = name := by
+    rw [atomActs, kids] at gives
+    simp [placeActs_name scope] at gives
+    exact ⟨gives.1.symm, gives.2.symm⟩
+  obtain ⟨rfl, rfl⟩ := acts_
+  rw [walk] at row ⊢
+  simp only [State.actsFormed, Bool.and_eq_true] at formed
+  obtain ⟨reads, consumes, _⟩ := formed
+  have fresh : st.fresh x = true ∧ st.capturePath r [] = true := by
+    simp only [Act.formedIn, Bool.and_eq_true] at reads
+    exact reads.1
+  obtain ⟨ver, at_⟩ := version_of_captured fresh.2
+  rcases K.consume row with ⟨why, owner, walk⟩ | ⟨evs, z, y, t', here, walk, alike, valid, makes⟩
+  · exact .stops why walk fun operation => absurd operation owner
+  have valid : holderValid a r = true :=
+    valid r [] (K.own r) ⟨ver, StateProof.mem_of_lookup _ at_⟩ place
+  rw [K.own r] at here
+  -- the read
+  obtain ⟨new, alias_, made, _⟩ := fresh_parts fresh.1
+  have kept : Kept st (st.perform (.read x r [])) := (readPlace_named laws (readable_of_wf wf) new
+    (Option.isNone_iff_eq_none.mp alias_) (ne_entry_of_made made) r []).spec.kept
+  obtain ⟨taken, holds⟩ := named_after (prior := held) fun u _ covers =>
+    whole_named laws wf reads own at_ covers place here valid
+  have wf' := (perform_wf transfersExtend laws wf reads).2
+  have edge' : K.Edge [.write r [] .consumed (x ++ " consumed")] (st.perform (.read x r [])) a _ :=
+    K.edge_first (ys := later) (K.edge_after (xs := [.read x r []]) edge (Formed.rootless_one rfl) taken)
+  -- the consumption
+  have written : ∀ v, FromAct st (.read x r []) a a held v →
+      CoversUnder σ (st.perform (.read x r [])) a v →
+      WrittenAt (st.perform (.read x r [])) v a (K.where_ (Place.binding act r)) none
+          (.write r [] .consumed (x ++ " consumed")) ∧
+        WriteStands (st.perform (.read x r [])) v a (.write r [] .consumed (x ++ " consumed")) := by
+    intro v _ covers
+    rw [K.own r]
+    refine ⟨⟨?_, rfl⟩, named, fun _ => rfl, by simp⟩
+    have version : (st.perform (.read x r [])).rootVer r = some ver := by
+      unfold State.rootVer
+      rw [kept.roots]
+      exact at_
+    have direct : (st.perform (.read x r [])).projectionOf r = none := by
+      rw [kept.projectionOf r]
+      unfold State.projectionOf
+      rw [own]
+      rfl
+    show placeAtPath σ (st.perform (.read x r [])) v r [] = _
+    unfold placeAtPath
+    simp [covers.2.1, place, version, direct]
+  obtain ⟨b, out, taken', store, left, stands⟩ := makes _ _ _ kept.roots edge' trivial written
+  refine .gives evs z y b out (by rw [store]; exact walk) (taken.append taken')
+    (K.left_after (evs := []) (K.left_kept row kept.roots) (by rw [List.append_nil]; exact left)) ?_ alike stands
+  refine FormsProof.valued_kept laws taken' wf' ?_ (fun act mem => ?_) fun v o _ => holds v o
+  · simp [State.actsFormed, consumes]
+  · rw [List.mem_singleton] at mem
+    subst mem
+    rfl
+
+end DescribeProof
+end Kernel

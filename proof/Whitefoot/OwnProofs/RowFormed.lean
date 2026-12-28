@@ -98,7 +98,7 @@ def BoundarySelected (d : RowContext C P Ty) (pre : List (Ev Ty)) (s : Store) (p
     Prop :=
   ∀ h ∈ (d.captures pre).input.holders, h.invalid = none →
     ∃ w, RowSelected d.toRowRun h s prior w ∧ KeySetsHeld d s w.held ∧
-      ((w.targets.all (outsideAct d.f.act) && w.held.base.all (outsideAct d.f.act)) = true →
+      ((w.targets.all (outsideAct d.f.act) && w.held.base.all (fun b => outsideAct d.f.act b.toPlace)) = true →
         heldFits d.R.tc s (boundarySelectionHoles d pre h.name) d.b h.name w.held = true)
 
 end Boundaries
@@ -172,38 +172,6 @@ namespace RowFormed
 section Composition
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
-
-omit [DecidableEq Ty] in
-/-- A name an event binds is a name the event names. -/
-theorem boundRef_name {e : Ev Ty} {x : String} (h : x ∈ e.boundRefs) : x ∈ e.names := by
-  cases e with
-  | formRef r p =>
-    simp only [Ev.boundRefs, List.mem_singleton] at h
-    subst h
-    simp [Ev.names]
-  | formRange r b lo hi =>
-    simp only [Ev.boundRefs, List.mem_singleton] at h
-    subst h
-    simp [Ev.names]
-  | formEntries r m ks i =>
-    simp only [Ev.boundRefs, List.mem_singleton] at h
-    subst h
-    simp [Ev.names]
-  | selectRef p v bs =>
-    simp only [Ev.boundRefs] at h
-    simp only [Ev.names]
-    exact List.mem_append_right _ h
-  | _ => simp [Ev.boundRefs] at h
-
-/-- A name a node's event binds is no machine name (`namesFormed`). -/
-theorem bound_user (d : RowRun C P Ty) {name : String} (mem : name ∈ d.node.evs.flatMap Ev.boundRefs) :
-    machineName name = false := by
-  obtain ⟨e, he, hb⟩ := List.mem_flatMap.mp mem
-  obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
-  have hall := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp names d.b (List.mem_of_getElem? d.body))).2
-  have hx := List.all_eq_true.mp hall name (List.mem_append.mpr (.inr (List.mem_flatMap.mpr
-    ⟨d.whole, List.mem_of_getElem? d.atWhole, List.mem_flatMap.mpr ⟨e, d.mem_whole he, boundRef_name hb⟩⟩)))
-  simpa using hx
 
 end Composition
 

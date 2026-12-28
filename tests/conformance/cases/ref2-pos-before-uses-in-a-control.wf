@@ -1,0 +1,99 @@
+struct Part {
+  x: u64;
+  y: u64;
+}
+
+struct Whole {
+  p: Part;
+  xs: Array<u64, 4>;
+  opt: Option<u64>;
+}
+
+fn condition_through_a_reference_its_owner_replaced(start: Whole) -> result: u64 pure {
+  let w = start;
+  let n = 0_u64;
+  let r = &w.p;
+  if r^.x == 1_u64 {
+    set n = 1_u64;
+  }
+  set w = start;
+  return n;
+}
+
+fn for_endpoint_through_a_reference_its_owner_replaced(start: Whole) -> result: u64 pure {
+  let w = start;
+  let n = 0_u64;
+  let r = &w.p;
+  for (i in 0_u64..r^.x) {
+    set n = 1_u64;
+  }
+  set w = start;
+  return n;
+}
+
+fn match_through_a_reference_its_owner_replaced(start: Whole) -> result: u64 pure {
+  let w = start;
+  let n = 0_u64;
+  let o = &w.opt;
+  match o^ {
+    Some(value: z) => {
+      set n = 1_u64;
+    }
+    None() => {
+    }
+  }
+  set w = start;
+  return n;
+}
+
+fn value_match_through_a_reference_its_owner_replaced(start: Whole) -> result: u64 pure {
+  let w = start;
+  let n = 0_u64;
+  let o = &w.opt;
+  let v = match o^ {
+    Some(value: z) => {
+      give 1_u64;
+    }
+    None() => {
+      give 2_u64;
+    }
+  }
+  set w = start;
+  return n;
+}
+
+fn give_through_a_reference_its_owner_replaced(start: Whole) -> result: u64 pure {
+  let w = start;
+  let other = Part(x: 1_u64, y: 1_u64);
+  let n = 0_u64;
+  let r = &w.p;
+  let v = if start.p.x == 1_u64 {
+    give r;
+  } else {
+    give &other;
+  }
+  set w = start;
+  return n;
+}
+
+fn return_through_a_reference_its_owner_replaced(start: Whole) -> result: u64 pure {
+  let w = start;
+  let n = 0_u64;
+  let r = &w.p;
+  return r^.x;
+}
+
+fn atomic_guard_through_a_reference_its_owner_replaced(h: &Shared<u64>, start: Whole) -> result: u64 reads(h) waits {
+  let w = start;
+  let r = &w.p;
+  let seen = 0_u64;
+  atomic s = &h^ when r^.x == s^ {
+    set seen = 1_u64;
+  }
+  set w = start;
+  return seen;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

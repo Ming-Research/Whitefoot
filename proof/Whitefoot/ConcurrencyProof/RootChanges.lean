@@ -252,25 +252,16 @@ theorem Keeps.close {h d : Place} (ok : Kernel.close m y hs h d = .ok (n, ps)) :
 
 theorem Keeps.reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cells : List Cell}
     (ok : reduceCells m y r acts i cells = .ok n) : Keeps o m n := by
-  induction cells generalizing m i with
-  | nil =>
-    simp only [reduceCells] at ok
-    cases ok
-    exact .refl _
-  | cons cl cells ih =>
-    rw [reduceCells] at ok
-    split at ok <;> try contradiction
-    rename_i first
-    refine Keeps.trans ?_ (ih ok)
-    simp only [reduceCell] at first
-    split at first
-    · split at first <;> try contradiction
-      split at first <;> try contradiction
-      exact (Keeps.emit _ _ _).trans (.write first)
-    · split at first
-      · exact (Keeps.emit _ _ _).trans (.write first)
-      · cases first
-        exact .emit _ _ _
+  refine reduceCells_keeps (R := Keeps o m) ok (fun _ _ => .emit _ _ _) fun _ _ _ _ g first => g.trans ?_
+  simp only [reduceCell] at first
+  split at first
+  · split at first <;> try contradiction
+    split at first <;> try contradiction
+    exact (Keeps.emit _ _ _).trans (.write first)
+  · split at first
+    · exact (Keeps.emit _ _ _).trans (.write first)
+    · cases first
+      exact .emit _ _ _
 
 theorem Keeps.results {r : StrandReach} {ids : List StrandId} (ok : joinResults m y r ids = .ok n) :
     Keeps o m n := by
@@ -540,6 +531,7 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId)
   reduce := fun h ok _ => h.keep (.reduce ok)
   results := fun h ok _ => h.keep (.results ok)
   commit := fun h => h.keep (.of (fun _ _ => rfl) rfl rfl (Nat.le_refl _) fun _ g => .inl g)
+  note := fun h => h.keep (.of (fun _ _ => rfl) rfl rfl (Nat.le_refl _) fun _ g => .inl g)
 
 /-- Code with the same row at every point: a control walked over it is that
 row's. -/

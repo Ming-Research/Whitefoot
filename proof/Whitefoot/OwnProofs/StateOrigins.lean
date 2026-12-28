@@ -1,15 +1,14 @@
 import Whitefoot.OwnProofs.ExitStacks
 import Whitefoot.OwnProofs.ExitRoots
 import Whitefoot.OwnProofs.RowPrefixBindings
-import Whitefoot.OwnProofs.RowTailSelections
+import Whitefoot.OwnProofs.RowOperands
 
 /-!
 # Part L4, block E: where a frame's state selections come from
 
 `StateRootsHeld` (`OwnProofs/ExitStacks.lean`) reads the shared state each
 frame uses. This file states what shows those states are held: at a frame's
-own point, each state a valid holder or an argument temporary actually
-selects is the state of the statement open at the node's label, which the
+own point, each state a valid holder actually selects is the state of the statement open at the node's label, which the
 strand holds, or a state the last recorded binding of one of the frame's
 entry targets selects (`FrameStateOrigins`). The state is read from the
 selection the store holds, never from the analysis's possible targets, which
@@ -74,8 +73,7 @@ def labelAt {Ty : Type} (b : Body Ty) (j : Nat) : Option (Option String) :=
 
 /-- The state of `o` is selected, or a key set it depends on is rooted at the
 state, by the last binding the trace records of an entry target of the
-activation. Only a call into the activation and its self transfer record that
-binding. The body `b` is kept as the activation's code: a place rooted at a
+activation. Only a call into the activation records that binding. The body `b` is kept as the activation's code: a place rooted at a
 parameter's target needs only the parameter to be declared, of either mode,
 so the entry target the trace records is read for any name, without asking
 the body which of its parameters are references. -/
@@ -90,12 +88,11 @@ def stateOrigin {Ty : Type} (held : List ObjId) (trace : History) (act : ActId) 
   (∃ x, labelAt b j = some (some x) ∧ o ∈ held) ∨ entryRecords trace act b o
 
 /-- What `FrameStateOrigins` says of one frame, whose analysis state on entry
-to its node is `a`: each state a holder the analysis still holds valid, or
-the argument temporary of a reference parameter, selects has an origin. -/
+to its node is `a`: each state a holder the analysis still holds valid
+selects has an origin. -/
 def originsAt {Ty : Type} (store : Store) (trace : History) (held : List ObjId) (act : ActId)
     (b : Body Ty) (j : Nat) (a : AState Ty) : Prop :=
-  ∀ o, ((∃ h ∈ a.holders, h.invalid = none ∧ selectsState store act h.name o) ∨
-      ∃ (i : Nat) (x : String) (t : Ty), b.params[i]? = some (x, t, .ref) ∧ selectsState store act (tempName "arg" i) o) →
+  ∀ o, (∃ h ∈ a.holders, h.invalid = none ∧ selectsState store act h.name o) →
     stateOrigin held trace act b j o
 
 /-- What the run keeps at a frame, which implies `originsAt`: a valid holder's
@@ -115,8 +112,6 @@ def trackedAt {Ty : Type} (store : Store) (trace : History) (held : List ObjId) 
       ∃ x, labelAt b j = some (some x) ∧ o ∈ held ∧
         (Joins.Has (fun l => l.root = .state x) h.targets ∨
           Joins.HasSet (fun l => l.root = .state x) h.dependencies)) ∧
-  (∀ (i : Nat) x t, b.params[i]? = some (x, t, .ref) → ∀ o, selectsState store act (tempName "arg" i) o →
-    stateOrigin held trace act b j o) ∧
   (∀ x ∈ b.atomicBinders, ∀ h ∈ a.holders, h.name = x → h.invalid = none →
     labelAt b j = some (some x) ∧ Joins.Has (fun l => l.root = .state x) h.targets) ∧
   ∀ h ∈ a.holders, h.invalid = none → ∀ o, selectsTarget store trace act h.name o →
@@ -126,13 +121,10 @@ def trackedAt {Ty : Type} (store : Store) (trace : History) (held : List ObjId) 
 theorem originsAt_of_trackedAt {Ty : Type} {store : Store} {trace : History} {held : List ObjId}
     {act : ActId} {b : Body Ty} {j : Nat} {a : AState Ty}
     (h : trackedAt store trace held act b j a) : originsAt store trace held act b j a := by
-  obtain ⟨holders, temps, _⟩ := h
-  intro o sel
-  rcases sel with ⟨g, mem, valid, s⟩ | ⟨i, x, t, par, s⟩
-  · rcases holders g mem valid o s with e | ⟨x, lab, ho, _⟩
-    · exact Or.inr e
-    · exact Or.inl ⟨x, lab, ho⟩
-  · exact temps i x t par o s
+  intro o ⟨g, mem, valid, s⟩
+  rcases h.1 g mem valid o s with e | ⟨x, lab, ho, _⟩
+  · exact Or.inr e
+  · exact Or.inl ⟨x, lab, ho⟩
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
@@ -150,26 +142,27 @@ frame is also read there. A call or a start gives the new frame arguments
 whose states have the caller's origins. -/
 def originLanding (R : Realized C P Ty) (store : Store) (trace : History) (held : List ObjId)
     (f : Frame P) (b : Body Ty) (j : Nat) (a : AState Ty) : Control P → Prop
-  | .goto n | .scopeExit _ _ n | .create _ _ _ _ n | .share _ _ n =>
+  | .goto n | .scopeExit _ _ n | .create _ _ _ _ n | .share _ _ n | .input _ n | .host _ _ _ _ _ n =>
     trackedFrame R store trace held {f with point := n}
   | .call _ args _ n | .start _ args _ n _ =>
     trackedFrame R store trace held {f with point := n} ∧
       ∀ y v, (y, v) ∈ args → ∀ ts o, v.targets = some ts →
         UsesState ts v.support o → stateOrigin held trace f.act b j o
+  | .tail _ args _ =>
+    ∀ y v, (y, v) ∈ args → ∀ ts o, v.targets = some ts → UsesState ts v.support o → stateOrigin held trace f.act b j o
   | .join n | .joinOne _ n =>
     trackedFrame R store trace held {f with point := n} ∧ originsAt store trace held f.act b j a
   | .atomicBegin o _ n =>
     trackedFrame R store trace [o] {f with point := n} ∧ originsAt store trace [] f.act b j a
   | .atomicEnd n => trackedFrame R store trace [] {f with point := n}
-  | .ret _ => True
+  | .ret _ | .endExecution .. => True
   | _ => False
 
 end ExitFacts
 
 /-- Every frame of every strand, at its own point, uses only states that have
 an origin: the open statement's object, which its strand holds, or an entry
-target's. This is what `StateRootsHeld` reads for valid holders and argument
-temporaries, apart from the entry copies, the saved destinations and the
+target's. This is what `StateRootsHeld` reads for valid holders, apart from the entry copies, the saved destinations and the
 waiting frames' resume points. -/
 def FrameStateOrigins : Prop :=
   AtomicStackHolds →
@@ -196,14 +189,13 @@ def StateOriginsLanding : Prop :=
 
 /-! ## Where a resolved selection's states come from
 
-A reference the machine forms, a call's reference argument and a self-tail
-call's prepared argument select what the run-time resolution of a written
+A reference the machine forms and a call's reference argument select what the run-time resolution of a written
 place gives. When the place has no referent step below its holder, the states
 of the selection are those of the selection its start holds: a reference
 variable's, the one an entry target holds, or the one the open statement's
 binding holds. -/
 
-namespace RowTail
+namespace RowOperands
 
 section Selections
 
@@ -231,11 +223,19 @@ theorem selStep_uses {tc : TypeCells Ty} {val : Valuation} {st : Store} {z y : S
       obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp h
       exact Or.inr ⟨e, List.mem_of_getElem? he, u⟩
     case range t lo hi =>
-      simp only [selStep, Option.some.injEq] at h
-      subst h
-      rcases u with hb | ⟨e, he, hr⟩
-      · exact Or.inl hb
-      · exact Or.inr ⟨e, List.mem_of_mem_drop (List.mem_of_mem_take he), hr⟩
+      simp only [selStep] at h
+      split at h
+      · cases h
+      · obtain rfl := Option.some.inj h
+        rcases u with hb | ⟨e, he, hr⟩
+        · exact Or.inl hb
+        · exact Or.inr ⟨e, List.mem_of_mem_drop (List.mem_of_mem_take he), hr⟩
+    case measure m =>
+      simp only [selStep] at h
+      split at h
+      · obtain rfl := Option.some.inj h
+        exact Or.inl u
+      · cases h
     all_goals first
       | exact absurd rfl ha
       | simp [selStep] at h
@@ -297,11 +297,11 @@ theorem rootSel_state_held {st : Store} {act : ActId} {x : String} {z : Sel} {o 
 
 /-- The states a resolved selection uses come from where its start gets them,
 when the place has no referent step below its holder and each step selects
-what `selStep` does. -/
-theorem resolved_with {c : Ctx Ty} {val : Valuation} {st : Store} {act : ActId}
+what `selStep` does, in the store `now` its steps are taken in. -/
+theorem resolved_with {c : Ctx Ty} {val : Valuation} {st now : Store} {act : ActId}
     {refs : List (String × Option Sel)} {p : RPlace Ty} {sel : Sel} {o : ObjId}
     {step : Sel → StepR Ty → Option Sel}
-    (as : ∀ z a y, step z a = some y → selStep c.tc val st z a = some y)
+    (as : ∀ z a y, step z a = some y → selStep c.tc val now z a = some y)
     (nd : .deref ∉ (writtenSteps c p).2)
     (res : resolvePlaceWith step c.body st act refs p = some sel) (u : ExitFacts.SelUses sel o) :
     (∃ r s, holderOf c p = some r ∧ refs.lookup r = some (some s) ∧ ExitFacts.SelUses s o) ∨
@@ -378,7 +378,7 @@ theorem resolved_states {c : Ctx Ty} {val : Valuation} {st : Store} {act : ActId
 
 end Selections
 
-end RowTail
+end RowOperands
 
 /-! ## A call's reference arguments have no referent step left
 
@@ -419,7 +419,7 @@ theorem argumentSources_noDeref {c : Ctx Ty} {val : Valuation} {entry : Store}
           subst same
           obtain ⟨now, _, typed⟩ := any_witness h.1
           obtain ⟨y, hy, _⟩ := any_witness typed
-          exact RowTail.fresh_noDeref hy
+          exact RowOperands.fresh_noDeref hy
         · exact ih _ _ p h.2 m'
 
 /-- Each reference argument of a call or an in-place update of a row's node

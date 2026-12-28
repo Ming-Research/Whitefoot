@@ -43,9 +43,9 @@ def OccupiedReleases : Prop := OnReleaseEdge fun store rel => ∀ pw ∈ rel, st
 
 theorem releaseFixedPerEdge_of_parts (hd : DistinctReleases) (ho : OccupiedReleases) :
     ReleaseFixedPerEdge := by
-  intro C P Ty _ _ R m st f fn j hr he store es ends rel n hrow
-  exact ⟨hd C P Ty R m st f fn j hr he store es ends rel n hrow,
-    ho C P Ty R m st f fn j hr he store es ends rel n hrow⟩
+  intro C P Ty _ _ R m st f fn j hr he store es ctl rel hrow hc
+  exact ⟨hd C P Ty R m st f fn j hr he store es ctl rel hrow hc,
+    ho C P Ty R m st f fn j hr he store es ctl rel hrow hc⟩
 
 /-! ## The type of a present field or slot -/
 
@@ -153,9 +153,9 @@ theorem frameAgrees_running (hF : FramesAgree) {R : Realized C P Ty} {m : Machin
     frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true := by
   obtain ⟨hp, ⟨s, hrun⟩, hnode⟩ := hr
   obtain ⟨_, hstacks⟩ := hF C P Ty R m hp
-  obtain ⟨_, hend, hs, hpend, _, rest, hfr⟩ := hrun
+  obtain ⟨_, hend, hs, hpend, hmode, rest, hfr⟩ := hrun
   have hstack := hstacks hend s st hs
-  rw [hpend, hfr] at hstack
+  rw [Strand.awaited_run hmode, hpend, hfr] at hstack
   rw [hfr]
   simp only [Realized.StackAgrees, pendingPlaces, List.filterMap_nil] at hstack
   obtain ⟨⟨fn', j', b', a', hn', hb', ha', hag⟩, _⟩ := hstack
@@ -201,7 +201,7 @@ theorem staticValid_holder {R : Realized C P Ty} {fn j : Nat} {an : Analysis Ty}
 omit [DecidableEq Ty] in
 /-- A location that holds a reference selects each of its places. -/
 theorem locHolds_concretizesB {tc : TypeCells Ty} {val : Valuation} {store : Store} {act : ActId}
-    {l : Loc Ty} {ts : List Place} {base : Option Place} (h : locHolds tc val store act l ts base = true) :
+    {l : Loc Ty} {ts : List Place} {base : Option RunBase} (h : locHolds tc val store act l ts base = true) :
     ∀ q ∈ ts, concretizesB tc val store act l q = true := by
   intro q hq
   have hs : locSelects tc val store act l ts base = true := by
@@ -419,9 +419,9 @@ theorem releasesMatch_at {tc : TypeCells Ty} {val : Valuation} {store : Store} {
 at the same index. Selection is in the store left by the row. Only the
 walk equality requires that the selected place hold an owned value. -/
 theorem releaseAt_running {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
-    {fn j : Nat} (hr : R.runs m st f fn j) {store : Store} {evs : List RowEvent} {ends : List String}
-    {rel : List (Place × (Owned → List ObjId))} {n : P}
-    (hres : R.result m st f = .ok store evs (.scopeExit ends rel n)) {b : Body Ty} {node : Node Ty}
+    {fn j : Nat} (hr : R.runs m st f fn j) {store : Store} {evs : List RowEvent} {ctl : Control P}
+    {rel : List (Place × (Owned → List ObjId))} (hres : R.result m st f = .ok store evs ctl)
+    (hc : ctl.exitReleases = some rel) {b : Body Ty} {node : Node Ty}
     {a : AState Ty} (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a) :
     ∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
       ∃ l t, (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1[k]? = some (l, t) ∧
@@ -455,28 +455,23 @@ theorem releaseAt_running {R : Realized C P Ty} {m : Machine P} {st : Strand P} 
   rw [hctx]
   unfold stepActs at hacts
   simp only [Bool.and_eq_true] at hacts
-  have hcm := hacts.2
-  unfold controlMatches at hcm
-  generalize hnr : nodeReleases c a node.evs = r at hcm
-  obtain ⟨rels, ends'⟩ := r
-  simp only [Bool.and_eq_true] at hcm
-  obtain ⟨l, t, hl, hsel, hw⟩ := releasesMatch_at hcm.1.2.1 hk
+  obtain ⟨l, t, hl, hsel, hw⟩ := releasesMatch_at (controlMatches_releases hacts.2 hc) hk
   subst hcq
   exact ⟨l, t, hl, hsel, hw⟩
 
-/-- STOR-3, line 6, on an edge: each release a realized scope exit carries
+/-- STOR-3, line 6, on an edge: each release a realized scope exit or self-tail transfer carries
 walks the value it releases by the derived walk of the type of the node's
 release at its index, the second conjunct of `ReleaseWalkOrder`. -/
 theorem releaseWalkOrder_edges {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
-    {fn j : Nat} (hr : R.runs m st f fn j) {store : Store} {evs : List RowEvent} {ends : List String}
-    {rel : List (Place × (Owned → List ObjId))} {n : P}
-    (hres : R.result m st f = .ok store evs (.scopeExit ends rel n)) {b : Body Ty} {node : Node Ty}
+    {fn j : Nat} (hr : R.runs m st f fn j) {store : Store} {evs : List RowEvent} {ctl : Control P}
+    {rel : List (Place × (Owned → List ObjId))} (hres : R.result m st f = .ok store evs ctl)
+    (hc : ctl.exitReleases = some rel) {b : Body Ty} {node : Node Ty}
     {a : AState Ty} (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a) :
     ∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
       ∃ l t, (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1[k]? = some (l, t) ∧
         ∀ v, store.get? q = some (.owned v) → w v = releaseWalk R.tc t v := by
   intro k q w hk
-  obtain ⟨l, t, hl, _, hw⟩ := releaseAt_running hr hres hb hn ha k q w hk
+  obtain ⟨l, t, hl, _, hw⟩ := releaseAt_running hr hres hc hb hn ha k q w hk
   exact ⟨l, t, hl, hw⟩
 
 /-! ## The statements -/
@@ -509,7 +504,7 @@ theorem consumedNotReused_of_framesAgree (hF : FramesAgree) : ConsumedNotReused 
     have hag := frameAgrees_running hF hr hb ha
     unfold frameAgrees fitsIn liveFit at hag
     simp only [Bool.and_eq_true, List.all_eq_true] at hag
-    have hfit := hag.1.1.1.1.1 x hx
+    have hfit := hag.1.1.1.1 x hx
     simp only [hd] at hfit
     exact holds_of_holdsFitExcept_nil hfit
 
@@ -562,13 +557,8 @@ theorem noReferenceInValues : NoReferenceInValues := by
   unfold refBindsMatch at hrb
   rcases matchRefRecords_origin (Bool.and_eq_true_iff.mp hrb).2 hmem with ⟨b, _, he, _⟩ | hx
   · exact ⟨b.name, he⟩
-  · rcases Bool.or_eq_true_iff.mp hx with ht | ha
-    · cases r <;> simp only [transferBindMatches, Bool.false_eq_true] at ht
-      rename_i a x
-      have he := beq_iff_eq.mp (Bool.and_eq_true_iff.mp ht).1
-      exact ⟨x, by rw [he]⟩
-    · obtain ⟨x, _, _, _, he⟩ := atomicBindMatches_root ha
-      exact ⟨x, he⟩
+  · obtain ⟨x, _, _, _, he⟩ := atomicBindMatches_root hx
+    exact ⟨x, he⟩
 
 end
 

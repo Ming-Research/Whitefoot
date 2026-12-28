@@ -2,10 +2,7 @@
 //! offset before it, walked against a state, at a call, by a lift and in a
 //! range clause. Written out as a tree the last read doubles with every link,
 //! so the chain is short enough that walking it as one ends and fails the
-//! count. A clause cannot write this chain while the
-//! active checker judges beside the new one, since that checker reads no
-//! element's subscript as another subscript's offset, so the reads are built
-//! here as formation builds them.
+//! count. The reads are built here as formation builds them.
 
 use std::sync::Arc;
 

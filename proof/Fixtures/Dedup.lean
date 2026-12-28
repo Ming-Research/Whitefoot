@@ -1,3 +1,4 @@
+import Whitefoot.CallProof.Covers
 import Whitefoot.CallStatements
 import Fixtures.Calls
 
@@ -151,15 +152,40 @@ def realOf (layout : List (Pt × String × Nat)) (entries : String → Option Pt
   { site := siteIn layout, entry := entries, states := fun _ _ => overlapAt [], val := fun _ _ _ => 0,
     variantOf := fun _ _ => none, okTag := 0, errTag := 1 }
 
+def isRef : CallArg → Bool
+  | .ref _ => true
+  | .byValue .. => false
+
+def passesRefs (site : CallSite) : Bool := site.args.all isRef
+
+/-- Whether each call of a program passes references only. -/
+def refsOnly {T K : Type} (prog : Prog T K) : Bool :=
+  prog.all fun f => f.body.all fun b => b.nodes.all fun n => n.callSite?.all passesRefs
+
+/-- Such a program passes no integer by value. -/
+theorem valueArgs_none {T K C : Type} [Code C Pt] {c : C} {env : Env} {prog : Prog T K} {r : Realization T Pt}
+    (refs : refsOnly prog = true) : ValueArgsRealized c env prog r := by
+  intro m s st fr fn i f b site store evs ctl args _ _ hf hb call _ _ k move place offsets v bits signed z arg
+  exfalso
+  have body : (f.body.all fun b => b.nodes.all fun n => n.callSite?.all passesRefs) = true :=
+    List.all_eq_true.mp refs f (List.mem_of_find?_eq_some hf)
+  rw [hb] at body
+  have node : (b.node i).callSite?.all passesRefs = true :=
+    List.all_eq_true.mp body _ (CallProof.call_node_mem call)
+  rw [call] at node
+  have ref : isRef (.byValue move place offsets v) = true := List.all_eq_true.mp node _ (List.mem_of_getElem? arg)
+  cases ref
+
 /-- Code realizes a program's calls when the node at each point its layout
-lists is realized and its calls name their nodes' places. -/
+lists is realized, its calls name their nodes' places and pass references
+only. -/
 theorem realizesCalls_of {T K C : Type} [DecidableEq T] [Code C Pt] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T Pt) (l : List (Pt × String × Nat)) (hsite : ∀ pt, r.site pt = siteIn l pt)
     (h : EachSite (fun pt fn i => ∀ (act : ActId) (f : Fn T K) (b : BodyView T),
       prog.fn? fn = some f → f.body = some b → NodeRealized c prog r f b pt act i) l)
-    (hd : DestinationsRealized c env prog r) :
+    (hd : DestinationsRealized c env prog r) (refs : refsOnly prog = true := by first | rfl | decide +kernel) :
     RealizesCalls c env prog r := by
-  refine ⟨?_, hd⟩
+  refine ⟨?_, hd, valueArgs_none refs⟩
   intro pt act fn i f b hs hf hb
   rw [hsite] at hs
   exact eachSite_mem _ pt fn i l h (siteIn_mem l pt (fn, i) hs) act f b hf hb
@@ -213,6 +239,15 @@ theorem dest_host {prog : Prog FTy Clause} {places : CodePath → List Place} {a
   show ResultsTo places act [] [Place.binding act x] ∧ ∀ g, prog.fn? site.callee = some g →
     [] = hostWritePlaces places ((g.boundary.substRow site.args).map (·.access))
   exact ⟨resultsTo_nil fun _ hd => ⟨x, List.eq_of_mem_singleton hd⟩, fun g hg => hostWrites_nil (hrow _ g hg)⟩
+
+/-- An end of the execution by a host call, at a call node that contributes
+nothing, with no destination. -/
+theorem dest_end {prog : Prog FTy Clause} {places : CodePath → List Place} {act : ActId} {site : CallSite}
+    {d : Nat} {fn : String} {args : List Owned} {status : Held} :
+    CallControlRealized prog places act (.call site d) []
+      (.endExecution fn args status : Control Pt) := by
+  show ResultsTo places act [] []
+  exact resultsTo_nil fun _ hd => nomatch hd
 
 /-- A call with no argument, at a call node that contributes nothing, its
 result to a binding. -/
@@ -356,7 +391,7 @@ theorem hostCallEnds_host (fn : String) (args : List Owned) (dest : Place) (writ
 /-- `exit_now` ends a call node of it whatever value it is given. -/
 theorem exitWith_ends (p : Place) :
     RowEnds (hostCallEnds exitFn) (fun why => ¬ L6Stuck why) (exitWith p) :=
-  RowEnds.read _ _ fun _ => RowEnds.finish _ (Or.inr ⟨rfl, _, _, rfl⟩)
+  RowEnds.read _ _ fun _ => RowEnds.finish _ (Or.inr ⟨rfl, _, _, _, rfl⟩)
 
 /-- A call of `g`'s entry with one destination for each of its results ends
 a call node of it that starts no strand. -/
@@ -386,12 +421,14 @@ def sameUpTo (r : Renaming) (o o' : Outcome Pt) : Bool :=
 
 /-- What `ControlCellsStructural` asks of a control at node `i` of `fn`'s
 body `b`: each point it goes on at is placed at a successor of `i` in `fn`
-and each member entry of an overlapped run at a node of `fn`, or it is where
+and each member entry of an overlapped run at a node of `fn` its entry
+reaches, or it is where
 a member of `fn` ends. -/
 abbrev StructuralCtl {T P : Type} (r : Realization T P) (fn : String) (b : BodyView T) (i : Nat)
     (ctl : Control P) : Prop :=
   (∀ n ∈ ctl.continuations, (∃ j, r.site n = some (fn, j) ∧ j ∈ b.succ i) ∨ r.memberEnd n = some fn) ∧
-    ∀ n ∈ ctl.memberEntries, (∃ j, r.site n = some (fn, j)) ∨ r.memberEnd n = some fn
+    ∀ n ∈ ctl.memberEntries,
+      (∃ j, r.site n = some (fn, j) ∧ j ∈ reachableVertices b) ∨ r.memberEnd n = some fn
 
 /-- A control that goes on at one point, placed at a successor. -/
 theorem structural_next {T P : Type} {r : Realization T P} {fn : String} {b : BodyView T} {i : Nat}
@@ -1055,7 +1092,7 @@ example (env : Env) : RealizesCalls loopTwice env progL realL := by
   · exact dest_at fnL_main rfl fun _ _ => RowEnds.finish _ (dest_call (by rfl))
   · exact dest_at fnL_main rfl fun _ _ => RowEnds.read _ _ fun _ => RowEnds.finish _ (dest_host rowsL)
   · exact dest_at fnL_main rfl fun act _ => again_ends act (0, 1) (0, 5) (by exact trivial) (by exact trivial)
-  · exact dest_at fnL_main rfl fun _ _ => RowEnds.read _ _ fun _ => RowEnds.finish _ (by exact trivial)
+  · exact dest_at fnL_main rfl fun _ _ => RowEnds.read _ _ fun _ => RowEnds.finish _ dest_end
   · exact dest_at fnL_g rfl fun _ _ => RowEnds.finish _ (by exact trivial)
 
 example (env : Env) : RealizesCalls loopDeduped env progL' realL := by
@@ -1081,7 +1118,7 @@ example (env : Env) : RealizesCalls loopDeduped env progL' realL := by
   · exact dest_at fnL'_main rfl fun act _ => rowEnds_copyRow (0, 3) (by exact trivial) [v act "r1"] [v act "r2"]
   · exact dest_at fnL'_main rfl fun _ _ => RowEnds.read _ _ fun _ => RowEnds.finish _ (dest_host rowsL')
   · exact dest_at fnL'_main rfl fun act _ => again_ends act (0, 1) (0, 5) (by exact trivial) (by exact trivial)
-  · exact dest_at fnL'_main rfl fun _ _ => RowEnds.read _ _ fun _ => RowEnds.finish _ (by exact trivial)
+  · exact dest_at fnL'_main rfl fun _ _ => RowEnds.read _ _ fun _ => RowEnds.finish _ dest_end
   · exact dest_at fnL'_g rfl fun _ _ => RowEnds.finish _ (by exact trivial)
 
 example : ControlCellsStructural loopTwice progL realL := by
@@ -1128,7 +1165,7 @@ example : RowsFollowRenaming loopTwice := by
   · row_names
 
 example : DedupedAt loopTwice loopDeduped realL "main" 1 2 := by
-  refine ⟨rfl, rfl,
+  refine ⟨rfl, rfl, rfl,
     fun pt act hne => Rows.put_other _ _ _ _ _ fun heq => hne (by subst heq; first | rfl | decide), ?_⟩
   intro pt act hs
   obtain rfl := siteL_2 hs
@@ -1326,7 +1363,7 @@ example (env : Env) : RealizesCalls overlapCode env progO realO := by
       (RowEnds.finish _ (by exact trivial))
   · exact site_at fnO_main rfl fun act => node_source (by decide) (by decide) rfl fnO_w rfl
       (RowEnds.finish _ ⟨(2, 0), [], entryO_w,
-        Or.inr ⟨rfl, some (v act "c"), (0, 4), none, rfl, by first | rfl | simp⟩⟩)
+        Or.inr ⟨rfl, some (v act "c"), (0, 4), none, rfl, fun _ => rfl, by first | rfl | simp⟩⟩)
   · exact site_at fnO_main rfl fun _ => node_other (by decide) (by decide) rfl
       (RowEnds.finish _ (by exact trivial))
   · exact site_at fnO_main rfl fun act => node_host (by decide) (by decide) rfl fnO_exit rfl
@@ -1347,7 +1384,7 @@ example (env : Env) : RealizesCalls overlapCode env progO realO := by
   · exact dest_at fnO_main rfl fun _ _ => RowEnds.finish _
       (And.intro (resultsTo_nil fun _ hd => ⟨"c", List.eq_of_mem_singleton hd⟩) (refArgs_nil rfl))
   · exact dest_at fnO_main rfl fun _ _ => RowEnds.finish _ (by exact trivial)
-  · exact dest_at fnO_main rfl fun _ _ => RowEnds.read _ _ fun _ => RowEnds.finish _ (by exact trivial)
+  · exact dest_at fnO_main rfl fun _ _ => RowEnds.read _ _ fun _ => RowEnds.finish _ dest_end
   · exact dest_at fnO_main rfl fun _ _ => RowEnds.finish _ (dest_host rowsO)
   · exact dest_at fnO_main rfl fun _ _ => RowEnds.finish _ (by exact trivial)
   · exact dest_at fnO_g rfl fun _ _ => RowEnds.finish _ (by exact trivial)
@@ -1358,7 +1395,7 @@ example (env : Env) : RealizesCalls overlapCode env progO realO := by
       rowEnds_retOne h (fun _ => by exact trivial) (by exact trivial)
 
 example : DedupedAt overlapCode overlapDeduped realO "main" 0 1 := by
-  refine ⟨rfl, rfl,
+  refine ⟨rfl, rfl, rfl,
     fun pt act hne => Rows.put_other _ _ _ _ _ fun heq => hne (by subst heq; first | rfl | decide), ?_⟩
   intro pt act hs
   obtain rfl := site_eq (l := layoutO) (pt₀ := (0, 1)) hs (by decide)

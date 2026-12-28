@@ -7,8 +7,11 @@ import Whitefoot.OpStatements
 # From a level to the one above
 
 `serialBack` proves `SerialBack` from the six other parts, which it takes as
-premises. The level above first takes the joins the level below does not have
-(`joins_done`). Then each open site has a member left to run (`running`), so a
+premises, and `serialMatchesInOrder` proves piece 1 of the simulation
+(`SerialMatchesInOrder`) from the seven.
+
+For `serialBack`, the level above first takes the joins the level below does
+not have (`joins_done`). Then each open site has a member left to run (`running`), so a
 step below has a strand above to take it (`stepAbove`), and the part of its
 kind gives the step below that matches (`lower_one`), which is the one it
 started from.
@@ -41,39 +44,34 @@ theorem write_same {hs : List ObjId} {p : Place} {v : Held} (held : m.store.get?
   · cases ok
 
 /-- The reduction of no copy writes a cell the value it holds, or nothing. -/
-theorem reduce_none : ∀ {cells : List Cell} {m n : Machine P} {i : Nat},
-    reduceCells m y r [] i cells = .ok n → ∀ x, n.store.root? x = m.store.root? x
-  | [], m, n, i, ok => by
-    simp only [reduceCells, Except.ok.injEq] at ok
-    rw [ok]
-    exact fun _ => rfl
-  | ⟨p, family⟩ :: cs, m, n, i, ok => by
-    cases h : reduceCell m y r [] i ⟨p, family⟩ with
-    | error e => simp [reduceCells, h] at ok
-    | ok u =>
-      simp only [reduceCells, h] at ok
-      have first : ∀ x, u.store.root? x = m.store.root? x := by
-        cases family with
-        | op e op =>
-          simp only [reduceCell] at h
-          split at h
-          · rename_i v held
-            split at h
-            · cases h
-            · intro x
-              have same := write_same (by rw [FrameStep.emit_store]; exact held) h x
-              rw [FrameStep.emit_store] at same
-              exact same
-          · cases h
-        | mark x =>
-          simp only [reduceCell] at h
-          split at h
-          · rename_i test
-            simp at test
-          · cases h
-            rw [FrameStep.emit_store]
-            exact fun _ => rfl
-      exact fun x => (reduce_none ok x).trans (first x)
+theorem reduce_none {cells : List Cell} {m n : Machine P} (ok : reduceCells m y r [] 0 cells = .ok n) :
+    ∀ x, n.store.root? x = m.store.root? x := by
+  unfold reduceCells at ok
+  refine reduceParts_keeps (R := fun u => ∀ x, u.store.root? x = m.store.root? x) ok
+    (fun x => by rw [FrameStep.emit_store]) ?_
+  rintro u v ⟨i, below, p, family⟩ _ before h
+  have first : ∀ x, v.store.root? x = u.store.root? x := by
+    cases family with
+    | op e op =>
+      simp only [reduceCell] at h
+      split at h
+      · rename_i w held
+        split at h
+        · cases h
+        · intro x
+          have same := write_same (by rw [FrameStep.emit_store]; exact held) h x
+          rw [FrameStep.emit_store] at same
+          exact same
+      · cases h
+    | mark x =>
+      simp only [reduceCell] at h
+      split at h
+      · rename_i test
+        simp at test
+      · cases h
+        rw [FrameStep.emit_store]
+        exact fun _ => rfl
+  exact fun x => (first x).trans (before x)
 
 theorem goto_frame {st : Strand P} {f : Frame P} (hf : f ∈ st.frames) (p : P) :
     ∃ g ∈ (st.goto p).frames, g.origin = f.origin := by
@@ -188,7 +186,7 @@ theorem lower_one (d : Down) (faithful : ChoiceFaithful (P := P) c env J T) (pai
   | join =>
     obtain ⟨t, rfl, ready⟩ := Levels.join_ready kind step
     have waits := joined t ready
-    obtain ⟨_, _, holds⟩ := sites_of ⟨faithful, pair.outside⟩ pair.related
+    obtain ⟨_, _, holds, _⟩ := sites_of ⟨faithful, pair.outside⟩ pair.related []
     have none : n.levelMember L t = false := by
       cases l : n.levelMember L t with
       | false => rfl
@@ -337,8 +335,8 @@ theorem stepAbove (d : Down) (faithful : ChoiceFaithful (P := P) c env J T) (pai
     | some w =>
       rw [endedTakesNoStep C P c (env.below L) m s (by rw [was]; rfl)] at step
       cases step
-  have live : n.ended = none := pair.related.1.ended.1.symm.trans liveM
-  obtain ⟨os, sites, holds⟩ := sites_of ⟨faithful, pair.outside⟩ pair.related
+  have live : n.ended = none := pair.related.shared.ended.1.symm.trans liveM
+  obtain ⟨os, sites, holds, _⟩ := sites_of ⟨faithful, pair.outside⟩ pair.related []
   have b : Between c env J T L m n n os :=
     ⟨everywhere faithful _, pair.outside, live, .refl n, pair.outside.reaches, sites, holds⟩
   have done : ∀ s' n', s'.under L n = s → ¬ AfterIncomplete n (n.originOf s'.concerns) →
@@ -355,7 +353,7 @@ theorem stepAbove (d : Down) (faithful : ChoiceFaithful (P := P) c env J T) (pai
     obtain ⟨_, status, input, le, _⟩ := terminate_at step
     exact done .terminate (terminated n status) rfl (root_early b.all b.path.reaches live)
       (terminate_of live (unexhausted faithful pair.outside.reaches) input
-        (Nat.le_trans le (Nat.le_of_eq pair.related.1.taken.2.1)))
+        (Nat.le_trans le (Nat.le_of_eq pair.related.shared.taken.2.1)))
   obtain ⟨y, look, ly, idle⟩ := stepping allM reachM step host
   have early' : ¬ AfterIncomplete m y.origin := by
     rw [show m.originOf s.concerns = y.origin by rw [Machine.originOf, look]] at early
@@ -658,7 +656,7 @@ theorem serialBack : SerialBack := by
     obtain ⟨s', n', early', step', related⟩ := stepAbove d faithful pair₁ joined early step
     refine ⟨n', path.trans (Levels.single early' step'), related, fun ended t ready => ?_⟩
     obtain ⟨live, stands⟩ := last_stands pair₁.outside.reaches step' ended
-    obtain ⟨os, sites, holds⟩ := sites_of ⟨faithful, pair₁.outside⟩ pair₁.related
+    obtain ⟨os, sites, holds, _⟩ := sites_of ⟨faithful, pair₁.outside⟩ pair₁.related []
     have b : Between c env J T L m n₁ n₁ os :=
       ⟨everywhere faithful _, pair₁.outside, live, .refl n₁, pair₁.outside.reaches, sites, holds⟩
     obtain ⟨st, ids, cells, next, look, lx, idle, mode, ⟨z, hz, member⟩, wait⟩ := ready
@@ -668,7 +666,7 @@ theorem serialBack : SerialBack := by
     exact Lineage.clear wait i hi ⟨w, (stands.look i).symm.trans hw, lw⟩
   · cases ended : n.ended with
     | some v =>
-      obtain ⟨os, sites, holds⟩ := sites_of ⟨faithful, pair.outside⟩ pair.related
+      obtain ⟨os, sites, holds, _⟩ := sites_of ⟨faithful, pair.outside⟩ pair.related []
       obtain ⟨u, b⟩ := between faithful pair.outside sites holds
       have left := ready (by rw [ended]; exact Option.some_ne_none v)
       exact ⟨n, .refl n, pair.related, fun s => endedTakesNoStep C P c _ n s (by rw [ended]; rfl),
@@ -676,14 +674,14 @@ theorem serialBack : SerialBack := by
     | none =>
       obtain ⟨n₁, path, pair₁, joined⟩ := join_all d faithful pair
       have live : n₁.ended = none :=
-        pair₁.related.1.ended.1.symm.trans (pair.related.1.ended.1.trans ended)
-      obtain ⟨os, sites, holds⟩ := sites_of ⟨faithful, pair₁.outside⟩ pair₁.related
+        pair₁.related.shared.ended.1.symm.trans (pair.related.shared.ended.1.trans ended)
+      obtain ⟨os, sites, holds, _⟩ := sites_of ⟨faithful, pair₁.outside⟩ pair₁.related []
       have b : Between c env J T L m n₁ n₁ os :=
         ⟨everywhere faithful _, pair₁.outside, live, .refl n₁, pair₁.outside.reaches, sites, holds⟩
       have back := returned_above b returned
       exact ⟨n₁, path, pair₁.related, final_above d faithful pair₁ joined b final back, back,
         same_store b fun o ho => ids_none b ho (no_runner b returned ho) (ready_left b joined)⟩
-  · obtain ⟨os, sites, holds⟩ := sites_of ⟨faithful, pair.outside⟩ pair.related
+  · obtain ⟨os, sites, holds, _⟩ := sites_of ⟨faithful, pair.outside⟩ pair.related []
     obtain ⟨u, b⟩ := between faithful pair.outside sites holds
     refine ⟨fun s early => ?_, fun o free => unheld faithful pair b free, fun settled =>
       ⟨settled_below faithful pair b settled, same_store b fun o ho => settled_none b settled ho⟩⟩
@@ -698,5 +696,9 @@ theorem serialBack : SerialBack := by
       obtain ⟨s', n', early', step', _⟩ := stepAbove d faithful pair joined early step
       rw [none s' early'] at step'
       cases step'
+
+/-- Piece 1 of the simulation, from the seven parts between adjacent levels. -/
+theorem serialMatchesInOrder : SerialMatchesInOrder :=
+  serialMatchesInOrder_of serialRows serialCalls serialPending serialLaunch serialJoin serialOthers serialBack
 
 end Kernel

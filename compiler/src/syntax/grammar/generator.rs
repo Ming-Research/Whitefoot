@@ -1,4 +1,5 @@
-//! Derive active-specification strong-LL(2) tables during Cargo construction.
+//! Derive the strong-LL(2) tables of the active specification's grammar during
+//! Cargo construction.
 //! Parser behavior is checked separately; there is no committed table copy.
 
 #[path = "generator/ebnf.rs"]
@@ -10,10 +11,9 @@ use std::collections::BTreeMap;
 
 use self::model::{First, Follow, Grammar, Kind, Pred, Tok, WordSet, concat, mark_outside, pad};
 
-/// `Production` declaration order is the dense index for the current grammar.
-/// Retired productions leave this inventory instead of surviving as dormant
-/// parser concepts. Specification-definition order is carried by
-/// `PRODUCTIONS`.
+/// `Production` declaration order is the dense index of a production. The list
+/// holds exactly the productions of the grammar; `PRODUCTIONS` gives them in
+/// specification-definition order.
 const ENUM_ORDER: &[&str] = &[
     "program",
     "item",
@@ -92,7 +92,6 @@ const ENUM_ORDER: &[&str] = &[
     "affine_add_op",
     "proof_use",
     "compare_op",
-    "clause_expr",
     "clause_op",
     "capability_bound",
     // v0.60 additions, appended so every surviving production keeps its dense
@@ -103,7 +102,6 @@ const ENUM_ORDER: &[&str] = &[
     "epbase",
     "epsuffix",
     "erange",
-    "use_premise",
     // v0.70 [GRAM-2, GRAM-3, GRAM-5, MOD-1]: the module grammar.
     "alias_decl",
     "graph_file",
@@ -114,28 +112,23 @@ const ENUM_ORDER: &[&str] = &[
     "callee_path",
     // v0.82 [GRAM-4, SHARE-2]: the atomic statement.
     "atomic_stmt",
-    // v0.82 [GRAM-2, GRAM-4, TYPE-11]: a struct's type invariants.
+    // v0.82 [GRAM-2, GRAM-4, REL-3]: a struct's type invariants.
     "type_invariant",
-    // v0.84 [GRAM-4, GRAM-5, RANGE-1, RANGE-5]: range facts and the
+    // v0.84 [GRAM-4, GRAM-5, REL-1, PAR-3]: range facts and the
     // cross-iteration certificate of a counted loop.
     "apart_clause",
     "range_clause",
     "range_binder",
-    "range_relation",
     // v0.90 [GRAM-2, MOD-11]: a graph's package bindings.
     "package_decl",
-    // v0.142 [GRAM-5, RANGE-1]: the variant relation `e is V`, `e is not V`.
-    "range_variant",
     // v0.144 [DIAG-1]: the diagnostic-only graph segment start.
     "graph_segment",
-    // v0.145 [GRAM-2, HOLD-1]: a callable's held requirement.
-    "held_clause",
+    // The one relation grammar [REL-1] and its truth application [GRAM-5].
+    "relation",
+    "truth_call",
+    "truth_row",
+    "truth_apply",
 ];
-
-/// v0.33 deliberately replaces the old pseudo-statement contract grammar.
-/// Decision identities are regenerated from source order because none is a
-/// source- or artifact-visible language identity.
-const HISTORICAL_DECISIONS: &[(usize, usize)] = &[];
 
 /// Whether one formed token can satisfy both predicates: the same predicate,
 /// or fixed `unit` against the `literal` union [GRAM-1].
@@ -183,32 +176,68 @@ struct DecisionRecord {
     rows: Vec<Row>,
 }
 
-/// Derives the complete contents of `grammar_tables.rs` from one specification.
-pub fn generate(path: &str, specification: &str) -> String {
-    let raw = ebnf::productions(specification);
+/// One specification's grammar source and the size it is known to have.
+pub struct Specification<'a> {
+    pub path: &'a str,
+    pub text: &'a str,
+    pub fences: usize,
+    pub productions: usize,
+}
+
+/// One grammar with everything its tables are read from.
+struct Derived {
+    raw: Vec<ebnf::RawProduction>,
+    names: Vec<String>,
+    grammar: Grammar,
+    decisions: Vec<DecisionRecord>,
+    first: First,
+}
+
+/// Derives the complete contents of `grammar_tables.rs`.
+pub fn generate(specification: &Specification<'_>) -> String {
+    let derived = derive(specification);
+    for name in &derived.names {
+        assert!(
+            ENUM_ORDER.contains(&name.as_str()),
+            "the production `{name}` of {} is not listed",
+            specification.path
+        );
+    }
+    emit(specification, &derived)
+}
+
+impl Derived {
+    fn index_of(&self, name: &str) -> usize {
+        self.names
+            .iter()
+            .position(|entry| entry == name)
+            .unwrap_or_else(|| panic!("the specification does not define the listed production `{name}`"))
+    }
+}
+
+fn derive(specification: &Specification<'_>) -> Derived {
+    let raw = ebnf::productions(
+        specification.text,
+        specification.fences,
+        specification.productions,
+    );
     let names: Vec<String> = raw.iter().map(|entry| entry.name.clone()).collect();
     let (trees, index) = ebnf::parse_all(&raw);
     let mut grammar = Grammar::build(&trees, &names, &index);
-    let historical_decisions: Vec<usize> = HISTORICAL_DECISIONS
-        .iter()
-        .map(|(production_slot, offset)| {
-            let name = ENUM_ORDER
-                .get(*production_slot)
-                .expect("historical production slot exists");
-            let production = index[*name];
-            grammar.roots[production]
-                .checked_add(*offset)
-                .expect("historical decision node fits in the arena")
-        })
-        .collect();
-    grammar.assign_decisions(&historical_decisions);
+    grammar.assign_decisions();
     let grammar = grammar;
 
     let starts = [index["program"], index["graph_file"], index["graph_segment"]];
     let first = model::first_sets(&grammar);
     let follow = model::follow_sets(&grammar, &first, &starts);
     let decisions = build_decisions(&grammar, &first, &follow, &index);
-    emit(path, &grammar, &raw, &names, &decisions, &first)
+    Derived {
+        raw,
+        names,
+        grammar,
+        decisions,
+        first,
+    }
 }
 
 /// Which production a node belongs to; roots run in definition order and node
@@ -366,22 +395,12 @@ fn atom_text(token: Tok) -> String {
     )
 }
 
-fn table<T>(
-    out: &mut String,
-    name: &str,
-    element: &str,
-    items: &[T],
-    render: impl Fn(&T) -> String,
-) {
-    emit_table(out, "const", name, element, items, render);
-}
-
 /// A table too large for a `const`, whose every use is a borrow.
 ///
 /// A `const` array is re-materialized at each use, so clippy's
-/// `large_const_arrays` rejects one past its size threshold; `SELECT_ROWS`
-/// crossed it at v0.23. The storage class is written at the call site rather
-/// than guessed from a threshold the generator cannot see.
+/// `large_const_arrays` rejects one past its size threshold. The storage class
+/// is written at the call site rather than guessed from a threshold the
+/// generator cannot see.
 fn static_table<T>(
     out: &mut String,
     name: &str,
@@ -410,211 +429,232 @@ fn emit_table<T>(
     out.push_str("];\n\n");
 }
 
-fn emit(
-    path: &str,
-    grammar: &Grammar,
-    raw: &[ebnf::RawProduction],
-    names: &[String],
-    decisions: &[DecisionRecord],
-    first: &First,
-) -> String {
-    let mut children_arena: Vec<usize> = Vec::new();
-    let mut terminal_arena: Vec<Pred> = Vec::new();
-    let mut ranges: Vec<(usize, usize)> = vec![(0, 0); grammar.nodes.len()];
-    for (id, node) in grammar.nodes.iter().enumerate() {
-        match &node.kind {
-            Kind::Terminal(preds) => {
-                ranges[id] = (terminal_arena.len(), preds.len());
-                terminal_arena.extend(preds.iter().copied());
-            }
-            Kind::Production(_) => ranges[id] = (0, 0),
-            _ => {
-                ranges[id] = (children_arena.len(), node.children.len());
-                children_arena.extend(node.children.iter().copied());
-            }
-        }
-    }
+/// The arena the grammar's tables are written into, each entry as its Rust
+/// text.
+#[derive(Default)]
+struct Arena {
+    children: Vec<String>,
+    terminals: Vec<String>,
+    nodes: Vec<String>,
+    node_prefixes: Vec<(usize, usize)>,
+    tail_prefixes: Vec<(usize, usize)>,
+    prefixes: Vec<[u16; 2]>,
+    decisions: Vec<String>,
+    atoms: Vec<String>,
+    rows: Vec<String>,
+    first_rows: Vec<usize>,
+    /// Decision, first predicate, and the bucket's range in `first_rows`.
+    first_ranges: Vec<(usize, Pred, usize, usize)>,
+}
 
-    let mut enum_names: Vec<String> = ENUM_ORDER
-        .iter()
-        .filter(|name| names.iter().any(|entry| entry == *name))
-        .map(|name| (*name).to_string())
-        .collect();
-    for name in names {
-        if !enum_names.contains(name) {
-            enum_names.push(name.clone());
-        }
-    }
-    let position = |name: &String| names.iter().position(|entry| entry == name).expect("known");
-
-    let mut out = String::new();
-    out.push_str(&format!("// Generated from the grammar in {path}.\n"));
-    out.push_str(
-        "use crate::syntax::grammar::{\n    Decision, DecisionContext, DecisionKind, GrammarNode, GrammarNodeId, GrammarNodeKind,\n    LookaheadPredicate, NamePredicate, RuleOwner, SelectAtom, SelectRow,\n};\nuse crate::syntax::terminal::{ALL_TERMINAL_PREDICATES, FixedTerminal, TerminalPredicate};\n\n",
-    );
-    out.push_str("/// One normative production of the active specification grammar.\n///\n/// The declaration order is the dense compiler-local index for the current\n/// grammar. Retired productions leave the inventory; these indices are never\n/// serialized. Specification-definition order is carried by `PRODUCTIONS`.\n#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]\npub enum Production {\n");
-    for name in &enum_names {
-        out.push_str(&format!("    /// The `{name}` production.\n"));
-        out.push_str(&format!("    {},\n", camel(name)));
-    }
-    out.push_str("}\n\nimpl Production {\n    pub(crate) const fn index(self) -> usize {\n        self as usize\n    }\n}\n\n");
-
-    table(&mut out, "PRODUCTIONS", "Production", names, |name| {
-        format!("Production::{}", camel(name))
-    });
-    table(
-        &mut out,
-        "PRODUCTION_ROOTS",
-        "GrammarNodeId",
-        &enum_names,
-        |name| format!("GrammarNodeId::new({})", grammar.roots[position(name)]),
-    );
-    table(
-        &mut out,
-        "PRODUCTION_OWNERS",
-        "RuleOwner",
-        &enum_names,
-        |name| raw[position(name)].owner.rust().to_string(),
-    );
-    table(
-        &mut out,
-        "GRAMMAR_CHILDREN",
-        "GrammarNodeId",
-        &children_arena,
-        |child| format!("GrammarNodeId::new({child})"),
-    );
-    table(
-        &mut out,
-        "GRAMMAR_TERMINALS",
-        "LookaheadPredicate",
-        &terminal_arena,
-        |pred| pred.rust(),
-    );
-
-    let node_rows: Vec<String> = grammar
-        .nodes
-        .iter()
-        .enumerate()
-        .map(|(id, node)| {
-            let kind = match &node.kind {
-                Kind::Terminal(_) => "GrammarNodeKind::TerminalSequence".to_string(),
-                Kind::Production(target) => format!(
-                    "GrammarNodeKind::Production(Production::{})",
-                    camel(&names[*target])
+impl Arena {
+    /// Writes the grammar's tables.
+    fn add(&mut self, derived: &Derived) {
+        let grammar = &derived.grammar;
+        for node in &grammar.nodes {
+            let (kind, start, len) = match &node.kind {
+                Kind::Terminal(preds) => {
+                    let start = self.terminals.len();
+                    self.terminals.extend(preds.iter().map(|pred| pred.rust()));
+                    (
+                        "GrammarNodeKind::TerminalSequence".to_string(),
+                        start,
+                        preds.len(),
+                    )
+                }
+                Kind::Production(target) => (
+                    format!(
+                        "GrammarNodeKind::Production(Production::{})",
+                        camel(&derived.names[*target])
+                    ),
+                    0,
+                    0,
                 ),
-                Kind::Sequence => "GrammarNodeKind::Sequence".to_string(),
-                Kind::Choice => "GrammarNodeKind::Choice".to_string(),
-                Kind::Group => "GrammarNodeKind::Group".to_string(),
-                Kind::Optional => "GrammarNodeKind::Optional".to_string(),
-                Kind::RepeatZero => "GrammarNodeKind::RepeatZero".to_string(),
-                Kind::RepeatOne => "GrammarNodeKind::RepeatOne".to_string(),
+                kind => {
+                    let start = self.children.len();
+                    self.children.extend(
+                        node.children
+                            .iter()
+                            .map(|child| format!("GrammarNodeId::new({child})")),
+                    );
+                    let kind = match kind {
+                        Kind::Sequence => "Sequence",
+                        Kind::Choice => "Choice",
+                        Kind::Group => "Group",
+                        Kind::Optional => "Optional",
+                        Kind::RepeatZero => "RepeatZero",
+                        Kind::RepeatOne => "RepeatOne",
+                        Kind::Terminal(_) | Kind::Production(_) => unreachable!("matched above"),
+                    };
+                    (
+                        format!("GrammarNodeKind::{kind}"),
+                        start,
+                        node.children.len(),
+                    )
+                }
             };
             let decision = match node.decision {
                 Some(value) => format!("Some({value})"),
                 None => "None".to_string(),
             };
-            let (start, len) = ranges[id];
-            format!(
+            self.nodes.push(format!(
                 "GrammarNode::new({kind}, {start}, {len}, {decision}, {})",
                 node.atom_only
-            )
-        })
-        .collect();
-    table(
-        &mut out,
-        "GRAMMAR_NODES",
-        "GrammarNode",
-        &node_rows,
-        |row| row.clone(),
-    );
-
-    let mut atoms: Vec<Tok> = Vec::new();
-    let mut atom_index: BTreeMap<Tok, usize> = BTreeMap::new();
-    let mut rows: Vec<String> = Vec::new();
-    let mut records: Vec<String> = Vec::new();
-    let mut first_rows: Vec<usize> = Vec::new();
-    let mut first_ranges: Vec<(usize, Pred, usize, usize)> = Vec::new();
-    let mut start = 0_usize;
-    for (index, decision) in decisions.iter().enumerate() {
-        let mut buckets: BTreeMap<Pred, Vec<usize>> = BTreeMap::new();
-        for (offset, row) in decision.rows.iter().enumerate() {
-            let first = intern(&mut atoms, &mut atom_index, row.first);
-            let second = intern(&mut atoms, &mut atom_index, row.second);
-            rows.push(format!("SelectRow::new({}, {first}, {second})", row.arm));
-            buckets
-                .entry(row.first.pred)
-                .or_default()
-                .push(start + offset);
+            ));
         }
-        for (predicate, bucket) in buckets {
-            first_ranges.push((index, predicate, first_rows.len(), bucket.len()));
-            first_rows.extend(bucket);
-        }
-        records.push(format!(
-            "Decision::new(GrammarNodeId::new({}), Production::{}, {}, {}, {}, [{start}, {}], {index})",
-            decision.node,
-            camel(&names[decision.production]),
-            decision.kind,
-            decision.context,
-            decision.arms,
-            decision.rows.len()
-        ));
-        start += decision.rows.len();
-    }
 
-    // Diagnostic continuations use the actual parser task stack. These
-    // unpadded words let it concatenate nullable suffixes without importing
-    // another caller's FOLLOW set or enumerating runtime derivations. A word
-    // names its positions in the shared atom table, as a row does, and a
-    // position the word lacks is ABSENT_ATOM.
-    let mut prefixes: Vec<[u16; 2]> = Vec::new();
-    for (name, sets) in [
-        ("NODE_PREFIX_RANGES", &first.node),
-        ("TAIL_PREFIX_RANGES", &first.tail),
-    ] {
-        let mut ranges = Vec::new();
-        for set in sets {
-            ranges.push((prefixes.len(), set.len()));
-            for word in set {
-                let mut position = |index: usize| -> u16 {
-                    word.get(index).map_or(ABSENT_ATOM, |token| {
-                        let atom = intern(&mut atoms, &mut atom_index, *token);
-                        u16::try_from(atom).expect("atom indexes fit a prefix word")
-                    })
-                };
-                prefixes.push([position(0), position(1)]);
+        let mut atoms: Vec<Tok> = Vec::new();
+        let mut atom_index: BTreeMap<Tok, usize> = BTreeMap::new();
+        for (index, decision) in derived.decisions.iter().enumerate() {
+            let start = self.rows.len();
+            let mut buckets: BTreeMap<Pred, Vec<usize>> = BTreeMap::new();
+            for row in &decision.rows {
+                let first = intern(&mut atoms, &mut atom_index, row.first);
+                let second = intern(&mut atoms, &mut atom_index, row.second);
+                buckets
+                    .entry(row.first.pred)
+                    .or_default()
+                    .push(self.rows.len());
+                self.rows
+                    .push(format!("SelectRow::new({}, {first}, {second})", row.arm));
+            }
+            for (predicate, bucket) in buckets {
+                self.first_ranges
+                    .push((index, predicate, self.first_rows.len(), bucket.len()));
+                self.first_rows.extend(bucket);
+            }
+            self.decisions.push(format!(
+                "Decision::new(GrammarNodeId::new({}), Production::{}, {}, {}, {}, [{start}, {}], {index})",
+                decision.node,
+                camel(&derived.names[decision.production]),
+                decision.kind,
+                decision.context,
+                decision.arms,
+                decision.rows.len()
+            ));
+        }
+
+        // Diagnostic continuations use the actual parser task stack. These
+        // unpadded words let it concatenate nullable suffixes without
+        // importing another caller's FOLLOW set or enumerating runtime
+        // derivations. A word names its positions in the shared atom table,
+        // as a row does, and a position the word lacks is ABSENT_ATOM.
+        for (ranges, sets) in [
+            (&mut self.node_prefixes, &derived.first.node),
+            (&mut self.tail_prefixes, &derived.first.tail),
+        ] {
+            for set in sets {
+                ranges.push((self.prefixes.len(), set.len()));
+                for word in set {
+                    let mut position = |index: usize| -> u16 {
+                        word.get(index).map_or(ABSENT_ATOM, |token| {
+                            let atom = intern(&mut atoms, &mut atom_index, *token);
+                            u16::try_from(atom).expect("atom indexes fit a prefix word")
+                        })
+                    };
+                    self.prefixes.push([position(0), position(1)]);
+                }
             }
         }
-        static_table(&mut out, name, "[usize; 2]", &ranges, |(start, len)| {
+        self.atoms
+            .extend(atoms.iter().map(|token| atom_text(*token)));
+    }
+}
+
+fn emit(specification: &Specification<'_>, grammar: &Derived) -> String {
+    let mut out = String::new();
+    out.push_str(&format!(
+        "// Generated from the grammar in {}.\n",
+        specification.path
+    ));
+    out.push_str(
+        "use crate::syntax::grammar::{\n    Decision, DecisionContext, DecisionKind, GrammarNode, GrammarNodeId, GrammarNodeKind,\n    LookaheadPredicate, NamePredicate, RuleOwner, SelectAtom, SelectRow,\n};\nuse crate::syntax::terminal::{ALL_TERMINAL_PREDICATES, FixedTerminal, TerminalPredicate};\n\n",
+    );
+    out.push_str("/// One normative production of the active grammar.\n///\n/// The declaration order is the dense compiler-local index; it is never\n/// serialized. `productions` gives them in specification-definition\n/// order.\n#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]\npub enum Production {\n");
+    for name in ENUM_ORDER {
+        out.push_str(&format!("    /// The `{name}` production.\n"));
+        out.push_str(&format!("    {},\n", camel(name)));
+    }
+    out.push_str(
+        "}\n\nimpl Production {\n    /// The number of productions.\n",
+    );
+    out.push_str(&format!(
+        "    pub(crate) const COUNT: usize = {};\n\n",
+        ENUM_ORDER.len()
+    ));
+    out.push_str(
+        "    pub(crate) const fn index(self) -> usize {\n        self as usize\n    }\n}\n\n",
+    );
+
+    let mut arena = Arena::default();
+    arena.add(grammar);
+    static_table(&mut out, "PRODUCTIONS", "Production", &grammar.names, |name| {
+        format!("Production::{}", camel(name))
+    });
+    static_table(&mut out, "ROOTS", "GrammarNodeId", ENUM_ORDER, |name| {
+        format!("GrammarNodeId::new({})", grammar.grammar.roots[grammar.index_of(name)])
+    });
+    static_table(&mut out, "OWNERS", "RuleOwner", ENUM_ORDER, |name| {
+        grammar.raw[grammar.index_of(name)].owner.rust().to_string()
+    });
+    let mut order: Vec<Pred> = Vec::new();
+    for node in &grammar.grammar.nodes {
+        if let Kind::Terminal(preds) = &node.kind {
+            for pred in preds {
+                if !order.contains(pred) {
+                    order.push(*pred);
+                }
+            }
+        }
+    }
+    static_table(
+        &mut out,
+        "DIAGNOSTIC_ORDER",
+        "LookaheadPredicate",
+        &order,
+        |pred| pred.rust(),
+    );
+    assert!(
+        arena.atoms.len() < usize::from(ABSENT_ATOM),
+        "the atom table must leave the absent index free"
+    );
+    for (name, element, items) in [
+        ("GRAMMAR_CHILDREN", "GrammarNodeId", &arena.children),
+        ("GRAMMAR_TERMINALS", "LookaheadPredicate", &arena.terminals),
+        ("GRAMMAR_NODES", "GrammarNode", &arena.nodes),
+        ("DECISIONS", "Decision", &arena.decisions),
+        ("SELECT_ATOMS", "SelectAtom", &arena.atoms),
+        ("SELECT_ROWS", "SelectRow", &arena.rows),
+    ] {
+        static_table(&mut out, name, element, items, String::clone);
+    }
+    for (name, ranges) in [
+        ("NODE_PREFIX_RANGES", &arena.node_prefixes),
+        ("TAIL_PREFIX_RANGES", &arena.tail_prefixes),
+    ] {
+        static_table(&mut out, name, "[usize; 2]", ranges, |(start, len)| {
             format!("[{start}, {len}]")
         });
     }
-    assert!(
-        atoms.len() < usize::from(ABSENT_ATOM),
-        "the atom table must leave the absent index free"
+    static_table(
+        &mut out,
+        "GRAMMAR_PREFIXES",
+        "[u16; 2]",
+        &arena.prefixes,
+        |word| format!("[{}, {}]", word[0], word[1]),
     );
-    static_table(&mut out, "GRAMMAR_PREFIXES", "[u16; 2]", &prefixes, |word| {
-        format!("[{}, {}]", word[0], word[1])
-    });
-
-    table(&mut out, "DECISIONS", "Decision", &records, |row| {
-        row.clone()
-    });
-    table(&mut out, "SELECT_ATOMS", "SelectAtom", &atoms, |token| {
-        atom_text(*token)
-    });
-    static_table(&mut out, "SELECT_ROWS", "SelectRow", &rows, |row| {
-        row.clone()
-    });
-
-    static_table(&mut out, "SELECT_FIRST_ROWS", "u16", &first_rows, |row| {
-        row.to_string()
-    });
+    static_table(
+        &mut out,
+        "SELECT_FIRST_ROWS",
+        "u16",
+        &arena.first_rows,
+        |row| row.to_string(),
+    );
     out.push_str(&format!(
         "pub(super) static SELECT_FIRST_INDEX: [[[u16; 2]; ALL_TERMINAL_PREDICATES.len() + 1]; {}] = {{\n    let mut ranges = [[[0; 2]; ALL_TERMINAL_PREDICATES.len() + 1]; {}];\n",
-        decisions.len(), decisions.len()
+        arena.decisions.len(), arena.decisions.len()
     ));
-    for (decision, predicate, start, len) in first_ranges {
+    for (decision, predicate, start, len) in arena.first_ranges {
         let index = match predicate {
             Pred::SourceEnd => "ALL_TERMINAL_PREDICATES.len()".to_string(),
             Pred::Fixed(name) => {
@@ -626,24 +666,6 @@ fn emit(
             "    ranges[{decision}][{index}] = [{start}, {len}];\n"
         ));
     }
-    out.push_str("    ranges\n};\n\n");
-
-    let mut order: Vec<Pred> = Vec::new();
-    for pred in &terminal_arena {
-        if !order.contains(pred) {
-            order.push(*pred);
-        }
-    }
-    table(
-        &mut out,
-        "DIAGNOSTIC_ORDER",
-        "LookaheadPredicate",
-        &order,
-        |pred| pred.rust(),
-    );
-    // The final table ends the file; drop its trailing blank line.
-    while out.ends_with("\n\n") {
-        out.pop();
-    }
+    out.push_str("    ranges\n};\n");
     out
 }

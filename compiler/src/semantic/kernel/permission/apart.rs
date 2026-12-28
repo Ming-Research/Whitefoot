@@ -27,7 +27,6 @@
 use std::collections::HashSet;
 
 use super::super::super::check::repairs::apart_overlap_repair;
-use super::super::certificate::recording::NotPosed;
 use super::super::certificate::rejection::{Condition, Rejection as Prf};
 use super::super::certificate::{self, Owed};
 use super::super::derive::{self, Shortcuts};
@@ -37,10 +36,11 @@ use super::super::state::loops::{CountedLoop, Iterations};
 use super::super::state::{Point, State, StateFailure};
 use super::accumulate::{Met, Tags, accumulating};
 use super::alone::Judged;
-use super::judge::{Decide, Members, iteration_roots, mets, pairs};
+use super::judge::{Decide, Members, iteration_roots, mets, pairs, shared_cells};
 use super::members::Tree;
 use super::{AccessSite, Apart, Disposition, Overlapping, Read, Verdict};
 use crate::NodePath;
+use crate::semantic::overlap::SharedWrite;
 use crate::ir::{IrRegionId, IrRootId};
 use crate::semantic::model::CheckedLoopId;
 use crate::semantic::range_facts::CheckedApart;
@@ -56,7 +56,24 @@ pub(super) fn judge(
     judged: &mut Judged<'_, '_, '_>,
 ) -> Option<Apart> {
     let certificate = read.function.range_facts.loops.get(&id)?.apart.as_ref()?;
-    Some(contained(attempt(read, tree, region, judged, certificate)))
+    Some(contained(attempt(read, tree, region, judged, certificate, false).map(|(verdict, _)| verdict)))
+}
+
+/// The writes that accumulate a cell two iterations of the loop of `region`
+/// may both access, with what its certificate's steps separate; none where the
+/// certificate does not hold in the state `judged`.
+/// A call's accesses are no such write, as the certificate separates them all.
+pub(super) fn shared(
+    read: Read<'_>,
+    tree: &Tree<'_>,
+    (region, id): (IrRegionId, CheckedLoopId),
+    judged: &mut Judged<'_, '_, '_>,
+) -> Result<Option<Vec<SharedWrite>>, StateFailure> {
+    let Some(certificate) = read.function.range_facts.loops.get(&id).and_then(|counted| counted.apart.as_ref()) else {
+        return Ok(None);
+    };
+    let (verdict, shared) = attempt(read, tree, region, judged, certificate, true)?;
+    Ok(shared.filter(|_| verdict == Apart::Holds))
 }
 
 /// The verdict of a certificate from the result of judging it in
@@ -78,34 +95,24 @@ fn refuted(verdict: &Verdict) -> bool {
 }
 
 /// The verdict of a certificate, judged in the state of the function's fact
-/// sources [PRF-1], where a failure of that state is the caller's to contain.
+/// sources [PRF-1], where a failure of that state is the caller's to contain,
+/// and, where `asks`, the shared cells of one that holds.
 fn attempt(
     read: Read<'_>,
     tree: &Tree<'_>,
     region: IrRegionId,
     judged: &mut Judged<'_, '_, '_>,
     certificate: &CheckedApart,
-) -> Result<Apart, StateFailure> {
+    asks: bool,
+) -> Result<(Apart, Option<Vec<SharedWrite>>), StateFailure> {
+    let gap = |why: String| Ok((Apart::Gap(why), None));
     let function = read.function;
-    // The unit's contract table keeps a certificate that has steps, whether or
-    // not the active checker's instance of the function states anything for it.
+    // The table holds a certificate where steps are written.
     let written = read.contracts.certificate(function.id, &certificate.node);
-    if written.is_none() && !certificate.uses.is_empty() {
-        return Ok(Apart::Gap("the unit's contract table holds no certificate for it".to_owned()));
-    }
-    let steps = match written.map_or_else(|| Ok(Vec::new()), |written| read.contracts.steps(function.id, written)) {
-        Ok(steps) => steps,
-        Err(NotPosed::Retired(retired)) => {
-            return Ok(Apart::Gap(format!(
-                "a step written {retired:?}, which the draft's grammar does not admit"
-            )));
-        }
-    };
+    let steps = written.map_or_else(Vec::new, |written| read.contracts.steps(function.id, written));
     let state = &mut *judged.state;
     let Iterations::Counted(mut counted) = state.counted_loop(region)? else {
-        return Ok(Apart::Gap(
-            "the loop has no two iterations in the state of the fact sources".to_owned(),
-        ));
+        return gap("the loop has no two iterations in the state of the fact sources".to_owned());
     };
     counted.ordered = true;
     let points = tree.iteration(region);
@@ -121,6 +128,8 @@ fn attempt(
         node: certificate.node.clone(),
         first: None,
         refuted: false,
+        asks,
+        shared: None,
     };
     let mut derivation = One::over_iterations(Shortcuts::On, counted.clone());
     let outcome = certificate::judge_owed(
@@ -131,8 +140,9 @@ fn attempt(
         &steps,
         read.names.judged_at_template,
     )?;
-    let unformed = judged.unformed.first().map(|unsupported| format!("{unsupported:?}"));
-    Ok(settled(outcome, unformed, (&certificate.node, owed.first, owed.refuted)))
+    let unformed = judged.unformed.first().map(|gap| format!("{:?}", gap.why));
+    let shared = owed.shared.take();
+    Ok((settled(outcome, unformed, (&certificate.node, owed.first, owed.refuted)), shared))
 }
 
 /// The verdict of a certificate from what the certificates' check
@@ -171,7 +181,7 @@ pub(crate) fn settled(
 /// Whether a rejection holds whatever facts the function states: what a step
 /// forms as, its multiplicity, its name's lookups, how many steps there are
 /// and whether one repeats another do not read a fact [PRF-1, PRF-2].
-fn fact_free(rejection: &Prf) -> bool {
+pub(crate) fn fact_free(rejection: &Prf) -> bool {
     match rejection {
         Prf::Prf2(_) => true,
         Prf::Prf1(prf1) => matches!(
@@ -198,6 +208,10 @@ struct Separation<'a, 'f> {
     first: Option<Overlapping>,
     /// Whether the last derivation left a pair refuted.
     refuted: bool,
+    /// Whether the cells two iterations may share are asked for.
+    asks: bool,
+    /// Those of the last derivation, where it held.
+    shared: Option<Vec<SharedWrite>>,
 }
 
 impl Owed for Separation<'_, '_> {
@@ -245,6 +259,10 @@ impl Owed for Separation<'_, '_> {
         )?;
         self.refuted = refuted(&judged.verdict);
         self.first = judged.first;
+        if self.asks && self.first.is_none() {
+            let asked = (self.tags, Decide::WithSteps(&added));
+            self.shared = Some(shared_cells(state, self.tree, self.counted, self.own, self.member, asked)?);
+        }
         Ok(if self.first.is_none() {
             certificate::Outcome::Holds
         } else {

@@ -357,6 +357,12 @@ theorem setStrand (h : Pair Z A T o a b ks m n) (x : Strand P) (hx : T x.id)
     (here : (m.strand? x.id).isSome = true) : Pair Z A T o a b ks (m.setStrand x) (n.setStrand x) :=
   h.silent (h.agree.setStrand x here (by rw [← h.agree.strands _ hx]; exact here)) rfl rfl
 
+theorem noteLaunch (h : Pair Z A T o a b ks m n) (x : StrandId) (site : Nat) (pt : P) :
+    Pair Z A T o a b ks (m.noteLaunch x site pt) (n.noteLaunch x site pt) :=
+  h.silent ⟨h.agree.recordL, h.agree.recordR, h.agree.ended, h.agree.counts, h.agree.strands,
+    h.agree.places, fun act ha => ⟨(h.agree.acts act ha).live, (h.agree.acts act ha).roots,
+      (h.agree.acts act ha).ended⟩⟩ rfl rfl
+
 theorem write (h : Pair Z A T o a b ks m n) (hy : T y) {hs : List ObjId} {p : Place} {v : Held} (hp : Z p)
     (ok : lifecycleWrite m y hs p v = .ok m') :
     ∃ n', lifecycleWrite n y hs p v = .ok n' ∧ Pair Z A T o a b (ks ++ written p v) m' n' ∧

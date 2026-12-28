@@ -168,8 +168,10 @@ pub enum SyntaxRule {
     Const2,
     /// EFF-1 effect-row grammar.
     Eff1,
-    /// MOD-5 qualified path written where a value stands.
-    Mod5,
+    /// MOD-13 qualified path written where a value stands.
+    Mod13,
+    /// REL-1's contract, invariant and relation grammar.
+    Rel1,
 }
 
 impl SyntaxRule {
@@ -189,7 +191,8 @@ impl SyntaxRule {
             Self::Const1 => "CONST-1",
             Self::Const2 => "CONST-2",
             Self::Eff1 => "EFF-1",
-            Self::Mod5 => "MOD-5",
+            Self::Mod13 => "MOD-13",
+            Self::Rel1 => "REL-1",
         }
     }
 }
@@ -204,11 +207,12 @@ impl From<RuleOwner> for SyntaxRule {
             RuleOwner::Const1 => Self::Const1,
             RuleOwner::Const2 => Self::Const2,
             RuleOwner::Eff1 => Self::Eff1,
+            RuleOwner::Rel1 => Self::Rel1,
         }
     }
 }
 
-/// Closed expected-terminal set in approved grammar-first order.
+/// Closed expected-terminal set in the first-occurrence order of the grammar.
 #[derive(Clone, Copy)]
 pub struct ExpectedTerminals {
     terminals: TerminalSet,
@@ -322,8 +326,8 @@ pub enum SyntaxRepair {
 }
 
 impl SyntaxRepair {
-    /// The repair's words, reading any spelling it names from the bytes of
-    /// the source the rejection cites.
+    /// The repair's words, reading any
+    /// spelling it names from the bytes of the source the rejection cites.
     #[must_use]
     pub fn sentence(self, source: &[u8]) -> Option<String> {
         match self {

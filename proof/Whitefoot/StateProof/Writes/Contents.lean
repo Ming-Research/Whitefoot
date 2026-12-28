@@ -148,7 +148,7 @@ theorem address_parts {src : RangeSource} {idx : String → Option Int} {base : 
                 cases o with
                 | inr _ => simp [RangeSource.elementAddress, hz, h0, guard, hd] at h
                 | inl p0 =>
-                  cases hr : src.relative base parent p0 with
+                  cases hr : src.versionPath base parent p0 with
                   | none => simp [RangeSource.elementAddress, hz, h0, guard, hd, hr] at h
                   | some q0 =>
                     cases he : (ty.bind σ.referent).bind σ.element with
@@ -166,7 +166,7 @@ theorem address_parts {src : RangeSource} {idx : String → Option Int} {base : 
                             have h' : some (p0, q0) = some (p, q) := by
                               simpa [RangeSource.elementAddress, hz, h0, guard, hd, hr, he, hg] using h
                             cases h'
-                            exact ⟨w, relative_lands hr, rfl, Or.inr hg⟩
+                            exact ⟨w, versionPath_lands hr, rfl, Or.inr hg⟩
                         | cons s' rest =>
                           cases hc : w.at? q0 with
                           | none => simp [RangeSource.elementAddress, hz, h0, guard, hd, hr, he, hc] at h
@@ -178,7 +178,7 @@ theorem address_parts {src : RangeSource} {idx : String → Option Int} {base : 
                               have h' : some ((⟨p0.root, p0.path ++ tail⟩ : Place), q0 ++ tail) = some (p, q) := by
                                 simpa [RangeSource.elementAddress, hz, h0, guard, hd, hr, he, hc, hw] using h
                               cases h'
-                              exact ⟨w, (relative_lands hr).append tail, rfl,
+                              exact ⟨w, (versionPath_lands hr).append tail, rfl,
                                 Or.inr (setAt_below hc (walk_part (s' :: rest) child el tail t (List.cons_ne_nil _ _) hw))⟩
           · simp [RangeSource.elementAddress, hz, h0, guard, option_failure] at h
   unfold RangeSource.address at h
@@ -478,7 +478,7 @@ theorem attributed_part {st : State σ} {a : ArrivalAt σ} {memo : List (String 
           (captureContents a.store c) d.mode.isSome,
         part.support = false ∧ part.typed = true ∧ ∃ z, physicalObservation c part = some z ∧ z.covers p = true := by
   unfold attributedWrite at h
-  simp only [hf, hcap, hr, Option.bind_some, ht, hidx] at h
+  simp only [hf, hcap, hr, Option.bind_some, ht, hidx, ite_true] at h
   obtain ⟨row, hrow, h1⟩ := List.any_eq_true.1 h
   rw [Bool.and_eq_true] at h1
   obtain ⟨hm, h2⟩ := h1

@@ -14,7 +14,7 @@ proofs", names the statements this file may take as premises.
 
 Soundness: where every literal holds, `DerSolveExact` gives a solution and a
 parameter vector at which the solution takes the literals' values, so each of
-the six contradiction tests names a literal that fails; for the last, the
+the seven contradiction tests names a literal that fails; for the last, the
 parameter vector is an integer point of every tightened inequality, and of
 each made strict, as it is not zero where an excluded value ends the bound
 (`strictEnd_sound`), and `DerFMDecidesRational` says elimination then finds
@@ -26,7 +26,7 @@ fewer gives (`DerSolveExact`, its last part), each test that holds of the
 fewer holds of the more. Its core, `tests_lift`, asks only that every
 valuation of the one solution be one of the other's and that every literal of
 the one list be one of the other's, so it serves lists that hold the same
-literals in another order too. The first five tests ask only whether an expression
+literals in another order too. The first six tests ask only whether an expression
 written over the parameters is zero, or constant, at every parameter vector,
 and every vector of the larger solution is one of the smaller's. For the
 inequalities, a rational point `x / d` of the larger rows gives the rational
@@ -889,6 +889,27 @@ theorem domClash_iff {sol : Sol} {ls : List Lit} :
     exact Bool.and_eq_true_iff.mpr
       ⟨Bool.and_eq_true_iff.mpr ⟨beq_iff_eq.mpr rfl, beq_iff_eq.mpr hlen⟩, List.all_eq_true.mpr hz⟩
 
+theorem exclClash_iff {sol : Sol} {ls : List Lit} :
+    exclClash sol ls = true ↔
+      ∃ e s e' s', Lit.excl e s ∈ ls ∧ Lit.inSet e' s' ∈ ls ∧ sameSet s s' = true ∧
+        (sol.apply (e - e') == 0) = true := by
+  unfold exclClash
+  constructor
+  · intro h
+    obtain ⟨l, hl, hm⟩ := List.any_eq_true.mp h
+    cases l with
+    | excl e s =>
+      obtain ⟨l', hl', hm'⟩ := List.any_eq_true.mp hm
+      cases l' with
+      | inSet e' s' =>
+        obtain ⟨hs, hz⟩ := Bool.and_eq_true_iff.mp hm'
+        exact ⟨e, s, e', s', hl, hl', hs, hz⟩
+      | _ => simp at hm'
+    | _ => simp at hm
+  · rintro ⟨e, s, e', s', h1, h2, hs, hz⟩
+    exact List.any_eq_true.mpr ⟨Lit.excl e s, h1,
+      List.any_eq_true.mpr ⟨Lit.inSet e' s', h2, Bool.and_eq_true_iff.mpr ⟨hs, hz⟩⟩⟩
+
 theorem sameClash_iff {sol : Sol} {ls : List Lit} :
     sameClash sol ls = true ↔
       ∃ v p v' p', Lit.same v p v' p' false ∈ ls ∧
@@ -971,12 +992,12 @@ theorem theory_none {ch : TheoryChoice} {reads : List Read} {ls : List Lit}
   · rfl
   · simp_all
 
-/-- The theory step's verdict, where solving gives a solution, as the six
+/-- The theory step's verdict, where solving gives a solution, as the seven
 tests it makes. -/
 theorem theory_eq_true (hfm : DerFMDecidesRational) {ch : TheoryChoice} {reads : List Read}
     {ls : List Lit} {sol : Sol} (hs : solve ch reads ls = some sol) :
     theory ch reads ls = true ↔
-      (domClash sol ls = true ∨ sameClash sol ls = true ∨
+      (exclClash sol ls = true ∨ domClash sol ls = true ∨ sameClash sol ls = true ∨
         (∃ e, Lit.ne e ∈ ls ∧ (sol.apply e == 0) = true) ∨
         (∃ e s, Lit.excl e s ∈ ls ∧ (sol.apply e).isConst = true ∧
           s.contains (sol.apply e).const = true) ∨
@@ -986,9 +1007,11 @@ theorem theory_eq_true (hfm : DerFMDecidesRational) {ch : TheoryChoice} {reads :
           ∀ e, Lit.le e ∈ ls → (strictRow sol ls e).evalScaled x d ≤ 0) := by
   unfold theory
   simp only [hs]
-  rw [Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true]
+  rw [Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true]
   constructor
-  · rintro (((h | h) | h) | h)
+  · rintro ((((h | h) | h) | h) | h)
+    · exact Or.inl h
+    all_goals refine Or.inr ?_
     · exact Or.inl h
     · exact Or.inr (Or.inl h)
     · obtain ⟨l, hl, hm⟩ := List.any_eq_true.mp h
@@ -1003,8 +1026,9 @@ theorem theory_eq_true (hfm : DerFMDecidesRational) {ch : TheoryChoice} {reads :
       | _ => simp at hm
     · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ((fm_rows_iff hfm ch ls sol _ (by intro e; rfl)
         (by intro l hl; cases l <;> first | rfl | exact (hl _ rfl).elim)).mp h)))))
-  · rintro (h | h | ⟨e, he, h⟩ | ⟨e, s, he, h1, h2⟩ | ⟨e, s, he, h1, h2⟩ | h)
-    · exact Or.inl (Or.inl (Or.inl h))
+  · rintro (h | h | h | ⟨e, he, h⟩ | ⟨e, s, he, h1, h2⟩ | ⟨e, s, he, h1, h2⟩ | h)
+    · exact Or.inl (Or.inl (Or.inl (Or.inl h)))
+    · exact Or.inl (Or.inl (Or.inl (Or.inr h)))
     · exact Or.inl (Or.inl (Or.inr h))
     · exact Or.inl (Or.inr (List.any_eq_true.mpr ⟨Lit.ne e, he, h⟩))
     · exact Or.inl (Or.inr (List.any_eq_true.mpr
@@ -1024,6 +1048,13 @@ theorem domClash_lift {sol sol' : Sol} {A A' : List Atom} (R : ∀ v, sol'.gives
   rintro ⟨a, b⟩ hab
   exact pair_lift R (fun x hx => hA _ h1 x (atoms_dom (List.of_mem_zip hab).1 hx))
     (fun x hx => hA _ h2 x (atoms_dom (List.of_mem_zip hab).2 hx)) (hz (a, b) hab)
+
+theorem exclClash_lift {sol sol' : Sol} {A A' : List Atom} (R : ∀ v, sol'.gives A' v → sol.gives A v)
+    {ls ls' : List Lit} (hA : ∀ l ∈ ls, ∀ a ∈ l.atoms, a ∈ A) (hsub : ∀ l ∈ ls, l ∈ ls')
+    (h : exclClash sol ls = true) : exclClash sol' ls' = true := by
+  obtain ⟨e, s, e', s', h1, h2, hs, hz⟩ := exclClash_iff.mp h
+  exact exclClash_iff.mpr ⟨e, s, e', s', hsub _ h1, hsub _ h2, hs,
+    pair_lift R (fun x hx => hA _ h1 x hx) (fun x hx => hA _ h2 x hx) hz⟩
 
 theorem sameClash_lift {sol sol' : Sol} {A A' : List Atom} (R : ∀ v, sol'.gives A' v → sol.gives A v)
     {ls ls' : List Lit} (hA : ∀ l ∈ ls, ∀ a ∈ l.atoms, a ∈ A) (hsub : ∀ l ∈ ls, l ∈ ls')
@@ -1086,11 +1117,11 @@ theorem fm_lift {sol sol' : Sol} {A A' : List Atom} (R : ∀ v, sol'.gives A' v 
     apartFrom_normal hne (fun t' => (hval t').imp (fun _ h => h.1)) hpair hd
     (evalScaled_comb _ _ t0 t1 x d h0 h1) (hall e (hsub _ he))
 
-/-- The six tests of the theory step, of a solution and a list of literals,
+/-- The seven tests of the theory step, of a solution and a list of literals,
 as `theory_eq_true` states them; the inequalities' test reads no choice of
 the theory step. -/
 def Tests (sol : Sol) (ls : List Lit) : Prop :=
-  domClash sol ls = true ∨ sameClash sol ls = true ∨
+  exclClash sol ls = true ∨ domClash sol ls = true ∨ sameClash sol ls = true ∨
     (∃ e, Lit.ne e ∈ ls ∧ (sol.apply e == 0) = true) ∨
     (∃ e s, Lit.excl e s ∈ ls ∧ (sol.apply e).isConst = true ∧
       s.contains (sol.apply e).const = true) ∨
@@ -1106,6 +1137,9 @@ theorem tests_lift {sol sol' : Sol} {A A' : List Atom} (R : ∀ v, sol'.gives A'
     {ls ls' : List Lit} (hA : ∀ l ∈ ls, ∀ a ∈ l.atoms, a ∈ A) (hsub : ∀ l ∈ ls, l ∈ ls')
     (h : Tests sol ls) : Tests sol' ls' := by
   unfold Tests at h ⊢
+  rcases h with hx | h
+  · exact Or.inl (exclClash_lift R hA hsub hx)
+  refine Or.inr ?_
   rcases h with hd | hc | ⟨e, he, h0⟩ | ⟨e, s, he, hk, hm⟩ | ⟨e, s, he, hk, hm⟩ | hf
   · exact Or.inl (domClash_lift R hA hsub hd)
   · exact Or.inr (Or.inl (sameClash_lift R hA hsub hc))
@@ -1136,7 +1170,13 @@ theorem theory_sound (hS : DerSolveExact) (hfm : DerFMDecidesRational) (ch : The
     fun l hl a ha => mem_A_of_lit reads hl ha
   obtain ⟨t, ht⟩ := gives_eval hg
   rcases (theory_eq_true hfm hs).mp h with
-    hd | hsc | ⟨e, he, h0⟩ | ⟨e, s, he, hk, hm⟩ | ⟨e, s, he, hk, hm⟩ | hf
+    hx | hd | hsc | ⟨e, he, h0⟩ | ⟨e, s, he, hk, hm⟩ | ⟨e, s, he, hk, hm⟩ | hf
+  · obtain ⟨e, s, e', s', h1, h2, hs, hz⟩ := exclClash_iff.mp hx
+    have hnot : e.eval I.val ∉ s := hall (Lit.excl e s) h1
+    have hin : e'.eval I.val ∈ s' := hall (Lit.inSet e' s') h2
+    rw [← agree_of_gives hg (fun x hx => hA _ h1 x hx) (fun x hx => hA _ h2 x hx) hz] at hin
+    exact hnot (List.contains_iff_mem.mp
+      (List.all_eq_true.mp (Bool.and_eq_true_iff.mp hs).2 _ hin))
   · obtain ⟨p, c, c', h1, h2, hlen, hz⟩ := domClash_iff.mp hd
     have hm : c.map (Affine.eval I.val) = c'.map (Affine.eval I.val) :=
       map_eq_of_zip c c' hlen (fun ⟨a, b⟩ hab => agree_of_gives hg

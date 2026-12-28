@@ -1,0 +1,205 @@
+fn fill(item: u64, window: &[u64]) -> result: unit writes(window) {
+  let count = window^.len;
+  for (j in 0_u64..count) {
+    set window^[j] = item;
+  }
+  return unit;
+}
+
+fn own(s: &Segments<u64>) -> result: unit writes(s) {
+  let all = &s^.all;
+  let count = all^.len;
+  for (i in 0_u64..count) {
+    set all^[i] = i;
+  }
+  return unit;
+}
+
+fn own_formed_inside(s: &Segments<u64>, count: u64) -> result: unit writes(s) {
+  for (i in 0_u64..count) {
+    let all = &s^.all;
+    if i < all^.len {
+      set all^[i] = i;
+    }
+  }
+  return unit;
+}
+
+fn beside_segment(s: &Segments<u64>) -> result: unit writes(s) {
+  if s^.len == 0_u64 {
+    return unit;
+  }
+  let one = &s^[0_u64];
+  let all = &s^.all;
+  let count = all^.len;
+  for (i in 0_u64..count) {
+    if 0_u64 < one^.len {
+      set all^[i] = one^[0_u64];
+    }
+  }
+  return unit;
+}
+
+fn two_formations(s: &Segments<u64>) -> result: unit writes(s) {
+  let first = &s^.all;
+  let second = &s^.all;
+  let count = first^.len;
+  for (i in 0_u64..count) {
+    if 0_u64 < second^.len {
+      set first^[i] = second^[0_u64];
+    }
+  }
+  return unit;
+}
+
+fn neighbour(s: &Segments<u64>) -> result: unit writes(s) {
+  let all = &s^.all;
+  let count = all^.len;
+  for (i in 0_u64..count) {
+    let next = i + 1_u64;
+    if next < count {
+      set all^[i] = all^[next];
+    }
+  }
+  return unit;
+}
+
+fn fixed(s: &Segments<u64>) -> result: unit writes(s) {
+  let all = &s^.all;
+  if all^.len == 0_u64 {
+    return unit;
+  }
+  for (i in 0_u64..9_u64) {
+    set all^[0_u64] = i;
+  }
+  return unit;
+}
+
+fn overlapping_ranges(s: &Segments<u64>) -> result: unit writes(s) {
+  let all = &s^.all;
+  let count = all^.len;
+  for (i in 0_u64..8_u64) {
+    let end = i + 2_u64;
+    if end <= count {
+      let r = &all^[i..end];
+      set r^[0_u64] = i;
+      set r^[1_u64] = i;
+    }
+  }
+  return unit;
+}
+
+fn overlapping_range_beside_index(s: &Segments<u64>) -> result: unit writes(s) {
+  let all = &s^.all;
+  let count = all^.len;
+  for (i in 0_u64..8_u64) {
+    let end = i + 2_u64;
+    if end <= count {
+      let r = &all^[i..end];
+      set all^[i] = r^[1_u64];
+    }
+  }
+  return unit;
+}
+
+fn rows_fixed(outer: &Slots<Box<Segments<u64>>, 4>) -> result: unit writes(outer) {
+  if outer^.len == 0_u64 {
+    return unit;
+  }
+  for (i in 0_u64..9_u64) {
+    let all = &outer^[0_u64].inner.all;
+    if 0_u64 < all^.len {
+      set all^[0_u64] = i;
+    }
+  }
+  return unit;
+}
+
+fn rows_chosen(outer: &Slots<Box<Segments<u64>>, 4>, order: &[u64]) -> result: unit reads(order), writes(outer) {
+  let count = order^.len;
+  for (i in 0_u64..count) {
+    let at = order^[i];
+    if at < outer^.len {
+      let all = &outer^[at].inner.all;
+      if i < all^.len {
+        set all^[i] = i;
+      }
+    }
+  }
+  return unit;
+}
+
+fn index_chosen(s: &Segments<u64>, order: &[u64]) -> result: unit reads(order), writes(s) {
+  let all = &s^.all;
+  let count = order^.len;
+  for (i in 0_u64..count) {
+    let at = order^[i];
+    if at < all^.len {
+      set all^[at] = i;
+    }
+  }
+  return unit;
+}
+
+fn pair_apart(s: &Segments<u64>) -> result: unit writes(s) {
+  let all = &s^.all;
+  if all^.len < 4_u64 {
+    return unit;
+  }
+  fill(item: 1_u64, window: &all^[0_u64..2_u64]);
+  fill(item: 2_u64, window: &all^[2_u64..4_u64]);
+  return unit;
+}
+
+fn pair_meeting(s: &Segments<u64>) -> result: unit writes(s) {
+  let all = &s^.all;
+  if all^.len < 4_u64 {
+    return unit;
+  }
+  fill(item: 1_u64, window: &all^[0_u64..3_u64]);
+  fill(item: 2_u64, window: &all^[2_u64..4_u64]);
+  return unit;
+}
+
+fn pair_of_formations(s: &Segments<u64>) -> result: unit writes(s) {
+  let all = &s^.all;
+  let other = &s^.all;
+  if all^.len < 2_u64 {
+    return unit;
+  }
+  if other^.len < 4_u64 {
+    return unit;
+  }
+  fill(item: 1_u64, window: &all^[0_u64..2_u64]);
+  fill(item: 2_u64, window: &other^[2_u64..4_u64]);
+  return unit;
+}
+
+fn pair_with_segment(s: &Segments<u64>) -> result: unit writes(s) {
+  let all = &s^.all;
+  if all^.len < 4_u64 {
+    return unit;
+  }
+  if s^.len == 0_u64 {
+    return unit;
+  }
+  fill(item: 1_u64, window: &all^[2_u64..4_u64]);
+  fill(item: 2_u64, window: &s^[0_u64]);
+  return unit;
+}
+
+fn histogram(s: &Segments<u64>, order: &[u64]) -> result: unit reads(order), writes(s) {
+  let all = &s^.all;
+  let count = order^.len;
+  for (i in 0_u64..count) {
+    let at = order^[i];
+    if at < all^.len {
+      set all^[at] = all^[at] +wrap 1_u64;
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

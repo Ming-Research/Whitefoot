@@ -13,7 +13,7 @@ Each check decides, at sampled values, what a clause of `PlacesRead` asks,
 and the theorems before the programs say so: where a clause holds, its check
 does. So a check that fails on a true reading is a clause that refuses it,
 and a check that fails on an altered reading is a refusal. What is true is
-read off the draft: a field and a payload field are numbered in the order of
+read off the specification: a field and a payload field are numbered in the order of
 their declaration, a variant in its enum's [TYPE-5], an array's `len` is its
 `N` [TYPE-12], `v[i]` is the element at offset `i` [OP-4], and `propagate`
 gives an `Ok`'s payload and passes an `Err` on [ERR-3].
@@ -33,12 +33,12 @@ variable {σ : StateSetting}
 def measureOk (σ : StateSetting) (t : σ.Ty) (m : String) (ws : List Owned) : MeasureRead → Bool
   | .constant n => σ.hasMeasure t m && ws.all fun w => !σ.typed w t || σ.measure t m w == some (n : Int)
   | .word _ => σ.hasMeasure t m && ws.all fun w => !σ.typed w t || (σ.measure t m w).isSome
-  | .elements => true
+  | .elements | .entries => true
 
 theorem measureOk_of {t : σ.Ty} {m : String} {how : MeasureRead} (ws : List Owned) (h : MeasureSelects σ t m how) :
     measureOk σ t m ws how = true := by
   cases how with
-  | elements => rfl
+  | elements | entries => rfl
   | constant n =>
     refine Bool.and_eq_true_iff.mpr ⟨h.1, List.all_eq_true.mpr fun w _ => ?_⟩
     cases ht : σ.typed w t with

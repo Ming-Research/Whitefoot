@@ -53,7 +53,7 @@ theorem RowRun.prefix_ref (d : RowRun C P Ty) {pre : List (Ev Ty)} (hp : pre <+:
         (callsTyped_at typed d.body (List.mem_of_getElem? d.atWhole) (d.mem_whole (hp.subset he))).1
   exact declared g mem
 
-/-- So its name is no machine name and no argument temporary. -/
+/-- So its name is no machine name. -/
 theorem RowRun.prefix_user (d : RowRun C P Ty) {pre : List (Ev Ty)} (hp : pre <+: d.node.evs)
     {g : Holder Ty} (mem : g ∈ (d.captures pre).input.holders) : machineName g.name = false := by
   obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
@@ -63,7 +63,7 @@ theorem RowRun.prefix_user (d : RowRun C P Ty) {pre : List (Ev Ty)} (hp : pre <+
   exact declared_user names (List.mem_of_getElem? d.body) decl
 
 /-- A holder of the state a node leaves is a reference variable the program
-declares, so its name is no machine name and no argument temporary. -/
+declares, so its name is no machine name. -/
 theorem RowRun.output_user (d : RowRun C P Ty) {g : Holder Ty} (mem : g ∈ d.output.holders) :
     machineName g.name = false :=
   d.prefix_user (List.prefix_refl d.node.evs) (by
@@ -253,7 +253,7 @@ theorem RowAccess.end_store {d : RowRun C P Ty} (x : RowAccess d)
 /-- The control of an atomic begin names the state it waits for and the binder holds a
 reference to it. -/
 theorem atomic_control {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {node : Node Ty}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {node : Node Ty}
     {store : Store} {act : ActId} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val st0 node.evs store act ctl = true) {x : String}
     {h : RPlace Ty} {g : List (RPlace Ty)} (hl : node.evs = [.atomicBegin x h g]) :
@@ -538,21 +538,21 @@ theorem typedAt_of_address {tc : TypeCells Ty} {s : Store} {rt : Root → Option
 theorem wordTyped_of_pos {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {q : Place}
     (word : RowEdit.wordPos tc s rt q = true) (ex : s.placeExists q = true) :
     wordTyped tc s rt tc.word q = true := by
-  obtain ⟨⟨r, p⟩, i, t, rfl, lt, base⟩ := wordPos_iff.mp word
-  obtain ⟨ty, plain, e, el⟩ := RowEdit.storage_facts base
+  obtain ⟨⟨r, p⟩, ws, t, rfl, path, ty⟩ := wordPos_iff.mp word
   unfold RowEdit.addressTy at ty
   cases h0 : rt r with
   | none => simp [h0] at ty
   | some t0 =>
     simp only [h0, Option.bind_some] at ty
-    have owned := owned_prefix (r := r) (p := p ++ [i]) ex
+    have owned := owned_prefix (r := r) (p := p ++ ws) ex
     have w : RowKept.walk tc s ⟨r, []⟩ t0 p = some t :=
       route_walk p.length p (Nat.le_refl _) ⟨r, []⟩ t0 t ty (fun k hk => by
+        have pos := List.length_pos_iff.mpr (wordPath_ne path)
         have here := owned k (by simp only [List.length_append]; omega)
         rw [List.take_append_of_le_length (Nat.le_of_lt hk)] at here
         simpa [below_nil, Place.below] using here)
-    exact wordTyped_iff.mpr ⟨⟨r, p⟩, i, t0, t, rfl, lt, rfl, h0,
-      (RowKept.walk_root tc s ⟨r, p⟩ t0).trans w, plain, by simp [el]⟩
+    exact wordTyped_iff.mpr ⟨⟨r, p⟩, ws, t0, t, rfl, path, rfl, h0,
+      (RowKept.walk_root tc s ⟨r, p⟩ t0).trans w⟩
 
 /-- A reference to a placed selection which exists is typed there, as a part of its root's type
 or as a word. -/
@@ -579,7 +579,7 @@ theorem holderTyped_of_held {tc : TypeCells Ty} {s : Store} {rt : Root → Optio
     holderTyped tc s rt b act h = true := by
   obtain ⟨t, sel, decl, hsel, typed⟩ := qualified_iff.mp qualified
   simp only [holderTyped, decl]
-  have ranged {c : Place} {es : List Place} (z : sel = .elems c es) :
+  have ranged {c : RunBase} {es : List Place} (z : sel = .elems c es) :
       RowEdit.selectionTyped tc s rt t sel = true := by
     subst z
     rcases typed with typed | ⟨_, placed⟩
@@ -646,12 +646,7 @@ theorem rowLastBinding_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (induct : 
     rw [(d.capturePositions pre').2.1]
     exact cut'.2.1
   have records := d.toRowRun.source_records
-  rcases records.2 x _ ts base record with transfer | atomic | ⟨pre, e, post, i, name, split, slot, root, source⟩
-  · exfalso
-    have no := d.toRowRun.nonargument_not_transfer (x := h.name) (fun i he => by
-      rw [he, Creation.argument_machine] at user
-      contradiction) ts base
-    simp [no] at transfer
+  rcases records.2 x _ ts base record with atomic | ⟨pre, e, post, i, name, split, slot, root, source⟩
   · obtain ⟨z, q, g, last, rootEq⟩ := atomicBindMatches_root atomic
     have hname : h.name = z := by simpa using rootEq
     subst hname
@@ -825,7 +820,7 @@ theorem rowLastBinding_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (induct : 
         wit.1.2.2.2.2.1 wit.1.2.2.2.2.2⟩
     intro outside
     have base' : (sel.capture base.selectors).base = base.base := congrArg RefSupport.base hb
-    have outside' : (ts.all (outsideAct d.f.act) && base.base.all (outsideAct d.f.act)) = true := by
+    have outside' : (ts.all (outsideAct d.f.act) && base.base.all (fun b => outsideAct d.f.act b.toPlace)) = true := by
       rw [← hp, ← base']
       exact outside
     have same : ∀ q ∈ sel.places, x.after.get? q = x.before.get? q := by

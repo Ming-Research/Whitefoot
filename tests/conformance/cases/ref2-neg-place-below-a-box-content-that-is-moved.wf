@@ -1,0 +1,16 @@
+nocopy struct Inner {
+  x: u64;
+  y: u64;
+}
+
+fn probe(start: Box<Inner>) -> result: u64 pure {
+  doc "REF-2: The content of the box is moved, and the reference names a place below it.";
+  let w = move start;
+  let r = &w.inner.x;
+  let gone = move w.inner;
+  return r^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

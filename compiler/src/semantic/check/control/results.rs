@@ -13,7 +13,7 @@ use super::super::super::model::{
     BindingId, CheckedMode, CheckedNominalKind, CheckedProjectedDrop, CheckedStatement,
     CheckedType, PropagationContext,
 };
-use super::super::{CheckStop, Checker, LocalBinding, PreludeType};
+use super::super::{CheckStop, Checker, LocalBinding, PreludeType, TypedExpression};
 use super::{ControlScope, StatementResult};
 
 // [DIAG-1] the return position asks TYPE-7's implicit read before the
@@ -33,7 +33,7 @@ pub(super) struct ConsumedPlace {
 }
 
 impl<'unit> Checker<'_, 'unit> {
-    /// Checks `let (a, b) = f(...);` [GRAM-4, TYPE-5, CALL-4].
+    /// Checks `let (a, b) = f(...);` [GRAM-4, TYPE-5, REL-3].
     ///
     /// The call is evaluated once; binder i is an ordinary fresh `let`
     /// binding of result ordinal i, at that ordinal's declared type and mode.
@@ -102,7 +102,7 @@ impl<'unit> Checker<'_, 'unit> {
             CheckedStatement::DestructuringLet {
                 node_path: self.types.declarations.tree.path(node)?.clone(),
                 bindings: binder_ids,
-                // [CALL-4] a result list binds every ordinal, so there is no
+                // [REL-3] a result list binds every ordinal, so there is no
                 // covered ordinal and no derived release here.
                 covered: Vec::new(),
                 nominal,
@@ -144,7 +144,6 @@ impl<'unit> Checker<'_, 'unit> {
                                 .declarations
                                 .consumed_place(check_context, place, bindings)?
                                 .owned,
-                            self.types.declarations.rule_set(),
                         )
                         .to_owned(),
                     )
@@ -197,18 +196,31 @@ impl<'unit> Checker<'_, 'unit> {
             scope.loops.len(),
             explicit_move,
         )?;
+        if self.types.declarations.names_run(value.mode) {
+            return self
+                .types
+                .declarations
+                .destructuring_shape_rejection(node, &written);
+        }
         if value.mode != CheckedMode::Own {
+            // [TYPE-7] condition 1: a bare reference stands where a value of
+            // its referent type is required.
+            let selected = self
+                .types
+                .declarations
+                .consumed_place(check_context, place, bindings)?
+                .spelling;
+            let copy = self.types.is_copy_type(check_context, value.expression.ty())?;
             return self.types.declarations.issue_node(
-                SemanticRule::Own1,
-                node,
-                self.ownership_issue(
-                    context.check_context,
-                    place,
-                    value.expression.ty(),
-                    false,
-                    Some(value.mode),
-                    Some("destructure an own-mode value; a borrow owns nothing to take apart".to_owned()),
-                )?,
+                SemanticRule::Type7,
+                place,
+                SemanticIssueKind::MissingDereference {
+                    mechanical_fix: if explicit_move {
+                        self.moved_reference_repair(check_context, place, value.expression.ty())?
+                    } else {
+                        super::super::repairs::writer_references::destructured_referent(&selected, copy)
+                    },
+                },
             );
         }
         let CheckedType::Nominal(nominal) = value.expression.ty() else {
@@ -235,12 +247,14 @@ impl<'unit> Checker<'_, 'unit> {
                     .destructuring_shape_rejection(node, &written);
             }
         };
-        let binders = match self
+        let list = self
             .types
             .declarations
             .tree
-            .first_child_with(node, Production::FieldbindList)?
-        {
+            .first_child_with(node, Production::FieldbindList)?;
+        // [GRAM-8] the binder list whose names fail is the rejection's site.
+        let site = list.unwrap_or(node);
+        let binders = match list {
             Some(list) => self
                 .types
                 .declarations
@@ -260,7 +274,7 @@ impl<'unit> Checker<'_, 'unit> {
             return self
                 .types
                 .declarations
-                .invalid_destructuring_fields(&written, &fields, node);
+                .invalid_destructuring_fields(&written, &fields, site);
         }
         let mut binder_ids = Vec::with_capacity(fields.len());
         let mut cursor = 0_usize;
@@ -272,7 +286,7 @@ impl<'unit> Checker<'_, 'unit> {
                 .deferred_use_at(written_binder, crate::DeferredUseRole::MatchField)?
                 .spelling()
                 .to_owned();
-            // [GRAM-10] every written field name is written exactly once in
+            // [GRAM-8] every written field name is written exactly once in
             // declared order, so the next one is found at or after the field
             // the previous binder took. A missing, extra, repeated,
             // misspelled, or out-of-order name leaves no field here.
@@ -283,14 +297,14 @@ impl<'unit> Checker<'_, 'unit> {
                 return self.types.declarations.invalid_destructuring_fields(
                     &written,
                     &fields,
-                    written_binder,
+                    site,
                 );
             };
             if offset > 0 && !rest {
                 return self.types.declarations.invalid_destructuring_fields(
                     &written,
                     &fields,
-                    written_binder,
+                    site,
                 );
             }
             covered.extend(cursor..cursor.saturating_add(offset));
@@ -354,13 +368,13 @@ impl<'unit> Checker<'_, 'unit> {
                 return self
                     .types
                     .declarations
-                    .invalid_destructuring_fields(&written, &fields, node);
+                    .invalid_destructuring_fields(&written, &fields, site);
             }
             covered.extend(cursor..fields.len());
         }
         let covered = self
             .types
-            .covered_field_releases(check_context, place, &fields, &covered)?;
+            .covered_field_releases(check_context, node, &fields, &covered)?;
         Ok(Checker::continuing_statement(
             CheckedStatement::DestructuringLet {
                 node_path: self.types.declarations.tree.path(node)?.clone(),
@@ -374,7 +388,7 @@ impl<'unit> Checker<'_, 'unit> {
     }
 
     /// Checks `return e1, ..., en;` in a declaration that writes an ordered
-    /// result list [GRAM-2, GRAM-4, FN-1, CALL-4].
+    /// result list [GRAM-2, GRAM-4, FN-1, REL-3].
     ///
     /// Expression i produces result ordinal i under exactly the ordinary
     /// return judgment for that ordinal's written `rtype`, and the statement
@@ -402,13 +416,14 @@ impl<'unit> Checker<'_, 'unit> {
         let mut fields = Vec::with_capacity(expressions.len());
         let mut effects = super::super::EffectSet::NONE;
         for (expression_node, declared) in expressions.iter().zip(&function.results) {
-            self.types.declarations.check_return_implicit_read(
-                context,
-                *expression_node,
-                bindings,
-            )?;
+            self.check_return_implicit_read(context, *expression_node, declared.ty, bindings)?;
             let value =
                 self.check_expression(context, *expression_node, bindings, scope.loops.len())?;
+            // [REF-3, FN-1] a result ordinal is owned, so a reference written
+            // at one is the escape violation itself and no return candidate.
+            self.types
+                .declarations
+                .reject_escaping_reference(&value, *expression_node)?;
             if value.expression.ty() != declared.ty || value.mode != CheckedMode::Own {
                 return Err(CheckStop::source_issue(crate::SemanticIssue {
                     rule: SemanticRule::Fn1,
@@ -418,13 +433,10 @@ impl<'unit> Checker<'_, 'unit> {
                     ),
                     kind: SemanticIssueKind::ReturnMismatch,
                     request: None,
+                    further: Vec::new(),
+                    unformed: None,
                 }));
             }
-            // [REF-3] a result ordinal is owned, so a reference written at
-            // one is the escape violation itself.
-            self.types
-                .declarations
-                .reject_escaping_reference(&value, *expression_node)?;
             effects = effects.union(value.effects);
             fields.push(value.expression);
         }
@@ -433,13 +445,12 @@ impl<'unit> Checker<'_, 'unit> {
             statement: CheckedStatement::Return {
                 node_path: node_path.clone(),
                 // A result list is a compiler-owned nominal, which declares
-                // no type invariant [TYPE-11].
+                // no type invariant.
                 value: super::super::super::model::CheckedExpression::ConstructStruct {
                     carrier: node_path,
                     nominal,
                     fields,
                     invariants: Vec::new(),
-                    invariant_arguments: Vec::new(),
                 },
                 drops: self.types.live_affine_drops(
                     check_context,
@@ -486,7 +497,11 @@ impl<'unit> Checker<'_, 'unit> {
         // it names is reached only through `^`, so a bare holder written
         // here is that missing step. A `Box` is not one of these at v0.60:
         // its content is the ordinary field `inner` [TYPE-9], so a `Box`
-        // operand is [ERR-3]'s own wrong-operand rejection below.
+        // operand is [ERR-3]'s own wrong-operand rejection below, and so is a
+        // reference that is no implicit read.
+        if self.types.declarations.is_no_implicit_read(&value) {
+            return self.invalid_propagation(propagate, function.result, &value, false);
+        }
         if value.mode != CheckedMode::Own {
             return self.types.declarations.issue_node(
                 SemanticRule::Type7,
@@ -519,7 +534,7 @@ impl<'unit> Checker<'_, 'unit> {
             return self.invalid_propagation(
                 propagate,
                 function.result,
-                value.expression.ty(),
+                &value,
                 false,
             );
         };
@@ -529,7 +544,7 @@ impl<'unit> Checker<'_, 'unit> {
             return self.invalid_propagation(
                 propagate,
                 function.result,
-                value.expression.ty(),
+                &value,
                 false,
             );
         };
@@ -537,7 +552,7 @@ impl<'unit> Checker<'_, 'unit> {
             return self.invalid_propagation(
                 propagate,
                 function.result,
-                value.expression.ty(),
+                &value,
                 true,
             );
         };
@@ -547,7 +562,7 @@ impl<'unit> Checker<'_, 'unit> {
             return self.invalid_propagation(
                 propagate,
                 function.result,
-                value.expression.ty(),
+                &value,
                 true,
             );
         };
@@ -555,7 +570,7 @@ impl<'unit> Checker<'_, 'unit> {
             return self.invalid_propagation(
                 propagate,
                 function.result,
-                value.expression.ty(),
+                &value,
                 true,
             );
         }
@@ -607,11 +622,16 @@ impl<'unit> Checker<'_, 'unit> {
         &self,
         node: NodeId,
         enclosing_return: CheckedType,
-        operand: CheckedType,
+        operand: &TypedExpression,
         operand_is_result: bool,
     ) -> Result<ResultValue, CheckStop> {
         let enclosing_return_type = self.types.checked_type_name(enclosing_return)?;
-        let operand_type = self.types.checked_type_name(operand)?;
+        let operand_type = if self.types.declarations.is_no_implicit_read(operand) {
+            self.types
+                .checked_value_name(operand.mode, operand.expression.ty())?
+        } else {
+            self.types.checked_type_name(operand.expression.ty())?
+        };
         let mechanical_fix = super::super::repairs::writer_operations::propagation_repair(
             &enclosing_return_type,
             &operand_type,
@@ -631,7 +651,7 @@ impl<'unit> Checker<'_, 'unit> {
 
 impl<'unit> TypeContext<'unit> {
     /// The result-list nominal a checked value carries, when it is one
-    /// [GRAM-2, CALL-4].
+    /// [GRAM-2, REL-3].
     ///
     /// A destructuring binder list and a `set` target list are the two places
     /// that name a callee's result ordinals again, and both ask this one
@@ -684,14 +704,14 @@ impl<'unit> TypeContext<'unit> {
     /// [WIN-3, STOR-3] the compiler-derived release of every field a final
     /// `..` covers.
     ///
-    /// The owner ceases to exist at the statement, so each covered field's
-    /// own release action runs there. A covered field that is linear has no
-    /// such action: it is a remaining linear part of a consumed owner, which
-    /// is [WIN-3]'s hard error at the complete consumed `place`.
+    /// The owner ceases to exist at the statement, so each covered field's own release action runs
+    /// there. A covered field that is linear has no such action: it is a remaining linear part of a
+    /// consumed owner, which is [WIN-3]'s hard error at the complete consumed `place`, and under
+    /// the specification [PROV-7]'s at the destructuring that covers it.
     fn covered_field_releases(
         &self,
         check_context: &CheckContext<'_>,
-        place: NodeId,
+        destructuring: NodeId,
         fields: &[super::super::super::model::CheckedField],
         covered: &[usize],
     ) -> Result<Vec<CheckedProjectedDrop>, CheckStop> {
@@ -705,8 +725,8 @@ impl<'unit> TypeContext<'unit> {
                 .is_some()
             {
                 return self.declarations.issue_node(
-                    SemanticRule::Win3,
-                    place,
+                    SemanticRule::Prov7,
+                    destructuring,
                     SemanticIssueKind::InvalidElementMove {
                         mechanical_fix:
                             "take it in the same destructuring: let N(f: a, ..) = move v;",
@@ -958,7 +978,7 @@ impl<'unit> DeclarationInventory<'unit> {
             ),
         )
     }
-    /// [GRAM-10] the destructuring consume writes every declared field of its
+    /// [GRAM-8] the destructuring consume writes every declared field of its
     /// nominal exactly once, in declared order.
     fn invalid_destructuring_fields<T>(
         &self,
@@ -967,7 +987,7 @@ impl<'unit> DeclarationInventory<'unit> {
         node: NodeId,
     ) -> Result<T, CheckStop> {
         self.issue_node(
-            SemanticRule::Gram10,
+            SemanticRule::Gram8,
             node,
             SemanticIssueKind::InvalidMatchFields {
                 variant: written.to_owned(),
@@ -998,32 +1018,36 @@ impl<'unit> DeclarationInventory<'unit> {
     /// content type is declared is not an implicit read at all: it is the
     /// ordinary [FN-1] return type mismatch, whose fix names the content's
     /// own field step `move holder.inner` [TYPE-9].
-    pub(super) fn check_return_implicit_read(
+    ///
+    /// Gives the returned atom where it is one for a result of type
+    /// `required`.
+    pub(super) fn return_implicit_read(
         &self,
         context: FunctionContext<'_, '_>,
         expression_node: NodeId,
+        required: CheckedType,
         bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Result<(), CheckStop> {
+    ) -> Result<Option<NodeId>, CheckStop> {
         let FunctionContext {
             check_context,
             function,
         } = context;
         if function.result_mode != CheckedMode::Own {
-            return Ok(());
+            return Ok(None);
         }
         // An infix expression reads its operands as operands, not as the
         // returned value, so it has no implicit read at return position.
         let Some(atom) = self.tree.sole_expression_child(expression_node)? else {
-            return Ok(());
+            return Ok(None);
         };
         if self.tree.production(atom)? != Production::Atom {
-            return Ok(());
+            return Ok(None);
         }
         let Some(place) = self.tree.first_child_with(atom, Production::Place)? else {
-            return Ok(());
+            return Ok(None);
         };
         let Some(pbase) = self.tree.first_child_with(place, Production::Pbase)? else {
-            return Ok(());
+            return Ok(None);
         };
         if !self.tree.children(pbase)?.is_empty()
             || !self
@@ -1031,7 +1055,7 @@ impl<'unit> DeclarationInventory<'unit> {
                 .children_with(place, Production::Psuffix)?
                 .is_empty()
         {
-            return Ok(());
+            return Ok(None);
         }
         let usage = self.use_at(check_context, pbase, LexicalUseRole::PlaceBase)?;
         let ResolvedTarget::Source {
@@ -1039,28 +1063,15 @@ impl<'unit> DeclarationInventory<'unit> {
             class: DeclarationClass::Value,
         } = usage.target()
         else {
-            return Ok(());
+            return Ok(None);
         };
         let Some(local) = bindings.get(&declaration) else {
-            return Ok(());
+            return Ok(None);
         };
-        if !local.live {
-            return Ok(());
+        if !local.live || self.names_run(local.mode) {
+            return Ok(None);
         }
-        let referent = if local.mode == CheckedMode::Own {
-            None
-        } else {
-            Some(local.ty)
-        };
-        if referent == Some(function.result) {
-            return self.issue_node(
-                SemanticRule::Type7,
-                expression_node,
-                SemanticIssueKind::MissingDereference {
-                    mechanical_fix: "write `holder^`".to_owned(),
-                },
-            );
-        }
-        Ok(())
+        let implicit = local.mode != CheckedMode::Own && local.ty == required;
+        Ok(implicit.then_some(atom))
     }
 }

@@ -1,5 +1,5 @@
-//! [STATE-2] the fact sources (C4): each source's facts, written here from
-//! the draft's rules, and the answers the walk gives the checker's records.
+//! [STATE-2] the fact sources (C4): each source's facts, written here from the specification's
+//! rules, and the answers the walk gives the checker's records.
 //!
 //! A step test applies one row of OP-17's table to values of a state; a
 //! program test checks a fixture with the ordinary checker, keeps the
@@ -18,7 +18,7 @@ use super::operations::{
     integer_row, reinterpret_facts, relation, sum,
 };
 use super::payloads::Disposition;
-use super::{Claim, ExitAnswer, Goal, Slot, Sources, Unsupported};
+use super::{Claim, ExitAnswer, Goal, Slot, Sources};
 use crate::SemanticOutcome;
 use crate::diagnostic_repairs::{described, sources as words};
 use crate::ir::{
@@ -862,11 +862,10 @@ fn a_constant_operand_is_one_valued_interval() {
     });
 }
 
-/// [MSR-1] a constant array's `len` is its length where it is read. A
-/// window's length at most its capacity is no fact of the read: the
-/// derivation gives it at every read of a length, a contract's included
-/// (`a_measure_has_the_measure_that_bounds_it_beside_it`), so the source
-/// states it once.
+/// [MSR-1, STATE-2] where it is read, a constant array's `len` is its length
+/// and a window's is at most its capacity. Each is a fact of the measure's
+/// cell and no other fact names the length, so it gives a join no state form
+/// [STATE-4].
 #[test]
 fn measure_reads_state_their_cells() {
     let items = "fn sized(a: Array<u64, 4>) -> r: u64 pure {\n  let n = a.len;\n  return n;\n}\n\nfn filled(row: &Slots<u64, 4>) -> r: u64 reads(row) {\n  let n = row^.len;\n  return n;\n}\n";
@@ -875,7 +874,7 @@ fn measure_reads_state_their_cells() {
         let form = kept(&forms, name);
         let mut state = form.state().expect("the state forms");
         form.sources(&mut state, &mut proved()).expect("the sources form");
-        let (at, result) = instructions(&form.form)
+        let (at, result, place) = instructions(&form.form)
             .into_iter()
             .find_map(|(at, instruction)| match instruction {
                 IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place, .. })
@@ -884,23 +883,24 @@ fn measure_reads_state_their_cells() {
                         Some(crate::ir::IrStep::Measure(CheckedMeasure::Length))
                     ) =>
                 {
-                    Some((at, *result))
+                    Some((at, *result, *place))
                 }
                 _ => None,
             })
             .expect("a measure read");
         let n = state.class(result).expect("a class");
         let facts = state.facts(next(at)).expect("facts");
-        let mentions = facts.iter().any(|fact| match fact {
-            Fact::Relation(Relation::Atom(crate::semantic::kernel::relation::Atom::Compare(compare))) => {
-                compare.terms().contains(&(n, Num::ONE))
+        let relation = match expect {
+            Some(length) => atom(&[(n, 1)], Written::Equal, &[], length),
+            None => {
+                let keep = form.form.analysis.places[place.index()].steps.len() - 1;
+                let capacity = state.place_measure(at, place, keep, CheckedMeasure::Capacity);
+                let capacity = capacity.expect("the capacity forms").expect("a capacity");
+                atom(&[(n, 1)], Written::LessEqual, &[(capacity, 1)], 0)
             }
-            _ => false,
-        });
-        match expect {
-            Some(length) => assert!(facts.contains(&holds(&[(n, 1)], Written::Equal, &[], length)), "{name}: {facts:?}"),
-            None => assert!(!mentions, "{name}: no fact of the read names its length: {facts:?}"),
-        }
+        };
+        let naming = facts.iter().filter(|fact| fact.values().contains(&n)).collect::<Vec<_>>();
+        assert_eq!(naming, [&Fact::Measured { relation }], "{name}: {facts:?}");
     }
 }
 
@@ -1256,7 +1256,7 @@ fn a_calls_postconditions_hold_on_its_new_versions() {
     });
 }
 
-/// [CALL-4, CALL-6, REL-6] a function that writes a result list names its
+/// [REL-3, CALL-6, REL-6] a function that writes a result list names its
 /// result at ordinal k as field k of the value it returns: each clause is
 /// owed of that field at the exits, a routed one of its variant field where
 /// that result holds the variant, and after a call each holds of the call's
@@ -1344,7 +1344,7 @@ fn an_exchange_exit_goal_names_the_value_the_entry_fact_bounds() {
         let Slot::Exits(exits) = &sources.answers[record] else {
             panic!("exits: {:?}", sources.answers[record]);
         };
-        let [ExitAnswer::Judged { point: exit, answer }] = exits.as_slice() else {
+        let [ExitAnswer::Judged { point: exit, answer, .. }] = exits.as_slice() else {
             panic!("one judged exit: {exits:?}");
         };
         let Claim::Relation(goal) = &answer.goal.claim else {
@@ -1469,6 +1469,21 @@ fn postcondition_records_are_answered_at_each_exit() {
     assert_eq!(sources.unselected, vec![u32::try_from(record).expect("a record number")]);
 }
 
+/// [REF-4, DIAG-1] Reporting an open bound on a captured length must
+/// not look for a length on the element type of the range.
+#[test]
+fn an_open_bound_can_name_the_length_of_a_range_of_structs() {
+    let items = "fn index(a: Array<Inner, 4>, b: Array<u64, 4>) -> r: u64 pure {
+  let part = &a[0_u64..2_u64];
+  return b[part^.len];
+}
+";
+    with_sources_of(items, "index", &mut open(), |form, _, sources| {
+        let bound = answer_of(form, sources, RecordKind::Bounds);
+        assert!(matches!(bound.outcome, Outcome::Open { .. }), "{bound:?}");
+    });
+}
+
 /// [OP-4, REF-4] a subscript's bounds record and a range formation's two
 /// records are answered over the place's values.
 #[test]
@@ -1516,7 +1531,7 @@ fn bounds_and_range_formation_records_are_answered() {
 /// subscript's `OP-4` at its site, a call requirement's callee and clause,
 /// a postcondition's block and ordinal, shared by its exits.
 #[test]
-fn keys_follow_the_draft_key() {
+fn keys_follow_the_goal_s_key() {
     let items = format!(
         "{NEED}\nfn index(a: Array<u64, 4>, i: u64) -> r: u64 pure contract {{\n  requires i < 4_u64;\n}} {{\n  let x = a[i];\n  return x;\n}}\n\n{EXITS}"
     );
@@ -1783,17 +1798,14 @@ fn a_checked_rows_ok_facts_read_the_intervals_before_its_step() {
     assert!(!holds_somehow(&facts, &narrowed), "no hull over the tested point's intervals: {facts:?}");
 }
 
-/// [CALL-6] a call through a function-kind formal, whose contract the
-/// contract table does not hold, is listed among the facts not formed.
+/// [FN-5] a call through a function-kind formal is judged by the formal's
+/// contract, whose relations the contract table holds apart from the
+/// supplied function's.
 #[test]
-fn a_formals_call_lists_its_contract_as_not_formed() {
+fn a_formals_call_is_judged_by_the_formals_contract() {
     let items = "interface Make {\n  fn make(value: u64) -> result: u64 pure contract {\n    ensures result == value;\n  };\n}\n\nfn same(value: u64) -> result: u64 pure contract {\n  ensures result == value;\n} {\n  return value;\n}\n\nbinding Same : Make {\n  make = same;\n}\n\nfn relay<interface Make>(value: u64) -> result: u64 pure {\n  let made = Make::make(value: value);\n  return made;\n}\n\nfn use_relay() -> result: u64 pure {\n  return relay::<Same>(value: 1_u64);\n}\n";
     with_sources_of(items, "relay", &mut proved(), |_, _, sources| {
-        assert!(
-            sources.unformed.contains(&Unsupported::FormalContract),
-            "the formal's contract is listed: {:?}",
-            sources.unformed
-        );
+        assert!(sources.unformed.is_empty(), "the formal's contract is formed: {:?}", sources.unformed);
     });
 }
 
@@ -1936,7 +1948,7 @@ fn a_record_that_reads_a_const_generic_is_answered() {
             Slot::Exits(exits) => exits
                 .iter()
                 .all(|exit| matches!(exit, ExitAnswer::Judged { answer, .. } if answer.outcome == Outcome::Proved)),
-            Slot::Inputs(_) | Slot::Certified | Slot::Unowed | Slot::Unanswered | Slot::Condition(_) => false,
+            Slot::Inputs(_) | Slot::Unowed | Slot::Unanswered | Slot::Condition(_) => false,
         };
         assert!(proved, "{name}: {:?}", sources.answers[record]);
     }

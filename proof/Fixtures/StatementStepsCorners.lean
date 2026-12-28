@@ -8,7 +8,7 @@ import Whitefoot.FirstCaseState
 Programs beside those of `StatementStepsTesting.lean`: a result list, a
 propagation, a started call, an exchange, a const arm or a made object inside
 another form, at a changed subscript, through a reference or with a part moved
-out. What a run holds is read off the draft: a call gives its results by
+out. What a run holds is read off the specification: a call gives its results by
 position [FN-1], a failure returns through every scope it is in [ERR-3, STOR-3],
 a return joins what its activation started whether or not it started anything
 [WAIT-3], an exchange writes each place's old value into the other, its
@@ -363,7 +363,7 @@ private def Made.failures (t : Made) : List String :=
       let prm := FirstCaseCorners.releasing t.handles
       let c := srcCode prm (stateParamsOf prm src) src
       (runProblemsOf { source := src, params := prm }
-        ({ src, sym := c, derives := firstCaseDerives, hist := fun _ => (), referent := referentBinding } :
+        ({ src, sym := c, derives := firstCaseDerives, hist := ValidityDigest.ofTrace, referent := referentBinding } :
           FactsSpec firstCaseStateSetting)).take 2 ++
         codeProblems prm src c firstCaseDerives ++ unnoticedOf prm src c firstCaseDerives).map (s!"{t.what}: " ++ ·)
 

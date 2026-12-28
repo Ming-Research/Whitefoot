@@ -1,0 +1,13 @@
+fn held(count: u64, cut: u64) -> result: Bool pure {
+  return count < cut;
+}
+
+fn probe(count: u64, cut: u64) -> result: unit pure contract {
+  requires held(count: count, cut: cut);
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

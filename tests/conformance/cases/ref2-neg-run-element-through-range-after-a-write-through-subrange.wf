@@ -1,0 +1,20 @@
+struct Slot {
+  k: u64;
+  n: u64;
+}
+
+fn probe(outer: &Slots<Slot, 3>) -> result: u64 writes(outer) {
+  doc "REF-2, OWN-7: The element is replaced through a range of a range and the reference to its field was formed through a range, so both name one element and the write replaces a proper prefix of the path.";
+  if outer^.len == 0_u64 {
+    return 0_u64;
+  }
+  let part = &outer^[0_u64..1_u64];
+  let sub = &part^[0_u64..1_u64];
+  let kept = &part^[0_u64].k;
+  set sub^[0_u64] = Slot(k: 1_u64, n: 2_u64);
+  return kept^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

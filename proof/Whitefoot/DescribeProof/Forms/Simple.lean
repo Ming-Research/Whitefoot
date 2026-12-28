@@ -16,15 +16,16 @@ open DescribeProof.Formed
 
 section Simple
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {m : Machine SourcePt}
+  {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {pi : PosInfo}
-  {rd : ActReads (R.setting src)} {fuel : Nat} {name : String} {pos : SPos} {phase : Nat} {caller : Option ActId}
+  {rd : ActReads (R.setting src)} {fuel : Nat} {name : String} {pos : SPos} {phase : Nat} {caller : Option SiteCaller}
   {acc : List RowEvent}
 
 /-! ## Rows that only go on -/
 
-theorem loop_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel)
+theorem loop_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel)
     (kind : pi.stmt.prod = "loop_stmt")
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
@@ -33,7 +34,7 @@ theorem loop_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos
   · simp only [stmtEdges, early0, test, kind, Option.getD_none, ↓reduceIte]
   · simp only [stmtRow, early0, kind, ↓reduceIte]
 
-theorem loop_empty_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 1, caller⟩ pi rd fuel)
+theorem loop_empty_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 1, caller⟩ pi rd fuel)
     (kind : pi.stmt.prod = "loop_stmt")
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 1, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 1, caller⟩ pi rd fuel a.store acc := by
@@ -42,7 +43,7 @@ theorem loop_empty_takes (row : AtRow R src env m prior s f st0 strand fn ⟨nam
   · simp only [stmtEdges, early1, test, kind, Option.getD_none, ↓reduceIte]
   · simp only [stmtRow, early1, kind, ↓reduceIte]
 
-theorem invariant_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel)
+theorem invariant_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel)
     (kind : pi.stmt.prod = "invariant_stmt")
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
@@ -52,7 +53,7 @@ theorem invariant_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name
   · simp only [stmtEdges, early0, test, kind, Option.getD_none, ↓reduceIte]
   · simp only [stmtRow, early0, kind, next, ↓reduceIte]
 
-theorem expr_after_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 1, caller⟩ pi rd fuel)
+theorem expr_after_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 1, caller⟩ pi rd fuel)
     (kind : pi.stmt.prod = "expr_stmt")
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 1, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 1, caller⟩ pi rd fuel a.store acc := by
@@ -62,7 +63,7 @@ theorem expr_after_takes (row : AtRow R src env m prior s f st0 strand fn ⟨nam
   · simp only [stmtEdges, early1, test, kind, Option.getD_none, ↓reduceIte]
   · simp only [stmtRow, early1, kind, next, ↓reduceIte]
 
-theorem atomic_after_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 8, caller⟩ pi rd fuel)
+theorem atomic_after_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 8, caller⟩ pi rd fuel)
     (kind : pi.stmt.prod = "atomic_stmt")
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 8, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 8, caller⟩ pi rd fuel a.store acc := by
@@ -72,7 +73,7 @@ theorem atomic_after_takes (row : AtRow R src env m prior s f st0 strand fn ⟨n
   · simp only [stmtEdges, early8, test, kind, Option.getD_none, ↓reduceIte]
   · simp only [stmtRow, early8, kind, next, ↓reduceIte]
 
-theorem break_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, phase, caller⟩ pi rd fuel)
+theorem break_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, phase, caller⟩ pi rd fuel)
     (kind : pi.stmt.prod = "break_stmt") (at_ : phase = 0 ∨ phase = 13)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, phase, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, phase, caller⟩ pi rd fuel a.store acc := by
@@ -89,7 +90,7 @@ theorem break_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, po
     · rcases at_ with rfl | rfl <;>
       simp only [stmtRow, early0, early13, kind, loop, ↓reduceIte]
 
-theorem continue_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, phase, caller⟩ pi rd fuel)
+theorem continue_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, phase, caller⟩ pi rd fuel)
     (kind : pi.stmt.prod = "continue_stmt") (at_ : phase = 0 ∨ phase = 13)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, phase, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, phase, caller⟩ pi rd fuel a.store acc := by
@@ -109,13 +110,14 @@ theorem continue_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name,
 
 /-! ## An expression evaluated for its effects -/
 
-theorem expr_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel)
+theorem expr_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel)
     (kind : pi.stmt.prod = "expr_stmt") {c : Tree} {rest : List Tree} (kids : pi.stmt.kids = c :: rest)
-    (inside : WalkedIn pi.stmt (.node "expr" [c]))
+    (inside : (f.point.pos, .node "expr" [c]) ∈ typedExprs fn)
     (call : callOf (R.params src) (R.source src) (.node "expr" [c]) = none)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) (.node "expr" [c]) = none)
     (spawn : spawnOf (R.params src) (R.source src) (.node "expr" [c]) = none)
     (object : objectOf (R.params src) (R.source src) (.node "expr" [c]) = none)
+    (library : ∀ marked, instanceOf? (R.params src) (R.source src) name marked (.node "expr" [c]) = none)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
@@ -139,7 +141,7 @@ theorem expr_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos
     have stood := begun.stood
     revert stood
     rw [edges]
-    simp only [stmtRow, early0, kind, kids, call, spawn, object, next, row.scope, row.fuels, ↓reduceIte]
+    simp only [stmtRow, early0, kind, kids, call, spawn, object, library, next, row.scope, row.fuels, ↓reduceIte]
     intro stood
     refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along edge_ stood ?_
     intro h b out acc along _ stood _
@@ -170,7 +172,7 @@ theorem binder_own (x : String) (pos : SPos) : referentBinding (binderName x pos
 /-- A root that stands for no referent is the activation's binding of its
 name. -/
 theorem reading_place {root : String} (own : referentBinding root = none) :
-    (R.reading src m prior s f).place root = some (Place.binding f.act root) := by
+    (R.reading src m prior s f).place root = some (Place.binding f.readAct root) := by
   show placesAt _ _ _ _ root = _
   unfold placesAt
   rw [own]
@@ -180,23 +182,27 @@ root. -/
 theorem declares {done : List (Act (R.setting src))} (along : Along R src m prior s f st0 inputs done a held)
     (rootless : Rootless done) {x root v ver : String} (own : referentBinding root = none) {h : Held}
     (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
-      contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon v) = some h) :
+      contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon v) = some h ∧
+        ValueTyped (st0.applyAll done) w v) :
     ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
-      WrittenAt (st0.applyAll done) w a (Place.binding f.act root) (some h) (.declare x root v ver) := by
+      WrittenAt (st0.applyAll done) w a (Place.binding f.readAct root) (some h) (.declare x root v ver) ∧
+        WriteStands (st0.applyAll done) w a (.declare x root v ver) := by
   intro w holds covers
   obtain ⟨_, _, _, place⟩ := acts_back along.taken ⟨w, holds, covers⟩
-  exact ⟨(place root (unplaced rootless root)).trans (reading_place own), (value w holds covers).symm⟩
+  exact ⟨⟨own, (place root (unplaced rootless root)).trans (reading_place own), (value w holds covers).1.symm, rfl⟩,
+    (value w holds covers).2⟩
 
-theorem let_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel)
+theorem let_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel)
     (kind : pi.stmt.prod = "let_stmt") (form : formOf pi.stmt = none) (noValue : valueForm? pi.stmt = none)
     (noOutcome : propagated? pi.stmt = none) {k : Tree} {x : Tok} {rest : List Tree}
     (kids : pi.stmt.kids = k :: .leaf x :: rest) {rhs e : Tree}
     (right : (k :: .leaf x :: rest).find? (·.prod == "ordinary_let_rhs") = some rhs)
-    (expr : rhs.kids.find? (·.prod == "expr") = some e) (inside : WalkedIn pi.stmt e)
-    (call : callOf (R.params src) (R.source src) e = none)
+    (expr : rhs.kids.find? (·.prod == "expr") = some e) (inside : (f.point.pos, e) ∈ typedExprs fn)
+    (given : (rd.exprTy e).isSome = true) (call : callOf (R.params src) (R.source src) e = none)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = none)
     (spawn : spawnOf (R.params src) (R.source src) e = none)
     (object : objectOf (R.params src) (R.source src) e = none)
+    (library : ∀ marked, instanceOf? (R.params src) (R.source src) name marked e = none)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
   have test : testKind? pi.stmt = none := by simp [testKind?, noValue, kind]
@@ -222,14 +228,15 @@ theorem let_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos,
     have stood := begun.stood
     revert stood
     rw [edges]
-    simp only [stmtRow, early0, kind, form, noValue, kids, right, expr, call, spawn, object, next, row.scope, row.fuels,
-      Nat.zero_ne_one, beq_iff_eq, ↓reduceIte]
+    simp only [stmtRow, early0, kind, form, noValue, kids, right, expr, call, spawn, object, library, next, row.scope,
+      row.fuels, Nat.zero_ne_one, beq_iff_eq, ↓reduceIte]
     intro stood
     refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along
       edge_.before stood ?_
     intro h b out acc along _ stood value
-    refine does_write row.writes row.ready row.at_ row.plain along edge_
-      (fun _ => declares along (expr_rootless gives) (binder_own _ _) value) stood fun c last acc along' stood _ => ?_
+    refine does_write row.writes row.ready row.at_ row.plain along edge_ trivial
+      (fun _ => declares along (expr_rootless gives) (binder_own _ _) fun v holds covers =>
+        ⟨(value v holds covers).1, (value v holds covers).2 given⟩) stood fun c last acc along' stood _ => ?_
     exact does_edge (pt := ⟨name, pos, 0, caller⟩) row.named along' stood.valid (.refl _) fun _ mem => mem
 
 end Simple

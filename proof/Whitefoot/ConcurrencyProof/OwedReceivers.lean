@@ -168,7 +168,7 @@ theorem controlStep {f : Frame P} {callers : List (Frame P)} {ctl : Control P} {
     · exact set hs idle
     · exact set hs fun i p mem => by simp at mem
     · exact set hs idle
-  | tail entry args rel => exact set (ReplaySteps.tail_strands ok) fun i p mem => by simp [owes] at mem
+  | tail entry args rel => exact set (Strands.tail_strands ok) fun i p mem => by simp [owes] at mem
   | start entry args dest next walk =>
     simp only [applyControl] at ok
     cases ok
@@ -231,7 +231,7 @@ theorem controlStep {f : Frame P} {callers : List (Frame P)} {ctl : Control P} {
                (by rw [Machine.emit_strands, Strands.setCounts_strands]) idle)
       exact set hs none
   | input dest next => exact set (ReplaySteps.input_strands ok) idle
-  | endExecution fn args status =>
+  | endExecution fn args status dest =>
     have same : n.strands = v.strands := by
       simp only [applyControl] at ok
       split at ok

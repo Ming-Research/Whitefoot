@@ -31,7 +31,7 @@ def shares (tc : TypeCells T) (L : Lowered) (m : Machine Pt) (st : Strand Pt) : 
   st.frames.all fun f =>
     match nodeAt? tc L.prog L.pr f.point.1 f.point.2 with
     | some (c, a, _) =>
-      targetsShared tc Sym.own m.store (stackRootTy L.prog (fun p => some p) st.frames m.store)
+      targetsShared tc Sym.own m.store (stackRootTy L.prog { node := fun p => some p } st.frames m.store)
         c.body f.act (fun _ => none) a
     | none => false
 
@@ -59,7 +59,7 @@ def staticsBesideTyping (tc : TypeCells T) (L : Lowered) : Bool :=
   accepted tc L.pr L.prog && programFormed tc L.pr L.prog && programArgsApart tc L.pr L.prog &&
     tailArgsFromParams tc L.pr L.prog && rowsCover tc L.pr L.prog && writesFromRows L.prog &&
     refArgsApart tc L.pr L.prog && namesFormed L.prog &&
-    entryTakesNothing L.prog && noReboundHolders tc L.pr L.prog &&
+    entryHasNoParameter L.prog && noReboundHolders tc L.pr L.prog &&
     constantsHeld tc L.prog (Machine.start L : Machine Pt).store && L.insAgree
 
 /-- Check the rows independently of the static premises, using the same
@@ -67,9 +67,9 @@ analysis at each visit to a node across interleavings. -/
 def realized (tc : TypeCells T) (L : Lowered) : Bool :=
   let ins := L.prog.zipIdx.map fun (b, i) => (analyzeBody tc (L.pr i) b).pass.ins
   walk L env (fun m => envFree L m && m.record &&
-    realizedAt L tc L.prog L.pr (fun p => some p) Sym.own (fun fn _ => ins.getD fn []) m)
-    (Created.next L tc L.prog fun p => some p) (fun a _ => a.ok) 40
-    (Created.start L tc L.prog fun p => some p) (Machine.start L)
+    realizedAt L tc L.prog L.pr { node := fun p => some p } Sym.own (fun fn _ => ins.getD fn []) m)
+    (Created.next L tc L.prog { node := fun p => some p }) (fun a _ => a.ok) 40
+    (Created.start L tc L.prog { node := fun p => some p }) (Machine.start L)
 
 /-- Whether the row the root strand's first frame is about to run fails the
 check of the open state at the row's exit (`openStateFit`). -/
@@ -133,10 +133,10 @@ def skippedEnd : Body T :=
       nd [.atomicEnd "z"] [2],
       nd [.scopeExit [["z"]]] [4],
       nd [] [] (some 1),
-      nd [.ret none none] []] }
+      nd [.ret [] none] []] }
 
 def writer (whole : Bool) : Body T :=
-  { params := [("c", "Shared", .own)], locals := [("w", "Status", .ref)], result := some "unit",
+  { params := [("c", "Shared", .own)], locals := [("w", "Status", .ref)], results := ["unit"],
     nodes := [
       nd [.atomicBegin "w" (B "c") []] [1],
       nd [if whole then .assign (via "w") (.leaf (lit (status 1)))
@@ -153,7 +153,7 @@ def interference (whole : Bool) : Lowered := { prog := [
       nd [.handle "g" (B "h")] [2],
       nd [.atomicBegin "x" (B "h") []] [3],
       nd [.formRef "r" (via "x" [.field 0])] [4],
-      nd [.call 2 [] [] none false] [5],
+      nd [.call 2 [] [] [] false] [5],
       nd [.start 1 [mv (B "g")] none] [6],
       nd [.join] [7],
       nd [.atomicEnd "x"] [8],
@@ -172,23 +172,34 @@ def beforeEnd (m : Machine Pt) : Bool :=
   (m.strand? []).any fun st => st.holding == [([], 0)] &&
     st.frames.head?.any fun f => f.point == (2, 1)
 
+/-- Whether the root strand's frames disagree with the machine while each other
+strand's agree. -/
+def callerDisagrees (L : Lowered) (m : Machine Pt) : Bool :=
+  m.record && m.ended.isNone && m.strands.all fun st => agrees statusCells L m st == (st.id != [])
+
+/-- The callee's end completes the caller's statement: the strand holds the
+object no more, and the caller's reference into the state ends with it
+[SHARE-2], which the caller's code still has as valid. So the caller's frame
+disagrees with the machine from this step on, before another strand writes the
+state. -/
 def endDropsHolding (L : Lowered) : Bool :=
   (atStep L (List.replicate 8 [])).any fun m =>
     beforeEnd m && source statusCells L m && (stepBy L env m []).any fun n =>
-      (n.strand? []).any fun st => st.holding.isEmpty && source statusCells L n &&
-        refValid n.trace parentRef
+      (n.strand? []).any fun st => st.holding.isEmpty && callerDisagrees L n &&
+        !refValid n.trace parentRef
 
+/-- The started call then writes the state, the whole of it or the field alone
+that the caller's reference is to. Neither write makes the caller's frame agree
+again. -/
 def otherStep (whole : Bool) : Bool :=
   let L := interference whole
   (atStep L (List.replicate 13 [] ++ [[0], [0]])).any fun m =>
-    source statusCells L m && exits L m [0] (1, 1) && refValid m.trace parentRef &&
+    callerDisagrees L m && exits L m [0] (1, 1) && !refValid m.trace parentRef &&
       ((m.strand? []).any fun st => st.holding.isEmpty) &&
       ((m.strand? [0]).any fun st => st.holding == [([], 0)]) &&
       (stepBy L env m [0]).any fun n =>
-        n.record && n.ended.isNone && n.store.root? (.state ([], 0)) == some (.owned (status 1)) &&
-          ((n.strand? [0]).any (agrees statusCells L n)) &&
-          ((n.strand? []).any fun st => agrees statusCells L n st == !whole) &&
-          refValid n.trace parentRef == !whole
+        callerDisagrees L n && n.store.root? (.state ([], 0)) == some (.owned (status 1)) &&
+          !refValid n.trace parentRef
 
 #guard skippedEnd.opensOnEntry[1]? == some none
 #guard skippedEnd.opensOnEntry[3]? == some (some none)
@@ -214,7 +225,7 @@ def outsideBlock (whole : Bool) (callee : Body T) : Lowered :=
           nd [.atomicBegin "x" (B "h") []] [4],
           nd [.assign (via "x" [.field 0]) (.leaf (lit (.int 8 false 2))), .scopeExit []] [5],
           nd [.formRef "r" (via "x" [.field 0])] [6],
-          nd [.call 2 [] [] none false] [7],
+          nd [.call 2 [] [] [] false] [7],
           nd [.atomicEnd "x"] [8],
           nd [.scopeExit [["x"]]] [9],
           nd [.join] [10],
@@ -234,13 +245,11 @@ def waitingCaller (whole : Bool) : Bool :=
   (untilPoint L (2, 1) 18 (Machine.start L)).any fun before =>
     beforeEnd before && source statusCells L before &&
     (steps L before [[], [0], [0]]).any fun m =>
-      source statusCells L m && exits L m [0] (1, 1) &&
+      callerDisagrees L m && exits L m [0] (1, 1) &&
       ((m.strand? []).any fun st =>
         st.holding.isEmpty && st.frames.map (·.point) == [(2, 2), (0, 7)]) &&
       (stepBy L env m [0]).any fun n =>
-        n.record && n.ended.isNone && refValid n.trace parentRef == !whole &&
-        ((n.strand? []).any fun st => agrees statusCells L n st == !whole) &&
-        ((n.strand? [0]).any (agrees statusCells L n))
+        callerDisagrees L n && !refValid n.trace parentRef
 
 #guard rejectedGraph (outsideBlock true skippedEnd)
 #guard waitingCaller true
@@ -254,7 +263,7 @@ def endRefused (L : Lowered) : Bool :=
   let ins := L.prog.zipIdx.map fun (b, i) => (analyzeBody statusCells (L.pr i) b).pass.ins
   (untilPoint L (2, 1) 18 (Machine.start L)).any fun m =>
     beforeEnd m && source statusCells L m && stateUnfit statusCells L m &&
-      !realizedAt L statusCells L.prog L.pr (fun p => some p) Sym.own (fun fn _ => ins.getD fn []) m
+      !realizedAt L statusCells L.prog L.pr { node := fun p => some p } Sym.own (fun fn _ => ins.getD fn []) m
 
 #guard [interference true, interference false, outsideBlock true skippedEnd,
   outsideBlock false skippedEnd].all endRefused

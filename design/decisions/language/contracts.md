@@ -17,7 +17,8 @@ A formal member's row and contract are the callable boundary; an actual may refi
 - replaced: Requiring an owned result of a function formal to be fresh was on main; the owner changed it, because it rested on the removed history of owned values and kept ordinary functions that return ownership out of the common callable boundary.
 
 ### decision frame-discharges-unwritten-places
-A binding discharges an interface `ensures` that one integer place or measure ends equal to its entry value when the actual's declared row writes nothing overlapping that place.
+A binding is judged as one call of the actual, so any place the actual does not write keeps its value and proves what the formal promises of it.
+- replaced: comparing the two contracts clause by clause, with a special case for one integer's equality, was on main; the owner changed it, because it refused correct bindings such as a pure actual for `slot^ >= entry(slot)^`.
 - replaced: Requiring the actual to state each such equality in its own `ensures` was on main; the owner changed it, because Halo's host call writes the stack while keeping its length, and a pure Stop implementation keeps that length with no entry clause it may write.
 - rejected: an agent proposed letting implementations declare wider rows than their bodies show; the owner rejected it, because it weakens exact effects for every function only to express a guarantee the absence of writes already gives.
 - rejected: an agent proposed making stubs perform a dummy write; the owner rejected it, because a conforming program would then change runtime state only to justify an erased frame guarantee.
@@ -36,6 +37,9 @@ Supplied behavior carries no assumed equality, comparison or hashing laws.
 - rejected: an agent proposed using an unchecked law as a safety premise; the owner rejected it, because hostile behavior must still keep ownership and proved bounds even when the container holds unexpected contents.
 
 ### decision member-references-through-effect-paths
-A formal member relates references to its caller through substituted effect paths and optional `held` requirements, with no heap region, loan lifetime or store brand.
-- rejected: an agent proposed attaching runtime region identities or storage brands to reference types; the owner rejected it, because references stay local path names in one heap, and a coherent observation needs only a finite caller-statement origin and protected paths.
-- replaced: An effect row as the whole contract of a member was on main; the owner changed it, because reads describe accessed paths but cannot require that two arguments come from one caller-held statement and stay unchanged through it.
+A formal member relates references to its caller through substituted effect paths, with no heap region, loan lifetime or store brand.
+- rejected: an agent proposed attaching runtime region identities or storage brands to reference types; the owner rejected it, because references stay local path names in one heap.
+
+### decision no-contract-requires-a-held-state
+A caller can pass a reference to the whole state of one object. A user function cannot require by contract that the caller holds that object in an atomic statement.
+- replaced: A `requires held` clause naming references protected by one caller-held atomic statement was on main; the owner changed it, because retiring snapshot export left no host function using that guarantee and keeping it would require separate language rules, checks and proofs.

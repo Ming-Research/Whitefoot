@@ -11,7 +11,7 @@ use std::sync::Arc;
 use super::{Fixture, Slot, fixture, fixture_of, invariant_point, prf1, verdict, verdict_and_record};
 use crate::NodePath;
 use crate::ir::IrBlockId;
-use crate::semantic::kernel::certificate::recording::WrittenPremise;
+use crate::semantic::kernel::certificate::written::WrittenPremise;
 use crate::semantic::kernel::certificate::rejection::{Condition, Disposition, Rejection};
 use crate::semantic::kernel::certificate::{Named, Outcome, Premise, Step};
 use crate::semantic::kernel::derive::Outcome as Derived;
@@ -298,9 +298,8 @@ fn a_type_instance_repeats_its_comparison() {
 /// but changes the written literal tested for repetition.
 #[test]
 fn a_type_step_keeps_the_written_coefficients() {
-    // Active TYPE-11 refuses two data on a side before forming any
-    // function. Record the draft formation of that exact declaration
-    // and use it on the walk with the equivalent single bound at entry.
+    // Record the formation of that exact declaration and use it on the walk of a function with the
+    // equivalent single bound at entry.
     let source = format!("struct Part {{
   value: u64;
   invariant small(p): p.value + p.value <= 18_u64;
@@ -326,9 +325,8 @@ fn a_type_step_keeps_the_written_coefficients() {
     assert!(matches!(single, Outcome::TargetNotDerived(_)), "{single:?}");
 }
 
-/// [PRF-2] Substitute the element at a constant index, and compare it
-/// with the same element read through a binding [STATE-3]. Active INV-1
-/// permits only field selections in the comparison's tracked place.
+/// [PRF-2] Substitute the element at a constant index, and compare it with the same element read
+/// through a binding [STATE-3].
 #[test]
 fn a_type_step_can_name_an_array_element() {
     let (test, step) = part_fixture(true);
@@ -441,7 +439,7 @@ fn a_step_naming_an_inactive_type_invariant_states_nothing() {
             lexical: None,
             first_type: Some((declaration, nominal)),
         };
-        table.steps(function, &written).expect("the step is posed").remove(0).premise
+        table.steps(function, &written).remove(0).premise
     };
     assert!(matches!(posed(inactive), Premise::Inactive));
     assert!(matches!(posed(active), Premise::Named(Named { by_type: Some(Ok(_)), .. })));
@@ -672,11 +670,10 @@ fn a_step_naming_an_inactive_instance_states_nothing() {
     assert!(matches!(outcomes.as_slice(), [Outcome::TargetNotDerived(_)]), "{outcomes:?}");
 }
 
-/// The verdict on `enough` with its comparison step recorded as a comparison
-/// of values of type `T` is where `T` is no integer type: refused [REL-5].
-/// The active checker refuses such a step at the symbolic instance, so no
-/// source carries it to a concrete one. `concrete` says whether the judgment
-/// is a concrete instance's of a generic function.
+/// The verdict on `enough` with its comparison step recorded as a comparison of values of type `T`
+/// is where `T` is no integer type: refused [REL-5]. The checker refuses such a step at the
+/// symbolic instance, so no source carries it to a concrete one. `concrete` says whether the
+/// judgment is a concrete instance's of a generic function.
 fn with_refused_comparison(fixture: &Fixture, concrete: bool) -> Outcome {
     let (_, node) = invariant_point(&fixture.kept, "enough");
     let function = fixture.kept.function.id;
@@ -692,8 +689,9 @@ fn with_refused_comparison(fixture: &Fixture, concrete: bool) -> Outcome {
         formed: Err(refused.clone()),
         shape: Err(refused),
         subscripts: Vec::new(),
+        payloads: Vec::new(),
     };
-    let steps = fixture.kept.contracts.steps(function, &written).expect("the steps are posed");
+    let steps = fixture.kept.contracts.steps(function, &written);
     fixture.judge_at("enough", concrete, |own| *own = steps).0
 }
 
@@ -719,7 +717,7 @@ fn a_comparison_step_inactive_at_an_instance_states_nothing() {
 fn written_value(argument: &str) -> String {
     format!(
         "fn probe<T: copy, const n: u64>(value: T, ranks: &Array<T, 1>, words: &Array<u64, 1>, count: u64) -> result: unit pure contract {{
-  requires forall small(q in 0_u64..1_u64): ranks^[q] < 1_u64;
+  requires forall small(q in 0_u64..1_u64): 0_u64 <= ranks^[q], ranks^[q] < 1_u64;
   requires forall within(q in 0_u64..1_u64): n <= words^[q], words^[q] <= count;
 }} {{
   invariant enough: n <= count {{
@@ -750,7 +748,7 @@ fn last_step(fixture: &Fixture, concrete: bool) -> (Premise, Outcome) {
     let mut written = fixture.kept.contracts.certificate(function, &node).expect("a certificate").clone();
     assert!(written.concrete, "a concrete instance of a generic function");
     written.concrete = concrete;
-    let steps = fixture.kept.contracts.steps(function, &written).expect("the steps are posed");
+    let steps = fixture.kept.contracts.steps(function, &written);
     let last = steps.last().expect("a last step").premise.clone();
     (last, fixture.judge_at("enough", concrete, |own| *own = steps).0)
 }
@@ -798,11 +796,9 @@ fn a_step_whose_written_value_does_not_form_at_an_instance_states_nothing() {
     inactive_by_its_value("words^[ranks^[0_u64]]", false);
 }
 
-/// [PRF-1, REL-3, FN-2] a named step that writes a value of type `Bool` in
-/// the place of its fact's bound variable fails formation, at that value, in
-/// a generic function's written body as in a nongeneric function: no type
-/// argument makes it right, so it is not inactive there. The active checker
-/// refuses each source too, after the certificate is recorded.
+/// [PRF-1, REL-3, FN-2] a named step that writes a value of type `Bool` in the place of its fact's
+/// bound variable fails formation, at that value, in a generic function's written body as in a
+/// nongeneric function: no type argument makes it right, so it is not inactive there.
 #[test]
 fn a_written_truth_value_for_a_bound_variable_rejects() {
     for generics in ["<T: copy>", ""] {
@@ -835,12 +831,12 @@ fn a_nongeneric_comparison_of_truth_values_rejects() {
     assert_eq!(prf1(&outcome).condition, Condition::Formation, "{outcome:?}");
 }
 
-/// The source of a draft case (`tests/conformance/next/cases`).
-fn draft_case(name: &str) -> String {
+/// The source of a conformance case (`tests/conformance/cases`).
+fn case_text(name: &str) -> String {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("the compiler package lives directly under the repository root")
-        .join("tests/conformance/next/cases")
+        .join("tests/conformance/cases")
         .join(name);
     std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{} reads: {error}", path.display()))
 }
@@ -854,7 +850,7 @@ fn the_share2_cases_need_their_multiplied_step() {
         ("share2-pos-binding-named-only-in-needed-use-step-one-object.wf", CheckedType::Integer(IntegerType::U64)),
         ("share2-pos-binding-named-only-in-needed-inactive-range-use-one-object.wf", CheckedType::Bool),
     ] {
-        let source = draft_case(name);
+        let source = case_text(name);
         let items = source.split("\nfn main()").next().expect("the items before main");
         let call = "\nfn caller(flag: Bool) -> result: u8 pure waits {\n  let answer = certify::<Bool>(value: flag, scale: 2_u64, low: 3_u64, high: 4_u64);\n  return answer;\n}\n";
         let items = if ty == CheckedType::Bool { format!("{items}{call}") } else { items.to_owned() };
@@ -867,12 +863,10 @@ fn the_share2_cases_need_their_multiplied_step() {
     }
 }
 
-/// [PRF-2, REL-3] the lexical lookup also finds a range invariant of a loop
-/// header that encloses the step. At `Bool` that invariant orders no integer
-/// and is inactive as a requirement is: its step states nothing, a target
-/// that holds without it is derived, and one that needs it is not derived. The
-/// comparison step keeps the certificate at `Bool`, where the active checker
-/// drops a step on an inactive fact.
+/// [PRF-2, REL-3] the lexical lookup also finds a range invariant of a loop header that encloses
+/// the step. At `Bool` that invariant orders no integer and is inactive as a requirement is: its
+/// step states nothing, a target that holds without it is derived, and one that needs it is not
+/// derived. The comparison step keeps the certificate at `Bool`.
 #[test]
 fn a_step_naming_an_inactive_loop_invariant_states_nothing() {
     let items = |calls: &str| {

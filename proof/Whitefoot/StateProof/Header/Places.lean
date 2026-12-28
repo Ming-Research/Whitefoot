@@ -273,9 +273,11 @@ theorem one_kept {a b : Owned} {i j : Nat} {r : Path} {x y : Option Owned} (h : 
     rw [← (setAt_shape h).2]
     simpa [Owned.setAt, Owned.partCount, set?_isSome] using hi
   case keyed s =>
-    rcases setAt_tag h with ⟨t, ht, _⟩ | ⟨_, _, _, rfl⟩
+    rcases setAt_tag h with ⟨t, ht, _⟩ | ⟨m, n, eq, rfl⟩
     · simp [Owned.tag?] at ht
-    · simpa [Owned.setAt, Sparse.set?] using hi
+    · obtain rfl : s = m := by cases eq; rfl
+      have kept := setAt_numbers h
+      simpa [Owned.setAt, Sparse.set?, kept] using hi
   all_goals simp [Owned.setAt] at h
 
 /-- A part of a value stays one where another is set, or one below it. -/
@@ -1331,6 +1333,17 @@ def Enough (n : Nat) (o : Owned) : Prop := o.size ≤ n ∨ ∀ i, o.at? [i] = n
 theorem Enough.mono {m n : Nat} {o : Owned} (h : Enough m o) (hn : m ≤ n) : Enough n o :=
   h.imp (fun e => Nat.le_trans e hn) id
 
+/-- An absent entry of a component with a filled default is no larger than the
+component. -/
+theorem filled_size {w : EntryFill} : ∀ s : Sparse, s.numbers = .filled w → w.parts.size + 1 ≤ s.size
+  | .nil _, h => by
+    obtain rfl : _ = EntryDefault.filled w := h
+    cases w <;> simp [EntryFill.parts, Sparse.size, Parts.size, Owned.size]
+  | .cell _ _ tail, h => by
+    have := filled_size tail h
+    simp only [Sparse.size]
+    omega
+
 theorem Enough.step {n i : Nat} {o w : Owned} (h : o.at? [i] = some w) (he : Enough n o) :
     ∃ m, n = m + 1 ∧ Enough m w := by
   rcases he with he | he
@@ -1355,24 +1368,26 @@ theorem Enough.step {n i : Nat} {o w : Owned} (h : o.at? [i] = some w) (he : Eno
       cases hf : s.find? i with
       | none =>
         rw [hf] at h
-        have h : some (Owned.agg false 0 .nil) = some w := h
+        have h : some (Sparse.absent s.numbers i) = some w := h
         cases h
-        refine ⟨n - 1, by omega, .inr fun j => ?_⟩
-        rw [at_part]
-        simp [Parts.get?]
+        cases kind : s.numbers with
+        | map b =>
+          refine ⟨n - 1, by omega, .inr fun j => ?_⟩
+          cases b <;> simp [Sparse.absent, Owned.at?, Parts.get?]
+        | filled f =>
+          have := filled_size s kind
+          exact ⟨n - 1, by omega, .inl (by simp only [Sparse.absent, Owned.size]; omega)⟩
       | some ps =>
         rw [hf] at h
         have hs := RowHeldFit.find_size s i ps hf
-        cases ps with
-        | nil => cases h
-        | vacant r =>
-          have h : some (Owned.agg false 1 (.vacant r)) = some w := h
+        by_cases empty : ps = .nil
+        · subst empty
           cases h
-          exact ⟨n - 1, by omega, .inl (by simp only [Owned.size]; omega)⟩
-        | full v r =>
-          have h : some (Owned.agg false 1 (.full v r)) = some w := h
-          cases h
-          exact ⟨n - 1, by omega, .inl (by simp only [Owned.size]; omega)⟩
+        rw [Sparse.unpack_present empty] at h
+        obtain rfl := Option.some.inj h
+        rcases Sparse.present_cases s.numbers ps with eq | ⟨eq, _⟩
+        · exact ⟨n - 1, by omega, .inl (by rw [eq]; simp only [Owned.size]; omega)⟩
+        · exact ⟨n - 1, by omega, .inl (by rw [eq]; simp only [Owned.size, Parts.size]; omega)⟩
     | _ => simp [Owned.at?] at h
   · rw [he i] at h
     cases h

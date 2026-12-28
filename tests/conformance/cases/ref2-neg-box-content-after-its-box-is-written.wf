@@ -1,0 +1,15 @@
+struct Inner {
+  x: u64;
+  y: u64;
+}
+
+fn probe(w: &Box<Inner>, fresh: Box<Inner>) -> result: u64 writes(w) {
+  doc "REF-2: The box is written, and the reference names its content.";
+  let r = &w^.inner;
+  set w^ = move fresh;
+  return r^.x;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

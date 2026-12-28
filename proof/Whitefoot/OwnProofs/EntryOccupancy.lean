@@ -208,23 +208,29 @@ end Places
 section Run
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-/-- A place an entry target of this activation's reached parameters names. -/
-theorem entry_parts (d : RowContext C P Ty) {e : Place} (he : e ∈ rowHoles d.m.store d.b d.f.act []) :
-    ∃ x u v, (x, u, BindMode.ref) ∈ d.b.params ∧ d.b.inRow x = true ∧
-      d.m.store.root? (.binding d.f.act (entryName x)) = some v ∧ e ∈ v.targets.getD [] := by
+omit [DecidableEq Ty] in
+/-- A place an entry target of an activation's reached parameters names. -/
+theorem hole_parts {entry : Store} {b : Body Ty} {act : ActId} {e : Place} (he : e ∈ rowHoles entry b act []) :
+    ∃ x u v, (x, u, BindMode.ref) ∈ b.params ∧ b.inRow x = true ∧
+      entry.root? (.binding act (entryName x)) = some v ∧ e ∈ v.targets.getD [] := by
   simp only [rowHoles, List.nil_append, List.mem_flatMap] at he
   obtain ⟨⟨x, t, mode⟩, hp, target⟩ := he
-  change e ∈ (if mode == .ref && d.b.inRow x then
-    heldTargets d.m.store (.binding d.f.act (entryName x)) else []) at target
+  change e ∈ (if mode == .ref && b.inRow x then heldTargets entry (.binding act (entryName x)) else []) at target
   split at target
   · rename_i reached
     obtain ⟨hm, row⟩ := Bool.and_eq_true_iff.mp reached
     have hmode : mode = .ref := by simpa using hm
     subst hmode
-    cases saved : d.m.store.root? (.binding d.f.act (entryName x)) with
+    cases saved : entry.root? (.binding act (entryName x)) with
     | none => simp [heldTargets, saved] at target
     | some v => exact ⟨x, t, v, hp, row, saved, by simpa [heldTargets, saved] using target⟩
   · simp at target
+
+/-- The same of a row. -/
+theorem entry_parts (d : RowContext C P Ty) {e : Place} (he : e ∈ rowHoles d.m.store d.b d.f.act []) :
+    ∃ x u v, (x, u, BindMode.ref) ∈ d.b.params ∧ d.b.inRow x = true ∧
+      d.m.store.root? (.binding d.f.act (entryName x)) = some v ∧ e ∈ v.targets.getD [] :=
+  hole_parts he
 
 /-- An entry target is a part of a type or a descriptor word. -/
 theorem entry_typed (d : RowContext C P Ty) {e : Place} (he : e ∈ rowHoles d.m.store d.b d.f.act []) :
@@ -275,7 +281,7 @@ theorem entry_fit (d : RowContext C P Ty) {e : Place} (he : e ∈ rowHoles d.m.s
   have agree := d.agrees
   simp only [frameAgrees, fitsIn, Bool.and_eq_true] at agree
   have fit : selFitsExcept d.R.tc d.m.store [] u (rootSel d.m.store d.f.act (.refParam x)) = true := by
-    have h := List.all_eq_true.mp agree.1.1.1.1.2 _ hp
+    have h := List.all_eq_true.mp agree.1.1.1.2 _ hp
     simpa [row] using h
   have sel : rootSel d.m.store d.f.act (.refParam x) = v.sel? := by
     simp only [rootSel, saved]
@@ -284,8 +290,8 @@ theorem entry_fit (d : RowContext C P Ty) {e : Place} (he : e ∈ rowHoles d.m.s
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hp
   have ok := List.all_eq_true.mp (EntriesTyped.inputFacts d).2.1 i
     (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
-  simp only [hi, row, Bool.not_true, Bool.false_or, Bool.and_eq_true] at ok
-  exact target_fit saved ((Bool.or_eq_true_iff.mp ok.1).imp id fun word => (Bool.and_eq_true_iff.mp word).2) fit hz
+  simp only [hi, row, Bool.not_true, Bool.false_or] at ok
+  exact target_fit saved ((Bool.or_eq_true_iff.mp ok).imp id fun word => (Bool.and_eq_true_iff.mp word).2) fit hz
 
 /-- An entry target holds a value when the row starts. -/
 theorem entry_present (d : RowContext C P Ty) {e : Place} (he : e ∈ rowHoles d.m.store d.b d.f.act []) :
@@ -319,8 +325,7 @@ theorem typed_above {tc : TypeCells Ty} (law : LawfulCells tc) {s : Store} {rt :
     typedAt tc s rt U z = true := by
   rcases Bool.or_eq_true_iff.mp typed with typed | word
   · exact typed
-  · obtain ⟨_, _, _, _, _, _, eq, _⟩ := wordTyped_iff.mp word
-    rw [eq] at fit
+  · rw [wordTyped_ty word] at fit
     exact (word_leaf law fit cover ne occ).elim
 
 /-- An entry target that covers another place that holds a value is a part of
@@ -332,20 +337,26 @@ theorem entry_above (d : RowContext C P Ty) {q z : Place} (hz : z ∈ rowHoles d
   obtain ⟨U, typed, fit⟩ := entry_fit d hz
   exact ⟨U, typed_above (RowEditAccess.lawful d) typed fit cover ne occ, fit⟩
 
-/-- A target of a parameter the row reaches is an entry target of the row. -/
-theorem target_hole (d : RowContext C P Ty) {name : String} (inRow : d.b.inRow name = true) {q : Place}
-    (hq : q ∈ heldTargets d.m.store (.binding d.f.act (entryName name))) :
-    q ∈ rowHoles d.m.store d.b d.f.act [] := by
-  have rows : rowsOnRefParams d.R.prog = true :=
-    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp d.reached.1.2.1).2).1
+/-- A target of a parameter a body's row reaches is an entry target of it. -/
+theorem hole_of {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
+    (formed : programFormed tc pr prog = true) {b : Body Ty} (mem : b ∈ prog) {entry : Store} {act : ActId} {name : String}
+    (inRow : b.inRow name = true) {q : Place} (hq : q ∈ heldTargets entry (.binding act (entryName name))) :
+    q ∈ rowHoles entry b act [] := by
+  have rows : rowsOnRefParams prog = true := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp formed).2).1
   obtain ⟨e, he, named⟩ := List.any_eq_true.mp inRow
-  have param := List.all_eq_true.mp (List.all_eq_true.mp rows d.b (List.mem_of_getElem? d.body)) e he
+  have param := List.all_eq_true.mp (List.all_eq_true.mp rows b mem) e he
   obtain ⟨⟨x, u, m⟩, hm, eq⟩ := List.any_eq_true.mp param
   simp only [Bool.and_eq_true, beq_iff_eq] at eq named
   obtain ⟨rfl, rfl⟩ := eq
   subst named
   apply List.mem_append_right
   exact List.mem_flatMap.mpr ⟨_, hm, by simpa [inRow] using hq⟩
+
+/-- The same of a row. -/
+theorem target_hole (d : RowContext C P Ty) {name : String} (inRow : d.b.inRow name = true) {q : Place}
+    (hq : q ∈ heldTargets d.m.store (.binding d.f.act (entryName name))) :
+    q ∈ rowHoles d.m.store d.b d.f.act [] :=
+  hole_of d.reached.1.2.1 (List.mem_of_getElem? d.body) inRow hq
 
 theorem rootSel_targets {st : Store} {act : ActId} {y : String} {x : Sel}
     (h : rootSel st act (.refParam y) = some x) :

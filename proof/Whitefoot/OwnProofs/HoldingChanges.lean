@@ -105,7 +105,7 @@ theorem StrandsAfter.of_setL {xs ys : List (Strand P)} {st st' : Strand P}
 which its guard takes effect: it holds the statement's object `o` and goes on
 at the statement's next point `next`, the successor of the begin's node
 (`AtomicWait`) [SHARE-3]. -/
-def GuardTakesEffect (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat)) (st st' : Strand P) : Prop :=
+def GuardTakesEffect (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) (st st' : Strand P) : Prop :=
   ∃ (o : ObjId) (hd : Atomic) (seen : List (Held × Nat)) (next : P) (g : Frame P) (rest : List (Frame P)),
     st.mode = .atomic o hd seen next ∧ st.pending = [] ∧ st.holding = [] ∧ st.frames = g :: rest ∧
       AtomicWait prog nodeOf g next ∧
@@ -114,7 +114,7 @@ def GuardTakesEffect (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
 /-- Strand `st`, which runs the row of its top frame `f`, whose node's last
 event ends the statement `x`, takes the step that completes the statement: it
 holds no object and goes on at `n`, a node of the same function [SHARE-3]. -/
-def StatementEnds (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat)) (st st' : Strand P) : Prop :=
+def StatementEnds (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) (st st' : Strand P) : Prop :=
   ∃ (f : Frame P) (callers : List (Frame P)) (n : P) (fn j k : Nat) (b : Body Ty) (node : Node Ty)
     (x : String),
     st.mode = .run ∧ st.pending = [] ∧ st.frames = f :: callers ∧
@@ -125,13 +125,13 @@ def StatementEnds (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat)) (s
 /-- The strands `ys` after a step of `st`, which left it as `st'`: the lookups
 (`StrandsAfter`), and `st'` holds what `st` held, or holds by the guard's
 taking effect or the statement's end. -/
-def HoldingStep (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat)) (xs ys : List (Strand P))
+def HoldingStep (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) (xs ys : List (Strand P))
     (st : Strand P) : Prop :=
   ∃ st', StrandsAfter xs ys st st' ∧
     (st'.holding = st.holding ∨ GuardTakesEffect prog nodeOf st st' ∨ StatementEnds prog nodeOf st st')
 
 section
-variable {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)} {xs ys : List (Strand P)}
+variable {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty} {xs ys : List (Strand P)}
   {st st' : Strand P}
 
 omit [DecidableEq Ty] in
@@ -171,7 +171,7 @@ end
 
 /-- An end `controlMatches` admits ends a node whose last event ends a
 statement. -/
-theorem controlMatches_atomicEnd {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+theorem controlMatches_atomicEnd {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)} {store : Store}
     {act : ActId} {n : P}
     (h : controlMatches cx fn prog nodeOf val st0 evs store act (.atomicEnd n) = true) :
@@ -210,7 +210,7 @@ theorem hasAtomic_of_end {b : Body Ty} {j : Nat} {node : Node Ty} {x : String}
 /-- A step of a strand from a machine a realized run reaches changes the
 holding of strands only as `HoldingStep` says. -/
 theorem step_holds {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat → Query Ty → Bool}
-    {tc : TypeCells Ty} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+    {tc : TypeCells Ty} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {val : Machine P → Frame P → Valuation} (hreal : RealizesProgram c env tc pr prog nodeOf val)
     {m m₂ : Machine P} {s : StrandId} {e : List Effect}
     (hrm : Reaches c env (Machine.start c) m) (hsh : StrandsShape tc prog nodeOf m)
@@ -255,7 +255,8 @@ theorem step_holds {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
         exact HoldingStep.same hst rfl rfl rfl
   | nil =>
     rcases hshape.mode with hmode | ⟨g, rest, ids, next, hfr, hmode, hjoin⟩ |
-        ⟨g, rest, o, hd, seen, next, hfr, hmode, hh0, hwait⟩
+        ⟨g, rest, o, hd, seen, next, hfr, hmode, hh0, hwait⟩ |
+        ⟨g, rest, k, dest, writes, produced, hfr, hmode⟩
     · rw [stepStrand_row hend hs hcomp hexh hp hmode] at hss
       have hreach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
       unfold rowStep at hss
@@ -281,12 +282,7 @@ theorem step_holds {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
           simp only [Bool.and_eq_true] at hacts
           have hcm := hacts.2
           have hct : callsTyped tc prog = true := hreal.2.2.2.1
-          have typed : ∀ f' k, node.evs.getLast? = some (.transfer f' k) → f' = fn := by
-            intro f' k hl
-            have hty := (callsTyped_at hct hb (List.mem_of_getElem? hnd) (Ev.mem_of_getLast? hl)).1
-            simp only [evTyped, Bool.and_eq_true, beq_iff_eq] at hty
-            exact hty.1
-          have stays := controlMatches_stays hnd typed hcm
+          have stays := controlMatches_stays hnd hcm
           cases ctl with
           | goto n =>
             have h2 := goto_strands hss
@@ -345,16 +341,32 @@ theorem step_holds {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
             rw [hM1s] at h2
             exact HoldingStep.ends hst h2 rfl
               ⟨f, callers, n, fn, j, k, b, node, x, hmode, hp, hfr, hfn, hb, hnd, hl, hn, rfl, hmode, rfl⟩
-          | _ => exact False.elim stays
+          | input dest n =>
+            have h2 := ctlInput_strands hss
+            rw [hM1s] at h2
+            exact HoldingStep.same hst h2 rfl rfl
+          | host name args waits dest writes n =>
+            obtain ⟨mode, h2, _⟩ := ctlHost_strands hss
+            rw [hM1s] at h2
+            exact HoldingStep.same hst h2 rfl rfl
+          | endExecution name args status dest =>
+            exact HoldingStep.unchanged hst ((ctlEnd_strands hss).trans hM1s)
+          | tail entry args rel =>
+            have h2 := tail_strands hss
+            rw [hM1s] at h2
+            exact HoldingStep.same hst h2 rfl rfl
+          | overlap | close => exact False.elim stays
     · obtain ⟨st', h2, hid, hres, hred, hwit, hhold, hcp, hrs, hmd, hfr'⟩ :=
         joining_strands hend hs hcomp hexh hp hmode hfr hss
       exact HoldingStep.same hst h2 hid hhold
     · obtain ⟨st', h2, hid, hres, hred, hwit, hcp, hrs, hcase⟩ :=
-        atomic_strands hend hs hcomp hexh hp hmode hfr hss
+        atomic_strands hend hs hcomp hexh hp hmode hfr
+          (hsh.held_alone hs hmode) hss
       rcases hcase with ⟨hh, hf', seen', hmd⟩ | ⟨hh, hmd, hf'⟩
       · exact HoldingStep.same hst h2 hid hh
       · exact HoldingStep.takes hst h2 hid
           ⟨o, hd, seen, next, g, rest, hmode, hp, hh0, hfr, hwait, hh, hmd, hf'⟩
+    · exact HoldingStep.same hst (resumed_strands hend hs hcomp hexh hp hfr hmode hss) rfl rfl
 
 /-! ## The labels of the stacks -/
 

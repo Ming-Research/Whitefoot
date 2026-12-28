@@ -17,7 +17,8 @@ induction on the run.
 
 * The row of the begin leaves the reference valid, by the row theorem.
 * Every later event ends no reference to the whole state (`Keeps`). The strand's
-  own steps read. A step of another strand binds and ends no root of this
+  own steps read. The completion of a statement on the same object, by the
+  strand that holds it, ends that strand's references alone. A step of another strand binds and ends no root of this
   strand, and moves no state away whole (`OtherStrands.SparesStates`). A release
   a strand owes consumes no state of a live object, and the object a statement
   waits for is live.
@@ -30,27 +31,36 @@ open Strands
 
 /-! ## Events that end no reference to a whole state -/
 
-/-- The event puts nothing into root `r`, ends no binding of it, and ends no
-reference to the whole state of `o`. -/
+/-- The event puts nothing into root `r`, ends no binding of it, ends no
+reference to the whole state of `o`, and completes no statement of `r`'s own
+strand. -/
 def Keeps (r : Root) (o : ObjId) (e : Event) : Prop :=
   StrandLocal.EvApart (· = r) e ∧
     (∀ a, e.kind = .access a → a.kind = .consume → a.updateTarget = false → a.place ≠ ⟨.state o, []⟩) ∧
-    ∀ rs, e.kind = .scopeEnd rs → Root.state o ∉ rs
+    (∀ rs, e.kind = .scopeEnd rs → Root.state o ∉ rs) ∧
+    ∀ o', e.kind = .atomicEnd o' → r.strand? ≠ some e.strand
 
 theorem keeps_of_quiet {Z : Root → Prop} {r : Root} {o : ObjId} {e : Event}
-    (h : StrandLocal.EvApart Z e ∧ OtherStrands.SparesStates e.kind) (named : Z r) : Keeps r o e := by
-  obtain ⟨⟨binds, accesses, ends⟩, takes, states⟩ := h
-  refine ⟨⟨fun q ts b kind same => ?_, fun a kind changes same => ?_, fun rs kind x hx same => ?_⟩,
-    fun a kind consumes mark => takes a kind consumes mark o, fun rs kind => states rs kind o⟩
+    (h : OtherStrands.EventApart Z e) (named : Z r) : Keeps r o e := by
+  obtain ⟨⟨binds, accesses, ends, completes⟩, ⟨takes, states⟩, foreign⟩ := h
+  refine ⟨⟨fun q ts b kind same => ?_, fun a kind changes same => ?_, fun rs kind x hx same => ?_,
+    fun o' kind same => ?_⟩, fun a kind consumes mark => takes a kind consumes mark o, fun rs kind => states rs kind o,
+    fun o' kind mine => ?_⟩
   · have same : q = r := same
     exact binds q ts b kind (by rw [same]; exact named)
   · have same : a.place.root = r := same
     exact accesses a kind changes (by rw [same]; exact named)
   · have same : x = r := same
     exact ends rs kind x hx (by rw [same]; exact named)
+  · have same : Root.state o' = r := same
+    exact completes o' kind (by rw [same]; exact named)
+  · cases r with
+    | binding a x => exact foreign o' kind a x (Option.some.inj mine) named
+    | _ => exact absurd mine (by simp [Root.strand?])
 
 theorem keeps_of_inert {r : Root} {o : ObjId} {e : Event} (h : ConsumeKeeps.InertKind e.kind) : Keeps r o e := by
-  refine ⟨⟨fun q ts b kind => ?_, fun a kind => ?_, fun rs kind => ?_⟩, fun a kind => ?_, fun rs kind => ?_⟩
+  refine ⟨⟨fun q ts b kind => ?_, fun a kind => ?_, fun rs kind => ?_, fun o' kind => ?_⟩, fun a kind => ?_,
+    fun rs kind => ?_, fun o' kind => ?_⟩
   all_goals
     rw [kind] at h
     exact False.elim h
@@ -59,10 +69,13 @@ theorem keeps_of_harmless {d r : Root} {o : ObjId} {e : Event} (h : ConsumeKeeps
     (state : d ≠ .state o) : Keeps r o e := by
   rcases h with h | h
   · exact keeps_of_inert h
-  · refine ⟨OwedRetire.evApart_of_harmless (.inr h) other, fun a kind _ _ whole => ?_, fun rs kind => ?_⟩
+  · refine ⟨OwedRetire.evApart_of_harmless (.inr h) other, fun a kind _ _ whole => ?_, fun rs kind => ?_,
+      fun o' kind => ?_⟩
     · rw [kind] at h
       obtain ⟨_, _, root⟩ := h
       exact state (root.symm.trans (congrArg Place.root whole))
+    · rw [kind] at h
+      exact False.elim h
     · rw [kind] at h
       exact False.elim h
 
@@ -111,11 +124,11 @@ private theorem ends_nothing {r : Root} {o : ObjId} {e : Event} (keeps : Keeps r
       rw [List.mem_singleton.mp hq]
       show rs.any (fun x => Root.state o == x) = false
       exact StrandLocal.any_eq_false_of fun x hx => beq_false_of_ne fun same =>
-        keeps.2.2 rs kind (by rw [same]; exact hx)
+        keeps.2.2.1 rs kind (by rw [same]; exact hx)
     · show rs.contains r = false
       cases has : rs.contains r with
       | false => rfl
-      | true => exact absurd rfl (keeps.1.2.2 rs kind r (List.contains_iff_mem.mp has))
+      | true => exact absurd rfl (keeps.1.2.2.1 rs kind r (List.contains_iff_mem.mp has))
   · simp at hev
 
 /-- A valid reference to the whole state of an object stays valid over events
@@ -142,7 +155,7 @@ theorem extend {r : Root} {o : ObjId} : ∀ (new : List Event) {t : History} {i 
       intro ev hev
       obtain ⟨targets, base, root⟩ := ends_nothing keeps hev
       refine ⟨targets, base, ?_⟩
-      cases ev <;> exact root)
+      cases ev <;> exact root) (Creation.completes_other keeps.2.2.2)
     rw [ConsumeKeeps.append_cons_toArray]
     exact ih (same.trans bound) still fun x hx => all x (List.mem_cons_of_mem _ hx)
 
@@ -188,13 +201,13 @@ private theorem owed_keeps (h : R.StepFrom m s st m') {p : Pending} {tail : List
     have here : m.strand? y.id = some y := strand?_of_nodup shape.1 mem
     rw [← own, same, found] at here
     exact (Option.some.inj here).symm
-  -- the last activation of a strand with no frame is none of a strand that waits
-  have finished : ∀ (a : ActId) z, a.1 = s → st.frames = [] → Root.binding a z ≠ .binding g.act x := by
-    intro a z ours none same
+  -- an activation its strand has left is none of a strand that waits
+  have finished : ∀ (a : ActId) z, a.1 = s → (st.frames = [] ∨ ExitFacts.replaced st.frames a) →
+      Root.binding a z ≠ .binding g.act x := by
+    intro a z ours left same
     have act : a = g.act := (Root.binding.inj same).1
     have eq := self (by rw [← act]; exact ours)
-    rw [← eq, frames] at none
-    cases none
+    exact ExitFacts.finished_ne left g (by rw [← eq, frames]; exact List.mem_cons_self) act.symm
   have origin := pendingHeadOrigin C P Ty R m s st p tail reach live found pending
   cases p with
   | endOfLife o' recv =>
@@ -207,7 +220,8 @@ private theorem owed_keeps (h : R.StepFrom m s st m') {p : Pending} {tail : List
     obtain ⟨_, _, ext, _⟩ := ConsumeKeeps.release_shape released
     obtain ⟨new, grows, harmless⟩ := ext.trace agree.1
     refine ⟨new, by rw [eq]; exact grows, fun e he => keeps_of_harmless (harmless e he) ?_ ?_⟩
-    · rcases origin with ⟨k, o', rfl⟩ | ⟨f, callers, stack, z, root, _⟩ | ⟨a, none, ours, rfl, _⟩
+    · rcases origin with ⟨k, o', rfl⟩ | ⟨f, callers, stack, z, root, _⟩ | ⟨a, none, ours, rfl, _⟩ |
+        ⟨a, z, left, ours, root, _⟩
       · intro same
         cases k <;> cases same
       · intro same
@@ -223,8 +237,11 @@ private theorem owed_keeps (h : R.StepFrom m s st m') {p : Pending} {tail : List
             List.mem_filterMap.mpr ⟨.atomicBegin x place guard, Ev.mem_of_getLast? last, rfl⟩⟩
         exact (Hold.hold_inv reach).pn _ mem g rest frames q walk (by rw [pending]; exact List.mem_cons_self) x
           same fn j b point body binder
-      · exact finished a _ ours none
-    · rcases origin with ⟨k, o', rfl⟩ | ⟨f, callers, stack, z, root, _⟩ | ⟨a, none, ours, rfl, _⟩
+      · exact finished a _ ours (.inl none)
+      · rw [root]
+        exact finished a z ours (.inr left)
+    · rcases origin with ⟨k, o', rfl⟩ | ⟨f, callers, stack, z, root, _⟩ | ⟨a, none, ours, rfl, _⟩ |
+        ⟨a, z, left, ours, root, _⟩
       · intro same
         cases k with
         | shared =>
@@ -232,7 +249,7 @@ private theorem owed_keeps (h : R.StepFrom m s st m') {p : Pending} {tail : List
           obtain ⟨ob, there, dead⟩ := ExitHistory.pendingObjectsEnded reach st acts
             (⟨ObjKind.root .shared o', []⟩ : Place) walk .shared o' (by rw [pending]; exact List.mem_cons_self) rfl
           obtain ⟨ob', there', alive⟩ := reach.statementsLive y mem o'
-            (.inr (by rw [mode]; simp [Mode.begun]))
+            (.inr (by rw [mode]; simp [Mode.begun, Atomic.target_mem_held]))
           rw [there] at there'
           obtain rfl := Option.some.inj there'
           rw [dead] at alive
@@ -244,15 +261,18 @@ private theorem owed_keeps (h : R.StepFrom m s st m') {p : Pending} {tail : List
         cases same
       · intro same
         cases same
+      · intro same
+        rw [root] at same
+        cases same
   | drop a =>
-    obtain ⟨none, ours, _⟩ := origin
-    obtain ⟨_, _, _, _, eq⟩ := OwedRetire.drop_step_shape step found pending
+    obtain ⟨left, ours, _⟩ := origin
+    obtain ⟨_, _, _, _, _, eq⟩ := OwedRetire.drop_step_shape step found pending
     obtain ⟨new, grows, ends⟩ := ExitSeparate.emit_new m s (activationEnd m a) agree.1
     refine ⟨new, by rw [eq]; exact grows, fun e he => ?_⟩
     obtain ⟨roots, kind, named⟩ := OwedRetire.activationEnd_own (ends e he)
-    refine ⟨ExitOthers.evApart_scopeEnd kind fun z hz => ?_, fun _ access => ?_, fun rs scope => ?_⟩
+    refine ⟨ExitOthers.evApart_scopeEnd kind fun z hz => ?_, fun _ access => ?_, fun rs scope => ?_, fun o' ends => ?_⟩
     · obtain ⟨name, rfl⟩ := named z hz
-      exact finished a name ours none
+      exact finished a name ours left
     · rw [kind] at access
       cases access
     · rw [kind] at scope
@@ -260,6 +280,8 @@ private theorem owed_keeps (h : R.StepFrom m s st m') {p : Pending} {tail : List
       intro there
       obtain ⟨_, root⟩ := named _ there
       cases root
+    · rw [kind] at ends
+      cases ends
 
 /-- Every step of a strand keeps the binding of each statement a strand waits
 at before it. -/
@@ -352,7 +374,7 @@ theorem waits_from (h : R.StepFrom m s st m') (mem : y ∈ m'.strands) (waits : 
   | nil =>
     have shape := (reached_strands reach.1 reach.2.2.1).2.2 st acts
     rcases shape.mode with run | ⟨f, below, ids, nx, stack, join, _⟩ |
-        ⟨f, below, o', hd', seen', nx, stack, atomic, _, _⟩
+        ⟨f, below, o', hd', seen', nx, stack, atomic, _, _⟩ | ⟨f, below, k, dest, writes, produced, stack, host⟩
     · obtain ⟨f, callers, store, evs, ctl, stack, res⟩ := row_of_stepFrom h pending run
       have calm : ∀ o hd seen next, st.mode ≠ .atomic o hd seen next := by
         intro _ _ _ _ same
@@ -431,6 +453,26 @@ theorem waits_from (h : R.StepFrom m s st m') (mem : y ∈ m'.strands) (waits : 
           cases frames
           exact .inr ⟨_, _, _, _, _, rfl, run, stack, res⟩
         · exact .inl ⟨y, old, waits⟩
+      case tail =>
+        have strands := tail_strands control
+        rw [rows, same] at strands
+        exact .inl (running strands calm)
+      case input =>
+        have strands := ctlInput_strands control
+        rw [rows, same] at strands
+        exact .inl (running strands calm)
+      case host =>
+        obtain ⟨_, strands, waited⟩ := ctlHost_strands control
+        rw [rows, same] at strands
+        refine .inl (running strands fun _ _ _ _ e => ?_)
+        rcases waited with ⟨_, now⟩ | ⟨_, now⟩
+        · exact calm _ _ _ _ (now.symm.trans e)
+        · cases now.symm.trans e
+      case endExecution =>
+        have strands := ctlEnd_strands control
+        rw [rows, same] at strands
+        rw [strands] at there
+        exact .inl ⟨y, there, waits⟩
       all_goals simp [Control.realizable, Control.concurrent] at kind
     · obtain ⟨X, strands, _, _, _, _, _, _, _, now, _⟩ :=
         joining_strands live found going supplied pending join stack taken
@@ -438,7 +480,8 @@ theorem waits_from (h : R.StepFrom m s st m') (mem : y ∈ m'.strands) (waits : 
       rw [now] at e
       cases e
     · obtain ⟨X, strands, _, _, _, _, _, _, kind⟩ :=
-        atomic_strands live found going supplied pending atomic stack taken
+        atomic_strands live found going supplied pending atomic stack
+          ((reached_strands reach.1 reach.2.2.1).held_alone found atomic) taken
       rcases kind with ⟨_, still, seen'', now⟩ | ⟨_, now, _⟩
       · rw [strands] at there
         rcases mem_setL there with ⟨rfl, _⟩ | ⟨old, _⟩
@@ -449,6 +492,10 @@ theorem waits_from (h : R.StepFrom m s st m') (mem : y ∈ m'.strands) (waits : 
       · refine .inl (running strands fun _ _ _ _ e => ?_)
         rw [now] at e
         cases e
+    · have strands := resumed_strands live found going supplied pending stack host taken
+      refine .inl (running strands fun _ _ _ _ e => ?_)
+      change Mode.run = _ at e
+      cases e
 
 /-! ## The begin -/
 
@@ -486,11 +533,8 @@ private theorem begun_valid (h : R.StepFrom m s st m') {callers : List (Frame P)
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (at'.point.symm.trans point))
   obtain rfl := Option.some.inj (at'.body.symm.trans body)
   obtain rfl := Option.some.inj (at'.atNode.symm.trans atNode)
-  have ordinary := SharesKept.ordinary_of h.1 at' fun callee k same => by
-    rw [last] at same
-    cases same
   have valid : refValid (m.afterRow s store evs).trace (.binding g.act x) = true :=
-    row_valid (SharesKept.contextOf h.1 h.2.2.2.2.2.1 running frames res at' ordinary) last
+    row_valid (SharesKept.contextOf h.1 h.2.2.2.2.2.1 running frames res at') last
   obtain ⟨_, _, control, eq⟩ := rowStep_of_stepFrom h pending mode frames res
   simp only [applyControl] at control
   split at control
@@ -499,7 +543,7 @@ private theorem begun_valid (h : R.StepFrom m s st m') {callers : List (Frame P)
   · rename_i mc begun
     cases control
     obtain ⟨new, grows, inert⟩ :=
-      (RowControl.begin_extends begun).trace ((Machine.afterRow_record _ _ _ _).trans h.2.1.1)
+      (RowControl.begins_extends begun).trace ((Machine.afterRow_record _ _ _ _).trans h.2.1.1)
     obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid valid
     rw [eq]
     show refValid mc.trace _ = true
@@ -518,15 +562,35 @@ private theorem step_valid (h : R.StepFrom m s st m') (old : Valid R m) : Valid 
     exact extend new last (old z before o g x waited) keeps
   · exact begun_valid h pending mode frames res waits.2.2
 
+/-- The strand that waits for the host's outcome waits at no atomic statement,
+and the host writes nothing another strand's binding rests on. -/
+private theorem production_valid (reach : R.Reached m) (record : m.record = true)
+    (step : stepAt R.code R.env m (.host s) = some m') (old : Valid R m) : Valid R m' := by
+  obtain ⟨st, k, dest, writes, next, live, _, _, named, _, _, strands⟩ := HostCalls.produced_strands step
+  intro y mem o g x waits
+  rw [strands] at mem
+  rcases HostCalls.mem_setL mem with rfl | ⟨before, ne⟩
+  · obtain ⟨⟨_, _, _, mode⟩, _⟩ := waits
+    cases mode
+  · obtain ⟨_, last⟩ := bound reach before waits
+    have here : m.strand? y.id = some y := strand?_of_nodup (reached_inv1 reach.1 reach.2.2.1).1.1 before
+    obtain ⟨_, ⟨_, frames⟩, _⟩ := id waits
+    have own : g.act.1 = y.id :=
+      ExitHistory.frame_ids reach live before g (by rw [frames]; exact List.mem_cons_self)
+    obtain ⟨new, grows, apart⟩ := (OtherStrands.production_quiet reach record step
+      (fun same => ne (same.trans named.symm)) here).events
+    rw [grows]
+    exact extend new last (old y before o g x waits) fun e he => keeps_of_quiet (apart e he) own
+
 private theorem run_valid (reach : R.Reached m) (run : R.AgreedRun m) : Valid R m := by
   induction run with
   | start _ _ =>
     intro y mem o g x waits
-    simp only [Machine.start, List.mem_singleton] at mem
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at mem
     subst mem
     obtain ⟨⟨_, _, _, mode⟩, _⟩ := waits
     cases mode
-  | @step m m' src run step _ _ old =>
+  | @step m m' src run step _ _ _ old =>
     have here : R.Reached m := reach.before (OpenStates.reaches_of_agreed run) step
     cases src with
     | strand s =>
@@ -534,7 +598,7 @@ private theorem run_valid (reach : R.Reached m) (run : R.AgreedRun m) : Valid R 
       obtain ⟨_, _, next, _⟩ := ConsumeKeeps.stepBy_commit taken
       obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape next
       exact step_valid ⟨here, run.agree, found, taken, run.share, run, reach.2.2.2.2⟩ (old here)
-    | host s => exact (StrandsShape.no_production (reached_strands here.1 here.2.2.1) step).elim
+    | host s => exact production_valid here run.agree.1 step (old here)
     | terminate =>
       obtain ⟨status, _, _, strands, _, _, _, grows⟩ := stepAt_terminate step
       intro y mem o g x waits
@@ -543,7 +607,7 @@ private theorem run_valid (reach : R.Reached m) (run : R.AgreedRun m) : Valid R 
       have more := extend [{ strand := [], kind := .hostTermination status, origin := [], byHost := true }] last
         (old here y mem o g x waits) fun e he => by
           rw [List.mem_singleton.mp he]
-          exact ⟨⟨nofun, nofun, nofun⟩, nofun, nofun⟩
+          exact ⟨⟨nofun, nofun, nofun, nofun⟩, nofun, nofun, nofun⟩
       rw [grows run.agree.1]
       refine Eq.trans (congrArg (fun t => refValid t _) (Array.ext' ?_)) more
       simp

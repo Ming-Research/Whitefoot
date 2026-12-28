@@ -203,10 +203,6 @@ theorem heldIn_selectors {held : Held} (h : HeldIn Z held) : ∀ q ∈ held.sele
   | ref p ks => exact h.2
   | range b es ks => exact h.2
 
-theorem selectorRootsLive_congr (h : SameOn Z s s') {held : Held} (hk : ∀ q ∈ held.selectors, Z q.root) :
-    selectorRootsLive s' held = selectorRootsLive s held :=
-  selectorRootsLive_same fun q hq => h.get? q.path (hk q hq)
-
 theorem rootSel_refParam (st : Store) (act : ActId) (x : String) :
     rootSel st act (.refParam x) =
       (match st.root? (.binding act (entryName x)) with
@@ -336,66 +332,12 @@ theorem entryTargetsFit_congr (h : SameOn Z s s') {tc : TypeCells Ty} {b : Body 
       simp [hf]
 
 omit [DecidableEq Ty] in
-theorem temporariesFit_congr (h : SameOn Z s s') {tc : TypeCells Ty} {b : Body Ty} {act : ActId}
-    {holes : List Place} (hact : ∀ n, Z (.binding act n))
-    (htemp : ∀ i x t, b.params[i]? = some (x, t, BindMode.ref) → NamedIn Z s act (tempName "arg" i)) :
-    temporariesFit tc s' b act holes = temporariesFit tc s b act holes := by
-  unfold temporariesFit
-  apply all_congr_of_mem (h.activationRoots act hact)
-  intro r hr
-  obtain ⟨n, rfl, _⟩ := (SameOn.mem_activationRoots s act r).mp hr
-  simp only [h.root _ (hact n)]
-  cases hrt : s.root? (.binding act n) with
-  | none => simp
-  | some held =>
-    cases hfi : (List.range b.params.length).find? (fun i => tempName "arg" i == n) with
-    | none => simp
-    | some i =>
-      have hs := List.find?_some hfi
-      have hn : tempName "arg" i = n := beq_iff_eq.mp hs
-      cases held with
-      | owned v =>
-        cases hp : b.params[i]? with
-        | none => simp [hp]
-        | some p =>
-          obtain ⟨x, t, m⟩ := p
-          cases m with
-          | own => simp [hp, holdsFitExcept_congr (q := Place.binding act n) h (hact n)]
-          | ref => simp [hp]
-      | ref q =>
-        cases hp : b.params[i]? with
-        | none => simp [hp]
-        | some p =>
-          obtain ⟨x, t, m⟩ := p
-          cases m with
-          | own => simp [hp]
-          | ref =>
-            have hh := htemp i x t hp
-            rw [hn] at hh
-            have hq := hh _ hrt
-            simp [hp, selFitsExcept_congr h (selIn_sel? hq), selectorRootsLive_congr h (heldIn_selectors hq)]
-      | range b' es =>
-        cases hp : b.params[i]? with
-        | none => simp [hp]
-        | some p =>
-          obtain ⟨x, t, m⟩ := p
-          cases m with
-          | own => simp [hp]
-          | ref =>
-            have hh := htemp i x t hp
-            rw [hn] at hh
-            have hq := hh _ hrt
-            simp [hp, selFitsExcept_congr h (selIn_sel? hq), selectorRootsLive_congr h (heldIn_selectors hq)]
-
-omit [DecidableEq Ty] in
 theorem fitsIn_congr (h : SameOn Z s s') {tc : TypeCells Ty} {b : Body Ty} {act : ActId}
     {holes : List Place} {a : AState Ty} (hact : ∀ n, Z (.binding act n))
-    (hent : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true → NamedIn Z s act (entryName x))
-    (htemp : ∀ i x t, b.params[i]? = some (x, t, BindMode.ref) → NamedIn Z s act (tempName "arg" i)) :
+    (hent : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true → NamedIn Z s act (entryName x)) :
     fitsIn tc s' b act holes a = fitsIn tc s b act holes a := by
   unfold fitsIn
-  rw [liveFit_congr h (fun x _ => hact x), entryTargetsFit_congr h (.of_all hact) hent,
-    temporariesFit_congr h hact htemp]
+  rw [liveFit_congr h (fun x _ => hact x), entryTargetsFit_congr h (.of_all hact) hent]
 
 /-! ## Owners and apart entries -/
 
@@ -421,24 +363,10 @@ theorem ownersLive_congr (h : SameOn Z s s') {b : Body Ty} {act : ActId} {holes 
     all_goals rfl
 
 omit [DecidableEq Ty] in
-/-- A name among a parameter's entry and temporary bindings is one of those. -/
-theorem mem_roots_name {b : Body Ty} {x n : String}
-    (hn : n ∈ entryName x :: ((b.params.findIdx? (·.1 == x)).map (tempName "arg")).toList) :
-    (∃ y, n = entryName y) ∨ ∃ i, n = tempName "arg" i := by
-  rcases List.mem_cons.mp hn with e | e
-  · exact Or.inl ⟨x, e⟩
-  · right
-    cases hf : b.params.findIdx? (·.1 == x) with
-    | none => simp [hf] at e
-    | some i =>
-      simp [hf] at e
-      exact ⟨i, e⟩
-
-omit [DecidableEq Ty] in
-/-- The row places a frame's entries hold are read from the entry and temporary
+/-- The row places a frame's entries hold are read from the entry
 bindings of its parameters only. -/
 theorem rowsApartHeld_congr (h : SameOn Z s s') {b : Body Ty} {act : ActId}
-    (hact : ∀ n, ((∃ y, n = entryName y) ∨ ∃ i, n = tempName "arg" i) → Z (.binding act n)) :
+    (hact : ∀ y, Z (.binding act (entryName y))) :
     rowsApartHeld s' b act = rowsApartHeld s b act := by
   simp only [rowsApartHeld]
   apply all_congr_of_mem (fun _ => Iff.rfl)
@@ -446,13 +374,7 @@ theorem rowsApartHeld_congr (h : SameOn Z s s') {b : Body Ty} {act : ActId}
   congr 1
   apply all_congr_of_mem (fun _ => Iff.rfl)
   intro e' _
-  congr 1
-  apply all_congr_of_mem (fun _ => Iff.rfl)
-  rintro ⟨n1, n2⟩ hp
-  have hp' := List.of_mem_zip hp
-  have h1 := h.root _ (hact n1 (mem_roots_name hp'.1))
-  have h2 := h.root _ (hact n2 (mem_roots_name hp'.2))
-  simp only [h1, h2]
+  simp only [h.root _ (hact e.path.param), h.root _ (hact e'.path.param)]
 
 /-! ## Typed positions -/
 
@@ -545,8 +467,7 @@ theorem argTyped_congr (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root → Op
 
 theorem entriesTyped_congr (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root → Option Ty}
     {b : Body Ty} {act : ActId} (hact : BindRead Z s s' act)
-    (hent : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true → NamedIn Z s act (entryName x))
-    (htemp : ∀ i x t, b.params[i]? = some (x, t, BindMode.ref) → NamedIn Z s act (tempName "arg" i)) :
+    (hent : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true → NamedIn Z s act (entryName x)) :
     entriesTyped tc s' rt b act = entriesTyped tc s rt b act := by
   unfold entriesTyped
   apply all_congr_of_mem (fun _ => Iff.rfl)
@@ -559,11 +480,10 @@ theorem entriesTyped_congr (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root �
     | own => rfl
     | ref =>
       have hmem : (x, t, BindMode.ref) ∈ b.params := List.mem_of_getElem? hp
-      have htk := argTyped_congr (tc := tc) (rt := rt) (b := b) (y := x) (t := t) h hact (htemp k x t hp)
       cases hin : b.inRow x with
-      | false => simp [hin, htk]
+      | false => simp [hin]
       | true =>
-        simp [hin, htk, argTyped_congr (tc := tc) (rt := rt) (b := b) (y := x) (t := t) h hact (hent x t hmem hin)]
+        simp [hin, argTyped_congr (tc := tc) (rt := rt) (b := b) (y := x) (t := t) h hact (hent x t hmem hin)]
 
 theorem holderTyped_congr (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root → Option Ty}
     {b : Body Ty} {act : ActId} {g : Holder Ty} (hact : BindRead Z s s' act)
@@ -583,11 +503,10 @@ theorem holderTyped_congr (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root →
 theorem refsTyped_congr (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root → Option Ty}
     {b : Body Ty} {act : ActId} {a : AState Ty} (hact : BindRead Z s s' act)
     (hent : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true → NamedIn Z s act (entryName x))
-    (htemp : ∀ i x t, b.params[i]? = some (x, t, BindMode.ref) → NamedIn Z s act (tempName "arg" i))
     (hholder : ∀ g ∈ a.holders, g.invalid = none → NamedIn Z s act g.name) :
     refsTyped tc s' rt b act a = refsTyped tc s rt b act a := by
   unfold refsTyped
-  rw [entriesTyped_congr h hact hent htemp]
+  rw [entriesTyped_congr h hact hent]
   congr 1
   apply all_congr_of_mem (fun _ => Iff.rfl)
   intro g hg
@@ -608,17 +527,6 @@ theorem passedRefsOutside_congr (h : SameOn Z s s') (nd : (s.roots.map (·.1)).N
     simp [passedOutside, hne]
   all_goals rfl
 
-theorem noPreparedRefs_congr (h : SameOn Z s s') (nd : (s.roots.map (·.1)).Nodup)
-    (nd' : (s'.roots.map (·.1)).Nodup) {act : ActId} (hact : ∀ n, Z (.binding act n)) :
-    noPreparedRefs s' act = noPreparedRefs s act := by
-  unfold noPreparedRefs
-  apply h.all_roots nd nd'
-  rintro ⟨r, v⟩ hz
-  rcases r with ⟨a', n⟩ | o | c | o | o
-  · have hne : a' ≠ act := fun e => hz (by subst e; exact hact n)
-    simp [hne]
-  all_goals rfl
-
 theorem heldWellFormed_congr (h : SameOn Z s s') (nd : (s.roots.map (·.1)).Nodup)
     (nd' : (s'.roots.map (·.1)).Nodup) {act : ActId} (hact : ∀ n, Z (.binding act n))
     (hr : rangesWellFormed s' = rangesWellFormed s) :
@@ -629,12 +537,13 @@ theorem heldWellFormed_congr (h : SameOn Z s s') (nd : (s.roots.map (·.1)).Nodu
 /-! ## The trace -/
 
 /-- An event that binds no reference into a root `Z` names and ends no
-reference through one: a write or consumption of a place elsewhere, and roots
-leaving scope elsewhere. -/
+reference through one: a write or consumption of a place elsewhere, roots leaving scope
+elsewhere, and the completion of a statement on another object. -/
 def EvApart (Z : Root → Prop) (e : Event) : Prop :=
   (∀ q ts b, e.kind = .refBind q ts b → ¬ Z q) ∧
   (∀ a, e.kind = .access a → a.kind ≠ .read → ¬ Z a.place.root) ∧
-  (∀ rs, e.kind = .scopeEnd rs → ∀ x ∈ rs, ¬ Z x)
+  (∀ rs, e.kind = .scopeEnd rs → ∀ x ∈ rs, ¬ Z x) ∧
+  (∀ o, e.kind = .atomicEnd o → ¬ Z (.state o))
 
 theorem any_eq_false_of {α : Type} {l : List α} {p : α → Bool} (h : ∀ x ∈ l, p x = false) :
     l.any p = false := by
@@ -714,8 +623,23 @@ theorem invApart_of_apart {Z : Root → Prop} {e : Event} (he : EvApart Z e) {ev
     · simp at hev
   · rename_i rs hk
     cases hev
-    exact he.2.2 rs hk
+    exact he.2.2.1 rs hk
   · simp at hev
+
+/-- An event apart from the roots `Z` names completes no statement that a
+reference through them was formed under. -/
+theorem calm_of_apart {Z : Root → Prop} {e : Event} (he : EvApart Z e) {ts : List Place} {base : RefSupport}
+    (r : Root) (hts : ∀ q ∈ ts, Z q.root) (hbs : ∀ q ∈ base.places, Z q.root) :
+    completesState r ts base e = false := by
+  unfold completesState
+  split
+  · rename_i o kind
+    have none : ((ts ++ base.places).any fun q => q.root == .state o) = false :=
+      any_eq_false_of fun q hq => beq_false_of_ne fun same => he.2.2.2 o kind (by
+        rw [← same]
+        exact (List.mem_append.mp hq).elim (hts q) (hbs q))
+    rw [none, Bool.and_false]
+  · rfl
 
 /-- Events that no root `Z` names binds or ends keep a reference through
 roots `Z` names valid, and its last binding where it is. -/
@@ -743,7 +667,7 @@ theorem valid_extend {Z : Root → Prop} {r : Root} {ts : List Place} {base : Re
         intro ev hev
         obtain ⟨h1, h2, h3⟩ := ok_of_invApart (invApart_of_apart he hev) hts hbs hr
         refine ⟨h1, h2, ?_⟩
-        cases ev <;> exact h3)
+        cases ev <;> exact h3) (calm_of_apart he r hts hbs)
     have eq : t ++ (e :: es).toArray = t.push e ++ es.toArray := by
       apply Array.ext'
       simp
@@ -792,7 +716,6 @@ theorem frameAgrees_local (h : SameOn Z s s') (nd : (s.roots.map (·.1)).Nodup)
     {holes releasing : List Place} {a : AState Ty} {waiting : Option (String × Place)}
     (hact : ∀ n, Z (.binding act n))
     (hent : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true → NamedIn Z s act (entryName x))
-    (htemp : ∀ i x t, b.params[i]? = some (x, t, BindMode.ref) → NamedIn Z s act (tempName "arg" i))
     (hholder : ∀ g ∈ a.holders, g.invalid = none → NamedIn Z s act g.name)
     (hrange : rangesWellFormed s' = rangesWellFormed s)
     (hloc : ∀ g ∈ a.holders, g.invalid = none → ∀ held ts,
@@ -808,10 +731,10 @@ theorem frameAgrees_local (h : SameOn Z s s') (nd : (s.roots.map (·.1)).Nodup)
   simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at hag ⊢
   obtain ⟨⟨⟨hA, hB⟩, ⟨⟨hC, hD⟩, hE⟩⟩, hF⟩ := hag
   refine ⟨⟨⟨?_, ?_⟩, ⟨⟨?_, ?_⟩, ?_⟩⟩, ?_⟩
-  · rw [fitsIn_congr h hact hent htemp]; exact hA
+  · rw [fitsIn_congr h hact hent]; exact hA
   · rw [ownersLive_congr h hact]; exact hB
-  · rw [rowsApartHeld_congr h (fun n _ => hact n)]; exact hC
-  · rw [refsTyped_congr h (.of_all hact) hent htemp hholder]; exact hD
+  · rw [rowsApartHeld_congr h (fun n => hact _)]; exact hC
+  · rw [refsTyped_congr h (.of_all hact) hent hholder]; exact hD
   · rw [heldWellFormed_congr h nd nd' hact hrange]; exact hE
   · intro g hg
     cases hv : g.invalid with
@@ -837,29 +760,16 @@ theorem frameAgrees_local (h : SameOn Z s s') (nd : (s.roots.map (·.1)).Nodup)
 
 /-! ## Frames that wait on a call, and the declared types of roots -/
 
-theorem flatMap_congr_mem {α β : Type} {l : List α} {f g : α → List β} (h : ∀ x ∈ l, f x = g x) :
-    l.flatMap f = l.flatMap g := by
-  induction l with
-  | nil => rfl
-  | cons a l ih =>
-    simp only [List.flatMap_cons]
-    rw [h a List.mem_cons_self, ih (fun x hx => h x (List.mem_cons_of_mem _ hx))]
-
 omit [DecidableEq Ty] in
-/-- The written entry places a frame holds are read from the entry and temporary
+/-- The written entry places a frame holds are read from the entry
 bindings of its parameters only. -/
 theorem writeEntryPlaces_congr (h : SameOn Z s s') {b : Body Ty} {act : ActId}
-    (hact : ∀ n, ((∃ y, n = entryName y) ∨ ∃ i, n = tempName "arg" i) → Z (.binding act n)) :
+    (hact : ∀ y, Z (.binding act (entryName y))) :
     writeEntryPlaces s' b act = writeEntryPlaces s b act := by
   unfold writeEntryPlaces
   congr 1
   funext e
-  split
-  · apply flatMap_congr_mem
-    intro x hx
-    show heldRowPlaces e.path (s'.root? (.binding act x)) = heldRowPlaces e.path (s.root? (.binding act x))
-    rw [h.root _ (hact x (mem_roots_name hx))]
-  · rfl
+  rw [h.root _ (hact e.path.param)]
 
 omit [DecidableEq Ty] in
 theorem waitingRefs_congr (h : SameOn Z s s') {a : AState Ty} {act : ActId}
@@ -869,18 +779,17 @@ theorem waitingRefs_congr (h : SameOn Z s s') {a : AState Ty} {act : ActId}
   unfold waitingRefs
   simp only [hb]
 
-theorem waitsHeld_congr (h : SameOn Z s s') (nd : (s.roots.map (·.1)).Nodup)
-    (nd' : (s'.roots.map (·.1)).Nodup) {tc : TypeCells Ty} {prog : OwnProgram Ty}
+theorem waitsHeld_congr (h : SameOn Z s s') {tc : TypeCells Ty} {prog : OwnProgram Ty}
     {pr : Nat → Nat → Query Ty → Bool} {fn r fa : Nat} {actg acta : ActId} {dests : List Place}
     (hg : ∀ n, Z (.binding actg n)) (ha : ∀ n, Z (.binding acta n)) :
     waitsHeld tc prog pr s' fn r actg fa acta dests = waitsHeld tc prog pr s fn r actg fa acta dests := by
   unfold waitsHeld
-  simp only [noPreparedRefs_congr h nd nd' hg, writeEntryPlaces_congr h (fun n _ => hg n),
-    writeEntryPlaces_congr h (fun n _ => ha n), waitingRefs_congr h hg]
+  simp only [writeEntryPlaces_congr h (fun _ => hg _), writeEntryPlaces_congr h (fun _ => ha _),
+    waitingRefs_congr h hg]
 
 omit [DecidableEq Ty] in
 theorem stackRootTy_congr {P : Type} (h : SameOn Z s s') {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} (frames : List (Frame P))
+    {nodeOf : NodeMap P Ty} (frames : List (Frame P))
     (hf : ∀ g ∈ frames, BindRead Z s s' g.act) :
     stackRootTy prog nodeOf frames s' = stackRootTy prog nodeOf frames s := by
   funext r
@@ -1041,7 +950,7 @@ theorem selStep_ok (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} (s
           exact ⟨⟨hf.closed r _ hz hr, hf.ranges r b es ks hr⟩, fun hn => absurd hz hn⟩
   · cases sel with
     | one q =>
-      rcases ov_one_shape (tc := tc) (val := val) (st := s) q a hd with h0 | ⟨k, rest, h0⟩ | ⟨es, h0, hso⟩
+      rcases ov_one_shape (tc := tc) (val := val) (st := s) q a hd with h0 | ⟨k, rest, h0⟩ | ⟨_, es, h0, hso⟩
       · rw [h0] at hs
         cases hs
       · rw [h0] at hs
@@ -1054,7 +963,8 @@ theorem selStep_ok (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} (s
         obtain ⟨k, rfl⟩ := hso e he
         rfl
     | elems b es =>
-      rcases ov_elems_shape (tc := tc) (val := val) (st := s) b es a hd with h0 | ⟨x, hx, h0⟩ | ⟨es', hsub, h0⟩
+      rcases ov_elems_shape (tc := tc) (val := val) (st := s) b es a hd with h0 | ⟨x, hx, h0⟩ |
+          ⟨es', hsub, h0⟩ | ⟨_, _, h0⟩
       · rw [h0] at hs
         cases hs
       · rw [h0] at hs
@@ -1067,6 +977,9 @@ theorem selStep_ok (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} (s
       · rw [h0] at hs
         cases hs
         exact ⟨⟨ho.root, fun e he => ho.wf e (hsub.subset he)⟩, fun _ => rfl⟩
+      · rw [h0] at hs
+        cases hs
+        exact ⟨⟨ho.root, trivial⟩, fun _ => rfl⟩
 
 /-- A walk's selections: the steps' fold over a starting selection. -/
 def selWalk (tc : TypeCells Ty) (val : Valuation) (st : Store) (ss : List (StepR Ty))
@@ -1324,25 +1237,26 @@ theorem rplace_take_length (p : RPlace Ty) : p.take p.steps.length = p := by
 theorem covers_root {p q : Place} (h : p.covers q = true) : q.root = p.root := (ov_covers_iff.mp h).1
 
 theorem sel_z_of_covers {fin : Sel} {t : Place} (ho : SelWF fin) (hz : Z t.root)
-    (hc : fin.places.any (·.covers t) = true) : Z (selRoot fin) := by
-  obtain ⟨e, he, hce⟩ := List.any_eq_true.mp hc
+    (hc : fin.holds t = true) : Z (selRoot fin) := by
+  obtain ⟨e, he, hce⟩ := ov_holds_iff.mp hc
   have hr : t.root = e.root := covers_root hce
   cases fin with
   | one q =>
-    have he' : e ∈ [q] := he
-    have : e = q := List.mem_singleton.mp he'
-    subst this
+    obtain rfl := ov_cell_one.mp he
     change Z e.root
     rw [← hr]
     exact hz
   | elems b es =>
-    have hb : e.root = b.root := ho e he
+    have hb : e.root = b.root := by
+      rcases ov_cell_elems.mp he with he | ⟨_, n, rfl⟩
+      · exact ho e he
+      · rfl
     change Z b.root
     rw [← hb, ← hr]
     exact hz
 
 omit [DecidableEq Ty] in
-theorem matchesCapture_z {walk : Sel} {steps : List (StepR Ty)} {ts : List Place} {base : Option Place}
+theorem matchesCapture_z {walk : Sel} {steps : List (StepR Ty)} {ts : List Place} {base : Option RunBase}
     (hm : walk.matchesCapture steps ts base = true) (hts : ∀ q ∈ ts, Z q.root)
     (hb : ∀ q, base = some q → Z q.root) : Z (selRoot walk) := by
   cases walk with
@@ -1363,7 +1277,7 @@ theorem held_ne {held : Held} {ts : List Place} (ht : held.targets = some ts) :
   | range b es => exact Or.inr (by simp [Held.base])
 
 theorem locSelects_z (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} {act : ActId}
-    (hact : ∀ n, Z (.binding act n)) (l : Loc Ty) {ts : List Place} {base : Option Place}
+    (hact : ∀ n, Z (.binding act n)) (l : Loc Ty) {ts : List Place} {base : Option RunBase}
     (hts : ∀ q ∈ ts, Z q.root) (hb : ∀ q, base = some q → Z q.root) (hne : ts ≠ [] ∨ base ≠ none)
     (hl : locSelects tc val s act l ts base = true) :
     ∃ fin, concretize tc val s act l.known = some fin ∧ Z (selRoot fin) := by
@@ -1399,7 +1313,7 @@ theorem locSelects_z (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} 
         · exact hne hbq
     | some fin =>
       have hok := concretize_ok hf hact a hc
-      have hcov : ∀ q, concretizesB tc val s act (.cover a t suf crossed) q = fin.places.any (·.covers q) := by
+      have hcov : ∀ q, concretizesB tc val s act (.cover a t suf crossed) q = fin.holds q := by
         intro q
         simp [concretizesB, hc]
       refine ⟨fin, hc, ?_⟩
@@ -1426,7 +1340,7 @@ theorem locSelects_z (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} 
         · exact absurd hbq hne
 
 theorem locHolds_local (hf : WalkFacts Z s) (h : SameOn Z s s') {tc : TypeCells Ty} {val : Valuation}
-    {act : ActId} (hact : ∀ n, Z (.binding act n)) (l : Loc Ty) {ts : List Place} {base : Option Place}
+    {act : ActId} (hact : ∀ n, Z (.binding act n)) (l : Loc Ty) {ts : List Place} {base : Option RunBase}
     (hts : ∀ q ∈ ts, Z q.root) (hb : ∀ q, base = some q → Z q.root) (hne : ts ≠ [] ∨ base ≠ none)
     (hl : locHolds tc val s act l ts base = true) : locHolds tc val s' act l ts base = true := by
   unfold locHolds at hl ⊢

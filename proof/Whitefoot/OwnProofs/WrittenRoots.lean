@@ -1,7 +1,7 @@
 import Whitefoot.OwnProofs.Cover
 import Whitefoot.OwnProofs.ExitWholeNames
 import Whitefoot.OwnProofs.RowBinding
-import Whitefoot.OwnProofs.RowTailSelections
+import Whitefoot.OwnProofs.RowOperands
 
 /-!
 # What the location of a write is rooted at
@@ -17,7 +17,7 @@ activation, or in the state a statement binding names then
 
 namespace Kernel
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 namespace WriteSource
 
 open WholeNames
@@ -78,7 +78,12 @@ private theorem rooted_leaf {c : Ctx Ty} {a : AState Ty} (good : Joins.Good allo
   cases l with
   | lit => exact .nil
   | use p mode =>
-    cases mode <;> simp only [leafAccesses] <;>
+    cases mode with
+    | bare =>
+      simp only [leafAccesses]
+      exact .append (rooted_resolve c a p) (.reads fun _ h => valueRead_read h)
+    | move =>
+      simp only [leafAccesses]
       exact .append (rooted_resolve c a p)
         (.cons (fun _ _ hl => good.resolve_root (place p _ rfl) hl) .nil)
 
@@ -159,7 +164,10 @@ private theorem rooted_event (bindings : ∀ y, allow (.binding y)) {c : Ctx Ty}
     simp only [evAccesses]
     exact .append (.append (rooted_resolve _ _ _) (rooted_resolve _ _ _))
       (.cons (fun h => absurd rfl h) (.cons (fun _ => binder r) .nil))
-  | read p | test p v | branch p | handle x p =>
+  | read p =>
+    simp only [evAccesses]
+    exact .append (rooted_resolve _ _ _) (.reads fun _ h => valueRead_read h)
+  | test p v | branch p | handle x p =>
     simp only [evAccesses]
     exact .append (rooted_resolve _ _ _) (.cons (fun h => absurd rfl h) .nil)
   | selectRef p v bs =>
@@ -175,17 +183,12 @@ private theorem rooted_event (bindings : ∀ y, allow (.binding y)) {c : Ctx Ty}
       (.map fun z _ _ => binder z.1)) (covered l cov)
   | call fn args ws dest tail =>
     simp only [evAccesses]
-    refine .append (rooted_args good fun q sp mem => places q ?_) ?_
-    · simp only [Ev.places]
-      exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, mem, rfl⟩)
-    · split
-      · exact .map fun i _ _ => binder _
-      · exact .nil
+    refine rooted_args good fun q sp mem => places q ?_
+    simp only [Ev.places]
+    exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, mem, rfl⟩)
   | ret s r =>
     simp only [evAccesses]
-    cases s with
-    | none => exact .nil
-    | some s => exact rooted_leaves good fun p hp => places p (List.mem_append_left _ hp)
+    exact rooted_leaves good fun p hp => places p (List.mem_append_left _ (Src.mem_places.mpr hp))
   | pop b x =>
     have locs := placed (p := b) (by simp [Ev.places]) good
     simp only [evAccesses]
@@ -201,17 +204,10 @@ private theorem rooted_event (bindings : ∀ y, allow (.binding y)) {c : Ctx Ty}
   | start fn args dest =>
     simp only [evAccesses]
     exact rooted_leaves good places
-  | transfer fn n =>
-    simp only [evAccesses]
-    refine .flatMap fun i _ => .cons (fun _ => binder _) ?_
-    split
-    · exact .cons (fun _ => binder _) (.cons (fun _ => binder _) .nil)
-    · exact .cons (fun _ => binder _) .nil
-    · exact .cons (fun _ l hl => by cases hl) .nil
   | atomicBegin x p guard =>
     simp only [evAccesses]
     exact .append (rooted_resolve _ _ _) (.cons (fun h => absurd rfl h) (.cons (fun _ => binder x) .nil))
-  | storeRef | scopeExit | join | joinOne | atomicEnd => exact .nil
+  | storeRef | scopeExit | join | joinOne | input | atomicEnd => exact .nil
 
 end Roots
 
@@ -227,7 +223,7 @@ theorem written_state (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev 
   have here : e ∈ d.node.evs := by rw [events]; simp
   have good := RowBinding.state_good (d := d.toRowRun) (pre := pre) ⟨e :: post, events.symm⟩
   refine rooted_event (allow := RowBinding.StateRoot d.b) (fun z name eq => by cases eq) good k
-    (fun p hp name eq => (RowTail.place_not_state d.toRowRun here hp name eq).elim) sa mem nonread l loc y ?_
+    (fun p hp name eq => (RowOperands.place_not_state d.toRowRun here hp name eq).elim) sa mem nonread l loc y ?_
   rw [← root]
   cases l <;> rfl
 
@@ -236,7 +232,7 @@ the three origins, a statement's binding read in the store `st` the location
 is in. -/
 theorem location_source (d : RowRun C P Ty) {row : List RowEntry} {st : Store} {l : Loc Ty} {p : Place}
     (under : underRow d.context.tc d.context.proves row true l = true)
-    (here : concretizesB d.R.tc (d.R.val d.m d.f) st d.f.act l p = true)
+    (stored : l.stored d.R.tc (d.R.val d.m d.f) st d.f.act p = true)
     (entry : ∀ name, l.known.root = .refParam name →
       rootSel st d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name)) :
     (∃ e ∈ row, e.cat = .writes ∧
@@ -249,27 +245,24 @@ theorem location_source (d : RowRun C P Ty) {row : List RowEntry} {st : Store} {
     have h := under
     unfold underRow at h
     simpa using (Bool.and_eq_true_iff.mp h).1
-  obtain ⟨r, hr, cover⟩ := rootCovers nd here
+  obtain ⟨r, hr, cover⟩ := storedRoot nd stored
   have same : p.root = r.root := (ov_covers_iff.mp cover).1
   cases root : l.known.root with
   | refParam y =>
-    obtain ⟨e, mem, writes, named, q, hq, qp⟩ := selectedEntry under here (.inr ⟨y, root⟩)
-    have start : selPlaces d.R.tc (d.R.val d.m d.f) st d.f.act e.path.place =
-        selPlaces d.R.tc (d.R.val d.m d.f) d.m.store d.f.act e.path.place := by
-      have same : concretize d.R.tc (d.R.val d.m d.f) st d.f.act e.path.place =
-          concretize d.R.tc (d.R.val d.m d.f) d.m.store d.f.act e.path.place := by
-        change (e.path.steps.map RowStep.toStepR).foldl (ovStep d.R.tc (d.R.val d.m d.f) st)
-            (rootSel st d.f.act (.refParam e.path.param)) =
-          (e.path.steps.map RowStep.toStepR).foldl (ovStep d.R.tc (d.R.val d.m d.f) d.m.store)
-            (rootSel d.m.store d.f.act (.refParam e.path.param))
-        rw [fold_rowSteps, fold_rowSteps, entry _ named]
-      rw [ov_selPlaces, ov_selPlaces, same]
-    have hq' : q ∈ selPlaces d.R.tc (d.R.val d.m d.f) st d.f.act e.path.place := hq
-    rw [start, selPlaces_entry] at hq'
-    exact .inl ⟨e, mem, writes, q, hq', qp⟩
+    obtain ⟨e, mem, writes, named, q, hq, qp⟩ := selectedEntry under stored (.inr ⟨y, root⟩)
+    have held : ∀ u : Store, rootSel u d.f.act (.refParam e.path.param) =
+        (u.root? (.binding d.f.act (entryName e.path.param))).bind Held.sel? := by
+      intro u
+      simp only [rootSel]
+      cases u.root? (.binding d.f.act (entryName e.path.param)) with
+      | none => rfl
+      | some h => cases h <;> rfl
+    refine .inl ⟨e, mem, writes, q, ?_, qp⟩
+    unfold heldRowPlaces at hq ⊢
+    rwa [← held st, entry _ named, held] at hq
   | binding y =>
     rw [root] at hr
-    have eq : r = Place.binding d.f.act y := ov_mem_one.mp hr
+    have eq : r = Place.binding d.f.act y := ov_reach_one.mp hr
     exact .inr (.inl ⟨y, rfl, same.trans (congrArg Place.root eq)⟩)
   | constant c =>
     have h := (Bool.and_eq_true_iff.mp (show (!l.known.hasDeref && _) = true from under)).2
@@ -280,9 +273,9 @@ theorem location_source (d : RowRun C P Ty) {row : List RowEntry} {st : Store} {
     simp only [rootSel] at hr
     split at hr
     · rename_i o ks held
-      have eq : r = ⟨.state o, []⟩ := ov_mem_one.mp hr
+      have eq : r = ⟨.state o, []⟩ := ov_reach_one.mp hr
       exact .inr (.inr ⟨y, o, rfl, same.trans (congrArg Place.root eq), ks, held⟩)
-    · exact absurd hr ov_mem_none
+    · exact absurd hr ov_reach_none
 
 end WriteSource
 end Kernel

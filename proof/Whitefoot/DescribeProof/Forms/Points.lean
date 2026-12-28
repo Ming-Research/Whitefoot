@@ -121,9 +121,9 @@ theorem point_coded (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceF
       exact ⟨(List.mem_filter.1 mem).1, live⟩
   obtain ⟨mem, live⟩ := at0
   obtain ⟨pt, hpt, he0⟩ := List.mem_flatMap.1 mem
-  have own : e0.src = pt := ((symEdges_fine _ _ _).2 e0 he0).1
+  have own : e0.src = pt := ((symEdges_fine _ _ _).2.1 e0 he0).1
   intro e he
-  have src' : e.src = e0.src := ((symEdges_fine _ _ _).2 e he).1
+  have src' : e.src = e0.src := ((symEdges_fine _ _ _).2.1 e he).1
   have all : e ∈ (fnPoints f).flatMap (symEdgesOf (R.params src) (R.stateParams src) (R.source src) f) :=
     List.mem_flatMap.2 ⟨pt, hpt, own ▸ he⟩
   refine edge_coded accepts reads hf ?_

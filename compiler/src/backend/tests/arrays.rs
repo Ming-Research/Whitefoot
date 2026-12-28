@@ -75,8 +75,8 @@ fn whole_constant_copies_load_from_static_storage() {
     use crate::{IrInstruction, IrOperation};
 
     for case in [
-        "const2-pos-whole-array-copy-patch",
-        "const2-pos-whole-struct-copy",
+        "const2-pos-whole-array-copy-patch-test-undecided",
+        "const2-pos-whole-struct-copy-test-undecided",
     ] {
         let source = super::system::corpus_source(case);
         with_ir(&source, |program| {
@@ -152,7 +152,8 @@ fn main() -> status: std::process::ExitStatus pure {
   } else {
     return std::process::exit_status(code: 3_u8);
   }
-  if twin.values[1_u64] == 7_u8 {
+  let twin_probe = opaque_u8(value: twin.values[1_u64]);
+  if twin_probe == 7_u8 {
   } else {
     return std::process::exit_status(code: 4_u8);
   }
@@ -161,6 +162,10 @@ fn main() -> status: std::process::ExitStatus pure {
     return std::process::exit_status(code: 5_u8);
   }
   return std::process::exit_status(code: 0_u8);
+}
+
+fn opaque_u8(value: u8) -> result: u8 pure {
+  return value;
 }
 "#;
     let module = compile(source);
@@ -368,7 +373,8 @@ fn read_entry(value: &Entry) -> result: u64 reads(value.tag) {
 }
 
 fn main() -> status: std::process::ExitStatus pure {
-  if entries[1_u64].samples[1_u64][1_u64] != 53_u64 {
+  let sample_probe = opaque_u64(value: entries[1_u64].samples[1_u64][1_u64]);
+  if sample_probe != 53_u64 {
     return std::process::exit_status(code: 1_u8);
   }
   let first = read(values: &entries, outer: 0_u64, row: 0_u64, column: 1_u64);
@@ -389,6 +395,10 @@ fn main() -> status: std::process::ExitStatus pure {
   }
   let stored_tag = cvt::<u64, u8>(stored_entry.tag);
   return std::process::exit_status(code: stored_tag);
+}
+
+fn opaque_u64(value: u64) -> result: u64 pure {
+  return value;
 }
 "#;
     // The program's exit status is the constant `stored_entry.tag` read
@@ -825,10 +835,6 @@ struct Mixed {
   empty: Empty;
 }
 
-struct Recursive {
-  children: Array<Recursive, 0>;
-}
-
 fn relay<T: drop>(value: T) -> result: T pure {
   return move value;
 }
@@ -849,23 +855,25 @@ fn main() -> status: std::process::ExitStatus pure {
   set empty_returned[1_u64] = Empty();
   let empty_run = slots_from_array::<Empty, 2>(values: empty_returned);
   let empty_again = slots_into_array::<Empty, 2>(values: move empty_run);
-  let recursion = slots_new::<Recursive, 0>();
-  let children = slots_into_array::<Recursive, 0>(values: move recursion);
-  let node = Recursive(children: children);
-  let carried = relay::<Recursive>(value: node);
   let mixed_empty_seed = Empty();
   let mixed_seed = Mixed(tag: 7_u64, empty: mixed_empty_seed);
   let mixed = array_filled::<Mixed, 2>(value: mixed_seed);
   set mixed[1_u64].tag = 19_u64;
   set mixed[1_u64].empty = Empty();
   let mixed_empty = mixed[1_u64].empty;
-  if mixed[0_u64].tag != 7_u64 {
+  let tag_probe = opaque_u64(value: mixed[0_u64].tag);
+  if tag_probe != 7_u64 {
     return std::process::exit_status(code: 3_u8);
   }
-  if mixed[1_u64].tag != 19_u64 {
+  let tag_probe2 = opaque_u64(value: mixed[1_u64].tag);
+  if tag_probe2 != 19_u64 {
     return std::process::exit_status(code: 4_u8);
   }
   return std::process::exit_status(code: 0_u8);
+}
+
+fn opaque_u64(value: u64) -> result: u64 pure {
+  return value;
 }
 "#;
     for overlap in [super::OverlapLowering::Off, super::OverlapLowering::On] {
@@ -917,7 +925,7 @@ fn main() -> status: std::process::ExitStatus pure {
 #[test]
 fn const_runs_are_immutable_globals_and_execute_through_index_and_len() {
     let llvm = compile(include_bytes!(
-        "../../../../tests/conformance/cases/const2-pos-array-lookup.wf"
+        "../../../../tests/conformance/cases/const2-pos-array-lookup-test-undecided.wf"
     ));
     // KEPT AS WRITTEN for the lowering port: the constant pool's LLVM type and
     // element spelling for a four-byte `Array<u8, 4>` global.
@@ -1002,7 +1010,7 @@ fn main() -> status: std::process::ExitStatus pure {
 fn an_out_of_bounds_run_read_is_an_op4_compile_rejection() {
     // Under discharge-or-reject [OP-4] no runtime bounds trap exists: the
     // underivable obligation rejects at compile time with the exact
-    // [ENT-6] residual, rendered in [OP-15]'s measure member form.
+    // [DER-1] residual, rendered in [OP-15]'s measure member form.
     let source = br#"const values: Array<u8, 2> =[7_u8, 7_u8];
 
 fn main() -> status: std::process::ExitStatus pure {
@@ -1012,7 +1020,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     let failure = compile_rejection(source);
     assert_eq!(failure.rule_id(), Some("OP-4"));
-    assert!(failure.detail().contains("2_u64 < values.len"));
+    assert!(failure.detail().contains("2_u64 < values.len"), "{}", failure.detail());
 }
 
 #[test]
@@ -1063,7 +1071,7 @@ fn main() -> status: std::process::ExitStatus pure {
 #[test]
 fn an_out_of_bounds_indexed_set_is_an_op4_compile_rejection() {
     // A target whose obligation is underivable cannot reach runtime: the
-    // program rejects at the subscript with the residual [OP-4, ENT-6].
+    // program rejects at the subscript with the residual [OP-4, DER-1].
     let source = br#"fn replacement() -> result: u8 pure {
   return 9_u8;
 }
@@ -1078,7 +1086,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     let failure = compile_rejection(source);
     assert_eq!(failure.rule_id(), Some("OP-4"));
-    assert!(failure.detail().contains("2_u64 < values.len"));
+    assert!(failure.detail().contains("2_u64 < values.len"), "{}", failure.detail());
 }
 
 #[test]
@@ -1274,11 +1282,16 @@ fn general_run_elements_preserve_array_places_and_standing_extents() {
   if rows[0_u64][0_u64] != 7_u64 {
     return std::process::exit_status(code: 1_u8);
   }
-  if rows[0_u64][1_u64] != 9_u64 {
+  let cell_probe = opaque_u64(value: rows[0_u64][1_u64]);
+  if cell_probe != 9_u64 {
     return std::process::exit_status(code: 3_u8);
   }
   let width_code = cvt::<u64, u8>(width);
   return std::process::exit_status(code: width_code);
+}
+
+fn opaque_u64(value: u64) -> result: u64 pure {
+  return value;
 }
 "#;
     for overlap in [crate::OverlapLowering::Off, crate::OverlapLowering::On] {
@@ -1526,14 +1539,16 @@ fn main() -> status: std::process::ExitStatus pure {
   if rows.inner[0_u64][1_u64] != 19_u64 {
     return std::process::exit_status(code: 2_u8);
   }
-  if rows.inner[1_u64][0_u64] != 11_u64 {
+  let row_probe = opaque_u64(value: rows.inner[1_u64][0_u64]);
+  if row_probe != 11_u64 {
     return std::process::exit_status(code: 3_u8);
   }
   let observed = read(rows: &rows.inner[0_u64..2_u64], index: 1_u64);
   if observed != 19_u64 {
     return std::process::exit_status(code: 4_u8);
   }
-  if seed[0_u64] != 7_u64 {
+  let seed_probe = opaque_u64(value: seed[0_u64]);
+  if seed_probe != 7_u64 {
     return std::process::exit_status(code: 5_u8);
   }
   let empty = box_array_filled::<Array<u64, 2>>(count: 0_u64, value: seed);
@@ -1542,11 +1557,15 @@ fn main() -> status: std::process::ExitStatus pure {
   let zero_width = box_array_filled::<Array<u64, 0>>(count: 3_u64, value: empty_seed);
   return std::process::exit_status(code: empty_length);
 }
+
+fn opaque_u64(value: u64) -> result: u64 pure {
+  return value;
+}
 "#;
     let module = retain_calls(&compile(source))
         .replace("@wf__heap_take(", "@wf_test_allocate(")
         .replace("@wf__heap_give(", "@wf_test_release(");
-    // STOR-1: the capacity-zero array now allocates nothing. The exit status
+    // TYPE-12: the capacity-zero array now allocates nothing. The exit status
     // is that empty owner's stored `len`, which must read 0; the element
     // extent of `Array<u64, 0>` is its type's and is not read at run time.
     let observer = super::owned_places::allocation_observer(2, 0);

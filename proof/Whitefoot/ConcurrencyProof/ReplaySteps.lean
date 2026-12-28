@@ -48,22 +48,6 @@ section
 variable {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
   {accs : List Access} {eff e : List Effect}
 
-theorem tail_strands {entry : P} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
-    (h : applyControl env m1 st f callers (.tail entry args rel) accs eff = .next m₂ e) :
-    m₂.strands = setL m1.strands { st with
-      frames :=
-        { point := entry, act := (f.origin, (m1.counts f.origin).acts), dests := f.dests,
-          origin := f.origin } :: callers,
-      pending := st.pending ++ (rel.map fun x => (st.reached x.1, x.2)).map
-        (fun x => Pending.release x.1 x.2) ++ [Pending.drop f.act] } := by
-  simp only [applyControl] at h
-  split at h
-  · cases h
-  split at h
-  · cases h
-  cases h
-  (rw [Strands.setStrand_strands, Strands.setCounts_strands, Machine.emit_strands]) <;> rfl
-
 /-- An overlap site whose members run in order puts their frames above
 the site's successor. -/
 theorem inOrder_strands {members : List (P × List (String × Held))} {cells : List Cell} {next : P}
@@ -79,7 +63,8 @@ theorem inOrder_strands {members : List (P × List (String × Held))} {cells : L
     rw [order] at yes
     cases yes
   · cases h
-    (rw [Strands.setStrand_strands, Machine.emit_strands, OwnStep.inOrderMembers_strands]) <;> rfl
+    (rw [Strands.setStrand_strands, Machine.noteLaunch_strands, Machine.emit_strands,
+      OwnStep.inOrderMembers_strands]) <;> rfl
 
 /-- A host call that does not wait goes on at its successor. -/
 theorem hostNow_strands {fn : HostFn} {args : List Owned} {waits : Bool} {dest : Place}
@@ -202,7 +187,7 @@ theorem controlKeeps {ctl : Control P} (now : ctl.waits = false) (notEnd : ∀ n
     · exact .inr ⟨_, eq, rfl, rfl, rfl, rfl⟩
     · exact .inr ⟨_, eq, rfl, rfl, rfl, rfl⟩
     · exact .inr ⟨_, eq, rfl, rfl, rfl, rfl⟩
-  case tail entry args rel => exact .inr ⟨_, tail_strands h, rfl, rfl, rfl, rfl⟩
+  case tail entry args rel => exact .inr ⟨_, Strands.tail_strands h, rfl, rfl, rfl, rfl⟩
   case start => simp [Control.waits] at now
   case join => simp [Control.waits] at now
   case joinOne => simp [Control.waits] at now
@@ -394,18 +379,16 @@ theorem commitOf [Code C P] {c : C} {env : Env} {x x' n : Machine P} {s : Strand
   · exact (Option.some.inj step).symm
   · cases step
 
-/-- A step of a strand that owes nothing and runs rows: its row, then its
-control, committed. -/
-theorem rowNext [Code C P] {c : C} {env : Env} {x x' : Machine P} {s : StrandId} {st : Strand P}
-    {f : Frame P} {fs : List (Frame P)} (step : stepBy c env x s = some x')
+/-- The row and the control of a step, before it is committed, of a strand that
+owes nothing and runs rows. -/
+theorem rowRaw [Code C P] {c : C} {env : Env} {x n : Machine P} {s : StrandId} {e : List Effect} {st : Strand P}
+    {f : Frame P} {fs : List (Frame P)} (raw : stepStrand c env x s = .next n e)
     (look : x.strand? s = some st) (empty : st.pending = []) (mode : st.mode = .run)
     (frames : st.frames = f :: fs) :
-    ∃ store evs ctl m₂ e, execRow st.reach (Code.rowAt c f.point f.act) x.store [] = .ok store evs ctl ∧
+    ∃ store evs ctl, execRow st.reach (Code.rowAt c f.point f.act) x.store [] = .ok store evs ctl ∧
       applyControl env (rowMachine x st.id store evs) { st with steps := st.steps + 1 } f fs ctl
         (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =
-        .next m₂ e ∧ x' = commit m₂ e := by
-  obtain ⟨n', e, raw⟩ := stepBy_next step
-  have done := commitOf step raw
+        .next n e := by
   obtain ⟨hend, ⟨t₀, look₀, active⟩, room⟩ := stepStrand_next_shape raw
   have same : t₀ = st := Option.some.inj (look₀.symm.trans look)
   rw [same] at active
@@ -420,7 +403,21 @@ theorem rowNext [Code C P] {c : C} {env : Env} {x x' : Machine P} {s : StrandId}
     split at raw
     · cases raw
     · rename_i store evs ctl row
-      exact ⟨store, evs, ctl, n', e, row, raw, done⟩
+      exact ⟨store, evs, ctl, row, raw⟩
+
+/-- A step of a strand that owes nothing and runs rows: its row, then its
+control, committed. -/
+theorem rowNext [Code C P] {c : C} {env : Env} {x x' : Machine P} {s : StrandId} {st : Strand P}
+    {f : Frame P} {fs : List (Frame P)} (step : stepBy c env x s = some x')
+    (look : x.strand? s = some st) (empty : st.pending = []) (mode : st.mode = .run)
+    (frames : st.frames = f :: fs) :
+    ∃ store evs ctl m₂ e, execRow st.reach (Code.rowAt c f.point f.act) x.store [] = .ok store evs ctl ∧
+      applyControl env (rowMachine x st.id store evs) { st with steps := st.steps + 1 } f fs ctl
+        (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =
+        .next m₂ e ∧ x' = commit m₂ e := by
+  obtain ⟨n', e, raw⟩ := stepBy_next step
+  obtain ⟨store, evs, ctl, row, control⟩ := rowRaw raw look empty mode frames
+  exact ⟨store, evs, ctl, n', e, row, control, commitOf step raw⟩
 
 /-- The same, from the row's result. -/
 theorem rowNextOf [Code C P] {c : C} {env : Env} {x x' : Machine P} {s : StrandId} {st : Strand P}

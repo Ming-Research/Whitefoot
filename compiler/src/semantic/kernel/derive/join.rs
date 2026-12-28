@@ -71,7 +71,7 @@ use self::parts::Holder;
 use crate::IrOperation;
 use crate::ir::{IrBlockId, IrRootId, IrValueId};
 use crate::ir::IrIntegerOperation;
-use crate::semantic::model::{BindingId, CheckedType};
+use crate::semantic::model::{BindingId, CheckedMeasure, CheckedType};
 
 /// The facts each input ends with, in arm order, and the inputs that remain.
 #[derive(Clone, Copy)]
@@ -648,6 +648,10 @@ impl AtFork {
                     pending.extend(fields);
                     continue;
                 }
+                Node::Product(factors) => {
+                    pending.extend(factors);
+                    continue;
+                }
                 Node::Cond { conditions, then, otherwise } => {
                     pending.extend([*then, *otherwise]);
                     pending.extend(conditions.iter().flat_map(Condition::operands));
@@ -768,13 +772,29 @@ fn bounded(state: &mut State<'_>, inputs: &Inputs<'_>) -> Result<Bounded, StateF
         }
     }
     // A reference passed along an edge has no parts, whatever type its
-    // referent has.
+    // referent has; the length of a run reference is a measure of it, and a
+    // variable that holds one held another at the fork.
     let references = state.parameter_references(join)?;
     for (value, reference) in state.parameter_values(join)?.into_iter().zip(references) {
         joined.push((value, None, None, None));
-        if !reference {
+        let Some(reference) = reference else {
             wholes.push((value, None, None));
-        }
+            continue;
+        };
+        let Some(length) = state.reference_measure(reference.value, CheckedMeasure::Length)? else {
+            continue;
+        };
+        let held = match (reference.variable, fork_end) {
+            (Some(root), Some(end)) => state.content_at(root, end),
+            _ => None,
+        };
+        let x0 = match held {
+            Some(held) => state.reference_measure(held, CheckedMeasure::Length)?,
+            None => None,
+        };
+        at_fork.named.extend(x0);
+        let at = reference.variable.map(|root| (root, vec![Step::Measure(CheckedMeasure::Length)]));
+        joined.push((length, x0, Some(value), at));
     }
     let mut read: Option<HashSet<ValueId>> = None;
     for (value, x0, measured, at) in joined {
@@ -1162,7 +1182,7 @@ impl<'a> Affine<'a> {
 
     fn compute(&mut self, state: &State<'_>, value: ValueId) -> Option<Rc<Terms>> {
         match state.node(value) {
-            Node::Constant(_) => return Some(Rc::default()),
+            Node::Constant(_) | Node::Identity { .. } => return Some(Rc::default()),
             Node::Operation { row, operands }
                 if operands.is_empty() && matches!(state.operation_row(*row), Some(IrOperation::Constant(_))) =>
             {
@@ -1188,9 +1208,11 @@ fn exists_everywhere(state: &State<'_>, value: ValueId) -> bool {
     match state.node(value) {
         Node::Constant(_)
         | Node::ConstGeneric(_)
+        | Node::Identity { .. }
         | Node::DerivedConst(_)
         | Node::NamedConst(_)
         | Node::Entry { .. } => true,
+        Node::Product(factors) => factors.iter().all(|factor| exists_everywhere(state, *factor)),
         Node::Operation { row, operands } => {
             operands.is_empty() && matches!(state.operation_row(*row), Some(IrOperation::Constant(_)))
         }

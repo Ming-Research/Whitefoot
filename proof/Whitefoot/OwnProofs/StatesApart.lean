@@ -65,19 +65,6 @@ private theorem advance_ref {P : Type} {r : StrandReach} {row next : Row P} {s t
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-/-- A statement's binding has a source name. -/
-private theorem binder_name (d : RowRun C P Ty) {y : String} (hy : y ∈ d.b.atomicBinders) :
-    machineName y = false := by
-  obtain ⟨n, hn, inNode⟩ := List.mem_flatMap.mp hy
-  obtain ⟨e, he, eq⟩ := List.mem_filterMap.mp inNode
-  have inNames : y ∈ e.names := by
-    cases e <;> simp_all [Ev.names]
-  obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
-  have body := List.all_eq_true.mp names d.b (List.mem_of_getElem? d.body)
-  have h : y ∈ d.b.nodes.flatMap (·.evs.flatMap Ev.names) :=
-    List.mem_flatMap.mpr ⟨n, hn, List.mem_flatMap.mpr ⟨e, he, inNames⟩⟩
-  simpa using List.all_eq_true.mp (Bool.and_eq_true_iff.mp body).2 y (List.mem_append.mpr (.inr h))
-
 /-- In a row that begins no statement, an access leaves in a statement's
 binding only a reference that was there before it. -/
 theorem binder_kept (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false)
@@ -91,16 +78,7 @@ theorem binder_kept (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = fal
   · exact old
   exfalso
   rw [← same] at record
-  rcases (rowPrefixBindings C P Ty d).1.2 x _ _ _ record with transfer | atomic | source
-  · have outside : passedRefsOutside d.m.store d.f.act = true := by
-      have agree := d.agrees
-      simp only [frameAgrees, Bool.and_eq_true] at agree
-      exact (Bool.and_eq_true_iff.mp agree.1.2.2).1
-    obtain ⟨i, _, _, root, _⟩ := RowPrefixReferencesProof.tail_record d.toRowRun outside transfer
-    have name : y = tempName "arg" i := (Root.binding.inj root).2
-    have user := binder_name d.toRowRun hy
-    rw [name, Creation.argument_machine] at user
-    cases user
+  rcases (rowPrefixBindings C P Ty d).1.2 x _ _ _ record with atomic | source
   · unfold atomicBindMatches at atomic
     split at atomic
     · rename_i z p guard last
@@ -203,7 +181,7 @@ theorem rootsBeside [DecidableEq Ty] {b : Body Ty} {name binder : String}
       subst u
       rcases ha with ha | ha
       · exact .inl (by simpa [Sel.places, Held.targets] using ha)
-      · exact .inr (by simpa [Sel.base?, Held.base] using ha)
+      · exact .inr ha
 
 end
 
@@ -215,7 +193,7 @@ theorem under_root {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valua
     ∃ u, rootSel s act p.root = some u ∧ Joins.Encloses (some u) x.places x.base? := by
   have own : Joins.Encloses (concretize tc val s act p) x.places x.base? := by
     rw [sel]
-    refine ⟨fun w hw => ⟨w, hw, ov_covers_refl w⟩, ?_⟩
+    refine ⟨fun w hw => .of_mem hw (ov_covers_refl w), ?_⟩
     intro b hb
     cases x with
     | one => cases hb

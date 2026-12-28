@@ -63,7 +63,7 @@ def passed (readsKey : Bool) : Lowered :=
       nodes := [
         nd [.init "table" (.leaf (lit (.emptyMap 0)))] [1],
         nd [.init "bytes" (.leaf (lit source))] [2],
-        nd [.call 1 [.ref (B "table"), .ref (at_ "bytes" [.range "Array<u8>" 1 3])] [B "table"] none false] [3],
+        nd [.call 1 [.ref (B "table"), .ref (at_ "bytes" [.range "Array<u8>" 1 3])] [B "table"] [] false] [3],
         nd [.scopeExit [["table", "bytes"]]] [4],
         nd [retStatus 0] []] },
     { params := [("m", "Map<u8>", .ref), ("k", "Range<u8>", .ref)],
@@ -78,7 +78,7 @@ def passed (readsKey : Bool) : Lowered :=
 
 /-- The locations and the key reads of the first `n` accesses of the use's
 node, with `kw` reads of each key's bytes. -/
-private def listed (kw : KeyWidths) (use : Use) (n : Nat) : Option (List (List (Loc T) × Option KeyRead)) := do
+private def listed (kw : ReadWidths) (use : Use) (n : Nat) : Option (List (List (Loc T) × Option KeyRead)) := do
   let L := keyed use 1 3
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 4
   let first := (nodeAccesses kw c a node.evs).take n
@@ -153,7 +153,7 @@ private def realizedAs (use : Use) (key : List (Fin 256)) (patch : Row Pt → Ro
   let (m, f, res) ← stepAt L (0, 4)
   let (st, _) ← rootFrame m
   let val : Valuation := fun s => if s == 5 then Sparse.index key else s.own
-  return stepRealizes cells val L.prog some L.pr 0 4 m.store f.act (stepStoreBefore L m) st.frames res
+  return stepRealizes cells val L.prog { node := some } L.pr 0 4 m.store f.act (stepStoreBefore L m) st.frames res
 
 private def both (key : List (Fin 256)) (patch : Row Pt → Row Pt) : List (Option Bool) :=
   [realizedAs .form key patch, realizedAs .assign key patch]
@@ -256,6 +256,33 @@ private def attempts (use : Use) (patch : Row Pt → Row Pt) : Option Bool := do
   ([Use.form, .assign].map fun use => attempts use (withReads fun p q k => .read q fun y => .read p fun x => k x y))
   [some false, some false]
 
+/-- Whether a read of `place` is held to be the read of byte `n` of the key
+`key`, where the reference names the elements 1 and 2 of `bytes`, whose values
+are 97 and 255, and the place `gone` was emptied. -/
+private def byteHeld (place : Place) (n : Nat) (key : List (Fin 256) := [97, 255]) (gone : Option Place := none) :
+    Option Bool := do
+  let L := keyed .form 1 3
+  let (m, f, _) ← stepAt L (0, 4)
+  let (st, _) ← rootFrame m
+  let (c, _, _) ← nodeAt? cells L.prog L.pr 0 4
+  let now ← match gone with
+    | none => some m.store
+    | some p => m.store.put p none
+  return accessHeld c (fun s => if s == 5 then Sparse.index key else s.own) m.store now
+    (stackRootTy L.prog { node := some } st.frames now) f.act [] { kind := .read, place }
+    ⟨.read, [], false, none, some ⟨"k", 5, some n⟩⟩
+
+#eval expectEq "a byte read at its place" [byteHeld (element 1) 0, byteHeld (element 2) 1] [some true, some true]
+-- The comparison is of the place alone where it holds no value.
+#eval expectEq "a byte read at its place, which holds no value"
+  [byteHeld (element 1) 0 (gone := element 1), byteHeld (element 2) 1 (gone := element 2)] [some true, some true]
+#eval expectEq "a byte read at another place, which holds a value or none"
+  [byteHeld (element 2) 0, byteHeld (element 2) 0 (gone := element 2), byteHeld (element 3) 0,
+    byteHeld (element 3) 0 (gone := element 3)] (List.replicate 4 (some false))
+#eval expectEq "a byte other than the key's, and one past the key, which holds a value or none"
+  [byteHeld (element 1) 0 [9, 255], byteHeld (element 3) 2, byteHeld (element 3) 2 (gone := element 3)]
+  (List.replicate 3 (some false))
+
 -- A valid reference holds the key, though no reference is a live owner. The
 -- checker refuses a guard's key read through an invalid one, and so does the
 -- premise.
@@ -285,7 +312,7 @@ private def segmentFormed (reads : Place → Place → (Nat → Row Pt) → Row 
     facts := [(0, .ltLen 5 (at_ "run" [.field 0]))],
     patch := [((0, 2), fun _ =>
       let run := (Place.binding main "run").below [0]
-      reads (Place.binding main "i") run fun n => .write (Place.binding main "s") (.range run [run.below [Layout.slots, n]] []) (.finish (.goto (0, 3))))] }
+      reads (Place.binding main "i") run fun n => .write (Place.binding main "s") (.range run.run [run.below [Layout.slots, n]] []) (.finish (.goto (0, 3))))] }
 
 /-- The index, then the run's boundaries. -/
 private def segmentReads : Place → Place → (Nat → Row Pt) → Row Pt :=
@@ -333,7 +360,7 @@ private def allFormed (reads : Place → Row Pt → Row Pt) : Lowered :=
     patch := [((0, 2), fun _ =>
       let run := (Place.binding main "run").below [0]
       reads run (.write (Place.binding main "s")
-        (.range run [run.below [Layout.slots, 0], run.below [Layout.slots, 1]] []) (.finish (.goto (0, 3)))))] }
+        (.range run.run [run.below [Layout.slots, 0], run.below [Layout.slots, 1]] []) (.finish (.goto (0, 3)))))] }
 
 private def allRead : Lowered := allFormed fun run k => .read (run.below [Layout.cap]) fun _ => k
 
