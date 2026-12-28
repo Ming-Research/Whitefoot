@@ -195,7 +195,7 @@ def callsInAtomic : Lowered := { prog := [
     locals := [("h", "Shared", .own), ("v", "u64", .ref), ("x", "u64", .own)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 1))) "u64"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       nd [.call 1 [.ref (via "v")] [via "v"] ["x"] false] [3],
       nd [.scopeExit [["x"]]] [4],
       nd [.atomicEnd "v"] [5],
@@ -214,7 +214,7 @@ def consumesInAtomic : Lowered := { prog := [
     locals := [("h", "Shared<Slots<u64>>", .own), ("v", "Slots<u64>", .ref)],
     nodes := [
       nd [.share "h" (.leaf (lit (full [u 1]))) "Slots<u64>"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       nd [.update (via "v") 1 [] []] [3],
       nd [.atomicEnd "v"] [4],
       nd [.scopeExit [["v"]]] [5],

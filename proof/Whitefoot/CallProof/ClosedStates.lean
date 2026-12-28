@@ -135,7 +135,7 @@ theorem calleesOpenNoState (laid : Laid prog c r env)
   intro j t s₀ s st₀ st g fr y key fn i a begins le running from_ no site
   obtain ⟨began, f, b, at_, reached⟩ := laid.began self (run.before le) running site
   have calm := callee_waits_not laid self run launched reads begins from_ no le began at_.fn
-  cases opened : (r.states fn i).opened.contains a with
+  cases opened : (r.states fn i).openedNames.contains a with
   | false => rfl
   | true =>
     rw [reads.opens fn i f b a at_.fn at_.body reached opened] at calm
@@ -152,7 +152,7 @@ theorem opensWait_of_views [DecidableEq T] [TypeSys T] [ContractReads K] {tc : T
     (declared : ∀ k f, prog.fn? (vm.name k) = some f → waits k = f.boundary.waits) {k j : Nat} {b : Body T}
     {f : Fn T K} {a : String} (hb : bodies[k]? = some b) (hj : j < b.nodes.length)
     (hf : prog.fn? (vm.name k) = some f)
-    (opened : (states (vm.name k) (vm.node k j)).opened.contains a = true) : f.boundary.waits = true := by
+    (opened : (states (vm.name k) (vm.node k j)).openedNames.contains a = true) : f.boundary.waits = true := by
   have views := va.program
   unfold viewsAgree at views
   simp only [Bool.and_eq_true] at views
@@ -163,14 +163,14 @@ theorem opensWait_of_views [DecidableEq T] [TypeSys T] [ContractReads K] {tc : T
   try dsimp only at num
   rw [hv] at num
   have here := List.all_eq_true.mp (Bool.and_eq_true_iff.mp num).2 j (List.mem_range.mpr hj)
-  rw [of_decide_eq_true (Bool.and_eq_true_iff.mp here).2] at opened
+  rw [of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp here).2).1] at opened
   obtain ⟨node, hn, bound⟩ := List.mem_flatMap.mp (List.contains_iff_mem.mp opened)
-  obtain ⟨ev, he, eq⟩ := List.mem_filterMap.mp bound
+  obtain ⟨ev, he, eq⟩ := List.mem_flatMap.mp bound
   rw [← declared k g hg]
   refine formed.begin_waits hb hn he ?_
   cases ev <;> first
     | rfl
-    | cases eq
+    | simp [Ev.begun] at eq
 
 end CallProof
 end Kernel
