@@ -60,13 +60,13 @@ there, and has a typed value. -/
 theorem steps_select (laws : StateLaws σ)
     {base kp : KeyedPlace} {steps : List Tree} {path : SPath} {w : Owned} {ty : σ.Ty} {ks : List Place}
     (says : StepsSay prm source base steps path st b v kp) (here : ownedAt b.store base.place = some w)
-    (typed : σ.typed w ty = true) (selects : StepsSelect prm source σ ty steps) (leads : (pathTy σ ty path).isSome = true)
+    (typed : σ.typed w ty = true) (selects : StepsSelected prm source σ ty steps) (leads : (pathTy σ ty path).isSome = true)
     (holds : StepsHold σ (offsetAt σ st v) w ty path) :
     selectedPlace σ b.store (contentIndex (evalAll σ v st)) ty (.ref base.place ks) (path.canonical st.canon) =
         some kp.place ∧ ∃ c, ownedAt b.store kp.place = some c := by
   obtain ⟨_, more, place, _, row⟩ := says
   have got := ownedAt_get here
-  obtain ⟨t, c, walk, at_, _⟩ := walk_of_row laws steps typed selects (row w got) leads holds
+  obtain ⟨t, c, walk, at_, _⟩ := selects.walk laws typed (row w got) leads holds
   rw [place]
   exact ⟨selected_of_walk here ((walk_renamed path w ty).trans walk), c, owned_of_get (get_part got at_)⟩
 
@@ -160,7 +160,7 @@ structure OwnBase (σ : StateSetting) (prm : RowParams) (source : Source) (act :
   placed : v.place r = some (Place.binding act r)
   here : ownedAt a.store (Place.binding act r) = some w
   typed : σ.typed w base = true
-  selects : StepsSelect prm source σ base steps
+  selects : StepsSelected prm source σ base steps
   leads : (pathTy σ base path).isSome = true
   holds : StepsHold σ (offsetAt σ st v) w base path
 
@@ -179,11 +179,11 @@ structure RefBase (σ : StateSetting) (prm : RowParams) (source : Source) (at_ :
   leads : (pathTy σ ty at_.path).isSome = true
   /-- The steps from a reference to one place. -/
   one : ∀ p ks w, h = .ref p ks → ownedAt a.store p = some w →
-    StepsSelect prm source σ ty steps ∧ StepsHold σ (offsetAt σ st v) w ty at_.path
+    StepsSelected prm source σ ty steps ∧ StepsHold σ (offsetAt σ st v) w ty at_.path
   /-- The steps from an element of a run. -/
   element : ∀ b es ks el i tail z e w, h = .range b es ks → σ.element ty = some el → at_.path = .index i :: tail →
     offsetAt σ st v i = some z → es[z.toNat]? = some e → ownedAt a.store e = some w →
-    0 ≤ z ∧ StepsSelect prm source σ el (steps.drop 1) ∧ StepsHold σ (offsetAt σ st v) w el tail
+    0 ≤ z ∧ StepsSelected prm source σ el (steps.drop 1) ∧ StepsHold σ (offsetAt σ st v) w el tail
   alike : ∀ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] →
     PlainAlike σ st v a t at_.path
   address : ∀ t p u, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] →

@@ -217,10 +217,10 @@ theorem row_step {w : Owned} {ty : σ.Ty}
 /-! ## A path -/
 
 /-- A row and an act take a place's steps from a typed value to one part, which has a
-value of the type the path leads to. -/
-theorem walk_of_row (laws : StateLaws σ) :
+value of the type the path leads to. The place may go on by the steps `on`. -/
+theorem walk_of_row (laws : StateLaws σ) {on : List Tree} :
     ∀ (steps : List Tree) {w : Owned} {ty : σ.Ty} {path : SPath} {q : Path}, σ.typed w ty = true →
-      StepsSelect prm src σ ty steps → RowLeads prm src idx w steps path q → (pathTy σ ty path).isSome = true →
+      StepsSelect prm src σ ty (steps ++ on) → RowLeads prm src idx w steps path q → (pathTy σ ty path).isSome = true →
       StepsHold σ idx w ty path →
       ∃ t c, walkPath σ idx w ty path = some (q, t) ∧ w.at? q = some c ∧ σ.typed c t = true
   | [], w, ty, path, q, typed, _, row, _, _ => by
@@ -258,6 +258,23 @@ theorem walk_of_row (laws : StateLaws σ) :
     · exact walk_join (a := [step]) walk there walk'
     · rw [rel_at?_append, there, Option.bind_some]
       exact there'
+
+/-- The setting takes, from a base of the type `ty`, each step the row takes of `steps`
+as the row does. The source may write the steps otherwise, over the atoms a part move
+holds, and may go on by further ones, as a place does whose last step is a measure. -/
+def StepsSelected (prm : RowParams) (src : Source) (σ : StateSetting) (ty : σ.Ty) (steps : List Tree) : Prop :=
+  ∃ steps', (∀ idx w path q, RowLeads prm src idx w steps path q → RowLeads prm src idx w steps' path q) ∧
+    ∃ on, StepsSelect prm src σ ty (steps' ++ on)
+
+theorem StepsSelected.nil {ty : σ.Ty} : StepsSelected prm src σ ty [] :=
+  ⟨[], fun _ _ _ _ row => row, [], by rw [List.append_nil, StepsSelect]; trivial⟩
+
+theorem StepsSelected.walk (laws : StateLaws σ) {steps : List Tree} {w : Owned} {ty : σ.Ty} {path : SPath} {q : Path}
+    (selects : StepsSelected prm src σ ty steps) (typed : σ.typed w ty = true) (row : RowLeads prm src idx w steps path q)
+    (leads : (pathTy σ ty path).isSome = true) (holds : StepsHold σ idx w ty path) :
+    ∃ t c, walkPath σ idx w ty path = some (q, t) ∧ w.at? q = some c ∧ σ.typed c t = true := by
+  obtain ⟨steps', same, on, selects⟩ := selects
+  exact walk_of_row laws steps' typed selects (same _ _ _ _ row) leads holds
 
 end FormsProof
 
