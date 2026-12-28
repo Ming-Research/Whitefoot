@@ -250,7 +250,7 @@ def check (arm : Nat) (replace : Bool) : Nat × Bool × Bool × Bool × Bool :=
 
 #guard joinFormed "choice" fork [fork, other] && selected.WellFormed
 #guard ["Branch", "Jump"].all fun tag =>
-  (selected.locations (fun _ => none) "item").any fun l => l.path == [.payload tag "t"]
+  (selected.allLocations "item").any fun l => l.path == [.payload tag "t"]
 #guard [0, 1].all fun i => check i false == (1, true, true, true, true)
 #guard [0, 1].all fun i => check i true == (1, false, false, false, false)
 
