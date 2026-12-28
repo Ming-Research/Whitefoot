@@ -70,8 +70,8 @@ theorem steps_select (laws : StateLaws σ) (measures : ∀ s how, prm.measure so
   exact ⟨selected_of_walk here ((walk_renamed path w ty).trans walk), c, owned_of_get (get_part got at_)⟩
 
 /-- An offset within a run selects what the rest of the path selects from the element. -/
-theorem selected_element {S : Store} {idx : String → Option Int} {ty el : σ.Ty} {rb e p : Place} {es ks : List Place}
-    {x : String} {tail : SPath} {z : Int} (at_ : idx x = some z) (low : 0 ≤ z) (element : σ.element ty = some el)
+theorem selected_element {S : Store} {idx : String → Option Int} {ty el : σ.Ty} {rb : RunBase} {e p : Place}
+    {es ks : List Place} {x : String} {tail : SPath} {z : Int} (at_ : idx x = some z) (low : 0 ≤ z) (element : σ.element ty = some el)
     (here : es[z.toNat]? = some e) (rest : selectedPlace σ S idx el (.ref e ks) tail = some p) :
     selectedPlace σ S idx ty (.range rb es ks) (.index x :: tail) = some p := by
   simpa [selectedPlace, at_, low, guard, element, derefStep, here] using rest
