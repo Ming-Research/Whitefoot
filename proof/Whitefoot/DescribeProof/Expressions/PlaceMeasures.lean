@@ -154,7 +154,7 @@ theorem stored_evaluated (given : OperandPremises env start received m prior s f
       (V := fun _ (k : Held → Row Q) => k (.owned (.int 64 false z))) (.inr ⟨act, [], goes, rfl, at_place, among⟩) ?_
     intro events y y' c out taken left value alike beside
     obtain ⟨roots, last', taken', named⟩ := stored_named given facts measures sized mem measure last walked found measuring
-      edge_ placed taken beside value typed.after (h := .owned (.int 64 false z)) fun cut use v holds covers => by
+      edge_ placed taken beside value (TypedAfter.after typed) (h := .owned (.int 64 false z)) fun cut use v holds covers => by
         obtain ⟨u, got, there⟩ := measures.present measure mem cut use v holds covers y (value v holds covers).1
         refine ⟨u, got, there, fun ty fits selects => ?_⟩
         obtain ⟨measured, each⟩ := selects
@@ -169,7 +169,7 @@ theorem stored_evaluated (given : OperandPremises env start received m prior s f
     intro events y y' c out taken left value alike beside
     cases alike
     have named := fun (h : Held) => stored_named (h := h) given facts measures sized mem measure last walked found measuring
-      edge_ placed taken beside value typed.after
+      edge_ placed taken beside value (TypedAfter.after typed)
     have rootless : Formed.Rootless as := (Formed.walks_rootless rd fl).place _ _ _ found
     obtain ⟨well, formed⟩ := (given.edge (K.edge_after rootless edge_ taken)).formed prem.accepts prem.reads prem.laws
     have formed : act.formedIn (st.applyAll as) = true := by
@@ -319,7 +319,7 @@ theorem length_evaluated (given : OperandPremises env start received m prior s f
         placed stands).bind (V := fun h (k : Held → Row Q) => withCount k h) ?_
       intro events h h' c out taken left value alike beside
       exact count_evaluated given measures (K.edge_after ((Formed.walks_rootless rd fl).run _ _ _ _ ran) edge taken)
-        typed.after (fun v holds covers => (value v holds covers).1) alike beside
+        (TypedAfter.after typed) (fun v holds covers => (value v holds covers).1) alike beside
     · have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1) (.node "atom" [.node "place" ps]) :
           (Held → Row Q) → Row Q) = fun _ => .outside "a length of a place that selects no entries" :=
         funext fun k => (withAtom_entries measure k).trans (by rw [run_unheld borrow] <;> rfl)
@@ -354,7 +354,7 @@ theorem length_evaluated (given : OperandPremises env start received m prior s f
         refine (binding_read given scope edge placed stands).bind (V := fun h (k : Held → Row Q) => withCount k h) ?_
         intro events h h' c out taken left value alike beside
         exact count_evaluated given measures (K.edge_after (fun _ inside => by
-          rw [List.mem_singleton.1 inside] <;> rfl) edge taken) typed.after value alike beside
+          rw [List.mem_singleton.1 inside] <;> rfl) edge taken) (TypedAfter.after typed) value alike beside
     · have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1) (.node "atom" [.node "place" ps]) :
           (Held → Row Q) → Row Q) = fun k => withPlace (R.params src) (R.source src) f.readAct rd.names fuel
             (.node "place" [.node "pbase" [.leaf y]]) fun q => .read q.place
@@ -368,7 +368,7 @@ theorem length_evaluated (given : OperandPremises env start received m prior s f
         refine (binding_read given scope edge placed stands).bind (V := fun h (k : Held → Row Q) => withEntriesLength (fun p _ => .read p k) h) ?_
         intro events h h' c out taken left value alike beside
         exact entries_evaluated given measures (K.edge_after (fun _ inside => by
-          rw [List.mem_singleton.1 inside] <;> rfl) edge taken) typed.after value alike beside
+          rw [List.mem_singleton.1 inside] <;> rfl) edge taken) (TypedAfter.after typed) value alike beside
 
 /-- An atom that is a place is what the place or the measure it ends in gives. -/
 theorem reads_found (given : OperandPremises env start received m prior s f K fn rd q written)
