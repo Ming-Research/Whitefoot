@@ -39,14 +39,6 @@ open Strands
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 
-omit [DecidableEq Ty] in
-private theorem grows {u v : Machine P} (path : Reaches R.code R.env u v)
-    (reach : Reaches R.code R.env (Machine.start R.code) u) : u.taken ≤ v.taken := by
-  induction path with
-  | refl => exact Nat.le_refl _
-  | step a b d src first _ ih =>
-    exact Nat.le_trans (Nat.le_of_lt (StrandSteps.taken_lt reach first)) (ih (reach.tail first))
-
 /-- What `Realized.Reached` of a machine gives there: both invariants and the
 count. -/
 private theorem agreed (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
@@ -100,7 +92,7 @@ private theorem facts (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.no
         stepAt R.code R.env u src = some m → u.taken < n ∧ R.Reached u := fun u src before last =>
       have less : u.taken < n := Nat.lt_of_lt_of_le (StrandSteps.taken_lt before last) (Nat.le_of_lt_succ below)
       ⟨less, real, holds, before, constants, fun w start path =>
-        ih w start (Nat.lt_of_le_of_lt (grows path start) less)⟩
+        ih w start (Nat.lt_of_le_of_lt (StrandSteps.taken_le start path) less)⟩
     refine ⟨?_, outside, contents m reach,
       begins rows plain keeps quiet exits starts bare fun u src before last => (passed u src before last).2⟩
     rcases reach.last with rfl | ⟨u, src, before, last⟩
