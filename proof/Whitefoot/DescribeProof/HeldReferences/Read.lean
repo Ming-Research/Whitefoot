@@ -101,7 +101,7 @@ theorem read_origin (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
     (taken : ActTaken σ S u a b (.read name root path)) (output : ActOutput S (.read name root path) u w) :
     let T := S.perform (.read name root path)
     let x := T.canon name
-    T.has x = true ∧ ∀ h t ty, contentIn (evalAll σ w T) x = some h → T.tyOf x = some t →
+    (T.has x = true ∧ T.isVal x = true) ∧ ∀ h t ty, contentIn (evalAll σ w T) x = some h → T.tyOf x = some t →
       σ.referent t = some ty → T.placesKnown x = true →
       ∃ ver p, S.rootVer root = some ver ∧ a.place root = some p ∧ σ.refValid a.history p.root = true ∧
         contentIn (evalAll σ u S) ver = some h ∧ S.tyOf ver = some t ∧ S.placesKnown ver = true ∧
@@ -115,7 +115,7 @@ theorem read_origin (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
   rw [Bool.and_eq_true] at captured
   obtain ⟨ty, hs⟩ := Option.isSome_iff_exists.1 captured.1
   obtain ⟨ver, t, hr, ht, hp⟩ := versionType_spec hs
-  obtain ⟨n, mem, named, typed0, _, kinds⟩ := readPlace_found laws (readable_of_wf wS) (fresh_parts fresh).1
+  obtain ⟨n, mem, named, typed0, ⟨sv, isVal⟩, kinds⟩ := readPlace_found laws (readable_of_wf wS) (fresh_parts fresh).1
     (fresh_alias fresh) hr (by rw [ht]; exact hp)
   change n ∈ (S.perform (.read name root path)).nodes at mem
   change n.name = (S.perform (.read name root path)).canon name at named
@@ -123,7 +123,7 @@ theorem read_origin (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
   have wT := wT'.wellFormed
   obtain ⟨_, _, _, holder, _⟩ := id taken
   rw [← named]
-  refine ⟨has_of_mem mem, ?_⟩
+  refine ⟨⟨has_of_mem mem, isVal_iff.2 ⟨n, sv, node?_of_mem (wf_parts wT).1 mem, isVal⟩⟩, ?_⟩
   intro h t' ty' content typed ref known
   obtain rfl : t' = ty := (Option.some.inj ((tyOf_of_mem (wf_parts wT).1 mem).symm.trans typed)).symm.trans typed0
   have whole : path = [] := by
@@ -185,8 +185,10 @@ theorem named_read (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tru
     (coverT : CoversUnder σ (S.perform (.read name root path)) b w) :
     Follows σ (S.perform (.read name root path)) w a.store (Reached σ a.store A)
       ((S.perform (.read name root path)).canon name) := by
-  obtain ⟨has, origin⟩ := read_origin laws wS formed cover al taken output
-  refine ⟨has, ?_⟩
+  obtain ⟨⟨has, isVal⟩, origin⟩ := read_origin laws wS formed cover al taken output
+  refine ⟨⟨has, fun _ _ _ _ => ?_⟩, ?_⟩
+  · rw [← output.2 _ isVal]
+    exact taken.2.2.2.2.2
   intro h t ty content typed ref known
   obtain ⟨ver, p, hr, at_, valid, value, typeV, knownV, targets⟩ := origin h t ty content typed ref known
   have hasV := has_of_isVer (root_isVer (wellFormed_iff.1 wS) hr)

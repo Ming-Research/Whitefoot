@@ -190,7 +190,7 @@ through a reference asks this of it already.
   `u64`. The state gives a subscript no type, and the selected target says only
   that it selects a slot. A header that saves the reference gives its own
   subscripts these values.
-- The fifth is of each root whose version's places are known, also one whose use
+- The fifth is of each root of a reference type whose version's places are known, also one whose use
   has ended [REF-2]: it holds a value. A use of a reference copies it, so its
   binding keeps it until its scope ends. A header takes the reference of
   each root it summarizes from here, ended or not.
@@ -226,7 +226,8 @@ def SelectsAs (S : ∀ σ : StateSetting, State σ → SValuation → Store → 
       (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
       (st.applyAll pre).placesKnown ver = true →
       SubscriptsCounted (R.setting src) (st.applyAll pre) v a1.store ver h ty) ∧
-    ∀ root ver, (root, ver) ∈ (st.applyAll pre).roots → (st.applyAll pre).placesKnown ver = true →
+    ∀ root ver t, (root, ver) ∈ (st.applyAll pre).roots → (st.applyAll pre).tyOf ver = some t →
+      ((R.setting src).referent t).isSome = true → (st.applyAll pre).placesKnown ver = true →
       ∃ h, contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h
 
 /-- Along a run of an activation, each live reference whose places the state

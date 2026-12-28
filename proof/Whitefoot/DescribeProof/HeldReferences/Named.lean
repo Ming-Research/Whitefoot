@@ -237,7 +237,8 @@ theorem named_form (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tru
     rw [addValue_new_nodes _ _ _ _ (fresh_name fresh).new]
     exact List.mem_cons_self : (⟨name, .val (.ref [⟨[], root, ver, path.canonical S.canon, .plain, S.projectionOf root, none⟩]),
       t⟩ : SNode σ) ∈ _)
-  refine made_with (FormalTypes S ∧ TypedAt S u a) laws wS formed rfl cover taken output coverT node (fun x hx => ?_)
+  refine made_with (FormalTypes S ∧ TypedAt S u a) laws wS formed rfl cover taken taken.2.1 output coverT
+    (fresh_name fresh).new node (fun x hx => ?_)
     (tg := ⟨[], root, ver, path.canonical S.canon, .plain, S.projectionOf root, none⟩) rfl fun h ty given ref => ?_
   · rw [List.mem_singleton.1 hx]
     exact rootTarget_ok (selector := .plain) wf hr sub rfl
@@ -334,7 +335,8 @@ theorem named_refPart (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
       rw [known_canon S _ canon]
       exact known
     exact typed_selection laws ks sel pathType (parent g tr ty0 content typed0 refers known')
-  refine made_with (TypedName S u a.store (S.canon ref)) laws wS formed rfl cover taken output coverT node (partTarget_ok wf isRef sub) (tg := part) ?_
+  refine made_with (TypedName S u a.store (S.canon ref)) laws wS formed rfl cover taken taken.2.1 output coverT
+    (fresh_name fresh).new node (partTarget_ok wf isRef sub) (tg := part) ?_
     fun h ty given ref' => ?_
   · rw [filter_changed changed, one, List.filterMap_cons_some isPart]
     rfl
@@ -544,7 +546,8 @@ theorem named_slice (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
   have node : (S.perform (.slice name len ref mode lo hi t e)).node? name = some ⟨name, .val (.ref
       ((S.targetsOf S.nodes.length ref).filterMap (S.sliceTarget (S.canon ref) mode (S.canon lo) (S.canon hi)))), t⟩ :=
     RootTypes.node_formed (fresh_name fresh) (bne_iff_ne.1 ne) _ _ _ _ _ _ _ _
-  refine made_quiet laws wS formed rfl cover taken output coverT (node?_mem node).1 (sliceTarget_ok wf isRef isLo isHi)
+  refine made_quiet laws wS formed rfl cover taken taken.2.1 output coverT
+    (fresh_name fresh).new (node?_mem node).1 (sliceTarget_ok wf isRef isLo isHi)
     (tg := { tg with
       ver, capture := .interval mode (S.canon lo) (S.canon hi) (some (S.canon ref)), projection := S.projectionOf tg.root })
     ?_ fun h ty given ref' => ?_
@@ -670,7 +673,8 @@ theorem named_formRange (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed 
     unfold State.formRange
     rw [hr]
     exact RootTypes.node_formed (fresh_name fresh) (bne_iff_ne.1 ne) _ _ _ _ _ _ _ _
-  refine made_quiet laws wS formed rfl cover taken output coverT (node?_mem node).1 (fun x hx => ?_)
+  refine made_quiet laws wS formed rfl cover taken taken.2.1 output coverT
+    (fresh_name fresh).new (node?_mem node).1 (fun x hx => ?_)
     (tg := ⟨[], root, ver, path.canonical S.canon, sel.canonical S.canon, S.projectionOf root, none⟩) rfl
     fun h ty given ref' => ?_
   · rw [List.mem_singleton.1 hx]

@@ -42,7 +42,7 @@ theorem input_selects (select : SelectsReferences R src env start m prior) (type
     state (List.append_nil _).symm a' out taken v hv covers
   have there := types s act p a inputs ⟨a, traced, Or.inl rfl⟩ st acts acts [] transfer state
     (List.append_nil _).symm a' out taken v hv covers
-  refine ⟨fun r ver hr known => held r ver (StateProof.mem_of_lookup _ hr) known,
+  refine ⟨fun r ver t hr ht ref known => held r ver t (StateProof.mem_of_lookup _ hr) ht ref known,
     fun r ver q g t ty hr hq valid hg ht href known _ => ?_⟩
   have mem : (r, ver) ∈ (st.applyAll acts).roots := StateProof.mem_of_lookup _ hr
   exact ⟨(source r ver q g t ty mem hq valid hg ht href known).1,

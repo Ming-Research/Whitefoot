@@ -347,6 +347,12 @@ theorem settled_more {st : State σ} {v : SValuation} {s : Store} {A B : Place �
     fun par way sourceTy g hc hrt hg y hy over => placed y (was.source par way sourceTy g hc hrt hg y hy over),
     was.fixed⟩
 
+/-- A name of a reference type whose places the state knows has a content, also where its
+use has ended. -/
+def Present (σ : StateSetting) (st : State σ) (v : SValuation) (x : String) : Prop :=
+  ∀ t, st.tyOf x = some t → (σ.referent t).isSome = true → st.placesKnown x = true →
+    (contentIn (evalAll σ v st) x).isSome = true
+
 /-! ## An arrival -/
 
 /-- The places `A`, each with its type, are ones the activation reads the arrival's store
@@ -364,7 +370,8 @@ through, and each valid reference it holds is settled among them.
 - `plain`: a root's version is no write of a value to a whole older one, which only a write
   through a reference makes, for another version to choose [STATE-3].
 - `own`: a parameter's binding is no referent root, nor has the name of one.
-- `apart`: no parameter was passed a reference into a binding of a reference type. -/
+- `apart`: no parameter was passed a reference into a binding of a reference type.
+- `filled`: the version of a binding of a reference type has a content, valid or not. -/
 structure Alive (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (A : Place → σ.Ty → Prop) :
     Prop where
   aligned : Aligned σ a.store A
@@ -387,6 +394,7 @@ structure Alive (σ : StateSetting) (st : State σ) (v : SValuation) (a : Arriva
   apart : ∀ r ver t r' ver' p p', (r, ver) ∈ st.roots → st.formal? r = none → st.tyOf ver = some t →
     (σ.referent t).isSome = true → (r', ver') ∈ st.roots → (st.formal? r').isSome = true → a.place r = some p →
     a.place r' = some p' → p.root ≠ p'.root
+  filled : ∀ r ver, (r, ver) ∈ st.roots → Present σ st v ver
 
 /-- What a path selects from what a reference holds is a place steps lead to from one it
 selects. -/

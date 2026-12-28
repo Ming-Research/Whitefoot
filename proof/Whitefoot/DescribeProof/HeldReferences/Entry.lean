@@ -262,7 +262,7 @@ theorem entry_lasts (laws : StateLaws σ) (ha : EntryArrival σ sig a)
   obtain ⟨T, roots, given⟩ := args.1
   refine ⟨EntryPlaces σ sig a v T, ?_, fun _ mem => nomatch mem⟩
   refine ⟨fun u tu x tx one two => aligned_led laws T a.store u tu x tx one.2 two.2,
-    fun x _ here => ⟨x, here.1, covers_self x⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    fun x _ here => ⟨x, here.1, covers_self x⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro r ver p ty mem ordinary place typed
     obtain ⟨t, b, hp, eq⟩ := entry_ordinary ha.1 mem ordinary
     obtain rfl := Option.some.inj (typed.symm.trans eq)
@@ -309,6 +309,10 @@ theorem entry_lasts (laws : StateLaws σ) (ha : EntryArrival σ sig a)
     obtain ⟨d, observed⟩ := Option.isSome_iff_exists.1 formal
     exact separate.values r (own _ hp) p place r' ⟨ver', other⟩
       (FormalsApart.listed_known _ (Growing.known_of_formal observed)) q there
+  · intro r ver mem _ _ _ known
+    obtain ⟨h, held, _⟩ := entry_present ha cover mem known
+    rw [held]
+    rfl
 
 open StateProof.Growing
 

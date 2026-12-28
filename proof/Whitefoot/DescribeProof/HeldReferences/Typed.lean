@@ -99,7 +99,7 @@ theorem typed_quiet (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = tr
     · obtain ⟨name, eq, rfl⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 mem)
       exact new name eq
     obtain ⟨_, _, follows⟩ := lasts
-    exact move x (follows x mem).1 (was.2 x mem)
+    exact move x (follows x mem).1.1 (was.2 x mem)
 
 theorem typed_read (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = true)
     {made : List String} {name root : String} {path : SPath}

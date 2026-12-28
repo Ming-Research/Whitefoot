@@ -227,7 +227,8 @@ theorem alive_settled {st : State σ} {v : SValuation} {a b : ArrivalAt σ} (cov
     fun x tx one => ?_, fun r ver p ty mem formal at_ typed => al.root r ver p ty mem formal (by rw [← place]; exact at_) typed,
     fun r ver d p h ty mem formal entered at_ still captured typed x hx => ?_, fun r ver p mem at_ still => ?_, al.refers,
     al.clean, al.plain, al.own, fun r ver t r' ver' p p' mem formal typed ref mem' formal' at_ at' =>
-      al.apart r ver t r' ver' p p' mem formal typed ref mem' formal' (by rw [← place]; exact at_) (by rw [← place]; exact at')⟩
+      al.apart r ver t r' ver' p p' mem formal typed ref mem' formal' (by rw [← place]; exact at_) (by rw [← place]; exact at'),
+    al.filled⟩
   · obtain ⟨y, mem, over⟩ := al.inside x tx one
     exact ⟨y, (cover_places place).2 mem, over⟩
   · rw [place] at at_

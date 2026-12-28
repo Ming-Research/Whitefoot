@@ -135,7 +135,7 @@ theorem alive_open {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellForme
     rcases List.mem_cons.1 mem with eq | mem
     · obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
       have none_ := (formals r).trans own
-      refine .inr ⟨?_, ?_, ?_, ?_, bound.1, .inr ⟨none_, ?_⟩⟩
+      refine .inr ⟨?_, ?_, ?_, ?_, bound.1, .inr ⟨none_, ?_⟩, ?_⟩
       · intro _ q ty' at' typed'
         obtain rfl := Option.some.inj (at_.symm.trans at')
         exact ⟨empty, .inr ⟨rfl, Option.some.inj (typed'.symm.trans typed)⟩⟩
@@ -148,7 +148,7 @@ theorem alive_open {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellForme
         rcases bound.2 with one | one
         · rw [one] at known
           cases known
-        · exact (one t typed' ref).2.2
+        · exact (one t typed' ref).2.2.1
       · intro t formal typed' ref
         rcases bound.2 with one | one
         · exact one
@@ -157,6 +157,11 @@ theorem alive_open {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellForme
       · intro q at' r' old q' mem' place'
         obtain rfl := Option.some.inj (at_.symm.trans at')
         exact (away (r', old) mem' q' place').symm
+      · intro t typed' ref known
+        rcases bound.2 with one | one
+        · rw [one] at known
+          cases known
+        · exact (one t typed' ref).2.2.2
     · have mem := (List.mem_filter.1 mem).1
       exact .inl ⟨mem, places r (off mem), formals r, fun _ _ _ _ _ one => .inl one⟩
 
@@ -185,7 +190,7 @@ theorem alive_declare (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
     (taken : ActTaken σ S u a b (.declare x root y ver)) (output : ActOutput S (.declare x root y ver) u w)
     (coverT : CoversUnder σ (S.perform (.declare x root y ver)) b w)
     (gives : ∀ t, S.tyOf (S.canon y) = some t → (σ.referent t).isSome = true → Tracked σ S u a.store A (S.canon y))
-    (plain : referentBinding root = none) :
+    (there : Present σ S u (S.canon y)) (plain : referentBinding root = none) :
     (∃ B, After σ S u a A (.declare x root y ver) w b B) ∧
     let T := S.perform (.declare x root y ver)
     Opening S a T b root ver ∧ (∃ t, S.tyOf (S.canon y) = some t ∧ T.node? ver = some ⟨ver, .ver (.value (S.canon y)), t⟩) := by
@@ -292,7 +297,10 @@ theorem alive_declare (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
       rw [same] at known'
       obtain ⟨tg, one, settled⟩ := still h t' el content (typeT.trans typed'') ref' known'
       exact ⟨tg, by rw [targets]; exact one, settled⟩
-    refine ⟨⟨(formals root).trans own, plain⟩, through, fun z content => ?_⟩
+    refine ⟨⟨(formals root).trans own, plain⟩, through, fun z content => ?_, ?_⟩
+    rotate_left
+    · rw [contents, content_kept wS wT sub output.1 hasS]
+      exact there ty ht ref ((known_in wS wT sub hasS).symm.trans (same.symm.trans here))
     obtain ⟨el, ref'⟩ := Option.isSome_iff_exists.1 ref
     obtain ⟨tg, _, settled⟩ := through _ ty el content typed ref' here
     have := settled.at_
