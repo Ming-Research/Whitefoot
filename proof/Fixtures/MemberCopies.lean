@@ -1,6 +1,6 @@
 import Fixtures.MemberProbe
 import Whitefoot.CallProof.MemberFrozen
-import Whitefoot.PremiseFormsProof
+import Whitefoot.SiteLaunches
 
 /-! # A call beside a mark in each iteration [PAR-1, PAR-4] -/
 
@@ -39,22 +39,205 @@ theorem callAt_source {c : SiteCode} {g : Frame SourcePt} {xs i hi flag}
 
 open Kernel.CallProof
 
-/-- A positive check at this index selects the call step without
-requiring any other member or earlier site to be a call. -/
-theorem apply_call {T K Q : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
-    {prog : Prog T K} {c : Started SiteCode} {env : Env} {r : Realization T SourcePt}
-    {view : LaunchReading SourcePt Q T} {ms p t n s x a}
-    (step : CallStepAt prog c env r view ms p t n s x a)
-    {j st g xs cells next y k} (L : MemberLaunch c env ms p j st g xs cells next y k)
+/-- Keep the actual launch stores and the access indices. Run only
+strand steps, as both programs are pure. -/
+structure Turn where
+  pre : Machine SourcePt
+  post : Machine SourcePt
+  who : StrandId
+
+def traceOf (c : Started SiteCode) (pick : Nat → Nat → Nat) :
+    Nat → Machine SourcePt → Option (List Turn)
+  | 0, _ => none
+  | n + 1, m => do
+    let choices := strandSteps c taking.unordered m
+    let some (y, u) := choices[pick n choices.length]? | return []
+    return ⟨m, u, y⟩ :: (← traceOf c pick n u)
+
+def starts (steps : List Turn) (y : StrandId) (k : MemberKey) : Option (Turn × Frame SourcePt) := do
+  let t ← steps.find? fun t => t.post.members.contains (y, k) && !t.pre.members.contains (y, k)
+  let f ← (← t.pre.strand? t.who).frames.head?
+  return (t, f)
+
+/-- Follow the member alone until the statement of the listed access. -/
+def alone (c : Started SiteCode) (env : Env) (y : StrandId) (q : SitePlace) :
+    Nat → Machine SourcePt → List (Option Nat) → Machine SourcePt × List (Option Nat)
+  | 0, m, seen => (m, seen)
+  | n + 1, m, seen =>
+    if standsAt y q.fn q.here m then (m, seen)
+    else match stepBy c env.solo m y with
+      | none => (m, seen)
+      | some u => alone c env y q n u (seenAt y q.fn q.offsets u seen)
+
+-- These paths have either no offsets or one read of i.
+def offsetOK (c : Started SiteCode) (env : Env) (start : Machine SourcePt)
+    (y : StrandId) (q : SitePlace) (i : Nat) : Bool :=
+  let r := alone c env y q 24 start (seenAt y q.fn q.offsets start [])
+  standsAt y q.fn q.here r.1 && q.offsets.all SiteOffset.isRead &&
+    r.2 == q.offsets.map (fun _ => some i)
+
+def reachesWrite (c : Started SiteCode) (env : Env) (pre start : Machine SourcePt)
+    (g : Frame SourcePt) (y : StrandId) (q : SitePlace) (i : Nat) (a : Access) : Bool :=
+  let path := q.place.duringCall
+  q.current.isNone && offsetOK c env start y q i &&
+    path.heldAt siteCells (fun _ => i) (launchStore pre g) g.act &&
+    (concretize siteCells (fun _ => i) (launchStore pre g) g.act path).any fun sel =>
+      sel.reach.any fun d =>
+        (d.renamed (swapOwner g.act (ownerOf g.point.inside g.act))).covers a.place
+
+def checkedWrite (c : Started SiteCode) (env : Env) (m pre start : Machine SourcePt)
+    (g : Frame SourcePt) (y : StrandId) (k : MemberKey) (a : Access) : Bool :=
+  a.writes && !a.place.root.immutableB &&
+    (m.members.all fun pair => !(pair.2.origin == k.origin && pair.2.site == k.site) ||
+      !ownRootB pair.1 a.place.root) &&
+    ((c.code.launchView g.point).member k.index).accesses.any fun u =>
+      !u.own && u.use.writes && u.place.any fun q =>
+        [0, 1].any fun i => reachesWrite c env pre start g y q i a
+
+section
+variable {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+  {p j t n : Nat} {y s : StrandId} {k : MemberKey} {g : Frame SourcePt}
+  {st : Strand SourcePt} {xs : List (SourcePt × List (String × Held))} {cs : List Cell}
+  {next : SourcePt} {a : Access} {x : ActId}
+
+theorem alone_seen {q : SitePlace} {start : Machine SourcePt} :
+    ∀ fuel m seen, OffsetsSeen c env y q.fn q.offsets start m seen →
+      OffsetsSeen c env y q.fn q.offsets start (alone c env y q fuel m seen).1
+        (alone c env y q fuel m seen).2
+  | 0, _, _, h => h
+  | fuel + 1, m, seen, h => by
+    unfold alone
+    split
+    · exact h
+    · cases step : stepBy c env.solo m y with
+      | none => exact h
+      | some u => exact alone_seen fuel u _ (.step h step)
+
+theorem value_of_check {q : SitePlace} {i : Nat} (run : RunTo c env ms p)
+    (L : MemberLaunch c env ms p j st g xs cs next y k)
+    (ok : offsetOK c env (ms (j + 1)) y q i = true) :
+    SiteValue c env (ms j) g k.index q (fun _ => i) := by
+  obtain ⟨b, _, starts_, post, pre, _⟩ := L.occurs run L.begins.lt (Nat.le_refl _)
+  obtain ⟨_, _, taken, _, _, fresh, mem⟩ := starts_
+  rw [pre] at fresh
+  rw [post] at mem
+  obtain ⟨_, frames⟩ := L.site.2.2.2.1
+  have starts' : MemberStarts c env (ms j) g k.index y (ms (j + 1)) :=
+    ⟨⟨st, L.site.1, by rw [frames]; rfl, L.begins.begins.step⟩, k, mem, fresh, taken, rfl⟩
+  simp only [offsetOK, Bool.and_eq_true, beq_iff_eq] at ok
+  obtain ⟨⟨here, reads⟩, values⟩ := ok
+  refine ⟨?_, y, ms (j + 1), _, _, starts', alone_seen (q := q) 24 _ _ .start, here, ?_⟩
+  · intro l o get given
+    cases (List.all_eq_true.mp reads o (List.mem_of_getElem? get)).symm.trans given
+  · intro l o get _
+    rw [values, List.getElem?_map, get]
+    rfl
+
+/-- Interpret the check at the launch on this execution. The new
+member supplies the offset run and the launch supplies the store. -/
+theorem write_of_check (run : RunTo c env ms p)
+    (L : MemberLaunch c env ms p j st g xs cs next y k)
+    (ok : checkedWrite c env (ms p) (ms j) (ms (j + 1)) g y k a = true) :
+    ListedAt c.code.launchView (launchDenotes (siteReading c env)) (ms p) (ms j) g y k a := by
+  simp only [checkedWrite, Bool.and_eq_true, Bool.not_eq_true'] at ok
+  obtain ⟨⟨⟨_, mutable⟩, outside⟩, uses⟩ := ok
+  right
+  constructor
+  · intro z l mem origin site
+    have no := List.all_eq_true.mp outside (z, l) mem
+    simpa [origin, site, OwnRoot] using no
+  rw [if_neg (by simp [mutable])]
+  obtain ⟨u, mem, yes⟩ := List.any_eq_true.mp uses
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at yes
+  obtain ⟨⟨external, mode⟩, placed⟩ := yes
+  refine ⟨u, mem, external, fun _ => mode, .inr (.inl ?_)⟩
+  cases eq : u.place with
+  | none => simp [eq] at placed
+  | some q =>
+    rw [eq] at placed
+    obtain ⟨i, _, hit⟩ := List.any_eq_true.mp (show [0, 1].any
+      (fun i => reachesWrite c env (ms j) (ms (j + 1)) g y q i a) = true from placed)
+    simp only [reachesWrite, Bool.and_eq_true, Option.isNone_iff_eq_none] at hit
+    obtain ⟨⟨⟨plain, value⟩, held⟩, selected⟩ := hit
+    cases h : concretize siteCells (fun _ => i) (launchStore (ms j) g) g.act q.place.duringCall with
+    | none => simp [h] at selected
+    | some sel =>
+      rw [h] at selected
+      obtain ⟨d, reach, covers⟩ := List.any_eq_true.mp (show sel.reach.any (fun d =>
+        (d.renamed (swapOwner g.act (ownerOf g.point.inside g.act))).covers a.place) = true from selected)
+      refine ⟨q, _, eq, ⟨⟨u, mem, eq⟩, q.loc, _, rfl, value_of_check run L value, ?_⟩, covers⟩
+      rw [show q.loc = .path q.place by simp [SitePlace.loc, plain]]
+      exact ⟨⟨held, rfl⟩, sel, h, d, reach, rfl⟩
+
+variable {K : Type} [TypeSys String] [ContractReads K] {prog : Prog String K} {r : Realization String SourcePt}
+
+
+/-- At the call write, use the induction's earlier writes and the
+checked iteration, if present. The call's own listing is never an
+input. The row reading follows from exclusion at this very access. -/
+theorem apply_call (I : MemberInputs c env r c.code.judges (siteReading c env) ms p)
+    (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
+    (end_ : MemberEndpoint c env c.code.judges (siteReading c env) (ms p))
+    (tails : FirstFrameTailsIn c (viewsAt c c.code.launchView (ms p)) env (ms p))
+    (inputs : CallLocal prog c env r (siteReading c env) ms p)
+    (lt : t < p) (made : MadeAt ms t n s x a) (named : ¬ OwnRelease (ms t) s a)
+    (history : EarlierWrites prog c r env ms p t n (Layers c env (siteReading c env) ms p))
+    (mutable : a.place.root.immutableB = false)
+    (others : ∀ i z f entries cells pc v l, MemberLaunch c env ms p i z f entries cells pc v l →
+      i < t → v <+: s → callAt c.code f.point l.index = some false →
+      checkedWrite c env (ms p) (ms i) (ms (i + 1)) f v l a = true)
+    (L : MemberLaunch c env ms p j st g xs cs next y k)
     (checked : callAt c.code g.point k.index = some true)
     (early : j < t) (free : ¬ Race (ms j).trace) (below : y <+: s)
-    (fresh : FreshIn ms j t n y a) (outer : OuterReads c env view ms p t y a)
-    (reading : Reading prog c r env ms p t n s x a) :
-    ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a := by
+    (fresh : FreshIn ms j t n y a) :
+    Layers c env (siteReading c env) ms p t n s x a ∧
+      ListedAt c.code.launchView (launchDenotes (siteReading c env)) (ms p) (ms j) g y k a := by
+  have call := I.mutable_step R cut end_ tails lt made named history mutable inputs
+  have other : LayerStepAt false prog c env r (siteReading c env) ms p t n s x a := by
+    intro i z f entries cells pc v l M it _ under form _ _
+    have listed := write_of_check R.run M
+      (others i z f entries cells pc v l M it under (callAt_source form))
+    exact ⟨⟨a, ov_covers_refl _, listed⟩, fun _ => listed⟩
+  obtain ⟨outside, finish⟩ := I.stepAtAccess R cut call other lt made named history
+  have reading : Reading prog c r env ms p t n s x a :=
+    ⟨R, lt, made, named, fun i z st f A begins _ _ => outside i z st f A begins,
+      fun u m pre v w d prior write program => (history u m pre v w d prior write program).1⟩
+  have layers := finish reading
   obtain ⟨flag, form⟩ := sourceMemberAt L.site L.index
   have yes := Option.some.inj ((callAt_source form).symm.trans checked)
   subst flag
-  exact (step _ _ _ _ _ _ _ _ L early free below form fresh outer).2 reading
+  refine ⟨layers, (call _ _ _ _ _ _ _ _ L early free below form fresh ?_).2 reading⟩
+  intro i z f entries cells pc v l M it clean above _
+  exact ⟨a, ov_covers_refl _, layers _ _ _ _ _ _ _ _ M it clean (ov_prefix_trans above below)⟩
+
+#print axioms apply_call
+#print axioms write_of_check
+
+end
+
+def details (c : Started SiteCode) (steps : List Turn) (m : Machine SourcePt) : String := Id.run do
+  let mut lines := []
+  for (y, k) in m.members do
+    if let some (t, g) := starts steps y k then
+      let view := c.code.launchView g.point
+      let qs := (view.member k.index).accesses.filterMap fun u =>
+        if u.use.writes then u.place else none
+      let probes := qs.map fun q =>
+        (q.here, q.offsets, [0, 1].map fun i => offsetOK c taking.unordered t.post y q i)
+      lines := (y, g.point.pos, k.index, view.permits c.code.judges, probes) :: lines
+  return reprStr lines
+
+def checkEvent (c : Started SiteCode) (steps : List Turn) (m : Machine SourcePt)
+    (actor : StrandId) (a : Access) (layers : List (StrandId × MemberKey × Bool)) : Bool :=
+  layers.all fun (y, k, flag) => Id.run do
+    let some (t, g) := starts steps y k | return false
+    return y.isPrefixOf actor && k.taken && callAt c.code g.point k.index == some flag &&
+      (c.code.launchView g.point).permits c.code.judges &&
+      checkedWrite c taking.unordered m t.pre t.post g y k a
+
+def writesOf (steps : List Turn) (root : Root) : List (StrandId × Access) :=
+  steps.flatMap fun t => (stepAccesses t.pre t.post).filter fun (_, a) =>
+    a.kind == .write && a.place.root == root
 
 def writes (m : Machine SourcePt) (who : StrandId) (root : Root) : Bool :=
   m.trace.toList.any fun e => e.strand == who && match e.kind with
@@ -64,7 +247,8 @@ def writes (m : Machine SourcePt) (who : StrandId) (root : Root) : Bool :=
 /-- With both sites taken, the assignment writes its own copy and
 the inner join writes its starter's copy. The call writes the array.
 Only the outer join sends the mark to the original binding. -/
-def checkLayers (c : SiteCode) (m : Machine SourcePt) : Bool :=
+def checkLayers (code : Started SiteCode) (steps : List Turn) (m : Machine SourcePt) : Bool :=
+  let c := code.code
   let mark := Root.binding ([], 0) (binderName "s" [1])
   let arr := Root.binding ([], 0) (binderName "a" [0])
   -- The two declarations also launch from the root strand.
@@ -82,21 +266,24 @@ def checkLayers (c : SiteCode) (m : Machine SourcePt) : Bool :=
         let target := if call then arr else (copyPlace (z, 0) 0).root
         l.taken && isCall c m l == some call && writes m z target &&
           !writes m z copy && !writes m z mark && ownRootB z target == !call &&
-          ownRootB y target == !call
+          ownRootB y target == !call &&
+          (!call || (writesOf steps arr).any fun (actor, a) =>
+            actor == z && checkEvent code steps m actor a [(z, l, true), (y, k, false)])
 
 #eval show IO Unit from do
   let errors := wrong mixed
   unless errors.isEmpty do throw <| IO.userError (reprStr errors)
-  let c := mixed.code
-  let start := Machine.start c
+  let c : Started SiteCode := ⟨mixed.code, {}, EntryStart.formed_empty⟩
   for pick in picks do
-    let some (_, _, m) := along c taking.unordered pick (fun _ => true) [] fuel true [] start
+    let some steps := traceOf c pick fuel (Machine.start c)
       | throw <| IO.userError "nested call ran out of steps"
-    unless checkLayers c m do
+    let some last := steps.getLast? | throw <| IO.userError "missing nested steps"
+    let m := last.post
+    unless checkLayers c steps m do
       let events := m.trace.toList.filterMap fun e => match e.kind with
         | .access a => if a.writes then some (e.strand, a.place.root) else none
         | _ => none
-      throw <| IO.userError s!"unexpected nested writes {reprStr events}"
+      throw <| IO.userError s!"unexpected nested writes {reprStr events} {details c steps m}"
 
 /-- The assignment runs first in the last-strand schedule. It writes
 a different binding from the one passed to put. -/
@@ -109,38 +296,33 @@ def afterLoop : Program :=
     watch := [("s", [0], u64V 16), ("dst", [1], u64V 16), ("y", [2], u64V 16)]
     among := [([3], 1, .loop), ([4], 2, .run)] }
 
-def earlierAssignment (c : SiteCode) (m : Machine SourcePt) : Bool := Id.run do
+def earlierAssignment (code : Started SiteCode) (steps : List Turn) (m : Machine SourcePt) : Bool := Id.run do
+  let c := code.code
   let some (key, pt) := m.launches.find? (fun (_, pt) => pt.pos == [4]) | return false
   let group := m.members.filter fun (_, k) => (k.origin, k.site) == key
   let some (caller, ck) := group.find? (fun (_, k) => k.index == 0) | return false
   let some (writer, wk) := group.find? (fun (_, k) => k.index == 1) | return false
-  let sites : SitesOf SitePlace := { view := viewsAt c c.launchView m, place := sitePlace? }
-  let hits := m.trace.toList.filterMap fun e => match e.kind with
-    | .access a => if a.kind == .write && (e.strand == caller || e.strand == writer) &&
-        (a.place.root == .binding ([], 0) (binderName "dst" [1]) ||
-         a.place.root == .binding ([], 0) (binderName "y" [2])) then some (e.strand, a) else none
-    | _ => none
+  let some (launch, _) := starts steps caller ck | return false
+  let hits := steps.flatMap fun t => (stepAccesses t.pre t.post).filter fun (s, a) =>
+    a.kind == .write && (s == caller || s == writer) &&
+      (a.place.root == .binding ([], 0) (binderName "dst" [1]) ||
+       a.place.root == .binding ([], 0) (binderName "y" [2]))
   let [(z, first), (w, second)] := hits | return false
-  return ck.taken && wk.taken && z == writer && w == caller &&
-    callAt c pt ck.index == some true && callAt c pt wk.index == some false &&
-    (c.launchView pt).permits c.judges && accessCoveredB sites m writer wk first &&
-    accessCoveredB sites m caller ck second
+  return z == writer && w == caller && launch.post.members.contains (writer, wk) &&
+    !launch.pre.members.contains (writer, wk) && launchedAs c launch.pre true ([3], 1, .loop) &&
+    (c.launchView pt).permits c.judges &&
+    checkEvent code steps m writer first [(writer, wk, false)] &&
+    checkEvent code steps m caller second [(caller, ck, true)]
 
 #eval show IO Unit from do
   let errors := wrong afterLoop
   unless errors.isEmpty do throw <| IO.userError (reprStr errors)
-  let c := afterLoop.code
-  let some (_, _, m) := along c taking.unordered (fun _ k => k - 1) (fun _ => true)
-      [] fuel true [] (Machine.start c) | throw <| IO.userError "loop then call ran out of steps"
-  unless earlierAssignment c m do
-    let sites : SitesOf SitePlace := { view := viewsAt c c.launchView m, place := sitePlace? }
-    let calls := m.members.map fun (_, k) => isCall c m k
-    let events := m.trace.toList.filterMap fun e => match e.kind with
-      | .access a => if a.kind == .write then some (e.strand, a.place.root,
-          m.members.any fun (z, k) => z == e.strand && accessCoveredB sites m z k a) else none
-      | _ => none
-    let permissions := m.launches.map fun (_, pt) => (pt.pos, (c.launchView pt).permits c.judges)
-    throw <| IO.userError s!"expected assignment then call {reprStr (calls, permissions, events)}"
+  let c : Started SiteCode := ⟨afterLoop.code, {}, EntryStart.formed_empty⟩
+  let some steps := traceOf c (fun _ k => k - 1) fuel (Machine.start c)
+    | throw <| IO.userError "loop then call ran out of steps"
+  let some last := steps.getLast? | throw <| IO.userError "missing loop steps"
+  unless earlierAssignment c steps last.post do
+    throw <| IO.userError s!"expected a taken loop then covered assignment and call {details c steps last.post}"
 
 /-- This control checks every access below every member, including
 callee locals and the steps that discard them. -/
