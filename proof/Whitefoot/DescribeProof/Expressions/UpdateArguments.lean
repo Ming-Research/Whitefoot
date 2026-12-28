@@ -325,7 +325,7 @@ theorem update_evaluated (H : Known w permits src env start received m prior) (r
       exact ⟨t', replay, .inr kept⟩
   obtain ⟨_, replay, same⟩ := replay
   obtain ⟨b', out', args', captured, agree, entered⟩ :=
-    update_tail H ready found at_ (FormsProof.Along.start state stands) (a := a) (head := head) (ps := ps)
+    update_tail H ready found at_ (H.begin_walk state stands) (a := a) (head := head) (ps := ps)
       one typed more rest on edge placed first says (fuel' := fuel') (resume := resume) (q := q) next ran replay same
   rw [args]
   exact ⟨value, nm, _, b', out', args', made, rfl, values, refs, captured, agree, entered⟩

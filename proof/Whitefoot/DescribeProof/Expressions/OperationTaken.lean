@@ -95,7 +95,7 @@ theorem operation_taken (H : Known w permits src env start received m prior) (re
   rw [← operands.operands] at typed
   refine completed (site := R.SiteReached src) ran ?_
   refine arguments_done rfl given (fun n => (operands_taken H.places H.forms given n).2)
-    (made.parts fun _ _ _ h => h) typed (FormsProof.Along.start state stands) edge argRow ?_
+    (made.parts fun _ _ _ h => h) typed (H.begin_walk state stands) edge argRow ?_
     fun b out own args done => ?_
   · refine arguments_present (fun walk => walk) dc.args ok ?_
     intro args t acc run x p keys mem

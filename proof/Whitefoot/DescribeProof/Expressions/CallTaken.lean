@@ -228,6 +228,18 @@ theorem of_walks (places : PlacesStep) (forms : ReferencesForm)
       keys R w permits src env start received h free m prior so,
       writes R w permits src env start received h free m prior so, places, forms⟩
 
+/-- Coverage at the calling point supplies a valuation before any argument act. -/
+theorem begin_walk (H : Known w permits src env start received m prior)
+    (state : R.stateAt src (SPt.of f.point) = some st)
+    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs) :
+    FormsProof.Along R src m prior s f st inputs [] (R.reading src m prior s f) inputs := by
+  obtain ⟨st', v, at_, holds, covers, _⟩ := H.covered (R.setting src) (R.symbolic src) (R.derives src) _ _
+    inputs H.base.laws H.base.sound H.base.accepts.headers (H.formed R src H.base.accepts H.base.reads)
+    (FormsProof.standing_run stands)
+  have same : st' = st := Option.some.inj (at_.symm.trans state)
+  subst st'
+  exact FormsProof.Along.start state stands ⟨v, holds, covers⟩
+
 theorem reach (H : Known w permits src env start received m prior) :
     Reaches (R.started src start received) env (Machine.start (R.started src start received)) m :=
   newest_reached H.so.execution
@@ -372,7 +384,7 @@ theorem arguments_row (H : Known w permits src env start received m prior) (read
     have given := H.operands ready found at_
     have typed := call_typed H.base.reads at_.mem at_.listed kids (at_.inside e ck call kids)
     refine arguments_done rfl given (fun n => (operands_taken H.places H.forms given n).2)
-      (made.parts fun _ _ _ h => h) (fun n hn => typed n (sub n hn)) (FormsProof.Along.start state stands) edge row
+      (made.parts fun _ _ _ h => h) (fun n hn => typed n (sub n hn)) (H.begin_walk state stands) edge row
       (present fuel' fin row rest) fun b out own args done => ?_
     obtain ⟨ok, stops⟩ := rest args b.store own
     refine ⟨fun t' events c eq => ?_, stops⟩
