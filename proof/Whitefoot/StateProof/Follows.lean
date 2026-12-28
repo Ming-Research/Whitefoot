@@ -115,17 +115,17 @@ theorem contents_at (s : Store) {c : Held} {q : Path} (h : (∃ p ks, c = .ref p
       simp only [Held.placeBelow]
       cases es[i]? <;> rfl
 
-/-- A put changes what the store holds of a referent only at paths whose places
-it covers. -/
-theorem node_kept {s t : Store} {p : Place} {h : Option Held} (put : s.put p h = some t) (c : Held) {q : Path}
-    (out : ∀ z, c.placeBelow q = some z → p.covers z = false) :
+/-- A referent keeps its node wherever the corresponding place does.
+The top node of a range depends only on the number of elements. -/
+theorem node_of_place {s t : Store} {c : Held} {q : Path}
+    (same : ∀ z, c.placeBelow q = some z → (ownedAt t z).map Owned.node = (ownedAt s z).map Owned.node) :
     nodeAt (captureContents t c) q = nodeAt (captureContents s c) q := by
   by_cases direct : (∃ p ks, c = .ref p ks) ∨ q ≠ []
   · unfold nodeAt
     rw [contents_at t direct, contents_at s direct]
     cases at_ : c.placeBelow q with
     | none => rfl
-    | some z => exact node_put put (out z at_)
+    | some z => exact same z at_
   · obtain ⟨own, whole⟩ := not_or.1 direct
     obtain rfl : q = [] := Classical.not_not.1 whole
     cases c with
@@ -135,6 +135,13 @@ theorem node_kept {s t : Store} {p : Place} {h : Option Held} (put : s.put p h =
       rw [nodeAt_nil, nodeAt_nil]
       show some (Owned.node (.agg false 0 (projectSlots t es))) = some (Owned.node (.agg false 0 (projectSlots s es)))
       simp only [Owned.node, projectSlots_length]
+
+/-- A put changes what the store holds of a referent only at paths whose places
+it covers. -/
+theorem node_kept {s t : Store} {p : Place} {h : Option Held} (put : s.put p h = some t) (c : Held) {q : Path}
+    (out : ∀ z, c.placeBelow q = some z → p.covers z = false) :
+    nodeAt (captureContents t c) q = nodeAt (captureContents s c) q := by
+  exact node_of_place fun z at_ => node_put put (out z at_)
 
 /-- A place a path selects in a referent lies in a place of it. -/
 theorem placeBelow_held {c : Held} {q : Path} {z : Place} (h : c.placeBelow q = some z) :
