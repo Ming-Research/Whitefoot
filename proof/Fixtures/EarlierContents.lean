@@ -1,19 +1,19 @@
 import Fixtures.UnobservedReferent
 
 /-!
-# An earlier content that is no value of the referent's type
+# An iteration that appends to a window
 
 `v` refers to a window of two slots and the function observes its element `i`, which is
 the first. The loop appends an element: before it the window's length does not admit
 the position, and after it the length does. The header lists the length and the slots,
 and the later content is the earlier one with those taken from the later.
 
-`UnwrittenKept` also speaks of every content `o0` that agrees with the earlier arrival's
-where the listed places are taken from that arrival. A sequence without the window's
-slots is one: no element is observed of it, nor of the earlier content. The slots of the
-later content cannot be put into it, so it does not agree with the later arrival's, and
-the two arrivals do not meet `UnwrittenKept` (`appendNotKept`). A content with the slots
-does agree. No program is run here.
+The two arrivals meet `UnwrittenKept` (`appendKept`). A comparison of the later content
+with every earlier one, whatever its shape, would refuse them. A sequence without the
+window's slots agrees with the earlier arrival's content where the listed places are
+taken from it, as no element is observed of either, and does not agree with the later
+one, whose slots cannot be put into it. Contents with the slots agree with both.
+No program is run here.
 -/
 
 namespace StateCounter
@@ -76,34 +76,39 @@ def agrees (o0 o : Owned) : Bool :=
 theorem formal : ∃ d, entering.formal? "v^" = some d := Option.isSome_iff_exists.1 (by decide +kernel)
 theorem type_v : entering.tyOf (entryVerName "v^") = some ty :=
   UnobservedReferent.typed_of (by decide +kernel)
+theorem names : ∀ r ∈ entering.roots, r.1 = "v" ∨ r.1 = "i" ∨ r.1 = "v^" := by decide +kernel
+theorem versions : ∀ r ∈ entering.roots, r.2 = entryVerName r.1 := by decide +kernel
 
-/-- An iteration that appends one element does not meet `UnwrittenKept`. -/
-theorem appendNotKept : ¬ UnwrittenKept cx entering h before after := by
-  intro kept
-  unfold UnwrittenKept at kept
-  have mem : ("v^", entryVerName "v^") ∈ entering.roots := by decide +kernel
-  have clause := kept.2.2.2 _ mem (pl "obj") (by decide +kernel)
-  obtain ⟨d, known⟩ := formal
-  dsimp only at clause
-  rw [known] at clause
-  obtain ⟨ref, rty, captured, typed, _, _, every⟩ := clause
-  have capture : before.capture d = some (.ref (pl "obj")) := by
-    have found : (entering.formal? "v^").all (fun d => decide (before.capture d = some (.ref (pl "obj")))) = true := by
-      decide +kernel
-    rw [known] at found
-    exact of_decide_eq_true found
-  obtain rfl := Option.some.inj (capture.symm.trans captured)
-  obtain rfl := Option.some.inj (type_v.symm.trans typed)
-  have listed : (h.writes.filter (·.1 == "v^")).map (·.2) = pats := by decide +kernel
-  have whole : (entering.projectionOf "v^").isSome = false := by decide +kernel
-  have early : (entering.formal? "v^").all (fun d => decide (seen d (over slotless empty) = seen d empty)) = true := by
+theorem capture {d : FormalReads} (known : entering.formal? "v^" = some d) :
+    before.capture d = some (.ref (pl "obj")) := by
+  have found : (entering.formal? "v^").all (fun d => decide (before.capture d = some (.ref (pl "obj")))) = true := by
     decide +kernel
-  have late : (entering.formal? "v^").all (fun d => decide (seen d (over slotless appended) ≠ seen d appended)) = true := by
-    decide +kernel
-  rw [known] at early late
-  have result := every empty appended slotless (by decide +kernel) (by decide +kernel)
-  rw [listed, whole] at result
-  exact of_decide_eq_true late (result (of_decide_eq_true early))
+  rw [known] at found
+  exact of_decide_eq_true found
+
+/-- An iteration that appends one element meets `UnwrittenKept`. -/
+theorem appendKept : UnwrittenKept cx entering h before after := by
+  unfold UnwrittenKept
+  refine ⟨fun _ _ => rfl, rfl, fun x _ _ _ => rfl, ?_⟩
+  rintro ⟨name, ver⟩ mem p at_p
+  have named : name = "v" ∨ name = "i" ∨ name = "v^" := names _ mem
+  have version : ver = entryVerName name := versions _ mem
+  subst version
+  dsimp only at at_p ⊢
+  rcases named with rfl | rfl | rfl
+  · have none_ : entering.formal? "v" = none := Option.isNone_iff_eq_none.1 (by decide +kernel)
+    obtain rfl : pl "v" = p :=
+      Option.some.inj ((by decide +kernel : before.place "v" = some (pl "v")).symm.trans at_p)
+    rw [none_]
+    exact Or.inl (by decide +kernel)
+  · have none_ : entering.formal? "i" = none := Option.isNone_iff_eq_none.1 (by decide +kernel)
+    obtain rfl : pl "i" = p :=
+      Option.some.inj ((by decide +kernel : before.place "i" = some (pl "i")).symm.trans at_p)
+    rw [none_]
+    exact Or.inl (by decide +kernel)
+  · obtain ⟨d, known⟩ := formal
+    rw [known]
+    exact ⟨_, _, capture known, type_v, Or.inl (by decide +kernel)⟩
 
 end EarlierContents
 

@@ -20,31 +20,14 @@ namespace CountedLoops
 
 open Kernel Fixture DeclaredPlaces StatementInstances SelectedReferences LoopStretches ArrivalMoments
 
-/-- Whether a next input of a loop has the counter one above the header's, and the
-header's still known to be below the upper endpoint. -/
-def _root_.Kernel.HeaderInfo.countsIn {σ : StateSetting} (h : HeaderInfo) (input : State σ) : Bool :=
-  h.counted.all fun b =>
-    (match (input.rootVer b.root).bind input.node? with
-      | some ⟨_, .ver (.value x), _⟩ => match input.node? x with
-        | some ⟨_, .val (.row row [k, one]), _⟩ => row == rowKeyOf "+" [] && k == b.value &&
-          (match input.node? one with
-            | some ⟨_, .val (.lit (.int _ _ z)), _⟩ => z == 1
-            | _ => false)
-        | _ => false
-      | _ => false) &&
-    (((input.names.lookup b.upper).bind input.rootVer).bind input.valueOf).any fun u =>
-      input.facts.any fun f => f.plain && match f.stated with
-        | .rel (.cmp .lt (.name x) t) => x == b.value && t == input.termOf u
-        | _ => false
-
 /-- The loops of a program with a counter, each with its next inputs that pass and that
 do not. -/
 def counts (prm : RowParams) (text : String) : Option (List (SPos × Bool)) :=
   (treeOf text).map fun tree =>
     let σ := tracedOf (typeDeclsOf tree)
     let c : SrcCode σ := Kernel.srcCode prm (tracedParams tree) (readSource tree)
-    (headerInputs c (stateAt c ObligationProblem.derives)).filterMap fun (q, _, h, _, input) =>
-      if h.counted.isSome then some (q.pos, h.countsIn input) else none
+    (headerInputs c (stateAt c ObligationProblem.derives)).filterMap fun (q, _, h, entering, input) =>
+      if h.counted.isSome then some (q.pos, h.countsIn entering input) else none
 
 def allCount (prm : RowParams) (text : String) : Bool :=
   (counts prm text).any fun cs => !cs.isEmpty && cs.all (·.2)

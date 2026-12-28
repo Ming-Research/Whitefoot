@@ -45,7 +45,7 @@ theorem fromFirst_untouched (laws : StateLaws σ) {entering T : State σ} {h : H
     obtain ⟨ver, found⟩ := Option.isSome_iff_exists.1 (keeps.roots rv.1 there)
     exact ⟨ver, mem_of_lookup _ found⟩
   refine ⟨F.covers, F.inputs, fun r hr => (congrFun place r).trans (F.place r hr), entry.trans F.entry,
-    fun r hr hs hf p ty hp ht => ?_, fun r hr hs d hf p ty c hp ht hc => ?_⟩
+    fun r hr hs hf p hp => ?_, fun r hr hs d hf p ty c hp ht hc => ?_⟩
   · have stays : a'.store.get? p = a.store.get? p := by
       obtain ⟨ver, mem⟩ := rooted r hr
       obtain ⟨p1, at1, agree1⟩ := before.2.2.2.1 (r.1, ver) mem
@@ -63,7 +63,7 @@ theorem fromFirst_untouched (laws : StateLaws σ) {entering T : State σ} {h : H
       rw [formal, hf] at agree1 agree2
       exact agree2.1.trans agree1.1.symm
     rw [stays]
-    exact F.owned r hr hs hf p ty hp ht
+    exact F.owned r hr hs hf p hp
   · have stays : captureContents a'.store c = captureContents a.store c := by
       obtain ⟨ver, mem⟩ := rooted r hr
       obtain ⟨p1, _, agree⟩ := before.2.2.2.1 (r.1, ver) mem

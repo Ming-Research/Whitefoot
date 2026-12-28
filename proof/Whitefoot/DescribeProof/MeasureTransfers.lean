@@ -119,7 +119,7 @@ theorem header_inputs {derives : State σ → Obligation → Bool} {h : HeaderIn
   have carry : ∀ {z w}, CoversUnder σ z a w → KeepsHeaderValues σ st h u w →
       FromHeader st s h a prior w := by
     intro z w raw eq
-    refine ⟨v, input, headerArrival_covers arrived.2.2.2.2, ?_,
+    refine ⟨v, input, headerArrival_covers arrived.2.2.2.2.2, ?_,
       summaryFrom_of_values (raw.1.trans summaries.1.symm) (raw.2.1.trans summaries.2.1.symm)
         eq names fromSummary, fun x hx => (eq.2.2 _ (rootValues_has arrived.2.1 x hx)).trans (roots x hx)⟩
     intro n hn
@@ -140,13 +140,13 @@ open HeaderPlaces
 -- A partial version at the actual input, before overlaying from the store.
 theorem header_input_differs {h : HeaderInfo} {nexts : List (State σ)} {s : State σ} {r old now : String}
     {ty : σ.Ty} {x y : Owned} (arrived : ArrivesAtHeader σ st h nexts s a v)
-    (kept : h.keptByNexts st nexts = true) (part : h.takesPart r = true)
+    (part : h.takesPart r = true)
     (first : st.rootVer r = some old) (last : s.rootVer r = some now) (type : st.tyOf old = some ty)
     (start : contentValue (evalAll σ v st) old = some x)
     (finish : contentValue (evalAll σ v s) now = some y) :
     DiffersAt (namedAt σ (h.placesOf r) (st.projectionOf r).isSome ty)
       (roomsAt σ (h.placesOf r) (st.projectionOf r).isSome ty) x y := by
-    obtain ⟨laws, wf, all, formed, edge⟩ := arrived
+    obtain ⟨laws, wf, all, formed, kept, edge⟩ := arrived
     cases edge with
     | base =>
       have eq := Option.some.inj (first.symm.trans last)

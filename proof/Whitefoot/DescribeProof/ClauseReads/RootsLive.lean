@@ -338,7 +338,7 @@ theorem header_live (covered : StepStaysCovered) (calls : CallsKeepReads) {w : W
         exact .inr ⟨_, listed, input⟩)
     rwa [show (statesOf (R.symbolic src) (R.derives src)).lookup p = some st from state] at one
   obtain ⟨wfT, v, covers, refers⟩ := acts_cover h covered selects way.1 state transfer taken
-  obtain ⟨nexts, further, wfE, formed, reads, again⟩ := header_formed h into stateE
+  obtain ⟨nexts, further, wfE, formed, reads, again, _⟩ := header_formed h into stateE
   have among : st.applyAll acts = est.applyAll eacts ∨ st.applyAll acts ∈ nexts := by
     refine which.imp (fun same => ?_) fun next => further p acts st next state
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj same

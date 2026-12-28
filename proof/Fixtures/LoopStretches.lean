@@ -75,8 +75,8 @@ def nextB (l : Loop σ) (a a' : ArrivalAt σ) : Bool :=
       | _, _, _ => false
 
 /-- What two visits hold of a formal's referent: as many contents, unless the loop
-replaces its binding or the state observes nothing of it, and an equal observation of
-the earlier content with the listed places taken from the later. -/
+replaces its binding or the state observes nothing of it (`UnwrittenKept`), and an
+equal observation of the earlier content with the listed places taken from the later. -/
 def formalB (l : Loop σ) (a a' : ArrivalAt σ) (r ver : String) (d : FormalReads) : Bool :=
   match a.capture d, l.entering.tyOf ver with
   | some ref, some ty =>
@@ -91,7 +91,8 @@ def formalB (l : Loop σ) (a a' : ArrivalAt σ) (r ver : String) (d : FormalRead
       decide (seen patched = seen after)
   | _, _ => false
 
-/-- `UnwrittenKept` of two visits. -/
+/-- `UnwrittenKept` of two visits, and the content of each root as the header's list has
+it: the earlier one with the listed places taken from the later. -/
 def unwrittenB (l : Loop σ) (a a' : ArrivalAt σ) : Bool :=
   (l.entering.roots.map (·.1) ++ l.info.counted.toList.map (·.root)).all (fun r => a'.place r == a.place r) &&
   a.entry.roots.length == a'.entry.roots.length &&
