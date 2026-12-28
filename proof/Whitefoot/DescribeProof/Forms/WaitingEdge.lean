@@ -63,7 +63,7 @@ theorem waiting_edge (H : Here R src m prior s f strand fn tree st inputs)
     let rd := actReads (R.params src) (R.stateParams src) (R.source src) fn f.point
     let fuel := tree.stmt.tokens.length * 4 + 8
     let binder := binderName x (f.point.pos ++ [0])
-    ∃ (tag : String → String) walk q root ht sty rty gs,
+    ∃ tag : String → String, ∃ walk q root ht sty rty gs,
       placeActs rd (tag "handle") fuel p = some (walk, q) ∧ q.root = some root ∧ q.through = none ∧
       rd.exprTy (.node "expr" [.node "atom" [p]]) = some ht ∧
       (R.stateParams src).stateOf ht = some sty ∧ (R.stateParams src).refOf sty = some rty ∧
