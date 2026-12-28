@@ -35,11 +35,11 @@ theorem MemberInputs.member_hit (I : MemberInputs c env r J view ms p)
     (L : MemberLaunch c env ms p j st g members cells next y k) (ys : y <+: s)
     (fresh : FreshIn ms j t n y a) (outer : OuterReads c env view ms p t y a)
     (from_ : BegunFrom c env ms p (y, 0) x) (passed : PassedTo c env r ms p (y, 0) t a.place)
-    (entry : CurrentEntry prog c env r ms t (y, 0) a.place)
+    (refers : RefersTo (ms (j + 1)).store (y, 0) a.place.root)
     (free : ¬ Race (ms j).trace)
     {q : Nat} {s' : StrandId} {z : Strand SourcePt} {fr : Frame SourcePt}
     {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
-    (qt : q ≤ t) (run : RunningFrame c env (ms q) s' z fr) (live : (ms t).hasFrame fr.act)
+    {u : Nat} (qu : q ≤ u) (ut : u ≤ t) (run : RunningFrame c env (ms q) s' z fr) (live : (ms u).hasFrame fr.act)
     (first : fr.act = (y, 0)) (at_ : AtNode prog r fr.point fn i f b)
     {path : CodePath} {whole l : Loc T} (contrib : NamedPath prog f b i path) {arg : String}
     (root : path.root = .refParam arg) (res : (r.states fn i).resolve path = some whole)
@@ -49,22 +49,21 @@ theorem MemberInputs.member_hit (I : MemberInputs c env r J view ms p)
     (paths : CutGrounds view ms p j g y k a.place (r.states fn i).tc (r.val (ms q) fr)
       (walkBase (ms q).store fr.act (r.targets (ms q) fr) l) (walkSteps l))
     {write : Bool}
-    (hit : Hit (r.states fn i).tc (r.val (ms q) fr) ((ms q).store.recall (ms t).store fr.act)
+    (hit : Hit (r.states fn i).tc (r.val (ms q) fr) ((ms q).store.recall (ms u).store fr.act)
       fr.act (r.targets (ms q) fr) write a.place l.duringCall) :
     Hit (r.states fn i).tc (r.val (ms q) fr) (ms j).store g.act
       (r.targets (ms q) fr) write a.place l.duringCall := by
   have tp := Nat.le_of_lt lt
-  have qp := Nat.le_trans qt tp
+  have qp := Nat.le_trans qu (Nat.le_trans ut tp)
   have after := begun_later R.run L.begins.begins L.begins.lt .self qp (first ▸ running_allocated run)
-  have refers := R.current_refers L tp entry
   have outside := I.external R L passed refers
   have stable := I.stableCuts R.run cut lt made named history L ys fresh outer from_ passed refers free
     (fun v l V _ => outside v l (members_of_reaches (R.run.started V.begins.lt)
       (R.run.reaches V.begins.lt (Nat.le_refl _)) V.begins.listed)
-      (V.origin.trans L.origin.symm) (V.count.trans L.count.symm)) (Nat.le_refl t) paths
+      (V.origin.trans L.origin.symm) (V.count.trans L.count.symm)) ut paths
   obtain ⟨sel, selected, over⟩ := hit
-  rw [R.member_select qt tp run live at_ contrib root res route held target] at selected
-  obtain ⟨start, launched, covers, _⟩ := R.member_walk L after qt lt run live first at_ contrib root res route
+  rw [R.member_select qu (Nat.le_trans ut tp) run live at_ contrib root res route held target] at selected
+  obtain ⟨start, launched, covers, _⟩ := R.member_walk L after qu (Nat.lt_of_le_of_lt ut lt) run live first at_ contrib root res route
     stable selected over
   exact ⟨start, R.initial_walk I.rows L qp run first at_ contrib root res route held target launched, covers⟩
 

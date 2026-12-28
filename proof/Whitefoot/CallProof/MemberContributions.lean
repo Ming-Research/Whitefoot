@@ -58,8 +58,8 @@ node and is needed only for the two length-dependent steps. -/
 theorem MemberInputs.cutGrounds (I : MemberInputs c env r J view ms p)
     (R : RowPremises prog c r env ms p) (L : MemberLaunch c env ms p j st g members cells next y k)
     {s : StrandId} {z : Strand SourcePt} {f : Fn T K}
-    (tp : t ≤ p) (passed : PassedTo c env r ms p (y, 0) t a.place)
-    (entry : CurrentEntry prog c env r ms t (y, 0) a.place)
+    (passed : PassedTo c env r ms p (y, 0) t a.place)
+    (refers : RefersTo (ms (j + 1)).store (y, 0) a.place.root)
     (qp : q ≤ p) (run : RunningFrame c env (ms q) s z fr) (first : fr.act = (y, 0))
     (at_ : AtNode prog r fr.point fn i f b)
     (C : ContributionAt prog r view ms j q g fr k.index fn i b X arg whole)
@@ -90,7 +90,7 @@ theorem MemberInputs.cutGrounds (I : MemberInputs c env r J view ms p)
     have root := (ov_covers_iff.mp covers).1
     refine D.reading.length (S := (ms (j + 1)).store) (act := fr.act) ?_ ?_ cut names plain nd valid ?_
     · rw [← root]
-      exact I.external R L passed (R.current_refers L tp entry)
+      exact I.external R L passed refers
     · rw [← root]
       rcases passed.kind with ⟨_, _, eq⟩ | ⟨_, eq⟩ <;> rw [eq] <;> rfl
     · intro x chosen
@@ -107,27 +107,27 @@ theorem MemberInputs.listed_contribution (I : MemberInputs c env r J view ms p)
     (L : MemberLaunch c env ms p j st g members cells next y k) (ys : y <+: s)
     (fresh : FreshIn ms j t n y a) (outer : OuterReads c env view ms p t y a)
     (from_ : BegunFrom c env ms p (y, 0) x) (passed : PassedTo c env r ms p (y, 0) t a.place)
-    (entry : CurrentEntry prog c env r ms t (y, 0) a.place)
+    (refers : RefersTo (ms (j + 1)).store (y, 0) a.place.root)
     (free : ¬ Race (ms j).trace)
     {s' : StrandId} {z : Strand SourcePt} {f : Fn T K}
-    (qt : q ≤ t) (run : RunningFrame c env (ms q) s' z fr) (live : (ms t).hasFrame fr.act)
+    {u : Nat} (qu : q ≤ u) (ut : u ≤ t) (run : RunningFrame c env (ms q) s' z fr) (live : (ms u).hasFrame fr.act)
     (first : fr.act = (y, 0)) (at_ : AtNode prog r fr.point fn i f b)
     (C : ContributionAt prog r view ms j q g fr k.index fn i b X arg whole)
     (start : RouteAtStart prog r view ms j q g fr k.index fn i b arg whole l)
     {d : Access} (same : d.place = a.place) (mode : d.writes = true → X.write = true)
     (route : l = whole ∨ d.writes = false ∧ l ∈ whole.positionReads (r.states fn i).tc)
-    (hit : Hit (r.states fn i).tc (r.val (ms q) fr) ((ms q).store.recall (ms t).store fr.act)
+    (hit : Hit (r.states fn i).tc (r.val (ms q) fr) ((ms q).store.recall (ms u).store fr.act)
       fr.act (r.targets (ms q) fr) d.writes a.place l.duringCall) :
     ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k d := by
   have path : Route (r.states fn i).tc whole l := route.imp_right And.right
   have tp := Nat.le_of_lt lt
-  have grounds := I.cutGrounds (a := a) R L tp passed entry (Nat.le_trans qt tp) run first at_ C path start
-  have found := I.member_hit R cut lt made named history L ys fresh outer from_ passed entry free
-    qt run live first at_ (C.named f) C.root C.resolved path C.held C.target grounds hit
+  have grounds := I.cutGrounds (a := a) R L passed refers (Nat.le_trans qu (Nat.le_trans ut tp)) run first at_ C path start
+  have found := I.member_hit R cut lt made named history L ys fresh outer from_ passed refers free
+    qu ut run live first at_ (C.named f) C.root C.resolved path C.held C.target grounds hit
   obtain ⟨_, _, _, _, _, listed, ordinary, writes, together⟩ := C.reading
   refine listed.of_hit together ?_ ordinary ?_ (fun w => writes (mode w)) route ?_
   · rw [same]
-    exact I.external R L passed (R.current_refers L tp entry)
+    exact I.external R L passed refers
   · rw [same]
     rcases passed.kind with ⟨_, _, eq⟩ | ⟨_, eq⟩ <;> rw [eq] <;> rfl
   · rw [same]

@@ -35,17 +35,18 @@ theorem MemberInputs.listed_full (I : MemberInputs c env r J view ms p)
     (from_ : BegunFrom c env ms p (y, 0) x) (passed : PassedTo c env r ms p (y, 0) t a.place)
     (free : ¬ Race (ms j).trace)
     {s' : StrandId} {z : Strand SourcePt} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
-    (qt : q ≤ t) (run : RunningFrame c env (ms q) s' z fr) (live : (ms t).hasFrame fr.act)
+    {u : Nat} (qu : q ≤ u) (ut : u ≤ t) (run : RunningFrame c env (ms q) s' z fr) (live : (ms u).hasFrame fr.act)
     (first : fr.act = (y, 0)) (at_ : AtNode prog r fr.point fn i f b)
     {d : Access} (same : d.place = a.place)
-    (full : FullNode prog r (ms q) fr ((ms q).store.recall (ms t).store fr.act) fn i b d.writes a.place)
-    (readings : NodeReadings prog r view ms j q t g fr k.index fn i b d.writes a.place) :
+    (full : FullNode prog r (ms q) fr ((ms q).store.recall (ms u).store fr.act) fn i b d.writes a.place)
+    (readings : NodeReadings prog r view ms j q u g fr k.index fn i b d.writes a.place) :
     ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k d := by
-  have entry := R.current_entry qt run at_ (full.anchor.less (w := false) (fun h => nomatch h) (ov_covers_refl _))
+  have entry := R.current_entry qu run at_ (full.anchor.less (w := false) (fun h => nomatch h) (ov_covers_refl _))
   rw [first] at entry
+  have refers := R.current_refers L (Nat.le_trans ut (Nat.le_of_lt lt)) entry
   obtain ⟨X, mem, ⟨arg, root⟩, mode, whole, l, res, route, hit⟩ := full.route
   obtain ⟨C, start⟩ := readings X mem arg root mode whole l res route hit
-  exact I.listed_contribution R cut lt made named history L ys fresh outer from_ passed entry free
-    qt run live first at_ C start same mode route hit
+  exact I.listed_contribution R cut lt made named history L ys fresh outer from_ passed refers free
+    qu ut run live first at_ C start same mode route hit
 
 end Kernel.CallProof
