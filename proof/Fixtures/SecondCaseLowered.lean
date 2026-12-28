@@ -130,7 +130,7 @@ def resultAt (m : M) (id : StrandId) : Option Owned := do
 which a call statement ends its discarded result's binding (`discardPhase`) or
 a test's edge leaves its scope (`leavePhase`), which the lowered body has no
 node for. -/
-private def sourcePath (p q : SourcePt) : List SourcePt :=
+def sourcePath (p q : SourcePt) : List SourcePt :=
   if !(secondCaseSym.arrive p q).isEmpty then [q] else
     match [discardPhase, leavePhase 0, leavePhase 1].find? fun k =>
         !(secondCaseSym.arrive p { p with phase := k }).isEmpty &&
@@ -138,24 +138,28 @@ private def sourcePath (p q : SourcePt) : List SourcePt :=
     | some k => [{ p with phase := k }, q]
     | none => [q]
 
+/-- The values the versions one source edge makes have, read at the machine
+that arrived over it. A returning row supplies the value even when the caller
+discards it. -/
+def edgeWitness (a : A) (act : ActId) (result : Option Owned) (w : Wit) (q : SourcePt) : Option Wit := do
+  let [edge] := secondCaseSym.arrive w.last q | none
+  let states := fun p => secondCaseStates.lookup p
+  let st ← states (SPt.of q)
+  let next := w.after states st edge a (witnessValuation secondCaseSource a act q)
+    fun r => (a.place r).bind a.store.get?
+  match edge.result with
+  | some name =>
+    let v ← result
+    return { next with last := q, own := (name, .owned v) :: next.own.filter (·.1 != name) }
+  | none => return { next with last := q }
+
 /-- The source edges supply fresh versions once, even where successive
-lowered nodes share a header or split cleanup from a return. A returning
-row supplies the value even when the caller discards it. -/
+lowered nodes share a header or split cleanup from a return. -/
 private def loweredWitness (a : A) (act : ActId)
     (pt : SourcePt) (prev : Option Wit) (result : Option Owned) : Option Wit := do
   let some w := prev | return { last := pt }
   if w.last == pt then return w
-  (sourcePath w.last pt).foldlM (fun w q => do
-    let [edge] := secondCaseSym.arrive w.last q | none
-    let states := fun p => secondCaseStates.lookup p
-    let st ← states (SPt.of q)
-    let next := w.after states st edge a (witnessValuation secondCaseSource a act q)
-      fun r => (a.place r).bind a.store.get?
-    match edge.result with
-    | some name =>
-      let v ← result
-      return { next with last := q, own := (name, .owned v) :: next.own.filter (·.1 != name) }
-    | none => return { next with last := q }) w
+  (sourcePath w.last pt).foldlM (edgeWitness a act result) w
 
 def updateWits (prev m : M) (records : ArrivalState Pt) (old : Wits) : Wits :=
   (readyOf m).foldl (fun wits sf =>

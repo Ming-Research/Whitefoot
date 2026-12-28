@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.HeaderCounters
 import Whitefoot.DescribeProof.MeasureCells
 import Whitefoot.ObligationProblem.DerivesProof
 import Whitefoot.SafetyProof.StatePath
@@ -112,6 +113,26 @@ private theorem headers : HeadersAccepted secondCaseStateSetting secondCaseSym s
   · have ok := List.all_eq_true.1 headerTable _ mem
     rw [into] at ok
     simp only [headerAccepted, at_, Option.all_some, Option.isNone_iff_eq_none] at ok
+    exact ok
+
+private def counterApart (into : Into secondCaseStateSetting SPt) : Bool :=
+  match into with
+  | .header _ _ h => h.counted.all fun b => (referentBinding b.root).isNone
+  | _ => true
+
+private theorem counterTable : (secondCaseSym.table.all fun x => counterApart x.2) = true := by
+  decide +kernel
+
+/-- No loop of the program counts in the place of a parameter's referent. -/
+theorem secondCaseCounters (q p : SPt) (acts : List (Act secondCaseStateSetting)) (h : HeaderInfo)
+    (into : SymCode.into secondCaseSym q = .header p acts h) : DescribeProof.HeaderCounters.OwnCounter h := by
+  rcases into_cases q with none_ | mem
+  · rw [into] at none_
+    cases none_
+  · have ok := List.all_eq_true.1 counterTable _ mem
+    rw [into] at ok
+    intro b counted
+    simp only [counterApart, counted, Option.all_some, Option.isNone_iff_eq_none] at ok
     exact ok
 
 /-- What the state path's fold asks of the program's setting and code. -/
