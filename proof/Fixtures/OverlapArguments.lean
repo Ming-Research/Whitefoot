@@ -151,7 +151,7 @@ def whileSpinning {C P : Type} [Code C P] (c : C) (env : Env) (schedule : List S
 #guard whileSpinning delayed overlapTaken [[], [], [], [], [0], [0], [0]] []
 #guard whileSpinning delayed overlapTaken [[], [], [], [], [0], [0], [0], [1]] [[1]]
 
--- The stand-in for the boundary judgment knows only scalar types. Force
+-- The stand-in for the boundary judgment does not read structs. Force
 -- the site to exercise a consumption of a type that lacks copy [OWN-16].
 def movingBase : SourceCodeK := {
   params := Fixture.params

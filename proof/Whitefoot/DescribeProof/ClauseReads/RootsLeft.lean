@@ -115,7 +115,7 @@ def Retired (m : Machine P) (s : StrandId) (act : ActId) : Prop :=
     (Allocated m act ∧ (act ∉ m.store.acts ∨
       ∃ X, m.strand? s = some X ∧ X.mode = .run ∧ Pending.drop act ∈ X.pending))
 
-theorem Retired.apart (owned : R.Reached m) (reach : Reaches R.code R.env (Machine.start R.code) m)
+theorem Retired.apart (owned : R.run.Reached m) (reach : Reaches R.code R.env (Machine.start R.code) m)
     (h : Retired m s act) :
     ¬ Acts m s act := by
   rintro ⟨st, g, callers, found, _, frames, rfl⟩
@@ -159,7 +159,7 @@ theorem Retired.step (good : ∀ n, Reaches R.code R.env (Machine.start R.code) 
     · have away : ¬ X.atHost := fun ⟨_, _, _, _, _, mode⟩ => by
         rw [run] at mode
         cases mode
-      exact .inr ⟨X, (record_kept (good m reach).1 found mine (not_supplied (R := R) found away step) step live).trans
+      exact .inr ⟨X, (record_kept (good m reach).1 found mine (not_supplied (R := R.run) found away step) step live).trans
         found, run, owed⟩
 
 theorem Retired.since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n → R.run.Reached n ∧ R.run.AgreedRun n)

@@ -82,7 +82,7 @@ private theorem returned_of (h : DescribePremises w permits src env start receiv
     (checked : CallWrites.Checked W before args rt) {under : Strand SourcePt} {k : Frame SourcePt}
     {evs : List RowEvent} {rs : List Owned}
     (path : CallWrites.DirectPath (w.realized src env start received).code (w.realized src env start received).env W.call.strand
-      W.call.depth n₁ n) (reach : (w.realized src env start received).Reached n)
+      W.call.depth n₁ n) (reach : (w.realized src env start received).run.Reached n)
     (running : RunningFrame (w.realized src env start received).code (w.realized src env start received).env n
       W.call.strand under k)
     (res : (w.realized src env start received).result n under k = .ok store evs (.ret rs)) (ours : k.act = W.call.act)
