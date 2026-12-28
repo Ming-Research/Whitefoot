@@ -1,0 +1,111 @@
+import Whitefoot.OwnProofs.MemberReturns
+import Whitefoot.OwnProofs.MemberLaunch
+
+/-!
+# Dispatching checked rows in the projection
+
+Only a launch and a member's empty return need intermediate machines.
+The environment's decision at the launch follows from the successor's
+membership record. Its predecessor still admits either choice.
+-/
+
+namespace Kernel.InOrder
+
+open Numbering
+
+variable {C P Ty : Type} [Code C P] [PointReading P] [DecidableEq Ty]
+  (R : Realized C P Ty) (sizes : Extra) (last : Machine P)
+  (pieces : Machine (Point P) → StepSource → Machine (Point P) → Prop)
+
+local notation "view" => project (ofExtra sizes) R.nodeOf
+local notation "startTo" => StepPath (Timed R.code R.env sizes) (Machine.start R.code)
+local notation "scheduled" => schedule R sizes last pieces
+local notation "S" => run R (ofExtra sizes) (order last) (scheduled)
+
+omit [DecidableEq Ty] in
+private theorem no_extra {u : Machine P} {s t f rest store events ctl}
+    (runs : RunningFrame R.code R.env u s t f) (frames : t.frames = f :: rest)
+    (ran : R.result u t f = .ok store events ctl)
+    {b : Body Ty} {fn k node seen}
+    (read : MemberControl.read b fn R.nodeOf f rest k node ctl = some seen)
+    (single : ∀ ms cells next, ctl ≠ .overlap ms cells next) :
+    extraSteps R.code u t = 0 := by
+  obtain ⟨_, _, _, empty, md, _⟩ := runs
+  unfold Realized.result at ran
+  simp only [extraSteps, empty, md, frames, ran]
+  cases ctl with
+  | overlap ms cells next => exact (single ms cells next rfl).elim
+  | ret results =>
+    have eq : f.readAct = f.act := by
+      apply Classical.byContradiction
+      intro diff
+      simp [MemberControl.read, beq_eq_false_iff_ne.mpr diff] at read
+    cases results <;> simp [eq]
+  | _ => rfl
+
+/-- Structural facts about points used when projecting a running row. -/
+def FrameReadings (u : Machine P) : Prop :=
+  ∀ s t f rest, RunningFrame R.code R.env u s t f → t.frames = f :: rest →
+    speaks R.nodeOf f rest ∧
+    ∀ store events ctl, R.result u t f = .ok store events ctl →
+      EntryReadsOwn ctl ∧ (f.readAct = f.act → ∀ p ∈ ctl.continuations,
+        ({ f with point := p } : Frame P).readAct = f.act)
+
+theorem simulateGroups (limit : NoneTaken last)
+    (rows : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u → RowsAt R u)
+    (waiting : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u →
+      u.ended = none → ∀ t ∈ u.strands, t.completed = false → WaitsInFrame t)
+    (readings : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u → FrameReadings R u)
+    (part : ∀ a src b, pieces a src b → (S).Steps a src b ∧ Position R sizes last b)
+    (launch : ∀ u (t : Strand P) v, startTo u → Timed R.code R.env sizes u (.strand t.id) v →
+      Reaches R.code R.env v last → NoneTaken v →
+      ∀ f rest store events ms cells next,
+      Launch.Running R.code R.env u t f rest store events (.overlap ms cells next) →
+      ∀ b fn node, MemberControl.launch b fn R.nodeOf f (u.counts f.origin).started node ms next = true →
+      R.env.overlap f.origin (u.counts f.origin).sites = false → (S).Passes (view u) (view v))
+    (retire : ∀ u (t : Strand P) v, startTo u → Timed R.code R.env sizes u (.strand t.id) v →
+      Reaches R.code R.env v last → NoneTaken v →
+      ∀ f below tail, Launch.Running R.code R.env u t f (below :: tail) u.store [] (.ret []) →
+      speaks R.nodeOf f (below :: tail) →
+      MemberControl.ends R.nodeOf f below (Code.rowAt R.code f.point f.act) = true →
+      (S).Passes (view u) (view v)) :
+    Simulation R sizes last (scheduled) := by
+  apply simulateRows R sizes last pieces limit rows waiting part
+  intro u s v start timed finish after checks t f rest runs frames active ready store events ctl ran
+  have idEq : t.id = s := by simpa using List.find?_some runs.2.2.1
+  subst s
+  have before := limit.before runs.1 (.step _ _ _ _ timed.1 finish)
+  obtain ⟨top, points⟩ := readings u runs.1 before t.id t f rest runs frames
+  have running : Launch.Running R.code R.env u t f rest store events ctl :=
+    ⟨runs.2.1, runs.2.2.1, active, ready, runs.2.2.2.1, runs.2.2.2.2.1, frames, ran⟩
+  rcases checks t.id t f rest runs frames with
+    ⟨fn, _, c, _, node, _, _, ok⟩ | ⟨below, tail, rfl, ends⟩
+  · rw [ran] at ok
+    obtain ⟨seen, read, _⟩ := checked_control ok
+    by_cases group : ∃ ms cells next, ctl = .overlap ms cells next
+    · obtain ⟨ms, cells, next, rfl⟩ := group
+      cases ms with
+      | nil => simp [MemberControl.read] at read
+      | cons pair ms =>
+        obtain ⟨p, args⟩ := pair
+        simp only [MemberControl.read] at read
+        split at read
+        · rename_i accepted
+          have choice := ((launch_choice running timed.1 rfl).mp after).2
+          exact launch u t v start timed finish after f rest store events _ cells next running
+            c.body fn node accepted choice
+        · cases read
+    · have single : ∀ ms cells next, ctl ≠ .overlap ms cells next :=
+        fun ms cells next eq => group ⟨ms, cells, next, eq⟩
+      obtain ⟨entry, continues⟩ := points store events ctl ran
+      have one := no_extra R runs frames ran read single
+      refine .step _ _ _ (.strand t.id) (Or.inl ⟨u, v, start, timed, finish, rfl, rfl, ?_⟩) (.refl _)
+      apply row_scheduled R.nodeOf timed runs frames active ready top ran one
+      exact same_checked _ _ _ _ _ _ _ _ _ top read single entry continues
+  · have endRow := (MemberControl.handover ends).1
+    unfold Realized.result at ran
+    rw [endRow] at ran
+    cases ran
+    exact retire u t v start timed finish after f below tail running top ends
+
+end Kernel.InOrder
