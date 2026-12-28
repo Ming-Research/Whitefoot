@@ -1513,7 +1513,7 @@ theorem form_some_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
     (htk : ActTaken σ st v a a' (.form name root path ty (some e))) :
     ∃ u, CoversUnder σ (st.perform (.form name root path ty (some e))) a' u ∧
       ActOutput st (.form name root path ty (some e)) v u := by
-  obtain ⟨rfl, hn, _, hext, hind⟩ := htk
+  obtain ⟨rfl, hn, _, hext, hind, _⟩ := htk
   have hf' : ((st.fresh name && st.referencePath root path ty) &&
       (st.termReadsValues e && st.passedKept root)) = true := hf
   simp only [Bool.and_eq_true] at hf'
