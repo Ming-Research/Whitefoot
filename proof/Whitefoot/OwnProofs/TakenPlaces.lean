@@ -123,7 +123,7 @@ theorem chosen_misses (I : Inside d pre post e) {G : TargetMap} {p b : RPlace Ty
   have opened := StatesApart.at_boundary I.S.row I.S.row.finalBoundary
   have compared := (RowKeyEdits.compare_under I.S.row (KeyVals.refl _) (standing_ranges I).1 (standing_ranges I).2
     opened).1
-  have facts : RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store I.S.store d.f.act :=
+  have facts : RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store I.s₁ d.f.act :=
     ⟨cells, (standing_ranges I).2, answers, fun _ _ _ _ ha hx hy =>
       compared _ _ _ _ ha (hx.comparedAt (standing_ranges I).1) (hy.comparedAt (standing_ranges I).1)⟩
   have ground : RowComparison.Ground d.context (d.R.val d.m d.f) d.m.store d.f.act := fun p q answer =>
@@ -216,12 +216,12 @@ under is none of the bindings changed since. -/
 theorem reaches_under {p : RPlace Ty} (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x)
     (valid : ∀ x, holderOf d.context p = some x → FirstEvent.Valid (d.after pre).holders x) {x : Sel}
     (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act
-      (boundSoFar d.f.act d.events) p = some x) {R : Root} (at_ : ∀ S, RowTail.under S x → S = R) (off : Off d gone R) :
+      (boundSoFar d.f.act d.events) p = some x) {R : Root} (at_ : ∀ S, RowOperands.under S x → S = R) (off : Off d gone R) :
     Reaches I p x := by
-  have plain := RowTail.fresh_noDeref fresh
+  have plain := RowOperands.fresh_noDeref fresh
   unfold RowEdit.fresh at fresh
-  rw [RowTail.resolve_split] at fresh
-  cases start : RowTail.startSel d.context (formationStore d.m.store d.store d.f.act p.root) d.f.act
+  rw [RowOperands.resolve_split] at fresh
+  cases start : RowOperands.startSel d.context (formationStore d.m.store d.store d.f.act p.root) d.f.act
       (boundSoFar d.f.act d.events) p with
   | none =>
     rw [start, FormedFit.fold_none] at fresh
@@ -230,7 +230,7 @@ theorem reaches_under {p : RPlace Ty} (root : (∃ x, p.root = .binding x) ∨ �
     rw [start] at fresh
     have from_ := begins I root valid E.refs start
     have here := sibs_under from_.sibs
-    have whole := RowTail.fold_under _ _ _ here plain (RowEdit.fresh_fold _ _ fresh)
+    have whole := RowOperands.fold_under _ _ _ here plain (RowEdit.fresh_fold _ _ fresh)
     rw [at_ _ whole] at here
     have back := walk_congr (u := E.after) (rt' := d.R.rootTy d.st.frames E.before) (E.rest _ off).symm
       (by rw [E.types₃, E.types₂]) (CallReplay.Walk.of_fresh fresh) here
@@ -238,7 +238,7 @@ theorem reaches_under {p : RPlace Ty} (root : (∃ x, p.root = .binding x) ∨ �
     have walk := (back.before (law d) ⟨E.put, .inr ⟨w, _, get, E.typed⟩⟩).steps
     refine ⟨plain, z, from_, ?_⟩
     unfold stepsFrom at walk ⊢
-    exact RowTail.fold_congr _ _ _ plain walk (E.same _)
+    exact RowOperands.fold_congr _ _ _ plain walk (E.same _)
 
 /-- The same from a place it selects. -/
 theorem reaches {p : RPlace Ty} (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x)
@@ -246,7 +246,7 @@ theorem reaches {p : RPlace Ty} (root : (∃ x, p.root = .binding x) ∨ ∃ x, 
     (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act
       (boundSoFar d.f.act d.events) p = some x) {W : Place} (hW : W ∈ x.places) (off : Off d gone W.root) :
     Reaches I p x :=
-  E.reaches_under root valid fresh (fun _ h => (RowTail.under_places h hW).symm) off
+  E.reaches_under root valid fresh (fun _ h => (RowOperands.under_places h hW).symm) off
 
 /-- A place in the root of the one taken is in no binding emptied since. -/
 theorem off {l : Loc Ty} (placed : Placed d.context gone l) {write : Bool}
@@ -265,22 +265,21 @@ variable {p : RPlace Ty} {y : Sel} (target : Reaches I p y) (hT : T ∈ y.places
   (validp : ∀ x, holderOf d.context p = some x → FirstEvent.Valid (d.after pre).holders x)
 include target hT validp
 
-/-- Where the place taken and a place `W` selected now are in one root,
-locations of the state before the event select both. -/
+omit hT in
+/-- Where the place taken and a place `W` selected now are both in no binding
+emptied since, locations of the state before the event select both. -/
 theorem both_selected {q : RPlace Ty} (root : (∃ x, q.root = .binding x) ∨ ∃ x, q.root = .constant x)
     (valid : ∀ x, holderOf d.context q = some x → FirstEvent.Valid (d.after pre).holders x) {x : Sel}
     (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act
       (boundSoFar d.f.act d.events) q = some x) {W : Place} (hW : W ∈ x.places)
-    (off : Off d gone W.root) (same : W.root = T.root) :
+    (off : Off d gone W.root) :
     ∃ G, ∃ l ∈ resolve (d.after pre) p, ∃ r ∈ resolve (d.after pre) q,
-      RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.S.store d.f.act G l y ∧
-        RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.S.store d.f.act G r x := by
+      RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.s₁ d.f.act G l y ∧
+        RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.s₁ d.f.act G r x := by
   obtain ⟨G, entry⟩ : ∃ G, targetsShared d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store) d.b d.f.act
     G d.input = true := I.S.row.shares
-  obtain ⟨t, top⟩ := E.rooted
-  have hx := target.chosen entry validp hT (Option.isSome_iff_exists.mpr ⟨t, top⟩)
-  have hy := (E.reaches root valid fresh hW off).chosen entry valid hW
-    (Option.isSome_iff_exists.mpr ⟨t, by rw [same]; exact top⟩)
+  have hx := target.chosen entry validp
+  have hy := (E.reaches root valid fresh hW off).chosen entry valid
   obtain ⟨⟨l, hl, sx⟩, _⟩ := hx
   obtain ⟨⟨r, hr, sy⟩, _⟩ := hy
   exact ⟨G, l, hl, r, hr, sx, sy⟩
@@ -295,8 +294,7 @@ theorem prefix_beside {q : RPlace Ty} (root : (∃ x, q.root = .binding x) ∨ �
       (boundSoFar d.f.act d.events) q = some x) {W : Place} (hW : W ∈ x.places)
     (off : T.covers W = true → Off d gone W.root) : T.covers W = false := by
   refine Bool.eq_false_iff.mpr fun cover => ?_
-  obtain ⟨G, l, hl, r, hr, sx, sy⟩ := E.both_selected target hT validp root valid fresh hW (off cover)
-    (ov_covers_iff.mp cover).1
+  obtain ⟨G, l, hl, r, hr, sx, sy⟩ := E.both_selected target validp root valid fresh hW (off cover)
   have no := (chosen_compared I sx sy).2.1 (apart l hl r hr)
   rw [no.1 T hT W hW] at cover
   cases cover
@@ -310,7 +308,7 @@ theorem place_beside {q : RPlace Ty} (root : (∃ x, q.root = .binding x) ∨ �
       (boundSoFar d.f.act d.events) q = some x) {W : Place} (hW : W ∈ x.places)
     (off : W.root = T.root → Off d gone W.root) : T.overlaps W = false := by
   by_cases same : W.root = T.root
-  · obtain ⟨G, l, hl, r, hr, sx, sy⟩ := E.both_selected target hT validp root valid fresh hW (off same) same
+  · obtain ⟨G, l, hl, r, hr, sx, sy⟩ := E.both_selected target validp root valid fresh hW (off same)
     exact (chosen_beside I sx sy (apart l hl r hr)).1 T hT W hW
   · exact ov_overlaps_of_root fun eq => same eq.symm
 
@@ -333,7 +331,7 @@ theorem word_beside {b : RPlace Ty} (root : (∃ x, b.root = .binding x) ∨ ∃
       rw [← same]
       exact off
     rw [← E.typed, ← RowEdit.addressTy_put (q := T) E.put fun _ => Nat.le_refl _]
-    exact RowTail.addressTy_congr (E.rest _ offT) (by rw [E.types₃, E.types₂])
+    exact RowOperands.addressTy_congr (E.rest _ offT) (by rw [E.types₃, E.types₂])
   simp only [accessHeld, wordRead] at held
   split at held
   case h_2 => cases held
@@ -341,16 +339,13 @@ theorem word_beside {b : RPlace Ty} (root : (∃ x, b.root = .binding x) ∨ ∃
   have mem := List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).1
   rcases word_base fresh mem with ⟨q, base, at_, parent⟩ | ⟨len, _⟩
   · rw [at_] at same off ⊢
-    have rootT : q.root = T.root := same
     have above : T.covers (q.below [w]) = false := by
       refine Bool.eq_false_iff.mpr fun cover => ?_
       obtain ⟨G, entry⟩ : ∃ G, targetsShared d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store) d.b
         d.f.act G d.input = true := I.S.row.shares
-      obtain ⟨t, top⟩ := E.rooted
-      have hx := target.chosen entry validp hT (Option.isSome_iff_exists.mpr ⟨t, top⟩)
+      have hx := target.chosen entry validp
       have reach := E.reaches root valid base (List.mem_singleton_self q) off
-      have hy := reach.chosen entry valid (List.mem_singleton_self q)
-        (Option.isSome_iff_exists.mpr ⟨t, by rw [rootT]; exact top⟩)
+      have hy := reach.chosen entry valid
       rcases cover_one cover with above | eq
       · rw [chosen_misses I hx hy target.1 reach.1 slot apart hT] at above
         cases above
@@ -366,7 +361,7 @@ theorem word_beside {b : RPlace Ty} (root : (∃ x, b.root = .binding x) ∨ ∃
   · obtain ⟨z, n, t, eq, storage, _, value⟩ := lengthPlace_iff.mp len
     have above : T.covers acc.place = false :=
       -- the length is still there, so it was not taken
-      CallReplay.uncovered E.put ((RowTail.get_congr (E.rest _ off)).symm.trans value)
+      CallReplay.uncovered E.put ((RowOperands.get_congr (E.rest _ off)).symm.trans value)
     have below : acc.place.covers T = false := by
       refine Bool.eq_false_iff.mpr fun cover => ?_
       have part : (z.below [Layout.lengths]).covers acc.place = true := by
@@ -406,7 +401,7 @@ theorem byte_beside {W : Place} (byte : ∀ v, d.store.get? W = some (.owned v) 
     have here : E.after.get? W = some (.owned x') := rel_get?_of_root (r := W.root) (path := W.path) (by
       rw [← after, ← root]
       simp only [Store.root?_setRoot_self]) at_
-    have yes := byte x' ((RowTail.get_congr (E.rest _ (off root.symm))).trans here)
+    have yes := byte x' ((RowOperands.get_congr (E.rest _ (off root.symm))).trans here)
     obtain ⟨j, tail, rfl⟩ := List.exists_cons_of_ne_nil ne
     rcases StateProof.setAt_tag inner with ⟨t, _, tag⟩ | ⟨_, n, _, rfl⟩
     · cases x' <;> first | (cases tag; done) | (cases yes; done)
