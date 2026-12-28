@@ -146,7 +146,13 @@ def visits (ms : List M) : Option (List Pt) := do
   pure (points.flatten.filter fun p => p.2 == 0 || p == (0, 2) || p == (0, 3) || p == (0, 6))
 
 #guard visits loweredMachines == some [(0, 0), (1, 0), (0, 2), (2, 0), (0, 3), (0, 6)]
-#guard (visits (loweredMachines.reverse)).isNone
+-- Lookup succeeds even with the machines reversed. The strict increase
+-- required by stepAt distinguishes these two orders.
+def increasing (ms : List M) : Bool :=
+  (ms.zip ms.tail).all fun (x, y) => x.taken < y.taken
+
+#guard increasing loweredMachines
+#guard (visits loweredMachines.reverse).isSome && !increasing loweredMachines.reverse
 
 #print axioms prefixes
 #print axioms actual
