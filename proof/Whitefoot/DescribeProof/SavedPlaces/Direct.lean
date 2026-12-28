@@ -274,8 +274,12 @@ theorem form_names (laws : StateLaws σ) (params : FormalTypes S) (name root : S
   refine NamedReference.after wf wt q output.1 (after.2.1.trans cover.2.1.symm) (root := root) hr ?_
   rw [hty, tyOf_of_mem (wf_parts wt).1 mem]
   refine NamesHeld.direct (t := tg) (q := q1) (el := s) ?_ refers (capture_apart laws cover hr) lands walk
-  exact locations_direct wt (has_of_mem mem) (by
+  have loc := locations_direct wt (has_of_mem mem) (t := tg) (by
     rw [ReadKey.targetsOf_node wt mem]
     exact List.mem_cons_self) rfl (fun _ eq => by cases eq)
+  have same : runLoc (directLoc tg) tg.capture.steps tg.capture.mode? = directLoc tg := by
+    simp [runLoc, directLoc, tg, Capture.steps, Capture.mode?]
+  rw [same] at loc
+  exact loc
 
 end Kernel.DescribeProof.SavedPlaces
