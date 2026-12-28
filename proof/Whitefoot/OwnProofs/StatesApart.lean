@@ -66,17 +66,6 @@ private theorem advance_ref {P : Type} {r : StrandReach} {row next : Row P} {s t
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-/-- A statement's binding has a source name. -/
-private theorem binder_name (d : RowRun C P Ty) {y : String} (hy : y ∈ d.b.atomicBinders) :
-    machineName y = false := by
-  obtain ⟨n, hn, e, he, begun⟩ := Body.mem_atomicBinders.mp hy
-  have inNames : y ∈ e.names := Ev.begun_names begun
-  obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
-  have body := List.all_eq_true.mp names d.b (List.mem_of_getElem? d.body)
-  have h : y ∈ d.b.nodes.flatMap (·.evs.flatMap Ev.names) :=
-    List.mem_flatMap.mpr ⟨n, hn, List.mem_flatMap.mpr ⟨e, he, inNames⟩⟩
-  simpa using List.all_eq_true.mp (Bool.and_eq_true_iff.mp body).2 y (List.mem_append.mpr (.inr h))
-
 /-- In a row that begins no statement, an access leaves in a statement's
 binding only a reference that was there before it. -/
 theorem binder_kept (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false)
@@ -90,16 +79,7 @@ theorem binder_kept (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = fal
   · exact old
   exfalso
   rw [← same] at record
-  rcases (rowPrefixBindings C P Ty d).1.2 x _ _ _ record with transfer | atomic | source
-  · have outside : passedRefsOutside d.m.store d.f.act = true := by
-      have agree := d.agrees
-      simp only [frameAgrees, Bool.and_eq_true] at agree
-      exact (Bool.and_eq_true_iff.mp agree.1.2.2).1
-    obtain ⟨i, _, _, root, _⟩ := RowPrefixReferencesProof.tail_record d.toRowRun outside transfer
-    have name : y = tempName "arg" i := (Root.binding.inj root).2
-    have user := binder_name d.toRowRun hy
-    rw [name, Creation.argument_machine] at user
-    cases user
+  rcases (rowPrefixBindings C P Ty d).1.2 x _ _ _ record with atomic | source
   · obtain ⟨_, _, last, begun, _⟩ := atomicBindMatches_root atomic
     obtain ⟨_, _, _, _, rfl, _⟩ := Ev.begin_of_begun begun
     exact List.any_eq_false.mp noBegin _ (Ev.mem_of_getLast? last) rfl

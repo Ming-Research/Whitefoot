@@ -11,7 +11,7 @@ and the places a read may name. The expected results are the specification's
 the other, and may name one place twice [OP-11]; an assignment evaluates its
 right side, then its target place [SET-1], and its displaced value is released
 [WIN-4]; an end take moves the value at the end of its window [OP-10]; a
-binder takes the field it names [OWN-13]; and a self transfer passes each
+binder takes the field it names [OWN-13]; and a self-tail call passes each
 argument to the parameter in its position [FN-10].
 
 Each program runs unpatched, where no step may be refused, and with code that
@@ -275,11 +275,9 @@ def disposedOtherwise : List String :=
 /-! ## Self-tail calls [FN-10] -/
 
 /-- A callee whose parameters are a flag, a box, a reference and a box, and
-which calls itself once with the two boxes changed over. The first case
-changes the code of the call, the second that of its transfer. -/
-def boxesChangedOver (transfer : Bool) : Probe where
-  name := if transfer then "a transfer of two boxes around a reference" else "a self-tail call of two boxes around a reference"
-  pt := (1, if transfer then 2 else 1)
+which calls itself once with the two boxes changed over. -/
+def boxesChangedOver : Probe where
+  name := "a self-tail call of two boxes around a reference"
   low := { prog := [{
       locals := [("x", "u64", .own), ("a0", "Box<u64>", .own), ("b0", "Box<u64>", .own)],
       nodes := [
@@ -291,16 +289,11 @@ def boxesChangedOver (transfer : Bool) : Probe where
     { params := [("more", "bool", .own), ("a", "Box<u64>", .own), ("p", "u64", .ref), ("b", "Box<u64>", .own)],
       row := [rowReads "p"],
       nodes := [
-        nd [.branch (B "more")] [1, 3],
+        nd [.branch (B "more")] [1, 2],
         nd [.call 1 [.own (lit (bool false)), .own (mv (B "b")), .ref (via "p"), .own (mv (B "a"))] [] [] true,
-          .scopeExit [["more", "a", "p", "b"]]] [2],
-        nd [.transfer 1 4] [],
-        nd [.scopeExit [["more", "a", "p", "b"]]] [4],
+          .scopeExit [["more", "a", "p", "b"]]] [],
+        nd [.scopeExit [["more", "a", "p", "b"]]] [3],
         nd [retUnit] []] }] }
-  -- The call writes the flag, `b`, the reference and `a`; the transfer the
-  -- same, and the binding of the reference's entry target before the last.
-  wrong := [crossed (boxed (u 1)) (boxed (u 2)), writes 0 (bool true), writes 1 (boxed (u 9)),
-    writes (if transfer then 4 else 3) (boxed (u 9))]
 
 /-! ## Places a read may name
 
@@ -374,7 +367,7 @@ def readsState : Probe where
 
 def writers : List Probe :=
   [oneSlotTwice, exchangedTwice, exchangedFields, exchangedState, twoTakes, takenThenAssigned, displacedTwice,
-    displacedInRing, displacedCopy, reinitialized, boundAndCovered, selectedField, boxesChangedOver false, boxesChangedOver true]
+    displacedInRing, displacedCopy, reinitialized, boundAndCovered, selectedField, boxesChangedOver]
 
 def readers : List Probe := [readsConstant, readsPayload, readsSelected, readsState]
 

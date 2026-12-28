@@ -97,13 +97,12 @@ def selfTransfer : Lowered :=
   opened (.call 1 [.own (lit (bool true)), .ref (via "v")] [via "v"] [] false) [
     { params := [("more", "bool", .own), ("p", "Outer", .ref)], row := [rowWrites "p"]
       nodes := [
-        nd [.branch (B "more")] [1, 4],
+        nd [.branch (B "more")] [1, 3],
         nd [.assign (via "p" [.field 1]) (.leaf (lit (u 5))), .scopeExit []] [2],
         nd [.call 1 [.own (lit (bool false)), .ref (via "p")] [via "p"] [] true,
-          .scopeExit [["more", "p"]]] [3],
-        nd [.transfer 1 2] [],
-        nd [.assign (via "p" [.field 0]) (.leaf (lit (strct [u 8]))), .scopeExit []] [5],
-        nd [.scopeExit [["more", "p"]]] [6],
+          .scopeExit [["more", "p"]]] [],
+        nd [.assign (via "p" [.field 0]) (.leaf (lit (strct [u 8]))), .scopeExit []] [4],
+        nd [.scopeExit [["more", "p"]]] [5],
         nd [retUnit] []] }]
 
 /-- An identity function of an `Inner`. -/

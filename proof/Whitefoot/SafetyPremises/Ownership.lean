@@ -33,10 +33,9 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   that a begin names its object at the type it was created with. In
   `CutEntriesApart`, #814 owes that the compared paths' places
   do not overlap, and #2018 that both select and neither covers the other's
-  range base. The relation admits no overlapped run (#1890) or self-tail transfer
-  (#1889), no closing of a shared handle and no creation of a frozen object or
-  a one-word cell (#1899), so it is false of a program that reaches one.
-  `RealizesProgram` follows from the
+  range base. The relation excludes overlapped runs (#1890), closing a
+  shared handle and creating a frozen object or a one-word cell (#1899).
+  It is false of a program that reaches any of them. `RealizesProgram` follows from the
   two fields and acceptance (`viewsRealize`). Of `CapturesKept`,
   `HeadDescriptionSelects` and `HeadIdentitiesKept` prove what it asks of the
   identities of loop heads, read from the state (`identityVal`), where chapter
@@ -67,13 +66,12 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
 - `headers`: an atomic statement's header is read-only as its handle is, and
   each read its guard attempts is its statement's next
   (`HeadersMatchTheirStatements`; part L2, #1225).
-- `transfers`, `named`, `states`, `results`, `owners` and `literals`: the bodies'
-  transfers follow self-tail calls, their places and their guards' name
-  bindings the state holds, their statements on a read-only handle write
-  nothing of its state, a result no binding receives owns nothing, their
-  edges leave no owner to a return or a scope's end, and no literal they write
-  holds a handle (`literalsWithoutHandles`). Each is decided on
-  the bodies and is of the form the construct table gives them (part L2,
+- `named`, `states`, `results`, `owners` and `literals`: the bodies'
+  places and their guards' name bindings the state holds, their statements on
+  a read-only handle write nothing of its state, a result no binding receives
+  owns nothing, their edges leave no owner to a return or a scope's end, and
+  no literal they write holds a handle (`literalsWithoutHandles`). Each is
+  decided on the bodies and is of the form the construct table gives them (part L2,
   #762), but for two: `states` also needs chapter 12's judgment of those
   statements read on these bodies (#762), and `results` needs the releases
   of a call statement's results: the table's `expr_stmt` row gives them
@@ -124,7 +122,6 @@ structure OwnershipPremises : Prop where
     (Machine.start (R.started src start received) : Machine SourcePt).store = true
   attempts : RaceFreeRuns (R.started src start received) env → RowsAttemptTheirNode (w.realized src env start received)
   headers : RaceFreeRuns (R.started src start received) env → HeadersMatchTheirStatements (w.realized src env start received)
-  transfers : transfersFollowTailCalls (R.bodies src) = true
   named : programPlacesNamed (R.cells src) (R.answers src) (R.bodies src) = true
   invariantReads : InvariantReadsListed (R.symbolic src) (R.stateAt src) (R.source src).fns w.nodeOf (R.bodies src)
   certifiedSteps : CertifiedStepsWritten (R.stateParams src) (R.source src).fns (R.certified src)

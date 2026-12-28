@@ -10,8 +10,7 @@ stops the row at each later access, for a reason that is not chapter 7's.
 Wherever the premise accepts what the row did, the store must hold what
 `RowPart.Boundary` says at each event boundary reached, and the row must not be
 stuck for a reason of chapter 7's: a change that breaks either is a
-counterexample to `PartBoundariesHold`, `LaterAccessesDefined` or
-`TransferAccessesDefined`. The boundary is computed here from the definitions
+counterexample to `PartBoundariesHold` or `LaterAccessesDefined`. The boundary is computed here from the definitions
 that statement names, not from the premise.
 
 The second part has further suspects, as `OwnershipStopsTesting.lean` has: a
@@ -141,7 +140,7 @@ what the premise accepts up to there counts. -/
 def broken (x : Site) (premise : Bool) (row : Row Pt) : List String :=
   let cs := x.cutsOf row
   let here := s!"function {x.frame.point.1} node {x.frame.point.2}"
-  let bounds := if x.node.transfers then [] else
+  let bounds :=
     (List.range x.node.evs.length).filterMap fun n =>
       let k := (nodeAccesses (keyWidths x.val) x.ctx x.input (x.node.evs.take n)).length
       match cs[k]? with
@@ -375,14 +374,12 @@ def summarized (x : Site) : Site :=
       (s.roots.find? fun (r, _) => match r with | .state _ => true | _ => false).map fun (r, _) => s.setRoot r none).getD [])
   [(true, some false)]
 
--- After a self-tail call's arguments and before its scope exit, no boundary
--- reads what a temporary holds; the target the parameter was passed is read
--- [FN-10].
-#eval expectEq "a self-tail call's temporary and its parameter's target"
-  ([tempName "arg" 1, entryName "bytes"].map fun x =>
-    changedStore selfTransferRange.low (1, 1) 1 fun act s =>
-      some (s.setRoot (.binding act x) (some (.ref (Place.binding act "missing")))))
-  [[(true, some true)], [(true, some false)]]
+-- After a self-tail call's arguments and before its scope exit, the target
+-- the parameter was passed is read [FN-10].
+#eval expectEq "a self-tail call's parameter's target"
+  (changedStore selfTransferRange.low (1, 1) 1 fun act s =>
+    some (s.setRoot (.binding act (entryName "bytes")) (some (.ref (Place.binding act "missing")))))
+  [(true, some false)]
 
 /-- The changes the premise accepts once the row has made the access changed,
 by program and node, and whether a place was changed. -/
@@ -425,10 +422,11 @@ def beginsWithin (inner : Bool) : Lowered :=
            nd [.scopeExit [["p", "k"]]] [5],
            nd [retUnit] []] }] }
 
-/-- The self-tail call of `selfTransferRange`, whose row writes another
-reference into its argument temporary. -/
+/-- The self-tail call of `selfTransferRange`, whose row passes another
+reference. -/
 def tailPasses (change : Held → Held) : Lowered :=
-  { selfTransferRange.low with patch := [((1, 1), patchRow (fun _ v => if v.targets.isSome then change v else v) id)] }
+  { selfTransferRange.low with patch := [((1, 1), patchRow (fun _ v => v)
+    (tailBinds fun _ v => if v.targets.isSome then change v else v))] }
 
 /-- A state passed on through two callees, the second writing it. -/
 def passesTwice (readOnly : Bool) (handle : T) : Lowered :=
@@ -658,7 +656,7 @@ def stuckLater (L : Lowered) : List (Pt × Nat × Nat) :=
     match execRow x.strand.reach x.row x.machine.store [] with
     | .ok .. => []
     | .stuck why =>
-      if stuckOwner why != some .ownership || x.node.transfers || !(x.broken false x.row).all (·.endsWith why) then [] else
+      if stuckOwner why != some .ownership || !(x.broken false x.row).all (·.endsWith why) then [] else
       let made := (x.cutsOf x.row).length - 1
       (List.range x.node.evs.length).filterMap fun n =>
         let k := (nodeAccesses (keyWidths x.val) x.ctx x.input (x.node.evs.take n)).length

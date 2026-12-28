@@ -35,7 +35,7 @@ theorem entry_fits (h : d.Entered) : ∀ l ∈ rowHoles d.entry d.b d.f.act [], 
   have agree := h.agrees
   unfold frameAgrees fitsIn refsTyped at agree
   simp only [Bool.and_eq_true] at agree
-  obtain ⟨⟨⟨⟨⟨_, targets⟩, _⟩, _⟩, ⟨_, entries, _⟩, _⟩, _⟩ := agree
+  obtain ⟨⟨⟨⟨_, targets⟩, _⟩, ⟨_, entries, _⟩, _⟩, _⟩ := agree
   simp only [rowHoles, List.nil_append, List.mem_flatMap] at mem
   obtain ⟨⟨x, u, mode⟩, param, target⟩ := mem
   dsimp only at target
@@ -53,8 +53,8 @@ theorem entry_fits (h : d.Entered) : ∀ l ∈ rowHoles d.entry d.b d.f.act [], 
         simpa using fit
       obtain ⟨i, at_⟩ := List.mem_iff_getElem?.mp param
       have typed := List.all_eq_true.mp entries i (List.mem_range.mpr (List.getElem?_eq_some_iff.mp at_).1)
-      simp only [at_, row, Bool.not_true, Bool.false_or, Bool.and_eq_true] at typed
-      have typed := (Bool.or_eq_true_iff.mp typed.1).imp id fun word => (Bool.and_eq_true_iff.mp word).2
+      simp only [at_, row, Bool.not_true, Bool.false_or] at typed
+      have typed := (Bool.or_eq_true_iff.mp typed).imp id fun word => (Bool.and_eq_true_iff.mp word).2
       have same : rootSel d.entry d.f.act (.refParam x) = v.sel? := by
         cases v with
         | owned _ => simp [rootSel, saved, Held.sel?]
@@ -73,15 +73,15 @@ theorem node_parts (h : d.Entered) : d.b.nodes[d.j]? = some d.node ∧
   exact ⟨node, ins⟩
 
 /-- What the judgment says of an event of the row. -/
-theorem event_judged (h : d.Entered) (ordinary : d.node.transfers = false) {pre post : List (Ev T)} {e : Ev T}
+theorem event_judged (h : d.Entered) {pre post : List (Ev T)} {e : Ev T}
     (split : d.node.evs = pre ++ e :: post) : EventJudged d.context (d.after pre) e := by
   obtain ⟨node, ins⟩ := node_parts h
   exact EventJudged.of_node h.bodies.accepted h.bodies.formed h.bodies.argsApart h.bodies.calls h.bodies.names
-    h.bodies.places h.body node ins ordinary split
+    h.bodies.places h.body node ins split
 
 /-- Before a read or a consumption of an event, the place it is of is judged,
 and the store holds what `Bridge` says of the store before the event. -/
-theorem event_stands (h : d.Entered) (Ju : d.Judged) (ordinary : d.node.transfers = false) {pre post : List (Ev T)} {e : Ev T}
+theorem event_stands (h : d.Entered) (Ju : d.Judged) {pre post : List (Ev T)} {e : Ev T}
     {left right : List (SAccess T)} {sa : SAccess T} {r : StrandReach} {row row' : Row P} {s u : Store} {trace : History}
     {prior acc : List RowEvent} (split : d.node.evs = pre ++ e :: post) (F : BoundaryFacts d pre s trace prior)
     (made : evAccesses (keyWidths d.val) d.context (d.after pre) pre.length e = left ++ sa :: right)
@@ -90,7 +90,7 @@ theorem event_stands (h : d.Entered) (Ju : d.Judged) (ordinary : d.node.transfer
       (∀ l ∈ sa.locs, underRow d.tc (d.pr d.fn d.j) d.b.row (sa.kind != .read) l = true) ∧
       ∃ b gone p, EventCut.Judges d.context (d.after pre) b gone p ∧ Bridge d gone p s u prior acc ∧
         Names (keyWidths d.val) d.context (d.after pre) p sa := by
-  have J := event_judged h ordinary split
+  have J := event_judged h split
   have under := fun {x : SAccess T} (mem : x ∈ left ++ sa :: right) => site_under h split (sa := x) (made ▸ mem)
   have H := EventCut.BoundaryFacts.holds F J.inv.own
   obtain ⟨b, gone, p, U, since, names⟩ := judged_place J made nw
@@ -103,14 +103,14 @@ theorem event_stands (h : d.Entered) (Ju : d.Judged) (ordinary : d.node.transfer
       (under (x := ⟨.consume, resolve (d.after pre) q, true, some q, none⟩) (by simp)) apart captured
 
 /-- The first part of `EventReadsTyped`. -/
-theorem event_read (h : d.Entered) (Ju : d.Judged) (ordinary : d.node.transfers = false) {pre post : List (Ev T)} {e : Ev T}
+theorem event_read (h : d.Entered) (Ju : d.Judged) {pre post : List (Ev T)} {e : Ev T}
     {left right : List (SAccess T)} {sa : SAccess T} {r : StrandReach} {row row' : Row P} {s u : Store} {trace : History}
     {prior acc : List RowEvent} {a : Access} {v : Held} (split : d.node.evs = pre ++ e :: post)
     (F : BoundaryFacts d pre s trace prior)
     (made : evAccesses (keyWidths d.val) d.context (d.after pre) pre.length e = left ++ sa :: right)
     (nw : sa.kind ≠ .write) (M : EventMoves d r row s prior left row' u acc) (makes : Makes d u acc a sa)
     (get : u.get? a.place = some v) : Kind.admitsAt d.tc (accessKind d.context d.runs sa) v := by
-  obtain ⟨H, good, under, _, _, _, U, B, names⟩ := event_stands h Ju ordinary split F made nw M
+  obtain ⟨H, good, under, _, _, _, U, B, names⟩ := event_stands h Ju split F made nw M
   exact read_kind h H U good B names under makes get
 
 /-! ## The guard of an atomic statement -/
@@ -141,13 +141,13 @@ theorem guard_holds (h : d.Entered) (own : ∀ y ∈ (d.input.bindStates (guard.
     live := by
       unfold liveFit
       rw [AState.bindStates_live]
-      exact parts.1.1.1.1.1
+      exact parts.1.1.1.1
     own := own
     entries := entry_fits h
     params := fun _ => rfl
     formed := parts.1.2.2
     newest := fun _ _ _ _ => .inl rfl
-    refs := fun y _ => refs y
+    refs := refs
     valid := fun r valid => by
       rcases cases_ r valid with ⟨_, _, t, saved, decl, _⟩ | ⟨z, mem, ok, rfl⟩
       · exact ⟨t, _, _, saved, decl, rfl⟩
@@ -175,7 +175,7 @@ theorem guard_judged (h : d.Entered) (only : d.node.evs = [.atomicBegin x p guar
   have inv : RowOwners.RInv d.context (d.input.bindStates (guard.named x p)) :=
     start.events (prog := d.prog) (fn := d.fn) (evs := [.atomicBegin x p guard]) fun e he => by
       rw [List.mem_singleton.mp he]
-      exact okEv _ here rfl
+      exact okEv _ here
   have good : Joins.Good (RowBinding.StateRoot d.b) (d.input.bindStates (guard.named x p)) :=
     RowBinding.good_after h.bodies.accepted h.bodies.formed h.bodies.calls h.body node ins (pre := [.atomicBegin x p guard])
       fun e he => by rw [List.mem_singleton.mp he]; exact here
@@ -279,7 +279,7 @@ theorem guard_read (h : d.Entered) (only : d.node.evs = [.atomicBegin x p guard]
 
 /-- Every handle read by the statement gives a handle value. -/
 theorem named_handle_read {target : RPlace T} {name : String} (named : (name, p) ∈ guard.named x target)
-    (h : d.Entered) (Ju : d.Judged) (ordinary : d.node.transfers = false) {pre post : List (Ev T)}
+    (h : d.Entered) (Ju : d.Judged) {pre post : List (Ev T)}
     {left right : List (SAccess T)} {r : StrandReach} {row row' : Row P} {s u : Store} {trace : History}
     {prior acc : List RowEvent} {a : Access} {v : Held} (split : d.node.evs = pre ++ .atomicBegin x target guard :: post)
     (F : BoundaryFacts d pre s trace prior)
@@ -303,7 +303,7 @@ theorem named_handle_read {target : RPlace T} {name : String} (named : (name, p)
     have no := (law.2.2.2.2.2.1 d.tc.word law.2.2.2.2.2.2.1).1
     rw [handle] at no
     cases no
-  obtain ⟨H, good, under, _, _, _, U, B, names⟩ := event_stands h Ju ordinary split F made (by simp) M
+  obtain ⟨H, good, under, _, _, _, U, B, names⟩ := event_stands h Ju split F made (by simp) M
   obtain ⟨w, rfl, fit⟩ := read_value h H U good B names under makes get rfl ty nb
   rcases fits_cases fit with ⟨primitive, _⟩ | ⟨_, o, rfl⟩ | ⟨_, _, _, _, _, no, _⟩
   · have no := (law.2.2.2.2.2.1 th primitive).1
@@ -315,7 +315,7 @@ theorem named_handle_read {target : RPlace T} {name : String} (named : (name, p)
 
 /-- The read of the handle an atomic statement begins on gives a handle. That
 the statement then goes on or waits is not said here (#1926). -/
-theorem handle_read (h : d.Entered) (Ju : d.Judged) (ordinary : d.node.transfers = false) {pre post : List (Ev T)}
+theorem handle_read (h : d.Entered) (Ju : d.Judged) {pre post : List (Ev T)}
     {left right : List (SAccess T)} {r : StrandReach} {row row' : Row P} {s u : Store} {trace : History}
     {prior acc : List RowEvent} {a : Access} {v : Held} (split : d.node.evs = pre ++ .atomicBegin x p guard :: post)
     (F : BoundaryFacts d pre s trace prior)
@@ -324,7 +324,7 @@ theorem handle_read (h : d.Entered) (Ju : d.Judged) (ordinary : d.node.transfers
     (M : EventMoves d r row s prior left row' u acc)
     (makes : Makes d u acc a ⟨.read, resolve (d.after pre) p, false, some p, none⟩)
     (get : u.get? a.place = some v) : ∃ o, v = .owned (.handle o) := by
-  exact named_handle_read (guard.target_named x p) h Ju ordinary split F made M makes get
+  exact named_handle_read (guard.target_named x p) h Ju split F made M makes get
 
 end Frame
 
@@ -333,8 +333,8 @@ end EventReads
 /-- Each read of an event, and of a guard, gives a value of the kind chapter
 7's view gives its place. -/
 theorem eventReadsTyped : EventReadsTyped := fun _ _ _ _ h =>
-  ⟨fun Ju ordinary _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ split F made nw M makes _ get =>
-    EventReads.event_read h Ju ordinary split F made nw M makes get,
+  ⟨fun Ju _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ split F made nw M makes _ get =>
+    EventReads.event_read h Ju split F made nw M makes get,
    fun _ _ _ _ _ _ _ only bound refs mem makes _ get =>
     EventReads.guard_read h only bound refs mem makes get⟩
 

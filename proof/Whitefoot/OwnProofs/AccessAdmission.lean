@@ -43,15 +43,15 @@ theorem reach_root {z : Sel} {q : Place} (h : q ∈ z.reach) :
 /-- A state one of a valid holder's targets lies in at a boundary has an
 origin: an entry binding names it, or it is the open statement's, reached
 through a target of the holder. -/
-theorem holder_src (S : CutRow.Standing d pre) (ordinary : d.node.transfers = false) {g : Holder Ty}
+theorem holder_src (S : CutRow.Standing d pre) {g : Holder Ty}
     (mem : g ∈ (d.after pre).holders) (valid : g.invalid = none) {o : ObjId}
     (here : ExitFacts.holdsState d.store d.f.act g.name o) : StateLanding.Src S.row.toRowRun g.targets [] o := by
-  have ref : d.b.isRef g.name = true := (d.inv ordinary ⟨S.e :: S.post, S.split.symm⟩).declared g mem
+  have ref : d.b.isRef g.name = true := (d.inv ⟨S.e :: S.post, S.split.symm⟩).declared g mem
   have user : machineName g.name = false := by
     unfold Body.isRef at ref
     cases found : d.b.decl? g.name with
     | none => simp [found] at ref
-    | some m => exact RowTail.decl_not_machine S.row.toRowRun found
+    | some m => exact RowOperands.decl_not_machine S.row.toRowRun found
   obtain ⟨callers, stack⟩ := d.running.2.2.2.2.2
   have tin : StateLanding.TrackedIn S.row.toRowRun :=
     StateHeld.tracked_in atomicStackHolds d.reached d.running stack d.fn d.j d.b d.input d.point d.body d.state
@@ -61,10 +61,10 @@ theorem holder_src (S : CutRow.Standing d pre) (ordinary : d.node.transfers = fa
     exact mem
   · intro e at_ begun
     obtain ⟨y, p, gs, _, rfl, _⟩ := Ev.begin_of_begun begun
-    have goes := S.goes (x := .atomicBegin y p gs) at_
+    have goes := S.goes (.atomicBegin y p gs) at_
     simp [Ev.endsStep] at goes
   · obtain ⟨held, ts, root, rest⟩ := here
-    exact ⟨held, ts, (S.kept.stores.root _ (CutRow.Standing.named_lasting d user)).trans root, rest⟩
+    exact ⟨held, ts, root, rest⟩
 
 /-- The strand holds the object of a state with an origin. -/
 theorem src_holding (S : CutRow.Standing d pre) {ts : List (Loc Ty)} {ds : List (SelectionDep Ty)} {o : ObjId}
@@ -85,11 +85,10 @@ theorem not_constant (d : RowPart C P Ty) {z : Place} (write : z ∈ writeEntryP
     d.fn d.j d.b d.point d.body z write c
 
 section Cut
-variable (ordinary : d.node.transfers = false)
-  (path₁ : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row₁ s₁ acc₁)
+variable (path₁ : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row₁ s₁ acc₁)
   (S : CutRow.Standing (d.cut path₁) pre) (B : (d.cut path₁).Boundary pre)
   (refs : ∀ x, d.b.isRef x = true → d.store.root? (.binding d.f.act x) = s₁.root? (.binding d.f.act x))
-include ordinary S B refs
+include S B refs
 
 /-- A state a resolution inside an event finds a valid reference variable
 selecting has an origin, and the root of what it reaches has a type. -/
@@ -107,7 +106,7 @@ theorem state_src {x : String} (valid : FirstEvent.Valid (d.after pre).holders x
   obtain ⟨root, places, _⟩ := selectedIn_iff.mp selected
   have root : s₁.root? (.binding d.f.act g.name) = some w.held := root
   have now : d.store.root? (.binding d.f.act g.name) = some w.held :=
-    (refs _ ((d.inv ordinary inside).declared g mem)).trans root
+    (refs _ ((d.inv inside).declared g mem)).trans root
   obtain ⟨z0, sel⟩ : ∃ z0, w.held.sel? = some z0 := by
     cases h : w.held with
     | owned v => rw [h] at places; cases places
@@ -119,13 +118,13 @@ theorem state_src {x : String} (valid : FirstEvent.Valid (d.after pre).holders x
   · refine ⟨?_, fun o at_ => ⟨g, found, ?_⟩⟩
     · obtain ⟨_, v, placed, _⟩ := S.holder_fit B mem ok root targets hq
       exact placed.rooted
-    · exact holder_src S ordinary mem ok ⟨w.held, _, root, targets, .inl ⟨q, hq, at_⟩⟩
+    · exact holder_src S mem ok ⟨w.held, _, root, targets, .inl ⟨q, hq, at_⟩⟩
   · have base : w.held.base = some b := based.trans hb
     refine ⟨?_, fun o at_ => ⟨g, found, ?_⟩⟩
     · obtain ⟨t, storage⟩ := (RowEditAccess.targets_typed (h := g) places qualified).2 b base
       rw [same]
       exact RowFormedStep.PlaceAt.rooted (.inl (RowEdit.storage_facts storage).1)
-    · exact holder_src S ordinary mem ok ⟨w.held, _, root, targets, .inr ⟨b, base, same.symm.trans at_⟩⟩
+    · exact holder_src S mem ok ⟨w.held, _, root, targets, .inr ⟨b, base, same.symm.trans at_⟩⟩
 
 /-- The strand may read a place the reads of `p` reach, where the reference
 variables they go through are valid. -/
@@ -136,7 +135,7 @@ theorem read_admitted {p : RPlace Ty} (valid : ∀ x, Through d.context p x → 
   rcases origin with ⟨x, root⟩ | ⟨x, _, root⟩ | ⟨x, z, through, hz, q, hq, root⟩
   · simp [root]
   · simp [root, kind]
-  · obtain ⟨⟨T, ty⟩, src⟩ := state_src ordinary path₁ S B refs (valid x through) hz hq
+  · obtain ⟨⟨T, ty⟩, src⟩ := state_src path₁ S B refs (valid x through) hz hq
     cases at_ : a.place.root with
     | binding => rfl
     | constant => simp [kind]
@@ -169,7 +168,7 @@ theorem write_admitted (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = t
   have strand : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
   -- where the matched location comes from
   have source := WriteSource.location_source S.row.toRowRun (st := formationStore d.m.store d.store d.f.act l.known.root)
-    under stored (fun name eq => by rw [eq]; exact RowTail.rootSel_formationStore _ _ _ _)
+    under stored (fun name eq => by rw [eq]; exact RowOperands.rootSel_formationStore _ _ _ _)
   unfold Access.admitted
   cases at_ : a.place.root with
   | binding => rfl
@@ -183,21 +182,21 @@ theorem write_admitted (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = t
     rcases origin with ⟨x, root⟩ | ⟨x, _, root⟩ | ⟨x, z, through, hz, q, hq, root⟩
     · cases at_.symm.trans root
     · cases at_.symm.trans root
-    · obtain ⟨⟨T, ty⟩, _⟩ := state_src ordinary path₁ S B refs (valid x through) hz hq
+    · obtain ⟨⟨T, ty⟩, _⟩ := state_src path₁ S B refs (valid x through) hz hq
       rw [← root, at_] at ty
       simp [Realized.rootTy, stackRootTy] at ty
   | frozen =>
     rcases origin with ⟨x, root⟩ | ⟨x, _, root⟩ | ⟨x, z, through, hz, q, hq, root⟩
     · cases at_.symm.trans root
     · cases at_.symm.trans root
-    · obtain ⟨⟨T, ty⟩, _⟩ := state_src ordinary path₁ S B refs (valid x through) hz hq
+    · obtain ⟨⟨T, ty⟩, _⟩ := state_src path₁ S B refs (valid x through) hz hq
       rw [← root, at_] at ty
       simp [Realized.rootTy, stackRootTy] at ty
   | state o =>
     rcases origin with ⟨x, root⟩ | ⟨x, _, root⟩ | ⟨x, z, through, hz, q, hq, root⟩
     · cases at_.symm.trans root
     · cases at_.symm.trans root
-    obtain ⟨_, src⟩ := state_src ordinary path₁ S B refs (valid x through) hz hq
+    obtain ⟨_, src⟩ := state_src path₁ S B refs (valid x through) hz hq
     obtain ⟨g, found, src⟩ := src o (root.symm.trans at_)
     -- a frame's open statement, whose target `o` is, lets the strand write the state
     obtain ⟨k, hk, open_⟩ : ∃ k ∈ d.st.frames, WritableStates.WritableAt d.R d.m.trace k o := by

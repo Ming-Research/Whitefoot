@@ -315,10 +315,9 @@ theorem rests_after (old : Rests R T N.store) (place : Lands R T N.store q ty) :
     exact frame_of_holders (fun z mem valid => (holder_of_frame held mem valid).put (law_of reach) (S.paths z mem)
       old.ranges w.put plain w.fixed w.typed (fun x root => site.clear z mem valid x root)
       (fun x root k hk _ => site.keys z mem valid x root k hk) free) (apart_kept refs held.2.2)
-  · obtain ⟨⟨fn, r, b, a, G, point, body, state, _⟩, _⟩ := old.keeps g hg
+  · obtain ⟨fn, r, b, a, G, point, body, state, _⟩ := old.keeps g hg
     have here : T.At R g b a := .inr ⟨hg, fn, r, point, body, state⟩
     have site := place.site g b a here
-    have idle := Idle.of_empty (old.facts g b a here).unprepared
     have node : ∀ {fn' r' : Nat} {b' : Body Ty} {a' : AState Ty}, R.nodeOf g.point = some (fn', r') →
         R.prog[fn']? = some b' → R.stateAt fn' r' = some a' → b' = b ∧ a' = a := by
       intro fn' r' b' a' point' body' state'
@@ -328,23 +327,15 @@ theorem rests_after (old : Rests R T N.store) (place : Lands R T N.store q ty) :
       rw [state] at state'
       exact ⟨(Option.some.inj body').symm, (Option.some.inj state').symm⟩
     refine (old.keeps g hg).put reach (law_of reach) old.ranges w.put plain w.fixed w.typed types
-      (free_of reach S w here (old.names _ _ _ here)) ?_ ?_ idle
+      (free_of reach S w here (old.names _ _ _ here)) ?_ ?_
     · rintro y held ⟨fn', r', b', a', point', body', state', reads⟩ root
       obtain ⟨rfl, rfl⟩ := node point' body' state'
-      rcases reads with ⟨z, hz, valid, rfl⟩ | ⟨n, _, _, _, rfl⟩
-      · exact site.clear z hz valid held root
-      · have none_ := idle n held root
-        cases held with
-        | owned _ => rfl
-        | ref _ => cases none_
-        | range _ _ => cases none_
+      obtain ⟨z, hz, valid, rfl⟩ := reads
+      exact site.clear z hz valid held root
     · rintro y held ⟨fn', r', b', a', point', body', state', reads⟩ root k hk _
       obtain ⟨rfl, rfl⟩ := node point' body' state'
-      rcases reads with ⟨z, hz, valid, rfl⟩ | ⟨n, _, _, _, rfl⟩
-      · exact site.keys z hz valid held root k hk
-      · obtain ⟨ts, targets⟩ := StateLanding.targets_of_selector hk
-        rw [idle n held root] at targets
-        cases targets
+      obtain ⟨z, hz, valid, rfl⟩ := reads
+      exact site.keys z hz valid held root k hk
   · rw [types, low suf]
     exact old.roots above g rest suf p hp
   · rw [types]
@@ -436,7 +427,7 @@ theorem write_one (reach : R.Reached m₀) (S : T.Static R) (at' : Level R T N L
       (fun above g rest suf => ?_) T.callers L₀ L T.f (List.suffix_refl _) sub sup
       (fun x special => w.root_kept (site.dead x (facts.machine x special))) (fun p hp => w.settled (aside p hp)) at'.low
     have mem := mem_below suf
-    obtain ⟨⟨fn, r, b, a, _, point, body, state, _⟩, _⟩ := rests.keeps g mem
+    obtain ⟨fn, r, b, a, _, point, body, state, _⟩ := rests.keeps g mem
     have here : T.At R g b a := .inr ⟨mem, fn, r, point, body, state⟩
     exact ⟨fn, r, b, a, point, body, state, rests.facts g b a here, place.site g b a here, fun p hp _ _ =>
       ⟨w.settled (place.aside above g rest suf p hp), rests.roots above g rest suf p hp⟩⟩

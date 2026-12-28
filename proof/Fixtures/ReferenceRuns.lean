@@ -77,15 +77,15 @@ def eachEntryMatters : Bool :=
 
 /-! ## Kinds at calls and updates [REF-1, REF-4, FN-1, OP-12] -/
 
--- After a pop the self-tail call passes a page of one slot. Its temporary
--- has the kind of parameter s, while the preceding one holds p itself [FN-10].
+-- After a pop the self-tail call passes p itself to p and a page of one
+-- slot to s [FN-10]. The new frame receives a reference and a run.
 private def tailKinds (fn : Nat) (x : String) : Option Bool :=
   if fn == 1 && x == "s" then some false else none
 
 #guard
   let b := (OwnTesting.tailPageAfterPop true).prog.getD 1 {}
-  bindingKind b (tailKinds 1) (tempName "arg" 1) == some .ref &&
-    bindingKind b (tailKinds 1) (tempName "arg" 2) == some (.run false)
+  bindingKind b (tailKinds 1) "p" == some .ref &&
+    bindingKind b (tailKinds 1) "s" == some (.run false)
 
 #guard referencesFormed (OwnTesting.tailPageAfterPop true).prog tailKinds []
 

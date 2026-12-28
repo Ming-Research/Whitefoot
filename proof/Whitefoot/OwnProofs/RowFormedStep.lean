@@ -242,6 +242,13 @@ theorem advance_acts {r : StrandReach} {row next : Row P} {s t : Store} {a : Acc
   · rw [eq]
   · exact edit.acts.symm
 
+/-- A row begins and ends no activation. -/
+theorem row_acts {r : StrandReach} {row : Row P} {initial final : Store} {evs : List RowEvent} {ctl : Control P}
+    (ok : execRow r row initial [] = .ok final evs ctl) : final.acts = initial.acts := by
+  refine execRow_induction r row initial final evs ctl ok (fun s _ => s.acts = initial.acts) rfl ?_
+  intro _ _ _ _ _ _ _ _ step _ ih
+  exact (advance_acts step).trans ih
+
 theorem access_index (d : RowRun C P Ty) (x : RowAccess d) :
     (RowEvent.accesses x.prior).length < (RowEvent.accesses d.events).length := by
   obtain ⟨pre, e, sa, position⟩ := x.positions.1
@@ -345,8 +352,8 @@ theorem entry_at (F : Before d pre s) {l : Place} (hl : l ∈ rowHoles d.m.store
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hp
   have ok := List.all_eq_true.mp (EntriesTyped.inputFacts d).2.1 i
     (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
-  simp only [hi, row, Bool.not_true, Bool.false_or, Bool.and_eq_true] at ok
-  have bt := ok.1
+  simp only [hi, row, Bool.not_true, Bool.false_or] at ok
+  have bt := ok
   have keep : ∀ t, placeTyped d.R.tc d.m.store (RowKept.startTy d) t l = true →
       placeTyped d.R.tc s (d.R.rootTy d.st.frames s) t l = true := by
     intro t h
@@ -809,8 +816,7 @@ theorem record_event (d : RowContext C P Ty) {name : String} (mem : name ∈ d.n
     ∃ pre e post i, d.node.evs = pre ++ e :: post ∧ e.boundRefs[i]? = some name ∧
       x.sourceAt pre e i name ts support := by
   rcases (rowPrefixBindings C P Ty d).1.2 x _ ts support record with
-    transfer | atomic | ⟨pre, e, post, i, name', split, slot, hroot, source⟩
-  · simp [d.source_not_transfer (RowFormed.bound_user d.toRowRun mem) ts support] at transfer
+    atomic | ⟨pre, e, post, i, name', split, slot, hroot, source⟩
   · obtain ⟨_, _, last, begun, _⟩ := atomicBindMatches_root atomic
     obtain ⟨_, _, _, _, rfl, _⟩ := Ev.begin_of_begun begun
     have only := d.toRowRun.atomic_only (Ev.mem_of_getLast? last)
