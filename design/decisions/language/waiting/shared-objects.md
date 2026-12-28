@@ -81,7 +81,7 @@ An optional `when` guard, a `Bool` expression that writes nothing, makes the sta
 - rejected: an agent proposed a condition variable the writer signals; the owner rejected it, because blocking pops and subscriptions are waits on the shared state itself, and the block's operations need the guard's condition as their requirement.
 
 ### decision guard-uses-state-invariants
-An `atomic` statement may use each held state's type invariants in its `when` guard. The guard's own relation becomes a fact at block entry [STATE-2].
+An `atomic` statement's `when` guard may use the type invariants of the states it holds, while the guard's own relation becomes a fact only at the entry of the block [STATE-2].
 - replaced: Giving the state invariants only at block entry was on main; the owner changed it, because the statement already holds the state when it tests the guard, so a guard indexing by a bounded field can use that bound without testing it again.
 
 ### decision guard-reaches-no-self-changing-handle
