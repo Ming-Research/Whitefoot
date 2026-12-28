@@ -668,7 +668,8 @@ theorem production_vacant {m' : Machine P} {s : StrandId} (reach : R.Reached m) 
 
 /-- A step of a strand keeps the places the frames of each strand return to. -/
 theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant R m) {s : StrandId}
-    {m₂ : Machine P} {e : List Effect} (hss : stepStrand R.code R.env m s = .next m₂ e) : AllVacant R m₂ := by
+    {m₂ : Machine P} {e : List Effect} (hss : stepStrand R.code R.env m s = .next m₂ e)
+    (later : m₂.statementsLive) : AllVacant R m₂ := by
   obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have shape := (reached_inv1 reach.1 reach.2.2.1).1.2.2 st mem
