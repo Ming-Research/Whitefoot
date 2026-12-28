@@ -494,7 +494,7 @@ def body : Lowered := {
     locals := [(cell, "Shared", .own), (value, "u64", .ref), (c, "u64", .own)],
     nodes := [
       nd [.share cell (.leaf (lit (u 0))) "u64"] [1],
-      nd [.atomicBegin value (B cell) []] [2],
+      nd [.atomicBegin value (B cell) {}] [2],
       nd [.init c (.leaf (bare (via value)))] [3],
       nd [.assign (via value) (.leaf (lit (u 1))), .scopeExit [[c]]] [4],
       nd [.atomicEnd value] [5],

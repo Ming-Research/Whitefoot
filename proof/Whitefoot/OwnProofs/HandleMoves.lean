@@ -321,6 +321,32 @@ theorem Moves.more {ob : Obj} (ho : m.obj? o = some ob) (some_ : ob.handles ≠ 
       simp [ne])
     rfl rfl rfl rfl
 
+/-- The strand receives a further handle of each object its statement names. -/
+theorem Moves.begun {y : StrandId} {os : List ObjId} (h : beginStatements m y os = .ok m') :
+    Moves s hs [] [] [] (fun _ => 0) (fun q => os.count q) m m' Θ := by
+  induction os generalizing m with
+  | nil =>
+    cases h
+    exact (Moves.still rfl rfl rfl rfl rfl).weaken (fun _ h => h) (fun _ h => h) fun _ => by simp
+  | cons o os ih =>
+    simp only [beginStatements] at h
+    split at h
+    · cases h
+    rename_i first
+    simp only [beginStatement] at first
+    split at first
+    · rename_i ob found
+      split at first
+      · rename_i some_
+        cases first
+        refine (((Moves.more found (by simpa using some_)).trans (.emit _ _ _)).trans (ih h)).weaken
+          (fun _ h => h) (fun _ h => h) fun q => ?_
+        show 0 + 0 + 0 + (o :: os).count q = 0 + ([o].count q + 0 + os.count q)
+        rw [show o :: os = [o] ++ os from rfl, List.count_append]
+        omega
+      · cases first
+    · cases first
+
 /-- An object is live no longer. -/
 theorem Moves.dead {ob : Obj} (ho : m.obj? o = some ob) :
     Moves s hs [] [] [] (fun _ => 0) (fun _ => 0) m (m.setObj o { ob with live := false }) Θ := by
