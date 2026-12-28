@@ -1,0 +1,48 @@
+# Temporary: the compiler's verdicts on the programs of
+# proof/Fixtures/HeldSubscriptsTesting.lean (W2161). Removed before the merge.
+name: tmp-held-subscripts
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  verdicts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up the machine
+        run: |
+          sh .github/host-toolchain.sh start
+          rustup show active-toolchain
+          sudo sysctl -w kernel.core_pattern=core
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          sh .github/host-toolchain.sh wait
+      - name: Build
+        run: perl .github/run-check.pl tmp/build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --offline --bin whitefootc
+      - name: Verdicts
+        run: |
+          python3 - <<'P'
+          import re, subprocess, os
+          lean = open('proof/Fixtures/HeldSubscriptsTesting.lean').read()
+          decls = "".join(eval('"' + s + '"') for s in re.findall(r'"((?:[^"\\]|\\.)*)"', lean[lean.index("def decls"):lean.index("/-- The call after")]))
+          calls = [s for s in re.findall(r'\("((?:spawn |take|look|peek)[^"]*)"', lean)]
+          calls += ["spawn look(at: &v[s.lo..s.hi][s.k], token: move s.token)",
+                    "spawn peek(run: &v[s.lo..s.hi][s.k..s.top], token: move s.token)",
+                    "look(at: &v[s.lo..s.hi][s.k], token: move u)",
+                    "peek(run: &v[s.lo..s.hi][s.k..s.top], token: move u)"]
+          d = os.environ["RUNNER_TEMP"]
+          exe = subprocess.run("find compiler/target -name whitefootc -type f -perm -u+x | head -1", shell=True, capture_output=True, text=True).stdout.strip()
+          for i, call in enumerate(calls):
+              waits = " waits" if "take" in call or "spawn" in call else ""
+              own = "  let u = Token(number: 6_u64, mark: 4_u64);\n" if "move u" in call else ""
+              text = decls + f"fn main() -> status: std::process::ExitStatus pure{waits} {{\n  let v = array_filled::<u64, 3>(value: 3_u64);\n  let t = Token(number: 6_u64, mark: 4_u64);\n{own}  let s = Slot(lo: 0_u64, hi: 3_u64, k: 1_u64, top: 2_u64, token: move t);\n  let x = {call};\n  let y = x;\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+              if i == 0: print(text)
+              f = f"{d}/case{i}.wf"
+              open(f, "w").write(text)
+              r = subprocess.run([exe, "--check", f], capture_output=True, text=True)
+              print(f"=== {call}\nexit {r.returncode}\n{(r.stdout + r.stderr)[:1500]}", flush=True)
+          P

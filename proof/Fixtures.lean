@@ -498,6 +498,7 @@ import Fixtures.TemporaryWays
 import Fixtures.WrittenValues
 import Fixtures.FoundReads
 import Fixtures.EndedTemporariesTesting
+import Fixtures.HeldSubscriptsTesting
 import Fixtures.KeptWays
 import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
