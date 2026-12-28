@@ -8,6 +8,7 @@ import Whitefoot.DescribeProof.ReferentVersions.Apart
 import Whitefoot.DescribeProof.ReferentVersions.CutTransfers
 import Whitefoot.DescribeProof.ReferentVersions.Headers
 import Whitefoot.DescribeProof.ReferentVersions.HeaderValues
+import Whitefoot.DescribeProof.ReferentVersions.Regions
 import Whitefoot.DescribeProof.ReferentVersions.HeaderEdges
 import Whitefoot.DescribeProof.ReferentVersions.Outer
 import Whitefoot.DescribeProof.ReferentVersions.Stored
@@ -327,3 +328,4 @@ end ReferentVersionsTesting.Through
 #print axioms Kernel.ReferentVersions.AtFormals.atHeader
 #print axioms Kernel.ReferentVersions.AtFormals.headerEdges
 #print axioms Kernel.ReferentVersions.values_header
+#print axioms Kernel.ReferentVersions.AtFormals.regions
