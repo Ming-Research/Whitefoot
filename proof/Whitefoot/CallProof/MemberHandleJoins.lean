@@ -48,7 +48,6 @@ theorem join_owner (run : RunTo c env ms p) (up : u < p)
       refine ⟨⟨z, look⟩, (StepKeeps.sound reach _ _ look).kids w (List.mem_append_right _ ?_)⟩
       cases mode : z.mode with
       | joining ids cells next =>
-        rw [mode]
         exact List.contains_iff_mem.mp (show ids.contains w = true by simpa [mode, Mode.joins] using joins)
       | _ => simp [mode, Mode.joins] at joins
   · rw [StepCounts.stepEvents_append tr] at mem
@@ -89,6 +88,7 @@ theorem MemberLaunch.starter_waits (L : MemberLaunch c env ms p j st g members c
   rw [← eq, L.id] at pre
   have := Lineage.lengthLe pre
   simp at this
+  omega
 
 /-- A join taking a result from below the sibling must be internal to
 that sibling. A join of the sibling itself would resume the starter. -/
