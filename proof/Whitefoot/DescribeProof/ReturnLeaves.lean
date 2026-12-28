@@ -47,6 +47,56 @@ theorem history_left_at_return {x : String}
       rw [off]
       rfl
 
+/-- A call can bind references in its own activation and in nested
+calls. Only a new binding at the caller's root would prevent reading
+the last binding there back at the end of argument evaluation. -/
+theorem caller_binding_before {r : Root} {t : History} {new : List Event}
+    (apart : ∀ e ∈ new, ∀ q ts base, e.kind = .refBind q ts base → q ≠ r)
+    {i : Nat} {ts : List Place} {base : RefSupport}
+    (last : lastBind (t ++ new.toArray) r = some (i, ts, base))
+    (valid : refValid (t ++ new.toArray) r = true) :
+    lastBind t r = some (i, ts, base) ∧ refValid t r = true := by
+  refine ⟨?_, (valid_since new t apart valid).1⟩
+  suffices same : lastBind (t ++ new.toArray) r = lastBind t r from same.symm.trans last
+  clear last valid
+  induction new generalizing t with
+  | nil => simp
+  | cons e new ih =>
+    rw [ConsumeKeeps.append_cons_toArray,
+      ih (t := t.push e) (fun a mem => apart a (List.mem_cons_of_mem _ mem))]
+    by_cases quiet : OtherSteps.Unbinding e
+    · exact OtherSteps.last_unbinding quiet
+    · obtain ⟨q, us, path, kind⟩ : ∃ q us path, e.kind = .refBind q us path :=
+        Classical.byContradiction fun no => quiet fun q us path eq => no ⟨q, us, path, eq⟩
+      have ne := apart e List.mem_cons_self q us path kind
+      rw [Creation.last_push, kind]
+      simp [ne]
+
+/-- A held operand consumed by the argument row can leave after the
+call. Its absence from valid targets and supports need only be checked
+on the trace just after the row, before entering the callee. -/
+theorem held_history_after_call {hist : History → σ.History} (reads : ReadsTrace σ hist)
+    {act : ActId} {x : String} (placed : b.place x = some (.binding act x))
+    {t endTrace : History} (history : b.history = hist endTrace)
+    (refs : RefsLast S act endTrace b)
+    (spent : ∀ r i ts base, lastBind t r = some (i, ts, base) → refValid t r = true →
+      ∀ q : Place, q ∈ ts ∨ q ∈ base.places → q.root ≠ .binding act x)
+    {new : List Event} (trace : endTrace = t ++ new.toArray)
+    (apart : ∀ y, y ≠ x → ∀ e ∈ new, ∀ q ts base, e.kind = .refBind q ts base → q ≠ .binding act y) :
+    historyLeft S b b x = true := by
+  subst endTrace
+  refine history_left_at_return fun r mem other p at_ h get ref valid q sel => ?_
+  obtain ⟨rfl, bound⟩ := refs r mem p at_ h get ref
+  rw [history, (reads _ _).1] at valid
+  obtain ⟨i, last⟩ := bound valid
+  obtain ⟨before, old⟩ := caller_binding_before (apart r.1 other) last valid
+  have leaving : b.leaving x = [.binding act x] := by
+    unfold ArrivalAt.leaving
+    rw [placed]
+    rfl
+  rw [leaving]
+  exact fun hit => spent _ i _ _ before old q sel (List.mem_singleton.1 hit)
+
 private theorem take_return_leaves (gone : List (Act σ)) (wf : S.WellFormed = true)
     (each : ∀ a ∈ gone, ∃ x, a = .leave x ∧ S.formal? x = none ∧ historyLeft S b b x = true)
     {inputs : SValuation → Prop}
