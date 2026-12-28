@@ -70,6 +70,7 @@ import Fixtures.SecondCase
 import Fixtures.MeasureArrival
 import Fixtures.SecondCaseRebinding
 import Fixtures.FirstPlainMeasure
+import Fixtures.SecondCaseDump
 import Fixtures.SecondCaseWalk
 import Fixtures.ActChecks
 import Fixtures.PinnedActs
