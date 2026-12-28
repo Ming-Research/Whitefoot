@@ -81,12 +81,16 @@ private def slotZero (value : Option Held) : Option Owned := do
   guard (secondCaseTyped arr ty && lengthOf? ty arr == some 4)
   arr.at? [Layout.slots, 0]
 
-private def seen (src : Source) (sym : SrcCode secondCaseStateSetting) (k : FactsCarry) : Option Seen := do
-  let [(s, f)] := readyOf k.prev | none
+-- What the arrival of the step from `before` finds. A machine whose step
+-- arrives nowhere gives nothing.
+private def seen (src : Source) (sym : SrcCode secondCaseStateSetting) (before : Machine SourcePt)
+    (k : FactsCarry) : Option Seen := do
+  let [arrival] := stepArrivals before k.prev | none
+  let (s, f) := (arrival.strand, arrival.frame)
   let (place, root) ← match f.point.fn, f.point.pos, f.point.phase with
     | "fill", [0], 0 => some ("entry", referentName "values")
     | "fill", [0], 2 => some ("header", referentName "values")
-    | "fill", [3], _ => some ("join", referentName "values")
+    | "fill", [3], _ => (sym.joinOf f.point).map fun _ => ("join", referentName "values")
     | "main", [3], 0 => some ("return", binderName "values" [0])
     | _, _, _ => none
   let st ← stateAt sym secondCaseDerives (SPt.of f.point)
@@ -107,7 +111,7 @@ private def composed (base : Nat) (kept : Bool) : Option (List Seen) := do
   let start := factsStart { SecondCaseWalk.spec sym with src := src } m
   let (last, found) := rest.foldl (fun (k, xs) next =>
     let after := SecondCaseWalk.advanceWith code sym k next
-    (after, xs ++ (seen src sym after).toList)) (start, [])
+    (after, xs ++ (seen src sym k.prev after).toList)) (start, [])
   guard (last.problems.isEmpty && last.prev.ended == some (.owned (exitStatusValue 0)))
   return found
 
