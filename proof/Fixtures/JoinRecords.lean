@@ -29,6 +29,7 @@ def TookFromAnyRun (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (pr
   ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ start a0 from0 last to_,
     R.Traced src s f.readAct (m :: prior) start a0 from0 →
     SymChain (R.symbolic src) (R.derives src) (fun _ _ => True) start a0 from0 (SPt.of f.point) last to_ →
+    R.Run src (SPt.of f.point) last to_ →
     Settles (R.symbolic src) (R.derives src) (SPt.of f.point) to_ last (R.reading src m prior s f) →
     (R.reading src m prior s f).took = last.took
 
@@ -44,7 +45,7 @@ theorem took_needs_the_last_arrival {R : Reader} {src : SourceProgram} {m m1 : M
   intro took
   have later := DescribeProof.traced_later read more
   rw [← split, act, point] at later
-  exact differ (took s f ready arrives _ _ _ _ _ later (.nil _ _ _) settles)
+  exact differ (took s f ready arrives _ _ _ _ _ later (.nil _ _ _) (DescribeProof.traced_run later) settles)
 
 def choosing : Source := mainWith [
   "  let n = 0_u64;",
