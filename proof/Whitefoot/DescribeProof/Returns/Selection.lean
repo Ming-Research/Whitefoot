@@ -96,6 +96,22 @@ def SuppliedAt (R : Reader) (src : SourceProgram) (caller entry : SourcePt) : Pr
     (R.stateParams src).declared t.name = some d ∧ DeclarationAgrees R src t sig ty written d ∧
     R.EntersWith src entry sig ∧ ¬ R.InSource src entry
 
+/-- The entry immediately after this call and the path from there
+to its return row. An activation number alone does not identify the
+arguments in an execution from the initial machine. -/
+structure CallInterval (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (received : start.Formed) (s : StrandId) (made : Machine SourcePt) (earlier : List (Machine SourcePt))
+    (strand : Strand SourcePt) (store : Store) (entry : SourcePt) (passed : List (String × Held))
+    (n : Machine SourcePt) (later : List (Machine SourcePt)) (k : Frame SourcePt)
+    (next : Machine SourcePt) (y : Strand SourcePt) (f : Frame SourcePt) : Prop where
+  prefixOfReturn : (next :: made :: earlier) <:+ (n :: later)
+  step : stepBy (R.started src start received) env made s = some next
+  running : RunningFrame (R.started src start received) env next s y f
+  point : f.point = entry
+  act : k.act = f.act
+  stored : next.store = bindArgs store f.act passed
+  path : CallWrites.DirectPath (R.started src start received) env s strand.frames.length next n
+
 /-- Use the actual continuation even if another outgoing edge at this
 point also describes a call. The event names the same callee for both. -/
 theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
@@ -125,6 +141,8 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
       ∀ p ∈ heldPlaces v, KeptRoot s y.holding lastFrame.act p.root ∧
         ∀ d ∈ dests, store.get? d = none → d.overlaps p = false) ∧
     (passed.map Prod.fst).Nodup ∧
+    (∃ under n later next y f, FrameReturns R src prior s under n later lastFrame rs atEnd ∧
+      CallInterval R src env start received s made earlier strand store entry passed n later lastFrame next y f) ∧
     (∀ op, (R.setting src).rowOp info.callee = some op → ¬ R.InSource src lastFrame.point) ∧
       comparedApart (R.setting src) info.sig store (parameters lastFrame.act info passed) = true := by
   letI := R.bodyTypes src
@@ -202,7 +220,9 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
     unfold Reader.InSource Source.has
     rw [missing]
     decide
-  refine ⟨gives, comparison.1, ?_, bound.distinct, ?_, comparison.2⟩
+  refine ⟨gives, comparison.1, ?_, bound.distinct,
+    ⟨under, n, later, next, y, f, returns, segment.starts, step, firstRun, rfl, lastAct, begun.stored, path⟩,
+    ?_, comparison.2⟩
   · intro y hy x v hx
     obtain ⟨_, _, _, endEq⟩ := returns.row
     rw [endEq, ExitOthers.afterRow_strand?] at hy
@@ -243,32 +263,22 @@ theorem earlier_entries {R : Reader} {w : Witness R} {permits : HostPermits} {sr
   fun n later before => entered covered formed typed others rows ways refs R w permits src env start received
     h free n later (soFar_before so before)
 
-/-- Read the table equation at the turn that executes the return.
-The first store is the supplied activation's actual entry store. -/
+/-- Instantiate the trusted row at the entry of this very call. -/
 theorem supplied_table {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
-    {env : Env} {start : EntryStart} {received : start.Formed} {m n atEnd : Machine SourcePt}
-    {prior later : List (Machine SourcePt)} {s : StrandId} {under : Strand SourcePt}
-    {f : Frame SourcePt} {rs : List Owned}
+    {env : Env} {start : EntryStart} {received : start.Formed} {made n next atEnd : Machine SourcePt}
+    {prior earlier later : List (Machine SourcePt)} {s : StrandId} {strand y under : Strand SourcePt}
+    {store : Store} {entry : SourcePt} {passed : List (String × Held)} {k f : Frame SourcePt} {rs : List Owned}
+    {fn : String} {sig : EntrySig (R.setting src)} {ty : (R.setting src).Ty} {written : List (R.setting src).Ty}
     (h : DescribePremises w permits src env start received)
-    (so : DescribedSoFar (R := R) src env start received m prior)
-    (entry : SuppliedEntered (R := R) src env start n)
-    (ret : FrameReturns R src prior s under n later f rs atEnd) (outside : ¬ R.InSource src f.point) :
-    ∃ m₀ s₀ st₀ f₀ fn sig ty written,
-      SuppliedRuns (R := R) src env start m₀ s₀ st₀ f₀ n s under f fn sig ty written ∧
-      rowExecuted (R.setting src) fn (R.enteredWith src sig m₀ s₀ f₀)
-        { name := sig.contract.result, root := .binding f.act sig.contract.result, held := .owned (packResults rs), ty }
-        m₀.store atEnd.store = true := by
-  have prev := soFar_before so ret.before
-  obtain ⟨live, y, found, _, pending, mode, stack⟩ := ret.ready
-  obtain rfl := Option.some.inj (ret.running.symm.trans found)
-  have runs : RunningFrom (R.code src) env (R.startOf src start) n s under f :=
-    ⟨(reaches_started (c := R.started src start received)).mp (newest_reached prev.execution),
-      live, ret.running, pending, mode, stack⟩
-  obtain ⟨m₀, s₀, st₀, f₀, fn, sig, ty, written, inst⟩ := entry.entries s under f runs outside
-  obtain ⟨store, evs, ran, rfl⟩ := ret.row
-  rw [Machine.afterRow_store]
-  exact ⟨m₀, s₀, st₀, f₀, fn, sig, ty, written,
-    inst, h.tableRows _ _ _ _ _ _ _ _ _ _ _ _ inst store evs rs ran⟩
+    (ret : FrameReturns R src prior s under n later k rs atEnd)
+    (actual : CallInterval R src env start received s made earlier strand store entry passed n later k next y f)
+    (inst : SuppliedRuns (R := R) src env start next s y f n s under k fn sig ty written) :
+    rowExecuted (R.setting src) fn (R.enteredWith src sig next s f)
+      { name := sig.contract.result, root := .binding k.act sig.contract.result, held := .owned (packResults rs), ty }
+      (bindArgs store f.act passed) atEnd.store = true := by
+  obtain ⟨out, evs, ran, rfl⟩ := ret.row
+  rw [Machine.afterRow_store, ← actual.stored]
+  exact h.tableRows _ _ _ _ _ _ _ _ _ _ _ _ inst out evs rs ran
 
 /-- Use the calling row, even when the callee has no source entry point. -/
 theorem selected_at_call {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}

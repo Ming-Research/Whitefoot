@@ -42,21 +42,25 @@ def SuppliedTableTransfer : Prop :=
         (.call entry passed dests resume) a1 args →
     ∀ k rs atEnd, CalleeEnds R src prior s g.act earlier k rs atEnd →
     ∀ under n later, FrameReturns R src prior s under n later k rs atEnd →
-    ∀ m₀ s₀ st₀ f₀ fn sig ty written,
-      SuppliedRuns (R := R) src env start m₀ s₀ st₀ f₀ n s under k fn sig ty written →
-      rowExecuted (R.setting src) fn (R.enteredWith src sig m₀ s₀ f₀)
+    ∀ next y f, CallInterval R src env start received s made earlier strand store entry passed n later k next y f →
+      ArgumentsPassed R src st before info (R.reading src made earlier s g) inputs store passed a1 args →
+      EntryComparedApart R src env start next (made :: earlier) →
+      SuppliedEntered (R := R) src env start n → ¬ R.InSource src k.point →
+    ∀ op, (R.setting src).rowOp info.callee = some op →
+    ∃ sig ty written,
+      SuppliedRuns (R := R) src env start next s y f n s under k info.callee sig ty written ∧
+      (rowExecuted (R.setting src) info.callee (R.enteredWith src sig next s f)
         { name := sig.contract.result, root := .binding k.act sig.contract.result, held := .owned (packResults rs), ty }
-        m₀.store atEnd.store = true →
+        (bindArgs store f.act passed) atEnd.store = true →
     ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ReturnArgs (R.setting src) (st.applyAll before) info v (parameters k.act info passed) →
     ∀ a2, TakenAfter R src (m :: prior) s made earlier g store events (.call entry passed dests resume)
         (callPlaces (R.setting src) (st.applyAll before) info v a1.store) a1 a2 (parameters k.act info passed) atEnd →
       (∀ y, atEnd.strand? s = some y → StrandLocal.SameOn (KeptRoot s y.holding k.act) atEnd.store
         (a2.store.emptied ((Control.call entry passed dests resume).vacated store))) →
-    ∀ op, (R.setting src).rowOp info.callee = some op →
       rowExecuted (R.setting src) info.callee (parameters k.act info passed)
         (bodyResult info k.act rs) a1.store a2.store = true ∧
-      rowAgrees (R.setting src) (st.applyAll before) info v a1 a2 (parameters k.act info passed) = true
+      rowAgrees (R.setting src) (st.applyAll before) info v a1 a2 (parameters k.act info passed) = true)
 
 theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed} {m made : Machine SourcePt}
@@ -139,7 +143,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     (transfer : SuppliedTableTransfer) :
     ∃ a2, BodyKept R src (m :: prior) s made earlier g store events (.call entry passed dests resume) (st.applyAll before)
       info a1 args a2 (parameters k.act info passed) (bodyResult info k.act rs) atEnd k rs := by
-  obtain ⟨gives, ⟨sig, signature⟩, roots, distinct, outside, compared⟩ :=
+  obtain ⟨gives, ⟨sig, signature⟩, roots, distinct, interval, outside, compared⟩ :=
     row_compared h covered free so passes row at_ given ends entries supplied
   have values : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ReturnArgs (R.setting src) (st.applyAll before) info v (parameters k.act info passed) :=
@@ -208,13 +212,14 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
           (bodyResult info k.act rs) a1.store a2.store = true ∧
         rowAgrees (R.setting src) (st.applyAll before) info v a1 a2 (parameters k.act info passed) = true := by
     intro v hv cov op hop
-    obtain ⟨y, n, later, _, _, ret, _⟩ := ends.returns
-    obtain ⟨m₀, s₀, st₀, f₀, fn, sig, ty, written, inst, ran⟩ :=
-      supplied_table h so (entered n later ret.before) ret (outside op hop)
-    exact transfer R w permits src env start received h free m prior so s f.readAct made earlier g strand store
-      events entry passed dests resume row q before info after st inputs a1 args at_ given k rs atEnd ends
-      y n later ret m₀ s₀ st₀ f₀ fn sig ty written inst ran v hv cov (values v hv cov) a2
-      (restored.taken v hv cov) restored.kept op hop
+    obtain ⟨last, n, later, next, y, first, ret, actual⟩ := interval
+    have firstSo := soFar_before so (actual.prefixOfReturn.trans ret.before)
+    have atEntry := entries R w permits src env start received h free next (made :: earlier) firstSo
+    obtain ⟨_, _, _, inst, move⟩ := transfer R w permits src env start received h free m prior so s f.readAct
+      made earlier g strand store events entry passed dests resume row q before info after st inputs a1 args
+      at_ given k rs atEnd ends last n later ret next y first actual gives atEntry (entered n later ret.before)
+      (outside op hop) op hop
+    exact move (supplied_table h ret actual inst) v hv cov (values v hv cov) a2 (restored.taken v hv cov) restored.kept
   have taken := restored.taken
   have kept := restored.kept
   have places := read_places h (acceptedCodeFormed R src h.accepts h.reads) free so.execution
