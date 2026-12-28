@@ -159,6 +159,36 @@ theorem traced_took (known : RunsKnown R src) {s : StrandId} {act : ActId} {ms :
   | later m ms p a inputs _ ih => exact fun ex => ih fun n later sub => ex n later (sub.trans (List.suffix_cons m ms))
   | settles m prior f a inputs _ _ _ _ _ took ih => exact fun ex => (ih ex).same rfl took
 
+/-- Only the join records and the inputs taken must agree with the
+standing point. The state itself may be a call continuation. -/
+theorem targets_at (known : RunsKnown R src) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior))
+    {s : StrandId} {act : ActId} {p : SPt} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
+    (stands : R.Standing src m prior s act p a inputs) {st T : State (R.setting src)}
+    (state : R.stateAt src p = some st) (joins : T.joins = st.joins)
+    {v : SValuation} (took : v.took = a.took) (ref : String) : TargetKept (R.setting src) T v ref := by
+  intro t only
+  have recorded : TakenRecorded R src p.fn a.took := by
+    obtain ⟨a0, traced, same | ⟨f, _, _, _, took, _⟩⟩ := stands
+    · rw [same]
+      exact traced_took known traced fun n later sub => execution_suffix _ n later ex sub
+    · exact (traced_took known traced fun n later sub => execution_suffix _ n later ex sub).same rfl took
+  have selected : t.selected v (evalAll (R.setting src) v T) = true :=
+    (List.mem_filter.1 (only ▸ List.mem_singleton_self t)).2
+  have holds : v.holds t.cond = true := by
+    unfold RefTarget.selected at selected
+    simp only [Bool.and_eq_true] at selected
+    exact selected.1
+  intro x hx
+  have input := holds_iff.1 holds x hx
+  by_cases some_ : ∃ e ∈ T.joins, e.2.1 = x.join
+  · obtain ⟨e, he, eq⟩ := some_
+    refine .inr ⟨e, he, eq, ?_⟩
+    rw [joins] at he
+    obtain ⟨q, fn, head⟩ := records_headed known.laws known.formed known.states (fun p q => incoming_fn known.reads) p st state e he
+    exact recorded q e.2.1 e.2.2 fn head x.input (by rw [eq, ← took]; exact input)
+  · exact .inl fun e he eq => some_ ⟨e, he, eq⟩
+
 end Runs
 
 end DescribeProof.ReferencesSelect
@@ -183,26 +213,7 @@ theorem selectedTargetsKept : SelectedTargetsKept := by
   have actsFormed := DescribeProof.transfers_formed R src h.accepts h.reads p st _ transfer
   rw [actsFormed_append, Bool.and_eq_true] at actsFormed
   have joins := (acts_joins h.laws pre st (known.states p st state) actsFormed.1).1
-  have recorded : TakenRecorded R src p.fn a.took := by
-    obtain ⟨a0, traced, same | ⟨f, _, _, _, took, _⟩⟩ := stands
-    · rw [same]
-      exact traced_took known traced fun n later sub => execution_suffix _ n later so.execution sub
-    · exact (traced_took known traced fun n later sub => execution_suffix _ n later so.execution sub).same rfl took
   have took : v.took = a.took := cover.1.trans (acts_back taken ⟨v, hv, cover⟩).2.2.1
-  have selected : t.selected v (evalAll (R.setting src) v (st.applyAll pre)) = true :=
-    (List.mem_filter.1 (only ▸ List.mem_singleton_self t)).2
-  have holds : v.holds t.cond = true := by
-    unfold RefTarget.selected at selected
-    simp only [Bool.and_eq_true] at selected
-    exact selected.1
-  intro x hx
-  have input := holds_iff.1 holds x hx
-  by_cases some_ : ∃ e ∈ (st.applyAll pre).joins, e.2.1 = x.join
-  · obtain ⟨e, he, eq⟩ := some_
-    refine .inr ⟨e, he, eq, ?_⟩
-    rw [joins] at he
-    obtain ⟨q, fn, head⟩ := records_headed h.laws code known.states (fun p q => incoming_fn h.reads) p st state e he
-    exact recorded q e.2.1 e.2.2 fn head x.input (by rw [eq, ← took]; exact input)
-  · exact .inl fun e he eq => some_ ⟨e, he, eq⟩
+  exact targets_at known so.execution stands state joins took ref t only
 
 end Kernel

@@ -120,6 +120,18 @@ def ParametersReachStorage : Prop :=
             viewAt (R.functions src) (R.nodeStates src) w.views i j = some (fn, b, n, o) →
               ∃ rt, ParametersReach R w src m prior s f body fn b n o rt
 
+/-- At the actual prefix of either transfer of a row, a valid held
+reference with known places selects one target. Its condition names
+inputs the current state records, including after an in-place call. -/
+def SelectsReferencesOnEdge (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s f acts st a held, OnEdge R src m prior s f acts st a held →
+    ∀ v, held v → CoversUnder (R.setting src) st a v →
+    ∀ ref h t ty, contentIn (evalAll (R.setting src) v st) (st.canon ref) = some h →
+      st.tyOf (st.canon ref) = some t → (R.setting src).referent t = some ty →
+      st.placesKnown ref = true → heldReferenceValid st a v ref = true → st.holdersOf ref ≠ [] →
+      SelectedSource (R.setting src) st v a.store ref h ty ∧ TargetKept (R.setting src) st v ref
+
 /-- The store types the referent of a valid binding before the next acts of
 the row. In particular, when an assignment calls an operation and then reads
 its target's subscript [SET-1], `OnEdge` starts the second transfer at
