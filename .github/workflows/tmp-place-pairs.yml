@@ -1,0 +1,38 @@
+name: tmp place pair repeats
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  repeat:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo sysctl -w kernel.core_pattern=core
+      - run: nproc; cargo fetch --manifest-path compiler/Cargo.toml --locked
+      - name: Repeat the three whole-check growth tests
+        run: |
+          perl .github/run-check.pl build cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib --no-run 2>&1 | tail -3
+          run() { cargo test -q --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib "$1" -- --exact --nocapture 2>&1; }
+          total=0
+          for test in \
+            semantic::tests::kernel_permission::shared::two_iterations_through_a_descent_grow_with_its_levels \
+            semantic::tests::kernel_permission::shared::two_statements_through_a_descent_grow_with_its_levels \
+            semantic::tests::kernel_permission::key_sets::the_key_sets_of_entries_are_found_with_work_that_grows_with_the_levels_above_them; do
+            for cpus in 0-3 0; do
+              echo "=== $test cpus=$cpus"
+              : > all.txt
+              failed=0
+              for i in $(seq 1 60); do
+                out=$(taskset -c $cpus bash -c "$(declare -f run); run $test") || { failed=$((failed+1)); echo "$out" | tail -20 > last-failure.txt; }
+                echo "$out" | grep 'levels' >> all.txt || true
+              done
+              echo "failed $failed of 60"
+              sort all.txt | uniq -c
+              [ $failed -eq 0 ] || cat last-failure.txt
+              total=$((total+failed))
+            done
+          done
+          [ $total -eq 0 ]

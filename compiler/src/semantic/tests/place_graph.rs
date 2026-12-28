@@ -18,6 +18,7 @@ use crate::semantic::kernel::state::compare::{Answer, position, stored};
 use crate::semantic::kernel::state::recording::Recording as States;
 use crate::semantic::kernel::state::sides::{Pages, Side};
 use crate::semantic::kernel::state::values::{Condition, Step, StepKind, ValueId};
+use crate::semantic::kernel::tallies::{Counting, Tally};
 use crate::semantic::model::CheckedMeasure;
 use crate::semantic::place_graph::{Judge, PlaceGraph, PlaceId, Position, Shared, Stands, counted, stands};
 use crate::semantic::places::WindowPart;
@@ -331,10 +332,10 @@ fn the_pairs_met_grow_with_the_levels_of_a_two_way_descent() {
             let arms = [0, 1].map(|arm| graph.step(at, Step::Index(ValueId(4 + 2 * level + arm))));
             at = graph.join(arms).expect("two arms");
         }
-        counted::take();
+        let counting = Counting::start();
         let found = walked(&mut graph, at, at, false);
         assert!(found.surely, "a place meets itself");
-        counted::take().pairs
+        counting.of(Tally::PlacePair)
     });
     eprintln!("{short} pairs at 16 levels, {long} at 32");
     assert!(short >= 16, "{short}");
@@ -824,10 +825,13 @@ fn the_pairs_met_on_a_worker_are_counted() {
         let at = graph.join(arms).expect("two arms");
         assert!(walked(&mut graph, at, at, false).overlap, "a place meets itself");
     };
-    counted::take();
-    meet();
-    let caller = counted::take().pairs;
+    let caller = {
+        let counting = Counting::start();
+        meet();
+        counting.of(Tally::PlacePair)
+    };
     assert!(caller > 0, "the pairs are counted");
+    let counting = Counting::start();
     let recordings = kernel::recordings();
     std::thread::scope(|scope| {
         scope.spawn(move || {
@@ -835,7 +839,7 @@ fn the_pairs_met_on_a_worker_are_counted() {
             meet();
         });
     });
-    assert_eq!(counted::take().pairs, caller, "counting follows the walk onto a worker");
+    assert_eq!(counting.of(Tally::PlacePair), caller, "counting follows the walk onto a worker");
 }
 
 /// [OWN-7] a descent that may stop at any level names places of every length,
@@ -849,10 +853,10 @@ fn the_pairs_met_grow_with_the_levels_of_a_descent_that_may_stop() {
             let below = graph.step(at, Step::Index(ValueId(4 + level)));
             at = graph.join([at, below]).expect("two arms");
         }
-        counted::take();
+        let counting = Counting::start();
         let found = walked(&mut graph, at, at, false);
         assert!(found.surely, "a place meets itself");
-        counted::take().pairs
+        counting.of(Tally::PlacePair)
     });
     eprintln!("{short} pairs at 16 levels, {long} at 32");
     assert!(
