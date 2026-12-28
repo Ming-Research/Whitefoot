@@ -2,7 +2,7 @@ import Whitefoot.SafetyProof.Contexts
 import Whitefoot.SafetyProof.PrefixInduction
 import Whitefoot.ConcurrencyProof.LaunchAccesses
 import Whitefoot.LaunchPrefix
-import Whitefoot.OwnProofs.CountSteps
+import Whitefoot.OwnProofs.Arrivals
 
 /-! # Race freedom at the end of an execution prefix
 
@@ -107,11 +107,6 @@ theorem SiteInputs.arrival (h : SiteInputs c env J r) {xs : List (Machine Source
     obtain ⟨ms, path, eq, _⟩ := indexed priorRun
     exact h.advance (eq ▸ path.started (Nat.le_refl _)) edge past now
 
-/-- Project the ownership balance, including an execution ended by the host. -/
-theorem countAt {Ty : Type} [DecidableEq Ty] {R : Realized (Started SiteCode) SourcePt Ty}
-    {hist : Option (List (ObjId × Ty))} (balance : CountSteps.Balance R m hist) : HandlesCountedIn m :=
-  balance.elim StrandCount.Count.counted fun ended => ended.2.1
-
 /-- The caller retains any further history-dependent evidence in X.
 Arrival precedes the current launch judgments, which feed later steps. -/
 theorem SiteInputs.prefixesOrdered (h : SiteInputs c env J r)
@@ -129,15 +124,16 @@ theorem SiteInputs.prefixesOrdered (h : SiteInputs c env J r)
   have ordered := h.arrival ex (past.project fun _ _ _ result => result.2) counted
   exact ⟨x, inOrder, counted, ordered, launch z ys ex inOrder x ordered⟩
 
-/-- The abstract reader keeps its own judges, targets and views. -/
+/-- The abstract reader keeps its own judges, targets and views. The count
+is the one its ownership proof gives on arrival, an end by the host included. -/
 theorem readerArrival {R : Reader} {w : Witness R} {src : SourceProgram} {start : EntryStart}
-    {received : start.Formed} {xs : List (Machine SourcePt)} {hist : Option (List (ObjId × R.BodyTy))}
+    {received : start.Formed} {xs : List (Machine SourcePt)}
     (h : SiteInputs (R.started src start received) env (R.judges src) (w.launchReading src))
     (run : Execution (R.started src start received) env (m :: xs))
     (past : Before (R.started src start received) env
       (Prior (R.started src start received) env (R.judges src) (w.launchReading src)) m)
-    (balance : CountSteps.Balance (w.realized src env start received) m hist) : Ordered m :=
-  h.arrival run past (countAt balance)
+    (arrived : Arrival (w.realized src env start received) m) : Ordered m :=
+  h.arrival run past arrived.counted
 
 #print axioms sourceLaunch
 #print axioms SiteInputs.prefixesOrdered

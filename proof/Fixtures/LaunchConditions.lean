@@ -2,6 +2,7 @@ import Fixtures.Calls
 import Fixtures.Concurrency
 import Fixtures.SuffixCounterexamples
 import Whitefoot.LaunchPlacesProof
+import Whitefoot.SafetyProof.LaunchOrder
 
 /-!
 # The conditions on what the judges separate, on instances
@@ -456,3 +457,14 @@ example {C P Q T : Type} [Code C P] [DecidableEq T] {c : C} {env : Env}
   ⟨launchesSeparateAt (r := r) own (fun h => (past h).1) (fun h => (past h).2.1),
    launchWordsApartAt (r := r) own (fun h => (past h).1) (fun h => (past h).2.1)
      (fun h => (past h).2.2)⟩
+
+open Kernel Kernel.PrefixInduction in
+-- Coverage of later member accesses, supplied over the execution, fits the
+-- step of the concrete reading at its own edge.
+example {c : Started SiteCode} {env : Env} {u m : Machine SourcePt} {s : StepSource}
+    (h : SiteInputs c env c.code.judges (siteReading c env))
+    (covered : MemberAccessesCovered c env (siteReading c env).views (launchDenotes (siteReading c env)))
+    (reach : Reaches c env (Machine.start c) u) (edge : stepAt c env u s = some m) (previous : Ordered u)
+    (past : Before c env (AtLaunch c env c.code.judges (siteReading c env)) m)
+    (counts : Before c env HandlesCountedIn m) (now : HandlesCountedIn m) : Ordered m :=
+  h.step reach edge previous past (covered u m s reach previous.1 edge) counts now
