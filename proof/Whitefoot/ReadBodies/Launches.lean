@@ -28,9 +28,9 @@ variable {Ty : Type} [DecidableEq Ty]
 
 /-- The numbers, among a statement's points, of the two nodes before a run it
 is the first of: the read of outer reference variables, and the launch. Only a
-return's stages have these phases, and no return is a member. -/
-def runReadPoint : Nat := 20
-def runLaunchPoint : Nat := 21
+return has points of these phases, and no return is a member. -/
+def runReadPoint : Nat := 16
+def runLaunchPoint : Nat := 17
 
 /-- Change where the edges go. -/
 def redirect (to : BodyPt → BodyPt) (ds : Drafts Ty) : Drafts Ty :=
@@ -77,7 +77,9 @@ def leaveRun (prm : RowParams) (src : Source) (f : SourceFn) (s : SourceSite) (d
       let last := ((ds.zipIdx.filter fun x => inside x.1).getLast?.map (·.2 + 1)).getD ds.length
       ds.take last ++ leave :: ds.drop last
 
-/-- Put the launch of a counted loop between its header and its body. -/
+/-- Put the launch of a counted loop between its header and its body, or its
+update where the body runs no statement: a member then ends where it starts,
+and the point that enters the body of the loop's own rows is no member's. -/
 def launchLoop (s : SourceSite) (ds : Drafts Ty) : Except (BodyPt × Unread) (Drafts Ty) :=
   let header : BodyPt := (s.first, 2)
   match ds.lookup header with
@@ -86,10 +88,21 @@ def launchLoop (s : SourceSite) (ds : Drafts Ty) : Except (BodyPt × Unread) (Dr
     let enters := (hs.flatMap (·.next)).filter fun
       | .point q ph _ => (q, ph) != (s.first, leavePhase 1)
       | .part _ => false
+    let entry : BodyPt := (s.first, leavePhase 0)
+    let (enters, ds) := match enters, ds.lookup entry with
+      | [.point q ph passed], some [d] =>
+        if (q, ph) == entry && d.evs.isEmpty then
+          (d.next.map fun
+            | .point q ph more => .point q ph (passed ++ more)
+            | .part i => .part i, ds.filter (·.1 != entry))
+        else (enters, ds)
+      | _, _ => (enters, ds)
     match enters with
     | [e] =>
       let start : Next := .point s.first loopLaunchPhase
-      let led := fun (d : Draft Ty) => { d with next := d.next.map fun y => if y == e then start else y }
+      let led := fun (d : Draft Ty) => { d with next := d.next.map fun
+        | .point q ph passed => if (q, ph) == (s.first, leavePhase 1) then .point q ph passed else start
+        | .part i => .part i }
       let launch : BodyPt × List (Draft Ty) := ((s.first, loopLaunchPhase), [{ next := [e] }])
       .ok (ds.flatMap fun x => if x.1 == header then [(header, x.2.map led), launch] else [x])
     | _ => .error (header, .form "a counted loop whose header does not choose between its body and its exit")

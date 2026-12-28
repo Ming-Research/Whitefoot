@@ -21,12 +21,12 @@ local instance : DecidableEq Ty := Ty.decEq
 
 /-- The answers to the bodies' questions: the runs stay in bounds, and no two
 places are asked to be apart. -/
-def inRange (_ _ : Nat) : Query Ty → Bool
+def inRange {T : Type} (_ _ : Nat) : Query T → Bool
   | .apart .. => false
   | _ => true
 
 /-- The values of the offsets that the row at a frame captures. -/
-def captured (inp : Inputs Ty) (r : ReadBodies Ty) (prm : RowParams) (m : Machine SourcePt) (st : Strand SourcePt)
+def captured {T : Type} (inp : Inputs T) (r : ReadBodies T) (prm : RowParams) (m : Machine SourcePt) (st : Strand SourcePt)
     (f : Frame SourcePt) : List ((ActId × Sym) × Nat) :=
   match (r.parts.lookup f.point.fn).bind id, inp.src.fn? f.point.fn with
   | some b, some fn => b.captures.filterMap fun (i, pos, phase, a) =>
@@ -43,7 +43,7 @@ def captured (inp : Inputs Ty) (r : ReadBodies Ty) (prm : RowParams) (m : Machin
 
 /-- Where the run of a program under `change`d parameters differs from its
 bodies, with the points no step of the run was at. -/
-def runDifferences (inp : Inputs Ty) (r : ReadBodies Ty) (change : RowParams → RowParams := id) : List String :=
+def runDifferences {T : Type} [DecidableEq T] (plain : T) (inp : Inputs T) (r : ReadBodies T) (change : RowParams → RowParams := id) : List String :=
   let prm := change (r.params inp.tc inp.prm)
   let code : SourceCodeK := { source := inp.src, params := prm }
   let ms := FirstCaseProbe.picked code {} 600 (Machine.start code)
@@ -53,9 +53,9 @@ def runDifferences (inp : Inputs Ty) (r : ReadBodies Ty) (change : RowParams →
       match st.mode, st.pending, st.frames with
       | .run, [], f :: _ =>
         let held := captured inp r prm m st f ++ held
-        let n : RowNodes Ty := {
+        let n : RowNodes T := {
           cells := inp.tc, prog := r.prog, nodeOf := { node := r.bodyNode }, answers := inRange
-          values := fun _ f s => (held.lookup (f.act, s)).getD 0, plain := .int 64 false }
+          values := fun _ f s => (held.lookup (f.act, s)).getD 0, plain }
         (held, if seen.contains f.point then seen else f.point :: seen,
           bad ++ (rowDifferences n code m st).map fun (p, why) => s!"{p}: {why}")
       | _, _, _ => (held, seen, bad)
@@ -64,18 +64,22 @@ def runDifferences (inp : Inputs Ty) (r : ReadBodies Ty) (change : RowParams →
     if seen.contains { fn := name, pos, phase } then none else some s!"not run: {name} {pos} {phase}"
   bad.eraseDups ++ unseen ++ if (ms.getLast?.bind (·.ended)).isSome then [] else ["the run does not end"]
 
-/-- Reads a whole program and runs it. -/
-def compared (whole : String) (change : RowParams → RowParams := id) : List String :=
-  match inputsFrom (headText ++ whole) with
-  | none => ["no program"]
-  | some inp =>
+/-- Reads the bodies of some inputs, judges them and runs them. -/
+def comparedAt {T : Type} [DecidableEq T] (plain : T) (inp : Inputs T) (change : RowParams → RowParams := id) :
+    List String :=
     match readBodies inp with
     | .error us => [showUnread us]
     | .ok r =>
       (if staticPremises inp.tc inRange r.prog then [] else
         ["the static premises: " ++ toString (unformed inp.tc r.prog ++
           (checkOwnership inp.tc inRange r.prog).map (·.rule))]) ++
-      runDifferences inp r change
+      runDifferences plain inp r change
+
+/-- Reads a whole program and runs it. -/
+def compared (whole : String) (change : RowParams → RowParams := id) : List String :=
+  match inputsFrom (headText ++ whole) with
+  | none => ["no program"]
+  | some inp => comparedAt (.int 64 false) inp change
 
 /-- A program from its other functions and `main`'s statements. -/
 def withMain (fns body : String) : String :=
@@ -153,5 +157,68 @@ def unrun : List (String × String) :=
 
 #eval expectNone "rows that differ from the nodes read from the source" <| programs.flatMap fun (what, text) =>
   ((compared text).filter fun d => !unrun.contains (what, d)).map fun d => s!"{what}: {d}\n"
+
+/-! ## Joins before a later statement
+
+The records hold no starting call, so the types of this program are written by
+hand. Both calls join before the statement that names them. -/
+
+def startTypes : BodyTypes String where
+  binding _ _ := some ("u8", .own)
+  place _ _ _ := some ("u8", .own)
+  atom _ _ := some ("u8", .own)
+  expr pos _ := some (if pos == [3] then "std::process::ExitStatus" else "u8", .own)
+  field _ _ := none
+  variant _ _ := none
+  measure _ _ := none
+
+def startInputs : Option (Inputs String) := (FirstCaseProbe.sourceOf FirstCaseProbe.twoStarts).map fun src => {
+  prm := firstCaseParams, src, tc := firstCaseCells
+  types := fun _ => some startTypes
+  sigs := [("main", { results := ["std::process::ExitStatus"] }),
+    ("give_back", { params := [("x", "u8", .own)], results := ["u8"] })] }
+
+#eval expectNone "two starting calls joined before a later statement" <|
+  startInputs.elim ["no program"] (comparedAt "u64" ·)
+
+/-! ## Controls: other orders of the nodes
+
+Chapter 7 reads a body's nodes in the order of their numbers, so each order
+that has an edge back to a point other than a loop's head gives no body. -/
+
+/-- Whether a body in another order of its points is refused for its edges. -/
+def refused {T : Type} [DecidableEq T] (inp : Option (Inputs T)) (order : SourceFn → Drafts T → Drafts T) : Bool :=
+  match inp.map fun inp => readBodies inp fun f ds => .ok (order f ds) with
+  | some (.error us) => us.all (·.why == .form whyBackward) && !us.isEmpty
+  | _ => false
+
+def countedText : Option (Inputs Ty) := (programs.lookup "a counted loop").bind fun t => inputsFrom (headText ++ t)
+
+-- each statement's points by their phases, before those of its blocks
+#guard refused countedText fun f ds => (fnPositions f).flatMap fun p =>
+  (List.range (leavePhase 4)).filterMap fun ph => (ds.lookup (p, ph)).map ((p, ph), ·)
+-- the joins after the statement they are due at
+#guard refused startInputs fun _ ds => ds.filter (·.1.2 != 5) ++ ds.filter (·.1.2 == 5)
+
+/-! ## Controls: other events -/
+
+/-- Whether the run of a program differs from its bodies with every event
+changed. -/
+def differs (what : String) (change : Ev Ty → List (Ev Ty)) : Bool :=
+  match (programs.lookup what).bind fun t => inputsFrom (headText ++ t) with
+  | none => false
+  | some inp => match readBodies inp with
+    | .error _ => false
+    | .ok r =>
+      let prog := r.prog.map fun b => { b with nodes := b.nodes.map fun n => { n with evs := n.evs.flatMap change } }
+      !(runDifferences (.int 64 false) inp { r with prog }).isEmpty
+
+#guard !differs "arithmetic" fun e => [e]
+-- the arguments of a call in the other order
+#guard differs "arithmetic" fun
+  | .call f args ws dests t => [.call f args.reverse ws dests t]
+  | e => [e]
+-- a scope exit left out
+#guard differs "conditionals" fun e => if e.isScopeExit then [] else [e]
 
 end Kernel.ReadBodies.Fixtures

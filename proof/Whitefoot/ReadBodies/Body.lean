@@ -161,6 +161,9 @@ structure ReadBody (Ty : Type) where
   direct : List (Nat × List (Ev Ty)) := []
   life : LifePass := { ins := [], outs := [] }
 
+/-- Why a body has no numbers: only a loop's backedge goes to no later node. -/
+def whyBackward : String := "an edge back to a point that is no loop's head"
+
 /-- The bodies' nodes from their drafts, point by point. -/
 def number (f : SourceFn) (sig : Body Ty) (pts : Drafts Ty) (m : Made Ty) :
     Except (BodyPt × Unread) (ReadBody Ty) := do
@@ -178,6 +181,12 @@ def number (f : SourceFn) (sig : Body Ty) (pts : Drafts Ty) (m : Made Ty) :
   let mut nodes : List (Node Ty) := []
   for ((p, _, d), j) in all.zipIdx do
     let edges := ((passes.lookup j).getD []).map (·.2)
+    if ((passes.lookup j).getD []).any fun (e, n) => n ≤ j && !(match e with
+        | .point _ _ passed => passed.any fun
+          | .header _ => true
+          | .invariant _ => false
+        | .part _ => false) then
+      throw (p, Unread.form whyBackward)
     let backs := (edges.filter (· ≤ j)).eraseDups
     if backs.length > 1 then throw (p, Unread.form "a node with two backedges")
     let into : List Passed := (if j == 0 then entry else []) ++ passes.flatMap fun (_, es) => es.flatMap fun

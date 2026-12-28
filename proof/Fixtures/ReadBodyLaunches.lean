@@ -5,8 +5,7 @@ import Whitefoot.ReadBodies.Launches
 /-!
 # The launches of small programs against their bodies
 
-Each program is read with the launches of the sites the judgment derives for
-it, and run in both ways an implementation may take: its members one after
+Each program is read with the launches of its sites, and run in both ways an implementation may take: its members one after
 another, and overlapped. At every point the run is at, the row goes on along an
 edge of the body or at a member's end, members stay at their own points, and
 the launch, the members and where the starter goes on follow one another.
@@ -16,7 +15,7 @@ namespace Kernel.ReadBodies.Fixtures
 
 open Kernel
 open Kernel.Modules.Fixtures.Forms (headText)
-open OwnFixture (expectNone)
+open OwnFixture (expectEq expectNone)
 
 local instance : DecidableEq Ty := Ty.decEq
 
@@ -97,18 +96,20 @@ def faultsAt (c : SiteCode) (r : ReadBodies Ty) (p : Placed) (m : Machine Source
 def schedules : List (Env × (Nat → Nat → Nat)) :=
   [({}, fun _ _ => 0), (MemberProbe.taking, fun _ _ => 0), (MemberProbe.taking, fun _ k => k - 1)]
 
-/-- What reading, judging and running a program with the sites derived for it
-shows, where its sites are the `listed` ones. `change` changes what a point is
+/-- What reading, judging and running a program with the sites derived for it,
+or those `given`, shows, where its sites are the `listed` ones. `change` changes what a point is
 taken for. -/
 def launchDifferences (whole : String) (listed : List (String × DerivedSites.Listed))
-    (change : SiteCode → ReadBodies Ty → Placed → Placed := fun _ _ p => p) : List String :=
+    (change : SiteCode → ReadBodies Ty → Placed → Placed := fun _ _ p => p)
+    (given : Option (List SourceSite) := none) : List String :=
   match inputsFrom (headText ++ whole) with
   | none => ["no program"]
   | some inp =>
     match readBodies inp with
     | .error us => [showUnread us]
     | .ok plain =>
-      let c := siteCodeOf { source := inp.src, params := plain.params inp.tc inp.prm }
+      let base : SourceCodeK := { source := inp.src, params := plain.params inp.tc inp.prm }
+      let c : SiteCode := (given.map fun sites => ⟨base, sites⟩).getD (siteCodeOf base)
       let got := c.sites.map fun s => (s.fn, s.first, s.count, s.form)
       (if got == listed then [] else [s!"the sites {reprStr got}"]) ++
       match readLaunched inp c.sites with
@@ -148,16 +149,76 @@ def launched : List (String × String × List (String × DerivedSites.Listed)) :
   ("an empty loop", withMain "" "for (i in 0_u64 .. 2_u64) { }", [("main", [0], 1, .loop)]),
   ("a run that uses outer references", withMain "" ("let left = 0_u64; let right = 0_u64; let r = &left; let q = &right; " ++
       "set r^ = 3_u64; set q^ = 5_u64; let sum = left +wrap right;"),
-    [("main", [0], 2, .run), ("main", [2], 2, .run), ("main", [4], 2, .run)]),
+    [("main", [0], 2, .run), ("main", [4], 2, .run)]),
   ("a loop that uses an outer reference", withMain "" ("let a = array_filled::<u64, 4>(value: 0_u64); let r = &a; " ++
       "for (i in 0_u64 .. 4_u64) { set r^[i] = 1_u64; }"),
-    [("main", [2], 1, .loop)]),
-  ("members that take owners", withMain "fn take(h: Shared<u64>) -> result: unit pure { return unit; }"
-      ("let a = shared_new::<u64>(value: 1_u64); let b = shared_new::<u64>(value: 2_u64); " ++
-        "take(h: move a); take(h: move b);"),
-    [("main", [0], 2, .run), ("main", [2], 2, .run)])]
+    [("main", [2], 1, .loop)])]
 
 #eval expectNone "launches that differ from the bodies read with them" <| launched.flatMap fun (what, text, sites) =>
   (launchDifferences text sites).map fun d => s!"{what}: {d}\n"
+
+/-! ## A site written by hand
+
+The judgment derives no site for two calls that each take an owner, so theirs is
+given. Chapter 7 accepts the body with the launch: each owner is gone in its own
+member. With chapter 9's edge from the launch past the members, one way to the
+statement after them has the owners still, and [LIV-1] rejects it. -/
+
+def takers : String := withMain "fn take(h: Shared<u64>) -> result: unit pure { return unit; }"
+  ("let a = shared_new::<u64>(value: 1_u64); let b = shared_new::<u64>(value: 2_u64); " ++
+    "take(h: move a); take(h: move b);")
+
+def takerSites : List SourceSite := [{ fn := "main", first := [2], count := 2 }]
+
+#eval expectNone "members that take owners" (launchDifferences takers [("main", [2], 2, .run)] (given := some takerSites))
+
+/-- The rules that reject the takers where the launch has an edge to the node
+after the last member as well. -/
+def pastTheGroup : List String :=
+  match inputsFrom (headText ++ takers) with
+  | none => ["no program"]
+  | some inp =>
+    match readLaunched inp takerSites with
+    | .error us => [showUnread us]
+    | .ok r =>
+      match r.nodeAt "main" ([2], runLaunchPoint), r.nodeAt "main" ([4], 0) with
+      | some (fn, launch), some (_, past) =>
+        let prog := r.prog.modify fn fun b =>
+          { b with nodes := b.nodes.modify launch fun n => { n with succ := n.succ ++ [past] } }
+        ((checkOwnership inp.tc inRange prog).map (·.rule)).eraseDups
+      | _, _ => ["no node"]
+
+#eval expectEq "the rule that rejects an edge past the members" pastTheGroup ["LIV-1"]
+
+/-! ## Controls
+
+A body whose first member comes after every other point has an edge back to the
+second, and is not read. -/
+
+#guard refused ((launched.lookup "two calls").bind fun (t, _) => inputsFrom (headText ++ t)) fun f ds =>
+  let own : BodyPt := ([2], 0)
+  match placeLaunches params (readSource (.node "program" [])) [{ fn := "main", first := [2], count := 2 }] f ds with
+  | .ok ds => ds.filter (·.1 != own) ++ ds.filter (·.1 == own)
+  | .error _ => []
+
+/-!
+Each takes one point for another, and the comparison names what goes wrong. -/
+
+def calls : String := ((launched.lookup "two calls").map (·.1)).getD ""
+def outer : String := ((launched.lookup "a run that uses outer references").map (·.1)).getD ""
+
+/-- Whether a change makes the comparison of a program report a difference. -/
+def finds (text why : String) (change : SiteCode → ReadBodies Ty → Placed → Placed) : Bool :=
+  (launchDifferences text ((launched.find? (·.2.1 == text)).elim [] (·.2.2)) change).any fun d => d.endsWith why
+
+-- the launch at the node of its first member
+#guard finds calls "members that do not follow the launch" fun _ r p =>
+  { p with nodeOf := fun pt => if p.nodeOf pt == r.nodeAt "main" ([2], runLaunchPoint) then r.nodeAt "main" ([2], 0) else p.nodeOf pt }
+-- the read of outer reference variables at the node of the launch
+#guard finds outer s!"an edge the body has not, to {[4]} 0" fun c r p =>
+  { p with nodeOf := fun pt =>
+      if c.bodyPoint pt == some ([4], runReadPoint) then r.nodeAt "main" ([4], runLaunchPoint) else p.nodeOf pt }
+-- a member's end taken for a point inside the member
+#guard finds calls "no node" fun _ _ p => { p with memberEnd := fun _ => none }
 
 end Kernel.ReadBodies.Fixtures
