@@ -1,3 +1,5 @@
+import Whitefoot.OwnProofs.PassedFits
+import Whitefoot.DescribeProof.EntryFrame
 import Whitefoot.DescribeProof.ClauseReads.PassedTyped
 import Whitefoot.DescribeProof.ClauseReads.Shape
 
@@ -11,6 +13,43 @@ comes from the range type even when no slot was selected.
 
 namespace Kernel.DescribeProof
 
+open StateProof
+
+/-- Each reference listed by the call is among the arguments of the row.
+The distinct keys have the same count as the parameters, and every
+parameter has a key, so no extra reference can be listed. -/
+theorem passed_binding {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation}
+    {params : List (RootEntry σ.toRelSetting)} {args : List (String × Held)}
+    (formed : info.argumentsFormed st = true) (ret : ReturnArgs σ st info v params)
+    (bound : ∀ e ∈ params, (e.name, e.held) ∈ args) {x r : String} {h : Held} {ty : σ.Ty}
+    (ref : info.refs.lookup x = some r) (content : contentIn (evalAll σ v st) (st.canon r) = some h)
+    (type : st.tyOf (st.canon r) = some ty) :
+    (x, ty) ∈ info.ctx.params ∧ (x, h) ∈ args ∧ h.targets.isSome = true := by
+  have names := (EntryFrame.given formed ret).1
+  simp only [CallInfo.argumentsFormed, Bool.and_eq_true] at formed
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, keys⟩, count⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := formed
+  have key : x ∈ info.refs.map (·.1) := List.mem_map.2 ⟨_, mem_of_lookup _ ref, rfl⟩
+  have named : x ∈ params.map (·.name) := by
+    refine CallReads.nodup_full _ (info.values.map (·.1) ++ info.refs.map (·.1))
+      (List.nodup_cons.1 ret.2.1).2 ?_ ?_ _ (List.mem_append.2 (.inr key))
+    · intro y hy
+      obtain ⟨e, he, rfl⟩ := List.mem_map.1 hy
+      rcases (ret.2.2 e he).2 with ⟨_, _, val, _⟩ | ⟨_, _, sel, _⟩
+      · exact List.mem_append.2 (.inl (List.mem_map.2 ⟨_, mem_of_lookup _ val, rfl⟩))
+      · exact List.mem_append.2 (.inr (List.mem_map.2 ⟨_, mem_of_lookup _ sel, rfl⟩))
+    · rw [names, beq_iff_eq.1 count]
+      exact Nat.le_refl _
+  obtain ⟨e, he, rfl⟩ := List.mem_map.1 named
+  rcases (ret.2.2 e he).2 with ⟨_, _, val, _⟩ | ⟨_, _, sel, held, ty', _, shape⟩
+  · exact absurd key (CallReads.nodup_apart (of_decide_eq_true keys) _
+      (List.mem_map.2 ⟨_, mem_of_lookup _ val, rfl⟩))
+  cases Option.some.inj (sel.symm.trans ref)
+  cases Option.some.inj (held.symm.trans content)
+  cases Option.some.inj (ty'.symm.trans type)
+  rw [← ret.1]
+  refine ⟨List.mem_map.2 ⟨e, he, rfl⟩, bound e he, ?_⟩
+  rcases shape with ⟨_, _, eq⟩ | ⟨_, _, _, eq⟩ <;> rw [eq] <;> rfl
+
 private theorem slots_apart {b : Place} {es : List Place} (slots : SlotsOf b es) (distinct : es.Nodup) :
     placesApart es = true := by
   induction es with
@@ -18,8 +57,8 @@ private theorem slots_apart {b : Place} {es : List Place} (slots : SlotsOf b es)
   | cons p ps ih =>
     obtain ⟨fresh, tail⟩ := List.nodup_cons.1 distinct
     have rest : SlotsOf b ps := fun q hq => slots q (List.mem_cons_of_mem _ hq)
-    rw [placesApart]
-    refine Bool.and_eq_true.2 ⟨List.all_eq_true.2 ?_, ih rest tail⟩
+    rw [placesApart, Bool.and_eq_true]
+    refine ⟨List.all_eq_true.2 ?_, ih rest tail⟩
     intro q hq
     obtain ⟨i, rfl⟩ := slots p List.mem_cons_self
     obtain ⟨j, rfl⟩ := rest q hq
@@ -36,7 +75,8 @@ private theorem typed_target (h : DescribePremises w permits src env start recei
     (own : R.ownType src rty = some t) (fit : holdsFitExcept (R.cells src) s t q [] = true) :
     (ownedAt s q).any (fun u => typedHeld (R.setting src) (.owned u) rty) = true := by
   obtain ⟨u, there, shape⟩ := ClauseReads.fits_value fit
-  refine Option.any_eq_true.2 ⟨u, by simp [ownedAt, there], StateProof.typedHeld_of_typed h.laws ?_⟩
+  rw [Option.any_eq_true]
+  refine ⟨u, by simp [ownedAt, there], StateProof.typedHeld_of_typed h.laws ?_⟩
   rw [h.typed rty t own u, shape]
 
 theorem passed_capture (h : DescribePremises w permits src env start received)
@@ -70,8 +110,50 @@ theorem passed_capture (h : DescribePremises w permits src env start received)
     refine ⟨b.toPlace, ?_⟩
     simp only [captureTyped, Bool.and_eq_true, Option.any_eq_true, List.all_eq_true]
     refine ⟨⟨⟨matchesMode.symm, beq_iff_eq.2 rfl⟩, slots_apart slots distinct⟩, el, element, fun p hp => ?_⟩
-    refine ⟨?_, typed_target h ownEl (targets p hp).fits⟩
+    refine ⟨?_, (Option.any_eq_true _ _).1 (typed_target h ownEl (targets p hp).fits)⟩
     obtain ⟨k, rfl⟩ := slots p hp
     exact ov_covers_below _ _
+
+/-- The row may have emptied a result destination after evaluating the
+arguments. The call comparison keeps every selected place outside that
+destination, including when an update passed its old value first. -/
+theorem passed_contents {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P Ty)
+    {entry resume : P} {args : List (String × Held)} {dests : List Place}
+    (ctl : d.ctl = .call entry args dests resume) {fa : Nat} {cb : Body Ty}
+    (enter : d.R.nodeOf entry = some (fa, 0)) (body : d.R.prog[fa]? = some cb)
+    {x : String} {t : Ty} {v : Held} (param : (x, t, BindMode.ref) ∈ cb.params)
+    (passed : (x, v) ∈ args) {before : Store}
+    (same : ∀ q : Place, (∀ dest ∈ dests, d.store.get? dest = none → dest.overlaps q = false) →
+      before.get? q = d.store.get? q) :
+    v.targets = some (heldPlaces v) ∧
+    ReferenceAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) t v ∧
+    (v.base.isNone || (d.R.tc.rangeElem? t).isSome) = true ∧
+    selectorRootsLive d.store v = true ∧
+    ∀ q ∈ heldPlaces v, before.get? q = d.store.get? q := by
+  have acts := d.stepChecks.1
+  simp only [stepActs, Bool.and_eq_true] at acts
+  have ctrl := acts.2
+  rw [ctl] at ctrl
+  obtain ⟨_, _, e, ws, _, _, at_, last, callee, _⟩ :=
+    callEdge (R := d.R) (m := d.m) (f := d.f) d.atNode ctrl
+  obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj (at_.symm.trans enter))
+  obtain ⟨⟨_, bind⟩, call⟩ := d.checkedCall ctl last callee body
+  obtain ⟨u, one, copy, ht⟩ := entry_pair bind.names bind.copies param
+  obtain rfl : u = v := Option.some.inj ((bind.lookup one).symm.trans (bind.lookup passed))
+  have targets : v.targets = some (heldPlaces v) := by
+    cases v with
+    | owned => cases ht
+    | ref | range => rfl
+  have values := d.callValues rowEventsAgreeShared rowBoundarySelected d.history.agree ctl enter body
+  obtain ⟨ref, kind⟩ := values.reference x t param v passed
+  refine ⟨targets, ref, kind, values.selectors x t param v passed, ?_⟩
+  obtain ⟨k, hk⟩ := List.getElem?_of_mem param
+  obtain ⟨_, _, j, _, offset, _⟩ := call.atParam bind hk
+  rw [offset] at hk
+  have filled := CallWrites.occupied_of ref targets
+  intro q hq
+  apply same q
+  intro dest mem gone
+  exact CallWrites.dest_apart d ctl last callee body bind.fresh hk copy targets filled mem gone q hq
 
 end Kernel.DescribeProof
