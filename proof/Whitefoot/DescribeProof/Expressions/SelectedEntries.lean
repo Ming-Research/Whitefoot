@@ -76,8 +76,10 @@ theorem entries_apart (p : Place) : ∀ {keys : List Prelude.MapKey}, keys.Nodup
     rw [List.map_cons, placesApart, Bool.and_eq_true, List.all_eq_true]
     refine ⟨fun q mem => ?_, entries_apart p rest⟩
     obtain ⟨k', mem, rfl⟩ := List.mem_map.1 mem
-    rw [entry_apart fun is => out (is ▸ mem)]
-    rfl
+    have ne : k ≠ k' := fun is => out (by
+      rw [is]
+      assumption)
+    simp [entry_apart ne]
 
 section State
 
@@ -193,7 +195,10 @@ theorem entries_taken (laws : StateLaws σ) (well : st.WellFormed = true) {v : S
     rw [refers, heldMap, heldSet]
     dsimp only
     rw [there, Option.any_some, validMap, validSet, typed, own, measured]
-    simp [sameHeld, Held.same]
+    have self : ∀ h : Held, sameHeld (some h) (some h) = true := fun h => by
+      cases h <;> simp [sameHeld, Held.same]
+    rw [self]
+    simp
   obtain ⟨g, own', fits⟩ := mapEntriesAt_fits selected
   rw [own] at own'
   cases own'

@@ -71,7 +71,8 @@ theorem selecting_walks (I : Inputs F rd A) {name : String} {m set e : Tree} {as
     Gives (selectingActs rd name m set e as p bs q) (Walks F) := by
   intro acts h
   unfold selectingActs at h
-  obtain ⟨free, h⟩ := RootTypes.guarded h
+  obtain ⟨_, free, h⟩ := Option.bind_eq_some_iff.1 h
+  have free := StateProof.of_guard_some free
   obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨formMap, hm, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
