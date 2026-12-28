@@ -79,6 +79,39 @@ theorem listed_operation_site {fn : SourceFn} {pi : PosInfo} {es : List Tree}
   exact listed_argument_site ready found function position stage item
     (.operation kids resolved declared applies) source path ran owner
 
+/-- The declared operands are exactly the ones walked at this site.
+The reading also gives their parameter order before any argument returns. -/
+theorem listed_operation_operands {fn : SourceFn} {pi : PosInfo} {es : List Tree}
+    {i : Nat} {second : Bool} {e tree : Tree} {ck : List Tree} {row : String}
+    {dc : DeclaredCall (R.setting src)} {next : Held → Row SourcePt}
+    (reads : R.Reads src) (first : (rowExprs tree).head? = some e)
+    (ready : Ready m s f) (found : m.strand? s = some strand)
+    (function : (R.source src).fn? f.point.fn = some fn)
+    (position : posInfo fn f.point.pos = some pi)
+    (stage : listStage? (R.params src) (R.source src) f.point.fn pi.stmt f.point.phase = some (es, i, second))
+    (item : listedExpr pi.scope es i second = some e)
+    (kids : e.kids = [.node "call" ck])
+    (resolved : resolveCall (R.params src) (R.source src) (.node "call" ck) = .operation row)
+    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) f.point.fn e = some dc)
+    (applies : dc.applies = some (rowKeyOf row (callTargs ck)))
+    (source : statementRead (R.params src) (R.source src) fn f.point = some (tree, names, fuel))
+    (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
+      (withExpr (R.params src) (R.source src) f.readAct names fuel e next) m.store [])
+    {why : String} (ran : execRow strand.reach
+      (withExpr (R.params src) (R.source src) f.readAct names fuel e next) m.store [] = .stuck why)
+    (owner : stuckOwner why = some .operations) :
+    InPlaceOperands dc ck ∧
+    Kernel.ArgumentSite R src m s f strand names fuel (dc.args.map (·.2))
+      (fun hs => operated (R.params src) row (callTargs ck) hs next) m.store [] := by
+  have mem : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some function
+  have runs : dc.endsRow = false := by simp [DeclaredCall.endsRow, applies]
+  obtain ⟨_, _, operands, _⟩ :=
+    reads.rows.inPlace fn mem f.point tree names fuel e dc ck source first declared runs kids
+  refine ⟨operands, ?_⟩
+  rw [operands.operands]
+  exact listed_operation_site ready found function position stage item kids resolved declared applies
+    source path ran owner
+
 /-- Ordinary calls, starts and updates use the same list induction. Only
 a moved target needs replay, and only up to the operation that stopped. -/
 theorem operands_present (h : DescribePremises w permits src env start received)

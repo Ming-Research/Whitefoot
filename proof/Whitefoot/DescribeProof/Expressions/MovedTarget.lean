@@ -90,6 +90,7 @@ theorem marked_update (mem : s ∈ evAccesses kw c st k e) (kind : s.kind = .con
       rcases List.mem_append.mp mem with mem | mem
       · exact resolved _ mem
       · exact other _ _ _ _ (List.mem_singleton.mp mem)
+    | close x y => exact (other _ _ _ _ (List.mem_singleton.mp mem)).elim
     | atomicBegin x h guard =>
       exfalso
       rcases List.mem_append.mp mem with mem | mem

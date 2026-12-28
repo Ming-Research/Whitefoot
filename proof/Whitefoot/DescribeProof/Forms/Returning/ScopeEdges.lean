@@ -193,9 +193,9 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
   have aSpawn : ∀ x ck, spawnBinding? (RootTypes.rowStmt f pt.pos s0) = some (x, ck) →
       bindsAfter (RootTypes.rowStmt f pt.pos s0) = [x] ∧ ∃ ck0, spawnBinding? s0 = some (x, ck0) :=
     fun _ _ h => ⟨spawn_name reads hf stands h, row_spawn accepts hf stands B h⟩
-  have aStart : (RootTypes.rowStmt f pt.pos s0).prod = "let_stmt" → ∀ (rhs e : Tree) (x : SourceFn × List (String × Tree)),
+  have aStart : (RootTypes.rowStmt f pt.pos s0).prod = "let_stmt" → ∀ (rhs e : Tree) (x : String × List (String × Tree)),
       (RootTypes.rowStmt f pt.pos s0).kids.find? (·.prod == "ordinary_let_rhs") = some rhs →
-      rhs.kids.find? (·.prod == "expr") = some e → spawnOf prm src e = some x → spawnBinding? s0 ≠ none :=
+      rhs.kids.find? (·.prod == "expr") = some e → startedCall? prm src f.name e = some x → spawnBinding? s0 ≠ none :=
     fun is _ _ _ right expr call => started_binds hf stands accepts is right expr call
   have aField : (RootTypes.rowStmt f pt.pos s0).prod = "let_stmt" → ∀ k,
       formOf (RootTypes.rowStmt f pt.pos s0) = some (k, "destructure") → ∀ b ∈ bindsAfter (RootTypes.rowStmt f pt.pos s0),
@@ -647,7 +647,7 @@ theorem stmtEdges_kept (stands : stmtAt f.body pt.pos = some s0) (rd : ActReads 
               split
               · exact onResume
               · exact onNext
-            · have started : ∃ y, spawnOf prm src e = some y := ⟨_, by assumption⟩
+            · have started : ∃ y, startedCall? prm src f.name e = some y := ⟨_, by assumption⟩
               obtain ⟨y, started⟩ := started
               exact hStart _ _ ((flow_next reads hf stands o).more fun h => aStart is rhs e y right expr started h.2)
             · exact hObject _ _ _ _ _ _ onResume (off_one nofun) (binds _ _)

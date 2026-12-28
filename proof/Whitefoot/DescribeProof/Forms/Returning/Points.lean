@@ -103,7 +103,7 @@ theorem returning_phase {name : String} {s : Tree} {phase : Nat} (group : stmtGr
 /-- Phase 0 of the returning group makes no object and starts no context, and
 the statement is a return or a propagation. -/
 theorem returning_opening {name : String} {s : Tree} (group : openingGroup prm sp src name s = .returning) :
-    (∀ e ∈ rowExprs s, objectOf prm src e = none ∧ spawnOf prm src e = none) ∧
+    (∀ e ∈ rowExprs s, objectOf prm src e = none ∧ startedCall? prm src name e = none) ∧
       (s.prod = "return_stmt" ∨ (propagated? s).isSome = true) := by
   unfold openingGroup at group
   dsimp only at group

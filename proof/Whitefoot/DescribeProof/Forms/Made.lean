@@ -41,7 +41,7 @@ theorem create_leaves (hfrom : Q.StepFrom m s st m') (run : RunningFrame Q.code 
     ∃ name after, d = Place.binding f.act name ∧
       store.put d (some (.owned (.handle (f.origin, (m.counts f.origin).creations)))) = some after ∧
       SameOn (· ≠ .state (f.origin, (m.counts f.origin).creations)) after m'.store ∧
-      m'.trace = Creation.createdTrace (m.afterRow s store evs).trace s ((m.afterRow s store evs).originOf s)
+      m'.trace = Creation.createdTrace (m.afterRow s store evs).trace s ((m.afterRow s store evs).originOf s) .shared
         (f.origin, (m.counts f.origin).creations) d ∧
       m'.strand? s = some { st with steps := st.steps + 1, frames := { f with point := n } :: callers } := by
   have step := WaitingCreate.step_of hfrom run hfr hres
@@ -174,7 +174,7 @@ theorem arrives_created (writes : WritesTake R src env entryStart m prior) (read
       ExitFacts.rootsOf ts v.support (· ≠ .state o))
     (binding : referentBinding root = none) {d : Place} (place : a.place root = some d) {after : Store}
     (put : a.store.put d (some (.owned (.handle o))) = some after) {g : StrandId}
-    (trace : m'.trace = Creation.createdTrace (m.emit s (evs.map RowEvent.toEvKind)).trace s g o d) :
+    (trace : m'.trace = Creation.createdTrace (m.emit s (evs.map RowEvent.toEvKind)).trace s g .shared o d) :
     ∃ a1 out, Along R src m prior s f st0 inputs (done ++ [.own name ty, .declare y root name ver]) a1 out ∧
       a1.place = a.place ∧ a1.history = R.history src m'.trace ∧ a1.store = after := by
   have tied : BoundLast (st0.applyAll done)

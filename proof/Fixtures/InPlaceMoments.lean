@@ -139,10 +139,11 @@ def seenOf (code : SourceCode) (sp : SourceStateParams σ) (F : FactsSpec σ) (c
       if coversB next x.1 u then takenFar (value k' f') next after x.1 (placed u x.1) else none
     return ((f.point.fn, f.point.pos), {
       evaluated := there.any fun x => EntryReturnInstances.sameStore x.1.store store
-      given := there.any fun x => (argsOf (st.applyAll before) x.2 info).any fun ws =>
-        match code.params.operation info.callee targs ws with
-        | .ok w => sameHeld (some (.owned w)) (some (.owned r))
-        | _ => false
+      given := info.values.map (·.1) == info.ctx.params.map (·.1) &&
+        there.any fun x => (argsOf (st.applyAll before) x.2 info).any fun ws =>
+          match code.params.operation info.callee targs ws with
+          | .ok w => sameHeld (some (.owned w)) (some (.owned r))
+          | _ => false
       first := decide (RowEvent.accesses own = (RowEvent.accesses events).take (RowEvent.accesses own).length)
       more := events.length - own.length
       reads := roots.map fun root => (root, holder store (trace own) f.act root, holder store (trace events) f.act root)

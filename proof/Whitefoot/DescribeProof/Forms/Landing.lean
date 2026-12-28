@@ -85,7 +85,7 @@ def statementExit (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (
   if s.prod == "return_stmt" then
     match s.kids.filter (·.prod == "expr") with
     | [e] =>
-      let named := (declaredCall? prm sp src e).isSome || (objectOf prm src e).isSome
+      let named := (declaredCall? prm sp src f.name e).isSome || (objectOf prm src e).isSome
       let variant := match e.kids with
         | [.node "call" ck] =>
           match resolveCall prm src (.node "call" ck) with

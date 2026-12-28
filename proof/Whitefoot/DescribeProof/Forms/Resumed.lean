@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.DeclaredCalls
 import Whitefoot.DescribeProof.Forms.Writing
 
 /-!
@@ -34,7 +35,7 @@ theorem let_after_takes (row : AtRow R src env entryStart m prior s f st0 strand
   have test : testKind? pi.stmt = none := by simp [testKind?, value, kind]
   have next : pi.next = followingWith fn.body pos := row.next
   refine jump_takes row.toAtPoint (hidden := []) (target := followingWith fn.body pos) (fun _ h => by cases h) ?_ ?_ begun
-  · simp [stmtEdges, early1, test, kind, passes]
+  · simp [stmtEdges, early1, test, kind, passes, form]
   · simp [stmtRow, early1, kind, form, value, right, next]
 
 /-- A result list whose values a call has written, each to its own binding. -/
@@ -48,7 +49,20 @@ theorem list_after_takes (row : AtRow R src env entryStart m prior s f st0 stran
   have test : testKind? pi.stmt = none := by simp [testKind?, value, kind]
   have next : pi.next = followingWith fn.body pos := row.next
   refine jump_takes row.toAtPoint (hidden := []) (target := followingWith fn.body pos) (fun _ h => by cases h) ?_ ?_ begun
-  · simp [stmtEdges, early1, test, kind, passes]
+  · have named : fn.name = name := row.named.symm
+    cases find : pi.stmt.kids.find? (·.prod == "call") with
+    | none => simp [stmtEdges, early1, test, kind, passes, form, find]
+    | some c =>
+      simp only [find, Option.bind_some] at source
+      cases decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) name (.node "expr" [c]) with
+      | none => simp [stmtEdges, early1, test, kind, passes, form, find, named, decl]
+      | some dc =>
+        rcases DescribeProof.declared_cases decl with
+          ⟨_, _, _, _, _, rfl⟩ | ⟨_, _, _, _, inst, _⟩ | ⟨_, _, _, _, _, _, _, _, _, _, rfl⟩
+        · simp [stmtEdges, early1, test, kind, passes, form, find, named, decl]
+        · rw [source] at inst
+          cases inst
+        · simp [stmtEdges, early1, test, kind, passes, form, find, named, decl]
   · simp [stmtRow, early1, kind, form, source, next]
 
 /-- An in-place update whose call has written its target. -/

@@ -517,21 +517,24 @@ omit reads in
 theorem started_binds {ty : SourceTyping} (accepts : sourceRejections prm src ty = [])
     (is : (RootTypes.rowStmt f pos s0).prod = "let_stmt") {rhs e : Tree}
     (right : (RootTypes.rowStmt f pos s0).kids.find? (·.prod == "ordinary_let_rhs") = some rhs)
-    (expr : rhs.kids.find? (·.prod == "expr") = some e) {x : SourceFn × List (String × Tree)}
-    (call : spawnOf prm src e = some x) : spawnBinding? s0 ≠ none := by
+    (expr : rhs.kids.find? (·.prod == "expr") = some e) {x : String × List (String × Tree)}
+    (call : startedCall? prm src f.name e = some x) : spawnBinding? s0 ≠ none := by
   have carries : SourceStarts.Carries (scopeAt f pos) s0.stmt (RootTypes.rowStmt f pos s0) := by
     unfold RootTypes.rowStmt
     split
     · next m moved => exact .inr ⟨m, moved, rfl⟩
     · exact .inl rfl
-  unfold spawnOf at call
-  split at call
-  · next ck started =>
-    have some_ := (SourceStarts.let_start accepts hf stands carries is right expr started).1
-    intro none_
-    rw [none_] at some_
-    cases some_
-  · cases call
+  have marked : ∃ ck, spawnCall? e = some ck := by
+    unfold startedCall? at call
+    split at call
+    · exact SourceStarts.spawnOf_marked (by assumption)
+    · obtain ⟨⟨t, args⟩, found, _⟩ := Option.map_eq_some_iff.1 call
+      exact SourceStarts.instance_call found
+  obtain ⟨ck, started⟩ := marked
+  have some_ := (SourceStarts.let_start accepts hf stands carries is right expr started).1
+  intro none_
+  rw [none_] at some_
+  cases some_
 
 end Rows
 
