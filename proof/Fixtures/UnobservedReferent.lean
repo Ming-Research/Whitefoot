@@ -150,7 +150,7 @@ theorem unobservedKept : UnwrittenKept cx (entering false) h before after := by
     have whole : ({ path := [] } : ChangedPlace) ∈ (h.writes.filter (·.1 == "q^")).map (·.2) := by decide +kernel
     have over : ∀ o o', headerOverlay cx ((entering false).projectionOf "q^").isSome o o' ty
         ((h.writes.filter (·.1 == "q^")).map (·.2)) = o' := fun o o' =>
-      StateProof.headerOverlay_of_nil_mem _ o o' ty _ whole
+      StateProof.headerOverlay_of_nil_mem (σ := cx) ((entering false).projectionOf "q^").isSome o o' ty _ whole
     try dsimp only
     rw [object_before, object_after]
     try dsimp only
