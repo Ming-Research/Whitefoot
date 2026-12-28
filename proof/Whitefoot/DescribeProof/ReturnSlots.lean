@@ -338,6 +338,52 @@ theorem body_list_slots {R : Reader} {w : Witness R} {permits : HostPermits} {sr
   exact listed_slots (now := R.reading src m prior s f) h.laws (known.states _ _ at_.state) pre formed afterOk at_.taken post.typed taken
     earlierSlots mem name old (written.trans (congrArg some kept.returned.symm)) admitted
 
+/-- The argument acts can change versions, but every root of the
+continuation was already placed at the call. -/
+theorem caller_roots {st : State σ} {acts : List (Act σ)} {info : CallInfo σ}
+    (laws : StateLaws σ) (rootless : Rootless acts) (wf : (st.applyAll acts).WellFormed = true)
+    (formed : info.formedIn (st.applyAll acts) = true) :
+    RootsFrom st (callContinuation σ (st.applyAll acts) info) := by
+  refine (rootless_roots rootless st).trans ?_
+  rintro ⟨r, ver⟩ mem
+  have now : ((callContinuation σ (st.applyAll acts) info).rootVer r).isSome = true :=
+    ExitProof.lookup_isSome_of_mem mem
+  rw [ResultDeclaration.call_roots laws wf formed] at now
+  obtain ⟨old, lookup⟩ := Option.isSome_iff_exists.1 now
+  exact ⟨(r, old), mem_of_lookup _ lookup, rfl⟩
+
+/-- A place read at the call cannot belong to the younger activation.
+For shared state we need only preservation of the caller's holdings. -/
+theorem caller_kept_root {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (made :: earlier))
+    (others : OthersKeep R src env made earlier)
+    {s : StrandId} {g : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {t : Tree}
+    {st : State (R.setting src)} {inputs : SValuation → Prop}
+    (here : Here R src made earlier s g strand fn t st inputs)
+    {callee : ActId} (higher : g.act.2 < callee.2)
+    {holding : List ObjId} (held : ∀ o ∈ strand.holding, o ∈ holding) :
+    ∀ r ∈ st.roots, ∀ p, (R.reading src made earlier s g).place r.1 = some p →
+      KeptRoot s holding callee p.root := by
+  have within := Arrivals.stores_within h free ex
+  have mine : g.readAct.1 = s := by
+    rw [here.own]
+    exact ready_own h free (newest_reached ex) here.ready
+  obtain ⟨_, z, found, _, _, _, callers, frames⟩ := here.ready
+  rw [Option.some.inj (found.symm.trans here.at_)] at frames
+  intro r mem p loc
+  refine ⟨Arrivals.placed_readable (R := R) (src := src) (f := g) (state := st) (holding := holding) within mine
+    (fun o no => others.apart s g strand callers o here.at_ frames (fun ho => no (held o ho)) st here.state)
+    r mem p loc, ?_⟩
+  intro x eq
+  have near := Arrivals.placed_within (R := R) (src := src) within s g loc
+  rw [here.own, eq] at near
+  change callee.1 = g.act.1 ∧ callee.2 ≤ g.act.2 at near
+  exact Nat.not_le_of_lt higher near.2
+
 /-- On a list edge the result needs no declaration. The only acts after
 the call end the operands held for this expression. In particular the
 same output valuations give the versions and all of the slot values. -/
@@ -371,10 +417,9 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
     (here : Here R src made earlier s g strand fn t st inputs)
     (land : CallLanding.ListLanding fn g.point xs i ed c)
     (reads : ReadsThere R src m prior)
-    (placed : ∀ under : Strand SourcePt, atEnd.strand? s = some under →
-      ∀ r ∈ (callContinuation (R.setting src) (st.applyAll ed.acts) c.info).roots,
-      ∀ p, a2.place r.1 = some p → KeptRoot s under.holding k.act p.root ∧
-        (∀ held, atEnd.store.get? p = some held → held.targets.isNone = false → p = Place.binding g.act r.1))
+    (held : ∀ under : Strand SourcePt, atEnd.strand? s = some under → ∀ o ∈ strand.holding, o ∈ under.holding)
+    (references : ∀ r ∈ st.roots, ∀ p, (R.reading src made earlier s g).place r.1 = some p →
+      ∀ v, atEnd.store.get? p = some v → v.targets.isNone = false → ∃ x, p.root = .binding g.act x)
     (quietCaller : FrameSteps.Quiet g.act made.trace atEnd.trace)
     (spent : ∀ x (move : PartMove) (name : String × String), xs[i]? = some x →
       partMove? (scopeAt fn g.point.pos) (.node "return_stmt" [x]) = some move →
@@ -412,25 +457,29 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
     obtain ⟨_, _, ran, eq⟩ := ret.row
     rw [eq, Machine.afterRow_store]
     exact row_logged h free reach ret.ready ret.running ran
-  obtain ⟨_, _, _, _, _, under, _, running, _⟩ := returned_writes h free ex ready arrives row kept.ends
+  obtain ⟨_, higher, _, _, _, under, _, running, _⟩ := returned_writes h free ex ready arrives row kept.ends
+  have original := caller_roots h.laws land.arguments.rootless before.wellFormed formed
+  have readable := caller_kept_root h free
+    (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons m prior))) others here higher
+    (held under running)
   have refs : RefsLast (callContinuation (R.setting src) (st.applyAll ed.acts) c.info) g.act atEnd.trace a2 := by
-    refine Arrivals.placed_refs_of_get logged ?_ (fun r mem p loc => (placed under running r mem p loc).2)
-    rintro ⟨r, ver⟩ mem p loc
-    refine kept_place kept running (placed under running _ mem p loc).1 ?_
-    intro d hd
-    obtain rfl := List.mem_singleton.mp (List.mem_filter.1 hd).1
-    have now : ((callContinuation (R.setting src) (st.applyAll ed.acts) c.info).rootVer r).isSome = true :=
-      ExitProof.lookup_isSome_of_mem mem
-    rw [ResultDeclaration.call_roots h.laws before.wellFormed formed] at now
-    obtain ⟨old, lookup⟩ := Option.isSome_iff_exists.1 now
-    obtain ⟨r', earlierRoot, sameName⟩ := rootless_roots land.arguments.rootless st (r, old)
-      (mem_of_lookup _ lookup)
-    change a2.place r = some p at loc
-    change r'.1 = r at sameName
-    rw [kept.same.2.1, at_.place, ← sameName] at loc
-    have away := ListStage.slot_unplaced h others here i r' earlierRoot p loc
-    rw [here.own] at away
-    exact ov_overlaps_of_root (Ne.symm away)
+    refine Arrivals.placed_refs_of_get logged ?_ ?_
+    · intro r mem p loc
+      obtain ⟨r', earlierRoot, sameName⟩ := original r mem
+      rw [kept.same.2.1, at_.place, ← sameName] at loc
+      refine kept_place kept running (readable r' earlierRoot p loc) ?_
+      intro d hd
+      obtain rfl := List.mem_singleton.mp (List.mem_filter.1 hd).1
+      have away := ListStage.slot_unplaced h others here i r' earlierRoot p loc
+      rw [here.own] at away
+      exact ov_overlaps_of_root (Ne.symm away)
+    · intro r mem p loc v get ref
+      obtain ⟨r', earlierRoot, sameName⟩ := original r mem
+      rw [kept.same.2.1, at_.place, ← sameName] at loc
+      have own := references r' earlierRoot p loc v get ref
+      rw [← sameName, ← here.own]
+      rw [← here.own] at own
+      exact others.placed s g here.ready st here.state r' earlierRoot p loc (.inl own)
   obtain ⟨out, taken, versions⟩ := held_operands_leave (gone := (walkLeaves ed c.after).2)
     h.laws quiet.2.wellFormed named (fun a mem => by
       rw [all] at mem
