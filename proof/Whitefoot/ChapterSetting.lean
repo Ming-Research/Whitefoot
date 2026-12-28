@@ -101,8 +101,8 @@ def TypeCells.overModes (tc : TypeCells Ty) : TypeCells MT where
   noValue
     | .owned t => tc.noValue t
     | _ => false
-  state
-    | .owned t => (tc.state t).map .owned
+  object
+    | .owned t => (tc.object t).map fun p => (p.1, .owned p.2)
     | _ => none
   canHoldElements
     | .owned t => tc.canHoldElements t
