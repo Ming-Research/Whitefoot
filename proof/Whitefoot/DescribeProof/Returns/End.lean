@@ -264,6 +264,7 @@ theorem returning_turns (h : DescribePremises w permits src env start received)
       CallWrites.DirectPath (R.started src start received) env s strand.frames.length (ms (earlier.length + 1)) n ∧
       (∀ i, earlier.length + 1 < i → i ≤ later.length → FrameReach.Deep (ms i) s strand.frames.length) ∧
       RunningFrame (R.started src start received) env n s under k ∧
+      (∃ below rest, under.frames = k :: below :: rest ∧ below.act = g.act) ∧
       stepBy (R.started src start received) env n s = some (ms (later.length + 1)) ∧
       execRow under.reach (Code.rowAt (R.code src) k.point k.act) n.store [] = .ok out evs (.ret rs) := by
   have direct := ClauseReads.direct_before h covered free so
@@ -278,7 +279,7 @@ theorem returning_turns (h : DescribePremises w permits src env start received)
     call_turns so.execution direct row ret lt frames rfl same
   refine ⟨n, later, under, k, out, evs, rs, past,
     ⟨⟨under, n, later, { g with point := resume }, rest, ret, lt, frames, rfl⟩⟩,
-    ?_, run, plain, first, last, finish, lt, bound, call, path, deep, ?_, ?_, ran⟩
+    ?_, run, plain, first, last, finish, lt, bound, call, path, deep, ?_, ⟨_, rest, frames, rfl⟩, ?_, ran⟩
   · rw [ExitOthers.afterRow_strand?, found]
   · obtain ⟨alive, y, hy, _, pending, mode, tail⟩ := ret.ready
     obtain rfl := Option.some.inj (found.symm.trans hy)
