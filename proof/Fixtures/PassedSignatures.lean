@@ -152,7 +152,7 @@ private theorem traced (only : SourceOnly R src env start) (h : R.Traced src s a
     | joined _ _ _ under n later f rs child fr frames dest bound =>
       exact .joined _ _ _ under n later f rs child ⟨fr.before, fr.ready, fr.running, fr.row⟩ frames dest bound
     | host name _ _ _ _ _ _ _ _ _ gave _ =>
-      obtain ⟨_, _, _, declared, _⟩ := gave
+      obtain ⟨_, _, _, _, declared, _⟩ := gave
       cases (only.empty name).symm.trans declared
     | inPlace _ name ts called own r noCall noJoin ran pre after vals =>
       exact .inPlace _ name ts called own r noCall noJoin ran pre after vals
@@ -169,8 +169,15 @@ private theorem described (only : SourceOnly R src env start) (h : R.Described s
     intro n later g args acts info row reach
     exact kept n later g args acts info ⟨row.before, row.ready, row.own, row.row, row.given⟩ reach
 
+theorem history (only : SourceOnly R src env start) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (so : DescribedSoFar (R := R) src env start received m prior) :
+    DescribedSoFar (R := shadow R fn x) src env start received m prior :=
+  ⟨so.execution, so.inOrder, fun ms suffix => described only (so.before ms suffix)⟩
+
 /-- The same described execution and the same calling row witness failure
-of RowPassesArguments after changing the unused table. -/
+of RowsPassArguments after changing the unused table. This needs a source
+reader satisfying the program premises and a covered single-place argument,
+as well as the five general statements that RowsPassArguments assumes. -/
 theorem counterexample (only : SourceOnly R src env start) {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (desc : R.Described src env start (m :: prior))
     {f : Frame SourcePt} {strand : Strand SourcePt} (ready : Ready m s f) (found : m.strand? s = some strand)
@@ -191,16 +198,20 @@ theorem counterexample (only : SourceOnly R src env start) {m : Machine SourcePt
     (content : contentIn (evalAll (R.setting src) v (st.applyAll before)) ((st.applyAll before).canon r) =
       some (.ref place ks))
     (type : (st.applyAll before).tyOf ((st.applyAll before).canon r) = some ty)
-    (referent : (R.setting src).referent ty = some rty) :
-    ¬ RowPassesArguments (shadow R info.callee x) src env start m prior := by
-  intro all
+    (referent : (R.setting src).referent ty = some rty)
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (roots : SourceRootsTyped)
+    (others : OthersAndAtomic) (acts : RowTakesActs) : ¬ RowsPassArguments := by
+  intro rows
+  have all := rows covered formed roots others acts (shadow R info.callee x) (copied w info.callee x)
+    permits src env start received (premises h only info.callee x) free m prior
+    (history (fn := info.callee) (x := x) only so)
   exact fails (R := R) (src := src) declared hv cover lookup content type referent
     (all (described only desc) s f strand ready found st before info inputs state listed (traced only trace)
       store events _ args row rfl a1 values given)
 
-theorem history (only : SourceOnly R src env start) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (so : DescribedSoFar (R := R) src env start received m prior) :
-    DescribedSoFar (R := shadow R fn x) src env start received m prior :=
-  ⟨so.execution, so.inOrder, fun ms suffix => described only (so.before ms suffix)⟩
+#print axioms counterexample
 
 end PassedSignatures
