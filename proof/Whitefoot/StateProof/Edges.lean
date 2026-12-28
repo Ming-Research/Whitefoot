@@ -1065,7 +1065,11 @@ theorem nodeContent_place (v : SValuation) (g : String → Option Place) {root :
         (tyOf := tyOf) (tyOf' := tyOf) call k t (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
         (fun t ht => hg t.src.root (ne t.src.root (List.mem_cons_of_mem _ (List.mem_map.2 ⟨t, ht, rfl⟩))))
         (fun _ _ => rfl) rfl (hg t.src.root (ne t.src.root List.mem_cons_self))
-      simp only [nodeContent, h]
+      have hl := tableLacks_congr (σ := σ) (v := { v with place := g }) (v' := v) (memo := memo) (memo' := memo)
+        (tyOf := tyOf) (tyOf' := tyOf) call k t (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
+        (fun t ht => hg t.src.root (ne t.src.root (List.mem_cons_of_mem _ (List.mem_map.2 ⟨t, ht, rfl⟩))))
+        (fun _ _ => rfl) (fun _ _ => rfl) rfl (hg t.src.root (ne t.src.root List.mem_cons_self))
+      simp only [nodeContent, h, hl]
     | _ => rfl
 
 theorem foldMemo_place (v : SValuation) (g : String → Option Place) {root : String}

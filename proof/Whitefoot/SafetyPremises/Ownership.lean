@@ -51,7 +51,8 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   views from one source.
 - `holds`: the node's answers hold at each machine (`FrameAnswersThroughout`).
   Up to the first overlap (`ProvesHolds`), `ProvesHoldsOfCover` treats the
-  state's answers, which #762 reads and #2088 relates to the arrivals.
+  state's answers, which #762 reads. Its premises belong to #2088, including
+  `RunningCovered`, which asks for coverage of every running frame at a node.
   `CallProof.rowAnswer` treats the row's answer at a valuation for which
   `RowApartOn` holds. After a permission was taken the state need not cover
   a member's arrival. The premises for those machines belong to #2118.
