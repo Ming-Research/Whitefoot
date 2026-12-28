@@ -359,12 +359,13 @@ theorem WriteParts.plain {a : ArrivalAt σ} {t : RefTarget} {ty : σ.Ty}
     rw [ordinary]
     rfl
   have selected : selectedPlace σ a.store (contentIndex (evalAll σ v st)) baseTy (.ref p) t.path = some q := by
-    rcases src with ⟨_, _, parent, par, sel⟩ | ⟨saved, _⟩ | ⟨_, _, _, _, elem, _⟩
+    rcases src with ⟨_, _, parent, par, sel⟩ | ⟨saved, _⟩ | ⟨_, other, _⟩ | ⟨_, _, _, _, elem, _⟩
     · rw [proj, parentIn] at par
       cases par
       exact sel
     · rw [plain] at saved
       cases saved
+    · exact absurd plain other
     · rw [plain] at elem
       cases elem
   obtain ⟨w, r, _, stored, rfl, walk, part⟩ := selected_ref selected here
@@ -390,8 +391,8 @@ theorem WriteParts.plain {a : ArrivalAt σ} {t : RefTarget} {ty : σ.Ty}
     · exact above noLoc empty p w r hp stored rfl
     have ok := within noLoc
     change contentIn (evalAll σ v st) src.ref = _ at held
-    unfold heldWithin at ok
-    dsimp only at ok
+    dsimp only [heldWithin] at ok
+    replace ok := (Bool.and_eq_true_iff.1 ok).2
     rw [root, Option.any_some, hp, value] at ok
     change src.within σ (some p) _ (contentIn (evalAll σ v st) src.ref) _ _ (some w) = true at ok
     rw [held] at ok
@@ -467,8 +468,33 @@ theorem ResolveParts.written {a : ArrivalAt σ} {p : Place} {mode : Option Range
       all_goals exact parts
   | _ => exact parts
 
+/-- A call writes through no reference to the length of selected entries. -/
+theorem written_ordinary (formed : info.formedIn st = true) (mem : x ∈ callWrites σ info st.canon)
+    {t : RefTarget} (only : chosenTargets st v x = [t]) : t.entriesLength = false := by
+  obtain ⟨w, hw, act⟩ := List.mem_filterMap.mp mem
+  have target : t ∈ st.targetsOf st.nodes.length x.1 :=
+    (List.mem_filter.mp (show t ∈ chosenTargets st v x by rw [only]; exact List.mem_cons_self)).1
+  obtain ⟨ref, row⟩ := x
+  unfold CallInfo.formedIn at formed
+  rw [Bool.and_eq_true] at formed
+  have h := formed.1
+  simp only [CallInfo.argumentsFormed, Bool.and_eq_true] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨_, writes⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := h
+  have h := List.all_eq_true.1 writes w hw
+  rw [act] at h
+  have h' : ((!(st.targetsOf st.nodes.length ref).isEmpty && row.positions.all st.isVal) &&
+    ((st.tyOf ref).bind σ.referent).any (fun ty =>
+      row.typedAt σ ty && (st.targetsOf st.nodes.length ref).all fun t =>
+        t.writable && (st.versionType t.root t.path).any fun backing =>
+          if t.capture.isSaved then true
+          else if !t.capture.isRun then (st.placeTy (st.rootVer t.root |>.getD t.ver) t).any (σ.sameTy · ty)
+          else (σ.element ty).any fun el => (σ.element backing).any (σ.sameTy el))) = true := h
+  obtain ⟨_, _, each⟩ := (Option.any_eq_true _ _).1 (Bool.and_eq_true_iff.1 h').2
+  have writable := (Bool.and_eq_true_iff.1 (List.all_eq_true.1 (Bool.and_eq_true_iff.1 each).2 t target)).1
+  simpa only [Bool.not_eq_true'] using (Bool.and_eq_true_iff.1 writable).1
+
 theorem WriteParts.resolve {t : RefTarget} {h : Held} {ty : σ.Ty} {actual : Owned}
-    (parts : WriteParts st v s x t h ty actual)
+    (parts : WriteParts st v s x t h ty actual) (ordinary : t.entriesLength = false)
     (only : chosenTargets st v x = [t])
     (held : contentIn (evalAll σ v st) (st.rangeSource t.root x.1).ref = some h)
     (type : (st.tyOf (st.rangeSource t.root x.1).ref).bind σ.referent = some ty)
@@ -480,7 +506,7 @@ theorem WriteParts.resolve {t : RefTarget} {h : Held} {ty : σ.Ty} {actual : Own
     exact physical
   by_cases empty : (st.writeSource (st.locationsOf t) t.root x.1).locs = []
   · obtain ⟨root, found, _⟩ := Option.bind_eq_some_iff.mp ver
-    simp only [heldWithin, found, Option.any_some, RangeSource.within, empty, List.isEmpty_nil, Bool.true_or]
+    simp only [heldWithin, ordinary, Bool.not_false, Bool.true_and, found, Option.any_some, RangeSource.within, empty, List.isEmpty_nil, Bool.true_or]
   exact within empty
 
 end Kernel.DescribeProof.Returns

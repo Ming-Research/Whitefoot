@@ -266,15 +266,16 @@ theorem different_target {pt : SourcePt} (outside : ∀ g ∈ (R.source src).fns
   · exact different.elim (fun no => no point) (fun no => no marker)
 
 /-- Even without an execution of the supplied body, its resolved entry
-requires a range where the target lists a range parameter. -/
+requires a range where the target lists a range parameter: a range of a
+map's entries exactly where its type is one of selected entries. -/
 theorem supplied_mode (agree : DeclarationsAgree R src) {caller : String} {call : Tree}
     {t : CallTarget} {pt : SourcePt} (found : instanceAt (R.params src) caller call = some t)
     (kind : t.kind = .supplied pt) (param : (x, .rangeRef) ∈ t.params)
     {ty el : (R.setting src).Ty} (element : (R.setting src).element ty = some el)
-    (store : Store) (base : Place) :
+    (store : Store) (base : RunBase) (keyed : ((R.setting src).entryElement ty).isSome = base.keyed) :
     ∃ sig, R.SignatureOf src pt t.name sig ∧
-      (∀ q, captureTyped (R.setting src) ty (sig.ranges.lookup x) store q (.ref base []) = false) ∧
-      captureTyped (R.setting src) ty (sig.ranges.lookup x) store base (.range base.run [] []) = true := by
+      (∀ q, captureTyped (R.setting src) ty (sig.ranges.lookup x) store q (.ref base.toPlace []) = false) ∧
+      captureTyped (R.setting src) ty (sig.ranges.lookup x) store base.toPlace (.range base [] []) = true := by
   obtain ⟨sig, result, written, decl, actual⟩ := Reader.signatureOf_instance agree found kind rfl
   obtain ⟨tok, _, target⟩ := Option.bind_eq_some_iff.1 found
   obtain ⟨sig2, _, _, _, other, _, agrees⟩ := agree caller tok.start t target
@@ -282,6 +283,6 @@ theorem supplied_mode (agree : DeclarationsAgree R src) {caller : String} {call 
   subst sig2
   have mode : (sig.ranges.lookup x).isSome = true := agrees.ranges _ param
   obtain ⟨m, hm⟩ := Option.isSome_iff_exists.1 mode
-  exact ⟨sig, actual, by simp [captureTyped, hm], by simp [captureTyped, hm, element, placesApart, Place.run]⟩
+  exact ⟨sig, actual, by simp [captureTyped, hm], by simp [captureTyped, hm, element, placesApart, keyed]⟩
 
 end PassedSignatures

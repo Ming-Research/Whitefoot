@@ -178,7 +178,7 @@ private theorem projection_apart (laws : StateLaws σ) (cover : CoversUnder σ s
     cases parent
     have typed := F.held
     simp only [captureTyped, Bool.and_eq_true] at typed
-    exact typed.1.2
+    exact typed.1.1.2
 
 /-- The argument supplies the initial contents of the places it holds.
 The row itself supplies the rest of the path, including empty slots. -/

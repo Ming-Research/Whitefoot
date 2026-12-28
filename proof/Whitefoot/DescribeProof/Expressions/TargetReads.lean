@@ -256,7 +256,7 @@ theorem saved_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
     {v : SValuation} (covers : CoversUnder σ st a v) {ref : String} {t : RefTarget} {path : SPath} {q : Place}
     {k : Path} {u : Owned} {h : Held} {rty : σ.Ty} (operands : ∀ y ∈ t.path.subscripts ++ t.operands, st.has y = true)
     (held : contentIn (evalAll σ v st) (st.canon ref) = some h) (resolves : targetAt σ st v a.store t h rty = true)
-    (other : t.capture ≠ .plain) (known : st.versionRead t.root t.path = true) (owned : ownedAt a.store q = some u)
+    (other : t.capture ≠ .plain) (ordinary : t.entriesLength = false) (known : st.versionRead t.root t.path = true) (owned : ownedAt a.store q = some u)
     (address : (st.rangeSource t.root (t.capture.source ref)).address σ (contentIndex (evalAll σ v st)) (v.place t.root)
       ((st.projectionOf t.root).bind (contentIn (evalAll σ v st)))
       (contentIn (evalAll σ v st) (st.canon (t.capture.source ref))) (st.tyOf (st.canon (t.capture.source ref)))
@@ -319,7 +319,8 @@ theorem saved_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
     · cases same
       exact run _ _ _ source.2 mem
   | ref q0 ks =>
-    rcases source with ⟨plain, _⟩ | ⟨saved, _, below'⟩ | ⟨par, below_, g', ty', capture, content, _, _, _, either⟩
+    rcases source with ⟨plain, _⟩ | ⟨saved, _, _, below'⟩ | ⟨number, _⟩ |
+      ⟨par, below_, g', ty', capture, _, content, _, _, _, either⟩
     · exact absurd plain other
     · have isSource : t.capture.source ref = ref := by
         cases capture : t.capture <;> first
@@ -331,6 +332,7 @@ theorem saved_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
       · cases same
         exact below below'
       · cases same
+    · rw [ordinary] at number; cases number
     · have isSource : t.capture.source ref = par := by rw [capture]; rfl
       have parHas : st.has par = true := operands par (List.mem_append_right _ (by
         unfold RefTarget.operands Capture.operands
@@ -410,10 +412,11 @@ theorem target_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
       rw [plain] at run
       simp [Capture.isRun, Capture.mode?] at run
     | ref q0 ks =>
-      rcases source with ⟨_, ⟨ty', leads, sameTy⟩, parent, isParent, first⟩ | ⟨saved, _⟩ | ⟨_, _, _, _, element, _⟩
+      rcases source with ⟨_, ⟨ty', leads, sameTy⟩, parent, isParent, first⟩ | ⟨saved, _⟩ | ⟨_, notPlain, _⟩ | ⟨_, _, _, _, element, _⟩
       rotate_left
       · rw [plain] at saved
         simp [Capture.isSaved] at saved
+      · exact absurd plain notPlain
       · rw [plain] at element
         cases element
       have eq := laws.same_ty _ _ sameTy
@@ -499,12 +502,14 @@ theorem target_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
     obtain ⟨_, known⟩ := checks
     refine ⟨u, ?_, .inl rfl⟩
     show (st.rangeSource t.root (t.capture.source ref)).read σ v (evalAll σ v st) st.tyOf ver
-      (t.capture.below ++ path.canonical st.canon) = some (.owned u)
-    rcases Writes.throughPlace_at place with ⟨plain, _⟩ | ⟨_, _, k, address⟩
+      (t.capture.below ++ path.canonical st.canon) t.path = some (.owned u)
+    rcases Writes.throughPlace_at place with ⟨plain, _⟩ | ⟨_, inside, k, address⟩
     · exact absurd (by simpa using plain) other
     rw [source_canon well held] at address
     have address := (rangeAddress_spec address).1
-    obtain ⟨V', value', part⟩ := saved_held laws well covers operands held resolves other known owned address
+    have ordinary := heldWithin_ordinary inside
+    simp only [ordinary, Bool.and_false, Bool.or_false] at known
+    obtain ⟨V', value', part⟩ := saved_held laws well covers operands held resolves other ordinary known owned address
     have source_ : (st.rangeSource t.root (t.capture.source ref)) =
         ⟨t.root, st.canon (t.capture.source ref), st.projectionOf t.root, []⟩ := rfl
     rw [source_] at address ⊢

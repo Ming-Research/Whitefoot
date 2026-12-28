@@ -20,7 +20,8 @@ Each speaks of one call that ran a body and returned (`BodyReturn`).
 - `ShownPartsAlike`: a part the caller observes after the call, which the
   call did not write, is in the version as it is in the store.
 - `LengthsFollowed`: a slot that a reference passed goes through is lost
-  only by an event that ends the reference.
+  only by an event that ends the reference, and a reference to the length
+  of a selection of a map's entries still selects it.
 
 The last three are #2258's to prove.
 -/
@@ -230,7 +231,10 @@ def ShownAlike (b : BodyReturn R src m prior) : Prop :=
 
 /-- For a reference a clause of the return reads through, still valid at the
 callee's end, each slot on its way has the layout words it had, and a
-shorter length lost the slot by a consumption (`WaysKept.LengthChange`). -/
+shorter length lost the slot by a consumption (`WaysKept.LengthChange`). Where
+the reference is to the length of a selection of a map's entries, its target also
+reads the number the map's table holds for that length, and it is the reference's
+in the store after the call as well: no program writes the table [TYPE-2]. -/
 def Lengths (b : BodyReturn R src m prior) : Prop :=
   ∀ D a2, b.Restores D a2 → ∀ v, b.args v → CoversUnder (R.setting src) b.state b.a1 v →
     ∀ e ∈ b.params, b.info.readsThrough e.name → (R.setting src).refValid a2.history e.root = true →
@@ -239,6 +243,7 @@ def Lengths (b : BodyReturn R src m prior) : Prop :=
       ∀ t, (b.state.targetsOf b.state.nodes.length r).filter
         (RefTarget.selected v (evalAll (R.setting src) v b.state)) = [t] →
         targetAt (R.setting src) b.state v b.a1.store t e.held ty = true →
+        (t.entriesLength = true → targetAt (R.setting src) b.state v a2.store t e.held ty = true) ∧
         ∀ (p : Place) (a c : Owned) (el tp : (R.setting src).Ty) (path : SPath) (r : Path),
           WaysKept.WalkOrigin b.state v t p el path →
           ownedAt b.a1.store p = some a → ownedAt a2.store p = some c → WaysKept.LiesAlong e.held (p.below r) →

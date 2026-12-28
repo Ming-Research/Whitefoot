@@ -255,6 +255,21 @@ theorem length_lost : ¬ WaysKept.LengthChange (windows [element]) #[] 0 (slot 2
     obtain ⟨j, e, _, there, _⟩ := lost (by decide)
     simp at there
 
+/-! ### The length of a selection of a map's entries
+
+A reference to it selects its target only while the map's table holds every
+number at its own index, which `BodyReturn.Lengths` asks of the store after the
+call. A table with an entry of its own no longer selects it. -/
+
+/-- A map whose table of numbers is as given. -/
+def tabled (table : Sparse) : Owned :=
+  .agg false 0 (.full .unit (.full (.int 64 false 4) (.full .unit
+    (.full (.keyed (.nil false)) (.full (.keyed table) .nil)))))
+
+#guard (EntriesWord.mk (pl "w") 2 []).inMap (tabled (.nil true))
+#guard !(EntriesWord.mk (pl "w") 2 []).inMap (tabled (.cell 1 .nil (.nil true)))
+#guard !(EntriesWord.mk (pl "w") 2 []).inMap (tabled (.nil false))
+
 /-! ### A clause's read beside the growth
 
 A clause that reads `a^[z]` reads the same before the growth and after it, but

@@ -48,7 +48,7 @@ theorem captured_referred {σ : StateSetting} {s t : Store} {act : ActId} {x : S
   | range b es ks =>
     simp only [captureTyped, Bool.and_eq_true] at captured
     simp only [referredPlace, root]
-    rw [beq_iff_eq.1 captured.1.1.2]
+    rw [beq_iff_eq.1 captured.1.1.1.2]
 
 /-- Binding the arguments leaves what the row's store holds. -/
 theorem Bound.kept {m : Machine SourcePt} {store : Store} {act : ActId} {args : List (String × Held)}

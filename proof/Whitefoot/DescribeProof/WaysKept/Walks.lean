@@ -298,12 +298,14 @@ theorem selected_under {s : Store} {idx : String → Option Int} {ty : σ.Ty} {g
 
 /-- A target a held reference has in a store it has in another where each path to a
 place at or above those it refers to selects that place too, and where such a place
-that holds a value holds one there. -/
+that holds a value holds one there. The length of a selection of a map's entries
+(`RefTarget.entriesLength`) is apart: its target also reads the map's table of numbers. -/
 theorem target_moves_from {st : State σ} {v : SValuation} {s t : Store} {r : RefTarget} {h : Held} {ty : σ.Ty}
     (selected : ∀ (ty' : σ.Ty) (g : Held) (path : SPath) (q : Place),
       SelectionSource st v r ty' g path → selectedPlace σ s (contentIndex (evalAll σ v st)) ty' g path = some q → LiesAlong h q →
         selectedPlace σ t (contentIndex (evalAll σ v st)) ty' g path = some q)
     (owned : ∀ b : Place, LiesAlong h b → (ownedAt s b).isSome = true → (ownedAt t b).isSome = true)
+    (ordinary : r.entriesLength = false)
     (at_ : targetAt σ st v s r h ty = true) : targetAt σ st v t r h ty = true := by
   cases hp : v.place r.root with
   | none => simp [targetAt, hp] at at_
@@ -372,7 +374,7 @@ theorem target_moves_from {st : State σ} {v : SValuation} {s t : Store} {r : Re
       have eq : ∀ S, targetAt σ st v S r (.ref q ks) ty =
           (!r.capture.isRun && (known S).any (·.covers q) && versioned q) := by
         intro S
-        simp [targetAt, hp, hr, hv, hty, hb, plain, saved, known, versioned]
+        simp [targetAt, hp, hr, hv, hty, hb, plain, saved, ordinary, known, versioned]
       rw [eq, Bool.and_eq_true, Bool.and_eq_true] at at_ ⊢
       exact ⟨⟨at_.1.1, any _ at_.1.2 reach⟩, at_.2⟩
     | false =>
@@ -384,16 +386,16 @@ theorem target_moves_from {st : State σ} {v : SValuation} {s t : Store} {r : Re
         | none => simp [targetAt, hp, hr, hv, hty, hb, taken, hs, Capture.isSaved] at at_
         | some sourceTy =>
         cases hg : contentIn (evalAll σ v st) source with
-        | none => simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, Capture.isSaved] at at_
+        | none => simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, ordinary, Capture.isSaved] at at_
         | some g =>
         cases g with
-        | owned _ => simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, Capture.isSaved] at at_
+        | owned _ => simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, ordinary, Capture.isSaved] at at_
         | ref p' ks' =>
           have eq : ∀ S, targetAt σ st v S r (.ref q ks) ty = ((pathTy σ sourceTy below).any (σ.sameTy ty) &&
               selectedPlace σ S (contentIndex (evalAll σ v st)) sourceTy (.ref p' ks') below == some q &&
               ((known S).any (·.covers p') && versioned p')) := by
             intro S
-            simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, Capture.isSaved, known, versioned]
+            simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, ordinary, Capture.isSaved, known, versioned]
           rw [eq, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, beq_iff_eq] at at_ ⊢
           obtain ⟨⟨h1, h2⟩, h3, h4⟩ := at_
           obtain ⟨z, mem, cover⟩ := selected_under h2
@@ -406,7 +408,7 @@ theorem target_moves_from {st : State σ} {v : SValuation} {s t : Store} {r : Re
               selectedPlace σ S (contentIndex (evalAll σ v st)) sourceTy (.range b es ks') below == some q &&
               (runAt S b.toPlace es sourceTy && b.toPlace != q)) := by
             intro S
-            simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, Capture.isSaved, runAt, known, versioned]
+            simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, ordinary, Capture.isSaved, runAt, known, versioned]
           rw [eq, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, beq_iff_eq] at at_ ⊢
           obtain ⟨⟨h1, h2⟩, h3, h4⟩ := at_
           obtain ⟨z, mem, cover⟩ := selected_under h2
@@ -426,8 +428,9 @@ theorem target_moves {st : State σ} {v : SValuation} {s t : Store} {r : RefTarg
       selectedPlace σ s (contentIndex (evalAll σ v st)) ty' g path = some q → LiesAlong h q →
         selectedPlace σ t (contentIndex (evalAll σ v st)) ty' g path = some q)
     (owned : ∀ b : Place, LiesAlong h b → (ownedAt s b).isSome = true → (ownedAt t b).isSome = true)
+    (ordinary : r.entriesLength = false)
     (at_ : targetAt σ st v s r h ty = true) : targetAt σ st v t r h ty = true := by
-  exact target_moves_from (fun baseTy parent path q _ => selected baseTy parent path q) owned at_
+  exact target_moves_from (fun baseTy parent path q _ => selected baseTy parent path q) owned ordinary at_
 
 end WaysKept
 end Kernel

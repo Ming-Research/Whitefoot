@@ -68,6 +68,7 @@ theorem HeadsKept.target_from (heads : HeadsKept s t h) {st : State σ} {v : SVa
     (slots : ∀ (p : Place) (a b : Owned) (el tp : σ.Ty) (path : SPath) (r : Path),
       WalkOrigin st v tg p el path → ownedAt s p = some a → ownedAt t p = some b → LiesAlong h (p.below r) →
       walkPath σ (contentIndex (evalAll σ v st)) a el path = some (r, tp) → SlotsAbove σ el a b r)
+    (ordinary : tg.entriesLength = false)
     (at_ : targetAt σ st v s tg h ty = true) : targetAt σ st v t tg h ty = true := by
   have holds : ∀ q, LiesAlong h q → (ownedAt s q).isSome = true → (ownedAt t q).isSome = true := by
     intro q along old
@@ -75,7 +76,7 @@ theorem HeadsKept.target_from (heads : HeadsKept s t h) {st : State σ} {v : SVa
     · exact present q mem old
     have eq := congrArg Option.isSome (head_eq (heads.along along (ov_covers_refl q) (.inl mem)))
     simpa only [Option.isSome_map, old] using eq
-  refine target_moves_from (fun baseTy parent full _ source found along => selected_same_from found ?_) holds at_
+  refine target_moves_from (fun baseTy parent full _ source found along => selected_same_from found ?_) holds ordinary at_
   intro p el tp tail a r start here walk eq nonempty
   subst eq
   have diff : p ≠ p.below r := by
@@ -98,8 +99,9 @@ theorem HeadsKept.target (heads : HeadsKept s t h) {st : State σ} {v : SValuati
     (slots : ∀ (p : Place) (a b : Owned) (el tp : σ.Ty) (path : SPath) (r : Path),
       ownedAt s p = some a → ownedAt t p = some b → LiesAlong h (p.below r) →
       walkPath σ (contentIndex (evalAll σ v st)) a el path = some (r, tp) → SlotsAbove σ el a b r)
+    (ordinary : tg.entriesLength = false)
     (at_ : targetAt σ st v s tg h ty = true) : targetAt σ st v t tg h ty = true := by
-  exact heads.target_from present (fun p a b el tp path r _ => slots p a b el tp path r) at_
+  exact heads.target_from present (fun p a b el tp path r _ => slots p a b el tp path r) ordinary at_
 
 /-- It suffices to keep the type at each selected place. The order and
 distinctness of a range belong to the capture itself. #2136 uses it for

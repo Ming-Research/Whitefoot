@@ -99,6 +99,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
         ∀ t, ((st.applyAll before).targetsOf (st.applyAll before).nodes.length r).filter
           (RefTarget.selected v (evalAll (R.setting src) v (st.applyAll before))) = [t] →
           targetAt (R.setting src) (st.applyAll before) v a1.store t e.held ty = true →
+          (t.entriesLength = true → targetAt (R.setting src) (st.applyAll before) v a2.store t e.held ty = true) ∧
           ∀ (p : Place) (a b : Owned) (el tp : (R.setting src).Ty) (path : SPath) (r : Path),
             WaysKept.WalkOrigin (st.applyAll before) v t p el path →
             ownedAt a1.store p = some a → ownedAt a2.store p = some b → WaysKept.LiesAlong e.held (p.below r) →
@@ -139,7 +140,8 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     obtain ⟨typedAt, actual, here, there⟩ := write_capture typedCapture same
     have parts := resolve v hv cov x hx w hw act e he name t ty refers only target sig signature p typedAt
       actual here there
-    obtain ⟨qs, resolved⟩ := (parts.written h.laws content cov target typedAt here).resolve only content type here
+    obtain ⟨qs, resolved⟩ := (parts.written h.laws content cov target typedAt here).resolve
+      (written_ordinary formed hx only) only content type here
     exact ⟨t, qs, only, resolved⟩
   have parents : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ∀ w ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
@@ -266,10 +268,13 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   intro e he read valid ty referent present r refs used t only target
   obtain ⟨roots, _, machine, live, i, bound⟩ := places e he read
   have heads := heads_after restored.replayed away beforeVacant (kept under running) roots machine
-  refine heads.target_from (fun p hp _ => present p hp) ?_ target
+  obtain ⟨number, slots⟩ := layout a2 restored v hv cov e he read valid ty referent present r refs used t only target
+  cases entries : t.entriesLength with
+  | true => exact number entries
+  | false =>
+  refine heads.target_from (fun p hp _ => present p hp) ?_ entries target
   intro p a b el tp path suffix origin here there along walked
   exact WaysKept.slots_of_history h.laws live bound heads here there along
-    (layout a2 restored v hv cov e he read valid ty referent present r refs used t only target
-      p a b el tp path suffix origin here there along walked i bound)
+    (slots p a b el tp path suffix origin here there along walked i bound)
 
 end Kernel.DescribeProof.Returns

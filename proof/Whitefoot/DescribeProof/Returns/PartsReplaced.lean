@@ -309,7 +309,7 @@ private theorem same_selected {c : Held} {mode : Option RangeMode} {entry : Stor
   | range b es ks =>
     have apart : placesApart es = true := by
       simp only [captureTyped, Bool.and_eq_true] at cap
-      exact cap.1.2
+      exact cap.1.1.2
     obtain ⟨el, hel, mem⟩ := List.mem_flatMap.1 hu
     obtain ⟨el', hel', mem'⟩ := List.mem_flatMap.1 hu'
     obtain ⟨e, he, rfl⟩ := List.mem_map.1 mem
