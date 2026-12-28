@@ -101,6 +101,8 @@ def arrayCells : TypeCells T where
   scalar _ v := v.isInt 64 false
   releaseAction _ := false
   word := u64
+  size _ := none
+  noValue _ := false
 
 /-- A fixture with a configurable comparison row and theory step. -/
 def cxWith (cmp : String → Option Cmp) (contra : List Rel → Bool := fun _ => false)
@@ -5739,7 +5741,8 @@ def qTarget : RefTarget := { cond := [], root := "q^", ver := "entry q^", path :
     (some (.owned (.agg false 1 (Parts.ofList [some (u 2), some (u 2), some (u 0), some (projV [3, 9])]))))
   sameHeld (wrong.get? (slot 0)) (s.get? (slot 0)) &&
     sameHeld (wrong.get? (slot 1)) (some (o 9)) &&
-    !ancestorsKept s wrong (slot 1) && ancestorsKept s (left false).store (slot 1)
+    !ancestorsKept [("q^", slot 1)] s wrong ("q^", slot 1) &&
+    ancestorsKept [("q^", slot 1)] s (left false).store ("q^", slot 1)
 
 example (r : Bool) :
     CallReturned stSetting (before r) nested (v r) (a r) (left r) (nestedArgs r)
@@ -10405,16 +10408,16 @@ it that lacks the premise and whose returned store no input of the versions
 covers. -/
 namespace CallWriteGaps
 
-/-- One entry of the row: it has one selected target, its places resolve
-before the call, and each is attributed, apart from what the other roots read
-before the call and, where `later` says so, after it, and below kept
-ancestors. -/
+/-- One entry of the row of a call that writes the places `written`: it has one
+selected target, its places resolve before the call, and each is attributed,
+apart from what the other roots read before the call and, where `later` says
+so, after it, and below kept ancestors. -/
 def entryReturned {σ : StateSetting} (st : State σ) (v : SValuation) (a a' : ArrivalAt σ) (later : Bool)
-    (w : String × RowRegion) : Bool :=
+    (written : List (String × Place)) (w : String × RowRegion) : Bool :=
   match (st.targetsOf st.nodes.length w.1).filter (RefTarget.selected v (evalAll σ v st)) with
   | [t] => (rowPlaces σ st v a.store w.1 t w.2).any fun qs => qs.all fun q =>
       attributedWrite st a t.root q && placeApart st a t.root q (atCall := true) &&
-        (!later || placeApart st a' t.root q (atCall := true)) && ancestorsKept a.store a'.store q
+        (!later || placeApart st a' t.root q (atCall := true)) && ancestorsKept written a.store a'.store (t.root, q)
   | _ => false
 
 /-- The premises of `CallReturned` for a call with no clauses, but for the
@@ -10425,7 +10428,7 @@ call. -/
 def returned {σ : StateSetting} (st : State σ) (info : CallInfo σ) (v : SValuation) (a a' : ArrivalAt σ)
     (later : Bool := true) : Bool :=
   info.formedIn st && st.WellFormed && WriteGaps.coveredBy st a v &&
-    (callWrites σ info st.canon).all (entryReturned st v a a' later) &&
+    (callWrites σ info st.canon).all (entryReturned st v a a' later (callPlaces σ st info v a.store)) &&
     shownAlike σ st v a a' (callPlaces σ st info v a.store) && lookupsKept st a a' (callPlaces σ st info v a.store) &&
     info.returnClauses.isEmpty && storeTyped σ st a' && constantsKept σ.toRelSetting a.entry a.store
 
@@ -10436,12 +10439,14 @@ def placesOf {σ : StateSetting} (st : State σ) (info : CallInfo σ) (v : SValu
     (st.singleTarget w.1).bind fun t => rowPlaces σ st v a.store w.1 t w.2
 
 /-- The word layout of `IndexSupport`, whose word 0 is the length, with the
-slots of all elements and of the window part `last`. -/
+slots of all elements and of the window parts `last` and `filled` [WIN-2]. A
+call that runs a body reads its row's `last` as `filled`. -/
 def layout (rows : List (String × RowRegion)) : StateSetting :=
   { IndexSupport.layout with
     rowWrites := fun _ => rows
     rowSlots := fun ty w sel idx => if sel == .window "last" then
         (IndexSupport.lengthWord w).bind fun n => if 0 < n then some [n.toNat] else none
+      else if sel == .window "filled" then (IndexSupport.lengthWord w).map fun n => (List.range n.toNat).map (· + 1)
       else WriteGaps.everySlot IndexSupport.layout.toRelSetting ty w sel idx }
 
 def arrival {rows : List (String × RowRegion)} (w : Owned) : ArrivalAt (layout rows) :=
@@ -10554,7 +10559,8 @@ def two (w r : RowRegion) : Bool :=
 -- A write of the length and a use of the window's last slot. The lookup of the
 -- slot reads the length, and a measure overlaps no slot [WIN-2].
 #guard two len.2 last.2
--- The row of the prelude's `take_back`.
+-- A row of the parts the prelude's `take_back` declares, in a function that
+-- runs a body.
 #guard premises [last, len] && compared [last, len] && compared [last]
 
 end Length
@@ -10832,8 +10838,9 @@ theorem not_from {σ : StateSetting} {st : State σ} {info : CallInfo σ} {a a' 
 
 end AfterCall
 
-/-! The row of the prelude's `place_back` in a function that observes the next
-slot itself. The call fills the slot after the last element and grows the
+/-! A call of the prelude's `place_back`, an operation table row, whose `next`
+is the one slot, in a function that observes that slot itself. The function's
+own row declares `next`, which covers every free slot of a call it makes. The call fills the slot after the last element and grows the
 length, so the next slot is another one after it, vacant in the version and
 in the store. Where the version has a value there, the return is refused. -/
 namespace Appended
@@ -10842,8 +10849,11 @@ def rows : List (String × RowRegion) :=
   [("p", { path := [], selection := .window "next" }), ("p", { path := [], selection := .measure "len" })]
 def env : StateSetting :=
   { layout rows with
+    rowOp := fun f => if f == "append" then some "place_back" else none
     rowSlots := fun ty w sel idx => if sel == .window "next" then
         (IndexSupport.lengthWord w).map fun n => [n.toNat + 1]
+      else if sel == .window "free" then
+        (IndexSupport.lengthWord w).map fun n => w.partNumbers.filter (n.toNat < ·)
       else (layout rows).rowSlots ty w sel idx }
 def info : CallInfo env :=
   { callee := "append", values := [], refs := [("p", "&p")], ctx := { params := [("p", T.ref (T.arr u64))] },

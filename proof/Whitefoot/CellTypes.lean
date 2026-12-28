@@ -117,8 +117,10 @@ def isResult : Ty → Bool
   | .named (.prelude n) _ _ _ => n == "Result"
   | _ => false
 
-/-- What chapter 9 reads of a program's types, from its declarations. -/
-@[reducible] def typeSys (inv : Inventory) : TypeSys Ty where
+/-- What chapter 9 reads of a program's types, from its declarations. `carried`
+gives the reads of the invariants a type carries, which are part L11's
+(`carriedReads`). -/
+@[reducible] def typeSys (inv : Inventory) (carried : Ty → String → Bool → List FootRead) : TypeSys Ty where
   intRange
     | .int bits signed => some (intBounds bits signed)
     | _ => none
@@ -130,6 +132,7 @@ def isResult : Ty → Bool
       | _ => none
     else none
   step := l3Step inv
+  invariantReads := carried
 
 /-- The variant a value of an enum holds, by its tag [PRE-1]. -/
 def variantOf (inv : Inventory) (t : Ty) : Owned → Option String
@@ -194,10 +197,11 @@ private theorem one_part {T : Type} [DecidableEq T] {tc : TypeCells T} {n : Nat}
 
 /-- The cells part L3 gives a program's types match the types chapter 9
 reads. -/
-theorem actualCellsMatch [DecidableEq Ty] (inv : Inventory) (lengths : Owned → Option (List Nat)) :
-    letI := typeSys inv
+theorem actualCellsMatch [DecidableEq Ty] (inv : Inventory) (lengths : Owned → Option (List Nat))
+    (carried : Ty → String → Bool → List FootRead) :
+    letI := typeSys inv carried
     CellsMatchTypes (actualCells inv lengths) (variantOf inv) okTag errTag := by
-  letI := typeSys inv
+  letI := typeSys inv carried
   refine ⟨rfl, fun _ => rfl, ?_, ?_, ?_, by decide⟩
   · intro t lo hi range
     cases t with

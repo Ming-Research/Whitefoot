@@ -626,7 +626,7 @@ theorem project_core (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty
           | agg heap tag parts =>
           by_cases hkey : tc.keyed t = true
           · simp only [Bool.and_eq_true, el, hkey, ↓reduceIte] at fit
-            obtain ⟨_, hs⟩ := fit
+            obtain ⟨-, hs⟩ := fit
             split at hs
             · rename_i cap s0
               have hb := Bool.and_eq_true_iff.mp hs
@@ -649,7 +649,7 @@ theorem project_core (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty
             · contradiction
           have hkey' : tc.keyed t = false := Bool.eq_false_iff.mpr hkey
           simp only [Bool.and_eq_true, el, hkey', Bool.false_eq_true, ↓reduceIte] at fit
-          obtain ⟨_, hw, hs, -⟩ := fit
+          obtain ⟨-, hw, hs, -⟩ := fit
           split at hs
           · rename_i a b cc sh st xs rest0
             obtain ⟨hp0, tag0, b1, s1, len, b2, s2, cap, b3, s3, head, sh0, st0, xs0, rest1, hv⟩ :=
@@ -1012,7 +1012,7 @@ theorem restore_core (law : LawfulCells tc)
               simp only [Bool.false_or]
               have entry : s0.get j = some (.agg false 1 qs) := by
                 unfold Sparse.get
-                rw [hj]
+                rw [hj, Sparse.fits_numbers s0 0 hb.2]
                 cases qs with
                 | nil => exact absurd rfl hne
                 | full a b => rfl
@@ -1470,7 +1470,7 @@ theorem entry_outside (d : RowContext C P Ty) {z : Place}
       | some v =>
         have h := List.all_eq_true.mp pass _ (ov_root?_mem hr)
         have hne : (d.f.act != d.f.act) = false := by simp
-        simp only [passedOutside, ov_isEntryName, Bool.true_or, Bool.not_true, hne,
+        simp only [passedOutside, ov_isEntryName, Bool.not_true, hne,
           Bool.false_or, Bool.and_eq_true] at h
         rw [hr] at hin
         simp only [Option.bind_some] at hin
@@ -1531,8 +1531,8 @@ theorem entry_target (d : RowDone C P Ty) (typed : RowEntriesTyped) {x : Place}
   have typAll := typed C P Ty d
   unfold entriesTyped at typAll
   have tk := List.all_eq_true.mp typAll k (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hk).1)
-  simp only [hk, row, Bool.not_true, Bool.false_or, Bool.and_eq_true] at tk
-  have bt := tk.1
+  simp only [hk, row, Bool.not_true, Bool.false_or] at tk
+  have bt := tk
   have same := (rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).2.1 p
   unfold heldTargets at hin
   cases hr : d.m.store.root? (.binding d.f.act (entryName p)) with
@@ -1649,7 +1649,10 @@ theorem own_of_typed (d : RowContext C P Ty) {s : Store} {x : String} {T : Ty}
     (hT : d.R.rootTy d.st.frames s (.binding d.f.act x) = some T) : d.b.decl? x = some (T, .own) := by
   simp only [Realized.rootTy, stackRootTy] at hT
   cases hf : d.st.frames.find? (·.act == d.f.act) with
-  | none => simp [hf] at hT
+  | none =>
+    obtain ⟨_, _, _, _, _, callers, stack⟩ := d.running
+    have away := List.find?_eq_none.mp hf d.f (by rw [stack]; exact List.mem_cons_self)
+    simp at away
   | some g =>
     have hg : g ∈ d.st.frames := List.mem_of_find?_eq_some hf
     have ha : g.act = d.f.act := by simpa using List.find?_some hf
@@ -2129,7 +2132,7 @@ theorem rowEventsAgreeShared_of_open (bound : RowLastBinding) (sound : RowInvali
     (keysApart : RowSelectorsApart) (kept : RowSelectionKept) (selected : RowSelectedOccupied)
     (outer : RowOuterEntryOccupied) (openTyped : OpenStateRootTyped) (boundary : RowBoundarySelected) :
     RowEventsAgreeShared :=
-  rowEventsAgree_of_obligations rowLiveFit rowEntryTargetsFit rowTemporariesFit rowOwnersLive rowEntriesApart
+  rowEventsAgree_of_obligations rowLiveFit rowEntryTargetsFit rowOwnersLive rowEntriesApart
     rowEntriesTyped rowHeldWellFormed rowEntryHolder bound sound keysApart kept
     (rowHeldFit_of_occupied selected outer rowEntriesTyped openTyped boundary)
 

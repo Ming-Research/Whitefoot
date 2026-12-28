@@ -16,7 +16,7 @@ namespace MachineKey
 
 def mode (hdr : P → ActId → Atomic) (fs : List (Frame P)) (x : Mode P) : Mode P :=
   match fs, x with
-  | f :: _, .atomic o _ seen next => .atomic o (hdr f.point f.act) seen next
+  | f :: _, .atomic o h seen next => .atomic o { hdr f.point f.act with beside := h.beside } seen next
   | _, _ => x
 
 def pending (W : Owned → List ObjId) : Pending → Pending
@@ -32,8 +32,8 @@ def strand (hdr : P → ActId → Atomic) (W : Owned → List ObjId) (x : Strand
 /-- An atomic header needs its frame. A nonempty join may contain a combining function. -/
 def sameMode [DecidableEq P] (fs : List (Frame P)) (x y : Mode P) : Bool :=
   x.sameB y || match fs, x, y with
-    | _ :: _, .atomic o _ seen n, .atomic o' _ seen' n' =>
-      decide (o = o') && decide (seen = seen') && decide (n = n')
+    | _ :: _, .atomic o h seen n, .atomic o' h' seen' n' =>
+      decide (o = o') && decide (h.beside = h'.beside) && decide (seen = seen') && decide (n = n')
     | _, _, _ => false
 
 def samePending : Pending → Pending → Bool
@@ -96,8 +96,8 @@ private theorem mode_same {fs : List (Frame P)} {x y : Mode P} (h : sameMode fs 
   · rw [Mode.eq_of_sameB h]
   · split at h
     · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      obtain ⟨⟨rfl, rfl⟩, rfl⟩ := h
-      rfl
+      obtain ⟨⟨⟨rfl, beside⟩, rfl⟩, rfl⟩ := h
+      simp only [mode, beside]
     · cases h
 
 private theorem resultRelease_same {x y : Option (Owned → List ObjId)} (h : sameResultRelease x y = true) :
@@ -110,7 +110,8 @@ private theorem strand_same {x y : Strand P}
   cases x
   cases y
   simp only [Strand.compareWith, Bool.and_eq_true, decide_eq_true_eq, and_assoc] at h
-  obtain ⟨rfl, rfl, hm, hp, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hw, rfl⟩ := h
+  obtain ⟨rfl, rfl, hm, hp, rfl, rfl, rfl, rfl, rfl, hr, rfl, rfl, rfl, rfl, hw, rfl⟩ := h
+  obtain rfl := redirect_eq_of_sameB hr
   simp only [strand, mode_same hdr hm, map_same (cmp := samePending) (f := pending W) (pending_same W) hp,
     resultRelease_same W hw]
 

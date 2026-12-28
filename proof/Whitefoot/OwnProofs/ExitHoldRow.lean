@@ -29,7 +29,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : 
 
 /-- A begin the control `controlMatches` admits ends a node whose last event begins the
 statement, whose binding references the object. -/
-theorem begin_ctl {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+theorem begin_ctl {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)} {store : Store} {act : ActId}
     {o : ObjId} {hd : Atomic} {n : P}
     (hc : controlMatches c fn prog nodeOf val st0 evs store act (.atomicBegin o hd n) = true) :
@@ -94,6 +94,12 @@ structure RowFacts (R : Realized C P Ty) (f : Frame P) (u : Store) (ctl : Contro
     ∃ fn' cb, R.nodeOf entry = some (fn', 0) ∧ R.prog[fn']? = some cb
   start : ∀ entry args dest n walk, ctl = .start entry args dest n walk →
     ∃ fn' cb, R.nodeOf entry = some (fn', 0) ∧ R.prog[fn']? = some cb
+  /-- A started function has at most one result [WAIT-3]. -/
+  startOne : ∀ entry args dest n walk, ctl = .start entry args dest n walk → ∀ fn' cb,
+    R.nodeOf entry = some (fn', 0) → R.prog[fn']? = some cb → cb.results.length ≤ 1
+  /-- A self-tail transfer's node neither begins nor ends a statement, and has none open. -/
+  tail : ∀ entry args rel, ctl = .tail entry args rel → LastPlain node ∧
+    ∀ x, (b.opensOnEntry[j]?).bind id ≠ some (some x)
 
 theorem row_facts {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent}
     {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
@@ -107,18 +113,13 @@ theorem row_facts {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es :
   obtain ⟨b, hb, _, hnd, rfl⟩ := nodeAt?_some hat
   simp only [stepActs, Bool.and_eq_true] at acts
   have hcm := acts.2
-  have ct : callsTyped R.tc R.prog = true := reach.1.2.2.2.1
-  have typed : ∀ f' k, node.evs.getLast? = some (.transfer f' k) → f' = fn := by
-    intro f' k hl
-    have hty := (callsTyped_at ct hb (List.mem_of_getElem? hnd) (Ev.mem_of_getLast? hl)).1
-    simp only [evTyped, Bool.and_eq_true, beq_iff_eq] at hty
-    exact hty.1
-  have edge := controlMatches_edge hnd typed hcm
+  have edge := controlMatches_edge hnd hcm
   have closed := closed_of_form reach.1.2.1 hb
+  have ct := reach.1.2.2.2.1
   refine ⟨fn, j, b, node, ⟨point, hb, hnd, Guards.steps_of_formed formed, edge,
     fun lp => plain_of_formed formed lp,
     fun x hl => Guards.open_label closed hnd hl formed, ?_, closed, edges_of_form reach.1.2.1 hb,
-    ?_, ?_⟩⟩
+    ?_, ?_, ?_, ?_⟩⟩
   · intro o hd n hctl
     subst hctl
     exact begin_ctl hcm
@@ -132,6 +133,42 @@ theorem row_facts {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es :
     obtain ⟨_, ⟨fn', e0, hl, hf, hn0⟩, _⟩ := edge
     obtain ⟨cb, hcb⟩ := entry_body ct hb (List.mem_of_getElem? hnd) hl hf
     exact ⟨fn', cb, hn0, hcb⟩
+  · intro entry args dest n walk hctl fn' cb point' hcb
+    subst hctl
+    unfold controlMatches at hcm
+    generalize nodeReleases _ a0 node.evs = pair at hcm
+    obtain ⟨rels, ends⟩ := pair
+    have hk := (Bool.and_eq_true_iff.mp hcm).2
+    have kind := hk
+    split at kind
+    · rename_i g eargs d hl
+      simp only [Bool.and_eq_true, beq_iff_eq] at kind
+      have same : some (fn', 0) = some (g, 0) := by
+        rw [← point']
+        first | exact kind.1 | exact kind.1.1 | exact kind.1.1.1 | exact kind.1.1.1.1
+      obtain rfl : fn' = g := (Prod.mk.inj (Option.some.inj same)).1
+      have hty := (callsTyped_at ct hb (List.mem_of_getElem? hnd) (Ev.mem_of_getLast? hl)).1
+      simp only [evTyped, hcb, Bool.and_eq_true] at hty
+      match hr : cb.results with
+      | [] => simp
+      | [_] => simp
+      | _ :: _ :: _ =>
+        have two := hty.2
+        rw [hr] at two
+        cases d <;> simp at two
+    · cases kind
+  · intro entry args rel hctl
+    subst hctl
+    refine ⟨⟨fun x h g last => ?_, fun x last => ?_⟩, fun x label => ?_⟩
+    · rcases Guards.tail_plain formed edge.1 last with call | exit
+      · cases call
+      · cases exit
+    · rcases Guards.tail_plain formed edge.1 last with call | exit
+      · cases call
+      · cases exit
+    · have quiet := Guards.open_label_noTail closed hnd label formed
+      rw [edge.1] at quiet
+      cases quiet
 
 /-! ## Where a frame is -/
 
@@ -500,21 +537,12 @@ theorem goto_inv {n : P} (hinv : HoldInv R m)
     (S.roots a x hp).1.trans (RootKept.Same.of_eq ((goto_store hss).trans S.hM1))
   have sh0 := hinv.sh st S.hmem
   rw [S.hfr] at sh0
-  obtain ⟨lp, hedge⟩ := S.rf.edge
+  obtain ⟨lp, k, hk, hedge⟩ := S.rf.edge
   have hpend : ∀ it ∈ st'.pending, it ∈ st.pending ∨
       ∀ q w, it = Pending.release q w → ∀ x, q.root = .binding f.act x → x ∉ b.atomicBinders :=
     fun it hit => Or.inl (by rw [hp'] at hit; exact hit)
-  rcases hedge with ⟨f', k', hlast, hn0⟩ | ⟨k, hk, hedge⟩
-  · refine run_head_inv hinv S.hmem hs hid S.hfr hfr' rfl rfl hh' S.rf.point hn0 S.rf.body ?_
-      hmode' hpend same
-    intro ha
-    obtain ⟨l, hl⟩ := label_of_sh sh0 S.rf.point S.rf.body ha
-    cases l with
-    | none => exact (Body.label_zero b (hasAtomic_pos ha)).trans hl.symm
-    | some y =>
-      exact ((S.rf.quiet y hl (Ev.transfer f' k') (Ev.mem_of_getLast? hlast)).2.1 f' k' rfl).elim
-  · exact run_head_inv hinv S.hmem hs hid S.hfr hfr' rfl rfl hh' S.rf.point hk S.rf.body
-      (lab_edge hinv S.hmem S.hfr S.rf lp hedge) hmode' hpend same
+  exact run_head_inv hinv S.hmem hs hid S.hfr hfr' rfl rfl hh' S.rf.point hk S.rf.body
+    (lab_edge hinv S.hmem S.hfr S.rf lp hedge) hmode' hpend same
 
 theorem scopeExit_out {es : List String} {rs : List (Place × (Owned → List ObjId))} {n : P}
     (h : applyControl env M1 st f callers (.scopeExit es rs n) accs eff = .next m₂ e) :
@@ -545,7 +573,7 @@ theorem scopeExit_inv {es : List String} {rs : List (Place × (Owned → List Ob
   have same : ∀ a x, Pr R m a x → RootKept.Same (.binding a x) m.store m₂.store := fun a x hp =>
     (S.roots a x hp).1.trans (RootKept.Same.of_eq ((scopeExit_store hss).trans S.hM1))
   obtain ⟨lp, k, hk, hedge⟩ := S.rf.edge
-  obtain ⟨fn', j', b', hn', hb', hown⟩ := ScopeOwn.scope_places_own reach run res
+  obtain ⟨fn', j', b', hn', hb', hown⟩ := ScopeOwn.scope_places_own reach run res rfl
   have e3 : (fn, j) = (fn', j') := Option.some.inj (S.rf.point.symm.trans hn')
   have efn : fn = fn' := (Prod.mk.inj e3).1
   rw [← efn] at hb'

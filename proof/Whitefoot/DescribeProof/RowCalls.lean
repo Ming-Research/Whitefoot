@@ -11,7 +11,8 @@ evaluates the marked call of a binding or an expression statement
 expression too, whose callee resolves to a function with no source body
 (`Enters`), and so is a call of the host. A phase at which the statement goes
 on, after its first row, makes no call (`stmtRow_quiet`), and neither does the
-row that ends a part's owner (`holdRow_quiet`). A row joins a started call only
+row that ends a part's owner (`holdRow_quiet`). A self-tail transfer is the
+row of a return whose expression is the marked call (`Transfers`). A row joins a started call only
 at the phase of a join.
 -/
 
@@ -60,20 +61,27 @@ def Enters (prm : RowParams) (src : Source) (marked : Bool) (e : Tree) (entry : 
     (resolveCall prm src (.node "call" ck) = .function n ∧ (∃ g, src.fn? n = some g ∧ entry = entryOf g) ∨
       resolveCall prm src (.node "call" ck) = .external n)
 
-/-- A row's end that begins an activation or calls the host evaluates the call
-or the start one of the statement's expressions is, and one that joins a
+/-- The expression `e` is a call marked as a self-tail transfer, whose callee
+resolves to a function [FN-10]. -/
+def Transfers (prm : RowParams) (src : Source) (e : Tree) : Prop :=
+  ∃ ck n, e.kids = [.node "call" ck] ∧ hasLeaf ck "musttail" = true ∧
+    resolveCall prm src (.node "call" ck) = .function n
+
+/-- A row's end that begins an activation or calls the host evaluates the call,
+the start or the transfer one of the statement's expressions is, and one that joins a
 started call is at the phase `ph` of a join. -/
 def Called (prm : RowParams) (src : Source) (ph : Nat) (s : Tree) : Control SourcePt → Prop
   | .call entry _ _ _ => ∃ e, RowCall s e ∧ Enters prm src false e entry
   | .start entry _ _ _ _ => ∃ e, RowStart s e ∧ Enters prm src true e entry
   | .host .. => ∃ e, RowCall s e ∧ ∀ entry, Enters prm src false e entry
+  | .tail .. => s.prod = "return_stmt" ∧ ∃ e, RowCall s e ∧ Transfers prm src e
   | .joinOne .. => ph = 5
   | _ => True
 
 /-- A row's end that begins no activation and calls no host, and joins a
 started call only where the phase `ph` is a join's. -/
 def BeginsNone (ph : Nat) : Control SourcePt → Prop
-  | .call .. | .start .. | .host .. => False
+  | .call .. | .start .. | .host .. | .tail .. => False
   | .joinOne .. => ph = 5
   | _ => True
 
@@ -159,6 +167,22 @@ theorem called_started (at_ : RowStart s e) (h : spawnOf prm src e = some (g, as
     {ps : List Passed} (entry : entryWith g = (q, ps)) {args : List (String × Held)} {dest : Option Place}
     {walk : Option (Owned → List ObjId)} : Called prm src ph s (.start q args dest r walk) :=
   ⟨e, at_, enters_start h (by rw [entryOf, entry])⟩
+
+theorem called_tailRow (kind : s.prod = "return_stmt") (at_ : RowCall s e) {f : SourceFn} {ts : List Tree}
+    (h : tailArgs prm src f e = some ts) {info : PosLookup} {pt : SourcePt} :
+    RowFinishes (Called prm src ph s) (tailRow (fun q _ => q) prm src info pt act scope fuel f ts) := by
+  refine RowFinishes.of_tailRow fun _ _ => ⟨kind, e, at_, ?_⟩
+  unfold tailArgs at h
+  split at h
+  · rename_i ck kids
+    split at h
+    · rename_i marked
+      split at h
+      · rename_i n callee
+        exact ⟨ck, n, kids, marked, callee⟩
+      · cases h
+    · cases h
+  · cases h
 
 /-- The expression an in-place update's statement assigns calls the update's
 function. -/
@@ -302,6 +326,7 @@ theorem stmtRow_called :
     | (with_reducible apply RowFinishes.read; intro)
     | (with_reducible apply RowFinishes.of_withArgs; intro)
     | (with_reducible apply RowFinishes.of_withPlace; intro)
+    | (with_reducible apply RowFinishes.of_withHandles; intro)
     | (with_reducible apply RowFinishes.of_withAtom; intro)
     | (with_reducible apply RowFinishes.of_withExpr; intro)
     | (with_reducible apply RowFinishes.of_withExprs; intro)
@@ -348,7 +373,7 @@ theorem stmtRow_called :
              (by assumption)
          | exact called_startTargetRow (.alone (by assumption) (by assumption)) (by assumption))
     | (with_reducible show RowFinishes _ (tailRow _ _ _ _ _ _ _ _ _ _)
-       exact RowFinishes.of_tailRow fun _ _ => True.intro)
+       exact called_tailRow (by assumption) (.returned (by assumption) (by assumption)) (by assumption))
     | (with_reducible show RowFinishes _ (updateRow _ _ _ _ _ _ _ _)
        exact called_updateRow (by assumption) (by assumption))
     | (with_reducible show RowFinishes _ (ObjectOp.apply _ _ _ _)
@@ -406,6 +431,7 @@ theorem stmtRow_quiet (later : laterAt pi.stmt.prod pt.phase = true) :
     | (with_reducible apply RowFinishes.consume; intro)
     | (with_reducible apply RowFinishes.read; intro)
     | (with_reducible apply RowFinishes.of_withPlace; intro)
+    | (with_reducible apply RowFinishes.of_withHandles; intro)
     | (with_reducible apply RowFinishes.of_withAtom; intro)
     | (with_reducible apply RowFinishes.of_withExpr; intro)
     | (with_reducible apply RowFinishes.of_takeHeld; intro)
@@ -457,12 +483,12 @@ def listedExpr (scope : List (String × String)) (es : List Tree) (i : Nat) (sec
     | some m => if second then some ((rowExprs m.stmt).headD e) else none
 
 /-- The row of a result list's stage begins an activation or calls the host
-only by the call its expression is, and starts and joins nothing. -/
+only by the call its expression is, and starts, joins and transfers nothing. -/
 def ListCalled (prm : RowParams) (src : Source) (scope : List (String × String)) (es : List Tree) (i : Nat)
     (second : Bool) : Control SourcePt → Prop
   | .call entry _ _ _ => ∃ e, listedExpr scope es i second = some e ∧ Enters prm src false e entry
   | .host .. => ∃ e, listedExpr scope es i second = some e ∧ ∀ entry, Enters prm src false e entry
-  | .start .. | .joinOne .. => False
+  | .start .. | .joinOne .. | .tail .. => False
   | _ => True
 
 theorem listRow_called {es : List Tree} {i : Nat} {second : Bool} :

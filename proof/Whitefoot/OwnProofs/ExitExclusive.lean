@@ -92,7 +92,7 @@ theorem own_head {i : StrandId} {f f' : Frame P} {callers : List (Frame P)}
 theorem start_framesOwn {C : Type} [Code C P] {c : C} :
     FramesOwn (Machine.start c : Machine P).strands := by
   intro y hy g hg
-  simp only [Machine.start, List.mem_singleton] at hy
+  simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
   subst hy
   simp only [List.mem_singleton] at hg
   subst hg
@@ -135,7 +135,7 @@ theorem atomic_frames {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Machin
 /-- A step of any strand from a machine a realized run reaches keeps each
 strand's frames its own. -/
 theorem step_framesOwn {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat → Query Ty → Bool}
-    {tc : TypeCells Ty} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+    {tc : TypeCells Ty} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {val : Machine P → Frame P → Valuation} (hreal : RealizesProgram c env tc pr prog nodeOf val)
     {m m' : Machine P} {s : StrandId} (hrm : Reaches c env (Machine.start c) m)
     (hsh : StrandsShape tc prog nodeOf m) (hinv : FramesOwn m.strands)
@@ -214,13 +214,7 @@ theorem step_framesOwn {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → N
           unfold stepActs at hacts
           simp only [Bool.and_eq_true] at hacts
           have hcm := hacts.2
-          have hct : callsTyped tc prog = true := hreal.2.2.2.1
-          have typed : ∀ f' k, node.evs.getLast? = some (.transfer f' k) → f' = fn := by
-            intro f' k hl
-            have hty := (callsTyped_at hct hb (List.mem_of_getElem? hnd) (Ev.mem_of_getLast? hl)).1
-            simp only [evTyped, Bool.and_eq_true, beq_iff_eq] at hty
-            exact hty.1
-          have stays := controlMatches_stays hnd typed hcm
+          have stays := controlMatches_stays hnd hcm
           cases ctl with
           | goto n =>
             have h2 := goto_strands hss
@@ -239,6 +233,13 @@ theorem step_framesOwn {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → N
             · rw [hgn]
               exact ⟨hf.2, hf.2⟩
             · exact own_head (f' := { f with point := resume }) hFf rfl rfl g hg
+          | tail entry args rel =>
+            rw [tail_strands hss, hM1s]
+            refine hinv.set (st := st) rfl fun g hg => ?_
+            rcases List.mem_cons.mp hg with hgn | hg
+            · rw [hgn]
+              exact ⟨hf.2, hf.2⟩
+            · exact hFf g (List.mem_cons_of_mem _ hg)
           | ret r =>
             rcases ret_strands hss with h2 | ⟨hcn, res, hres, h2⟩ | ⟨_, unbound, _, h2⟩ | ⟨g, rest, hcn, h2⟩
             · rw [h2, hM1s]
@@ -324,7 +325,7 @@ open Strands in
 each strand's frames are its own. -/
 theorem reached_inv1 {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {c : C} {env : Env}
     {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Machine P → Frame P → Valuation}
+    {nodeOf : NodeMap P Ty} {val : Machine P → Frame P → Valuation}
     (hreal : RealizesProgram c env tc pr prog nodeOf val) {m : Machine P}
     (hr : Reaches c env (Machine.start c) m) :
     StrandsShape tc prog nodeOf m ∧ FramesOwn m.strands := by

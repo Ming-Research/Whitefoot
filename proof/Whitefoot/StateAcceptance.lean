@@ -25,10 +25,10 @@ namespace Kernel
 
 variable {σ : StateSetting}
 
-/-- Points where the symbolic projection stops short [STATE-1, STATE-4].
-Start with every function entry and follow the destinations of the
-reachable edges recorded by `buildFn`. Each needs a state. A test needs an
-edge for each outcome, both of a conditional and every arm of a `match`. A
+/-- The edges a point needs, by their number, and the ends of its activation,
+where the statement's form says them [STATE-1, STATE-4]. A test needs an
+edge for each outcome, both of a conditional and every arm of a `match`, which
+has one at least [GRAM-4]. A
 conditional and a `match` test their value at `testPhase`. A propagation, from
 the point that has its operand's value, needs the edge of a success, and that
 of a failure where the return the failure makes goes on (`leavesVia`) [ERR-3]. A return needs its edge where
@@ -36,9 +36,40 @@ it goes on too, or where its expression enters a function or makes an object
 first, one expression of a result list at a time (`listStage?`), as does the
 join of the calls its activation started (phase 9). Where
 one of these ends the activation, and at the release that ends one (phase 4),
-the end has to be listed among the code's (`SrcCode.exits`) with its point in
-the table, since the returned value and what it is made of are judged there.
-Every other point must continue. -/
+the end is needed. -/
+def neededEdges (prm : RowParams) (src : Source) (f : SourceFn) (s : Tree) (p : SourcePt) :
+    Option (List Nat × List Nat) :=
+  let stmt := s.stmt
+  let scope := scopeAt f p.pos
+  let tests := p.phase == testPhase prm src p.fn scope stmt
+  -- The second row of a statement that moves a part is its phase-0 row.
+  let own := if p.phase == afterPartMove then 0 else p.phase
+  let ends := p.phase == 0 && (partMove? scope stmt).isSome
+  let goesOn := (leavesVia prm f stmt { p with phase := own }
+    (takenAt prm src p.fn f.body stmt p.pos own)).isSome
+  match (testKind? stmt).getD stmt.prod, p.phase with
+  | _, 4 => some ([], [0])
+  | _, 9 => some (if goesOn then ([0], []) else ([], [0]))
+  | "for_stmt", 2 => some ([0, 1], [])
+  | "if_stmt", _ => if tests then some ([0, 1], []) else none
+  | "match_stmt", _ => if tests then some (List.range (max 1 (armsOf stmt).length), []) else none
+  | "let_stmt", _ => (propagated? stmt).bind fun e =>
+      if p.phase != valuePhase prm src p.fn scope stmt (some e) then none
+      else some (if goesOn then ([0, 1], []) else ([0], [1]))
+  | "return_stmt", _ =>
+      let first := own == 0 && (stmt.kids.filter (·.prod == "expr")).any fun e =>
+        callsFunction prm src p.fn e || (objectOf prm src e).isSome
+      if (listStage? prm src p.fn stmt p.phase).isSome then some ([0], [])
+      else if ends then none else some (if goesOn || first then ([0], []) else ([], [0]))
+  | _, _ => none
+
+/-- Points where the symbolic projection stops short [STATE-1, STATE-4].
+Start with every function entry and follow the destinations of the
+reachable edges recorded by `buildFn`. Each needs a state, and the edges and
+ends its statement's form asks (`neededEdges`): an end has to be listed among
+the code's (`SrcCode.exits`) with its point in the table, since the returned
+value and what it is made of are judged there. Every other point must
+continue. -/
 def incompleteFlow (prm : RowParams) (src : Source) (c : SrcCode σ) (states : List (SPt × State σ)) :
     List SourcePt :=
   let entered := (src.fns.map entryOf ++ c.arrivals.map (·.1.2)).eraseDups
@@ -48,32 +79,8 @@ def incompleteFlow (prm : RowParams) (src : Source) (c : SrcCode σ) (states : L
       match (src.fn? p.fn).bind (fun f => (stmtAt f.body p.pos).map (f, ·)) with
       | none => true
       | some (f, s) =>
-        let stmt := s.stmt
-        let scope := scopeAt f p.pos
         let edges := c.arrivals.flatMap fun (key, es) => if key.1 == p then es else []
-        let tests := p.phase == testPhase prm src p.fn scope stmt
-        -- The second row of a statement that moves a part is its phase-0 row.
-        let own := if p.phase == afterPartMove then 0 else p.phase
-        let ends := p.phase == 0 && (partMove? scope stmt).isSome
-        let goesOn := (leavesVia prm f stmt { p with phase := own }
-          (takenAt prm src p.fn f.body stmt p.pos own)).isSome
-        -- The edges a point needs, and the ends of its activation.
-        let outcomes : Option (List Nat × List Nat) := match (testKind? stmt).getD stmt.prod, p.phase with
-          | _, 4 => some ([], [0])
-          | _, 9 => some (if goesOn then ([0], []) else ([], [0]))
-          | "for_stmt", 2 => some ([0, 1], [])
-          | "if_stmt", _ => if tests then some ([0, 1], []) else none
-          | "match_stmt", _ => if tests then some (List.range (armsOf stmt).length, []) else none
-          | "let_stmt", _ => (propagated? stmt).bind fun e =>
-              if p.phase != valuePhase prm src p.fn scope stmt (some e) then none
-              else some (if goesOn then ([0, 1], []) else ([0], [1]))
-          | "return_stmt", _ =>
-              let first := own == 0 && (stmt.kids.filter (·.prod == "expr")).any fun e =>
-                callsFunction prm src p.fn e || (objectOf prm src e).isSome
-              if (listStage? prm src p.fn stmt p.phase).isSome then some ([0], [])
-              else if ends then none else some (if goesOn || first then ([0], []) else ([], [0]))
-          | _, _ => none
-        match outcomes with
+        match neededEdges prm src f s p with
         | some (ks, exits) => !(ks.all fun k => edges.any (·.choice == some k)) ||
             !(exits.all fun k => c.exits.any fun x =>
               x.arrive.src == p && x.arrive.choice == some k && c.table.any (·.1 == x.point))
@@ -145,11 +152,15 @@ private def writesRecorded (c : SrcCode σ) (p : SPt) (st : State σ) (info : Ca
 
 /-- A continuation supplies a usable caller state only if its argument
 acts are formed, the evaluated arguments match the declaration and
-the arrival records each substituted write [CALL-6]. No binding in scope has a
-named constant's name [TYPE-6]: the callee's clauses are asked in the caller's
-state, where a binding of that name would be read for the constant. The same
-is asked of a start, which writes nothing: WAIT-3 passes every argument by
-value. -/
+the arrival records each substituted write [CALL-6]. No binding in scope has the
+name of a constant of the setting: the callee's clauses are asked in the
+caller's state, where a binding of that name would be read for the constant.
+TYPE-6 refuses such a binding only beside a constant live where it is declared.
+It accepts one beside another function's const generic or another module's
+constant of its spelling, so the reader has to give those constants names no
+binding has (`ChapterInput.consts`), or this refuses a program the specification
+accepts. The same is asked of a start, which writes nothing: WAIT-3 passes every
+argument by value. -/
 def unformedCalls (c : SrcCode σ) (states : List (SPt × State σ)) : List (SPt × String) :=
   (c.continuations ++ c.starts).filterMap fun (p, before, info) =>
     let formed := (states.lookup p).any fun st =>

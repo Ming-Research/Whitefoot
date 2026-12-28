@@ -713,8 +713,8 @@ theorem runPartOf_parts (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.
       0 ≤ l ∧ l ≤ u ∧
       ((∃ es', contentIn memo parent = some (.range b es' ks) ∧ u ≤ Int.ofNat es'.length ∧
           es = (es'.drop l.toNat).take (u.toNat - l.toNat)) ∨
-        (contentIn memo parent = some (.ref b ks) ∧
-          es = (offsets l.toNat u.toNat).map fun j => b.below [Layout.slots, j])) := by
+        (contentIn memo parent = some (.ref b.toPlace ks) ∧
+          es = (offsets l.toNat u.toNat).map fun j => b.toPlace.below [Layout.slots, j])) := by
   unfold runPartOf at h
   obtain ⟨c, hp, h⟩ := Option.bind_eq_some_iff.1 h
   cases c with

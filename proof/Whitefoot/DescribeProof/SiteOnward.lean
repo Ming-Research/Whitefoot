@@ -18,7 +18,7 @@ namespace SiteSteps
 
 open _root_.Kernel.DescribeProof.Formed ReadyArrivalsProof FormsProof Others
 
-variable {R : Reader} {src : SourceProgram} {env : Env}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 
 /-! ## The way -/
 
@@ -107,18 +107,7 @@ goes on to no other. -/
 theorem run_stated (accepts : R.Accepts src) (reads : R.Reads src) {p : SPt} {a : ArrivalAt (R.setting src)}
     {inputs : SValuation → Prop} (run : SymRun (R.setting src) (R.symbolic src) (R.derives src) p a inputs) :
     ∃ st, R.stateAt src p = some st := by
-  have cases_ : ∀ q, (∃ st, R.stateAt src q = some st) ∨ SymCode.into (R.symbolic src) q = .step q [] := by
-    intro q
-    cases found : (R.symbolic src).table.find? (·.1 == q) with
-    | none =>
-      right
-      show (((R.symbolic src).table.find? (·.1 == q)).map (·.2)).getD (.step q []) = _
-      rw [found]
-      rfl
-    | some x =>
-      left
-      obtain rfl : x.1 = q := beq_iff_eq.1 (List.find?_some (p := fun y : SPt × Into (R.setting src) SPt => y.1 == q) found)
-      exact table_stated accepts reads x (List.mem_of_find?_eq_some found)
+  have cases_ := stated_or_stays accepts reads
   induction run
   case others ih => exact ih
   case step into at_ _ _ _ =>
@@ -210,7 +199,7 @@ theorem took_lookup (j : String) (i : Nat) (x : String) : ∀ took : List (Strin
 /-- The record of an activation that arrives past a member's return took, at a
 join where it stands, the edge from the member's statement. -/
 theorem member_record {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
+    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
     (arrives : Reader.Arrives (m :: prior) s f) {r : ArrivalRecord SourcePt}
     (record : recordOf R src prior s f.readAct = some r)
     (here : joinPoint r.last f.point = PointReading.statement f.point) :

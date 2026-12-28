@@ -1,4 +1,3 @@
-import Lean.Data.Json
 import Fixtures.Provisional
 import Fixtures.FragmentRelations
 import Fixtures.SourceStates
@@ -6,13 +5,16 @@ import Fixtures.SourcedReads
 import Whitefoot.StateJudgments
 import Whitefoot.ObligationProblem.Derives
 import SpecText
-import Overlay
+import Cases
 import Fixtures.Types
 import Fixtures.OwnershipCases
+import Fixtures.EntryArguments
 import Fixtures.Probes
+import Fixtures.RecordSites
+import Whitefoot.ReadRecords.Program
 import Fixtures.CallFragment
 import Fixtures.CallForms
-import WhitefootProof.Parser
+import Fixtures.Fragment.Parser
 import Fixtures.ConcurrencyCases
 import Whitefoot.RelayCase
 import Fixtures.FirstCaseStates
@@ -25,8 +27,7 @@ import RunChecks.Ownership
 
 /-!
 `lake exe runs`, run from this directory, runs the machine of the model of
-`spec/next/` (the modules under `Whitefoot`) on the conformance cases of the older
-model's fragment (`fragment-cases.txt`). Each case's source passes the
+`spec/` (the modules under `Whitefoot`) on the conformance cases of the fragment (`fragment-cases.txt`). Each case's source passes the
 syntactic stages of part L2 (`judgeRecord`), its derivation tree is read as
 a source (`readSource`), and the machine executes the construct table's rows
 (`Rows.lean`) under the provisional parameters of `Fixtures/FragmentRelations.lean`.
@@ -110,29 +111,24 @@ Then it checks the module model (part L13) in two sections, and last the
 transcribed cases of chapters 12 and 7 (parts L12 and L4).
 
 - Section A judges graph formation on every case root with a `modules.wfg`
-  and on the standard library, each graph read by the provisional reader
+  and on the standard library, each graph record read from its bytes
   (`Fixtures/GraphReader.lean`). Each case of `graphProbes` must fail with
   its rule; every other root must form, its bound unit's records being
   exactly the case's `module.wfm` and `.wf` files. A case whose expectation
   is a list of diagnostics, and a graph the reader cannot read whose
   expected rule is lexical, grammatical or canonical, are outside.
 - Section C checks each probe of `Fixtures/Probes.lean` against the manifest
-  as the draft reads it: `check-spec-next.py --overlay` writes each case's
-  expectation through the ledger, the ready lines and the rule maps, `Overlay.lean` reads it,
-  and this program keeps no map or ledger logic of its own. A probe's case
-  must be in the table, which a case the ledger removes is not; its kind must
-  be its case's, and a rejecting probe's rule the rule its case's rule maps
-  to, or one of that rule's destinations while the case owes a ledger entry. Each transcribed
+  by kind and, for a rejecting probe, the exact rule. Each transcribed
   directory must have the graph records, files and records the reader reads
-  from the case, and each transcribed bundle the case's file. The fixture
-  choice's rule order must follow the draft's.
+  from the case, and each transcribed bundle the case's file. Each
+  transcribed record must be what the reader gives for the case's bytes, sites
+  included (`Fixtures/RecordSites.lean`), and the records read in place of the
+  transcribed ones must give the probe's verdict. The fixture choice's rule
+  order must follow the specification's.
 - The records of `Fixtures/ConcurrencyCases.lean` are checked against the
-  same overlay, which also holds the cases a ledger entry adds. Each record's
-  case must be in the table, which a case the ledger removes is not, with the
-  record's kind; the model's
-  verdict must be that kind, a reject's rejection naming the record's rule,
-  which must be the rule its case's rule maps to, or one of that rule's
-  destinations while the case owes a ledger entry, and a run's script must
+  same manifest. Each record must give its case's kind and the model must
+  give that verdict. A rejection must name the recorded rule and agree with
+  the case's rejection. A run's script must
   reach the case's exit.
 
 The record of each case transcribed for part L4 is then checked
@@ -164,16 +160,6 @@ def unitRecords (u : BoundUnit) (std : Bool) : List String :=
 def treeRecords (h : Host) (std : Bool) : List String :=
   sorted ((h.files.filter fun f => underStd f.1 == std && isRecordName f.2).map fileKey)
 
-/-- Each manifest case's id and expectation. -/
-def expectations (manifest : String) : List (String × Lean.Json) :=
-  (manifest.splitOn "\n").filterMap fun line =>
-    match Lean.Json.parse line with
-    | .ok j =>
-      match (j.getObjValAs? String "id").toOption, (j.getObjVal? "expect").toOption with
-      | some id, some e => some (id, e)
-      | _, _ => none
-    | .error _ => none
-
 structure SectionA where
   roots : Nat := 0
   rejected : Nat := 0
@@ -182,18 +168,19 @@ structure SectionA where
   problems : Array String := #[]
 
 /-- Graph formation on every case root and on the standard library. -/
-def sectionA (manifest : String) : IO SectionA := do
-  let expects := expectations manifest
+def sectionA (cases : List Conformance.Case) : IO SectionA := do
   let mut a : SectionA := {}
   let ids := sorted ((← casesDir.readDir).toList.map (·.fileName))
   for id in ids do
     unless (← (casesDir / id / "modules.wfg").pathExists) do continue
     a := { a with roots := a.roots + 1 }
-    let expect := (expects.lookup id).getD .null
-    if (expect.getObjVal? "diagnostics").toOption.isSome then
+    let some c := cases.find? (·.id == id) | do
+      a := { a with problems := a.problems.push s!"{id}: no manifest case for this graph" }
+      continue
+    if c.multiple then
       a := { a with outside := a.outside + 1 }
       continue
-    let rule := (expect.getObjValAs? String "rule").toOption.getD ""
+    let rule := c.rejections.headD ""
     let expected := Fixtures.graphProbes.find? (·.id == id)
     match ← Reader.readModuleProgram (casesDir / id) stdRootPath with
     | .error why =>
@@ -258,25 +245,54 @@ def transcriptionProblems (id : String) (p : Program) : IO (List String) := do
       ps := ps ++ [s!"{id}: the transcribed records {records} are not the case's {treeRecords q.host false}"]
     return ps
 
-/-- The problems of one probe against its case's overlay line. -/
-def probeProblems (cases : List Overlay.Case) (pr : Fixtures.Probe) : IO (List String) := do
+/-- The problems of a transcribed record against the record read from its
+case's bytes. A record that keeps a `frontier` transcribes a text that has no
+derivation: it is not read, and the text must indeed have none. -/
+def recordProblems (id : String) (f : FileId) (written : RecordView) (text : Bytes) :
+    List String × Option RecordView :=
+  let named := s!"{id}: {fileKey f}"
+  match ReadRecords.treeOf .source text with
+  | none =>
+    (if written.frontiers.isEmpty then [s!"{named}: the case's record has no derivation"] else [], none)
+  | some t =>
+    let read : RecordView := L3.SourceRecord.assemble (t.kids.map (ReadRecords.readItem f))
+    let unread := t.kids.flatMap (ReadRecords.unreadIn f)
+    let ps := (if written.frontiers.isEmpty then [] else ["the case's record has a derivation"]) ++
+      (unread.map fun u => s!"the reader leaves {reprStr u} unread") ++
+      Records.differences written read ++ Records.textFaults text read
+    (ps.map (s!"{named}: " ++ ·), some read)
+
+/-- The problems of a probe's transcribed records, and of the verdict on the
+records read in their place. -/
+def readProblems (pr : Fixtures.Probe) (p : Program) (pathOf : FileId → System.FilePath) : IO (List String) := do
+  let mut ps : List String := []
+  let mut records : List (FileId × RecordView) := []
+  for (f, r) in p.records do
+    if underStd f.1 then
+      records := records ++ [(f, r)]
+      continue
+    let (found, read) := recordProblems pr.id f r (← Reader.readBytes (pathOf f))
+    ps := ps ++ found
+    records := records ++ [(f, read.getD r)]
+  unless { pr with program := some { p with records } }.agrees do
+    ps := ps ++ [s!"{pr.id}: the records read from the case do not give the probe's verdict"]
+  return ps
+
+/-- The problems of one probe against its case's manifest line. -/
+def probeProblems (cases : List Conformance.Case) (pr : Fixtures.Probe) : IO (List String) := do
   match cases.find? (·.id == pr.id) with
-  | none => return [s!"{pr.id}: the overlay has no such case: the manifest lacks it or the ledger removes it"]
+  | none => return [s!"{pr.id}: the manifest has no such case"]
   | some o =>
     let mut ps : List String := []
-    let rejectionRules := o.rejections.flatMap fun rs => rs
+    let rejectionRules := o.rejections
     let kindAgrees := match pr.kind with
       | .accept => o.kind == "accept" || o.kind == "run"
       | .reject => o.kind == "reject"
     unless kindAgrees do ps := ps ++ [s!"{pr.id}: the probe's kind is not the case's {o.kind}"]
     match pr.kind, pr.rule with
     | .reject, some r =>
-      if o.owed then
-        unless rejectionRules.contains r do
-          ps := ps ++ [s!"{pr.id}: {r} is not among the destinations {rejectionRules} of the case's rule"]
-      else
-        unless rejectionRules == [r] do
-          ps := ps ++ [s!"{pr.id}: {r} is not the rule {rejectionRules} the case's rule maps to"]
+      unless rejectionRules == [r] do
+        ps := ps ++ [s!"{pr.id}: the probe rejects by {r}, the case by {rejectionRules}"]
     | .reject, none => ps := ps ++ [s!"{pr.id}: a rejecting probe names no rule"]
     | .accept, _ => pure ()
     match pr.program with
@@ -285,12 +301,17 @@ def probeProblems (cases : List Overlay.Case) (pr : Fixtures.Probe) : IO (List S
       match p.main with
       | .bundle [f] =>
         unless f.1 == [] && f.2 == s!"{pr.id}.wf" &&
-            (o.source == s!"tests/conformance/cases/{f.2}" || o.source == s!"tests/conformance/next/cases/{f.2}") do
+            o.source == s!"tests/conformance/cases/{f.2}" do
           ps := ps ++ [s!"{pr.id}: the transcribed bundle {fileKey f} is not the case's {o.source}"]
+        if ps.isEmpty then ps := ← readProblems pr p fun _ => "../" ++ o.source
       | .bundle _ => ps := ps ++ [s!"{pr.id}: a transcribed bundle of several records"]
       | .graph _ =>
         if o.source == s!"tests/conformance/cases/{pr.id}" then
           ps := ps ++ (← transcriptionProblems pr.id p)
+          if ps.isEmpty then
+            ps := ← readProblems pr p fun f =>
+              (f.1 ++ [f.2] : List String).foldl (fun (d : System.FilePath) (n : String) => d / n)
+                (casesDir / pr.id)
         else ps := ps ++ [s!"{pr.id}: the case {o.source} is not a directory"]
     return ps
 
@@ -299,25 +320,22 @@ structure SectionC where
   constructed : Nat := 0
   problems : Array String := #[]
 
-/-- The probes against the manifest as `overlay` gives it, and the fixture
-choice's rule order against the draft's. -/
-def sectionC (overlay : Except String (List Overlay.Case)) : IO SectionC := do
+/-- The probes against the manifest, and the fixture
+choice's rule order against the specification's. -/
+def sectionC (cases : List Conformance.Case) : IO SectionC := do
   let mut c : SectionC := {}
-  let draft := (parseSpec (← IO.FS.readFile "../spec/next/kernel-spec.md")).toList.map (·.id)
-  unless isSubsequence Fixtures.ruleOrder draft do
-    c := { c with problems := c.problems.push "the fixture choice's rule order is not the draft's" }
-  match overlay with
-  | .error why => c := { c with problems := c.problems.push why }
-  | .ok cases =>
-    for pr in Fixtures.probes do
-      if pr.program.map Fixtures.runProbe == some .unfinished then
-        c := { c with problems := c.problems.push s!"{pr.id}: unfinished entry walk at fuel {Fixtures.probeFuel}" }
-      if !pr.inManifest then
-        c := { c with constructed := c.constructed + 1 }
-        continue
-      let ps ← probeProblems cases pr
-      if ps.isEmpty then c := { c with checked := c.checked + 1 }
-      else c := { c with problems := c.problems ++ ps.toArray }
+  let rules := (parseSpec (← IO.FS.readFile "../spec/kernel-spec.md")).toList.map (·.id)
+  unless isSubsequence Fixtures.ruleOrder rules do
+    c := { c with problems := c.problems.push "the fixture choice's rule order is not the specification's" }
+  for pr in Fixtures.probes do
+    if pr.program.map Fixtures.runProbe == some .unfinished then
+      c := { c with problems := c.problems.push s!"{pr.id}: unfinished entry walk at fuel {Fixtures.probeFuel}" }
+    if !pr.inManifest then
+      c := { c with constructed := c.constructed + 1 }
+      continue
+    let ps ← probeProblems cases pr
+    if ps.isEmpty then c := { c with checked := c.checked + 1 }
+    else c := { c with problems := c.problems ++ ps.toArray }
   if c.checked == 0 then
     c := { c with problems := c.problems.push "no module probe was checked" }
   return c
@@ -326,7 +344,7 @@ end Kernel.Modules.Runs
 
 open Kernel
 
-/-- The steps a case may take, as the older model's comparison allows. -/
+/-- The steps a case may take, as the fragment reader's comparison allows. -/
 def budget : Nat := 10000000
 
 def stopText : Stop → String
@@ -341,9 +359,9 @@ def describe {P : Type} : Outcome P → String
   | .outOfFuel _ => s!"took {budget} steps without ending"
 
 /-- The problem of one transcribed case of chapter 12 against its case `o` in
-the overlay, if any. -/
-def caseProblem (c : Probe.Cases.Case) (o : Overlay.Case) : Option String :=
-  let rejectionRules := o.rejections.flatMap fun rs => rs
+the manifest, if any. -/
+def caseProblem (c : Probe.Cases.Case) (o : Conformance.Case) : Option String :=
+  let rejectionRules := o.rejections
   let expected : Option Probe.Cases.Kind := match o.kind with
     | "accept" => some .accept
     | "reject" => some .reject
@@ -354,13 +372,9 @@ def caseProblem (c : Probe.Cases.Case) (o : Overlay.Case) : Option String :=
   else
     match c.kind, c.verdict with
     | .reject, .reject r =>
-      -- As for a probe: one of the destinations while the case owes a
-      -- ledger entry, else the one rule its case's rule maps to.
-      let fits := if o.owed then rejectionRules.contains c.rule else rejectionRules == [c.rule]
       if r.rule != c.rule then some s!"the model rejects with {r.rule}, the record says {c.rule}"
-      else if fits then none
-      else if o.owed then some s!"{c.rule} is not among the destinations {rejectionRules} of the case's rule"
-      else some s!"{c.rule} is not the rule {rejectionRules} the case's rule maps to"
+      else if rejectionRules == [c.rule] then none
+      else some s!"the record rejects by {c.rule}, the case by {rejectionRules}"
     | .accept, .accept => none
     | .run, .exit code =>
       match o.exit with
@@ -369,12 +383,12 @@ def caseProblem (c : Probe.Cases.Case) (o : Overlay.Case) : Option String :=
     | _, .reject r => some s!"the model rejects with {r.rule} at {r.location}: {r.payload}"
     | _, _ => some s!"the model's verdict is not a {o.kind}"
 
-/-- The problems of the transcribed cases of chapter 12 against the overlay,
+/-- The problems of the transcribed cases of chapter 12 against the manifest,
 each a line. -/
-def checkCases (cases : List Overlay.Case) : Array String :=
+def checkCases (cases : List Conformance.Case) : Array String :=
   Probe.Cases.all.toArray.filterMap fun c =>
     let problem := match cases.find? (·.id == c.id) with
-      | none => some "the overlay has no such case: the manifest lacks it or the ledger removes it"
+      | none => some "the manifest has no such case"
       | some o => caseProblem c o
     problem.map fun p => s!"{c.id} (Fixtures/ConcurrencyCases.lean): {p}"
 
@@ -1983,11 +1997,14 @@ def recordProblems (recorded : String) (computed : List (String × String)) : Li
     (if lines.length == lines.eraseDups.length then [] else ["monitor-totals.txt repeats a line"])
 
 def main : IO UInt32 := do
-  let manifest ← IO.FS.readFile "../tests/conformance/manifest.jsonl"
+  let cases ← match ← Conformance.load with
+    | .error why => throw (IO.userError why)
+    | .ok cs => pure cs
   let listed := (← IO.FS.readFile "fragment-cases.txt").splitOn "\n"
     |>.map (fun l => ofChars (l.toList.filter (!·.isWhitespace)))
     |>.filter fun l => !l.isEmpty && !l.startsWith "#"
   let breakFree ← IO.FS.readFile "../tests/conformance/cases/ent5-pos-break-free-inner-return-kill.wf"
+  let labelRepeated ← IO.FS.readFile "../tests/conformance/cases/reject-sysentry-label-repeated.wf"
   -- One entry a line, in name order: a new entry goes at its name's place.
   let mut problems : Array String := List.toArray <| []
     ++ armScopeEndProbeProblems
@@ -1995,6 +2012,7 @@ def main : IO UInt32 := do
     ++ declaredTypeProbeProblems
     ++ headerWritesProbeProblems breakFree
     ++ joinProbeProblems
+    ++ OwnFixture.EntryArguments.labelRepeatedProblems labelRepeated
     ++ matchCornerProbeProblems
     ++ matchProbeProblems
     ++ monitorProbeProblems
@@ -2014,7 +2032,6 @@ def main : IO UInt32 := do
   let mut evaluated : Array String := #[]
   let mut instances : Array (PlaceKind × Nat) := #[]
   let mut records : List (String × String) := []
-  let mut expects : Array (String × Lean.Json) := #[]
   -- What the state monitor decided over every case: the cases it ran,
   -- arrivals, those that repeated an arrival decided before, contents by the
   -- transfer that made each version, and facts by STATE-2's row.
@@ -2031,16 +2048,13 @@ def main : IO UInt32 := do
   let mut premiseMs := 0
   let mut formationJudged := 0
   let mut formationMs := 0
-  for line in manifest.splitOn "\n" do
-    if line.toList.all Char.isWhitespace || line.startsWith "#" then continue
-    let json ← match Lean.Json.parse line with
-      | .ok j => pure j
-      | .error e => throw (IO.userError s!"a manifest line is not JSON: {e}")
-    let some id := (json.getObjValAs? String "id").toOption | continue
-    let some expect := (json.getObjVal? "expect").toOption | continue
-    expects := expects.push (id, expect)
+  for id in listed do
+    unless cases.any (·.id == id) do
+      problems := problems.push s!"{id}: listed in fragment-cases.txt but not in the manifest"
+  for item in cases do
+    let id := item.id
     unless listed.contains id do continue
-    let some kind := (expect.getObjValAs? String "kind").toOption | continue
+    let kind := item.kind
     unless kind == "run" || kind == "accept" do continue
     let bytes := (← IO.FS.readBinFile s!"../tests/conformance/cases/{id}.wf").toList.map (·.toNat)
     match judgeRecord .source bytes with
@@ -2092,7 +2106,7 @@ def main : IO UInt32 := do
         problems := problems.push s!"{id} ({kind}): {f}"
       if kind == "run" then
         runCases := runCases + 1
-        let expected := (expect.getObjValAs? Int "exit").toOption.getD 0
+        let expected := item.exit.getD 0
         match o.value.bind Fixture.statusOf with
         | some code =>
           if code == expected then ran := ran + 1
@@ -2123,34 +2137,27 @@ def main : IO UInt32 := do
   for n in never do
     IO.println n
   for (id, _) in TypeProbe.notProbed do
-    unless expects.any (·.1 == id) do
+    unless cases.any (·.id == id) do
       problems := problems.push s!"{id}: a case listed as not probed is not in the manifest"
   IO.println s!"probes: {TypeProbe.notProbed.length} cases of part L3 are listed as not probed"
-  let overlay ← Overlay.load
-  let a ← Kernel.Modules.Runs.sectionA manifest
+  let a ← Kernel.Modules.Runs.sectionA cases
   IO.println (s!"runs, section A: {a.roots} case roots with a graph record: {a.rejected} rejected by graph " ++
     s!"formation with their rules, {a.formed} formed with their records, {a.outside} outside; " ++
     s!"lib/std judged")
-  let c ← Kernel.Modules.Runs.sectionC overlay
-  IO.println (s!"runs, section C: {c.checked} module probes agree with the manifest as the draft reads it, " ++
+  let c ← Kernel.Modules.Runs.sectionC cases
+  IO.println (s!"runs, section C: {c.checked} module probes agree with the manifest, " ++
     s!"{c.constructed} constructed probe outside the manifest")
-  let (l6Problems, l6Counts) ← Kernel.CallRuns.l6Pass listed overlay
+  let (l6Problems, l6Counts) ← Kernel.CallRuns.l6Pass listed cases
   IO.println l6Counts
   problems := problems ++ a.problems ++ c.problems ++ l6Problems
-  -- Section C reports an overlay that cannot be read.
-  if let .ok overlaid := overlay then
-    let caseProblems := checkCases overlaid
-    IO.println (s!"runs: {Probe.Cases.all.length - caseProblems.size} of {Probe.Cases.all.length} " ++
-      s!"transcribed cases of chapter 12 agree with the overlay")
-    problems := problems ++ caseProblems
-    let cases := (manifest.splitOn "\n").filterMap fun line =>
-      match Lean.Json.parse line with
-      | .ok j => (j.getObjValAs? String "id").toOption.map (·, j)
-      | .error _ => none
-    let (ownProblems, agree) := checkOwnershipCases cases overlaid
-    let transcribed := OwnFixture.cases.filter (·.id.isSome)
-    IO.println s!"runs: {agree} of {transcribed.length} cases transcribed for part L4 agree with the draft's verdicts"
-    problems := problems ++ ownProblems
+  let caseProblems := checkCases cases
+  IO.println (s!"runs: {Probe.Cases.all.length - caseProblems.size} of {Probe.Cases.all.length} " ++
+    s!"transcribed cases of chapter 12 agree with the manifest")
+  problems := problems ++ caseProblems
+  let (ownProblems, agree) := checkOwnershipCases cases
+  let transcribed := OwnFixture.cases.filter (·.id.isSome)
+  IO.println s!"runs: {agree} of {transcribed.length} cases transcribed for part L4 agree with the specification's verdicts"
+  problems := problems ++ ownProblems
   IO.println (s!"states: the state monitor ran {monitored} cases of the {runCases + acceptCases} run and " ++
     s!"accept cases run; STATE-1 decided at {arrivals} arrivals, {again} of them the same roots' contents " ++
     s!"and witness as the arrival last decided at their point")
@@ -2247,11 +2254,11 @@ def main : IO UInt32 := do
   -- Programs that call supplied and host functions, transfer to themselves or
   -- return a call in a result list (`Fixtures/CallForms.lean`).
   for name in CallForms.caseNames do
-    match (Kernel.Modules.Runs.expectations manifest).lookup name with
+    match cases.find? (·.id == name) with
     | none => problems := problems.push s!"calls: {name}: the manifest has no such case"
     | some expect =>
-      let status := ((expect.getObjValAs? Int "exit").toOption).getD 0
-      let text ← IO.FS.readFile (Kernel.Modules.Runs.casesDir / s!"{name}.wf")
+      let status := expect.exit.getD 0
+      let text ← IO.FS.readFile s!"../{expect.source}"
       let found := CallForms.caseProblems name text status
       if found.isEmpty then IO.println s!"runs: {name}, with its supplied and host calls, ends with status {status}"
       problems := problems ++ found.toArray

@@ -988,8 +988,9 @@ def valueReads (st : State σ) (xs : List String) : List Term :=
       | none => []
     | none => []
 
-/-- TYPE-6 separates each binding that this conversion reads from the
-constants. An unrelated occurrence of a constant needs no binding. -/
+/-- Each binding that this conversion reads has a name apart from the setting's
+constants: by TYPE-6 where the two compete, and otherwise by the names the
+reader gives the constants (`ChapterInput.consts`). An unrelated occurrence of a constant needs no binding. -/
 def bindingsApart (st : State σ) (xs : List String) : Bool :=
   (st.valueReads xs).all fun t => match t with
     | .name x => (σ.constant x).isNone
@@ -1299,13 +1300,16 @@ def measuredName (st : State σ) (name : String) : String :=
 
 /-- An origin shared by several inputs keeps the conditions that all its
 routes imply. The route table retains the choices used at an arrival. -/
-private def mergeOrigin (origins : List (String × Cond)) (entry : String × Cond) :
+def mergeOrigin (origins : List (String × Cond)) (entry : String × Cond) :
     List (String × Cond) :=
   if let some old := origins.lookup entry.1 then
     origins.map fun e => if e.1 == entry.1 then (e.1, old.filter entry.2.contains) else e
   else origins ++ [entry]
 
-private structure ReadOrigins where
+/-- Where a reference value's targets are stored: the node or join its name
+leads to, and each node that stores targets of it with the conditions every
+route to that node has. -/
+structure ReadOrigins where
   source : String
   conditions : List (String × Cond)
 

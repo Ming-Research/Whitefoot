@@ -7,7 +7,7 @@ import Whitefoot.ObligationProblem.Derives
 # The fragment's states over part L2's rows, by part L8's rules
 
 The library's symbolic code of a source (`Whitefoot/StateSourceCode.lean`),
-instantiated for the older model's fragment, so that `Runs.lean` can decide
+instantiated for the fragment reader's fragment, so that `Runs.lean` can decide
 STATE-1 at every arrival of the runs of its cases. What the library reads of
 typing, declarations and relations comes from the fragment's readers:
 `FnInfo`'s types, `exprTy`, and `fnRelations` for each function's contract,
@@ -114,6 +114,8 @@ def arrayCells : TypeCells Whitefoot.Ty where
   scalar _ v := v.isInt 64 false
   releaseAction _ := false
   word := .int .u64
+  size _ := none
+  noValue _ := false
 
 /-- What chapter 11 reads of the fragment and of the types a source declares,
 beside part L7's `fragmentSettingOf`. -/

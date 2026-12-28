@@ -43,7 +43,9 @@ end ends the object's life before the binding leaves scope.
 The real rows: `controlMatches` holds of the further handle, the begin, the
 end and the binding's scope exit the construct table's rows of the first case
 end with, against the transcription, and not of the further handle against a
-body that names another binding.
+body that names another binding, nor of the begin with an object named beside
+its target: the machine runs such a statement, and chapter 7's events do not
+describe it yet (#2125).
 -/
 
 namespace OwnFixture
@@ -87,7 +89,7 @@ def firstMain (handle : String := handleM) : Body T :=
 `value^`, its block, its end, its binding's scope exit, the release of
 `cell`, and the return. -/
 def firstWait : Body T :=
-  { params := [("cell", "Shared", .own)], locals := [(valueW, "u64", .ref)], result := some "unit",
+  { params := [("cell", "Shared", .own)], locals := [(valueW, "u64", .ref)], results := ["unit"],
     nodes := [
       nd [.atomicBegin valueW (B "cell") [via valueW]] [1],
       nd [.assign (via valueW) (.leaf (lit (u 2))), .scopeExit []] [2],
@@ -276,7 +278,7 @@ def atomicG : Lowered := { prog := [
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.atomicBegin "v" (B "h") []] [2],
-      nd [.call 1 [.own (mv (B "h"))] [] none false] [3],
+      nd [.call 1 [.own (mv (B "h"))] [] [] false] [3],
       nd [.assign (via "v") (.leaf (lit (u 1))), .scopeExit []] [4],
       nd [.atomicEnd "v"] [5],
       nd [.scopeExit [["v"]]] [6],
@@ -343,6 +345,11 @@ def atomicMatches (handle : String) (j : Nat) : ActId × Store × Control Source
     | some (c, st0, node) => controlMatches c 0 prog atomicNodeOf (fun _ => 0) st0 node.evs store act ctl
     | none => false
 
+/-- The same begin, naming its own object a second time beside its target. -/
+def besideItself : ActId × Store × Control SourcePt → ActId × Store × Control SourcePt
+  | (act, store, .atomicBegin o h n) => (act, store, .atomicBegin o { h with beside := [o] } n)
+  | s => s
+
 /-- The name of a control's kind, for a message. -/
 def ctlKind : Control SourcePt → String
   | .share .. => "share"
@@ -379,6 +386,7 @@ def ctlText : Control SourcePt → String
      problem (atomicMatches handleM 3 s) s!"the further handle does not match: {ctlText s.2.2}" ++
      problem (!atomicMatches "other" 3 s) "the further handle matches another binding" ++
      problem (atomicMatches handleM 5 b) s!"the begin does not match: {ctlText b.2.2}" ++
+     problem (!atomicMatches handleM 5 (besideItself b)) "a begin that names an object beside its target matches" ++
      problem (atomicMatches handleM 7 e) s!"the end does not match: {ctlText e.2.2}" ++
      problem (atomicMatches handleM 8 x) s!"the binding's scope exit does not match: {ctlText x.2.2}"
    | _, _, _, _ => ["no row at a point"])

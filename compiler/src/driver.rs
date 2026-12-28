@@ -9,7 +9,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod cache;
 mod diagnostic;
-mod draft_rules;
 mod entry_records;
 mod module_syntax;
 mod packages;
@@ -36,14 +35,10 @@ use diagnostic::{Anchor, Head, Record};
 pub use diagnostic::{
     DiagnosticFormat, rejection_kinds, render_driver_failure, render_driver_note,
 };
-use draft_rules::FrontEnd;
-pub use draft_rules::{
-    check_module_entry_under, check_module_program_under, check_module_under, check_under,
-    compile_with_overlap_under,
-};
+pub use redundant_deletion::{RedundantDeletion, delete_redundant_in_program, delete_redundant_sources};
 pub use packages::{
     FormattedFile, ModuleProgramFailure, form_module_program_graph,
-    form_module_program_graph_under, format_module_program,
+    format_module_program,
 };
 
 use crate::backend::emitter::{LlvmModule, emit_prepared_llvm, prepare_dispatch_layout};
@@ -229,6 +224,9 @@ pub struct CompilationFailure {
     record: Box<Record>,
     coordinate: Option<crate::SyntaxCoordinate>,
     additional: Vec<Self>,
+    /// What the request that deletes redundant source reads of a semantic
+    /// rejection [DIAG-3].
+    redundant: Option<Box<redundant_deletion::Found>>,
 }
 
 /// One source rejection's structured evidence, retained in recorded verdicts.
@@ -338,6 +336,7 @@ impl CompilationFailure {
             record: Box::new(Record::opaque(&detail)),
             coordinate: None,
             additional: Vec::new(),
+            redundant: None,
         }
     }
 
@@ -347,8 +346,8 @@ impl CompilationFailure {
                 CompilationStage::TargetLayout,
                 CompilationFailureKind::TargetLayout,
             ),
-            // An unavailable compiler-owned body, or a map the draft's rules
-            // place where this lowering builds none, is a capability stop
+            // An unavailable compiler-owned body, or a map placed
+            // where this lowering builds none, is a capability stop
             // after semantic acceptance, never a source verdict.
             LoweringFailure::UnimplementedPreludeRow(_)
             | LoweringFailure::Rewrite {
@@ -543,6 +542,7 @@ impl CompilationFailure {
             )),
             coordinate: None,
             additional: Vec::new(),
+            redundant: None,
         }
     }
 
@@ -562,6 +562,22 @@ impl CompilationFailure {
             record: Box::new(Record::placed(issue, bundle, at)),
             coordinate: None,
             additional: Vec::new(),
+            redundant: None,
+        }
+    }
+
+    /// A capability stop of the semantic checker: never a source verdict, but
+    /// the node that needed the capability is still where the writer looks.
+    fn unsupported(unsupported: &crate::semantic::SemanticUnsupported, bundle: &SourceBundle) -> Self {
+        let coordinate = unsupported.node.coordinate();
+        Self {
+            stage: CompilationStage::Semantics,
+            kind: CompilationFailureKind::Unsupported,
+            rule_id: None,
+            record: Box::new(Record::located(unsupported, bundle, coordinate, Anchor::Start)),
+            coordinate: Some(coordinate),
+            additional: Vec::new(),
+            redundant: None,
         }
     }
 
@@ -593,6 +609,7 @@ impl CompilationFailure {
                 record,
                 coordinate: Some(coordinate),
                 additional: Vec::new(),
+                redundant: None,
             }
         } else {
             Self {
@@ -602,8 +619,27 @@ impl CompilationFailure {
                 record,
                 coordinate: Some(coordinate),
                 additional: Vec::new(),
+                redundant: None,
             }
         }
+    }
+
+    /// The semantic rejection `issue` of `resolved`, with the deletions that
+    /// repair it and the further rejections of the same judgment [DIAG-3].
+    fn semantic(issue: &crate::semantic::SemanticIssue, resolved: &ResolvedSyntaxUnit, bundle: &SourceBundle) -> Self {
+        let mut failure = Self::at_source(
+            CompilationStage::Semantics,
+            issue.rule_id(),
+            issue,
+            bundle,
+            issue.location().coordinate(),
+            Anchor::Start,
+        );
+        failure.redundant = Some(Box::new(redundant_deletion::Found {
+            repairs: redundant_deletion::repairs(issue, resolved.syntax(), bundle),
+            further: issue.further.iter().map(|issue| Self::semantic(issue, resolved, bundle)).collect(),
+        }));
+        failure
     }
 
     /// Returns the stage of the first reported rejection.
@@ -707,7 +743,7 @@ impl CompilationFailure {
     }
 
     /// Returns the kind name this record's summary line prints, such as
-    /// `UndischargedBoundsObligation`: absent for a stop that prints none.
+    /// `UnprovedObligation`: absent for a stop that prints none.
     #[must_use]
     pub fn kind_name(&self) -> Option<&str> {
         self.record.kind()
@@ -764,7 +800,7 @@ pub fn compile(
 /// executable-caller construction, so a later target or backend failure cannot
 /// become a source rejection or erase successful source acceptance [STOR-6].
 pub fn check(inputs: &[SourceInput<'_>], limits: CompilerLimits) -> Result<(), CompilationFailure> {
-    check_under(inputs, limits, crate::RuleSet::Active)
+    with_checked_program(inputs, None, limits, crate::VerdictScope::Bundle, |_, _| Ok(()))
 }
 
 /// [`compile`] with the [PAR-1 candidate] overlap lowering named explicitly.
@@ -807,7 +843,7 @@ fn check_with_proof_receipts(
         inputs,
         None,
         limits,
-        (crate::RuleSet::Active, crate::VerdictScope::BUNDLE),
+        crate::VerdictScope::Bundle,
         Some(receipts),
         |_, _| Ok(()),
     )
@@ -856,7 +892,7 @@ pub fn compile_for_emission(
             written: None,
             fragments,
         },
-        FrontEnd::Active(cache),
+        cache,
     )
     .map(|reported| (reported.module, reported.ledger))
 }
@@ -948,7 +984,7 @@ fn form_graph_record(
         }
         Ok(Err(issue)) => Err(CompilationFailure::at_source(
             CompilationStage::ModuleGraph,
-            issue.rule_id(bundle.rule_set()),
+            issue.rule_id(),
             &issue,
             &bundle,
             issue.coordinate(),
@@ -971,18 +1007,9 @@ fn with_library_records<'input>(
     graph: &crate::ModuleGraph,
     inputs: &[SourceInput<'input>],
 ) -> Vec<SourceInput<'input>> {
-    with_library_records_under(graph, inputs, crate::RuleSet::Active)
-}
-
-/// [`with_library_records`] with the records `rule_set` states.
-fn with_library_records_under<'input>(
-    graph: &crate::ModuleGraph,
-    inputs: &[SourceInput<'input>],
-    rule_set: crate::RuleSet,
-) -> Vec<SourceInput<'input>> {
     let mut all = inputs.to_vec();
     all.extend(
-        crate::library::records(graph.modules(), |_| true, rule_set)
+        crate::library::records(graph.modules(), |_| true)
             .into_iter()
             .filter(|record| {
                 !inputs
@@ -1007,7 +1034,9 @@ pub fn check_module_program(
     inputs: &[SourceInput<'_>],
     limits: CompilerLimits,
 ) -> Result<(), CompilationFailure> {
-    check_module_program_under(graph, inputs, limits, crate::RuleSet::Active)
+    let inputs = &with_library_records(graph, inputs);
+    let modules = graph.program_modules().collect::<Vec<_>>();
+    require_module_verdicts(graph, inputs, &modules, limits, None)
 }
 
 /// Checks a module program through the same DIAG-1 program-wide syntax gate
@@ -1026,7 +1055,7 @@ pub fn check_module_program_with_cache(
 ) -> Result<(), CompilationFailure> {
     let inputs = &with_library_records(graph, inputs);
     let modules = graph.program_modules().collect::<Vec<_>>();
-    require_module_verdicts(graph, inputs, &modules, limits, FrontEnd::Active(Some(cache)))
+    require_module_verdicts(graph, inputs, &modules, limits, Some(cache))
 }
 
 /// Checks one module against the interfaces it may name [MOD-8]: the
@@ -1044,12 +1073,15 @@ pub fn check_module(
     interface_only: bool,
     limits: CompilerLimits,
 ) -> Result<(), CompilationFailure> {
-    draft_rules::check_module_under(
-        graph,
-        inputs,
-        (module, interface_only),
+    let inputs = &with_library_records(graph, inputs);
+    let target = registered_module(graph, module)?;
+    let selected = module_check_inputs(graph, inputs, target, interface_only);
+    with_checked_program(
+        &selected,
+        Some(graph.modules()),
         limits,
-        crate::RuleSet::Active,
+        crate::VerdictScope::Module(target),
+        |_, _| Ok(()),
     )
 }
 
@@ -1169,7 +1201,7 @@ pub enum CheckOutcome {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TaskKind {
     /// A definition that no longer repeats its interface declaration
-    /// [MOD-7].
+    /// [MOD-15].
     Definition,
     /// A function body, such as one whose call a changed declaration no
     /// longer admits.
@@ -1311,9 +1343,7 @@ fn module_verdict_using(
     cache: Option<&BuildCache>,
     prepared: Option<CanonicalSyntaxUnit>,
 ) -> Result<CheckVerdict, CompilationFailure> {
-    if let Some(cache) = cache
-        && let Some(pending) = validated_acceptance(graph, inputs, check, limits, cache)?
-    {
+    if let Some(pending) = validated_acceptance(graph, inputs, check, limits, cache)? {
         return Ok(CheckVerdict {
             subject: module.to_owned(),
             outcome: CheckOutcome::Accepted { pending },
@@ -1326,7 +1356,7 @@ fn module_verdict_using(
         cache,
         MODULE_VERDICTS,
         (&check.material, &check.reading),
-        || match check.run_using(graph, limits, FrontEnd::Active(cache), prepared) {
+        || match check.run_using(graph, limits, cache, prepared) {
             Ok(checked) => {
                 judged = checked;
                 let pending = judged
@@ -1439,7 +1469,7 @@ fn module_rejection(
             &rechecked,
             Some(graph.modules()),
             limits,
-            FrontEnd::Active(cache),
+            cache,
             crate::VerdictScope::Module(check.target),
             |_, _| Ok(()),
         ) {
@@ -1559,7 +1589,7 @@ fn impact_task(
     let implementation = item
         .is_some_and(|(record, _, _)| records[*record].role() == crate::SourceRole::Implementation);
     let kind = match (implementation, &function) {
-        (true, Some(_)) if failure.rule_id() == Some("MOD-7") => TaskKind::Definition,
+        (true, Some(_)) if failure.kind_name() == Some("Correspondence") => TaskKind::Definition,
         (true, Some(_)) => TaskKind::Body,
         _ => TaskKind::Declaration,
     };
@@ -1650,19 +1680,15 @@ impl<'input> ModuleCheck<'input> {
         let mut modules = graph.dependency_closure(target);
         modules.push(target);
         modules.sort();
-        // What every record of this check shares: the check's kind, its
-        // module and the graph facts it reads.
-        let mut facts = if interface_only {
-            b"interface-only\n".to_vec()
-        } else {
-            b"complete\n".to_vec()
-        };
+        // What every record of this check shares: its kind, its module and the graph facts it reads.
+        let kind = if interface_only { "interface-only" } else { "complete" };
+        let mut facts = format!("{kind}\n").into_bytes();
         push_module_line(&mut facts, "module", graph, target);
         push_graph_facts(&mut facts, graph, &modules);
-        let mut material = b"module-verdict 2\n".to_vec();
+        let mut material = b"module-verdict 4\n".to_vec();
         material.extend_from_slice(&facts);
         push_records(&mut material, graph, &selected);
-        let mut own = b"module-acceptance 1\n".to_vec();
+        let mut own = b"module-acceptance 3\n".to_vec();
         own.extend_from_slice(&facts);
         let own_records = selected
             .iter()
@@ -1688,7 +1714,7 @@ impl<'input> ModuleCheck<'input> {
         &self,
         graph: &crate::ModuleGraph,
         limits: CompilerLimits,
-        front: FrontEnd<'_>,
+        cache: Option<&BuildCache>,
         prepared: Option<CanonicalSyntaxUnit>,
     ) -> Result<Vec<Judged>, CompilationFailure> {
         let continuation = |_: CheckedProgram, resolved: &ResolvedSyntaxUnit| {
@@ -1709,14 +1735,14 @@ impl<'input> ModuleCheck<'input> {
             Some(canonical) => with_canonical_program_using(
                 canonical,
                 scope,
-                front.cache().map(|cache| cache as &dyn ProofReceipts),
+                cache.map(|cache| cache as &dyn ProofReceipts),
                 continuation,
             ),
             None => with_checked_program_using(
                 &self.selected,
                 Some(graph.modules()),
                 limits,
-                front,
+                cache,
                 scope,
                 continuation,
             ),
@@ -1903,8 +1929,11 @@ fn validated_acceptance(
     inputs: &[SourceInput<'_>],
     check: &ModuleCheck<'_>,
     limits: CompilerLimits,
-    cache: &BuildCache,
+    cache: Option<&BuildCache>,
 ) -> Result<Option<Vec<String>>, CompilationFailure> {
+    let Some(cache) = cache else {
+        return Ok(None);
+    };
     let Some(recorded) = cache
         .load(MODULE_VERDICTS, &check.own)
         .and_then(|payload| Acceptance::decode(&payload))
@@ -1945,14 +1974,8 @@ fn validated_acceptance(
         let accepted = if let Some(accepted) = cache.settled(&interface.material) {
             accepted
         } else {
-            let verdict = module_verdict(
-                graph,
-                inputs,
-                &module_name(graph, *module),
-                true,
-                limits,
-                Some(cache),
-            )?;
+            let name = module_name(graph, *module);
+            let verdict = module_verdict(graph, inputs, &name, true, limits, Some(cache))?;
             let accepted = matches!(verdict.outcome, CheckOutcome::Accepted { .. });
             cache.settle(&interface.material, accepted);
             accepted
@@ -1990,18 +2013,15 @@ fn require_module_verdicts(
     inputs: &[SourceInput<'_>],
     modules: &[crate::ModuleId],
     limits: CompilerLimits,
-    front: FrontEnd<'_>,
+    cache: Option<&BuildCache>,
 ) -> Result<(), CompilationFailure> {
-    let cache = front.cache();
     let checks = modules
         .iter()
         .map(|module| ModuleCheck::new(graph, inputs, *module, false))
         .collect::<Vec<_>>();
-    let prepared = module_syntax::prepare(graph, inputs, &checks, limits, front)?;
+    let prepared = module_syntax::prepare(graph, inputs, &checks, limits, cache)?;
     for (check, canonical) in checks.iter().zip(prepared) {
-        if let Some(cache) = cache
-            && validated_acceptance(graph, inputs, check, limits, cache)?.is_some()
-        {
+        if validated_acceptance(graph, inputs, check, limits, cache)?.is_some() {
             continue;
         }
         let reading = content_digest(&check.reading);
@@ -2013,7 +2033,7 @@ fn require_module_verdicts(
         }
         // A rejection is left to a module check, which records it with its
         // impact report; a build needs only its first failure.
-        let judged = check.run_using(graph, limits, front, canonical)?;
+        let judged = check.run_using(graph, limits, cache, canonical)?;
         if let Some(cache) = cache {
             record_acceptances(graph, inputs, check, &judged, limits, cache);
             let pending = judged
@@ -2317,7 +2337,7 @@ pub fn entry_verdict(
                 inputs,
                 &checks,
                 limits,
-                FrontEnd::Active(cache),
+                cache,
             ) {
                 Ok(prepared) => prepared,
                 Err(failure) => return outcome_of(Err(failure), inputs),
@@ -2352,7 +2372,7 @@ pub fn entry_verdict(
                     &selected,
                     Some(graph.modules()),
                     limits,
-                    FrontEnd::Active(cache),
+                    cache,
                     crate::VerdictScope::Composition,
                     |checked, resolved| admit_entry(&checked, resolved, &selection),
                 )
@@ -2798,7 +2818,17 @@ pub fn check_module_entry(
     entry: ModuleEntry<'_>,
     limits: CompilerLimits,
 ) -> Result<(), CompilationFailure> {
-    check_module_entry_under(graph, inputs, entry, limits, crate::RuleSet::Active)
+    let inputs = &with_library_records(graph, inputs);
+    let selection = entry_selection(graph, entry)?;
+    let (modules, selected) = composition_inputs(graph, inputs, selection.module);
+    require_module_verdicts(graph, inputs, &modules, limits, None)?;
+    with_checked_program(
+        &selected,
+        Some(graph.modules()),
+        limits,
+        crate::VerdictScope::Composition,
+        |checked, resolved| admit_entry(&checked, resolved, &selection),
+    )
 }
 
 /// The function a module program entry names [MOD-9].
@@ -2956,7 +2986,7 @@ fn build_module_entry_reporting(
                 }
             }
             entry_records::Comparison::Changed(changed) => {
-                require_module_verdicts(graph, inputs, &modules, limits, FrontEnd::Active(cache))?;
+                require_module_verdicts(graph, inputs, &modules, limits, cache)?;
                 verdicts_held = true;
                 if let Some(cache) = cache
                     && recorded
@@ -2986,7 +3016,7 @@ fn build_module_entry_reporting(
         }
     }
     if !verdicts_held {
-        require_module_verdicts(graph, inputs, &modules, limits, FrontEnd::Active(cache))?;
+        require_module_verdicts(graph, inputs, &modules, limits, cache)?;
     }
     let reported = compile_selected(
         &selected,
@@ -2994,7 +3024,7 @@ fn build_module_entry_reporting(
         limits,
         overlap,
         &selection,
-        FrontEnd::Active(cache),
+        cache,
     )?;
     if let Some(cache) = cache {
         let table = entry_records::RecordTable::build(
@@ -3088,7 +3118,7 @@ fn compile_reporting(
             written: None,
             fragments: false,
         },
-        FrontEnd::Active(None),
+        None,
     )
 }
 
@@ -3144,19 +3174,19 @@ fn compile_selected(
     limits: CompilerLimits,
     overlap: crate::OverlapLowering,
     selection: &Selection<'_>,
-    front: FrontEnd<'_>,
+    cache: Option<&BuildCache>,
 ) -> Result<Reported, CompilationFailure> {
     // A module program's modules have their verdicts before it composes; a
     // source bundle is one module.
     let scope = match modules {
         Some(_) => crate::VerdictScope::Composition,
-        None => crate::VerdictScope::BUNDLE,
+        None => crate::VerdictScope::Bundle,
     };
     with_checked_program_using(
         inputs,
         modules,
         limits,
-        front,
+        cache,
         scope,
         |checked, resolved| {
             if modules.is_some() {
@@ -3164,7 +3194,7 @@ fn compile_selected(
             }
             lower_selected(
                 inputs,
-                (modules, limits, overlap, front),
+                (modules, limits, overlap, cache),
                 selection,
                 resolved,
                 checked,
@@ -3184,7 +3214,7 @@ fn admit_entry(
         return Ok(());
     };
     let bundle = resolved.syntax().classified_bundle().source_bundle();
-    let rule = rejection.rule(bundle.rule_set());
+    let rule = rejection.rule();
     // A named entry's rejection is located at its `entry_decl` in the graph
     // record; an unnamed entry is written only in the build's selection.
     let at_entry = |issue: CompositionIssue| {
@@ -3347,7 +3377,7 @@ fn derive_syntax(
             let span = issue.span();
             return Err(CompilationFailure::at_source(
                 CompilationStage::Lexing,
-                issue.kind().rule_id(bundle.rule_set()),
+                issue.kind().rule_id(),
                 &issue,
                 bundle,
                 crate::SyntaxCoordinate::new(span.source(), span.start(), span.end()),
@@ -3370,7 +3400,7 @@ fn derive_syntax(
         }
     };
     let classified =
-        match classify_terminals(&lexed, bundle.rule_set().grammar_hash(), limits.terminals) {
+        match classify_terminals(&lexed, crate::ACTIVE_KERNEL_SPEC_HASH, limits.terminals) {
             TerminalOutcome::Complete(complete) => complete,
             TerminalOutcome::SourceIssue(issue) => {
                 let token = issue.token();
@@ -3525,14 +3555,14 @@ where
         inputs,
         modules,
         limits,
-        FrontEnd::Active(None),
+        None,
         scope,
         continuation,
     )
 }
 
-/// [`with_checked_program`] under `front`'s rules, whose checker takes and
-/// keeps proof receipts in its cache when it has one [MOD-8]. A reused
+/// [`with_checked_program`] whose checker takes and keeps proof receipts in
+/// `cache` when one is given [MOD-8]. A reused
 /// analysis keeps what later stages read of it, the permission evidence the
 /// permission table is judged from included
 /// (`check_semantics_with_receipts`), so the checked program is the same one
@@ -3541,7 +3571,7 @@ fn with_checked_program_using<T, F>(
     inputs: &[SourceInput<'_>],
     modules: Option<&[crate::ModuleRecord]>,
     limits: CompilerLimits,
-    front: FrontEnd<'_>,
+    cache: Option<&BuildCache>,
     scope: crate::VerdictScope,
     continuation: F,
 ) -> Result<T, CompilationFailure>
@@ -3552,8 +3582,8 @@ where
         inputs,
         modules,
         limits,
-        (front.rule_set(), scope),
-        front.cache().map(|cache| cache as &dyn ProofReceipts),
+        scope,
+        cache.map(|cache| cache as &dyn ProofReceipts),
         continuation,
     )
 }
@@ -3562,7 +3592,7 @@ fn with_program_receipts<T, F>(
     inputs: &[SourceInput<'_>],
     modules: Option<&[crate::ModuleRecord]>,
     limits: CompilerLimits,
-    (rule_set, scope): (crate::RuleSet, crate::VerdictScope),
+    scope: crate::VerdictScope,
     receipts: Option<&dyn ProofReceipts>,
     continuation: F,
 ) -> Result<T, CompilationFailure>
@@ -3570,13 +3600,12 @@ where
     F: FnOnce(CheckedProgram, &ResolvedSyntaxUnit) -> Result<T, CompilationFailure>,
 {
     let bundle = match modules {
-        Some(modules) => SourceBundle::with_prelude_and_modules_under(
+        Some(modules) => SourceBundle::with_prelude_and_modules(
             inputs,
             modules.to_vec(),
             limits.source,
-            rule_set,
         ),
-        None => SourceBundle::with_prelude_under(inputs, limits.source, rule_set),
+        None => SourceBundle::with_prelude(inputs, limits.source),
     }
     .map_err(CompilationFailure::source_envelope)?;
     let canonical = canonical_syntax(&bundle, limits, false)?;
@@ -3630,14 +3659,7 @@ where
             // line of the file the caller named, so it is printed the same
             // way a syntax rejection's is. A rejection in a concrete
             // instance also names the call that requested it [FN-2, MOD-8].
-            return Err(CompilationFailure::at_source(
-                CompilationStage::Semantics,
-                issue.rule_id(),
-                &issue,
-                &bundle,
-                issue.location().coordinate(),
-                Anchor::Start,
-            ));
+            return Err(CompilationFailure::semantic(&issue, &resolved, &bundle));
         }
         SemanticOutcome::ResolutionIssue { issue, .. } => {
             return Err(CompilationFailure::at_source(
@@ -3650,21 +3672,7 @@ where
             ));
         }
         SemanticOutcome::Unsupported { unsupported, .. } => {
-            // A capability stop is never a source verdict, but the node
-            // that needed the capability is still where the writer looks.
-            return Err(CompilationFailure {
-                stage: CompilationStage::Semantics,
-                kind: CompilationFailureKind::Unsupported,
-                rule_id: None,
-                record: Box::new(Record::located(
-                    &unsupported,
-                    &bundle,
-                    unsupported.node.coordinate(),
-                    Anchor::Start,
-                )),
-                coordinate: Some(unsupported.node.coordinate()),
-                additional: Vec::new(),
-            });
+            return Err(CompilationFailure::unsupported(&unsupported, &bundle));
         }
         SemanticOutcome::CompilerFailure { failure, .. } => {
             return Err(CompilationFailure::new(
@@ -3679,11 +3687,11 @@ where
 
 fn lower_selected(
     inputs: &[SourceInput<'_>],
-    (modules, limits, overlap, front): (
+    (modules, limits, overlap, cache): (
         Option<&[crate::ModuleRecord]>,
         CompilerLimits,
         crate::OverlapLowering,
-        FrontEnd<'_>,
+        Option<&BuildCache>,
     ),
     selection: &Selection<'_>,
     resolved: &ResolvedSyntaxUnit,
@@ -3731,7 +3739,7 @@ fn lower_selected(
             limits,
             overlap,
             &caller_selection,
-            front,
+            cache,
         ) {
             Ok(reported) => return Ok(reported),
             // The JSON rendering is one line by construction, which is what an
@@ -3758,10 +3766,7 @@ fn lower_selected(
     // the judgment's own lines. The judgment reports the same verdicts with or
     // without `--par`; these lines report an actualization, which only a
     // compilation that asked for one has.
-    let mut ledger: Vec<String> = permission_ledger
-        .into_iter()
-        .map(|line| line.text)
-        .collect();
+    let mut ledger = permission_ledger;
     ledger.extend_from_slice(ir.actualization_ledger());
     let commented = caller_failure.is_some();
     prepare_dispatch_layout(&ir, target, selection.fragments)
@@ -3797,11 +3802,6 @@ fn lower_selected(
             BackendFailure::Toolchain => CompilationFailure::toolchain(
                 crate::toolchain::prepare_toolchain()
                     .expect_err("Toolchain failure records the settled resolution/probe error"),
-            ),
-            BackendFailure::SnapshotTargetUnsupported => CompilationFailure::new(
-                CompilationStage::Backend,
-                CompilationFailureKind::Unsupported,
-                "snapshot export requires Linux x86-64 with glibc; source checking succeeded",
             ),
             failure => CompilationFailure::new(
                 CompilationStage::Backend,
@@ -3991,6 +3991,10 @@ mod formatting_tests {
         assert_eq!(failure.rule_id(), None);
     }
 }
+
+/// The verdicts and repairs of the specification's rules, rule by rule.
+#[cfg(test)]
+mod rule_tests;
 
 #[cfg(test)]
 mod tests;

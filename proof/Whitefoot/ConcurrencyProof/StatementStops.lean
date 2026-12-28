@@ -84,7 +84,8 @@ theorem begins (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
     (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R) (reach : R.Reached m) (run : R.AgreedRun m)
     (unheld : BeginsUnheld R m) (running : RunningFrame R.code R.env m s st f) (frames : st.frames = f :: callers)
     (ran : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs (.atomicBegin o hd n)) :
-    st.reach.holding = [] ∧ ∀ w, beginStatement (m.afterRow st.id store evs) st.id o ≠ .error w := by
+    st.reach.holding = [] ∧
+      ∀ w, beginStatements (m.afterRow st.id store evs) st.id (hd.held o) ≠ .error w := by
   obtain rfl : st.id = s := ExitOthers.strand_id running.2.2.1
   have count : StrandCount.Count R (fun _ => 0) m := by
     rcases CountSteps.counted keeps bare exits starts reach run with count | ⟨ended, _⟩
@@ -102,7 +103,8 @@ theorem begins (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st (List.mem_of_find?_eq_some running.2.2.1)
   refine ⟨by simp [Strand.reach, held, shape.within], fun w failed => ?_⟩
   have more : (ob.handles != 0) = true := bne_iff_ne.mpr pos
-  simp only [beginStatement, found, more, ↓reduceIte] at failed
+  rw [Strands.begins_alone T.reach.1 T.running T.res] at failed
+  simp only [beginStatements, beginStatement, found, more, ↓reduceIte] at failed
   cases failed
 
 section Runs
@@ -134,11 +136,14 @@ theorem statementStops_never (reach : Reaches R.code R.env (Machine.start R.code
     | guard _ _ _ _ _ _ _ mem =>
       have apart : ∀ r ∈ guardStops, r ∉ statementStops := by decide +kernel
       exact apart why mem
+    | reducing _ _ mem =>
+      have apart : ∀ r ∈ reduceStops, r ∉ statementStops := by decide +kernel
+      exact apart why mem
 
 /-- SHARE-2 and SHARE-3: no strand is stuck at the guard of an atomic
 statement, where the code's guards only read. -/
 theorem guardStops_never (headers : HeadersMatchTheirStatements R)
-    (transfers : transfersFollowTailCalls R.prog = true) (named : programPlacesNamed R.tc R.pr R.prog = true)
+    (named : programPlacesNamed R.tc R.pr R.prog = true)
     (guards : ∀ pt act, RowFinishes Control.GuardReads (Code.rowAt R.code pt act))
     (reach : Reaches R.code R.env (Machine.start R.code) m)
     (h : stepStrand R.code R.env m s = .stop (.stuck why)) : why ∉ guardStops := by
@@ -150,6 +155,9 @@ theorem guardStops_never (headers : HeadersMatchTheirStatements R)
     | beginning _ _ _ _ mem =>
       have apart : ∀ r ∈ statementStops, r ∉ guardStops := by decide +kernel
       exact apart why mem
+    | reducing _ _ mem =>
+      have apart : ∀ r ∈ reduceStops, r ∉ guardStops := by decide +kernel
+      exact apart why mem
     | leaving _ _ _ _ left_ => rcases left_ with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> decide +kernel
     | member _ eq | joining _ _ _ _ eq | received _ _ _ _ _ _ _ eq =>
       subst eq
@@ -157,9 +165,12 @@ theorem guardStops_never (headers : HeadersMatchTheirStatements R)
     | @guard st o hd seen next live found due mode words alone test _ =>
       obtain ⟨_, _, _, _, f, callers, _, _, _, _, ran, frames⟩ :=
         StepHistory.beganAt reach s st o hd seen next found mode
+      have target : hd.held o = [o] := (reached_strands here.1 here.2.2.1).held_alone found mode
+      rw [target] at alone test
+      simp only [List.any_cons, List.any_nil, Bool.or_false] at alone
       have only : ∀ vs, (hd.test vs).OnlyReads := own_execRow_finishes _ (guards f.point f.act) ran.row
       exact reads_only _ (only _) (guardReadsDefined C P Ty R m s st f callers o hd seen next here headers
-        transfers named live found due mode (by simp [words]) alone frames) test
+        named live found due mode (by simp [words]) alone frames) test
 
 end Runs
 

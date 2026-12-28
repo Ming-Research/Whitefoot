@@ -1,7 +1,7 @@
 //! Acceptance canaries for the originating source-proof boundary. Every protected
 //! operation below lacks an ordinary fact or a source proof for its domain,
 //! so the checker must reject at the live rule that owns the operation. The
-//! clamps sit one past the bound each operation needs, so the [ENT-3.S7]
+//! clamps sit one past the bound each operation needs, so the [STATE-2]
 //! interval they publish is exactly one too wide.
 
 use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
@@ -35,12 +35,12 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     rejects_as(source, SemanticRule::Op4, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedBoundsObligation { .. })
+        matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
     });
 }
 
 #[test]
-fn an_unproved_exact_addition_domain_rejects_under_op2() {
+fn an_unproved_exact_addition_domain_rejects_under_op17() {
     let source = br#"fn bump(input: u64) -> result: u64 pure {
   let bounded = imax(input, 100_u64);
   return bounded + 1_u64;
@@ -50,16 +50,16 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    rejects_as(source, SemanticRule::Op2, |kind| {
+    rejects_as(source, SemanticRule::Op17, |kind| {
         matches!(
             kind,
-            SemanticIssueKind::UndischargedIntegerDomainObligation { .. }
+            SemanticIssueKind::UnprovedObligation { .. }
         )
     });
 }
 
 #[test]
-fn an_unproved_call_requirement_rejects_under_fn8() {
+fn an_unproved_call_requirement_rejects_under_rel6() {
     let source = br#"fn need(index: u64) -> result: unit pure contract {
   requires index < 4_u64;
 } {
@@ -76,13 +76,13 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    rejects_as(source, SemanticRule::Fn8, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedCallRequirement(_))
+    rejects_as(source, SemanticRule::Rel6, |kind| {
+        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
     });
 }
 
 #[test]
-fn an_unproved_postcondition_rejects_under_fn9() {
+fn an_unproved_postcondition_rejects_under_rel6() {
     let source = br#"fn guarded() -> result: i32 pure contract {
   ensures result == 1_i32;
 } {
@@ -103,8 +103,8 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    rejects_as(source, SemanticRule::Fn9, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedPostcondition(_))
+    rejects_as(source, SemanticRule::Rel6, |kind| {
+        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Postcondition, .. })
     });
 }
 
@@ -127,8 +127,8 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    rejects_as(source, SemanticRule::Inv1, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedLoopInvariant { .. })
+    rejects_as(source, SemanticRule::Rel6, |kind| {
+        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::LoopHeaderInvariant, .. })
     });
 }
 
@@ -138,7 +138,7 @@ fn main() -> status: std::process::ExitStatus pure {
 // conformance case v033-neg-allocation-fit-unproved pins the acceptance.
 
 #[test]
-fn unproved_prelude_endpoints_reject_under_fn8() {
+fn unproved_prelude_endpoints_reject_under_rel6() {
     let source = br#"fn publish(factory: &std::io::HandleFactory, output: &std::io::OutputStream, source: &[u8], start: u64, end: u64) -> result: unit reads(source), writes(factory), writes(output) waits {
   let no_deadline = None<std::time::Instant>();
   let wait_cancel_1 = std::time::cancel_never();
@@ -157,8 +157,8 @@ fn main(output: std::io::OutputStream) -> status: std::process::ExitStatus pure 
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    rejects_as(source, SemanticRule::Fn8, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedCallRequirement(..))
+    rejects_as(source, SemanticRule::Rel6, |kind| {
+        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
     });
 }
 
@@ -173,7 +173,7 @@ fn main(args: std::text::Args) -> status: std::process::ExitStatus pure {
 }
 "#;
     rejects_as(direct, SemanticRule::Op4, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedBoundsObligation { .. })
+        matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
     });
 
     let guarded = br#"const bytes: Array<u8, 4> =[0_u8, 0_u8, 0_u8, 0_u8];
@@ -208,8 +208,8 @@ fn an_external_call_actual_needs_a_real_control_flow_fact() {
     let direct = format!(
         "{function}fn main(args: std::text::Args) -> status: std::process::ExitStatus pure {{\n  let index = std::text::args_count(args: &args);\n  let bytes = array_filled::<u8, 4>(value: 0_u8);\n  let value = read_at_index(bytes: bytes, index: index);\n  return std::process::exit_status(code: value);\n}}\n"
     );
-    rejects_as(direct.as_bytes(), SemanticRule::Fn8, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedCallRequirement(_))
+    rejects_as(direct.as_bytes(), SemanticRule::Rel6, |kind| {
+        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
     });
 
     let guarded = format!(
@@ -242,7 +242,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn originating_proof_context_retains_acceptance_results_and_derivations() {
+fn proofs_of_every_kind_of_goal_are_accepted_together() {
     let source = br#"fn increment(x: u8, middle: u8, left: u64, left_limit: u64, center: u64, center_limit: u64, right: u64, right_limit: u64) -> result: u8 pure contract {
   requires x <= middle;
   requires middle <= 254_u8;
@@ -251,11 +251,7 @@ fn originating_proof_context_retains_acceptance_results_and_derivations() {
   requires right <= right_limit;
   ensures result <= 255_u8;
 } {
-  invariant combined: left + center + right <= left_limit + center_limit + right_limit {
-    use (left <= left_limit);
-    use (center <= center_limit);
-    use (right <= right_limit);
-  }
+  invariant combined: left + center + right <= left_limit + center_limit + right_limit;
   invariant upper_bound: x <= 254_u8;
   let result = x + 1_u8;
   return result;
@@ -271,54 +267,5 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    super::with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("ordinary proof sources must check: {outcome:?}");
-        };
-        let mut saw_integer_domain = false;
-        let mut saw_call_requirement = false;
-        let mut saw_invariant = false;
-        let mut saw_source_proof = false;
-        let mut saw_postcondition = false;
-        for function in &checked.data.functions {
-            for obligation in &function.entailment.obligations {
-                assert!(obligation.discharged);
-                assert!(obligation.derivation.is_some());
-                saw_integer_domain = true;
-            }
-            for call in &function.entailment.call_goals {
-                assert!(matches!(
-                    call.disposition,
-                    super::super::entailment::CallGoalDisposition::Discharged
-                ));
-                assert!(call.derivation.is_some());
-                saw_call_requirement = true;
-            }
-            for invariant in &function.entailment.loop_invariants {
-                assert!(invariant.proof.discharged());
-                saw_invariant = true;
-            }
-            for proof in &function.entailment.source_proofs {
-                assert!(proof.check.discharged());
-                saw_source_proof = true;
-            }
-            for proof in &function.entailment.postconditions {
-                assert!(proof.aggregate.discharged);
-                assert!(proof.aggregate.derivation.is_some());
-                for exit in &proof.exits {
-                    assert!(matches!(
-                        exit.disposition,
-                        super::super::entailment::PostconditionDisposition::Discharged
-                    ));
-                    assert!(exit.derivation.is_some());
-                }
-                saw_postcondition = true;
-            }
-        }
-        assert!(saw_integer_domain);
-        assert!(saw_call_requirement);
-        assert!(saw_invariant);
-        assert!(saw_source_proof);
-        assert!(saw_postcondition);
-    });
+    super::judged::accepted(source);
 }

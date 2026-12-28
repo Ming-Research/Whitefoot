@@ -68,6 +68,23 @@ private theorem requirement_rooted (laws : StateLaws σ)
     · simp [PlaceCtx.ofKind] at hq
   · exact const hx
 
+/-- Each read of a clause a type carries begins at its binder or at a named
+constant, and each through a reference at a binder of a reference's type. -/
+theorem carried_rooted (laws : StateLaws σ)
+    (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none) {s : Stated} {binder : String} {bt : σ.Ty}
+    {ctx : PlaceCtx σ.toRelSetting}
+    (h : statedFailure σ.toRelSetting { ctx with binder := some (binder, bt) } .typeInvariant s = none) :
+    StatedRooted (fun y => y = binder ∨ (σ.constant y).isSome = true)
+      (fun y => y = binder ∧ (σ.referent bt).isSome = true) s := by
+  refine rooted_of_formed laws (fun y t hy => ?_) h
+  rcases rootTy_source hy with hy | ⟨c, hc⟩
+  · have hq : (y, t) = (binder, bt) := by simpa [PlaceKind.row, PlaceCtx.ofKind] using hy
+    cases hq
+    exact ⟨Or.inl rfl, fun href => ⟨rfl, href⟩⟩
+  · refine ⟨Or.inr (by rw [hc]; rfl), fun href => ?_⟩
+    rw [plain y t c hc] at href
+    cases href
+
 private theorem invariant_rooted (laws : StateLaws σ)
     (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none) {sig : EntrySig σ}
     (hf : sig.formed = true) {s : Stated} {binder x : String} {ty bt : σ.Ty} {r : Bool}
@@ -76,16 +93,7 @@ private theorem invariant_rooted (laws : StateLaws σ)
     (h : statedFailure σ.toRelSetting { ctx with binder := some (binder, bt) } .typeInvariant s = none) :
     StatedRooted (EntryName σ sig) (EntryReference σ sig)
       (s.substMany [(binder, if r then Term.deref (.name x) else .name x)]) := by
-  have formed : StatedRooted (fun y => y = binder ∨ (σ.constant y).isSome = true)
-      (fun y => y = binder ∧ (σ.referent bt).isSome = true) s := by
-    refine rooted_of_formed laws (fun y t hy => ?_) h
-    rcases rootTy_source hy with hy | ⟨c, hc⟩
-    · have hq : (y, t) = (binder, bt) := by simpa [PlaceKind.row, PlaceCtx.ofKind] using hy
-      cases hq
-      exact ⟨Or.inl rfl, fun href => ⟨rfl, href⟩⟩
-    · refine ⟨Or.inr (by rw [hc]; rfl), fun href => ?_⟩
-      rw [plain y t c hc] at href
-      cases href
+  have formed := carried_rooted laws plain h
   refine rooted_subst (fun y => ?_) s formed
   by_cases hy : y = binder
   · subst hy
@@ -202,10 +210,8 @@ theorem available_captured (laws : StateLaws σ)
     rw [held] at cap counted
     simp only [captureTyped, Bool.and_eq_true, Option.any_eq_true, List.all_eq_true] at cap
     obtain ⟨⟨-, apart⟩, el, hel, each⟩ := cap
-    refine available_range laws sel root valid referent held (placesApart_nodup apart) (fun p hp => (each p hp).1) hel
-      (fun p hp => ?_) (count_held counts laws counted)
-    obtain ⟨w, hw, ht⟩ := (each p hp).2
-    exact ⟨w, hw, typed_of_typedHeld ht⟩
+    refine available_range laws sel root valid referent held (placesApart_nodup apart) (fun p hp => (each p hp).1)
+      ⟨el, hel, fun p hp => (each p hp).2⟩ (count_held counts laws counted)
 
 /-- What a caller gives of each parameter, the first part of `EntryMeets`: a
 value of its type, and of a reference parameter a valid reference to what its
@@ -281,9 +287,10 @@ theorem reaches_of_mem {C P : Type} [Code C P] {c : C} {env : Env} {ms : List (M
   exact ReadyArrivalsProof.execution_reaches ex i m hi
 
 /-- The field `ReadsThere.entry` of an execution whose ranges are counted. -/
-theorem reads_at_entry {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (reads : R.Reads src) (laws : StateLaws (R.setting src))
-    (ex : Execution (R.code src) env (m :: prior)) (counted : RangesCounted (P := SourcePt) (R.code src) env)
+theorem reads_at_entry {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (counted : RangesCounted (P := SourcePt) (R.started src start received) env)
     {act : ActId} {sig : EntrySig (R.setting src)} {a : ArrivalAt (R.setting src)}
     (here : R.AtMachine src (m :: prior) act a) (formed : sig.formed = true) (same : a.entry = a.store)
     (meets : EntryMeets (R.setting src) sig a) :

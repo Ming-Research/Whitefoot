@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.EntryGiven
 import Whitefoot.DescribeProof.EntryRows
+import Whitefoot.DescribeProof.EntryWay
 import Whitefoot.StateProof.RunConstants
 import Whitefoot.SyntaxProof.ReferentOperand
 
@@ -65,12 +66,13 @@ theorem Bound.kept {m : Machine SourcePt} {store : Store} {act : ActId} {args : 
 
 section Source
 
-variable {R : Reader} {src : SourceProgram} {env : Env}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart}
+  {received : entryStart.Formed}
 
 /-- The first arrival of an activation reads its store at its entry, with each
 root where the activation's entry puts it. -/
 theorem first_places {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
+    (ex : Execution (R.started src entryStart received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
     (arrives : Reader.Arrives (m :: prior) s f) (first : R.lastPoint src prior s f = none) :
     (R.reading src m prior s f).entry = m.store ∧
       (R.reading src m prior s f).place = placesAt m.store [] f.readAct referentBinding := by
@@ -115,18 +117,20 @@ theorem read_of (reads : R.Reads src) : EntryFrame.Read (R.setting src) :=
 /-- A machine an execution reaches holds each named constant's value. -/
 theorem constant_there (reads : R.Reads src) {x : String} {ty : (R.setting src).Ty} {k : Option Int}
     (hk : (R.setting src).constant x = some (ty, k)) :
-    ∃ w, (∀ n : Machine SourcePt, Reaches (R.code src) env (Machine.start (R.code src)) n →
+    ∃ w, (∀ n : Machine SourcePt,
+      Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) n →
       n.store.get? ⟨.constant x, []⟩ = some (.owned w)) ∧ ∀ z, k = some z → ∃ bits signed, w = .int bits signed z := by
   obtain ⟨-, w, hw, -, int⟩ := reads.constants x ty k hk
   exact ⟨w, fun n reach => ClauseReads.constants_stand reach hw, int⟩
 
 /-- The entry frame of an arrival that reads a machine has the constants. -/
 theorem constants_at (reads : R.Reads src) {m : Machine SourcePt}
-    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) {a : ArrivalAt (R.setting src)}
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    {a : ArrivalAt (R.setting src)}
     (store : a.store = m.store) (same : a.entry = a.store) (sig : EntrySig (R.setting src)) :
     ConstantsInStore (R.setting src).toRelSetting (entryFrame (R.setting src) sig a) := by
   intro x ty k hk
-  obtain ⟨w, there, int⟩ := constant_there (env := env) reads hk
+  obtain ⟨w, there, int⟩ := constant_there (env := env) (received := received) reads hk
   refine ⟨?_, fun z h hz held => ?_⟩
   · show a.entry.get? _ = a.store.get? _
     rw [same]
@@ -162,12 +166,13 @@ theorem Passed.arguments
     {v : SValuation} (hv : values v) (cov : CoversUnder (R.setting src) (st.applyAll before) a1 v) :
     ∃ params, ReturnArgs (R.setting src) (st.applyAll before) info v params ∧
       ∀ e ∈ params, (e.name, e.held) ∈ args := by
-  obtain ⟨params, given, mem⟩ := passed.taken.2.2.2.2.2 v hv cov
-  rcases passed.enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> exact ⟨params, given, mem⟩
+  have given := passed.taken.2.2.2.2.2
+  rcases passed.enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> exact given v hv cov
 
 /-- The first arrival of the activation a row began reads what the row passed. -/
-theorem passed_arrived (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.code src) env)
-    (ex : Execution (R.code src) env (m :: made :: earlier)) (bound : Bound m store f.act args)
+theorem passed_arrived (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (ex : Execution (R.started src entryStart received) env (m :: made :: earlier)) (bound : Bound m store f.act args)
     (passed : Passed R src made earlier caller g st0 store events c fn args st before info inputs a1 values)
     (gives : ArgumentsPassed R src st before info (R.reading src made earlier caller g) inputs store args a1 values)
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: made :: earlier) s f)
@@ -240,8 +245,10 @@ theorem passed_arrived (h : DescribePremises w permits src env) (free : RaceFree
 
 /-- The first arrival of the activation a row began meets what its function's
 entry asks, but for the comparison of its arguments. -/
-theorem passed_meets (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.code src) env)
-    (ex : Execution (R.code src) env (m :: made :: earlier)) (selects : SelectsReferences R src env made earlier)
+theorem passed_meets (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (ex : Execution (R.started src entryStart received) env (m :: made :: earlier))
+    (selects : SelectsReferences R src env entryStart made earlier)
     (bound : Bound m store f.act args)
     (passed : Passed R src made earlier caller g st0 store events c fn args st before info inputs a1 values)
     (gives : ArgumentsPassed R src st before info (R.reading src made earlier caller g) inputs store args a1 values)
@@ -262,7 +269,7 @@ theorem passed_meets (h : DescribePremises w permits src env) (free : RaceFreeRu
   have constants : ∀ x ty k, (R.setting src).constant x = some (ty, k) →
       ∃ w, a1.store.get? ⟨.constant x, []⟩ = some (.owned w) ∧ m.store.get? ⟨.constant x, []⟩ = some (.owned w) := by
     intro x ty k hk
-    obtain ⟨w, there, -⟩ := constant_there (env := env) h.reads hk
+    obtain ⟨w, there, -⟩ := constant_there (env := env) (received := received) h.reads hk
     exact ⟨w, ((StateProof.acts_keepConstants passed.taken.1 hv).2.2 x ty k hk).symm.trans (there made before'),
       there m reach⟩
   refine ⟨EntryFrame.parameters_given formed given entered arrived, EntryFrame.clauses_split entered.formed
@@ -283,9 +290,9 @@ theorem passed_meets (h : DescribePremises w permits src env) (free : RaceFreeRu
       cases referent
     · cases refs.symm.trans refs'
       obtain ⟨live, -⟩ := gives.references v hv cov e.name r e.held e.ty rty refs one.content one.type referent
-      exact (selects caller g.readAct _ _ inputs ⟨_, passed.traced, .inl rfl⟩ st before before []
+      exact ((selects caller g.readAct _ _ inputs ⟨_, passed.traced, .inl rfl⟩ st before before []
         (owed_transfer h.reads passed.owed passed.state) passed.state (List.append_nil _).symm a1 values passed.taken.1
-        v hv cov).1 r e.held e.ty rty one.content one.type referent reads (references_known formed refs) live
+        v hv cov).1 r e.held e.ty rty one.content one.type referent reads (references_known formed refs) live).1
   · obtain ⟨p, at_, held, -⟩ := arrived.placed e he
     exact h.ownership.counted free m reach p e.held held
 

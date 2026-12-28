@@ -13,6 +13,8 @@ statements.
 - `SameRow`: two results of one row over the same operands are one value only
   at one type. A model that gave the second name the older value whatever its
   type would give an expression's name a node of another type.
+- `Content`: that a name has a content, and a node of the expression's type,
+  does not make the content a value of that type (`StandsFor`).
 - `Guard`, `HeaderPlace`: a guard is typed in its block and not at its
   statement, and what a header invariant reads is not typed at all.
 - `Outside`: the places a row evaluates outside an expression are all among
@@ -50,6 +52,47 @@ def again (ty : cx.Ty) : String × Bool :=
 
 end SameRow
 
+/-! ## A content that is no value of its expression's type -/
+
+namespace Content
+
+open SameRow (cx)
+
+/-- A state whose `x` is a `u8` that a literal gives the integer 1 of `bits`
+bits. -/
+def holding (bits : Nat) : State cx :=
+  { nodes := [{ name := "x", kind := .val (.lit (.int bits false 1)), ty := RelProbe.T.int 8 false }] }
+
+/-- A reading that gives each expression the type `u8`. -/
+def rd : ActReads cx := { names := [], litTy := fun _ => none, exprTy := fun _ => some (RelProbe.T.int 8 false) }
+
+def e : Tree := .node "expr" []
+
+/-- The name has the content, and its node the expression's type, whatever the
+width of the integer. -/
+theorem named (bits : Nat) (v : SValuation) :
+    contentIn (evalAll cx v (holding bits)) ((holding bits).canon "x") = some (.owned (.int bits false 1)) ∧
+      TypedAfter rd (holding bits) [] e "x" := by
+  refine ⟨rfl, fun t given => ?_⟩
+  cases given
+  rfl
+
+/-- An integer of 8 bits is what the name stands for. -/
+theorem stands (v : SValuation) : StandsFor rd (holding 8) e "x" v (.owned (.int 8 false 1)) := by
+  refine ⟨(named 8 v).1, fun t given => ?_⟩
+  cases given
+  decide +kernel
+
+/-- One of 64 bits is not, though the name has it. -/
+theorem refused (v : SValuation) : ¬ StandsFor rd (holding 64) e "x" v (.owned (.int 64 false 1)) := by
+  intro all
+  have typed := all.2 _ rfl
+  have wrong : typedHeld cx (.owned (.int 64 false 1)) (RelProbe.T.int 8 false) = false := by decide +kernel
+  rw [wrong] at typed
+  cases typed
+
+end Content
+
 /-! ## What the statements speak of -/
 
 /-- Whether the reading types a tree at a position. -/
@@ -73,11 +116,13 @@ def readings : List (SPos × Bool) :=
 
 /-- Where the reading gives a guard the truth type, as it does in its block,
 the acts give its value a node of that type. -/
-theorem truth {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (takes : ExpressionsTake R src env m prior) {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
-    {callers : List (Frame SourcePt)} {o header seen next} (here : m.strand? s = some strand)
+theorem truth {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (takes : ExpressionsTake R src env start m prior) {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
+    {callers : List (Frame SourcePt)} {o header seen next} (live : m.ended = none) (here : m.strand? s = some strand)
     (idle : strand.pending = []) (waits : strand.mode = .atomic o header seen next)
-    (runs : strand.frames = f :: callers) {fn : SourceFn} (found : (R.source src).fn? f.point.fn = some fn)
+    (runs : strand.frames = f :: callers)
+    (alone : m.strands.any (fun y => y.id != strand.id && y.holding.contains o) = false)
+    {fn : SourceFn} (found : (R.source src).fn? f.point.fn = some fn)
     {tree rd fuel q w}
     (reads : (tree, rd, fuel, q, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
     {g : Tree} (guard : atomicGuard? tree = some g) (listed : (q, w g) ∈ typedExprs fn)
@@ -85,8 +130,8 @@ theorem truth {R : Reader} {src : SourceProgram} {env : Env} {m : Machine Source
     (given : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel name g =
       some (acts, x)) {st a held} (row : InRow R src m prior s f [] acts st a held) :
     (st.applyAll acts).tyOf ((st.applyAll acts).canon x) = some (R.setting src).truth :=
-  (takes.guards s f strand callers o header seen next here idle waits runs fn found tree rd fuel q w reads g guard listed
-    name acts x given st a held row).1 _ condition
+  (takes.guards live s f strand callers o header seen next here idle waits runs alone fn found tree rd fuel q w reads g
+    guard listed name acts x given st a held row).1 _ condition
 
 end Guard
 
@@ -185,7 +230,7 @@ every bare place, `ExpressionsTake.places` would be false of `x`. -/
 theorem nowhere (named : q.root = some r) (gone : st.rootVer r = none) (a : ArrivalAt σ) (v : SValuation) (p : Place) :
     ¬ q.Is st a v p := by
   intro is
-  have found := is.1 r named
+  have found := (is.1 r named).1
   cases place : v.place r <;> simp [placeUnder, placeAtPath, place, gone] at found
 
 /-- The statement leaves it out. -/
@@ -198,7 +243,7 @@ theorem unused (named : q.root = some r) (own : q.through = none) (gone : st.roo
 /-- It also leaves out a place with steps after the last act that goes to it. -/
 theorem passed (steps : q.path ≠ []) : ¬ q.InUse st [] := by
   intro used
-  rcases used.2 with none_ | ⟨_, mem, _⟩
+  rcases used.2.1 with none_ | ⟨_, mem, _⟩
   · exact steps none_
   · cases mem
 

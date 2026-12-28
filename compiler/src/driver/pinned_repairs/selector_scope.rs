@@ -1,12 +1,7 @@
-//! Selector and expired header-name repairs, consumed by the shared repair
-//! harness. Keep these programs while the corresponding repairs are printed.
+//! A postcondition over a result no relation compares, and a header
+//! invariant named after its loop.
 
 use super::RepairPair;
-
-const SELECTOR: &[&str] = &[
-    "]: InvalidPostconditionSelector\n",
-    "\n  mechanical_fix: remove this ensures clause, and remove its contract block if no requires or ensures clauses remain; an unrouted clause can name only result data admitted by [CALL-4]; a routed clause selects `when b is V(f: r):` for an own enum result, where b names that result, V is its variant, f is one declared field whose type supplies admitted data, and r is fresh [FN-9]; omit `b is` only when exactly one declared result has the route's enum type [CALL-4]; use a separate clause for each field\n",
-];
 
 pub(super) const SELECTOR_SCOPE: &[RepairPair] = &[
     RepairPair {
@@ -22,8 +17,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "FN-9",
-        sentences: SELECTOR,
+        rule: "REL-5",
+        sentences: &[
+            "]: RelationNotFormed\n",
+            "\n  mechanical_fix: compare with `==` or `!=` only two values of one equality type, whose parts are integers and variant tags, and compare an integer field of other values on its own\n",
+        ],
         repaired: &[br#"fn invalid() -> result: unit pure {
   return unit;
 }
@@ -34,69 +32,29 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
-        name: "counted-header-out-of-scope-auto.wf",
-        rejected: include_bytes!("../../../../tests/conformance/cases/inv1-neg-header-name-after-loop.wf"),
-        rule: "INV-1",
+        name: "loop-invariant-named-after-its-loop.wf",
+        rejected: include_bytes!("../../../../tests/conformance/cases/inv1-neg-loop-range-invariant-name-after-loop.wf"),
+        rule: "PRF-2",
         sentences: &[
-            "]: InvisibleUse\n",
-            "\n  mechanical_fix: header invariant `bounded` can be named only inside its loop body [INV-1]; its conclusion survives only under the ordinary fact rules [ENT-5]: if AUTO proves this target, remove its proof block; otherwise, if an available relation with in-scope terms supplies the same premise as `bounded`, replace `bounded` in this use with `(relation)`, keeping `use` and any `k times` coefficient [PRF-1]\n",
+            "]: RejectedCertificate\n",
+            "\n  mechanical_fix: in place of `kept`, name a range requirement of the function, a range invariant of a loop whose body encloses the step, or an invariant the first value's type declares\n",
         ],
-        repaired: &[br#"fn main() -> status: std::process::ExitStatus pure {
-  let cursor = 0_u64;
-  for (
-    i in 0_u64..4_u64,
-    invariant bounded: cursor <= i
-  ) {
-    set cursor = cursor + 1_u64;
-  }
-  invariant after_loop: cursor <= 4_u64;
-  return std::process::exit_status(code: 0_u8);
-}
-"#],
-    },
-    RepairPair {
-        name: "ordinary-header-out-of-scope-relation-premise.wf",
-        rejected: br#"fn combine(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> result: unit pure contract {
-  requires a <= b;
-  requires c <= d;
-  requires e <= f;
+        repaired: &[br#"fn probe(cells: &Array<u64, 4>, i: u64) -> result: unit pure contract {
+  requires i < 4_u64;
+  requires forall small(j in 0_u64..4_u64): cells^[j] < 10_u64;
 } {
-  loop (
-    invariant first: a <= b
+  let count = 0_u64;
+  loop @l (
+    invariant forall kept(j in 0_u64..4_u64): cells^[j] < 10_u64
   ) {
-    break;
+    set count = count +wrap 1_u64;
+    if count < 4_u64 {
+    } else {
+      break @l;
+    }
   }
-  invariant total: 3_u64 * a + c + e <= 3_u64 * b + d + f {
-    use 3 times first;
-    use (c <= d);
-    use (e <= f);
-  }
-  return unit;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-        rule: "INV-1",
-        sentences: &[
-            "]: InvisibleUse\n",
-            "\n  mechanical_fix: header invariant `first` can be named only inside its loop body [INV-1]; its conclusion survives only under the ordinary fact rules [ENT-5]: if AUTO proves this target, remove its proof block; otherwise, if an available relation with in-scope terms supplies the same premise as `first`, replace `first` in this use with `(relation)`, keeping `use` and any `k times` coefficient [PRF-1]\n",
-        ],
-        repaired: &[br#"fn combine(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> result: unit pure contract {
-  requires a <= b;
-  requires c <= d;
-  requires e <= f;
-} {
-  loop (
-    invariant first: a <= b
-  ) {
-    break;
-  }
-  invariant total: 3_u64 * a + c + e <= 3_u64 * b + d + f {
-    use 3 times (a <= b);
-    use (c <= d);
-    use (e <= f);
+  invariant bounded: cells^[i] < 10_u64 {
+    use small(i);
   }
   return unit;
 }

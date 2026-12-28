@@ -93,9 +93,8 @@ def nestedBody : Body T :=
 /-! ## References passed to an activation lie outside it
 
 What the frame invariant reads of the references a store holds
-(`heldWellFormed`): the target a reference parameter was passed on entry, and
-what an argument temporary of a self-tail call passes the function's entry,
-lie outside the activation, and so does a range's base, which the trace reads
+(`heldWellFormed`): the target a reference parameter was passed on entry lies
+outside the activation, and so does a range's base, which the trace reads
 where the range has no element (`passedRefsOutside`). -/
 
 /-- The activation of a callee, and of its caller. -/
@@ -109,10 +108,6 @@ def passedStore (n : String) (held : Held) : Store :=
       (.binding calleeAct n, held)],
     acts := [callerAct, calleeAct] }
 
--- An argument temporary holding a reference to the callee's own `x` breaks
--- the clause; one holding a reference to the caller's `y` does not.
-#guard !heldWellFormed (passedStore (tempName "arg" 1) (.ref (Place.binding calleeAct "x"))) calleeAct
-#guard heldWellFormed (passedStore (tempName "arg" 1) (.ref (Place.binding callerAct "y"))) calleeAct
 -- An entry binding holding a range of no element based at the callee's own
 -- `x` breaks it; one based at the caller's `y` does not.
 #guard !heldWellFormed (passedStore (entryName "r") (.range (Place.binding calleeAct "x").run [])) calleeAct
@@ -212,7 +207,7 @@ def liveBody : Body T :=
       nd [] [4, 5] none (some "i"),
       nd [.read (via "r")] [] (some 3),
       nd [.scopeExit [["acc", "gone", "kept", "r", "i"], ["n"]]] [6],
-      nd [.ret (some (.leaf (lit (status 0)))) none] []] }
+      nd [.ret [.leaf (lit (status 0))] none] []] }
 
 /-- The fixture's types in the relation language's probe setting. -/
 def tyInRel : T → RelProbe.T

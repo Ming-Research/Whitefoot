@@ -1,4 +1,5 @@
 import Whitefoot.StateCall
+import Whitefoot.TypeSteps
 import Whitefoot.Interpreter
 import Whitefoot.Realizes
 import Whitefoot.Interface.Relations
@@ -199,17 +200,6 @@ def throughPlace (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store
   guard (p = q)
   return p
 
-/-- How a value is stored at its own node: an aggregate's storage kind, tag
-and number of parts, and none for a value that has no parts. -/
-def Owned.shape : Owned → Option (Bool × Nat × Nat)
-  | .agg h t ps => some (h, t, ps.length)
-  | _ => none
-
-/-- The shape of the part of a content at a path, where the content has a
-value there. -/
-def shapeAt (w : Option Owned) (q : Path) : Option (Option (Bool × Nat × Nat)) :=
-  (w.bind fun x => x.at? q).map Owned.shape
-
 /-- What the store holds of a root in the coordinates of its versions: the
 elements of a range formal's capture in order, or the content of the root's
 place. -/
@@ -218,16 +208,6 @@ def RangeSource.stored (src : RangeSource) (base : Option Place) (parent : Optio
   match src.projection with
   | some _ => parent.bind (captureContents s)
   | none => base.bind (ownedAt s)
-
-/-- Whether a write of the part at `q` meets alike a root's version and what
-the store holds of the root: every value above the part is an aggregate, of
-one shape in both, and the version has the part, which may hold no value. A
-version agrees with the store only at what the state observes of the root, so
-without this the version could lack a part the store has. -/
-def writesAlike (w s : Owned) (q : Path) : Bool :=
-  ((List.range q.length).all fun i =>
-    shapeAt (some w) (q.take i) == shapeAt (some s) (q.take i) && (shapeAt (some w) (q.take i)).join.isSome) &&
-      (q.isEmpty || (w.setAt q none).isSome)
 
 /-- Resolve a substituted EFF-1 entry at the call. A selector must give the
 same places in the physical capture and in the version the effect overlays,
@@ -305,7 +285,9 @@ L4 resolves the address and supplies containment under the substituted
 row. Each frozen position uses the arguments of this activation. A step of
 the function's own writes no measure, which no place it writes names, so a
 declared write of one is no authority for it (`step`). A call's row can
-write one. -/
+write one. A window part the function declares covers, of its own writes, the
+slot the part is there, and of a call's the slots the part's successive removals
+or appends reach (`RowRegion.reached`), as the call's own row is read. -/
 def attributedWrite {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
     (root : String) (p : Place) (step : Bool := false) : Bool :=
   match st.formal? root with
@@ -315,8 +297,8 @@ def attributedWrite {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
     | some h, some ty =>
       let eval := frozenIndex st a.entry (a.inputs d) d
       d.writes.any fun row => !(step && row.measured) &&
-        (row.places σ (fun x => eval (.name x)) ty h (captureContents a.store h)).any fun ps =>
-          ps.any fun q => q.covers p
+        ((if step then row else row.reached).places σ (fun x => eval (.name x)) ty h (captureContents a.store h)).any
+          fun ps => ps.any fun q => q.covers p
     | _, _ => false
 
 /-- A new binding occupies its own storage even when an old formal is
@@ -432,7 +414,7 @@ def intervalSource {Ty : Type} (tc : TypeCells Ty) (s : Store) (base : Place) (t
     pure (Sel.one base, n)
   | some x =>
     match get x with
-    | some (.range b es _) => if b = base then some (Sel.elems b es, es.length) else none
+    | some (.range b es _) => if b.toPlace = base then some (Sel.elems b es, es.length) else none
     | _ => none
 
 /-- What a selector selects at a place, by the slot map and the stored
@@ -795,11 +777,28 @@ def TakesSlots (σ : StateSetting) (base ref : Option σ.Ty) (run : Option Held)
   ∃ ty el b es ks, base = some ty ∧ σ.element ty = some el ∧ (ref.bind σ.referent).bind σ.element = some el ∧
     run = some (.range b es ks) ∧ ∀ e ∈ es, ∃ k, e = b.below (σ.toRelSetting.slotPath ty k)
 
+/-- The state's joins record each join input that a target's conditions name, where they
+record the join at all. A read through a reference passes over an input that no record of
+its join has (`State.readTargets`). -/
+def InputsKept {σ : StateSetting} (st : State σ) (c : Cond) : Prop :=
+  ∀ w ∈ c, (∀ e ∈ st.joins, e.2.1 ≠ w.join) ∨ ∃ e ∈ st.joins, e.2.1 = w.join ∧ w.input ∈ e.2.2
+
+instance {σ : StateSetting} (st : State σ) (c : Cond) : Decidable (InputsKept st c) := by
+  unfold InputsKept
+  infer_instance
+
+/-- A read through the reference finds the one target its paths select: the state
+records the inputs under which it is selected. -/
+def TargetKept (σ : StateSetting) (st : State σ) (v : SValuation) (ref : String) : Prop :=
+  ∀ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] → InputsKept st t.cond
+
 /-- A reference value that no binding of the state holds resolves in the store as one of
-a binding does (`SelectedSource`). -/
+a binding does (`SelectedSource`), and a read through it finds its target
+(`TargetKept`). -/
 def TemporaryResolves (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store) (ref : String) : Prop :=
   st.holdersOf ref = [] → ∀ h t ty, contentIn (evalAll σ v st) (st.canon ref) = some h →
-    st.tyOf (st.canon ref) = some t → σ.referent t = some ty → SelectedSource σ st v s ref h ty
+    st.tyOf (st.canon ref) = some t → σ.referent t = some ty →
+      SelectedSource σ st v s ref h ty ∧ TargetKept σ st v ref
 
 /-- The concrete effect of one act on an arrival, under the valuation of the
 state before it: a write puts what it leaves at the place it names, or, for a
@@ -811,8 +810,9 @@ counts as valid the references this change of the store leaves valid
 (`historyAfter`). A write and the formation of a reference name the place the
 store has at their path, as an access through a reference does (`leadsAlike`,
 `throughPlace`). A new root has a store root to itself, whose whole content its
-version gives. The elements a run is formed of are slots of what it is taken of
-(`TakesSlots`). A write through a reference no binding holds, such as one of the
+version gives. A run formed from storage selects slots of that storage
+(`TakesSlots`). One formed from a run selects elements of that run.
+A write through a reference no binding holds, such as one of the
 run of an element's place, asks that it resolves still (`TemporaryResolves`):
 `referenceValid` asks of it only that it has a content, whatever was written since
 it was formed. A branch edge is taken where the
@@ -913,9 +913,10 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
         TakesSlots σ ((st.tyOf (st.canon ref)).bind σ.referent) (some ty) (v.own name))
   | .formRange name len root path ty sel e =>
     a' = a ∧ NewNodesTaken σ st v (.formRange name len root path ty sel e) ∧
-      (∃ tc, σ.rangeCells = some tc ∧ LawfulCells tc) ∧
       rangeAt σ st v a name root path ty sel (st.canonTerm e) = true ∧
-      TakesSlots σ (st.versionType root path) (some ty) (v.own name)
+      ((∀ r b es ks, (sel.canonical st.canon).parent? = some r →
+          contentIn (evalAll σ v st) r ≠ some (.range b es ks)) →
+        TakesSlots σ (st.versionType root path) (some ty) (v.own name))
   | .atomic root ver ty site =>
     ∃ p, AtomicPlacement st a a' root p ∧
       a'.store.get? p = contentIn (evalAll σ v (st.perform (.atomic root ver ty site))) ver ∧
@@ -1288,17 +1289,23 @@ def callCompared (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : S
 
 /-- A write below an aggregate leaves its shape alone. The frame
 on disjoint places alone would allow a tag change with every field
-unchanged. L4 supplies this for each proper prefix of a write. -/
-def ancestorsKept (s t : Store) (q : Place) : Bool :=
-  (List.range q.path.length).all fun i =>
-    let p : Place := ⟨q.root, q.path.take i⟩
-    match s.get? p, t.get? p with
+unchanged. L4 supplies this for each proper prefix of the written place `w`
+that no other place written through its root covers. A value under a written
+place takes the shape the write leaves: a call can write a part of an element
+and take the element. `written` holds the places of the whole call, each with
+the root it is written through. -/
+def ancestorsKept (written : List (String × Place)) (s t : Store) (w : String × Place) : Bool :=
+  (List.range w.2.path.length).all fun i =>
+    let p : Place := ⟨w.2.root, w.2.path.take i⟩
+    (written.any fun x => x.1 == w.1 && x.2.covers p) || match s.get? p, t.get? p with
     | some (.owned (.agg h tag ps)), some (.owned (.agg k tag' qs)) =>
       h == k && tag == tag' && ps.length == qs.length
     | _, _ => false
 
 /-- The places a call's row writes, each with the root written, resolved in
-the store before the call. -/
+the store before the call. A window part of a called function's row gives every
+slot the function can reach under it (`CallInfo.actualWrite`), so they are the
+places the call can have written, not only the ones it did. -/
 def callPlaces (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SValuation) (s : Store) :
     List (String × Place) :=
   (callWrites σ info st.canon).flatMap fun w =>
@@ -1449,7 +1456,8 @@ def CallReturned (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : S
     (st.targetsOf st.nodes.length w.1).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
     rowPlaces σ st v a.store w.1 t w.2 = some qs ∧
     ∀ q ∈ qs, attributedWrite st a t.root q = true ∧ PlaceApart st a t.root q (atCall := true) ∧
-      PlaceApart st a' t.root q (atCall := true) ∧ ancestorsKept a.store a'.store q = true) ∧
+      PlaceApart st a' t.root q (atCall := true) ∧
+      ancestorsKept (callPlaces σ st info v a.store) a.store a'.store (t.root, q) = true) ∧
   shownAlike σ st v a a' (callPlaces σ st info v a.store) = true ∧
   lookupsKept st a a' (callPlaces σ st info v a.store) = true ∧
   CallReadSources σ st info v (returnFrame σ params result a.store a'.store a'.history) ∧
@@ -1958,11 +1966,13 @@ structure StateLaws (σ : StateSetting) : Prop where
     σ.typed w ty = true → walkPath σ idx w ty path = some (q, ty') → w.at? q = some w' → σ.typed w' ty' = true
   /-- A value's type says of each part only that it is of the part's type, so a
   value with a part replaced by another of that type is of its type still
-  [TYPE-12] (L3). Without it a write through one reference to a part of what
-  another refers to could leave no value of the type there
-  (`Fixtures/ReferentTypes.lean`). -/
-  part_replaced : ∀ (idx : String → Option Int) (w w' w'' : Owned) (ty ty' : σ.Ty) (path : SPath) (q : Path),
-    σ.typed w ty = true → walkPath σ idx w ty path = some (q, ty') → σ.typed w' ty' = true →
+  [TYPE-12] (L3). The part is any that steps of the type lead to, a slot no offset
+  selects included, for a reference may refer to an element that a later length
+  leaves out. Without it a write through one reference to a part of what another
+  refers to could leave no value of the type there (`Fixtures/ReferentTypes.lean`,
+  `Fixtures/ReplacedSlots.lean`). -/
+  part_replaced : ∀ (w w' w'' : Owned) (ty ty' : σ.Ty) (q : Path),
+    σ.typed w ty = true → TypeLeads σ (tagsIn w) ty q ty' → (w.at? q).isSome = true → σ.typed w' ty' = true →
     w.setAt q (some w') = some w'' → σ.typed w'' ty = true
   measures : ∀ (ty : σ.Ty) (m : String) (x y : Term) (f : RelFrame σ.toRelSetting) (w : Owned) (z : Int),
     evalVal σ.toRelSetting f x = some (Val.ofOwned w) → σ.measure ty m w = some z →
@@ -2058,6 +2068,10 @@ structure StateLaws (σ : StateSetting) : Prop where
   int_no_field : ∀ (b : Nat) (s : Bool) (f : String), σ.field (σ.int b s) f = none
   /-- Nor variants, so no arm binds a payload of it (L3). -/
   int_no_payload : ∀ (b : Nat) (s : Bool) (v f : String), σ.payloadField (σ.int b s) v f = none
+  /-- A type with a referent is a reference's, which has neither a least and a
+  greatest value nor variants, so a reference is a value of it as it stands
+  [TYPE-12, REF-1] (L3). -/
+  referent_plain : ∀ (ty u : σ.Ty), σ.referent ty = some u → σ.range ty = none ∧ σ.variants ty = none
   /-- L3 gives every type with elements, the referent of a range among
   them, the measure `len` a range's element count is read as. -/
   element_len : ∀ (ty el : σ.Ty), σ.element ty = some el → σ.hasMeasure ty "len" = true
@@ -2078,6 +2092,11 @@ structure StateLaws (σ : StateSetting) : Prop where
   each slot an offset selects [TYPE-12] (L3). -/
   part_present : ∀ (ty el : σ.Ty) (a : Owned) (s : ObservationStep) (p : Path),
     σ.typed a ty = true → s.part σ a ty = some (p, el) → (a.at? p).isSome = true
+  /-- What a value of a type holds in a slot is one of the type's elements, whether
+  or not an offset selects the slot: a row's selector may name one that none does,
+  as `next` of a window [TYPE-12, WIN-2] (L3). -/
+  slots_typed : ∀ (ty el : σ.Ty) (a c : Owned) (k : Nat), σ.typed a ty = true → σ.element ty = some el →
+    a.at? (σ.toRelSetting.slotPath ty k) = some c → σ.typed c el = true
   /-- In a value of a type whose subscript selects one element, each offset
   below the measure `len` selects a slot [TYPE-12] (L3). The `len` of a run of
   segments counts segments, each of which may be empty. -/
@@ -2197,22 +2216,29 @@ end [STATE-3]. -/
 def State.knownRooted {σ : StateSetting} (st : State σ) : Bool :=
   st.known.all fun x => (st.rootVer x.1).isSome
 
+/-- Whether a state has each root of another. -/
+def State.hasRootsOf {σ : StateSetting} (st T : State σ) : Bool :=
+  T.roots.all fun x => (st.rootVer x.1).isSome
+
 /-- Whether each next-header input keeps what the header takes from the
 entering state: its nodes, and the version of each formal's referent the loop
 does not write [STATE-5]; and that the entering state has the root of each such
 referent, so that both read the referents through the same parameters. A
-header's arrival over a back edge reads all three. -/
+header's arrival over a back edge reads all three. A counted loop's entering
+state has the binder's root, which its preheader declares, so the header has no
+root an arrival comes without. -/
 def HeaderInfo.keptByNexts {σ : StateSetting} (h : HeaderInfo) (entering : State σ) (nexts : List (State σ)) :
     Bool :=
-  entering.knownRooted && nexts.all fun s =>
+  entering.knownRooted && h.counted.all (fun b => (entering.rootVer b.root).isSome) && nexts.all fun s =>
     entering.roots.all (fun x => h.overlayRoots.contains x.1 || !(entering.known.any (·.1 == x.1)) ||
       s.roots.contains x) &&
       State.listSame SNode.same (s.nodes.drop (s.nodes.length - entering.nodes.length)) entering.nodes
 
 /-- Whether the transfer into a point is formed in the states it is computed
 from: each act in the state the acts before it leave, a join's inputs, each
-with the referents' roots (`State.knownRooted`), a loop's header with its
-next-header inputs' states and what they keep of the entering state
+with the referents' roots (`State.knownRooted`) and the roots the join has,
+which an input left out as contradictory (`joinRemaining`) has too, a loop's
+header with its next-header inputs' states and what they keep of the entering state
 (`HeaderInfo.keptByNexts`, `HeaderInfo.keptBy`), and a call. A further
 iteration reads the endpoints a counted loop took as it was entered, and what
 the invariants read, the counter apart, so the names that read them stand for
@@ -2225,7 +2251,8 @@ def Into.formedIn {σ : StateSetting} {P : Type} (derives : State σ → Obligat
   | .join j f ins =>
     ins.all (fun (p, acts) => ((lookup p).map (·.actsFormed acts)).getD true) &&
       match lookup f, ins.mapM (fun (p, acts) => (lookup p).map (·.applyAll acts)) with
-      | some fs, some sts => joinFormed j fs sts && sts.all (·.knownRooted)
+      | some fs, some sts =>
+        joinFormed j fs sts && sts.all (·.knownRooted) && sts.all (·.hasRootsOf (Kernel.join σ j fs sts))
       | _, _ => true
   | .header e acts h =>
     let names := (h.stated.flatMap Stated.names).eraseDups

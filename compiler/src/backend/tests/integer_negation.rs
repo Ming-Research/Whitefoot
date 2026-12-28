@@ -91,10 +91,10 @@ fn main() -> status: std::process::ExitStatus pure {
         assert!(llvm.contains(&format!("icmp ne i{width}")));
         // [DIAG-2]: "every fact the checker has proved may be supplied to the
         // backend, as target attributes, instruction flags, metadata, or
-        // assumptions: ... and a discharged integer-domain obligation [OP-2],
+        // assumptions: ... and a discharged integer-domain obligation [OP-17],
         // the last being what licenses a no-wrap flag on an exact operation."
         // The same sentence bounds it: "only a fact the checker has actually
-        // discharged may be supplied". The `wrap` family carries no [OP-2]
+        // discharged may be supplied". The `wrap` family carries no [OP-17]
         // obligation and is defined at every operand, including the minimum
         // this program hands it, so nothing has been discharged there and no
         // flag may be supplied. Both directions are read below.
