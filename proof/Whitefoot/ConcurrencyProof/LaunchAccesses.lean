@@ -182,7 +182,7 @@ theorem owedNews {u v : Machine P} {s : StrandId} {t : Strand P} {q : Pending} {
     (plain : ∀ cl ∈ b.cells, cl.cell.outsideCopies = true)
     (reach : Reaches c env (Machine.start c) u) (step : stepBy c env u s = some v)
     (get : u.strand? s = some t) (owed : t.pending = q :: rest) (record : Record b z u t) :
-    StepNews b z s u v (fun a => Far b z a.place ∧ a.admitted t.writes = true) := by
+    StepNews b z s u v (fun a => Far b z a.place ∧ JoinWrites.Fits Never z t.reach a.place ∧ a.admitted t.writes = true) := by
   have inv := FrameStep.inv_reaches reach (FrameStep.inv_start c)
   have other := OtherStep.Inv.path reach (OtherStep.Inv.start c)
   have life := (OtherStep.Inv.step (src := .strand s) other step).life
@@ -256,7 +256,7 @@ theorem owedNews {u v : Machine P} {s : StrandId} {t : Strand P} {q : Pending} {
       · have same' : a = { kind := .consume, place := p } := (EvKind.access.inj kind).symm
         subst same'
         rcases head with ⟨due, adm⟩ | ⟨p', walk', o, eq, hc, last⟩
-        · exact .inl ⟨far plain record.maps copies due, adm⟩
+        · exact .inl ⟨far plain record.maps copies due, due, adm⟩
         · injection eq with ep _
           subst ep
           refine .inr (ChildEvents.objectReleaseAt_of found (ChildEvents.cleanup_life life hc) ?_)
@@ -335,7 +335,8 @@ theorem rowNews {u v : Machine P} {s : StrandId} {t : Strand P}
     (reach : Reaches c env (Machine.start c) u) (step : stepBy c env u s = some v)
     (rest : Reaches c env v m) (kept : Kept b z k u) (get : u.strand? s = some t)
     (below : z <+: s) (empty : t.pending = []) :
-    News b z s u v ∧ ∀ e ∈ stepEvents u v, ∀ a, e.kind = .access a → Far b z a.place := by
+    News b z s u v ∧ ∀ e ∈ stepEvents u v, ∀ a, e.kind = .access a →
+      Far b z a.place ∧ JoinWrites.Fits Never z t.reach a.place := by
   have plain := Ordinary.originalCell names launch
   have mem : t ∈ u.strands := List.mem_of_find?_eq_some get
   have record := kept.records s t get below
@@ -375,11 +376,12 @@ theorem rowNews {u v : Machine P} {s : StrandId} {t : Strand P}
         cases mode'
         exact (kept.records i x found (inside i hi)).good.result
   obtain ⟨log, strands⟩ := JoinWrites.stepMoves get live active room facts step
-  have each : ∀ e ∈ stepEvents u v, ∀ a, e.kind = .access a → Far b z a.place := by
+  have each : ∀ e ∈ stepEvents u v, ∀ a, e.kind = .access a →
+      Far b z a.place ∧ JoinWrites.Fits Never z t.reach a.place := by
     intro e he a kind
     have fits := log.events he
     rw [kind] at fits
-    exact far plain record.maps copies fits
+    exact ⟨far plain record.maps copies fits, fits⟩
   refine ⟨⟨?_, ?_⟩, each⟩
   · intro y t' found _
     have mem' : t' ∈ v.strands := List.mem_of_find?_eq_some found
@@ -439,7 +441,7 @@ theorem rowNews {u v : Machine P} {s : StrandId} {t : Strand P}
     obtain ⟨es, tr⟩ := rel.trace
     rcases traceAt tr.symm found with ⟨lt, _⟩ | ⟨_, inside⟩
     · omega
-    · exact .inl (each e (by rw [eventsOf tr.symm]; exact inside) a kind)
+    · exact .inl (each e (by rw [eventsOf tr.symm]; exact inside) a kind).1
 
 /-- A step of a strand not below the member adds nothing below it: a strand
 it starts below the member would be the member itself or run in an origin of

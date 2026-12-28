@@ -57,7 +57,7 @@ theorem MemberEndpoint.program (end_ : MemberEndpoint c env J view (ms p))
   have step' := by_strand step same live look (by rw [StepKeeps.owesRuns reach look owes]; exact id)
   obtain ⟨q, qs, pending⟩ := List.exists_cons_of_ne_nil owes
   have news := LaunchAccesses.owedNews (Ordinary.originalCell names occurs) reach step' look pending record
-  rcases news.events i e a at_.fresh at_.seen kind under with ⟨_, admitted⟩ | flag
+  rcases news.events i e a at_.fresh at_.seen kind under with ⟨_, _, admitted⟩ | flag
   · obtain ⟨_, _, move⟩ := StrandTrace.moves reach step live
     have active := move.adds.active _ _ same.symm look
     have past : PassesThrough c env (ms p) (ms t) := ⟨reach, rest⟩

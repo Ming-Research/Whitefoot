@@ -13,6 +13,77 @@ variable {T K Q : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
   {members : List (SourcePt × List (String × Held))} {cells : List Cell} {next : SourcePt}
   {y s : StrandId} {k : MemberKey} {a : Access} {x : ActId}
 
+omit [TypeSys T] [ContractReads K] in
+/-- An external machine copy must have been reached through a named
+place and the first matching cell of this strand. This also applies
+to a pending consumption, which has no current source operand. -/
+theorem MemberEndpoint.copy_source (end_ : MemberEndpoint c env J view (ms p))
+    (run : RunTo c env ms p) (L : MemberLaunch c env ms p j st g members cells next y k)
+    (jt : j < t) (lt : t < p) (ys : y <+: s) (made : MadeAt ms t n s x a)
+    (outside : ¬ OwnRoot y a.place.root) (copy : CopyRoot a.place.root) :
+    ∃ (z : Strand SourcePt) (q : Place) (cl : CellPlaces) (dest : Place), (ms t).strand? s = some z ∧ q.outsideCopies = true ∧
+      a.place = q.redirectBy z.reach.redirect ∧
+      z.reach.redirect.find? (fun entry => entry.1.covers q) = some (cl, dest) ∧
+      cl.covers q = true ∧ a.place.root = dest.root := by
+  obtain ⟨act, i, root⟩ := copy
+  obtain ⟨z, look, _⟩ := made.actor
+  obtain ⟨b, occurs, starts, first, _⟩ := L.occurs run L.begins.lt (Nat.le_refl _)
+  have le := Nat.le_of_lt lt
+  have reach := run.started le
+  have rest := run.reaches le (Nat.le_refl _)
+  have path : Reaches c env b.start (ms t) := by rw [first]; exact run.reaches jt le
+  obtain ⟨sites, names, permitted⟩ := end_
+  have kept := LaunchAccesses.keptThrough sites permitted names occurs starts path rest
+  have record := kept.records s z look ys
+  obtain ⟨src, step⟩ := run.2 t lt
+  obtain ⟨same, live, _⟩ := cause reach step made.listed
+  have step' := by_strand step same live look (by
+    rcases record.good.mode with running | ⟨ids, cs, pc, joining, _⟩
+    · change z.mode = .run at running
+      rw [running]
+      exact id
+    · change z.mode = .joining ids cs pc at joining
+      rw [joining]
+      exact id)
+  have fits : JoinWrites.Fits LaunchAccesses.Never y z.reach a.place := by
+    cases pending : z.pending with
+    | nil =>
+      obtain ⟨e, mem, kind, _⟩ := made_event made
+      exact ((LaunchAccesses.rowNews sites permitted names occurs starts reach step'
+        (run.reaches lt (Nat.le_refl _)) kept look ys pending).2 e mem a kind).2
+    | cons due tail =>
+      have news := LaunchAccesses.owedNews (Ordinary.originalCell names occurs) reach step' look pending record
+      obtain ⟨idx, e, event, kind, strand⟩ := turn_of_made made
+      have owner := (StrandTrace.logged (reach.tail step)).homes idx e event.seen
+        (fun _ h => by rw [kind] at h; cases h)
+      have under : y <+: e.strand := by rw [strand]; exact ys
+      rcases news.events idx e a event.fresh event.seen kind (ov_prefix_trans under owner.under) with
+        ⟨_, fits, _⟩ | flag
+      · exact fits
+      · have clean := Ordinary.notCleanup event.seen kind (by rw [root]; trivial)
+          (fun _ state => by rw [root] at state; cases state)
+        cases clean.symm.trans flag
+  rcases fits with ⟨q, plain, eq⟩ | own | never
+  · refine ⟨z, q, ?_⟩
+    have original := eq
+    unfold Place.redirectBy at eq
+    cases found : z.reach.redirect.find? (fun entry => entry.1.covers q) with
+    | some pair =>
+      obtain ⟨cl, dest⟩ := pair
+      rw [found] at eq
+      exact ⟨cl, dest, look, plain, original,
+        found, List.find?_some found, congrArg Place.root eq⟩
+    | none =>
+      rw [found] at eq
+      change a.place = q at eq
+      have startsWith : (copyName i).startsWith copyPrefix = true := by
+        rw [copyName, String.startsWith_string_iff, String.toList_append]
+        exact ⟨_, rfl⟩
+      rw [← eq, Place.outsideCopies, root] at plain
+      simp [startsWith] at plain
+  · exact absurd own outside
+  · exact False.elim never
+
 /-- Local data for the initial call and its descendants. A launch may
 also have assignment members. No condition here is imposed on them. -/
 structure CallFrameFacts (prog : Prog T K) (c : Started SiteCode) (env : Env)
@@ -74,6 +145,7 @@ theorem MemberInputs.mutable_step (I : MemberInputs c env r J view ms p)
   · rw [root] at mutable
     cases mutable
 
+#print axioms MemberEndpoint.copy_source
 #print axioms MemberInputs.read_before
 #print axioms MemberInputs.mutable_step
 
