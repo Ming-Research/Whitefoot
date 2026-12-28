@@ -1614,6 +1614,7 @@ import Whitefoot.DescribeProof.HeldReferences.CallVersions
 import Whitefoot.DescribeProof.PassedLive
 import Whitefoot.DescribeProof.HeldReferences.Arguments
 import Whitefoot.DescribeProof.HeldReferences.Returns
+import Whitefoot.DescribeProof.HeldReferences.CallTakes
 import Whitefoot.DescribeProof.HeldReferences.Consumed
 import Whitefoot.DescribeProof.HeldReferences.ConsumedRows
 import Whitefoot.DescribeProof.HeldReferences.WritePaths

@@ -1,5 +1,4 @@
-import Whitefoot.DescribeProof.EntryCalls
-import Whitefoot.DescribeProof.HeldReferences.Consumed
+import Whitefoot.DescribeProof.HeldReferences.CallTakes
 
 /-!
 # The row of a call moves out what its arguments' acts do
@@ -37,6 +36,12 @@ theorem past_atoms {ns : List Tree} {k : List Held → Row P} (h : ∀ x, Takes 
 
 theorem past_args {as : List (String × Tree)} {k : List (String × Held) → Row P} (h : ∀ x, Takes p Q (k x)) :
     Takes p Q (withArgs prm src act scope fuel as k) := Takes.operands.args prm src act scope fuel as k k h
+
+theorem past_ite {x : Prop} [Decidable x] {a b : Row P} (yes : Takes p Q a) (no : Takes p Q b) :
+    Takes p Q (if x then a else b) := by
+  split
+  · exact yes
+  · exact no
 
 theorem past_writes {writes : List (Place × Held)} {next : Row P} (h : Takes p Q next) :
     Takes p Q (writeAll writes next) := by
@@ -115,23 +120,7 @@ theorem past_outcome {outcome : Owned → Except String (Bool × Owned)} {onOk :
 
 end Pass
 
-/-! ## The calls of a statement -/
-
-/-- An argument of the call the expression makes, of a function of the source
-or of an instance, takes the place. -/
-def CallTakes (c : Taking SourcePt) (caller : String) (e : Tree) : Prop :=
-  (∀ g as, callOf c.prm c.src e = some (g, as) → ∃ x ∈ as, c.Atom x.2) ∧
-    ∀ t as, instanceOf? c.prm c.src caller none e = some (t, as) → ∃ a ∈ as, c.Atom a
-
-/-- So does the call the first row of the statement makes: an in-place update's,
-whose first argument is the updated place, or one an expression makes. -/
-structure StatementTakes (c : Taking SourcePt) (caller : String) (s : Tree) : Prop where
-  calls : ∀ e, RowCall s e →
-    (s.prod = "set_stmt" → updateOf c.prm c.src s = none ∧ targetUpdateOf? c.prm c.src caller s = none) →
-      CallTakes c caller e
-  updates : s.prod = "set_stmt" → ∀ u, updateOf c.prm c.src s = some u → c.Way u.place ∨ ∃ x ∈ u.rest, c.Atom x.2
-  targets : s.prod = "set_stmt" → ∀ u, targetUpdateOf? c.prm c.src caller s = some u →
-    c.Way u.place ∨ ∃ a ∈ u.rest, c.Atom a
+/-! ## The first row of a statement -/
 
 theorem not_set {s : Tree} {k : String} {X : Prop} (kind : s.prod = k) (ne : k ≠ "set_stmt") :
     s.prod = "set_stmt" → X := fun is => absurd (kind.symm.trans is) ne
@@ -171,8 +160,7 @@ theorem stmtRow_take (takes : StatementTakes ⟨prm, src, act, pi.scope, p, Ente
     obtain ⟨c, call, found⟩ := Option.bind_eq_some_iff.1 found
     exact fromTarget (.tuple kind form call) (not_set kind (by decide)) found
   simp only [stmtRow]
-  split
-  · exact jump
+  refine past_ite jump ?_
   repeat' first
     | with_reducible exact .outside _
     | with_reducible exact jump
@@ -256,22 +244,6 @@ theorem stmtRow_take (takes : StatementTakes ⟨prm, src, act, pi.scope, p, Ente
     | split
 
 /-! ## The row at a point -/
-
-/-- The statement whose first row the row at a point is, with the scope the row
-reads it in (`Rowed`). -/
-def RowedIn (f : SourceFn) (pt : SourcePt) (s0 s : Tree) (names : List (String × String)) : Prop :=
-  pt.phase = 0 ∧ partMove? (scopeAt f pt.pos) s0.stmt = none ∧ s = s0.stmt ∧ names = scopeAt f pt.pos ∨
-    pt.phase = afterPartMove ∧ ∃ m, partMove? (scopeAt f pt.pos) s0.stmt = some m ∧ s = m.stmt ∧
-      names = m.names pt.pos ++ scopeAt f pt.pos
-
-/-- The expression a stage of a result list evaluates (`listedExpr`), with the
-scope the row reads it in. -/
-def ListedIn (scope : List (String × String)) (pos : SPos) (es : List Tree) (i : Nat) (second : Bool) (e : Tree)
-    (names : List (String × String)) : Prop :=
-  ∃ e0, es[i]? = some e0 ∧
-    (partMove? scope (.node "return_stmt" [e0]) = none ∧ e = e0 ∧ names = scope ∨
-      ∃ m, partMove? scope (.node "return_stmt" [e0]) = some m ∧ second = true ∧ e = (rowExprs m.stmt).headD e0 ∧
-        names = m.names pos ++ scope)
 
 theorem listRow_take {es : List Tree} {i : Nat} {second : Bool}
     (takes : ∀ e names, ListedIn pi.scope pt.pos es i second e names →
