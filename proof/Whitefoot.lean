@@ -1620,6 +1620,8 @@ import Whitefoot.DescribeProof.SavedPlaces.Entry
 import Whitefoot.DescribeProof.SavedPlaces.Join
 import Whitefoot.DescribeProof.SavedPlaces.Quiet
 import Whitefoot.DescribeProof.SavedPlaces.Read
+import Whitefoot.DescribeProof.SavedPlaces.Written
+import Whitefoot.DescribeProof.SavedPlaces.Opened
 import Whitefoot.DescribeProof.SavedPlaces.Returns
 import Whitefoot.DescribeProof.SavedPlaces.Rows
 import Whitefoot.DescribeProof.SavedPlaces.Continuation
