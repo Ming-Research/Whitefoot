@@ -146,7 +146,7 @@ theorem write_of_check (run : RunTo c env ms p)
   · intro z l mem origin site
     have no := List.all_eq_true.mp outside (z, l) mem
     simpa [origin, site, OwnRoot] using no
-  rw [if_neg (by simp [mutable])]
+  rw [ite_eq_right (by simp [mutable])]
   obtain ⟨u, mem, yes⟩ := List.any_eq_true.mp uses
   simp only [Bool.and_eq_true, Bool.not_eq_true'] at yes
   obtain ⟨⟨external, mode⟩, placed⟩ := yes
@@ -165,9 +165,47 @@ theorem write_of_check (run : RunTo c env ms p)
       rw [h] at selected
       obtain ⟨d, reach, covers⟩ := List.any_eq_true.mp (show sel.reach.any (fun d =>
         (d.renamed (swapOwner g.act (ownerOf g.point.inside g.act))).covers a.place) = true from selected)
-      refine ⟨q, _, eq, ⟨⟨u, mem, eq⟩, q.loc, _, rfl, value_of_check run L value, ?_⟩, covers⟩
+      refine ⟨q, d.renamed (swapOwner g.act (ownerOf g.point.inside g.act)), rfl,
+        ⟨⟨u, mem, eq⟩, q.loc, (fun _ => i), rfl, value_of_check run L value, ?_⟩, covers⟩
       rw [show q.loc = .path q.place by simp [SitePlace.loc, plain]]
       exact ⟨⟨held, rfl⟩, sel, h, d, reach, rfl⟩
+
+/-- Inspect every enclosing layer, including the iteration above a
+call. In these programs the callee runs on the call member itself. -/
+def checkEvent (c : Started SiteCode) (env : Env) (steps : List Turn) (m : Machine SourcePt)
+    (actor : StrandId) (a : Access) (call : Bool) : Bool :=
+  steps.all fun t => t.post.members.all fun pair =>
+    if pair.1.isPrefixOf actor && pair.2.taken && !t.pre.members.contains pair then
+      match (t.pre.strand? t.who).bind (·.frames.head?) with
+      | none => false
+      | some g =>
+        callAt c.code g.point pair.2.index == some (call && pair.1 == actor) &&
+        (c.code.launchView g.point).permits c.code.judges &&
+        checkedWrite c env m t.pre t.post g pair.1 pair.2 a
+    else true
+
+/-- The turns being tested are those of the execution under study. -/
+def Recorded (c : Started SiteCode) (env : Env) (ms : Nat → Machine SourcePt) (p : Nat)
+    (steps : List Turn) : Prop :=
+  ∀ i, i < p → ∀ z, stepBy c env (ms i) z = some (ms (i + 1)) →
+    (⟨ms i, ms (i + 1), z⟩ : Turn) ∈ steps
+
+variable {steps : List Turn}
+
+theorem event_at (run : RunTo c env ms p) (recorded : Recorded c env ms p steps)
+    (L : MemberLaunch c env ms p j st g xs cs next y k) (under : y <+: s)
+    {call : Bool} (ok : checkEvent c env steps (ms p) s a call = true) :
+    callAt c.code g.point k.index = some (call && y == s) ∧
+    checkedWrite c env (ms p) (ms j) (ms (j + 1)) g y k a = true := by
+  have turn := recorded j L.begins.lt st.id L.begins.begins.step
+  have test := List.all_eq_true.mp (List.all_eq_true.mp ok _ turn) _ L.begins.listed
+  obtain ⟨_, _, start, _, pre, _⟩ := L.occurs run L.begins.lt (Nat.le_refl _)
+  have fresh := start.2.2.2.2.2.1
+  rw [pre] at fresh
+  obtain ⟨_, frames⟩ := L.site.2.2.2.1
+  have pref := List.isPrefixOf_iff_prefix.mpr under
+  simp [pref, L.begins.taken, fresh, L.site.1, frames] at test
+  exact ⟨test.1.1, test.2⟩
 
 variable {K : Type} [TypeSys String] [ContractReads K] {prog : Prog String K} {r : Realization String SourcePt}
 
@@ -182,21 +220,22 @@ theorem apply_call (I : MemberInputs c env r c.code.judges (siteReading c env) m
     (inputs : CallLocal prog c env r (siteReading c env) ms p)
     (lt : t < p) (made : MadeAt ms t n s x a) (named : ¬ OwnRelease (ms t) s a)
     (history : EarlierWrites prog c r env ms p t n (Layers c env (siteReading c env) ms p))
-    (mutable : a.place.root.immutableB = false)
-    (others : ∀ i z f entries cells pc v l, MemberLaunch c env ms p i z f entries cells pc v l →
-      i < t → v <+: s → callAt c.code f.point l.index = some false →
-      checkedWrite c env (ms p) (ms i) (ms (i + 1)) f v l a = true)
+    (recorded : Recorded c env ms p steps)
+    (ok : checkEvent c env steps (ms p) s a true = true)
     (L : MemberLaunch c env ms p j st g xs cs next y k)
-    (checked : callAt c.code g.point k.index = some true)
-    (early : j < t) (free : ¬ Race (ms j).trace) (below : y <+: s)
+    (early : j < t) (free : ¬ Race (ms j).trace) (actor : y = s)
     (fresh : FreshIn ms j t n y a) :
     Layers c env (siteReading c env) ms p t n s x a ∧
       ListedAt c.code.launchView (launchDenotes (siteReading c env)) (ms p) (ms j) g y k a := by
+  have below : y <+: s := actor ▸ List.prefix_refl _
+  obtain ⟨checked, probe⟩ := event_at R.run recorded L below ok
+  rw [beq_iff_eq.mpr actor, Bool.and_true] at checked
+  simp only [checkedWrite, Bool.and_eq_true, Bool.not_eq_true'] at probe
+  have mutable := probe.1.1.2
   have call := I.mutable_step R cut end_ tails lt made named history mutable inputs
   have other : LayerStepAt false prog c env r (siteReading c env) ms p t n s x a := by
-    intro i z f entries cells pc v l M it _ under form _ _
-    have listed := write_of_check R.run M
-      (others i z f entries cells pc v l M it under (callAt_source form))
+    intro i z f entries cells pc v l M _ _ under _ _ _
+    have listed := write_of_check R.run M (event_at R.run recorded M under ok).2
     exact ⟨⟨a, ov_covers_refl _, listed⟩, fun _ => listed⟩
   obtain ⟨outside, finish⟩ := I.stepAtAccess R cut call other lt made named history
   have reading : Reading prog c r env ms p t n s x a :=
@@ -210,6 +249,29 @@ theorem apply_call (I : MemberInputs c env r c.code.judges (siteReading c env) m
   intro i z f entries cells pc v l M it clean above _
   exact ⟨a, ov_covers_refl _, layers _ _ _ _ _ _ _ _ M it clean (ov_prefix_trans above below)⟩
 
+/-- The assignment and call share j, g and the launch store. Extract
+the earlier physical write from the same history the call step uses. -/
+theorem earlier_assignment (run : RunTo c env ms p) (recorded : Recorded c env ms p steps)
+    (history : EarlierWrites prog c r env ms p t n (Layers c env (siteReading c env) ms p))
+    {v l u h w d} (L : MemberLaunch c env ms p j st g xs cs next y k)
+    (W : MemberLaunch c env ms p j st g xs cs next v l)
+    (call : callAt c.code g.point k.index = some true)
+    (ok : checkEvent c env steps (ms p) v d false = true)
+    (free : ¬ Race (ms j).trace) (ju : j < u) (ut : u < t)
+    (prior : MadeAt ms u h v w d) (named : ¬ OwnRelease (ms u) v d) :
+    SourceMember c.code g xs k.index L.index true ∧ SourceMember c.code g xs l.index W.index false ∧
+    ListedAt c.code.launchView (launchDenotes (siteReading c env)) (ms p) (ms j) g v l d := by
+  obtain ⟨flag, form⟩ := sourceMemberAt L.site L.index
+  obtain ⟨other, assignment⟩ := sourceMemberAt W.site W.index
+  obtain ⟨no, test⟩ := event_at run recorded W (List.prefix_refl _) ok
+  have yes := Option.some.inj ((callAt_source form).symm.trans call)
+  have off : other = false := Option.some.inj ((callAt_source assignment).symm.trans no)
+  subst flag other
+  simp only [checkedWrite, Bool.and_eq_true, Bool.not_eq_true'] at test
+  exact ⟨form, assignment, (history u h (.inl ut) v w d prior test.1.1.1 named).2
+    _ _ _ _ _ _ _ _ W ju free (List.prefix_refl _)⟩
+
+#print axioms earlier_assignment
 #print axioms apply_call
 #print axioms write_of_check
 
@@ -226,14 +288,6 @@ def details (c : Started SiteCode) (steps : List Turn) (m : Machine SourcePt) : 
         (q.here, q.offsets, [0, 1].map fun i => offsetOK c taking.unordered t.post y q i)
       lines := (y, g.point.pos, k.index, view.permits c.code.judges, probes) :: lines
   return reprStr lines
-
-def checkEvent (c : Started SiteCode) (steps : List Turn) (m : Machine SourcePt)
-    (actor : StrandId) (a : Access) (layers : List (StrandId × MemberKey × Bool)) : Bool :=
-  layers.all fun (y, k, flag) => Id.run do
-    let some (t, g) := starts steps y k | return false
-    return y.isPrefixOf actor && k.taken && callAt c.code g.point k.index == some flag &&
-      (c.code.launchView g.point).permits c.code.judges &&
-      checkedWrite c taking.unordered m t.pre t.post g y k a
 
 def writesOf (steps : List Turn) (root : Root) : List (StrandId × Access) :=
   steps.flatMap fun t => (stepAccesses t.pre t.post).filter fun (_, a) =>
@@ -268,7 +322,7 @@ def checkLayers (code : Started SiteCode) (steps : List Turn) (m : Machine Sourc
           !writes m z copy && !writes m z mark && ownRootB z target == !call &&
           ownRootB y target == !call &&
           (!call || (writesOf steps arr).any fun (actor, a) =>
-            actor == z && checkEvent code steps m actor a [(z, l, true), (y, k, false)])
+            actor == z && checkEvent code taking.unordered steps m actor a true)
 
 #eval show IO Unit from do
   let errors := wrong mixed
@@ -311,8 +365,8 @@ def earlierAssignment (code : Started SiteCode) (steps : List Turn) (m : Machine
   return z == writer && w == caller && launch.post.members.contains (writer, wk) &&
     !launch.pre.members.contains (writer, wk) && launchedAs c launch.pre true ([3], 1, .loop) &&
     (c.launchView pt).permits c.judges &&
-    checkEvent code steps m writer first [(writer, wk, false)] &&
-    checkEvent code steps m caller second [(caller, ck, true)]
+    checkEvent code taking.unordered steps m writer first false &&
+    checkEvent code taking.unordered steps m caller second true
 
 #eval show IO Unit from do
   let errors := wrong afterLoop
