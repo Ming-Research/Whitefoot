@@ -87,11 +87,11 @@ def launchLoop (s : SourceSite) (ds : Drafts Ty) : Except (BodyPt × Unread) (Dr
       | .point q ph _ => (q, ph) != (s.first, leavePhase 1)
       | .part _ => false
     match enters with
-    | [e] => .ok (ds.flatMap fun x =>
-        if x.1 != header then [x] else
-          [(header, x.2.map fun d => { d with next := d.next.map fun y =>
-              if y == e then .point s.first loopLaunchPhase else y }),
-            ((s.first, loopLaunchPhase), [{ next := [e] }])])
+    | [e] =>
+      let start : Next := .point s.first loopLaunchPhase
+      let led := fun (d : Draft Ty) => { d with next := d.next.map fun y => if y == e then start else y }
+      let launch : BodyPt × List (Draft Ty) := ((s.first, loopLaunchPhase), [{ next := [e] }])
+      .ok (ds.flatMap fun x => if x.1 == header then [(header, x.2.map led), launch] else [x])
     | _ => .error (header, .form "a counted loop whose header does not choose between its body and its exit")
 
 /-- Put the launches of the sites of a function among its nodes. A site whose
