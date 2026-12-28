@@ -363,7 +363,7 @@ have, each, the valuation they had or one that carries it
 (`CapturesKept`). -/
 theorem val_of_kept {R : Realized C P Ty} {m m' : Machine P} {src : StepSource} {t : StrandId}
     {st st' : Strand P}
-    (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    (carries : R.Carries m src m')
     (hreach : Reaches R.code R.env (Machine.start R.code) m)
     (goes : src ≠ .terminate)
     (hstep : stepAt R.code R.env m src = some m') (hst : m.strand? t = some st)
@@ -373,7 +373,7 @@ theorem val_of_kept {R : Realized C P Ty} {m m' : Machine P} {src : StepSource} 
       R.val m' g = R.val m g ∨
         CapturesCarried R.tc (reboundAt b j) a (R.val m g) (R.val m' g) m'.store g.act := by
   intro g hg fn j b a hn hb ha
-  have hk := capturesKept_of_realizes hreal m m' src t t st st' g g hreach goes hstep hst hg hst' rfl
+  have hk := carries t t st st' g g hreach goes hstep hst hg hst' rfl
   cases hfs : st.frames with
   | nil => rw [hfs] at hg; cases hg
   | cons g0 rest =>

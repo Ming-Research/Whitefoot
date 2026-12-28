@@ -624,9 +624,9 @@ theorem realizes_of_tested {env : Env}
   unfold staticPremises at hstatic
   simp only [Bool.and_eq_true] at hstatic
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩ := hstatic
-  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, hentry, ⟨hreceived, h10⟩, ?_, ⟨hcreate, hvalues⟩,
-    capturesKept_const hcap, hcells⟩
-  intro m s st f hrun
+  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, hentry, ⟨hreceived, h10⟩, ?_,
+    ⟨fun m _ => hcreate m, fun m _ => hvalues m⟩, fun m m' src _ => capturesKept_const hcap m m' src, hcells⟩
+  intro m _ s st f hrun
   obtain ⟨fn, j, hp, hstep, hjoin⟩ := realizedAt_running hins (tested m hrun.1 hrun.2.1) hrun
   exact ⟨fn, j, hp, hstep, hjoin, hground m hrun.1 hrun.2.1 env s st f hrun fn j hp⟩
 
@@ -747,8 +747,8 @@ theorem runPremises_of_walk {node : Machine P → Bool} {leaf : Created Ty → M
     have := racesE_of_races hn
     rw [hclean] at this
     cases this
-  refine ⟨hreal env, ?_, hr, ?_, ?_, hconst, fun _ start _ => machineFacts_of_walk hins hw hnode hlive hok start⟩
-  · intro _ _ _ _ fn j _ _ _ _ q hq
+  refine ⟨(hreal env).mono (fun _ _ => trivial) (fun _ _ _ _ => trivial), ?_, hr, ?_, ?_, hconst, fun _ start _ => machineFacts_of_walk hins hw hnode hlive hok start⟩
+  · intro _ _ _ _ _ fn j _ _ _ _ q hq
     rw [hpr fn j q] at hq
     cases hq
   · rcases reaches_empty hw hfree (reaches_unordered hr) with hm | ⟨x, hx, ht⟩

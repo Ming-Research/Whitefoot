@@ -145,7 +145,7 @@ theorem old_root {c : Frame P} (old : Old R m c) {fn k : Nat} (point : R.nodeOf 
   exact .inl ⟨y, hy, g, hg, act, fn, j, hj, named⟩
 
 /-- The activation of a frame that started a strand to be joined exists. -/
-theorem linked_live {K : Machine P → Prop} (reach : R.ReachedWith K m) {z : Strand P} (hz : z ∈ m.strands)
+theorem linked_live {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) {z : Strand P} (hz : z ∈ m.strands)
     {a : ActId} {i : StrandId} (h : Linked z a i) : a ∈ m.store.acts := by
   have found := strand?_of_nodup (reached_inv1 reach.1 reach.2.2.1).1.1 hz
   rcases h with ⟨g, rest, frames, rfl, _⟩ | ⟨g, hg, rfl, _⟩
@@ -172,7 +172,7 @@ theorem TypedRoot.before {y : StrandId} (grows : Grows R H H' m y) (frames : Fra
   | _ => exact root.elim
 
 /-- The step passes on what its machine holds. -/
-theorem Typed.passed {K : Machine P → Prop} (typed : Typed R H m) (reach : R.ReachedWith K m) (registry : Registry m)
+theorem Typed.passed {now : Prop} {K : Machine P → Prop} (typed : Typed R H m) (reach : R.ReachedOver now K m) (registry : Registry m)
     (active : Active m.store) {y : StrandId} (grows : Grows R H H' m y) (back : Back R m m₂) : Passed R H' m m₂ := by
   obtain ⟨frames, t0, names⟩ := back
   refine ⟨fun r t root => ?_, fun o d h => ?_, fun y hy v result a x to linked t root => ?_, fun y hy =>
@@ -223,7 +223,7 @@ theorem Named.decl {fn : Nat} {b : Body Ty} {x : String} {t t' : Ty}
 
 /-- What a binding of a frame of the machine has after the step is what its
 function gives it. -/
-theorem root_named {K : Machine P → Prop} (reach : R.ReachedWith K m) (frames : Frames R m m₂) {y : Strand P}
+theorem root_named {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) (frames : Frames R m m₂) {y : Strand P}
     (hy : y ∈ m.strands) {f : Frame P} (hf : f ∈ y.frames) {fn j : Nat} (point : R.nodeOf f.point = some (fn, j))
     {x : String} {t : Ty} (root : TypedRoot R H m₂.strands (.binding f.act x) t) : Named R fn x t := by
   rcases root with ⟨z, hz, c, hc, act, fn', k, there, named⟩ | outer
@@ -356,7 +356,7 @@ theorem typeUnder_walk {tc : TypeCells Ty} {T want : Ty} {q : Place}
 
 /-- A strand to be joined whose result a binding receives has a result of the
 type the function that started it declares the binding with. -/
-theorem linked_fits {K : Machine P → Prop} (reach : R.ReachedWith K m) (nd : (m.strands.map Strand.id).Nodup)
+theorem linked_fits {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) (nd : (m.strands.map Strand.id).Nodup)
     {y z : Strand P} (hy : y ∈ m.strands) (hz : z ∈ m.strands) {a : ActId} {x : String} (link : Linked z a y.id)
     (to : y.resultTo = some (Place.binding a x)) :
     ∃ g ∈ z.frames, g.act = a ∧ ∃ fn k b t, R.nodeOf g.point = some (fn, k) ∧ R.prog[fn]? = some b ∧

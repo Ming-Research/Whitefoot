@@ -4323,6 +4323,17 @@ def entryReturnsOne (prog : OwnProgram Ty) : Bool :=
   | some b => decide (b.results.length ≤ 1)
   | none => true
 
+/-- Each creation at this machine uses the walk of its declared type. -/
+abbrev CreationsWalkAt {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
+    (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
+    (k : ObjKind) (w : Owned → List ObjId) (v : Owned) (d : Place) (n : P),
+    RunningFrame c env m s st f →
+    execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs (.create k w v d n) →
+    ∃ (fn j : Nat) (b : Body Ty) (node : Node Ty) (x : String) (src : Src Ty) (t : Ty),
+      nodeOf f.point = some (fn, j) ∧ prog[fn]? = some b ∧ b.nodes[j]? = some node ∧
+      node.evs.getLast? = some (.share x src t) ∧ w = releaseWalk tc t
+
 /-- Every creation a step of a running frame makes carries, as a function,
 the derived walk of the content type its node's sharing names [STOR-3]: the
 walk the object's end of life applies to whatever value the object then
@@ -4330,13 +4341,7 @@ holds. A function is no value a step can compare, so this is a premise of its
 own beside `stepRealizes`, which compares the walk at the created value. -/
 def CreationsWalkTheirType {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) : Prop :=
-  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
-    (k : ObjKind) (w : Owned → List ObjId) (v : Owned) (d : Place) (n : P),
-    RunningFrame c env m s st f →
-    execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs (.create k w v d n) →
-    ∃ (fn j : Nat) (b : Body Ty) (node : Node Ty) (x : String) (src : Src Ty) (t : Ty),
-      nodeOf f.point = some (fn, j) ∧ prog[fn]? = some b ∧ b.nodes[j]? = some node ∧
-      node.evs.getLast? = some (.share x src t) ∧ w = releaseWalk tc t
+  ∀ (m : Machine P), CreationsWalkAt c env tc prog nodeOf m
 
 /-- Whether what the environment gives the control a node ends with is of its
 declared type's shape: the value of the next input of the frame's context is
@@ -4363,6 +4368,18 @@ def controlValuesFit {P : Type} (env : Env) (c : Ctx Ty) (val : Valuation) (prog
     | none => true
   | _ => true
 
+/-- The host values supplied to the rows running here have their declared shapes. -/
+abbrev HostValuesFitAt {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
+    (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
+    (val : Machine P → Frame P → Valuation) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
+    (ctl : Control P) (fn j : Nat) (b : Body Ty) (node : Node Ty),
+    RunningFrame c env m s st f → st.completed = false →
+    execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
+    nodeOf f.point = some (fn, j) → prog[fn]? = some b → b.nodes[j]? = some node →
+    controlValuesFit env { tc, pr := pr fn, body := b, node := j, counted := countedAt b j }
+      (val m f) prog node store m f ctl = true
+
 /-- Every value the environment gives a step of an execution is owned and of
 its declared type's shape (`controlValuesFit`). The row's own checks
 (`stepRealizes`) read no environment, so this is a premise beside them. It
@@ -4373,13 +4390,7 @@ handle. -/
 def HostValuesFit {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (val : Machine P → Frame P → Valuation) : Prop :=
-  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
-    (ctl : Control P) (fn j : Nat) (b : Body Ty) (node : Node Ty),
-    RunningFrame c env m s st f → st.completed = false →
-    execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
-    nodeOf f.point = some (fn, j) → prog[fn]? = some b → b.nodes[j]? = some node →
-    controlValuesFit env { tc, pr := pr fn, body := b, node := j, counted := countedAt b j }
-      (val m f) prog node store m f ctl = true
+  ∀ (m : Machine P), HostValuesFitAt c env tc pr prog nodeOf val m
 
 /-- A creation that actually ran in this environment, identified by the
 origin and its count before the step [EXEC-2], or one of an object that
@@ -4510,6 +4521,25 @@ def HeaderLayouts (tc : TypeCells Ty) (rb : List String) (a : AState Ty) (v : Va
   ∀ g ∈ a.holders, g.invalid = none → g.name ∈ rb →
     (∃ w, holderLocated tc w s rt act g = true) → holderLocated tc v s rt act g = true
 
+/-- Transport of captured symbols across this edge, including frames that wait. -/
+abbrev CapturesKeptOn {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
+    (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
+    (val : Machine P → Frame P → Valuation) (m m' : Machine P) (src : StepSource) : Prop :=
+  ∀ (t t' : StrandId) (st st' : Strand P) (g g' : Frame P),
+    Reaches c env (Machine.start c) m → src ≠ .terminate → stepAt c env m src = some m' →
+    m.strand? t = some st → g ∈ st.frames → m'.strand? t' = some st' → g'.act = g.act →
+    (∀ rest, st'.frames = g' :: rest → ∀ fn j b a, nodeOf g'.point = some (fn, j) → prog[fn]? = some b →
+      (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a) →
+      CapturesCarried tc (reboundAt b j) a (val m g) (val m' g') m'.store g'.act ∧
+      HeaderLayouts tc (reboundAt b j) a (val m' g') m'.store (stackRootTy prog nodeOf st'.frames m'.store) g'.act) ∧
+    (∀ rest g0 rest', st.frames = g :: rest → st'.frames = g0 :: rest' → g' ∈ rest' →
+      ∀ fn j b a, nodeOf g'.point = some (fn, j) → prog[fn]? = some b →
+      (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a) →
+      CapturesCarried tc (reboundAt b j) a (val m g) (val m' g') m'.store g'.act ∧
+      HeaderLayouts tc (reboundAt b j) a (val m' g') m'.store (stackRootTy prog nodeOf st'.frames m'.store) g'.act) ∧
+    (∀ g0 rest g1 rest', st.frames = g0 :: rest → g ∈ rest → st'.frames = g1 :: rest' → g' ∈ rest' →
+      val m' g' = val m g)
+
 /-- A step of a run carries the values of the captured symbols a frame's
 valid references name (`CapturesCarried`), against the frame of the same activation
 in the machine the step starts from: for the first frame of a strand, and for
@@ -4526,20 +4556,7 @@ its own symbols. -/
 def CapturesKept {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (val : Machine P → Frame P → Valuation) : Prop :=
-  ∀ (m m' : Machine P) (src : StepSource) (t t' : StrandId) (st st' : Strand P) (g g' : Frame P),
-    Reaches c env (Machine.start c) m → src ≠ .terminate → stepAt c env m src = some m' →
-    m.strand? t = some st → g ∈ st.frames → m'.strand? t' = some st' → g'.act = g.act →
-    (∀ rest, st'.frames = g' :: rest → ∀ fn j b a, nodeOf g'.point = some (fn, j) → prog[fn]? = some b →
-      (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a) →
-      CapturesCarried tc (reboundAt b j) a (val m g) (val m' g') m'.store g'.act ∧
-      HeaderLayouts tc (reboundAt b j) a (val m' g') m'.store (stackRootTy prog nodeOf st'.frames m'.store) g'.act) ∧
-    (∀ rest g0 rest', st.frames = g :: rest → st'.frames = g0 :: rest' → g' ∈ rest' →
-      ∀ fn j b a, nodeOf g'.point = some (fn, j) → prog[fn]? = some b →
-      (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a) →
-      CapturesCarried tc (reboundAt b j) a (val m g) (val m' g') m'.store g'.act ∧
-      HeaderLayouts tc (reboundAt b j) a (val m' g') m'.store (stackRootTy prog nodeOf st'.frames m'.store) g'.act) ∧
-    (∀ g0 rest g1 rest', st.frames = g0 :: rest → g ∈ rest → st'.frames = g1 :: rest' → g' ∈ rest' →
-      val m' g' = val m g)
+  ∀ (m m' : Machine P) (src : StepSource), CapturesKeptOn c env tc pr prog nodeOf val m m' src
 
 /-- The subscript cells are lawful: a cell that says distinct offsets select
 distinct slots (`injective`) does so below a window's length whenever the
@@ -4814,6 +4831,89 @@ def PassedFacts {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
   ∀ m₀ : Machine P, Reaches c env (Machine.start c) m₀ → Reaches c env m₀ m →
     MachineFacts c env tc pr prog nodeOf m₀
 
+/-- Realization, joins and grounds for the positive separation answers of the
+running frames at one machine. -/
+abbrev RowsRealizeAt {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
+    (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
+    (val : Machine P → Frame P → Valuation) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (f : Frame P), RunningFrame c env m s st f →
+    ∃ fn j, nodeOf f.point = some (fn, j) ∧
+      stepRealizes tc (val m f) prog nodeOf pr fn j m.store f.act (rowStoreBefore c m st f) st.frames
+        (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
+      joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
+      ∀ p q, pr fn j (.apart p q) = true → ∃ b, prog[fn]? = some b ∧
+        apartGround tc (pr fn j) b (val m f) m.store f.act p q = true
+
+/-- A machine the execution stepped from before it reached `m`. -/
+def StrictlyBefore {C P : Type} [Code C P] (c : C) (env : Env) (m u : Machine P) : Prop :=
+  Reaches c env (Machine.start c) u ∧ ∃ v src, stepAt c env u src = some v ∧ Reaches c env v m
+
+/-- The machines stepped from before `m` was reached and, where `now` holds,
+`m` itself. An arrival at `m` has only the former; a step from `m` needs both. -/
+def PassedBy {C P : Type} [Code C P] (c : C) (env : Env) (now : Prop) (m u : Machine P) : Prop :=
+  StrictlyBefore c env m u ∨ (now ∧ u = m)
+
+/-- Every machine on a path from the start to `m`, `m` included. -/
+abbrev UpTo {C P : Type} [Code C P] (c : C) (env : Env) (m u : Machine P) : Prop :=
+  PassedBy c env True m u
+
+theorem UpTo.of_path {C P : Type} [Code C P] {c : C} {env : Env} {m u : Machine P}
+    (reach : Reaches c env (Machine.start c) u) (path : Reaches c env u m) : UpTo c env m u := by
+  cases path with
+  | refl => exact Or.inr ⟨trivial, rfl⟩
+  | step _ v _ src step rest => exact Or.inl ⟨reach, v, src, step, rest⟩
+
+theorem UpTo.path {C P : Type} [Code C P] {c : C} {env : Env} {m u : Machine P} (h : UpTo c env m u) :
+    Reaches c env u m := by
+  rcases h with ⟨_, v, src, step, rest⟩ | ⟨_, rfl⟩
+  · exact .step _ v _ src step rest
+  · exact .refl _
+
+/-- An edge on a path from the start to `m`. -/
+def Crossed {C P : Type} [Code C P] (c : C) (env : Env) (m u : Machine P) (src : StepSource) (v : Machine P) : Prop :=
+  Reaches c env (Machine.start c) u ∧ stepAt c env u src = some v ∧ Reaches c env v m
+
+/-- What `RealizesProgram` says, of the rows at the machines `on` and the
+steps `over` alone. The checks of the program and its entry follow no path.
+A proof of one step takes it of the machines passed, so it asks nothing of a
+later row. -/
+def RealizesOn {C P : Type} [Code C P] (on : Machine P → Prop)
+    (over : Machine P → StepSource → Machine P → Prop) (c : C) (env : Env) (tc : TypeCells Ty)
+    (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
+    (val : Machine P → Frame P → Valuation) : Prop :=
+  accepted tc pr prog = true ∧ programFormed tc pr prog = true ∧ programArgsApart tc pr prog = true ∧
+  callsTyped tc prog = true ∧ tailArgsFromParams tc pr prog = true ∧
+  rowsCover tc pr prog = true ∧ writesFromRows prog = true ∧ refArgsApart tc pr prog = true ∧
+  namesFormed prog = true ∧ nodeOf (Code.entry c) = some (0, 0) ∧
+  (EntryRealized c tc prog nodeOf ∧ entryReturnsOne prog = true) ∧
+  (∀ m, on m → RowsRealizeAt c env tc pr prog nodeOf val m) ∧
+  ((∀ m, on m → CreationsWalkAt c env tc prog nodeOf m) ∧
+    ∀ m, on m → HostValuesFitAt c env tc pr prog nodeOf val m) ∧
+  (∀ m m' src, over m src m' → CapturesKeptOn c env tc pr prog nodeOf val m m' src) ∧ LawfulCells tc
+
+theorem RealizesOn.mono {C P : Type} [Code C P] {on on' : Machine P → Prop}
+    {over over' : Machine P → StepSource → Machine P → Prop} {c : C} {env : Env} {tc : TypeCells Ty}
+    {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
+    {val : Machine P → Frame P → Valuation} (h : RealizesOn on over c env tc pr prog nodeOf val)
+    (less : ∀ m, on' m → on m) (fewer : ∀ m src m', over' m src m' → over m src m') :
+    RealizesOn on' over' c env tc pr prog nodeOf val := by
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, rows, ⟨walks, values⟩, edges, cells⟩ := h
+  exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, fun m at_ => rows m (less m at_),
+    ⟨fun m at_ => walks m (less m at_), fun m at_ => values m (less m at_)⟩,
+    fun m m' src at_ => edges m m' src (fewer m src m' at_), cells⟩
+
+/-- Closes a goal that realization speaks of a machine a statement reads. -/
+macro "realized_here" : tactic => `(tactic| first
+  | exact fun _ => trivial
+  | assumption
+  | exact fun _ => Or.inr ⟨trivial, rfl⟩)
+
+/-- Closes a goal that it speaks of every machine before the one reached. -/
+macro "realized_past" : tactic => `(tactic| first
+  | exact fun _ _ => trivial
+  | assumption
+  | exact fun _ before => Or.inl before)
+
 /-- Code `c` realizes the accepted program `prog`, whose nodes are formed,
 whose edges are the structural graph's, whose scopes agree where its edges
 meet, whose controls write results only over places that own nothing,
@@ -4863,20 +4963,7 @@ whose states' contents fit (`StatesFit`). -/
 def RealizesProgram {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (val : Machine P → Frame P → Valuation) : Prop :=
-  accepted tc pr prog = true ∧ programFormed tc pr prog = true ∧ programArgsApart tc pr prog = true ∧
-  callsTyped tc prog = true ∧ tailArgsFromParams tc pr prog = true ∧
-  rowsCover tc pr prog = true ∧ writesFromRows prog = true ∧ refArgsApart tc pr prog = true ∧
-  namesFormed prog = true ∧ nodeOf (Code.entry c) = some (0, 0) ∧
-  (EntryRealized c tc prog nodeOf ∧ entryReturnsOne prog = true) ∧
-  (∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P), RunningFrame c env m s st f →
-    ∃ fn j, nodeOf f.point = some (fn, j) ∧
-      stepRealizes tc (val m f) prog nodeOf pr fn j m.store f.act (rowStoreBefore c m st f) st.frames
-        (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
-      joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
-      ∀ p q, pr fn j (.apart p q) = true → ∃ b, prog[fn]? = some b ∧
-        apartGround tc (pr fn j) b (val m f) m.store f.act p q = true) ∧
-  (CreationsWalkTheirType c env tc prog nodeOf ∧ HostValuesFit c env tc pr prog nodeOf val) ∧
-    CapturesKept c env tc pr prog nodeOf val ∧ LawfulCells tc
+  RealizesOn (fun _ => True) (fun _ _ _ => True) c env tc pr prog nodeOf val
 
 /-- At one machine the answers at each running node hold. Symbols for a
 value inside a key set may have any of the values `KeyVals` gives them. A
@@ -4955,19 +5042,31 @@ theorem constantsHeld_start {C P : Type} [Code C P] (c : C) (tc : TypeCells Ty) 
     rw [hg]
     exact hf
 
-/-- The premises of every statement about runs of this part: the code
-realizes the accepted program, the state's facts hold where proved, the run
+/-- The premises of every statement about runs of this part: up to this
+machine the code realizes the accepted program and the state's facts hold
+where proved, the run
 keeps its trace, it has no race [EXEC-4], which part L12 proves of an accepted
 program, the store the execution starts with holds the program's named
 constants (`constantsHeld`), so every store it reaches does
 (`constantsHeld_reached`), and each machine passed on the way to this one has
 the facts about shared objects (`MachineFacts`), which `reached_of_realizes`
-proves. -/
+proves. A program realized throughout gives them at each machine it reaches
+(`RunPremises.of_realizes`). -/
 def RunPremises {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (val : Machine P → Frame P → Valuation) (m : Machine P) : Prop :=
-  RealizesProgram c env tc pr prog nodeOf val ∧ FrameAnswersThroughout c env tc pr nodeOf val ∧
+  RealizesOn (UpTo c env m) (Crossed c env m) c env tc pr prog nodeOf val ∧
+    (∀ u, UpTo c env m u → ProvesHoldsAt c env tc pr nodeOf val u) ∧
     Reaches c env (Machine.start c) m ∧ m.record = true ∧ ¬ Race m.trace ∧
     constantsHeld tc prog (Machine.start c).store = true ∧ PassedFacts c env tc pr prog nodeOf m
+
+theorem RunPremises.of_realizes {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
+    {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
+    {val : Machine P → Frame P → Valuation} {m : Machine P} (real : RealizesProgram c env tc pr prog nodeOf val)
+    (holds : FrameAnswersThroughout c env tc pr nodeOf val) (reach : Reaches c env (Machine.start c) m)
+    (kept : m.record = true) (clean : ¬ Race m.trace)
+    (constants : constantsHeld tc prog (Machine.start c).store = true)
+    (facts : PassedFacts c env tc pr prog nodeOf m) : RunPremises c env tc pr prog nodeOf val m :=
+  ⟨real.mono (fun _ _ => trivial) (fun _ _ _ _ => trivial), fun u _ => holds u, reach, kept, clean, constants, facts⟩
 
 end Kernel

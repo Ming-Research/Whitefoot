@@ -980,10 +980,9 @@ theorem step (keeps : RowsKeepHandlesAt R m) (bare : ∀ u, PassesThrough R.code
 
 /-- The handles a run starts with name objects of its start, at the types of
 their states. -/
-theorem typed_start (entry : EntryRealized (P := P) R.code R.tc R.prog R.nodeOf)
-    (first : R.nodeOf (Code.entry R.code) = some (0, 0)) (formed : namesFormed R.prog = true)
-    (body : ∃ b, R.prog[0]? = some b) :
+theorem typed_start (checks : R.EntryChecks) :
     Typed R (startCreations R) (Machine.start R.code : Machine P) := by
+  have entry := checks.arguments
   have apart : ∀ {x : String} {v : Owned}, (x, v) ∈ (Code.entryStart (P := P) R.code).caller →
       (Code.entryStart (P := P) R.code).act ≠ ([], 0) := by
     intro x v mem
@@ -1003,14 +1002,14 @@ theorem typed_start (entry : EntryRealized (P := P) R.code R.tc R.prog R.nodeOf)
       rcases root with ⟨y, hy, c, hc, act, fn, k, point, named⟩ | outer
       · obtain rfl := List.mem_singleton.mp (show y ∈ [_] from hy)
         obtain rfl := List.mem_singleton.mp (show c ∈ [_] from hc)
-        obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj (first.symm.trans point))
+        obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj (checks.point.symm.trans point))
         rcases held.binding rfl with ⟨_, arg⟩ | ⟨eq, _, _, lent⟩
-        · obtain ⟨b, found⟩ := body
+        · obtain ⟨b, found, _⟩ := checks.first
           have names : (Code.entryStart (P := P) R.code).args.map Prod.fst =
               ((R.prog[0]?).map Body.boundNames).getD [] := by
             rw [found]
             exact (entry.args b found).names
-          exact passed_good formed names
+          exact passed_good checks.names names
             (fun p mem => mem_startCreations.mpr (entry.heldByArgs p.1 p.2 mem)) arg named
         · exact absurd (act.trans eq) (apart lent)
       · simp only [NodeMap.callerTy] at outer
@@ -1032,12 +1031,11 @@ theorem typed_start (entry : EntryRealized (P := P) R.code R.tc R.prog R.nodeOf)
   · rw [List.mem_singleton.mp (show y ∈ [_] from hy)] at result
     cases result
 
-/-- The start of a run keeps the count of its handles, and their types. -/
-theorem initial (entry : EntryRealized (P := P) R.code R.tc R.prog R.nodeOf)
-    (point : R.nodeOf (Code.entry R.code) = some (0, 0)) (formed : namesFormed R.prog = true)
-    (body : ∃ b, R.prog[0]? = some b) (law : LawfulCells R.tc)
-    (first : ∀ H, hist = some H → H = startCreations R) :
+/-- The start of a run keeps the count of its handles, and their types. The
+checks of the entry give it, and no row. -/
+theorem initial (checks : R.EntryChecks) (law : LawfulCells R.tc) (first : ∀ H, hist = some H → H = startCreations R) :
     Count R (fun _ => 0) (Machine.start R.code : Machine P) hist := by
+  have entry := checks.arguments
   have state : ∀ {k : ObjKind} {o v}, (Machine.start R.code : Machine P).store.root? (k.root o) = some v →
       ∃ i x, o = ([], i) ∧ (Code.entryStart (P := P) R.code).objects[i]? = some x ∧ x.kind = k ∧ v = .owned x.value := by
     intro k o v h
@@ -1047,7 +1045,7 @@ theorem initial (entry : EntryRealized (P := P) R.code R.tc R.prog R.nodeOf)
   refine ⟨⟨fun k o v h => ?_, fun o w h => ?_, fun r v h => ?_⟩, fun a x h root => ?_, fun y hy o ho => ?_, fun o => ?_, fun k o w v _ walk h => ?_,
     fun y hy => ?_, fun o none_ h => ?_, fun a ha => ?_, fun y hy i hi => ?_, fun o d h => ?_, rfl, fun h => ?_,
     fun o h _ => ?_, List.nodup_nil, fun o h => absurd h List.not_mem_nil,
-    fun H eq => by rw [first H eq]; exact typed_start entry point formed body⟩
+    fun H eq => by rw [first H eq]; exact typed_start checks⟩
   · obtain ⟨i, x, rfl, get, kind, _⟩ := state h
     rw [Machine.start_obj?_of_get get]
     exact ⟨_, rfl, kind⟩
@@ -1116,11 +1114,13 @@ theorem initial (entry : EntryRealized (P := P) R.code R.tc R.prog R.nodeOf)
     have held := EntryStart.Holds.object get
     exact .of (Machine.start_root?_of_holds held)
 
-theorem start {K : Machine P → Prop} (reach : R.ReachedWith K m) (first : ∀ H, hist = some H → H = startCreations R) :
-    Count R (fun _ => 0) (Machine.start R.code : Machine P) hist := by
-  obtain ⟨_, _, _, _, _, _, _, _, formed, point, _⟩ := reach.1
-  obtain ⟨b, body, _⟩ := StartState.entry_body reach.1
-  exact initial (StartState.realized reach.1) point formed ⟨b, body⟩ (cells_lawful reach) first
+/-- The same in a run some machine of which is reached, which says what the
+start is. -/
+theorem start {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m)
+    (first : ∀ H, hist = some H → H = startCreations R) :
+    Count R (fun _ => 0) (Machine.start R.code : Machine P) hist :=
+  initial ⟨Realized.bodyChecks_of_realizes reach.1, reach.1.2.2.2.2.2.2.2.2.2.1, StartState.realized reach.1,
+    reach.2.2.2.2.2⟩ (cells_lawful reach) first
 
 /-- What a step records with its machine changes nothing the count reads. -/
 theorem committed {k : ObjId → Nat} {u : Machine P} (next : Count R k u hist) : Count R k (commit u e) hist :=
@@ -1200,8 +1200,7 @@ structure SourceEvidence (R : Realized C P Ty) (u : Machine P) : Prop where
 
 /-- Every strict predecessor of `m`, on every path to it, has this evidence. -/
 abbrev EvidenceBefore (R : Realized C P Ty) (m : Machine P) : Prop :=
-  ∀ u v src, Reaches R.code R.env (Machine.start R.code) u → stepAt R.code R.env u src = some v →
-    Reaches R.code R.env v m → SourceEvidence R u
+  R.Before (SourceEvidence R) m
 
 namespace EvidenceBefore
 
@@ -1223,9 +1222,6 @@ theorem passed (past : EvidenceBefore R m') (reach : Reaches R.code R.env (Machi
   | refl => exact past.here reach step
   | step w v _ s first rest => exact past w v s start first (rest.tail step)
 
-theorem creations (past : EvidenceBefore R m) : RowsBefore R m :=
-  fun u v src reach step rest => .of_realizes (past u v src reach step rest).reached.1 u
-
 /-- One edge, counted from what precedes it. -/
 theorem advance (past : EvidenceBefore R m') (step : stepAt R.code R.env m src = some m')
     (reach : Reaches R.code R.env (Machine.start R.code) m) (old : Balance R m hist)
@@ -1239,15 +1235,11 @@ theorem advance (past : EvidenceBefore R m') (step : stepAt R.code R.env m src =
 end EvidenceBefore
 
 /-- A machine that has not ended holds its handles at the types of the
-creations on each path to it, from the entry and the evidence of its strict
+creations on each path to it, from its arrival and the evidence of its strict
 predecessors. No row at the machine itself is read. -/
-theorem trailed (entry : EntryRealized (P := P) R.code R.tc R.prog R.nodeOf)
-    (point : R.nodeOf (Code.entry R.code) = some (0, 0)) (formed : namesFormed R.prog = true)
-    (body : ∃ b, R.prog[0]? = some b) (law : LawfulCells R.tc) (plain : literalsWithoutHandles R.prog = true)
-    {H : List (ObjId × Ty)} (trail : Trail R m H) : EvidenceBefore R m →
-    (∀ u v src, Reaches R.code R.env (Machine.start R.code) u → stepAt R.code R.env u src = some v →
-      Reaches R.code R.env v m → RowsKeepHandleTypesAt R u) →
-    m.ended = none → Count R (fun _ => 0) m (some H) := by
+theorem trailed (plain : literalsWithoutHandles R.prog = true) {H : List (ObjId × Ty)} (trail : Trail R m H) :
+    R.Arrived m → EvidenceBefore R m → R.Before (RowsKeepHandleTypesAt R) m →
+      m.ended = none → Count R (fun _ => 0) m (some H) := by
   have going : ∀ {m : Machine P} {H : List (ObjId × Ty)}, m.ended = none → Balance R m (some H) →
       Count R (fun _ => 0) m (some H) := fun live next => next.resolve_right fun done => by
     have ended := done.1
@@ -1265,21 +1257,23 @@ theorem trailed (entry : EntryRealized (P := P) R.code R.tc R.prog R.nodeOf)
     obtain ⟨_, _, hu⟩ := stepBy_next (s := s) taken
     exact (stepStrand_next_shape hu).1
   induction trail with
-  | start => exact fun _ _ _ => initial entry point formed body law fun _ eq => (Option.some.inj eq).symm
+  | start => exact fun arrived _ _ _ => start arrived fun _ eq => (Option.some.inj eq).symm
   | made before made taken ih =>
-    intro past rows live
+    intro arrived past rows live
+    have here := Realized.ReachedOver.before arrived before.reaches taken
     exact goes past (rows _ _ _ before.reaches taken (.refl _)) before.reaches
-      (before.grows_made entry made taken past.creations) taken
-      (ih (past.source taken) (fun u v s reach first rest => rows u v s reach first (rest.tail taken))
+      (before.grows_made here.1 made taken) taken
+      (ih (Realized.ReachedOver.arrived here) (past.source taken) (fun u v s reach first rest => rows u v s reach first (rest.tail taken))
         (unended taken)) live
   | @kept m m' H src before none_ taken ih =>
-    intro past rows live
-    have old := ih (past.source taken) fun u v s reach first rest => rows u v s reach first (rest.tail taken)
-    have earlier := (past.source taken).creations
+    intro arrived past rows live
+    have source := Realized.ReachedOver.before arrived before.reaches taken
+    have old := ih (Realized.ReachedOver.arrived source) (past.source taken) fun u v s reach first rest =>
+      rows u v s reach first (rest.tail taken)
     cases src with
     | strand s =>
       exact goes past (rows _ _ _ before.reaches taken (.refl _)) before.reaches
-        (before.grows_kept entry earlier fun o t => none_ s o t rfl) taken (old (unended taken)) live
+        (before.grows_kept source.1 fun o t => none_ s o t rfl) taken (old (unended taken)) live
     | host s =>
       obtain ⟨_, _, _, _, _, alive, found, _, _, _, mode, _⟩ := HostCalls.produced_strands taken
       -- the strand waits, so its row creates nothing
@@ -1293,7 +1287,7 @@ theorem trailed (entry : EntryRealized (P := P) R.code R.tc R.prog R.nodeOf)
         (fun _ same => by cases same) ?_)
       intro _ _ _ eq
       rw [← Option.some.inj eq]
-      exact (old.typed _ rfl).passed here old.registry old.active (before.grows_kept entry earlier still)
+      exact (old.typed _ rfl).passed here old.registry old.active (before.grows_kept source.1 still)
         (StatementBindings.production_back here taken)
     | terminate =>
       obtain ⟨_, ended, _⟩ := stepAt_terminate taken

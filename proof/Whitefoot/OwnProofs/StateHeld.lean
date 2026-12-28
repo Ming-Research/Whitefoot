@@ -486,7 +486,7 @@ def heldTracking {K : Machine P → Prop} (H : AtomicStackHolds) (R : Realized C
     · exact absurd mem List.not_mem_nil
 
 /-- Every frame of a strand names only states the strand holds. -/
-theorem named_held (H : AtomicStackHolds) {K : Machine P → Prop} (reach : R.ReachedWith K m) (live : m.ended = none)
+theorem named_held {now : Prop} (H : AtomicStackHolds) {K : Machine P → Prop} (reach : R.ReachedOver now K m) (live : m.ended = none)
     (hs : m.strand? s = some st) : ∀ g ∈ st.frames, ∀ o, Names m.trace g o → o ∈ st.holding := by
   intro g hg o named
   have ready := FrameSteps.ready (heldTracking H R) reach live (List.mem_of_find?_eq_some hs)
@@ -598,7 +598,7 @@ private theorem uses_held {ts : List Place} {support : RefSupport} {holding : Li
 /-- Block L4 (#1625): each running or waiting frame uses only its strand's
 held states, from what each strand's holding is accounted for by. -/
 theorem stateRootsHeld_of_holding : AtomicStackHolds → StateRootsHeld := by
-  intro H C P Ty _ _ R _ m s st reach live hs f hf
+  intro H C P Ty _ _ R _ _ m s st reach live hs f hf
   have named := named_held H reach live hs f hf
   refine ⟨?_, ?_⟩
   · intro d hd

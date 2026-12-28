@@ -590,10 +590,12 @@ already passed the program's row check. It needs no frame invariant. -/
 theorem stepWriteCover {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
     {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat} {b : Body Ty}
     {store : Store} {evs : List RowEvent} {ctl : Control P}
-    (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : RealizesOn on over R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
     (hrun : RunningFrame R.code R.env m s st f) (hnode : R.nodeOf f.point = some (fn, j))
     (hb : R.prog[fn]? = some b) (hres : R.result m st f = .ok store evs ctl)
-    {a : Access} (ha : a ∈ RowEvent.accesses evs) (hw : a.writes = true) (ho : OutsideActivation f.act a.place) :
+    {a : Access} (ha : a ∈ RowEvent.accesses evs) (hw : a.writes = true) (ho : OutsideActivation f.act a.place)
+    (here : Reaches R.code R.env (Machine.start R.code) m → on m := by realized_here) :
     ∃ e ∈ b.row, e.cat = .writes ∧
       ∃ q ∈ heldRowPlaces e.path (m.store.root? (.binding f.act (entryName e.path.param))),
         q.covers a.place = true := by

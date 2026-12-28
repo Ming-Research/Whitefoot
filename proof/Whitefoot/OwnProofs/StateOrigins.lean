@@ -166,9 +166,9 @@ target's. This is what `StateRootsHeld` reads for valid holders, apart from the 
 waiting frames' resume points. -/
 def FrameStateOrigins : Prop :=
   AtomicStackHolds →
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) {K : Machine P → Prop}
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) {now : Prop} {K : Machine P → Prop}
     (m : Machine P) (s : StrandId) (st : Strand P),
-    R.ReachedWith K m → m.ended = none → m.strand? s = some st →
+    R.ReachedOver now K m → m.ended = none → m.strand? s = some st →
     ∀ f ∈ st.frames, ∀ fn j b a, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
       R.stateAt fn j = some a → ExitFacts.originsAt m.store m.trace st.holding f.act b j a
 

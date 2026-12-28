@@ -347,20 +347,6 @@ theorem next_of_start {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : N
     simp only [next, Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true, List.contains_iff_mem] at onward
     exact ⟨k, by rw [onward.1], onward.2⟩
 
-/-- A running frame's function has the node it is at. -/
-theorem entry_node (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f) {fn j : Nat} {b : Body Ty}
-    (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) : j < b.nodes.length := by
-  obtain ⟨fn', j', at0, hz⟩ := realizes_at reach.1 run
-  rw [point] at at0
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj at0)
-  unfold stepRealizes stepRealizesAt at hz
-  split at hz
-  · cases hz
-  · rename_i c a node hat
-    obtain ⟨b', body', _, atNode, _⟩ := nodeAt?_some hat
-    obtain rfl := Option.some.inj (body'.symm.trans body)
-    exact (List.getElem?_eq_some_iff.mp atNode).1
-
 /-- The strands of a machine that replaces one record and adds one. -/
 theorem started_after {S X : Strand P} (strands : m'.strands = Strands.setL (m.strands ++ [S]) X) (id : X.id = s)
     {t : StrandId} {o : Strand P} (ho : m'.strand? t = some o) :
@@ -472,7 +458,7 @@ theorem _root_.Kernel.startStepShares : StartStepShares := by
       apart keeps g gmem
   · have old : t ≠ S.id := fun eq => fresh o (List.mem_of_find?_eq_some before)
       ((ExitOthers.strand_id before).trans eq)
-    refine others_keep reach hfrom.2.2.2.1 live hfrom.2.1 shares before ho rfl wf (fun r reads => ?_) g gmem
+    refine others_keep reach hfrom.carries hfrom.2.2.2.1 live hfrom.2.1 shares before ho rfl wf (fun r reads => ?_) g gmem
     rw [same t old o.holding r reads]
     exact (row_unread reach hfrom.2.1 run hfr hres other before).root r reads
   · -- the started strand's one frame is at its function's entry, with no reference parameter
@@ -489,7 +475,7 @@ theorem _root_.Kernel.startStepShares : StartStepShares := by
       have is : (BindMode.ref == BindMode.own) = true := List.all_eq_true.mp owned _ param
       exact absurd is (by decide)
     rw [idT, eq] at ho
-    have start := entry_node reached ⟨reached.2.2.1, ended, ho, pendingS, modeS, [], framesS⟩ enter body
+    have start := hfrom.entryNodes ⟨reached.2.2.1, ended, ho, pendingS, modeS, [], framesS⟩ enter body
     rw [eq, framesS] at gmem
     rw [eq, framesS]
     obtain rfl := List.mem_singleton.mp gmem
@@ -512,7 +498,7 @@ theorem _root_.Kernel.startStepShares : StartStepShares := by
     obtain ⟨a', G', state, shared⟩ := entry_shares (v := R.val (commit m1 e)
         { point := entry, act := (S.id, 0), origin := S.id })
       (rt := R.rootTy [{ point := entry, act := (S.id, 0), origin := S.id }] (commit m1 e).store)
-      (act := (S.id, 0)) reached body start wf
+      (act := (S.id, 0)) (Realized.bodyChecks_of_realizes reached.1) body start wf
       (fun x t param => (refs param).elim) apart
     exact ⟨callee, 0, cb, a', G', enter, body, state, shared⟩
 

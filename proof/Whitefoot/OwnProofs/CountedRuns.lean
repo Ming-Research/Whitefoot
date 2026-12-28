@@ -1,3 +1,4 @@
+import Whitefoot.ConcurrencyProof.MemberRestrict
 import Whitefoot.ConcurrencyProof.HeldLive
 import Whitefoot.ConcurrencyProof.StrandSteps
 import Whitefoot.OwnProofs.Arrivals
@@ -33,6 +34,14 @@ machinery over part L4's relation and part L1's machine.
 -/
 
 namespace Kernel
+/-- The source of the first taken launch still has all its answers.
+The destination of that launch is outside this restriction. -/
+theorem Realized.answersBefore {C P Ty : Type} [Code C P] {R : Realized C P Ty} {m : Machine P}
+    (holds : ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val) (ordered : NoneTaken m) :
+    R.Before R.AnswersAt m := by
+  intro u v src reach step rest
+  exact holds u fun x hx => ordered x (members_of_reaches reach (.step u v m src step rest) hx)
+
 namespace CountedRuns
 
 open Strands
@@ -40,12 +49,18 @@ open Strands
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 
 omit [DecidableEq Ty] in
-private theorem grows {u v : Machine P} (path : Reaches R.code R.env u v)
+theorem grows {u v : Machine P} (path : Reaches R.code R.env u v)
     (reach : Reaches R.code R.env (Machine.start R.code) u) : u.taken ≤ v.taken := by
   induction path with
   | refl => exact Nat.le_refl _
   | step a b d src first _ ih =>
     exact Nat.le_trans (Nat.le_of_lt (StrandSteps.taken_lt reach first)) (ih (reach.tail first))
+
+omit [DecidableEq Ty] in
+/-- A machine stepped from before another is reached has taken fewer steps. -/
+theorem before_taken {u m : Machine P} (h : StrictlyBefore R.code R.env m u) : u.taken < m.taken := by
+  obtain ⟨reach, v, src, step, rest⟩ := h
+  exact Nat.lt_of_lt_of_le (StrandSteps.taken_lt reach step) (grows rest (reach.tail step))
 
 /-- What `Realized.Reached` of a machine gives there: both invariants and the
 count. -/
@@ -69,23 +84,20 @@ private theorem facts (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.no
   | zero => exact fun _ _ below => absurd below (Nat.not_lt_zero _)
   | succ n ih =>
     intro m reach below
-    have bare : R.ReachedWith (fun _ => True) m := ⟨real, holds, reach, constants, fun _ _ _ => trivial⟩
+    have bare : R.ReachedWith (fun _ => True) m := .of_all
+      (real.mono (fun _ _ => trivial) (fun _ _ _ _ => trivial)) reach constants fun _ _ _ => trivial
     have passed : ∀ (u v : Machine P) (src : StepSource), Reaches R.code R.env (Machine.start R.code) u →
         stepAt R.code R.env u src = some v → Reaches R.code R.env v m → u.taken < n ∧ R.Reached u :=
       fun u v src start step rest =>
-        have less : u.taken < n := Nat.lt_of_lt_of_le (StrandSteps.taken_lt start step)
-          (Nat.le_trans (grows rest (start.tail step)) (Nat.le_of_lt_succ below))
-        ⟨less, real, holds, start, constants, fun w first path =>
-          ih w first (Nat.lt_of_le_of_lt (grows path first) less)⟩
+        have less : u.taken < n := Nat.lt_of_lt_of_le (before_taken ⟨start, v, src, step, rest⟩) (Nat.le_of_lt_succ below)
+        ⟨less, Realized.ReachedWith.of_all
+          (real.mono (fun _ _ => trivial) (fun _ _ _ _ => trivial)) start constants fun w first path =>
+          ⟨ih w first (Nat.lt_of_le_of_lt (grows path first) less), holds w⟩⟩
     have past : CountSteps.EvidenceBefore R m := fun u v src start step rest =>
       have here := (passed u v src start step rest).2
       ⟨here, allAgree_of_agreeing returnAgrees R u here, keeps u, exits u, quiet u, starts u⟩
-    have point : R.nodeOf (Code.entry R.code) = some (0, 0) := real.2.2.2.2.2.2.2.2.2.1
-    have formed : namesFormed R.prog = true := real.2.2.2.2.2.2.2.2.1
-    obtain ⟨b, body, _⟩ := StartState.entry_body real
     refine ⟨?_, outsideState_of_unheld (beginsUnheld_of_waits waiting bare) bare, contents m reach,
-      begins_typed (StartState.realized real) point formed ⟨b, body⟩ (CountRows.cells_lawful bare) plain past
-        (fun u _ _ _ _ _ => rows u) (rows m) bare⟩
+      begins_typed plain past (fun u _ _ _ _ _ => rows u) (rows m) bare⟩
     rcases reach.last with rfl | ⟨u, src, before, last⟩
     · exact HeldLive.All.initial R.code
     · obtain ⟨less, here⟩ := passed u m src before last (.refl _)
@@ -115,9 +127,10 @@ theorem reached_of_realizes (real : RealizesProgram R.code R.env R.tc R.pr R.pro
     (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true)
     (m : Machine P) (reach : Reaches R.code R.env (Machine.start R.code) m) :
     R.Reached m ∧ BeginsUnheld R m ∧ R.AgreedRun m ∧ HandlesCountedIn m := by
-  have here : R.Reached m := ⟨real, holds, reach, constants, fun w start _ =>
-    CountedRuns.facts real holds constants keeps bare exits starts waiting contents rows plain _ w start
-      (Nat.lt_succ_self _)⟩
+  have here : R.Reached m := Realized.ReachedWith.of_all
+    (real.mono (fun _ _ => trivial) (fun _ _ _ _ => trivial)) reach constants fun w start _ =>
+    ⟨CountedRuns.facts real holds constants keeps bare exits starts waiting contents rows plain _ w start
+      (Nat.lt_succ_self _), holds w⟩
   exact ⟨here, beginsUnheld_of_waits waiting here, CountedRuns.agreed keeps bare exits starts here⟩
 
 /-- The objects atomic statements hold or have begun on live at every machine
@@ -147,7 +160,7 @@ theorem premises_of_realizes (real : RealizesProgram R.code R.env R.tc R.pr R.pr
     R.premises m := by
   obtain ⟨here, _, run, _⟩ :=
     reached_of_realizes real holds constants keeps bare exits starts waiting contents rows plain m reach
-  exact ⟨real, holds, reach, run.agree.1, clean, constants, here.2.2.2.2⟩
+  exact .of_realizes real holds reach run.agree.1 clean constants here.passedFacts
 
 end
 

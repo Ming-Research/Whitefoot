@@ -115,7 +115,7 @@ structure Case (d : RowContext C P Ty) where
 
 theorem lawful (d : RowContext C P Ty) : LawfulCells d.R.tc := by
   have all := d.reached.1
-  unfold RealizesProgram at all
+  unfold RealizesOn at all
   exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
 
 namespace Case

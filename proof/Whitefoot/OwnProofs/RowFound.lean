@@ -118,7 +118,7 @@ theorem known_bind {y : String} {T : Ty} (known : Known d H (.binding d.f.act y)
 
 theorem run_lawful (d : RowRun C P Ty) : LawfulCells d.R.tc := by
   have all := d.reached.1
-  unfold RealizesProgram at all
+  unfold RealizesOn at all
   exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
 
 /-! ## One access -/

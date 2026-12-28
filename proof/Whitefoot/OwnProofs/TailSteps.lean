@@ -517,7 +517,7 @@ theorem callers_agree (h : d.R.StepFrom d.m d.strand d.st m') (stack : d.st.fram
       rw [enters ctl, d.point]
       rfl
   have vals : ∀ z ∈ callers, d.R.val m' z = d.R.val d.m z := fun z hz =>
-    (capturesKept_step d.reached.1 d.m m' d.strand d.strand d.strand d.st X z z d.reached.2.2.1 h.2.2.2.1 h.2.2.1
+    (capturesKept_step d.m m' d.strand h.carries d.strand d.strand d.st X z z d.reached.2.2.1 h.2.2.2.1 h.2.2.1
       (by rw [stack]; exact List.mem_cons_of_mem _ hz) own rfl).2.2 _ _ _ _ stack hz frames hz
   have here := (Realized.suspendedAgree_valuedAt (R := d.R) (m := d.m) (x := m') (y := m')
     (frames := next d entry :: callers) rfl rfl [] _ callers vals).mp moved
@@ -594,7 +594,7 @@ theorem _root_.Kernel.tailStepShares : TailStepShares := by
       rw [← Machine.afterRow_counts m s store evs] at passed
       exact passed
     obtain ⟨a', G, state, shared⟩ := entry_shares (v := R.val m' (next row entry)) (rt := R.rootTy X.frames m'.store)
-      (act := fresh row) reached at'.body
+      (act := fresh row) (Realized.bodyChecks_of_realizes reached.1) at'.body
       (Nat.lt_of_le_of_lt (Nat.zero_le _) (List.getElem?_eq_some_iff.mp at'.atNode).1) wf (by
         intro x t param
         obtain ⟨v, one, two, _⟩ := entry_pair bind.names bind.copies param
