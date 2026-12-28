@@ -393,16 +393,16 @@ their nodes do, each read of a row and of a guard gives a value of the kind
 chapter 7's view gives its place, once each event's reads do from the facts
 before it. -/
 theorem readsTyped_of (boundaries : PartBoundariesHold) {C P Ty : Type} [Code C P]
-    [DecidableEq Ty] {R : SeqRun C P Ty} {runs : Nat → String → Option Bool}
-    (reached : ∀ m, R.At m → R.Reached m) (attempts : R.RowsAttemptTheirNode)
-    (headers : R.HeadersMatchTheirStatements)
+    [DecidableEq Ty] {R : Realized C P Ty} {runs : Nat → String → Option Bool}
+    (reached : ∀ m, Reaches R.code R.env (Machine.start R.code) m → R.run.Reached m) (attempts : RowsAttemptTheirNode R)
+    (headers : HeadersMatchTheirStatements R)
     (named : programPlacesNamed R.tc R.pr R.prog = true) (refs : ReferencesKinded R runs) :
     ReadsTyped R.code R.env R.tc R.pr R.prog R.nodeOf.node runs := by
   intro m s x f fs reach live look _ none_ frames
   refine ⟨fun run => ?_, fun o h seen next waits all others => ?_⟩
-  · have running : R.Running m s x f := ⟨reach, live, look, none_, run, fs, frames⟩
+  · have running : R.run.Running m s x f := Realized.run_running.mpr ⟨reach, live, look, none_, run, fs, frames⟩
     obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of (reached m reach) running
-    let d := RowPart.ofPrefix (reached m reach) attempts running point body atNode state .entry
+    let d := RowPart.ofPrefix (reached m reach) (Realized.run_attempts.mpr attempts) running point body atNode state .entry
     obtain ⟨_, along⟩ := refs m s x f fs fn j b reach live look none_ frames point body
     exact ⟨fn, j, d.context, input, node, d.widths.key, point, d.nodeAtRow, row_answers d boundaries named
       (fun pre post e row u acc split path count =>

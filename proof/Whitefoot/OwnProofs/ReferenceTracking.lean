@@ -496,7 +496,7 @@ theorem referencesKinded {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realiz
       rw [split, List.length_append, List.length_cons]
       omega
     have ends := final h.row last named (runs := runs) (events_formed formed body atNode)
-      (kinds_of h.row counted held)
+      (kinds_of h.row counts held)
     intro x κ held' sel kind ref get hs
     obtain ⟨is, t, decl⟩ := kind_slot kind ref
     obtain ⟨same, small⟩ := ends x t decl held' sel get hs
