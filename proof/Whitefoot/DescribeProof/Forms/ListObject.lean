@@ -213,7 +213,7 @@ theorem sharing_list {R : Reader} {src : SourceProgram} {env : Env} {start : Ent
       s!"{f.point.pos}.{f.point.phase} {"argument"}" x key acts ty (Place.binding f.readAct "#list0")
       ((f.point.pos, 22), []) [] [(key, "#list0")] [] := by
     refine ⟨?_, ?_, argued, gives, handle_typed h.laws handles, ?_, plain_nil,
-      fun _ mem => nomatch mem, fun _ mem => nomatch mem⟩
+      ⟨fun _ mem => nomatch mem, fun _ mem => nomatch mem⟩⟩
     · rw [stmt, rowReads, H.stands]
       exact List.mem_cons_self
     · rw [row, ← H.own, list_object_row (R.stateParams src) H.caller H.fn_ info first stmt scope stage whole object,
@@ -227,7 +227,7 @@ theorem sharing_list {R : Reader} {src : SourceProgram} {env : Env} {start : Ent
         rw [← first]
       rw [edges, made, handle_edges (pt := f.point) (q := ((f.point.pos, 22), [])) (stays_here H.stands) quiet,
         same]
-      simp [leaving, handleEdge]
+      simp [leaving, handleEdge, key]
   refine making.sharing h H expressions ?_
   intro t events c m1 st1 g ran step found on
   refine kept_goes h H making free reach others expressions writes (machine_plain h free reach)
