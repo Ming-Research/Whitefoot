@@ -276,11 +276,12 @@ structure Here (strand : Strand SourcePt) (fn : SourceFn) (s0 : Tree) (st0 : Sta
 
 theorem here_of {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env)
-    (so : DescribedSoFar (R := R) src env entryStart received m prior) (described : R.Described src env entryStart (m :: prior)) (ready : Ready m s f) :
+    (so : DescribedSoFar (R := R) src env entryStart received m prior) (described : R.Described src env entryStart (m :: prior)) (ready : Ready m s f)
+    (source : R.InSource src f.point) :
     ∃ strand fn s0 st0 inputs, Here R src m prior s f strand fn s0 st0 inputs := by
   have reach := newest_reached so.execution
   have caller := Others.ready_plain h free reach ready
-  obtain ⟨inputs, traced, follows, slots, started⟩ := described.1 s f ready
+  obtain ⟨inputs, traced, follows, slots, started⟩ := described.1 s f ready source
   have formed := acceptedCodeFormed R src h.accepts h.reads
   obtain ⟨st0, v, state, holds, covers, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) _ _
     inputs h.laws h.sound h.accepts.headers formed (traced_run traced)

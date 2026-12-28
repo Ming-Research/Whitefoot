@@ -76,10 +76,10 @@ result, with the type arguments it is written with. -/
 def evaluated (code : SourceCode) (sp : SourceStateParams σ) (m : Machine SourcePt) (strand : Strand SourcePt)
     (f : Frame SourcePt) : Option (Store × List RowEvent × Owned × List String) := do
   let fn ← code.source.fn? f.point.fn
-  let (stmt, scope, fuel) ← statementRead fn f.point
+  let (stmt, scope, fuel) ← statementRead code.params code.source fn f.point
   let e ← (rowExprs stmt).head?
-  let dc ← declaredCall? code.params sp code.source e
-  guard !dc.enters
+  let dc ← declaredCall? code.params sp code.source f.point.fn e
+  guard !dc.endsRow
   match execRow strand.reach (withExpr (Q := SourcePt) code.params code.source f.readAct scope fuel e
       fun h => .finish (.endExecution "" [] h)) m.store [] with
   | .ok store own (.endExecution _ _ (.owned r)) =>
@@ -238,5 +238,24 @@ def expect {α : Type} [BEq α] [Repr α] (what : String) (got want : α) : IO U
 -- The row does nothing after the call, so the machine in which the call ended is
 -- the one after the row, which `EndReads` reads the result in.
 #eval expect "a returned call" ((seen (InPlaceResults.returned [])).map fun x => (x.1, x.2.agrees, x.2.more)) [(("total", [0]), true, 0)]
+
+-- The first call runs a body. Only the second stage evaluates an operation
+-- in place, and its edge must give the witness that same operation.
+private def listed : Option (List (String × Option String)) := do
+  let tree ← treeOf (program ("fn first(n: u64) -> r: u64 pure {\n  return n;\n}\n\n" ++
+    "fn both(n: u64) -> (x: u64, y: u64) pure {\n  return first(n: n), wrapped(a: n, b: 1_u64);\n}\n\n") [])
+  let src := readSource tree
+  let fn ← src.fn? "both"
+  let sp := InPlaceResults.reading tree
+  let prm := InPlaceResults.params
+  [0, afterListed 2 0].mapM fun phase => do
+    let pt : SourcePt := { fn := fn.name, pos := [0], phase }
+    let (stmt, _, _) ← statementRead prm src fn pt
+    let e ← (rowExprs stmt).head?
+    let dc ← declaredCall? prm sp src fn.name e
+    let [edge] := symEdgesOf prm sp src fn pt | none
+    return (dc.callee, (edge.arrive none).applied.map fun a => a.2.1)
+
+#guard listed == some [("first", none), ("+wrap", some "+wrap")]
 
 end InPlaceMoments

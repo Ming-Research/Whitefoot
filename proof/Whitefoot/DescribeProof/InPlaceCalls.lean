@@ -505,9 +505,10 @@ theorem before_rootless (reads : R.Reads src) {q p : SPt} {before after : List (
     Rootless before := by
   obtain ⟨_, _, e, he, _, rfl, c, called, _⟩ := continuation_edge reads into
   have here := (CallEdges.edge_from he).1
-  obtain ⟨_, stands⟩ := edge_stands here
+  obtain ⟨s0, stands⟩ := edge_stands here
   have call : e.call ≠ none := by rw [called]; exact Option.some_ne_none _
-  rcases CallEdges.symEdges_sited stands here (.inl call) with ⟨_, _, empty⟩ | ⟨_, _, _, x, sited, _, same, acts⟩
+  rcases CallEdges.symEdges_sited stands here (.inl call) with
+      ⟨_, _, empty⟩ | ⟨_, _, _, x, sited, _, same, acts⟩ | ⟨_, _, _, stage⟩
   · rw [empty]
     exact rootless_nil
   · rw [called] at same
@@ -516,6 +517,8 @@ theorem before_rootless (reads : R.Reads src) {q p : SPt} {before after : List (
     rcases sited.1 c' hc with ⟨five, _⟩ | ⟨_, _, _, given⟩
     · cases five
     · exact given.2.1
+  · obtain ⟨_, _, _, _, given⟩ := (CallEdges.symEdges_stage stands stage here).2.1 c called
+    exact given.2.1
 
 /-- What a call is given at its continuation is its callee's declaration's, and
 the call owes its callee's requirements, but at the join of a started call. -/
@@ -529,7 +532,7 @@ theorem continuation_given (accepts : R.Accepts src) (reads : R.Reads src) {q p 
   obtain ⟨s0, stands⟩ := edge_stands here
   constructor
   · rcases CallEdges.symEdges_sited stands here (.inl (by rw [called]; exact Option.some_ne_none _)) with
-      ⟨joins, _⟩ | ⟨_, _, _, x, sited, _, callEq, actsEq⟩
+      ⟨joins, _⟩ | ⟨_, _, _, x, sited, _, callEq, actsEq⟩ | ⟨_, _, _, stage⟩
     · exact absurd (by rw [at_]; exact joins) five
     · rw [called] at callEq
       obtain ⟨c', called', infoEq⟩ := Option.map_eq_some_iff.1 callEq
@@ -538,6 +541,9 @@ theorem continuation_given (accepts : R.Accepts src) (reads : R.Reads src) {q p 
       · rw [actsEq (by rw [called]; exact Option.some_ne_none _), infoEq] at one
         rw [acts, given]
         exact ⟨dc, one⟩
+    · obtain ⟨_, dc, _, _, one⟩ := (CallEdges.symEdges_stage stands stage here).2.1 c called
+      rw [acts, given]
+      exact ⟨dc, one⟩
   · have mem := into_mem into fun _ _ is => nomatch is
     have reached : q ∈ topo (R.symbolic src).table :=
       (topo_spec _ (table_nodup R src reads)).2.2.2 _ mem fun d hd => table_fed R src accepts reads _ mem d hd

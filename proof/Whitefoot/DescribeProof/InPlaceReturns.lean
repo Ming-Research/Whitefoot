@@ -4,8 +4,8 @@ import Whitefoot.DescribeProof.StartsPrecede
 /-!
 # The return of a call that a row makes in place (part L8, #1995)
 
-The last row an activation left a call's point by, where it neither entered a
-body nor joined a started call, made the call itself (`row_in_place`): an
+A row that leaves a call's point without entering a body, joining a started
+call or passing control to the host makes the call itself. By `row_in_place` an
 accepted program begins no overlap site, and a row that starts a call makes no
 other (`StartsPrecede.alone`). So the row evaluated the call's arguments, and
 what the call leaves its caller is `InPlaceCalls.kept`'s (`returned`).
@@ -42,6 +42,8 @@ theorem given_in_place {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt
     {inputs values : SValuation → Prop} {store : Store} {events : List RowEvent} {c : Control SourcePt}
     (noCall : ∀ entry passed dests resume, c ≠ .call entry passed dests resume)
     (noStart : ∀ entry passed dest next walk, c ≠ .start entry passed dest next walk)
+    (noHost : ∀ fn args waits dest writes next, c ≠ .host fn args waits dest writes next)
+    (noEnd : ∀ fn args status dest, c ≠ .endExecution fn args status dest)
     (given : ArgumentsGiven R src m s f st before info a inputs store events c a1 values) :
     ∃ own r targs ws, CalledInPlace R src m s f info.callee targs a1.store own r ∧
       ValidAs m s f.readAct own (st.applyAll before) a1 ∧
@@ -54,6 +56,8 @@ theorem given_in_place {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt
     | exact last
     | exact absurd rfl (noCall _ _ _ _)
     | exact absurd rfl (noStart _ _ _ _ _)
+    | exact absurd rfl (noHost _ _ _ _ _ _)
+    | exact absurd rfl (noEnd _ _ _ _)
 
 /-- The row by which an activation left a call's point last, where it entered no
 body and joined no started call: it is at no join's phase, evaluated the call's
@@ -76,6 +80,7 @@ theorem row_in_place {w : Witness R} {permits : HostPermits} {env : Env}
   have caller := Others.ready_plain h free reach row.ready
   have formed := acceptedCodeFormed R src h.accepts h.reads
   obtain ⟨inputs, traced, _⟩ := (so.before _ row.before).1 s g row.ready
+    (SiteCode.has_of_ran h.contexts.sites caller row.row)
   obtain ⟨st, _, state, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) _ _ inputs h.laws h.sound
     h.accepts.headers formed (traced_run traced)
   have state : R.stateAt src (SPt.of g.point) = some st := state
@@ -96,7 +101,7 @@ theorem row_in_place {w : Witness R} {permits : HostPermits} {env : Env}
       | exact absurd rfl (noJoin _ _)
       | exact absurd rfl (noSite _ _ _)
   · rintro entry passed dest next walk rfl
-    obtain ⟨_, _, _, before, info, _, _, _, ⟨no, _⟩ | ⟨_, starts⟩⟩ :=
+    obtain ⟨_, _, before, info, _, _, _, ⟨no, _⟩ | ⟨_, starts⟩⟩ :=
       EntryCalls.row_begins h.accepts h.reads caller state
         (EntryRows.source_begins (ph := 0) caller (by exact fun no => no) row.row)
     · cases no
@@ -115,6 +120,8 @@ variable {w : Witness R} {permits : HostPermits} {env : Env}
     (row : CallRow R src prior s act made earlier g strand store events c)
     (noCall : ∀ entry passed dests resume, c ≠ .call entry passed dests resume)
     (noJoin : ∀ dest next, c ≠ .joinOne dest next)
+    (noHost : ∀ fn args waits dest writes next, c ≠ .host fn args waits dest writes next)
+    (noEnd : ∀ fn args status dest, c ≠ .endExecution fn args status dest)
     {start : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {st : State (R.setting src)} {inputs args : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
     (at_ : ArgumentsAt R src made earlier s g start before info after st inputs a1 args)
@@ -133,11 +140,11 @@ theorem returned_with_edge :
         (FromCall (st.applyAll before) info a1 { a1 with history := R.history src (made.afterRow s a1.store own).trace }
           (.owned r) args) ∧
       ∃ a2 params result, a2 = { a1 with history := R.history src (made.afterRow s a1.store own).trace } ∧
-        StoreKept R src prior s made earlier g store events c (st.applyAll before) info a1 args a2 params result
+        StoreKept R src (m :: prior) s made earlier g store events c (st.applyAll before) info a1 args a2 params result
           (made.afterRow s a1.store own) ∧
         result.held = .owned r ∧ ResultGiven R src info a1 a2 params result := by
   obtain ⟨five, _, noStart⟩ := row_in_place h covered free so row noJoin ⟨start, before, info, after, at_.into⟩
-  obtain ⟨own, r, targs, ws, here, valid, ran, each⟩ := given_in_place noCall noStart given
+  obtain ⟨own, r, targs, ws, here, valid, ran, each⟩ := given_in_place noCall noStart noHost noEnd given
   obtain ⟨listed, owed⟩ := continuation_given h.accepts h.reads at_.into five
   obtain ⟨refs, params, result, all⟩ :=
     kept_with_refs h covered so.execution (List.suffix_cons _ _) row noCall noJoin at_ listed owed here ran each
