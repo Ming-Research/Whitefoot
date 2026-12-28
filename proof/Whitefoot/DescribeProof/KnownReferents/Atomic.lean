@@ -41,7 +41,7 @@ theorem atomic_index : ∀ {l : List String} {i : Nat}, l.Nodup → l[i]? = some
       atomic_index (List.nodup_cons.1 nd).2 h]
 
 /-- The names of an atomic statement's bindings are in the order of its targets. -/
-private theorem atomic_binds (is : s.stmt.prod = "atomic_stmt") : bindsIn s 0 = (atomicTargets s.stmt).map (·.1) := by
+private theorem target_names (is : s.stmt.prod = "atomic_stmt") : bindsIn s 0 = (atomicTargets s.stmt).map (·.1) := by
   unfold bindsIn
   dsimp only
   rw [is]
@@ -55,9 +55,9 @@ theorem atomic_names (keys : (bindingRoots f).Nodup) (hs : stmtAt f.body q = som
   unfold bindingRoots at keys
   have here := local_keys (List.nodup_append.1 keys).2.1 (mem_bodyPositions hs)
   simp only [hs] at here
-  have nd : ((bindsIn s 0).map (binderName · (q ++ [0]))).Nodup :=
-    local_keys (List.nodup_append.1 (List.nodup_append.1 here).1).2.1 (List.mem_range.2 blocks)
-  rw [atomic_binds is, List.map_map] at nd
+  have nd := local_keys (List.nodup_append.1 (List.nodup_append.1 here).1).2.1 (List.mem_range.2 blocks)
+  change ((bindsIn s 0).map fun x => binderName x (q ++ [0])).Nodup at nd
+  rw [target_names is, List.map_map] at nd
   exact nd
 
 theorem atomic_version (keys : (bindingRoots f).Nodup) (hs : stmtAt f.body q = some s)
@@ -66,7 +66,7 @@ theorem atomic_version (keys : (bindingRoots f).Nodup) (hs : stmtAt f.body q = s
     AtStmt f y.2.2 q ∧ Version f y.2.2 (atomicTag q i "binding") := by
   have blocks : 0 < (blocksOf s).length := by simp [blocksOf, valueForm?, formBlocks, is]
   have binding := RootTypes.bound_target (zipped_mem mem)
-  have names := atomic_binds is
+  have names := target_names is
   have site : AtStmt f y.2.2 q :=
     ⟨s, y.2.1, hs, .inr ⟨0, blocks, by rw [names]; exact List.mem_map.2 ⟨_, binding.1, rfl⟩, binding.2⟩⟩
   refine ⟨site, .inr ⟨q, s, site, hs, ?_⟩⟩

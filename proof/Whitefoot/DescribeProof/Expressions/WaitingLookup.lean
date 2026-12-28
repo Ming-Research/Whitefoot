@@ -30,7 +30,7 @@ def Unwritten : Row P → Prop
   | .outside _ | .finish _ => True
   | .write .. | .claim .. => False
 
-private theorem unwritten_row : OperandRelation (fun r (_ : Row P) => Unwritten r) where
+private theorem unwritten_row : OperandRelation (fun (r : Row P) (_ : Row P) => Unwritten r) where
   outside := fun _ => trivial
   read := fun _ {_ _} h => h
   consume := fun _ {_ _} _ h => h
@@ -60,7 +60,7 @@ def Makes (a : Access) (row : Row P) : Prop :=
   ∀ (r : StrandReach) (s : Store) (acc : List RowEvent) (t : Store) (evs : List RowEvent) (ctl : Control P),
     r.redirect = [] → execRow r row s acc = .ok t evs ctl → a ∈ RowEvent.accesses evs
 
-private theorem makes_row (a : Access) : OperandRelation (fun r (_ : Row P) => Makes a r) where
+private theorem makes_row (a : Access) : OperandRelation (fun (r : Row P) (_ : Row P) => Makes a r) where
   outside := by
     intro why r s acc t evs ctl _ ran
     cases ran
@@ -103,7 +103,7 @@ private theorem handles_make {a : Access} : ∀ {ps : List Tree} {k : List ObjId
     rw [withHandles]
     refine ((makes_row a).operands prm src act scope fuel).2.1 _ _ (fun _ => .outside "") fun q =>
       (makes_row a).read _ (l := fun _ => .outside "") fun held => ?_
-    beta_reduce
+    try dsimp only
     split
     · exact handles_make fun os len => h (_ :: os) (congrArg Nat.succ len)
     · exact (makes_row a).outside _
@@ -116,7 +116,7 @@ private theorem handles_ran {r : StrandReach} {ctl : Control P} {t : Store} {evs
       ∃ (next : KeyedPlace → Row P) (v : Store) (lead : List RowEvent) (u : Store) (es : List RowEvent)
         (place : KeyedPlace),
         RowPrefix r (withHandles prm src act scope fuel ps k) s (withPlace prm src act scope fuel p next) v lead ∧
-        Passes r v (withPlace prm src act scope fuel p) (.gives u es place) ∧
+        FormsProof.Passes r v (withPlace prm src act scope fuel p) (.gives u es place) ∧
         (∀ a ∈ RowEvent.accesses (lead ++ es), a.kind ≠ .write) ∧ ∃ more, evs = acc ++ (lead ++ es) ++ more
   | [], _, _, _, _, p, mem => by cases mem
   | q :: ps, k, s, acc, ran, p, mem => by
@@ -147,8 +147,8 @@ private theorem handles_ran {r : StrandReach} {ctl : Control P} {t : Store} {evs
               exact quiet
             · rw [eq, List.nil_append, List.append_assoc (acc ++ es)]
           · obtain ⟨next, v, lead, u', es', place', path, passes', apart, more, eq⟩ := handles_ran ran p tail
-            have fetch := prefix_after (passes _) (prefix_one (.read rfl defined got))
-            refine ⟨next, v, _, u', es', place', prefix_after fetch path, passes', ?_, more, ?_⟩
+            refine ⟨next, v, _, u', es', place',
+              prefix_after (prefix_after (passes _) (prefix_one (.read rfl defined got))) path, passes', ?_, more, ?_⟩
             · intro a mem
               simp only [RowEvent.accesses_append, List.mem_append] at mem
               rcases mem with ((mem | mem) | mem) | mem
@@ -178,7 +178,7 @@ theorem found_target {prm : RowParams} {src : Source} {fn : SourceFn} {pt : Sour
     ∀ z ∈ atomicTargets s0.stmt, ∃ k v lead u es place,
       RowPrefix r (sourceRowOf prm src posInfo pt act) s
         (withPlace prm src act (scopeAt fn pt.pos) (s0.stmt.tokens.length * 4 + 8) z.2 k) v lead ∧
-      Passes (P := SourcePt) r v
+      FormsProof.Passes (P := SourcePt) r v
         (withPlace prm src act (scopeAt fn pt.pos) (s0.stmt.tokens.length * 4 + 8) z.2) (.gives u es place) ∧
       ∀ a ∈ RowEvent.accesses (lead ++ es), a ∈ RowEvent.accesses evs ∧ a.kind ≠ .write := by
   have shape : ∃ k : List ObjId → Row SourcePt, sourceRowOf prm src posInfo pt act =
@@ -204,7 +204,6 @@ theorem found_target {prm : RowParams} {src : Source} {fn : SourceFn} {pt : Sour
       | some entry =>
         refine ⟨_, rfl, ?_⟩
         intro os len z hz
-        dsimp only
         split
         · rw [List.length_map] at len
           obtain ⟨j, _, pair⟩ := zip_of_left len.symm hz
@@ -240,7 +239,7 @@ theorem resolution_done {D Ty : Type} [Code D SourcePt] [DecidableEq Ty]
     {W : (KeyedPlace → Row SourcePt) → Row SourcePt} {k : KeyedPlace → Row SourcePt}
     {v u : Store} {lead es : List RowEvent} {place : KeyedPlace}
     (start : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store (W k) v lead)
-    (passes : Passes d.st.reach v W (.gives u es place))
+    (passes : FormsProof.Passes d.st.reach v W (.gives u es place))
     (inside : ∀ a ∈ RowEvent.accesses (lead ++ es), a ∈ RowEvent.accesses d.events ∧ a.kind ≠ .write)
     {binders : List String}
     (written : ∀ a ∈ RowEvent.accesses d.events, a.kind = .write → ∃ b ∈ binders, a.place = Place.binding d.f.act b)
