@@ -391,6 +391,8 @@ jobs:
           RUN: ${{ steps.run.outcome }}
           TIMING: ${{ steps.timing.outcome }}
           BUDGET: ${{ steps.budget.outcome }}
+          # The build's record, so that a build run-check.pl stopped is said so.
+          WHITEFOOT_TIME_BUDGET_RECORD: ${{ env.BUILD_BUDGET_RECORD }}
         run: |
           if [ "$ANY" != true ]; then
             python3 -B "$FAST_JUNIT" job --job tests --out "$RUNNER_TEMP/junit/tests.xml" \
