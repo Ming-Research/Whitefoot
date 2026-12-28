@@ -101,4 +101,38 @@ def paired (c : SiteCode) : Bool :=
 -- Had it been paired, the numbers would have differed.
 #guard !agree [some 0, some 1, none] [some 1, some 5, some 0] [some 2, some 5, some 1]
 
+/-- Read an indexed parameter access where its iteration makes it. -/
+def parameterAt (c : SiteCode) (start : Machine SourcePt) (f : Frame SourcePt)
+    (k : Nat) (name : String) : Option (SitePlace × Nat) := do
+  let (y, _) ← start.members.find? fun x => x.2.taken && x.2.index == k
+  let p ← ((c.launchView f.point).member k).accesses.findSome? fun a =>
+    a.place.filter fun p => p.place.root == .refParam name && p.offsets.length == 1
+  let [some i] ← alone c y p 60 start (seenAt y p.fn p.offsets start []) | none
+  return (p, i)
+
+/-- Take the derived loop as the first overlap. Check the actual slots too:
+the two arrays are apart even if both sides mistakenly use the first index. -/
+def copySlots : Option Bool := do
+  let site : SourceSite := { fn := "pour", first := [0], form := .loop }
+  guard ((sitesOf secondCaseParams copyParameters).contains site)
+  let c : SiteCode := ⟨{ source := copyParameters, params := secondCaseParams }, [site]⟩
+  let (m, f) ← launched c
+  guard (m.members.all fun x => !x.2.taken)
+  let start ← stepBy c env m []
+  let (p, i) ← parameterAt c start f 0 "b"
+  let (q, j) ← parameterAt c start f 1 "a"
+  guard (i == 0 && j == 1 && rowSeparates copyParameters p q)
+  let st := launchStore m f
+  let some (.one b) := rootSel st f.act (.refParam "b") | none
+  let some (.one a) := rootSel st f.act (.refParam "a") | none
+  let sides := c.same p q
+  let ps := comparedPaths (p.loc.mapSyms (siteSide sides false)) (q.loc.mapSyms (siteSide sides true))
+  let v := joinSides (fun _ => i) (fun _ => j)
+  let .one x ← concretize siteCells v st f.act ps.1 | none
+  let .one y ← concretize siteCells v st f.act ps.2 | none
+  return x == b.below (Layout.slotPath 0) && y == a.below (Layout.slotPath 1) &&
+    (Query.apart ps.1 ps.2).holds siteCells v st f.act
+
+#guard copySlots == some true
+
 end SharedOffsets
