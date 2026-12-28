@@ -130,7 +130,7 @@ theorem pend_inv (hinv : HoldInv R m) {st st' : Strand P} {m₃ : Machine P}
 /-! ## What the head of the queue can be -/
 
 /-- No place a strand owes a release of is the root of an open or awaited binding. -/
-theorem due_release_ne {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : HoldInv R m) {st : Strand P}
+theorem due_release_ne {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) (hinv : HoldInv R m) {st : Strand P}
     (hmem : st ∈ m.strands) {q : Place} {w : Owned → List ObjId} {tail : List Pending}
     (hd : ExitHistory.DueHead R st.id st.frames (.release q w) tail)
     (hq : Pending.release q w ∈ st.pending) {a : ActId} {x : String} (hpr : Pr R m a x) :

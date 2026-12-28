@@ -90,7 +90,7 @@ private theorem Suspended.step {from_ : StepSource} (wait : Suspended m s saved)
   by_cases own : from_ = .strand s
   · subst from_
     have taken : R.StepFrom m s st n :=
-      ⟨reach, run.agree, look, step, run.share, run, next.2.2.2.2⟩
+      ⟨reach, run.agree, look, step, run.share, run, next.edge reach.2.2.1 step⟩
     obtain ⟨z, found, moved⟩ := CallWrites.own_move taken direct
     cases moved with
     | same kept => exact .inl ⟨z, f, fs, found, kept.trans frames, mem⟩

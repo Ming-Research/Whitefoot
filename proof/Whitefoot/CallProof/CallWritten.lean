@@ -452,7 +452,7 @@ theorem CallTurns.step_under (F : CallTurns w prog r ms p j e) {i : Nat} (gt : j
       obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape taken
       have run := allAgree_of_agreeing returnAgrees R (ms i) here
       obtain ⟨new, grows, apart⟩ := OtherStrands.other_events_apart
-        (⟨here, run.agree, found, byStep, run.share, run, next.2.2.2.2⟩ : R.StepFrom (ms i) s st (ms (i + 1)))
+        (⟨here, run.agree, found, byStep, run.share, run, next.edge here.2.2.1 byStep⟩ : R.StepFrom (ms i) s st (ms (i + 1)))
         (fun eq => mine (con.symm.trans eq.symm)) there (by rw [frames]; simp)
       exact quiet grows apart
     | host s =>

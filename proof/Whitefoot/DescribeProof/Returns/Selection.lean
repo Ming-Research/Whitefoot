@@ -157,11 +157,12 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
   have nextOwned := (Others.owned_reached h free (newest_reached ex)).1
   have lastOwned := (Others.owned_reached h free (newest_reached (soFar_before so returns.before).execution)).1
   have from_ : (w.realized src env start received).StepFrom made s strand next :=
-    ⟨owned, run.agree, row.running, step, run.share, run, nextOwned.2.2.2.2⟩
+    ⟨owned, run.agree, row.running, step, run.share, run, nextOwned.edge owned.2.2.1 step⟩
   have lastAct := CallWrites.callee_act from_ pending mode stack row.row here body atNode last called path
     lastOwned returns.running frames waits
   obtain ⟨_, begun, checked, clear, _⟩ :=
-    CallWrites.call_checked_with_destinations from_ pending mode stack row.row here body atNode last called calleeBody
+    CallWrites.call_checked_with_destinations from_ nextOwned pending mode stack row.row here body atNode last called
+      calleeBody
   let id : ActId := (g.origin, (made.counts g.origin).acts)
   let f : Frame SourcePt := { point := entry, act := id, dests, origin := g.origin }
   obtain ⟨⟨_, y, found, still, going, stack'⟩, _⟩ := from_.callControl pending mode stack row.row

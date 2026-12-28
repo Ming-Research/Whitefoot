@@ -174,7 +174,7 @@ theorem passed_to_end (h : DescribePremises w permits src env start received)
   have owned₁ := (Others.owned_reached h free (reach₀.tail (s := .strand s) step)).1
   have ownedₙ := (Others.owned_reached h free reachₙ).1
   have from_ : (w.realized src env start received).StepFrom made s strand n₁ :=
-    ⟨owned₀, run₀.agree, row.running, step, run₀.share, run₀, owned₁.2.2.2.2⟩
+    ⟨owned₀, run₀.agree, row.running, step, run₀.share, run₀, owned₁.edge owned₀.2.2.1 step⟩
   obtain ⟨_, st₀, found₀, _, pending, mode, rest, stack⟩ := row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans found₀)
   obtain ⟨liveₙ, stₙ, foundₙ, _, pendingₙ, modeₙ, restₙ, stackₙ⟩ := returns.ready
@@ -191,7 +191,8 @@ theorem passed_to_end (h : DescribePremises w permits src env start received)
   have counted := h.ownership.counted free n₁ (reach₀.tail (s := .strand s) step) ⟨r, []⟩ v
     ((Store.get?_root _ _).trans bound)
   rw [began, Machine.afterRow_store]
-  obtain ⟨_, begun, _⟩ := CallWrites.call_checked from_ pending mode stack row.row point caller atNode last called body
+  obtain ⟨_, begun, _⟩ := CallWrites.call_checked from_ owned₁ pending mode stack row.row point caller atNode last called
+    body
   exact ⟨kept.1, kept.2, counted, fits, Returns.copy_heads begun path ownedₙ
     ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩ resₙ given ht kept.2⟩
 

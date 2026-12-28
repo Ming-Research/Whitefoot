@@ -132,7 +132,7 @@ theorem BelowView.suspended {x y : Machine P} {n : Nat}
     · exact ih (view.writes hz) (fun w hw => hs w (List.mem_cons_of_mem _ hw)) rfl rfl rfl tail
 
 /-- A call's new head has a node even if its first row gets stuck.
-Realization at the reached machine supplies it before judging that row. -/
+The incoming edge supplies the witness before judging that row. -/
 private theorem Realized.StepFrom.entryNode {fn : Nat} {b : Body Ty}
     (h : R.StepFrom m s st m') (hi : Installed m' s (f :: fs)) (hend : m'.ended = none)
     (hn : R.nodeOf f.point = some (fn, 0)) (hb : R.prog[fn]? = some b) :
@@ -140,17 +140,7 @@ private theorem Realized.StepFrom.entryNode {fn : Nat} {b : Body Ty}
   obtain ⟨_, x, hs, hp, hm, hf⟩ := hi
   have hr := h.1.2.2.1.tail (s := .strand s) h.2.2.2.1
   have run : RunningFrame R.code R.env m' s x f := ⟨hr, hend, hs, hp, hm, fs, hf⟩
-  obtain ⟨i, j, he, hstep⟩ := realizes_at h.1.1 run
-  have eq := Option.some.inj (he.symm.trans hn)
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
-  unfold stepRealizes stepRealizesAt at hstep
-  split at hstep
-  · cases hstep
-  · rename_i c a node hat
-    obtain ⟨b', hb', _, hnode, _⟩ := nodeAt?_some hat
-    have eq := Option.some.inj (hb'.symm.trans hb)
-    subst b'
-    exact (List.getElem?_eq_some_iff.mp hnode).1
+  exact h.entryNodes run hn hb
 
 /-- An activation that waits before and after the step keeps its entire
 valuation. -/
@@ -159,7 +149,7 @@ private theorem Realized.StepFrom.waitingVal (h : R.StepFrom m s st m') {x0 : Fr
     (hi : Installed m' s (f :: fs)) {x y : Frame P} (hx : x ∈ rest)
     (hy : y ∈ fs) (ha : y.act = x.act) : R.val m' y = R.val m x := by
   obtain ⟨_, t, hs, _, _, hf⟩ := hi
-  exact (capturesKept_step h.1.1 m m' s s s st t x y h.1.2.2.1 h.2.2.2.1
+  exact (capturesKept_step m m' s h.carries s s st t x y h.1.2.2.1 h.2.2.2.1
     h.2.2.1 (by rw [hs0]; exact List.mem_cons_of_mem _ hx) hs ha).2.2 x0 rest f fs hs0 hx hf hy
 
 /-- A call leaves its caller waiting at the resume node, whose valuation
@@ -172,7 +162,7 @@ private theorem Realized.StepFrom.resumeCarried (h : R.StepFrom m s st m')
     (hu : R.stateAt fn k = some u) :
     CapturesCarried R.tc (reboundAt b k) u (R.val m f) (R.val m' g) m'.store g.act := by
   obtain ⟨_, t, hst, _, _, hf⟩ := hi
-  exact ((capturesKept_step h.1.1 m m' s s s st t f g h.1.2.2.1 h.2.2.2.1
+  exact ((capturesKept_step m m' s h.carries s s st t f g h.1.2.2.1 h.2.2.2.1
     h.2.2.1 (by rw [hs]; exact List.mem_cons_self) hst ha).2.1 fs callee (g :: fs) hs hf
     List.mem_cons_self fn k b u hk hb (Realized.ins_of_stateAt hb hu)).1
 
@@ -666,9 +656,9 @@ private theorem resultOutput {c : Ctx Ty} {input : AState Ty} {events : List (Ev
 
 /-- A binding a call returns to is live where its caller resumes: the call
 binds its names last, and the settled pass preserves their liveness. -/
-theorem Realized.ReachedWith.result_live {fi j k fn : Nat} {node : Node Ty} {b : Body Ty} {a : AState Ty}
+theorem Realized.ReachedOver.result_live {now : Prop} {fi j k fn : Nat} {node : Node Ty} {b : Body Ty} {a : AState Ty}
     {names : List String} {name : String} {args : List (Arg Ty)} {ws : List (RPlace Ty)} {K : Machine P → Prop}
-    (h : R.ReachedWith K m) (hb : R.prog[fi]? = some b)
+    (h : R.ReachedOver now K m) (hb : R.prog[fi]? = some b)
     (hn : b.nodes[j]? = some node) (hed : k ∈ node.succ ∨ node.back = some k)
     (he : node.evs.getLast? = some (.call fn args ws names false)) (mem : name ∈ names) (ha : R.stateAt fi k = some a) :
     name ∈ a.live := by
@@ -689,9 +679,9 @@ theorem Realized.ReachedWith.result_live {fi j k fn : Nat} {node : Node Ty} {b :
   exact live
 
 /-- Read the destination at the actual successor, including a backedge. -/
-theorem Realized.ReachedWith.receiver {fi j k fn : Nat} {node : Node Ty} {b : Body Ty}
+theorem Realized.ReachedOver.receiver {now : Prop} {fi j k fn : Nat} {node : Node Ty} {b : Body Ty}
     {a : AState Ty} {names : List String} {name : String} {t : Ty} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
-    {K : Machine P → Prop} (h : R.ReachedWith K m) (point : R.nodeOf g.point = some (fi, k))
+    {K : Machine P → Prop} (h : R.ReachedOver now K m) (point : R.nodeOf g.point = some (fi, k))
     (hb : R.prog[fi]? = some b) (hn : b.nodes[j]? = some node)
     (hed : k ∈ node.succ ∨ node.back = some k)
     (he : node.evs.getLast? = some (.call fn args ws names false)) (mem : name ∈ names)

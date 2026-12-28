@@ -151,12 +151,12 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
   have next := reaches (j + 1) (Nat.le_trans after (Nat.le_of_lt last))
   have nextOwned := (Others.owned_reached h free next).1
   have from_ : (w.realized src env start received).StepFrom (ms j) s strand (ms (j + 1)) :=
-    ⟨owned, run.agree, row.running, step, run.share, run, nextOwned.2.2.2.2⟩
+    ⟨owned, run.agree, row.running, step, run.share, run, nextOwned.edge owned.2.2.1 step⟩
   obtain ⟨_, _, stackEnd, waits⟩ := frames
   have same := callee_act from_ pending mode stack row.row here body atNode final called path
     (Others.owned_reached h free endFrame.1).1 endFrame.2.2.1 stackEnd waits
   obtain ⟨_, begun, checked, clear, _⟩ :=
-    call_checked_with_destinations from_ pending mode stack row.row here body atNode final called calleeBody
+    call_checked_with_destinations from_ nextOwned pending mode stack row.row here body atNode final called calleeBody
   obtain ⟨fn, i, site⟩ := source
   obtain ⟨_, at_, _⟩ := chained_all
     (premises.laid.chained endFrame.1 under (List.mem_of_find?_eq_some endFrame.2.2.1)) k

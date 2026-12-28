@@ -59,7 +59,7 @@ theorem written_passed (h : DescribePremises w permits src env start received)
   have owned₁ := (Others.owned_reached h free (reach₀.tail (s := .strand s) step)).1
   have ownedₙ := (Others.owned_reached h free reachₙ).1
   have from_ : (w.realized src env start received).StepFrom made s strand n₁ :=
-    ⟨owned₀, run₀.agree, row.running, step, run₀.share, run₀, owned₁.2.2.2.2⟩
+    ⟨owned₀, run₀.agree, row.running, step, run₀.share, run₀, owned₁.edge owned₀.2.2.1 step⟩
   obtain ⟨live, st₀, found₀, _, pending, mode, rest, stack⟩ := row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans found₀)
   obtain ⟨liveₙ, stₙ, foundₙ, _, pendingₙ, modeₙ, restₙ, stackₙ⟩ := returns.ready
@@ -126,7 +126,7 @@ theorem written_passed (h : DescribePremises w permits src env start received)
   obtain ⟨g₉, hg, rfl⟩ := Option.map_eq_some_iff.mp of_name
   have here := ViewsProof.functionsAll_at (ViewsProof.clauses h.ownership.views.agree.program).rows callee hg
   have written : cb.writesParam e₉.root = true := by
-    obtain ⟨_, begun, _⟩ := CallWrites.call_checked_with_destinations from_ pending mode stack row.row at_ caller atNode
+    obtain ⟨_, begun, _⟩ := CallWrites.call_checked_with_destinations from_ owned₁ pending mode stack row.row at_ caller atNode
       last called callee
     obtain ⟨i, inside⟩ := begun.point path ownedₙ runₙ resₙ began
     obtain ⟨_, _, _, _, _, _, place⟩ := SharesKept.at_of ownedₙ runₙ resₙ
@@ -146,7 +146,7 @@ theorem written_passed (h : DescribePremises w permits src env start received)
   obtain ⟨ts, targets⟩ := Option.isSome_iff_exists.1 refers'
   have own := decls e₉.root ty a.type .ref rooted (StructuralRow.param_decl bound.distinct inBody)
   rw [referent] at own
-  obtain ⟨_, begun, _⟩ := CallWrites.call_checked_with_destinations from_ pending mode stack row.row at_ caller atNode
+  obtain ⟨_, begun, _⟩ := CallWrites.call_checked_with_destinations from_ owned₁ pending mode stack row.row at_ caller atNode
     last called callee
   have counted := h.ownership.counted free n₁ (reach₀.tail (s := .strand s) step) ⟨_, []⟩ v
     ((Store.get?_root _ _).trans (begun.root given))

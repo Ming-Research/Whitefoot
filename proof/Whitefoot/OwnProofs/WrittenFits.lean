@@ -42,8 +42,9 @@ theorem written_fits {callers : List (Frame P)} {fn' j' : Nat} {store₀ store :
     (param : (x, t, BindMode.ref) ∈ b.params) (passed : (entryName x, v) ∈ args)
     (ht : v.targets = some ts) (written : b.writesParam x = true) :
     FitsAcross R.tc store₀ store dests t v ts := by
+  have after := reach.earlier made.next_reached.2.2.1 (CallScope.reaches_of_above path.above)
   obtain ⟨pos, begun, checked, clear, _⟩ :=
-    call_checked_with_destinations made pending mode stack row point caller node last called body
+    call_checked_with_destinations made after pending mode stack row point caller node last called body
   have fits := begun.fits checked path reach run res ours param passed ht
     fun c hc q hq => not_proper (checked.written_apart passed ht written c hc q hq)
   exact ⟨clear x t param v ts passed ht, ⟨.binding g₀.act x, checked.whole _ passed _⟩, fits.1, fits.2⟩
@@ -69,8 +70,9 @@ theorem written_held {callers : List (Frame P)} {fn' j' : Nat} {store₀ store :
       holdsFitExcept R.tc store₀ A q [] = true ∧ holdsFitExcept R.tc store A q [] = true := by
   have fits := written_fits made pending mode stack row point caller node last called body path reach run res ours
     param passed ht written
+  have after := reach.earlier made.next_reached.2.2.1 (CallScope.reaches_of_above path.above)
   obtain ⟨_, _, checked, _⟩ :=
-    call_checked_with_destinations made pending mode stack row point caller node last called body
+    call_checked_with_destinations made after pending mode stack row point caller node last called body
   obtain ⟨u, one, two, _⟩ := entry_pair checked.bind.names checked.bind.copies param
   obtain rfl : v = u := Option.some.inj ((checked.bind.lookup passed).symm.trans (checked.bind.lookup two))
   exact hole_typed (checked.values.reference x t param v one).1
@@ -98,8 +100,9 @@ theorem written_above {callers : List (Frame P)} {fn' j' : Nat} {store₀ store 
     (store.get? z).map Held.shape = (store₀.get? z).map Held.shape := by
   obtain ⟨_, _, fit, _⟩ := written_held made pending mode stack row point caller node last called body path reach run
     res ours param passed ht written hq
+  have after := reach.earlier made.next_reached.2.2.1 (CallScope.reaches_of_above path.above)
   obtain ⟨_, begun, checked, _⟩ :=
-    call_checked_with_destinations made pending mode stack row point caller node last called body
+    call_checked_with_destinations made after pending mode stack row point caller node last called body
   obtain ⟨_, _, run₁, act₁⟩ := begun.running
   have older := (begun.under.passed_old begun.reached run₁ act₁ (begun.root passed) ht).1 q hq
   have present : store₀.holds q = true := by
