@@ -222,18 +222,22 @@ theorem typed_leave (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = tr
   rw [show b.store = a.store by rw [same]]
   exact there
 
-def TypesStep (σ : StateSetting) : Prop :=
-  ∀ (S : State σ) made act, S.WellFormed = true → Act.formedIn S act = true → Coded S act → ActKept S made act →
-    ∀ a b v w, CoversUnder σ S a v → Lasts σ S v a made → TypedWith S v a made →
-      FromAct S act a b (fun u => u = v) w → CoversUnder σ (S.perform act) b w →
-      TypedWith (S.perform act) w b (madeNext S made act)
+/-- Only steps of actual transfers are needed. The state before an act
+can in particular be obtained from a call continuation. -/
+def TypesStep (R : Reader) (src : SourceProgram) : Prop :=
+  ∀ p S pre act post, (p, some S, pre ++ act :: post) ∈ (R.symbolic src).transfers (R.derives src) →
+    StepAt TypedWith (S.applyAll pre) act
 
 theorem typed_prefixes {R : Reader} {src : SourceProgram} (know : FormalsApart.RunsKnown R src)
-    (accepts : R.Accepts src) (step : TypesStep (R.setting src)) : TypedPrefixes R src := by
+    (accepts : R.Accepts src) (step : TypesStep R src) : TypedPrefixes R src := by
   intro p S pre post mem wf a b inputs out taken start w hw cov
   obtain ⟨made, kept, unknown, init⟩ := transfer_kept know accepts mem
-  refine (acts_with know.laws TypedWith step taken wf (actsKept_append (xs := pre) kept).1
-    ?_ w hw cov).2.1
+  refine (acts_with know.laws TypedWith taken wf (actsKept_append (xs := pre) kept).1
+    ?_ ?_ w hw cov).2.1
+  · intro xs act ys eq
+    apply step p S xs act (ys ++ post)
+    rw [eq, List.append_assoc, List.cons_append] at mem
+    exact mem
   intro v hv cv
   obtain ⟨⟨A, al⟩, typed⟩ := start v hv cv
   refine ⟨init v a A al, typed, ?_⟩

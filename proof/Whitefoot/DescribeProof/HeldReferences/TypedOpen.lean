@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.HeldReferences.Typed
+import Whitefoot.DescribeProof.HeldReferences.TypedRuns
 
 /-!
 # Typing when a new root comes into scope
@@ -76,5 +76,52 @@ theorem typed_declare (laws : StateLaws σ) (wf : S.WellFormed = true) {x y : St
   rw [Writes.content_node well w node rfl] at content
   rw [(passes_on well.wellFormed (node?_mem node).1 (.inr (.inl rfl))).2] at known
   exact move _ mem h _ el content ((tyOf_cases wf well.wellFormed adds.nodes (.inl (follows _ mem).1)).trans ht) ref known
+
+/-- Fresh inputs for the next act do not change the references already
+held, or the values of temporaries from the preceding acts. -/
+theorem typed_supply (wf : S.WellFormed = true) (cover : CoversUnder σ S a v)
+    (lasts : Lasts σ S v a made) (was : TypedWith S v a made)
+    {batch : List (String × Option Held)} (fresh : ∀ n ∈ S.nodes, batch.lookup n.name = none) :
+    Lasts σ S (v.supply batch) a made ∧ TypedWith S (v.supply batch) a made := by
+  obtain ⟨A, al, follows⟩ := lasts
+  have contents := evalAll_supply v S batch fresh
+  have keeps : KeepsInputs S v (v.supply batch) := fun n _ => by rw [contents]
+  have move := carried_same wf wf (fun _ h => h) rfl (fun _ => rfl) keeps rfl rfl a A
+  refine ⟨⟨A, alive_same wf wf (fun _ h => h) rfl (fun _ => rfl) keeps rfl rfl cover al, ?_⟩, ?_, ?_⟩
+  · intro x mem
+    obtain ⟨has, tracked⟩ := follows x mem
+    exact ⟨has, move.tracked x has (fun _ _ => trivial) tracked⟩
+  · unfold TypedAt
+    rw [contents]
+    exact was.1
+  · intro x mem
+    unfold TypedName
+    rw [contents]
+    exact was.2 x mem
+
+/-- For writes the act changes the store and may end older references. -/
+def TypesWrite (S : State σ) (act : Act σ) : Prop :=
+  ∀ made, S.WellFormed = true → act.formedIn S = true → Coded S act → ActKept S made act →
+    ∀ a b v w, CoversUnder σ S a v → Lasts σ S v a made → TypedWith S v a made →
+      ActTaken σ S v a b act → ActOutput S act v w → CoversUnder σ (S.perform act) b w →
+      TypedWith (S.perform act) w b (madeNext S made act)
+
+theorem typed_step (laws : StateLaws σ) (params : FormalTypes S) (act : Act σ)
+    (writes : match act with
+      | .write .. | .through .. => TypesWrite S act
+      | _ => True) : StepAt TypedWith S act := by
+  intro made wf formed coded kept a b v w cover lasts was from_ coverT
+  obtain ⟨u, batch, eq, _, fresh, taken, output⟩ := from_
+  change u = v at eq
+  subst u
+  obtain ⟨lasts', was'⟩ := typed_supply wf cover lasts was fresh
+  have cv := coversUnder_supply batch fresh cover
+  cases act with
+  | constant => exact False.elim coded
+  | write | through => exact writes made wf formed coded kept a b _ w cv lasts' was' taken output coverT
+  | declare => exact typed_declare laws wf formed coded kept cv lasts' was' taken output coverT
+  | atomic => exact typed_atomic laws wf formed cv lasts' was' taken output coverT
+  | leave => exact typed_leave laws wf formed cv lasts' was' taken output
+  | _ => exact typed_quiet_act laws wf params formed rfl kept cv lasts' was' taken output coverT
 
 end Kernel.DescribeProof.HeldReferences
