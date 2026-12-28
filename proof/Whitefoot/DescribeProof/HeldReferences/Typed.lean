@@ -283,7 +283,8 @@ theorem typed_write (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = tr
         have refers : (σ.referent ty).isSome = true := by rw [ref]; rfl
         have asks := kept.puts tracked typeX refers
         have before := kept.binds x rfl (by rw [typeX]; exact refers)
-        rw [Writes.content_node after w node rfl, content_kept wf after.wellFormed adds.nodes output.1 has] at content
+        rw [Writes.content_node after w node rfl] at content
+        have content := (content_kept wf after.wellFormed adds.nodes output.1 has).symm.trans content
         rw [(passes_on after.wellFormed (node?_mem node).1 (.inr (.inl rfl))).2,
           known_in wf after.wellFormed adds.nodes has] at known
         obtain ⟨tg, one, settled⟩ := asks.tracked h ty el content typeX ref known
