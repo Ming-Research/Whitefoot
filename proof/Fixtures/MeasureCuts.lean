@@ -2,6 +2,8 @@ import Whitefoot.DescribeProof.MeasureCuts
 import Whitefoot.DescribeProof.MeasureEdits
 import Whitefoot.DescribeProof.MeasureHeaders
 import Whitefoot.DescribeProof.MeasureReturns
+import Whitefoot.DescribeProof.MeasureActs
+import Whitefoot.DescribeProof.MeasureCallInputs
 import Whitefoot.DescribeProof.MeasurePrefixes
 
 /-! # Using the completed versions at a measure read -/
@@ -84,3 +86,38 @@ end MeasureCuts
 #print axioms Kernel.StateProof.acts_plain_read
 #print axioms Kernel.StateProof.edit_context_at
 #print axioms Kernel.StateProof.call_from_inputs
+
+namespace MeasureCuts
+
+open Kernel Kernel.StateProof Kernel.ReferentVersions
+
+-- Read a current name after the actual continuation acts. Only
+-- the argument witness is supplied by the caller of this example.
+example {σ : StateSetting} {st : State σ} {info : CallInfo σ} {a b c : ArrivalAt σ}
+    {args out : SValuation → Prop} {v : SValuation} {row : List RowEntry} {id : ActId}
+    {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting} {post : List (Act σ)}
+    (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : info.formedIn st = true)
+    (input : args v) (cover : CoversUnder σ st a v) (before : ValuesUnder row st a args)
+    (actual : ∀ u, args u → CoversUnder σ st a u →
+      CallReturned σ st info u a b params result ∧ ReturnArgs σ st info u params ∧ ReturnCuts row st info u a b)
+    (res : ResultEntry σ info result)
+    (posts : PostconditionsAtReturn σ info (returnFrame σ params result a.store b.store b.history))
+    (invs : InvariantsAtReturn σ info (returnFrame σ params result a.store b.store b.history))
+    (taken : ActsTaken σ (callContinuation σ st info) post b c (FromCall st info a b result.held args) out)
+    (ok : (callContinuation σ st info).actsFormed post = true)
+    (support : ActsSupport row id (callContinuation σ st info) post b (FromCall st info a b result.held args)) :
+    let raw := (callContinuation σ st info).applyAll post
+    ∃ w, out w ∧ CoversUnder σ raw c w ∧
+      ∀ p, Extend.PlainlyRead raw p → ∀ n ∈ raw.nodes, n.name = p.1 →
+      ∀ r ver ty path, raw.rootVer r = some ver → raw.tyOf ver = some ty → raw.projectionOf r = none →
+      Bounds.ReadsAt raw ver path p.1 → ∀ x, contentIn (evalAll σ w raw) n.name = some (.owned x) →
+        σ.typed x n.ty = true := by
+  obtain ⟨returned, arguments, cuts⟩ := actual v input cover
+  obtain ⟨u, from_, raw, _⟩ :=
+    call_selection_at laws wf formed input cover returned arguments res posts invs (before v input cover) cuts
+  have start := call_from_inputs laws wf formed before actual
+  have well := (Extend.callContinuation_quiet laws (Extend.wellFormed_iff.mp wf) formed).2.wellFormed
+  obtain ⟨w, done, _, _, after, read⟩ := acts_plain_read laws taken well ok from_ raw start support
+  exact ⟨w, done, after, read⟩
+
+end MeasureCuts
