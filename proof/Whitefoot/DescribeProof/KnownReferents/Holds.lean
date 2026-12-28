@@ -175,16 +175,21 @@ theorem Good.whole (S : F.Sound) {st : State σ} (w : WF st) (g : Good F st) {r 
 /-! ## The acts -/
 
 /-- An act that gives no binding whose referent the source fixes a version, forms
-no reference to one, and lets neither a parameter nor a parameter's referent leave. -/
+no reference to one, and lets neither a parameter nor a parameter's referent leave.
+A write that names a root writes a binding, never what a parameter refers to, which
+the source reaches through a reference alone; a write through a reference puts a
+value there. -/
 def Calm (F : Fixes) : Act σ → Prop
   | .constant .. => False
-  | .form _ root .. | .formRange _ _ root .. | .write root .. | .declare _ root .. => ¬ F.Whole root
+  | .form _ root .. | .formRange _ _ root .. | .declare _ root .. => ¬ F.Whole root
+  | .write root _ wk _ => ¬ F.Whole root ∧ (∀ y, root ≠ referentName y) ∧ wk ≠ .effect
+  | .through _ _ wk _ => ∃ x, wk = .value x
   | .atomic root .. => ¬ F.Whole root ∧ ∀ e ∈ F.known, e.1 ≠ root
   | .leave root => ¬ F.passed root ∧ (∀ e ∈ F.known, e.1 ≠ root) ∧ ∀ e ∈ F.known, e.2.parameter ≠ root
   | _ => True
 
 theorem calm_forms {a : Act σ} (h : Calm F a) : FormsIn (fun r => ¬ F.Whole r) a := by
-  cases a <;> first | exact trivial | exact h
+  cases a <;> first | exact trivial | exact h | exact h.1
 
 theorem fold_keeps {α β : Type} {P : β → Prop} {g : β → α → β} : ∀ (l : List α) (s : β), P s →
     (∀ s, P s → ∀ a ∈ l, P (g s a)) → P (l.foldl g s)
@@ -247,7 +252,8 @@ theorem calm_same (hl : StateLaws σ) {st : State σ} (w : WF st) (g : Good F st
         · exact (setRoot_rootVer_ne _ _ (ne r hr)).trans (addNode_rootVer _ _ _ _ _)
         · rfl
     | write root place wk ver =>
-      have ne : ∀ r, F.Whole r → r ≠ root := fun r hr e => (show ¬ F.Whole root from calm) (e ▸ hr)
+      obtain ⟨off, _⟩ : ¬ F.Whole root ∧ (∀ y, root ≠ referentName y) ∧ wk ≠ .effect := calm
+      have ne : ∀ r, F.Whole r → r ≠ root := fun r hr e => off (e ▸ hr)
       refine ⟨nodes, ?_, fun r hr => ?_⟩
       · show (st.write root (place.canonical st.canon) (st.canonWrite wk) ver).known = st.known
         unfold State.write

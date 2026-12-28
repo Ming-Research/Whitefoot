@@ -33,10 +33,11 @@ theorem writing_calm {q : PlaceAt} (out : PathOutput F false q) (v ver : String)
     Gives (q.writing (σ := σ) v ver) (Calm F) := by
   unfold PlaceAt.writing
   split
-  · exact gives_some trivial
-  · intro a h
+  · exact gives_some ⟨_, rfl⟩
+  · next bare =>
+    intro a h
     obtain ⟨r, hr, rfl⟩ := Option.map_eq_some_iff.1 h
-    exact out.root rfl r hr
+    exact ⟨out.root rfl r hr, out.direct bare r hr, fun e => nomatch e⟩
 
 structure Evaluations (F : Fixes) (rd : ActReads σ) (A : Tree → Prop) (fuel : Nat) : Prop where
   atom : ∀ name a, A a → Gives (atomActs rd name fuel a) fun x => Walks F x.1
@@ -72,9 +73,10 @@ theorem atom_walks (I : Inputs F rd A) (ih : Evaluations F rd A fuel) (name : St
     refine gives_bind (ih.place _ _ (I.move a w p ok hk)) fun ⟨as, q⟩ h => ?_
     dsimp only
     split
-    · next r hr _ =>
+    · next r hr bare =>
       split
-      · exact gives_some (h.1.append (.calm trivial (walks_one (h.2.root rfl r hr))))
+      · exact gives_some (h.1.append (.calm trivial (walks_one
+          ⟨h.2.root rfl r hr, h.2.direct bare r hr, fun e => nomatch e⟩)))
       · exact gives_none
     · exact gives_none
   · next p _ _ _ hk =>
@@ -172,14 +174,17 @@ theorem place_walks (I : Inputs F rd A) (ih : Evaluations F rd A fuel) (name : S
       obtain ⟨⟨bs, path⟩, tail, h⟩ := Option.bind_eq_some_iff.1 h
       cases h
       obtain ⟨first, out⟩ := ih.run _ _ _ (within.of_run hb) _ run
-      refine ⟨first.append (ih.steps _ _ _ more _ tail), fun _ _ e => (by cases e), fun rp e => ?_, fun _ _ _ e => by cases e⟩
+      refine ⟨first.append (ih.steps _ _ _ more _ tail), fun _ _ e => (by cases e), fun rp e => ?_, (fun _ _ _ e => by cases e),
+        fun _ _ e => by cases e⟩
       obtain ⟨⟨root, path⟩, got, eq⟩ := Option.map_eq_some_iff.1 e
       cases eq
       exact out root path got
     · cases steps with
       | nil =>
         cases h
-        refine ⟨.nil, fun strict _ e => ?_, (fun _ e => by cases e), fun _ e => by cases e⟩
+        refine ⟨.nil, fun strict _ e => ?_, (fun _ e => by cases e), (fun _ e => by cases e), fun _ _ e => by
+          cases e
+          exact I.names _ _ hr⟩
         cases e
         exact away strict rfl
       | cons s rest =>
@@ -188,11 +193,15 @@ theorem place_walks (I : Inputs F rd A) (ih : Evaluations F rd A fuel) (name : S
         · obtain ⟨⟨as, path⟩, got, eq⟩ := Option.map_eq_some_iff.1 h
           cases eq
           have more : Offsets A rest := fun t ht => offsets t (List.mem_cons_of_mem _ ht)
-          exact ⟨.calm trivial (ih.steps _ _ _ more _ got), fun _ => I.refers r, I.place r, fun _ _ => I.refers r⟩
+          exact ⟨.calm trivial (ih.steps _ _ _ more _ got), fun _ => I.refers r, I.place r, fun _ _ => I.refers r,
+            fun e => by cases e⟩
         · next no =>
           obtain ⟨⟨as, path⟩, got, eq⟩ := Option.map_eq_some_iff.1 h
           cases eq
-          refine ⟨ih.steps _ _ _ offsets _ got, fun strict _ e => ?_, (fun _ e => by cases e), fun _ e => by cases e⟩
+          refine ⟨ih.steps _ _ _ offsets _ got, fun strict _ e => ?_, (fun _ e => by cases e), (fun _ e => by cases e),
+            fun _ _ e => by
+              cases e
+              exact I.names _ _ hr⟩
           cases e
           exact away strict (by simp [no])
   · cases h

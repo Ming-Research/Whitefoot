@@ -33,6 +33,7 @@ def PathInput (F : Fixes) (rd : ActReads σ) (A : Tree → Prop) (bare : Bool) (
 structure Inputs (F : Fixes) (rd : ActReads σ) (A : Tree → Prop) : Prop where
   refers : ∀ r R, rd.referent r = some R → ¬F.Whole R
   place : ∀ r rp, rd.place r = some rp → ¬F.Whole rp.root
+  names : ∀ x r, rd.names.lookup x = some r → ∀ y, r ≠ referentName y
   measure : ∀ p b how, rd.measure p = some (b, how) →
     ∃ s, p.kids = b.kids ++ [s] ∧ isReferentStep s = false
   borrow : ∀ a amp p, A a → a.kids = [.node "borrow_expr" [amp, p]] → PathInput F rd A false p
@@ -118,11 +119,13 @@ theorem PathInput.cut {x : Tok} {rest : List Tree} (h : PathInput F rd A bare p)
     · exact List.mem_append_right _ (List.mem_cons.2 (.inl (List.mem_singleton.1 ht)))
 
 /-- A place may give a root directly or identify a run's storage by a
-reference with a known path. Both ways lead away from reference bindings. -/
+reference with a known path. Both ways lead away from reference bindings. A root
+it gives with no reference to go through is a binding, not what one refers to. -/
 structure PathOutput (F : Fixes) (bare : Bool) (q : PlaceAt) : Prop where
   root : bare = false → ∀ r, q.root = some r → ¬F.Whole r
   place : ∀ rp, q.referent = some rp → ¬F.Whole rp.root
   through : ∀ y, q.through = some y → ∀ r, q.root = some r → ¬F.Whole r
+  direct : q.through = none → ∀ r, q.root = some r → ∀ y, r ≠ referentName y
 
 def RunOutput (F : Fixes) (src : RunSource) : Prop :=
   ∀ r path, src.place = some (r, path) → ¬F.Whole r
