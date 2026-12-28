@@ -181,16 +181,20 @@ theorem entry_tracked (laws : StateLaws σ) (ha : EntryArrival σ sig a)
 
 /-! ## The roots before the entry clauses add their reads -/
 
-private theorem entry_observed {r : String} {d : FormalReads} (hf : sig.formed = true)
-    (formal : (entryRoots σ sig).formal? r = some d) :
+theorem entry_observed_of_mem {r : String} {d : FormalReads} (hf : sig.formed = true)
+    (mem : (r, d) ∈ (entryRoots σ sig).known) :
     ∃ x t, (x, t, true) ∈ sig.params ∧ r = referentName x ∧ d = formalReads σ sig x := by
-  have mem := Growing.known_of_formal formal
   rw [(entryRoots_shape hf).known] at mem
   obtain ⟨⟨x, t, b⟩, hp, eq⟩ := List.mem_map.1 mem
   obtain ⟨hp, ref⟩ := List.mem_filter.1 hp
   have ref : b = true := ref
   subst b
   exact ⟨x, t, List.mem_reverse.1 hp, (congrArg Prod.fst eq).symm, (congrArg Prod.snd eq).symm⟩
+
+private theorem entry_observed {r : String} {d : FormalReads} (hf : sig.formed = true)
+    (formal : (entryRoots σ sig).formal? r = some d) :
+    ∃ x t, (x, t, true) ∈ sig.params ∧ r = referentName x ∧ d = formalReads σ sig x :=
+  entry_observed_of_mem hf (Growing.known_of_formal formal)
 
 private theorem entry_kinds {r ver : String} (hf : sig.formed = true) (mem : (r, ver) ∈ (entryRoots σ sig).roots) :
     ∃ t, ((entryRoots σ sig).node? ver = some ⟨ver, .ver .base, t⟩ ∧
