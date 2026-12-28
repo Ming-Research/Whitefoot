@@ -137,14 +137,13 @@ structure SiteCell where
 
 /-! ## Reference variables -/
 
-/-- The expressions whose value a binding statement binds: its own, or those
-the conditional or match on its right side delivers [GIVE-1]. -/
-def boundValues (s : Tree) : List Tree :=
-  match (s.kids.find? (·.prod == "ordinary_let_rhs")).bind fun r => r.kids.find? (·.prod == "expr") with
-  | some e => [e]
-  | none =>
-    (((valueForm? s).toList.flatMap Tree.subtrees).filter (·.prod == "give_stmt")).filterMap fun g =>
-      g.kids.find? (·.prod == "expr")
+/-- Only the deliveries for this declaration, each in its own scope.
+An assignment supplies no evidence of the variable's type. -/
+def initialValues (f : SourceFn) (r : String) : List (SPos × Option Tree) :=
+  (fnPositions f).filterMap fun q => do
+    let b ← sourceBindingAt f q
+    guard (b.declaration.isSome && b.name == r)
+    return (q, b.value)
 
 /-- Whether a binding of a function is a reference variable: a reference
 parameter, a `let` whose every value is a borrow or another reference variable,
@@ -157,13 +156,14 @@ def isReference (f : SourceFn) : Nat → String → Bool
     match stmtAt f.body p with
     | none => false
     | some s =>
-      ((bindsAfter s).any (fun x => binderName x p == r) && !(boundValues s.stmt).isEmpty &&
-        (boundValues s.stmt).all fun e =>
+      ((bindsAfter s).any (fun x => binderName x p == r) &&
+        (let values := initialValues f r
+         !values.isEmpty && values.all fun (q, value) => value.any fun e =>
           match e.kids with
           | [.node "atom" [.node "borrow_expr" _]] => true
           | [.node "atom" [.node "place" [.node "pbase" [.leaf y]]]] =>
-            ((scopeAt f p).lookup y.text).any fun n => isReference f fuel n
-          | _ => false) ||
+            ((scopeAt f q).lookup y.text).any fun n => isReference f fuel n
+          | _ => false)) ||
       ((s.stmt.prod == "atomic_stmt" ||
           ((((valueForm? s.stmt).getD s.stmt).kids.find? (·.prod == "expr")).bind scrutineeThrough?).isSome) &&
         (List.range (blocksOf s).length).any fun k => (bindsIn s k).any fun x => binderName x (p ++ [k]) == r)

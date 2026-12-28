@@ -298,6 +298,14 @@ def classified (src : Source) : Bool :=
   (src.fn? "main").any fun f => isReference f 8 (binderName "r" [2])
 
 #guard classified delivered.source
+#guard (delivered.source.fn? "main").any fun f =>
+  let r := binderName "r" [2]
+  boundRefs f [2] [r, binderName "t" [2, 0, 0]] == [r] && usedRefs f [[4]] == [r]
+
+#guard ((mainOf (oneTwo ++ ["  let r = &x;", "  set r = &y;", "  set r^ = 3_u64;"])).fn? "main").any fun f =>
+  let r := binderName "r" [2]
+  boundRefs f [3] [r] == [r] && boundRefs f [4] [r] == [] && (sourceBindingAt f [4]).isNone
+
 #guard classified (mainOf (oneTwo ++ ["  let r = if x == 1_u64 {",
   "    let n = if x == 1_u64 {", "      give 3_u64;", "    } else {", "      give 4_u64;", "    }",
   "    give &y;", "  } else {", "    give &x;", "  }"]))

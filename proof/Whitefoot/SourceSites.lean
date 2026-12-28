@@ -18,7 +18,11 @@ statements runs in the starting strand [WAIT-3]. The resulting code
 member running the source's own rows for its region (`MemberRows.lean`), and
 uses the construct table's row at other points. The step before a launch reads
 the reference variables declared outside the site that its members name, and the
-launch gives each member their values (`usedRefs`). Whether the implementation
+launch gives each member their values (`usedRefs`); a member that binds one that
+outlives it (`boundRefs`) hands it back in its last step (`MemberAt.handBack`),
+overlapped or in order alike. Only explicitly supplied sites can use this
+transfer while the history proof requires derived sites to preserve outer
+reference bindings. Whether the implementation
 takes a site's permission is a machine input (`Env.overlap`). The code without
 sites runs the same source statement by statement.
 
@@ -26,8 +30,7 @@ The members of a site may accumulate whole bindings declared outside them
 [PAR-4]; the launch lists those as its cells (`SourceSite.cells`), of which the
 machine gives each member a copy, combined at the join [WAIT-2]. A statement
 that marks a cell writes the member's copy, which holds nothing before it, so
-its row reads no old value (`SiteCode.marking`). A statement that binds a
-reference variable is no member of a run (#2116). The views (`SiteCode.views`) and the places they stand
+its row reads no old value (`SiteCode.marking`). The views (`SiteCode.views`) and the places they stand
 for (`siteDenotes`) are right for sites the entry's first activation reaches
 once each, in their order in the source.
 -/
@@ -271,6 +274,17 @@ def usedRefs (f : SourceFn) (ps : List SPos) : List String :=
       | _ => none
     names.eraseDups.filter (isReference f ((fnPositions f).length + 1))
 
+/-- The reference variables declared outside a member that it may bind, of those
+in `outside`: what a statement of a run declares, which the statements after it
+name, and what a statement at or below `region` assigns. -/
+def boundRefs (f : SourceFn) (region : SPos) (outside : List String) : List String :=
+  let names := (fnPositions f).filterMap fun q => do
+    guard (region.isPrefixOf q)
+    let b ← sourceBindingAt f q
+    guard (b.declaration.all (· == region))
+    return b.name
+  names.eraseDups.filter fun n => outside.contains n && isReference f ((fnPositions f).length + 1) n
+
 /-- Read the variables `names`, each in the activation `home` gives, before
 the row that takes their values. A variable in scope holds the reference it was
 bound to whether or not what that refers to still holds a value, so this asks
@@ -311,9 +325,9 @@ def callStatement (prm : RowParams) (src : Source) (s : Tree) : Bool :=
 inside `inside`. The bindings declared outside it are those in scope at the
 statement, with what it declares itself: a statement after the site names
 them. `refs` are the reference variables it is given the values of. -/
-def runMember (fn : String) (inside : Option MemberAt) (act : ActId) (p : SPos) (pi : PosInfo)
+def runMember (fn : String) (f : SourceFn) (inside : Option MemberAt) (act : ActId) (p : SPos) (pi : PosInfo)
     (refs : List String) : MemberAt :=
-  ⟨fn, p, outerNames inside act pi.here, refs⟩
+  ⟨fn, p, outerNames inside act pi.here, refs, boundRefs f p pi.here⟩
 
 /-- The entry a site makes of one of its statements. A call launched outside
 any member evaluates its operands in the launching activation
@@ -334,14 +348,15 @@ def siteMember (prm : RowParams) (src : Source) (s : SourceSite) (f : SourceFn) 
       if !s.leadsOn f p then .error "a member that the next does not directly follow"
       else if inside.isNone && callStatement prm src pi.stmt then .ok (s.entry act p, memberBindings act pi ++ refs)
       else
-        let w := runMember s.fn inside act p pi (refs.map (·.1))
+        let w := runMember s.fn f inside act p pi (refs.map (·.1))
         .ok (w.next { fn := s.fn, pos := p }, w.inputs ++ refs)
 
 /-- The member an iteration of the counted loop at `q` is. Its binder is its
 own; the bindings outside it are the others in scope at the loop's header. -/
-def loopMember (fn : String) (inside : Option MemberAt) (act : ActId) (q : SPos) (pi : PosInfo)
+def loopMember (fn : String) (f : SourceFn) (inside : Option MemberAt) (act : ActId) (q : SPos) (pi : PosInfo)
     (refs : List String) : MemberAt :=
-  ⟨fn, q ++ [0], outerNames inside act (pi.header.filter (· != loopBinder pi.stmt q)), refs⟩
+  ⟨fn, q ++ [0], outerNames inside act (pi.header.filter (· != loopBinder pi.stmt q)), refs,
+    boundRefs f (q ++ [0]) pi.header⟩
 
 /-- The member a launching point stands in. -/
 def SourcePt.inside (pt : SourcePt) : Option MemberAt :=
@@ -396,7 +411,7 @@ def siteRow (prm : RowParams) (src : Source) (s : SourceSite) (pt : SourcePt) (a
     | _ =>
       match posInfo f s.first, enterWith f.body s.first 0, pt.caller with
       | some pi, some (first, _), some (.launch (some (lower, upper)) _ _) =>
-        let w := loopMember s.fn pt.inside act s.first pi (pt.refs.map (·.1))
+        let w := loopMember s.fn f pt.inside act s.first pi (pt.refs.map (·.1))
         .finish (.overlap ((List.range (upper - lower).toNat).map fun (k : Nat) =>
             (w.next { fn := s.fn, pos := first.1, phase := first.2 },
               (loopBinder pi.stmt s.first, Held.owned (.int 64 false (lower + k))) :: (w.inputs ++ pt.refs)))
@@ -533,7 +548,8 @@ def SiteCode.marking (c : SiteCode) : SiteCode :=
 
 /-- The row at a point of a code with sites: a site's launch, or the step
 before it that reads what its members are given, a step of a
-member, a member's return, or the row the source has there. -/
+member, a member's last step, which hands back bindings that outlive it, or the
+row the source has there. -/
 def SiteCode.rowAt (c : SiteCode) (pt : SourcePt) (act : ActId) : Row SourcePt :=
   match c.siteAt pt with
   | some s => siteRow c.base.params c.base.source s pt act
@@ -548,7 +564,7 @@ def SiteCode.rowAt (c : SiteCode) (pt : SourcePt) (act : ActId) : Row SourcePt :
       else sourceRowOf c.base.params c.base.source posInfo pt act
     | some (.member w) =>
       if c.hasMember w then
-        if pt.phase == memberReturnPhase then .finish (.ret [])
+        if pt.phase == memberReturnPhase then w.handBack act
         else w.row act (c.marking.plainRow { pt with caller := none } act)
       else sourceRowOf c.base.params c.base.source posInfo pt act
     | some (.launch _ _ _) => sourceRowOf c.base.params c.base.source posInfo pt act
@@ -563,7 +579,7 @@ theorem SiteCode.rowAt_cases (c : SiteCode) (pt : SourcePt) (act : ActId) {K : R
     (launch : ∀ s, c.siteAt pt = some s → K (siteRow c.base.params c.base.source s pt act))
     (source : K (sourceRowOf c.base.params c.base.source posInfo pt act))
     (plain : pt.caller = none → K (c.plainRow pt act))
-    (ret : K (.finish (.ret [])))
+    (ret : K (.finish (.ret []))) (back : ∀ w : MemberAt, K (w.handBack act))
     (call : ∀ a, pt.caller = some (.call a) → pt.phase = 0 → c.inRun pt.fn pt.pos = true →
       K (memberCallRow c.base.params c.base.source pt a))
     (member : ∀ w, pt.caller = some (.member w) → c.hasMember w = true →
@@ -596,7 +612,7 @@ theorem SiteCode.rowAt_cases (c : SiteCode) (pt : SourcePt) (act : ActId) {K : R
         split
         · rename_i here
           split
-          · exact ret
+          · exact back w
           · exact member w role here
         · exact source
       | launch _ _ _ =>

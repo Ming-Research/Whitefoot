@@ -96,11 +96,11 @@ theorem Place.renamed_covers {g : Root → Root} {x y : Place} (h : x.covers y =
 /-- The activation that holds the binding `n`, as a frame of activation `act`
 names it: that of the member it stands in, for one declared outside, or for the
 reference a parameter declared outside was given (`entryName`), but its own for
-a reference variable the member was given the value of. -/
+a reference variable the member keeps (`MemberAt.keeps`). -/
 def ownerOf (inside : Option MemberAt) (act : ActId) (n : String) : ActId :=
   match inside with
   | none => act
-  | some w => if w.given.contains n then act else ((w.outer.find? fun e => e.1 == n || entryName e.1 == n).map (·.2)).getD act
+  | some w => if w.keeps n then act else ((w.outer.find? fun e => e.1 == n || entryName e.1 == n).map (·.2)).getD act
 
 /-- The launching machine's store with its roots named as the launching frame
 names them. -/

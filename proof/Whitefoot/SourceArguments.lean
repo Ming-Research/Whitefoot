@@ -158,10 +158,10 @@ its member names, and the references `refs` that the launching point holds. -/
 structure Entered (c : SiteCode) (s : SourceSite) (f : SourceFn) (inside : Option MemberAt) (act : ActId)
     (refs : List (String × Held)) (p : SPos) (e : SourcePt × List (String × Held)) : Prop where
   member : (inside = none ∧ e.1 = s.entry act p ∧ MemberAgrees c s act p) ∨
-    ∃ pi, posInfo f p = some pi ∧ e.1 = (runMember s.fn inside act p pi (refs.map (·.1))).next { fn := s.fn, pos := p } ∧
-      MemberRuns c (runMember s.fn inside act p pi (refs.map (·.1)))
+    ∃ pi, posInfo f p = some pi ∧ e.1 = (runMember s.fn f inside act p pi (refs.map (·.1))).next { fn := s.fn, pos := p } ∧
+      MemberRuns c (runMember s.fn f inside act p pi (refs.map (·.1)))
   inputs : ∀ b ∈ e.2, b ∈ refs ∨
-    ∃ n, b = ("%arg." ++ n, Held.ref (Place.binding ((inside.map fun w => w.owner act n).getD act) n))
+    ∃ n, b = ("%arg." ++ n, Held.ref (Place.binding ((inside.map fun w => w.home act n).getD act) n))
 
 private theorem oneMember {inside : Option MemberAt} {refs : List (String × Held)} (hs : s ∈ c.sites) (form : s.form = .run) (hp : p ∈ s.positions)
     (hf : c.base.source.fn? s.fn = some f) {e : SourcePt × List (String × Held)}
