@@ -446,8 +446,8 @@ the activation the selection has its type's shape already (`selectedIn`). -/
 structure Boundary (pre : List (Ev Ty)) : Prop where
   live : liveFit d.R.tc d.store d.b d.f.act [] (d.after pre) = true
   entries : entryTargetsFit d.R.tc d.store d.b d.f.act [] = true
-  opened : ∀ x t q, d.b.openBinder d.j = some x → d.b.decl? x = some (t, .ref) →
-    d.b.openState d.j d.m.store d.f.act = some q → holdsFitExcept d.R.tc d.store t q [] = true
+  opened : ∀ x t q, x ∈ d.b.openBinders d.j → d.b.decl? x = some (t, .ref) →
+    boundState d.m.store d.f.act x = some q → holdsFitExcept d.R.tc d.store t q [] = true
   held : ∀ h ∈ (d.after pre).holders, h.invalid = none → ∃ w : RowSelection Ty,
     selectedIn d.R.tc (d.R.val d.m d.f) d.store (d.m.afterRow d.strand d.store d.events).trace
       (d.R.rootTy d.st.frames d.store) d.b d.f.act (rowEntryTargets d.m.store d.b d.f.act d.j) h w = true ∧
@@ -537,7 +537,7 @@ def GuardReadsDefined : Prop :=
     R.Reached m → HeadersMatchTheirStatements R →
     programPlacesNamed R.tc R.pr R.prog = true → m.ended = none → m.strand? s = some st → st.pending = [] →
     st.mode = .atomic o h seen next → h.words[seen.length]? = none →
-    m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false → st.frames = f :: callers →
-    (h.test (seen.map (·.1))).ReadsDefined [o] m.store
+    (h.held o).any (fun i => m.strands.any fun x => x.id != st.id && x.holding.contains i) = false →
+    st.frames = f :: callers → (h.test (seen.map (·.1))).ReadsDefined (h.held o) m.store
 
 end Kernel

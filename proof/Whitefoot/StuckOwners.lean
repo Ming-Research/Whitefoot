@@ -214,12 +214,10 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "a call statement's releases of another number of results",
      .exact "whether an atomic statement's handle is read-only waits for part L3",
      .exact "whether the state an atomic statement's handle names settles once waits for part L3",
-     -- The machine runs a statement that names states that settle once beside
-     -- its target; chapter 7's relation admits none (`controlMatches`, #2125).
-     -- It never writes a state beside the target, so a handle that could write
-     -- one has no row. The specification admits such a handle in the module that
-     -- declares the state's type, and no function of the host modules writes
-     -- one so.
+     -- The machine has no row for a handle that can write a settled state
+     -- beside the target. The specification permits such a handle in the
+     -- module declaring the state type. No host module function uses one
+     -- to write a state beside the target.
      .exact "an atomic statement that may write a settled state beside its target",
      .exact "a generic identity waits for part L3",
      .exact "an arm naming a const waits for part L3",
