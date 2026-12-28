@@ -1,7 +1,7 @@
 import Whitefoot.DescribeProof.RootKeys.Transfers
 import Whitefoot.DescribeProof.KnownReferents.Code
 import Whitefoot.StateProof.Untouched
-import Whitefoot.DescribeProof.EdgeBegins
+import Whitefoot.DescribeProof.CallWriteApart
 
 /-!
 # Key sets along the symbolic code of one activation
@@ -138,7 +138,7 @@ theorem step (before : Here R src G p a prior)
     case h_2 => cases made
     case h_1 fs sts hfs hs =>
       rw [hfs, hs] at joinedIn
-      have ok : joinFormed j fs sts = true := (Bool.and_eq_true_iff.1 joinedIn).1
+      have ok : joinFormed j fs sts = true := (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 joinedIn).1).1
       rw [Option.some.injEq] at made
       subst made
       have ready : ∀ y ∈ inputs, ∀ s, stateAt (R.symbolic src) (R.derives src) y.1 = some s →
@@ -278,7 +278,8 @@ theorem edge_start {m : Machine SourcePt} {ms : List (Machine SourcePt)} {s : St
     obtain ⟨wf, g⟩ := D.at_point state hf fn
     exact ⟨wf, g, stands _ standing st state f hf fn⟩
   | called q before after info st inputs args a1 targs own r into state standing taken _ _ =>
-    obtain ⟨mem, formed, callOk⟩ := call_formed_at D.accepts D.reads into state
+    obtain ⟨callOk, mem⟩ := CallWriteApart.call_formed D.accepts D.reads into state
+    have formed := transfers_formed R src D.accepts D.reads _ _ _ mem
     obtain ⟨wf, g, held⟩ := D.acted (stands inputs standing) state hf fn (D.listed mem hf fn) formed taken
     obtain ⟨wt, gt⟩ := good_call D.laws (D.sound f hf) wf g callOk
     exact ⟨wt, gt, called D.laws (D.sound f hf) wf g callOk held⟩
