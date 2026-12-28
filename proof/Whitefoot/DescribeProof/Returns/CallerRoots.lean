@@ -3,6 +3,7 @@ import Whitefoot.DescribeProof.Returns.EntryCopies
 import Whitefoot.DescribeProof.Returns.Restore
 import Whitefoot.OwnProofs.CountSteps
 import Whitefoot.OwnProofs.ExitHolding
+import Whitefoot.OwnProofs.ExitStoreSame
 import Whitefoot.OwnProofs.FitEdit
 import Whitefoot.OwnProofs.OtherRoots
 
@@ -230,5 +231,45 @@ theorem caller_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
         (ms e).store [] store evs (.ret rs) ran finish.bound
       have out' : b ∉ store.acts := by rwa [acts']
       exact .same .refl ((root_absent bound out' x).trans (root_absent start.bound away x).symm)
+
+/-- From the store after argument evaluation up to the end of the
+return row, without symbolic transfers. The root may be absent. -/
+theorem caller_get_at_end {n : Machine P} {before : Store} {args : List (String × Held)} {q : Place}
+    (begun : Begun w m before args)
+    (path : DirectPath R.code R.env w.call.strand w.call.depth m n)
+    (reach : R.Reached n) (history : R.AgreedRun n)
+    (run : RunningFrame R.code R.env n w.call.strand st f)
+    (ran : R.result n st f = .ok store evs (.ret rs)) (act : f.act = w.call.act)
+    (old : w.Old q.root) (stands : CallWrites.Standing q.root m.store)
+    (away : ∀ d, w.chosen d → d.overlaps q = false) :
+    (n.afterRow w.call.strand store evs).store.get? q = before.get? q := by
+  have other : ∀ x, q.root ≠ .binding w.call.act x := by
+    intro x eq
+    rw [eq] at old
+    exact Nat.lt_irrefl _ old.2
+  have last := (begun.under.steps begun.reached.2.2.1 path reach (fun _ => run.2.1)).1
+  have edits := (begun.under.moves begun.reached.2.2.1 path reach (fun _ => run.2.1) old stands).2.1
+  have final := (last.last reach history run ran act old).1
+  have kept : KeptOutside (fun r => r = q.root) w.chosen m.store store := by
+    rintro _ rfl
+    exact edits.trans final
+  rw [Machine.afterRow_store, kept.apart (q := q) rfl away, begun.stored]
+  simp only [Store.get?, bindArgs_other before w.call.act args q.root other]
+
+omit [Code C P] [DecidableEq Ty] in
+/-- The control after the return row drops the callee and writes the
+results. In a result list, the earlier slots are roots of the caller
+distinct from the reached destination of the current result. -/
+theorem caller_get_writeback {q : Place} {s : StrandId} {held : List ObjId}
+    {pairs : List (Place × Held)} {u : Machine P}
+    (other : ∀ x, q.root ≠ .binding f.act x)
+    (away : ∀ pair ∈ pairs, pair.1.root ≠ q.root)
+    (written : writePairs ((m.emit s (activationEnd m f.act)).dropActivation f.act) s held pairs = .ok u) :
+    u.store.get? q = m.store.get? q := by
+  have writes := StoreSame.writePairs_same pairs _ _ written fun pair mem => StoreSame.Spares.other (away pair mem)
+  rw [Machine.dropActivation_store, Machine.emit_store] at writes
+  have same := (RootKept.dropActivation_same m.store f.act other).trans writes
+  unfold RootKept.Same at same
+  simp only [Store.get?, same]
 
 end Kernel.DescribeProof.Returns
