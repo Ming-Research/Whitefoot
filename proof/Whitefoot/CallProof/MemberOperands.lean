@@ -94,6 +94,18 @@ theorem RowPremises.operand (R : RowPremises prog c r env ms p)
     | true => exact absurd (h.under hit) fresh
 
 
+/-- Only a row event at this index can require the target behind a
+summary. A result named by the control does not supply such an event. -/
+def SummaryOperand (prog : Prog T K) (c : Started SiteCode) (r : Realization T SourcePt)
+    (m : Machine SourcePt) (z : Strand SourcePt) (fr : Frame SourcePt)
+    (fn : String) (i : Nat) (b : BodyView T) (n : Nat) (a : Access) : Prop :=
+  ∀ store evs ctl, execRow z.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
+    (RowEvent.accesses evs)[n]? = some a →
+    ∀ S, rowStoreBefore c m z fr n = some S →
+      (∃ X ∈ nodeContributes prog b i, (∃ y, X.path.root = .refParam y) ∧
+        (a.writes = true → X.write = true) ∧ anchorSteps X.path.steps ≠ X.path.steps) →
+      ∃ X, OperandAt prog r m fr S fn i b a.writes a.place X
+
 /-- The initial frame has no destinations of its own. Its row uses
 the store just before the operand, and its control uses the store
 before the step. -/
@@ -104,10 +116,7 @@ theorem RowPremises.first_operand (R : RowPremises prog c r env ms p)
     (run : RunningFrame c env (ms t) s z fr) (first : fr.act = (y, 0))
     (mine : stepBy c env (ms t) s = some (ms (t + 1))) (at_ : AtNode prog r fr.point fn i f b)
     (passed : PassedTo c env r ms p (y, 0) t a.place)
-    (summary : ∀ S, rowStoreBefore c (ms t) z fr n = some S →
-      (∃ X ∈ nodeContributes prog b i, (∃ y, X.path.root = .refParam y) ∧
-        (a.writes = true → X.write = true) ∧ anchorSteps X.path.steps ≠ X.path.steps) →
-      ∃ X, OperandAt prog r (ms t) fr S fn i b a.writes a.place X) :
+    (summary : SummaryOperand prog c r (ms t) z fr fn i b n a) :
     FullNode prog r (ms t) fr ((ms t).store.recall (ms t).store fr.act) fn i b a.writes a.place := by
   apply FullNode.recalled
   have le := Nat.le_of_lt lt
@@ -132,7 +141,7 @@ theorem RowPremises.first_operand (R : RowPremises prog c r env ms p)
     have hnow : rowStoreBefore c (ms t) z fr n = some now := hnow
     have reaches := R.rows t lt s z fr fn i f b _ _ _ n a now run at_ ran.row here hnow
       (passed_in passed (Nat.le_refl t) hy hh .self at_.site (.inr ⟨n, hnow⟩)) passed.1
-    obtain ⟨X, op⟩ := operand_of_anchor reaches (summary now hnow)
+    obtain ⟨X, op⟩ := operand_of_anchor reaches (summary _ _ _ ran.row here now hnow)
     exact R.operand (a := a) lt run at_ (.inr ⟨s, z, fr, run, mine,
       (List.getElem?_eq_some_iff.mp made.listed).1, hnow⟩) reaches.1 op untouched
   | control ran made =>

@@ -98,10 +98,7 @@ theorem RowPremises.running_source (R : RowPremises prog c r env ms p)
     (run : RunningFrame c env (ms t) s z fr)
     (mine : stepBy c env (ms t) s = some (ms (t + 1))) (at_ : AtNode prog r fr.point fn i f b)
     (above : BegunFrom c env ms p (y, 0) fr.act) (passed : PassedTo c env r ms p (y, 0) t a.place)
-    (summary : fr.act = (y, 0) → ∀ S, rowStoreBefore c (ms t) z fr n = some S →
-      (∃ X ∈ nodeContributes prog b i, (∃ y, X.path.root = .refParam y) ∧
-        (a.writes = true → X.write = true) ∧ anchorSteps X.path.steps ≠ X.path.steps) →
-      ∃ X, OperandAt prog r (ms t) fr S fn i b a.writes a.place X) :
+    (summary : fr.act = (y, 0) → SummaryOperand prog c r (ms t) z fr fn i b n a) :
     MemberSource prog c env r ms p t y fr.act a := by
   by_cases first : fr.act = (y, 0)
   · exact .inl ⟨t, s, z, fr, fn, i, f, b, Nat.le_refl _, run, first, at_,
@@ -127,10 +124,7 @@ theorem RowPremises.ordinary_source (R : RowPremises prog c r env ms p)
     (join : JoinReduces (ms t) s a.place → x ≠ (y, 0))
     (guarded : ∀ z o h seen next, (ms t).strand? s = some z → z.mode = .atomic o h seen next → x ≠ (y, 0))
     (summary : ∀ z fr fn i f b, RunningFrame c env (ms t) s z fr → fr.act = (y, 0) →
-      AtNode prog r fr.point fn i f b → ∀ S, rowStoreBefore c (ms t) z fr n = some S →
-      (∃ X ∈ nodeContributes prog b i, (∃ y, X.path.root = .refParam y) ∧
-        (a.writes = true → X.write = true) ∧ anchorSteps X.path.steps ≠ X.path.steps) →
-      ∃ X, OperandAt prog r (ms t) fr S fn i b a.writes a.place X) :
+      AtNode prog r fr.point fn i f b → SummaryOperand prog c r (ms t) z fr fn i b n a) :
     MemberSource prog c env r ms p t y x a := by
   obtain ⟨h, _, _, _, begins, hp, result⟩ := R.result_start (a := a) L passed above
   have tp := Nat.le_of_lt lt
