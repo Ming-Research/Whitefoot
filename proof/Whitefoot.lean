@@ -241,6 +241,7 @@ import Whitefoot.StateProof.Untouched
 import Whitefoot.StateProof.RunConstants
 import Whitefoot.StateProof.Alike
 import Whitefoot.StateProof.Follows
+import Whitefoot.StateProof.Pinned
 import Whitefoot.StateProof.PlacesAgree
 import Whitefoot.StateProof.PlacesSeen
 import Whitefoot.StateProof.MidRow
