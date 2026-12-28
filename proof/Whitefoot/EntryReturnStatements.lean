@@ -428,6 +428,29 @@ declaration the caller read is the one the trusted base speaks of
 def SuppliedEntriesMeet : Prop :=
   RowsPassArguments → EntryArgumentsApart → BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m
 
+/-- The supplied entry used for the last row must have the arguments
+of this start. A source function needs no such comparison. -/
+def DescribeProof.JoinStore.JoinedEntries (R : Reader) (src : SourceProgram) (env : Env) (entryStart : EntryStart)
+    (prior : List (Machine SourcePt)) : Prop :=
+  ∀ made earlier s (g : Frame SourcePt) t under n later k rs atEnd, (made :: earlier) <:+ prior →
+    t ∈ g.children → FrameReturns R src prior t under n later k rs atEnd → under.frames = [k] →
+    ∀ n0 later0 g0 args0 acts0 info0,
+      R.StartRow src (made :: earlier) s g.readAct n0 later0 g0 args0 acts0 info0 →
+      (∃ n', (n' :: n0 :: later0) <:+ (made :: earlier) ∧ n0.strand? t = none ∧ (n'.strand? t).isSome = true) →
+      (R.setting src).rowOp info0.callee ≠ none →
+      ∃ m₀ s₀ st₀ f₀ sig ty written,
+        SuppliedRuns (R := R) src env entryStart m₀ s₀ st₀ f₀ n t under k info0.callee sig ty written ∧
+        ∀ x v, (x, v) ∈ args0 → ∃ p,
+          (arrivalRead (R.setting src) (R.history src) referentBinding none s₀ f₀ m₀).place x = some p ∧
+            m₀.store.get? p = some v
+
+/-- #2176. At a join of a library operation the entry of the child
+is the one that received the start's actual arguments. This uses the
+description before the join, without the guarantees of the return. -/
+def JoinedEntriesMeet : Prop :=
+  RowsPassArguments → EntryArgumentsApart → BeforeReads fun R src env start _ prior =>
+    DescribeProof.JoinStore.JoinedEntries R src env start prior
+
 /-! ## The store after a call that ran a body (#2179) -/
 
 /-- A call that ran a body and returned leaves the caller an arrival that is
@@ -788,6 +811,7 @@ for checking the result and the writes at that row. -/
 def ReturnsGoOn : Prop :=
   CalleesGuarantee → JoinsReachTheirStarts → ReturnedReferencesValid → SuppliedReturnsReadThere →
     (BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m) → OfEntries ClosedStateHolds →
+    (BeforeReads fun R src env start _ prior => DescribeProof.JoinStore.JoinedEntries R src env start prior) →
     InPlaceCallsDescribed → HeaderPartsFollow → OfCalls ReturnGoesOn
 
 end Kernel

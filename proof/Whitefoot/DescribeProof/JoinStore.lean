@@ -182,24 +182,8 @@ theorem entry_values {sig : EntrySig σ} {a : ArrivalAt σ} {params : List (Root
       simp only [List.map_cons, List.cons.injEq, Prod.mk.injEq] at names
       obtain ⟨⟨rfl, rfl⟩, tail⟩ := names
       obtain ⟨q, place, held⟩ := placed e List.mem_cons_self
-      have rest := ih tail (fun b hb => placed b (List.mem_cons_of_mem _ hb))
+      have rest := ih (fun b hb => placed b (List.mem_cons_of_mem _ hb)) ps tail
       simp only [List.filterMap_cons, place, held, Option.map_some, List.map_cons, rest]
-
-/-- The supplied entry used for the last row must have the arguments
-of this start. A source function needs no such comparison. -/
-def JoinedEntries (R : Reader) (src : SourceProgram) (env : Env) (entryStart : EntryStart)
-    (prior : List (Machine SourcePt)) : Prop :=
-  ∀ made earlier s (g : Frame SourcePt) t under n later k rs atEnd, (made :: earlier) <:+ prior →
-    t ∈ g.children → FrameReturns R src prior t under n later k rs atEnd → under.frames = [k] →
-    ∀ n0 later0 g0 args0 acts0 info0,
-      R.StartRow src (made :: earlier) s g.readAct n0 later0 g0 args0 acts0 info0 →
-      (∃ n', (n' :: n0 :: later0) <:+ (made :: earlier) ∧ n0.strand? t = none ∧ (n'.strand? t).isSome = true) →
-      (R.setting src).rowOp info0.callee ≠ none →
-      ∃ m₀ s₀ st₀ f₀ sig ty written,
-        SuppliedRuns (R := R) src env entryStart m₀ s₀ st₀ f₀ n t under k info0.callee sig ty written ∧
-        ∀ x v, (x, v) ∈ args0 → ∃ p,
-          (arrivalRead (R.setting src) (R.history src) referentBinding none s₀ f₀ m₀).place x = some p ∧
-            m₀.store.get? p = some v
 
 theorem joined_row (h : DescribePremises w permits src env entryStart received)
     {t : StrandId} {under : Strand SourcePt} {n atEnd : Machine SourcePt} {later : List (Machine SourcePt)}

@@ -110,6 +110,40 @@ section Rows
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env} {start : EntryStart}
   {received : start.Formed} {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt}
 
+/-- The child did not exist before this step. Any machine in the
+execution in which it runs therefore follows the step. -/
+theorem created_suffix {prior later later0 : List (Machine SourcePt)} {n n0 next : Machine SourcePt}
+    {t : StrandId} {under : Strand SourcePt}
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (created : (next :: n0 :: later0) <:+ prior) (absent : n0.strand? t = none)
+    (before : (n :: later) <:+ prior) (running : n.strand? t = some under) :
+    (next :: n0 :: later0) <:+ (n :: later) := by
+  by_cases short : (n :: later).length ≤ (n0 :: later0).length
+  · have prev := (List.suffix_cons _ _).trans created
+    have sub := List.suffix_of_suffix_length_le before prev short
+    have ex0 := execution_suffix _ n0 later0 ex (prev.trans (List.suffix_cons _ _))
+    have exN := execution_suffix _ n later ex (before.trans (List.suffix_cons _ _))
+    obtain ⟨_, there, _⟩ := Owing.strand_along (newest_reached exN) (suffix_reaches later0 n0 n later ex0 sub) running
+    rw [absent] at there
+    cases there
+  exact List.suffix_of_suffix_length_le created before (by simp only [List.length_cons] at short ⊢; omega)
+
+/-- The step that first produced the child is the very step at which
+the caller changed, so the row in `startRow.row` supplies its arguments. -/
+theorem created_step {prior earlier later0 : List (Machine SourcePt)} {made n0 next : Machine SourcePt}
+    {act : ActId} {args : List (String × Held)} {acts : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (before : (made :: earlier) <:+ prior)
+    (startRow : R.StartRow src (made :: earlier) s act n0 later0 f args acts info)
+    (created : (next :: n0 :: later0) <:+ (made :: earlier)) :
+    (∃ from_, stepAt (R.started src start received) env n0 from_ = some next) ∧ next.strand? s ≠ n0.strand? s := by
+  obtain ⟨other, sub, changed⟩ := startRow.before
+  have eq := (List.suffix_of_suffix_length_le sub created (by simp)).eq_of_length (by simp)
+  have same := (List.cons.inj eq).1
+  subst other
+  have step := execution_suffix _ next (n0 :: later0) ex ((created.trans before).trans (List.suffix_cons _ _))
+  exact ⟨step.1, changed⟩
+
 /-- What the points of a source's code owe is kept by its rows, which settle. -/
 theorem code_kept (h : DescribePremises w permits src env start received) :
     (siteOwing (R.source src)).Kept (R.started src start received) (R.code src).Good ∧
@@ -194,25 +228,11 @@ theorem joinsReachTheirStarts : JoinsReachTheirStarts := by
   obtain rfl : dest0 = some dest := by
     have subPrior : (n' :: n0 :: later0) <:+ prior := sub.trans row.before
     have exN := execution_suffix _ n later so.execution (returns.before.trans (List.suffix_cons _ _))
-    rcases Nat.le_total (n :: later).length (n0 :: later0).length with short | long
-    · have within := List.suffix_of_suffix_length_le returns.before ((List.suffix_cons _ _).trans subPrior) short
-      obtain ⟨_, there, _⟩ := Owing.strand_along (newest_reached exN) (suffix_reaches later0 n0 n later ex0 within)
-        returns.running
-      rw [absent] at there
-      cases there
-    · by_cases same : (n :: later).length = (n0 :: later0).length
-      · have within := List.suffix_of_suffix_length_le returns.before ((List.suffix_cons _ _).trans subPrior)
-          (Nat.le_of_eq same)
-        obtain ⟨_, there, _⟩ := Owing.strand_along (newest_reached exN) (suffix_reaches later0 n0 n later ex0 within)
-          returns.running
-        rw [absent] at there
-        cases there
-      · have within := List.suffix_of_suffix_length_le subPrior returns.before
-          (by simp only [List.length_cons] at long same ⊢; omega)
-        obtain ⟨z', there, kept⟩ := Owing.strand_along reach1 (suffix_reaches later n n' _ exN within) found1
-        rw [returns.running] at there
-        cases there
-        rw [← to1, ← kept, to_]
+    have within := created_suffix so.execution subPrior absent returns.before returns.running
+    obtain ⟨z', there, kept⟩ := Owing.strand_along reach1 (suffix_reaches later n n' _ exN within) found1
+    rw [returns.running] at there
+    cases there
+    rw [← to1, ← kept, to_]
   -- The keys of the start and of the join.
   have good0 := (SourceStops.settled settle reach0 st0 mem0).1 g0 frame0
   obtain ⟨_, _, k0, place0, _, _, _, starts0, _⟩ := own_execRow_finishes st0.reach (keptRows.rows _ g0.act good0) run0
