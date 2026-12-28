@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.SavedPlaces.Read
+import Whitefoot.DescribeProof.SavedPlaces.Slots
 import Whitefoot.DescribeProof.HeldReferences.Typed
 import Whitefoot.StateProof.Header.WrittenPlaces
 import Whitefoot.StateProof.Follows
