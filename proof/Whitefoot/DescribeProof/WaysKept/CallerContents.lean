@@ -46,6 +46,71 @@ theorem proper_at {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
     exact proper.2 base es ks rfl _ (Option.mem_toList.mp hu) _ hq b t at_ own shape
 
+section Parameters
+
+variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+  {env : Env} {start : EntryStart} {received : start.Formed}
+
+/-- Each place of the selection has both an ownership type and a value
+of the corresponding state type. -/
+theorem selection_typed (h : DescribePremises w permits src env start received)
+    {rty : (R.setting src).Ty} {t : R.BodyTy} {s : Store} {arg : Held}
+    (own : R.ownType src rty = some t) (proper : ReferentProper w src s rty arg)
+    (fits : selFitsExcept (R.cells src) s [] t arg.sel? = true)
+    {p : Place} {el : (R.setting src).Ty} (mem : (p, el) ∈ arg.typedPlaces rty) :
+    ∃ u b, R.ownType src el = some u ∧ ownedAt s p = some b ∧ (R.setting src).typed b el = true := by
+  suffices one : ∃ u, R.ownType src el = some u ∧ holdsFitExcept (R.cells src) s u p [] = true by
+    obtain ⟨u, type, fit⟩ := one
+    obtain ⟨b, at_⟩ := EntriesTyped.occupied fit
+    have here : ownedAt s p = some b := by unfold ownedAt; rw [at_]
+    exact ⟨u, b, type, here, proper_at h proper mem type here fit⟩
+  cases arg with
+  | owned => cases mem
+  | ref q ks =>
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
+    exact ⟨t, own, fits⟩
+  | range base es ks =>
+    obtain ⟨u, hu, listed⟩ := List.mem_flatMap.mp mem
+    obtain ⟨q, hq, eq⟩ := List.mem_map.mp listed
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+    obtain ⟨e, type, elem⟩ := h.types.elements rty _ t own (Option.mem_toList.mp hu)
+    simp only [Held.sel?, selFitsExcept] at fits
+    split at fits
+    · rename_i e' found
+      obtain rfl : e' = e := Option.some.inj ((rangeElem_eq found).symm.trans elem)
+      exact ⟨_, type, List.all_eq_true.mp fits _ hq⟩
+    · cases fits
+
+/-- A parameter the row writes through has typed targets at the end
+of the body, including when the contract never reads that parameter. -/
+theorem written_at_end (h : DescribePremises w permits src env start received)
+    (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k)
+    {s : StrandId} {act : ActId}
+    {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {entry resume : SourcePt} {passed : List (String × Held)}
+    {dests : List Place}
+    (row : CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume))
+    {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {st : State (R.setting src)}
+    (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after)
+    (state : R.stateAt src (SPt.of g.point) = some st) {k : Frame SourcePt} {rs : List Owned}
+    {atEnd : Machine SourcePt} (ends : CalleeEnds R src prior s g.act earlier k rs atEnd)
+    {x : String} {region : RowRegion} (writes : (x, region) ∈ (R.setting src).rowWrites info.callee)
+    {ty : (R.setting src).Ty} (param : (x, ty) ∈ info.ctx.params)
+    {rty : (R.setting src).Ty} (referent : (R.setting src).referent ty = some rty) {v : Held}
+    (given : (x, v) ∈ passed) {p : Place} {el : (R.setting src).Ty} (mem : (p, el) ∈ v.typedPlaces rty) :
+    ∃ u b, R.ownType src el = some u ∧ ownedAt atEnd.store p = some b ∧ (R.setting src).typed b el = true := by
+  obtain ⟨valid, _, t, _, own, _, fits⟩ :=
+    ClauseReads.compared_passed h code free ex direct row into state ends (.inl ⟨region, writes⟩) param referent given
+  have proper := (h.proper free m prior ex s act made earlier g strand store events entry passed dests
+    resume row q before info after into x ty rty v param referent given).2 k rs atEnd ends valid
+  exact selection_typed h own proper fits.atEnd mem
+
+end Parameters
+
 variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation} {a a' : ArrivalAt σ}
   {params sent : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
 

@@ -205,7 +205,7 @@ theorem returned_valid (h : DescribePremises w permits src env start received)
     refine returned_of h code begun checked path ownedₙ running res act hf name entered owed ht through param apart
       (fun boundary' of' i' p' hi mode' rd hrd eq u ts given targets => ?_) root refers
     obtain rfl := Option.some.inj (of_name.symm.trans of')
-    obtain ⟨i, position, read⟩ := compared i' p' hi mode' rd hrd eq
+    obtain ⟨i, position, read⟩ := compared i' p' hi mode' (.inr ⟨rd, hrd, eq⟩)
     subst position
     have param' : cb.params[i + callOffset e]? = some (p'.name, p'.type, .ref) := by
       rw [params]
