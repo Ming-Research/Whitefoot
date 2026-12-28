@@ -138,26 +138,14 @@ theorem empty_spares {store : Store} {rt : Root → Option R.BodyTy} {t : R.Body
     (selectors : selectorRootsLive store u = true)
     (based : ∀ b, u.base = some b → ∀ y, b.toPlace.root = .binding act y → store.root? (.binding act y) ≠ none)
     (none_ : store.root? (.binding act y) = none) : u.endedBy (.consume (Place.binding act y)) = false := by
-  have empty : ∀ q : Place, (Place.binding act y).covers q = true → store.get? q = none := fun q cover =>
-    FrameStep.get?_of_root?_none (by rw [(ov_covers_iff.1 cover).1]; exact none_)
-  refine Bool.eq_false_iff.2 fun ends => ?_
-  unfold Held.endedBy at ends
-  rw [targets] at ends
-  rcases Bool.or_eq_true_iff.1 ends with ends | ends
-  · obtain ⟨q, hq, cover⟩ := List.any_eq_true.1 ends
-    obtain ⟨_, there⟩ := CallWrites.occupied_of fit targets q hq
-    rw [empty q cover] at there
+  refine unrooted_spares (fun q within root => ?_) selectors none_
+  rcases within with mem | ⟨b, hb, rfl⟩
+  · rw [targets] at mem
+    obtain ⟨_, there⟩ := CallWrites.occupied_of fit targets q mem
+    have empty : store.get? q = none := FrameStep.get?_of_root?_none (by rw [root]; exact none_)
+    rw [empty] at there
     cases there
-  · have ends : (u.base.toList.map (·.toPlace) ++ u.selectors).any
-        (fun q => (Place.binding act y).covers q) = true := ends
-    obtain ⟨q, hq, cover⟩ := List.any_eq_true.1 ends
-    rcases List.mem_append.1 hq with hq | hq
-    · obtain ⟨b, hb, rfl⟩ := List.mem_map.1 hq
-      exact based b (Option.mem_toList.1 hb) y (ov_covers_iff.1 cover).1 none_
-    · have live : selectorBacked (store.get? q) = true := List.all_eq_true.1
-        (show (u.selectors.all fun q => selectorBacked (store.get? q)) = true from selectors) q hq
-      rw [empty q cover] at live
-      exact absurd (show false = true from live) Bool.false_ne_true
+  · exact based b hb y root none_
 
 /-- A reference a listed call is passed is live once its arguments are evaluated,
 where no binding they move ends it (`clear`) and none of those held a reference

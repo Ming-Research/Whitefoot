@@ -2196,7 +2196,7 @@ live. Each was live at the boundary before the call's event (`backed`), and the 
 consumes, which covers none of them: a key set of an argument of the caller
 lies outside the activation (`RowKeySets.entry_apart`), and the call compared
 every other one with what it consumes [EFF-5, PRE-1]. -/
-private theorem CheckedCall.argumentKeysLive
+theorem CheckedCall.argumentKeysLive
     (h : CheckedCall d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
       (stateBeforeLast d.context d.input d.node.evs) cb args (callActuals e) (callOffset e))
     (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))

@@ -491,6 +491,7 @@ import Fixtures.TemporaryWays
 import Fixtures.EndedTemporariesTesting
 import Fixtures.KeptWays
 import Fixtures.WaysAcrossCalls
+import Fixtures.HostCallSpares
 import Fixtures.WrittenValues
 import Fixtures.FoundReads
 import Fixtures.EndedTemporariesTesting
