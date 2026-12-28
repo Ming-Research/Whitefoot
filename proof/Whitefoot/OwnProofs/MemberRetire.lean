@@ -122,8 +122,8 @@ theorem inside_return
     Inside R sizes m ((retireBase (view m) t.id f.act).setStrand
       { mapped t with frames := { g with point := .moving p, origin := f.origin } :: gs,
                       pending := [], steps := (mapped t).steps + 1 }) := by
-  apply inside_set R sizes (t := t) (g := { g with point := .moving p, origin := f.origin })
-    (gs := gs) running.live running.lookup _ rfl running.active rfl node
+  refine inside_set R sizes (t := t) (g := { g with point := .moving p, origin := f.origin })
+    (gs := gs) running.live running.lookup ?_ rfl running.active rfl node ?_ ?_
   · unfold retireBase
     rw [Machine.dropActivation_strands, Machine.emit_strands]
   · exact Nat.lt_succ_self _
