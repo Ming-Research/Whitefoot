@@ -2268,7 +2268,7 @@ theorem atomic_held {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
 /-- A close, a node's last event, leaves its handle to the step's control
 [EXEC-2]. -/
 theorem closed_released {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) {x y : String}
     (hl : evs.getLast? = some (.close x y)) : Place.binding act y ∈ ctl.releasedPlaces := by
