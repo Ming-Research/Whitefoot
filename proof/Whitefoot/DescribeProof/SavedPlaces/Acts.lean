@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.HeldReferences.Continuation
+import Whitefoot.DescribeProof.HeldReferences.Standing
 import Whitefoot.DescribeProof.SavedPlaces.Edges
 
 /-!
@@ -125,8 +125,11 @@ theorem named_prefix (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts 
   obtain ⟨_, _, _, named⟩ := named_with_prefix know accepts transfer wf step taken start w hw cover
   exact named.1
 
-theorem actsKeep_of (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (alive : ∀ s act, RunKeeps R src s act ms (fun _ st v a => Lasts (R.setting src) st v a []))
+/-- Reuse the activation invariant of reference selection. Project its
+live references at the actual input, without a separate proof that
+Lasts with an empty temporary list is closed under every run step. -/
+theorem actsKeep_of {P : Prop} (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
+    (alive : ∀ s act, RunKeeps R src s act ms (fun _ => AtActivation act P))
     (step : ∀ p st xs act ys, (p, some st, xs ++ act :: ys) ∈ (R.symbolic src).transfers (R.derives src) →
       StepAt NamedWith (st.applyAll xs) act) : ActsKeep R src ms := by
   intro s act p st acts a b inputs out transfer state trace taken was
@@ -137,7 +140,7 @@ theorem actsKeep_of (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts s
   · intro xs op ys eq
     exact step p st xs op ys (eq ▸ transfer)
   · intro v hv cv
-    obtain ⟨A, al, _⟩ := traced_keeps (alive s act) trace (List.suffix_refl _) st state v hv cv
-    exact ⟨⟨A, al⟩, was st state v hv cv⟩
+    have live := traced_keeps (alive s act) trace (List.suffix_refl _) st state v hv cv
+    exact ⟨live.2.1, was st state v hv cv⟩
 
 end Kernel.DescribeProof.SavedPlaces

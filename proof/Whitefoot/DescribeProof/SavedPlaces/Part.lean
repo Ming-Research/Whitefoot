@@ -36,7 +36,7 @@ theorem NamedReference.part (laws : StateLaws σ) (wf : S.WellFormed = true)
     (ht : t ∈ S.targetsOf S.nodes.length x) (part : old.partTarget y way u = some t)
     (named : NamedReference S v a y u.root g (S.locationsOf u y))
     {p : Place} (mem : p ∈ heldPlaces g)
-    (step : match g with
+    (step : match (generalizing := false) g with
       | .range .. => ∃ i, way = .index i :: rest
       | _ => way = rest)
     {r : Path} {e : σ.Ty} (type : (S.tyOf x).bind σ.referent = some e) (keys : List Place)

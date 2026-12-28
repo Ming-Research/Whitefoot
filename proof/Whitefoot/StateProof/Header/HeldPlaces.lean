@@ -225,7 +225,7 @@ theorem NamesHeld.child {locs more : List HeaderLoc} {rootName : String} {way re
     (extend : ∀ d ∈ locs, d.root = rootName → childLoc d way ∈ more)
     {g : Held} (n : NamesHeld σ locs rootName projection base parent ty refTy g cs)
     {p : Place} (mem : p ∈ heldPlaces g)
-    (step : match g with
+    (step : match (generalizing := false) g with
       | .range .. => ∃ i, way = .index i :: rest
       | _ => way = rest)
     (apart : Apart projection parent) {r : Path} {e : σ.Ty} (type : newTy.bind σ.referent = some e)
