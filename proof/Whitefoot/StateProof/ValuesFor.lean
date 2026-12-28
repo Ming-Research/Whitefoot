@@ -1316,10 +1316,11 @@ theorem values_of (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryVe
 
 /-- At an arrival the state covers, the values made for the reads of its
 point keep it covered. -/
-theorem covered_with_selections (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryVers st ev)
+theorem covered_with_facts (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryVers st ev)
     (hc : CoversUnder σ st a v) (hheld : HeldAt σ st a xs) (hsrc : ReadSources σ st v a us)
     (hr : st.valuesFor xs ev (some us) = (t, m))
     (hown : ∀ x h, (m.batch σ (pointFrame σ st v a)).lookup x = some h → v.own x = h) :
+    (∀ fact ∈ t.facts, fact ∈ st.facts ∨ TypeFactHolds t v fact) ∧
     CoversUnder σ t a v ∧
     (∀ x y, m.name x = some y → NameValue st t v a (pointFrame σ st v a).roots x y) ∧
     (∀ u ∈ us, ∀ y, u.mapped m = some y →
@@ -1346,11 +1347,26 @@ theorem covered_with_selections (hl : StateLaws σ) (hw : st.WellFormed = true) 
     (fun hne => by
       obtain ⟨u, hu⟩ := List.exists_mem_of_ne_nil _ hne
       exact (hsrc u hu).1) hr hown
-  refine ⟨kept_covers hw hwt G.mem G.kept (fun fact hf => ?_) hc, h2, h3, h4,
+  refine ⟨j1, kept_covers hw hwt G.mem G.kept (fun fact hf => ?_) hc, h2, h3, h4,
     fun u hu b y sel mapped len bases => selected u hu b y sel mapped len (.inr bases)⟩
   rcases j1 fact hf with h | ⟨n, hn, ⟨sv, hk⟩, hcn, hsn⟩
   · exact Or.inl h
   · exact Or.inr (typeFact_true hl hwt a hn hk hcn hsn)
+
+theorem covered_with_selections (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryVers st ev)
+    (hc : CoversUnder σ st a v) (hheld : HeldAt σ st a xs) (hsrc : ReadSources σ st v a us)
+    (hr : st.valuesFor xs ev (some us) = (t, m))
+    (hown : ∀ x h, (m.batch σ (pointFrame σ st v a)).lookup x = some h → v.own x = h) :
+    CoversUnder σ t a v ∧
+    (∀ x y, m.name x = some y → NameValue st t v a (pointFrame σ st v a).roots x y) ∧
+    (∀ u ∈ us, ∀ y, u.mapped m = some y →
+      MappedContent σ t v (frameOf σ t (evalAll σ v t) a.entry a.store a.history) y ∧
+        u.Agrees σ m (pointFrame σ st v a) (frameOf σ t (evalAll σ v t) a.entry a.store a.history)) ∧
+    (∀ (s body : Stated) (avoid : List String), s.readUses ⊆ us → s.checkedValues σ m avoid = some body →
+      ReadMapAgrees σ m s (pointFrame σ st v a) (frameOf σ t (evalAll σ v t) a.entry a.store a.history)) ∧
+    ∀ u ∈ us, ∀ b y, u.selection = some b → u.mapped m = some y → m.length u.root = none →
+      SingleBases st v → ∃ W ty, Holds1 t v y W ty ∧ typedHeld σ (.owned W) ty = true :=
+  (covered_with_facts hl hw hev hc hheld hsrc hr hown).2
 
 theorem covered_of (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryVers st ev)
     (hc : CoversUnder σ st a v) (hheld : HeldAt σ st a xs) (hsrc : ReadSources σ st v a us)

@@ -1112,6 +1112,7 @@ import Whitefoot.StateProof.Identities
 import Whitefoot.StateProof.HeaderAnswers
 import Whitefoot.StateProof.Measures
 import Whitefoot.StateProof.PlainMeasures
+import Whitefoot.StateProof.MappedMeasures
 import Whitefoot.Modules.View
 import Whitefoot.Modules.Written
 import Whitefoot.Modules.Graph
