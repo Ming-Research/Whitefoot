@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.MeasureActs
 import Whitefoot.DescribeProof.MeasureCallInputs
+import Whitefoot.DescribeProof.MeasureLocations
 import Whitefoot.DescribeProof.OwnWriteTyped
 import Whitefoot.DescribeProof.ReferentVersions.FrameRows
 import Whitefoot.DescribeProof.ReferentVersions.Origins
@@ -130,7 +131,7 @@ theorem through_write_at {α : Type} {body : Body α} {saved : Store} {id : ActI
       ∀ x ∈ c.typedPlaces rty, ∃ u ∈ rootPlaces st a t.root, ∃ q, x.1 = u.1.below q ∧
         TypeLeads σ (tagsAt a.store u.1) u.2 q x.2)
     (resolves : ∀ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] →
-      Located st ref t ∧ ∀ c rty, contentIn (evalAll σ v st) (st.canon ref) = some c →
+      SourceLocated st v ref t ∧ ∀ c rty, contentIn (evalAll σ v st) (st.canon ref) = some c →
         (st.tyOf (st.canon ref)).bind σ.referent = some rty → targetAt σ st v a.store t c rty = true) :
     let T := st.perform (.through ref path wk ver)
     ∃ u, ActOutput st (.through ref path wk ver) v u ∧ CoversUnder σ T b u ∧
@@ -171,7 +172,13 @@ theorem through_write_at {α : Type} {body : Body α} {saved : Store} {id : ActI
     refine physical_through_at laws stands typed goes gave formal cap (by rw [root, Option.bind_some, type])
       parts.held (led t one) ?_
     intro z ks eq q location rty target refTy leads
-    obtain ⟨located, selected⟩ := resolves t one
+    obtain ⟨source, selected⟩ := resolves t one
+    have member : t ∈ st.targetsOf st.nodes.length ref := by
+      have hit : t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) := by
+        rw [one]
+        exact List.mem_cons_self
+      exact (List.mem_filter.1 hit).1
+    have located := through_located wf goes member source
     obtain ⟨_, _, content, refTy', _⟩ := through_parts goes
     obtain rfl := Option.some.inj (refTy'.symm.trans refTy)
     have held := parts.held
@@ -192,9 +199,9 @@ open StateProof DescribeProof.OwnWriteApart
 
 /-- A write of a running row. The source node and the machine give the
 row entries, their separation, the owned replacement and the place the
-reference leads to. The one selected target resolves there, and has a
-location where it is no plain place. Coverage is asked before the write
-only. -/
+reference leads to. The one selected target resolves there. Where it is
+taken of another reference or saved by a header, its source's places have
+locations at its root. Coverage is asked before the write only. -/
 theorem frame_write_at {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {i j : Nat}
@@ -212,7 +219,7 @@ theorem frame_write_at {R : Reader} {w : Witness R} {permits : HostPermits} {src
     (taken : ActTaken (R.setting src) st v a b act)
     (resolves : ∀ ref path wk ver, act = .through ref path wk ver → ∀ t,
       (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t] →
-      Located st ref t ∧ ∀ c rty, contentIn (evalAll (R.setting src) v st) (st.canon ref) = some c →
+      SourceLocated st v ref t ∧ ∀ c rty, contentIn (evalAll (R.setting src) v st) (st.canon ref) = some c →
         (st.tyOf (st.canon ref)).bind (R.setting src).referent = some rty →
         targetAt (R.setting src) st v a.store t c rty = true) :
     ∃ u, ActOutput st act v u ∧ CoversUnder (R.setting src) (st.perform act) b u ∧

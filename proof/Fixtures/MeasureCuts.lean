@@ -162,3 +162,7 @@ theorem raw_read_typed {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
 end MeasureCuts
 
 #print axioms MeasureCuts.raw_read_typed
+#print axioms Kernel.StateProof.through_known
+#print axioms Kernel.StateProof.own_location
+#print axioms Kernel.StateProof.saved_located
+#print axioms Kernel.StateProof.through_located

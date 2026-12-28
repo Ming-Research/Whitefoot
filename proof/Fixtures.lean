@@ -302,6 +302,7 @@ import Fixtures.HeaderInputsCorners
 import Fixtures.ReferenceContent
 import Fixtures.JoinPartBounds
 import Fixtures.JoinRunLengths
+import Fixtures.JoinedLocations
 import Fixtures.CombinedBoundsTesting
 import Fixtures.OpJudgmentCases
 import Fixtures.ContractTruthValues
