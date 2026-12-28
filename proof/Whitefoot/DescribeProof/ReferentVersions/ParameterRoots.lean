@@ -110,7 +110,7 @@ theorem calm_params (laws : StateLaws σ) (w : WF st) {a : Act σ} (calm : Calm 
   · subst eq
     exact calm
 
-theorem walks_params (laws : StateLaws σ) {as : List (Act σ)} (walks : Walks F as) :
+theorem walks_params (laws : StateLaws σ) {as : List (Act σ)} (walks : KnownReferents.Walks F as) :
     ∀ {st : State σ}, WF st → st.actsFormed as = true → HasParams F st → HasParams F (st.applyAll as) := by
   induction walks with
   | nil => exact fun _ _ h => h

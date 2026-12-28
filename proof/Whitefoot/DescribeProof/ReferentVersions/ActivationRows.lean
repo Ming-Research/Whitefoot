@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.ReferentVersions.EntryKept
 import Whitefoot.DescribeProof.ReferentVersions.FrameRows
+import Whitefoot.DescribeProof.ReferentVersions.OwnWrites
 
 /-!
 # The row of an activation at its symbolic cuts (#2199)
@@ -99,7 +100,7 @@ apart, and the places its row writes under different parameters are. -/
 structure RowStart {σ : StateSetting} {α : Type} (known : List (String × FormalReads)) (body : Body α) (act : ActId)
     (st : State σ) (a : ArrivalAt σ) : Prop where
   wf : Extend.WF st
-  known : st.known = known
+  knows : st.known = known
   entries : HasEntries known st
   saved : ∀ r d, known.lookup r = some d →
     a.entry.root? (.binding act (entryName d.parameter)) = a.capture d
@@ -113,14 +114,14 @@ variable {σ : StateSetting} {α : Type} {known : List (String × FormalReads)} 
 
 theorem RowStart.formal (S : RowStart known body act st a) {r : String} {d : FormalReads}
     (formal : st.formal? r = some d) : known.lookup r = some d := by
-  rw [KnownReferents.formal_known S.wf, S.known] at formal
+  rw [KnownReferents.formal_known S.wf, S.knows] at formal
   exact formal
 
 /-- Another arrival in the same state that keeps the entry store and the
 places holds the same of the parameters. -/
 theorem RowStart.moved (S : RowStart known body act st a) (entry : b.entry = a.entry) (place : b.place = a.place) :
     RowStart known body act st b := by
-  refine ⟨S.wf, S.known, S.entries, fun r d found => ?_, S.separate.along (.refl st) place, by
+  refine ⟨S.wf, S.knows, S.entries, fun r d found => ?_, S.separate.along (.refl st) place, by
     rw [entry]
     exact S.apart⟩
   unfold ArrivalAt.capture
@@ -146,7 +147,7 @@ theorem RowStart.called (S : RowStart known body act st a) (laws : StateLaws σ)
   have grown := Extend.callContinuation_wf laws S.wf formed
   have from_ := RootsMade.call_from laws S.wf.wellFormed formed
   have M := S.moved entry place
-  exact ⟨grown.2, from_.known.trans S.known, S.entries.kept grown.1.kept, M.saved, S.separate.along from_ place,
+  exact ⟨grown.2, from_.known.trans S.knows, S.entries.kept grown.1.kept, M.saved, S.separate.along from_ place,
     M.apart⟩
 
 /-- The comparisons of a write and of a call made at this state. -/
@@ -155,32 +156,14 @@ theorem RowStart.rows (S : RowStart known body act st a) (laws : StateLaws σ)
     (rooted : st.formalsRooted = true) : CutRows st a a.entry body act ∧ ReachedRows st a body :=
   selected.at_cut laws cover rooted fun r d formal => S.saved r d (S.formal formal)
 
-/-- What is left of an edit's evidence once the activation's row is known. -/
-def EditValues (st : State σ) (acts : List (Act σ)) (a : ArrivalAt σ) (prior : SValuation → Prop)
-    (row : List RowEntry) : Prop :=
-  ∀ pre action post, acts = pre ++ action :: post → action.writes = true →
-    ∀ c d inputs, ActsTaken σ st pre a c prior inputs →
-    ∀ x (batch : List (String × Option Held)), inputs x →
-      (∀ n ∈ (st.applyAll pre).nodes, batch.lookup n.name = none) →
-      CoversUnder σ (st.applyAll pre) c (x.supply batch) →
-      AtFormals (st.applyAll pre) (x.supply batch) (ValueAt σ row c.store) →
-    ∀ v, ActTaken σ (st.applyAll pre) (x.supply batch) c d action →
-      ActOutput (st.applyAll pre) action (x.supply batch) v →
-      CoversUnder σ ((st.applyAll pre).perform action) d v →
-      Act.WritesTyped (st.applyAll pre) action ∧
-      ∀ wk root p y, Edit (st.applyAll pre) ((st.applyAll pre).perform action) c d v wk root p y →
-        ((st.applyAll pre).formal? root).isSome = true →
-        (∃ o, y = some (.owned o)) ∧ (ownedAt c.store p).isSome = true
-
 theorem RowStart.support (S : RowStart known body act st a) (laws : StateLaws σ) {acts : List (Act σ)}
     {prior : SValuation → Prop} (formed : st.actsFormed acts = true)
     (along : ∀ pre post, acts = pre ++ post →
       (st.applyAll pre).known = known ∧ RowsSelected σ (st.applyAll pre) body.row)
-    (values : EditValues st acts a prior body.row) : ActsSupport body.row act st acts a prior := by
+    (fills : FillsAt st acts a prior) : ActsSupport body.row act st acts a prior := by
   refine ⟨S.separate, α, body, a.entry, rfl, S.apart, ?_⟩
-  intro pre action post eq writes c d inputs taken x batch given fresh cover before v one output after
-  obtain ⟨typed, filled⟩ := values pre action post eq writes c d inputs taken x batch given fresh cover before v one
-    output after
+  intro pre action post eq writes c d inputs taken x batch given fresh cover _ _ one _ _
+  have filled := fills pre action post eq writes c d inputs taken x batch given fresh cover one
   obtain ⟨stays, selected⟩ := along pre (action :: post) eq
   rw [eq, FormsProof.actsFormed_append, Bool.and_eq_true] at formed
   have ready := (Bool.and_eq_true_iff.mp (show (action.formedIn (st.applyAll pre) &&
@@ -197,7 +180,7 @@ theorem RowStart.support (S : RowStart known body act st a) (laws : StateLaws σ
   obtain ⟨_, entry, _⟩ := unplaced_kept taken ⟨x, given⟩
   have rows := ((S.acts laws formed.1 stays taken ⟨x, given⟩).rows laws selected cover rooted).1
   rw [entry] at rows
-  exact ⟨rows, typed, filled⟩
+  exact ⟨rows, filled⟩
 
 end Start
 
@@ -274,10 +257,10 @@ theorem listed_support (h : DescribePremises w permits src env start received) {
     (row : FnRow R w src g body) {st : State (R.setting src)} (S : RowStart (knownOf R src g) body act st a)
     (hg : g ∈ (R.source src).fns) (name : p.fn = g.name) {acts : List (Act (R.setting src))}
     (listed : (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src))
-    (values : EditValues st acts a inputs body.row) : ActsSupport body.row act st acts a inputs :=
+    (fills : FillsAt st acts a inputs) : ActsSupport body.row act st acts a inputs :=
   S.support h.laws (transfers_formed R src h.accepts h.reads _ _ _ listed) (fun pre post eq => by
     rw [eq] at listed
-    exact ⟨(known_along h hg listed name).2, row.selected h hg listed name⟩) values
+    exact ⟨(known_along h hg listed name).2, row.selected h hg listed name⟩) fills
 
 end Source
 

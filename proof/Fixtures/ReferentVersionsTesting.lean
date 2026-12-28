@@ -14,6 +14,8 @@ import Whitefoot.DescribeProof.ReferentVersions.SourceRows
 import Whitefoot.DescribeProof.ReferentVersions.HeaderEdges
 import Whitefoot.DescribeProof.ReferentVersions.Outer
 import Whitefoot.DescribeProof.ReferentVersions.Stored
+import Whitefoot.DescribeProof.ReferentVersions.OwnWrites
+import Whitefoot.DescribeProof.OwnWriteTyped
 
 /-!
 # A parameter's window over a table row's call, and the programs refused (#2199)
@@ -332,6 +334,60 @@ example : ThroughElementsHeld stSetting via (valuation filled) [edit [.field "lo
 
 end ReferentVersionsTesting.Through
 
+/-! ## A write through a reference puts a value where one is
+
+`held` is a reference to the whole of `w`. The write of `x` through it passes
+where `w` holds a pair and `x` is a value. It fails where nothing is left in
+`w`, and where `x` is itself a reference. -/
+namespace ReferentVersionsTesting.Filled
+open Kernel RelProbe StateProbe
+
+def held : RefTarget := { root := "w", ver := "w0", path := [], cond := [], capture := .plain }
+
+def st : St :=
+  { nodes := [{ name := "r", kind := .val (.ref [held]), ty := T.ref .pair },
+              { name := "x", kind := .val .own, ty := T.pair },
+              { name := "w0", kind := .ver .base, ty := T.pair }],
+    roots := [("w", "w0")] }
+
+def at_ (now : List (String × Held)) : ArrivalAt stSetting := arrive now
+
+def values (x : Held) : SValuation := witness (at_ []) [("w0", pairV 1 2 3)] [("x", x)]
+
+def full : ArrivalAt stSetting := at_ [("w", .owned (pairV 1 2 3))]
+
+example : ThroughFilled st (values (.owned (pairV 4 5 6))) full "r" [] (.value "x") := by
+  intro t p c goes gives
+  obtain ⟨h, ty, content, _, sel⟩ := DescribeProof.OwnWriteTyped.through_parts goes
+  change some (Held.ref (pl "w") []) = some h at content
+  cases content
+  change some (pl "w") = some p at sel
+  cases sel
+  exact ⟨⟨pairV 4 5 6, gives.1⟩, rfl⟩
+
+-- The place the reference leads to was emptied.
+example : ¬ ThroughFilled st (values (.owned (pairV 4 5 6))) (at_ []) "r" [] (.value "x") := by
+  intro filled
+  have there := (filled held (pl "w") (some (.owned (pairV 4 5 6))) rfl ⟨rfl, rfl⟩).2
+  cases there
+
+-- What is written is no value.
+example : ¬ ThroughFilled st (values (.ref (pl "w") [])) full "r" [] (.value "x") := by
+  intro filled
+  obtain ⟨y, eq⟩ := (filled held (pl "w") (some (.ref (pl "w") [])) rfl ⟨rfl, rfl⟩).1
+  cases eq
+
+-- A binding of the function's own takes a direct write. A parameter's referent does not.
+example : WritesFilled st (values (.owned (pairV 4 5 6))) full (.write "w" [] (.value "x") "w1") :=
+  ⟨by decide, rfl⟩
+
+example : ¬ WritesFilled LedAlike.Projected.projected (LedAlike.Projected.valuation LedAlike.Projected.filled)
+    LedAlike.Projected.atRead (.write "s" [] (.value "x") "next") := by
+  intro own
+  cases own.2
+
+end ReferentVersionsTesting.Filled
+
 #print axioms Kernel.ReferentVersions.replacements_typed
 #print axioms Kernel.ReferentVersions.AgreesAt.call_cut
 #print axioms Kernel.ReferentVersions.AgreesAt.header_cut
@@ -347,3 +403,4 @@ end ReferentVersionsTesting.Through
 #print axioms Kernel.ReferentVersions.other_at_apart
 #print axioms Kernel.ReferentVersions.listed_cut
 #print axioms Kernel.ReferentVersions.edit_typed
+#print axioms Kernel.ReferentVersions.fills_at

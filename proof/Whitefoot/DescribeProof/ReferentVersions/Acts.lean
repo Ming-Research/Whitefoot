@@ -37,14 +37,13 @@ theorem values_off (laws : StateLaws σ) (cover : CoversUnder σ st a v)
   rw [← agrees_entry s e h q z cut, contents, agrees_entry a.store e h q z cut]
 
 /-- The evidence specific to a store act. A write of a parameter's referent
-puts an owned value where one is. The value's own type is not asked: coverage
-after the act says that the written part of the version has its type. -/
+puts an owned value where one is (`WritesFilled`). The value's own type is not
+asked: coverage after the act says that the written part of the version has its
+type. -/
 structure EditContext (st : State σ) (a : ArrivalAt σ) (saved : Store) (body : Body α)
-    (id : ActId) (act : Act σ) (b : ArrivalAt σ) (u : SValuation) : Prop where
+    (id : ActId) (act : Act σ) (v : SValuation) : Prop where
   rows : CutRows st a saved body id
-  typed : Act.WritesTyped st act
-  filled : ∀ wk root p c, Edit st (st.perform act) a b u wk root p c → (st.formal? root).isSome = true →
-    (∃ y, c = some (.owned y)) ∧ (ownedAt a.store p).isSome = true
+  filled : WritesFilled st v a act
 
 theorem values_change (laws : StateLaws σ) (well : st.WellFormed = true)
     (separate : Separate st a) (apart : ParameterWritesApart saved body id)
@@ -53,7 +52,7 @@ theorem values_change (laws : StateLaws σ) (well : st.WellFormed = true)
     (taken : ActTaken σ st v a b act) (output : ActOutput st act v u)
     (after : CoversUnder σ (st.perform act) b u)
     (context : act.writes = true →
-      EditContext st a saved body id act b u) :
+      EditContext st a saved body id act v) :
     AtFormals (st.perform act) u (ValueAt σ body.row b.store) := by
   cases act with
   | constant =>
@@ -82,22 +81,21 @@ theorem values_change (laws : StateLaws σ) (well : st.WellFormed = true)
     simpa using ne
   | write root path wk ver =>
     have ctx := context rfl
-    have known : wk ≠ .effect := by
-      intro eq
-      subst wk
-      exact ctx.typed
+    obtain ⟨known, own⟩ := ctx.filled
     obtain ⟨_, _, _, edit⟩ := edit_direct laws well cover formed known taken output.1 after
     simp only [Act.formedIn, Bool.and_eq_true] at formed
-    exact edit.values laws well formed.2 cover after output.1 separate ctx.rows apart before (ctx.filled _ _ _ _ edit)
+    exact edit.values laws well formed.2 cover after output.1 separate ctx.rows apart before fun formal => by
+      rw [own] at formal
+      cases formal
   | through ref path wk ver =>
     have ctx := context rfl
-    have known : wk ≠ .effect := by
-      intro eq
-      subst wk
-      exact ctx.typed
-    obtain ⟨_, _, _, _, edit⟩ := edit_through well cover formed known taken output.1 after
+    obtain ⟨known, fills⟩ := ctx.filled
+    obtain ⟨_, _, _, _, goes, edit⟩ := edit_through well cover formed known taken output.1 after
     simp only [Act.formedIn, Bool.and_eq_true] at formed
-    exact edit.values laws well formed.1.2 cover after output.1 separate ctx.rows apart before (ctx.filled _ _ _ _ edit)
+    exact edit.values laws well formed.1.2 cover after output.1 separate ctx.rows apart before fun _ =>
+      fills _ _ _ goes (by
+        rw [← FollowsProof.evalAll_kept (Extend.wellFormed_iff.mp well) output.1]
+        exact edit.gave)
   | _ => cases change
 
 /-- What must be recovered from the source frame at edits on this
@@ -113,7 +111,7 @@ def EditsAt (st : State σ) (acts : List (Act σ)) (a : ArrivalAt σ) (prior : S
       ∀ v, ActTaken σ (st.applyAll pre) (x.supply batch) c d act →
         ActOutput (st.applyAll pre) act (x.supply batch) v →
         CoversUnder σ ((st.applyAll pre).perform act) d v →
-        EditContext (st.applyAll pre) c saved body id act d v
+        EditContext (st.applyAll pre) c saved body id act (x.supply batch)
 
 theorem values_acts (laws : StateLaws σ) (separate : Separate st a)
     (apart : ParameterWritesApart saved body id)

@@ -81,6 +81,77 @@ def ReferentContentsHeld (R : Reader) (src : SourceProgram) (_ : Env) (_ : Entry
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) b v →
       ∀ r, ((st.applyAll pre).formal? r).isSome = true → ReferentContent (st.applyAll pre) v r
 
+/-! ## Writes through a reference
+
+What a parameter's referent holds stays present and typed through a write only
+where the write puts an owned value where one is. A temporary reference is held
+by no root, so what is known of the valid references of a state says nothing of
+the place it goes to. -/
+
+/-- A write through a reference puts an owned value where one is. -/
+def ThroughFilled (st : State σ) (v : SValuation) (a : ArrivalAt σ) (ref : String) (path : SPath)
+    (wk : WriteKind) : Prop :=
+  ∀ t p c, throughPlace σ st v a.store ref t path = some p → WriteGives st (evalAll σ v st) c wk →
+    (∃ y, c = some (.owned y)) ∧ (ownedAt a.store p).isSome = true
+
+/-- What an act of a function's own that writes needs beside being taken. A
+parameter's referent is written through references alone, and an effect stands
+for what a call leaves. -/
+def WritesFilled (st : State σ) (v : SValuation) (a : ArrivalAt σ) : Act σ → Prop
+  | .write root _ wk _ => wk ≠ .effect ∧ st.formal? root = none
+  | .through ref path wk _ => wk ≠ .effect ∧ ThroughFilled st v a ref path wk
+  | _ => True
+
+/-- The arrivals from which the acts of a transfer are taken in a run that reads
+the execution: where the run stands at a point, where a row leaves its remaining
+acts after a call it made in place, and where a call that ended returns to. -/
+inductive TransferStart (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) :
+    SPt → State (R.setting src) → ArrivalAt (R.setting src) → (SValuation → Prop) → Prop
+  | standing {p : SPt} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
+      (s : StrandId) (act : ActId) :
+      R.stateAt src p = some st → R.Standing src m prior s act p a inputs → TransferStart R src m prior p st a inputs
+  | inPlace {st : State (R.setting src)} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
+      (s : StrandId) (f : Frame SourcePt) :
+      EdgeFrom R src m prior s f st a inputs → TransferStart R src m prior (SPt.of f.point) st a inputs
+  | returned {p q : SPt} {st : State (R.setting src)} {a a1 a2 : ArrivalAt (R.setting src)}
+      {given args : SValuation → Prop} {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+      {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
+      (s : StrandId) (act : ActId) :
+      R.stateAt src p = some st → R.Traced src s act (m :: prior) p a given →
+      R.CallEnded src s act (m :: prior) p q a a1 args a2 →
+      SymCode.into (R.symbolic src) q = .continuation p pre info post →
+      ActsTaken (R.setting src) st pre a a1 given args →
+      (∀ v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
+        CallReturned (R.setting src) (st.applyAll pre) info v a1 a2 params result ∧
+        ReturnArgs (R.setting src) (st.applyAll pre) info v params) →
+      ResultEntry (R.setting src) info result →
+      PostconditionsAtReturn (R.setting src) info
+        (returnFrame (R.setting src) params result a1.store a2.store a2.history) →
+      InvariantsAtReturn (R.setting src) info
+        (returnFrame (R.setting src) params result a1.store a2.store a2.history) →
+      TransferStart R src m prior p (callContinuation (R.setting src) (st.applyAll pre) info) a2
+        (FromCall (st.applyAll pre) info a1 a2 result.held args)
+
+/-- Each write through a reference that a transfer takes puts an owned value
+where one is. The act being taken gives that the reference is valid, and that
+one held by no root still resolves. -/
+def ThroughWritesFilled (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  ∀ p st a inputs, TransferStart R src m prior p st a inputs →
+    ∀ pre ref path wk ver post,
+      (p, some st, pre ++ .through ref path wk ver :: post) ∈ (R.symbolic src).transfers (R.derives src) →
+    ∀ b out, ActsTaken (R.setting src) st pre a b inputs out →
+    ∀ x batch, out x → (∀ n ∈ (st.applyAll pre).nodes, batch.lookup n.name = none) →
+      CoversUnder (R.setting src) (st.applyAll pre) b (x.supply batch) →
+    ∀ c, ActTaken (R.setting src) (st.applyAll pre) (x.supply batch) b c (.through ref path wk ver) →
+      ThroughFilled (st.applyAll pre) (x.supply batch) b ref path wk
+
+/-- The versions need it (#2199). Like `WritesLed` it follows a reference made
+along a transfer, but at the earlier points of a run and after its returns too. -/
+def WrittenReferentsThere : Prop :=
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
+    ReferentsTyped → EveryDescribed ThroughWritesFilled
+
 /-- Validity where the row stands, including before reading a copy and
 before forming at the referent itself. No execution of the later act is
 required. -/

@@ -721,4 +721,40 @@ theorem good_along (accepts : R.Accepts prog) (reads : R.Reads prog) (laws : Sta
   · exact plain (inNexts n hn y hy).1 (inNexts n hn y hy).2 e
   · exact plain (inStarts s hs).1 (inStarts s hs).2 e
 
+/-- The acts of each transfer of a function walk as those of its table do. -/
+theorem transfer_walks (reads : R.Reads prog)
+    (W : ∀ f ∈ (R.source prog).fns, FnWalks (G f) (R.params prog) (R.stateParams prog) (R.source prog) f)
+    {f : SourceFn} (hf : f ∈ (R.source prog).fns) {p : SPt} {st : State (R.setting prog)}
+    {acts : List (Act (R.setting prog))}
+    (mem : (p, some st, acts) ∈ (R.symbolic prog).transfers (R.derives prog)) (fn : p.fn = f.name) :
+    Walks (G f) acts := by
+  obtain ⟨g, hg, part⟩ := RootTypes.transfers_parts R prog mem
+  obtain ⟨sig, entry, _⟩ := reads.entry g hg
+  obtain ⟨inTable, inNexts, inStarts⟩ := part_walks R prog (W g hg) entry
+  have plain : ∀ {q : SPt} {S : Option (State (R.setting prog))} {as : List (Act (R.setting prog))}, q.fn = g.name →
+      Walks (G g) as → (p, some st, acts) = (q, S, as) → Walks (G f) acts := by
+    intro q S as here w e
+    obtain ⟨ep, e⟩ := Prod.mk.inj e
+    obtain ⟨_, ea⟩ := Prod.mk.inj e
+    have same : g = f :=
+      same_of_nodup_map reads.functionKeys g hg f hf (here.symm.trans ((congrArg SPt.fn ep.symm).trans fn))
+    rw [ea, ← same]
+    exact w
+  rcases part with ⟨t, ht, hx⟩ | ⟨n, hn, y, hy, e⟩ | ⟨s, hs, e⟩
+  · have I := inTable t ht
+    obtain ⟨p', into⟩ := t
+    cases into with
+    | entry sig => cases hx
+    | step q as | invariant q as _ _ => exact plain I.1 I.2 (List.mem_singleton.1 hx)
+    | header q as h => exact plain I.1.1 I.1.2 (List.mem_singleton.1 hx)
+    | join j fk ins =>
+      obtain ⟨y, hy, e⟩ := List.mem_map.1 hx
+      exact plain (I y hy).1 (I y hy).2 e.symm
+    | continuation q before info after =>
+      rcases List.mem_cons.1 hx with e | hx
+      · exact plain I.1 I.2.1 e
+      · exact plain I.1 I.2.2 (List.mem_singleton.1 hx)
+  · exact plain (inNexts n hn y hy).1 (inNexts n hn y hy).2 e
+  · exact plain (inStarts s hs).1 (inStarts s hs).2 e
+
 end Kernel.DescribeProof.KnownReferents
