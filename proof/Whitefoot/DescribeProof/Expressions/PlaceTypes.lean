@@ -387,7 +387,7 @@ structure RefSelects (prm : RowParams) (source : Source) (σ : StateSetting) (st
     StepsSelected prm source σ el (steps.drop 1)
 
 /-- The first step of a path that starts with a subscript. -/
-theorem steps_first {steps : List Tree} {i : String} {tail : SPath} (as_ : StepsAs steps (.index i :: tail)) :
+theorem steps_indexed {steps : List Tree} {i : String} {tail : SPath} (as_ : StepsAs steps (.index i :: tail)) :
     ∃ s rest, steps = s :: rest ∧ StepAs s (.index i) := by
   cases steps with
   | nil => exact False.elim as_
@@ -476,7 +476,7 @@ theorem _root_.Kernel.OnEdge.ref_selects (accepts : R.Accepts src) (reads : R.Re
           rw [path] at as_
           exact False.elim as_
       · rw [path] at as_
-        obtain ⟨s2, rest2, rfl, step⟩ := steps_first as_
+        obtain ⟨s2, rest2, rfl, step⟩ := steps_indexed as_
         exact (one ty refers).tail step element
     · -- The place goes on from a run a range step forms.
       rw [goes] at goes'
@@ -585,7 +585,7 @@ theorem _root_.Kernel.OnEdge.ref_selects (accepts : R.Accepts src) (reads : R.Re
         · obtain ⟨k0, mem0, rfl⟩ := List.mem_map.1 mem
           exact (range_written atoms (isAbove k0 mem0)).trans (each k0 mem0)
       · rw [path] at as_
-        obtain ⟨k, rest', split_, step⟩ := steps_first as_
+        obtain ⟨k, rest', split_, step⟩ := steps_indexed as_
         obtain ⟨t', el', refers', element', selects⟩ := goes_on split_ step
         rw [refers] at refers'
         cases refers'
