@@ -94,7 +94,7 @@ local macro "each_access" : tactic => `(tactic|
 
 /-- Every access of an event is a write, at a written place, or of a whole
 binding, a key's byte or nothing. -/
-theorem all_event {k : Nat} {e : Ev Ty} : AllKnown (evAccesses kw c st k e) := by
+theorem all_event [DecidableEq Ty] {k : Nat} {e : Ev Ty} : AllKnown (evAccesses kw c st k e) := by
   cases e with
   | pop b _ =>
     cases typed : c.body.placeTy c.tc b with
@@ -108,8 +108,8 @@ theorem all_event {k : Nat} {e : Ev Ty} : AllKnown (evAccesses kw c st k e) := b
     simp only [evAccesses]
     each_access
 
-theorem unplaced_access {k : Nat} {e : Ev Ty} (mem : sa ∈ evAccesses kw c st k e) (kind : sa.kind ≠ .write)
-    (place : sa.place = none) : Unplaced sa := by
+theorem unplaced_access [DecidableEq Ty] {k : Nat} {e : Ev Ty} (mem : sa ∈ evAccesses kw c st k e)
+    (kind : sa.kind ≠ .write) (place : sa.place = none) : Unplaced sa := by
   rcases all_event _ mem with written | placed | rest
   · exact absurd written kind
   · rw [place] at placed
