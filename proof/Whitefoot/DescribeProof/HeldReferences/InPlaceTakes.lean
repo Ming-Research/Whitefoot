@@ -212,16 +212,16 @@ theorem read_take {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (named :
     obtain ⟨stmt0, staged, read⟩ := Option.bind_eq_some_iff.1 read
     have staged : (es[i]?.map fun e => Tree.node "return_stmt" [e]) = some stmt0 := staged
     obtain ⟨e0, there, rfl⟩ := Option.map_eq_some_iff.1 staged
+    have expr0 : e0.prod = "expr" := by
+      obtain ⟨_, rfl, _⟩ := stage_facts stage
+      exact eq_of_beq (List.mem_filter.1 (List.mem_of_getElem? there)).2
     obtain ⟨e', _, listed, _⟩ := (symEdges_stage stands stage h).2.1 _ called
     cases moved : partMove? (scopeAt f pt.pos) (.node "return_stmt" [e0]) with
     | none =>
       rw [moved] at read
       have read : some (Tree.node "return_stmt" [e0], scopeAt f pt.pos, pi.fuel) = some (stmt, scope, fuel) := read
       cases read
-      have same : e0 = e := by
-        have both := first
-        simp [rowExprs, Tree.prod, Tree.kids] at both
-        exact both.2
+      have same : e0 = e := (by simpa [rowExprs, Tree.prod, Tree.kids, expr0] using first : _ ∧ e0 = e).2
       exact takes.2 es i second stage e _ ⟨e0, there, .inl ⟨moved, same.symm, rfl⟩⟩
     | some m' =>
       rw [moved] at read

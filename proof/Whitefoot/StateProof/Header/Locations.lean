@@ -233,12 +233,6 @@ theorem filtered_fold (wf : S.WellFormed = true) (hx : S.has x = true) :
   exact congrArg List.eraseDups (flatMap_same _ fun t ht => one_congr fun y hy =>
     (locations_eq (keep := keep) wf (parent_older wf big t (List.mem_filter.1 ht).1 y hy).has).symm)
 
-theorem locations_fold (wf : S.WellFormed = true) (hx : S.has x = true) :
-    S.allLocations x = ((S.targetsOf S.nodes.length x).flatMap (one S.allLocations)).eraseDups := by
-  have h := filtered_fold (keep := fun _ => true) wf hx
-  rw [List.filter_eq_self.2 (fun _ _ => rfl)] at h
-  exact h
-
 theorem target_fold (wf : S.WellFormed = true) (hx : S.has x = true) (t : RefTarget) :
     S.locationsOf t x = (((S.targetsOf S.nodes.length x).filter (State.onTargetPath t)).flatMap
       (one (S.locationsOf t))).eraseDups :=
@@ -268,22 +262,6 @@ theorem locations_in (sel : RefTarget) {T : State σ} (wf : S.WellFormed = true)
 theorem locations_copy (sel : RefTarget) (wf : S.WellFormed = true) (hx : S.has x = true) (hy : S.has y = true)
     (copy : S.targetsOf S.nodes.length x = S.targetsOf S.nodes.length y) : S.locationsOf sel x = S.locationsOf sel y := by
   rw [target_fold wf hx sel, target_fold wf hy sel, copy]
-
-theorem mem_locations (wf : S.WellFormed = true) (hx : S.has x = true) {l : HeaderLoc} :
-    l ∈ S.allLocations x ↔ ∃ t ∈ S.targetsOf S.nodes.length x, l ∈ one S.allLocations t := by
-  rw [locations_fold wf hx, List.mem_eraseDups, List.mem_flatMap]
-
-/-- A join prefixes the target's condition, which does not enter its
-location. Every location of the chosen input is therefore available. -/
-theorem locations_joined (wf : S.WellFormed = true) {j : String} {ins : List String} {ty : σ.Ty}
-    (joined : (⟨x, .ver (.joined j ins), ty⟩ : SNode σ) ∈ S.nodes)
-    (hy : S.has y = true) {i : Nat} (input : ins[i]? = some y) : S.allLocations y ⊆ S.allLocations x := by
-  intro l hl
-  obtain ⟨t, ht, found⟩ := (mem_locations wf hy).1 hl
-  apply (mem_locations wf (has_of_mem joined)).2
-  refine ⟨{ t with cond := ⟨j, i⟩ :: t.cond }, ?_, found⟩
-  rw [ReadKey.targetsOf_node wf joined]
-  exact List.mem_flatMap.2 ⟨(y, i), List.mk_mem_zipIdx_iff_getElem?.2 input, List.mem_map.2 ⟨t, ht, rfl⟩⟩
 
 theorem target_mem (wf : S.WellFormed = true) (hx : S.has x = true) {t : RefTarget}
     (ht : t ∈ S.targetsOf S.nodes.length x) {l : HeaderLoc} (found : l ∈ one (S.locationsOf t) t) :

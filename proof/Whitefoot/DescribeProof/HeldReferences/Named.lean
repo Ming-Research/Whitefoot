@@ -55,8 +55,7 @@ theorem descriptor_there {s : Store} {b : Place} {d : Nat × Nat × Nat} (h : de
 
 /-- A selector that is no part of another run reads the words of the array it selects of. -/
 theorem selection_there {tc : TypeCells σ.Ty} {s : Store} {b : Place} {ty : σ.Ty} {get : String → Option Held}
-    {c : Capture} {keys : List Place} {g : Held} (parent : c.parent? = none)
-    (h : selectionAt tc s b ty get c keys = some g) :
+    {c : Capture} {g : Held} {keys : List Place} (parent : c.parent? = none) (h : selectionAt tc s b ty get c keys = some g) :
     (ownedAt s b).isSome = true := by
   unfold selectionAt at h
   split at h

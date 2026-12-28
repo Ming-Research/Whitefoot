@@ -110,46 +110,6 @@ theorem stands_of_present {o : Option Owned} {path : Path}
         | some y => exact get?_lt ps i y get
       | _ => cases present
 
-/-- In any typed version of a range base, the upper bound suffices
-for every selected slot. The selector runs on the store, while the
-length and the value below are those of the version being checked. -/
-theorem interval_slots (laws : StateLaws σ) {tc : TypeCells σ.Ty}
-    (cells : σ.rangeCells = some tc) {ty el : σ.Ty} {s : Store} {p : Place}
-    {memo : List (String × Option Held)} {mode : RangeMode} {lo hi : String}
-    {base : RunBase} {es : List Place} {y : Owned} {n : Int}
-    (sel : selectorPlaces tc s p ty (contentIn memo) (.interval mode lo hi none) =
-      some (.elems base es))
-    (typed : σ.typed y ty = true) (elem : σ.element ty = some el)
-    (whole : σ.selectsElement ty = true) (len : σ.measure ty "len" y = some n)
-    (bound : ∀ u, contentIndex memo hi = some u → u ≤ n)
-    (clear : ∀ k, y.unmapped (σ.toRelSetting.slotPath ty k) = true) :
-    ∀ k, base.below (σ.toRelSetting.slotPath ty k) ∈ es →
-      Stands (some y) (σ.toRelSetting.slotPath ty k) := by
-  obtain ⟨rfl, kind, l, u, _, high, nonneg, ordered, rfl⟩ := interval_run laws cells sel
-  intro k mem
-  obtain ⟨j, inside, eq⟩ := List.mem_map.1 mem
-  have path : [Layout.slots, j] = σ.toRelSetting.slotPath ty k :=
-    List.append_cancel_left (as := p.path) (congrArg Place.path eq)
-  have slots := laws.run_slots tc ty cells
-  unfold RelSetting.slotPath at path
-  rw [slots.1 (.inl kind) ⟨y, typed⟩] at path
-  have same : j = k := by simpa using path
-  subst j
-  have upper := (PlacesSeen.mem_offsets.1 inside).2
-  have limited := bound u high
-  obtain ⟨i, atSlot⟩ := Option.isSome_iff_exists.1
-    (laws.slot_inside ty el y (k : Int) n typed elem whole len (by omega) (by omega))
-  have offset := (slots.2 kind).1 y _ i atSlot
-  have sameSlot : i = k := Int.ofNat.inj offset
-  subst i
-  have part : (ObservationStep.index (k : Int)).part σ y ty =
-      some (σ.toRelSetting.slotPath ty k, el) := by
-    simp only [ObservationStep.part, elem, atSlot]
-  refine stands_of_present ?_ (laws.part_present ty el y _ _ typed part)
-  intro w eq
-  cases eq
-  exact clear k
-
 /-- Capture checks supply the occupied slots of the store. They do
 not read a parameter's older version. -/
 theorem physical_slots {base : RunBase} {es ks : List Place} {ty target : σ.Ty}

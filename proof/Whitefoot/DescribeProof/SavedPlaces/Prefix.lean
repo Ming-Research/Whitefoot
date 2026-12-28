@@ -5,6 +5,9 @@ import Whitefoot.DescribeProof.SavedPlaces.Acts
 
 A pending address need not divide a reference. Use the producer of
 the name and the intervening acts, independently of the next act.
+The theorem on saved places uses neither `NamedWith.source_within` nor
+`named_edge_prefix`. #2256 uses both, to show that what a part was taken of
+still names its places inside an edge.
 -/
 
 namespace Kernel.DescribeProof.SavedPlaces
@@ -12,27 +15,6 @@ namespace Kernel.DescribeProof.SavedPlaces
 open StateProof StateProof.Extend StateProof.Growing HeldReferences
 
 variable {σ : StateSetting} {R : Reader} {src : SourceProgram}
-
-/-- An act producing the canonical name suffices until an act that
-can end a reference. This works even with an empty remaining list. -/
-theorem made_of_producer {S : State σ} {made : List String} {pre rest : List (Act σ)}
-    {act : Act σ} {name : String} (produces : act.makesReference? = some name)
-    (safe : act.mayEnd = false) (later : ∀ op ∈ rest, op.mayEnd = false) :
-    ((S.applyAll pre).perform act).canon name ∈ madeAfter S made (pre ++ act :: rest) := by
-  induction pre generalizing S made with
-  | cons op pre ih => exact ih (S := S.perform op) (made := madeNext S made op)
-  | nil =>
-    have keep : ∀ (T : State σ) (xs : List String) (x : String), x ∈ xs → x ∈ madeAfter T xs rest := by
-      induction rest with
-      | nil => exact fun _ _ _ h => h
-      | cons op ops ih =>
-        intro T xs x mem
-        apply ih (fun y hy => later y (List.mem_cons_of_mem _ hy)) (T.perform op) (madeNext T xs op) x
-        unfold madeNext
-        rw [later op List.mem_cons_self]
-        exact List.mem_append.2 (.inr mem)
-    apply keep (S.perform act) (madeNext S made act)
-    simp [madeNext, safe, produces, State.applyAll]
 
 /-- For an element the source is the original parent retained by
 partTarget, even after further projections. A join may have added

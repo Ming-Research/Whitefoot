@@ -1716,7 +1716,6 @@ import Whitefoot.DescribeProof.SavedPlaces.Steps
 import Whitefoot.DescribeProof.SavedPlaces.Whole
 import Whitefoot.DescribeProof.SavedPlaces.Slice
 import Whitefoot.DescribeProof.SavedPlaces.Slots
-import Whitefoot.DescribeProof.SavedPlaces.Intervals
 import Whitefoot.DescribeProof.HeldReferences.Entry
 import Whitefoot.DescribeProof.HeldReferences.InPlaceTakes
 import Whitefoot.DescribeProof.HeldReferences.Join
