@@ -1,0 +1,23 @@
+# Temporary: repeat the run-check self-test, to see that the stop-line case does
+# not pass or fail by chance. Removed once read.
+name: tmp-repeat-run-check
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+jobs:
+  repeat:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - name: Repeat the self-test
+        run: |
+          perl .github/run-check.pl tmp-repeat bash -c '
+            failed=0
+            for n in $(seq 1 20); do
+              sh .github/test-run-check.sh > "$RUNNER_TEMP/run.log" 2>&1 || { failed=$((failed + 1)); echo "run $n failed"; cat "$RUNNER_TEMP/run.log"; }
+            done
+            echo "$failed of 20 runs failed"
+            test "$failed" -eq 0'
