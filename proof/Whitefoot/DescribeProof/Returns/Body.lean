@@ -26,6 +26,38 @@ def bodyResult {σ : StateSetting} (info : CallInfo σ) (act : ActId) (rs : List
     RootEntry σ.toRelSetting :=
   ⟨info.contract.result, .binding act info.contract.result, .owned (packResults rs), info.resultTy⟩
 
+/-- The operation-table transport needed from #2176. The actual entry
+and exit stores come from the supplied run. The caller's stores come
+from evaluating the arguments and replaying the listed writes. -/
+def SuppliedTableTransfer : Prop :=
+  ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram)
+    (env : Env) (start : EntryStart) (received : start.Formed),
+    DescribePremises w permits src env start received → RaceFreeRuns (R.started src start received) env →
+    ∀ m prior, DescribedSoFar (R := R) src env start received m prior →
+    ∀ s act made earlier g strand store events entry passed dests resume,
+      CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume) →
+    ∀ q before info after st inputs a1 args,
+      ArgumentsAt R src made earlier s g q before info after st inputs a1 args →
+      ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
+        (.call entry passed dests resume) a1 args →
+    ∀ k rs atEnd, CalleeEnds R src prior s g.act earlier k rs atEnd →
+    ∀ under n later, FrameReturns R src prior s under n later k rs atEnd →
+    ∀ m₀ s₀ st₀ f₀ fn sig ty written,
+      SuppliedRuns (R := R) src env start m₀ s₀ st₀ f₀ n s under k fn sig ty written →
+      rowExecuted (R.setting src) fn (R.enteredWith src sig m₀ s₀ f₀)
+        { name := sig.contract.result, root := .binding k.act sig.contract.result, held := .owned (packResults rs), ty }
+        m₀.store atEnd.store = true →
+    ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      ReturnArgs (R.setting src) (st.applyAll before) info v (parameters k.act info passed) →
+    ∀ a2, TakenAfter R src (m :: prior) s made earlier g store events (.call entry passed dests resume)
+        (callPlaces (R.setting src) (st.applyAll before) info v a1.store) a1 a2 (parameters k.act info passed) atEnd →
+      (∀ y, atEnd.strand? s = some y → StrandLocal.SameOn (KeptRoot s y.holding k.act) atEnd.store
+        (a2.store.emptied ((Control.call entry passed dests resume).vacated store))) →
+    ∀ op, (R.setting src).rowOp info.callee = some op →
+      rowExecuted (R.setting src) info.callee (parameters k.act info passed)
+        (bodyResult info k.act rs) a1.store a2.store = true ∧
+      rowAgrees (R.setting src) (st.applyAll before) info v a1 a2 (parameters k.act info passed) = true
+
 theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed} {m made : Machine SourcePt}
     {prior earlier : List (Machine SourcePt)} {s : StrandId} {f g k : Frame SourcePt}
@@ -100,13 +132,9 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
               (∀ path ∈ (R.setting src).layoutSupport storage c (.slot z), c.at? path = d.at? path) ∧
               WaysKept.LengthChange (R.setting src) atEnd.trace i
                 (p.below (u ++ (R.setting src).toRelSetting.slotPath storage n)) storage c d z)
-    (table : ∀ a2, Restored R src (m :: prior) s made earlier g store events (.call entry passed dests resume)
-      k.act D (st.applyAll before) info passed args a1 a2 atEnd →
-      ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-      ∀ op, (R.setting src).rowOp info.callee = some op →
-        rowExecuted (R.setting src) info.callee (parameters k.act info passed)
-          (bodyResult info k.act rs) a1.store a2.store = true ∧
-        rowAgrees (R.setting src) (st.applyAll before) info v a1 a2 (parameters k.act info passed) = true) :
+    (entered : EveryDescribed fun R src env start m _ => SuppliedEntered (R := R) src env start m)
+    (outside : ∀ op, (R.setting src).rowOp info.callee = some op → ¬ R.InSource src k.point)
+    (transfer : SuppliedTableTransfer) :
     ∃ a2, BodyKept R src (m :: prior) s made earlier g store events (.call entry passed dests resume) (st.applyAll before)
       info a1 args a2 (parameters k.act info passed) (bodyResult info k.act rs) atEnd k rs := by
   obtain ⟨gives, ⟨sig, signature⟩, roots, distinct, compared⟩ :=
@@ -157,6 +185,19 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     (dests := dests) (store := store) ends running inside mutableRoot
     ⟨u, hu, cu⟩ edits separate parents listed
   refine ⟨a2, ?_⟩
+  have table : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      ∀ op, (R.setting src).rowOp info.callee = some op →
+        rowExecuted (R.setting src) info.callee (parameters k.act info passed)
+          (bodyResult info k.act rs) a1.store a2.store = true ∧
+        rowAgrees (R.setting src) (st.applyAll before) info v a1 a2 (parameters k.act info passed) = true := by
+    intro v hv cov op hop
+    obtain ⟨y, n, later, _, _, ret, _⟩ := ends.returns
+    obtain ⟨m₀, s₀, st₀, f₀, fn, sig, ty, written, inst, ran⟩ :=
+      supplied_table h free so entered ret (outside op hop)
+    exact transfer R w permits src env start received h free m prior so s f.readAct made earlier g strand store
+      events entry passed dests resume row q before info after st inputs a1 args at_ given k rs atEnd ends
+      y n later ret m₀ s₀ st₀ f₀ fn sig ty written inst ran v hv cov (values v hv cov) a2
+      (restored.taken v hv cov) restored.kept op hop
   have taken := restored.taken
   have kept := restored.kept
   have places := read_places h (acceptedCodeFormed R src h.accepts h.reads) free so.execution
@@ -193,7 +234,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
       write_target well formed (values v hv cov) hx (initial v hv cov)
     obtain ⟨qs, places⟩ := resolve v hv cov x hx e he t ty only target held tp
     exact ⟨t, qs, only, places⟩
-  refine returned apart ready arrived row at_ hv cov (table a2 restored v hv cov) (taken v hv cov)
+  refine returned apart ready arrived row at_ hv cov (table v hv cov) (taken v hv cov)
     checked one (shown_alike h.laws cov (CallWriteApart.formed_roots formed) (shown a2 restored v hv cov)) (typed a2 restored)
     (fun x ty z hz => (folds x ty z hz).1) ?_ available
   intro cl tag hc use mem
