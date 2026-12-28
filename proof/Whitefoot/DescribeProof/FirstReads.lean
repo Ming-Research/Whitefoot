@@ -725,17 +725,18 @@ theorem phase_begins {prm : RowParams} {src : Source} {pt : SourcePt} (plain : p
       exact begins_outside _
     | some pi =>
       have stage : listStage? prm src pt.fn pi.stmt pt.phase = none := stage_none (by omega) (by omega)
+      have fine : pt.phase = 5 ∨ pt.phase = 6 ∨ pt.phase = 7 ∨ pt.phase = 12 := by omega
       cases moves : partMove? pi.scope pi.stmt with
       | none =>
         simp only [sourceRowWith, plain, hf, hi, stage, moves]
-        exact joins_begins (by omega)
+        exact joins_begins fine
       | some m =>
         have zero : pt.phase ≠ 0 := by omega
         have other : pt.phase ≠ afterPartMove := by
           have : afterPartMove = 11 := rfl
           omega
         simp only [sourceRowWith, plain, hf, hi, stage, moves, ite_eq_right zero, ite_eq_right other]
-        exact joins_begins (by omega)
+        exact joins_begins fine
 
 /-- The counted loop's binder is a source binding, distinct from the hidden
 result slot both at an ordinary header and at the header of a site. -/

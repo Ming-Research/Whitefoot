@@ -117,7 +117,9 @@ def ArgumentActs (acts : List (Act σ)) : Prop := ∀ a ∈ acts, argumentAct a 
 theorem ArgumentActs.rootless {acts : List (Act σ)} (h : ArgumentActs acts) : Rootless acts := by
   intro a mem
   have ok := h a mem
-  cases a <;> first | rfl | cases ok
+  cases a with
+  | write _ path kind _ => cases path <;> cases kind <;> first | rfl | cases ok
+  | _ => first | rfl | cases ok
 
 theorem argument_nil : ArgumentActs ([] : List (Act σ)) := fun _ h => by cases h
 
