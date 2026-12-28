@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.DeclaredCalls
 import Whitefoot.DescribeProof.Expressions.CallShape
 import Whitefoot.OwnProofs.Store
 
@@ -75,28 +76,18 @@ theorem first_expression (one : s.prod = "let_stmt" → (among letParts s.kids).
   | assigned is expr | given is expr | alone is expr | returned is expr => simp [rowExprs, is, expr]
 
 theorem operation_of {σ : StateSetting} {sp : SourceStateParams σ} {dc : DeclaredCall σ}
-    (read : declaredCall? prm sp src e = some dc) (runs : dc.enters = false) :
+    {caller : String} (read : declaredCall? prm sp src caller e = some dc) (runs : dc.endsRow = false) :
     ∃ ck, e.kids = [.node "call" ck] ∧ resolveCall prm src (.node "call" ck) = .operation dc.callee := by
-  unfold declaredCall? at read
-  split at read
-  · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 read
-    cases runs
-  · split at read
-    · next ck kids =>
-      split at read
-      · cases read
-      · dsimp only at read
-        split at read
-        · next row resolved =>
-          obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 read
-          exact ⟨ck, kids, resolved⟩
-        · cases read
-    · cases read
+  rcases declared_cases read with ⟨_, _, _, _, _, rfl⟩ | ⟨_, _, _, _, _, _, rfl⟩ |
+      ⟨ck, _, _, _, _, _, kids, _, resolved, _, rfl⟩
+  · cases runs
+  · cases runs
+  · exact ⟨ck, kids, resolved⟩
 
 private theorem not_entered (kids : e.kids = [.node "call" ck])
     (resolved : resolveCall prm src (.node "call" ck) = .operation op)
-    {marked : Bool} {entry : SourcePt} (entered : Enters prm src marked e entry) : False := by
-  obtain ⟨cs, _, kids', _, call⟩ := entered
+    {caller : String} {marked : Bool} {entry : SourcePt} (entered : Enters prm src caller marked e entry) : False := by
+  obtain ⟨cs, kids', _, call⟩ := entered
   have eq : ck = cs := by simpa using kids.symm.trans kids'
   subst cs
   simp [resolved] at call

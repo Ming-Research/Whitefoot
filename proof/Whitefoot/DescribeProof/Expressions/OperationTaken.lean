@@ -54,8 +54,8 @@ theorem operation_taken (H : Known w permits src env start received m prior) (re
     (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {e : Tree} (call : RowCall tree e) {dc : DeclaredCall (R.setting src)}
-    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = some dc)
-    (runs : dc.enters = false)
+    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) f.point.fn e = some dc)
+    (runs : dc.endsRow = false)
     {nm : String → String} {result site : String} (read : callInfoOf rd fuel dc nm result site = some (before, info))
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
     (evaluates : c.evaluatesArguments = true) :

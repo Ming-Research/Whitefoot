@@ -66,12 +66,12 @@ expression but a declared call, no edge from its first row opens a state. -/
 theorem stmtEdges_shut (zero : pt.phase = 0) (kind : (testKind? s).getD s.prod ≠ "atomic_stmt")
     (place : (testKind? s).getD s.prod = "let_stmt" → s.kids.find? (·.prod == "place") = none)
     (tests : ∀ c, (testKind? s).getD s.prod = "match_stmt" →
-      ((valueForm? s).getD s).kids.find? (·.prod == "expr") = some c → declaredCall? prm sp src c ≠ none) :
+      ((valueForm? s).getD s).kids.find? (·.prod == "expr") = some c → declaredCall? prm sp src f.name c ≠ none) :
     Shut (stmtEdges prm sp src f pt s rd fuel) := by
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
-    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
+    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
     form i moved fields apart values
   have hEdge : ∀ (k : Nat) q acts call owns, SiteEdges.Closed acts → Shut (edge k q acts call owns) :=
     fun _ _ _ _ _ h => mkEdge_closed h
@@ -153,7 +153,7 @@ theorem stmtEdges_shut (zero : pt.phase = 0) (kind : (testKind? s).getD s.prod �
       cases h
     · rfl
   clear_value callEdgeWith callEdge onEdge branches armEdges ending returning returningCall objectEdge
-    startEdge edge apart site listed discarding succeeded failed returned
+    startEdge edge apart site listed discarding alone succeeded failed returned
   by_cases leaving : leavePhase 0 ≤ pt.phase
   · rw [ite_eq_left leaving]
     exact hEdge _ _ _ _ _ closed_nil
@@ -225,7 +225,7 @@ theorem tested_call {k : String} {e : Tree} (kind : (testKind? s).getD s.prod = 
 
 /-- No edge from the row of a declared call opens a state. -/
 theorem call_shut {e : Tree} (one : s.prod = "let_stmt" → (among letParts s.kids).length ≤ 1) (at_ : RowCall s e)
-    (some_ : declaredCall? prm sp src e ≠ none) (zero : pt.phase = 0) : Shut (stmtEdges prm sp src f pt s rd fuel) := by
+    (some_ : declaredCall? prm sp src f.name e ≠ none) (zero : pt.phase = 0) : Shut (stmtEdges prm sp src f pt s rd fuel) := by
   refine stmtEdges_shut zero (fun is => ?_) (fun is => ?_) fun c is expr => ?_
   · have is := (kind_of is (by decide) (by decide)).1
     cases at_ with
