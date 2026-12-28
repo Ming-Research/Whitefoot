@@ -1619,6 +1619,7 @@ import Whitefoot.DescribeProof.SavedPlaces.Join
 import Whitefoot.DescribeProof.SavedPlaces.Quiet
 import Whitefoot.DescribeProof.SavedPlaces.Read
 import Whitefoot.DescribeProof.SavedPlaces.Returns
+import Whitefoot.DescribeProof.SavedPlaces.Rows
 import Whitefoot.DescribeProof.SavedPlaces.Runs
 import Whitefoot.DescribeProof.SavedPlaces.Settle
 import Whitefoot.DescribeProof.SavedPlaces.Slice
