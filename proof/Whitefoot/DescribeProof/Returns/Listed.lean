@@ -1,6 +1,9 @@
+import Whitefoot.CallProof.Covers
 import Whitefoot.DescribeProof.Returns.Positions
 import Whitefoot.DescribeProof.Returns.Written
+import Whitefoot.EntryRegions
 import Whitefoot.RowCover
+import Whitefoot.StateProof.Entry
 import Whitefoot.StateProof.CallAttributed
 
 /-!
@@ -88,5 +91,81 @@ theorem listed_entry {st : State σ} {info : CallInfo σ} {v : SValuation} {befo
   subst region
   obtain ⟨p, hp, covers⟩ := listed_place hit res root sel mode contents places goes offsets fits held vs above
   exact ⟨(t.root, p), listed p hp, covers⟩
+
+/-- A position read as an integer from the entry arguments must come
+from a value argument. Its caller name is the one substitution uses. -/
+theorem position_value {st : State σ} {info : CallInfo σ} {v : SValuation}
+    {params : List (RootEntry σ.toRelSetting)} {sig : EntrySig σ} {d : FormalReads}
+    {n : String} {z : Int} (args : ReturnArgs σ st info v params) (localName : σ.constant n = none)
+    (read : entryIndex σ sig s params d (.name n) = some z) :
+    contentIndex (evalAll σ v st) (((info.values.lookup n).map st.canon).getD n) = some z := by
+  let memo := params.map fun a => (entryVerName a.name, some a.held)
+  have found : contentIndex memo (entryVerName n) = some z := frozen_name localName read
+  unfold contentIndex contentValue contentIn at found
+  cases look : memo.lookup (entryVerName n) with
+  | none => rw [look] at found; cases found
+  | some value =>
+    obtain ⟨a, mem, eq⟩ := List.mem_map.mp (show (_, _) ∈ memo from RelSubst.mem_of_lookup look)
+    have name : a.name = n := entryVerName_inj (congrArg Prod.fst eq)
+    have same : some a.held = value := congrArg Prod.snd eq
+    rw [look, ← same] at found
+    rcases (args.2.2 a mem).2 with ⟨x, _, arg, _, held, _⟩ | ⟨_, _, _, _, _, _, ref⟩
+    · rw [← name, arg]
+      change contentIndex _ (st.canon x) = some z
+      unfold contentIndex contentValue
+      rw [held]
+      exact found
+    · rcases ref with ⟨_, _, ref⟩ | ⟨_, _, _, ref⟩ <;> rw [ref] at found <;> cases found
+
+/-- Use the reverse direction of the parameter comparison at the node
+that witnesses coverage. This picks a single written region before
+substituting its value arguments in the caller. -/
+theorem listed_parameter {K : Type} [TypeSys T] [ContractReads K]
+    {st : State σ} {info : CallInfo σ} {v : SValuation} {before : Store}
+    {params : List (RootEntry σ.toRelSetting)} {sig : EntrySig σ} {own : Boundary T K}
+    {ty : σ.Ty} {u : T} {r : String}
+    (body : σ.rowOp info.callee = none) (well : st.WellFormed = true)
+    (formed : info.formedIn st = true) (args : ReturnArgs σ st info v params)
+    (one : ∀ w ∈ callWrites σ info st.canon, ∃ t qs, StateProof.CallWrites.chosenTargets st v w = [t] ∧
+      rowPlaces σ st v before w.1 t w.2 = some qs)
+    (fn : sig.fn = info.callee) (mem : e ∈ own.row) (kind : e.cat = .writes)
+    (known : (r, formalReads σ sig e.root) ∈ (entryRoots σ sig).known)
+    (positions : EntryPositionsRead σ own o val sig params s)
+    (localNames : ∀ row ∈ (formalReads σ sig e.root).writes, ∀ n ∈ row.positions, σ.constant n = none)
+    (listed : ParameterListed σ o.tc own o (formalReads σ sig e.root) ty u)
+    (hit : o.CoversDuring val s act targets true ⟨.refParam e.root, e.steps⟩ z)
+    (res : o.resolve ⟨.refParam e.root, e.steps⟩ = some (.path ⟨.refParam e.root, ts⟩))
+    (root : rootSel s act (.refParam e.root) = some x)
+    (param : ∀ a ∈ params, a.name = e.root → ∀ t, σ.referent a.ty = some t →
+      a.held.sel? = some x ∧ heldRange a.held = (sig.ranges.lookup e.root).isSome ∧
+      captureContents before a.held = captureContents s a.held ∧ t = ty)
+    (fits : FitsAlong o.tc val s (Shaped o.tc) x (stepsDuringCall ts))
+    (held : stepsHeld o.tc val s x (stepsDuringCall ts) = true)
+    (vs : VariantsHeld o.tc val s x (stepsDuringCall ts))
+    (above : ∀ (c : Place) (l : Path), l ≠ [] → (c.below l).covers z = true → (ownedAt s c).isSome = true) :
+    ∃ w ∈ callPlaces σ st info v before, w.2.covers z = true := by
+  have cover : (true, (⟨.refParam e.root, e.steps⟩ : CodePath)) ∈ comparedCovers own := by
+    have h := CallProof.row_cover mem
+    rw [kind] at h
+    exact h
+  obtain ⟨row, hr, counted⟩ := listed.counted _ _ (positions.positions r _ known) _ _ cover res
+  have written : (e.root, row) ∈ σ.rowWrites info.callee := by
+    rw [← fn]
+    obtain ⟨⟨y, p⟩, hp, eq⟩ := List.mem_filterMap.mp hr
+    change (if y == e.root then some p else none) = some row at eq
+    split at eq
+    · rename_i yes
+      rw [← eq_of_beq yes, ← Option.some.inj eq]
+      exact hp
+    · cases eq
+  have nat := positions.counted r _ known row (List.mem_append_right _ hr)
+  refine listed_entry (d := formalReads σ sig e.root) (u := u) body well formed args one written hit res root
+    ?_ nat ?_ fits held vs above
+  · intro a ha name t refers
+    obtain ⟨sel, mode, contents, rfl⟩ := param a ha name t refers
+    exact ⟨sel, mode, contents, counted⟩
+  · intro n hn
+    obtain ⟨k, read⟩ := nat n hn
+    exact (position_value args (localNames row hr n hn) read).trans read.symm
 
 end Kernel.DescribeProof.Returns
