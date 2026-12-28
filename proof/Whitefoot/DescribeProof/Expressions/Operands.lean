@@ -92,7 +92,7 @@ variable (K : Walking (R.setting src) Q f.readAct E) (fn : SourceFn) (rd : ActRe
   (written : Tree → Tree)
 
 /-- The walk `W` of the atom `a` from the store `s` forms a reference to a place that
-the store it leaves does not have, or to a whole root that holds no value there
+the store it leaves does not have, or to a whole root that holds no owned value there
 (`Store.borrowedThere`). The act that forms a reference is taken only where the paths
 of the state lead to a place of the store and the version it reads has content, so of
 such a borrow the acts say nothing. A row that needs the value of an operand stops at any reference.

@@ -1090,7 +1090,7 @@ def recordHeld (ts : List Place) (support : RefSupport) : Option Held :=
 row of activation `act` of body `b`: at each access whose records bind, in
 `act`, a reference variable of `bound` (those the node's events bind), the
 variable, whether the places the record selects exist in the store before the
-access, a whole root among them holding a value, and the key sets the
+access, a whole root among them holding an owned value, and the key sets the
 reference depends on lie outside the variable's own binding, and whether, where the places and a range's base lie outside the
 activation, they hold values of the variable's declared shape but at the
 places `holes` of the variable exempts and the key sets are backed (true

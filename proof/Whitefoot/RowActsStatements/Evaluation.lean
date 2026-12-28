@@ -9,8 +9,8 @@ namespace Kernel
 /-! ## Evaluation (#2200, #2182, #2154) -/
 
 /-- Only a direct borrow of a single place needs its target at the end
-of this walk: the place exists, and a whole root holds a value, complete or
-not. A stopped walk or a borrow of a run needs no such evidence. -/
+of this walk: the place exists, and a whole root holds an owned value,
+complete or not. A stopped walk or a borrow of a run needs no such evidence. -/
 def BorrowAtEnd (e : Tree) (fin : WalkEnd Held) : Prop :=
   borrowedOutright e ≠ none → ∀ t events p keys, fin = .gives t events (.ref p keys) → t.borrowedThere p = true
 

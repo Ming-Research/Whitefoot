@@ -8,7 +8,7 @@ import Whitefoot.DescribeProof.Expressions.Operands
 
 A borrow of a run of elements is the run (`PlacesTo.runs`). A borrow of a place
 finds the place and forms a reference to it (`borrow_taken`): the acts find it
-too, where the store has one there and a whole root holds a value, and one more act forms the reference below
+too, where the store has one there and a whole root holds an owned value, and one more act forms the reference below
 its root or through the reference it is reached by. What that act takes of the
 state beside the place is `ReferencesForm`.
 

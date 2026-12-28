@@ -78,7 +78,7 @@ def borrowed : Option (Place × Bool × Bool) := do
 /-! ## The condition
 
 A pair whose binding holds both parts, whose first part was moved out, and
-which was moved whole. -/
+which was moved whole. A binding of a reference holds one too. -/
 
 def pair (parts : Parts) : Store :=
   ({ acts := [([], 0)] } : Store).setRoot (.binding ([], 0) "pair") (some (.owned (.agg false 0 parts)))
@@ -89,12 +89,17 @@ def partMoved : Store := pair (.vacant (.full (u 1) .nil))
 
 def movedWhole : Store := { acts := [([], 0)] }
 
+/-- The root holds a reference, which has no value of its own to refer to. -/
+def referring : Store :=
+  ({ acts := [([], 0)] } : Store).setRoot (.binding ([], 0) "pair") (some (.ref (at0 "other") []))
+
 def whole : Place := at0 "pair"
 
 #guard full.borrowedThere whole
 -- A value that lacks a part is still a value of its root.
 #guard partMoved.borrowedThere whole
 #guard movedWhole.placeExists whole && !movedWhole.borrowedThere whole
+#guard referring.placeExists whole && referring.holds whole && !referring.borrowedThere whole
 -- The slot of the part that was moved is a place still.
 #guard partMoved.borrowedThere (whole.below [0]) && !partMoved.holds (whole.below [0])
 #guard !movedWhole.borrowedThere (whole.below [0]) && !partMoved.borrowedThere (whole.below [2])

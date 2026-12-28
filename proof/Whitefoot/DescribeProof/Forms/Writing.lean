@@ -220,7 +220,7 @@ structure Spare (strand : Strand SourcePt) : Prop where
 
 /-- Saving the old value changes just the temporary's root. The actual
 reference record at the next write excludes that root from the target, so the
-target is there, and its root holds a value, before the old value is saved. -/
+target is there, and its root holds an owned value, before the old value is saved. -/
 theorem replace_borrow (bindings : BindingRows R src m f strand) (plain : strand.reach.redirect = [])
     (spare : Spare R src m f strand) {x : String} {p : Place} {keys : List Place}
     {next : Row SourcePt} {t : Store} {es : List RowEvent}
@@ -270,9 +270,7 @@ theorem replace_borrow (bindings : BindingRows R src m f strand) (plain : strand
             exact Store.root?_setRoot_other t _ away
           refine Bool.and_eq_true_iff.mpr ⟨(PlaceFrame.put_exists_of_not_above (q := p) put
             (fun covers => (away (ov_covers_iff.mp covers).1).elim)).symm.trans there, ?_⟩
-          show (t.root? p.root).isSome = true
-          rw [← same]
-          exact held
+          exact (PlaceFrame.owns_of_root same).symm.trans held
       · right
         change Does strand.reach Post Site read t es
         unfold Does

@@ -1869,8 +1869,8 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- At the access `x` of row `d`, where it writes the record of a reference
 variable a node's event binds, the places the record selects exist in the
-store before the access, a whole root among them holding a value, the key sets the reference depends on lie outside the
-variable's own binding, and where the places and a range's base lie outside
+store before the access, a whole root among them holding an owned value, the key
+sets the reference depends on lie outside the variable's own binding, and where the places and a range's base lie outside
 the activation they hold values of the variable's declared shape, but at the
 places the row exempts (`selectionHoles`), and the key sets are backed [REF-1,
 REF-4, OP-4, WIN-1, PRE-1]. The record is the selection the event formed,

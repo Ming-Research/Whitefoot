@@ -8,7 +8,7 @@ import Whitefoot.OwnProofs.EntryKeySets
 
 A binding writes the reference after evaluating its expression. Chapter 7
 checks the selection in the store before the write: the place exists, and a
-whole root holds a value. For an atom held during
+whole root holds an owned value. For an atom held during
 a part move this can be a different store from the one left by the walk of
 the acts. Removing a value can lose places, but cannot create one. Keep
 this implication through the three changes of store in #2124.
@@ -39,43 +39,52 @@ private theorem not_above (put : s.put p none = some s') (here : s'.placeExists 
   simp only [Store.holds, StateProof.get?_put_self put, Option.isSome_none] at held
   cases held
 
-/-- A root that holds a value after one was taken held one before. -/
-private theorem root_held (put : s.put p none = some s') {r : Root} (held : s'.holds ⟨r, []⟩ = true) :
-    s.holds ⟨r, []⟩ = true := by
-  change (s'.root? r).isSome = true at held
-  show (s.root? r).isSome = true
-  obtain ⟨w, eq, origin⟩ := FrameStep.put_root put
-  rw [eq] at held
+/-- A root that holds an owned value after one was taken held one before. -/
+private theorem root_held (put : s.put p none = some s') {r : Root} (held : s'.ownsValue ⟨r, []⟩ = true) :
+    s.ownsValue ⟨r, []⟩ = true := by
   by_cases at_ : r = p.root
   · subst at_
-    rw [Store.root?_setRoot_self] at held
-    exact (origin held).resolve_left (by simp)
-  · rwa [Store.root?_setRoot_other _ _ at_] at held
+    obtain ⟨root, path⟩ := p
+    cases path with
+    | nil =>
+      have gone : s'.get? ⟨root, []⟩ = none := StateProof.get?_put_self put
+      have held : s'.ownsValue ⟨root, []⟩ = true := held
+      simp [Store.ownsValue, gone] at held
+    | cons i rest =>
+      obtain ⟨v, _, _, here, _, _⟩ := FrameStep.put_cons (p := ⟨root, i :: rest⟩) rfl put
+      have here : s.get? ⟨root, []⟩ = some (.owned v) := here
+      show s.ownsValue ⟨root, []⟩ = true
+      simp [Store.ownsValue, here]
+  · obtain ⟨_, eq, _⟩ := FrameStep.put_root put
+    have same : s'.root? r = s.root? r := by
+      rw [eq]
+      exact Store.root?_setRoot_other _ _ at_
+    exact (PlaceFrame.owns_of_root same).symm.trans held
 
-/-- One place taken in two stores leaves the same roots with a value, where
-both had one. -/
+/-- One place taken in two stores leaves the same roots with an owned value,
+where both had one. -/
 private theorem root_left (one : s.put p none = some s') (two : t.put p none = some t') {r : Root}
-    (left : s'.holds ⟨r, []⟩ = true) (held : t.holds ⟨r, []⟩ = true) : t'.holds ⟨r, []⟩ = true := by
+    (left : s'.ownsValue ⟨r, []⟩ = true) (held : t.ownsValue ⟨r, []⟩ = true) : t'.ownsValue ⟨r, []⟩ = true := by
   by_cases at_ : r = p.root
   · subst at_
     obtain ⟨root, path⟩ := p
     cases path with
     | nil =>
       have gone : s'.get? ⟨root, []⟩ = none := StateProof.get?_put_self one
-      have left : (s'.get? ⟨root, []⟩).isSome = true := left
-      rw [gone] at left
-      cases left
+      have left : s'.ownsValue ⟨root, []⟩ = true := left
+      simp [Store.ownsValue, gone] at left
     | cons i rest =>
       obtain ⟨_, v, _, _, _, eq⟩ := FrameStep.put_cons (p := ⟨root, i :: rest⟩) rfl two
+      have here : t'.get? ⟨root, []⟩ = some (.owned v) := by
+        rw [eq]
+        exact Store.root?_setRoot_self _ _ _
+      show t'.ownsValue ⟨root, []⟩ = true
+      simp [Store.ownsValue, here]
+  · obtain ⟨_, eq, _⟩ := FrameStep.put_root two
+    have same : t'.root? r = t.root? r := by
       rw [eq]
-      show ((t.setRoot root (some (.owned v))).root? root).isSome = true
-      rw [Store.root?_setRoot_self]
-      rfl
-  · obtain ⟨w, eq, _⟩ := FrameStep.put_root two
-    rw [eq]
-    show ((t.setRoot p.root w).root? r).isSome = true
-    rw [Store.root?_setRoot_other _ _ at_]
-    exact held
+      exact Store.root?_setRoot_other _ _ at_
+    exact (PlaceFrame.owns_of_root same).trans held
 
 theorem take (h : PlacesRemain s t) (put : s.put p none = some s') : PlacesRemain s' t := by
   intro q here
@@ -95,8 +104,8 @@ theorem takeBoth (h : PlacesRemain s t) (one : s.put p none = some s') (two : t.
 whether a reference can be formed to the place. -/
 private theorem borrowed_of_root (h : s.root? p.root = t.root? p.root)
     (e : s.rootExists p.root = t.rootExists p.root) : s.borrowedThere p = t.borrowedThere p := by
-  show (s.placeExists p && (s.root? p.root).isSome) = (t.placeExists p && (t.root? p.root).isSome)
-  rw [ReplayEdits.placeExists_of_root h e, h]
+  unfold Store.borrowedThere
+  rw [ReplayEdits.placeExists_of_root h e, PlaceFrame.owns_of_root h]
 
 theorem close (h : PlacesRemain s t) (acts : s.acts = t.acts) (r : Root) (v : Option Held) :
     PlacesRemain (s.setRoot r v) (t.setRoot r v) := by

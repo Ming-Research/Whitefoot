@@ -35,7 +35,7 @@ theorem OperandPremises.namesPlaced (given : OperandPremises env start received 
   exact ((row.2.2 v holds covers r).resolve_right fun other => other.1 own).trans (FormsProof.reading_place own)
 
 /-- A borrow of one place names a place in the store when the walk gives
-the reference, and a whole root holds a value then. A run has its own formation step. -/
+the reference, and a whole root holds an owned value then. A run has its own formation step. -/
 def BorrowPresent {σ : StateSetting} {act : ActId} (K : Walking σ Q act E) (e : Tree)
     (W : (Held → Row Q) → Row Q) (initial : Store) : Prop :=
   borrowedOutright e ≠ none →
