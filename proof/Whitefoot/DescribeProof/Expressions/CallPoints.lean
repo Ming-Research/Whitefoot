@@ -17,7 +17,7 @@ part's move carries out. So the edge and the row have one call (`call_at`,
 namespace Kernel.DescribeProof.CallPoints
 
 open CallEdges EntryCalls
-open _root_.Kernel.DescribeProof.Formed (liveEdges exitEdges)
+open _root_.Kernel.DescribeProof.Formed (liveEdges exitEdges edge_from found_fn)
 open RootTypes (Own Each HeldAtoms letParts among found_prod node_of stmt_derived written_prod written_none
   written_node written_expr kids_back)
 
