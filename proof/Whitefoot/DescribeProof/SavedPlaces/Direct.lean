@@ -11,7 +11,7 @@ A range's path starts with an index into its entry capture.
 
 namespace Kernel.DescribeProof.SavedPlaces
 
-open StateProof StateProof.Growing StateProof.Extend StateProof.Iterations
+open StateProof StateProof.Growing StateProof.Extend StateProof.Iterations StateProof.ValueActs
 open StateProof.NamedPlaces StateProof.SavedInput HeldReferences ReferencesSelect
 
 variable {σ : StateSetting} {S : State σ} {v w : SValuation} {a : ArrivalAt σ}
