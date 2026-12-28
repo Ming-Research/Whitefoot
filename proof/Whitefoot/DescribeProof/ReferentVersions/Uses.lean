@@ -76,7 +76,8 @@ theorem FixedUse.unplaced (use : FixedUse (R := R) (src := src) st pre r d) (for
   rw [eq, actsFormed_append, Bool.and_eq_true] at formed
   have rest := formed.2
   rw [State.actsFormed, Bool.and_eq_true] at rest
-  exact Option.noConfusion (kept.symm.trans (placed_fresh rest.1 at_))
+  have impossible := kept.symm.trans (placed_fresh rest.1 at_)
+  cases impossible
 
 /-- The physical event at a prefix cannot destroy the entry capture.
 The comparison concerns no other reference stored in the frame. -/
@@ -111,7 +112,7 @@ theorem FixedUse.valid (use : FixedUse (R := R) (src := src) st pre r d)
   have initial := ((acts_back taken possible).2.2.2 d.parameter away).symm.trans here
   simp only [formalValid, formal, Option.all_some, here, Option.any_some]
   refine valid_prefix (q := Place.binding f.readAct d.parameter) taken possible live ?_
-  intro before act after eq c e prior earlier u given cover batch one
+  intro before act after eq c e held earlier u given cover batch one
   obtain ⟨at_, kept, plain⟩ := use.roots before act after eq
   have origin : Origin R src m prior s f.readAct (SPt.of f.point) st a inputs := .inr ⟨f, rfl, rfl, edge⟩
   rw [eq, List.append_assoc] at listed
@@ -124,7 +125,7 @@ theorem FixedUse.valid (use : FixedUse (R := R) (src := src) st pre r d)
   subst q
   unfold ArrivalAt.capture at cap
   rw [same, entry] at cap
-  exact ⟨_, h, binding, safe before act after eq c e prior earlier u given cover batch one h cap⟩
+  exact ⟨_, h, binding, safe before act after eq c e held earlier u given cover batch one h cap⟩
 
 /-- At a continuation the trace includes precisely the events of the
 call the machine evaluated. No event of the suffix is required. -/
