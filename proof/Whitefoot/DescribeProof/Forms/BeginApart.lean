@@ -40,7 +40,7 @@ private theorem key_root (d : RowDone C P Ty) {x : RowAccess d.toRowRun} {sa : S
     (same : x.before = d.m.store) (refs : boundSoFar d.f.act x.prior = [])
     (at' : x.atEvent [] (.atomicBegin n p guard) sa)
     (mem : sa ∈ resolveAccesses d.widths d.context d.input p) (byte : KeyByte sa)
-    (judged : Judges d.context d.input d.input [] p) :
+    (judged : EventCut.Judges d.context d.input d.input [] p) :
     ∃ t, d.R.rootTy d.st.frames d.m.store x.access.place.root = some t := by
   obtain ⟨k, b, es, ref, _, fresh, inside, _⟩ := byte_place mem byte (x.positions.2 _ _ _ at').2.2.1
   obtain ⟨g, found, valid⟩ := judged.keys k ref
