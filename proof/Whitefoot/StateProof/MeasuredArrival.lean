@@ -29,10 +29,13 @@ theorem entry (laws : StateLaws σ) {sig : EntrySig σ} (arr : EntryArrival σ s
     let u := initial.supply (pair.2.batch σ (pointFrame σ st initial a))
     Measured (stateAtEntry σ sig) a (fun _ => True) u := by
   obtain ⟨cov,typed⟩ := entry_measures laws arr
-  exact ⟨wellFormed_iff.mp (entryWellFormed σ laws sig arr.1), trivial,
+  refine ⟨wellFormed_iff.mp (entryWellFormed σ laws sig arr.1), trivial,
     constantsInStore_stores arr.2.2.2.2.1 rfl rfl, cov, typed,
-    fun _ h => by rw [entry_carried laws arr.1] at h; cases h,
-    fun _ h => by rw [entry_carried laws arr.1] at h; cases h⟩
+    ?_, ?_⟩
+  all_goals
+    intro c hc
+    rw [entry_carried laws arr.1] at hc
+    cases hc
 
 theorem advance (h : Measured s a prior v) (wf : WF t) (sub : ∀ n ∈ s.nodes, n ∈ t.nodes)
     (same : t.carried = s.carried) (keep : KeepsInputs s v w) (start : b.entry = a.entry)
@@ -50,7 +53,7 @@ theorem close (h : Measured s a prior v) (laws : StateLaws σ) (sources : Measur
     (fun _ _ _ _ => rfl) h.input (measuresCoverOfRaw laws sources h.wf.wellFormed h.covered h.typed)
     (measuresTypedForward laws sources h.wf.wellFormed h.typed)
 
-theorem acts (h : Measured s a prior v) (laws : StateLaws σ) (cells : SourceCells σ)
+theorem afterActs (h : Measured s a prior v) (laws : StateLaws σ) (cells : SourceCells σ)
     (taken : ActsTaken σ s acts a b prior out) (ok : s.actsFormed acts = true)
     (shape : ∀ act ∈ acts, EdgeShape act) :
     ∃ w, Measured (s.applyAll acts) b out w ∧ KeepsInputs s v w ∧ ActInputs σ s acts a b v w := by
