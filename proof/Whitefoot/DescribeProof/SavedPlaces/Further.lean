@@ -228,6 +228,6 @@ theorem further_placed (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.
   rw [first, Option.bind_some, typed, ip] at moved
   dsimp only
   rw [base, Option.getD_some, type, proj, parent, place]
-  exact moved.weaken (fun _ hm => hm) (by simp)
+  exact moved.weaken (fun _ hm => hm) (by simp [w])
 
 end Kernel.DescribeProof.SavedPlaces
