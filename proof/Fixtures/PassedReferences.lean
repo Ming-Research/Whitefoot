@@ -75,12 +75,79 @@ structure Found where
   passed : Bool
   deriving BEq, Repr
 
+section Effects
+
+open Probe.Calls
+
+/-- The examples have two fields at most and no shadowing. Use the two
+field numbers consistently on the reference and on the update target. -/
+private def pathOf (q : Place) : Except String CodePath := do
+  let root ← match q.root with
+    | .binding _ n => pure (SRoot.binding (n.takeWhile (· != '@')).toString)
+    | .state _ => pure (.state "value")
+    | _ => throw "unexpected argument root"
+  let steps ← q.path.mapM fun i => match i with
+    | 0 => pure (RStep.field "left")
+    | 1 => pure (.field "right")
+    | _ => throw s!"unexpected argument field {i}"
+  return ⟨root, steps⟩
+
+/-- A part move consumed the owner in the preceding row. Its temporary
+holds the part at the call, but EFF-5 compares the original owner. -/
+private def consumedPath (m : Machine SourcePt) (f : Frame SourcePt) (events : List RowEvent) :
+    Except String CodePath := do
+  if f.point.phase == afterPartMove then
+    let some p := m.trace.toList.findSome? fun e => match e.kind with
+      | .access a => match a.place.root with
+        | .binding act _ => if act == f.act && a.kind == .consume && a.place.path.length == 1 then
+            some ({ a.place with path := [] } : Place) else none
+        | _ => none
+      | _ => none
+      | throw "missing part move"
+    return ← pathOf p
+  let [a] := (RowEvent.accesses events).filter (·.kind == .consume) | throw "expected one move"
+  pathOf a.place
+
+/-- Read the boundary from the declaration and the argument paths from
+the executed row. All effects in this fragment are whole reads. No pair
+depends on comparing the endpoints of two runs. -/
+private def effectsAt (src : Source) (m : Machine SourcePt) (f : Frame SourcePt) (fn : String)
+    (args : List (String × Held)) (events : List RowEvent) : Except String (Bool × Bool) := do
+  let some decl := src.decls.find? (fun d => d.prod == "fn_decl" && (readFn d).name == fn)
+    | throw s!"missing declaration {fn}"
+  let g := readFn decl
+  let reads := writtenEffects decl "reads"
+  unless (writtenEffects decl "writes").isEmpty && reads.all (·.2.isEmpty) do
+    throw "unsupported effect"
+  let ps := g.modes.map fun (x, mode) =>
+    { name := x, mode, type := if mode == .ref then FTy.u64 else .record : BoundaryParam FTy }
+  let target := bnd ps (reads.map fun (x, _) => ent .reads x []) g.waits
+  let actuals ← g.modes.mapM fun (x, mode) => do
+    let some v := args.lookup x | throw s!"missing {fn}.{x}"
+    match mode, v with
+    | .owned, .owned _ => return CallArg.byValue true (some (← consumedPath m f events)) [] x
+    | .ref, .ref p _ => return .ref [← pathOf p]
+    | .rangeRef, .range b es _ =>
+      let base ← pathOf b.toPlace
+      return .ref [{ base with steps := base.steps ++ [.range "lo" (if es.isEmpty then "lo" else "hi")] }]
+    | _, _ => throw s!"wrong mode of {fn}.{x}"
+  let site : CallSite := { callee := fn, args := actuals }
+  let some caller := src.fn? f.point.fn | throw "no caller"
+  let self := bnd [] [] caller.waits
+  let prog : Prog FTy Clause := { name := caller.name, boundary := self, body := some (callBody site) } ::
+    calleesOf [(fn, target)]
+  let state := overlapAt [] (if caller.waits then ["value"] else [])
+  return ((callCheck prog self state 0 site).isNone, coarseCallsOk prog (fun _ _ => state))
+
+end Effects
+
 /-- Changes a control makes: to the mode the entry reads a parameter in, and to
 what the row's store has at a place. -/
 structure Change where
   mode : Option RangeMode → Option RangeMode := id
   store : Option Held → Option Held := id
   moved : Option String := none
+  judgments : Bool × Bool := (true, true)
 
 /-- What is found of the references each call of a program's run passes, by the
 function called. -/
@@ -93,6 +160,10 @@ def passed (prm : RowParams) (text : String) (change : Change := {}) : Except St
     let some (_, before, info) := r.sym.owedCalls.find? (·.1 == SPt.of f.point) | return []
     let some strand := k.prev.strand? [] | return []
     let .ok store events (.call _ args _ _) := execRow strand.reach (Code.rowAt code f.point f.act) k.prev.store [] | return []
+    if !info.refs.isEmpty then
+      let found ← effectsAt r.src k.prev f info.callee args events
+      unless found == change.judgments do
+        throw s!"{info.callee}: callCheck and coarseCallsOk gave {repr found}"
     let st ← r.stateOf f
     let at_ := s!"{f.point.fn} {f.point.pos} {f.point.phase}"
     let some (k', g) := (r.carries.drop (i + 1)).findSome? (fun (k' : FactsCarry) =>
@@ -236,7 +307,9 @@ def formed (what text callee : String) (param := "slot") (prm := DeclaredPlaces.
 
 def wrongType := program (pairDecl ++ seeDecl) [pair, "  let a = see(slot: &s);", "  let e = a;"]
 
-#eval formed "a pair where a number is expected" wrongType "see"
+#eval expectRun "a pair where a number is expected"
+  (· == ["step main [1] 0 call 0", "call see at main [1] 0"])
+  (formation DeclaredPlaces.params wrongType "see" "slot")
 
 #eval expectPassed "a variable's reference" [("see", [held "slot"])] (here variable_)
 #eval expectPassed "a temporary reference" [("see", [made "slot"])] (here temporary)
