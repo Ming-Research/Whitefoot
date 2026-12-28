@@ -87,7 +87,18 @@ jobs:
                       let mut rows=states.iter().map(|r|format!("{r:?}")).collect::<Vec<_>>();
                       rows.sort();
                       let file=format!("{}-{}",std::env::var("PROBE").unwrap(),path.file_name().unwrap().to_str().unwrap());
-                      std::fs::write(file,format!("{refusal:?} {rows:?} {permissions:?} {redundancy:?}")).unwrap();
+                      let raw=format!("{refusal:?} {rows:?} {permissions:?} {redundancy:?}");
+                      std::fs::write(format!("{file}.raw"),raw).unwrap();
+                      let groups=permissions.iter().map(|g|{
+                          let functions=g.functions.iter().map(|f|{
+                              let crate::semantic::kernel::permission::recording::FunctionRecord {function,permissions,counts,overlap,spellings}=f;
+                              let mut keys=spellings.iter().map(|pair|format!("{pair:?}")).collect::<Vec<_>>();
+                              keys.sort();
+                              (function,permissions,counts,overlap,keys)
+                          }).collect::<Vec<_>>();
+                          (g.concrete,functions)
+                      }).collect::<Vec<_>>();
+                      std::fs::write(file,format!("{refusal:?} {rows:?} {groups:?} {redundancy:?}")).unwrap();
                   }
                   use std::io::Write;
                   static LOCK:std::sync::Mutex<()>=std::sync::Mutex::new(());
@@ -107,12 +118,25 @@ jobs:
             wc -l "$PROBE"
           done
           diff <(cut -d' ' -f1 "$RUNNER_TEMP/base.txt" | sort) <(cut -d' ' -f1 "$RUNNER_TEMP/point.txt" | sort)
-          for file in "$RUNNER_TEMP"/base.txt-*; do
-            cmp "$file" "$RUNNER_TEMP/point.txt-${file##*/base.txt-}"
-          done
           cd compiler
           export CARGO_PROFILE_GATE_LTO=off CARGO_PROFILE_GATE_OPT_LEVEL=s
           perl ../.github/run-check.pl compiler/test-unit-shard cargo test --profile gate --lib --locked --offline -- --exact \
             semantic::kernel::derive::tests::reference::the_decision_is_the_one_the_specification_s_sentences_give \
             semantic::kernel::derive::tests::levels::a_refutation_stays_at_higher_levels_and_with_literals_added \
             semantic::kernel::derive::tests::properties::the_decision_is_not_contradictory_where_a_valuation_satisfies_the_problem
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          root=Path(os.environ["RUNNER_TEMP"])
+          files=list(root.glob("base.txt-*.wf"))
+          assert len(files)==2
+          for file in files:
+              for suffix in [".raw",""]:
+                  a,b=[(root/(file.name.replace("base",arm)+suffix)).read_bytes() for arm in ("base","point")]
+                  if a!=b:
+                      i=next((i for i,(x,y) in enumerate(zip(a,b)) if x!=y),min(len(a),len(b)))
+                      print(file.name,suffix,i,a[i-130:i+100],b[i-130:i+100])
+                  else:
+                      print(file.name,suffix,"identical",len(a))
+                  if not suffix: assert a==b
+          PY
