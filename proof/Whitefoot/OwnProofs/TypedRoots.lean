@@ -270,9 +270,10 @@ def handlesCarried (tc : TypeCells Ty) (prog : OwnProgram Ty) (b : Body Ty) : Ev
     (((b.placeTy tc h).bind tc.state).map (o, ·)).toList
   | _, _ => []
 
+omit [Code C P] [DecidableEq Ty] in
 /-- An argument of a call or a start holds only passed handles at the type its
 binding has. -/
-theorem passed_good {K : Machine P → Prop} (reach : R.ReachedWith K m) {fn : Nat} {args : List (String × Held)}
+theorem passed_good (formed : namesFormed R.prog = true) {fn : Nat} {args : List (String × Held)}
     (names : args.map Prod.fst = ((R.prog[fn]?).map Body.boundNames).getD [])
     (handed : ∀ p ∈ handlesPassed R.tc R.prog fn args, p ∈ H) {x : String} {v : Held} (mem : (x, v) ∈ args) {t : Ty}
     (named : Named R fn x t) : GoodHeld R.tc H t v := by
@@ -296,7 +297,9 @@ theorem passed_good {K : Machine P → Prop} (reach : R.ReachedWith K m) {fn : N
     obtain ⟨⟨x', t', mode⟩, param, same⟩ := Option.map_eq_some_iff.mp name
     have same : x' = x := same
     subst same
-    have decl := StructuralRow.param_decl (StateRuns.names_nodup reach body) (List.mem_of_getElem? param)
+    have checked := List.all_eq_true.mp formed b (List.mem_of_getElem? body)
+    have unique : b.boundNames.Nodup := of_decide_eq_true (Bool.and_eq_true_iff.mp checked).1
+    have decl := StructuralRow.param_decl unique (List.mem_of_getElem? param)
     obtain ⟨rfl, _⟩ := named.decl body decl
     intro o u held
     refine handed _ (List.mem_flatMap.mpr ⟨(t, x', v), List.mem_iff_getElem?.mpr ⟨i, ?_⟩, held⟩)
@@ -306,7 +309,6 @@ theorem passed_good {K : Machine P → Prop} (reach : R.ReachedWith K m) {fn : N
     rw [List.getElem?_append_right (Nat.le_of_not_lt less), List.getElem?_map] at name
     obtain ⟨p, _, rfl⟩ := Option.map_eq_some_iff.mp name
     obtain ⟨b', body', decl⟩ := named
-    obtain ⟨_, _, _, _, _, _, _, _, formed, _⟩ := reach.1
     have user := Creation.declared_name formed body' decl
     rw [Creation.entry_machine] at user
     cases user

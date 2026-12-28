@@ -27,7 +27,9 @@ example : StrandCount.Count onlyEntry (fun _ => 0) (Machine.start onlyEntry.code
     (some (HandleTypes.startCreations onlyEntry)) := by
   have args := EntryRealized.empty (c := firstCaseCode) (prog := firstCaseBodies) (tc := firstCaseCells)
     (nodeOf := onlyEntry.nodeOf) rfl (fun _ => rfl) (by decide +kernel) (by decide +kernel)
-  exact CountSteps.start args (fun _ eq => (Option.some.inj eq).symm)
+  exact CountSteps.initial (R := onlyEntry) args (by decide +kernel)
+    (show namesFormed firstCaseBodies = true by decide +kernel)
+    ⟨FirstCaseBody.main, rfl⟩ firstCaseCells_lawful (fun _ eq => (Option.some.inj eq).symm)
 
 -- The count needed for ordering is available before the next row is read.
 example {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}

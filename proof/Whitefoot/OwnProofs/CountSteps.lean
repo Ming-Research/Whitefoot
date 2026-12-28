@@ -981,9 +981,10 @@ theorem step (keeps : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R) (exit
 
 /-- The handles a run starts with name objects of its start, at the types of
 their states. -/
-theorem typed_start {K : Machine P → Prop} (reach : R.ReachedWith K m) :
+theorem typed_start (entry : EntryRealized (P := P) R.code R.tc R.prog R.nodeOf)
+    (first : R.nodeOf (Code.entry R.code) = some (0, 0)) (formed : namesFormed R.prog = true)
+    (body : ∃ b, R.prog[0]? = some b) :
     Typed R (startCreations R) (Machine.start R.code : Machine P) := by
-  have entry := StartState.realized reach.1
   have apart : ∀ {x : String} {v : Owned}, (x, v) ∈ (Code.entryStart (P := P) R.code).caller →
       (Code.entryStart (P := P) R.code).act ≠ ([], 0) := by
     intro x v mem
@@ -1003,10 +1004,14 @@ theorem typed_start {K : Machine P → Prop} (reach : R.ReachedWith K m) :
       rcases root with ⟨y, hy, c, hc, act, fn, k, point, named⟩ | outer
       · obtain rfl := List.mem_singleton.mp (show y ∈ [_] from hy)
         obtain rfl := List.mem_singleton.mp (show c ∈ [_] from hc)
-        have first : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.1
         obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj (first.symm.trans point))
         rcases held.binding rfl with ⟨_, arg⟩ | ⟨eq, _, _, lent⟩
-        · exact passed_good reach (StartState.names reach.1)
+        · obtain ⟨b, found⟩ := body
+          have names : (Code.entryStart (P := P) R.code).args.map Prod.fst =
+              ((R.prog[0]?).map Body.boundNames).getD [] := by
+            rw [found]
+            exact (entry.args b found).names
+          exact passed_good formed names
             (fun p mem => mem_startCreations.mpr (entry.heldByArgs p.1 p.2 mem)) arg named
         · exact absurd (act.trans eq) (apart lent)
       · simp only [NodeMap.callerTy] at outer
@@ -1029,9 +1034,11 @@ theorem typed_start {K : Machine P → Prop} (reach : R.ReachedWith K m) :
     cases result
 
 /-- The start of a run keeps the count of its handles, and their types. -/
-theorem start {K : Machine P → Prop} (reach : R.ReachedWith K m) (first : ∀ H, hist = some H → H = startCreations R) :
+theorem initial (entry : EntryRealized (P := P) R.code R.tc R.prog R.nodeOf)
+    (point : R.nodeOf (Code.entry R.code) = some (0, 0)) (formed : namesFormed R.prog = true)
+    (body : ∃ b, R.prog[0]? = some b) (law : LawfulCells R.tc)
+    (first : ∀ H, hist = some H → H = startCreations R) :
     Count R (fun _ => 0) (Machine.start R.code : Machine P) hist := by
-  have entry := StartState.realized reach.1
   have state : ∀ {k : ObjKind} {o v}, (Machine.start R.code : Machine P).store.root? (k.root o) = some v →
       ∃ i x, o = ([], i) ∧ (Code.entryStart (P := P) R.code).objects[i]? = some x ∧ x.kind = k ∧ v = .owned x.value := by
     intro k o v h
@@ -1041,7 +1048,7 @@ theorem start {K : Machine P → Prop} (reach : R.ReachedWith K m) (first : ∀ 
   refine ⟨⟨fun k o v h => ?_, fun o w h => ?_, fun r v h => ?_⟩, fun a x h root => ?_, fun y hy o ho => ?_, fun o => ?_, fun k o w v _ walk h => ?_,
     fun y hy => ?_, fun o none_ h => ?_, fun a ha => ?_, fun y hy i hi => ?_, fun o d h => ?_, rfl, fun h => ?_,
     fun o h _ => ?_, List.nodup_nil, fun o h => absurd h List.not_mem_nil,
-    fun H eq => by rw [first H eq]; exact typed_start reach⟩
+    fun H eq => by rw [first H eq]; exact typed_start entry point formed body⟩
   · obtain ⟨i, x, rfl, get, kind, _⟩ := state h
     rw [Machine.start_obj?_of_get get]
     exact ⟨_, rfl, kind⟩
@@ -1067,7 +1074,7 @@ theorem start {K : Machine P → Prop} (reach : R.ReachedWith K m) (first : ∀ 
     obtain rfl : i = i' := (Prod.mk.inj eq).2
     obtain rfl := Option.some.inj (get.symm.trans get')
     rw [walked]
-    exact ReleaseWalks.releaseWalk_perm (cells_lawful reach) fits
+    exact ReleaseWalks.releaseWalk_perm law fits
   · rw [List.mem_singleton.mp (show y ∈ [_] from hy)]
     exact .empty rfl
   · obtain ⟨k, h⟩ := h
@@ -1109,6 +1116,12 @@ theorem start {K : Machine P → Prop} (reach : R.ReachedWith K m) (first : ∀ 
     obtain ⟨i, x, rfl, get, _⟩ := Machine.start_obj?_some found
     have held := EntryStart.Holds.object get
     exact .of (Machine.start_root?_of_holds held)
+
+theorem start {K : Machine P → Prop} (reach : R.ReachedWith K m) (first : ∀ H, hist = some H → H = startCreations R) :
+    Count R (fun _ => 0) (Machine.start R.code : Machine P) hist := by
+  obtain ⟨_, _, _, _, _, _, _, _, formed, point, _⟩ := reach.1
+  obtain ⟨b, body, _⟩ := StartState.entry_body reach.1
+  exact initial (StartState.realized reach.1) point formed ⟨b, body⟩ (cells_lawful reach) first
 
 /-- What a step records with its machine changes nothing the count reads. -/
 theorem committed {k : ObjId → Nat} {u : Machine P} (next : Count R k u hist) : Count R k (commit u e) hist :=
