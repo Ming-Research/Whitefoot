@@ -142,7 +142,10 @@ private def effectsAt (src : Source) (m : Machine SourcePt) (f : Frame SourcePt)
   let prog : Prog FTy Clause := { name := caller.name, boundary := self, body := some (callBody site) } ::
     calleesOf [(fn, target)]
   let state := overlapAt [] (if caller.waits then ["value"] else [])
-  return ((callCheck prog self state 0 site).isNone, coarseCallsOk prog (fun _ _ => state))
+  let failure := callCheck prog self state 0 site
+  if let some reason := failure then
+    unless (match reason with | .eff5 .. => true | _ => false) do throw "unexpected rejection before EFF-5"
+  return (failure.isNone, coarseCallsOk prog (fun _ _ => state))
 
 end Effects
 
@@ -675,7 +678,11 @@ private def writtenSlot (moved : String) : Except String (Bool × Bool × Bool �
 #eval expectRules "writing beside its own owner" (PassedOwnership.writeBeside "s") []
 #eval expectRun "writing beside its own owner: formation" List.isEmpty
   (formation DeclaredPlaces.params (writeBeside "s") "put" "slot")
-#eval expectRun "writing beside its own owner: stop" (· == "no stuck row") (.ok (firstStop (writeBeside "s")))
+#eval expectRun "writing beside its own owner: stop"
+  (· == "put [0] 0: a write of a place that does not exist or does not admit it")
+  (.ok (firstStop (writeBeside "s")))
 #guard firstStop (writeBeside "o") == "no stuck row"
+#eval expectPassed "write a temporary after moving another owner" [("put", [made "slot"])]
+  (passed DeclaredPlaces.params (writeBeside "o") { moved := some "purse" })
 
 end PassedReferences
