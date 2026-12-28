@@ -121,6 +121,8 @@ structure Seen where
   leadsOld : Bool
   deriving BEq, Repr
 
+instance (p : Prog) : DecidableEq p.setting.Ty := inferInstanceAs (DecidableEq MT)
+
 /-- The call of `insert_at` in the run of a program, with the tags of one slot. -/
 def seen (p : Prog) (slot : Nat) : Except String Seen := do
   let get := fun {α : Type} (why : String) (o : Option α) => (match o with
