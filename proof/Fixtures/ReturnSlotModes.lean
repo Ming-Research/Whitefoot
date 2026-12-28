@@ -1,5 +1,6 @@
 import Fixtures.OwnershipCounterexamples
 import Whitefoot.Attempts
+import Whitefoot.DescribeStatements.Premises
 
 /-!
 # The mode a body declares for the slot of a returned value [REF-3]
@@ -13,8 +14,8 @@ and binds that reference in the node that keeps the values.
 Chapter 7 judges a body as it is given, so each form meets every premise the
 fixtures ask of a program, and its run has no finding. What separates the two
 is the source: a function returns owned values only, so the body of a source
-declares the slot as own. `Here.stored_of_declarations` takes this of the body
-at a return of several values.
+declares the slot as own. `ReturnSlotsOwned` says so, and holds of the first
+form alone.
 -/
 
 namespace ReturnSlotModes
@@ -55,5 +56,20 @@ def judged (mode : BindMode) : Option Bool × List String × Bool × Bool × Boo
 
 #eval expectEq "own slots" (judged .own) (some false, [], true, true, true, true)
 #eval expectEq "a slot declared by reference" (judged .ref) (some true, [], true, true, true, true)
+
+def pairBody (mode : BindMode) : Body T := ((pairOf mode).prog[1]?).getD {}
+
+theorem own_kept : ReturnSlotsOwned ["a", "b"] (pairBody .own) [0] := by
+  intro _ i lt t eq
+  have own : ∀ i, i < 2 →
+      ((pairBody .own).decl? (hiddenName s!"ret{i}" [0])).all (fun d => decide (d.2 = .own)) = true := by
+    decide +kernel
+  have at_ := own i lt
+  rw [eq] at at_
+  exact absurd at_ (by simp)
+
+theorem ref_refused : ¬ ReturnSlotsOwned ["a", "b"] (pairBody .ref) [0] := by
+  intro h
+  exact h (by decide) 0 (by decide) "u64" (by decide +kernel)
 
 end ReturnSlotModes

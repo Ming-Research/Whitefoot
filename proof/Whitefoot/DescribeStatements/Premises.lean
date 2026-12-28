@@ -44,6 +44,12 @@ def EntryReadsApart (w : Witness R) (src : SourceProgram) (start : EntryStart) (
   ∀ b, (R.bodies src)[0]? = some b → ∀ callee, boundaryOf (R.functions src) (w.views.name 0) = some callee →
     ReadsKeptApart callee b start.args (Machine.start (R.started src start received)).store start.act
 
+/-- The body `b` does not declare by reference a binding that keeps a value a
+return at `pos` returns until its activation ends, where the function has
+several results: a function returns owned values only [REF-3]. -/
+def ReturnSlotsOwned {T : Type} (results : List String) (b : Body T) (pos : SPos) : Prop :=
+  results.length ≠ 1 → ∀ i, i < results.length → ∀ t, b.decl? (hiddenName s!"ret{i}" pos) ≠ some (t, .ref)
+
 /-- What each piece takes of a program, and the composition with them: that
 it is accepted, by a reading that is true of its records and under a trusted
 base that is correct; the laws of the setting and the soundness of the
@@ -95,7 +101,10 @@ postconditions (#1872).
 types and bindings the types this part's view does (`Reader.ownType`). The
 body of a function is the one the witness maps the function's points to. An
 object the execution starts with has a type in chapter 7's view alone, and
-its handles reach the atomic statements through the bindings of both. -/
+its handles reach the atomic statements through the bindings of both.
+`returnSlots` says that no such body declares the slot of a returned value by
+reference (`ReturnSlotsOwned`), which is [REF-3]'s (#2170, as `bindings`). The
+source gives such a slot no type, so `bindings` says nothing of it. -/
 structure DescribePremises (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
     (start : EntryStart) (received : start.Formed) : Prop where
   accepts : R.Accepts src
@@ -104,6 +113,9 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   bindings : ∀ f ∈ (R.source src).fns, ∀ (p : SourcePt) (k n : Nat) (b : Body R.BodyTy),
     p.fn = f.name → w.nodeOf.node p = some (k, n) → (R.bodies src)[k]? = some b →
       BindingsMatch (R.params src) (R.stateParams src) (R.source src) (R.ownType src) f b
+  returnSlots : ∀ f ∈ (R.source src).fns, ∀ (p : SourcePt) (k n : Nat) (b : Body R.BodyTy),
+    p.fn = f.name → w.nodeOf.node p = some (k, n) → (R.bodies src)[k]? = some b →
+      ReturnSlotsOwned f.results b p.pos
   base : R.TrustedBase permits src env start
   laws : StateLaws (R.setting src)
   sound : DerivesSound (R.setting src) (R.derives src)
