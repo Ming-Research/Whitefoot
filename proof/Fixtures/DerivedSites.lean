@@ -179,11 +179,11 @@ def totalling : Source :=
 def nested : Source :=
   mainOf ("  let s = 10_u64;" :: times 2 ["    for (j in 0_u64..3_u64) {", "      set s = s +wrap j;", "    }"])
 
-/-- A conditional that writes `s` and runs `inside`, beside another statement:
-no other member touches `s`, and the run is a site whatever is done with it. -/
-def beside (inside other : List String) : Source :=
-  mainOf (["  let c = 0_u64;", "  let s = 1_u64;", "  let y = 0_u64;", "  let z = 5_u64;", "  let r = &s;",
-    "  if c == 0_u64 {"] ++ inside ++ ["  }"] ++ other)
+/-- A conditional that writes `s` beside another statement. Forming `&s` in
+the same run keeps `s` out of its accumulated cells. -/
+def beside (inside other : List String) (withRef : Bool := true) : Source :=
+  mainOf (["  let c = 0_u64;", "  let s = 1_u64;", "  let y = 0_u64;", "  let z = 5_u64;"] ++
+    (if withRef then ["  let r = &s;"] else []) ++ ["  if c == 0_u64 {"] ++ inside ++ ["  }"] ++ other)
 
 def addOne : String := "    set s = s +wrap 1_u64;"
 
@@ -403,7 +403,7 @@ def expected : List (String × Source × List Listed) := [
   ("a sum a member's condition reads", summing [] ["    if s < 100_u64 {", "      set s = s +wrap 1_u64;", "    }"], []),
   ("a sum of itself", summing [] ["    set s = s +wrap s;"], []),
   ("a sum of another cell", summing ["  let t = 1_u64;"] ["    set s = s +wrap t;", "    set t = t +wrap 1_u64;"], [lets]),
-  ("a sum a member forms a reference to", summing [] ["    let r = &s;", add], []),
+  ("a sum a member forms a reference to", summing [] ["    let r = &s;", add], [([1, 0, 0], 2, .run)]),
   ("a sum passed to a call",
     mainWith look ("  let s = 10_u64;" :: times 4 ["    let v = look(r: &s);", "    set s = s +wrap 1_u64;"]), []),
   ("two rows on one binding", summing [] [add, "    set s = s *wrap 3_u64;"], []),
@@ -413,9 +413,9 @@ def expected : List (String × Source × List Listed) := [
   ("a signed saturating sum, which is not associative",
     mainOf ("  let s = 1_i64;" :: times 4 ["    set s = s +sat 1_i64;"]), []),
   ("a site beside a binding its member reads", beside [addOne, "    set y = s;"] ["  set z = 2_u64;"],
-    [([0], 4, .run), ([5], 2, .run)]),
+    [([0], 4, .run), ([4], 3, .run)]),
   ("beside one its member writes otherwise", beside [addOne, "    set s = z;"] ["  let k = 2_u64;"],
-    [([0], 4, .run), ([5], 2, .run)]),
+    [([0], 4, .run), ([4], 3, .run)]),
   ("beside one its member reads through an outer reference",
     beside [addOne, "    set y = r^;"] ["  if z == 5_u64 {", "    let k = 1_u64;", "  }"],
     [([0], 4, .run), ([5], 2, .run)])]
@@ -448,14 +448,16 @@ def listed : List (String × Source × List (SPos × List (String × String))) :
       ([2, 0, 0], [cell "s" 1 "+wrap u64", cell "t" 0 "*wrap u64"])]),
   ("one mark", summing [] ["    if i == 2_u64 {", "      set s = 7_u64;", "    }"], [([1], [cell "s" 0 "7 u64"])]),
   ("a site beside a binding its member reads", beside [addOne, "    set y = s;"] ["  set z = 2_u64;"],
-    [([0], []), ([5], [cell "z" 3 "2 u64"])]),
+    [([0], []), ([4], [cell "z" 3 "2 u64"])]),
   ("beside one its member writes otherwise", beside [addOne, "    set s = z;"] ["  let k = 2_u64;"],
-    [([0], []), ([5], [])]),
+    [([0], []), ([4], [])]),
   ("beside one its member reads through an outer reference",
     beside [addOne, "    set y = r^;"] readsOnly, [([0], []), ([5], [])]),
-  ("and through a reference formed from it", renewed, [([0], []), ([5], [])]),
+  ("and through a reference formed from it", renewed, [([0], []), ([5], []), ([5, 0, 0], [])]),
   ("and through a rebound parameter", rebound, [([0], []), ([3], [])]),
-  ("the same without the reference", beside [addOne] ["  let k = 2_u64;"], [([0], []), ([5], [cell "s" 1 "+wrap u64"])])]
+  ("a reference formed in the run", beside [addOne] ["  let k = 2_u64;"], [([0], []), ([4], [])]),
+  ("the same without the reference", beside [addOne] ["  let k = 2_u64;"] false,
+    [([0], []), ([4], [cell "s" 1 "+wrap u64"])])]
 
 #eval show IO Unit from do
   let problems := listed.filterMap fun (what, src, cells) =>

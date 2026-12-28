@@ -96,7 +96,7 @@ variable (x : MemberCtx)
 /-- A tree's own reading tells no use of a cell as an accumulating one. -/
 theorem treeAccesses_other (p : SPos) (fuel : Nat) (t : Tree) :
     EachAccess (fun a => a.use.cell? ≠ none → a.use.accumulates = false) (x.treeAccesses p fuel t) := by
-  refine EachAccess.treeAccesses p ⟨fun _ plain some_ => absurd plain some_, fun u q d plain some_ => ?_⟩ fuel t
+  refine EachAccess.treeAccesses p ⟨fun _ plain some_ => absurd plain some_, fun u q d _ plain some_ => ?_⟩ fuel t
   show (x.access u q).use.accumulates = false
   have some_ : (x.access u q).use.cell? ≠ none := some_
   unfold MemberCtx.access at some_ ⊢
