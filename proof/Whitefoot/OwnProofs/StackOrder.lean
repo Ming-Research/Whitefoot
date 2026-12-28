@@ -788,15 +788,20 @@ theorem claims_plain {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
 snapshot of the row before the write, which is closed by induction on the
 number of accesses (`RowRun.source_records`). The running strand owes
 nothing, so its activation replaced none that is left. -/
-private theorem runRefs [Code C P] (d : RowWhole C P Ty) (free : ∀ c, ¬ old d.f.act c) (h : Refs old d.m.store) : Refs old d.store := by
+private theorem runRefs [Code C P] (d : RowWhole C P Ty) (free : ∀ c, ¬ old d.f.act c) (h : Refs old d.m.store) :
+    Refs old d.store ∧ ∀ root ts base, RowEvent.refBind root ts base ∈ d.events →
+      ∃ b x, root = .binding b x ∧ Limits old b x ts base := by
   have records := d.source_records
   have claims := claims_plain d.stepChecks.1
   suffices key : (∀ k s', k ≤ (RowEvent.accesses d.events).length → d.snapshot k = some s' → Refs old s') ∧
-      Refs old d.store from key.2
+      Refs old d.store ∧ ∀ root ts base, RowEvent.refBind root ts base ∈ d.events →
+        ∃ b x, root = .binding b x ∧ Limits old b x ts base from key.2
   refine execRow_induction d.st.reach d.start d.m.store
     d.store d.events d.ctl d.result
     (fun s acc => (∀ k s', k ≤ (RowEvent.accesses acc).length → d.snapshot k = some s' → Refs old s') ∧
-      Refs old s) ⟨?_, h⟩ ?_
+      Refs old s ∧ ∀ root ts base, RowEvent.refBind root ts base ∈ acc →
+        ∃ b x, root = .binding b x ∧ Limits old b x ts base)
+    ⟨?_, h, fun _ _ _ hm => (List.not_mem_nil hm).elim⟩ ?_
   · intro k s' hk hs
     have k0 : k = 0 := by simpa [RowEvent.accesses] using hk
     subst k0
@@ -813,8 +818,8 @@ private theorem runRefs [Code C P] (d : RowWhole C P Ty) (free : ∀ c, ¬ old d
       have one := step.one_access
       unfold RowEvent.accesses at one ⊢
       rw [List.filterMap_append, one, List.length_append, List.length_singleton]
-    have ht : Refs old t := by
-      refine advance_refs step q.2 (fun w hm hc => claims a w (inEvents _ hm) hc) ?_
+    have bound : ∀ root ts base, RowEvent.refBind root ts base ∈ added →
+        ∃ b x, root = .binding b x ∧ Limits old b x ts base := by
       intro root ts base hm
       rcases records.2 x root ts base hm with atm | ⟨pre, e, post, i, name, events, binder, hr, src⟩
       · obtain ⟨y, _, _, _, hr⟩ := atomicBindMatches_root atm
@@ -840,7 +845,9 @@ private theorem runRefs [Code C P] (d : RowWhole C P Ty) (free : ∀ c, ¬ old d
         rw [hsel]
         exact captureSelectors_keys (Le.refl _) caps keyCaps
           (fun n hn => by cases hn; exact ⟨snapRefs.closed _, snapRefs.keys _⟩)
-    refine ⟨fun k s' hk hs => ?_, ht⟩
+    have ht : Refs old t := advance_refs step q.2.1 (fun w hm hc => claims a w (inEvents _ hm) hc) bound
+    refine ⟨fun k s' hk hs => ?_, ht, fun root ts base hm =>
+      (List.mem_append.mp hm).elim (q.2.2 root ts base) (bound root ts base)⟩
     rw [count] at hk
     rcases Nat.lt_or_eq_of_le hk with lt | eq
     · exact q.1 k s' (Nat.le_of_lt_succ lt) hs
@@ -851,11 +858,13 @@ private theorem runRefs [Code C P] (d : RowWhole C P Ty) (free : ∀ c, ¬ old d
       cases same
       exact ht
 
-/-- A running row installs only references its store admits. -/
-private theorem rowRefs [Code C P] {R : Realized C P Ty} {m : Machine P} {sid : StrandId}
+/-- A running row installs and records only references its store admits. -/
+private theorem rowRecords [Code C P] {R : Realized C P Ty} {m : Machine P} {sid : StrandId}
     {st : Strand P} {f : Frame P} {t : Store} {evs : List RowEvent} {ctl : Control P}
     {K : Machine P → Prop} (h : R.ReachedWith K m) (run : RunningFrame R.code R.env m sid st f)
-    (free : ∀ c, ¬ old f.act c) (refs : Refs old m.store) (res : R.result m st f = .ok t evs ctl) : Refs old t := by
+    (free : ∀ c, ¬ old f.act c) (refs : Refs old m.store) (res : R.result m st f = .ok t evs ctl) :
+    Refs old t ∧ ∀ root ts base, RowEvent.refBind root ts base ∈ evs →
+      ∃ b x, root = .binding b x ∧ Limits old b x ts base := by
   obtain ⟨fn, j, hn, hz⟩ := realizes_at h.1 run
   have res' := res
   unfold Realized.result at res'
@@ -871,6 +880,12 @@ private theorem rowRefs [Code C P] {R : Realized C P Ty} {m : Machine P} {sid : 
       state := Realized.stateAt_of hb hi
       out := Realized.outAt_of (R := R) hb (pass.atNode lt).after
       result := res }) free refs
+
+private theorem rowRefs [Code C P] {R : Realized C P Ty} {m : Machine P} {sid : StrandId}
+    {st : Strand P} {f : Frame P} {t : Store} {evs : List RowEvent} {ctl : Control P}
+    {K : Machine P → Prop} (h : R.ReachedWith K m) (run : RunningFrame R.code R.env m sid st f)
+    (free : ∀ c, ¬ old f.act c) (refs : Refs old m.store) (res : R.result m st f = .ok t evs ctl) : Refs old t :=
+  (rowRecords h run free refs res).1
 
 /-! ## What a call or a start passes -/
 
@@ -2716,6 +2731,18 @@ theorem targetsAfterRow {m : Machine P} {sid : StrandId} {st : Strand P} {f : Fr
     (hv : t.root? (.binding a x) = some v) (ht : v.targets = some ts) :
     ExitFacts.rootsOf ts v.support (ExitFacts.accessible a) :=
   (rowRefs h run (idle h run) (reached h).1 res).accessible hv ht
+
+/-- A reference a row records selects only what its binding's activation may,
+even where a later event of the row takes it out of the store. -/
+theorem recordedByRow {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P}
+    {t : Store} {evs : List RowEvent} {ctl : Control P} {K : Machine P → Prop} (h : R.ReachedWith K m)
+    (run : RunningFrame R.code R.env m sid st f) (res : R.result m st f = .ok t evs ctl)
+    {a : ActId} {x : String} {ts : List Place} {support : RefSupport}
+    (mem : RowEvent.refBind (.binding a x) ts support ∈ evs) :
+    ExitFacts.rootsOf ts support (ExitFacts.accessible a) := by
+  obtain ⟨b, y, eq, lim⟩ := (rowRecords h run (idle h run) (reached h).1 res).2 _ _ _ mem
+  obtain ⟨rfl, rfl⟩ := Root.binding.inj eq
+  exact lim.roots
 
 /-- A frame with the next activation of a strand's first frame's origin replaces
 that first frame. -/

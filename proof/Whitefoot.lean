@@ -1644,6 +1644,11 @@ import Whitefoot.DescribeProof.Forms.EdgeEnd
 import Whitefoot.DescribeProof.Forms.EdgeRoots
 import Whitefoot.DescribeProof.Forms.Closing
 import Whitefoot.DescribeProof.Forms.Hidden
+import Whitefoot.DescribeProof.Forms.HeldOffsets
+import Whitefoot.DescribeProof.Forms.HeldSlots
+import Whitefoot.DescribeProof.Forms.ObjectArgs
+import Whitefoot.DescribeProof.Forms.SecondOperands
+import Whitefoot.DescribeProof.Forms.SecondStatement
 import Whitefoot.DescribeProof.Forms.RootNames
 import Whitefoot.DescribeProof.Forms.ListSlots
 import Whitefoot.DescribeProof.Forms.PlainTrees
@@ -1800,6 +1805,7 @@ import Whitefoot.DescribeProof.JoinWait
 import Whitefoot.DescribeProof.JoinWrite
 import Whitefoot.DescribeProof.BindingRows
 import Whitefoot.DescribeProof.BindingSteps
+import Whitefoot.DescribeProof.BoundRoots
 import Whitefoot.DescribeProof.BoundStates
 import Whitefoot.DescribeProof.JoinDeclaration
 import Whitefoot.DescribeProof.JoinDelivery

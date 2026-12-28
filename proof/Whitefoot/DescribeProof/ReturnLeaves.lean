@@ -84,7 +84,7 @@ theorem held_history_after_call {hist : History → σ.History} (reads : ReadsTr
     {P : Type} {made : Machine P} {s : StrandId} {events : List RowEvent} {endTrace : History}
     (history : b.history = hist endTrace)
     (refs : RefsLast S act endTrace b)
-    (quiet : FrameSteps.Quiet act made.trace endTrace)
+    (quiet : FrameSteps.Quiet act (made.emit s (events.map RowEvent.toEvKind)).trace endTrace)
     (spent : ∀ r i ts base, lastBind (made.emit s (events.map RowEvent.toEvKind)).trace r = some (i, ts, base) →
       refValid (made.emit s (events.map RowEvent.toEvKind)).trace r = true →
       ∀ q : Place, q ∈ ts ∨ q ∈ base.places → q.root ≠ .binding act x)
@@ -95,11 +95,7 @@ theorem held_history_after_call {hist : History → σ.History} (reads : ReadsTr
   obtain ⟨rfl, bound⟩ := refs r mem p at_ h get ref
   rw [history, (reads _ _).1] at valid
   obtain ⟨i, last⟩ := bound valid
-  have earlier := OtherSteps.last_below ((quiet r.1).symm.trans last)
-  have below : i < (made.emit s (events.map RowEvent.toEvKind)).trace.size := by
-    obtain ⟨es, appended, _⟩ := OtherSteps.emit_appends made s (events.map RowEvent.toEvKind)
-    rw [appended, Array.size_append]
-    exact Nat.lt_of_lt_of_le earlier (Nat.le_add_right _ _)
+  have below := OtherSteps.last_below ((quiet r.1).symm.trans last)
   obtain ⟨before, old⟩ := caller_binding_before below last valid
   have leaving : b.leaving x = [.binding act x] := by
     unfold ArrivalAt.leaving

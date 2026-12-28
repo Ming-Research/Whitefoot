@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.BodyWrites
+import Whitefoot.DescribeProof.BoundRoots
 import Whitefoot.DescribeProof.JoinDelivery
 import Whitefoot.DescribeProof.Forms.Hidden
 import Whitefoot.DescribeProof.Others.Places
@@ -479,8 +480,6 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
     (here : Here R src made earlier s g strand fn t st inputs)
     (land : CallLanding.ListLanding fn g.point xs i ed c)
     (reads : ReadsThere R src m prior)
-    (valid : ∀ x, refValid atEnd.trace (.binding g.act x) = refValid m.trace (.binding g.act x))
-    (quietCaller : FrameSteps.Quiet g.act made.trace atEnd.trace)
     (spent : ∀ x (move : PartMove) (name : String × String), xs[i]? = some x →
       partMove? (scopeAt fn g.point.pos) (.node "return_stmt" [x]) = some move →
       name ∈ move.names g.point.pos → Act.leave name.2 ∈ c.after →
@@ -557,7 +556,8 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
         rw [kept.same.2.1, at_.place, ← here.own]
         exact reading_place (binder_own _ _)
       exact ⟨y, g.point.pos, rfl, held_history_after_call (made := made) (s := s) (events := events)
-        h.validity place (show a2.history = R.history src atEnd.trace from kept.history) refs quietCaller off trace⟩) follow
+        h.validity place (show a2.history = R.history src atEnd.trace from kept.history) refs
+        (BoundRoots.return_quiet h free ex ready arrives row kept.ends) off trace⟩) follow
   refine ⟨none, out, taken, ?_⟩
   have own := row.own.symm.trans here.own
   have reach := newest_reached ex
@@ -585,9 +585,16 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
     (ExitHistory.recordedAt (Others.owned_reached h free reach).1) same
     (fun _ => ⟨⟨trivial, fun _ eq => nomatch eq⟩, fun eq => nomatch eq⟩) ?_ ?_ ?_
     (fun _ mem => absurd mem List.not_mem_nil) versions ?_
-  · intro r _
+  · intro r mem
+    obtain ⟨r', prev, name⟩ := old r mem
     rw [show a2.history = R.history src atEnd.trace from kept.history, (h.validity _ _).1, own]
-    exact valid _
+    refine (BoundRoots.returned_valid h free ex ready arrives row kept.ends ?_ ?_).symm
+    · intro p hp eq
+      obtain rfl := List.mem_singleton.mp hp
+      exact ListStage.slot_absent h here i r' prev (name.trans (Root.binding.inj eq).2)
+    · intro _ _ _ last q sel p hp
+      obtain rfl := List.mem_singleton.mp hp
+      exact BoundRoots.returned_unreferred h free ex ready arrives row kept.ends (list_name_reserved i) last sel
   · intro r mem p loc
     obtain ⟨r', prev, name⟩ := old r mem
     rw [kept.same.2.1, at_.place, ← name] at loc
