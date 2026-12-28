@@ -19,7 +19,7 @@ structure PhysicalEdit (σ : StateSetting) (s : Store) (e : RowEntry) (ty : σ.T
     (∀ z ks, h = .ref z ks → ∀ tail, p = (z.below e.path.below).below tail →
       ∃ idx path el, walkPath σ idx old ty path = some (e.path.below, el) ∧
         TypeLeads σ (tagsAt s (z.below e.path.below)) el tail target) ∧
-    (∀ base es ks, h = .range base es ks → ∀ i z, es[i]? = some z →
+    (∀ base es ks, h = .range base es ks → ∀ (i : Nat) z, es[i]? = some z →
       ∀ tail, p = z.below tail → ∀ el, σ.element ty = some el → TypeLeads σ (tagsAt s z) el tail target)
 
 theorem edit_context_at {α : Type} {body : Body α} {saved : Store} {act : Act σ}

@@ -9,7 +9,7 @@ choices and places, and the returned root for each fresh region.
 
 namespace Kernel.StateProof
 
-open ReferentVersions Extend Growing CallWrites
+open ReferentVersions Extend Growing Kernel.StateProof.CallWrites
 
 variable {σ : StateSetting} {st S : State σ} {info : CallInfo σ} {a b : ArrivalAt σ}
   {v w : SValuation} {row : List RowEntry}
@@ -40,6 +40,8 @@ private theorem written_kinds (st : State σ) (info : CallInfo σ) :
     unfold writeStep State.writeThrough
     refine foldl_inv (fun T => NewKinds st T RegionKind) _ ?_ _ prev
     intro T y _ earlier
+    obtain ⟨t, i⟩ := y
+    dsimp only
     split
     · split
       · exact add_kind (add_kind earlier (.inl ⟨_, _, _, _, rfl⟩)) (.inr ⟨_, _, _, _, rfl⟩)

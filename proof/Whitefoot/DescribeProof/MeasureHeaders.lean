@@ -9,7 +9,7 @@ namespace Kernel.StateProof
 open ReferentVersions Growing Iterations HeaderSummary HeaderPlaces HeaderInvariants PointValues
 
 variable {σ : StateSetting} {row : List RowEntry} {st s : State σ} {a : ArrivalAt σ} {saved : Store}
-  {v u w initial : SValuation} {h : HeaderInfo} {nexts : List (State σ)}
+  {v u w : SValuation} {h : HeaderInfo} {nexts : List (State σ)}
   {derives : State σ → Obligation → Bool}
 
 /-- A projection uses the index in the saved capture and has no
@@ -51,8 +51,7 @@ private theorem restrict_versions {T : State σ} (wf : st.WellFormed = true)
 
 theorem header_bases_at (derives : State σ → Obligation → Bool)
     (arrived : ArrivesAtHeader σ st h nexts s a v) (kept : h.keptByNexts st nexts = true)
-    (earlier : KeepsInputs st initial v)
-    (before : AtFormals st initial (ValueAt σ row saved))
+    (before : ∀ first initial, FromFirst st h first initial a v → AtFormals st initial (ValueAt σ row first.store))
     (incoming : AtFormals s v (ValueAt σ row a.store)) (cuts : HeaderCuts row st s h nexts a v)
     (inputs : HeaderInputs σ st h a v u) (same : KeepsHeaderValues σ st h u w) :
     AtFormals (headerValues σ derives st h) w (ValueAt σ row a.store) ∧
@@ -61,17 +60,13 @@ theorem header_bases_at (derives : State σ → Obligation → Bool)
   have wf := arrived.2.1
   have formed := arrived.2.2.2.1
   have edge := arrived.2.2.2.2
-  have inv := FollowsProof.evalAll_kept (Extend.wellFormed_iff.mp wf) earlier
+  obtain ⟨_, _, start⟩ := header_start_of_arrival arrived before
   have keep : KeepsInputs st v w := by
     intro n hn
     rw [same.1]
     exact inputs.1 n hn
   have own : ∀ x ∈ h.rootValues st a, w.own x.1 = x.2 :=
     fun x hx => (same.2.2 _ (rootValues_has wf x hx)).trans (inputs.2.2.2 x hx)
-  have start : AtFormals st v (ValueAt σ row saved) := by
-    unfold AtFormals
-    rw [inv]
-    exact before
   have values := AtFormals.headerEdges (w := w) derives laws wf arrived.2.2.1 formed
     (headerArrival_source edge) kept keep own (headerArrival_covers edge) start incoming cuts
   have binder := (Extend.headerValues_wf laws derives (Extend.wellFormed_iff.mp wf)
@@ -83,8 +78,7 @@ theorem header_bases_at (derives : State σ → Obligation → Bool)
 
 theorem header_selection_at {prior : SValuation → Prop} (sound : DerivesSound σ derives)
     (arrived : ArrivesAtHeader σ st h nexts s a v) (kept : h.keptByNexts st nexts = true)
-    (earlier : KeepsInputs st initial v)
-    (before : AtFormals st initial (ValueAt σ row saved))
+    (before : ∀ first initial, FromFirst st h first initial a v → AtFormals st initial (ValueAt σ row first.store))
     (incoming : AtFormals s v (ValueAt σ row a.store)) (cuts : HeaderCuts row st s h nexts a v)
     (apart : (headerValues σ derives st h).bindingsApart (clauseNames h) = true)
     (accepted : headerRejection derives h st nexts = none) (input : prior v)
@@ -99,8 +93,8 @@ theorem header_selection_at {prior : SValuation → Prop} (sound : DerivesSound 
         ∃ x ty, Holds1 raw w y x ty ∧ typedHeld σ (.owned x) ty = true := by
   obtain ⟨u, w, from_, raw, _, same, inputs, _, mid, binder, _, saved, _, _, selected⟩ :=
     header_inputs sound arrived apart accepted input available
-  have atBinder := (header_bases_at derives arrived kept earlier before incoming cuts inputs saved).1
-  have atRaw := (header_bases_at derives arrived kept earlier before incoming cuts inputs same).2
+  have atBinder := (header_bases_at derives arrived kept before incoming cuts inputs saved).1
+  have atRaw := (header_bases_at derives arrived kept before incoming cuts inputs same).2
   exact ⟨w, from_, raw, atRaw, (raw_bases arrived.1 raw atRaw).2,
     selected (raw_bases arrived.1 binder atBinder).1⟩
 
