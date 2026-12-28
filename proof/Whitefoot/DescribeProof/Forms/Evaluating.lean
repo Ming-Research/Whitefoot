@@ -129,7 +129,10 @@ theorem operand_one {a : Act σ} (h : operandAct a = true) : OperandActs [a] := 
 
 theorem OperandActs.rootless {acts : List (Act σ)} (h : OperandActs acts) : Rootless acts := fun a mem => by
   have := h a mem
-  cases a <;> first | rfl | exact absurd this (by simp [operandAct])
+  cases a with
+  | write _ path kind _ =>
+    cases kind <;> cases path <;> first | rfl | cases this
+  | _ => first | rfl | exact absurd this (by simp [operandAct])
 
 theorem reading_operand (q : PlaceAt) (name : String) :
     Gives (q.reading (σ := σ) name) fun a => operandAct a = true := by
