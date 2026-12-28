@@ -96,7 +96,8 @@ private theorem binder_agrees {t : State σ} (after : t.WellFormed = true) {memo
         | true =>
           obtain ⟨n, hn, eq⟩ := node_of_has there
           have free := (wf_parts after).2.2.1 n hn
-          rw [eq, Option.isNone_iff_eq_none.1 free] at const
+          rw [eq] at free
+          rw [Option.isNone_iff_eq_none.1 free] at const
           cases const
         | false =>
           rw [node?_none_of_has there]

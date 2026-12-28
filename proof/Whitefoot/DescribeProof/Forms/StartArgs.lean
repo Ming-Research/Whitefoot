@@ -189,7 +189,7 @@ theorem borrow_typed {rd : ActReads σ} {fuel : Nat} {name x : String} {a : Tree
 borrows a place. -/
 theorem Argued.unborrowed (laws : StateLaws σ) {rd : ActReads σ} {fuel : Nat} {nm : String → String}
     {as : List (String × Tree)} {ps : List (String × List (Act σ) × String)} (h : Argued rd fuel nm as ps) :
-    ∀ {st : State σ}, WF st → st.actsFormed (argumentActs ps) = true →
+    ∀ {st : State σ}, Extend.WF st → st.actsFormed (argumentActs ps) = true →
       (∀ z ∈ as, ∃ ak, z.2 = .node "atom" ak) →
       (∀ p ∈ ps, ∃ ty, RootTypes.valueTy (st.applyAll (argumentActs ps)) p.2.2 = some ty ∧ σ.referent ty = none) →
       ∀ z ∈ as, borrowedOutright (atomExpr z.2) = none := by

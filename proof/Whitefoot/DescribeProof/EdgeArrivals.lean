@@ -585,7 +585,7 @@ theorem edgesReachArrivals : EdgesReachArrivals := by
         unfold Strand.goesOn
         rw [modeM, framesM]
         rfl
-      have stepsZ := steps covered formed typed ways references referents alike keys writes expressions others R w permits
+      have stepsZ := steps covered formed typed ways references referents alike keys writes expressions others guarded R w permits
         src env start received h free z rest (soFar_before so (List.suffix_refl _))
       obtain ⟨inputs, _, edge⟩ := stepsZ.enters (so.before _ (List.suffix_refl _)) s g stz callers o hd seen next foundZ
         pendZ modeZ framesZ m stm f
