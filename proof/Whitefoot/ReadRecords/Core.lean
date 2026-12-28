@@ -42,6 +42,14 @@ inductive Form where
   /-- A constant that a body reads at a place, no whole read of an integer: the
   rows start each place at a binding [CONST-2]. -/
   | constantPlace
+  /-- An entry of an effect row whose steps select nothing of their type. -/
+  | unreadRow
+  /-- A contract block that gives no clauses [REL-1]. -/
+  | unreadContract
+  /-- A postcondition of one of several results at a route [REL-3]: a caller's
+  state holds the results as one value, and a route tells the variants of the
+  whole. -/
+  | routedResult
   /-- A written type that gives no closed type at an instance. -/
   | unreadType
   /-- A declaration whose instance does not derive with the reader's names,

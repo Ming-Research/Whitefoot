@@ -1983,6 +1983,7 @@ import Whitefoot.ReadRecords.GraphsProof
 import Whitefoot.ReadRecords.ProgramProof
 import Whitefoot.ReadRecords.InstanceNamesProof
 import Whitefoot.ReadBodies.Types
+import Whitefoot.ReadProgram.Callables
 import Whitefoot.ReadProgram.Constants
 import Whitefoot.ReadProgram.Instances
 import Whitefoot.ReadProgram.InstancesProof

@@ -1,0 +1,104 @@
+import Fixtures.ProgramSource
+import Whitefoot.ReadProgram.Callables
+
+/-!
+# The boundaries of a program's functions
+
+Each expected entry is written from [EFF-1], [WIN-2] and [REF-4], by the type
+the entry's parameter has.
+-/
+
+namespace Kernel.ReadProgram.Fixtures
+
+open Kernel.ReadRecords (instanceName)
+
+/-- Rows that name a field, an element, a measure, a part of a window and a
+range, and a parameter of a type argument's type. -/
+def rows : SourceProgram := bundle
+  "struct Pair {\n  low: u64;\n  high: u64;\n}\n\nfn field(p: &Pair) -> result: unit reads(p.low), writes(p.high) {\n  return unit;\n}\n\nfn push<T>(w: &Slots<T, 4>, x: T) -> result: unit writes(w.len), writes(w.next) {\n  return unit;\n}\n\nfn element(xs: &Array<Pair, 3>, i: u64, j: u64) -> result: unit reads(xs[i].low), writes(xs[i..j]) {\n  return unit;\n}\n\nfn bare(xs: &Array<Pair, 3>) -> result: unit writes(xs) {\n  return unit;\n}\n\nfn main() -> result: unit pure {\n  let w = slots_new::<u8, 4>();\n  push::<u8>(w: &w, x: 1_u8);\n  return unit;\n}\n"
+
+def named_ (src : SourceProgram) (fn : String) : Option Callable :=
+  (builtOf given src).callables.find? (·.inst.fn.name == fn)
+
+def entriesOf (src : SourceProgram) (fn : String) : Option (List Entry × List RowRegion) :=
+  (named_ src fn).map fun c => (c.row.map (·.entry), c.row.map (·.region))
+
+#guard entriesOf rows "field" == some
+  ([⟨.reads, "p", [.field "low"], false⟩, ⟨.writes, "p", [.field "high"], false⟩],
+   [{ path := [.field "low"] }, { path := [.field "high"] }])
+#guard entriesOf rows "push" == some
+  ([⟨.writes, "w", [.measure "len"], false⟩, ⟨.writes, "w", [.part .next], false⟩],
+   [{ path := [], selection := .measure "len" }, { path := [], selection := .window "next" }])
+#guard entriesOf rows "element" == some
+  ([⟨.reads, "xs", [.index "i", .field "low"], false⟩, ⟨.writes, "xs", [.range "i" "j"], false⟩],
+   [{ path := [.index "i", .field "low"] }, { path := [], selection := .interval "i" "j" }])
+#guard entriesOf rows "bare" == some ([⟨.writes, "xs", [], false⟩], [{ path := [] }])
+-- a type parameter is the instance's type
+#guard (named_ rows "push").map (·.params.map (·.2.text)) == some ["&Slots<u8, 4>", "u8"]
+#guard ((builtOf given rows).unreadCallables.map (·.form)) == []
+
+-- a name that is no field, measure or part of its type is unread
+#guard ((builtOf given (bundle
+  "struct Pair {\n  low: u64;\n}\n\nfn f(p: &Pair) -> result: unit reads(p.next) {\n  return unit;\n}\n\nfn main() -> result: unit pure {\n  return unit;\n}\n")).unreadCallables.map (·.form)) ==
+  [.unreadRow]
+
+/-! ## Contracts, of one result and of several -/
+
+def contracts : SourceProgram := bundle
+  "fn one<const n: u64>(x: u64) -> result: u64 pure contract {\n  requires x < n;\n  ensures result == x;\n} {\n  return x;\n}\n\nfn two(xs: &Slots<u8, 4>) -> (a: u64, b: u64) reads(xs) contract {\n  requires xs.len < 3_u64;\n  ensures a < b;\n} {\n  return 0_u64, 1_u64;\n}\n\nfn main() -> result: unit pure {\n  let k = one::<9>(1_u64);\n  return unit;\n}\n"
+
+/-- The setting's part that a contract's measures are read in. -/
+def measuring (b : Built) : RelSetting :=
+  ({ inv := b.inv, order := {}, consts := constantTable b.constants, rowPaths := fun _ _ => [], rowWrites := fun _ => [],
+     rowOp := fun _ => none, rowStored := fun _ _ => none, rowRefs := fun _ => [], component := fun _ => [],
+     Carried := Empty, carries := fun _ => [], carriedClause := fun e => e.elim, accessible := fun _ _ => true,
+     partDepth := 0 } : ChapterInput).relSetting
+
+def contractOf (src : SourceProgram) (fn : String) : Option Contract :=
+  let b := builtOf given src
+  (b.callables.find? (·.inst.fn.name == fn)).bind fun c => c.contract b.parts (measuring b) some
+
+def oneAt : Modules.Inst := ⟨.decl (bundleModuleOf contracts) "one", [[.const 9]], []⟩
+
+#guard (contractOf contracts "one").map (fun c => (c.params, c.result, c.requires.length, c.ensures.length)) ==
+  some (["x"], "result", 1, 1)
+#guard (contractOf contracts "one").any fun c => c.requires.any fun
+  | .rel (.cmp .lt (.name "x") (.name n)) => n == constantName (.parameter oneAt "n")
+  | _ => false
+-- a measure of a parameter is read as one, and each result as a field of the one value a call gives
+#guard (contractOf contracts "two").any fun c => c.result.endsWith " results"
+#guard (contractOf contracts "two").any fun c => c.requires.any fun
+  | .rel (.cmp .lt (.measure _ "len") (.lit 64 false 3)) => true
+  | _ => false
+#guard (contractOf contracts "two").any fun c => c.ensures.any fun e =>
+  match e.body with
+  | .rel (.cmp .lt (.field (.name x) "a") (.field (.name y) "b")) => x == c.result && y == c.result
+  | _ => false
+#guard ((builtOf given contracts).unreadCallables.map (·.form)) == []
+
+def boundaryOf_ (src : SourceProgram) (fn : String) : Option (Boundary Ty RelClause) :=
+  let b := builtOf given src
+  (b.callables.find? (·.inst.fn.name == fn)).bind fun c =>
+    c.boundary (measuring b) some (b.constants.map (constantName ·.id))
+
+-- chapter 9 has each result as an own ordinal, and the names the clauses bind
+#guard (boundaryOf_ contracts "two").map (fun d => (d.params.map (·.mode), d.results.length, d.requires.length, d.supplied)) ==
+  some ([.ref], 2, 1, false)
+#guard (boundaryOf_ contracts "two").map (fun d => d.ensures.map (·.results)) == some [["a", "b"]]
+#guard (boundaryOf_ contracts "one").any fun d => d.requires.any fun r =>
+  r.closed.contains "x" && r.closed.contains (constantName (.parameter oneAt "n"))
+
+/-! ## A function that no record defines -/
+
+def outside : SourceProgram := modules
+  "fn run() -> result: unit pure {\n  let x = 1_u64;\n  let y = pkg::a::probe(p: &x);\n  return unit;\n}\n"
+  "public fn probe(p: &u64) -> result: u64 writes(p) waits contract {\n  ensures result < 9_u64;\n} doc \"Asks.\";\n" ""
+  "" ""
+
+#guard (named_ outside "probe").map (fun c => (c.bodied, c.waits, c.row.map (·.entry), c.unread.length)) ==
+  some (false, true, [⟨.writes, "p", [], false⟩], 0)
+#guard (contractOf outside "probe").map (·.ensures.length) == some 1
+-- it is no function of the source
+#guard (named_ outside "probe").any fun c => ((builtOf given outside).source.fn? c.name).isNone
+
+end Kernel.ReadProgram.Fixtures

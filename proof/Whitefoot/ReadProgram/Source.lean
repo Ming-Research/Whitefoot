@@ -365,26 +365,29 @@ def nominalUnits (b : Parts) : List Piece :=
       else none
   | _ => []
 
+/-- The declaration `d` of module `m` in record `f` at an instance of it. -/
+def pieceOf (b : Parts) (i : Inst) (m : ModId) (f : FileId) (d : DeclView) : Piece :=
+  let scope := NameScope.of b.given.modules b.given.types b.raw m f d
+  let nt := (typeBinders d.header.generics).length
+  let calls := Modules.callsOf b.given.modules b.typed i
+  let called (c : CallW) : Option Inst :=
+    (calls.findSome? fun
+      | .inst j s => if s == c.site then some j else none
+      | .op .. => none).orElse fun _ =>
+    -- a clause's call is in no typed body
+    ((calleeView scope nt 0 c).bind fun v => Modules.stepOf b.given.modules b.typed m f i { callee := v, site := c.site }).bind fun
+      | .inst j _ => some j
+      | .op .. => none
+  match declarationNode b.trees f d, instanceArgs b.inv nt i.tys, instanceFns b.inv i.fns with
+  | some n, some (σ, ρ), some φ =>
+    { inst := some i, name := b.name i, site := d.site, production := n.prod,
+      out := named { scope, name := b.name, called, inst := some (i, σ, ρ, φ) } n .ident (.lower, b.name i) }
+  | _, _, _ => { inst := some i, name := b.name i, site := d.site, production := "",
+                 out := { unread := [{ site := d.site, form := .unbuiltDeclaration }] } }
+
 /-- The function of an instance, or nothing for one without a source body. -/
 def functionUnit (b : Parts) (i : Inst) : Option Piece :=
-  (Modules.definitionOf b.raw i.fn).map fun (m, f, d) =>
-    let scope := NameScope.of b.given.modules b.given.types b.raw m f d
-    let nt := (typeBinders d.header.generics).length
-    let calls := Modules.callsOf b.given.modules b.typed i
-    let called (c : CallW) : Option Inst :=
-      (calls.findSome? fun
-        | .inst j s => if s == c.site then some j else none
-        | .op .. => none).orElse fun _ =>
-      -- a clause's call is in no typed body
-      ((calleeView scope nt 0 c).bind fun v => Modules.stepOf b.given.modules b.typed m f i { callee := v, site := c.site }).bind fun
-        | .inst j _ => some j
-        | .op .. => none
-    match declarationNode b.trees f d, instanceArgs b.inv nt i.tys, instanceFns b.inv i.fns with
-    | some n, some (σ, ρ), some φ =>
-      { inst := some i, name := b.name i, site := d.site, production := n.prod,
-        out := named { scope, name := b.name, called, inst := some (i, σ, ρ, φ) } n .ident (.lower, b.name i) }
-    | _, _, _ => { inst := some i, name := b.name i, site := d.site, production := "",
-                   out := { unread := [{ site := d.site, form := .unbuiltDeclaration }] } }
+  (Modules.definitionOf b.raw i.fn).map fun (m, f, d) => pieceOf b i m f d
 
 /-- Every declaration, in the order in which their offsets lie. -/
 def unitsOf (b : Parts) : List Piece := nominalUnits b ++ b.instances.filterMap (functionUnit b)

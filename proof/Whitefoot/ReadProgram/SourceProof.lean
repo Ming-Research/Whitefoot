@@ -134,6 +134,8 @@ theorem function_inst {b : Parts} {i : Inst} {u : Piece} (h : functionUnit b i =
   unfold functionUnit at h
   obtain ⟨⟨m, f, d⟩, _, rfl⟩ := Option.map_eq_some_iff.1 h
   dsimp only
+  unfold pieceOf
+  dsimp only
   split <;> exact ⟨rfl, rfl⟩
 
 theorem name_injective {b : Parts} {i j : Inst} (e : b.name i = b.name j) : i = j := by
