@@ -94,4 +94,25 @@ def instanceStop (short : Bool) : Option (Nat × Nat × String × String) := do
 #guard instanceStop false == some (2, 2, Subscripts.past, Subscripts.past)
 #guard instanceStop true == some (2, 1, Subscripts.past, "finished")
 
+/-- A synthetic row distinguishes failure in the walk from failure in its
+continuation. A record already present on entry survives an empty walk. -/
+def walkCut (empty : Bool) : Option (String × String) := do
+  let (src, rd, s, q) ← reading false "f(a: &c[0_u64], b: p^[i][q^]);"
+  let (_, a, _) ← third 5 false q
+  let call ← s.stmt.own.find? (·.prod == "call")
+  let [(some x, first), (some y, second)] := callArgs call.kids | none
+  let args := if empty then [] else [(x, first), (y, second)]
+  let run := withArgs (Q := SourcePt) Fixture.params src act rd.names 60 args
+  let p := Place.binding act (← rd.names.lookup "c")
+  let records : List RowEvent := [.access { kind := .read, place := p } none]
+  let .stuck why := execRow {} (run fun _ => .outside "continuation") a.store [] | none
+  let result ← match execRow {} (run fun _ => .finish (.ret [])) a.store records with
+    | .ok _ [_] (.ret []) => some "returned"
+    | .stuck reason => some reason
+    | _ => none
+  return (why, result)
+
+#guard walkCut true == some ("continuation", "returned")
+#guard walkCut false == some (Subscripts.past, Subscripts.past)
+
 end ArgumentStops
