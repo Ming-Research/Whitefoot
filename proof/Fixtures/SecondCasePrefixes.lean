@@ -16,35 +16,15 @@ open Kernel OwnFixture ReadyArrivalsProof
 
 variable {env : Env} {m : M} {s : StrandId} {strand : Strand Pt} {f : F}
 
-theorem runningAll_at {test : Strand Pt → F → Bool} (ok : runningAll m test = true)
-    (run : RunningFrame secondCaseLowered env m s strand f) : test strand f = true := by
-  obtain ⟨_, hend, hst, hpend, hmode, rest, hframes⟩ := run
-  have hf : m.strands.find? (·.id == s) = some strand := hst
-  unfold runningAll at ok
-  rw [hend] at ok
-  have h := List.all_eq_true.mp (Bool.or_eq_true_iff.mp ok |>.resolve_left (by decide))
-    strand (List.mem_of_find?_eq_some hf)
-  rw [hpend, hmode, hframes] at h
-  exact h
+theorem passed (env : Env) : Passed env := .of_walk walked (fun _ h => h) env
 
-theorem free (x : M) (h : node x = true) : envFree secondCaseLowered x = true := by
-  unfold node at h
-  simp only [Bool.and_eq_true] at h
-  exact h.1.1.1.1
-
-theorem live_empty (hr : Reaches secondCaseLowered env start m) (he : m.ended = none) :
-    Reaches secondCaseLowered inputs start m := by
-  rcases reaches_empty walked free (reaches_unordered hr) with h | ⟨_, _, ht⟩
-  · exact h
-  · exact False.elim ((terminate_from ht).not_live he)
-
-theorem live_node (hr : Reaches secondCaseLowered env start m) (he : m.ended = none) :
-    node m = true := walk_reaches walked (live_empty hr he)
+theorem free (x : M) (h : nodeB x = true) : envFree secondCaseLowered x = true :=
+  (quiet_of (Bool.and_eq_true_iff.1 h).1).free
 
 /-- The conjunction in a snapshot can never recover after a failed
 check. Follow any successor to a leaf, where the walk requires it. -/
 private theorem walk_good {n : Nat} {k : Snapshot}
-    (hw : walk secondCaseLowered inputs node advance leaf n k m = true) : k.ok = true := by
+    (hw : walk secondCaseLowered inputs nodeB advance leaf n k m = true) : k.ok = true := by
   induction n generalizing k m with
   | zero => rw [walk_zero] at hw; cases hw
   | succ n ih =>
@@ -61,7 +41,7 @@ private theorem walk_good {n : Nat} {k : Snapshot}
 
 private theorem snapshot_at {ms : List M} (ex : Execution secondCaseLowered env ms) :
     ∀ (i : Nat) (x : M), (fromStart ms)[i]? = some x → x.ended = none →
-    ∃ (n : Nat) (k : Snapshot), walk secondCaseLowered inputs node advance leaf n k x = true ∧
+    ∃ (n : Nat) (k : Snapshot), walk secondCaseLowered inputs nodeB advance leaf n k x = true ∧
       k.current = x ∧ (arrivalRecords reading.joinOf reading.preds reading.opens (fromStart ms))[i]? = some k.records ∧
       (k.ok = true → runningAll x (checkFrame x k.records k.wits) = true)
   | 0, x, hx, _ => by

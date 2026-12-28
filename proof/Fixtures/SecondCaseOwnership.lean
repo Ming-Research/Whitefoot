@@ -2,6 +2,7 @@ import Whitefoot.SecondCaseOwnership
 import Whitefoot.SecondCaseWalk
 import Whitefoot.SecondCaseProof.Acceptance
 import Fixtures.SecondCaseAnswers
+import Fixtures.SecondCaseJoint
 import Fixtures.SecondCaseRealizes
 
 /-!
@@ -56,11 +57,32 @@ theorem ownership (holes : NoHoleObserved)
       (secondCaseRealized secondCaseLowered env { node := some } valuation).analysis f.point.1 = some an →
       staticValid an f.point.2 r = true →
       ∀ q ∈ heldTargets m.store (.binding f.act r), m.store.placeExists q = true) := by
-  have reach := live_empty run.1 run.2.1
-  have record := walk_reaches walked reach
-  simp only [node, Bool.and_eq_true] at record
+  obtain ⟨reach, quiet⟩ := (passed env).open_ m run.1 run.2.1
   exact secondCaseOwnership Lowered Pt secondCaseLowered env { node := some } valuation secondCaseAccepted
-    holes live refs provesHoldsOfCover (realizes env) (covered env) (sound env) (agrees env)
-    m s st f f.point.1 f.point.2 run.1 (fun _ passed _ => facts passed) record.1.1.1.2 (clean reach) run rfl
+    holes live refs provesHoldsOfCover (realizes (passed env)) (covered env) (sound env) (agrees env)
+    m s st f f.point.1 f.point.2 run.1 (fun _ reach _ => facts (passed env) reach) quiet.record (clean reach) run rfl
+
+/-- `ownership` from the joint invariant alone: the coverage, the answers, the
+realization, the absence of a race and what the machines passed show are its
+conclusions. -/
+theorem ownership_of (walked : Enumerated) (holes : NoHoleObserved)
+    (live : ConsumedNotReused) (refs : ValidReferenceExists) (env : Env)
+    (m : M) (s : StrandId) (st : Strand Pt) (f : F)
+    (run : RunningFrame secondCaseLowered env m s st f) :
+    (∀ (b : Body String) (nd : Node String), secondCaseProg[f.point.1]? = some b →
+      b.nodes[f.point.2]? = some nd → ∀ e ∈ nd.evs.head?.toList, ∀ p ∈ e.places,
+      ∀ (base : RPlace String) (t : String) (i : Sym), p = base.extend [.index t i] →
+      ∀ sel, resolvePlace secondCaseCells b (valuation m f) m.store f.act p = some sel →
+        ∀ q ∈ sel.places, m.store.holds q = true) ∧
+    (∀ (a : AState String) (x : String),
+      (secondCaseRealized secondCaseLowered env { node := some } valuation).stateAt f.point.1 f.point.2 = some a →
+      x ∈ a.live → m.store.holds (Place.binding f.act x) = true) ∧
+    (∀ (an : Analysis String) (r : String),
+      (secondCaseRealized secondCaseLowered env { node := some } valuation).analysis f.point.1 = some an →
+      staticValid an f.point.2 r = true →
+      ∀ q ∈ heldTargets m.store (.binding f.act r), m.store.placeExists q = true) := by
+  have here := walked.passed env
+  exact secondCase_owns holes live refs ⟨⟨realizes here, answered walked env, run.1,
+    (here.open_ m run.1 run.2.1).2.record, raceFree walked run.1, rfl, fun _ reach _ => facts here reach⟩, ⟨s, run⟩, rfl⟩
 
 end SecondCaseRuns.LoweredWalk

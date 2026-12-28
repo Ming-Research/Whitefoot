@@ -75,6 +75,9 @@ import Fixtures.SupportChecks
 import Fixtures.PathChecks
 import Fixtures.SecondCasePath
 import Fixtures.SecondCaseDump
+import Fixtures.SecondCaseStarts
+import Fixtures.SecondCaseQuiet
+import Fixtures.SecondCaseJoint
 import Fixtures.SecondCaseWalk
 import Fixtures.ActChecks
 import Fixtures.PinnedActs

@@ -1,4 +1,4 @@
-import Fixtures.SecondCasePath
+import Fixtures.SecondCaseJoint
 
 namespace SecondCaseRuns.LoweredWalk.Dump
 open Kernel OwnFixture StateProof PathInstances StatementInstances EntryReturnInstances ReferentVersions
@@ -234,21 +234,33 @@ def why (prev m : M) (records : ArrivalState Pt) (old : List Trail) : String :=
       | _, _ => " no body"
     | _, _ => " no arrival or point")
 
+def checks (m : M) (records : ArrivalState Pt) (ts : List Trail) : String :=
+  (if quietB m then "" else s!"\nNOT QUIET {m.strands.map fun s => s.frames.map (·.point)}: free {envFree secondCaseLowered m} record {m.record} members {m.members.length} objects {m.objects.length} input {readsNoInput secondCaseLowered m} local {rowsStayLocalAt secondCaseLowered inputs m} names {copyNamesAt secondCaseLowered m} live {statementObjectsLiveB m}") ++
+  String.join ((readyOf m).map fun (id, f) =>
+    let strand := m.strands.find? (·.id == id)
+    if (strand.map fun s => rowB m s f && standsAt m records ts s f).getD false then "" else
+    s!"\nNOT STANDING {f.point} act {repr f.act} row {(strand.map (rowB m · f)).getD false}" ++
+    match ts.find? (fun t => decide (t.act = f.act)), records.get (recordKey id f), secondCasePointOf f.point,
+        secondCaseStateAt f.point.1 f.point.2 with
+    | some t, some r, some p, some st =>
+      s!" act {decide (f.act = (id, f.point.1))} fn {decide (t.fn = f.point.1)} point {decide (t.stand.point = p)} {pt t.stand.point} {pt p} last {decide (r.last = f.point)} entry {sameStore r.entry t.store} took {r.took.length} opened {r.opened.length} store {sameStore t.stand.arrival.store m.store} history {decide (@Eq ValidityDigest t.stand.arrival.history (ValidityDigest.ofTrace m.trace))} operands {operandsB m f st t.stand.arrival}"
+    | t, r, p, st => s!" trail {t.isSome} record {r.isSome} point {p.isSome} state {st.isSome}")
+
 partial def run (m : M) (records : ArrivalState Pt) (ts : List Trail) (n : Nat) : String :=
   match nextMachines secondCaseLowered inputs m with
   | [] => s!"END at {n}, {m.strands.map fun s => s.frames.map (·.point)}, ended {m.ended.isSome}, trails {ts.map fun t => pt t.stand.point}"
   | x :: _ =>
     let records := arrivalsInto reading.joinOf reading.preds reading.opens records (stepArrivals m x) x
     match moveTrails m x records (readyOf x) ts with
-    | some us => run x records us (n + 1)
+    | some us => checks x records us ++ run x records us (n + 1)
     | none => match moveTrails' m x records (readyOf x) ts with
-    | some us => s!"PASSED OVER at {n + 1}{why m x records ts}\n" ++ run x records us (n + 1)
+    | some us => s!"PASSED OVER at {n + 1}{why m x records ts}\n" ++ checks x records us ++ run x records us (n + 1)
     | none => s!"FAILED at {n + 1}{why m x records ts}"
 
 #eval IO.println (
   let records := arrivalsInto reading.joinOf reading.preds reading.opens [] (startArrivals start) start
   match moveTrails start start records (readyOf start) [] with
-  | some ts => run start records ts 0
+  | some ts => checks start records ts ++ run start records ts 0
   | none => s!"FAILED at start{why start start records []}")
 
 end SecondCaseRuns.LoweredWalk.Dump

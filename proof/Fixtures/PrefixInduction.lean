@@ -12,17 +12,17 @@ def snapshot (m : M) : List M → Snapshot
   | u :: us => advance (snapshot u us) m
 
 def follows (m : M) (xs : List M) : Prop :=
-  ∃ n, walk secondCaseLowered inputs node advance leaf n (snapshot m xs) m = true ∧
+  ∃ n, walk secondCaseLowered inputs nodeB advance leaf n (snapshot m xs) m = true ∧
     (snapshot m xs).current = m ∧
     ∃ ms, RunTo secondCaseLowered inputs ms xs.length ∧ ms xs.length = m ∧ prior ms xs.length = xs
 
 /-- Replay the previous turn on the same sequence, including its entry. -/
 theorem replay {ms : Nat → M} {n : Nat} (run : RunTo secondCaseLowered inputs ms n)
     (none : NoneTaken (ms n)) :
-    ∃ fuel, walk secondCaseLowered inputs node advance leaf fuel (snapshot (ms n) (prior ms n)) (ms n) = true ∧
+    ∃ fuel, walk secondCaseLowered inputs nodeB advance leaf fuel (snapshot (ms n) (prior ms n)) (ms n) = true ∧
       (snapshot (ms n) (prior ms n)).current = ms n := by
   refine indexedPrefixes (fun seq i =>
-    ∃ fuel, walk secondCaseLowered inputs node advance leaf fuel (snapshot (seq i) (prior seq i)) (seq i) = true ∧
+    ∃ fuel, walk secondCaseLowered inputs nodeB advance leaf fuel (snapshot (seq i) (prior seq i)) (seq i) = true ∧
       (snapshot (seq i) (prior seq i)).current = seq i) ?_ run none
   intro seq i taken _ ih
   cases i with
