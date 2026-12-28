@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.DeliveryScope
 import Whitefoot.DescribeProof.Forms.ObjectStatements
 import Whitefoot.DescribeProof.Forms.SharingHead
 import Whitefoot.DescribeProof.Forms.SharingJumps
@@ -204,7 +205,8 @@ theorem sharing_expression {R : Reader} {source : SourceProgram} {env : Env} {st
     (mem : e ∈ rowExprs pi.stmt)
     (makes : (∃ op args, objectOf (R.params source) (R.source source) e = some (op, args)) ∨
       ∃ callee args, spawnOf (R.params source) (R.source source) e = some (callee, args))
-    (delivers : DeliveriesStay fn f.point.pos) : SharingRow R source env m prior s f strand := by
+    (covered : StepStaysCovered) (described : R.Described source env start (m :: prior)) :
+    SharingRow R source env m prior s f strand := by
   have edge := row.some_ (H.listed h.accepts h.reads).1
   rw [opening_at H] at edge
   have root := RootTypes.root_of (RootTypes.stmt_derived h.reads H.mem H.stands)
@@ -212,7 +214,8 @@ theorem sharing_expression {R : Reader} {source : SourceProgram} {env : Env} {st
   obtain ⟨original, kids⟩ := row.sharing_kids (grown_at h.reads H.mem H.stands) form mem makes edge
   rcases makes with ⟨op, args, made⟩ | ⟨callee, args, spawn⟩
   · have reach := newest_reached so.execution
-    exact object_goes h H row kids mem made delivers (machine_plain h free reach) free reach others expressions writes
+    exact object_goes h H row kids mem made (deliveries_stay h covered free so described H)
+      (machine_plain h free reach) free reach others expressions writes
   · exact start_goes h H row kids mem spawn free so.execution others expressions writes
 
 end Kernel.FormsProof

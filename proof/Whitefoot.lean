@@ -1556,6 +1556,7 @@ import Whitefoot.DescribeProof.Forms.Stores
 import Whitefoot.DescribeProof.Forms.Unreferred
 import Whitefoot.DescribeProof.Forms.Acts
 import Whitefoot.DescribeProof.Forms.Held
+import Whitefoot.DescribeProof.Forms.DeliveryScope
 import Whitefoot.DescribeProof.Forms.Edges
 import Whitefoot.DescribeProof.Forms.Start
 import Whitefoot.DescribeProof.Forms.Params

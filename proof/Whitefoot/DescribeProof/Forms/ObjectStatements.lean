@@ -190,6 +190,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 /-- A delivery whose continuation leaves no root leaves no atomic statement's
 block. -/
 def DeliveriesStay (fn : SourceFn) (pos : SPos) : Prop :=
+  prodAt fn.body pos = some "give_stmt" →
   ∀ at_ x q, enclosingInit fn.body pos = some (at_, x) → followingWith fn.body at_ = some q →
     throughCompletion fn.body pos 0 (stmtContinuation posInfo fn pos q) = stmtContinuation posInfo fn pos q
 
@@ -221,9 +222,9 @@ theorem object_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
       rcases kind with ⟨kind, _⟩ | ⟨kind, _⟩ <;> rw [kind] <;> decide
     refine binding_goes h H source open_ makes kids mem object ret passed (second_row H open_ f.act fun pi' same =>
       jumps f.act pi' same) (fun q next => ?_) free reach others expressions writes
-    rcases kind with ⟨_, rfl⟩ | ⟨_, init⟩
+    rcases kind with ⟨_, rfl⟩ | ⟨give, init⟩
     · exact SiteResume.continuation_stays H.stands next 0
-    · exact delivers at0 x q init next
+    · exact delivers (by simp [prodAt, H.stands, ← open_.kind, give]) at0 x q init next
   | keeps phase late makes =>
     rw [← at_] at makes
     refine keeping_goes h H source open_ makes kids mem object (late.imp_right And.left) ?_ plain
