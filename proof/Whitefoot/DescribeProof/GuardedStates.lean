@@ -351,7 +351,7 @@ theorem guardedStatesTyped : GuardedStatesTyped := by
         obtain rfl := Option.some.inj (found.symm.trans there)
         exact shared
       have previous := running_of_stepAt step
-      obtain ⟨ob0, found0, shared0⟩ := atGuard reach0 previous (ending_strands step previous running).symm
+      obtain ⟨ob0, found0, shared0⟩ := atGuard reach0 previous (AtomicPoints.ending_strands step previous running).symm
       have life := (OtherStep.Inv.step inv0 step).life o
       rw [found0, found] at life
       exact life.1.trans shared0
