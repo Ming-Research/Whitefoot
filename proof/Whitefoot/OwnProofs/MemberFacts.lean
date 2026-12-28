@@ -17,6 +17,8 @@ namespace Kernel
 
 namespace InOrder
 
+open _root_.Kernel.InOrder.Numbering
+
 section
 variable {C P : Type} [Code C P] [PointReading P] {c : C} {env : Env} {u v x y z : Machine P} {src : StepSource}
 
@@ -108,8 +110,6 @@ end
 
 /-! ## Creations -/
 
-open _root_.Kernel.InOrder.Numbering
-
 variable {C P Ty : Type} [Code C P] [PointReading P] [DecidableEq Ty] {R : Realized C P Ty} {sizes : Extra}
   {last : Machine P}
 
@@ -118,12 +118,13 @@ local notation "mapped" => strand Point.own (stack R.nodeOf) (boundary sizes)
 local notation "back" => base (ofExtra sizes)
 local notation "S" => inOrder R sizes last
 
-omit [DecidableEq Ty] in
+omit [Code C P] [DecidableEq Ty] in
 theorem view_injective {u v : Machine P} (eq : view u = view v) : u = v := by
   have same := congrArg back eq
   rw [base_project, base_project] at same
   exact same
 
+omit [DecidableEq Ty] in
 /-- A step of the run reads a step of the execution, or none. -/
 theorem base_goes {a b : Machine (Point P)} {src : StepSource} (goes : (S).Goes a src b) :
     Reaches R.code R.env (back a) (back b) := by
@@ -141,12 +142,14 @@ theorem base_goes {a b : Machine (Point P)} {src : StepSource} (goes : (S).Goes 
     · rw [from_, mid.from_]
       exact .refl _
 
+omit [DecidableEq Ty] in
 theorem base_passes {a b : Machine (Point P)} (path : (S).Passes a b) : Reaches R.code R.env (back a) (back b) := by
-  have path : StepPath (S).Goes a b := path
+  replace path : StepPath (S).Goes a b := path
   induction path with
   | refl => exact .refl _
   | step _ _ _ _ first _ ih => exact Lineage.append (base_goes first) ih
 
+omit [DecidableEq Ty] in
 /-- A step of the run from a machine of the execution is taken for a step of the
 strand there. -/
 theorem goes_timed {u : Machine P} {b : Machine (Point P)} {s : StrandId} (goes : (S).Goes (view u) (.strand s) b) :
@@ -241,8 +244,8 @@ theorem live_view (u : Machine P) : (view u).statementsLive ↔ u.statementsLive
       · exact .inl held
       · exact .inr ((begun o st.mode).trans begun_))
   · intro live x mem o holds
-    obtain ⟨st, mem, rfl⟩ := List.mem_map.mp mem
-    exact live st mem o (by
+    obtain ⟨st, there, rfl⟩ := List.mem_map.mp mem
+    exact live st there o (by
       rcases holds with held | begun_
       · exact .inl held
       · exact .inr ((begun o st.mode).symm.trans begun_))
@@ -251,6 +254,7 @@ section
 variable {u : Machine P} {s : StrandId} {t : Strand (Point P)} {g : Frame (Point P)} {gs : List (Frame (Point P))}
   {st : Strand P} {f : Frame P} {rest : List (Frame P)}
 
+omit [DecidableEq Ty] in
 /-- What a row that begins an atomic statement asks of its strand's frames. -/
 theorem Faces.outside (k : Faces R sizes u s t g gs st f rest) (at? : Option (Ctx Ty × AState Ty × Node Ty))
     (nodesAt : Nat → Nat → Option (Ctx Ty × AState Ty × Node Ty)) :
@@ -268,6 +272,7 @@ theorem Faces.outside (k : Faces R sizes u s t g gs st f rest) (at? : Option (Ct
     obtain ⟨c, a, node⟩ := x
     cases R.result u st f <;> rfl
 
+omit [DecidableEq Ty] in
 theorem Faces.stateFit (k : Faces R sizes u s t g gs st f rest) (at? : Option (Ctx Ty × AState Ty × Node Ty)) :
     rowStateFit at? u.store g.act ((S).result (view u) t g) = rowStateFit at? u.store f.readAct (R.result u st f) := by
   rw [k.result_eq, k.act]
@@ -281,7 +286,7 @@ theorem Faces.stateFit (k : Faces R sizes u s t g gs st f rest) (at? : Option (C
       change openStateFit c u.store store f.readAct node (control _ _ ctl) = openStateFit c u.store store f.readAct node ctl
       rw [← openStateFit_shape, control_shape, openStateFit_shape]
 
-omit [Code C P] [PointReading P] in
+omit [Code C P] [PointReading P] [DecidableEq Ty] in
 /-- A frame's statement is that of its node. -/
 theorem statementAt_node {Q : Type} {n' : NodeMap Q Ty} {n : NodeMap P Ty} {g : Frame Q} {f : Frame P}
     (prog : OwnProgram Ty) (same : n' g.point = n f.point) : statementAt prog n' g = statementAt prog n f := by
@@ -335,9 +340,9 @@ end
 
 variable {u : Machine P}
 
-omit [DecidableEq Ty] in
+omit [Code C P] in
 /-- A guard reads the state its statement names. -/
-theorem guard_view [DecidableEq Ty] (stood : Stood R.nodeOf R.prog u) {st : Strand P} (mem : st ∈ u.strands) :
+theorem guard_view (stood : Stood R.nodeOf R.prog u) {st : Strand P} (mem : st ∈ u.strands) :
     guardStateFit R.tc R.prog (nodes R.nodeOf) (view u) (mapped st) = guardStateFit R.tc R.prog R.nodeOf u st := by
   have go := (stood st mem).2
   unfold guardStateFit
@@ -413,15 +418,15 @@ do. -/
 theorem Ordered.statesFit (h : Ordered R sizes last) (p : Passed R sizes last u)
     (fit : Reading.StatesFit R.code R.env R.tc R.pr R.prog R.nodeOf u) : (S).StatesFitAt (view u) where
   guardFit live _ x mem := by
-    obtain ⟨st, mem, rfl⟩ := List.mem_map.mp mem
-    exact (guard_view (h.stood p) mem).trans (fit.guardFit live st mem)
+    obtain ⟨st, there, rfl⟩ := List.mem_map.mp mem
+    exact (guard_view (h.stood p) there).trans (fit.guardFit live st there)
   openFit s t g fn j running at_ := by
     obtain ⟨u', st, f, rest, gs, eq, p', k⟩ := h.source running
     obtain rfl := view_injective eq
     exact (k.stateFit (last := last) _).trans (fit.openFit s st f fn j k.running (k.node.symm.trans at_))
   closeFit live _ x mem := by
-    obtain ⟨st, mem, rfl⟩ := List.mem_map.mp mem
-    exact delivered_view (h.stood p) mem (fit.closeFit live st mem)
+    obtain ⟨st, there, rfl⟩ := List.mem_map.mp mem
+    exact delivered_view (h.stood p) there (fit.closeFit live st there)
 
 theorem Ordered.contentsFit (h : Ordered R sizes last) (p : Passed R sizes last u)
     (fit : Reading.ContentsFit R.code R.env R.tc R.pr R.prog R.nodeOf u) : (S).ContentsFit (view u) where
@@ -448,6 +453,7 @@ theorem Ordered.outsideState (h : Ordered R sizes last)
   obtain rfl := view_injective eq
   exact (k.outside (last := last) _ _).trans (outside s st f fn j k.running (k.node.symm.trans at_))
 
+omit [Code C P] [DecidableEq Ty] in
 /-- Between two machines of the execution the strands hold and wait on what they
 do at the earlier one. -/
 theorem mid_live {t : Strand P} {b : Machine (Point P)} (mid : Mid R sizes u t b)
@@ -554,24 +560,21 @@ theorem Ordered.headers (h : Ordered R sizes last) (headers : Reading.HeadersMat
         have real := headers u s st f rest o hd seen next' fn j c a node ⟨p.reach, h.untaken p⟩ live look pending md'
           due others shape at' inBody
         have val : (S).val (view u) (own f) = R.val u f :=
-          valuation_project (ofExtra sizes) R.nodeOf R.val u (fun _ _ _ e => by cases e)
+          valuation_project (ofExtra sizes) R.nodeOf R.val u (f := own f) (fun _ _ _ e => by cases e)
         have types := funext fun store => stackRootTy_keys (n := R.nodeOf) (n' := nodes R.nodeOf) R.prog store rfl
           (standing_keys R.code stand)
         refine ⟨real.1, ?_⟩
         rw [val]
-        rw [show guardRealizes c (S).prog (S).nodeOf (mapped st).frames (R.val u f) (view u).store (own f).act a node =
-          guardRealizes c R.prog R.nodeOf (readFrames R.nodeOf st.frames) (R.val u f) u.store f.readAct a node from ?_]
-        · exact real.2
-        · funext y acc
+        refine (congrArg (fun g => Test.attemptsAll (hd.held o) g (hd.test (seen.map (·.1))) u.store []) ?_).trans
+          real.2
+        funext y acc
+        have here' := congrFun types u.store
+        cases y with
+        | read =>
           unfold guardRealizes
-          rw [here]
-          have here' := congrFun types u.store
-          cases y with
-          | read =>
-            dsimp only
-            rw [here']
-            rfl
-          | _ => rfl
+          dsimp only
+          (rw [here, here']) <;> rfl
+        | _ => rfl
     | _ => rw [md'] at md; cases md
 
 /-- The premises of the relation at a machine of the run. -/
@@ -598,9 +601,9 @@ theorem Ordered.edges (h : Ordered R sizes last)
   obtain ⟨u, s, st, f, rest, gs, rfl, p, k, there⟩ := h.runs real holds facts runs
   obtain ⟨ctl, row, rfl⟩ := k.ran ran
   have fit := edges.2 u st f fn j there b node body atBody scopes store evs ctl row
-  rw [← fit, k.act]
-  change edgeMovesFit R.tc b f.readAct t.reach (Code.rowAt (Program.mk R.code) g.point g.act) g.point u.store _ _ = _
-  rw [k.code, show t.reach = st.reach by rw [k.same]; rfl]
+  rw [← fit]
+  change edgeMovesFit R.tc b g.act t.reach (Code.rowAt (Program.mk R.code) g.point g.act) g.point u.store _ _ = _
+  rw [k.code, show t.reach = st.reach by rw [k.same]; rfl, k.act]
   unfold edgeMovesFit
   dsimp only
   refine congrArg (and _) (congrArg (fun q => List.all _ q) (funext fun x => ?_))

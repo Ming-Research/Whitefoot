@@ -77,7 +77,7 @@ end
 variable {R : Realized C P Ty}
 
 /-- A machine's rows as the relation reads them are as the simulation asks. -/
-theorem rows_of_read {u : Machine P} (stood : Stood R.nodeOf R.prog u) (points : PointsRead R u)
+theorem rows_of_read {u : Machine P} (stood : Stood R.nodeOf R.prog u)
     (rows : Reading.RowsRealize R.code R.env R.tc R.pr R.prog R.nodeOf R.val u) : RowsAt R u := by
   intro s st f rest running frames
   rcases (rows s st f rest running frames).2 with ⟨fn, j, at_, ok, _⟩ | ends
@@ -105,9 +105,9 @@ theorem ordered_of_read {sizes : Extra} {last : Machine P}
     fun u _ none_ => points_of_read (rows u none_)
   have stands : ∀ u, Reaches R.code R.env (Machine.start R.code) u → NoneTaken u → Stood R.nodeOf R.prog u :=
     fun u reach none_ => stood_of entry
-      (fun u reach none_ stood => rows_of_read stood (points u reach none_) (rows u none_)) points reach none_
+      (fun u reach none_ stood => rows_of_read stood (rows u none_)) points reach none_
   exact ⟨path, limit, entry, fun u reach none_ =>
-    rows_of_read (stands u reach none_) (points u reach none_) (rows u none_), points⟩
+    rows_of_read (stands u reach none_) (rows u none_), points⟩
 
 /-! ## The rows of the run -/
 
@@ -190,7 +190,7 @@ theorem Ordered.rows_realize (h : Ordered R sizes last)
   · subst eq
     exact (ends_silent k.top ends).elim
 
-omit [PointReading P] [DecidableEq Ty] in
+omit [PointReading P] in
 /-- What the entry's caller gives does not depend on the points. -/
 theorem entry_read (e : EntryRealized R.code R.tc R.prog R.nodeOf) :
     EntryRealized (Program.mk R.code) R.tc R.prog (nodes R.nodeOf) where
@@ -217,6 +217,7 @@ theorem Ordered.creations (h : Ordered R sizes last)
     walks u s st f store evs kind w x d q' ⟨k.running, h.untaken p⟩ row
   exact ⟨fn, j, b, node, y, src, ty, k.node.trans at_, facts⟩
 
+omit [DecidableEq Ty] in
 /-- What the environment gives a step depends on the origin of its frame. -/
 theorem controlValues_control (clock : Numbering) (env : Env) (c : Ctx Ty) (val : Valuation)
     (prog : OwnProgram Ty) (node : Node Ty) (store : Store) (n : NodeMap P Ty) (u : Machine P)
@@ -276,12 +277,36 @@ theorem attemptsAll_row (k : Control P → Control (Point P)) (r : StrandReach)
     (same : ∀ x s acc, check' (row k x) s acc = check x s acc) (x : Row P) (s : Store) (acc : List RowEvent) :
     (row k x).attemptsAll r check' s acc = x.attemptsAll r check s acc := by
   induction x generalizing s acc with
-  | finish | outside => exact same _ s acc
-  | _ =>
-    simp only [row, Row.attemptsAll]
-    refine congr (congrArg and (same _ s acc)) ?_
+  | finish x => exact same (.finish x) s acc
+  | outside x => exact same (.outside x) s acc
+  | read p next ih =>
+    have here := same (.read p next) s acc
+    simp only [row] at here
+    simp only [row, Row.attemptsAll, here]
+    refine congrArg _ ?_
     repeat' split
-    all_goals first | rfl | apply_assumption
+    all_goals first | rfl | apply ih | simp_all
+  | consume p next target ih =>
+    have here := same (.consume p next target) s acc
+    simp only [row] at here
+    simp only [row, Row.attemptsAll, here]
+    refine congrArg _ ?_
+    repeat' split
+    all_goals first | rfl | apply ih | simp_all
+  | write p v next ih =>
+    have here := same (.write p v next) s acc
+    simp only [row] at here
+    simp only [row, Row.attemptsAll, here]
+    refine congrArg _ ?_
+    repeat' split
+    all_goals first | rfl | apply ih | simp_all
+  | claim p update next ih =>
+    have here := same (.claim p update next) s acc
+    simp only [row] at here
+    simp only [row, Row.attemptsAll, here]
+    refine congrArg _ ?_
+    repeat' split
+    all_goals first | rfl | apply ih | simp_all
 
 omit [PointReading P] in
 theorem attempt_row (k : Control P → Control (Point P)) (r : StrandReach) (x : Row P) :
@@ -295,10 +320,11 @@ theorem Ordered.attempts (h : Ordered R sizes last) (attempt : Reading.RowsAttem
   change (Code.rowAt (Program.mk R.code) g.point g.act).attemptsAll t.reach _ u.store [] = true
   rw [k.code, ← ok, show t.reach = st.reach by rw [k.same]; rfl]
   refine attemptsAll_row _ _ (fun x store acc => ?_) _ _ _
-  have types := funext (fun store => k.types (last := last) store)
+  have types : stackRootTy (S).prog (S).nodeOf t.frames =
+      stackRootTy R.prog R.nodeOf (readFrames R.nodeOf st.frames) :=
+    funext (fun store => k.types (last := last) store)
   unfold attemptRealizes
-  rw [attempt_row, k.val_eq, k.act, k.before_eq]
-  simp only [types]
+  rw [attempt_row, k.val_eq, k.act, k.before_eq, types]
   rfl
 
 theorem Ordered.keepsHandles (h : Ordered R sizes last) (keep : Reading.RowsKeepHandles R) :

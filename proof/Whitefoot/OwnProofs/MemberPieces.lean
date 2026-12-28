@@ -145,13 +145,22 @@ theorem Mid.inside {u : Machine P} {t : Strand P} {b : Machine (Point P)}
   rw [lookup, mid.found]
   rfl
 
+/-- What a step beside such a machine keeps of the values the captured symbols
+take: it leaves a machine between the boundaries, or a frame that only waits
+to be moved on, or it comes to a node that is the head of no loop. -/
+def Keeping (u : Machine P) (t : Strand P) (a b : Machine (Point P)) : Prop :=
+  t.mode = .run ∧ (Mid R sizes u t a ∨ (t.pending = [] ∧
+    ((∀ st g gs fn j bd, b.strand? t.id = some st → st.frames = g :: gs → nodes R.nodeOf g.point = some (fn, j) →
+      R.prog[fn]? = some bd → reboundAt bd j = []) ∨
+    ∃ h gs, stack R.nodeOf t.frames = h :: gs ∧ idle R h.point = true)))
+
 /-- A step of a strand that leaves or reaches a machine between two
 boundaries, of a step of the execution. -/
 def Piece (a : Machine (Point P)) (src : StepSource) (b : Machine (Point P)) : Prop :=
   ∃ u t w, startTo u ∧ Timed R.code R.env sizes u (.strand t.id) w ∧ Reaches R.code R.env w last ∧
     src = .strand t.id ∧ (a = view u ∨ Mid R sizes u t a) ∧ (b = view w ∨ Mid R sizes u t b) ∧
     (Mid R sizes u t a ∨ Mid R sizes u t b) ∧
-    (run R (ofExtra sizes) (order last) free).Steps a src b
+    (run R (ofExtra sizes) (order last) free).Steps a src b ∧ Keeping R sizes u t a b
 
 omit [Code C P] [PointReading P] in
 private theorem shifts_free {clock : Numbering} {ord : ActOrder}
@@ -178,7 +187,7 @@ theorem steps_free {clock : Numbering} {ord : ActOrder}
 theorem piece_part {goes : Machine (Point P) → StepSource → Machine (Point P) → Prop} (a : Machine (Point P))
     (src : StepSource) (b : Machine (Point P)) (piece : Piece R sizes last a src b) :
     (run R (ofExtra sizes) (order last) goes).Steps a src b ∧ Position R sizes last b := by
-  obtain ⟨u, t, w, start, timed, finish, rfl, _, after, _, step⟩ := piece
+  obtain ⟨u, t, w, start, timed, finish, rfl, _, after, _, step, _⟩ := piece
   refine ⟨steps_free R step, ?_⟩
   rcases after with rfl | mid
   · exact ⟨w, start.tail timed, finish, .inl rfl⟩
@@ -319,7 +328,7 @@ theorem retire_passes {pieces : Machine (Point P) → StepSource → Machine (Po
   have path : Reaches R.code R.env u last := .step _ _ _ _ timed.1 finish
   have diff := (MemberControl.handover ends).2.2.1
   obtain ⟨g, gs, frames, orig, act, pointEq, _⟩ := speaking_head R.code exposed.2.2
-  obtain ⟨old, _⟩ := returning_stack ends exposed.1 exposed.2.1 frames act pointEq
+  obtain ⟨old, nodeEq⟩ := returning_stack ends exposed.1 exposed.2.1 frames act pointEq
   have shape : stack R.nodeOf t.frames = returningFrame f g :: gs :=
     (congrArg (stack R.nodeOf) running.frames).trans old
   have fMem : f ∈ t.frames := by rw [running.frames]; exact List.mem_cons_self
@@ -398,9 +407,15 @@ theorem retire_passes {pieces : Machine (Point P) → StepSource → Machine (Po
       ((retire_objects _ _ _).trans rfl)
     rw [value] at made
     exact made
+  have idleAt : idle R (returningFrame f g).point = true := by
+    change hasNode R (.returning f.point f.act (expand g)) = true
+    unfold hasNode at known ⊢
+    rw [nodeEq, pointEq]
+    exact known
   refine .step _ (betweenReturn R sizes u t f g gs below.point) _ (.strand t.id) (.inr (given _ _ _ ?_))
     (.step _ _ _ (.strand t.id) (.inr (given _ _ _ ?_)) (.refl _))
-  · exact ⟨u, t, v, start, timed, finish, rfl, .inl rfl, .inr mid, .inr mid, one⟩
-  · exact ⟨u, t, v, start, timed, finish, rfl, .inr mid, .inl rfl, .inl mid, two⟩
+  · exact ⟨u, t, v, start, timed, finish, rfl, .inl rfl, .inr mid, .inr mid, one,
+      running.mode, .inr ⟨running.empty, .inr ⟨_, _, shape, idleAt⟩⟩⟩
+  · exact ⟨u, t, v, start, timed, finish, rfl, .inr mid, .inl rfl, .inl mid, two, running.mode, .inl mid⟩
 
 end Kernel.InOrder

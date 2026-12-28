@@ -245,7 +245,8 @@ theorem begins_path {pieces : Machine (Point P) → StepSource → Machine (Poin
       .inr (enter_mid live found active frames here kept node lo (by omega) objects),
       .inr (enter_mid live found active frames here after node (by omega) (by omega)
         ((begin_objects B i args).trans objects)),
-      .inl (enter_mid live found active frames here kept node lo (by omega) objects), turn⟩)) ?_
+      .inl (enter_mid live found active frames here kept node lo (by omega) objects), turn, md,
+      .inl (enter_mid live found active frames here kept node lo (by omega) objects)⟩)) ?_
     have started : ((inOrderNext m f.origin site i args).counts f.origin).started =
         (m.counts f.origin).started + 1 := by
       unfold inOrderNext
@@ -505,11 +506,42 @@ theorem launch_passes {pieces : Machine (Point P) → StepSource → Machine (Po
   have mid₃ : Mid R sizes u t (B₂.setStrand (entering R sizes t f fs (installing R u f entry) k₂)) :=
     enter_mid live found running.active frames here kept₂ known (by omega) (by rw [count]; omega)
       (each_objects _ _ _)
+  -- the first member's node is no loop head
+  have quiet : ∀ st g gs fn' j bd, ((view u).setStrand (entering R sizes t f fs q₁ k₁)).strand? t.id = some st →
+      st.frames = g :: gs → nodes R.nodeOf g.point = some (fn', j) → R.prog[fn']? = some bd →
+      reboundAt bd j = [] := by
+    intro st g gs fn' j bd look shape at_ prog
+    have there : ((view u).setStrand (entering R sizes t f fs q₁ k₁)).strand? t.id =
+        some (entering R sizes t f fs q₁ k₁) := by
+      have old : (view u).strand? t.id = some (mapped t) := by
+        unfold project
+        rw [lookup, found]
+        rfl
+      rw [look_setStrand, old]
+      exact congrArg some (ite_eq_left rfl)
+    obtain rfl := Option.some.inj (there.symm.trans look)
+    have first : { own f with point := q₁ } :: stack R.nodeOf fs = g :: gs := shape
+    obtain ⟨rfl, _⟩ := List.cons.inj first
+    have at_ : R.nodeOf entry = some (fn', j) := at_
+    obtain ⟨⟨fn₀, j₀⟩, at₀, ok⟩ := (Option.any_eq_true _ _).mp (Bool.and_eq_true_iff.mp edge).2
+    simp only [Bool.and_eq_true, beq_iff_eq] at ok
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (at₀.symm.trans at_))
+    rw [ok.1.1, body] at prog
+    obtain rfl := Option.some.inj prog
+    have all := List.all_eq_true.mp parts.1.1.2.2 (entry, args) List.mem_cons_self
+    dsimp only at all
+    rw [at_] at all
+    have none_ : (heads b).contains j₀ = false := by simpa using all
+    unfold reboundAt
+    rw [none_]
+    rfl
   refine .step _ ((view u).setStrand (entering R sizes t f fs q₁ k₁)) _ (.strand t.id) (.inr (given _ _ _
-    ⟨u, t, v, start, timed, finish, rfl, .inl rfl, .inr mid₁, .inr mid₁, one⟩))
+    ⟨u, t, v, start, timed, finish, rfl, .inl rfl, .inr mid₁, .inr mid₁, one, running.mode,
+      .inr ⟨running.empty, .inl quiet⟩⟩))
     (.step _ (B₁.setStrand (entering R sizes t f fs (installing R u f entry) (k₁ + 1))) _ (.strand t.id)
-      (.inr (given _ _ _ ⟨u, t, v, start, timed, finish, rfl, .inr mid₁, .inr mid₂, .inl mid₁, two⟩)) ?_)
+      (.inr (given _ _ _ ⟨u, t, v, start, timed, finish, rfl, .inr mid₁, .inr mid₂, .inl mid₁, two, running.mode,
+        .inl mid₁⟩)) ?_)
   exact append_path begun (.step _ _ _ (.strand t.id) (.inr (given _ _ _
-    ⟨u, t, v, start, timed, finish, rfl, .inr mid₃, .inl rfl, .inl mid₃, three⟩)) (.refl _))
+    ⟨u, t, v, start, timed, finish, rfl, .inr mid₃, .inl rfl, .inl mid₃, three, running.mode, .inl mid₃⟩)) (.refl _))
 
 end Kernel.InOrder
