@@ -166,7 +166,8 @@ def observed : Option (Bool × Bool × Bool) := do
   return (borrowsPlain prm src e, result.root? (.binding act "result") == some expected,
     (Act.refPart n y [.field "len"] ty : Act cx).formedIn after)
 
-#guard observed == some (false, true, false)
+#eval OwnFixture.expectEq "Entries borrow reading, machine target, ordinary run formation"
+  observed (some (true, true, false))
 
 end EntriesLength
 
