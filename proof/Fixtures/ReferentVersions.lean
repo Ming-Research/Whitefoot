@@ -370,6 +370,27 @@ valid itself. -/
       ss.all (·.2.all fun s => s.named.isEmpty && s.unheld.isEmpty && s.selected.all id && s.unlike.isEmpty)
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
+/-! ## A parameter that ended and is not used again
+
+`q` refers to the payload of the value `p` refers to, and the row names nothing of
+`q`, so the call is admitted and the write of `p^` ends `q`. The loop writes through a
+reference whose place the code does not know, so its header lists every referent
+in scope, `q^` too, and takes there what the store holds: nothing. No act names `q^`
+after it ended. -/
+
+/-- `after` is the value that replaces the payload `q` refers to. -/
+def endedParameter (after : String) : String :=
+  program (choiceDecl ++ "fn f(p: &Choice, q: &u64) -> made: u64 writes(p) {\n" ++ "".intercalate
+      (["set p^ = " ++ after ++ ";", "let x = 1_u64;", "let y = 2_u64;", "let r = &x;", "set r = &y;",
+        "for (i in 0_u64..2_u64) {", "  set r^ = i;", "}", "return 1_u64;"].map ("  " ++ · ++ "\n")) ++ "}\n\n")
+    ["  let s = choose(count: 6_u64);", "  match s {", "    Missing() => {", "      let z = 1_u64;", "    }",
+     "    Taken(amount: a, spare: b) => {", "      let e = f(p: &s, q: &s.Taken.amount);", "    }", "  }"]
+
+#eval show IO Unit from do
+  let bad := report "ended parameter" "f" (endedParameter "Missing()") fun ss =>
+    ss.any (·.2.any fun s => s.unheld == ["q^"]) && ss.all (·.2.all fun s => s.ended.isEmpty && s.unlike.isEmpty)
+  unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
+
 /-! ## What the source machine admits as an in-place operation
 
 Forcing a library call into the in-place operation branch stops at its

@@ -108,7 +108,7 @@ theorem trace_cases (h : DescribePremises w permits src env start received) (cov
       rw [List.append_nil]
       exact edge
     have wf := FormsProof.acts_wellFormed h.laws (Formed.accepted_wellFormed R src h.accepts h.reads h.laws p st state) formed
-    refine call_from_inputs h.laws wf call before fun v given cover => ?_
+    refine call_from_inputs (params := params) h.laws wf call before fun v given cover => ?_
     have S := (begins st state).acts h.laws formed (known_along h hg listed name).2 taken ⟨v, given⟩
     obtain ⟨back, args_⟩ := ret v given cover
     exact ⟨back, args_, S.returned h.laws (row.selected h hg listed name) call cover back (before v given cover)
