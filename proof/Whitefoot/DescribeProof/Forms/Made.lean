@@ -54,7 +54,7 @@ theorem create_leaves (hfrom : Q.StepFrom m s st m') (run : RunningFrame Q.code 
   by_cases here : r = .binding f.act name
   · rw [here, Store.root?_setRoot_self, Store.root?_setRoot_self]
   · rw [Store.root?_setRoot_other _ _ here, Store.root?_setRoot_other _ _ here,
-      Store.root?_setRoot_other _ _ apart]
+      ObjKind.root, Store.root?_setRoot_other _ _ apart]
 
 /-- The step of a share leaves the store of its row with a further handle of the
 object at the event's binding, and its trace. -/
