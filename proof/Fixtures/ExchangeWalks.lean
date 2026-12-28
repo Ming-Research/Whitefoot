@@ -59,6 +59,17 @@ def stopped (i j : Int) : Bool :=
 
 #guard stopped 3 0 && stopped 0 3
 
+/-- Both slots exist. A missing index stops the walk while resolving
+the corresponding operand, before the exchange can read the slots. -/
+def missingIndex (name : String) : Bool :=
+  let initial := (exchanging 0 2).2.1.store.beginActivation act0
+  match execRow {} row (initial.setRoot (pl name).root none) [] with
+  | .stuck why => why == "a read of a place that does not exist, holds no value or does not admit it"
+  | _ => false
+
+#guard missingIndex "i" && missingIndex "j"
+#guard !missingIndex "unused"
+
 /-! ## Formation and write typing
 
 This tests the local implication from formation to write typing, without
