@@ -53,8 +53,8 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   Up to the first overlap (`ProvesHolds`), `ProvesHoldsOfCover` treats the
   state's answers, which #762 reads. Its premises belong to #2088, including
   `RunningCovered`, which asks for coverage of every running frame at a node.
-  `CallProof.rowAnswer` treats the row's answer at a valuation for which
-  `RowApartOn` holds. After a permission was taken the state need not cover
+  `CallProof.rowAnswer` treats a pair of roots kept by `RootsKept` at a valuation
+  for which `RowApartOn` holds. After a permission was taken the state need not cover
   a member's arrival. The premises for those machines belong to #2118.
 - `counted`: each range a machine holds has a count that is a `u64`, whether
   or not a frame runs there (`RangesCounted`; part L4, #814).

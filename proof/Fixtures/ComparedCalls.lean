@@ -1,3 +1,4 @@
+import Whitefoot.CallProof.Answers
 import Whitefoot.StateProof.ComparedCalls
 import Fixtures.CallReadings
 
@@ -449,6 +450,26 @@ def offsetsAtEntry : Valuation := (realization true 0 2).val (machine filled) fr
   ((realization true 0 0).val (machine filled) frame) enteredStore act0
 #guard (Query.apart leftPath rightPath).answerHolds (answers true).tc
   ((realization true 0 1).val (machine filled) frame) enteredStore act0
+
+-- The same implication works for every parameter in order and for just
+-- the parameters kept after an overlap. Here the row names both roots.
+example (v : Valuation) (st : Store)
+    (rows : RowApartOn (fun _ => True) (callee row) (answers true) v st act0) :
+    (Query.apart leftPath rightPath).answerHolds (answers true).tc v st act0 = true :=
+  CallProof.rowAnswer (p := leftPath) (q := rightPath) rows (fun _ _ _ _ => ⟨trivial, trivial⟩) (by decide +kernel)
+
+example (m : Machine Nat) (v : Valuation)
+    (rows : RowApartOn (ParamKept m (callee row)) (callee row) (answers true) v m.store act0) :
+    (Query.apart leftPath rightPath).answerHolds (answers true).tc v m.store act0 = true := by
+  apply CallProof.rowAnswer (p := leftPath) (q := rightPath) rows
+  · intro x y hx hy
+    change SRoot.refParam "a" = .refParam x at hx
+    change SRoot.refParam "b" = .refParam y at hy
+    cases hx
+    cases hy
+    exact ⟨.inl ⟨ent .reads "a" [.index "i"], .head _, rfl⟩,
+      .inl ⟨ent .writes "b" [.index "j"], .tail _ (.head _), rfl⟩⟩
+  · decide +kernel
 
 theorem views : CallViewsAgree "grow" (sig reads writes) typeOf (callee row) where
   params := by decide +kernel
