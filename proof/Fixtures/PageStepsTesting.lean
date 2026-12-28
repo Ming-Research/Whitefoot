@@ -200,25 +200,30 @@ private theorem at_page (n : Nat) (h : PagesSelect prm src σ t (at_ n :: rest))
       PageSelects prm src σ t rest :=
   (show _ ∧ _ ∧ PageSelects prm src σ t rest from h).2
 
-private theorem page_of (n : Nat)
+private theorem page_of (n : Nat) (key : prm.key src (at_ n) = none)
     (cell : ∀ sub, prm.subscript src (at_ n) = some sub → ∃ tc, σ.rangeCells = some tc ∧ tc.subscript t = sub)
     (below : PageSelects prm src σ t rest) : PagesSelect prm src σ t (at_ n :: rest) :=
-  show hasNode (at_ n).kids "range_tail" = false ∧ _ ∧ PageSelects prm src σ t rest from ⟨rfl, cell, below⟩
+  show (hasNode (at_ n).kids "range_tail" = false ∧ prm.key src (at_ n) = none) ∧ _ ∧ PageSelects prm src σ t rest from
+    ⟨⟨rfl, key⟩, cell, below⟩
 
-private theorem element_of (n : Nat) (cell : prm.subscript src (at_ n) = none) {e : σ.Ty} (elem : σ.element t = some e)
+private theorem element_of (n : Nat) (cell : prm.subscript src (at_ n) = none ∧ prm.key src (at_ n) = none) {e : σ.Ty} (elem : σ.element t = some e)
     (below : StepsSelect prm src σ e rest) : PageSelects prm src σ t (at_ n :: rest) :=
-  show prm.subscript src (at_ n) = none ∧ (hasNode (at_ n).kids "range_tail" = true → PageSelects prm src σ t rest) ∧
+  show (prm.subscript src (at_ n) = none ∧ prm.key src (at_ n) = none) ∧
+      (hasNode (at_ n).kids "range_tail" = true → PageSelects prm src σ t rest) ∧
       (hasNode (at_ n).kids "range_tail" = false → ∃ e, σ.element t = some e ∧ StepsSelect prm src σ e rest) from
     ⟨cell, fun h => absurd (show false = true from h) (by decide), fun _ => ⟨e, elem, below⟩⟩
 
 private theorem at_element (n : Nat) (h : PageSelects prm src σ t (at_ n :: rest)) :
     ∃ e, σ.element t = some e ∧ StepsSelect prm src σ e rest :=
-  (show prm.subscript src (at_ n) = none ∧ (hasNode (at_ n).kids "range_tail" = true → PageSelects prm src σ t rest) ∧
+  (show (prm.subscript src (at_ n) = none ∧ prm.key src (at_ n) = none) ∧
+      (hasNode (at_ n).kids "range_tail" = true → PageSelects prm src σ t rest) ∧
       (hasNode (at_ n).kids "range_tail" = false → ∃ e, σ.element t = some e ∧ StepsSelect prm src σ e rest) from h).2.2 rfl
 
-private theorem run_of (n : Nat) (cell : prm.subscript src (range n) = none) (below : PageSelects prm src σ t rest) :
+private theorem run_of (n : Nat) (cell : prm.subscript src (range n) = none ∧ prm.key src (range n) = none)
+    (below : PageSelects prm src σ t rest) :
     PageSelects prm src σ t (range n :: rest) :=
-  show prm.subscript src (range n) = none ∧ (hasNode (range n).kids "range_tail" = true → PageSelects prm src σ t rest) ∧
+  show (prm.subscript src (range n) = none ∧ prm.key src (range n) = none) ∧
+      (hasNode (range n).kids "range_tail" = true → PageSelects prm src σ t rest) ∧
       (hasNode (range n).kids "range_tail" = false → ∃ e, σ.element t = some e ∧ StepsSelect prm src σ e rest) from
     ⟨cell, fun _ => below, fun h => absurd (show true = false from h) (by decide)⟩
 
@@ -226,8 +231,8 @@ private theorem run_of (n : Nat) (cell : prm.subscript src (range n) = none) (be
 theorem range_of_pages_refused (h : pagedAt σ t = true) : ¬ StepsSelect prm src σ t (dot 10 "pages" :: range 20 :: rest) := by
   rw [at_selector h]
   rintro ⟨_, _, run⟩
-  have single : hasNode (range 20).kids "range_tail" = false ∧ _ ∧ PageSelects prm src σ t rest := run
-  exact absurd (show true = false from single.1) (by decide)
+  have single : (hasNode (range 20).kids "range_tail" = false ∧ _) ∧ _ ∧ PageSelects prm src σ t rest := run
+  exact absurd (show true = false from single.1.1) (by decide)
 
 /-- The selector is no place of its own. -/
 theorem bare_refused (h : pagedAt σ t = true) : ¬ StepsSelect prm src σ t [dot 10 "pages"] := by
@@ -247,7 +252,7 @@ theorem run_length_refused (h : pagedAt σ t = true) {path : List Nat} (word : p
     ¬ StepsSelect prm src σ t [dot 10 "pages", at_ 20, range 30, dot 40 "len"] := by
   rw [at_selector h]
   rintro ⟨_, _, run⟩
-  have after : prm.subscript src (range 30) = none ∧
+  have after : (prm.subscript src (range 30) = none ∧ _) ∧
       (hasNode (range 30).kids "range_tail" = true → PageSelects prm src σ t [dot 40 "len"]) ∧ _ := (at_page 20 run).2
   have own : _ ∧ _ ∧ _ ∧ ∀ how, prm.measure src (dot 40 "len") = some how → how = .elements := after.2.1 rfl
   exact absurd (own.2.2.2 _ word) (by simp)
@@ -285,7 +290,7 @@ private theorem item_plain (f : String) : pageStep shelves item (dot 40 f) = fal
 at its own index. -/
 theorem element_field_read : StepsSelect (rowsAt 1) deepSrc shelves shelf [dot 10 "pages", at_ 20, at_ 30, dot 40 "pages"] := by
   rw [at_selector shelf_paged]
-  refine ⟨by decide +kernel, rfl, page_of 20 (cell_at 1 20) (element_of 30 rfl (e := item) (show shelfCells.elem shelf = some item by decide +kernel) ?_)⟩
+  refine ⟨by decide +kernel, rfl, page_of 20 rfl (cell_at 1 20) (element_of 30 ⟨rfl, rfl⟩ (e := item) (show shelfCells.elem shelf = some item by decide +kernel) ?_)⟩
   rw [stepsSelect_cons (item_plain _)]
   refine ⟨?_, fun h => absurd (show false = true from h) (by decide), fun _ h => absurd rfl h⟩
   show ∀ i, some 1 = some i → (shelves.field item "pages").map (·.1) = some i
@@ -309,7 +314,7 @@ theorem element_field_misplaced :
 theorem nested_page_read :
     StepsSelect (rowsAt 0) deepSrc shelves shelf [dot 10 "pages", at_ 20, at_ 30, dot 40 "deep", dot 45 "pages", at_ 60] := by
   rw [at_selector shelf_paged]
-  refine ⟨by decide +kernel, rfl, page_of 20 (cell_at 0 20) (element_of 30 rfl (e := item) (show shelfCells.elem shelf = some item by decide +kernel) ?_)⟩
+  refine ⟨by decide +kernel, rfl, page_of 20 rfl (cell_at 0 20) (element_of 30 ⟨rfl, rfl⟩ (e := item) (show shelfCells.elem shelf = some item by decide +kernel) ?_)⟩
   rw [stepsSelect_cons (item_plain _)]
   refine ⟨?_, fun h => absurd (show false = true from h) (by decide), fun _ _ step hs => ?_⟩
   · show ∀ i, some 0 = some i → (shelves.field item "deep").map (·.1) = some i
@@ -318,15 +323,15 @@ theorem nested_page_read :
     decide +kernel
   · have hs' : some (SStep.field "deep") = some step := hs
     cases hs'
-    refine ⟨paged, by decide +kernel, ?_⟩
+    refine ⟨paged, stepTy_of_path (by decide +kernel), ?_⟩
     rw [at_selector paged_paged]
-    exact ⟨by decide +kernel, rfl, page_of 60 (cell_at 0 60) trivial⟩
+    exact ⟨by decide +kernel, rfl, page_of 60 rfl (cell_at 0 60) trivial⟩
 
 /-- `p.pages[k][k..j].len`: the length of a run of a page's elements. -/
 theorem run_length_read :
     StepsSelect (rowsAt 0) deepSrc shelves shelf [dot 10 "pages", at_ 20, range 30, dot 50 "len"] := by
   rw [at_selector shelf_paged]
-  refine ⟨by decide +kernel, rfl, page_of 20 (cell_at 0 20) (run_of 30 rfl ?_)⟩
+  refine ⟨by decide +kernel, rfl, page_of 20 rfl (cell_at 0 20) (run_of 30 ⟨rfl, rfl⟩ ?_)⟩
   show "len" = "len" ∧ ([] : List Tree) = [] ∧ (rowsAt 0).step deepSrc (dot 50 "len") = none ∧
     ∀ how, (rowsAt 0).measure deepSrc (dot 50 "len") = some how → how = .elements
   refine ⟨rfl, rfl, rfl, fun how h => ?_⟩

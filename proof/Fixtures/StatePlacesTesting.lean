@@ -161,8 +161,9 @@ def stepProblems (t : σ.Ty) (last : Bool) (s : Tree) : List String :=
   | [.leaf _, .leaf v, .leaf _, .leaf f] =>
     bad ((prm.step src s).all fun i => (σ.payloadField t v.text f.text).map (·.1) == some i) "payload"
   | .leaf _ :: _ :: _ =>
-    if hasNode s.kids "range_tail" then []
-    else bad ((prm.subscript src s).all fun sub => (List.range 4).all (slotOk σ t sub (values t))) "slot"
+    (if hasNode s.kids "range_tail" then []
+    else bad ((prm.subscript src s).all fun sub => (List.range 4).all (slotOk σ t sub (values t))) "slot") ++
+    bad ((prm.key src s).isNone || (entryTy σ t).isSome && (σ.element t).isNone && (prm.subscript src s).isNone) "key"
   | _ => []
 
 /-- What a place's steps ask (`StepsSelect`). -/
@@ -173,7 +174,7 @@ def stepsProblems : σ.Ty → List Tree → List String
       else if rest.isEmpty then []
       else match wildStep s with
         | none => []
-        | some step => match pathTy σ t [step] with
+        | some step => match stepTy σ t step with
           | some u => stepsProblems u rest
           | none => [s!"no type after {String.join (s.tokens.map (·.text))}"]
 

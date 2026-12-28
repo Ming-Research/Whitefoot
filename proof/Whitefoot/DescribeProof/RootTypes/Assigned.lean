@@ -74,10 +74,16 @@ theorem assigned_given (reads : StateReading src prm sp bound) (hf : f ∈ src.f
         obtain ⟨t, _, given⟩ := map.toMapGiven.expr place fixed
         exact ⟨t, given⟩
       · rw [ite_eq_right measured] at fixed
-        obtain ⟨_, selected⟩ := acts_selected (sp := sp) (rootTy := rootTy) (pageTy := pageTy) (f := f) (pos := pos)
-          (fun _ => rfl) fit found
-        obtain ⟨t, _, given⟩ := map.toMapGiven.expr place (fixed.trans selected)
-        exact ⟨t, given⟩
+        cases chosen : entriesBorrow? (prm.key src) (.node pr ks) with
+        | some _ =>
+          obtain ⟨t, _, given⟩ := map.toMapGiven.expr place (fixed.trans (placeTy_entries chosen))
+          exact ⟨t, given⟩
+        | none =>
+          rw [placeTy_plain chosen] at fixed
+          obtain ⟨_, selected⟩ := acts_selected (sp := sp) (rootTy := rootTy) (pageTy := pageTy) (f := f) (pos := pos)
+            (fun _ => rfl) fit found
+          obtain ⟨t, _, given⟩ := map.toMapGiven.expr place (fixed.trans selected)
+          exact ⟨t, given⟩
   rw [passes ty typed]
   rfl
 

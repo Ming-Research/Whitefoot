@@ -60,7 +60,7 @@ theorem MapGiven.expr (map : MapGiven prm sp src f rootTy pageTy) {q : SPos} {e 
 theorem fixed_place (q : SPos) (pr : String) (ks : List Tree) :
     fixedType prm sp src rootTy pageTy f q (placeExpr (.node pr ks)) =
       if (measured? prm src (.node pr ks)).isSome then some (some (σ.int 64 false))
-      else selectedTy sp rootTy pageTy f q (.node pr ks) := by
+      else placeTy prm sp src rootTy pageTy f q (.node pr ks) := by
   first
     | rfl
     | simp [fixedType, placeExpr, Tree.kids]
@@ -74,7 +74,7 @@ theorem fixed_literal (q : SPos) {t : Tok} {v : Owned} (hv : literalValue t = .o
 
 theorem fixed_move (q : SPos) (word : Tok) (p : Tree) :
     fixedType prm sp src rootTy pageTy f q (atomExpr (.node "atom" [.leaf word, p])) =
-      selectedTy sp rootTy pageTy f q p := by
+      placeTy prm sp src rootTy pageTy f q p := by
   first
     | rfl
     | simp [fixedType, atomExpr, Tree.kids]
@@ -154,17 +154,59 @@ theorem base_steps {steps : List Tree} (hk : p.kids = .node "pbase" [.leaf x] ::
   rw [hb]
   rfl
 
-/-- The source gives such a place the type its path reaches. -/
+/-- The last tree of a place is the last of its steps below the referent the
+first one selects, where it is no referent step and no word. -/
+theorem last_below {m : Tree} {steps : List Tree} {held : Bool} {path : SPath}
+    (hk : p.kids = .node "pbase" [.leaf x] :: steps) (below : Below steps held path) (last : p.kids.getLast? = some m)
+    (more : ∀ t, m.kids ≠ [.leaf t]) :
+    (if (steps.take 1).any isReferentStep = true then steps.drop 1 else steps).getLast? = some m := by
+  have plain : isReferentStep m = false := by
+    unfold isReferentStep
+    split
+    · next t kids => exact absurd kids (more t)
+    · rfl
+  rw [hk] at last
+  cases steps with
+  | nil =>
+    have is : Tree.node "pbase" [.leaf x] = m := Option.some.inj last
+    exact absurd (show m.kids = [.leaf x] by rw [← is] <;> rfl) (more x)
+  | cons a steps =>
+    have last : (a :: steps).getLast? = some m := by simpa using last
+    show (if (isReferentStep a || false) = true then steps else a :: steps).getLast? = some m
+    cases first : isReferentStep a with
+    | false => exact last
+    | true =>
+      cases steps with
+      | nil =>
+        have is : a = m := Option.some.inj last
+        rw [is, plain] at first
+        cases first
+      | cons a' steps =>
+        have last : (a' :: steps).getLast? = some m := by simpa using last
+        exact last
+
+/-- The source gives such a place the type its path reaches, and the place ends in
+no subscript by a key set. -/
 theorem selected_below (sel : PlaceSelects prm src f rootTy q p) {steps : List Tree} {held : Bool} {path : SPath}
     (hk : p.kids = .node "pbase" [.leaf x] :: steps) (hb : (scopeAt f q).lookup x.text = some b)
     (below : Below steps held path) {t u : σ.Ty} (ht : startTy (rootTy b) held = some t)
-    (hu : pathTy σ t path = some u) : selectedTy sp rootTy pageTy f q p = some (some u) := by
+    (hu : pathTy σ t path = some u) :
+    entriesBorrow? (prm.key src) p = none ∧ selectedTy sp rootTy pageTy f q p = some (some u) := by
   have base := base_steps (f := f) (q := q) hk hb
+  have first := below.1
   rw [below.1] at base
   obtain ⟨t', ht', sel⟩ := sel _ _ _ base
   have ht' : startTy (rootTy b) held = some t' := ht'
   rw [ht] at ht'
   rw [← Option.some.inj ht'] at sel
+  refine ⟨?_, ?_⟩
+  · cases chosen : entriesBorrow? (prm.key src) p with
+    | none => rfl
+    | some r =>
+      obtain ⟨m, o, a, c, last, kids, key⟩ := entriesBorrow?_last chosen
+      have last := last_below hk below last (fun t h => by rw [kids] at h; cases h)
+      rw [first] at last
+      exact absurd hu (keyed_untyped kids key sel below.2 last)
   unfold selectedTy
   rw [parts_below hk hb below]
   show some ((startTy (rootTy b) held).bind fun t => reachedPath pageTy t (anyOffset path)) = _
@@ -305,7 +347,8 @@ theorem run_element (reads : StateReading src prm sp bound) (laws : StateLaws σ
     (borrow : sp.exprTy f q (borrowOf (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s])))) = some ty)
     (refers : σ.referent ty = some t) (hu : pathTy σ t path' = some u) :
     Fit s ∧ ∃ next more i path2 el, rest = next :: more ∧ path' = .index i :: path2 ∧ StepAs next (.index i) ∧
-      StepsAs more path2 ∧ σ.element t = some el ∧ StepsSelect prm src σ el more ∧ pathTy σ el path2 = some u := by
+      StepsAs more path2 ∧ σ.element t = some el ∧ prm.key src next = none ∧ StepsSelect prm src σ el more ∧
+      pathTy σ el path2 = some u := by
   have within := run_within hk no range
   obtain ⟨s0, fit, le, he, all⟩ := typed_root reads hf _ typed
   have fp : Each Fit p :=
@@ -348,6 +391,16 @@ theorem run_element (reads : StateReading src prm sp bound) (laws : StateLaws σ
       cases h3
     | false =>
       rw [hm, ite_eq_right (by decide)] at fixed
+      have single : entriesBorrow? (prm.key src) (.node p.prod (.node "pbase" [.leaf x] :: above)) = none := by
+        cases chosen : entriesBorrow? (prm.key src) (.node p.prod (.node "pbase" [.leaf x] :: above)) with
+        | none => rfl
+        | some r =>
+          obtain ⟨m, _, _, _, last, _, key⟩ := entriesBorrow?_last chosen
+          have last : (Tree.node "pbase" [.leaf x] :: above).getLast? = some m := last
+          obtain ⟨init, cut⟩ := List.getLast?_eq_some_iff.1 last
+          refine absurd key (reads.places.sets f hf _ typed p rfl init m s rest ?_)
+          rw [hk, ← List.cons_append, cut, List.append_assoc] <;> rfl
+      rw [placeTy_plain single] at fixed
       unfold selectedTy at fixed
       rw [parts] at fixed
       obtain ⟨v, e, h⟩ := map.expr based fixed
@@ -364,10 +417,20 @@ theorem run_element (reads : StateReading src prm sp bound) (laws : StateLaws σ
     obtain ⟨el, hel⟩ := Option.isSome_iff_exists.1 h3
     have below : pathTy σ el path2 = some u := by
       simpa only [pathTy, hel, Option.bind_some] using hu
-    exact ⟨next, rest2, i, path2, el, rfl, rfl, sub, as2, hel, after el (h4.symm.trans hel), below⟩
+    obtain ⟨key, after⟩ := after el (h4.symm.trans hel)
+    exact ⟨next, rest2, i, path2, el, rfl, rfl, sub, as2, hel, key, after, below⟩
+
+/-- The last of a list is the last of what stands after one of its elements. -/
+theorem last_after {α : Type} (a : α) (l : List α) (b c : α) (more : List α) :
+    (a :: (l ++ b :: c :: more)).getLast? = (c :: more).getLast? := by
+  have parts : a :: (l ++ b :: c :: more) = (a :: (l ++ [b])) ++ (c :: more) := by simp
+  have some_ : (c :: more).getLast? = some (more.getLast?.getD c) := List.getLast?_cons
+  rw [parts, List.getLast?_append, some_]
+  rfl
 
 /-- The source gives a place that goes on from a run the type its path reaches
-from what the run's borrow refers to. -/
+from what the run's borrow refers to, and the place ends in no subscript by a key
+set. -/
 theorem selected_run (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
     (map : MapRead prm sp src f rootTy pageTy) (typed : (q, placeExpr p) ∈ typedExprs f)
     (hk : p.kids = .node "pbase" [.leaf x] :: (above ++ s :: rest)) (hb : (scopeAt f q).lookup x.text = some b)
@@ -377,25 +440,31 @@ theorem selected_run (reads : StateReading src prm sp bound) (laws : StateLaws �
     (as : StepsAs rest path') (offset : State.startsAtOffset path' = true) {ty t u : σ.Ty}
     (borrow : sp.exprTy f q (borrowOf (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s])))) = some ty)
     (refers : σ.referent ty = some t) (hu : pathTy σ t path' = some u) :
-    selectedTy sp rootTy pageTy f q p = some (some u) := by
-  obtain ⟨fs, next, more, i, path2, el, rfl, rfl, sub, as2, hel, sel, below⟩ :=
+    entriesBorrow? (prm.key src) p = none ∧ selectedTy sp rootTy pageTy f q p = some (some u) := by
+  obtain ⟨fs, next, more, i, path2, el, rfl, rfl, sub, as2, hel, key, sel, below⟩ :=
     run_element reads laws hf map typed hk hb no range reach forms as offset borrow refers hu
+  refine ⟨?_, ?_⟩
+  · cases chosen : entriesBorrow? (prm.key src) p with
+    | none => rfl
+    | some r =>
+      obtain ⟨m, o, a, c, last, kids, set⟩ := entriesBorrow?_last chosen
+      rw [hk] at last
+      cases more with
+      | nil =>
+        have is : next = m := Option.some.inj ((last_after _ above s next []).symm.trans last)
+        rw [is, set] at key
+        cases key
+      | cons a more =>
+        exact absurd below (keyed_untyped kids set sel as2
+          (List.getLast?_cons_cons.symm.trans ((last_after _ above s next (a :: more)).symm.trans last)))
   have goes : reachedPath pageTy t (anyOffset (.index i :: path2)) = some u := by
-    rw [reached_index, hel, Option.bind_some]
+    rw [reached_index pageTy hel]
     exact reached_of_path pageTy sel as2 below
   rw [selected_after fs hk hb no range reach forms (path' := .index i :: path2) ⟨sub, as2⟩]
   show some ((startTy (sp.exprTy f q _) true).bind fun t => reachedPath pageTy t _) = _
   rw [borrow]
   show some ((σ.referent ty).bind fun t => reachedPath pageTy t _) = _
   rw [refers, Option.bind_some, goes]
-
-/-- The last of a list is the last of what stands after one of its elements. -/
-theorem last_after {α : Type} (a : α) (l : List α) (b c : α) (more : List α) :
-    (a :: (l ++ b :: c :: more)).getLast? = (c :: more).getLast? := by
-  have parts : a :: (l ++ b :: c :: more) = (a :: (l ++ [b])) ++ (c :: more) := by simp
-  have some_ : (c :: more).getLast? = some (more.getLast?.getD c) := List.getLast?_cons
-  rw [parts, List.getLast?_append, some_]
-  rfl
 
 /-- The setting's fields reach no type along a place that ends in a measure, so
 such a place has every type its path reaches. -/
@@ -422,35 +491,15 @@ theorem measured_place (reads : StateReading src prm sp bound) (laws : StateLaws
       have ht : startTy (rootTy b) held = some t := ht
       rw [ht] at ht'
       rw [← Option.some.inj ht'] at sel
-      refine measured_untyped kids word sel below.2 ?_ hu
-      rw [hk] at last
-      cases steps with
-      | nil =>
-        have is : Tree.node "pbase" [.leaf x] = m := Option.some.inj last
-        rw [← is] at kids
-        cases kids
-      | cons a steps =>
-        have last : (a :: steps).getLast? = some m := by simpa using last
-        cases held with
-        | false => exact last
-        | true =>
-          cases steps with
-          | nil =>
-            have is : a = m := Option.some.inj last
-            have first : (isReferentStep a || false) = true := below.1
-            rw [is] at first
-            unfold isReferentStep at first
-            rw [kids] at first
-            cases first
-          | cons a' steps =>
-            have last : (a' :: steps).getLast? = some m := by simpa using last
-            exact last
+      have last := last_below hk below last (fun t h => by rw [kids] at h; cases h)
+      rw [below.1] at last
+      exact measured_untyped kids word sel below.2 last hu
   · intro x above s rest held path run path' ty t u hk no range reach named forms as offset borrow refers hu
     exfalso
     rw [scope] at named
     obtain ⟨b, hb⟩ := Option.isSome_iff_exists.1 named
     rw [types] at borrow
-    obtain ⟨_, next, more, i, path2, el, rfl, rfl, sub, as2, _, sel, below⟩ :=
+    obtain ⟨_, next, more, i, path2, el, rfl, rfl, sub, as2, _, _, sel, below⟩ :=
       run_element reads laws hf map typed hk hb no range reach forms as offset borrow refers hu
     refine measured_untyped kids word sel as2 ?_ below
     rw [hk] at last
@@ -565,14 +614,16 @@ that place, has the type its path reaches. -/
 theorem place_typed {p e : Tree} (mem : (q, e) ∈ typedExprs f)
     (own : ∀ x steps, p.kids = .node "pbase" [.leaf x] :: steps → (q, placeExpr (m.written p)) ∈ typedExprs f)
     (fixed : ∀ x steps, p.kids = .node "pbase" [.leaf x] :: steps →
+      entriesBorrow? (prm.key src) (m.written p) = none →
       fixedType prm sp src rootTy pageTy f q e = selectedTy sp rootTy pageTy f q (m.written p)) :
     PlaceTyped rd B p (sp.exprTy f q e) := by
   have fit : ∀ x steps, p.kids = .node "pbase" [.leaf x] :: steps → Each Fit (m.written p) := fun x steps hk =>
     ((typed_fit reads hf _ (own x steps hk)).kid (k := .node "atom" [m.written p]) List.mem_cons_self).kid
       List.mem_cons_self
   have ends : ∀ {u : σ.Ty} x steps, p.kids = .node "pbase" [.leaf x] :: steps →
-      selectedTy sp rootTy pageTy f q (m.written p) = some (some u) → sp.exprTy f q e = some u := fun x steps hk h => by
-    obtain ⟨_, e, h⟩ := map.expr mem ((fixed x steps hk).trans h)
+      entriesBorrow? (prm.key src) (m.written p) = none ∧
+        selectedTy sp rootTy pageTy f q (m.written p) = some (some u) → sp.exprTy f q e = some u := fun x steps hk h => by
+    obtain ⟨_, e, h⟩ := map.expr mem ((fixed x steps hk h.1).trans h.2)
     cases e
     exact h
   constructor
@@ -628,11 +679,11 @@ theorem written_place (none_ : ∀ t : Tree, m.written t = t) (held : m.held = [
     exact measured_place reads laws hf map mem measured (fun y => w.free y (free y)) (fun y => w.scope (free y))
       (fun e => (w.exprs e).trans (by rw [none_])) _
   | false =>
-    refine place_typed reads laws hf map w mem (fun _ _ _ => by rw [none_]; exact mem) fun _ _ _ => ?_
-    rw [none_]
+    refine place_typed reads laws hf map w mem (fun _ _ _ => by rw [none_]; exact mem) fun _ _ _ single => ?_
+    rw [none_] at single ⊢
     cases p with
     | leaf _ => exact absurd (show "" = "place" from is) (by decide)
-    | node pr ks => rw [fixed_place, measured, ite_eq_right (by decide)]
+    | node pr ks => rw [fixed_place, measured, ite_eq_right (by decide), placeTy_plain single]
 
 omit laws map w in
 /-- The place a typed `move` consumes is typed as one that is read. -/
@@ -696,7 +747,8 @@ theorem atom_typed {ak : List Tree} (mem : (q, atomExpr (m.written (.node "atom"
         PlaceTyped rd B p
           (sp.exprTy f q (atomExpr (m.written (.node "atom" [.leaf word, p])))) := fun e => by
       rw [e] at mem ⊢
-      refine place_typed reads laws hf map w mem (fun x steps hk => ?_) fun _ _ _ => fixed_move q _ _
+      refine place_typed reads laws hf map w mem (fun x steps hk => ?_) fun _ _ _ single =>
+        (fixed_move q _ _).trans (placeTy_plain single)
       obtain ⟨steps', hk'⟩ : ∃ steps', (m.written p).kids = .node "pbase" [.leaf x] :: steps' := by
         cases p with
         | leaf _ => cases hk
@@ -771,15 +823,16 @@ theorem atom_typed {ak : List Tree} (mem : (q, atomExpr (m.written (.node "atom"
     rw [w.measure] at hm
     rw [reading]
     rw [written_single] at mem ⊢
-    refine place_typed reads laws hf map w mem (fun _ _ _ => mem) fun x steps hk => ?_
+    refine place_typed reads laws hf map w mem (fun _ _ _ => mem) fun x steps hk single => ?_
     have fit : Each Fit (m.written p) :=
       ((typed_fit reads hf _ mem).kid (k := .node "atom" [m.written p]) List.mem_cons_self).kid List.mem_cons_self
     obtain ⟨whole, is, shape, _⟩ := place_shape w.atoms fit hk
     rw [whole] at hm
     have none_ := measured_none w.atoms is hm
-    rw [shape]
+    rw [shape] at single ⊢
     refine (fixed_place q _ _).trans ?_
-    rw [none_] <;> rfl
+    rw [none_]
+    exact placeTy_plain single
 
 omit reads laws hf map w in
 theorem typed_prod : ∀ x ∈ typedExprs f, x.2.prod = "expr" := by
