@@ -195,7 +195,7 @@ theorem received_good {H : List (ObjId × Ty)} {tc : TypeCells Ty} {tx t : Ty} {
     | succ i => simp at at_
     | zero =>
       obtain rfl : w = o := by simpa using at_
-      obtain rfl : t = f := by simpa [partTy, result.1.1.1.1] using part
+      obtain rfl : t = f := by simpa [partTy, result.1.1.1.1.1] using part
       exact good
   | _ => exact fun _ _ mem => (List.not_mem_nil mem).elim
 

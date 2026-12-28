@@ -209,7 +209,12 @@ there, before any of these roots leaves, is the moment's. `completing` has as
 much of those after the edge's last act of another kind and before the
 completion of an atomic statement, the leaving of a root placed at an object's
 state, which `EdgeTaken` has among the acts before. `early` says whether a root
-leaves on the edge before its last act of another kind. -/
+leaves on the edge before its last act of another kind. `apart` says whether
+each root that leaves by the acts `EdgeTaken` has before, the completed
+statement's state among them, is none in scope before a statement of the
+function (`rootsBefore`), and whether that holds of every root the edge leaves.
+`remain` has, for each binding the row ended that the state after the edge's
+acts still has, whether the state at the next point has it. -/
 structure Step where
   text : String
   seen : List Seen
@@ -218,6 +223,8 @@ structure Step where
   made : Bool
   completing : List (Bool × Bool)
   early : Bool
+  apart : Bool × Bool
+  remain : List Bool
   earlier : Option Earlier
 
 /-- Whether two arrivals have the same places and hold the same at each root of
@@ -274,6 +281,7 @@ def stepsOf (prm : RowParams) (text : String) (most : Nat := 900) : List (Except
               (rowAt k g).map fun (_, store, events, _) => k.prev.afterRow [] store events
           | _ => some (after events)
         let some atEnd := ended | .error "the callee's last row does not complete"
+        let some next := ks[i + 1]? | .error "the row is the run's last"
         let (owed, trace, ends, stood, bare) : List RowEvent × History × List Root × Store × Store := match c with
           | .scopeExit names rel _ =>
             let gone := names.map (Root.binding f.act)
@@ -281,6 +289,7 @@ def stepsOf (prm : RowParams) (text : String) (most : Nat := 900) : List (Except
             let owed := owedConsumes reach left rel
             (owed, (after (events ++ owed)).trace, gone, store.emptied ((RowEvent.accesses owed).map (·.place)),
               store.emptied (rel.map (·.1)))
+          | .join _ => ([], next.prev.trace, [], next.prev.store, next.prev.store)
           | _ => ([], resumed.prev.trace, [], resumed.prev.store, resumed.prev.store)
         let wayFrom := fun (k : FactsCarry) (f : Frame SourcePt) =>
           walk recorded sym derives (atEnd.store, atEnd.trace) (value k' f') (read k' f').took
@@ -346,10 +355,11 @@ def stepsOf (prm : RowParams) (text : String) (most : Nat := 900) : List (Except
           let owedPlaces : List Place := (RowEvent.accesses owed).map (·.place)
           let placed := owedPlaces == consumed.map fun (root, _) => Place.binding f.act root
           .ok (some { placed, partWay })
-        let left : List (Bool × Bool) × Bool × List (Bool × Bool) × Bool ← match (src.fn? f.point.fn).bind fun fn =>
+        let left : List (Bool × Bool) × Bool × List (Bool × Bool) × Bool × (Bool × Bool) × List Bool ←
+            match (src.fn? f.point.fn).bind fun fn =>
             (symEdgesOf prm (tracedParams tree) src fn f.point).find? fun (e : SymEdge σ) =>
               e.dst == f'.point && e.call.isNone && e.exit.isNone with
-          | none => .ok ([], true, [], false)
+          | none => .ok ([], true, [], false, (true, true), [])
           | some e => do
             let some st := stateAt sym derives (SPt.of f.point) | .error "no state before the edge"
             let isLeave := fun (act : Act σ) => match act with
@@ -370,14 +380,25 @@ def stepsOf (prm : RowParams) (text : String) (most : Nat := 900) : List (Except
               let acts := e.acts.take (made + i)
               match takeActsWith recorded (value k' f') st acts (read k f) (value k f) with
               | some (b, _) =>
-                let valid := fun (ends : List Root) => Reader.validAt (st.applyAll acts) f.act trace ends b
-                Except.ok ((valid ends, valid []), Reader.holdsAt (st.applyAll acts) stood b)
+                let there := st.applyAll acts
+                let valid := fun (ends : List Root) => Reader.validAt there f.act trace ends b
+                Except.ok ((valid ends, valid []), Reader.holdsAt there stood b)
               | none => .error "an act of the edge is not taken"
+            let remain := ends.filterMap fun x =>
+              ((st.applyAll e.acts).roots.find? fun r => x == .binding f.act r.1).map fun r =>
+                (stateAt sym derives (SPt.of f'.point)).any fun next => (next.rootVer r.1).isSome
             let ends := arrivals.drop completions
+            let scopes := ((src.fn? f.point.fn).toList.flatMap fun fn =>
+              (positionsIn 20 fn.body []).flatMap (rootsBefore fn)).eraseDups
+            let outside := fun (acts : List (Act σ)) => acts.all fun
+              | .leave root => !scopes.contains root
+              | _ => true
             .ok (ends.map (·.1), (ends.head?.map (·.2)).getD false, (arrivals.take completions).map (·.1),
-              (e.acts.take made).any isLeave)
+              (e.acts.take made).any isLeave,
+              (outside (e.acts.take (made + completions)), outside e.acts), remain)
         return ({ text := head, seen, releases, leaving := left.1, made := left.2.1, completing := left.2.2.1,
-                  early := left.2.2.2, earlier } : Step) : Except String Step).mapError
+                  early := left.2.2.2.1, apart := left.2.2.2.2.1,
+                  remain := left.2.2.2.2.2, earlier } : Step) : Except String Step).mapError
           fun e => s!"{head}: {e}"
 
 /-- The arrivals of a run for which a comparison fails, and the steps that
@@ -456,6 +477,15 @@ edge binds `z`, passes the statement and leaves `z`. -/
 def dropped : String := program "" ["  let a = 1_u64;", "  if a == 1_u64 {", "    let z = 5_u64;",
   "    invariant bounded: z <= 5_u64;", "  }", "  let e = a;"]
 
+/-- A `match` on a call's result, whose value a root of its own holds while the
+arm's payloads are read, and one on a reference, whose arm binds references to
+the payloads. -/
+def dispatched : String := program folderDecl ["  let k = 0_u64;", "  let r = &k;",
+  "  match make_ticket(first: 6_u64) {", "    Blank() => {", "      set k = 1_u64;", "    }",
+  "    Issued(serial: n, seat: w) => {", "      let x = n;", "    }",
+  "  }", "  let o = make_ticket(first: 7_u64);", "  match &o {", "    Blank() => {", "      set k = 1_u64;", "    }",
+  "    Issued(serial: n, seat: w) => {", "      let x = n^;", "    }", "  }", "  let e = r^;"]
+
 def steppedSteps := stepsOf DeclaredPlaces.params stepped
 def loopedSteps := stepsOf DeclaredPlaces.params looped
 def betweenSteps := stepsOf DeclaredPlaces.params between
@@ -470,10 +500,11 @@ def armedSteps := stepsOf DeclaredPlaces.params armed
 /-- Its first two rounds, and a part of the third. -/
 def roundsSteps := stepsOf DeclaredPlaces.params rounds 14
 def droppedSteps := stepsOf DeclaredPlaces.params dropped
+def dispatchedSteps := stepsOf DeclaredPlaces.params dispatched
 
-/-- The steps of the eleven runs. -/
+/-- The steps of the twelve runs. -/
 def allSteps := [steppedSteps, loopedSteps, betweenSteps, releasedSteps, partedSteps, propagatedSteps, keptSteps,
-  calledSteps, armedSteps, roundsSteps, droppedSteps]
+  calledSteps, armedSteps, roundsSteps, droppedSteps, dispatchedSteps]
 
 /-! ## The trace of the moment
 
@@ -506,6 +537,23 @@ def earlyOf (steps : List (Except String Step)) : List String :=
 -- before other acts: the outcome's, before the construction and the releases.
 -- What follows the first root that leaves is there not roots that leave alone.
 #guard allSteps.flatMap earlyOf == ["go [6] 0 to [6] 4"]
+-- That root is in scope before no statement, so an invariant statement on the
+-- way delays the leaving of those at the edge's end alone; these mostly are.
+#guard allSteps.all fun steps => steps.all fun
+  | .ok s => s.apart.1
+  | .error _ => true
+#guard allSteps.any fun steps => steps.any fun
+  | .ok s => !s.apart.2
+  | .error _ => false
+
+-- What a row ended and its edge has not left is in the state at the next point.
+-- A return's row ends such bindings, and a failed propagation's.
+#guard allSteps.all fun steps => steps.all fun
+  | .ok s => s.remain.all id
+  | .error _ => true
+#guard (allSteps.flatMap fun steps => steps.filterMap fun
+  | .ok s => if s.remain.isEmpty then none else some s.text
+  | .error _ => none).eraseDups == ["go [5] 0 to [5] 4", "go [6] 0 to [6] 4", "go [7] 0 to [7] 4"]
 
 /-! ## Traces that leave out a part of it -/
 

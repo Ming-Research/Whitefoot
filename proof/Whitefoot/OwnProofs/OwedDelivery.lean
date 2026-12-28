@@ -32,12 +32,12 @@ result. -/
 theorem some_fits [DecidableEq Ty] {tc : TypeCells Ty} {t : Ty} (result : closeResult tc tx t = true) (fit : fitsTy tc t v = true) :
     fitsTy tc tx (some_ v) = true := by
   simp only [closeResult, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', Option.isNone_iff_eq_none] at result
-  obtain ⟨⟨⟨⟨variants, primitive⟩, handle⟩, view⟩, elem⟩ := result
+  obtain ⟨⟨⟨⟨⟨variants, flags⟩, primitive⟩, handle⟩, view⟩, elem⟩ := result
   have inner : fitsF tc (some_ v).size t v [] = true :=
     FitEdit.fits_fuel ⟨_, fit⟩ (by simp only [Owned.size, Parts.size]; omega)
   unfold fitsTy
   generalize (some_ v).size = n at inner ⊢
-  simpa [some_, fitsF, variants, primitive, handle, view, elem, partsFitF, pathsUnder] using inner
+  simpa [some_, fitsF, nodeFits, flags, variants, primitive, handle, view, elem, partsFitF, pathsUnder] using inner
 
 /-- What the step does, for the object `o` of kind `k` whose state is `v`:
 `mid` is the store between its two changes, and `evs` are its events before
@@ -90,7 +90,7 @@ theorem lands {d : Place} {tail : List Pending} (h : R.StepFrom m s st m')
   have variants : R.tc.variants tx = [[], [t]] := by
     have cells := result
     simp only [closeResult, Bool.and_eq_true, beq_iff_eq] at cells
-    exact cells.1.1.1.1
+    exact cells.1.1.1.1.1
   have whole : holdsFitExcept R.tc m.store t ⟨ob.kind.root o, []⟩ [] = true := by
     unfold deliveredStateFit at fits
     simpa [hp, frames, Place.binding, point, body, decl, variants, look] using fits
