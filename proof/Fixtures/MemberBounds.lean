@@ -193,7 +193,7 @@ example {C P : Type} [Code C P] {prog : Prog T K} {c : C} {r : Realization T P}
       a'.writes = true → ¬ OwnRelease (ms t') s' a' →
       ∀ j s₀ st₀ g A, BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A → j < p →
         ¬ SuppliedRun r ms p A → BegunFrom c env ms p A x' → PassedTo c env r ms p A t' a'.place →
-        Claim prog c r env ms t' j A a'.writes a'.place) :
+        Claim prog c r env ms t' n' j A a'.writes a'.place) :
     Reading prog c r env ms p t n s x a :=
   ⟨R, lt, made, named, outside, earlier⟩
 

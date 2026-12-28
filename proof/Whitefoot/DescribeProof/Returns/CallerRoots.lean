@@ -36,7 +36,7 @@ private theorem open_below {fs : List (Frame P)} {held : List ObjId}
     cases mem
   | cons g gs ih =>
     obtain ⟨fn, j, b, point, body, portion⟩ := HoldingChanges.stackHolding_cons stack
-    rcases portion with ⟨_, tail⟩ | ⟨_, _, tail⟩ | ⟨x, _, _, opened, _⟩
+    rcases portion with ⟨_, tail⟩ | ⟨_, _, tail⟩ | ⟨x, _, opened, _⟩
     · obtain ⟨k, hk, active⟩ := ih tail
       exact ⟨k, List.mem_cons_of_mem _ hk, active⟩
     · obtain ⟨k, hk, active⟩ := ih tail
@@ -62,8 +62,8 @@ theorem held_at_return (last : w.At m) (reach : R.Reached m)
   have below : ExitFacts.stackHolding R m.store w.below st.holding := by
     refine Pr.sh_pop stack ?_
     intro x there
-    have label := (Hold.openAt_node facts.point facts.body there).2
-    exact (facts.quiet x label (.ret s r) (Ev.mem_of_getLast? ret)).2 s r rfl
+    obtain ⟨_, t, label, _⟩ := Hold.openAt_node facts.point facts.body there
+    exact (facts.quiet t label (.ret s r) (Ev.mem_of_getLast? ret)).2 s r rfl
   have opened := open_below below mem
   exact ⟨kept opened ▸ mem, opened⟩
 

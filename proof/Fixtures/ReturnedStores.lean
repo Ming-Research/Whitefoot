@@ -209,7 +209,7 @@ def released (steps : List Taken) : Option (Bool × Bool × Bool) := do
 declaration in chapter 9 must make that assignment impossible. -/
 private def atomicBody : Body String :=
   { params := [("h", "Shared", .own)], locals := [("s", "u64", .ref)]
-    nodes := [OwnFixture.nd [.atomicBegin "s" (OwnFixture.B "h") []] [1],
+    nodes := [OwnFixture.nd [.atomicBegin "s" (OwnFixture.B "h") {}] [1],
       OwnFixture.nd [.atomicEnd "s"] [2], OwnFixture.nd [.ret [] none] []] }
 
 private def declaration (waits : Bool) : Fn String Probe.Calls.Clause :=
@@ -229,7 +229,7 @@ example : ¬ CallProof.WaitsDeclared [atomicBody] [declaration false] names := b
   rintro ⟨waits, formed, agrees⟩
   have no : waits 0 = false := agrees 0 (declaration false) rfl
   have yes := formed.begin_waits (fn := 0) (b := atomicBody) (node := OwnFixture.nd
-    [.atomicBegin "s" (OwnFixture.B "h") []] [1]) (e := .atomicBegin "s" (OwnFixture.B "h") [])
+    [.atomicBegin "s" (OwnFixture.B "h") {}] [1]) (e := .atomicBegin "s" (OwnFixture.B "h") {})
     rfl List.mem_cons_self List.mem_cons_self rfl
   exact Bool.false_ne_true (no.symm.trans yes)
 
