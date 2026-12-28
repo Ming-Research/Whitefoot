@@ -689,7 +689,7 @@ theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {
       have hb := (PlaceFrame.reached reach.2.2.1).2.2.number _ hin
       rw [hM1c] at hb
       exact Nat.lt_irrefl _ hb
-    refine back_of (frames_set h2 fun c hc => ?_) fun g bg x q hB hr => rowb lp.1 g bg x q hB ?_
+    refine back_of (frames_set h2 fun c hc => ?_) fun g bg x q ks hB hr => rowb lp.1 g bg x q ks hB ?_
     · rcases List.mem_cons.mp hc with rfl | hc
       · exact Or.inr ⟨fresh_entry reach hstore (fresh_root reach hex hA) (tail_args reach run res) rfl rfl, hA⟩
       · exact Or.inl (Old.self hmem (by rw [hfr]; exact List.mem_cons_of_mem _ hc))

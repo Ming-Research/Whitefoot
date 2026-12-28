@@ -582,14 +582,6 @@ theorem no_binder_bind (d : RowWhole C P Ty) {x : String} (hx : x ∈ d.b.atomic
     (nb : ∀ e ∈ d.node.evs, x ∉ e.begun) (ts : List Place) (base : RefSupport) :
     RowEvent.refBind (.binding d.f.act x) ts base ∉ d.events := by
   intro mem
-  have user : machineName x = false := by
-    obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
-    have body := List.all_eq_true.mp names d.b (List.mem_of_getElem? d.body)
-    have named := (Bool.and_eq_true_iff.mp body).2
-    obtain ⟨node, hn, e, he, begun⟩ := Body.mem_atomicBinders.mp hx
-    have src : x ∈ d.b.nodes.flatMap (·.evs.flatMap Ev.names) :=
-      List.mem_flatMap.mpr ⟨node, hn, List.mem_flatMap.mpr ⟨e, he, Ev.begun_names begun⟩⟩
-    simpa using List.all_eq_true.mp named x (List.mem_append.mpr (.inr src))
   have h := (stepLeaves_parts d.stepChecks.2).refBindsMatch
   simp only [refBindsMatch, Bool.and_eq_true] at h
   rcases matchRefRecords_origin h.2 mem with ⟨b, hb, eq, _⟩ | other
@@ -600,14 +592,9 @@ theorem no_binder_bind (d : RowWhole C P Ty) {x : String} (hx : x ∈ d.b.atomic
     rw [← nameEq] at written
     obtain ⟨e, he, bound⟩ := List.mem_flatMap.mp written
     exact binder_unbound d he hx bound
-  · rcases Bool.or_eq_true_iff.mp other with tr | atomic
-    · rw [d.nonargument_not_transfer (fun i eq => by
-        rw [eq, Creation.argument_machine] at user
-        cases user)] at tr
-      contradiction
-    · obtain ⟨y, e, last, begun, eq⟩ := atomicBindMatches_root atomic
-      obtain rfl := (Root.binding.inj eq).2
-      exact nb e (Ev.mem_of_getLast? last) begun
+  · obtain ⟨y, e, last, begun, eq⟩ := atomicBindMatches_root other
+    obtain rfl := (Root.binding.inj eq).2
+    exact nb e (Ev.mem_of_getLast? last) begun
 
 /-- A binding of the open statement names the same held object after a row
 that does not begin it. -/
