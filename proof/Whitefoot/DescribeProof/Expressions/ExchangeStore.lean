@@ -39,11 +39,43 @@ private theorem exchange_ordinary (h : DescribePremises w permits src env start 
 
 open ReferencesSelect
 
+/-- Only the paths from an ordinary root to the held places are needed
+from #2161. The first successful read supplies the value at the end of
+the suffix, even when the capture has other elements. -/
+def OrdinaryExchangePaths (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) : Prop :=
+  ∀ ref steps right ver st a held,
+    OnEdge R src m prior s f [.through ref steps (.value right) ver] st a held →
+    ∀ v, held v → CoversUnder (R.setting src) st a v → referenceValid st a v ref = true →
+    TemporaryResolves (R.setting src) st v a.store ref →
+    ∀ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t] →
+    ∀ c ty, contentIn (evalAll (R.setting src) v st) (st.canon ref) = some c →
+    (st.tyOf (st.canon ref)).bind (R.setting src).referent = some ty → st.formal? t.root = none →
+    ∀ x ∈ c.typedPlaces ty, ∃ u ∈ rootPlaces st a t.root, ∃ path, x.1 = u.1.below path ∧
+      TypeLeads (R.setting src) (tagsAt a.store u.1) u.2 path x.2
+
+private theorem exchange_suffix {σ : StateSetting} {store : Store} {idx : String → Option Int}
+    {ty : σ.Ty} {c : Held} {steps : SPath} {p : Place} {value : Owned}
+    (sel : selectedPlace σ store idx ty c steps = some p) (got : ownedAt store p = some value) :
+    ∃ x ∈ c.typedPlaces ty, ∃ q el, p = x.1.below q ∧ TypeLeads σ (tagsAt store x.1) x.2 q el := by
+  cases c with
+  | owned _ => simp [selectedPlace] at sel
+  | ref z ks =>
+    obtain ⟨w, q, el, at_, eq, walk, _⟩ := selected_ref sel got
+    exact ⟨(z, ty), List.mem_singleton.2 rfl, q, el, eq,
+      by change TypeLeads σ (tagsAt store z) ty q el; rw [tagsAt_owned at_]; exact leads_of_walk _ _ _ _ _ walk⟩
+  | range b es ks =>
+    obtain ⟨_, _, _, t, z, w, q, el, _, _, _, element, member, at_, walk, _, eq⟩ := selected_range sel got
+    refine ⟨(z, t), List.mem_flatMap.2 ⟨t, by rw [element]; exact List.mem_singleton.2 rfl,
+      List.mem_map.2 ⟨z, List.mem_of_getElem? member, rfl⟩⟩, q, el, eq, ?_⟩
+    change TypeLeads σ (tagsAt store z) t q el
+    rw [tagsAt_owned at_]
+    exact leads_of_walk _ _ _ _ _ walk
+
 /-- A capture can supply a physical offset without a symbolic path from
 the root. Compose the way to the captured element with the remaining
 steps, using agreement with the ordinary root's version. -/
-private theorem exchange_capture (laws : StateLaws (R.setting src))
-    (led : WritesLed R src env start m prior) (ready : Ready m s f)
+private theorem exchange_capture (led : OrdinaryExchangePaths R src m prior s f)
     {ref ver right : String} {steps : SPath} {v z : SValuation} {p : Place} {t : RefTarget}
     (edge : OnEdge R src m prior s f [.through ref steps (.value right) ver] st a held)
     (hv : held v) (before : CoversUnder (R.setting src) st a v)
@@ -54,13 +86,12 @@ private theorem exchange_capture (laws : StateLaws (R.setting src))
     (place : throughPlace (R.setting src) st v a.store ref t steps = some p)
     {T : State (R.setting src)} {old : String} {ty : (R.setting src).Ty} {base : Place} {path : Path} {y : Owned}
     (change : Writes.Wrote st T a z t.root old ty base p path (some (.owned y)))
-    (own : st.formal? t.root = none) (A : Owned)
+    (own : st.formal? t.root = none) {x : Owned} (got : ownedAt a.store p = some x) (A : Owned)
     (value : contentIn (evalAll (R.setting src) z st) old = some (.owned A)) :
     ∃ el, TypeLeads (R.setting src) (tagsIn A) ty path el := by
   obtain ⟨c, rty, hc, hrty, sel⟩ := OwnWriteTyped.through_parts place
-  obtain ⟨there, leads, _⟩ := led s f ready ref steps (.value right) ver st a held edge v hv before
-    valid resolves t only c rty hc hrty
-  obtain ⟨x, hx, q, el, eq, way, _⟩ := OwnWriteTyped.selected_led laws sel there
+  have leads := led ref steps right ver st a held edge v hv before valid resolves t only c rty hc hrty own
+  obtain ⟨x, hx, q, el, eq, way⟩ := exchange_suffix sel got
   obtain ⟨u, hu, b, at_, first⟩ := leads x hx
   simp only [rootPlaces, change.rootVer, Option.bind_some, change.oldTy, own, change.place,
     Option.map_some, Option.toList_some, List.mem_singleton] at hu
@@ -90,19 +121,20 @@ private theorem exchange_capture (laws : StateLaws (R.setting src))
 name through that write. Only the right address must be checked again
 at the intermediate arrival. -/
 theorem exchange_store (h : DescribePremises w permits src env start received)
-    (writes : WritesTake R src env start m prior) (led : WritesLed R src env start m prior)
+    (writes : WritesTake R src env start m prior) (led : OrdinaryExchangePaths R src m prior s f)
     (ready : Ready m s f) (found : m.strand? s = some strand)
-    {p q : Place} {l r : PlaceAt} {x : Held} {y : Owned} {mid last u v : Store} {i j : Act (R.setting src)}
+    {p q : Place} {l r : PlaceAt} {x y : Owned} {mid last u v : Store} {i j : Act (R.setting src)}
     {left right fst snd result : String} {ty : (R.setting src).Ty}
     (wi : l.writing right fst = some i) (wj : r.writing left snd = some j)
     (row : InRow R src m prior s f acc [i, j, .lit result .unit ty] st a held)
     (ti : i.WritesTyped st) (tj : j.WritesTyped (st.perform i)) (unit : (R.setting src).typed .unit ty = true)
-    (sx : Saved st a held left x) (sy : Saved st a held right (.owned y))
-    (one : a.store.put p (some (.owned y)) = some mid) (two : mid.put q (some x) = some last)
+    (sx : Saved st a held left (.owned x)) (sy : Saved st a held right (.owned y))
+    (read : a.store.get? p = some (.owned x))
+    (one : a.store.put p (some (.owned y)) = some mid) (two : mid.put q (some (.owned x)) = some last)
     (made : RowMakes strand.reach (Code.rowAt (R.code src) f.point f.act) m.store acc p (some (.owned y)) u)
     (kept : KeepsReferences (st.perform i) f.readAct u mid)
     (made' : RowMakes strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
-      (acc ++ changeRecords p (some (.owned y))) q (some x) v)
+      (acc ++ changeRecords p (some (.owned y))) q (some (.owned x)) v)
     (kept' : KeepsReferences ((st.perform i).perform j) f.readAct v last)
     (first : ∀ z, held z → CoversUnder (R.setting src) st a z → l.Is st a z p)
     (other : ∀ z, held z → CoversUnder (R.setting src) st a z → r.Is st a z q)
@@ -114,7 +146,7 @@ theorem exchange_store (h : DescribePremises w permits src env start received)
       r.through ≠ none → r.Is (st.perform i) b z q) :
     let acts := [i, j, Act.lit result .unit ty]
     ∃ c out, ActsTaken (R.setting src) st acts a c held out ∧ c.store = last ∧ c.place = a.place ∧
-      ValidOn m s f.readAct acc (changeRecords p (some (.owned y)) ++ changeRecords q (some x)) st a (st.applyAll acts) c ∧
+      ValidOn m s f.readAct acc (changeRecords p (some (.owned y)) ++ changeRecords q (some (.owned x))) st a (st.applyAll acts) c ∧
       ∀ z, out z → contentIn (evalAll (R.setting src) z (st.applyAll acts)) ((st.applyAll acts).canon result) =
         some (.owned .unit) ∧ TypeHolds (st.applyAll acts) result (.owned .unit) := by
   obtain ⟨wf, formed⟩ := row.1.formed h.accepts h.reads h.laws
@@ -123,7 +155,7 @@ theorem exchange_store (h : DescribePremises w permits src env start received)
       FormsProof.writing_written wi (first z hz covers) (sy z hz covers)) made kept one
   have fi : st.actsFormed [i] = true :=
     Bool.and_eq_true_iff.mpr ⟨(Bool.and_eq_true_iff.mp formed).1, rfl⟩
-  have saved : Saved (st.perform i) b after left x :=
+  have saved : Saved (st.perform i) b after left (.owned x) :=
     FormsProof.valued_kept h.laws taken wf fi (rootless_one (writing_rootless _ _ _ _ wi)) sx
   have target : ∀ z, after z → CoversUnder (R.setting src) (st.perform i) b z → r.Is (st.perform i) b z q := by
     intro z hz covers
@@ -154,7 +186,8 @@ theorem exchange_store (h : DescribePremises w permits src env start received)
         obtain ⟨_, validRef, resolves⟩ := (first v hv before).2 ref through
         simp only [PlaceAt.writing, through, Option.some.injEq] at wi
         rw [← wi] at on
-        exact exchange_capture h.laws led ready on hv before memo validRef resolves only place change ordinary
+        have got : ownedAt a.store p = some x := by unfold ownedAt; rw [read]
+        exact exchange_capture led on hv before memo validRef resolves only place change ordinary got
       exact exchange_direct_other wf change memo same direct here (other v hv before)
     · exact remaining direct
   obtain ⟨c, out, written, final, placed, valid', done⟩ :=
@@ -167,7 +200,7 @@ theorem exchange_store (h : DescribePremises w permits src env start received)
     Bool.and_eq_true_iff.mpr ⟨inTypeRange_of_typed h.laws unit, unit⟩
   obtain ⟨returns, value⟩ := named_after (prior := out) fun z _ _ =>
     lit_named h.laws well (RootTypes.formed_one lit) typed c z
-  have silent : ValidOn m s f.readAct (acc ++ changeRecords p (some (.owned y)) ++ changeRecords q (some x))
+  have silent : ValidOn m s f.readAct (acc ++ changeRecords p (some (.owned y)) ++ changeRecords q (some (.owned x)))
       [] S c (S.perform (.lit result .unit ty)) c :=
     validOn_reads (fun _ mem => by cases mem) done.2.1 (addValue_roots S result (.lit .unit) ty) rfl
   have finish := validOn_after valid' silent
