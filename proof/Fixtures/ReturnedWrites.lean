@@ -1,6 +1,8 @@
 import Fixtures.ArrivalMoments
 import Fixtures.BodyReturns
 import Fixtures.SelectedRuns
+import Fixtures.SuppliedCallStates
+import Whitefoot.StateTypesProof
 
 /-!
 # Where an update writes its call's result
@@ -16,8 +18,10 @@ The regions of a reference parameter's observations (`TargetRegions`) are not
 decided: `regions` says whether the target's root is no parameter's referent,
 where the condition asks nothing.
 
-An update refuses a callee that writes above its target [OP-12], so no program
-here has a callee that changes the window its target stands in.
+In the last two programs the callee appends to the window the target is an
+element of. Its row writes the window's `next` and `len`, which are no prefix of
+the element [OP-12], so the update is accepted, and the path is read again in a
+store whose window has another length.
 -/
 
 namespace ReturnedWrites
@@ -63,43 +67,52 @@ def updateAt {σ : StateSetting} [DecidableEq σ.Ty] (pos : SPos) (st : State σ
     | _ => some { pos, place := false, valid := false, typed := false, regions := false }
   | _ => none
 
-/-- The updates of a run whose callee returned. `saved` changes the place the
-machine saved. -/
+/-- The updates of a run whose callee returned, from the checks `ks` of its
+machines. `called` is the place the row of a frame saves for a call of a source
+function, `ends` what the callee of an activation returned and the machine
+after its last row, and `saved` changes the place saved. -/
+def updatesIn {σ : StateSetting} [DecidableEq σ.Ty] (F : FactsSpec σ) (history : HistoryOf σ) (ks : List FactsCarry)
+    (called : Machine SourcePt → Frame SourcePt → Option Place)
+    (ends : ActId → List FactsCarry → Option (List Owned × Machine SourcePt)) (saved : Place → Place) : List Update :=
+  let read := fun (k : FactsCarry) (g : Frame SourcePt) => arrivalRead σ F.hist F.referent (some k.records) [] g k.prev
+  let valued := fun (k : FactsCarry) (g : Frame SourcePt) =>
+    witnessValuation F.src (read k g) g.act g.point ((k.wits.lookup g.act).getD { last := g.point })
+  ks.zipIdx.filterMap fun (k, i) => do
+    let g ← atPoint k.prev
+    let q ← called k.prev g
+    let later := ks.drop (i + 1)
+    let (rs, atEnd) ← ends g.act later
+    let (next, f) ← later.findSome? fun k' => do
+      let f ← atPoint k'.prev
+      guard (f.act == g.act)
+      return (k', f)
+    let .continuation _ before info (act :: _) := SymCode.into F.sym
+        ((List.range 6).foldl (fun q _ => match SymCode.into F.sym q with
+          | .step r _ => if r.tag == "" then q else r
+          | _ => q) (SPt.of f.point)) | none
+    let st0 ← stateAt F.sym F.derives (SPt.of g.point)
+    let a := read k g
+    let (a1, v1) ← takeActsWith history (valued next f) st0 before a (valued k g)
+    let st := st0.applyAll before
+    let store ← ((callPlaces σ st info v1 a1.store).map (·.2)).foldlM (fun s p => s.put p (atEnd.store.get? p)) a1.store
+    let a2 := { a1 with store, history := F.hist atEnd.trace }
+    let v2 := placed ((renewed st v1 (valued next f)).supply [(info.result, some (.owned (packResults rs)))]) a2
+    updateAt g.point.pos (callContinuation σ st info) a2 v2 (saved q) act
+
+/-- The updates of the run of a program of the fragment. -/
 def updates (text : String) (saved : Place → Place := id) : List Update :=
   (treeOf text).toList.flatMap fun tree =>
-    let σ := tracedOf (typeDeclsOf tree)
     let src := readSource tree
     let code : SourceCode := { source := src, params := DeclaredPlaces.params }
-    let sym : SrcCode σ := Kernel.srcCode DeclaredPlaces.params (tracedParams tree) src
-    let derives : State σ → Obligation → Bool := ObligationProblem.derives
-    let F : FactsSpec σ := { src, sym, derives, hist := fun t => t, referent := referentBinding }
-    let ks := RowActsInstances.Destructuring.carried code F
-    let read := fun (k : FactsCarry) (g : Frame SourcePt) => arrivalRead σ F.hist F.referent (some k.records) [] g k.prev
-    let valued := fun (k : FactsCarry) (g : Frame SourcePt) =>
-      witnessValuation src (read k g) g.act g.point ((k.wits.lookup g.act).getD { last := g.point })
-    ks.zipIdx.filterMap fun (k, i) => do
-      let g ← atPoint k.prev
-      let strand ← k.prev.strand? []
-      let .ok _ _ (.call _ _ [q] _) :=
-        execRow strand.reach (Code.rowAt code g.point g.act) k.prev.store [] | none
-      let later := ks.drop (i + 1)
-      let (_, rs, atEnd) ← BodyReturns.calleeEnd code g.act later
-      let (next, f) ← later.findSome? fun k' => do
-        let f ← atPoint k'.prev
-        guard (f.act == g.act)
-        return (k', f)
-      let .continuation _ before info (act :: _) := SymCode.into sym
-          ((List.range 6).foldl (fun q _ => match SymCode.into sym q with
-            | .step r _ => if r.tag == "" then q else r
-            | _ => q) (SPt.of f.point)) | none
-      let st0 ← stateAt sym derives (SPt.of g.point)
-      let a := read k g
-      let (a1, v1) ← takeActsWith recorded (valued next f) st0 before a (valued k g)
-      let st := st0.applyAll before
-      let store ← ((callPlaces σ st info v1 a1.store).map (·.2)).foldlM (fun s p => s.put p (atEnd.store.get? p)) a1.store
-      let a2 := { a1 with store, history := atEnd.trace }
-      let v2 := placed ((renewed st v1 (valued next f)).supply [(info.result, some (.owned (packResults rs)))]) a2
-      updateAt g.point.pos (callContinuation σ st info) a2 v2 (saved q) act
+    let F : FactsSpec (tracedOf (typeDeclsOf tree)) :=
+      { src, sym := Kernel.srcCode DeclaredPlaces.params (tracedParams tree) src, derives := ObligationProblem.derives
+        hist := fun t => t, referent := referentBinding }
+    updatesIn F recorded (RowActsInstances.Destructuring.carried code F)
+      (fun m g => do
+        let strand ← m.strand? []
+        let .ok _ _ (.call _ _ [q] _) := execRow strand.reach (Code.rowAt code g.point g.act) m.store [] | none
+        return q)
+      (fun act later => (BodyReturns.calleeEnd code act later).map (·.2)) saved
 
 /-! ## The programs -/
 
@@ -138,3 +151,64 @@ def beside (q : Place) : Place := { q with path := [0] }
   [[(false, true, true)], [(false, true, true)], [(false, true, true)]]
 
 end ReturnedWrites
+
+/-! ## A callee that changes the target's window -/
+
+namespace ReturnedWrites.Appending
+
+open Kernel Fixture CallForms CallFormsTesting SuppliedCallStates
+
+private def u8 : Ty := .int 8 false
+
+/-- `set v[0] = f(old: v[0], window: &v)`, where `f` appends to `v`. The window
+and the target are named by `window` and `target`, after the lines `before`. -/
+def appending (what window target : String) (before : List String := []) : Prog :=
+  { what, env := ends 0 4
+    text := FirstCaseCorners.textOf (["fn push_and_bump(old: u8, window: &Slots<u8, 2>) -> made: u8 " ++
+          "writes(window.next), writes(window.len) contract {",
+        "  requires window^.len < window^.cap;", "  ensures window^.len == entry(window)^.len + 1_u64;", "} {",
+        "  place_back(window: window, value: 5_u8);", "  return old +wrap 1_u8;", "}", ""] ++
+      mainOf (["  let v = slots_new::<u8, 2>();", "  place_back(window: &v, value: 3_u8);"] ++ before ++
+        [s!"  set {target}[0_u64] = push_and_bump(old: {target}[0_u64], window: {window});", "  let x = v[0_u64];", exits "x"]))
+    picks := [("place_back", [slots2, u8], []), ("slots_new", [u8], [.lit 2]), ("place_back", [slots2, u8], [])]
+    parts := [("push_and_bump", [("window", { path := [], selection := .window "next" }),
+      ("window", { path := [], selection := .measure "len" })])]
+    tys := [("v", .owned slots2), ("old", .owned u8), ("x", .owned u8), ("window", .ref (.one slots2)), ("r", .ref (.one slots2))] }
+
+def byBinding : Prog := appending "an update beside an append" "&v" "v"
+def byReference : Prog := appending "an update through a reference beside an append" "r" "r^" ["  let r = &v;"]
+
+instance (p : Prog) : DecidableEq p.setting.Ty := inferInstanceAs (DecidableEq MT)
+
+/-- The updates of the run of a linked program. -/
+def updates (p : Prog) (saved : Place → Place := id) : List Update :=
+  p.linked.toList.flatMap fun l =>
+    let F := p.facts l (p.sym l)
+    let history : StatementInstances.HistoryOf p.setting := fun act place content (t : ValidityDigest) =>
+      (ArrivalMoments.eventsOf act place content).foldl ValidityDigest.step t
+    updatesIn F history (p.carried_ l F.sym (p.run l))
+      (fun m g => match rowOf l m [] g with
+        | some (.ok _ _ (.call (.source _) _ [q] _)) => some q
+        | _ => none)
+      (fun act later => later.findSome? fun k => do
+        let strand ← k.prev.strand? []
+        let h :: below :: _ := strand.frames | none
+        guard (below.act == act && strand.pending.isEmpty)
+        match rowOf l k.prev [] h with
+        | some (.ok store events (.ret rs)) => some (rs, k.prev.afterRow [] store events)
+        | _ => none) saved
+
+/-- A row that saved the next slot of the window, the one the callee fills. -/
+def nextSlot (q : Place) : Place := { q with path := q.path.dropLast ++ [1] }
+
+-- The states accept both programs and cover each machine of their runs.
+#eval report "updates beside an append" [byBinding, byReference]
+#eval StartedArguments.expect "an update beside an append" (updates byBinding)
+  [{ pos := [2], place := true, valid := true, typed := true, regions := true }]
+#eval StartedArguments.expect "an update through a reference beside an append" (updates byReference)
+  [{ pos := [3], place := true, valid := true, typed := true, regions := true }]
+#eval StartedArguments.expect "a write to the slot the callee filled"
+  ([byBinding, byReference].map fun p => (updates p nextSlot).map fun u => (u.place, u.valid, u.typed))
+  [[(false, true, true)], [(false, true, true)]]
+
+end ReturnedWrites.Appending

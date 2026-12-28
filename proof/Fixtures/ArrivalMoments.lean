@@ -64,16 +64,20 @@ def tracedParams (tree : Tree) : SourceStateParams (tracedOf (typeDeclsOf tree))
     separation := sp.separation
     rowReading := fun _ _ _ => none }
 
-/-- The history after an act: the events the machine records for the write, the
-consumption or the scope's end it stands for. -/
+/-- The events the machine records for the write, the consumption or the
+scope's end an act stands for. -/
+def eventsOf {σ : StateSetting} (act : Act σ) (place : Option Place) (content : Option Held) : List Event :=
+  let kinds : List EvKind := match act, place, content with
+    | .leave _, some p, _ => [.scopeEnd [p.root]]
+    | .write _ _ .consumed _, some p, _ => [.access { kind := .consume, place := p }]
+    | _, some p, some h => EvKind.ofWrite { kind := .write, place := p } p h
+    | _, some p, none => [.access { kind := .write, place := p }]
+    | _, none, _ => []
+  kinds.map (⟨[], ·, [], false⟩)
+
+/-- The history after an act. -/
 def recorded {d : TypeDecls} : HistoryOf (tracedOf d) := fun act place content (t : History) =>
-  let push := fun (t : History) (kinds : List EvKind) => kinds.foldl (fun t e => t.push ⟨[], e, [], false⟩) t
-  match act, place, content with
-  | .leave _, some p, _ => push t [.scopeEnd [p.root]]
-  | .write _ _ .consumed _, some p, _ => push t [.access { kind := .consume, place := p }]
-  | _, some p, some h => push t (EvKind.ofWrite { kind := .write, place := p } p h)
-  | _, some p, none => push t [.access { kind := .write, place := p }]
-  | _, none, _ => t
+  (eventsOf act place content).foldl Array.push t
 
 section Walk
 
