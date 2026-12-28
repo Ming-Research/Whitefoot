@@ -1,0 +1,115 @@
+import Whitefoot.CallProof.MemberResults
+
+/-! # A supplied implementation in a call member [PRE-1, EFF-2] -/
+
+namespace Kernel.CallProof
+
+open Joins RowComparison StrandLocal
+
+variable {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+  {prog : Prog T K} {c : Started SiteCode} {env : Env} {r : Realization T SourcePt}
+  {ms : Nat → Machine SourcePt} {p t n j q : Nat} {st z : Strand SourcePt} {g fr : Frame SourcePt}
+  {members : List (SourcePt × List (String × Held))} {cells : List Cell} {next : SourcePt}
+  {y s s' : StrandId} {k : MemberKey} {a : Access} {x : ActId}
+
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
+/-- Every access of the calling turn is strictly earlier. A write
+covering the target would already discharge the member obligation. -/
+theorem FreshIn.call_turn (fresh : FreshIn ms j t n y a) (run : RunTo c env ms p)
+    (L : MemberLaunch c env ms p j st g members cells next y k)
+    (above : BegunFrom c env ms p (y, 0) fr.act)
+    (begins : BeginsAt c env (ms q) s' z fr (ms (q + 1)) x) (qp : q < p) (qt : q < t) :
+    ¬ Touched ms q (q + 1) 0 a.place := by
+  have le := Nat.le_of_lt qp
+  have jq : j < q := begun_later run L.begins.begins L.begins.lt above le
+    (running_allocated begins.running)
+  have look := begins.running.2.2.1
+  have ran := ran_actor run le (List.mem_of_find?_eq_some look) (running_actor begins.running)
+  rw [Lineage.foundId look] at ran
+  have owner := ran.owner (run.before le) ⟨z, look⟩
+  have here := (StrandTrace.growth (run.started L.begins.lt) (run.reaches jq le)).present y L.child
+  have ys := owner.longest y here (begun_prefix above)
+  rintro ⟨u, m, v, act, d, since, pre, made, wr, cov⟩
+  have eq : u = q := by unfold Precedes at pre; omega
+  subst u
+  have earlier : FreshIn ms j q (m + 1) y a := by
+    rintro ⟨i, l, w, A, b, ji, before, event, write, named, below, over⟩
+    exact fresh ⟨i, l, w, A, b, ji, .inl (by unfold Precedes at before; omega),
+      event, write, named, below, over⟩
+  exact earlier.same_turn jq ys begins.running begins.step
+    ⟨q, m, v, act, d, Nat.le_refl _, .inr ⟨rfl, Nat.lt_succ_self _⟩, made, wr, cov⟩
+
+/-- A supplied operation has no body to inspect. Its row is read in
+the store just after the call. Move it back one turn before following
+the ordinary caller chain. Results use the caller's named destination. -/
+theorem RowPremises.supplied_source (R : RowPremises prog c r env ms p)
+    (L : MemberLaunch c env ms p j st g members cells next y k)
+    (lt : t < p) (made : MadeAt ms t n s x a) (named : ¬ OwnRelease (ms t) s a)
+    (fresh : FreshIn ms j t n y a) (above : BegunFrom c env ms p (y, 0) x)
+    (passed : PassedTo c env r ms p (y, 0) t a.place) (supplied : SuppliedRun r ms p x) :
+    MemberSource prog c env r ms p t y x a := by
+  have other : x ≠ (y, 0) := fun eq => R.member_body L (eq ▸ supplied)
+  obtain ⟨q, s', z, fr, begins, qp, result⟩ := R.result_start (a := a) L passed above
+  have parent := (begun_pred R.run above begins qp).resolve_left other
+  obtain ⟨_, look, act⟩ := made.actor
+  have tp := Nat.le_of_lt lt
+  have qt : q < t := begun_later R.run begins qp .self tp
+    (actor_allocated (R.run.started tp) (List.mem_of_find?_eq_some look) act)
+  obtain ⟨fn, i, f, b, at_, _⟩ := beginner R.run R.laid R.paths begins qp
+  obtain ⟨site, node⟩ := supplied_call R.run R.laid R.paths begins qp supplied at_
+  rcases R.supplied q s' z fr x fn i f b t n s a begins qp at_ supplied lt made
+      (passed.under above) named with res | ⟨X, mem, mode, arg, cov⟩
+  · exact result (Nat.le_of_lt qt) res
+  obtain ⟨u, root⟩ := arg (passed.under parent)
+  have back := R.node_covers (e := q) (t := q + 1) (n := 0) (d := a.place)
+    (N := X.path.steps.length) (Nat.le_succ q) (Nat.le_of_lt qp) (Nat.lt_of_le_of_lt qt lt)
+    (running_has begins.running) (.inl ⟨rfl, rfl⟩) begins.running at_ mem root (w := a.writes)
+    true (fun m lem => cov m lem) (fresh.call_turn R.run L parent begins qp qt)
+  rw [show X.path.upTo X.path.steps.length = X.path by simp [CodePath.upTo]] at back
+  have full : FullNode prog r (ms q) fr (ms q).store fn i b a.writes a.place :=
+    FullNode.of_covers (call_bound node) mem ⟨u, root⟩ mode back
+  by_cases first : fr.act = (y, 0)
+  · exact .inl ⟨q, s', z, fr, fn, i, f, b, Nat.le_of_lt qt, begins.running, first, at_, full.recalled⟩
+  obtain ⟨hz, hf⟩ := running_mem begins.running
+  exact .inr ⟨other, q, fr.act, Nat.le_of_lt qt, parent, ⟨z, hz, fr, hf, .self⟩, first,
+    R.current_entry (Nat.le_refl q) begins.running at_
+      (full.recalled.anchor.less (w := false) (fun h => nomatch h) (ov_covers_refl _))⟩
+
+variable {Q : Type} {J : Judges Q} {view : LaunchReading SourcePt Q T}
+
+/-- The call induction step for a place passed to the member. Neither
+the ordinary body nor the supplied definition assumes the row claim
+of the current access in order to establish its read witness. -/
+theorem MemberInputs.passed_step (I : MemberInputs c env r J view ms p)
+    (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
+    (end_ : MemberEndpoint c env J view (ms p))
+    (tails : FirstFrameTailsIn c (viewsAt c view.views (ms p)) env (ms p))
+    (lt : t < p) (made : MadeAt ms t n s x a) (named : ¬ OwnRelease (ms t) s a)
+    (history : EarlierWrites prog c r env ms p t n (Layers c env view ms p))
+    (L : MemberLaunch c env ms p j st g members cells next y k) (jt : j < t) (ys : y <+: s)
+    (fresh : FreshIn ms j t n y a) (outer : OuterReads c env view ms p t y a)
+    (passed : PassedTo c env r ms p (y, 0) t a.place) (free : ¬ Race (ms j).trace)
+    (calls : CallNodes prog c env r ms p y)
+    (frames : FrameContributions prog c env r view ms p j g y k.index t x a)
+    (keeps : ∀ u, u ≤ t → ∀ act, BegunFrom c env ms p (y, 0) act → InUse c env ms u act →
+      ActivationKeepsArguments c env prog r ms u act)
+    (readings : ∀ q u s' z fr fn i f b, j < q → q ≤ u → u ≤ t → RunningFrame c env (ms q) s' z fr →
+      fr.act = (y, 0) → AtNode prog r fr.point fn i f b →
+      NodeReadings prog r view ms j q u g fr k.index fn i b (if q = u then a.writes else false) a.place)
+    (join : JoinReduces (ms t) s a.place → x ≠ (y, 0))
+    (guarded : ∀ z o h seen next, (ms t).strand? s = some z → z.mode = .atomic o h seen next → x ≠ (y, 0))
+    (summary : ∀ z fr fn i f b, RunningFrame c env (ms t) s z fr → fr.act = (y, 0) →
+      AtNode prog r fr.point fn i f b → SummaryOperand prog c r (ms t) z fr fn i b n a) :
+    ReadLayer view (ms p) (ms j) g y k a ∧
+      (Reading prog c r env ms p t n s x a → ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a) := by
+  apply I.source_step R cut end_ tails lt made named history L jt ys fresh outer passed free
+    calls frames keeps readings
+  have above := end_.actor R.run L jt lt ys made
+  by_cases supplied : SuppliedRun r ms p x
+  · exact R.supplied_source L lt made named fresh above passed supplied
+  · exact R.ordinary_source L lt made named jt ys fresh above passed supplied join guarded summary
+
+#print axioms RowPremises.supplied_source
+#print axioms MemberInputs.passed_step
+
+end Kernel.CallProof

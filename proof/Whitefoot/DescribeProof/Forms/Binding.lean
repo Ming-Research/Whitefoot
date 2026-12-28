@@ -21,7 +21,7 @@ variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {f : Frame So
 /-- What follows an ordinary binding on its way out of the row. -/
 def BindingEnd (next : Row SourcePt) : Prop :=
   next = .outside whyNormalExit ∨ ∃ ctl, next = .finish ctl ∧
-    ∀ {Ty : Type} (n : Node Ty), ctl.waitingBinder n = none
+    ∀ {Ty : Type} (n : Node Ty), ctl.waitingBinder n = []
 
 theorem binding_edge {prm : RowParams} {fn : SourceFn} {act : ActId} {pos : SPos} {phase : Nat}
     {target : Option Arrival} {first : List (Place × (Owned → List ObjId))} {own : List String} :
@@ -85,11 +85,12 @@ theorem binding_rows {env : Env} {start : EntryStart} {received : start.Formed} 
     List.mem_cons_of_mem _ List.mem_cons_self
   refine .atWrite d.toRowContext (RowShape.endShaped d) x name rfl ?_ record
   rcases d.toRowRun.source_records.2 x _ _ _ record with atomic | ⟨pre, e, post, i, z, split, slot, eq, _⟩
-  · obtain ⟨_, _, _, last, _⟩ := atomicBindMatches_root atomic
+  · obtain ⟨y, _, last, begun, _⟩ := atomicBindMatches_root atomic
+    obtain ⟨_, _, _, _, rfl, _⟩ := Ev.begin_of_begun begun
     have only := d.toRowRun.atomic_only (Ev.mem_of_getLast? last)
-    obtain ⟨_, waits, _⟩ := Kernel.atomic_control (node := node) at_.control only
+    obtain ⟨_, waits, _⟩ := (RowBegins.control_waits (node := node) at_.control only).2 y begun
     rw [ordinary] at waits
-    cases waits
+    exact False.elim (List.not_mem_nil waits)
   · obtain rfl := (Root.binding.inj eq).2
     exact List.mem_flatMap.mpr ⟨e, by rw [split]; simp, List.mem_of_getElem? slot⟩
 
