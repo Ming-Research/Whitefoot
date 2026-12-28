@@ -209,7 +209,7 @@ theorem location_of_unique (wf : S.WellFormed = true) (hx : S.has x = true)
 
 theorem child_append (d : HeaderLoc) (a b : SPath) (m : Bool) :
     childLoc (childLoc d a m) b m = childLoc d (a ++ b) m := by
-  cases cover : d.cover <;> simp [childLoc, cover, SPath.shape, List.map_append, List.append_assoc, Bool.or_assoc]
+  cases cover : d.cover <;> simp [childLoc, cover, SPath.shape, List.map_append, List.append_assoc]
 
 /-- A further projection through an element retains the *original*
 parent name. Append to its suffix without asking that parent to be
@@ -231,7 +231,7 @@ theorem part_location (wf : S.WellFormed = true) (hx : S.has x = true) (hy : S.h
     simp only [one, cap, Capture.parent?, Capture.mode?, Capture.steps, List.mem_singleton] at found
     subst l
     refine target_mem wf hx ht ?_
-    simp [one, rootLoc, Capture.isRun, Capture.parent?, Capture.mode?, Capture.steps, childLoc, runLoc, SPath.shape]
+    simp [one, cap, rootLoc, Capture.isRun, Capture.parent?, Capture.mode?, Capture.steps, childLoc, runLoc, SPath.shape]
   | element z below =>
     rw [cap] at eq
     subst t

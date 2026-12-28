@@ -271,44 +271,26 @@ private def ended : Seen := { stays with element := (true, false), payload := (t
 
 `work` writes an element through `x` and places another behind it through `r`. Its row names
 `x`, `r.next` and `r.len`, which are apart where `x` is given an element of the window `r` is
-given. The version of `r^` keeps the element from before the write, which the state does not
-observe, and `p` refers to a field of it. The call must meet `rowAgrees` all the same. -/
-
-private def pair : Ty := ownTy "Pair"
-private def pairSlots : Ty := Ty.prelude "Slots" [pair] [.lit 3]
+given [WIN-2]. The version of `r^` keeps the element from before the write, which the state
+does not observe, and `p` refers to the payload of another. The call must meet `rowAgrees`
+all the same. -/
 
 def elementBehind : Prog :=
-  { what := "an element another parameter wrote", env := ends 0 3
-    text := FirstCaseCorners.textOf (["struct Pair {", "  low: u8;", "  high: u8;", "}", "",
-      "fn work(x: &Pair, r: &Slots<Pair, 3>, v: Pair) -> done: unit writes(x), writes(r.next), writes(r.len) contract {",
-      "  requires 0_u64 < r^.len;", "  requires r^.len < r^.cap;", "} {", "  let e = &r^[0_u64];", "  let p = &e^.high;",
-      "  let s = Pair(low: 8_u8, high: 9_u8);", "  set x^ = s;", "  place_back(window: r, value: v);", "  let q = &e^.low;",
-      "  return unit;", "}", ""] ++ mainOf ["  let w = slots_new::<Pair, 3>();", "  let a = Pair(low: 1_u8, high: 2_u8);",
-      "  place_back(window: &w, value: a);", "  let b = Pair(low: 3_u8, high: 4_u8);", "  work(x: &w[0_u64], r: &w, v: b);",
-      exits "3_u8"])
-    picks := [("place_back", [pairSlots, pair], []), ("slots_new", [pair], [.lit 3]), ("place_back", [pairSlots, pair], [])]
-    own := [("Pair", record [("low", u8), ("high", u8)])]
-    tys := [("w", .owned pairSlots), ("r", .ref (.one pairSlots)), ("x", .ref (.one pair)), ("e", .ref (.one pair)),
-      ("p", .ref (.one u8)), ("q", .ref (.one u8))] ++ ["a", "b", "s", "v"].map (·, .owned pair)
+  let p := program "an element another parameter wrote" [some_ 5, none_]
+    (["fn work(x: &Option<u8>, r: &Slots<Option<u8>, 3>, v: Option<u8>) -> done: unit writes(x), writes(r.next), writes(r.len) contract {"] ++
+      room 0 "r" ++ ["} {", "  let e = &r^[0_u64];"] ++
+      matched "      place_back(window: r, value: v);" ["      let s = Some<u8>(value: 9_u8);", "      set x^ = s;"] ++
+      ["  return unit;", "}", ""])
+    ["  let b = None<u8>();", "  work(x: &w[1_u64], r: &w, v: b);"]
+  { p with
+    picks := ("place_back", [slots, opt], []) :: p.picks.drop 1
+    tys := ("x", .ref (.one opt)) :: p.tys
+    through := []
     regioned := [("work", [("x", { path := [] }), ("r", { path := [], selection := .window "next" }),
-      ("r", { path := [], selection := .measure "len" })])]
-    spelled := [("Slots<Pair,3>", pairSlots)] }
+      ("r", { path := [], selection := .measure "len" })])] }
 
-/-- Where a run stops, and why. -/
-private def stops (p : Prog) : List String := match p.linked with
-  | none => ["it does not link"]
-  | some l => ((p.run l).getLast?.map fun m => m.strands.flatMap fun s => s.frames.map fun f =>
-      s!"{f.point.fn} at {f.point.pos}, phase {f.point.phase}: " ++ match rowOf l m s.id f with
-        | some (.stuck why) => why
-        | some (.ok ..) => "the row runs"
-        | none => "no strand").getD ["no machine"]
-
-#eval IO.println (repr (stops elementBehind))
-#eval IO.println (repr { elementBehind with regioned := [], through := [("work", ["x", "r"])] }.failures)
-
-#eval report "a version behind the store" [elementBehind]
-#eval expect elementBehind 0
-  { element := (true, true), payload := (true, true), tags := ⟨some 0, some 0, some 0, some 0⟩, agrees := true, leads := true
+#eval expect elementBehind 1
+  { element := (true, true), payload := (true, true), tags := ⟨isNone, isSome, isSome, isNone⟩, agrees := true, leads := true
     leadsOld := true, behind := true } "place_back" (some 0)
 
 end InsertedElements
