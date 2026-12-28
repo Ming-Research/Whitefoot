@@ -148,7 +148,7 @@ theorem same_joinOne (dest : Place) (next : P) (here : f.readAct = f.act) :
     cases hi.symm.trans (child.trans hj)
   · rfl
 
-private theorem project_if {p : Prop} [Decidable p] {x y : StrandStep P}
+theorem project_if {p : Prop} [Decidable p] {x y : StrandStep P}
     {a b : StrandStep (Point P)}
     (yes : a = projectStep clock n x) (no : b = projectStep clock n y) :
     (if p then a else b) = projectStep clock n (if p then x else y) := by

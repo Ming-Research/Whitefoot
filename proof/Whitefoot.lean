@@ -1453,6 +1453,7 @@ import Whitefoot.OwnProofs.MemberJoins
 import Whitefoot.OwnProofs.MemberActions
 import Whitefoot.OwnProofs.MemberCalls
 import Whitefoot.OwnProofs.MemberObjects
+import Whitefoot.OwnProofs.MemberReturns
 import Whitefoot.OwnProofs.CloseStep
 import Whitefoot.OwnProofs.OpenedBinding
 import Whitefoot.OwnProofs.OtherStrandsAgree
