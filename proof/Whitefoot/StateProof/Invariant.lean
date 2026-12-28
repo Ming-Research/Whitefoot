@@ -310,11 +310,21 @@ theorem uninhabitedBodyDerivesAll_of (hT : TransfersExtend) : UninhabitedBodyDer
   · intro j fork inputs hjf hin
     exact StateProof.Piece11.join_contradictory hT laws hjf hin
 
-/-- STATE-2's local invariant row, from piece 3's `TransfersExtend` and piece
-4's `ValuesForCovered` and `ReadMapMeans`. -/
-theorem localInvariantHolds_of (hT : TransfersExtend) (hV : ValuesForCovered) (hR : ReadMapMeans) :
-    LocalInvariantHolds := by
-  intro σ derives st inv site a out laws hsound hw hapart havail hheld hfold v hout hcov
+/-- Retain the prepared input and the physical sources at the read batch. -/
+theorem localInvariantAt (hT : TransfersExtend) (hV : ValuesForCovered) (hR : ReadMapMeans)
+    {σ : StateSetting} {derives : State σ → Obligation → Bool} {st : State σ} {inv : LocalInvariant}
+    (site : String) {a : ArrivalAt σ} {out : SValuation → Prop}
+    (laws : StateLaws σ) (hsound : DerivesSound σ derives) (hw : st.WellFormed = true)
+    (hapart : st.bindingsApart (Stated.rel inv.rel).names = true)
+    (havail : ReadsAvailable σ st a [.rel inv.rel] out)
+    (hheld : ReadsHeld σ st a (st.readsFor [.rel inv.rel])) (hfold : StoresFold a)
+    {v : SValuation} (hout : out v) (hcov : CoversUnder σ st a v) :
+    ∃ w, CoversUnder σ (st.localInvariant derives inv site) a w ∧ KeepsInputs st v w ∧
+      ((owedAtInvariant inv).all (derives st) = true →
+        let s := Stated.rel inv.rel
+        let m := (st.valuesFor s.names (requests := some s.readUses)).2
+        CoversUnder σ st a w ∧ HeldAt σ st a s.names ∧ ReadSources σ st w a s.readUses ∧
+          ∀ x h, (m.batch σ (pointFrame σ st w a)).lookup x = some h → w.own x = h) := by
   obtain ⟨havail1, havail2⟩ := havail
   unfold State.localInvariant
   split
@@ -357,7 +367,7 @@ theorem localInvariantHolds_of (hT : TransfersExtend) (hV : ValuesForCovered) (h
     obtain ⟨hct, -, -, hagree⟩ := hVc w laws hw hapart
       (fun r ver (h : (fun _ => (none : Option String)) r = some ver) => by cases h)
       hroots hcw hheldAt hRS hown
-    refine ⟨w, ?_, hkeep⟩
+    refine ⟨w, ?_, hkeep, fun _ => ⟨hcw, hheldAt, hRS, hown⟩⟩
     refine StateProof.coversUnder_addMapped hct (fun body hbody _ => ⟨fun _ => ?_, fun hsrc => by cases hsrc⟩)
     obtain ⟨ctx, k, hsf⟩ := havail1 (Stated.rel inv.rel) (List.mem_cons.2 (Or.inl rfl))
     have hag := hagree (Stated.rel inv.rel) body _ (by intro u hu; exact hu) hbody
@@ -377,6 +387,13 @@ theorem localInvariantHolds_of (hT : TransfersExtend) (hV : ValuesForCovered) (h
       exact List.mem_append.2 (Or.inr (List.mem_flatMap.2 ⟨_, List.mem_cons.2 (Or.inl rfl), ht'⟩))
     exact hsound st _ (pointFrame σ st w a) w hdo (StateProof.coversUnder_models hcw) hfo
       (StateProof.frameSources_of_covers hcw hRS) (StateProof.constantsInStore_stores hfold rfl rfl)
-  · exact ⟨v, hcov, fun _ _ => rfl⟩
+  · exact ⟨v, hcov, (fun _ _ => rfl), fun h => False.elim (by contradiction)⟩
+
+theorem localInvariantHolds_of (hT : TransfersExtend) (hV : ValuesForCovered) (hR : ReadMapMeans) :
+    LocalInvariantHolds := by
+  intro σ derives st inv site a out laws sound wf apart avail held fold v input cover
+  obtain ⟨w, cov, keep, _⟩ :=
+    localInvariantAt hT hV hR site laws sound wf apart avail held fold input cover
+  exact ⟨w, cov, keep⟩
 
 end Kernel

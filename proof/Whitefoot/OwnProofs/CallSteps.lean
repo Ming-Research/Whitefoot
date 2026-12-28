@@ -472,7 +472,7 @@ private theorem RowDone.updateValues (ctx : RowDone C P Ty)
     refine ⟨?_, t, old, posB, read.read, fit⟩
     rcases written out with ⟨e, mem, hw, z, hz, cz⟩ | opened
     rotate_left
-    · exact ⟨⟨dest.root, []⟩, List.mem_append_right _ (by rw [opened]; exact List.mem_singleton_self _),
+    · exact ⟨⟨dest.root, []⟩, List.mem_append_right _ opened,
         ov_covers_iff.mpr ⟨rfl, dest.path, rfl⟩⟩
     cases hr : ctx.m.store.root? (.binding ctx.f.act (entryName e.path.param)) with
     | none => simp [hr, heldRowPlaces, rowSels_none] at hz

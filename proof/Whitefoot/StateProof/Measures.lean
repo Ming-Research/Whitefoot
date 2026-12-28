@@ -172,7 +172,7 @@ private theorem variants_no_measure (x : String) (vs : List String) (r : Rel)
     rw [h]
     rfl
 
-private theorem type_no_measure {x : String} {ty : σ.Ty} {r : Rel}
+theorem type_no_measure {x : String} {ty : σ.Ty} {r : Rel}
     (h : Stated.rel r ∈ typeFacts σ x ty) : r.valueMeasures = [] := by
   unfold typeFacts at h
   split at h
