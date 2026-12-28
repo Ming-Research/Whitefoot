@@ -1,6 +1,5 @@
 import Fixtures.ArgumentRuns
-import Whitefoot.ChapterSetting
-import Whitefoot.DescribeProof.ClauseReads.Shape
+import Whitefoot.DescribeProof.MeasureRanges
 import Whitefoot.SecondCaseState
 import Whitefoot.StateProof.Header.Backedge
 import Whitefoot.DescribeProof.MeasureTransfers
