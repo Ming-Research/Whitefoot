@@ -561,17 +561,13 @@ theorem rooted_guard (here : pos ∈ fnPositions f) {phase : Nat} (roots : Roots
     · rw [← roots.referents r bound u (.inr hu) ver hv]
       exact ht
 
-/-- The reading gives the expression of each walk of a statement at a point of
-the symbolic code a type, and the walk's acts leave its name a value of that
-type, where the roots have the source's types. -/
-theorem row_typed (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
-    (map : MapRead prm sp src f rootTy pageTy) {pt : SourcePt} {tree : Tree} {fuel : Nat} {w : Tree → Tree}
+/-- The source names and root types available to a walk, including its places. -/
+theorem row_typing (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
+    {pt : SourcePt} {tree : Tree} {fuel : Nat} {w : Tree → Tree}
     (mem : (tree, rd, fuel, q, w) ∈ rowReads prm sp src f pt)
     (held : ∀ m ∈ heldMoves prm src f pt.pos (SPt.of pt).phase, HeldAt prm sp src f pt.pos m st)
-    (roots : RootsTyped prm sp src f rootTy pt.pos (SPt.of pt).phase st) (wf : WF st) {e : Tree}
-    (typed : (q, w e) ∈ typedExprs f) {fuel' : Nat} {name x : String} {acts : List (Act σ)}
-    (h : exprActs prm sp src rd σ.truth fuel' name e = some (acts, x)) (formed : st.actsFormed acts = true) :
-    ∃ t, rd.exprTy e = some t ∧ (st.applyAll acts).tyOf ((st.applyAll acts).canon x) = some t := by
+    (roots : RootsTyped prm sp src f rootTy pt.pos (SPt.of pt).phase st) :
+    ∃ m B, (∀ t, w t = PartMove.written m t) ∧ WalkTypes prm sp src f q m rd rootTy B ∧ Rooted rd B st := by
   have W := words reads hf
   unfold rowReads at mem
   split at mem
@@ -584,17 +580,16 @@ theorem row_typed (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
     have own : ∀ e, (PartMove.mk [] [] s0).written e = e := written_none rfl
     rcases List.mem_cons.1 mem with mem | mem
     · cases mem
-      refine walk_typed (m := ⟨[], [], s0⟩) reads laws hf map (WalkReads.types
-        ⟨fun _ => rfl, fun e => (congrArg (sp.exprTy f _) (own e)).symm, rfl, rfl, plain.atoms, plain.same⟩)
-        (by rw [own]; exact typed) h wf formed
-        (rooted_names W here roots plain (.inr rfl) (fun _ => rfl) rfl)
+      refine ⟨⟨[], [], s0⟩, _, fun t => (own t).symm, WalkReads.types
+        ⟨fun _ => rfl, fun e => (congrArg (sp.exprTy f _) (own e)).symm, rfl, rfl, plain.atoms, plain.same⟩,
+        (rooted_names W here roots plain (.inr rfl) (fun _ => rfl) rfl)⟩
     · rcases List.mem_append.1 mem with mem | mem
       · obtain ⟨m, hm, e⟩ := List.mem_map.1 mem
         cases e
         obtain ⟨atoms, _, H | none_⟩ := held m hm
-        · exact walk_typed reads laws hf map
-            (WalkReads.types ⟨fun _ => rfl, fun _ => rfl, rfl, rfl, H.atoms, H.same⟩) typed h wf formed
-            (rooted_names W here roots H (.inl hm) (fun _ => rfl) rfl)
+        · exact ⟨m, _, fun _ => rfl,
+            WalkReads.types ⟨fun _ => rfl, fun _ => rfl, rfl, rfl, H.atoms, H.same⟩,
+            (rooted_names W here roots H (.inl hm) (fun _ => rfl) rfl)⟩
         · let B : String → Option σ.Ty := fun x =>
             match m.held.lookup x with
             | some _ => none
@@ -602,23 +597,38 @@ theorem row_typed (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
           have free : ∀ x, m.held.lookup x = none → B x = ((scopeAt f pt.pos).lookup x).bind rootTy := fun x hx => by
             simp only [B, hx]
           have untyped : ∀ x a, m.held.lookup x = some a → B x = none := fun x a hx => by simp only [B, hx]
-          exact walk_typed (B := B) reads laws hf map
+          exact ⟨m, B, fun _ => rfl,
             ⟨fun _ => rfl, fun _ => rfl, rfl, rfl, atoms, free, fun x a hx _ t ht => by
               rw [untyped x a hx] at ht
-              cases ht⟩ typed h wf formed
+              cases ht⟩,
             (rooted_by W here roots atoms free (fun x a hx ver ty hv _ => by
               have gone := none_ (x, a) (StateProof.mem_of_lookup _ hx)
               rw [gone] at hv
-              cases hv) (fun _ => rfl) rfl)
+              cases hv) (fun _ => rfl) rfl)⟩
       · split at mem
         · next guard =>
           have is : s0.stmt.prod = "atomic_stmt" := eq_of_beq (Bool.and_eq_true_iff.mp guard).1
           cases List.mem_singleton.1 mem
-          refine walk_typed (m := ⟨[], [], s0⟩) reads laws hf map (WalkReads.types
+          refine ⟨⟨[], [], s0⟩, _, fun t => (own t).symm, WalkReads.types
             ⟨fun z => ?_, fun e => (congrArg (sp.exprTy f _) (own e)).symm, rfl, rfl, plain.atoms,
-              fun _ _ h => (by simp at h)⟩) (by rw [own]; exact typed) h wf formed
-            (rooted_guard here roots hs is rfl rfl rfl)
+              fun _ _ h => (by simp at h)⟩,
+            (rooted_guard here roots hs is rfl rfl rfl)⟩
           rw [guard_scope hs is] <;> rfl
         · cases mem
+
+/-- The reading gives the expression of each walk of a statement at a point of
+the symbolic code a type, and the walk's acts leave its name a value of that
+type, where the roots have the source's types. -/
+theorem row_typed (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
+    (map : MapRead prm sp src f rootTy pageTy) {pt : SourcePt} {tree : Tree} {fuel : Nat} {w : Tree → Tree}
+    (mem : (tree, rd, fuel, q, w) ∈ rowReads prm sp src f pt)
+    (held : ∀ m ∈ heldMoves prm src f pt.pos (SPt.of pt).phase, HeldAt prm sp src f pt.pos m st)
+    (roots : RootsTyped prm sp src f rootTy pt.pos (SPt.of pt).phase st) (wf : WF st) {e : Tree}
+    (typed : (q, w e) ∈ typedExprs f) {fuel' : Nat} {name x : String} {acts : List (Act σ)}
+    (h : exprActs prm sp src rd σ.truth fuel' name e = some (acts, x)) (formed : st.actsFormed acts = true) :
+    ∃ t, rd.exprTy e = some t ∧ (st.applyAll acts).tyOf ((st.applyAll acts).canon x) = some t := by
+  obtain ⟨m, B, back, walk, rooted⟩ := row_typing reads hf mem held roots
+  rw [back] at typed
+  exact walk_typed reads laws hf map walk typed h wf formed rooted
 
 end Kernel.DescribeProof.RootTypes

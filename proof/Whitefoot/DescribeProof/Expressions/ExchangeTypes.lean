@@ -167,3 +167,51 @@ theorem exchange_writes_typed (hl : StateLaws σ) {x y v z : String} {l r : Tree
       (((keeps_act hl wa second.1).trans (keeps_act hl wb third.1)).value ax)⟩
 
 end Kernel.DescribeProof.RootTypes
+
+namespace Kernel.DescribeProof
+
+open RootTypes StateProof
+
+/-- Recover the source equation at the current state, even when a part move
+has replaced one of the source operands by a held name. -/
+theorem exchange_source {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {fn : SourceFn}
+    {acts : List (Act (R.setting src))} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)}
+    {held : SValuation → Prop} (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (found : (R.source src).fn? f.point.fn = some fn) (edge : OnEdge R src m prior s f acts st a held)
+    {tree : Tree} {rd : ActReads (R.setting src)} {fuel : Nat} {q : SPos} {written : Tree → Tree}
+    (listed : (tree, rd, fuel, q, written) ∈
+      rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {e : Tree}
+    (mem : (q, written e) ∈ typedExprs fn) {ck : List Tree}
+    (kids : e.kids = [.node "call" ck]) (swap : resolveCall (R.params src) (R.source src) (.node "call" ck) = .exchange)
+    {n k : Option String} {l r : Tree} (args : callArgs ck = [(n, l), (k, r)]) :
+    ∃ rootTy pageTy mv B,
+      MapRead (R.params src) (R.stateParams src) (R.source src) fn rootTy pageTy ∧
+      WalkTypes (R.params src) (R.stateParams src) (R.source src) fn q mv rd rootTy B ∧
+      Rooted rd B st ∧ (∀ t, written t = mv.written t) ∧
+      exchangedTy (R.stateParams src) fn q (mv.written l) = exchangedTy (R.stateParams src) fn q (mv.written r) := by
+  obtain ⟨st0, _, before, after, _, transfer, rfl, _⟩ := edge
+  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some found
+  have named : (SPt.of f.point).fn = fn.name := (eq_of_beq (by have is := List.find?_some found; exact is)).symm
+  obtain ⟨wf, wanted⟩ := (coded R src accepts reads laws hf).along _ st0 _ before (acts ++ after) transfer named
+    (List.append_assoc _ _ _)
+  obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read reads hf
+  obtain ⟨mv, B, back, walk, rooted⟩ := row_typing reads hf listed (fun _ hm => held_at reads hf map wf wanted hm)
+    (roots_typed reads hf map.toMapGiven wf wanted)
+  refine ⟨rootTy, pageTy, mv, B, map, walk, rooted, back, ?_⟩
+  rw [back] at mem
+  have is : e.prod = "expr" := (written_prod walk.atoms e).symm.trans (typed_prod _ mem)
+  obtain ⟨ks, rfl⟩ := node_of is (by decide)
+  have kids : ks = [.node "call" ck] := kids
+  subst kids
+  have shape : mv.written (.node "expr" [.node "call" ck]) = .node "expr" [.node "call" (ck.map mv.written)] := by
+    rw [written_node (by decide) (by decide)]
+    show Tree.node "expr" [mv.written (.node "call" ck)] = _
+    rw [written_node (by decide) (by decide)]
+  rw [shape] at mem
+  have writtenArgs : callArgs (ck.map mv.written) = [(n, mv.written l), (k, mv.written r)] := by
+    rw [args_back walk.atoms, args]
+    rfl
+  exact reads.types.exchange hf mem rfl ((resolve_written walk.atoms ck).trans swap) writtenArgs
+
+end Kernel.DescribeProof
