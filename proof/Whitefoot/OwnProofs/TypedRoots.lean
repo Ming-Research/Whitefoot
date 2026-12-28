@@ -19,9 +19,9 @@ names an object the list `H` has at that type: below the bindings the frames
 declare, below the state of an
 object of `H`, and in the result of a strand still to be joined, at the type of
 the binding that receives it; and that a statement binding is declared with the
-type `H` has of the object it names. The type is that of the state the
-handle's own type names, so it is the type a statement on the object reads its
-state at.
+type `H` has of the shared object it names. The kind and the type are those the
+handle's own type names, so the type is that at which a statement on a shared
+object reads its state.
 
 `says` is the part of it about the store, which the parts of a step keep
 (`HandleMoves.Moves`), and `Typed.passed` gives what the machine before a step
@@ -34,7 +34,7 @@ namespace HandleTypes
 open HandleMoves StrandJoins StatementBindings HandleCount Strands
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m₂ : Machine P}
-  {H H' : List (ObjId × Ty)} {hist : Option (List (ObjId × Ty))} {xs : List (Strand P)} {s t : Store}
+  {H H' : List (ObjId × ObjKind × Ty)} {hist : Option (List (ObjId × ObjKind × Ty))} {xs : List (Strand P)} {s t : Store}
 
 /-- Function `fn` gives binding `x` of its activations type `t`: it declares
 the binding, in own mode. -/
@@ -44,17 +44,17 @@ def Named (R : Realized C P Ty) (fn : Nat) (x : String) (t : Ty) : Prop :=
 /-- The types of the roots of the strands `xs`: of a frame's binding, what its
 function gives it; of a binding of the entry's caller, the type its caller
 gives it; and of an object's state, the type `H` has of it. -/
-def TypedRoot (R : Realized C P Ty) (H : List (ObjId × Ty)) (xs : List (Strand P)) : Root → Ty → Prop
+def TypedRoot (R : Realized C P Ty) (H : List (ObjId × ObjKind × Ty)) (xs : List (Strand P)) : Root → Ty → Prop
   | .binding a x, t =>
     (∃ y ∈ xs, ∃ c ∈ y.frames, c.act = a ∧ ∃ fn k, R.nodeOf c.point = some (fn, k) ∧ Named R fn x t) ∨
       R.nodeOf.callerTy (.binding a x) = some t
-  | .state o, t => (o, t) ∈ H
+  | .state o, t => (o, .shared, t) ∈ H
   | _, _ => False
 
 omit [Code C P] [DecidableEq Ty] in
 /-- An object's root has only the type `H` has of the object. -/
 theorem typed_object {k : ObjKind} {o : ObjId} {t' : Ty}
-    (root : TypedRoot R H xs (k.root o) t') : (o, t') ∈ H := by
+    (root : TypedRoot R H xs (k.root o) t') : (o, k, t') ∈ H := by
   cases k with
   | shared => exact root
   | frozen => exact False.elim root
@@ -67,7 +67,7 @@ def Linked (y : Strand P) (a : ActId) (i : StrandId) : Prop :=
 
 /-- Below every root with a type a store holds only handles of objects of the
 list, at their types; without a list it says nothing. -/
-def says (R : Realized C P Ty) (hist : Option (List (ObjId × Ty))) (xs : List (Strand P)) : Says where
+def says (R : Realized C P Ty) (hist : Option (List (ObjId × ObjKind × Ty))) (xs : List (Strand P)) : Says where
   holds s := ∀ H, hist = some H → ∀ r t, TypedRoot R H xs r t → Good R.tc H s r t
   less back h H eq r t root := (h H eq r t root).same (back r)
   take := fun {s t q} put h H eq r ty root => by
@@ -101,10 +101,10 @@ theorem says_root {r : Root} {v : Held}
 /-- An end of life the strand owes delivers to a binding of its first frame,
 declared with the type of a close's result for the type the list has of the
 object. -/
-def Delivers (R : Realized C P Ty) (H : List (ObjId × Ty)) (y : Strand P) : Prop :=
+def Delivers (R : Realized C P Ty) (H : List (ObjId × ObjKind × Ty)) (y : Strand P) : Prop :=
   ∀ o d, Pending.endOfLife o (some d) ∈ y.pending → ∃ f callers x fn k b tx t, y.frames = f :: callers ∧
     d = Place.binding f.act x ∧ R.nodeOf f.point = some (fn, k) ∧ R.prog[fn]? = some b ∧
-    b.decl? x = some (tx, .own) ∧ closeResult R.tc tx t = true ∧ (o, t) ∈ H
+    b.decl? x = some (tx, .own) ∧ closeResult R.tc tx t = true ∧ (o, .shared, t) ∈ H
 
 omit [Code C P] in
 theorem Delivers.mono {y : Strand P} (h : Delivers R H y) (sub : ∀ p ∈ H, p ∈ H') : Delivers R H' y := by
@@ -119,19 +119,19 @@ theorem Delivers.empty {y : Strand P} (h : y.pending = []) : Delivers R H y := f
   cases mem
 
 /-- What a list of creations says of the handles a machine holds. -/
-structure Typed (R : Realized C P Ty) (H : List (ObjId × Ty)) (m : Machine P) : Prop where
+structure Typed (R : Realized C P Ty) (H : List (ObjId × ObjKind × Ty)) (m : Machine P) : Prop where
   roots : ∀ r t, TypedRoot R H m.strands r t → Good R.tc H m.store r t
   /-- A statement binding is declared with the type of the object it names. -/
-  binders : ∀ o d, BinderNames R m o d → ∃ t, d = some (t, .ref) ∧ (o, t) ∈ H
+  binders : ∀ o d, BinderNames R m o d → ∃ t, d = some (t, .ref) ∧ (o, .shared, t) ∈ H
   results : ∀ y ∈ m.strands, ∀ v, y.result = some v → ∀ a x, y.resultTo = some (Place.binding a x) →
     (∃ z ∈ m.strands, Linked z a y.id) → ∀ t, TypedRoot R H m.strands (.binding a x) t → GoodHeld R.tc H t v
   delivers : ∀ y ∈ m.strands, Delivers R H y
 
 /-- What machine `m` holds, at the types of the frames of the machine `m₂` its
 step leaves and by its list. -/
-structure Passed (R : Realized C P Ty) (H : List (ObjId × Ty)) (m m₂ : Machine P) : Prop where
+structure Passed (R : Realized C P Ty) (H : List (ObjId × ObjKind × Ty)) (m m₂ : Machine P) : Prop where
   roots : ∀ r t, TypedRoot R H m₂.strands r t → Good R.tc H m.store r t
-  binders : ∀ o d, BinderNames R m₂ o d → ∃ t, d = some (t, .ref) ∧ (o, t) ∈ H
+  binders : ∀ o d, BinderNames R m₂ o d → ∃ t, d = some (t, .ref) ∧ (o, .shared, t) ∈ H
   results : ∀ y ∈ m.strands, ∀ v, y.result = some v → ∀ a x, y.resultTo = some (Place.binding a x) →
     (∃ z ∈ m.strands, Linked z a y.id) → ∀ t, TypedRoot R H m₂.strands (.binding a x) t → GoodHeld R.tc H t v
   delivers : ∀ y ∈ m.strands, Delivers R H y
@@ -158,7 +158,7 @@ its object is new. -/
 theorem TypedRoot.before {y : StrandId} (grows : Grows R H H' m y) (frames : Frames R m m₂) {r : Root} {t : Ty}
     (root : TypedRoot R H' m₂.strands r t) :
     TypedRoot R H m.strands r t ∨ (∃ a x, r = .binding a x ∧ a ∉ m.store.acts) ∨
-      ∃ o t', r = .state o ∧ Creates R m y o t' := by
+      ∃ o t', r = .state o ∧ Creates R m y o (.shared, t') := by
   cases r with
   | binding a x =>
     rcases root with ⟨z, hz, c, hc, act, fn, k, point, named⟩ | outer
@@ -168,12 +168,14 @@ theorem TypedRoot.before {y : StrandId} (grows : Grows R H H' m y) (frames : Fra
     rcases frames z hz c hc with old | new
     · exact .inl (old_root old point named)
     · exact .inr (.inl ⟨_, _, rfl, new.2⟩)
-  | state o => exact (grows.back o t root).imp id fun new => .inr ⟨o, t, rfl, new⟩
+  | state o => exact (grows.back o (.shared, t) root).imp id fun new => .inr ⟨o, t, rfl, new⟩
   | _ => exact root.elim
 
 /-- The step passes on what its machine holds. -/
 theorem Typed.passed {K : Machine P → Prop} (typed : Typed R H m) (reach : R.ReachedWith K m) (registry : Registry m)
-    (active : Active m.store) {y : StrandId} (grows : Grows R H H' m y) (back : Back R m m₂) : Passed R H' m m₂ := by
+    (active : Active m.store) {y : StrandId} (grows : Grows R H H' m y) (back : Back R m m₂)
+    (begun : ∀ st ∈ m.strands, ∀ f s o, beginCapture R.code m st = some (f, s, o) → ∃ t, (o, .shared, t) ∈ H) :
+    Passed R H' m m₂ := by
   obtain ⟨frames, t0, names⟩ := back
   refine ⟨fun r t root => ?_, fun o d h => ?_, fun y hy v result a x to linked t root => ?_, fun y hy =>
     (typed.delivers y hy).mono grows.keeps⟩
@@ -184,11 +186,13 @@ theorem Typed.passed {K : Machine P → Prop} (typed : Typed R H m) (reach : R.R
       obtain ⟨_, there, _⟩ := registry.state .shared o v here
       rw [(creates_fresh new).1] at there
       cases there
-  · rcases names o d h with old | ⟨t, _, eq, _, walk, _, one⟩
+  · rcases names o d h with old | ⟨t, _, eq, _, _, _, one, capture⟩
     · obtain ⟨t, eq, mem⟩ := typed.binders o d old
       exact ⟨t, eq, grows.keeps _ mem⟩
-    · obtain ⟨u, mem⟩ := grows.listed o _ walk
-      rw [one u (grows.created o u mem)] at mem
+    · obtain ⟨st, hst, f, s, cap⟩ := capture
+      obtain ⟨u, mem⟩ := begun st hst f s o cap
+      have same : u = t := one u (grows.created o _ mem)
+      rw [same] at mem
       exact ⟨t, eq, grows.keeps _ mem⟩
   · obtain ⟨z, hz, link⟩ := linked
     rcases root.before grows frames with old | ⟨a', x', eq, new⟩ | ⟨_, _, eq, _⟩
@@ -241,10 +245,10 @@ theorem root_named {K : Machine P → Prop} (reach : R.ReachedWith K m) (frames 
     exact absurd (StrandOrigins.frameLive reach.2.2.1 found hf) new.2
 
 omit [DecidableEq Ty] in
-/-- A handle has one pair at most, its object's with the type of the state its
-own type names. -/
+/-- A handle has one entry at most, its object's with the kind and the content
+type its own type names. -/
 theorem goodHeld_handle {tc : TypeCells Ty} {ty : Ty} {o : ObjId}
-    (mem : ∀ u, tc.state ty = some u → (o, u) ∈ H) : GoodHeld tc H ty (.owned (.handle o)) := by
+    (mem : ∀ u, tc.object ty = some u → (o, u) ∈ H) : GoodHeld tc H ty (.owned (.handle o)) := by
   intro o' u' h
   obtain ⟨l, e, at_, type_, _, state'⟩ := mem_typed.mp (show (o', u') ∈ typedHandles tc ty (.handle o) from h)
   cases l with
@@ -259,15 +263,15 @@ theorem goodHeld_handle {tc : TypeCells Ty} {ty : Ty} {o : ObjId}
 /-- The typed handles a control takes from its row to where it puts them: those
 of a new state, of the arguments it binds and of the returned values, each value
 at the type the function `b` or the callee declares, and the object of a
-further handle or of a begun statement, at the state type of the handle it was
-read from. -/
-def handlesCarried (tc : TypeCells Ty) (prog : OwnProgram Ty) (b : Body Ty) : Ev Ty → Control P → List (ObjId × Ty)
+further handle or of a begun statement, at the kind and the content type of the
+handle it was read from. -/
+def handlesCarried (tc : TypeCells Ty) (prog : OwnProgram Ty) (b : Body Ty) : Ev Ty → Control P → List (ObjId × ObjKind × Ty)
   | .share _ _ t, .create _ _ v _ _ => typedHandles tc t v
   | .call f _ _ _ false, .call _ args _ _ | .call f _ _ _ true, .tail _ args _ | .update _ f _ _, .call _ args _ _
   | .start f _ _, .start _ args _ _ _ => handlesPassed tc prog f args
   | .ret _ _, .ret vs => (b.results.zip vs).flatMap fun (t, v) => typedHandles tc t v
   | .handle _ h, .share o _ _ | .atomicBegin _ h _, .atomicBegin o _ _ =>
-    (((b.placeTy tc h).bind tc.state).map (o, ·)).toList
+    (((b.placeTy tc h).bind tc.object).map (o, ·)).toList
   | _, _ => []
 
 /-- An argument of a call or a start holds only passed handles at the type its

@@ -39,10 +39,11 @@ abbrev Entry (d : RowDone C P Ty) (p : Place) : Prop := EntryIn d d.b.row p
 /-- A place under a structural entry of the row. -/
 abbrev Structural (d : RowDone C P Ty) (p : Place) : Prop := EntryIn d (d.b.structuralRow d.R.tc).row p
 
-/-- A root that is no binding of the running activation and no state of a
-statement whose binding it holds. -/
+/-- A root that is no binding of the running activation, no cell's word and no
+state of a statement whose binding it holds. -/
 structure Outside (d : RowDone C P Ty) (r : Root) : Prop where
   own : ∀ y, r ≠ .binding d.f.act y
+  word : ∀ o, r ≠ .word o
   statement : ∀ y ∈ d.b.atomicBinders, ∀ o ks,
     d.m.store.root? (.binding d.f.act y) = some (.ref ⟨.state o, []⟩ ks) → r ≠ .state o
 
@@ -166,7 +167,6 @@ private theorem step_at (respects : Respects d k) (x : RowAccess d.toRowRun) (nr
     (reach : Reach d k x.before) : Step k d.R.tc (startTy d.toRowContext) x.before x.access.place x.after := by
   obtain ⟨types, typed, chain⟩ := reach
   obtain ⟨wr, edit, nc⟩ := nonread_edit x.advance nr
-  have origin := WriteSource.write_origin d.toRowContext x wr
   have wf : rangesWellFormed x.before = true :=
     (Bool.and_eq_true_iff.mp
       (show (passedRefsOutside x.before d.f.act && rangesWellFormed x.before) = true from
@@ -177,7 +177,7 @@ private theorem step_at (respects : Respects d k) (x : RowAccess d.toRowRun) (nr
     have outside : Outside d x.access.place.root := by
       rw [root]
       exact respects.outside z (.inl kept)
-    obtain ⟨e, he, writes, r, hr, cover⟩ := outside.entry origin
+    obtain ⟨e, he, writes, r, hr, cover⟩ := outside.entry (WriteSource.write_origin d.toRowContext x wr (Access.off_word outside.word))
     obtain ⟨a, mem, rfl, ty, start⟩ := entry_hole d.toRowContext he writes hr []
     exact ⟨a, respects.under a mem, ov_covers_trans (ov_covers_below _ _) cover, ty, typed a mem ty start⟩
   have clear : ∀ z, k.apart z → x.access.place.overlaps z = false := by
@@ -186,12 +186,17 @@ private theorem step_at (respects : Respects d k) (x : RowAccess d.toRowRun) (nr
     · have outside : Outside d x.access.place.root := by
         rw [root]
         exact respects.outside z (.inr apart)
-      exact respects.apart z apart _ (outside.entry origin) nc
+      exact respects.apart z apart _ (outside.entry (WriteSource.write_origin d.toRowContext x wr (Access.off_word outside.word))) nc
     · exact ov_overlaps_of_root root
   have whole : ∀ y, x.access.place = Place.binding d.f.act y →
       Step k d.R.tc (startTy d.toRowContext) x.before x.access.place x.after := fun y place =>
     ⟨edit, wf, nc, fun z kept => EntriesTyped.protect_apart fun root =>
       (respects.outside z (.inl kept)).own y (by rw [← root, place]; rfl), clear, under, .inl (by rw [place]; rfl)⟩
+  by_cases word : x.access.atWord = true
+  · obtain ⟨o, place⟩ := Access.word_of word
+    exact ⟨edit, wf, nc, fun z kept => EntriesTyped.protect_apart fun root =>
+      (respects.outside z (.inl kept)).word o (by rw [← root, place]), clear, under, .inl (by rw [place])⟩
+  have off : x.access.atWord = false := Bool.eq_false_iff.mpr word
   cases begins : d.node.beginsAtomic with
   | true =>
     obtain ⟨e, mem, isBegin⟩ := List.any_eq_true.mp begins
@@ -205,9 +210,10 @@ private theorem step_at (respects : Respects d k) (x : RowAccess d.toRowRun) (nr
       intro t address
       have parts := WriteSource.write_structural d.toRowContext x nr address
       rw [same] at address
-      exact ⟨edit, wf, nc, fun z kept => address_protected respects chain kept origin nc address parts,
+      exact ⟨edit, wf, nc, fun z kept => address_protected respects chain kept
+          (WriteSource.write_origin d.toRowContext x wr off) nc address parts,
         clear, under, .inr (.inl ⟨t, address⟩)⟩
-    rcases RowEditAccess.access_place x nr with
+    rcases RowEditAccess.access_place x nr off with
       ⟨_, _, ⟨t, at'⟩ | ⟨y, place, _⟩⟩ | ⟨pre, op, dest, post, sa, events, atEvent, nonread, written⟩
     · exact address t at'
     · exact whole y place

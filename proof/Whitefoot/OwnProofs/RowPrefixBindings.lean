@@ -794,7 +794,9 @@ section DirectWrites
 variable {Ty : Type}
 
 private def directWrites (xs : List (SAccess Ty)) : List (SAccess Ty) :=
-  xs.filter fun sa => sa.kind == .write && sa.place.isNone
+  xs.filter fun sa => sa.kind == .write && sa.place.isNone && !sa.isWord
+
+attribute [local simp] SAccess.isWord
 
 private theorem direct_append (xs ys : List (SAccess Ty)) :
     directWrites (xs ++ ys) = directWrites xs ++ directWrites ys := List.filter_append _ _
@@ -928,6 +930,9 @@ private theorem event_direct_name (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev
   | update p f args writes =>
     rw [evAccesses, direct_append, direct_append, direct_resolve, List.nil_append] at h
     erw [direct_args c a args, List.append_nil] at h
+    simp [directWrites] at h
+  | decide =>
+    rw [evAccesses, direct_append, direct_resolve, List.nil_append] at h
     simp [directWrites] at h
   | _ =>
     simp only [evAccesses, direct_append, direct_resolve, direct_valueRead, direct_leaves,
@@ -1163,7 +1168,7 @@ private theorem RowAccess.direct_write_name {d : RowRun C P Ty} (w : RowAccess d
     simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at matched
     exact matched.1.1.1.symm.trans kind
   have mem : sa ∈ directWrites (evAccesses d.widths d.context (d.captures pre).input pre.length e) :=
-    List.mem_filter.mpr ⟨here, by simp [write, none]⟩
+    List.mem_filter.mpr ⟨here, by simp [write, none, matched_off matched (Access.off_binding (congrArg Place.root root))]⟩
   obtain ⟨y, rfl, direct⟩ := event_direct_name d.context (d.captures pre).input pre.length e mem
   have eq : x = y := by
     simp [accessMatches, bindingWrite, bindingLoc, concretizesB, concretize, rootSel,
@@ -1236,7 +1241,7 @@ private theorem RowRun.source_ordinal (d : RowRun C P Ty)
     · have lt := Nat.lt_of_not_ge le
       rw [List.getElem?_append_left lt] at get
       have mem : sa ∈ directWrites lead := List.mem_filter.mpr
-        ⟨List.mem_of_getElem? get, by simp [kind, bindingWrite]⟩
+        ⟨List.mem_of_getElem? get, by simp [kind, bindingWrite, SAccess.isWord]⟩
       simp [clean] at mem
   rw [List.getElem?_append_right afterLead, List.getElem?_map] at get
   obtain ⟨y, hy, eq⟩ := Option.map_eq_some_iff.mp get
