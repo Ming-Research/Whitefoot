@@ -256,8 +256,8 @@ theorem lands_targetUpdateRow {u : TargetUpdate} (kind : s.prod = "set_stmt")
   unfold targetUpdateRow takeUpdated
   refine RowFinishes.of_withPlace fun q => ?_
   split
-  · exact .consume _ _ fun v => RowFinishes.of_withAtoms (put q v)
-  · exact .read _ _ fun v => RowFinishes.of_withAtoms (put q v)
+  · exact .consume _ _ fun v => RowFinishes.of_withAtoms (put q.place v)
+  · exact .read _ _ fun v => RowFinishes.of_withAtoms (put q.place v)
 
 theorem lands_startTargetRow {t : CallTarget} {ts : List Tree} {dest : Option Place} {resume : Option SourcePt} :
     RowFinishes (RowLands prm src f act pos s)

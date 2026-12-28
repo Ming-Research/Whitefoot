@@ -23,7 +23,7 @@ the caller (`caller_quiet`).
 namespace Kernel.DescribeProof.BoundRoots
 
 open ReadyArrivalsProof CallProof Others
-open FrameSteps (Quiet Passed bound_or_old bind_quiet row_quiet step_records production_silent)
+open FrameSteps (Quiet bound_or_old bind_quiet row_quiet step_records production_silent)
 
 section Records
 
@@ -58,7 +58,7 @@ theorem Within.row {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} 
 activation it begins, and the store holds each. -/
 private theorem entered {N : Machine P} {u : Store} {act : ActId} {args : List (String × Held)}
     (reach : R.Reached N) (distinct : (args.map Prod.fst).Nodup) (store : N.store = bindArgs u act args)
-    (passed : Passed N.trace act args) : Within N.trace act := by
+    (passed : FrameSteps.Passed N.trace act args) : Within N.trace act := by
   intro x i ts b last
   obtain ⟨v, mem, targets, rfl⟩ := passed x i ts b last
   exact StackOrder.targetsAt reach (by rw [store]; exact Kernel.bindArgs_root distinct mem) targets
