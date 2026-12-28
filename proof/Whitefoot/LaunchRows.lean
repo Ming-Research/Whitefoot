@@ -170,6 +170,7 @@ private theorem named {src : Source} {p : SitePlace} {d : Tree} {e : EffectEntry
     (ok : (e.writes || !write) && e.covers src x p.place.steps) :
     ∃ ns, Named atRow m f act b o x p.place write ns := by
   obtain ⟨hw, covers⟩ := Bool.and_eq_true_iff.mp ok
+  unfold EffectEntry.covers at covers
   obtain ⟨eq, pre⟩ := Bool.and_eq_true_iff.mp covers
   cases beq_iff_eq.mp eq
   cases h : e.fieldPath? src with

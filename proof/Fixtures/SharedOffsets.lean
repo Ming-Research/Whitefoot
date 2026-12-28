@@ -130,6 +130,19 @@ def copySlots : Option Bool := do
   let v := joinSides (fun _ => i) (fun _ => j)
   let .one x ← concretize siteCells v st f.act ps.1 | none
   let .one y ← concretize siteCells v st f.act ps.2 | none
+  -- Probe the representation in the same store. The slots field contains
+  -- the selected element, and an empty range still depends on its base.
+  let [.index t _] := p.place.steps | none
+  let slots : RPlace String := ⟨p.place.root, [.field Layout.slots]⟩
+  let empty : RPlace String := ⟨p.place.root, [.range t (.at 0) (.at 0)]⟩
+  let .elems _ [] ← concretize siteCells v st f.act empty | none
+  let .one field ← concretize siteCells v st f.act slots | none
+  guard (field == b.below [Layout.slots])
+  let apart := fun r s => (Query.apart r s).holds siteCells (fun _ => i) st f.act
+  let .one other ← concretize siteCells (fun _ => i) st f.act q.place | none
+  guard (other == a.below (Layout.slotPath 0) && apart p.place q.place)
+  guard (!apart slots p.place && apart slots q.place)
+  guard (apart (p.place.take 0) empty && apart (q.place.take 0) empty)
   return x == b.below (Layout.slotPath 0) && y == a.below (Layout.slotPath 1) &&
     (Query.apart ps.1 ps.2).holds siteCells v st f.act
 
