@@ -80,6 +80,7 @@ what the row's store has at a place. -/
 structure Change where
   mode : Option RangeMode → Option RangeMode := id
   store : Option Held → Option Held := id
+  moved : Option String := none
 
 /-- What is found of the references each call of a program's run passes, by the
 function called. -/
@@ -91,7 +92,7 @@ def passed (prm : RowParams) (text : String) (change : Change := {}) : Except St
     let some f := atPoint k.prev | return []
     let some (_, before, info) := r.sym.owedCalls.find? (·.1 == SPt.of f.point) | return []
     let some strand := k.prev.strand? [] | return []
-    let .ok store _ (.call _ args _ _) := execRow strand.reach (Code.rowAt code f.point f.act) k.prev.store [] | return []
+    let .ok store events (.call _ args _ _) := execRow strand.reach (Code.rowAt code f.point f.act) k.prev.store [] | return []
     let st ← r.stateOf f
     let at_ := s!"{f.point.fn} {f.point.pos} {f.point.phase}"
     let some (k', g) := (r.carries.drop (i + 1)).findSome? (fun (k' : FactsCarry) =>
@@ -100,6 +101,11 @@ def passed (prm : RowParams) (text : String) (change : Change := {}) : Except St
       | let first := (List.range before.length).find? fun n =>
           (takeAll recorded (r.value k' g) st (before.take (n + 1)) (r.read k f) (r.value k f)).isNone
         .error s!"{at_}: act {first} of {before.length} is not taken"
+    if let some param := change.moved.filter (fun _ => !info.refs.isEmpty) then
+      let some old := args.lookup param | .error s!"{at_}: missing {param}"
+      unless (RowEvent.accesses events).any (fun e => e.kind == .consume && e.place.path.isEmpty &&
+          sameHeld (k.prev.store.get? e.place) (some old) && (store.get? e.place).isNone) do
+        throw s!"{at_}: no whole binding consumed for {param}"
     let ranges := (((r.src.fn? info.callee).bind r.params.entry).map (·.ranges)).getD []
     let each ← info.refs.mapM fun ((x, ref) : String × String) => show Except String Found from do
       let name := now.canon ref
@@ -146,6 +152,12 @@ def temporary := program (pairDecl ++ seeDecl) [pair, "  let a = see(slot: &s.le
 def below := program (pairDecl ++ seeDecl) [pair, "  let r = &s;", "  let a = see(slot: &r^.right);", "  let e = a;"]
 def run_ := program runDecl [cells, "  let a = first(run: &v[1_u64..3_u64]);", "  let e = a;"]
 def runBelow := program runDecl [cells, "  let r = &v[0_u64..3_u64];", "  let a = first(run: &r^[1_u64..2_u64]);", "  let e = a;"]
+def emptyBeside := program (purseDecl ++
+  "fn drain(run: &[u64], purse: Purse) -> made: u64 pure {\n" ++
+  "  let Purse(count: c, token: t) = move purse;\n  let Token(number: n, mark: m) = move t;\n  return c;\n}\n\n")
+  [cells, "  let s = make_purse(first: 6_u64);",
+   "  let a = drain(run: &v[0_u64..0_u64], purse: move s);", "  let e = a;"]
+
 def emptyRun := program runDecl [cells, "  let a = first(run: &v[0_u64..0_u64]);", "  let e = a;"]
 
 /-- An assignment to the place passed, which is no in-place update. -/
@@ -189,6 +201,8 @@ def inAtomic := waiting seeDecl ["  let a = 1_u64;", "  let p = &a;", "  let cel
 #eval expectPassed "a part below a reference" [("see", [made "slot"])] (here below)
 #eval expectPassed "a run" [("first", [made "run"])] (here run_)
 #eval expectPassed "a run of a run" [("first", [made "run"])] (here runBelow)
+#eval expectPassed "an empty run beside a move" [("drain", [made "run"])]
+  (passed DeclaredPlaces.params emptyBeside { moved := some "purse" })
 #eval expectPassed "an empty run" [("first", [made "run"])] (here emptyRun)
 #eval expectPassed "an assignment to the place passed" [("see", [made "slot"])] (here assigned)
 #eval expectPassed "a reference formed again" [("see", [made "slot"])] (here again)
@@ -298,29 +312,34 @@ def siblingMoved (moved : String) := program (purseDecl ++ ignoreDecl) ["  let s
   (match here (siblingMoved "s") with | .error e => .ok e | .ok found => .error s!"{repr found}")
 #eval expectPassed "another's part moved, of the same callee" [("drop_one", [made "slot"])] (here (siblingMoved "o"))
 
-/-! ## References to the entries of a map
+/-! ## References to the entries of a map -/
 
-No run of the model passes one. The symbolic code has no edge for an atomic
-statement that names entries by a set of keys, so no call in its block has a state,
-and `RowsPassArguments` says nothing of it. -/
+def oneEntry := program
+  ("const name: Array<u8, 1> =[97_u8];\n\n" ++
+   "fn inspect(slot: &Option<u8>) -> made: u64 pure {\n  return 4_u64;\n}\n\n")
+  ["  let table = map_new::<u8>(capacity: 1_u64);", "  let key = &name[0_u64..1_u64];",
+   "  let a = inspect(slot: &table[key]);", "  let e = a;"]
 
-def glanceDecl := "fn glance(slots: &Entries<u8>) -> made: u64 pure {\n  return 4_u64;\n}\n\n" ++
-  "const name: Array<u8, 1> =[97_u8];\n\n"
+def ofEntries := program
+  ("const name: Array<u8, 1> =[97_u8];\n\n" ++
+   "fn glance(slots: &Entries<u8>) -> made: u64 pure {\n  return 4_u64;\n}\n\n")
+  ["  let table = map_new::<u8>(capacity: 1_u64);", "  let keys = key_set_new(capacity: 1_u64);",
+   "  let index = key_set_insert(keys: &keys, key: &name[0_u64..1_u64]);",
+   "  let a = glance(slots: &table[keys]);", "  let e = a;"]
 
-def ofEntries := waiting glanceDecl ["  let store = shared_map_new::<u8>(capacity: 1_u64);",
-  "  let keys = key_set_new(capacity: 1_u64);", "  let key = &name[0_u64..1_u64];",
-  "  let index = key_set_insert(keys: &keys, key: key);", "  atomic slots = &store[keys] {",
-  "    let a = glance(slots: slots);", "  }"]
+def firstStop (text : String) : String := Id.run do
+  let some tree := treeOf text | return "no tree"
+  let code : SourceCode := { source := readSource tree, params := DeclaredPlaces.params }
+  for m in machines code do
+    let some f := atPoint m | continue
+    let some strand := m.strand? [] | continue
+    if let .stuck why := execRow strand.reach (Code.rowAt code f.point f.act) m.store [] then
+      return s!"{f.point.fn} {f.point.pos} {f.point.phase}: {why}"
+  return "no stuck row"
 
-/-- How many edges the symbolic code has from the statement at `pos` of `main`. -/
-def edgesAt (text : String) (pos : SPos) : Option Nat := do
-  let tree ← treeOf text
-  let src := readSource tree
-  let f ← src.fn? "main"
-  let _ ← stmtAt f.body pos
-  return (symEdgesOf atomicParams (tracedParams tree) src f { fn := "main", pos, phase := 0 }).length
-
-#guard edgesAt inAtomic [3] == some 1
-#guard edgesAt ofEntries [4] == some 0
+#eval firstStop oneEntry
+#eval firstStop ofEntries
+#eval expectPassed "one map entry" [("inspect", [made "slot"])] (here oneEntry)
+#eval expectPassed "a selection of map entries" [("glance", [made "slots"])] (here ofEntries)
 
 end PassedReferences
