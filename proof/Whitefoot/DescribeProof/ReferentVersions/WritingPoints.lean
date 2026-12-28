@@ -231,8 +231,8 @@ theorem writing_point (accepts : R.Accepts src) (reads : R.Reads src) (laws : St
       exact done I
     | join j fk ins =>
       obtain ⟨y, hy, e⟩ := List.mem_map.1 hx
-      obtain ⟨rfl, e⟩ := Prod.mk.inj e
-      obtain ⟨_, rfl⟩ := Prod.mk.inj e
+      obtain ⟨rfl, rest⟩ := Prod.mk.inj e
+      obtain ⟨_, rfl⟩ := Prod.mk.inj rest
       exact done (I y hy)
     | continuation q before info after =>
       rcases List.mem_cons.1 hx with e | hx
@@ -241,8 +241,8 @@ theorem writing_point (accepts : R.Accepts src) (reads : R.Reads src) (laws : St
       · obtain ⟨rfl, _⟩ := Prod.mk.inj (List.mem_singleton.1 hx)
         exact I
   · rw [nexts] at hn
-    obtain ⟨rfl, e⟩ := Prod.mk.inj e
-    obtain ⟨_, rfl⟩ := Prod.mk.inj e
+    obtain ⟨rfl, rest⟩ := Prod.mk.inj e
+    obtain ⟨_, rfl⟩ := Prod.mk.inj rest
     exact done (inNexts n hn y hy)
   · rw [starts] at hs
     obtain ⟨rfl, _⟩ := Prod.mk.inj e

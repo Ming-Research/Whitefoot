@@ -45,6 +45,18 @@ theorem values_at_cut (before : AtFormals st v (ValueAt σ row a.store))
   before.versions laws cover (fun _ _ _ _ _ val => val.base) params
     (fun _ _ _ _ _ _ val => val.filled) (fun _ _ _ _ _ _ _ _ _ _ _ _ val => val.present)
 
+/-- Every parameter's referent has its content at a cut, also where the
+remaining acts borrow it whole and walk no step of it. -/
+theorem AtFormals.content (before : AtFormals st v (ValueAt σ row a.store))
+    (laws : StateLaws σ) (cover : CoversUnder σ st a v) {r : String} (known : (st.formal? r).isSome = true) :
+    ReferentContent st v r := by
+  obtain ⟨d, formal⟩ := Option.isSome_iff_exists.mp known
+  obtain ⟨ver, ty, h, root, type, _, holds⟩ := before.current laws cover formal
+  obtain ⟨V, value⟩ := Option.isSome_iff_exists.mp holds.present
+  refine ⟨ver, ty, V, root, type, value, ?_⟩
+  rw [Iterations.projection_mode formal, ← value]
+  exact holds.base
+
 /-- Transport agreement without any condition on the storage outside
 the selected places. This also applies to changes by another strand. -/
 theorem ValueAt.kept {s t : Store} (before : ValueAt σ row s root d ty h x)

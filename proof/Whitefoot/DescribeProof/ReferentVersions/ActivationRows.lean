@@ -1,0 +1,284 @@
+import Whitefoot.DescribeProof.ReferentVersions.EntryKept
+import Whitefoot.DescribeProof.ReferentVersions.FrameRows
+
+/-!
+# The row of an activation at its symbolic cuts (#2199)
+
+The declaration of a function lists the regions its parameters are written
+at (`EntryRegionsListed`), and every state of the function knows the
+parameters by that declaration. So the row chapter 9 checks at the entry
+node serves each state of the function, a loop header that no machine
+stands at included (`FnRow.selected`). An activation keeps the arguments it
+was given at both their names, the places of its parameters and the
+separation of its written entries (`RowStart`), across acts and calls. A
+write of the activation then only has to bring the value it writes
+(`RowStart.support`).
+-/
+
+namespace Kernel.ReferentVersions
+
+open StateProof DescribeProof DescribeProof.FormalsApart
+
+/-! ## The row of a function -/
+
+/-- The cut row of a function's body, checked at the function's entry. -/
+def FnRow (R : Reader) (w : Witness R) (src : SourceProgram) (g : SourceFn) (body : Body R.BodyTy) : Prop :=
+  ∃ i j fn b n o, w.nodeOf.node (entryOf g) = some (i, j) ∧ (R.bodies src)[i]? = some body ∧
+    viewAt (R.functions src) (R.nodeStates src) w.views i j = some (fn, b, n, o) ∧
+    (letI := R.bodyTypes src; o.sameRow fn.boundary.row body.row = true)
+
+section Function
+
+variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env} {start : EntryStart}
+  {received : start.Formed} {g : SourceFn} {body : Body R.BodyTy}
+
+theorem FnRow.unique {other : Body R.BodyTy} (one : FnRow R w src g body) (two : FnRow R w src g other) :
+    other = body := by
+  obtain ⟨i, j, _, _, _, _, node, code, _⟩ := one
+  obtain ⟨i', j', _, _, _, _, node', code', _⟩ := two
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (node.symm.trans node'))
+  exact Option.some.inj (code'.symm.trans code)
+
+/-- What a state on the way through a list of acts knows of the parameters. -/
+theorem known_along (h : DescribePremises w permits src env start received) (hg : g ∈ (R.source src).fns)
+    {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}
+    (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) (name : p.fn = g.name) :
+    Extend.WF (st.applyAll pre) ∧ (st.applyAll pre).known = knownOf R src g := by
+  obtain ⟨wf, good⟩ := KnownReferents.good_along (G := KnownReferents.sourceFixes (R.stateParams src)) h.accepts
+    h.reads h.laws (KnownReferents.source_sound h.accepts h.reads h.laws)
+    (KnownReferents.source_walks R src h.accepts h.reads h.laws) hg p st (pre ++ post) pre post listed name rfl
+  exact ⟨wf, good.known⟩
+
+/-- Each written region of a state of the function is under an entry of the
+row checked at the function's entry. The type a state has for a referent is
+the one the declaration gives, since the source fixes it. -/
+theorem FnRow.selected (row : FnRow R w src g body) (h : DescribePremises w permits src env start received)
+    (hg : g ∈ (R.source src).fns) {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}
+    (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) (name : p.fn = g.name) :
+    RowsSelected (R.setting src) (st.applyAll pre) body.row := by
+  letI := R.bodyTypes src
+  obtain ⟨i, j, fn, b, n, o, node, code, view, same⟩ := row
+  intro r d ver ty formal root type region member _ _ _ held eval
+  obtain ⟨wf, known⟩ := known_along h hg listed name
+  have mem := formal
+  rw [KnownReferents.formal_known wf, known] at mem
+  have mem := StateProof.mem_of_lookup _ mem
+  obtain ⟨sig, entry, _⟩ := h.reads.entry g hg
+  have formed := EntryRows.entry_formed h.accepts h.reads hg entry
+  have names := KnownReferents.known_param h.reads hg entry formed _ mem
+  have here : knownOf R src g = (entryRoots (R.setting src) sig).known :=
+    (KnownReferents.source_entry h.reads hg entry).known
+  rw [here] at mem
+  obtain ⟨x, xty, rty, param, referent, rfl⟩ := EntryArguments.known_param formed mem
+  obtain ⟨_, typed⟩ := (RootTypes.coded R src h.accepts h.reads h.laws hg).along p st _ pre post listed name rfl
+  have want := typed r ty (RootTypes.rootTyOf_some root type)
+  obtain ⟨t, fixed, refers⟩ := want.referent x (List.mem_append_left _ names.1) names.2
+  obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read h.reads hg
+  have one : rootTy x = some t := fixed rootTy pageTy map.toMapGiven
+  obtain ⟨u, given, two⟩ := map.given (some xty, rootTy x) (by
+    unfold typeEquations
+    refine List.mem_append_left _ (List.mem_append_left _ (List.mem_map.2 ⟨(x, xty, true), ?_, rfl⟩))
+    rw [entry]
+    exact param)
+  have given : some xty = some u := given
+  have two : rootTy x = some u := two
+  obtain rfl : t = xty := Option.some.inj ((one.symm.trans two).trans given.symm)
+  obtain rfl : ty = rty := Option.some.inj (refers.symm.trans referent)
+  obtain ⟨_, _, region'⟩ := h.entries (entryOf g) sig
+    (List.mem_filterMap.2 ⟨g, hg, by simp only [entry, Option.map_some]⟩) i j node body fn b n o code view
+    x t ty param referent (h.ends p st pre post listed r _ formal)
+  exact signature_entry same region' held member eval
+
+end Function
+
+/-! ## Where a list of acts begins -/
+
+/-- What an activation holds of its parameters at an arrival: the copies
+chapter 9 compares are the captures the state reads, the state's roots are
+apart, and the places its row writes under different parameters are. -/
+structure RowStart {σ : StateSetting} {α : Type} (known : List (String × FormalReads)) (body : Body α) (act : ActId)
+    (st : State σ) (a : ArrivalAt σ) : Prop where
+  wf : Extend.WF st
+  known : st.known = known
+  entries : HasEntries known st
+  saved : ∀ r d, known.lookup r = some d →
+    a.entry.root? (.binding act (entryName d.parameter)) = a.capture d
+  separate : Separate st a
+  apart : ParameterWritesApart a.entry body act
+
+section Start
+
+variable {σ : StateSetting} {α : Type} {known : List (String × FormalReads)} {body : Body α} {act : ActId}
+  {st : State σ} {a b : ArrivalAt σ}
+
+theorem RowStart.formal (S : RowStart known body act st a) {r : String} {d : FormalReads}
+    (formal : st.formal? r = some d) : known.lookup r = some d := by
+  rw [KnownReferents.formal_known S.wf, S.known] at formal
+  exact formal
+
+/-- Another arrival in the same state that keeps the entry store and the
+places holds the same of the parameters. -/
+theorem RowStart.moved (S : RowStart known body act st a) (entry : b.entry = a.entry) (place : b.place = a.place) :
+    RowStart known body act st b := by
+  refine ⟨S.wf, S.known, S.entries, fun r d found => ?_, S.separate.along (.refl st) place, by
+    rw [entry]
+    exact S.apart⟩
+  unfold ArrivalAt.capture
+  rw [entry, place]
+  exact S.saved r d found
+
+theorem RowStart.acts (S : RowStart known body act st a) (laws : StateLaws σ) {acts : List (Act σ)}
+    {prior out : SValuation → Prop} (formed : st.actsFormed acts = true) (after : (st.applyAll acts).known = known)
+    (taken : ActsTaken σ st acts a b prior out) (some_ : ∃ v, out v) :
+    RowStart known body act (st.applyAll acts) b := by
+  obtain ⟨_, entry, place⟩ := unplaced_kept taken some_
+  refine ⟨RootTypes.applyAll_wf laws S.wf formed, after, S.entries.kept (RootTypes.keeps_acts laws S.wf formed).nodes,
+    fun r d found => ?_, (acts_apart laws taken S.wf.wellFormed formed some_).2 S.separate, by
+      rw [entry]
+      exact S.apart⟩
+  unfold ArrivalAt.capture
+  rw [entry, place _ (unplaced_entries laws S.wf formed S.entries _ (StateProof.mem_of_lookup _ found))]
+  exact S.saved r d found
+
+theorem RowStart.called (S : RowStart known body act st a) (laws : StateLaws σ) {info : CallInfo σ}
+    (formed : info.formedIn st = true) (entry : b.entry = a.entry) (place : b.place = a.place) :
+    RowStart known body act (callContinuation σ st info) b := by
+  have grown := Extend.callContinuation_wf laws S.wf formed
+  have from_ := RootsMade.call_from laws S.wf.wellFormed formed
+  have M := S.moved entry place
+  exact ⟨grown.2, from_.known.trans S.known, S.entries.kept grown.1.kept, M.saved, S.separate.along from_ place,
+    M.apart⟩
+
+/-- The comparisons of a write and of a call made at this state. -/
+theorem RowStart.rows (S : RowStart known body act st a) (laws : StateLaws σ)
+    (selected : RowsSelected σ st body.row) {v : SValuation} (cover : CoversUnder σ st a v)
+    (rooted : st.formalsRooted = true) : CutRows st a a.entry body act ∧ ReachedRows st a body :=
+  selected.at_cut laws cover rooted fun r d formal => S.saved r d (S.formal formal)
+
+/-- What is left of an edit's evidence once the activation's row is known. -/
+def EditValues (st : State σ) (acts : List (Act σ)) (a : ArrivalAt σ) (prior : SValuation → Prop)
+    (row : List RowEntry) : Prop :=
+  ∀ pre action post, acts = pre ++ action :: post → action.writes = true →
+    ∀ c d inputs, ActsTaken σ st pre a c prior inputs →
+    ∀ x (batch : List (String × Option Held)), inputs x →
+      (∀ n ∈ (st.applyAll pre).nodes, batch.lookup n.name = none) →
+      CoversUnder σ (st.applyAll pre) c (x.supply batch) →
+      AtFormals (st.applyAll pre) (x.supply batch) (ValueAt σ row c.store) →
+    ∀ v, ActTaken σ (st.applyAll pre) (x.supply batch) c d action →
+      ActOutput (st.applyAll pre) action (x.supply batch) v →
+      CoversUnder σ ((st.applyAll pre).perform action) d v →
+      Act.WritesTyped (st.applyAll pre) action ∧
+      ∀ wk root p y, Edit (st.applyAll pre) ((st.applyAll pre).perform action) c d v wk root p y →
+        ((st.applyAll pre).formal? root).isSome = true →
+        (∃ o, y = some (.owned o)) ∧ (ownedAt c.store p).isSome = true
+
+theorem RowStart.support (S : RowStart known body act st a) (laws : StateLaws σ) {acts : List (Act σ)}
+    {prior : SValuation → Prop} (formed : st.actsFormed acts = true)
+    (along : ∀ pre post, acts = pre ++ post →
+      (st.applyAll pre).known = known ∧ RowsSelected σ (st.applyAll pre) body.row)
+    (values : EditValues st acts a prior body.row) : ActsSupport body.row act st acts a prior := by
+  refine ⟨S.separate, α, body, a.entry, rfl, S.apart, ?_⟩
+  intro pre action post eq writes c d inputs taken x batch given fresh cover before v one output after
+  obtain ⟨typed, filled⟩ := values pre action post eq writes c d inputs taken x batch given fresh cover before v one
+    output after
+  obtain ⟨stays, selected⟩ := along pre (action :: post) eq
+  rw [eq, FormsProof.actsFormed_append, Bool.and_eq_true] at formed
+  have ready := (Bool.and_eq_true_iff.mp (show (action.formedIn (st.applyAll pre) &&
+    ((st.applyAll pre).perform action).actsFormed post) = true from formed.2)).1
+  have rooted : (st.applyAll pre).formalsRooted = true := by
+    cases action with
+    | write =>
+      simp only [Act.formedIn, Bool.and_eq_true] at ready
+      exact ready.2
+    | through =>
+      simp only [Act.formedIn, Bool.and_eq_true] at ready
+      exact ready.1.2
+    | _ => cases writes
+  obtain ⟨_, entry, _⟩ := unplaced_kept taken ⟨x, given⟩
+  have rows := ((S.acts laws formed.1 stays taken ⟨x, given⟩).rows laws selected cover rooted).1
+  rw [entry] at rows
+  exact ⟨rows, typed, filled⟩
+
+end Start
+
+/-! ## The starts of an activation -/
+
+section Source
+
+variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env} {start : EntryStart}
+  {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {act : ActId}
+  {p : SPt} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop} {g : SourceFn}
+
+theorem traced_start (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
+    {ms : List (Machine SourcePt)} (trace : R.Traced src s act ms p a inputs) (within : ms <:+ m :: prior)
+    (hg : g ∈ (R.source src).fns) (name : p.fn = g.name) :
+    ∃ body, FnRow R w src g body ∧ ∀ st, R.stateAt src p = some st → RowStart (knownOf R src g) body act st a := by
+  letI := R.bodyTypes src
+  have know := runsKnown covered acceptedCodeFormed h
+  obtain ⟨⟨m0, prior0, f, e, began⟩, _⟩ := traced_places know h.accepts so.execution trace within
+  obtain ⟨point, own, reach, i, j, body, fn, b, n, o, K, _⟩ := began_row h covered free so began hg name
+  obtain ⟨apart, same⟩ := frame_rows h free reach began.ready K
+  have so0 : DescribedSoFar (R := R) src env start received m0 prior0 := by
+    rcases List.suffix_cons_iff.1 began.sub with eq | sub
+    · obtain ⟨rfl, rfl⟩ := List.cons.inj eq
+      exact so
+    · exact soFar_before so sub
+  have outside := EntryRecords.reading_outside h free (EntryRows.noTransfer_before h covered free so0) so0.execution
+    began.ready
+  rw [began.read, began.act_, ← began.entry] at outside
+  rw [own, ← began.entry] at apart
+  have node : w.nodeOf.node (entryOf g) = some (i, j) := by
+    rw [← point]
+    exact K.node
+  refine ⟨body, ⟨i, j, fn, b, n, o, node, K.code, K.view, same⟩, fun st state => ?_⟩
+  obtain ⟨wf, known⟩ := known_state h.accepts h.reads h.laws state hg name
+  exact ⟨wf, known, entries_there h.accepts h.reads h.laws state g hg name,
+    traced_saved h covered know free so trace within hg name, traced_apart know trace outside st state, apart⟩
+
+theorem standing_start (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
+    (stands : R.Standing src m prior s act p a inputs) (hg : g ∈ (R.source src).fns) (name : p.fn = g.name) :
+    ∃ body, FnRow R w src g body ∧ ∀ st, R.stateAt src p = some st → RowStart (knownOf R src g) body act st a := by
+  obtain ⟨a0, trace, moved⟩ := stands
+  obtain ⟨body, row, begins⟩ := traced_start h covered free so trace (List.suffix_refl _) hg name
+  refine ⟨body, row, fun st state => ?_⟩
+  rcases moved with rfl | ⟨_, _, _, _, _, settles, _⟩
+  · exact begins st state
+  · exact (begins st state).moved settles.1 settles.2.1
+
+/-- Both origins of a transfer keep the activation's row: the call a row
+evaluates in place writes no place and moves no parameter. -/
+theorem origin_start (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
+    {st : State (R.setting src)} (origin : Origin R src m prior s act p st a inputs) (some_ : ∃ v, inputs v)
+    (hg : g ∈ (R.source src).fns) (name : p.fn = g.name) :
+    ∃ body, FnRow R w src g body ∧ RowStart (knownOf R src g) body act st a := by
+  rcases origin with ⟨state, stands⟩ | ⟨f, rfl, rfl, edge⟩
+  · obtain ⟨body, row, begins⟩ := standing_start h covered free so stands hg name
+    exact ⟨body, row, begins st state⟩
+  cases edge with
+  | point _ _ state stands =>
+    obtain ⟨body, row, begins⟩ := standing_start h covered free so stands hg name
+    exact ⟨body, row, begins st state⟩
+  | called q before after info S held args a1 targs own r into state stands taken =>
+    obtain ⟨body, row, begins⟩ := standing_start h covered free so stands hg name
+    obtain ⟨edge, formed, call⟩ := call_transfer h.accepts h.reads into state
+    obtain ⟨_, ⟨v, given, _⟩, _⟩ := some_
+    have known := (known_along (post := []) h hg (by rw [List.append_nil]; exact edge) name).2
+    exact ⟨body, row, ((begins S state).acts h.laws formed known taken ⟨v, given⟩).called h.laws call rfl rfl⟩
+
+/-- The written values are all that is left to show of a listed transfer
+from either origin. -/
+theorem listed_support (h : DescribePremises w permits src env start received) {body : Body R.BodyTy}
+    (row : FnRow R w src g body) {st : State (R.setting src)} (S : RowStart (knownOf R src g) body act st a)
+    (hg : g ∈ (R.source src).fns) (name : p.fn = g.name) {acts : List (Act (R.setting src))}
+    (listed : (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src))
+    (values : EditValues st acts a inputs body.row) : ActsSupport body.row act st acts a inputs :=
+  S.support h.laws (transfers_formed R src h.accepts h.reads _ _ _ listed) (fun pre post eq => by
+    rw [eq] at listed
+    exact ⟨(known_along h hg listed name).2, row.selected h hg listed name⟩) values
+
+end Source
+
+end Kernel.ReferentVersions

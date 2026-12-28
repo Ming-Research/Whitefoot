@@ -155,21 +155,22 @@ theorem SourceUse.fixed {r : String} {d : FormalReads} {pre : List (Act (R.setti
 holder behind each direct use of a formal root. A parameter that
 was rebound need not keep its entry version. -/
 structure OriginCases (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
-    (prior : List (Machine SourcePt)) (s : StrandId) (id : ActId) (row : List RowEntry) : Prop where
-  trace : TraceCases R src s id row (m :: prior)
-  edits : ∀ p st a inputs, Origin R src m prior s id p st a inputs →
+    (prior : List (Machine SourcePt)) (s : StrandId) (id : ActId) (fn : String)
+    (row : List RowEntry) : Prop where
+  trace : TraceCases R src s id fn row (m :: prior)
+  edits : ∀ p st a inputs, Origin R src m prior s id p st a inputs → p.fn = fn → (∃ v, inputs v) →
     ∀ acts, (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) →
     ActsSupport row id st acts a inputs
-  source : ∀ p st a inputs, Origin R src m prior s id p st a inputs →
+  source : ∀ p st a inputs, Origin R src m prior s id p st a inputs → p.fn = fn →
     ∀ pre post, (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src) →
     ∀ act ∈ post, ∀ r path, act.place? = some ⟨.root r, path⟩ →
       ∀ d, (st.applyAll pre).formal? r = some d → SourceDestination R src p r
 
-theorem OriginCases.start (cases_ : OriginCases R src m prior s id row)
+theorem OriginCases.start (cases_ : OriginCases R src m prior s id p.fn row)
     (know : RunsKnown R src) (accepts : R.Accepts src) (origin : Origin R src m prior s id p st a inputs) :
     st.WellFormed = true ∧ ValuesUnder row st a inputs := by
   rcases origin with ⟨state, stands⟩ | ⟨f, rfl, rfl, edge⟩
-  · exact ⟨know.states _ _ state, cases_.trace.standing know ⟨[], rfl⟩ stands st state⟩
+  · exact ⟨know.states _ _ state, cases_.trace.standing know ⟨[], rfl⟩ stands rfl st state⟩
   constructor
   · cases edge with
     | point _ _ state _ => exact know.states _ _ state
@@ -178,17 +179,19 @@ theorem OriginCases.start (cases_ : OriginCases R src m prior s id row)
   intro w given cover
   refine at_origin (P := ValueAt (R.setting src) row) know accepts ?_ ?_ edge given cover
   · intro S held state stands
-    exact cases_.trace.standing know ⟨[], rfl⟩ stands S state
+    exact cases_.trace.standing know ⟨[], rfl⟩ stands rfl S state
   · intro S held state stands acts listed b out taken
-    have support := cases_.edits _ _ _ _ (.inl ⟨state, stands⟩) acts listed
+    have ⟨_, traced, _⟩ := stands
+    obtain ⟨_, _, _, given, _⟩ := know.covered _ _ _ (traced_run traced)
+    have support := cases_.edits _ _ _ _ (.inl ⟨state, stands⟩) rfl ⟨_, given⟩ acts listed
     exact support.apply know.laws (know.states _ _ state)
       (transfers_formed R src accepts know.reads _ _ _ listed) taken
-      (cases_.trace.standing know ⟨[], rfl⟩ stands S state)
+      (cases_.trace.standing know ⟨[], rfl⟩ stands rfl S state)
 
 /-- Recover the invariant at any covered prefix, including one before
 a holder read. Identifying the capture with a place in the entry store
 is only needed later when a consumer requests a direct walk. -/
-theorem OriginCases.values (cases_ : OriginCases R src m prior s id row)
+theorem OriginCases.values (cases_ : OriginCases R src m prior s id p.fn row)
     (know : RunsKnown R src) (accepts : R.Accepts src) (origin : Origin R src m prior s id p st a inputs)
     {pre post : List (Act (R.setting src))}
     (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
@@ -197,12 +200,14 @@ theorem OriginCases.values (cases_ : OriginCases R src m prior s id row)
   obtain ⟨well, initial⟩ := cases_.start know accepts origin
   have formed := transfers_formed R src accepts know.reads _ _ _ listed
   rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
-  have support := cases_.edits _ _ _ _ origin _ listed
-  exact support.prefixOf.apply know.laws well formed.1 taken initial
+  intro v given cover
+  obtain ⟨⟨u, first, _⟩, _⟩ := FormsProof.acts_back taken ⟨v, given, cover⟩
+  have support := cases_.edits _ _ _ _ origin rfl ⟨u, first⟩ _ listed
+  exact support.prefixOf.apply know.laws well formed.1 taken initial v given cover
 
 theorem versions_from_origins (know : RunsKnown R src) (accepts : R.Accepts src)
     (localCases : ∀ s id p st a inputs, Origin R src m prior s id p st a inputs →
-      ∃ row, OriginCases R src m prior s id row)
+      ∃ row, OriginCases R src m prior s id p.fn row)
     (env : Env) (start : EntryStart) : ReferentVersionsHeld R src env start m prior := by
   rintro p st a inputs from_ _ pre post listed rfl b out taken v given cover
   obtain ⟨s, id, origin⟩ := origin_of_start from_
@@ -210,9 +215,20 @@ theorem versions_from_origins (know : RunsKnown R src) (accepts : R.Accepts src)
   have values := cases_.values know accepts origin listed taken v given cover
   refine values_at_cut values know.laws cover post ?_
   intro act mem r path place d formal
-  have source := cases_.source _ _ _ _ origin pre post listed act mem r path place d formal
+  have source := cases_.source _ _ _ _ origin rfl pre post listed act mem r path place d formal
   have fixed := (source.use know accepts listed formal).fixed know accepts listed formal
   obtain ⟨_, binding, plain⟩ := fixed.roots pre [] (List.append_nil _).symm
   exact ⟨⟨_, StateProof.mem_of_lookup _ binding⟩, plain⟩
+
+/-- The same cases give each parameter's referent its content at every cut,
+where nothing of it is walked too, as where the referent itself is borrowed. -/
+theorem contents_from_origins (know : RunsKnown R src) (accepts : R.Accepts src)
+    (localCases : ∀ s id p st a inputs, Origin R src m prior s id p st a inputs →
+      ∃ row, OriginCases R src m prior s id p.fn row)
+    (env : Env) (start : EntryStart) : ReferentContentsHeld R src env start m prior := by
+  rintro p st a inputs from_ _ pre post listed rfl b out taken v given cover r known
+  obtain ⟨s, id, origin⟩ := origin_of_start from_
+  obtain ⟨row, cases_⟩ := localCases _ _ _ _ _ _ origin
+  exact (cases_.values know accepts origin listed taken v given cover).content know.laws cover known
 
 end Kernel.ReferentVersions

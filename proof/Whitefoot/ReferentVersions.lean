@@ -69,6 +69,18 @@ def ReferentVersionsHeld (R : Reader) (src : SourceProgram) (_ : Env) (_ : Entry
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) b v →
       ReferentVersionsAt (st.applyAll pre) v b post
 
+/-- Each parameter's referent has its content at any cut of a transfer,
+whether or not a later act walks below it. Borrowing the referent itself walks
+no step, so `ReferentVersionsAt.direct` leaves that use out. -/
+def ReferentContentsHeld (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  ∀ p st a inputs, VersionStart R src m prior p st a inputs →
+    ∀ acts pre post, (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) →
+      acts = pre ++ post →
+    ∀ b out, ActsTaken (R.setting src) st pre a b inputs out →
+    ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) b v →
+      ∀ r, ((st.applyAll pre).formal? r).isSome = true → ReferentContent (st.applyAll pre) v r
+
 /-- Validity where the row stands, including before reading a copy and
 before forming at the referent itself. No execution of the later act is
 required. -/
@@ -167,6 +179,20 @@ theorem OnEdge.versionsAt {R : Reader} {src : SourceProgram} {env : Env} {start 
   have all := versions (SPt.of f.point) initial first inputs (.inr ⟨s, f, rfl, from_⟩) _ before
     (acts ++ after) transfer (List.append_assoc _ _ _) b held taken v given covers
   exact all.restrict fun _ mem => List.mem_append_left _ mem
+
+/-- The content of each parameter's referent along a row's edge. -/
+theorem OnEdge.contentAt {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
+    {acts : List (Act (R.setting src))} {state : State (R.setting src)}
+    {b : ArrivalAt (R.setting src)} {held : SValuation → Prop}
+    (edge : OnEdge R src m prior s f acts state b held)
+    (contents : ReferentContentsHeld R src env start m prior)
+    (given : held v) (covers : CoversUnder (R.setting src) state b v)
+    {r : String} (known : (state.formal? r).isSome = true) : ReferentContent state v r := by
+  obtain ⟨initial, first, before, after, inputs, transfer, eq, from_, taken⟩ := edge
+  subst state
+  exact contents (SPt.of f.point) initial first inputs (.inr ⟨s, f, rfl, from_⟩) _ before
+    (acts ++ after) transfer (List.append_assoc _ _ _) b held taken v given covers r known
 
 /-- The part of `LeadsAlike` needed by a row. Its remaining acts may
 be just a prefix of the transfer's remaining acts. -/

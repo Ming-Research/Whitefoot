@@ -55,7 +55,7 @@ def EventsSpare (st : State (R.setting src)) (a : ArrivalAt (R.setting src))
 
 theorem FixedUse.valid (use : FixedUse (R := R) (src := src) st pre r d)
     (accepts : R.Accepts src) (know : RunsKnown R src)
-    {row : List RowEntry} (cases_ : OriginCases R src m prior s f.readAct row)
+    {row : List RowEntry} (cases_ : OriginCases R src m prior s f.readAct f.point.fn row)
     (edge : EdgeFrom R src m prior s f st a inputs)
     {post : List (Act (R.setting src))}
     (listed : (SPt.of f.point, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
@@ -126,7 +126,7 @@ def UseChecks (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
 
 theorem UseChecks.frame (checks : UseChecks R src m prior s f)
     (accepts : R.Accepts src) (know : RunsKnown R src)
-    {row : List RowEntry} (cases_ : OriginCases R src m prior s f.readAct row)
+    {row : List RowEntry} (cases_ : OriginCases R src m prior s f.readAct f.point.fn row)
     (history : ReadsTrace (R.setting src) (R.history src)) :
     FrameParametersValid R src m prior s f := by
   intro acc later state last held row w given cover act mem root path place
@@ -140,7 +140,7 @@ theorem UseChecks.frame (checks : UseChecks R src m prior s f)
     obtain ⟨t, origin, same⟩ := origin_trace edge
     have start : Origin R src m prior s f.readAct (SPt.of f.point) initial first admitted :=
       .inr ⟨f, rfl, rfl, edge⟩
-    have fixed := cases_.source _ _ _ _ start before (later ++ after) listed act
+    have fixed := cases_.source _ _ _ _ start rfl before (later ++ after) listed act
       (List.mem_append_left _ mem) root path place param formal
     have use := (fixed.use know accepts listed formal).fixed know accepts listed formal
     refine use.valid accepts know cases_ edge listed taken ⟨w, given, cover⟩ (locations w given cover) formal ?_ spare
@@ -152,7 +152,7 @@ An evaluating frame with no cut needs no assumption about its activation. -/
 theorem parameters_from_origins (know : RunsKnown R src) (accepts : R.Accepts src)
     (history : ReadsTrace (R.setting src) (R.history src))
     (localCases : ∀ s id p st a inputs, Origin R src m prior s id p st a inputs →
-      ∃ row, OriginCases R src m prior s id row)
+      ∃ row, OriginCases R src m prior s id p.fn row)
     (checks : ∀ s f, EvaluatingFrame m s f → UseChecks R src m prior s f)
     (env : Env) (start : EntryStart) : EvaluatingParametersValid R src env start m prior := by
   intro strand frame active acc later state last held row
