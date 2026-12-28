@@ -715,6 +715,41 @@ inductive Traced (src : SourceProgram) (s : StrandId) (act : ActId) :
       (R.reading src m prior s f).took = a.took →
       Traced src s act (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs
 
+/-- The stretch of a run that reads an execution (`Traced`) since a visit of the
+point `q`: the run reached `q` at the arrival `previous` with the valuations
+`earlier`, in the machines `visited`, and went on by the steps of `Traced`, each
+to a point for which `passes` holds. With `(· ≠ q)` for `passes` the visit is the
+last one: no later step arrives at `q`. -/
+inductive Since (src : SourceProgram) (s : StrandId) (act : ActId) (passes : SPt → Prop) (q : SPt)
+    (visited : List (Machine SourcePt)) (previous : ArrivalAt (R.setting src)) (earlier : SValuation → Prop) :
+    List (Machine SourcePt) → SPt → ArrivalAt (R.setting src) → (SValuation → Prop) → Prop
+  | visit : R.Traced src s act visited q previous earlier →
+      Since src s act passes q visited previous earlier visited q previous earlier
+  | along (ms : List (Machine SourcePt)) (p r : SPt) (a b : ArrivalAt (R.setting src))
+      (before after : SValuation → Prop) :
+      Since src s act passes q visited previous earlier ms p a before →
+      SymStep (R.symbolic src) (R.derives src) p a before r b after → R.Run src r b after → passes r →
+      Since src s act passes q visited previous earlier ms r b after
+  | returned (ms : List (Machine SourcePt)) (p r : SPt) (a b : ArrivalAt (R.setting src))
+      (before after : SValuation → Prop) (a1 : ArrivalAt (R.setting src)) (args : SValuation → Prop)
+      (a2 : ArrivalAt (R.setting src)) :
+      Since src s act passes q visited previous earlier ms p a before →
+      SymReturn (R.symbolic src) (R.derives src) p a before a1 args a2 r b after →
+      R.CallEnded src s act ms p r a a1 args a2 → passes r →
+      Since src s act passes q visited previous earlier ms r b after
+  | later (m : Machine SourcePt) (ms : List (Machine SourcePt)) (p : SPt) (a : ArrivalAt (R.setting src))
+      (inputs : SValuation → Prop) :
+      Since src s act passes q visited previous earlier ms p a inputs →
+      Since src s act passes q visited previous earlier (m :: ms) p a inputs
+  | settles (m : Machine SourcePt) (prior : List (Machine SourcePt)) (f : Frame SourcePt)
+      (a : ArrivalAt (R.setting src)) (inputs : SValuation → Prop) :
+      Since src s act passes q visited previous earlier (m :: prior) (SPt.of f.point) a inputs →
+      Ready m s f ∨ WaitsAtGuard m s f → f.readAct = act →
+      Settles (R.symbolic src) (R.derives src) (SPt.of f.point) inputs a (R.reading src m prior s f) →
+      R.ValidFrom src act (SPt.of f.point) a (R.reading src m prior s f) →
+      (R.reading src m prior s f).took = a.took →
+      Since src s act passes q visited previous earlier (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs
+
 /-- A run of activation `act` stands at `a` in the execution's newest machine:
 one that reads the execution (`Traced`), or, while the strand waits at the
 guard of an atomic statement whose row began in an earlier machine, one that
