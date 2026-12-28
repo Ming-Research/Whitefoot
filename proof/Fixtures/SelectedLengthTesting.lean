@@ -334,6 +334,73 @@ private def belowSaved (path : SPath) (ty : σ.Ty) : List HeaderLoc :=
 #guard belowSaved len one == [lengths]
 #guard belowSaved [.index "i"] (MT.ref (.one Ty.u8)) == [fields]
 
+/-! The selection itself is rebound, and each round takes the length of the one the
+round began with: `loop { let seen = r^; set r = &chosen^.len; set chosen = aside; }`.
+`chosen` names the entries it was formed with at the header too [REF-1, PRE-1]. -/
+
+private def chosenFailures (a b : Given) : List String := Id.run do
+  let u64 : σ.Ty := .owned Ty.u64
+  let base := ((((({} : State σ).addNode "state" (.ver .base) (.owned (ChapterSettingCases.ownTy "State"))).setRoot "s" "state"
+    |>.addNode "i" (.val .own) u64).addNode "k" (.val .own) u64).addNode "before" (.val (.ref [a.target])) a.ty)
+    |>.addNode "aside" (.val (.ref [b.target])) b.ty
+  let enterActs : List (Act σ) := [.refPart "first" "before" len one, .declare "r" "r" "first" "start r",
+    .declare "chosen" "chosen" "before" "start chosen"]
+  let body : List (Act σ) := [.read "held" "r" [], .readThrough "seen" "held" [], .read "now" "chosen" [],
+    .refPart "later" "now" len one, .write "r" [] (.value "later") "next r", .write "chosen" [] (.value "aside") "next chosen"]
+  let enter := base.applyAll enterActs
+  let round := fun (h : HeaderInfo) =>
+    let join := fun (st : State σ) x ls => ((st.rootVer x).toList.flatMap (st.locations h.locOf)).foldl joinLoc ls
+    let back := (headerSummaries enter h).applyAll body
+    { h with summaries := h.summaries.map fun (x, ls) => (x, join back x ls) }
+  let entered : HeaderInfo := { name := "each", writes := [], summaries := ["r", "chosen"].map fun x =>
+    (x, ((enter.rootVer x).toList.flatMap (enter.locations fun _ => none)).foldl joinLoc []) }
+  let h := round (round (round entered))
+  let st := headerSummaries enter h
+  let back := st.applyAll body
+  let store : Store := { acts := [([], 0)], roots := [(m.root, .owned value)] }
+  let mut v : SValuation :=
+    { base := fun x => if x == "state" then some value else none
+      own := fun x => if x == "before" then some a.held else if x == "aside" then some b.held
+        else if x == "i" then some (number 0) else if x == "k" then some (number 1) else none
+      place := fun x => some (if x == "s" then m else local_ x)
+      took := fun _ => none }
+  let mut bad := check (base.actsFormed enterActs) "borrow" ++ check ((round h).summaries == h.summaries) "settled" ++
+    check ([enter, back].all h.describesInput) "described" ++ check (h.formedIn enter [back]) "formation" ++
+    check (st.actsFormed body) "body"
+  for (input, r, chosen) in [(enter, a, a), (back, a, b), (back, b, b)] do
+    let at_ : ArrivalAt σ :=
+      { store := { store with roots := ((local_ "r").root, r.word) :: ((local_ "chosen").root, chosen.held) :: store.roots }
+        entry := store, history := [binding "r" r.word, binding "chosen" chosen.held], place := v.place, took := v.took }
+    v := h.atArrival enter input at_ v (h.indexValues input v)
+    bad := bad ++ savedAs enter h v "r" r.word ++ savedAs enter h v "chosen" chosen.held ++
+      readAs st v at_.store u64 "r" r.word r.n true
+  return bad.eraseDups
+
+#eval OwnFixture.expectEq "a rebound selection of one map"
+  [chosenFailures (users {}) (usersAgain {}), chosenFailures (users two) (usersAgain single)] [[], []]
+#eval OwnFixture.expectEq "a rebound selection of two maps of one state"
+  [chosenFailures (users {}) (other {}), chosenFailures (users two) (other single)] [[], []]
+
+/-- Whether a saved selection of `Entries`, of the maps at `path` or below it,
+has an entry or a number at a place, and whether a write names the same place. -/
+private def entryPlaced (path : SPath) (cover : Bool) (p : Place) : Bool × Bool :=
+  let loc : HeaderLoc := { root := "s", steps := path.shape ++ (if cover then [] else [.run .entries]), mode := some .run, cover }
+  let t : RefTarget := { cond := [], root := "s", ver := "state", path, capture := .saved loc, choice := some "chosen" }
+  let root : Option σ.Ty := some (.owned (ChapterSettingCases.ownTy "State"))
+  let src : RangeSource := ⟨"s", "", none, [loc]⟩
+  (t.placed σ loc (some m) none root (some value) ((σ.referent view).bind σ.element) p,
+    src.within σ (some m) none (some (.range (m.below [0]).keyedBase [p] [])) (some view) root (some value))
+
+#guard (Sel.entries (m.below [0]) two).places.all fun p =>
+  entryPlaced [.field "users"] false p == (true, false) && entryPlaced [] true p == (true, false) &&
+    entryPlaced [.field "other"] false p == (false, false)
+#guard (Sel.entries (m.below [3, Layout.slots, 1]) two).places.all fun p =>
+  entryPlaced [.field "maps", .index "i"] false p == (true, false) && entryPlaced [] true p == (true, false) &&
+    entryPlaced [.field "users"] false p == (false, false)
+-- Neither a number of the map, the map itself nor an ordinary field is an entry.
+#guard [m.below [0, Layout.lengths, 2], m.below [0], m.below [2]].all fun p =>
+  [entryPlaced [.field "users"] false p, entryPlaced [] true p] == [(false, false), (false, false)]
+
 end Below
 
 end SelectedLengthTesting
