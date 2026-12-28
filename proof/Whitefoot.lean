@@ -1609,6 +1609,7 @@ import Whitefoot.DescribeProof.HeldReferences.Parameters
 import Whitefoot.DescribeProof.HeldReferences.Points
 import Whitefoot.DescribeProof.HeldReferences.Steps
 import Whitefoot.DescribeProof.HeldReferences.Standing
+import Whitefoot.DescribeProof.HeldReferences.ReturnTags
 import Whitefoot.DescribeProof.HeldReferences.CallVersions
 import Whitefoot.DescribeProof.HeldReferences.Returns
 import Whitefoot.DescribeProof.Headers.Apart
