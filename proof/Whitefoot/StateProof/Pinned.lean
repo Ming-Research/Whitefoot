@@ -536,14 +536,14 @@ theorem made_of {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {u w : SValu
     | form name root path ty extent =>
       obtain ⟨same, placed⟩ := Bool.and_eq_true_iff.1 one
       have same : n.name = name := eq_of_beq same
+      subst same
       refine ⟨placed, ?_⟩
-      have keys : ∀ {x : SValuation}, ActTaken σ st x a b (.form name root path ty extent) →
+      have keys : ∀ {x : SValuation}, ActTaken σ st x a b (.form n.name root path ty extent) →
           ((x.own n.name).map Held.selectors).getD [] = rootKeys st a root := by
         intro x taken
         obtain ⟨_, _, _, _, _, keys⟩ := taken
-        rw [← same] at keys
         obtain ⟨h, content, selectors⟩ := Option.map_eq_some_iff.1 keys
-        have at_ := (fold_content x (st.perform (.form name root path ty extent)).tyOf _ once older n mem).symm.trans
+        have at_ := (fold_content x (st.perform (.form n.name root path ty extent)).tyOf _ once older n mem).symm.trans
           content
         exact (placed_selectors placed at_).symm.trans selectors
       exact (keys first).trans (keys second).symm

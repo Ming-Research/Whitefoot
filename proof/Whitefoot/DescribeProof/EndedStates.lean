@@ -354,7 +354,7 @@ theorem ended_state {w : Witness R} {permits : HostPermits} (h : DescribePremise
         rw [show (SPt.of g.point).fn = (SPt.of f.point).fn from fn1.trans H.named.symm] at listed
         exact listed) at_ type carries
   obtain ⟨_, folds, v, admits, covers⟩ := taken_covers covered R src h.accepts h.reads h.laws h.sound (acts := [])
-    rfl H.state (traced_run H.traced) (.nil st0 _ _)
+    rfl H.state (traced_run H.walked.traced) (.nil st0 _ _)
   have covers := leaves_cover pre covers
   have same : m'.store = m.store := stores
   have constants : ∀ c, ((R.setting src).constant c).isSome = true →

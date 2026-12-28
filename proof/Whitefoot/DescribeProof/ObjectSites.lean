@@ -732,7 +732,7 @@ theorem created_value (H : FormsProof.Here R src m prior s f strand fn s0 st0 in
     -- The name has a type, which is the one the reading gives the atom.
     obtain ⟨u, given, val⟩ := inRow.1.given accepts reads laws H.fn_ reading typed gives
     obtain ⟨_, _, z, admits, covers⟩ := taken_covers covered R src accepts reads laws sound formed H.state
-      (traced_run H.traced) along.taken
+      (traced_run H.walked.traced) along.taken
     refine ⟨b, out, u, along, edge, same, val, (says z admits covers).2 u given, fun z admits covers => ?_⟩
     exact (says z admits covers).1
 

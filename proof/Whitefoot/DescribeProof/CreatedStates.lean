@@ -113,7 +113,7 @@ theorem Birth.meets (birth : Birth R src env m m' s f o) (h : DescribePremises w
   obtain rfl := Option.some.inj (utype.symm.trans type)
   have formed := (RootTypes.formed_append (H.formed _ edge)).1
   obtain ⟨wf, folds, z, admits, covers⟩ := taken_covers covered R src h.accepts h.reads h.laws h.sound formed
-    H.state (traced_run H.traced) along.taken
+    H.state (traced_run H.walked.traced) along.taken
   have consts : ConstantsKept (R.setting src).toRelSetting b.store m.store := by
     intro c _ _ _
     rw [same]
