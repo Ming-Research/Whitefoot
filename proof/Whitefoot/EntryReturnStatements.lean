@@ -728,12 +728,14 @@ structure CalleeGuarantees (R : Reader) (src : SourceProgram) (_ : Env) (_ : Ent
 /-- #2189. It takes nothing that a formed contract, the run of the callee or its
 entry gives: `ExitNamed`, `RouteFits`, `ExitSources` and that the call is given
 the contract of the function that ended are its proof's to show. Of a callee the
-build supplies there is no run of the symbolic code to read: the trusted base
+build supplies, the earlier machine at its last row has its entry witness
+(`SuppliedEntered`) for both a body and a joined call. The trusted base
 gives its result (`SuppliedMeets`), what its clauses read is there
-(`SuppliedReturnsReadThere`), and `ClosedStatesHold` gives what a close's
+(`ReadsThere.returns`), and `ClosedStateHolds` gives what a close's
 contract at the call says beyond the trusted one. -/
 def CalleesGuarantee : Prop :=
-  JoinsReachTheirStarts → ReturnedReferencesValid → SuppliedReturnsReadThere → ClosedStatesHold →
+  JoinsReachTheirStarts → ReturnedReferencesValid → SuppliedReturnsReadThere →
+    (BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m) → OfEntries ClosedStateHolds →
     InPlaceCallsDescribed → OfCalls CalleeGuarantees
 
 /-- The caller goes on after a call that ran a body from one of the call's
@@ -776,10 +778,12 @@ structure ReturnGoesOn (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntrySt
 
 /-- #2187. It takes the first half: the state after the call covers the arrival
 there because the callee's guarantees hold (`CallContinuationCovered`), and the
-acts after the call are taken where it does. The premises about library and host
-functions are there for the first half and for what the call's clauses read. -/
+acts after the call are taken where it does. A library call can also
+implement an operation table row. Its entry witness supplies the operands
+for checking the result and the writes at that row. -/
 def ReturnsGoOn : Prop :=
-  CalleesGuarantee → JoinsReachTheirStarts → ReturnedReferencesValid → SuppliedReturnsReadThere → ClosedStatesHold →
+  CalleesGuarantee → JoinsReachTheirStarts → ReturnedReferencesValid → SuppliedReturnsReadThere →
+    (BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m) → OfEntries ClosedStateHolds →
     InPlaceCallsDescribed → HeaderPartsFollow → OfCalls ReturnGoesOn
 
 end Kernel
