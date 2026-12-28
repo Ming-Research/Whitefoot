@@ -22,7 +22,7 @@ theorem path_production : ∀ p ∈ grammar, p.name = "type_path" → refsE p.rh
 
 /-- The written path of a type is of words alone, so it reads the same with any
 fuel that reaches them. -/
-theorem path_fuel {tl : List Tree} (h : Derived (.node "type_path" tl)) (a b : Nat) :
+theorem path_fuel {tl : List Tree} (h : RootTypes.Derived (.node "type_path" tl)) (a b : Nat) :
     calleePath (a + 2) (.node "type_path" tl) = calleePath (b + 2) (.node "type_path" tl) := by
   obtain ⟨pr, hp, shape⟩ := h
   have hm := production_mem hp
