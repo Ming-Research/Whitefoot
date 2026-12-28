@@ -87,7 +87,7 @@ private theorem writes_dead (reach : R.Reached m) {frames : List (Frame P)} {p :
 
 omit [Code C P] [DecidableEq Ty] in
 /-- An object the stack holds is one a frame of it has a statement open on. -/
-private theorem holding_opened {o : ObjId} : ∀ (gs : List (Frame P)) (objs : List ObjId),
+theorem holding_opened {o : ObjId} : ∀ (gs : List (Frame P)) (objs : List ObjId),
     ExitFacts.stackHolding R store gs objs → o ∈ objs → ∃ x ∈ gs, Opened R x
   | [], objs, holds, mem => by
     have none : objs = [] := holds

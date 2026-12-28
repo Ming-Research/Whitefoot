@@ -417,7 +417,6 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
     (here : Here R src made earlier s g strand fn t st inputs)
     (land : CallLanding.ListLanding fn g.point xs i ed c)
     (reads : ReadsThere R src m prior)
-    (held : ∀ under : Strand SourcePt, atEnd.strand? s = some under → ∀ o ∈ strand.holding, o ∈ under.holding)
     (references : ∀ r ∈ st.roots, ∀ p, (R.reading src made earlier s g).place r.1 = some p →
       ∀ v, atEnd.store.get? p = some v → v.targets.isNone = false → ∃ x, p.root = .binding g.act x)
     (quietCaller : FrameSteps.Quiet g.act made.trace atEnd.trace)
@@ -457,11 +456,14 @@ theorem take_list_result {R : Reader} {w : Witness R} {permits : HostPermits} {s
     obtain ⟨_, _, ran, eq⟩ := ret.row
     rw [eq, Machine.afterRow_store]
     exact row_logged h free reach ret.ready ret.running ran
-  obtain ⟨_, higher, _, _, _, under, _, running, _⟩ := returned_writes h free ex ready arrives row kept.ends
+  obtain ⟨under, _, _, _, _, _, _, endRun, _, _, _, _, _, _, higher, held, _, endEq, _⟩ :=
+    returned_at h free ex ready arrives row kept.ends
+  have running : atEnd.strand? s = some under := by
+    rw [endEq, ExitOthers.afterRow_strand?]
+    exact endRun
   have original := caller_roots h.laws land.arguments.rootless before.wellFormed formed
   have readable := caller_kept_root h free
-    (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons m prior))) others here higher
-    (held under running)
+    (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons m prior))) others here higher held
   have refs : RefsLast (callContinuation (R.setting src) (st.applyAll ed.acts) c.info) g.act atEnd.trace a2 := by
     refine Arrivals.placed_refs_of_get logged ?_ ?_
     · intro r mem p loc
