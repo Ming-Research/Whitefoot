@@ -17,7 +17,7 @@ open Kernel
 open Kernel.Modules.Fixtures.Forms (headText)
 open OwnFixture (expectEq expectNone rowDifferences RowNodes)
 
-attribute [local instance] Ty.decEq
+local instance rowTyDecEq : DecidableEq Ty := Ty.decEq
 
 /-- The answers to the bodies' questions: the runs stay in bounds, and no two
 places are asked to be apart. -/

@@ -14,7 +14,7 @@ namespace Kernel.ReadBodies.Fixtures
 
 open Kernel.Modules.Fixtures (prim)
 
-attribute [local instance] Ty.decEq
+local instance caseTyDecEq : DecidableEq Ty := Ty.decEq
 
 /-- A case with what its file does not say: the declarations that stand in for
 the prelude's functions it calls (`inputsWith`), the actuals of its generic

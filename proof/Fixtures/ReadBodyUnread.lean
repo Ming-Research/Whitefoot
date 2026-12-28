@@ -14,7 +14,7 @@ open Kernel
 open Kernel.Modules.Fixtures.Forms (file headText mainText)
 open OwnFixture (expectEq expectNone)
 
-attribute [local instance] Ty.decEq
+local instance unreadTyDecEq : DecidableEq Ty := Ty.decEq
 
 /-- The name of a form without what it holds. -/
 def kindOf : Unread → String

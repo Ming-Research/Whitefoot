@@ -15,7 +15,7 @@ namespace Kernel.ReadBodies.Fixtures
 open Kernel
 open OwnFixture (expectEq expectNone)
 
-attribute [local instance] Ty.decEq
+local instance writeTyDecEq : DecidableEq Ty := Ty.decEq
 
 /-- Two owners in a struct, one in an enum, and a function that takes each. -/
 def owners : String :=
