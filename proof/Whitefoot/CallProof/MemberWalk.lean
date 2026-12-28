@@ -113,7 +113,8 @@ theorem alike (route : Route tc l h) {v : Valuation} {E S : Store} {touch : Plac
       exact ⟨H.root, H.known.word word, fun _ _ _ _ e => nomatch e⟩
     · obtain ⟨_, word, rfl⟩ := List.mem_map.mp mem
       refine ⟨H.root, H.known, ?_⟩
-      rintro _ _ _ _ rfl
+      intro _ _ _ _ eq
+      cases eq
       exact (H.suffix _ _ _ _ rfl).word word
 
 omit [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] in
