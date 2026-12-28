@@ -1,6 +1,6 @@
+import Whitefoot.DescribeProof.HeldReferences.Known
 import Whitefoot.DescribeProof.ClauseReads.Selected
 import Whitefoot.DescribeProof.Forms.Names
-import Whitefoot.DescribeProof.HeldReferences.Known
 
 /-!
 # A place stays found over acts that only read (part L8, #2181)

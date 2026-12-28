@@ -2033,11 +2033,6 @@ def locationsIn (st : State σ) (keep : RefTarget → Bool) (saved : RefTarget �
       let ls := ls.eraseDups
       (ls, (x, ls) :: seen)
 
-/-- A loop summary covers every input arm. Only writes through a
-particular target restrict the traversal to that target's path. -/
-def allLocations (st : State σ) (x : String) : List HeaderLoc :=
-  (st.locationsIn (fun _ => true) (fun _ l => some l) (st.nodes.length + 1) x []).1
-
 /-- A slice or part inherits its parent's join literals and header choice.
 Keep only paths selected by this target, including when tracing back to the
 run it came from. Each alternative gets its own write version, so the list

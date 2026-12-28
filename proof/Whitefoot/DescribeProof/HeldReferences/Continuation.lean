@@ -91,7 +91,7 @@ theorem transfer_kept (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts
     ∃ made, ActsKept S made acts ∧ (∀ x ∈ made, S.placesKnown x = false) ∧
       ∀ v a A, Alive (R.setting src) S v a A → Lasts (R.setting src) S v a made := by
   obtain ⟨formed, start⟩ := transfers_start R src accepts know.reads p S acts mem
-  rcases start with kept | ⟨T, before, info, at_, ok, call, rfl, kept⟩
+  rcases start with ⟨_, kept⟩ | ⟨T, before, info, at_, ok, call, rfl, kept⟩
   · exact ⟨[], actsKept_of formed kept, (fun _ h => nomatch h), fun _ _ A al => ⟨A, al, fun _ h => nomatch h⟩⟩
   · have wf := (Identities.acts_ok know.laws before T (know.states _ _ at_) ok).2
     refine ⟨_, actsKept_of formed kept, ?_, fun v a A al => ⟨A, al, ?_⟩⟩

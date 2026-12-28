@@ -83,6 +83,69 @@ theorem gone_of_gives {S : State σ} {memo : List (String × Option Held)} {c : 
     rw [none_] at some_
     cases some_
 
+theorem write_value_type (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true)
+    {r old x : String} {ty : σ.Ty} (hr : S.rootVer r = some old) (ht : S.tyOf old = some ty)
+    (h4 : (S.versionType r []).any (fun ty => (S.tyOf (S.canon x)).any (σ.sameTy ty)) = true) :
+    S.tyOf (S.canon x) = some ty := by
+  have memOld := mem_of_lookup _ hr
+  obtain ⟨t, eq, one⟩ := (Option.any_eq_true _ _).1 h4
+  have : S.versionType r [] = some ty := by
+    obtain ⟨n, k', hn, hk⟩ := isVer_iff.1 (wf_rootVer wS _ memOld)
+    unfold State.versionType
+    rw [hr, Option.bind_some, hn]
+    obtain ⟨nm, kd, t'⟩ := n
+    dsimp only at hk
+    subst hk
+    rw [Extend.tyOf_of_node? hn] at ht
+    exact ht
+  rw [this] at eq
+  rw [sameTy_some laws one, Option.some.inj eq]
+
+/-- A reference assigned to a binding points outside the binding's store root.
+This separates both its targets and their contents from the write. -/
+theorem Puts.outside {S : State σ} (wS : S.WellFormed = true) {u : SValuation} {a : ArrivalAt σ}
+    (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} (al : Alive σ S u a A)
+    {r old x : String} {ty : σ.Ty} (hr : S.rootVer r = some old) (ht : S.tyOf old = some ty)
+    (ref : (σ.referent ty).isSome = true) {p : Place} (under : placeUnder σ S u r [] = some p)
+    (apart : PlaceApart S a r p) (asks : Puts σ S u a.store A r [] x) (hasS : S.has (S.canon x) = true)
+    {tg : RefTarget} {h : Held} {el : σ.Ty}
+    (one : (S.targetsOf S.nodes.length (S.canon x)).filter (RefTarget.selected u (evalAll σ u S)) = [tg])
+    (settled : Settled σ S u a.store A tg h el) :
+    ∀ z, z ∈ anchors h ∨ z ∈ heldPlaces h → z.root ≠ p.root := by
+  have memOld := mem_of_lookup _ hr
+  obtain ⟨p', ver', at', hv', inside⟩ := target_root cover settled.at_
+  have among : tg ∈ S.targetsOf S.nodes.length x := by
+    rw [← targetsOf_canon _ (canon_of_has wS hasS)]
+    exact (List.mem_filter.1 (by rw [one]; exact List.mem_cons_self)).1
+  have ne := asks.beside tg among
+  have atRoot : a.place r = some p := by
+    obtain ⟨p0, at0, _⟩ := cover.2.2.2.1 (r, old) memOld
+    have at0 : a.place r = some p0 := at0
+    have proj : S.projectionOf r = none := by
+      unfold State.projectionOf
+      rw [asks.binding]
+      rfl
+    rw [ValueActs.placeUnder_eq, cover.2.1, at0, hr] at under
+    dsimp only at under
+    rw [proj] at under
+    have under : some p0 = some p := under
+    rw [at0]
+    exact under
+  have empty := (al.root r old p ty memOld asks.binding atRoot ht).1
+  have rootsApart : p'.root ≠ p.root := by
+    cases formal : S.formal? tg.root with
+    | none =>
+      have one := List.all_eq_true.1 apart (tg.root, ver') (mem_of_lookup _ hv')
+      dsimp only at one
+      rw [formal] at one
+      exact apart_roots empty (by simpa [ne, at'] using one)
+    | some d =>
+      exact (al.apart r old ty tg.root ver' p p' memOld asks.binding ht ref (mem_of_lookup _ hv')
+        (by rw [formal]; rfl) atRoot at').symm
+  intro z mem
+  rw [inside z mem]
+  exact rootsApart
+
 theorem alive_write (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {root ver : String} {place : SPath}
     {wk : WriteKind} (formed : (Act.write root place wk ver).formedIn S = true) (known_ : wk ≠ .effect)
     {u w : SValuation} {a b : ArrivalAt σ} (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop}
@@ -193,20 +256,7 @@ theorem alive_write (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
         obtain rfl : S.canon x = x' := WriteKind.value.inj isValue
         have valueS : S.isVal (S.canon x) = true := canonWrite_reads h3 (S.canon x) rfl
         have hasS := has_of_isVal valueS
-        have typeX : S.tyOf (S.canon x) = some ty := by
-          have one : (S.versionType r []).any (fun ty => (S.tyOf (S.canon x)).any (σ.sameTy ty)) = true := h4
-          obtain ⟨t, eq, one⟩ := (Option.any_eq_true _ _).1 one
-          have : S.versionType r [] = some ty := by
-            obtain ⟨n, k', hn, hk⟩ := isVer_iff.1 (wf_rootVer wS _ memOld)
-            unfold State.versionType
-            rw [hr, Option.bind_some, hn]
-            obtain ⟨nm, kd, t'⟩ := n
-            dsimp only at hk
-            subst hk
-            rw [Extend.tyOf_of_node? hn] at ht
-            exact ht
-          rw [this] at eq
-          rw [sameTy_some laws one, Option.some.inj eq]
+        have typeX := write_value_type laws wS (x := x) hr ht h4
         have asks := puts x ty rfl typeX ref
         have knownX : S.placesKnown (S.canon x) = true := by
           rw [← known_in wS wT.wellFormed sub hasS, ← known]
@@ -218,36 +268,7 @@ theorem alive_write (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
           | none => rw [ref_] at ref; cases ref
           | some el =>
           obtain ⟨tg, one, settled⟩ := asks.tracked h ty el content typeX ref_ knownX
-          obtain ⟨p', ver', at', hv', inside⟩ := target_root cover settled.at_
-          have among : tg ∈ S.targetsOf S.nodes.length x := by
-            rw [← targetsOf_canon _ (canon_of_has wS hasS)]
-            exact (List.mem_filter.1 (by rw [one]; exact List.mem_cons_self)).1
-          have ne := asks.beside tg among
-          have atRoot : a.place r = some p := by
-            obtain ⟨p0, at0, _⟩ := cover.2.2.2.1 (r, old) memOld
-            have at0 : a.place r = some p0 := at0
-            have proj : S.projectionOf r = none := by
-              unfold State.projectionOf
-              rw [asks.binding]
-              rfl
-            rw [ValueActs.placeUnder_eq, cover.2.1, at0, hr] at under
-            dsimp only at under
-            rw [proj] at under
-            have under : some p0 = some p := under
-            rw [at0]
-            exact under
-          have empty := (al.root r old p ty memOld asks.binding atRoot ht).1
-          have rootsApart : p'.root ≠ p.root := by
-            cases formal : S.formal? tg.root with
-            | none =>
-              have one := List.all_eq_true.1 apart (tg.root, ver') (mem_of_lookup _ hv')
-              dsimp only at one
-              rw [formal] at one
-              exact apart_roots empty (by simpa [ne, at'] using one)
-            | some d =>
-              exact (al.apart r old ty tg.root ver' p p' memOld asks.binding ht ref (mem_of_lookup _ hv')
-                (by rw [formal]; rfl) atRoot at').symm
-          exact spares_apart fun z mem => by rw [inside z mem]; exact rootsApart
+          exact spares_apart (asks.outside wS cover al hr ht ref under apart hasS one settled)
         have contents : contentIn (evalAll σ w T) v = contentIn (evalAll σ w T) (S.canon x) :=
           content_node wT w node rfl
         have typeXT : T.tyOf (S.canon x) = some ty := by

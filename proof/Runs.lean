@@ -533,12 +533,11 @@ structure Case (σ : StateSetting) where
   (`edgesTogether`), each input a header's summary does not describe,
   and the number of points decided. -/
   premises : Unit → List String × Nat
-  /-- The loop headers of the symbolic code whose formation the premises judge,
-  and those of them with a summary of a rebound reference. -/
-  headers : Nat × Nat
+  /-- Headers judged at formation and those with rebound reference summaries. -/
+  formedHeaders : Nat × Nat
   /-- The headers whose lists of writes the premises judged, each with one of
   its next-header inputs. -/
-  listedHeaders : Nat
+  headers : Nat
   listings : Nat
   /-- Each invariant's relation that acceptance refuses as not formed in the
   state it is read in (`formationRejections`), and how many it judged. -/
@@ -580,13 +579,13 @@ def Case.ofSym {σ : StateSetting} (code : SourceCode) (sym : SrcCode σ)
       let (ps, points) := sym.premiseProblems derives fun q => states[q]?
       (edgesTogether sym ++ ps ++ Fixture.summaryGaps sym (fun q => states[q]?) ++
         (if ps.isEmpty then [] else Fixture.listGaps sym (fun q => states[q]?)), points)
-    listedHeaders := (sym.nexts.filter fun e => !e.2.isEmpty).length
-    listings := (sym.nexts.map (·.2.length)).sum
-    headers :=
+    formedHeaders :=
       let each := sym.table.filterMap fun (q, i) => match i with
         | .header e _ h => if sym.order.contains q && states.contains e then some h else none
         | _ => none
       (each.length, (each.filter (!·.summaries.isEmpty)).length)
+    headers := (sym.nexts.filter fun e => !e.2.isEmpty).length
+    listings := (sym.nexts.map (·.2.length)).sum
     formation := fun _ =>
       let sites := sym.invariantSites derives fun q => states[q]?
       ((unformedAt sites code.source.namesAt).map fun r =>
@@ -1653,7 +1652,7 @@ def headerPartChecks : List (List String × Nat × Nat × Nat) :=
       let missing := if omissions.isEmpty then
         [s!"the header parts, {what} probe: no place to remove"]
         else omissions.flatten
-      (problems ++ drift ++ gaps ++ missing, case_.listedHeaders, case_.listings, omissions.length)
+      (problems ++ drift ++ gaps ++ missing, case_.headers, case_.listings, omissions.length)
     | _ => (problems, 0, 0, 0)
 
 /-- A `match` on the scrutinee `scrutinee` over the binding `m`, an own
@@ -2156,11 +2155,11 @@ def main : IO UInt32 := do
   -- The points at which the premises of `StepStaysCovered` were decided,
   -- and how long deciding them took.
   let mut premisePoints := 0
-  let mut listedHeaders := 0
+  let mut formedHeaders := 0
+  let mut summarized := 0
+  let mut headers := 0
   let mut listings := 0
   let mut premiseMs := 0
-  let mut headers := 0
-  let mut summarized := 0
   let mut formationJudged := 0
   let mut formationMs := 0
   for id in listed do
@@ -2178,9 +2177,9 @@ def main : IO UInt32 := do
       let premisesStarted ← IO.monoMsNow
       let (premiseFails, points) := c.premises ()
       premisePoints := premisePoints + points
-      headers := headers + c.headers.1
-      summarized := summarized + c.headers.2
-      listedHeaders := listedHeaders + c.listedHeaders
+      formedHeaders := formedHeaders + c.formedHeaders.1
+      summarized := summarized + c.formedHeaders.2
+      headers := headers + c.headers
       listings := listings + c.listings
       for f in premiseFails do
         problems := problems.push s!"{id} ({kind}): a premise of StepStaysCovered does not hold: {f}"
@@ -2289,13 +2288,12 @@ def main : IO UInt32 := do
   IO.println (s!"states: the premises of StepStaysCovered decided at {premisePoints} points of the " ++
     s!"{runCases + acceptCases} cases' symbolic codes in {premiseMs} ms: each code's order, each point's " ++
     "transfer formed in the states before it, and each point's state well formed; " ++
-    s!"{listings} inputs of {listedHeaders} loop headers judged against their lists of writes")
+    s!"{listings} inputs of {headers} loop headers judged against their lists of writes")
+  IO.println (s!"states: formation judged at {formedHeaders} loop headers, {summarized} with a rebound reference summary")
+  if formedHeaders == 0 then
+    problems := problems.push "no loop header's formation was judged"
   IO.println (s!"states: {headerPartChecks.length} header probes, {(headerPartChecks.map (·.2.1)).sum} loop headers, " ++
     s!"{(headerPartChecks.map (·.2.2.1)).sum} inputs, {(headerPartChecks.map (·.2.2.2)).sum} single omissions checked with rebuilt inputs")
-  IO.println (s!"states: of those, {headers} are loop headers, {summarized} of them with a summary of a rebound " ++
-    "reference, which describes what each input brings")
-  if headers == 0 then
-    problems := problems.push "no loop header's formation was judged"
   IO.println (s!"states: the formation of {formationJudged} invariants' relations judged in the states they " ++
     s!"are read in, in {formationMs} ms")
   if formationJudged == 0 then

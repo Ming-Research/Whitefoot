@@ -15,6 +15,44 @@ open StateProof StateProof.Growing StateProof.Extend
 variable {σ : StateSetting} {S T : State σ} {v w : SValuation} {a b : ArrivalAt σ}
   {made : List String} {A : Place → σ.Ty → Prop} {root ver : String}
 
+/-- The entry nodes give the parameter its target and the type of its
+capture. Coverage relates that type to the current referent version. -/
+theorem formal_types_of_entry (laws : StateLaws σ) {sig : EntrySig σ} (hf : sig.formed = true)
+    (wf : S.WellFormed = true) (cover : CoversUnder σ S a v)
+    (sub : ∀ n ∈ (entryRoots σ sig).nodes, n ∈ S.nodes)
+    (known : ∀ e ∈ S.known, e ∈ (entryRoots σ sig).known) : FormalTypes S := by
+  intro r k d ty hv hd ht _
+  obtain ⟨p, _, agree⟩ := cover.2.2.2.1 (r, k) (mem_of_lookup _ hv)
+  dsimp only at agree
+  unfold RootAgreement at agree
+  rw [hd] at agree
+  dsimp only at agree
+  obtain ⟨_, _, parts⟩ := Iterations.formalParts_of laws agree
+  have entryTy := parts.entryTy.trans (parts.verTy.symm.trans ht)
+  obtain ⟨x, t, hp, rfl, rfl⟩ := entry_observed_of_mem hf (known _ (known_of_formal hd))
+  obtain ⟨u, ref⟩ := Option.isSome_iff_exists.1 (show (σ.referent t).isSome = true from
+    ((params_apart hf).2.2 _ hp).2)
+  have param : (⟨entryVerName x, .ver (.value ("&" ++ x)), t⟩ : SNode σ) ∈ S.nodes :=
+    sub _ (entryRoots_node_of hf hp (by simp [paramNodes, ref]))
+  have base : (⟨entryVerName (referentName x), .ver .base, u⟩ : SNode σ) ∈ S.nodes :=
+    sub _ (entryRoots_node_of hf hp (by simp [paramNodes, ref]))
+  have val : (⟨"&" ++ x, .val (paramRef σ sig x), t⟩ : SNode σ) ∈ S.nodes :=
+    sub _ (entryRoots_node_of hf hp (by simp [paramNodes, ref]))
+  have nodup := (wellFormed_iff.1 wf).nodup
+  constructor
+  · refine (passes_on wf param (.inr (.inl rfl))).2.trans ?_
+    have pos : 0 < S.nodes.length := List.length_pos_of_mem val
+    have canon : S.canon ("&" ++ x) = "&" ++ x := canon_of_has wf (has_of_mem val)
+    have found : S.node? ("&" ++ x) = some ⟨"&" ++ x, .val (paramRef σ sig x), t⟩ :=
+      node?_of_mem nodup val
+    unfold State.placesKnown
+    rw [show S.nodes.length = S.nodes.length - 1 + 1 by omega, State.targetsKnown, canon, found]
+    rfl
+  · have typeP : S.tyOf (entryVerName x) = some t := tyOf_of_mem nodup param
+    change (S.tyOf (entryVerName x)).bind σ.referent = some ty
+    rw [typeP]
+    exact ref.trans ((tyOf_of_mem nodup base).symm.trans entryTy)
+
 /-- Entry versions with known places are exactly the case for which
 the entry arrival gives a typed capture. Reading measures preserves
 both the original version and its content. -/
@@ -188,10 +226,14 @@ def TypesWrite (S : State σ) (act : Act σ) : Prop :=
       ActTaken σ S v a b act → ActOutput S act v w → CoversUnder σ (S.perform act) b w →
       TypedWith (S.perform act) w b (madeNext S made act)
 
-theorem typed_step (laws : StateLaws σ) (params : FormalTypes S) (act : Act σ)
-    (writes : match act with
-      | .write .. | .through .. => TypesWrite S act
-      | _ => True) : StepAt TypedWith S act := by
+def WriteStep (S : State σ) (act : Act σ) : Prop :=
+  match act with
+  | .write .. | .through .. => TypesWrite S act
+  | _ => True
+
+theorem typed_step (laws : StateLaws σ)
+    (params : ∀ {a v}, CoversUnder σ S a v → FormalTypes S) (act : Act σ)
+    (writes : WriteStep S act) : StepAt TypedWith S act := by
   intro made wf formed coded kept a b v w cover lasts was from_ coverT
   obtain ⟨u, batch, eq, _, fresh, taken, output⟩ := from_
   change u = v at eq
@@ -204,6 +246,6 @@ theorem typed_step (laws : StateLaws σ) (params : FormalTypes S) (act : Act σ)
   | declare => exact typed_declare laws wf formed coded kept cv lasts' was' taken output coverT
   | atomic => exact typed_atomic laws wf formed cv lasts' was' taken output coverT
   | leave => exact typed_leave laws wf formed cv lasts' was' taken output
-  | _ => exact typed_quiet_act laws wf params formed rfl kept cv lasts' was' taken output coverT
+  | _ => exact typed_quiet_act laws wf (params cv) formed rfl kept cv lasts' was' taken output coverT
 
 end Kernel.DescribeProof.HeldReferences

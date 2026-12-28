@@ -286,7 +286,7 @@ theorem run_named (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = 
   refine ⟨⟨_, own_fresh new _, (given_ _ (own_fresh new _) (own_given v name _)).1⟩, fun batch fresh taken => ?_⟩
   refine (given_ batch fresh ?_).2
   obtain ⟨_, _, ranged, _⟩ := taken
-  obtain ⟨tc', ver', base', p', source', b', g, cells', atVer', here', at', from', leads', selects', own, _⟩ :=
+  obtain ⟨tc', ver', base', p', source', b', g, cells', atVer', here', at', from', leads', selects', own⟩ :=
     rangeAt_parts ranged
   rw [cells] at cells'
   cases cells'
@@ -302,7 +302,7 @@ theorem run_named (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = 
   cases leads'
   rw [evalAll_supply v st batch fresh] at selects'
   have selected := selects'.symm.trans selects
-  rw [own]
+  rw [own.1]
   exact selected
 
 /-- A run taken of what another reference refers to is taken, and names the run the

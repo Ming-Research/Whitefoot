@@ -96,7 +96,7 @@ def follows (at_ : Place) (now : Owned) : Bool × Bool :=
     versionsFollow nodes atHeader w (arrival at_ now))
 
 #guard entering.WellFormed && loop.formedIn entering [input] && atHeader.actsFormed body && input.WellFormed &&
-  entering.allLocations "e" == [element] &&
+  entering.locations (fun _ => none) "e" == [element] &&
   loop.writes.contains ("w^", { path := [.field "kids", .index "*", .field "f"] }) &&
   Fixture.listsExactly loop entering (·.applyAll body)
 -- The saved reference is an element of the run's storage: the header's

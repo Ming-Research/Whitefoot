@@ -6,8 +6,8 @@ import Whitefoot.StateSource
 
 A reference variable the loop rebinds has at the header one location for each
 root it may refer below [REF-1]: a static shape, or every place at or below a
-known prefix. This file joins those locations, which a state's reference values
-give whatever aliases, joins and parts gave them (`State.allLocations`). The rounds
+known prefix. This file joins those locations and reads them from a state's
+reference values, whatever aliases, joins and parts gave them. The rounds
 that settle the locations of a function's headers are in
 `StateSourceCode.lean`.
 -/
@@ -31,5 +31,13 @@ def joinLoc (ls : List HeaderLoc) (l : HeaderLoc) : List HeaderLoc :=
       else { d with steps := commonShape d.steps l.steps, cover := true }
   else ls ++ [{ l with suffix := [] }]
 
+/-- The locations of a reference value of the state. -/
+def State.locations {σ : StateSetting} (st : State σ) (known : String → Option HeaderLoc) (x : String) :
+    List HeaderLoc :=
+  (st.locationsIn (fun _ => true) (fun t _ => t.choice.bind known) (st.nodes.length + 1) x []).1
+
+/-- The location a header gives one of its choices. -/
+def HeaderInfo.locOf (h : HeaderInfo) (choice : String) : Option HeaderLoc :=
+  h.summaries.findSome? fun (r, ls) => ls.find? fun l => h.choiceName r l.root == choice
 
 end Kernel

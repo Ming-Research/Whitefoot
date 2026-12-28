@@ -260,10 +260,9 @@ theorem way_last {w : Witness R} {permits : HostPermits} (h : DescribePremises w
 
 /-- Where the way of a step begins at the source of an edge or on its walk, the
 activation stood last at the edge's source. -/
-theorem left_at {w : Witness R} {permits : HostPermits} {start0 : EntryStart}
-    {received : start0.Formed} (h : DescribePremises w permits src env start0 received)
-    (free : RaceFreeRuns (R.started src start0 received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.started src start0 received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} {start : SPt}
+theorem left_at {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} {start : SPt}
     (from_ : R.StartsFrom src prior s f start) {g : SourceFn} (hg : g ∈ (R.source src).fns)
     {e : SymEdge (R.setting src)} (he : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) g)
     (on : start = SPt.of e.src ∨ OnWalk e start) : R.lastPoint src prior s f = some e.src := by
@@ -310,10 +309,9 @@ theorem left_at {w : Witness R} {permits : HostPermits} {start0 : EntryStart}
 
 /-- The record a machine keeps of the joins is what the last arrival of the
 step's way took. -/
-theorem took_recorded {w : Witness R} {permits : HostPermits} {start0 : EntryStart}
-    {received : start0.Formed} (h : DescribePremises w permits src env start0 received)
-    (free : RaceFreeRuns (R.started src start0 received) env) (covered : StepStaysCovered) {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (ex : Execution (R.started src start0 received) env (m :: prior)) {s : StrandId}
+theorem took_recorded {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) (covered : StepStaysCovered) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId}
     {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f) {start : SPt}
     (from_ : R.StartsFrom src prior s f start) {a0 last : ArrivalAt (R.setting src)} {from0 to_ : SValuation → Prop}
     (before : a0.took = R.tookBefore src prior s f.readAct)

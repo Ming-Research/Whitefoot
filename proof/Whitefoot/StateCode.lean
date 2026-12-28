@@ -2323,6 +2323,11 @@ def HeaderInfo.keptBy {σ : StateSetting} (h : HeaderInfo) (entering input : Sta
     (input.rootVer r == some ver && (entering.targetsOf entering.nodes.length ver).all fun t =>
       (input.rootVer t.root).isNone || (entering.rootVer t.root).isSome)
 
+/-- Every location of an incoming reference, including alternatives a particular
+write does not select. A saved reference carries its location. -/
+def State.allLocations {σ : StateSetting} (st : State σ) (x : String) : List HeaderLoc :=
+  (st.locationsIn (fun _ => true) (fun _ l => some l) (st.nodes.length + 1) x []).1
+
 /-- Whether a header's summaries describe what an input brings [REF-1]: each
 summarized root has a version there whose places are known and read through
 the targets, a location of the header describes each of those targets, and one

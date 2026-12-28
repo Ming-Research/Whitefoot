@@ -296,28 +296,6 @@ theorem filter_changed {α : Type} {f : α → Option α} {g : α → Bool} : �
       | false =>
         rw [List.filter_cons_of_neg (Bool.eq_false_iff.1 (same.trans c)), List.filter_cons_of_neg (Bool.eq_false_iff.1 c), ih]
 
-/-- What `throughPlace` says of the reference it goes through. -/
-theorem through_parts {st : State σ} {v : SValuation} {s : Store} {ref : String} {t : RefTarget} {path : SPath} {p : Place}
-    (h : throughPlace σ st v s ref t path = some p) : ∃ g tr ty, contentIn (evalAll σ v st) (st.canon ref) = some g ∧
-      st.tyOf (st.canon ref) = some tr ∧ σ.referent tr = some ty ∧
-      selectedPlace σ s (contentIndex (evalAll σ v st)) ty g (path.canonical st.canon) = some p := by
-  unfold throughPlace at h
-  dsimp only at h
-  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-  obtain ⟨g, hg, h⟩ := Option.bind_eq_some_iff.1 h
-  obtain ⟨ty, hty, h⟩ := Option.bind_eq_some_iff.1 h
-  obtain ⟨p1, sel, h⟩ := Option.bind_eq_some_iff.1 h
-  obtain ⟨tr, ht, hr⟩ := Option.bind_eq_some_iff.1 hty
-  have eq : p1 = p := by
-    split at h
-    all_goals
-      obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-      obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-      obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-      exact Option.some.inj h
-  rw [eq] at sel
-  exact ⟨g, tr, ty, hg, ht, hr, sel⟩
-
 end HeldReferences
 end DescribeProof
 end Kernel
