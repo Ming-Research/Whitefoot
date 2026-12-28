@@ -245,7 +245,7 @@ structure FitsAcross (tc : TypeCells Ty) (before after : Store) (dests : List Pl
   atEnd : selFitsExcept tc after [] t v.sel? = true
 
 /-- What a reference selects holds a value where it fits a type. -/
-private theorem occupied_of {tc : TypeCells Ty} {store : Store} {rt : Root → Option Ty} {t : Ty} {v : Held}
+theorem occupied_of {tc : TypeCells Ty} {store : Store} {rt : Root → Option Ty} {t : Ty} {v : Held}
     {ts : List Place} (value : ReferenceAt tc store rt t v) (ht : v.targets = some ts) :
     ∀ q ∈ ts, ∃ w, store.get? q = some (.owned w) := by
   intro q hq

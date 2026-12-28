@@ -7,6 +7,23 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
 
 /-! ## The other reasons a row gives -/
 
+/-- At a referent with elements the table distinguishes an unkeyed
+range from an ordinary reference. A declaration retains the precise
+range kind. No condition here classifies a type without elements. -/
+def parameterRunMatches (elements : Bool) (mode : Option RangeMode) (recorded : Option Bool) : Bool :=
+  !elements || recorded == (if mode.isSome then some false else none)
+
+/-- The two readings of the same source parameter at the same index.
+Supplied entries get their modes from the resolved target instead. -/
+def ParameterRunsRead : Prop :=
+  ∀ g ∈ (R.source src).fns, ∀ (i : Nat) (b : Body R.BodyTy) (sig : EntrySig (R.setting src)),
+    w.nodeOf (entryOf g) = some (i, 0) → g.name = w.views.name i →
+    (R.bodies src)[i]? = some b → (R.stateParams src).entry g = some sig →
+    ∀ (k : Nat) x t ty rty, b.params[k]? = some (x, t, BindMode.ref) →
+      sig.params[k]? = some (x, ty, true) → (R.setting src).referent ty = some rty →
+      parameterRunMatches ((R.setting src).element rty).isSome (sig.ranges.lookup x)
+        (w.types.runs i x) = true
+
 /-- What excludes the reasons that no statement about runs speaks of.
 
 - `formed`: the source is one the grammar derives and chapter 4 places
@@ -23,6 +40,8 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
   run, `eventReadsTyped` and the ownership premises then give each read a
   value of its place's kind (`readsTyped_of`), and `TypedRowsEnd` excludes
   chapter 6's reasons.
+- `parameterRuns`: the typing table and the source entry agree at
+  reference parameters with an element type (#2169).
 - `modeled`: the program reaches no row the construct table's code leaves
   out (`StopOwner.unmodeled`). It is false of an accepted program that uses
   one of those forms, and goes away as each row is written; no part excludes
@@ -44,6 +63,7 @@ structure RowPremises : Prop where
     (R.functions src) (R.layout src).site
   references : referencesFormed (R.bodies src) w.types.runs
     (Code.entryStart (P := SourcePt) (R.started src start received)).args = true
+  parameterRuns : ParameterRunsRead w src
   modeled : StopsExcluded (R.started src start received) env .unmodeled
   texts : ReaderTexts (R.code src).base.params (R.code src).base.source
   once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source

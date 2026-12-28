@@ -19,6 +19,48 @@ namespace RowRoots
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
+/-- A write or consumption at a written place is of a root the stack types. -/
+theorem placed_root {d : RowWhole C P Ty} (x : RowAccess d.toRowRun) (nr : x.access.kind ≠ .read) {sa : SAccess Ty}
+    {p : RPlace Ty} (hp : sa.place = some p)
+    (hheld : accessHeld (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) (d.R.val d.m d.f) d.m.store x.before
+      (d.R.rootTy d.st.frames x.before) d.f.act x.prior x.access sa = true) :
+    d.R.rootTy d.st.frames x.before x.access.place.root ≠ none := by
+  simp only [accessHeld, hp] at hheld
+  split at hheld
+  · rename_i sel hsel
+    obtain ⟨⟨mem, typed⟩, _⟩ := (Bool.and_eq_true_iff.mp hheld).imp_left Bool.and_eq_true_iff.mp
+    have nread : (x.access.kind == .read) = false :=
+      Bool.eq_false_iff.mpr fun e => nr (beq_iff_eq.mp e)
+    simp only [RowEdit.editTyped, nread, Bool.false_eq_true, ↓reduceIte] at typed
+    split at typed
+    · rename_i i hlast
+      obtain ⟨ys, hys⟩ := List.getLast?_eq_some_iff.mp hlast
+      obtain ⟨root, steps⟩ := p
+      dsimp only at hys
+      subst hys
+      rcases RowKept.fresh_measure hsel with ⟨q, fits, rfl⟩ | ⟨q, len, rfl⟩
+      rotate_left
+      · obtain ⟨b, n, t, rfl, storage, _⟩ := lengthPlace_iff.mp len
+        obtain ⟨ht, _⟩ := RowEdit.storage_facts storage
+        have place : x.access.place = b.below [Layout.lengths, n] := by
+          simpa [Sel.places] using List.contains_iff_mem.mp mem
+        rw [place]
+        intro hn
+        have hn : d.R.rootTy d.st.frames x.before b.root = none := hn
+        simp [RowEdit.addressTy, hn] at ht
+      obtain ⟨t, ht, _⟩ := measure_word fits
+      have place : x.access.place = q.below [i] := by
+        simpa [Sel.places] using List.contains_iff_mem.mp mem
+      have hrt : d.R.rootTy d.st.frames x.before q.root ≠ none := by
+        intro hn
+        simp [RowEdit.addressTy, hn] at ht
+      rw [place]
+      exact hrt
+    · obtain ⟨t, _, ht⟩ := any_witness typed
+      intro hn
+      simp [RowEdit.addressTy, hn] at ht
+  · contradiction
+
 /-- Each write or consumption of a row is of a whole binding of the running
 activation that an event of the node writes whole, or of a root the stack
 types. -/
@@ -42,43 +84,7 @@ theorem root_class {d : RowWhole C P Ty} (x : RowAccess d.toRowRun) (nr : x.acce
     simp [concretizesB, bindingLoc, concretize, rootSel, Sel.places, Loc.known,
       formationStore] at hcon
     first | exact hcon | exact hcon.symm
-  | some p =>
-    right
-    simp only [accessHeld, hp] at hheld
-    split at hheld
-    · rename_i sel hsel
-      obtain ⟨⟨mem, typed⟩, _⟩ := (Bool.and_eq_true_iff.mp hheld).imp_left Bool.and_eq_true_iff.mp
-      have nread : (x.access.kind == .read) = false :=
-        Bool.eq_false_iff.mpr fun e => nr (beq_iff_eq.mp e)
-      simp only [RowEdit.editTyped, nread, Bool.false_eq_true, ↓reduceIte] at typed
-      split at typed
-      · rename_i i hlast
-        obtain ⟨ys, hys⟩ := List.getLast?_eq_some_iff.mp hlast
-        obtain ⟨root, steps⟩ := p
-        dsimp only at hys
-        subst hys
-        rcases RowKept.fresh_measure hsel with ⟨q, fits, rfl⟩ | ⟨q, len, rfl⟩
-        rotate_left
-        · obtain ⟨b, n, t, rfl, storage, _⟩ := lengthPlace_iff.mp len
-          obtain ⟨ht, _⟩ := RowEdit.storage_facts storage
-          have place : x.access.place = b.below [Layout.lengths, n] := by
-            simpa [Sel.places] using List.contains_iff_mem.mp mem
-          rw [place]
-          intro hn
-          have hn : d.R.rootTy d.st.frames x.before b.root = none := hn
-          simp [RowEdit.addressTy, hn] at ht
-        obtain ⟨t, ht, _⟩ := measure_word fits
-        have place : x.access.place = q.below [i] := by
-          simpa [Sel.places] using List.contains_iff_mem.mp mem
-        have hrt : d.R.rootTy d.st.frames x.before q.root ≠ none := by
-          intro hn
-          simp [RowEdit.addressTy, hn] at ht
-        rw [place]
-        exact hrt
-      · obtain ⟨t, _, ht⟩ := any_witness typed
-        intro hn
-        simp [RowEdit.addressTy, hn] at ht
-    · contradiction
+  | some p => exact .inr (placed_root x nr hp hheld)
 
 /-- A row keeps a root that no event of its node writes whole and that the
 stack gives no type. -/

@@ -183,7 +183,7 @@ def RecordedAt (R : Realized C P Ty) (runs : Nat → String → Option Bool) (u 
 
 /-- A reference argument selects the kind of run recorded for its parameter,
 whether the call returns here or replaces its frame. -/
-private theorem argument_kind (d : RowWhole C P Ty)
+theorem argument_kind (d : RowWhole C P Ty)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (formed : referencesFormed d.R.prog runs start = true)
     (after : HeldSo d.b (runs d.fn) d.store d.f.act)
@@ -423,21 +423,15 @@ theorem kind_admits {tc : TypeCells T} (law : LawfulCells tc) {κ : Kind T} {o :
 
 end Kinds
 
-end ReferenceKinds
-
-open ReferenceKinds CutRow in
-/-- Each reference variable holds a run exactly where the table says so, at
-every machine a realized run reaches and before every event of its rows, where
-the table passes the check of the program's formations and arguments
-(`referencesFormed`, #762) and the length of each run is a word
-(`RangesCounted`, #814). -/
-theorem referencesKinded {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
-    {runs : Nat → String → Option Bool} (reached : ∀ m, Reaches R.code R.env (Machine.start R.code) m → R.Reached m)
-    (attempts : RowsAttemptTheirNode R) (named : programPlacesNamed R.tc R.pr R.prog = true)
+/-- The table is correct before the caller runs its row. -/
+theorem held_before {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+    {runs : Nat → String → Option Bool} (named : programPlacesNamed R.tc R.pr R.prog = true)
     (counted : RangesCounted R.code R.env)
-    (formed : referencesFormed R.prog runs (Code.entryStart (P := P) R.code).args = true) : ReferencesKinded R runs := by
-  intro m s st f callers fn j b reach live found idle stack point body
-  have reach := reached m reach
+    (formed : referencesFormed R.prog runs (Code.entryStart (P := P) R.code).args = true)
+    {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
+    (reach : R.Reached m) (live : m.ended = none) (found : m.strand? s = some st)
+    (stack : st.frames = f :: callers) :
+    ∀ fn j b, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → HeldSo b (runs fn) m.store f.act := by
   have tracked : RecordedAt R runs m.store m.trace f := by
     have ready := FrameSteps.ready (referenceTracking R runs named formed counted) reach live
       (List.mem_of_find?_eq_some found)
@@ -456,7 +450,24 @@ theorem referencesKinded {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realiz
       rw [stack] at ready
       simp only [FrameSteps.Stack] at ready
       exact ready.1.2.2
-  have held := (tracked fn j b point body).held (ExitHistory.recordedAt reach)
+  exact fun fn j b point body => (tracked fn j b point body).held (ExitHistory.recordedAt reach)
+
+end ReferenceKinds
+
+open ReferenceKinds CutRow in
+/-- Each reference variable holds a run exactly where the table says so, at
+every machine a realized run reaches and before every event of its rows, where
+the table passes the check of the program's formations and arguments
+(`referencesFormed`, #762) and the length of each run is a word
+(`RangesCounted`, #814). -/
+theorem referencesKinded {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+    {runs : Nat → String → Option Bool} (reached : ∀ m, Reaches R.code R.env (Machine.start R.code) m → R.Reached m)
+    (attempts : RowsAttemptTheirNode R) (named : programPlacesNamed R.tc R.pr R.prog = true)
+    (counted : RangesCounted R.code R.env)
+    (formed : referencesFormed R.prog runs (Code.entryStart (P := P) R.code).args = true) : ReferencesKinded R runs := by
+  intro m s st f callers fn j b reach live found idle stack point body
+  have reach := reached m reach
+  have held := held_before named counted formed reach live found stack fn j b point body
   have law : LawfulCells R.tc := reach.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2
   refine ⟨?_, ?_⟩
   · intro x κ h sel kind ref get hs

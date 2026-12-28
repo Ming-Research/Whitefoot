@@ -43,7 +43,7 @@ theorem read_argument (laws : StateLaws σ) {st : State σ} (w : WF st) {before 
     (refers : h.targets.isSome = true) (at_ : b.place r = some q) (spare : PassedLive.Spared h b since)
     (own : ∀ root ver p, Act.write root [] .consumed ver ∈ since → b.place root = some p → p.root ≠ q.root) :
     ArgumentSource st (before ++ .read name r [] :: since) a v name h :=
-  Or.inl (PassedLive.held_at_end laws w formed read rest holds covers plain evals content refers at_ spare own)
+  Or.inl (PassedLive.held_at_end laws w formed read rest holds covers plain evals content refers at_ spare fun _ => own)
 
 theorem formed_argument (laws : StateLaws σ) {st : State σ} (w : WF st)
     {before since : List (Act σ)} {act : Act σ} {name : String} {h : Held}

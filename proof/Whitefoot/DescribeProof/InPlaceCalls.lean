@@ -514,11 +514,38 @@ theorem before_rootless (reads : R.Reads src) {q p : SPt} {before after : List (
   · rw [called] at same
     obtain ⟨c', hc, _⟩ := Option.map_eq_some_iff.1 same
     rw [← acts call]
-    rcases sited.1 c' hc with ⟨five, _⟩ | ⟨_, _, _, given⟩
+    rcases sited.1 c' hc with ⟨five, _⟩ | ⟨_, dc, _, given⟩
     · cases five
-    · exact given.2.1
-  · obtain ⟨_, _, _, _, given⟩ := (CallEdges.symEdges_stage stands stage here).2.1 c called
-    exact given.2.1
+    · exact (CallEdges.Given.evaluated ⟨_, _, _, _, dc, given⟩).1.rootless
+  · obtain ⟨_, dc, _, _, given⟩ := (CallEdges.symEdges_stage stands stage here).2.1 c called
+    exact (CallEdges.Given.evaluated ⟨_, _, _, _, dc, given⟩).1.rootless
+
+/-- The acts of a continuation evaluate the arguments of a call its point's edge
+makes, but at the join of a started call. -/
+theorem continuation_by (reads : R.Reads src) {q p : SPt} {before after : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)} (into : SymCode.into (R.symbolic src) q = .continuation p before info after)
+    (five : p.phase ≠ 5) : ∃ f ∈ (R.source src).fns, p.fn = f.name ∧ ∃ names dc,
+      CallEdges.GivenBy (R.params src) (R.source src) names (referentPlaceAt f p.pos) (R.stateParams src) dc before
+        info := by
+  obtain ⟨f, hf, e, he, at_, acts, c, called, given⟩ := continuation_edge reads into
+  obtain ⟨here, named, caller⟩ := edge_from he
+  rw [SPt.of_plain caller] at at_
+  obtain ⟨s0, stands⟩ := edge_stands here
+  subst at_
+  refine ⟨f, hf, named, ?_⟩
+  rcases CallEdges.symEdges_sited stands here (.inl (by rw [called]; exact Option.some_ne_none _)) with
+    ⟨joins, _⟩ | ⟨_, _, _, x, sited, _, callEq, actsEq⟩ | ⟨_, _, _, stage⟩
+  · exact absurd joins five
+  · rw [called] at callEq
+    obtain ⟨c', called', infoEq⟩ := Option.map_eq_some_iff.1 callEq
+    rcases sited.1 c' called' with ⟨joins, _⟩ | ⟨_, dc, _, one⟩
+    · cases joins
+    · rw [actsEq (by rw [called]; exact Option.some_ne_none _), infoEq] at one
+      rw [acts, given]
+      exact ⟨_, dc, one⟩
+  · obtain ⟨_, dc, _, _, one⟩ := (CallEdges.symEdges_stage stands stage here).2.1 c called
+    rw [acts, given]
+    exact ⟨_, dc, one⟩
 
 /-- What a call is given at its continuation is its callee's declaration's, and
 the call owes its callee's requirements, but at the join of a started call. -/
@@ -526,24 +553,9 @@ theorem continuation_given (accepts : R.Accepts src) (reads : R.Reads src) {q p 
     {info : CallInfo (R.setting src)} (into : SymCode.into (R.symbolic src) q = .continuation p before info after)
     (five : p.phase ≠ 5) :
     CallEdges.Given (R.stateParams src) before info ∧ (p, before, info) ∈ (R.symbolic src).owedCalls := by
-  obtain ⟨f, hf, e, he, at_, acts, c, called, given⟩ := continuation_edge reads into
-  obtain ⟨here, _, caller⟩ := edge_from he
-  rw [SPt.of_plain caller] at at_
-  obtain ⟨s0, stands⟩ := edge_stands here
   constructor
-  · rcases CallEdges.symEdges_sited stands here (.inl (by rw [called]; exact Option.some_ne_none _)) with
-      ⟨joins, _⟩ | ⟨_, _, _, x, sited, _, callEq, actsEq⟩ | ⟨_, _, _, stage⟩
-    · exact absurd (by rw [at_]; exact joins) five
-    · rw [called] at callEq
-      obtain ⟨c', called', infoEq⟩ := Option.map_eq_some_iff.1 callEq
-      rcases sited.1 c' called' with ⟨joins, _⟩ | ⟨_, dc, _, one⟩
-      · cases joins
-      · rw [actsEq (by rw [called]; exact Option.some_ne_none _), infoEq] at one
-        rw [acts, given]
-        exact ⟨dc, one⟩
-    · obtain ⟨_, dc, _, _, one⟩ := (CallEdges.symEdges_stage stands stage here).2.1 c called
-      rw [acts, given]
-      exact ⟨dc, one⟩
+  · obtain ⟨_, _, _, _, dc, one⟩ := continuation_by reads into five
+    exact ⟨_, _, _, _, dc, one⟩
   · have mem := into_mem into fun _ _ is => nomatch is
     have reached : q ∈ topo (R.symbolic src).table :=
       (topo_spec _ (table_nodup R src reads)).2.2.2 _ mem fun d hd => table_fed R src accepts reads _ mem d hd
@@ -566,7 +578,7 @@ theorem called_gives (reads : R.Reads src) {m : Machine SourcePt} {s : StrandId}
 /-- A call with a declared callee moves no part of an argument of its own. -/
 theorem accesses_none {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     (given : CallEdges.Given (R.stateParams src) before info) : info.valueAccesses = [] := by
-  obtain ⟨dc, _, _, value, nm, result, site, made⟩ := given
+  obtain ⟨_, _, _, _, dc, _, ⟨value, nm, result, site, _, made⟩, _⟩ := given
   unfold callInfoBy at made
   obtain ⟨parts, _, eq⟩ := Option.map_eq_some_iff.1 made
   cases eq

@@ -516,4 +516,163 @@ theorem expr_rootless {prm : RowParams} {sp : SourceStateParams σ} {src : Sourc
     (h : exprActs prm sp src rd truth fuel name e = some (acts, x)) : Rootless acts :=
   (expr_evaluated h).rootless
 
+/-- The name of the value an act of an evaluation gives. -/
+def valueName? : Act σ → Option String
+  | .lit name .. | .read name .. | .readThrough name .. | .measureAt name .. | .measureThrough name ..
+  | .lengthOf name .. | .form name .. | .formRange name .. | .refPart name .. | .slice name .. => some name
+  | _ => none
+
+/-- One of the acts gives the value `x`. -/
+def GivesValue (acts : List (Act σ)) (x : String) : Prop :=
+  ∃ before act since, acts = before ++ act :: since ∧ valueName? act = some x
+
+theorem gives_last {acts : List (Act σ)} {act : Act σ} {x : String} (h : valueName? act = some x) :
+    GivesValue (acts ++ [act]) x := ⟨acts, act, [], rfl, h⟩
+
+theorem GivesValue.after {acts : List (Act σ)} {x : String} (h : GivesValue acts x) (first : List (Act σ)) :
+    GivesValue (first ++ acts) x := by
+  obtain ⟨before, act, since, rfl, is⟩ := h
+  exact ⟨first ++ before, act, since, (List.append_assoc _ _ _).symm, is⟩
+
+theorem GivesValue.before {acts : List (Act σ)} {x : String} (h : GivesValue acts x) (last : List (Act σ)) :
+    GivesValue (acts ++ last) x := by
+  obtain ⟨before, act, since, rfl, is⟩ := h
+  exact ⟨before, act, since ++ last, by simp, is⟩
+
+theorem gives_flat {α : Type _} {l : List α} {f : α → List (Act σ)} {x : String} {a : α} (mem : a ∈ l)
+    (h : GivesValue (f a) x) : GivesValue (l.flatMap f) x := by
+  induction l with
+  | nil => cases mem
+  | cons b l ih =>
+    rw [List.flatMap_cons]
+    rcases List.mem_cons.1 mem with rfl | mem
+    · exact h.before _
+    · exact (ih mem).after _
+
+/-- The acts that form a run give the value its reference is. -/
+theorem run_gives (rd : ActReads σ) (fuel : Nat) (name : String) (run : RunBorrow) (e : Tree) :
+    Gives (runActs rd name fuel run e) fun x => GivesValue x.1 name := by
+  cases fuel with
+  | zero => unfold runActs; exact gives_none
+  | succ fuel =>
+    unfold runActs
+    refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+    refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+    refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+    refine gives_bind (gives_any _) fun _ _ => ?_
+    refine gives_bind (gives_any _) fun _ _ => ?_
+    dsimp only
+    split
+    · exact gives_bind (Q := fun form => GivesValue form name) (gives_some (gives_last (acts := []) rfl))
+        fun form h => gives_some (h.after _)
+    · split
+      · exact gives_bind (Q := fun form => GivesValue form name) (gives_some (gives_last (acts := []) rfl))
+          fun form h => gives_some (h.after _)
+      · exact gives_bind (Q := fun form => GivesValue form name)
+          (gives_map (gives_any _) fun _ _ => gives_last (acts := [_]) rfl) fun form h => gives_some (h.after _)
+    · exact gives_bind (Q := fun form => GivesValue form name) gives_none fun form h => gives_some (h.after _)
+
+theorem measure_gives (rd : ActReads σ) (fuel : Nat) (name : String) (p b : Tree) (how : MeasureRead) :
+    Gives (measureActs rd name fuel p b how) fun x => GivesValue x name := by
+  cases fuel with
+  | zero => unfold measureActs; exact gives_none
+  | succ fuel =>
+    cases how with
+    | elements | entries =>
+      unfold measureActs
+      split
+      · exact gives_map (gives_any _) fun _ _ => gives_last rfl
+      · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+        refine gives_bind (gives_any _) fun _ _ => ?_
+        exact gives_bind (gives_any _) fun _ _ => gives_some (gives_last rfl)
+    | _ =>
+      unfold measureActs
+      refine gives_bind (gives_any _) fun _ _ => ?_
+      refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+      dsimp only
+      split
+      · exact gives_some (gives_last rfl)
+      · exact gives_bind (gives_any _) fun _ _ => gives_some (gives_last rfl)
+
+theorem reading_gives (q : PlaceAt) (name : String) :
+    Gives (q.reading (σ := σ) name) fun a => valueName? a = some name := by
+  unfold PlaceAt.reading
+  split
+  · exact gives_some rfl
+  · exact gives_map (gives_any _) fun _ _ => rfl
+
+/-- The acts that evaluate an atom give the value it is. -/
+theorem atom_gives (rd : ActReads σ) (fuel : Nat) (name : String) (a : Tree) :
+    Gives (atomActs rd name fuel a) fun x => GivesValue x.1 x.2 := by
+  cases fuel with
+  | zero => unfold atomActs; exact gives_none
+  | succ fuel =>
+    unfold atomActs
+    split
+    · split
+      · exact gives_map (gives_any _) fun _ _ => gives_last (acts := []) rfl
+      · exact gives_none
+    · split
+      · exact gives_map (run_gives _ _ _ _ _) fun ⟨_, _⟩ h => h
+      · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+        refine gives_bind (gives_any _) fun _ _ => ?_
+        dsimp only
+        split
+        · exact gives_bind (Q := fun a => valueName? a = some name) (gives_some rfl) fun _ h =>
+            gives_some (gives_last h)
+        · exact gives_bind (Q := fun a => valueName? a = some name) (gives_map (gives_any _) fun _ _ => rfl)
+            fun _ h => gives_some (gives_last h)
+    · exact gives_none
+    · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+      dsimp only
+      split
+      · split
+        · exact gives_some ⟨_, _, [_], rfl, rfl⟩
+        · exact gives_none
+      · exact gives_none
+    · split
+      · exact gives_map (measure_gives _ _ _ _ _ _) fun _ h => h
+      · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+        exact gives_bind (reading_gives _ name) fun _ h => gives_some (gives_last h)
+    · exact gives_none
+
+/-- The evaluation `value` of an argument is by acts of an evaluation, one of
+which gives the value. -/
+def EvaluatesArguments (value : String → Tree → Option (List (Act σ) × String)) : Prop :=
+  ∀ name a, Gives (value name a) fun x => Operands x.1 ∧ GivesValue x.1 x.2
+
+theorem atoms_evaluate (rd : ActReads σ) (fuel : Nat) : EvaluatesArguments fun name a => atomActs rd name fuel a :=
+  fun name a x h => ⟨(walks_operands rd fuel).atom name a x h, atom_gives rd fuel name a x h⟩
+
+/-- So is that of an in-place update's arguments, the first a read of the
+target. -/
+theorem update_evaluates {rd : ActReads σ} {fuel : Nat} {acts : List (Act σ)} {take : Act σ} {old : String}
+    (h : Operands acts) (is : operand take = true) (named : valueName? take = some old) :
+    EvaluatesArguments fun name a => if name == old then some (acts ++ [take], old) else atomActs rd name fuel a := by
+  intro name a
+  dsimp only
+  split
+  · exact gives_some ⟨operands_append h (operands_one is), gives_last named⟩
+  · exact atoms_evaluate rd fuel name a
+
+/-- A call's arguments are evaluated by acts of an evaluation, one of which
+gives each reference it is passed. -/
+theorem call_evaluates {value : String → Tree → Option (List (Act σ) × String)} (each : EvaluatesArguments value)
+    {dc : DeclaredCall σ} {nm : String → String} {result site : String} {acts : List (Act σ)} {info : CallInfo σ}
+    (h : callInfoBy value dc nm result site = some (acts, info)) :
+    Operands acts ∧ ∀ x r, (x, r) ∈ info.refs → GivesValue acts r := by
+  unfold callInfoBy at h
+  obtain ⟨parts, made, e⟩ := Option.map_eq_some_iff.1 h
+  cases e
+  have all := gives_mapM
+    (P := fun y : String × List (Act σ) × String × Bool => Operands y.2.1 ∧ GivesValue y.2.1 y.2.2.1) dc.args
+    (fun x _ => gives_bind (gives_any _) fun _ _ => gives_bind (each _ _) fun _ h' => gives_some h') parts made
+  refine ⟨operands_flat fun y mem => (all y mem).1, fun x r mem => ?_⟩
+  obtain ⟨⟨n, as, v, b⟩, memp, is⟩ := List.mem_filterMap.1 mem
+  cases b with
+  | false => simp at is
+  | true =>
+    obtain ⟨rfl, rfl⟩ : n = x ∧ v = r := by simpa using is
+    exact gives_flat (f := fun y : String × List (Act σ) × String × Bool => y.2.1) memp (all _ memp).2
+
 end Kernel.DescribeProof.Formed

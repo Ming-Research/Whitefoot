@@ -101,8 +101,10 @@ def Followed.stateOf (r : Followed) (f : Frame SourcePt) : Except String (State 
   | some st => .ok st
   | none => .error s!"no state at {f.point.fn} {f.point.pos} {f.point.phase}"
 
-/-- The run of a program, through the machines `run` gives. -/
-def followRun (prm : RowParams) (text : String) (run : SourceCode → List (Machine SourcePt) := machines) :
+/-- The run of a program under the states `readParams` reads, through the
+machines `run` gives. -/
+def followRunWith (readParams : (tree : Tree) → SourceStateParams (tracedOf (typeDeclsOf tree)))
+    (prm : RowParams) (text : String) (run : SourceCode → List (Machine SourcePt) := machines) :
     Except String Followed :=
   match treeOf text with
   | none => .error "the text derives no tree"
@@ -110,7 +112,7 @@ def followRun (prm : RowParams) (text : String) (run : SourceCode → List (Mach
     let σ := tracedOf (typeDeclsOf tree)
     let src := readSource tree
     let code : SourceCode := { source := src, params := prm }
-    let sym : SrcCode σ := Kernel.srcCode prm (tracedParams tree) src
+    let sym : SrcCode σ := Kernel.srcCode prm (readParams tree) src
     let derives : State σ → Obligation → Bool := ObligationProblem.derives
     let F : FactsSpec σ := { src, sym, derives, hist := fun t => t, referent := referentBinding }
     let ks : List FactsCarry := match run code with
@@ -123,7 +125,12 @@ def followRun (prm : RowParams) (text : String) (run : SourceCode → List (Mach
           | [] => []).reverse
     let ended := (ks.getLast?.bind (·.prev.ended)).bind statusOf
     if ended != some 0 then .error s!"the run ends with {ended}" else
-    .ok { d := typeDeclsOf tree, prm, params := tracedParams tree, src, sym, carries := ks }
+    .ok { d := typeDeclsOf tree, prm, params := readParams tree, src, sym, carries := ks }
+
+/-- The run of a program, through the machines `run` gives. -/
+def followRun (prm : RowParams) (text : String) (run : SourceCode → List (Machine SourcePt) := machines) :
+    Except String Followed :=
+  followRunWith tracedParams prm text run
 
 /-- An edge a run takes: the state at its source and its acts, and after each
 number of them the state, the arrival and the valuation there. -/

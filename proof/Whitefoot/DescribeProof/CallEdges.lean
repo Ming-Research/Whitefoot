@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.RowCalls
+import Whitefoot.DescribeProof.MovedRows
+import Whitefoot.DescribeProof.Forms.Evaluating
+import Whitefoot.DescribeProof.RangeSources
 import Whitefoot.DescribeProof.Forms.Points
 import Whitefoot.DescribeProof.RootTypes.Edges
 
@@ -16,46 +18,79 @@ given is the declaration's of the function or the instance it names (`Given`).
 namespace Kernel.DescribeProof.CallEdges
 
 open _root_.Kernel.DescribeProof.Formed
+open MovedRows
 
 variable {σ : StateSetting}
 
 /-! ## What a call is given -/
 
 /-- The acts `acts` evaluate the arguments of the call `dc` of a declared
-function, which is given `info`. Evaluating the arguments neither places a
-root nor ends its scope. -/
-def GivenBy (sp : SourceStateParams σ) (dc : DeclaredCall σ) (acts : List (Act σ)) (info : CallInfo σ) : Prop :=
-  sp.declared dc.callee = some dc.decl ∧ Rootless acts ∧
-    ∃ value nm result site, callInfoBy value dc nm result site = some (acts, info)
+function, each by what `value` gives it, and the call is given `info`. Where they
+move a binding, a row that evaluates the arguments under `names` consumes it, and
+a run they form of what a reference names has that reference from a binding whose
+place `place` gives, or from an earlier run (`Sourced`). -/
+def GivenBy (prm : RowParams) (src : Source) (names : List (String × String)) (place : String → Option ReferentPlace)
+    (sp : SourceStateParams σ) (dc : DeclaredCall σ) (acts : List (Act σ)) (info : CallInfo σ) : Prop :=
+  sp.declared dc.callee = some dc.decl ∧ (∃ value nm result site, EvaluatesArguments value ∧
+    callInfoBy value dc nm result site = some (acts, info)) ∧ MovesBy prm src names dc acts ∧
+      Sourced (fun r => (place r).isSome = true) acts
 
 /-- `GivenBy` for some call of a declared function. -/
-def Given (sp : SourceStateParams σ) (acts : List (Act σ)) (info : CallInfo σ) : Prop := ∃ dc, GivenBy sp dc acts info
+def Given (sp : SourceStateParams σ) (acts : List (Act σ)) (info : CallInfo σ) : Prop :=
+  ∃ prm src names place dc, GivenBy prm src names place sp dc acts info
 
-theorem given_of {sp : SourceStateParams σ} {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ}
-    {nm : String → String} {result site : String} {acts : List (Act σ)} {info : CallInfo σ}
-    (declared : sp.declared dc.callee = some dc.decl)
-    (h : callInfoOf rd fuel dc nm result site = some (acts, info)) : GivenBy sp dc acts info :=
-  ⟨declared, RootTypes.info_rootless (fun _ _ ⟨_, _⟩ e => atom_rootless e) h, _, nm, result, site, h⟩
+theorem given_of {prm : RowParams} {src : Source} {sp : SourceStateParams σ} {rd : ActReads σ} {fuel : Nat}
+    {dc : DeclaredCall σ} {nm : String → String} {result site : String} {acts : List (Act σ)} {info : CallInfo σ}
+    (measure : rd.measure = measured? prm src) (declared : sp.declared dc.callee = some dc.decl)
+    (h : callInfoOf rd fuel dc nm result site = some (acts, info)) : GivenBy prm src rd.names rd.place sp dc acts info :=
+  ⟨declared, ⟨_, nm, result, site, atoms_evaluate rd fuel, h⟩, call_moves h (atoms_move measure fuel),
+    call_sourced (fun name a => (walks_sourced rd fuel).atom name a) h⟩
 
-theorem given_update {sp : SourceStateParams σ} {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {param : String}
-    {place : Tree} {nm : String → String} {result site ver : String} {acts : List (Act σ)} {info : CallInfo σ}
-    {write : Act σ} (declared : sp.declared dc.callee = some dc.decl)
-    (h : updateActs rd fuel dc param place nm result site ver = some (acts, info, write)) : GivenBy sp dc acts info := by
-  have quiet := (RootTypes.update_rootless h).1
+theorem given_update {prm : RowParams} {src : Source} {sp : SourceStateParams σ} {rd : ActReads σ} {fuel : Nat}
+    {dc : DeclaredCall σ} {param : String} {place : Tree} {nm : String → String} {result site ver : String}
+    {acts : List (Act σ)} {info : CallInfo σ} {write : Act σ} (measure : rd.measure = measured? prm src)
+    (declared : sp.declared dc.callee = some dc.decl) (first : ∃ x ∈ dc.args, ∃ m, updatedPlace? x.2 = some (place, m))
+    (h : updateActs rd fuel dc param place nm result site ver = some (acts, info, write)) :
+    GivenBy prm src rd.names rd.place sp dc acts info := by
   unfold updateActs at h
   simp only [Option.bind_eq_bind] at h
-  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨⟨as, q⟩, found, h⟩ := Option.bind_eq_some_iff.1 h
+  have place_ := (walks_operands rd fuel).place _ _ _ found
+  -- The updated place's own acts move only what its argument does.
+  have moves : ∀ (take : Act σ), (∀ root ver, take ≠ .write root [] .consumed ver) →
+      ∀ root name, ∀ x ∈ dc.args, Gives (if name == nm s!"argument {param}" then
+        some (as ++ [take], nm s!"argument {param}") else atomActs rd name fuel x.2) fun y => MovedAmong root y.1 →
+          ∃ x ∈ dc.args, ArgMoves prm src rd.names root x.2 := by
+    intro take still root name x mem
+    split
+    · refine gives_some fun m => ?_
+      obtain ⟨y, hy, k, updated⟩ := first
+      have there := ((walks_moved measure root fuel).place _ _ _ found).2.1
+        ((moved_append m).resolve_right (moved_one (still root)))
+      exact ⟨y, hy, arg_moves there ((updated_shape updated).imp id .inr)⟩
+    · exact atoms_move measure fuel root name x mem
+  have sourced_ : ∀ take : Act σ, rangeParent? take = none → ∀ name a,
+      Gives (if name == nm s!"argument {param}" then some (as ++ [take], nm s!"argument {param}")
+        else atomActs rd name fuel a) fun y => Sourced (fun r => (rd.place r).isSome = true) y.1 := by
+    intro take none_ name a
+    split
+    · exact gives_some (sourced_append ((walks_sourced rd fuel).place _ _ _ found).1 (sourced_one none_))
+    · exact (walks_sourced rd fuel).atom name a
+  dsimp only at h
   split at h
   case h_4 => cases h
   all_goals
     simp only [Option.bind_some, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
     obtain ⟨⟨_, _⟩, given, eq⟩ := h
     cases eq
-    exact ⟨declared, quiet, _, nm, result, site, given⟩
+    exact ⟨declared, ⟨_, nm, result, site, update_evaluates place_ rfl rfl, given⟩,
+      call_moves given (moves _ fun _ _ h => by cases h), call_sourced (fun name a => sourced_ _ (by rfl) name a) given⟩
 
-theorem GivenBy.callee {sp : SourceStateParams σ} {dc : DeclaredCall σ} {acts : List (Act σ)} {info : CallInfo σ}
-    (h : GivenBy sp dc acts info) : info.callee = dc.callee := by
-  obtain ⟨_, _, value, nm, result, site, made⟩ := h
+theorem GivenBy.callee {prm : RowParams} {src : Source} {names : List (String × String)}
+    {place : String → Option ReferentPlace} {sp : SourceStateParams σ} {dc : DeclaredCall σ} {acts : List (Act σ)}
+    {info : CallInfo σ}
+    (h : GivenBy prm src names place sp dc acts info) : info.callee = dc.callee := by
+  obtain ⟨_, ⟨value, nm, result, site, _, made⟩, _⟩ := h
   unfold callInfoBy at made
   obtain ⟨parts, _, eq⟩ := Option.map_eq_some_iff.1 made
   cases eq
@@ -65,11 +100,18 @@ theorem GivenBy.callee {sp : SourceStateParams σ} {dc : DeclaredCall σ} {acts 
 theorem Given.contract {sp : SourceStateParams σ} {acts : List (Act σ)} {info : CallInfo σ} (h : Given sp acts info) :
     ∃ d, sp.declared info.callee = some d ∧ info.contract = d.contract ∧ info.ctx = d.ctx ∧
       info.resultTy = d.resultTy := by
-  obtain ⟨dc, declared, _, value, nm, result, site, made⟩ := h
+  obtain ⟨_, _, _, _, dc, declared, ⟨value, nm, result, site, _, made⟩, _⟩ := h
   unfold callInfoBy at made
   obtain ⟨parts, _, eq⟩ := Option.map_eq_some_iff.1 made
   cases eq
   exact ⟨dc.decl, declared, rfl, rfl, rfl⟩
+
+/-- What evaluates a call's arguments moves whole bindings and changes nothing
+else, and gives each reference the call is passed. -/
+theorem Given.evaluated {sp : SourceStateParams σ} {acts : List (Act σ)} {info : CallInfo σ} (h : Given sp acts info) :
+    Operands acts ∧ ∀ x r, (x, r) ∈ info.refs → GivesValue acts r := by
+  obtain ⟨_, _, _, _, dc, _, ⟨value, nm, result, site, each, made⟩, _⟩ := h
+  exact call_evaluates each made
 
 /-! ## The edges of a statement -/
 
@@ -98,7 +140,8 @@ def EvaluatedBy (prm : RowParams) (src : Source) (caller : String) (s : Tree) (r
 /-- The statement `s` makes a call, which its acts give `info`. -/
 def Called (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (caller : String) (s : Tree) (rd : ActReads σ)
     (fuel : Nat) (acts : List (Act σ)) (info : CallInfo σ) : Prop :=
-  ∃ dc, Making prm sp src caller s dc ∧ GivenBy sp dc acts info ∧ EvaluatedBy prm src caller s rd fuel dc acts
+  ∃ dc, Making prm sp src caller s dc ∧ GivenBy prm src rd.names rd.place sp dc acts info ∧
+    EvaluatedBy prm src caller s rd fuel dc acts
 
 /-- `Sited`, with how the acts evaluate the arguments. -/
 def SitedBy (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (caller : String) (s : Tree) (rd : ActReads σ)
@@ -109,15 +152,16 @@ def SitedBy (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (caller
 
 /-- What an edge of the statement `s` says of a call: only the statement's own
 row has a call or a start, but for the join that binds a start's result. -/
-def Sited (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (caller : String) (s : Tree) (phase : Nat)
-    (ed : SymEdge σ) : Prop :=
+def Sited (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (caller : String)
+    (names : List (String × String)) (place : String → Option ReferentPlace)
+    (s : Tree) (phase : Nat) (ed : SymEdge σ) : Prop :=
   (∀ c, ed.call = some c → (phase = 5 ∧ ed.acts = []) ∨ phase = 0 ∧
-    ∃ dc, Making prm sp src caller s dc ∧ GivenBy sp dc ed.acts c.info) ∧
+    ∃ dc, Making prm sp src caller s dc ∧ GivenBy prm src names place sp dc ed.acts c.info) ∧
   ∀ acts info, ed.start = some (acts, info) → phase = 0 ∧ Given sp acts info ∧ Starting prm src caller s info.callee
 
 theorem SitedBy.sited {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {caller : String} {s : Tree}
     {rd : ActReads σ} {fuel phase : Nat} {ed : SymEdge σ} (h : SitedBy prm sp src caller s rd fuel phase ed) :
-    Sited prm sp src caller s phase ed :=
+    Sited prm sp src caller rd.names rd.place s phase ed :=
   ⟨fun c is => (h.1 c is).imp id fun ⟨zero, dc, making, given, _⟩ => ⟨zero, dc, making, given⟩, h.2⟩
 
 section Statement
@@ -347,11 +391,13 @@ theorem make_assigned (kind : (testKind? s).getD s.prod = "set_stmt") (expr : s.
   ⟨e, call_assigned kind expr, h⟩
 
 theorem make_update {param : String} {place : Tree} {nm : String → String}
-    {result site ver : String} {acts : List (Act σ)} {info : CallInfo σ} {write : Act σ} (kind : (testKind? s).getD s.prod = "set_stmt")
+    {result site ver : String} {acts : List (Act σ)} {info : CallInfo σ} {write : Act σ}
+    (measure : rd.measure = measured? prm src) (kind : (testKind? s).getD s.prod = "set_stmt")
     (expr : s.kids.find? (·.prod == "expr") = some e) (h : declaredCall? prm sp src caller e = some dc)
-    (given : updateActs rd fuel dc param place nm result site ver = some (acts, info, write))
-    (updated : updatedBy? prm src caller s = some (param, place)) : Called prm sp src caller s rd fuel acts info :=
-  ⟨dc, make_assigned kind expr h, given_update (declared_of h) given,
+    (updated : updatedBy? prm src caller s = some (param, place))
+    (given : updateActs rd fuel dc param place nm result site ver = some (acts, info, write)) :
+    Called prm sp src caller s rd fuel acts info :=
+  ⟨dc, make_assigned kind expr h, given_update measure (declared_of h) (updated_first expr h updated) given,
     .inr ⟨(kind_of kind (by decide) (by decide)).1, _, _, _, _, _, _, _, _, updated, given⟩⟩
 
 theorem make_given (kind : (testKind? s).getD s.prod = "give_stmt") (expr : s.kids.find? (·.prod == "expr") = some e)
@@ -402,13 +448,15 @@ local macro "plain" : tactic => `(tactic|
 
 theorem NoUpdate.called {dc : DeclaredCall σ} {nm : String → String} {result site : String} {acts : List (Act σ)}
     {info : CallInfo σ} (h : NoUpdate prm sp src caller s dc)
-    (given : callInfoOf rd fuel dc nm result site = some (acts, info)) : Called prm sp src caller s rd fuel acts info :=
+    (measure : rd.measure = measured? prm src) (given : callInfoOf rd fuel dc nm result site = some (acts, info)) :
+    Called prm sp src caller s rd fuel acts info :=
   have ⟨⟨e, at_, made⟩, other⟩ := h
-  ⟨dc, ⟨e, at_, made⟩, given_of (declared_of made) given, .inl ⟨other, _, _, _, _, given⟩⟩
+  ⟨dc, ⟨e, at_, made⟩, given_of measure (declared_of made) given, .inl ⟨other, _, _, _, _, given⟩⟩
 
 /-- A start that a binding or an expression statement stands for. -/
 theorem started_sited {s e : Tree} {phase : Nat} {rd rd' : ActReads σ} {fuel fuel' : Nat} {launch : String → String}
-    {result site : String} {acts : List (Act σ)} {info : CallInfo σ} (zero : phase = 0) (at_ : RowStart s e)
+    {result site : String} {acts : List (Act σ)} {info : CallInfo σ} (measure : rd.measure = measured? prm src)
+    (zero : phase = 0) (at_ : RowStart s e)
     (form : s.prod = "let_stmt" → valueForm? s = none ∧ propagated? s = none ∧
       (formOf s).any (·.2 == "tuple") = false)
     (made : startCall prm sp src caller rd fuel e launch result site = some (acts, info)) {es : List (SymEdge σ)}
@@ -423,8 +471,8 @@ theorem started_sited {s e : Tree} {phase : Nat} {rd rd' : ActReads σ} {fuel fu
   simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at made
   obtain ⟨⟨callee, as⟩, call, d, declared, ⟨_, _⟩, given, _, _, eq⟩ := made
   cases eq
-  have made := given_of (dc := { callee, decl := d, args := as, way := .body }) declared given
-  refine ⟨zero, ⟨_, made⟩, form, e, as, at_, call.trans ?_⟩
+  have made := given_of (dc := { callee, decl := d, args := as, way := .body }) measure declared given
+  refine ⟨zero, ⟨_, _, _, _, _, made⟩, form, e, as, at_, call.trans ?_⟩
   unfold callInfoOf callInfoBy at given
   obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 given
   cases eq
@@ -469,7 +517,7 @@ theorem stmtEdges_later {s : Tree} {rd : ActReads σ} {fuel : Nat} (some_ : stmt
 
 set_option maxHeartbeats 16000000 in
 /-- A statement's edges carry a call or a start only as `SitedBy` says. -/
-theorem stmtEdges_sitedBy {s : Tree} {rd : ActReads σ} {fuel : Nat} :
+theorem stmtEdges_sitedBy {s : Tree} {rd : ActReads σ} {fuel : Nat} (measure : rd.measure = measured? prm src) :
     ∀ ed ∈ stmtEdges prm sp src f pt s rd fuel, SitedBy prm sp src f.name s rd fuel pt.phase ed := by
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
@@ -484,7 +532,7 @@ theorem stmtEdges_sitedBy {s : Tree} {rd : ActReads σ} {fuel : Nat} :
     simp only [callEdgeWith]
     split
     · rename_i given
-      exact calling_mk (makes.called given)
+      exact calling_mk (makes.called measure given)
     · exact calling_nil
   have hCall : ∀ (k : Nat) q (dc : DeclaredCall σ) after, NoUpdate prm sp src f.name s dc →
       Calling prm sp src f.name s rd fuel (callEdge k q dc after) := fun k q dc after => hWith [] k q dc after
@@ -523,7 +571,7 @@ theorem stmtEdges_sitedBy {s : Tree} {rd : ActReads σ} {fuel : Nat} :
         obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
         refine ⟨rfl, fun c is => ?_⟩
         cases is
-        exact making_.called given
+        exact making_.called measure given
       · exact calling_nil
     · refine calling_flat ?_
       rintro ⟨_, _⟩
@@ -544,7 +592,7 @@ theorem stmtEdges_sitedBy {s : Tree} {rd : ActReads σ} {fuel : Nat} :
     intro q e zero at_ form
     simp only [startEdge]
     split
-    · exact started_sited zero at_ form (by assumption) (hEdge _ _ _ _)
+    · exact started_sited measure zero at_ form (by assumption) (hEdge _ _ _ _)
     · exact hNil
   have hApart : ∀ es, apart = some es → Quiet es := by
     intro es h
@@ -591,7 +639,7 @@ theorem stmtEdges_sitedBy {s : Tree} {rd : ActReads σ} {fuel : Nat} :
       | (refine Calling.sited (calling_flat ?_) (by assumption)
          rintro ⟨⟨_, _⟩, _⟩
          exact hWith _ _ _ _ _ (by plain))
-      | exact (hUpdate _ _ _ _ _ _ (make_update (by assumption)
+      | exact (hUpdate _ _ _ _ _ _ (make_update measure (by assumption)
           (by first | assumption | with_unfolding_all assumption) (by assumption) (by assumption) (by assumption))).sited
           (by assumption)
       | exact hStart _ _ (by assumption)
@@ -608,9 +656,9 @@ theorem stmtEdges_sitedBy {s : Tree} {rd : ActReads σ} {fuel : Nat} :
       | (dsimp only)
 
 /-- A statement's edges carry a call or a start only as `Sited` says. -/
-theorem stmtEdges_sited {s : Tree} {rd : ActReads σ} {fuel : Nat} :
-    ∀ ed ∈ stmtEdges prm sp src f pt s rd fuel, Sited prm sp src f.name s pt.phase ed :=
-  fun ed mem => (stmtEdges_sitedBy ed mem).sited
+theorem stmtEdges_sited {s : Tree} {rd : ActReads σ} {fuel : Nat} (measure : rd.measure = measured? prm src) :
+    ∀ ed ∈ stmtEdges prm sp src f pt s rd fuel, Sited prm sp src f.name rd.names rd.place s pt.phase ed :=
+  fun ed mem => (stmtEdges_sitedBy measure ed mem).sited
 
 end Statement
 
@@ -641,17 +689,20 @@ theorem names_acts {caller : String} {marked : Bool} {e : Tree} {name nm : Strin
 /-- The edges of a stage of a result list start nothing. A call of theirs is the
 one the stage's expression is, and where that expression is a call each of them
 has it. -/
-theorem listEdges_called {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : Nat} {second : Bool} :
+theorem listEdges_called {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : Nat} {second : Bool}
+    (measure : rd.measure = measured? prm src) :
     ∀ ed ∈ listEdges prm sp src f pt rd fuel es i second, ed.start = none ∧
       (∀ c, ed.call = some c → ∃ e dc, listedExpr rd.names es i second = some e ∧
-        declaredCall? prm sp src f.name e = some dc ∧ GivenBy sp dc ed.acts c.info) ∧
+        declaredCall? prm sp src f.name e = some dc ∧
+          GivenBy prm src (stageNames rd.names pt.pos es i) rd.place sp dc ed.acts c.info) ∧
       ∀ e name, listedExpr rd.names es i second = some e → Names prm src f.name false e name → ed.call ≠ none := by
   unfold listEdges
   extract_lets nm value
-  have hValue : ∀ rd e leaves, ∀ ed ∈ value rd e leaves, ed.start = none ∧
-      (∀ c, ed.call = some c → ∃ dc, declaredCall? prm sp src f.name e = some dc ∧ GivenBy sp dc ed.acts c.info) ∧
+  have hValue : ∀ (rd : ActReads σ), rd.measure = measured? prm src → ∀ e leaves, ∀ ed ∈ value rd e leaves, ed.start = none ∧
+      (∀ c, ed.call = some c → ∃ dc, declaredCall? prm sp src f.name e = some dc ∧
+        GivenBy prm src rd.names rd.place sp dc ed.acts c.info) ∧
       ∀ name, Names prm src f.name false e name → ed.call ≠ none := by
-    intro rd e leaves ed mem
+    intro rd measure e leaves ed mem
     simp only [value] at mem
     split at mem
     · rename_i called
@@ -661,7 +712,7 @@ theorem listEdges_called {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : N
         obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
         refine ⟨rfl, fun c is => ?_, fun _ _ => Option.some_ne_none _⟩
         cases is
-        exact ⟨_, called, given_of (declared_of called) given⟩
+        exact ⟨_, called, given_of measure (declared_of called) given⟩
       · cases mem
     · rename_i object
       split at mem
@@ -688,11 +739,13 @@ theorem listEdges_called {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : N
     · rename_i whole
       have listed : listedExpr rd.names es i second = some e := by
         simp only [listedExpr, there, Option.bind_some, whole]
+      have scope : stageNames rd.names pt.pos es i = rd.names := by
+        simp only [stageNames, there, Option.bind_some, whole]
       intro ed mem
-      obtain ⟨start, call, has⟩ := hValue _ _ _ ed mem
+      obtain ⟨start, call, has⟩ := hValue _ measure _ _ ed mem
       refine ⟨start, fun c is => ?_, fun e' name listed' named => ?_⟩
       · obtain ⟨dc, called, given⟩ := call c is
-        exact ⟨e, dc, listed, called, given⟩
+        exact ⟨e, dc, listed, called, by rw [scope]; exact given⟩
       · obtain rfl := Option.some.inj (listed.symm.trans listed')
         exact has name named
     · rename_i m whole
@@ -700,11 +753,13 @@ theorem listEdges_called {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : N
       · rename_i second_
         have listed : listedExpr rd.names es i second = some ((rowExprs m.stmt).headD e) := by
           simp only [listedExpr, there, Option.bind_some, whole, second_, ↓reduceIte]
+        have scope : stageNames rd.names pt.pos es i = m.names pt.pos ++ rd.names := by
+          simp only [stageNames, there, Option.bind_some, whole]
         intro ed mem
-        obtain ⟨start, call, has⟩ := hValue _ _ _ ed mem
+        obtain ⟨start, call, has⟩ := hValue _ (by exact measure) _ _ ed mem
         refine ⟨start, fun c is => ?_, fun e' name listed' named => ?_⟩
         · obtain ⟨dc, called, given⟩ := call c is
-          exact ⟨_, dc, listed, called, given⟩
+          exact ⟨_, dc, listed, called, by rw [scope]; exact given⟩
         · obtain rfl := Option.some.inj (listed.symm.trans listed')
           exact has name named
       · rename_i first_
@@ -727,18 +782,35 @@ def Rowed (f : SourceFn) (pt : SourcePt) (s0 s : Tree) : Prop :=
   pt.phase = 0 ∧ partMove? (scopeAt f pt.pos) s0.stmt = none ∧ s = s0.stmt ∨
     pt.phase = afterPartMove ∧ ∃ m, partMove? (scopeAt f pt.pos) s0.stmt = some m ∧ s = m.stmt
 
+/-- The names in scope there. -/
+def rowNames (f : SourceFn) (pos : SPos) (s0 : Tree) : List (String × String) :=
+  match partMove? (scopeAt f pos) s0.stmt with
+  | none => scopeAt f pos
+  | some m => m.names pos ++ scopeAt f pos
+
+theorem rowNames_whole {f : SourceFn} {pos : SPos} {s0 : Tree} (h : partMove? (scopeAt f pos) s0.stmt = none) :
+    rowNames f pos s0 = scopeAt f pos := by
+  simp only [rowNames, h]
+
+theorem rowNames_moved {f : SourceFn} {pos : SPos} {s0 : Tree} {m : PartMove}
+    (h : partMove? (scopeAt f pos) s0.stmt = some m) : rowNames f pos s0 = m.names pos ++ scopeAt f pos := by
+  simp only [rowNames, h]
+
 /-- An edge with a call or a start is of the row that evaluates its arguments, a
 stage of a result list among them, but for the join that binds a start's
 result. -/
 theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed : SymEdge σ}
     (h : ed ∈ symEdgesOf prm sp src f pt) (has : ed.call ≠ none ∨ ed.start ≠ none) :
     (pt.phase = 5 ∧ ed.start = none ∧ ed.acts = []) ∨ (listStage? prm src f.name s0.stmt pt.phase = none ∧
-      ∃ s, Rowed f pt s0 s ∧ ∃ x : SymEdge σ, Sited prm sp src f.name s 0 x ∧ x.start = ed.start ∧
+      ∃ s, Rowed f pt s0 s ∧ ∃ x : SymEdge σ,
+        Sited prm sp src f.name (rowNames f pt.pos s0) (referentPlaceAt f pt.pos) s 0 x ∧ x.start = ed.start ∧
         x.call.map (·.info) = ed.call.map (·.info) ∧ (ed.call ≠ none → x.acts = ed.acts)) ∨
       ∃ es i second, listStage? prm src f.name s0.stmt pt.phase = some (es, i, second) := by
-  have off : ∀ {s : Tree} {ph : Nat} {x : SymEdge σ}, Sited prm sp src f.name s ph x → (x.call ≠ none ∨ x.start ≠ none) →
+  have off : ∀ {names : List (String × String)} {place : String → Option ReferentPlace} {s : Tree} {ph : Nat}
+      {x : SymEdge σ},
+      Sited prm sp src f.name names place s ph x → (x.call ≠ none ∨ x.start ≠ none) →
       ph = 0 ∨ ph = 5 ∧ x.start = none ∧ x.acts = [] := by
-    intro s ph x sited has
+    intro names place s ph x sited has
     cases started : x.start with
     | some y => exact .inl (sited.2 y.1 y.2 started).1
     | none =>
@@ -756,9 +828,11 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
     cases moved : partMove? (scopeAt f pt.pos) s0.stmt with
     | none =>
       simp only [moved] at h
-      have sited := stmtEdges_sited ed h
+      have sited := stmtEdges_sited (by exact rfl) ed h
       rcases off sited has with zero | five
-      · exact .inr (.inl ⟨rfl, _, .inl ⟨zero, moved, rfl⟩, ed, zero ▸ sited, rfl, rfl, fun _ => rfl⟩)
+      · rw [zero] at sited
+        exact .inr (.inl ⟨rfl, _, .inl ⟨zero, moved, rfl⟩, ed, by rw [rowNames_whole moved]; exact sited, rfl, rfl,
+          fun _ => rfl⟩)
       · exact .inl five
     | some m =>
       simp only [moved] at h
@@ -771,13 +845,14 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
         split at h
         · rename_i eleven
           obtain ⟨x, hx, eq⟩ := List.mem_map.1 h
-          have sited := stmtEdges_sited x hx
-          refine .inr (.inl ⟨rfl, _, .inr ⟨by simpa using eleven, m, moved, rfl⟩, x, sited, ?_⟩)
+          have sited := stmtEdges_sited (by exact rfl) x hx
+          refine .inr (.inl ⟨rfl, _, .inr ⟨by simpa using eleven, m, moved, rfl⟩, x,
+            by rw [rowNames_moved moved]; exact sited, ?_⟩)
           subst eq
           cases called : x.call with
           | none => exact ⟨rfl, rfl, fun h => absurd rfl h⟩
           | some c => exact ⟨rfl, rfl, fun _ => rfl⟩
-        · have sited := stmtEdges_sited ed h
+        · have sited := stmtEdges_sited (by exact rfl) ed h
           rcases off sited has with zero | five
           · exact absurd (by simpa using zero) notZero
           · exact .inl five
@@ -787,12 +862,13 @@ theorem symEdges_stage {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {es
     (stage : listStage? prm src f.name s0.stmt pt.phase = some (es, i, second)) {ed : SymEdge σ}
     (h : ed ∈ symEdgesOf prm sp src f pt) : ed.start = none ∧
       (∀ c, ed.call = some c → ∃ e dc, listedExpr (scopeAt f pt.pos) es i second = some e ∧
-        declaredCall? prm sp src f.name e = some dc ∧ GivenBy sp dc ed.acts c.info) ∧
+        declaredCall? prm sp src f.name e = some dc ∧
+          GivenBy prm src (stageNames (scopeAt f pt.pos) pt.pos es i) (referentPlaceAt f pt.pos) sp dc ed.acts c.info) ∧
       ∀ e name, listedExpr (scopeAt f pt.pos) es i second = some e → Names prm src f.name false e name →
         ed.call ≠ none := by
   unfold symEdgesOf at h
   simp only [stands, stage] at h
-  exact listEdges_called ed h
+  exact listEdges_called (by exact rfl) ed h
 
 /-- A point with an edge is at its statement's first row, at the row after a
 part's owner ended, at a phase the statement goes on at, or at a stage of a

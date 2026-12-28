@@ -245,6 +245,51 @@ private theorem UpdatePush.checkedArgs (u : UpdatePush R) :
 /-- The first parameter, saved result and written target have the same
 type. The fitting value of parameter zero is the one recorded by the
 marked consumption, or the one still present after a copying update. -/
+theorem Realized.ReachedWith.updateValue {K : Machine P → Prop} (reach : R.ReachedWith K m)
+    {fn j fa : Nat} {ctx : Ctx Ty} {input : AState Ty} {node : Node Ty} {body : Body Ty}
+    {target : RPlace Ty} {actuals : List (Arg Ty)} {written : List (RPlace Ty)}
+    {caller : Frame P} {entry resume : P} {dest : Place} {bindings : List (String × Held)}
+    {saved : Store} {events : List RowEvent}
+    (lookup : nodeAt? R.tc R.prog R.pr fn j = some (ctx, input, node))
+    (last : node.evs.getLast? = some (.update target fa actuals written))
+    (declared : R.prog[fa]? = some body)
+    (matched : callArgsMatch ctx R.prog (R.val m caller) saved caller.act input node.evs events
+      (.call entry bindings [dest] resume) = true) :
+    ∃ t name old, ctx.body.placeTy ctx.tc target = some t ∧
+      argumentLayoutTyped ctx.tc ctx.body target = true ∧ body.results = [t] ∧
+      (body.params[0]?).map (·.2.1) = some t ∧ bindings[0]? = some (name, Held.owned old) ∧
+      fitsTy ctx.tc t old = true ∧
+      updateMatches ctx (R.val m caller) saved caller.act input
+        (stateBeforeLast ctx input node.evs) node.evs events target [dest] old = true := by
+  simp only [callArgsMatch, last, paramTys, declared, Option.map_some, Option.getD_some,
+    List.length_map, Bool.and_eq_true] at matched
+  obtain ⟨t, name, old, param, arg, fit, same⟩ :=
+    (checked_update (c := ctx) (val := R.val m caller) (store := saved)
+      (act := caller.act) (sa := stateBeforeLast ctx input node.evs) (written := actuals)
+      (updateMatches ctx (R.val m caller) saved caller.act input
+        (stateBeforeLast ctx input node.evs) node.evs events target [dest])
+      (body.params.map (fun x : String × Ty × BindMode => x.2.1)) (bindings.take body.params.length) matched.1.1).2.2
+  have positive := (List.getElem?_eq_some_iff.mp param).1
+  rw [List.length_map] at positive
+  rw [List.getElem?_take_of_lt positive] at arg
+  rw [List.getElem?_map] at param
+  have types : ctx.body.placeTy ctx.tc target = some t ∧
+      argumentLayoutTyped ctx.tc ctx.body target = true ∧ body.results = [t] := by
+    obtain ⟨b, hb, _, hn, ctxEq⟩ := nodeAt?_some lookup
+    have h := typed_last_event reach.1.2.2.2.1 hb hn last
+    rw [ctxEq]
+    change b.placeTy R.tc target = some t ∧ argumentLayoutTyped R.tc b target = true ∧ _
+    cases hp : b.placeTy R.tc target with
+    | none => simp [evTyped, declared, hp] at h
+    | some v =>
+      simp only [evTyped, declared, hp, param, Bool.and_eq_true] at h
+      obtain rfl := Option.some.inj (beq_iff_eq.mp h.1.2)
+      exact ⟨rfl, h.1.1.1, beq_iff_eq.mp h.1.1.2⟩
+  exact ⟨t, name, old, types.1, types.2.1, types.2.2, param, arg, fit, same⟩
+
+/-- The first parameter, saved result and written target have the same
+type. The fitting value of parameter zero is the one recorded by the
+marked consumption, or the one still present after a copying update. -/
 theorem UpdatePush.oldValue (u : UpdatePush R) :
     ∃ t name old, u.ctx.body.placeTy u.ctx.tc u.target = some t ∧
       argumentLayoutTyped u.ctx.tc u.ctx.body u.target = true ∧ u.body.results = [t] ∧
@@ -252,32 +297,7 @@ theorem UpdatePush.oldValue (u : UpdatePush R) :
       fitsTy u.ctx.tc t old = true ∧
       updateMatches u.ctx (R.val u.before u.caller) u.store u.caller.act u.input
         (stateBeforeLast u.ctx u.input u.node.evs) u.node.evs u.events u.target [u.dest] old = true := by
-  have matched := u.checkedArgs.2
-  simp only [callArgsMatch, u.last, paramTys, u.declared, Option.map_some, Option.getD_some,
-    List.length_map, Bool.and_eq_true] at matched
-  obtain ⟨t, name, old, param, arg, fit, same⟩ :=
-    (checked_update (c := u.ctx) (val := R.val u.before u.caller) (store := u.store)
-      (act := u.caller.act) (sa := stateBeforeLast u.ctx u.input u.node.evs) (written := u.actuals)
-      (updateMatches u.ctx (R.val u.before u.caller) u.store u.caller.act u.input
-        (stateBeforeLast u.ctx u.input u.node.evs) u.node.evs u.events u.target [u.dest])
-      (u.body.params.map (fun x : String × Ty × BindMode => x.2.1)) (u.args.take u.body.params.length) matched.1.1).2.2
-  have positive := (List.getElem?_eq_some_iff.mp param).1
-  rw [List.length_map] at positive
-  rw [List.getElem?_take_of_lt positive] at arg
-  rw [List.getElem?_map] at param
-  have types : u.ctx.body.placeTy u.ctx.tc u.target = some t ∧
-      argumentLayoutTyped u.ctx.tc u.ctx.body u.target = true ∧ u.body.results = [t] := by
-    obtain ⟨b, hb, _, hn, ctx⟩ := nodeAt?_some u.lookup
-    have h := typed_last_event u.step.1.1.2.2.2.1 hb hn u.last
-    rw [ctx]
-    change b.placeTy R.tc u.target = some t ∧ argumentLayoutTyped R.tc b u.target = true ∧ _
-    cases hp : b.placeTy R.tc u.target with
-    | none => simp [evTyped, u.declared, hp] at h
-    | some v =>
-      simp only [evTyped, u.declared, hp, param, Bool.and_eq_true] at h
-      obtain rfl := Option.some.inj (beq_iff_eq.mp h.1.2)
-      exact ⟨rfl, h.1.1.1, beq_iff_eq.mp h.1.1.2⟩
-  exact ⟨t, name, old, types.1, types.2.1, types.2.2, param, arg, fit, same⟩
+  exact u.step.1.updateValue u.lookup u.last u.declared u.checkedArgs.2
 
 /-- The place an update writes last is apart from each place an entry `r` of its
 function's row may write through the argument it is passed. The call compared the two at the boundary before

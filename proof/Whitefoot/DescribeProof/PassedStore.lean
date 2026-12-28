@@ -1,0 +1,178 @@
+import Whitefoot.OwnProofs.ReferenceTracking
+import Whitefoot.OwnProofs.CallCover
+import Whitefoot.OwnProofs.OwnedMoves
+import Whitefoot.OwnProofs.ReferenceNames
+import Whitefoot.OwnProofs.SharesBound
+import Whitefoot.DescribeProof.PassedBase
+import Whitefoot.DescribeProof.PassedEntry
+import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
+
+/-!
+# A passed reference in the store the row leaves (part L8)
+
+The entry node and the parameter declaration are read at the caller.
+Agreement of the mode with the actual value is used only for the capture.
+A binding the row consumed holds no reference (`moved_owned`), and the one the
+base of a passed range lies in still holds a value.
+-/
+
+namespace Kernel.DescribeProof.EntryRows
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+  {received : start.Formed} {w : Witness R} {permits : HostPermits}
+
+/-- The actual selection at the last event has the recorded kind of
+the parameter. An update's old value precedes the listed arguments. -/
+private theorem passed_kind {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P Ty)
+    {runs : Nat → String → Option Bool} {initial : List (String × Held)}
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
+    (formed : referencesFormed d.R.prog runs initial = true)
+    (after : ReferenceKinds.HeldSo d.b (runs d.fn) d.store d.f.act)
+    {entry resume : P} {args : List (String × Held)} {dests : List Place}
+    (ctl : d.ctl = .call entry args dests resume) {fa : Nat} {cb : Body Ty}
+    {e : Ev Ty} {ws : List (RPlace Ty)} (last : d.node.evs.getLast? = some e)
+    (callee : e.callee = some (fa, ws)) (body : d.R.prog[fa]? = some cb)
+    {x : String} {t : Ty} {v : Held} (param : (x, t, BindMode.ref) ∈ cb.params)
+    (passed : (x, v) ∈ args) (target : v.targets.isSome = true) :
+    v.base.isSome = (runs fa x).isSome := by
+  obtain ⟨⟨_, bind⟩, checked⟩ := d.checkedCall ctl last callee body
+  obtain ⟨k, hk⟩ := List.mem_iff_getElem?.1 param
+  obtain ⟨v', member, i, p, pos, arg, _, selected, _⟩ := checked.atParam bind hk
+  have eq : v' = v := Option.some.inj ((bind.lookup member).symm.trans (bind.lookup passed))
+  subst v' k
+  have shape : ∃ sel, v.sel? = some sel ∧ v.base.isSome = sel.run?.isSome := by
+    cases v with
+    | owned => cases target
+    | ref q ks => exact ⟨.one q, rfl, rfl⟩
+    | range b es ks => exact ⟨.elems b es, rfl, rfl⟩
+  obtain ⟨sel, selects, base⟩ := shape
+  rw [base]
+  apply congrArg Option.isSome
+  refine ReferenceKinds.argument_kind d.toRowWhole named formed after body (ws := ws) (off := callOffset e)
+    (StructuralRow.split_last last) ?_ arg hk (selected.formed.trans selects)
+  rcases Ev.callee_some callee with ⟨xs, dest, rfl⟩ | ⟨q, xs, rfl⟩
+  · exact .inl ⟨rfl, dest, false, rfl⟩
+  · exact .inr ⟨rfl, q, rfl⟩
+
+/-- With no element type neither a written range nor a selected range
+is possible, even if the list of selected elements is empty. -/
+private theorem passed_mode (h : DescribePremises w permits src env start received)
+    {rty : (R.setting src).Ty} {t : R.BodyTy} {v : Held} {mode : Option RangeMode} {recorded : Option Bool}
+    (own : R.ownType src rty = some t)
+    (kind : (v.base.isNone || ((R.cells src).rangeElem? t).isSome) = true)
+    (written : mode.isSome = true → ((R.setting src).element rty).isSome = true)
+    (table : parameterRunMatches ((R.setting src).element rty).isSome mode recorded = true)
+    (selected : v.base.isSome = recorded.isSome) : v.base.isSome = mode.isSome := by
+  cases has : ((R.setting src).element rty).isSome with
+  | true =>
+    simp only [parameterRunMatches, has, Bool.not_true, Bool.false_or, beq_iff_eq] at table
+    rw [selected, table]
+    cases mode <;> rfl
+  | false =>
+    have ordinary : mode.isSome = false := by
+      cases hm : mode.isSome with
+      | false => rfl
+      | true => exact False.elim (by rw [written hm] at has; cases has)
+    rw [ordinary]
+    cases hv : v.base with
+    | none => rfl
+    | some _ =>
+      have found : ((R.cells src).rangeElem? t).isSome = true := by simpa [hv] using kind
+      obtain ⟨el, elem⟩ := Option.isSome_iff_exists.1 found
+      rw [h.types.ranges rty t el own elem] at has
+      cases has
+
+/-- A binding of the activation that a completed row consumed whole is declared
+to own its value, so it held no reference before the row. -/
+private theorem moved_owned {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P Ty)
+    (names : ReferenceNames.Names d.m.store d.f.act d.b) {y : String}
+    (moved : ∃ a ∈ RowEvent.accesses d.events, a.kind = .consume ∧ a.place = Place.binding d.f.act y) {held : Held}
+    (root : d.m.store.root? (.binding d.f.act y) = some held) : held.targets = none := by
+  obtain ⟨a, mem, take, at_⟩ := moved
+  obtain ⟨t, decl⟩ := OwnedMoves.moved_own d mem take at_
+  cases targets : held.targets with
+  | none => rfl
+  | some ts => exact absurd rfl (SharesKept.own_free d.reached d.body decl names y held ts root targets)
+
+theorem passed_store (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
+    (ready : Ready m s f) (found : m.strand? s = some strand)
+    {st : State (R.setting src)} {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    (state : R.stateAt src (SPt.of f.point) = some st)
+    (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).owedCalls)
+    {store : Store} {events : List RowEvent} {c : Control SourcePt} {pt : SourcePt} {args : List (String × Held)}
+    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
+    (enters : Entering c pt args)
+    {a a1 : ArrivalAt (R.setting src)} {inputs values : SValuation → Prop}
+    (given : ArgumentsGiven R src m s f st before info a inputs store events c a1 values)
+    {v : SValuation} (hv : values v) (cover : CoversUnder (R.setting src) (st.applyAll before) a1 v)
+    {x r : String} {u : Held} {ty rty : (R.setting src).Ty}
+    (ref : info.refs.lookup x = some r)
+    (content : contentIn (evalAll (R.setting src) v (st.applyAll before)) ((st.applyAll before).canon r) = some u)
+    (type : (st.applyAll before).tyOf ((st.applyAll before).canon r) = some ty)
+    (referent : (R.setting src).referent ty = some rty) :
+    u.targets = some (heldPlaces u) ∧ selectorRootsLive store u = true ∧
+    (∀ q ∈ heldPlaces u, a1.store.get? q = store.get? q) ∧
+    (∀ y, (∃ a ∈ RowEvent.accesses events, a.kind = .consume ∧ a.place = Place.binding f.act y) →
+      ∀ held, m.store.root? (.binding f.act y) = some held → held.targets = none) ∧
+    (∀ b, u.base = some b → ∀ y, b.toPlace.root = .binding f.act y → store.root? (.binding f.act y) ≠ none) ∧
+    ∃ boundary p, boundaryOf (R.functions src) info.callee = some boundary ∧ p ∈ boundary.params ∧
+      p.name = x ∧ (∃ rt, ReferenceAt (R.cells src) store rt p.type u) ∧
+      (∀ sig, R.SignatureOf src pt info.callee sig →
+        ∃ q, captureTyped (R.setting src) rty (sig.ranges.lookup x) store q u = true) := by
+  obtain ⟨_, _, i, g, sig, node, mem, point, name, key, lookup, entered, unique⟩ :=
+    passed_entry h free so ready found state listed ran enters
+  obtain ⟨param, passed, target, entry, dests, resume, ctl⟩ :=
+    reference_call ran enters.passes given (owed_formed h.accepts listed state) hv cover ref content type
+  subst c
+  have same : entry = pt := Entering.unique (.inl ⟨dests, resume, rfl⟩) enters
+  subst entry
+  have reach := newest_reached so.execution
+  obtain ⟨owned, agreed⟩ := Others.owned_reached h free reach
+  obtain ⟨live, strand', there, _, pending, mode, rest, stack⟩ := ready
+  have sameStrand : strand' = strand := Option.some.inj (there.symm.trans found)
+  subst strand'
+  have running : RunningFrame (w.realized src env start received).code (w.realized src env start received).env
+      m s strand f := ⟨reach, live, found, pending, mode, rest, stack⟩
+  have row : (w.realized src env start received).result m strand f =
+      .ok store events (.call pt args dests resume) := ran
+  obtain ⟨_, _, _, _, _, _, at'⟩ := SharesKept.at_of owned running row
+  let d : RowDone (Started SiteCode) SourcePt R.BodyTy := SharesKept.contextOf owned agreed running stack row at'
+  obtain ⟨_, fa, cb, _, _, enter, body, _⟩ := rowCallArguments d rfl
+  have eq : fa = i := (Prod.mk.inj (Option.some.inj (enter.symm.trans node))).1
+  subst fa
+  obtain ⟨_, fa', _, _, _, _, enter', last', called', _⟩ := callEdge at'.atNode at'.control
+  have sameFn : fa' = i := (Prod.mk.inj (Option.some.inj (enter'.symm.trans enter))).1
+  subst fa'
+  obtain ⟨⟨_, bind⟩, _⟩ := d.checkedCall rfl last' called' body
+  obtain ⟨boundary, p, of_g, hp, pname, inBody, own, _, written, table⟩ :=
+    passed_parameter h body bind.distinct mem key (by rw [← point]; exact node) lookup entered param referent
+  obtain ⟨targets, fit, kind, selectors, kept⟩ :=
+    passed_contents d rfl enter body inBody passed given.2.2.2.2.1
+  rw [name] at of_g
+  have names : ReferenceNames.NamesAt (w.realized src env start received) m.store f := by
+    have held := FrameSteps.ready (ReferenceNames.nameTracking (w.realized src env start received)) owned live
+      (List.mem_of_find?_eq_some found)
+    unfold FrameSteps.Ready at held
+    simp only [mode, stack] at held
+    exact held.1.2.2
+  refine ⟨targets, selectors, kept, fun y moved held root =>
+      moved_owned d (names d.fn d.j d.b d.point d.body) moved root,
+    fun b base y root => ?_, boundary, p, of_g, hp, pname, ⟨_, fit⟩, ?_⟩
+  · obtain ⟨v', one, two, _⟩ := entry_pair bind.names bind.copies inBody
+    have eq : u = v' := Option.some.inj ((bind.lookup passed).symm.trans (bind.lookup one))
+    rw [← eq] at two
+    exact base_present d rfl last' called' body bind.fresh inBody two base root
+  intro other actual
+  rw [(unique other).1 actual]
+  have initial := ReferenceKinds.held_before h.ownership.named (h.ownership.counted free)
+    h.rows.references owned live found stack
+  have after := ReferenceKinds.row_held h.ownership.named h.rows.references (h.ownership.counted free)
+    owned running stack row initial d.point d.body
+  have selected := passed_kind d h.ownership.named h.rows.references after rfl last' called' body inBody passed target
+  exact passed_capture h own fit kind (passed_mode (v := u) h own kind written table selected)
+
+end Kernel.DescribeProof.EntryRows
