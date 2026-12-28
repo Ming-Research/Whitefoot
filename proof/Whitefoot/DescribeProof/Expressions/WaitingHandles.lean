@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.Expressions.WaitingPrefix
 import Whitefoot.DescribeProof.Forms.Hidden
 import Whitefoot.DescribeProof.KnownReferents.Atomic
+import Whitefoot.DescribeProof.SiteReturns
 
 /-!
 # Every handle a waiting strand finds again (#2225)
@@ -9,6 +10,9 @@ A waiting strand's repeated lookup is compared with its row at the begin,
 and each symbolic prefix with the waiting machine. The prefix changes the
 store at the statement's bindings and states. The lookup reads neither: the
 bindings are written after it, and nothing selects a state's fallback name.
+
+`handles_read_at` takes the steps that led to the waiting machine (`LandsAt`),
+and `handlesRead_of_waiting` applies it at every described machine of a run.
 -/
 
 namespace Kernel.DescribeProof
@@ -58,21 +62,31 @@ private theorem names_nodup : ∀ {l : List String}, l.Nodup → (∀ a ∈ l, �
 
 /-- The reads of a waiting handle at each symbolic prefix. Coverage gives the
 valuation at the cut, and no expression theorem is used. -/
-theorem handlesRead_of_waiting (covered : StepStaysCovered) : EveryDescribed HandlesRead := by
-  intro R w permits src env start received h free m prior so live s f strand callers o header seen next found idle mode
+theorem handles_read_at {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
+    {start : EntryStart} {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (h : LandsAt w permits src env start received m) (covered : StepStaysCovered)
+    (tries : AttemptsMatch w src env start received)
+    (rows : ∀ n ∈ prior, RowsStayLocalIn (R.started src start received) env n)
+    (so : DescribedSoFar (R := R) src env start received m prior) : HandlesRead R src env start m prior := by
+  intro live s f strand callers o header seen next found idle mode
     frames fn fn_ tree rd fuel q written reads x p member walked name acts at_ _ later st a held row
-  obtain ⟨caller, phase, stmt, state, stands, kind, here⟩ := waiting_origin h covered free so found mode frames fn_
+  obtain ⟨caller, phase, stmt, state, stands, kind, here⟩ := waiting_origin h covered so found mode frames fn_
   have hf := List.mem_of_find?_eq_some fn_
   obtain ⟨rfl, rfl, scope⟩ := target_scope h.reads hf stands kind reads member walked fun mem =>
     direct_at h.accepts h.reads caller fn_ stands phase kind here mem
+  have plain : ∀ g, Ready m s g → g.point.caller = none := by
+    rintro g ⟨_, y, there, _, _, run, _⟩
+    obtain rfl := Option.some.inj (found.symm.trans there)
+    rw [mode] at run
+    cases run
   rcases scope with names | ⟨y, bare⟩
   · rw [names]
-    refine waiting_lookup_at h free so.execution live found idle mode frames phase fn_ stands kind member
+    refine waiting_lookup_at h tries rows so.execution live found idle mode frames phase fn_ stands kind member
       fun place near apart open_ v got => ?_
     have names : namesAt stmt.stmt f.point.pos = ((atomicTargets stmt.stmt).map fun t =>
         binderName t.1 (f.point.pos ++ [0])).flatMap fun b => [referentName b, b] := by
       simp only [namesAt, atomicBindings, List.flatMap_map]
-    refine cut_reads h covered free so caller fn_ stands phase kind row ?_ place near ?_ v got
+    refine cut_reads h covered so plain caller fn_ stands phase kind row ?_ place near ?_ v got
     · rw [names]
       refine names_nodup (KnownReferents.atomic_names (h.reads.keys fn hf) stands kind) fun a _ b hb => ?_
       obtain ⟨z, _, rfl⟩ := List.mem_map.mp hb
@@ -92,6 +106,12 @@ theorem handlesRead_of_waiting (covered : StepStaysCovered) : EveryDescribed Han
       trivial
     · rw [HandleReads]
       trivial
+
+/-- The same at every described machine of a run. -/
+theorem handlesRead_of_waiting (covered : StepStaysCovered) : EveryDescribed HandlesRead := by
+  intro R w permits src env start received h free m prior so
+  exact handles_read_at (h.lands free so.execution) covered (h.tries free)
+    (fun n _ => SiteSteps.rows_local (P := SourcePt) h.contexts.places free n) so
 
 /-- `handles_of_reads` with the reads given by its own coverage. -/
 theorem handles_of_waiting (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm) (selections : SelectionForm)

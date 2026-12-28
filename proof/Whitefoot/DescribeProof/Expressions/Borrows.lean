@@ -819,7 +819,7 @@ theorem length_taken (entries : EntriesForm) (given : OperandPremises env start 
     (placed : NamesPlaced rd.names f.readAct st b held)
     (stands : K.Stands (entriesRow (R.params src) (R.source src) f.readAct rd.names fuel holder k) acc st b) :
     (∃ t evs word ks, K.Ends b.store (entriesRow (R.params src) (R.source src) f.readAct rd.names fuel holder)
-        (.gives t evs (.ref word ks)) ∧ t.borrowedThere word = false) ∨
+        (.gives t evs (.ref word ks)) ∧ t.placeExists word = false) ∨
       Evaluated K (entriesRow (R.params src) (R.source src) f.readAct rd.names fuel holder) k (as ++ [form])
         (fun st _ v h => StandsFor rd st e name v h) (Alike E) [] acc st b held := by
   obtain ⟨w, permits, h⟩ := given.premises
@@ -896,9 +896,7 @@ theorem length_taken (entries : EntriesForm) (given : OperandPremises env start 
     exact K.bind (V := fun y (k : Held → Row Q) => withEntriesLength (fun word keys => k (.ref word keys)) y) walk
       (K.here b.store (Held.ref (map.below [Layout.lengths, es.length]) ks))
   cases present : b.store.placeExists (map.below [Layout.lengths, es.length]) with
-  | false =>
-    exact .inl ⟨b.store, evs, _, _, ends,
-      (PlaceFrame.borrowed_of_steps (by simp [Place.below])).trans present⟩
+  | false => exact .inl ⟨b.store, evs, _, _, ends, present⟩
   | true =>
     obtain ⟨wf', formed'⟩ := (given.edge (K.edge_after (DescribeProof.Formed.rootless_one rfl) edge_ taken)).formed
       h.accepts h.reads h.laws
@@ -1296,7 +1294,9 @@ theorem borrow_taken (forms : ReferencesForm) (entries : EntriesForm) (selection
         rw [how, is] at forming
         rcases length_taken entries given is selected found forming given_ edge placed stands with
           ⟨t, evs, word, ks, ends, absent⟩ | done
-        · exact .inl ⟨by rw [outright]; simp, t, evs, word, ks, ends, absent⟩
+        · exact .inl ⟨by rw [outright]; simp, t, evs, word, ks, ends, by
+            unfold Store.borrowedThere
+            rw [absent, Bool.false_and]⟩
         · exact .inr done
     have measure := fun e is' => is ⟨e, is'⟩
     have ordinary : at_.forming name ty = some form := by

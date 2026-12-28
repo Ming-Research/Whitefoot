@@ -124,8 +124,7 @@ open ReadyArrivalsProof AtomicPoints in
 /-- Recover the ordinary source point and its phase before inverting any
 particular transfer. The readiness witness belongs to the earlier row. -/
 theorem waiting_origin {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart}
-    {received : start.Formed} (h : DescribePremises w permits prog env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started prog start received) env)
+    {received : start.Formed} (h : LandsAt w permits prog env start received m) (covered : StepStaysCovered)
     (so : DescribedSoFar (R := R) prog env start received m prior)
     {st : Strand SourcePt} {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)}
     {next : SourcePt} {callers : List (Frame SourcePt)}
@@ -140,16 +139,16 @@ theorem waiting_origin {w : Witness R} {permits : HostPermits} {env : Env} {star
   have same : f = g := (List.cons.inj eq).1
   subst g
   have before := soFar_before so sub
-  have source := SiteCode.has_of_ran h.contexts.sites
-    (Home.ready_home h free (newest_reached before.execution) ready).2 ran.row
-  obtain ⟨_, fn', tree, state, _, H⟩ := FormsProof.here_of h covered free before (so.before _ sub) ready source
+  have there := h.earlier so.execution sub
+  have source := SiteCode.has_of_ran h.contexts.sites (Home.ready_home there ready).2 ran.row
+  obtain ⟨_, fn', tree, state, _, H⟩ := FormsProof.here_of there covered (so.before _ sub) ready source
   obtain rfl := Option.some.inj (H.fn_.symm.trans found)
   have staged : AtomicPoints.Staged (R.source prog) f.point := by
     obtain ⟨_, y, hit, _, _, run, rest, stack⟩ := id ready
-    have tops := (keeps h covered free earlier made before y (List.mem_of_find?_eq_some hit)).tops
+    have tops := (keeps covered earlier made there.toLandsAt before y (List.mem_of_find?_eq_some hit)).tops
     rw [run, stack, targets_run] at tops
     exact tops.staged _ List.mem_cons_self
-  obtain ⟨phase, at_⟩ := (ready_turns h covered free before (so.before _ sub) ready staged
+  obtain ⟨phase, at_⟩ := (ready_turns there covered (so.before _ sub) ready staged
     (.atomicBegin o hd next) ⟨_, _, _, _, ran.row⟩).first o hd next rfl
   have kind := at_ _ found
   unfold AtomicAt Formed.prodAt at kind
@@ -183,7 +182,7 @@ theorem direct_at (accepts : R.Accepts prog) (reads : R.Reads prog) (caller : pt
   exact (atomic_edge stands phase kind here).2 x p target
 
 theorem covered_cut {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart}
-    {received : start.Formed} (h : DescribePremises w permits prog env start received)
+    {received : start.Formed} (h : StaticPremises w permits prog env start received)
     (covered : StepStaysCovered) (caller : f.point.caller = none)
     (found : (R.source prog).fn? f.point.fn = some fn)
     (stands : stmtAt fn.body f.point.pos = some stmt) (phase : f.point.phase = 0)

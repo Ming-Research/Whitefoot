@@ -33,8 +33,7 @@ theorem at_reading (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (t
     (valid : ∀ {row acc st a}, K.Stands row acc st a → ∃ recorded, ValidWith m s f.readAct recorded st a)
     (sets : ¬ E → ∀ {acc st a}, ¬ K.Stands (.outside "the selecting key set is malformed") acc st a) :
     OperandPremises env start received m prior s f K fn rd q written where
-  premises := ⟨w, permits, h⟩
-  free := free
+  premises := ⟨w, permits, h.static⟩
   so := so
   covered := covered
   formed := formed
@@ -84,11 +83,11 @@ theorem values_of_exchange (places : PlacesStep) (forms : ReferencesForm) (entri
     reads e inside name acts x gives st a held acc row
   refine ⟨row.1.typed h.accepts h.reads h.laws fn_ reads inside gives, ?_⟩
   rintro ⟨k, u, prefix_, kept⟩ fin walk target
-  have reach := newest_reached so.execution
-  obtain ⟨good, run⟩ := row_runs h free reach ready found
+  have runs := h.runsAt free (newest_reached so.execution)
+  obtain ⟨good, run⟩ := row_runs runs ready found
   have plain := Hold.reach_redirect_nil strand (exitStackOrigins _ _ _ _ _ _ _ good run.2.1 found).1
   have takes := writes R w permits src env start received h free m prior so
-  let K := rowWalking h free reach ready found plain takes False
+  let K := rowWalking runs (h.tries free) ready found plain takes False
   have given := at_reading (s := s) (f := f) covered formed typed ways selects refs led keys others h free so
     K fn_ reads (.inl ready) (fun edge => edge) (fun stands => ⟨_, RowAt.valid stands⟩)
     (fun _ {_ _ _} stands => by
