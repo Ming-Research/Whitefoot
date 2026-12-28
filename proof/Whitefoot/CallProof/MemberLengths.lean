@@ -18,7 +18,7 @@ variable {Q T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- A changed activation belongs to the strand, including a child whose
 copies it is merging. This excludes the other case of FrameWrites. -/
-private theorem changed_act {m m' : Machine SourcePt} {src : StepSource}
+theorem changed_act {m m' : Machine SourcePt} {src : StepSource}
     (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some m')
     (lookup : m.strand? src.concerns = some st)
     (diff : ¬ (x ∈ m.store.acts ↔ x ∈ m'.store.acts)) : src.concerns <+: x.1 := by
