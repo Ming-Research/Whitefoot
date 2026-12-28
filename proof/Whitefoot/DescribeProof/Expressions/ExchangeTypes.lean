@@ -10,7 +10,7 @@ type of the same source path, even after a write has changed the version.
 
 namespace Kernel.DescribeProof.RootTypes
 
-open StateProof StateProof.Extend Formed
+open StateProof StateProof.Extend _root_.Kernel.DescribeProof.Formed
 
 variable {σ : StateSetting} {rd : ActReads σ} {B : String → Option σ.Ty}
   {fuel : Nat} {name : String} {p : Tree} {acts : List (Act σ)} {q : PlaceAt}
@@ -118,5 +118,52 @@ theorem exchange_operand_type (hl : StateLaws σ)
       rw [kept.value base, Option.bind_some, start, Option.bind_some, path] at dest
       cases dest
       exact saved
+
+
+/-- Both writes use the old operand names. In particular the type of the
+first name is carried over the second read and the first write. -/
+theorem exchange_writes_typed (hl : StateLaws σ) {x y v z : String} {l r : Tree}
+    {as bs : List (Act σ)} {left right : PlaceAt} {a b c d : Act σ}
+    (lp : placeActs rd x fuel l = some (as, left)) (rp : placeActs rd y fuel r = some (bs, right))
+    (ra : left.reading x = some a) (rb : right.reading y = some b)
+    (wc : left.writing y v = some c) (wd : right.writing x z = some d)
+    (w : WF st) (rooted : Rooted rd B st)
+    (lt : PlaceTyped rd B l o) (rt : PlaceTyped rd B r o)
+    (made : st.actsFormed (as ++ bs ++ [a, b, c, d]) = true) :
+    let before := ((st.applyAll (as ++ bs)).perform a).perform b
+    c.WritesTyped before ∧ d.WritesTyped (before.perform c) := by
+  obtain ⟨ab, tail⟩ := formed_append made
+  obtain ⟨fa, fb⟩ := formed_append ab
+  let s := st.applyAll (as ++ bs)
+  have ws : WF s := applyAll_wf hl w ab
+  have first : a.formedIn s = true ∧ (s.perform a).actsFormed [b, c, d] = true := Bool.and_eq_true_iff.mp tail
+  have second : b.formedIn (s.perform a) = true ∧ ((s.perform a).perform b).actsFormed [c, d] = true :=
+    Bool.and_eq_true_iff.mp first.2
+  have third : c.formedIn ((s.perform a).perform b) = true ∧
+      (((s.perform a).perform b).perform c).actsFormed [d] = true := Bool.and_eq_true_iff.mp second.2
+  have noA := reading_rootless _ _ _ ra
+  have noB := reading_rootless _ _ _ rb
+  have noC := writing_rootless _ _ _ _ wc
+  have wa := perform_wf hl ws first.1
+  have wb := perform_wf hl wa second.1
+  have roots : Rooted rd B s := rooted.along hl w ab (rootless_append (place_rootless lp) (place_rootless rp))
+  have keep : Keeps (st.applyAll as) s := by
+    unfold s
+    rw [State.applyAll_append]
+    exact keeps_acts hl (applyAll_wf hl w fa) fb
+  obtain ⟨t, leftTy, ax, firstWrite⟩ := exchange_operand_type hl lp w fa rooted lt keep ws roots ra first.1
+  have next : Keeps ((st.applyAll as).applyAll bs) (s.perform a) := by
+    rw [← State.applyAll_append]
+    exact keeps_act hl ws first.1
+  have one : s.actsFormed [a] = true := Bool.and_eq_true_iff.mpr ⟨first.1, rfl⟩
+  obtain ⟨_, rightTy, by_, secondWrite⟩ := exchange_operand_type hl rp (applyAll_wf hl w fa) fb
+    (rooted.along hl w fa (place_rootless lp)) rt next wa (roots.along hl ws one (rootless_one noA)) rb second.1
+  cases leftTy.symm.trans rightTy
+  have bc : (s.perform a).actsFormed [b, c] = true :=
+    Bool.and_eq_true_iff.mpr ⟨second.1, Bool.and_eq_true_iff.mpr ⟨third.1, rfl⟩⟩
+  exact ⟨firstWrite [a, b] (Bool.and_eq_true_iff.mpr ⟨first.1, Bool.and_eq_true_iff.mpr ⟨second.1, rfl⟩⟩)
+      (rootless_cons noA (rootless_one noB)) y v c wc by_,
+    secondWrite [b, c] bc (rootless_cons noB (rootless_one noC)) x z d wd
+      (((keeps_act hl wa second.1).trans (keeps_act hl wb third.1)).value ax)⟩
 
 end Kernel.DescribeProof.RootTypes
