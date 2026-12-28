@@ -14,6 +14,8 @@ takes the read, for every valuation the acts before it admit:
 - `place_formed`: a reference to the place.
 - `run_named`, `slice_named`: a reference to a run of elements.
 - `length_named`: the length of such a run.
+- `entries_formed`, `number_place_read`: a reference to the length of selected entries,
+  and the read through one.
 
 `found_then` puts such an act after others that only read (`steady`), as `found_read`
 does for the read: what the walk found is brought to the state the act is made in.
@@ -69,6 +71,51 @@ theorem act_named_plain {st : State σ} {act : Act σ} {name : String} {a : Arri
   act_named P fun v holds covers =>
     ⟨⟨[], fun _ _ => rfl, (each v holds covers [] fun _ _ => rfl).1⟩,
       fun batch fresh _ => (each v holds covers batch fresh).2⟩
+
+/-! ## The length of selected entries -/
+
+/-- The number is found the same under inputs given to values the state does not have. -/
+theorem _root_.Kernel.NumberFound.supply {st : State σ} {a : ArrivalAt σ} {v : SValuation} {ref ver : String}
+    {path : SPath} {t : RefTarget} {w : EntriesWord} (found : NumberFound st a v ref path t ver w)
+    (well : st.WellFormed = true) {batch : List (String × Option Held)}
+    (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none) : NumberFound st a (v.supply batch) ref path t ver w := by
+  have later : Later st st v (v.supply batch) := .supply well fresh
+  obtain ⟨h, _, held, _⟩ := found.number.physical
+  obtain ⟨n, mem, called⟩ := node_of_content held
+  have known := known_of_content held
+  have has_ : st.has (st.canon ref) = true := by rw [← called]; exact has_of_mem mem
+  exact {
+    one := by rw [filter_later later known has_]; exact found.one
+    valid := valid_later later known has_ found.valid
+    resolves := resolves_later later known has_ found.resolves
+    other := found.other
+    recorded := found.recorded
+    number := found.number.supply fresh }
+
+/-- The read of a place that is the length of selected entries is taken, and names the
+number the store has in the map's table, which the version gives too. -/
+theorem number_place_read (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true)
+    {a : ArrivalAt σ} {prior : SValuation → Prop} {q : PlaceAt} {name : String} {act : Act σ}
+    (reading : q.reading name = some act) (formed : act.formedIn st = true) {p : Place} {u : Owned}
+    (got : a.store.get? p = some (.owned u))
+    (each : ∀ v, prior v → CoversUnder σ st a v → ∃ w : EntriesWord, w.place = p ∧ w.value = u ∧
+      q.IsNumber st a v w ∧ ∀ ref, q.through = some ref → TargetKept σ st v ref ∧
+        ∀ ty, (st.tyOf (st.canon ref)).bind σ.referent = some ty → σ.typed u ty = true) :
+    ∃ last, ActsTaken σ st [act] a a prior last ∧
+      ∀ w, last w → contentIn (evalAll σ w (st.perform act)) ((st.perform act).canon name) = some (.owned u) := by
+  refine act_named_plain (fun x => x = some (.owned u)) fun v holds covers batch fresh => ?_
+  obtain ⟨w, at_, value, ⟨root, empty, ref, through, t, ver, _, found⟩, there⟩ := each v holds covers
+  simp only [PlaceAt.reading, root, through, empty, Option.map_some, Option.some.injEq] at reading
+  subst reading
+  obtain ⟨kept, fits⟩ := there ref through
+  subst value
+  subst at_
+  have later := found.supply well fresh
+  exact number_read laws well (coversUnder_supply batch fresh covers) formed later.valid later.one
+    (fun t' one => kept t' (by
+      rw [later.one] at one
+      cases one
+      exact found.one)) later.other later.number got fits
 
 /-- The one input of an act is of a name the state does not have. -/
 theorem own_fresh {st : State σ} {name : String} (new : st.fresh name = true) (h : Held) :
@@ -194,11 +241,13 @@ structure FormsAt (st : State σ) (a : ArrivalAt σ) (v : SValuation) (q : Place
         partKeys st (evalAll σ v st) (st.canon ref) own t = keys)
 
 /-- A reference to a place its acts name is formed, and names the place with the key sets
-its root or the reference it is formed through has. -/
+its root or the reference it is formed through has. A place that is the length of
+selected entries is formed through the reference to it, with its key sets. -/
 theorem place_formed (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {a : ArrivalAt σ}
     {prior : SValuation → Prop} {q : PlaceAt} {name : String} {ty : σ.Ty} {act : Act σ}
     (forming : q.forming name ty = some act) (formed : act.formedIn st = true) {p : Place} {keys : List Place}
-    (each : ∀ v, prior v → CoversUnder σ st a v → q.Is st a v p ∧ FormsAt st a v q keys) :
+    (each : ∀ v, prior v → CoversUnder σ st a v → (q.Is st a v p ∧ FormsAt st a v q keys) ∨
+      ∃ w : EntriesWord, w.place = p ∧ w.keys = keys ∧ q.IsNumber st a v w) :
     ∃ last, ActsTaken σ st [act] a a prior last ∧
       ∀ w, last w → contentIn (evalAll σ w (st.perform act)) ((st.perform act).canon name) = some (.ref p keys) := by
   cases root : q.root with
@@ -210,7 +259,9 @@ theorem place_formed (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
       simp only [Act.formedIn, Bool.and_eq_true] at formed
       exact formed.1.1
     refine act_named (fun x => x = some (.ref p keys)) fun v holds covers => ?_
-    obtain ⟨is_, there⟩ := each v holds covers
+    rcases each v holds covers with ⟨is_, there⟩ | ⟨_, _, _, unknown, _⟩
+    swap
+    · exact absurd (root.symm.trans unknown) (by simp)
     obtain ⟨valid, alike, whole, rooted, read⟩ := there.root r root
     have given_ := fun (batch : List (String × Option Held)) (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none) =>
       form_taken (v := v.supply batch) laws well formed (by rw [placeUnder_supply fresh]; exact (is_.1 r root).1) valid
@@ -238,7 +289,15 @@ theorem place_formed (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
         simp only [Act.formedIn, Bool.and_eq_true] at formed
         exact formed.1.1.1.1.1
       refine act_named (fun x => x = some (.ref p keys)) fun v holds covers => ?_
-      obtain ⟨is_, there⟩ := each v holds covers
+      rcases each v holds covers with ⟨is_, there⟩ | ⟨w, at_, carried, _, empty, ref', through', t, ver, _, found⟩
+      swap
+      · cases through.symm.trans through'
+        rw [← empty] at found
+        have given_ := fun (batch : List (String × Option Held)) (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none) =>
+          number_form (v := v.supply batch) laws well formed (found.supply well fresh)
+        exact ⟨⟨[], fun _ _ => rfl, (given_ [] fun _ _ => rfl).1⟩, fun batch fresh _ =>
+          ⟨(given_ batch fresh).2.1.trans (congrArg₂ (fun q ks => some (Held.ref q ks)) at_ carried),
+            (given_ batch fresh).2.2⟩⟩
       obtain ⟨valid, carried, of_⟩ := there.through root ref through
       obtain ⟨⟨t, one, place⟩, _, _⟩ := is_.2 ref through
       obtain ⟨known, has_⟩ := through_known place
@@ -262,6 +321,23 @@ theorem place_formed (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
           (congrArg (fun own => (Option.map Held.selectors own).getD []) (own_given v name _))
       · obtain ⟨iff_, content, isVal⟩ := given_ batch fresh
         exact ⟨content.trans (congrArg (fun ks => some (Held.ref p ks)) (iff_.1 taken)), isVal⟩
+
+/-- A reference to the length of selected entries is formed below the selection a
+reference holds, and names the map's number with the selection's key sets. -/
+theorem entries_formed (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {a : ArrivalAt σ}
+    {prior : SValuation → Prop} {name ref : String} {path : SPath} {ty : σ.Ty}
+    (formed : (Act.refPart name ref path ty : Act σ).formedIn st = true) {m : Place} {es ks : List Place}
+    (each : ∀ v, prior v → CoversUnder σ st a v → path = [.field "len"] ∧
+      contentIn (evalAll σ v st) (st.canon ref) = some (.range ⟨m, true⟩ es ks) ∧ EntriesFacts st a v ref m es ks) :
+    ∃ last, ActsTaken σ st [.refPart name ref path ty] a a prior last ∧
+      ∀ w, last w → contentIn (evalAll σ w (st.perform (.refPart name ref path ty)))
+        ((st.perform (.refPart name ref path ty)).canon name) =
+          some (.ref (m.below [Layout.lengths, es.length]) ks) := by
+  refine act_named_plain (fun x => x = some (.ref (m.below [Layout.lengths, es.length]) ks))
+    fun v holds covers batch fresh => ?_
+  obtain ⟨rfl, content, facts⟩ := each v holds covers
+  obtain ⟨_, _, found⟩ := entries_found well formed content facts
+  exact number_form (v := v.supply batch) laws well formed (found.supply well fresh)
 
 /-! ## A reference to a run of elements -/
 

@@ -535,7 +535,7 @@ theorem applied_typed (reads : StateReading src prm sp bound) (hf : f ∈ src.fn
   refine ⟨?_, ?_, key, called, fun a ha => ?_⟩
   rotate_right
   · rw [back, written_expr]
-    refine (reads.borrows f hf _ mem).1 (m.written a) ?_
+    refine reads.borrows f hf _ mem (m.written a) ?_
     have listed : ∀ {e : Tree} {args : List Tree}, rowApplied prm src e = some (r, args) →
         valueOperands prm src e = args := by
       intro e args h

@@ -147,6 +147,20 @@ theorem throughReadPlace_supply {st : State σ} {v : SValuation} {batch : List (
   have holds : ∀ memo, RefTarget.selected (v.supply batch) memo t = RefTarget.selected v memo t := fun _ => rfl
   simp only [throughReadPlace, throughPlace_supply fresh, evalAll_supply v st batch fresh, places, holds]
 
+/-- The number is the same under inputs given to values the state does not have. -/
+theorem _root_.Kernel.NumberAt.supply {st : State σ} {v : SValuation} {s : Store} {ref ver : String} {t : RefTarget}
+    {path : SPath} {w : EntriesWord} (n : NumberAt st v s ref t path ver w) {batch : List (String × Option Held)}
+    (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none) : NumberAt st (v.supply batch) s ref t path ver w := by
+  have memo := evalAll_supply v st batch fresh
+  exact {
+    canonical := n.canonical
+    version := n.version
+    present := by rw [memo]; exact n.present
+    physical := by rw [memo]; exact n.physical
+    table := n.table
+    immutable := by rw [throughPlace_supply fresh]; exact n.immutable
+    source := by rw [memo]; exact n.source }
+
 /-- The read of a place its acts name is taken, and names what the store has there. -/
 theorem place_read (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) (runs : RunsListed σ st)
     {a : ArrivalAt σ} {prior : SValuation → Prop} {q : PlaceAt} {name : String} {act : Act σ}

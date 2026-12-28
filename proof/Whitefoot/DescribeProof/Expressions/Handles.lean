@@ -212,7 +212,7 @@ def HandlesRead (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     HandleReads m f.readAct a.store (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p
       fun _ => .outside "end of handle resolution")
 
-theorem handles_of_reads (places : PlacesStep) (forms : ReferencesForm)
+theorem handles_of_reads (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
     (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (others : OthersAndAtomic)
@@ -227,7 +227,7 @@ theorem handles_of_reads (places : PlacesStep) (forms : ReferencesForm)
     (fun edge => edge) (fun stands => ⟨_, HandleAt.valid stands⟩)
   have safe := checked R w permits src env start received h free m prior so live s f strand callers o header seen next
     found idle mode frames fn fn_ tree rd fuel q written reads x p member walked name acts at_ gives later st a held row
-  have result := (operands_taken places forms given fuel).1.places fuel (Nat.le_refl _) p (target_place member)
+  have result := (operands_taken places forms entries given fuel).1.places fuel (Nat.le_refl _) p (target_place member)
     walked fuel name acts at_ gives later st a held [] (fun _ => .outside "end of handle resolution")
     ⟨row.1, row.2.2⟩ (given.namesPlaced row) ⟨safe, (fun _ mem => by cases mem), row.2.1⟩
   obtain ⟨actual, ran, taken⟩ := result.taken

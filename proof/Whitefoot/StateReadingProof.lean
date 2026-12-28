@@ -106,16 +106,9 @@ def rowKeyRead (prm : RowParams) (src : Source) (e : Tree) : Bool :=
     | _ => true
   | _ => true
 
-/-- Whether an expression takes the value of no borrow of a place, and borrows no
-length of selected entries. -/
+/-- Whether an expression takes the value of no borrow of a place. -/
 def borrowsPlain (prm : RowParams) (src : Source) (e : Tree) : Bool :=
-  (valueOperands prm src e).all (fun a => (borrowedOutright (atomExpr a)).isNone) &&
-    match borrowedOutright e with
-    | none => true
-    | some p =>
-      match measured? prm src p with
-      | some (_, .entries) => false
-      | _ => true
+  (valueOperands prm src e).all fun a => (borrowedOutright (atomExpr a)).isNone
 
 /-- Whether an expression that constructs a value without a field writes none. -/
 def nullaryRead (prm : RowParams) (src : Source) (e : Tree) : Bool :=
@@ -203,16 +196,10 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     rw [target] at h
     exact eq_of_beq h
   borrows := by
-    intro f hf x hx
+    intro f hf x hx a ha
     have h := List.all_eq_true.mp (List.all_eq_true.mp facts.borrows f hf) x hx
     unfold borrowsPlain at h
-    rw [Bool.and_eq_true, List.all_eq_true] at h
-    refine ⟨fun a ha => Option.isNone_iff_eq_none.1 (h.1 a ha), fun p borrowed b is => ?_⟩
-    have refused := h.2
-    rw [borrowed] at refused
-    dsimp only at refused
-    rw [is] at refused
-    cases refused
+    exact Option.isNone_iff_eq_none.1 (List.all_eq_true.1 h a ha)
   nullary := by
     intro f hf x hx ck tag kids target
     have h := List.all_eq_true.mp (List.all_eq_true.mp facts.nullary f hf) x hx

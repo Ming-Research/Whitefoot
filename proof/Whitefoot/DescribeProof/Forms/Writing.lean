@@ -190,7 +190,8 @@ theorem does_target (row : AtRow R src env entryStart m prior s f st0 strand fn 
           have all := row.formed _ after mem
           rw [actsFormed_append, Bool.and_eq_true] at all
           simpa only [State.actsFormed, Bool.and_true] using all.2
-        refine writing_written writes (is w holds covers there (writing_inUse writes used)) ?_
+        refine writing_written writes
+          ((is w holds covers there (writing_inUse writes used)).written writes used) ?_
         rw [State.applyAll_append] at covers ⊢
         exact valued_kept row.laws walked (acts_wellFormed row.laws row.wellFormed formed.1) formed.2
           (place_rootless found) value w holds covers

@@ -1,8 +1,17 @@
 import Fixtures.ChapterSetting
 import Fixtures.RowActsInstances
 import Fixtures.MapMeasures
+import Fixtures.NumberChecks
 
-/-! The selected entries are supplied at entry. Only their length is observed [PRE-1, MSR-1]. -/
+/-!
+# Borrowing the length of selected entries [PRE-1, MSR-1, REF-2]
+
+The entries are selected already when the borrow starts, and only their length is
+observed. The first part takes the borrow from the source: what the row gives and the
+acts the reading gives, at the declared entry type, with a known referent and without.
+The second applies the state's own theorems (`entries_formed`, `number_place_read`) to
+selections of no, one and two keys, and to one of as many keys of another set.
+-/
 
 namespace EntriesBorrow
 
@@ -12,49 +21,61 @@ private def setting : StateSetting :=
   { ChapterSettingCases.input.chapterSetting with
     rowPaths := fun _ _ => [{ path := [], selection := .measure "len" }] }
 
+private def scalar : MT := .ref (.one Ty.u64)
+private def entriesTy : MT := .ref (.one (Ty.prelude "Entries" [Ty.u8]))
+
+/-! ## From the source -/
+
 private def text : String :=
   "fn walk(before: &Entries<u8>) -> result: u64 reads(before.len) {\n" ++
   "  let length = &before^.len;\n  return length^;\n}\n"
 
+/-- The borrow is the second statement and its holder a local, as in
+`share2-pos-entries-length-reference-across-loop-rounds-one-object`. -/
+private def second : String :=
+  "fn walk(m: &ConcurrentHashMap<u8>, first: &KeySet) -> result: u64 reads(m), reads(first) {\n" ++
+  "  let before = &m^[first^];\n  let length = &before^.len;\n  return length^;\n}\n"
+
+private def act : ActId := ([], 0)
+private def table := Place.binding act "table"
+private def keySet := Place.binding act "keys"
+
 /-- Compare the row with the map's number word and check the generated acts
 at the declared entry type, both with and without a known referent root. -/
-private def observed (known : Bool) : Option (Bool × Bool × Bool × Bool × Bool) := do
-  let .derived tree _ := judgeRecord .source (bytesOf text) | none
+private def observed (program : String) (n : Nat) (known : Bool) : Option (Bool × Bool × Bool × Bool × Bool) := do
+  let .derived tree _ := judgeRecord .source (bytesOf program) | none
   let src := readSource tree
   let f ← src.fn? "walk"
-  let (_, e) ← (typedExprs f).find? fun x => x.1 == [0] && (borrowedOutright x.2).isSome
+  let (_, e) ← (typedExprs f).find? fun x => x.1 == [n] && (borrowedOutright x.2).isSome
   let [atom] := e.kids | none
-  let names := scopeAt f [0]
+  let names := scopeAt f [n]
   let r ← names.lookup "before"
   let prm : RowParams := { Fixture.params with measure := fun _ _ => some .entries }
   let rd : ActReads setting :=
-    { names, referent := if known then referentAt f [0] else fun _ => none,
-      place := if known then referentPlaceAt f [0] else fun _ => none,
-      litTy := fun _ => none, exprTy := fun _ => some (.ref (.one Ty.u64)), measure := measured? prm src }
-  let act : ActId := ([], 0)
-  let table := Place.binding act "table"
-  let keys := Place.binding act "keys"
-  let selection := Held.range table.keyedBase [table.entry [], table.entry [0, 255]] [keys]
+    { names, referent := if known then referentAt f [n] else fun _ => none,
+      place := if known then referentPlaceAt f [n] else fun _ => none,
+      litTy := fun _ => none, exprTy := fun _ => some scalar, measure := measured? prm src }
+  let selection := Held.range table.keyedBase [table.entry [], table.entry [0, 255]] [keySet]
   let store : Store := { acts := [act], roots := [(table.root, .owned (.emptyMap 0)),
-    (keys.root, .owned MapMeasures.twoKeys.owned), (.binding act r, selection)] }
+    (keySet.root, .owned MapMeasures.twoKeys.owned), (.binding act r, selection)] }
   let row : Row Unit := withAtom prm src act names 60 atom fun h =>
     .write (.binding act "result") h (.finish (.goto ()))
   let .ok result _ _ := execRow {} row store [] | none
-  let expected := Held.ref (table.below [Layout.lengths, 2]) [keys]
+  let expected := Held.ref (table.below [Layout.lengths, 2]) [keySet]
   let (acts, _) ← atomActs rd "length" 60 atom
   let sig : EntrySig setting :=
-    { fn := "walk", params := [(r, .ref (.one (Ty.prelude "Entries" [Ty.u8])), true)], ranges := [(r, .run)],
+    { fn := "walk", params := [(r, entriesTy, true)], ranges := [(r, .run)],
       contract := { params := [r], result := "result", requires := [], ensures := [] }, ctx := {} }
   let projected := match acts with
     | [.read x b [], .refPart _ y [.field "len"] _] => b == r && x == y
     | _ => false
-  let later := scopeAt f [1]
+  let later := scopeAt f [n + 1]
   let holder ← later.lookup "length"
   let (_, read) ← (typedExprs f).find? fun x =>
-    x.1 == [1] && x.2.tokens.map (·.text) == ["length", "^"]
+    x.1 == [n + 1] && x.2.tokens.map (·.text) == ["length", "^"]
   let [use_] := read.kids | none
   let useRd : ActReads setting :=
-    { names := later, referent := referentAt f [1], place := referentPlaceAt f [1],
+    { names := later, referent := referentAt f [n + 1], place := referentPlaceAt f [n + 1],
       litTy := fun _ => none, exprTy := fun _ => some (.owned Ty.u64) }
   let (uses, _) ← atomActs useRd "count" 60 use_
   let useRow : Row Unit := withAtom Fixture.params src act later 60 use_ fun h =>
@@ -63,13 +84,225 @@ private def observed (known : Bool) : Option (Bool × Bool × Bool × Bool × Bo
   let saved := { result with roots := (.binding act holder, word) :: result.roots }
   let .ok finish _ _ := execRow {} useRow saved [] | none
   let all := acts ++ [.declare holder holder "length" "bound length"] ++ uses
-  return (result.root? (.binding act "result") == some expected, sig.formed, projected,
+  return (result.root? (.binding act "result") == some expected, sig.formed && borrowsPlain prm src e, projected,
     finish.root? (.binding act "answer") == some (.owned (.int 64 false 2)),
     (stateAtEntry setting sig).actsFormed all)
 
 #eval OwnFixture.expectEq "known Entries length (row, entry, projection, read, acts)"
-  (observed true) (some (true, true, true, true, true))
+  (observed text 0 true) (some (true, true, true, true, true))
 #eval OwnFixture.expectEq "indirect Entries length (row, entry, projection, read, acts)"
-  (observed false) (some (true, true, true, true, true))
+  (observed text 0 false) (some (true, true, true, true, true))
+#eval OwnFixture.expectEq "second borrow of an Entries length (row, entry, projection, read, acts)"
+  ([true, false].map (observed second 1)) (List.replicate 2 (some (true, true, true, true, true)))
 
+/-- What a borrow of the first statement gives by the row and by the acts, where the
+rows read its last step as `how`. -/
+private def shaped (program : String) (how : Option MeasureRead) (known : Bool) : Option (String × String) := do
+  let .derived tree _ := judgeRecord .source (bytesOf program) | none
+  let src := readSource tree
+  let f ← src.fn? "walk"
+  let e ← ((typedExprs f).find? (·.1 == [0])).map (·.2)
+  let [atom] := e.kids | none
+  let names := scopeAt f [0]
+  let r ← names.lookup "before"
+  let prm : RowParams := { Fixture.params with measure := fun _ _ => how, step := fun _ _ => some 0 }
+  let rd : ActReads setting :=
+    { names, referent := if known then referentAt f [0] else fun _ => none,
+      place := if known then referentPlaceAt f [0] else fun _ => none,
+      litTy := fun _ => none, exprTy := fun _ => some scalar, measure := measured? prm src }
+  let selection := Held.range table.keyedBase [table.entry [], table.entry [0, 255]] [keySet]
+  let held := if how.isSome then selection else .ref table [keySet]
+  let store : Store := { acts := [act], roots := [(table.root, .owned (.emptyMap 0)), (.binding act r, held)] }
+  let q := Place.binding act r
+  let row : Row Unit := withAtom prm src act names 60 atom fun h =>
+    .outside (if h == Held.ref (table.below [0]) [keySet] then "the field below the referent"
+      else if h == .ref (q.below [0]) [] then "the field below the binding"
+      else if h == .owned (.int 64 false 2) then "two" else "another value")
+  let .stuck why := execRow {} row store [] | none
+  let acts := match (atomActs rd "length" 60 atom).map (·.1) with
+    | none => "none"
+    | some [.form _ _ [.field "len"] _ _] => "form"
+    | some [.read _ _ [], .form _ _ [.field "len"] _ _] => "read, form"
+    | some [.read _ _ [], .refPart _ _ [.field "len"] _] => "read, refPart"
+    | some [.read _ _ [], .lengthOf _ _] => "read, lengthOf"
+    | some _ => "others"
+  return (why, acts)
+
+private def walkOf (e : String) : String :=
+  "fn walk(before: &Entries<u8>) -> result: u64 reads(before.len) {\n  let length = " ++ e ++ ";\n  return 0_u64;\n}\n"
+
+-- A length below no referent step has no holder, so it has no act.
+#eval OwnFixture.expectEq "missing holder" ([true, false].map (shaped (walkOf "&before.len") (some .entries)))
+  (List.replicate 2 (some ("a length of a place that selects no entries", "none")))
+-- An ordinary field named `len` keeps its route, by the known root or through the reference.
+#eval OwnFixture.expectEq "ordinary field" ([true, false].map (shaped (walkOf "&before^.len") none))
+  [some ("the field below the referent", "read, form"), some ("the field below the referent", "read, refPart")]
+#eval OwnFixture.expectEq "field of a binding" (shaped (walkOf "&before.len") none true)
+  (some ("the field below the binding", "form"))
+-- The length read by value stays the length of the run.
+#eval OwnFixture.expectEq "by value" ([true, false].map (shaped (walkOf "before^.len") (some .entries)))
+  (List.replicate 2 (some ("two", "read, lengthOf")))
+
+/-! ## In the state -/
+
+namespace Taken
+
+open FormsProof
+
+private def m := Place.binding act "m"
+private def other := Place.binding act "other"
+private def ones := Place.binding act "ones"
+private def twos := Place.binding act "twos"
+
+/-- `es` and `fs` select entries of one map by two key sets. -/
+private def signature : EntrySig setting :=
+  { fn := "walk", params := [("es", entriesTy, true), ("fs", entriesTy, true)], ranges := [("es", .run), ("fs", .run)],
+    contract := { params := ["es", "fs"], result := "result", requires := [], ensures := [] }, ctx := {} }
+
+private def selection (ks : Prelude.KeySet) (keys : Place) : Held := (Sel.entries m ks).capture [keys]
+private def places (ks : Prelude.KeySet) : List Place := (Sel.entries m ks).places
+private def word (ks : Prelude.KeySet) (keys : Place) : EntriesWord := ⟨m, ks.keys.length, [keys]⟩
+
+/-- The two selections are of `ks` and `ls`. -/
+private def values (ks ls : Prelude.KeySet) : SValuation :=
+  let mapStore : Store := { acts := [act], roots := [(m.root, .owned (.emptyMap 0))] }
+  { base := fun x => if x == entryVerName "es^" then some (projectRange mapStore (places ks))
+      else if x == entryVerName "fs^" then some (projectRange mapStore (places ls)) else none
+    own := fun x => if x == "&es" then some (selection ks ones) else if x == "&fs" then some (selection ls twos) else none
+    place := fun x => if x == "es^" || x == "fs^" then some m else some (.binding act x)
+    took := fun _ => none }
+
+/-- An arrival where the bindings `held` hold these references. -/
+private def arrival (ks ls : Prelude.KeySet) (held : List (String × Held)) (valid : Bool := true) :
+    ArrivalAt setting :=
+  let all := [("es", selection ks ones), ("fs", selection ls twos)] ++ held
+  let store : Store := { acts := [act], roots := (m.root, .owned (.emptyMap 0)) ::
+    all.map fun (x, h) => ((Place.binding act x).root, h) }
+  { store, entry := store, place := (values ks ls).place, took := fun _ => none
+    history := all.map fun (x, h) => ⟨(Place.binding act x).root, h.targets.getD [], h.support, valid⟩ }
+
+private def lengthOf (x ref name : String) : List (Act setting) :=
+  [.read ref x [], .refPart name ref [.field "len"] scalar]
+
+private def start : State setting := stateAtEntry setting signature
+
+/-! ### The borrow -/
+
+private def before (x : String) : State setting := start.applyAll [.read "base" x []]
+private def form : Act setting := .refPart "length" "base" [.field "len"] scalar
+
+private def ready (ks ls : Prelude.KeySet) (x : String) (ls' : Prelude.KeySet) (keys : Place) : Bool :=
+  (before x).WellFormed && form.formedIn (before x) &&
+    decide (contentIn (evalAll setting (values ks ls) (before x)) ((before x).canon "base") =
+      some (.range ⟨m, true⟩ (places ls') [keys])) &&
+    NumberChecks.facts (before x) (arrival ks ls []) (values ks ls) "base" m (places ls') [keys]
+
+/-- The borrow proof on these selections: the act is taken from the facts of the state
+before it, and names the number the row gives. The number is reached by no ordinary
+path (`run_immutable`). -/
+theorem borrowed (laws : StateLaws setting) {ks ls ls' : Prelude.KeySet} {x : String} {keys : Place}
+    (h : ready ks ls x ls' keys = true) :
+    (∃ last, ActsTaken setting (before x) [form] (arrival ks ls []) (arrival ks ls []) (· = values ks ls) last ∧
+      ∀ w, last w → contentIn (evalAll setting w ((before x).perform form)) (((before x).perform form).canon "length") =
+        some (.ref (m.below [Layout.lengths, (places ls').length]) [keys])) ∧
+      ∀ t s, throughPlace setting (before x) (values ks ls) s "base" t [.field "len"] = none := by
+  unfold ready at h
+  rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨well, formed⟩, content⟩, facts⟩ := h
+  exact ⟨entries_formed laws well formed fun v is _ => by
+    cases is
+    exact ⟨rfl, content, NumberChecks.facts_sound facts⟩, fun t s => run_immutable content _ _⟩
+
+private def sets : List Prelude.KeySet := [{}, MapMeasures.oneKey, MapMeasures.twoKeys]
+private def twoOthers : Prelude.KeySet := ⟨2, 18, [[1], [2]]⟩
+
+#guard sets.all fun ks => ready ks twoOthers "es" ks ones
+#guard sets.all fun ks => ready ks twoOthers "fs" twoOthers twos
+-- Another count, other key sets and another map are no facts of the selection.
+#guard sets.all fun ks =>
+  let holds := NumberChecks.facts (before "es") (arrival ks twoOthers []) (values ks twoOthers) "base"
+  holds m (places ks) [ones] && !holds other (places ks) [ones] &&
+    !NumberChecks.facts (before "es") (arrival ks twoOthers [] false) (values ks twoOthers) "base" m (places ks) [ones]
+
+/-! ### The read through what was saved -/
+
+/-- `r` holds the length of `es` and `s` the same reference, taken from `r`; then `r` is
+bound to the length of `fs`. -/
+private def saved : State setting :=
+  start.applyAll (lengthOf "es" "base" "length" ++ [.declare "r" "r" "length" "r first", .read "again" "r" [],
+    .declare "s" "s" "again" "s first"])
+private def rebound : State setting :=
+  saved.applyAll (lengthOf "fs" "base2" "length2" ++ [.write "r" [] (.value "length2") "r next"])
+
+private def afterRead (st : State setting) (x : String) : State setting := st.applyAll [.read "held" x []]
+private def dereference : Act setting := .readThrough "count" "held" []
+
+private def readable (st : State setting) (a : ArrivalAt setting) (v : SValuation) (w : EntriesWord) : Bool :=
+  st.WellFormed && dereference.formedIn st && NumberChecks.found st a v "held" [] w &&
+    decide (a.store.get? w.place = some (.owned w.value)) &&
+    ((st.tyOf (st.canon "held")).bind setting.referent).all (setting.typed w.value)
+
+/-- The place of `length^`, which the state has no ordinary place for, gives its read:
+the producer's evidence (`PlaceAt.Reads`) and the consumer (`number_place_read`)
+together, with the number the store has. -/
+theorem read_through (laws : StateLaws setting) {st : State setting} {a : ArrivalAt setting} {v : SValuation}
+    {w : EntriesWord} (h : readable st a v w = true) :
+    let q : PlaceAt := { root := none, path := [], through := some "held" }
+    q.Reads st a v { place := w.place, keys := w.keys } ∧ (∀ t, t.entriesLength = true → t.capture ≠ .plain →
+        throughPlace setting st v a.store "held" t [] = none) ∧
+      ∃ last, ActsTaken setting st [dereference] a a (· = v) last ∧
+        ∀ u, last u → contentIn (evalAll setting u (st.perform dereference)) ((st.perform dereference).canon "count") =
+          some (.owned w.value) := by
+  unfold readable at h
+  rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨⟨well, formed⟩, found⟩, got⟩, fits⟩ := h
+  obtain ⟨kept, t, ver, number, found⟩ := NumberChecks.found_sound found
+  have is : PlaceAt.IsNumber { root := none, path := [], through := some "held" } st a v w :=
+    ⟨rfl, rfl, "held", rfl, t, ver, number, found⟩
+  refine ⟨.inr ⟨w, rfl, rfl, is⟩, fun t number other => scalar_immutable number other, ?_⟩
+  refine number_place_read laws (q := { root := none, path := [], through := some "held" }) (name := "count") well rfl
+    formed got fun u eq _ => ?_
+  cases eq
+  refine ⟨w, rfl, rfl, is, fun ref through => ?_⟩
+  cases through
+  refine ⟨kept, fun ty refers => ?_⟩
+  rw [refers] at fits
+  exact fits
+
+/-- The saved reference and its alias read the selection they were formed of. After
+`r` is bound again, `s` still does, and `r` has the other set's word: the same place
+where the counts are equal, with other key sets. -/
+private def remembered (ks ls : Prelude.KeySet) : Bool :=
+  let v := values ks ls
+  let old := word ks ones
+  let new := word ls twos
+  let first := arrival ks ls [("r", old.held), ("s", old.held)]
+  let next := arrival ks ls [("r", new.held), ("s", old.held)]
+  readable (afterRead saved "r") first v old && readable (afterRead saved "s") first v old &&
+    readable (afterRead rebound "r") next v new && readable (afterRead rebound "s") next v old &&
+    !readable (afterRead rebound "r") next v old && !readable (afterRead rebound "s") next v new &&
+    !readable (afterRead saved "r") first v new &&
+    !readable (afterRead saved "r") { first with history := [] } v old
+
+#guard sets.all fun ks => remembered ks twoOthers
+#guard (word MapMeasures.twoKeys ones).place == (word twoOthers twos).place &&
+  (word MapMeasures.twoKeys ones).held != (word twoOthers twos).held
+
+/-- The reference before a binding holds it is a temporary of the statement. -/
+private def temporary (ks : Prelude.KeySet) : Bool :=
+  let st := start.applyAll (lengthOf "es" "base" "held")
+  (st.holdersOf "held").isEmpty && readable st (arrival ks twoOthers []) (values ks twoOthers) (word ks ones)
+
+#guard sets.all temporary
+
+/-- No write goes through the reference to the number. One to an ordinary word is written. -/
+private def writes : Bool × Bool :=
+  let st := (afterRead saved "r").applyAll [.lit "k" (.int 64 false 7) (.owned Ty.u64), .declare "x" "x" "k" "x first",
+    .form "word" "x" [] scalar none]
+  ((Act.through "held" [] (.value "k") "written" : Act setting).formedIn st,
+    (Act.through "word" [] (.value "k") "written" : Act setting).formedIn st)
+
+#guard writes == (false, true)
+
+end Taken
 end EntriesBorrow

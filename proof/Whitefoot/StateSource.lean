@@ -198,10 +198,11 @@ def runSource {σ : StateSetting} (rd : ActReads σ) (run : RunBorrow) (q : Plac
       | none => return { place := none, mode, parent := some (← q.through), below := q.path }
 
 /-- The number of selected entries belongs to the capture. Even when
-the root is known, its ordinary field path cannot recover the selection. -/
+the root is known, its ordinary field path cannot recover the selection, so
+the reference to it is formed through the holder. -/
 def PlaceAt.formationRoot (q : PlaceAt) (how : Option (Tree × MeasureRead)) : Option String :=
   match how with
-  | some (_, .entries) => if q.path == [.field "len"] then none else q.root
+  | some (_, .entries) => if q.path.isEmpty then q.root else none
   | _ => q.root
 
 theorem PlaceAt.formationRoot_known {q : PlaceAt} {how : Option (Tree × MeasureRead)} {r : String}
@@ -209,8 +210,8 @@ theorem PlaceAt.formationRoot_known {q : PlaceAt} {how : Option (Tree × Measure
   unfold formationRoot at h
   split at h
   · split at h
-    · cases h
     · exact h
+    · cases h
   · exact h
 
 /-- The act that forms a reference to the place, of the type `ty`. -/

@@ -128,7 +128,7 @@ private theorem test_end {W : (Held → Row Bool) → Row Bool} {o : ObjId} {a :
     rw [← eq]
     exact taken
 
-theorem guards_taken (places : PlacesStep) (forms : ReferencesForm)
+theorem guards_taken (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
     (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (others : OthersAndAtomic)
@@ -158,7 +158,7 @@ theorem guards_taken (places : PlacesStep) (forms : ReferencesForm)
     rw [List.append_nil]
     exact ⟨row.1, row.2.2⟩
   obtain ⟨actual, ran, taken⟩ := expression_taken (k := guardResult) (fuel := fuel) (later := []) (acc := []) given
-    (fun n => (operands_taken places forms given n).2) inside gives edge (given.namesPlaced row) stands
+    (fun n => (operands_taken places forms entries given n).2) inside gives edge (given.namesPlaced row) stands
     (fun borrow => (borrow plain).elim) (fun ck kids exchange => (noSwap ck kids exchange).elim)
   exact test_end (fin := actual) ran walk taken
 
