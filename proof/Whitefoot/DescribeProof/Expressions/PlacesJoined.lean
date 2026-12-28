@@ -117,20 +117,20 @@ structure CutFacts : Prop where
         some (.range rb es ks)) →
     at_.path = .index i :: tail →
     (∀ t ∈ at_.paths, RunsAt (st.applyAll before) as c out es t.base) ∧
-      (at_.root = none → ∀ rp, at_.referent = some rp → rp.run = true)
+      ((∃ v, out v ∧ CoversUnder (R.setting src) (st.applyAll before) c v) → at_.root = none →
+        ∀ rp, at_.referent = some rp → rp.run = true)
 
 end Cuts
 
-/-- The places `target` that a later act uses are among those the acts reach the place as,
+/-- A later act uses some places `target`, which are among those the acts reach the place as
 where that place starts in a run. -/
 def UsesAt (at_ : PlaceAt) (target : List ActPath) : Prop :=
   ∀ ref i tail, at_.through = some ref → at_.path = .index i :: tail →
-    (at_.root = none → ∀ rp, at_.referent = some rp → rp.run = true) →
-    target ≠ [] ∧ ∀ t ∈ target, t ∈ at_.paths
+    target ≠ [] ∧ ((at_.root = none → ∀ rp, at_.referent = some rp → rp.run = true) → ∀ t ∈ target, t ∈ at_.paths)
 
 theorem uses_self (at_ : PlaceAt) : UsesAt at_ at_.paths := by
-  intro ref i tail through _ _
-  refine ⟨fun none_ => ?_, fun t mem => mem⟩
+  intro ref i tail through _
+  refine ⟨fun none_ => ?_, fun _ t mem => mem⟩
   unfold PlaceAt.paths at none_
   rw [through] at none_
   exact absurd (List.append_eq_nil_iff.1 none_).2 (by simp)
@@ -162,7 +162,9 @@ theorem paths_path {at_ : PlaceAt} {t : ActPath} (mem : t ∈ at_.paths) :
 theorem base_uses {σ : StateSetting} {rd : ActReads σ} {name : String} {fuel : Nat} {run : RunBorrow} {e : Tree}
     {bs ls us form : List (Act σ)} {at1 : PlaceAt} {lo hi : String} {ty : σ.Ty} {made : RunSource}
     (parts : RunActsOf rd name fuel run e bs at1 ls lo us hi ty made form) : UsesAt at1 (formTarget form) := by
-  intro ref i tail through path known
+  intro ref i tail through path
+  refine ⟨parts.forms.target, fun known => ?_⟩
+  suffices both : formTarget form ≠ [] ∧ ∀ t ∈ formTarget form, t ∈ at1.paths from both.2
   have steps : at1.path ≠ [] := by
     rw [path]
     exact List.cons_ne_nil _ _
@@ -241,7 +243,10 @@ theorem elements_past (given : OperandPremises env start received m prior s f K 
   intro ak name' fuel' xs ys i tail z c' out' gives typed split_ path
   obtain ⟨w, permits, prem⟩ := given.premises
   obtain ⟨starts, known⟩ := facts.elements is walked found through makes (given.edge edge) placed taken content path
-  obtain ⟨some_, among⟩ := uses ref i tail through path known
+  obtain ⟨some_, among⟩ := uses ref i tail through path
+  by_cases possible : ∃ v, out v ∧ CoversUnder (R.setting src) (st.applyAll before) c v
+  case neg => exact stops_nowhere (fun v holds covers => possible ⟨v, holds, covers⟩) some_ _
+  replace among := among (known possible)
   have edge' := given.edge edge
   obtain ⟨wf, formed⟩ := edge'.formed prem.accepts prem.reads prem.laws
   rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed

@@ -58,7 +58,7 @@ theorem content_before (laws : StateLaws σ) {st : State σ} {acts : List (Act �
 def RunsAt (st : State σ) (acts : List (Act σ)) (a : ArrivalAt σ) (held : SValuation → Prop) (es : List Place)
     (base : PathBase) : Prop :=
   ∀ pre rest c out, acts = pre ++ rest → ActsTaken σ st pre a c held out →
-    (st.applyAll pre).startsInRun base = true ∧ ∀ v, out v → CoversUnder σ (st.applyAll pre) c v →
+    ∀ v, out v → CoversUnder σ (st.applyAll pre) c v → (st.applyAll pre).startsInRun base = true ∧
       runElements (st.applyAll pre) (evalAll σ v (st.applyAll pre)) base = some es
 
 /-- The reference a path goes through is one the state knows. -/
@@ -136,18 +136,25 @@ theorem offset_past {α : Type} (laws : StateLaws σ) (counts : ∀ (z : Int) (t
     exact ⟨formed2, formed3⟩
   refine ⟨init ++ [last], rest ++ bs, c1, mid, by simp only [List.append_assoc], first, some_, fun v holds covers act p hp place => ?_⟩
   obtain ⟨tail, path⟩ := paths p hp
-  obtain ⟨starts, elements⟩ := runs p hp (init ++ [last]) rest c1 mid rfl first
+  obtain ⟨starts, elements⟩ := runs p hp (init ++ [last]) rest c1 mid rfl first v holds covers
   -- The offset's type is that of the value the row found after the whole atom.
   have typedZ : typedHeld σ (.owned (.int 64 false z)) t = true := by
     obtain ⟨_, w, o, cov⟩ := acts_covered laws second wf1 formed2 ⟨v, holds, covers⟩
     exact (value w o cov).2
   have least := counts z t (typed_of_typedHeld typedZ)
-  refine .inr ⟨p.namesTo 1, ⟨p, i, tail, es, z, place, path, rfl, starts, elements v holds covers,
+  refine .inr ⟨p.namesTo 1, ⟨p, i, tail, es, z, place, path, rfl, starts, elements,
     ⟨content v holds covers, t, typed1, typedZ⟩, by omega⟩, ⟨init, last, rfl, ?_⟩, ?_⟩
   · exact List.any_eq_true.2 ⟨i, index_named path, main_gives main⟩
   · intro b hb n hn
     exact not_given laws wf1 formedAfter
       (namesTo_index path (bases p hp) (keepsNames_acts laws _ wf formed1) offset n hn) b hb
+
+/-- Where no value is one the cut allows, all is said of where the walk stops. -/
+theorem stops_nowhere {α : Type} {st : State σ} {acts : List (Act σ)} {a : ArrivalAt σ} {held : SValuation → Prop}
+    (no : ∀ v, held v → ¬ CoversUnder σ st a v) {target : List ActPath} (some_ : target ≠ [])
+    {leaves : List RowEvent → ArrivalAt σ → Prop} {says : ArrivalAt σ → SValuation → α → Prop} (why : String) :
+    WalkTaken st acts a held leaves says target (.stops why) :=
+  fun _ => .inr ⟨[], acts, a, held, rfl, .nil _ _ _, some_, fun v holds covers => absurd covers (no v holds)⟩
 
 section Walk
 

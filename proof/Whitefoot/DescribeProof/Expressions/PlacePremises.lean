@@ -10,6 +10,8 @@ after them, where only acts of operands (`EmptiesAll`) are left of the place's:
 
 - `StandCut`: any such cut;
 - `ThroughCut`: one where the reference the place goes through has been given;
+- `MadeCut`: one where it has been given, of which nothing is asked of what comes later. A
+  walk that stops at a subscript past a run has not come to the act that uses the place;
 - `GivenCut`: the one right after the act that gives it. A later subscript may take a
   binding, which ends what is known of a run no binding holds. `through_known` carries what
   was found over it.
@@ -50,6 +52,17 @@ structure ThroughCut (p : Tree) (at_ : PlaceAt) (ref : String) (after later : Li
       ActsTaken (R.setting src) st0 done b c held out ∧ st = st0.applyAll done
   use : at_.InUse (st.applyAll after) later
   stands : StandCut R src m prior s f rd after later st c out
+
+/-- A cut among the acts of the place `p`, or after them, where the reference `ref` it goes
+through has been given. -/
+structure MadeCut (p : Tree) (at_ : PlaceAt) (ref : String) (after later : List (Act (R.setting src)))
+    (st : State (R.setting src)) (c : ArrivalAt (R.setting src)) (out : SValuation → Prop) : Prop where
+  is : p.prod = "place"
+  walked : WalkedOn fn q written p
+  through : at_.through = some ref
+  acts : ∃ name fuel done st0 b held, placeActs rd name fuel p = some (done ++ after, at_) ∧ Makes done ref ∧
+    OnEdge R src m prior s f (done ++ (after ++ later)) st0 b held ∧ NamesPlaced rd.names f.readAct st0 b held ∧
+      ActsTaken (R.setting src) st0 done b c held out ∧ st = st0.applyAll done
 
 /-- The cut right after the act that gives the reference. -/
 structure GivenCut (p : Tree) (at_ : PlaceAt) (ref : String) (after later : List (Act (R.setting src)))
@@ -173,6 +186,23 @@ def TargetsPlaces : Prop :=
     ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ t,
       (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t] →
         t.entriesLength = false
+
+/-- What the acts know of a reference that refers to the elements of a run: a target it can
+have is a run (`run`, #2161); the root the acts know it to refer to the whole of is one of
+the same elements (`known`), and a place they know it to be within a root is of a run
+(`place`), as the statement that made the reference says (#2272). -/
+structure RunsHeld : Prop where
+  run : ∀ {p at_ ref after later st c out}, MadeCut R src m prior s f fn rd q written p at_ ref after later st c out →
+    ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ rb es ks,
+      contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.range rb es ks) →
+        ∃ t ∈ st.targetsOf st.nodes.length ref, t.capture.isRun = true
+  known : ∀ {p at_ ref after later st c out r}, MadeCut R src m prior s f fn rd q written p at_ ref after later st c out →
+    at_.root = some r → ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ rb es ks,
+      contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.range rb es ks) →
+        st.startsInRun (.root r) = true ∧ runElements st (evalAll (R.setting src) v st) (.root r) = some es
+  place : ∀ {p at_ ref after later st c out rp}, MadeCut R src m prior s f fn rd q written p at_ ref after later st c out →
+    at_.root = none → at_.referent = some rp → ∀ v, out v → CoversUnder (R.setting src) st c v → ∀ rb es ks,
+      contentIn (evalAll (R.setting src) v st) (st.canon ref) = some (.range rb es ks) → rp.run = true
 
 /-- The premises about references that places in use go through, one for each owner. -/
 structure ThroughPremises : Prop where

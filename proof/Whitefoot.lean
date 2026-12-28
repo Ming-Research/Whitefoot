@@ -1893,6 +1893,7 @@ import Whitefoot.DescribeProof.Expressions.PlaceReads
 import Whitefoot.DescribeProof.Expressions.PlacePremises
 import Whitefoot.DescribeProof.Expressions.PlaceReferences
 import Whitefoot.DescribeProof.Expressions.PlaceThrough
+import Whitefoot.DescribeProof.Expressions.ElementsKnown
 import Whitefoot.DescribeProof.Expressions.MeasureActs
 import Whitefoot.DescribeProof.Expressions.PlaceMeasures
 import Whitefoot.StateProof.JudgedViews
