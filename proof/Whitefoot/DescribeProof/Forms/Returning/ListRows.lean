@@ -67,9 +67,8 @@ theorem Here.listed_step (h : Here R src m prior s f strand fn s0 st0 inputs)
     (statement : RootTypes.rowStmt fn f.point.pos s0 = pi.stmt)
     (phase : f.point.phase = 17)
     {es : List Tree} (exprs : s0.stmt.kids.filter (·.prod == "expr") = es)
-    (occupied : ∀ (i : Nat) e, es[i]? = some e → ∀ w,
-      (R.reading src m prior s f).store.get? (listSlot f.readAct i) = some (.owned w) →
-      ∀ t, (R.stateParams src).exprTy fn f.point.pos e = some t → typedHeld (R.setting src) (.owned w) t = true)
+    (occupied : ListStage.Occupied (R.stateParams src) fn f.point.pos es f.readAct
+      (R.reading src m prior s f).store es.length)
     (owned : StoredResults R src m f strand fn f.point.pos)
     (jumps : PlainJump R src m f strand) : ReturningStep R src m prior s f strand fn st0 inputs := by
   obtain ⟨original, count⟩ := h.packing_return premises.accepts premises.reads premises.laws phase
