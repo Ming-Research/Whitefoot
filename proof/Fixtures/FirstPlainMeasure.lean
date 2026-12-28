@@ -233,4 +233,44 @@ example (laws : StateLaws secondCaseStateSetting) (x ver site : String)
     ActDemands (σ := secondCaseStateSetting) (.atomic x ver ty site) :=
   StateProof.atomic_demands laws x ver ty site
 
+section Edges
+variable {C P : Type} [BEq P] [SymCode C P σ] {c : C} {derive : State σ → Obligation → Bool}
+    {p q : P} {s : State σ} {v : SValuation} {a b : ArrivalAt σ} {prior out : SValuation → Prop}
+
+-- Only the selected predecessor supplies a valuation.
+example {j : String} {fork : P} {inputs : List (P × List (Act σ))} {i : Nat} {acts : List (Act σ)}
+    (laws : StateLaws σ) (cells : SourceCells σ) (forms : TransfersFormed σ c derive)
+    (edge : SymCode.into c q = .join j fork inputs) (selected : inputs[i]? = some (p,acts))
+    (atP : stateAt c derive p = some s) (taken : ActsTaken σ s acts a b prior out)
+    (source : ∀ act ∈ acts, EdgeShape act) (wf : s.WellFormed = true)
+    (input : prior v) (cov : CoversUnder σ s a v) (typed : MeasuresTyped σ s v) :
+    ∃ w, out w ∧ KeepsInputs s v w ∧ (s.applyAll acts).namesJoin j = false ∧
+      CoversUnder σ (s.applyAll acts) b w ∧ MeasuresTyped σ (s.applyAll acts) w ∧
+      ActInputs σ s acts a b v w :=
+  StateProof.selected_measures laws cells forms edge selected atP taken source wf input cov typed
+
+example {before after : List (Act σ)} {info : CallInfo σ} {a1 a2 : ArrivalAt σ}
+    {args : SValuation → Prop} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+    (laws : StateLaws σ) (cells : SourceCells σ) (forms : TransfersFormed σ c derive)
+    (edge : SymCode.into c q = .continuation p before info after) (atP : stateAt c derive p = some s)
+    (start : ActsTaken σ s before a a1 prior args)
+    (returned : ∀ u, args u → CoversUnder σ (s.applyAll before) a1 u →
+      CallReturned σ (s.applyAll before) info u a1 a2 params result ∧ ReturnArgs σ (s.applyAll before) info u params)
+    (res : ResultEntry σ info result)
+    (posts : PostconditionsAtReturn σ info (returnFrame σ params result a1.store a2.store a2.history))
+    (invs : InvariantsAtReturn σ info (returnFrame σ params result a1.store a2.store a2.history))
+    (finish : ActsTaken σ (callContinuation σ (s.applyAll before) info) after a2 b
+      (FromCall (s.applyAll before) info a1 a2 result.held args) out)
+    (source : ∀ act ∈ before ++ after, EdgeShape act) (wf : s.WellFormed = true)
+    (input : prior v) (cov : CoversUnder σ s a v) (typed : MeasuresTyped σ s v) :
+    ∃ u z w, ActInputs σ s before a a1 v u ∧
+      FromCall (s.applyAll before) info a1 a2 result.held args z ∧
+      ActInputs σ (callContinuation σ (s.applyAll before) info) after a2 b z w ∧
+      out w ∧ KeepsInputs s v w ∧
+      CoversUnder σ ((callContinuation σ (s.applyAll before) info).applyAll after) b w ∧
+      MeasuresTyped σ ((callContinuation σ (s.applyAll before) info).applyAll after) w :=
+  StateProof.continuation_measures laws cells forms edge atP start returned res posts invs finish source wf input cov typed
+
+end Edges
+
 end FirstPlainMeasure
