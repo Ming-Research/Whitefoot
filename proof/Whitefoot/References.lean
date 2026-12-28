@@ -849,7 +849,9 @@ statement's exclusive access ends there [SHARE-3], and the object may end its
 life with it, where the statement was the last of its handles [EXEC-2]. A close
 consumes the binding that holds the handle and binds its result, as an
 initialization from that binding does; the value its row writes is its own
-(`evWrites`). -/
+(`evWrites`). A read or a claim of a decision cell's word reads the cell's
+handle; the word is a root of its own that the handle forms no path to, so no
+reference ends and no binding changes [SHARE-3]. -/
 def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnRejection
   | .init x s => let (st, rs) := useLeaves c st s.leaves; ((writeEffect c st (wholeOf x)).bind x, rs)
   | .assign p s =>
@@ -925,6 +927,7 @@ def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnReject
   | .atomicEnd x =>
     (st.invalidate c (.other fun t => (c.body.statementBinders x).any fun y => t.root == .state y)
       "its atomic statement completed", [])
+  | .decide h _ => (st, (accessRejection c st h).toList)
 
 /-! ## The pass over a body -/
 
@@ -1395,7 +1398,7 @@ def Ev.places : Ev Ty → List (RPlace Ty)
   | .pop p _ => [p]
   | .branch p => [p]
   | .start _ args _ => args.filterMap fun | .use p _ => some p | .lit _ => none
-  | .handle _ h => [h]
+  | .handle _ h | .decide h _ => [h]
   | .atomicBegin x h g => (g.named x h).map (·.2)
   | .close _ y => [wholeOf y]
   | _ => []

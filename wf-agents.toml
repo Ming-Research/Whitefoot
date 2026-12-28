@@ -124,6 +124,13 @@ workflows = [
   "design-readiness.yml",
 ]
 ahead = ["proof.yml"]
+# As a lot's check begins, the engine also starts these on each of the lot's
+# commits before the last. Where the last commit fails one, the search for the
+# work at fault reads these runs instead of starting them then; where the lot
+# passes, they are cancelled and no merge waits for them. Each proof run takes
+# up to ten jobs of the 120 GitHub allows at once: take this line out if checks
+# begin to queue for machines.
+earlier_commits = ["proof.yml"]
 # While a work waits, the engine runs each `precheck` workflow on it before its
 # turn, on a throw-away commit that never merges and on main's ref. A precheck's
 # pass is not the merge check: the work's turn still runs every workflow above.
