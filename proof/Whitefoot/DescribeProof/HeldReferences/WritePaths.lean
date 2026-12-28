@@ -71,6 +71,113 @@ theorem ordinary_write_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
   · rw [ordinary] at formal
     cases formal
 
+/-- A captured range has an element type even when it names no places. -/
+theorem held_place_type {s : Store} {h : Held} {ty : σ.Ty} (there : ReferentThere σ s ty h)
+    {p : Place} (mem : p ∈ heldPlaces h) : ∃ el, (p, el) ∈ h.typedPlaces ty := by
+  cases h with
+  | owned _ => cases mem
+  | ref q ks =>
+    rw [List.mem_singleton.1 mem]
+    exact ⟨ty, List.mem_cons_self⟩
+  | range b es ks =>
+    obtain ⟨_, _, _, _, el, he, _⟩ := there
+    refine ⟨el, List.mem_flatMap.2 ⟨el, ?_, List.mem_map.2 ⟨p, mem, rfl⟩⟩⟩
+    rw [he]
+    exact List.mem_cons_self
+
+/-- Recover the actual capture behind the parent used by targetAt.
+A single-place parent may omit the selectors of the captured value. -/
+theorem capture_places {S : State σ} {v : SValuation} {a : ArrivalAt σ}
+    (wf : S.WellFormed = true) (cover : CoversUnder σ S a v)
+    {A : Place → σ.Ty → Prop} (al : Alive σ S v a A)
+    {root ver : String} {p : Place} {parent cap : Held} {d : FormalReads}
+    (hr : S.rootVer root = some ver) (formal : S.formal? root = some d)
+    (hp : v.place root = some p) (hb : parentIn (evalAll σ v S) (S.projectionOf root) p = some parent)
+    (entered : S.rootVer d.parameter = some (entryVerName d.parameter))
+    {q : Place} (place : a.place d.parameter = some q) (captured : a.capture d = some cap) :
+    heldPlaces parent = heldPlaces cap := by
+  obtain ⟨p', h, ty, at_, content, entry, typed⟩ := formal_captured cover (mem_of_lookup _ hr) formal
+  rw [cover.2.1, at_] at hp
+  have eqp : p = p' := (Option.some.inj hp).symm
+  subst p
+  have mem := mem_of_lookup _ entered
+  have same : a.capture d = some h := by
+    unfold ArrivalAt.capture
+    rw [place]
+    exact ((ordinary_held cover mem (al.own root d formal).1 place).2 (has_of_isVer (Growing.wf_rootVer wf _ mem))).trans entry
+  have eqc := Option.some.inj (same.symm.trans captured)
+  subst cap
+  rw [projection_of_formal formal] at hb
+  cases mode : d.mode with
+  | some m =>
+    rw [mode] at hb
+    have eq : h = parent := Option.some.inj (content.symm.trans hb)
+    rw [eq]
+  | none =>
+    rw [mode] at hb typed
+    have eq : Held.ref p' = parent := Option.some.inj hb
+    rw [← eq]
+    cases h with
+    | owned _ => cases typed
+    | range _ _ _ => simp [captureTyped] at typed
+    | ref z ks =>
+      simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at typed
+      rw [typed.1.2]
+      rfl
+
+/-- A writable formal supplies the paths and the last clause of WritesLed
+when its parameter still holds its valid entry reference. -/
+theorem formal_write_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
+    (laws : StateLaws σ) (wf : S.WellFormed = true) (cover : CoversUnder σ S a v)
+    {A : Place → σ.Ty → Prop} (al : Alive σ S v a A) (params : FormalTypes S) (was : TypedAt S v a)
+    {ref : String} (valid : referenceValid S a v ref = true) (resolves : TemporaryResolves σ S v a ref)
+    (known : S.placesKnown ref = true) {t : RefTarget}
+    (one : (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [t])
+    {h : Held} {ty : σ.Ty} (content : contentIn (evalAll σ v S) (S.canon ref) = some h)
+    (typed : (S.tyOf (S.canon ref)).bind σ.referent = some ty)
+    {d : FormalReads} (formal : S.formal? t.root = some d) (writes : d.writes ≠ [])
+    (live : formalValid S a t.root = true) (kept : S.passedKept t.root = true) :
+    (∀ x ∈ h.typedPlaces ty, ∃ u ∈ rootPlaces S a t.root, LedFrom σ a.store u.1 u.2 x.1 x.2) ∧
+    ∀ cap base, a.capture d = some cap → (S.rootVer t.root).bind S.tyOf = some base →
+      ReferentThere σ a.store base cap := by
+  obtain ⟨target, spots⟩ := write_target laws wf cover al valid resolves known one content typed
+  obtain ⟨p, ver, base, parent, hp, hr, _, ht, hb, way⟩ := targetAt_open target
+  have stand := stand_of cover hp hr ht hb
+  obtain ⟨cap, captured, there⟩ := typed_capture wf cover al params was hr formal ht live kept
+  unfold State.passedKept at kept
+  rw [formal] at kept
+  have entered : S.rootVer d.parameter = some (entryVerName d.parameter) := beq_iff_eq.1 kept
+  unfold formalValid at live
+  rw [formal] at live
+  obtain ⟨q, place, still⟩ := (Option.any_eq_true _ _).1 live
+  have same := capture_places wf cover al hr formal hp hb entered place captured
+  constructor
+  · intro x hx
+    have inside : Inside S t p parent x.1 := by
+      cases h with
+      | owned _ => cases hx
+      | ref z ks =>
+        rw [List.mem_singleton.1 hx]
+        exact way_inside stand way
+      | range b es ks => exact (way.2.each x.1 (places_held hx)).2
+    obtain ⟨y, mem, above⟩ := (inside_iff stand).1 inside
+    rw [same] at mem
+    obtain ⟨el, hy⟩ := held_place_type there mem
+    have roots : rootPlaces S a t.root = cap.typedPlaces base := by
+      simp [rootPlaces, hr, ht, formal, captured]
+    refine ⟨(y, el), by rw [roots]; exact hy, ?_⟩
+    obtain ⟨placed, word⟩ := al.passed _ _ _ _ _ _ (mem_of_lookup _ hr) formal entered place still captured ht _ hy
+    rcases placed with spot | off
+    · rcases spots x hx with reached | ⟨_, d', other, empty⟩
+      · exact aligned_leads laws al.aligned spot reached above
+      obtain rfl := Option.some.inj (formal.symm.trans other)
+      exact False.elim (writes empty)
+    exact False.elim (writes (word off))
+  · intro g b hg hty
+    obtain rfl := Option.some.inj (captured.symm.trans hg)
+    obtain rfl := Option.some.inj (stand.typed.symm.trans hty)
+    exact there
+
 /-- The path clause of WritesLed for an ordinary target, from either
 edge origin. Only the prefix before the write has to have run. -/
 theorem ordinary_paths_on_edge {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
