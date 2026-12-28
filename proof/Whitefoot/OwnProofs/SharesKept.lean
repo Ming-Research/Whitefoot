@@ -1238,7 +1238,8 @@ theorem allShare_moved (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm
     rw [stack] at mem'
     rcases List.mem_cons.mp mem' with rfl | hg
     · obtain ⟨G, shared⟩ := after.frame (at'.no_begin other)
-      refine edge_lands (G := G) reach hfrom.2.2.2.1 hfrom.2.2.1 own hfr (.inl ⟨callers, stack⟩) rfl at'.body
+      refine edge_lands (G := G) reach hfrom.2.2.2.2.2.2.2 hfrom.goes_on hfrom.2.2.1 own hfr
+        (.inl ⟨callers, stack⟩) rfl at'.body
         at'.atNode at'.left next edge wf (fun _ _ y hy valid _ => ?_) ?_
       · rw [stored, types]
         exact holder_of_frame shared hy valid

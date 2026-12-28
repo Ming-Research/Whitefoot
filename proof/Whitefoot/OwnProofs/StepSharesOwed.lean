@@ -102,7 +102,7 @@ theorem unread_keep (hfrom : R.StepFrom m s st m') {Z : Root → Prop} (same : S
   | nil => rw [before] at mem; cases mem
   | cons f0 rest =>
     have after : o'.frames = f0 :: rest := stack.trans before
-    refine keeps.land reach (ranges wf) (SharesKept.carried reach hfrom.2.2.2.1 ho ho' before after rfl ?_)
+    refine keeps.land reach (ranges wf) (SharesKept.carried reach hfrom.2.2.2.2.2.2.2 ho ho' before after rfl ?_)
     rw [before] at mem
     rcases List.mem_cons.mp mem with rfl | hg
     · exact .inl ⟨rfl, rfl⟩
@@ -120,7 +120,7 @@ theorem released_keep (hfrom : R.StepFrom m s st m') {d : Root}
 /-- The end of an activation a self-tail transfer replaced keeps the shared
 targets: no frame's reference names a binding of it [FN-10]. -/
 theorem replaced_keep (hfrom : R.StepFrom m s st m') {a : ActId} (rep : ExitFacts.replaced R.order st.frames a)
-    (own : a.1 = s) (owed : Pending.drop a ∈ st.pending) (store : m'.store = m.store.dropActivation a)
+    (own : R.order.home a.1 = s) (owed : Pending.drop a ∈ st.pending) (store : m'.store = m.store.dropActivation a)
     (stacks : ∀ t o', m'.strand? t = some o' → ∃ o, m.strand? t = some o ∧ o'.frames = o.frames) :
     R.AllShare m' := by
   have reach := hfrom.1
