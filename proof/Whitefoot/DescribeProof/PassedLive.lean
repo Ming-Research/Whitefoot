@@ -487,10 +487,9 @@ theorem holder_valid {st : State σ} {a : ArrivalAt σ} {v : SValuation} {ref r 
   · refine List.any_eq_true.2 ⟨(r, ver), holder, ?_⟩
     simp [at_, valid, stored, value, sameHeld, held_same_refl]
 
-/-- The reference a variable holds, read whole, is live after later acts of the
-evaluation that spare it and leave its binding. -/
-theorem live_held (laws : StateLaws σ) {st : State σ} (w : WF st) {before since : List (Act σ)} {name r : String}
-    {a0 b c a : ArrivalAt σ} {inputs there after out : SValuation → Prop} {v : SValuation} {h : Held} {q : Place}
+/-- At the end of evaluation the reference still has a valid holder. -/
+theorem held_at_end (laws : StateLaws σ) {st : State σ} (w : WF st) {before since : List (Act σ)} {name r : String}
+    {b c a : ArrivalAt σ} {there after out : SValuation → Prop} {v : SValuation} {h : Held} {q : Place}
     (formed : st.actsFormed (before ++ .read name r [] :: since) = true)
     (read : ActsTaken σ (st.applyAll before) [.read name r []] b c there after)
     (rest : ActsTaken σ ((st.applyAll before).perform (.read name r [])) since c a after out) (holds : out v)
@@ -500,9 +499,8 @@ theorem live_held (laws : StateLaws σ) {st : State σ} (w : WF st) {before sinc
       ((st.applyAll (before ++ .read name r [] :: since)).canon name) = some h)
     (refers : h.targets.isSome = true) (at_ : b.place r = some q) (spare : Spared h b since)
     (own : ∀ root ver p, Act.write root [] .consumed ver ∈ since → b.place root = some p → p.root ≠ q.root) :
-    LiveReference st a0 inputs (before ++ .read name r [] :: since) a out v name := by
-  suffices both : heldReferenceValid (st.applyAll (before ++ .read name r [] :: since)) a v name = true ∧
-      (st.applyAll (before ++ .read name r [] :: since)).holdersOf name ≠ [] from .held _ _ _ _ _ both.1 both.2
+    heldReferenceValid (st.applyAll (before ++ .read name r [] :: since)) a v name = true ∧
+      (st.applyAll (before ++ .read name r [] :: since)).holdersOf name ≠ [] := by
   obtain ⟨first, tail⟩ := formed_append formed
   obtain ⟨one, later⟩ := formed_cons tail
   have wb : WF (st.applyAll before) := applyAll_wf laws w first
@@ -568,6 +566,23 @@ theorem live_held (laws : StateLaws σ) {st : State σ} (w : WF st) {before sinc
     exact ⟨holder_valid holder (by rw [places]; exact at_) still stored content, fun none_ => by
       rw [none_] at holder
       cases holder⟩
+
+/-- The reference a variable holds, read whole, is live after later acts of the
+evaluation that spare it and leave its binding. -/
+theorem live_held (laws : StateLaws σ) {st : State σ} (w : WF st) {before since : List (Act σ)} {name r : String}
+    {a0 b c a : ArrivalAt σ} {inputs there after out : SValuation → Prop} {v : SValuation} {h : Held} {q : Place}
+    (formed : st.actsFormed (before ++ .read name r [] :: since) = true)
+    (read : ActsTaken σ (st.applyAll before) [.read name r []] b c there after)
+    (rest : ActsTaken σ ((st.applyAll before).perform (.read name r [])) since c a after out) (holds : out v)
+    (covers : CoversUnder σ (st.applyAll (before ++ .read name r [] :: since)) a v)
+    (plain : (st.applyAll before).formal? r = none) (evals : OperandActs since)
+    (content : contentIn (evalAll σ v (st.applyAll (before ++ .read name r [] :: since)))
+      ((st.applyAll (before ++ .read name r [] :: since)).canon name) = some h)
+    (refers : h.targets.isSome = true) (at_ : b.place r = some q) (spare : Spared h b since)
+    (own : ∀ root ver p, Act.write root [] .consumed ver ∈ since → b.place root = some p → p.root ≠ q.root) :
+    LiveReference st a0 inputs (before ++ .read name r [] :: since) a out v name := by
+  obtain ⟨valid, holder⟩ := held_at_end laws w formed read rest holds covers plain evals content refers at_ spare own
+  exact .held _ _ _ _ _ valid holder
 
 end Read
 
