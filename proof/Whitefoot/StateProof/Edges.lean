@@ -2047,14 +2047,14 @@ theorem atomic_shape {st : State σ} (hw : st.WellFormed = true)
       rw [show s0.aliases = s1.aliases from addNode_aliases s1 (versionReadName ver []) (.val (.read ver [])) ty,
         show s1.aliases = st.aliases from addNode_aliases st ver (.ver .base) ty, Option.isNone_iff_eq_none.mp noAlias]
       rfl
-    rw [canon]
     refine htypes.trans (AddsFacts.foldl _ _ ?_ _)
     intro s x mem
     obtain ⟨c, i⟩ := x
     dsimp only
     split
     · rename_i body found
-      exact AddsFacts.addRead s _ _ _ _ _ (.inr ⟨rfl, c, mem_of_mem_zipIdx mem, found⟩)
+      have same := congrArg (fun name => State.atomicInvariant? σ ty name c) canon.symm
+      exact AddsFacts.addRead s _ _ _ _ _ (.inr ⟨rfl, c, mem_of_mem_zipIdx mem, same.trans found⟩)
     · exact AddsFacts.refl s
   have hs0nodes : s0.nodes = { name := versionReadName ver [], kind := .val (.read ver []), ty } ::
       { name := ver, kind := .ver .base, ty } :: st.nodes := by
