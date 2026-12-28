@@ -2199,6 +2199,10 @@ structure StateLaws (σ : StateSetting) : Prop where
   as `next` of a window [TYPE-12, WIN-2] (L3). -/
   slots_typed : ∀ (ty el : σ.Ty) (a c : Owned) (k : Nat), σ.typed a ty = true → σ.element ty = some el →
     a.at? (σ.toRelSetting.slotPath ty k) = some c → σ.typed c el = true
+  /-- A value found in a map's entry slot has the entry type [TYPE-12].
+  This says nothing about which slots are present. -/
+  entries_typed : ∀ (ty el : σ.Ty) (a c : Owned) (k : Nat), σ.typed a ty = true → σ.entry ty = some el →
+    a.at? (σ.toRelSetting.slotPath ty k) = some c → σ.typed c el = true
   /-- In a value of a type whose subscript selects one element, each offset
   below the measure `len` selects a slot [TYPE-12] (L3). The `len` of a run of
   segments counts segments, each of which may be empty. -/

@@ -14,13 +14,7 @@ open DescribeProof.ReferencesSelect (leads_congr tagsIn_below tagsAt_owned)
 
 variable {σ : StateSetting}
 
-/-- The counterpart of slots_typed at a key. The slot need not have
-a logical index in the setting's subscript operation. -/
-def EntriesTypedAt (σ : StateSetting) : Prop :=
-  ∀ (ty el : σ.Ty) (a c : Owned) (k : Nat), σ.typed a ty = true → σ.entry ty = some el →
-    a.at? (σ.toRelSetting.slotPath ty k) = some c → σ.typed c el = true
-
-theorem step_typed (laws : StateLaws σ) (entries : EntriesTypedAt σ)
+theorem step_typed (laws : StateLaws σ)
     {ty el : σ.Ty} {a c : Owned} {q : Path} (typed : σ.typed a ty = true)
     (step : TypeStep σ a.tag? ty q el) (found : a.at? q = some c) : σ.typed c el = true := by
   cases step with
@@ -31,11 +25,11 @@ theorem step_typed (laws : StateLaws σ) (entries : EntriesTypedAt σ)
     exact laws.parts (fun _ => none) a ty [.payload vn f] [i] el c typed
       (by simp [walkPath, variants, field, tag, index, found]) found
   | slot k _ element => exact laws.slots_typed ty el a c k typed element found
-  | entry k _ entry => exact entries ty el a c k typed entry found
+  | entry k _ entry => exact laws.entries_typed ty el a c k typed entry found
 
 /-- A physical path may pass through an occupied slot for which there
 is no successful walkPath at the end of the call. -/
-theorem path_typed (laws : StateLaws σ) (entries : EntriesTypedAt σ)
+theorem path_typed (laws : StateLaws σ)
     {tags : Path → Option Nat} {ty el : σ.Ty} {q : Path} (way : TypeLeads σ tags ty q el)
     {a c : Owned} (agree : tags = tagsIn a) (typed : σ.typed a ty = true)
     (found : a.at? q = some c) : σ.typed c el = true := by
@@ -47,11 +41,11 @@ theorem path_typed (laws : StateLaws σ) (entries : EntriesTypedAt σ)
     rw [agree] at step
     rw [ov_at?_append] at found
     obtain ⟨b, here, there⟩ := Option.bind_eq_some_iff.mp found
-    exact ih (a := b) (by rw [agree]; exact tagsIn_below here) (step_typed laws entries typed step here) there
+    exact ih (a := b) (by rw [agree]; exact tagsIn_below here) (step_typed laws typed step here) there
 
 /-- The caller's path needs only the tags above its target. The
 argument itself can have changed throughout the call. -/
-theorem below_argument (laws : StateLaws σ) (entries : EntriesTypedAt σ)
+theorem below_argument (laws : StateLaws σ)
     {s last : Store} {held : Held} (heads : HeadsKept s last held)
     {p q : Place} {ty el : σ.Ty} {a c : Owned} (mem : q ∈ heldPlaces held)
     (led : LedFrom σ s p ty q el) (value : ownedAt last p = some a) (typed : σ.typed a ty = true)
@@ -64,6 +58,6 @@ theorem below_argument (laws : StateLaws σ) (entries : EntriesTypedAt σ)
     exact List.append_cancel_left paths
   unfold Place.below at found
   rw [StateProof.ownedAt_suffix, value, Option.bind_some] at found
-  exact path_typed laws entries same (tagsAt_owned value) typed found
+  exact path_typed laws same (tagsAt_owned value) typed found
 
 end Kernel.WaysKept
