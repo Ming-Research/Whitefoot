@@ -63,12 +63,12 @@ private theorem ordered (kind : RecordKind) (bs : Bytes) (ss : List (Nat × Nat)
     · intro t ht
       rcases List.mem_append.mp ht with h | h
       · exact ⟨(bounds t h).1, (bounds t h).2.1⟩
-      · exact ⟨(first p rfl).trans ((width p List.mem_cons_self).trans (later t h).1), (later t h).2⟩
+      · exact ⟨Nat.le_trans (first p rfl) (Nat.le_trans (width p List.mem_cons_self) (later t h).1), (later t h).2⟩
     · rw [List.Nodup, List.pairwise_append]
       refine ⟨uniq, distinct, ?_⟩
       intro t ht u hu same
       subst u
-      exact Nat.not_le_of_gt (bounds t ht).2.1 ((bounds t ht).2.2.trans (later t hu).1)
+      exact Nat.not_le_of_gt (bounds t ht).2.1 (Nat.le_trans (bounds t ht).2.2 (later t hu).1)
 
 def Unique (s : Tree) := s.tokens.Nodup ∧ ∀ t ∈ s.tokens, t.start < t.stop
 
@@ -131,12 +131,11 @@ theorem original {e : Tree} (mem : e ∈ typedTrees g) {t : Tok} (pos : t.start 
     · obtain ⟨n, hn, rfl⟩ := List.mem_map.mp h
       exact desc_tokens (own_desc (List.mem_filter.mp hn).1) (by simpa [atomExpr, Tree.tokens, Tree.tokensList] using ht)
     · obtain ⟨w, hw, rfl⟩ := List.mem_map.mp h
-      simp only [borrowOf, Tree.tokens, Tree.tokensList, List.append_nil, List.cons_append, List.nil_append,
-        List.mem_cons] at ht
-      rcases ht with eq | ht
-      · cases eq
-        exact absurd pos (by decide)
-      · exact formed w hw ht
+      simp only [borrowOf, Tree.tokens, Tree.tokensList, List.append_nil] at ht
+      change t ∈ { shape := Shape.lower, text := "&", start := 0, stop := 0 } :: w.tokens at ht
+      rcases List.mem_cons.mp ht with rfl | tail
+      · exact absurd pos (by decide)
+      · exact formed w hw tail
   unfold typedTrees at mem
   dsimp only at mem
   simp only [List.mem_append] at mem
@@ -192,11 +191,11 @@ private theorem siblings {ks : List Tree} {a b : Tree} {t : Tok}
   | nil => cases ha
   | cons k ks ih =>
     rw [Tree.tokensList, List.Nodup, List.pairwise_append] at nd
-    rcases List.mem_cons.mp ha with rfl | ha <;> rcases List.mem_cons.mp hb with rfl | hb
+    rcases List.mem_cons.mp ha with rfl | left <;> rcases List.mem_cons.mp hb with rfl | right
     · rfl
-    · exact (nd.2.2 t ta t (DeliveryProof.mem_tokensList.mpr ⟨_, hb, tb⟩) rfl).elim
-    · exact (nd.2.2 t tb t (DeliveryProof.mem_tokensList.mpr ⟨_, ha, ta⟩) rfl).elim
-    · exact ih nd.2.1 ha hb
+    · exact (nd.2.2 t ta t (DeliveryProof.mem_tokensList.mpr ⟨_, right, tb⟩) rfl).elim
+    · exact (nd.2.2 t tb t (DeliveryProof.mem_tokensList.mpr ⟨_, left, ta⟩) rfl).elim
+    · exact ih nd.2.1 left right
 
 theorem apart (nd : Unique s.stmt) (found : atomicGuard? s = some g)
     {t : Tok} (hit : t ∈ g.tokens) : t ∉ (beforeGuard s).tokens := by
@@ -205,7 +204,8 @@ theorem apart (nd : Unique s.stmt) (found : atomicGuard? s = some g)
       Tree.tokensList (s.stmt.kids.dropWhile test)).Nodup := by
     rw [← Tree.tokensList_append, List.takeWhile_append_dropWhile]
     have all := nd.1
-    cases s.stmt with
+    generalize s.stmt = tree at all ⊢
+    cases tree with
     | leaf => simp [Tree.kids, Tree.tokensList]
     | node => exact all
   have mem : g ∈ s.stmt.kids.dropWhile test := by
@@ -239,7 +239,8 @@ theorem positions (reads : StateReading src prm sp bound) : GuardPositions src :
   have nd := unique reads hf hs
   have hit := desc_tokens (show DeliveryProof.Desc e stmt.stmt from by
     have mem := guard_kid test
-    cases stmt.stmt with
+    generalize stmt.stmt = tree at mem ⊢
+    cases tree with
     | leaf => cases mem
     | node => exact .kid mem (.refl _)) ht
   have positive := nd.2 t hit
@@ -263,9 +264,10 @@ theorem positions (reads : StateReading src prm sp bound) : GuardPositions src :
       have member : s.stmt.prod ∈ guardNames := by
         apply Classical.byContradiction
         intro no
-        have gone : (s.stmt.kids ++ []).dropWhile (fun k => !k.isLeafOf "when") = [] :=
+        have gone : (s.stmt.kids ++ []).dropWhile (fun k : Tree => !k.isLeafOf "when") =
+            [].dropWhile (fun k : Tree => !k.isLeafOf "when") :=
           List.dropWhile_append_of_pos (fun k hk => by simp [no_when (stmt_derived reads hf at_) no k hk])
-        rw [List.append_nil] at gone
+        rw [List.append_nil, List.dropWhile_nil] at gone
         unfold atomicGuard? at guard
         rw [gone] at guard
         cases guard
