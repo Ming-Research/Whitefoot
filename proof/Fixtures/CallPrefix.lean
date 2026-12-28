@@ -275,19 +275,26 @@ def keyQuery : Query FTy := .apart ⟨.refParam "v", [.index .u64 headKey]⟩ �
 theorem element_asked : answersOf prog real fnName 1 1 elementQuery = true := by decide +kernel
 theorem key_asked : answersOf prog real fnName 1 1 keyQuery = true := by decide +kernel
 
-/-- After the append each of `f`'s answers holds under a reading that moves the
-loop heads' identities. -/
-theorem answers_after (twice : Bool) (q : Query FTy) (yes : answersOf prog real fnName 1 1 q = true) :
-    q.answerHolds cells changedKeys (ms twice 3).store (head (ms twice 3)).act = true := by
-  obtain ⟨st, run⟩ := running (twice := twice) (k := 3) (by cases twice <;> decide +kernel)
-  have all := (turns twice 3 (by decide)).proves
-  exact all [] st (head (ms twice 3)) 1 1 run (callee_site twice) changedKeys changed q yes
+theorem all_changed (m : Machine Pt) (f : Frame Pt) : KeyVals (real.val m f) changedKeys := changed
 
+/-- Each answer of the node at the head of the strand holds under a reading that
+moves the loop heads' identities. The turn stays a variable, so that no machine
+is computed here. -/
+theorem answers_at (twice : Bool) {n k j : Nat} (le : n ≤ 5) (here : live (ms twice n) = true)
+    (site : nodesOf layout (head (ms twice n)).point = some (k, j)) (q : Query FTy)
+    (yes : answersOf prog real fnName k j q = true) :
+    q.answerHolds cells changedKeys (ms twice n).store (head (ms twice n)).act = true := by
+  obtain ⟨st, run⟩ := running here
+  exact (turns twice n le).proves [] st (head (ms twice n)) k j run site changedKeys (all_changed _ _) q yes
+
+theorem callee_live (twice : Bool) : live (ms twice 3) = true := by cases twice <;> decide +kernel
+
+/-- After the append `f`'s two answers hold under that reading. -/
 example (twice : Bool) : elementQuery.answerHolds cells changedKeys (ms twice 3).store (head (ms twice 3)).act = true :=
-  answers_after twice elementQuery element_asked
+  answers_at twice (by decide) (callee_live twice) (callee_site twice) elementQuery element_asked
 
 example (twice : Bool) : keyQuery.answerHolds cells changedKeys (ms twice 3).store (head (ms twice 3)).act = true :=
-  answers_after twice keyQuery key_asked
+  answers_at twice (by decide) (callee_live twice) (callee_site twice) keyQuery key_asked
 
 /-- `w`'s two entries: the length, and the next slot. -/
 def lenSteps : List (StepR FTy) := [RStep.measure "len"].map placed
