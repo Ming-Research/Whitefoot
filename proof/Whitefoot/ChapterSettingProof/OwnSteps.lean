@@ -291,15 +291,18 @@ private theorem elem_open {t v : Ty} (h : I.cells.elem t = some v) :
   rw [parts_no_handle (.inl slots), Bool.or_false]
   cases t with
   | named id ts cs fs =>
-    show ((rowOf I.inv (.named id ts cs fs)).parts == .payloadFieldsOwned && _) = false
+    show ((rowOf I.inv (.named id ts cs fs)).parts == .payloadFieldsOwned &&
+      (L3.payloadTypes I.inv (.named id ts cs fs)).isEmpty) = false
     rw [no]
     rfl
   | run paged e =>
-    show ((rowOf I.inv (.run paged e)).parts == .payloadFieldsOwned && _) = false
+    show ((rowOf I.inv (.run paged e)).parts == .payloadFieldsOwned &&
+      (L3.payloadTypes I.inv (.run paged e)).isEmpty) = false
     rw [no]
     rfl
   | param i =>
-    show ((rowOf I.inv (.param i)).parts == .payloadFieldsOwned && _) = false
+    show ((rowOf I.inv (.param i)).parts == .payloadFieldsOwned &&
+      (L3.payloadTypes I.inv (.param i)).isEmpty) = false
     rw [no]
     rfl
   | int b sg =>

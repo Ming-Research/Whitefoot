@@ -125,8 +125,6 @@ theorem container_stands (law : LawfulCells tc) (layout : WindowSteps σ tc plac
       · exact capacity
       · exact start
 
-variable [DecidableEq Ty]
-
 /-- Steps from a typed place whose value fits lead to typed places. -/
 theorem led_address (within : StepsWithin σ tc placeTy) (law : LawfulCells tc) {st : Store} {rt : Root → Option Ty}
     {q : Place} {U : Ty} (top : RowEdit.addressTy tc st rt q = some U) (fit : holdsFitExcept tc st U q [] = true)
