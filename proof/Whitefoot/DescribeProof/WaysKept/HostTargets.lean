@@ -1,0 +1,85 @@
+import Whitefoot.ConcurrencyProof.SerialApart
+import Whitefoot.DescribeProof.WaysKept.HostPresence
+import Whitefoot.DescribeProof.WaysKept.Occupancy
+import Whitefoot.OwnProofs.HostSites
+import Whitefoot.SourceSitesFormed
+import Whitefoot.StateProof.Entry
+
+/-!
+# Host write targets and the caller's store [HOST-2, OP-12]
+
+The host lists every place of each written parameter, including all
+the elements of a range. Only the places listed need to be compared
+with the machine, even when the result destination is empty.
+-/
+
+namespace Kernel.WaysKept
+
+open DescribeProof Others
+
+theorem host_listed {σ : StateSetting} {sig : EntrySig σ} {inputs : List Owned}
+    {writes : List Place} {params : List (RootEntry σ.toRelSetting)} {targets : List (Place × σ.Ty)}
+    (passed : HostPassed σ sig inputs writes params targets)
+    (distinct : (params.map (·.name)).Nodup)
+    {e : RootEntry σ.toRelSetting} (he : e ∈ params)
+    (written : e.name ∈ (σ.rowWrites sig.fn).map (·.1))
+    {p : Place} (hp : p ∈ heldPlaces e.held) : p ∈ writes := by
+  have find : params.find? (·.name == e.name) = some e :=
+    StateProof.find_name_of_unique RootEntry.name params he
+      (fun b hb same => SerialSites.nodup_inj distinct b hb e he same) rfl
+  obtain ⟨_, _, _, groups, rfl⟩ := passed
+  unfold hostTargets? at groups
+  obtain ⟨xs, all, flat⟩ := Option.bind_eq_some_iff.mp groups
+  change some xs.flatten = some targets at flat
+  cases flat
+  obtain ⟨ys, mem, made⟩ := (mapM_some_each all).2 e.name written
+  obtain ⟨b, hb, made⟩ := Option.bind_eq_some_iff.mp made
+  have equal : b = e := Option.some.inj (hb.symm.trans find)
+  subst b
+  obtain ⟨ty, _, made⟩ := Option.bind_eq_some_iff.mp made
+  generalize e.held = held at hp made
+  cases held with
+  | owned => cases hp
+  | ref q keys =>
+    change some [(q, ty)] = some ys at made
+    cases made
+    obtain rfl := List.mem_singleton.mp hp
+    exact List.mem_map.mpr ⟨_, List.mem_flatten.mpr ⟨_, mem, List.mem_cons_self⟩, rfl⟩
+  | range base es keys =>
+    obtain ⟨el, _, eq⟩ := Option.bind_eq_some_iff.mp made
+    change some (es.map (·, el)) = some ys at eq
+    cases eq
+    exact List.mem_map.mpr ⟨(p, el), List.mem_flatten.mpr ⟨_, mem, List.mem_map.mpr ⟨p, hp, rfl⟩⟩, rfl⟩
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+  {w : Witness R} {permits : HostPermits}
+
+theorem host_off_hole (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {prior earlier : List (Machine SourcePt)} {s : StrandId} {act : ActId} {made : Machine SourcePt}
+    {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
+    {fn : HostFn} {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place} {next : SourcePt}
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) made)
+    (row : CallRow R src prior s act made earlier g strand store events (.host fn args waits dest writes next))
+    {p : Place} (listed : p ∈ writes) (hole : store.get? dest = none) : dest.overlaps p = false := by
+  obtain ⟨owned, run⟩ := owned_reached h free reach
+  obtain ⟨going, x, found, _, idle, mode, rest, stack⟩ := id row.ready
+  have equal : x = strand := Option.some.inj (found.symm.trans row.running)
+  subst x
+  refine HostPlaces.with_call (dest := dest) (writes := writes) (name := fn) (args := args)
+    (waits := waits) (n := next) (evs := events) (store := store)
+    (Q := fun _ _ _ _ u => u.get? dest = none → dest.overlaps p = false)
+    ?_ owned run ⟨reach, going, found, idle, mode, rest, stack⟩ stack row.row hole
+  intro d _ call empty
+  rw [call.written] at listed
+  obtain ⟨y, mem, eq⟩ := List.mem_map.mp listed
+  obtain ⟨t, v, ty, value, _⟩ := call.holds y mem
+  rw [← eq]
+  rcases HostSites.beside call mem ty with apart | ⟨same, _⟩
+  · unfold Place.overlaps at apart ⊢
+    rw [Bool.or_comm]
+    exact apart
+  · rw [same, value] at empty
+    cases empty
+
+end Kernel.WaysKept
