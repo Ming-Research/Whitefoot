@@ -657,7 +657,7 @@ theorem parts_apart (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements 
     show sb ∈ evAccesses d.widths d.context (d.after pre₀) pre₀.length e₀
     rw [show evAccesses d.widths d.context (d.after pre₀) pre₀.length e₀ = l₀ ++ sb :: r₀ from inside₀]
     simp
-  have ends : e₀.endsStep = false := I.S.goes (by rw [split₀]; simp)
+  have ends : e₀.endsStep = false := I.S.goes e₀ (by rw [split₀]; simp)
   have split' : d.node.evs = pre₀ ++ e₀ :: (mid ++ e :: post) := by
     rw [split, split₀]
     simp
