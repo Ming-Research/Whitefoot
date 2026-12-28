@@ -74,6 +74,7 @@ import Fixtures.SecondCasePrefixes
 import Fixtures.SecondCaseRealizes
 import Fixtures.SecondCaseAnswers
 import Fixtures.SecondCaseOwnership
+import Fixtures.PrefixInduction
 import Fixtures.RootPlaces
 import Fixtures.FirstCaseCorners
 import Fixtures.FirstCaseCalls
@@ -214,6 +215,7 @@ import Fixtures.WrittenValuesTesting
 import Fixtures.OwnershipState
 import Fixtures.OwnershipStateEdges
 import Fixtures.OwnershipHandleCycle
+import Fixtures.ObjectContents
 import Fixtures.CountedRuns
 import Fixtures.ReleaseWalkCells
 import Fixtures.OwnershipTesting
@@ -354,6 +356,7 @@ import Fixtures.OwnershipStuckRows
 import Fixtures.StopSites
 import Fixtures.StopReasons
 import Fixtures.OwnershipStopsTesting
+import Fixtures.DecisionCells
 import Fixtures.StatedFormsTesting
 import Fixtures.OwnershipHostTesting
 import Fixtures.OwnershipHostCornersTesting
@@ -388,6 +391,7 @@ import Fixtures.SuppliedCallConditions
 import Fixtures.SuppliedCallEnds
 import Fixtures.SuppliedCallStates
 import Fixtures.SuppliedCallTesting
+import Fixtures.CalleeNames
 import Fixtures.DescribeCounterexamples
 import Fixtures.ReturnEndCounterexamples
 import Fixtures.JoinRecords

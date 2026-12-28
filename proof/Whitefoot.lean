@@ -809,6 +809,7 @@ import Whitefoot.OwnProofs.ExitRootKept
 import Whitefoot.OwnProofs.ExitRowKept
 import Whitefoot.OwnProofs.ExitGuards
 import Whitefoot.OwnProofs.ExitBinderSet
+import Whitefoot.OwnProofs.WordsKept
 import Whitefoot.OwnProofs.ExitStoreSame
 import Whitefoot.OwnProofs.ExitControlSame
 import Whitefoot.OwnProofs.ExitScopeOwn
@@ -971,6 +972,7 @@ import Whitefoot.OwnProofs.CountHost
 import Whitefoot.OwnProofs.OtherSteps
 import Whitefoot.OwnProofs.SharesBound
 import Whitefoot.OwnProofs.SharesReached
+import Whitefoot.OwnProofs.WordsThere
 import Whitefoot.OwnProofs.StartAgrees
 import Whitefoot.OwnProofs.StartStore
 import Whitefoot.OwnProofs.CountedRuns
@@ -1542,6 +1544,7 @@ import Whitefoot.SafetyPremises.Composition
 import Whitefoot.SuppliedConditions
 import Whitefoot.SafetyProof
 import Whitefoot.SafetyProof.Composition
+import Whitefoot.SafetyProof.PrefixInduction
 import Whitefoot.SafetyProof.Start
 import Whitefoot.SafetyProof.Contexts
 import Whitefoot.SafetyProof.States
@@ -1746,6 +1749,7 @@ import Whitefoot.DescribeProof.EntrySteps
 import Whitefoot.DescribeProof.EntryWay
 import Whitefoot.DescribeProof.DeclaredCalls
 import Whitefoot.DescribeProof.RowCalls
+import Whitefoot.DescribeProof.CalleeNames
 import Whitefoot.DescribeProof.CallEdges
 import Whitefoot.DescribeProof.PointEdges
 import Whitefoot.DescribeProof.EntryCalls

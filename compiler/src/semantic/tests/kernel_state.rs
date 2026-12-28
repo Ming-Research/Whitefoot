@@ -27,7 +27,8 @@ use crate::semantic::kernel::state::sides::Through;
 use crate::semantic::kernel::state::values::{Condition, Node, Step, TargetPart, ValueId};
 use crate::semantic::kernel::state::{Point, State, truth_tag};
 use crate::semantic::model::{BindingId, CheckedFunction, CheckedMeasure, CheckedNominalKind, CheckedStatement, CheckedType};
-use crate::semantic::place_graph::{Position, counted};
+use crate::semantic::kernel::tallies::{Counting, Tally};
+use crate::semantic::place_graph::Position;
 use crate::semantic::places::{
     CaptureId, CapturedRange, CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace,
     SeparationOracle, WindowPart, places_overlap,
@@ -638,10 +639,10 @@ fn the_writes_of_a_loop_through_a_descent_grow_with_its_levels() {
         with_state_of(&written_descent(levels), "written_descent", |kept, state| {
             let top = root(&kept.form, storage(parameter(&kept.function, "root")));
             let at = return_point(&kept.form);
-            counted::take();
+            let counting = Counting::start();
             let resolved = state.parts_resolved();
             let other = state.value_at(at, top, &[Step::Field(1)]).expect("a value");
-            work = state.parts_resolved() - resolved + counted::take().pairs;
+            work = state.parts_resolved() - resolved + counting.of(Tally::PlacePair) as usize;
             assert_eq!(other, state.entry_value(top, &[Step::Field(1)]).expect("a value"), "the loop keeps it");
             let below = state.value_at(at, top, &vec![Step::Field(0); levels + 1]).expect("a value").expect("held");
             assert!(matches!(state.node(below), Node::Header { .. }), "the loop writes it: {:?}", state.node(below));
@@ -685,9 +686,9 @@ fn a_write_below_unknown_steps_is_compared_with_work_that_grows_with_its_levels(
             let top = root(&kept.form, storage(parameter(&kept.function, "root")));
             let at = return_point(&kept.form);
             let leaf = |field| [vec![Step::Field(0); levels + 1], vec![Step::Field(field)]].concat();
-            counted::take();
+            let counting = Counting::start();
             let other = state.value_at(at, top, &leaf(1)).expect("a value");
-            work = counted::take().pairs;
+            work = counting.of(Tally::PlacePair) as usize;
             assert_eq!(other, state.entry_value(top, &leaf(1)).expect("a value"), "the loop keeps it");
             let value = state.value_at(at, top, &leaf(0)).expect("a value").expect("held");
             assert!(matches!(state.node(value), Node::Header { .. }), "the loop writes it: {:?}", state.node(value));
@@ -814,9 +815,9 @@ fn the_writes_of_a_loop_through_a_slice_sliced_again_grow_with_its_branches() {
             let at = return_point(&kept.form);
             let n = parameter_value(kept, state, "n");
             let field = |field: u32| [Step::Index(n), Step::Field(field)];
-            counted::take();
+            let counting = Counting::start();
             let other = state.value_at(at, items, &field(1)).expect("a value");
-            work = counted::take().pairs;
+            work = counting.of(Tally::PlacePair) as usize;
             assert_eq!(other, state.entry_value(items, &field(1)).expect("a value"), "the loop keeps it");
             let count = state.value_at(at, items, &field(0)).expect("a value").expect("held");
             assert!(matches!(state.node(count), Node::Header { .. }), "the loop writes it: {:?}", state.node(count));

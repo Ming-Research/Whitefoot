@@ -669,6 +669,10 @@ L4 proves from which functions wait that a strand beginning an atomic statement 
 Part L4 checks that every atomic begin records the binding of its state reference, even on reentry with the same target.
 - rejected: an agent proposed forbidding claims at the atomic binding and deriving the record from the write; the architect rejected it for the owner, because the proof would also have to trace the write to its destination and show that it records a binding.
 
+### decision l4-a-decision-cells-word-is-read-by-an-event-of-its-own
+Chapter 7's Lean model describes a read or a claim of a decision cell's word as an event that names the cell's handle, and no path reaches the word.
+- rejected: an agent proposed a path that goes through the handle into the word; the architect rejected it for the owner, because several handles may name one cell and any may claim it, so places that do not overlap would no longer be apart.
+
 ### decision l4-shared-state-evidence-is-a-fact-of-machines-passed
 L4 takes a begin's agreement with the creation and the state's fit at guards, row ends and a close's delivery as facts of the machines passed, but for a consumed update destination.
 - replaced: a premise of the realization over every machine an execution reaches was on main; the architect changed it for the owner, because proving it step by step would then assume later machines.
@@ -855,6 +859,10 @@ Part L8 reads a call launched outside any overlap member as an arrival, at its s
 ### decision lean-members-are-given-outer-references-by-value
 At an overlap site the Lean model reads the outer reference variables its members use one step before the launch and hands each member their values, overlapped or run in order.
 - rejected: an agent proposed letting a member's row follow one more reference, through the launching activation's variable; the architect rejected it for the owner, because the deep proofs that a member's rows stay local would change, and with them the statement another item is proving.
+
+### decision lean-members-hand-back-the-references-they-bind
+In Lean, overlapped or in order, a member's last step writes back each reference variable it binds that outlives it, unless the reference names a place in the member's own activation.
+- rejected: an agent proposed the starter taking the reference back at the join as it does an accumulated variable; the architect rejected it for the owner, because it changes the join step all groups share and its proofs, and a group run in order has no join.
 
 ### decision lean-state-headers-save-a-rebound-reference
 At a loop's header part L8 keeps a rebound run, or a place known only by a prefix, as the iteration's saved reference; it names no endpoint of its own.
