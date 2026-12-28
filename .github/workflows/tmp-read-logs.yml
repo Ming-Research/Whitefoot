@@ -41,3 +41,10 @@ jobs:
             echo "######## $id $name"
             grep -nE 'BUDGET|== (START|END|STOP)|Model name|model name|WHITEFOOT_CPUINFO' "$id.log" | cut -c1-260 | head -80 || true
           done < jobs2.tsv
+      - name: Budget notes and the verdict of that check
+        run: |
+          grep -nE 'slowest Linux|BUDGET NOTE|ENFORCED|OVER BUDGET|time budgets|CPU model|repository-invariants' 160381463409.log | cut -c1-600
+          echo ---- verdict
+          awk 'NR>=2586 && NR<=2602 {print NR ": " substr($0,1,600)}' 160381463409.log
+          echo ---- all jobs of that run that mention the slowest class
+          grep -n 'slowest Linux' *.log | cut -c1-600 || true
