@@ -3,6 +3,7 @@ import Whitefoot.DescribeProof.Forms.Closing
 import Whitefoot.DescribeProof.Forms.Completed
 import Whitefoot.DescribeProof.Forms.EdgeEnd
 import Whitefoot.DescribeProof.Forms.Following
+import Whitefoot.DescribeProof.Forms.HeldObjects
 import Whitefoot.DescribeProof.Forms.Inside
 import Whitefoot.DescribeProof.Forms.Names
 import Whitefoot.DescribeProof.Forms.ObjectRoots
@@ -183,6 +184,14 @@ theorem leave_formals {root : String} (own : S.formal? root = none) : KeepsForma
     show (r, ver) ∈ S.roots.filter (·.1 != root) ↔ _
     rw [List.mem_filter]
     exact ⟨And.left, fun mem => ⟨mem, bne_iff_ne.2 other⟩⟩
+
+/-- They are the same after several such roots left. -/
+theorem leaves_formals {α : Type} {name : α → String} : ∀ (xs : List α) {S : State σ},
+    (∀ x ∈ xs, S.formal? (name x) = none) → KeepsFormals S (S.applyAll (xs.map fun x => .leave (name x)))
+  | [], _, _ => ⟨fun _ mem => mem, fun _ => rfl, fun _ _ _ => Iff.rfl⟩
+  | x :: xs, _, own =>
+    have one := leave_formals (own x List.mem_cons_self)
+    one.trans (leaves_formals xs fun y mem => (one.formal _).trans (own y (List.mem_cons_of_mem _ mem)))
 
 /-- In a state with the same nodes, under a valuation with the same inputs, each
 name has the content it had. -/
@@ -477,14 +486,15 @@ variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src 
   {name : String} {pos : SPos} {caller : Option SiteCaller} {s0 : Tree}
 
 /-- The one edge of a completion, to the phase `next` of its statement. -/
-def completing (name : String) (pos : SPos) (phase next : Nat) (caller : Option SiteCaller) (root : String) : SymEdge σ :=
-  { src := ⟨name, pos, phase, caller⟩, k := 0, dst := { fn := name, pos, phase := next }, passed := [],
-    acts := [.leave root], owns := [] }
+def completing (name : String) (pos : SPos) (phase next : Nat) (caller : Option SiteCaller) (acts : List (Act σ)) :
+    SymEdge σ :=
+  { src := ⟨name, pos, phase, caller⟩, k := 0, dst := { fn := name, pos, phase := next }, passed := [], acts,
+    owns := [] }
 
-theorem mkEdge_completing {phase next : Nat} {root : String} (stands : stmtAt fn.body pos = some s0)
+theorem mkEdge_completing {phase next : Nat} {acts : List (Act σ)} (stands : stmtAt fn.body pos = some s0)
     (quiet : leavingRootsBy posInfo fn pos phase pos next [] = []) :
-    mkEdge (σ := σ) fn ⟨name, pos, phase, caller⟩ [] 0 (some ((pos, next), [])) [.leave root] none [] =
-      [completing name pos phase next caller root] := by
+    mkEdge (σ := σ) fn ⟨name, pos, phase, caller⟩ [] 0 (some ((pos, next), [])) acts none [] =
+      [completing name pos phase next caller acts] := by
   have stays : throughCompletion fn.body pos phase ((pos, next), []) = ((pos, next), []) := by
     simp [throughCompletion, DescribeProof.Formed.own_stays stands next]
   unfold mkEdge completing
@@ -501,35 +511,49 @@ theorem quiet_ending (stands : stmtAt fn.body pos = some s0) (kind : s0.stmt.pro
   have scope8 : pointScopeBy posInfo fn pos 8 = pi.header := by simp [pointScopeBy, info, leavePhase]
   simp [leavingRootsBy, info, scope7, scope8, leavePhase, stmt, valueForm?, kind]
 
-/-- What the edge of a statement that leaves a block is, where it has one. -/
+/-- What the edge of a statement that leaves a block is, where it has one: the roots
+of the statement it leaves go out of scope. -/
 theorem leaving_edges {s : Tree} {rd : ActReads σ} {fuel : Nat} (stands : stmtAt fn.body pos = some s0)
     (some_ : stmtEdges prm sp src fn ⟨name, pos, 12, caller⟩ s rd fuel ≠ []) :
     ∃ c t, atomicAround fn.body pos = some c ∧ stmtAt fn.body c = some t ∧
-      ∀ x target, atomicTargets t.stmt = [(x, target)] →
-        stmtEdges prm sp src fn ⟨name, pos, 12, caller⟩ s rd fuel =
-          [completing name pos 12 13 caller (referentName (binderName x (c ++ [0])))] := by
+      stmtEdges prm sp src fn ⟨name, pos, 12, caller⟩ s rd fuel =
+        [completing name pos 12 13 caller ((atomicBindings t.stmt c).map fun b => .leave (referentName b.2))] := by
   cases around : atomicAround fn.body pos with
   | none => simp [stmtEdges, early12, around] at some_
   | some c =>
     cases at_ : stmtAt fn.body c with
     | none => simp [stmtEdges, early12, around, at_] at some_
     | some t =>
-      refine ⟨c, t, rfl, at_, fun x target targets => ?_⟩
-      simp only [stmtEdges, early12, ↓reduceIte, around, Option.bind_some, at_, Option.map_some,
-        atomicBindings, targets, List.map_cons, List.map_nil]
-      exact mkEdge_completing stands quiet_leaving
+      refine ⟨c, t, rfl, at_, ?_⟩
+      revert some_
+      simp only [stmtEdges, early12, ↓reduceIte, around, Option.bind_some, at_, Option.map_some]
+      cases atomicBindings t.stmt c with
+      | nil => exact fun some_ => absurd rfl some_
+      | cons b bs => exact fun _ => mkEdge_completing stands quiet_leaving
 
-/-- What the edge of a block's end is for the binding its first row opened. -/
+/-- What the edge of a block's end is for the bindings its first row opened. -/
 theorem ending_edges {s : Tree} {rd : ActReads σ} {fuel : Nat} (stands : stmtAt fn.body pos = some s0)
-    (kind : s0.stmt.prod = "atomic_stmt") (same : s = s0.stmt) {x : String} {target : Tree}
-    (targets : atomicTargets s0.stmt = [(x, target)]) :
+    (kind : s0.stmt.prod = "atomic_stmt") (same : s = s0.stmt)
+    (some_ : stmtEdges prm sp src fn ⟨name, pos, 7, caller⟩ s rd fuel ≠ []) :
     stmtEdges prm sp src fn ⟨name, pos, 7, caller⟩ s rd fuel =
-      [completing name pos 7 8 caller (referentName (binderName x (pos ++ [0])))] := by
+      [completing name pos 7 8 caller ((atomicBindings s0.stmt pos).map fun b => .leave (referentName b.2))] := by
   subst same
   have test : testKind? s0.stmt = none := by simp [testKind?, valueForm?, kind]
-  simp only [stmtEdges, early7, test, kind, Option.getD_none, ↓reduceIte, atomicBindings, targets,
-    List.map_cons, List.map_nil]
-  exact mkEdge_completing stands (quiet_ending stands kind)
+  revert some_
+  simp only [stmtEdges, early7, test, kind, Option.getD_none, ↓reduceIte]
+  cases atomicBindings s0.stmt pos with
+  | nil => exact fun some_ => absurd rfl some_
+  | cons b bs => exact fun _ => mkEdge_completing stands (quiet_ending stands kind)
+
+/-- The acts of that edge, by the roots they let leave. -/
+theorem leaves_named {s : Tree} {bs : List (String × ObjId)}
+    (names : bs.map (·.1) = (atomicTargets s).map fun z => referentName (binderName z.1 (pos ++ [0]))) :
+    ((atomicBindings s pos).map fun b => Act.leave (σ := σ) (referentName b.2)) = bs.map fun b => .leave b.1 := by
+  have both := congrArg (List.map (Act.leave (σ := σ))) names
+  rw [List.map_map, List.map_map] at both
+  unfold atomicBindings
+  rw [List.map_map]
+  exact both.symm
 
 end Made
 
@@ -542,23 +566,24 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
   {s : StrandId} {f g : Frame SourcePt} {st0 : State (R.setting src)} {inputs : SValuation → Prop}
   {strand st1 : Strand SourcePt} {e : SymEdge (R.setting src)} {fn : SourceFn} {s0 : Tree} {n : SourcePt}
 
-/-- A strand that completes the statement on the object whose state the root of
-`b` stands for took the edge by which that root leaves. `formal` says that this
-root is no reference parameter's referent. -/
+/-- A strand that completes the statement on the objects whose states the roots of
+`bs` stand for took the edge by which those roots leave. `formal` says that no such
+root is a reference parameter's referent. -/
 theorem completed_edge {w : Witness R} {permits : HostPermits}
     (h : DescribePremises w permits src env entryStart received)
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
     (validity : ReadsTrace (R.setting src) (R.history src)) (others : OthersKeep R src env m prior)
     (H : Here R src m prior s f strand fn s0 st0 inputs)
-    {b : String} (formal : st0.formal? (referentName b) = none) {o : ObjId}
-    (place : (R.reading src m prior s f).place (referentName b) = some ⟨.state o, []⟩)
+    {bs : List (String × ObjId)} (some_ : bs ≠ []) (formal : ∀ b ∈ bs, st0.formal? b.1 = none)
+    (refers : ∀ b ∈ bs, ∃ x, b.1 = referentName x) (named : ∀ i, i ∈ strand.holding ↔ i ∈ bs.map (·.2))
+    (place : ∀ b ∈ bs, (R.reading src m prior s f).place b.1 = some ⟨.state b.2, []⟩)
     (row : Code.rowAt (R.code src) f.point f.act = .finish (.atomicEnd n))
     (edge_ : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point)
-    (acts : e.acts = [.leave (referentName b)]) (dst : e.dst = n) (passed : e.passed = []) (noCall : e.call = none)
+    (acts : e.acts = bs.map fun b => .leave b.1) (dst : e.dst = n) (passed : e.passed = []) (noCall : e.call = none)
     (noExit : e.exit = none) (noState : e.opens = []) (caller : n.caller = none)
-    (slots : ∀ q ∈ hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) n f.act) n
-      f.readAct, q ∈ hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
+    (slots : ∀ q ∈ hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
+        (Code.rowAt (R.code src) n f.act) n f.readAct, q ∈ hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
         (Code.rowAt (R.code src) f.point f.act) f.point f.readAct)
     (step : stepBy (R.started src entryStart received) env m s = some m1) (found : m1.strand? s = some st1)
     (on : st1.goesOn = some g) :
@@ -570,20 +595,6 @@ theorem completed_edge {w : Witness R} {permits : HostPermits}
   obtain ⟨acts', begins, _, transfer⟩ := (H.listed h.accepts h.reads).2.1 e edge_
   rw [begins.2 passed, acts] at transfer
   have formed := H.formed _ transfer
-  have known : (st0.rootVer (referentName b)).isSome = true := by
-    simp only [State.actsFormed, Bool.and_eq_true] at formed
-    exact formed.1
-  obtain ⟨ver, version⟩ := Option.isSome_iff_exists.1 known
-  have held : o ∈ strand.holding := Classical.byContradiction fun off =>
-    apart_placed (others.apart s f strand callers o H.at_ frames off st0 H.state) _
-      (StateProof.mem_of_lookup _ version) _ place rfl
-  have holds : strand.holding = [o] := by
-    have shape := reached_strands (codeRealizes h.accepts h.ownership free) reach
-    rcases (shape.2.2 strand (List.mem_of_find?_eq_some H.at_)).holding with empty | ⟨x, one⟩
-    · rw [empty] at held
-      cases held
-    · rw [one] at held
-      exact (List.mem_singleton.mp held).symm ▸ one
   have ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
       .ok m.store [] (.atomicEnd n) := by
     rw [row]
@@ -606,28 +617,35 @@ theorem completed_edge {w : Witness R} {permits : HostPermits}
       rw [afterRow_events] at last
       exact ⟨i, last⟩
   have valid := (Stood.start (m := m) (prior := prior) (s := s) (f := f) (st0 := st0) (strand := strand) validity).valid
-  obtain ⟨a1, out, taken, stored, after⟩ := completed_taken h free reach validity H.ready H.at_ H.along (fun _ => rfl)
-    valid refs mine holds place ran step
-  have taken : ObjectTaken R src m prior s f st0 inputs m1 n [.leave (referentName b)] a1 out := taken
-  have wf : (st0.applyAll [.leave (referentName b)]).WellFormed = true := acts_wellFormed h.laws H.wellFormed formed
+  obtain ⟨a1, out, taken, stored, after, keeps⟩ := completed_taken h free reach validity H.ready H.at_ H.along
+    (fun _ => rfl) valid refs mine named place ran step
+  have taken : ObjectTaken R src m prior s f st0 inputs m1 n (bs.map fun b => .leave b.1) a1 out := taken
+  have wf : (st0.applyAll (bs.map fun b => .leave b.1)).WellFormed = true :=
+    acts_wellFormed h.laws H.wellFormed formed
   have keeps : ∀ v, out v → ∃ v0, inputs v0 ∧ CoversUnder (R.setting src) st0 (R.reading src m prior s f) v0 ∧
-      KeepsInputs st0 v0 v := fun v admitted => fromAct_keeps (from_one taken.along.taken v admitted)
+      KeepsInputs st0 v0 v := fun v admitted => (keeps v admitted).resolve_left fun no => some_ no.1
+  obtain ⟨nodes, aliases⟩ := Formed.leaves_state (gone := bs.map fun b => .leave b.1) (fun x mem => by
+    obtain ⟨b, _, rfl⟩ := List.mem_map.1 mem
+    exact ⟨b.1, rfl⟩) st0
   refine object_edge (gone := []) (List.append_nil _).symm (by rw [acts]; exact taken) (fun some_ => absurd rfl some_)
     (fun _ mem => absurd mem List.not_mem_nil) validity
     (no_start H.at_ ran (fun _ _ _ _ _ is => nomatch is) _) H.fn_ edge_ noCall noExit
     noState H.started (fun root mem pos there => ?_) (fun v admitted covers => ?_) dst
     (((SourcePt.reading_plain caller).1 f.act).trans H.own.symm) (fun v admitted => ?_) found on
   · rw [acts] at mem
-    obtain rfl := Act.leave.inj (List.mem_singleton.1 mem)
+    obtain ⟨b, inside, eq⟩ := List.mem_map.1 mem
+    obtain rfl := Act.leave.inj eq
     have own := rootsBefore_own (params_own h.reads H.mem) pos _ there
+    obtain ⟨x, eq⟩ := refers b inside
+    rw [eq] at own
     exact nomatch (referentBinding_referentName _).symm.trans own.1
   · rw [acts] at covers ⊢
     obtain ⟨v0, holds0, covers0, same⟩ := keeps v admitted
-    exact follows_kept H.wellFormed wf (leave_formals formal) same stored (H.follows st0 H.state v0 holds0 covers0)
+    exact follows_kept H.wellFormed wf (leaves_formals bs formal) same stored (H.follows st0 H.state v0 holds0 covers0)
       covers
   · rw [acts]
     obtain ⟨v0, holds0, covers0, same⟩ := keeps v admitted
-    exact slots_kept H.wellFormed wf rfl rfl same after slots (H.slots st0 H.state v0 holds0 covers0)
+    exact slots_kept H.wellFormed wf nodes aliases same after slots (H.slots st0 H.state v0 holds0 covers0)
 
 open Began AtomicInside in
 /-- A block's end, and the completion on an edge that leaves a block, took the
@@ -663,21 +681,28 @@ theorem completion_goes {w : Witness R} {permits : HostPermits}
     have stands : stmtAt fn.body pos = some s0 := by simpa [eq] using H.stands
     have fn_ : (R.source src).fn? name = some fn := by simpa [eq] using H.fn_
     have named : name = fn.name := by simpa [eq] using H.named
-    obtain ⟨x, target, o, targets, place⟩ := placed_single h covered free so H.ready H.fn_ H.stands kind
-      (.inr ⟨rfl, .inl phase⟩)
-    have one := ending_edges (prm := R.params src) (sp := R.stateParams src) (src := R.source src) (rd := rd)
-      (fuel := fuel) (name := name) (caller := none) stands kind (whole kind) targets
-    have mem : completing name pos 7 8 none (referentName (binderName x (pos ++ [0]))) ∈
+    rw [edges, eq] at some_
+    have one := ending_edges stands kind (whole kind) some_
+    have atomic : DescribeProof.AtomicPoints.AtomicAt fn.body f.point.pos := by
+      unfold DescribeProof.AtomicPoints.AtomicAt DescribeProof.Formed.prodAt
+      rw [H.stands, Option.map_some, kind]
+    obtain ⟨bs, nonempty, names, refers, held, place⟩ := held_named h covered free so H.ready H.at_ H.fn_ H.mem H.named
+      ⟨by rw [phase]; rfl, .inr ⟨rfl, phase, atomic⟩⟩ H.stands kind (.inr ⟨rfl, .inl phase⟩)
+    have pos_ : f.point.pos = pos := by rw [eq]
+    rw [pos_] at names
+    have mem : completing name pos 7 8 none ((atomicBindings s0.stmt pos).map fun b => .leave (referentName b.2)) ∈
         symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point := by
       rw [edges, eq, one]
       exact List.mem_singleton.2 rfl
     have row : Code.rowAt (R.code src) f.point f.act = .finish (.atomicEnd { fn := name, pos, phase := 8 }) := by
       rw [row, eq]
       simp only [stmtRow, early7, whole kind, kind, ↓reduceIte]
-    have pos_ : f.point.pos = pos := by rw [eq]
-    rw [pos_] at place
-    refine ⟨ends row, completed_edge h free reach validity others H
-      (states_own h.accepts h.reads h.laws H.state _ _) place row mem rfl
+    refine ⟨ends row, completed_edge h free reach validity others H nonempty
+      (fun b inside => by
+        obtain ⟨x, eq⟩ := refers b inside
+        rw [eq]
+        exact states_own h.accepts h.reads h.laws H.state _ _)
+      (fun b inside => (refers b inside).imp' _ fun _ eq => eq) held place row mem (leaves_named names)
       rfl rfl rfl rfl rfl rfl ?_ step found on⟩
     have unread : Unread (Code.rowAt (R.code src) { fn := name, pos, phase := 8 } f.act) := by
       refine unread_coded rfl (by simp [runLeavePhase]) ?_
@@ -700,12 +725,14 @@ theorem completion_goes {w : Witness R} {permits : HostPermits}
       unfold DescribeProof.Formed.prodAt at atomic
       rw [at_, Option.map_some] at atomic
       exact Option.some.inj atomic
-    obtain ⟨x, target, o, targets, place⟩ := placed_single h covered free so H.ready H.fn_ at_ kind
-      (.inl (by rw [eq]; exact under))
-    have one := edgeOf x target targets
-    have mem : completing name pos 12 13 none (referentName (binderName x (z ++ [0]))) ∈
+    have around' : atomicAround fn.body f.point.pos = some z := by
+      rw [eq]
+      exact around
+    obtain ⟨bs, nonempty, names, refers, held, place⟩ := held_named h covered free so H.ready H.at_ H.fn_ H.mem H.named
+      ⟨by rw [phase]; rfl, .inl (DescribeProof.AtomicPoints.around_of around')⟩ at_ kind (.inl (by rw [eq]; exact under))
+    have mem : completing name pos 12 13 none ((atomicBindings t0.stmt z).map fun b => .leave (referentName b.2)) ∈
         symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point := by
-      rw [edges, eq, one]
+      rw [edges, eq, edgeOf]
       exact List.mem_singleton.2 rfl
     have row : Code.rowAt (R.code src) f.point f.act = .finish (.atomicEnd { fn := name, pos, phase := 13 }) := by
       rw [row, eq]
@@ -714,8 +741,12 @@ theorem completion_goes {w : Witness R} {permits : HostPermits}
     have unread : Unread (Code.rowAt (R.code src) { fn := name, pos, phase := 13 } f.act) :=
       unread_coded rfl (by simp [runLeavePhase]) (unread_row (sp := R.stateParams src) rfl fn_ stands rfl
         (stated_edges h.accepts h.reads H.mem rfl named stands state))
-    refine ⟨ends row, completed_edge h free reach validity others H
-      (states_own h.accepts h.reads h.laws H.state _ _) place row mem rfl
+    refine ⟨ends row, completed_edge h free reach validity others H nonempty
+      (fun b inside => by
+        obtain ⟨x, eq⟩ := refers b inside
+        rw [eq]
+        exact states_own h.accepts h.reads h.laws H.state _ _)
+      (fun b inside => (refers b inside).imp' _ fun _ eq => eq) held place row mem (leaves_named names)
       rfl rfl rfl rfl rfl rfl ?_ step found on⟩
     rw [row, eq, slots_after (ctl := .atomicEnd { fn := name, pos, phase := 13 }) unread]
     exact fun _ mem => mem

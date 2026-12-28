@@ -8,7 +8,7 @@ import Whitefoot.StateProof.Identities
 # The versions follow the store through the acts that open an atomic block (part L8, #2123)
 
 The acts add an object's state and a binding of the function's own, so each
-reference parameter stays (`opening_formals`), and the store they lead to holds
+reference parameter stays (`openings_formals`), and the store they lead to holds
 the same as before. The versions of what the parameters refer to follow the
 store as they did (`kept_follows`). The other acts of the edge need that the
 record of the activation holds no reference into it, which is so of an
@@ -22,10 +22,6 @@ open DescribeProof StateProof StateProof.Growing StateProof.Extend
 section Formals
 
 variable {σ : StateSetting} {S T U : State σ} {root ver site : String} {ty : σ.Ty}
-
-theorem KeepsFormals.trans (h : KeepsFormals S T) (g : KeepsFormals T U) : KeepsFormals S U :=
-  ⟨fun n mem => g.nodes n (h.nodes n mem), fun r => (g.formal r).trans (h.formal r), fun r ver some_ =>
-    (g.roots r ver (by rw [h.formal]; exact some_)).trans (h.roots r ver some_)⟩
 
 /-- A root that is new to a state is no reference parameter of it. -/
 theorem new_formal (well : S.WellFormed = true) (fresh : S.placementFresh root = true) : S.formal? root = none := by
@@ -92,6 +88,18 @@ theorem opening_formals (laws : StateLaws σ) (well : WF S) {tag : String → St
   exact (atomic_formals well.wellFormed entry).trans
     ((act_formals laws well1 form rfl rfl).trans (declare_formals well2.wellFormed bind))
 
+/-- The acts of all the statement's objects keep them too. -/
+theorem openings_formals (laws : StateLaws σ) : ∀ (ops : List (ObjectOpening σ)) {S : State σ}, WF S →
+    S.actsFormed (ops.flatMap ObjectOpening.acts) = true → KeepsFormals S (S.applyAll (ops.flatMap ObjectOpening.acts))
+  | [], _, _, _ => ⟨fun _ mem => mem, fun _ => rfl, fun _ _ _ => Iff.rfl⟩
+  | op :: ops, S, well, formed => by
+    have formed : S.actsFormed (op.acts ++ ops.flatMap ObjectOpening.acts) = true := formed
+    rw [actsFormed_append, Bool.and_eq_true] at formed
+    have rest := openings_formals laws ops (RootTypes.applyAll_wf laws well formed.1) formed.2
+    show KeepsFormals S (S.applyAll (op.acts ++ ops.flatMap ObjectOpening.acts))
+    rw [State.applyAll_append]
+    exact (opening_formals laws well formed.1).trans rest
+
 end Formals
 
 section Follows
@@ -100,12 +108,16 @@ variable {σ : StateSetting} {S : State σ} {a b : ArrivalAt σ} {prior out : SV
 
 /-- After acts that keep the reference parameters and lead to an arrival whose
 store holds the same, the versions follow the store as before. -/
-theorem kept_follows (laws : StateLaws σ) (well : S.WellFormed = true) {act : Act σ} {acts : List (Act σ)}
-    (formed : S.actsFormed (act :: acts) = true) (taken : ActsTaken σ S (act :: acts) a b prior out)
-    (kept : KeepsFormals S (S.applyAll (act :: acts))) (same : Alike a.store b.store)
+theorem kept_follows (laws : StateLaws σ) (well : S.WellFormed = true) {acts : List (Act σ)}
+    (formed : S.actsFormed acts = true) (taken : ActsTaken σ S acts a b prior out)
+    (kept : KeepsFormals S (S.applyAll acts)) (same : Alike a.store b.store)
     (follows : ∀ v, prior v → CoversUnder σ S a v → versionsFollow σ S v a = true) :
-    ∀ w, out w → CoversUnder σ (S.applyAll (act :: acts)) b w →
-      versionsFollow σ (S.applyAll (act :: acts)) w b = true := by
+    ∀ w, out w → CoversUnder σ (S.applyAll acts) b w → versionsFollow σ (S.applyAll acts) w b = true := by
+  cases acts with
+  | nil =>
+    cases taken
+    exact follows
+  | cons act acts =>
   intro w hw cover
   have after := acts_wellFormed laws well formed
   obtain ⟨mid, held, one, rest⟩ := taken_split [act] taken

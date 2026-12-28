@@ -13,7 +13,7 @@ The strand that tests a statement's guard runs no row: it found the handle's
 place by the row that began the statement and waits since. The edge into the block
 finds that place again, from the reading of the machine that tests the guard. The
 run that stands there (`waiting_run`) starts the edge with no record of a row, as
-`ExpressionsTake.handles` asks (`waiting_inRow`).
+`ExpressionsTake.handles` asks.
 -/
 
 namespace Kernel
@@ -25,18 +25,6 @@ open DescribeProof
 variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt}
 
-/-- A run that stands at the point of a strand's frame takes the first acts of an
-edge from there with no record of a row, whatever the strand does there. -/
-theorem waiting_inRow (reads : ReadsTrace (R.setting src) (R.history src)) {st0 : State (R.setting src)}
-    {inputs : SValuation → Prop} {acts : List (Act (R.setting src))}
-    (state : R.stateAt src (SPt.of f.point) = some st0)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
-    (admits : ∃ v, inputs v ∧ CoversUnder (R.setting src) st0 (R.reading src m prior s f) v) (strand : Strand SourcePt)
-    (edge : OnEdge R src f st0 acts) :
-    InRow R src m prior s f [] acts st0 (R.reading src m prior s f) inputs :=
-  (Along.start state stands admits).inRow
-    (Stood.start (st0 := st0) (prior := prior) (strand := strand) reads).valid.validWith edge
-
 /-- Recover the frame and the source test for a guard that stopped. The
 waiting history supplies the frame even though there is no running row. -/
 theorem waiting_test {env : Env} {start : EntryStart} {received : start.Formed}
@@ -45,24 +33,21 @@ theorem waiting_test {env : Env} {start : EntryStart} {received : start.Formed}
     (so : DescribedSoFar (R := R) src env start received m prior) (live : m.ended = none)
     {st : Strand SourcePt} {o : ObjId} {header : Atomic} {seen : List (Held × Nat)} {next : SourcePt}
     (found : m.strand? s = some st) (idle : st.pending = []) (mode : st.mode = .atomic o header seen next)
-    (alone : ∀ y ∈ m.strands, y.id ≠ s → o ∉ y.holding) :
+    (alone : TargetsAvailable m s (header.held o)) :
     ∃ f callers, st.frames = f :: callers ∧
-      m.strands.any (fun y => y.id != st.id && y.holding.contains o) = false ∧
-      header = atomicHeaderAt (R.params src) (R.source src) f.point f.readAct ∧ header.held o = [o] := by
+      (header.held o).any (fun i => m.strands.any fun y => y.id != st.id && y.holding.contains i) = false ∧
+      header = { atomicHeaderAt (R.params src) (R.source src) f.point f.readAct with beside := header.beside } := by
   obtain ⟨_, _, _, f, callers, _, _, _, _, _, _, frames, _⟩ :=
     waited prior m so.execution st seen found mode
-  have clear : m.strands.any (fun y => y.id != st.id && y.holding.contains o) = false := by
+  have clear : (header.held o).any (fun i => m.strands.any fun y => y.id != st.id && y.holding.contains i) = false := by
     rw [ExitOthers.strand_id found]
-    refine List.any_eq_false.mpr fun y mem hit => ?_
+    refine List.any_eq_false.mpr fun i inside hit => ?_
+    obtain ⟨y, mem, hit⟩ := List.any_eq_true.mp hit
     simp only [Bool.and_eq_true] at hit
     obtain ⟨other, held⟩ := hit
-    exact alone y mem (bne_iff_ne.mp other) (List.contains_iff_mem.mp held)
-  have same := (guard_checked h free (newest_reached so.execution) live found idle mode frames clear).1
-  refine ⟨f, callers, frames, clear, same, ?_⟩
-  rw [same]
-  unfold atomicHeaderAt
-  rw [← atomicHeaderBy_beside posInfo (R.params src) (R.source src) f.point f.readAct]
-  rfl
+    exact alone y mem (bne_iff_ne.mp other) i inside (List.contains_iff_mem.mp held)
+  exact ⟨f, callers, frames, clear,
+    (guard_checked h free (newest_reached so.execution) live found idle mode frames clear).1⟩
 
 /-- The continuation in `atomicHeader` after the guard's expression. -/
 def guardResult : Held → Row Bool
@@ -70,10 +55,10 @@ def guardResult : Held → Row Bool
   | .owned (.agg false 0 .nil) => .finish (.goto false)
   | _ => .outside "a guard that is no Bool"
 
-private theorem guard_result (o : ObjId) (t : Store) (acc : List Access) (x : Held) :
-    (∀ reads, evalTest [o] (rowTest (guardResult x)) t acc = .ok (true, reads) →
+private theorem guard_result (os : List ObjId) (t : Store) (acc : List Access) (x : Held) :
+    (∀ reads, evalTest os (rowTest (guardResult x)) t acc = .ok (true, reads) →
       x = .owned (Owned.bool true)) ∧
-    (∀ why, evalTest [o] (rowTest (guardResult x)) t acc = .error why →
+    (∀ why, evalTest os (rowTest (guardResult x)) t acc = .error why →
       stuckOwner why ≠ some .operations) := by
   unfold guardResult
   split
@@ -90,7 +75,7 @@ theorem guard_takes {start : EntryStart} {env : Env} (expressions : ExpressionsT
     {o : ObjId} {header : Atomic} {seen : List (Held × Nat)} {next : SourcePt}
     (found : m.strand? s = some strand) (idle : strand.pending = [])
     (mode : strand.mode = .atomic o header seen next) (frames : strand.frames = f :: callers)
-    (alone : m.strands.any (fun y => y.id != strand.id && y.holding.contains o) = false)
+    (alone : (header.held o).any (fun i => m.strands.any fun y => y.id != strand.id && y.holding.contains i) = false)
     {fn : SourceFn} (fn_ : (R.source src).fn? f.point.fn = some fn)
     {tree g : Tree} {rd : ActReads (R.setting src)} {fuel : Nat} {q : SPos} {w : Tree → Tree}
     (reads : (tree, rd, fuel, q, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
@@ -103,22 +88,24 @@ theorem guard_takes {start : EntryStart} {env : Env} (expressions : ExpressionsT
     (edge : OnEdge R src f st0 (done ++ acts ++ [.branch x true site]))
     (valid : ValidWith m s f.readAct [] (st0.applyAll done) a) (same : Alike m.store a.store) :
     let test := rowTest (withExpr (R.params src) (R.source src) f.readAct rd.names fuel g guardResult)
-    (∀ accesses, evalTest [o] test m.store [] = .ok (true, accesses) →
+    (∀ accesses, evalTest (header.held o) test m.store [] = .ok (true, accesses) →
       ∃ b out, Along R src m prior s f st0 inputs (done ++ acts ++ [.branch x true site]) b out ∧
         ActsTaken (R.setting src) (st0.applyAll done) (acts ++ [.branch x true site]) a b held out ∧
         b = a) ∧
-    (∀ why, evalTest [o] test m.store [] = .error why → stuckOwner why = some .operations → R.SiteReached src) := by
+    (∀ why, evalTest (header.held o) test m.store [] = .error why → stuckOwner why = some .operations →
+      R.SiteReached src) := by
   intro test
   have edge' := OnEdge.before edge
-  obtain ⟨fin, walk⟩ := ends_guard (holding := [o]) (R.params src) (R.source src) f.readAct rd.names fuel g a.store
+  obtain ⟨fin, walk⟩ := ends_guard (holding := header.held o)
+    (R.params src) (R.source src) f.readAct rd.names fuel g a.store
   obtain ⟨type, takes⟩ := expressions.guards live s f strand callers o header seen next found idle mode frames alone
     fn fn_ tree rd fuel q w reads g guard_ inside name acts x gives _ a held (along.inRow valid edge')
   obtain ⟨value, stop⟩ := walked along (Formed.expr_rootless gives) edge' (fun ne => absurd rfl ne)
     (takes (fun r => same.root r trivial) (fun i => same.act i "" trivial) fin walk)
-  rw [← alike_evalTest same [o] test []]
+  rw [← alike_evalTest same (header.held o) test []]
   cases fin with
   | stops why =>
-    have failed : evalTest [o] test a.store [] = .error why := walk guardResult []
+    have failed : evalTest (header.held o) test a.store [] = .error why := walk guardResult []
     rw [failed]
     refine ⟨(fun _ eq => by cases eq), fun why' eq => ?_⟩
     cases eq
@@ -126,25 +113,18 @@ theorem guard_takes {start : EntryStart} {env : Env} (expressions : ExpressionsT
   | gives t events h =>
     obtain ⟨b, out, further, taken, _, left, content⟩ := value t events h rfl
     obtain ⟨acc, result⟩ := walk.2 guardResult []
-    have result : evalTest [o] test a.store [] = evalTest [o] (rowTest (guardResult h)) a.store acc := result
+    have result : evalTest (header.held o) test a.store [] =
+        evalTest (header.held o) (rowTest (guardResult h)) a.store acc := result
     rw [result]
-    refine ⟨fun accesses ok => ?_, fun why err owner => absurd owner ((guard_result o a.store acc h).2 why err)⟩
-    obtain rfl := (guard_result o a.store acc h).1 accesses ok
+    refine ⟨fun accesses ok => ?_, fun why err owner =>
+      absurd owner ((guard_result (header.held o) a.store acc h).2 why err)⟩
+    obtain rfl := (guard_result (header.held o) a.store acc h).1 accesses ok
     have branch : ActsTaken (R.setting src) ((st0.applyAll done).applyAll acts) [.branch x true site] b b out _ :=
       taken_branch (type _ typed) (fun v hv cover => (content v hv (by rw [State.applyAll_append]; exact cover)).1)
     refine ⟨b, _, ?_, taken.append branch, left⟩
     apply branch_along further
     rw [State.applyAll_append]
     exact branch
-
-/-- The handle occurs among the reads before the guard. -/
-theorem single_handle_walked {fn : SourceFn} {pos : SPos} {s0 p : Tree} {x : String}
-    (reads : R.Reads src) (mem : fn ∈ (R.source src).fns) (stands : stmtAt fn.body pos = some s0)
-    (kind : s0.stmt.prod = "atomic_stmt") (single : atomicTargets s0.stmt = [(x, p)]) :
-    Walked fn pos id p := by
-  have target : p ∈ (atomicTargets s0.stmt).map (·.2) := by simp [single]
-  obtain ⟨seen, place⟩ := KnownReferents.handle_seen reads mem stands kind target
-  exact .inl (seen.place place)
 
 /-- The read immediately after the walk uses the entire path it computed. -/
 private theorem handle_in_use {σ : StateSetting} {st : State σ} {q : PlaceAt} {r name : String}
@@ -179,41 +159,47 @@ theorem handle_read_taken {σ : StateSetting} (laws : StateLaws σ) {q : PlaceAt
   exact (root_read_taken laws well formed covers at_ handle
     (Option.some_get capture.1).symm (fun d formal => by rw [known.own (own direct)] at formal; cases formal)).1
 
-/-- Repeating the walk at the waiting frame accounts for all the handle
-acts. The root of a direct read cannot be a formal referent. -/
+/-- Repeating one handle's walk at the waiting frame accounts for all its acts,
+from an arrival that still has the machine's store. The root of a direct read
+cannot be a formal referent. -/
 theorem handle_taken {env : Env} {start : EntryStart} (expressions : ExpressionsTake R src env start m prior)
-    (laws : StateLaws (R.setting src)) (trace : ReadsTrace (R.setting src) (R.history src))
+    (laws : StateLaws (R.setting src))
     (live : m.ended = none) {strand : Strand SourcePt} {callers : List (Frame SourcePt)}
-    {o : ObjId} {header : Atomic} {seen : List (Held × Nat)} {next : SourcePt}
+    {o i : ObjId} {header : Atomic} {seen : List (Held × Nat)} {next : SourcePt}
     (found : m.strand? s = some strand) (idle : strand.pending = [])
     (mode : strand.mode = .atomic o header seen next) (frames : strand.frames = f :: callers)
     {fn : SourceFn} (fn_ : (R.source src).fn? f.point.fn = some fn)
     {tree p : Tree} {rd : ActReads (R.setting src)} {fuel : Nat} {x name r : String}
     (reads : (tree, rd, fuel, f.point.pos, id) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
     (target : (x, p) ∈ atomicTargets tree) (inside : Walked fn f.point.pos id p)
-    {acts : List (Act (R.setting src))} {q : PlaceAt}
+    {acts done : List (Act (R.setting src))} {q : PlaceAt}
     (gives : placeActs rd name fuel p = some (acts, q)) (root : q.root = some r) (direct : q.through = none)
-    {st : State (R.setting src)} {inputs : SValuation → Prop}
-    (along : Along R src m prior s f st inputs [] (R.reading src m prior s f) inputs)
-    (edge : OnEdge R src f st (acts ++ [.read name r q.path]))
-    (well : (st.applyAll acts).WellFormed = true) (known : FormalsNamed (st.applyAll acts))
-    (formed : (Act.read name r q.path : Act (R.setting src)).formedIn (st.applyAll acts) = true)
+    {st : State (R.setting src)} {inputs held : SValuation → Prop} {a : ArrivalAt (R.setting src)}
+    (along : Along R src m prior s f st inputs done a held) (store : a.store = m.store)
+    (valid : ValidWith m s f.readAct [] (st.applyAll done) a)
+    (edge : OnEdge R src f st (done ++ (acts ++ [.read name r q.path])))
+    (well : ((st.applyAll done).applyAll acts).WellFormed = true)
+    (known : FormalsNamed ((st.applyAll done).applyAll acts))
+    (formed : (Act.read name r q.path : Act (R.setting src)).formedIn ((st.applyAll done).applyAll acts) = true)
     {events : List RowEvent} {place : KeyedPlace}
     (walk : Walks (Q := SourcePt) strand.reach m.store
       (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p) (.gives m.store events place))
     (exists_ : m.store.placeExists place.place = true)
-    (handle : m.store.get? place.place = some (.owned (.handle o))) :
-    ∃ a out, Along R src m prior s f st inputs (acts ++ [.read name r q.path]) a out ∧
-      a.store = m.store ∧ ValidOn m s f.readAct [] events st (R.reading src m prior s f) (st.applyAll acts) a := by
-  have row := waiting_inRow trace along.state along.stands along.admits strand edge
-  obtain ⟨a, held, taken, store, valid, names⟩ :=
+    (handle : m.store.get? place.place = some (.owned (.handle i))) :
+    ∃ b out, Along R src m prior s f st inputs (done ++ (acts ++ [.read name r q.path])) b out ∧
+      b.store = m.store ∧
+      ValidOn m s f.readAct [] events (st.applyAll done) a ((st.applyAll done).applyAll acts) b := by
+  have row := along.inRow valid edge
+  rw [← store] at walk
+  obtain ⟨b, out, taken, kept, left, names⟩ :=
     expressions.handles live s f strand callers o header seen next found idle mode frames fn fn_ tree rd fuel
       f.point.pos id reads x p target inside name acts q gives _ _ _ _ row _ walk
+  have kept : b.store = m.store := kept.trans store
   have read := handle_read_taken laws root direct well known formed names
-    (by rw [store]; exact exists_) (by rw [store]; exact handle)
-  have reached : Along R src m prior s f st inputs acts a held := by
-    simpa only [List.nil_append] using along.step (acts := acts) taken (places_stay taken (Formed.place_rootless gives))
-  exact ⟨a, _, reached.step read (fun _ => rfl), store, valid⟩
+    (by rw [kept]; exact exists_) (by rw [kept]; exact handle)
+  exact ⟨b, _, along.step (taken.append read) (places_stay (taken.append read)
+    (Formed.rootless_append (Formed.place_rootless gives) (Formed.rootless_cons rfl Formed.rootless_nil))),
+    kept, left⟩
 
 private theorem guard_truth {σ : StateSetting} {source : Source} {prm : RowParams} {sp : SourceStateParams σ}
     {fn : SourceFn} {pos : SPos} {s0 g : Tree} (types : TypesRead source prm sp) (mem : fn ∈ source.fns)
@@ -249,13 +235,13 @@ theorem header_takes {start : EntryStart} {env : Env} (expressions : Expressions
     {o : ObjId} {header : Atomic} {seen : List (Held × Nat)} {next : SourcePt}
     (found : m.strand? s = some strand) (idle : strand.pending = [])
     (mode : strand.mode = .atomic o header seen next) (frames : strand.frames = f :: callers)
-    (alone : m.strands.any (fun y => y.id != strand.id && y.holding.contains o) = false)
+    (alone : (header.held o).any (fun i => m.strands.any fun y => y.id != strand.id && y.holding.contains i) = false)
     {fn : SourceFn} (fn_ : (R.source src).fn? f.point.fn = some fn) (mem : fn ∈ (R.source src).fns)
     {s0 : Tree} (here : f.point.pos ∈ fnPositions fn) (stands : stmtAt fn.body f.point.pos = some s0)
     (kind : s0.stmt.prod = "atomic_stmt") (targets : (atomicTargets s0.stmt).isEmpty = false)
     {pi : PosInfo} (stmt : pi.stmt = s0.stmt) (scope : pi.scope = scopeAt fn f.point.pos)
     (fuel : pi.fuel = s0.stmt.tokens.length * 4 + 8) {readOnly : Bool}
-    (source : header = atomicHeader (R.params src) (R.source src) f.point f.readAct pi readOnly)
+    (source : header.test = (atomicHeader (R.params src) (R.source src) f.point f.readAct pi readOnly).test)
     {name site : String} {acts done : List (Act (R.setting src))}
     (made : guardActs (R.params src) (R.stateParams src) (R.source src) fn f.point s0.stmt
       (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) pi.fuel name site = some acts)
@@ -277,7 +263,7 @@ theorem header_takes {start : EntryStart} {env : Env} (expressions : Expressions
       rfl
   have original : atomicGuard? s0 = atomicGuard? s0.stmt := by unfold atomicGuard?; rw [idempotent]
   rw [source]
-  simp only [atomicHeader, stmt, scope, Atomic.held, freshObjects]
+  simp only [atomicHeader, stmt, scope]
   unfold guardActs at made
   cases guard_ : atomicGuard? s0.stmt with
   | none =>

@@ -71,21 +71,22 @@ theorem waiting_start (h : DescribePremises w permits src env start received)
     (others : OthersKeep R src env m prior) (live : m.ended = none)
     {seen : List (Held × Nat)} (look : m.strand? s = some st) (owes : st.pending = [])
     (mode : st.mode = .atomic o hd seen next) (frames : st.frames = f :: callers) :
-    ∃ made earlier x fn tree state original inputs name p entry events place,
+    ∃ made earlier x fn tree state original inputs,
       Here R src made earlier s f x fn tree state original ∧
       tree.stmt.prod = "atomic_stmt" ∧ f.point.phase = 0 ∧
       R.RunAtRow src prior s f inputs ∧
       Along R src m prior s f state inputs [] (R.reading src m prior s f) inputs ∧
       VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
       R.StartedHold src (m :: prior) s f inputs ∧
-      atomicTargets tree.stmt = [(name, p)] ∧ enterWith fn.body f.point.pos 0 = some entry ∧
-      next = {fn := f.point.fn, pos := entry.1.1, phase := entry.1.2} ∧
-      m.store.get? (Place.binding f.readAct (binderName name (f.point.pos ++ [0]))) =
-        some (.ref ⟨.state o, []⟩) ∧
-      (∀ e ∈ events, e.IsRead) ∧ Walks (Q := SourcePt) st.reach m.store
-        (withPlace (R.params src) (R.source src) f.readAct (scopeAt fn f.point.pos)
-          (tree.stmt.tokens.length * 4 + 8) p) (.gives m.store events place) ∧
-      m.store.placeExists place.place = true ∧ m.store.get? place.place = some (.owned (.handle o)) := by
+      (∃ entry : Arrival, enterWith fn.body f.point.pos 0 = some entry ∧
+        next = {fn := f.point.fn, pos := entry.1.1, phase := entry.1.2}) ∧
+      ∀ z ∈ atomicTargets tree.stmt,
+        (∃ i ∈ hd.held o, m.store.get? (Place.binding f.readAct (binderName z.1 (f.point.pos ++ [0]))) =
+          some (.ref ⟨.state i, []⟩)) ∧
+        ∃ i events place, (∀ e ∈ events, e.IsRead) ∧ Walks (Q := SourcePt) st.reach m.store
+          (withPlace (R.params src) (R.source src) f.readAct (scopeAt fn f.point.pos)
+            (tree.stmt.tokens.length * 4 + 8) z.2) (.gives m.store events place) ∧
+          m.store.placeExists place.place = true ∧ m.store.get? place.place = some (.owned (.handle i)) := by
   obtain ⟨made, earlier, x, store, evs, inputs, sub, ready, found, ran, ⟨after, tail, step⟩,
       idle, atRow, stands, _, follows, started⟩ := waiting_run h free so others look owes mode frames
   have before := soFar_before so sub
@@ -93,15 +94,14 @@ theorem waiting_start (h : DescribePremises w permits src env start received)
     (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain h free (newest_reached before.execution) ready) ran.row)
   obtain rfl := Option.some.inj (H.at_.symm.trans found)
   obtain ⟨kind, first⟩ := waiting_origin h covered free before H ran
-  obtain ⟨name, p, entry, targets, entered, dst, bound, events, place, walk⟩ :=
+  obtain ⟨entry, walks⟩ :=
     waiting_handle h free so.execution live look H kind first ran tail step idle
   obtain ⟨current, v, atState, holds, covers, _⟩ :=
     covered (R.setting src) (R.symbolic src) (R.derives src) _ _ inputs h.laws h.sound h.accepts.headers
       (acceptedCodeFormed R src h.accepts h.reads) (standing_run stands)
   have eq := Option.some.inj (atState.symm.trans H.state)
   subst current
-  exact ⟨made, earlier, _, fn, tree, state, original, inputs, name, p, entry, events, place,
-    H, kind, first, atRow, Along.start H.state stands ⟨v, holds, covers⟩, follows, started, targets, entered,
-    dst, bound, walk⟩
+  exact ⟨made, earlier, _, fn, tree, state, original, inputs, H, kind, first, atRow,
+    Along.start H.state stands ⟨v, holds, covers⟩, follows, started, entry, walks⟩
 
 end Kernel.FormsProof

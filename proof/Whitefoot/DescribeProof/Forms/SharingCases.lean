@@ -16,14 +16,13 @@ namespace Kernel.FormsProof
 open DescribeProof
 
 /-- A row that ends only with the begin of an atomic statement. -/
-theorem begins_only {P : Type} {row : Row P} {Q : Place → Held → Control P → Prop}
-    (binds : Began.Binds Q row) (begins : ∀ p v c, Q p v c → ∃ o hd n, c = .atomicBegin o hd n) :
+theorem begins_only {P : Type} {row : Row P} {Q : List (Place × Held) → Control P → Prop}
+    (binds : Began.Binds Q row) (begins : ∀ ws c, Q ws c → ∃ o hd n, c = .atomicBegin o hd n) :
     RowFinishes (fun c => ∃ o hd n, c = .atomicBegin o hd n) row := by
   induction binds with
   | read p k _ ih => exact .read p k ih
   | consume p k _ ih => exact .consume p k ih
-  | write p v c q => exact .write p v _ (.finish c (begins p v c q))
-  | several writes o hd n _ => exact .of_writeAll (.finish _ ⟨o, hd, n, rfl⟩)
+  | batch ws c q _ => exact .of_writeAll (.finish c (begins ws c q))
   | outside why => exact .outside why
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
@@ -45,7 +44,7 @@ private theorem sharing_begin (H : Here R src m prior s f strand fn s0 st0 input
       (Code.rowAt (R.code src) f.point f.act) := by
     rw [row]
     refine begins_only (Began.atomicRow_binds H.fn_ H.caller H.stands kind first) ?_
-    rintro p v ctl ⟨_, _, _, _, o, hd, n, eq, _⟩
+    rintro ws ctl ⟨o, hd, n, eq, _⟩
     exact ⟨o, hd, n, eq⟩
   obtain ⟨o, hd, n, rfl⟩ := own_execRow_finishes strand.reach finishes ran
   refine ⟨(fun _ eq => by cases eq), ?_⟩
@@ -74,7 +73,7 @@ theorem sharing_row (h : DescribePremises w permits src env start received) (cov
       · exact sharing_prepares h free (newest_reached so.execution) H prep
       · omega
     | expression row e mem makes =>
-      exact sharing_expression h free so others expressions writes H row mem makes covered described
+      exact sharing_expression h free so others expressions writes H row mem makes
     | listed e rest op args first stage whole object =>
       exact sharing_list h free so others expressions writes H first stage whole object
   exact later_sharing_row h covered free so described others expressions writes H group

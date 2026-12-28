@@ -103,6 +103,38 @@ variable (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)
   (hs : stmtAt f.body q = some s) (is : s.stmt.prod = "atomic_stmt")
 include reads hf hs is
 
+/-- An atomic statement names a handle: the grammar asks for one [GRAM-4]. -/
+theorem handle_named : atomicTargets s.stmt ≠ [] := by
+  have D := stmt_derived reads hf hs
+  obtain ⟨ks, eq⟩ := RootTypes.node_of is (by decide)
+  rw [eq] at D ⊢
+  obtain ⟨pr, hp, shape⟩ := D.self
+  rw [DeliveryProof.rhs_of DeliveryProof.chk_atomic hp] at shape
+  obtain ⟨_, _, rfl, word, shape⟩ := inv_seqCons shape
+  obtain ⟨t, rfl, _⟩ := inv_term word
+  obtain ⟨_, _, rfl, word, shape⟩ := inv_seqCons shape
+  obtain ⟨x, rfl, _⟩ := inv_term word
+  obtain ⟨_, _, rfl, word, shape⟩ := inv_seqCons shape
+  obtain ⟨is_, rfl, isText⟩ := inv_term word
+  obtain ⟨_, _, rfl, word, shape⟩ := inv_seqCons shape
+  obtain ⟨amp, rfl, ampText⟩ := inv_term word
+  obtain ⟨_, rest, rfl, word, _⟩ := inv_seqCons shape
+  obtain ⟨ps, rfl⟩ := RootTypes.ref_one word
+  have isText : (is_.text == "=") = true := isText
+  have ampText : (amp.text == "&") = true := ampText
+  have there : (x.text, Tree.node "place" ps) ∈ atomicTargets (.node "atomic_stmt"
+      ([.leaf t] ++ ([.leaf x] ++ ([.leaf is_] ++ ([.leaf amp] ++ ([.node "place" ps] ++ rest)))))) := by
+    unfold atomicTargets
+    rw [RootTypes.stmt_same (show "atomic_stmt" ≠ "stmt" by decide)]
+    refine List.mem_filterMap.2 ⟨1, List.mem_range.2 (by simp [Tree.kids]), ?_⟩
+    show (if is_.text == "=" && amp.text == "&" && (Tree.node "place" ps).prod == "place" then
+      some (x.text, Tree.node "place" ps) else none) = _
+    rw [isText, ampText]
+    rfl
+  intro none_
+  rw [none_] at there
+  cases there
+
 theorem handle_seen (mem : p ∈ (atomicTargets s.stmt).map (·.2)) : Seen f q p ∧ p.prod = "place" := by
   obtain ⟨inside, place⟩ := target_place mem
   rw [RootTypes.stmt_same (s := s.stmt) (by rw [is]; decide)] at inside

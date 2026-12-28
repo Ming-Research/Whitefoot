@@ -153,9 +153,10 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m'
 
 /-- Each access of the row that begins an atomic statement reads, except for writes
 to the statement's bindings. -/
-theorem begin_writes (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
+theorem begin_records (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hfr : st.frames = f :: callers) (hres : R.result m st f = .ok store evs (.atomicBegin o hd n)) :
-    ∀ a ∈ RowEvent.accesses evs, a.kind ≠ .read → a.kind = .write := by
+    ∀ a ∈ RowEvent.accesses evs, a.kind ≠ .read →
+      a.kind = .write ∧ ∃ x, Pr.BeginAt R f x ∧ a.place = Place.binding f.act x := by
   have reach := hfrom.1
   have run := SharesKept.running_of hfrom hp hm hfr
   obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of reach run hres
@@ -173,8 +174,14 @@ theorem begin_writes (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm :
   have only : d.node.evs = [.atomicBegin x p guard] := only
   intro a mem nonread
   obtain ⟨y, rfl⟩ := SelectionKept.access_of d.toRowRun (show a ∈ RowEvent.accesses d.toRowRun.events from mem)
-  obtain ⟨_, _, _, _, _, record⟩ := (RowShares.begin_write d.toRowContext only y nonread).1
-  exact (y.advance.binding_write record).1
+  obtain ⟨z, begun, at_, record⟩ := (RowShares.begin_write d.toRowContext only y nonread).1
+  exact ⟨(y.advance.binding_write record).1, z,
+    ⟨fn, j, b, node, at'.point, at'.body, at'.atNode, _, last, begun⟩, at_⟩
+
+theorem begin_writes (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
+    (hfr : st.frames = f :: callers) (hres : R.result m st f = .ok store evs (.atomicBegin o hd n)) :
+    ∀ a ∈ RowEvent.accesses evs, a.kind ≠ .read → a.kind = .write := fun a mem nonread =>
+  (begin_records hfrom hp hm hfr hres a mem nonread).1
 
 /-- The row that begins an atomic statement keeps the store at every root except the
 bindings it writes, and binds a reference at no other. -/

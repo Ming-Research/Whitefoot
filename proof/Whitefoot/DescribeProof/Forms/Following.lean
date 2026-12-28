@@ -33,6 +33,10 @@ structure KeepsFormals (S T : State σ) : Prop where
   formal : ∀ r, T.formal? r = S.formal? r
   roots : ∀ r ver, (S.formal? r).isSome = true → ((r, ver) ∈ T.roots ↔ (r, ver) ∈ S.roots)
 
+theorem KeepsFormals.trans {S T U : State σ} (h : KeepsFormals S T) (g : KeepsFormals T U) : KeepsFormals S U :=
+  ⟨fun n mem => g.nodes n (h.nodes n mem), fun r => (g.formal r).trans (h.formal r), fun r ver some_ =>
+    (g.roots r ver (by rw [h.formal]; exact some_)).trans (h.roots r ver some_)⟩
+
 theorem held_itself (o : Option Held) : sameHeld o o = true := by
   cases o with
   | none => rfl

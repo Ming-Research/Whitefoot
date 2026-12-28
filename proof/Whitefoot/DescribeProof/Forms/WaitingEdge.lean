@@ -4,9 +4,10 @@ import Whitefoot.DescribeProof.Forms.WaitingOrigin
 /-!
 # The acts of an atomic statement's opening edge (part L8, #2123)
 
-Use the target and destination recovered from the actual begin. The
-single state binding follows the handle read and precedes every guard act.
-The edge also records which version names the state it opens.
+Use the destination recovered from the actual begin. The edge reads every
+handle, then opens the state of each object the statement names, one after
+another (`ObjectOpening`), and the guard's acts follow. The edge also records which
+versions name the states it opens.
 -/
 
 namespace Kernel.FormsProof
@@ -21,21 +22,41 @@ def openingActs (tag : String → String) (x binder : String) (sty rty : σ.Ty) 
    .form (tag "reference") (referentName binder) [] rty none,
    .declare x binder (tag "reference") (tag "binding")]
 
-private theorem one_binding {sp : SourceStateParams σ} {rd : ActReads σ} {tag : Nat → String → String}
-    {p : Tree} {x binder : String} {binds : List (Act σ)}
-    (made : stateBinds sp rd tag [((p, x, binder), 0)] = some binds) :
-    ∃ ht sty rty, rd.exprTy (.node "expr" [.node "atom" [p]]) = some ht ∧
-      sp.stateOf ht = some sty ∧ sp.refOf sty = some rty ∧ binds = openingActs (tag 0) x binder sty rty := by
-  rw [stateBinds] at made
-  obtain ⟨ht, typed, made⟩ := Option.bind_eq_some_iff.1 made
-  obtain ⟨sty, state, made⟩ := Option.bind_eq_some_iff.1 made
-  obtain ⟨rty, ref, made⟩ := Option.bind_eq_some_iff.1 made
-  dsimp only at made
-  obtain ⟨more, rest, made⟩ := Option.bind_eq_some_iff.1 made
-  rw [stateBinds] at rest
-  cases rest
-  cases made
-  exact ⟨ht, sty, rty, typed, state, ref, rfl⟩
+/-- What the acts that open the block name for one object of the statement. -/
+structure ObjectOpening (σ : StateSetting) where
+  tag : String → String
+  x : String
+  binder : String
+  sty : σ.Ty
+  rty : σ.Ty
+
+def ObjectOpening.acts (op : ObjectOpening σ) : List (Act σ) := openingActs op.tag op.x op.binder op.sty op.rty
+
+private theorem binds_openings {sp : SourceStateParams σ} {rd : ActReads σ} {tag : Nat → String → String}
+    {b : String → String} (ts : List (String × Tree)) (n : Nat) {binds : List (Act σ)}
+    (made : stateBinds sp rd tag (((ts.map (·.2)).zip (ts.map fun t => (t.1, b t.1))).zipIdx n) = some binds) :
+    ∃ ops : List (ObjectOpening σ), binds = ops.flatMap ObjectOpening.acts ∧ ops.map (·.binder) = ts.map fun t => b t.1 := by
+  induction ts generalizing n binds with
+  | nil =>
+    have made : some [] = some binds := made
+    cases made
+    exact ⟨[], rfl, rfl⟩
+  | cons t ts ih =>
+    have made : stateBinds sp rd tag (((t.2, t.1, b t.1), n) ::
+        ((ts.map (·.2)).zip (ts.map fun t => (t.1, b t.1))).zipIdx (n + 1)) = some binds := made
+    rw [stateBinds] at made
+    obtain ⟨ht, typed, made⟩ := Option.bind_eq_some_iff.1 made
+    obtain ⟨sty, state, made⟩ := Option.bind_eq_some_iff.1 made
+    obtain ⟨rty, ref, made⟩ := Option.bind_eq_some_iff.1 made
+    dsimp only at made
+    obtain ⟨more, rest, made⟩ := Option.bind_eq_some_iff.1 made
+    obtain ⟨ops, rfl, names⟩ := ih (n + 1) rest
+    cases made
+    exact ⟨{ tag := tag n, x := t.1, binder := b t.1, sty, rty } :: ops, rfl, congrArg (b t.1 :: ·) names⟩
+
+theorem openings_plain : ∀ ops : List (ObjectOpening σ), Plain (ops.flatMap ObjectOpening.acts)
+  | [] => plain_nil
+  | _ :: ops => plain_append (plain_cons rfl (plain_cons rfl (plain_cons rfl plain_nil))) (openings_plain ops)
 
 private theorem guard_plain {prm : RowParams} {sp : SourceStateParams σ} {source : Source}
     {fn : SourceFn} {pt : SourcePt} {tree : Tree} {rd : ActReads σ} {fuel : Nat}
@@ -58,22 +79,20 @@ transfer retains, even when the block starts with invariant statements. -/
 theorem waiting_edge (H : Here R src m prior s f strand fn tree st inputs)
     (accepts : R.Accepts src) (reads : R.Reads src)
     (first : f.point.phase = 0) (kind : tree.stmt.prod = "atomic_stmt")
-    {x : String} {p : Tree} (single : atomicTargets tree.stmt = [(x, p)])
     {entry : Arrival} (entered : enterWith fn.body f.point.pos 0 = some entry) :
     let rd := actReads (R.params src) (R.stateParams src) (R.source src) fn f.point
     let fuel := tree.stmt.tokens.length * 4 + 8
-    let binder := binderName x (f.point.pos ++ [0])
-    ∃ tag : String → String, ∃ walk q root ht sty rty gs,
-      placeActs rd (tag "handle") fuel p = some (walk, q) ∧ q.root = some root ∧ q.through = none ∧
-      rd.exprTy (.node "expr" [.node "atom" [p]]) = some ht ∧
-      (R.stateParams src).stateOf ht = some sty ∧ (R.stateParams src).refOf sty = some rty ∧
-      guardActs (R.params src) (R.stateParams src) (R.source src) fn f.point tree.stmt rd fuel
-        (tag "guard") (tag "guard holds") = some gs ∧
-      let acts := (walk ++ [.read (tag "handle") root q.path]) ++ openingActs tag x binder sty rty ++ gs
-      OnEdge R src f st acts ∧
+    ∃ (tag : Nat → String → String) (walks : List (Act (R.setting src))) (ops : List (ObjectOpening (R.setting src)))
+        (gs : List (Act (R.setting src))) (owns : List (String × String)),
+      atomicTargets tree.stmt ≠ [] ∧
+      handleReads rd fuel tag ((atomicTargets tree.stmt).map (·.2)).zipIdx = some walks ∧
+      ops.map (·.binder) = ((atomicTargets tree.stmt).map fun t => binderName t.1 (f.point.pos ++ [0])) ∧
+      (∃ name site, guardActs (R.params src) (R.stateParams src) (R.source src) fn f.point tree.stmt rd fuel
+        name site = some gs) ∧
+      OnEdge R src f st (walks ++ ops.flatMap ObjectOpening.acts ++ gs) ∧
       symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point =
-        mkEdge fn f.point [] 0 (some entry) acts none [(tag "state", referentName binder)] := by
-  intro rd fuel binder
+        mkEdge fn f.point [] 0 (some entry) (walks ++ ops.flatMap ObjectOpening.acts ++ gs) none owns := by
+  intro rd fuel
   obtain ⟨some_, listed, _⟩ := H.listed accepts reads
   generalize eq : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point = edges at some_ listed ⊢
   have stage : listStage? (R.params src) (R.source src) fn.name tree.stmt f.point.phase = none := by
@@ -85,29 +104,19 @@ theorem waiting_edge (H : Here R src m prior s f strand fn tree st inputs)
   · rename_i b bs handles binds gs dest bound read made guarded into
     have same := Option.some.inj (into.symm.trans entered)
     subst dest
-    rw [atomicBindings, single] at bound made
-    rw [single] at read
-    change [(x, binder)] = b :: bs at bound
-    cases bound
-    obtain ⟨ht, sty, rty, typed, state, ref, rfl⟩ := one_binding (p := p) (x := x) (binder := binder) made
+    have nonempty : atomicTargets tree.stmt ≠ [] := by
+      intro no
+      rw [atomicBindings, no] at bound
+      cases bound
+    obtain ⟨ops, rfl, names⟩ := binds_openings (b := fun x => binderName x (f.point.pos ++ [0]))
+      (atomicTargets tree.stmt) 0 made
     have plain := (RootTypes.reads_rootless _ read).plain
     let tag := fun (t : String) => s!"{f.point.pos}.{(0 : Nat)} {t}"
     have guard_ : guardActs (R.params src) (R.stateParams src) (R.source src) fn f.point tree.stmt rd fuel
         (tag "guard") (tag "guard holds") = some gs := guarded
-    rw [List.map_cons, List.map_nil, List.zipIdx_cons, handleReads] at read
-    obtain ⟨⟨walk, q⟩, gives, read⟩ := Option.bind_eq_some_iff.1 read
-    dsimp only at read
-    split at read
-    · rename_i root root_ direct
-      obtain ⟨tail, rest, out⟩ := Option.bind_eq_some_iff.1 read
-      have nil : some ([] : List (Act (R.setting src))) = some tail := rest
-      cases nil
-      obtain rfl := Option.some.inj out
-      refine ⟨tag, walk, q, root, ht, sty, rty, gs, gives, root_, direct, typed, state, ref, guard_, ?_, eq.symm⟩
-      rw [← eq] at listed some_
-      exact onEdge_of_made listed some_ (plain_append (plain_append plain
-        (plain_cons rfl (plain_cons rfl (plain_cons rfl plain_nil)))) (guard_plain guard_))
-    · cases read
+    refine ⟨_, handles, ops, gs, _, nonempty, read, names, ⟨_, _, guard_⟩, ?_, eq.symm⟩
+    rw [← eq] at listed some_
+    exact onEdge_of_made listed some_ (plain_append (plain_append plain (openings_plain ops)) (guard_plain guard_))
   · exact absurd eq.symm some_
 
 end Kernel.FormsProof

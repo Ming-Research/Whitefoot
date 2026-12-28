@@ -3,6 +3,7 @@ import Whitefoot.DescribeProof.Forms.Inside
 import Whitefoot.DescribeProof.Forms.Edges
 import Whitefoot.DescribeProof.Forms.StartScope
 import Whitefoot.DescribeProof.Forms.Landing
+import Whitefoot.DescribeProof.KnownReferents.AtomicSyntax
 import Whitefoot.ConcurrencyProof.AtomicInside
 
 /-!
@@ -162,10 +163,7 @@ theorem deliveries_stay {R : Reader} {source : SourceProgram} {env : Env} {start
     {received : start.Formed} {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
     {st0 : State (R.setting source)} {inputs : SValuation → Prop} {s0 : Tree}
-    (h : DescribePremises w permits source env start received) (covered : StepStaysCovered)
-    (free : RaceFreeRuns (R.started source start received) env)
-    (so : DescribedSoFar (R := R) source env start received m prior)
-    (_described : R.Described source env start (m :: prior))
+    (h : DescribePremises w permits source env start received)
     (H : Here R source m prior s f strand fn s0 st0 inputs) : DeliveriesStay fn f.point.pos := by
   intro give init name q given next
   have kind : s0.stmt.prod = "give_stmt" := by simpa [prodAt, H.stands] using give
@@ -179,8 +177,11 @@ theorem deliveries_stay {R : Reader} {source : SourceProgram} {env : Env} {start
       exact stays_here H.stands
     refine reached_stays H.stands fun a atomic odd under => ?_
     obtain ⟨t, at_, is⟩ := Option.map_eq_some_iff.1 atomic
-    obtain ⟨x, _, _, targets, _⟩ := Began.placed_single h covered free so H.ready H.fn_ at_ is (.inl under)
-    have binds : x ∈ bindsIn t 0 := by simp [bindsIn, is, targets]
+    obtain ⟨⟨x, target⟩, targets⟩ :=
+      List.exists_mem_of_ne_nil _ (KnownReferents.handle_named h.reads H.mem at_ is)
+    have binds : x ∈ bindsIn t 0 := by
+      have there : x ∈ (atomicTargets t.stmt).map (·.1) := List.mem_map.2 ⟨_, targets, rfl⟩
+      simpa [bindsIn, is] using there
     have kept := quiet_delivery H.stands kind given same (List.isEmpty_iff.1 quiet)
     exact delivery_destination h.reads H.mem atomic given next (kept _ (block_in_roots at_ binds under))
   · exact stays_here H.stands

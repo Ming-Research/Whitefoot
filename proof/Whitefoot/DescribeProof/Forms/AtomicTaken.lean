@@ -11,8 +11,8 @@ The entry places the object's state and gives its version what the store
 holds (`atomic_taken`). The reference formed of the whole state names that
 place and depends on no key set (`opened_formed`). The binding then puts the
 reference at its own place (`binding_taken`). Each says what the arrival has
-to give. `StoreRootApart` moves over the walk of the handle by `apart_moved`,
-since the walk places no root and makes no formal.
+to give. The entry changes no root of the store, so the state's root can be one
+that another name of the statement already has.
 -/
 
 namespace Kernel.FormsProof
@@ -22,34 +22,19 @@ open StateProof StateProof.Growing DescribeProof.OwnWriteTyped
 variable {σ : StateSetting} {st t : State σ} {root ver site : String} {ty : σ.Ty}
   {a : ArrivalAt σ} {v : SValuation}
 
-/-- A store root that no root of a state reads under is one that no root of a
-later state does, where the roots have the names of earlier ones and the
-formals are the same. -/
-theorem apart_moved {T : State σ} {b : ArrivalAt σ} {r : Root} (apart : StoreRootApart st a r) (roots : RootsFrom st T)
-    (formals : ∀ x, T.formal? x = st.formal? x) (place : b.place = a.place) (entry : b.entry = a.entry) :
-    StoreRootApart T b r := by
-  refine List.all_eq_true.2 fun ⟨x, u⟩ mem => ?_
-  obtain ⟨⟨x', old⟩, before, eq⟩ := roots (x, u) mem
-  change x' = x at eq
-  subst x'
-  have here := List.all_eq_true.1 (show st.roots.all _ = true from apart) (x, old) before
-  dsimp only at here ⊢
-  rw [formals, place]
-  unfold ArrivalAt.capture at here ⊢
-  rw [place, entry]
-  exact here
-
 /-- The entry of an atomic statement's block is taken where the object's state is
-of its type and meets the invariants the type carries. The history after it can be
-another that counts the state's references as valid alike. -/
+of its type and meets the invariants the type carries in a store (`seen`) with the
+same constants. The history after it can be another that counts the state's
+references as valid alike. -/
 theorem atomic_taken (laws : StateLaws σ) (well : Extend.WF st)
     (formed : (Act.atomic root ver ty site : Act σ).formedIn st = true) (cover : CoversUnder σ st a v)
     (rooted : st.formalsRooted = true) {p : Place} (path : p.path = []) {w : Owned}
     (read : a.store.get? p = some (.owned w)) (typed : typedHeld σ (.owned w) ty = true)
-    (constants : ConstantsKept σ.toRelSetting a.entry a.store) {old history : σ.History}
+    {seen : Store} (constants : ConstantsKept σ.toRelSetting a.entry seen)
+    (alike : ConstantsKept σ.toRelSetting seen a.store) {old history : σ.History}
     (kept : historyKept st a { placeState a root p with history } = true)
     (meets : ∀ k ∈ σ.carries ty, Holds σ.toRelSetting
-      (binderFrame σ a.store old (σ.carriedClause k).1 p.root w ty) (σ.carriedClause k).2) :
+      (binderFrame σ seen old (σ.carriedClause k).1 p.root w ty) (σ.carriedClause k).2) :
     ActTaken σ st (v.supply [(ver, some (.owned w))]) a { placeState a root p with history }
       (.atomic root ver ty site) := by
   have after := (DescribeProof.RootTypes.perform_wf laws well formed).wellFormed
@@ -62,7 +47,7 @@ theorem atomic_taken (laws : StateLaws σ) (well : Extend.WF st)
   have fresh := (placementFresh_parts checks.1.1.1.2).2.1
   refine ⟨p, ⟨ite_eq_left rfl, .inr rfl⟩, read.trans base.symm, rfl, rfl, fun r ne => ite_eq_right ne, fun _ _ => rfl,
     fun _ _ _ _ => rfl, nodes, atomic_store laws well.wellFormed after shape fresh rooted cover read typed,
-    atomic_facts laws well.wellFormed after formed v typed constants meets, kept, path⟩
+    atomic_facts laws well.wellFormed after formed v typed constants alike meets, kept, path⟩
 
 /-- The reference to the whole state names the place of the state, and carries no
 key set, as no reference leads to an ordinary root. -/

@@ -10,9 +10,9 @@ import Whitefoot.OwnProofs.WaitingAbove
 /-!
 # Reading the same handle after the wait (part L8, #2123)
 
-Identify the realized binder by the last write in the actual log.
-All earlier reads avoid it, so the row itself and the subsequent
-wait preserve the inputs to the handle walk.
+Every other access of the row than a read writes one of the statement's
+bindings. The reads avoid those roots, so the row itself and the subsequent
+wait preserve the inputs to each handle walk.
 -/
 
 namespace Kernel.FormsProof
@@ -22,15 +22,14 @@ open StrandLocal
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
   {m m' : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
   {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {o : ObjId}
-  {hd : Atomic} {n : P} {y : String}
+  {hd : Atomic} {n : P}
 
 private theorem begin_prefix (hfrom : R.StepFrom m s st m')
     (named : programPlacesNamed R.tc R.pr R.prog = true) (unheld : BeginsUnheld R m)
     (hp : st.pending = []) (hm : st.mode = .run) (hfr : st.frames = f :: callers)
-    (hres : R.result m st f = .ok store evs (.atomicBegin o hd n))
-    {before : List Access} (events : RowEvent.accesses evs =
-      before ++ [{kind := .write, place := Place.binding f.act y}]) :
-    ∀ a ∈ before, a.kind = .read ∧ Readable s [] a.place.root ∧ a.place.root ≠ .binding f.act y := by
+    (hres : R.result m st f = .ok store evs (.atomicBegin o hd n)) :
+    ∀ a ∈ RowEvent.accesses evs, a.kind = .read → Readable s [] a.place.root ∧
+      ∀ w ∈ RowEvent.accesses evs, w.kind ≠ .read → a.place.root ≠ w.place.root := by
   have reach := hfrom.1
   have run := SharesKept.running_of hfrom hp hm hfr
   obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of reach run hres
@@ -46,13 +45,6 @@ private theorem begin_prefix (hfrom : R.StepFrom m s st m')
   have only := StepShares.single_of at'.formed last rfl
   let d : RowDone C P Ty := SharesKept.contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at'
   have only : d.node.evs = [.atomicBegin x p guard] := only
-  have written : ({kind := .write, place := Place.binding f.act y} : Access) ∈ RowEvent.accesses evs :=
-    by rw [events]; exact List.mem_append_right _ List.mem_cons_self
-  obtain ⟨z, eq⟩ := SelectionKept.access_of d.toRowRun written
-  have hit := (RowShares.begin_write d.toRowContext only z (by rw [eq]; intro h; cases h)).1
-  rw [eq] at hit
-  have yx : y = x := (Root.binding.inj (congrArg Place.root hit)).2
-  subst y
   have empty : st.reach.holding = [] := by
     have within := ((reached_strands reach.1 reach.2.2.1).2.2 st
       (List.mem_of_find?_eq_some hfrom.2.2.1)).within
@@ -61,10 +53,13 @@ private theorem begin_prefix (hfrom : R.StepFrom m s st m')
   simp only [ExitHistory.Ready, hm] at ready
   have id : f.act.1 = s := (ready f (by rw [hfr]; exact List.mem_cons_self)).1.trans
     (ExitOthers.strand_id hfrom.2.2.1)
-  intro access mem
-  obtain ⟨read, near⟩ := begin_readable d.toRowRun only events mem empty
-  exact ⟨read, id ▸ (show Readable f.act.1 [] access.place.root from near), begin_apart d named only events mem⟩
-
+  intro access mem read
+  have near := begin_readable d.toRowRun only mem read empty
+  refine ⟨id ▸ (show Readable f.act.1 [] access.place.root from near), fun w there nonread same => ?_⟩
+  obtain ⟨z, eq⟩ := SelectionKept.access_of d.toRowRun (show w ∈ RowEvent.accesses d.toRowRun.events from there)
+  obtain ⟨⟨y, begun, dest, _⟩, _⟩ := RowShares.begin_write d.toRowContext only z (by rw [eq]; exact nonread)
+  rw [eq] at dest
+  exact begin_apart d named only begun mem read (same.trans (congrArg Place.root dest))
 
 private theorem prefix_reads {r : StrandReach} {start row : Row P} {u t : Store}
     {events : List RowEvent} (path : RowPrefix r start u row t events)
@@ -83,50 +78,40 @@ private theorem prefix_reads {r : StrandReach} {start row : Row P} {u t : Store}
       exact read
     | consume eq _ _ _ | write eq _ _ | claim eq _ _ _ _ => rw [eq] at read; cases read
 
-/-- The frame can repeat the original handle walk at the guard test
+/-- The frame can repeat each original handle walk at the guard test
 given agreement since the end of the row on the strand's local roots. -/
 theorem begin_replay {D : Type} [Code D SourcePt] {R : Realized D SourcePt Ty} {m m' : Machine SourcePt}
     {st : Strand SourcePt} {f : Frame SourcePt} {callers : List (Frame SourcePt)}
-    {n : SourcePt} {r : StrandReach} {u t : Store} {events : List RowEvent}
+    {n : SourcePt} {r : StrandReach} {t : Store} {events : List RowEvent}
     {W : (KeyedPlace → Row SourcePt) → Row SourcePt} {p : KeyedPlace}
     (hfrom : R.StepFrom m s st m')
     (named : programPlacesNamed R.tc R.pr R.prog = true) (unheld : BeginsUnheld R m)
     (hp : st.pending = []) (hm : st.mode = .run) (hfr : st.frames = f :: callers)
     (hres : R.result m st f = .ok store evs (.atomicBegin o hd n))
-    (passes : Passes st.reach m.store W (.gives u events p))
-    (defined : ({kind := .read, place := p.place} : Access).defined u st.reach.holding = true)
-    (got : u.get? p.place = some (.owned (.handle o)))
-    (log : evs = events ++ [.access {kind := .read, place := p.place} none] ++
-      RowEvent.ofWrite {kind := .write, place := Place.binding f.act y}
-        (Place.binding f.act y) (.ref ⟨.state o, []⟩))
+    (passes : Passes st.reach m.store W (.gives m.store events p))
+    (defined : ({kind := .read, place := p.place} : Access).defined m.store st.reach.holding = true)
+    (got : m.store.get? p.place = some (.owned (.handle o)))
+    (inside : ∀ a ∈ RowEvent.accesses events ++ [{kind := .read, place := p.place}],
+      a.kind = .read ∧ a ∈ RowEvent.accesses evs)
     (since : SameOn (Readable s []) store t) (redirect : r.redirect = st.reach.redirect) :
     (∀ e ∈ events, e.IsRead) ∧ Walks r t W (.gives t events p) ∧ t.placeExists p.place = true ∧
       t.get? p.place = some (.owned (.handle o)) := by
-  have split : RowEvent.accesses evs =
-      (RowEvent.accesses events ++ [{kind := .read, place := p.place}]) ++
-        [{kind := .write, place := Place.binding f.act y}] := by
-    rw [log, RowEvent.accesses_append, RowEvent.accesses_append]
-    rfl
-  have reads := begin_prefix hfrom named unheld hp hm hfr hres split
-  let Z := fun root => Readable s [] root ∧ root ≠ Root.binding f.act y
+  have apart := begin_prefix hfrom named unheld hp hm hfr hres
+  let Z := fun root => Readable s [] root ∧ ∀ w ∈ RowEvent.accesses evs, w.kind ≠ .read → root ≠ w.place.root
   have row : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] =
       .ok store evs (.atomicBegin o hd n) := hres
-  have kept : SameOn Z m.store store := by
-    refine (ExitSeparate.row_apart (Z := Z) row ?_).1
-    intro a mem nonread
-    rw [split] at mem
-    rcases List.mem_append.mp mem with early | last
-    · exact absurd (reads a early).1 nonread
-    · obtain rfl := List.mem_singleton.mp last
-      exact fun h => h.2 rfl
+  have kept : SameOn Z m.store store :=
+    (ExitSeparate.row_apart (Z := Z) row fun a mem nonread h => h.2 a mem nonread rfl).1
   have later : SameOn Z store t :=
     ⟨fun root h => since.root root h.1, fun act name h => since.act act name h.1⟩
   refine ⟨prefix_reads (passes (fun _ => .outside "")) (fun a mem =>
-    (reads a (List.mem_append_left _ mem)).1), ?_⟩
+    (inside a (List.mem_append_left _ mem)).1), ?_⟩
   refine handle_again (id := s) passes defined got (kept.trans later) redirect ?_ ?_
   · intro a mem
-    obtain ⟨read, near, apart⟩ := reads a (List.mem_append_left _ mem)
-    exact ⟨read, near, near, apart⟩
-  · exact (reads _ (List.mem_append_right _ List.mem_cons_self)).2
+    obtain ⟨read, there⟩ := inside a (List.mem_append_left _ mem)
+    have here := apart a there read
+    exact ⟨read, here.1, here⟩
+  · obtain ⟨read, there⟩ := inside _ (List.mem_append_right _ List.mem_cons_self)
+    exact apart _ there read
 
 end Kernel.FormsProof

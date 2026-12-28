@@ -210,8 +210,7 @@ theorem sharing_expression {R : Reader} {source : SourceProgram} {env : Env} {st
     (row : OpenAt (R.params source) (R.stateParams source) (R.source source) fn f.point s0 pi reads fuel written gone)
     (mem : e ∈ rowExprs pi.stmt)
     (makes : (∃ op args, objectOf (R.params source) (R.source source) e = some (op, args)) ∨
-      ∃ callee args, startedCall? (R.params source) (R.source source) f.point.fn e = some (callee, args))
-    (covered : StepStaysCovered) (described : R.Described source env start (m :: prior)) :
+      ∃ callee args, startedCall? (R.params source) (R.source source) f.point.fn e = some (callee, args)) :
     SharingRow R source env m prior s f strand := by
   have edge := row.some_ (H.listed h.accepts h.reads).1
   rw [opening_at H] at edge
@@ -220,7 +219,7 @@ theorem sharing_expression {R : Reader} {source : SourceProgram} {env : Env} {st
   obtain ⟨original, kids⟩ := row.sharing_kids (grown_at h.reads H.mem H.stands) form mem makes edge
   rcases makes with ⟨op, args, made⟩ | ⟨callee, args, spawn⟩
   · have reach := newest_reached so.execution
-    exact object_goes h H row kids mem made (deliveries_stay h covered free so described H)
+    exact object_goes h H row kids mem made (deliveries_stay h H)
       (machine_plain h free reach) free reach (Arrivals.stores_within h free so.execution) others expressions writes
   · exact start_goes h H row kids mem spawn free so.execution others expressions writes
 

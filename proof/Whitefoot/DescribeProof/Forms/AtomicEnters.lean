@@ -8,7 +8,8 @@ import Whitefoot.DescribeProof.KnownReferents.AtomicSyntax
 /-!
 # The step into an atomic statement's block (part L8, #2123)
 
-A strand that waits tests its guard once no other strand holds the object. A test
+A strand that waits tests its guard once no other strand holds an object the
+statement names. A test
 that stops for an operation's domain reached the operation's site
 (`waiting_guards`). A test that holds lets the strand into the block: the machine's
 store and validity stay as they were (`statement_enters`, `valid_emit_quiet`), so
@@ -57,19 +58,19 @@ theorem valid_emit_quiet {P : Type} (m : Machine P) (s : StrandId) {ks : List Ev
   rw [eq]
   exact valid_after_all new _ fun e mem => quiet _ (kinds e mem)
 
-/-- A step of a strand that waits at an atomic statement on one object keeps it
-waiting, or the guard's test held and the strand goes on in the block, holding the
-object, with the events of its effect and of the test's reads. -/
+/-- A step of a strand that waits at an atomic statement keeps it waiting, or the
+guard's test held and the strand goes on in the block, holding the objects the
+statement names, with the events of its effects and of the test's reads. -/
 theorem statement_enters {C P : Type} [Code C P] {c : C} {env : Env} {m N : Machine P} {s : StrandId} {st : Strand P}
     {es : List Effect} {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P} {f : Frame P}
     {callers : List (Frame P)} (live : m.ended = none) (look : m.strand? s = some st) (going : st.completed = false)
     (room : m.exhausted env = false) (owes : st.pending = []) (mode : st.mode = .atomic o hd seen next)
-    (frames : st.frames = f :: callers) (single : hd.held o = [o]) (raw : stepStrand c env m s = .next N es) :
+    (frames : st.frames = f :: callers) (raw : stepStrand c env m s = .next N es) :
     (∃ X, N.strand? s = some X ∧ X.goesOn = none) ∨
-      ∃ reads X, m.strands.any (fun y => y.id != st.id && y.holding.contains o) = false ∧
-        evalTest [o] (hd.test (seen.map (·.1))) m.store [] = .ok (true, reads) ∧
+      ∃ reads X, (hd.held o).any (fun i => m.strands.any fun y => y.id != st.id && y.holding.contains i) = false ∧
+        evalTest (hd.held o) (hd.test (seen.map (·.1))) m.store [] = .ok (true, reads) ∧
         N.store = m.store ∧ N.trace = (m.emit st.id (hd.effects o ++ reads.map EvKind.access)).trace ∧
-        N.strand? s = some X ∧ X.mode = .run ∧ X.pending = [] ∧ X.holding = [o] ∧
+        N.strand? s = some X ∧ X.mode = .run ∧ X.pending = [] ∧ X.holding = hd.held o ∧
         X.frames = { f with point := next } :: callers := by
   have put : ∀ (M : Machine P) (X : Strand P), M.strands = m.strands → X.id = st.id →
       (M.setStrand X).strand? s = some X := fun M X same id => by
@@ -77,7 +78,7 @@ theorem statement_enters {C P : Type} [Code C P] {c : C} {env : Env} {m N : Mach
     rw [same]
     exact Strands.strandAt_setL_self look id.symm
   simp only [stepStrand, live, look, going, room, owes, mode, Bool.false_eq_true, ↓reduceIte] at raw
-  simp only [atomicStep, single, List.any_cons, List.any_nil, Bool.or_false] at raw
+  simp only [atomicStep] at raw
   split at raw
   · split at raw
     · cases raw
@@ -138,14 +139,14 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {callers : List (Frame SourcePt)} {o : ObjId} {hd : Atomic} {next : SourcePt} {seen : List (Held × Nat)}
 
 /-- The header a waiting strand's statement has in the source. -/
-theorem opened_header {fn : SourceFn} {tree p : Tree} {x : String} {entry : Arrival} {state : State (R.setting src)}
+theorem opened_header {fn : SourceFn} {tree : Tree} {entry : Arrival} {state : State (R.setting src)}
     {pre gs : List (Act (R.setting src))} {b : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop}
-    (O : Opened R src m prior s f o next fn tree p x entry state pre gs b inputs out)
+    (O : Opened R src m prior s f o hd next fn tree entry state pre gs b inputs out)
     (site : HeaderSite (R.params src) (R.source src) f.point)
-    (same : hd = atomicHeaderAt (R.params src) (R.source src) f.point f.readAct) :
+    (same : hd = { atomicHeaderAt (R.params src) (R.source src) f.point f.readAct with beside := hd.beside }) :
     ∃ (pi : PosInfo) (ro : Bool), pi.stmt = tree.stmt ∧ pi.scope = scopeAt fn f.point.pos ∧
       pi.fuel = tree.stmt.tokens.length * 4 + 8 ∧
-      hd = atomicHeader (R.params src) (R.source src) f.point f.readAct pi ro := by
+      hd.test = (atomicHeader (R.params src) (R.source src) f.point f.readAct pi ro).test := by
   obtain ⟨fn', pi, k, ro, found, info, _, choice⟩ := site
   have eq : fn' = fn := Option.some.inj (found.symm.trans O.fn_)
   rw [eq] at info
@@ -153,20 +154,22 @@ theorem opened_header {fn : SourceFn} {tree p : Tree} {x : String} {entry : Arri
   have eq : pi' = pi := Option.some.inj (info'.symm.trans info)
   rw [eq] at stmt scope fuel
   refine ⟨pi, ro, stmt, scope, fuel, ?_⟩
-  rw [same]
+  have tests : hd.test = (atomicHeaderAt (R.params src) (R.source src) f.point f.readAct).test :=
+    congrArg Atomic.test same
+  rw [tests]
   simp only [atomicHeaderAt, atomicHeaderBy, O.fn_, info, choice]
 
 /-- What the test of the guard tells at the arrival before it. -/
 theorem opened_test (h : DescribePremises w permits src env start received)
     (expressions : ExpressionsTake R src env start m prior)
-    {fn : SourceFn} {tree p : Tree} {x : String} {entry : Arrival} {state : State (R.setting src)}
+    {fn : SourceFn} {tree : Tree} {entry : Arrival} {state : State (R.setting src)}
     {pre gs : List (Act (R.setting src))} {b : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop}
-    (O : Opened R src m prior s f o next fn tree p x entry state pre gs b inputs out)
+    (O : Opened R src m prior s f o hd next fn tree entry state pre gs b inputs out)
     (site : HeaderSite (R.params src) (R.source src) f.point) (live : m.ended = none)
     (look : m.strand? s = some st) (owes : st.pending = []) (mode : st.mode = .atomic o hd seen next)
     (frames : st.frames = f :: callers)
-    (clear : m.strands.any (fun y => y.id != st.id && y.holding.contains o) = false)
-    (same : hd = atomicHeaderAt (R.params src) (R.source src) f.point f.readAct) :
+    (clear : (hd.held o).any (fun i => m.strands.any fun y => y.id != st.id && y.holding.contains i) = false)
+    (same : hd = { atomicHeaderAt (R.params src) (R.source src) f.point f.readAct with beside := hd.beside }) :
     (∀ reads, evalTest (hd.held o) (hd.test (seen.map (·.1))) m.store [] = .ok (true, reads) →
       ∃ out', Along R src m prior s f state inputs (pre ++ gs) b out' ∧
         ActsTaken (R.setting src) (state.applyAll pre) gs b b out out') ∧
@@ -177,7 +180,8 @@ theorem opened_test (h : DescribePremises w permits src env start received)
   have valid : ValidAs m s f.readAct [] (state.applyAll pre) b := fun r mem =>
     (O.valid r mem).trans (valid_emit_quiet m s (ks := []) (fun _ no => absurd no List.not_mem_nil) _).symm
   have both := header_takes expressions h.reads live look owes mode frames clear O.fn_ O.mem O.here O.stands O.kind
-    (by rw [O.single]; rfl) stmt scope fuel source (by rw [fuel]; exact guard) O.along O.edge valid.validWith O.same
+    (List.isEmpty_eq_false_iff.2 O.targets) stmt scope fuel source (by rw [fuel]; exact guard) O.along O.edge
+    valid.validWith O.same
   refine ⟨fun reads ok => ?_, both.2⟩
   obtain ⟨b', out', along, taken, eq⟩ := both.1 reads ok
   rw [eq] at along taken
@@ -191,11 +195,11 @@ theorem waiting_guards (h : DescribePremises w permits src env start received)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env start m prior)
     (guarded : GuardedStates R src m) (live : m.ended = none) (look : m.strand? s = some st) (owes : st.pending = [])
-    (mode : st.mode = .atomic o hd seen next) (alone : ∀ y ∈ m.strands, y.id ≠ s → o ∉ y.holding) {why : String}
+    (mode : st.mode = .atomic o hd seen next) (alone : TargetsAvailable m s (hd.held o)) {why : String}
     (test : evalTest (hd.held o) (hd.test (seen.map (·.1))) m.store [] = .error why)
     (owner : stuckOwner why = some .operations) : R.SiteReached src := by
-  obtain ⟨f, callers, frames, clear, same, _⟩ := waiting_test h free so live look owes mode alone
-  obtain ⟨fn, tree, p, x, entry, state, pre, gs, b, inputs, out, O⟩ :=
+  obtain ⟨f, callers, frames, clear, same⟩ := waiting_test h free so live look owes mode alone
+  obtain ⟨fn, tree, entry, state, pre, gs, b, inputs, out, O⟩ :=
     waiting_opened h covered codeFormed free so others expressions guarded live look owes mode frames alone
   exact (opened_test h expressions O (waiting_site h free (newest_reached so.execution) look mode frames) live look owes
     mode frames clear same).2 why test owner
@@ -218,29 +222,26 @@ theorem waiting_enters (h : DescribePremises w permits src env start received)
   have same := Option.some.inj (look'.symm.trans look)
   rw [same] at going
   have reach := newest_reached so.execution
-  have single : hd.held o = [o] := Strands.held_alone o
-    (((reached_strands (codeRealizes h.accepts h.ownership free) reach).2.2 st (List.mem_of_find?_eq_some look)).alone
-      _ _ _ _ mode)
   have found : N.strand? s = some st1 := by
     rw [eq] at found
     exact found
-  rcases statement_enters live look going room owes mode frames single raw with
+  rcases statement_enters live look going room owes mode frames raw with
     ⟨X, at_, no⟩ | ⟨reads, X, clear, tested, store, trace, at_, run, idle, holds, stack⟩
   · rw [Option.some.inj (at_.symm.trans found), on] at no
     cases no
   have is : X = st1 := Option.some.inj (at_.symm.trans found)
   rw [is] at run idle holds stack
-  have alone : ∀ y ∈ m.strands, y.id ≠ s → o ∉ y.holding := fun y mem other held => by
-    refine List.any_eq_false.mp clear y mem ?_
+  have alone : TargetsAvailable m s (hd.held o) := fun y mem other i inside held => by
+    refine List.any_eq_false.mp clear i inside (List.any_eq_true.mpr ⟨y, mem, ?_⟩)
     rw [Bool.and_eq_true]
     exact ⟨bne_iff_ne.2 (by rw [ExitOthers.strand_id look]; exact other), List.contains_iff_mem.2 held⟩
-  obtain ⟨f', callers', frames', _, same, _⟩ := waiting_test h free so live look owes mode alone
+  obtain ⟨f', callers', frames', _, same⟩ := waiting_test h free so live look owes mode alone
   have eq' : f' = f := (List.cons.inj (frames'.symm.trans frames)).1
   rw [eq'] at same
-  obtain ⟨fn, tree, p, x, entry, state, pre, gs, b, inputs, out, O⟩ :=
+  obtain ⟨fn, tree, entry, state, pre, gs, b, inputs, out, O⟩ :=
     waiting_opened h covered codeFormed free so others expressions guarded live look owes mode frames alone
   obtain ⟨out', along, takenGs⟩ := (opened_test h expressions O (waiting_site h free reach look mode frames) live look
-    owes mode frames clear same).1 reads (by rw [single]; exact tested)
+    owes mode frames clear same).1 reads tested
   have goes : g = { f with point := next } := by
     unfold Strand.goesOn at on
     rw [run, stack] at on
@@ -257,8 +258,8 @@ theorem waiting_enters (h : DescribePremises w permits src env start received)
     rw [only]
     exact List.mem_singleton.2 rfl
   have opens : (handleEdge f.point entry (pre ++ gs) owns none).opens =
-      [DescribeProof.Opening.openedAt f.point.pos x] :=
-    (DescribeProof.Opening.atomic_opens O.stands O.first O.kind _ edge_).1.trans (congrArg (List.map _) O.single)
+      (atomicTargets tree.stmt).map fun z => DescribeProof.Opening.openedAt f.point.pos z.1 :=
+    (DescribeProof.Opening.atomic_opens O.stands O.first O.kind _ edge_).1
   have slots : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
       (Code.rowAt (R.code src) next f.act) next f.readAct = [] := by
     have listed := plain_slots h.reads O.mem O.fn_ O.stands
@@ -312,14 +313,21 @@ theorem waiting_enters (h : DescribePremises w permits src env start received)
     exact made_holds here (fun _ _ _ _ => trivial) (fun _ _ _ _ _ => ⟨fun _ _ => trivial, fun _ _ => trivial⟩)
   · obtain rfl := List.perm_nil.1 perm
     exact ⟨b, .nil _ _ (leaves_first valid fun x mem => absurd (mem_ended.1 mem).1 List.not_mem_nil)⟩
-  · rw [O.places r]
-    refine ite_eq_right fun eq => ?_
-    rw [opens, eq] at away
-    simp [DescribeProof.Opening.openedAt] at away
+  · refine O.places r fun z hz eq => ?_
+    rw [opens] at away
+    refine absurd (beq_iff_eq.2 eq.symm) (List.any_eq_false.1 away (DescribeProof.Opening.openedAt f.point.pos z.1)
+      (List.mem_map.2 ⟨z, hz, rfl⟩))
   · rw [opens] at mem
-    obtain rfl := List.mem_singleton.1 mem
-    refine ⟨o, by rw [holds]; exact List.mem_singleton.2 rfl, ?_⟩
-    exact (O.places _).trans (ite_eq_left rfl)
+    obtain ⟨z, hz, eq⟩ := List.mem_map.1 mem
+    obtain ⟨i, inside, at_, there⟩ := O.named z hz
+    subst eq
+    refine ⟨i, by rw [holds]; exact inside, at_, ?_⟩
+    have there : m.store.get? (Place.binding f.readAct (binderName z.1 (f.point.pos ++ [0]))) =
+      some (.ref ⟨.state i, []⟩) := there
+    refine Eq.trans ?_ at_.symm
+    show referredPlace m1.store f.readAct (binderName z.1 (f.point.pos ++ [0])) = _
+    unfold referredPlace
+    rw [store, there]
   · rw [emptied]
     exact sameOn_fewer kept fun _ _ => trivial
   · intro v admitted covers

@@ -48,10 +48,10 @@ content. No other read of the clause is mapped, so each is a named constant. -/
 private theorem binder_agrees {t : State σ} (after : t.WellFormed = true) {memo : List (String × Option Held)}
     {value binder : String} {s body : Stated} {w : Owned} {r : Root} {sv : SVal}
     (node : (⟨value, .val sv, ty⟩ : SNode σ) ∈ t.nodes) (content : contentIn memo value = some (.owned w))
-    (typed : typedHeld σ (.owned w) ty = true) {entry now : Store} {history old : σ.History}
-    (constants : ConstantsKept σ.toRelSetting entry now)
+    (typed : typedHeld σ (.owned w) ty = true) {entry seen now : Store} {history old : σ.History}
+    (constants : ConstantsKept σ.toRelSetting entry seen) (same : ConstantsKept σ.toRelSetting seen now)
     (checked : s.checkedValues σ (binderMap binder value) = some body) :
-    ReadMapAgrees σ (binderMap binder value) s (binderFrame σ now old binder r w ty)
+    ReadMapAgrees σ (binderMap binder value) s (binderFrame σ seen old binder r w ty)
       (frameOf σ t memo entry now history) := by
   have names := (wf_parts after).1
   refine ⟨rfl, rfl, fun u mem => ?_⟩
@@ -67,9 +67,9 @@ private theorem binder_agrees {t : State σ} (after : t.WellFormed = true) {memo
     · rw [sel] at direct
       cases direct
   | none =>
-    by_cases same : u.root = binder
+    by_cases other : u.root = binder
     · have mapped : u.mapped (binderMap binder value) = some value := by
-        simp [ReadUse.mapped, sel, binderMap, same]
+        simp [ReadUse.mapped, sel, binderMap, other]
       have there : (frameOf σ t memo entry now history).lookup value =
           some { name := value, root := .binding ([], 0) value, held := .owned w, ty } := by
         have found : t.node? value = some ⟨value, .val sv, ty⟩ := node?_of_mem names node
@@ -78,9 +78,9 @@ private theorem binder_agrees {t : State σ} (after : t.WellFormed = true) {memo
       unfold ReadUse.Agrees
       rw [sel, mapped]
       exact ⟨{ name := binder, root := r, held := .owned w, ty }, _,
-        by rw [same]; simp [RelFrame.lookup], there, rfl, rfl, typed⟩
+        by rw [other]; simp [RelFrame.lookup], there, rfl, rfl, typed⟩
     · have unmapped : u.mapped (binderMap binder value) = none := by
-        simp [ReadUse.mapped, sel, binderMap, same]
+        simp [ReadUse.mapped, sel, binderMap, other]
       have const : (σ.constant u.root).isSome = true := by
         rcases choice with some_ | ⟨_, _, const⟩
         · rw [unmapped] at some_
@@ -90,7 +90,7 @@ private theorem binder_agrees {t : State σ} (after : t.WellFormed = true) {memo
       have stands := constants u.root cty k known
       unfold ReadUse.Agrees
       rw [sel, unmapped]
-      refine ⟨const, by simp [RelFrame.lookup, Ne.symm same], ?_, rfl, ?_⟩
+      refine ⟨const, by simp [RelFrame.lookup, Ne.symm other], ?_, ?_, ?_⟩
       · rw [frame_lookup _ _ _ _ names]
         cases there : t.has u.root with
         | true =>
@@ -102,20 +102,25 @@ private theorem binder_agrees {t : State σ} (after : t.WellFormed = true) {memo
         | false =>
           rw [node?_none_of_has there]
           rfl
-      · show now.get? ⟨.constant u.root, []⟩ = entry.get? ⟨.constant u.root, []⟩
+      · show seen.get? ⟨.constant u.root, []⟩ = now.get? ⟨.constant u.root, []⟩
+        simp only [Store.get?]
+        exact same u.root cty k known
+      · show seen.get? ⟨.constant u.root, []⟩ = entry.get? ⟨.constant u.root, []⟩
         simp only [Store.get?]
         exact stands.symm
 
 /-- Each fact the entry adds holds of the content the object has, where that
 is of its type and meets the invariants the type carries. An invariant reads no
-reference, so the history it held under (`old`) can be another. -/
+reference, so the history it held under (`old`) can be another, and so can the
+store (`seen`), where the two agree on the constants. -/
 theorem atomic_facts (laws : StateLaws σ) (well : st.WellFormed = true)
     (after : (st.perform (.atomic root ver ty site)).WellFormed = true)
     (formed : (Act.atomic root ver ty site : Act σ).formedIn st = true) (v : SValuation) {w : Owned}
-    (typed : typedHeld σ (.owned w) ty = true) {r : Root} {entry now : Store} {history old : σ.History}
-    (constants : ConstantsKept σ.toRelSetting entry now)
+    (typed : typedHeld σ (.owned w) ty = true) {r : Root} {entry seen now : Store}
+    {history old : σ.History}
+    (constants : ConstantsKept σ.toRelSetting entry seen) (same : ConstantsKept σ.toRelSetting seen now)
     (meets : ∀ k ∈ σ.carries ty, Holds σ.toRelSetting
-      (binderFrame σ now old (σ.carriedClause k).1 r w ty) (σ.carriedClause k).2) :
+      (binderFrame σ seen old (σ.carriedClause k).1 r w ty) (σ.carriedClause k).2) :
     let t := st.perform (.atomic root ver ty site)
     ∀ fact ∈ t.facts, st.facts.all (·.id != fact.id) = true →
       Holds σ.toRelSetting (frameOf σ t (evalAll σ (v.supply [(ver, some (.owned w))]) t) entry now history)
@@ -137,6 +142,6 @@ theorem atomic_facts (laws : StateLaws σ) (well : st.WellFormed = true)
     rw [clause] at holds
     obtain ⟨⟨ctx, formed'⟩, checked⟩ := invariant_parts clause made
     exact (readMapMeans σ ctx .typeInvariant (binderMap binder (versionReadName ver [])) s fact.stated [] _ _ laws
-      (.inl formed') checked (binder_agrees after node content typed constants checked)).1 holds
+      (.inl formed') checked (binder_agrees after node content typed constants same checked)).1 holds
 
 end Kernel.FormsProof
