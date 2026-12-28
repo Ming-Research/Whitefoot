@@ -994,6 +994,22 @@ def AllAgree (R : Realized C P Ty) (m : Machine P) : Prop :=
   m.record = true ∧
     (m.ended = none → ∀ s st, m.strand? s = some st → R.StackAgrees m st.awaited (pendingPlaces st.pending) st.frames)
 
+/-- Checks used to put a frame at the first node of its body. -/
+structure BodyChecks (R : Realized C P Ty) : Prop where
+  accepted : Kernel.accepted R.tc R.pr R.prog = true
+  formed : programFormed R.tc R.pr R.prog = true
+  names : namesFormed R.prog = true
+
+/-- The actual entry has a first node. A signature alone need not have one. -/
+structure EntryChecks (R : Realized C P Ty) : Prop extends R.BodyChecks where
+  point : R.nodeOf (Code.entry R.code) = some (0, 0)
+  arguments : EntryRealized R.code R.tc R.prog R.nodeOf
+  first : ∃ b, R.prog[0]? = some b ∧ 0 < b.nodes.length
+
+theorem bodyChecks_of_realizes {R : Realized C P Ty}
+    (h : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) : R.BodyChecks :=
+  ⟨h.1, h.2.1, h.2.2.2.2.2.2.2.2.1⟩
+
 /-- What every machine of a realized run has, with `K` for what is known
 beside it: the code realizes the program, the state's facts hold where proved,
 the run reaches the machine, the store the execution started with holds the

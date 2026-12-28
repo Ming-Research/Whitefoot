@@ -594,7 +594,7 @@ theorem _root_.Kernel.tailStepShares : TailStepShares := by
       rw [← Machine.afterRow_counts m s store evs] at passed
       exact passed
     obtain ⟨a', G, state, shared⟩ := entry_shares (v := R.val m' (next row entry)) (rt := R.rootTy X.frames m'.store)
-      (act := fresh row) reached at'.body
+      (act := fresh row) (Realized.bodyChecks_of_realizes reached.1) at'.body
       (Nat.lt_of_le_of_lt (Nat.zero_le _) (List.getElem?_eq_some_iff.mp at'.atNode).1) wf (by
         intro x t param
         obtain ⟨v, one, two, _⟩ := entry_pair bind.names bind.copies param

@@ -512,7 +512,7 @@ theorem _root_.Kernel.startStepShares : StartStepShares := by
     obtain ⟨a', G', state, shared⟩ := entry_shares (v := R.val (commit m1 e)
         { point := entry, act := (S.id, 0), origin := S.id })
       (rt := R.rootTy [{ point := entry, act := (S.id, 0), origin := S.id }] (commit m1 e).store)
-      (act := (S.id, 0)) reached body start wf
+      (act := (S.id, 0)) (Realized.bodyChecks_of_realizes reached.1) body start wf
       (fun x t param => (refs param).elim) apart
     exact ⟨callee, 0, cb, a', G', enter, body, state, shared⟩
 

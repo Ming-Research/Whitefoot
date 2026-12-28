@@ -170,16 +170,23 @@ private theorem entry_carried {tc : TypeCells Ty} {val : Valuation} {store : Sto
 
 /-- A callee's first node can itself be a loop head. Its state keeps each
 valid holder's entering target, with unchanged binding liveness. -/
-theorem Realized.ReachedWith.atEntry {fn : Nat} {b : Body Ty} {frames : List (Frame P)}
-    {K : Machine P → Prop} (h : R.ReachedWith K m) (hn : R.nodeOf f.point = some (fn, 0)) (hb : R.prog[fn]? = some b)
+theorem Realized.BodyChecks.atEntry {fn : Nat} {b : Body Ty} {frames : List (Frame P)}
+    (h : R.BodyChecks) (hn : R.nodeOf f.point = some (fn, 0)) (hb : R.prog[fn]? = some b)
     (hj : 0 < b.nodes.length)
     (hf : frameAgrees R.tc (R.val m' f) m'.store m'.trace (R.rootTy frames m'.store) b f.act
       [] [] (entryState b) = true) : R.FrameAgreesAt m' frames f [] [] := by
-  obtain ⟨_, pass⟩ := Joins.final_pass h.1.1 h.1.2.1 hb
+  obtain ⟨_, pass⟩ := Joins.final_pass h.accepted h.formed hb
   have ha := Realized.stateAt_of (R := R) hb (pass.atNode hj).before
   have ht := Joins.entry_transfer hj (Realized.ins_of_stateAt hb ha)
   have hg := Joins.entry_good (allow := fun _ => True) b (fun _ => trivial)
   exact ⟨fn, 0, b, _, hn, hb, ha, ht.agrees hg (entry_carried ht hf) hf⟩
+
+theorem Realized.ReachedWith.atEntry {fn : Nat} {b : Body Ty} {frames : List (Frame P)}
+    {K : Machine P → Prop} (h : R.ReachedWith K m) (hn : R.nodeOf f.point = some (fn, 0)) (hb : R.prog[fn]? = some b)
+    (hj : 0 < b.nodes.length)
+    (hf : frameAgrees R.tc (R.val m' f) m'.store m'.trace (R.rootTy frames m'.store) b f.act
+      [] [] (entryState b) = true) : R.FrameAgreesAt m' frames f [] [] :=
+  (Realized.bodyChecks_of_realizes h.1).atEntry hn hb hj hf
 
 /-- Read both halves of realization at the body and input state
 already identified by the running frame. -/

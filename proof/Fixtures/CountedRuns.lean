@@ -60,10 +60,18 @@ example : ¬ RealizesProgram entryOnly.code entryOnly.env entryOnly.tc entryOnly
         cases here
       · cases runs
 
-example : entryOnly.AgreedRun (Machine.start entryOnly.code) := by
-  apply Realized.AgreedRun.start
-  · apply startAgrees
-  · apply startShares
+private theorem entryChecks (last : Nat) : (throughNode last).EntryChecks := by
+  refine ⟨⟨?_, ?_, ?_⟩, ?_, ?_,
+    FirstCaseBody.main, rfl, by decide⟩
+  · exact (show accepted firstCaseCells firstCaseNoFacts firstCaseBodies = true by decide +kernel)
+  · exact (show programFormed firstCaseCells firstCaseNoFacts firstCaseBodies = true by decide +kernel)
+  · exact (show namesFormed firstCaseBodies = true by decide +kernel)
+  · change (some (0, 0) : Option (Nat × Nat)).filter (fun n => n.1 == 0 && n.2 <= last) = _
+    simp
+  · exact EntryRealized.empty (c := firstCaseCode) (prog := firstCaseBodies) (tc := firstCaseCells)
+      (nodeOf := (throughNode last).nodeOf) rfl (fun _ => rfl) (by decide +kernel) (by decide +kernel)
+
+example : entryOnly.AgreedRun (Machine.start entryOnly.code) := (entryChecks 0).initial
 
 private def afterCreation : Machine SourcePt :=
   (stepBy firstCaseCode firstCaseEnv (Machine.start firstCaseCode) []).getD (Machine.start firstCaseCode)

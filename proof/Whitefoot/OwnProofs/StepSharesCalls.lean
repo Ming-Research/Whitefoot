@@ -145,7 +145,7 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
       · have lower := (List.pairwise_cons.mp order).1 g hg
         exact ⟨lower.1, Nat.le_of_lt lower.2⟩
     obtain ⟨a', G', state, shared⟩ := entry_shares (v := R.val (commit m1 e) callee)
-      (rt := R.rootTy X.frames (commit m1 e).store) (act := callee.act) reached body start wf (by
+      (rt := R.rootTy X.frames (commit m1 e).store) (act := callee.act) (Realized.bodyChecks_of_realizes reached.1) body start wf (by
         intro x t param
         obtain ⟨v, z, one, two, sel, typed⟩ := refs x t param
         refine ⟨v, z, ?_, ?_, sel, ?_⟩

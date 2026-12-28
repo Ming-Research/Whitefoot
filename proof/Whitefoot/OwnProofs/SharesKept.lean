@@ -771,13 +771,13 @@ theorem edge_lands (reach : R.Reached m) (step : stepBy R.code R.env m s = some 
 reference parameter and its entry copy hold one reference the parameter may
 receive, whose key sets the function writes no place at or above. The valuation may be any: the head node zero may be gives each parameter
 the location its entry copy is. -/
-theorem entry_shares (reach : R.Reached m) {fn : Nat} {b : Body Ty} (body : R.prog[fn]? = some b)
+theorem entry_shares (checks : R.BodyChecks) {fn : Nat} {b : Body Ty} (body : R.prog[fn]? = some b)
     (start : 0 < b.nodes.length) {rt : Root → Option Ty} {act : ActId} (wf : rangesWellFormed u = true)
     (refs : ∀ x t, (x, t, BindMode.ref) ∈ b.params → ∃ held z, u.root? (.binding act x) = some held ∧
       u.root? (.binding act (entryName x)) = some held ∧ held.sel? = some z ∧
       argPlaced R.tc u rt b x t z = true) (apart : entryKeysApart u b act) :
     ∃ a G, R.stateAt fn 0 = some a ∧ frameShared R.tc v u rt b act G a := by
-  obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
+  obtain ⟨_, pass⟩ := Joins.final_pass checks.accepted checks.formed body
   obtain ⟨a, state⟩ : ∃ a, R.stateAt fn 0 = some a :=
     ⟨_, Realized.stateAt_of (R := R) body (pass.atNode start).before⟩
   have ins := Realized.ins_of_stateAt body state
@@ -791,7 +791,7 @@ theorem entry_shares (reach : R.Reached m) {fn : Nat} {b : Body Ty} (body : R.pr
     obtain ⟨held, z, root, entry, sel, typed⟩ := refs y.name t param
     obtain ⟨ts, ht⟩ := sel_targets sel
     refine ⟨held, ts, root, ht, ?_, targets, ?_⟩
-    · have decl := StructuralRow.param_decl (StateRuns.names_nodup reach body) param
+    · have decl := StructuralRow.param_decl (boundNames_nodup checks.names (List.mem_of_getElem? body)) param
       refine qualified_iff.mpr ⟨t, z, decl, sel, (Bool.or_eq_true_iff.mp typed).imp id fun word => ?_⟩
       obtain ⟨unwritten, placed⟩ := Bool.and_eq_true_iff.mp word
       refine ⟨?_, placed⟩
