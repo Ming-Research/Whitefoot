@@ -39,7 +39,7 @@ theorem Within.keep {t t' : History} {a : ActId} (h : Within t a) (quiet : Quiet
 
 /-- A row of the activation itself keeps it. -/
 theorem Within.row {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {u : Store}
-    {es : List RowEvent} {ctl : Control P} (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    {es : List RowEvent} {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es ctl) (h : Within m.trace f.act) (id : StrandId) :
     Within (m.afterRow id u es).trace f.act := by
   intro x i ts b last
@@ -56,15 +56,15 @@ theorem Within.row {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} 
 
 /-- The arguments a call or a transfer binds are all the records of the
 activation it begins, and the store holds each. -/
-private theorem entered {N : Machine P} {u : Store} {act : ActId} {args : List (String × Held)}
-    (reach : R.Reached N) (distinct : (args.map Prod.fst).Nodup) (store : N.store = bindArgs u act args)
+private theorem entered {now : Prop} {K : Machine P → Prop} {N : Machine P} {u : Store} {act : ActId}
+    {args : List (String × Held)} (reach : R.ReachedOver now K N) (distinct : (args.map Prod.fst).Nodup) (store : N.store = bindArgs u act args)
     (passed : FrameSteps.Passed N.trace act args) : Within N.trace act := by
   intro x i ts b last
   obtain ⟨v, mem, targets, rfl⟩ := passed x i ts b last
   exact StackOrder.targetsAt reach (by rw [store]; exact Kernel.bindArgs_root distinct mem) targets
 
 /-- It holds of each frame through a run. -/
-def tracking (R : Realized C P Ty) : FrameSteps.Tracking R R.facts where
+def tracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tracking R K where
   At _ t _ g _ := Within t g.act
   Wait _ t _ g _ := Within t g.act
   Closed _ := True

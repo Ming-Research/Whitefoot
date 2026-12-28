@@ -48,6 +48,7 @@ theorem premises (h : DescribePremises w permits src env start received) (only :
   reads := h.reads
   types := h.types
   bindings := h.bindings
+  places := h.places
   started := h.started
   created := h.created
   constantsSeen := h.constantsSeen
@@ -168,6 +169,17 @@ theorem fails {st : State (R.setting src)} {before : List (Act (R.setting src))}
 variable {fn x : String} {s : StrandId} {act : ActId} {ms : List (Machine SourcePt)}
   {p q : SPt} {a b : ArrivalAt (R.setting src)} {inputs outputs : SValuation → Prop}
 
+private theorem frame_returns {ms : List (Machine SourcePt)} {t : StrandId} {under : Strand SourcePt} {n : Machine SourcePt}
+    {later : List (Machine SourcePt)} {h : Frame SourcePt} {rs : List Owned} {atEnd : Machine SourcePt}
+    (fr : FrameReturns R src ms t under n later h rs atEnd) : FrameReturns (shadow R fn x) src ms t under n later h rs atEnd :=
+  ⟨fr.before, fr.ready, fr.last, fr.running, fr.row⟩
+
+private theorem callee_ends {ms earlier : List (Machine SourcePt)} {caller : ActId} {h : Frame SourcePt} {rs : List Owned}
+    {atEnd : Machine SourcePt} (ends : CalleeEnds R src ms s caller earlier h rs atEnd) :
+    CalleeEnds (shadow R fn x) src ms s caller earlier h rs atEnd := by
+  obtain ⟨under, n, later, below, callers, fr, rest⟩ := ends.returns
+  exact ⟨under, n, later, below, callers, frame_returns fr, rest⟩
+
 private theorem way (h : R.StepWay src (fun _ _ => True) p a inputs q b outputs) :
     (shadow R fn x).StepWay src (fun _ _ => True) p a inputs q b outputs := by
   induction h with
@@ -191,14 +203,16 @@ private theorem traced (only : SourceOnly R src env start) (h : R.Traced src s a
     obtain ⟨now, prior, made, earlier, g, strand, store, events, c, atEnd, params, suf, row, point,
       read, ends, args, left⟩ := ended
     refine ⟨now, prior, made, earlier, g, strand, store, events, c, atEnd, params, suf,
-      ⟨row.before, row.ready, row.own, row.last, row.running, row.row⟩, point, read, ?_, args, left⟩
+      ⟨row.before, row.ready, row.own, row.last, row.running, row.row⟩, point, read, ?_, args, left.1,
+      fun entry passed dests resume eq => ⟨(left.2.1 entry passed dests resume eq).1, ?_⟩, left.2.2⟩
+    rotate_left
+    · obtain ⟨h, rs, returned, same⟩ := (left.2.1 entry passed dests resume eq).2
+      exact ⟨h, rs, callee_ends returned, same⟩
     cases ends with
     | body _ _ _ _ f rs returned bound =>
-      obtain ⟨under, n, later, below, callers, fr, rest⟩ := returned.returns
-      exact .body _ _ _ _ f rs ⟨under, n, later, below, callers,
-        ⟨fr.before, fr.ready, fr.running, fr.row⟩, rest⟩ bound
+      exact .body _ _ _ _ f rs (callee_ends returned) bound
     | joined _ _ _ under n later f rs child fr frames dest bound =>
-      exact .joined _ _ _ under n later f rs child ⟨fr.before, fr.ready, fr.running, fr.row⟩ frames dest bound
+      exact .joined _ _ _ under n later f rs child (frame_returns fr) frames dest bound
     | host name _ _ _ _ _ _ _ _ _ gave _ =>
       obtain ⟨_, _, _, _, declared, _⟩ := gave
       cases (only.empty name).symm.trans declared

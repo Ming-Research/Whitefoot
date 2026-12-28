@@ -27,7 +27,7 @@ variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src 
   {ed : SymEdge σ} {c : SymCall σ} {t s : Tree}
 
 /-- The two readings at phase zero agree on how the call returns. -/
-theorem statement_lands {pi : PosInfo} {rd : ActReads σ} {fuel : Nat}
+theorem statement_lands {pi : PosInfo} {rd : ActReads σ} {fuel : Nat} (measure : rd.measure = measured? prm src)
     (named : pt.fn = f.name) (caller : pt.caller = none) (zero : pt.phase = 0)
     (following : pi.next = followingWith f.body pt.pos)
     (one : pi.stmt.prod = "let_stmt" → (among letParts pi.stmt.kids).length ≤ 1)
@@ -46,7 +46,7 @@ theorem statement_lands {pi : PosInfo} {rd : ActReads σ} {fuel : Nat}
   rw [named] at enters
   obtain ⟨name, names, entryAt⟩ := enters.names
   constructor
-  · rcases (stmtEdges_sited ed edge).1 c called with ⟨five, _⟩ | ⟨_, _, ⟨y, hy, dec⟩, byDecl⟩
+  · rcases (stmtEdges_sited measure ed edge).1 c called with ⟨five, _⟩ | ⟨_, _, ⟨y, hy, dec⟩, byDecl⟩
     · rw [zero] at five
       cases five
     obtain rfl := rowCall_same one hy at_
@@ -129,7 +129,7 @@ theorem source_lands (found : src.fn? pt.fn = some f) (named : pt.fn = f.name) (
     simp only [none_] at edge
     rw [← st] at one
     rw [← st] at edge
-    obtain ⟨body, l, landed, places, next, result⟩ := statement_lands named caller zero following one ran edge called
+    obtain ⟨body, l, landed, places, next, result⟩ := statement_lands rfl named caller zero following one ran edge called
     rw [st] at landed places result
     obtain ⟨fn, pos, phase, own⟩ := pt
     dsimp only at zero
@@ -150,7 +150,7 @@ theorem source_lands (found : src.fn? pt.fn = some f) (named : pt.fn = f.name) (
       rw [← plain] at ran
       obtain ⟨body, l, landed, places, next, result⟩ := statement_lands (pt := { pt with phase := 0 })
         (pi := { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope })
-        named caller rfl following one ran hx cx
+        rfl named caller rfl following one ran hx cx
       exact ⟨body, .inl ⟨_, _, _, l, .inr ⟨second, m, moved, rfl⟩, landed, places, next, more_leaves result (m.names pt.pos)
         (fun x mem => ⟨t, m, stands, moved, x.1, mem⟩)⟩⟩
 
