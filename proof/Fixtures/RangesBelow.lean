@@ -170,10 +170,12 @@ of `w.next` is not. -/
 
 /-! Two independent windows. The callee reads the run, removes the last
 element through x and replaces w. Both bounds are value arguments. -/
+def independentArgs : List CallArg := [.ref [own "a"], .ref [own "b"], litArg "one", litArg "j"]
+
 def independent : Case where
   prog :=
     let row := ent .reads "x" range :: takesLast ++ [ent .writes "w" []]
-    [main [node [1], (callTo 1 [.ref [own "a"], .ref [own "b"], litArg "one", litArg "j"], [2], [])],
+    [main [node [1], (callTo 1 independentArgs, [2], [])],
      { name := fnName 1
        boundary := bnd [refP "x" slots4.ty, refP "w" slots4.ty, valP "one" "u64", valP "j" "u64"] row
        body := bodyOf [node [1] [rd (par "x" range), wr (par "x" [.part .last]), wr (par "x" [.measure "len"])],
@@ -188,6 +190,20 @@ def independent : Case where
 
 #eval expectEq "independent windows pass both functions" (verdicts independent) [true, true]
 #eval expectEq "the range stops standing after removal" (held independent standsBelow) [(true, true), (false, true)]
+
+/-- The only call passes bare roots. Check every resolved suffix at
+the caller and callee, including both endpoints after substitution. -/
+def independentPositions : Option (List (List (List Nat))) := do
+  let f ← independent.prog[1]?
+  f.boundary.row.mapM fun e => do
+    let ts ← readSteps slots4.ty e.steps
+    let us ← readSteps slots4.ty (e.steps.map (substStep f.boundary independentArgs))
+    let here := ts.map fun a => a.syms.map values
+    guard (here == us.map fun a => a.syms.map values)
+    return here
+
+#eval expectEq "the caller and callee agree on the range endpoints"
+  independentPositions (some [[[1, 4]], [[]], [[]], []])
 
 /-- At the second node, both windows have length three. Also compare
 deliberately interfering selections in that store. -/

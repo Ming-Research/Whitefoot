@@ -1306,7 +1306,7 @@ theorem Linked.coversApart {self : Boundary T K} {E : Store} {site : CallSite}
       exact outside_prefix pZ (removed_outside facts rows gone last judged plain' known heldZ targetZ heldW targetW
         selZ selW)
     · obtain ⟨l, us, ys', Z', len, plain', _, ⟨_, facts, _, gone, _, judged⟩, heldZ, targetZ, selZ, pZ, heldW, targetW, selW⟩ :=
-        go xs.length X (by rw [List.take_length]; exact plainX) (whole hX)
+        go xs.length X (by rw [List.take_length]; exact plainX) (by rw [List.take_length]; exact hX)
       rw [len, List.take_length] at plain' heldZ targetZ selZ
       exact prefix_apart pZ (Sel.IsPrefix.refl _)
         (removed_apart facts gone last judged plain' heldZ targetZ heldW targetW selZ selW)

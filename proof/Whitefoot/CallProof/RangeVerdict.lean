@@ -163,7 +163,7 @@ theorem partRange_keeps (K : Keeps pr pr' k) {base : RPlace T} (w : WinPart) {a 
 
 variable [DecidableEq T]
 
-/-- Two steps the element's index is in neither of. -/
+/-- Two steps neither of which uses the fresh endpoint. -/
 theorem stepJudge_keeps (K : Keeps pr pr' k) {base : RPlace T} {a b : StepR T} (fa : ∀ i ∈ a.syms, i ≠ k)
     (fb : ∀ i ∈ b.syms, i ≠ k) (fresh : Fresh k base.steps) :
     Stronger (stepJudge tc pr base a b) (stepJudge tc pr' base a b) := by
