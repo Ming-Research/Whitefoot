@@ -1762,6 +1762,8 @@ import Whitefoot.DescribeProof.Expressions.GuardSite
 import Whitefoot.DescribeProof.Expressions.Guards
 import Whitefoot.DescribeProof.Expressions.Handles
 import Whitefoot.DescribeProof.Expressions.ListedRuns
+import Whitefoot.DescribeProof.Expressions.PlaceSteps
+import Whitefoot.DescribeProof.Expressions.OffsetReads
 import Whitefoot.StateProof.JudgedViews
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations

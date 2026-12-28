@@ -139,7 +139,7 @@ def handleWalking (plain : strand.reach.redirect = []) :
   left_after := validOn_after
   edge_after := EdgeOf.after
   edge_first := EdgeOf.first
-  own := fun _ => rfl
+  stays := fun _ => rfl
   consume := by
     intro p k acc st a row
     exact False.elim row.reads

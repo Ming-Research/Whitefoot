@@ -474,6 +474,9 @@ import Fixtures.StoreWays
 import Fixtures.LedAlike
 import Fixtures.EndedTemporaries
 import Fixtures.FoundReads
+import Fixtures.OffsetReads
+import Fixtures.ParentRuns
+import Fixtures.PayloadPlaces
 import Fixtures.EndedTemporariesTesting
 import Fixtures.KeptWays
 import Fixtures.OuterReferencesTesting

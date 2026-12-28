@@ -29,7 +29,7 @@ edge.
 - `Left`: what a part of the walk, with its records, leaves of the arrival it
   began at (`ValidOn`).
 - `Edge`: that acts are the next of the edge walked.
-- `where_`: the storage a place of the row is. -/
+- `where_`: the storage a place of the row is, the place itself (`stays`). -/
 structure Walking (σ : StateSetting) (Q : Type) (act : ActId) (E : Prop) where
   Ends : ∀ {α : Type}, Store → ((α → Row Q) → Row Q) → WalkEnd α → Prop
   Stands : Row Q → List RowEvent → State σ → ArrivalAt σ → Prop
@@ -63,8 +63,9 @@ structure Walking (σ : StateSetting) (Q : Type) (act : ActId) (E : Prop) where
   /-- The first acts of an edge are on it. -/
   edge_first : ∀ {xs ys : List (Act σ)} {st : State σ} {a : ArrivalAt σ} {held : SValuation → Prop},
     Edge (xs ++ ys) st a held → Edge xs st a held
-  /-- A binding of the activation is where it is. -/
-  own : ∀ r : String, where_ (Place.binding act r) = Place.binding act r
+  /-- A place is where it is: what walks here has no copies that another place is
+  read in. A binding's own place alone does not settle where its parts are. -/
+  stays : ∀ p : Place, where_ p = p
   /-- A read, which changes neither the state's roots nor the arrival. The
   root it reads below, where it is a binding of the activation, holds no
   reference the arrival counts as ended. -/
@@ -90,6 +91,11 @@ structure Walking (σ : StateSetting) (Q : Type) (act : ActId) (E : Prop) where
         (∀ v, held v → CoversUnder σ st1 a v → WrittenAt st1 v a (where_ p) none taken ∧ WriteStands st1 v a taken) →
         ∃ b out, ActsTaken σ st1 [taken] a b held out ∧ b.store = t ∧ Left acc evs st1 a (st1.perform taken) b ∧
           Stands (k y) (acc ++ evs) (st1.perform taken) b
+
+/-- A binding of the activation is where it is. -/
+theorem Walking.own {σ : StateSetting} {Q : Type} {act : ActId} {E : Prop} (K : Walking σ Q act E) (r : String) :
+    K.where_ (Place.binding act r) = Place.binding act r :=
+  K.stays _
 
 /-- What a value is kept through, by whatever walks it. -/
 theorem Walking.map {σ : StateSetting} {Q : Type} {act : ActId} {E : Prop} (K : Walking σ Q act E) {α β : Type}
@@ -171,7 +177,7 @@ def rowWalking (h : DescribePremises w permits src env start received) (free : R
   left_after := validOn_after
   edge_after := EdgeOf.after
   edge_first := EdgeOf.first
-  own := fun r => by rw [plain]; rfl
+  stays := fun p => by rw [plain]; rfl
   read := by
     intro p k acc st a row
     obtain ⟨u, path, keeps, _⟩ := row.stands
