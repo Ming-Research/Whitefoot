@@ -145,7 +145,9 @@ theorem one_function {w : Witness R} {permits : HostPermits} (h : DescribePremis
           refine came h covered free earlier made soMade live z (List.mem_of_find?_eq_some hz) _ ?_
           rw [mode, frames]
           exact mem_targets List.mem_cons_self
-        obtain ⟨_, _, _, _, follows⟩ := ready_leads h covered free soMade describedMade left.2.1 cameG.1
+        have source := SiteCode.has_of_ran h.contexts.sites
+          (Others.ready_plain h free (newest_reached soMade.execution) left.2.1) row
+        obtain ⟨_, _, _, _, follows⟩ := ready_leads h covered free soMade describedMade left.2.1 source cameG.1
         have named : f.point.fn = g.point.fn := ((follows ctl ⟨strand1.reach, made.store, store, events, row⟩).1 f.point
           mem).1
         have ownG : g.act = f.act := by
