@@ -92,7 +92,8 @@ theorem NamedReference.wrote_above {t : RefTarget} {x z r root old : String} {ty
       (ownedOf (contentIn (evalAll σ w T) e) ::
         storeView (S.projectionOf r) (w.place r) ((S.projectionOf r).bind (contentIn (evalAll σ w S))) b.store ::
         [ownedOf (contentIn (evalAll σ w S) ev),
-          storeView (S.projectionOf r) (w.place r) ((S.projectionOf r).bind (contentIn (evalAll σ w S))) a.store]) := by
+          storeView (S.projectionOf r) (w.place r) ((S.projectionOf r).bind (contentIn (evalAll σ w S)))
+            a.store]) := by
     by_cases eq : r = root
     · subst eq
       obtain rfl : old = ev := Option.some.inj (W.rootVer.symm.trans ver)
@@ -153,5 +154,144 @@ theorem NamedReference.returned_above {t : RefTarget} {x z root : String} {c : P
     exact List.mem_cons_self
   · rw [List.mem_singleton.1 mem]
     exact List.mem_cons_of_mem _ List.mem_cons_self
+
+/-! ## What a target records of its source -/
+
+/-- Beside the names of a reference `g` with the target `t`: the values above
+one of its places are above all of them, and where the target is a part of
+another reference `y`, the locations of `y` name each place `y` holds. It does
+not say that a binding holds `y`. -/
+def Sourced (S : State σ) (v : SValuation) (a : ArrivalAt σ) (t : RefTarget) (g : Held) : Prop :=
+  SourceUnder S v t.root g g ∧ ∀ y below, t.capture = .element y below →
+    ∃ h, S.has y = true ∧ contentIn (evalAll σ v S) y = some h ∧ (∃ c, c ∈ heldPlaces g) ∧
+      SourceUnder S v t.root h g ∧ NamedReference S v a y t.root h (S.locationsOf t y)
+
+/-- A write asks this of the reference it goes through (`throughPlace`). -/
+theorem Sourced.heldWithin (laws : StateLaws σ) (wf : S.WellFormed = true) {t : RefTarget} {g : Held} {ref : String}
+    (n : Sourced S v a t g) (has : S.has (S.canon ref) = true)
+    (own : NamedReference S v a (S.canon ref) t.root g (S.locationsOf t (S.canon ref)))
+    (content : contentIn (evalAll σ v S) (S.canon ref) = some g) :
+    Kernel.heldWithin σ S v t (t.capture.source (S.canon ref)) = true := by
+  have direct : Kernel.heldWithin σ S v t (S.canon ref) = true := by
+    have c := canon_of_has wf has
+    exact NamedReference.heldWithin (a := a) laws (ref := S.canon ref) (by rw [c]; exact own) (by rw [c]; exact content)
+  cases cap : t.capture with
+  | element y below =>
+    obtain ⟨h, hasY, value, _, _, names⟩ := n.2 y below cap
+    have c := canon_of_has wf hasY
+    exact NamedReference.heldWithin (a := a) laws (ref := y) (by rw [c]; exact names) (by rw [c]; exact value)
+  | _ => exact direct
+
+/-- More conditions on a path leave the locations of the other. -/
+theorem locations_more (wf : S.WellFormed = true) {t t' : RefTarget} {y : String} (has : S.has y = true)
+    (choice : t'.choice = t.choice) (cond : ∀ l ∈ t.cond, l ∈ t'.cond) :
+    S.locationsOf t y ⊆ S.locationsOf t' y := by
+  apply Locations.filtered_mono (f := State.onTargetPath t) (g := State.onTargetPath t') wf has
+  intro u ok
+  simp only [State.onTargetPath, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.contains_iff_mem] at ok ⊢
+  exact ⟨ok.1.trans choice.symm, fun l h => cond l (ok.2 l h)⟩
+
+/-- Another target of the same root and the same source: one below it, one a
+join gives a further condition, or one with no source, as a header saves. -/
+theorem Sourced.target (wf : S.WellFormed = true) {t t' : RefTarget} {g : Held} (n : Sourced S v a t g)
+    (root : t'.root = t.root)
+    (cap : ∀ y below, t'.capture = .element y below → (∃ way, t.capture = .element y way) ∧
+      t'.choice = t.choice ∧ ∀ l ∈ t.cond, l ∈ t'.cond) : Sourced S v a t' g := by
+  refine ⟨by rw [root]; exact n.1, fun y below eq => ?_⟩
+  obtain ⟨⟨way, old⟩, choice, cond⟩ := cap y below eq
+  obtain ⟨h, has, value, some_, under, ev, ver, names⟩ := n.2 y way old
+  rw [root]
+  exact ⟨h, has, value, some_, under, ev, ver, names.weaken (locations_more wf has choice cond) (fun _ h => h)⟩
+
+/-- A reference to one place with no source. -/
+theorem sourced_place {t : RefTarget} {p : Place} {ks : List Place}
+    (cap : ∀ y below, t.capture ≠ .element y below) : Sourced S v a t (.ref p ks) :=
+  ⟨under_ref p ks, fun y below eq => absurd eq (cap y below)⟩
+
+/-- A part of what `y` refers to. Its source is `y`, or the source of `y`. -/
+theorem Sourced.part (wf : S.WellFormed = true) {y : String} {u t : RefTarget} {h : Held} {p : Place}
+    {ks : List Place} {way : SPath} {old : State σ} (has : S.has y = true)
+    (content : contentIn (evalAll σ v S) y = some h) (n : Sourced S v a u h)
+    (named : NamedReference S v a y u.root h (S.locationsOf u y)) (part : old.partTarget y way u = some t)
+    (below : ∃ e ∈ heldPlaces h, e.covers p = true) : Sourced S v a t (.ref p ks) := by
+  have under : ∀ {k : Held}, SourceUnder S v u.root k h → SourceUnder S v u.root k (.ref p ks) := fun level =>
+    Under.child level fun c hc => by
+      obtain rfl := List.mem_singleton.1 (show c ∈ [p] from hc)
+      exact below
+  have some_ : ∃ c, c ∈ heldPlaces (.ref p ks) := ⟨p, List.mem_cons_self⟩
+  unfold State.partTarget at part
+  obtain ⟨ver, _, eq⟩ := Option.map_eq_some_iff.1 part
+  cases cap : u.capture with
+  | plain =>
+    simp only [cap] at eq
+    subst eq
+    exact sourced_place fun _ _ no => by rw [show u.capture = _ from no] at cap; cases cap
+  | element y0 below0 =>
+    simp only [cap] at eq
+    subst eq
+    refine ⟨under_ref p ks, fun y1 below1 same => ?_⟩
+    obtain ⟨rfl, _⟩ := Capture.element.inj same
+    obtain ⟨k, hasK, value, _, level, names⟩ := n.2 y0 below0 cap
+    exact ⟨k, hasK, value, some_, under level, names⟩
+  | _ =>
+    simp only [cap] at eq
+    subst eq
+    refine ⟨under_ref p ks, fun y1 below1 same => ?_⟩
+    obtain ⟨rfl, _⟩ := Capture.element.inj same
+    exact ⟨h, has, content, some_, under n.1, named⟩
+
+/-- An extension of the state that leaves the root's place, capture and content. -/
+theorem Sourced.carried {t : RefTarget} {g : Held} (wf : S.WellFormed = true) (wt : T.WellFormed = true)
+    (sub : ∀ n ∈ S.nodes, n ∈ T.nodes) (keeps : KeepsInputs S v w) (place : w.place t.root = v.place t.root)
+    (formal : T.formal? t.root = S.formal? t.root) (store : rootContent T b t.root = rootContent S a t.root)
+    (version : ∀ ev, S.rootVer t.root = some ev → ∃ y, T.rootVer t.root = some y ∧
+      T.tyOf y = T.tyOf ev ∧ contentIn (evalAll σ w T) y = contentIn (evalAll σ w T) ev)
+    (n : Sourced S v a t g) : Sourced T w b t g := by
+  refine ⟨n.1.kept wf wt sub keeps place formal, fun y below cap => ?_⟩
+  obtain ⟨h, has, value, some_, under, names⟩ := n.2 y below cap
+  exact ⟨h, has_of_sub sub has, (content_kept wf wt sub keeps has).trans value, some_,
+    under.kept wf wt sub keeps place formal, names.carried wf wt sub keeps has place formal store version⟩
+
+theorem Sourced.quiet {t : RefTarget} {g : Held} (wf : S.WellFormed = true) (wt : T.WellFormed = true)
+    (quiet : Extend.Quiet S T) (keeps : KeepsInputs S v w) (place : w.place = v.place)
+    (n : Sourced S v a t g) : Sourced T w a t g := by
+  refine n.carried wf wt quiet.adds.nodes keeps (congrFun place t.root) (quiet.formal? t.root) ?_
+    (fun ev ver => ⟨ev, (quiet.rootVer t.root).trans ver, rfl, rfl⟩)
+  unfold rootContent
+  rw [quiet.formal?]
+
+/-- One write that ends no reference to `g`, whose names after it are known. -/
+theorem Sourced.wrote {t : RefTarget} {x root old : String} {ty : σ.Ty} {p0 p : Place} {q : Path}
+    {y : Option Held} {g : Held} {ls : List HeaderLoc} (wf : S.WellFormed = true)
+    (W : Writes.Wrote S T a w root old ty p0 p q y) (cover : CoversUnder σ S a w) (after : CoversUnder σ T b w)
+    (caps : Captured S w a) (capsT : Captured T w b) (put : a.store.put p y = some b.store)
+    (spared : Spares p y (some g)) (own : NamedReference T w b x t.root g ls) (n : Sourced S w a t g) :
+    Sourced T w b t g := by
+  have wt : T.WellFormed = true := W.wf.wellFormed
+  have sub : ∀ n ∈ S.nodes, n ∈ T.nodes := W.rooted.adds.nodes
+  have keeps : KeepsInputs S w w := fun _ _ => rfl
+  have formal := formal?_of_eq W.rooted.known W.rooted.names t.root
+  refine ⟨n.1.kept wf wt sub keeps rfl formal, fun z below cap => ?_⟩
+  obtain ⟨h, has, value, ⟨c, hc⟩, under, names⟩ := n.2 z below cap
+  exact ⟨h, has_of_sub sub has, (content_kept wf wt sub keeps has).trans value, ⟨c, hc⟩,
+    under.kept wf wt sub keeps rfl formal,
+    names.wrote_above wf W cover after caps capsT put has hc (spared.held g rfl c hc) under own⟩
+
+/-- A return that keeps the heads above each place of `g`, whose names after it
+are known. -/
+theorem Sourced.returned {t : RefTarget} {x : String} {g : Held} {ls : List HeaderLoc}
+    (wf : S.WellFormed = true) (wt : T.WellFormed = true) (sub : ∀ n ∈ S.nodes, n ∈ T.nodes)
+    (keeps : KeepsInputs S v w) (place : w.place = v.place) (formal : T.formal? t.root = S.formal? t.root)
+    (cover : CoversUnder σ S a v) (after : CoversUnder σ T b w) (caps : Captured S v a) (capsT : Captured T w b)
+    (heads : ∀ c ∈ heldPlaces g, ∀ d : Place, d.covers c = true → d ≠ c → SameHead a.store b.store d)
+    (own : NamedReference T w b x t.root g ls)
+    (writes : ∀ ev, S.rootVer t.root = some ev → ∃ y Q, T.rootVer t.root = some y ∧ T.tyOf y = S.tyOf ev ∧
+      CallWrites.Became Q Q (rootContent T b t.root) (contentIn (evalAll σ w T) y) (contentIn (evalAll σ v S) ev))
+    (n : Sourced S v a t g) : Sourced T w b t g := by
+  refine ⟨n.1.kept wf wt sub keeps (congrFun place _) formal, fun z below cap => ?_⟩
+  obtain ⟨h, has, value, ⟨c, hc⟩, under, names⟩ := n.2 z below cap
+  exact ⟨h, has_of_sub sub has, (content_kept wf wt sub keeps has).trans value, ⟨c, hc⟩,
+    under.kept wf wt sub keeps (congrFun place _) formal,
+    names.returned_above wf wt sub keeps has place formal cover after caps capsT hc (heads c hc) under own writes⟩
 
 end Kernel.DescribeProof.SavedPlaces

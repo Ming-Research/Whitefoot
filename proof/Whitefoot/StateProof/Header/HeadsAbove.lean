@@ -214,8 +214,12 @@ theorem under_slots {b : Place} {way : Path} (slots : ∀ e ∈ heldPlaces g, �
   obtain ⟨k', rfl⟩ := slots c hc
   subst eq
   have same := (lands_unique (at_.append (i :: tail_)) lands).trans slot
-  have rootEq : d.root = b.root := congrArg Place.root same
-  have pathEq : d.path ++ i :: tail_ = b.path ++ (way ++ [k]) := congrArg Place.path same
+  have rootEq : d.root = b.root := by
+    have h := congrArg Place.root same
+    exact h
+  have pathEq : d.path ++ i :: tail_ = b.path ++ (way ++ [k]) := by
+    have h := congrArg Place.path same
+    exact h
   have len := congrArg List.length pathEq
   simp only [List.length_append, List.length_cons, List.length_nil] at len
   have pre : d.path <+: b.path ++ way := by

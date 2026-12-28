@@ -196,7 +196,7 @@ def destination := slots [4] 6
 def taken : List (Act tables) :=
   [.lit "zero" (u 0) u64, .lit "two" (u 2) u64,
    .formRange "run" "size" "x0" [] (T.ref list) (.interval .contiguous "zero" "two" none) (lit 2),
-   .declare "s" "s" "run" "s start", .refPart "item" "s start" [.index "zero"] (T.ref u64),
+   .declare "s" "s" "run" "s start", .refPart "item" "run" [.index "zero"] (T.ref u64),
    .declare "x" "x" "item" "x start"]
 
 def held : List (String × Held) :=
@@ -241,14 +241,15 @@ def judged (at_ : Nat) : Except String After := do
   let first := arrival source destination [rootOf "s", rootOf "x"]
   let before := (checkCovers tables st first v (fun _ => "")).problems
   if !before.isEmpty then .error s!"before: {before}"
+  if !(calling "split_off" list).formedIn st then .error "the call is not formed"
   let now := callContinuation tables st (calling "split_off" list)
   let last := arrival a b kept
   let after := (checkCovers tables now last v (fun _ => "")).problems
   if !after.isEmpty then .error s!"after: {after}"
   let some ver := now.rootVer "x0" | .error "no version"
   let some w := contentValue (evalAll tables v now) ver | .error "no content"
-  return { parts := ← partsAt now last v, run := heldReferenceValid now last v "s start",
-           element := heldReferenceValid now last v "x start",
+  return { parts := ← partsAt now last v, run := heldReferenceValid now last v "run",
+           element := heldReferenceValid now last v "item",
            vacant := (w.at? [Layout.slots, 1]).isNone && (a.at? [Layout.slots, 1]).isNone && w == a }
 
 -- The reference to the run has ended, its second slot is vacant, and the
@@ -286,7 +287,7 @@ def judged : Except String (List Part) := do
     [.lit "data" TerminalIndex.full T.wordStorage, .declare "xs" "xs" "data" "xs0", .lit "zero" (u 0) u64, .lit "one" (u 1) u64]
   let acts : List (Act σ) :=
     [.formRange "run" "size" "xs" [] refTy (.page "one") (lit 2), .declare "s" "s" "run" "s start",
-     .refPart "item" "s start" [.index "zero"] (T.ref u64), .declare "x" "x" "item" "x start",
+     .refPart "item" "run" [.index "zero"] (T.ref u64), .declare "x" "x" "item" "x start",
      .formRange "other" "count" "xs" [] refTy (.page "zero") (lit 2), .write "s" [] (.value "other") "s next"]
   if !base.actsFormed acts then .error "the acts are not formed"
   let last := arrival [("s", other), ("x", .ref slot)]
