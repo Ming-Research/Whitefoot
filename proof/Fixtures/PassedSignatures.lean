@@ -27,6 +27,7 @@ def copied (w : Witness R) (fn x : String) : Witness (shadow R fn x) :=
     w.errTag, w.types, w.atLaunch⟩
 
 structure SourceOnly (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart) : Prop where
+  empty : ∀ name, R.declaration src name = none
   targets : ∀ caller offset, (R.params src).target caller offset = none
   points : ∀ p, (R.layout src).supplied p = none
   host : ∀ m s st f store events fn args waits dest writes next,
@@ -49,7 +50,7 @@ theorem premises (h : DescribePremises w permits src env start received) (only :
     supplied := h.base.supplied
     definitions := by
       intro _ _ _ _ _ _ f _ _ _ _ _ _ _ first
-      exact (Option.noConfusion ((only.points f.point).symm.trans first))
+      cases (only.points f.point).symm.trans first
     choice := h.base.choice }
   laws := h.laws
   sound := h.sound
@@ -83,15 +84,15 @@ theorem premises (h : DescribePremises w permits src env start received) (only :
   runs := h.runs
   declarations := by
     intro caller offset t target
-    exact Option.noConfusion ((only.targets caller offset).symm.trans target)
+    cases (only.targets caller offset).symm.trans target
   hostArguments := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ run row =>
     (only.host _ _ _ _ _ _ _ _ _ _ _ _ run row).elim
   tableRows := by
     intro _ _ _ f _ _ _ _ _ _ _ _ run
-    exact Option.noConfusion ((only.points f.point).symm.trans run.first)
+    cases (only.points f.point).symm.trans run.first
   closes := by
     intro _ _ _ f _ _ _ _ _ _ _ _ _ run
-    exact Option.noConfusion ((only.points f.point).symm.trans run.first)
+    cases (only.points f.point).symm.trans run.first
 
 /-- At an ordinary place argument the second signature makes the conclusion
 false, independently of what the store holds. -/
@@ -108,11 +109,98 @@ theorem fails {st : State (R.setting src)} {before : List (Act (R.setting src))}
     (referent : (R.setting src).referent ty = some rty) :
     ¬ ArgumentsPassed (shadow R info.callee x) src st before info a inputs store args a1 values := by
   intro passed
-  let sig := { d.sig info.callee with ranges := [(x, RangeMode.contiguous)] }
+  let sig := { d.sig info.callee with ranges := [(x, .contiguous)] }
   have other : (shadow R info.callee x).SignatureOf src info.callee sig := by
     right
     exact ⟨d.resultTy, [], by simp [shadow, declared, sig]⟩
   obtain ⟨q, capture⟩ := (passed.references v hv cover x r _ ty rty lookup content type referent).2.1 sig other
   simp [sig, captureTyped] at capture
+
+
+variable {fn x : String} {s : StrandId} {act : ActId} {ms : List (Machine SourcePt)}
+  {p q : SPt} {a b : ArrivalAt (R.setting src)} {inputs outputs : SValuation → Prop}
+
+private theorem way (h : R.StepWay src (fun _ _ => True) p a inputs q b outputs) :
+    (shadow R fn x).StepWay src (fun _ _ => True) p a inputs q b outputs := by
+  induction h with
+  | here _ _ _ tag ok => exact .here _ _ _ tag ok
+  | last _ _ _ _ _ _ step ok => exact .last _ _ _ _ _ _ step ok
+  | more _ _ _ _ _ _ _ _ _ step ok tag _ ih => exact .more _ _ _ _ _ _ _ _ _ step ok tag ih
+
+private theorem traced (only : SourceOnly R src env start) (h : R.Traced src s act ms p a inputs) :
+    (shadow R fn x).Traced src s act ms p a inputs := by
+  induction h with
+  | entry _ _ _ _ into arrival at_ begins =>
+    obtain ⟨m, prior, f, last, to_, suf, ready, arrives, first, own, read, steps⟩ := begins
+    exact .entry _ _ _ _ into arrival at_
+      ⟨m, prior, f, last, to_, suf, ready, arrives, first, own, read, way steps⟩
+  | along _ _ _ _ _ _ _ _ step run ih => exact .along _ _ _ _ _ _ _ ih step run
+  | later _ _ _ _ _ _ ih => exact .later _ _ _ _ _ ih
+  | settles _ _ f _ _ _ ready own settled valid same ih =>
+    exact .settles _ _ f _ _ ih ready own settled valid same
+  | returned _ _ _ _ _ _ _ _ _ _ _ ret ended ih =>
+    refine .returned _ _ _ _ _ _ _ _ _ _ ih ret ?_
+    obtain ⟨now, prior, made, earlier, g, strand, store, events, c, atEnd, params, suf, row, point,
+      read, ends, args, left⟩ := ended
+    refine ⟨now, prior, made, earlier, g, strand, store, events, c, atEnd, params, suf,
+      ⟨row.before, row.ready, row.own, row.last, row.running, row.row⟩, point, read, ?_, args, left⟩
+    cases ends with
+    | body _ _ _ _ f rs returned bound =>
+      obtain ⟨under, n, later, below, callers, fr, rest⟩ := returned.returns
+      exact .body _ _ _ _ f rs ⟨under, n, later, below, callers,
+        ⟨fr.before, fr.ready, fr.running, fr.row⟩, rest⟩ bound
+    | joined _ _ _ under n later f rs child fr frames dest bound =>
+      exact .joined _ _ _ under n later f rs child ⟨fr.before, fr.ready, fr.running, fr.row⟩ frames dest bound
+    | host name _ _ _ _ _ _ _ _ _ gave _ =>
+      obtain ⟨_, _, _, declared, _⟩ := gave
+      cases (only.empty name).symm.trans declared
+    | inPlace _ name ts called own r noCall noJoin ran pre after vals =>
+      exact .inPlace _ name ts called own r noCall noJoin ran pre after vals
+
+private theorem described (only : SourceOnly R src env start) (h : R.Described src env start ms) :
+    (shadow R fn x).Described src env start ms := by
+  cases ms with
+  | nil => trivial
+  | cons m prior =>
+    refine ⟨?_, ⟨h.2.made, h.2.brought⟩⟩
+    intro t f ready source
+    obtain ⟨vals, trace, versions, slots, kept⟩ := h.1 t f ready source
+    refine ⟨vals, traced only trace, versions, slots, ?_⟩
+    intro n later g args acts info row reach
+    exact kept n later g args acts info ⟨row.before, row.ready, row.own, row.row, row.given⟩ reach
+
+/-- The same described execution and the same calling row witness failure
+of RowPassesArguments after changing the unused table. -/
+theorem counterexample (only : SourceOnly R src env start) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (desc : R.Described src env start (m :: prior))
+    {f : Frame SourcePt} {strand : Strand SourcePt} (ready : Ready m s f) (found : m.strand? s = some strand)
+    {st : State (R.setting src)} {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    (state : R.stateAt src (SPt.of f.point) = some st)
+    (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).owedCalls)
+    (trace : R.Traced src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs)
+    {store : Store} {events : List RowEvent} {entry resume : SourcePt} {args : List (String × Held)}
+    {dests : List Place} (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
+      .ok store events (.call entry args dests resume))
+    {a1 : ArrivalAt (R.setting src)} {values : SValuation → Prop}
+    (given : ArgumentsGiven R src m s f st before info (R.reading src m prior s f) inputs store events
+      (.call entry args dests resume) a1 values)
+    {r : String} {ty rty : (R.setting src).Ty} {d : DeclaredFn (R.setting src)} {v : SValuation}
+    {place : Place} {ks : List Place} (declared : (R.stateParams src).declared info.callee = some d)
+    (hv : values v) (cover : CoversUnder (R.setting src) (st.applyAll before) a1 v)
+    (lookup : info.refs.lookup x = some r)
+    (content : contentIn (evalAll (R.setting src) v (st.applyAll before)) ((st.applyAll before).canon r) =
+      some (.ref place ks))
+    (type : (st.applyAll before).tyOf ((st.applyAll before).canon r) = some ty)
+    (referent : (R.setting src).referent ty = some rty) :
+    ¬ RowPassesArguments (shadow R info.callee x) src env start m prior := by
+  intro all
+  exact fails (R := R) (src := src) declared hv cover lookup content type referent
+    (all (described only desc) s f strand ready found st before info inputs state listed (traced only trace)
+      store events _ args row rfl a1 values given)
+
+theorem history (only : SourceOnly R src env start) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (so : DescribedSoFar (R := R) src env start received m prior) :
+    DescribedSoFar (R := shadow R fn x) src env start received m prior :=
+  ⟨so.execution, so.inOrder, fun ms suffix => described only (so.before ms suffix)⟩
 
 end PassedSignatures
