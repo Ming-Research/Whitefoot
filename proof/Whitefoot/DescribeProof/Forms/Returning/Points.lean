@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Forms.Plain
+import Whitefoot.DescribeProof.RootTypes.Rowed
 
 /-!
 # The rows of the returning group (part L8, #2124)
@@ -19,7 +20,9 @@ variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src 
 
 theorem returning_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
     (stands : stmtAt fn.body pt.pos = some s0) (group : pointGroup prm sp src pt = .returning) :
-    (∃ pi rd fuel written, ReadAt prm sp src fn pt s0 pi rd fuel written) ∨
+    (∃ pi rd fuel written, ReadAt prm sp src fn pt s0 pi rd fuel written ∧
+      DescribeProof.RootTypes.rowStmt fn pt.pos s0 = pi.stmt ∧
+      (pt.phase = 0 → rd = actReads prm sp src fn pt)) ∨
       (∃ x, listStage? prm src pt.fn s0.stmt pt.phase = some x ∧ pt.phase = 0 ∧ ∀ e, x.1.head? = some e →
         partMove? (scopeAt fn pt.pos) (.node "return_stmt" [e]) = none ∧ objectOf prm src e = none) ∨
       ∃ m, listStage? prm src pt.fn s0.stmt pt.phase = none ∧ partMove? (scopeAt fn pt.pos) s0.stmt = some m ∧
@@ -59,13 +62,18 @@ theorem returning_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn
     · left
       cases moved : partMove? (scopeAt fn pt.pos) s0.stmt with
       | none =>
-        obtain ⟨pi, read⟩ := statement_row (sp := sp) caller fn_ stands listed moved
-        exact ⟨pi, _, _, _, read⟩
+        obtain ⟨pi, eq, read⟩ := statement_row_exact (sp := sp) caller fn_ stands listed moved
+        exact ⟨pi, _, _, _, read, (DescribeProof.RootTypes.rowStmt_none moved).trans eq.symm, fun _ => rfl⟩
       | some pm =>
-        refine moved_row caller fn_ stands listed moved (fun first => ?_) fun at_ => second ⟨pm, moved, at_⟩
-        simp only [moved] at group
-        rw [ite_eq_left first] at group
-        cases group
+        have first : pt.phase ≠ 0 := by
+          intro zero
+          simp only [moved] at group
+          rw [ite_eq_left zero] at group
+          cases group
+        obtain ⟨pi, rd, fuel, written, eq, read⟩ :=
+          moved_row_exact (sp := sp) caller fn_ stands listed moved first (fun at_ => second ⟨pm, moved, at_⟩)
+        exact ⟨pi, rd, fuel, written, read, (DescribeProof.RootTypes.rowStmt_some moved).trans eq.symm,
+          fun zero => absurd zero first⟩
 
 /-- The phases of the returning group. -/
 theorem returning_phase {s : Tree} {phase : Nat} (group : stmtGroup prm sp src s phase = .returning) :

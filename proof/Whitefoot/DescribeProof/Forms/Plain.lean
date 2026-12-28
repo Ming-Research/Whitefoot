@@ -61,13 +61,14 @@ theorem position_info (stands : stmtAt fn.body pt.pos = some s0) :
 
 /-- A point whose row is its own statement's: no stage of a returned list, and
 no part moved. -/
-theorem statement_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
+theorem statement_row_exact (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
     (stands : stmtAt fn.body pt.pos = some s0) (listed : listStage? prm src pt.fn s0.stmt pt.phase = none)
     (moved : partMove? (scopeAt fn pt.pos) s0.stmt = none) :
-    ∃ pi, ReadAt prm sp src fn pt s0 pi (actReads prm sp src fn pt) (s0.stmt.tokens.length * 4 + 8) id := by
+    ∃ pi : PosInfo, pi.stmt = s0.stmt ∧
+      ReadAt prm sp src fn pt s0 pi (actReads prm sp src fn pt) (s0.stmt.tokens.length * 4 + 8) id := by
   obtain ⟨pi, info, stmt, scope, fuels, next⟩ := position_info stands
   have named : pt.fn = fn.name := (by simpa using List.find?_some fn_ : fn.name = pt.fn).symm
-  refine ⟨pi, {
+  refine ⟨pi, stmt, {
     row := fun act => ?_
     edges := ?_
     scope := scope
@@ -88,13 +89,21 @@ theorem statement_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn
   · unfold pointGroup
     simp only [fn_, Option.bind_some, info, stmt, scope, listed, moved]
 
+theorem statement_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
+    (stands : stmtAt fn.body pt.pos = some s0) (listed : listStage? prm src pt.fn s0.stmt pt.phase = none)
+    (moved : partMove? (scopeAt fn pt.pos) s0.stmt = none) :
+    ∃ pi, ReadAt prm sp src fn pt s0 pi (actReads prm sp src fn pt) (s0.stmt.tokens.length * 4 + 8) id := by
+  obtain ⟨pi, _, read⟩ := statement_row_exact (sp := sp) caller fn_ stands listed moved
+  exact ⟨pi, read⟩
+
 /-- A point past the rows by which its statement moves a part: the row and the
 edges are the statement's with the part's name in place of the part. -/
-theorem moved_row {pm : PartMove} (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
+theorem moved_row_exact {pm : PartMove} (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
     (stands : stmtAt fn.body pt.pos = some s0) (listed : listStage? prm src pt.fn s0.stmt pt.phase = none)
     (moved : partMove? (scopeAt fn pt.pos) s0.stmt = some pm) (first : pt.phase ≠ 0)
     (second : pt.phase ≠ afterPartMove) :
-    ∃ pi rd fuel written, ReadAt prm sp src fn pt s0 pi rd fuel written := by
+    ∃ (pi : PosInfo) rd fuel written, pi.stmt = pm.stmt ∧
+      ReadAt prm sp src fn pt s0 pi rd fuel written := by
   obtain ⟨pi, info, stmt, scope, fuels, next⟩ := position_info stands
   have named : pt.fn = fn.name := (by simpa using List.find?_some fn_ : fn.name = pt.fn).symm
   have zero : (pt.phase == 0) = false := beq_eq_false_iff_ne.2 first
@@ -104,7 +113,7 @@ theorem moved_row {pm : PartMove} (caller : pt.caller = none) (fn_ : src.fn? pt.
       names := pm.names pt.pos ++ scopeAt fn pt.pos
       exprTy := fun e => sp.exprTy fn pt.pos (pm.written e) },
     s0.stmt.tokens.length * 4 + 8,
-    pm.written, {
+    pm.written, rfl, {
     row := fun act => ?_
     edges := ?_
     scope := by rw [scope]
@@ -133,6 +142,14 @@ theorem moved_row {pm : PartMove} (caller : pt.caller = none) (fn_ : src.fn? pt.
     simp [SPt.of_plain caller, ← named, listed, moved]
   · unfold pointGroup
     simp only [fn_, Option.bind_some, info, stmt, scope, listed, moved, first, second, ↓reduceIte]
+
+theorem moved_row {pm : PartMove} (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
+    (stands : stmtAt fn.body pt.pos = some s0) (listed : listStage? prm src pt.fn s0.stmt pt.phase = none)
+    (moved : partMove? (scopeAt fn pt.pos) s0.stmt = some pm) (first : pt.phase ≠ 0)
+    (second : pt.phase ≠ afterPartMove) :
+    ∃ pi rd fuel written, ReadAt prm sp src fn pt s0 pi rd fuel written := by
+  obtain ⟨pi, rd, fuel, written, _, read⟩ := moved_row_exact (sp := sp) caller fn_ stands listed moved first second
+  exact ⟨pi, rd, fuel, written, read⟩
 
 theorem plain_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn) (stands : stmtAt fn.body pt.pos = some s0)
     (group : pointGroup prm sp src pt = .plain) :
