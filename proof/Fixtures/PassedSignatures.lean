@@ -36,67 +36,35 @@ structure SourceOnly (R : Reader) (src : SourceProgram) (env : Env) (start : Ent
     execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] ≠
       .ok store events (.host fn args waits dest writes next)
 
+/-- The probe changes no field but those given here: `h` gives each of the
+others, whose statement reads nothing of the changed table. -/
 theorem premises (h : DescribePremises w permits src env start received) (only : SourceOnly R src env start)
-    (fn x : String) : DescribePremises (copied w fn x) permits src env start received where
-  accepts := ⟨h.accepts.binds, h.accepts.records, h.accepts.modules, h.accepts.ownership, h.accepts.calls,
-    h.accepts.complete, h.accepts.headers, h.accepts.requirements, h.accepts.states, h.accepts.contexts,
-    h.accepts.certificates⟩
-  reads := h.reads
-  types := h.types
-  bindings := h.bindings
-  base := {
-    entry := h.base.entry
-    host := ⟨h.base.host.histories, fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ run row =>
-      (only.host _ _ _ _ _ _ _ _ _ _ _ _ run row).elim, h.base.host.inputs, h.base.host.status⟩
-    supplied := h.base.supplied
-    definitions := by
-      intro _ _ _ _ _ _ f _ _ _ _ _ _ _ first
-      cases (only.points f.point).symm.trans first
-    choice := h.base.choice }
-  laws := h.laws
-  sound := h.sound
-  validity := h.validity
-  ownership := ⟨h.ownership.views, h.ownership.realizes, h.ownership.holds, h.ownership.counted,
-    h.ownership.constants, h.ownership.attempts, h.ownership.headers, h.ownership.named, h.ownership.invariantReads,
-    h.ownership.certifiedSteps, h.ownership.states, h.ownership.results, h.ownership.owners, h.ownership.copies,
-    h.ownership.handles, h.ownership.quiet, h.ownership.walks, h.ownership.starts, h.ownership.edges,
-    h.ownership.waits, h.ownership.contents, h.ownership.types, h.ownership.literals⟩
-  calls := ⟨h.calls.realizes, h.calls.structural, h.calls.members, h.calls.cells⟩
-  contexts := ⟨h.contexts.own7, h.contexts.facts, h.contexts.apart, h.contexts.spared, h.contexts.launchCells,
-    h.contexts.members, h.contexts.places, h.contexts.waits, h.contexts.counted, h.contexts.sites, h.contexts.views, h.contexts.cells,
-    h.contexts.names, h.contexts.reduces⟩
-  rows := ⟨h.rows.formed, h.rows.typed, h.rows.references, h.rows.modeled, h.rows.texts, h.rows.once⟩
-  callsRead := h.callsRead
-  compared := h.compared
-  paths := h.paths
-  summaries := h.summaries
-  callees := ⟨h.callees.functions, h.callees.calls⟩
-  typed := h.typed
-  entryReads := h.entryReads
-  apart := h.apart
-  ranges := h.ranges
-  own := h.own
-  writes := h.writes
-  callWrites := h.callWrites
-  regions := h.regions
-  ends := h.ends
-  entries := h.entries
-  parameterClauses := h.parameterClauses
-  entered := h.entered
-  callPaths := h.callPaths
-  callRuns := h.callRuns
-  runs := h.runs
-  declarations := by
-    intro caller offset t target
-    cases (only.targets caller offset).symm.trans target
-  hostArguments := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ run row =>
-    (only.host _ _ _ _ _ _ _ _ _ _ _ _ run row).elim
-  tableRows := by
-    intro _ _ _ f _ _ _ _ _ _ _ _ run
-    cases (only.points f.point).symm.trans run.first
-  closes := by
-    intro _ _ _ f _ _ _ _ _ _ _ _ _ run
-    cases (only.points f.point).symm.trans run.first
+    (fn x : String) : DescribePremises (copied w fn x) permits src env start received :=
+  { h with
+    accepts := { h.accepts with }
+    base := { h.base with
+      host := { h.base.host with
+        outcomes := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ run row =>
+          (only.host _ _ _ _ _ _ _ _ _ _ _ _ run row).elim }
+      definitions := by
+        intro _ _ _ _ _ _ f _ _ _ _ _ _ _ first
+        cases (only.points f.point).symm.trans first }
+    ownership := { h.ownership with }
+    calls := { h.calls with }
+    contexts := { h.contexts with }
+    rows := { h.rows with }
+    callees := { h.callees with }
+    declarations := by
+      intro caller offset t target
+      cases (only.targets caller offset).symm.trans target
+    hostArguments := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ run row =>
+      (only.host _ _ _ _ _ _ _ _ _ _ _ _ run row).elim
+    tableRows := by
+      intro _ _ _ f _ _ _ _ _ _ _ _ run
+      cases (only.points f.point).symm.trans run.first
+    closes := by
+      intro _ _ _ f _ _ _ _ _ _ _ _ _ run
+      cases (only.points f.point).symm.trans run.first }
 
 -- The former public statement, retained for the conditional counterexample.
 def OldSignatureOf (R : Reader) (src : SourceProgram) (fn : String) (sig : EntrySig (R.setting src)) : Prop :=
