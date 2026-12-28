@@ -53,6 +53,23 @@ def namedLength : Source :=
     ("  let c = Counter(initial: 1_u64, len: 2_u64);" ::
       times 4 ["    set c.len = c.len +wrap c.initial;"])
 
+/-- Each of the three suffixes has the same spelling but a different base. -/
+def lengthKinds : Bool := Id.run do
+  let src := mainWith ["struct Counter {", "  initial: u64;", "  len: u64;", "}"]
+    [array "a" 4, "  let r = &a[1_u64..3_u64];", "  let c = Counter(initial: 1_u64, len: 9_u64);",
+     "  let n = a.len;", "  let m = r^.len;", "  let k = c.len;"]
+  let some f := src.fn? "main" | return false
+  let suffix := fun (i : Nat) => (stmtAt f.body [i]).bind fun s =>
+    s.stmt.own.findSome? fun t => if t.prod == "place" then (namedLast? t).map Prod.snd else none
+  let some a := suffix 3 | return false
+  let some r := suffix 4 | return false
+  let some c := suffix 5 | return false
+  match DerivedSites.params.measure src a, DerivedSites.params.measure src r, DerivedSites.params.measure src c with
+  | some (.word [i]), some .elements, none => return i == Layout.len && DerivedSites.params.step src c == some 1
+  | _, _, _ => return false
+
+#guard lengthKinds
+
 /-- Isolate the intervening write from the reading of Box and its length. -/
 def intervening (bucket : Nat) (repeatWrite : Bool := true) : Source :=
   let increment := "    set h[1_u64] = h[1_u64] +wrap 1_u64;"

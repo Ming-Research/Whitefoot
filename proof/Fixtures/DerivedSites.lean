@@ -28,9 +28,8 @@ abbrev Listed := SPos × Nat × SiteForm
 prelude's Boolean constructors resolved, which that case names nowhere, and with the source's
 own structs: their constructions, their fields, each by the one struct that
 declares its name, and arrays filled with one, and run lengths [REF-4]. -/
-def params : RowParams :=
+private def operations : RowParams :=
   { secondCaseParams with
-    measure := fun _ s => if s.tokens.any (·.text == "len") then some .elements else none
     callee := fun src path =>
       match src.expand path with
       | ["box_array_filled"] => .operation "box_array_filled"
@@ -47,22 +46,6 @@ def params : RowParams :=
         | some fields => .construction 0 fields
         | none => secondCaseParams.callee src path
       | _ => secondCaseParams.callee src path
-    step := fun src s =>
-      match s.kids with
-      | [.leaf _, .leaf x] =>
-        if x.text == "inner" && !(src.structs.any fun s => s.2.contains "inner") then some 0
-        else if x.text == "len" then
-          match src.structs.filter fun s => s.2.contains x.text with
-          | [(_, fields)] => fields.findIdx? (· == x.text)
-          | _ => none
-        else fieldIndex src x.text
-      | _ => none
-    measure := fun src s =>
-      match s.kids with
-      | [.leaf _, .leaf x] =>
-        if x.text == "len" && !(src.structs.any fun d => d.2.contains "len") then some (.word [Layout.len])
-        else none
-      | _ => none
     operation := fun row targs xs =>
       match row, targs, xs with
       | "array_filled", [_, n], [.agg box tag ps] =>
@@ -70,6 +53,35 @@ def params : RowParams :=
         | some count => .ok (Prelude.arrayFilled count (.agg box tag ps))
         | none => .error "array_filled takes a literal count"
       | _, _, _ => siteOperation row targs xs }
+
+/-- The rows ask about a suffix. Its token span identifies the occurrence
+and hence the type before this step. This distinguishes an array length,
+a run length and a field named len even in the same function. -/
+private def baseType (src : Source) (suffix : Tree) : Option MT :=
+  src.fns.findSome? fun f =>
+    (fnPositions f).findSome? fun p => do
+      let s ← stmtAt f.body p
+      s.stmt.own.findSome? fun t => do
+        guard (t.prod == "place")
+        let i ← t.kids.findIdx? (·.same suffix)
+        let tys := siteBindings operations src f
+        let env := (scopeAt f p).filterMap fun (n, b) => (tys.lookup b).map (n, ·)
+        sitePlaceTy src env (.node t.prod (t.kids.take i))
+
+def params : RowParams :=
+  { operations with
+    step := fun src s => do
+      let [.leaf _, .leaf x] := s.kids | none
+      if x.text == "inner" || x.text == "len" then
+        return (← fieldTy? src (← baseType src s) x.text).1
+      fieldIndex src x.text
+    measure := fun src s => do
+      let [.leaf _, .leaf x] := s.kids | none
+      guard (x.text == "len")
+      let t ← baseType src s
+      if (runOf? t).isSome then return .elements
+      guard (siteElement? t).isSome
+      return .word [Layout.len] }
 
 def derived (src : Source) : List Listed :=
   (sitesOf params src).map fun s => (s.first, s.count, s.form)
